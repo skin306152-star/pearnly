@@ -100,6 +100,7 @@ import { OPEN_LAYERS } from "@/lib/layers";
 import { useBackLayer } from "@/lib/back-stack";
 import { useSidebarKeys } from "@/lib/sidebar-keys";
 import { watchStalls } from "@/lib/stall-report";
+import { watchAttention } from "@/lib/attention";
 import { APP_NAME, assistantLogo, assistantMascot, loadProfile, useProfile, type Profile } from "@/lib/profile";
 import { forgetDevice, syncPush, usePush } from "@/lib/push";
 import { Mascot } from "@/components/mascot";
@@ -991,6 +992,8 @@ function Layout({ results, onSidebarResize }: { results: ReturnType<typeof useRe
   useEffect(() => void syncPrefs(profile?.user ?? ""), [profile?.user]);
   // 转圈 60 秒没进展、同一张卡连点：报给站点错误日志（乱用设计 6.1，lib/stall-report.ts）
   useEffect(() => watchStalls(), []);
+  // 叫人判据的页面一半（C-4）：报此刻在看哪段对话、看不看得见（服务端与 CC 桌面版托盘都按它判叫不叫人，lib/attention.ts）
+  useEffect(() => watchAttention(), []);
   const [area, setArea] = useState<HTMLDivElement | null>(null);
   const fits = useDockFits(area);
   const filing = useFiledCompany();

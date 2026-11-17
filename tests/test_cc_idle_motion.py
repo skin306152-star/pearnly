@@ -118,6 +118,7 @@ INTERVAL_SITES = [
     ("components/operator/bridge.ts", "const start = () => {", "有代录的产品、页面看得见时每 3 秒读一次桥（只有支持实操的 CC 桌面版才真读）；切到后台即停", 4),
     ("lib/stall-report.ts", "const maybeStart = () => {", "页面看得见、且有在忙标记时每 10 秒看转圈有没有进展（欠账 B40）；没有标记或到后台即停", 3),
     ("components/cloud-express.tsx", 'if (pair.phase !== "ready") return;', "「云端 Express」配对块显示命令时每秒走一次剩余时间，到 0、配好收起或关设置即停", 3),
+    ("lib/attention.ts", "if (look.visible && look.session)", "叫人判据（C-4）：打开着对话、页面看得见且有焦点时每 30 秒给服务端续一次；看不见、没开对话即停", 0),
 ]
 # 自己反复排 requestAnimationFrame 的循环：(文件, 函数名, 停下的条件——函数体里的原文)
 RAF_LOOPS = [
