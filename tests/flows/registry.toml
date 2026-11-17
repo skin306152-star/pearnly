@@ -456,6 +456,7 @@ covers = [
   "frontend/assistant/src/components/app-shortcuts.tsx",
   "frontend/assistant/src/components/shortcut.tsx",
   "frontend/assistant/src/lib/shortcut-keys.ts",
+  "frontend/assistant/src/lib/attention.ts",
   "frontend/assistant/src/i18n.ts",
   "frontend/assistant/src/components/assistant-ui/thread.tsx",
   "frontend/assistant/src/components/assistant-ui/thread-list.tsx",
