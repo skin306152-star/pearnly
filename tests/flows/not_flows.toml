@@ -351,3 +351,7 @@ reason = "取电脑日志（NLT #9，Cowork 那条通道）：要一台在线的
 [[file]]
 file = "frontend/assistant/src/components/computer-logs.tsx"
 reason = "CC 设置 → 连接里电脑那一行的「取日志」：点了要等真的 CC 桌面版交回日志才出「下载日志」，流程跑不了；类型检查与构建在闸门里，真机走拼车（产品地图 erp / cowork.cc.action.computer-logs）"
+
+[[file]]
+file = "frontend/assistant/src/lib/notify.ts"
+reason = "系统通知（Notification / service worker showNotification）在无头浏览器里不显示、点不到，流程没法看弹没弹、响没响；弹不弹（看着这段就不弹）由 tests/test_cc_attention.py、账户静音带 silent 由 tests/test_assistant_ui.py 离线守住"
