@@ -2423,3 +2423,4 @@ Edit company details	编辑公司资料	แก้ไขข้อมูลบร�
 Choose New company on its own	新建公司要单独选	เลือกสร้างบริษัทใหม่แยกกัน	新規会社は単独で選択	guide.fact.company_add.new_alone
 Fields to change	修改项	รายการที่จะแก้ไข	変更する項目	guide.step.company.fields
 More details	其他资料	ข้อมูลเพิ่มเติม	その他の情報	guide.step.company_add.fields
+Local Express	本地 Express	Express ในเครื่อง	ローカル Express	company.connect.expressLocal
