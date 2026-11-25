@@ -2340,3 +2340,4 @@ Listed suppliers or customers	列出了供应商或客户	แสดงราย�
 Void the document?	要作废单据吗？	ยกเลิกเอกสารหรือไม่	書類を取消しますか？	guide.consent.documents.void
 Void Reason	作废原因	เหตุผลในการยกเลิก	取消理由	guide.step.documents.reason
 Print	打印	พิมพ์	印刷	guide.step.documents.kind
+Local Express	本地 Express	Express ในเครื่อง	ローカル Express	company.connect.expressLocal
