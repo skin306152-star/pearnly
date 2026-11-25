@@ -2350,3 +2350,4 @@ Account Set	账套	ชุดบัญชี	会計データ	guide.step.stock_ent
 Void the document?	要作废单据吗？	ยกเลิกเอกสารหรือไม่	書類を取消しますか？	guide.consent.stock_entries.void
 Delete the draft?	要删除草稿吗？	ลบฉบับร่างหรือไม่	下書きを削除しますか？	guide.consent.stock_entries.delete_draft
 Remove the attachments?	要移除附件吗？	นำไฟล์แนบออกหรือไม่	添付ファイルを削除しますか？	guide.consent.stock_entries.detach
+Local Express	本地 Express	Express ในเครื่อง	ローカル Express	company.connect.expressLocal
