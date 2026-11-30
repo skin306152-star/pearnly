@@ -204,6 +204,16 @@ where = "CC 工具 erp_parties（列 / 搜供应商、客户，同两页列表�
 tests = ["unit:tests/test_erp_party_guide.py::TypedTool", "flow:erp.cc.guide.supplier", "flow:erp.cc.guide.customer"]
 
 [[row]]
+id = "erp.cc.tool.erp_products"
+product = "ERP"
+channel = "cc-chat"
+ends = ["desktop", "mobile"]
+kind = "cc-tool"
+anchor = "tool:erp:erp_products"
+where = "CC 工具 erp_products（列 / 搜物料、看一件，同物料页列表；只读，建改停用与分类走「物料」引导卡）"
+tests = ["unit:tests/test_erp_products_guide.py::TypedToolAndInline", "flow:erp.cc.guide.products"]
+
+[[row]]
 id = "erp.cc.tool.erp_company_note_save"
 product = "ERP"
 channel = "cc-chat"
@@ -359,8 +369,8 @@ channel = "cc-chat"
 ends = ["desktop", "mobile"]
 kind = "cc-tool"
 anchor = "tool:erp:erp_stock_guide"
-where = "CC 工具 erp_stock_guide（打字说要入库 / 出库 / 调拨 / 调整 / 查库存 / 盘点 / 收发存：只在对话里打开那张卡，物料、数量、单价由用户在卡上选填）"
-tests = ["unit:tests/test_erp_inventory_guide.py::OpenCard", "flow:erp.cc.guide.stock-entries", "flow:erp.cc.guide.inventory"]
+where = "CC 工具 erp_stock_guide（打字说要入库 / 出库 / 调拨 / 调整 / 查库存 / 盘点 / 收发存 / 物料：只在对话里打开那张卡，物料、数量、单价由用户在卡上选填）"
+tests = ["unit:tests/test_erp_inventory_guide.py::OpenCard", "flow:erp.cc.guide.stock-entries", "flow:erp.cc.guide.inventory", "flow:erp.cc.guide.products"]
 
 [[row]]
 id = "erp.cc.tool.erp_stocktake_close"
@@ -869,7 +879,8 @@ ends = ["desktop", "mobile"]
 kind = "nav-page"
 anchor = "nav:erp:pearnly-products"
 where = "侧栏「pearnly-products」"
-tests = ["flow:erp.products.create", "flow:erp.products.clash", "flow:erp.products.opening", "flow:erp.products.import", "flow:erp.keyboard.dialogs", "flow:erp.field-help", "impact:erp.page.products", "impact:erp.products.new-dialog.scan", "impact:erp.products.find-by-code"]
+cc = ["erp_products", "erp_stock_guide"]
+tests = ["flow:erp.cc.guide.products", "flow:erp.products.create", "flow:erp.products.clash", "flow:erp.products.opening", "flow:erp.products.import", "flow:erp.keyboard.dialogs", "flow:erp.field-help", "impact:erp.page.products", "impact:erp.products.new-dialog.scan", "impact:erp.products.find-by-code"]
 
 [[row]]
 id = "erp.desk.pearnly-purchase"
@@ -1311,6 +1322,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-products:product.action.new"
 where = "pearnly-products 页头「product.action.new」"
+cc = ["erp_stock_guide"]
 tests = ["flow:erp.products.create"]
 
 [[row]]
@@ -1321,6 +1333,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-products:product.action.submit"
 where = "pearnly-products 页头「product.action.submit」"
+cc = ["erp_stock_guide"]
 tests = ["flow:erp.products.create"]
 
 [[row]]

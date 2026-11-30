@@ -530,6 +530,7 @@ Direction,Direction
 Direction Guessed,Direction Guessed
 Direction must be in or out,Direction must be in or out
 Disable,Disable
+Disable it?,Disable it?
 Disable the customer?,Disable the customer?
 Disable the supplier?,Disable the supplier?
 Disable {0},Disable {0}
@@ -596,6 +597,8 @@ Each returned line must be an Express stock item,Each returned line must be an E
 Each terminal sells from the warehouse named on it (use one of the warehouse names above; blank uses the first).,Each terminal sells from the warehouse named on it (use one of the warehouse names above; blank uses the first).
 Edit,Edit
 Edit Cart,Edit Cart
+Edit Category,Edit Category
+Edit Product,Edit Product
 Edit Receipt,Edit Receipt
 Edit card,Edit card
 Edit company details,Edit company details
@@ -878,6 +881,7 @@ Listed companies,Listed companies
 Listed companies to add,Listed companies to add
 Listed documents,Listed documents
 Listed open invoices,Listed open invoices
+Listed products,Listed products
 Listed stock counts,Listed stock counts
 Listed suppliers or customers,Listed suppliers or customers
 Listing collection methods,Listing collection methods
@@ -890,6 +894,7 @@ Location,Location
 Location code,Location code
 Locations,Locations
 Looked up stock,Looked up stock
+Looking up products,Looking up products
 Looking up stock,Looking up stock
 Lookup failed,Lookup failed
 "Lookup failed, please fill in manually","Lookup failed, please fill in manually"
@@ -1206,6 +1211,7 @@ Product Adjustment,Product Adjustment
 Product Code,Product Code
 Product Code  {0}  to  {1},Product Code  {0}  to  {1}
 Product Code must be in ascending order,Product Code must be in ascending order
+Product Details,Product Details
 Product ID,Product ID
 Product Name,Product Name
 Product Ref,Product Ref
@@ -2646,6 +2652,7 @@ guide.business.customer,Customers
 guide.business.documents,Documents
 guide.business.inventory,Stock
 guide.business.pending,Pending
+guide.business.products,Products
 guide.business.stock_adjust,Product Adjustment
 guide.business.stock_card,Stock Card Report
 guide.business.stock_entries,Stock Entries
@@ -2659,6 +2666,7 @@ guide.consent.company.note_delete,Delete the note?
 guide.consent.customer.inactive,Disable the customer?
 guide.consent.documents.delete,Delete the documents?
 guide.consent.documents.void,Void the document?
+guide.consent.products.inactive,Disable it?
 guide.consent.stock_entries.delete_draft,Delete the draft?
 guide.consent.stock_entries.detach,Remove the attachments?
 guide.consent.stock_entries.void,Void the document?
@@ -2675,6 +2683,7 @@ guide.open.company_add,Choose the companies to add.
 guide.open.customer,Choose an action.
 guide.open.documents,Choose an action.
 guide.open.pending,Choose a document.
+guide.open.products,Choose an action.
 guide.open.stock_card,Choose the report and dates.
 guide.open.stocktake,Choose an action.
 guide.open.supplier,Choose an action.
@@ -2689,6 +2698,8 @@ guide.option.pending.handle,Handle
 guide.option.work.done,Mark complete or incomplete
 guide.option.work.move,Move card
 guide.option.work.update,Edit card
+guide.products.category_edit,Edit Category
+guide.products.edit,Edit Product
 guide.refused.stock_day_period,Not in the selected month
 guide.refused.stock_files_limit,Too many items
 guide.refused.stock_units_mismatch,The number of units does not match the quantity
@@ -2763,6 +2774,14 @@ guide.step.inventory.warehouse,Warehouse
 guide.step.pending.action,Action
 guide.step.pending.item,Document
 guide.step.pending.items,Documents
+guide.step.products.action,Action
+guide.step.products.category,Category
+guide.step.products.changes,Product Details
+guide.step.products.fields,Product Details
+guide.step.products.group,Category
+guide.step.products.group_name,Category Name
+guide.step.products.product,Product
+guide.step.products.status,Status
 guide.step.stock_adjust.book,Account Set
 guide.step.stock_adjust.day,Date
 guide.step.stock_adjust.file,Attachments

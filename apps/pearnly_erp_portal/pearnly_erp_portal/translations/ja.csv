@@ -530,6 +530,7 @@ Direction,方向
 Direction Guessed,方向は推定
 Direction must be in or out,方向は入庫か出庫のいずれかです
 Disable,無効化
+Disable it?,無効にしますか？
 Disable the customer?,顧客を無効にしますか？
 Disable the supplier?,仕入先を無効にしますか？
 Disable {0},{0}件を無効化
@@ -596,6 +597,8 @@ Each returned line must be an Express stock item,返品明細は Express の在�
 Each terminal sells from the warehouse named on it (use one of the warehouse names above; blank uses the first).,レジごとに販売する倉庫を指定します（上の倉庫名を記入。空欄なら最初の倉庫）。
 Edit,編集
 Edit Cart,カートに戻る
+Edit Category,カテゴリを編集
+Edit Product,商品を編集
 Edit Receipt,領収書を編集
 Edit card,カードを編集
 Edit company details,会社情報を編集
@@ -878,6 +881,7 @@ Listed companies,会社一覧を表示
 Listed companies to add,追加できる会社を表示
 Listed documents,書類を一覧しました
 Listed open invoices,未入金の請求書を確認しました
+Listed products,商品一覧を表示
 Listed stock counts,棚卸の一覧を確認しました
 Listed suppliers or customers,仕入先または顧客一覧を表示
 Listing collection methods,入金方法を確認しています
@@ -890,6 +894,7 @@ Location,棚番
 Location code,ロケーションコード
 Locations,ロケーション一覧
 Looked up stock,在庫を照会しました
+Looking up products,商品を照会しています
 Looking up stock,在庫を照会しています
 Lookup failed,検索できませんでした
 "Lookup failed, please fill in manually",照会に失敗しました。手入力してください
@@ -1206,6 +1211,7 @@ Product Adjustment,商品調整
 Product Code,品目コード
 Product Code  {0}  to  {1},品目コード  {0}  ～  {1}
 Product Code must be in ascending order,「品目コード」は昇順で指定してください
+Product Details,商品情報
 Product ID,商品ID
 Product Name,商品名
 Product Ref,商品の外部参照
@@ -2646,6 +2652,7 @@ guide.business.customer,顧客
 guide.business.documents,書類
 guide.business.inventory,在庫
 guide.business.pending,処理待ち
+guide.business.products,商品
 guide.business.stock_adjust,商品調整
 guide.business.stock_card,受払在庫表
 guide.business.stock_entries,在庫伝票
@@ -2659,6 +2666,7 @@ guide.consent.company.note_delete,メモを削除しますか？
 guide.consent.customer.inactive,顧客を無効にしますか？
 guide.consent.documents.delete,書類を削除しますか？
 guide.consent.documents.void,書類を取消しますか？
+guide.consent.products.inactive,無効にしますか？
 guide.consent.stock_entries.delete_draft,下書きを削除しますか？
 guide.consent.stock_entries.detach,添付ファイルを削除しますか？
 guide.consent.stock_entries.void,書類を取消しますか？
@@ -2675,6 +2683,7 @@ guide.open.company_add,追加する会社を選択してください。
 guide.open.customer,操作を選択してください。
 guide.open.documents,操作を選択してください。
 guide.open.pending,書類を選択してください。
+guide.open.products,操作を選択してください。
 guide.open.stock_card,レポートと日付を選択してください。
 guide.open.stocktake,操作を選択してください。
 guide.open.supplier,操作を選択してください。
@@ -2689,6 +2698,8 @@ guide.option.pending.handle,処理
 guide.option.work.done,完了・未完了を切り替え
 guide.option.work.move,カードを移動
 guide.option.work.update,カードを編集
+guide.products.category_edit,カテゴリを編集
+guide.products.edit,商品を編集
 guide.refused.stock_day_period,選択した月ではありません
 guide.refused.stock_files_limit,項目が多すぎます
 guide.refused.stock_units_mismatch,個体数が数量と一致しません
@@ -2763,6 +2774,14 @@ guide.step.inventory.warehouse,倉庫
 guide.step.pending.action,操作
 guide.step.pending.item,書類
 guide.step.pending.items,書類
+guide.step.products.action,操作
+guide.step.products.category,カテゴリ
+guide.step.products.changes,商品情報
+guide.step.products.fields,商品情報
+guide.step.products.group,カテゴリ
+guide.step.products.group_name,カテゴリ名
+guide.step.products.product,商品
+guide.step.products.status,状態
 guide.step.stock_adjust.book,会計データ
 guide.step.stock_adjust.day,日付
 guide.step.stock_adjust.file,添付ファイル

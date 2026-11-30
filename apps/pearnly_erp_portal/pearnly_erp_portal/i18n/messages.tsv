@@ -2423,3 +2423,18 @@ Edit company details	编辑公司资料	แก้ไขข้อมูลบร�
 Choose New company on its own	新建公司要单独选	เลือกสร้างบริษัทใหม่แยกกัน	新規会社は単独で選択	guide.fact.company_add.new_alone
 Fields to change	修改项	รายการที่จะแก้ไข	変更する項目	guide.step.company.fields
 More details	其他资料	ข้อมูลเพิ่มเติม	その他の情報	guide.step.company_add.fields
+Products	物料	สินค้า	商品	guide.business.products
+Choose an action.	选择操作。	เลือกการดำเนินการ	操作を選択してください。	guide.open.products
+Action	操作	การดำเนินการ	操作	guide.step.products.action
+Product	物料	สินค้า	商品	guide.step.products.product
+Category	分类	หมวดหมู่	カテゴリ	guide.step.products.group
+Product Details	物料资料	ข้อมูลสินค้า	商品情報	guide.step.products.fields
+Product Details	物料资料	ข้อมูลสินค้า	商品情報	guide.step.products.changes
+Category	分类	หมวดหมู่	カテゴリ	guide.step.products.category
+Category Name	分类名称	ชื่อหมวดหมู่	カテゴリ名	guide.step.products.group_name
+Status	状态	สถานะ	状態	guide.step.products.status
+Disable it?	要停用吗？	ปิดใช้งานหรือไม่	無効にしますか？	guide.consent.products.inactive
+Edit Product	编辑物料	แก้ไขสินค้า	商品を編集	guide.products.edit
+Edit Category	编辑分类	แก้ไขหมวดหมู่	カテゴリを編集	guide.products.category_edit
+Listed products	列出了物料	แสดงรายการสินค้า	商品一覧を表示
+Looking up products	正在查询物料	กำลังค้นหาสินค้า	商品を照会しています

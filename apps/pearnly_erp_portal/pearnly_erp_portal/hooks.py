@@ -695,14 +695,16 @@ pearnly_write_precheck = {
 pearnly_assistant_tools = ["pearnly_core.express_operator.tools.TOOLS", "pearnly_erp_portal.masters.cc_tools.TOOLS",
                            "pearnly_erp_portal.express.cc_tools.TOOLS", "pearnly_erp_portal.inventory.cc_tools.TOOLS",
                            "pearnly_erp_portal.collection.cc_tools.TOOLS", "pearnly_erp_portal.work.cc_tools.TOOLS",
-                           "pearnly_erp_portal.cashier.cc_tools.TOOLS"]
+                           "pearnly_erp_portal.cashier.cc_tools.TOOLS",
+                           "pearnly_erp_portal.products.cc_tools.TOOLS"]
 pearnly_assistant_guidance = ["pearnly_erp_portal.masters.cc_tools.GUIDANCE", "pearnly_erp_portal.express.cc_tools.GUIDANCE"]
 # CC 工具执行期间「当前公司」是对话挂的那家（`masters.company.acting`，盘点 2026-11-08 ①）：库存、物料、盘点等按当前公司取数的服务都跟着走
 pearnly_assistant_tool_context = ["pearnly_erp_portal.masters.cc_tools.acting_filed"]
 pearnly_assistant_step_names = ["pearnly_core.express_operator.tools.STEP_NAMES",
                                 "pearnly_erp_portal.express.cc_tools.STEP_NAMES", "pearnly_erp_portal.inventory.cc_tools.STEP_NAMES",
                                 "pearnly_erp_portal.collection.cc_tools.STEP_NAMES", "pearnly_erp_portal.work.cc_tools.STEP_NAMES",
-                                "pearnly_erp_portal.cashier.cc_tools.STEP_NAMES"]
+                                "pearnly_erp_portal.cashier.cc_tools.STEP_NAMES",
+                                "pearnly_erp_portal.products.cc_tools.STEP_NAMES"]
 # 对话按 ERP 公司归组：provider 交给共用层（`pearnly_core.assistant.projects`），公司接口前缀与分区也在它上面声明
 pearnly_assistant_projects = ["pearnly_erp_portal.masters.cc_projects"]
 # 公司建、改名、停用、启用、删：推给能看这家的人，CC 侧栏即时更新（`masters.cc_service`）
@@ -721,7 +723,8 @@ pearnly_guides = ["pearnly_erp_portal.express.cc_guides.GUIDES", "pearnly_erp_po
                   "pearnly_erp_portal.inventory.cc_stock_guides.GUIDES", "pearnly_erp_portal.inventory.cc_guide_inventory.GUIDES",
                   "pearnly_erp_portal.masters.cc_guide_party.GUIDES", "pearnly_erp_portal.inventory.cc_guide_entries.GUIDES",
                   "pearnly_erp_portal.work.cc_guide.GUIDES",
-                  "pearnly_erp_portal.cashier.cc_guide.GUIDES"]
+                  "pearnly_erp_portal.cashier.cc_guide.GUIDES",
+                  "pearnly_erp_portal.products.cc_guide.GUIDES"]
 # 引导菜单按这段对话公司的账本种类过滤（声明 ledgers；共用 assistant.guide.registry.ledger_of）
 pearnly_guide_ledger = ["pearnly_erp_portal.express.conversation.guide_ledger"]
 

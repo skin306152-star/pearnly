@@ -530,6 +530,7 @@ Direction,ทิศทาง
 Direction Guessed,ทิศทางจากการคาดคะเน
 Direction must be in or out,ทิศทางต้องเป็น รับเข้า หรือ จ่ายออก เท่านั้น
 Disable,ปิดใช้งาน
+Disable it?,ปิดใช้งานหรือไม่
 Disable the customer?,ปิดใช้งานลูกค้าหรือไม่
 Disable the supplier?,ปิดใช้งานผู้จำหน่ายหรือไม่
 Disable {0},ปิดใช้งาน {0}
@@ -596,6 +597,8 @@ Each returned line must be an Express stock item,รายการรับค�
 Each terminal sells from the warehouse named on it (use one of the warehouse names above; blank uses the first).,เครื่องขายแต่ละเครื่องขายจากคลังที่ระบุไว้ (ใช้ชื่อคลังด้านบน ถ้าเว้นว่างจะใช้คลังแรก)
 Edit,แก้ไข
 Edit Cart,กลับไปที่ตะกร้า
+Edit Category,แก้ไขหมวดหมู่
+Edit Product,แก้ไขสินค้า
 Edit Receipt,แก้ไขใบเสร็จ
 Edit card,แก้ไขการ์ด
 Edit company details,แก้ไขข้อมูลบริษัท
@@ -878,6 +881,7 @@ Listed companies,แสดงรายชื่อบริษัท
 Listed companies to add,แสดงบริษัทที่เพิ่มได้
 Listed documents,ดูรายการเอกสารแล้ว
 Listed open invoices,ดูใบแจ้งหนี้ค้างชำระแล้ว
+Listed products,แสดงรายการสินค้า
 Listed stock counts,ดูรายการตรวจนับสต็อกแล้ว
 Listed suppliers or customers,แสดงรายชื่อผู้จำหน่ายหรือลูกค้า
 Listing collection methods,กำลังดูวิธีรับชำระ
@@ -890,6 +894,7 @@ Location,ตำแหน่ง
 Location code,รหัสตำแหน่ง
 Locations,รายการตำแหน่ง
 Looked up stock,ตรวจสอบสต็อกแล้ว
+Looking up products,กำลังค้นหาสินค้า
 Looking up stock,กำลังตรวจสอบสต็อก
 Lookup failed,ค้นหาไม่สำเร็จ
 "Lookup failed, please fill in manually",ค้นหาไม่สำเร็จ กรุณากรอกข้อมูลด้วยตนเอง
@@ -1206,6 +1211,7 @@ Product Adjustment,ปรับปรุงสินค้า
 Product Code,รหัสสินค้า
 Product Code  {0}  to  {1},รหัสสินค้า  {0}  ถึง  {1}
 Product Code must be in ascending order,รหัสสินค้า ต้องเรียงลำดับจากน้อยไปมาก
+Product Details,ข้อมูลสินค้า
 Product ID,รหัสระบุสินค้า
 Product Name,ชื่อสินค้า
 Product Ref,รหัสอ้างอิงสินค้า
@@ -2646,6 +2652,7 @@ guide.business.customer,ลูกค้า
 guide.business.documents,เอกสาร
 guide.business.inventory,สต็อก
 guide.business.pending,รอดำเนินการ
+guide.business.products,สินค้า
 guide.business.stock_adjust,ปรับปรุงสินค้า
 guide.business.stock_card,รายงานรับ-จ่าย-คงเหลือ
 guide.business.stock_entries,เอกสารสต็อก
@@ -2659,6 +2666,7 @@ guide.consent.company.note_delete,ลบบันทึกหรือไม่
 guide.consent.customer.inactive,ปิดใช้งานลูกค้าหรือไม่
 guide.consent.documents.delete,ลบเอกสารหรือไม่
 guide.consent.documents.void,ยกเลิกเอกสารหรือไม่
+guide.consent.products.inactive,ปิดใช้งานหรือไม่
 guide.consent.stock_entries.delete_draft,ลบฉบับร่างหรือไม่
 guide.consent.stock_entries.detach,นำไฟล์แนบออกหรือไม่
 guide.consent.stock_entries.void,ยกเลิกเอกสารหรือไม่
@@ -2675,6 +2683,7 @@ guide.open.company_add,เลือกบริษัทที่จะเพิ
 guide.open.customer,เลือกการดำเนินการ
 guide.open.documents,เลือกการดำเนินการ
 guide.open.pending,เลือกเอกสาร
+guide.open.products,เลือกการดำเนินการ
 guide.open.stock_card,เลือกรายงานและวันที่
 guide.open.stocktake,เลือกการดำเนินการ
 guide.open.supplier,เลือกการดำเนินการ
@@ -2689,6 +2698,8 @@ guide.option.pending.handle,ดำเนินการ
 guide.option.work.done,ทำเครื่องหมายเสร็จหรือยังไม่เสร็จ
 guide.option.work.move,ย้ายการ์ด
 guide.option.work.update,แก้ไขการ์ด
+guide.products.category_edit,แก้ไขหมวดหมู่
+guide.products.edit,แก้ไขสินค้า
 guide.refused.stock_day_period,ไม่อยู่ในเดือนที่เลือก
 guide.refused.stock_files_limit,รายการมากเกินไป
 guide.refused.stock_units_mismatch,จำนวนรายชิ้นไม่ตรงกับจำนวน
@@ -2763,6 +2774,14 @@ guide.step.inventory.warehouse,คลังสินค้า
 guide.step.pending.action,การดำเนินการ
 guide.step.pending.item,เอกสาร
 guide.step.pending.items,เอกสาร
+guide.step.products.action,การดำเนินการ
+guide.step.products.category,หมวดหมู่
+guide.step.products.changes,ข้อมูลสินค้า
+guide.step.products.fields,ข้อมูลสินค้า
+guide.step.products.group,หมวดหมู่
+guide.step.products.group_name,ชื่อหมวดหมู่
+guide.step.products.product,สินค้า
+guide.step.products.status,สถานะ
 guide.step.stock_adjust.book,ชุดบัญชี
 guide.step.stock_adjust.day,วันที่
 guide.step.stock_adjust.file,ไฟล์แนบ

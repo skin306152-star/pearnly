@@ -3507,3 +3507,17 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/cc_guide_pending.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_pending.py",
 ]
+
+[[flow]]
+id = "erp.cc.guide.products"
+title = "ERP 版 CC 物料引导（直写）真页面：新建分类 → 新建物料（带分类）→ 停用一件；物料页列表与入库单物料选择框读回与网页办的一样"
+module = "scripts/flows/erp_cc_guide_products.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/products/cc_guide.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/products/guide.py",
+]

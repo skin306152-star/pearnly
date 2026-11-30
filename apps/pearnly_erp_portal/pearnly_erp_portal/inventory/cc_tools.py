@@ -198,7 +198,7 @@ def stock_card_export(tool_input) -> str:
 
 LOOKUP_MAX = 50  # 一次最多回几行（同盘点列表的上限）；下一页按 next_offset 取
 # 打字开卡能开的库存类卡片（声明 `inventory.cc_guide_inventory` / `cc_stock_guides` / `cc_guide` / `cc_guide_card`）
-CARDS = ("inventory", "stock_in", "stock_out", "stock_transfer", "stock_adjust", "stocktake", "stock_card")
+CARDS = ("inventory", "stock_in", "stock_out", "stock_transfer", "stock_adjust", "stocktake", "stock_card", "products")
 NOT_IN_CONVERSATION = "not_in_conversation"
 NO_COMPANY = "no_company"
 NO_COMPANY_NOTE = ("This conversation is not filed under a company. Ask the user with ask_user which company, file this "
@@ -347,7 +347,7 @@ TOOLS = [
      "description": "Opens a stock card in this conversation; it is the only way stock in (receive), stock out (issue), a "
                     "stock transfer or a product adjustment the user wants recorded is recorded here, and it also opens the "
                     "stock list export (inventory), the stock count (stocktake) and the stock receipt-issue report "
-                    "(stock_card). On the card the user picks the warehouse, products, quantities and prices and confirms; "
+                    "(stock_card) and the products card (products: add, edit or disable a product, manage categories). On the card the user picks the warehouse, products, quantities and prices and confirms; "
                     "nothing is recorded until they do, and this tool takes no products, quantities or prices. Questions "
                     "about how much is on hand are answered with erp_stock_lookup, without a card.",
      "input_schema": {"type": "object", "properties": {"business": {"type": "string", "enum": list(CARDS)}},

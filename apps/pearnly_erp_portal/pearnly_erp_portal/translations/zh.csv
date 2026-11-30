@@ -530,6 +530,7 @@ Direction,方向
 Direction Guessed,方向为推断
 Direction must be in or out,方向只能是入库或出库
 Disable,停用
+Disable it?,要停用吗？
 Disable the customer?,要停用客户吗？
 Disable the supplier?,要停用供应商吗？
 Disable {0},停用 {0}
@@ -596,6 +597,8 @@ Each returned line must be an Express stock item,退货明细须为 Express 库�
 Each terminal sells from the warehouse named on it (use one of the warehouse names above; blank uses the first).,每台收银台写明从哪个仓卖货（填上面某个仓库名，留空就用第一个仓）。
 Edit,编辑
 Edit Cart,返回购物车
+Edit Category,编辑分类
+Edit Product,编辑物料
 Edit Receipt,编辑收据
 Edit card,编辑卡片
 Edit company details,编辑公司资料
@@ -878,6 +881,7 @@ Listed companies,列出了公司
 Listed companies to add,列出了可添加的公司
 Listed documents,查看了单据
 Listed open invoices,查看了未收清的发票
+Listed products,列出了物料
 Listed stock counts,查看了盘点列表
 Listed suppliers or customers,列出了供应商或客户
 Listing collection methods,正在查看收款方式
@@ -890,6 +894,7 @@ Location,仓位
 Location code,仓位编码
 Locations,仓位清单
 Looked up stock,查询了库存
+Looking up products,正在查询物料
 Looking up stock,正在查询库存
 Lookup failed,查找失败
 "Lookup failed, please fill in manually",查询失败，请手动填写
@@ -1206,6 +1211,7 @@ Product Adjustment,物料调整
 Product Code,物料代码
 Product Code  {0}  to  {1},物料代码  {0}  至  {1}
 Product Code must be in ascending order,“物料代码”必须从小到大
+Product Details,物料资料
 Product ID,物料标识
 Product Name,物料名称
 Product Ref,物料外部标识
@@ -2646,6 +2652,7 @@ guide.business.customer,客户
 guide.business.documents,单据
 guide.business.inventory,库存
 guide.business.pending,待处理
+guide.business.products,物料
 guide.business.stock_adjust,物料调整
 guide.business.stock_card,收发存报表
 guide.business.stock_entries,库存单
@@ -2659,6 +2666,7 @@ guide.consent.company.note_delete,要删除笔记吗？
 guide.consent.customer.inactive,要停用客户吗？
 guide.consent.documents.delete,要删除单据吗？
 guide.consent.documents.void,要作废单据吗？
+guide.consent.products.inactive,要停用吗？
 guide.consent.stock_entries.delete_draft,要删除草稿吗？
 guide.consent.stock_entries.detach,要移除附件吗？
 guide.consent.stock_entries.void,要作废单据吗？
@@ -2675,6 +2683,7 @@ guide.open.company_add,选择要添加的公司。
 guide.open.customer,选择操作。
 guide.open.documents,选择操作。
 guide.open.pending,选择单据。
+guide.open.products,选择操作。
 guide.open.stock_card,选择报表和日期。
 guide.open.stocktake,选择操作。
 guide.open.supplier,选择操作。
@@ -2689,6 +2698,8 @@ guide.option.pending.handle,处理
 guide.option.work.done,标记完成或未完成
 guide.option.work.move,移动卡片
 guide.option.work.update,编辑卡片
+guide.products.category_edit,编辑分类
+guide.products.edit,编辑物料
 guide.refused.stock_day_period,不在所选月份
 guide.refused.stock_files_limit,项目过多
 guide.refused.stock_units_mismatch,台数与数量不符
@@ -2763,6 +2774,14 @@ guide.step.inventory.warehouse,仓库
 guide.step.pending.action,操作
 guide.step.pending.item,单据
 guide.step.pending.items,单据
+guide.step.products.action,操作
+guide.step.products.category,分类
+guide.step.products.changes,物料资料
+guide.step.products.fields,物料资料
+guide.step.products.group,分类
+guide.step.products.group_name,分类名称
+guide.step.products.product,物料
+guide.step.products.status,状态
 guide.step.stock_adjust.book,账套
 guide.step.stock_adjust.day,日期
 guide.step.stock_adjust.file,附件
