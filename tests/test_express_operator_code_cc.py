@@ -1259,6 +1259,21 @@ class HandInAgainTests(Base):
         self.assertEqual(out["status"], api.NOTHING_HANDED_IN)  # 结果不明要人先在 Express 核对，不重交
         self.assertEqual(out["skipped"], [{"doc_id": "D2", "reason": "last_write_result_unknown"}])
 
+    def test_a_skipped_twin_is_handed_in_again_only_when_the_user_said_enter_it_again(self):
+        # 同一张票已写进 Express 的（交单回执 written，行「已跳过」）：计划里用户说了「再录一次」才重交，并放行（batch.again）
+        doc = frappe.get_doc("Pearnly Express Operator Task", self.task)
+        next(row for row in doc.documents if row.doc_id == "D3").state = "skipped"
+        doc.save()
+        out = api.hand_in("CO-1", self.task, ["D3"])
+        self.assertEqual(out["skipped"], [{"doc_id": "D3", "reason": "skipped"}])
+        batches = []
+        submit = STATE["attrs"]["p.submit"]
+        STATE["attrs"]["p.submit"] = lambda company, ids, batch, computer, answers: batches.append(dict(batch)) or submit(
+            company, ids, batch, computer, answers)
+        out = api.hand_in("CO-1", self.task, ["D3"], again=["D3"])
+        self.assertEqual(out["results"], [{"doc_id": "D3", "status": "queued"}])
+        self.assertEqual(batches[-1]["again"], ["D3"])
+
     def test_nothing_left_to_hand_in_is_a_status_not_invalid_request(self):
         out = api.hand_in("CO-1", self.task, ["D1", "D3"])
         self.assertEqual(out["status"], api.NOTHING_HANDED_IN)

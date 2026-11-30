@@ -257,14 +257,14 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
         if locked.status != "preparing":
             # 交过一次的任务（11-30 云端真机：第一次有一张没录成，补答后再点「写入」一律「请求无效」、写账件建不出来）：
             # 按单分流——没录成的在任务里带着答案重交（同任务内作答 / 重试），在排 / 在录 / 已入账 / 结果不明 / 不在任务里的跳过并给原因
-            results, skipped = tasks.rehand(locked, doc_ids, answers)
+            results, skipped = tasks.rehand(locked, doc_ids, answers, again)
             return {"batch": locked.name, "results": results, "skipped": skipped,
                     **({} if results else {"status": NOTHING_HANDED_IN})}
         # 交哪些单由服务端按这家公司这个月的完整待录清单定（第 4 项，主会话 11-10：页面只交已加载的那几页，第 51 张起漏掉）；
         # 写入计划给的单是这份清单里用户同意写的那几张（`hand_in`），清单外的不交
-        wanted = set(doc_ids)
+        wanted = list(dict.fromkeys(doc_ids))
         doc_ids, server_groups, listed = waiting(company, found["period"], [str(doc_id) for doc_id in again], task=task)
-        doc_ids = [doc_id for doc_id in doc_ids if doc_id in wanted]
+        doc_ids = [doc_id for doc_id in doc_ids if doc_id in set(wanted)]
         if not doc_ids:
             # 一张都不在待录清单里：不建空批次，按清单给的原因（结果不明 / 已入账）说，其余是「不在待录清单里」
             reasons = {str(item.get("doc_id")): str(item.get("reason") or "") for item in listed}

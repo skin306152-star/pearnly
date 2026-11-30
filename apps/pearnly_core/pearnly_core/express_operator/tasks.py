@@ -460,11 +460,15 @@ def take_controls(name) -> list:
     return pending
 
 
-def _resubmit(doc, rows, answers=None) -> None:
-    """把这几张按原批次号（任务号）交回产品、派给原来那台电脑；交上的转「排队」、任务回「等电脑空闲」，没交上的记原因。"""
+def _resubmit(doc, rows, answers=None, again=()) -> None:
+    """把这几张按原批次号（任务号）交回产品、派给原来那台电脑；交上的转「排队」、任务回「等电脑空闲」，没交上的记原因。
+    ``again``：用户说了「再录一次」的单（同一张票已写进 Express 的产品默认跳过，按 ``batch["again"]`` 放行，同 `api.start`）。"""
     from pearnly_core.assistant import guided
 
     batch = {"id": doc.name, "total": len(rows), "start_at": 0, "task": doc.name}
+    listed = [row.doc_id for row in rows if row.doc_id in set(again or ())]
+    if listed:
+        batch["again"] = listed
     # 重交在页面（继续 / 中途作答）或后台（收尾）里发生，不在工具调用里：进任务的对话再交，与开始卡出题、写入计划判定同一口径
     # （否则按网页口径重新准备，开始卡上答的收入科目等引导口径的答案被连接默认值顶掉）
     with guided.within(doc.session_id or ""):
@@ -490,30 +494,32 @@ NOT_IN_TASK = "not_in_task"
 RESULT_UNKNOWN_SKIP = "last_write_result_unknown"  # 同 `api.waiting` 的跳过原因
 
 
-def rehand(doc, doc_ids, answers=None) -> tuple:
+def rehand(doc, doc_ids, answers=None, again=()) -> tuple:
     """写入计划在交过一次的任务里再开始（11-30 云端真机：第一次一张没录成、补答后再点「写入」被判「请求无效」）：``doc`` 是
     调用方加锁读出的任务。这个任务里「未完成」的单带着答案在同一任务里重交（同 :func:`answer` 的路：先问产品此刻状态、按原批次号
     交回）；在排 / 在录 / 已入账 / 结果不明 / 已跳过 / 不在这个任务里的不交，逐张给原因。回 ``(交了的结果行, 跳过的 [{doc_id, reason}])``。"""
     answers = answers if isinstance(answers, dict) else {}
+    again = {str(doc_id) for doc_id in again or ()}
     rows = {r.doc_id: r for r in doc.get("documents") or []}
-    wanted = [str(doc_id) for doc_id in doc_ids or () if doc_id]
+    wanted = list(dict.fromkeys(str(doc_id) for doc_id in doc_ids or () if doc_id))
     _refresh(doc, [rows[doc_id] for doc_id in wanted if doc_id in rows and rows[doc_id].state in OPEN_STATES])
-    again, skipped = [], []
+    handed, skipped = [], []
     for doc_id in wanted:
         row = rows.get(doc_id)
         if row is None:
             skipped.append({"doc_id": doc_id, "reason": NOT_IN_TASK})
         elif row.state == "not_done" and row.reason == RESULT_UNKNOWN:
             skipped.append({"doc_id": doc_id, "reason": RESULT_UNKNOWN_SKIP})
-        elif row.state == "not_done":
-            again.append(row)
+        elif row.state == "not_done" or (row.state == "skipped" and doc_id in again):
+            # 「已跳过」的是同一张票已写进 Express 的（交单回执 written）：用户说了「再录一次」才重交
+            handed.append(row)
         else:
             skipped.append({"doc_id": doc_id, "reason": REHAND_SKIP.get(row.state) or str(row.state or "")})
-    if again:
-        _resubmit(doc, again, {row.doc_id: list(answers.get(row.doc_id) or []) for row in again})
+    if handed:
+        _resubmit(doc, handed, {row.doc_id: list(answers.get(row.doc_id) or []) for row in handed}, again)
     _save(doc)
     results = [{"doc_id": row.doc_id, "status": "queued" if row.state == "queued" else "not_done",
-                **({"reason": row.reason} if row.state != "queued" and row.reason else {})} for row in again]
+                **({"reason": row.reason} if row.state != "queued" and row.reason else {})} for row in handed]
     return results, skipped
 
 
