@@ -54,11 +54,13 @@ function Write-Done([string]$What) {
 }
 function Close-Session([string]$Outcome = '') {
     if ($Logoff -and $script:freshSession) {
-        Write-Done $(if ($Outcome) { $Outcome } else { 'logoff' })
+        if (-not $Outcome) { $Outcome = 'logoff' }
+        Write-Done $Outcome
         try { & (Join-Path $env:SystemRoot 'System32\logoff.exe') } catch { & (Join-Path $env:SystemRoot 'System32\shutdown.exe') /l }
     }
     elseif ($Logoff) {
-        Write-Done $(if ($Outcome) { $Outcome } else { 'kept' })
+        if (-not $Outcome) { $Outcome = 'kept' }
+        Write-Done $Outcome
     }
 }
 # 自动安装（-Logoff）时，本用户已经有一份我们装的云端 CC 在跑（任何会话里）：不重新配对、不动快捷方式，写 running 收尾
