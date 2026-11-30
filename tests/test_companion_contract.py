@@ -1696,6 +1696,10 @@ class CompanyFolders(unittest.TestCase):
         self.assertIn('result["install_blocked"] = True', self.bridge)
         self.assertIn("installBlocked: value.install_blocked === true", row)
         self.assertIn("install_blocked?: unknown", row)
+        # 11-30：安装连接登录后 60 秒没握手（旧会话挡住）→ 桥回 install_logoff，页面显示需先注销云端登录
+        self.assertIn('result["install_logoff"] = True', self.bridge)
+        self.assertIn("installLogoff: value.install_logoff === true", row)
+        self.assertIn("install_logoff?: unknown", row)
         # 桥回的 cloud_status 键（settings_link.status / cloud_summary）与页面读的一致
         status = (COMPANION / "cloud_link/settings_link.py").read_text(encoding="utf-8")
         for key in ('"remembered"', '"reason"', '"places"', '"cloud"', '"scanned_at"', '"add"'):

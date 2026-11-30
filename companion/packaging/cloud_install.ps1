@@ -11,7 +11,7 @@
 #   3. 启动一次 companion.exe --cloud --pair <令牌>，按退出码打印一行结果；
 #   4. 配对成功（退出码 0）才在本用户「启动」文件夹建快捷方式 CC.lnk：companion.exe --cloud（不带令牌），再启动一次
 #      companion.exe --cloud；配对失败不留快捷方式（之前安装建的、指向上面目录的 CC.lnk 删掉）。
-# 不做的事：不要管理员、不改系统设置与执行策略、不建计划任务、不写注册表、不碰上面两个目录以外的地方；
+# 不做的事：不要管理员、不改系统设置与执行策略、不建计划任务、不写注册表、不碰上面两个目录与隧道 ctl\install-hello 以外的地方；
 #   令牌不写进任何文件、快捷方式、日志，不回显；不模拟键鼠、不点系统对话框。
 [CmdletBinding()]
 param([Parameter(Mandatory = $true)][string]$Token)
@@ -40,6 +40,9 @@ function Stop-With([string]$Key, [int]$Code) {
 }
 
 $here = $PSScriptRoot
+# 握手（11-30）：一开始就在隧道 ctl\ 留一个文件，桥据此知道「连接时启动程序」跑起来了（没跑多半是重连回了已断开的旧会话，
+# 要人去云端注销一次）；写不进去不影响安装
+try { [System.IO.File]::WriteAllText((Join-Path (Join-Path (Split-Path -Parent $here) 'ctl') 'install-hello'), "1") } catch { }
 $zipSource = Join-Path $here 'CC-Cloud.zip'
 $manifestPath = Join-Path $here 'cloud.json'
 if (-not (Test-Path -LiteralPath $zipSource) -or -not (Test-Path -LiteralPath $manifestPath)) {

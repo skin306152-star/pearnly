@@ -876,3 +876,83 @@ def test_a_host_the_cloud_cc_already_reports_from_is_not_installed_again(tmp_pat
     bridge, seen = _auto(tmp_path, host)
     assert host.programs == [] and seen == [None, None]
     bridge.shutdown()
+
+
+class _SilentHost(_InstallHost):
+    """安装连接登录上了，但脚本没跑（重连回了同账号已断开的旧会话）：没握手、配对一直等。"""
+
+    def __init__(self, greeted=False):
+        super().__init__(paired=False)
+        self.greeted = greeted
+
+    def install_greeted(self):
+        return self.greeted
+
+    def pairing_status(self):
+        return {"state": "waiting"}
+
+
+def test_no_handshake_within_a_minute_of_login_asks_to_sign_out_the_cloud_session(tmp_path, monkeypatch):
+    # 11-30 真机：旧会话挡住时启动程序不跑，原来要等满 320 秒；现在登录后 60 秒没握手就判，显示需先注销云端登录
+    from companion import tomo_bridge
+
+    clock = [1000.0]
+    monkeypatch.setattr(tomo_bridge.time, "monotonic", lambda: clock[0])
+    pending = []
+    host = _SilentHost()
+    bridge = _bridge(tmp_path, {}, [])
+    bridge._later = lambda ms, fn: pending.append(fn)
+    bridge._auto_install_report_wait = 0.0
+    bridge._cloud_prepare = lambda root, name: None
+    bridge._cloud_host = host
+    bridge._start_auto_install(host)
+
+    def run(seconds):
+        """时钟走 ``seconds`` 秒，再跑一个排着的计时器（备包在后台线程，等它回到界面线程）。"""
+        clock[0] += seconds
+        from PySide6.QtWidgets import QApplication
+        deadline = time.monotonic() + 2
+        while not pending and time.monotonic() < deadline:
+            QApplication.processEvents()
+        if pending:
+            pending.pop(0)()
+
+    run(0)                       # 等报状态（0 秒）→ 备包（后台）
+    while bridge._auto_installing and not host.programs:
+        run(0)
+    assert len(host.programs) == 1
+    # 起安装连接后第一次看就已登录（替身一直是已连接）：从这一刻算
+    run(30)
+    run(29)
+    assert bridge._auto_installing == host.host   # 59 秒：还没到一分钟
+    run(1.5)
+    assert bridge._auto_installing == "" and host.resumed == 1
+    status = json.loads(bridge.call("cloud_status", "{}"))
+    assert status.get("install_logoff") is True and "install_blocked" not in status
+    # 自动连 / 退避重连不再试；人点连接再试一次，提示清掉
+    bridge._start_auto_install(host)
+    assert len(host.programs) == 1
+    bridge._install_logoff.discard(host.host)
+    bridge._start_auto_install(host, by_person=True)
+    assert bridge._auto_installing == host.host
+    bridge.shutdown()
+
+
+def test_a_greeted_install_is_not_cut_short(tmp_path, monkeypatch):
+    from companion import tomo_bridge
+
+    clock = [1000.0]
+    monkeypatch.setattr(tomo_bridge.time, "monotonic", lambda: clock[0])
+    host = _SilentHost(greeted=True)
+    bridge = _bridge(tmp_path, {}, [])
+    calls = []
+    bridge._later = lambda ms, fn: calls.append(fn)
+    bridge._auto_install_report_wait = 0.0
+    bridge._cloud_prepare = lambda root, name: None
+    bridge._cloud_host = host
+    bridge._auto_installing = host.host
+    bridge._auto_install_wait(host)
+    clock[0] += 120
+    calls.pop()()
+    assert bridge._auto_installing == host.host   # 握过手：照旧等配对（最多 320 秒）
+    bridge.shutdown()

@@ -106,6 +106,9 @@ AUTO_INSTALL_TICK_MS = 1000
 # 连上之后先等云端那份 CC 报状态这么久（秒），到点还没报才当作没装：云端 CC 是登录后从启动项起来、再找隧道与会话，比桥这边
 # 「已连接 + 有隧道盘」晚几秒到几十秒；不等就会在每次重启 / 重连时对已装好的云端再装一遍（抢前台、发键、重新配对）
 AUTO_INSTALL_REPORT_WAIT = 45.0
+# 安装连接登录后等安装脚本握手（ctl\install-hello）多久：11-30 真机登录到云端第一次动作 16.6 秒，按 3.5 倍余量；
+# 没握手多半是重连回了同账号已断开的旧会话（启动程序只在新建会话时跑），要人去云端注销一次
+AUTO_INSTALL_HELLO_WAIT = 60.0
 
 
 def _host_connected(host) -> bool:
@@ -114,6 +117,17 @@ def _host_connected(host) -> bool:
 
     session = getattr(host, "session", None)
     return settings_link.status_of(session.snapshot() if session is not None else None) == "connected"
+
+
+def _install_greeted(host) -> bool:
+    """安装脚本握过手没有；旧宿主 / 测试替身没有这一项时当握过（不按握手判）。"""
+    greeted = getattr(host, "install_greeted", None)
+    if not callable(greeted):
+        return True
+    try:
+        return bool(greeted())
+    except Exception:  # noqa: BLE001
+        return True
 
 
 def _later(ms: int, fn) -> None:
@@ -190,6 +204,9 @@ class TomoBridge(QObject):
         self._auto_installing = ""
         # 起过安装连接却没拿到配对回执的主机（页面显示需服务商处理；云端 CC 报来状态后清掉）
         self._install_blocked: set = set()
+        # 安装连接登录后没握手的主机（页面显示需先注销云端登录）；人下次点连接时再试一次（自动连、退避重连不试）
+        self._install_logoff: set = set()
+        self._retry_by_person: set = set()
         # 自动安装走到哪一步（⑥，11-28 用户：等待时显示在做哪一步）：preparing / installing / pairing / finding；空 = 不在装
         self._cloud_step = ""
         self._later = _later
@@ -559,14 +576,17 @@ class TomoBridge(QObject):
         self._cloud_cred_forget(cred_handoff.bridge_target(host_name, "default"))
 
     # ---- 段 ③ a：云端 CC 首次自动安装（路径 A：安装连接指定启动程序，不发键） ----
-    def _start_auto_install(self, host) -> None:
+    def _start_auto_install(self, host, by_person: bool = False) -> None:
         """（界面线程）连上云端、云端那份 CC 还没报过状态时，替人装：等连上 → 再等云端报状态 → 备好 cc\\ → 拿令牌 →
         断开后单开一次「安装连接」，让远端登录后直接跑安装命令（``CloudHost.run_install_program``，不经桌面外壳、不发键、
         不抢前台）→ 等配对回执 → 回到平常的连接。每台主机本进程只试一次；拿不到配对回执记 ``install_blocked``（页面显示需服务商处理）。"""
         name = getattr(host, "host", "")
-        if not name or name in self._auto_install_tried or getattr(host, "cloud_state", None) is not None \
+        if not name or getattr(host, "cloud_state", None) is not None \
                 or not callable(getattr(host, "run_install_program", None)):
             return
+        if name in self._auto_install_tried and not (by_person and name in self._retry_by_person):
+            return
+        self._retry_by_person.discard(name)
         self._auto_install_tried.add(name)
         self._auto_installing = name
         deadline = time.monotonic() + AUTO_INSTALL_CONNECT_WAIT
@@ -619,11 +639,18 @@ class TomoBridge(QObject):
     def _auto_install_wait(self, host) -> None:
         """（界面线程）安装连接起了：每 2 秒看一次配对，成了或超时都回到平常的连接；没成记 ``install_blocked``。"""
         deadline = time.monotonic() + AUTO_INSTALL_PAIR_WAIT
+        logged: list = []   # 安装连接登录上的时刻（握手从这一刻算）
 
         def check() -> None:
             if self._cloud_host is not host:
                 return self._end_auto_install(host, "stopped")
             state = str((host.pairing_status() or {}).get("state") or "")
+            if state != "answered" and state != "paired" and not _install_greeted(host):
+                now = time.monotonic()
+                if not logged and _host_connected(host):
+                    logged.append(now)
+                if logged and now - logged[0] >= AUTO_INSTALL_HELLO_WAIT:
+                    return self._end_auto_install(host, "no_handshake")
             if state in ("answered", "waiting") and self._cloud_step != "pairing":
                 self._set_cloud_step("pairing")
             if state == "paired":
@@ -648,7 +675,10 @@ class TomoBridge(QObject):
         self._cloud_step = "finding" if outcome == "paired" else ""
         if outcome in ("timeout", "failed"):
             self._install_blocked.add(getattr(host, "host", ""))
-        if outcome in ("paired", "timeout", "failed") and self._cloud_host is host:
+        if outcome == "no_handshake":   # 脚本没跑：先注销云端旧会话；人下次点连接时再试
+            self._install_logoff.add(getattr(host, "host", ""))
+            self._retry_by_person.add(getattr(host, "host", ""))
+        if outcome in ("paired", "timeout", "failed", "no_handshake") and self._cloud_host is host:
             try:
                 host.resume_connection()   # 安装连接结束（程序跑完注销 / 超时断开）→ 回到平常的连接
             except Exception:
@@ -746,6 +776,11 @@ class TomoBridge(QObject):
                 self._cloud_step = ""   # 云端 CC 报来状态（账套已找过）：这一步完了
             if self._cloud_step:
                 result["step"] = self._cloud_step
+            if host is not None and host.host in self._install_logoff:
+                if getattr(host, "cloud_state", None) is not None:
+                    self._install_logoff.discard(host.host)
+                else:
+                    result["install_logoff"] = True
             if host is not None and host.host in self._install_blocked:
                 if getattr(host, "cloud_state", None) is not None:
                     self._install_blocked.discard(host.host)   # 有人手动装好了：云端报来状态
@@ -822,9 +857,9 @@ class TomoBridge(QObject):
             finally:
                 password = ""
 
-        return self._job(work, after=lambda result: self._after_cloud_connect(settings_link, result))
+        return self._job(work, after=lambda result: self._after_cloud_connect(settings_link, result, by_person=True))
 
-    def _after_cloud_connect(self, settings_link, result: dict) -> dict:
+    def _after_cloud_connect(self, settings_link, result: dict, by_person: bool = False) -> dict:
         """（界面线程）存好了：起这条连接的宿主（先停旧的），回包的状态换成会话实况；起不来照样存着、回「未连接」。"""
         if not result.get("ok") or not result.get("host"):
             return result
@@ -840,7 +875,9 @@ class TomoBridge(QObject):
                 host.request_forget(connection)
             self._cloud_forgets.clear()
             self._refresh_cloud_package(host)
-            self._start_auto_install(host)
+            if by_person:
+                self._install_logoff.discard(host.host)   # 人点了连接：这一轮结果重新决定
+            self._start_auto_install(host, by_person)
         except HostUnavailable:
             log.info("这台电脑起不了云端连接窗口（不是 Windows 或没有 PySide6、comtypes）")
         except Exception as exc:

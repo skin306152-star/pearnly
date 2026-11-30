@@ -59,6 +59,7 @@ export type CloudStatus = {
   step: string;
   /** 桥起过安装连接却没拿到配对回执（服务商不放行连接时启动程序等）：显示需服务商处理 */
   installBlocked: boolean;
+  installLogoff: boolean;
 };
 
 const DEFAULT_PORT = 3389;
@@ -67,7 +68,7 @@ const DEFAULT_PORT = 3389;
 export function cloudStatus(raw: unknown): CloudStatus | null {
   const value = (raw ?? {}) as {
     ok?: boolean; state?: string; link?: CloudStatus["link"]; places?: unknown; remembered?: unknown; reason?: unknown;
-    cloud?: Partial<CloudSummary> | null; forget?: unknown; installing?: unknown; install_blocked?: unknown;
+    cloud?: Partial<CloudSummary> | null; forget?: unknown; installing?: unknown; install_blocked?: unknown; install_logoff?: unknown;
     operator_remembered?: unknown; step?: unknown;
   };
   if (!value.ok) return null;
@@ -88,6 +89,7 @@ export function cloudStatus(raw: unknown): CloudStatus | null {
     operatorRemembered: value.operator_remembered === true,
     step: typeof value.step === "string" ? value.step : "",
     installBlocked: value.install_blocked === true,
+    installLogoff: value.install_logoff === true,
   };
 }
 
@@ -280,6 +282,12 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
       {status.installBlocked && !status.step && !cloud && (state === "connected" || state === "idle") && (
         <div className="cc-settings-row text-body" data-slot="cc-cloud-express-blocked">
           <span className="cc-status-line" data-status="attention">{st.cloudStep.provider}</span>
+        </div>
+      )}
+      {/* 安装连接登录后脚本没握手（重连回了同账号已断开的旧会话）：需先注销云端登录；注销后点「重新连接」再试（11-30） */}
+      {status.installLogoff && !status.step && !cloud && (state === "connected" || state === "idle") && (
+        <div className="cc-settings-row text-body" data-slot="cc-cloud-express-logoff">
+          <span className="cc-status-line" data-status="attention">{st.cloudStep.logoff}</span>
         </div>
       )}
       {/* 桥替人装云端 CC 时显示在做哪一步（11-28 用户：等待时要知道在做什么），只用官方 Spinner + 一行字 */}
