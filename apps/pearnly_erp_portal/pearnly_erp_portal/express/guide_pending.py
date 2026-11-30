@@ -362,21 +362,8 @@ def kind_options(ctx, txt="", start=0, page_length=20, codes=None):
     return _only(rows, codes) if codes is not None else {"options": rows, "more": False}
 
 
-def _format_pdf(doctype, name, print_format) -> bytes:
-    """网页打印同一个打印格式出 PDF：框架原生 `printview.get_html_and_style`（查读权限、跑 `before_print`，即网页打印同一条），
-    样式内联后交 `get_pdf`（同凭证、收发存报表的出 PDF 写法：不引站点资源地址，容器里解析不到自己的域名也能出）。"""
-    from frappe.utils.pdf import get_pdf
-    from frappe.www.printview import get_html_and_style
-
-    found = get_html_and_style(doctype, name, print_format)
-    if not found.get("html"):
-        frappe.throw(_("Not found"), frappe.DoesNotExistError)
-    return get_pdf(f'<!DOCTYPE html><html><head><meta charset="utf-8"><style>{found.get("style") or ""}</style></head>'
-                   f'<body>{found["html"]}</body></html>')
-
-
 def _print(ctx, direction, code, kind) -> dict:
-    """打出来放进对话：打印格式走 :func:`_format_pdf`（网页打印同一个格式与权限钩子），凭证走网页同一个 `output.voucher`
+    """打出来放进对话：打印格式走公用 `printing.pdf.format_pdf`（网页打印同一个格式与权限钩子，库存单卡同一个），凭证走网页同一个 `output.voucher`
     （同网页：凭证挂到单据上，之后再点拿同一份）。"""
     from pearnly_core.assistant import files as chat_files
 
@@ -389,7 +376,9 @@ def _print(ctx, direction, code, kind) -> dict:
         try:
             if kind in PRINT_FORMATS:
                 doctype, print_format = PRINT_FORMATS[kind]
-                content = _format_pdf(doctype, row["name"], print_format)
+                from pearnly_erp_portal.printing import pdf
+
+                content = pdf.format_pdf(doctype, row["name"], print_format)
             else:
                 from pearnly_erp_portal.purchasing import output
 

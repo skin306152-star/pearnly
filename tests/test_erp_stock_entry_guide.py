@@ -473,9 +473,16 @@ class Walk(Base):
         TABLES["ERP Stock Entry"][0].update(ledger_state="written", ledger_docnum="OU6900001")
         self.assertEqual({key: run.view(self.docs[name])["result"][key] for key in ("status", "docnum", "ledger_docnum")},
                          {"status": "entered", "docnum": "IS1 · OU6900001", "ledger_docnum": "OU6900001"})
+        # 原因按网页单据页同一张词条表给人看（`express.pending.reason_label`），不直接出码
+        from pearnly_erp_portal.express import pending
+
         TABLES["ERP Stock Entry"][0].update(ledger_state="failed", ledger_reason="express.locked")
         self.assertEqual((run.view(self.docs[name])["result"]["status"], run.view(self.docs[name])["result"]["reason_text"]),
-                         ("failed", "express.locked"))
+                         ("failed", pending.reason_label("failed", "express.locked")))
+        # 停下但会自己再试的（主档在读）：同网页「录入中」，结果卡等着，不是失败
+        TABLES["ERP Stock Entry"][0].update(ledger_state="held", ledger_reason="express.masters_reading")
+        found = run.view(self.docs[name])["result"]
+        self.assertEqual((found["status"], found.get("wait"), found["reason_text"]), ("queued", None, "express.reason.reading"))
 
     def test_the_same_confirm_twice_and_a_replayed_key_create_one_entry(self):
         name, found = self.out_to_review()
@@ -672,6 +679,149 @@ class Files(Base):
         self.assertEqual(_codes(run.answer(name, {"file": ["F9"]})), {"file": "not in this conversation"})
         self.attached = {f"F{n}" for n in range(11)}
         self.assertEqual(_codes(run.answer(name, {"file": [f"F{n}" for n in range(11)]})), {"file": "stock_files_limit"})
+
+
+class Actions(Base):
+    """第 2 期：四单卡对已有单的操作（作废 / 提交草稿 / 删草稿 / 添加、移除附件 / 打印），都转调网页库存单页同一组接口。"""
+
+    def setUp(self):
+        super().setUp()
+        HOOKS["pearnly_guides"] = ["pearnly_erp_portal.inventory.cc_stock_guides.GUIDES", "pearnly_erp_portal.inventory.cc_guide_entries.GUIDES"]
+        TABLES["ERP Stock Entry"] = [
+            {"name": "SE-OUT-1", "doc_no": "IS1", "direction": "out", "status": "submitted", "posting_date": "2026-11-18",
+             "warehouse": "WH1", "lines": [{"product": "P1"}]},
+            {"name": "SE-OUT-2", "doc_no": "IS2", "direction": "out", "status": "void", "posting_date": "2026-11-17", "warehouse": "WH1"},
+            {"name": "SE-ADJ-D", "doc_no": "IA9", "direction": "adjust", "status": "draft", "posting_date": "2026-11-16",
+             "warehouse": "WH1", "lines": [{"product": "P1"}, {"product": "P2"}]},
+            {"name": "SE-IN-1", "doc_no": "IR1", "direction": "in", "status": "submitted", "posting_date": "2026-11-15", "warehouse": "WH1"},
+            # 历史盘点 AD 单：方向是出库、归物料调整（`entry_kind`），网页在物料调整列表里
+            {"name": "SE-AD-OLD", "doc_no": "AD1", "direction": "out", "ref_type": "count", "status": "draft", "posting_date": "2026-11-14",
+             "warehouse": "WH1"},
+            # 别家公司的出库单：本对话公司的卡上不认
+            {"name": "SE-OUT-B", "doc_no": "IS9", "direction": "out", "status": "submitted", "posting_date": "2026-11-18", "warehouse": "WH9"},
+        ]
+        STATE.update(calls=[], files_on={"SE-ADJ-D": [{"name": "FA", "file_name": "slip.png"}, {"name": "FB", "file_name": "b.pdf"}]},
+                      added=[])
+        documents = sys.modules["pearnly_erp_portal.inventory.documents"]
+
+        def kind(row):
+            return "adjust" if row["direction"] == "adjust" or row.get("ref_type") == "count" else row["direction"]
+
+        def entry_filters(direction=None, **_kwargs):
+            # 同网页列表：这种单（调整含 AD 单）、本对话公司的仓
+            names = [row["name"] for row in TABLES["ERP Stock Entry"] if kind(row) == direction and row["warehouse"] != "WH9"]
+            return [["name", "in", names]], []
+
+        def get_entry(name):
+            row = dict(next(row for row in TABLES["ERP Stock Entry"] if row["name"] == name))
+            return {**row, "kind": kind(row)}
+
+        documents._entry_filters, documents.get_entry, documents.LIST_FIELDS = entry_filters, get_entry, (
+            "name", "doc_no", "direction", "status", "posting_date", "warehouse", "to_warehouse", "reason", "ref_type")
+        frappe.db.exists = lambda doctype, name: any(row["name"] == name for row in TABLES.get(doctype, []))
+        sys.modules["pearnly_erp_portal.inventory.warehouses"].company_of = lambda name: "CO-2" if name == "WH9" else "CO-1"
+        api = sys.modules["pearnly_erp_portal.inventory.api"]
+
+        def call(label):
+            def run_it(*args, **kwargs):
+                STATE["calls"].append((label, args, kwargs))
+                if STATE.get("refuse"):
+                    raise ValueError(STATE["refuse"])
+                return {"ok": True}
+            return run_it
+
+        api.api_void_stock_entry = call("void")
+        api.api_submit_stock_entry = call("submit")
+        api.api_delete_stock_entry_draft = call("delete")
+        api.api_add_stock_entry_files = call("add_files")
+        api.api_remove_stock_entry_file = call("remove_file")
+        sys.modules["pearnly_erp_portal.inventory.attachments"].files = lambda name: STATE["files_on"].get(name, [])
+        _module("pearnly_erp_portal.printing.pdf", PDF="application/pdf",
+                format_pdf=lambda doctype, name, fmt: STATE["calls"].append(("pdf", (doctype, name, fmt), {})) or b"%PDF")
+        files = sys.modules["pearnly_core.assistant.files"]
+        files.add_to_conversation = lambda name, content, mime: STATE["added"].append((name, mime)) or f"/mnt/session/uploads/F9/{name}"
+        files.resolve = lambda path: path.split("/")[-2]
+
+    def test_a_separate_card_lists_the_actions_and_print_only_for_in_and_out(self):
+        self.assertIn("stock_entries", registry.offered()["chat"])
+        found = run.start(SESSION, "stock_entries")
+        self.assertEqual(list(self.questions(found)), ["action"])
+        self.assertEqual(self.codes(self.questions(found)["action"]), ["void", "submit_draft", "delete_draft", "attach", "detach", "print"])
+        found = run.answer(found["run"], {"action": "print"})
+        self.assertEqual(self.codes(self.questions(found)["direction"]), ["out", "in"])
+        STATE["caps"] = {"stock.transfer"}   # 只勾了调拨：没有能打印的单，不出打印
+        self.assertNotIn("print", self.codes(self.questions(run.start(SESSION, "stock_entries"))["action"]))
+        STATE["caps"] = {"stock.in"}   # 只勾了入库：哪种单只列入库
+        name = run.start(SESSION, "stock_entries")["run"]
+        found = run.answer(name, {"action": "void"})
+        self.assertEqual(self.codes(self.questions(found)["direction"]), ["in"])
+
+    def test_void_lists_only_submitted_of_this_kind_goes_through_allow_and_calls_the_web_void(self):
+        name, found = self.walk("stock_entries", {"action": "void"}, {"direction": "out"})
+        self.assertEqual(list(self.questions(found)), ["item"])
+        self.assertEqual(self.codes(self.questions(found)["item"]), ["SE-OUT-1"])
+        self.assertEqual(_codes(run.answer(name, {"item": "SE-IN-1"})), {"item": "not offered"})
+        self.assertEqual(_codes(run.answer(name, {"item": "SE-OUT-B"})), {"item": "not offered"})   # 别家公司的单号
+        found = run.answer(name, {"item": "SE-OUT-1"})
+        self.assertEqual((found["status"], found["consent"]), ("reviewing", "allow"))
+        self.assertEqual([line["key"] for line in found["review"]["lines"]], ["action", "direction", "item"])
+        done = run.confirm(name, found["version"])
+        self.assertEqual(STATE["calls"], [("void", (), {"name": "SE-OUT-1"})])
+        self.assertEqual(STATE["created"], [])
+
+    def test_a_draft_is_submitted_with_its_own_lines_checked_for_the_book(self):
+        name, found = self.walk("stock_entries", {"action": "submit_draft"}, {"direction": "adjust"})
+        self.assertEqual(sorted(self.codes(self.questions(found)["item"])), ["SE-AD-OLD", "SE-ADJ-D"])   # 历史 AD 草稿也在、也能选
+        self.assertEqual(_codes(run.answer(name, {"item": "SE-AD-OLD"})), {})
+        found = run.answer(name, {"item": "SE-ADJ-D"})
+        self.assertEqual((found["status"], found.get("consent")), ("reviewing", "confirm"))
+        self.assertEqual(STATE["preflights"][-1][1]["lines"], [{"product": "P1"}, {"product": "P2"}])   # 草稿上的明细
+        run.confirm(name, found["version"])
+        self.assertEqual(STATE["calls"], [("submit", (), {"name": "SE-ADJ-D"})])
+
+    def test_deleting_a_draft_asks_allow_and_reports_one_deleted(self):
+        name, found = self.walk("stock_entries", {"action": "delete_draft"}, {"direction": "adjust"}, {"item": "SE-ADJ-D"})
+        self.assertEqual(found["consent"], "allow")
+        done = run.confirm(name, found["version"])
+        self.assertEqual(STATE["calls"], [("delete", ("SE-ADJ-D",), {})])
+        self.assertEqual(done["result"].get("deleted"), 1)
+
+    def test_attach_stores_conversation_files_and_detach_removes_the_picked_ones(self):
+        name, found = self.walk("stock_entries", {"action": "attach"}, {"direction": "out"}, {"item": "SE-OUT-1"}, {"file": ["F1"]})
+        self.assertEqual(found["status"], "reviewing")
+        run.confirm(name, found["version"])
+        self.assertEqual(STATE["calls"][-1][0], "add_files")
+        self.assertEqual(json.loads(STATE["calls"][-1][1][1]), ["FILE-1"])
+        # 移除附件只有草稿（同网页：已提交的只能加不能删）
+        name, found = self.walk("stock_entries", {"action": "detach"}, {"direction": "out"})
+        self.assertEqual(self.codes(self.questions(found)["item"]), [])
+        name, found = self.walk("stock_entries", {"action": "detach"}, {"direction": "adjust"}, {"item": "SE-ADJ-D"})
+        self.assertEqual(self.codes(self.questions(found)["files"]), ["FA", "FB"])
+        found = run.answer(name, {"files": ["FB"]})
+        self.assertEqual(found["consent"], "allow")
+        done = run.confirm(name, found["version"])
+        self.assertEqual(STATE["calls"][-1], ("remove_file", ("SE-ADJ-D", "FB"), {}))
+        self.assertEqual(done["result"].get("deleted"), 1)
+
+    def test_print_uses_the_web_format_and_files_the_pdf(self):
+        name, found = self.walk("stock_entries", {"action": "print"}, {"direction": "out"})
+        self.assertEqual(sorted(self.codes(self.questions(found)["item"])), ["SE-OUT-1", "SE-OUT-2"])   # 已提交或已作废
+        found = run.answer(name, {"item": "SE-OUT-2"})
+        done = run.confirm(name, found["version"])
+        self.assertEqual(STATE["calls"], [("pdf", ("ERP Stock Entry", "SE-OUT-2", "Pearnly Goods Issue Slip"), {})])
+        self.assertEqual(done["result"]["files"], [{"file": "F9", "name": "IS2.pdf"}])
+
+    def test_an_entry_that_changed_before_confirm_goes_back_and_a_refusal_keeps_the_service_words(self):
+        name, found = self.walk("stock_entries", {"action": "void"}, {"direction": "out"}, {"item": "SE-OUT-1"})
+        TABLES["ERP Stock Entry"][0]["status"] = "void"   # 网页上刚被别人作废
+        back = run.confirm(name, found["version"])
+        self.assertIn("item", back["card"]["returned"])
+        self.assertEqual(STATE["calls"], [])
+        TABLES["ERP Stock Entry"][0]["status"] = "submitted"
+        STATE["refuse"] = "stock.countEntryVoid"
+        name, found = self.walk("stock_entries", {"action": "void"}, {"direction": "out"}, {"item": "SE-OUT-1"})
+        back = run.confirm(name, found["version"])
+        self.assertEqual(back["card"]["returned"]["item"]["text"], "stock.countEntryVoid")
 
 
 if __name__ == "__main__":

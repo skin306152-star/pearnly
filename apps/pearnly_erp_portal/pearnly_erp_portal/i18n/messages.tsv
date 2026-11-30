@@ -2340,3 +2340,13 @@ Listed suppliers or customers	列出了供应商或客户	แสดงราย�
 Void the document?	要作废单据吗？	ยกเลิกเอกสารหรือไม่	書類を取消しますか？	guide.consent.documents.void
 Void Reason	作废原因	เหตุผลในการยกเลิก	取消理由	guide.step.documents.reason
 Print	打印	พิมพ์	印刷	guide.step.documents.kind
+Stock Entries	库存单	เอกสารสต็อก	在庫伝票	guide.business.stock_entries
+Action	操作	การดำเนินการ	操作	guide.step.stock_entries.action
+Type	类型	ประเภท	種類	guide.step.stock_entries.direction
+Document	单据	เอกสาร	書類	guide.step.stock_entries.item
+Attachments	附件	ไฟล์แนบ	添付ファイル	guide.step.stock_entries.file
+Attachments	附件	ไฟล์แนบ	添付ファイル	guide.step.stock_entries.files
+Account Set	账套	ชุดบัญชี	会計データ	guide.step.stock_entries.book
+Void the document?	要作废单据吗？	ยกเลิกเอกสารหรือไม่	書類を取消しますか？	guide.consent.stock_entries.void
+Delete the draft?	要删除草稿吗？	ลบฉบับร่างหรือไม่	下書きを削除しますか？	guide.consent.stock_entries.delete_draft
+Remove the attachments?	要移除附件吗？	นำไฟล์แนบออกหรือไม่	添付ファイルを削除しますか？	guide.consent.stock_entries.detach

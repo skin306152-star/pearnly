@@ -506,6 +506,7 @@ Delete,ลบ
 Delete note,ลบบันทึก
 Delete selected ({0}),ลบที่เลือก ({0})
 Delete the documents?,ลบเอกสารหรือไม่
+Delete the draft?,ลบฉบับร่างหรือไม่
 Delete the note?,ลบบันทึกหรือไม่
 Delete the stock count?,ลบการตรวจนับหรือไม่
 Delete this card permanently? This cannot be undone.,ต้องการลบการ์ดนี้ถาวรใช่หรือไม่ เมื่อลบแล้วจะไม่สามารถกู้คืนได้
@@ -1331,6 +1332,7 @@ Remove,นำออก
 Remove color,ลบสี
 Remove mirror,ลบมิเรอร์
 Remove template,ยกเลิกเทมเพลต
+Remove the attachments?,นำไฟล์แนบออกหรือไม่
 Remove this company note?,ลบบันทึกบริษัทนี้ไหม
 Removed a company note,ลบบันทึกบริษัท
 Replace the entered rows with the imported file?,ต้องการแทนที่รายการที่กรอกไว้ด้วยไฟล์นำเข้าใช่หรือไม่
@@ -1500,6 +1502,7 @@ Stock,สต็อก
 Stock Account Group,กลุ่มบัญชีสินค้าคงเหลือ
 Stock Card Report,รายงานรับ-จ่าย-คงเหลือ
 Stock Count,ตรวจนับสต็อก
+Stock Entries,เอกสารสต็อก
 Stock In,รับเข้า
 Stock Out,จ่ายออก
 Stock Posted At,วันเวลาที่ลงบัญชีสต็อก
@@ -2629,6 +2632,7 @@ guide.business.inventory,สต็อก
 guide.business.pending,รอดำเนินการ
 guide.business.stock_adjust,ปรับปรุงสินค้า
 guide.business.stock_card,รายงานรับ-จ่าย-คงเหลือ
+guide.business.stock_entries,เอกสารสต็อก
 guide.business.stock_in,รับเข้า
 guide.business.stock_out,จ่ายออก
 guide.business.stock_transfer,โอนย้ายระหว่างคลัง
@@ -2638,6 +2642,9 @@ guide.consent.company.note_delete,ลบบันทึกหรือไม่
 guide.consent.customer.inactive,ปิดใช้งานลูกค้าหรือไม่
 guide.consent.documents.delete,ลบเอกสารหรือไม่
 guide.consent.documents.void,ยกเลิกเอกสารหรือไม่
+guide.consent.stock_entries.delete_draft,ลบฉบับร่างหรือไม่
+guide.consent.stock_entries.detach,นำไฟล์แนบออกหรือไม่
+guide.consent.stock_entries.void,ยกเลิกเอกสารหรือไม่
 guide.consent.stocktake.close,ปิดการตรวจนับหรือไม่
 guide.consent.stocktake.delete,ลบการตรวจนับหรือไม่
 guide.consent.supplier.inactive,ปิดใช้งานผู้จำหน่ายหรือไม่
@@ -2709,6 +2716,12 @@ guide.step.stock_card.product_to,ถึงรหัสสินค้า
 guide.step.stock_card.report,รายงาน
 guide.step.stock_card.warehouse_from,รหัสคลังสินค้า
 guide.step.stock_card.warehouse_to,ถึงรหัสคลังสินค้า
+guide.step.stock_entries.action,การดำเนินการ
+guide.step.stock_entries.book,ชุดบัญชี
+guide.step.stock_entries.direction,ประเภท
+guide.step.stock_entries.file,ไฟล์แนบ
+guide.step.stock_entries.files,ไฟล์แนบ
+guide.step.stock_entries.item,เอกสาร
 guide.step.stock_in.book,ชุดบัญชี
 guide.step.stock_in.day,วันที่
 guide.step.stock_in.file,ไฟล์แนบ

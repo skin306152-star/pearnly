@@ -717,7 +717,7 @@ pearnly_guides = ["pearnly_erp_portal.express.cc_guides.GUIDES", "pearnly_erp_po
                   "pearnly_erp_portal.inventory.cc_guide.GUIDES", "pearnly_erp_portal.masters.cc_guide.GUIDES",
                   "pearnly_erp_portal.inventory.cc_guide_card.GUIDES", "pearnly_erp_portal.express.cc_guide_pending.GUIDES",
                   "pearnly_erp_portal.inventory.cc_stock_guides.GUIDES", "pearnly_erp_portal.inventory.cc_guide_inventory.GUIDES",
-                  "pearnly_erp_portal.masters.cc_guide_party.GUIDES"]
+                  "pearnly_erp_portal.masters.cc_guide_party.GUIDES", "pearnly_erp_portal.inventory.cc_guide_entries.GUIDES"]
 # 引导菜单按这段对话公司的账本种类过滤（声明 ledgers；共用 assistant.guide.registry.ledger_of）
 pearnly_guide_ledger = ["pearnly_erp_portal.express.conversation.guide_ledger"]
 

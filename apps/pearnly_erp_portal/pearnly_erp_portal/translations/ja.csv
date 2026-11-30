@@ -506,6 +506,7 @@ Delete,削除
 Delete note,メモを削除
 Delete selected ({0}),選択を削除（{0}）
 Delete the documents?,書類を削除しますか？
+Delete the draft?,下書きを削除しますか？
 Delete the note?,メモを削除しますか？
 Delete the stock count?,棚卸を削除しますか？
 Delete this card permanently? This cannot be undone.,このカードを完全に削除しますか？元に戻せません。
@@ -1331,6 +1332,7 @@ Remove,削除
 Remove color,色を削除
 Remove mirror,ミラーを削除
 Remove template,テンプレートを解除
+Remove the attachments?,添付ファイルを削除しますか？
 Remove this company note?,この会社メモを削除しますか？
 Removed a company note,会社メモを削除
 Replace the entered rows with the imported file?,入力済みの明細を取込ファイルで置き換えますか？
@@ -1500,6 +1502,7 @@ Stock,在庫
 Stock Account Group,在庫勘定グループ
 Stock Card Report,受払在庫表
 Stock Count,棚卸
+Stock Entries,在庫伝票
 Stock In,入庫
 Stock Out,出庫
 Stock Posted At,在庫転記日時
@@ -2629,6 +2632,7 @@ guide.business.inventory,在庫
 guide.business.pending,処理待ち
 guide.business.stock_adjust,商品調整
 guide.business.stock_card,受払在庫表
+guide.business.stock_entries,在庫伝票
 guide.business.stock_in,入庫
 guide.business.stock_out,出庫
 guide.business.stock_transfer,倉庫間移動
@@ -2638,6 +2642,9 @@ guide.consent.company.note_delete,メモを削除しますか？
 guide.consent.customer.inactive,顧客を無効にしますか？
 guide.consent.documents.delete,書類を削除しますか？
 guide.consent.documents.void,書類を取消しますか？
+guide.consent.stock_entries.delete_draft,下書きを削除しますか？
+guide.consent.stock_entries.detach,添付ファイルを削除しますか？
+guide.consent.stock_entries.void,書類を取消しますか？
 guide.consent.stocktake.close,棚卸を終了しますか？
 guide.consent.stocktake.delete,棚卸を削除しますか？
 guide.consent.supplier.inactive,仕入先を無効にしますか？
@@ -2709,6 +2716,12 @@ guide.step.stock_card.product_to,終了品目
 guide.step.stock_card.report,レポート
 guide.step.stock_card.warehouse_from,開始倉庫
 guide.step.stock_card.warehouse_to,終了倉庫
+guide.step.stock_entries.action,操作
+guide.step.stock_entries.book,会計データ
+guide.step.stock_entries.direction,種類
+guide.step.stock_entries.file,添付ファイル
+guide.step.stock_entries.files,添付ファイル
+guide.step.stock_entries.item,書類
 guide.step.stock_in.book,会計データ
 guide.step.stock_in.day,日付
 guide.step.stock_in.file,添付ファイル

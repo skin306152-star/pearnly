@@ -266,11 +266,6 @@ kind = "compat"
 reason = "11-04 核实：前端没有拼名调用，产品里没有调用方；文档 docs/work/2026-10-25-night-improvements.md 提到（兼容保留候选，待核实）"
 
 [[anchor]]
-anchor = "endpoint:pearnly_erp_portal.inventory.api.api_submit_stock_entry"
-kind = "compat"
-reason = "11-04 核实：前端没有拼名调用，产品里没有调用方；文档 docs/work/2026-09-22-stocktake-workbench.md 提到（兼容保留候选，待核实）"
-
-[[anchor]]
 anchor = "endpoint:pearnly_erp_portal.mrerp.api.choose"
 kind = "compat"
 reason = "11-05 复核：ERP 接 MR.ERP 账套域的管理入口（c2159f8bb，11-03 合入），代码开关 MRERP_LEDGER_ENABLED 关着；公司页 MR.ERP 一节（11-09 P0-⑤b）只用选账套 / 断开，按单预选菜单与默认值的这个入口还没接页面，是待接功能不是废弃"

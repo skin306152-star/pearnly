@@ -506,6 +506,7 @@ Delete,Delete
 Delete note,Delete note
 Delete selected ({0}),Delete selected ({0})
 Delete the documents?,Delete the documents?
+Delete the draft?,Delete the draft?
 Delete the note?,Delete the note?
 Delete the stock count?,Delete the stock count?
 Delete this card permanently? This cannot be undone.,Delete this card permanently? This cannot be undone.
@@ -1331,6 +1332,7 @@ Remove,Remove
 Remove color,Remove color
 Remove mirror,Remove mirror
 Remove template,Remove template
+Remove the attachments?,Remove the attachments?
 Remove this company note?,Remove this company note?
 Removed a company note,Removed a company note
 Replace the entered rows with the imported file?,Replace the entered rows with the imported file?
@@ -1500,6 +1502,7 @@ Stock,Stock
 Stock Account Group,Stock Account Group
 Stock Card Report,Stock Card Report
 Stock Count,Stock Count
+Stock Entries,Stock Entries
 Stock In,Stock In
 Stock Out,Stock Out
 Stock Posted At,Stock Posted At
@@ -2629,6 +2632,7 @@ guide.business.inventory,Stock
 guide.business.pending,Pending
 guide.business.stock_adjust,Product Adjustment
 guide.business.stock_card,Stock Card Report
+guide.business.stock_entries,Stock Entries
 guide.business.stock_in,Stock In
 guide.business.stock_out,Stock Out
 guide.business.stock_transfer,Stock Transfer
@@ -2638,6 +2642,9 @@ guide.consent.company.note_delete,Delete the note?
 guide.consent.customer.inactive,Disable the customer?
 guide.consent.documents.delete,Delete the documents?
 guide.consent.documents.void,Void the document?
+guide.consent.stock_entries.delete_draft,Delete the draft?
+guide.consent.stock_entries.detach,Remove the attachments?
+guide.consent.stock_entries.void,Void the document?
 guide.consent.stocktake.close,Close the stock count?
 guide.consent.stocktake.delete,Delete the stock count?
 guide.consent.supplier.inactive,Disable the supplier?
@@ -2709,6 +2716,12 @@ guide.step.stock_card.product_to,To Product
 guide.step.stock_card.report,Report
 guide.step.stock_card.warehouse_from,From Warehouse Code
 guide.step.stock_card.warehouse_to,To Warehouse Code
+guide.step.stock_entries.action,Action
+guide.step.stock_entries.book,Account Set
+guide.step.stock_entries.direction,Type
+guide.step.stock_entries.file,Attachments
+guide.step.stock_entries.files,Attachments
+guide.step.stock_entries.item,Document
 guide.step.stock_in.book,Account Set
 guide.step.stock_in.day,Date
 guide.step.stock_in.file,Attachments

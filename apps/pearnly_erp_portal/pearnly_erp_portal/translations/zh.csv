@@ -506,6 +506,7 @@ Delete,删除
 Delete note,删除笔记
 Delete selected ({0}),删除所选（{0}）
 Delete the documents?,要删除单据吗？
+Delete the draft?,要删除草稿吗？
 Delete the note?,要删除笔记吗？
 Delete the stock count?,要删除盘点吗？
 Delete this card permanently? This cannot be undone.,确定要永久删除此卡片吗？删除后无法恢复。
@@ -1331,6 +1332,7 @@ Remove,移除
 Remove color,移除颜色
 Remove mirror,移除镜像
 Remove template,取消模板
+Remove the attachments?,要移除附件吗？
 Remove this company note?,确定要删除此公司说明吗？
 Removed a company note,删除了公司说明
 Replace the entered rows with the imported file?,确定要用导入文件替换已填写的明细吗？
@@ -1500,6 +1502,7 @@ Stock,库存
 Stock Account Group,存货科目组
 Stock Card Report,收发存报表
 Stock Count,盘点
+Stock Entries,库存单
 Stock In,入库
 Stock Out,出库
 Stock Posted At,库存过账时间
@@ -2629,6 +2632,7 @@ guide.business.inventory,库存
 guide.business.pending,待处理
 guide.business.stock_adjust,物料调整
 guide.business.stock_card,收发存报表
+guide.business.stock_entries,库存单
 guide.business.stock_in,入库
 guide.business.stock_out,出库
 guide.business.stock_transfer,调拨
@@ -2638,6 +2642,9 @@ guide.consent.company.note_delete,要删除笔记吗？
 guide.consent.customer.inactive,要停用客户吗？
 guide.consent.documents.delete,要删除单据吗？
 guide.consent.documents.void,要作废单据吗？
+guide.consent.stock_entries.delete_draft,要删除草稿吗？
+guide.consent.stock_entries.detach,要移除附件吗？
+guide.consent.stock_entries.void,要作废单据吗？
 guide.consent.stocktake.close,要结束盘点吗？
 guide.consent.stocktake.delete,要删除盘点吗？
 guide.consent.supplier.inactive,要停用供应商吗？
@@ -2709,6 +2716,12 @@ guide.step.stock_card.product_to,截止物料
 guide.step.stock_card.report,报表
 guide.step.stock_card.warehouse_from,起始仓库
 guide.step.stock_card.warehouse_to,截止仓库
+guide.step.stock_entries.action,操作
+guide.step.stock_entries.book,账套
+guide.step.stock_entries.direction,类型
+guide.step.stock_entries.file,附件
+guide.step.stock_entries.files,附件
+guide.step.stock_entries.item,单据
 guide.step.stock_in.book,账套
 guide.step.stock_in.day,日期
 guide.step.stock_in.file,附件

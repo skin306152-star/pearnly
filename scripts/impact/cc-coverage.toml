@@ -238,6 +238,20 @@ basis = "ERP 声明 stock_in（form 源，本对话公司下、只限本地 / �
 page_flows = ["erp.cc.guide.stock-entries"]
 
 [[row]]
+id = "stock_entries"
+name = "库存单（已有入库 / 出库 / 调拨 / 调整单：作废、提交 / 删草稿、附件、打印）"
+guide = "stock_entries"
+cowork_direct = ["out:Cowork 无库存业务"]
+cowork_operator = ["out:Cowork 无库存业务"]
+erp_direct = ["done", "todo:mrerp", "wait:cloud"]
+erp_operator = ["out:11-12 先不做"]
+
+[[row.link]]
+cell = "erp_direct.express_local"
+basis = "ERP 声明 stock_entries（form 源，同单据卡做法：做什么 → 哪种单 → 哪一张，只列这一操作办得了的；作废 / 删草稿 / 移除附件走允许卡；只调网页库存单页同一组接口 api_void_stock_entry、api_submit_stock_entry（草稿明细过写账前置判定）、api_delete_stock_entry_draft、api_add / remove_stock_entry_file，打印走网页同一打印格式 printing.pdf.format_pdf 进对话；评估 2026-11-30-cc-erp-parity-stock.md 第 2 期）；离线单测 test_erp_stock_entry_guide.Actions；真页面六种操作各点到结果卡，网页库存单页同一列表 / 附件接口读回一致、提交的草稿能在网页接着作废（实验栈电脑 / 手机两格）"
+page_flows = ["erp.cc.guide.stock-entry-actions"]
+
+[[row]]
 id = "stocktake"
 name = "盘点"
 guide = "stocktake"

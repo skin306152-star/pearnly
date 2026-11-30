@@ -239,7 +239,7 @@ class RepositoryTests(unittest.TestCase):
 
     def test_the_state_is_reported_as_it_is(self):
         found = gate.counts(self.rows, self.evidence)
-        self.assertEqual(found["done"], 39)   # 11-30 库存类第 1 期：ERP「库存」引导 + 四单有页面点卡流程；P1 供应商、客户
+        self.assertEqual(found["done"], 40)   # 11-30 库存类第 1 期：ERP「库存」引导 + 四单有页面点卡流程；P1 供应商、客户；库存第 2 期：库存单
         by_id = {r["id"]: r for r in self.rows}
         # 11-30 P1：ERP 供应商、客户引导（直写）有真页面流程
         self.assertEqual([by_id["supplier"]["erp_direct"][0], by_id["customer"]["erp_direct"][0]], ["done", "done"])

@@ -3203,6 +3203,21 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.cc.guide.stock-entry-actions"
+title = "ERP 版 CC 库存单引导（真页面点）：打印 / 加附件 / 移除附件 / 提交草稿 / 删草稿 / 作废 → 网页库存单页读回一致（闭环，11-30 第 2 期）"
+module = "scripts/flows/erp_cc_guide_stock_entry_actions.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/cc_guide_entries.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/stock_guide.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/printing/pdf.py",
+]
+
+[[flow]]
 id = "erp.cc.guide.inventory"
 title = "ERP 版 CC 库存引导（直写）真页面：选一个仓 → 确定 → 结果卡成功带 stock.csv；对话里真有这份文件，行数同库存页（11-30）"
 module = "scripts/flows/erp_cc_guide_inventory.py"

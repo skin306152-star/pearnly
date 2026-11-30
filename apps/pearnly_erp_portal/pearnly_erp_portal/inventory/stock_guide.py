@@ -73,8 +73,14 @@ _STEP_OF_ERROR = (
 # ── 上下文 ───────────────────────────────────────────────────────────────────
 
 
+ENTRIES = "stock_entries"   # 对已有单操作的那张卡（`inventory.cc_guide_entries`）：哪种单由「哪种单」那一题定
+
+
 def _direction(ctx) -> str:
-    return DIRECTIONS[str(ctx.get("business") or "")]
+    business = str(ctx.get("business") or "")
+    if business == ENTRIES:
+        return str((ctx.get("answers") or {}).get("direction") or "")
+    return DIRECTIONS[business]
 
 
 @contextlib.contextmanager
@@ -527,6 +533,8 @@ def _lines(ctx, values) -> list:
 
 def _payload(ctx, values=None) -> dict:
     values = values if values is not None else _answers(ctx)
+    if str(values.get("action") or NEW) == SUBMIT_DRAFT and values.get("item"):
+        return _entry_payload(ctx, str(values["item"]))
     lines = [{"product": parse(row.get("code"))[2]} for key in ("rows", "plus", "minus")
              for row in values.get(key) or () if isinstance(row, dict) and parse(row.get("code"))[2]]
     return {"direction": _direction(ctx), "posting_date": str(values.get("day") or frappe.utils.nowdate()),
@@ -627,9 +635,122 @@ def _stored_files(ctx, file_ids) -> list:
 # ── 草稿、复核、确定、结果 ─────────────────────────────────────────────────────
 
 
+# ── 库存单卡（第 2 期：评估 docs/work/2026-11-30-cc-erp-parity-stock.md；同网页库存单页对已有单的几个按钮）──────────────
+# 声明 `inventory.cc_guide_entries`（同单据卡的做法：做什么 → 哪种单 → 哪一张；新建仍在四张单各自的卡上，这里 NEW 只是四张新建卡的口径）。
+# 作废（已提交的，网页同一个 `api_void_stock_entry`：追加反向流水、已写进 Express 的照
+# Express 原生作废原单——网页本来就能作废已写账的库存单，CC 同样限制、不多拦，主会话 11-30 ②）；提交草稿 / 删草稿（草稿只来自
+# 「按盘点结果调整物料」，网页同一个 `api_submit_stock_entry` / `api_delete_stock_entry_draft`；改明细仍在网页单据页）；
+# 添加附件 / 移除附件（网页同一个 `api_add_stock_entry_files` / `api_remove_stock_entry_file`；移除只有草稿，同网页）；打印（入库收货单、出库领料单，
+# 网页同一个打印格式，`printing.pdf.format_pdf` 出 PDF 放进对话；调拨、调整网页没有打印格式，不出）。
+# 作废、删草稿、移除附件走允许卡（声明 ``consent``）。
+
+NEW, VOID, SUBMIT_DRAFT, DELETE_DRAFT, ATTACH, DETACH, PRINT = "new", "void", "submit_draft", "delete_draft", "attach", "detach", "print"
+ACTION_WORDS = {NEW: "New", VOID: "trade.void", SUBMIT_DRAFT: "trade.action.submit", DELETE_DRAFT: "Delete", ATTACH: "Attach",
+                DETACH: "trade.remove", PRINT: "Print"}
+# 这一操作能选哪种状态的单（同网页：作废 = 已提交；草稿两项 = 草稿；加附件 = 草稿或已提交；移除附件只有草稿（`attachments.remove`：
+# 已提交 / 作废的只能加不能删，主会话 10-26）；打印 = 已提交或已作废）
+ACTION_STATUSES = {VOID: ("submitted",), SUBMIT_DRAFT: ("draft",), DELETE_DRAFT: ("draft",), ATTACH: ("draft", "submitted"),
+                   DETACH: ("draft",), PRINT: ("submitted", "void")}
+PRINT_FORMATS = {"in": "Pearnly Goods Receipt Note", "out": "Pearnly Goods Issue Slip"}   # 同 `stock-entry.js` 的打印
+ENTRY_PAGE = 20
+
+
+def _action(ctx) -> str:
+    return str(_answers(ctx).get("action") or NEW)
+
+
+def action_options(ctx, txt="", start=0, page_length=20, codes=None):
+    """「库存单」卡能做的：作废、提交草稿、删草稿、添加 / 移除附件、打印（打印只有入库、出库有：这个人两样都没勾就不出打印，
+    「哪种单」那一题里也只列这两种）。"""
+    from pearnly_erp_portal.access import guard
+
+    printable = any(guard.has("stock." + key) for key in PRINT_FORMATS)
+    kinds = [VOID, SUBMIT_DRAFT, DELETE_DRAFT, ATTACH, DETACH] + ([PRINT] if printable else [])
+    rows = [{"code": kind, "name": _(ACTION_WORDS[kind])} for kind in kinds]
+    return _only(rows, codes) if codes is not None else {"options": rows, "more": False}
+
+
+def direction_options(ctx, txt="", start=0, page_length=20, codes=None):
+    """哪种单：这个人勾了功能的那几种（同网页四个库存单页的权限）；打印只列入库、出库（网页只有这两种有打印格式）。"""
+    from pearnly_erp_portal.access import guard
+
+    print_only = str((ctx.get("answers") or {}).get("action") or "") == PRINT
+    rows = [{"code": key, "name": _(f"guide.business.{business}")} for business, key in DIRECTIONS.items()
+            if guard.has("stock." + key) and (not print_only or key in PRINT_FORMATS)]
+    return _only(rows, codes) if codes is not None else {"options": rows, "more": False}
+
+
+def _entry_row(row) -> dict:
+    name = row.get("doc_no") or row["name"]
+    place = " → ".join(part for part in (row.get("warehouse_name"), row.get("to_warehouse_name")) if part)
+    return {"code": row["name"], "name": str(name),
+            "note": " · ".join(str(part) for part in (row.get("posting_date"), place, _(f"trade.state.{row.get('status')}")
+                                                      if row.get("status") in ("void",) else "", row.get("reason")) if part)}
+
+
+def entry_options(ctx, txt="", start=0, page_length=20, codes=None):
+    """选哪一张：网页库存单页同一个列表条件（`documents._entry_filters`：这种单——物料调整含历史盘点 AD 单、本对话公司的仓、
+    按页面权限）加上这一操作办得了的状态，一次查询、新的在前、服务端分页。``codes`` 给了按同样的口径逐张核：种类（`entry_kind`）、
+    状态、仓所属公司是本对话公司（不认别家公司的单号）。"""
+    from pearnly_erp_portal.inventory import documents, warehouses
+
+    statuses = list(ACTION_STATUSES.get(_action(ctx), ()))
+    direction = _direction(ctx)
+    company = _company(ctx)
+    with _acting(ctx):
+        if codes is not None:
+            found = []
+            for name in [str(code) for code in codes][:ENTRY_PAGE]:
+                if not frappe.db.exists(DOCTYPE, name):  # loop-query: 交上来的那一张（作答时一张）
+                    continue
+                entry = documents.get_entry(name)  # loop-query: 核的是交上来的那一张（作答时一张）
+                if entry.get("kind") == direction and entry.get("status") in statuses \
+                        and warehouses.company_of(entry.get("warehouse")) == company:  # loop-query: 同上，这一张的仓属哪家
+                    found.append(_entry_row(entry))
+            return {"options": found, "more": False}
+        begin, size = max(0, int(start or 0)), max(1, min(int(page_length or ENTRY_PAGE), ENTRY_PAGE))
+        filters, or_filters = documents._entry_filters(direction=direction)
+        rows = frappe.get_list(DOCTYPE, filters=[*filters, ["status", "in", statuses]], or_filters=or_filters,
+                               fields=list(documents.LIST_FIELDS), order_by="posting_date desc, creation desc",
+                               limit_start=begin, limit_page_length=size + 1)
+        places = {row.get("warehouse") for row in rows} | {row.get("to_warehouse") for row in rows if row.get("to_warehouse")}
+        names = dict(frappe.get_all("ERP Warehouse", filters={"name": ["in", list(places) or [""]]},  # bounded: 这一页单据上的仓
+                                    fields=["name", "warehouse_name"], as_list=True))
+    for row in rows:
+        row["warehouse_name"] = names.get(row.get("warehouse")) or row.get("warehouse")
+        row["to_warehouse_name"] = names.get(row.get("to_warehouse")) or row.get("to_warehouse") or ""
+    return {"options": [_entry_row(row) for row in rows[:size]], "more": len(rows) > size}
+
+
+def entry_file_options(ctx, txt="", start=0, page_length=20, codes=None):
+    """要移除的附件：这张单现有的附件（网页同一个 `attachments.files`）。"""
+    from pearnly_erp_portal.inventory import attachments
+
+    entry = str(_answers(ctx).get("item") or "")
+    if not entry:
+        return {"options": [], "more": False}
+    with _acting(ctx):
+        rows = [{"code": str(row.get("name")), "name": str(row.get("file_name") or row.get("name"))} for row in attachments.files(entry)]
+    return _only(rows, codes) if codes is not None else _page(rows, txt, start, page_length)
+
+
+def _entry_payload(ctx, name) -> dict:
+    """提交草稿时的写账前置判定：照草稿上的明细（同网页对草稿点提交前的判定）。"""
+    from pearnly_erp_portal.inventory import documents
+
+    with _acting(ctx):
+        entry = documents.get_entry(name)
+    return {"direction": _direction(ctx), "posting_date": str(entry.get("posting_date") or frappe.utils.nowdate()),
+            "company": _company(ctx), "lines": [{"product": line.get("product")} for line in entry.get("lines") or () if line.get("product")]}
+
+
 def draft(ctx, values) -> dict:
     """答完了：不建任何东西，只记下「方向@答案摘要」给复核与确定用（上一次的草稿号在 ``ctx["draft"]``，也只是字符串，不用作废）。
     调整一行都没有时退回「增加」那一步。"""
+    action = str(values.get("action") or NEW)
+    if action != NEW:
+        digest = hashlib.sha256(json.dumps(values, sort_keys=True, default=str).encode()).hexdigest()[:16]
+        return {"draft": f"{action}{DRAFT_SEP}{digest}"}
     if _direction(ctx) == "adjust" and not (values.get("plus") or values.get("minus")):
         return {"returned": {"plus": {"reason": NO_LINES, "text": _("Provide at least one line item")}}}
     digest = hashlib.sha256(json.dumps(values, sort_keys=True, default=str).encode()).hexdigest()[:16]
@@ -648,8 +769,30 @@ def _table(ctx, key, rows, labels):
                      for row in rows]}
 
 
+def _review_action(ctx, draft, action) -> dict:
+    """对已有单的操作的复核：做什么、哪一张（单号 · 日期 · 仓）、要加的附件份数 / 要移除的附件。"""
+    answers = _answers(ctx)
+    out = {"version": draft, "ready": True, "problem": "", "problem_text": "", "lines": [], "tables": [], "total": ""}
+    out["lines"].append(_line(ctx, "action", _(ACTION_WORDS[action]), "action"))
+    business = next((key for key, value in DIRECTIONS.items() if value == _direction(ctx)), "")
+    out["lines"].append(_line(ctx, "direction", _(f"guide.business.{business}") if business else "", "direction"))
+    shown = next(iter(entry_options(ctx, codes=[answers.get("item")])["options"]), None) if answers.get("item") else None
+    if not shown:
+        out.update(ready=False, problem="not offered")
+    out["lines"].append(_line(ctx, "item", " · ".join(part for part in ((shown or {}).get("name"), (shown or {}).get("note")) if part)
+                              or str(answers.get("item") or ""), "item"))
+    if action == ATTACH and answers.get("file"):
+        out["lines"].append(_line(ctx, "file", str(len(answers["file"])), "file"))
+    if action == DETACH and answers.get("files"):
+        names = {row["code"]: row["name"] for row in entry_file_options(ctx, codes=answers["files"])["options"]}
+        out["lines"].append(_line(ctx, "files", ", ".join(names.get(code, code) for code in answers["files"]), "files"))
+    return out
+
+
 def review(ctx, draft) -> dict:
     """复核卡：日期、仓、调入仓、用途、备注、附件份数；物料各行（物料 · 仓库、数量，按台的列出台），单价各行。每行指回那一步。"""
+    if _action(ctx) != NEW:
+        return _review_action(ctx, draft, _action(ctx))
     answers = _answers(ctx)
     direction = _direction(ctx)
     warehouses = {row["code"]: row["name"] for row in _warehouses(ctx)}
@@ -710,10 +853,53 @@ def _units_step_for_error(ctx) -> str:
     return "minus_units" if _answers(ctx).get("minus_units") else "plus_units"
 
 
+def _confirm_action(ctx, values, action) -> dict:
+    """对已有单：确定前按同一判据再核一次这张单（状态变了退回选单那一步），再调网页同一个接口；服务拒了整笔回滚、原因照服务原话。"""
+    from pearnly_core.assistant import files as chat_files
+    from pearnly_erp_portal.inventory import api
+    from pearnly_erp_portal.printing import pdf
+
+    name = str(values.get("item") or "")
+    with _acting(ctx), _conversation(ctx):
+        shown = next(iter(entry_options(ctx, codes=[name])["options"]), None)
+        if not shown:
+            return {"returned": {"item": {"reason": "not offered"}}}
+        try:
+            if action == VOID:
+                api.api_void_stock_entry(name=name)
+                return {"status": "entered", "name": name, "label": shown["name"], "voided": 1}
+            if action == SUBMIT_DRAFT:
+                api.api_submit_stock_entry(name=name)
+                return {"status": "entered", "name": name}
+            if action == DELETE_DRAFT:
+                api.api_delete_stock_entry_draft(name)
+                return {"status": "entered", "deleted": 1, "label": shown["name"]}
+            if action == ATTACH:
+                api.api_add_stock_entry_files(name, json.dumps(_stored_files(ctx, values.get("file") or ())))
+                return {"status": "entered", "label": shown["name"]}
+            if action == DETACH:
+                for file in values.get("files") or ():
+                    api.api_remove_stock_entry_file(name, str(file))  # loop-query: 选了的那几份附件，每份同网页一次
+                return {"status": "entered", "deleted": len(values.get("files") or ()), "label": shown["name"]}
+            if action == PRINT:
+                filename = f"{str(shown['name']).replace('/', '-')}.pdf"
+                path = chat_files.add_to_conversation(filename, pdf.format_pdf(DOCTYPE, name, PRINT_FORMATS[_direction(ctx)]), pdf.PDF)
+                return {"status": "entered", "label": shown["name"],
+                        "files": [{"file": chat_files.resolve(path), "name": str(path).rsplit("/", 1)[-1] or filename}]}
+        except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
+            frappe.db.rollback()
+            frappe.clear_messages()
+            return {"returned": {"item": {"reason": REFUSED, "text": str(error)[:300]}}}
+    return {"returned": {"action": {"reason": "not offered"}}}
+
+
 def confirm(ctx, values, draft, consent) -> dict:
     """点了「确定」：同一键（运行 + 版本）已建过就回那一张；否则存附件、`api_create_stock_entry(submit=1)`（同网页提交）。
     服务拒了（仓、数量、按台、附件）整笔回滚、退回对应那一步，原因照服务原话。"""
     from pearnly_erp_portal.inventory import api
+
+    if str(values.get("action") or NEW) != NEW:
+        return _confirm_action(ctx, values, str(values.get("action")))
 
     direction = _direction(ctx)
     key = _dedupe_key(consent)
@@ -742,19 +928,34 @@ RESULT = {"written": "entered", "detached": "entered", "": "entered", "queued": 
 def result(ctx, draft) -> dict | None:
     """结果卡一行：ERP 单号 + Express 写入状态与单号（同网页列表 ``ledger_state / ledger_docnum``）；排队中页面过一会儿再取。"""
     done = ctx.get("done") or {}
+    if isinstance(done, dict) and _action(ctx) not in (NEW, SUBMIT_DRAFT, VOID):
+        # 删草稿、附件、打印：照确定那一下的回包画（共用 form_result：名字是单号、删了几份、带文件）
+        from pearnly_core.assistant.guide import form_result
+
+        return form_result.result(ctx, draft)
     name = done.get("name") if isinstance(done, dict) else None
     if not name:
         return None
     row = frappe.db.get_value(DOCTYPE, name, ["doc_no", "status", "ledger_state", "ledger_docnum", "ledger_reason"], as_dict=True)
     if not row:
         return None
+    from pearnly_erp_portal.express import contracts as ledger, pending
+
     state = row.get("ledger_state") or ""
     status = RESULT.get(state, "failed")
+    if status == "failed" and ledger.ledger_word(state, row.get("ledger_reason")) == ledger.ENTERING:
+        # 停下但每分钟会自己再试的（主档在读、没有可写的电脑…）：同网页列表的状态词「录入中」，不是失败
+        status = "queued"
     out = {"status": status, "name": name, "docnum": " · ".join(part for part in (row.get("doc_no") or name, row.get("ledger_docnum"))
                                                                  if part),
            "doc_no": row.get("doc_no") or name, "ledger_state": state, "ledger_docnum": row.get("ledger_docnum") or ""}
-    if status == "queued":
+    if done.get("voided"):
+        # 作废：结果卡说「已作废」（同单据卡作废）；已写进 Express 的作废原单在 Express 原生作废那条队列上，不在这里等
+        return {**out, "status": "entered", "reason_text": _("trade.state.void")}
+    if status == "queued" and state == "queued":
+        # 真在排队写（电脑会来领）才转圈等；停下自己再试的（主档在读、没有可写的电脑）可能等很久，只写「录入中」与原因、不转圈
         out["wait"] = True
-    if status == "failed" and row.get("ledger_reason"):
-        out["reason_text"] = _(row["ledger_reason"])
+    if row.get("ledger_reason") and status in ("failed", "queued") and state:
+        # 原因码 → 网页单据页同一张词条表（`express.pending.reason_label`），不直接出码
+        out["reason_text"] = pending.reason_label(state, row["ledger_reason"])
     return out
