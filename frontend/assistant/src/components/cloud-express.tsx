@@ -170,6 +170,8 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
   if (!status) return null;
   const { link, state, places, cloud } = status;
   const line = cloudStatusLine(state, status.reason);
+  // 桥替人装云端 CC 时在做哪一步（11-28 用户：等待时要知道在做什么）：只用官方 Spinner + 一行字
+  const step = status.step ? (st.cloudStep as Record<string, string>)[status.step] ?? "" : "";
   const pair = () => setPairing((n) => (n ?? 0) + 1);
   const finish = (pending: Promise<unknown>) => {
     setBusy(true);
@@ -221,6 +223,22 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
             <Marquee as="div" className="truncate text-muted-foreground text-caption" data-slot="cc-cloud-express-host">
               {link.name || link.host}
             </Marquee>
+          )}
+          {/* 云端这一行自己的进行中 / 待处理状态放在副标题处（11-30 用户：单独一行分不清是哪一行的状态） */}
+          {link && step && (
+            <div className="flex items-center gap-(--cc-space-6) text-muted-foreground text-caption" data-slot="cc-cloud-express-step">
+              <Spinner />
+              <span className="truncate">{step}</span>
+            </div>
+          )}
+          {link && !step && !cloud && (state === "connected" || state === "idle") && (status.installLogoff || status.installBlocked) && (
+            <span
+              className="cc-status-line text-caption"
+              data-status="attention"
+              data-slot={status.installLogoff ? "cc-cloud-express-logoff" : "cc-cloud-express-blocked"}
+            >
+              {status.installLogoff ? st.cloudStep.logoff : st.cloudStep.provider}
+            </span>
           )}
         </div>
         {link && (
@@ -278,25 +296,6 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
           </DropdownMenu>
         )}
       </div>
-      {/* 桥起过安装连接却没配上：需服务商处理（只是状态，不带按钮）；被挤 / 登录失败时只显示那个状态（11-30） */}
-      {status.installBlocked && !status.step && !cloud && (state === "connected" || state === "idle") && (
-        <div className="cc-settings-row text-body" data-slot="cc-cloud-express-blocked">
-          <span className="cc-status-line" data-status="attention">{st.cloudStep.provider}</span>
-        </div>
-      )}
-      {/* 安装连接登录后脚本没握手（重连回了同账号已断开的旧会话）：需先注销云端登录；注销后点「重新连接」再试（11-30） */}
-      {status.installLogoff && !status.step && !cloud && (state === "connected" || state === "idle") && (
-        <div className="cc-settings-row text-body" data-slot="cc-cloud-express-logoff">
-          <span className="cc-status-line" data-status="attention">{st.cloudStep.logoff}</span>
-        </div>
-      )}
-      {/* 桥替人装云端 CC 时显示在做哪一步（11-28 用户：等待时要知道在做什么），只用官方 Spinner + 一行字 */}
-      {status.step && (st.cloudStep as Record<string, string>)[status.step] && (
-        <div className="cc-settings-row text-muted-foreground text-body" data-slot="cc-cloud-express-step">
-          <Spinner />
-          {(st.cloudStep as Record<string, string>)[status.step]}
-        </div>
-      )}
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent size="sm" data-slot="cc-cloud-express-reconnect-confirm">
           <AlertDialogHeader>
