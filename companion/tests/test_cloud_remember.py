@@ -431,6 +431,27 @@ def test_once_the_cloud_cc_reported_the_link_only_makes_plain_connections(tmp_pa
     bridge2.shutdown()
 
 
+def test_a_link_from_an_older_version_that_already_placed_the_package_is_not_treated_as_new(tmp_path, vault):
+    # 11-30 真机：cloud_seen 是 1.12.30 才有的字段，旧版连过、装过的连接没有它；装上新版一连上就起了安装连接（云端明明装着 CC）
+    _connect(tmp_path)
+    bridge, made = _fresh_bridge(tmp_path, {"store": _store(tmp_path)})
+    root = tmp_path / "tunnel-root"
+    (root / "cc").mkdir(parents=True)
+    (root / "cc" / "cloud.json").write_text("{}", encoding="utf-8")
+
+    def placed(host, on_change):
+        h = _FreshHost(host, on_change)
+        h.root = str(root)
+        made.append(h)
+        return h
+
+    bridge._cloud_host_new = placed
+    assert bridge.cloud_autoconnect() is True
+    host = made[0]
+    assert host.started == 1 and host.idle_starts == 0 and host.programs == []   # 平常连接，不是安装连接
+    bridge.shutdown()
+
+
 def test_a_first_install_that_cannot_start_falls_back_to_a_plain_connection(tmp_path, vault):
     _connect(tmp_path)
     bridge, made = _fresh_bridge(tmp_path, {"store": _store(tmp_path)})
