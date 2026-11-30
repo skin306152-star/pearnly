@@ -191,6 +191,17 @@ class Amend(Base):
                          ("3.00", 50.0, "PRD-A", "CAT-1", 3, "WH-2"))          # 物料、分类、预扣税、仓库没丢
         self.assertEqual(bag, {"description": "Bag", "qty": "1", "unit_price": "4", "item_type": "goods", "new_item": 1, "warehouse": "WH-2"})
 
+    def test_a_number_written_differently_is_a_change_but_a_quantity_is_not(self):
+        doc = self.made()
+        face = json.loads(doc.result)
+        face["doc_no"] = "0IV8"
+        face["lines"][0]["qty"] = "2.00"
+        doc.result = json.dumps(face)
+        payload = intake.build_payload(doc)
+        self.assertEqual((payload["doc_no"], payload["lines"][0]["qty"]), ("0IV8", 2.0))
+        self.assertFalse(amendment._same("0012", "12"))
+        self.assertTrue(amendment._same("2", "2.00", numeric=True))
+
     def test_changing_the_party_no_longer_keeps_the_old_supplier(self):
         doc = self.made()
         face = json.loads(doc.result)

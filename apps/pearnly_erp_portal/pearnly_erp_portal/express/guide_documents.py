@@ -227,6 +227,13 @@ def _row(doc_id, doc) -> dict:
     result = json.loads(doc.result or "{}")
     face = card.face(_fields(doc, result))
     marks = card.check(face)
+    if not doc.get("source_file_name"):
+        # 手工新建 / 修改（没有文件）：票面还没填出对方或一行有名称的明细时，网页同一个入账函数提交不了（供应商、明细必填），
+        # 也判不出写账要定的项——这一张不往下走（同写不进账本的格），填好才放行
+        if doc.direction == "purchase" and not face["party_name"]:
+            marks["blocking"].append("party_name")
+        if not any(line["description"] for line in face["lines"]):
+            marks["blocking"].append("lines")
     editable = [*FACE_KEYS[doc.direction], *(f"lines.{index}.{column}" for index in range(len(face["lines"])) for column in LINE_KEYS),
                 card.ADD_LINE, *(f"lines.{index}.{card.REMOVE}" for index in range(len(face["lines"])))]
     return {"doc_id": doc_id, "direction": doc.direction, "version": _version(doc), "face": face, "marks": marks["marks"],

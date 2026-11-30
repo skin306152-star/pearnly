@@ -240,6 +240,13 @@ class Review(Base):
         self.assertRaises(PermissionError, G.edit, CTX, "I:NOPE", "doc_no", "x")
 
 
+    def test_a_manual_ticket_without_a_party_or_a_named_line_does_not_go_on(self):
+        record = self.records["LI-1"]
+        record.result = json.dumps({"doc_no": "IV-1", "doc_date": "2026-11-01", "lines": []})
+        self.assertEqual(G.review(CTX, ["I:LI-1"])["rows"][0]["blocking"], ["party_name", "lines"])   # 手工新建：没有文件
+        record.source_file_name = "F-1"                                                                # 识别来的照旧
+        self.assertEqual(G.review(CTX, ["I:LI-1"])["rows"][0]["blocking"], [])
+
     def test_lines_can_be_added_and_removed_and_each_line_choice_follows(self):
         [row] = G.review(CTX, ["I:LI-1"])["rows"]
         self.assertIn("lines.add", row["editable"])

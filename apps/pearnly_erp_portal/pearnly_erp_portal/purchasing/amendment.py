@@ -39,13 +39,16 @@ def _text(value) -> str:
     return str(value).strip()
 
 
-def _same(before, after) -> bool:
-    """两个值算不算一样：数按数比（``2`` = ``2.0`` = ``2.00``），其余按去掉两头空白的字比；日期只比前 10 位。"""
+def _same(before, after, numeric=False) -> bool:
+    """两个值算不算一样：数量 / 单价（``numeric``）按数比（``2`` = ``2.0`` = ``2.00``）；单号、税号、分店这些按字比（``0012`` 改成
+    ``12`` 是改了）；日期只比前 10 位。"""
     left, right = _text(before), _text(after)
-    try:
-        return Decimal(left.replace(",", "")) == Decimal(right.replace(",", ""))
-    except (InvalidOperation, ValueError):
-        return left[:10] == right[:10] if len(left) >= 10 and left[4:5] == "-" else left == right
+    if numeric:
+        try:
+            return Decimal(left.replace(",", "")) == Decimal(right.replace(",", ""))
+        except (InvalidOperation, ValueError):
+            return left == right
+    return left[:10] == right[:10] if len(left) >= 10 and left[4:5] == "-" else left == right
 
 
 def form_payload(name) -> dict:
@@ -90,7 +93,7 @@ def payload(name, result, chosen) -> dict:
         if isinstance(src, int) and 0 <= src < len(originals):
             line = dict(originals[src])
             for column in LINE_COLUMNS:
-                if not _same(line.get(column), row.get(column)):
+                if not _same(line.get(column), row.get(column), numeric=column != "description"):
                     line[column] = row.get(column)
             lines.append(line)
             continue
