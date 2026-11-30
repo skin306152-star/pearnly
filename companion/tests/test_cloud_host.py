@@ -793,7 +793,8 @@ class _InstallHost:
 
 def _auto(tmp_path, host, *, wait=0.0, later=None):
     bridge = _bridge(tmp_path, {}, [])
-    bridge._later = later or (lambda ms, fn: fn())
+    # 长等的检查（装好后 2 分钟看云端 CC 报没报到）这里不跑，另有测试
+    bridge._later = later or (lambda ms, fn: fn() if ms < 60000 else None)
     bridge._auto_install_report_wait = wait
     bridge._cloud_prepare = lambda root, name: None
     bridge._cloud_host = host
@@ -972,6 +973,9 @@ def test_after_pairing_the_bridge_waits_for_the_install_session_to_log_off_befor
     bridge._end_auto_install(host, "paired")
     assert host.resumed == 0 and pending          # 会话还连着：等
     host.session = types.SimpleNamespace(snapshot=lambda: Snapshot(State.IDLE, None, None, "", 0, None))
-    pending.pop()()
+    pending.pop(0)()
     assert host.resumed == 1                      # 注销了：回平常连接
-    bridge.shutdown()
+    # 回平常连接 2 分钟云端 CC 还没报到（重连回了装之前就登录着的会话）：提示先注销云端登录
+    pending.pop(0)()
+    status = json.loads(bridge.call("cloud_status", "{}"))
+    assert status.get("install_logoff") is True and "step" not in status

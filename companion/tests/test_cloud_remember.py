@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import time
 import types
 
 import pytest
@@ -355,3 +356,95 @@ def test_an_old_round_does_not_finish_a_new_install_of_the_same_host(tmp_path, v
     assert bridge._auto_installing == HOST and bridge._auto_install_host is new
     bridge._end_auto_install(new, "stopped")
     assert bridge._auto_installing == "" and bridge._auto_install_host is None
+
+
+# ── 首装：云端 CC 从没报过时第一次连接直接就是安装连接（11-30 真机：先建的平常会话让 CC.lnk 没机会执行） ─────────
+
+class _FreshHost(_Host):
+    def __init__(self, host, on_change):
+        super().__init__(host, on_change)
+        self.root, self.drive, self.cloud_state = "Z:\\\\", "", None
+        self.connects, self.programs, self.idle_starts = 0, [], 0
+        self.session = _Session(Snapshot(State.IDLE, None, None, "", 0, None))
+
+    def start(self, connect=True):
+        self.started += 1
+        self.running, self.drive = True, "Z:"
+        if not connect:
+            self.idle_starts += 1
+
+    def connect_now(self):
+        self.connects += 1
+        return True
+
+    def begin_pairing(self, lang="", ttl=None):
+        return types.SimpleNamespace(token="7K3M-Q9TB-ABCD-EFGH-JKMN-PQRS-TVXX", expires=0)  # scan: fake
+
+    def run_install_program(self, program):
+        self.programs.append(program)
+        return True
+
+    def pairing_status(self):
+        return {"state": "waiting"}
+
+
+def _fresh_bridge(tmp_path, holder):
+    bridge = _bridge(tmp_path, holder)
+    made = []
+    bridge._cloud_host_new = lambda host, on_change: made.append(_FreshHost(host, on_change)) or made[-1]
+    bridge._refresh_cloud_package = lambda host: None
+    bridge._cloud_prepare = lambda root, name: None
+    bridge._later = lambda ms, fn: None
+    return bridge, made
+
+
+def test_a_link_the_cloud_cc_never_reported_from_starts_with_the_install_connection(tmp_path, vault):
+    from PySide6.QtWidgets import QApplication
+
+    _connect(tmp_path)
+    bridge, made = _fresh_bridge(tmp_path, {"store": _store(tmp_path)})
+    assert bridge.cloud_autoconnect() is True
+    host = made[0]
+    assert host.idle_starts == 1 and host.connects == 0      # 先不建平常连接
+    deadline = time.monotonic() + 5
+    while not host.programs and time.monotonic() < deadline:   # 备包在后台
+        QApplication.processEvents()
+        time.sleep(0.01)
+    assert len(host.programs) == 1 and host.programs[0].endswith(" -Logoff")
+    bridge.shutdown()
+
+
+def test_once_the_cloud_cc_reported_the_link_only_makes_plain_connections(tmp_path, vault):
+    _connect(tmp_path)
+    holder = {"store": _store(tmp_path)}
+    bridge, made = _fresh_bridge(tmp_path, holder)
+    bridge.cloud_autoconnect()
+    host = made[0]
+    host.cloud_state = {"version": "1.12.26"}
+    bridge._cloud_changed(None)
+    assert _store(tmp_path).get(HOST).cloud_seen is True
+    holder["store"] = _store(tmp_path)
+    bridge2, made2 = _fresh_bridge(tmp_path, {"store": _store(tmp_path)})
+    assert bridge2.cloud_autoconnect() is True
+    assert made2[0].idle_starts == 0                          # 平常连接
+    bridge.shutdown()
+    bridge2.shutdown()
+
+
+def test_a_first_install_that_cannot_start_falls_back_to_a_plain_connection(tmp_path, vault):
+    _connect(tmp_path)
+    bridge, made = _fresh_bridge(tmp_path, {"store": _store(tmp_path)})
+    bridge._later = lambda ms, fn: fn() if ms < 60000 else None
+    made_hosts = made
+
+    def broken(host, on_change):
+        h = _FreshHost(host, on_change)
+        h.start = lambda connect=True: setattr(h, "running", True)   # 隧道盘没映射上
+        made_hosts.append(h)
+        return h
+
+    bridge._cloud_host_new = broken
+    bridge.cloud_autoconnect()
+    host = made[0]
+    assert host.programs == [] and host.connects == 1          # 没起安装连接：照常连
+    bridge.shutdown()

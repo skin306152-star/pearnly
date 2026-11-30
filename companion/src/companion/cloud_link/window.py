@@ -284,6 +284,10 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
         self.showMinimized()
         self.connect_now()
 
+    def start_idle(self) -> None:
+        """最小化显示、先不连（首装：第一次连接由 :meth:`run_program_once` 带安装命令起）。"""
+        self.showMinimized()
+
     def connect_now(self) -> bool:
         """人点「连接」：停住 / 等重连时也立刻连。"""
         return self.session.connect()

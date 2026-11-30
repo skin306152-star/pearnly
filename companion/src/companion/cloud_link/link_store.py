@@ -82,6 +82,8 @@ class CloudLink:
     # 上次停住的原因（D5）：``replaced`` 被别处登录挤下线——CC 重启时不自动连（否则开机就把正在用的人挤掉），人点「连接 /
     # 重新登录」连上后清掉；旧文件没有这一项
     halted: str = ""
+    # 云端那份 CC 报过状态没有（11-30）：没报过的连接，第一次连接直接就是安装连接（不先建平常会话）；旧文件没有这一项
+    cloud_seen: bool = False
 
     @property
     def device_name(self) -> str:
@@ -100,6 +102,8 @@ class CloudLink:
             raw["tunnel_drive"] = self.tunnel_drive
         if self.halted:
             raw["halted"] = self.halted
+        if self.cloud_seen:
+            raw["cloud_seen"] = True
         return raw
 
     @classmethod
@@ -125,7 +129,8 @@ class CloudLink:
         return cls(host=host, port=port, user=user, domain=domain, device_cipher=cipher,
                    host_name=_label(raw.get("host_name")), via=_label(raw.get("via")), members=tuple(members),
                    tunnel_drive=_drive(raw.get("tunnel_drive")),
-                   halted=raw.get("halted") if raw.get("halted") in HALTED_VALUES else "")
+                   halted=raw.get("halted") if raw.get("halted") in HALTED_VALUES else "",
+                   cloud_seen=raw.get("cloud_seen") is True)
 
 
 def _account(user, domain) -> str:
@@ -237,6 +242,13 @@ class LinkStore:
             link = self._need(host)
             if link.tunnel_drive != letter:
                 self._put(replace(link, tunnel_drive=letter))
+
+    def set_cloud_seen(self, host: str) -> None:
+        """云端那份 CC 报来过状态：记下（之后的连接都是平常连接，不再自动装）。已记过不写。"""
+        with self._lock:
+            link = self.get(host)
+            if link is not None and not link.cloud_seen:
+                self._put(replace(link, cloud_seen=True))
 
     def set_halted(self, host: str, halted: str) -> None:
         """记下 / 清掉停住原因（只认 :data:`HALTED_VALUES`，其余当清掉）；没变不写。"""

@@ -312,8 +312,9 @@ class CloudHost:
         return getattr(window, "session", None) if window is not None else None
 
     # ---- 对外 ----
-    def start(self) -> None:
-        """建目录、映射隧道盘、写会话交接、起中转、建窗口并开始连接。任何一步失败都撤掉已做的再抛。"""
+    def start(self, connect: bool = True) -> None:
+        """建目录、映射隧道盘、写会话交接、起中转、建窗口并开始连接。任何一步失败都撤掉已做的再抛。
+        ``connect=False``：建好不连（首装时第一次连接直接就是安装连接，由 :meth:`run_install_program` 起）。"""
         with self._lock:
             if self._running:
                 return
@@ -343,7 +344,11 @@ class CloudHost:
                 self._window = self._window_factory(params, password_provider=self._provide(provider),
                                                     nonscriptable=self._nonscriptable(), on_change=self._changed,
                                                     on_closed=self._closed)
-                self._window.start()
+                start_idle = getattr(self._window, "start_idle", None)
+                if connect or not callable(start_idle):
+                    self._window.start()
+                else:
+                    start_idle()
             except BaseException:
                 self.stop()
                 raise
