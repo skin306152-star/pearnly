@@ -432,8 +432,8 @@
 		open_column_settings() {
 			const box = this.$frappe_list?.find(".result-container")[0];
 			return p.table_columns.open({columns: this.all_spec, chosen: this.column_settings(),
-				// 冻结合计的 60% 只按列宽算（不含列间距）；贴边位置（apply_frozen）才含间距
-				width_of: name => this.column_width(name, false), room: (box?.clientWidth || window.innerWidth) * 0.6,
+				// 冻结合计的上限（手机 40% / 电脑 60%）只按列宽算（不含列间距）；贴边位置（apply_frozen）才含间距
+				width_of: name => this.column_width(name, false), room: p.table_columns.room(box?.clientWidth || window.innerWidth),
 				on_save: next => this.save_column_settings(next.hidden, next.frozen)});
 		}
 		// 一列此刻的宽度（表头那格；没显示的按设定宽度估）；`gap` 连右边的列间距一起算（贴边位置要用）
@@ -484,8 +484,8 @@
 				const row = this.$result.find(".list-row")[0];
 				const px = (el, property) => parseFloat(getComputedStyle(el)[property]) || 0;
 				const columns = Array.from(row.querySelectorAll("[data-fieldname]"));
-				// 手机上名称列最多 40% 屏宽（product.css），按这个算底线
-				const floor = i => (i === 0 && frappe.is_mobile?.() ? Math.min(this.spec[0].min_width || 0, window.innerWidth * 0.4)
+				// 手机上名称列固定 32% 屏宽（product.css `--pearnly-subject-phone`），按这个算底线
+				const floor = i => (i === 0 && frappe.is_mobile?.() ? Math.min(this.spec[0].min_width || 0, window.innerWidth * 0.32)
 					: this.spec[i].min_width || 0);
 				const minColumns = columns.reduce((sum, el, i) => sum + floor(i) + px(el, "marginRight"), 0);
 				const right = row.querySelector(".level-right");
@@ -503,6 +503,18 @@
 				// full-page list whose height Frappe derives from the viewport top.
 				this.$frappe_list.find(".result-container").css({height: "auto", maxHeight: "60vh"});
 			} else this.set_result_height();
+		}
+		// 原生把结果区定成「从它顶上到分页之上」的整块高度（base_list.js `set_result_height`），横向滚动条就画在这块的最底下：
+		// 手机上行少时滚动条离表格很远、找不到（11-30 主会话看截图）。手机上这块改成最多那么高、行少时随行收短，
+		// 滚动条贴在最后一行下面，分页跟着上来；行多时同原生（铺到分页之上、表头在里面钉顶）。电脑照旧。
+		set_result_height() {
+			frappe.views.BaseList.prototype.set_result_height.call(this);
+			if (this.container || !frappe.is_mobile?.() || !this.$result?.length) return;
+			const box = this.$result.parent(".result-container")[0];
+			if (!box?.style.height) return;
+			box.style.maxHeight = box.style.height;
+			box.style.height = "auto";
+			this.$result[0].style.height = "auto";
 		}
 		destroy() {
 			this.destroyed = true;

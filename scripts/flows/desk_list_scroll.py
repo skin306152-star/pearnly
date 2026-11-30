@@ -41,7 +41,13 @@ const state=()=>{const b=box(), bl=b?b.getBoundingClientRect().left:0;
     row_offsets: (()=>{const r=rows()[0]; if(!r) return null; return Object.fromEntries([...r.querySelectorAll('.list-row-col.pearnly-frozen[data-fieldname]')].map(c=>[c.dataset.fieldname, Math.round(c.getBoundingClientRect().left-bl)]));})(),
     scroll: b?{width:b.scrollWidth, client:b.clientWidth, left:Math.round(b.scrollLeft)}:null,
     page_overflow: document.scrollingElement.scrollWidth-window.innerWidth,
-    sort: (head()?.innerText||'').match(/[↑↓]/g)||[]};};
+    sort: (head()?.innerText||'').match(/[↑↓]/g)||[],
+    // 11-30 主会话看截图的三处：冻结列合计宽（手机不超过结果区 40%）、表头计数不压列标题、表头与行同宽、结果区底边（横向滚动条）贴着最后一行
+    frozen_width: cols().filter(c=>c.classList.contains('pearnly-frozen')).reduce((n,c)=>n+c.getBoundingClientRect().width,0),
+    count_overlap: (()=>{const r=head()?.querySelector('.level-right')?.getBoundingClientRect(); if(!r||!r.width) return 0;
+      return Math.max(0,...cols().map(c=>{const x=c.getBoundingClientRect(); return c.classList.contains('pearnly-frozen')?0:Math.min(x.right,r.right)-Math.max(x.left,r.left);}));})(),
+    head_row_width: (()=>{const r=rows()[0]?.querySelector('.list-row'); return r&&head()?[Math.round(head().getBoundingClientRect().width), Math.round(r.getBoundingClientRect().width)]:null;})(),
+    bar_gap: (()=>{const r=rows().at(-1); return r&&b?Math.round(b.getBoundingClientRect().bottom-r.getBoundingClientRect().bottom):null;})()};};
 const menu_item=()=>{const here=frappe.container?.page; return [...(here?.querySelectorAll('.page-head .dropdown-menu .dropdown-item, .page-head .menu-item')||[])].find(e=>(e.textContent||'').trim()==='选择列');};
 const open_dialog=async()=>{const m=menu_item(); if(!m) return null; m.click();
   for(let k=0;k<40&&!document.querySelector('.modal.show [data-fieldname="frozen"]');k++) await new Promise(r=>setTimeout(r,250));
@@ -75,7 +81,7 @@ def steps(params, camera_code=None):
          "const d=await open_dialog(); if(!d) return {error:'no menu item'};"
          "const name_locked=!!check(d,'shown',f[0])?.disabled&&!!check(d,'shown',f[0])?.checked;"
          "tick(d,'shown',f[1],false); await new Promise(r=>setTimeout(r,200));"
-         # 冻结挑第一个此刻可勾的（冻结合计到结果区 60% 后其余置灰）；置灰的记下来
+         # 冻结挑第一个此刻可勾的（冻结合计到上限后其余置灰：手机 40%、电脑 60%）；置灰的记下来
          "const fz=f.slice(2).find(n=>{const el=check(d,'frozen',n); return el&&!el.disabled;});"
          "const greyed=f.slice(2).filter(n=>check(d,'frozen',n)?.disabled);"
          "if(fz) tick(d,'frozen',fz,true); await new Promise(r=>setTimeout(r,200));"
@@ -108,7 +114,7 @@ def judge(params, results, camera_code=None):
     scroll = scrolled.get("scroll") or {}
     offsets = chosen.get("offsets") or {}
     widths = chosen.get("widths") or {}
-    room = round((scroll.get("client") or 0) * 0.6)
+    room = round((scroll.get("client") or 0) * (0.4 if mobile else 0.6))   # table-columns.js `room`
     expect = set(default) | ({froze} if froze else set())
     return [
         {"case": "表头每一列都显示（手机上不藏列），有数据的行每格也都显示", "seen": {k: opened.get(k) for k in ("mobile", "fields", "shown", "row_hidden")},
@@ -117,11 +123,17 @@ def judge(params, results, camera_code=None):
         {"case": "结果区能左右滑（内容比可见宽），页面本身不横滑", "seen": {"scroll": scroll, "page_overflow": scrolled.get("page_overflow")},
          "ok": (not mobile or (scroll.get("width", 0) > scroll.get("client", 0) and scroll.get("left", 0) > 0)) and (scrolled.get("page_overflow") or 0) <= 1},
         # 冻结列以行左区为界（原生行结构）：行右区按钮很宽的页（DMS 名册）滑到最右时，名称会被带出一小截（已知限制，记在任务记录）；表头与第一行都要贴住
+        {"case": "手机上冻结列合计不超过结果区 40%；表头计数不压列标题（滑到最右也不压）；表头与行同宽；结果区底边（横向滚动条）贴着最后一行",
+         "seen": {k: [st.get(k) for st in (opened, scrolled)] for k in ("frozen_width", "count_overlap", "head_row_width", "bar_gap")} | {"client": scroll.get("client")},
+         "ok": not mobile or (all((st.get("frozen_width") or 0) <= (scroll.get("client") or 0) * 0.4 + 1 for st in (opened, scrolled))
+                              and all((st.get("count_overlap") or 0) <= 0 for st in (opened, scrolled))
+                              and all(not st.get("head_row_width") or abs(st["head_row_width"][0] - st["head_row_width"][1]) <= 1 for st in (opened, scrolled))
+                              and all(st.get("bar_gap") is None or st.get("bar_gap") <= 24 for st in (opened, scrolled)))},
         {"case": "默认冻结：手机冻结名称列且滑到最右仍贴着结果区左边，电脑不冻结", "seen": {k: scrolled.get(k) for k in ("frozen", "offsets", "row_offsets", "widths")},
          "ok": scrolled.get("frozen") == default
          and (not mobile or all(-0.25 * ((scrolled.get("widths") or {}).get(first) or 0) - 2 <= (where or {}).get(first, 99) <= 2
                                 for where in [scrolled.get("offsets")] + ([scrolled.get("row_offsets")] if scrolled.get("row_offsets") is not None else [])))},
-        # 列都宽的页（Cowork 团队：最窄 90px，名称 150）在手机上再冻哪一列都超过 60%，冻结项应全部置灰
+        # 手机上名称已占三成多屏宽，再冻哪一列都超过 40% 时冻结项应全部置灰
         {"case": "页面菜单「选择列」：名称列显示固定；取消一列显示、勾一列冻结 → 列表即时少了那列、那列冻结", "seen": {**chosen, "room": room},
          "ok": bool(chosen.get("name_locked")) and bool(hid) and hid not in (chosen.get("fields") or [])
          and set(chosen.get("frozen") or []) == expect

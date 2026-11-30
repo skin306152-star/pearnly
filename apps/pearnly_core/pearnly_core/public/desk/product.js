@@ -614,6 +614,18 @@ frappe.provide("frappe.pearnly");
 		const [whole, fraction] = Math.abs(number).toFixed(6).split(".");
 		return `n:${number < 0 ? 0 : 1}${whole.padStart(18, "0")}.${fraction}`;
 	};
+	// 手机上带选列的表：行高够两行字；表格滚动区高度随行数（框架手机上把所有表格的滚动区盖成「屏高 − 260px」，
+	// 行少时横向滚动条掉在一屏之下）。行是表格组件按行高绝对定位画的，只能按 行数 × 行高 定高，不能 auto
+	// （同盘点「各区进度」小表的做法）；最多仍是框架那个高度。
+	const PHONE_ROW = 48;
+	const fit_height = (host, rows) => {
+		const scroll = host.querySelector(".dt-scrollable");
+		if (!scroll) return;
+		const bar = scroll.offsetHeight - scroll.clientHeight;
+		scroll.style.setProperty("height", `min(${rows * PHONE_ROW + bar + 1}px, calc(100vh - 260px))`, "important");
+	};
+	// 各张带选列的表此刻每列画多宽（手机上冻结列收窄后的宽度），选列对话框按它算冻结合计
+	const rendered = new Map();
 	p.table = async (parent, columns, data, options = {}) => {
 		await frappe.require("report.bundle.js");
 		parent.empty();
@@ -630,6 +642,10 @@ frappe.provide("frappe.pearnly");
 		// 去掉隐藏的列、冻结的列用 DataTable 原生的 `sticky`（同 Report View）。列的键是 `key`（没有就用下标）；第一列总显示。
 		const {pick, ...table_options} = options;
 		let keep = specs.map(() => true);
+		// 手机上带选列的表（11-30 主会话看截图：冻结的名称占了半屏多、右边只剩一列；表格行少时横向滚动条在一屏之下）：
+		// 冻结列合计收到滚动区的上限内（`table_columns.room`，手机 40%），长文字折两行（行高按两行定，见 product.css
+		// `pearnly-table-pick`）；表格高度随行数收短（滚动条贴着最后一行）。电脑宽度不变。
+		const phone = Boolean(pick && p.table_columns && frappe.is_mobile?.());
 		if (pick && p.table_columns) {
 			const fields = specs.map((spec, index) => String(spec.key ?? index));
 			const chosen = p.table_columns.load({doctype: pick.doctype, scope: pick.scope, fields, subject: fields[0]});
@@ -637,6 +653,16 @@ frappe.provide("frappe.pearnly");
 			keep = fields.map(name => shown.has(name));
 			specs = specs.map((spec, index) => ({...spec, sticky: chosen.frozen.includes(fields[index])}))
 				.filter((_, index) => keep[index]);
+			if (phone) {
+				// 表格占宿主的内容宽（宿主自己有左右内边距）；表格组件给每格另加 2px 边框
+				const style = getComputedStyle(parent[0]);
+				const inner = (parent[0].clientWidth || window.innerWidth) - parseFloat(style.paddingLeft || 0) - parseFloat(style.paddingRight || 0);
+				const frozen = specs.filter(spec => spec.sticky && spec.width);
+				const room = p.table_columns.room(inner) - 2 * frozen.length;
+				const used = frozen.reduce((sum, spec) => sum + spec.width, 0);
+				if (used > room) for (const spec of frozen) spec.width = Math.floor(spec.width * room / used);
+			}
+			rendered.set(pick.scope, Object.fromEntries(specs.map(spec => [String(spec.key), spec.width])));
 		}
 		data = data.map(row => row.filter((_, index) => keep[index]));
 		const rows = data.map((row) => specs.map((spec, index) => {
@@ -662,8 +688,11 @@ frappe.provide("frappe.pearnly");
 			checkboxColumn: false,
 			language: frappe.boot.lang,
 			translations: frappe.utils.datatable.get_translations(),
+			...(phone ? {cellHeight: PHONE_ROW} : {}),
 			...table_options,
 		});
+		parent[0].classList.toggle("pearnly-table-pick", Boolean(pick && p.table_columns));
+		if (phone) fit_height(parent[0], data.length);
 		// **点列头直接排序**（用户 2026-09-25："点列头我要的是这种，不要那种繁琐的点开、选择"）：
 		// 官方只把排序藏在列头右侧那颗小箭头的菜单里。这里沿用**官方自己的排序通道**
 		// （菜单里那三项调用的就是同一个 `columnmanager.sortColumn`），把它绑到列头本身：
@@ -697,8 +726,8 @@ frappe.provide("frappe.pearnly");
 			const fields = current.columns.map(col => String(col.key));
 			const chosen = p.table_columns.load({doctype: current.pick.doctype, scope: current.pick.scope, fields, subject: fields[0]});
 			p.table_columns.open({columns: current.columns.map(col => ({fieldname: String(col.key), label: col.label})), chosen,
-				width_of: name => current.columns.find(col => String(col.key) === name)?.width || 100,
-				room: (window.innerWidth || 360) * 0.6,
+				width_of: name => rendered.get(current.pick.scope)?.[name] ?? current.columns.find(col => String(col.key) === name)?.width ?? 100,
+				room: p.table_columns.room(window.innerWidth || 360),
 				on_save: next => { p.table_columns.save(current.pick, next); return current.redraw(); }});
 		};
 		page.add_menu_item(__("Select Columns"), () => page.pearnly_pick_columns?.());

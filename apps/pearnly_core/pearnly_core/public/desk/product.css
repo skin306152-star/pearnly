@@ -134,19 +134,82 @@ body.pearnly-product-desk .frappe-list .result .list-row-head .level-left.list-h
 	}
 }
 @media (max-width: 575.98px) {
-	/* 手机上名称列最多占屏宽 40%（长名称折行 / 省略），其余列才看得到、也还冻得下别的列（冻结合计上限 60%） */
-	/* 表头与各行同宽（固定 40vw，不随各行内容伸缩），列才对得齐；列定义的行内宽度 / 底线在手机上让位 */
-	body.pearnly-product-desk .frappe-list .result .list-row-col.list-subject {
-		flex: 0 0 40vw !important;
-		width: 40vw !important;
+	/* 手机上名称列固定 32% 屏宽、长名称折两行（11-30 主会话看截图：40% 再加勾选框，冻结的名称占了近一半屏，右边只看得到一两列；
+	   现在冻结列不到屏宽 40%，375 宽右边一屏看得到两三列）。表头与各行同宽（固定宽，不随各行内容伸缩），列才对得齐；
+	   列定义的行内宽度 / 底线在手机上让位（`list.js` resize_list 的底线按同一个 32%）。完整名称点进去看。 */
+	body.pearnly-product-desk .frappe-list .result .list-row-col.list-subject,
+	body.pearnly-product-desk .frappe-list.pearnly-wrap-subject .result-container .result .list-row-container .level-left .list-row-col.list-subject {
+		flex: 0 0 32vw !important;
+		width: 32vw !important;
 		min-width: 0 !important;
-		max-width: 40vw !important;
+		max-width: 32vw !important;
+	}
+	body.pearnly-product-desk .frappe-list .result .list-row-container:not(:has(.list-row-head)) .list-subject > a.level-item {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		overflow: hidden;
+		white-space: normal;
+		overflow-wrap: anywhere;
 	}
 	body.pearnly-product-desk .layout-main-section .frappe-list .result-container .list-row-container:not(:has(.list-row-head)) .list-row.level {
 		align-items: center;
 	}
 	body.pearnly-product-desk .layout-main-section .frappe-list .result-container .list-row-container:not(:has(.list-row-head)) .list-row .level-left {
 		display: flex;
+	}
+	/* 右区（表头放计数、行里放按钮）原生钉在右边（`position: sticky; right: 0`）：整行横滑时表头的计数压在列标题上、挡住最后一列。
+	   手机上不钉，跟着内容排在最后一列后面；行的右区原生手机上按内容收窄（`flex: 0 0 auto`），与表头不一样宽，右滑到底行线比表头短：
+	   与表头同宽（`--pearnly-actions-width`）。 */
+	body.pearnly-product-desk .layout-main-section .frappe-list .result-container .result .list-row-head .level-right,
+	body.pearnly-product-desk .layout-main-section .frappe-list .result-container .list-row-container:not(:has(.list-row-head)) .list-row .level-right {
+		position: static;
+		flex: 0 0 calc(var(--pearnly-actions-width, 0px) + 2 * var(--padding-sm));
+		width: calc(var(--pearnly-actions-width, 0px) + 2 * var(--padding-sm));
+	}
+	/* 结果区行少时随行收短（`list.js` set_result_height）：原生给结果 `min-height: 200px`，两三行时下面空一截、横向滚动条又离表格远了 */
+	body.pearnly-product-desk .layout-main-section .frappe-list .result-container .result {
+		min-height: 0;
+	}
+	/* 行线与表头灰底左右齐：原生行的左右留白在行容器上（行线因此比表头两头各短一截），手机上挪到行自己身上 */
+	body.pearnly-product-desk .layout-main-section .frappe-list .result-container .list-row-container:not(:has(.list-row-head)) {
+		padding-inline: 0;
+	}
+	body.pearnly-product-desk .layout-main-section .frappe-list .result-container .list-row-container:not(:has(.list-row-head)) .list-row {
+		padding-inline: var(--padding-sm);
+	}
+}
+/* 带选列的原生表格（`p.table` 的 `pick`，如盘点明细；`pearnly-table-pick` 由 product.js 挂上）。
+   框架把表格的行定成 35px 高（frappe_datatable.scss `.dt-row`），格子却按表格组件的行高（默认 40）画：平时表头那行把多出的裁掉，
+   冻结的表头格是 sticky、浮在上层，就伸出表头、压住第一行（11-30 截图里冻结的「物料名称」比别的列头低一截）。表头格随表头那行高。 */
+body.pearnly-product-desk .pearnly-table-pick .datatable .dt-row-header > .dt-cell--header {
+	height: auto !important;
+	align-self: stretch;
+}
+/* 手机宽度：行高按两行字（`PHONE_ROW`），行随格子高；格子里的字竖向居中；冻结的列（已按上限收窄）长文字折两行、
+   超出出省略号，完整内容点进去看。 */
+@media (max-width: 575.98px) {
+	body.pearnly-product-desk .pearnly-table-pick .datatable .dt-row {
+		height: auto;
+	}
+	body.pearnly-product-desk .pearnly-table-pick .dt-cell:not(.dt-cell--header) {
+		display: flex;
+		align-items: center;
+	}
+	body.pearnly-product-desk .pearnly-table-pick .dt-cell:not(.dt-cell--header) > .dt-cell__content {
+		flex: none;
+		max-height: 100%;
+	}
+	body.pearnly-product-desk .pearnly-table-pick .dt-cell--sticky:not(.dt-cell--header) > .dt-cell__content {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		padding-block: 0;
+		line-height: 1.45; /* 泰文上下标要这么高，否则下标元音被裁 */
+		max-height: 2.9em;
+		overflow: hidden;
+		white-space: normal;
+		overflow-wrap: anywhere;
 	}
 }
 body.pearnly-product-desk .frappe-list .list-row-col.pearnly-frozen-last {

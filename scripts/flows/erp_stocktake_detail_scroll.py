@@ -26,6 +26,11 @@ const state=()=>{const b=body(); const bl=b?b.getBoundingClientRect().left:0; co
   const name_cell=host()?.querySelector('.dt-scrollable .dt-row .dt-cell--sticky');
   return {labels: labels(), sticky, scroll: b?{width:b.scrollWidth, client:b.clientWidth, left:Math.round(b.scrollLeft)}:null,
     name_offset: name_cell?Math.round(name_cell.getBoundingClientRect().left-bl):null,
+    // 11-30 主会话看截图：冻结列合计（手机不超过表格 40%）、表格底边（横向滚动条）贴着最后一行、冻结的列头不伸出表头
+    frozen_width: heads().filter(c=>c.classList.contains('dt-cell--sticky')).reduce((n,c)=>n+c.getBoundingClientRect().width,0),
+    bar_gap: (()=>{const rs=[...(b?.querySelectorAll('.dt-row')||[])]; const last=rs.sort((x,y)=>x.getBoundingClientRect().bottom-y.getBoundingClientRect().bottom).at(-1);
+      return last?Math.round(b.getBoundingClientRect().bottom-Math.min(last.getBoundingClientRect().bottom, b.getBoundingClientRect().bottom)):null;})(),
+    head_bottoms: [...new Set(heads().map(c=>Math.round(c.getBoundingClientRect().bottom)))],
     page_overflow: document.scrollingElement.scrollWidth-window.innerWidth};};
 const to_end=async()=>{const b=body(); if(b){b.scrollLeft=b.scrollWidth; b.dispatchEvent(new Event('scroll'));} await new Promise(r=>setTimeout(r,500));};
 const to_start=async()=>{const b=body(); if(b){b.scrollLeft=0; b.dispatchEvent(new Event('scroll'));} await new Promise(r=>setTimeout(r,300));};
@@ -102,6 +107,10 @@ def judge(params, results, camera_code=None):
          "ok": len(labels) >= 10},
         {"case": "表格自己左右滑，页面不横滑", "seen": {"scroll": scroll, "page_overflow": scrolled.get("page_overflow")},
          "ok": scroll.get("width", 0) > scroll.get("client", 0) and scroll.get("left", 0) > 0 and (scrolled.get("page_overflow") or 0) <= 1},
+        {"case": "手机上冻结列合计不超过表格 40%；表格底边（横向滚动条）贴着最后一行；冻结的列头与其它列头一样高",
+         "seen": {k: [st.get(k) for st in (opened, scrolled)] for k in ("frozen_width", "bar_gap", "head_bottoms")} | {"client": scroll.get("client")},
+         "ok": all((st.get("frozen_width") or 0) <= (scroll.get("client") or 0) * 0.4 + 1 and (st.get("bar_gap") or 0) <= 24
+                   and len(st.get("head_bottoms") or []) == 1 for st in (opened, scrolled))},
         {"case": "默认冻结物料名称：滑到最右仍贴着表格左边", "seen": {"sticky": scrolled.get("sticky"), "name_offset": scrolled.get("name_offset")},
          "ok": scrolled.get("sticky") == [name] and scrolled.get("name_offset") is not None and abs(scrolled.get("name_offset")) <= 2},
         {"case": "选择列：名称固定显示；取消一列、冻一列 → 表格即时少那列、那列冻结", "seen": chosen,

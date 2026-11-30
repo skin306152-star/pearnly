@@ -5,7 +5,8 @@
  *   - 把冻结的列贴在横向滚动区左边（照原生 DataTable `setColumnSticky` / `setStickyColumnStyle`：`position: sticky`，
  *     left = 左边已冻结列的宽度和，不挪列；最后一列冻结列加 `pearnly-frozen-last`，样式见 product.css）。
  * 横向滚动由表格自己的容器负责（`overflow-x: auto`），这里不碰滚动。
- * 约定：第一列（subject）总显示；没显示的不冻结；冻结的合计超过滚动区宽度 60% 后其余冻结项置灰；新加的列默认显示（只记隐藏的）；
+ * 约定：第一列（subject）总显示；没显示的不冻结；冻结的合计超过滚动区宽度的上限（`room`：手机 40%、电脑 60%）后其余冻结项置灰；
+ * 新加的列默认显示（只记隐藏的）；
  * 没记过时手机冻结第一列、电脑不冻结；`scope` 为空（嵌在表单里的表格）不记、不出入口。ADR-007 登记见 docs/work/2026-11-30-mobile-list-scroll.md。
  */
 (() => {
@@ -34,6 +35,10 @@
 		recent.set(recent_key(doctype, scope), chosen);
 		if (frappe.model?.user_settings?.save) frappe.model.user_settings.save(doctype, key(scope), chosen);
 	}
+
+	// 冻结的列合计最多占滚动区多宽（11-30 主会话看截图：手机上冻结列太宽、右边只看得到一两列 → 手机 40%，右边一屏还能看到两三列；
+	// 电脑 60%）。选列对话框置灰、表格把冻结列收窄（`p.table`）都按这一个数
+	const room = width => width * (mobile() ? 0.4 : 0.6);
 
 	// 显示的列（照原顺序）
 	const visible = (fields, chosen, subject) => fields.filter(name => name === subject || !chosen.hidden.includes(name));
@@ -108,5 +113,5 @@
 		if (last) for (const el of cells(last)) el.classList.add("pearnly-frozen-last");
 	}
 
-	p.table_columns = {key, load, save, visible, open, stick, background};
+	p.table_columns = {key, load, save, visible, open, stick, background, room};
 })();
