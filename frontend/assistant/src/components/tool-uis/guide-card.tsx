@@ -89,6 +89,13 @@ function answeredCount(result: unknown): { status: string; answered: number } | 
 /** 服务端没出卡（不用问，``nothing_to_ask``）：对话里不画这张卡。 */
 export const nothingAsked = (result: unknown) => answeredCount(result)?.status === "nothing_to_ask";
 
+/** 带 ``files`` 的调用（用户上传的票据，服务端开这项业务的单据引导并当场交识别，回 opened / refused）：这次调用本身没有卡，
+ *  题卡、复核都在对话里的引导卡上，这里不画（11-30 testerp 副本：画成一行空的「已答 0 项」）。 */
+export const filesHanded = (args: unknown) => {
+  const files = (args as { files?: unknown } | null | undefined)?.files;
+  return Array.isArray(files) && files.length > 0;
+};
+
 const Decided: FC<{ items: GuideDecided[]; disabled: boolean; open?: boolean; onChange?: (key: string, value: string) => void }> = ({
   items,
   disabled,
@@ -275,7 +282,7 @@ export const GuideCard: ToolCallMessagePartComponent = (props) => {
     getSessionController(sessionId).respondToApproval(part.approval.id, true, undefined, answers);
   };
   const result = answeredCount(props.result);
-  if (result?.status === "nothing_to_ask") return null;
+  if (result?.status === "nothing_to_ask" || filesHanded(props.args)) return null;
   return (
     <GuideCardBody
       card={card}

@@ -41,7 +41,7 @@ const card = {
 PURE = r"""
 import "cc-test-setup";
 import assert from "node:assert/strict";
-import { answersFrom, guideCardOf, nothingAsked, optionText, preselectOf } from "@/components/tool-uis/guide-card";
+import { answersFrom, filesHanded, guideCardOf, nothingAsked, optionText, preselectOf } from "@/components/tool-uis/guide-card";
 """ + CARD + r"""
 // 调用的输入 → 卡；读不出回空卡
 assert.deepEqual(guideCardOf({ card }).questions.length, 2);
@@ -69,6 +69,11 @@ assert.equal(nothingAsked(undefined), false);
 // 结果还没到全（补拉时先给空正文）：当作还没有，不解析也不当错误上报（11-16 实验栈手机格偶发 Unexpected end of JSON input）
 assert.equal(nothingAsked(""), false);
 assert.equal(nothingAsked({ text: "  " }), false);
+// 带 files 的调用（输入框 / 打字交的票据进单据引导）：这次调用没有卡，不画（11-30：画成空的「已答 0 项」）；只给单据的照旧画
+assert.equal(filesHanded({ company: "C1", business: "purchase", files: ["/mnt/session/uploads/f1/a.png"] }), true);
+assert.equal(filesHanded({ company: "C1", doc_ids: ["D1"] }), false);
+assert.equal(filesHanded({ company: "C1", files: [] }), false);
+assert.equal(filesHanded(undefined), false);
 (globalThis as any).done();
 """
 
@@ -162,6 +167,11 @@ class GuideCardTests(unittest.TestCase):
         card = read("components/tool-uis/ask-card.tsx")
         self.assertIn("@/components/ui/questionnaire", card)
         self.assertNotIn('className="cc-askq-opt"', card)
+
+    def test_a_call_with_files_draws_no_card(self):
+        """带 files 的调用回 opened / refused、没有卡：组件在拿到结果前后都不画（不出骨架、不写「已答 0 项」）。"""
+        source = read("components/tool-uis/guide-card.tsx")
+        self.assertIn('if (result?.status === "nothing_to_ask" || filesHanded(props.args)) return null;', source)
 
 
 
