@@ -54,6 +54,7 @@ MAX_PACKAGE = 200 * 1024 * 1024
 NONE = "none"                      # 不用升级（没放包 / 不比自己新 / 这一版试过失败）
 NOT_INSTALLED = "not_installed"    # 本进程不是装在我们目录里的那份（开发机、手动跑），不动
 STAGED = "staged"                  # 新版本已解压、小进程已起，本进程要退出
+DEFERRED = "deferred"              # 有新版本，但写账线或按需请求正忙：下一次看 ctl 再升（不算失败）
 CHECKSUM = "checksum"
 BAD_PACKAGE = "bad_package"
 FAILED = "failed"
@@ -274,6 +275,14 @@ def spawn_detached(command: list, cwd: Optional[Path] = None, *, popen=None) -> 
         popen(command, creationflags=_CREATE_NO_WINDOW | _NEW_GROUP, **options)  # noqa: S603
 
 
+def _busy(link) -> bool:
+    """写账线或按需请求此刻在做事（``CloudLink.busy``，由 ``main.step_cloud_loop`` 接上）；读不到当作不忙。"""
+    try:
+        return bool(getattr(link, "busy", lambda: False)())
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def upgrade(link, *, running: Optional[str] = None, base: Optional[Path] = None, exe=None,
             spawn: Callable[[list], None] = spawn_detached, pid: Optional[int] = None) -> str:
     """看隧道盘 ``cc\\`` 里有没有比自己新的云端包，有就备好新版本、起小进程、请本进程退出（:attr:`CloudLink.quit`）。回结果码。"""
@@ -290,6 +299,11 @@ def upgrade(link, *, running: Optional[str] = None, base: Optional[Path] = None,
         return NONE
     if manifest["version"] in link.upgrade_failed:
         return NONE
+    if _busy(link):
+        if getattr(link, "upgrade_deferred", None) != manifest["version"]:
+            log.info("云端自升级 · 到=%s 结果=%s（正在录单或交请求，录完再升）", manifest["version"], DEFERRED)
+            link.upgrade_deferred = manifest["version"]
+        return DEFERRED
     try:
         new_exe = stage(link.root, base, manifest)
         spawn(helper_command(upgrade_script(os.getpid() if pid is None else pid, base, new_exe)))

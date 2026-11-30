@@ -199,6 +199,9 @@ def _cloud_loop(cloud, link, configs_seq, poll):
         def stop(self):
             events.append(("requests-stopped",))
 
+        def busy(self):
+            return False
+
     from src.companion import request_worker
     from src.companion.cloud_link import cloud_side
 
@@ -224,6 +227,7 @@ def test_the_cloud_loop_waits_for_members_then_runs_the_write_loop(cloud):
 
     events = _cloud_loop(cloud, link, [[], [_member("p-express")]], poll)
     assert link.waits == [0]
+    assert link.busy() is False                                         # 不录单、不交请求：可以自升级
     assert events == [("tunnel",), ("ctl",), ("requests",), ("poll", ["p-express"]), ("requests-stopped",),
                       ("tunnel-stopped",)]
 
@@ -276,6 +280,16 @@ def test_the_cloud_loop_starts_the_real_request_worker_once_members_arrive(cloud
     assert "express_masters" in request_worker.HANDLERS
     workers[0]._thread.join(5)   # 循环收尾时已 stop()：线程随之退出
     assert not workers[0].running()
+
+
+def test_the_write_loop_marks_itself_busy_while_handling_a_task():
+    assert main.handling() is False
+    with main._handling():
+        assert main.handling() is True
+        with main._handling():
+            assert main.handling() is True
+        assert main.handling() is True
+    assert main.handling() is False
 
 
 def test_the_cloud_loop_reloads_when_the_members_change(cloud):
