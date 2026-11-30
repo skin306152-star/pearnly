@@ -214,6 +214,15 @@ class RuleCorpus(unittest.TestCase):
         self.assertBlocks("R-NAME", entry(zh="请先安装小助手"))
         self.assertPasses("R-NAME", entry(zh="请先安装 CC 桌面版"))
 
+    def test_proxy_entry_name(self):
+        # 用户 11-30：「要统一改成代录，实操不要再出现」（docs/work/2026-11-30-rename-handson-to-dailu.md）
+        self.assertBlocks("R-OPNAME", entry(zh="MR.ERP 账套暂不支持实操"))
+        self.assertBlocks("R-OPNAME", entry(en="Checked the hands-on task"))
+        self.assertBlocks("R-OPNAME", entry(en="This operator task has expired."))
+        self.assertBlocks("R-OPNAME", entry(th="งานทำใน Express"))
+        self.assertPasses("R-OPNAME", entry(zh="MR.ERP 账套暂不支持代录", en="Proxy entry is not yet available",
+                                            th="ยังไม่รองรับการบันทึกแทน", ja="代行入力に未対応"))
+
     def test_align(self):
         bad = entry(zh="与部署域名相同。", keyed=False, source="pearnly_control",
                     en="The domain of this deployment. Frappe picks the site by Host header, so site name and domain are the same value.")

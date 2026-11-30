@@ -315,11 +315,11 @@ def clauses(lang: str, text: str) -> int:
 # ── 旧称：复用 tests/test_cc_desktop_name.py 的正则与 ALLOWED ──────────────
 
 
-def _load_name_guard(root: str):
-    path = os.path.join(root, "tests", "test_cc_desktop_name.py")
+def _load_name_guard(root: str, filename: str = "test_cc_desktop_name.py"):
+    path = os.path.join(root, "tests", filename)
     if not os.path.exists(path):
         return None
-    spec = importlib.util.spec_from_file_location("_copy_gate_name_guard", path)
+    spec = importlib.util.spec_from_file_location("_copy_gate_" + filename[:-3], path)
     module = importlib.util.module_from_spec(spec)
     try:
         spec.loader.exec_module(module)
@@ -354,6 +354,8 @@ class Checker:
         self.name_guard = _load_name_guard(root)
         allowed = getattr(self.name_guard, "ALLOWED", {}) if self.name_guard else {}
         self.name_allowed = set(allowed)
+        # 代录旧称（用户 11-30：实操不要再出现）：复用 tests/test_proxy_entry_name.py 的 SHOWN 与 offending，不设豁免
+        self.proxy_guard = _load_name_guard(root, "test_proxy_entry_name.py")
 
     def _patterns(self, rule: str, lang: str) -> list:
         return self.words.get((rule, lang), []) + self.words.get((rule, "any"), [])
@@ -597,6 +599,12 @@ class Checker:
             bad = self.name_guard.offending(self._strip_allowed("R-NAME-OK", lang, raw), self.name_guard.SHOWN)
             if bad:
                 add("R-NAME", "block", bad, "Windows 端只叫「CC 桌面版」，CC 不叫助手")
+
+        # R-OPNAME：代录旧称
+        if self.proxy_guard is not None:
+            bad = self.proxy_guard.offending(raw, self.proxy_guard.SHOWN)
+            if bad:
+                add("R-OPNAME", "block", bad, "只叫「代录」：代录 / Proxy entry / บันทึกแทน / 代行入力")
 
         # R-LINE20：按码位数（LINE 平台的 20 字符限制怎么数泰文组合符没有核实，按严的算）
         if self.line20_key(entry.key) and len(raw) > 20:

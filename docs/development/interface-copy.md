@@ -85,6 +85,7 @@ python3 tests/test_check_copy.py              # 闸门自己的测试（改词�
 | R-EMOJI | 装饰性表情（👋 😊 💗 🎉 🙏）拦；导出表里、或状态 / 标签 / 选项打头的状态符号（⚠ ✓ ❗ 🟡 🔍 ☐ ★ …，配图例）只标黄 | 「完成 🎉」→「完成」 |
 | R-EMPTY | 空态（最后一段键名是 empty / *Empty）只写事实：暂无… / 没有… / …为空 / 缺少… / No … / … missing / ไม่มี / ไม่พบ；后面不接「请点击…」「Use “…”」 | 「暂无记录。请点击右上角「新建录入」。」→「暂无记录」 |
 | R-NAME | 旧称（复用 `tests/test_cc_desktop_name.py` 的正则与 ALLOWED；岗位名「销售助手 / ผู้ช่วยผู้จัดการ」不算） | 「小助手」→「CC 桌面版」 |
+| R-OPNAME | 代录旧称（复用 `tests/test_proxy_entry_name.py` 的 SHOWN；不设豁免）：实操、Hands-on / hands-on、operator task / entry / ledger / mode、ทำใน Express。四语统一叫「代录 / Proxy entry / บันทึกแทน / 代行入力」（用户 2026-11-30）；那份测试同时全量守着术语表、翻译包、CC 网页、CC 桌面版、DocType、给模型的字符串，基线 0 | 「MR.ERP 账套暂不支持实操」→「MR.ERP 账套暂不支持代录」 |
 | R-ALIGN | 中文 ≥ 4 字、英文 ≥ 12 词、英文词数 / 中文字数 > 1：英文 msgid 里藏着开发说明；日文超中文 3 倍、中文改了译文没跟标黄 | control:33 / 41 / 45 |
 | R-LANG | CC 网页、CC 桌面版新增 / 改动的词条缺中文、英文、泰文、日文任一种（`i18n.ts` 里英文单复数的第二个字符串 `#2` 不算单独词条） | `RUN.queued` 只有 en / zh / th |
 | R-LINE20 | LINE 快捷按钮（`dms.card.*BTN_*` 等）四语都不超过 20 字符（按码位数，偏严） | — |
