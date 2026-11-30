@@ -8,12 +8,16 @@ import erp_cc_guide_form_lib as lib
 TITLE = "ERP 版 CC 公司资料改资料（直写）：改联系人 → 复核 → 确定 → 结果卡成功带公司名；公司页读回同一个值"
 
 EXTRA = """
-row = frappe.db.get_value("ERP Company", company, ["contact_person", "short_name", "express_book"], as_dict=True)
-extra = {"before": row.contact_person or "", "short_name": row.short_name or ""}
+row = frappe.db.get_value("ERP Company", company, ["short_name"], as_dict=True)
+extra = {"short_name": row.short_name or ""}
 """
 
 
 def prepare(lab, manifest):
+    import erp_lib
+
+    # 联系人会被 CC 改掉：先经 lab 记原值，格结束时（成功、失败、超时）run_flow 还原
+    lab.keep_fields(manifest["site"], "ERP Company", erp_lib.company(manifest), ["contact_person"])
     params = lib.prepare(lab, manifest, extra=EXTRA, tag_prefix="ecd")
     return {**params, "contact": f"flow contact {params['tag']}"}
 
@@ -49,6 +53,4 @@ print(json.dumps({{"contact_person": data.get("contact_person"), "short_name": d
 
 
 def cleanup(lab, manifest, params):
-    lib.cleanup(lab, manifest, params, extra=f"""
-frappe.db.set_value("ERP Company", {params.get('company') or '-'!r}, "contact_person", {params.get('before') or ''!r})
-""")
+    lib.cleanup(lab, manifest, params)   # 联系人由 lab.keep_fields 在格结束时还原
