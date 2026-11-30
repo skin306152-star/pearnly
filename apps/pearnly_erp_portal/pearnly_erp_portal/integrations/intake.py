@@ -201,7 +201,8 @@ SIBLING_SHARED = ("direction", "direction_guessed", "sent_by", "line_user_id", "
                   "file_hash", "company", "party", "is_paid", "payment_method", "item_kind", "warehouse", "source",
                   "session_id", "received_at")
 SIBLING_OWN = ("status", "request_key", "source_file", "source_file_name", "result", "line_choices", "decided_at", "purchase",
-               "sales_document", "discard_reason", "note", "error")
+               "sales_document", "discard_reason", "note", "error",
+               "amends")  # 修改采购单那条记录记的原单（CC 单据卡，不是识别出来的；拆出的兄弟记录不带）
 
 
 def _sibling(doc, result):
