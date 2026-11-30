@@ -180,7 +180,7 @@ def document(name, ref, base=False) -> dict:
                 as_dict=True) or {}
         warehouse = line.warehouse or doc.warehouse
         if warehouse and warehouse not in warehouses:
-            warehouses[warehouse] = book_match.warehouse_code(warehouse, doc.posting_date)
+            warehouses[warehouse] = book_match.warehouse_code(warehouse, doc.posting_date)  # overwrite-ok: 只给没挂码的仓写一次认出的 Express 仓码（`book_match.warehouse_code`）
         # 行上可以是包装单位（箱 = 12；验收 10-25：原来按 1 写进 Express）：照行上单位交，带上 ERP 的换算率，CC 按 Express 主档换
         stock_unit, factor = base_unit(line.product, product, line.unit)
         qty, unit, cost = contracts.d(line.qty), str(line.unit or "").strip() or stock_unit, contracts.d(line.unit_cost)
@@ -203,11 +203,11 @@ def document(name, ref, base=False) -> dict:
             item["manual_cost"] = cost
         lines.append(item)
     if doc.warehouse and doc.warehouse not in warehouses:
-        warehouses[doc.warehouse] = book_match.warehouse_code(doc.warehouse, doc.posting_date)
+        warehouses[doc.warehouse] = book_match.warehouse_code(doc.warehouse, doc.posting_date)  # overwrite-ok: 只给没挂码的仓写一次认出的 Express 仓码（`book_match.warehouse_code`）
     if doctype == TRANSFER:
         for item in lines:
             item.pop("unit_cost", None)  # RL 不带价（原生 UNITPR / TRNVAL 全空）
-        warehouses[doc.to_warehouse] = book_match.warehouse_code(doc.to_warehouse, doc.posting_date)
+        warehouses[doc.to_warehouse] = book_match.warehouse_code(doc.to_warehouse, doc.posting_date)  # overwrite-ok: 只给没挂码的仓写一次认出的 Express 仓码（`book_match.warehouse_code`）
     if adjust:
         lines = _net(lines)
     body = {"ref": ref, "direction": "stock", "doctype": doctype, "date": str(doc.posting_date),

@@ -275,6 +275,7 @@ def warehouse_code(warehouse, day=None) -> str:
     free = [item for item in rows if not item.express_code]
     code = named[0] if len(named) == 1 else (main if main in codes and main not in used and len(free) == 1 else "")
     if code:
+        # overwrite-ok: 只在这个仓还没挂码时写一次（同落库 `_warehouses` 认领），同一本账套同一个仓认出的码相同，后写的不改结果
         frappe.db.set_value("ERP Warehouse", warehouse, {"express_code": code,
                                                          "express_book": str(book.get("label") or "")[:140]},
                             update_modified=False)

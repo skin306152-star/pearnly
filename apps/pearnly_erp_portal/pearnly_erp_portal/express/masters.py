@@ -840,7 +840,7 @@ CLAIM_LOCK = "erp-express-claim"
 
 def claim(doctype, company, book, values) -> str | None:
     """这家公司在 ERP 里还没有、本单账套里有的一件档（商品 / 客户 / 供应商）：按「这家公司 + Express 编码」认已有的那条（停用的启用），
-    没有就照落库同一套字段建一条（带 ``express_company`` / ``express_code``，之后现用账套落库按码认它，不另建）。
+    没有就照落库同一套字段建一条（带归属公司与 Express 编码，之后现用账套落库按码认它，不另建）。
     同一时刻两路认同一件只建一条（按公司 + 编码加锁）。回 ERP 档名；建不了（字段校验不过）回 None。"""
     from pearnly_core.execution import state as pearnly_state
 
@@ -861,6 +861,7 @@ def _claim_locked(doctype, company, book, values, code):
     name = _claimed(doctype, company, code)
     if name:
         if not frappe.db.get_value(doctype, name, "is_active"):
+            # overwrite-ok: 在按公司 + 编码的认领锁里，只把停用的启用（同落库按码认回时的口径），没有算出来的值
             frappe.db.set_value(doctype, name, "is_active", 1, update_modified=False)
         return name
     record = {key: value for key, value in values.items() if key != "units"}
@@ -881,8 +882,10 @@ def _claim_locked(doctype, company, book, values, code):
 
 
 def _claimed(doctype, company, code):
+    from pearnly_erp_portal.masters import access as master_access
+
     for value in dict.fromkeys((code, _loose(code))):
-        name = frappe.db.get_value(doctype, {"express_company": company, "express_code": value}, "name",
+        name = frappe.db.get_value(doctype, {master_access.OWNER: company, "express_code": value}, "name",
                                    order_by="creation asc")
         if name:
             return name
@@ -891,8 +894,10 @@ def _claimed(doctype, company, code):
 
 def party_values(doctype, company, item, ledger=None) -> dict:
     """一行 Express 客户 / 供应商（`contracts.party` 的样子）→ ERP 档要写的字段（同落库）。"""
+    from pearnly_erp_portal.masters import access as master_access
+
     fields_of = _customer_fields if doctype == CUSTOMER else _supplier_fields
-    return {**fields_of(item), "express_code": item["code"], "express_company": company, "is_active": 1,
+    return {**fields_of(item), "express_code": item["code"], master_access.OWNER: company, "is_active": 1,
             "ledger": ledger or EXPRESS}
 
 

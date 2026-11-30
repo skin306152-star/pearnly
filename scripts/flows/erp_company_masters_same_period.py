@@ -24,7 +24,8 @@ def _tax(rng):
     return "01055" + "".join(str(rng.randint(0, 9)) for _ in range(8))
 
 
-def prepare(lab, manifest):
+def prepare(lab, manifest, period=("2026-01-01", "2026-12-31")):
+    """``period``：两份账套的会计期间（默认覆盖今天的同期两份；`erp_company_masters_latest_tie` 给往年的，两份同为期间最晚的并列）。"""
     rng = random.Random()
     tag = f"{rng.randint(0, 0xFFFFFF):06X}"
     tax = _tax(rng)
@@ -36,8 +37,8 @@ device = documents.new(documents.DEVICE, "PCD-SAME{tag}", {{"device_label": "SAM
 for key, path in (("same-{tag}-copy", "C:/Copy/{tag}"), ("same-{tag}-year", "S:/ACC/{tag}/2026")):
     documents.new(documents.BOOK, frappe.generate_hash(length=20), {{"device": device.name, "book_key": key,
                   "label": "บริษัท สองชุด {tag} จำกัด", "company": "บริษัท สองชุด {tag} จำกัด", "tax_id": {tax!r},
-                  "branch": "00000", "path": path, "root": path.split("/")[0], "period_start": "2026-01-01",
-                  "period_end": "2026-12-31", "writable": 1}})
+                  "branch": "00000", "path": path, "root": path.split("/")[0], "period_start": {period[0]!r},
+                  "period_end": {period[1]!r}, "writable": 1}})
 company = frappe.get_doc({{"doctype": "ERP Company", "company_name": "บริษัท สองชุด {tag} จำกัด", "tax_id": {tax!r},
                           "branch": "00000", "is_active": 1, "express_enabled": 1}}).insert(ignore_permissions=True)
 frappe.db.commit()
@@ -50,7 +51,7 @@ sent = frappe.db.count("Pearnly CC Request", {{"book_key": ["in", ["same-{tag}-c
 print(json.dumps({{"company": company.name, "device": device.name, "state": row.express_sync_state,
                    "note": row.express_sync_note, "requests": sent}}, default=str))
 """)
-    return {"tag": tag, "tax": tax, **made, "cases": []}
+    return {"tag": tag, "tax": tax, "period": list(period), **made, "cases": []}
 
 
 def steps(params, camera_code=None):
@@ -107,7 +108,8 @@ print(json.dumps({{"state": row.express_sync_state, "note": row.express_sync_not
     year = f"same-{params['tag']}-year"
     return [
         {"case": "记进写单同一份按公司 × 会计年度的记忆", "saved": got["remembered"],
-         "ok": [(r["subject"], r["value"]) for r in got["remembered"]] == [("year:2026-01-01", year)]},
+         "ok": [(r["subject"], r["value"]) for r in got["remembered"]]
+         == [("year:" + (params.get("period") or ["2026-01-01"])[0], year)]},
         {"case": "排回同步，不再停在「选择账套」", "saved": got,
          "ok": got["asked"] is None and got["note"] != "express.account_set_several"
          and got["state"] in ("queued", "reading", "offline", "outdated")},

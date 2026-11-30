@@ -1014,6 +1014,20 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.company.masters.latest-tie"
+title = "ERP 公司资料：没有账套覆盖今天、最晚期间两份并列时主档同步停下、公司页「账套」选一次，之后读与写都落在所选那份（11-30 云端真机）"
+module = "scripts/flows/erp_company_masters_latest_tie.py"
+start = "/desk/pearnly-company"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/target.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/masters.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/company.py",
+]
+
+[[flow]]
 id = "erp.company.masters.same-period"
 title = "ERP 公司资料：同期两份 Express 账套没选过时主档同步停下、公司页「账套」选一次（按类缺陷 8①，11-16）"
 module = "scripts/flows/erp_company_masters_same_period.py"
