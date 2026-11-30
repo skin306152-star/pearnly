@@ -72,11 +72,12 @@ def waiting(kind, book_key, actor=None, params=None):
     if not online:
         return {"reason": "offline"}
     need = contracts.minimum(kind, params)
-    if any(contracts.supports(devices.version_of(name), need) for name in online):
+    versions = devices.versions_of(reach)
+    if any(contracts.supports(versions.get(name, ""), need) for name in online):
         return None
     # 在线的都太旧，但够得到它的电脑里有版本够的、只是此刻离线（心跳超时、关机）：是「电脑未连接」，不是「要更新」
     # （11-30 train-1130 副本：1.12.26 那台一时没心跳、另一台够得到同一账套键的旧电脑在线，引导卡头误报「需更新」）
-    if any(contracts.supports(devices.version_of(name), need) for name in reach if name not in online):
+    if any(contracts.supports(versions.get(name, ""), need) for name in reach if name not in online):
         return {"reason": "offline"}
     return {"reason": "update_needed"}
 

@@ -212,6 +212,15 @@ def version_of(device) -> str:
     return frappe.db.get_value(DEVICE, device, "companion_version") or ""
 
 
+def versions_of(names) -> dict:
+    """``{电脑: CC 桌面端版本}``：几台一次取回（不在循环里逐台查）。"""
+    names = sorted({name for name in names or () if name})
+    if not names:
+        return {}
+    return {row.name: row.companion_version or "" for row in frappe.get_all(  # bounded: 够得到一份账套的几台
+        DEVICE, filters={"name": ["in", names]}, fields=["name", "companion_version"], limit_page_length=len(names))}
+
+
 def label(device) -> str:
     return frappe.db.get_value(DEVICE, device, "device_label") or device
 

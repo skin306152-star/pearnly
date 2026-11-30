@@ -816,7 +816,8 @@ class Requests(Base):
             peers = {name: route_contracts.Peer(online=online) for name, (version, online) in machines.items()}
             with mock.patch.object(requests.devices, "peers", return_value=peers), \
                     mock.patch.object(requests.books, "reachers", return_value={key: sorted(machines)} if machines else {}), \
-                    mock.patch.object(requests.devices, "version_of", side_effect=lambda name: machines[name][0]):
+                    mock.patch.object(requests.devices, "versions_of",
+                                      side_effect=lambda names: {name: machines[name][0] for name in names}):
                 return requests.waiting("express_ar_open", key, params=params)
 
         self.assertEqual(ask({"NEW": ("1.12.26", False), "OLD": ("1.12.19", True)}), {"reason": "offline"})  # 一新离线一旧在线
