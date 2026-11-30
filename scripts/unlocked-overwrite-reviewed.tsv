@@ -14,3 +14,4 @@ apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py	settle_payment	$D
 apps/pearnly_erp_portal/pearnly_erp_portal/express/pos_day.py	document	ERP POS Day Summary	按所含小票现算的合计整值重写，重算幂等
 apps/pearnly_erp_portal/pearnly_erp_portal/masters/company.py	vat_registered	ERP Company	只在公司还没记登记状态时补记税务局查到的结果，幂等
 apps/pearnly_core/pearnly_core/line_lane/lane.py	_interrupted	Pearnly LINE Event	后写的为准是本意：只从 processing 转出（带 status 条件的 UPDATE、rowcount 判输赢），replied 由读到的行与 Redis 标记取或，只会由 0 记成 1（11-28 LINE 按用户排队）
+apps/pearnly_erp_portal/pearnly_erp_portal/express/book_match.py	warehouse_code	ERP Warehouse	写的是按本单账套仓库表认出的 Express 仓码，只在这个仓还没挂码时写一次（同落库 _warehouses 认领）；同一本账套同一个仓认出的码相同，后写的不改结果（11-30 主档认领）

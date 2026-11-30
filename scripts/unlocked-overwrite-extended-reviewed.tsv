@@ -26,3 +26,6 @@ apps/pearnly_core/pearnly_core/line_session.py	clear_session	Pearnly LINE Sessio
 apps/pearnly_core/pearnly_core/line_session.py	consume_nonce	Pearnly LINE Session	跨函数	误报：claimed 来自 _comparison_row 加锁读、比对 nonce 后写回（11-28 ④ A1.3 S0）
 apps/pearnly_core/pearnly_core/line_session.py	record_booking_attempt	Pearnly LINE Session	跨函数	误报：Redis 登记锁内 _row(for_update=True) 加锁读、比对后写回（11-28 ④ A1.3 S0）
 apps/pearnly_core/pearnly_core/line_session.py	update_booking_attempt	Pearnly LINE Session	跨函数	误报：payload 来自 _comparison_row 加锁读、比对 nonce 后写回（11-28 ④ A1.3 S0）
+apps/pearnly_erp_portal/pearnly_erp_portal/express/masters.py	_claim_locked	$doctype	判断	误报：在按公司 + Express 编码的认领锁里，只把停用的那条启用（is_active = 1，不由读出的值推算），同落库按码认回（11-30 主档认领）
+apps/pearnly_erp_portal/pearnly_erp_portal/express/stock_entry.py	document	ERP Warehouse	跨函数	误报：book_match.warehouse_code 只给还没挂码的仓写一次认出的 Express 仓码，不写出入库单；同一本账套同一个仓认出的码相同（11-30 主档认领）
+apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_items.py	refresh	ERP LINE Intake	跨函数	误报：写回走 _store，加锁重读（for_update）、只改仍没人定的行，人刚在卡上定的不盖（11-30 主档认领）

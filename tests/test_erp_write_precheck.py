@@ -421,8 +421,12 @@ class DroppedTicket(Precheck):
         pay = {"kind": "payment", "subject": "erp-intake-pay:purchase|1", "label": "ISUZU", "value": "cash",
                "source": card.RULE, "options": [{"code": "cash"}, {"code": "credit"}]}
         asked = [pay]
-        with mock.patch.dict(sys.modules, {"pearnly_erp_portal.integrations.intake": intake}), \
+        # 开始前现算按账套认行物料（`line_items.refresh`，11-30）：这张没有要认的行，替身回空
+        line_items = types.SimpleNamespace(refresh=lambda doc: "")
+        with mock.patch.dict(sys.modules, {"pearnly_erp_portal.integrations.intake": intake,
+                                           "pearnly_erp_portal.integrations.line_items": line_items}), \
                 mock.patch("pearnly_erp_portal.integrations.intake", intake, create=True), \
+                mock.patch("pearnly_erp_portal.integrations.line_items", line_items, create=True), \
                 mock.patch.object(self.operator, "_intake", lambda company, doc_id: row), \
                 mock.patch.object(self.operator, "_submitted", lambda row: None), \
                 mock.patch.object(frappe, "get_doc", lambda doctype, name: types.SimpleNamespace(

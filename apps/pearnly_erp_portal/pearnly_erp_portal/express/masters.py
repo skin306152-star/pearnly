@@ -875,7 +875,6 @@ def _claim_locked(doctype, company, book, values, code):
     name = _claimed(doctype, company, code)
     if name:
         if not frappe.db.get_value(doctype, name, "is_active"):
-            # overwrite-ok: 在按公司 + 编码的认领锁里，只把停用的启用（同落库按码认回时的口径），没有算出来的值
             frappe.db.set_value(doctype, name, "is_active", 1, update_modified=False)
         return name
     record = {key: value for key, value in values.items() if key != "units"}

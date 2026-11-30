@@ -145,7 +145,7 @@ def refresh(doc) -> str:
     changed = _rematch(doc, result, value, book_match.matcher(doc.company, book)) \
         if book_match.data_of(book) is not None else False
     if changed:
-        _store(doc.name, value)  # overwrite-ok: `_store` 加锁重读、只改仍没人定的行（人刚在卡上定的不盖）
+        _store(doc.name, value)  # 加锁重读、只改仍没人定的行（人刚在卡上定的不盖）
         doc.line_choices = _stored(doc.name)
     if _open(value) and book_match.settle(doc.company, book, unresolved=True) != book_match.READY:
         return book_match.READING  # 读回成功仍没有才交回「新建」
