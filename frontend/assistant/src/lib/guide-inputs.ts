@@ -38,6 +38,20 @@ export function signedSumMinor(options: readonly AmountOption[], rows: readonly 
   return rows.reduce((total, row) => total + (minus.has(row.code) ? -1n : 1n) * (toMinor(row.amount) ?? 0n), 0n);
 }
 
+/** 抵减单那一行（negative）在金额框里显示成负数（−3092.78，同确认卡；用户 11-30「肯定要显示啊」），存与交回照旧是正数。
+ *  空着的照样空着；不是金额的原样显示（让人看见打错了什么）。 */
+export function shownAmount(option: AmountOption | undefined, value: string): string {
+  if (!option?.negative) return value;
+  const clean = String(value ?? "").trim();
+  return clean === "" || clean.startsWith("-") ? clean : `-${clean}`;
+}
+
+/** 用户在金额框里打的字 → 存的数：抵减单那一行打负数（−500 或 500）都按扣 500 存（正数）；别的行原样（负数照旧判不对）。 */
+export function typedAmount(option: AmountOption | undefined, text: string): string {
+  if (!option?.negative) return text;
+  return String(text ?? "").replace(/^\s*[-\u2212]\s*/, "");
+}
+
 /** 勾上一行时填进去的数：这一行的默认数（没有就空着让人填），规范成两位小数。 */
 export function defaultAmount(option: AmountOption): string {
   const found = toMinor(option.amount);

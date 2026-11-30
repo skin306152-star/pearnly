@@ -26,8 +26,8 @@ from pearnly_core.assistant.guide import steps  # noqa: E402
 LOGIC = r"""
 import "cc-test-setup";
 import assert from "node:assert/strict";
-import { amountsProblem, defaultAmount, fillRest, fromMinor, lockedRows, rowsToSend, setAmount, splitProblem, splitRemainder, sumMinor, toMinor,
-  toggleRow, valueOk, TEXT_MAX } from "@/lib/guide-inputs";
+import { amountsProblem, defaultAmount, fillRest, fromMinor, lockedRows, rowsToSend, setAmount, shownAmount, signedSumMinor, splitProblem,
+  splitRemainder, sumMinor, toMinor, toggleRow, typedAmount, valueOk, TEXT_MAX } from "@/lib/guide-inputs";
 
 // 金额按分的整数算
 assert.equal(toMinor("1,250.50"), 125050n);
@@ -88,6 +88,22 @@ assert.equal(lockedRows(ways, [{ code: "cash", amount: "600" }], 2).size, 0);
 assert.deepEqual([...lockedRows(ways, [{ code: "cash", amount: "600" }, { code: "transfer", amount: "5" }], 2)], ["cheque"]);
 assert.equal(lockedRows(ways, [{ code: "cash", amount: "600" }]).size, 0);
 
+// 收款抵减单（negative）那一行：金额框显示成负数（同确认卡，用户 11-30），存的与交回的照旧是正数；打 -500 / −500 / 500 都按扣 500 存；
+// 合计照旧 发票 − 抵减单；别的行不变（打负数照旧判不对）
+const credit = { code: "SE1", amount: "3092.78", max: "3092.78", negative: true };
+const invoice = { code: "IV1", amount: "107554.00", max: "107554.00" };
+assert.equal(shownAmount(credit, "3092.78"), "-3092.78");
+assert.equal(shownAmount(credit, ""), "");
+assert.equal(shownAmount(invoice, "107554.00"), "107554.00");
+assert.equal(shownAmount(undefined, "5"), "5");
+for (const typed of ["-500", "\u2212500", " - 500", "500"]) assert.equal(typedAmount(credit, typed), "500", typed);
+assert.equal(typedAmount(invoice, "-500"), "-500");
+const offsetRows = [{ code: "IV1", amount: "107554.00" }, { code: "SE1", amount: typedAmount(credit, "-3092.78") }];
+assert.equal(amountsProblem([invoice, credit], offsetRows).problem, "");
+assert.equal(fromMinor(signedSumMinor([invoice, credit], offsetRows)), "104461.22");
+assert.equal(amountsProblem([invoice, credit], [{ code: "SE1", amount: typedAmount(credit, "-4000") }]).problem, "over");
+assert.equal(amountsProblem([invoice], [{ code: "IV1", amount: typedAmount(invoice, "-5") }]).problem, "amount");
+
 // 一格输入
 assert.ok(valueOk("month", "2026-11") && !valueOk("month", "2026-13") && !valueOk("month", "2026-1"));
 assert.ok(valueOk("date", "2026-11-14") && valueOk("date", "2028-02-29"));
@@ -125,6 +141,10 @@ class GuideInputTests(unittest.TestCase):
             self.assertIn(part, code)
         # max_rows：多选金额锁没勾的行（已勾的还能取消），分摊锁还空着的格并收起「填入差额」；三处入口都把题上的 max_rows 交进来
         self.assertIn("const off = disabled || (!checked && locked.has(option.code));", code)
+        # 抵减单那一行的金额框显示负数、存正数（shownAmount / typedAmount），占位也是负数
+        self.assertIn('value={shownAmount(option, picked.get(option.code) ?? "")}', code)
+        self.assertIn("typedAmount(option, event.currentTarget.value)", code)
+        self.assertIn("(option.negative ? -1n : 1n) * (toMinor(option.max ?? option.amount) as bigint)", code)
         self.assertIn('const off = disabled || (value.trim() === "" && locked.has(option.code));', code)
         self.assertIn('{value.trim() === "" && rest > 0n && !off ? (', code)
         self.assertEqual((src / "components/tool-uis/guide-run-card.tsx").read_text(encoding="utf-8").count("maxRows={q.max_rows}"), 3)

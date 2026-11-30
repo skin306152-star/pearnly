@@ -2064,6 +2064,21 @@ class ExpressWaiting(Base):
         self.jobs.report("J-" + first, "success", docnum="RE1")
         self.assertFalse({row["name"]: row["express_wait"] for row in service.listed("CO-1")["items"]}[first])
 
+    def test_offsets_show_negative_amounts_in_every_entry_and_are_sent_positive(self):
+        """用户 11-30「肯定要显示啊」：减项单 / 定金那一行的金额在各入口一律带负号（同确认卡），合计口径不变；交回服务端按正数。"""
+        desk = ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk"
+        page = (desk / "collections.js").read_text(encoding="utf-8")
+        self.assertIn("default: (row.offset ? -1 : 1) * amount(row.amount),", page)  # 草稿编辑弹窗：金额框负数
+        self.assertIn("amount: row.offset ? Math.abs(amount(values[`invoice_${index}`])) : values[`invoice_${index}`] || 0}))", page)
+        self.assertIn('[(row.offset ? "-" : "") + money(data.available?.[row.docnum] ?? row.remaining)]', page)  # 未收
+        self.assertIn("? {...row, remaining: -amount(row.remaining), amount: -amount(row.amount)} : row)", page)  # 明细
+        new = (desk / "collection-new.js").read_text(encoding="utf-8")
+        self.assertIn("available: row.offset ? -amount(row.available) : amount(row.available), amount: 0}));", new)
+        self.assertIn(".map(row => ({docnum: row.docnum, amount: Math.abs(amount(row.amount))}));", new)
+        line = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_collection_cards.py").read_text(encoding="utf-8")
+        self.assertIn('_("Due {0}").format("-" + due if kind else due)', line)  # LINE 选发票卡
+        self.assertIn('_kv(row["docnum"], ("-" if row.get("offset") else "") + _money(row["amount"]))', line)  # LINE 确认卡
+
     def test_the_page_shows_the_existing_sentence_for_waiting_rows_only(self):
         page = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/collections.js").read_text(encoding="utf-8")
         self.assertIn('row?.status === "queued" && row?.express_wait ? __("express.error.ACCOUNT_BUSY_LOCKED") : ""', page)

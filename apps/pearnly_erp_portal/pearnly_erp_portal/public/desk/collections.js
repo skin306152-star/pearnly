@@ -166,10 +166,10 @@
 				{fieldtype: "Select", fieldname: "department", label: __("Department"), default: card.department,
 					options: choice(data.staff?.departments, card.department)},
 				{fieldtype: "Section Break", label: __("Invoices")},
-				// 抵减单（减项 / 定金）：金额照填正数，从合计里扣；未收记负数
+				// 抵减单（减项 / 定金）：金额与未收都记负数（同新建弹窗、确认卡，用户 11-30），从合计里扣；交回按正数（服务端按类型扣）
 				...card.invoices.map((row, index) => ({fieldtype: "Currency", fieldname: `invoice_${index}`,
 					label: row.offset ? `${row.docnum} · ${row.rectyp === "0" ? __("Deposit") : __("Credit Note")}` : row.docnum,
-					default: amount(row.amount),
+					default: (row.offset ? -1 : 1) * amount(row.amount),
 					description: __("Due {0}", [(row.offset ? "-" : "") + money(data.available?.[row.docnum] ?? row.remaining)])})),
 				{fieldtype: "Section Break", label: __("Collection Method")},
 				...(methods.single ? single_fields() : [
@@ -181,7 +181,9 @@
 			];
 			const dialog = new frappe.ui.Dialog({title: card.name, fields, primary_action_label: __("Save"),
 				primary_action: values => void settle((async () => {
-					const invoices = card.invoices.map((row, index) => ({docnum: row.docnum, amount: values[`invoice_${index}`] || 0}))
+					// 抵减单那一行填负数或正数都按扣这么多（交正数）；发票行照旧只收正数
+					const invoices = card.invoices.map((row, index) => ({docnum: row.docnum,
+						amount: row.offset ? Math.abs(amount(values[`invoice_${index}`])) : values[`invoice_${index}`] || 0}))
 						.filter(row => amount(row.amount) > 0);
 					const single = methods.single ? values.single_method || "" : "";
 					const chosen = (methods.single ? [

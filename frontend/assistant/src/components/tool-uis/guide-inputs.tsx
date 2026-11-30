@@ -20,7 +20,7 @@ import { type GuideSub, guideFiles } from "@/lib/guide-run";
 import { ACCEPT, refusalOf } from "@/lib/managed-agents/attachments";
 import {
   type AmountOption, type AmountRow, type ValueKind, amountsProblem, fillRest, formatMinor, lockedRows, setAmount, signedSumMinor, splitRemainder, sumMinor,
-  toMinor, toggleRow, valueOk,
+  shownAmount, toMinor, toggleRow, typedAmount, valueOk,
 } from "@/lib/guide-inputs";
 
 const optionName = (option: AmountOption) => option.name || option.code;
@@ -77,10 +77,11 @@ export const AmountsField: FC<{
             </ItemContent>
             <ItemActions>
               <Input className="cc-guide-amount w-(--cc-guide-amount-w) shrink-0" inputMode="decimal" aria-label={`${guide.amount} ${optionName(option)}`}
-                disabled={disabled || !checked} value={picked.get(option.code) ?? ""}
-                placeholder={toMinor(option.max ?? option.amount) !== null ? formatMinor(toMinor(option.max ?? option.amount) as bigint, lang) : undefined}
+                disabled={disabled || !checked} value={shownAmount(option, picked.get(option.code) ?? "")}
+                placeholder={toMinor(option.max ?? option.amount) !== null
+                  ? formatMinor((option.negative ? -1n : 1n) * (toMinor(option.max ?? option.amount) as bigint), lang) : undefined}
                 aria-invalid={(wrong.code === option.code && wrong.problem !== "") || undefined}
-                onChange={(event) => onChange(setAmount(rows, option.code, event.currentTarget.value))} />
+                onChange={(event) => onChange(setAmount(rows, option.code, typedAmount(option, event.currentTarget.value)))} />
             </ItemActions>
           </Item>
         );
