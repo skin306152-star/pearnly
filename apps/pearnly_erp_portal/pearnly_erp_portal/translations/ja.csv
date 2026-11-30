@@ -1612,6 +1612,7 @@ The POS daily total is not in the expected form. Import the POS export again,POS
 The Revenue Department replied in an unreadable format,税務局の応答形式を解釈できません
 The VAT does not match the 7% rate. Check it and submit again,付加価値税額が 7% と合いません。確認して再送信してください
 The account set cannot be reached right now. It will be sent automatically once connected.,現在この会計データにアクセスできません。接続後に自動で送信します
+"The account set is missing the product, customer or supplier table",会計データに商品・得意先・仕入先のテーブルがありません
 The account set on this computer is not the registered one. Waiting for another computer.,このパソコンの会計データは登録されたものではありません。別のパソコンを待っています
 The account you give customers for transfers,入金時に相手へ伝える口座
 The accounting period is closed in Express,会計期間は Express で締め済みです
@@ -2615,6 +2616,7 @@ express.reason.refundWaiting,元の日次集計の書き込み待ち
 express.reason.resultUnknown,結果が確認できません。Express で確認してから再送信してください
 express.reason.stockInsufficient,Express の在庫が足りません
 express.reason.stockShort,{0} · 倉庫 {1}：必要 {2}、在庫 {3}
+express.reason.tablesMissing,会計データに商品・得意先・仕入先のテーブルがありません
 express.reason.taxMissing,会社に 13 桁の納税者番号がありません
 express.reason.voidedAfterWrite,取消後に Express に書き込まれました
 express.reason.warehouseUnmapped,この倉庫に対応する Express の倉庫がありません
