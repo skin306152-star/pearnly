@@ -135,4 +135,48 @@ CC 里看到的就是三页同一个函数回的数：汇总事实 = 交班记�
 
 ## 验证
 
-（随块更新）
+| 层 | 内容 | 结果 |
+|---|---|---|
+| 离线 | `test_erp_work_guide`（16）、`test_cowork_work_guide`（11，原样）、`test_erp_cashier_guide`（13）、`test_erp_company_guide`（26，原 13 条原样）；均接进 CI | 通过 |
+| 本地全闸门 | `gate.sh`（development.yml 全部步骤），最终头 | 见下「闸门」 |
+| 候选离线 | `cand-local.sh offline`（生产镜像 4b5dec8b），9c28c09e7 | LANE EXIT 0（118 组）；中途 8a1ce4f8c 前一次拦下两产品同类工具参数不一致（work_board 的 keyword / mine），已照 Cowork 模板拆成 erp_work_board + erp_work_search |
+| 页面流程 | 自己的栈 pearnly-p4-lab（端口 18931–18933），电脑 + 手机 | 新流程 `erp.cc.guide.work`、`erp.cc.guide.cashier`、`erp.cc.guide.company-edit`、`erp.cc.guide.company-new` + 回归 `cowork.cc.guide.work`、`erp.work.board`（网页看板）、`erp.cc.guide.company`、`cowork.cc.guide.company`、`erp.cc.guide.company-add`、`erp.cc.guide.company-add.sync-failed`、`erp.company.actions`、`erp.company.create`（网页公司页）、`erp.cc.guide.supplier`：583ebc402 上 28/32，没过的 4 格（收银结果卡、改资料读回比较）修后在 9c28c09e7 上 4/4；其余 28 格之后的提交没动它们经过的代码 |
+| 真机 | 本分支不写账本、不动 CC 桌面版与 LINE；同步 Express / MR.ERP 在实验栈没有接着的公司，见下「真机清单」 | — |
+
+流程里查出并修掉的真问题：收银卡班次记录导出时取文件地址放在退出对话之后，被当成别人的文件拒掉、整张卡回滚（文件已放进对话、结果卡不出）——改成在对话里取（同收发存报表），离线替身补上「出了对话就拒」。
+
+### 共用件连带回归（`check-impact.py`：命中 assistant，13 个入口；原因是新调用方登记与共用层新文件 `assistant/work_guide.py`）
+
+| 入口 | 结果 |
+|---|---|
+| shared.assistant / cc.assistant（对话页、业务菜单） | 通过（上面各流程都从对话页点业务菜单进卡，两产品、电脑 + 手机） |
+| cowork.assistant | 通过（cowork.cc.guide.work、cowork.cc.guide.company） |
+| erp.cc.companies | 通过（erp.cc.guide.company、company-add、company-new、company-edit） |
+| erp.cc.chat-push、erp.cc.stocktake、erp.cc.collection、cowork.cc-chat.push、cowork.cc.troubleshooting、cc.operator.thread、cc.operator.start-card、control.assistant、erp.page.collections | 没测到：本分支没改它们经过的代码（引导引擎、写入计划、推送、代录都没动；共用层只新加 work_guide.py，只被两份看板声明引用）；离线全闸门与候选离线通过 |
+
+### code-review（medium）
+
+| 发现 | 真问题 | 修了 | 耗时 |
+|---|---|---|---|
+| 3 | 2 | 2 | 约 10 分钟 |
+
+修：收银日期改必答（原先可不答，直接确定会导出全部班次 / 数全部小票）；删掉公司草稿里走不到的「没改」分支。没修的 nit：只有 team.manage、不写知识库的人在没接 Express 的公司上见「公司资料」卡但没有可办的项（菜单判不了公司）。
+
+### 新增文案（`check-copy.py --report`，基线 9c431d0c）
+
+新增 73、改动 0、拦截 0、标黄 11（都是步骤标题与现有字段同词，照写）。新词条：菜单 `guide.business.cashier`「收银」；步骤标题（看板 25 条与 Cowork 同字同译、收银 8 条、公司 27 条，全部沿用页面已有字段词）；
+选项 `guide.option.cashier.current`「当前班次」、`guide.option.cashier.summary`「班次汇总」、`guide.option.company.profile`「编辑公司资料」；事实 `guide.fact.cashier.receipts`「{0} 张小票」、
+`guide.fact.company_add.new_alone`「新建公司要单独选」；步骤 `guide.step.company.fields`「修改项」（原「要改的项」被 R-TALK 拦，改）、`guide.step.company_add.fields`「其他资料」；工具标签 / 步骤名 6 条。四语齐。
+
+## 真机清单（本分支没做，主会话排）
+
+1. 测试机 TEST 账套那家接了 Express 的测试公司（不是 3 家真客户公司）：CC「公司资料」→ 同步 Express → 结果卡「同步中」→ 过一会儿再看结果卡变「已同步」；**通过标准**：公司页 Express 一栏的同步状态与时间和结果卡同一个词。
+2. 同一家：「公司资料」→ 编辑公司资料 → 可选项里没有名称 / 电话 / 地址；改联系人 → 公司页读回一致。
+3. MR.ERP 测试账号那家（若在测试租户接着）：同步 MR.ERP → 结果卡状态与公司页那一栏一致。
+
+## 限制与已知
+
+- 看板引导的「看板」一步是自动定下的默认看板（同 Cowork），改看板要点开「已定」；流程按卡片实际所在的看板核对。
+- 小票不导出（网页没有，主会话定 A）。
+- Cowork 看板页同名 8 行页头动作仍在基线（本任务只收 ERP），口径相同。
+
