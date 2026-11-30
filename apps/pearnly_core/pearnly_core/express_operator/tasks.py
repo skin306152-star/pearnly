@@ -131,7 +131,7 @@ def attention() -> dict:
 # （记忆 no-cloud-idle-spend），也不改 ``status``（开始前那张卡只认 ``preparing``）。卡片上的「已失效」见 `sessions` 的执行记录。
 EXPIRE_AFTER = timedelta(days=7)
 UNDONE = ("pending", "queued", "not_done")
-EXPIRED = "This operator task has expired. Start a new one."
+EXPIRED = "This proxy entry task has expired. Start a new one."
 
 
 def _moment(value) -> datetime:

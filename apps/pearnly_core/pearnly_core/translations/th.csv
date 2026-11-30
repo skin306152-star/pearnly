@@ -134,10 +134,10 @@ Changed the month,เปลี่ยนเดือนแล้ว
 Changing the month,กำลังเปลี่ยนเดือน
 Charges,รายการหักเงิน
 Checked push choices,ตรวจสอบสิ่งที่ต้องเลือกก่อนส่งแล้ว
-Checked the hands-on task,ตรวจสอบงานทำใน Express แล้ว
+Checked the proxy entry task,ตรวจสอบงานทำใน Express แล้ว
 Checked your account,ตรวจสอบข้อมูลบัญชีแล้ว
 Checking push choices,กำลังตรวจสอบสิ่งที่ต้องเลือกก่อนส่ง
-Checking the hands-on task,กำลังตรวจสอบงานทำใน Express
+Checking the proxy entry task,กำลังตรวจสอบงานทำใน Express
 Checking your account,กำลังตรวจสอบข้อมูลบัญชี
 Checkpoint Key,คีย์จุดตรวจสอบ
 Checkpoints,จุดตรวจสอบ
@@ -392,7 +392,6 @@ Grand Total,ยอดรวมทั้งสิ้น
 Guests are not allowed to upload files for {0} Doctype,ผู้เยี่ยมชมไม่สามารถอัปโหลดไฟล์ให้ {0} ได้
 Guide,คู่มือใช้งาน
 HTTP Status,สถานะ HTTP
-Hands-on entry is not yet available for MR.ERP account sets,ชุดบัญชี MR.ERP ยังไม่รองรับการบันทึกแทน
 Head Office,สำนักงานใหญ่
 "Header and journal only, no stock",บันทึกหัวเอกสารและบัญชี ไม่เข้าสต็อก
 Home,หน้าหลัก
@@ -576,9 +575,7 @@ Open in browser,เปิดในเบราว์เซอร์
 "Open the iPhone Settings → LINE, turn on Camera, then come back to LINE. Scanning starts again by itself.",เปิด การตั้งค่า → LINE เปิด กล้อง แล้วกลับมาที่ LINE ระบบจะเริ่มสแกนใหม่เอง
 "Open the phone Settings → Apps → LINE → Permissions → Camera, choose Allow, then come back to LINE. Scanning starts again by itself.",เปิด การตั้งค่า → แอปพลิเคชัน → LINE → การอนุญาต → กล้อง เลือก อนุญาต แล้วกลับมาที่ LINE ระบบจะเริ่มสแกนใหม่เอง
 Operator,พนักงาน
-Operator Ledgers,ระบบบัญชีที่บันทึกแทนได้
 Operator Roster,ทะเบียนพนักงาน
-Operator Task,งานทำใน Express
 Operator added,เพิ่มพนักงานแล้ว
 Operator list,รายชื่อพนักงาน
 Operators,พนักงาน
@@ -645,6 +642,9 @@ Product master data,ข้อมูลหลักของสินค้า
 Products,สินค้า
 Products & Stock,สินค้าและสต็อก
 Provide at least one line item,กรุณากรอกรายการอย่างน้อยหนึ่งบรรทัด
+Proxy Entry Ledgers,ระบบบัญชีที่บันทึกแทนได้
+Proxy Entry Task,งานทำใน Express
+Proxy entry is not yet available for MR.ERP account sets,ชุดบัญชี MR.ERP ยังไม่รองรับการบันทึกแทน
 Public Key,คีย์สาธารณะ
 Purchase,ซื้อ
 Purchase (bills received),ซื้อ (ใบกำกับภาษีที่ได้รับ)
@@ -903,10 +903,10 @@ This identity is not registered on this site; ask an admin to invite you and ret
 This invoice has already been recorded: {0},ใบกำกับภาษีนี้บันทึกไว้แล้ว: {0}
 This is not a product barcode,นี่ไม่ใช่บาร์โค้ดสินค้า
 This month,เดือนนี้
-This operator task has expired. Start a new one.,งานทำใน Express นี้หมดอายุแล้ว กรุณาสร้างใหม่
 This operator's DMS account,บัญชี DMS ของพนักงานรายนี้
 This operator's DMS password,รหัสผ่าน DMS ของพนักงานรายนี้
 This photo could not be read. Save it as JPEG and upload it again.,ไม่สามารถอ่านรูปภาพนี้ได้ กรุณาบันทึกเป็น JPEG แล้วอัปโหลดใหม่
+This proxy entry task has expired. Start a new one.,งานทำใน Express นี้หมดอายุแล้ว กรุณาสร้างใหม่
 This site has more than one product manifest installed: {0}. One deployment can host only one product.,เว็บไซต์นี้ติดตั้งรายการผลิตภัณฑ์ไว้มากกว่าหนึ่งรายการ: {0} การติดตั้งแต่ละชุดรองรับได้เพียงผลิตภัณฑ์เดียว
 This site has no CC Desktop installer address yet.,ไซต์นี้ยังไม่ได้ตั้งค่าที่อยู่ไฟล์ติดตั้ง CC เดสก์ท็อป
 "This site has no LINE access token configured, so it cannot send messages",เว็บไซต์นี้ยังไม่ได้ตั้งค่า LINE access token จึงไม่สามารถส่งข้อความได้
@@ -959,8 +959,8 @@ Unit price,ราคาต่อหน่วย
 Unknown product: {0},ผลิตภัณฑ์ที่ไม่รู้จัก: {0}
 Unrecognized Express screen,ไม่รู้จักหน้าจอ Express
 Unsaved document open in Express,มีเอกสารที่ยังไม่บันทึกเปิดค้างใน Express
-Updated the hands-on task,อัปเดตงานทำใน Express แล้ว
-Updating the hands-on task,กำลังอัปเดตงานทำใน Express
+Updated the proxy entry task,อัปเดตงานทำใน Express แล้ว
+Updating the proxy entry task,กำลังอัปเดตงานทำใน Express
 Upload,อัปโหลด
 Upload a transfer slip before submitting,กรุณาอัปโหลดหลักฐานการโอนก่อนส่ง
 Upload a transfer slip up to 10 MB,กรุณาอัปโหลดหลักฐานการโอนขนาดไม่เกิน 10 MB

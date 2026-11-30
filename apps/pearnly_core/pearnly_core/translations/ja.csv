@@ -134,10 +134,10 @@ Changed the month,月を変更しました
 Changing the month,月を変更しています
 Charges,課金
 Checked push choices,送信前の選択項目を確認しました
-Checked the hands-on task,代行入力タスクを確認しました
+Checked the proxy entry task,代行入力タスクを確認しました
 Checked your account,アカウント情報を確認しました
 Checking push choices,送信前の選択項目を確認しています
-Checking the hands-on task,代行入力タスクを確認しています
+Checking the proxy entry task,代行入力タスクを確認しています
 Checking your account,アカウント情報を確認しています
 Checkpoint Key,チェックポイントキー
 Checkpoints,チェックポイント
@@ -392,7 +392,6 @@ Grand Total,税込合計
 Guests are not allowed to upload files for {0} Doctype,ゲストは {0} にファイルをアップロードできません
 Guide,使い方
 HTTP Status,HTTPステータス
-Hands-on entry is not yet available for MR.ERP account sets,MR.ERP の帳簿は代行入力に未対応
 Head Office,本店
 "Header and journal only, no stock",見出しと仕訳のみ、在庫に入れない
 Home,ホーム
@@ -576,9 +575,7 @@ Open in browser,ブラウザで開く
 "Open the iPhone Settings → LINE, turn on Camera, then come back to LINE. Scanning starts again by itself.",iPhone の「設定 → LINE」で「カメラ」をオンにして LINE に戻ると、自動でスキャンが再開します。
 "Open the phone Settings → Apps → LINE → Permissions → Camera, choose Allow, then come back to LINE. Scanning starts again by itself.",スマートフォンの「設定 → アプリ → LINE → 権限 → カメラ」で「許可」を選び、LINE に戻ると自動でスキャンが再開します。
 Operator,ユーザー
-Operator Ledgers,代行入力先の帳簿
 Operator Roster,オペレーター名簿
-Operator Task,代行入力タスク
 Operator added,オペレーターを追加しました
 Operator list,オペレーター一覧
 Operators,オペレーター
@@ -645,6 +642,9 @@ Product master data,商品マスタ
 Products,商品
 Products & Stock,商品と在庫
 Provide at least one line item,明細を1行以上入力してください
+Proxy Entry Ledgers,代行入力先の帳簿
+Proxy Entry Task,代行入力タスク
+Proxy entry is not yet available for MR.ERP account sets,MR.ERP の帳簿は代行入力に未対応
 Public Key,公開鍵
 Purchase,仕入
 Purchase (bills received),仕入（受領した請求書）
@@ -903,10 +903,10 @@ This identity is not registered on this site; ask an admin to invite you and ret
 This invoice has already been recorded: {0},この請求書は既に登録済みです: {0}
 This is not a product barcode,これは商品バーコードではありません
 This month,今月
-This operator task has expired. Start a new one.,この代行入力タスクは期限切れです。新しく作成してください。
 This operator's DMS account,このオペレーターのDMSアカウント
 This operator's DMS password,このオペレーターのDMSパスワード
 This photo could not be read. Save it as JPEG and upload it again.,この写真を読み取れません。JPEG で保存してからアップロードし直してください。
+This proxy entry task has expired. Start a new one.,この代行入力タスクは期限切れです。新しく作成してください。
 This site has more than one product manifest installed: {0}. One deployment can host only one product.,このサイトには複数の製品マニフェストが入っています: {0}。1つのデプロイは1製品のみです。
 This site has no CC Desktop installer address yet.,このサイトには CC デスクトップのインストーラーのアドレスがまだありません。
 "This site has no LINE access token configured, so it cannot send messages",このサイトはLINEアクセストークン未設定のため、メッセージを送信できません
@@ -959,8 +959,8 @@ Unit price,単価
 Unknown product: {0},不明な製品: {0}
 Unrecognized Express screen,認識できない Express 画面
 Unsaved document open in Express,Express に未保存の伝票が開いたままです
-Updated the hands-on task,代行入力タスクを更新しました
-Updating the hands-on task,代行入力タスクを更新しています
+Updated the proxy entry task,代行入力タスクを更新しました
+Updating the proxy entry task,代行入力タスクを更新しています
 Upload,アップロード
 Upload a transfer slip before submitting,送信前に振込明細をアップロードしてください
 Upload a transfer slip up to 10 MB,10 MB 以下の振込明細をアップロードしてください

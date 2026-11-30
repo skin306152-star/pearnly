@@ -157,7 +157,7 @@
   {
    "fieldname": "operator_task",
    "fieldtype": "Data",
-   "label": "Operator Task",
+   "label": "Proxy Entry Task",
    "length": 140,
    "read_only": 1,
    "search_index": 1
@@ -178,7 +178,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-14 15:00:00.000000",
+ "modified": "2026-11-30 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Pearnly Core",
  "name": "Pearnly Assistant Session",

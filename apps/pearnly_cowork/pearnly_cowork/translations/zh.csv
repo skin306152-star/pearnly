@@ -1255,7 +1255,6 @@ Opened the original,查看了原件
 Opening Diff,期初差额
 Opening the original,正在打开原件
 Operator,经营者
-Operator Ledgers,实操账本
 Options,选项
 Options (one per line),选项（每行一个）
 Orange,橙
@@ -1370,6 +1369,7 @@ Professional fees,专业服务费
 Progress,进度
 PromptPay,PromptPay
 Provider Evidence,服务商调用证据
+Proxy Entry Ledgers,代录账本
 Purchase (expense),采购（费用）
 Purchase (goods),采购（货品）
 Purchase or sales?,请选择进项或销项
@@ -2077,7 +2077,7 @@ This customer is not in Express and could not be created. Check the customer nam
 This delivery conflicts with the current task state.,此回执与任务当前状态冲突。
 This document does not need this choice,此单据无需选择是否录入
 This document format is not supported.,不支持此文档格式。
-This document is in an Express operator entry,单据在代录中
+This document is in an Express proxy entry,单据在代录中
 This document is not in Express,Express 中找不到此单
 This document type cannot be written to Express. Check it and submit again.,此单据类型无法写入 Express，请核对后重新提交
 This document type cannot be written to MR.ERP,此单据类型无法写入 MR.ERP

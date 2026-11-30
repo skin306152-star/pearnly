@@ -1147,7 +1147,7 @@ const OPERATOR = {
   en: {
     mode: "Mode",
     direct: "Direct", directHint: "Write straight into the Express books",
-    handsOn: "Hands-on", handsOnHint: "Fill in each document in the Express window",
+    handsOn: "Proxy entry", handsOnHint: "Fill in each document in the Express window",
     tasks: "Tasks", newTask: "New task", tasksEmpty: "No tasks", placeholder: "Which documents this time?",
     state: { preparing: "Preparing", running: "In progress", attention: "Needs you", done: "Done" } as Record<string, string>,
     queued: "Waiting for a computer",
@@ -1225,7 +1225,7 @@ const OPERATOR = {
   zh: {
     mode: "模式",
     direct: "直写", directHint: "直接写入 Express 账套",
-    handsOn: "实操", handsOnHint: "在 Express 窗口中逐张填写",
+    handsOn: "代录", handsOnHint: "在 Express 窗口中逐张填写",
     tasks: "任务", newTask: "新建任务", tasksEmpty: "暂无任务", placeholder: "这次要处理哪些单据？",
     state: { preparing: "准备中", running: "进行中", attention: "需要你处理", done: "已完成" } as Record<string, string>,
     queued: "等电脑空闲",

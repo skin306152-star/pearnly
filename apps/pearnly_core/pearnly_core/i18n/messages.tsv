@@ -955,18 +955,18 @@ Company Title	公司名称	ชื่อบริษัท	会社名
 Start At	开始时间	เวลาเริ่ม	開始時刻	
 Express Number	Express 单号	เลขที่ Express	Express 番号	
 Voided Number	作废单号	เลขที่ที่ยกเลิก	取消番号	
-Checked the hands-on task	查看了实操任务	ตรวจสอบงานทำใน Express แล้ว	代行入力タスクを確認しました
-Updated the hands-on task	更新了实操任务	อัปเดตงานทำใน Express แล้ว	代行入力タスクを更新しました
-Checking the hands-on task	正在查看实操任务	กำลังตรวจสอบงานทำใน Express	代行入力タスクを確認しています
-Updating the hands-on task	正在更新实操任务	กำลังอัปเดตงานทำใน Express	代行入力タスクを更新しています
-Operator Task	实操任务	งานทำใน Express	代行入力タスク
+Checked the proxy entry task	查看了代录任务	ตรวจสอบงานทำใน Express แล้ว	代行入力タスクを確認しました
+Updated the proxy entry task	更新了代录任务	อัปเดตงานทำใน Express แล้ว	代行入力タスクを更新しました
+Checking the proxy entry task	正在查看代录任务	กำลังตรวจสอบงานทำใน Express	代行入力タスクを確認しています
+Updating the proxy entry task	正在更新代录任务	กำลังอัปเดตงานทำใน Express	代行入力タスクを更新しています
+Proxy Entry Task	代录任务	งานทำใน Express	代行入力タスク
 User Turn	用户消息序号	ลำดับข้อความผู้ใช้	ユーザーメッセージ番号
 Last Stop At	最近一次停止	หยุดล่าสุดเมื่อ	最終停止日時
 Pending Controls	待执行的操作	การดำเนินการที่รออยู่	保留中の操作
 Request Key	请求键	คีย์คำขอ	リクエストキー
 Recognition Task	识别任务	งานอ่านเอกสาร	認識タスク
 Uploaded At	上传时间	เวลาอัปโหลด	アップロード日時
-Operator Ledgers	实操账本	ระบบบัญชีที่บันทึกแทนได้	代行入力先の帳簿
+Proxy Entry Ledgers	代录账本	ระบบบัญชีที่บันทึกแทนได้	代行入力先の帳簿
 Queued At	排队时间	เวลาเข้าคิว	キュー投入日時
 Done At	完成时间	เวลาที่เสร็จ	完了日時
 No.	单号	เลขที่	番号	operator.report.column.ref
@@ -1093,7 +1093,7 @@ Skip	不入账	ไม่บันทึกบัญชี	記帳しない	guide.
 Processing error	处理出错	เกิดข้อผิดพลาด	処理エラー	guide.reason.failed
 Needs a choice	待选择	ต้องเลือก	選択待ち	guide.reason.undecided_items
 Not supported	不支持	ไม่รองรับ	対応していません	guide.reason.unsupported
-Hands-on entry is not yet available for MR.ERP account sets	MR.ERP 账套暂不支持实操	ชุดบัญชี MR.ERP ยังไม่รองรับการบันทึกแทน	MR.ERP の帳簿は代行入力に未対応	guide.reason.operator_mrerp
+Proxy entry is not yet available for MR.ERP account sets	MR.ERP 账套暂不支持代录	ชุดบัญชี MR.ERP ยังไม่รองรับการบันทึกแทน	MR.ERP の帳簿は代行入力に未対応	guide.reason.operator_mrerp
 Service VAT basis	服务税口径	เกณฑ์ภาษีบริการ	サービス消費税の基準	guide.q.service_vat
 Posting	入账方式	วิธีบันทึกบัญชี	計上方法	guide.q.goods_posting
 Post	是否入账	บันทึกบัญชีหรือไม่	記帳	guide.q.document_policy
@@ -1151,7 +1151,7 @@ Or type a value	或直接输入	หรือพิมพ์ค่าเอง	�
 Enter conversion	填换算	กรอกอัตราแปลง	換算を入力	guide.option.unit.factor
 Enter unit cost	填单位成本	กรอกต้นทุนต่อหน่วย	単位原価を入力	guide.option.cost_basis.given
 No cost posting	不结转	ไม่ลงต้นทุนขาย	原価振替なし	guide.option.cost_basis.none
-This operator task has expired. Start a new one.	此实操任务已失效，请新建一个。	งานทำใน Express นี้หมดอายุแล้ว กรุณาสร้างใหม่	この代行入力タスクは期限切れです。新しく作成してください。	
+This proxy entry task has expired. Start a new one.	此代录任务已失效，请新建一个。	งานทำใน Express นี้หมดอายุแล้ว กรุณาสร้างใหม่	この代行入力タスクは期限切れです。新しく作成してください。	
 Purchases	采购	ซื้อ	仕入	guide.business.purchase
 Sales	销售	ขาย	売上	guide.business.sales
 Collection	收款	รับชำระ	入金	guide.business.collection

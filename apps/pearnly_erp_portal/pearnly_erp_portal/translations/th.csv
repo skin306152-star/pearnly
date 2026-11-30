@@ -1701,7 +1701,7 @@ There were errors while sending email. Please try again.,เกิดข้อ�
 This Express account set has no book for this kind of stock document. Set it up in Express,ชุดบัญชี Express นี้ไม่มีสมุดสำหรับเอกสารสินค้าประเภทนี้ กรุณาตั้งค่าใน Express
 This LINE account is not bound to an ERP user,บัญชี LINE นี้ยังไม่ได้ผูกกับผู้ใช้ ERP
 "This LINE account is not linked to a staff account. Open the page from LINE, or sign in to the site first.",บัญชี LINE นี้ยังไม่ได้ผูกกับบัญชีพนักงาน กรุณาเปิดจาก LINE หรือเข้าสู่ระบบเว็บก่อน
-This MR.ERP account is in an operator entry,บัญชี MR.ERP นี้กำลังบันทึกแทนอยู่
+This MR.ERP account is in a proxy entry,บัญชี MR.ERP นี้กำลังบันทึกแทนอยู่
 This MR.ERP account is in use. Send again later,บัญชี MR.ERP นี้กำลังใช้งานอยู่ กรุณาส่งใหม่ภายหลัง
 This Month,เดือนนี้
 This PDF has more than {0} pages,PDF มีมากกว่า {0} หน้า
@@ -1740,7 +1740,7 @@ This device has no camera to scan with,อุปกรณ์นี้ไม่�
 This document cannot be recorded yet,ยังไม่สามารถลงบัญชีเอกสารนี้ได้
 This document has no content,ไฟล์นี้ไม่มีเนื้อหา
 This document is already recorded: {0},เอกสารนี้บันทึกแล้ว: {0}
-This document is in an Express operator entry,เอกสารนี้อยู่ระหว่างบันทึกแทนใน Express
+This document is in an Express proxy entry,เอกสารนี้อยู่ระหว่างบันทึกแทนใน Express
 This document is no longer available,เอกสารนี้ไม่สามารถใช้งานได้แล้ว
 This document is not in Express,ไม่พบเอกสารนี้ใน Express
 This document is too large,ไฟล์นี้ใหญ่เกินไป

@@ -134,10 +134,10 @@ Changed the month,Changed the month
 Changing the month,Changing the month
 Charges,Charges
 Checked push choices,Checked push choices
-Checked the hands-on task,Checked the hands-on task
+Checked the proxy entry task,Checked the proxy entry task
 Checked your account,Checked your account
 Checking push choices,Checking push choices
-Checking the hands-on task,Checking the hands-on task
+Checking the proxy entry task,Checking the proxy entry task
 Checking your account,Checking your account
 Checkpoint Key,Checkpoint Key
 Checkpoints,Checkpoints
@@ -391,7 +391,6 @@ Grand Total,Grand Total
 Guests are not allowed to upload files for {0} Doctype,Guests are not allowed to upload files for {0} Doctype
 Guide,Guide
 HTTP Status,HTTP Status
-Hands-on entry is not yet available for MR.ERP account sets,Hands-on entry is not yet available for MR.ERP account sets
 Head Office,Head Office
 "Header and journal only, no stock","Header and journal only, no stock"
 Home,Home
@@ -574,9 +573,7 @@ Open in browser,Open in browser
 "Open the iPhone Settings → LINE, turn on Camera, then come back to LINE. Scanning starts again by itself.","Open the iPhone Settings → LINE, turn on Camera, then come back to LINE. Scanning starts again by itself."
 "Open the phone Settings → Apps → LINE → Permissions → Camera, choose Allow, then come back to LINE. Scanning starts again by itself.","Open the phone Settings → Apps → LINE → Permissions → Camera, choose Allow, then come back to LINE. Scanning starts again by itself."
 Operator,Operator
-Operator Ledgers,Operator Ledgers
 Operator Roster,Operator Roster
-Operator Task,Operator Task
 Operator added,Operator added
 Operator list,Operator list
 Operators,Operators
@@ -643,6 +640,9 @@ Product master data,Product master data
 Products,Products
 Products & Stock,Products & Stock
 Provide at least one line item,Provide at least one line item
+Proxy Entry Ledgers,Proxy Entry Ledgers
+Proxy Entry Task,Proxy Entry Task
+Proxy entry is not yet available for MR.ERP account sets,Proxy entry is not yet available for MR.ERP account sets
 Public Key,Public Key
 Purchase,Purchase
 Purchase (bills received),Purchase (bills received)
@@ -901,10 +901,10 @@ This identity is not registered on this site; ask an admin to invite you and ret
 This invoice has already been recorded: {0},This invoice has already been recorded: {0}
 This is not a product barcode,This is not a product barcode
 This month,This month
-This operator task has expired. Start a new one.,This operator task has expired. Start a new one.
 This operator's DMS account,This operator's DMS account
 This operator's DMS password,This operator's DMS password
 This photo could not be read. Save it as JPEG and upload it again.,This photo could not be read. Save it as JPEG and upload it again.
+This proxy entry task has expired. Start a new one.,This proxy entry task has expired. Start a new one.
 This site has more than one product manifest installed: {0}. One deployment can host only one product.,This site has more than one product manifest installed: {0}. One deployment can host only one product.
 This site has no CC Desktop installer address yet.,This site has no CC Desktop installer address yet.
 "This site has no LINE access token configured, so it cannot send messages","This site has no LINE access token configured, so it cannot send messages"
@@ -957,8 +957,8 @@ Unit price,Unit price
 Unknown product: {0},Unknown product: {0}
 Unrecognized Express screen,Unrecognized Express screen
 Unsaved document open in Express,Unsaved document open in Express
-Updated the hands-on task,Updated the hands-on task
-Updating the hands-on task,Updating the hands-on task
+Updated the proxy entry task,Updated the proxy entry task
+Updating the proxy entry task,Updating the proxy entry task
 Upload,Upload
 Upload a transfer slip before submitting,Upload a transfer slip before submitting
 Upload a transfer slip up to 10 MB,Upload a transfer slip up to 10 MB
@@ -1217,7 +1217,7 @@ guide.reason.not_available,Not available
 guide.reason.not_found,Not found
 guide.reason.not_permitted,Not permitted
 guide.reason.not_writable,Cannot be written
-guide.reason.operator_mrerp,Hands-on entry is not yet available for MR.ERP account sets
+guide.reason.operator_mrerp,Proxy entry is not yet available for MR.ERP account sets
 guide.reason.undecided_items,Needs a choice
 guide.reason.unsupported,Not supported
 guide.reason.waiting_for_computer,Waiting

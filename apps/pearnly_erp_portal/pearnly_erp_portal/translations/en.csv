@@ -1701,7 +1701,7 @@ There were errors while sending email. Please try again.,There were errors while
 This Express account set has no book for this kind of stock document. Set it up in Express,This Express account set has no book for this kind of stock document. Set it up in Express
 This LINE account is not bound to an ERP user,This LINE account is not bound to an ERP user
 "This LINE account is not linked to a staff account. Open the page from LINE, or sign in to the site first.","This LINE account is not linked to a staff account. Open the page from LINE, or sign in to the site first."
-This MR.ERP account is in an operator entry,This MR.ERP account is in an operator entry
+This MR.ERP account is in a proxy entry,This MR.ERP account is in a proxy entry
 This MR.ERP account is in use. Send again later,This MR.ERP account is in use. Send again later
 This Month,This Month
 This PDF has more than {0} pages,This PDF has more than {0} pages
@@ -1740,7 +1740,7 @@ This device has no camera to scan with,This device has no camera to scan with
 This document cannot be recorded yet,This document cannot be recorded yet
 This document has no content,This document has no content
 This document is already recorded: {0},This document is already recorded: {0}
-This document is in an Express operator entry,This document is in an Express operator entry
+This document is in an Express proxy entry,This document is in an Express proxy entry
 This document is no longer available,This document is no longer available
 This document is not in Express,This document is not in Express
 This document is too large,This document is too large
@@ -2596,7 +2596,7 @@ express.reason.noBook,No Express account set covers this date
 express.reason.noStockBook,This Express account set has no book for this kind of stock document. Set it up in Express
 express.reason.noWriter,No computer can write this account set
 express.reason.offline,Computer offline
-express.reason.operatorOwned,This document is in an Express operator entry
+express.reason.operatorOwned,This document is in an Express proxy entry
 express.reason.periodLocked,The accounting period is closed in Express
 express.reason.periodOutside,Date outside the account set period
 express.reason.posNetNegative,Refunds exceed sales for this day after netting
@@ -2832,7 +2832,7 @@ mrerp.menu.purchase_expense,Purchase (expense)
 mrerp.menu.sales_cash,Cash sales
 mrerp.menu.sales_credit,Credit sales
 mrerp.menu.title,MR.ERP import menu
-mrerp.reason.accountBusy,This MR.ERP account is in an operator entry
+mrerp.reason.accountBusy,This MR.ERP account is in a proxy entry
 mrerp.reason.checkedNotEntered,"Checked, not entered"
 mrerp.reason.importing,Importing into MR.ERP
 mrerp.reason.loginMissing,MR.ERP sign-in is not authorized

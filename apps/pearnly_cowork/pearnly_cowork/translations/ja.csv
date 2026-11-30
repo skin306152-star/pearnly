@@ -1255,7 +1255,6 @@ Opened the original,原本を開きました
 Opening Diff,期首差額
 Opening the original,原本を開いています
 Operator,事業者名
-Operator Ledgers,代行入力先の帳簿
 Options,オプション
 Options (one per line),選択肢（1行に1つ）
 Orange,橙
@@ -1370,6 +1369,7 @@ Professional fees,専門職報酬
 Progress,進捗
 PromptPay,PromptPay
 Provider Evidence,プロバイダー呼び出し証跡
+Proxy Entry Ledgers,代行入力先の帳簿
 Purchase (expense),仕入（経費）
 Purchase (goods),仕入（商品）
 Purchase or sales?,仕入ですか、売上ですか？
@@ -2077,7 +2077,7 @@ This customer is not in Express and could not be created. Check the customer nam
 This delivery conflicts with the current task state.,この受領結果はタスクの現在の状態と矛盾しています。
 This document does not need this choice,この伝票ではこの選択は不要です
 This document format is not supported.,この文書形式には対応していません。
-This document is in an Express operator entry,この書類は Express の代行入力中です
+This document is in an Express proxy entry,この書類は Express の代行入力中です
 This document is not in Express,この伝票は Express にありません
 This document type cannot be written to Express. Check it and submit again.,この書類の種類は Express に書き込めません。確認して再送信してください
 This document type cannot be written to MR.ERP,この種類の伝票は MR.ERP に書き込めません

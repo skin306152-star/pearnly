@@ -278,3 +278,13 @@ pearnly_core:operator.report.state.saved	zh	成功	2026-11-24	docs/work/2026-11-
 pearnly_erp_portal:trade.state.void	zh	已作废	2026-11-28	docs/work/2026-11-28-list-status-filter-labels.md（用户 11-28「统一已作废」：销售 / 采购单据作废的格子、筛选、导出、Express 作废进度改用这条，原用 Cancelled「已取消」）
 pearnly_erp_portal:trade.void	zh	作废	2026-11-28	docs/work/2026-11-28-list-status-filter-labels.md（用户 11-28「统一已作废」：销售 / 采购详情的作废动作与确认框标题改用这条，原用 Cancel「取消」）
 pearnly_erp_portal:Void Reason	zh	作废原因	2026-11-28	docs/work/2026-11-28-list-status-filter-labels.md（用户 11-28「统一已作废」：POS 收据作废原因由「撤销原因」改为「作废原因」，同 trade.voidReason）
+assistant:OPERATOR.handsOn	zh	代录	2026-11-30	docs/work/2026-11-30-rename-handson-to-dailu.md（用户 11-30「要统一改成代录，实操不要再出现」；英文 msgid 同改为 proxy entry，主会话 11-30 定）
+pearnly_core:guide.reason.operator_mrerp	zh	MR.ERP 账套暂不支持代录	2026-11-30	docs/work/2026-11-30-rename-handson-to-dailu.md（用户 11-30「要统一改成代录，实操不要再出现」；英文 msgid 同改为 proxy entry，主会话 11-30 定）
+pearnly_core:Checked the proxy entry task	zh	查看了代录任务	2026-11-30	docs/work/2026-11-30-rename-handson-to-dailu.md（用户 11-30「要统一改成代录，实操不要再出现」；英文 msgid 同改为 proxy entry，主会话 11-30 定）
+pearnly_core:Updated the proxy entry task	zh	更新了代录任务	2026-11-30	docs/work/2026-11-30-rename-handson-to-dailu.md（用户 11-30「要统一改成代录，实操不要再出现」；英文 msgid 同改为 proxy entry，主会话 11-30 定）
+pearnly_core:Checking the proxy entry task	zh	正在查看代录任务	2026-11-30	docs/work/2026-11-30-rename-handson-to-dailu.md（用户 11-30「要统一改成代录，实操不要再出现」；英文 msgid 同改为 proxy entry，主会话 11-30 定）
+pearnly_core:Updating the proxy entry task	zh	正在更新代录任务	2026-11-30	docs/work/2026-11-30-rename-handson-to-dailu.md（用户 11-30「要统一改成代录，实操不要再出现」；英文 msgid 同改为 proxy entry，主会话 11-30 定）
+pearnly_core:Proxy Entry Task	zh	代录任务	2026-11-30	docs/work/2026-11-30-rename-handson-to-dailu.md（用户 11-30「要统一改成代录，实操不要再出现」；英文 msgid 同改为 proxy entry，主会话 11-30 定）
+pearnly_core:Proxy Entry Ledgers	zh	代录账本	2026-11-30	docs/work/2026-11-30-rename-handson-to-dailu.md（用户 11-30「要统一改成代录，实操不要再出现」；英文 msgid 同改为 proxy entry，主会话 11-30 定）
+pearnly_core:This proxy entry task has expired. Start a new one.	zh	此代录任务已失效，请新建一个。	2026-11-30	docs/work/2026-11-30-rename-handson-to-dailu.md（用户 11-30「要统一改成代录，实操不要再出现」；英文 msgid 同改为 proxy entry，主会话 11-30 定）
+pearnly_cowork:Proxy Entry Ledgers	zh	代录账本	2026-11-30	docs/work/2026-11-30-rename-handson-to-dailu.md（用户 11-30「要统一改成代录，实操不要再出现」；英文 msgid 同改为 proxy entry，主会话 11-30 定）

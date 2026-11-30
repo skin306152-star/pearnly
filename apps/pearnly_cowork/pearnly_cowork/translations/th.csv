@@ -1255,7 +1255,6 @@ Opened the original,เปิดต้นฉบับแล้ว
 Opening Diff,ผลต่างยอดต้นงวด
 Opening the original,กำลังเปิดต้นฉบับ
 Operator,ชื่อผู้ประกอบการ
-Operator Ledgers,ระบบบัญชีที่บันทึกแทนได้
 Options,ตัวเลือก
 Options (one per line),ตัวเลือก (บรรทัดละหนึ่งรายการ)
 Orange,ส้ม
@@ -1370,6 +1369,7 @@ Professional fees,ค่าวิชาชีพอิสระ
 Progress,ความคืบหน้า
 PromptPay,พร้อมเพย์
 Provider Evidence,หลักฐานการเรียกใช้ผู้ให้บริการ
+Proxy Entry Ledgers,ระบบบัญชีที่บันทึกแทนได้
 Purchase (expense),ซื้อ (ค่าใช้จ่าย)
 Purchase (goods),ซื้อ (สินค้า)
 Purchase or sales?,กรุณาเลือกซื้อหรือขาย
@@ -2077,7 +2077,7 @@ This customer is not in Express and could not be created. Check the customer nam
 This delivery conflicts with the current task state.,ผลรับนี้ขัดแย้งกับสถานะปัจจุบันของงาน
 This document does not need this choice,เอกสารนี้ไม่ต้องเลือกว่าจะบันทึกหรือไม่
 This document format is not supported.,ไม่รองรับรูปแบบเอกสารนี้
-This document is in an Express operator entry,เอกสารนี้อยู่ระหว่างบันทึกแทนใน Express
+This document is in an Express proxy entry,เอกสารนี้อยู่ระหว่างบันทึกแทนใน Express
 This document is not in Express,ไม่พบเอกสารนี้ใน Express
 This document type cannot be written to Express. Check it and submit again.,ประเภทเอกสารนี้บันทึกลง Express ไม่ได้ กรุณาตรวจสอบแล้วส่งใหม่
 This document type cannot be written to MR.ERP,เอกสารประเภทนี้บันทึกลง MR.ERP ไม่ได้

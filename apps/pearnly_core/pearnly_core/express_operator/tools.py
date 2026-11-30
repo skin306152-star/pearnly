@@ -119,7 +119,7 @@ def control(tool_input) -> str:
 
 TOOLS = [
     {"name": "express_operator_status", "modes": ["operator"],
-     "label": "Checked the hands-on task",
+     "label": "Checked the proxy entry task",
      "description": "Read the Express entry task this conversation belongs to: overall status, the computer doing it, "
                     "and every document numbered from 1 in task order with its state (queued, saved, not_done, cancelled, "
                     "skipped), the Express document number once saved, and the reason it was not entered (in the user's words; reason_code is for you only). Use it to answer "
@@ -132,7 +132,7 @@ TOOLS = [
      "input_schema": {"type": "object", "properties": {"task": {"type": "string"}}, "required": ["task"]},
      "handler": "pearnly_core.express_operator.tools.status"},
     {"name": "express_operator_control", "modes": ["operator"],
-     "label": "Updated the hands-on task",
+     "label": "Updated the proxy entry task",
      "description": "Skip or redo documents of the Express entry task this conversation belongs to. action skip leaves "
                     "the documents out of this run; action redo (retry) enters them again. documents are the numbers from "
                     "express_operator_status (1, 2, ...) or their doc_id. The computer doing the task carries it out when it "
@@ -146,6 +146,6 @@ TOOLS = [
 ]
 
 STEP_NAMES = {
-    "express_operator_status": "Checking the hands-on task",
-    "express_operator_control": "Updating the hands-on task",
+    "express_operator_status": "Checking the proxy entry task",
+    "express_operator_control": "Updating the proxy entry task",
 }

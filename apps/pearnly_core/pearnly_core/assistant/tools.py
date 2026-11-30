@@ -110,7 +110,7 @@ CORE_TOOLS = [
      "handler": "pearnly_core.assistant.tools.tax_id_lookup"},
     {"name": "pearnly_precheck",
      "label": "Checked push choices",
-     "description": "Before writing documents into Express or MR.ERP (direct write, hands-on entry, or documents waiting in "
+     "description": "Before writing documents into Express or MR.ERP (direct write, proxy entry, or documents waiting in "
                     "pending), get everything a person must decide first, for one company and its documents: groups "
                     "(book, purchase, sales, stock, service, payment) of items, each with kind, subject, label, state "
                     "(decided = already remembered for this company, do not ask; proposed = a preselected value; open = no "

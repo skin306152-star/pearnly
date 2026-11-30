@@ -1731,7 +1731,7 @@ Refunds exceed sales for this day after netting	当天退货冲减后为负数	�
 Waiting for the original day summary to be written	等待原日汇总写入	รอบันทึกสรุปยอดขายรายวันต้นทาง	元の日次集計の書き込み待ち	express.reason.refundWaiting
 Original and refund are in different account set years	原单与退货在不同年度账套	ใบต้นฉบับและการคืนอยู่ในชุดบัญชีคนละปี	元伝票と返品が別年度の会計データにあります	express.reason.refundCrossYear
 The warehouse has no matching Express warehouse	仓库在 Express 里没有对应的仓库	คลังนี้ไม่มีคลังที่ตรงกันใน Express	この倉庫に対応する Express の倉庫がありません	express.reason.warehouseUnmapped
-This document is in an Express operator entry	单据在代录中	เอกสารนี้อยู่ระหว่างบันทึกแทนใน Express	この書類は Express の代行入力中です	express.reason.operatorOwned
+This document is in an Express proxy entry	单据在代录中	เอกสารนี้อยู่ระหว่างบันทึกแทนใน Express	この書類は Express の代行入力中です	express.reason.operatorOwned
 The original day summary was handled manually in Express	原日汇总已在 Express 手工处理	สรุปยอดรายวันต้นฉบับจัดการด้วยมือใน Express แล้ว	元の日次集計は Express で手動処理済みです	express.reason.refundOriginalManual
 Handled manually in Express	已在 Express 手工处理	จัดการด้วยมือใน Express แล้ว	Express で手動処理済み	express.state.handled
 Written to Express by an earlier entry: {0}	之前的写入已写进 Express：{0}	รายการก่อนหน้าบันทึกเข้า Express แล้ว: {0}	以前の書き込みが Express に記録されました：{0}	express.comment.writtenEarlier
@@ -1899,7 +1899,7 @@ The company has no MR.ERP account set	公司未设置 MR.ERP 账套	บริษ
 MR.ERP sign-in is not authorized	MR.ERP 登录未授权	ยังไม่ได้อนุญาตการเข้าสู่ระบบ MR.ERP	MR.ERP のログインが未許可です	mrerp.reason.loginMissing
 The เงินสด supplier in MR.ERP is not on a cash or bank account.	MR.ERP 中供应商「เงินสด」的科目不是现金或银行科目。	ผู้จำหน่าย เงินสด ใน MR.ERP ไม่ได้ผูกกับบัญชีเงินสดหรือธนาคาร	MR.ERP の仕入先「เงินสด」の勘定が現金・預金勘定ではありません。	mrerp.error.ERR_MRERP_CASH_SUPPLIER_NOT_CASH
 Could not create the cash supplier in MR.ERP.	未能在 MR.ERP 中建立现金供应商。	สร้างผู้จำหน่ายเงินสดใน MR.ERP ไม่สำเร็จ	MR.ERP に現金仕入先を作成できませんでした。	mrerp.error.ERR_MRERP_CASH_SUPPLIER_NOT_CREATED
-This MR.ERP account is in an operator entry	此 MR.ERP 账号正在代录	บัญชี MR.ERP นี้กำลังบันทึกแทนอยู่	この MR.ERP アカウントは代行入力中です	mrerp.reason.accountBusy
+This MR.ERP account is in a proxy entry	此 MR.ERP 账号正在代录	บัญชี MR.ERP นี้กำลังบันทึกแทนอยู่	この MR.ERP アカウントは代行入力中です	mrerp.reason.accountBusy
 Importing into MR.ERP	正在导入 MR.ERP	กำลังนำเข้า MR.ERP	MR.ERP に取込中	mrerp.reason.importing
 The result is not confirmed. Check in Express before sending again	结果未确认，请先在 Express 中核对，再决定是否重新推送	ยังไม่ยืนยันผลการส่ง กรุณาตรวจสอบใน Express ก่อนตัดสินใจส่งใหม่	結果が確認できません。Express で確認してから再送信してください	express.reason.resultUnknown
 The result is not confirmed. Check in MR.ERP before sending again	结果未确认，请先在 MR.ERP 中核对，再决定是否重新推送	ยังไม่ยืนยันผล กรุณาตรวจสอบใน MR.ERP ก่อนตัดสินใจส่งใหม่	結果は未確認です。再送信する前に MR.ERP で確認してください	mrerp.reason.resultUnknown

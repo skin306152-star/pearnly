@@ -1701,7 +1701,7 @@ There were errors while sending email. Please try again.,发送邮件时出错�
 This Express account set has no book for this kind of stock document. Set it up in Express,此 Express 账套没有这种库存单的单据簿，请在 Express 中设置
 This LINE account is not bound to an ERP user,该 LINE 账号未绑定 ERP 用户
 "This LINE account is not linked to a staff account. Open the page from LINE, or sign in to the site first.",该 LINE 账号尚未绑定员工账号。请从 LINE 中打开，或先在网页登录。
-This MR.ERP account is in an operator entry,此 MR.ERP 账号正在代录
+This MR.ERP account is in a proxy entry,此 MR.ERP 账号正在代录
 This MR.ERP account is in use. Send again later,此 MR.ERP 账号正在使用中，请稍后重新推送
 This Month,本月
 This PDF has more than {0} pages,PDF 超过 {0} 页
@@ -1740,7 +1740,7 @@ This device has no camera to scan with,当前设备没有可用的摄像头
 This document cannot be recorded yet,该单据暂无法入账
 This document has no content,文件内容为空
 This document is already recorded: {0},该单据已录入：{0}
-This document is in an Express operator entry,单据在代录中
+This document is in an Express proxy entry,单据在代录中
 This document is no longer available,该单据已不可用
 This document is not in Express,Express 中找不到此单
 This document is too large,文件过大
