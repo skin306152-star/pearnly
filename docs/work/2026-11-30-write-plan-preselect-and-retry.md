@@ -72,6 +72,31 @@ ERP 代录采购票 DG-TEST-2106-01（公司 Z1，云端 Express 账套）。写
   - `erp.cc.operator.rehand`：交过一次一张没录成，再写。
   - `cowork.cc.operator.agreed`、`cowork.cc.operator.rehand`：Cowork 同两格。
 
-## 验证结果
+## 验证结果（头 6036053c8 起，推送前）
 
-（推送前补）
+- 单测：`tests/test_write_plan.py`、`tests/test_express_operator_code_cc.py`、`tests/test_express_operator_tasks.py`、`tests/test_express_operator_feed.py`、`tests/test_cc_operator.py` 通过；ERP 契约一致测试在候选车道跑（线上镜像 4b5dec8b）。
+- 本机实验栈 pearnly-dailu-lab：
+  - 新加 4 条流程 8 格（ERP、Cowork × 电脑、手机）全过。
+  - **修前对照**：同一实验栈把站点代码换成未修的 main（0d410358e，前端同样构建），ERP 两条红，原因正是现象本身——「不点卡片直接写入」开录回「部分行未选物料」；「再写一次」开始失败、交 0 张（原「请求无效」）。
+  - `--changed --base origin/main`：42 条流程 86/86（新旧两套数据、电脑 + 手机）。
+  - 跑完 down -v，0 残留。
+- Cowork 两格：实验栈没有能写合成账套的电脑，产品照实回「没有可写入该账套的电脑」。这两格守的是「交到了产品、拿到产品这一次的真实结论、记住的选择不变」，推送写成由 `cowork.pending.operator` 等流程守。
+- code-review medium：发现 4，真问题 2（再录一次在重交路径被忽略；跳过原因顺序不稳），已修并补测；2 条不改：预选展开出错时静默丢弃，产品照旧行为；产品交单中途提交会放掉任务锁，是原有问题，记已知问题。
+
+### 共用件连带回归（`scripts/check-impact.py`，命中 assistant 13 个入口）
+
+| 入口 | 结果 | 依据 |
+| --- | --- | --- |
+| cc.operator.page | 通过 | 流程 cc.operator、cc.operator.replay、cc.operator.stop、cc.sidebar-modes（电脑 + 手机）+ tests/test_cc_operator.py |
+| cc.operator.start-card | 通过 | 流程 erp.cc.operator.intake（+ .sales、.new-item、.agreed）、cowork.cc.guide.operator-* |
+| cc.operator.thread | 通过（离线 + 流程） | tests/test_express_operator_tasks.py、test_express_operator_feed.py；流程 cc.operator、erp.cc.operator.rehand；执行电脑那一段没测到（实验栈没有 CC 桌面版） |
+| cc.assistant / shared.assistant | 通过 | 流程 cc.chat、cc.sidebar-modes（新旧数据、电脑 + 手机） |
+| erp.cc.companies | 通过 | 流程 cc.companies |
+| erp.cc.chat-push | 通过 | 闸门离线单测 + 流程 erp.cc.guide.*（采购、销售、单据、待处理、作废、打印、MR.ERP） |
+| cowork.cc-chat.push / cowork.assistant | 通过（推送到页面这一层） | 流程 cowork.cc.record-reply、cowork.pending.operator、cowork.operator.unknown；写进真 Express 并读回没测到（没有真账套） |
+| erp.cc.collection | 通过（离线） | 闸门 tests/test_erp_collection_cc.py（写入计划改动不碰收款工具） |
+| erp.cc.stocktake | 通过（离线） | 闸门离线单测；本改动不碰盘点 |
+| shared.conflict-catch | 通过（离线） | 闸门 tests/test_conflict_catch_sites.py；清卷全量并发流程没跑（本改动没有新的冲突接住点） |
+| erp.page.collections | 没测到 | 收款页不调写入计划与代录交单；--changed 未选中 |
+| cowork.cc.troubleshooting | 没测到 | 改动不碰待处理 / 自检 / 改字段工具 |
+| control.assistant | 没测到 | 控制面登录入口，改动不涉及 |
