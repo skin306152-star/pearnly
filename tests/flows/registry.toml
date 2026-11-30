@@ -2517,6 +2517,34 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.cc.operator.intake.agreed"
+title = "ERP CC 代录放票、不点开始前卡片直接写入：计划复述过的预选（新建物料、现金）随开始交下，提交成 ERP 采购单、付款不按供应商记住（11-30 云端真机循环 ①）"
+module = "scripts/flows/erp_cc_operator_intake_agreed.py"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/assistant/write_plan.py",
+  "apps/pearnly_core/pearnly_core/express_operator/api.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
+]
+
+[[flow]]
+id = "erp.cc.operator.rehand"
+title = "ERP CC 代录交过一次有一张没录成：同一任务里再建计划、再写入，这张带着答案重交、提交成 ERP 采购单、电脑回执后已入账（11-30 云端真机循环 ②，原来「请求无效」）"
+module = "scripts/flows/erp_cc_operator_rehand.py"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/api.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "apps/pearnly_core/pearnly_core/assistant/write_plan.py",
+]
+
+[[flow]]
 id = "erp.cc.operator.no-computer"
 title = "ERP CC 代录放票、发单人没有自己的电脑：开始后 CC 被告知「CC 桌面版未连接」、不说已交给电脑，对话进度写明未连接（11-16 H 组）"
 module = "scripts/flows/erp_cc_operator_intake_no_computer.py"
@@ -2809,6 +2837,35 @@ covers = [
   "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
   "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+]
+
+[[flow]]
+id = "cowork.cc.operator.agreed"
+title = "Cowork CC 代录不点开始前卡片直接写入：计划列入、开始交进代录任务、推送在途，记住的选择不变（11-30 云端真机循环 ①，共用改动守 Cowork 行为）"
+module = "scripts/flows/cowork_cc_operator_agreed.py"
+product = "cowork"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/assistant/write_plan.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/operator_source.py",
+]
+
+[[flow]]
+id = "cowork.cc.operator.rehand"
+title = "Cowork CC 代录交过一次有一张没录成：同一任务里再建计划、再写入，这张在任务里重交、推送在途（11-30 云端真机循环 ②，原来「请求无效」）"
+module = "scripts/flows/cowork_cc_operator_rehand.py"
+product = "cowork"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/api.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/operator_source.py",
 ]
 
 [[flow]]
