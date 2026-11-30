@@ -323,7 +323,7 @@ def _void(ctx, direction, code, reason) -> dict:
         from pearnly_erp_portal.purchasing import entry
     with _acting(ctx):
         row = _one(ctx, direction, code)
-        if not row:
+        if not row or _being_written(direction, row["name"]):
             return {"returned": {"item": {"reason": "not offered"}}}
         try:
             entry.cancel(row["name"], " ".join(reason.split()))
@@ -332,6 +332,17 @@ def _void(ctx, direction, code, reason) -> dict:
             frappe.clear_messages()
             return {"returned": {"item": {"reason": "pending_refused", "text": _(str(error))[:300]}}}
     return {"status": "entered", "voided": 1, "label": _row(direction, row)["name"]}
+
+
+def _being_written(direction, name) -> bool:
+    """这张单的写账件已被电脑领走、正在写：作废撤不回它（`express.push.void` 只撤排队中 / 转人工的），写成后就成了「ERP 作废、
+    账本还在」。这种不在 CC 里作废（主会话 11-30 ①）。没有写账件、件还在排队或转人工的照常作废。"""
+    from pearnly_core.cc_desktop import jobs
+
+    doctype = "ERP Sales Document" if direction == SALES else "Purchase Document"
+    job_name = frappe.db.get_value(doctype, name, "ledger_job")
+    job = jobs.find_by_name(job_name) if job_name else None
+    return bool(job) and job.get("status") not in ("queued", "manual", "cancelled")
 
 
 def kind_options(ctx, txt="", start=0, page_length=20, codes=None):
@@ -372,6 +383,7 @@ def _print(ctx, direction, code, kind) -> dict:
                 made = output.voucher(row["name"], kind)
                 content = frappe.get_doc("File", made["file"]).get_content()
             path = chat_files.add_to_conversation(filename, content, PDF)
+            filename = str(path).rsplit("/", 1)[-1] or filename   # 对话里存下的名字（放进对话时会把空格等换成 _）
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
             frappe.db.rollback()
             frappe.clear_messages()

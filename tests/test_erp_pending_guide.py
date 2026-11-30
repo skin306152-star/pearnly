@@ -369,6 +369,10 @@ class VoidAndPrint(Base):
         frappe.get_print = lambda doctype, name, print_format, as_pdf=False: STATE["printed"].append(
             (doctype, name, print_format, as_pdf, ACTING[-1])) or b"%PDF"
         frappe.get_doc = lambda doctype, name: types.SimpleNamespace(get_content=lambda: b"%PDF-voucher")
+        STATE["jobs"] = {}
+        frappe.db.get_value = lambda doctype, name, field: next(
+            (row.get(field) for rows in DOCS.values() for row in rows if row["name"] == name), None)
+        _module("pearnly_core.cc_desktop.jobs", find_by_name=lambda name: STATE["jobs"].get(name))
 
     def opened(self, action, direction):
         name = run.start(SESSION, "documents")["run"]
@@ -406,6 +410,21 @@ class VoidAndPrint(Base):
         DOCS["sales"][-1].update(ledger_state="written", ledger_docnum="IV0003")   # 确定前电脑写进了账本
         run.confirm(name, found["version"])
         self.assertEqual(STATE["cancelled"], [])
+
+    def test_a_document_the_computer_is_writing_is_not_voided(self):
+        DOCS["purchase"][-3]["ledger_job"] = "JOB-8"            # PD-8 录入中
+        STATE["jobs"]["JOB-8"] = {"status": "claimed"}
+        name, found = self.opened("void", "purchase")
+        run.answer(name, {"item": "P:PD-8"})
+        found = run.answer(name, {"reason": "dup"})
+        run.confirm(name, found["version"])
+        self.assertEqual(STATE["cancelled"], [])
+        STATE["jobs"]["JOB-8"] = {"status": "queued"}            # 还在排队：照常作废（排队的件由 entry.cancel 撤掉）
+        name, found = self.opened("void", "purchase")
+        run.answer(name, {"item": "P:PD-8"})
+        found = run.answer(name, {"reason": "dup"})
+        run.confirm(name, found["version"])
+        self.assertEqual([row[2] for row in STATE["cancelled"]], ["PD-8"])
 
     def test_print_offers_what_the_web_offers_for_that_document(self):
         name, found = self.opened("print", "purchase")
