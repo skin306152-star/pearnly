@@ -78,7 +78,7 @@
 服务端（评估 4.8、4.10）：
 - ERP 账本目录（`express.companies.catalog`）每组带 `source`：报这组的电脑全是云端那份（`link_kind = cloud`）才算 `cloud`，有本地的就算 `local`。`cc_service._catalog` 把 `cloud` 那组放进 `express_cloud` 标签；已建的、账套只由云端报的公司在 CC 选公司里也归「云端 Express」。「从连接添加」与待建清单的标签加 `express_cloud`。原来两处的云端标签是占位（不取数），现在取数。
 - Cowork：账本目录目前没有按电脑区分的字段（可达行在池里），本段只做 ERP；Cowork 的「云端 Express」标签仍要等它的目录带上报告电脑——**未做，记为剩余项**。
-- 电脑组：死记录规则放在共用契约 `cc_desktop.contracts.dead`（从没报过账本、不在线满 7 天）。ERP 电脑列表不列死记录、带 `last_seen` 与云端 `link`、不在线的能管公司的人可移除（`masters.cc_companies.remove_computer`，在线的拒，产品声明 `connect.remove_computer`）；共用机器通道登记新电脑时顺带退役死记录（`cc_desktop.devices.retire_dead`，`retired_by = auto`，回来走现有 rejoin）。Cowork 电脑列表不列 Express 上的死记录、同一台挂 Express 与 MR.ERP 两条连接的合成一行（`adapters`）。**Cowork 登记时顺带退役死记录未做**：Cowork 的移除要按「连接 → 密钥 → 电脑」顺序加锁吊销各把密钥（`credentials.remove_device`），放进登记事务里有锁序风险，单列剩余项。
+- 电脑组：死记录规则放在共用契约 `cc_desktop.contracts.dead`（从没报过账本、不在线满 7 天）。ERP 电脑列表不列死记录、带 `last_seen` 与云端 `link`、不在线的能管公司的人可移除（`masters.cc_companies.remove_computer`，在线的拒，产品声明 `connect.remove_computer`）；共用机器通道登记新电脑时顺带退役死记录（`cc_desktop.devices.retire_dead`，`retired_by = Administrator`（`devices.AUTO_RETIRER`；写 auto 会报 LinkValidationError），回来走现有 rejoin）。Cowork 电脑列表不列 Express 上的死记录、同一台挂 Express 与 MR.ERP 两条连接的合成一行（`adapters`）。**Cowork 登记时顺带退役死记录未做**：Cowork 的移除要按「连接 → 密钥 → 电脑」顺序加锁吊销各把密钥（`credentials.remove_device`），放进登记事务里有锁序风险，单列剩余项。
 
 前端（按用户 11-24 审定的草图）：
 - 设置 → 连接：三组「站点 → 账本 → 电脑」；站点行去掉下面的「Express」小字。账本组：MR.ERP（授权过：名下授权人、「● 已连接 + ···」重新登录 / 授权详情；没授权：「连接」）→ 本地 Express（名下「N 个文件夹」，文件夹默认收起、点行展开；没找到 Express 时直接展开）→ 云端 Express（名下云端主机名，「● 状态 + ···」；展开：云端报的数据文件夹与账套数、「重新查找」「添加文件夹…」手填路径弹窗；「···」：重新登录、代录登录、云端安装命令兜底、主机 · 账号与云端 CC 版本、断开）。

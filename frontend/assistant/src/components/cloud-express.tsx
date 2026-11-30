@@ -393,6 +393,9 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
   const [error, setError] = useState("");
   // 点「连接」那一刻的状态：重新登录时它还是「已连接」，要等桥换新连接后报来的新状态，不拿旧的当结果
   const before = useRef<CloudStatus | null>(null);
+  // 点「连接」后看到过「正在连接」：之后回到「未连接」（连接窗口被关、连不上）就结束等待
+  const went = useRef(false);
+  const passwordInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     let alive = true;
     void api.call("cloud_prefill").then((raw) => {
@@ -411,6 +414,11 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
   useEffect(() => {
     if (!waiting || !status || status === before.current) return;
     if (state === "connected") return onClose(true);
+    if (state === "connecting") went.current = true;
+    if (state === "idle" && went.current) {
+      setWaiting(false);
+      setError(st.linkFailed);
+    }
     if (state === "login_failed") {
       setWaiting(false);
       setPassword("");
@@ -424,6 +432,7 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
     setBusy(true);
     setError("");
     before.current = status;
+    went.current = false;
     const { host, port } = splitAddress(address);
     const result = inline
       ? await api.call("cloud_connect", { host, port, user: user.trim(), inline: true, ...(password ? { password } : {}) })
@@ -431,7 +440,9 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
     setBusy(false);
     // 原生小窗里点了取消：留在弹窗，不报错
     if (result.cancelled) return;
-    if (!result.ok) return setError(result.code === "password_required" ? "" : st.linkFailed);
+    // 本机没存密码又没填：光标放到密码框（不另加文案）
+    if (result.code === "password_required") return passwordInput.current?.focus();
+    if (!result.ok) return setError(st.linkFailed);
     if (!inline) return onClose(true);
     setPassword("");
     // 实操登录两格：都填了才存（空着不报错、不拦，以后点「重新登录」补）
@@ -478,6 +489,7 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
             <FieldLabel htmlFor="cc-cloud-express-password">{st.password}</FieldLabel>
             <Input
               id="cc-cloud-express-password"
+              ref={passwordInput}
               type="password"
               value={password}
               autoComplete="off"
