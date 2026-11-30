@@ -714,6 +714,8 @@ class TomoBridge(QObject):
         def check() -> None:
             if self._cloud_host is not host:
                 return self._end_auto_install(host, "stopped")
+            if _install_outcome(host) == "running":   # 脚本看到本用户已有在跑的云端 CC：没重新配对，当作装好了
+                return self._end_auto_install(host, "running")
             state = str((host.pairing_status() or {}).get("state") or "")
             if state != "answered" and state != "paired" and not _install_greeted(host):
                 now = time.monotonic()
@@ -750,7 +752,9 @@ class TomoBridge(QObject):
         if outcome == "no_handshake":   # 脚本没跑：先注销云端旧会话；人下次点连接时再试
             self._install_logoff.add(getattr(host, "host", ""))
             self._retry_by_person.add(getattr(host, "host", ""))
-        if outcome == "paired" and self._cloud_host is host:
+        if outcome == "running":
+            self._remember_seen(getattr(host, "host", ""))   # 云端已装着、在跑：之后只建平常连接
+        if outcome in ("paired", "running") and self._cloud_host is host:
             self._resume_after_logoff(host)
             self._later(int(AUTO_INSTALL_START_WAIT * 1000), lambda: self._check_cloud_started(host))
         elif outcome in ("timeout", "failed", "no_handshake") and self._cloud_host is host:
@@ -1056,6 +1060,14 @@ class TomoBridge(QObject):
         self._close_when_halted(snapshot)
         self._remember_cloud_seen()
         self.changed.emit()
+
+    def _remember_seen(self, name: str) -> None:
+        try:
+            store = self._cloud_links()
+            if name and store is not None and hasattr(store, "set_cloud_seen"):
+                store.set_cloud_seen(name)
+        except Exception:
+            log.exception("记云端 CC 已装失败")
 
     def _remember_cloud_seen(self) -> None:
         """云端那份 CC 报来过状态：记进连接（之后只建平常连接、不再自动装）。"""

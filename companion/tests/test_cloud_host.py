@@ -1002,6 +1002,32 @@ def test_when_the_script_says_the_session_was_not_new_the_bridge_resumes_at_once
     bridge.shutdown()
 
 
+class _RunningHost(_InstallHost):
+    def install_outcome(self):
+        return "running"
+
+
+def test_when_the_script_finds_our_cloud_cc_running_the_install_ends_as_installed(tmp_path):
+    # 安装脚本看到本用户已有在跑的云端 CC：没重新配对，写 running；桥当作装好了：不记需服务商处理、记 cloud_seen、等会话注销后回平常连接
+    host = _RunningHost()
+    pending = []
+    seen = []
+    bridge = _bridge(tmp_path, {}, [])
+    bridge._later = lambda ms, fn: pending.append(fn)
+    bridge._remember_seen = seen.append
+    bridge._cloud_host = host
+    bridge._auto_installing, bridge._auto_install_host = host.host, host
+    host.session = types.SimpleNamespace(snapshot=lambda: Snapshot(State.CONNECTED, None, None, "", 0, None))
+    bridge._auto_install_wait(host)
+    assert bridge._auto_installing == "" and seen == [host.host]
+    assert host.host not in bridge._install_blocked and host.host not in bridge._install_logoff
+    assert host.resumed == 0 and pending           # 会话还连着：等它注销
+    host.session = types.SimpleNamespace(snapshot=lambda: Snapshot(State.IDLE, None, None, "", 0, None))
+    pending.pop(0)()
+    assert host.resumed == 1
+    bridge.shutdown()
+
+
 def test_the_install_outcome_file_is_read_and_cleared(tmp_path):
     from companion.cloud_link import host as host_mod
 
@@ -1009,6 +1035,8 @@ def test_the_install_outcome_file_is_read_and_cleared(tmp_path):
     (tmp_path / host_mod.INSTALL_DONE).write_text("kept", encoding="utf-8")
     (tmp_path / host_mod.INSTALL_HELLO).write_text("1", encoding="utf-8")
     assert host_mod.CloudHost.install_outcome(probe) == "kept"
+    (tmp_path / host_mod.INSTALL_DONE).write_text("running", encoding="utf-8")
+    assert host_mod.CloudHost.install_outcome(probe) == "running"
     (tmp_path / host_mod.INSTALL_DONE).write_text("whatever", encoding="utf-8")
     assert host_mod.CloudHost.install_outcome(probe) == ""
     host_mod.CloudHost.clear_install_greeting(probe)
