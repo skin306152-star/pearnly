@@ -49,8 +49,9 @@ log = get_logger(__name__)
 RESULT_VERSION = 2
 TABLES = ("ISINFO", "ARMAS", "APMAS", "STMAS", "ISTAB", "STLOC", "GLACC", "ISACC", "ISRUN", "OESLM", "BKMAS")
 MAX_STOCK_GROUPS = 20
-# 至少要有其中一张才是一份 Express 账套
-REQUIRED_ANY = ("ISINFO", "STMAS")
+# 主档三张表都要在：缺一张回 ``account_tables_missing``，不当成空账套交回（11-30 云端真机：读到的文件夹没有商品 / 客户 / 供应商表，
+# 照样回了 done + 0 条，ERP 以为账套里没有商品，只能提「新建」）。真空账套这三张表也在、只是没有行
+REQUIRED = ("STMAS", "ARMAS", "APMAS")
 PARAM_KEYS = ("account_set", "account_root")
 # ISTAB 代码表的段：单位、仓库、部门
 UNIT_TABTYP = "20"
@@ -252,7 +253,9 @@ def _service_vat(suppliers: list, folder: Path) -> list:
 
 def collect(folder: Path) -> tuple:
     """从复制出来的账套表读出整套主档与各仓结存 → (结果, 诊断)。读到一半坏了抛 ``express_read._Unreadable``。"""
-    if not any((folder / f"{name}.DBF").is_file() for name in REQUIRED_ANY):
+    missing = [name for name in REQUIRED if not (folder / f"{name}.DBF").is_file()]
+    if missing:
+        log.info("读主档：账套缺表 %s，不当成空账套", ",".join(missing))
         raise RequestFailed("account_tables_missing")
     diag = {"rows": {}, "bad_rows": {}}
     get, text = express_read._get, express_read._text
@@ -409,6 +412,9 @@ def read_masters(cfg, params: dict, *, sleep: Callable[[float], None] = time.sle
             "counts": {key: len(data[key]) for key in ("customers", "suppliers", "products", "units", "warehouses",
                                                        "departments", "stock")},
             "read_seconds": round(time.monotonic() - started, 2)}
+    # 读的是哪一本、各表读了几行：只带文件夹最后一级名（不带盘符与上级目录），出问题时一眼看出读错了哪本
+    meta["folder"] = folder.name[:100]
+    meta["rows"] = dict(diag["rows"])
     if diag["bad_rows"]:
         meta["bad_rows"] = diag["bad_rows"]
     if changed:
