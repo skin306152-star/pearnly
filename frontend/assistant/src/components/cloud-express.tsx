@@ -273,7 +273,8 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
               <DropdownMenuItem onSelect={() => setDialog("connect")} data-slot="cc-cloud-express-relogin">
                 {st.relogin}
               </DropdownMenuItem>
-              {state === "connected" && (
+              {/* 手动兜底：只在已连接、云端 CC 此刻没在报状态、也不在自动安装时给（装好且在报时不需要） */}
+              {state === "connected" && !cloud && !status.installing && (
                 <DropdownMenuItem onSelect={pair} data-slot="cc-cloud-express-pair">
                   {st.installCommand}
                 </DropdownMenuItem>
