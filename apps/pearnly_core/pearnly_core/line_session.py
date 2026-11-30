@@ -134,20 +134,46 @@ def serialized(line_user_id: str, *, wait: int = SERIAL_SECONDS):
 
     store = pearnly_state.store()
     digest = hashlib.sha256(str(line_user_id).encode()).hexdigest()[:24]
-    lock = store.lock(store.make_key(SERIAL_PREFIX + digest), timeout=SERIAL_SECONDS, blocking_timeout=wait)
+    # thread_local=False：道里处理一条事件期间由保活线程续期（:func:`refresh`），令牌要能跨线程用
+    lock = store.lock(store.make_key(SERIAL_PREFIX + digest), timeout=SERIAL_SECONDS, blocking_timeout=wait,
+                      thread_local=False)
     if not lock.acquire():
         raise LockError("The LINE session of this user is busy")
+    locks = serial_locks()
     if held is not None:
         held[line_user_id] = 1
+    if locks is not None:
+        locks[line_user_id] = lock
     try:
         yield
     finally:
         if held is not None:
             held.pop(line_user_id, None)
+        if locks is not None:
+            locks.pop(line_user_id, None)
         try:
             lock.release()
         except LockError:
             logger.warning("[line_session] 串行块超过 %s 秒，锁已到点释放", SERIAL_SECONDS)
+
+
+def serial_locks() -> Optional[dict]:
+    """本线程此刻持有的串行锁 ``{LINE 用户: 锁}``（同一个字典对象）：道的保活线程拿着它给跑得久的事件续期。"""
+    return _local("pearnly_line_serial_locks")
+
+
+def refresh(locks: Optional[dict]) -> None:
+    """把 ``locks`` 里还持有的串行锁续回 :data:`SERIAL_SECONDS`（可在别的线程调）：一条事件处理超过 60 秒时，
+    后台路径（识别完出题、收款凭证、DMS 写档后）不会在锁到点后插进来同时改这个人的会话。续不上（已到点被别人拿走）只记日志。"""
+    from redis.exceptions import LockError
+
+    for lock in list((locks or {}).values()):
+        try:
+            lock.extend(SERIAL_SECONDS, replace_ttl=True)
+        except LockError:
+            logger.warning("[line_session] 串行锁续期失败（已到点）")
+        except Exception:  # noqa: BLE001 —— Redis 一时不通：下一次再续
+            logger.warning("[line_session] 串行锁续期失败", exc_info=True)
 
 
 def state_ttl_minutes(state: str) -> int:

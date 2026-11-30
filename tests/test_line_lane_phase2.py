@@ -151,7 +151,7 @@ class RecognitionDoneVersusLineEvent(unittest.TestCase):
                 self.inner.release()
 
         store = type("Store", (), {"make_key": staticmethod(lambda key: key),
-                                   "lock": staticmethod(lambda key, timeout, blocking_timeout: Lock(key, blocking_timeout))})
+                                   "lock": staticmethod(lambda key, timeout, blocking_timeout, **kw: Lock(key, blocking_timeout))})
         patches = [
             patch.object(line_session.pearnly_state, "store", lambda: store),
             patch.object(line_session, "_local", lambda name: None),  # 离线线程没有站点上下文：不可重入的锁照样互斥

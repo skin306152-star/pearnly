@@ -263,9 +263,12 @@ def _alive_holder(line_user_id: str) -> str:
     return value.decode() if isinstance(value, bytes) else str(value or "")
 
 
-def _keep_alive(line_user_id: str, holder: str):
+def _keep_alive(line_user_id: str, holder: str, locks: Optional[dict] = None):
     """处理一条事件期间每 :data:`ALIVE_EVERY` 秒报一次活着（另起线程，只碰 Redis），返回停止函数。
-    处理器跑得比 :data:`LEASE_SECONDS` 还久时，扫描起的新一轮抢不到道、不会把还在跑的这条判成中断。"""
+    处理器跑得比 :data:`LEASE_SECONDS` 还久时，扫描起的新一轮抢不到道、不会把还在跑的这条判成中断；
+    同时给这条事件持有的串行锁（``locks`` = `line_session.serial_locks()`）续期，跑过 60 秒也不让后台路径插进来。"""
+    from pearnly_core import line_session
+
     try:
         cache, key = _alive_key(line_user_id)
     except Exception:  # noqa: BLE001
@@ -277,6 +280,7 @@ def _keep_alive(line_user_id: str, holder: str):
             cache.execute_command("SET", key, holder, "EX", ALIVE_SECONDS)
         except Exception:  # noqa: BLE001
             logger.warning("[line_lane] 报活着失败", exc_info=True)
+        line_session.refresh(locks)
 
     def loop():
         while not done.wait(ALIVE_EVERY):
@@ -459,7 +463,7 @@ def _run(name: str, line_user_id: str, holder: str) -> None:
         return
     _reset()
     frappe.local.pearnly_line_lane_mark = {"user": line_user_id, "mark": _mark_for(name)}
-    stop_alive = _keep_alive(line_user_id, holder)
+    stop_alive = _keep_alive(line_user_id, holder, line_session.serial_locks())
     try:
         with line_session.serialized(line_user_id):
             handled = line._dispatch_with_feedback(event, waited=waited)
