@@ -46,7 +46,30 @@
 
 ## 验证
 
-（施工中，见下方更新）
+| 层 | 内容 | 结果 |
+|---|---|---|
+| 离线 | 新 `tests/test_erp_documents_manual.py`（空白票、修改记录、只覆盖改过的格、物料 / 分类 / 预扣税 / 仓库不丢、改对方不挂旧档、提交时原单写进账本不改、单号按字比、走网页修改入口）；`test_review_card` 加删行；`test_erp_guide_documents` 加删行与行选择对齐、手工票缺对方 / 明细挡住；`test_cowork_guide_documents` 加删行；`test_cc_guide_documents` 先填票面（主路径、取消 / 停止 / 重开、加删行转先填、asking / review 不变）；`test_erp_pending_guide` 新建 / 修改 | 全部通过 |
+| 本地全闸门 | `gate.sh` | 首跑 3 处（修改须走网页入口 `_fresh`、新测试接进 CI、识别标记源码断言），已修；终跑见交接 |
+| 候选离线 | `cand-local.sh offline` | 首跑 1 处（`amends` 未归类兄弟记录字段），已修；终跑见交接 |
+| 页面流程 | 自己的栈 pearnly-p3-lab（4cf33c102，电脑 + 手机） | 新 3 条 + 连带回归 `cowork.cc.guide.purchase / sales / documents / pending / purchase-composer`、`erp.cc.guide.purchase / sales / pending / documents / documents-delete / documents-void / documents-print / documents-edit / operator-purchase` 共 34 格全部通过 |
+| 真机 | 见下方真机清单 | 未做（交主会话） |
+
+共用件连带回归（`check-impact.py`：write-precheck 10 个入口、assistant 13 个入口）：CC 引导卡相关入口由上面 34 格实测通过；
+LINE 出卡前问题（`erp.line.precheck-questions`、`cowork.line.precheck-questions`）、`erp.cc.write`、`erp.cc.pos-day`、代录会话 / 实操对话等没测到——
+原因：本次只改复核卡的加删行与引导引擎的先填票面，不经 LINE 出题器、写账准备与代录会话；LINE 那条按地图要真机，见真机清单 1。
+
+## code-review（medium）
+
+| 发现 | 真问题 | 修了 | 耗时 |
+|---|---|---|---|
+| 5 | 2 | 2 | 约 15 分钟 |
+
+修：手工新建空白票不填对方 / 明细就点「确定」会进判定出错（现在挡住）；修改时单号、税号按数比会吞掉「0012→12」这类改动（现在按字比）。
+没修：改对方名时修改载荷去掉原地址（同新录入、nit）；Cowork 删行按票面下标删原始明细（既有写法）；放弃的空白票留在待提交（nit）。
+
+## 已知问题（不在本期）
+
+- Cowork 引导里带明细的票，账套没报记账画像时答了「入账方式」仍按预选留下、写不了（`precheck_source._goods_item` A4 分支），已记共享笔记「已知问题与结论」，待排。
 
 ## 真机清单（交主会话并进下次真机，本窗口不做）
 
