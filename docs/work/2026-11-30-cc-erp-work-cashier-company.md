@@ -65,7 +65,7 @@
     被拒原句退回第一步。菜单 `allowed` = 有 cashier.read / shifts.read / receipts.read 之一且 `pos_enabled_any`（侧栏收银三页同一判据）。
 - 只读打字工具 `erp_cashier`（`cashier/cc_tools.py`）：current_shift / shift_summary / shifts / receipts（带总数，可按班次）/ receipt，20 一页。
 - **退款、作废、开关班、柜台收款不进 CC**（主会话 11-30 ②）：不提供任何写入口。
-- 小票导出：网页收银记录页没有导出，按建议 A 只做查询（已发主会话；若定 B 再补）。
+- 更正评估：评估 §2.2 / 任务书写的「小票查询导出」与实际不符——网页收银记录页没有导出（只有交班记录页有 `api_shifts_export`）。主会话 11-30 定 A：网页没有的导出 CC 不新做，小票只做查询，班次记录照网页导出进对话。
 
 ### 闭环口径
 
