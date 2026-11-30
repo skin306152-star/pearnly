@@ -28,6 +28,18 @@
 """
 from __future__ import annotations
 
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+# 用户所在时区（租户默认，`pearnly_core.provisioning.TENANT_DEFAULT_TIMEZONE`）：流程浏览器固定在它（`scripts/regression/ui_steps.mjs`），
+# 页面按浏览器本地时间取「当月」；在跑流程的主机上算期望月份也要按它，不按主机时钟（GitHub 机器是 UTC，曼谷每月 1 日 0:00–7:00 差一个月）
+USER_TZ = "Asia/Bangkok"
+
+
+def user_month() -> str:
+    """此刻用户所在时区的年月（``YYYY-MM``）：新对话默认的月份（CC 11-16 起当月）。"""
+    return datetime.now(ZoneInfo(USER_TZ)).strftime("%Y-%m")
+
 JS = (
     "const until=async(f,n=120)=>{for(let k=0;k<n;k++){try{if(f())return true;}catch(e){} await new Promise(r=>setTimeout(r,250));} return false;};"
     "const sleep=ms=>new Promise(r=>setTimeout(r,ms)); const q=s=>document.querySelector(s); const qa=s=>[...document.querySelectorAll(s)];"

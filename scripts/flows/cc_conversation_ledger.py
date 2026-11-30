@@ -29,11 +29,11 @@ import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cc_lib import JS  # noqa: E402
+from cc_lib import JS, user_month  # noqa: E402
 from cowork_operator_lib import CLEANUP, LABEL, TAX  # noqa: E402
 
-# 新对话默认的月份：当月（CC 11-16 起，原来是上个月）；实验室与本机同一个时钟
-CHAT_MONTH = __import__("datetime").date.today().strftime("%Y-%m")
+# 新对话默认的月份：当月（CC 11-16 起，原来是上个月）
+CHAT_MONTH = user_month()  # 按用户时区（`cc_lib.user_month`），与流程浏览器同一时区
 TITLE = "CC 本对话账套（R2-5）：新建页选 T.8 再发第一句、右栏显示 T.8，建计划不问账套、模型另填同期 T.9 被拒只给 T.8、不填照 T.8 写，库里只有 T.8"
 READY = "document.readyState === 'complete' && !!document.querySelector('textarea[aria-label]')"
 USER = "admin@cowork.regression"

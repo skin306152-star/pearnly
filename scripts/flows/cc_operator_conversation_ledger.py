@@ -20,13 +20,13 @@ import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cc_lib import JS  # noqa: E402
+from cc_lib import JS, user_month  # noqa: E402
 from cc_conversation_ledger import (EXTRA_CLEANUP, LEDGER_IDS, RESULT, SEED, T8, USER, _mine, cleanup as _cleanup,  # noqa: E402
                                     new_page_ledger)
 from cowork_operator_lib import CLEANUP  # noqa: E402
 
-# 新对话默认的月份：当月（CC 11-16 起，原来是上个月）；实验室与本机同一个时钟
-CHAT_MONTH = __import__("datetime").date.today().strftime("%Y-%m")
+# 新对话默认的月份：当月（CC 11-16 起，原来是上个月）
+CHAT_MONTH = user_month()  # 按用户时区（`cc_lib.user_month`），与流程浏览器同一时区
 TITLE = "CC 代录新建页先选账套（Cowork）：选 T.8 再发第一句，代录会话的本对话账套就是 T.8，建计划写进 T.8、不问账套"
 READY = "document.readyState === 'complete' && !!document.querySelector('textarea[aria-label]')"
 # 票据日期放进任务那个月（代录按这家这个月的待录清单建计划）

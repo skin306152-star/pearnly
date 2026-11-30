@@ -47,11 +47,11 @@ RESULT = _RESULT.replace("text.indexOf(tool+' {')", "text.indexOf('[lab-agent] '
     "const mine=()=>replies().filter(e=>mark(e)&&!before.has(e.innerText)&&(!must||e.innerText.includes(must))).at(-1);")
 assert RESULT.count("[lab-agent] '+tool") == 2 and "before.has" in RESULT and "tool,must" in RESULT, \
     "cc_conversation_ledger.RESULT changed: match its tool-result reader again"
-from cc_lib import JS  # noqa: E402
+from cc_lib import JS, user_month  # noqa: E402
 from erp_lib import void_documents  # noqa: E402
 
-# 新对话默认的月份：当月（CC 11-16 起，原来是上个月）；实验室与本机同一个时钟
-CHAT_MONTH = __import__("datetime").date.today().strftime("%Y-%m")
+# 新对话默认的月份：当月（CC 11-16 起，原来是上个月）
+CHAT_MONTH = user_month()  # 按用户时区（`cc_lib.user_month`），与流程浏览器同一时区
 TITLE = ("ERP CC 本对话账套（R2-5）：新建页选 T.8 再发第一句、右栏显示 T.8，建计划不问账套、点写入开始推进 T.8；网页记成 T.9 的单在对话里改投 T.8；"
          "开始后右栏换 T.9 不建新计划推被拒，库里没有写向 T.9 的写账件")
 READY = "document.readyState === 'complete' && !!document.querySelector('textarea[aria-label]')"
