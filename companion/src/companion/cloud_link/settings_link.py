@@ -235,12 +235,15 @@ def places_of(state) -> list:
     return found[:32]
 
 
-def status(store, session=None, cloud=None) -> dict:
+def status(store, session=None, cloud=None, halted=None) -> dict:
+    """``halted``：宿主因停住（被挤 / 登录失败 / 远端断开）已自动关掉时，最后那次停住的快照（窗口关了状态照样显示）。"""
     link = _first(store)
     if link is None:
         return {"ok": True, "link": None, "state": IDLE, "places": []}
-    snapshot = session.snapshot() if session is not None else None
+    snapshot = session.snapshot() if session is not None else halted
     state = status_of(snapshot)
+    if snapshot is None and link.halted == "replaced":
+        state = REPLACED   # CC 重启后没自动连：上次被别处登录挤下线，照样显示
     result = {"ok": True, "state": state, "places": places_of(cloud), "remembered": remembered(link.host),
               "link": {"host": link.host, "port": link.port, "user": link.user, "name": link.host_name}}
     if state == LOGIN_FAILED:
