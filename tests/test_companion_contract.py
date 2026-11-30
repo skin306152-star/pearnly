@@ -1689,6 +1689,13 @@ class CompanyFolders(unittest.TestCase):
         self.assertIn('if method in ("cloud_disconnect", "cloud_forget"):', self.bridge)
         self.assertIn('result["forget"] = True', self.bridge)
         self.assertIn('payload = {"path": path}', self.bridge)
+        # 11-30 主会话：「断开」只断开，只有「移除」才请云端删安装
+        self.assertIn('if forget and host is not None and getattr(host, "running", False) and hasattr(host, "uninstall_cloud"):',
+                      self.bridge)
+        # 段 ③ a 路径 A：起过安装连接却没配上 → 桥回 install_blocked，页面显示需服务商处理
+        self.assertIn('result["install_blocked"] = True', self.bridge)
+        self.assertIn("installBlocked: value.install_blocked === true", row)
+        self.assertIn("install_blocked?: unknown", row)
         # 桥回的 cloud_status 键（settings_link.status / cloud_summary）与页面读的一致
         status = (COMPANION / "cloud_link/settings_link.py").read_text(encoding="utf-8")
         for key in ('"remembered"', '"reason"', '"places"', '"cloud"', '"scanned_at"', '"add"'):

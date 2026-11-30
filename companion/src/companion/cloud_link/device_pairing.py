@@ -60,6 +60,7 @@ log = get_logger(__name__)
 
 VERSION = 1
 TOKEN_TTL = 120.0          # 令牌有效期（秒）
+INSTALL_TOKEN_TTL = 300.0  # 桥自动安装（安装连接：断开 → 重新登录 → 隧道拷包解压 → 配对）用的令牌有效期（秒）
 REQUEST_TTL = 120          # 请求的 expires = 发出时刻 + 120 秒（墙上时钟）
 CLOCK_SKEW = 30
 ACK_WAIT = 60.0            # 桥写完回应后最多等回执多久
@@ -312,13 +313,15 @@ class BridgePairing:
     def __repr__(self) -> str:
         return f"BridgePairing(host={self.host!r}, state={self.state!r}, code={self.code!r})"
 
-    def begin(self) -> Ticket:
-        """生成新令牌（旧的随即作废）。令牌只回给调用方显示，不进日志。"""
+    def begin(self, ttl: float = TOKEN_TTL) -> Ticket:
+        """生成新令牌（旧的随即作废）。令牌只回给调用方显示，不进日志。``ttl``：有效期秒数（桥自动安装的安装连接要先断开、
+        重新登录、经隧道拷包再配对，给 :data:`INSTALL_TOKEN_TTL`）。"""
         raw, text = new_token()
+        ttl = max(1.0, float(ttl))
         with self._lock:
             self._clear()
-            self._raw, self._deadline = raw, self._clock() + TOKEN_TTL
-            self.expires = int(self._wall() + TOKEN_TTL)
+            self._raw, self._deadline = raw, self._clock() + ttl
+            self.expires = int(self._wall() + ttl)
             self.state, self.code = WAITING, ""
         _note("begin", OK)
         return Ticket(text, self.expires)
