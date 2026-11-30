@@ -411,13 +411,42 @@ def test_the_install_connection_command_logs_its_session_off():
     assert "param([Parameter(Mandatory = $true)][string]$Token, [switch]$Logoff)" in script
     assert "trap { Close-Session; break }" in script                       # 出错也注销
     assert "    Close-Session\n    exit $Code" in script                    # 成功、失败都注销
-    assert "if (-not ($Logoff -and $script:freshSession)) {" in script   # 刚新建的安装会话里不起 CC
-    # 护栏（11-30 主会话：绝不注销用户的工作会话）：没外壳、没业务程序、刚登录，三条都满足才注销；不满足写 kept、不注销
-    assert "if ($procs | Where-Object { $_.ProcessName -ieq 'explorer' }) { return $false }" in script
+    # 护栏（11-30 主会话：绝不注销用户的工作会话）：刚登录（最早进程不早于脚本开始前 2 分钟）且没有业务程序才注销；
+    # 有没有 explorer 不作判据（真机 630 带启动程序也起了外壳）；不满足写 kept，不注销也不起 CC
+    assert "explorer" not in script.split("function Test-FreshInstallSession", 1)[1].split("function Get-SessionProcesses", 1)[0]
     assert "$busy = @('ExpressI', 'Express', 'EXCEL', 'WINWORD')" in script
-    assert "return (($scriptStarted - $oldest).TotalMinutes -le 10)" in script
+    assert "return (($Started - $oldest).TotalMinutes -le 2)" in script
     assert "    if ($Logoff -and $script:freshSession) {\n        Write-Done 'logoff'" in script
     assert "        Write-Done 'kept'" in script
+    assert "if (-not $Logoff) {\n    # 人手动装" in script
+
+
+# 11-30 真机只读核查的会话形态：630 = 安装连接新建的会话（系统进程读不到开始时刻 + explorer + 我们的进程，登录 19:53:49）；
+# 628 = 19:32 那轮留下、之后被重连回的会话（系统进程 + explorer，19:32 起）；再加一个开着 Express 的
+_GUARD_CASES = [
+    ("630", "19:53:59", [("csrss", None), ("winlogon", None), ("explorer", "19:53:52"), ("rdpclip", "19:53:51"),
+                         ("powershell", "19:53:58")], True),
+    ("628", "19:53:59", [("csrss", None), ("winlogon", None), ("explorer", "19:32:40"), ("rdpclip", "19:53:50"),
+                         ("powershell", "19:53:58")], False),
+    ("express-open", "19:53:59", [("explorer", "19:53:52"), ("ExpressI", "19:53:55"), ("powershell", "19:53:58")], False),
+    ("nothing-readable", "19:53:59", [("csrss", None), ("winlogon", None)], False),
+]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="要 Windows PowerShell")
+@pytest.mark.parametrize("name,started,procs,fresh", _GUARD_CASES, ids=[c[0] for c in _GUARD_CASES])
+def test_the_logoff_guard_on_real_session_shapes(name, started, procs, fresh):
+    import subprocess
+
+    script = pkg.script_path().read_text(encoding="utf-8-sig")
+    func = "function Test-FreshInstallSession" + script.split("function Test-FreshInstallSession", 1)[1].split(
+        "function Get-SessionProcesses", 1)[0]
+    items = ", ".join(
+        f"[pscustomobject]@{{ ProcessName = '{p}'; StartTime = " + (f"[datetime]'2026-11-30 {t}'" if t else "$null") + " }"
+        for p, t in procs)
+    command = func + f"\nTest-FreshInstallSession @({items}) ([datetime]'2026-11-30 {started}')"
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", command], capture_output=True, text=True, timeout=60)
+    assert out.stdout.strip() == ("True" if fresh else "False"), out.stdout + out.stderr
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="要 Windows PowerShell 解析器")

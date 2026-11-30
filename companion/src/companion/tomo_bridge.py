@@ -778,8 +778,14 @@ class TomoBridge(QObject):
             if self._cloud_host is not host:
                 return
             if _install_outcome(host) == "kept":
-                # 脚本的护栏判定这不是刚新建的安装会话（有桌面外壳 / 业务程序 / 不是刚登录的）：没注销、在那个会话里起了 CC
-                log.info("云端安装会话不是新建的，脚本没注销、在里面起了云端 CC · 主机=%s", getattr(host, "host", ""))
+                # 脚本的护栏判定这不是刚新建的安装会话（不是刚登录的 / 有业务程序）：没注销、也没在里面起 CC（CC.lnk 已建好）；
+                # 回平常连接，页面提示需先注销云端登录——注销后新登录一次，CC.lnk 拉起云端 CC
+                name = getattr(host, "host", "")
+                log.info("云端安装会话不是新建的，脚本没注销，提示先注销云端登录 · 主机=%s", name)
+                self._install_logoff.add(name)
+                if self._cloud_step == "finding":
+                    self._cloud_step = ""
+                self.changed.emit()
                 return self._resume(host)
             if _host_connected(host) and time.monotonic() < deadline:
                 return self._later(AUTO_INSTALL_TICK_MS, check)

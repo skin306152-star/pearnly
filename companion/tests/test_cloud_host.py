@@ -988,7 +988,7 @@ class _KeptHost(_InstallHost):
 
 
 def test_when_the_script_says_the_session_was_not_new_the_bridge_resumes_at_once(tmp_path):
-    # 安装脚本的护栏（有桌面外壳 / 业务程序 / 不是刚登录）判定不是新建的安装会话：不注销、在里面起 CC，写 kept；桥不再等它注销
+    # 安装脚本的护栏（不是刚登录 / 有业务程序）判定不是新建的安装会话：不注销也不起 CC，写 kept；桥不再等它注销、提示先注销云端登录
     host = _KeptHost()
     pending = []
     bridge = _bridge(tmp_path, {}, [])
@@ -998,6 +998,7 @@ def test_when_the_script_says_the_session_was_not_new_the_bridge_resumes_at_once
     host.session = types.SimpleNamespace(snapshot=lambda: Snapshot(State.CONNECTED, None, None, "", 0, None))
     bridge._end_auto_install(host, "paired")
     assert host.resumed == 1
+    assert host.host in bridge._install_logoff   # 没注销也没起 CC：提示先注销云端登录
     bridge.shutdown()
 
 
