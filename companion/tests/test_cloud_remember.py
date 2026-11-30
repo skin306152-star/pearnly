@@ -253,3 +253,80 @@ def test_an_unexplained_server_disconnect_halts_the_session_without_retrying():
     snap = session.snapshot()
     assert snap.state is State.HALTED and snap.halt is Outcome.REMOTE_ENDED
     assert session.seconds_until_retry() is None and session.tick() is False and opened == [1]
+
+
+# ── 停住后自动关连接窗口（11-30 用户：被挤后连接窗口成了大白屏） ─────────────────────────────────────────
+
+class _Session:
+    def __init__(self, snap):
+        self.snap = snap
+
+    def snapshot(self):
+        return self.snap
+
+
+def _halted(halt):
+    return Snapshot(State.HALTED, halt, halt, "x", 0, None)
+
+
+@pytest.mark.parametrize("halt,word", [
+    (Outcome.REPLACED, "replaced"),
+    (Outcome.LOGIN_FAILED, "login_failed"),
+    (Outcome.REMOTE_ENDED, "idle"),
+])
+def test_a_halted_connection_closes_its_window_and_keeps_the_state(tmp_path, vault, halt, word):
+    _connect(tmp_path)
+    holder = {"store": _store(tmp_path)}
+    bridge, made = _auto_bridge(tmp_path, holder)
+    bridge._later = lambda ms, fn: fn()
+    bridge.cloud_autoconnect()
+    host = made[0]
+    host.session = _Session(_halted(halt))
+    bridge._cloud_changed(host.session.snap)
+    assert host.running is False and bridge._cloud_host is None   # 窗口关了、宿主停了
+    holder["store"] = _store(tmp_path)
+    assert json.loads(bridge.call("cloud_status", "{}"))["state"] == word
+    # 人点「断开」：停住的状态清掉
+    _wait(bridge, bridge.call("cloud_disconnect", "{}"))
+    assert bridge._cloud_halted is None
+
+
+def test_a_connection_that_recovers_before_the_close_runs_is_kept(tmp_path, vault):
+    _connect(tmp_path)
+    holder = {"store": _store(tmp_path)}
+    bridge, made = _auto_bridge(tmp_path, holder)
+    later = []
+    bridge._later = lambda ms, fn: later.append(fn)
+    bridge.cloud_autoconnect()
+    host = made[0]
+    host.session = _Session(_halted(Outcome.REPLACED))
+    bridge._cloud_changed(host.session.snap)
+    host.session.snap = Snapshot(State.CONNECTING, None, None, "", 0, None)   # 人马上点了连接
+    later.pop()()
+    assert host.running is True and bridge._cloud_host is host
+
+
+def test_being_pushed_out_while_installing_ends_the_install_without_blaming_the_provider(tmp_path, vault):
+    _connect(tmp_path)
+    holder = {"store": _store(tmp_path)}
+    bridge, made = _auto_bridge(tmp_path, holder)
+    bridge._later = lambda ms, fn: fn()
+    bridge.cloud_autoconnect()
+    host = made[0]
+    bridge._auto_installing = host.host
+    bridge._cloud_step = "installing"
+    host.session = _Session(_halted(Outcome.REPLACED))
+    bridge._cloud_changed(host.session.snap)
+    assert bridge._auto_installing == "" and bridge._cloud_step == ""
+    assert host.host not in bridge._install_blocked
+    holder["store"] = _store(tmp_path)
+    status = json.loads(bridge.call("cloud_status", "{}"))
+    assert status["state"] == "replaced" and "install_blocked" not in status
+
+
+def test_after_a_restart_a_link_pushed_out_last_time_still_says_so(tmp_path, vault):
+    _connect(tmp_path)
+    _store(tmp_path).set_halted(HOST, "replaced")
+    bridge, made = _auto_bridge(tmp_path, {"store": _store(tmp_path)})
+    assert bridge.cloud_autoconnect() is False
+    assert json.loads(bridge.call("cloud_status", "{}"))["state"] == "replaced"
