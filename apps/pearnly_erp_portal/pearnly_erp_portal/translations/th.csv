@@ -918,6 +918,7 @@ Manually Set Amounts,กำหนดยอดเงินด้วยตนเ�
 Mark all as read,ทำเครื่องหมายว่าอ่านแล้วทั้งหมด
 Mark as handled in Express,ทำเครื่องหมายว่าจัดการใน Express แล้ว
 Mark complete,ทำเครื่องหมายว่าเสร็จ
+Mark complete or incomplete,ทำเครื่องหมายเสร็จหรือยังไม่เสร็จ
 Mark incomplete,ทำเครื่องหมายว่ายังไม่เสร็จ
 Material issue for production,เบิกวัตถุดิบเพื่อผลิต
 Media Type,ประเภทไฟล์
@@ -938,6 +939,7 @@ More than the amount due. Enter the amount again,เกินยอดค้า�
 Most used fitting group in the account set,กลุ่มที่ใช้มากที่สุดในชุดบัญชี
 Move,ย้าย
 Move all cards in this list,ย้ายการ์ดทั้งหมดในรายการนี้
+Move card,ย้ายการ์ด
 Move list,ย้ายรายการ
 My cards,การ์ดของฉัน
 My collections,การรับชำระของฉัน
@@ -1027,6 +1029,7 @@ Note not found,ไม่พบบันทึกนี้
 Notes,หมายเหตุ
 Notes are full,บันทึกเต็มแล้ว
 Nothing counted yet,ยังไม่มีการนับ
+Nothing to change,ไม่มีรายการที่จะแก้ไข
 Notifications,การแจ้งเตือน
 Now sending {0} documents,กำลังส่งเอกสาร{0}
 Number,ตัวเลข
@@ -1927,9 +1930,11 @@ View result,ดูผลลัพธ์
 Viewed a collection,ดูรายการรับชำระแล้ว
 Viewed a document,ดูเอกสารแล้ว
 Viewed a stock count,ดูผลการตรวจนับสต็อกแล้ว
+Viewed a task board,ดูบอร์ดแล้ว
 Viewing a collection,กำลังดูรายการรับชำระ
 Viewing a document,กำลังดูเอกสาร
 Viewing a stock count,กำลังดูผลการตรวจนับสต็อก
+Viewing a task board,กำลังดูบอร์ด
 Visibility,การมองเห็น
 Void Reason,เหตุผลในการยกเลิก
 Void all current observations for this product and recount it? Previous records remain in the history.,ต้องการยกเลิกรายการตรวจนับปัจจุบันของสินค้านี้ในงานนี้และตรวจนับใหม่ใช่หรือไม่ รายการเดิมจะยังคงอยู่ในประวัติ
@@ -2638,6 +2643,7 @@ guide.business.stock_out,จ่ายออก
 guide.business.stock_transfer,โอนย้ายระหว่างคลัง
 guide.business.stocktake,ตรวจนับสินค้า
 guide.business.supplier,ผู้จำหน่าย
+guide.business.work,จัดการงาน
 guide.consent.company.note_delete,ลบบันทึกหรือไม่
 guide.consent.customer.inactive,ปิดใช้งานลูกค้าหรือไม่
 guide.consent.documents.delete,ลบเอกสารหรือไม่
@@ -2649,6 +2655,7 @@ guide.consent.stocktake.close,ปิดการตรวจนับหรื�
 guide.consent.stocktake.delete,ลบการตรวจนับหรือไม่
 guide.consent.supplier.inactive,ปิดใช้งานผู้จำหน่ายหรือไม่
 guide.fact.company.none,ยังไม่ได้เลือกบริษัท
+guide.fact.work.nothing,ไม่มีรายการที่จะแก้ไข
 guide.open.company,เลือกการดำเนินการ
 guide.open.company_add,เลือกบริษัทที่จะเพิ่ม
 guide.open.customer,เลือกการดำเนินการ
@@ -2657,10 +2664,14 @@ guide.open.pending,เลือกเอกสาร
 guide.open.stock_card,เลือกรายงานและวันที่
 guide.open.stocktake,เลือกการดำเนินการ
 guide.open.supplier,เลือกการดำเนินการ
+guide.open.work,เลือกการดำเนินการ
 guide.option.company.note_add,เพิ่มบันทึก
 guide.option.company.note_delete,ลบบันทึก
 guide.option.company.note_edit,แก้ไขบันทึก
 guide.option.pending.handle,ดำเนินการ
+guide.option.work.done,ทำเครื่องหมายเสร็จหรือยังไม่เสร็จ
+guide.option.work.move,ย้ายการ์ด
+guide.option.work.update,แก้ไขการ์ด
 guide.refused.stock_day_period,ไม่อยู่ในเดือนที่เลือก
 guide.refused.stock_files_limit,รายการมากเกินไป
 guide.refused.stock_units_mismatch,จำนวนรายชิ้นไม่ตรงกับจำนวน
@@ -2770,6 +2781,25 @@ guide.step.supplier.party,ผู้จำหน่าย
 guide.step.supplier.phone,โทรศัพท์
 guide.step.supplier.status,สถานะ
 guide.step.supplier.tax_id,เลขประจำตัวผู้เสียภาษี
+guide.step.work.action,การดำเนินการ
+guide.step.work.assignees,สมาชิก
+guide.step.work.board,บอร์ด
+guide.step.work.card,การ์ด
+guide.step.work.checked,เสร็จ
+guide.step.work.content,ความคิดเห็น
+guide.step.work.description,รายละเอียด
+guide.step.work.due_date,วันครบกำหนด
+guide.step.work.due_time,เวลาครบกำหนด
+guide.step.work.files,ไฟล์แนบ
+guide.step.work.label_ids,ป้ายกำกับ
+guide.step.work.list,รายการ
+guide.step.work.new_group,รายการตรวจสอบ
+guide.step.work.new_item,รายการ
+guide.step.work.recurrence,การทำซ้ำ
+guide.step.work.reminder,ตั้งการแจ้งเตือน
+guide.step.work.rename,ชื่อ
+guide.step.work.start_date,วันเริ่ม
+guide.step.work.title,ชื่อ
 hq,สำนักงานใหญ่
 "image or pdf, as LINE reported it",image หรือ pdf (ค่าเดิมที่ LINE ส่งมา)
 issued,ออกเอกสารแล้ว

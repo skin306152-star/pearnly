@@ -164,6 +164,16 @@ where = "CC 工具 erp_company_add（从连接添加：选中几家一次建，�
 tests = ["flow:erp.company.connect"]
 
 [[row]]
+id = "erp.cc.tool.erp_work_board"
+product = "ERP"
+channel = "cc-chat"
+ends = ["desktop", "mobile"]
+kind = "cc-tool"
+anchor = "tool:erp:erp_work_board"
+where = "CC 工具 erp_work_board（看一块看板的列表与卡片、按关键词找卡片，同看板页；只读，建改移动评论走「任务管理」引导卡）"
+tests = ["unit:tests/test_erp_work_guide.py::TypedTool", "flow:erp.cc.guide.work"]
+
+[[row]]
 id = "erp.cc.tool.erp_parties"
 product = "ERP"
 channel = "cc-chat"
@@ -948,6 +958,7 @@ kind = "nav-page"
 anchor = "nav:erp:pearnly-tasks"
 group = "desk.pearnly-work"
 where = "侧栏「pearnly-tasks」"
+cc = ["erp_work_board"]
 tests = ["flow:erp.work.board", "impact:erp.page.tasks"]
 
 [[row]]
@@ -1682,6 +1693,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-tasks:erp.work.archived.title"
 where = "pearnly-tasks 页头「erp.work.archived.title」"
+cc_na = "已归档的卡片 / 列表是看板页的回收区（恢复、彻底删除），低频的看板整理，去看板页办；CC 看板卡只办在用的卡片（评估 2026-11-30-cc-erp-parity-docs P4）"
 tests = ["flow:erp.work.board-settings"]
 
 [[row]]
@@ -1692,6 +1704,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-tasks:erp.work.board.create"
 where = "pearnly-tasks 页头「erp.work.board.create」"
+cc_na = "建看板是看板管理员的设置（名称、可见范围、评论权限表单），低频，去看板页办；CC 看板卡只办卡片（评估 P4）"
 tests = ["flow:erp.work.board-settings"]
 
 [[row]]
@@ -1702,6 +1715,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-tasks:erp.work.board.members"
 where = "pearnly-tasks 页头「erp.work.board.members」"
+cc_na = "看板成员与角色是看板管理员的权限设置（涉及他人访问），去看板页办；CC 看板卡只办卡片（评估 P4）"
 tests = ["flow:erp.work.board-settings"]
 
 [[row]]
@@ -1712,6 +1726,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-tasks:erp.work.board.settings"
 where = "pearnly-tasks 页头「erp.work.board.settings」"
+cc_na = "看板设置（名称、可见范围、评论权限）是看板管理员的设置表格，去看板页办（评估 P4）"
 tests = ["flow:erp.work.board-settings"]
 
 [[row]]
@@ -1722,6 +1737,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-tasks:erp.work.fields.manage"
 where = "pearnly-tasks 页头「erp.work.fields.manage」"
+cc_na = "自定义字段的定义是看板管理员的设置表格，去看板页办；卡片上的字段值随卡片（评估 P4）"
 tests = ["flow:erp.work.board-settings"]
 
 [[row]]
@@ -1732,6 +1748,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-tasks:erp.work.labels.manage"
 where = "pearnly-tasks 页头「erp.work.labels.manage」"
+cc_na = "标签的定义（名称、颜色）是看板管理员的设置，去看板页办；给卡片贴 / 摘标签在 CC 看板卡「标签」（评估 P4）"
 tests = ["flow:erp.work.board-settings"]
 
 [[row]]
@@ -1742,6 +1759,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-tasks:erp.work.notify.title"
 where = "pearnly-tasks 页头「erp.work.notify.title」"
+cc_na = "看板通知是页面右上角的提醒列表；CC 有自己的对话提醒，卡片动态用 erp_work_board 看（评估 P4）"
 tests = ["flow:erp.work.board-settings"]
 
 [[row]]
@@ -1752,6 +1770,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-tasks:erp.work.rules.manage"
 where = "pearnly-tasks 页头「erp.work.rules.manage」"
+cc_na = "自动规则是看板管理员的设置表格，去看板页办（评估 P4）"
 tests = ["flow:erp.work.board-settings"]
 
 [[row]]

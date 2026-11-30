@@ -918,6 +918,7 @@ Manually Set Amounts,Manually Set Amounts
 Mark all as read,Mark all as read
 Mark as handled in Express,Mark as handled in Express
 Mark complete,Mark complete
+Mark complete or incomplete,Mark complete or incomplete
 Mark incomplete,Mark incomplete
 Material issue for production,Material issue for production
 Media Type,Media Type
@@ -938,6 +939,7 @@ More than the amount due. Enter the amount again,More than the amount due. Enter
 Most used fitting group in the account set,Most used fitting group in the account set
 Move,Move
 Move all cards in this list,Move all cards in this list
+Move card,Move card
 Move list,Move list
 My cards,My cards
 My collections,My collections
@@ -1027,6 +1029,7 @@ Note not found,Note not found
 Notes,Notes
 Notes are full,Notes are full
 Nothing counted yet,Nothing counted yet
+Nothing to change,Nothing to change
 Notifications,Notifications
 Now sending {0} documents,Now sending {0} documents
 Number,Number
@@ -1927,9 +1930,11 @@ View result,View result
 Viewed a collection,Viewed a collection
 Viewed a document,Viewed a document
 Viewed a stock count,Viewed a stock count
+Viewed a task board,Viewed a task board
 Viewing a collection,Viewing a collection
 Viewing a document,Viewing a document
 Viewing a stock count,Viewing a stock count
+Viewing a task board,Viewing a task board
 Visibility,Visibility
 Void Reason,Void Reason
 Void all current observations for this product and recount it? Previous records remain in the history.,Void all current observations for this product and recount it? Previous records remain in the history.
@@ -2638,6 +2643,7 @@ guide.business.stock_out,Stock Out
 guide.business.stock_transfer,Stock Transfer
 guide.business.stocktake,Stock Count
 guide.business.supplier,Suppliers
+guide.business.work,Task Management
 guide.consent.company.note_delete,Delete the note?
 guide.consent.customer.inactive,Disable the customer?
 guide.consent.documents.delete,Delete the documents?
@@ -2649,6 +2655,7 @@ guide.consent.stocktake.close,Close the stock count?
 guide.consent.stocktake.delete,Delete the stock count?
 guide.consent.supplier.inactive,Disable the supplier?
 guide.fact.company.none,No company selected
+guide.fact.work.nothing,Nothing to change
 guide.open.company,Choose an action.
 guide.open.company_add,Choose the companies to add.
 guide.open.customer,Choose an action.
@@ -2657,10 +2664,14 @@ guide.open.pending,Choose a document.
 guide.open.stock_card,Choose the report and dates.
 guide.open.stocktake,Choose an action.
 guide.open.supplier,Choose an action.
+guide.open.work,Choose an action.
 guide.option.company.note_add,Add note
 guide.option.company.note_delete,Delete note
 guide.option.company.note_edit,Edit note
 guide.option.pending.handle,Handle
+guide.option.work.done,Mark complete or incomplete
+guide.option.work.move,Move card
+guide.option.work.update,Edit card
 guide.refused.stock_day_period,Not in the selected month
 guide.refused.stock_files_limit,Too many items
 guide.refused.stock_units_mismatch,The number of units does not match the quantity
@@ -2770,6 +2781,25 @@ guide.step.supplier.party,Supplier
 guide.step.supplier.phone,Phone
 guide.step.supplier.status,Status
 guide.step.supplier.tax_id,Tax ID
+guide.step.work.action,Action
+guide.step.work.assignees,Members
+guide.step.work.board,Board
+guide.step.work.card,Card
+guide.step.work.checked,Done
+guide.step.work.content,Comment
+guide.step.work.description,Description
+guide.step.work.due_date,Due date
+guide.step.work.due_time,Due time
+guide.step.work.files,Attachments
+guide.step.work.label_ids,Labels
+guide.step.work.list,List
+guide.step.work.new_group,Checklist
+guide.step.work.new_item,Item
+guide.step.work.recurrence,Recurring
+guide.step.work.reminder,Set reminder
+guide.step.work.rename,Title
+guide.step.work.start_date,Start date
+guide.step.work.title,Title
 hq,hq
 "image or pdf, as LINE reported it","image or pdf, as LINE reported it"
 issued,issued

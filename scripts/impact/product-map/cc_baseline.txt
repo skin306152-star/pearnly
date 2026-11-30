@@ -45,14 +45,5 @@ erp.desk.pearnly-sales.action.New
 erp.desk.pearnly-sales.action.Submit
 erp.desk.pearnly-stock-count.action.Print
 erp.desk.pearnly-stock-count.action.stock.action.export
-erp.desk.pearnly-tasks
-erp.desk.pearnly-tasks.action.erp.work.archived.title
-erp.desk.pearnly-tasks.action.erp.work.board.create
-erp.desk.pearnly-tasks.action.erp.work.board.members
-erp.desk.pearnly-tasks.action.erp.work.board.settings
-erp.desk.pearnly-tasks.action.erp.work.fields.manage
-erp.desk.pearnly-tasks.action.erp.work.labels.manage
-erp.desk.pearnly-tasks.action.erp.work.notify.title
-erp.desk.pearnly-tasks.action.erp.work.rules.manage
 erp.desk.pearnly-warehouses
 erp.desk.pearnly-warehouses.action.company.newWarehouse

@@ -545,7 +545,7 @@ desktop_version: 1.12.21
 | 17 | Express 读回 | ✅ · —（MR.ERP 无读回） · ⇢云 | —（只做直写） | —（ERP 无此工具） | —（ERP 无此工具） |
 | 18 | 单据维护：改识别结果、录不录、删除、导出复核表 | ✅ | ✅ | ◐ P2 | ◐ P2 |
 | 19 | 公司资料、记住的选择、知识库 | ✅ | —（只做直写） | ✅ | —（只做直写） |
-| 20 | 任务看板 | ✅ | —（只做直写） | —（ERP 看板工具未做（随 ADR-027 段 3）） | —（只做直写） |
+| 20 | 任务看板 | ✅ | —（只做直写） | ✅ | —（只做直写） |
 | 21 | MR.ERP 导入设置、库存科目组、重读账套 | ○ P4 | —（只做直写） | —（ERP 无此设置） | —（只做直写） |
 | 22 | 库存（在库一览查询与导出） | —（Cowork 无库存业务） | —（Cowork 无库存业务） | ✅ | —（只做直写） |
 | 23 | 收发存报表导出 | —（Cowork 无库存业务） | —（Cowork 无库存业务） | ✅ | —（只做直写） |
@@ -554,9 +554,9 @@ desktop_version: 1.12.21
 | 26 | 供应商：新建、编辑、停用启用（ERP 主档） | —（Cowork 不养主档（账本主档只读回读）） | —（Cowork 不养主档（账本主档只读回读）） | ✅ | —（只做直写） |
 | 27 | 客户：新建、编辑、停用启用（ERP 主档） | —（Cowork 不养主档（账本主档只读回读）） | —（Cowork 不养主档（账本主档只读回读）） | ✅ | —（只做直写） |
 
-范围内共 **96 格**：✅ 40、◐ 11、○ 7、✗ 4、等 MR.ERP 5、等云端 28、等公司接入 1。
+范围内共 **97 格**：✅ 41、◐ 11、○ 7、✗ 4、等 MR.ERP 5、等云端 28、等公司接入 1。
 
-按证据：**真机通过 5** · **真模型通过 1** · **只有服务端 45** · **没做 11**；另 等 MR.ERP 5 · 等云端 28 · 等公司接入 1 · 范围外 68。
+按证据：**真机通过 5** · **真模型通过 1** · **只有服务端 46** · **没做 11**；另 等 MR.ERP 5 · 等云端 28 · 等公司接入 1 · 范围外 67。
 
 ### 按格依据
 
@@ -650,6 +650,7 @@ desktop_version: 1.12.21
 | company_info | Cowork 直写 | ✅ | 只有服务端 | Cowork 声明 company（form 源，本对话公司：加 / 改 / 删备注、设整个公司记住的选择、删公司规则，走公司页同一组函数；删除走允许卡；结果步骤 = 共用 guide.form_result（11-25 C1，名字是备注正文 / 规则名，删除写条数）；真页面加备注 → 结果卡成功带正文、公司备注里真有（电脑 / 手机）；e827c1d07、46522199a、dd298be7e）；只有离线单测 test_cowork_company_guide，页面流程归第 2 步；页面流程 `cowork.cc.guide.company` |
 | company_info | ERP 直写 | ✅ | 只有服务端 | ERP 声明 company（form 源，本对话公司的备注加 / 改 / 删，走公司页备注函数；删除走允许卡；3bc89a2dc、dd298be7e）；结果步骤 = 共用 guide.form_result（11-28 C2，名字是备注正文，删除写条数）；真页面加备注 → 结果卡成功带正文、知识库里真有（实验栈电脑 / 手机两格）；离线单测 test_erp_company_guide；页面流程 `erp.cc.guide.company` |
 | board | Cowork 直写 | ✅ | 只有服务端 | Cowork 声明 work（form 源，看板：在列表里建卡、改卡（当前值预选、只发改了的字段、带复核时的 modified）、成员 / 标签 / 清单、放对话附件；cc-guided-work 75e9cf2e7、76b646bcf）；结果步骤 = 共用 guide.form_result（11-25 C1，名字是卡片标题）；后台定下的默认看板也用于列表 / 卡片选项（11-25 修：原先列表题零选项卡死）；真页面添加卡片 → 复核 → 确定 → 结果卡成功带标题、看板上真有这张卡（电脑 / 手机）；离线单测 test_cowork_work_guide；页面流程 `cowork.cc.guide.work` |
+| board | ERP 直写 | ✅ | 只有服务端 | ERP 声明 work（form 源，产品函数与 Cowork 同一份：11-30 抽到共用层 pearnly_core.assistant.work_guide，按产品绑看板包与词条；只转调看板页同一组 work.api，权限由看板服务按成员判、菜单 allowed 同 work.access.allowed（tasks.use）；评估 docs/work/2026-11-30-cc-erp-parity-docs.md P4）；结果步骤 = 共用 guide.form_result；只读打字工具 erp_work_board；真页面添加卡片 → 复核 → 确定 → 结果卡成功带标题、看板页上真有这张卡（电脑 / 手机）；离线单测 test_erp_work_guide；页面流程 `erp.cc.guide.work` |
 | ledger_setup | Cowork 直写 | ○ P4 | 没做 | pearnly_cowork 没有声明这项业务的引导（chat）；打字路径能办，没有引导卡 |
 | inventory | ERP 直写 | ✅ | 只有服务端 | ERP 声明 inventory（form 源，同库存页筛选与导出：显示方式默认按仓库进「已定」、仓库与物料可空；只读不写、确定调库存页导出同一个 api.stock_export_file 放进对话；评估 docs/work/2026-11-30-cc-erp-parity-stock.md 第 1 期）；打字 erp_stock_lookup 照库存页分页查、erp_stock_guide 开卡；结果步骤 = 共用 guide.form_result；离线单测 test_erp_inventory_guide；真页面选一个仓 → 确定 → 结果卡成功带 stock.csv、行数同库存页（实验栈电脑 / 手机两格）；页面流程 `erp.cc.guide.inventory` |
 | stock_report | ERP 直写 | ✅ | 只有服务端 | ERP 声明 stock_card（form 源，同导出对话框的题：报表、格式定为 Excel、日期按对话月份建议、物料范围可选、仓库范围；只读不写、确定出表放进对话；cc-guided-stock-card 29625d9d6）；结果步骤 = 共用 guide.form_result（11-28 C2，结果卡带文件）；真页面照推荐作答 → 结果卡成功带一份文件、对话里服务端同名（实验栈电脑 / 手机两格）；离线单测 test_erp_stock_card_guide；页面流程 `erp.cc.guide.stock-card` |

@@ -2750,6 +2750,7 @@ datasets = ["new"]
 viewports = ["desktop", "mobile"]
 covers = [
   "apps/pearnly_cowork/pearnly_cowork/assistant/guided/work.py",
+  "apps/pearnly_core/pearnly_core/assistant/work_guide.py",
   "apps/pearnly_core/pearnly_core/assistant/guide/form_result.py",
 ]
 
@@ -3387,6 +3388,21 @@ covers = [
   "apps/pearnly_cowork/pearnly_cowork/line/flow.py",
   "apps/pearnly_cowork/pearnly_cowork/line/ask.py",
   "apps/pearnly_cowork/pearnly_cowork/line/intake.py",
+]
+
+[[flow]]
+id = "erp.cc.guide.work"
+title = "ERP 版 CC 任务管理引导（直写）真页面：添加卡片 → 复核 → 确定 → 结果卡成功带标题；看板页上看得到这张卡"
+module = "scripts/flows/erp_cc_guide_work.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/work/cc_guide.py",
+  "apps/pearnly_core/pearnly_core/assistant/work_guide.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/form_result.py",
 ]
 
 [[flow]]

@@ -918,6 +918,7 @@ Manually Set Amounts,手动设置金额
 Mark all as read,全部标为已读
 Mark as handled in Express,标记为已在 Express 手工处理
 Mark complete,标记完成
+Mark complete or incomplete,标记完成或未完成
 Mark incomplete,标记未完成
 Material issue for production,生产领料
 Media Type,文件类型
@@ -938,6 +939,7 @@ More than the amount due. Enter the amount again,超过未收金额，请重新�
 Most used fitting group in the account set,账套里用得最多的合格组
 Move,移动
 Move all cards in this list,移动此列表中的所有卡片
+Move card,移动卡片
 Move list,移动列表
 My cards,我的卡片
 My collections,我的收款
@@ -1027,6 +1029,7 @@ Note not found,未找到该说明
 Notes,备注
 Notes are full,知识库已满
 Nothing counted yet,暂无盘点记录
+Nothing to change,没有要改的项
 Notifications,提醒
 Now sending {0} documents,当前发送{0}单据
 Number,数字
@@ -1927,9 +1930,11 @@ View result,查看结果
 Viewed a collection,查看了收款
 Viewed a document,查看了单据详情
 Viewed a stock count,查看了盘点结果
+Viewed a task board,查看了看板
 Viewing a collection,正在查看收款
 Viewing a document,正在查看单据详情
 Viewing a stock count,正在查看盘点结果
+Viewing a task board,正在查看看板
 Visibility,可见范围
 Void Reason,作废原因
 Void all current observations for this product and recount it? Previous records remain in the history.,确定要撤销该物料在本任务中的当前记录并重新盘点吗？原记录将保留在历史记录中。
@@ -2638,6 +2643,7 @@ guide.business.stock_out,出库
 guide.business.stock_transfer,调拨
 guide.business.stocktake,盘点
 guide.business.supplier,供应商
+guide.business.work,任务管理
 guide.consent.company.note_delete,要删除笔记吗？
 guide.consent.customer.inactive,要停用客户吗？
 guide.consent.documents.delete,要删除单据吗？
@@ -2649,6 +2655,7 @@ guide.consent.stocktake.close,要结束盘点吗？
 guide.consent.stocktake.delete,要删除盘点吗？
 guide.consent.supplier.inactive,要停用供应商吗？
 guide.fact.company.none,未选公司
+guide.fact.work.nothing,没有要改的项
 guide.open.company,选择操作。
 guide.open.company_add,选择要添加的公司。
 guide.open.customer,选择操作。
@@ -2657,10 +2664,14 @@ guide.open.pending,选择单据。
 guide.open.stock_card,选择报表和日期。
 guide.open.stocktake,选择操作。
 guide.open.supplier,选择操作。
+guide.open.work,选择操作。
 guide.option.company.note_add,添加笔记
 guide.option.company.note_delete,删除笔记
 guide.option.company.note_edit,编辑笔记
 guide.option.pending.handle,处理
+guide.option.work.done,标记完成或未完成
+guide.option.work.move,移动卡片
+guide.option.work.update,编辑卡片
 guide.refused.stock_day_period,不在所选月份
 guide.refused.stock_files_limit,项目过多
 guide.refused.stock_units_mismatch,台数与数量不符
@@ -2770,6 +2781,25 @@ guide.step.supplier.party,供应商
 guide.step.supplier.phone,电话
 guide.step.supplier.status,状态
 guide.step.supplier.tax_id,税号
+guide.step.work.action,操作
+guide.step.work.assignees,成员
+guide.step.work.board,看板
+guide.step.work.card,卡片
+guide.step.work.checked,完成
+guide.step.work.content,评论
+guide.step.work.description,描述
+guide.step.work.due_date,到期日
+guide.step.work.due_time,到期时间
+guide.step.work.files,附件
+guide.step.work.label_ids,标签
+guide.step.work.list,列表
+guide.step.work.new_group,清单
+guide.step.work.new_item,项目
+guide.step.work.recurrence,重复性
+guide.step.work.reminder,设置提醒
+guide.step.work.rename,标题
+guide.step.work.start_date,开始日期
+guide.step.work.title,标题
 hq,总部
 "image or pdf, as LINE reported it",image 或 pdf（LINE 返回的原始值）
 issued,已开出

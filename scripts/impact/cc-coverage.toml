@@ -438,13 +438,18 @@ name = "任务看板"
 guide = "work"
 cowork_direct = ["done"]
 cowork_operator = ["out:只做直写"]
-erp_direct = ["out:ERP 看板工具未做（随 ADR-027 段 3）"]
+erp_direct = ["done"]
 erp_operator = ["out:只做直写"]
 
 [[row.link]]
 cell = "cowork_direct"
 basis = "Cowork 声明 work（form 源，看板：在列表里建卡、改卡（当前值预选、只发改了的字段、带复核时的 modified）、成员 / 标签 / 清单、放对话附件；cc-guided-work 75e9cf2e7、76b646bcf）；结果步骤 = 共用 guide.form_result（11-25 C1，名字是卡片标题）；后台定下的默认看板也用于列表 / 卡片选项（11-25 修：原先列表题零选项卡死）；真页面添加卡片 → 复核 → 确定 → 结果卡成功带标题、看板上真有这张卡（电脑 / 手机）；离线单测 test_cowork_work_guide"
 page_flows = ["cowork.cc.guide.work"]
+
+[[row.link]]
+cell = "erp_direct"
+basis = "ERP 声明 work（form 源，产品函数与 Cowork 同一份：11-30 抽到共用层 pearnly_core.assistant.work_guide，按产品绑看板包与词条；只转调看板页同一组 work.api，权限由看板服务按成员判、菜单 allowed 同 work.access.allowed（tasks.use）；评估 docs/work/2026-11-30-cc-erp-parity-docs.md P4）；结果步骤 = 共用 guide.form_result；只读打字工具 erp_work_board；真页面添加卡片 → 复核 → 确定 → 结果卡成功带标题、看板页上真有这张卡（电脑 / 手机）；离线单测 test_erp_work_guide"
+page_flows = ["erp.cc.guide.work"]
 
 [[row]]
 id = "ledger_setup"
