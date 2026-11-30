@@ -2,7 +2,7 @@
 对话选中的那本（`express.book_match`，与写账准备同一式子 `target.pick(公司, 单据日期, 本对话账套)`）。
 
 造数据（产品自己的函数，同 `erp_cc_conversation_ledger`）：一家接 Express 的公司，一台合成电脑报两本同期可写账套 T.8、T.9；按公司
-记住这个会计年度用 T.8（现用账套 = T.8，`target.current`），按 T.8 落一次主档（T.8 的存货表里没有那件）；T.9 的资料里有一件
+从没选过同期哪本（现用账套 = 名单里可写的第一本 T.8，同 11-30 云端 Z1），按 T.8 落一次主档（T.8 的存货表里没有那件）；T.9 的资料里有一件
 ``BKO-<tag>``。代录对话建好后本对话账套选 T.9，放进一张识别好的收单记录（行上就是那件，ERP 里没有）。
 
 1. 开始前卡片：不出这一行的物料题（不提新建）。
@@ -65,8 +65,7 @@ facts.save(t8, data([]))
 facts.save(t9, data([{{"code": "BKO-{tag}", "name": "ของสมุด {tag}", "kind": "stock", "unit": "ชิ้น", "prices": []}}]))
 day = frappe.utils.today()
 row = frappe.db.get_value("ERP Company", co, ["name", "tax_id", "branch"], as_dict=True)
-book8 = next(item for item in target.candidates(row, day) if item["key"] == t8)
-choices.remember(co, choices.ACCOUNT_SET, target.year_subject(day, book8), t8, "T.8")  # 现用账套 = T.8
+# 同 11-30 云端 Z1：同期两本，公司从没选过（现用账套 = 名单里可写的第一本 T.8），对话选了 T.9
 masters.apply(co, "T.8", data([]))  # 按现用账套落一次主档（仓、接上时刻）
 frappe.db.commit()
 period = day[:7]
@@ -107,12 +106,12 @@ print("{{}}")
 
 
 def steps(params, camera_code=None):
-    return purchase.steps(params)[:3]  # 开始前卡片、作答、建写入计划
+    return purchase.steps(params)[:4]  # 开始前卡片、作答、建写入计划、开始（11-30 22:57：开始之后才出「选账套」）
 
 
 def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
-    card, answered, planned = (by.get(k) or {} for k in ("开始前卡片", "作答发送", "建写入计划"))
+    card, answered, planned, started = (by.get(k) or {} for k in ("开始前卡片", "作答发送", "建写入计划", "开始"))
     return [
         {"case": "the conversation is on the non-current account set", "seen": {k: params.get(k) for k in ("chosen", "current")},
          "ok": params.get("chosen") == "set" and params.get("current") == params["t8"]},
@@ -126,6 +125,8 @@ def judge(params, results, camera_code=None):
         {"case": "the write plan writes the ticket into the conversation's set, not the current one", "seen": planned,
          "ok": planned.get("status") == "ready" and params["doc_id"] in (planned.get("documents") or [])
          and planned.get("account_sets") == [params["t9"]]},
+        {"case": "starting hands the ticket in without stopping on which account set", "seen": started,
+         "ok": started.get("status") == "started" and params["doc_id"] in (started.get("documents") or [])},
     ]
 
 
@@ -135,12 +136,19 @@ row = frappe.db.get_value("ERP LINE Intake", {params['intake']!r}, "line_choices
 lines = (json.loads(row or "null") or {{}}).get("lines") or []
 product = (lines[0] or {{}}).get("product") if lines else None
 info = frappe.db.get_value("ERP Product", product, ["express_code", "express_company", "express_book"], as_dict=True) if product else {{}}
-print(json.dumps({{"product": product or "", "info": info or {{}}, "decided": bool(lines and lines[0] and lines[0].get("decided"))}},
-                 default=str))
+made = frappe.db.get_value("ERP LINE Intake", {params['intake']!r}, "purchase")
+doc = frappe.db.get_value("Purchase Document", made, ["ledger_state", "ledger_reason", "ledger_book", "ledger_job"], as_dict=True) \
+    if made else None
+job = frappe.db.get_value("Pearnly CC Job", doc.ledger_job, "book_key") if doc and doc.ledger_job else None
+print(json.dumps({{"product": product or "", "info": info or {{}}, "decided": bool(lines and lines[0] and lines[0].get("decided")),
+                  "doc": doc or {{}}, "job_book": job or ""}}, default=str))
 """)
     info = got.get("info") or {}
     return [
         {"case": "the line's item was claimed from the conversation's set (T.9) by its Express code", "saved": got,
          "ok": got.get("decided") is True and info.get("express_code") == "BKO-" + params["tag"]
          and info.get("express_company") == params["company"] and info.get("express_book") == "T.9"},
+        {"case": "the submitted document is never held on which account set and is written into T.9", "saved": got,
+         "ok": "account_set" not in str((got.get("doc") or {}).get("ledger_reason") or "")
+         and (got.get("doc") or {}).get("ledger_book") in (None, "", params["t9"]) and got.get("job_book") in ("", params["t9"])},
     ]
