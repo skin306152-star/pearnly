@@ -206,6 +206,7 @@ class TomoBridge(QObject):
         self._install_blocked: set = set()
         # 安装连接登录后没握手的主机（页面显示需先注销云端登录）；人下次点连接时再试一次（自动连、退避重连不试）
         self._install_logoff: set = set()
+        self._auto_install_host = None   # 正在装的那个宿主对象（同一主机新起一轮时，上一轮的计时器不去收尾这一轮）
         self._retry_by_person: set = set()
         # 自动安装走到哪一步（⑥，11-28 用户：等待时显示在做哪一步）：preparing / installing / pairing / finding；空 = 不在装
         self._cloud_step = ""
@@ -589,6 +590,7 @@ class TomoBridge(QObject):
         self._retry_by_person.discard(name)
         self._auto_install_tried.add(name)
         self._auto_installing = name
+        self._auto_install_host = host
         deadline = time.monotonic() + AUTO_INSTALL_CONNECT_WAIT
         reported_by: list = []   # 连上后等云端报状态的截止时刻（连上那一刻才定）
         log.info("云端自动安装 · 开始 · 主机=%s", name)
@@ -666,10 +668,12 @@ class TomoBridge(QObject):
         self.changed.emit()
 
     def _end_auto_install(self, host, outcome: str) -> None:
-        if self._auto_installing != getattr(host, "host", ""):
-            return   # 已经结束过（例如停住时关窗那里先结束了），等待里的计时器随后再来不重复收尾
+        if self._auto_installing != getattr(host, "host", "") or \
+                (self._auto_install_host is not None and self._auto_install_host is not host):
+            return   # 已经结束过（或已是同一主机新起的一轮）（例如停住时关窗那里先结束了），等待里的计时器随后再来不重复收尾
         log.info("云端自动安装 · 结束 · 主机=%s 结果=%s", getattr(host, "host", ""), outcome)
         self._auto_installing = ""
+        self._auto_install_host = None
         # 配好了：云端 CC 起来后去找账套，直到它报来状态（cloud_status 里清掉）；起过安装连接却没配上：服务商那边不放行连接时
         # 启动程序（或同账号的旧会话接走了这次连接）→ 页面显示需服务商处理，「···」里留「云端安装命令」给看得到桌面的人手动用
         self._cloud_step = "finding" if outcome == "paired" else ""
@@ -935,9 +939,13 @@ class TomoBridge(QObject):
         撤隧道盘），状态由 :attr:`_cloud_halted` 接着回给页面。正在替人装云端 CC 的话一并结束（记「被挤」等，不记需服务商处理）。"""
         from .cloud_link.session import State
 
+        from .cloud_link.reasons import Outcome
+
         host = self._cloud_host
         if host is None or getattr(snapshot, "state", None) is not State.HALTED:
             return
+        if self._auto_installing == getattr(host, "host", "") and getattr(snapshot, "halt", None) is Outcome.REMOTE_ENDED:
+            return   # 安装连接里脚本跑完、会话随之注销也可能报成服务器断开：交给安装流程回到平常连接，不关窗
         self._cloud_halted = snapshot
 
         def close() -> None:
@@ -947,7 +955,8 @@ class TomoBridge(QObject):
             current = session.snapshot() if session is not None else None
             if getattr(current, "state", None) is not State.HALTED:
                 return   # 这期间又连上 / 人点了连接：不关
-            if self._auto_installing == getattr(host, "host", ""):
+            if self._auto_installing == getattr(host, "host", "") and \
+                    getattr(current, "halt", None) is not Outcome.REMOTE_ENDED:
                 halt = getattr(current, "halt", None)
                 self._end_auto_install(host, str(getattr(halt, "value", "") or "halted"))
             self._cloud_halted = current
