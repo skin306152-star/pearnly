@@ -212,6 +212,18 @@ class R2_5ReplayTests(_Conversation):
         self.pin = {"status": "needed", "id": "", "label": "", "options": []}
         self.assertEqual(self.prepare(base.doc(date="2026-06-15"))["hold"], conversation.LEDGER_NEEDED)
 
+    def test_an_operator_hand_in_outside_the_chat_writes_the_tasks_set_without_asking_between_the_two(self):
+        # 12-01 变基（A1+B 代录交单只标排队 + 主档认领并列问一次）：代录交单在代录请求里、不在对话工具里，按任务认会话；
+        # 同期 T.8 / T.9 并列也不问「选账套」，写进任务会话那本；任务会话解析不出 → 停在「本对话账套未定」
+        frappe.local.pearnly_assistant = None
+        self.masters(self.t8)
+        with conversation.for_task("TK1"):
+            result = self.prepare(base.doc(date="2026-06-15"))
+            self.assertNotIn("hold", result, result)
+            self.assertEqual(result["book"]["key"], self.t8)
+            self.pin = None  # 任务挂的就是这家、却解析不出本对话账套（`pinned` 对接 Express 的公司回「未定」）
+            self.assertEqual(self.prepare(base.doc(date="2026-06-15"))["hold"], conversation.LEDGER_NEEDED)
+
     def test_the_stock_entry_and_the_search_use_it_too(self):
         _utils(self)
         from pearnly_erp_portal.express import precheck, stock_entry
@@ -427,11 +439,15 @@ class PlanGateTests(base.PushModule):
                 conversation.wanted({"name": COMPANY["name"]})) or ({"hold": E.READING, "book": {}}, None, None)):
             self.push.send("Purchase Document", "PUR-1", operator={"id": "b1", "task": "TK1"})
             self.assertEqual(seen, ["K-1"])  # 按本对话账套准备，没停在选账套
-            self.pin = None
+            self.pin = {"status": "needed", "key": "", "label": "", "options": []}  # 挂的是这家、账套未定
+            fake.STATE.db.table("Purchase Document")["PUR-1"].update(ledger_state=E.QUEUED, ledger_reason="")
+            self.push.send("Purchase Document", "PUR-1", operator={"id": "b1", "task": "TK1"})
+            self.assertEqual(seen, ["K-1", ""])  # 交给 `target.pick` 的是「未定」→ ledger_needed（R2_5 那组钉住）
+            self.pin = None  # 任务的会话挂的不是这家
             fake.STATE.db.table("Purchase Document")["PUR-1"].update(ledger_state=E.QUEUED, ledger_reason="")
             out = self.push.send("Purchase Document", "PUR-1", operator={"id": "b1", "task": "TK1"})
         self.assertEqual((out["status"], out["reason"]), ("held", conversation.LEDGER_NEEDED))
-        self.assertEqual(seen, ["K-1"])  # 拿不到本对话账套：不准备
+        self.assertEqual(seen, ["K-1", ""])  # 硬拦：不准备
 
     def test_the_operator_submits_the_intake_record_inside_the_hand_in_scope(self):
         source = (base.ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py").read_text(encoding="utf-8")
