@@ -27,7 +27,6 @@ erp.desk.pearnly-inventory.action.Edit
 erp.desk.pearnly-inventory.action.preview
 erp.desk.pearnly-inventory.action.stock.opening.title
 erp.desk.pearnly-inventory.action.submit
-erp.desk.pearnly-products.action.product.action.import
 erp.desk.pearnly-purchase.action.Amend
 erp.desk.pearnly-purchase.action.New
 erp.desk.pearnly-purchase.action.Submit

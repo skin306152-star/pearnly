@@ -2438,3 +2438,9 @@ Edit Product	编辑物料	แก้ไขสินค้า	商品を編集	guid
 Edit Category	编辑分类	แก้ไขหมวดหมู่	カテゴリを編集	guide.products.category_edit
 Listed products	列出了物料	แสดงรายการสินค้า	商品一覧を表示
 Looking up products	正在查询物料	กำลังค้นหาสินค้า	商品を照会しています
+Excel file	Excel 文件	ไฟล์ Excel	Excel ファイル	guide.step.products.file
+Unit number type	号码种类	ประเภทหมายเลข	番号の種類	guide.step.products.kind
+Rows	行数	จำนวนแถว	行数	guide.products.rows
+Choose one file	请选择一个文件	เลือกไฟล์เดียว	ファイルを1つ選択してください	guide.refused.products_one_file
+Skipped {0} row(s)	已跳过 {0} 行	ข้าม {0} แถว	{0}行をスキップしました	guide.products.skipped
+Already tracked by unit	已按台管理	ติดตามรายชิ้นอยู่แล้ว	個体管理済み	guide.products.already_tracked

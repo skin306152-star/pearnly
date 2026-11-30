@@ -30,6 +30,9 @@ import frappe
 from frappe import _
 
 NEW, EDIT, GROUP_NEW, GROUP_EDIT = "new", "edit", "category_new", "category_edit"
+IMPORT, SERIALS = "import", "serial_import"   # 物料页「Excel 导入」；按台期初登记（Excel 逐台导入后开按台）
+ONE_FILE = "products_one_file"                # 一次交一份表（同网页上传框）
+SHOWN_ERRORS = 5                              # 结果卡上列几行导入错（网页弹窗列全部，结果卡一行写不下）
 ACTIVE, INACTIVE = "active", "inactive"
 # 现在就是停用的那一项另用一个码：选它 = 不改，不画允许卡（允许卡只在真要停用时出，`cc_guide` 的 consent 只认 INACTIVE）
 STILL_INACTIVE = "still_inactive"
@@ -117,6 +120,13 @@ def _locked(product) -> bool:
 def _now(ctx) -> dict:
     if _answer(ctx, "action") != EDIT or not _answer(ctx, "product"):
         return {}
+    return _now_any(ctx)
+
+
+def _now_any(ctx) -> dict:
+    """选了的那一件物料的现值（编辑、按台期初登记都用）。"""
+    if not _answer(ctx, "product"):
+        return {}
     with _acting(ctx.get("company")):
         return _current(ctx, _answer(ctx, "product")) or {}
 
@@ -141,7 +151,13 @@ def _choices(rows, codes):
 
 def action_options(ctx, txt="", start=0, page_length=20, codes=None):
     rows = [{"code": NEW, "name": _("product.action.new")}, {"code": EDIT, "name": _("guide.products.edit")},
-            {"code": GROUP_NEW, "name": _("New Category")}, {"code": GROUP_EDIT, "name": _("guide.products.category_edit")}]
+            {"code": GROUP_NEW, "name": _("New Category")}, {"code": GROUP_EDIT, "name": _("guide.products.category_edit")},
+            {"code": IMPORT, "name": _("product.action.import")}]
+    from pearnly_erp_portal.masters import company as companies
+
+    # 按台期初登记只在按台管理的公司出（同物料弹窗的按台那几格，`p.unit_tracking()` / `companies.unit_tracking` 同一口径）
+    if companies.unit_tracking(str(ctx.get("company") or "")):
+        rows.append({"code": SERIALS, "name": _("serial.opening")})
     return _choices(rows, codes)
 
 
@@ -354,6 +370,19 @@ def review(ctx, draft) -> dict:
         elif action == NEW and not given.get("product_name"):
             problem, text = "name", _(NAME_REQUIRED)
             lines.append(_line("product_name", "product.field.name", "", "fields"))   # 点「改」回各格那一步
+    elif action in (IMPORT, SERIALS):
+        product = None
+        if action == SERIALS:
+            with _acting(ctx.get("company")):
+                product = _current(ctx, values.get("product"))
+            lines.append(_line("product", "guide.step.products.product", (product or {}).get("product_name") or "", "product"))
+        with _acting(ctx.get("company")):
+            problem, text = _review_import(ctx, values, lines)
+        if action == SERIALS and not product:
+            problem, text = "not_found", _("Not permitted")
+        elif action == SERIALS and int(product.get("track_serial") or 0):
+            # 已按台管理：网页只在开按台时出这个登记（`toggle_serial`），再交一份表不会登记任何一台
+            problem, text = "tracked", _("guide.products.already_tracked")
     else:
         group = _group(values.get("group")) if action == GROUP_EDIT else None
         if action == GROUP_EDIT:
@@ -383,11 +412,15 @@ def confirm(ctx, values, draft, consent) -> dict:
         with _acting(ctx.get("company")):
             if action in (GROUP_NEW, GROUP_EDIT):
                 return _confirm_group(values)
+            if action == IMPORT:
+                return _confirm_import(ctx, values)
+            if action == SERIALS:
+                return _confirm_serials(ctx, values)
             return _confirm_product(ctx, values)
     except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
         frappe.db.rollback()
         frappe.clear_messages()
-        return {"returned": {_refused_step(action, error): {"reason": "product_refused", "text": str(error)[:300]}}}
+        return {"returned": {_refused_step(action, error): {"reason": "product_refused", "text": _plain(error)}}}
 
 
 def _confirm_product(ctx, values) -> dict:
@@ -422,10 +455,21 @@ def _confirm_group(values) -> dict:
     return {"status": "entered", "category": done["name"], "label": str(done.get("category_name") or "")[:80]}
 
 
+def _plain(error) -> str:
+    """网页函数拒绝的原因 → 卡上一行纯文字：网页弹窗按 HTML 显示（按台开不了时逐仓用 <br> 分行、仓名转义），这里换成「 · 」、还原转义。"""
+    import html
+    import re
+
+    text = re.sub(r"<br\s*/?>", " · ", str(error), flags=re.IGNORECASE)
+    return html.unescape(re.sub(r"<[^>]+>", "", text))[:300]
+
+
 def _refused_step(action, error) -> str:
     """网页函数拒了退回哪一步：权限 / 找不到 → 要改的那一件（修改）；分类卡 → 名称；其余 → 各格。"""
-    if action == EDIT and isinstance(error, (frappe.PermissionError, frappe.DoesNotExistError)):
+    if action in (EDIT, SERIALS) and isinstance(error, (frappe.PermissionError, frappe.DoesNotExistError)):
         return "product"
+    if action in (IMPORT, SERIALS):
+        return "file"
     if action == GROUP_EDIT and isinstance(error, (frappe.PermissionError, frappe.DoesNotExistError)):
         return "group"
     if action in (GROUP_NEW, GROUP_EDIT):
@@ -433,6 +477,110 @@ def _refused_step(action, error) -> str:
     if str(error) in (_("Category not found"),):
         return "category"
     return _fields_step(action)
+
+
+
+# ── 导入（物料页「Excel 导入」与按台期初登记同一套） ────────────────────────────
+
+
+@contextlib.contextmanager
+def _conversation(ctx):
+    """读对话里的文件时带上这段对话（`assistant.files` 按它认本人本对话的文件），出来还原（同四单附件）。"""
+    before = getattr(frappe.local, "pearnly_assistant", None)
+    frappe.local.pearnly_assistant = {**(before or {}), "session_id": str(ctx.get("session") or "")}
+    try:
+        yield
+    finally:
+        frappe.local.pearnly_assistant = before
+
+
+def _file_of(ctx, values) -> tuple:
+    """对话里交的那份表 → (文件名, 字节)（`assistant.files.attachment`：只认本人本对话的）。"""
+    from pearnly_core.assistant import files as chat_files
+
+    with _conversation(ctx):
+        return chat_files.attachment(list(values.get("file") or ())[0])
+
+
+def file_check(ctx, value) -> str:
+    """一次一份（同网页上传框 `allow_multiple: false`）。"""
+    return ONE_FILE if len(value or ()) != 1 else ""
+
+
+def kind_options(ctx, txt="", start=0, page_length=20, codes=None):
+    """号码种类（同物料弹窗按台那一格：车 / 其他）。"""
+    rows = [{"code": "vehicle", "name": _("serial.kind.vehicle")}, {"code": "device", "name": _("serial.kind.device")}]
+    return _choices(rows, codes)
+
+
+def kind_default(ctx):
+    from pearnly_erp_portal.masters import company as companies
+
+    product = _now_any(ctx)
+    kind = product.get("serial_kind") or companies.company_type(str(ctx.get("company") or "")) or ""
+    kind = kind if kind in ("vehicle", "device") else "vehicle"
+    return {"value": kind, "value_label": _(f"serial.kind.{kind}"), "source": "current"}
+
+
+def _parsed_products(content) -> tuple:
+    """物料页导入同一个解析（`workbook.parse_workbook`，表头四语都认）：回 (行, 行错)；表读不了抛网页同一句。"""
+    from pearnly_erp_portal.products import workbook
+
+    service = _service()
+    try:
+        return workbook.parse_workbook(content, workbook.header_aliases(service._label_texts()))
+    except ValueError as exc:
+        frappe.throw(_(service.IMPORT_ERRORS.get(str(exc), service.IMPORT_BAD_FILE)))
+
+
+def _review_import(ctx, values, lines) -> tuple:
+    name, content = _file_of(ctx, values)
+    if values["action"] == SERIALS:
+        lines.append(_line("kind", "guide.step.products.kind", _(f"serial.kind.{values.get('kind')}"), "kind"))
+    lines.append(_line("file", "guide.step.products.file", name, "file"))
+    try:
+        if values["action"] == IMPORT:
+            rows, errors = _parsed_products(content)
+            lines.append(_line("rows", "guide.products.rows", str(len(rows) + len(errors)), "file"))
+        else:
+            from pearnly_erp_portal.inventory import serials
+
+            lines.append(_line("rows", "guide.products.rows", str(len(serials.parse_workbook(content))), "file"))
+    except frappe.ValidationError as error:
+        frappe.clear_messages()
+        return "file", str(error)[:300]
+    return "", ""
+
+
+def _confirm_import(ctx, values) -> dict:
+    """物料导入：转调物料页同一个 `import_products`（逐行建、逐行报错、不整批回滚）；结果卡写导入数与跳过的行。"""
+    _name, content = _file_of(ctx, values)
+    done = _service().import_products(content)
+    created, failed = int(done.get("created") or 0), int(done.get("failed") or 0)
+    out = {"status": "entered" if created else "failed", "label": _("product.notice.imported").format(created),
+           "created": created, "failed": failed}
+    if failed:
+        rows = [f"{row.get('row')}: {row.get('error')}" for row in (done.get("errors") or ())[:SHOWN_ERRORS]]
+        # 结果卡是一行：「已跳过 N 行」再接前几行原因（网页弹窗那句「明细见上方」是弹窗排法，这里不沿用）
+        out["reason_text"] = " · ".join([_("guide.products.skipped").format(failed), *rows])
+    return out
+
+
+def _confirm_serials(ctx, values) -> dict:
+    """按台期初登记：转调网页同一个 `serials.parse_workbook` + `turn_on`（同 `api_turn_on_from_file`：每个仓登记的台数等于账面数
+    才在同一事务里开按台，差多少由它说）。"""
+    from pearnly_erp_portal.access import guard
+    from pearnly_erp_portal.inventory import serials
+
+    guard.require("products.manage")
+    product = _current(ctx, values.get("product"))
+    if not product:
+        return {"returned": {"product": {"reason": "not offered"}}}
+    _name, content = _file_of(ctx, values)
+    done = serials.turn_on(product["name"], serials.parse_workbook(content), values.get("kind"))
+    frappe.db.commit()
+    return {"status": "entered", "product": product["name"],
+            "label": f"{product.get('product_name') or ''} · {_('serial.track')} · {int(done.get('registered') or 0)}"}
 
 
 # ── 行内新建物料（采购 / 销售引导复用，接缝约定修订 1） ──────────────────────────

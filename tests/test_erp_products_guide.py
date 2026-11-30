@@ -128,7 +128,9 @@ def _acting(company, user=None):
         STATE["acting"].pop()
 
 
-_module("pearnly_erp_portal.masters.company", acting=_acting, allowed_companies=lambda user=None: list(STATE["allowed"]))
+_module("pearnly_erp_portal.masters.company", acting=_acting, allowed_companies=lambda user=None: list(STATE["allowed"]),
+        unit_tracking=lambda company: company in STATE.get("unit_companies", ()),
+        company_type=lambda company: "vehicle" if company in STATE.get("unit_companies", ()) else "")
 _module("pearnly_erp_portal.masters.access", OWNER="express_company",
         usable=lambda owner, company: not owner or not company or owner == company)
 _module("pearnly_erp_portal.masters.cc_tools", filed=lambda: STATE["acting"][-1] if STATE["acting"] else "")
@@ -220,6 +222,44 @@ def _cat_update(name, *, category_name=None, is_active=None):
 _module("pearnly_erp_portal.products.categories", create=_cat_create, update=_cat_update,
         spec=lambda label, attribute: " · ".join(part for part in (label, attribute) if part))
 
+FILES = {"F1": ("items.xlsx", b"XLSX"), "F2": ("units.xlsx", b"UNITS")}
+
+
+def _attachment(file_id):
+    if STATE["session_seen"] is not None:
+        STATE["session_seen"].append(frappe.local.pearnly_assistant.get("session_id"))
+    return FILES[file_id]
+
+
+_module("pearnly_core.assistant.files", attachment=_attachment)
+
+
+def _parse_products(data, aliases):
+    if STATE.get("bad_file"):
+        raise ValueError("not_a_workbook")
+    return [{"product_name": "A"}, {"product_name": "B"}], [{"row": 4, "error": "name_required"}]
+
+
+def _import_products(data):
+    _require("products.manage")
+    STATE["imported"].append(data)
+    return {"created": 2, "failed": 1, "errors": [{"row": 4, "error": "A product needs a name"}]}
+
+
+_module("pearnly_erp_portal.products.workbook", parse_workbook=_parse_products, header_aliases=lambda labels: labels)
+sys.modules["pearnly_erp_portal.products.service"].__dict__.update(
+    _label_texts=lambda: {}, IMPORT_BAD_FILE="That file could not be read; please use the template",
+    IMPORT_ERRORS={"not_a_workbook": "That file is not an Excel workbook"}, import_products=_import_products)
+
+
+def _turn_on(product, units, kind=None):
+    STATE["writes"].append(("serials", product, len(units), kind, list(STATE["acting"])))
+    return {"name": product, "track_serial": 1, "registered": len(units)}
+
+
+_module("pearnly_erp_portal.inventory.serials", parse_workbook=lambda data: [{"serial_no": "V1"}, {"serial_no": "V2"}],
+        turn_on=_turn_on)
+
 from pearnly_core.assistant.guide import registry, run  # noqa: E402
 from pearnly_erp_portal.products import cc_guide, cc_tools, guide  # noqa: E402
 
@@ -247,7 +287,7 @@ class Base(unittest.TestCase):
     def setUp(self):
         STATE.clear()
         STATE.update(caps={"products.view", "products.manage"}, allowed={"CO-1", "CO-2"}, acting=[], listed=[], writes=[],
-                     rollbacks=[],
+                     rollbacks=[], imported=[], session_seen=[],
                      categories={"CAT-1": {"name": "CAT-1", "category_name": "Tyres", "is_active": 1},
                                  "CAT-2": {"name": "CAT-2", "category_name": "Old stuff", "is_active": 0}},
                      products={row["name"]: row for row in [
@@ -263,6 +303,10 @@ class Base(unittest.TestCase):
                     "stopped_at": None}
         run._insert, run._locked, run._save, run._open_runs, run._conversation, run._announce = (
             self.insert, self.locked, self.save, self.open_runs, lambda session_id: dict(self.now), lambda doc: None)
+        saved = run._commit_files
+        run._commit_files = lambda session_id, by_step: next(
+            (key for key, ids in by_step.items() if any(i not in FILES for i in ids)), "")
+        self.addCleanup(lambda: setattr(run, "_commit_files", saved))
 
     def tick(self):
         self.clock[0] += 1
@@ -512,6 +556,69 @@ class Isolation(Base):
         STATE["caps"].discard("products.manage")
         back = guide.confirm({"company": "CO-1", "answers": values}, values, "", "confirm")
         self.assertEqual(back["returned"]["fields"]["text"], "Not permitted")
+
+
+class Import(Base):
+    def test_import_reads_the_conversation_file_reviews_the_row_count_and_calls_the_page_import(self):
+        name, found = self.walk({"action": "import"})
+        self.assertEqual(list(self.questions(found)), ["file"])
+        found = run.answer(name, {"file": ["F1"]})
+        self.assertEqual(found["status"], "reviewing")
+        lines = self.lines(found)
+        self.assertEqual((lines["file"], lines["rows"]), ("items.xlsx", "3"))
+        self.assertEqual(STATE["writes"], [])                        # 复核前不写
+        done = run.confirm(name, found["version"])
+        self.assertEqual(STATE["imported"], [b"XLSX"])                # 网页同一个 import_products，同一份字节
+        self.assertEqual(set(STATE["session_seen"]), {SESSION})       # 只按本对话取文件
+        self.assertEqual(done["result"]["docnum"], "product.notice.imported")
+        self.assertEqual(done["result"]["reason_text"], "guide.products.skipped · 4: A product needs a name")
+
+    def test_an_unreadable_file_stops_the_review_with_the_page_sentence(self):
+        STATE["bad_file"] = True
+        name, found = self.walk({"action": "import"}, {"file": ["F1"]})
+        self.assertEqual((found["review"]["ready"], found["review"]["problem_text"]),
+                         (False, "That file is not an Excel workbook"))
+
+    def test_one_file_at_a_time(self):
+        name = run.start(SESSION, "products")["run"]
+        run.answer(name, {"action": "import"})
+        self.assertEqual(_codes(run.answer(name, {"file": ["F1", "F2"]})), {"file": "products_one_file"})
+
+    def test_unit_registration_is_only_for_unit_tracking_companies(self):
+        codes = [row["code"] for row in guide.action_options({"company": "CO-1", "answers": {}})["options"]]
+        self.assertNotIn("serial_import", codes)
+        STATE["unit_companies"] = {"CO-1"}
+        codes = [row["code"] for row in guide.action_options({"company": "CO-1", "answers": {}})["options"]]
+        self.assertIn("serial_import", codes)
+
+    def test_unit_registration_turns_tracking_on_with_the_file_units(self):
+        STATE["unit_companies"] = {"CO-1"}
+        name, found = self.walk({"action": "serial_import"}, {"product": "P-1"})
+        asked = self.questions(found)
+        self.assertEqual((list(asked), asked["kind"]["preselected"]), (["kind", "file"], "vehicle"))
+        found = run.answer(name, {"kind": "device", "file": ["F1"]})
+        self.assertEqual(self.lines(found)["rows"], "2")
+        done = run.confirm(name, found["version"])
+        self.assertEqual(STATE["writes"], [("serials", "P-1", 2, "device", ["CO-1"])])   # 在本对话公司下认仓
+        self.assertIn("serial.track · 2", done["result"]["docnum"])
+
+
+class ImportRefusals(Base):
+    def test_a_unit_shortfall_comes_back_as_plain_text(self):
+        STATE["unit_companies"] = {"CO-1"}
+        name, found = self.walk({"action": "serial_import"}, {"product": "P-1"}, {"kind": "vehicle", "file": ["F2"]})
+        serials = sys.modules["pearnly_erp_portal.inventory.serials"]
+        before = serials.turn_on
+        serials.turn_on = lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("Main &amp; Co · CO-1: 2 / 3<br>Store B: 0 / 1"))
+        self.addCleanup(setattr, serials, "turn_on", before)
+        back = run.confirm(name, found["version"])
+        self.assertEqual(back["card"]["returned"]["file"]["text"], "Main & Co · CO-1: 2 / 3 · Store B: 0 / 1")
+
+    def test_a_product_already_tracked_by_unit_stops_at_the_review(self):
+        STATE["unit_companies"] = {"CO-1"}
+        STATE["products"]["P-1"]["track_serial"] = 1
+        name, found = self.walk({"action": "serial_import"}, {"product": "P-1"}, {"kind": "vehicle", "file": ["F2"]})
+        self.assertEqual((found["review"]["ready"], found["review"]["problem_text"]), (False, "guide.products.already_tracked"))
 
 
 class TypedToolAndInline(Base):

@@ -115,6 +115,7 @@ Already exists,Already exists
 Already received,Already received
 Already recorded:,Already recorded:
 Already recorded; skipped,Already recorded; skipped
+Already tracked by unit,Already tracked by unit
 Already used by {0} (code {1}),Already used by {0} (code {1})
 Amend,Amend
 Amended,Amended
@@ -309,6 +310,7 @@ Choose before writing to Express,Choose before writing to Express
 Choose file,Choose file
 Choose invoices,Choose invoices
 Choose one collection method,Choose one collection method
+Choose one file,Choose one file
 Choose purchase or sales first,Choose purchase or sales first
 Choose purchase or sales for this invoice and submit again,Choose purchase or sales for this invoice and submit again
 Choose the MR.ERP collection menu,Choose the MR.ERP collection menu
@@ -1496,6 +1498,7 @@ Show disabled,Show disabled
 Show on card,Show on card
 Show only,Show only
 Show zero stock,Show zero stock
+Skipped {0} row(s),Skipped {0} row(s)
 Skipped {0} row(s); the first ones are listed above,Skipped {0} row(s); the first ones are listed above
 Sold,Sold
 Sold At,Sold At
@@ -2698,8 +2701,12 @@ guide.option.pending.handle,Handle
 guide.option.work.done,Mark complete or incomplete
 guide.option.work.move,Move card
 guide.option.work.update,Edit card
+guide.products.already_tracked,Already tracked by unit
 guide.products.category_edit,Edit Category
 guide.products.edit,Edit Product
+guide.products.rows,Rows
+guide.products.skipped,Skipped {0} row(s)
+guide.refused.products_one_file,Choose one file
 guide.refused.stock_day_period,Not in the selected month
 guide.refused.stock_files_limit,Too many items
 guide.refused.stock_units_mismatch,The number of units does not match the quantity
@@ -2778,8 +2785,10 @@ guide.step.products.action,Action
 guide.step.products.category,Category
 guide.step.products.changes,Product Details
 guide.step.products.fields,Product Details
+guide.step.products.file,Excel file
 guide.step.products.group,Category
 guide.step.products.group_name,Category Name
+guide.step.products.kind,Unit number type
 guide.step.products.product,Product
 guide.step.products.status,Status
 guide.step.stock_adjust.book,Account Set

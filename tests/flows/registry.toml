@@ -3521,3 +3521,17 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/products/cc_guide.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/products/guide.py",
 ]
+
+[[flow]]
+id = "erp.cc.guide.products-import"
+title = "ERP 版 CC 物料导入（直写）真页面：对话里交 Excel 导入物料、按台期初登记；行数与网页导入同一份文件一致、按台记录读回"
+module = "scripts/flows/erp_cc_guide_products_import.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/products/cc_guide.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/products/guide.py",
+]

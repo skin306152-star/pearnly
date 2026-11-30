@@ -115,6 +115,7 @@ Already exists,已存在
 Already received,该文件已接收
 Already recorded:,已记录：
 Already recorded; skipped,已录入，已跳过
+Already tracked by unit,已按台管理
 Already used by {0} (code {1}),已被「{0}」使用（编码 {1}）
 Amend,修订
 Amended,已修订
@@ -309,6 +310,7 @@ Choose before writing to Express,写入 Express 前需要选择
 Choose file,选择文件
 Choose invoices,选择发票
 Choose one collection method,只选一种收款方式
+Choose one file,请选择一个文件
 Choose purchase or sales first,请先选择采购或销售
 Choose purchase or sales for this invoice and submit again,请选择此发票为进项或销项后重新提交
 Choose the MR.ERP collection menu,选择 MR.ERP 收款菜单
@@ -1496,6 +1498,7 @@ Show disabled,显示已停用
 Show on card,显示在卡片正面
 Show only,仅显示
 Show zero stock,显示零库存
+Skipped {0} row(s),已跳过 {0} 行
 Skipped {0} row(s); the first ones are listed above,已跳过 {0} 行，部分明细见上方
 Sold,已售
 Sold At,销售时间
@@ -2698,8 +2701,12 @@ guide.option.pending.handle,处理
 guide.option.work.done,标记完成或未完成
 guide.option.work.move,移动卡片
 guide.option.work.update,编辑卡片
+guide.products.already_tracked,已按台管理
 guide.products.category_edit,编辑分类
 guide.products.edit,编辑物料
+guide.products.rows,行数
+guide.products.skipped,已跳过 {0} 行
+guide.refused.products_one_file,请选择一个文件
 guide.refused.stock_day_period,不在所选月份
 guide.refused.stock_files_limit,项目过多
 guide.refused.stock_units_mismatch,台数与数量不符
@@ -2778,8 +2785,10 @@ guide.step.products.action,操作
 guide.step.products.category,分类
 guide.step.products.changes,物料资料
 guide.step.products.fields,物料资料
+guide.step.products.file,Excel 文件
 guide.step.products.group,分类
 guide.step.products.group_name,分类名称
+guide.step.products.kind,号码种类
 guide.step.products.product,物料
 guide.step.products.status,状态
 guide.step.stock_adjust.book,账套

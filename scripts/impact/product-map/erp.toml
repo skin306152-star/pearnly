@@ -1312,7 +1312,8 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-products:product.action.import"
 where = "pearnly-products 页头「product.action.import」"
-tests = ["flow:erp.products.import"]
+cc = ["erp_stock_guide"]
+tests = ["flow:erp.products.import", "flow:erp.cc.guide.products-import"]
 
 [[row]]
 id = "erp.desk.pearnly-products.action.product.action.new"

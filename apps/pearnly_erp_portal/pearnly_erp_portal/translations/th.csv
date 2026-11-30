@@ -115,6 +115,7 @@ Already exists,มีอยู่แล้ว
 Already received,ได้รับไฟล์นี้แล้ว
 Already recorded:,บันทึกไว้แล้ว:
 Already recorded; skipped,บันทึกไว้แล้ว ข้ามรายการนี้
+Already tracked by unit,ติดตามรายชิ้นอยู่แล้ว
 Already used by {0} (code {1}),ถูกใช้กับ {0} (รหัส {1}) แล้ว
 Amend,แก้ไข
 Amended,แก้ไขแล้ว
@@ -309,6 +310,7 @@ Choose before writing to Express,ต้องเลือกก่อนบั�
 Choose file,เลือกไฟล์
 Choose invoices,เลือกใบแจ้งหนี้
 Choose one collection method,เลือกวิธีรับชำระเพียงวิธีเดียว
+Choose one file,เลือกไฟล์เดียว
 Choose purchase or sales first,กรุณาเลือก ซื้อ หรือ ขาย ก่อน
 Choose purchase or sales for this invoice and submit again,กรุณาเลือกว่าเอกสารนี้เป็นรายการซื้อหรือรายการขาย แล้วส่งใหม่
 Choose the MR.ERP collection menu,เลือกเมนูรับชำระ MR.ERP
@@ -1496,6 +1498,7 @@ Show disabled,แสดงที่ปิดใช้งาน
 Show on card,แสดงบนการ์ด
 Show only,แสดงเฉพาะ
 Show zero stock,แสดงของที่ไม่มีสต็อก
+Skipped {0} row(s),ข้าม {0} แถว
 Skipped {0} row(s); the first ones are listed above,ข้าม {0} แถว รายการแรกแสดงด้านบน
 Sold,ขายแล้ว
 Sold At,เวลาขาย
@@ -2698,8 +2701,12 @@ guide.option.pending.handle,ดำเนินการ
 guide.option.work.done,ทำเครื่องหมายเสร็จหรือยังไม่เสร็จ
 guide.option.work.move,ย้ายการ์ด
 guide.option.work.update,แก้ไขการ์ด
+guide.products.already_tracked,ติดตามรายชิ้นอยู่แล้ว
 guide.products.category_edit,แก้ไขหมวดหมู่
 guide.products.edit,แก้ไขสินค้า
+guide.products.rows,จำนวนแถว
+guide.products.skipped,ข้าม {0} แถว
+guide.refused.products_one_file,เลือกไฟล์เดียว
 guide.refused.stock_day_period,ไม่อยู่ในเดือนที่เลือก
 guide.refused.stock_files_limit,รายการมากเกินไป
 guide.refused.stock_units_mismatch,จำนวนรายชิ้นไม่ตรงกับจำนวน
@@ -2778,8 +2785,10 @@ guide.step.products.action,การดำเนินการ
 guide.step.products.category,หมวดหมู่
 guide.step.products.changes,ข้อมูลสินค้า
 guide.step.products.fields,ข้อมูลสินค้า
+guide.step.products.file,ไฟล์ Excel
 guide.step.products.group,หมวดหมู่
 guide.step.products.group_name,ชื่อหมวดหมู่
+guide.step.products.kind,ประเภทหมายเลข
 guide.step.products.product,สินค้า
 guide.step.products.status,สถานะ
 guide.step.stock_adjust.book,ชุดบัญชี

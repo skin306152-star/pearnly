@@ -554,7 +554,7 @@ desktop_version: 1.12.21
 | 26 | 供应商：新建、编辑、停用启用（ERP 主档） | —（Cowork 不养主档（账本主档只读回读）） | —（Cowork 不养主档（账本主档只读回读）） | ✅ | —（只做直写） |
 | 27 | 客户：新建、编辑、停用启用（ERP 主档） | —（Cowork 不养主档（账本主档只读回读）） | —（Cowork 不养主档（账本主档只读回读）） | ✅ | —（只做直写） |
 | 28 | 收银查询：当前班次、班次汇总、班次记录导出、收银记录（只读） | —（Cowork 没有收银台（收银日汇总是另一项 pos_day）） | —（Cowork 没有收银台） | ✅ | —（只做直写） |
-| 29 | 物料：新建、编辑、停用启用、分类（ERP 主档） | —（Cowork 不养主档（账本主档只读回读）） | —（Cowork 不养主档（账本主档只读回读）） | ✅ | —（只做直写） |
+| 29 | 物料：新建、编辑、停用启用、分类、Excel 导入、按台期初登记（ERP 主档） | —（Cowork 不养主档（账本主档只读回读）） | —（Cowork 不养主档（账本主档只读回读）） | ✅ | —（只做直写） |
 
 范围内共 **99 格**：✅ 43、◐ 11、○ 7、✗ 4、等 MR.ERP 5、等云端 28、等公司接入 1。
 
@@ -662,5 +662,5 @@ desktop_version: 1.12.21
 | supplier | ERP 直写 | ✅ | 只有服务端 | ERP 声明 supplier（form 源：新建 / 编辑 → 税号、分支机构类型 → 名称与其余各格，照供应商页弹窗字段；新建填了税号推荐税务局登记（网页「查询」同一个 masters.rd.lookup）；编辑推荐现值、只交答了的字段；改成停用走允许卡；转调供应商页同一组 create_supplier / update_supplier，本对话公司下按主档公司口径；评估 docs/work/2026-11-30-cc-erp-parity-docs.md P1）；结果步骤 = 共用 guide.form_result；离线单测 test_erp_party_guide；页面流程 `erp.cc.guide.supplier` |
 | customer | ERP 直写 | ✅ | 只有服务端 | ERP 声明 customer（form 源：新建 / 编辑 → 类型、税号 → 名称与其余各格，照客户页弹窗字段；公司类型新建填了税号推荐税务局登记；编辑推荐现值、只交答了的字段；改成停用走允许卡；转调客户页同一组 create_customer / update_customer，本对话公司下按主档公司口径；评估 docs/work/2026-11-30-cc-erp-parity-docs.md P1）；结果步骤 = 共用 guide.form_result；离线单测 test_erp_party_guide；页面流程 `erp.cc.guide.customer` |
 | cashier | ERP 直写 | ✅ | 只有服务端 | ERP 声明 cashier（form 源，只读：当前班次 / 班次汇总回汇总事实，班次记录按日期筛出的班交交班记录页同一个 output.workbook 放进对话，收银记录用收银记录页同一组筛选计笔数；全部转调收银三页同一组 shifts / sales / output 服务函数，在本对话公司下执行；菜单同侧栏收银三页的判据；退款、作废、开关班、柜台收款不进 CC，主会话 11-30 ②；评估 docs/work/2026-11-30-cc-erp-parity-docs.md P4）；只读打字工具 erp_cashier；离线单测 test_erp_cashier_guide；页面流程 `erp.cc.guide.cashier` |
-| products | ERP 直写 | ✅ | 只有服务端 | ERP 声明 products（form 源：新建物料 / 编辑物料 / 新建分类 / 编辑分类 → 编辑时选那一件（物料页列表同一查询）→ 各格一组子题（照物料页弹窗字段；Express 同步来的只读格不出、状态只给现在那个）、分类 → 状态（改成停用走允许卡）；转调物料页同一组 create_product / update_product / set_active 与分类小弹窗 categories.create / update，本对话公司下按主档公司口径；评估 docs/work/2026-11-30-cc-erp-parity-stock.md 第 3 期）；打字 erp_products 只读、erp_stock_guide 开卡；结果步骤 = 共用 guide.form_result；离线单测 test_erp_products_guide；真页面建分类 → 带分类建物料 → 停用一件，物料页列表与入库单物料选择框读回与网页办的一样（实验栈电脑 / 手机两格）；页面流程 `erp.cc.guide.products` |
+| products | ERP 直写 | ✅ | 只有服务端 | ERP 声明 products（form 源：新建物料 / 编辑物料 / 新建分类 / 编辑分类 → 编辑时选那一件（物料页列表同一查询）→ 各格一组子题（照物料页弹窗字段；Express 同步来的只读格不出、状态只给现在那个）、分类 → 状态（改成停用走允许卡）；转调物料页同一组 create_product / update_product / set_active 与分类小弹窗 categories.create / update，本对话公司下按主档公司口径；评估 docs/work/2026-11-30-cc-erp-parity-stock.md 第 3 期）；打字 erp_products 只读、erp_stock_guide 开卡；结果步骤 = 共用 guide.form_result；离线单测 test_erp_products_guide；真页面建分类 → 带分类建物料 → 停用一件，物料页列表与入库单物料选择框读回与网页办的一样（实验栈电脑 / 手机两格）；导入（第 3 期末）：对话里交 Excel，物料导入转调物料页同一个 import_products、按台期初登记转调网页同一个 serials.parse_workbook + turn_on，同一份表走网页导入建成 / 跳过行数一致、按台记录读回（实验栈电脑 / 手机两格）；页面流程 `erp.cc.guide.products`、`erp.cc.guide.products-import` |
 <!-- cc-coverage:end -->

@@ -38,6 +38,7 @@ PAGES = form.HELP + (
     " const opts=()=>[...qn.querySelectorAll('[data-slot=\"cc-guide-option\"]')];"
     " if(key in WANT){ const w=WANT[key];"
     "  if(input==='questions') did=(await fillSubs(qn,w)).join(',');"
+    "  else if(input==='file'){ await until(()=>opts().length,40); for(const n of [].concat(w)){ const o=opts().find(x=>x.dataset.fileName===n); if(o&&!o.hasAttribute('data-checked')) o.click(); await sleep(200);} did='file:'+opts().filter(o=>o.hasAttribute('data-checked')).map(o=>o.dataset.fileName).join(','); }"
     "  else if(input==='choice') did=await pickIn(qn,w);"
     "  else { const inp=qn.querySelector('[data-slot=\"cc-guide-value\"]')||qn.querySelector('textarea,input'); if(inp) setVal(inp,String(w)); did='value'; } }"
     " else { const skip=c.querySelector('[data-slot=\"cc-askq-skip\"]');"

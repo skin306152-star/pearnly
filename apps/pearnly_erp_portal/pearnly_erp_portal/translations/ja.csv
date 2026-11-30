@@ -115,6 +115,7 @@ Already exists,すでに存在します
 Already received,このファイルは受け取り済みです
 Already recorded:,記録済み:
 Already recorded; skipped,登録済み・重複登録なし
+Already tracked by unit,個体管理済み
 Already used by {0} (code {1}),既に「{0}」(コード {1}) で使われています
 Amend,修正
 Amended,修正済み
@@ -309,6 +310,7 @@ Choose before writing to Express,Express に書き込む前に選択が必要で
 Choose file,ファイルを選択
 Choose invoices,請求書を選択
 Choose one collection method,入金方法を1つ選択してください
+Choose one file,ファイルを1つ選択してください
 Choose purchase or sales first,先に仕入か売上を選んでください
 Choose purchase or sales for this invoice and submit again,この伝票が仕入か売上かを選んで再送信してください
 Choose the MR.ERP collection menu,MR.ERP の入金メニューを選択してください
@@ -1496,6 +1498,7 @@ Show disabled,無効も表示
 Show on card,カードに表示
 Show only,表示のみ
 Show zero stock,在庫 0 も表示
+Skipped {0} row(s),{0}行をスキップしました
 Skipped {0} row(s); the first ones are listed above,{0}行をスキップしました（先頭のみ表示）
 Sold,販売済み
 Sold At,販売日時
@@ -2698,8 +2701,12 @@ guide.option.pending.handle,処理
 guide.option.work.done,完了・未完了を切り替え
 guide.option.work.move,カードを移動
 guide.option.work.update,カードを編集
+guide.products.already_tracked,個体管理済み
 guide.products.category_edit,カテゴリを編集
 guide.products.edit,商品を編集
+guide.products.rows,行数
+guide.products.skipped,{0}行をスキップしました
+guide.refused.products_one_file,ファイルを1つ選択してください
 guide.refused.stock_day_period,選択した月ではありません
 guide.refused.stock_files_limit,項目が多すぎます
 guide.refused.stock_units_mismatch,個体数が数量と一致しません
@@ -2778,8 +2785,10 @@ guide.step.products.action,操作
 guide.step.products.category,カテゴリ
 guide.step.products.changes,商品情報
 guide.step.products.fields,商品情報
+guide.step.products.file,Excel ファイル
 guide.step.products.group,カテゴリ
 guide.step.products.group_name,カテゴリ名
+guide.step.products.kind,番号の種類
 guide.step.products.product,商品
 guide.step.products.status,状態
 guide.step.stock_adjust.book,会計データ
