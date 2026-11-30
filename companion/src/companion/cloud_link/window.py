@@ -284,7 +284,8 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
             from ..gui_icon import pearnly_icon
             icon = pearnly_icon()
         self.setWindowIcon(icon)
-        self._black_background()
+        # 不改窗口底色：11-30 真机 1.12.28 探针加了黑底（setPalette + setAutoFillBackground）后 fixed / stretch 都全黑，
+        # 1.12.27 原窗口正常；疑为顶层窗口铺底色盖住了控件画面，先回到原样
         if params.smart_sizing:
             # 可拉大、可最大化；开出来先是一比一大小（按物理像素）
             self.setMinimumSize(*MIN_STRETCH)
@@ -300,7 +301,6 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
             self._host = (host_factory or ax_host.AxHost)(int(self.winId()), width, height, router=self.events)
         except ax_host.AxUnavailable as error:
             raise WindowUnavailable(str(error)) from None
-        self._layout()
         self._timer = _QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._retry_due)
@@ -391,15 +391,6 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
     def _pixels(self) -> tuple:
         """远程画面的物理像素：始终是远程桌面分辨率本身（一比一，不缩放：代录按坐标点，点击要准）。"""
         return max(1, int(self._params.width)), max(1, int(self._params.height))
-
-    def _black_background(self) -> None:
-        """客户区底色黑（控件盖不到的边：可拉伸时等比留下的边、逻辑尺寸取整多出的 1 个物理像素），不露白线。"""
-        from PySide6.QtGui import QColor, QPalette
-
-        palette = self.palette()
-        palette.setColor(QPalette.ColorRole.Window, QColor(0, 0, 0))
-        self.setPalette(palette)
-        self.setAutoFillBackground(True)
 
     def _client_pixels(self) -> tuple:
         ratio = float(self.devicePixelRatioF() or 1.0)
