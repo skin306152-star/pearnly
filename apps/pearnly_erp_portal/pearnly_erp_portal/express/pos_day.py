@@ -19,7 +19,7 @@ import frappe
 from pearnly_core.express_rules.contracts import pos as pos_contract
 
 from pearnly_erp_portal.cashier import vat as receipt_vat
-from pearnly_erp_portal.express import choices, contracts, stock_entry
+from pearnly_erp_portal.express import book_match, choices, contracts, stock_entry
 from pearnly_erp_portal.masters import company as companies
 
 DOCTYPE = "ERP POS Day Summary"
@@ -244,7 +244,7 @@ def document(name, ref) -> dict:
                                              "serial_kind"], as_dict=True) or {}
         product = product or {}
         if row.warehouse and row.warehouse not in warehouses:
-            warehouses[row.warehouse] = frappe.db.get_value("ERP Warehouse", row.warehouse, "express_code") or ""
+            warehouses[row.warehouse] = book_match.warehouse_code(row.warehouse, summary.day)
         code = product.get("express_code") or ""
         # 小票行可以是包装单位：同出入库单照行上单位交、带 ERP 的换算率，CC 按 Express 主档的包装单位写（验收 10-25）
         factor = stock_entry.base_unit(row.product, product, row.unit, strict=False)[1] if row.product else contracts.d(1)

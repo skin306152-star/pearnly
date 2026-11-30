@@ -101,6 +101,7 @@ def preview(payload):
 
 
 def _buyer(payload, company=None, started=None):
+    from pearnly_erp_portal.express import book_match
     from pearnly_erp_portal.masters.selection import match_party, unlinked_party
 
     key = payload.get("customer")
@@ -112,7 +113,10 @@ def _buyer(payload, company=None, started=None):
         branch_type = "branch" if branch and branch != "00000" else "hq"
         key = (match_party("customer", name, tax_id=tax, branch_type=branch_type, branch_no=branch, company=company,
                            ambiguous="none")
-               or unlinked_party("customer", tax, branch_type=branch_type, branch_no=branch))
+               or unlinked_party("customer", tax, branch_type=branch_type, branch_no=branch)
+               # ERP 里没有：按这张单写进的那本账套已读回的客户表认（同税号 + 分店唯一），认领或补建带 Express 码的档（11-30）
+               or book_match.party("customer", company, tax, branch if branch_type == "branch" else "00000",
+                                   payload.get("doc_date")))
     if not key:
         key = match_party("customer", name, company=company)
     if key:
@@ -218,8 +222,14 @@ def _post(payload, request_id, fingerprint, name, allow_duplicate=False):
     # 仓库按行（11-19，同 Express 原生 IV / HS 明细行选仓）：行上的仓为准；单头给的仓只作没写仓那几行的默认
     place = positions.header(payload.get("warehouse"), company=company)
     party_tax = _party_tax(customer, payload)
-    line_memory.fill([row for row in payload["lines"] if not row.get("item_type")], company=company, direction="sales",
-                     party_tax=party_tax, party_name=buyer_name)
+    open_rows, ledger = [row for row in payload["lines"] if not row.get("item_type")], None
+    if open_rows:
+        from pearnly_erp_portal.express import book_match
+
+        # ERP 认不出的行再按这张单写进的那本账套认（`express.book_match`，11-30）
+        ledger = book_match.matcher(company, book_match.book_for(company, payload.get("doc_date")))
+    line_memory.fill(open_rows, company=company, direction="sales", party_tax=party_tax, party_name=buyer_name,
+                     ledger=ledger)
     created = []
     # 认不到物料的出库行随单新建（同 LINE，评估 12 节 #2）；报价单不出库，只认不建
     create = contracts.should_post_stock(kind, contracts.SUBMITTED)

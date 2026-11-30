@@ -31,7 +31,7 @@ from pearnly_core.express_rules.push.choices import NEW, norm_name
 from pearnly_core.express_rules.push.common import FACTOR_PAYLOAD_VERSION, REMARKS_PAYLOAD_VERSION
 from pearnly_core.express_rules.targets import stock_groups
 
-from pearnly_erp_portal.express import choices, contracts, conversation, facts, target
+from pearnly_erp_portal.express import book_match, choices, contracts, conversation, facts, target
 
 DOCTYPE = "ERP Stock Entry"
 PAYLOAD_VERSION = 6
@@ -180,7 +180,7 @@ def document(name, ref, base=False) -> dict:
                 as_dict=True) or {}
         warehouse = line.warehouse or doc.warehouse
         if warehouse and warehouse not in warehouses:
-            warehouses[warehouse] = frappe.db.get_value("ERP Warehouse", warehouse, "express_code") or ""
+            warehouses[warehouse] = book_match.warehouse_code(warehouse, doc.posting_date)
         # 行上可以是包装单位（箱 = 12；验收 10-25：原来按 1 写进 Express）：照行上单位交，带上 ERP 的换算率，CC 按 Express 主档换
         stock_unit, factor = base_unit(line.product, product, line.unit)
         qty, unit, cost = contracts.d(line.qty), str(line.unit or "").strip() or stock_unit, contracts.d(line.unit_cost)
@@ -203,11 +203,11 @@ def document(name, ref, base=False) -> dict:
             item["manual_cost"] = cost
         lines.append(item)
     if doc.warehouse and doc.warehouse not in warehouses:
-        warehouses[doc.warehouse] = frappe.db.get_value("ERP Warehouse", doc.warehouse, "express_code") or ""
+        warehouses[doc.warehouse] = book_match.warehouse_code(doc.warehouse, doc.posting_date)
     if doctype == TRANSFER:
         for item in lines:
             item.pop("unit_cost", None)  # RL 不带价（原生 UNITPR / TRNVAL 全空）
-        warehouses[doc.to_warehouse] = frappe.db.get_value("ERP Warehouse", doc.to_warehouse, "express_code") or ""
+        warehouses[doc.to_warehouse] = book_match.warehouse_code(doc.to_warehouse, doc.posting_date)
     if adjust:
         lines = _net(lines)
     body = {"ref": ref, "direction": "stock", "doctype": doctype, "date": str(doc.posting_date),
@@ -251,7 +251,7 @@ def count_document(name, ref) -> dict:
         lines.append({"code": slot["code"], "name": slot["name"], "qty": _plain(slot["qty"]), "unit": slot["unit"],
                       "loccod": slot["loccod"], "product": slot["product"]})
     warehouse = count.get("warehouse")
-    loccod = (frappe.db.get_value("ERP Warehouse", warehouse, "express_code") or "") if warehouse else ""
+    loccod = book_match.warehouse_code(warehouse, entries[0].posting_date if entries else None)
     missing.update(contracts.unmapped({warehouse: loccod}))
     body = {"ref": ref, "direction": "stock", "doctype": COUNT,
             "date": str(entries[0].posting_date) if entries else frappe.utils.nowdate(), "number": name,

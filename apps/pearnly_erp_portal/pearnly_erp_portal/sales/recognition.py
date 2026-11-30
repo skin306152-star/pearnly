@@ -80,10 +80,13 @@ def recognise(attachments, document_name=None, billing_reference=None, progress=
               for doc, codes, used in documents[1:]]
     if prefill and company:
         # 每一行对哪件物料、出不出库（11-06 按行选物料与库存）：记忆 → 认出的物料，页面照预选显示、人可以改
+        from pearnly_erp_portal.express import book_match
         from pearnly_erp_portal.products import line_memory
 
+        # ERP 认不出的行再按这张单写进的那本账套已读回的主档认（`express.book_match`，11-30）
         line_memory.fill(result.get("lines"), company=company, direction="sales",
-                         party_tax=contracts.buyer_tax(result.get("buyer_tax_id")) or "", party_name=result.get("buyer_name"))
+                         party_tax=contracts.buyer_tax(result.get("buyer_tax_id")) or "", party_name=result.get("buyer_name"),
+                         ledger=book_match.matcher(company, book_match.book_for(company, result.get("doc_date"))))
     result = {**result, "customer": _customer(result, company), "source": contracts.SOURCE_OCR,
               "image_sha256": files.combined_hash(hashes), "review": issues, "ocr_model": model, "additional": extras}
     return {**result, **checks.marks(result)}

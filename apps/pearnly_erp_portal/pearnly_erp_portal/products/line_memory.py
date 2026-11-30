@@ -73,8 +73,10 @@ def agreed(company, direction, description):
     return _usable(rows[0], company)
 
 
-def matched(line, company, direction):
-    """按条码 / 编码（采购）、品名认出的已有物料 ``({product, express_non_stock} 或 None, 认出几条)``：同提交时的认法。"""
+def matched(line, company, direction, ledger=None):
+    """按条码 / 编码（采购）、品名认出的已有物料 ``({product, express_non_stock} 或 None, 认出几条)``：同提交时的认法。
+    ``ledger``：ERP 里认不出时再按本单账套认的回调（`express.book_match.matcher`，认出的在 ERP 认领或补建；同一形状的结果），
+    物料层不依赖账本层；没给照旧只认 ERP。"""
     from pearnly_erp_portal.masters.selection import match_product
     from pearnly_erp_portal.products import service
 
@@ -90,12 +92,15 @@ def matched(line, company, direction):
         name, count = match_product(str(line.get("description") or "").strip(), company)
     row = _product(name, company)
     if not row:
+        if ledger is not None and count <= 1:
+            return ledger(line)  # ERP 里几条都像的不再往账套找：照现有选项交人选
         return None, count
     return {"product": row.name, "express_non_stock": bool(row.express_code) and not row.express_stock}, 1
 
 
-def suggest(line, *, company, direction, party_tax="", party_name="", expense=False, typed=False) -> dict:
-    """一行的预选（`line_rules.decide`）。``typed``：行上的 ``item_type`` 是人定的（网页提交）；否则是识别给的。"""
+def suggest(line, *, company, direction, party_tax="", party_name="", expense=False, typed=False, ledger=None) -> dict:
+    """一行的预选（`line_rules.decide`）。``typed``：行上的 ``item_type`` 是人定的（网页提交）；否则是识别给的。
+    ``ledger``：见 :func:`matched`。"""
     chosen = {"product": line.get("product"),
               "item_type": line.get("item_type") if typed else None}
     if chosen["product"] or chosen["item_type"]:
@@ -107,7 +112,7 @@ def suggest(line, *, company, direction, party_tax="", party_name="", expense=Fa
     consensus = None if memory else agreed(company, direction, description)
     found = None
     if not (memory or consensus):
-        found, _count = matched(line, company, direction)
+        found, _count = matched(line, company, direction, ledger)
     return line_rules.decide(remembered=memory, agreed=consensus, matched=found,
                              recognised=line.get("item_type") if direction == "purchase" else None, expense=expense)
 
@@ -123,15 +128,15 @@ def apply(line, result):
     return line
 
 
-def fill(lines, *, company, direction, party_tax="", party_name="", expense=False, typed=False):
-    """整张单的行逐行预选并写上；返回每行的预选结果（与 ``lines`` 同序）。"""
+def fill(lines, *, company, direction, party_tax="", party_name="", expense=False, typed=False, ledger=None):
+    """整张单的行逐行预选并写上；返回每行的预选结果（与 ``lines`` 同序）。``ledger``：见 :func:`matched`。"""
     results = []
     for line in lines or []:
         if not isinstance(line, dict) or not str(line.get("description") or "").strip():
             results.append(None)
             continue
         result = suggest(line, company=company, direction=direction, party_tax=party_tax, party_name=party_name,
-                         expense=expense, typed=typed)
+                         expense=expense, typed=typed, ledger=ledger)
         apply(line, result)
         results.append(result)
     return results

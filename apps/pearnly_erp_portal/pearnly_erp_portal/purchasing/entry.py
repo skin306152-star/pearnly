@@ -31,6 +31,22 @@ def flag(value, default=False):
     return default if value is None else value in (True, 1, "1", "true", "True")
 
 
+def _ledger(company, day):
+    """ERP 认不出的行再按这张单写进的那本账套认（`express.book_match.matcher`）；不接 Express 回 None。"""
+    from pearnly_erp_portal.express import book_match
+
+    return book_match.matcher(company, book_match.book_for(company, day))
+
+
+def _book_party(company, tax, options, day):
+    """ERP 里没有这个供应商：按这张单写进的那本账套已读回的供应商表认（同税号 + 分店唯一），认出就认领或补建带 Express 码的档
+    （`express.book_match.party`，11-30），不再按票面另建一条、写进去后才挂码。"""
+    from pearnly_erp_portal.express import book_match
+
+    branch = options.get("branch_no") if options.get("branch_type") == "branch" else "00000"
+    return book_match.party("supplier", company, tax, branch, day)
+
+
 def _supplier(payload, company=None, started=None):
     from pearnly_erp_portal.masters.selection import match_party, unlinked_party
 
@@ -41,7 +57,8 @@ def _supplier(payload, company=None, started=None):
         options = {"branch_type": payload.get("supplier_branch_type"), "branch_no": payload.get("supplier_branch_no")}
         # 同税号几条分不出：先用 ERP 自己先前建过的那条，没有再按名称 / 新建；挂哪条 Express 档写账时在 ERP 里选一次
         key = match_party("supplier", name, tax_id=tax, company=company, ambiguous="none" if tax else "throw",
-                          **options) or (unlinked_party("supplier", tax, **options) if tax else None)
+                          **options) or (unlinked_party("supplier", tax, **options) if tax else None) \
+            or (_book_party(company, tax, options, payload.get("doc_date")) if tax else None)
     if key:
         if not frappe.db.exists("ERP Supplier", key):
             frappe.throw(_("Supplier not found. Please select the supplier again."))
@@ -212,8 +229,10 @@ def _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate=
     # 仓库按行（11-19，同 Express 原生 RR / HP 明细行选仓）：行上的仓为准；单头给的仓只作没写仓那几行的默认（CC / 接口照旧可传）
     place = positions.header(payload.get("warehouse"), company=company)
     # 每一行对哪件物料、入不入库（11-06 按行选物料与库存）：没定类型的行按记忆 / 认出的物料预选补上，定了的不动
-    line_memory.fill([row for row in totals["lines"] if not row.get("item_type")], company=company, direction="purchase",
-                     party_tax=payload.get("supplier_tax_id"), party_name=supplier_name, expense=kind in ("expense", "service"))
+    open_rows = [row for row in totals["lines"] if not row.get("item_type")]
+    line_memory.fill(open_rows, company=company, direction="purchase",
+                     party_tax=payload.get("supplier_tax_id"), party_name=supplier_name, expense=kind in ("expense", "service"),
+                     ledger=_ledger(company, day) if open_rows else None)
     rows, created = [], []
     for row in totals["lines"]:
         row = purchase_items.resolve(dict(row), create=flag(payload.get("auto_create_product"), True),

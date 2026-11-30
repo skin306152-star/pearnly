@@ -60,7 +60,7 @@ def _reply(reply_token, messages):
 def choices_of(doc) -> dict | None:
     """这张票上存的每行选择 ``{"lines": [...], "warehouse"}``；改版前识别的票没有（照旧按 ``item_kind``）。"""
     try:
-        value = json.loads(doc.get("line_choices") or "null")
+        value = json.loads(getattr(doc, "line_choices", None) or "null")
     except ValueError:
         return None
     return value if isinstance(value, dict) and isinstance(value.get("lines"), list) else None
@@ -90,16 +90,28 @@ def _goods(value) -> bool:
     return any(row and row.get("item_type") == line_rules.GOODS for row in value["lines"])
 
 
+def _book(doc, result):
+    """这张票提交后写进的那本 Express 账套（`express.book_match.book_for`：CC 对话收单按那段对话的本对话账套，LINE 按单据日期）。"""
+    from pearnly_erp_portal.express import book_match
+
+    return book_match.book_for(doc.company, (result or {}).get("doc_date"), getattr(doc, "session_id", None) or "")
+
+
 def prepare(doc, result, line_user_id=None) -> dict:
-    """识别完一张：每行预选并存到票上；单头仓按「这一批 LINE 里选过的 → 本人上次 → 卖货仓 → 唯一仓」预填（同网页）。"""
+    """识别完一张：每行预选并存到票上；单头仓按「这一批 LINE 里选过的 → 本人上次 → 卖货仓 → 唯一仓」预填（同网页）。
+    ERP 里认不出的行再按这张票写进的那本账套已读回的主档认（`express.book_match`，11-30），不押在主档同步已落库上。"""
+    from pearnly_erp_portal.express import book_match
+
     tax, name = _party(doc, result)
+    ledger = book_match.matcher(doc.company, _book(doc, result))
     lines = []
     for row in result.get("lines") or []:
         if not isinstance(row, dict) or not str(row.get("description") or "").strip():
             lines.append(None)
             continue
         found = line_memory.suggest(row, company=doc.company, direction=doc.direction, party_tax=tax, party_name=name,
-                                    expense=doc.direction == "purchase" and result.get("doc_kind") == "expense")
+                                    expense=doc.direction == "purchase" and result.get("doc_kind") == "expense",
+                                    ledger=ledger)
         lines.append({"item_type": found["item_type"], "product": found.get("product"),
                       "decided": bool(found["decided"]), "new": False})
     value = {"lines": lines, "warehouse": None}
@@ -107,6 +119,80 @@ def prepare(doc, result, line_user_id=None) -> dict:
     _save_choices(doc.name, value)
     doc.line_choices = json.dumps(value, ensure_ascii=False)
     return value
+
+
+def _open(value) -> list:
+    """还没人定、也没认出物料的行（识别时预选成「新建」那种）的序号：人点过的（``decided``）一律不碰。"""
+    return [index for index, row in enumerate(value["lines"]) if row and not row.get("decided") and not row.get("product")]
+
+
+def refresh(doc) -> str:
+    """开始写入前现算（写账前置判定 `express.operator` 调，评估 2026-11-30 C2）：这张还没提交的票上没人定过的行，按这张票写进的那本
+    账套此刻已读回的主档再认一次，认出就写回（同识别时的预选，``decided``）。主档还不能当准（在读、读失败、没读过，`book_match.settle`）
+    时有认不出的行 → 回等待原因码（不当「账套里没有」、不提新建）；其余回空串。接 MR.ERP 的公司看主档整读做完没有。"""
+    from pearnly_erp_portal.express import book_match
+
+    value = choices_of(doc)
+    if not value or not _open(value):
+        return ""
+    if book_match.mrerp_waiting(doc.company):
+        return book_match.MRERP_READING
+    result = json.loads(doc.result or "{}")
+    book = _book(doc, result)
+    if not book:
+        return ""
+    state = book_match.settle(doc.company, book)
+    if state != book_match.READY:
+        return book_match.READING
+    changed = _rematch(doc, result, value, book_match.matcher(doc.company, book))
+    if _open(value) and book_match.settle(doc.company, book, unresolved=True) != book_match.READY:
+        return book_match.READING  # 资料旧了、认不出：按需再读一次再定（读回成功仍没有才提新建）
+    if changed:
+        _store(doc.name, value)
+        doc.line_choices = _stored(doc.name)
+    return ""
+
+
+def _rematch(doc, result, value, ledger) -> bool:
+    tax, name = _party(doc, result)
+    rows = result.get("lines") or []
+    changed = False
+    for index in _open(value):
+        row = rows[index] if index < len(rows) and isinstance(rows[index], dict) else None
+        if not row:
+            continue
+        found = line_memory.suggest(row, company=doc.company, direction=doc.direction, party_tax=tax, party_name=name,
+                                    expense=doc.direction == "purchase" and result.get("doc_kind") == "expense",
+                                    ledger=ledger)
+        if found["decided"]:
+            value["lines"][index] = {**value["lines"][index], "item_type": found["item_type"],
+                                     "product": found.get("product"), "decided": True, "new": False}
+            changed = True
+    if changed:
+        _place(doc, value, {})
+    return changed
+
+
+def _stored(name):
+    return frappe.db.get_value("ERP LINE Intake", name, "line_choices")
+
+
+def _store(name, value):
+    """写回认出的行：加锁重读、只改仍然没人定的那几行（卡上别的答案可能刚提交，MariaDB 关了快照隔离，同 `apply_intake_answers`）。"""
+    try:
+        current = json.loads(frappe.db.get_value("ERP LINE Intake", name, "line_choices", for_update=True) or "null")
+    except ValueError:
+        current = None
+    if not isinstance(current, dict) or not isinstance(current.get("lines"), list):
+        current = value
+    else:
+        for index, row in enumerate(value["lines"]):
+            mine = current["lines"][index] if index < len(current["lines"]) else None
+            if row and row.get("decided") and mine and not mine.get("decided") and not mine.get("product"):
+                current["lines"][index] = row
+        if value.get("warehouse") and not current.get("warehouse"):
+            current["warehouse"] = value["warehouse"]
+    _save_choices(name, current)
 
 
 def _place(doc, value, payload):
@@ -423,4 +509,4 @@ def _products(doc, text):
              len(exact) == 1) for row in rows][:MAX_CHOICES + 1]
 
 
-__all__ = ["ACTION", "ASKING", "adopt", "answer", "choices_of", "current", "heading", "is_step", "prepare", "search", "start"]
+__all__ = ["ACTION", "ASKING", "adopt", "answer", "choices_of", "current", "heading", "is_step", "prepare", "refresh", "search", "start"]

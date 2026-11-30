@@ -398,12 +398,15 @@ def ensure(company, book):
 def _land(company, book, made, inline=True):
     """电脑读好的整套主档：存成这份账套的资料（`facts`），是这家公司现用的那份就落进 ERP 主档 —— ``inline`` 在这里落（已经
     在后台任务里），否则排后台任务 :func:`land` 落。回落了几条，或原因码。"""
-    content, _meta = requests.result(made["request"])
+    content, meta = requests.result(made["request"])
     requests.drop(made["request"])
     try:
         data = json.loads(gzip.decompress(content or b""))
     except (OSError, ValueError):
         return {"state": "masters_invalid"}
+    if isinstance(data, dict) and meta:
+        # 读的是哪一本、各表读了几行（CC 桌面版 meta 的 ``folder`` / ``rows`` / ``counts``）：随资料存下，查「读回 0 条」用
+        data[facts.READ_META] = {key: meta[key] for key in facts.META_KEYS if key in meta}
     facts.save(book["key"], data)
     row = frappe.db.get_value(COMPANY, company, ["name", "tax_id", "branch"], as_dict=True)
     current = target.current(row, nowdate()) if row else None
@@ -725,7 +728,7 @@ def _parties(doctype, company, book, rows, fields_of, ledger=None):
         if not _first(seen, item["code"]):
             continue
         values = {**fields_of(item), "express_code": item["code"], "express_company": company, "is_active": 1,
-                  "ledger": ledger or EXPRESS}
+                  "ledger": ledger or EXPRESS}  # 同 :func:`party_values`
         name = _claim(claimed, lambda: by_code.get(item["code"]), lambda: by_code.get(_loose(item["code"])),
                       lambda: free_tax.pop((item["tax_id"], item["branch"]), None) if item["tax_id"] else None,
                       lambda: free_name.pop(item["name"].casefold(), None),
@@ -802,16 +805,10 @@ def _products(company, book, data, ledger=None):
         name = _claim(claimed, lambda: by_code.get(item["code"]), lambda: by_code.get(_loose(item["code"])),
                       lambda: free_code.pop(item["code"], None),
                       lambda: free_name.pop(item["name"].casefold(), None))
-        values = {"product_name": item["name"], "base_unit": item["base_unit"], "unit": item["unit"],
-                  "units": [{"unit_name": row["unit_name"], "factor": str(contracts.d(row["factor"]).normalize())}
-                            for row in item["units"]],
-                  "express_code": item["code"], "express_company": company,
-                  "express_stock": int(item["stock"]), "is_active": 1, "ledger": ledger or EXPRESS}
+        values = product_values(company, item, ledger)
         if not name and not products.taken("code", item["code"], owner=company):
             # 问库而不是在内存里比：按库的排序规则比（泰文声调符号等会被当成一样），内存逐字比会漏
             values["code"] = item["code"]
-        # 售价、条码完全照 Express（空就清空；条码被别的商品占着时不写，免得撞唯一键）
-        values.update(unit_price=float(item["price"] or 0), price_set=1 if item["price"] else 0)
         if not item["barcode"]:
             values["barcode"] = None
         elif taken_barcodes.get(item["barcode"], name) == name:
@@ -823,6 +820,71 @@ def _products(company, book, data, ledger=None):
             fresh.append({**values, "express_book": book[:140], "origin": ORIGINS[ledger or EXPRESS]})
     changed += _insert_new(PRODUCT, fresh)
     return changed + _retire(PRODUCT, [name for name in ours if name not in claimed], current)
+
+
+def product_values(company, item, ledger=None) -> dict:
+    """一行 Express 存货（`contracts.product` 的样子）→ ERP 商品要写的字段（编码、条码另按占用情况定）：落库与写入前认领同一份。
+    售价完全照 Express（空就清空）。"""
+    return {"product_name": item["name"], "base_unit": item["base_unit"], "unit": item["unit"],
+            "units": [{"unit_name": row["unit_name"], "factor": str(contracts.d(row["factor"]).normalize())}
+                      for row in item["units"]],
+            "express_code": item["code"], "express_company": company,
+            "express_stock": int(item["stock"]), "is_active": 1, "ledger": ledger or EXPRESS,
+            "unit_price": float(item["price"] or 0), "price_set": 1 if item["price"] else 0}
+
+
+# ── 写入前按账套认领单件（`products.book_match`）────────────────────────────────
+
+CLAIM_LOCK = "erp-express-claim"
+
+
+def claim(doctype, company, book, values) -> str | None:
+    """这家公司在 ERP 里还没有、本单账套里有的一件档（商品 / 客户 / 供应商）：按「这家公司 + Express 编码」认已有的那条（停用的启用），
+    没有就照落库同一套字段建一条（带 ``express_company`` / ``express_code``，之后现用账套落库按码认它，不另建）。
+    同一时刻两路认同一件只建一条（按公司 + 编码加锁）。回 ERP 档名；建不了（字段校验不过）回 None。"""
+    from pearnly_core.execution import state as pearnly_state
+
+    code = str(values.get("express_code") or "")
+    if doctype not in (PRODUCT, CUSTOMER, SUPPLIER) or not code or not company:
+        return None
+    store = pearnly_state.store()
+    with store.lock(store.make_key(f"{CLAIM_LOCK}:{doctype}:{company}:{code}"), timeout=60, blocking_timeout=30):
+        name = _claimed(doctype, company, code)
+        if name:
+            if not frappe.db.get_value(doctype, name, "is_active"):
+                frappe.db.set_value(doctype, name, "is_active", 1, update_modified=False)
+            return name
+        record = {key: value for key, value in values.items() if key != "units"}
+        record["express_book"] = str((book or {}).get("label") or (book or {}).get("key") or "")[:140]
+        if doctype == PRODUCT:
+            record["origin"] = ORIGINS.get(record.get("ledger"), "express")
+        doc = frappe.get_doc({"doctype": doctype, **record})
+        for row in values.get("units") or []:
+            doc.append("units", {"unit_name": row["unit_name"], "factor_to_base": float(row["factor"])})
+        doc.flags.express_sync = True
+        try:
+            doc.insert(ignore_permissions=True)
+        except frappe.ValidationError:
+            frappe.clear_messages()
+            frappe.log_error(title="ERP Express master claim failed", message=frappe.get_traceback()[-1500:])
+            return None
+        return doc.name
+
+
+def _claimed(doctype, company, code):
+    for value in dict.fromkeys((code, _loose(code))):
+        name = frappe.db.get_value(doctype, {"express_company": company, "express_code": value}, "name",
+                                   order_by="creation asc")
+        if name:
+            return name
+    return None
+
+
+def party_values(doctype, company, item, ledger=None) -> dict:
+    """一行 Express 客户 / 供应商（`contracts.party` 的样子）→ ERP 档要写的字段（同落库）。"""
+    fields_of = _customer_fields if doctype == CUSTOMER else _supplier_fields
+    return {**fields_of(item), "express_code": item["code"], "express_company": company, "is_active": 1,
+            "ledger": ledger or EXPRESS}
 
 
 # ── 仓库与库存 ───────────────────────────────────────────────────────────────

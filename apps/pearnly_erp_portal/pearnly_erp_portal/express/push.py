@@ -22,7 +22,7 @@ from pearnly_core.cc_desktop import books, devices, jobs
 from pearnly_core.cc_desktop.wire import ack_rules
 from pearnly_core.express_rules.contracts import pos as pos_contract
 
-from pearnly_erp_portal.express import choices, contracts, conversation, pos_day, prepare, printed, stock_entry
+from pearnly_erp_portal.express import book_match, choices, contracts, conversation, pos_day, prepare, printed, stock_entry
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal import mrerp
 from pearnly_erp_portal.mrerp import contracts as mrerp_contracts, push as mrerp_push
@@ -181,7 +181,7 @@ def _lines(doctype, doc):
                                               "serial_kind"], as_dict=True) or {}
         product = product or {}
         if line.warehouse and line.warehouse not in warehouses:
-            warehouses[line.warehouse] = frappe.db.get_value("ERP Warehouse", line.warehouse, "express_code") or ""
+            warehouses[line.warehouse] = book_match.warehouse_code(line.warehouse, doc.doc_date)
         code = product.get("express_code") or ""
         # 动不动库存按行定（11-06 按行选物料与库存，评估 4.4）：只记账的行即使挂的是 Express 存货也写成非库存行、不带存货码
         # （按名写非库存品；评估 12 节 #6 允许，不拦）

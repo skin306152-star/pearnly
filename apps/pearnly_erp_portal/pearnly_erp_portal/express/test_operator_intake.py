@@ -92,7 +92,7 @@ class Intake(Base):
 
 class Precheck(Base):
     def doc(self, lines=None, warehouse=None, is_paid=1, method="cash", direction="purchase"):
-        return SimpleNamespace(name="LI-1", direction=direction, is_paid=is_paid, payment_method=method,
+        return SimpleNamespace(name="LI-1", company="CO-1", direction=direction, is_paid=is_paid, payment_method=method,
                                line_choices=json.dumps({"lines": lines if lines is not None else [{"decided": True, "item_type": "service"}],
                                                         "warehouse": warehouse}),
                                result=json.dumps({"doc_no": "IV1", "supplier_name": "ACME", "lines": [{"description": "Paper A4"}]}))

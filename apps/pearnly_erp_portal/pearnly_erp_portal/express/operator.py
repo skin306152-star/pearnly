@@ -369,6 +369,7 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
     from pearnly_core.write_precheck import contracts as card
     from pearnly_erp_portal.express import precheck as write_precheck
     from pearnly_erp_portal.integrations import intake as chat_intake
+    from pearnly_erp_portal.integrations import line_items
 
     row = judged_intake(company, doc_id) if judged else _intake(company, doc_id)
     if row is None:
@@ -389,8 +390,10 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
     party = result.get("supplier_name") if row.direction == "purchase" else result.get("buyer_name")
     view = {"doc_id": doc_id, "ref": result.get("doc_no") or row.name, "direction": row.direction,
             **({"party": party} if party else {})}
+    # 没人定过的行按这张票写进的那本账套现算（主档后到也认上）；账套主档还不能当准、又有认不出的行：等读回，不当「没有」提新建
+    waiting = line_items.refresh(doc)
     asked = intake_items(company, doc, result)
-    found = intake_found(company, doc, asked)
+    found = {"result": {"hold": waiting}, "items": [], "data": None} if waiting else intake_found(company, doc, asked)
     own = [needed_of(item, item.get("options") or []) for item in asked]
     if found is None:
         check = {**view, "state": "check", "items": asked}
@@ -464,11 +467,17 @@ def intake_own_view(company, doc_id, row) -> dict:
 
     if _submitted(row) or row.status != chat_intake.READY:
         return {"doc_id": doc_id, "state": card.NOT_WRITABLE, "reason": "not_ready"}
+    from pearnly_erp_portal.integrations import line_items
+
     doc = frappe.get_doc(chat_intake.DOCTYPE, row.name)
     result = json.loads(doc.result or "{}")
     party = result.get("supplier_name") if row.direction == "purchase" else result.get("buyer_name")
-    return {"doc_id": doc_id, "ref": result.get("doc_no") or row.name, "direction": row.direction,
-            **({"party": party} if party else {}), "state": card.CHECK, "items": intake_items(company, doc, result)}
+    head = {"doc_id": doc_id, "ref": result.get("doc_no") or row.name, "direction": row.direction,
+            **({"party": party} if party else {})}
+    waiting = line_items.refresh(doc)  # 同 :func:`_intake_precheck`：MR.ERP 主档整读还没做完时认不出的不当「没有」
+    if waiting:
+        return {**head, "state": card.WAITING, "reason": waiting}
+    return {**head, "state": card.CHECK, "items": intake_items(company, doc, result)}
 
 
 def _intake_picked(company, row) -> dict:

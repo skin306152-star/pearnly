@@ -16,6 +16,9 @@ from pearnly_core.cc_desktop.contracts import MAPPING_KEYS
 from pearnly_core.cc_desktop.wire import report_rules
 
 FOLDER = "erp_express_facts"
+# 读回那一刻的附带信息（CC 桌面版 meta：读的哪个文件夹、各表读了几行、各键条数），`masters._land` 存进资料里这一键
+READ_META = "read_meta"
+META_KEYS = ("folder", "rows", "counts", "bad_rows")
 _KEY = re.compile(r"^[0-9a-f]{40}$")
 
 
@@ -39,6 +42,14 @@ def load(key):
     try:
         with open(_path(key), "rb") as handle:
             return json.loads(gzip.decompress(handle.read()))
+    except (OSError, ValueError):
+        return None
+
+
+def saved_at(key):
+    """这份资料最后一次存下的时刻（文件修改时间，秒）；没读过回 None。"""
+    try:
+        return os.path.getmtime(_path(key))
     except (OSError, ValueError):
         return None
 
