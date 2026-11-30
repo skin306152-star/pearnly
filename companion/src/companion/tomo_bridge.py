@@ -109,6 +109,8 @@ AUTO_INSTALL_REPORT_WAIT = 45.0
 # 安装连接登录后等安装脚本握手（ctl\install-hello）多久：11-30 真机登录到云端第一次动作 16.6 秒，按 3.5 倍余量；
 # 没握手多半是重连回了同账号已断开的旧会话（启动程序只在新建会话时跑），要人去云端注销一次
 AUTO_INSTALL_HELLO_WAIT = 60.0
+# 配对完成后等安装会话自己注销多久（脚本建快捷方式后就注销，通常几秒）
+AUTO_INSTALL_LOGOFF_WAIT = 30.0
 
 
 def _host_connected(host) -> bool:
@@ -625,7 +627,7 @@ class TomoBridge(QObject):
             from .cloud_link.device_pairing import INSTALL_TOKEN_TTL
 
             ticket = host.begin_pairing("", ttl=INSTALL_TOKEN_TTL)
-            started = host.run_install_program(install_command(str(host.drive or ""), ticket.token))
+            started = host.run_install_program(install_command(str(host.drive or ""), ticket.token, logoff=True))
             ticket = None
         except Exception as exc:
             log.warning("云端自动安装没能开始：%s", type(exc).__name__)
@@ -682,12 +684,31 @@ class TomoBridge(QObject):
         if outcome == "no_handshake":   # 脚本没跑：先注销云端旧会话；人下次点连接时再试
             self._install_logoff.add(getattr(host, "host", ""))
             self._retry_by_person.add(getattr(host, "host", ""))
-        if outcome in ("paired", "timeout", "failed", "no_handshake") and self._cloud_host is host:
-            try:
-                host.resume_connection()   # 安装连接结束（程序跑完注销 / 超时断开）→ 回到平常的连接
-            except Exception:
-                log.exception("云端回到平常连接失败")
+        if outcome == "paired" and self._cloud_host is host:
+            self._resume_after_logoff(host)
+        elif outcome in ("timeout", "failed", "no_handshake") and self._cloud_host is host:
+            self._resume(host)
         self.changed.emit()
+
+    def _resume(self, host) -> None:
+        try:
+            host.resume_connection()   # 安装连接结束 → 回到平常的连接
+        except Exception:
+            log.exception("云端回到平常连接失败")
+
+    def _resume_after_logoff(self, host) -> None:
+        """（界面线程）配好了：安装脚本带 -Logoff，接着会注销安装会话；等它自己断开（最多 :data:`AUTO_INSTALL_LOGOFF_WAIT` 秒）
+        再回平常连接——提前断开会让安装会话只是断开不注销（11-30 真机：云端 CC 留在那个会话里、够不到隧道）。"""
+        deadline = time.monotonic() + AUTO_INSTALL_LOGOFF_WAIT
+
+        def check() -> None:
+            if self._cloud_host is not host:
+                return
+            if _host_connected(host) and time.monotonic() < deadline:
+                return self._later(AUTO_INSTALL_TICK_MS, check)
+            self._resume(host)
+
+        check()
 
     def _cloud_pair(self, method: str, lang: str) -> dict:
         """设备密钥的一次性配对：查状态（不含令牌）/ 先在后台备好隧道盘 ``cc\\``，再生成令牌（回 job）。宿主没起回 ``not_running``。"""

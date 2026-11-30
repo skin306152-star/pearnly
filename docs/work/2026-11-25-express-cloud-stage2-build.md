@@ -194,3 +194,6 @@ code-review（medium，段 ③ b / c）：发现 6 / 真 6 / 修 5（第 6 条�
 - ① `cloud_install.ps1` 一开始就写隧道 `ctl\install-hello`（写不进去不影响安装）；桥起安装连接前清掉旧的，安装连接登录后 60 秒（实测 16.6 秒的约 3.5 倍）既没握手也没配对应答 → 结果 `no_handshake`，立刻回平常连接，不再等 320 秒。握过手照旧等配对。
 - ② `no_handshake` 不记 install_blocked，记 `install_logoff`：页面行下显示「需先注销云端登录」（新词条 cloudStep.logoff 四语）；同一进程里自动连、退避重连不再试，人点「连接 / 重新连接」（`cloud_connect`）再试一次，提示随之清掉。握过手没配上照旧「需服务商处理」、本进程不再试。
 - 测试：`companion/tests/test_cloud_host.py`（60 秒没握手判 no_handshake、自动不重试、人点再试；握过手不截断）、`tests/test_cc_cloud_express.py::CloudInstallLogoff`、契约测试。
+### 装后云端 CC 不报到（真机 11-30 20:09 只读核查）
+- 事实：服务器允许同账号多会话；安装连接拿到新会话 630、脚本跑完配对、建 CC.lnk，并在 630 里起了 companion --cloud；桥收到 paired 立刻 user_close，630 只断开不注销，云端 CC 留在里面够不到隧道（孤儿）；回平常连接重连回装之前就登录的 629，启动文件夹不会再执行。
+- 修 ①：安装脚本加 `-Logoff`（只有桥的安装连接带，人手动粘贴的不带）：配对成功只建 CC.lnk、不在安装会话里起 CC，结束时（成功、失败、出错）`logoff.exe` 注销本会话；桥收到 paired 后等安装会话自己断开（最多 30 秒）再回平常连接。

@@ -399,3 +399,16 @@ def test_an_idle_bridge_never_prepares(tmp_path):
     bridge.call("cloud_pair_status", "{}")
     assert calls == []
     bridge.shutdown()
+
+
+def test_the_install_connection_command_logs_its_session_off():
+    # 11-30 真机：安装会话断开不注销，云端 CC 留在里面够不到隧道；桥的安装连接带 -Logoff，人手动粘贴的不带
+    assert pkg.install_command("y:", TOKEN, logoff=True) == (
+        "powershell -NoProfile -ExecutionPolicy Bypass -File \\\\tsclient\\Y\\cc\\cloud_install.ps1 -Token " + TOKEN
+        + " -Logoff")
+    script = pkg.script_path().read_text(encoding="utf-8-sig")
+    assert "param([Parameter(Mandatory = $true)][string]$Token, [switch]$Logoff)" in script
+    assert "trap { Close-Session; break }" in script                       # 出错也注销
+    assert "    Close-Session\n    exit $Code" in script                    # 成功、失败都注销
+    assert "if (-not $Logoff) {\n    Start-Process -FilePath $exe -ArgumentList @('--cloud')" in script   # 安装会话里不起 CC
+    assert "'install-hello'" in script                                      # 握手
