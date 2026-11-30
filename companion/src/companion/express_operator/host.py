@@ -73,7 +73,7 @@ def unmark(root: Path, pid: int) -> None:
 
 
 def express_alive(pid: int) -> bool:
-    """这个进程号还是不是一个在跑的 ExpressI（进程号会被别的程序复用：名字对不上的不认）。"""
+    """这个进程号还是不是一个在跑的 Express（进程号会被别的程序复用：名字对不上的不认；名字按 ``program.is_express_name``）。"""
     import sys
 
     if sys.platform != "win32":
@@ -93,7 +93,9 @@ def express_alive(pid: int) -> bool:
         code = wintypes.DWORD()
         if kernel.GetExitCodeProcess(handle, ctypes.byref(code)) and code.value != 259:  # STILL_ACTIVE
             return False
-        return os.path.basename(buffer.value).lower() == "expressi.exe"
+        from .program import is_express_name
+
+        return is_express_name(buffer.value)
     finally:
         kernel.CloseHandle(handle)
 

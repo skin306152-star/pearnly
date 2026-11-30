@@ -21,12 +21,8 @@ from typing import Callable, Dict, Iterable, Optional, Tuple
 
 from . import credentials
 from .engine import NeedHuman
+from .program import has_registry as _has_registry
 from .recipe import Recipe
-
-
-def _has_registry(folder: str) -> bool:
-    """这个文件夹是不是 Express 的年度文件夹（下面有公司登记表 ``secure\\SCCOMP.DBF``）。"""
-    return bool(folder) and os.path.isfile(os.path.join(folder, "secure", "SCCOMP.DBF"))
 
 
 def _busy(account_dir) -> bool:
@@ -316,17 +312,17 @@ class Session:
         登记表在 Express 程序所在的年度文件夹（同 CC 选账套时读的那一份）；读不到、没登记回 (0, "")。"""
         from ..account_probe import probe_account_sets
 
-        # 先看程序所在的年度文件夹（本地服务器版 Express 的登记表就在那里，原来的取法）；那里没登记这本账套再看这张单的数据根
-        # （云端程序装在别处，登记表在数据目录里，12-01）
-        places = [str(Path(self.express_exe).parent) if self.express_exe else "", self.express_root]
-        for root in dict.fromkeys(place for place in places if place):
-            try:
-                sets = probe_account_sets(root, include_details=False)
-            except Exception:  # noqa: BLE001 — 读不到登记表：看下一处，都不行就请人选
-                continue
-            for item in sets:
-                if self.same_place(item.path, self.account_dir):
-                    return int(item.row or 0), str(item.name or "")
+        # 公司列表是程序所在年度文件夹的那份登记表（本地服务器版 Express，原来的取法）：那里有登记表就只读它，没登记这本账套就请人选
+        # （不拿别处登记表的行号去点这个列表）。程序文件夹里没有登记表（云端程序装在别处，12-01）才读这张单的数据根
+        home = str(Path(self.express_exe).parent) if self.express_exe else ""
+        root = home if home and _has_registry(home) else (self.express_root or home)
+        try:
+            sets = probe_account_sets(root, include_details=False) if root else []
+        except Exception:  # noqa: BLE001 — 读不到登记表：请人选
+            return 0, ""
+        for item in sets:
+            if self.same_place(item.path, self.account_dir):
+                return int(item.row or 0), str(item.name or "")
         return 0, ""
 
     def _wait(self, ok: Callable[[], bool], seconds: float) -> bool:

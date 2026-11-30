@@ -441,7 +441,7 @@ name = "CC 位置、成员记录与心跳"
 paths = ["companion/src/companion/express_places.py", "companion/src/companion/express_machine.py", "companion/src/companion/profile_store.py", "companion/src/companion/master_refresh.py", "companion/src/companion/ledger_watch.py"]
 markers = ["express_places", "express_machine", "profile_store", "master_refresh"]
 search = ["companion/src/**"]
-entries = ["cc.desktop.places", "cc.desktop.requests", "cc.desktop.cloud-express"]
+entries = ["cc.desktop.places", "cc.desktop.requests", "cc.desktop.cloud-express", "cc.desktop.operator"]
 
 [[part]]
 id = "cc-request-worker"

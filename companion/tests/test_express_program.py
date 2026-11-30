@@ -70,6 +70,7 @@ def test_a_failing_probe_does_not_stop_the_next_one(tmp_path):
     assert P.find_program(roots=[], saved="", running=broken, registered=lambda: [program]) == program
 
 
+@pytest.mark.skipif(__import__("sys").platform == "win32", reason="Windows 上读真实进程与注册表")
 def test_probes_off_windows_find_nothing():
     assert P.running_programs() == [] and P.registered_programs() == []
 
@@ -212,4 +213,72 @@ def test_company_row_falls_back_to_the_data_root_registry(monkeypatch, tmp_path)
 
     monkeypatch.setattr(account_probe, "probe_account_sets", probe)
     s, _ = _session(exe, express_root=data)
-    assert s._registry_target() == (4, "Z1") and seen == [str(Path(exe).parent), data]
+    assert s._registry_target() == (4, "Z1") and seen == [data]  # 程序文件夹里没有登记表：读数据根
+
+
+def test_a_program_folder_with_its_own_registry_is_the_only_list_read(monkeypatch, tmp_path):
+    """本地：程序所在年度文件夹有登记表、但没登记这本账套 → 请人选（不拿数据根那份登记表的行号去点这个程序的列表）。"""
+    from companion import account_probe
+
+    year = tmp_path / "70EXP"
+    exe = _exe(year)
+    _registry(year)
+    seen = []
+    monkeypatch.setattr(account_probe, "probe_account_sets",
+                        lambda root, include_details=False: seen.append(root) or [SimpleNamespace(path="X", row=2, name="A")])
+    s, _ = _session(exe, express_root=str(tmp_path / "69EXP"))
+    assert s._registry_target() == (0, "") and seen == [str(year)]
+
+
+def test_a_running_express_of_another_year_is_never_borrowed(tmp_path):
+    """本地：69EXP 的单、成员程序不在了，人开着 70EXP 的 Express（它的文件夹有自己的登记表）→ 不借，报找不到。"""
+    other = tmp_path / "70EXP"
+    program = _exe(other)
+    _registry(other)
+    found = P.find_program(roots=[str(tmp_path / "69EXP")], saved=str(tmp_path / "gone" / "ExpressI.exe"),
+                           running=lambda: [program], registered=lambda: [program])
+    assert found == ""
+    # 同一个程序就在这张单的数据根里（年度文件夹本身）照用
+    assert P.find_program(roots=[str(other)], saved="", running=lambda: [program], registered=_never) == program
+
+
+# ── 程序名不固定：云端叫 ExpressI-Cloud.exe（12-01 云端会话里实取） ─────────────────────
+@pytest.mark.parametrize("name,ok", [
+    ("ExpressI.exe", True), ("expressi.EXE", True), ("ExpressI-Cloud.exe", True), (r"D:\u\ExpressI-Cloud\ExpressI-Cloud.exe", True),
+    ("ExpressI_2024.exe", True), ("ExpressInstall.exe", False), ("Express.exe", False), ("ExpressI-Cloud.lnk", False),
+    ("sqlservr.exe", False), ("", False)])
+def test_express_program_names(name, ok):
+    assert P.is_express_name(name) is ok
+
+
+def test_the_cloud_program_in_the_data_root_is_found_by_its_own_name(tmp_path):
+    data = tmp_path / "ExpressI-Cloud"
+    data.mkdir()
+    program = data / "ExpressI-Cloud.exe"
+    program.write_bytes(b"")
+    (data / "ExpressInstall.exe").write_bytes(b"")
+    found = P.find_program(roots=[str(data)], saved=str(data / "ExpressI.exe"), running=_never, registered=_never)
+    assert found == str(program)
+
+
+def test_expressi_exe_comes_before_other_names_in_the_same_folder(tmp_path):
+    data = tmp_path / "69EXP"
+    _exe(data)
+    (data / "ExpressI-Cloud.exe").write_bytes(b"")
+    assert P.find_program(roots=[str(data)], running=_never, registered=_never) == str(data / "ExpressI.exe")
+
+
+def test_a_running_cloud_express_is_recognised_by_its_name(tmp_path):
+    program = tmp_path / "Apps" / "ExpressI-Cloud.exe"
+    program.parent.mkdir()
+    program.write_bytes(b"")
+    assert P.find_program(roots=[], saved="", running=lambda: [str(program)], registered=_never) == str(program)
+
+
+def test_every_place_that_recognises_express_uses_the_shared_name_check():
+    """认窗口、前台守卫、判进程还活着、是否在前台：都用 program.is_express_name，不再写死 expressi.exe。"""
+    base = Path(P.__file__).parent
+    for name in ("win32_desk.py", "presence.py", "host.py"):
+        text = (base / name).read_text(encoding="utf-8")
+        assert "is_express_name" in text, name
+        assert '== "expressi.exe"' not in text and "!= PROCESS" not in text and "== PROCESS" not in text, name

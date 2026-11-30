@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-r"""代录开哪个 Express 程序（ExpressI.exe）：按这台电脑上的真实情况找，本地与云端同一个函数（:func:`find_program`）。
+r"""代录开哪个 Express 程序（ExpressI.exe 这一族，云端叫 ExpressI-Cloud.exe）：按这台电脑上的真实情况找，本地与云端同一个函数（:func:`find_program`）。
 
 依次看（找到第一个真实存在的文件就用）：
 
-1. 这张单的数据根（年度文件夹）里的 ``ExpressI.exe``：服务器版 Express 的程序就在年度文件夹里，同一年度的程序开同一年度的
+1. 这张单的数据根（年度文件夹）里的 ``ExpressI.exe``，再是同一族的其它名字（云端数据目录里的 ``ExpressI-Cloud.exe``）：服务器版 Express 的程序就在年度文件夹里，同一年度的程序开同一年度的
    公司列表（10-27 实机：69EXP 的单要开 69EXP 的程序）。本地原来就是这样取，排第一，本地行为不变；
 2. 成员配置里已有、文件还在的 ``express_exe``（配对时定的，或上次找到后写回的）；
 3. 本 Windows 用户会话里正在跑的 ExpressI 进程的程序路径（云端登录后 Express 常已自动开在登录框，程序不在数据目录里，
@@ -13,6 +13,9 @@ r"""代录开哪个 Express 程序（ExpressI.exe）：按这台电脑上的真�
 
 TSplus 自己的发布配置存在哪里未证实（官方文档没查到），不读；它发布的程序在会话里开着时由第 3 条找到。
 
+第 3、4 条找到的程序若在另一个年度文件夹里（那个文件夹下有自己的公司登记表 ``secure\\SCCOMP.DBF``、又不是这张单的数据根）
+不用：那是别的年度的 Express（本地人自己开着 70EXP 时，69EXP 的单不能借它），宁可报找不到。
+
 找不到回空串：代录按 ``program_missing`` 整批停（同批后面的单开的是同一个程序，必然也失败）。
 本模块只读、不写文件；写回成员配置由调用方做（``host.express_program``）。Mac 上各探测可注入，离线测。
 """
@@ -20,6 +23,7 @@ from __future__ import annotations
 
 import ntpath
 import os
+import re
 import sys
 from typing import Callable, Iterable, List, Optional
 
@@ -28,10 +32,17 @@ from ..logger import get_logger
 log = get_logger(__name__)
 
 PROGRAM = "ExpressI.exe"
+# Express 程序的名字不固定：服务器版叫 ExpressI.exe，服务商发布的云端版叫 ExpressI-Cloud.exe（12-01 云端会话里实取）。
+# 认这一族：ExpressI.exe，或 ExpressI 后接 - / _ / . / 空格再接别的字的 .exe（ExpressInstall.exe 之类不算）
+_NAME = re.compile(r"^expressi([-_. ][^\\/]*)?\.exe$", re.IGNORECASE)
 
 
-def _same_name(path: str) -> bool:
-    return ntpath.basename(str(path or "").strip().strip('"')).lower() == PROGRAM.lower()
+def is_express_name(path: str) -> bool:
+    """这个程序（路径或进程名）是不是 Express：代录认窗口、前台守卫、判进程还活着、找程序都用这一个判断。"""
+    return bool(_NAME.match(ntpath.basename(str(path or "").strip().strip('"'))))
+
+
+_same_name = is_express_name
 
 
 def _clean(path: str) -> str:
@@ -44,32 +55,58 @@ def _clean(path: str) -> str:
     return os.path.expandvars(text.strip())
 
 
+def has_registry(folder: str) -> bool:
+    """这个文件夹是不是 Express 的年度文件夹（下面有公司登记表 ``secure\\SCCOMP.DBF``）。"""
+    return bool(folder) and os.path.isfile(os.path.join(folder, "secure", "SCCOMP.DBF"))
+
+
+def _same_folder(a: str, b: str) -> bool:
+    return ntpath.normcase(ntpath.normpath(str(a or "").rstrip("\\/"))) == ntpath.normcase(ntpath.normpath(str(b or "").rstrip("\\/")))
+
+
 def find_program(*, roots: Iterable[str] = (), saved: str = "",
                  running: Optional[Callable[[], List[str]]] = None,
                  registered: Optional[Callable[[], List[str]]] = None,
-                 is_file: Callable[[str], bool] = os.path.isfile) -> str:
+                 is_file: Callable[[str], bool] = os.path.isfile,
+                 year_folder: Callable[[str], bool] = has_registry) -> str:
     """按模块说明的顺序找 Express 程序，回第一个真实存在的路径；都没有回 ``""``。后面的探测只在前面没找到时才做。"""
-    def first(paths: Iterable[str]) -> str:
+    roots = [str(root) for root in roots if str(root or "").strip()]
+
+    def first(paths: Iterable[str], other_years: bool = True) -> str:
         for path in paths:
             path = _clean(path)
             try:
-                if path and _same_name(path) and is_file(path):
-                    return path
+                if not (path and _same_name(path) and is_file(path)):
+                    continue
+                home = os.path.dirname(path)
+                if not other_years and year_folder(home) and not any(_same_folder(home, root) for root in roots):
+                    continue  # 别的年度文件夹里的程序：不借
+                return path
             except OSError:
                 continue
         return ""
 
-    found = first(os.path.join(str(root), PROGRAM) for root in roots if str(root or "").strip())
+    found = first(path for root in roots for path in _in_folder(root))
     found = found or first([saved])
     for probe in (running if running is not None else running_programs,
                   registered if registered is not None else registered_programs):
         if found:
             break
         try:
-            found = first(probe())
+            found = first(probe(), other_years=False)
         except Exception as exc:  # noqa: BLE001 — 一种查法出错不影响下一种
             log.warning("找 Express 程序时一种查法失败：%s", type(exc).__name__)
     return found
+
+
+def _in_folder(root: str) -> List[str]:
+    """数据根里的 Express 程序：ExpressI.exe 在前，其余同一族的按名字排（云端的数据目录里是 ExpressI-Cloud.exe）。"""
+    out = [os.path.join(root, PROGRAM)]
+    try:
+        names = sorted(name for name in os.listdir(root) if is_express_name(name) and name.lower() != PROGRAM.lower())
+    except OSError:
+        names = []
+    return out + [os.path.join(root, name) for name in names]
 
 
 def running_programs() -> List[str]:
@@ -102,7 +139,7 @@ def running_programs() -> List[str]:
         entry.dwSize = ctypes.sizeof(Entry)
         ok = kernel.Process32FirstW(snap, ctypes.byref(entry))
         while ok:
-            if entry.szExeFile.lower() == PROGRAM.lower():
+            if is_express_name(entry.szExeFile):
                 session = wintypes.DWORD()
                 if (kernel.ProcessIdToSessionId(entry.th32ProcessID, ctypes.byref(session))
                         and session.value == mine.value):
@@ -192,7 +229,7 @@ def registered_programs() -> List[str]:
                     continue
     except OSError:
         pass
-    return [path for path in out if _same_name(_clean(path))]
+    return [path for path in out if is_express_name(_clean(path))]
 
 
-__all__ = ["PROGRAM", "find_program", "registered_programs", "running_programs"]
+__all__ = ["PROGRAM", "find_program", "has_registry", "is_express_name", "registered_programs", "running_programs"]

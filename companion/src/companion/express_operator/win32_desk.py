@@ -21,8 +21,9 @@ import zlib
 from typing import Dict, List, Optional, Sequence
 
 from .desk import CC_INPUT_MARK, Refused, run
+from .program import is_express_name
 
-PROCESS = "expressi.exe"
+PROCESS = "expressi.exe"  # 服务器版的名字；认程序一律用 program.is_express_name（云端叫 ExpressI-Cloud.exe）
 IS_WIN = sys.platform == "win32"
 
 if IS_WIN:
@@ -282,7 +283,7 @@ class WindowsDesk:
         return int(pid.value)
 
     def is_express(self, hwnd, any_instance: bool = False) -> bool:
-        if not hwnd or os.path.basename(self._exe_of(hwnd)).lower() != PROCESS:
+        if not hwnd or not is_express_name(self._exe_of(hwnd)):
             return False
         return any_instance or self.pid is None or self._pid_of(hwnd) == self.pid
 
@@ -340,7 +341,7 @@ class WindowsDesk:
 
     def guard(self) -> None:
         fg = self.foreground()
-        if fg["exe"].lower() != PROCESS:
+        if not is_express_name(fg["exe"]):
             raise Refused(f"foreground is not Express ({fg['exe']})")
 
     def guard_point(self, x: int, y: int) -> None:
@@ -373,7 +374,7 @@ class WindowsDesk:
         if not w:
             raise Refused("no Express window")
         hwnd = HWND(w["hwnd"])
-        if self.foreground()["exe"].lower() == PROCESS and not user32.IsIconic(hwnd):
+        if is_express_name(self.foreground()["exe"]) and not user32.IsIconic(hwnd):
             return {"title": w["title"], "already": True}  # 已在前台：不按 Alt（Alt 会收起展开的菜单）
         if user32.IsIconic(hwnd):
             user32.ShowWindowAsync(hwnd, 9)
