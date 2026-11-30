@@ -228,7 +228,7 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
           {link && step && (
             <div className="flex items-center gap-(--cc-space-6) text-muted-foreground text-caption" data-slot="cc-cloud-express-step">
               <Spinner />
-              <span className="truncate">{step}</span>
+              <Marquee as="span" className="min-w-0 truncate">{step}</Marquee>
             </div>
           )}
           {link && !step && !cloud && (state === "connected" || state === "idle") && (status.installLogoff || status.installBlocked) && (
