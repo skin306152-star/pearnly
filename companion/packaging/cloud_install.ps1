@@ -10,13 +10,23 @@
 #   2. 解压到 %LOCALAPPDATA%\Pearnly\CC-Cloud\<版本>（同版本目录已有 companion.exe 就不重解压）；
 #   3. 启动一次 companion.exe --cloud --pair <令牌>，按退出码打印一行结果；
 #   4. 配对成功（退出码 0）才在本用户「启动」文件夹建快捷方式 CC.lnk：companion.exe --cloud（不带令牌），再启动一次
-#      companion.exe --cloud；配对失败不留快捷方式（之前安装建的、指向上面目录的 CC.lnk 删掉）。
+#      companion.exe --cloud（带 -Logoff 时不起，改为注销本会话，见下）；配对失败不留快捷方式（之前安装建的、指向上面目录的 CC.lnk 删掉）。
 # 不做的事：不要管理员、不改系统设置与执行策略、不建计划任务、不写注册表、不碰上面两个目录与隧道 ctl\install-hello 以外的地方；
 #   令牌不写进任何文件、快捷方式、日志，不回显；不模拟键鼠、不点系统对话框。
 [CmdletBinding()]
-param([Parameter(Mandatory = $true)][string]$Token)
+param([Parameter(Mandatory = $true)][string]$Token, [switch]$Logoff)
 
 $ErrorActionPreference = 'Stop'
+
+# -Logoff（11-30，只有桥自动装时的「安装连接」带它）：本脚本就是这个会话的启动程序，结束时注销本会话（成功、失败、出错都注销），
+# 不在这个会话里起 CC（否则它留在一个断开后够不到隧道的会话里）；之后桥的平常连接新登录一次，由启动文件夹的 CC.lnk 拉起云端 CC。
+# 人手动粘贴的命令不带它：照旧在当前桌面里起 CC，不注销
+function Close-Session {
+    if ($Logoff) {
+        try { & (Join-Path $env:SystemRoot 'System32\logoff.exe') } catch { & (Join-Path $env:SystemRoot 'System32\shutdown.exe') /l }
+    }
+}
+trap { Close-Session; break }
 
 # 结果行按云端主机的界面语言（泰 / 中 / 日，其余英文）；中文与原来相同
 $messages = @{
@@ -36,6 +46,7 @@ if (@('zh', 'th', 'ja') -notcontains $lang) { $lang = 'en' }
 
 function Stop-With([string]$Key, [int]$Code) {
     Write-Host $messages[$Key][$lang]
+    Close-Session
     exit $Code
 }
 
@@ -142,5 +153,7 @@ $link.WorkingDirectory = $dest
 $link.Save()
 [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($link)
 [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
-Start-Process -FilePath $exe -ArgumentList @('--cloud') -WorkingDirectory $dest | Out-Null
+if (-not $Logoff) {
+    Start-Process -FilePath $exe -ArgumentList @('--cloud') -WorkingDirectory $dest | Out-Null
+}
 Stop-With $line $code

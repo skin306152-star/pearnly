@@ -786,6 +786,8 @@ class _InstallHost:
         self.resumed += 1
 
     def pairing_status(self):
+        if self.paired:   # 配好后安装脚本带 -Logoff 注销安装会话：连接随之断开
+            self.session = types.SimpleNamespace(snapshot=lambda: Snapshot(State.IDLE, None, None, "", 0, None))
         return {"state": "paired" if self.paired else "failed"}
 
 
@@ -813,7 +815,7 @@ def test_the_bridge_installs_the_cloud_cc_by_a_start_program_connection_without_
     assert seen[0] is True and seen[1] in ("preparing", "installing", "pairing")   # 进行中：installing + 在做哪一步
     [program] = host.programs
     assert host.ttls == [300.0]   # 安装连接要重新登录、拷包：令牌给 5 分钟
-    assert program.endswith("cloud_install.ps1 -Token 7K3M-Q9TB-ABCD-EFGH-JKMN-PQRS-TVXX")
+    assert program.endswith("cloud_install.ps1 -Token 7K3M-Q9TB-ABCD-EFGH-JKMN-PQRS-TVXX -Logoff")   # 装完注销安装会话
     assert bridge._auto_installing == "" and host.resumed == 1   # 配好了回到平常的连接
     done = json.loads(bridge.call("cloud_status", "{}"))
     assert "installing" not in done and done["step"] == "finding" and "install_blocked" not in done
@@ -955,4 +957,21 @@ def test_a_greeted_install_is_not_cut_short(tmp_path, monkeypatch):
     clock[0] += 120
     calls.pop()()
     assert bridge._auto_installing == host.host   # 握过手：照旧等配对（最多 320 秒）
+    bridge.shutdown()
+
+
+def test_after_pairing_the_bridge_waits_for_the_install_session_to_log_off_before_resuming(tmp_path):
+    # 11-30 真机：配好后立刻断开，安装会话只断开不注销，云端 CC 留在里面够不到隧道；现在等脚本注销会话再回平常连接
+    host = _InstallHost()
+    pending = []
+    bridge = _bridge(tmp_path, {}, [])
+    bridge._later = lambda ms, fn: pending.append(fn)
+    bridge._cloud_host = host
+    bridge._auto_installing, bridge._auto_install_host = host.host, host
+    host.session = types.SimpleNamespace(snapshot=lambda: Snapshot(State.CONNECTED, None, None, "", 0, None))
+    bridge._end_auto_install(host, "paired")
+    assert host.resumed == 0 and pending          # 会话还连着：等
+    host.session = types.SimpleNamespace(snapshot=lambda: Snapshot(State.IDLE, None, None, "", 0, None))
+    pending.pop()()
+    assert host.resumed == 1                      # 注销了：回平常连接
     bridge.shutdown()

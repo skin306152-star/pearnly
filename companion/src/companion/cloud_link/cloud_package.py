@@ -388,11 +388,12 @@ def refresh(root: Path, host: str, *, site: Optional[str] = None, client: Callab
     return prepare(root, host, site=site, client=client, fetch=lambda: entry, bundle=lambda: None, **kwargs)
 
 
-def install_command(drive: str, token: str) -> str:
-    """云端 PowerShell 里打的那一行（令牌已填入）。只放进回包给设置页显示，不进日志、不写文件。"""
+def install_command(drive: str, token: str, logoff: bool = False) -> str:
+    """云端 PowerShell 里打的那一行（令牌已填入）。只放进回包给设置页显示，不进日志、不写文件。
+    ``logoff``：桥自动装时的安装连接用（脚本是那个会话的启动程序，跑完注销本会话、不在里面起 CC）；人手动粘贴的不带。"""
     letter = rdp.drive(drive)
     return ("powershell -NoProfile -ExecutionPolicy Bypass -File "
-            f"\\\\tsclient\\{letter}\\{CC_DIR}\\{SCRIPT} -Token {token}")
+            f"\\\\tsclient\\{letter}\\{CC_DIR}\\{SCRIPT} -Token {token}" + (" -Logoff" if logoff else ""))
 
 
 __all__ = ["CHECKSUM", "CODES", "DOWNLOAD_FAILED", "NO_PACKAGE", "PackageError", "WRITE_FAILED", "download",
