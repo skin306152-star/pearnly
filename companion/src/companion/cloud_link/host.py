@@ -222,6 +222,12 @@ def _qt_window(params, *, password_provider, nonscriptable, on_change, on_closed
     return win
 
 
+def _default_probe_config():
+    from . import window_probe
+
+    return window_probe.load()
+
+
 def _default_nonscriptable():
     from . import nonscriptable
 
@@ -249,13 +255,15 @@ class CloudHost:
                  set_title: Optional[Callable[[Any, str], None]] = None,
                  watch_factory: Optional[Callable[[Path], Any]] = None,
                  fallback_seconds: float = FALLBACK_SECONDS,
-                 run_thread: bool = True) -> None:
+                 run_thread: bool = True,
+                 probe_config: Optional[Callable[[], Any]] = None) -> None:
         self.host = rdp.host(host)
         self._links = links
         self._on_change = on_change or (lambda snapshot, description: None)
         self.root = tunnel_root(self.host, base_dir)
         self._drives = drives
         self._window_factory = window_factory or _qt_window
+        self._probe_config = probe_config or _default_probe_config
         self._available = available or _default_available
         self._forward_factory = forward_factory or _default_forward
         self._password_provider = password_provider
@@ -339,10 +347,18 @@ class CloudHost:
                 self._rotate()
                 self._fresh = True
                 self._start_relay_thread()
+                from . import window_probe
                 from .window import ConnectParams
 
+                probe = self._probe_config()
+                width, height = window_probe.session_size(
+                    probe, window_probe.screen_pixels() if probe.mode == "screen" and probe.size is None else None)
                 params = ConnectParams.make(host=link.host, port=link.port, user=link.user, domain=link.domain,
-                                            tunnel_drive=self.drive)
+                                            tunnel_drive=self.drive, width=width, height=height,
+                                            smart_sizing=probe.smart_sizing, scale=probe.scale)
+                wrote = window_probe.apply_registry(probe)
+                log.info("云端窗口试验：模式=%s 会话=%d×%d 远端缩放=%s 最小化不停画=%s", probe.mode, width, height,
+                         probe.scale or "不设", "已写" if wrote else "不写")
                 provider = (self._password_provider or _link_password_provider)(self.host)
                 self._window = self._window_factory(params, password_provider=self._provide(provider),
                                                     nonscriptable=self._nonscriptable(), on_change=self._changed,

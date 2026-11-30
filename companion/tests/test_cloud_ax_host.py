@@ -37,8 +37,8 @@ class FakeWin32:
         self._step("get_control", hwnd)
         return 0x9000
 
-    def move(self, hwnd, width, height):
-        self.log.append(("move", hwnd, width, height))
+    def move(self, hwnd, width, height, x=0, y=0):
+        self.log.append(("move", hwnd, width, height) + ((x, y) if (x, y) != (0, 0) else ()))
 
     def destroy(self, hwnd):
         self.log.append(("destroy", hwnd))

@@ -91,6 +91,8 @@ class FakeAxHost:
         self.control = Control()
     def resize(self, width, height):
         pass
+    def place(self, x, y, width, height):
+        pass
     def close(self):
         self.control = None
 

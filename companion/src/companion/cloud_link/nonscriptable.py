@@ -29,7 +29,16 @@ import re
 import sys
 from typing import Any, Callable, List, Optional
 
+from ..logger import get_logger
+
+log = get_logger(__name__)
+
 IID_NONSCRIPTABLE3 = "{B3378D90-0728-45C7-8ED7-B6159FB92219}"
+# IMsRdpExtendedSettings（基类 IUnknown）：3 put_Property(BSTR, VARIANT*)、4 get_Property(BSTR, VARIANT*)（微软 Learn
+# 「IMsRdpExtendedSettings interface」；连接前设，连接后不能改）。只在窗口尺寸试验的「按本机屏幕设会话」里用来把远端缩放固定为 100%。
+IID_EXTENDED_SETTINGS = "{302D8188-0052-4807-806A-362B628F9AC5}"
+V_PUT_PROPERTY = 3
+SCALE_PROPERTIES = ("DesktopScaleFactor", "DeviceScaleFactor")
 
 # IMsRdpClientNonScriptable3
 V_PUT_ENABLE_CREDSSP = 23
@@ -108,6 +117,23 @@ class ComCalls:
     def release(self, ptr: int) -> None:
         if ptr:
             self._method(ptr, 2)()
+
+    def put_property_ulong(self, ptr: int, index: int, name: str, value: int) -> int:
+        """``put_Property(BSTR name, VARIANT* value)``，值为 VT_UI4。"""
+        ctypes = self._ctypes
+
+        class VARIANT(ctypes.Structure):
+            _fields_ = [("vt", ctypes.c_ushort), ("r1", ctypes.c_ushort), ("r2", ctypes.c_ushort), ("r3", ctypes.c_ushort),
+                        ("ulVal", ctypes.c_uint32), ("pad", ctypes.c_ubyte * 12)]
+
+        self._oleaut32.SysAllocString.argtypes = [ctypes.c_wchar_p]
+        self._oleaut32.SysAllocString.restype = ctypes.c_void_p
+        bstr = self._oleaut32.SysAllocString(name)
+        try:
+            variant = VARIANT(vt=19, ulVal=int(value))   # VT_UI4
+            return self._method(ptr, index, ctypes.c_void_p, ctypes.POINTER(VARIANT))(bstr, ctypes.byref(variant))
+        finally:
+            self._oleaut32.SysFreeString(bstr)
 
     def put_bool(self, ptr: int, index: int, value: bool) -> int:
         return self._method(ptr, index, self._ctypes.c_short)(VARIANT_TRUE if value else VARIANT_FALSE)
@@ -252,6 +278,25 @@ def read_back(control: int, *, calls: Optional[Any] = None) -> dict:
             calls.release(ptr)
 
 
+def set_scale(control: int, percent: int, *, calls: Optional[Any] = None) -> List[str]:
+    """连接前把远端缩放（``DesktopScaleFactor`` / ``DeviceScaleFactor``）设成 ``percent``。回没设上的项与 HRESULT（空 = 都设上）；
+    不抛错：设不上就按服务器默认连，由真机读回云端 DPI 判断。"""
+    calls = calls or ComCalls()
+    failed: List[str] = []
+    try:
+        ext = calls.query(control, IID_EXTENDED_SETTINGS)
+    except NonScriptableError as error:
+        return [str(error)]
+    try:
+        for name in SCALE_PROPERTIES:
+            hr = calls.put_property_ulong(ext, V_PUT_PROPERTY, name, int(percent))
+            if hr != 0:
+                failed.append("%s %08X" % (name, hr))
+    finally:
+        calls.release(ext)
+    return failed
+
+
 def for_widget(calls_factory: Callable[[], Any] = ComCalls) -> Callable[[Any, Any], None]:
     """给 ``window.CloudWindow(nonscriptable=...)`` 用的函数：``(control, NonScriptable) -> None``（``control`` 即
     ``ax_host.Control``）。"""
@@ -259,5 +304,9 @@ def for_widget(calls_factory: Callable[[], Any] = ComCalls) -> Callable[[Any, An
     def run(control: Any, settings: Any) -> None:
         apply(control_unknown(control), drive=settings.drive, enable_credssp=settings.enable_credssp,
               calls=calls_factory())
+        scale = int(getattr(settings, "scale", 0) or 0)
+        if scale:
+            failed = set_scale(control_unknown(control), scale, calls=calls_factory())
+            log.info("云端窗口试验：远端缩放 %d%% %s", scale, "已设" if not failed else "没设上 " + "; ".join(failed))
 
     return run

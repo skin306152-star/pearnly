@@ -501,9 +501,13 @@ class FakeHost:
         self.control = FakeControl(log, refuse=refuse)
         self.closed = 0
         self.sizes = []
+        self.places = []
 
     def resize(self, width, height):
         self.sizes.append((width, height))
+
+    def place(self, x, y, width, height):
+        self.places.append((x, y, width, height))
 
     def close(self):
         self.closed += 1
@@ -511,7 +515,7 @@ class FakeHost:
         self.log.append(("host-close",))
 
 
-def _fake_window(monkeypatch, *, nonscriptable=lambda c, ns: None, refuse=(), changes=None):
+def _fake_window(monkeypatch, *, nonscriptable=lambda c, ns: None, refuse=(), changes=None, params=None):
     monkeypatch.setattr(window, "available", lambda: True)
     log, hosts = [], []
 
@@ -519,7 +523,7 @@ def _fake_window(monkeypatch, *, nonscriptable=lambda c, ns: None, refuse=(), ch
         hosts.append(FakeHost(hwnd, width, height, router=router, log=log, refuse=refuse))
         return hosts[-1]
 
-    w = window.CloudWindow(PARAMS, password_provider=lambda: log.append(("password",)) or "pw-1",
+    w = window.CloudWindow(params or PARAMS, password_provider=lambda: log.append(("password",)) or "pw-1",
                            nonscriptable=nonscriptable, host_factory=factory,
                            on_change=(lambda s, d: changes.append((s.state, d))) if changes is not None else None)
     return w, hosts[0], log

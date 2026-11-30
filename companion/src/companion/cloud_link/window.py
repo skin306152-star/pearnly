@@ -83,14 +83,22 @@ class ConnectParams:
     tunnel_drive: str
     width: int = rdp.DEFAULT_WIDTH
     height: int = rdp.DEFAULT_HEIGHT
+    # 窗口可拉伸：控件开 SmartSizing，画面等比缩放、居中（False = 窗口固定一比一）
+    smart_sizing: bool = False
+    # 连接前显式设的远端缩放百分比（0 = 不设，按服务器默认）
+    scale: int = 0
 
     @classmethod
     def make(cls, *, host: str, port: int, user: str, domain: str, tunnel_drive: str,
-             width: int = rdp.DEFAULT_WIDTH, height: int = rdp.DEFAULT_HEIGHT) -> "ConnectParams":
+             width: int = rdp.DEFAULT_WIDTH, height: int = rdp.DEFAULT_HEIGHT,
+             smart_sizing: bool = False, scale: int = 0) -> "ConnectParams":
         user, domain = rdp.split_account(domain + "\\" + user if domain else user)
         if not rdp.MIN_SIZE <= int(width) <= rdp.MAX_WIDTH or not rdp.MIN_SIZE <= int(height) <= rdp.MAX_HEIGHT:
             raise rdp.RdpValueError("size")
-        return cls(rdp.host(host), rdp.port(port), user, domain, rdp.drive(tunnel_drive), int(width), int(height))
+        if int(scale) and not 100 <= int(scale) <= 500:
+            raise rdp.RdpValueError("scale")
+        return cls(rdp.host(host), rdp.port(port), user, domain, rdp.drive(tunnel_drive), int(width), int(height),
+                   bool(smart_sizing), int(scale))
 
 
 @dataclass(frozen=True)
@@ -99,6 +107,7 @@ class NonScriptable:
 
     enable_credssp: bool
     drive: str
+    scale: int = 0   # 远端缩放百分比（0 = 不设）
 
 
 def _set(obj: Any, name: str, value: Any) -> None:
@@ -164,7 +173,9 @@ def apply_settings(ax: Any, params: ConnectParams, password: str, *,
     _set(adv, "RedirectPorts", False)
     _set(adv, "RedirectSmartCards", False)
     _set(adv, "RedirectDrives", False)        # 不整体映射；隧道盘由 nonscriptable 在 DriveCollection 里单独打开
-    nonscriptable(ax, NonScriptable(enable_credssp=True, drive=params.tunnel_drive))
+    if params.smart_sizing:
+        _set(adv, "SmartSizing", True)        # 画面缩放到控件大小（只在本机缩放，会话分辨率不变）
+    nonscriptable(ax, NonScriptable(enable_credssp=True, drive=params.tunnel_drive, scale=params.scale))
     if start_program is not None:
         set_start_program(ax, start_program)
     _set(adv, "ClearTextPassword", password)
@@ -231,6 +242,21 @@ def fitted_size(width: int, height: int, ratio: float) -> tuple:
     return max(1, math.ceil(int(width) / ratio)), max(1, math.ceil(int(height) / ratio))
 
 
+def content_rect(client_w: int, client_h: int, remote_w: int, remote_h: int) -> tuple:
+    """可拉伸窗口里控件子窗口的位置（物理像素 ``(x, y, 宽, 高)``）：按远程画面宽高比等比放进客户区、居中，余下留底色。"""
+    client_w, client_h = max(1, int(client_w)), max(1, int(client_h))
+    remote_w, remote_h = max(1, int(remote_w)), max(1, int(remote_h))
+    if client_w * remote_h <= client_h * remote_w:      # 客户区更「高」：宽占满
+        width, height = client_w, max(1, round(client_w * remote_h / remote_w))
+    else:                                               # 客户区更「宽」：高占满
+        width, height = max(1, round(client_h * remote_w / remote_h)), client_h
+    return (client_w - width) // 2, (client_h - height) // 2, width, height
+
+
+# 可拉伸窗口能缩到的最小逻辑尺寸
+MIN_STRETCH = (320, 200)
+
+
 class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
     """云端 Express 连接窗口。构造后调 :meth:`start` 以最小化显示并开始连接。
 
@@ -258,7 +284,13 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
             from ..gui_icon import pearnly_icon
             icon = pearnly_icon()
         self.setWindowIcon(icon)
-        self._fit()
+        self._black_background()
+        if params.smart_sizing:
+            # 可拉大、可最大化；开出来先是一比一大小（按物理像素）
+            self.setMinimumSize(*MIN_STRETCH)
+            self.resize(*fitted_size(params.width, params.height, float(self.devicePixelRatioF() or 1.0)))
+        else:
+            self._fit()
         self.session = CloudSession(self._open, self._close, clock)
         self.events = EventRouter(self.session,
                                   read_extended=lambda: self._control().property("ExtendedDisconnectReason"),
@@ -268,6 +300,7 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
             self._host = (host_factory or ax_host.AxHost)(int(self.winId()), width, height, router=self.events)
         except ax_host.AxUnavailable as error:
             raise WindowUnavailable(str(error)) from None
+        self._layout()
         self._timer = _QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._retry_due)
@@ -359,6 +392,30 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
         """远程画面的物理像素：始终是远程桌面分辨率本身（一比一，不缩放：代录按坐标点，点击要准）。"""
         return max(1, int(self._params.width)), max(1, int(self._params.height))
 
+    def _black_background(self) -> None:
+        """客户区底色黑（控件盖不到的边：可拉伸时等比留下的边、逻辑尺寸取整多出的 1 个物理像素），不露白线。"""
+        from PySide6.QtGui import QColor, QPalette
+
+        palette = self.palette()
+        palette.setColor(QPalette.ColorRole.Window, QColor(0, 0, 0))
+        self.setPalette(palette)
+        self.setAutoFillBackground(True)
+
+    def _client_pixels(self) -> tuple:
+        ratio = float(self.devicePixelRatioF() or 1.0)
+        return int(round(self.width() * ratio)), int(round(self.height() * ratio))
+
+    def _layout(self) -> None:
+        """控件子窗口摆放：可拉伸 → 等比居中；固定 → 远程分辨率一比一，放在左上角。"""
+        host = getattr(self, "_host", None)   # 构造中途（宿主还没建好）的尺寸事件不管
+        if host is None:
+            return
+        if self._params.smart_sizing:
+            client_w, client_h = self._client_pixels()
+            host.place(*content_rect(client_w, client_h, self._params.width, self._params.height))
+        else:
+            host.resize(*self._pixels())
+
     def _fit(self) -> None:
         """窗口大小贴合远程画面（11-28 用户：去掉四周灰边、不像画中画，点击准优先、不缩放）：逻辑尺寸 = 远程分辨率 ÷ 屏幕缩放，
         固定大小（不能拉大、不能最大化，拉大只会多出灰边）。以前按逻辑像素开 1280×800，150% 缩放的屏幕上窗口是 1920×1200
@@ -394,16 +451,17 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
 
     def resizeEvent(self, event: Any) -> None:  # noqa: N802 - Qt 命名
         super().resizeEvent(event)
-        host = getattr(self, "_host", None)   # 构造中途（宿主还没建好）的尺寸事件不管
-        if host is not None:
-            host.resize(*self._pixels())
+        self._layout()
 
     def changeEvent(self, event: Any) -> None:  # noqa: N802 - Qt 命名
         """拖到缩放不同的另一块屏上：按新屏的缩放重新贴合。"""
         super().changeEvent(event)
         if getattr(self, "_params", None) is not None and event is not None and \
                 getattr(event, "type", lambda: None)() == _SCREEN_CHANGE:
-            self._fit()
+            if self._params.smart_sizing:
+                self._layout()
+            else:
+                self._fit()
 
     def closeEvent(self, event: Any) -> None:  # noqa: N802 - Qt 命名
         """关窗 = 断开，不重连；随后退订控件事件、销毁控件。"""

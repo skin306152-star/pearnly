@@ -171,8 +171,12 @@ class AxHost:
         return self._closed
 
     def resize(self, width: int, height: int) -> None:
+        self.place(0, 0, width, height)
+
+    def place(self, x: int, y: int, width: int, height: int) -> None:
+        """控件子窗口放在父窗口客户区的 ``(x, y)``，大小 ``width × height``（物理像素）。"""
         if self._hwnd and not self._closed:
-            self._win32.move(self._hwnd, max(int(width), 1), max(int(height), 1))
+            self._win32.move(self._hwnd, max(int(width), 1), max(int(height), 1), int(x), int(y))
 
     def close(self) -> None:
         """退订事件、放掉 IDispatch / IUnknown、销毁子窗口（控件随之销毁）。断开由 ``window`` 在这之前做。"""
@@ -259,8 +263,8 @@ class Win32:
             raise AxUnavailable("AtlAxGetControl %08X" % hr)
         return int(out.value)
 
-    def move(self, hwnd: int, width: int, height: int) -> None:
-        self._user32.MoveWindow(hwnd, 0, 0, width, height, True)
+    def move(self, hwnd: int, width: int, height: int, x: int = 0, y: int = 0) -> None:
+        self._user32.MoveWindow(hwnd, x, y, width, height, True)
 
     def destroy(self, hwnd: int) -> None:
         self._user32.DestroyWindow(hwnd)

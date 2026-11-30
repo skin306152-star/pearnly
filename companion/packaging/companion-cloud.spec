@@ -43,6 +43,7 @@ _CLOUD_EXCLUDES = [
     # 且会尝试导入 Qt / comtypes（comtypes 已在上面排除）
     "src.companion.cloud_link.host", "src.companion.cloud_link.window", "src.companion.cloud_link.ax_host",
     "src.companion.cloud_link.nonscriptable", "src.companion.cloud_link.settings_link",
+    "src.companion.cloud_link.window_probe",
     # 桥把云端安装文件放进隧道盘（下载、缓存、写 cc\）也只在桥上跑
     "src.companion.cloud_link.cloud_package",
 ]
