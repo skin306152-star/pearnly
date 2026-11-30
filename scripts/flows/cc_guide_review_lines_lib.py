@@ -72,7 +72,10 @@ def press_confirm(name: str, wait_for: str = "card", shot: str = ""):
 def answer_questions(name: str = "判定卡"):
     """判定卡（第 1 期那张卡）一页一题：有推荐点推荐，没有点第一项，点「下一步 / 提交」，直到卡不再是问题卡（没有题直接回）。"""
     return {"name": name, "js": JS + HELP +
-            "await sleep(600); const asked=[]; for(let k=0;k<14;k++){const c=card(); const opts=[...(c?.querySelectorAll('[data-slot=\"cc-askq-option\"]')||[])]; "
+            "await sleep(600); const asked=[]; for(let k=0;k<14;k++){ "
+            # 每一题先等选项从服务端取回（物料题的选项是搜索出来的），或者已经到了复核卡
+            "await until(()=>card()?.querySelector('[data-slot=\"cc-askq-option\"]')||card()?.querySelector('[data-slot=\"cc-guide-review\"]'),160); "
+            "const c=card(); const opts=[...(c?.querySelectorAll('[data-slot=\"cc-askq-option\"]')||[])]; "
             " if(!opts.length) break; const title=c.querySelector('[data-slot=\"cc-askq-question\"]')?.innerText.trim()||''; "
             " const hit=opts.find(o=>o.querySelector('[data-slot=\"badge\"]'))||opts[0]; asked.push({title, picked: hit.innerText.trim().split('\\n')[0]}); "
             " if(!hit.hasAttribute('data-checked')) hit.click(); await sleep(250); "

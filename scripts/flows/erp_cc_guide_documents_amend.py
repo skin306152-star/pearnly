@@ -56,7 +56,7 @@ def verify(lab, manifest, params, camera_code=None):
     made = record.get("purchase")
     old = lib.web_view(lab, manifest, params, params["original"])
     new = lib.web_view(lab, manifest, params, made) if made else {}
-    before = params.get("original_lines") or []
+    before, head = params.get("original_lines") or [], params.get("original_head") or {}
     keep = ("product", "category", "warehouse", "wht_rate", "item_type")
     after = new.get("lines") or []
     voided = lib.web_void(lab, manifest, made) if made and new.get("status") == "submitted" else {}
@@ -65,10 +65,11 @@ def verify(lab, manifest, params, camera_code=None):
          "ok": record.get("amends") == params["original"] and record.get("status") == "confirmed" and bool(made)},
         {"case": "原单已作废（网页「修改」同一条：作废原因「修改」）", "seen": old,
          "ok": old.get("status") == "void" and bool(old.get("void_reason"))},
-        {"case": "新单已提交、修改自原单、来源同原单、单号是改过的、付款同原单", "seen": new,
-         "ok": new.get("status") == "submitted" and new.get("corrected_from") == params["original"] and new.get("source") == old.get("source")
-         and new.get("doc_no") == params["doc_no"] and new.get("is_paid") == old.get("is_paid")
-         and new.get("payment_method") == old.get("payment_method") and new.get("listed") is True},
+        # 付款与来源对的是修改前的原单（原单作废后付款已冲回，is_paid 变 0）
+        {"case": "新单已提交、修改自原单、来源同原单、单号是改过的、付款同修改前的原单", "seen": {"new": new, "before": head},
+         "ok": new.get("status") == "submitted" and new.get("corrected_from") == params["original"] and new.get("source") == head.get("source")
+         and new.get("doc_no") == params["doc_no"] and int(new.get("is_paid") or 0) == int(head.get("is_paid") or 0)
+         and new.get("payment_method") == head.get("payment_method") and new.get("listed") is True},
         {"case": "行上的物料、分类、预扣税、仓库、入不入库与原单一致，只有改过的数量变成 3", "seen": {"before": before, "after": after},
          "ok": len(after) == len(before) == 1 and all(str(after[0].get(k) or "") == str(before[0].get(k) or "") for k in keep)
          and float(after[0].get("qty") or 0) == 3.0 and float(after[0].get("unit_price") or 0) == float(before[0].get("unit_price") or 0)},

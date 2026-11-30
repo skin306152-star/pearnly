@@ -45,10 +45,12 @@ if {original!r}:
 from pearnly_core.assistant import sessions
 clean = sessions.create(project={params['company']!r}, period=frappe.utils.today()[:7], mode="chat")
 frappe.db.set_value("Pearnly Assistant Session", {{"session_id": clean["id"]}}, "title", {params['tag'] + '-manual'!r})
+paid = frappe.db.get_value("Purchase Document", original, ["is_paid", "payment_method", "source"], as_dict=True) if original else {{}}
 lines = frappe.get_all("Purchase Line", filters={{"parent": original}}, fields=["product", "category", "warehouse", "wht_rate", "qty",
                                                                               "unit_price", "item_type"], order_by="idx asc") if original else []
 frappe.db.commit()
-print(json.dumps({{"clean": clean["id"], "original": original, "original_lines": lines, "month": frappe.utils.today()[:7]}}, default=str))
+print(json.dumps({{"clean": clean["id"], "original": original, "original_lines": lines, "original_head": paid,
+                  "month": frappe.utils.today()[:7]}}, default=str))
 """)
     except Exception:
         intake_flow.cleanup(lab, manifest, params)
