@@ -123,3 +123,15 @@ test('共用模块 stick：冻结的列按左边已冻结列的宽度和贴住�
   assert.equal(cells.b[0].style.position, '', 'b 没冻结：清掉');
   assert.ok(cells.c[0].classList.set.has('pearnly-frozen-last') && !cells.a[0].classList.set.has('pearnly-frozen-last'));
 });
+
+test('共用模块 kind / room：手机上文本列换行、短列不换行（列声明 → 字段类型 → 本页的值）；冻结上限手机 40%、电脑 60%', async () => {
+  const columns = harness({ mobile: true }).frappe.pearnly.table_columns;
+  assert.equal(columns.kind({ declared: false, fieldtype: 'Data' }), 'short', '列声明优先');
+  assert.equal(columns.kind({ declared: true, fieldtype: 'Int' }), 'text');
+  assert.equal(columns.kind({ fieldtype: 'Link', values: ['1'] }), 'text', '字段类型其次');
+  assert.equal(columns.kind({ fieldtype: 'Currency', values: ['abc'] }), 'short');
+  assert.equal(columns.kind({ values: ['1,204', '-8', '', null, '2026-11-30', '฿ 12.50', '—'] }), 'short', '算出来的列看值：数字、金额、日期、空');
+  assert.equal(columns.kind({ values: ['8', 'PK-PL-0012'] }), 'text');
+  assert.equal(columns.room(500), 200);
+  assert.equal(harness({ mobile: false }).frappe.pearnly.table_columns.room(500), 300);
+});

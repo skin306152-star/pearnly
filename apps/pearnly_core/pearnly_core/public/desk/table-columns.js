@@ -40,6 +40,22 @@
 	// 电脑 60%）。选列对话框置灰、表格把冻结列收窄（`p.table`）都按这一个数
 	const room = width => width * (mobile() ? 0.4 : 0.6);
 
+	// ── 手机上文本列换行（11-30 用户：「手机端太长的字段建议换行，这样能给出多一点位置显示其它字段」）──
+	// 哪列是「文本列」：列声明 `wrap: true / false` 优先；否则按 DocType 字段类型（文字、链接类 = 文本，数字 / 金额 / 日期 / 选项 / 勾选 = 短列）；
+	// 字段不在 DocType 里（页面算出来的列）就看本页的值：全是数字、日期或空 = 短列，否则文本。不按列名逐页写死。
+	// 文本列在手机上最宽 `text_width()`（约 7.5 个字宽），放不下就折行、行跟着变高，不出省略号；短列按内容宽、不换行。电脑宽度不用这些。
+	const TEXT_TYPES = new Set(["Data", "Link", "Dynamic Link", "Small Text", "Text", "Long Text", "Text Editor", "Read Only"]);
+	const SHORT_TYPES = new Set(["Int", "Float", "Currency", "Percent", "Date", "Datetime", "Time", "Duration", "Select", "Check", "Rating"]);
+	const SHORT_VALUE = /^[-+]?[\d.,\s฿$%:/—–-]*$/;  // 数字、金额、百分比、日期时间、破折号
+	function kind({declared, fieldtype, values = []}) {
+		if (declared === true) return "text";
+		if (declared === false) return "short";
+		if (TEXT_TYPES.has(fieldtype)) return "text";
+		if (SHORT_TYPES.has(fieldtype)) return "short";
+		return values.every(value => SHORT_VALUE.test(String(value ?? "").trim())) ? "short" : "text";
+	}
+	const text_width = () => Math.round(7.5 * (parseFloat(getComputedStyle(document.body).fontSize) || 14));
+
 	// 显示的列（照原顺序）
 	const visible = (fields, chosen, subject) => fields.filter(name => name === subject || !chosen.hidden.includes(name));
 
@@ -97,7 +113,7 @@
 	function stick({order, frozen, cells, all, width_of}) {
 		for (const el of all) {
 			el.classList.remove("pearnly-frozen", "pearnly-frozen-last");
-			Object.assign(el.style, {position: "", left: "", zIndex: "", backgroundColor: ""});
+			Object.assign(el.style, {position: "", left: "", zIndex: "", backgroundColor: "", boxShadow: ""});
 		}
 		const wanted = new Set(frozen);
 		let left = 0, last = null;
@@ -110,8 +126,19 @@
 			left += width_of(name);
 			last = name;
 		}
-		if (last) for (const el of cells(last)) el.classList.add("pearnly-frozen-last");
+		// 格子右边的列间距（原生列表 `margin-right`）也要盖住，不然滑过去的列在这条缝里露出一截；最后一列冻结列的分隔线贴着格子右边
+		// （同 DataTable `dt-cell--sticky-last`），间距里铺底色
+		for (const name of order) {
+			if (!wanted.has(name)) continue;
+			for (const el of cells(name)) {
+				const gap = parseFloat(getComputedStyle(el).marginRight) || 0;
+				const cover = gap ? `${gap}px 0 0 ${el.style.backgroundColor}` : "";
+				const line = name === last ? "1px 0 0 var(--border-color)" : "";
+				el.style.boxShadow = [line, cover].filter(Boolean).join(", ");
+				if (name === last) el.classList.add("pearnly-frozen-last");
+			}
+		}
 	}
 
-	p.table_columns = {key, load, save, visible, open, stick, background, room};
+	p.table_columns = {key, load, save, visible, open, stick, background, room, kind, text_width, mobile};
 })();

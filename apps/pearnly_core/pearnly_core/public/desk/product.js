@@ -617,12 +617,90 @@ frappe.provide("frappe.pearnly");
 	// 手机上带选列的表：行高够两行字；表格滚动区高度随行数（框架手机上把所有表格的滚动区盖成「屏高 − 260px」，
 	// 行少时横向滚动条掉在一屏之下）。行是表格组件按行高绝对定位画的，只能按 行数 × 行高 定高，不能 auto
 	// （同盘点「各区进度」小表的做法）；最多仍是框架那个高度。
-	const PHONE_ROW = 48;
-	const fit_height = (host, rows) => {
+	const PHONE_ROW = 40;
+	const fit_height = (host, total) => {
 		const scroll = host.querySelector(".dt-scrollable");
 		if (!scroll) return;
 		const bar = scroll.offsetHeight - scroll.clientHeight;
-		scroll.style.setProperty("height", `min(${rows * PHONE_ROW + bar + 1}px, calc(100vh - 260px))`, "important");
+		scroll.style.setProperty("height", `min(${total + bar + 1}px, calc(100vh - 260px))`, "important");
+	};
+	// 手机上带选列的表各列多宽、各行多高（11-30 用户：「手机端太长的字段建议换行，这样能给出多一点位置显示其它字段」）：
+	// 列按类（`table_columns.kind`：列声明 `wrap` → 本页的值）——文本列宽 = 本页最长内容（含列头），最多约 7.5 个字宽，放不下折行；
+	// 数字 / 金额 / 日期这类短列按内容宽、不换行；冻结的列按内容宽、合计收进上限（手机 40%）。
+	// 行高逐行量：用与表格同样的结构（行 → 格 → 内容）照这些宽度排一遍，返回每行（按原始行号）的高度。
+	const phone_layout = (host, specs, shown) => {
+		const cap = p.table_columns.text_width();
+		// 探针照表格的结构（表格 → 滚动区 → 行 → 格 → 内容）：框架按这些层级给字距、等宽数字（tnum）、首列内边距，量出来才与真表一样
+		const shell = document.createElement("div");
+		shell.className = "datatable";
+		Object.assign(shell.style, {position: "absolute", visibility: "hidden", left: "-9999px", top: "0", width: "max-content"});
+		const probe = document.createElement("div");
+		probe.className = "dt-scrollable";
+		probe.style.setProperty("height", "auto", "important");
+		probe.style.overflow = "visible";
+		shell.appendChild(probe);
+		host.appendChild(shell);
+		const row = () => {
+			const el = document.createElement("div");
+			el.className = "dt-row";
+			el.style.height = "auto";  // 框架把表格行定成 35px（frappe_datatable.scss），手机上的表格行随格子高（product.css）
+			probe.appendChild(el);
+			return el;
+		};
+		const cell = (line, html, width, index) => {
+			const outer = document.createElement("div");
+			outer.className = `dt-cell dt-cell--col-${index}`;
+			const inner = document.createElement("div");
+			inner.className = `dt-cell__content dt-cell__content--col-${index}`;
+			// 不给宽 = 量不折行时多宽；给宽 = 照这个宽折行（折行规则同 product.css 里手机上的格子）
+			Object.assign(inner.style, width ? {width: `${width}px`, whiteSpace: "normal", overflowWrap: "anywhere", lineHeight: "1.45"}
+				: {width: "max-content", whiteSpace: "nowrap"});
+			inner.innerHTML = html;
+			outer.appendChild(inner);
+			line.appendChild(outer);
+			return inner;
+		};
+		const plain = html => $("<div>").html(html).text();
+		const header_extra = 16;  // 列头右边留给排序箭头 / 菜单
+		const natural = specs.map((spec, index) => {
+			const line = row();
+			const widths = [cell(line, p.escape(spec.name || ""), null, index).getBoundingClientRect().width + header_extra,
+				...shown.map(values => cell(line, values[index], null, index).getBoundingClientRect().width)];
+			probe.replaceChildren();
+			return Math.ceil(Math.max(...widths)) + 2;
+		});
+		specs.forEach((spec, index) => {
+			const text = p.table_columns.kind({declared: spec.wrap, values: shown.map(values => plain(values[index]))}) === "text";
+			spec.width = spec.sticky || !text ? natural[index] : Math.min(natural[index], cap);
+		});
+		// 冻结的列合计收进上限：表格占宿主的内容宽（宿主自己有左右内边距），表格组件给每格另加 2px 边框
+		const style = getComputedStyle(host);
+		const inner = (host.clientWidth || window.innerWidth) - parseFloat(style.paddingLeft || 0) - parseFloat(style.paddingRight || 0);
+		const frozen = specs.filter(spec => spec.sticky);
+		const room = p.table_columns.room(inner) - 2 * frozen.length;
+		const used = frozen.reduce((sum, spec) => sum + spec.width, 0);
+		if (used > room) for (const spec of frozen) spec.width = Math.floor(spec.width * room / used);
+		const heights = shown.map(values => {
+			const line = row();
+			specs.forEach((spec, index) => cell(line, values[index], spec.width, index));
+			const height = Math.max(PHONE_ROW, Math.ceil(line.getBoundingClientRect().height));
+			probe.replaceChildren();
+			return height;
+		});
+		shell.remove();
+		return heights;
+	};
+	// 表格组件的行是虚拟滚动画的（hyperlist，按行高绝对定位）。它本来就支持逐行高度（行高给数组），表格组件只是把选项 `cellHeight` 原样交给它；
+	// 排序、筛选后行的顺序变了，所以每次画行前按这次的行序把高度数组排好（只包这一张表自己的方法，不改组件原型）。
+	const per_row_heights = (table, heights) => {
+		const body = table.bodyRenderer;
+		const draw = body.renderRows.bind(body);
+		body.renderRows = rows => {
+			const visible = new Set(rows.map(row => row.meta.rowIndex));
+			table.options.cellHeight = table.datamanager.rowViewOrder.filter(index => visible.has(index))
+				.map(index => heights[index] ?? PHONE_ROW);
+			return draw(rows);
+		};
 	};
 	// 各张带选列的表此刻每列画多宽（手机上冻结列收窄后的宽度），选列对话框按它算冻结合计
 	const rendered = new Map();
@@ -653,18 +731,14 @@ frappe.provide("frappe.pearnly");
 			keep = fields.map(name => shown.has(name));
 			specs = specs.map((spec, index) => ({...spec, sticky: chosen.frozen.includes(fields[index])}))
 				.filter((_, index) => keep[index]);
-			if (phone) {
-				// 表格占宿主的内容宽（宿主自己有左右内边距）；表格组件给每格另加 2px 边框
-				const style = getComputedStyle(parent[0]);
-				const inner = (parent[0].clientWidth || window.innerWidth) - parseFloat(style.paddingLeft || 0) - parseFloat(style.paddingRight || 0);
-				const frozen = specs.filter(spec => spec.sticky && spec.width);
-				const room = p.table_columns.room(inner) - 2 * frozen.length;
-				const used = frozen.reduce((sum, spec) => sum + spec.width, 0);
-				if (used > room) for (const spec of frozen) spec.width = Math.floor(spec.width * room / used);
-			}
-			rendered.set(pick.scope, Object.fromEntries(specs.map(spec => [String(spec.key), spec.width])));
 		}
 		data = data.map(row => row.filter((_, index) => keep[index]));
+		// 手机上的列宽与逐行高度（见 `phone_layout`）：按格子里实际要显示的内容量
+		const heights = phone ? phone_layout(parent[0], specs, data.map(row => specs.map((spec, index) => {
+			const value = row[index];
+			return spec.format ? spec.format(value, row, spec, data) : (value == null ? "" : String(value));  // 同下面建行
+		}))) : null;
+		if (pick && p.table_columns) rendered.set(pick.scope, Object.fromEntries(specs.map(spec => [String(spec.key), spec.width])));
 		const rows = data.map((row) => specs.map((spec, index) => {
 			const value = row[index];
 			const html = spec.format ? spec.format(value, row, spec, data) : (value == null ? "" : String(value));
@@ -688,11 +762,14 @@ frappe.provide("frappe.pearnly");
 			checkboxColumn: false,
 			language: frappe.boot.lang,
 			translations: frappe.utils.datatable.get_translations(),
-			...(phone ? {cellHeight: PHONE_ROW} : {}),
+			...(phone ? {cellHeight: heights} : {}),
 			...table_options,
 		});
 		parent[0].classList.toggle("pearnly-table-pick", Boolean(pick && p.table_columns));
-		if (phone) fit_height(parent[0], data.length);
+		if (phone) {
+			per_row_heights(table, heights);
+			fit_height(parent[0], heights.reduce((sum, height) => sum + height, 0));
+		}
 		// **点列头直接排序**（用户 2026-09-25："点列头我要的是这种，不要那种繁琐的点开、选择"）：
 		// 官方只把排序藏在列头右侧那颗小箭头的菜单里。这里沿用**官方自己的排序通道**
 		// （菜单里那三项调用的就是同一个 `columnmanager.sortColumn`），把它绑到列头本身：

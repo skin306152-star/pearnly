@@ -134,9 +134,9 @@ body.pearnly-product-desk .frappe-list .result .list-row-head .level-left.list-h
 	}
 }
 @media (max-width: 575.98px) {
-	/* 手机上名称列固定 32% 屏宽、长名称折两行（11-30 主会话看截图：40% 再加勾选框，冻结的名称占了近一半屏，右边只看得到一两列；
-	   现在冻结列不到屏宽 40%，375 宽右边一屏看得到两三列）。表头与各行同宽（固定宽，不随各行内容伸缩），列才对得齐；
-	   列定义的行内宽度 / 底线在手机上让位（`list.js` resize_list 的底线按同一个 32%）。完整名称点进去看。 */
+	/* 手机上名称列固定 32% 屏宽、长名称折行完整显示（11-30 主会话看截图：40% 再加勾选框，冻结的名称占了近一半屏，右边只看得到一两列；
+	   现在冻结列不到屏宽 40%，375 宽右边一屏看得到两三列；用户：太长的字段换行，不出省略号）。表头与各行同宽（固定宽，不随各行内容伸缩），列才对得齐；
+	   列定义的行内宽度 / 底线在手机上让位。 */
 	body.pearnly-product-desk .frappe-list .result .list-row-col.list-subject,
 	body.pearnly-product-desk .frappe-list.pearnly-wrap-subject .result-container .result .list-row-container .level-left .list-row-col.list-subject {
 		flex: 0 0 32vw !important;
@@ -145,12 +145,18 @@ body.pearnly-product-desk .frappe-list .result .list-row-head .level-left.list-h
 		max-width: 32vw !important;
 	}
 	body.pearnly-product-desk .frappe-list .result .list-row-container:not(:has(.list-row-head)) .list-subject > a.level-item {
-		display: -webkit-box;
-		-webkit-box-orient: vertical;
-		-webkit-line-clamp: 2;
-		overflow: hidden;
+		overflow: visible;
 		white-space: normal;
 		overflow-wrap: anywhere;
+	}
+	/* 文本列（`list.js` phone_column_widths 按类挂 `pearnly-wrap-col`、定宽）放不下就折行、行跟着变高，不出省略号；长串编码也能折 */
+	body.pearnly-product-desk .frappe-list .result .list-row-col.pearnly-wrap-col,
+	body.pearnly-product-desk .frappe-list .result .list-row-col.pearnly-wrap-col > span,
+	body.pearnly-product-desk .frappe-list .result .list-row-col.list-subject {
+		overflow: visible;
+		white-space: normal;
+		overflow-wrap: anywhere;
+		text-overflow: clip;
 	}
 	body.pearnly-product-desk .layout-main-section .frappe-list .result-container .list-row-container:not(:has(.list-row-head)) .list-row.level {
 		align-items: center;
@@ -186,30 +192,23 @@ body.pearnly-product-desk .pearnly-table-pick .datatable .dt-row-header > .dt-ce
 	height: auto !important;
 	align-self: stretch;
 }
-/* 手机宽度：行高按两行字（`PHONE_ROW`），行随格子高；格子里的字竖向居中；冻结的列（已按上限收窄）长文字折两行、
-   超出出省略号，完整内容点进去看。 */
+/* 手机宽度（11-30 用户：太长的字段换行，给其它字段多留位置）：各列宽与统一行高由 product.js `phone_layout` 按内容算好
+   （文本列最多约 7.5 个字宽，数字 / 日期这类短列按内容宽）；格子里的字放不下就折行、不出省略号（各行高度已按内容量好），
+   一行里各格的字都从顶上排起；列头也可折行，表头那行随之变高。 */
 @media (max-width: 575.98px) {
 	body.pearnly-product-desk .pearnly-table-pick .datatable .dt-row {
 		height: auto;
 	}
 	body.pearnly-product-desk .pearnly-table-pick .dt-cell:not(.dt-cell--header) {
 		display: flex;
-		align-items: center;
+		align-items: flex-start;
 	}
-	body.pearnly-product-desk .pearnly-table-pick .dt-cell:not(.dt-cell--header) > .dt-cell__content {
+	body.pearnly-product-desk .pearnly-table-pick .dt-cell > .dt-cell__content {
 		flex: none;
-		max-height: 100%;
-	}
-	body.pearnly-product-desk .pearnly-table-pick .dt-cell--sticky:not(.dt-cell--header) > .dt-cell__content {
-		display: -webkit-box;
-		-webkit-box-orient: vertical;
-		-webkit-line-clamp: 2;
-		padding-block: 0;
-		line-height: 1.45; /* 泰文上下标要这么高，否则下标元音被裁 */
-		max-height: 2.9em;
-		overflow: hidden;
 		white-space: normal;
 		overflow-wrap: anywhere;
+		text-overflow: clip;
+		line-height: 1.45; /* 泰文上下标要这么高，否则下标元音被裁；与 phone_layout 量高时一致 */
 	}
 }
 body.pearnly-product-desk .frappe-list .list-row-col.pearnly-frozen-last {

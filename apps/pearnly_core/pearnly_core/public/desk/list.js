@@ -479,23 +479,20 @@
 		resize_list() {
 			if (this.destroyed || !this.page.main.is(":visible")) return;
 			if (this.compact_columns) this.apply_column_widths();
+			const phone = Boolean(frappe.is_mobile?.());
+			if (phone) this.phone_column_widths();
 			this.set_trailing_width();
-			if (this.compact_columns && this.data.length) {
+			if (phone) this.$result.children(".list-row-container").css({width: "fit-content", minWidth: "100%"});
+			else if (this.compact_columns && this.data.length) {
 				const row = this.$result.find(".list-row")[0];
 				const px = (el, property) => parseFloat(getComputedStyle(el)[property]) || 0;
 				const columns = Array.from(row.querySelectorAll("[data-fieldname]"));
-				// 手机上名称列固定 32% 屏宽（product.css `--pearnly-subject-phone`），按这个算底线
-				const floor = i => (i === 0 && frappe.is_mobile?.() ? Math.min(this.spec[0].min_width || 0, window.innerWidth * 0.32)
-					: this.spec[i].min_width || 0);
-				const minColumns = columns.reduce((sum, el, i) => sum + floor(i) + px(el, "marginRight"), 0);
+				const minColumns = columns.reduce((sum, el, i) => sum + (this.spec[i].min_width || 0) + px(el, "marginRight"), 0);
 				const right = row.querySelector(".level-right");
 				const minWidth = minColumns + right.getBoundingClientRect().width
 					+ px(row.parentElement, "paddingLeft") + px(row.parentElement, "paddingRight");
-				// 手机与电脑同一张表（11-30 用户「按网页端真实现实效果，内容区左右滑动」）：行宽随内容（原生 `fit-content`），至少一屏、
-				// 至少各列底线宽之和；放不下就在结果区里横滑（不再写死 100%：那样名称后面的列被截在左区里、表头计数压到列头上）
-				// 电脑照旧（整行 100%、窗口窄时名称先收再换行，11-20）
-				this.$result.children(".list-row-container").css(frappe.is_mobile?.()
-					? {width: "fit-content", minWidth: `max(100%, ${Math.ceil(minWidth)}px)`} : {width: "100%", minWidth});
+				// 电脑：整行 100%、窗口窄时名称先收再换行（11-20）；手机见上（行宽随各列，放不下在结果区里横滑）
+				this.$result.children(".list-row-container").css({width: "100%", minWidth});
 			}
 			this.apply_frozen();
 			if (this.container) {
@@ -503,6 +500,30 @@
 				// full-page list whose height Frappe derives from the viewport top.
 				this.$frappe_list.find(".result-container").css({height: "auto", maxHeight: "60vh"});
 			} else this.set_result_height();
+		}
+		// 手机上每列的宽（11-30 用户：「手机端太长的字段建议换行，这样能给出多一点位置显示其它字段」）：名称列见 product.css（32vw、折行）；
+		// 其余列按类（`table_columns.kind`：列声明 `wrap` → DocType 字段类型 → 本页的值）——文本列宽 = 本页最长内容，最多约 7.5 个字宽，
+		// 放不下折行、行跟着变高；数字 / 金额 / 日期 / 选项这类短列按内容宽、不换行。表头与各行同一宽度，列才对得齐。电脑不走这里。
+		phone_column_widths() {
+			const columns = p.table_columns;
+			const cap = columns.text_width();
+			for (const [i, col] of this.spec.entries()) {
+				if (i === 0) continue;
+				const cells = this.$result.find(`.list-row-col[data-fieldname="${col.fieldname}"]`).toArray();
+				if (!cells.length) continue;
+				const text = columns.kind({declared: col.wrap, fieldtype: frappe.meta?.get_docfield?.(this.doctype, col.fieldname)?.fieldtype,
+					values: this.data.map(doc => doc[col.fieldname])}) === "text";
+				for (const el of cells) {
+					el.classList.remove("pearnly-wrap-col");
+					Object.assign(el.style, {width: "auto", flex: "0 0 auto", minWidth: "0", maxWidth: "none"});
+				}
+				const natural = Math.max(...cells.map(el => Math.ceil(el.getBoundingClientRect().width)));
+				const width = `${text ? Math.min(natural, cap) : natural}px`;
+				for (const el of cells) {
+					el.classList.toggle("pearnly-wrap-col", text);
+					Object.assign(el.style, {width, flex: `0 0 ${width}`, minWidth: width, maxWidth: width});
+				}
+			}
 		}
 		// 原生把结果区定成「从它顶上到分页之上」的整块高度（base_list.js `set_result_height`），横向滚动条就画在这块的最底下：
 		// 手机上行少时滚动条离表格很远、找不到（11-30 主会话看截图）。手机上这块改成最多那么高、行少时随行收短，
