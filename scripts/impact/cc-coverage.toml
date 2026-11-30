@@ -489,3 +489,31 @@ cowork_direct = ["out:11-12、11-14 定先不做"]
 cowork_operator = ["out:11-12、11-14 定先不做"]
 erp_direct = ["out:11-12、11-14 定先不做"]
 erp_operator = ["out:11-12、11-14 定先不做"]
+
+[[row]]
+id = "supplier"
+name = "供应商：新建、编辑、停用启用（ERP 主档）"
+guide = "supplier"
+cowork_direct = ["out:Cowork 不养主档（账本主档只读回读）"]
+cowork_operator = ["out:Cowork 不养主档（账本主档只读回读）"]
+erp_direct = ["done"]
+erp_operator = ["out:只做直写"]
+
+[[row.link]]
+cell = "erp_direct"
+basis = "ERP 声明 supplier（form 源：新建 / 编辑 → 税号、分支机构类型 → 名称与其余各格，照供应商页弹窗字段；新建填了税号推荐税务局登记（网页「查询」同一个 masters.rd.lookup）；编辑推荐现值、只交答了的字段；改成停用走允许卡；转调供应商页同一组 create_supplier / update_supplier，本对话公司下按主档公司口径；评估 docs/work/2026-11-30-cc-erp-parity-docs.md P1）；结果步骤 = 共用 guide.form_result；离线单测 test_erp_party_guide"
+page_flows = ["erp.cc.guide.supplier"]
+
+[[row]]
+id = "customer"
+name = "客户：新建、编辑、停用启用（ERP 主档）"
+guide = "customer"
+cowork_direct = ["out:Cowork 不养主档（账本主档只读回读）"]
+cowork_operator = ["out:Cowork 不养主档（账本主档只读回读）"]
+erp_direct = ["done"]
+erp_operator = ["out:只做直写"]
+
+[[row.link]]
+cell = "erp_direct"
+basis = "ERP 声明 customer（form 源：新建 / 编辑 → 类型、税号 → 名称与其余各格，照客户页弹窗字段；公司类型新建填了税号推荐税务局登记；编辑推荐现值、只交答了的字段；改成停用走允许卡；转调客户页同一组 create_customer / update_customer，本对话公司下按主档公司口径；评估 docs/work/2026-11-30-cc-erp-parity-docs.md P1）；结果步骤 = 共用 guide.form_result；离线单测 test_erp_party_guide"
+page_flows = ["erp.cc.guide.customer"]

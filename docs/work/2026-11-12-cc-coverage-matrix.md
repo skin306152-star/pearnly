@@ -550,10 +550,12 @@ desktop_version: 1.12.21
 | 22 | 收发存报表导出 | —（Cowork 无库存业务） | —（Cowork 无库存业务） | ✅ | —（只做直写） |
 | 23 | 添加公司（从连接里的账本添加） | —（现有公司选择窗的页面功能（没核）） | —（现有公司选择窗的页面功能（没核）） | ✅ · ⇢公 · ⇢云 | —（只做直写） |
 | 24 | 付款、退货 / 贷项；作废 / 改已进账本的单；ERP 定时 / 文件夹；代录做库存与 POS | —（11-12、11-14 定先不做） | —（11-12、11-14 定先不做） | —（11-12、11-14 定先不做） | —（11-12、11-14 定先不做） |
+| 25 | 供应商：新建、编辑、停用启用（ERP 主档） | —（Cowork 不养主档（账本主档只读回读）） | —（Cowork 不养主档（账本主档只读回读）） | ✅ | —（只做直写） |
+| 26 | 客户：新建、编辑、停用启用（ERP 主档） | —（Cowork 不养主档（账本主档只读回读）） | —（Cowork 不养主档（账本主档只读回读）） | ✅ | —（只做直写） |
 
-范围内共 **91 格**：✅ 37、◐ 11、○ 6、✗ 4、等 MR.ERP 5、等云端 27、等公司接入 1。
+范围内共 **93 格**：✅ 39、◐ 11、○ 6、✗ 4、等 MR.ERP 5、等云端 27、等公司接入 1。
 
-按证据：**真机通过 5** · **真模型通过 1** · **只有服务端 42** · **没做 10**；另 等 MR.ERP 5 · 等云端 27 · 等公司接入 1 · 范围外 59。
+按证据：**真机通过 5** · **真模型通过 1** · **只有服务端 44** · **没做 10**；另 等 MR.ERP 5 · 等云端 27 · 等公司接入 1 · 范围外 65。
 
 ### 按格依据
 
@@ -650,4 +652,6 @@ desktop_version: 1.12.21
 | add_company | ERP 直写 · 本地 | ✅ | 只有服务端 | ERP 声明 company_add（form 源，勾连接里还没接进 ERP 的公司 → 复核 → 确定；选项与建公司走公司页「从连接添加」同一份目录 cc_service._catalog 与 create_many，不分标签；3bc89a2dc、84db98ec6）；结果步骤 = 共用 guide.form_result + 主档同步事实状态（11-28 C2，名字是加的几家；每次取卡现读：同步中并过一会儿再取 / 已同步 / 同步失败等公司页同一个词）；真页面勾一份新报来的账套 → 结果卡成功带公司名与同步中、库里建了并排上同步；同步失败那条结果卡写同步失败（实验栈电脑 / 手机）；离线单测 test_erp_company_guide；页面流程 `erp.cc.guide.company-add`、`erp.cc.guide.company-add.sync-failed` |
 | add_company | ERP 直写 · MR.ERP | ⇢公 | 等公司接入 | pearnly_erp_portal 声明了 company_add（chat）；等公司接入（开着） |
 | add_company | ERP 直写 · 云端 | ⇢云 | 等云端 | pearnly_erp_portal 声明了 company_add（chat）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口在正式部署不显示（cloud_entry）） |
+| supplier | ERP 直写 | ✅ | 只有服务端 | ERP 声明 supplier（form 源：新建 / 编辑 → 税号、分支机构类型 → 名称与其余各格，照供应商页弹窗字段；新建填了税号推荐税务局登记（网页「查询」同一个 masters.rd.lookup）；编辑推荐现值、只交答了的字段；改成停用走允许卡；转调供应商页同一组 create_supplier / update_supplier，本对话公司下按主档公司口径；评估 docs/work/2026-11-30-cc-erp-parity-docs.md P1）；结果步骤 = 共用 guide.form_result；离线单测 test_erp_party_guide；页面流程 `erp.cc.guide.supplier` |
+| customer | ERP 直写 | ✅ | 只有服务端 | ERP 声明 customer（form 源：新建 / 编辑 → 类型、税号 → 名称与其余各格，照客户页弹窗字段；公司类型新建填了税号推荐税务局登记；编辑推荐现值、只交答了的字段；改成停用走允许卡；转调客户页同一组 create_customer / update_customer，本对话公司下按主档公司口径；评估 docs/work/2026-11-30-cc-erp-parity-docs.md P1）；结果步骤 = 共用 guide.form_result；离线单测 test_erp_party_guide；页面流程 `erp.cc.guide.customer` |
 <!-- cc-coverage:end -->

@@ -3373,3 +3373,33 @@ covers = [
   "apps/pearnly_cowork/pearnly_cowork/line/ask.py",
   "apps/pearnly_cowork/pearnly_cowork/line/intake.py",
 ]
+
+[[flow]]
+id = "erp.cc.guide.supplier"
+title = "ERP 版 CC 供应商引导（直写）真页面：新建 → 复核 → 确定 → 结果卡成功带名称；供应商主档里真有这一条"
+module = "scripts/flows/erp_cc_guide_supplier.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_guide_party.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/guide_party.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/form_result.py",
+]
+
+[[flow]]
+id = "erp.cc.guide.customer"
+title = "ERP 版 CC 客户引导（直写）真页面：编辑 → 改电话并停用 → 允许 → 结果卡成功带名称；客户主档里电话改了、已停用"
+module = "scripts/flows/erp_cc_guide_customer.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_guide_party.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/guide_party.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/form_result.py",
+]

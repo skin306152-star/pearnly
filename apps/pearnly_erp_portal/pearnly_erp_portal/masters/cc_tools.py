@@ -234,6 +234,32 @@ def preview_add_from_connections(tool_input) -> list:
     return [{"field": _("Company"), "before": "", "after": "\n".join(names)}]
 
 
+def parties(tool_input) -> str:
+    """供应商 / 客户：网页列表同一个查询（权限、按公司的主档口径都由它判；工具执行期间当前公司 = 本对话公司，`acting_filed`）。
+    只读；建、改、停用走「供应商」「客户」引导卡（`masters.guide_party`）。"""
+    kind = "customer" if tool_input.get("kind") == "customer" else "supplier"
+    search = str(tool_input.get("search") or "").strip() or None
+    try:
+        start = max(0, int(tool_input.get("start") or 0))
+    except (TypeError, ValueError):
+        start = 0
+    if kind == "supplier":
+        from pearnly_erp_portal.purchasing import suppliers
+
+        rows = suppliers.list_suppliers(q=search, include_inactive=True, limit=LIST_MAX + 1, start=start)
+        name_field, phone_field = "supplier_name", "phone"
+    else:
+        from pearnly_erp_portal.masters import customers
+
+        rows = customers.list_customers(q=search, include_inactive=True, limit=LIST_MAX + 1, start=start)
+        name_field, phone_field = "customer_name", "contact_phone"
+    return _json({"kind": kind, "more": len(rows) > LIST_MAX, "parties": [
+        {"id": row["name"], "name": row.get(name_field) or "", "tax_id": row.get("tax_id") or "",
+         "branch_no": row.get("branch_no") or "", "phone": row.get(phone_field) or "", "address": row.get("address") or "",
+         "active": bool(int(row.get("is_active") or 0)), "ledger_code": row.get("express_code") or ""}
+        for row in rows[:LIST_MAX]]})
+
+
 COMPANY_PROP = {"type": "string", "description": "Company id from erp_companies; leave out for the company this "
                                                  "conversation is filed under."}
 
@@ -295,4 +321,13 @@ TOOLS = [
      "ask": "Add these companies?",
      "preview": "pearnly_erp_portal.masters.cc_tools.preview_add_from_connections",
      "handler": "pearnly_erp_portal.masters.cc_tools.add_from_connections"},
+    {"name": "erp_parties", "label": "Listed suppliers or customers",
+     "description": "List this company's suppliers (kind supplier) or customers (kind customer), the same list as the "
+                    "supplier and customer pages: id, name, tax ID, branch, phone, address, whether it is active and its "
+                    "ledger code, 20 per page from start; search matches the name, tax ID, ledger code or phone. Read "
+                    "only: to add one, change one or turn one off, open the supplier or customer card with pearnly_guide.",
+     "input_schema": {"type": "object", "properties": {"kind": {"type": "string", "enum": ["supplier", "customer"]},
+                                                       "search": {"type": "string"}, "start": {"type": "integer"}},
+                      "required": ["kind"]},
+     "handler": "pearnly_erp_portal.masters.cc_tools.parties"},
 ]

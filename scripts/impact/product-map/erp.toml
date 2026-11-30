@@ -164,6 +164,16 @@ where = "CC 工具 erp_company_add（从连接添加：选中几家一次建，�
 tests = ["flow:erp.company.connect"]
 
 [[row]]
+id = "erp.cc.tool.erp_parties"
+product = "ERP"
+channel = "cc-chat"
+ends = ["desktop", "mobile"]
+kind = "cc-tool"
+anchor = "tool:erp:erp_parties"
+where = "CC 工具 erp_parties（列 / 搜供应商、客户，同两页列表；只读，建改停用走「供应商」「客户」引导卡）"
+tests = ["unit:tests/test_erp_party_guide.py::TypedTool", "flow:erp.cc.guide.supplier", "flow:erp.cc.guide.customer"]
+
+[[row]]
 id = "erp.cc.tool.erp_company_note_save"
 product = "ERP"
 channel = "cc-chat"
@@ -730,6 +740,7 @@ ends = ["desktop", "mobile"]
 kind = "nav-page"
 anchor = "nav:erp:pearnly-clients"
 where = "侧栏「pearnly-clients」"
+cc = ["erp_parties"]
 tests = ["impact:erp.page.clients", "flow:erp.page-lists"]
 
 [[row]]
@@ -784,6 +795,7 @@ kind = "nav-page"
 anchor = "nav:erp:pearnly-home"
 group = "desk.pearnly-home"
 where = "侧栏「pearnly-home」"
+cc_na = "首页是多产品共用的计费页（用量明细、账单、套餐、充值）：涉及付款，CC 不经手（安全规矩），去首页看"
 tests = ["flow:erp.exports", "flow:erp.print.all", "impact:erp.page.home"]
 
 [[row]]
@@ -924,6 +936,7 @@ ends = ["desktop", "mobile"]
 kind = "nav-page"
 anchor = "nav:erp:pearnly-suppliers"
 where = "侧栏「pearnly-suppliers」"
+cc = ["erp_parties"]
 tests = ["flow:erp.party.dialogs", "impact:erp.page.suppliers"]
 
 [[row]]
@@ -946,6 +959,7 @@ kind = "nav-page"
 anchor = "nav:erp:pearnly-team"
 group = "desk.pearnly-team"
 where = "侧栏「pearnly-team」"
+cc_na = "团队是管理员设置、涉及他人账号与密码，CC 不做，去团队页（评估 2026-11-30-cc-erp-parity-docs §2.3）"
 tests = ["flow:erp.team.add-member", "flow:erp.team.full-name", "flow:erp.team.bulk-disable", "impact:erp.page.team", "flow:erp.team.actions", "unit:tests/test-desk-user-menu.cjs", "impact:shared.user-menu"]
 
 [[row]]
@@ -979,6 +993,7 @@ kind = "page-action"
 anchor = "action:erp:Form/User:Save"
 group = "desk.Form/User.Save"
 where = "Form/User 页头「Save」"
+cc_na = "个人资料是本人设置：语言在 CC 用户菜单，其余在官方 User 页（评估 2026-11-30-cc-erp-parity-docs §2.3）"
 tests = ["flow:erp.profile.save"]
 
 [[row]]
@@ -1032,6 +1047,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-clients:client.new"
 where = "pearnly-clients 页头「client.new」"
+cc = ["erp_parties"]
 tests = ["flow:erp.party.dialogs"]
 
 [[row]]
@@ -1116,6 +1132,7 @@ kind = "page-action"
 anchor = "action:erp:pearnly-home:Delete"
 group = "desk.pearnly-home.Delete"
 where = "pearnly-home 页头「Delete」"
+cc_na = "删的是计费页的用量 / 充值明细（管理员）：涉及计费，CC 不经手（安全规矩），去首页办"
 tests = ["flow:erp.home.billing"]
 
 [[row]]
@@ -1139,6 +1156,7 @@ kind = "page-action"
 anchor = "action:erp:pearnly-home:home.ledger.export"
 group = "desk.pearnly-home.home.ledger.export"
 where = "pearnly-home 页头「home.ledger.export」"
+cc_na = "计费页的用量 / 充值明细导出：涉及计费，CC 不经手（安全规矩），去首页导出"
 tests = ["flow:erp.exports"]
 
 [[row]]
@@ -1295,6 +1313,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-purchase:Delete"
 where = "pearnly-purchase 页头「Delete」"
+cc = ["erp_list_documents"]
 tests = ["flow:erp.purchase.actions"]
 
 [[row]]
@@ -1305,6 +1324,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-purchase:Export"
 where = "pearnly-purchase 页头「Export」"
+cc = ["erp_list_documents"]
 tests = ["flow:erp.exports"]
 
 [[row]]
@@ -1336,6 +1356,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-purchase:Payment"
 where = "pearnly-purchase 页头「Payment」"
+cc_na = "付款先不做（用户 11-12 定，覆盖总表 not_now 行）"
 tests = ["flow:erp.purchase.actions"]
 
 [[row]]
@@ -1396,6 +1417,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-sales:Collection"
 where = "pearnly-sales 页头「Collection」"
+cc = ["erp_collection_guide"]
 tests = ["flow:erp.sales.actions"]
 
 [[row]]
@@ -1406,6 +1428,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-sales:Delete"
 where = "pearnly-sales 页头「Delete」"
+cc = ["erp_list_documents"]
 tests = ["flow:erp.sales.actions"]
 
 [[row]]
@@ -1416,6 +1439,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-sales:Export"
 where = "pearnly-sales 页头「Export」"
+cc = ["erp_list_documents"]
 tests = ["flow:erp.exports"]
 
 [[row]]
@@ -1641,6 +1665,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-suppliers:supplier.new"
 where = "pearnly-suppliers 页头「supplier.new」"
+cc = ["erp_parties"]
 tests = ["flow:erp.party.dialogs"]
 
 [[row]]
@@ -1732,6 +1757,7 @@ kind = "page-action"
 anchor = "action:erp:pearnly-team:Cancel"
 group = "desk.pearnly-team.Cancel"
 where = "pearnly-team 页头「Cancel」"
+cc_na = "团队是管理员设置、涉及他人账号与密码，CC 不做，去团队页（评估 2026-11-30-cc-erp-parity-docs §2.3）"
 tests = ["flow:erp.team.actions"]
 
 [[row]]
@@ -1743,6 +1769,7 @@ kind = "page-action"
 anchor = "action:erp:pearnly-team:Save"
 group = "desk.pearnly-team.Save"
 where = "pearnly-team 页头「Save」"
+cc_na = "团队是管理员设置、涉及他人账号与密码，CC 不做，去团队页（评估 2026-11-30-cc-erp-parity-docs §2.3）"
 tests = ["flow:erp.team.actions"]
 
 [[row]]
@@ -1753,6 +1780,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-team:team.new"
 where = "pearnly-team 页头「team.new」"
+cc_na = "团队是管理员设置、涉及他人账号与密码，CC 不做，去团队页（评估 2026-11-30-cc-erp-parity-docs §2.3）"
 tests = ["flow:erp.team.actions"]
 
 [[row]]

@@ -2311,3 +2311,29 @@ Looked up stock	查询了库存	ตรวจสอบสต็อกแล้ว
 Looking up stock	正在查询库存	กำลังตรวจสอบสต็อก	在庫を照会しています
 Opened a stock card	打开了库存卡片	เปิดการ์ดสต็อกแล้ว	在庫カードを開きました
 Opening a stock card	正在打开库存卡片	กำลังเปิดการ์ดสต็อก	在庫カードを開いています
+Suppliers	供应商	ผู้จำหน่าย	仕入先	guide.business.supplier
+Choose an action.	选择操作。	เลือกการดำเนินการ	操作を選択してください。	guide.open.supplier
+Action	操作	การดำเนินการ	操作	guide.step.supplier.action
+Supplier	供应商	ผู้จำหน่าย	仕入先	guide.step.supplier.party
+Supplier Name	供应商名称	ชื่อผู้จำหน่าย	仕入先名	guide.step.supplier.name
+Tax ID	税号	เลขประจำตัวผู้เสียภาษี	納税者番号	guide.step.supplier.tax_id
+Branch Type	分支机构类型	ประเภทสาขา	支店種別	guide.step.supplier.branch_type
+Branch No	分支机构编号	เลขที่สาขา	支店番号	guide.step.supplier.branch_no
+Phone	电话	โทรศัพท์	電話	guide.step.supplier.phone
+Address	地址	ที่อยู่	住所	guide.step.supplier.address
+Remarks	备注	หมายเหตุ	備考	guide.step.supplier.note
+Status	状态	สถานะ	状態	guide.step.supplier.status
+Disable the supplier?	要停用供应商吗？	ปิดใช้งานผู้จำหน่ายหรือไม่	仕入先を無効にしますか？	guide.consent.supplier.inactive
+Customers	客户	ลูกค้า	顧客	guide.business.customer
+Choose an action.	选择操作。	เลือกการดำเนินการ	操作を選択してください。	guide.open.customer
+Action	操作	การดำเนินการ	操作	guide.step.customer.action
+Customer	客户	ลูกค้า	顧客	guide.step.customer.party
+Customer Name	客户名称	ชื่อลูกค้า	顧客名	guide.step.customer.name
+Customer Type	客户类型	ประเภทลูกค้า	顧客種類	guide.step.customer.party_type
+Tax ID	税号	เลขประจำตัวผู้เสียภาษี	納税者番号	guide.step.customer.tax_id
+Phone	电话	โทรศัพท์	電話	guide.step.customer.phone
+Address	地址	ที่อยู่	住所	guide.step.customer.address
+Remarks	备注	หมายเหตุ	備考	guide.step.customer.note
+Status	状态	สถานะ	状態	guide.step.customer.status
+Disable the customer?	要停用客户吗？	ปิดใช้งานลูกค้าหรือไม่	顧客を無効にしますか？	guide.consent.customer.inactive
+Listed suppliers or customers	列出了供应商或客户	แสดงรายชื่อผู้จำหน่ายหรือลูกค้า	仕入先または顧客一覧を表示

@@ -1324,7 +1324,9 @@ class ToolTests(unittest.TestCase):
     def test_tools_are_declared_with_approval_for_writes(self):
         names = {tool["name"]: tool for tool in cc_tools.TOOLS}
         self.assertEqual(set(names), {"erp_companies", "erp_company_profile", "erp_company_note_save",
-                                      "erp_company_note_remove", "erp_connection_companies", "erp_company_add"})
+                                      "erp_company_note_remove", "erp_connection_companies", "erp_company_add",
+                                      "erp_parties"})
+        self.assertNotIn("approval", names["erp_parties"])   # 只读：建、改、停用走供应商 / 客户引导卡
         # 从连接添加（ADR-027：公司页那个动作 CC 也能办）：建公司要人先 Allow，预览列出要建的几家
         self.assertTrue(names["erp_company_add"]["approval"])
         self.assertTrue(names["erp_company_add"]["preview"].endswith(".preview_add_from_connections"))
