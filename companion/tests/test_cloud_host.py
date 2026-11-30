@@ -336,7 +336,7 @@ def test_session_end_removes_the_handover_file(tmp_path):
     window.session.on_login_complete()
     window.on_change(window.session.snapshot(), "")
     assert host.ctl_file.exists()
-    window.session.on_disconnected(3, 0)   # 普通断线：等重连
+    window.session.on_disconnected(264, 0)   # 普通断线（超时）：等重连
     window.on_change(window.session.snapshot(), "")
     assert not host.ctl_file.exists()
     assert changes == [State.CONNECTED, State.RETRY_WAIT]

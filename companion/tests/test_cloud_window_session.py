@@ -74,12 +74,12 @@ def h():
     (3, 2, Outcome.USER_CLOSED),
     (3, 11, Outcome.USER_CLOSED),
     (3, 12, Outcome.USER_CLOSED),
-    (3, 0, Outcome.DROPPED),                  # 服务器断开、没有扩展原因：普通断线
-    (3, 3, Outcome.DROPPED),                  # 空闲超时
-    (3, 4, Outcome.DROPPED),
-    (3, 6, Outcome.DROPPED),
-    (3, 266, Outcome.DROPPED),                # 授权类：服务器那边的事，退避重试
-    (3, 4500, Outcome.DROPPED),
+    (3, 0, Outcome.REMOTE_ENDED),             # 服务器断开、没有扩展原因：停住不重连（11-30 宁停不挤）
+    (3, 3, Outcome.DROPPED),                  # 空闲超时：没人在用，照旧重连
+    (3, 4, Outcome.DROPPED),                  # 登录超时：同上
+    (3, 6, Outcome.REMOTE_ENDED),
+    (3, 266, Outcome.REMOTE_ENDED),           # 授权类：服务器那边的事，停住等人
+    (3, 4500, Outcome.REMOTE_ENDED),
     (0, 0, Outcome.DROPPED),
     (264, 0, Outcome.DROPPED),
     (516, 0, Outcome.DROPPED),
@@ -208,7 +208,7 @@ def test_dropped_backoff_series(h):
     h.login()
     expected = [60, 120, 240, 480, 900, 900, 900]
     for i, delay in enumerate(expected):
-        assert h.s.on_disconnected(3, 0) is Outcome.DROPPED
+        assert h.s.on_disconnected(264, 0) is Outcome.DROPPED
         assert h.s.state is State.RETRY_WAIT
         assert h.s.seconds_until_retry() == delay
         h.clock.now += delay - 1
@@ -233,26 +233,26 @@ def test_connect_failures_before_login_keep_backing_off(h):
 def test_backoff_resets_only_after_stable(h):
     h.s.connect()
     h.login()
-    h.s.on_disconnected(3, 0)
+    h.s.on_disconnected(264, 0)
     h.clock.now += 60
     h.s.tick()
     h.login()
     h.clock.now += session.STABLE_SECONDS - 1                # 连上没满 10 分钟就掉：接着退避
-    h.s.on_disconnected(3, 0)
+    h.s.on_disconnected(264, 0)
     assert h.s.seconds_until_retry() == 120
     h.clock.now += 120
     h.s.tick()
     h.login()
     h.clock.now += session.STABLE_SECONDS                    # 稳定满 10 分钟：清零
-    h.s.on_disconnected(3, 0)
+    h.s.on_disconnected(264, 0)
     assert h.s.seconds_until_retry() == 60
 
 
 def test_user_connect_during_retry_wait_connects_now(h):
     h.s.connect()
     h.login()
-    h.s.on_disconnected(3, 0)
-    h.s.on_disconnected(3, 0)                                # 已在等，重复的事件不再加
+    h.s.on_disconnected(264, 0)
+    h.s.on_disconnected(264, 0)                                # 已在等，重复的事件不再加
     assert h.s.snapshot().attempt == 1
     assert h.s.connect() is True and h.opened == 2
     assert h.s.snapshot().attempt == 0
@@ -282,7 +282,7 @@ def test_user_close_no_reconnect(h):
 
 def test_user_close_while_waiting_or_halted(h):
     h.s.connect()
-    h.s.on_disconnected(3, 0)
+    h.s.on_disconnected(264, 0)
     h.s.user_close()
     assert h.s.state is State.IDLE and h.closed == 0         # 控件早已断开，不再调关闭
     h.clock.now += 3600

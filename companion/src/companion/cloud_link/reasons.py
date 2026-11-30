@@ -15,8 +15,10 @@
 因为已与远程计算机建立了另一个连接」——这句是扩展原因 5（``exDiscReasonReplacedByOtherConnection``）的说明；
 只写用户名不写域时原因码 2055（``SSL_ERR_LOGON_FAILURE``）。
 
-结果只有四种：登录失败 / 被挤 → 停住等人；普通断线 → 退避重连；用户关闭 → 不重连。
-判定顺序：本机主动断开 > 扩展原因 > 客户端原因码；认不出的一律当普通断线（只会按退避重试，最多每 15 分钟一次）。
+结果五种：登录失败 / 被挤 / 远端断开 → 停住等人；普通断线 → 退避重连；用户关闭 → 不重连。
+判定顺序：本机主动断开 > 扩展原因 > 客户端原因码。服务器断开（3）而扩展原因不是空闲 / 登录超时的（0、认不出、服务器
+内存或授权类……）一律当「远端断开」停住：宁停不挤——自动重连可能把正在用这个账号的人挤掉（11-30 主会话定，代录无人值守
+时随之停住等人点）。其余认不出的（本机网络、超时、连不上）当普通断线退避重试，最多每 15 分钟一次。
 """
 from __future__ import annotations
 
@@ -27,6 +29,7 @@ from typing import Optional
 class Outcome(str, Enum):
     LOGIN_FAILED = "login_failed"   # 账号、密码、域或账号状态不对：停住，等人点「连接」
     REPLACED = "replaced"           # 同账号在别处连上，把这边挤掉：停住，等人点「连接」
+    REMOTE_ENDED = "remote_ended"   # 服务器断开、原因不明：停住，等人点「重新连接」（不自动重连，免得挤掉别处正在用的人）
     DROPPED = "dropped"             # 普通断线（网络、超时、服务器重启……）：退避重连
     USER_CLOSED = "user_closed"     # 人主动断开 / 注销 / 关窗：不重连
 
@@ -71,6 +74,8 @@ LOGIN_EXT_REASONS = {
     768: "exDiscReasonRdpEncInvalidCredentials",
 }
 USER_EXT_REASONS = {EXT_API_DISCONNECT, EXT_API_LOGOFF, EXT_RPC_BY_USER, EXT_LOGOFF_BY_USER}
+# 服务器断开里仍按普通断线重连的：只有空闲超时、登录超时（不会有人正在用这个账号）
+RETRY_SERVER_EXT_REASONS = {EXT_IDLE_TIMEOUT, EXT_LOGON_TIMEOUT}
 
 # ---- OnLogonError 的 lError ----
 # 这些是登录真失败；其余（-2 继续登录、-3 静默结束、-4 重连框、-5 会话争用框、-6 无权限框、-7 拒绝断开框、3 提示框）
@@ -109,6 +114,8 @@ def classify_disconnect(disc_reason: int, extended_reason: Optional[int] = None,
         return Outcome.USER_CLOSED
     if disc in (DISC_LOCAL_NOT_ERROR, DISC_REMOTE_BY_USER):
         return Outcome.USER_CLOSED
+    if disc == DISC_BY_SERVER and ext not in RETRY_SERVER_EXT_REASONS:
+        return Outcome.REMOTE_ENDED
     return Outcome.DROPPED
 
 
