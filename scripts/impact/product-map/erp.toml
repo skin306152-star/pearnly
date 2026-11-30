@@ -303,6 +303,26 @@ where = "CC 工具 erp_stock_card_export（收发存报表放进对话，同网�
 tests = ["unit:tests/test_erp_cc_stocktake.py::StockCardExport"]
 
 [[row]]
+id = "erp.cc.tool.erp_stock_lookup"
+product = "ERP"
+channel = "cc-chat"
+ends = ["desktop", "mobile"]
+kind = "cc-tool"
+anchor = "tool:erp:erp_stock_lookup"
+where = "CC 工具 erp_stock_lookup（在库查询，同库存页的列表与分页；只读）"
+tests = ["unit:tests/test_erp_inventory_guide.py::StockLookup"]
+
+[[row]]
+id = "erp.cc.tool.erp_stock_guide"
+product = "ERP"
+channel = "cc-chat"
+ends = ["desktop", "mobile"]
+kind = "cc-tool"
+anchor = "tool:erp:erp_stock_guide"
+where = "CC 工具 erp_stock_guide（打字说要入库 / 出库 / 调拨 / 调整 / 查库存 / 盘点 / 收发存：只在对话里打开那张卡，物料、数量、单价由用户在卡上选填）"
+tests = ["unit:tests/test_erp_inventory_guide.py::OpenCard", "flow:erp.cc.guide.stock-entries", "flow:erp.cc.guide.inventory"]
+
+[[row]]
 id = "erp.cc.tool.erp_stocktake_close"
 product = "ERP"
 channel = "cc-chat"
@@ -775,6 +795,7 @@ kind = "nav-page"
 anchor = "nav:erp:pearnly-inventory"
 where = "侧栏「pearnly-inventory」"
 tests = ["flow:erp.inventory.by-product", "impact:erp.page.inventory"]
+cc = ["erp_stock_lookup", "erp_stock_guide"]
 
 [[row]]
 id = "erp.desk.pearnly-pos-receipts"
@@ -837,6 +858,7 @@ kind = "nav-page"
 anchor = "nav:erp:pearnly-stock-card"
 where = "侧栏「pearnly-stock-card」"
 tests = ["flow:erp.stock-card", "impact:erp.page.stock-card"]
+cc = ["erp_stock_card_export"]
 
 [[row]]
 id = "erp.desk.pearnly-stock-count"
@@ -859,6 +881,7 @@ kind = "nav-page"
 anchor = "nav:erp:pearnly-stock-in"
 where = "侧栏「pearnly-stock-in」"
 tests = ["flow:erp.stock-in.units", "flow:erp.stock-entry.scan", "flow:erp.express.new-item-stock", "impact:erp.page.stock-in", "impact:erp.detail.stock-in.submitted"]
+cc = ["erp_stock_guide"]
 
 [[row]]
 id = "erp.desk.pearnly-stock-out"
@@ -869,6 +892,7 @@ kind = "nav-page"
 anchor = "nav:erp:pearnly-stock-out"
 where = "侧栏「pearnly-stock-out」"
 tests = ["impact:erp.page.stock-out", "impact:erp.detail.stock-out.void"]
+cc = ["erp_stock_guide"]
 
 [[row]]
 id = "erp.desk.pearnly-stock-transfer"
@@ -879,6 +903,7 @@ kind = "nav-page"
 anchor = "nav:erp:pearnly-stock-transfer"
 where = "侧栏「pearnly-stock-transfer」"
 tests = ["flow:erp.stock-transfer", "impact:erp.page.stock-transfer"]
+cc = ["erp_stock_guide"]
 
 [[row]]
 id = "erp.desk.pearnly-stock-adjust"
@@ -889,6 +914,7 @@ kind = "nav-page"
 anchor = "nav:erp:pearnly-stock-adjust"
 where = "侧栏「pearnly-stock-adjust」"
 tests = ["flow:erp.stock-adjust", "impact:erp.page.stock-adjust"]
+cc = ["erp_stock_guide"]
 
 [[row]]
 id = "erp.desk.pearnly-suppliers"
@@ -1178,6 +1204,7 @@ kind = "page-action"
 anchor = "action:erp:pearnly-inventory:stock.action.export"
 where = "pearnly-inventory 页头「stock.action.export」"
 tests = ["flow:erp.exports"]
+cc = ["erp_stock_guide"]
 
 [[row]]
 id = "erp.desk.pearnly-stock-card.action.trade.export.action"
@@ -1505,6 +1532,7 @@ kind = "page-action"
 anchor = "action:erp:pearnly-stock-in:trade.action.submit"
 where = "pearnly-stock-in 页头「trade.action.submit」"
 tests = ["flow:erp.stock-in.units"]
+cc = ["erp_stock_guide"]
 
 [[row]]
 id = "erp.desk.pearnly-stock-in.action.trade.newIn"
@@ -1515,6 +1543,7 @@ kind = "page-action"
 anchor = "action:erp:pearnly-stock-in:trade.newIn"
 where = "pearnly-stock-in 页头「trade.newIn」"
 tests = ["flow:erp.stock-in.units"]
+cc = ["erp_stock_guide"]
 
 [[row]]
 id = "erp.desk.pearnly-stock-out.action.trade.action.submit"
@@ -1525,6 +1554,7 @@ kind = "page-action"
 anchor = "action:erp:pearnly-stock-out:trade.action.submit"
 where = "pearnly-stock-out 页头「trade.action.submit」"
 tests = ["flow:erp.stock-entry.scan"]
+cc = ["erp_stock_guide"]
 
 [[row]]
 id = "erp.desk.pearnly-stock-out.action.trade.newOut"
@@ -1535,6 +1565,7 @@ kind = "page-action"
 anchor = "action:erp:pearnly-stock-out:trade.newOut"
 where = "pearnly-stock-out 页头「trade.newOut」"
 tests = ["flow:erp.stock-out.new"]
+cc = ["erp_stock_guide"]
 
 [[row]]
 id = "erp.desk.pearnly-stock-transfer.action.trade.action.submit"
@@ -1545,6 +1576,7 @@ kind = "page-action"
 anchor = "action:erp:pearnly-stock-transfer:trade.action.submit"
 where = "pearnly-stock-transfer 页头「trade.action.submit」"
 tests = ["flow:erp.stock-transfer"]
+cc = ["erp_stock_guide"]
 
 [[row]]
 id = "erp.desk.pearnly-stock-transfer.action.trade.newTransfer"
@@ -1555,6 +1587,7 @@ kind = "page-action"
 anchor = "action:erp:pearnly-stock-transfer:trade.newTransfer"
 where = "pearnly-stock-transfer 页头「trade.newTransfer」"
 tests = ["flow:erp.stock-transfer"]
+cc = ["erp_stock_guide"]
 
 [[row]]
 id = "erp.desk.pearnly-stock-adjust.action.trade.action.submit"
@@ -1565,6 +1598,7 @@ kind = "page-action"
 anchor = "action:erp:pearnly-stock-adjust:trade.action.submit"
 where = "pearnly-stock-adjust 页头「trade.action.submit」"
 tests = ["flow:erp.stock-adjust"]
+cc = ["erp_stock_guide"]
 
 [[row]]
 id = "erp.desk.pearnly-stock-adjust.action.trade.newAdjust"
@@ -1575,6 +1609,7 @@ kind = "page-action"
 anchor = "action:erp:pearnly-stock-adjust:trade.newAdjust"
 where = "pearnly-stock-adjust 页头「trade.newAdjust」"
 tests = ["flow:erp.stock-adjust"]
+cc = ["erp_stock_guide"]
 
 [[row]]
 id = "erp.desk.pearnly-stock-count.action.stock.count.adjust"

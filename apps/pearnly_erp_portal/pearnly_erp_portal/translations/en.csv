@@ -881,6 +881,8 @@ Loading...,Loading...
 Location,Location
 Location code,Location code
 Locations,Locations
+Looked up stock,Looked up stock
+Looking up stock,Looking up stock
 Lookup failed,Lookup failed
 "Lookup failed, please fill in manually","Lookup failed, please fill in manually"
 Lookup failed. Try again.,Lookup failed. Try again.
@@ -1053,6 +1055,7 @@ Open card,Open card
 Open that product,Open that product
 "Open this page from LINE, or sign in to the site first","Open this page from LINE, or sign in to the site first"
 Opened At,Opened At
+Opened a stock card,Opened a stock card
 Opened at {0},Opened at {0}
 Opened the collection card,Opened the collection card
 Opened the original,Opened the original
@@ -1064,6 +1067,7 @@ Opening Cash,Opening Cash
 Opening Qty,Opening Qty
 Opening Quantity,Opening Quantity
 Opening Unit Cost,Opening Unit Cost
+Opening a stock card,Opening a stock card
 Opening date,Opening date
 Opening quantity,Opening quantity
 Opening quantity already recorded in stock,Opening quantity already recorded in stock
@@ -2616,6 +2620,7 @@ goods,goods
 guide.business.company,Company Details
 guide.business.company_add,Add Company
 guide.business.documents,Documents
+guide.business.inventory,Stock
 guide.business.pending,Pending
 guide.business.stock_adjust,Product Adjustment
 guide.business.stock_card,Stock Card Report
@@ -2658,6 +2663,9 @@ guide.step.documents.action,Action
 guide.step.documents.direction,Type
 guide.step.documents.item,Document
 guide.step.documents.items,Documents
+guide.step.inventory.product,Product
+guide.step.inventory.view,View
+guide.step.inventory.warehouse,Warehouse
 guide.step.pending.action,Action
 guide.step.pending.item,Document
 guide.step.pending.items,Documents

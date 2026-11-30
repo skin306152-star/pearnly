@@ -881,6 +881,8 @@ Loading...,加载中…
 Location,仓位
 Location code,仓位编码
 Locations,仓位清单
+Looked up stock,查询了库存
+Looking up stock,正在查询库存
 Lookup failed,查找失败
 "Lookup failed, please fill in manually",查询失败，请手动填写
 Lookup failed. Try again.,查找失败，请重试。
@@ -1053,6 +1055,7 @@ Open card,打开卡片
 Open that product,打开该物料
 "Open this page from LINE, or sign in to the site first",请从 LINE 打开本页，或先登录站点
 Opened At,开班时间
+Opened a stock card,打开了库存卡片
 Opened at {0},开班时间 {0}
 Opened the collection card,打开了收款卡片
 Opened the original,查看了原件
@@ -1064,6 +1067,7 @@ Opening Cash,备用现金
 Opening Qty,期初数量
 Opening Quantity,期初数量
 Opening Unit Cost,期初单位成本
+Opening a stock card,正在打开库存卡片
 Opening date,期初日期
 Opening quantity,期初数量
 Opening quantity already recorded in stock,已记入库存的期初数量
@@ -2616,6 +2620,7 @@ goods,货物
 guide.business.company,公司资料
 guide.business.company_add,添加公司
 guide.business.documents,单据
+guide.business.inventory,库存
 guide.business.pending,待处理
 guide.business.stock_adjust,物料调整
 guide.business.stock_card,收发存报表
@@ -2658,6 +2663,9 @@ guide.step.documents.action,操作
 guide.step.documents.direction,业务类型
 guide.step.documents.item,单据
 guide.step.documents.items,单据
+guide.step.inventory.product,物料
+guide.step.inventory.view,显示方式
+guide.step.inventory.warehouse,仓库
 guide.step.pending.action,操作
 guide.step.pending.item,单据
 guide.step.pending.items,单据

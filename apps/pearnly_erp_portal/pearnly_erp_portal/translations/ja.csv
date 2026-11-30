@@ -881,6 +881,8 @@ Loading...,読み込み中…
 Location,棚番
 Location code,ロケーションコード
 Locations,ロケーション一覧
+Looked up stock,在庫を照会しました
+Looking up stock,在庫を照会しています
 Lookup failed,検索できませんでした
 "Lookup failed, please fill in manually",照会に失敗しました。手入力してください
 Lookup failed. Try again.,検索できませんでした。もう一度お試しください。
@@ -1053,6 +1055,7 @@ Open card,カードを開く
 Open that product,その商品を開く
 "Open this page from LINE, or sign in to the site first",このページは LINE から開くか、先にサイトへログインしてください
 Opened At,開始時刻
+Opened a stock card,在庫カードを開きました
 Opened at {0},開始 {0}
 Opened the collection card,入金カードを開きました
 Opened the original,原本を開きました
@@ -1064,6 +1067,7 @@ Opening Cash,釣銭準備金
 Opening Qty,期首数量
 Opening Quantity,期首数量
 Opening Unit Cost,期首単価
+Opening a stock card,在庫カードを開いています
 Opening date,期首日
 Opening quantity,期首数量
 Opening quantity already recorded in stock,在庫に記録済みの期首数量
@@ -2616,6 +2620,7 @@ goods,物品
 guide.business.company,会社情報
 guide.business.company_add,会社を追加
 guide.business.documents,書類
+guide.business.inventory,在庫
 guide.business.pending,処理待ち
 guide.business.stock_adjust,商品調整
 guide.business.stock_card,受払在庫表
@@ -2658,6 +2663,9 @@ guide.step.documents.action,操作
 guide.step.documents.direction,種類
 guide.step.documents.item,書類
 guide.step.documents.items,書類
+guide.step.inventory.product,商品
+guide.step.inventory.view,表示
+guide.step.inventory.warehouse,倉庫
 guide.step.pending.action,操作
 guide.step.pending.item,書類
 guide.step.pending.items,書類

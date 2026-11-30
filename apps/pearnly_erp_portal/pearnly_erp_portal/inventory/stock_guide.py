@@ -8,7 +8,7 @@
 - 仓库（默认仓）：这家公司启用的仓，本人上次在这种单上选的 / 唯一的仓作推荐排第一（`warehouses.prefill_for`），不预选；
 - 物料按行选仓：选项的码是 ``<s|n>:<仓>|<物料>``（``s`` = 按台管理，`serials.tracked`），显示「物料 · 仓库」；四种都同网页出入库页的
   物料下拉：这家公司在架的物料 × 启用的仓（调拨只列调出仓的，服务端单头一出一进），结存 0 也能出（服务端允许负库存）、不显示结存；
-- 单价（入库、调整增加）：推荐值是这个仓现在的均价 / 物料参考成本（`documents.default_unit_cost`，同网页带出），只给看得到成本的人；
+- 单价（入库、调整增加）：这个仓现在的均价 / 物料参考成本（`documents.default_unit_cost`，同网页带出）自动定、进「已定」可改，只给看得到成本的人（看不到的照旧要答）；
 - 按台管理（11-19 主会话定进第一版）：出库、调拨、调整减少逐行选在库的台；入库「退库」收回已售 / 已出库的台；其余入库、调整增加
   逐台登记主号、副号、颜色（同网页按台登记弹窗 `serials.js`，主号必填）（子题，`questions`）；台数要等于数量，过账时 `serials.apply` 再全核一遍；
 - 写账前置判定（网页提交前同一个 `express.api.preflight`）：这家公司账套里缺这种单要的簿 / 科目时问一次、按公司记住；不缺就进「已定」；
@@ -316,23 +316,31 @@ def price_options(ctx, txt="", start=0, page_length=20, codes=None):
     return _only(found, codes) if codes is not None else _page(found, txt, start, page_length)
 
 
-def price_default(ctx):
-    """推荐单价（`documents.default_unit_cost`，同网页选物料时带出）：看不到成本的人不给；一行都算不出就没有推荐。"""
+def _default_prices(ctx) -> dict | None:
+    """上一步选的各行的带出单价 ``{码: 金额}``（`documents.default_unit_cost`，同网页选物料时带出）：看不到成本的人回 None；
+    有一行算不出（新物料、没进过货）也回 None——那一行没有价可带，整题照旧要人答，不让它悄悄空着过账。"""
     from pearnly_erp_portal.access import guard
     from pearnly_erp_portal.inventory import documents
 
     if not guard.cost_visible():
         return None
-    out = []
+    out = {}
     with _acting(ctx):
         for row in _answers(ctx).get(_priced_step(ctx)) or ():
             _flag, warehouse, product = parse(row.get("code") if isinstance(row, dict) else "")
             if not product:
                 continue
             cost = documents.default_unit_cost(product, warehouse)  # loop-query: 上一步选的几行，每行一个均价
-            if cost is not None:
-                out.append({"code": row["code"], "amount": str(cost)})
-    return {"value": out, "source": "average"} if out else None
+            if cost is None:
+                return None
+            out[row["code"]] = str(cost)
+    return out or None
+
+
+def price_default(ctx):
+    """单价自动定（进「已定」、可改）：各行都带得出价才定；否则这一题照旧要答（见 :func:`_default_prices`）。"""
+    found = _default_prices(ctx)
+    return {"value": [{"code": code, "amount": amount} for code, amount in found.items()], "source": "average"} if found else None
 
 
 # ── 按台管理（子题：选在库的台 / 收回已售的台 / 登记新台）───────────────────────────────────
@@ -468,12 +476,26 @@ def _serials(values, step_key, rows, mode) -> list:
 # ── 明细（交服务的形状：行上带仓，同 ERP 界面窗口按行选仓之后的载荷）─────────────────────────────
 
 
+def _same_amount(left, right) -> bool:
+    from decimal import Decimal, InvalidOperation
+
+    try:
+        return right is not None and Decimal(str(left)) == Decimal(str(right))
+    except (InvalidOperation, ValueError):
+        return False
+
+
 def _lines(ctx, values) -> list:
     """答案 → `create_entry` 的 ``lines``：``{product, qty, warehouse, unit_cost?, serials?}``（调整的减少行数量为负）。"""
     direction = _direction(ctx)
     # 数量交数字（同网页提交的 JSON）：交文字时单据校验 `line.qty <= 0` 撞 TypeError（train-1124 流程实测）；
     # 单价是金额，照卡上答的原文交，由服务端 `contracts.d` 精确换成 Decimal（不经 float）
     prices = {str(row["code"]): str(row["amount"]) for row in values.get("prices") or ()}
+    # 人亲手填 / 改过的单价才记 `unit_cost_manual`（同网页：带出的默认价没改过时为假，写 Express TK 只带人改过的，主会话 11-06 #5）：
+    # 单价自动定、人没动那一题（答案里没有 prices）都不算；人答了的，与带出价相同的那几行也不算
+    answered = {str(row.get("code")): str(row.get("amount")) for row in (ctx.get("answers") or {}).get("prices") or ()
+                if isinstance(row, dict)}
+    defaults = (_default_prices(ctx) or {}) if answered else {}
     groups = [("plus", 1, "plus_units"), ("minus", -1, "minus_units")] if direction == "adjust" else [("rows", 1, "units")]
     lines = []
     for source, sign, units_key in groups:
@@ -487,7 +509,8 @@ def _lines(ctx, values) -> list:
             qty = frappe.utils.flt(row["amount"]) * sign
             line = {"product": product, "qty": qty, "warehouse": warehouse}
             if row["code"] in prices and (direction == "in" or sign > 0):
-                line.update(unit_cost=prices[row["code"]], unit_cost_manual=1)
+                line.update(unit_cost=prices[row["code"]],
+                            unit_cost_manual=int(row["code"] in answered and not _same_amount(answered[row["code"]], defaults.get(row["code"]))))
             if row["code"] in picked:
                 line["serials"] = picked[row["code"]]
             lines.append(line)
@@ -643,11 +666,14 @@ def review(ctx, draft) -> dict:
         units = [unit.get("serial_no") or unit.get("serial") for unit in line.get("serials") or ()]
         if units:
             serial_notes[row["code"]] = ", ".join(str(unit) for unit in units if unit)
+    # 单价自动定、人没动时答案里没有它：照引擎交给确定的值（`steps.final_values`：答的优先、否则已定的）列出来，点那张表回那一步可改
+    priced = answers.get("prices") or ((price_default(ctx) or {}).get("value") if _direction(ctx) in ("in", "adjust") else None)
     with _acting(ctx):
-        for key in ("rows", "plus", "minus", "prices"):
-            if answers.get(key):
+        for key, rows in (("rows", answers.get("rows")), ("plus", answers.get("plus")), ("minus", answers.get("minus")),
+                          ("prices", priced)):
+            if rows:
                 notes = serial_notes if key != "prices" else {}
-                out["tables"].append(_table(ctx, key, answers[key], notes))  # loop-query: 最多四张表（物料 / 增加 / 减少 / 单价），每张按码核一次
+                out["tables"].append(_table(ctx, key, rows, notes))  # loop-query: 最多四张表（物料 / 增加 / 减少 / 单价），每张按码核一次
     return out
 
 

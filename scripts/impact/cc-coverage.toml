@@ -436,6 +436,20 @@ erp_direct = ["out:ERP 无此设置"]
 erp_operator = ["out:只做直写"]
 
 [[row]]
+id = "inventory"
+name = "库存（在库一览查询与导出）"
+guide = "inventory"
+cowork_direct = ["out:Cowork 无库存业务"]
+cowork_operator = ["out:Cowork 无库存业务"]
+erp_direct = ["done"]
+erp_operator = ["out:只做直写"]
+
+[[row.link]]
+cell = "erp_direct"
+basis = "ERP 声明 inventory（form 源，同库存页筛选与导出：显示方式默认按仓库进「已定」、仓库与物料可空；只读不写、确定调库存页导出同一个 api.stock_export_file 放进对话；评估 docs/work/2026-11-30-cc-erp-parity-stock.md 第 1 期）；打字 erp_stock_lookup 照库存页分页查、erp_stock_guide 开卡；结果步骤 = 共用 guide.form_result；离线单测 test_erp_inventory_guide；真页面选一个仓 → 确定 → 结果卡成功带 stock.csv、行数同库存页（实验栈电脑 / 手机两格）"
+page_flows = ["erp.cc.guide.inventory"]
+
+[[row]]
 id = "stock_report"
 name = "收发存报表导出"
 guide = "stock_card"

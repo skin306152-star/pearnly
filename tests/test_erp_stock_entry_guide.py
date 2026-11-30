@@ -346,9 +346,9 @@ class Declaration(Base):
                     if key in step:
                         self.assertTrue(callable(_get_attr(step[key])), step[key])
             rules = {step["key"]: step["rule"] for step in guide["steps"]}
-            # 钱和对象每次明选（不记不预选）；日期、账套后台定
-            self.assertTrue(all(rules[key] == "always" for key in rules if key not in ("day", "book")), guide["id"])
-            self.assertEqual((rules["day"], rules["book"]), ("auto", "auto"))
+            # 对象每次明选（不记不预选）；日期、账套、单价（同网页带出均价，可改）后台定
+            self.assertTrue(all(rules[key] == "always" for key in rules if key not in ("day", "book", "prices")), guide["id"])
+            self.assertEqual((rules["day"], rules["book"], rules.get("prices", "auto")), ("auto", "auto", "auto"))
         keys = {name: [step["key"] for step in guide["steps"]] for name, guide in guides.items()}
         self.assertEqual([name for name, found in keys.items() if "purpose" in found], ["stock_out", "stock_in"])
         self.assertEqual([name for name, found in keys.items() if "to_warehouse" in found], ["stock_transfer"])
@@ -543,7 +543,7 @@ class Book(Base):
     def test_no_missing_book_is_decided(self):
         name, found = self.walk("stock_in", {"warehouse": "WH1"})
         self.assertNotIn("book", self.questions(found))
-        found = run.answer(name, {"rows": [{"code": P1_WH1, "amount": "1"}]})
+        found = run.answer(name, {"rows": [{"code": P2_WH1, "amount": "1"}]})   # P2 带不出单价：单价照旧要答
         self.assertIn("book", {item["key"] for item in found["card"]["decided"]})
         self.assertIn("prices", self.questions(found))
 
@@ -610,17 +610,32 @@ class Adjust(Base):
         run.confirm(name, found["version"])
         self.assertEqual(STATE["created"][0]["lines"], [{"product": "P1", "qty": -4.0, "warehouse": "WH1"}])
 
-    def test_prices_only_for_increases_and_recommended_only_to_people_who_see_costs(self):
+    def test_prices_only_for_increases_decided_for_people_who_see_costs_and_editable(self):
+        # 看得到成本、各行都带得出价：单价自动定（进「已定」），复核里列出来、指回那一步；确定照带出价、不算人改过
         name, found = self.walk("stock_adjust", {"warehouse": "WH1", "plus": [{"code": P1_WH2, "amount": "2"}]})
-        prices = self.questions(found)["prices"]
-        self.assertEqual((self.codes(prices), prices["preselected"], "value" in prices),
-                         ([P1_WH2], [{"code": P1_WH2, "amount": "12.50"}], False))
-        self.assertEqual(_codes(run.answer(name, {"prices": [{"code": P1_WH1, "amount": "3"}]})), {"prices": "not offered"})
-        found = run.answer(name, {"prices": [{"code": P1_WH2, "amount": "0"}]})   # 0 收（赠品等）
         self.assertEqual(found["status"], "reviewing")
+        prices = [table for table in found["review"]["tables"] if table["key"] == "prices"][0]
+        self.assertEqual((prices["step"], [(row["code"], row["amount"]) for row in prices["rows"]]), ("prices", [(P1_WH2, "12.50")]))
+        run.confirm(name, found["version"])
+        self.assertEqual(STATE["created"][-1]["lines"], [{"product": "P1", "qty": 2.0, "warehouse": "WH2", "unit_cost": "12.50",
+                                                          "unit_cost_manual": 0}])
+        # 人改了单价（0 也收，赠品等）：只收选了的那几行，记成人改过
+        name, found = self.walk("stock_adjust", {"warehouse": "WH1", "plus": [{"code": P1_WH2, "amount": "2"}]})
+        self.assertEqual(_codes(run.answer(name, {"prices": [{"code": P1_WH1, "amount": "3"}]})), {"prices": "not offered"})
+        found = run.answer(name, {"prices": [{"code": P1_WH2, "amount": "0"}]})
+        self.assertEqual(found["status"], "reviewing")
+        run.confirm(name, found["version"])
+        self.assertEqual(STATE["created"][-1]["lines"][0]["unit_cost_manual"], 1)
+        # 看不到成本：没有推荐，照旧要答
         STATE["cost_visible"] = False
         name, found = self.walk("stock_adjust", {"warehouse": "WH1", "plus": [{"code": P1_WH2, "amount": "2"}]})
         self.assertNotIn("preselected", self.questions(found)["prices"])
+
+    def test_one_row_without_a_price_keeps_the_question(self):
+        # 有一行带不出价（新物料没进过货）：整题照旧要答，不让那一行悄悄空着过账
+        name, found = self.walk("stock_in", {"warehouse": "WH1", "rows": [{"code": P1_WH1, "amount": "1"}, {"code": P2_WH1, "amount": "1"}]})
+        self.assertEqual(found["status"], "asking")
+        self.assertIn("prices", self.questions(found))
 
 
 class Files(Base):

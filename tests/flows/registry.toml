@@ -3186,6 +3186,20 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.cc.guide.inventory"
+title = "ERP 版 CC 库存引导（直写）真页面：选一个仓 → 确定 → 结果卡成功带 stock.csv；对话里真有这份文件，行数同库存页（11-30）"
+module = "scripts/flows/erp_cc_guide_inventory.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/cc_guide_inventory.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/guide_inventory.py",
+]
+
+[[flow]]
 id = "erp.cc.guide.company-add"
 title = "ERP 版 CC 添加公司引导（直写）真页面：勾连接里一份账套 → 复核 → 确定 → 结果卡成功带公司名与「同步中」；库里真建了这家并排上同步"
 module = "scripts/flows/erp_cc_guide_company_add.py"

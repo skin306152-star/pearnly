@@ -881,6 +881,8 @@ Loading...,กำลังโหลด…
 Location,ตำแหน่ง
 Location code,รหัสตำแหน่ง
 Locations,รายการตำแหน่ง
+Looked up stock,ตรวจสอบสต็อกแล้ว
+Looking up stock,กำลังตรวจสอบสต็อก
 Lookup failed,ค้นหาไม่สำเร็จ
 "Lookup failed, please fill in manually",ค้นหาไม่สำเร็จ กรุณากรอกข้อมูลด้วยตนเอง
 Lookup failed. Try again.,ค้นหาไม่สำเร็จ กรุณาลองอีกครั้ง
@@ -1053,6 +1055,7 @@ Open card,เปิดการ์ด
 Open that product,เปิดสินค้ารายการนี้
 "Open this page from LINE, or sign in to the site first",กรุณาเปิดหน้านี้จาก LINE หรือเข้าสู่ระบบก่อน
 Opened At,เวลาเปิดกะ
+Opened a stock card,เปิดการ์ดสต็อกแล้ว
 Opened at {0},เปิดกะเมื่อ {0}
 Opened the collection card,เปิดการ์ดรับชำระแล้ว
 Opened the original,เปิดต้นฉบับแล้ว
@@ -1064,6 +1067,7 @@ Opening Cash,เงินสดเริ่มต้น
 Opening Qty,จำนวนยกมา
 Opening Quantity,จำนวนยกมา
 Opening Unit Cost,ต้นทุนต่อหน่วยยกมา
+Opening a stock card,กำลังเปิดการ์ดสต็อก
 Opening date,วันที่สต็อกยกมา
 Opening quantity,จำนวนยกมา
 Opening quantity already recorded in stock,จำนวนยกมาที่บันทึกในสต็อกแล้ว
@@ -2616,6 +2620,7 @@ goods,สินค้า
 guide.business.company,ข้อมูลบริษัท
 guide.business.company_add,เพิ่มบริษัท
 guide.business.documents,เอกสาร
+guide.business.inventory,สต็อก
 guide.business.pending,รอดำเนินการ
 guide.business.stock_adjust,ปรับปรุงสินค้า
 guide.business.stock_card,รายงานรับ-จ่าย-คงเหลือ
@@ -2658,6 +2663,9 @@ guide.step.documents.action,การดำเนินการ
 guide.step.documents.direction,ประเภท
 guide.step.documents.item,เอกสาร
 guide.step.documents.items,เอกสาร
+guide.step.inventory.product,สินค้า
+guide.step.inventory.view,มุมมอง
+guide.step.inventory.warehouse,คลังสินค้า
 guide.step.pending.action,การดำเนินการ
 guide.step.pending.item,เอกสาร
 guide.step.pending.items,เอกสาร

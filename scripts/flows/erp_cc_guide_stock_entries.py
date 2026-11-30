@@ -1,42 +1,46 @@
 """流程用例：ERP 版 CC 对话里的库存四单引导（出库、调拨、物料调整、入库；`inventory.cc_stock_guides` + `inventory.stock_guide`）。
 
-真页面、假智能体（只用来开一段对话：说一句话，假后端回一句）；新开户那套数据（公司按正式方式接上 Express、7 个仓、几件物料）。
-不连 Express、不发 LINE、不调模型。电脑与手机宽度各跑一遍。
+真页面、全靠点（不调引导接口、不经模型）；新开户那套数据（公司按正式方式接上 Express、7 个仓、几件物料）。不连 Express、不发 LINE、
+不调模型。电脑与手机宽度各跑一遍（11-30 起：原来按卡接口作答，改成页面上点，总表「页面整条没验过」那一格的证据）。
 
-页面上：先在输入框下面选公司（同真实用户），说一句开对话；业务菜单里有「出库 / 调拨 / 物料调整 / 入库」。四种各走一遍，
-用页面同一组接口（`pearnly_core.assistant.api.guide_start / guide_answer / guide_confirm`）照此刻卡上的题作答：
-- 入库：仓 01，本次物料 10 件进仓 01、单价 12，用途「其他」，带一张对话里上传的图片当附件；
+直写对话建在这家公司本月（同其它 ERP 表单引导流程）；先往对话里传一张图（入库的附件题从本对话文件里勾）。四种各走一遍：
+点业务菜单（手机收进「更多」的先开「更多」）→ 一页一题：仓 / 调入仓 / 用途按码点选；物料各行在搜索框搜物料名、勾上「物料 · 仓库」
+那一行、填数量；备注填字；附件按文件名勾；按台、账套这类子题照推荐或第一项 → 复核 →（入库、调整）点复核里「单价」回那一步改成
+计划的单价（单价同网页带出、进「已定」，这一下就是「可改」的证据）→ 确定 → 结果卡：
+- 入库：仓 01 进 10 件、单价 12，用途「其他」，带附件；
 - 出库：仓 01 出 1 件，用途「报损」；
 - 调拨：仓 01 → 仓 02，2 件；
 - 物料调整：仓 02 增加 1 件（单价 5）、仓 01 减少 1 件。
-账套缺簿时那一题照预选答（同网页弹窗）。每种复核后点「确定」，结果一行。
 库里：四张 ERP Stock Entry 都已提交（备注带本次标记），方向、行上的仓、数量、单价、用途与卡上答的一样；同意键 ``cc:guide:<运行>:<版本>``；
-入库那张挂着一个附件。cleanup 作废这四张（冲回库存）、撤掉没写的写账任务。
+入库那张挂着一个附件。cleanup 作废这四张（冲回库存）、撤掉没写的写账任务、删对话。
 """
 from __future__ import annotations
 
 import json
-import uuid
 
-from cc_approval_lib import JS, set_language
-from erp_lib import codes, company, warehouses
+import cowork_cc_guide_form_lib as form
+import erp_cc_guide_form_lib as lib
+from cc_lib import JS
+from erp_lib import codes
 
-TITLE = "ERP 版 CC 库存四单引导：选公司 → 菜单有出库 / 调拨 / 物料调整 / 入库 → 四种各走一遍到确定（按行选仓、单价、用途、附件）→ 读回库存单"
-USER = "admin@erp.regression"
+TITLE = "ERP 版 CC 库存四单引导（真页面点）：菜单出库 / 调拨 / 物料调整 / 入库 → 四种各点到确定（按行选仓、单价可改、用途、附件）→ 读回库存单"
+USER = lib.USER
 BUSINESSES = {"stock_out": "出库", "stock_transfer": "调拨", "stock_adjust": "物料调整", "stock_in": "入库"}
 PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+SLIP = "slip.png"
 
 
 def prepare(lab, manifest):
-    site = manifest["site"]
-    set_language(lab, site, USER, "zh")
-    tag = "gs" + uuid.uuid4().hex[:6]
-    stores = [row["name"] for row in warehouses(manifest)][:2]
     product = next(iter(codes(manifest).values()))["product"]
-    title = manifest.get("company_name") or lab.python(
-        site, f"print(json.dumps({{'t': frappe.db.get_value('ERP Company', {company(manifest)!r}, 'company_name')}}))")["t"]
-    return {"tag": tag, "title": title, "company": company(manifest), "wh1": stores[0], "wh2": stores[1], "product": product,
-            "cases": []}
+    out = lib.prepare(lab, manifest, tag_prefix="gs", extra=f"""
+from pearnly_erp_portal.inventory import warehouses
+from pearnly_erp_portal.masters import company as companies
+with companies.acting(company):
+    stores = warehouses.names_of()[:2]
+extra = {{"wh1": stores[0], "wh2": stores[1], "product": {product!r},
+         "product_name": frappe.db.get_value("ERP Product", {product!r}, "product_name")}}
+""")
+    return {**out, "cases": []}
 
 
 def _code(warehouse, product) -> str:
@@ -44,84 +48,95 @@ def _code(warehouse, product) -> str:
 
 
 def plans(params) -> dict:
-    """每种引导要答的值（键 = 题目 key；卡上此刻有哪题就答哪题）。"""
+    """每种引导要答的值（键 = 题目 key；卡上此刻有哪题就答哪题）。金额多选的行带搜索字（物料名）。"""
     wh1, wh2, product, tag = params["wh1"], params["wh2"], params["product"], params["tag"]
+    find = params["product_name"]
+    row = lambda warehouse, amount: {"code": _code(warehouse, product), "amount": amount, "find": find}  # noqa: E731
     return {
-        "stock_in": {"warehouse": wh1, "purpose": "other", "rows": [{"code": _code(wh1, product), "amount": "10"}],
-                     "prices": [{"code": _code(wh1, product), "amount": "12"}], "note": f"flow {tag} in"},
-        "stock_out": {"warehouse": wh1, "purpose": "damage", "rows": [{"code": _code(wh1, product), "amount": "1"}],
-                      "note": f"flow {tag} out"},
-        "stock_transfer": {"warehouse": wh1, "to_warehouse": wh2, "rows": [{"code": _code(wh1, product), "amount": "2"}],
-                           "note": f"flow {tag} transfer"},
-        "stock_adjust": {"warehouse": wh2, "plus": [{"code": _code(wh2, product), "amount": "1"}],
-                         "minus": [{"code": _code(wh1, product), "amount": "1"}],
-                         "prices": [{"code": _code(wh2, product), "amount": "5"}], "note": f"flow {tag} adjust"},
+        "stock_in": {"warehouse": wh1, "purpose": "other", "rows": [row(wh1, "10")], "prices": [row(wh1, "12")],
+                     "note": f"flow {tag} in", "file": [SLIP]},
+        "stock_out": {"warehouse": wh1, "purpose": "damage", "rows": [row(wh1, "1")], "note": f"flow {tag} out"},
+        "stock_transfer": {"warehouse": wh1, "to_warehouse": wh2, "rows": [row(wh1, "2")], "note": f"flow {tag} transfer"},
+        "stock_adjust": {"warehouse": wh2, "plus": [row(wh2, "1")], "minus": [row(wh1, "1")], "prices": [row(wh2, "5")],
+                         "note": f"flow {tag} adjust"},
     }
 
 
-# 一种引导走到底（页面同一组接口）：照此刻卡上的题答计划里有的；账套那题照预选；复核后确定。``file`` 有值时一并交上
-RUN = (
-    "const sid=async tag=>((await listed('chat')).find(s=>(s.title||'').includes(tag))||{}).id||'';"
-    "const walk=async(session,business,plan)=>{"
-    " let v=await call('pearnly_core.assistant.api.guide_start',{session_id:session,business},true); const asked=[]; let refused=null;"
-    " for(let round=0; round<8 && v&&v.status==='asking'; round++){"
-    "  const given={}; for(const q of ((v.card||{}).questions||[])){ asked.push(q.key);"
-    "   if(q.key in plan) given[q.key]=plan[q.key];"
-    "   else if(q.key==='book'){ const a={}; for(const s of q.questions||[]) a[s.key]=s.preselected||((s.options||[])[0]||{}).code; given.book=a; } }"
-    "  if(!Object.keys(given).length) break;"
-    "  v=await call('pearnly_core.assistant.api.guide_answer',{run_name:v.run,answers:JSON.stringify(given),version:v.version},true);"
-    "  if(v&&v.refused){ refused=v.refused; break; } }"
-    " const review=v&&v.status==='reviewing'?v.review:null;"
-    " const done=review?await call('pearnly_core.assistant.api.guide_confirm',{run_name:v.run,version:v.version},true):null;"
-    " return {run:v&&v.run, status:(done||v||{}).status||'', asked:[...new Set(asked)], refused,"
-    "  review_lines:(review&&review.lines||[]).map(l=>l.key), result:done&&done.result||null};};"
+# 一页一题点到卡离开问题页。单选按码点；金额多选：搜物料名 → 勾码那一行（复选框 id 以「-码」结尾）→ 填数量（不在这一页就点「显示更多」）；
+# 文字填值；交文件按文件名勾；没给的：可跳过的跳过，子题 / 单选照推荐或第一项
+PAGES = form.HELP + (
+    "const fillRows=async(qn,rows)=>{const did=[]; for(const r of rows){"
+    " const box=qn.querySelector('[data-slot=\"cc-guide-search\"]'); if(box&&r.find){ setVal(box,r.find); await sleep(900); }"
+    " const find=()=>[...qn.querySelectorAll('[role=\"checkbox\"]')].find(b=>b.id.endsWith('-'+r.code));"
+    " let hit=find(); for(let m=0;!hit&&m<6;m++){ const more=qn.querySelector('[data-slot=\"cc-guide-more\"]'); if(!more) break; more.click(); await sleep(500); hit=find(); }"
+    " if(!hit){ did.push('missing:'+r.code); continue; }"
+    " if(hit.getAttribute('aria-checked')!=='true'){ hit.click(); await sleep(300); }"
+    " const item=hit.closest('[data-slot=\"item\"]')||hit.parentElement.parentElement; const inp=item?.querySelector('input.cc-guide-amount');"
+    " if(inp){ setVal(inp,r.amount); await sleep(200); } did.push(r.code+'='+r.amount);} return did;};"
+    "const pages=async(WANT)=>{const out=[]; for(let k=0;k<14;k++){ const c=card(); const qn=c?.querySelector('[data-slot=\"cc-guide-question\"]');"
+    " if(!qn) break; const key=qn.dataset.key, input=qn.dataset.input; let did='';"
+    " const opts=()=>[...qn.querySelectorAll('[data-slot=\"cc-guide-option\"]')];"
+    " if(key in WANT){ const w=WANT[key];"
+    "  if(input==='amounts') did=(await fillRows(qn,w)).join(',');"
+    "  else if(input==='file'){ await until(()=>opts().length,40); for(const n of w){ const o=opts().find(x=>x.dataset.fileName===n); if(o&&!o.hasAttribute('data-checked')) o.click(); await sleep(200);} did='file'; }"
+    "  else if(input==='choice'){ let hit=opts().find(o=>o.dataset.code===w); for(let m=0;!hit&&m<5;m++){ const more=qn.querySelector('[data-slot=\"cc-guide-more\"]'); if(!more) break; more.click(); await sleep(400); hit=opts().find(o=>o.dataset.code===w);} hit?.click(); did='pick:'+(hit?.dataset.code||''); }"
+    "  else { const inp=qn.querySelector('[data-slot=\"cc-guide-value\"]')||qn.querySelector('textarea,input'); if(inp) setVal(inp,String(w)); did='value'; } }"
+    " else { const skip=c.querySelector('[data-slot=\"cc-askq-skip\"]');"
+    "  if(skip&&!skip.disabled&&input!=='questions'&&!opts().some(o=>o.hasAttribute('data-checked'))){ const before=c.innerText; skip.click(); out.push({key,input,did:'skip'});"
+    "   await until(()=>!card()||card().innerText!==before,80); await sleep(500); continue; }"
+    "  const groups=[...qn.querySelectorAll('[role=\"radiogroup\"],[role=\"group\"]')]; for(const g of (groups.length?groups:[qn])){"
+    "   const os=[...g.querySelectorAll('[data-slot=\"cc-guide-option\"]')]; if(os.length&&!os.some(o=>o.hasAttribute('data-checked'))){"
+    "    const hit=os.find(o=>o.querySelector('[data-slot=\"badge\"]'))||os[0]; hit.click(); await sleep(200); did+='first:'+(hit.dataset.code||'')+' '; } } }"
+    " await sleep(300); const next=c.querySelector('[data-slot=\"cc-askq-next\"]'); out.push({key,input,did,enabled:!!next&&!next.disabled});"
+    " if(!next||next.disabled) break; const before=c.innerText; next.click(); await until(()=>!card()||card().innerText!==before,120); await sleep(700);}"
+    " return out;};"
 )
 
 
+def _walk(params, business):
+    plan = plans(params)[business]
+    want = json.dumps(plan, ensure_ascii=False)
+    priced = json.dumps({"prices": plan["prices"]} if "prices" in plan else {}, ensure_ascii=False)
+    return {"name": BUSINESSES[business], "shot": True, "file": f"1-{business}", "js": JS + PAGES +
+            f"const WANT={want}; const PRICED={priced}; "
+            "const first=await pages(WANT); const stage1=card()?.dataset.stage||''; let back=null, again=[];"
+            # 单价同网页带出、进「已定」：复核里点「单价」回那一步改成计划的价（这一下就是「可改」）；没定的这一步照上面答过了，再答一次同值
+            "if(PRICED.prices){ const b=card()?.querySelector('[data-slot=\"cc-guide-back\"][data-step=\"prices\"]'); back=!!b;"
+            " if(b){ const before=card().innerText; b.click(); await until(()=>card()?.querySelector('[data-slot=\"cc-guide-question\"]')||card().innerText!==before,80); await sleep(700);"
+            "  again=await pages(PRICED); } }"
+            "await until(()=>card()?.querySelector('[data-slot=\"cc-guide-confirm\"]'),160);"
+            "const review=card()?.querySelector('[data-slot=\"cc-guide-review\"]'); const reviewed=review?review.innerText:'';"
+            "const btn=card()?.querySelector('[data-slot=\"cc-guide-confirm\"]'); const run=card()?.dataset.run||''; const enabled=!!btn&&!btn.disabled; btn?.click();"
+            "await until(()=>{const r=result(); return r&&r.dataset.result;},240); await sleep(1500);"
+            "return {first, stage1, back, again, reviewed, enabled, run, ...readResult()};"}
+
+
 def steps(params, camera_code=None):
-    # 每步自己的代码包进一个块：与公用片段 JS 里同名的 card / q / row… 各在各的作用域（同 erp_cc_guide_collection）
-    return [{**step, "js": JS + "{" + step["js"][len(JS):] + "}"} if step["js"].startswith(JS) else step for step in _steps(params)]
-
-
-def _steps(params):
-    tag = json.dumps(params["tag"])
-    plan = plans(params)
-    one = lambda business, extra="": (  # noqa: E731
-        JS + RUN + f"const session=await sid({tag}); if(!session) return {{error:'no session'}}; "
-        f"const plan={json.dumps(plan[business])}; {extra} return await walk(session,{json.dumps(business)},plan);")
     upload = ("const bytes=Uint8Array.from(atob(" + json.dumps(PIXEL) + "),c=>c.charCodeAt(0)); const fd=new FormData(); "
-              "fd.append('session_id',session); fd.append('file',new File([bytes],'slip.png',{type:'image/png'})); "
+              f"fd.append('session_id',{json.dumps(params['session'])}); fd.append('file',new File([bytes],{json.dumps(SLIP)},{{type:'image/png'}})); "
               "const up=await fetch('/api/method/pearnly_core.assistant.api.upload',{method:'POST',"
               "headers:{'X-Frappe-CSRF-Token':window.csrf_token||''},body:fd}).then(r=>r.json()).catch(()=>({})); "
-              "const fileId=((up||{}).message||{}).fileId||''; if(fileId) plan.file=[fileId];")
-    return [
-        {"name": "选公司", "js": JS + f"const chosen=await pickCompany({json.dumps(params['title'])}); return {{chosen}};"},
-        {"name": "开对话", "js": JS + f"const sent=await say({json.dumps(params['tag'] + ' 你好')}); await sleep(1500); return {{sent}};"},
-        {"name": "业务菜单", "js": JS + "const row=()=>q('[data-slot=\"cc-business-menu\"]'); await until(()=>row(),120); "
-         "const session=((await listed('chat')).find(s=>(s.title||'').includes(" + tag + "))||{}).id||''; "
-         "const offered=await call('pearnly_core.assistant.api.businesses',{session_id:session}); "
-         "return {chat:(offered||{}).chat||[], labels:(offered||{}).labels||{}, order:(offered||{}).order||{}};"},
-        {"name": "入库", "js": one("stock_in", upload)},
-        {"name": "出库", "js": one("stock_out")},
-        {"name": "调拨", "js": one("stock_transfer")},
-        {"name": "物料调整", "shot": True, "file": "1-adjust", "js": one("stock_adjust")},
-        {"name": "删除会话", "js": JS + f"const mine=(await listed('chat')).filter(s=>(s.title||'').includes({tag})); "
-         "for(const s of mine) await call('pearnly_core.assistant.api.delete',{session_id:s.id},true); return {ids: mine.map(s=>s.id)};"},
-    ]
+              "return {file: ((up||{}).message||{}).fileId||''};")
+    out = [form.open_conversation(params), {"name": "传附件", "js": JS + upload}]
+    for business in ("stock_in", "stock_out", "stock_transfer", "stock_adjust"):
+        out += [{**form.open_business(business), "name": "点菜单 " + BUSINESSES[business]}, _walk(params, business)]
+    return out
 
 
 def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
-    menu = by.get("业务菜单") or {}
-    out = [{"case": "选好公司（接了 Express）后业务菜单有出库、调拨、物料调整、入库，顺序 61–64", "seen": menu,
-            "ok": all(name in (menu.get("chat") or []) for name in BUSINESSES)
-            and [menu.get("order", {}).get(name) for name in BUSINESSES] == [61, 62, 63, 64]}]
+    out = [{"case": "对话里传上一张图（入库附件从本对话文件里勾）", "seen": by.get("传附件"), "ok": bool((by.get("传附件") or {}).get("file"))}]
     for business, label in BUSINESSES.items():
-        found = by.get(label) or {}
-        out.append({"case": f"{label}：卡上逐题答完进复核，确定后办完，结果带 ERP 单号", "seen": found,
-                    "ok": found.get("status") == "done" and not found.get("refused") and "day" in (found.get("review_lines") or [])
-                    and bool((found.get("result") or {}).get("doc_no"))})
-    out.append({"case": "删掉这段会话", "seen": by.get("删除会话"), "ok": bool((by.get("删除会话") or {}).get("ids"))})
+        opened, found = by.get("点菜单 " + label) or {}, by.get(label) or {}
+        out.append({"case": f"业务菜单有「{label}」，点了出这张卡", "seen": opened,
+                    "ok": bool(opened.get("clicked")) and opened.get("business") == business})
+        missing = [page for page in (found.get("first") or []) + (found.get("again") or []) if "missing:" in str(page.get("did"))]
+        out.append({"case": f"{label}：页面上一页一题点完进复核（物料行都找到）、确定可点，结果卡出来不是失败、不出内部编号", "seen": found,
+                    "ok": not missing and found.get("enabled") and found.get("result") in ("entered", "queued")
+                    and lib.no_internal_case(found)["ok"]})
+        if business in ("stock_in", "stock_adjust"):
+            out.append({"case": f"{label}：复核里点「单价」回那一步改价（单价可改）", "seen": {"back": found.get("back"), "again": found.get("again")},
+                        "ok": found.get("back") is True and any(page.get("key") == "prices" for page in found.get("again") or [])})
     return out
 
 
@@ -171,7 +186,8 @@ def verify(lab, manifest, params, camera_code=None):
 
 
 def cleanup(lab, manifest, params):
-    """作废本次的四张（冲回库存，后建的先作废），撤掉还没写的写账任务。"""
+    """作废本次的四张（冲回库存，后建的先作废），撤掉还没写的写账任务；删对话。"""
+    lib.cleanup(lab, manifest, params)
     lab.python(manifest["site"], f"""
 from pearnly_core.cc_desktop import jobs
 from pearnly_erp_portal.inventory import documents

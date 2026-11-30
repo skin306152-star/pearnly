@@ -196,6 +196,67 @@ def stock_card_export(tool_input) -> str:
     return _json({"status": "exported", "file": path, "files_added_to_chat": True, "files_note": FILE_NOTE})
 
 
+LOOKUP_MAX = 50  # 一次最多回几行（同盘点列表的上限）；下一页按 next_offset 取
+# 打字开卡能开的库存类卡片（声明 `inventory.cc_guide_inventory` / `cc_stock_guides` / `cc_guide` / `cc_guide_card`）
+CARDS = ("inventory", "stock_in", "stock_out", "stock_transfer", "stock_adjust", "stocktake", "stock_card")
+NOT_IN_CONVERSATION = "not_in_conversation"
+NO_COMPANY = "no_company"
+NO_COMPANY_NOTE = ("This conversation is not filed under a company. Ask the user with ask_user which company, file this "
+                   "conversation under it (pearnly_file_conversation), then go on.")
+CARD_OPENED_NOTE = ("The card is open in this conversation. The reply is one short sentence in the user's language that "
+                    "the details are picked on the card and confirmed there; it names no product, quantity or price and "
+                    "asks for none, and nothing is recorded until the user confirms on the card.")
+LOOKUP_KEEP = ("product", "product_name", "internal_code", "barcode", "warehouse_name", "unit", "qty_on_hand", "company_qty",
+               "status", "unit_cost", "value")
+
+
+def stock_lookup(tool_input) -> str:
+    """在库查询（同库存页的列表：`stock.stock_overview` / `stock_count`，服务端按页取，不一次取全）：本对话公司的仓；
+    search 同页面搜索框（名称、编码、条码），view=product 按物料合计（同页面「显示方式」）。成本按岗位遮蔽（看不到的给空，不是 0）。"""
+    from pearnly_erp_portal.inventory import stock
+    from pearnly_erp_portal.masters import cc_tools
+
+    if not cc_tools.filed():
+        return _json({"status": "not_read", "reason": NO_COMPANY, "note": NO_COMPANY_NOTE})
+    query = {"q": str(tool_input.get("search") or "").strip() or None,
+             "warehouse": str(tool_input.get("warehouse") or "").strip() or None,
+             "view": "product" if tool_input.get("view") == "product" else None}
+    offset = max(0, int(tool_input.get("offset") or 0))
+    limit = max(1, min(int(tool_input.get("limit") or LOOKUP_MAX), LOOKUP_MAX))
+    try:
+        rows = stock.stock_overview(start=offset, limit=limit, **query)
+        total = stock.stock_count(**query)
+    except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
+        frappe.clear_messages()
+        return _json({"status": "not_read", "reason": str(error)[:300]})
+    out = {"rows": [{key: row.get(key) for key in LOOKUP_KEEP if key in row} for row in rows], "total": total}
+    if offset + len(rows) < total:
+        out["next_offset"] = offset + len(rows)
+    return _json(out)
+
+
+def open_card(tool_input) -> str:
+    """打字说要入库 / 出库 / 调拨 / 调整 / 查库存 / 盘点 / 收发存报表：只在本对话打开那张卡（共用引擎 `assistant.guide.run.start`，
+    同输入框上方的业务菜单）；物料、数量、单价都由用户在卡上选填，CC 不经手数值（同收款开卡，用户 11-16）。开不了（不是直写对话、
+    没有这项功能、这家公司的账本不出这项）回原因。"""
+    from pearnly_core.assistant.guide import run
+
+    session = str((getattr(frappe.local, "pearnly_assistant", None) or {}).get("session_id") or "")
+    if not session:
+        return _json({"status": "not_opened", "reason": NOT_IN_CONVERSATION})
+    business = str(tool_input.get("business") or "")
+    if business not in CARDS:
+        return _json({"status": "not_opened", "reason": "unknown_business"})
+    try:
+        found = run.start(session, business)
+        frappe.db.commit()
+    except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
+        frappe.db.rollback()
+        frappe.clear_messages()
+        return _json({"status": "not_opened", "reason": str(error)[:300]})
+    return _json({"status": "opened", "run": found.get("run"), "note": CARD_OPENED_NOTE})
+
+
 COMPANY_PROP = {"type": "string", "description": "Only when the stock count is for another company than the one this "
                                                  "conversation is filed under: that company's id, after checking with "
                                                  "the user."}
@@ -265,6 +326,29 @@ TOOLS = [
          "warehouse_from": {"type": "string"}, "warehouse_to": {"type": "string"}, "company": COMPANY_PROP},
          "required": ["report", "format", "date_from", "date_to"]},
      "handler": "pearnly_erp_portal.inventory.cc_tools.stock_card_export"},
+    {"name": "erp_stock_lookup", "label": "Looked up stock",
+     "description": "Stock on hand of the company this conversation is filed under, like the stock page: by warehouse "
+                    "(one row per product and warehouse) or view product (each product totalled over the company's "
+                    "warehouses). search is the page's search box (name, code or barcode); warehouse is a warehouse of "
+                    "this company. company_qty is the product's total over all warehouses; status ok, low or out. "
+                    "unit_cost and value are empty for people who cannot see costs. Products with nothing on hand are "
+                    f"left out, like on the page. Up to {LOOKUP_MAX} rows per call; pass next_offset as offset for the next "
+                    "page; total is how many match.",
+     "input_schema": {"type": "object", "properties": {
+         "search": {"type": "string", "maxLength": 140}, "warehouse": {"type": "string"},
+         "view": {"type": "string", "enum": ["position", "product"]},
+         "offset": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": LOOKUP_MAX}}},
+     "handler": "pearnly_erp_portal.inventory.cc_tools.stock_lookup"},
+    {"name": "erp_stock_guide", "label": "Opened a stock card", "modes": ["chat"],
+     "description": "Opens a stock card in this conversation; it is the only way stock in (receive), stock out (issue), a "
+                    "stock transfer or a product adjustment the user wants recorded is recorded here, and it also opens the "
+                    "stock list export (inventory), the stock count (stocktake) and the stock receipt-issue report "
+                    "(stock_card). On the card the user picks the warehouse, products, quantities and prices and confirms; "
+                    "nothing is recorded until they do, and this tool takes no products, quantities or prices. Questions "
+                    "about how much is on hand are answered with erp_stock_lookup, without a card.",
+     "input_schema": {"type": "object", "properties": {"business": {"type": "string", "enum": list(CARDS)}},
+                      "required": ["business"]},
+     "handler": "pearnly_erp_portal.inventory.cc_tools.open_card"},
 ]
 
 STEP_NAMES = {
@@ -275,4 +359,6 @@ STEP_NAMES = {
     "erp_stocktake_close": "Finishing a stock count",
     "erp_stocktake_adjust": "Creating an adjustment from a stock count",
     "erp_stock_card_export": "Exporting the stock receipt-issue report",
+    "erp_stock_lookup": "Looking up stock",
+    "erp_stock_guide": "Opening a stock card",
 }
