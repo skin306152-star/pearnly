@@ -632,3 +632,37 @@ def test_pairing_uses_the_root_the_install_script_hands_over_and_falls_back_to_p
     code = cloud_side.run_pair("T", root=str(tmp_path / "bad"), find=lambda: probes.append(1) or None,
                                host_of=lambda r: "h", pair=pair)
     assert code == cloud_side.EXIT_NO_TUNNEL and probes == [1]
+
+
+def test_an_unreachable_tunnel_is_logged_once_without_a_traceback_and_recovery_once(tmp_path, caplog, monkeypatch):
+    # 11-30 真机：桥重启装包的几秒里 \\tsclient\Z\ctl\cred-forget.json 回 PermissionError，云端日志刷了 11 次完整堆栈
+    monkeypatch.setattr(cloud_side, "_unreachable", [""])
+    link = cloud_side.CloudLink(_tunnel(tmp_path), protocol.new_session(), take=lambda r: None)
+    outcome = {"error": PermissionError(13, "denied")}
+
+    def check(got):
+        if outcome["error"] is not None:
+            raise outcome["error"]
+
+    with caplog.at_level("INFO"):
+        for _ in range(11):
+            cloud_side.checked(check, link)
+        outcome["error"] = None
+        cloud_side.checked(check, link)
+        cloud_side.checked(check, link)
+    messages = [r.getMessage() for r in caplog.records]
+    assert messages.count("云端隧道暂时不可达，稍后再看 · 原因=PermissionError") == 1
+    assert messages.count("云端隧道恢复") == 1
+    assert not any(r.exc_info for r in caplog.records)
+
+
+def test_other_ctl_errors_still_carry_the_traceback(tmp_path, caplog, monkeypatch):
+    monkeypatch.setattr(cloud_side, "_unreachable", [""])
+    link = cloud_side.CloudLink(_tunnel(tmp_path), protocol.new_session(), take=lambda r: None)
+
+    def check(got):
+        raise ValueError("bug")
+
+    with caplog.at_level("INFO"):
+        cloud_side.checked(check, link)
+    assert [r.exc_info is not None for r in caplog.records if "ctl 检查失败" in r.getMessage()] == [True]
