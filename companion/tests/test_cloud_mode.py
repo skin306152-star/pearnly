@@ -184,10 +184,16 @@ def _cloud_loop(cloud, link, configs_seq, poll):
     events = []
 
     class FakeRequests:
+        """同真的 ``RequestWorker.start``：此刻没有成员就不起；起过了再调不重起。"""
+
         def __init__(self, configs):
             self.configs = configs
+            self.started = False
 
         def start(self):
+            if self.started or not list(self.configs() or []):
+                return
+            self.started = True
             events.append(("requests",))
 
         def stop(self):
@@ -220,6 +226,56 @@ def test_the_cloud_loop_waits_for_members_then_runs_the_write_loop(cloud):
     assert link.waits == [0]
     assert events == [("tunnel",), ("ctl",), ("requests",), ("poll", ["p-express"]), ("requests-stopped",),
                       ("tunnel-stopped",)]
+
+
+def test_the_cloud_loop_starts_the_real_request_worker_once_members_arrive(cloud):
+    # 11-30 云端真机：成员由桥下发之前按需请求线程就 start()，没有成员直接不起、之后再没起，云端从不领按需请求
+    from src.companion import request_worker
+    from src.companion.cloud_link import cloud_side
+
+    asked = threading.Event()
+    calls = []
+
+    class FakeClient:
+        def __init__(self, url, token):
+            calls.append(("client", url))
+
+        def next(self, body):
+            calls.append(("next", sorted(body["kinds"])))
+            asked.set()
+            return {"ok": True, "request": None}
+
+        def close(self):
+            pass
+
+    real = request_worker.RequestWorker
+    workers = []
+
+    def make(configs):
+        workers.append(real(configs, client_factory=FakeClient, idle=60))
+        return workers[-1]
+
+    link = _Link()
+    member = _member("p-express", backend_url="https://example.test", bearer_token="pcd_x", paired=True)
+
+    def poll(configs, stop=None):
+        assert asked.wait(5), "按需请求线程没起来"
+        cloud.setattr(main, "_STOP", True)
+
+    cloud.setattr(request_worker, "RequestWorker", make)
+    cloud.setattr(cloud_side, "start", lambda stop: SimpleNamespace(link=link, stop=lambda: None))
+    cloud.setattr(cloud_side, "check_ctl", lambda got: None)
+    seq = iter([[], [member]])
+    cloud.setattr(main, "_cloud_configs", lambda: next(seq))
+    cloud.setattr(main, "step_poll_loop", poll)
+    cloud.setattr(main, "_STOP", False)
+    main.step_cloud_loop()
+    assert link.waits == [0]
+    assert ("client", "https://example.test") in calls
+    assert ("next", sorted(request_worker.HANDLERS)) in calls
+    assert "express_masters" in request_worker.HANDLERS
+    workers[0]._thread.join(5)   # 循环收尾时已 stop()：线程随之退出
+    assert not workers[0].running()
 
 
 def test_the_cloud_loop_reloads_when_the_members_change(cloud):
