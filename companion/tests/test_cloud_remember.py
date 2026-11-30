@@ -223,3 +223,33 @@ def test_release_stale_drive_only_removes_our_own_mapping(tmp_path):
     assert host_mod.release_stale_drive(HOST, "z", drives=drives, base=tmp_path) is True
     assert ("unsubst", "Z") in drives.events and ("unsubst", "Y") not in drives.events
     assert host_mod.release_stale_drive(HOST, "Z", drives=None, base=tmp_path) in (False, True)   # 非 Windows：不抛
+
+
+def test_an_unexplained_server_disconnect_is_remembered_and_blocks_autoconnect(tmp_path, vault):
+    # 11-30 主会话：服务器断开、原因不明（disc 3 + 扩展 0 / 认不出）宁停不挤——不重连，重启也不自动连，连上后清掉
+    _connect(tmp_path)
+    holder = {"store": _store(tmp_path)}
+    bridge, _made = _auto_bridge(tmp_path, holder)
+    bridge.cloud_autoconnect()
+    bridge._cloud_changed(Snapshot(State.HALTED, Outcome.REMOTE_ENDED, Outcome.REMOTE_ENDED, "x", 0, None))
+    assert _store(tmp_path).get(HOST).halted == "remote"
+    bridge, made = _auto_bridge(tmp_path, {"store": _store(tmp_path)})
+    assert bridge.cloud_autoconnect() is False and made == []
+    holder["store"] = _store(tmp_path)
+    bridge2, _ = _auto_bridge(tmp_path, holder)
+    bridge2._cloud_host = _made[0]
+    bridge2._cloud_changed(Snapshot(State.CONNECTED, None, None, "", 0, None))
+    assert _store(tmp_path).get(HOST).halted == ""
+
+
+def test_an_unexplained_server_disconnect_halts_the_session_without_retrying():
+    from companion.cloud_link.session import CloudSession
+
+    opened = []
+    session = CloudSession(lambda: opened.append(1), lambda: None, lambda: 0.0)
+    session.connect()
+    session.on_connected()
+    session.on_disconnected(3, 0)
+    snap = session.snapshot()
+    assert snap.state is State.HALTED and snap.halt is Outcome.REMOTE_ENDED
+    assert session.seconds_until_retry() is None and session.tick() is False and opened == [1]
