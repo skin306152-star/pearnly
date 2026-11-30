@@ -86,7 +86,9 @@ def steps(params, camera_code=None):
          "const greyed=f.slice(2).filter(n=>check(d,'frozen',n)?.disabled);"
          "if(fz) tick(d,'frozen',fz,true); await new Promise(r=>setTimeout(r,200));"
          "const after_grey=f.slice(2).filter(n=>n!==fz&&check(d,'frozen',n)?.disabled);"
-         "await save(d); await to_end(); const s=state(); await to_start();"
+         # 存后列表重建要一会儿（GitHub 上的机器比本机慢，旧表头还在时就读会读到旧列表）：等取消的那列真的不在了再读，最多约 10 秒
+         "await save(d); for(let k=0;k<40&&cols().some(c=>c.dataset.fieldname===f[1]);k++) await new Promise(r=>setTimeout(r,250));"
+         "await idle(); await new Promise(r=>setTimeout(r,400)); await to_end(); const s=state(); await to_start();"
          "return {...s, before:f, hidden_target:f[1], frozen_target:fz||null, greyed, after_grey, name_locked};"},
         # 换个页面再回来：选的还在
         {"name": "回来还记得", "js": LIB + "await wait_head(); const here=frappe.get_route_str();"
@@ -99,7 +101,8 @@ def steps(params, camera_code=None):
          "for(const n of all) tick(d,'shown',n,true); for(const n of all.slice(1)) tick(d,'frozen',n,false); tick(d,'frozen',all[0],true);"
          "const ticked={shown:[...d.querySelectorAll('[data-fieldname=\"shown\"] input[type=checkbox]')].filter(e=>e.checked).map(e=>e.dataset.unit),"
          " frozen:[...d.querySelectorAll('[data-fieldname=\"frozen\"] input[type=checkbox]')].filter(e=>e.checked).map(e=>e.dataset.unit)};"
-         "await save(d); return {...state(), all, ticked};"},
+         "await save(d); for(let k=0;k<40&&cols().length<all.length;k++) await new Promise(r=>setTimeout(r,250)); await idle(); await new Promise(r=>setTimeout(r,400));"
+         "return {...state(), all, ticked};"},
     ]
 
 

@@ -61,7 +61,9 @@ const choose=async()=>{const d=await open_dialog(); if(!d) return {error:'no men
   tick(d,'shown',all[1],false); await sleep(200);
   const fz=all.slice(2).find(n=>{const el=check(d,'frozen',n); return el&&!el.disabled;}); if(fz) tick(d,'frozen',fz,true);
   const names=[...d.querySelectorAll('[data-fieldname="shown"] .label-area')].map(e=>e.innerText.trim());
-  await save(d); await to_end(); const s=state(); await to_start();
+  // 存后表格重画要一会儿（慢机器上旧表还在时就读会读到旧列）：等取消的那列真的不在了再读，最多约 10 秒
+  await save(d); for(let k=0;k<40&&labels().includes(names[1]);k++) await sleep(250); await sleep(300);
+  await to_end(); const s=state(); await to_start();
   return {...s, all, hid:all[1], fz:fz||null, hid_label:names[1], fz_label:fz?names[all.indexOf(fz)]:null, name_locked};};
 const reset=async()=>{const d=await open_dialog(); if(!d) return {error:'no menu item'}; const all=units(d,'shown');
   for(const n of all) tick(d,'shown',n,true); for(const n of all.slice(1)) tick(d,'frozen',n,false);
