@@ -608,7 +608,7 @@ const SETTINGS = {
     groupSite: "Site", groupLedgers: "Ledgers", localExpress: "Local Express",
     folderCount: (n: number) => (n === 1 ? "1 folder" : `${n} folders`),
     ledgerCount: (n: number) => (n === 1 ? "1 account set" : `${n} account sets`),
-    through: (name: string) => `via ${name}`, relogin: "Sign in again", operatorLogin: "Hands-on sign-in", path: "Path",
+    through: (name: string) => `via ${name}`, relogin: "Sign in again", reconnect: "Reconnect", reconnectConfirm: "The other sign-in will be disconnected", remoteLink: "Remote connection", path: "Path",
     expressNotFound: "Express not found", pathNotUsable: "Path not available",
     loginReason: { password: "Incorrect username or password", password_change: "Password expired", account: "Account unavailable" }, // scan: fake
   },
@@ -648,7 +648,7 @@ const SETTINGS = {
     groupSite: "站点", groupLedgers: "账本", localExpress: "本地 Express",
     folderCount: (n: number) => `${n} 个文件夹`,
     ledgerCount: (n: number) => `${n} 个账套`,
-    through: (name: string) => `经 ${name}`, relogin: "重新登录", operatorLogin: "实操登录", path: "路径",
+    through: (name: string) => `经 ${name}`, relogin: "重新登录", reconnect: "重新连接", reconnectConfirm: "别处的登录将断开", remoteLink: "远程连接", path: "路径",
     expressNotFound: "未找到 Express", pathNotUsable: "路径不可用",
     loginReason: { password: "用户名或密码不正确", password_change: "密码已过期", account: "账号不可用" }, // scan: fake
   },
@@ -688,7 +688,7 @@ const SETTINGS = {
     groupSite: "ไซต์", groupLedgers: "สมุดบัญชี", localExpress: "Express ในเครื่อง",
     folderCount: (n: number) => `${n} โฟลเดอร์`,
     ledgerCount: (n: number) => `${n} ชุดบัญชี`,
-    through: (name: string) => `ผ่าน ${name}`, relogin: "เข้าสู่ระบบอีกครั้ง", operatorLogin: "เข้าสู่ระบบสำหรับบันทึกแทน", path: "พาธ",
+    through: (name: string) => `ผ่าน ${name}`, relogin: "เข้าสู่ระบบอีกครั้ง", reconnect: "เชื่อมต่อใหม่", reconnectConfirm: "การเข้าสู่ระบบที่อื่นจะถูกตัดการเชื่อมต่อ", remoteLink: "การเชื่อมต่อระยะไกล", path: "พาธ",
     expressNotFound: "ไม่พบ Express", pathNotUsable: "ใช้พาธนี้ไม่ได้",
     loginReason: { password: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง", password_change: "รหัสผ่านหมดอายุ", account: "บัญชีใช้งานไม่ได้" }, // scan: fake
   },
@@ -728,7 +728,7 @@ const SETTINGS = {
     groupSite: "サイト", groupLedgers: "帳簿", localExpress: "ローカル Express",
     folderCount: (n: number) => `${n} 個のフォルダー`,
     ledgerCount: (n: number) => `${n} 件の会計データ`,
-    through: (name: string) => `${name} 経由`, relogin: "再サインイン", operatorLogin: "代行入力のサインイン", path: "パス",
+    through: (name: string) => `${name} 経由`, relogin: "再サインイン", reconnect: "再接続", reconnectConfirm: "別の場所のサインインは切断されます", remoteLink: "リモート接続", path: "パス",
     expressNotFound: "Express が見つかりません", pathNotUsable: "このパスは使用できません",
     loginReason: { password: "ユーザー名またはパスワードが正しくありません", password_change: "パスワードの期限切れ", account: "アカウントは使用できません" }, // scan: fake
   },
