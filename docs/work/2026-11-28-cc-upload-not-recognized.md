@@ -100,3 +100,24 @@ ERP「采购 / 销售」声明是按单据办（`express/cc_guides.py`，`source
   覆盖到的入口：cc.assistant、shared.assistant、cowork.assistant、cowork.cc-chat.push、erp.cc.chat-push（直写引导确定交直写）、cc.operator.thread / cc.operator.start-card（代录上传与开始卡）、erp.cc.collection。
   没测到：control.assistant（fatcc.com 登录，本支不碰登录与入口）、erp.cc.companies、erp.cc.stocktake、cowork.cc.troubleshooting、erp.page.collections——本支只改发消息时附件的去向与语言判定，不碰这些入口的取数与页面。
 - 没做：B（没选业务、模型问一次再 `pearnly_guide {business, files}`）的真模型复验——实验栈是假智能体，要测试机 / 线上真模型，最小样本，排在合入后由验收顺带看；离线由单测守住。
+
+## 7. 真模型复验与跟进修复（11-30，测试机1 副本 train-1130）
+
+用用户本人账号的已登录会话在副本上操作（副本以只有 train-1130 才有的 DocType 核实）；自造测试票 4 张（页面里画布生成），识别 4 次、计费 4 次，记入识别台账。
+
+| 路径 | 结果 |
+|---|---|
+| ERP 先点采购再传（CO-140489 / 69EXP\TEST） | 卡出、识别完进物料题，CC 中文一句；多一张「采购 · 已取消」、一张空「已答 0 项」 |
+| ERP 不点业务直接传 | 中文提问卡问一次 → 采购 → 一张卡识别完；空「已答 0 项」；标题「Chinese: 采购单据识别」 |
+| Cowork 先点采购再传（Pearnly / 69EXP 测试账套） | 同 ERP；两张已取消（服务端：Guide Run 3 条、2 条 replaced，识别 1、计费 1） |
+| Cowork 不点业务直接传 | 同 ERP；一张已取消（Guide Run 2 条、1 条 replaced，识别 1、计费 1） |
+
+偏差与修法（叠在 44ddb7f41 上的三个提交）：
+
+1. 多出的已取消卡：输入框发出时 composer 已开卡交识别，模型又调 `pearnly_guide` 带同一份；`open_with_files` 把「同业务引导已过交文件」（`_run_taking_files` 回 None）当成没有引导，`run.start` 作废原卡重开。修：那张已拿着这几份就回它（不开新的、不再交），别的票回 `guide_busy`。识别不重复的保证在产品收单层：ERP `integrations.intake.receive_chat` 按（来源 cc、发起人、请求键 = 对话文件编号）找回原记录；Cowork `ocr.execution.service.submit` 按（源文件、sha256、用户、请求键）指纹去重。销售、Cowork 采购同一条路，同一修法。
+2. 空「已答 0 项」：引导卡组件只把 `nothing_to_ask` 当不画；带 `files` 的调用回 opened / refused、本身没有卡。修：带 `files` 的调用不画。
+3. 标题语言前缀：`clean_title` 原只去「title / 标题:」。修：按类去「语言名:」前缀（英文名、四种界面语言的叫法，可带 language / title / 括号注，最多两段），不改提示词。
+
+收款带减项（นิว ลิงค์ / 69EXP\NLTTEST）写成 RE2403104，逐栏核过（主会话 / LINE 窗口）；选单步减项金额无负号、「CC 桌面版需更新」、读回未落快照另开 `pearnly/collection-offset-followup` 处理。
+
+验证（643668c95）：test_cc_guide_composer 7、test_cc_guide_card 6、test_assistant 268；全闸门 exit=0；候选离线 LANE EXIT 0（115 组）；code-review medium 5 发现、0 本改动引入（1 原有：卡已办完后同一份再调会开空卡，识别不重复；4 小问题不改）。 实验栈 pearnly-ccup-lab（镜像 4b5dec8b）17 流程 35/35（三格新流程 + 连带回归 14 + erp / cowork.cc.guide.documents、cc.sidebar-modes）。
