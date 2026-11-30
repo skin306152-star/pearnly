@@ -621,11 +621,14 @@ class TomoBridge(QObject):
             link = store.get(name) if store is not None else None
         except Exception:  # noqa: BLE001 - 读不到就按平常连接
             return False
-        if link is None or getattr(link, "cloud_seen", True):
+        seen = getattr(link, "cloud_seen", True) if link is not None else True
+        if seen:
             return False
-        # cloud_seen 是 1.12.30 才有的字段：之前的版本连过、装过的连接没有它（11-30 真机：装上 1.12.30 一连上就起了安装连接，
-        # 云端明明装着 CC 在跑）。隧道盘 cc\ 放过安装文件就说明这条连接以前装过：走平常连接，等云端报状态（报了就记 cloud_seen），
-        # 迟迟不报再按原来的「连上后等一会儿」处理
+        if seen is False:   # 1.12.30 起建的连接、云端 CC 还没报过（首装、首装没成后人点重试）：直接走安装连接
+            return True
+        # None：1.12.30 之前的版本建的连接，没有这一项（11-30 真机：装上 1.12.30 一连上就起了安装连接，云端明明装着 CC 在跑）。
+        # 隧道盘 cc\ 放过安装文件就说明以前装过：走平常连接，等云端报状态（报了就记 cloud_seen），迟迟不报再按原来的处理。
+        # 只对这类旧连接这样认：新连接首装没成时 cc\ 也在，不能据此当成装好了
         from pathlib import Path
 
         try:
@@ -754,6 +757,12 @@ class TomoBridge(QObject):
             self._retry_by_person.add(getattr(host, "host", ""))
         if outcome == "running":
             self._remember_seen(getattr(host, "host", ""))   # 云端已装着、在跑：之后只建平常连接
+            cancel = getattr(host, "cancel_pairing", None)
+            if callable(cancel):
+                try:
+                    cancel()   # 这次发出的配对令牌没用上：作废，不让它挂到过期
+                except Exception:
+                    log.exception("作废云端配对令牌失败")
         if outcome in ("paired", "running") and self._cloud_host is host:
             self._resume_after_logoff(host)
             self._later(int(AUTO_INSTALL_START_WAIT * 1000), lambda: self._check_cloud_started(host))

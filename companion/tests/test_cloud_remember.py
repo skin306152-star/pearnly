@@ -431,9 +431,30 @@ def test_once_the_cloud_cc_reported_the_link_only_makes_plain_connections(tmp_pa
     bridge2.shutdown()
 
 
+def _legacy(tmp_path):
+    """把连接文件改成 1.12.30 之前的样子：没有 cloud_seen 这一项。"""
+    path = tmp_path / "cloud_link.json"
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    for entry in raw.get("links", raw if isinstance(raw, list) else []):
+        if isinstance(entry, dict):
+            entry.pop("cloud_seen", None)
+    path.write_text(json.dumps(raw), encoding="utf-8")
+
+
+def _placed_host(made, root):
+    def placed(host, on_change):
+        h = _FreshHost(host, on_change)
+        h.root = str(root)
+        made.append(h)
+        return h
+    return placed
+
+
 def test_a_link_from_an_older_version_that_already_placed_the_package_is_not_treated_as_new(tmp_path, vault):
     # 11-30 真机：cloud_seen 是 1.12.30 才有的字段，旧版连过、装过的连接没有它；装上新版一连上就起了安装连接（云端明明装着 CC）
     _connect(tmp_path)
+    _legacy(tmp_path)
+    assert _store(tmp_path).get(HOST).cloud_seen is None
     bridge, made = _fresh_bridge(tmp_path, {"store": _store(tmp_path)})
     root = tmp_path / "tunnel-root"
     (root / "cc").mkdir(parents=True)
@@ -449,6 +470,20 @@ def test_a_link_from_an_older_version_that_already_placed_the_package_is_not_tre
     assert bridge.cloud_autoconnect() is True
     host = made[0]
     assert host.started == 1 and host.idle_starts == 0 and host.programs == []   # 平常连接，不是安装连接
+    bridge.shutdown()
+
+
+def test_a_new_link_whose_first_install_did_not_finish_still_starts_with_the_install_connection(tmp_path, vault):
+    # 1.12.30 起新建的连接写明 cloud_seen=false：首装没成（cc\ 已放过包）后人点重试，照样直接走安装连接，不按「装过」处理
+    _connect(tmp_path)
+    assert _store(tmp_path).get(HOST).cloud_seen is False
+    bridge, made = _fresh_bridge(tmp_path, {"store": _store(tmp_path)})
+    root = tmp_path / "tunnel-root"
+    (root / "cc").mkdir(parents=True)
+    (root / "cc" / "cloud.json").write_text("{}", encoding="utf-8")
+    bridge._cloud_host_new = _placed_host(made, root)
+    assert bridge.cloud_autoconnect() is True
+    assert made[0].idle_starts == 1                           # 安装连接先起
     bridge.shutdown()
 
 

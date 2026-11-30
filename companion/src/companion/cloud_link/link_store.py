@@ -82,8 +82,9 @@ class CloudLink:
     # 上次停住的原因（D5）：``replaced`` 被别处登录挤下线——CC 重启时不自动连（否则开机就把正在用的人挤掉），人点「连接 /
     # 重新登录」连上后清掉；旧文件没有这一项
     halted: str = ""
-    # 云端那份 CC 报过状态没有（11-30）：没报过的连接，第一次连接直接就是安装连接（不先建平常会话）；旧文件没有这一项
-    cloud_seen: bool = False
+    # 云端那份 CC 报过状态没有（11-30）：没报过的连接，第一次连接直接就是安装连接（不先建平常会话）。
+    # None = 1.12.30 之前的版本建的连接（文件里没有这一项；桥据隧道盘有没有放过安装文件判断装过没有）；1.12.30 起新建的连接写明 false
+    cloud_seen: Optional[bool] = None
 
     @property
     def device_name(self) -> str:
@@ -102,8 +103,8 @@ class CloudLink:
             raw["tunnel_drive"] = self.tunnel_drive
         if self.halted:
             raw["halted"] = self.halted
-        if self.cloud_seen:
-            raw["cloud_seen"] = True
+        if self.cloud_seen is not None:
+            raw["cloud_seen"] = bool(self.cloud_seen)
         return raw
 
     @classmethod
@@ -130,7 +131,7 @@ class CloudLink:
                    host_name=_label(raw.get("host_name")), via=_label(raw.get("via")), members=tuple(members),
                    tunnel_drive=_drive(raw.get("tunnel_drive")),
                    halted=raw.get("halted") if raw.get("halted") in HALTED_VALUES else "",
-                   cloud_seen=raw.get("cloud_seen") is True)
+                   cloud_seen=(raw.get("cloud_seen") is True) if "cloud_seen" in raw else None)
 
 
 def _account(user, domain) -> str:
@@ -222,7 +223,7 @@ class LinkStore:
 
                 link = CloudLink(host=host, port=port, user=user, domain=domain,
                                  device_cipher=self._protector.protect(new_device_key()),
-                                 host_name=_label(host_name), via=_label(via))
+                                 host_name=_label(host_name), via=_label(via), cloud_seen=False)
             else:
                 link = replace(current, port=port, user=user, domain=domain,
                                host_name=_label(host_name) or current.host_name, via=_label(via) or current.via)

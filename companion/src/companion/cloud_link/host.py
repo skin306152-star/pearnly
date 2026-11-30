@@ -886,6 +886,12 @@ class CloudHost:
         if callable(resume):
             resume()
 
+    def cancel_pairing(self) -> None:
+        """作废还在等的配对令牌（自动安装看到云端已有在跑的 CC、没用上它）。"""
+        current = self._pairing
+        if current is not None:
+            current.cancel()
+
     def pairing_status(self) -> dict:
         """``{state, code, expires}``：idle / waiting / answered / paired / failed；不含令牌。"""
         current = self._pairing

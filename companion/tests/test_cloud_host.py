@@ -1003,8 +1003,13 @@ def test_when_the_script_says_the_session_was_not_new_the_bridge_resumes_at_once
 
 
 class _RunningHost(_InstallHost):
+    cancelled = 0
+
     def install_outcome(self):
         return "running"
+
+    def cancel_pairing(self):
+        self.cancelled += 1
 
 
 def test_when_the_script_finds_our_cloud_cc_running_the_install_ends_as_installed(tmp_path):
@@ -1020,6 +1025,7 @@ def test_when_the_script_finds_our_cloud_cc_running_the_install_ends_as_installe
     host.session = types.SimpleNamespace(snapshot=lambda: Snapshot(State.CONNECTED, None, None, "", 0, None))
     bridge._auto_install_wait(host)
     assert bridge._auto_installing == "" and seen == [host.host]
+    assert host.cancelled == 1                     # 没用上的配对令牌作废
     assert host.host not in bridge._install_blocked and host.host not in bridge._install_logoff
     assert host.resumed == 0 and pending           # 会话还连着：等它注销
     host.session = types.SimpleNamespace(snapshot=lambda: Snapshot(State.IDLE, None, None, "", 0, None))
