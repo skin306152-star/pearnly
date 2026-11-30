@@ -1554,6 +1554,15 @@ class RelayTests(unittest.TestCase):
                           ("标题：本月发票汇总。\n其余说明", "本月发票汇总"), ("**Title: Bank reconciliation**", "Bank reconciliation"),
                           ("ชื่อเรื่อง: ผลงานเมื่อคืน", "ผลงานเมื่อคืน"), ("", ""), (None, ""), ("x" * 200, "")):
             self.assertEqual(contracts.short_title(raw), want, raw)
+        # 模型把 <language> 的值回显成「语言名:」前缀（11-30 testerp 副本「Chinese: 采购单据识别」）：按类去掉——英文名、四种界面语言里的
+        # 叫法、带 language / title / 括号注、与「标题:」连着；语言名只是标题里的词（没有冒号）照旧保留
+        for raw, want in (("Chinese: 采购单据识别", "采购单据识别"), ("中文：采购单据识别", "采购单据识别"),
+                          ("ภาษาไทย: ใบกำกับภาษี", "ใบกำกับภาษี"), ("日本語：仕入伝票", "仕入伝票"), ("Thai: ใบเสร็จ", "ใบเสร็จ"),
+                          ("Japanese language: 仕入伝票", "仕入伝票"), ("Simplified Chinese: 发票", "发票"),
+                          ("Chinese title: 标题: 采购", "采购"), ("标题（中文）：采购", "采购"), ("**English: Bank reconciliation**", "Bank reconciliation"),
+                          ("中文采购单据", "中文采购单据"), ("English grammar notes", "English grammar notes"),
+                          ("Chinese New Year 采购", "Chinese New Year 采购"), ("ไทยแลนด์ ออเดอร์", "ไทยแลนด์ ออเดอร์")):
+            self.assertEqual(contracts.short_title(raw), want, raw)
         # 提示：主题名词短语、不是句子或问句、同语言；按语言给示例（用户给的泰文两例原样在里面）
         instruction = engines.base.TITLE_INSTRUCTION
         for words in ("noun phrase", "not a sentence, not a question", "the language named inside <language> tags",

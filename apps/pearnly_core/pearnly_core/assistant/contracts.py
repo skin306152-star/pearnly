@@ -238,8 +238,17 @@ def title_prompt(message, reply="", too_long="", language="") -> str:
 
 # 模型给的标题常带引号、书名号、句末标点或「标题：」前缀，这里统一去掉。
 TITLE_WRAP = re.compile(r"^[\s\"'“”‘’「」『』《》*#`]+|[\s\"'“”‘’「」『』《》*#`。．.!！?？,，、;；:：]+$")
-# 「title / 标题 / 題名 / ชื่อเรื่อง:」前缀，用转义写（这是模型输出的清理规则，不是界面文案）
-TITLE_LABEL = re.compile(r"^(?:title|\u6807\u9898|\u984c\u540d|\u0e0a\u0e37\u0e48\u0e2d\u0e40\u0e23\u0e37\u0e48\u0e2d\u0e07)\s*[:\uff1a]\s*", re.I)
+# 「title / 标题 / 題名 / ชื่อเรื่อง:」与「语言名:」前缀（11-30 testerp 副本：模型把 <language> 的值回显成「Chinese: 采购单据识别」）。
+# 语言名按类收：标题语言（`TITLE_LANGUAGES`）的英文名，加上四种界面语言里对这几种语言的叫法（中文 / 汉语 / 日本語 / ภาษาไทย …），
+# 可带「language / title」、括号注；前缀最多连着两个（「Chinese title: 标题: …」）。用转义写（这是模型输出的清理规则，不是界面文案）
+TITLE_LABEL_WORDS = r"title|\u6807\u9898|\u984c\u540d|\u0e0a\u0e37\u0e48\u0e2d\u0e40\u0e23\u0e37\u0e48\u0e2d\u0e07"
+TITLE_LANGUAGE_NAMES = "|".join(
+    [rf"(?:simplified\s+|traditional\s+)?{name}" for name in sorted(set(TITLE_LANGUAGES.values()))] + ["mandarin"]
+    + [r"\u7b80\u4f53\u4e2d\u6587|\u7e41\u4f53\u4e2d\u6587|\u4e2d\u6587|\u6c49\u8bed|\u82f1\u6587|\u82f1\u8bed|\u6cf0\u6587|\u6cf0\u8bed|\u65e5\u6587|\u65e5\u8bed",
+       r"\u4e2d\u56fd\u8a9e|\u82f1\u8a9e|\u30bf\u30a4\u8a9e|\u65e5\u672c\u8a9e",
+       r"\u0e20\u0e32\u0e29\u0e32\u0e2d\u0e31\u0e07\u0e01\u0e24\u0e29|\u0e20\u0e32\u0e29\u0e32\u0e08\u0e35\u0e19|\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22|\u0e20\u0e32\u0e29\u0e32\u0e0d\u0e35\u0e48\u0e1b\u0e38\u0e48\u0e19"])
+TITLE_LABEL = re.compile(rf"^(?:(?:{TITLE_LABEL_WORDS}|{TITLE_LANGUAGE_NAMES})(?:\s*(?:language|title))?"
+                         r"\s*(?:[(\uff08][^)\uff09]{1,20}[)\uff09])?\s*[:\uff1a]\s*){1,2}", re.I)
 
 
 def clean_title(value) -> str:
