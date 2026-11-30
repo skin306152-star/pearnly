@@ -642,3 +642,10 @@
 - 修法（主会话定：导出不带它，改产品代码不改期望）：两处 `_columns` 按原生属性 `is_virtual` 跳过虚字段（不落库、没有存的值）。按类核过别的枚举字段的出口：全仓按 DocType 字段列表出列的只有这两处；打印与原生报表视图由字段上已有的 `print_hide` / `report_hide` 管；出入库没有按字段出列的导出（库存导出是余额，打印走原生打印格式）；列表列是页面声明的，不受影响。
 - 离线：`ExportsSkipVirtualFields` 用两张单据真实的 DocType 定义算导出列（不含 `ledger_word`、「Express 状态」表头只一列、`ledger_state` 仍在）：修前两条都红、修后绿。采购导出原有的金额小计表头重名（Discount Amount / Grand Total / Net Total）不归这次。
 - b3（挂本分支）：`erp.exports` 的判据段原样跑（换实验站账号）——采购 / 销售导出列 == `LEDGER_COLUMNS`、按 ledger_state 筛选一致、列表行字段对，全过；真导出 xlsx 表头「Express 状态」各只一列（采购 59 列、销售 41 列）；采购列表「Express 状态 = 失败」1605 → 22，与前一轮一致。流程的浏览器点导出那部分 b3 跑不了（流程框架只认回归实验室），留给 train 回归复跑。
+
+### train-1130 副本「CC 桌面版需更新」排查（11-30，abded9545）
+
+- 现象（副本 8979419c1，ERP 网页 CC 收款引导，NLTTEST，客户 5907095，在线电脑只有 1.12.26 一台）：第一次出卡说「CC 桌面版需更新」、那时还没建读取请求；14:39:09 才建了按客户读（带 offsets），14:39:15 读好，但快照 read_at 仍是 14:27:37。
+- 判定：不是 ④ 引入。第一次出卡时没有请求，`snapshot.request()` 只走 find → 落库标记 → `requests.waiting`（比版本）→ `requests.create`（参数校验），④ 改的落库代码（replace / _insert / lock / stale / reserve_seq）只在请求读好后才走。b3 上照现场造「较早快照行 + 放行过两笔（reserve_seq=2）+ 带 offsets、发票加减项单、Z 结尾时刻的新读回」：④（直调 land 与完整 request）和修前 2d70d6f27（这条路径与 main 相同）都正常落库、无异常、无 Error Log。「读好了没落」的更可能原因：引导之后的调用都是 refresh=False（不落库），副本起栈时调度暂停（每分钟的 advance 不跑）。CC 正式版上报的版本串是纯数字 `1.12.26`，`version_tuple` 正常；带后缀（如 `1.12.26-dev`）才会回 (0,) 判旧（原有）。
+- 修（原有的吞异常写法）：`request()` 原来把校验 / 键 / 值三类异常一律当「需更新」吞掉、不留痕（含落库撞错）。改成「需更新」只来自共用通道契约不认 `express_ar_open`（先判 `request_contracts.KINDS`）与 `waiting` 的 `update_needed`；其余异常记 Error Log（`ERP receivable snapshot request failed`）、回「正在读取」，下一次问时重发。`land_ready` 原来静默 pass，改成记 Error Log（`… landing failed`）。离线 3 条：通道不认 → 需更新且不建请求；建请求抛校验错 → 正在读取 + 留痕；落库抛错（按客户、整本两路）→ 正在读取 / 留痕：修前全红、修后绿。
+- 线上：同一吞异常在 main / 线上也有，只在真出错时误报「需更新」；线上调度不暂停，读好的那件每分钟由 advance 落库。
