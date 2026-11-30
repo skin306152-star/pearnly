@@ -381,6 +381,20 @@ class LatestTie(unittest.TestCase):
         self.assertIsNone(self.target.masters_choice(self.ROW, "2026-11-30"))
         self.assertEqual(self.target.current(self.ROW, "2026-11-30")["key"], self.TEST["key"])
 
+    def test_the_company_page_choice_is_what_current_reads(self):
+        """真机复验场景（Z1）：公司页选 TEST（`masters.choose_book`）→ 记在同一个 ACCOUNT_SET 归类键下 → current 读到 TEST。"""
+        store = {}
+        self.target.choices.chosen.side_effect = lambda company, kind, subject: store.get((company, kind, subject))
+        db = Mock(get_value=Mock(return_value=frappe._dict(self.ROW)))
+        with patch.object(frappe, "db", db, create=True), patch("frappe.utils.nowdate", return_value="2026-11-30"), \
+                patch.object(masters, "nowdate", return_value="2026-11-30"), patch.object(masters, "queue"), \
+                patch.object(self.target.choices, "remember",
+                             side_effect=lambda company, kind, subject, value, label="": store.__setitem__((company, kind, subject), value)):
+            self.assertEqual(masters.choose_book("CO-1", self.TEST["key"]), {"state": masters.QUEUED})
+        self.assertEqual(store, {("CO-1", "account_set", "year:2021-01-01"): self.TEST["key"]})
+        self.assertEqual(self.target.current(self.ROW, "2026-11-30")["key"], self.TEST["key"])
+        self.assertIsNone(self.target.masters_choice(self.ROW, "2026-11-30"))
+
     def test_a_single_latest_one_is_taken_as_before(self):
         self.every = [self.TEST, self.OLD]
         self.assertIsNone(self.target.masters_choice(self.ROW, "2026-11-30"))
