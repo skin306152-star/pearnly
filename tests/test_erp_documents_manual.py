@@ -103,6 +103,8 @@ _module("pearnly_erp_portal.purchasing.entry", LINE_FIELDS=("item_type", "produc
 _module("pearnly_erp_portal.purchasing.recognition", HEADER_FIELDS=("doc_no", "doc_date", "supplier_name"),
         tidy_numbers=lambda result: result, marks=lambda result: {"printed_total": None, "ocr_review": "{}"})
 _module("pearnly_erp_portal.express.guide_pending", amendable=lambda name: STATE["amendable"])
+# 网页入口的整笔重来（替身原样调；真的先提交结束读视图）
+_module("pearnly_erp_portal.purchasing.api", _fresh=lambda function, *args, **kwargs: STATE["fresh"].append(function) or function(*args, **kwargs))
 amendment = _load("pearnly_erp_portal.purchasing.amendment", ERP / "purchasing/amendment.py")
 sys.modules["pearnly_erp_portal.purchasing"].amendment = amendment
 intake = _load("pearnly_erp_portal.integrations.intake", ERP / "integrations/intake.py")
@@ -111,7 +113,7 @@ intake = _load("pearnly_erp_portal.integrations.intake", ERP / "integrations/int
 class Base(unittest.TestCase):
     def setUp(self):
         STATE.clear()
-        STATE.update(inserted=[], required=[], suggested=[], set=[], reads=[], posted=[], amendable=True, records={})
+        STATE.update(inserted=[], required=[], suggested=[], set=[], reads=[], posted=[], amendable=True, records={}, fresh=[])
         intake._owned = lambda name, lock=False: STATE["records"][name]
 
     def record(self, made):
@@ -164,7 +166,8 @@ class Amend(Base):
         doc = self.made()
         intake.submit_chat(doc.name)
         payload, kw = STATE["posted"][-1]
-        self.assertEqual((kw["amended_from"], kw["request_id"], kw["allow_duplicate"]), ("PD-8", f"cc-intake:{doc.name}", True))
+        self.assertEqual((kw["amended_from"], kw["request_id"], kw["allow_duplicate"], kw["fresh"]), ("PD-8", f"cc-intake:{doc.name}", True, True))
+        self.assertEqual(len(STATE["fresh"]), 1)        # 同网页「修改」：经入口的整笔重来、拿锁后结束读视图
         base = amendment.form_payload("PD-8")
         self.assertEqual(payload, {**base, "company": "CO-1"})
         self.assertEqual((payload["source"], payload["supplier"], payload["payment_method"]), ("web", "SUP-1", "transfer"))   # 来源沿用原单

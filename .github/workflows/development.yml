@@ -75,7 +75,7 @@ jobs:
       - name: ERP collection guided in CC (form guide over the shared engine, decided steps, read-back facts, amounts held to what can be collected now, slips per transfer, review, consent by the click, sent-back steps, changed drafts, dates outside the period)
         run: python3 tests/test_erp_collection_guide.py && python3 tests/test_erp_stock_entry_guide.py
       - name: ERP purchase and sales guide product functions (intake by the business direction, recognition state, review face and edits back onto the record, direct confirm inside the conversation, unclicked payment held, results by ledger state)
-        run: python3 tests/test_erp_guide_documents.py
+        run: python3 tests/test_erp_guide_documents.py && python3 tests/test_erp_documents_manual.py
       - name: CC attention rule (someone looking at the conversation is not called, away devices expire, any device is enough, push decides before sending)
         run: python3 tests/test_cc_attention.py
       - name: Verify LINE numbered choice buttons stay distinct within 20 characters (shared line_ui.labels and every ERP caller)

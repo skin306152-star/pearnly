@@ -1015,9 +1015,12 @@ def submit_chat(name) -> dict:
     else:
         from pearnly_erp_portal.sales import entry
     if doc.get("amends"):
-        # 修改采购单：网页「修改」同一个调用（作废原单、开新单；原单排队中的写账件一并撤掉）
-        return entry.post(payload, request_id="cc-intake:" + doc.name, amended_from=doc.amends, finalize=finish,
-                          allow_duplicate=True)
+        from pearnly_erp_portal.purchasing.api import _fresh
+
+        # 修改采购单：网页「修改」同一个入口写法（`api_post_purchase`：拿到 post 锁后提交、结束读视图，作废原单时按最新的付款冲回；
+        # 撞冲突整笔重来，11-28 B ②）。这一提交会放掉上面加的记录锁：同一条记录再交一次由固定请求号认成同一张（post 加锁查重）
+        return _fresh(entry.post, payload, request_id="cc-intake:" + doc.name, amended_from=doc.amends, finalize=finish,
+                      allow_duplicate=True, fresh=True)
     return entry.post(payload, request_id="cc-intake:" + doc.name, finalize=finish, allow_duplicate=True)
 
 

@@ -4526,7 +4526,9 @@ class PrintedTotalRecognition(unittest.TestCase):
         self.assertIn("result.update(checks.marks(result))", read("purchasing/recognition.py"))
         self.assertIn("**checks.marks(result)}", read("sales/recognition.py"))
         intake = read("integrations/intake.py")
-        self.assertEqual(intake.count("**_recogniser(doc.direction).marks(result))"), 2)  # LINE 卡片建单：采购、销售
+        # LINE 卡片建单：采购、销售都带识别标记（CC 里手工新建的票没有文件、没识别，不带：P3 11-30）
+        self.assertIn("marks = _recogniser(doc.direction).marks(result) if _file_name(doc) else {}", intake)
+        self.assertEqual(intake.count("**marks)"), 2)
         self.assertIn('payload["ocr_review"] = _recogniser(doc.direction).marks(', intake)  # 页面提交：服务端补标记
         for path in ("purchasing/entry.py", "sales/entry.py"):
             head = read(path).split("HEAD_FIELDS = (", 1)[1].split(")", 1)[0]
