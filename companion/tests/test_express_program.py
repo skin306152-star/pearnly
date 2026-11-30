@@ -532,3 +532,12 @@ def test_a_work_date_field_not_ready_yet_is_tried_again():
     s = _work_session(desk, "2021-06-15")
     s.ensure_open()
     assert tries == [1] and desk.fills == ["20210615"] and s.attached
+
+
+def test_backfilling_last_years_ledger_after_new_year_opens_with_the_document_date():
+    """跨年后补录上一年的单（本地、云端都会碰到）：2026 年度账套，本机今天 2027-02-03 不在期间里，单据日期 2026-12-20 在期间里
+    → 改工作日期为单据日期后进公司。"""
+    desk = _WorkDateExpress(field="20270203", period=("20260101", "20261231"))
+    s = _work_session(desk, "2026-12-20")
+    s.ensure_open()
+    assert desk.fills == ["20261220"] and s.attached
