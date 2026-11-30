@@ -216,7 +216,8 @@ def stock_lookup(tool_input) -> str:
     from pearnly_erp_portal.inventory import stock
     from pearnly_erp_portal.masters import cc_tools
 
-    if not cc_tools.filed():
+    company = cc_tools.filed()
+    if not company:
         return _json({"status": "not_read", "reason": NO_COMPANY, "note": NO_COMPANY_NOTE})
     query = {"q": str(tool_input.get("search") or "").strip() or None,
              "warehouse": str(tool_input.get("warehouse") or "").strip() or None,
@@ -224,8 +225,11 @@ def stock_lookup(tool_input) -> str:
     offset = max(0, int(tool_input.get("offset") or 0))
     limit = max(1, min(int(tool_input.get("limit") or LOOKUP_MAX), LOOKUP_MAX))
     try:
-        rows = stock.stock_overview(start=offset, limit=limit, **query)
-        total = stock.stock_count(**query)
+        # 明确在本对话公司下查（`masters.company.acting`，不在本人可用公司里的拒）：工具上下文认不得这家时会退回本人当前公司，
+        # 那样会把别家的库存当成这家的答出去
+        with _in(company):
+            rows = stock.stock_overview(start=offset, limit=limit, **query)
+            total = stock.stock_count(**query)
     except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
         frappe.clear_messages()
         return _json({"status": "not_read", "reason": str(error)[:300]})

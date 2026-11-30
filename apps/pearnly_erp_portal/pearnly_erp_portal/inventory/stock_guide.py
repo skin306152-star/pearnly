@@ -316,9 +316,8 @@ def price_options(ctx, txt="", start=0, page_length=20, codes=None):
     return _only(found, codes) if codes is not None else _page(found, txt, start, page_length)
 
 
-def _default_prices(ctx) -> dict | None:
-    """上一步选的各行的带出单价 ``{码: 金额}``（`documents.default_unit_cost`，同网页选物料时带出）：看不到成本的人回 None；
-    有一行算不出（新物料、没进过货）也回 None——那一行没有价可带，整题照旧要人答，不让它悄悄空着过账。"""
+def _row_costs(ctx) -> dict | None:
+    """上一步选的各行的带出单价 ``{码: 金额或 None}``（`documents.default_unit_cost`，同网页选物料时带出）；看不到成本的人回 None。"""
     from pearnly_erp_portal.access import guard
     from pearnly_erp_portal.inventory import documents
 
@@ -328,13 +327,19 @@ def _default_prices(ctx) -> dict | None:
     with _acting(ctx):
         for row in _answers(ctx).get(_priced_step(ctx)) or ():
             _flag, warehouse, product = parse(row.get("code") if isinstance(row, dict) else "")
-            if not product:
-                continue
-            cost = documents.default_unit_cost(product, warehouse)  # loop-query: 上一步选的几行，每行一个均价
-            if cost is None:
-                return None
-            out[row["code"]] = str(cost)
-    return out or None
+            if product:
+                cost = documents.default_unit_cost(product, warehouse)  # loop-query: 上一步选的几行，每行一个均价
+                out[row["code"]] = None if cost is None else str(cost)
+    return out
+
+
+def _default_prices(ctx) -> dict | None:
+    """自动定的单价 ``{码: 金额}``：看不到成本的人回 None；有一行算不出（新物料、没进过货）也回 None——那一行没有价可带，
+    整题照旧要人答，不让它悄悄空着过账。"""
+    found = _row_costs(ctx)
+    if not found or any(cost is None for cost in found.values()):
+        return None
+    return found
 
 
 def price_default(ctx):
@@ -495,7 +500,7 @@ def _lines(ctx, values) -> list:
     # 单价自动定、人没动那一题（答案里没有 prices）都不算；人答了的，与带出价相同的那几行也不算
     answered = {str(row.get("code")): str(row.get("amount")) for row in (ctx.get("answers") or {}).get("prices") or ()
                 if isinstance(row, dict)}
-    defaults = (_default_prices(ctx) or {}) if answered else {}
+    defaults = (_row_costs(ctx) or {}) if answered else {}   # 逐行比：别的行算不出价不影响这一行算不算人改过
     groups = [("plus", 1, "plus_units"), ("minus", -1, "minus_units")] if direction == "adjust" else [("rows", 1, "units")]
     lines = []
     for source, sign, units_key in groups:

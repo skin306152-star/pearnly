@@ -631,11 +631,22 @@ class Adjust(Base):
         name, found = self.walk("stock_adjust", {"warehouse": "WH1", "plus": [{"code": P1_WH2, "amount": "2"}]})
         self.assertNotIn("preselected", self.questions(found)["prices"])
 
-    def test_one_row_without_a_price_keeps_the_question(self):
-        # 有一行带不出价（新物料没进过货）：整题照旧要答，不让那一行悄悄空着过账
-        name, found = self.walk("stock_in", {"warehouse": "WH1", "rows": [{"code": P1_WH1, "amount": "1"}, {"code": P2_WH1, "amount": "1"}]})
-        self.assertEqual(found["status"], "asking")
-        self.assertIn("prices", self.questions(found))
+    def test_one_row_without_a_price_keeps_the_question_and_manual_is_judged_per_row(self):
+        # 有一行带不出价（这个仓没进过货）：整题照旧要答，不让那一行悄悄空着过账
+        documents = sys.modules["pearnly_erp_portal.inventory.documents"]
+        before = documents.default_unit_cost
+        documents.default_unit_cost = lambda product, warehouse, unit=None: "12.50" if warehouse == "WH1" else None
+        try:
+            name, found = self.walk("stock_in", {"warehouse": "WH1", "rows": [{"code": P1_WH1, "amount": "1"}, {"code": P1_WH2, "amount": "1"}]})
+            self.assertEqual(found["status"], "asking")
+            self.assertIn("prices", self.questions(found))
+            # 照带出价答的那行不算人改过（同网页），算不出价那行是人填的
+            found = run.answer(name, {"prices": [{"code": P1_WH1, "amount": "12.50"}, {"code": P1_WH2, "amount": "8"}]})
+            self.assertEqual(found["status"], "reviewing")
+            run.confirm(name, found["version"])
+        finally:
+            documents.default_unit_cost = before
+        self.assertEqual([(line["warehouse"], line["unit_cost_manual"]) for line in STATE["created"][-1]["lines"]], [("WH1", 0), ("WH2", 1)])
 
 
 class Files(Base):

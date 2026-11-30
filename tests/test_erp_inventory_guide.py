@@ -222,6 +222,7 @@ class StockLookup(Base):
         self.assertEqual(STATE["counted"], [{"q": "item", "warehouse": "WH1", "view": None}])
         self.assertEqual((len(found["rows"]), found["total"], found["next_offset"]), (50, 120, 50))
         self.assertEqual(set(found["rows"][0]), set(cc_tools.LOOKUP_KEEP))
+        self.assertEqual(STATE["acting"], ["CO-1"])   # 明确在本对话公司下查，不靠工具上下文退回本人当前公司
         last = json.loads(cc_tools.stock_lookup({"offset": 100, "view": "product"}))
         self.assertEqual((len(last["rows"]), "next_offset" in last), (20, False))
         self.assertEqual(STATE["overview"][-1]["view"], "product")
