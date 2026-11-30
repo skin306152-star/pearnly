@@ -213,6 +213,22 @@ def matcher(company, book):
     return lambda line: product(line, company, book)
 
 
+def parties(kind, company, day=None) -> list | None:
+    """本单账套已读回的客户 / 供应商表（``customers`` / ``suppliers``，`contracts.party` 的样子，按编码排）：收款选客户等「从账本档里挑」
+    的地方按它列，不等主档同步落进 ERP（11-30 收款选客户为空：ERP 里只有现用账套落的档）。没有账套、没读过回 None（调用方照旧查 ERP）。"""
+    from pearnly_erp_portal.express import contracts
+
+    book = book_for(company, day)
+    data = data_of(book) if book else None
+    if data is None:
+        return None
+    built = data.setdefault("__index__", {})
+    key = "list:" + kind
+    if key not in built:
+        built[key] = sorted((contracts.party(raw) for raw in contracts.rows(data.get(kind))), key=lambda item: item["code"])
+    return built[key]
+
+
 def party(kind, company, tax_id, branch="", day=None) -> str | None:
     """提交时 ERP 认不出的对方（``supplier`` / ``customer``）：按本单账套同税号 + 分店唯一的那条认领或补建 ERP 档；认不出回 None。"""
     from pearnly_erp_portal.express import contracts, masters
@@ -265,5 +281,5 @@ def warehouse_code(warehouse, day=None) -> str:
     return code
 
 
-__all__ = ["FRESH", "MRERP_READING", "READING", "READY", "WAITING", "book_for", "data_of", "matcher", "mrerp_waiting", "party",
-           "product", "product_row", "settle", "warehouse_code"]
+__all__ = ["FRESH", "MRERP_READING", "READING", "READY", "WAITING", "book_for", "data_of", "matcher", "mrerp_waiting",
+           "parties", "party", "product", "product_row", "settle", "warehouse_code"]

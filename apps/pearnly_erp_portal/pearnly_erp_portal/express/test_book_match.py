@@ -229,6 +229,43 @@ class Party(Base):
         claim.assert_not_called()
 
 
+class CollectionCustomers(Base):
+    """收款选客户（11-30 云端 8b 为空）：按收款写进的那本账套已读回的客户表列、认编码、取名称；没有资料照旧查 ERP。"""
+
+    def setUp(self):
+        super().setUp()
+        self.data[BOOK["key"]]["customers"] = [
+            {"code": "C-2", "name": "ร้าน ข้าวหอม", "tax_id": "0105555000009", "branch": "00000", "phone": "081-234-5678"},
+            {"code": "C-1", "name": "Acme Rice", "tax_id": "", "branch": "", "phone": ""},
+            {"code": "C 3", "name": "Spaced", "tax_id": "", "branch": "", "phone": ""}]
+        from pearnly_erp_portal.collection import service
+
+        self.service = service
+        self.enterContext(patch.object(service.guard, "require"))
+        self.enterContext(patch.object(service, "_company"))
+        self.book_for = self.enterContext(patch.object(book_match, "book_for", return_value=BOOK))
+
+    def test_the_list_comes_from_the_written_book(self):
+        found = self.service.customers("CO-1")
+        self.assertEqual(([row["code"] for row in found["items"]], found["total"]), (["C 3", "C-1", "C-2"], 3))
+        self.assertEqual([row["code"] for row in self.service.customers("CO-1", "ข้าว")["items"]], ["C-2"])
+        self.assertEqual([row["code"] for row in self.service.customers("CO-1", "0812345678")["items"]], ["C-2"])
+
+    def test_codes_and_names_follow_the_same_book(self):
+        self.assertEqual(self.service.customer_code("CO-1", "C-1"), "C-1")
+        self.assertEqual(self.service.customer_code("CO-1", "C\xa03"), "C 3")
+        self.assertEqual(self.service._customer_name("CO-1", "C-2"), "ร้าน ข้าวหอม")
+        with self.assertRaises(self.service.contracts.CollectionError):
+            self.service.customer_code("CO-1", "NOPE")
+
+    def test_without_a_read_book_the_erp_ledger_customers_are_used(self):
+        self.book_for.return_value = None
+        with patch("pearnly_erp_portal.masters.link_search.count", return_value=0) as count, \
+                patch("pearnly_erp_portal.masters.link_search.rows", return_value=[]):
+            self.assertEqual(self.service.customers("CO-1"), {"items": [], "total": 0})
+        count.assert_called_once()
+
+
 class Warehouse(Base):
     def rows(self, own, others):
         return patch.object(frappe, "get_all", create=True, return_value=[frappe._dict(row) for row in [own, *others]])

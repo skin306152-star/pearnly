@@ -253,6 +253,14 @@ def customers(company, q="", start=0, limit=12) -> dict:
     # 电话不论带不带横线），只要这家的账本客户
     limit = max(1, min(int(limit or 12), SEARCH_MAX))
     start = max(0, int(start or 0))
+    book = _book_customers(company)
+    if book is not None:
+        # 收款写进本对话账套（网页 / LINE 按今天选的那本）：客户按这本已读回的客户表列，不等主档同步落进 ERP（11-30 收款选客户为空）
+        found = [row for row in book if _hit(row, text)]
+        if not found and text:
+            return _customers_by_invoice(company, text, start, limit)
+        return {"items": [{"code": row["code"], "name": row["name"], "tax_id": row["tax_id"]} for row in found[start:start + limit]],
+                "total": len(found)}
     total = link_search.count(CUSTOMER, company, text, filters={"is_active": 1}, ledger_only=True)
     if not total and text:
         return _customers_by_invoice(company, text, start, limit)
@@ -262,6 +270,25 @@ def customers(company, q="", start=0, limit=12) -> dict:
 
 
 INVOICE_WORDS_MAX = 5
+
+
+def _book_customers(company):
+    """这家公司收款写进的那本账套已读回的客户表（`express.book_match.parties`）；账本是 MR.ERP、没有账套、还没读过回 None（照旧查 ERP 账本档）。"""
+    from pearnly_erp_portal.express import book_match
+
+    return book_match.parties("customers", company)
+
+
+def _hit(row, text) -> bool:
+    """同选择框的找法（`masters.link_search`）：名称、编码、税号、电话（不论横线），不分大小写包含，几个词都要有。"""
+    from pearnly_erp_portal.masters import search_rules
+
+    words = str(text or "").casefold().split()
+    if not words:
+        return True
+    hay = " ".join((row.get("name") or "", row.get("core") or "", row.get("code") or "", row.get("tax_id") or "")).casefold()
+    phone = search_rules.phone_digits(row.get("phone") or "")
+    return all(word in hay or (search_rules.phone_digits(word) and search_rules.phone_digits(word) in phone) for word in words)
 
 
 def _customers_by_invoice(company, text, start, limit) -> dict:
@@ -276,9 +303,13 @@ def _customers_by_invoice(company, text, start, limit) -> dict:
             owners.append(row.customer)
     if not owners:
         return {"items": [], "total": 0}
-    rows = {row.express_code: row for row in frappe.get_all(
-        CUSTOMER, filters={**master_access.ledger_filters(company), "is_active": 1, "express_code": ["in", owners]},
-        fields=["express_code", "customer_name", "tax_id"], limit_page_length=SEARCH_MAX)}
+    book = _book_customers(company)
+    if book is not None:
+        rows = {row["code"]: frappe._dict(customer_name=row["name"], tax_id=row["tax_id"]) for row in book if row["code"] in owners}
+    else:
+        rows = {row.express_code: row for row in frappe.get_all(
+            CUSTOMER, filters={**master_access.ledger_filters(company), "is_active": 1, "express_code": ["in", owners]},
+            fields=["express_code", "customer_name", "tax_id"], limit_page_length=SEARCH_MAX)}
     items = [{"code": code, "name": rows[code].customer_name, "tax_id": rows[code].tax_id or ""} for code in owners if code in rows]
     return {"items": items[start:start + limit], "total": len(items)}
 
@@ -289,7 +320,11 @@ def customer_code(company, given) -> str:
     ``detail.options`` 带像的那几件（交人选）。"""
     from pearnly_core.assistant import codes
 
-    found = codes.canonical(CUSTOMER, "express_code", given, {**master_access.ledger_filters(company), "is_active": 1})
+    book = _book_customers(company)
+    if book is not None:  # 同 :func:`customers`：按收款写进的那本账套的客户表认
+        found = codes.among(given, [row["code"] for row in book])
+    else:
+        found = codes.canonical(CUSTOMER, "express_code", given, {**master_access.ledger_filters(company), "is_active": 1})
     if not found["code"]:
         raise contracts.CollectionError(NO_CUSTOMER, {"customer": str(given or ""), "options": found["matches"]})
     return found["code"]
@@ -297,6 +332,9 @@ def customer_code(company, given) -> str:
 
 def _customer_name(company, code):
     code = customer_code(company, code)
+    book = _book_customers(company)
+    if book is not None:
+        return next(row["name"] for row in book if row["code"] == code)  # 编码刚按这张表认过
     name = frappe.db.get_value(CUSTOMER, {**master_access.ledger_filters(company), "express_code": code, "is_active": 1},
                                "customer_name")
     if name is None:
