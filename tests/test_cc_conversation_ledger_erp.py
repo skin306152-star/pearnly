@@ -410,6 +410,29 @@ class PlanGateTests(base.PushModule):
             self.push.queue("Purchase Document", "PUR-1")  # 网页 / LINE 提交：照旧排
         self.assertEqual(len(queued), 1)
 
+    def test_the_hand_in_that_follows_the_quiet_queue_writes_only_the_conversation_set_or_stops(self):
+        # A1+B 与主档认领叠加（12-01 变基）：代录交单范围里提交只标排队、不排后台件；紧接着的代录交单按任务会话的本对话账套准备
+        # （不在「选账套」停下）；任务拿不到本对话账套 → 停在「本对话账套未定」，不退回按日期另选
+        queued = []
+        with mock.patch.object(frappe, "enqueue", lambda method, **kwargs: queued.append(kwargs), create=True), \
+                mock.patch.object(self.push, "_eligible", lambda doctype, doc: True):
+            fake.STATE.db.table("Purchase Document")["PUR-1"].update(ledger_state="", ledger_job=None)
+            with conversation.operator_handing_in():
+                self.push.queue("Purchase Document", "PUR-1")
+        self.assertEqual(queued, [])
+        self.assertEqual(fake.STATE.db.table("Purchase Document")["PUR-1"]["ledger_state"], E.QUEUED)
+        frappe.local.pearnly_assistant = None  # 交单在代录请求里，不在对话工具里：按任务认会话
+        seen = []
+        with mock.patch.object(self.push, "_prepare_body", lambda doctype, company, body: seen.append(
+                conversation.wanted({"name": COMPANY["name"]})) or ({"hold": E.READING, "book": {}}, None, None)):
+            self.push.send("Purchase Document", "PUR-1", operator={"id": "b1", "task": "TK1"})
+            self.assertEqual(seen, ["K-1"])  # 按本对话账套准备，没停在选账套
+            self.pin = None
+            fake.STATE.db.table("Purchase Document")["PUR-1"].update(ledger_state=E.QUEUED, ledger_reason="")
+            out = self.push.send("Purchase Document", "PUR-1", operator={"id": "b1", "task": "TK1"})
+        self.assertEqual((out["status"], out["reason"]), ("held", conversation.LEDGER_NEEDED))
+        self.assertEqual(seen, ["K-1"])  # 拿不到本对话账套：不准备
+
     def test_the_operator_submits_the_intake_record_inside_the_hand_in_scope(self):
         source = (base.ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py").read_text(encoding="utf-8")
         body = source[source.index("def _submit_intake("):source.index("def _partial_docnums(")]
