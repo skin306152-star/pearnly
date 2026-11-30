@@ -36,6 +36,10 @@ const state=()=>{const b=body(); const bl=b?b.getBoundingClientRect().left:0;
       return {bad: rs.slice(1).filter((r,i)=>Math.abs(rs[i].top+rs[i].h-r.top)>2).length, clipped: rs.filter(r=>r.clipped).length, rows: rs.length};})(),
     // 手机上折行的格子（文本列）与不折行的格子（数字 / 日期）：看各格的 white-space
     wrapping: [...(b?.querySelectorAll('.dt-row .dt-cell__content')||[])].filter(c=>getComputedStyle(c).whiteSpace!=='nowrap').length,
+    // 表格底边（横向滚动条）贴着最后一行：行少时表格随行收短（`p.table` fit_height）
+    bar_gap: (()=>{const last=rows.slice().sort((x,y)=>x.getBoundingClientRect().bottom-y.getBoundingClientRect().bottom).at(-1);
+      return last&&b?Math.round(b.getBoundingClientRect().bottom-Math.min(last.getBoundingClientRect().bottom, b.getBoundingClientRect().bottom)):null;})(),
+    scroll_css: b?b.style.cssText:null,
     page_overflow: document.scrollingElement.scrollWidth-window.innerWidth,
     has_menu: Boolean(menu_item()&&!menu_item().closest('li.hide, .hide'))};};
 const to_end=async()=>{const b=body(); if(b){b.scrollLeft=b.scrollWidth; b.dispatchEvent(new Event('scroll'));} await sleep(500);};
@@ -86,6 +90,8 @@ def checks(label: str, opened: dict, scrolled: dict, ordered: dict, expect: list
         out.append({"case": f"{label}：手机上内容放不下时表格自己左右滑（连表头），文本列折行",
                     "seen": {"scroll": scroll, "wrapping": opened.get("wrapping")},
                     "ok": scroll.get("width", 0) <= scroll.get("client", 0) + 1 or scroll.get("left", 0) > 0})
+        out.append({"case": f"{label}：手机上表格随行收短，横向滚动条贴着最后一行", "seen": {k: [st.get(k) for st in (opened, ordered)] for k in ("bar_gap", "scroll_css")},
+                    "ok": all(st.get("bar_gap") is not None and st["bar_gap"] <= 24 for st in (opened, ordered))})
     return out
 
 

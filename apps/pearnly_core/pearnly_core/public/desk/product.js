@@ -693,14 +693,20 @@ frappe.provide("frappe.pearnly");
 	};
 	// 表格组件的行是虚拟滚动画的（hyperlist，按行高绝对定位）。它本来就支持逐行高度（行高给数组），表格组件只是把选项 `cellHeight` 原样交给它；
 	// 排序、筛选后行的顺序变了，所以每次画行前按这次的行序把高度数组排好（只包这一张表自己的方法，不改组件原型）。
-	const per_row_heights = (table, heights) => {
+	// 每次重画行，虚拟列表都会把滚动区高度改写成它自己算的数（排序后实测从 71px 变成 700px，横向滚动条又掉到弹窗 / 一屏底下）：
+	// 画完按这次显示的行重新收短（`refit`）。
+	const per_row_heights = (table, heights, refit) => {
 		const body = table.bodyRenderer;
 		const draw = body.renderRows.bind(body);
 		body.renderRows = rows => {
 			const visible = new Set(rows.map(row => row.meta.rowIndex));
 			table.options.cellHeight = table.datamanager.rowViewOrder.filter(index => visible.has(index))
 				.map(index => heights[index] ?? PHONE_ROW);
-			return draw(rows);
+			const out = draw(rows);
+			const total = table.options.cellHeight.reduce((sum, height) => sum + height, 0);
+			refit(total);
+			requestAnimationFrame(() => refit(total));
+			return out;
 		};
 	};
 	// 各张带选列的表此刻每列画多宽（手机上冻结列收窄后的宽度），选列对话框按它算冻结合计
@@ -772,7 +778,7 @@ frappe.provide("frappe.pearnly");
 		// 样式钩子（product.css）：带选列的表与手机上的表都用（冻结的列头随表头那行高、手机上格子折行）
 		parent[0].classList.toggle("pearnly-table-pick", Boolean(pick && p.table_columns) || phone);
 		if (phone) {
-			per_row_heights(table, heights);
+			per_row_heights(table, heights, total => fit_height(parent[0], total));
 			fit_height(parent[0], heights.reduce((sum, height) => sum + height, 0));
 		}
 		// **点列头直接排序**（用户 2026-09-25："点列头我要的是这种，不要那种繁琐的点开、选择"）：
