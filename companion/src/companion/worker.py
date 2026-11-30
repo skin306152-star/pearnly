@@ -75,6 +75,12 @@ def _probe_task_account(root: str, requested_set: str):
     return None
 
 
+def _cloud_member(cfg) -> bool:
+    from .cloud_link.cloud_members import is_cloud_member
+
+    return is_cloud_member(cfg)
+
+
 def _task_settings(cfg: CompanionConfig, payload: dict):
     """Resolve a task-bound account only from roots and SCCOMP rows visible on this PC.
 
@@ -85,6 +91,10 @@ def _task_settings(cfg: CompanionConfig, payload: dict):
     requested_set = str((payload or {}).get("account_set") or "").strip()
     requested_root = str((payload or {}).get("account_root") or "").strip()
     if not requested_set:
+        # 云端成员：既没带账套也没带文件号的写账件不写（成员默认账套是 CC 自动挑的、不是人选的；云端没有旧任务要兼容，主会话 12-01）。
+        # 带了文件号的照旧往下由文件号核对（不符退回队列）。本地成员照旧兜底到默认账套
+        if _cloud_member(cfg) and not str((payload or {}).get("account_uid") or "").strip():
+            return None
         return current
     if not requested_root:
         return (
@@ -132,6 +142,8 @@ def task_account_dir(cfg: CompanionConfig, payload: dict) -> str:
     requested_set = str((payload or {}).get("account_set") or "").strip()
     requested_root = str((payload or {}).get("account_root") or "").strip()
     if not requested_set:
+        if _cloud_member(cfg) and not str((payload or {}).get("account_uid") or "").strip():
+            return ""  # 同 _task_settings：云端成员没带账套的不写，也不探默认账套
         return current.account_dir or ""
     if not requested_root:
         return requested_set if _norm_path(requested_set) == _norm_path(current.account_set) else ""
