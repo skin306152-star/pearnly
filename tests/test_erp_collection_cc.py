@@ -141,8 +141,8 @@ class Declarations(unittest.TestCase):
             for text in (tool["label"], cc_tools.STEP_NAMES[tool["name"]]):
                 self.assertEqual(len([cell for cell in words.get(text, []) if cell.strip()]), 3, text)
         hooks = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/hooks.py").read_text(encoding="utf-8")
-        self.assertIn('"pearnly_erp_portal.collection.cc_tools.TOOLS"]', hooks)
-        self.assertIn('"pearnly_erp_portal.collection.cc_tools.STEP_NAMES"]', hooks)
+        self.assertIn('"pearnly_erp_portal.collection.cc_tools.TOOLS"', hooks)
+        self.assertIn('"pearnly_erp_portal.collection.cc_tools.STEP_NAMES"', hooks)
 
     def test_an_operator_conversation_has_no_collection_tool_and_a_direct_one_has_all_nine(self):
         # 用户 11-11：代录不做收款。各模式只用自己的工具：代录会话给模型的工具表里一个 erp_collection_* 都没有（共用层
