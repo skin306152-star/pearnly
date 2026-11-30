@@ -150,8 +150,15 @@ def _workbook(names=None):
 
 
 _module("pearnly_erp_portal.cashier.output", workbook=_workbook)
+def _resolve(path):
+    """真站点取文件地址只认这段对话的文件（出了对话拒）：替身照样要求对话上下文还在。"""
+    if not (getattr(frappe.local, "pearnly_assistant", None) or {}).get("session_id"):
+        raise PermissionError("Not permitted")
+    return path
+
+
 _module("pearnly_core.assistant.files", add_to_conversation=lambda name, content, kind: STATE["files"].append(name) or f"/files/{name}",
-        resolve=lambda path: path)
+        resolve=_resolve)
 
 from pearnly_core.assistant.guide import registry, run  # noqa: E402
 from pearnly_erp_portal.cashier import cc_guide, cc_tools, guide  # noqa: E402

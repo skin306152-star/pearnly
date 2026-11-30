@@ -45,7 +45,7 @@ def verify(lab, manifest, params, camera_code=None):
 from pearnly_erp_portal.masters import company as companies
 frappe.set_user({lib.USER!r})
 data = companies.get_profile({params['company']!r})
-print(json.dumps({{"contact_person": data.get("contact_person"), "short_name": data.get("short_name")}}, default=str))
+print(json.dumps({{"contact_person": data.get("contact_person"), "short_name": data.get("short_name") or ""}}, default=str))
 """)
     return [lib.done_case(runs),
             {"case": "公司页读回：联系人是 CC 里填的值，简称（没答的格）没变", "seen": seen,

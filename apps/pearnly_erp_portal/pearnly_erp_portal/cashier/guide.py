@@ -194,8 +194,10 @@ def _shifts_file(ctx, values) -> dict:
     before = getattr(frappe.local, "pearnly_assistant", None)
     frappe.local.pearnly_assistant = {**(before or {}), "session_id": str(ctx.get("session") or "")}
     try:
+        # 放进对话、取地址都要在这段对话里做（同收发存报表引导 `inventory.guide_card.confirm`）：取地址出了对话会被当成别人的文件拒掉
         path = chat_files.add_to_conversation(built["filename"], built["content"],
                                               "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        found = chat_files.resolve(path)
     finally:
         frappe.local.pearnly_assistant = before
-    return {"status": "entered", "label": built["filename"], "files": [{"file": chat_files.resolve(path), "name": built["filename"]}]}
+    return {"status": "entered", "label": built["filename"], "files": [{"file": found, "name": built["filename"]}]}
