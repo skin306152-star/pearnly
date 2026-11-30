@@ -55,8 +55,11 @@ data.setdefault("receipt_run", {{"prefix": "RE", "next": "2400001", "department"
 known = {{str(row.get("code")) for row in data.get("departments") or [] if isinstance(row, dict)}}
 data["departments"] = list(data.get("departments") or []) + [row for row in ({{"code": "HQ", "name": "HQ"}}, {{"code": "CPI", "name": "CPI"}})
                                                             if row["code"] not in known]
-facts.save(book["key"], data)
 code = "CF{tag}".upper()
+# 这位客户在账套的客户表里也有（真账套里 ERP 的账本客户就是从这张表同步来的；收款按收款写进的那本的客户表列客户，11-30）
+data["customers"] = [row for row in data.get("customers") or [] if isinstance(row, dict) and row.get("code") != code] + \
+    [{{"code": code, "name": "flow collect {tag}", "tax_id": "", "branch": "", "address": "", "phone": ""}}]
+facts.save(book["key"], data)
 if not frappe.db.exists("ERP Customer", {{"express_company": co, "express_code": code}}):
     frappe.get_doc({{"doctype": "ERP Customer", "customer_name": "flow collect {tag}", "express_company": co, "express_code": code,
                     "is_active": 1}}).insert(ignore_permissions=True)

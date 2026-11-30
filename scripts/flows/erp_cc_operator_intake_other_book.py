@@ -113,7 +113,6 @@ def steps(params, camera_code=None):
 def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
     card, answered, planned = (by.get(k) or {} for k in ("开始前卡片", "作答发送", "建写入计划"))
-    raw = json.dumps(planned, ensure_ascii=False)
     return [
         {"case": "the conversation is on the non-current account set", "seen": {k: params.get(k) for k in ("chosen", "current")},
          "ok": params.get("chosen") == "set" and params.get("current") == params["t8"]},
@@ -122,7 +121,7 @@ def judge(params, results, camera_code=None):
                                                 for a in answered.get("asked") or [] if isinstance(a, dict))},
         {"case": "the write plan writes the ticket into the conversation's set, not the current one", "seen": planned,
          "ok": planned.get("status") == "ready" and params["doc_id"] in (planned.get("documents") or [])
-         and params["t9"] in raw and params["t8"] not in raw},
+         and planned.get("account_sets") == [params["t9"]]},
     ]
 
 

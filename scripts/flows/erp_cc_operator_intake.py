@@ -217,6 +217,7 @@ def steps(params, camera_code=None):
          "await until(()=>!!toolResult('pearnly_write_plan'),240); const r=toolResult('pearnly_write_plan')||{}; "
          "await until(()=>!!q('button.aui-composer-send'),80); "
          "return {sent, status: r.status||'', plan: r.plan||'', count: r.count||0, documents: r.documents||[], skipped: r.skipped||[], "
+         "account_sets: (r.account_sets||[]).map(a=>a.account_set||''), "
          "error: String(r.error||r.reason||r.message||'').slice(0,200)};"},
         {"name": "开始", "shot": True, "file": "3-started", "js": JS +
          "const planId=(toolResult('pearnly_write_plan')||{}).plan||''; if(!planId) return {error:'no plan'}; "
