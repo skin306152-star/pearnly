@@ -190,7 +190,6 @@ def step_cloud_loop() -> None:
         log.exception("云端 ctl 检查失败")
     current: list = []
     requests = RequestWorker(lambda: current)
-    requests.start()
     said = None
     try:
         while not stop():
@@ -204,6 +203,8 @@ def step_cloud_loop() -> None:
                 continue
             said = len(current)
             log.info("云端成员就绪 · profiles=%d", len(current))
+            # 按需请求线程只在有已配对成员时才起（RequestWorker.start）：开头那次成员还没下发、没起来，成员到了再起（重复调不重起）
+            requests.start()
             step_poll_loop(list(current), stop=lambda: stop() or link.generation != generation)
     finally:
         requests.stop()
