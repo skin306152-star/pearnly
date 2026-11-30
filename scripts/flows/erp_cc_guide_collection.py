@@ -54,7 +54,7 @@ def _steps(params):
     answer = (HELP + "const q=(k)=>card()?.querySelector(`[data-slot=\"cc-guide-question\"][data-key=\"${k}\"]`); "
               "const radio=async(k,want)=>{const box=q(k); const items=[...box.querySelectorAll('[data-slot=\"cc-guide-option\"]')]; "
               "const hit=want?items.find(l=>l.innerText.includes(want)):items[0]; (hit?.querySelector('input')||hit)?.click(); await sleep(200); return !!hit;}; "
-              "const done=[]; for(const k of keys()){ const box=q(k); "
+              "window.__offsetBox=null; window.__invoiceTotal=''; const done=[]; for(const k of keys()){ const box=q(k); "
               f"if(k==='customer'){{ setVal(box.querySelector('input'), {code}); "
               f"  await until(()=>[...q(k).querySelectorAll('[data-slot=\"cc-guide-option\"]')].some(l=>l.innerText.includes({code})), 40); done.push([k, await radio(k,{code})]); }}"
               f" else if(k==='invoices'){{ await until(()=>q(k).querySelectorAll('[role=\"checkbox\"]').length, 40); "

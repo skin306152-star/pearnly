@@ -169,7 +169,7 @@
 				// 抵减单（减项 / 定金）：金额与未收都记负数（同新建弹窗、确认卡，用户 11-30），从合计里扣；交回按正数（服务端按类型扣）
 				...card.invoices.map((row, index) => ({fieldtype: "Currency", fieldname: `invoice_${index}`,
 					label: row.offset ? `${row.docnum} · ${row.rectyp === "0" ? __("Deposit") : __("Credit Note")}` : row.docnum,
-					default: (row.offset ? -1 : 1) * amount(row.amount),
+					default: row.offset ? (-amount(row.amount) || 0) : amount(row.amount),
 					description: __("Due {0}", [(row.offset ? "-" : "") + money(data.available?.[row.docnum] ?? row.remaining)])})),
 				{fieldtype: "Section Break", label: __("Collection Method")},
 				...(methods.single ? single_fields() : [
