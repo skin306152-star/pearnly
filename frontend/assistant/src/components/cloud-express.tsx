@@ -244,8 +244,8 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
           </DropdownMenu>
         )}
       </div>
-      {/* 桥起过安装连接却没配上：需服务商处理（只是状态，不带按钮） */}
-      {status.installBlocked && !status.step && !cloud && (
+      {/* 桥起过安装连接却没配上：需服务商处理（只是状态，不带按钮）；被挤 / 登录失败时只显示那个状态（11-30） */}
+      {status.installBlocked && !status.step && !cloud && (state === "connected" || state === "idle") && (
         <div className="cc-settings-row text-body" data-slot="cc-cloud-express-blocked">
           <span className="cc-status-line" data-status="attention">{st.cloudStep.provider}</span>
         </div>

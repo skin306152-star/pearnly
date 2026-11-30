@@ -194,6 +194,8 @@ class TomoBridge(QObject):
         self._cloud_step = ""
         self._later = _later
         self._auto_install_report_wait = AUTO_INSTALL_REPORT_WAIT
+        # 连接停住（被挤 / 登录失败 / 远端断开）后自动关掉的那次快照：窗口已关，状态照样回给页面；人点连接、断开、移除时清掉
+        self._cloud_halted = None
 
     @Slot(result=str)
     def state(self) -> str:
@@ -637,6 +639,8 @@ class TomoBridge(QObject):
         self.changed.emit()
 
     def _end_auto_install(self, host, outcome: str) -> None:
+        if self._auto_installing != getattr(host, "host", ""):
+            return   # 已经结束过（例如停住时关窗那里先结束了），等待里的计时器随后再来不重复收尾
         log.info("云端自动安装 · 结束 · 主机=%s 结果=%s", getattr(host, "host", ""), outcome)
         self._auto_installing = ""
         # 配好了：云端 CC 起来后去找账套，直到它报来状态（cloud_status 里清掉）；起过安装连接却没配上：服务商那边不放行连接时
@@ -726,7 +730,8 @@ class TomoBridge(QObject):
         if method == "cloud_status":
             host = self._cloud_host
             result = settings_link.status(self._cloud_links(), self._cloud_session(),
-                                          getattr(host, "cloud_state", None) if host is not None else None)
+                                          getattr(host, "cloud_state", None) if host is not None else None,
+                                          halted=self._cloud_halted if host is None else None)
             if self._cloud_package_code:
                 result["package"] = self._cloud_package_code
             # 「删除连接」（cloud_forget，11-28 用户：断开只断开，「重新登录」仍免输；删凭据是单独的明确动作）：cloud_disconnect
@@ -758,6 +763,7 @@ class TomoBridge(QObject):
             host = self._cloud_host
 
             def stop_here() -> None:
+                self._cloud_halted = None
                 held["store"], held["session"] = None, None   # 下面任一步出错，后台照样按「没有连接」收尾而不是 KeyError
                 if self._cloud_host is not host:
                     held["replaced"] = True   # 等回执的 20 秒里人又点了「连接」：以后点的为准，新起的不停、连接不删
@@ -825,6 +831,7 @@ class TomoBridge(QObject):
         from .cloud_link.host import HostUnavailable
 
         self._stop_cloud_host()
+        self._cloud_halted = None
         try:
             host = self._cloud_host_new(result["host"], self._cloud_changed)
             self._cloud_host = host
@@ -883,7 +890,36 @@ class TomoBridge(QObject):
     def _cloud_changed(self, snapshot=None, description: str = "") -> None:
         """（界面线程）连接窗口状态变了：对话页重取状态；被挤下线 / 被服务器断开（原因不明）记下来（重启不自动连），连上了清掉。"""
         self._remember_halt(snapshot)
+        self._close_when_halted(snapshot)
         self.changed.emit()
+
+    def _close_when_halted(self, snapshot) -> None:
+        """连接停住（被挤 / 登录失败 / 远端断开）就不再留着一块白屏的连接窗口（11-30 用户）：回到事件循环后停宿主（关窗、停中转、
+        撤隧道盘），状态由 :attr:`_cloud_halted` 接着回给页面。正在替人装云端 CC 的话一并结束（记「被挤」等，不记需服务商处理）。"""
+        from .cloud_link.session import State
+
+        host = self._cloud_host
+        if host is None or getattr(snapshot, "state", None) is not State.HALTED:
+            return
+        self._cloud_halted = snapshot
+
+        def close() -> None:
+            if self._cloud_host is not host:
+                return
+            session = getattr(host, "session", None)
+            current = session.snapshot() if session is not None else None
+            if getattr(current, "state", None) is not State.HALTED:
+                return   # 这期间又连上 / 人点了连接：不关
+            if self._auto_installing == getattr(host, "host", ""):
+                halt = getattr(current, "halt", None)
+                self._end_auto_install(host, str(getattr(halt, "value", "") or "halted"))
+            self._cloud_halted = current
+            log.info("云端连接停住，关掉连接窗口 · 主机=%s 原因=%s", getattr(host, "host", ""),
+                     getattr(getattr(current, "halt", None), "value", ""))
+            self._stop_cloud_host()
+            self.changed.emit()
+
+        self._later(0, close)
 
     def _remember_halt(self, snapshot) -> None:
         from .cloud_link.reasons import Outcome
