@@ -58,7 +58,7 @@ def latest(kind, request_key):
 
 def waiting(kind, book_key, actor=None, params=None):
     """此刻没有电脑能做这件就说为什么（不建请求）：``missing``（发起人一台登录过 CC 的电脑都没有，非共享种类）、
-    ``unreachable``（没有一台够得到这份账套）、``offline``（够得到的都关着）、``update_needed``（CC 桌面版太旧）。能做回 None。"""
+    ``unreachable``（没有一台够得到这份账套）、``offline``（够得到的都关着，或在线的都太旧而有版本够的那台关着）、``update_needed``（够得到的全都太旧）。能做回 None。"""
     peers = devices.peers()
     reach = (books.reachers([book_key], writable_only=False) or {}).get(book_key) or []
     if not contracts.shared(kind):
@@ -71,9 +71,14 @@ def waiting(kind, book_key, actor=None, params=None):
     online = [name for name in reach if (peers.get(name) or route_contracts.Peer()).online]
     if not online:
         return {"reason": "offline"}
-    if not any(contracts.supports(devices.version_of(name), contracts.minimum(kind, params)) for name in online):
-        return {"reason": "update_needed"}
-    return None
+    need = contracts.minimum(kind, params)
+    if any(contracts.supports(devices.version_of(name), need) for name in online):
+        return None
+    # 在线的都太旧，但够得到它的电脑里有版本够的、只是此刻离线（心跳超时、关机）：是「电脑未连接」，不是「要更新」
+    # （11-30 train-1130 副本：1.12.26 那台一时没心跳、另一台够得到同一账套键的旧电脑在线，引导卡头误报「需更新」）
+    if any(contracts.supports(devices.version_of(name), need) for name in reach if name not in online):
+        return {"reason": "offline"}
+    return {"reason": "update_needed"}
 
 
 def create(kind, request_key, params, *, book_key, actor):

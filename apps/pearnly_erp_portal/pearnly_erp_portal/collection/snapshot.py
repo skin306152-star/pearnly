@@ -106,10 +106,12 @@ def request(company, book, customer="", docnums=()):
             frappe.cache.delete_value(LANDED + key)
             return READY
         waiting = requests.waiting(KIND, book["key"], params=params)
-        if waiting and waiting.get("reason") == "update_needed":
-            # 够得到的电脑都还不认 ``offsets``（旧版 CC 桌面版）：照旧只读发票，不让收款流程卡住
-            params = _params(book, customer, docnums, offsets=False)
-            waiting = requests.waiting(KIND, book["key"], params=params)
+        if waiting and waiting.get("reason") in ("update_needed", "offline"):
+            # 此刻在线的电脑都还不认 ``offsets``（旧版 CC 桌面版；认它的那台可能一时离线，`requests.waiting` 回 offline）：
+            # 在线的旧电脑照旧只读发票，不让收款流程卡住；连只读发票的也领不了才照第一次的原因说
+            plain = _params(book, customer, docnums, offsets=False)
+            if requests.waiting(KIND, book["key"], params=plain) is None:
+                params, waiting = plain, None
         if waiting:
             return OUTDATED if waiting.get("reason") == "update_needed" else OFFLINE
         requests.create(KIND, key, params, book_key=book["key"], actor=frappe.session.user)

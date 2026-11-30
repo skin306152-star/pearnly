@@ -579,6 +579,23 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.service.waiting("C1", "folder_list", "1.4.4"), {})  # 正在来领：版本以它报的为准
         self.assertEqual(self.service.waiting("C1", "express_read")["reason"], "update_needed")  # 来领但不会做这种
 
+    def test_a_capable_computer_away_is_offline_not_an_update(self):
+        """11-30（同 `cc_desktop.requests.waiting`）：够得到同一份账套的两台，来领的那台不认这种请求、认它的那台此刻没来 →
+        离线，不说要更新；全都不认才说要更新。"""
+        from unittest import mock
+
+        def ask(machines):
+            seen = {name: {"seen": online, "version": version, "kinds": list(kinds), "at": None}
+                    for name, (version, online, kinds) in machines.items()}
+            with mock.patch.object(self.service, "_candidates",
+                                   return_value=({name: version for name, (version, _o, _k) in machines.items()}, True)), \
+                    mock.patch.object(self.service, "presence", side_effect=lambda connection, name: seen[name]):
+                return self.service.waiting("C1", "express_read", account_key="k")["reason"]
+
+        self.assertEqual(ask({"NEW": ("1.12.26", False, ("express_read",)), "OLD": ("1.4.4", True, ("folder_list",))}),
+                         "offline")
+        self.assertEqual(ask({"OLD": ("1.4.4", True, ("folder_list",)), "OLDER": ("1.4.0", False, ())}), "update_needed")
+
     def test_a_computer_busy_with_a_long_request_still_counts_as_online(self):
         """小助手一次只做一件、做完才再来领：传 30MB、读账套的那几分钟里它没来领，但手上有租约没到期，就还算在线。"""
         made = self.service.create("folder_fetch", "C1", {"root_id": "r", "path": "a.pdf"}, "folder_fetch:k1")

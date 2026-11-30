@@ -314,13 +314,20 @@ def waiting(connection, kind, known_version="", *, device=None, account_key=None
         return {"status": "waiting_for_cc", "reason": "missing"}
     if user and account_key and device is None and not candidates:
         return {"status": "waiting_for_cc", "reason": "unreachable"}
-    seen_any, versions = False, []
+    seen_any, versions, capable_away = False, [], False
     for name, reported in candidates.items():
         seen = presence(connection, name)
         if seen["seen"] and kind in seen["kinds"]:
             return {}
         seen_any = seen_any or seen["seen"]
         versions.append(seen["version"] or reported)
+        # 这台此刻没来领、但上次来时认这种请求（或报的版本够）：它一时离线，不是要更新
+        capable_away = capable_away or (not seen["seen"] and (kind in seen["kinds"] or contracts.supports(
+            seen["version"] or reported or "0", contracts.minimum(kind))))
+    if capable_away:
+        # 来领的电脑都不认这种请求，但够得到的电脑里有认它的、只是此刻没来（11-30：同 `cc_desktop.requests.waiting`，
+        # 一新一旧两台够得到同一份账套、新的那台一时没心跳时误报「要更新」）：是「离线」
+        return {"status": "waiting_for_cc", "reason": "offline"}
     versions = [value for value in versions if value]
     version = max(versions, key=contracts.version_tuple) if versions else str(known_version or "")
     if seen_any or (version and not contracts.supports(version)):

@@ -805,6 +805,26 @@ class Requests(Base):
         self.assertIsNone(store.read(item["id"]))
 
 
+    def test_update_needed_only_when_every_reaching_computer_is_too_old(self):
+        """11-30 train-1130 副本：两台电脑够得到同一份账套（同一账套键），1.12.26 那台一时没心跳、旧的那台在线，收款引导误报
+        「CC 桌面版需更新」。够得到的里有版本够的、只是离线 → offline（电脑未连接）；全都太旧才 update_needed。"""
+        from pearnly_core.cc_desktop.wire import route_contracts
+
+        key, params = "k" * 40, {"account_set": "X", "customer": "C1", "offsets": True}   # 要 1.12.26
+
+        def ask(machines):
+            peers = {name: route_contracts.Peer(online=online) for name, (version, online) in machines.items()}
+            with mock.patch.object(requests.devices, "peers", return_value=peers), \
+                    mock.patch.object(requests.books, "reachers", return_value={key: sorted(machines)} if machines else {}), \
+                    mock.patch.object(requests.devices, "version_of", side_effect=lambda name: machines[name][0]):
+                return requests.waiting("express_ar_open", key, params=params)
+
+        self.assertEqual(ask({"NEW": ("1.12.26", False), "OLD": ("1.12.19", True)}), {"reason": "offline"})  # 一新离线一旧在线
+        self.assertEqual(ask({"A": ("1.12.25", True), "B": ("1.12.19", False)}), {"reason": "update_needed"})  # 全都太旧
+        self.assertIsNone(ask({"NEW": ("1.12.26", True), "OLD": ("1.12.19", True)}))  # 新的在线
+        self.assertEqual(ask({}), {"reason": "unreachable"})  # 没有电脑够得到
+        self.assertEqual(ask({"NEW": ("1.12.26", False)}), {"reason": "offline"})  # 全离线照旧
+
     def test_a_request_with_a_later_parameter_goes_only_to_a_version_that_knows_it(self):
         # express_ar_open 带 docnums（按单号查发票状态，1.12.22）：旧版不认多出来的参数会回 params_invalid
         minimum = requests.contracts.minimum

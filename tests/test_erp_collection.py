@@ -1558,6 +1558,27 @@ class Snapshot(Base):
             self.assertIsNone(snapshot.land_ready("CO-1", BOOK))
         self.assertNotIn(snapshot.request_key(BOOK["key"], "2100900"), self.requests.made)
 
+    def test_a_new_computer_away_reads_as_not_connected_and_an_old_one_online_still_reads_invoices(self):
+        """11-30 train-1130 副本：认 ``offsets`` 的新电脑一时离线（`requests.waiting` 回 offline）。在线的旧电脑能只读发票时照旧
+        发只读发票的那种；连那种也领不了，照「电脑未连接」说，不说「需更新」。"""
+        for plain_ok, want in ((True, snapshot.READING), (False, snapshot.OFFLINE)):
+            seen = []
+
+            def waiting(kind, book_key, actor=None, params=None):
+                seen.append(bool((params or {}).get("offsets")))
+                if (params or {}).get("offsets") or not plain_ok:
+                    return {"reason": "offline"}
+                return None
+
+            customer = "21009" + ("1" if plain_ok else "2")
+            with mock.patch.object(self.requests, "waiting", side_effect=waiting):
+                self.assertEqual(snapshot.request("CO-1", BOOK, customer), want)
+            self.assertEqual(seen, [True, False])
+            made = self.requests.made.get(snapshot.request_key(BOOK["key"], customer))
+            self.assertEqual(bool(made), plain_ok)
+            if made:
+                self.assertNotIn("offsets", made["params"])
+
     def test_an_error_that_is_not_the_version_is_logged_and_never_read_as_update_needed(self):
         """11-30 train-1130 副本：引导出卡说「CC 桌面版需更新」，电脑却是 1.12.26。原来 `request` 把校验 / 键 / 值三类异常一律
         吞成「需更新」、不留痕（落库撞错也一样）。不是版本原因的错记 Error Log、回「正在读取」（下一次问时重发），不说要更新。"""
