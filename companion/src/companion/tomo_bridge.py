@@ -111,6 +111,8 @@ AUTO_INSTALL_REPORT_WAIT = 45.0
 AUTO_INSTALL_HELLO_WAIT = 60.0
 # 配对完成后等安装会话自己注销多久（脚本建快捷方式后就注销，通常几秒）
 AUTO_INSTALL_LOGOFF_WAIT = 30.0
+# 回到平常连接后等云端 CC 报到多久（新登录一次、启动文件夹拉起、找账套、报状态；真机 19:54 那次脚本起的 CC 两秒内就写日志）
+AUTO_INSTALL_START_WAIT = 120.0
 
 
 def _host_connected(host) -> bool:
@@ -119,6 +121,15 @@ def _host_connected(host) -> bool:
 
     session = getattr(host, "session", None)
     return settings_link.status_of(session.snapshot() if session is not None else None) == "connected"
+
+
+def _host_idle(host) -> bool:
+    """宿主的连接窗口是不是还没连（建好没连 / 人断开后）。"""
+    from .cloud_link.session import State
+
+    session = getattr(host, "session", None)
+    snapshot = session.snapshot() if session is not None else None
+    return getattr(snapshot, "state", None) is State.IDLE
 
 
 def _install_greeted(host) -> bool:
@@ -579,7 +590,22 @@ class TomoBridge(QObject):
         self._cloud_cred_forget(cred_handoff.bridge_target(host_name, "default"))
 
     # ---- 段 ③ a：云端 CC 首次自动安装（路径 A：安装连接指定启动程序，不发键） ----
-    def _start_auto_install(self, host, by_person: bool = False) -> None:
+    def _first_install(self, host, by_person: bool) -> bool:
+        """这条连接的云端 CC 从没报过状态、这一轮会自动装：第一次连接直接走安装连接（11-30 真机：先建的平常会话装完后
+        被重连回去，启动文件夹的 CC.lnk 不会在里面执行，云端 CC 起不来）。"""
+        name = getattr(host, "host", "")
+        if not name or not callable(getattr(host, "run_install_program", None)):
+            return False
+        if name in self._auto_install_tried and not (by_person and name in self._retry_by_person):
+            return False
+        try:
+            store = self._cloud_links()
+            link = store.get(name) if store is not None else None
+        except Exception:  # noqa: BLE001 - 读不到就按平常连接
+            return False
+        return link is not None and not getattr(link, "cloud_seen", True)
+
+    def _start_auto_install(self, host, by_person: bool = False, fresh: bool = False) -> None:
         """（界面线程）连上云端、云端那份 CC 还没报过状态时，替人装：等连上 → 再等云端报状态 → 备好 cc\\ → 拿令牌 →
         断开后单开一次「安装连接」，让远端登录后直接跑安装命令（``CloudHost.run_install_program``，不经桌面外壳、不发键、
         不抢前台）→ 等配对回执 → 回到平常的连接。每台主机本进程只试一次；拿不到配对回执记 ``install_blocked``（页面显示需服务商处理）。"""
@@ -600,6 +626,12 @@ class TomoBridge(QObject):
         def tick() -> None:
             if self._cloud_host is not host or getattr(host, "cloud_state", None) is not None:
                 return self._end_auto_install(host, "skipped")
+            if fresh:   # 还没连：隧道盘已映射就直接备包、起安装连接
+                if not getattr(host, "drive", ""):
+                    return self._end_auto_install(host, "not_connected")
+                self._set_cloud_step("preparing")
+                return self._job(lambda: self._package_step(self._cloud_prepare, host.root, name) or {"ok": True},
+                                 after=lambda result: self._auto_install_send(host, result))
             if not (_host_connected(host) and getattr(host, "drive", "")):
                 if time.monotonic() < deadline:
                     return self._later(AUTO_INSTALL_TICK_MS, tick)
@@ -686,8 +718,26 @@ class TomoBridge(QObject):
             self._retry_by_person.add(getattr(host, "host", ""))
         if outcome == "paired" and self._cloud_host is host:
             self._resume_after_logoff(host)
+            self._later(int(AUTO_INSTALL_START_WAIT * 1000), lambda: self._check_cloud_started(host))
         elif outcome in ("timeout", "failed", "no_handshake") and self._cloud_host is host:
             self._resume(host)
+        elif self._cloud_host is host and _host_idle(host):
+            try:
+                host.connect_now()   # 首装没起安装连接（备包失败、窗口不支持……）：照常连
+            except Exception:
+                log.exception("云端连接失败")
+        self.changed.emit()
+
+    def _check_cloud_started(self, host) -> None:
+        """（界面线程）装好后回到平常连接 :data:`AUTO_INSTALL_START_WAIT` 秒，云端 CC 还没报状态：平常连接多半重连回了装之前就登录着的
+        会话（启动文件夹的 CC.lnk 只在新登录时执行）→ 页面显示需先注销云端登录；注销后人点「重新连接」新登录一次即可。"""
+        if self._cloud_host is not host or getattr(host, "cloud_state", None) is not None:
+            return
+        name = getattr(host, "host", "")
+        log.info("云端 CC 装好后没报到，提示先注销云端登录 · 主机=%s", name)
+        self._install_logoff.add(name)
+        if self._cloud_step == "finding":
+            self._cloud_step = ""
         self.changed.emit()
 
     def _resume(self, host) -> None:
@@ -895,14 +945,18 @@ class TomoBridge(QObject):
         try:
             host = self._cloud_host_new(result["host"], self._cloud_changed)
             self._cloud_host = host
-            host.start()
+            fresh = self._first_install(host, by_person)
+            if fresh:
+                host.start(connect=False)   # 云端 CC 从没报过：第一次连接直接就是安装连接，不先建平常会话（11-30）
+            else:
+                host.start()
             for connection in sorted(self._cloud_forgets):
                 host.request_forget(connection)
             self._cloud_forgets.clear()
             self._refresh_cloud_package(host)
             if by_person:
                 self._install_logoff.discard(host.host)   # 人点了连接：这一轮结果重新决定
-            self._start_auto_install(host, by_person)
+            self._start_auto_install(host, by_person, fresh=fresh)
         except HostUnavailable:
             log.info("这台电脑起不了云端连接窗口（不是 Windows 或没有 PySide6、comtypes）")
         except Exception as exc:
@@ -953,7 +1007,20 @@ class TomoBridge(QObject):
         """（界面线程）连接窗口状态变了：对话页重取状态；被挤下线 / 被服务器断开（原因不明）记下来（重启不自动连），连上了清掉。"""
         self._remember_halt(snapshot)
         self._close_when_halted(snapshot)
+        self._remember_cloud_seen()
         self.changed.emit()
+
+    def _remember_cloud_seen(self) -> None:
+        """云端那份 CC 报来过状态：记进连接（之后只建平常连接、不再自动装）。"""
+        host = self._cloud_host
+        if host is None or getattr(host, "cloud_state", None) is None:
+            return
+        try:
+            store = self._cloud_links()
+            if store is not None and hasattr(store, "set_cloud_seen"):
+                store.set_cloud_seen(host.host)
+        except Exception:
+            log.exception("记云端 CC 已报到失败")
 
     def _close_when_halted(self, snapshot) -> None:
         """连接停住（被挤 / 登录失败 / 远端断开）就不再留着一块白屏的连接窗口（11-30 用户）：回到事件循环后停宿主（关窗、停中转、
