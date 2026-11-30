@@ -138,7 +138,7 @@ CC 里看到的就是三页同一个函数回的数：汇总事实 = 交班记�
 | 层 | 内容 | 结果 |
 |---|---|---|
 | 离线 | `test_erp_work_guide`（16）、`test_cowork_work_guide`（11，原样）、`test_erp_cashier_guide`（13）、`test_erp_company_guide`（26，原 13 条原样）；均接进 CI | 通过 |
-| 本地全闸门 | `gate.sh`（development.yml 全部步骤），最终头 | 见下「闸门」 |
+| 本地全闸门 | `gate.sh`（development.yml 全部步骤） | 9c28c09e7 上 299 步 exit=0（之前 4c2778016 上红 3 步：共用件调用方没登记、改资料流程直接写公司字段，已修） |
 | 候选离线 | `cand-local.sh offline`（生产镜像 4b5dec8b），9c28c09e7 | LANE EXIT 0（118 组）；中途 8a1ce4f8c 前一次拦下两产品同类工具参数不一致（work_board 的 keyword / mine），已照 Cowork 模板拆成 erp_work_board + erp_work_search |
 | 页面流程 | 自己的栈 pearnly-p4-lab（端口 18931–18933），电脑 + 手机 | 新流程 `erp.cc.guide.work`、`erp.cc.guide.cashier`、`erp.cc.guide.company-edit`、`erp.cc.guide.company-new` + 回归 `cowork.cc.guide.work`、`erp.work.board`（网页看板）、`erp.cc.guide.company`、`cowork.cc.guide.company`、`erp.cc.guide.company-add`、`erp.cc.guide.company-add.sync-failed`、`erp.company.actions`、`erp.company.create`（网页公司页）、`erp.cc.guide.supplier`：583ebc402 上 28/32，没过的 4 格（收银结果卡、改资料读回比较）修后在 9c28c09e7 上 4/4；其余 28 格之后的提交没动它们经过的代码 |
 | 真机 | 本分支不写账本、不动 CC 桌面版与 LINE；同步 Express / MR.ERP 在实验栈没有接着的公司，见下「真机清单」 | — |
