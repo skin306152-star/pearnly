@@ -307,6 +307,42 @@ class Warehouse(Base):
             self.assertEqual(book_match.warehouse_code("WH-1"), "")
 
 
+class LatestTie(unittest.TestCase):
+    """没有账套覆盖今天、期间最晚的两本并列（11-30 云端：DAT 空模板与 TEST 同为 2021）：同一个「同期几份问一次、记住」。"""
+
+    ROW = {"name": "CO-1", "tax_id": "0105555999999", "branch": "00000"}
+    DAT = {"key": "d" * 40, "label": "DAT", "path": "X/DAT", "period_start": "2021-01-01", "period_end": "2021-12-31",
+           "writable": True, "writers": ["PC"]}
+    TEST = {**DAT, "key": "e" * 40, "label": "TEST", "path": "X/TEST"}
+    OLD = {**DAT, "key": "f" * 40, "label": "OLD", "path": "X/OLD", "period_start": "2013-01-01", "period_end": "2013-12-31"}
+
+    def setUp(self):
+        from pearnly_erp_portal.express import target
+
+        self.target = target
+        self.every = [self.DAT, self.TEST, self.OLD]
+        self.chosen = None
+        self.enterContext(patch.object(target, "candidates", return_value=[]))
+        self.enterContext(patch.object(target, "books_of", side_effect=lambda row: list(self.every)))
+        self.enterContext(patch.object(target.choices, "chosen", side_effect=lambda *a: self.chosen))
+
+    def test_a_tie_is_asked_once_and_nothing_is_current_until_chosen(self):
+        asked = self.target.masters_choice(self.ROW, "2026-11-30")
+        self.assertEqual([item["code"] for item in asked["options"]], [self.DAT["key"], self.TEST["key"]])
+        self.assertEqual(asked["subject"], "year:2021-01-01")
+        self.assertIsNone(self.target.current(self.ROW, "2026-11-30"))  # 没选：不落库、不停用
+
+    def test_once_chosen_that_one_is_current(self):
+        self.chosen = self.TEST["key"]
+        self.assertIsNone(self.target.masters_choice(self.ROW, "2026-11-30"))
+        self.assertEqual(self.target.current(self.ROW, "2026-11-30")["key"], self.TEST["key"])
+
+    def test_a_single_latest_one_is_taken_as_before(self):
+        self.every = [self.TEST, self.OLD]
+        self.assertIsNone(self.target.masters_choice(self.ROW, "2026-11-30"))
+        self.assertEqual(self.target.current(self.ROW, "2026-11-30")["key"], self.TEST["key"])
+
+
 class Matched(unittest.TestCase):
     def test_the_book_is_asked_only_when_erp_has_nothing(self):
         ledger = Mock(return_value=({"product": "PRD-9", "express_non_stock": False}, 1))

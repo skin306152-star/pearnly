@@ -76,10 +76,30 @@ def pick(company_row, day, wanted=None) -> dict:
     return {"book": book, "reason": "", "options": []}
 
 
+def _latest(company_row) -> list:
+    """没有账套覆盖今天时（只剩往年的、或期间读不到）主档按公司读期间最晚的那份：回期间最晚的那几本（并列的都回，按名单顺序）。"""
+    every = books_of(company_row)
+    if not every:
+        return []
+    end = max(str(item.get("period_end") or "") for item in every)
+    return [item for item in every if str(item.get("period_end") or "") == end]
+
+
+def _subject_options(company_row, day, found) -> dict | None:
+    subject = year_subject(day, found[0])
+    if choices.chosen(company_row["name"], choices.ACCOUNT_SET, subject) in {item["key"] for item in found}:
+        return None
+    return {"subject": subject, "options": [{"code": item["key"], "name": option_name(item)} for item in found]}
+
+
 def masters_choice(company_row, day) -> dict | None:
     """主档同步要人选一次的那种情况（11-15：同期几份账套没选过时不再默认读第一份——可能读到 C 盘副本）：
-    ``{subject, options}``，与写单同一份记忆（`choices.ACCOUNT_SET`，按公司 × 会计年度）；不用选回 None。"""
+    ``{subject, options}``，与写单同一份记忆（`choices.ACCOUNT_SET`，按公司 × 会计年度）；不用选回 None。
+    没有账套覆盖今天、期间最晚的有两本及以上并列时同样问一次、记住（11-30 云端：空模板 DAT 与 TEST 同为 2021，静默按名单取了 DAT）。"""
     found = candidates(company_row, day)
+    if not found:
+        latest = _latest(company_row)
+        return _subject_options(company_row, day, latest) if len(latest) > 1 else None
     if len(found) < 2:
         return None
     subject = year_subject(day, found[0])
@@ -96,10 +116,12 @@ def current(company_row, day, wanted=None) -> dict:
         return named(company_row, wanted)
     found = candidates(company_row, day)
     if not found:
-        tax = contracts.tax13(company_row.get("tax_id"))
-        every = books.for_company(tax, company_row.get("branch")) if tax else []
-        latest = max(every, key=lambda item: str(item.get("period_end") or ""), default=None)
-        return latest
+        latest = _latest(company_row)
+        if len(latest) > 1:
+            # 期间最晚的并列几本（:func:`masters_choice`）：按选过的；没选过回 None（主档同步停着等人选，不落库、不停用任何档）
+            wanted = choices.chosen(company_row["name"], choices.ACCOUNT_SET, year_subject(day, latest[0]))
+            return next((item for item in latest if item["key"] == wanted), None)
+        return latest[0] if latest else None
     if len(found) > 1:
         wanted = choices.chosen(company_row["name"], choices.ACCOUNT_SET, year_subject(day, found[0]))
         chosen = next((item for item in found if item["key"] == wanted), None)
