@@ -3592,3 +3592,67 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/products/cc_guide.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/products/guide.py",
 ]
+
+[[flow]]
+id = "erp.list.scroll.inventory"
+title = "手机上ERP 库存列表：照电脑显示全部列、内容区左右滑动页面不横滑、默认冻结名称列、页面菜单「选择列」选显示与冻结并按页记住（11-30 polymer 反馈）"
+module = "scripts/flows/erp_list_scroll_inventory.py"
+product = "erp"
+start = "/desk/pearnly-inventory"
+user = "stock"
+datasets = ["new"]
+viewports = ["mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/list.js",
+  "apps/pearnly_core/pearnly_core/public/desk/product.css",
+  "scripts/flows/desk_list_scroll.py",
+  "scripts/flows/erp_list_scroll_inventory.py",
+]
+
+[[flow]]
+id = "erp.list.scroll.products"
+title = "手机上ERP 物料列表：照电脑显示全部列、内容区左右滑动页面不横滑、默认冻结名称列、页面菜单「选择列」选显示与冻结并按页记住（11-30 polymer 反馈）"
+module = "scripts/flows/erp_list_scroll_products.py"
+product = "erp"
+start = "/desk/pearnly-products"
+user = "admin"
+datasets = ["new"]
+viewports = ["mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/list.js",
+  "apps/pearnly_core/pearnly_core/public/desk/product.css",
+  "scripts/flows/desk_list_scroll.py",
+  "scripts/flows/erp_list_scroll_products.py",
+]
+
+[[flow]]
+id = "cowork.list.scroll.intake"
+title = "手机上Cowork 录入列表：照电脑显示全部列、内容区左右滑动页面不横滑、默认冻结名称列、页面菜单「选择列」选显示与冻结并按页记住（11-30 polymer 反馈）"
+module = "scripts/flows/cowork_list_scroll_intake.py"
+product = "cowork"
+start = "/desk/pearnly-intake"
+user = "admin"
+datasets = ["new"]
+viewports = ["mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/list.js",
+  "apps/pearnly_core/pearnly_core/public/desk/product.css",
+  "scripts/flows/desk_list_scroll.py",
+  "scripts/flows/cowork_list_scroll_intake.py",
+]
+
+[[flow]]
+id = "dms.list.scroll.roster"
+title = "手机上DMS 操作员名册列表：照电脑显示全部列、内容区左右滑动页面不横滑、默认冻结名称列、页面菜单「选择列」选显示与冻结并按页记住（11-30 polymer 反馈）"
+module = "scripts/flows/dms_list_scroll_roster.py"
+product = "dms"
+start = "/desk/pearnly-roster"
+user = "admin"
+datasets = ["new"]
+viewports = ["mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/list.js",
+  "apps/pearnly_core/pearnly_core/public/desk/product.css",
+  "scripts/flows/desk_list_scroll.py",
+  "scripts/flows/dms_list_scroll_roster.py",
+]
