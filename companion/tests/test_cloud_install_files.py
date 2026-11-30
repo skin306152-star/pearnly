@@ -458,4 +458,5 @@ def test_the_install_script_parses():
                           "$e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile("
                           f"'{path}', [ref]$null, [ref]$e); $e.Count"], capture_output=True, text=True, timeout=60)
     assert out.stdout.strip() == "0", out.stdout + out.stderr
+    script = pkg.script_path().read_text(encoding="utf-8-sig")
     assert "'install-hello'" in script                                      # 握手
