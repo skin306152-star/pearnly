@@ -474,8 +474,7 @@
 			if (!spec) return null;
 			const { t, cost, stock, line_warehouses, data } = spec;
 			const price = cost ? "unit_cost" : "unit_price";
-			// 弹窗 `show()` 之后要等一下才挂进页面：表格组件建表时要往页面里插样式表（没挂上会报 insertRule），先等宿主挂上
-			for (let tries = 0; !field.$wrapper[0].isConnected && tries < 100; tries++) await new Promise(r => setTimeout(r, 20));
+			// 弹窗刚 `show()` 还没挂进页面时由 `p.table` 自己等宿主挂上
 			const host = field.$wrapper.empty();
 			$('<div class="clearfix"><label class="control-label"></label></div>').appendTo(host).find("label").text(t("trade.lines"));
 			const columns = [
@@ -494,7 +493,7 @@
 				...(line_warehouses ? [row.warehouse_name || row.warehouse || ""] : []),
 				p.number(row.qty),
 				row.unit || "",
-				p.money(row[price]),
+				row[price] == null ? "" : p.money(row[price]),  // 没有单价 / 成本留空（同原来明细表），不显示成 ฿0
 				...(!stock ? [p.money(row.discount || 0), row.vat_rate == null ? "" : `${p.number(row.vat_rate)}%`] : []),
 			]);
 			return p.table($("<div>").appendTo(host), columns, rows, { layout: "ratio" });

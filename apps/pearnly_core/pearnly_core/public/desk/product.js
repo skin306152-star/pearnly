@@ -713,6 +713,10 @@ frappe.provide("frappe.pearnly");
 	const rendered = new Map();
 	p.table = async (parent, columns, data, options = {}) => {
 		await frappe.require("report.bundle.js");
+		// 刚建的弹窗 `show()` 之后要过一会儿才挂进页面：表格组件建表时要往页面里插样式表（没挂上报 insertRule、表格空着），
+		// 手机上还要量格子宽。宿主没挂上就等它挂上（最多约 5 秒；弹窗被关掉就不画）
+		for (let tries = 0; parent[0] && !parent[0].isConnected && tries < 250; tries++) await new Promise(r => setTimeout(r, 20));
+		if (!parent[0]?.isConnected) return { destroy: () => parent.empty() };
 		parent.empty();
 		if (!data.length) {
 			parent.append(frappe.views.QueryReport.prototype.get_no_result_message());

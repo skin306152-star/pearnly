@@ -400,9 +400,14 @@
 			// 显示 / 冻结哪几列各人在页面菜单「Select Columns」里选（共用 `table-columns.js`，手机上表格自己横滑、文本列换行）
 			const columns = [["code", __("Item Code")], ["name", __("Item Name")], ["locations", t("company.express.locationsTotal")],
 				["balance", __("Balance")]].map(([key, name]) => ({key, name, format: p.escape}));
-			const draw = () => p.table(host, columns,
-				express.stock_differences.map(row => [row.code, row.name, p.number(row.locations), p.number(row.balance)]),
-				{pick: STOCK_DIFFERENCES_PICK});
+			let table = null;
+			const draw = async () => {
+				table?.destroy?.();  // 选列后重画：先拆掉上一张（同其它页面）
+				table = await p.table(host, columns,
+					express.stock_differences.map(row => [row.code, row.name, p.number(row.locations), p.number(row.balance)]),
+					{pick: STOCK_DIFFERENCES_PICK});
+				return table;
+			};
 			p.table_pick(page, STOCK_DIFFERENCES_PICK, columns.map(col => ({key: col.key, label: col.name})), draw);
 			return draw();
 		};
