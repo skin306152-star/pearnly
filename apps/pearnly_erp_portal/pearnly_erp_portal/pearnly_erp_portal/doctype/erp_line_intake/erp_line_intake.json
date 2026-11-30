@@ -23,6 +23,7 @@
   "received_at",
   "decided_at",
   "purchase",
+  "amends",
   "sales_document",
   "discard_reason",
   "note",
@@ -165,6 +166,13 @@
    "description": "Created when the draft is confirmed"
   },
   {
+   "fieldname": "amends",
+   "fieldtype": "Link",
+   "label": "Amend",
+   "options": "Purchase Document",
+   "read_only": 1
+  },
+  {
    "fieldname": "discard_reason",
    "fieldtype": "Small Text",
    "label": "Discard Reason",
@@ -249,7 +257,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-03 00:00:00.000000",
+ "modified": "2026-12-04 00:00:00.000000",
  "module": "Pearnly ERP Portal",
  "name": "ERP LINE Intake",
  "owner": "Administrator",

@@ -70,7 +70,7 @@ export type DocFace = {
 export type DocMark = "number" | "duplicate" | "tax_id" | "amount" | "date";
 export type DocRow = {
   doc_id: string; version?: string | number; face: DocFace; marks: DocMark[]; cells: Record<string, DocMark>; blocking: string[];
-  /** 待定（已问 guided-erp）：这一行能改的格；没带时按 review.EDITABLE（表头八格 + 明细四列）都能改 */
+  /** 这一行能改的格；没带时按 review.EDITABLE（表头八格 + 明细四列）都能改。``lines.add`` / ``lines.<行>.remove``：加一行 / 删一行 */
   editable?: string[];
 };
 /** 一组留下 / 等待的单（服务端 documents.view：同一原因一组）：reason 原因码，text 已按本页语言翻好的那句，docs 单号。 */
@@ -82,6 +82,7 @@ export type GuideDocReview = {
   held_reasons?: DocReason[];
   /** 等电脑读账套的单（不算留下）：带 wait 时页面过一会儿再取，读到后服务端重判、该问的出题 */
   waiting?: DocReason[]; wait?: boolean;
+  /** 先填票面（手工新建、修改单据）：确定后出判定卡，再回复核写入 */ fill?: boolean;
 };
 export type GuideUploads = { files: { batch: string; state: "reading" | "done" | "failed" | string; reason?: string; reason_text?: string }[]; wait: boolean };
 export type GuideDocResult = {

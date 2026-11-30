@@ -543,7 +543,7 @@ desktop_version: 1.12.21
 | 15 | 增值税 ภ.พ.30 草稿 | ✅ · —（MR.ERP 无读回） · ⇢云 | —（只做直写） | —（ERP 无此业务） | —（ERP 无此业务） |
 | 16 | 预扣税 ภ.ง.ด.3 / 53 草稿 | ✅ | —（只做直写） | —（ERP 无此业务） | —（ERP 无此业务） |
 | 17 | Express 读回 | ✅ · —（MR.ERP 无读回） · ⇢云 | —（只做直写） | —（ERP 无此工具） | —（ERP 无此工具） |
-| 18 | 单据维护：改识别结果、录不录、删除、导出复核表 | ✅ | ✅ | ◐ P2 | ◐ P2 |
+| 18 | 单据维护：改识别结果、录不录、删除、导出复核表 | ✅ | ✅ | ✅ | ◐ P2 |
 | 19 | 公司资料、记住的选择、知识库 | ✅ | —（只做直写） | ✅ | —（只做直写） |
 | 20 | 任务看板 | ✅ | —（只做直写） | ✅ | —（只做直写） |
 | 21 | MR.ERP 导入设置、库存科目组、重读账套 | ○ P4 | —（只做直写） | —（ERP 无此设置） | —（只做直写） |
@@ -556,7 +556,7 @@ desktop_version: 1.12.21
 | 28 | 收银查询：当前班次、班次汇总、班次记录导出、收银记录（只读） | —（Cowork 没有收银台（收银日汇总是另一项 pos_day）） | —（Cowork 没有收银台） | ✅ | —（只做直写） |
 | 29 | 物料：新建、编辑、停用启用、分类、Excel 导入、按台期初登记（ERP 主档） | —（Cowork 不养主档（账本主档只读回读）） | —（Cowork 不养主档（账本主档只读回读）） | ✅ | —（只做直写） |
 
-范围内共 **99 格**：✅ 43、◐ 11、○ 7、✗ 4、等 MR.ERP 5、等云端 28、等公司接入 1。
+范围内共 **99 格**：✅ 44、◐ 10、○ 7、✗ 4、等 MR.ERP 5、等云端 28、等公司接入 1。
 
 按证据：**真机通过 5** · **真模型通过 1** · **只有服务端 48** · **没做 11**；另 等 MR.ERP 5 · 等云端 28 · 等公司接入 1 · 范围外 73。
 
@@ -564,7 +564,7 @@ desktop_version: 1.12.21
 
 | 业务 | 格 | 标记 | 证据档 | 依据 |
 |---|---|---|---|---|
-| purchase | Cowork 直写 · 本地 | ✅ | 只有服务端 | Cowork 声明 purchase（documents 源，chat + operator，三种账本，f96b4029d / d7468bc14）；直写对话里按单据引导真页面从题卡（付款方式）点到复核、「立即录入」、结果卡已交出，运行 done、同意来自页面、推向本对话账套（11-23 实验栈电脑 / 手机两格；实验栈没有识别，单据由 run.start(doc_ids) 交进来，交文件 → 识别那段不在流程里）；11-28 加交文件那段：先选业务再用输入框 + 上传只发文件，进该业务引导并交识别（cowork.cc.guide.purchase-composer，修前没卡、没运行）；页面流程 `cowork.cc.guide.purchase`、`cowork.cc.guide.purchase-composer`；流程 `cowork.cc.guide`、`cowork.cc.guide.held-reask`、`cowork.cc.guide.reject` |
+| purchase | Cowork 直写 · 本地 | ✅ | 只有服务端 | Cowork 声明 purchase（documents 源，chat + operator，三种账本，f96b4029d / d7468bc14）；直写对话里按单据引导真页面从题卡（付款方式）点到复核、「立即录入」、结果卡已交出，运行 done、同意来自页面、推向本对话账套（11-23 实验栈电脑 / 手机两格；实验栈没有识别，单据由 run.start(doc_ids) 交进来，交文件 → 识别那段不在流程里）；11-28 加交文件那段：先选业务再用输入框 + 上传只发文件，进该业务引导并交识别（cowork.cc.guide.purchase-composer，修前没卡、没运行）；页面流程 `cowork.cc.guide.purchase`、`cowork.cc.guide.purchase-composer`、`cowork.cc.guide.review-lines`；流程 `cowork.cc.guide`、`cowork.cc.guide.held-reask`、`cowork.cc.guide.reject` |
 | purchase | Cowork 直写 · MR.ERP | ✅ | 真机通过 | 同本地 Express 那格的声明；Cowork 的 MR.ERP 发票推送在线（push/mrerp，无开关）。11-24 修：判定卡原来不出 MR.ERP 导入菜单 / 默认值题（guided.push_setup 没有调用方），多菜单或缺默认值时每张停在要选；现在推送目标是 MR.ERP 时卡上问、按账套记一次。接 MR.ERP 的公司（编造连接）真页面从题卡（导入菜单）点到复核、「立即录入」、结果卡，菜单记在账套名下（实验栈电脑 / 手机两格）；MR.ERP 专属测试账套上卡上作答后写成 PG691124-405464；页面流程 `cowork.cc.guide.mrerp-purchase`；真机 `docs/work/2026-11-24-cc-guide-mrerp-direct.md::11-24 MR.ERP 专属测试账套真写` |
 | purchase | Cowork 直写 · 云端 | ⇢云 | 等云端 | pearnly_cowork 声明了 purchase（chat）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口在正式部署不显示（cloud_entry）） |
 | purchase | Cowork 代录 · 本地 | ✅ | 只有服务端 | Cowork 声明 purchase 含 operator；代录开始前卡是按单据引导（ccb6bb0b6）；代录对话里真页面从题卡点到复核、确定、结果卡交进代录，运行 done、一份写入计划、票进代录任务一次（11-24 页面流程，电脑 / 手机两格；单据由 run.start(doc_ids) 交进来，实验栈没有识别）；资料清单开着时又进来一张新票、不刷新就确定也交得进（11-25 回归流程，电脑 / 手机两格）；页面流程 `cowork.cc.guide.operator-purchase`、`cowork.cc.guide.operator-new-after-list` |
@@ -647,8 +647,8 @@ desktop_version: 1.12.21
 | readback | Cowork 直写 · 云端 | ⇢云 | 等云端 | pearnly_cowork 声明了 readback（chat）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口在正式部署不显示（cloud_entry）） |
 | documents | Cowork 直写 | ✅ | 只有服务端 | Cowork 声明 documents（form 源，与待处理同一组函数 assistant/guided/pending.py，清单换成对话选择器选的公司与月份里的全部单据，服务端搜索翻页转调 tools.list_documents）：处理 / 改票面交采购、销售的按单据引导（改票面从复核卡就地改），导出复核工作簿放进对话，删除走允许卡、同录入列表「删除」（history.removal.delete，正在推送的跳过）；结果卡写单号 · 对方、文件或删了几张（11-24 评估 docs/work/2026-11-24-cc-guided-documents-评估.md）；录不录在采购 / 销售判定卡上问；真页面点菜单 → 删除 → 选单 → 复核 → 允许 → 结果卡已删除 1 条（11-24 本机实验栈电脑 / 手机两格）；离线单测 test_cowork_pending_guide；页面流程 `cowork.cc.guide.documents` |
 | documents | Cowork 代录 | ✅ | 只有服务端 | 同直写那格的声明（modes 含 operator），代录对话里清单只列对话月份的单；真页面同一条删除走到结果卡（11-24 本机实验栈电脑 / 手机两格）；页面流程 `cowork.cc.guide.documents-operator` |
-| documents | ERP 直写 | ◐ P2 | 只有服务端 | ERP 声明 documents（form 源，与待处理同一组函数 express/guide_pending.py；11-25）：先选操作（处理 / 导出 / 删除）与方向（采购 / 销售），清单是对话选择器选的公司与月份里这个方向的全部单据（purchasing / sales.records.rows，网页列表同一个查询与权限，在本对话公司下执行 masters.company.acting，服务端搜索翻页；销售不列收银小票）；处理交采购 / 销售的按单据引导，导出是网页导出同一个工作簿（这家这个月这个方向整张列表）放进对话，删除走允许卡、网页同一个删草稿函数（非草稿跳过，结果卡带网页原句）；离线单测 test_erp_pending_guide；真页面导出、删除（已提交的跳过）两条流程（电脑 / 手机）。差 ERP 改票面进 CC（主会话 11-24 定第二批），所以 ◐。11-30 加作废（只列已提交、还没写进账本的单，原因必填，允许卡，网页同一个 entry.cancel）与打印（网页同一个打印格式、采购代收据 / 预扣税凭证走 output.voucher，PDF 放进对话；评估 2026-11-30-cc-erp-parity-docs P2）；真页面作废、打印两条流程（电脑 / 手机）；流程 `erp.cc.guide.documents`、`erp.cc.guide.documents-delete`、`erp.cc.guide.documents-void`、`erp.cc.guide.documents-print` |
-| documents | ERP 代录 | ◐ P2 | 只有服务端 | 同直写那格的声明（modes 含 operator，清单本来就是对话月份）；差改票面，同直写那格 ◐ |
+| documents | ERP 直写 | ✅ | 只有服务端 | ERP 声明 documents（form 源，与待处理同一组函数 express/guide_pending.py；11-25）：先选操作（处理 / 导出 / 删除）与方向（采购 / 销售），清单是对话选择器选的公司与月份里这个方向的全部单据（purchasing / sales.records.rows，网页列表同一个查询与权限，在本对话公司下执行 masters.company.acting，服务端搜索翻页；销售不列收银小票）；处理交采购 / 销售的按单据引导，导出是网页导出同一个工作簿（这家这个月这个方向整张列表）放进对话，删除走允许卡、网页同一个删草稿函数（非草稿跳过，结果卡带网页原句）；离线单测 test_erp_pending_guide；真页面导出、删除（已提交的跳过）两条流程（电脑 / 手机）。差 ERP 改票面进 CC（主会话 11-24 定第二批），所以 ◐。11-30 加作废（只列已提交、还没写进账本的单，原因必填，允许卡，网页同一个 entry.cancel）与打印（网页同一个打印格式、采购代收据 / 预扣税凭证走 output.voucher，PDF 放进对话；评估 2026-11-30-cc-erp-parity-docs P2）；真页面作废、打印两条流程（电脑 / 手机）。11-30 P3 加新建（空白票交采购 / 销售引导，先在复核卡上填票面、加行 / 删行，确定后判定卡、复核、写入，网页同一个 intake.submit_chat → entry.post）与修改（只采购、只列同作废判据的单；原单网页表单等价载荷只覆盖复核卡改过的格，post(amended_from)），改票面补齐，所以 ✓；真页面新建、修改两条流程（电脑 / 手机）；页面流程 `erp.cc.guide.documents`、`erp.cc.guide.documents-delete`、`erp.cc.guide.documents-void`、`erp.cc.guide.documents-print`、`erp.cc.guide.documents-new`、`erp.cc.guide.documents-amend` |
+| documents | ERP 代录 | ◐ P2 | 只有服务端 | 同直写那格的声明（modes 含 operator，清单本来就是对话月份）；11-30 P3 新建、修改同一组函数也开在代录（交给采购 / 销售引导后确定交代录，代录开录同一个 submit_chat），但没有跑代录对话里的新建、修改流程，所以仍 ◐ |
 | company_info | Cowork 直写 | ✅ | 只有服务端 | Cowork 声明 company（form 源，本对话公司：加 / 改 / 删备注、设整个公司记住的选择、删公司规则，走公司页同一组函数；删除走允许卡；结果步骤 = 共用 guide.form_result（11-25 C1，名字是备注正文 / 规则名，删除写条数）；真页面加备注 → 结果卡成功带正文、公司备注里真有（电脑 / 手机）；e827c1d07、46522199a、dd298be7e）；只有离线单测 test_cowork_company_guide，页面流程归第 2 步；页面流程 `cowork.cc.guide.company` |
 | company_info | ERP 直写 | ✅ | 只有服务端 | ERP 声明 company（form 源，本对话公司的备注加 / 改 / 删，走公司页备注函数；删除走允许卡；3bc89a2dc、dd298be7e）；结果步骤 = 共用 guide.form_result（11-28 C2，名字是备注正文，删除写条数）；真页面加备注 → 结果卡成功带正文、知识库里真有（实验栈电脑 / 手机两格）；P4 加改资料（字段同公司页、推荐现值、只交答了的格，接了 Express 的公司名称 / 电话 / 地址不问；转调公司页同一个 update_company）与同步 Express / MR.ERP（公司页两颗按钮同一判据、同一个 sync_company，结果卡现读同步状态）；真页面改联系人 → 公司页读回同一个值（实验栈电脑 / 手机）；离线单测 test_erp_company_guide；页面流程 `erp.cc.guide.company`、`erp.cc.guide.company-edit` |
 | board | Cowork 直写 | ✅ | 只有服务端 | Cowork 声明 work（form 源，看板：在列表里建卡、改卡（当前值预选、只发改了的字段、带复核时的 modified）、成员 / 标签 / 清单、放对话附件；cc-guided-work 75e9cf2e7、76b646bcf）；结果步骤 = 共用 guide.form_result（11-25 C1，名字是卡片标题）；后台定下的默认看板也用于列表 / 卡片选项（11-25 修：原先列表题零选项卡死）；真页面添加卡片 → 复核 → 确定 → 结果卡成功带标题、看板上真有这张卡（电脑 / 手机）；离线单测 test_cowork_work_guide；页面流程 `cowork.cc.guide.work` |

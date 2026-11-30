@@ -1357,6 +1357,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-purchase:Amend"
 where = "pearnly-purchase 页头「Amend」"
+cc = ["erp_list_documents"]
 tests = ["flow:erp.purchase.actions"]
 
 [[row]]
@@ -1411,6 +1412,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-purchase:New"
 where = "pearnly-purchase 页头「New」"
+cc = ["erp_list_documents"]
 tests = ["flow:erp.purchase.actions"]
 
 [[row]]
@@ -1530,6 +1532,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-sales:New"
 where = "pearnly-sales 页头「New」"
+cc = ["erp_list_documents"]
 tests = ["flow:erp.sales.actions"]
 
 [[row]]

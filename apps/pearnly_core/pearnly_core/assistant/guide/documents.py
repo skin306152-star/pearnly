@@ -41,6 +41,8 @@ from pearnly_core.write_precheck import guide
 
 FILE_KEY = "documents"          # 声明里交文件那一步的 key（documents 声明只列这一步）
 FILES, READING, ASKING, REVIEW = "files", "reading", "asking", "review"
+FILL = "fill"                   # 交进来的单先填票面（手工新建的空白票、修改单据）：复核卡就地填好、确定后才出判定卡（:func:`stage`）
+NEXT = "next"                   # 填完票面那一下确定：不写，接着出判定卡（`run._confirm_documents` 认它，回到开着的状态）
 LEDGER_PREFIX = "ledger|"
 COMPANY_NEEDED = "company_needed"   # 交文件时对话还没有公司（拒收码，`guide.refused.company_needed`）
 MISMATCH_PREFIX = "business|"
@@ -265,7 +267,7 @@ def held_on_card(card: Mapping[str, Any]) -> List[str]:
 # ── 引导运行里的一次 ───────────────────────────────────────────────────────────
 
 
-AT = (ASKING, REVIEW)            # 已有单据交进来时从哪一步接着走（:func:`initial` 的 ``at``）
+AT = (ASKING, REVIEW, FILL)      # 已有单据交进来时从哪一步接着走（:func:`initial` 的 ``at``）
 DOCS_MAX = 200                   # 一次引导最多几张（同写入计划 DIRECT_MAX）
 OPERATOR_DOCS_MAX = 1000         # 代录开始前：这个月的完整待录清单（同 `express_operator.api.SOURCES_MAX`）
 
@@ -275,7 +277,8 @@ def initial(doc_ids=None, at: str = ASKING, operator: Mapping[str, Any] | None =
 
     ``doc_ids``（公开入口，别的引导 / 代录开始前交来已有的单：待处理改票面、收银日汇总建好的票、这个月的待录清单）：不交文件、
     不等识别，从判定（``at=asking``：出题卡）或复核（``at=review``：不出题，题没定的那几张这次留下）接着走；不出「业务对不上」题
-    （单据不是这次按菜单交的票）。
+    （单据不是这次按菜单交的票）。``at=fill``（单据卡的手工新建、修改）：先在复核卡上填票面（不判定、不写），确定后按
+    ``at=asking`` 接着走（出判定卡 → 复核 → 写入）。
 
     ``operator``（代录开始前那张卡，`express_operator.guide_start`）：``{task, period}``；单据可以是空的（这个月没有可录的，卡上问月份）。"""
     found = {"files": [], "batches": [], "asked": [], "held": [], "mismatch": ""}
@@ -346,6 +349,11 @@ def stage(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, 
             return {"stage": READING, "uploads": uploads, "doc_ids": doc_ids, "held": []}
     if st.get("only") is not None:
         doc_ids = [doc_id for doc_id in doc_ids if doc_id in set(st["only"])]   # 混批改投后这张卡留下的那几张
+    if st.get("at") == FILL:
+        # 先填票面：票面还空着（没有对方、没有明细）判不出写账要定的项，先不判；复核卡列交进来的全部单，确定后才出判定卡
+        empty = {"questions": [], "decided": [], "counts": {"questions": 0}, "facts": {"waiting": [], "not_writable": []}}
+        return {"stage": REVIEW, "uploads": uploads, "doc_ids": doc_ids, "card": empty, "found": {}, "review_docs": doc_ids,
+                "held": [], "fill": True}
     held = [doc_id for doc_id in st["held"] if doc_id in doc_ids]
     if doc_ids:
         # 没点业务交的票（guessed）方向按票面定、改投（:func:`route`），不出「业务对不上」那题
@@ -638,7 +646,7 @@ def view(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, A
             out["card"]["facts"] = _fact_lines(now["card"]["facts"])  # 事实对象 → 一句话（见 :func:`_fact_lines`）
         return out
     rows = (_call(guide_decl["review"], ctx, now["review_docs"]) or {}).get("rows") or [] if now["review_docs"] else []
-    _card, versions = _judge(ctx["company"], now["review_docs"])
+    _card, versions = _judge(ctx["company"], now["review_docs"]) if not now.get("fill") else ({}, {})
     found = now.get("found") or {}
     waiting = _reasons(found, now["waiting"], card_contracts.WAITING, "waiting_for_computer")
     out["review"] = {"rows": rows, "held": now["held"], "seen": _fingerprint(rows, versions),
@@ -646,7 +654,8 @@ def view(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, A
                      # 留下的按原因一行一个；等电脑读账套的单另列、带 wait（页面过一会儿再取，读到了这一批再判、该问的出题）
                      "held_reasons": _held_reasons(found, now["held"]),
                      **({"waiting": waiting} if waiting else {}),
-                     **({"wait": True} if any(group["wait"] for group in waiting) else {})}
+                     **({"wait": True} if any(group["wait"] for group in waiting) else {}),
+                     **({"fill": True} if now.get("fill") else {})}
     return out
 
 
@@ -750,9 +759,15 @@ def confirm(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], consent: st
     if now["stage"] != REVIEW:
         return {"outcome": "refused"}
     rows = (_call(guide_decl["review"], ctx, now["review_docs"]) or {}).get("rows") or [] if now["review_docs"] else []
-    _card, versions = _judge(ctx["company"], now["review_docs"])
+    _card, versions = _judge(ctx["company"], now["review_docs"]) if not now.get("fill") else ({}, {})
     if seen is not None and str(seen) != _fingerprint(rows, versions):
         return {"outcome": "changed"}
+    if now.get("fill"):
+        # 票面填好了：不写，转成从判定接着走（出判定卡 → 复核 → 写入）；写不进账本的格还空着（单号、日期）的不放过去
+        if not rows or any(row.get("blocking") for row in rows):
+            return {"outcome": "refused"}
+        _save_state(doc, {**state(doc), "at": ASKING})
+        return {"outcome": NEXT}
     # 复核里有写不进账本的格的这次不写；产品没给票面的（例如代录里已经是 ERP 单据的 P: / S:，票面在单据上）照写
     blocked = [row["doc_id"] for row in rows if row.get("blocking")]
     docs = [doc_id for doc_id in now["review_docs"] if doc_id not in blocked]
@@ -817,6 +832,6 @@ def search(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], key: str, tx
     return found if isinstance(found, dict) else {"options": list(found or ())}
 
 
-__all__ = ["ASKING", "AnswerError", "COMPANY_NEEDED", "reask_held", "reject", "rejected", "restore", "route", "route_of", "routed", "FILES", "FILE_KEY", "FOLLOW", "LEDGER_PREFIX", "MISMATCH_PREFIX", "READING", "REVIEW",
+__all__ = ["ASKING", "AnswerError", "COMPANY_NEEDED", "reask_held", "reject", "rejected", "restore", "route", "route_of", "routed", "FILES", "FILE_KEY", "FILL", "FOLLOW", "NEXT", "LEDGER_PREFIX", "MISMATCH_PREFIX", "READING", "REVIEW",
            "SKIP", "answer", "card_for", "check_answers", "confirm", "edit", "held_on_card", "initial", "ledger_question",
            "mismatch_question", "needs_card", "record", "result", "search", "stage", "state", "view"]

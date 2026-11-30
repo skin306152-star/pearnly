@@ -463,5 +463,61 @@ class VoidAndPrint(Base):
         self.assertEqual(STATE["printed"][0][:3], ("ERP Sales Document", "SD-3", "Pearnly Sales Document"))
 
 
+class NewAndAmend(VoidAndPrint):
+    """新建、修改（评估 2026-11-30-cc-erp-parity-docs P3，主会话 11-30）：新建 = 建一张空白票、修改 = 只有采购、只列同作废判据的单；
+    都交采购 / 销售引导先在复核卡上填票面（``at=fill``）。提交前写进了账本的那张不改。"""
+
+    def setUp(self):
+        super().setUp()
+        intake = sys.modules["pearnly_erp_portal.integrations.intake"]
+        STATE.update(blank=[], amend=[])
+        intake.receive_blank = lambda company, direction, session_id="": STATE["blank"].append((company, direction, session_id)) or \
+            {"name": "LI-NEW", "status": "ready"}
+        intake.receive_amend = lambda name, session_id="": STATE["amend"].append((name, session_id, ACTING[-1])) or \
+            {"name": "LI-AM", "status": "ready"}
+        single = frappe.db.get_value
+
+        def get_value(doctype, name, field, as_dict=False):
+            if isinstance(field, list):
+                row = next((row for rows in DOCS.values() for row in rows if row["name"] == name), None)
+                return Doc({key: row.get(key) for key in field}) if row else None
+            return single(doctype, name, field)
+        frappe.db.get_value = get_value
+
+    def test_new_builds_a_blank_ticket_and_hands_it_to_the_guide_to_fill_in_first(self):
+        name, found = self.opened("new", "sales")
+        self.assertEqual(found["consent"], "confirm")
+        self.assertEqual([table["key"] for table in found["review"]["tables"]], [])   # 新建不选单
+        done = run.confirm(name, found["version"])
+        self.assertEqual(STATE["blank"], [("CO-1", "sales", SESSION)])
+        self.assertEqual(STATE["started"], [(SESSION, "sales", ["I:LI-NEW"], "fill")])
+        self.assertEqual((done["result"]["status"], done["result"]["docnum"], done["result"]["next"]),
+                         ("ready", "New", {"run": "RUN9", "business": "sales"}))
+
+    def test_amend_is_purchase_only_and_lists_what_void_lists(self):
+        name = run.start(SESSION, "documents")["run"]
+        found = run.answer(name, {"action": "amend"})
+        self.assertEqual(self.codes(found, "direction"), ["purchase"])        # 网页销售单没有「修改」
+        found = run.answer(name, {"direction": "purchase"})
+        self.assertEqual(self.codes(found), ["P:PD-4", "P:PD-8"])            # 同作废：已提交、还没写进账本
+        found = run.answer(name, {"item": "P:PD-8"})
+        done = run.confirm(name, found["version"])
+        self.assertEqual(STATE["amend"], [("PD-8", SESSION, "CO-1")])
+        self.assertEqual(STATE["started"], [(SESSION, "purchase", ["I:LI-AM"], "fill")])
+        self.assertEqual(done["result"]["docnum"], "IV8 · Seller Q")
+        self.assertTrue(guide.amendable("PD-8"))
+        self.assertFalse(guide.amendable("PD-7"))                            # 已写进账本
+        self.assertFalse(guide.amendable("PD-10"))                           # 已作废
+
+    def test_a_document_written_or_being_written_meanwhile_is_not_amended(self):
+        name, found = self.opened("amend", "purchase")
+        found = run.answer(name, {"item": "P:PD-8"})
+        DOCS["purchase"][-3].update(ledger_job="JOB-8")
+        STATE["jobs"]["JOB-8"] = {"status": "claimed"}                        # 电脑已领走在写
+        run.confirm(name, found["version"])
+        self.assertEqual((STATE["amend"], STATE["started"]), ([], []))
+        self.assertFalse(guide.amendable("PD-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

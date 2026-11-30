@@ -633,6 +633,41 @@ class HandOver(Base):
         self.assertEqual(self.docs[first].status, "asking")  # 核不过不作废开着的那次
 
 
+class Fill(Base):
+    """先填票面（``at=fill``，单据卡的手工新建、修改；P3）：交进来的单先在复核卡上就地填（不判定、不写），确定后不写、转成从判定
+    接着走（判定卡 → 复核 → 写入）；写不进账本的格还空着不放过去。"""
+
+    def test_fill_first_then_the_card_then_review_and_write(self):
+        def judged(company, doc_ids, hint=""):
+            JUDGED.append(list(doc_ids))
+            return self.card(company, doc_ids, hint)
+        JUDGED = []
+        precheck_api.card = judged
+        found = run.start("S1", "purchase", doc_ids=["I:1"], at="fill")
+        self.assertEqual((found["stage"], found["review"]["fill"], JUDGED), (documents.REVIEW, True, []))   # 空白票不判、不核
+        self.assertEqual([row["doc_id"] for row in found["review"]["rows"]], ["I:1"])
+        name = found["run"]
+        found = run.edit(name, "I:1", "lines.add", "", found["version"])
+        self.assertEqual(self.edits, [("I:1", "lines.add", "")])
+        found = run.confirm(name, found["version"], found["review"]["seen"])
+        self.assertEqual((found["outcome"], found["status"], found["stage"]), ("", "asking", documents.ASKING))
+        self.assertEqual((PLANS, self.confirmed), ([], []))                 # 填票面那一下确定不写
+        self.assertEqual([q["kind"] for q in found["card"]["questions"]], ["payment"])
+        found = self.answer_card(name, [{"key": found["card"]["questions"][0]["key"], "value": "cash"}])
+        self.assertEqual((found["stage"], found["review"].get("fill")), (documents.REVIEW, None))
+        found = run.confirm(name, found["version"], found["review"]["seen"])
+        self.assertEqual((found["status"], [ids for ids, _consent in self.confirmed]), ("done", [["I:1"]]))
+
+    def test_a_ticket_with_a_cell_that_cannot_go_into_the_ledger_stays_on_fill(self):
+        ATTRS["app.review"] = lambda ctx, doc_ids: {"rows": [{"doc_id": d, "version": 1, "face": {"doc_no": ""}, "marks": ["number"],
+                                                              "cells": {"doc_no": "number"}, "blocking": ["doc_no"]} for d in doc_ids]}
+        found = run.start("S1", "purchase", doc_ids=["I:1"], at="fill")
+        self.assertFalse(found["review"]["ready"])
+        found = run.confirm(found["run"], found["version"], found["review"]["seen"])
+        self.assertEqual((found["outcome"], found["stage"]), (run.REFUSED, documents.REVIEW))
+        self.assertTrue(found["review"]["fill"])
+
+
 class OperatorStart(Base):
     """A4：代录开始前那张卡并进引导（`express_operator.guide_start`）：这个月的完整待录清单开一次引导；写过的问再录不录、结果不明的
     问入没入账、没单时问月份；三张卡的题在同一张卡上；确定后带「再录一次」交 `hand_in`。"""

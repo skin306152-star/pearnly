@@ -98,6 +98,21 @@ sys.modules["pearnly_erp_portal.express"].conversation = sys.modules["pearnly_er
 sys.modules["pearnly_erp_portal.express"].cc_tools = sys.modules["pearnly_erp_portal.express.cc_tools"]
 sys.modules["pearnly_erp_portal.express"].operator = operator
 sys.modules["pearnly_erp_portal.integrations"].intake = intake
+RELINED = []   # 行选择预选（line_memory.suggest）被叫到的行
+
+
+def _choices_of(doc):
+    value = json.loads(doc.get("line_choices") or "null")
+    return value if isinstance(value, dict) and isinstance(value.get("lines"), list) else None
+
+
+sys.modules["pearnly_erp_portal.integrations"].line_items = _module(
+    "pearnly_erp_portal.integrations.line_items", choices_of=_choices_of,
+    _party=lambda doc, result: (result.get("supplier_tax_id") or "", result.get("supplier_name") or ""),
+    _place=lambda doc, value, payload: value.update(warehouse=value.get("warehouse") or "WH-1"))
+_module("pearnly_erp_portal.products")
+_module("pearnly_erp_portal.products.line_memory", suggest=lambda row, **kw: RELINED.append((row["description"], kw["party_name"])) or
+        {"item_type": "goods", "product": "PRD-" + row["description"], "decided": False})
 
 _spec = importlib.util.spec_from_file_location(
     "pearnly_erp_portal.express.guide_documents", ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py")
@@ -112,7 +127,7 @@ RESULT = {"doc_no": "IV-1", "doc_date": "2026-11-01", "supplier_name": "ISUZU", 
 
 class Base(unittest.TestCase):
     def setUp(self):
-        RECEIVED.clear(), SUBMITTED.clear(), SESSIONS.clear(), COMMITS.clear(), STATE["saved"].clear(), OUTCOMES.clear()
+        RECEIVED.clear(), SUBMITTED.clear(), SESSIONS.clear(), COMMITS.clear(), STATE["saved"].clear(), OUTCOMES.clear(), RELINED.clear()
         LEDGER.update(express=True, mrerp=False), LOOKUPS.clear()
         frappe.session = types.SimpleNamespace(user="u@x")
         frappe.get_all = self.get_all
@@ -223,6 +238,30 @@ class Review(Base):
         self.records["LI-1"].status = "confirmed"
         self.assertEqual(G.edit(CTX, "I:LI-1", "doc_no", "x"), {"refused": G.NOT_AVAILABLE})
         self.assertRaises(PermissionError, G.edit, CTX, "I:NOPE", "doc_no", "x")
+
+
+    def test_lines_can_be_added_and_removed_and_each_line_choice_follows(self):
+        [row] = G.review(CTX, ["I:LI-1"])["rows"]
+        self.assertIn("lines.add", row["editable"])
+        self.assertIn("lines.0.remove", row["editable"])
+        record = self.records["LI-1"]
+        G.edit(CTX, "I:LI-1", "lines.add", "")
+        self.assertEqual(STATE["saved"][-1]["lines"][-1], {"description": "", "qty": "1", "unit_price": "0"})   # 网页新明细默认
+        # 判定卡的行题跟着明细：加的行还没名称，不选不问（同识别时没名称的行）
+        self.assertEqual(json.loads(record.line_choices)["lines"], [{"decided": True}, None])
+        G.edit(CTX, "I:LI-1", "lines.1.description", "Pen")
+        chosen = json.loads(record.line_choices)
+        self.assertEqual(chosen["lines"][1], {"item_type": "goods", "product": "PRD-Pen", "decided": False, "new": False})
+        self.assertEqual((RELINED, chosen["warehouse"]), ([("Pen", "ISUZU")], "WH-1"))   # 同识别时的预选与预填仓
+        G.edit(CTX, "I:LI-1", "lines.1.description", "Pencil")        # 已选过的不重选
+        self.assertEqual(len(RELINED), 1)
+        G.edit(CTX, "I:LI-1", "lines.0.remove", "")
+        self.assertEqual([line["description"] for line in STATE["saved"][-1]["lines"]], ["Pencil"])
+        self.assertEqual([line["product"] for line in json.loads(record.line_choices)["lines"]], ["PRD-Pen"])
+        self.assertRaises(ValueError, G.edit, CTX, "I:LI-1", "lines.5.remove", "")
+        record.line_choices = None                                     # 改版前识别的票没存选择：不动
+        G.edit(CTX, "I:LI-1", "lines.add", "")
+        self.assertIsNone(record.line_choices)
 
 
 class RejectRestore(Base):

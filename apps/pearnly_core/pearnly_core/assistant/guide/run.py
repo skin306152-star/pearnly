@@ -630,7 +630,8 @@ def start(session_id: str, business: str, doc_ids=None, at: str = "asking", oper
         frappe.throw(_("Invalid request"))
     # 先核单据，核不过不作废旧的；``guessed``：输入框交票没点业务（`composer.plan`），识别完按票面方向改投（:func:`reroute`）
     documents_column = _docs().initial(doc_ids, at, operator, guessed=guessed) if _documents(guide) else None
-    if doc_ids:
+    if doc_ids and at != _docs().FILL:
+        # 先填票面的（``at=fill``，产品刚建的空白票 / 修改单据）还判不出写账项，不在这里判：产品的复核、改格、提交各自只认本人这家公司的单
         _docs().check_handed(now["company"], list(json.loads(documents_column)["doc_ids"]), now["session_id"])
     for name in _open_runs(now["session_id"]):
         old = _locked(name)  # loop-query: 一段对话同一时刻最多一条开着的引导（开新的先把旧的取消），按行锁逐条取
@@ -838,6 +839,13 @@ def _confirm_documents(guide: Mapping[str, Any], doc, consent: str, seen) -> Dic
     doc = _locked(name)
     try:
         result = _docs().confirm(guide, doc, _ctx(doc, _answers(doc)), consent, seen)
+        if isinstance(result, Mapping) and result.get("outcome") == _docs().NEXT:
+            # 先填票面那一下确定（``at=fill``）：不写，回到开着的状态接着出判定卡（`documents.confirm` 已改好这次的单据列）
+            doc.status, doc.consent = ASKING, ""
+            doc.version = int(doc.version or 0) + 1
+            _save(doc)
+            _announce(doc)
+            return {**_shown(doc), "outcome": ""}
         if isinstance(result, Mapping) and result.get("outcome") in (CHANGED, REFUSED):
             # 复核之后票在别处改过、或此刻已不在复核：不办，回到复核（页面刷新复核卡再让人确定）
             doc.status, doc.consent = REVIEWING, ""

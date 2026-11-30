@@ -18,7 +18,7 @@ import json
 
 import frappe
 from frappe import _
-from frappe.utils import add_to_date, now, now_datetime
+from frappe.utils import add_to_date, now, now_datetime, nowdate
 
 from pearnly_core import line, line_binding
 from pearnly_core.originals.rules import UPLOAD_MAX_BYTES
@@ -454,12 +454,19 @@ def _fallback_name(direction):
 def build_payload(doc, result=None) -> dict:
     """把「选好的主档 + 识别字段」拼成网页端入账函数要的入参（同一个形状）。"""
     result = result if result is not None else json.loads(doc.result or "{}")
+    if doc.get("amends"):
+        # CC 里「修改」采购单（作废重开）：原单的网页表单等价载荷，只覆盖复核卡上改过的格（`purchasing.amendment`）
+        from pearnly_erp_portal.purchasing import amendment
+
+        return {**amendment.payload(doc.amends, result, line_items.choices_of(doc)), "company": doc.company}
     # 识别出口已规整成纯数字（`purchasing.recognition.tidy_numbers`、`sales.contracts.map_recognised`）；规整之前存下的记录
     # 在这里再过一次（主会话 11-19：「1,234.50」入账报值无效、「฿100」静默变 0）
     result = _tidy_numbers(doc.direction, result)
     chosen = line_items.choices_of(doc)  # 每行的选择（改版前识别的票没有：照旧按整批 `item_kind`）
     goods = doc.item_kind == "goods"
-    attachments = [{"file": _file_name(doc), "kind": "bill"}]
+    # CC 里手工新建的票没有文件（:func:`receive_blank`）：不带附件、不带识别标记（同网页手工录入）
+    attachments = [{"file": _file_name(doc), "kind": "bill"}] if _file_name(doc) else []
+    marks = _recogniser(doc.direction).marks(result) if _file_name(doc) else {}
     party = doc.party if doc.party not in ("", None, line_flow.FROM_DOCUMENT, line_flow.FALLBACK) else None
     fallback = doc.party == line_flow.FALLBACK
     if doc.direction == "purchase":
@@ -496,7 +503,7 @@ def build_payload(doc, result=None) -> dict:
             stock = {"update_stock": int(goods), "auto_create_product": int(goods)}
         payload.update(company=doc.company, lines=lines, is_paid=doc.is_paid,
                        payment_method=doc.payment_method or "cash", source="line", attachments=attachments, **stock,
-                       **_recogniser(doc.direction).marks(result))  # 票面合计与识别标记（写账前核对，`express.contracts.printed_hold`）
+                       **marks)  # 票面合计与识别标记（写账前核对，`express.contracts.printed_hold`）
         if party:
             payload["supplier"] = party
         elif fallback:
@@ -525,7 +532,7 @@ def build_payload(doc, result=None) -> dict:
         lines = _chosen_lines({"lines": lines}, chosen)
     payload.update(company=doc.company, lines=lines, is_paid=doc.is_paid,
                    payment_method=doc.payment_method or None, source="line", attachments=attachments,
-                   **(_place(chosen, lines) if chosen else {}), **_recogniser(doc.direction).marks(result))
+                   **(_place(chosen, lines) if chosen else {}), **marks)
     if not doc.is_paid:
         payload["paid_amount"] = 0
     elif payload.get("doc_date"):
@@ -989,8 +996,15 @@ def submit_chat(name) -> dict:
         return {"name": recorded, "duplicate": True}
     if doc.status != READY:
         frappe.throw(_("This document is no longer available"), frappe.DoesNotExistError)
+    if doc.get("amends"):
+        from pearnly_erp_portal.express import guide_pending
+
+        # 修改采购单：提交这一刻按 CC 作废同一判据再核原单（这期间写进了账本 / 被领走在写 / 不再是已提交的不改）
+        if not guide_pending.amendable(doc.amends):
+            frappe.throw(_("This document is no longer available"))
     payload = build_payload(doc)
-    payload["source"] = SOURCE_CC
+    if not doc.get("amends"):
+        payload["source"] = SOURCE_CC   # 修改照网页：来源沿用原单
 
     def finish(created):
         link = "purchase" if doc.direction == "purchase" else "sales_document"
@@ -1000,7 +1014,63 @@ def submit_chat(name) -> dict:
         from pearnly_erp_portal.purchasing import entry
     else:
         from pearnly_erp_portal.sales import entry
+    if doc.get("amends"):
+        # 修改采购单：网页「修改」同一个调用（作废原单、开新单；原单排队中的写账件一并撤掉）
+        return entry.post(payload, request_id="cc-intake:" + doc.name, amended_from=doc.amends, finalize=finish,
+                          allow_duplicate=True)
     return entry.post(payload, request_id="cc-intake:" + doc.name, finalize=finish, allow_duplicate=True)
+
+
+# ── CC 里手工新建、修改（单据卡，评估 2026-11-30-cc-erp-parity-docs P3）────────────────────────────
+#
+# 不经识别：建一条没有文件的待提交记录（来源 cc），交采购 / 销售引导先在复核卡上填票面（`assistant.guide.documents` 的 ``at=fill``），
+# 再出判定卡（每行物料、付款、仓库，同识别票），确定 = 上面同一个 :func:`submit_chat`。
+
+
+def _blank_record(company, direction, session_id, result, **values):
+    guard.require(DIRECTION_CAPABILITY[direction])
+    user = frappe.session.user
+    return frappe.get_doc({
+        "doctype": DOCTYPE, "status": READY, "direction": direction, "owner": user, "sent_by": user, "source": SOURCE_CC,
+        "session_id": str(session_id or "")[:140], "request_key": "cc-blank:" + frappe.generate_hash(length=20),
+        "language": getattr(frappe.local, "lang", None) or channel_language(), "received_at": now(), "company": company,
+        "party": line_flow.FROM_DOCUMENT, "result": json.dumps(result, ensure_ascii=False, default=str), **values,
+    }).insert(ignore_permissions=True)
+
+
+def receive_blank(*, company, direction, session_id="") -> dict:
+    """手工新建：一张空白票（单据日期今天、销售单号先显示将分配的号，同网页新建表单），每行选择从空开始（复核卡加行时对齐，
+    `line_items.relined`）。付款同网页新建默认「已付、现金」，判定卡上再定。"""
+    if direction not in DIRECTION_CAPABILITY:
+        frappe.throw(_("Choose a type first"))
+    from pearnly_erp_portal.masters import company as companies
+
+    company = companies.document_company(company)
+    result = {"doc_no": "", "doc_date": nowdate(), "lines": []}
+    if direction == "sales":
+        from pearnly_erp_portal.numbering import service as numbering
+
+        # 销售单号提交时才分配（`build_payload` 不带票面单号）：复核卡上显示将分配的那个号（同网页新建表单），不占号
+        result["doc_no"] = numbering.preview("sales", on=result["doc_date"])
+    doc = _blank_record(company, direction, session_id, result, is_paid=1, payment_method="cash",
+                        line_choices=json.dumps({"lines": [], "warehouse": None}))
+    return {"name": doc.name, "status": READY}
+
+
+def receive_amend(*, name, session_id="") -> dict:
+    """修改采购单：一条记着原单的待提交记录（``amends``），票面从原单来（`purchasing.amendment.face`），原单每行已定的物料 /
+    只记账、付款、仓库照原单记成已定（判定卡不再问）。能不能改由调用方按 CC 作废同一判据先核（`express.guide_pending.amendable`）。"""
+    from pearnly_erp_portal.purchasing import amendment
+
+    base = amendment.form_payload(name)   # 网页单据页同一个读法与权限
+    lines = [{"item_type": row.get("item_type") or "goods", "product": row.get("product"), "decided": True, "new": False}
+             for row in base.get("lines") or ()]
+    # 仓库：单头的默认仓（原单提交时存的就是第一条入库行的仓），没有再取行上的；判定卡不再问（加的入库行也落这个仓）
+    place = base.get("warehouse") or next((row.get("warehouse") for row in base.get("lines") or () if row.get("warehouse")), None)
+    doc = _blank_record(base.get("company") or "", "purchase", session_id, amendment.face(base), amends=name,
+                        is_paid=int(bool(base.get("is_paid"))), payment_method=base.get("payment_method") or "cash",
+                        line_choices=json.dumps({"lines": lines, "warehouse": place, "payment_decided": True}))
+    return {"name": doc.name, "status": READY}
 
 
 # ── 清理 ────────────────────────────────────────────────────────────────────

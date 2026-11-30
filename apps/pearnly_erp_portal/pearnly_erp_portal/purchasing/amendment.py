@@ -1,0 +1,112 @@
+"""采购单「修改」（作废重开）在 CC 里办（评估 docs/work/2026-11-30-cc-erp-parity-docs.md P3，主会话 11-30）。
+
+照网页「修改」：网页用原单开表单（`purchase.js` 的 ``amend`` 路由：表单值 = 原单各字段，单号取新号，附件只带人另加的，原单的凭据由
+服务端 `files.copy_evidence` 带过去），提交 = 同一个 `entry.post(amended_from=原单)`。CC 里不另起一份表单：
+
+- :func:`form_payload`：原单的网页表单等价载荷（`entry.post` 读的单头键 + 每行 `entry.LINE_FIELDS`）。原单行上的物料、分类、预扣税、
+  仓库、折扣、单位原样带上，不按票面重建、不重问判定卡里原单已定的题。
+- :func:`face`：复核卡上给人改的那几格（同识别票面：单号、对方、税号、分店、日期，明细的说明 / 数量 / 单价），明细每行记着它来自
+  原单第几行（``src``）。
+- :func:`payload`：:func:`form_payload` 只覆盖复核卡上改过的格；删掉的行不带，加的行按卡上那行的选择（物料 / 只记账 / 新建、仓库）
+  补上，同识别票（`integrations.intake._chosen_lines`）。
+
+只对还没写进账本的已提交单开放（同 CC 作废，判据在 `express.guide_pending.amendable`）。
+"""
+from __future__ import annotations
+
+from decimal import Decimal, InvalidOperation
+
+# 原单 → 网页表单交给 `entry.post` 的单头键（`entry.post` / `_post` 读的，附件与明细另算）
+HEAD_KEYS = ("amount_override", "auto_create_product", "company", "currency", "discount_total", "doc_date", "doc_kind", "doc_no",
+             "due_date", "external_ref", "fx_rate", "has_vat", "image_sha256", "is_paid", "notes", "ocr_review", "override_subtotal",
+             "override_discount", "override_vat", "override_grand", "payment_method", "price_mode", "printed_total", "requester",
+             "requester_user", "rounding", "source", "supplier", "supplier_address", "supplier_branch_name", "supplier_branch_no",
+             "supplier_branch_type", "supplier_name", "supplier_tax_id", "update_stock", "warehouse")
+# 复核卡的票面格 ↔ 采购单字段（同 `express.guide_documents.FACE_KEYS["purchase"]`）
+FACE = {"doc_no": "doc_no", "party_name": "supplier_name", "party_tax": "supplier_tax_id", "party_branch": "supplier_branch_no",
+        "date": "doc_date"}
+PARTY_KEYS = ("supplier_name", "supplier_tax_id", "supplier_branch_no")
+LINE_COLUMNS = ("description", "qty", "unit_price")
+SRC = "src"          # 明细这一行来自原单第几行（加的行没有）
+HEAD_OFFICE = "00000"
+
+
+def _text(value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return str(value).strip()
+
+
+def _same(before, after) -> bool:
+    """两个值算不算一样：数按数比（``2`` = ``2.0`` = ``2.00``），其余按去掉两头空白的字比；日期只比前 10 位。"""
+    left, right = _text(before), _text(after)
+    try:
+        return Decimal(left.replace(",", "")) == Decimal(right.replace(",", ""))
+    except (InvalidOperation, ValueError):
+        return left[:10] == right[:10] if len(left) >= 10 and left[4:5] == "-" else left == right
+
+
+def form_payload(name) -> dict:
+    """原单的网页表单等价载荷（`records.get`：网页单据页同一个读法与权限）。``attachments`` 空：原单的凭据由 `_post` 带到新单。"""
+    from pearnly_erp_portal.purchasing import entry, records
+
+    data = records.get(name)
+    payload = {key: data.get(key) for key in HEAD_KEYS if data.get(key) is not None}
+    payload["lines"] = [{key: row.get(key) for key in entry.LINE_FIELDS if row.get(key) not in (None, "")}
+                        for row in data.get("lines") or ()]
+    payload["attachments"] = []
+    return payload
+
+
+def face(payload) -> dict:
+    """复核卡的起点（收单记录的 ``result``，形状同识别结果）：原单的单头几格与每行说明 / 数量 / 单价，每行带 ``src``。"""
+    out = {key: _text(payload.get(key)) for key in FACE.values()}
+    out["doc_date"] = out["doc_date"][:10]
+    out["lines"] = [{**{column: _text(row.get(column)) for column in LINE_COLUMNS}, SRC: index}
+                    for index, row in enumerate(payload.get("lines") or ())]
+    return out
+
+
+def payload(name, result, chosen) -> dict:
+    """提交的载荷：原单网页表单等价载荷，只覆盖复核卡上改过的格。``result`` 是收单记录上改过的票面（:func:`face` 起），``chosen``
+    是每行的选择（`integrations.line_items.choices_of`；加的行要用）。改了对方（名称 / 税号 / 分店）的不再挂原来那个供应商档，
+    按改后的税号 / 名称认或新建（同新录入的票，`entry._supplier`）。"""
+    base = form_payload(name)
+    out = {key: value for key, value in base.items() if key != "lines"}
+    for key in FACE.values():
+        if not _same(base.get(key), result.get(key)):
+            out[key] = result.get(key)
+    if any(not _same(base.get(key), result.get(key)) for key in PARTY_KEYS):
+        for key in ("supplier", "supplier_address", "supplier_branch_name"):
+            out.pop(key, None)
+        branch = _text(out.get("supplier_branch_no"))
+        out["supplier_branch_type"] = "head_office" if branch == HEAD_OFFICE else "branch" if branch else "none"
+    lines, choices = [], (chosen or {}).get("lines") or []
+    originals = base.get("lines") or []
+    for index, row in enumerate(result.get("lines") or ()):
+        src = row.get(SRC)
+        if isinstance(src, int) and 0 <= src < len(originals):
+            line = dict(originals[src])
+            for column in LINE_COLUMNS:
+                if not _same(line.get(column), row.get(column)):
+                    line[column] = row.get(column)
+            lines.append(line)
+            continue
+        line = {column: row.get(column) for column in LINE_COLUMNS}
+        choice = choices[index] if index < len(choices) else None
+        if choice:
+            line["item_type"] = choice.get("item_type") or "goods"
+            if choice.get("product"):
+                line["product"] = choice["product"]
+            if choice.get("new") and not choice.get("product"):
+                line["new_item"] = 1
+            if line["item_type"] == "goods" and (chosen or {}).get("warehouse"):
+                line["warehouse"] = chosen["warehouse"]
+        lines.append(line)
+    out["lines"] = lines
+    return out
+
+
+__all__ = ["HEAD_KEYS", "SRC", "face", "form_payload", "payload"]

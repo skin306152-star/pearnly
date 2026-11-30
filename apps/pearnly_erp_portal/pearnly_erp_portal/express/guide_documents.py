@@ -227,7 +227,8 @@ def _row(doc_id, doc) -> dict:
     result = json.loads(doc.result or "{}")
     face = card.face(_fields(doc, result))
     marks = card.check(face)
-    editable = [*FACE_KEYS[doc.direction], *(f"lines.{index}.{column}" for index in range(len(face["lines"])) for column in LINE_KEYS)]
+    editable = [*FACE_KEYS[doc.direction], *(f"lines.{index}.{column}" for index in range(len(face["lines"])) for column in LINE_KEYS),
+                card.ADD_LINE, *(f"lines.{index}.{card.REMOVE}" for index in range(len(face["lines"])))]
     return {"doc_id": doc_id, "direction": doc.direction, "version": _version(doc), "face": face, "marks": marks["marks"],
             "cells": marks["cells"], "blocking": marks["blocking"], "editable": editable}
 
@@ -253,7 +254,8 @@ def review(ctx, doc_ids) -> dict:
 
 def edit(ctx, doc_id, field, value) -> dict:
     """就地改一格，写回收单记录的识别结果（锁住这一行、只认本人、只认还没提交的）。能改：单号、对方名、税号、分店、日期，
-    明细的说明 / 数量 / 单价；合计、税额、明细金额由网页同一算法算，改了回 ``refused: computed``。回改后的这一行。"""
+    明细的说明 / 数量 / 单价，明细加一行 / 删一行（每行的选择跟着对齐，:func:`_relined`）；合计、税额、明细金额由网页同一算法算，
+    改了回 ``refused: computed``。回改后的这一行。"""
     from pearnly_erp_portal.integrations import intake as chat_intake
 
     row = _record(ctx, doc_id)
@@ -267,9 +269,20 @@ def edit(ctx, doc_id, field, value) -> dict:
         return {"refused": COMPUTED}
     keys = FACE_KEYS[doc.direction]
     result = json.loads(doc.result or "{}")
+    op, at = card.line_op(field)
     if field in keys:
         face, _marks = card.edit(card.face(_fields(doc, result)), field, value)
         result[keys[field]] = face[field]
+    elif op:
+        # 加一行 / 删一行（手工新建的空白票、改识别结果）：明细与每行的选择一起改，判定卡的行题按新的行问
+        lines = result.setdefault("lines", [])
+        if op == "add" and len(lines) < card.LINES_MAX:
+            lines.append({"description": "", "qty": "1", "unit_price": "0"})   # 网页新明细同样默认数量 1、单价 0
+        elif op == card.REMOVE and at < len(lines):
+            del lines[at]
+        else:
+            frappe.throw(_("Invalid request"))
+        _relined(doc, result, op, at)
     else:
         head, _sep, rest = field.partition(".")
         index, _sep, column = rest.partition(".")
@@ -279,9 +292,40 @@ def edit(ctx, doc_id, field, value) -> dict:
         if column not in LINE_KEYS:
             return {"refused": COMPUTED}
         lines[int(index)][column] = card._text(value)
+        if column == "description":
+            _relined(doc, result, "named", int(index))
     doc.result = json.dumps(result, ensure_ascii=False, default=str)
     doc.save(ignore_permissions=True)
     return _row(str(doc_id), doc)
+
+
+def _relined(doc, result, op, index=-1) -> None:
+    """复核卡改了明细：这张票上存的每行选择（`integrations.line_items` 存的 ``line_choices``）跟着对齐，判定卡的行题按新的行问。
+    ``op``：``add`` 末尾加一行（还没写名称，同识别时没名称的行：不选不问）、``remove`` 删第 ``index`` 行、``named`` 第 ``index`` 行
+    写了名称（原来没选过的按识别时同一个预选补上：`line_memory.suggest`，对方按 `line_items._party`，有入库行补预填仓
+    `line_items._place`）。改版前识别的票（没存选择）不动；改完写回 ``doc.line_choices``（调用方保存）。"""
+    from pearnly_erp_portal.integrations import line_items
+    from pearnly_erp_portal.products import line_memory
+
+    value = line_items.choices_of(doc)
+    if value is None:
+        return
+    lines = value["lines"]
+    if op == "add":
+        lines.append(None)
+    elif op == card.REMOVE and 0 <= index < len(lines):
+        del lines[index]
+    elif op == "named" and 0 <= index < len(lines) and lines[index] is None:
+        rows = result.get("lines") or []
+        row = rows[index] if index < len(rows) else None
+        if isinstance(row, dict) and str(row.get("description") or "").strip():
+            tax, name = line_items._party(doc, result)
+            found = line_memory.suggest(row, company=doc.company, direction=doc.direction, party_tax=tax, party_name=name,
+                                        expense=doc.direction == "purchase" and result.get("doc_kind") == "expense")
+            lines[index] = {"item_type": found["item_type"], "product": found.get("product"), "decided": bool(found["decided"]),
+                            "new": False}
+            line_items._place(doc, value, {})
+    doc.line_choices = json.dumps(value, ensure_ascii=False)
 
 
 # ── 拒绝与撤回 ──────────────────────────────────────────────────────────────

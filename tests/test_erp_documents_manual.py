@@ -1,0 +1,212 @@
+"""CC 里手工新建采购 / 销售、修改采购单（评估 docs/work/2026-11-30-cc-erp-parity-docs.md P3，主会话 11-30）的离线检查。
+
+断言的是应有状态（不连库，Frappe 与网页函数用替身，`integrations.intake` / `line_items` / `purchasing.amendment` 用真的）：
+
+- 手工新建：一条没有文件的待提交记录（来源 cc、本人、这家公司、单据日期今天、销售先显示将分配的单号），付款同网页新建默认
+  「已付、现金」；提交时不带附件、不带识别标记（同网页手工录入），走网页同一个入账函数。
+- 修改：记录记着原单，票面从原单来（每行记着来自原单第几行），原单每行已定的物料 / 只记账、付款、仓库照原单记成已定；提交的载荷 =
+  原单网页表单等价载荷只覆盖复核卡上改过的格（行上的物料、分类、预扣税、仓库、折扣不丢），删的行不带，加的行按卡上的选择补；
+  改了对方不再挂原来的供应商档；`entry.post(amended_from=原单)`；提交那一刻原单写进了账本的不改。
+
+    python3 tests/test_erp_documents_manual.py
+"""
+import importlib.util
+import json
+import sys
+import types
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+ERP = ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal"
+STATE = {}
+
+
+class Doc(dict):
+    __getattr__ = dict.get
+
+    def __setattr__(self, key, value):
+        self[key] = value
+
+    def insert(self, ignore_permissions=False):
+        self["name"] = f"LI-{len(STATE['inserted']) + 1}"
+        STATE["inserted"].append(self)
+        return self
+
+
+def _module(name, **attrs):
+    module = sys.modules.get(name) or types.ModuleType(name)
+    module.__dict__.update(attrs)
+    sys.modules[name] = module
+    return module
+
+
+def _throw(message, exc=ValueError):
+    raise exc(message)
+
+
+frappe = _module("frappe", _=lambda text, lang=None: text, throw=_throw, PermissionError=PermissionError,
+                 DoesNotExistError=LookupError, ValidationError=ValueError, session=types.SimpleNamespace(user="u@x"),
+                 local=types.SimpleNamespace(lang="th"), generate_hash=lambda length=10: "h" * length,
+                 get_doc=lambda values, *args, **kwargs: Doc(values) if isinstance(values, dict) else STATE["records"][args[0]])
+frappe.__path__ = []
+frappe.db = types.SimpleNamespace(set_value=lambda doctype, name, values, *a, **k: STATE["set"].append((name, values)),
+                                  get_value=lambda *a, **k: None, commit=lambda: None)
+_module("frappe.utils", add_to_date=None, now=lambda: "2026-11-30 10:00:00", now_datetime=None, nowdate=lambda: "2026-11-30")
+_module("pearnly_core")
+_module("pearnly_core.line")
+_module("pearnly_core.line_binding")
+_module("pearnly_core.originals")
+_module("pearnly_core.originals.rules", UPLOAD_MAX_BYTES=1)
+for name in ("pearnly_erp_portal", "pearnly_erp_portal.integrations", "pearnly_erp_portal.products", "pearnly_erp_portal.purchasing",
+             "pearnly_erp_portal.express", "pearnly_erp_portal.masters", "pearnly_erp_portal.numbering"):
+    _module(name).__path__ = []
+_module("pearnly_erp_portal.access", guard=_module("pearnly_erp_portal.access.guard", require=lambda capability: STATE["required"].append(capability),
+                                                     has=lambda capability: True))
+_module("pearnly_erp_portal.integrations.line_cards")
+_module("pearnly_erp_portal.integrations.line_out")
+_module("pearnly_erp_portal.integrations.line_flow", MAX_CHOICES=10, FALLBACK="__fallback__", FROM_DOCUMENT="__document__",
+        FALLBACK_LABELS={}, choices=lambda user: {})
+_module("pearnly_erp_portal.products.line_rules", GOODS="goods")
+_module("pearnly_erp_portal.products.line_memory",
+        suggest=lambda row, **kw: STATE["suggested"].append((row["description"], kw["party_name"])) or
+        {"item_type": "goods", "product": "PRD-" + row["description"], "decided": False})
+_module("pearnly_erp_portal.masters.company", document_company=lambda company: company or "CO-1")
+_module("pearnly_erp_portal.numbering.service", preview=lambda direction, on=None: "SI2611-0007")
+_module("pearnly_erp_portal.inventory").__path__ = []
+_module("pearnly_erp_portal.inventory.warehouses", prefill_for=lambda direction, company, user=None: {"warehouse": "WH-1"})
+
+
+def _load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+line_items = _load("pearnly_erp_portal.integrations.line_items", ERP / "integrations/line_items.py")
+sys.modules["pearnly_erp_portal.integrations"].line_items = line_items
+ORIGINAL = {"name": "PD-8", "company": "CO-1", "doc_no": "IV8", "doc_date": "2026-11-06", "supplier": "SUP-1", "supplier_name": "Seller Q",
+            "supplier_tax_id": "9999999999994", "supplier_branch_no": "00000", "supplier_branch_type": "head_office",
+            "supplier_address": "addr", "is_paid": 1, "payment_method": "transfer", "has_vat": 1, "price_mode": "exclusive",
+            "currency": "THB", "fx_rate": 1, "source": "web", "warehouse": "WH-2", "status": "submitted", "system_no": "PO-9",
+            "lines": [{"item_type": "goods", "product": "PRD-A", "description": "Rice", "qty": 2.0, "unit": "bag", "unit_price": 50.0,
+                       "discount": 5.0, "vat_rate": 7, "wht_rate": 3, "category": "CAT-1", "warehouse": "WH-2", "idx": 1},
+                      {"item_type": "service", "description": "Freight", "qty": 1.0, "unit_price": 30.0, "vat_rate": 7,
+                       "category": "CAT-2", "idx": 2}]}
+_module("pearnly_erp_portal.purchasing.records", get=lambda name: STATE["reads"].append(name) or json.loads(json.dumps(ORIGINAL)))
+_module("pearnly_erp_portal.purchasing.entry", LINE_FIELDS=("item_type", "product", "product_ref", "description", "code", "barcode",
+                                                            "qty", "unit", "unit_price", "discount", "vat_rate", "wht_rate", "category",
+                                                            "subcategory", "warehouse", "new_item"),
+        post=lambda payload, **kw: STATE["posted"].append((payload, kw)) or {"name": "PD-NEW"})
+_module("pearnly_erp_portal.purchasing.recognition", HEADER_FIELDS=("doc_no", "doc_date", "supplier_name"),
+        tidy_numbers=lambda result: result, marks=lambda result: {"printed_total": None, "ocr_review": "{}"})
+_module("pearnly_erp_portal.express.guide_pending", amendable=lambda name: STATE["amendable"])
+amendment = _load("pearnly_erp_portal.purchasing.amendment", ERP / "purchasing/amendment.py")
+sys.modules["pearnly_erp_portal.purchasing"].amendment = amendment
+intake = _load("pearnly_erp_portal.integrations.intake", ERP / "integrations/intake.py")
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        STATE.clear()
+        STATE.update(inserted=[], required=[], suggested=[], set=[], reads=[], posted=[], amendable=True, records={})
+        intake._owned = lambda name, lock=False: STATE["records"][name]
+
+    def record(self, made):
+        doc = Doc(STATE["inserted"][-1])
+        STATE["records"][made["name"]] = doc
+        return doc
+
+
+class New(Base):
+    def test_a_blank_ticket_has_no_file_today_as_its_date_and_web_payment_defaults(self):
+        made = intake.receive_blank(company="CO-1", direction="purchase", session_id="S1")
+        doc = self.record(made)
+        self.assertEqual((doc.status, doc.source, doc.sent_by, doc.company, doc.session_id, doc.direction), ("ready", "cc", "u@x", "CO-1",
+                                                                                                         "S1", "purchase"))
+        self.assertEqual((doc.is_paid, doc.payment_method, doc.get("source_file_name")), (1, "cash", None))
+        self.assertEqual(json.loads(doc.result), {"doc_no": "", "doc_date": "2026-11-30", "lines": []})
+        self.assertEqual(STATE["required"], ["purchase.write"])
+        sales = self.record(intake.receive_blank(company="CO-1", direction="sales"))
+        self.assertEqual(json.loads(sales.result)["doc_no"], "SI2611-0007")     # 同网页新建表单显示将分配的号
+        self.assertRaises(ValueError, intake.receive_blank, company="CO-1", direction="stock")
+
+    def test_a_blank_ticket_posts_without_attachments_or_recognition_marks(self):
+        doc = self.record(intake.receive_blank(company="CO-1", direction="purchase"))
+        doc.result = json.dumps({"doc_no": "IV1", "doc_date": "2026-11-30", "supplier_name": "Shop",
+                                 "lines": [{"description": "Pen", "qty": "2", "unit_price": "10"}]})
+        doc.line_choices = json.dumps({"lines": [{"item_type": "service", "decided": True}], "warehouse": None})
+        intake.submit_chat(doc.name)
+        payload, kw = STATE["posted"][-1]
+        self.assertEqual((payload["attachments"], payload["source"], kw.get("amended_from")), ([], "cc", None))
+        self.assertNotIn("ocr_review", payload)
+        self.assertEqual(payload["lines"][0]["item_type"], "service")
+
+
+class Amend(Base):
+    def made(self):
+        return self.record(intake.receive_amend(name="PD-8", session_id="S1"))
+
+    def test_the_amend_record_starts_from_the_original_with_its_choices_decided(self):
+        doc = self.made()
+        self.assertEqual((doc.amends, doc.direction, doc.company, doc.is_paid, doc.payment_method), ("PD-8", "purchase", "CO-1", 1,
+                                                                                                     "transfer"))
+        face = json.loads(doc.result)
+        self.assertEqual((face["doc_no"], face["supplier_name"], face["doc_date"]), ("IV8", "Seller Q", "2026-11-06"))
+        self.assertEqual([(line["description"], line["qty"], line["src"]) for line in face["lines"]], [("Rice", "2", 0), ("Freight", "1", 1)])
+        chosen = json.loads(doc.line_choices)
+        self.assertEqual((chosen["payment_decided"], chosen["warehouse"]), (True, "WH-2"))
+        self.assertTrue(all(line["decided"] for line in chosen["lines"]))
+
+    def test_nothing_changed_posts_the_original_form_payload_with_amended_from(self):
+        doc = self.made()
+        intake.submit_chat(doc.name)
+        payload, kw = STATE["posted"][-1]
+        self.assertEqual((kw["amended_from"], kw["request_id"], kw["allow_duplicate"]), ("PD-8", f"cc-intake:{doc.name}", True))
+        base = amendment.form_payload("PD-8")
+        self.assertEqual(payload, {**base, "company": "CO-1"})
+        self.assertEqual((payload["source"], payload["supplier"], payload["payment_method"]), ("web", "SUP-1", "transfer"))   # 来源沿用原单
+        self.assertEqual(payload["lines"][0], {"item_type": "goods", "product": "PRD-A", "description": "Rice", "qty": 2.0, "unit": "bag",
+                                               "unit_price": 50.0, "discount": 5.0, "vat_rate": 7, "wht_rate": 3, "category": "CAT-1",
+                                               "warehouse": "WH-2"})
+
+    def test_only_cells_changed_on_the_card_are_overridden(self):
+        doc = self.made()
+        face = json.loads(doc.result)
+        face["doc_no"] = "IV8-A"
+        face["lines"][0]["qty"] = "3.00"
+        face["lines"][1]["unit_price"] = "30"                 # 同值不同写法：不算改
+        del face["lines"][1]
+        face["lines"].append({"description": "Bag", "qty": "1", "unit_price": "4"})
+        doc.result = json.dumps(face)
+        doc.line_choices = json.dumps({**json.loads(doc.line_choices),
+                                       "lines": [json.loads(doc.line_choices)["lines"][0], {"item_type": "goods", "new": True, "decided": True}]})
+        intake.submit_chat(doc.name)
+        payload, _kw = STATE["posted"][-1]
+        self.assertEqual((payload["doc_no"], payload["supplier"], payload["doc_date"]), ("IV8-A", "SUP-1", "2026-11-06"))
+        rice, bag = payload["lines"]
+        self.assertEqual((rice["qty"], rice["unit_price"], rice["product"], rice["category"], rice["wht_rate"], rice["warehouse"]),
+                         ("3.00", 50.0, "PRD-A", "CAT-1", 3, "WH-2"))          # 物料、分类、预扣税、仓库没丢
+        self.assertEqual(bag, {"description": "Bag", "qty": "1", "unit_price": "4", "item_type": "goods", "new_item": 1, "warehouse": "WH-2"})
+
+    def test_changing_the_party_no_longer_keeps_the_old_supplier(self):
+        doc = self.made()
+        face = json.loads(doc.result)
+        face.update(supplier_name="Seller R", supplier_tax_id="9999999999995", supplier_branch_no="00002")
+        doc.result = json.dumps(face)
+        payload = intake.build_payload(doc)
+        self.assertNotIn("supplier", payload)
+        self.assertEqual((payload["supplier_name"], payload["supplier_tax_id"], payload["supplier_branch_type"]),
+                         ("Seller R", "9999999999995", "branch"))
+
+    def test_an_original_written_to_the_ledger_meanwhile_is_not_amended(self):
+        doc = self.made()
+        STATE["amendable"] = False
+        self.assertRaises(ValueError, intake.submit_chat, doc.name)
+        self.assertEqual(STATE["posted"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

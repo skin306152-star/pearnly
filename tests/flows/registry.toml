@@ -4097,3 +4097,54 @@ covers = [
   "frontend/assistant/src/lib/managed-agents/session-controller.ts",
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py",
 ]
+
+[[flow]]
+id = "erp.cc.guide.documents-new"
+title = "ERP 版 CC「单据」引导（直写）真页面手工新建采购：新建 → 采购 → 交给采购引导 → 复核卡填空白票（加一行、加了又删一行）→ 确定 → 判定卡 → 写入；收单记录没有文件、提交成采购单（来源 cc），网页列表里已提交、行一致、网页作废得了"
+module = "scripts/flows/erp_cc_guide_documents_new.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/cc_guide_pending.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_pending.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/intake.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/run.py",
+  "apps/pearnly_core/pearnly_core/write_precheck/review.py",
+  "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+]
+
+[[flow]]
+id = "erp.cc.guide.documents-amend"
+title = "ERP 版 CC「单据」引导（直写）真页面修改采购单：修改 → 采购 → 选已提交、还没写进账本的单 → 交给采购引导 → 复核卡改单号与数量 → 确定 → 判定卡不再问原单已定的 → 写入；原单已作废、新单修改自原单，行上物料 / 分类 / 预扣税 / 仓库不丢"
+module = "scripts/flows/erp_cc_guide_documents_amend.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_pending.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/intake.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/amendment.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+]
+
+[[flow]]
+id = "cowork.cc.guide.review-lines"
+title = "Cowork 版 CC 采购引导（直写）复核卡加一行 / 删一行：加一行填好、再加一行删掉 → 立即录入；单据主页明细是留下的那一行，运行 done、推向本对话账套"
+module = "scripts/flows/cowork_cc_guide_review_lines.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guide_documents.py",
+  "apps/pearnly_core/pearnly_core/write_precheck/review.py",
+  "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+]

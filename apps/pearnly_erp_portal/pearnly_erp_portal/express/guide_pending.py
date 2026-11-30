@@ -77,9 +77,13 @@ def _pending_confirm(ctx, values, draft, consent) -> dict:
 # 操作：处理（交采购 / 销售引导，从判定卡接着走）、导出（网页导出同一个工作簿函数，这家公司这个月这个方向整张列表，文件放进对话）、
 # 删除（允许卡；网页同一个删草稿函数，已提交的跳过、结果卡说跳过几张与原因）。ERP 改票面进 CC 是第二批（主会话 11-24），本批没有。
 
-HANDLE, EXPORT, DELETE, VOID, PRINT = "handle", "export", "delete", "void", "print"
-ACTIONS = ((HANDLE, "guide.option.pending.handle"), (EXPORT, "trade.export.action"), (DELETE, "Delete"), (VOID, "trade.void"),
-           (PRINT, "Print"))
+HANDLE, EXPORT, DELETE, VOID, PRINT, NEW, AMEND = "handle", "export", "delete", "void", "print", "new", "amend"
+ACTIONS = ((HANDLE, "guide.option.pending.handle"), (NEW, "New"), (AMEND, "Amend"), (EXPORT, "trade.export.action"), (DELETE, "Delete"),
+           (VOID, "trade.void"), (PRINT, "Print"))
+# 新建、修改（评估 2026-11-30-cc-erp-parity-docs P3，主会话 11-30）：都交采购 / 销售引导先在复核卡上填票面（``at=fill``），再出判定卡、
+# 复核、写入（网页同一个 `intake.submit_chat` → `entry.post`）。新建 = 一张没有文件的空白票（`intake.receive_blank`）；修改只有采购
+# （网页销售没有「修改」），照网页「修改」= 原单的网页表单等价载荷只覆盖复核卡改过的格、`post(amended_from)`（`intake.receive_amend`），
+# 只对还没写进账本的单开放（同作废一个判据：:func:`amendable`）。
 # 作废、打印（评估 docs/work/2026-11-30-cc-erp-parity-docs.md P2；主会话 11-30 定：CC 里作废只给还没写进账本的单）。
 # 作废：只列已提交、账本状态是空（没接账本）或「录入中」的单（`express.contracts.ledger_word`，同列表「Express 状态」那一格）：
 # ERP 作废时排队中的写账件一并撤掉（网页同一个 `entry.cancel` → `express.push.void`），业务闭环；已写进 / 失败 / 结果不明的不列，
@@ -131,7 +135,8 @@ def action_options(ctx, txt="", start=0, page_length=20, codes=None):
 
 
 def direction_options(ctx, txt="", start=0, page_length=20, codes=None):
-    rows = [{"code": code, "name": _(label)} for code, label in DIRECTIONS]
+    # 修改只有采购（网页销售单没有「修改」）
+    rows = [{"code": code, "name": _(label)} for code, label in DIRECTIONS if _answer(ctx, "action") != AMEND or code == PURCHASE]
     return _only(rows, codes) if codes is not None else {"options": rows, "more": False}
 
 
@@ -207,16 +212,25 @@ def document_options(ctx, txt="", start=0, page_length=20, codes=None):
 
 
 def _fits(action, row) -> bool:
-    """这张单能不能做这个操作：作废 = 已提交、没接账本或账本状态还是「录入中」；打印 = 已提交或已作废；其余操作都列。"""
+    """这张单能不能做这个操作：作废、修改 = 已提交、没接账本或账本状态还是「录入中」；打印 = 已提交或已作废；其余操作都列。"""
     from pearnly_erp_portal.express import contracts
 
     status = str(row.get("status") or "")
+    if action == AMEND:
+        return _fits(VOID, row)   # 修改 = 作废重开：同作废一个判据（方向只有采购，`direction_options`）
     if action == VOID:
         return status == SUBMITTED and not row.get("ledger_docnum") and \
             contracts.ledger_word(row.get("ledger_state"), row.get("ledger_reason")) in ("", contracts.ENTERING)
     if action == PRINT:
         return status in (SUBMITTED, VOIDED)
     return True
+
+
+def amendable(name) -> bool:
+    """这张采购单能不能在 CC 里修改（作废重开）：同 CC 作废一个判据——已提交、还没写进账本（:func:`_fits` 作废那条），写账件也没被
+    电脑领走在写（:func:`_being_written`）。提交那一刻（`intake.submit_chat`）再核一次：这期间写进了账本的不改。"""
+    row = frappe.db.get_value("Purchase Document", name, ["status", "ledger_docnum", "ledger_state", "ledger_reason"], as_dict=True)
+    return bool(row) and _fits(VOID, row) and not _being_written(PURCHASE, name)
 
 
 def _documents(ctx) -> bool:
@@ -232,7 +246,7 @@ def draft(ctx, values) -> dict:
 
 def _chosen(ctx) -> list:
     action = _answer(ctx, "action")
-    if action in (HANDLE, VOID, PRINT):
+    if action in (HANDLE, VOID, PRINT, AMEND):
         return [_answer(ctx, "item")]
     return list(_answer(ctx, "items", [])) if action == DELETE else []
 
@@ -245,7 +259,7 @@ def review(ctx, draft) -> dict:
     chosen = _chosen(ctx)
     rows = {row["code"]: row for row in document_options(ctx, codes=chosen)["options"]} if chosen else {}
     tables = []
-    if action != EXPORT:
+    if action not in (EXPORT, NEW):
         key = "items" if action == DELETE else "item"
         tables.append({"key": key, "label_key": "guide.step.pending.items", "step": key,
                        "rows": [{"code": code, "name": rows[code]["name"], "note": rows[code].get("note") or "", "amount": ""}
@@ -345,6 +359,33 @@ def _being_written(direction, name) -> bool:
     return bool(job) and job.get("status") not in ("queued", "manual", "cancelled")
 
 
+def _fill(ctx, direction, code) -> dict:
+    """新建 / 修改：建好待提交的那条记录，交采购 / 销售引导先填票面（``at=fill``）；结果卡同「处理」（接着那次引导）。修改先按作废
+    同一判据再核那一张（这期间写进了账本 / 不再是已提交的，退回选单那一步）。"""
+    from pearnly_core.assistant.guide import run
+
+    from pearnly_erp_portal.integrations import intake as chat_intake
+
+    label = ""
+    try:
+        with _acting(ctx), _conversation(ctx):
+            if code:
+                row = _one(ctx, direction, code)
+                if not row or not amendable(row["name"]):
+                    return {"returned": {"item": {"reason": "not offered"}}}
+                label = _row(direction, row)["name"]
+                made = chat_intake.receive_amend(name=row["name"], session_id=str(ctx.get("session") or ""))
+            else:
+                made = chat_intake.receive_blank(company=str(ctx.get("company") or ""), direction=direction,
+                                                 session_id=str(ctx.get("session") or ""))
+        started = run.start(str(ctx.get("session") or ""), direction, doc_ids=[f"I:{made['name']}"], at="fill")
+    except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
+        frappe.db.rollback()
+        frappe.clear_messages()
+        return {"returned": {"item" if code else "direction": {"reason": "pending_refused", "text": _(str(error))[:300]}}}
+    return {"status": "entered", "label": label or _(dict(ACTIONS)[NEW]), "next": {"run": started.get("run"), "business": direction}}
+
+
 def kind_options(ctx, txt="", start=0, page_length=20, codes=None):
     """打什么：销售 = 销售单（网页「打印」）；采购 = 收货单（入过库的才有，同网页菜单）、代收据、预扣税凭证（已提交的；预扣税有金额才有）。"""
     direction, code = _answer(ctx, "direction"), _answer(ctx, "item")
@@ -405,6 +446,8 @@ def confirm(ctx, values, draft, consent) -> dict:
         return _void(ctx, direction, str(values["item"]), str(values.get("reason") or ""))
     if action == PRINT:
         return _print(ctx, direction, str(values["item"]), str(values.get("kind") or ""))
+    if action in (NEW, AMEND):
+        return _fill(ctx, direction, str(values.get("item") or "") if action == AMEND else "")
     document = str(values["item"])
     shown = next(iter(document_options(ctx, codes=[document])["options"]), None)
     if not shown:

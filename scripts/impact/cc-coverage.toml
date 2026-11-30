@@ -49,7 +49,7 @@ erp_operator = ["done", "half:p2", "wait:cloud"]
 [[row.link]]
 cell = "cowork_direct.express_local"
 basis = "Cowork 声明 purchase（documents 源，chat + operator，三种账本，f96b4029d / d7468bc14）；直写对话里按单据引导真页面从题卡（付款方式）点到复核、「立即录入」、结果卡已交出，运行 done、同意来自页面、推向本对话账套（11-23 实验栈电脑 / 手机两格；实验栈没有识别，单据由 run.start(doc_ids) 交进来，交文件 → 识别那段不在流程里）；11-28 加交文件那段：先选业务再用输入框 + 上传只发文件，进该业务引导并交识别（cowork.cc.guide.purchase-composer，修前没卡、没运行）"
-page_flows = ["cowork.cc.guide.purchase", "cowork.cc.guide.purchase-composer"]
+page_flows = ["cowork.cc.guide.purchase", "cowork.cc.guide.purchase-composer", "cowork.cc.guide.review-lines"]
 flows = ["cowork.cc.guide", "cowork.cc.guide.held-reask", "cowork.cc.guide.reject"]  # held-reask 12-03：「待选择」的票点一下重新出题；reject 12-03：复核卡拒绝 = 这次不入账、撤回回到复核
 
 [[row.link]]
@@ -396,7 +396,7 @@ name = "单据维护：改识别结果、录不录、删除、导出复核表"
 guide = "documents"
 cowork_direct = ["done"]
 cowork_operator = ["done"]
-erp_direct = ["half:p2"]
+erp_direct = ["done"]
 erp_operator = ["half:p2"]
 
 [[row.link]]
@@ -411,12 +411,12 @@ page_flows = ["cowork.cc.guide.documents-operator"]
 
 [[row.link]]
 cell = "erp_direct"
-basis = "ERP 声明 documents（form 源，与待处理同一组函数 express/guide_pending.py；11-25）：先选操作（处理 / 导出 / 删除）与方向（采购 / 销售），清单是对话选择器选的公司与月份里这个方向的全部单据（purchasing / sales.records.rows，网页列表同一个查询与权限，在本对话公司下执行 masters.company.acting，服务端搜索翻页；销售不列收银小票）；处理交采购 / 销售的按单据引导，导出是网页导出同一个工作簿（这家这个月这个方向整张列表）放进对话，删除走允许卡、网页同一个删草稿函数（非草稿跳过，结果卡带网页原句）；离线单测 test_erp_pending_guide；真页面导出、删除（已提交的跳过）两条流程（电脑 / 手机）。差 ERP 改票面进 CC（主会话 11-24 定第二批），所以 ◐。11-30 加作废（只列已提交、还没写进账本的单，原因必填，允许卡，网页同一个 entry.cancel）与打印（网页同一个打印格式、采购代收据 / 预扣税凭证走 output.voucher，PDF 放进对话；评估 2026-11-30-cc-erp-parity-docs P2）；真页面作废、打印两条流程（电脑 / 手机）"
-flows = ["erp.cc.guide.documents", "erp.cc.guide.documents-delete", "erp.cc.guide.documents-void", "erp.cc.guide.documents-print"]
+basis = "ERP 声明 documents（form 源，与待处理同一组函数 express/guide_pending.py；11-25）：先选操作（处理 / 导出 / 删除）与方向（采购 / 销售），清单是对话选择器选的公司与月份里这个方向的全部单据（purchasing / sales.records.rows，网页列表同一个查询与权限，在本对话公司下执行 masters.company.acting，服务端搜索翻页；销售不列收银小票）；处理交采购 / 销售的按单据引导，导出是网页导出同一个工作簿（这家这个月这个方向整张列表）放进对话，删除走允许卡、网页同一个删草稿函数（非草稿跳过，结果卡带网页原句）；离线单测 test_erp_pending_guide；真页面导出、删除（已提交的跳过）两条流程（电脑 / 手机）。差 ERP 改票面进 CC（主会话 11-24 定第二批），所以 ◐。11-30 加作废（只列已提交、还没写进账本的单，原因必填，允许卡，网页同一个 entry.cancel）与打印（网页同一个打印格式、采购代收据 / 预扣税凭证走 output.voucher，PDF 放进对话；评估 2026-11-30-cc-erp-parity-docs P2）；真页面作废、打印两条流程（电脑 / 手机）。11-30 P3 加新建（空白票交采购 / 销售引导，先在复核卡上填票面、加行 / 删行，确定后判定卡、复核、写入，网页同一个 intake.submit_chat → entry.post）与修改（只采购、只列同作废判据的单；原单网页表单等价载荷只覆盖复核卡改过的格，post(amended_from)），改票面补齐，所以 ✓；真页面新建、修改两条流程（电脑 / 手机）"
+page_flows = ["erp.cc.guide.documents", "erp.cc.guide.documents-delete", "erp.cc.guide.documents-void", "erp.cc.guide.documents-print", "erp.cc.guide.documents-new", "erp.cc.guide.documents-amend"]
 
 [[row.link]]
 cell = "erp_operator"
-basis = "同直写那格的声明（modes 含 operator，清单本来就是对话月份）；差改票面，同直写那格 ◐"
+basis = "同直写那格的声明（modes 含 operator，清单本来就是对话月份）；11-30 P3 新建、修改同一组函数也开在代录（交给采购 / 销售引导后确定交代录，代录开录同一个 submit_chat），但没有跑代录对话里的新建、修改流程，所以仍 ◐"
 
 [[row]]
 id = "company_info"

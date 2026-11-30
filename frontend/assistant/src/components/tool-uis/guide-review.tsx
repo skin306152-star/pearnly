@@ -2,11 +2,12 @@
 //   表单（收款这类，review(ctx, draft)）：lines 一行一项（标签左、值右），tables 一组一张（名字 + 金额），合计；带 step 的行可点「编辑」回那一步；
 //   单据（采购 / 销售，documents 源）：每张一块票面（单号 · 对方 · 合计 + 标记），展开是表头八格与明细，能改的格就地改（失焦提交），
 //        算出来的格只读（行上 editable 定，没带按 review.EDITABLE）；写不进账本的格（blocking）标红、这一张这次不写；
+//        先填票面（review.fill：手工新建、修改单据）时主按钮是「确定」，确定后出判定卡、再回复核写入；
 //   确定：consent=confirm 是「写入」（输入框上方那一枚已上线的词），consent=allow（N5，删除 / 结束类）是「拒绝 / 允许」，没有始终允许；
 //   结果：表单一行（状态 · 单号 / 原因），带文件的可下载（N2），带追问的就地答（N1b）；单据每张一行（已入账带单号 / 进行中 / 已跳过 / 未完成）。
 // 卡上的字：标签与说明由服务端翻好；状态与格名沿用已上线的词。只用标准组件与令牌。
 
-import { ChevronDownIcon, ChevronRightIcon, DownloadIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, DownloadIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { type FC, type ReactNode, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -289,7 +290,18 @@ const DocBlock: FC<{ row: DocRow; open: boolean; disabled: boolean; onCommit: (d
           {/* 明细一行一块：说明占整行，下面数量 / 单价 / 金额三格等宽一排，每格上面写自己的列名（验收 D5：列名与格子不同列） */}
           {face.lines.map((_line, index) => (
             <div key={index} data-line={index} className="flex min-w-0 flex-col gap-(--cc-space-6)" data-slot="cc-guide-line">
-              <Cell row={row} field={`lines.${index}.description`} label={LINE_LABEL.description()} disabled={disabled} onCommit={commit} />
+              <div className="flex min-w-0 items-center gap-(--cc-space-6)">
+                <div className="min-w-0 flex-1">
+                  <Cell row={row} field={`lines.${index}.description`} label={LINE_LABEL.description()} disabled={disabled} onCommit={commit} />
+                </div>
+                {/* 删这一行（产品给了 lines.<行>.remove 才有；手工新建的空白票、改识别结果） */}
+                {canEdit(row, `lines.${index}.remove`) ? (
+                  <Button type="button" variant="ghost" size="icon-sm" data-slot="cc-guide-line-remove" aria-label={t("delete")}
+                    disabled={disabled} onClick={() => commit(`lines.${index}.remove`, "")}>
+                    <Trash2Icon />
+                  </Button>
+                ) : null}
+              </div>
               <div className="grid grid-cols-3 gap-(--cc-space-8)">
                 {(["qty", "unit_price", "amount"] as const).map((column) => (
                   <label key={column} className="flex min-w-0 flex-col gap-(--cc-space-4)">
@@ -300,6 +312,13 @@ const DocBlock: FC<{ row: DocRow; open: boolean; disabled: boolean; onCommit: (d
               </div>
             </div>
           ))}
+          {/* 明细末尾加一行（产品给了 lines.add 才有） */}
+          {canEdit(row, "lines.add") ? (
+            <Button type="button" variant="secondary" size="sm" className="self-start" data-slot="cc-guide-line-add" disabled={disabled}
+              onClick={() => commit("lines.add", "")}>
+              <PlusIcon />{co.add}
+            </Button>
+          ) : null}
         </ItemGroup>
       </CollapsibleContent>
     </Collapsible>
@@ -311,7 +330,7 @@ const DocReview: FC<Props & { review: GuideDocReview; head?: ReactNode }> = (pro
   const edit = (docId: string, field: string, value: string) => act(() => editGuide(view.run, docId, field, value, view.version));
   return (
     <CardFrame title={view.consent_title || operatorTitle(view) || businessName(view.business)} slot="cc-guide-run" attrs={runAttrs(view)}
-      buttons={decideButtons(props, review.ready, review.seen)} failure={refusedText(view) || props.failure} busy={busy}>
+      buttons={decideButtons(props, review.ready, review.seen, review.fill ? t("confirm") : undefined)} failure={refusedText(view) || props.failure} busy={busy}>
       {head}
       <div data-slot="cc-guide-review" data-source="documents" className="cc-op-before-body">
         {review.rows.map((row) => (

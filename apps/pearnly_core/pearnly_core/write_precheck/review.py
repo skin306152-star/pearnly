@@ -8,7 +8,9 @@
 - 校验（:func:`check`）：税号 13 位校验位、分店 5 位；未税 + 税额 = 合计（到 0.01）；税额 ≈ 未税 × 7%（差 1 泰铢内算平）；明细
   金额 = 数量 × 单价、明细合计 = 未税；日期是真日期（佛历年换公历）。校验不过只标格子、保留人填的值，**不拦开始**（Express
   不拦的我们不拦），唯一例外是写不进 Express 的（``blocking``：单号空、日期不是日期、金额不是数字），那一张这次不写。
-- 就地改一格（:func:`edit`）：只收 :data:`EDITABLE` 里的格，佛历日期换公历，改完重算标记（改对了标记消失）。
+- 就地改一格（:func:`edit`）：只收 :data:`EDITABLE` 里的格，佛历日期换公历，改完重算标记（改对了标记消失）；明细另有两个操作
+  :data:`ADD_LINE`（末尾加一行空行）与 ``lines.<行>.remove``（:data:`REMOVE`，删那一行），产品在行的 ``editable`` 里给了才显示
+  （手工新建的空白票、Cowork 改识别结果；评估 2026-11-30-cc-erp-parity-docs P3）。
 - 确认（:func:`still_confirmed`）：只写确认过、确认后没再改过的票（按票面版本比）。
 
 纯函数：只依赖标准库与 `tax_documents.amounts`（同样是纯函数）。
@@ -33,6 +35,8 @@ VAT_TOLERANCE = Decimal("1")  # 税额与 7% 差 1 泰铢内算平（同 Cowork 
 BUDDHIST_OFFSET = 543
 TEXT_MAX = 200
 LINES_MAX = 200
+ADD_LINE = "lines.add"          # 明细末尾加一行空行
+REMOVE = "remove"               # ``lines.<行>.remove``：删那一行
 
 
 class ReviewError(ValueError):
@@ -129,11 +133,32 @@ def check(row: Mapping[str, Any]) -> Dict[str, Any]:
     return {"marks": marks, "cells": cells, "blocking": blocking}
 
 
+def line_op(field: Any) -> Tuple[str, int]:
+    """明细的加行 / 删行操作：``("add", -1)``、``("remove", 行号)``；别的格回 ``("", -1)``。"""
+    text = str(field or "")
+    if text == ADD_LINE:
+        return "add", -1
+    head, _sep, rest = text.partition(".")
+    index, _sep, column = rest.partition(".")
+    if head == "lines" and column == REMOVE and index.isdigit():
+        return REMOVE, int(index)
+    return "", -1
+
+
 def edit(row: Mapping[str, Any], field: str, value: Any) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """就地改一格：``field`` 是 :data:`EDITABLE` 里的格或 ``lines.<行>.<列>``。回 (改后的票面, 改后的标记)。
-    值原样保留（校验不过也存，只标格子）；日期能认就换成公历写法。"""
+    """就地改一格：``field`` 是 :data:`EDITABLE` 里的格、``lines.<行>.<列>``，或明细的 :data:`ADD_LINE` / ``lines.<行>.remove``
+    （``value`` 不用）。回 (改后的票面, 改后的标记)。值原样保留（校验不过也存，只标格子）；日期能认就换成公历写法。"""
     out = face(row)
-    if field in EDITABLE:
+    op, at = line_op(field)
+    if op == "add":
+        if len(out["lines"]) >= LINES_MAX:
+            raise ReviewError("too many lines")
+        out["lines"].append({key: "" for key in LINE_FIELDS})
+    elif op == REMOVE:
+        if at >= len(out["lines"]):
+            raise ReviewError(f"not editable: {field!r}")
+        del out["lines"][at]
+    elif field in EDITABLE:
         text = _text(value)
         if field == "date":
             parsed = day(text)
@@ -156,5 +181,5 @@ def still_confirmed(confirmed_version, current_version) -> bool:
 # 给模型的说法（不经 _()）：写不进 Express 的那几格
 BLOCKING_NOTE = "blocking cells cannot go into Express (no number, not a date, not a number): that document is not written this time"
 
-__all__ = ["AMOUNT", "BLOCKING_NOTE", "DATE", "DUPLICATE", "EDITABLE", "FIELDS", "LINE_FIELDS", "MARKS", "NUMBER", "ReviewError",
-           "TAX_ID", "amount", "check", "day", "edit", "face", "still_confirmed"]
+__all__ = ["ADD_LINE", "AMOUNT", "BLOCKING_NOTE", "DATE", "DUPLICATE", "EDITABLE", "FIELDS", "LINE_FIELDS", "MARKS", "NUMBER", "REMOVE",
+           "ReviewError", "TAX_ID", "amount", "check", "day", "edit", "face", "line_op", "still_confirmed"]

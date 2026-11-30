@@ -192,6 +192,21 @@ class Walk(Base):
         self.assertEqual(CALLS["update"][-1][1]["items"][0]["posting_kind"], "stock")  # 别的列不动
         self.assertRaises(Exception, G.edit, CTX, "H1", "notes", "x")  # 契约之外的格
 
+    def test_lines_can_be_added_and_removed_on_the_recognized_result(self):
+        """P3 共用复核卡加行 / 删行：Cowork 改识别结果同样能用，写回单据主页、记一条改动。"""
+        [row] = G.review(CTX, ["H1"])["rows"]
+        self.assertIn("lines.add", row["editable"])
+        self.assertIn("lines.0.remove", row["editable"])
+        found = G.edit(CTX, "H1", "lines.add", "")
+        self.assertEqual(CALLS["update"][-1][1]["items"][-1], {"name": "", "qty": "", "price": "", "subtotal": ""})
+        self.assertEqual(len(found["face"]["lines"]), 2)
+        self.assertTrue(CALLS["record"][-1][1]["items_changed"])
+        G.edit(CTX, "H1", "lines.1.description", "Pen")
+        found = G.edit(CTX, "H1", "lines.0.remove", "")
+        self.assertEqual([item["name"] for item in CALLS["update"][-1][1]["items"]], ["Pen"])
+        self.assertEqual([line["description"] for line in found["face"]["lines"]], ["Pen"])
+        self.assertRaises(Exception, G.edit, CTX, "H1", "lines.4.remove", "")
+
     def test_a_document_changed_meanwhile_is_not_overwritten(self):
         original = storage.update_pages
         storage.update_pages = lambda name, pages, version: original(name, pages, "1")

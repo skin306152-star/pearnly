@@ -44,7 +44,7 @@ GUIDES = [
          {"key": "direction", "input": "choice", "rule": "always", "after": ["action"],
           "options": "pearnly_erp_portal.express.guide_pending.direction_options"},
          {"key": "item", "input": "choice", "rule": "always", "search": True, "after": ["direction"],
-          "when": {"key": "action", "in": ["handle", "void", "print"]},
+          "when": {"key": "action", "in": ["handle", "void", "print", "amend"]},
           "options": "pearnly_erp_portal.express.guide_pending.document_options"},
          {"key": "items", "input": "multi", "rule": "always", "search": True, "after": ["direction"],
           "when": {"key": "action", "in": ["delete"]}, "options": "pearnly_erp_portal.express.guide_pending.document_options"},

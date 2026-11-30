@@ -174,7 +174,8 @@ def _row(doc_id, doc, business: str = "", anchors=None) -> dict:
     direction = _direction(doc, fields, business, anchors)
     face = card.face(_face(fields, direction))
     marks = card.check(face)
-    editable = [*card.EDITABLE, *(f"lines.{index}.{column}" for index in range(len(face["lines"])) for column in card.LINE_FIELDS)]
+    editable = [*card.EDITABLE, *(f"lines.{index}.{column}" for index in range(len(face["lines"])) for column in card.LINE_FIELDS),
+                card.ADD_LINE, *(f"lines.{index}.{card.REMOVE}" for index in range(len(face["lines"])))]
     return {"doc_id": doc_id, "direction": direction, "version": str(doc.get("record_version") or ""), "face": face,
             "marks": marks["marks"], "cells": marks["cells"], "blocking": marks["blocking"], "editable": sorted(editable)}
 
@@ -192,7 +193,7 @@ def review(ctx, doc_ids) -> dict:
 
 
 def edit(ctx, doc_id, field, value) -> dict:
-    """就地改一格，写回单据主页（版本号对上才存，别人刚改过不覆盖），记一条改动。回改后的这一行。"""
+    """就地改一格（含明细加一行 / 删一行），写回单据主页（版本号对上才存，别人刚改过不覆盖），记一条改动。回改后的这一行。"""
     from pearnly_cowork.assistant import document_checks
     from pearnly_cowork.history import storage
 
@@ -218,7 +219,17 @@ def edit(ctx, doc_id, field, value) -> dict:
         fields[target] = face[field]
         keys.append(target)
     items_changed = False
-    if field.startswith("lines."):
+    op, at = card.line_op(field)
+    if op:
+        # 加一行（空行）/ 删一行：明细跟着改，记进改动记录（同改明细的格）
+        items = [dict(row) for row in before.get("items") or ()]
+        if op == "add":
+            items.append({key: "" for key in LINE_FIELDS.values()})
+        else:
+            del items[at]
+        fields["items"] = items
+        items_changed = True
+    elif field.startswith("lines."):
         _head, index_text, column = field.split(".")
         items = [dict(row) for row in before.get("items") or ()]
         items[int(index_text)][LINE_FIELDS[column]] = face["lines"][int(index_text)][column]

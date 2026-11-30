@@ -88,6 +88,30 @@ class EditTests(unittest.TestCase):
                 review.edit(review.face(ROW), field, "1")
 
 
+class LineTests(unittest.TestCase):
+    """明细加一行 / 删一行（P3 手工新建的空白票、Cowork 改识别结果）：同改一格，回新票面与新标记。"""
+
+    def test_add_appends_an_empty_line_and_remove_drops_that_line(self):
+        added, _marks = review.edit(review.face(ROW), review.ADD_LINE, "")
+        self.assertEqual(len(added["lines"]), len(ROW["lines"]) + 1)
+        self.assertEqual(added["lines"][-1], {key: "" for key in review.LINE_FIELDS})
+        filled = added
+        for column, value in (("description", "Pen"), ("qty", "1"), ("unit_price", "10"), ("amount", "10")):
+            filled, marks = review.edit(filled, f"lines.1.{column}", value)
+        self.assertEqual(marks["cells"], {"subtotal": "amount"})      # 明细合计对不上未税：只标不拦
+        removed, marks = review.edit(filled, "lines.1.remove", "")
+        self.assertEqual([line["description"] for line in removed["lines"]], ["น้ำแข็งหลอด"])
+        self.assertEqual(marks["cells"], {})
+        self.assertEqual(review.line_op("lines.add"), ("add", -1))
+        self.assertEqual(review.line_op("lines.2.remove"), ("remove", 2))
+        self.assertEqual(review.line_op("lines.2.qty"), ("", -1))
+
+    def test_removing_a_line_that_is_not_there_is_a_programming_error(self):
+        for field in ("lines.9.remove", "lines.x.remove"):
+            with self.assertRaises(review.ReviewError):
+                review.edit(review.face(ROW), field, "")
+
+
 class ConfirmTests(unittest.TestCase):
     def test_only_a_confirmed_ticket_not_changed_since_is_written(self):
         self.assertTrue(review.still_confirmed(3, 3))
