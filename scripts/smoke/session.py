@@ -21,6 +21,10 @@ sys.argv = [base64.b64decode(a[4:]).decode("utf-8") if a.startswith("b64:") else
 site, user = sys.argv[1], sys.argv[2]
 
 
+# 列表记忆（`pearnly:`）与选列 / 冻结（`pearnly-columns:`，`table-columns.js`，11-30）：每格都从默认开始
+MEMORY_PREFIXES = ("pearnly:", "pearnly-columns:")
+
+
 def forget_lists(user):
     """去掉这个账号个人设置里 `pearnly:` 开头的列表记忆：库里（`__UserSettings`）和缓存（原生先写缓存、浏览器再叫同步进库）都清。"""
     import json
@@ -38,9 +42,9 @@ def forget_lists(user):
             settings = json.loads(data or "{}")
         except ValueError:
             continue
-        if not isinstance(settings, dict) or not any(str(key).startswith("pearnly:") for key in settings):
+        if not isinstance(settings, dict) or not any(str(key).startswith(MEMORY_PREFIXES) for key in settings):
             continue
-        kept = {key: value for key, value in settings.items() if not str(key).startswith("pearnly:")}
+        kept = {key: value for key, value in settings.items() if not str(key).startswith(MEMORY_PREFIXES)}
         frappe.db.sql("update `__UserSettings` set data=%s where user=%s and doctype=%s", (json.dumps(kept), user, doctype))
         frappe.cache.hdel("_user_settings", f"{doctype}::{user}")
 

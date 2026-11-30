@@ -414,6 +414,8 @@
 		}
 		save_column_settings(hidden, frozen) {
 			this.chosen = {hidden, frozen};
+			// 正按某列排序又把它藏了：取消这个排序（表头上看不到箭头，就没法看出 / 取消）
+			if (this.sort_by && hidden.includes(this.sort_by)) { this.sort_by = null; this.sort_order = null; }
 			p.table_columns.save({doctype: this.doctype, scope: this.columns_scope()}, this.chosen);
 			this.use_column_settings();
 			return this.refresh();
@@ -489,7 +491,9 @@
 					+ px(row.parentElement, "paddingLeft") + px(row.parentElement, "paddingRight");
 				// 手机与电脑同一张表（11-30 用户「按网页端真实现实效果，内容区左右滑动」）：行宽随内容（原生 `fit-content`），至少一屏、
 				// 至少各列底线宽之和；放不下就在结果区里横滑（不再写死 100%：那样名称后面的列被截在左区里、表头计数压到列头上）
-				this.$result.children(".list-row-container").css({width: "fit-content", minWidth: `max(100%, ${Math.ceil(minWidth)}px)`});
+				// 电脑照旧（整行 100%、窗口窄时名称先收再换行，11-20）
+				this.$result.children(".list-row-container").css(frappe.is_mobile?.()
+					? {width: "fit-content", minWidth: `max(100%, ${Math.ceil(minWidth)}px)`} : {width: "100%", minWidth});
 			}
 			this.apply_frozen();
 			if (this.container) {

@@ -124,8 +124,14 @@ body.pearnly-product-desk .frappe-list .result-container .result {
 /* 行与表头的左区随各列撑开、不收窄（否则名称以外的列被左区的 overflow 截掉、右区压上来）；整行宽见 list.js resize_list */
 body.pearnly-product-desk .frappe-list .result .list-row .level-left,
 body.pearnly-product-desk .frappe-list .result .list-row-head .level-left.list-header-subject {
-	flex: 1 0 auto;
 	overflow: visible; /* 原生行左区带 `ellipsis`（overflow: hidden），会让冻结的格子贴不住（各格自己仍截断） */
+}
+@media (max-width: 575.98px) {
+	/* 手机上左区不收窄（电脑照旧：窗口窄时名称先收、再换行，11-20） */
+	body.pearnly-product-desk .frappe-list .result .list-row .level-left,
+	body.pearnly-product-desk .frappe-list .result .list-row-head .level-left.list-header-subject {
+		flex: 1 0 auto;
+	}
 }
 @media (max-width: 575.98px) {
 	/* 手机上名称列最多占屏宽 40%（长名称折行 / 省略），其余列才看得到、也还冻得下别的列（冻结合计上限 60%） */
