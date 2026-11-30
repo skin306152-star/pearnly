@@ -362,7 +362,7 @@ class CloudReconnect(unittest.TestCase):
 
     def test_provider_line_only_while_connected_or_not_connected(self):
         text = read(ROW)
-        self.assertIn('{status.installBlocked && !status.step && !cloud && (state === "connected" || state === "idle") && (', text)
+        self.assertIn('{link && !step && !cloud && (state === "connected" || state === "idle") && (status.installLogoff || status.installBlocked) && (', text)
 
     def test_reconnect_words_have_four_languages(self):
         text = read(I18N)
@@ -378,8 +378,19 @@ class CloudInstallLogoff(unittest.TestCase):
 
     def test_logoff_line_shows_only_while_connected_or_not_connected(self):
         text = read(ROW)
-        self.assertIn('{status.installLogoff && !status.step && !cloud && (state === "connected" || state === "idle") && (', text)
-        self.assertIn("{st.cloudStep.logoff}", text)
+        self.assertIn("{status.installLogoff ? st.cloudStep.logoff : st.cloudStep.provider}", text)
+
+    def test_cloud_states_sit_under_the_host_in_the_cloud_row(self):
+        # 11-30 用户：转圈与待处理状态放在云端这一行的副标题处，不另起一行（分不清是哪一行的状态）
+        text = read(ROW)
+        row = text.split('data-slot="cc-cloud-express-row"', 1)[1].split('data-slot="cc-cloud-express-toggle"', 1)[0]
+        head = text.split('data-slot="cc-cloud-express-host"', 1)[1].split("{!link ? (", 1)[0]
+        self.assertIn('data-slot="cc-cloud-express-step"', head)
+        self.assertIn("<Spinner />", head)
+        self.assertIn('"cc-cloud-express-logoff" : "cc-cloud-express-blocked"', head)
+        self.assertNotIn('<div className="cc-settings-row text-muted-foreground text-body" data-slot="cc-cloud-express-step">', text)
+        self.assertNotIn('<div className="cc-settings-row text-body" data-slot="cc-cloud-express-blocked">', text)
+        self.assertTrue(row is not None)
 
     def test_logoff_words_have_four_languages(self):
         text = read(I18N)
