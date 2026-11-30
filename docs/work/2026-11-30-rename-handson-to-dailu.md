@@ -53,3 +53,14 @@
   英文原文只是内部记录，不是用户可见文案，不改（改它还要发 CC 桌面版）。
 - 给模型看的工具说明里的 operator task / operator entry / operator mode（`assistant/tools.py`、`assistant/write_plan.py`、ERP `express/cc_tools.py`）：
   是给模型的内部叫法，`express_operator.tasks.thread_note` 已写明不许这样对用户说；不在用户可见处，本次不改，也不进旧称检查（`tests/test_proxy_entry_name.py` 的 PROMPT 只拦实操 / hands-on / ทำใน Express）。
+
+## 验证（2026-11-30，头 c13ff0f1b 之前的 573758393，同一份产品代码）
+
+- `python3 scripts/check-copy.py`：拦截 0；`python3 scripts/i18n-build.py --check` PASS；`tests/test_proxy_entry_name.py`（全量基线 0）、`tests/test_check_copy.py`（含 R-OPNAME）、`tests/test_cc_desktop_name.py`、`tests/test_cc_operator.py`、`tests/test_express_operator_tasks.py` 通过。
+  另核：临时加一条带「实操 / hands-on / ทำใน Express」的新词条，R-OPNAME 三种语言都拦、全量守卫也红。
+- 本地全闸门 exit=0；候选离线（线上镜像 4b5dec8b）LANE EXIT 0，118 组。
+- 本机实验栈 pearnly-dailu-lab：模式切换 / 代录开始卡 / 侧栏 / 代录采购 6 条流程 13/13（新旧数据、电脑 + 手机）；`--changed --base origin/main` 9 条 19/19。
+- 真引擎（实验栈改接真接口，用实验室自己的 dev 智能体，6QAA 密钥，不碰生产智能体）：erp-new 的 CO-00001、当月，直写、代录各一段，每段中、英各问一句「还要定什么、现在是哪种录入方式」。
+  回复里没有「实操 / hands-on / operator task / entry / mode / ทำใน Express」；直写说「直接写入 / direct write」，代录说「这个对话用的是代录方式 / CC Desktop enters the documents into Express for you」；
+  工具调用照常（直写 erp_list_documents；代录 operator_sources、operator_start、express_operator_status、erp_list_documents）。
+  限制：这家当月没有单据，CC 没有调到 pearnly_precheck（改了说明的那个工具），说明这一词的改动只是随工具声明交给了模型、没有单独被触发。
