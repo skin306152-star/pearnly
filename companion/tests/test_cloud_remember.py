@@ -330,3 +330,28 @@ def test_after_a_restart_a_link_pushed_out_last_time_still_says_so(tmp_path, vau
     bridge, made = _auto_bridge(tmp_path, {"store": _store(tmp_path)})
     assert bridge.cloud_autoconnect() is False
     assert json.loads(bridge.call("cloud_status", "{}"))["state"] == "replaced"
+
+
+def test_a_server_disconnect_during_the_install_connection_is_left_to_the_install(tmp_path, vault):
+    # 安装脚本跑完、会话随之注销可能报成服务器断开（原因不明）：不关窗、不结束安装，由安装流程回到平常连接
+    _connect(tmp_path)
+    holder = {"store": _store(tmp_path)}
+    bridge, made = _auto_bridge(tmp_path, holder)
+    bridge._later = lambda ms, fn: fn()
+    bridge.cloud_autoconnect()
+    host = made[0]
+    bridge._auto_installing = host.host
+    host.session = _Session(_halted(Outcome.REMOTE_ENDED))
+    bridge._cloud_changed(host.session.snap)
+    assert host.running is True and bridge._cloud_host is host and bridge._auto_installing == host.host
+
+
+def test_an_old_round_does_not_finish_a_new_install_of_the_same_host(tmp_path, vault):
+    _connect(tmp_path)
+    bridge, made = _auto_bridge(tmp_path, {"store": _store(tmp_path)})
+    old, new = _Host(HOST, None), _Host(HOST, None)
+    bridge._auto_installing, bridge._auto_install_host = HOST, new
+    bridge._end_auto_install(old, "stopped")
+    assert bridge._auto_installing == HOST and bridge._auto_install_host is new
+    bridge._end_auto_install(new, "stopped")
+    assert bridge._auto_installing == "" and bridge._auto_install_host is None
