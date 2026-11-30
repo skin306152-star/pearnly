@@ -74,11 +74,16 @@ def answer_questions(name: str = "判定卡"):
     return {"name": name, "js": JS + HELP +
             "await sleep(600); const asked=[]; for(let k=0;k<14;k++){ "
             # 每一题先等选项从服务端取回（物料题的选项是搜索出来的），或者已经到了复核卡
-            "await until(()=>card()?.querySelector('[data-slot=\"cc-askq-option\"]')||card()?.querySelector('[data-slot=\"cc-guide-review\"]'),160); "
+            "await until(()=>card()?.querySelector('[data-slot=\"cc-askq-option\"],[data-slot=\"cc-askq-other-option\"],[data-slot=\"cc-guide-review\"]'),160); "
             "const c=card(); const opts=[...(c?.querySelectorAll('[data-slot=\"cc-askq-option\"]')||[])]; "
-            " if(!opts.length) break; const title=c.querySelector('[data-slot=\"cc-askq-question\"]')?.innerText.trim()||''; "
-            " const hit=opts.find(o=>o.querySelector('[data-slot=\"badge\"]'))||opts[0]; asked.push({title, picked: hit.innerText.trim().split('\\n')[0]}); "
-            " if(!hit.hasAttribute('data-checked')) hit.click(); await sleep(250); "
+            "const other=c?.querySelector('[data-slot=\"cc-askq-other-option\"]'); "
+            " if(!opts.length&&!other) break; const title=c.querySelector('[data-slot=\"cc-askq-question\"]')?.innerText.trim()||''; "
+            # 大列表（物料）只有「其他」搜索框：点开、输入空白出候选，点第一条（不带搜索词时第一条是「新建」，同 erp_cc_operator_intake）
+            " if(!opts.length){ other.click(); await sleep(200); const box=c.querySelector('[data-slot=\"cc-askq-other\"] input'); "
+            "  if(box){ box.focus(); setVal(box,' '); } await until(()=>qa('[data-slot=\"cc-askq-choice\"]').length>0,80); "
+            "  const first=qa('[data-slot=\"cc-askq-choice\"]')[0]; asked.push({title, picked: first?.innerText.trim()||'', search: true}); first?.click(); await sleep(300); } "
+            " else { const hit=opts.find(o=>o.querySelector('[data-slot=\"badge\"]'))||opts[0]; asked.push({title, picked: hit.innerText.trim().split('\\n')[0]}); "
+            " if(!hit.hasAttribute('data-checked')) hit.click(); await sleep(250); } "
             " const next=c.querySelector('[data-slot=\"cc-askq-next\"]'); if(!next||next.disabled) return {asked, stuck: title}; "
             " const before=c.innerText; next.click(); await until(()=>!card()||card().innerText!==before,80); await sleep(500);} "
             "await until(()=>card()?.querySelector('[data-slot=\"cc-guide-review\"]'),160); "

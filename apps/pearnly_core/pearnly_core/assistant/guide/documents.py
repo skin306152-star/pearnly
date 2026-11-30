@@ -38,6 +38,7 @@ from pearnly_core.assistant import guided
 from pearnly_core.write_precheck import api as precheck_api
 from pearnly_core.write_precheck import contracts as card_contracts
 from pearnly_core.write_precheck import guide
+from pearnly_core.write_precheck import review as review_card
 
 FILE_KEY = "documents"          # 声明里交文件那一步的 key（documents 声明只列这一步）
 FILES, READING, ASKING, REVIEW = "files", "reading", "asking", "review"
@@ -737,11 +738,16 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
 
 @in_conversation
 def edit(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], doc_id: str, field: str, value: Any) -> Dict[str, Any]:
-    """复核卡就地改一格（锁着这一行调）：只收复核里列着的票；产品写回自己的单。回产品给的这一行或 ``{"refused": 码}``。"""
+    """复核卡就地改一格（锁着这一行调）：只收复核里列着的票；产品写回自己的单。回产品给的这一行或 ``{"refused": 码}``。
+    加一行 / 删一行（`write_precheck.review.line_op`）之后这次转成先填票面（:data:`FILL`）：新行还没填完就会判出新题（物料、入不入账），
+    不在人填到一半时跳回题卡；填完点「确定」再出判定卡（P3 11-30）。改一格照旧留在复核。"""
     now = stage(guide_decl, doc, ctx)
     if now["stage"] != REVIEW or str(doc_id) not in now["review_docs"]:
         return {"refused": "not offered"}
-    return _call(guide_decl["edit"], ctx, str(doc_id), str(field or ""), value) or {}
+    found = _call(guide_decl["edit"], ctx, str(doc_id), str(field or ""), value) or {}
+    if not found.get("refused") and review_card.line_op(field)[0]:
+        _save_state(doc, {**state(doc), "at": FILL})
+    return found
 
 
 @in_conversation
@@ -763,8 +769,8 @@ def confirm(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], consent: st
     if seen is not None and str(seen) != _fingerprint(rows, versions):
         return {"outcome": "changed"}
     if now.get("fill"):
-        # 票面填好了：不写，转成从判定接着走（出判定卡 → 复核 → 写入）；写不进账本的格还空着（单号、日期）的不放过去
-        if not rows or any(row.get("blocking") for row in rows):
+        # 票面填好了：不写，转成从判定接着走（出判定卡 → 复核 → 写入）；一张能写的都没有（单号、日期还空着）不放过去
+        if not rows or all(row.get("blocking") for row in rows):   # 写不进账本的那几张照旧在写入时留下
             return {"outcome": "refused"}
         _save_state(doc, {**state(doc), "at": ASKING})
         return {"outcome": NEXT}

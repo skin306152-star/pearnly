@@ -5,7 +5,7 @@ Cowork 改识别结果同样能用）真页面：题卡逐题点 → 复核卡�
 from __future__ import annotations
 
 import cowork_cc_guide_docs_lib as lib
-from cc_guide_review_lines_lib import edit_review
+from cc_guide_review_lines_lib import answer_questions, edit_review, press_confirm
 
 TITLE = "Cowork 版 CC 采购引导复核卡：加一行填好、再加一行删掉 → 立即录入；单据主页明细是留下的那一行，运行 done、推向本对话 T.8"
 BUSINESS = "purchase"
@@ -20,7 +20,8 @@ def steps(params, camera_code=None):
     lines = edit_review("加删行", [["add"], ["fill", "lines.0.description", "flow extra"], ["fill", "lines.0.qty", "1"],
                                    ["fill", "lines.0.unit_price", "100"], ["fill", "lines.0.amount", "100"], ["add"], ["remove", 1]],
                         shot="1-lines")
-    return [*base[:2], lines, *base[2:]]
+    # 加删行之后先填票面（引擎转成 at=fill，主按钮「确定」）：确定后新行的题（入不入账）在判定卡上问，再回复核「立即录入」
+    return [*base[:2], lines, press_confirm("加完确定"), answer_questions(), *base[2:]]
 
 
 def judge(params, results, camera_code=None):
@@ -29,7 +30,10 @@ def judge(params, results, camera_code=None):
     return [
         {"case": "复核卡能加行、能删行：加一行填好、再加一行删掉，最后一行、不挡写入", "seen": edited,
          "ok": bool(edited.get("ok")) and edited.get("lines") == 1 and bool(edited.get("enabled"))
-         and not any(d.get("blocking") for d in edited.get("docs") or [])},
+         and not any(d.get("blocking") for d in edited.get("docs") or []) and edited.get("confirm") == "确定"},
+        {"case": "加完点「确定」不写：新行的题在判定卡上问，答完回到复核", "seen": {"next": by.get("加完确定"), "asked": by.get("判定卡")},
+         "ok": not (by.get("加完确定") or {}).get("result") and bool((by.get("判定卡") or {}).get("review"))
+         and not (by.get("判定卡") or {}).get("stuck")},
         *lib.judge(params, results, camera_code),
     ]
 

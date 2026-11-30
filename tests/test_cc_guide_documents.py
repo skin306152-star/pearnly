@@ -686,6 +686,18 @@ class Fill(Base):
         self.assertEqual(found["status"], "cancelled")
         self.assertEqual((PLANS, self.confirmed, self.recorded), ([], [], []))  # 都没写、没记答
 
+    def test_adding_or_removing_a_line_in_review_goes_back_to_filling_first(self):
+        """复核卡上加行 / 删行：新行填到一半会判出新题，这次转成先填票面，填完「确定」再出判定卡；改一格照旧留在复核。"""
+        name, found = self.to_review()
+        found = run.edit(name, "I:1", "doc_no", "IV-9", found["version"])
+        self.assertEqual((found["stage"], found["review"].get("fill")), (documents.REVIEW, None))
+        found = run.edit(name, "I:1", "lines.add", "", found["version"])
+        self.assertEqual((found["stage"], found["review"].get("fill")), (documents.REVIEW, True))
+        found = run.confirm(name, found["version"], found["review"]["seen"])
+        self.assertEqual((found["outcome"], PLANS, self.confirmed), ("", [], []))
+        found = run.confirm(name, found["version"], found["review"]["seen"])   # 没有新题：回到复核，这一下才写
+        self.assertEqual(len(self.confirmed), 1)
+
     def test_the_other_hand_over_steps_do_not_change(self):
         """``at=asking`` 照旧先判定出题卡，``at=review`` 照旧不出题、没定的留下；都不带 fill。"""
         asking = run.start("S1", "purchase", doc_ids=["I:1"])
