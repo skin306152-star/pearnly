@@ -31,6 +31,10 @@ const state=()=>{const b=body(); const bl=b?b.getBoundingClientRect().left:0; co
     bar_gap: (()=>{const rs=[...(b?.querySelectorAll('.dt-row')||[])]; const last=rs.sort((x,y)=>x.getBoundingClientRect().bottom-y.getBoundingClientRect().bottom).at(-1);
       return last?Math.round(b.getBoundingClientRect().bottom-Math.min(last.getBoundingClientRect().bottom, b.getBoundingClientRect().bottom)):null;})(),
     head_bottoms: [...new Set(heads().map(c=>Math.round(c.getBoundingClientRect().bottom)))],
+    // 11-30 用户：手机上长文字折行、行跟着变高（逐行高度）：行与行不重叠、不留缝，格子里的字不被截（内容高 ≤ 行高）
+    row_gaps: (()=>{const rs=[...(b?.querySelectorAll('.dt-row')||[])].map(r=>({top:parseFloat(r.style.top)||0, h:r.getBoundingClientRect().height,
+      clipped:[...r.querySelectorAll('.dt-cell__content')].some(c=>c.scrollHeight>c.clientHeight+1)})).sort((x,y)=>x.top-y.top);
+      return {bad: rs.slice(1).filter((r,i)=>Math.abs(rs[i].top+rs[i].h-r.top)>2).length, clipped: rs.filter(r=>r.clipped).length, rows: rs.length};})(),
     page_overflow: document.scrollingElement.scrollWidth-window.innerWidth};};
 const to_end=async()=>{const b=body(); if(b){b.scrollLeft=b.scrollWidth; b.dispatchEvent(new Event('scroll'));} await new Promise(r=>setTimeout(r,500));};
 const to_start=async()=>{const b=body(); if(b){b.scrollLeft=0; b.dispatchEvent(new Event('scroll'));} await new Promise(r=>setTimeout(r,300));};
@@ -81,6 +85,9 @@ def steps(params, camera_code=None):
     return [
         {"name": "打开", "shot": True, "file": "1-open", "js": LIB + go + "return state();"},
         {"name": "滑到最右", "shot": True, "file": "2-scrolled", "js": LIB + "await wait_table(); await to_end(); return state();"},
+        # 点列头排序（第二列）：逐行高度跟着行走
+        {"name": "排序", "js": LIB + "await wait_table(); await to_start(); heads()[1]?.click(); await new Promise(r=>setTimeout(r,800)); await idle(); const s=state();"
+         "heads()[1]?.click(); await new Promise(r=>setTimeout(r,300)); heads()[1]?.click(); await new Promise(r=>setTimeout(r,500)); return s;"},
         {"name": "选择列", "shot": True, "file": "3-chosen", "js": LIB + "await wait_table(); await to_start(); const d=await open_dialog(); if(!d) return {error:'no menu item'};"
          "const all=units(d,'shown'); const name_locked=!!check(d,'shown',all[0])?.disabled;"
          "tick(d,'shown',all[1],false); await new Promise(r=>setTimeout(r,200));"
@@ -99,6 +106,7 @@ def steps(params, camera_code=None):
 def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
     opened, scrolled, chosen, back, reset = (by.get(k) or {} for k in ("打开", "滑到最右", "选择列", "回来还记得", "恢复默认"))
+    ordered = by.get("排序") or {}
     labels = opened.get("labels") or []
     scroll = scrolled.get("scroll") or {}
     name = labels[0] if labels else None
@@ -111,6 +119,9 @@ def judge(params, results, camera_code=None):
          "seen": {k: [st.get(k) for st in (opened, scrolled)] for k in ("frozen_width", "bar_gap", "head_bottoms")} | {"client": scroll.get("client")},
          "ok": all((st.get("frozen_width") or 0) <= (scroll.get("client") or 0) * 0.4 + 1 and (st.get("bar_gap") or 0) <= 24
                    and len(st.get("head_bottoms") or []) == 1 for st in (opened, scrolled))},
+        {"case": "长文字折行、行跟着变高：行与行不重叠不留缝、格子里的字不被截，点列头排序后也一样",
+         "seen": {"opened": opened.get("row_gaps"), "sorted": ordered.get("row_gaps")},
+         "ok": all((st.get("row_gaps") or {}).get("rows") and not st["row_gaps"]["bad"] and not st["row_gaps"]["clipped"] for st in (opened, ordered))},
         {"case": "默认冻结物料名称：滑到最右仍贴着表格左边", "seen": {"sticky": scrolled.get("sticky"), "name_offset": scrolled.get("name_offset")},
          "ok": scrolled.get("sticky") == [name] and scrolled.get("name_offset") is not None and abs(scrolled.get("name_offset")) <= 2},
         {"case": "选择列：名称固定显示；取消一列、冻一列 → 表格即时少那列、那列冻结", "seen": chosen,
