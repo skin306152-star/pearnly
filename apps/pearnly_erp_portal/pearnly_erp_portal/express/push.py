@@ -139,6 +139,8 @@ def queue(doctype, name):
         return
     frappe.db.set_value(doctype, name, {"ledger_state": contracts.QUEUED, "ledger_reason": "",
                                         "ledger_target": contracts.LEDGER_EXPRESS}, update_modified=False)
+    if conversation.handing_in():
+        return  # 代录交单时提交的：同一请求里紧接着按任务交代录，不排后台直写（`conversation.operator_handing_in`）
     carried = conversation.carried()  # CC 引导确定时提交的：后台按那段对话写（本对话账套、写入计划）
     frappe.enqueue("pearnly_erp_portal.express.push.send", queue="short", enqueue_after_commit=True,
                    doctype=doctype, name=name, **({"session": carried} if carried else {}))

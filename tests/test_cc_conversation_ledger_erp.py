@@ -374,6 +374,29 @@ class PlanGateTests(base.PushModule):
         self.assertIn("P:PUR-1", self.asked[-1])  # 也过写入计划的门
         self.assertEqual(conversation.session(), "")
 
+    def test_a_document_submitted_while_the_operator_hands_in_gets_no_background_direct_send(self):
+        # 11-30 云端真机（22:57）：代录交单把收单记录提交成单时，提交后那件后台直写准备抢在代录之前跑——对话外按日期选账套，
+        # 同期两本停在「选账套」推荐现用那本；同期只有一本时还会排出直写写账件，把代录挤成 already_queued。代录交单范围里只标排队、
+        # 不排后台件（紧接着按任务交代录）；范围外照旧排
+        queued = []
+        with mock.patch.object(frappe, "enqueue", lambda method, **kwargs: queued.append(kwargs), create=True), \
+                mock.patch.object(self.push, "_eligible", lambda doctype, doc: True):
+            fake.STATE.db.table("Purchase Document")["PUR-1"].update(ledger_state="")
+            with conversation.operator_handing_in():
+                self.assertTrue(conversation.handing_in())
+                self.push.queue("Purchase Document", "PUR-1")
+            self.assertFalse(conversation.handing_in())
+            self.assertEqual(queued, [])  # 没有后台直写那件：不会对话外选账套，也不会排出直写写账件
+            self.assertEqual(fake.STATE.db.table("Purchase Document")["PUR-1"]["ledger_state"], E.QUEUED)  # 照样标排队
+            fake.STATE.db.table("Purchase Document")["PUR-1"].update(ledger_state="")
+            self.push.queue("Purchase Document", "PUR-1")  # 网页 / LINE 提交：照旧排
+        self.assertEqual(len(queued), 1)
+
+    def test_the_operator_submits_the_intake_record_inside_the_hand_in_scope(self):
+        source = (base.ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py").read_text(encoding="utf-8")
+        body = source[source.index("def _submit_intake("):source.index("def _partial_docnums(")]
+        self.assertIn("with conversation.operator_handing_in():\n                chat_intake.submit_chat(row.name)", body)
+
 
 class PrintedTotalTests(base.Base):
     """B3：对话里改票面合计只改数，不当场推（推送交回计划）；网页照旧当场重新写账。"""

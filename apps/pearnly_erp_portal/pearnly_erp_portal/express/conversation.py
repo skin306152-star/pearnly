@@ -21,6 +21,10 @@ LEDGER_NEEDED = "ledger_needed"  # 同 Cowork `write_scope.LEDGER_NEEDED`
 _TASK = contextvars.ContextVar("erp_conversation_task", default="")
 # CC 引导「确定」时提交的单：提交即排直写（`push.queue`），后台那件按这段对话写（本对话账套、写入计划），不按日期另判
 _SESSION = contextvars.ContextVar("erp_conversation_session", default="")
+# 代录交单时把收单记录提交成单（`operator._submit_intake`）：同一请求里紧接着就按任务交代录（`push.send(operator=…)`，按任务会话的
+# 本对话账套准备），提交时不再排那件提交后的后台直写准备（11-30 真机：后台那件对话外按日期选账套、抢在代录之前停在「选账套」，
+# 同期只有一本时还会排出直写写账件、把代录挤成 already_queued）
+_HANDING_IN = contextvars.ContextVar("erp_operator_handing_in", default=False)
 
 
 @contextlib.contextmanager
@@ -41,6 +45,21 @@ def for_session(session_id):
         yield
     finally:
         _SESSION.reset(token)
+
+
+@contextlib.contextmanager
+def operator_handing_in():
+    """这个范围里提交的单由代录随后交单（`push.queue` 只标「排队中」、不排提交后的后台直写准备）。"""
+    token = _HANDING_IN.set(True)
+    try:
+        yield
+    finally:
+        _HANDING_IN.reset(token)
+
+
+def handing_in() -> bool:
+    """:func:`operator_handing_in` 范围里（代录交单正在提交收单记录）。"""
+    return _HANDING_IN.get()
 
 
 def carried() -> str:
@@ -88,7 +107,8 @@ def wanted(company_row, task=None):
     return None if pin is None else pin["key"]
 
 
-__all__ = ["LEDGER_NEEDED", "carried", "for_session", "for_task", "pinned", "session", "wanted"]
+__all__ = ["LEDGER_NEEDED", "carried", "for_session", "for_task", "handing_in", "operator_handing_in", "pinned", "session",
+           "wanted"]
 
 
 def guide_ledger(session_id):

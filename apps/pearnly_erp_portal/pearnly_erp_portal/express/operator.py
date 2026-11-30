@@ -935,7 +935,11 @@ def _submit_intake(company, doc_id, answers=None):
             if not settle_payment(company, row.name, record):
                 frappe.db.commit()
                 return {"doc_id": doc_id, "status": "failed", "reason": _(NO_PAYMENT_TEXT)}
-            chat_intake.submit_chat(row.name)
+            from pearnly_erp_portal.express import conversation
+
+            # 提交出的单不排提交后的后台直写准备：下面 `submit` 紧接着按任务交代录（11-30 真机：后台那件抢先、对话外按日期选账套）
+            with conversation.operator_handing_in():
+                chat_intake.submit_chat(row.name)
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
             frappe.db.rollback()
             frappe.clear_messages()
