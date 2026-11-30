@@ -416,8 +416,9 @@ def test_the_install_connection_command_logs_its_session_off():
     assert "explorer" not in script.split("function Test-FreshInstallSession", 1)[1].split("function Get-SessionProcesses", 1)[0]
     assert "$busy = @('ExpressI', 'Express', 'EXCEL', 'WINWORD')" in script
     assert "return (($Started - $oldest).TotalMinutes -le 2)" in script
-    assert "    if ($Logoff -and $script:freshSession) {\n        Write-Done $(if ($Outcome) { $Outcome } else { 'logoff' })" in script
-    assert "        Write-Done $(if ($Outcome) { $Outcome } else { 'kept' })" in script
+    assert ("    if ($Logoff -and $script:freshSession) {\n        if (-not $Outcome) { $Outcome = 'logoff' }\n"
+            "        Write-Done $Outcome") in script
+    assert "        if (-not $Outcome) { $Outcome = 'kept' }\n        Write-Done $Outcome" in script
     assert "if (-not $Logoff) {\n    # 人手动装" in script
 
 
