@@ -183,7 +183,7 @@
 				primary_action: values => void settle((async () => {
 					// 抵减单那一行填负数或正数都按扣这么多（交正数）；发票行照旧只收正数
 					const invoices = card.invoices.map((row, index) => ({docnum: row.docnum,
-						amount: row.offset ? Math.abs(amount(values[`invoice_${index}`])) : values[`invoice_${index}`] || 0}))
+						amount: row.offset ? Math.abs(amount(values[`invoice_${index}`])) : (values[`invoice_${index}`] || 0)}))
 						.filter(row => amount(row.amount) > 0);
 					const single = methods.single ? values.single_method || "" : "";
 					const chosen = (methods.single ? [

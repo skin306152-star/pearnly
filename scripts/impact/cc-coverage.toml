@@ -154,7 +154,7 @@ erp_operator = ["out:代录不做收款"]
 [[row.link]]
 cell = "erp_direct.express_local"
 basis = "ERP 声明 collection（form 源，复核 + 确定 + 结果，df314c0bc）；真页面点「收款」→ 卡上选客户、发票、现金 → 复核 →「写入」→ 结果（58c36f1b0 起，电脑 + 手机宽度）；打字说收款只开卡（1e85d12d6）真模型 6 段通过；卡片这条路还没有真机记录（11-15 / 11-16 的真机是旧打字工具）"
-page_flows = ["erp.cc.guide.collection"]
+page_flows = ["erp.cc.guide.collection", "erp.cc.guide.collection.offset"]
 flows = ["erp.cc.typed-collection", "erp.cc.guide.stop", "erp.cc.guide.reopen"]
 model = ["docs/work/2026-11-19-cc-typed-collection-opens-card.md::11-20 修后真模型"]
 scenarios = ["acc.erp.cc.collection", "acc.erp.cc.collection.nbsp", "acc.erp.collection.three", "acc.erp.collection.busy",

@@ -2069,7 +2069,7 @@ class ExpressWaiting(Base):
         desk = ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk"
         page = (desk / "collections.js").read_text(encoding="utf-8")
         self.assertIn("default: (row.offset ? -1 : 1) * amount(row.amount),", page)  # 草稿编辑弹窗：金额框负数
-        self.assertIn("amount: row.offset ? Math.abs(amount(values[`invoice_${index}`])) : values[`invoice_${index}`] || 0}))", page)
+        self.assertIn("amount: row.offset ? Math.abs(amount(values[`invoice_${index}`])) : (values[`invoice_${index}`] || 0)}))", page)
         self.assertIn('[(row.offset ? "-" : "") + money(data.available?.[row.docnum] ?? row.remaining)]', page)  # 未收
         self.assertIn("? {...row, remaining: -amount(row.remaining), amount: -amount(row.amount)} : row)", page)  # 明细
         new = (desk / "collection-new.js").read_text(encoding="utf-8")

@@ -257,3 +257,18 @@
 - 未做 / 待定：
   - MR.ERP 减债：见上，本批不放。
   - MR.ERP 预收：不做（§1.5）。
+
+## 11-30 跟进：选单那一步减项金额带负号（分支 pearnly/collection-offset-followup，基于 train-1130）
+
+- 起因：11-30 测试机副本真机（นิว ลิงค์ / 69EXP\NLTTEST，RE2403104 写成通过）发现 CC 引导「发票」那题减项单一行金额框显示正数 3,092.78，
+  确认卡才是 −3092.78。用户 11-30：「肯定要显示啊」。
+- 三个入口逐个核：
+  - CC 引导（`guide-inputs.tsx` 金额多选）：**改**。带 `negative` 的行金额框与占位都显示负数（`shownAmount`），打 −500 / 500 都按扣 500 存（`typedAmount`），交回与校验照旧正数；发票行打负数照旧判不对；合计 = 发票 − 抵减单不变。
+  - 网页 `pearnly-collections`：新建弹窗、明细早已记负数；草稿编辑弹窗金额框原为正数，**改**为负数显示、保存按绝对值交。
+  - LINE：选发票卡「未收 -…」、确认卡「-金额」早已带负号，不改，加测试守住。
+- 无新文案；四语不涉及（数字显示）；手机宽度看流程手机格。
+- 「首次出卡显示 CC 桌面版需更新」「读回 done 但快照未落」两件交并发 ④ 窗口（快照代码在 ④ 里改），本分支不碰 snapshot / service 并发逻辑。
+- 验证（e2905def4 起）：test_erp_collection 100、test_cc_guide_inputs 3（含负号显示 / 输入 / 合计 / 超额）；候选离线（镜像 4b5dec8b）LANE EXIT 0；
+  实验栈 9 流程 15/15：新格 `erp.cc.guide.collection.offset`（桌面 + 手机：金额框 -300.00、占位负数、合计 300.00、复核带负号、现金 300 入库）、
+  `erp.cc.guide.collection`、`erp.web.collection`、`erp.collection.date`、`erp.collections.refused`、`erp.cc.typed-collection`、
+  `erp.line.collection`、`erp.cc.guide.stocktake`、`cowork.cc.guide.stocktake`（同一金额多选组件）。连带回归闸门：`erp.page.collections`（erp.web.collection 通过）。
