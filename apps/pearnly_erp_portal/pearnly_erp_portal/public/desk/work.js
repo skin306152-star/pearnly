@@ -1659,6 +1659,8 @@
 			if (view !== "board") p.breadcrumbs({label: __("erp.nav.work"), route: p.subroute(ROOT)});
 			for (const [name, pane] of Object.entries(view_panes)) pane.toggleClass("hide", name !== view);
 			views_list.find("[data-view]").each((_, node) => $(node).toggleClass("active", node.dataset.view === view));
+			// 「Select Columns」只管表格视图那张表：别的视图收起这一项
+			page.pearnly_pick_item?.closest("li").toggleClass("hide", view !== "table");
 			render_view();
 			requestAnimationFrame(fit_board);
 		};
@@ -1743,6 +1745,7 @@
 			calendar.updateSize();
 		};
 
+		const TABLE_PICK = {doctype: "ERP Work Card", scope: "pearnly-work:table"};
 		// 表格（照 Trello 表格视图）：一张卡一行，原生 DataTable（列头可排序）；可导出 Excel（就是表里这些卡）。
 		let table = null;
 		const render_table = async () => {
@@ -1768,7 +1771,10 @@
 			const cards = shown_cards().sort((a, b) => (lists[a.board_list] - lists[b.board_list]) || (a.position - b.position));
 			const field_cell = (field, value) => (value ? field_text({...field, title: ""}, value).replace(/^: /, "") || "✓" : "");
 			table?.destroy?.();
-			table = await p.table(host, [
+			// 显示哪几列、冻结哪几列各人在页面菜单「Select Columns」里选（共用 `table-columns.js`，11-30 用户：三个产品的表格都一样），
+			// 按「本人 × 工作台表格 × 手机 / 电脑」记住；自定义字段列的键是字段名（换看板时没有的列自然不出现）。
+			const keys = ["title", "list", "labels", "members", "due", "completed", "checklist", ...state.fields.map(field => `field:${field.name}`)];
+			const specs = [
 				{name: t("erp.work.field.title"), format: (value, row) => `<a href="#" data-open="${p.escape(row[row.length - 1])}">${p.escape(value)}</a>`},
 				{name: t("erp.work.field.list"), format: p.escape},
 				{name: t("erp.work.field.labels"), format: value => value},
@@ -1777,7 +1783,10 @@
 				{name: t("erp.work.field.completed"), format: value => (value ? icon("check") : "")},
 				{name: t("erp.work.field.checklist"), format: p.escape},
 				...state.fields.map(field => ({name: field.title, format: p.escape})),
-				{name: "", format: () => "", width: 1},
+			].map((spec, index) => ({...spec, key: keys[index]}));
+			table = await p.table(host, [
+				...specs,
+				{name: "", format: () => "", width: 1, key: "_end"},
 			], cards.map(card => [
 				card.title, list_of(card.board_list)?.title || "",
 				card.labels.map(label_of).filter(Boolean).map(label_pill).join(" "),
@@ -1787,7 +1796,9 @@
 				card.checklist_total ? `${card.checklist_done}/${card.checklist_total}` : "",
 				...state.fields.map(field => field_cell(field, card.values?.[field.name])),
 				card.name,
-			]));
+			]), {pick: TABLE_PICK});
+			p.table_pick(page, TABLE_PICK, specs.map(spec => ({key: spec.key, label: spec.name, width: spec.width})), () => render_table());
+			page.pearnly_pick_item?.closest("li").toggleClass("hide", current_view() !== "table");
 		};
 
 		// ── 自动化（照 Trello「卡片被添加到列表中时」）：进入某列表时自动分派 / 加标签 / 设到期日 / 完成 / 加关注 ──

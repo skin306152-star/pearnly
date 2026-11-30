@@ -246,13 +246,11 @@
 			const counted = rows.filter(row => row.counted || row.name === lookup.unit?.name).length;
 			const wrapper = d.fields_dict.units.$wrapper.empty();
 			$(`<div class="text-muted small"></div>`).text(__("serial.progress", [counted, rows.length])).appendTo(wrapper);
-			// 原生 DataTable：这个仓在库的每一台，盘到的标出来
-			new frappe.DataTable($("<div>").appendTo(wrapper).get(0), { layout: "fluid", serialNoColumn: false,
-				columns: [kind === "device" ? __("serial.device.primary") : __("serial.vehicle.primary"),
-					kind === "device" ? __("serial.device.secondary") : __("serial.vehicle.secondary"), __("serial.color"), __("Status")]
-					.map(name => ({ name, editable: false })),
-				data: rows.map(row => [row.serial_no, row.secondary_no || "", row.color || "",
-					row.counted || row.name === lookup.unit?.name ? __("serial.counted") : __("serial.notCounted")]) });
+			// 原生 DataTable（走共用 `p.table`：手机上与电脑同列、表格自己横滑、文本列换行）：这个仓在库的每一台，盘到的标出来
+			void p.table($("<div>").appendTo(wrapper), [kind === "device" ? __("serial.device.primary") : __("serial.vehicle.primary"),
+				kind === "device" ? __("serial.device.secondary") : __("serial.vehicle.secondary"), __("serial.color"), __("Status")],
+			rows.map(row => [row.serial_no, row.secondary_no || "", row.color || "",
+				row.counted || row.name === lookup.unit?.name ? __("serial.counted") : __("serial.notCounted")]));
 		}
 		async function choose_source() {
 			if (!lookup || !selected) return;

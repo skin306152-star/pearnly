@@ -3686,3 +3686,52 @@ covers = [
   "apps/pearnly_core/pearnly_core/public/desk/table-columns.js",
   "scripts/flows/erp_stocktake_detail_scroll.py",
 ]
+
+[[flow]]
+id = "erp.work.table-scroll"
+title = "ERP 任务管理表格视图与已归档弹窗：手机与电脑同列同序、表格横滑页面不横滑、长卡名折行不截、页面菜单「选择列」选显示与冻结并记住（看板视图收起）、弹窗表不挂选列（11-30 手机表格第二步）"
+module = "scripts/flows/work_table_scroll.py"
+start = "/desk/pearnly-tasks"
+user = "tasks"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/work.js",
+  "apps/pearnly_core/pearnly_core/public/desk/product.js",
+  "apps/pearnly_core/pearnly_core/public/desk/table-columns.js",
+  "scripts/flows/work_table_scroll.py",
+  "scripts/flows/desk_table_scroll.py",
+]
+
+[[flow]]
+id = "cowork.work.table-scroll"
+title = "Cowork 任务管理表格视图与已归档弹窗：手机与电脑同列同序、表格横滑页面不横滑、长卡名折行不截、页面菜单「选择列」选显示与冻结并记住（看板视图收起）、弹窗表不挂选列（11-30 手机表格第二步）"
+module = "scripts/flows/work_table_scroll.py"
+product = "cowork"
+start = "/desk/pearnly-work"
+user = "work"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/work.js",
+  "apps/pearnly_core/pearnly_core/public/desk/product.js",
+  "apps/pearnly_core/pearnly_core/public/desk/table-columns.js",
+  "scripts/flows/work_table_scroll.py",
+  "scripts/flows/desk_table_scroll.py",
+]
+
+[[flow]]
+id = "erp.table-dialogs-scroll"
+title = "ERP 弹窗里的表（库存「查看」收发存、盘点单品记录）：手机与电脑同列同序、表格横滑页面不横滑、行不截字、排序照旧、不挂选列（11-30 手机表格第二步）"
+module = "scripts/flows/erp_table_dialogs_scroll.py"
+start = "/desk/pearnly-inventory"
+user = "stock"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stock-card.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stocktake.js",
+  "apps/pearnly_core/pearnly_core/public/desk/product.js",
+  "scripts/flows/erp_table_dialogs_scroll.py",
+  "scripts/flows/desk_table_scroll.py",
+]

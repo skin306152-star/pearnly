@@ -282,10 +282,10 @@
 					resolve(true);
 				});
 				dialog.onhide = () => { if (!done) resolve(false); };
-				// 各仓账面数（原生 DataTable）：按台期初每个仓要登记这么多台
-				new frappe.DataTable(dialog.fields_dict.stock.$wrapper.get(0), { layout: "fluid", serialNoColumn: false,
-					columns: [{ name: __("stock.col.warehouse"), editable: false }, { name: __("Qty"), editable: false, align: "right" }],
-					data: stock.map(row => [row.warehouse_name, row.qty == null ? "" : p.number(row.qty)]) });
+				// 各仓账面数（原生 DataTable，走共用 `p.table`：手机上与电脑同列、表格自己横滑、文本列换行）：按台期初每个仓要登记这么多台
+				void p.table(dialog.fields_dict.stock.$wrapper, [{ name: __("stock.col.warehouse"), format: p.escape },
+					{ name: __("Qty"), align: "right", format: p.escape }],
+					stock.map(row => [row.warehouse_name, row.qty == null ? "" : p.number(row.qty)]));
 			});
 		}
 

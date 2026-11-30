@@ -724,7 +724,9 @@ frappe.provide("frappe.pearnly");
 		// 手机上带选列的表（11-30 主会话看截图：冻结的名称占了半屏多、右边只剩一列；表格行少时横向滚动条在一屏之下）：
 		// 冻结列合计收到滚动区的上限内（`table_columns.room`，手机 40%），长文字折两行（行高按两行定，见 product.css
 		// `pearnly-table-pick`）；表格高度随行数收短（滚动条贴着最后一行）。电脑宽度不变。
-		const phone = Boolean(pick && p.table_columns && frappe.is_mobile?.());
+		// 第二步（11-30 用户：「三个产品所有表格式界面共用一套」）：手机宽度上**每一张** `p.table` 都照电脑的列与顺序、表格自己横滑、
+		// 文本列换行（`phone_layout`），弹窗里的表也一样；只有给了 `pick` 的（页面里的主表）才再挂「Select Columns」并按人记住。
+		const phone = Boolean(p.table_columns && frappe.is_mobile?.());
 		if (pick && p.table_columns) {
 			const fields = specs.map((spec, index) => String(spec.key ?? index));
 			const chosen = p.table_columns.load({doctype: pick.doctype, scope: pick.scope, fields, subject: fields[0]});
@@ -767,7 +769,8 @@ frappe.provide("frappe.pearnly");
 			// 手机上各行高度是照 `phone_layout` 定的列宽量的：列宽不能再被表格组件按比例 / 铺满重分
 			...(phone ? {cellHeight: heights, layout: "fixed"} : {}),
 		});
-		parent[0].classList.toggle("pearnly-table-pick", Boolean(pick && p.table_columns));
+		// 样式钩子（product.css）：带选列的表与手机上的表都用（冻结的列头随表头那行高、手机上格子折行）
+		parent[0].classList.toggle("pearnly-table-pick", Boolean(pick && p.table_columns) || phone);
 		if (phone) {
 			per_row_heights(table, heights);
 			fit_height(parent[0], heights.reduce((sum, height) => sum + height, 0));
@@ -809,7 +812,11 @@ frappe.provide("frappe.pearnly");
 				room: p.table_columns.room(window.innerWidth || 360),
 				on_save: next => { p.table_columns.save(current.pick, next); return current.redraw(); }});
 		};
-		page.add_menu_item(__("Select Columns"), () => page.pearnly_pick_columns?.());
+		// 返回这一项菜单（同一页上只有某个视图有这张表时，页面自己按视图显隐，如工作台「表格」视图）。
+		// 原生按文字去重时不返回元素，用页面上记住的那一项（菜单被 `p.clear_page` 清过再加时换成新的）
+		const item = page.add_menu_item(__("Select Columns"), () => page.pearnly_pick_columns?.());
+		if (item) page.pearnly_pick_item = item;
+		return page.pearnly_pick_item;
 	};
 	// 列头菜单只留排序三项。官方 datatable 默认还挂"移除栏"和"冻结/解冻"，本项目表格是
 	// **只读展示、列由代码定义**：少一列 / 冻一列都不是业务动作，留着只是误导（用户

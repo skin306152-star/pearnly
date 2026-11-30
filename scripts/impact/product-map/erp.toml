@@ -1036,9 +1036,9 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:*:Select Columns"
 group = "desk.*.Select Columns"
-where = "* 页头菜单「Select Columns」（列表 / 盘点明细：选显示的列与冻结的列，按本人 × 页面 × 手机 / 电脑记住）"
+where = "* 页头菜单「Select Columns」（列表 / 盘点明细 / 公司页存货差异 / 任务管理表格视图：选显示的列与冻结的列，按本人 × 页面 × 手机 / 电脑记住）"
 cc_na = "表格显示方式（框架通用），只改本人看到的列，不是业务动作"
-tests = ["flow:erp.list.scroll.inventory", "flow:erp.list.scroll.products", "flow:erp.stocktake.detail-scroll", "flow:erp.stocktake.detail-scroll.ended"]
+tests = ["flow:erp.list.scroll.inventory", "flow:erp.list.scroll.products", "flow:erp.stocktake.detail-scroll", "flow:erp.stocktake.detail-scroll.ended", "flow:erp.work.table-scroll"]
 
 [[row]]
 id = "erp.desk.form-user.action.Save"

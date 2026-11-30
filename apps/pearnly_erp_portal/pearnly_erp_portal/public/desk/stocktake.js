@@ -320,7 +320,8 @@
 				{ name: w("area"), width: size === "full" ? 260 : 4, format: value => value },
 				{ name: t("stock.count.countedRows"), width: size === "full" ? 110 : 2 },
 				{ name: t("stock.count.differenceRows"), width: size === "full" ? 110 : 2, format: value => value },
-				...(size === "phone" ? [] : [{ name: t("stock.count.countedBy"), width: size === "full" ? 260 : 3 }]),
+				// 手机上也照电脑四列（11-30 第二步：手机与电脑同列同序，放不下由表格自己横滑，`p.table` 手机版式）
+				{ name: t("stock.count.countedBy"), width: size === "full" ? 260 : 3 },
 			], [...areas].map(([key, area]) => {
 				const [warehouse, category] = JSON.parse(key);
 				// 只有一个仓时区名只写类别，只有一种类别时只写仓库（手机上不被截断）。
@@ -328,7 +329,7 @@
 					.filter(Boolean).join(" · ");
 				const cells = [`<a href="#" data-count-area="${p.escape(key)}">${p.escape(name)}</a>`,
 					`${area.counted} / ${area.rows}`, area.differences ? danger(area.differences) : "0"];
-				if (size !== "phone") cells.push([...area.people].join(", "));
+				cells.push(p.escape([...area.people].join(", ")));
 				return cells;
 			}), { ...table_options(), ...(size === "full" ? {} : { layout: "ratio" }) });
 			const row = area_host.find(".dt-body .dt-row")[0]?.getBoundingClientRect().height;
