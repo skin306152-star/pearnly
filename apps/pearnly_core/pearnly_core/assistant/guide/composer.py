@@ -51,6 +51,18 @@ def _run_taking_files(session_id: str, business: str) -> str | None:
     return ""
 
 
+def _run_holding(session_id: str, business: str, file_ids: List[str]) -> str:
+    """开着、同业务、交进去的文件已包含这几份的单据引导 → 运行号；没有回 ""。"""
+    from pearnly_core.assistant.guide import documents, run
+
+    wanted = set(file_ids)
+    for name in run._open_runs(session_id):
+        doc = frappe.get_doc(run.DOCTYPE, name)  # loop-query: 一段对话同一时刻最多一条开着的引导（_open_runs 有界）
+        if doc.business == business and wanted and wanted <= set(documents.state(doc).get("files") or ()):
+            return name
+    return ""
+
+
 def plan(row: Mapping[str, Any], text: str) -> Dict[str, Any]:
     """发出前（`sessions.send`）：这句带着的本人上传文件怎么接。回 ``{"business", "run", "files"}``（交进这次引导，引导已开好）/
     ``{"ask": [业务…], "files"}``（没选业务，叫模型问一次）/ ``{"busy": 业务, "files"}``（同业务的卡还开着、已过交文件）/
@@ -130,6 +142,13 @@ def open_with_files(session_id: str, business: str, refs) -> Dict[str, Any]:
     if not ids:
         return {"status": "refused", "reason": "no_files"}
     name = _run_taking_files(row.session_id, business)
+    if name is None:
+        # 同业务的卡已过交文件（11-30 testerp 副本：输入框发出时 composer 已开卡交了识别，模型又调一次带同几份）：不另开（会把那张
+        # 作废、重开一张），那张已拿着这几份就回它；拿的是别的票，叫用户先办完那张
+        held = _run_holding(row.session_id, business, ids)
+        if held:
+            return {"status": "opened", "run": held, "files": ids}
+        return {"status": "refused", "reason": "guide_busy"}
     if not name:
         name = str(run.start(row.session_id, business).get("run") or "")
     found = run.answer(name, {documents.FILE_KEY: ids})

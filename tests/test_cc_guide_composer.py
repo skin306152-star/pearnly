@@ -206,6 +206,36 @@ class ComposerTests(unittest.TestCase):
             for patch in reversed(patches):
                 patch.stop()
 
+    def test_typed_path_after_the_input_box_already_handed_the_files_keeps_that_card(self):
+        # 11-30 testerp 副本：输入框发出时 composer 已开卡交了识别，模型又调一次 pearnly_guide 带同一份。
+        # 应有：不另开（原来那张不被作废）、不再交（不会再识别 / 再扣费）、回那张卡；拿的是别的票就回 busy。
+        handed = {"name": "GR-1", "business": "purchase", "status": "asking",
+                  "documents": json.dumps({"files": ["file_1"], "batches": ["B1"]})}
+        for business, refs, want in (("purchase", ["/mnt/session/uploads/file_1/a.png"],
+                                      {"status": "opened", "run": "GR-1", "files": ["file_1"]}),
+                                     ("purchase", ["file_2"], {"status": "refused", "reason": "guide_busy"})):
+            engine = Engine([dict(handed)])
+            patches = self._modules(engine)
+            for patch in patches:
+                patch.start()
+            try:
+                self.assertEqual(composer.open_with_files("s1", business, refs), want, refs)
+                self.assertEqual((engine.started, engine.answered), ([], []), refs)
+                self.assertEqual(engine.runs["GR-1"]["status"], "asking")
+            finally:
+                for patch in reversed(patches):
+                    patch.stop()
+        # 同一段对话开着的是销售那张（已过交文件），模型要开采购：照旧开采购（run.start 取消销售那张）
+        engine = Engine([{**handed, "business": "sales"}])
+        patches = self._modules(engine)
+        for patch in patches:
+            patch.start()
+        try:
+            self.assertEqual(composer.open_with_files("s1", "purchase", ["file_1"])["run"], "GR-2")
+        finally:
+            for patch in reversed(patches):
+                patch.stop()
+
 
 if __name__ == "__main__":
     unittest.main()

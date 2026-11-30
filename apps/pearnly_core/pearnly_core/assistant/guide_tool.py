@@ -49,7 +49,8 @@ FILES_OPENED = ("The guide card is open on the page with these files: it recogni
                 "confirms them on the card before anything is entered. Do not recognise or enter them yourself; say in one "
                 "short sentence that the card is reading them, then wait for the user.")
 FILES_REFUSED = ("The guide card could not take these files (reason). Tell the user briefly in plain words; when the reason is "
-                 "business_not_offered, offered lists what this conversation can do.")
+                 "business_not_offered, offered lists what this conversation can do; guide_busy means a card of this "
+                 "business is already open with other files, so ask the user to finish or cancel it first.")
 
 
 def prepare(tool_input) -> Dict[str, Any]:
