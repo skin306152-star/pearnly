@@ -156,7 +156,8 @@ def _copy(source: Path, target: Path, waits, sleep) -> None:
             return
         except FileNotFoundError:
             target.unlink(missing_ok=True)
-            return  # 这一刻表没了：当这张表缺，照缺表处理
+            log.info("复制账套：%s 列得到却打不开（这一刻没了），当这张表缺", source.name)
+            return  # 这一刻表没了：当这张表缺，照缺表处理（必需的表缺了由各读法回 account_tables_missing）
         except PermissionError:
             code = "account_busy"  # 被独占（Express 整理 / 压缩账套）
         except OSError:
