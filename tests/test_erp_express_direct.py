@@ -4684,6 +4684,49 @@ class LedgerWordFilter(unittest.TestCase):
             self.assertIn('fieldname: "ledger_word", label: __("Express Status"), fieldtype: "Select"', text, page)
 
 
+class ExportsSkipVirtualFields(unittest.TestCase):
+    """采购 / 销售导出按 DocType 字段列表出列（`purchasing.output._columns`、`sales.output._columns`）：不落库的虚字段（``is_virtual``，
+    列表「Express 状态」筛选用的 ``ledger_word``）不进导出——它没有存的值，表头又与真实的 ``ledger_state``（Express 状态）重名
+    （11-30 train-1130 回归实验室 erp.exports 四格全红）。用两张单据真实的 DocType 定义算列。"""
+
+    def columns(self, module, folder, child_folders=()):
+        import importlib
+
+        root = pathlib.Path(__file__).resolve().parents[1] / "apps/pearnly_erp_portal/pearnly_erp_portal/pearnly_erp_portal/doctype"
+        metas = {}
+        for name in (folder, *child_folders):
+            data = json.loads((root / name / f"{name}.json").read_text(encoding="utf-8"))
+            fields = [frappe_dict(field) for field in data["fields"]]
+            metas[data["name"]] = types.SimpleNamespace(fields=fields)
+        output = importlib.import_module(module)
+        with mock.patch.object(output.frappe, "get_meta", lambda doctype: metas[doctype], create=True):
+            return {doctype: output._columns(doctype) for doctype in metas}
+
+    def assert_clean(self, found):
+        for doctype, columns in found.items():
+            keys = [key for key, label in columns]
+            labels = [label for key, label in columns]
+            self.assertNotIn("ledger_word", keys, doctype)
+            state = dict(columns).get("ledger_state")
+            if state:  # 「Express 状态」表头只一列（采购原有的金额小计重名不归这里）
+                self.assertEqual(labels.count(state), 1, (doctype, state))
+
+    def test_purchase_export_has_no_virtual_column_and_no_repeated_header(self):
+        found = self.columns("pearnly_erp_portal.purchasing.output", "purchase_document")
+        self.assertIn("ledger_state", [key for key, label in found["Purchase Document"]])  # 真实状态列照旧在
+        self.assert_clean(found)
+
+    def test_sales_export_has_no_virtual_column_and_no_repeated_header(self):
+        found = self.columns("pearnly_erp_portal.sales.output", "erp_sales_document")
+        self.assertIn("ledger_state", [key for key, label in found["ERP Sales Document"]])
+        self.assert_clean(found)
+
+
+def frappe_dict(values):
+    """DocType JSON 里的一个字段 → 带 ``.get`` 与属性访问的对象（同 Frappe 的 DocField）。"""
+    return types.SimpleNamespace(**values, get=lambda key, default=None: values.get(key, default))
+
+
 class LedgerGuardSkipsVirtualFields(unittest.TestCase):
     """保存时把账本栏按加锁读回填（`ledger_guard.keep_current`）不读不落库的虚字段：``ledger_word`` 没有列，读了整次保存报
     1054（11-28 实验栈：采购 / 销售 / 出入库的保存全挂）。三张单据 DocType 的 ``ledger_*`` 虚字段与 ``keep_current`` 读的列不相交。"""

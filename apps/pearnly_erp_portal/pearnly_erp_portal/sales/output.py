@@ -36,7 +36,9 @@ def _cell(record, key):
 def _columns(doctype):
     # 单据记的账本（`ledger_target`，评估 2026-11-02 §12 第 6 条）是内部标记，不进导出：导出的列与改列前相同
     return [("name", "ID"), *[(field.fieldname, field.label) for field in frappe.get_meta(doctype).fields
+        # 不落库的虚字段（`is_virtual`，如列表「Express 状态」筛选用的 `ledger_word`）没有存的值、表头与真实状态列重名，不进导出
         if field.fieldtype not in ("Section Break", "Column Break", "Tab Break", "HTML", "Button", "Table")
+        and not field.get("is_virtual")
         and field.fieldname not in ("request_id", "request_hash", "ledger_target")]]
 
 
