@@ -33,7 +33,7 @@ import json
 import os
 import threading
 import time
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Callable, Iterable, Optional
 
 import httpx
@@ -284,6 +284,11 @@ def connect(stop: Callable[[], bool], *, find: Callable[[], Optional[Path]] = fi
         session = take(root) if root is not None else None
         if session is not None:
             log.info("云端会话已就绪")
+            if asked is not None:   # 放过「请换会话」：拿到了就收回，免得桥之后对着旧标记再换一次
+                try:
+                    (Path(root) / "ctl" / protocol.SESSION_WANTED_FILE).unlink(missing_ok=True)
+                except OSError:
+                    pass
             return CloudLink(root, session, take=take)
         state = NO_TUNNEL if root is None else "no_session"
         if state != said:
@@ -547,9 +552,11 @@ def checked(check: Callable[[CloudLink], object], link: CloudLink) -> None:
     try:
         check(link)
     except OSError as exc:
-        name = type(exc).__name__
+        name = f"{type(exc).__name__}/{getattr(exc, 'winerror', None) or exc.errno}"
         if _unreachable[0] != name:
-            log.info("云端隧道暂时不可达，稍后再看 · 原因=%s", name)
+            # 带上出错的是哪个文件（只取文件名，不带盘符与目录），本机路径的问题也能分辨出来
+            where = PureWindowsPath(str(exc.filename)).name if exc.filename else "-"
+            log.info("云端隧道暂时不可达，稍后再看 · 原因=%s 文件=%s", name, where)
             _unreachable[0] = name
         return
     except Exception:

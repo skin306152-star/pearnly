@@ -33,6 +33,20 @@ def test_the_cloud_asks_for_a_session_with_an_empty_marker_and_takes_the_new_one
     assert link is not None and len(rounds) == 2
 
 
+def test_a_session_that_arrives_another_way_takes_back_the_marker(tmp_path):
+    # 放了标记后桥因为别的原因（人点重新连接）写来会话：拿到会话就收回标记，桥不会再对着旧标记换一次
+    root = _tunnel(tmp_path)
+    watcher = dir_watch.ManualWatcher()
+
+    def factory(path):
+        _write_session(root, protocol.new_session())
+        watcher.notify()
+        return watcher
+
+    link = cloud_side.connect(lambda: False, find=lambda: root, sleep=lambda _s: None, watch_factory=factory, most=0.2)
+    assert link is not None and not _wanted(root).exists()
+
+
 def test_the_marker_is_not_put_again_while_it_waits_or_within_the_gap(tmp_path):
     root = _tunnel(tmp_path)
     assert cloud_side.want_session(root, None, 100.0) == 100.0 and _wanted(root).read_bytes() == b""
@@ -99,3 +113,13 @@ def test_a_stopped_host_ignores_the_marker(tmp_path):
     _wanted(host.root).parent.mkdir(parents=True, exist_ok=True)
     _wanted(host.root).write_bytes(b"")
     assert host.pump_session_wanted() is False
+
+
+def test_a_new_session_forgets_the_old_cloud_status(tmp_path):
+    # 旧状态可能属于已经不在的云端进程：换会话后要等云端用新会话重新报（「云端安装命令」兜底据此出现）
+    host, clock = _running_host(tmp_path)
+    host.cloud_state = {"version": "1.12.26"}
+    _wanted(host.root).write_bytes(b"")
+    assert host.pump_session_wanted() is True
+    assert host.cloud_state is None
+    host.stop()
