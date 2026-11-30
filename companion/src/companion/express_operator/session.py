@@ -261,6 +261,7 @@ class Session:
         waited = 0  # 按等过的秒数算时限（测试里 sleep 是假的）；每一步本身的等待在各自方法里
         while waited < OPEN_SECONDS:
             stage = self.stage()
+            said = self._period_refused() if stage == "work_date" else ""
             if stage == "main":
                 if self.company_ok():
                     self.attached = True
@@ -280,9 +281,8 @@ class Session:
                 self._login(self.recipe.login)
             elif stage == "company":
                 self._pick_company()
-            elif stage == "work_date" and self._period_refused():
+            elif stage == "work_date" and said:
                 # Express 说工作日期不在这本账套期间里（Message#.70 / #.71）：改过一次还弹 → 停下，带提示原文
-                said = self._period_refused()
                 if filled:
                     raise NeedHuman("period_outside", f"work date {filled}: {said}"[:600])
                 self.desk.act([{"do": "dialog_button", "text": "ตกลง"}], windows=False)  # 按掉提示，回到工作日期框
@@ -295,9 +295,11 @@ class Session:
                 reply = self.desk.act([{"do": "work_date_fill", "label": (self.recipe.data.get("session") or {}).get(
                     "work_date", "วันที่ทำการ"), "day": self.work_day, "button": "ตกลง"}], windows=False)
                 result = (reply.get("results") or [{}])[0] if isinstance(reply, dict) else {}
-                if not result.get("ok", True):
-                    raise NeedHuman("unknown_screen", f"work date: {result.get('error', '')} | {self.dialog_text()}"[:600])
-                filled = str(result.get("filled") or self.work_day)
+                if result.get("ok", True):
+                    filled = str(result.get("filled") or self.work_day)
+                else:
+                    # 填不进去（例如刚按掉提示、工作日期框还没恢复可用）：下一轮再试，时限用完时连同原因一起报
+                    pressed = "fill: " + str(result.get("error") or "")[:120]
                 self.sleep(2)
             elif stage == "work_date":
                 # 进公司后 Express 问工作日期（默认今天）：按「ตกลง」（10-26 实机）

@@ -515,3 +515,20 @@ def test_the_batch_gives_the_first_unfinished_documents_date_before_opening():
     runner = SimpleNamespace(session=session, state=SimpleNamespace(docs=docs))
     Bt.Runner._open(runner)
     assert opened == ["2021-06-15"]
+
+
+def test_a_work_date_field_not_ready_yet_is_tried_again():
+    desk = _WorkDateExpress()
+    real = desk.act
+    tries = []
+
+    def act(actions, windows=True):
+        if actions[0]["do"] == "work_date_fill" and not tries:
+            tries.append(1)
+            return {"results": [{"ok": False, "error": "0 work date windows", "refused": True}]}
+        return real(actions, windows)
+
+    desk.act = act
+    s = _work_session(desk, "2021-06-15")
+    s.ensure_open()
+    assert tries == [1] and desk.fills == ["20210615"] and s.attached
