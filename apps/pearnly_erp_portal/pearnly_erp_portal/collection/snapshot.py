@@ -117,7 +117,9 @@ def request(company, book, customer="", docnums=()):
         requests.create(KIND, key, params, book_key=book["key"], actor=frappe.session.user)
     except Busy:
         return READING  # 另一路正落这本账套、一直没提交：这次不落，下一次问时再取（请求行与文件都还在）
-    except Exception:  # noqa: BLE001  不是版本原因：记下来，不说「需更新」（11-30 主会话）
+    except Exception as error:  # noqa: BLE001  不是版本原因：记下来，不说「需更新」（11-30 主会话）
+        if conflicts.is_conflict(error):
+            raise  # 数据库冲突（1213 / 保存前比对）：这笔事务已回滚，交给入口整笔重来（`conflicts.retried`），不吞
         # 原来这里把校验 / 键 / 值三类异常一律当「需更新」吞掉、不留痕（落库撞错也一样），人只看到「CC 桌面版需更新」。
         # 版本原因只有通道不认这种请求（上面先判）与 `requests.waiting` 的 ``update_needed``；别的错记 Error Log、回「正在读取」，
         # 下一次问时重发读取，不让收款流程报错
@@ -168,7 +170,9 @@ def land_ready(company, book):
             land(company, book["key"], made)
     except Busy:
         return READING
-    except Exception:  # noqa: BLE001  落不了不挡列发票（照列快照里的），但要留痕（11-30：原来三类异常静默吞掉）
+    except Exception as error:  # noqa: BLE001  落不了不挡列发票（照列快照里的），但要留痕（11-30：原来三类异常静默吞掉）
+        if conflicts.is_conflict(error):
+            raise  # 数据库冲突交给入口整笔重来，不吞
         frappe.log_error(title="ERP receivable snapshot landing failed",
                          message=f"{book.get('key')}\n{traceback.format_exc()[-3000:]}")
     return None

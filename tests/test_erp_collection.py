@@ -1579,6 +1579,26 @@ class Snapshot(Base):
             if made:
                 self.assertNotIn("offsets", made["params"])
 
+    def test_a_database_conflict_while_landing_still_goes_to_the_whole_retry(self):
+        # 吞异常收窄（11-30 code-review）：1213 / 保存前比对这类冲突不记成「正在读取」，照旧抛给入口整笔重来（事务已回滚）
+        self.assertEqual(snapshot.request("CO-1", BOOK, "2100900"), snapshot.READING)
+        key = snapshot.request_key(BOOK["key"], "2100900")
+        self.requests.finish(key, [{"docnum": "IV8", "customer": "2100900", "net": "50", "received": "0",
+                                    "remaining": "50"}], "2026-11-30T07:39:15Z")
+        deadlock = getattr(frappe, "QueryDeadlockError")
+        with mock.patch.object(snapshot, "replace", side_effect=deadlock("1213")), \
+                mock.patch.object(frappe, "log_error", side_effect=AssertionError("not logged")):
+            with self.assertRaises(deadlock):
+                snapshot.request("CO-1", BOOK, "2100900")
+        # 整本预热那一路（`land_ready`）同样照抛
+        self.assertEqual(snapshot.request("CO-1", BOOK), snapshot.READING)
+        self.requests.finish(snapshot.request_key(BOOK["key"]), [{"docnum": "IV8", "customer": "2100900", "net": "50",
+                                                                  "received": "0", "remaining": "50"}], "2026-11-30T07:39:20Z")
+        with mock.patch.object(snapshot, "replace", side_effect=deadlock("1213")), \
+                mock.patch.object(frappe, "log_error", side_effect=AssertionError("not logged")):
+            with self.assertRaises(deadlock):
+                snapshot.land_ready("CO-1", BOOK)
+
     def test_an_error_that_is_not_the_version_is_logged_and_never_read_as_update_needed(self):
         """11-30 train-1130 副本：引导出卡说「CC 桌面版需更新」，电脑却是 1.12.26。原来 `request` 把校验 / 键 / 值三类异常一律
         吞成「需更新」、不留痕（落库撞错也一样）。不是版本原因的错记 Error Log、回「正在读取」（下一次问时重发），不说要更新。"""

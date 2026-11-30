@@ -38,6 +38,9 @@ class CheckGetWrites(unittest.TestCase):
         index = check.Index()
         for name in ("guide_card", "guide_view", "guide_search"):
             self.assertTrue(check._follow(index, "pearnly_core.assistant.api", name, set(), 0)["commits"], name)
+        # 取卡 / 搜索会调到引导的选项函数（动态，静态追不进去）：当作会写库，所以少了提交标记就会被拦
+        for name in ("guide_view", "guide_search"):
+            self.assertTrue(check._follow(index, "pearnly_core.assistant.api", name, set(), 0)["writes"], name)
 
     def test_the_whole_repo_has_no_new_hit(self):
         result = subprocess.run([sys.executable, str(ROOT / "scripts/check-get-writes.py")], capture_output=True, text=True)

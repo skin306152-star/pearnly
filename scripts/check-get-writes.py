@@ -8,7 +8,7 @@ Frappe 的 GET 结束时默认整笔回滚（`frappe.app.sync_database`：只有
 判法（启发式，静态）：从每个 ``@frappe.whitelist(methods=["GET"])`` 的函数出发，按本仓的导入关系往下追 :data:`DEPTH` 层函数，
 找写库的调用（:data:`WRITES`）；接口自己（或追到的函数）设了 ``frappe.local.flags.commit`` / 调了 ``frappe.db.commit`` 的算已处理。
 命中的要么改成 POST、要么在接口里设提交标记，确属误报的登记到 ``scripts/get-writes-baseline.tsv``（存量基线只许减少）。
-追不到的：选项函数这类按声明动态调的（引导取卡的 GET 由接口统一设提交标记，`assistant.api._keep_reads`）、跨产品 hooks 分派。
+按声明动态调产品函数的（引导取卡 / 搜索选项，:data:`DYNAMIC`）追不进去，调到它就当会写库；其余跨产品 hooks 分派追不到。
 
     python3 scripts/check-get-writes.py            # 新增的命中失败
     python3 scripts/check-get-writes.py --list     # 列出全部命中（含基线）
@@ -31,6 +31,9 @@ WRITE_DOTTED = {"frappe.db.delete", "frappe.db.sql_ddl", "requests.create", "doc
                 "frappe.db.bulk_insert"}
 SQL_WRITE = ("insert ", "update ", "delete ", "replace ")
 COMMIT_MARKS = {"frappe.db.commit"}
+# 按声明动态调产品函数的入口（引导卡的选项函数会请电脑读、落库），静态追不进去：调到它就当会写库
+DYNAMIC = {("pearnly_core.assistant.guide.run", "view_of"), ("pearnly_core.assistant.guide.run", "search"),
+           ("pearnly_core.assistant.guide.run", "view")}
 
 
 def _dotted(node) -> str:
@@ -170,6 +173,8 @@ def _follow(index, module, name, seen, depth):
             target = imports[head][1:]
         elif rest and imports.get(head, ("",))[0] == "mod" and "." not in rest:
             target = (imports[head][1], rest)
+        if target and tuple(target) in DYNAMIC:
+            out["writes"].append(f"{module}: {target[0]}.{target[1]}（引导选项函数，动态调用）")
         if target:
             deeper = _follow(index, target[0], target[1], seen, depth + 1)
             out["writes"].extend(deeper["writes"])
