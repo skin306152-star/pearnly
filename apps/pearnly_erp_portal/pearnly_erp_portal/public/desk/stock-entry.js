@@ -343,8 +343,9 @@
 			d.$wrapper.find(".modal-dialog").addClass("modal-xl");
 			const files = attachments_area(d, { name, status: doc.status || "draft", can_attach });
 			await files.load();
-			// 明细：录入时是**逐条摊开**的（见 `mount_lines`）。
+			// 明细：录入时是**逐条摊开**的（见 `mount_lines`）；只读查看是共用只读表（`p.trade.show_lines`）。
 			if (editable) mount_lines(d.fields_dict.lines.$wrapper, doc.lines || null, d, defaults);
+			else await p.trade.show_lines(d);
 			// 只有新建（或还没提交的草稿）才摊成整页；已提交的单据点开就是看。
 			if (editable) {
 				// 搬到整页去改：明细也一起带走（这里**不校验**，过去了再改）。

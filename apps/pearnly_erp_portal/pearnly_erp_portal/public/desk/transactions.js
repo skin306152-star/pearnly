@@ -400,6 +400,7 @@
 			}
 			dialog = p.dialog(doc.receipt_no, fields, t("trade.close"), async (_values, d) => d.hide());
 			dialog.$wrapper.find(".modal-dialog").addClass("modal-xl");
+			await p.trade.show_lines(dialog);
 			return doc;
 		},
 		load(api, method, totalMethod, query = () => ({})) {
@@ -419,6 +420,10 @@
 		lines(t, { cost = false, stock = false, readonly = false, locked_price = false,
 			line_warehouses = true, data = [], onChange = () => {} } = {}) {
 			const price = cost ? "unit_cost" : "unit_price";
+			// 只读查看（已提交的入 / 出 / 调拨 / 调整单、收银小票）：不用原生 Grid（手机上只显示两三列、点行才看全），
+			// 改用共用 `p.table` 只读表（11-30 手机表格第二步：手机与电脑同列同序、表格自己横滑、文本列换行）。
+			// 列就是原来那行里的全部内容（原来点行展开才看到的单位、折扣、税率也直接成列）；表格在弹窗显示后由 `p.trade.show_lines` 画。
+			if (readonly) return { fieldtype: "HTML", fieldname: "lines", pearnly_lines: { t, cost, stock, line_warehouses, data } };
 			return {
 				fieldtype: "Table", fieldname: "lines", label: t("trade.lines"),
 				reqd: 1, in_place_edit: true, cannot_add_rows: readonly, cannot_delete_rows: readonly,
@@ -461,6 +466,38 @@
 					},
 				})),
 			};
+		},
+		// 画只读明细（`lines(t, {readonly: true})` 给的 HTML 格）：form = 弹窗 / 表单（有 `fields_dict`）。标题同原生表格字段的字段名标签。
+		async show_lines(form) {
+			const field = form?.fields_dict?.lines;
+			const spec = field?.df?.pearnly_lines;
+			if (!spec) return null;
+			const { t, cost, stock, line_warehouses, data } = spec;
+			const price = cost ? "unit_cost" : "unit_price";
+			// 弹窗 `show()` 之后要等一下才挂进页面：表格组件建表时要往页面里插样式表（没挂上会报 insertRule），先等宿主挂上
+			for (let tries = 0; !field.$wrapper[0].isConnected && tries < 100; tries++) await new Promise(r => setTimeout(r, 20));
+			const host = field.$wrapper.empty();
+			$('<div class="clearfix"><label class="control-label"></label></div>').appendTo(host).find("label").text(t("trade.lines"));
+			const columns = [
+				// 电脑上按比例分栏（原生 `ratio` 版式，同原来明细表的栏宽：物料 3、仓库 2、数量 1、单价 2）；手机上各列按内容量（`p.table` 手机版式）
+				{ name: t("trade.product"), width: 3, format: p.escape },
+				...(line_warehouses ? [{ name: t("trade.warehouse"), width: 2, format: p.escape }] : []),
+				{ name: t("trade.qty"), width: 1, align: "right", format: p.escape },
+				{ name: t("trade.unit"), width: 1, format: p.escape },
+				{ name: t(cost ? "trade.cost" : "trade.price"), width: 2, align: "right", format: p.escape },
+				...(!stock ? [{ name: t("trade.discount"), width: 1, align: "right", format: p.escape },
+					{ name: t("trade.vat"), width: 1, align: "right", format: p.escape }] : []),
+			];
+			const rows = (data || []).map(row => [
+				// 品名后接「分类 · 特性/颜色」（服务端按物料现值给 `spec`，岳父 11-01），入出库再接内部编码（同原来的格式）
+				[row.description || row.product_name || row.product, row.spec, stock && row.internal_code].filter(Boolean).join(" · "),
+				...(line_warehouses ? [row.warehouse_name || row.warehouse || ""] : []),
+				p.number(row.qty),
+				row.unit || "",
+				p.money(row[price]),
+				...(!stock ? [p.money(row.discount || 0), row.vat_rate == null ? "" : `${p.number(row.vat_rate)}%`] : []),
+			]);
+			return p.table($("<div>").appendTo(host), columns, rows, { layout: "ratio" });
 		},
 		clean(lines) {
 			// 空白行不发：明细表是可编辑的空表，框架会给它带一行空的（数量默认 1、没有商品、

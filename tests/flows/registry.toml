@@ -3735,3 +3735,19 @@ covers = [
   "scripts/flows/erp_table_dialogs_scroll.py",
   "scripts/flows/desk_table_scroll.py",
 ]
+
+[[flow]]
+id = "erp.readonly-lines-scroll"
+title = "ERP 单据只读明细（已提交入库单查看、收银小票查看）：共用只读表不再是原生 Grid，手机与电脑同列同序、表格横滑页面不横滑、长物料名折行不截、排序照旧（11-30 手机表格第二步 C）"
+module = "scripts/flows/erp_readonly_lines_scroll.py"
+start = "/desk/pearnly-stock-in"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/transactions.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stock-entry.js",
+  "apps/pearnly_core/pearnly_core/public/desk/product.js",
+  "scripts/flows/erp_readonly_lines_scroll.py",
+  "scripts/flows/desk_table_scroll.py",
+]
