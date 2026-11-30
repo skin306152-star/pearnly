@@ -30,6 +30,7 @@ import json
 import os
 import re
 import secrets
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, MutableSet, Optional, Tuple
@@ -426,15 +427,28 @@ def open_forget_ack(data, pending: PendingForget, device_key) -> str:
 
 # ── ctl 目录里的文件 ─────────────────────────────────────────────────────────
 
+# 改名遇到 Windows 共享冲突时重试几次、每次等多久（秒）
+REPLACE_TRIES = 20
+REPLACE_WAIT = 0.05
+
+
 def write_atomic(path: Path, data: bytes) -> None:
-    """先写 ``.part`` 再改名（同 ``ctl\\session.json``）。"""
+    """先写 ``.part`` 再改名（同 ``ctl\\session.json``）；改名撞上对面正开着同名文件（Windows 共享冲突）就稍等重试。"""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_name(path.name + ".part")
     try:
         with open(part, "wb") as handle:
             handle.write(data)
-        os.replace(part, path)
+        for attempt in range(REPLACE_TRIES):
+            try:
+                os.replace(part, path)
+                break
+            except PermissionError:
+                # Windows：对面正开着 / 正删着同名文件时改名被拒（共享冲突），等一下再改；最后一次照样抛
+                if attempt == REPLACE_TRIES - 1:
+                    raise
+                time.sleep(REPLACE_WAIT)
     except BaseException:
         remove_confirmed(part)
         raise
@@ -460,6 +474,8 @@ def take(path: Path, limit: int = _MAX_FILE) -> Optional[bytes]:
             data = handle.read(limit + 1)
     except FileNotFoundError:
         return None
+    except PermissionError:
+        return None   # Windows：对面正在改名 / 删除这份文件（共享冲突）：当作还没好，调用方下一轮再读
     if not remove_confirmed(path):
         log.warning("云端凭据交接 · 事件=remove_unconfirmed 原因=-")
     return data
