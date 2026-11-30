@@ -185,3 +185,7 @@ code-review（medium，段 ③ b / c）：发现 6 / 真 6 / 修 5（第 6 条�
 - 改：会话停住（被挤 / 登录失败 / 远端断开）时，桥回到事件循环后停宿主（关窗、停中转、撤隧道盘），把那次停住的快照留在 `_cloud_halted`，`cloud_status` 照样回 replaced / login_failed（带原因）/ idle；这期间又连上或人点了连接就不关。CC 重启后没自动连、上次是被挤的，按 `halted: replaced` 显示「账号已在别处登录」。人点连接、断开、移除时清掉。
 - 自动安装中途停住：随之结束，结果记停住原因（replaced 等），不记 install_blocked；「需服务商处理」那行只在已连接 / 未连接时显示。
 - 测试：`companion/tests/test_cloud_remember.py`（三种停住各关窗并回状态、关之前恢复的不关、装到一半被挤、重启后仍显示被挤）。
+### ⑤ 「重新连接」+ 确认框 + 弹窗两个小标题
+- 行上：被挤（账号已在别处登录，沿用现有词条）或未连接时出「重新连接」（新词条 reconnect 四语）；直接用存的连接与密码调 `cloud_connect`（inline、不带密码），没存密码回 `password_required` 时弹连接弹窗。被挤时先弹官方 `AlertDialog`：一句「别处的登录将断开」（新词条 reconnectConfirm 四语）+ 取消 / 重新连接，不加标题；「···」菜单不变。
+- 连接弹窗：下半段小标题由「实操登录」改为现有词条 `op.expressLogin`（Express 登录 / Express sign-in / เข้าสู่ระบบ Express / Express ログイン），删掉 `SETTINGS.operatorLogin` 键；上半段加「远程连接」（新词条 remoteLink 四语）。用户 11-30 当面要求，主会话转达认可。这不是同一键改文案（旧键删除、复用已有词条），check-copy 的 R-CHG 不涉及，`copy-approved.tsv` 里 11-25 那行 operatorLogin 登记随键作废。
+- 测试：`tests/test_cc_cloud_express.py::CloudReconnect` 与改过的 CloudExpressRow；产品地图 erp / cowork 云端行已补。

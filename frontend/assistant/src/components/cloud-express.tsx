@@ -17,6 +17,15 @@ import { ChevronRightIcon, FolderIcon, MoreHorizontalIcon } from "lucide-react";
 import { type FC, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   CodeBlock, CodeBlockActions, CodeBlockContent, CodeBlockCopyButton, CodeBlockFooter,
 } from "@/components/ui/code-block";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -154,6 +163,8 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
   const [busy, setBusy] = useState(false);
   // 配对块：null = 不显示；数字变了 = 重新挂一块（重新生成命令）
   const [pairing, setPairing] = useState<number | null>(null);
+  // 被挤时点「重新连接」先确认
+  const [confirming, setConfirming] = useState(false);
   if (!status) return null;
   const { link, state, places, cloud } = status;
   const line = cloudStatusLine(state, status.reason);
@@ -176,6 +187,17 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
     finish(api.call("cloud_forget"));
   };
   const rescan = () => void api.call("cloud_rescan").then(reload);
+  // 「重新连接」（11-30 用户）：用存着的连接与密码直接连；没存密码时弹连接弹窗。被挤时先确认（会断开别处正在用的登录）
+  const reconnect = () => {
+    if (!link) return;
+    setBusy(true);
+    void api.call("cloud_connect", { host: link.host, port: link.port, user: link.user, inline: true }).then((result) => {
+      setBusy(false);
+      if (result?.code === "password_required") setDialog("connect");
+      reload();
+    });
+  };
+  const offerReconnect = link && (state === "replaced" || state === "idle") && !status.step && !status.installing;
   return (
     <>
       <div data-marquee-host="" className="cc-settings-row" data-slot="cc-cloud-express-row">
@@ -204,6 +226,16 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
             <span className="cc-status-dot" />
             {line.text}
           </span>
+        )}
+        {offerReconnect && (
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() => (state === "replaced" ? setConfirming(true) : reconnect())}
+            data-slot="cc-cloud-express-reconnect"
+          >
+            {st.reconnect}
+          </Button>
         )}
         {!link ? (
           <Button variant="outline" disabled={busy} onClick={() => setDialog("connect")} data-slot="cc-cloud-express-connect">
@@ -257,6 +289,17 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
           {(st.cloudStep as Record<string, string>)[status.step]}
         </div>
       )}
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent size="sm" data-slot="cc-cloud-express-reconnect-confirm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{st.reconnectConfirm}</AlertDialogTitle>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
+            <AlertDialogAction onClick={reconnect}>{st.reconnect}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {pairing !== null && <CloudPairing key={pairing} api={api} onDone={() => setPairing(null)} />}
       {/* 展开：云端那份 CC 报上来的数据文件夹（小字账套数）+「重新查找」「添加文件夹…」，同本地 Express 展开后的样子 */}
       {open && link && (
@@ -474,6 +517,8 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
         <DialogHeader>
           <DialogTitle>{st.cloudExpress}</DialogTitle>
         </DialogHeader>
+        {/* 上半段远程连接、下半段 Express 登录，两个小标题对称（11-30 用户） */}
+        {inline && <div className="text-body" data-slot="cc-cloud-express-remote-title">{st.remoteLink}</div>}
         <Field>
           <FieldLabel htmlFor="cc-cloud-express-address">{st.address}</FieldLabel>
           <Input
@@ -511,7 +556,7 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
         )}
         {inline && (
           <>
-            <div className="text-body" data-slot="cc-cloud-express-operator-title">{st.operatorLogin}</div>
+            <div className="text-body" data-slot="cc-cloud-express-operator-title">{op.expressLogin}</div>
             <Field>
               <FieldLabel htmlFor="cc-cloud-operator-user">{st.username}</FieldLabel>
               <Input id="cc-cloud-operator-user" value={opUser} autoComplete="off"

@@ -67,13 +67,17 @@ class CloudExpressRow(unittest.TestCase):
         self.assertEqual([menu.index(item) for item in order], sorted(menu.index(item) for item in order))
         self.assertIn('<DropdownMenuItem variant="destructive" onSelect={disconnect}>', menu)
         # 11-28 用户：一个弹窗一次输完——「实操登录」两格并进连接弹窗，菜单里没有单独的「实操登录」
-        self.assertNotIn("{st.operatorLogin}", menu)
+        self.assertNotIn("{op.expressLogin}", menu)
         self.assertNotIn("CloudOperatorLogin", text)
 
     def test_the_connect_dialog_takes_the_operator_login_too_and_may_leave_it_empty(self):
         text = read(ROW)
         dialog = text.split("export const CloudExpressConnect", 1)[1].split("export const CloudAddPlace", 1)[0]
-        self.assertIn('data-slot="cc-cloud-express-operator-title">{st.operatorLogin}</div>', dialog)
+        # 11-30 用户：下半段叫「Express 登录」（现有词条），上半段「远程连接」，两段层次对称；不再有「实操登录」
+        self.assertIn('data-slot="cc-cloud-express-operator-title">{op.expressLogin}</div>', dialog)
+        self.assertIn('{inline && <div className="text-body" data-slot="cc-cloud-express-remote-title">{st.remoteLink}</div>}', dialog)
+        self.assertNotIn("operatorLogin", text)
+        self.assertNotIn("operatorLogin", read(I18N))
         self.assertIn("if (opUser.trim() && opPassword) {", dialog)   # 空着不报错、不拦
         self.assertIn('placeholder={status?.operatorRemembered ? "••••••••" : undefined}', dialog)
 
@@ -164,7 +168,7 @@ class CloudExpressRow(unittest.TestCase):
             self.assertEqual(text.count(row), 1, row)
         self.assertEqual(text.count("localExpress:"), 8)   # 设置与公司两组词条各四语
         for key in ("groupSite:", "groupLedgers:", "folderCount:", "ledgerCount:", "relogin:",
-                    "operatorLogin:", "expressNotFound:", "pathNotUsable:", "loginReason:", "through:"):
+                    "reconnect:", "reconnectConfirm:", "remoteLink:", "expressNotFound:", "pathNotUsable:", "loginReason:", "through:"):
             self.assertEqual(text.count(key), 4, key)
 
 
@@ -331,3 +335,39 @@ class HiddenInProduction(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CloudReconnect(unittest.TestCase):
+    """11-30 用户：被挤 / 未连接时行上一个「重新连接」；被挤时先用官方 AlertDialog 确认（会断开别处正在用的登录），一句话、不加标题。"""
+
+    def test_reconnect_button_shows_when_pushed_out_or_not_connected(self):
+        text = read(ROW)
+        self.assertIn('const offerReconnect = link && (state === "replaced" || state === "idle") && !status.step && !status.installing;', text)
+        self.assertIn('onClick={() => (state === "replaced" ? setConfirming(true) : reconnect())}', text)
+        self.assertIn("{st.reconnect}", text)
+
+    def test_reconnect_uses_the_saved_password_and_opens_the_dialog_without_one(self):
+        text = read(ROW)
+        self.assertIn('api.call("cloud_connect", { host: link.host, port: link.port, user: link.user, inline: true })', text)
+        self.assertIn('if (result?.code === "password_required") setDialog("connect");', text)
+
+    def test_confirm_is_the_kit_alert_dialog_with_one_sentence(self):
+        text = read(ROW)
+        block = text.split("<AlertDialog open={confirming}", 1)[1].split("</AlertDialog>", 1)[0]
+        self.assertIn("<AlertDialogTitle>{st.reconnectConfirm}</AlertDialogTitle>", block)
+        self.assertIn('<AlertDialogCancel>{t("cancel")}</AlertDialogCancel>', block)
+        self.assertIn("<AlertDialogAction onClick={reconnect}>{st.reconnect}</AlertDialogAction>", block)
+        self.assertNotIn("AlertDialogDescription", block)
+        self.assertIn('from "@/components/ui/alert-dialog";', text)
+
+    def test_provider_line_only_while_connected_or_not_connected(self):
+        text = read(ROW)
+        self.assertIn('{status.installBlocked && !status.step && !cloud && (state === "connected" || state === "idle") && (', text)
+
+    def test_reconnect_words_have_four_languages(self):
+        text = read(I18N)
+        for row in ('reconnect: "Reconnect", reconnectConfirm: "The other sign-in will be disconnected", remoteLink: "Remote connection",',
+                    'reconnect: "重新连接", reconnectConfirm: "别处的登录将断开", remoteLink: "远程连接",',
+                    'reconnect: "เชื่อมต่อใหม่", reconnectConfirm: "การเข้าสู่ระบบที่อื่นจะถูกตัดการเชื่อมต่อ", remoteLink: "การเชื่อมต่อระยะไกล",',
+                    'reconnect: "再接続", reconnectConfirm: "別の場所のサインインは切断されます", remoteLink: "リモート接続",'):
+            self.assertEqual(text.count(row), 1, row)
