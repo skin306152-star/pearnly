@@ -371,3 +371,20 @@ class CloudReconnect(unittest.TestCase):
                     'reconnect: "เชื่อมต่อใหม่", reconnectConfirm: "การเข้าสู่ระบบที่อื่นจะถูกตัดการเชื่อมต่อ", remoteLink: "การเชื่อมต่อระยะไกล",',
                     'reconnect: "再接続", reconnectConfirm: "別の場所のサインインは切断されます", remoteLink: "リモート接続",'):
             self.assertEqual(text.count(row), 1, row)
+
+
+class CloudInstallLogoff(unittest.TestCase):
+    """11-30：安装连接登录后没握手（重连回同账号已断开的旧会话）→ 行下一行「需先注销云端登录」，只在已连接 / 未连接时显示。"""
+
+    def test_logoff_line_shows_only_while_connected_or_not_connected(self):
+        text = read(ROW)
+        self.assertIn('{status.installLogoff && !status.step && !cloud && (state === "connected" || state === "idle") && (', text)
+        self.assertIn("{st.cloudStep.logoff}", text)
+
+    def test_logoff_words_have_four_languages(self):
+        text = read(I18N)
+        for row in ('provider: "Requires provider action", logoff: "Sign out of the cloud session first" },',
+                    'provider: "需服务商处理", logoff: "需先注销云端登录" },',
+                    'provider: "ต้องให้ผู้ให้บริการดำเนินการ", logoff: "ออกจากระบบคลาวด์ก่อน" },',
+                    'provider: "プロバイダーの対応が必要", logoff: "クラウドからサインアウトしてください" },'):
+            self.assertEqual(text.count(row), 1, row)
