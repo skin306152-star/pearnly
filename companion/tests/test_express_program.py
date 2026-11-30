@@ -282,3 +282,70 @@ def test_every_place_that_recognises_express_uses_the_shared_name_check():
         text = (base / name).read_text(encoding="utf-8")
         assert "is_express_name" in text, name
         assert '== "expressi.exe"' not in text and "!= PROCESS" not in text and "== PROCESS" not in text, name
+
+
+# ── CC 自己起的 Express 不留残留（12-01 云端启动失败留下两个进程） ─────────────────────────
+class _BindDesk:
+    express_exe = ""
+
+    def __init__(self):
+        self.pid = None
+
+    def bind(self, pid):
+        self.pid = pid
+
+
+def _own_session(monkeypatch, tmp_path, *, alive):
+    from companion.express_operator import session as S
+
+    monkeypatch.setattr(credentials, "exists", lambda _t: True)
+    killed, gone = [], []
+    recipe = SimpleNamespace(login={"verified": True}, data={})
+    s = Session(_BindDesk(), recipe, express_exe=_exe(tmp_path / "E"), account_dir="D:\\c\\TEST", company_name="",
+                credential_target="t", launch=lambda _p: 4242, sleep=lambda _s: None,
+                terminate=lambda pid: killed.append(pid) or True, alive=alive, on_gone=gone.append)
+    s.stage = lambda: "none"
+    monkeypatch.setattr(S, "OPEN_SECONDS", 0, raising=False)
+    return s, killed, gone
+
+
+def test_a_start_that_shows_no_express_window_ends_the_process_it_started(monkeypatch, tmp_path):
+    s, killed, gone = _own_session(monkeypatch, tmp_path, alive=lambda _pid: False)
+    monkeypatch.setattr(s, "_wait", lambda ok, seconds: False)
+    with pytest.raises(NeedHuman) as e:
+        s._start_express()
+    assert e.value.reason == "login_failed" and killed == [4242] and gone == [4242]
+    assert s.pid is None and not s.opened_by_us and 4242 not in __import__("companion.express_operator.session",
+                                                                          fromlist=["claimed"]).claimed()
+
+
+def test_closing_ends_an_own_express_whose_window_never_came(monkeypatch, tmp_path):
+    s, killed, gone = _own_session(monkeypatch, tmp_path, alive=lambda _pid: True)
+    s._claim(4242)
+    s.opened_by_us = True
+    s._main = lambda: None
+    monkeypatch.setattr(s, "_wait", lambda ok, seconds: ok())
+    s.close()
+    assert killed == [4242] and s.pid is None
+
+
+def test_closing_does_not_end_an_express_that_already_exited(monkeypatch, tmp_path):
+    s, killed, gone = _own_session(monkeypatch, tmp_path, alive=lambda _pid: False)
+    s._claim(4242)
+    s.opened_by_us = True
+    s._main = lambda: None
+    s.close()
+    assert killed == [] and gone == [4242] and s.pid is None
+
+
+def test_an_express_cc_did_not_start_is_never_ended(monkeypatch, tmp_path):
+    """人 / 登录时自启的 Express（不是 CC 起的、没绑定）：收尾不结束它。"""
+    s, killed, gone = _own_session(monkeypatch, tmp_path, alive=lambda _pid: True)
+    s._main = lambda: None
+    s.close()
+    assert killed == [] and gone == []
+
+
+@pytest.mark.skipif(__import__("sys").platform == "win32", reason="Windows 上会去开真实进程")
+def test_terminate_off_windows_does_nothing():
+    assert P.terminate_express(4242) is False

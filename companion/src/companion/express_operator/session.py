@@ -25,6 +25,18 @@ from .program import has_registry as _has_registry
 from .recipe import Recipe
 
 
+def _terminate(pid: int) -> bool:
+    from .program import terminate_express
+
+    return terminate_express(pid)
+
+
+def _alive(pid: int) -> bool:
+    from .host import express_alive
+
+    return express_alive(pid)
+
+
 def _busy(account_dir) -> bool:
     from ..account_lock import is_account_busy
 
@@ -93,7 +105,8 @@ class Session:
                  on_claim: Callable[[int], None] = lambda _pid: None, on_gone: Callable[[int], None] = lambda _pid: None,
                  share: Optional[Callable[[str], str]] = None, own_pids: Callable[[], Iterable[int]] = lambda: (),
                  uid: Optional[Callable[[str], str]] = None, ensure_login: Optional[Callable[[], object]] = None,
-                 relocate: Optional[Callable[[], str]] = None, express_root: str = ""):
+                 relocate: Optional[Callable[[], str]] = None, express_root: str = "",
+                 terminate: Optional[Callable[[int], bool]] = None, alive: Optional[Callable[[int], bool]] = None):
         self.desk, self.recipe = desk, recipe
         self.share = share or _share_path
         self._uids: Dict[str, str] = {}
@@ -119,6 +132,9 @@ class Session:
         self.relocate = relocate
         # 这张单的数据根（年度文件夹）：公司登记表先看程序所在文件夹，那里没有再看这里（云端程序不在数据目录里）
         self.express_root = express_root
+        # CC 自己起的 Express 始终没出认得出的窗口（启动失败、收尾时窗口没了进程还在）：结束这个进程，不留残留（12-01 云端留下两个）
+        self.terminate = terminate or _terminate
+        self.alive = alive or _alive
 
     def _launch(self, exe: str) -> int:
         return subprocess.Popen([exe], cwd=self.workdir(exe)).pid  # noqa: S603 — 只启动配置里的 Express 程序
@@ -289,7 +305,20 @@ class Session:
         if pid and hasattr(self.desk, "bind"):
             self._claim(pid)  # 这个会话自己开的 Express：只认它
         if not self._wait(lambda: self.stage() != "none", 60):
+            self._discard_started(pid)
             raise NeedHuman("login_failed", "Express did not start")
+
+    def _discard_started(self, pid: Optional[int]) -> None:
+        """CC 刚起的 Express 一直没出认得出的窗口（什么都没录）：结束这个进程、删本机记录、松开绑定。只动 CC 自己起的这一个。"""
+        if pid:
+            try:
+                self.terminate(int(pid))
+            except Exception:  # noqa: BLE001 — 结束不了也照样报原因；CC 重启后按本机记录再收拾
+                pass
+            if not self.alive(int(pid)):
+                self.on_gone(int(pid))
+        self.opened_by_us = False
+        self.release()
 
     def _pick_company(self) -> None:
         """公司列表里选这家（配方 ``session.company_pick``，主会话 10-27 定、10-30 改）：按账套路径在登记表里定的行号移过去
@@ -376,6 +405,13 @@ class Session:
     def close(self) -> None:
         """正常退出 Express，释放授权名额。只退核对过公司、由批次接管或启动的那个；公司对不上时那是别人在用的，不碰。"""
         if self.leave_open or not (self.attached or self.opened_by_us) or self._main() is None:
+            if not self.leave_open and self.opened_by_us and self.pid is not None and self._main() is None:
+                # CC 自己起的 Express 没有认得出的窗口：等它自己退 5 秒，还在就结束（没进公司、没录东西）
+                pid = self.pid
+                if not self._wait(lambda: not self.alive(pid), 5):
+                    self._discard_started(pid)
+                    return
+                self.on_gone(pid)
             self.release()
             return
         self.desk.act([{"do": "close_express"}], windows=False)

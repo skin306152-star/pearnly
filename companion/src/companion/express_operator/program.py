@@ -167,6 +167,31 @@ def _image_path(kernel, pid: int) -> str:
         kernel.CloseHandle(handle)
 
 
+def terminate_express(pid: int) -> bool:
+    """结束 CC 自己起的一个 Express 进程（只在它还没出任何认得出的窗口、什么都没录时用：启动失败、收尾时窗口始终没出来）。
+    先核这个进程号还是 Express（进程号会被别的程序复用），不是就不动。回是否结束了。不是 Windows 回 False。"""
+    if sys.platform != "win32" or not pid:
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.windll.kernel32
+    raw = kernel.OpenProcess(0x0001 | 0x1000, False, int(pid))  # PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION
+    if not raw:
+        return False
+    handle = wintypes.HANDLE(raw)
+    try:
+        size = wintypes.DWORD(1024)
+        buffer = ctypes.create_unicode_buffer(size.value)
+        if not kernel.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)):
+            return False
+        if not is_express_name(buffer.value):
+            return False
+        return bool(kernel.TerminateProcess(handle, 1))
+    finally:
+        kernel.CloseHandle(handle)
+
+
 _APP_PATHS = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\ExpressI.exe"
 _UNINSTALL = (r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
               r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")
@@ -232,4 +257,4 @@ def registered_programs() -> List[str]:
     return [path for path in out if is_express_name(_clean(path))]
 
 
-__all__ = ["PROGRAM", "find_program", "has_registry", "is_express_name", "registered_programs", "running_programs"]
+__all__ = ["PROGRAM", "find_program", "has_registry", "is_express_name", "terminate_express", "registered_programs", "running_programs"]
