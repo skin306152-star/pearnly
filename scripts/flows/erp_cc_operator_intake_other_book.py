@@ -119,6 +119,10 @@ def judge(params, results, camera_code=None):
         {"case": "the start card does not ask the line the conversation's set has as a new item", "seen": answered.get("asked"),
          "ok": bool(card.get("got")) and not any("ของสมุด" in (a.get("q") or "") or any("新建" in o for o in a.get("options") or [])
                                                 for a in answered.get("asked") or [] if isinstance(a, dict))},
+        # 11-30 22:57 云端真机：对话选了 TEST，开始卡仍问账套、推荐现用那本。对话账套已定就不再问账套
+        {"case": "the start card never asks which account set (the conversation already chose T.9)", "seen": answered.get("asked"),
+         "ok": not any(any(name in option for name in ("T.8", "T.9", "T8BOOK", "T9BOOK")) for a in answered.get("asked") or []
+                       if isinstance(a, dict) for option in a.get("options") or [])},
         {"case": "the write plan writes the ticket into the conversation's set, not the current one", "seen": planned,
          "ok": planned.get("status") == "ready" and params["doc_id"] in (planned.get("documents") or [])
          and planned.get("account_sets") == [params["t9"]]},
