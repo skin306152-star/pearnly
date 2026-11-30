@@ -316,6 +316,31 @@ TEST 的资料里有 05-ACER-52X，ERP Product 里没有；那次读主档请求
 - **部署注意**：三个 DocType 加列，部署走 `bench migrate`（`deploy.sh` 照常）。迁移前后各核一次三张表有没有 `express_claimed_from` 列
   （`DESCRIBE \`tabERP Product\`` 等，或 `frappe.get_meta(...).has_field`）。新列空值即可，不用回填补丁。
   落库查询（`masters._mine`）会读这一列：**先迁移再起新代码的后台进程**，否则主档同步在迁移完成前会报缺列。
+- **部署注意（12-01 变基时补，主会话要求核实）：硬拦 `push._conversation_lost` 不会拦住线上的代录交单。**
+  硬拦只在「带了 `operator`（代录交单）或此刻在 CC 对话工具里」且解析不出这家的本对话账套时停下。逐个列出进 `push.send` 的调用方
+  （行号以 `pearnly/masters-match-at-write` 变基后为准）：
+
+  | 调用方 | 进 `push.send` 时 | 结论 |
+  | --- | --- | --- |
+  | 代录交单唯一出口 `express/operator.py:879` `submit` → `push.send(operator={**batch,…})` | 带 `batch["task"]` | 见下面三条来源 |
+  | ① 写入计划「写入」`pearnly_core/assistant/write_plan.py:322` → `express_operator/api.py:289` `hand_in` → `:235` `start`（批次 `:274-277` 带 `task`） | 带 task | 代录模式只在会话有 `operator_task` 时成立（`write_plan.py:196-200`），task 不会空 |
+  | ② 引导菜单开始 `pearnly_core/assistant/guide/documents.py:514` → `hand_in(plan["operator_task"])` | 带 task | 同上，计划的 `operator_task` 来自会话 |
+  | ③ 任务内重交 `express_operator/tasks.py:463` `_resubmit`（批次 `:468` `"task": doc.name`；调用方 `rehand :519`、`answer :539/546`、`:348`、`:565/569`、等电脑叫醒 `:625`） | 带 task，且在 `guided.within(doc.session_id)` 里 | 带 task |
+  | `api.start` 本身 | 不是网页接口（`api.py:237` 注明测试锁住不 whitelist） | 只经 ①② |
+  | 网页「再写一次」`express/api.py:444/458`、提交后排的后台件 / 每分钟巡检 `push.py:145`、`:1063`、CC 直写出口 `cc_tools.py:311`、`api.py:369` | 不带 operator | 不在对话里不受硬拦（对话里的直写本来就该按对话账套，带会话） |
+  | MR.ERP 的单 | `_send` 开头按 `ledger_target` 转 `mrerp_push.send` | 不经硬拦 |
+  | Cowork 代录 `pearnly_cowork/assistant/operator_source.py:482` | Cowork 自己的写账，不调 ERP `push` | 不受影响 |
+  | LINE、定时任务 | 不走代录交单 | 不受影响 |
+
+  有 task 时按任务认会话：`tasks.create`（`express_operator/tasks.py:201`）同一事务建会话（`sessions.open_operator`），旧任务有补建会话的补丁；
+  只有站点没配 CC 引擎时不建会话——这种站点没有 CC 对话，写入计划进不去，交单的 ①② 都到不了，③ 只重交已交过的任务（也就不存在）。
+  任务的会话挂的就是任务的公司（`open_operator` 写 `project = task.company`），所以「会话挂别家」在线上不会出现；解析不出账套时按设计停在
+  「本对话账套未定」（这是要的管钱底线，不是误伤）。流程里三条直接 `push.send(operator=…)` 不带 task 的造数据（dialog-choice、
+  stop-choice、blocked-answered-once）已改成先建代录会话、交单带 task，同线上。
+- **存量写账件**：部署前已排进写账队列的代录件（`Pearnly CC Job`）由电脑领走执行、回执走 `push.job_changed`，不再进 `push.send`，硬拦碰不到；
+  转人工后要再交的，走 ③（批次带任务号）或网页「再写一次」（不带 operator，不受硬拦）。代录批次里的任务号不落在单据或写账件字段上，
+  每次交单现从任务取（`_resubmit` 现组批次），没有「存量任务号为空」的数据要迁移。部署前还在「等电脑」的任务部署后被叫醒（`:625`），
+  同样带任务号。**不需要迁移或兼容补丁。**
 - 产品地图：本分支改到 LINE 入口文件（`erp.line.postback.erp_item`，只能真机），`check-product-map` 在补真机记录前是红的（预期），
   真机由主会话排（步骤单 `~/pearnly-devtools/handoff-1130/主档认领-LINE真机步骤.md`），记录写回本文件第 17 节。
 
