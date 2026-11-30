@@ -527,6 +527,8 @@ Direction,方向
 Direction Guessed,方向为推断
 Direction must be in or out,方向只能是入库或出库
 Disable,停用
+Disable the customer?,要停用客户吗？
+Disable the supplier?,要停用供应商吗？
 Disable {0},停用 {0}
 Disable {0} selected,停用选中的 {0} 个
 Disabled,已停用
@@ -872,6 +874,7 @@ Listed companies to add,列出了可添加的公司
 Listed documents,查看了单据
 Listed open invoices,查看了未收清的发票
 Listed stock counts,查看了盘点列表
+Listed suppliers or customers,列出了供应商或客户
 Listing collection methods,正在查看收款方式
 Listing collections,正在查看收款列表
 Listing documents,正在查看单据
@@ -2619,6 +2622,7 @@ express.void,Express 作废
 goods,货物
 guide.business.company,公司资料
 guide.business.company_add,添加公司
+guide.business.customer,客户
 guide.business.documents,单据
 guide.business.inventory,库存
 guide.business.pending,待处理
@@ -2628,17 +2632,22 @@ guide.business.stock_in,入库
 guide.business.stock_out,出库
 guide.business.stock_transfer,调拨
 guide.business.stocktake,盘点
+guide.business.supplier,供应商
 guide.consent.company.note_delete,要删除笔记吗？
+guide.consent.customer.inactive,要停用客户吗？
 guide.consent.documents.delete,要删除单据吗？
 guide.consent.stocktake.close,要结束盘点吗？
 guide.consent.stocktake.delete,要删除盘点吗？
+guide.consent.supplier.inactive,要停用供应商吗？
 guide.fact.company.none,未选公司
 guide.open.company,选择操作。
 guide.open.company_add,选择要添加的公司。
+guide.open.customer,选择操作。
 guide.open.documents,选择操作。
 guide.open.pending,选择单据。
 guide.open.stock_card,选择报表和日期。
 guide.open.stocktake,选择操作。
+guide.open.supplier,选择操作。
 guide.option.company.note_add,添加笔记
 guide.option.company.note_delete,删除笔记
 guide.option.company.note_edit,编辑笔记
@@ -2659,6 +2668,15 @@ guide.step.company.action,操作
 guide.step.company.note,笔记
 guide.step.company.text,内容
 guide.step.company_add.companies,公司
+guide.step.customer.action,操作
+guide.step.customer.address,地址
+guide.step.customer.name,客户名称
+guide.step.customer.note,备注
+guide.step.customer.party,客户
+guide.step.customer.party_type,客户类型
+guide.step.customer.phone,电话
+guide.step.customer.status,状态
+guide.step.customer.tax_id,税号
 guide.step.documents.action,操作
 guide.step.documents.direction,业务类型
 guide.step.documents.item,单据
@@ -2725,6 +2743,16 @@ guide.step.stocktake.title,名称
 guide.step.stocktake.unit,单位
 guide.step.stocktake.unit_price,售价
 guide.step.stocktake.warehouse,仓库
+guide.step.supplier.action,操作
+guide.step.supplier.address,地址
+guide.step.supplier.branch_no,分支机构编号
+guide.step.supplier.branch_type,分支机构类型
+guide.step.supplier.name,供应商名称
+guide.step.supplier.note,备注
+guide.step.supplier.party,供应商
+guide.step.supplier.phone,电话
+guide.step.supplier.status,状态
+guide.step.supplier.tax_id,税号
 hq,总部
 "image or pdf, as LINE reported it",image 或 pdf（LINE 返回的原始值）
 issued,已开出

@@ -527,6 +527,8 @@ Direction,Direction
 Direction Guessed,Direction Guessed
 Direction must be in or out,Direction must be in or out
 Disable,Disable
+Disable the customer?,Disable the customer?
+Disable the supplier?,Disable the supplier?
 Disable {0},Disable {0}
 Disable {0} selected,Disable {0} selected
 Disabled,Disabled
@@ -872,6 +874,7 @@ Listed companies to add,Listed companies to add
 Listed documents,Listed documents
 Listed open invoices,Listed open invoices
 Listed stock counts,Listed stock counts
+Listed suppliers or customers,Listed suppliers or customers
 Listing collection methods,Listing collection methods
 Listing collections,Listing collections
 Listing documents,Listing documents
@@ -2619,6 +2622,7 @@ express.void,Cancel in Express
 goods,goods
 guide.business.company,Company Details
 guide.business.company_add,Add Company
+guide.business.customer,Customers
 guide.business.documents,Documents
 guide.business.inventory,Stock
 guide.business.pending,Pending
@@ -2628,17 +2632,22 @@ guide.business.stock_in,Stock In
 guide.business.stock_out,Stock Out
 guide.business.stock_transfer,Stock Transfer
 guide.business.stocktake,Stock Count
+guide.business.supplier,Suppliers
 guide.consent.company.note_delete,Delete the note?
+guide.consent.customer.inactive,Disable the customer?
 guide.consent.documents.delete,Delete the documents?
 guide.consent.stocktake.close,Close the stock count?
 guide.consent.stocktake.delete,Delete the stock count?
+guide.consent.supplier.inactive,Disable the supplier?
 guide.fact.company.none,No company selected
 guide.open.company,Choose an action.
 guide.open.company_add,Choose the companies to add.
+guide.open.customer,Choose an action.
 guide.open.documents,Choose an action.
 guide.open.pending,Choose a document.
 guide.open.stock_card,Choose the report and dates.
 guide.open.stocktake,Choose an action.
+guide.open.supplier,Choose an action.
 guide.option.company.note_add,Add note
 guide.option.company.note_delete,Delete note
 guide.option.company.note_edit,Edit note
@@ -2659,6 +2668,15 @@ guide.step.company.action,Action
 guide.step.company.note,Note
 guide.step.company.text,Text
 guide.step.company_add.companies,Companies
+guide.step.customer.action,Action
+guide.step.customer.address,Address
+guide.step.customer.name,Customer Name
+guide.step.customer.note,Remarks
+guide.step.customer.party,Customer
+guide.step.customer.party_type,Customer Type
+guide.step.customer.phone,Phone
+guide.step.customer.status,Status
+guide.step.customer.tax_id,Tax ID
 guide.step.documents.action,Action
 guide.step.documents.direction,Type
 guide.step.documents.item,Document
@@ -2725,6 +2743,16 @@ guide.step.stocktake.title,Name
 guide.step.stocktake.unit,Unit
 guide.step.stocktake.unit_price,Selling price
 guide.step.stocktake.warehouse,Warehouse
+guide.step.supplier.action,Action
+guide.step.supplier.address,Address
+guide.step.supplier.branch_no,Branch No
+guide.step.supplier.branch_type,Branch Type
+guide.step.supplier.name,Supplier Name
+guide.step.supplier.note,Remarks
+guide.step.supplier.party,Supplier
+guide.step.supplier.phone,Phone
+guide.step.supplier.status,Status
+guide.step.supplier.tax_id,Tax ID
 hq,hq
 "image or pdf, as LINE reported it","image or pdf, as LINE reported it"
 issued,issued

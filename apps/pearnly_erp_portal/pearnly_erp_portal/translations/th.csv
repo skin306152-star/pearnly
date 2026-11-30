@@ -527,6 +527,8 @@ Direction,ทิศทาง
 Direction Guessed,ทิศทางจากการคาดคะเน
 Direction must be in or out,ทิศทางต้องเป็น รับเข้า หรือ จ่ายออก เท่านั้น
 Disable,ปิดใช้งาน
+Disable the customer?,ปิดใช้งานลูกค้าหรือไม่
+Disable the supplier?,ปิดใช้งานผู้จำหน่ายหรือไม่
 Disable {0},ปิดใช้งาน {0}
 Disable {0} selected,ปิดใช้งาน {0} รายการที่เลือก
 Disabled,ปิดใช้งาน
@@ -872,6 +874,7 @@ Listed companies to add,แสดงบริษัทที่เพิ่ม�
 Listed documents,ดูรายการเอกสารแล้ว
 Listed open invoices,ดูใบแจ้งหนี้ค้างชำระแล้ว
 Listed stock counts,ดูรายการตรวจนับสต็อกแล้ว
+Listed suppliers or customers,แสดงรายชื่อผู้จำหน่ายหรือลูกค้า
 Listing collection methods,กำลังดูวิธีรับชำระ
 Listing collections,กำลังดูรายการรับชำระทั้งหมด
 Listing documents,กำลังดูรายการเอกสาร
@@ -2619,6 +2622,7 @@ express.void,ยกเลิกใน Express
 goods,สินค้า
 guide.business.company,ข้อมูลบริษัท
 guide.business.company_add,เพิ่มบริษัท
+guide.business.customer,ลูกค้า
 guide.business.documents,เอกสาร
 guide.business.inventory,สต็อก
 guide.business.pending,รอดำเนินการ
@@ -2628,17 +2632,22 @@ guide.business.stock_in,รับเข้า
 guide.business.stock_out,จ่ายออก
 guide.business.stock_transfer,โอนย้ายระหว่างคลัง
 guide.business.stocktake,ตรวจนับสินค้า
+guide.business.supplier,ผู้จำหน่าย
 guide.consent.company.note_delete,ลบบันทึกหรือไม่
+guide.consent.customer.inactive,ปิดใช้งานลูกค้าหรือไม่
 guide.consent.documents.delete,ลบเอกสารหรือไม่
 guide.consent.stocktake.close,ปิดการตรวจนับหรือไม่
 guide.consent.stocktake.delete,ลบการตรวจนับหรือไม่
+guide.consent.supplier.inactive,ปิดใช้งานผู้จำหน่ายหรือไม่
 guide.fact.company.none,ยังไม่ได้เลือกบริษัท
 guide.open.company,เลือกการดำเนินการ
 guide.open.company_add,เลือกบริษัทที่จะเพิ่ม
+guide.open.customer,เลือกการดำเนินการ
 guide.open.documents,เลือกการดำเนินการ
 guide.open.pending,เลือกเอกสาร
 guide.open.stock_card,เลือกรายงานและวันที่
 guide.open.stocktake,เลือกการดำเนินการ
+guide.open.supplier,เลือกการดำเนินการ
 guide.option.company.note_add,เพิ่มบันทึก
 guide.option.company.note_delete,ลบบันทึก
 guide.option.company.note_edit,แก้ไขบันทึก
@@ -2659,6 +2668,15 @@ guide.step.company.action,การดำเนินการ
 guide.step.company.note,บันทึก
 guide.step.company.text,ข้อความ
 guide.step.company_add.companies,บริษัท
+guide.step.customer.action,การดำเนินการ
+guide.step.customer.address,ที่อยู่
+guide.step.customer.name,ชื่อลูกค้า
+guide.step.customer.note,หมายเหตุ
+guide.step.customer.party,ลูกค้า
+guide.step.customer.party_type,ประเภทลูกค้า
+guide.step.customer.phone,โทรศัพท์
+guide.step.customer.status,สถานะ
+guide.step.customer.tax_id,เลขประจำตัวผู้เสียภาษี
 guide.step.documents.action,การดำเนินการ
 guide.step.documents.direction,ประเภท
 guide.step.documents.item,เอกสาร
@@ -2725,6 +2743,16 @@ guide.step.stocktake.title,ชื่อ
 guide.step.stocktake.unit,หน่วย
 guide.step.stocktake.unit_price,ราคาขาย
 guide.step.stocktake.warehouse,คลังสินค้า
+guide.step.supplier.action,การดำเนินการ
+guide.step.supplier.address,ที่อยู่
+guide.step.supplier.branch_no,เลขที่สาขา
+guide.step.supplier.branch_type,ประเภทสาขา
+guide.step.supplier.name,ชื่อผู้จำหน่าย
+guide.step.supplier.note,หมายเหตุ
+guide.step.supplier.party,ผู้จำหน่าย
+guide.step.supplier.phone,โทรศัพท์
+guide.step.supplier.status,สถานะ
+guide.step.supplier.tax_id,เลขประจำตัวผู้เสียภาษี
 hq,สำนักงานใหญ่
 "image or pdf, as LINE reported it",image หรือ pdf (ค่าเดิมที่ LINE ส่งมา)
 issued,ออกเอกสารแล้ว
