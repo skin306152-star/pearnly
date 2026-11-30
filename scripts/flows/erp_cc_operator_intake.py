@@ -34,9 +34,12 @@ NOT_CONNECTED = "未连接电脑"  # 单据页同一句（ERP 词条 No computer
 OTHER_USER = "flow.other.person@erp.regression"
 
 
-def prepare(lab, manifest, direction=None, no_computer=False, new_item=False, mode="operator", company_name=None, one_group=False):
+def prepare(lab, manifest, direction=None, no_computer=False, new_item=False, mode="operator", company_name=None,
+            book_item=False, one_group=False):
     """``mode``：会话模式（代录 ``operator`` 建任务；直写 ``chat`` 不建任务，`erp_cc_guide_direct_lib`）；``company_name``：换一家公司（MR.ERP 那遍）；
+    ``book_item``：行物料 ERP 里没有、本单账套已读回的存货表里有（同名、编码 ``BK-<tag>``），开始前现算认出，不出物料题（11-30）；
     ``one_group``：只放一个合格的存货科目组（不用人选，只剩预选，同 11-30 云端真机那张票：行物料「新建」、付款「现金」都是预选）。"""
+    new_item = new_item or book_item
     direction = direction or DIRECTION
     co, tag = company_name or company(manifest), "opi" + uuid.uuid4().hex[:6]
     if no_computer:
@@ -101,9 +104,16 @@ groups = [{{"code": "DM", "desc": "วัตถุดิบ", "inv_acc": "11-04-
 if {one_group!r}:
     groups = groups[:1]
 patched = False
-if not seeded and {new_item!r}:
+stock_item = {{"code": "BK-{tag}", "name": "ของใหม่ {tag}", "kind": "stock", "unit": "", "prices": []}}
+if not seeded and {book_item!r}:
     import copy
     data = copy.deepcopy(before)
+    data["products"] = [*(data.get("products") or []), stock_item]
+    facts.save(key, data)
+    before, patched = copy.deepcopy(before), True
+if not seeded and {new_item!r}:
+    import copy
+    data = copy.deepcopy(facts.load(key))
     book = data.setdefault("facts", {{}})
     accounts = book.setdefault("accounts", [])
     have = {{str(row.get("code")) for row in accounts if isinstance(row, dict)}}
@@ -114,7 +124,8 @@ if not seeded and {new_item!r}:
 if seeded:
     mapping = {{"fallback_acc": "51-03-00-00", "vat_input_acc": "11-06-01-00", "ap_acc": "21-01-01-00", "revenue_acc": "41-01-00-00",
                "vat_output_acc": "21-04-01-00", "ar_acc": "11-03-01-00"}}
-    facts.save(key, {{"version": 2, "customers": [], "suppliers": [], "products": [], "warehouses": [{{"code": "01", "name": "คลัง Flow"}}],
+    facts.save(key, {{"version": 2, "customers": [], "suppliers": [], "products": [stock_item] if {book_item!r} else [],
+                     "warehouses": [{{"code": "01", "name": "คลัง Flow"}}],
                      "settings": {{"mainloc": "01"}}, "stock": [], "departments": [],
                      "facts": {{"accounts": [{{"code": code, "name": code, "type": code[0]}} for code in (*mapping.values(), "11-01-01-00",
                                                                                                     "11-04-01-00", "11-04-02-00")],
@@ -124,7 +135,7 @@ print(json.dumps({{"session": made["id"], "task": made.get("task") or "", "intak
                   "facts_before": before if patched else None}}, ensure_ascii=False))
 """)
     return {**out, "company": co, "tag": tag, "direction": direction, "doc_id": "I:" + out["intake"], "no_computer": no_computer,
-            "new_item": new_item, "cases": []}
+            "new_item": new_item and not book_item, "book_item": book_item, "cases": []}
 
 
 def cleanup(lab, manifest, params):
@@ -159,6 +170,10 @@ if {params['task']!r} and frappe.db.exists(tasks.DOCTYPE, {params['task']!r}):
 if frappe.db.exists("Pearnly Assistant Session", {{"session_id": {params['session']!r}}}):
     sessions.delete({params['session']!r})
 frappe.set_user("Administrator")
+if {bool(params.get('book_item'))!r}:
+    # 开始前按账套认领的那件（`express.book_match`）：停用，不留给同一站点的下一格
+    for name in frappe.get_all("ERP Product", filters={{"express_code": "BK-" + {params['tag']!r}}}, pluck="name"):
+        frappe.db.set_value("ERP Product", name, "is_active", 0, update_modified=False)
 if frappe.db.exists("ERP LINE Intake", {params['intake']!r}):
     frappe.delete_doc("ERP LINE Intake", {params['intake']!r}, ignore_permissions=True, force=True)
 frappe.db.commit()
@@ -248,7 +263,12 @@ def judge(params, results, camera_code=None):
          "seen": answered.get("asked"),
          "ok": any(len(a.get("options") or []) >= 1 and "新建" in (a.get("options") or [""])[0]
                    for a in answered.get("asked") or [] if isinstance(a, dict))},
-    ] if params.get("new_item") else [])
+    ] if params.get("new_item") else []) + ([
+        # 11-30：ERP 里没有、本单账套里有的物料，开始前现算认出，卡片不再问它（不提「新建」）
+        {"case": "a line the account set already has is not asked as a new item", "seen": answered.get("asked"),
+         "ok": not any("ของใหม่" in (a.get("q") or "") or any("新建" in o for o in a.get("options") or [])
+                       for a in answered.get("asked") or [] if isinstance(a, dict))},
+    ] if params.get("book_item") else [])
 
 
 def verify(lab, manifest, params, camera_code=None):
@@ -342,6 +362,8 @@ if doc and doc.get("ledger_job") and not {bool(params.get('no_computer'))!r}:
 print(json.dumps({{"intake": row.get("status"), "made": made or "", "doc": doc or {{}},
                   "decided": all(line.get("decided") for line in chosen.get("lines") or [] if line),
                   "new_lines": [bool(line.get("new")) for line in chosen.get("lines") or [] if line],
+                  "line_codes": [frappe.db.get_value("ERP Product", line.get("product"), "express_code") if line.get("product") else ""
+                                 for line in chosen.get("lines") or [] if line],
                   "payment_decided": bool(chosen.get("payment_decided")), "warehouse": chosen.get("warehouse") or "",
                   "task_docs": [r.doc_id for r in task.get("documents") or []], "receipt": receipt}}, default=str))
 """)
@@ -359,7 +381,11 @@ print(json.dumps({{"intake": row.get("status"), "made": made or "", "doc": doc o
     ] + ([
         {"case": "choosing New item on the card is saved on the line (no 417)", "saved": got.get("new_lines"),
          "ok": got.get("new_lines") == [True]},
-    ] if params.get("new_item") else []) + ([] if params.get("no_computer") else [
+    ] if params.get("new_item") else []) + ([
+        {"case": "the line was matched to the account set's item, claimed into ERP by its Express code",
+         "saved": {k: got.get(k) for k in ("line_codes", "new_lines")},
+         "ok": got.get("line_codes") == ["BK-" + params["tag"]] and got.get("new_lines") == [False]},
+    ] if params.get("book_item") else []) + ([] if params.get("no_computer") else [
         {"case": "after the computer's receipt the ticket's task row is entered with the Express number",
          "saved": got.get("receipt"),
          "ok": [(r.get("doc_id"), r.get("state"), r.get("docnum")) for r in (got.get("receipt") or {}).get("rows") or []]

@@ -2517,6 +2517,22 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.cc.operator.intake.book-item"
+title = "ERP CC 代录放票、物料 ERP 没有但本单账套里有：开始前现算按账套认出，卡片不出物料题、不提新建（11-30 云端真机）"
+module = "scripts/flows/erp_cc_operator_intake_book_item.py"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/book_match.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_items.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/products/line_memory.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/masters.py",
+]
+
+[[flow]]
 id = "erp.cc.operator.intake.agreed"
 title = "ERP CC 代录放票、不点开始前卡片直接写入：计划复述过的预选（新建物料、现金）随开始交下，提交成 ERP 采购单、付款不按供应商记住（11-30 云端真机循环 ①）"
 module = "scripts/flows/erp_cc_operator_intake_agreed.py"
