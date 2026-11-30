@@ -307,3 +307,18 @@ TEST 的资料里有 05-ACER-52X，ERP Product 里没有；那次读主档请求
    客户搜索、核编号、取名称都按收款写进的那本账套（本对话账套；网页 / LINE 按今天）已读回的客户表；那本没读过、MR.ERP 公司照旧查 ERP。
 4. **流程格**：`erp.cc.operator.intake.other-book`（同期两本、对话选的不是现用那本：按对话那本认出、不提新建，写入计划目标是对话那本；写入按本对话账套推另有 `erp.cc.conversation-ledger`）；
    `erp.company.masters.latest-tie`（最晚期间并列：同步停下、公司页选一次、记住后同步读与按期间日期写单都用所选那本）。都跑电脑 + 手机。
+
+## 16. 停用范围（主会话 11-30 定 A）与部署注意
+
+- ERP 商品 / 客户 / 供应商各加一列 `express_claimed_from`（Data，只读隐藏，沿用 `express_book` 的标题，不新增界面文案；在 `express.locks` 里同样锁住）。
+  只有写入前按对话账套认领（`masters.claim`）时写入那本账套的键；落库按码认到就清空；自动同步停用时跳过「认领自别的账套」的档（`masters._retirable`）。
+  同步来的档字段为空，跨年度停用口径不变。单测：`express/test_book_match.py` 的 `RetireScope`。
+- **部署注意**：三个 DocType 加列，部署走 `bench migrate`（`deploy.sh` 照常）。迁移前后各核一次三张表有没有 `express_claimed_from` 列
+  （`DESCRIBE \`tabERP Product\`` 等，或 `frappe.get_meta(...).has_field`）。新列空值即可，不用回填补丁。
+  落库查询（`masters._mine`）会读这一列：**先迁移再起新代码的后台进程**，否则主档同步在迁移完成前会报缺列。
+- 产品地图：本分支改到 LINE 入口文件（`erp.line.postback.erp_item`，只能真机），`check-product-map` 在补真机记录前是红的（预期），
+  真机由主会话排（步骤单 `~/pearnly-devtools/handoff-1130/主档认领-LINE真机步骤.md`），记录写回本文件第 17 节。
+
+## 17. 真机记录
+
+（待补：真机后按 `真机记录 | erp.line.postback.erp_item | <日期> | <被测提交 SHA> | <设备> | <通过 / 不通过：原因> | <步骤与看到的结果>` 写一行）
