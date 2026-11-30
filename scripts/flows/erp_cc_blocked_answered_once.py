@@ -89,7 +89,7 @@ def blocked_document(suffix, operator_run):
     frappe.db.commit()
     out["ready_items_" + suffix] = kinds(precheck.collect_document(push.PURCHASE, name))
     if operator_run:
-        push.send(push.PURCHASE, name, operator={{"id": "flow-{tag}", "index": 1, "total": 1}})
+        push.send(push.PURCHASE, name, operator={{"id": "flow-{tag}", "index": 1, "total": 1, "task": made["task"]}})
     else:
         push.send(push.PURCHASE, name)
     frappe.db.commit()
@@ -100,6 +100,9 @@ def blocked_document(suffix, operator_run):
         frappe.db.commit()
     return name, job
 
+# 代录交单都带任务号（写入计划 hand_in、重交、等电脑重试同样）：按任务会话的本对话账套准备；没任务号的代录交单在对话外按硬拦停下（主档认领 11-30）
+made = sessions.create(project=company, period=frappe.utils.nowdate()[:7], mode="operator")
+frappe.db.commit()
 direct, old = blocked_document("D", False)   # 直写交的
 op_name, op_job = blocked_document("O", True)  # 代录交的
 doc_id, op_id = "P:" + direct, "P:" + op_name
@@ -139,7 +142,6 @@ view = api._view(push.PURCHASE, row)
 out["after_view"] = {{"needed": [item["kind"] for item in view["needed"]], "can_retry": view["can_retry"]}}
 
 # 代录会话里代录交的那张停下的单（同 cc_operator_stop_choice 的造法）：页面那张卡不再是提问卡
-made = sessions.create(project=company, period=frappe.utils.nowdate()[:7], mode="operator")
 frappe.db.set_value("Pearnly Assistant Session", {{"session_id": made["id"]}}, "title", "{tag} BQ")
 task = frappe.get_doc(tasks.DOCTYPE, made["task"])
 now = frappe.utils.now_datetime().replace(microsecond=0)

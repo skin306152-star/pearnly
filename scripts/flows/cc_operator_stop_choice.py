@@ -115,7 +115,9 @@ out["s1_payload_group"] = (ready["result"].get("payload") or {{}}).get("stock_ac
 out["s1_ready_hold"] = str(ready["result"].get("hold") or "")[:300]
 
 # S2：交进写账队列，电脑以「同税号两个供应商档」拦下（同电脑回执：写账件转人工带码、单据记成停下）
-push.send(push.PURCHASE, name, operator={{"id": "flow-{tag}", "index": 1, "total": 1}})  # 按代录交（H5 的路径）
+# 代录交单都带任务号（写入计划 hand_in、重交、等电脑重试同样）：按任务会话的本对话账套准备；没任务号的代录交单在对话外按硬拦停下（主档认领 11-30）
+made = sessions.create(project=company, period=frappe.utils.nowdate()[:7], mode="operator")
+push.send(push.PURCHASE, name, operator={{"id": "flow-{tag}", "index": 1, "total": 1, "task": made["task"]}})  # 按代录交（H5 的路径）
 frappe.db.commit()
 job = frappe.db.get_value(push.PURCHASE, name, "ledger_job")
 out["job"] = job
@@ -128,7 +130,6 @@ blocked = precheck.collect_document(push.PURCHASE, name)
 out["s2_items"] = kinds(blocked)
 out["s2_ledger"] = frappe.db.get_value(push.PURCHASE, name, ["ledger_state", "ledger_reason", "ledger_job"], as_dict=True)
 # 代录会话里这张停下的单：卡片带原因那一句；代录预检列出要选的那一项
-made = sessions.create(project=company, period=frappe.utils.nowdate()[:7], mode="operator")
 frappe.db.set_value("Pearnly Assistant Session", {{"session_id": made["id"]}}, "title", "{tag} H5")
 task = frappe.get_doc(tasks.DOCTYPE, made["task"])
 now = frappe.utils.now_datetime().replace(microsecond=0)

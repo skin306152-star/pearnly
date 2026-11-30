@@ -88,7 +88,9 @@ for item in precheck.collect_document(push.PURCHASE, name)["items"]:
         choices.remember(company, choices.STOCK_GROUP, item["subject"], "DM")
         out["group_subject"] = item["subject"]
 frappe.db.commit()
-push.send(push.PURCHASE, name, operator={{"id": "flow-{tag}", "index": 1, "total": 1}})
+# 代录交单都带任务号（写入计划 hand_in、重交、等电脑重试同样）：按任务会话的本对话账套准备；没任务号的代录交单在对话外按硬拦停下（主档认领 11-30）
+made = sessions.create(project=company, period=frappe.utils.nowdate()[:7], mode="operator")
+push.send(push.PURCHASE, name, operator={{"id": "flow-{tag}", "index": 1, "total": 1, "task": made["task"]}})
 frappe.db.commit()
 job = frappe.db.get_value(push.PURCHASE, name, "ledger_job")
 out["job"] = job
@@ -107,7 +109,6 @@ stop = precheck.dialog_stop(push.PURCHASE, name)
 out["stop"] = {{k: stop.get(k) for k in ("digest", "buttons", "device", "batch", "doc")}}
 checked = operator.precheck(company, ["P:" + name])["documents"][0]
 out["operator_needed"] = [(n["kind"], [o.get("code") for o in n.get("options") or []]) for n in checked.get("needed") or []]
-made = sessions.create(project=company, period=frappe.utils.nowdate()[:7], mode="operator")
 frappe.db.set_value("Pearnly Assistant Session", {{"session_id": made["id"]}}, "title", "{tag} BOX")
 task = frappe.get_doc(tasks.DOCTYPE, made["task"])
 now = frappe.utils.now_datetime().replace(microsecond=0)
