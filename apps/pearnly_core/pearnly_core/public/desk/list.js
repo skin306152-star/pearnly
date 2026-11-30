@@ -318,9 +318,18 @@
 			if (!list) return;
 			const buttons = this.$result.find(".pearnly-row-actions").get();
 			const count = this.$frappe_list.find(".list-row-head .list-count")[0];
+			// 窄屏下框架把计数设成 `display: contents`（自己没有框，量出来是 0）：量里面文字的宽（手机上整行横滑后右区
+			// 钉在右边，量成 0 就只剩内边距，计数压到列头上）
+			const counted = el => {
+				const width = el.getBoundingClientRect().width;
+				if (width || !document.createRange) return width;
+				const range = document.createRange();
+				range.selectNodeContents(el);
+				return range.getBoundingClientRect().width;
+			};
 			list.style.setProperty("--pearnly-actions-width", `${Math.max(
 				buttons.length ? Math.max(...buttons.map(el => el.scrollWidth)) : 0,
-				count ? Math.ceil(count.getBoundingClientRect().width) : 0,
+				count ? Math.ceil(counted(count)) : 0,
 			)}px`);
 		}
 		// 勾选状态变化时只做两件事：记下当前勾了哪些行、把结果交给页面自己的选中动作。
@@ -409,29 +418,33 @@
 			this.use_column_settings();
 			return this.refresh();
 		}
-		// 页面菜单里的「Select Columns」：同一页重建列表（库存页切「显示方式」）时只挂一次，点时找当前这张列表
+		// 页面菜单里的「Select Columns」：每次建列表都挂（页面重画时 `p.clear_page` 会清菜单）；原生 `add_menu_item` 按文字去重，
+		// 同一页重建列表（库存页切「显示方式」）不会多出一项；点时找这一页当前的那张列表
 		setup_columns_menu() {
 			if (this.container || !this.page?.add_menu_item) return;
 			this.page.pearnly_columns_list = this;
-			if (this.page.pearnly_columns_menu) return;
-			this.page.pearnly_columns_menu = true;
 			this.page.add_menu_item(__("Select Columns"), () => this.page.pearnly_columns_list?.open_column_settings());
 		}
 		open_column_settings() {
 			const box = this.$frappe_list?.find(".result-container")[0];
 			return p.table_columns.open({columns: this.all_spec, chosen: this.column_settings(),
-				width_of: name => this.column_width(name), room: (box?.clientWidth || window.innerWidth) * 0.6,
+				// 冻结合计的 60% 只按列宽算（不含列间距）；贴边位置（apply_frozen）才含间距
+				width_of: name => this.column_width(name, false), room: (box?.clientWidth || window.innerWidth) * 0.6,
 				on_save: next => this.save_column_settings(next.hidden, next.frozen)});
 		}
-		// 一列此刻的宽度（表头那格；没显示的按设定宽度估）
-		column_width(fieldname) {
+		// 一列此刻的宽度（表头那格；没显示的按设定宽度估）；`gap` 连右边的列间距一起算（贴边位置要用）
+		column_width(fieldname, gap = true) {
 			const cell = this.$result?.find(`.list-row-head .list-row-col[data-fieldname="${fieldname}"]`)[0];
-			if (cell) return cell.getBoundingClientRect().width + (parseFloat(getComputedStyle(cell).marginRight) || 0);
+			if (cell) return cell.getBoundingClientRect().width + (gap ? parseFloat(getComputedStyle(cell).marginRight) || 0 : 0);
 			const col = this.all_spec.find(item => item.fieldname === fieldname);
 			return col?.width || col?.min_width || 120;
 		}
 		apply_frozen() {
 			if (!this.$result) return;
+			// 右区（表头的计数、行的按钮）原生就 `position: sticky; right: 0` 钉在右边；表头那块原生没有底色，横滑时压在列头字上：
+			// 给它表头实际的底色（同冻结的格子取法）
+			const right = this.$result.find(".list-row-head .level-right")[0];
+			if (right) { right.style.backgroundColor = ""; right.style.backgroundColor = p.table_columns.background(right); }
 			p.table_columns.stick({order: this.spec.map(col => col.fieldname), frozen: this.column_settings().frozen,
 				cells: name => this.$result.find(`.list-row-col[data-fieldname="${name}"]`).toArray(),
 				all: this.$result.find(".list-row-col[data-fieldname]").toArray(), width_of: name => this.column_width(name)});
@@ -467,13 +480,16 @@
 				const row = this.$result.find(".list-row")[0];
 				const px = (el, property) => parseFloat(getComputedStyle(el)[property]) || 0;
 				const columns = Array.from(row.querySelectorAll("[data-fieldname]"));
-				const minColumns = columns.reduce((sum, el, i) =>
-					sum + this.spec[i].min_width + px(el, "marginRight"), 0);
+				// 手机上名称列最多 40% 屏宽（product.css），按这个算底线
+				const floor = i => (i === 0 && frappe.is_mobile?.() ? Math.min(this.spec[0].min_width || 0, window.innerWidth * 0.4)
+					: this.spec[i].min_width || 0);
+				const minColumns = columns.reduce((sum, el, i) => sum + floor(i) + px(el, "marginRight"), 0);
 				const right = row.querySelector(".level-right");
 				const minWidth = minColumns + right.getBoundingClientRect().width
 					+ px(row.parentElement, "paddingLeft") + px(row.parentElement, "paddingRight");
-				// 手机与电脑同一张表（11-30 用户「按网页端真实现实效果，内容区左右滑动」）：不再在手机上压成一屏宽，放不下就在结果区里横滑
-				this.$result.children(".list-row-container").css({width: "100%", minWidth});
+				// 手机与电脑同一张表（11-30 用户「按网页端真实现实效果，内容区左右滑动」）：行宽随内容（原生 `fit-content`），至少一屏、
+				// 至少各列底线宽之和；放不下就在结果区里横滑（不再写死 100%：那样名称后面的列被截在左区里、表头计数压到列头上）
+				this.$result.children(".list-row-container").css({width: "fit-content", minWidth: `max(100%, ${Math.ceil(minWidth)}px)`});
 			}
 			this.apply_frozen();
 			if (this.container) {

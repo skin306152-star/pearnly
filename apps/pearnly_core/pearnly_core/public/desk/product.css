@@ -121,7 +121,21 @@ body.pearnly-product-desk .pearnly-wrap-subject .result .list-subject > a.level-
 body.pearnly-product-desk .frappe-list .result-container .result {
 	overflow: visible;
 }
+/* 行与表头的左区随各列撑开、不收窄（否则名称以外的列被左区的 overflow 截掉、右区压上来）；整行宽见 list.js resize_list */
+body.pearnly-product-desk .frappe-list .result .list-row .level-left,
+body.pearnly-product-desk .frappe-list .result .list-row-head .level-left.list-header-subject {
+	flex: 1 0 auto;
+	overflow: visible; /* 原生行左区带 `ellipsis`（overflow: hidden），会让冻结的格子贴不住（各格自己仍截断） */
+}
 @media (max-width: 575.98px) {
+	/* 手机上名称列最多占屏宽 40%（长名称折行 / 省略），其余列才看得到、也还冻得下别的列（冻结合计上限 60%） */
+	/* 表头与各行同宽（固定 40vw，不随各行内容伸缩），列才对得齐；列定义的行内宽度 / 底线在手机上让位 */
+	body.pearnly-product-desk .frappe-list .result .list-row-col.list-subject {
+		flex: 0 0 40vw !important;
+		width: 40vw !important;
+		min-width: 0 !important;
+		max-width: 40vw !important;
+	}
 	body.pearnly-product-desk .layout-main-section .frappe-list .result-container .list-row-container:not(:has(.list-row-head)) .list-row.level {
 		align-items: center;
 	}
