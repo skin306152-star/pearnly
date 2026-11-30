@@ -376,11 +376,11 @@ paths = ["frontend/assistant/src/lib/desktop.ts", "companion/src/companion/tomo_
 markers = ["from \"@/lib/desktop\"", "tomo_bridge"]
 search = ["frontend/assistant/src/**", "companion/src/**"]
 entries = ["cc.desktop.bridge", "cc.settings.connection", "cc.operator.page", "cc.desktop.operator", "cc.mrerp-login", "cc.desktop.cloud-express"]
-not_entries = { "companion/src/companion/cloud_link/cloud_package.py" = "只在说明里提到 tomo_bridge：它是桥调用的一方（cloud_pair_begin 时备好隧道盘 cc\\ 的三个安装文件），本身不调用桥；入口 cc.desktop.cloud-express 已登记", "companion/src/companion/mrerp_operator/login.py" = "只在说明里提到 tomo_bridge：它是桥调用的一方（实操页 MR.ERP 登录 operator_authorize / operator_forget，开关打开才用），不调用桥；入口 cc.mrerp-login、cc.desktop.operator.mrerp 已登记", "companion/src/companion/cloud_link/__init__.py" = "包说明里提到 tomo_bridge 的 cloud_pending / cloud_token，本身不调用桥；云端 Express 的桥动作入口是 cc.desktop.cloud-express" }
+not_entries = { "companion/src/companion/cloud_link/cloud_package.py" = "只在说明里提到 tomo_bridge：它是桥调用的一方（cloud_pair_begin 时备好隧道盘 cc\\ 的三个安装文件），本身不调用桥；入口 cc.desktop.cloud-express 已登记", "companion/src/companion/mrerp_operator/login.py" = "只在说明里提到 tomo_bridge：它是桥调用的一方（代录页 MR.ERP 登录 operator_authorize / operator_forget，开关打开才用），不调用桥；入口 cc.mrerp-login、cc.desktop.operator.mrerp 已登记", "companion/src/companion/cloud_link/__init__.py" = "包说明里提到 tomo_bridge 的 cloud_pending / cloud_token，本身不调用桥；云端 Express 的桥动作入口是 cc.desktop.cloud-express" }
 
 [[part]]
 id = "cc-sidebar-list"
-name = "CC 侧栏列表（对话与实操任务共用：按公司分组、行外壳、行菜单、改名、删除确认、拖动编排、手排顺序与折叠、键盘多选）"
+name = "CC 侧栏列表（对话与代录任务共用：按公司分组、行外壳、行菜单、改名、删除确认、拖动编排、手排顺序与折叠、键盘多选）"
 paths = ["frontend/assistant/src/components/assistant-ui/thread-list.tsx", "frontend/assistant/src/components/assistant-ui/sidebar-group.tsx", "frontend/assistant/src/components/assistant-ui/projects.tsx", "frontend/assistant/src/components/delete-chats.tsx", "frontend/assistant/src/lib/managed-agents/sidebar-groups.ts", "frontend/assistant/src/lib/managed-agents/sidebar-drag.ts", "frontend/assistant/src/lib/managed-agents/sidebar-order.ts", "frontend/assistant/src/lib/managed-agents/sidebar-fold.ts", "frontend/assistant/src/lib/sidebar-keys.ts"]
 markers = ["@/components/assistant-ui/thread-list\"", "@/components/assistant-ui/sidebar-group\"", "@/components/assistant-ui/projects\"", "@/components/delete-chats\"", "@/lib/managed-agents/sidebar-groups\"", "@/lib/managed-agents/sidebar-drag\"", "@/lib/managed-agents/sidebar-order\"", "@/lib/managed-agents/sidebar-fold\"", "@/lib/sidebar-keys\""]
 search = ["frontend/assistant/src/**"]
@@ -396,7 +396,7 @@ entries = ["cc.assistant", "cc.operator.page"]
 
 [[part]]
 id = "cc-drag"
-name = "CC 共用拖动（侧栏对话与任务、会话栏卡片、实操资料分组）"
+name = "CC 共用拖动（侧栏对话与任务、会话栏卡片、代录资料分组）"
 paths = ["frontend/assistant/src/components/ui/drag.tsx"]
 markers = ["@/components/ui/drag\""]
 search = ["frontend/assistant/src/**"]
@@ -413,7 +413,7 @@ not_entries = { "frontend/assistant/src/components/tool-uis/guide-run-card.tsx" 
 
 [[part]]
 id = "cc-composer"
-name = "CC 输入框（对话页与实操主栏同一个）"
+name = "CC 输入框（对话页与代录主栏同一个）"
 paths = ["frontend/assistant/src/components/assistant-ui/thread.tsx", "frontend/assistant/src/components/assistant-ui/attachment.tsx"]
 markers = ["@/components/assistant-ui/thread\"", "@/components/assistant-ui/attachment\""]
 search = ["frontend/assistant/src/**"]
@@ -429,7 +429,7 @@ entries = ["cc.assistant", "cc.operator.page"]
 
 [[part]]
 id = "cc-prefs-sync"
-name = "CC 个人排列同步（对话 order / view / cards 与实操 operator 份）"
+name = "CC 个人排列同步（对话 order / view / cards 与代录 operator 份）"
 paths = ["frontend/assistant/src/lib/prefs-sync.ts", "apps/pearnly_core/pearnly_core/assistant/prefs.py"]
 markers = ["@/lib/prefs-sync\"", "assistant.prefs"]
 search = ["frontend/assistant/src/**", "apps/pearnly_core/**"]
@@ -2137,7 +2137,7 @@ files = ["apps/pearnly_core/pearnly_core/desk/error_detail.py", "apps/pearnly_co
 id = "erp.cc.companies"
 product = "ERP"
 where = "ERP 版 CC 按公司（侧栏公司组、公司列表、公司页、知识库、待处理、CC 公司工具）"
-steps = "ERP 账号（两家公司、员工只见其一）打开 CC：侧栏「公司」、公司页（在浏览器中打开）、知识库增删与 CC「允许」卡片、「公司 · 月份」对话末尾「需要处理」框里点开到单据页（没有对话的月份侧栏一行占位）、添加公司在 CC 弹窗里从账套建（对话 / 代录两种模式，员工没有这个按钮）；实操选公司"
+steps = "ERP 账号（两家公司、员工只见其一）打开 CC：侧栏「公司」、公司页（在浏览器中打开）、知识库增删与 CC「允许」卡片、「公司 · 月份」对话末尾「需要处理」框里点开到单据页（没有对话的月份侧栏一行占位）、添加公司在 CC 弹窗里从账套建（对话 / 代录两种模式，员工没有这个按钮）；代录选公司"
 expect = "只见本人可见的启用公司；只出 ERP 声明的分区；不调 Cowork 接口；知识库与待处理随事件更新"
 check = "manual"
 files = ["apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_projects.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_service.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_companies.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_context.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_tools.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/company_notes.py", "apps/pearnly_erp_portal/pearnly_erp_portal/express/pending.py", "apps/pearnly_erp_portal/pearnly_erp_portal/express/companies.py"]
@@ -2644,8 +2644,8 @@ files = ["apps/pearnly_core/pearnly_core/express_operator/api.py", "frontend/ass
 [[entry]]
 id = "cc.operator.thread"
 product = "CC"
-where = "实操任务页底部的对话（对话框甲：任务里一段对话，工具查进度、交代跳过 / 重做，中途要人选的单在任务记录里点选项）"
-steps = "离线：tests/test_express_operator_feed.py（统一对话框架：代录事件源全排列、重放一致、增量、只推主人、业务调用不变、两个补丁幂等）+ tests/test_express_operator_tasks.py（对话只建一次、说明转义、控制只认本任务的单、作答只交未完成的单、删任务连对话、工具编号）+ tests/test_cc_operator.py；实机：实验栈挂本分支，Cowork、ERP 各开一个实操任务，打字问「今天录了多少」「第 1 张为什么没录」、说「跳过第 2 张」，一张停在要选的单点选项接着录"
+where = "代录任务页底部的对话（对话框甲：任务里一段对话，工具查进度、交代跳过 / 重做，中途要人选的单在任务记录里点选项）"
+steps = "离线：tests/test_express_operator_feed.py（统一对话框架：代录事件源全排列、重放一致、增量、只推主人、业务调用不变、两个补丁幂等）+ tests/test_express_operator_tasks.py（对话只建一次、说明转义、控制只认本任务的单、作答只交未完成的单、删任务连对话、工具编号）+ tests/test_cc_operator.py；实机：实验栈挂本分支，Cowork、ERP 各开一个代录任务，打字问「今天录了多少」「第 1 张为什么没录」、说「跳过第 2 张」，一张停在要选的单点选项接着录"
 expect = "回答按任务真实进度；跳过 / 重做由执行的电脑照做；点选项后这张交回同一个任务录成；对话侧栏里看不到任务的对话；Cowork、ERP 的其他对话工具照常"
 check = "manual"
 files = ["apps/pearnly_core/pearnly_core/express_operator/tasks.py", "apps/pearnly_core/pearnly_core/express_operator/tools.py", "apps/pearnly_erp_portal/pearnly_erp_portal/hooks.py", "frontend/assistant/src/lib/managed-agents/runtime-provider.tsx", "apps/pearnly_core/pearnly_core/express_operator/feed.py", "apps/pearnly_core/pearnly_core/patches/v0_0_9_operator_task_sessions.py", "apps/pearnly_core/pearnly_core/patches/v0_0_10_operator_order_into_sessions.py"]
@@ -2671,7 +2671,7 @@ files = ["companion/src/companion/mrerp_operator/engine.py", "companion/src/comp
 [[entry]]
 id = "cc.operator.page"
 product = "CC"
-where = "代录会话（统一对话框架 11-04：代录任务就是一段对话会话，同一个 thread、runtime、新建页、侧栏按 mode 筛、停止键；左上角「直写 / 实操」两个图标、Ctrl / ⌘ + Shift + 1 / 2；代录状态由服务端代录事件源翻成统一事件，卡片与步骤 components/tool-uis/operator-*，卡片照旧调 pearnly_core.express_operator.api 的 documents / precheck / start / task_answer / task_resume / resolve / task_settle / regroup / intake；执行电脑上的桥 components/operator/bridge.ts）"
+where = "代录会话（统一对话框架 11-04：代录任务就是一段对话会话，同一个 thread、runtime、新建页、侧栏按 mode 筛、停止键；左上角「直写 / 代录」两个图标、Ctrl / ⌘ + Shift + 1 / 2；代录状态由服务端代录事件源翻成统一事件，卡片与步骤 components/tool-uis/operator-*，卡片照旧调 pearnly_core.express_operator.api 的 documents / precheck / start / task_answer / task_resume / resolve / task_settle / regroup / intake；执行电脑上的桥 components/operator/bridge.ts）"
 steps = "离线：tests/test_cc_operator.py（假事件按 14.10 形状进同一个 reducer：开始前卡片停着不算在跑、不走 confirm / run_tool；同一步认最新的结果或进度；收尾一句带报告；卡片按钮调的接口与参数；桥合成进度、task_running 一次、取到 stop 走桥停下、做完 task_settle + 桥 settle；侧栏 listing 带 mode、代录新建带 mode=operator、旧任务链接按任务号找会话）；实机：实验栈挂本分支与 U1 服务端，Cowork、ERP 各在代录模式新建一段（不选公司发不出），放资料看上传卡片，点「开始」，在执行电脑看状态行第 n/N 张，点 ■ 停下、「继续」"
 expect = "两个产品同一套；代录侧栏只列代录会话、直写只列直写会话；开始前、中途选、继续的卡片样子同「允许」卡片；停止就是对话的 ■ / Esc；没有右侧栏"
 check = "offline"
