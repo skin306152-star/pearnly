@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-VERSION = "1.12.26"
+VERSION = "1.12.30"
 
 
 def version_tuple(v: str) -> tuple:
