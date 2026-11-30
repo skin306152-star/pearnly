@@ -23,29 +23,32 @@ $ErrorActionPreference = 'Stop'
 # 人手动粘贴的命令不带它：照旧在当前桌面里起 CC，不注销。
 #
 # 注销前的护栏（11-30 主会话：绝不能注销用户的工作会话）：「启动程序只在新建会话里执行」是前提，但服务商配置不同、万一在重连回的
-# 旧会话里也跑了，注销就会关掉别人的活。所以注销前先自证这是安装连接刚新建的会话，三条都满足才注销：
-#   1. 本会话里没有 explorer.exe——启动程序替代了桌面外壳，新建的安装会话没有外壳；人平常登录的会话都有；
-#   2. 本会话里没有 ExpressI.exe / EXCEL.EXE / WINWORD.EXE 等业务程序；
-#   3. 本会话是刚登录的——本会话里读得到开始时刻的进程，最早的一个不早于本脚本开始前 10 分钟（只比云端主机自己的时钟，
-#      不用桥那边生成令牌的时刻：两台电脑的时钟可能差几分钟）。
-# 任一条不满足：不注销，当作人手动装（在本会话里起 CC），并在隧道 ctl\install-done 写 kept 告诉桥；注销时写 logoff。
+# 旧会话里也跑了，注销就会关掉别人的活。所以注销前先自证这是安装连接刚新建的会话，两条都满足才注销：
+#   1. 本会话是刚登录的：本会话里读得到开始时刻的进程，最早的一个不早于本脚本开始前 2 分钟。依据：11-30 真机安装会话 630 从登录到
+#      脚本第一次动作 16.6 秒；重连回的旧会话（例如 19:32 那轮留下的 628、用户自己的桌面）最早的进程是几分钟到几小时前起的。
+#      只比云端主机自己的时钟，不用桥那边生成令牌的时刻（两台电脑的时钟可能差几分钟）；
+#   2. 本会话里没有 ExpressI / Express / EXCEL / WINWORD 等业务程序。
+# 有没有 explorer 不作判据：11-30 真机这台 TSplus 主机带启动程序的新会话（630）里也起了外壳。
+# 任一条不满足：不注销、也不在本会话里起 CC（重连回的会话之后未必是桥平常连接拿到的那个，起了会多一份够不到隧道的 CC），
+# 在隧道 ctl\install-done 写 kept；桥据此回平常连接并提示需先注销云端登录（注销后新登录，CC.lnk 拉起云端 CC）。注销时写 logoff。
 $scriptStarted = (Get-Process -Id $PID).StartTime
-function Test-FreshInstallSession {
+function Test-FreshInstallSession($Procs, [datetime]$Started) {
+    $busy = @('ExpressI', 'Express', 'EXCEL', 'WINWORD')
+    if (@($Procs | Where-Object { $busy -contains $_.ProcessName }).Count -gt 0) { return $false }
+    $times = @($Procs | ForEach-Object { try { $_.StartTime } catch { $null } } | Where-Object { $_ })
+    if ($times.Count -eq 0) { return $false }
+    $oldest = ($times | Measure-Object -Minimum).Minimum
+    return (($Started - $oldest).TotalMinutes -le 2)
+}
+function Get-SessionProcesses {
     try {
         $sid = (Get-Process -Id $PID).SessionId
-        $procs = @(Get-Process | Where-Object { $_.SessionId -eq $sid })
-        if ($procs | Where-Object { $_.ProcessName -ieq 'explorer' }) { return $false }
-        $busy = @('ExpressI', 'Express', 'EXCEL', 'WINWORD')
-        if ($procs | Where-Object { $busy -contains $_.ProcessName }) { return $false }
-        $times = @($procs | ForEach-Object { try { $_.StartTime } catch { $null } } | Where-Object { $_ })
-        if ($times.Count -eq 0) { return $false }
-        $oldest = ($times | Measure-Object -Minimum).Minimum
-        return (($scriptStarted - $oldest).TotalMinutes -le 10)
+        return @(Get-Process | Where-Object { $_.SessionId -eq $sid })
     }
-    catch { return $false }
+    catch { return @() }
 }
 $script:freshSession = $false
-if ($Logoff) { $script:freshSession = Test-FreshInstallSession }
+if ($Logoff) { $script:freshSession = Test-FreshInstallSession (Get-SessionProcesses) $scriptStarted }
 function Write-Done([string]$What) {
     try { [System.IO.File]::WriteAllText((Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'ctl') 'install-done'), $What) } catch { }
 }
@@ -185,8 +188,8 @@ $link.WorkingDirectory = $dest
 $link.Save()
 [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($link)
 [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
-if (-not ($Logoff -and $script:freshSession)) {
-    # 人手动装、或护栏判定不是刚新建的安装会话（不注销）：在本会话里起 CC
+if (-not $Logoff) {
+    # 人手动装：在当前桌面里起 CC（带 -Logoff 时不起：新建的安装会话随后注销，不是新建的会话见上面护栏说明）
     Start-Process -FilePath $exe -ArgumentList @('--cloud') -WorkingDirectory $dest | Out-Null
 }
 Stop-With $line $code
