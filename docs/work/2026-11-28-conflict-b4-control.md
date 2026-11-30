@@ -110,3 +110,12 @@
 - `PEARNLY_LINE_LOGIN_LAB_CONTEXT=colima-pearnly-ctl4 sh scripts/line-login-lab.sh all`（真 Keycloak 26.7.4 + 假 LINE，erp.lab / erp2.lab / billing.lab）：**40/40 通过**，含 E3 解绑后删 LINE 人、H1–H3 改绑（原持有人会话撤销、LINE 人仍只一个）、I1 补建、M1–M6 两个租户各自绑同一个 LINE、解绑一边保留另一边、L1–L6 共享入口与最后一边解绑删人。
 - `tests/test_release_member_identity.py`（`unified-release-lab.yml`，release-control / release-erp 两个站点，stdin 给 `configure-member-identity.py`）：前 7 项通过——私有 RPC 建成员 / 登录 / 重放 / 池隔离、Recorder、Keycloak 改不了归属、丢回复恢复、重置密码与结果不明恢复、并发建同一人收敛、**注销清除**（`purge_members` 预检 / 冻结 / 未完成建号恢复 / 精确删除 / 404 重放 / 外来归属保护）。第 8 项「ERP Admin 加成员」停在测试本身过时：`add_member` 现在要求名字、岗位改成按功能勾选，测试里的 `roles=["ERP Products"]` 被拒（`Not permitted`）。这一段测的是 ERP 团队页，不是本分支改动，测试未改（另记待办）。
 - 没测到：`move_members`（换池）没有实验覆盖（这份测试与 LINE 登录实验都不走它），只有离线单测。
+- 全闸门（6c8e34412 之前的头，本节只加文档）：298 步全过；候选离线（生产镜像 4b5dec8b）LANE EXIT 0。
+
+### code-review（medium，origin/main...本分支）
+
+| 发现 | 真问题 | 修了 | 耗时 |
+|---|---|---|---|
+| 1 | 0（小问题） | 0 | 约 10 分钟 |
+
+1. `move_members` 的旧池关联行是普通读、拿命名锁后没有加锁重读（link / unlink 都重读）。换池只由管理后台手动发起，同租户同时解绑时只会多一次幂等的释放，`_release` 里加锁的 `_still_bound` 兜底，结果正确。不改。
