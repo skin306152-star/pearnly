@@ -611,3 +611,22 @@
 2. 原有：`service.reserved()` 读收款明细上限 `MAX_INVOICES * 200` 行、超过静默截断，占用会少算。④ 只是从 `_rows` 搬过来，不在本分支改，记进共享笔记「已知问题与结论.md」。
 
 排除：Express 状态「失败」档的 `not in` / `not like` 遇到原因为空（NULL）——锁定版本 Frappe 查询引擎对这两个运算符自动套 `ifnull`（`database/query.py` `_should_apply_ifnull`），不会漏。
+
+### 共用件逐入口实测（11-30，maclab `pearnly-b3` 挂本分支；`check-impact.py --base origin/main`：desk-list 43、erp-transactions 24、cc-desktop 15）
+
+自动入口用 `scripts/smoke/run.py --target local`（站点 / 端口 / 容器换成 b3 的包装，账号 acc.erp@ / acc.cowork@maclab.test，界面中文）：
+
+- **通过（32）**：ERP 页面 20 个（products、inventory、stock-in / out / transfer / adjust / card / count、cashier、company、warehouses、team、purchase、suppliers、sales、pos-receipts、pos-shifts、clients、tasks、collections，0.5–1.1 秒；home 第二次 2.2 秒）；Cowork 页面 8 个（home、intake、recon-bank / income / vat、stocktake、work、team）；详情 sales / purchase / stock-out 已作废 3 个；`erp.products.find-by-code`。
+- **不通过（2，与本分支无关）**：`erp.detail.sales.submitted`、`erp.detail.purchase.submitted` 找「取消」没找到（页面是「作废」，冒烟期望写的是 Cancel）。同一份数据挂修前 2d70d6f27 同样不通过；本分支没改详情页按钮。`erp.page.home` 第一次 3.1 秒超 3 秒时限（同时在跑 colima 起 VM 与导镜像），修前 2.2 秒、修后重跑 2.2 秒，通过。
+- **没测到**：DMS 4 个页面（b3 没有 DMS 栈；list.js 的改动只对页面声明的筛选字段去掉 is_virtual，DMS 页面没有虚字段）；详情草稿 2 个、入库已提交 1 个（实验库首页没有这种单）；`not-permitted` 2 个（实验站没有受限账号）；`erp.cc.write`、`erp.cc.stock-entry`、`cowork.express.push`（要测试机 CC 写 C 盘 T 账套）；`erp.report.stock-summary-qty-sort`（探针只认测试租户，拒实验站）；manual / offline 47 个（测试机 CC、LINE 真机、扫码、打印等，交验收；其中 `erp.line.postback.erp_save` / `erp_cancel` 进 train-1130 集成分支用三星做，记录行随后补）。
+- 浏览器实测「Express 状态」筛选（新）：入库页「筛选」→ 字段「Express 状态」/ 等于 → 值框可选，下拉列「录入中 / 成功 / 失败 / 结果不明」；选「成功」0 条、「失败」8 / 8（Express 列都是失败），与库里逐张 `ledger_word` 计数（入库 失败 8、录入中 4、没接 94）一致；清筛选回 106。控制台只有实验站一直有的 socket.io Unauthorized。采购列表筛选前一轮已实测（1605 → 22）。
+
+`shared.conflict-catch` 与收款锁序（实验格，挂本分支）：收款 11 格直调各 10 轮全过；经入口 3 格修前（挂 2d70d6f27）/ 修后：
+
+| 经入口的格 | 修前 2d70d6f27 | 修后 |
+|---|---|---|
+| 同账套不同客户同时放行 | 10/10 | 10/10 |
+| 别笔草稿改动 / 作废 × 放行 | 10/10（内部撞 1213 共 5 次，靠整笔重来接住） | 10/10（没有 1213） |
+| 写账回执 × 放行 | 0/10（回执 10 轮全报 1213 死锁） | 10/10（2 次读视图旧了按设计整笔重来） |
+
+另：变基到 main 9f6555c75（推送钩子与 `scripts/public-scan.py`，与本分支不重叠），全闸门重跑。
