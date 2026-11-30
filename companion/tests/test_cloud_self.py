@@ -382,7 +382,8 @@ def test_the_bridge_gives_up_after_the_timeout_and_clears_its_request(tmp_path):
     host.stop()
 
 
-def test_disconnect_asks_the_cloud_to_uninstall_before_stopping(tmp_path, vault, monkeypatch):
+def test_remove_asks_the_cloud_to_uninstall_before_stopping_and_disconnect_does_not(tmp_path, vault, monkeypatch):
+    """「移除」才请云端删安装；「断开」只断开，云端的安装留着（11-30 主会话：以 11-28「断开只断开」为准）。"""
     log, holder = [], {}
     monkeypatch.setattr(_FakeHost, "running", True, raising=False)
     monkeypatch.setattr(_FakeHost, "uninstall_cloud", lambda self: log.append(("uninstall", self.host)) or "scheduled",
@@ -391,6 +392,9 @@ def test_disconnect_asks_the_cloud_to_uninstall_before_stopping(tmp_path, vault,
     args = json.dumps({"host": HOST, "port": 3390, "user": "CLOUDUSER-01"})
     _wait(bridge, bridge.call("cloud_connect", args))
     assert _wait(bridge, bridge.call("cloud_disconnect", "{}")) == {"ok": True}
+    assert ("uninstall", HOST) not in log and log[-1] == ("stop", HOST)
+    _wait(bridge, bridge.call("cloud_connect", args))
+    assert _wait(bridge, bridge.call("cloud_forget", "{}")) == {"ok": True}
     assert log[-2:] == [("uninstall", HOST), ("stop", HOST)]
     bridge.shutdown()
 
@@ -409,7 +413,7 @@ def test_a_connect_made_while_waiting_for_the_receipt_is_kept(tmp_path, vault, m
     monkeypatch.setattr(_FakeHost, "uninstall_cloud", reconnect_meanwhile, raising=False)
     _wait(bridge, bridge.call("cloud_connect", args))
     first = bridge._cloud_host
-    assert _wait(bridge, bridge.call("cloud_disconnect", "{}")) == {"ok": True}
+    assert _wait(bridge, bridge.call("cloud_forget", "{}")) == {"ok": True}
     assert bridge._cloud_host is not first and log.count(("stop", HOST)) == 0   # 新起的没被停
     assert [link.host for link in holder["store"].links] == [HOST]              # 连接没被删
     bridge.shutdown()

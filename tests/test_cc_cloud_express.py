@@ -175,7 +175,8 @@ def pairing_block(text):
 class CloudPairingBlock(unittest.TestCase):
     def test_shown_after_connect_and_from_the_menu(self):
         text = read(ROW)
-        self.assertIn("if (connected && !cloud && !status.installing) pair();", text)   # 云端没报过状态、桥也没在替人装才给命令
+        # 只对旧桌面版（没有自动安装、cloud_status 不带 forget）自动给命令；新桌面版由桥用连接时启动程序装，命令只留在「···」
+        self.assertIn("if (connected && !cloud && !status.installing && !status.forget) pair();", text)
         self.assertIn("onClose(true);", text)
         self.assertIn('<Dialog open onOpenChange={(v) => !v && onClose(false)}>', text)
         self.assertIn("{pairing !== null && <CloudPairing key={pairing} api={api} onDone={() => setPairing(null)} />}", text)
