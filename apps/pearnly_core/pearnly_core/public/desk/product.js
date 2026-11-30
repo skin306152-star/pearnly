@@ -662,10 +662,12 @@ frappe.provide("frappe.pearnly");
 		};
 		const plain = html => $("<div>").html(html).text();
 		const header_extra = 16;  // 列头右边留给排序箭头 / 菜单
+		// 先把要量的格子都放好、再一次读（每放一格就读会逼浏览器每次重排，行多时卡住）
 		const natural = specs.map((spec, index) => {
 			const line = row();
-			const widths = [cell(line, p.escape(spec.name || ""), null, index).getBoundingClientRect().width + header_extra,
-				...shown.map(values => cell(line, values[index], null, index).getBoundingClientRect().width)];
+			const head = cell(line, p.escape(spec.name || ""), null, index);
+			const body = shown.map(values => cell(line, values[index], null, index));
+			const widths = [head.getBoundingClientRect().width + header_extra, ...body.map(el => el.getBoundingClientRect().width)];
 			probe.replaceChildren();
 			return Math.ceil(Math.max(...widths)) + 2;
 		});
@@ -680,13 +682,12 @@ frappe.provide("frappe.pearnly");
 		const room = p.table_columns.room(inner) - 2 * frozen.length;
 		const used = frozen.reduce((sum, spec) => sum + spec.width, 0);
 		if (used > room) for (const spec of frozen) spec.width = Math.floor(spec.width * room / used);
-		const heights = shown.map(values => {
+		const lines = shown.map(values => {
 			const line = row();
 			specs.forEach((spec, index) => cell(line, values[index], spec.width, index));
-			const height = Math.max(PHONE_ROW, Math.ceil(line.getBoundingClientRect().height));
-			probe.replaceChildren();
-			return height;
+			return line;
 		});
+		const heights = lines.map(line => Math.max(PHONE_ROW, Math.ceil(line.getBoundingClientRect().height)));
 		shell.remove();
 		return heights;
 	};
@@ -762,8 +763,9 @@ frappe.provide("frappe.pearnly");
 			checkboxColumn: false,
 			language: frappe.boot.lang,
 			translations: frappe.utils.datatable.get_translations(),
-			...(phone ? {cellHeight: heights} : {}),
 			...table_options,
+			// 手机上各行高度是照 `phone_layout` 定的列宽量的：列宽不能再被表格组件按比例 / 铺满重分
+			...(phone ? {cellHeight: heights, layout: "fixed"} : {}),
 		});
 		parent[0].classList.toggle("pearnly-table-pick", Boolean(pick && p.table_columns));
 		if (phone) {

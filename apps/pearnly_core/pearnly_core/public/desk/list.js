@@ -481,6 +481,7 @@
 			if (this.compact_columns) this.apply_column_widths();
 			const phone = Boolean(frappe.is_mobile?.());
 			if (phone) this.phone_column_widths();
+			else this.clear_phone_columns();
 			this.set_trailing_width();
 			if (phone) this.$result.children(".list-row-container").css({width: "fit-content", minWidth: "100%"});
 			else if (this.compact_columns && this.data.length) {
@@ -524,6 +525,16 @@
 					Object.assign(el.style, {width, flex: `0 0 ${width}`, minWidth: width, maxWidth: width});
 				}
 			}
+		}
+		// 窗口从手机宽度变回电脑宽度（没重建列表）：去掉手机上写的列宽上限与换行标记、结果区的最高限制，回到电脑的画法
+		clear_phone_columns() {
+			if (!this.$result) return;
+			for (const el of this.$result.find(".list-row-col.pearnly-wrap-col, .list-row-col[style*='max-width']").toArray()) {
+				el.classList.remove("pearnly-wrap-col");
+				el.style.maxWidth = "";
+			}
+			const box = this.$result.parent(".result-container")[0];
+			if (box) box.style.maxHeight = "";
 		}
 		// 原生把结果区定成「从它顶上到分页之上」的整块高度（base_list.js `set_result_height`），横向滚动条就画在这块的最底下：
 		// 手机上行少时滚动条离表格很远、找不到（11-30 主会话看截图）。手机上这块改成最多那么高、行少时随行收短，
