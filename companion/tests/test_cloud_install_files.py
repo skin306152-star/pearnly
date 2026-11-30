@@ -416,8 +416,8 @@ def test_the_install_connection_command_logs_its_session_off():
     assert "explorer" not in script.split("function Test-FreshInstallSession", 1)[1].split("function Get-SessionProcesses", 1)[0]
     assert "$busy = @('ExpressI', 'Express', 'EXCEL', 'WINWORD')" in script
     assert "return (($Started - $oldest).TotalMinutes -le 2)" in script
-    assert "    if ($Logoff -and $script:freshSession) {\n        Write-Done 'logoff'" in script
-    assert "        Write-Done 'kept'" in script
+    assert "    if ($Logoff -and $script:freshSession) {\n        Write-Done $(if ($Outcome) { $Outcome } else { 'logoff' })" in script
+    assert "        Write-Done $(if ($Outcome) { $Outcome } else { 'kept' })" in script
     assert "if (-not $Logoff) {\n    # 人手动装" in script
 
 
@@ -460,3 +460,39 @@ def test_the_install_script_parses():
     assert out.stdout.strip() == "0", out.stdout + out.stderr
     script = pkg.script_path().read_text(encoding="utf-8-sig")
     assert "'install-hello'" in script                                      # 握手
+
+
+def test_an_automatic_install_does_not_pair_again_when_our_cloud_cc_already_runs():
+    # 11-30：桥误判首装、服务商又新建了会话时，重新配对会重写同一 Windows 用户的设备密钥；自动安装（-Logoff）先看本用户有没有
+    # 在跑的我们的云端 CC，有就写 running 收尾（刚新建的会话照样注销），不配对、不动快捷方式；人手动粘贴的命令不拦
+    script = pkg.script_path().read_text(encoding="utf-8-sig")
+    guard = ("if ($Logoff -and (Test-CloudCcRunning (Get-Process -Name companion -ErrorAction SilentlyContinue) $base)) {\n"
+             "    Close-Session 'running'\n    exit 0\n}")
+    assert guard in script
+    assert script.index(guard) < script.index("'--pair'")                      # 在配对之前
+    assert script.index(guard) < script.index("CreateShortcut($linkPath)")     # 在动快捷方式之前
+    func = script.split("function Test-CloudCcRunning", 1)[1].split("\n}\n", 1)[0]
+    assert "Stop-Process" not in func and "$p.ProcessName -ne 'companion'" in func
+
+
+_RUNNING_CASES = [
+    ("ours", [("companion", r"C:\Users\u\AppData\Local\Pearnly\CC-Cloud\1.12.30\companion.exe")], True),
+    ("other-folder", [("companion", r"C:\Tools\companion.exe")], False),
+    ("no-path", [("companion", None)], False),
+    ("other-name", [("ExpressI", r"C:\Users\u\AppData\Local\Pearnly\CC-Cloud\x.exe")], False),
+    ("none", [], False),
+]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="要 Windows PowerShell")
+@pytest.mark.parametrize("name,procs,running", _RUNNING_CASES, ids=[c[0] for c in _RUNNING_CASES])
+def test_the_running_cloud_cc_check(name, procs, running):
+    import subprocess
+
+    script = pkg.script_path().read_text(encoding="utf-8-sig")
+    func = "function Test-CloudCcRunning" + script.split("function Test-CloudCcRunning", 1)[1].split("\n}\n", 1)[0] + "\n}\n"
+    items = ", ".join(f"[pscustomobject]@{{ ProcessName = '{n}'; Path = " + (f"'{p}'" if p else "$null") + " }"
+                      for n, p in procs)
+    command = func + f"Test-CloudCcRunning @({items}) 'C:\\Users\\u\\AppData\\Local\\Pearnly\\CC-Cloud'"
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", command], capture_output=True, text=True, timeout=60)
+    assert out.stdout.strip() == ("True" if running else "False"), out.stdout + out.stderr

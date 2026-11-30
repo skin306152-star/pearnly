@@ -52,14 +52,27 @@ if ($Logoff) { $script:freshSession = Test-FreshInstallSession (Get-SessionProce
 function Write-Done([string]$What) {
     try { [System.IO.File]::WriteAllText((Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'ctl') 'install-done'), $What) } catch { }
 }
-function Close-Session {
+function Close-Session([string]$Outcome = '') {
     if ($Logoff -and $script:freshSession) {
-        Write-Done 'logoff'
+        Write-Done $(if ($Outcome) { $Outcome } else { 'logoff' })
         try { & (Join-Path $env:SystemRoot 'System32\logoff.exe') } catch { & (Join-Path $env:SystemRoot 'System32\shutdown.exe') /l }
     }
     elseif ($Logoff) {
-        Write-Done 'kept'
+        Write-Done $(if ($Outcome) { $Outcome } else { 'kept' })
     }
+}
+# 自动安装（-Logoff）时，本用户已经有一份我们装的云端 CC 在跑（任何会话里）：不重新配对、不动快捷方式，写 running 收尾
+# （11-30：桥误判首装、服务商又给同一账号新建了会话时，重新配对会重写同一 Windows 用户凭据里的设备密钥，可能让正在跑的那份失效）。
+# 人手动粘贴的命令（不带 -Logoff）不拦：那是人明确要重装（例如设备密钥被吊销后补装）。只读进程列表，不碰任何进程。
+function Test-CloudCcRunning($Procs, [string]$Base) {
+    $prefix = $Base.TrimEnd('\') + '\'
+    foreach ($p in @($Procs)) {
+        if ($p.ProcessName -ne 'companion') { continue }
+        $path = ''
+        try { $path = [string]$p.Path } catch { }   # 读不到路径（别的会话、权限）就当不是
+        if ($path -and $path.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
+    }
+    return $false
 }
 trap { Close-Session; break }
 
@@ -108,6 +121,10 @@ if ($cleanToken -notmatch '^[0-9A-Za-z\-]{20,60}$') {
 }
 
 $base = Join-Path $env:LOCALAPPDATA 'Pearnly\CC-Cloud'
+if ($Logoff -and (Test-CloudCcRunning (Get-Process -Name companion -ErrorAction SilentlyContinue) $base)) {
+    Close-Session 'running'
+    exit 0
+}
 $dest = Join-Path $base $version
 $exe = Join-Path $dest 'companion.exe'
 New-Item -ItemType Directory -Path $base -Force | Out-Null

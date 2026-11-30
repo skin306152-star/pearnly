@@ -68,7 +68,8 @@ CLEANUP_SECONDS = 60.0
 UNINSTALL_SECONDS = 20.0   # 「断开」时等云端删安装的回执（云端靠目录通知看到，兜底 60 秒；超了照常断开）
 WORKERS = 4
 INSTALL_HELLO = "install-hello"   # 安装脚本一开始写的握手文件（ctl\ 下）
-INSTALL_DONE = "install-done"     # 安装脚本带 -Logoff 时结束前写的：logoff（注销了刚新建的安装会话）/ kept（护栏判定不是，没注销）
+INSTALL_DONE = "install-done"     # 安装脚本带 -Logoff 时结束前写的：logoff（注销了刚新建的安装会话）/ kept（护栏判定不是，没注销）/
+#                                   running（本用户已有在跑的云端 CC，没重新配对；刚新建的会话照样注销）
 SUBST_TIMEOUT = 15
 _NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
 # 会话结束：不在连、不在已连上（断开、等重连、停住）
@@ -852,12 +853,12 @@ class CloudHost:
             return False
 
     def install_outcome(self) -> str:
-        r"""安装脚本收尾写的 ``ctl\install-done``：``logoff`` / ``kept``；还没写回空串。"""
+        r"""安装脚本收尾写的 ``ctl\install-done``：``logoff`` / ``kept`` / ``running``；还没写回空串。"""
         try:
             text = (self.ctl_dir / INSTALL_DONE).read_text(encoding="utf-8", errors="replace").strip()
         except OSError:
             return ""
-        return text if text in ("logoff", "kept") else ""
+        return text if text in ("logoff", "kept", "running") else ""
 
     def clear_install_greeting(self) -> None:
         for name in (INSTALL_HELLO, INSTALL_DONE):
