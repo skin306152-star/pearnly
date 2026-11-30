@@ -380,6 +380,7 @@ Fiscal year,年度
 Flow Status,流程状态
 For an inbound document the counterparty tax ID cannot be your own,进项单据的对方税号不能与本公司税号相同
 Frappe Light,Pearnly 主题
+Freeze,冻结
 From Express history,按 Express 历史单据
 From the document type,按票种判断
 Full Name,姓名
@@ -753,6 +754,7 @@ Saved push choices,保存了推送选项
 Saving push choices,正在保存推送选项
 "Scan to add this account, then send the bind code in LINE.",扫码添加好友，再发送此绑定码。
 Seen At,上报时间
+Select Columns,选择列
 Seller,卖方
 Seller Tax ID,卖方税号
 Server unreachable,服务器无法连接
@@ -762,6 +764,7 @@ Session ID,会话 ID
 Session Payload,会话载荷
 Set the conversation's account set,已设定对话的账套
 Setting the conversation's account set,正在设定对话的账套
+Show,显示
 Sign in again before changing your username.,请重新登录后再更改用户名。
 Sign out,退出登录
 Sign out and sign in again,退出并重新登录

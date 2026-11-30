@@ -380,6 +380,7 @@ Fiscal year,年度
 Flow Status,進行ステータス
 For an inbound document the counterparty tax ID cannot be your own,仕入伝票では取引先の税番号を自社と同じにできません
 Frappe Light,Pearnly
+Freeze,固定
 From Express history,Express の過去伝票から
 From the document type,書類の種類から判断
 Full Name,氏名
@@ -753,6 +754,7 @@ Saved push choices,送信の選択を保存しました
 Saving push choices,送信の選択を保存しています
 "Scan to add this account, then send the bind code in LINE.",スキャンして友だち追加し、LINEでこの連携コードを送信してください。
 Seen At,報告日時
+Select Columns,列の選択
 Seller,売り手
 Seller Tax ID,売り手税番号
 Server unreachable,サーバーに接続できません
@@ -762,6 +764,7 @@ Session ID,セッションID
 Session Payload,セッションのペイロード
 Set the conversation's account set,会話の会計データを設定しました
 Setting the conversation's account set,会話の会計データを設定しています
+Show,表示
 Sign in again before changing your username.,ユーザー名を変更する前に再ログインしてください。
 Sign out,ログアウト
 Sign out and sign in again,ログアウトして再ログイン

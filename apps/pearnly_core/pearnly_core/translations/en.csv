@@ -379,6 +379,7 @@ Fiscal year,Fiscal year
 Flow Status,Flow Status
 For an inbound document the counterparty tax ID cannot be your own,For an inbound document the counterparty tax ID cannot be your own
 Frappe Light,Pearnly
+Freeze,Freeze
 From Express history,From Express history
 From the document type,From the document type
 Full Name,Full Name
@@ -751,6 +752,7 @@ Saved push choices,Saved push choices
 Saving push choices,Saving push choices
 "Scan to add this account, then send the bind code in LINE.","Scan to add this account, then send the bind code in LINE."
 Seen At,Seen At
+Select Columns,Select Columns
 Seller,Seller
 Seller Tax ID,Seller Tax ID
 Server unreachable,Server unreachable
@@ -760,6 +762,7 @@ Session ID,Session ID
 Session Payload,Session Payload
 Set the conversation's account set,Set the conversation's account set
 Setting the conversation's account set,Setting the conversation's account set
+Show,Show
 Sign in again before changing your username.,Sign in again before changing your username.
 Sign out,Sign out
 Sign out and sign in again,Sign out and sign in again

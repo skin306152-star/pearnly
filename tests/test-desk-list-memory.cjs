@@ -7,7 +7,8 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-const source = fs.readFileSync(path.join(__dirname, '../apps/pearnly_core/pearnly_core/public/desk/list.js'), 'utf8');
+// 列表用共用小模块 table-columns.js（选列 / 冻结 / 记忆），页面上它先于 list.js 加载（hooks app_include_js）
+const source = ['table-columns.js', 'list.js'].map(name => fs.readFileSync(path.join(__dirname, '../apps/pearnly_core/pearnly_core/public/desk', name), 'utf8')).join('\n');
 
 // 什么方法都接、都返回自己的 jQuery 替身
 const chain = new Proxy(function () {}, { get: (target, key) => (key === 'length' ? 0 : chain), apply: () => chain });

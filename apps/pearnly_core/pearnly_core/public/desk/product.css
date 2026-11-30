@@ -113,6 +113,25 @@ body.pearnly-product-desk .pearnly-wrap-subject .result .list-subject > a.level-
 		min-width: 0 !important;
 	}
 }
+/* 手机与电脑同一张表、冻结列（11-30，`list.js` get_left_html / apply_frozen；ADR-007 登记见 docs/work/2026-11-30-mobile-list-scroll.md）。
+   ① 结果区（`.result-container`，原生本来就 `overflow-x: auto`）是唯一的横向滚动区，表头在里面一起滑，页头 / 筛选 / 分页不动；
+      原生给 `.result` 的 `overflow`（手机 hidden、电脑 overflow-y hidden）会让 `.result` 自己成了滚动容器、冻结的格子贴不到结果区左边，放开。
+   ② 原生手机布局把行的左区改成 block（名称下面两行小字）：产品列表手机上仍是一行一行的格子。
+   ③ 冻结（页面菜单「Select Columns」里勾）：最后一列冻结列右边一条分隔线（同 DataTable `dt-cell--sticky-last`）。 */
+body.pearnly-product-desk .frappe-list .result-container .result {
+	overflow: visible;
+}
+@media (max-width: 575.98px) {
+	body.pearnly-product-desk .layout-main-section .frappe-list .result-container .list-row-container:not(:has(.list-row-head)) .list-row.level {
+		align-items: center;
+	}
+	body.pearnly-product-desk .layout-main-section .frappe-list .result-container .list-row-container:not(:has(.list-row-head)) .list-row .level-left {
+		display: flex;
+	}
+}
+body.pearnly-product-desk .frappe-list .list-row-col.pearnly-frozen-last {
+	box-shadow: 1px 0 0 var(--border-color);
+}
 body.pearnly-product-desk .btn.btn-primary {
 	color: #fff;
 	border-color: var(--pearnly-accent);

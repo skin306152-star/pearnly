@@ -380,6 +380,7 @@ Fiscal year,ปีบัญชี
 Flow Status,สถานะขั้นตอน
 For an inbound document the counterparty tax ID cannot be your own,เลขประจำตัวผู้เสียภาษีของคู่ค้าในเอกสารซื้อต้องไม่ตรงกับของบริษัท
 Frappe Light,ธีม Pearnly
+Freeze,ตรึง
 From Express history,ตามเอกสารเดิมใน Express
 From the document type,ตามประเภทเอกสาร
 Full Name,ชื่อ-นามสกุล
@@ -753,6 +754,7 @@ Saved push choices,บันทึกตัวเลือกการส่ง�
 Saving push choices,กำลังบันทึกตัวเลือกการส่ง
 "Scan to add this account, then send the bind code in LINE.",สแกนเพื่อเพิ่มเพื่อน แล้วส่งรหัสผูกนี้ใน LINE
 Seen At,เวลารายงาน
+Select Columns,เลือกคอลัมน์
 Seller,ผู้ขาย
 Seller Tax ID,เลขประจำตัวผู้เสียภาษีของผู้ขาย
 Server unreachable,เชื่อมต่อเซิร์ฟเวอร์ไม่ได้
@@ -762,6 +764,7 @@ Session ID,รหัสเซสชัน
 Session Payload,เพย์โหลดเซสชัน
 Set the conversation's account set,ตั้งชุดบัญชีของบทสนทนาแล้ว
 Setting the conversation's account set,กำลังตั้งชุดบัญชีของบทสนทนา
+Show,แสดง
 Sign in again before changing your username.,กรุณาเข้าสู่ระบบอีกครั้งก่อนเปลี่ยนชื่อผู้ใช้
 Sign out,ออกจากระบบ
 Sign out and sign in again,ออกจากระบบแล้วเข้าสู่ระบบอีกครั้ง

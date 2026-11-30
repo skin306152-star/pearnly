@@ -149,6 +149,9 @@
 				};
 				return {type: i === 0 ? "Subject" : "Field", df: {fieldtype: "Data", ...column}};
 			});
+			// 选列（「Select Columns」）：全部列留着，本页按本人的选择只画显示的那几列
+			this.all_spec = this.spec;
+			this.all_columns = this.columns;
 			this.page.main.addClass("layout-main-list list-view");
 			this.ready = frappe.model.with_doctype(this.doctype).then(() => {
 				// 框架的筛选区/标准筛选要读 DocType 的字段定义（`meta.fields`、`title_field`），
@@ -165,6 +168,7 @@
 				const drilled = this.drilled.filters.filter(row => this.filter_fields?.includes(row[1]));
 				if (drilled.length) this.filters = [...(this.filters || []).filter(row => !drilled.some(d => d[1] === row[1])),
 					...drilled.map(row => [this.doctype, ...row.slice(1)])];
+				this.use_column_settings();
 				if (!this.destroyed) return this.setup_main_section();
 			}).then(() => {
 				if (this.destroyed) return;
@@ -173,6 +177,7 @@
 				// `wrap_subject`：第一列（名称）放不下就换行完整显示、行跟着变高（样式见 product.css）；其它列按内容定宽（`apply_column_widths`）。
 				this.$frappe_list.toggleClass("pearnly-wrap-subject", Boolean(this.wrap_subject));
 				if (this.selectable) this.setup_check_events();
+				this.setup_columns_menu();
 				this.$result.on("click keydown", ".list-row-container", event => {
 					if (!this.on_open) return;
 					if (event.type === "keydown" &&
@@ -299,6 +304,8 @@
 			// 框架的 `update_checkbox()` 一见 `$checkbox_actions` 为空就直接返回。
 			this.$list_head_subject = this.$checkbox_actions = null;
 			header.find(".list-count").text(`${this.data.length} / ${this.total}`);
+			// 原生表头给名称以外的列都加 `hidden-xs`（手机上藏起来）：产品列表手机上照样显示全部列（11-30）
+			header.find(".list-row-col[data-fieldname]").removeClass("hidden-xs");
 			this.$result.prepend(header);
 			this.set_trailing_width();
 		}
@@ -365,6 +372,70 @@
 			}
 			return widths;
 		}
+		// ── 手机与电脑同一张表、冻结列（11-30 polymer 反馈「手机上看不全」；用户定：内容区左右滑动、长按任意列冻结、三个产品共用）──
+		// 原生 ListView 在手机上把名称以外的列加 `hidden-xs`、第 3/4 列挤进名称下面的 `mobile-layout`、也不量列宽
+		// （`list_view.js` get_left_html / get_column_html）。产品列表按电脑那样画全部列：行内照原生画、只是不走手机分支。
+		get_left_html(doc) {
+			const mobile = frappe.is_mobile;
+			frappe.is_mobile = () => false;
+			try { return frappe.views.ListView.prototype.get_left_html.call(this, doc); }
+			finally { frappe.is_mobile = mobile; }
+		}
+		get_column_html(col, doc) {
+			return frappe.views.ListView.prototype.get_column_html.call(this, col, doc, true);
+		}
+		// ── 选列与冻结（11-30 用户：不要长按；岳父：客户自己选显示哪些列）：逻辑在共用小模块 `table-columns.js`（与页面无关，
+		// 三个产品的表格共用），列表只给出列、格子与宽度。入口照原生报表 Report View：页面菜单「Select Columns」。
+		// 记忆按「本人 × 页面路由 × 手机 / 电脑」；嵌在表单里的列表（container）不记、不出入口。
+		columns_scope() {
+			return this.container ? "" : (frappe.get_route?.() || [])[0] || "";
+		}
+		column_settings() {
+			if (!this.chosen) this.chosen = p.table_columns.load({doctype: this.doctype, scope: this.columns_scope(),
+				fields: this.all_spec.map(col => col.fieldname), subject: this.all_spec[0]?.fieldname});
+			return this.chosen;
+		}
+		// 按选择定本页画哪几列（`spec` / `columns` 与原生渲染同序同下标；第一列总在）
+		use_column_settings() {
+			const shown = new Set(p.table_columns.visible(this.all_spec.map(col => col.fieldname), this.column_settings(),
+				this.all_spec[0]?.fieldname));
+			const keep = this.all_spec.map((col, i) => i === 0 || shown.has(col.fieldname));
+			this.spec = this.all_spec.filter((_, i) => keep[i]);
+			this.columns = this.all_columns.filter((_, i) => keep[i]);
+		}
+		save_column_settings(hidden, frozen) {
+			this.chosen = {hidden, frozen};
+			p.table_columns.save({doctype: this.doctype, scope: this.columns_scope()}, this.chosen);
+			this.use_column_settings();
+			return this.refresh();
+		}
+		// 页面菜单里的「Select Columns」：同一页重建列表（库存页切「显示方式」）时只挂一次，点时找当前这张列表
+		setup_columns_menu() {
+			if (this.container || !this.page?.add_menu_item) return;
+			this.page.pearnly_columns_list = this;
+			if (this.page.pearnly_columns_menu) return;
+			this.page.pearnly_columns_menu = true;
+			this.page.add_menu_item(__("Select Columns"), () => this.page.pearnly_columns_list?.open_column_settings());
+		}
+		open_column_settings() {
+			const box = this.$frappe_list?.find(".result-container")[0];
+			return p.table_columns.open({columns: this.all_spec, chosen: this.column_settings(),
+				width_of: name => this.column_width(name), room: (box?.clientWidth || window.innerWidth) * 0.6,
+				on_save: next => this.save_column_settings(next.hidden, next.frozen)});
+		}
+		// 一列此刻的宽度（表头那格；没显示的按设定宽度估）
+		column_width(fieldname) {
+			const cell = this.$result?.find(`.list-row-head .list-row-col[data-fieldname="${fieldname}"]`)[0];
+			if (cell) return cell.getBoundingClientRect().width + (parseFloat(getComputedStyle(cell).marginRight) || 0);
+			const col = this.all_spec.find(item => item.fieldname === fieldname);
+			return col?.width || col?.min_width || 120;
+		}
+		apply_frozen() {
+			if (!this.$result) return;
+			p.table_columns.stick({order: this.spec.map(col => col.fieldname), frozen: this.column_settings().frozen,
+				cells: name => this.$result.find(`.list-row-col[data-fieldname="${name}"]`).toArray(),
+				all: this.$result.find(".list-row-col[data-fieldname]").toArray(), width_of: name => this.column_width(name)});
+		}
 		get_no_result_message() {
 			// Keep upstream SVG/layout; expose only a caller-provided working action.
 			return frappe.views.ListView.prototype.get_no_result_message.call({
@@ -401,10 +472,10 @@
 				const right = row.querySelector(".level-right");
 				const minWidth = minColumns + right.getBoundingClientRect().width
 					+ px(row.parentElement, "paddingLeft") + px(row.parentElement, "paddingRight");
-				this.$result.children(".list-row-container").css({
-					width: "100%", minWidth: frappe.is_mobile() ? "100%" : minWidth,
-				});
+				// 手机与电脑同一张表（11-30 用户「按网页端真实现实效果，内容区左右滑动」）：不再在手机上压成一屏宽，放不下就在结果区里横滑
+				this.$result.children(".list-row-container").css({width: "100%", minWidth});
 			}
+			this.apply_frozen();
 			if (this.container) {
 				// Embedded home ledger shares native rendering/paging, but is not the
 				// full-page list whose height Frappe derives from the viewport top.
@@ -591,7 +662,7 @@
 	}
 	// Call the installed Frappe renderer directly, so layout and future fixes stay upstream.
 	for (const method of ["render_list", "get_header_html", "get_header_html_skeleton",
-		"get_list_row_html", "get_list_row_html_skeleton", "get_left_html", "get_column_html",
+		"get_list_row_html", "get_list_row_html_skeleton",
 		"generate_button_html", "generate_dropdown_html", "update_listview_classes",
 		"setup_check_events", "get_checked_items", "update_checkbox", "clear_checked_items"]) {
 		ProductList.prototype[method] = frappe.views.ListView.prototype[method];

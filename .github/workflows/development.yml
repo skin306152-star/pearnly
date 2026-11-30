@@ -533,6 +533,8 @@ jobs:
         run: node tests/test-desk-list-filter.cjs
       - name: Verify product lists keep their search, filters, sort and page size when the page is shown again, per company
         run: node --test tests/test-desk-list-memory.cjs
+      - name: Verify product lists draw every column on phones too and keep the columns each person shows and freezes from Select Columns (per user, page and phone or desktop)
+        run: node --test tests/test-desk-list-freeze.cjs
       - name: Verify the Desk text cache
         run: node --test tests/test-desk-texts.cjs
       - name: Verify the narrow-screen breadcrumb menu lists each destination once

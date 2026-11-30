@@ -1,0 +1,106 @@
+/* 多产品共用：表格的「选列 + 冻结 + 按人记住」（11-30 用户：「三个产品共用，全部做成一样的，所有产品所有界面都可以通用」）。
+ * 与页面无关：任何表格（产品列表是第一个使用方，`list.js`）给出列、怎么取一列的格子与宽度，就能
+ *   - 按「本人 × 表格 × 手机 / 电脑」记住隐藏哪几列、冻结哪几列（User Settings，键 `pearnly-columns:<表格>:<phone|desktop>`）；
+ *   - 打开选列对话框（照原生报表 Report View 的选列：原生 Dialog + 两组 MultiCheck「Show」「Freeze」）；
+ *   - 把冻结的列贴在横向滚动区左边（照原生 DataTable `setColumnSticky` / `setStickyColumnStyle`：`position: sticky`，
+ *     left = 左边已冻结列的宽度和，不挪列；最后一列冻结列加 `pearnly-frozen-last`，样式见 product.css）。
+ * 横向滚动由表格自己的容器负责（`overflow-x: auto`），这里不碰滚动。
+ * 约定：第一列（subject）总显示；没显示的不冻结；冻结的合计超过滚动区宽度 60% 后其余冻结项置灰；新加的列默认显示（只记隐藏的）；
+ * 没记过时手机冻结第一列、电脑不冻结；`scope` 为空（嵌在表单里的表格）不记、不出入口。ADR-007 登记见 docs/work/2026-11-30-mobile-list-scroll.md。
+ */
+(() => {
+	const p = (frappe.pearnly = frappe.pearnly || {});
+	const mobile = () => Boolean(frappe.is_mobile?.());
+	const key = scope => (scope ? `pearnly-columns:${scope}:${mobile() ? "phone" : "desktop"}` : null);
+	const escape = value => (p.escape ? p.escape(value) : String(value ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`));
+
+	// 记住的选择 → {hidden, frozen}（只留本表格还有的列；第一列不隐藏；隐藏的不冻结）
+	function load({doctype, scope, fields, subject}) {
+		const saved = scope ? frappe.get_user_settings?.(doctype, key(scope)) : null;
+		const known = new Set(fields.filter(name => name !== subject));
+		const hidden = Array.isArray(saved?.hidden) ? saved.hidden.filter(name => known.has(name)) : [];
+		const frozen = Array.isArray(saved?.frozen)
+			? saved.frozen.filter(name => (name === subject || known.has(name)) && !hidden.includes(name))
+			: mobile() && subject ? [subject] : [];
+		return {hidden, frozen};
+	}
+
+	function save({doctype, scope}, chosen) {
+		if (scope && frappe.model?.user_settings?.save) frappe.model.user_settings.save(doctype, key(scope), chosen);
+	}
+
+	// 显示的列（照原顺序）
+	const visible = (fields, chosen, subject) => fields.filter(name => name === subject || !chosen.hidden.includes(name));
+
+	// 选列对话框。columns: [{fieldname, label}]（第一项是 subject）；width_of(fieldname) 量一列此刻的宽；room = 可冻结的最大宽度
+	function open({columns, chosen, width_of, room, on_save}) {
+		const subject = columns[0].fieldname;
+		const fields = columns.map(col => col.fieldname);
+		const options = picked => columns.map(col => ({label: escape(__(col.label || col.fieldname)), value: col.fieldname,
+			checked: picked(col.fieldname)}));
+		const dialog = new frappe.ui.Dialog({
+			title: __("Select Columns"),
+			fields: [
+				{fieldtype: "MultiCheck", fieldname: "shown", label: __("Show"), sort_options: false, columns: 1,
+					options: options(name => !chosen.hidden.includes(name)), on_change: () => lock()},
+				{fieldtype: "MultiCheck", fieldname: "frozen", label: __("Freeze"), sort_options: false, columns: 1,
+					options: options(name => chosen.frozen.includes(name)), on_change: () => lock()},
+			],
+			primary_action_label: __("Save"),
+			primary_action: values => {
+				const shown = new Set([subject, ...(values.shown || [])]);
+				const next = {hidden: fields.filter(name => !shown.has(name)),
+					frozen: fields.filter(name => shown.has(name) && (values.frozen || []).includes(name))};
+				dialog.hide();
+				frappe.utils.play_sound?.("click");
+				return on_save(next);
+			},
+		});
+		const boxes = name => dialog.fields_dict[name].$wrapper.find(":checkbox").toArray();
+		const lock = () => {
+			const shown = new Set([subject, ...(dialog.get_value("shown") || [])]);
+			const frozen = (dialog.get_value("frozen") || []).filter(name => shown.has(name));
+			const used = frozen.reduce((sum, name) => sum + width_of(name), 0);
+			for (const el of boxes("shown")) if (el.dataset.unit === subject) { el.checked = true; el.disabled = true; }
+			for (const el of boxes("frozen")) {
+				const name = el.dataset.unit;
+				if (!shown.has(name) && el.checked) { el.checked = false; $(el).trigger("change"); }
+				el.disabled = !el.checked && (!shown.has(name) || used + width_of(name) > room);
+			}
+		};
+		dialog.show();
+		lock();
+		return dialog;
+	}
+
+	// 冻结的格子要盖住底下滑过去的列：取它所在那一行实际的底色，透明就往上找
+	function background(el) {
+		for (let node = el; node && node !== document.body; node = node.parentElement) {
+			const color = getComputedStyle(node).backgroundColor;
+			if (color && color !== "transparent" && !/rgba\(\s*0,\s*0,\s*0,\s*0\s*\)/.test(color)) return color;
+		}
+		return getComputedStyle(document.body).backgroundColor;
+	}
+
+	// 贴住冻结的列。order: 显示的列（照顺序）；cells(fieldname) → 这一列的全部格子（表头与各行）；all = 全部可能冻结过的格子（先清）
+	function stick({order, frozen, cells, all, width_of}) {
+		for (const el of all) {
+			el.classList.remove("pearnly-frozen", "pearnly-frozen-last");
+			Object.assign(el.style, {position: "", left: "", zIndex: "", backgroundColor: ""});
+		}
+		const wanted = new Set(frozen);
+		let left = 0, last = null;
+		for (const name of order) {
+			if (!wanted.has(name)) continue;
+			for (const el of cells(name)) {
+				el.classList.add("pearnly-frozen");
+				Object.assign(el.style, {position: "sticky", left: `${left}px`, zIndex: "1", backgroundColor: background(el)});
+			}
+			left += width_of(name);
+			last = name;
+		}
+		if (last) for (const el of cells(last)) el.classList.add("pearnly-frozen-last");
+	}
+
+	p.table_columns = {key, load, save, visible, open, stick, background};
+})();
