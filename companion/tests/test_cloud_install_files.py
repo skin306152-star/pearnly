@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import sys
 import time
 import types
 
@@ -410,5 +411,22 @@ def test_the_install_connection_command_logs_its_session_off():
     assert "param([Parameter(Mandatory = $true)][string]$Token, [switch]$Logoff)" in script
     assert "trap { Close-Session; break }" in script                       # 出错也注销
     assert "    Close-Session\n    exit $Code" in script                    # 成功、失败都注销
-    assert "if (-not $Logoff) {\n    Start-Process -FilePath $exe -ArgumentList @('--cloud')" in script   # 安装会话里不起 CC
+    assert "if (-not ($Logoff -and $script:freshSession)) {" in script   # 刚新建的安装会话里不起 CC
+    # 护栏（11-30 主会话：绝不注销用户的工作会话）：没外壳、没业务程序、刚登录，三条都满足才注销；不满足写 kept、不注销
+    assert "if ($procs | Where-Object { $_.ProcessName -ieq 'explorer' }) { return $false }" in script
+    assert "$busy = @('ExpressI', 'Express', 'EXCEL', 'WINWORD')" in script
+    assert "return (($scriptStarted - $oldest).TotalMinutes -le 10)" in script
+    assert "    if ($Logoff -and $script:freshSession) {\n        Write-Done 'logoff'" in script
+    assert "        Write-Done 'kept'" in script
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="要 Windows PowerShell 解析器")
+def test_the_install_script_parses():
+    import subprocess
+
+    path = str(pkg.script_path())
+    out = subprocess.run(["powershell", "-NoProfile", "-Command",
+                          "$e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile("
+                          f"'{path}', [ref]$null, [ref]$e); $e.Count"], capture_output=True, text=True, timeout=60)
+    assert out.stdout.strip() == "0", out.stdout + out.stderr
     assert "'install-hello'" in script                                      # 握手

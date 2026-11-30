@@ -448,3 +448,23 @@ def test_a_first_install_that_cannot_start_falls_back_to_a_plain_connection(tmp_
     host = made[0]
     assert host.programs == [] and host.connects == 1          # 没起安装连接：照常连
     bridge.shutdown()
+
+
+def test_a_link_whose_cloud_cc_reported_before_is_never_reinstalled_automatically(tmp_path, vault):
+    # 11-30 主会话：报到过的连接（cloud_seen）不再自动装；连上后迟迟不报到，页面显示需先注销云端登录、「···」里仍有云端安装命令
+    _connect(tmp_path)
+    _store(tmp_path).set_cloud_seen(HOST)
+    holder = {"store": _store(tmp_path)}
+    bridge, made = _fresh_bridge(tmp_path, holder)
+    pending = []
+    bridge._later = lambda ms, fn: pending.append((ms, fn))
+    bridge.cloud_autoconnect()
+    host = made[0]
+    assert host.idle_starts == 0 and host.programs == [] and bridge._auto_installing == ""
+    host.session = _Session(Snapshot(State.CONNECTED, None, None, "", 0, None))
+    ms, check = pending[-1]
+    assert ms >= 120000
+    check()
+    assert json.loads(bridge.call("cloud_status", "{}")).get("install_logoff") is True
+    assert host.programs == []
+    bridge.shutdown()
