@@ -796,28 +796,35 @@ class CloudHost:
         self.pump_pairing()
 
     # ---- 内部：设备密钥的一次性配对（device_pairing；只在 ctl\\） ----
-    def begin_pairing(self, lang: str = "") -> pairing.Ticket:
+    def begin_pairing(self, lang: str = "", ttl: Optional[float] = None) -> pairing.Ticket:
         """生成一次性令牌（2 分钟、一次、失败即作废；再点一次旧的作废）。只回给可见界面显示，不进日志。没起连接抛 HostError。"""
         if not self._running or self._session is None:
             raise HostError("cloud link is not running")
         with self._lock:
             if self._pairing is None:
                 self._pairing = pairing.BridgePairing(self.host, self._device_key, clock=self._clock, wall=self._wall)
-            ticket = self._pairing.begin()
+            ticket = self._pairing.begin() if ttl is None else self._pairing.begin(ttl)
         self._title(paired=False, lang=lang)
         self._poke()   # 中转线程按新的过期时刻重算等多久
         return ticket
 
-    def window_handle(self) -> int:
-        """连接窗口（顶层窗口）的句柄，给首次自动安装发键用；没有窗口回 0。"""
+    def run_install_program(self, program: str) -> bool:
+        """段 ③ a 路径 A：断开当前连接、再连一次，这一次远端登录后直接跑 ``program``（安装命令，含一次性令牌；不进日志）。
+        不发键、不碰窗口前后台。窗口不支持（旧宿主 / 测试替身）或没在跑回 False。"""
         window = self._window
-        return int(window.winId()) if window is not None else 0
+        run = getattr(window, "run_program_once", None) if window is not None else None
+        if not self._running or not callable(run):
+            return False
+        run(program)
+        log.info("云端安装连接已起 · 主机=%s", self.host)
+        return True
 
-    def minimize_window(self) -> None:
-        """自动安装配好后把连接窗口收回最小化（默认样子）。"""
+    def resume_connection(self) -> None:
+        """安装连接结束后回到平常的连接（远端程序跑完会话已注销；还没结束的先断开）。"""
         window = self._window
-        if window is not None:
-            window.showMinimized()
+        resume = getattr(window, "resume", None) if window is not None else None
+        if callable(resume):
+            resume()
 
     def pairing_status(self) -> dict:
         """``{state, code, expires}``：idle / waiting / answered / paired / failed；不含令牌。"""

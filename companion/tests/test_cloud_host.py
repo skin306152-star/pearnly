@@ -765,93 +765,87 @@ def test_off_windows_the_default_watcher_only_waits():
     assert isinstance(dir_watch.open_watcher("."), dir_watch.ManualWatcher) == (sys.platform != "win32")
 
 
-# ── 段 ③ a 首次自动安装（桥这边：等连上 → 备 cc\ → 令牌 → 发键 → 等配对） ────────────────────
+# ── 段 ③ a 首次自动安装（桥这边：等连上 → 等云端报状态 → 备 cc\ → 令牌 → 安装连接带启动程序 → 等配对 → 回平常连接） ──
 
 class _InstallHost:
-    def __init__(self, paired=True):
+    def __init__(self, paired=True, accepts=True):
         self.host, self.root, self.drive, self.cloud_state = HOST, "Z:\\", "Z:", None
         self.session = types.SimpleNamespace(snapshot=lambda: Snapshot(State.CONNECTED, None, None, "", 0, None))
-        self.paired, self.minimized, self.running = paired, 0, True
+        self.paired, self.accepts, self.running = paired, accepts, True
+        self.programs, self.resumed, self.ttls = [], 0, []
 
-    def window_handle(self):
-        return 4242
-
-    def begin_pairing(self, lang=""):
+    def begin_pairing(self, lang="", ttl=None):
+        self.ttls.append(ttl)
         return types.SimpleNamespace(token="7K3M-Q9TB-ABCD-EFGH-JKMN-PQRS-TVXX", expires=0)  # scan: fake
+
+    def run_install_program(self, program):
+        self.programs.append(program)
+        return self.accepts
+
+    def resume_connection(self):
+        self.resumed += 1
 
     def pairing_status(self):
         return {"state": "paired" if self.paired else "failed"}
 
-    def minimize_window(self):
-        self.minimized += 1
 
-
-def _auto(tmp_path, monkeypatch, host, sent_ok=True):
-    from companion.cloud_link import auto_install
-
+def _auto(tmp_path, host, *, wait=0.0, later=None):
     bridge = _bridge(tmp_path, {}, [])
-    bridge._later = lambda ms, fn: fn()
-    bridge._auto_install_report_wait = 0
+    bridge._later = later or (lambda ms, fn: fn())
+    bridge._auto_install_report_wait = wait
     bridge._cloud_prepare = lambda root, name: None
     bridge._cloud_host = host
-    sent = []
-    monkeypatch.setattr(auto_install, "Sender", lambda handle: ("sender", handle))
-    monkeypatch.setattr(auto_install, "run", lambda command, sender: sent.append((command, sender)) or sent_ok)
     seen = []
     bridge._start_auto_install(host)
     first = json.loads(bridge.call("cloud_status", "{}"))
-    seen.append(first.get("installing"))
-    seen.append(first.get("step"))
+    seen += [first.get("installing"), first.get("step")]
     from PySide6.QtWidgets import QApplication
     deadline = time.monotonic() + 5
     while bridge._auto_installing and time.monotonic() < deadline:
         QApplication.processEvents()
         time.sleep(0.01)
-    return bridge, sent, seen
+    return bridge, seen
 
 
-def test_the_bridge_installs_the_cloud_cc_once_by_itself_and_minimizes_the_window(tmp_path, monkeypatch):
+def test_the_bridge_installs_the_cloud_cc_by_a_start_program_connection_without_keys(tmp_path):
     host = _InstallHost()
-    bridge, sent, seen = _auto(tmp_path, monkeypatch, host)
+    bridge, seen = _auto(tmp_path, host)
     assert seen[0] is True and seen[1] in ("preparing", "installing", "pairing")   # 进行中：installing + 在做哪一步
-    [(command, sender)] = sent
-    assert command.endswith("cloud_install.ps1 -Token 7K3M-Q9TB-ABCD-EFGH-JKMN-PQRS-TVXX") and sender == ("sender", 4242)
-    assert bridge._auto_installing == "" and host.minimized == 1
+    [program] = host.programs
+    assert host.ttls == [300.0]   # 安装连接要重新登录、拷包：令牌给 5 分钟
+    assert program.endswith("cloud_install.ps1 -Token 7K3M-Q9TB-ABCD-EFGH-JKMN-PQRS-TVXX")
+    assert bridge._auto_installing == "" and host.resumed == 1   # 配好了回到平常的连接
     done = json.loads(bridge.call("cloud_status", "{}"))
-    assert "installing" not in done and done["step"] == "finding"   # 配好了：云端 CC 去找账套，直到它报来状态
+    assert "installing" not in done and done["step"] == "finding" and "install_blocked" not in done
     host.cloud_state = {"version": "1.12.26"}
     assert "step" not in json.loads(bridge.call("cloud_status", "{}"))
     bridge._start_auto_install(host)   # 同一台主机本进程不再试
-    assert len(sent) == 1
+    assert len(host.programs) == 1
     bridge.shutdown()
 
 
-def test_when_sending_or_pairing_fails_the_page_falls_back_to_the_install_command(tmp_path, monkeypatch):
+def test_without_a_pairing_answer_the_page_shows_the_provider_state(tmp_path):
     host = _InstallHost(paired=False)
-    bridge, sent, _ = _auto(tmp_path, monkeypatch, host)
-    assert len(sent) == 1 and bridge._auto_installing == "" and host.minimized == 0
-    bridge.shutdown()
-    other = _InstallHost()
-    bridge, sent, _ = _auto(tmp_path / "b", monkeypatch, other, sent_ok=False)
-    assert bridge._auto_installing == "" and other.minimized == 0
-    bridge.shutdown()
-
-
-def test_a_host_the_cloud_cc_already_reports_from_is_not_installed_again(tmp_path, monkeypatch):
-    host = _InstallHost()
-    host.cloud_state = {"version": "1.12.26"}
-    bridge, sent, seen = _auto(tmp_path, monkeypatch, host)
-    assert sent == [] and seen == [None, None]
+    bridge, _ = _auto(tmp_path, host)
+    assert len(host.programs) == 1 and host.resumed == 1 and bridge._auto_installing == ""
+    status = json.loads(bridge.call("cloud_status", "{}"))
+    assert status["install_blocked"] is True and "step" not in status
+    host.cloud_state = {"version": "1.12.26"}   # 有人手动装好了
+    assert "install_blocked" not in json.loads(bridge.call("cloud_status", "{}"))
     bridge.shutdown()
 
 
-def test_after_connecting_the_bridge_waits_for_an_installed_cloud_cc_to_report_before_installing(tmp_path, monkeypatch):
+def test_a_window_that_cannot_take_a_start_program_does_not_install(tmp_path):
+    host = _InstallHost(accepts=False)
+    bridge, _ = _auto(tmp_path, host)
+    assert host.resumed == 0 and bridge._auto_installing == ""
+    assert "install_blocked" not in json.loads(bridge.call("cloud_status", "{}"))
+    bridge.shutdown()
+
+
+def test_after_connecting_the_bridge_waits_for_an_installed_cloud_cc_to_report_before_installing(tmp_path):
     """已装好的云端 CC 登录后才起来、晚几秒报状态：桥连上后先等它，报来了就不装（11-30 审查：重启 / 重连时会对已装的再装一遍）。"""
-    from companion.cloud_link import auto_install
-
     host = _InstallHost()
-    bridge = _bridge(tmp_path, {}, [])
-    bridge._auto_install_report_wait = 30.0
     ticks = []
 
     def later(ms, fn):
@@ -859,28 +853,26 @@ def test_after_connecting_the_bridge_waits_for_an_installed_cloud_cc_to_report_b
         host.cloud_state = {"version": "1.12.26"}   # 等的这一拍里云端报来了
         fn()
 
-    bridge._later = later
-    bridge._cloud_prepare = lambda root, name: None
-    bridge._cloud_host = host
-    sent = []
-    monkeypatch.setattr(auto_install, "run", lambda command, sender: sent.append(command) or True)
-    bridge._start_auto_install(host)
-    assert ticks and sent == [] and bridge._auto_installing == "" and host.minimized == 0
+    bridge, _ = _auto(tmp_path, host, wait=30.0, later=later)
+    assert ticks and host.programs == [] and bridge._auto_installing == ""
     assert "step" not in json.loads(bridge.call("cloud_status", "{}"))
     bridge.shutdown()
 
 
-def test_when_the_cloud_cc_reports_while_the_package_is_prepared_no_keys_are_sent(tmp_path, monkeypatch):
-    from companion.cloud_link import auto_install
-
+def test_when_the_cloud_cc_reports_while_the_package_is_prepared_nothing_is_started(tmp_path):
     host = _InstallHost()
     bridge = _bridge(tmp_path, {}, [])
     bridge._later = lambda ms, fn: fn()
-    bridge._auto_install_report_wait = 0
     bridge._cloud_host = host
-    sent = []
-    monkeypatch.setattr(auto_install, "run", lambda command, sender: sent.append(command) or True)
     host.cloud_state = {"version": "1.12.26"}   # 备 cc\\ 的那段时间里云端报来了
     bridge._auto_install_send(host, {"ok": True})
-    assert sent == [] and bridge._auto_installing == ""
+    assert host.programs == [] and bridge._auto_installing == ""
+    bridge.shutdown()
+
+
+def test_a_host_the_cloud_cc_already_reports_from_is_not_installed_again(tmp_path):
+    host = _InstallHost()
+    host.cloud_state = {"version": "1.12.26"}
+    bridge, seen = _auto(tmp_path, host)
+    assert host.programs == [] and seen == [None, None]
     bridge.shutdown()

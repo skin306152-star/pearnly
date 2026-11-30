@@ -106,9 +106,37 @@ def _set(obj: Any, name: str, value: Any) -> None:
         raise ControlSettingError(name)
 
 
+# 连接时启动的程序（``StartProgram`` / ``WorkDir``）所在的子对象，依次试（IMsRdpClientSecuredSettings 起都有这两项）
+SECURED_SETTINGS = ("SecuredSettings3", "SecuredSettings2", "SecuredSettings")
+
+
+def set_start_program(ax: Any, program: str) -> None:
+    """连接时在远端启动的程序（段 ③ a 路径 A：云端会话没有桌面外壳也能把安装脚本跑起来；空串 = 清掉、回到服务器默认的外壳 /
+    发布应用）。设不进去抛 :class:`ControlSettingError`。值里有一次性令牌：不进日志、不留引用。"""
+    secured = None
+    for name in SECURED_SETTINGS:
+        secured = ax.querySubObject(name)
+        if secured is not None:
+            break
+    if secured is None:
+        raise ControlSettingError("SecuredSettings")
+    _set(secured, "StartProgram", program)
+    _set(secured, "WorkDir", "")
+
+
+def program_for_connect(pending: Optional[str], was_set: bool) -> Optional[str]:
+    """这一次连接要写进控件的启动程序：有待用的（安装连接）就用它；没有、但上一次设过 → 空串（清掉，回到服务器默认）；
+    都没有 → None（不碰控件这一项）。待用的只用一次，由调用方取走。"""
+    if pending is not None:
+        return pending
+    return "" if was_set else None
+
+
 def apply_settings(ax: Any, params: ConnectParams, password: str, *,
-                   nonscriptable: Optional[Callable[[Any, NonScriptable], None]]) -> None:
+                   nonscriptable: Optional[Callable[[Any, NonScriptable], None]],
+                   start_program: Optional[str] = None) -> None:
     """把参数写进控件（``ax`` 需有 ``setProperty`` / ``querySubObject``，即 ``ax_host.Control``）。任何一项设不进去就抛错、不连。
+    ``start_program``：None 不碰；字符串（含空串 = 清掉上一次的）写进 :func:`set_start_program`。
 
     密码只进 ``ClearTextPassword``；本函数不记日志、不留引用。"""
     if not isinstance(password, str) or not password:
@@ -137,6 +165,8 @@ def apply_settings(ax: Any, params: ConnectParams, password: str, *,
     _set(adv, "RedirectSmartCards", False)
     _set(adv, "RedirectDrives", False)        # 不整体映射；隧道盘由 nonscriptable 在 DriveCollection 里单独打开
     nonscriptable(ax, NonScriptable(enable_credssp=True, drive=params.tunnel_drive))
+    if start_program is not None:
+        set_start_program(ax, start_program)
     _set(adv, "ClearTextPassword", password)
 
 
@@ -241,6 +271,12 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
         self._timer = _QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._retry_due)
+        # 下一次连接时远端启动的程序（段 ③ a 安装连接，只用一次：起连接时取走）；控件上设过的话下一次连接要清掉
+        self._start_program: Optional[str] = None
+        self._program_set = False
+        self._reconnect = _QTimer(self)
+        self._reconnect.setSingleShot(True)
+        self._reconnect.timeout.connect(self._reconnect_due)
 
     # ---- 对外 ----
     def start(self) -> None:
@@ -257,14 +293,45 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
         self.session.user_close()
         self._schedule()
 
+    def run_program_once(self, program: str, delay_ms: int = 3000) -> None:
+        """段 ③ a 路径 A：断开当前连接，过 ``delay_ms`` 再连一次、这一次让远端登录后直接跑 ``program``（不经桌面外壳、不发键，
+        窗口保持原来的最小化 / 位置，不抢前台）。程序跑完会话随之注销；之后由调用方 :meth:`connect_now` 回到平常的连接。"""
+        self.session.user_close()
+        self._schedule()
+        self._start_program = str(program)
+        self._later(delay_ms)
+
+    def resume(self, delay_ms: int = 3000) -> None:
+        """安装连接结束后回到平常的连接：还连着（程序没跑完）先断开，过 ``delay_ms`` 再连（这次不带启动程序，控件上的清掉）。"""
+        self._start_program = None
+        self.session.user_close()
+        self._schedule()
+        self._later(delay_ms)
+
+    def _later(self, delay_ms: int) -> None:
+        """过 ``delay_ms`` 再连：计时器挂在本窗口上（窗口关了、销毁了随之停，不会落到已删的对象上）。"""
+        self._reconnect.start(int(delay_ms))
+
+    def _reconnect_due(self) -> None:
+        try:
+            self.connect_now()
+        except Exception as error:  # noqa: BLE001 - 设不进去：停在未连接，等人点「连接」
+            log.info("云端 Express 再连没起来：%s", type(error).__name__)
+            self._notify(self.session.snapshot(), "")
+
     # ---- 注入 session 的两个动作 ----
     def _open(self) -> None:
         control = self._control()
         password = self._password_provider()
+        program = program_for_connect(self._start_program, self._program_set)
+        self._start_program = None   # 只用一次：重连、下一次连接都不再带
         try:
-            apply_settings(control, self._params, password, nonscriptable=self._nonscriptable)
+            apply_settings(control, self._params, password, nonscriptable=self._nonscriptable, start_program=program)
+            if program is not None:
+                self._program_set = bool(program)
         finally:
             del password
+            program = None
         control.call("Connect")
 
     def _close(self) -> None:
@@ -337,6 +404,8 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
     def closeEvent(self, event: Any) -> None:  # noqa: N802 - Qt 命名
         """关窗 = 断开，不重连；随后退订控件事件、销毁控件。"""
         self._timer.stop()
+        self._reconnect.stop()
+        self._start_program = None
         self.session.user_close()
         self._host.close()
         self._notify(self.session.snapshot(), "")
