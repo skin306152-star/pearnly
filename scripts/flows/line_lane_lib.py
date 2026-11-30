@@ -552,6 +552,10 @@ def voucher_cancel_cell(lab, line_user):
     account = lab.accounts[line_user]
     connect(lab.site)
     try:
+        # 这一格走收款：账号要勾「收款」（基准岗位账号不一定有，如回归实验室的采购岗位；没勾时取消与凭证都被拒，测不到）
+        from pearnly_erp_portal.access.rules import COLLECTOR_ROLE
+
+        frappe.get_doc("User", account).add_roles(COLLECTOR_ROLE)
         line_session.set_session(line_user, line_collection.STATE, {
             "step": "voucher", "voucher_for": "BB", "turn": "lanelab1", "company": lab.company,
             "methods": [{"prefix": "BB", "amount": "100.00"}]}, ttl_minutes=30)
@@ -592,6 +596,10 @@ def voucher_cancel_cell(lab, line_user):
         frappe.destroy()
     result = {"session": session, "files_added": files_after - files_before,
               "errors": [o.get("error") for o in lab.rec.out if o["kind"].endswith("error")][:2]}
+    tokens = lab.tokens_of(line_user)
+    result["texts"] = [m.get("text") for o in lab.rec.out if o["kind"] in ("reply", "push")
+                       and (o.get("to") == line_user or o.get("token") in tokens)
+                       for m in o["messages"] if m.get("type") == "text"][:4]
     result["ok"] = (not (session or {}).get("payload", {}).get("step")) and result["files_added"] == 0 and not result["errors"]
     return result
 
