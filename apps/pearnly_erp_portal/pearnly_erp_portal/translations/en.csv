@@ -1609,6 +1609,7 @@ The POS daily total is not in the expected form. Import the POS export again,The
 The Revenue Department replied in an unreadable format,The Revenue Department replied in an unreadable format
 The VAT does not match the 7% rate. Check it and submit again,The VAT does not match the 7% rate. Check it and submit again
 The account set cannot be reached right now. It will be sent automatically once connected.,The account set cannot be reached right now. It will be sent automatically once connected.
+"The account set is missing the product, customer or supplier table","The account set is missing the product, customer or supplier table"
 The account set on this computer is not the registered one. Waiting for another computer.,The account set on this computer is not the registered one. Waiting for another computer.
 The account you give customers for transfers,The account you give customers for transfers
 The accounting period is closed in Express,The accounting period is closed in Express
@@ -2612,6 +2613,7 @@ express.reason.refundWaiting,Waiting for the original day summary to be written
 express.reason.resultUnknown,The result is not confirmed. Check in Express before sending again
 express.reason.stockInsufficient,Not enough stock in Express
 express.reason.stockShort,"{0} · Warehouse {1}: need {2}, have {3}"
+express.reason.tablesMissing,"The account set is missing the product, customer or supplier table"
 express.reason.taxMissing,The company has no 13-digit tax ID
 express.reason.voidedAfterWrite,Written to Express after it was voided
 express.reason.warehouseUnmapped,The warehouse has no matching Express warehouse
