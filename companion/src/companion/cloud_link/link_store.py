@@ -64,7 +64,8 @@ class Member:
 
 
 # 停住的原因：replaced = 被别处登录挤下线；user = 人点了「断开」（11-28：断开不删密码，启动也不自动连，等人点连接）
-HALTED_VALUES = ("replaced", "user")
+# remote = 服务器断开、原因不明（11-30：宁停不挤，重启也不自动连）
+HALTED_VALUES = ("replaced", "user", "remote")
 
 
 @dataclass(frozen=True)

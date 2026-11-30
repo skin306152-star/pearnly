@@ -189,6 +189,7 @@ def test_forget_removes_the_file_both_passwords_and_the_operator_login(tmp_path,
     (State.RETRY_WAIT, None, "idle"),
     (State.HALTED, Outcome.LOGIN_FAILED, "login_failed"),
     (State.HALTED, Outcome.REPLACED, "replaced"),
+    (State.HALTED, Outcome.REMOTE_ENDED, "idle"),   # 原因不明的服务器断开：停住，页面照「未连接」
 ])
 def test_status_words_follow_the_session(state, halt, word):
     assert settings_link.status_of(Snapshot(state, halt, None, "", 0, None)) == word

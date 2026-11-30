@@ -54,6 +54,8 @@ def status_of(snapshot) -> str:
     if snapshot.state is State.CONNECTED:
         return CONNECTED
     if snapshot.state is State.HALTED:
+        if snapshot.halt is Outcome.REMOTE_ENDED:
+            return IDLE   # 服务器断开、原因不明：停住不重连，页面照「未连接」显示、给「重新连接」
         return REPLACED if snapshot.halt is Outcome.REPLACED else LOGIN_FAILED
     return IDLE
 

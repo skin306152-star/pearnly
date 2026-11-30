@@ -863,6 +863,10 @@ class TomoBridge(QObject):
             log.info("云端上次被别处登录挤下线，启动时不自动连（等人点重新登录）")
             self._cloud_release_stale(store)
             return False
+        if link.halted == "remote":
+            log.info("云端上次被服务器断开（原因不明），启动时不自动连（等人点重新连接）")
+            self._cloud_release_stale(store)
+            return False
         if link.halted == "user":
             log.info("云端上次是人点了断开，启动时不自动连（等人点连接）")
             self._cloud_release_stale(store)
@@ -877,7 +881,7 @@ class TomoBridge(QObject):
         return host.session if host is not None else None
 
     def _cloud_changed(self, snapshot=None, description: str = "") -> None:
-        """（界面线程）连接窗口状态变了：对话页重取状态；被挤下线记下来（重启不自动连），连上了清掉。"""
+        """（界面线程）连接窗口状态变了：对话页重取状态；被挤下线 / 被服务器断开（原因不明）记下来（重启不自动连），连上了清掉。"""
         self._remember_halt(snapshot)
         self.changed.emit()
 
@@ -888,7 +892,8 @@ class TomoBridge(QObject):
         state = getattr(snapshot, "state", None)
         if state not in (State.HALTED, State.CONNECTED):
             return
-        halted = "replaced" if state is State.HALTED and getattr(snapshot, "halt", None) is Outcome.REPLACED else ""
+        halt = getattr(snapshot, "halt", None) if state is State.HALTED else None
+        halted = {Outcome.REPLACED: "replaced", Outcome.REMOTE_ENDED: "remote"}.get(halt, "")
         host = self._cloud_host
         try:
             store = self._cloud_links()
