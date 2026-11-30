@@ -102,6 +102,9 @@ FEATURES = ("company_folders", "devices", "sites", "express_places", "operator",
 AUTO_INSTALL_CONNECT_WAIT = 90.0
 AUTO_INSTALL_PAIR_WAIT = 120.0
 AUTO_INSTALL_TICK_MS = 1000
+# 连上之后先等云端那份 CC 报状态这么久（秒），到点还没报才当作没装：云端 CC 是登录后从启动项起来、再找隧道与会话，比桥这边
+# 「已连接 + 有隧道盘」晚几秒到几十秒；不等就会在每次重启 / 重连时对已装好的云端再装一遍（抢前台、发键、重新配对）
+AUTO_INSTALL_REPORT_WAIT = 45.0
 
 
 def _later(ms: int, fn) -> None:
@@ -179,6 +182,7 @@ class TomoBridge(QObject):
         # 自动安装走到哪一步（⑥，11-28 用户：等待时显示在做哪一步）：preparing / installing / pairing / finding；空 = 不在装
         self._cloud_step = ""
         self._later = _later
+        self._auto_install_report_wait = AUTO_INSTALL_REPORT_WAIT
 
     @Slot(result=str)
     def state(self) -> str:
@@ -552,6 +556,7 @@ class TomoBridge(QObject):
         self._auto_install_tried.add(name)
         self._auto_installing = name
         deadline = time.monotonic() + AUTO_INSTALL_CONNECT_WAIT
+        reported_by: list = []   # 连上后等云端报状态的截止时刻（连上那一刻才定）
         log.info("云端自动安装 · 开始 · 主机=%s", name)
 
         def connected() -> bool:
@@ -567,6 +572,10 @@ class TomoBridge(QObject):
                 if time.monotonic() < deadline:
                     return self._later(AUTO_INSTALL_TICK_MS, tick)
                 return self._end_auto_install(host, "not_connected")
+            if not reported_by:
+                reported_by.append(time.monotonic() + self._auto_install_report_wait)
+            if time.monotonic() < reported_by[0]:
+                return self._later(AUTO_INSTALL_TICK_MS, tick)   # 已装好的云端 CC 这段时间里会报来状态 → 上面 skipped
             self._set_cloud_step("preparing")
             self._job(lambda: self._package_step(self._cloud_prepare, host.root, name) or {"ok": True},
                       after=lambda result: self._auto_install_send(host, result))
@@ -577,6 +586,9 @@ class TomoBridge(QObject):
         """（界面线程）cc\\ 备好了：生成令牌、后台发键，再等配对回执。"""
         if not result.get("ok") or self._cloud_host is not host:
             self._end_auto_install(host, str(result.get("code") or "prepare_failed"))
+            return result
+        if getattr(host, "cloud_state", None) is not None:   # 备 cc\ 的时候云端报来了：已装好，不发键
+            self._end_auto_install(host, "skipped")
             return result
         try:
             from .cloud_link.cloud_package import install_command

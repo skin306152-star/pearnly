@@ -791,6 +791,7 @@ def _auto(tmp_path, monkeypatch, host, sent_ok=True):
 
     bridge = _bridge(tmp_path, {}, [])
     bridge._later = lambda ms, fn: fn()
+    bridge._auto_install_report_wait = 0
     bridge._cloud_prepare = lambda root, name: None
     bridge._cloud_host = host
     sent = []
@@ -841,4 +842,45 @@ def test_a_host_the_cloud_cc_already_reports_from_is_not_installed_again(tmp_pat
     host.cloud_state = {"version": "1.12.26"}
     bridge, sent, seen = _auto(tmp_path, monkeypatch, host)
     assert sent == [] and seen == [None, None]
+    bridge.shutdown()
+
+
+def test_after_connecting_the_bridge_waits_for_an_installed_cloud_cc_to_report_before_installing(tmp_path, monkeypatch):
+    """已装好的云端 CC 登录后才起来、晚几秒报状态：桥连上后先等它，报来了就不装（11-30 审查：重启 / 重连时会对已装的再装一遍）。"""
+    from companion.cloud_link import auto_install
+
+    host = _InstallHost()
+    bridge = _bridge(tmp_path, {}, [])
+    bridge._auto_install_report_wait = 30.0
+    ticks = []
+
+    def later(ms, fn):
+        ticks.append(ms)
+        host.cloud_state = {"version": "1.12.26"}   # 等的这一拍里云端报来了
+        fn()
+
+    bridge._later = later
+    bridge._cloud_prepare = lambda root, name: None
+    bridge._cloud_host = host
+    sent = []
+    monkeypatch.setattr(auto_install, "run", lambda command, sender: sent.append(command) or True)
+    bridge._start_auto_install(host)
+    assert ticks and sent == [] and bridge._auto_installing == "" and host.minimized == 0
+    assert "step" not in json.loads(bridge.call("cloud_status", "{}"))
+    bridge.shutdown()
+
+
+def test_when_the_cloud_cc_reports_while_the_package_is_prepared_no_keys_are_sent(tmp_path, monkeypatch):
+    from companion.cloud_link import auto_install
+
+    host = _InstallHost()
+    bridge = _bridge(tmp_path, {}, [])
+    bridge._later = lambda ms, fn: fn()
+    bridge._auto_install_report_wait = 0
+    bridge._cloud_host = host
+    sent = []
+    monkeypatch.setattr(auto_install, "run", lambda command, sender: sent.append(command) or True)
+    host.cloud_state = {"version": "1.12.26"}   # 备 cc\\ 的那段时间里云端报来了
+    bridge._auto_install_send(host, {"ok": True})
+    assert sent == [] and bridge._auto_installing == ""
     bridge.shutdown()
