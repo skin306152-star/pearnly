@@ -110,10 +110,6 @@ def text_check(ctx, value) -> str:
 
 
 def draft(ctx, values) -> dict:
-    from pearnly_erp_portal.masters import guide_company
-
-    if values["action"] == guide_company.PROFILE and guide_company.nothing_changed(values):
-        return {"returned": {"fields": {"reason": "guide.fact.work.nothing"}}}
     digest = hashlib.sha256(json.dumps(values, sort_keys=True, default=str).encode()).hexdigest()[:16]
     return {"draft": DRAFT_SEP.join((values["action"], str(values.get("note") or ""), digest))}
 

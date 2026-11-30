@@ -378,7 +378,7 @@ class Profile(Base):
         self.assertEqual((done["result"]["status"], done["result"]["docnum"]), ("entered", "ABC Co"))
         self.assertEqual(STATE["companies"]["CO-1"]["short_name"], "ABC2")       # 公司页读的是同一行
 
-    def test_nothing_answered_goes_back(self):
+    def test_a_picked_field_must_be_answered(self):
         name, found = self.walk("company", {"action": "profile"}, {"fields": ["phone"]})
         self.assertEqual(found["status"], run.ASKING)
         self.assertEqual(STATE["updated"], [])

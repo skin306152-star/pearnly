@@ -188,10 +188,6 @@ def profile_lines(ctx, values, line) -> list:
     return [line(field, LABELS[field], _shown(field, values[field]), field) for field in FIELDS if field in values]
 
 
-def nothing_changed(values) -> bool:
-    return not any(field in values for field in FIELDS)
-
-
 def confirm_company(ctx, values) -> dict:
     """改资料 / 同步：转调公司页同一个函数；被拒原句退回「做什么」那一步。"""
     action, company = values["action"], _company(ctx)

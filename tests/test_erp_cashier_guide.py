@@ -297,6 +297,13 @@ class Shifts(Base):
                          {"date_to": "trade.export.error.dateOrder"})
 
 
+class Dates(Base):
+    def test_dates_must_be_answered_before_exporting(self):
+        name, found = self.walk({"action": "shifts"})
+        self.assertFalse(found["card"]["ready"])                          # 推荐本对话月份、点了才算：没答不能确定（否则导出全部）
+        self.assertEqual(STATE["exported"], [])
+
+
 class Receipts(Base):
     def test_receipts_count_with_the_page_filters(self):
         done = self.finish({"action": "receipts"}, {"date_from": "2026-11-01", "date_to": "2026-11-30", "sale_type": "sale",

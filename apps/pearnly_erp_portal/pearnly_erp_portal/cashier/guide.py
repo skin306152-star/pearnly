@@ -1,6 +1,6 @@
 """ERP 收银查询的引导式（CC 对话里点「收银」，评估 docs/work/2026-11-30-cc-erp-parity-docs.md P4）：声明 `cashier.cc_guide.GUIDES` 点名的产品函数。
 
-只读：看什么（当前班次 / 班次汇总 / 班次记录导出 / 收银记录）→ 班次（汇总时，服务端翻页）→ 日期段（导出、收银记录时，推荐本对话月份）
+只读：看什么（当前班次 / 班次汇总 / 班次记录导出 / 收银记录）→ 班次（汇总时，服务端翻页）→ 日期段（导出、收银记录时必答，推荐本对话月份，点一下即可）
 → 收银记录的类型、状态、搜索词（都可不答；搜索同收银记录页搜索框：单号、客户名）→ 确定 → 结果卡。全部只转调收银三页同一组服务函数：
 当前班次 `shifts.current_shift`（收银台 `api_current_shift`）、班次汇总 `shifts.summary`（交班记录页 `api_shift_summary`）、
 班次记录 `shifts.list_shifts` + 导出 `output.workbook`（交班记录页按筛选出的行导出，`api_shifts_export`）、
