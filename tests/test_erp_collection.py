@@ -1550,8 +1550,43 @@ class Snapshot(Base):
         self.assertEqual(snapshot.request_key(BOOK["key"]), "erp_ar_open:" + BOOK["key"])  # 整本读不变
 
     def test_an_unknown_request_kind_reads_as_cc_update_needed(self):
-        with mock.patch.object(self.requests, "create", side_effect=frappe.ValidationError("cc_desktop.request_invalid")):
+        # 共用通道的契约还不认 ``express_ar_open``（拆批时共用层没上）：要更新，不建请求
+        from pearnly_core.cc_desktop.wire import request_contracts
+
+        with mock.patch.object(request_contracts, "KINDS", tuple(k for k in request_contracts.KINDS if k != snapshot.KIND)):
             self.assertEqual(snapshot.request("CO-1", BOOK, "2100900"), snapshot.OUTDATED)
+            self.assertIsNone(snapshot.land_ready("CO-1", BOOK))
+        self.assertNotIn(snapshot.request_key(BOOK["key"], "2100900"), self.requests.made)
+
+    def test_an_error_that_is_not_the_version_is_logged_and_never_read_as_update_needed(self):
+        """11-30 train-1130 副本：引导出卡说「CC 桌面版需更新」，电脑却是 1.12.26。原来 `request` 把校验 / 键 / 值三类异常一律
+        吞成「需更新」、不留痕（落库撞错也一样）。不是版本原因的错记 Error Log、回「正在读取」（下一次问时重发），不说要更新。"""
+        logged = []
+        with mock.patch.object(self.requests, "create", side_effect=frappe.ValidationError("params invalid")), \
+                mock.patch.object(frappe, "log_error", side_effect=lambda **kw: logged.append(kw)):
+            self.assertEqual(snapshot.request("CO-1", BOOK, "2100900"), snapshot.READING)
+        self.assertEqual([row["title"] for row in logged], ["ERP receivable snapshot request failed"])
+        self.assertIn("params invalid", logged[0]["message"])
+
+    def test_a_landing_error_is_logged_and_never_read_as_update_needed(self):
+        # 读好的那件落库时出错（不是串行锁忙）：同上，记 Error Log、不说要更新；整本预热那一路（`land_ready`）也留痕
+        self.assertEqual(snapshot.request("CO-1", BOOK, "2100900"), snapshot.READING)
+        key = snapshot.request_key(BOOK["key"], "2100900")
+        self.requests.finish(key, [{"docnum": "IV9", "customer": "2100900", "net": "50", "received": "0",
+                                    "remaining": "50"}], "2026-11-30T07:39:15Z")
+        logged = []
+        with mock.patch.object(snapshot, "replace", side_effect=KeyError("customer")), \
+                mock.patch.object(frappe, "log_error", side_effect=lambda **kw: logged.append(kw)):
+            self.assertEqual(snapshot.request("CO-1", BOOK, "2100900"), snapshot.READING)
+        self.assertEqual([row["title"] for row in logged], ["ERP receivable snapshot request failed"])
+        self.assertEqual(snapshot.request("CO-1", BOOK), snapshot.READING)  # 整本读一次（LINE 选公司预热的那种）
+        self.requests.finish(snapshot.request_key(BOOK["key"]), [{"docnum": "IV9", "customer": "2100900", "net": "50",
+                                                                  "received": "0", "remaining": "50"}], "2026-11-30T07:39:20Z")
+        logged.clear()
+        with mock.patch.object(snapshot, "replace", side_effect=ValueError("bad")), \
+                mock.patch.object(frappe, "log_error", side_effect=lambda **kw: logged.append(kw)):
+            self.assertIsNone(snapshot.land_ready("CO-1", BOOK))
+        self.assertEqual([row["title"] for row in logged], ["ERP receivable snapshot landing failed"])
 
     def test_computers_older_than_offsets_get_the_plain_read_and_the_collection_goes_on(self):
         """CC 桌面版 1.12.26 发版前后（11-28）：够得到的电脑都还是 1.12.25（不认 ``offsets``）时，服务端照旧发只读发票的那种，

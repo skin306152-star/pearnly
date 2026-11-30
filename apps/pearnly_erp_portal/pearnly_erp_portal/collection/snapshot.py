@@ -23,6 +23,7 @@ received, remaining}]}`` 落进快照表（一本账套一行一张发票）。�
 import gzip
 import hashlib
 import json
+import traceback
 from datetime import timedelta
 
 import frappe
@@ -87,6 +88,8 @@ def request(company, book, customer="", docnums=()):
     """请电脑读一次（同一请求号在读的不重发；读好了没落的就地落）。回 ``ready`` / ``reading`` / ``offline`` / ``outdated``。
     CC 桌面版还不认这种请求（服务端或电脑太旧）回 ``outdated``，不抛。``docnums``：同时按单号查这几张在账套里的状态
     （CC 桌面版 1.12.22 起；读好后 :func:`looked_up`）；够得到的电脑都还旧时回 ``outdated``，调用方改发不带单号的那种。"""
+    if not _channel_knows():
+        return OUTDATED  # 共用通道还不认 ``express_ar_open``（另一批的改动没上）：当成要更新，不让收款流程报错
     key = request_key(book["key"], customer, docnums)
     params = _params(book, customer, docnums)
     try:
@@ -112,11 +115,22 @@ def request(company, book, customer="", docnums=()):
         requests.create(KIND, key, params, book_key=book["key"], actor=frappe.session.user)
     except Busy:
         return READING  # 另一路正落这本账套、一直没提交：这次不落，下一次问时再取（请求行与文件都还在）
-    except (frappe.ValidationError, KeyError, ValueError):
-        # 共用通道还不认 ``express_ar_open``（另一批的改动没上）：当成要更新，不让收款流程报错
-        return OUTDATED
+    except Exception:  # noqa: BLE001  不是版本原因：记下来，不说「需更新」（11-30 主会话）
+        # 原来这里把校验 / 键 / 值三类异常一律当「需更新」吞掉、不留痕（落库撞错也一样），人只看到「CC 桌面版需更新」。
+        # 版本原因只有通道不认这种请求（上面先判）与 `requests.waiting` 的 ``update_needed``；别的错记 Error Log、回「正在读取」，
+        # 下一次问时重发读取，不让收款流程报错
+        frappe.log_error(title="ERP receivable snapshot request failed",
+                         message=f"{book.get('key')} {customer!r} {list(docnums or ())}\n{traceback.format_exc()[-3000:]}")
+        return READING
     _remember(key, company, book["key"], customer)
     return READING
+
+
+def _channel_knows() -> bool:
+    """共用通道的契约认 ``express_ar_open`` 这种按需请求（只有拆批时共用层那一批没上才不认；产品自己声明的种类随本产品同版本上线）。"""
+    from pearnly_core.cc_desktop.wire import request_contracts
+
+    return KIND in request_contracts.KINDS
 
 
 def looked_up(book_key, customer, docnums) -> dict:
@@ -144,14 +158,17 @@ def land_ready(company, book):
     """整本那次读回（不分客户）已经读好就落库，不新发请求（列发票前叫：LINE 选公司时预热的那次，`service.warm`）。
     等不到这本账套的串行锁（:class:`Busy`）回 ``reading``：调用方这次不再去 :func:`request` 里再等一遍（不然最长等两个
     :data:`SERIAL_WAIT`），下一次问时再落；别的情况回 None。"""
+    if not _channel_knows():
+        return None
     try:
         made = requests.find(KIND, request_key(book["key"]))
         if made is not None and made["status"] == "done":
             land(company, book["key"], made)
     except Busy:
         return READING
-    except (frappe.ValidationError, KeyError, ValueError):
-        pass
+    except Exception:  # noqa: BLE001  落不了不挡列发票（照列快照里的），但要留痕（11-30：原来三类异常静默吞掉）
+        frappe.log_error(title="ERP receivable snapshot landing failed",
+                         message=f"{book.get('key')}\n{traceback.format_exc()[-3000:]}")
     return None
 
 
