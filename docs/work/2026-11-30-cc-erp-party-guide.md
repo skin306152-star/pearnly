@@ -50,9 +50,9 @@ New / Submit（P3）；收银 recentOrders、小票、班次（P4）；任务 9 
 | 层 | 内容 | 结果 |
 |---|---|---|
 | 离线 | `tests/test_erp_party_guide.py` 25 条：菜单按能力码、代录没有；新建带出登记 / 用户填的优先 / 查不到不挡 / 一次请求只查一次 / 没税号不查 / 名称必答 / 分支编号只在分支问 / 税号被拒退回税号；编辑推荐现值、只交答了的、改总部清编号、停用允许卡、启用普通确定；隔离：别家账本档不列、核码不过、对话公司不能用拒、确定前被移走不写、无权限引擎拒、网页函数拒原因原样；客户字段映射、个人不查、客户停用；打字工具只读同形状 | 通过；已接进 CI（development.yml 引导那一步） |
-| 本地全闸门 | `gate.sh`（development.yml 全部步骤） | 首跑 3 处（新测试没进 CI、循环查库注记、工具清单测试）已修；修后受影响的几步重跑通过 |
+| 本地全闸门 | `gate.sh`（development.yml 全部步骤） | 首跑 6 处（新测试没进 CI、循环查库注记、工具清单测试、覆盖总表测试的计数、翻译包没重新生成）已修；修后这几步重跑通过 |
 | 候选离线 | `cand-local.sh offline`（生产镜像 4b5dec8b） | LANE EXIT 0（118 组，6605f96be） |
-| 页面流程 | 自己的栈 pearnly-party-lab，电脑 + 手机 | 新流程 `erp.cc.guide.supplier`、`erp.cc.guide.customer` + 回归 `erp.cc.guide.company`、`erp.cc.guide.company-add`、`erp.cc.guide.documents`、`erp.party.dialogs`（网页两页）、`cowork.cc.guide.company`、`cowork.cc.guide.work`：18/18 通过（6605f96be）；审查修复后两条新流程在 f8ad1969d 重跑 4/4 通过。栈已删（容器、卷、网络 0） |
+| 页面流程 | 自己的栈 pearnly-party-lab，电脑 + 手机 | 新流程 `erp.cc.guide.supplier`、`erp.cc.guide.customer` + 回归 `erp.cc.guide.company`、`erp.cc.guide.company-add`、`erp.cc.guide.documents`、`erp.party.dialogs`（网页两页）、`cowork.cc.guide.company`、`cowork.cc.guide.work`：18/18 通过（6605f96be）；审查修复后在 32343f953 重启实验栈网页进程（网页进程不自动重载）、重建前端后重跑 `erp.cc.guide.supplier`、`erp.cc.guide.customer`、`erp.party.dialogs` 8/8 通过 |
 | 真机 | 不涉及：不写账本、不动 CC 桌面版与 LINE | — |
 
 ### 共用件连带回归（`check-impact.py`：命中 assistant，13 个入口；原因是 `declaration.py` 的 ICONS 加两个名字）
