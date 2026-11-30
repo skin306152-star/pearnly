@@ -289,3 +289,21 @@ cc.operator.start-card、erp.trade.line-stock、erp.entry.choices、erp.ocr、er
 - **各入口**：CC 直写 / 代录（开始前判定现算 + 识别完预选）、LINE 收单（识别完预选按账套认；出卡前追问的「新物料」题仍在识别那一刻定，见限制）、
   网页上传识别与提交补选（按账套认）、提交时对方档（按账套认领）、写账取仓码（6 处统一 `book_match.warehouse_code`）。
 - **限制**：LINE 收单在识别完立即追问物料，那一刻账套资料不可信时照旧问（LINE 没有「等读回」的状态，加了要新流程）；网页表单同理，人在页面上可改。
+
+## 15. 11-30 真机核对后的补充（主会话转来的副本事实）
+
+副本事实：Z1（CO-212692）挂 5 本账套；`target.current(Z1, 今天)` = 云端 DAT（空模板，7c6106b8）；对话选中的是云端 TEST（8ee4cccf），
+TEST 的资料里有 05-ACER-52X，ERP Product 里没有；那次读主档请求 043292c5 读的是 DAT。
+
+1. **为什么读的是 DAT**【证实·代码】请求 `express_masters` 的路分两类：
+   - 写账准备 / 收款 / `book_match` 走 `masters.ensure(company, book)`，book = `target.pick(公司, 单据日期, 本对话账套)`（对话里 = TEST）；
+   - 公司自动同步（queue / advance / kick / check_soon、公司页手动、选择框和主档列表的「用时再核」`live.touch`）走 `masters._request`，一律按 `target.current` 读（= DAT）。
+   【推断·时序】043292c5 由后一类发出；对话判定与写入本来就用 TEST 的资料，认不出的直接原因是行物料只查 ERP（ERP 只有现用账套落库的档）。本分支 C1 / C2 已修。
+2. **现用账套为何是 DAT**【证实·代码】今天没有任何一本覆盖今天，`target.current` 走兜底「期间最晚的那本」；DAT 与 TEST 同为 2021 并列，`max` 取名单在前的 DAT。
+   对话改选账套只写对话自己的账套（`assistant.ledger`），不写 `choices.ACCOUNT_SET`、不改现用账套。
+   - 主会话定：把 10-17「同期两份按公司按年度问一次、记住」贯彻到兜底分支。已改：`target.masters_choice` / `target.current` 在并列时同样问一次、按同一个 ACCOUNT_SET 记住；没选前 `current` 回空，自动同步停在现有「同期几份要选」状态，不落库、不停用；只有一本最晚的照旧。
+   - 停用范围（自动同步只停用来源于同一本账套的档）：档上的 `express_book` 记的是账套名称、只在新建时记一次，不能当来源账套用（同名账套分不开；跨年度会让新年度删掉的档永远停不掉）。方案 A / B / C 已报主会话，定之前不改停用。
+3. **收款选客户为空**【证实·代码】`collection.service.customers` 只搜 ERP 里本公司的账本客户，Z1 只有 DAT 落库的（空）。已纳入同一入口：
+   客户搜索、核编号、取名称都按收款写进的那本账套（本对话账套；网页 / LINE 按今天）已读回的客户表；那本没读过、MR.ERP 公司照旧查 ERP。
+4. **流程格**：`erp.cc.operator.intake.other-book`（同期两本、对话选的不是现用那本：按对话那本认出、不提新建，写入计划目标是对话那本；写入按本对话账套推另有 `erp.cc.conversation-ledger`）；
+   `erp.company.masters.latest-tie`（最晚期间并列：同步停下、公司页选一次、记住后同步读与按期间日期写单都用所选那本）。都跑电脑 + 手机。
