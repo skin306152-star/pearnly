@@ -174,8 +174,9 @@ def _unknown(job) -> bool:
 
 
 def _unconfirmed(row, job) -> bool:
-    """推送结论算「结果不明」：电脑那件收回后转人工（可能写进去了；核对后记下，`resolve_push_result`）。不再推。"""
-    return _unknown(job) or (row.get("ledger_state") == contracts.HELD and row.get("ledger_reason") == contracts.LOST)
+    """推送结论算「结果不明」：电脑那件收回后转人工、MR.ERP 导入结果不明（可能写进去了；核对后记下，`resolve_push_result`）。
+    不再推。判据同列表（:func:`_list_row`，`contracts.result_unknown`；迟到写成不算）。"""
+    return _unknown(job) or contracts.result_unknown(row.get("ledger_state"), row.get("ledger_reason"))
 
 
 def _written_held(row) -> bool:
