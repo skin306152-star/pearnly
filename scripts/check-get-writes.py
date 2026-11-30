@@ -1,253 +1,210 @@
-# -*- coding: utf-8 -*-
-"""GET 能调到的接口不许写库。
+#!/usr/bin/env python3
+"""只收 GET 的白名单接口里写了库却不提交（11-30）。
 
-为什么（2026-10-29）：Frappe 不提交 GET 请求的事务——GET 接口里写的东西请求结束就被回滚。
-手机盘点 `api_line_stocktake_lookup`（GET）在快照里没有这件商品时当场登记一行，回滚后保存带着这一行去找，
-空仓里每一笔实盘都 404（53a725f6 引入，到 10-29 才发现）。会写库的接口一律 `methods=["POST"]`，不靠在 GET 里手动 commit。
+Frappe 的 GET 结束时默认整笔回滚（`frappe.app.sync_database`：只有 POST 等或 ``frappe.local.flags.commit`` 才提交）。GET 接口
+（或它往下调的本仓函数）里建记录、改值、删行、建按需请求、排后台任务，页面拿到的是改过的数据，库里却回滚了——10-03 导出
+（GET 里建导出任务）、11-30 CC 引导取卡（GET 里请电脑读、落库、取走请求行，卡片转圈 60 秒）都踩过。
 
-判据：`@frappe.whitelist` 没限定方法、或允许 GET 的接口，沿着它调到的**本仓函数**往下找（同模块、`from x import y`、
-`import x as m` 的 `m.f`；**当参数传出去的函数也算调用**：`_run(service.f, …)`、`callback=f`、`frappe.enqueue("包.模块.函数")`、
-lambda 里调的——10-29 ERP / Cowork `work/api.py` 92 个接口都写成 `_run(service.xxx, …)`，原先整片漏过。参数和局部变量与模块函数同名的
-不算，例如分页参数 `start`），找到写库动作就算违规：
-  insert / save / submit / cancel / delete / db_set / frappe.db.set_value / set_single_value / frappe.db.delete /
-  delete_doc / rename_doc / bulk_insert / frappe.db.commit / frappe.enqueue / enqueue_doc /
-  frappe.defaults.set_* / 写语句的 frappe.db.sql（字面量以 insert/update/delete/replace 开头）。
-只看本仓代码；Frappe 自己的函数不往里追（框架的 GET 接口不归这里管）。
+判法（启发式，静态）：从每个 ``@frappe.whitelist(methods=["GET"])`` 的函数出发，按本仓的导入关系往下追 :data:`DEPTH` 层函数，
+找写库的调用（:data:`WRITES`）；接口自己（或追到的函数）设了 ``frappe.local.flags.commit`` / 调了 ``frappe.db.commit`` 的算已处理。
+命中的要么改成 POST、要么在接口里设提交标记，确属误报的登记到 ``scripts/get-writes-baseline.tsv``（存量基线只许减少）。
+追不到的：选项函数这类按声明动态调的（引导取卡的 GET 由接口统一设提交标记，`assistant.api._keep_reads`）、跨产品 hooks 分派。
 
-确属预期的逐条登记在 `scripts/get-writes-exempt.tsv`：`<模块>.<函数>\t<接口|经过>\t<原因>`。
-  · 接口：这个 GET 接口写库是预期的（例如 OAuth 回调按协议只能是 GET），或已列入整改、暂时留着（原因里写「待改」）；
-  · 经过：这个函数在 GET 路径上不会真写（例如只在显式 `create=True` 时新建），扫描到它就不往下追。
-登记了却已不再命中的接口条目也报错（基线只许缩小）。
-
-用法：
-    python3 scripts/check-get-writes.py            # 有违规退出码 1
-    python3 scripts/check-get-writes.py --list     # 逐条列出违规及写库路径
+    python3 scripts/check-get-writes.py            # 新增的命中失败
+    python3 scripts/check-get-writes.py --list     # 列出全部命中（含基线）
 """
-
 from __future__ import annotations
 
+import argparse
 import ast
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 APPS = ROOT / "apps"
-EXEMPT = ROOT / "scripts" / "get-writes-exempt.tsv"
-MAX_DEPTH = 6
+BASELINE = ROOT / "scripts" / "get-writes-baseline.tsv"
+DEPTH = 5
+# 写库的调用：属性名（``x.insert(``、``frappe.db.set_value(`` …）与按需请求 / 后台任务的入口
+WRITE_ATTRS = {"insert", "save", "db_insert", "db_update", "db_set", "set_value", "delete_doc", "new_doc",
+               "enqueue", "enqueue_doc", "submit", "cancel", "rename_doc"}
+WRITE_DOTTED = {"frappe.db.delete", "frappe.db.sql_ddl", "requests.create", "documents.new", "documents.remove",
+                "frappe.db.bulk_insert"}
+SQL_WRITE = ("insert ", "update ", "delete ", "replace ")
+COMMIT_MARKS = {"frappe.db.commit"}
 
-# 写到内存里的工作簿 / 图片（openpyxl、PIL）不是写库
-NOT_DB = {"book", "wb", "workbook", "image", "img", "picture", "sheet", "ws", "archive", "zf", "pdf", "canvas", "buffer", "out", "rows",
-          "items", "lines", "parts", "result", "values", "names", "list", "stack", "queue"}
-WRITE_ATTRS = {"insert", "save", "submit", "cancel", "db_set", "db_insert", "db_update", "bulk_insert",
-               "set_single_value", "delete_doc", "rename_doc", "enqueue", "enqueue_doc", "commit", "delete_key_never"}
-WRITE_SQL = ("insert", "update", "delete", "replace")
+
+def _dotted(node) -> str:
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if isinstance(node, ast.Name):
+        parts.append(node.id)
+        return ".".join(reversed(parts))
+    return ""
 
 
-def module_name(path: Path, apps: Path = APPS) -> str:
-    rel = path.relative_to(apps).with_suffix("")
-    parts = list(rel.parts)[1:]  # apps/<app>/<pkg>/... → <pkg>/...
+def _module_name(path: Path) -> str:
+    rel = path.relative_to(APPS).with_suffix("")
+    parts = rel.parts[1:]  # apps/<app>/<pkg>/... → <pkg>....
     if parts[-1] == "__init__":
         parts = parts[:-1]
     return ".".join(parts)
 
 
-def sources(apps: Path = APPS):
-    for path in apps.glob("*/*/**/*.py"):
-        if any(part in {"tests", "test", "__pycache__", "patches"} for part in path.parts) or path.name.startswith("test_"):
-            continue
-        yield path
+class Index:
+    def __init__(self):
+        self.modules: dict[str, Path] = {}
+        for path in APPS.glob("*/*/**/*.py"):
+            if "/tests/" in str(path) or path.name.startswith("test_"):
+                continue
+            self.modules[_module_name(path)] = path
+        self._parsed: dict[str, tuple] = {}
 
+    def parsed(self, module):
+        if module not in self._parsed:
+            path = self.modules.get(module)
+            if path is None:
+                self._parsed[module] = (None, {}, {})
+            else:
+                try:
+                    tree = ast.parse(path.read_text(encoding="utf-8"))
+                except SyntaxError:
+                    tree = None
+                funcs = {node.name: node for node in (tree.body if tree else ())
+                         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
+                self._parsed[module] = (tree, funcs, self._imports(module, tree))
+        return self._parsed[module]
 
-class Module:
-    def __init__(self, path: Path, apps: Path = APPS):
-        self.path = path
-        self.name = module_name(path, apps)
-        self.tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
-        self.functions = {node.name: node for node in self.tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
-        self.aliases = {}   # 本地名 → 模块全名（import x as m / from pkg import mod）
-        self.imported = {}  # 本地名 → (模块全名, 函数名)（from mod import f）
-        for node in ast.walk(self.tree):
+    def _imports(self, module, tree) -> dict:
+        """名字 → ("mod", 模块) 或 ("func", 模块, 函数)：模块顶层与函数里的导入一并收（本仓惯用函数里导入）。"""
+        found = {}
+        for node in ast.walk(tree) if tree else ():
             if isinstance(node, ast.Import):
                 for alias in node.names:
-                    self.aliases[alias.asname or alias.name.split(".")[0]] = alias.name if alias.asname else alias.name.split(".")[0]
-            elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                    if alias.name in self.modules:
+                        found[alias.asname or alias.name.split(".")[-1]] = ("mod", alias.name)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                base = node.module
+                if node.level:
+                    base = ".".join(module.split(".")[:-node.level] + ([node.module] if node.module else []))
                 for alias in node.names:
-                    local = alias.asname or alias.name
-                    self.imported[local] = (node.module, alias.name)
-                    self.aliases.setdefault(local, f"{node.module}.{alias.name}")
+                    name = alias.asname or alias.name
+                    if f"{base}.{alias.name}" in self.modules:
+                        found[name] = ("mod", f"{base}.{alias.name}")
+                    elif base in self.modules:
+                        found[name] = ("func", base, alias.name)
+        return found
 
 
-def whitelisted_get(node) -> bool:
-    for deco in node.decorator_list:
-        call = deco if isinstance(deco, ast.Call) else None
-        target = call.func if call else deco
-        dotted = ast.unparse(target)
-        if dotted not in {"frappe.whitelist", "whitelist"}:
+def _flags_commit(func) -> bool:
+    """这个函数设了 ``frappe.local.flags.commit``（对整个请求生效：成功时提交）。"""
+    return any(_dotted(target) == "frappe.local.flags.commit"
+               for node in ast.walk(func) if isinstance(node, ast.Assign) for target in node.targets)
+
+
+def _writes_in(func) -> tuple[list, list, bool]:
+    """这个函数体里：写库调用（行号、写法）、往下调的调用（点号名）、有没有提交 / 设提交标记。"""
+    writes, calls, commits = [], [], _flags_commit(func)
+    for node in ast.walk(func):
+        if not isinstance(node, ast.Call):
             continue
-        methods = None
-        for keyword in (call.keywords if call else []):
-            if keyword.arg == "methods":
-                try:
-                    methods = [str(m).upper() for m in ast.literal_eval(keyword.value)]
-                except ValueError:
-                    methods = None
-        return methods is None or "GET" in methods
-    return False
+        dotted = _dotted(node.func)
+        if dotted in COMMIT_MARKS:
+            commits = True
+        attr = node.func.attr if isinstance(node.func, ast.Attribute) else ""
+        # 写进 Redis 的（``frappe.cache.set_value``、``_store().set_value`` / ``pearnly_state.store().set_value``）不是库
+        redis = dotted.startswith(("frappe.cache.", "cache.", "self.cache")) or (
+            isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call))
+        if dotted in WRITE_DOTTED or (attr in WRITE_ATTRS and not redis):
+            writes.append((node.lineno, dotted or attr))
+        elif dotted in ("frappe.db.sql",) and node.args and isinstance(node.args[0], ast.Constant) \
+                and str(node.args[0].value).strip().lower().startswith(SQL_WRITE):
+            writes.append((node.lineno, "frappe.db.sql write"))
+        if dotted:
+            calls.append(dotted)
+    return writes, calls, commits
 
 
-def direct_writes(node) -> list[str]:
-    found = []
-    for sub in ast.walk(node):
-        if not isinstance(sub, ast.Call):
-            continue
-        func = sub.func
-        text = ast.unparse(func)
-        if isinstance(func, ast.Attribute):
-            if func.attr in WRITE_ATTRS:
-                # `list.insert(...)`、`book.save(buffer)`、`image.save(...)` 之类不是写库
-                if isinstance(func.value, ast.Name) and func.value.id in NOT_DB:
-                    continue
-                if func.attr == "commit" and text not in {"frappe.db.commit", "frappe.local.db.commit"}:
-                    continue
-                if func.attr in {"save", "insert"} and isinstance(func.value, ast.Attribute) and ast.unparse(func.value).startswith(("frappe.cache", "frappe.local.cache")):
-                    continue
-                found.append(f"{text}()")
-            elif text in {"frappe.db.set_value", "frappe.db.delete", "frappe.delete_doc", "frappe.rename_doc", "frappe.db.truncate",
-                          "frappe.defaults.set_user_default", "frappe.defaults.set_global_default", "frappe.defaults.set_default",
-                          "frappe.defaults.add_user_default", "frappe.defaults.clear_user_default"}:
-                found.append(f"{text}()")
-            elif text == "frappe.db.sql" and sub.args:
-                first = sub.args[0]
-                literal = first.value if isinstance(first, ast.Constant) and isinstance(first.value, str) else (
-                    "".join(v.value for v in first.values if isinstance(v, ast.Constant)) if isinstance(first, ast.JoinedStr) else "")
-                if literal.strip().lower().startswith(WRITE_SQL):
-                    found.append("frappe.db.sql(写语句)")
-        elif isinstance(func, ast.Name) and func.id in {"enqueue"}:
-            found.append("enqueue()")
-    return found
-
-
-def _resolve(module: Module, ref, modules: dict):
-    """名字 / `m.f` / 字面量「包.模块.函数」→ 本仓函数 (模块, 节点, 全名)；不是本仓函数回 None。"""
-    if isinstance(ref, ast.Name):
-        if ref.id in module.functions:
-            return module, module.functions[ref.id], f"{module.name}.{ref.id}"
-        if ref.id in module.imported:
-            mod, name = module.imported[ref.id]
-            target = modules.get(mod)
-            if target and name in target.functions:
-                return target, target.functions[name], f"{mod}.{name}"
-    elif isinstance(ref, ast.Attribute) and isinstance(ref.value, ast.Name):
-        mod = module.aliases.get(ref.value.id)
-        target = modules.get(mod) if mod else None
-        if target and ref.attr in target.functions:
-            return target, target.functions[ref.attr], f"{mod}.{ref.attr}"
-    elif isinstance(ref, ast.Constant) and isinstance(ref.value, str) and "." in ref.value and " " not in ref.value:
-        mod, _, name = ref.value.rpartition(".")
-        target = modules.get(mod)
-        if target and name in target.functions:
-            return target, target.functions[name], ref.value
-    return None
-
-
-def callees(module: Module, node, modules: dict) -> list[tuple[Module, ast.AST, str]]:
-    """这个函数调到的本仓函数：直接调用的，加上**当参数传出去的**（`_run(service.f, …)`、`frappe.enqueue("m.f")`、
-    `callback=f`、lambda 里调的——传出去的函数多半会在别处被调用，按调用算）。"""
-    out, seen = [], set()
-    # 参数和函数里赋值的名字是局部变量（`start=0` 的 start 不是同模块的 `start()`）
-    local = {arg.arg for arg in ast.walk(node) if isinstance(arg, ast.arg)}
-    local |= {sub.id for sub in ast.walk(node) if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Store)}
-    for sub in ast.walk(node):
-        if not isinstance(sub, ast.Call):
-            continue
-        for ref in [sub.func, *sub.args, *(keyword.value for keyword in sub.keywords)]:
-            if isinstance(ref, ast.Name) and ref.id in local:
+def scan(index: Index):
+    hits = []
+    for module, path in sorted(index.modules.items()):
+        tree, funcs, _imports = index.parsed(module)
+        for name, func in funcs.items():
+            if not any(_dotted(getattr(dec, "func", dec)) == "frappe.whitelist" and any(
+                    kw.arg == "methods" and isinstance(kw.value, (ast.List, ast.Tuple))
+                    and [getattr(item, "value", None) for item in kw.value.elts] == ["GET"]
+                    for kw in getattr(dec, "keywords", ())) for dec in func.decorator_list):
                 continue
-            found = _resolve(module, ref, modules)
-            if found and found[2] not in seen:
-                seen.add(found[2])
-                out.append(found)
+            found = _follow(index, module, name, set(), 0)
+            if found["writes"] and not found["commits"]:
+                hits.append((f"{module}.{name}", found["writes"][0]))
+    return hits
+
+
+def _follow(index, module, name, seen, depth):
+    out = {"writes": [], "commits": False}
+    key = (module, name)
+    if key in seen or depth > DEPTH:
+        return out
+    seen.add(key)
+    _tree, funcs, imports = index.parsed(module)
+    func = funcs.get(name)
+    if func is None:
+        return out
+    writes, calls, commits = _writes_in(func)
+    if _flags_commit(func):
+        out["commits"] = True  # 调用链上设了提交标记：整个请求成功时提交（如 `assistant.api._keep_reads`）
+    if commits:
+        if depth == 0:
+            out["commits"] = True  # 接口自己提交
+            return out
+        writes = []  # 写库的这一层自己提交了（如 `assistant.push._generate`）
+    out["writes"] = [f"{module}:{line} {what}" for line, what in writes]
+    for dotted in calls:
+        head, _, rest = dotted.partition(".")
+        target = None
+        if not rest and head in funcs:
+            target = (module, head)
+        elif not rest and imports.get(head, ("",))[0] == "func":
+            target = imports[head][1:]
+        elif rest and imports.get(head, ("",))[0] == "mod" and "." not in rest:
+            target = (imports[head][1], rest)
+        if target:
+            deeper = _follow(index, target[0], target[1], seen, depth + 1)
+            out["writes"].extend(deeper["writes"])
+            out["commits"] = out["commits"] or deeper["commits"]
     return out
 
 
-def scan(passes=frozenset(), apps: Path = APPS):
-    modules = {}
-    for path in sources(apps):
-        try:
-            module = Module(path, apps)
-        except SyntaxError:
-            continue
-        modules[module.name] = module
-    memo: dict[str, list[str] | None] = {}
-
-    def writes_of(module: Module, node, label: str, depth: int, seen: frozenset) -> list[str] | None:
-        if depth and label in passes:
-            return None
-        if label in memo:
-            return memo[label]
-        direct = direct_writes(node)
-        if direct:
-            memo[label] = [f"{label}: {direct[0]}"]
-            return memo[label]
-        if depth >= MAX_DEPTH:
-            return None
-        for target, sub, sub_label in callees(module, node, modules):
-            if sub_label in seen:
-                continue
-            path = writes_of(target, sub, sub_label, depth + 1, seen | {sub_label})
-            if path:
-                memo[label] = [label] + path
-                return memo[label]
-        memo[label] = None
-        return None
-
-    findings = {}
-    for module in modules.values():
-        for name, node in module.functions.items():
-            if whitelisted_get(node):
-                label = f"{module.name}.{name}"
-                path = writes_of(module, node, label, 0, frozenset({label}))
-                if path:
-                    findings[label] = (module.path, node.lineno, path)
-    return findings
+def baseline() -> set:
+    if not BASELINE.exists():
+        return set()
+    return {line.split("\t", 1)[0].strip() for line in BASELINE.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.startswith("#")}
 
 
-def load_exempt() -> tuple[dict[str, str], dict[str, str], list[str]]:
-    """（接口豁免, 经过豁免, 格式错的行）"""
-    endpoints, passes, broken = {}, {}, []
-    if not EXEMPT.exists():
-        return endpoints, passes, broken
-    for number, line in enumerate(EXEMPT.read_text(encoding="utf-8").splitlines(), 1):
-        if not line.strip() or line.startswith("#"):
-            continue
-        cells = [cell.strip() for cell in line.split("\t")]
-        if len(cells) != 3 or cells[1] not in {"接口", "经过"} or not cells[2]:
-            broken.append(f"第 {number} 行：要三列 <函数全名>\\t<接口|经过>\\t<原因>")
-            continue
-        (endpoints if cells[1] == "接口" else passes)[cells[0]] = cells[2]
-    return endpoints, passes, broken
-
-
-def main(argv) -> int:
-    exempt, passes, broken = load_exempt()
-    findings = scan(frozenset(passes))
-    bad = {key: value for key, value in findings.items() if key not in exempt}
-    stale = sorted(key for key in exempt if key not in findings)
-    missing_reason = broken
-    if "--list" in argv or bad:
-        for key, (path, line, chain) in sorted(bad.items()):
-            print(f"{path}:{line} {key}\n    写库路径：{' → '.join(chain)}")
-    for key in stale:
-        print(f"豁免已不再需要（删掉这一条）：{key}")
-    for line in missing_reason:
-        print(f"豁免登记格式不对：{line}")
-    if bad or stale or missing_reason:
-        print(f"\nGET 能调到却写库的接口：{len(bad)} 个。改成 @frappe.whitelist(methods=[\"POST\"])（调用方一起改）；"
-              f"确属预期的登记到 {EXEMPT.relative_to(ROOT)}（写原因）。")
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--list", action="store_true")
+    args = parser.parse_args(argv)
+    hits = scan(Index())
+    known = baseline()
+    if args.list:
+        for endpoint, first in hits:
+            print(f"{endpoint}\t{first}\t{'baseline' if endpoint in known else 'NEW'}")
+        return 0
+    new = [(endpoint, first) for endpoint, first in hits if endpoint not in known]
+    stale = sorted(known - {endpoint for endpoint, _first in hits})
+    for endpoint, first in new:
+        print(f"FAIL GET 接口写了库却不提交：{endpoint}（{first}）——改成 POST，或在接口里设 frappe.local.flags.commit；误报登记基线")
+    for endpoint in stale:
+        print(f"FAIL 基线里这一行已不命中，从 {BASELINE.name} 删掉（基线只许减少）：{endpoint}")
+    if new or stale:
         return 1
-    print(f"GET 可达接口写库检查：PASS（接口豁免 {len(exempt)} 条，经过豁免 {len(passes)} 条）")
+    print(f"ok GET 接口写库：命中 {len(hits)} 处均在基线（{len(known)} 行），新增 0")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

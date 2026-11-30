@@ -56,6 +56,8 @@ def move(session_id, project="", period=None, scope=None, ledger=None):
 def guide_card(session_id, tool_use_id):
     from pearnly_core.assistant import guide_tool
 
+    _keep_reads()
+
     return guide_tool.stored_card(session_id, tool_use_id)
 
 
@@ -79,6 +81,14 @@ def businesses(session_id=None):
             "order": {guide["id"]: guide["order"] for guide in declared}}
 
 
+def _keep_reads():
+    """取卡 / 搜索选项这几个 GET 也要提交（11-30）：出卡时题目的选项函数会请电脑读一次、把读好的落库并取走请求行
+    （收款未收发票 `collection.snapshot.request`，各产品同类的按需读取）。Frappe 的 GET 结束时默认整笔回滚：页面拿到新数据、
+    库里却回滚，请求行一直「读好了」、快照不前进，带 wait 的卡片重取不停（train-1130 副本「转圈 60 秒」）。成功才提交
+    （出错照常回滚，`frappe.app.sync_database`）；作答、确定这些写仍只收 POST，事务边界不变。"""
+    frappe.local.flags.commit = True
+
+
 # 按表单的引导（引导式 P0 接线，`guide.run`）：点菜单上的业务开一次、页面按 run 取卡、作答、确定、取消、搜索选项。
 # 只认本人（`run` 里核会话主人、行锁抢占、版本、幂等）；读用 GET，写只收 POST
 @frappe.whitelist(methods=["POST"])
@@ -91,6 +101,8 @@ def guide_start(session_id, business):
 @frappe.whitelist(methods=["GET"])
 def guide_view(run_name):
     from pearnly_core.assistant.guide import run
+
+    _keep_reads()
 
     return run.view_of(str(run_name or ""))
 
@@ -146,6 +158,8 @@ def guide_cancel(run_name):
 @frappe.whitelist(methods=["GET"])
 def guide_search(run_name, key, txt="", start=0, page_length=20):
     from pearnly_core.assistant.guide import run
+
+    _keep_reads()
 
     return run.search(str(run_name or ""), str(key or ""), str(txt or ""), frappe.utils.cint(start),
                       frappe.utils.cint(page_length) or 20)

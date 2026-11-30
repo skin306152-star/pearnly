@@ -91,6 +91,23 @@ class PageEndpointTests(unittest.TestCase):
         end = self.API.find("\n@frappe.whitelist", start)
         return self.API[start:end if end > 0 else None]
 
+    def test_card_gets_commit_what_their_option_reads_wrote(self):
+        """11-30 train-1130 副本：取卡的 GET 里题目选项请电脑读一次、把读好的落库并取走请求行（收款未收发票），Frappe 的 GET
+        结束时默认整笔回滚——页面拿到新数据、库里回滚，请求行一直「读好了」，带 wait 的卡片重取不停（转圈 60 秒）。取卡、搜索选项
+        这几个 GET 成功时照 POST 提交（`frappe.local.flags.commit`，`frappe.app.sync_database` 认它）；写仍只收 POST。"""
+        for name in ("guide_card", "guide_view", "guide_search"):
+            body = self.body(name)
+            self.assertIn("    _keep_reads()\n", body, name)
+        helper = self.body("_keep_reads")
+        self.assertIn("frappe.local.flags.commit = True", helper)
+        import types
+
+        fake = types.SimpleNamespace(local=types.SimpleNamespace(flags=types.SimpleNamespace(commit=False)))
+        namespace = {"frappe": fake}
+        exec(compile(helper, "api.py", "exec"), namespace)
+        namespace["_keep_reads"]()
+        self.assertTrue(fake.local.flags.commit)
+
     def test_every_page_call_has_its_endpoint(self):
         for name, method, args, call in (
                 ("guide_reopen", "POST", "(run_name, step, version)", "run.reopen("),
