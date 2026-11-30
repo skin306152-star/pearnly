@@ -496,6 +496,8 @@ class CloudHost:
             raise
         self._relay = relay
         self._session = session
+        # 新会话：云端那份 CC 要用它重新报状态（换会话时它会马上报）；旧的那份可能属于已经不在的进程，不能再当「云端在报」
+        self.cloud_state = None
         log.info("云端连接换了新会话 · 主机=%s", self.host)
         _step("publish members", self.publish_members)
         with self._cred_lock:

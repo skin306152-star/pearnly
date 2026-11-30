@@ -638,7 +638,7 @@ def test_an_unreachable_tunnel_is_logged_once_without_a_traceback_and_recovery_o
     # 11-30 真机：桥重启装包的几秒里 \\tsclient\Z\ctl\cred-forget.json 回 PermissionError，云端日志刷了 11 次完整堆栈
     monkeypatch.setattr(cloud_side, "_unreachable", [""])
     link = cloud_side.CloudLink(_tunnel(tmp_path), protocol.new_session(), take=lambda r: None)
-    outcome = {"error": PermissionError(13, "denied")}
+    outcome = {"error": PermissionError(13, "denied", r"\\tsclient\Z\ctl\cred-forget.json")}
 
     def check(got):
         if outcome["error"] is not None:
@@ -651,7 +651,7 @@ def test_an_unreachable_tunnel_is_logged_once_without_a_traceback_and_recovery_o
         cloud_side.checked(check, link)
         cloud_side.checked(check, link)
     messages = [r.getMessage() for r in caplog.records]
-    assert messages.count("云端隧道暂时不可达，稍后再看 · 原因=PermissionError") == 1
+    assert messages.count("云端隧道暂时不可达，稍后再看 · 原因=PermissionError/13 文件=cred-forget.json") == 1
     assert messages.count("云端隧道恢复") == 1
     assert not any(r.exc_info for r in caplog.records)
 
