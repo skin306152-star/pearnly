@@ -102,6 +102,8 @@ def find_program(*, roots: Iterable[str] = (), saved: str = "",
 def _in_folder(root: str) -> List[str]:
     """数据根里的 Express 程序：ExpressI.exe 在前，其余同一族的按名字排（云端的数据目录里是 ExpressI-Cloud.exe）。"""
     out = [os.path.join(root, PROGRAM)]
+    if os.path.isfile(out[0]):
+        return out  # 服务器版的名字在：不用再列文件夹（办公室网络盘慢）
     try:
         names = sorted(name for name in os.listdir(root) if is_express_name(name) and name.lower() != PROGRAM.lower())
     except OSError:

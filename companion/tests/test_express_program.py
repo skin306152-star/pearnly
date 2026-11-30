@@ -296,8 +296,6 @@ class _BindDesk:
 
 
 def _own_session(monkeypatch, tmp_path, *, alive):
-    from companion.express_operator import session as S
-
     monkeypatch.setattr(credentials, "exists", lambda _t: True)
     killed, gone = [], []
     recipe = SimpleNamespace(login={"verified": True}, data={})
@@ -305,7 +303,6 @@ def _own_session(monkeypatch, tmp_path, *, alive):
                 credential_target="t", launch=lambda _p: 4242, sleep=lambda _s: None,
                 terminate=lambda pid: killed.append(pid) or True, alive=alive, on_gone=gone.append)
     s.stage = lambda: "none"
-    monkeypatch.setattr(S, "OPEN_SECONDS", 0, raising=False)
     return s, killed, gone
 
 
@@ -324,9 +321,21 @@ def test_closing_ends_an_own_express_whose_window_never_came(monkeypatch, tmp_pa
     s._claim(4242)
     s.opened_by_us = True
     s._main = lambda: None
+    s._windows = lambda: []
     monkeypatch.setattr(s, "_wait", lambda ok, seconds: ok())
     s.close()
     assert killed == [4242] and s.pid is None
+
+
+def test_closing_never_ends_an_express_that_entered_the_company(monkeypatch, tmp_path):
+    """进过公司的（attached）：主窗关了、提示框（owned）还在时不结束，免得把单断在半截。"""
+    s, killed, gone = _own_session(monkeypatch, tmp_path, alive=lambda _pid: True)
+    s._claim(4242)
+    s.opened_by_us = s.attached = True
+    s._main = lambda: None
+    s._windows = lambda: [{"owned": True, "title": "Express", "texts": ["บันทึก?"]}]
+    s.close()
+    assert killed == [] and gone == [] and s.pid is None
 
 
 def test_closing_does_not_end_an_express_that_already_exited(monkeypatch, tmp_path):
@@ -334,6 +343,7 @@ def test_closing_does_not_end_an_express_that_already_exited(monkeypatch, tmp_pa
     s._claim(4242)
     s.opened_by_us = True
     s._main = lambda: None
+    s._windows = lambda: []
     s.close()
     assert killed == [] and gone == [4242] and s.pid is None
 

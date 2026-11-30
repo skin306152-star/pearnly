@@ -405,8 +405,10 @@ class Session:
     def close(self) -> None:
         """正常退出 Express，释放授权名额。只退核对过公司、由批次接管或启动的那个；公司对不上时那是别人在用的，不碰。"""
         if self.leave_open or not (self.attached or self.opened_by_us) or self._main() is None:
-            if not self.leave_open and self.opened_by_us and self.pid is not None and self._main() is None:
-                # CC 自己起的 Express 没有认得出的窗口：等它自己退 5 秒，还在就结束（没进公司、没录东西）
+            if (not self.leave_open and self.opened_by_us and not self.attached and self.pid is not None
+                    and not self._windows()):
+                # CC 自己起的 Express 从没进过公司、也没有任何认得出的窗口：等它自己退 5 秒，还在就结束（没录东西）。
+                # 进过公司的一律不结束（主窗关了、提示框还在时结束会把单断在半截）
                 pid = self.pid
                 if not self._wait(lambda: not self.alive(pid), 5):
                     self._discard_started(pid)
