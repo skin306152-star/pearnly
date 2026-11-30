@@ -150,7 +150,7 @@ class LaneCase(unittest.TestCase):
         self.patch(line_lane, "replied", lambda name: name in self.marks)
         self.alive = {}
         self.patch(line_lane, "_alive_holder", lambda user: self.alive.get(user, ""))
-        self.patch(line_lane, "_keep_alive", lambda user, holder: (lambda: None))
+        self.patch(line_lane, "_keep_alive", lambda user, holder, locks=None: (lambda: None))
 
     def patch(self, owner, name, value, **kwargs):
         return self.stack.enter_context(patch.object(owner, name, value, **kwargs))
@@ -467,8 +467,9 @@ class SessionRoot(unittest.TestCase):
             datetime.fromisoformat(str(value)) if value else datetime(2026, 11, 28))))
         self.stack.enter_context(patch.object(line_session, "_expires_at", lambda ttl: "2999-01-01 00:00:00"))
 
-    def lock(self, key, timeout, blocking_timeout):
+    def lock(self, key, timeout, blocking_timeout, **kw):
         test = self
+        test.lock_options = kw
 
         class Lock:
             def acquire(self):
@@ -477,6 +478,10 @@ class SessionRoot(unittest.TestCase):
 
             def release(self):
                 test.locks.append(("release", key))
+
+            def extend(self, seconds, replace_ttl=False):
+                test.locks.append(("extend", key, seconds, replace_ttl))
+                return True
 
         return Lock()
 
@@ -506,6 +511,17 @@ class SessionRoot(unittest.TestCase):
         with self.assertRaises(frappe.TimestampMismatchError):
             line_session.set_session(USER, "s", {**session["payload"], "more": 3})
         self.assertIn("theirs", json.loads(self.db.rows[USER]["payload"]))
+
+    def test_a_long_event_keeps_its_serial_lock(self):
+        # Review 11-30: the lock lives 60 s; the lane's keep-alive (another thread) renews the locks the event
+        # holds, so a background path cannot enter the block while a slow event is still running.
+        with line_session.serialized(USER):
+            locks = line_session.serial_locks()
+            line_session.refresh(locks)
+        line_session.refresh(locks)  # after the block: nothing held, nothing renewed
+        self.assertEqual(self.lock_options, {"thread_local": False})
+        self.assertEqual([entry[0] for entry in self.locks], ["acquire", "extend", "release"])
+        self.assertEqual(self.locks[1][2:], (line_session.SERIAL_SECONDS, True))
 
     def test_inside_the_block_the_latest_value_is_read_and_written_back(self):
         self.db.put(USER, "s", {"a": 1})
