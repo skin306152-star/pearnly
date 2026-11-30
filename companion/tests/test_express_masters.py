@@ -175,17 +175,29 @@ def test_only_the_two_location_keys_are_accepted(books, tmp_path):
     assert error.value.code == "account_not_allowed"  # 不在这个根的登记表里
 
 
-def test_missing_tables_give_empty_lists_but_not_a_folder_without_the_masters(books):
-    for name in ("ARMAS", "APMAS", "STLOC", "ISINFO"):
+def test_optional_tables_missing_give_empty_lists(books):
+    for name in ("STLOC", "ISINFO"):
         (books.acct / f"{name}.DBF").unlink()
-    _result, data = _read(books)
-    assert data["customers"] == data["suppliers"] == data["stock"] == []
+    result, data = _read(books)
+    assert data["stock"] == []
     assert data["settings"] == {"mainloc": "", "negallow": "", "cosmtd": "", "usedep": "", "negauth": "", "chkneglev": "",
                                 "address": "", "phone": ""}
-    (books.acct / "STMAS.DBF").unlink()
+    assert result.meta["folder"] == books.acct.name and "STLOC" not in result.meta["rows"]
+
+
+@pytest.mark.parametrize("name", ["STMAS", "ARMAS", "APMAS"])
+def test_a_missing_master_table_is_a_failure_not_an_empty_book(books, name):
+    # 11-30 云端真机：读到的文件夹没有商品 / 客户 / 供应商表，照样回了 done + 0 条，ERP 以为账套里没有商品
+    (books.acct / f"{name}.DBF").unlink()
     with pytest.raises(RequestFailed) as error:
         _read(books)
     assert error.value.code == "account_tables_missing"
+
+
+def test_the_meta_names_the_folder_and_the_rows_read(books):
+    result, data = _read(books)
+    assert result.meta["folder"] == books.acct.name
+    assert result.meta["rows"]["STMAS"] == len(data["products"]) and result.meta["rows"]["ARMAS"] >= len(data["customers"])
 
 
 def test_a_result_too_large_is_refused_not_cut(books, monkeypatch):
