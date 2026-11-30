@@ -621,7 +621,18 @@ class TomoBridge(QObject):
             link = store.get(name) if store is not None else None
         except Exception:  # noqa: BLE001 - 读不到就按平常连接
             return False
-        return link is not None and not getattr(link, "cloud_seen", True)
+        if link is None or getattr(link, "cloud_seen", True):
+            return False
+        # cloud_seen 是 1.12.30 才有的字段：之前的版本连过、装过的连接没有它（11-30 真机：装上 1.12.30 一连上就起了安装连接，
+        # 云端明明装着 CC 在跑）。隧道盘 cc\ 放过安装文件就说明这条连接以前装过：走平常连接，等云端报状态（报了就记 cloud_seen），
+        # 迟迟不报再按原来的「连上后等一会儿」处理
+        from pathlib import Path
+
+        try:
+            placed = (Path(str(getattr(host, "root", "") or "")) / "cc" / "cloud.json").is_file()
+        except OSError:
+            placed = False
+        return not placed
 
     def _start_auto_install(self, host, by_person: bool = False, fresh: bool = False) -> None:
         """（界面线程）连上云端、云端那份 CC 还没报过状态时，替人装：等连上 → 再等云端报状态 → 备好 cc\\ → 拿令牌 →
