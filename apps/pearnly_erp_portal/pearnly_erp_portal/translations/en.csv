@@ -1930,6 +1930,7 @@ Viewing a stock count,Viewing a stock count
 Visibility,Visibility
 Void Reason,Void Reason
 Void all current observations for this product and recount it? Previous records remain in the history.,Void all current observations for this product and recount it? Previous records remain in the history.
+Void the document?,Void the document?
 Void the payments before voiding the document,Void the payments before voiding the document
 Void the refunds first,Void the refunds first
 Void this count of {0}?,Void this count of {0}?
@@ -2636,6 +2637,7 @@ guide.business.supplier,Suppliers
 guide.consent.company.note_delete,Delete the note?
 guide.consent.customer.inactive,Disable the customer?
 guide.consent.documents.delete,Delete the documents?
+guide.consent.documents.void,Void the document?
 guide.consent.stocktake.close,Close the stock count?
 guide.consent.stocktake.delete,Delete the stock count?
 guide.consent.supplier.inactive,Disable the supplier?
@@ -2681,6 +2683,8 @@ guide.step.documents.action,Action
 guide.step.documents.direction,Type
 guide.step.documents.item,Document
 guide.step.documents.items,Documents
+guide.step.documents.kind,Print
+guide.step.documents.reason,Void Reason
 guide.step.inventory.product,Product
 guide.step.inventory.view,View
 guide.step.inventory.warehouse,Warehouse

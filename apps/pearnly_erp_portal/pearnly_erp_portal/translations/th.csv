@@ -1930,6 +1930,7 @@ Viewing a stock count,กำลังดูผลการตรวจนับ�
 Visibility,การมองเห็น
 Void Reason,เหตุผลในการยกเลิก
 Void all current observations for this product and recount it? Previous records remain in the history.,ต้องการยกเลิกรายการตรวจนับปัจจุบันของสินค้านี้ในงานนี้และตรวจนับใหม่ใช่หรือไม่ รายการเดิมจะยังคงอยู่ในประวัติ
+Void the document?,ยกเลิกเอกสารหรือไม่
 Void the payments before voiding the document,กรุณากลับรายการชำระเงินก่อนยกเลิกเอกสาร
 Void the refunds first,กรุณายกเลิกรายการคืนสินค้าและคืนเงินที่เกี่ยวข้องก่อน
 Void this count of {0}?,ต้องการยกเลิกรายการนับของ {0} นี้ใช่หรือไม่
@@ -2636,6 +2637,7 @@ guide.business.supplier,ผู้จำหน่าย
 guide.consent.company.note_delete,ลบบันทึกหรือไม่
 guide.consent.customer.inactive,ปิดใช้งานลูกค้าหรือไม่
 guide.consent.documents.delete,ลบเอกสารหรือไม่
+guide.consent.documents.void,ยกเลิกเอกสารหรือไม่
 guide.consent.stocktake.close,ปิดการตรวจนับหรือไม่
 guide.consent.stocktake.delete,ลบการตรวจนับหรือไม่
 guide.consent.supplier.inactive,ปิดใช้งานผู้จำหน่ายหรือไม่
@@ -2681,6 +2683,8 @@ guide.step.documents.action,การดำเนินการ
 guide.step.documents.direction,ประเภท
 guide.step.documents.item,เอกสาร
 guide.step.documents.items,เอกสาร
+guide.step.documents.kind,พิมพ์
+guide.step.documents.reason,เหตุผลในการยกเลิก
 guide.step.inventory.product,สินค้า
 guide.step.inventory.view,มุมมอง
 guide.step.inventory.warehouse,คลังสินค้า

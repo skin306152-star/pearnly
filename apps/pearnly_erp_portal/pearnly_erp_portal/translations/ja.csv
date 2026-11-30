@@ -1930,6 +1930,7 @@ Viewing a stock count,棚卸結果を確認しています
 Visibility,公開範囲
 Void Reason,取消理由
 Void all current observations for this product and recount it? Previous records remain in the history.,この商品の現在の記録を取り消して再棚卸しますか？以前の記録は履歴に残ります。
+Void the document?,書類を取消しますか？
 Void the payments before voiding the document,伝票を取り消す前に支払を取り消してください
 Void the refunds first,先に返品・返金を取消してください
 Void this count of {0}?,この {0} の記録を取り消しますか？
@@ -2636,6 +2637,7 @@ guide.business.supplier,仕入先
 guide.consent.company.note_delete,メモを削除しますか？
 guide.consent.customer.inactive,顧客を無効にしますか？
 guide.consent.documents.delete,書類を削除しますか？
+guide.consent.documents.void,書類を取消しますか？
 guide.consent.stocktake.close,棚卸を終了しますか？
 guide.consent.stocktake.delete,棚卸を削除しますか？
 guide.consent.supplier.inactive,仕入先を無効にしますか？
@@ -2681,6 +2683,8 @@ guide.step.documents.action,操作
 guide.step.documents.direction,種類
 guide.step.documents.item,書類
 guide.step.documents.items,書類
+guide.step.documents.kind,印刷
+guide.step.documents.reason,取消理由
 guide.step.inventory.product,商品
 guide.step.inventory.view,表示
 guide.step.inventory.warehouse,倉庫
