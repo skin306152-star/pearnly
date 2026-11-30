@@ -294,6 +294,7 @@ Checkout,Checkout
 Checkout Order / Submit Order / New Order,Checkout Order / Submit Order / New Order
 Cheque,Cheque
 Choices,Choices
+Choose New company on its own,Choose New company on its own
 Choose a document.,Choose a document.
 Choose a file,Choose a file
 Choose a file to import,Choose a file to import
@@ -597,6 +598,7 @@ Edit,Edit
 Edit Cart,Edit Cart
 Edit Receipt,Edit Receipt
 Edit card,Edit card
+Edit company details,Edit company details
 Edit dates,Edit dates
 Edit in Full Page,Edit in Full Page
 Edit labels,Edit labels
@@ -697,6 +699,7 @@ Failed,Failed
 Fetched At,Fetched At
 Fetched only {0} available serial numbers.,Fetched only {0} available serial numbers.
 Field name,Field name
+Fields to change,Fields to change
 File,File
 File Fingerprint,File Fingerprint
 File Name,File Name
@@ -935,6 +938,7 @@ Mode of Payment,Mode of Payment
 Modes of Payment,Modes of Payment
 Monthly,Monthly
 More Filters,More Filters
+More details,More details
 More than the amount due {0}. Enter the amount again,More than the amount due {0}. Enter the amount again
 More than the amount due. Enter the amount again,More than the amount due. Enter the amount again
 Most used fitting group in the account set,Most used fitting group in the account set
@@ -2663,6 +2667,7 @@ guide.consent.stocktake.delete,Delete the stock count?
 guide.consent.supplier.inactive,Disable the supplier?
 guide.fact.cashier.receipts,{0} receipts
 guide.fact.company.none,No company selected
+guide.fact.company_add.new_alone,Choose New company on its own
 guide.fact.work.nothing,Nothing to change
 guide.open.cashier,Choose an action.
 guide.open.company,Choose an action.
@@ -2679,6 +2684,7 @@ guide.option.cashier.summary,Shift summary
 guide.option.company.note_add,Add note
 guide.option.company.note_delete,Delete note
 guide.option.company.note_edit,Edit note
+guide.option.company.profile,Edit company details
 guide.option.pending.handle,Handle
 guide.option.work.done,Mark complete or incomplete
 guide.option.work.move,Move card
@@ -2704,9 +2710,38 @@ guide.step.collection.invoices,Invoices
 guide.step.collection.methods,Collection Method
 guide.step.collection.voucher,Transfer Slip
 guide.step.company.action,Action
+guide.step.company.address,Address
+guide.step.company.branch,Branch
+guide.step.company.company_name,Company name
+guide.step.company.company_type,Company type
+guide.step.company.contact_email,Contact email
+guide.step.company.contact_person,Contact person
+guide.step.company.fields,Fields to change
 guide.step.company.note,Note
+guide.step.company.phone,Phone
+guide.step.company.pos_enabled,Terminal
+guide.step.company.promptpay_id,PromptPay
+guide.step.company.remark,Note
+guide.step.company.short_name,Short name
+guide.step.company.tax_id,Tax ID
 guide.step.company.text,Text
+guide.step.company.vat_registered,VAT Registered
+guide.step.company_add.address,Address
+guide.step.company_add.branch,Branch
 guide.step.company_add.companies,Companies
+guide.step.company_add.company_name,Company name
+guide.step.company_add.company_type,Company type
+guide.step.company_add.contact_email,Contact email
+guide.step.company_add.contact_person,Contact person
+guide.step.company_add.fields,More details
+guide.step.company_add.how,Source
+guide.step.company_add.phone,Phone
+guide.step.company_add.pos_enabled,Terminal
+guide.step.company_add.promptpay_id,PromptPay
+guide.step.company_add.remark,Note
+guide.step.company_add.short_name,Short name
+guide.step.company_add.tax_id,Tax ID
+guide.step.company_add.vat_registered,VAT Registered
 guide.step.customer.action,Action
 guide.step.customer.address,Address
 guide.step.customer.name,Customer Name

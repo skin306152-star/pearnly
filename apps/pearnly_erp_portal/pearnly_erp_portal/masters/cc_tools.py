@@ -275,7 +275,8 @@ TOOLS = [
                     "Express account sets (newest first, with fiscal period), the account set of the work month "
                     "(period YYYY-MM) and all team notes (with ids). Without company it reads the company this "
                     "conversation is filed under; for it, conversation_account_set is the one account set every write "
-                    "goes into. Times are the user's local time.",
+                    "goes into. Times are the user's local time. To change the company details or sync it with Express / "
+                    "MR.ERP, open the company details card with pearnly_guide; to make a new company, the add company card.",
      "input_schema": {"type": "object", "properties": {"company": COMPANY_PROP, "period": {"type": "string"}}},
      "handler": "pearnly_erp_portal.masters.cc_tools.profile"},
     {"name": "erp_company_note_save", "label": "Saved a company note",

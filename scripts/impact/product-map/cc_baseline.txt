@@ -22,10 +22,6 @@ cowork.desk.pearnly-work.action.cowork.work.fields.manage
 cowork.desk.pearnly-work.action.cowork.work.labels.manage
 cowork.desk.pearnly-work.action.cowork.work.notify.title
 cowork.desk.pearnly-work.action.cowork.work.rules.manage
-erp.desk.pearnly-company.action.Cancel
-erp.desk.pearnly-company.action.company.new
-erp.desk.pearnly-company.action.company.save
-erp.desk.pearnly-company.action.company.syncExpress
 erp.desk.pearnly-inventory.action.Cancel
 erp.desk.pearnly-inventory.action.Edit
 erp.desk.pearnly-inventory.action.preview

@@ -3,7 +3,8 @@
 只转调公司页同一组函数（`masters.cc_service`：`detail` 的笔记、`note_save / note_delete`、`pending / create_many`），CC 工具
 ``erp_company_note_*``、``erp_connection_companies / erp_company_add`` 也是这一组，不另查库、不另写规则：
 
-- 公司资料：公司 = 本对话公司（对话没挂公司就不上这张卡的选项，题目下一行事实）；笔记选项 = 这家知识库的各条（有界：每家最多 50 条），
+- 公司资料：公司 = 本对话公司（对话没挂公司就不上这张卡的选项，题目下一行事实）；改资料、同步 Express / MR.ERP 与「添加公司」的新建在
+  `masters.guide_company`（P4），这里的 action / draft / review / confirm 按做什么分过去；笔记选项 = 这家知识库的各条（有界：每家最多 50 条），
   改时正文推荐现文；存时来源记 ``cc``、带这段对话（同 CC 工具）。
 - 添加公司：选项 = 连接里还没接进 ERP 的公司（服务端按页、搜索，同公司页弹窗）；码 = 目录里的标识（Express 税号 + 分店、
   MR.ERP 按公司各年度一行），确定时按标识找回连接与账套交 `create_many`（逐家锁内幂等，建好排主档同步）。
@@ -46,9 +47,26 @@ def _only(rows, codes):
 # ── 公司资料：笔记 ─────────────────────────────────────────────────────────────
 
 
+def _writes_notes() -> bool:
+    try:
+        _service().require_write()
+    except frappe.PermissionError:
+        frappe.clear_messages()
+        return False
+    return True
+
+
 def action_options(ctx, txt="", start=0, page_length=20, codes=None):
-    rows = [{"code": code, "name": _(label)} for code, label in ACTIONS]
+    """笔记三项（能写知识库的人）+ 这家公司此刻能办的改资料 / 同步（`guide_company.company_actions`，同公司页那几颗按钮的判据）。"""
+    from pearnly_erp_portal.masters import guide_company
+
+    pairs = (list(ACTIONS) if _writes_notes() else []) + guide_company.company_actions(ctx)
+    rows = [{"code": code, "name": _(label)} for code, label in pairs]
     return _only(rows, codes) if codes is not None else {"options": rows, "more": False}
+
+
+def _company_action(action) -> bool:
+    return action not in dict(ACTIONS)
 
 
 def _notes(ctx) -> list:
@@ -92,6 +110,10 @@ def text_check(ctx, value) -> str:
 
 
 def draft(ctx, values) -> dict:
+    from pearnly_erp_portal.masters import guide_company
+
+    if values["action"] == guide_company.PROFILE and guide_company.nothing_changed(values):
+        return {"returned": {"fields": {"reason": "guide.fact.work.nothing"}}}
     digest = hashlib.sha256(json.dumps(values, sort_keys=True, default=str).encode()).hexdigest()[:16]
     return {"draft": DRAFT_SEP.join((values["action"], str(values.get("note") or ""), digest))}
 
@@ -104,8 +126,13 @@ def review(ctx, draft) -> dict:
     """复核卡：公司、做什么、笔记（改前 / 删的那条）、正文。"""
     action = _answer(ctx, "action")
     row = _service().get(_company(ctx)) if _company(ctx) else None
+    from pearnly_erp_portal.masters import guide_company
+
+    labels = dict(ACTIONS + tuple(guide_company.company_actions(ctx)))
     lines = [_line("company", "Company", (row.company_name or row.name) if row else ""),
-             _line("action", "guide.step.company.action", _(dict(ACTIONS).get(action, "")), "action")]
+             _line("action", "guide.step.company.action", _(labels.get(action, "")), "action")]
+    if action == guide_company.PROFILE:
+        lines += guide_company.profile_lines(ctx, ctx.get("answers") or {}, _line)
     if action in (NOTE_EDIT, NOTE_DELETE):
         found = next((note for note in _notes(ctx) if note["id"] == _answer(ctx, "note")), {})
         lines.append(_line("note", "guide.step.company.note", found.get("text") or "", "note"))
@@ -131,6 +158,10 @@ def _joiner() -> str:
 def confirm(ctx, values, draft, consent) -> dict:
     service, company = _service(), _company(ctx)
     action = values["action"]
+    if _company_action(action):
+        from pearnly_erp_portal.masters import guide_company
+
+        return guide_company.confirm_company(ctx, values)
     try:
         if action == NOTE_DELETE:
             # 结果卡给人看的名字（`guide.form_result` 的 label）：删的那条的正文（删之前取），截到 80 字；写删了几条
@@ -167,22 +198,47 @@ def _catalog_rows(search=None):
 
 
 def pending_options(ctx, txt="", start=0, page_length=20, codes=None):
+    """连接里还没接进 ERP 的公司（服务端按页、搜索）；能管公司的人第一页最前面多一项「新建公司」（P4，`guide_company.new_option`，
+    之后各页按目录的位置顺延一格，不漏不重）。"""
+    from pearnly_erp_portal.masters import guide_company
+
     service = _service()
+    extra = guide_company.can_create()
     if codes is not None:
         wanted = {str(code) for code in codes}
-        return {"options": [_row(item) for item in _catalog_rows() if item["identity"] in wanted], "more": False}
-    size = max(1, min(int(page_length or 20), service.PAGE_MAX))
-    page = service.pending(str(txt or "").strip() or None, None, max(0, int(start or 0)), size)
-    return {"options": [_row(item) for item in page["rows"]], "more": int(start or 0) + size < int(page["total"] or 0)}
+        rows = [_row(item) for item in _catalog_rows() if item["identity"] in wanted]
+        return {"options": ([guide_company.new_option()] if extra and guide_company.NEW in wanted else []) + rows, "more": False}
+    text = str(txt or "").strip()
+    head = [guide_company.new_option()] if extra and (not text or text.casefold() in guide_company.new_option()["name"].casefold()) else []
+    size, start = max(1, min(int(page_length or 20), service.PAGE_MAX)), max(0, int(start or 0))
+    first = start - len(head) if start else 0          # 目录里的起点：第一页让出 head 那一格
+    shown = head if not start else []
+    page = service.pending(text or None, None, max(0, first), size - len(shown))
+    return {"options": shown + [_row(item) for item in page["rows"]],
+            "more": max(0, first) + size - len(shown) < int(page["total"] or 0)}
+
+
+def _new(values) -> bool:
+    from pearnly_erp_portal.masters import guide_company
+
+    return guide_company.NEW in (values.get("companies") or ())
 
 
 def add_draft(ctx, values) -> dict:
+    if _new(values):
+        digest = hashlib.sha256(json.dumps(values, sort_keys=True, default=str).encode()).hexdigest()[:16]
+        return {"draft": f"new{DRAFT_SEP}{digest}"}
     digest = hashlib.sha256(json.dumps(sorted(values["companies"])).encode()).hexdigest()[:16]
     return {"draft": f"add{DRAFT_SEP}{digest}"}
 
 
 def add_review(ctx, draft) -> dict:
-    """复核卡：勾的几家（名称、税号、年度）。"""
+    """复核卡：勾的几家（名称、税号、年度）；新建时是答了的各格（同新建公司表单的字段名）。"""
+    if _new(ctx.get("answers") or {}):
+        from pearnly_erp_portal.masters import guide_company
+
+        return {"version": draft, "ready": True, "problem": "", "problem_text": "", "tables": [], "total": "",
+                "lines": guide_company.profile_lines(ctx, ctx.get("answers") or {}, _line)}
     wanted = list(_answer(ctx, "companies", []))
     rows = {item["identity"]: item for item in _catalog_rows() if item["identity"] in set(wanted)}
     return {"version": draft, "ready": True, "problem": "", "problem_text": "", "lines": [],
@@ -191,7 +247,12 @@ def add_review(ctx, draft) -> dict:
 
 
 def add_confirm(ctx, values, draft, consent) -> dict:
-    """确定：按标识找回连接与账套，一次交 `create_many`（同公司页「添加」）；目录里已没有的退回勾选那一步。"""
+    """确定：按标识找回连接与账套，一次交 `create_many`（同公司页「添加」）；目录里已没有的退回勾选那一步。
+    新建（不接账本）交公司页「新建公司」同一个 `create_company`（`guide_company.new_confirm`）。"""
+    if _new(values):
+        from pearnly_erp_portal.masters import guide_company
+
+        return guide_company.new_confirm(ctx, values)
     wanted = list(values["companies"])
     rows = {item["identity"]: item for item in _catalog_rows() if item["identity"] in set(wanted)}
     if len(rows) != len(set(wanted)):

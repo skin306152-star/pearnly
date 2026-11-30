@@ -88,6 +88,51 @@ CC 里看到的就是三页同一个函数回的数：汇总事实 = 交班记�
   汇总只列本公司的班、别家公司的班答不进去；别人的班被服务原句退回；导出按对话月份、只导本公司本月的班、空不出文件；日期颠倒退回；
   收银记录筛选与页面同参数（搜索词 = q）；不能用的对话公司拒；打字工具只读。
 
+## 块 3：公司（改资料、同步、新建公司）
+
+### 做了什么
+
+- 「公司资料」卡（业务 id `company`，声明 `masters/cc_guide.py`）的「操作」加三项，产品函数在新文件 `masters/guide_company.py`，`masters/guide.py` 按操作分过去：
+  - **编辑公司资料**（能管公司的人，`company.manage`）：先选要改的几项（多选，字段同公司页基本信息：名称、简称、税号、分店、增值税登记户、电话、联系人、
+    邮箱、PromptPay 收款、公司类型、地址、备注、收银台开关）→ 只问选了的（推荐现值，点一下即可）→ 复核 → 确定 = 公司页「保存」同一个
+    `masters.company.update_company`（只交选了的几项，同页面只改交上去的）。接了 Express 的公司可选项里没有名称、电话、地址（公司页只读，
+    服务端 `express.locks` 照样拦）。收银台清单、收款方式、Logo 这几张设置表不进 CC（评估 §2.3）。
+  - **同步 Express / 同步 MR.ERP**：只在公司页出那颗按钮时列（`team.manage` + `express.push.linked` / `mrerp.catalog.company_view().linked`，
+    同 `get_profile`），确定 = 页面同一个 `express.api.sync_company` / `mrerp.api.sync_company`；结果卡改用 `masters.guide.add_result`
+    （原来「添加公司」的结果卡），每次取卡现读公司上同一个 `express_sync_state`：同步中（并过一会儿再取）/ 已同步 / 同步失败等公司页同一个词。
+    笔记三项的结果不变（回包没有 companies，add_result 原样返回 form_result）。
+  - 菜单 `allowed` 改为 `allowed_company`：原来能写知识库的人照旧；另外能管公司、能同步的人也见这张卡（只列他能办的几项）。笔记三项只给能写知识库的人。
+- 「添加公司」卡（`company_add`）清单最前面多一项「**新建公司**」（只给能管公司的人；第一页让出一格、后面各页顺延，不漏不重；搜索时按词匹配）：
+  选了它（要单独选，和连接里的公司一起选退回）→ 公司名称（必答）+ 其他资料（多选，可不选）→ 选了的那几项 → 复核 → 确定 = 公司页「新建公司」同一个
+  `masters.company.create_company`，仓库 / 收银台 / 收款方式照新建表单默认（一个「主仓」、一台「收银台 1」、四种收款方式），之后在公司页改。
+  不能管公司的人清单与原来一模一样；原流程第一题仍是公司（`erp.cc.guide.company-add` 不变）。
+- 打字工具 `erp_company_profile` 描述加一句：改资料 / 同步开「公司资料」卡，新建开「添加公司」卡（给模型看的，不是界面文案）。
+
+### 闭环口径
+
+- 改资料：CC 确定后公司页（`get_profile`）读回就是这个值，没选的项不变；之后在公司页可照常改。
+- 同步：CC 里点同步 = 公司页那颗按钮，公司上的同步状态同一个字段，结果卡与公司页那一栏显示同一个词。
+- 新建：公司列表（公司页 / 左上角切换同一个 `company_options`）里有这一家，带一个仓、一台收银台，不接账本；之后可在公司页补设置、在 CC 里改资料。
+
+### 产品地图（ERP 基线 −4 行；另 1 行 cc_na 改 cc）
+
+| 行 | 补了什么 | 依据 |
+|---|---|---|
+| `erp.desk.pearnly-company.action.company.save` | `cc = ["erp_company_profile"]` | 本块：「公司资料」卡编辑公司资料 |
+| `….action.company.syncExpress` | `cc = ["erp_company_profile"]` | 本块：「公司资料」卡同步 Express |
+| `….action.company.new` | `cc = ["erp_company_add"]` | 本块：「添加公司」卡新建公司 |
+| `….action.Cancel` | `cc_na` | 新建公司表单的「取消」：回列表的导航，没有业务动作 |
+| `….action.company.syncMrerp`（原 `cc_na`） | `cc = ["erp_company_profile"]` | 本块：「公司资料」卡同步 MR.ERP（原写不进 CC，现在进了） |
+
+覆盖总表：company_info、add_company 两行 ERP 直写格的依据补本块，页面流程加 `erp.cc.guide.company-edit`、`erp.cc.guide.company-new`。
+
+### 测试
+
+- 离线 `tests/test_erp_company_guide.py` 13 → 26 条（原 13 条一字未改、照样通过；补的替身：能力码、公司页函数、同步）：只能管公司的人也见卡且只列改资料；
+  先选要改的项、推荐现值、只交选了的；接 Express 的公司选不了名称 / 电话 / 地址；公司页函数拒绝原句退回、不写；不能用的对话公司拒；
+  同步项跟公司页按钮判据、结果卡现读同步状态（同步中 → 已同步）；MR.ERP 只给接着的；不能管公司的人清单不变；新建公司排第一、翻页不漏不重；
+  新建要单独选；新建转调 create_company 带表单默认；新建被拒退回。
+
 ## 验证
 
 （随块更新）

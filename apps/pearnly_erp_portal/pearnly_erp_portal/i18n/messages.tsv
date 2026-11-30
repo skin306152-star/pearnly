@@ -2393,3 +2393,33 @@ Shift summary	班次汇总	สรุปกะ	シフト集計	guide.option.cashi
 {0} receipts	{0} 张小票	{0} ใบเสร็จ	レシート {0} 件	guide.fact.cashier.receipts
 Viewed cashier records	查看了收银记录	ดูบันทึกการรับเงินแล้ว	レジ記録を確認しました
 Viewing cashier records	正在查看收银记录	กำลังดูบันทึกการรับเงิน	レジ記録を確認しています
+Company name	公司名称	ชื่อบริษัท	会社名	guide.step.company.company_name
+Short name	简称	ชื่อย่อ	略称	guide.step.company.short_name
+Tax ID	税号	เลขประจำตัวผู้เสียภาษี	納税者番号	guide.step.company.tax_id
+Branch	分支机构	สาขา	支店	guide.step.company.branch
+VAT Registered	增值税登记户	จดทะเบียนภาษีมูลค่าเพิ่ม	VAT 登録事業者	guide.step.company.vat_registered
+Phone	电话	โทรศัพท์	電話	guide.step.company.phone
+Contact person	联系人	ผู้ติดต่อ	担当者	guide.step.company.contact_person
+Contact email	联系邮箱	อีเมลติดต่อ	連絡先メール	guide.step.company.contact_email
+PromptPay	PromptPay 收款	พร้อมเพย์สำหรับรับเงิน	PromptPay 受け取り	guide.step.company.promptpay_id
+Company type	公司类型	ประเภทบริษัท	会社タイプ	guide.step.company.company_type
+Address	地址	ที่อยู่	住所	guide.step.company.address
+Note	备注	หมายเหตุ	備考	guide.step.company.remark
+Terminal	收银台	จุดขาย	レジ	guide.step.company.pos_enabled
+Company name	公司名称	ชื่อบริษัท	会社名	guide.step.company_add.company_name
+Short name	简称	ชื่อย่อ	略称	guide.step.company_add.short_name
+Tax ID	税号	เลขประจำตัวผู้เสียภาษี	納税者番号	guide.step.company_add.tax_id
+Branch	分支机构	สาขา	支店	guide.step.company_add.branch
+VAT Registered	增值税登记户	จดทะเบียนภาษีมูลค่าเพิ่ม	VAT 登録事業者	guide.step.company_add.vat_registered
+Phone	电话	โทรศัพท์	電話	guide.step.company_add.phone
+Contact person	联系人	ผู้ติดต่อ	担当者	guide.step.company_add.contact_person
+Contact email	联系邮箱	อีเมลติดต่อ	連絡先メール	guide.step.company_add.contact_email
+PromptPay	PromptPay 收款	พร้อมเพย์สำหรับรับเงิน	PromptPay 受け取り	guide.step.company_add.promptpay_id
+Company type	公司类型	ประเภทบริษัท	会社タイプ	guide.step.company_add.company_type
+Address	地址	ที่อยู่	住所	guide.step.company_add.address
+Note	备注	หมายเหตุ	備考	guide.step.company_add.remark
+Terminal	收银台	จุดขาย	レジ	guide.step.company_add.pos_enabled
+Edit company details	编辑公司资料	แก้ไขข้อมูลบริษัท	会社情報を編集	guide.option.company.profile
+Choose New company on its own	新建公司要单独选	เลือกสร้างบริษัทใหม่แยกกัน	新規会社は単独で選択	guide.fact.company_add.new_alone
+Fields to change	修改项	รายการที่จะแก้ไข	変更する項目	guide.step.company.fields
+More details	其他资料	ข้อมูลเพิ่มเติม	その他の情報	guide.step.company_add.fields

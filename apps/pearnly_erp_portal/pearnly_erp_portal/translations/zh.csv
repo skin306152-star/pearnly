@@ -294,6 +294,7 @@ Checkout,结账
 Checkout Order / Submit Order / New Order,结账 / 提交订单 / 新订单
 Cheque,支票
 Choices,选项
+Choose New company on its own,新建公司要单独选
 Choose a document.,选择单据。
 Choose a file,选择文件
 Choose a file to import,请选择要导入的文件
@@ -597,6 +598,7 @@ Edit,编辑
 Edit Cart,返回购物车
 Edit Receipt,编辑收据
 Edit card,编辑卡片
+Edit company details,编辑公司资料
 Edit dates,编辑日期
 Edit in Full Page,在完整页面编辑
 Edit labels,修改标签
@@ -697,6 +699,7 @@ Failed,失败
 Fetched At,获取时间
 Fetched only {0} available serial numbers.,仅获取到 {0} 个可用序列号
 Field name,字段名称
+Fields to change,修改项
 File,文件
 File Fingerprint,文件指纹
 File Name,文件名
@@ -935,6 +938,7 @@ Mode of Payment,付款方式
 Modes of Payment,付款方式
 Monthly,每月
 More Filters,更多筛选条件
+More details,其他资料
 More than the amount due {0}. Enter the amount again,超过未收金额 {0}，请重新输入
 More than the amount due. Enter the amount again,超过未收金额，请重新输入
 Most used fitting group in the account set,账套里用得最多的合格组
@@ -2663,6 +2667,7 @@ guide.consent.stocktake.delete,要删除盘点吗？
 guide.consent.supplier.inactive,要停用供应商吗？
 guide.fact.cashier.receipts,{0} 张小票
 guide.fact.company.none,未选公司
+guide.fact.company_add.new_alone,新建公司要单独选
 guide.fact.work.nothing,没有要改的项
 guide.open.cashier,选择操作。
 guide.open.company,选择操作。
@@ -2679,6 +2684,7 @@ guide.option.cashier.summary,班次汇总
 guide.option.company.note_add,添加笔记
 guide.option.company.note_delete,删除笔记
 guide.option.company.note_edit,编辑笔记
+guide.option.company.profile,编辑公司资料
 guide.option.pending.handle,处理
 guide.option.work.done,标记完成或未完成
 guide.option.work.move,移动卡片
@@ -2704,9 +2710,38 @@ guide.step.collection.invoices,发票
 guide.step.collection.methods,收款方式
 guide.step.collection.voucher,转账凭证
 guide.step.company.action,操作
+guide.step.company.address,地址
+guide.step.company.branch,分支机构
+guide.step.company.company_name,公司名称
+guide.step.company.company_type,公司类型
+guide.step.company.contact_email,联系邮箱
+guide.step.company.contact_person,联系人
+guide.step.company.fields,修改项
 guide.step.company.note,笔记
+guide.step.company.phone,电话
+guide.step.company.pos_enabled,收银台
+guide.step.company.promptpay_id,PromptPay 收款
+guide.step.company.remark,备注
+guide.step.company.short_name,简称
+guide.step.company.tax_id,税号
 guide.step.company.text,内容
+guide.step.company.vat_registered,增值税登记户
+guide.step.company_add.address,地址
+guide.step.company_add.branch,分支机构
 guide.step.company_add.companies,公司
+guide.step.company_add.company_name,公司名称
+guide.step.company_add.company_type,公司类型
+guide.step.company_add.contact_email,联系邮箱
+guide.step.company_add.contact_person,联系人
+guide.step.company_add.fields,其他资料
+guide.step.company_add.how,来源
+guide.step.company_add.phone,电话
+guide.step.company_add.pos_enabled,收银台
+guide.step.company_add.promptpay_id,PromptPay 收款
+guide.step.company_add.remark,备注
+guide.step.company_add.short_name,简称
+guide.step.company_add.tax_id,税号
+guide.step.company_add.vat_registered,增值税登记户
 guide.step.customer.action,操作
 guide.step.customer.address,地址
 guide.step.customer.name,客户名称

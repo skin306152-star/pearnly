@@ -3421,6 +3421,36 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.cc.guide.company-edit"
+title = "ERP 版 CC 公司资料改资料（直写）真页面：选要改的项（联系人）→ 填值 → 复核 → 确定 → 结果卡成功；公司页读回同一个值、没选的项不变"
+module = "scripts/flows/erp_cc_guide_company_edit.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_guide.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/guide.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/guide_company.py",
+]
+
+[[flow]]
+id = "erp.cc.guide.company-new"
+title = "ERP 版 CC 添加公司 · 新建公司（不接账本）真页面：清单第一项新建公司 → 名称 → 复核 → 确定 → 结果卡成功带名称；公司列表里有这一家、一个仓一台收银台"
+module = "scripts/flows/erp_cc_guide_company_new.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_guide.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/guide.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/guide_company.py",
+]
+
+[[flow]]
 id = "erp.cc.guide.supplier"
 title = "ERP 版 CC 供应商引导（直写）真页面：新建 → 复核 → 确定 → 结果卡成功带名称；供应商主档里真有这一条"
 module = "scripts/flows/erp_cc_guide_supplier.py"

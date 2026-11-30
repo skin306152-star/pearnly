@@ -6,6 +6,10 @@
 - 公司资料：公司 = 本对话公司；加笔记只问正文，改 / 删先选这家的笔记；改时正文推荐现文（点了才算）；空正文不收；
   确定转调 `note_save`（来源 cc、带对话）/ `note_delete`；服务拒了退回；对话没挂公司时笔记没有选项、复核卡标出；
 - 添加公司：选项来自「从连接添加」同一份目录（按页、搜索）；按标识核；确定一次交 `create_many`（连接 + 账套）；目录里已没有的退回。
+- P4（`masters.guide_company`）：能管公司的人多一项改资料（字段同公司页，推荐现值、只交答了的格；接了 Express 的公司名称 / 电话 / 地址不问），
+  公司页出同步按钮时多同步 Express / MR.ERP（转调页面同一个函数，结果卡现读同步状态）；只有这几项能力、不写笔记的人也见「公司资料」但没有笔记项；
+  「添加公司」来源默认从连接添加（原流程不变），能管公司的人可改成新建公司（公司页「新建公司」同一个 create_company，仓库 / 收银台照表单默认）；
+  公司页函数拒绝原句退回；别家公司（对话公司不能用）拒。
 
     python3 tests/test_erp_company_guide.py
 """
@@ -104,6 +108,63 @@ def _clean(value):
 
 
 _module("pearnly_erp_portal.masters.company_notes", clean=_clean, INVALID="Note is empty or too long")
+_module("pearnly_erp_portal.access.guard", has=lambda capability, user=None: capability in STATE["caps"])
+
+
+def _acting(company, user=None):
+    import contextlib
+
+    @contextlib.contextmanager
+    def scope():
+        if company and company not in STATE["allowed"]:
+            raise PermissionError("Not permitted")
+        STATE["acting"].append(company)
+        try:
+            yield company or None
+        finally:
+            STATE["acting"].pop()
+    return scope()
+
+
+def _update_company(name, **fields):
+    if "company.manage" not in STATE["caps"]:
+        raise PermissionError("Not permitted")
+    row = STATE["companies"][name]
+    if row.get("express_book") and any(key in fields and fields[key] != row.get(key) for key in ("company_name", "phone", "address")):
+        raise ValueError("Maintained in Express")
+    STATE["updated"].append((name, dict(fields), STATE["acting"][-1] if STATE["acting"] else ""))
+    row.update(fields)
+    return {"name": name}
+
+
+def _create_company(*, company_name, warehouse_name=None, warehouses=None, terminals=None, payment_methods=None, **fields):
+    if "company.manage" not in STATE["caps"]:
+        raise PermissionError("Not permitted")
+    STATE["made"].append({"company_name": company_name, "warehouses": warehouses, "terminals": terminals,
+                          "payment_methods": payment_methods, **fields})
+    return {"name": "CO-NEW", "warehouse": "WH-1"}
+
+
+_module("pearnly_erp_portal.masters.company", acting=_acting, update_company=_update_company, create_company=_create_company)
+_module("pearnly_erp_portal.express.push", linked=lambda company: company in STATE["express_linked"])
+_module("pearnly_erp_portal.mrerp.catalog", company_view=lambda company: {"linked": True} if company in STATE["mrerp_linked"] else None)
+
+
+def _sync(kind):
+    def sync_company(company):
+        if kind == "express" and "team.manage" not in STATE["caps"]:
+            raise PermissionError("Not permitted")
+        STATE["synced"].append((kind, company))
+        STATE["sync"][company] = "reading" if kind == "express" else "queued"
+        return {"state": STATE["sync"][company]}
+    return sync_company
+
+
+_module("pearnly_erp_portal.express.api", sync_company=_sync("express"))
+_module("pearnly_erp_portal.mrerp.api", sync_company=_sync("mrerp"))
+frappe.db.get_value = lambda doctype, name, fields=None, as_dict=False: (
+    types.SimpleNamespace(**{key: STATE["companies"][name].get(key) for key in fields}, get=STATE["companies"][name].get)
+    if name in STATE["companies"] else None)
 
 from pearnly_core.assistant.guide import registry, run  # noqa: E402
 from pearnly_erp_portal.masters import cc_guide, guide  # noqa: E402
@@ -126,7 +187,12 @@ class Doc(dict):
 class Base(unittest.TestCase):
     def setUp(self):
         STATE.clear()
-        STATE.update(write=True, build=True, notes=[dict(note) for note in NOTES], saved=[], deleted=[], created=[], rollbacks=[],
+        STATE.update(caps=set(), allowed={"CO-1", "CO-2"}, acting=[], updated=[], made=[], synced=[], sync={},
+                     express_linked=set(), mrerp_linked=set(),
+                     companies={"CO-1": {"name": "CO-1", "company_name": "ABC Co", "short_name": "ABC", "tax_id": "9990000000017",
+                                         "branch": "00000", "phone": "02-1", "address": "Bangkok", "note": "", "vat_registered": "yes",
+                                         "company_type": "general", "pos_enabled": 1, "express_book": ""}},
+                     write=True, build=True, notes=[dict(note) for note in NOTES], saved=[], deleted=[], created=[], rollbacks=[],
                      catalog=[{"identity": f"express:999000{n:07d}:00000", "title": f"Client {n}", "tax_id": f"999000{n:07d}",
                                "years": ["2026"], "connection": "", "account_set_key": f"999000{n:07d}:00000"}
                               for n in range(60)])
@@ -279,6 +345,135 @@ class AddCompanies(Base):
         STATE["catalog"].pop(3)
         back = run.confirm(name, found["version"])
         self.assertEqual((back["outcome"], STATE["created"]), (run.REFUSED, []))
+
+
+class Profile(Base):
+    def setUp(self):
+        super().setUp()
+        STATE["caps"] = {"company.manage"}
+
+    def test_the_menu_shows_for_company_managers_without_note_writing_and_lists_only_their_items(self):
+        STATE["write"] = False
+        self.assertIn("company", registry.offered()["chat"])
+        self.assertEqual([row["code"] for row in guide.action_options({"company": "CO-1"})["options"]], ["profile"])
+        STATE["caps"] = set()
+        self.assertNotIn("company", registry.offered()["chat"])
+
+    def test_editing_suggests_current_values_and_sends_only_what_was_answered(self):
+        name, found = self.walk("company", {"action": "profile"})
+        self.assertEqual(list(self.questions(found)), ["fields"])            # 先选要改的几项，只问选了的
+        found = run.answer(name, {"fields": ["company_name", "vat_registered", "pos_enabled", "short_name", "remark"]})
+        asked = self.questions(found)
+        self.assertNotIn("phone", asked)
+        self.assertEqual((asked["company_name"]["preselected"], asked["vat_registered"]["preselected"], asked["pos_enabled"]["preselected"]),
+                         ("ABC Co", "yes", "1"))
+        self.assertEqual(found["status"], run.ASKING)                         # 选了的项都要答（推荐现值，点一下即可）
+        found = run.answer(name, {"company_name": "ABC Co", "vat_registered": "yes", "short_name": "ABC2", "remark": "Head office",
+                                  "pos_enabled": "0"})
+        lines = {line["key"]: line["value"] for line in found["review"]["lines"]}
+        self.assertEqual((lines["short_name"], lines["remark"], lines["pos_enabled"]), ("ABC2", "Head office", "express.option.no"))
+        done = run.confirm(name, found["version"])
+        self.assertEqual(STATE["updated"], [("CO-1", {"company_name": "ABC Co", "short_name": "ABC2", "note": "Head office",
+                                                      "vat_registered": "yes", "pos_enabled": 0}, "CO-1")])   # 只交选了的几项
+        self.assertEqual((done["result"]["status"], done["result"]["docnum"]), ("entered", "ABC Co"))
+        self.assertEqual(STATE["companies"]["CO-1"]["short_name"], "ABC2")       # 公司页读的是同一行
+
+    def test_nothing_answered_goes_back(self):
+        name, found = self.walk("company", {"action": "profile"}, {"fields": ["phone"]})
+        self.assertEqual(found["status"], run.ASKING)
+        self.assertEqual(STATE["updated"], [])
+
+    def test_an_express_company_is_not_asked_the_fields_express_keeps(self):
+        STATE["companies"]["CO-1"]["express_book"] = "BOOK-T"
+        name, found = self.walk("company", {"action": "profile"})
+        offered = [row["code"] for row in self.questions(found)["fields"]["options"]]
+        self.assertFalse({"company_name", "phone", "address"} & set(offered))
+        self.assertIn("short_name", offered)
+        self.assertEqual(_codes(run.answer(name, {"fields": ["phone"]})), {"fields": "not offered"})
+
+    def test_the_page_function_refusing_goes_back_with_its_reason(self):
+        name, found = self.walk("company", {"action": "profile"}, {"fields": ["phone"]}, {"phone": "02-9"})
+        STATE["caps"] = set()
+        back = run.confirm(name, found["version"])
+        self.assertEqual(back["card"]["returned"]["action"]["text"], "Not permitted")
+        self.assertEqual(STATE["updated"], [])
+
+    def test_a_conversation_company_the_user_cannot_use_is_refused(self):
+        STATE["companies"]["CO-X"] = dict(STATE["companies"]["CO-1"], name="CO-X")
+        self.now["company"] = "CO-X"
+        name, found = self.walk("company", {"action": "profile"}, {"fields": ["phone"]}, {"phone": "02-9"})
+        back = run.confirm(name, found["version"])
+        self.assertEqual(back["card"]["returned"]["action"]["text"], "Not permitted")
+        self.assertEqual(STATE["updated"], [])
+
+
+class Sync(Base):
+    def test_sync_items_follow_the_page_buttons_and_the_result_reads_the_state(self):
+        STATE["caps"] = {"team.manage"}
+        self.assertEqual([row["code"] for row in guide.action_options({"company": "CO-1"})["options"]], ["note_add", "note_edit", "note_delete"])
+        STATE["express_linked"] = {"CO-1"}
+        self.assertIn("sync_express", [row["code"] for row in guide.action_options({"company": "CO-1"})["options"]])
+        name, found = self.walk("company", {"action": "sync_express"})
+        done = run.confirm(name, found["version"])
+        self.assertEqual(STATE["synced"], [("express", "CO-1")])
+        self.assertEqual((done["result"]["status"], done["result"]["reason_text"], done["result"].get("wait")),
+                         ("entered", "company.syncExpress.syncing", True))
+        STATE["sync"]["CO-1"] = "ready"                                     # 后台做完：再取卡写「已同步」，同公司页那一栏
+        self.assertEqual(run.view(self.docs[name])["result"]["reason_text"], "company.syncExpress.ready")
+
+    def test_mrerp_sync_only_for_a_linked_company(self):
+        STATE["mrerp_linked"] = {"CO-1"}
+        name, found = self.walk("company", {"action": "sync_mrerp"})
+        run.confirm(name, found["version"])
+        self.assertEqual(STATE["synced"], [("mrerp", "CO-1")])
+
+
+class NewCompany(Base):
+    def test_without_company_manage_the_list_is_unchanged(self):
+        first = guide.pending_options({}, page_length=20)
+        self.assertNotIn("new", [row["code"] for row in first["options"]])
+
+    def test_new_company_heads_the_first_page_and_paging_neither_skips_nor_repeats(self):
+        STATE["caps"] = {"company.manage"}
+        first = guide.pending_options({}, page_length=20)
+        self.assertEqual((first["options"][0]["code"], len(first["options"]), first["more"]), ("new", 20, True))
+        second = guide.pending_options({}, start=20, page_length=20)
+        third = guide.pending_options({}, start=40, page_length=20)
+        fourth = guide.pending_options({}, start=60, page_length=20)          # 多了一项，60 家要第 4 页
+        names = [row["name"] for row in first["options"][1:] + second["options"] + third["options"] + fourth["options"]]
+        self.assertEqual(names, [f"Client {n}" for n in range(60)])
+        self.assertEqual((third["more"], fourth["more"]), (True, False))
+        self.assertEqual([row["code"] for row in guide.pending_options({}, txt="client 5")["options"]][:1], [STATE["catalog"][5]["identity"]])
+
+    def test_new_must_be_chosen_alone(self):
+        STATE["caps"] = {"company.manage"}
+        name = run.start(SESSION, "company_add")["run"]
+        found = run.answer(name, {"companies": ["new", STATE["catalog"][0]["identity"]]})
+        self.assertEqual(_codes(found), {"companies": "guide.fact.company_add.new_alone"})
+
+    def test_a_new_company_goes_through_the_page_create_with_the_form_defaults(self):
+        STATE["caps"] = {"company.manage"}
+        name, found = self.walk("company_add", {"companies": ["new"]})
+        self.assertIn("company_name", self.questions(found))
+        found = run.answer(name, {"company_name": "New Shop", "fields": ["tax_id", "remark"]})
+        found = run.answer(name, {"tax_id": "9990000000025", "remark": "Branch"})
+        lines = {line["key"]: line["value"] for line in found["review"]["lines"]}
+        self.assertEqual((lines["company_name"], lines["remark"]), ("New Shop", "Branch"))
+        done = run.confirm(name, found["version"])
+        self.assertEqual(STATE["made"], [{"company_name": "New Shop", "tax_id": "9990000000025", "note": "Branch", "pos_enabled": 1,
+                                          "warehouses": ["company.warehouseDefaultName"],
+                                          "terminals": [{"terminal_name": "company.terminalDefaultName", "warehouse": ""}],
+                                          "payment_methods": None}])
+        self.assertEqual(STATE["created"], [])
+        self.assertEqual((done["result"]["status"], done["result"]["docnum"]), ("entered", "New Shop"))
+
+    def test_the_page_create_refusing_goes_back_with_its_reason(self):
+        STATE["caps"] = {"company.manage"}
+        name, found = self.walk("company_add", {"companies": ["new"]}, {"company_name": "New Shop"})
+        STATE["caps"] = set()
+        back = run.confirm(name, found["version"])
+        self.assertEqual(back["card"]["returned"]["company_name"]["text"], "Not permitted")
+        self.assertEqual(STATE["made"], [])
 
 
 if __name__ == "__main__":

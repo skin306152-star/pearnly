@@ -294,6 +294,7 @@ Checkout,ชำระเงิน
 Checkout Order / Submit Order / New Order,ชำระเงิน / ยืนยันคำสั่งซื้อ / คำสั่งซื้อใหม่
 Cheque,เช็ค
 Choices,ตัวเลือก
+Choose New company on its own,เลือกสร้างบริษัทใหม่แยกกัน
 Choose a document.,เลือกเอกสาร
 Choose a file,เลือกไฟล์
 Choose a file to import,กรุณาเลือกไฟล์ที่จะนำเข้า
@@ -597,6 +598,7 @@ Edit,แก้ไข
 Edit Cart,กลับไปที่ตะกร้า
 Edit Receipt,แก้ไขใบเสร็จ
 Edit card,แก้ไขการ์ด
+Edit company details,แก้ไขข้อมูลบริษัท
 Edit dates,แก้ไขวันที่
 Edit in Full Page,แก้ไขในหน้าเต็ม
 Edit labels,แก้ไขป้ายกำกับ
@@ -697,6 +699,7 @@ Failed,ไม่สำเร็จ
 Fetched At,เวลาที่ดึงข้อมูล
 Fetched only {0} available serial numbers.,ดึงหมายเลขเครื่องที่ใช้ได้เพียง {0} รายการ
 Field name,ชื่อช่อง
+Fields to change,รายการที่จะแก้ไข
 File,ไฟล์
 File Fingerprint,ค่าแฮชของไฟล์
 File Name,ชื่อไฟล์
@@ -935,6 +938,7 @@ Mode of Payment,วิธีการชำระเงิน
 Modes of Payment,วิธีชำระเงิน
 Monthly,ทุกเดือน
 More Filters,ตัวกรองเพิ่มเติม
+More details,ข้อมูลเพิ่มเติม
 More than the amount due {0}. Enter the amount again,เกินยอดค้างชำระ {0} กรุณาพิมพ์ใหม่
 More than the amount due. Enter the amount again,เกินยอดค้างชำระ กรุณาพิมพ์ใหม่
 Most used fitting group in the account set,กลุ่มที่ใช้มากที่สุดในชุดบัญชี
@@ -2663,6 +2667,7 @@ guide.consent.stocktake.delete,ลบการตรวจนับหรือ�
 guide.consent.supplier.inactive,ปิดใช้งานผู้จำหน่ายหรือไม่
 guide.fact.cashier.receipts,{0} ใบเสร็จ
 guide.fact.company.none,ยังไม่ได้เลือกบริษัท
+guide.fact.company_add.new_alone,เลือกสร้างบริษัทใหม่แยกกัน
 guide.fact.work.nothing,ไม่มีรายการที่จะแก้ไข
 guide.open.cashier,เลือกการดำเนินการ
 guide.open.company,เลือกการดำเนินการ
@@ -2679,6 +2684,7 @@ guide.option.cashier.summary,สรุปกะ
 guide.option.company.note_add,เพิ่มบันทึก
 guide.option.company.note_delete,ลบบันทึก
 guide.option.company.note_edit,แก้ไขบันทึก
+guide.option.company.profile,แก้ไขข้อมูลบริษัท
 guide.option.pending.handle,ดำเนินการ
 guide.option.work.done,ทำเครื่องหมายเสร็จหรือยังไม่เสร็จ
 guide.option.work.move,ย้ายการ์ด
@@ -2704,9 +2710,38 @@ guide.step.collection.invoices,ใบแจ้งหนี้
 guide.step.collection.methods,วิธีรับเงิน
 guide.step.collection.voucher,สลิปการโอน
 guide.step.company.action,การดำเนินการ
+guide.step.company.address,ที่อยู่
+guide.step.company.branch,สาขา
+guide.step.company.company_name,ชื่อบริษัท
+guide.step.company.company_type,ประเภทบริษัท
+guide.step.company.contact_email,อีเมลติดต่อ
+guide.step.company.contact_person,ผู้ติดต่อ
+guide.step.company.fields,รายการที่จะแก้ไข
 guide.step.company.note,บันทึก
+guide.step.company.phone,โทรศัพท์
+guide.step.company.pos_enabled,จุดขาย
+guide.step.company.promptpay_id,พร้อมเพย์สำหรับรับเงิน
+guide.step.company.remark,หมายเหตุ
+guide.step.company.short_name,ชื่อย่อ
+guide.step.company.tax_id,เลขประจำตัวผู้เสียภาษี
 guide.step.company.text,ข้อความ
+guide.step.company.vat_registered,จดทะเบียนภาษีมูลค่าเพิ่ม
+guide.step.company_add.address,ที่อยู่
+guide.step.company_add.branch,สาขา
 guide.step.company_add.companies,บริษัท
+guide.step.company_add.company_name,ชื่อบริษัท
+guide.step.company_add.company_type,ประเภทบริษัท
+guide.step.company_add.contact_email,อีเมลติดต่อ
+guide.step.company_add.contact_person,ผู้ติดต่อ
+guide.step.company_add.fields,ข้อมูลเพิ่มเติม
+guide.step.company_add.how,แหล่งที่มา
+guide.step.company_add.phone,โทรศัพท์
+guide.step.company_add.pos_enabled,จุดขาย
+guide.step.company_add.promptpay_id,พร้อมเพย์สำหรับรับเงิน
+guide.step.company_add.remark,หมายเหตุ
+guide.step.company_add.short_name,ชื่อย่อ
+guide.step.company_add.tax_id,เลขประจำตัวผู้เสียภาษี
+guide.step.company_add.vat_registered,จดทะเบียนภาษีมูลค่าเพิ่ม
 guide.step.customer.action,การดำเนินการ
 guide.step.customer.address,ที่อยู่
 guide.step.customer.name,ชื่อลูกค้า

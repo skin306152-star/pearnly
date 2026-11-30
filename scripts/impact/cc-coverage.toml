@@ -429,8 +429,8 @@ page_flows = ["cowork.cc.guide.company"]
 
 [[row.link]]
 cell = "erp_direct"
-basis = "ERP 声明 company（form 源，本对话公司的备注加 / 改 / 删，走公司页备注函数；删除走允许卡；3bc89a2dc、dd298be7e）；结果步骤 = 共用 guide.form_result（11-28 C2，名字是备注正文，删除写条数）；真页面加备注 → 结果卡成功带正文、知识库里真有（实验栈电脑 / 手机两格）；离线单测 test_erp_company_guide"
-page_flows = ["erp.cc.guide.company"]
+basis = "ERP 声明 company（form 源，本对话公司的备注加 / 改 / 删，走公司页备注函数；删除走允许卡；3bc89a2dc、dd298be7e）；结果步骤 = 共用 guide.form_result（11-28 C2，名字是备注正文，删除写条数）；真页面加备注 → 结果卡成功带正文、知识库里真有（实验栈电脑 / 手机两格）；P4 加改资料（字段同公司页、推荐现值、只交答了的格，接了 Express 的公司名称 / 电话 / 地址不问；转调公司页同一个 update_company）与同步 Express / MR.ERP（公司页两颗按钮同一判据、同一个 sync_company，结果卡现读同步状态）；真页面改联系人 → 公司页读回同一个值（实验栈电脑 / 手机）；离线单测 test_erp_company_guide"
+page_flows = ["erp.cc.guide.company", "erp.cc.guide.company-edit"]
 
 [[row]]
 id = "board"
@@ -498,8 +498,8 @@ erp_operator = ["out:只做直写"]
 
 [[row.link]]
 cell = "erp_direct.express_local"
-basis = "ERP 声明 company_add（form 源，勾连接里还没接进 ERP 的公司 → 复核 → 确定；选项与建公司走公司页「从连接添加」同一份目录 cc_service._catalog 与 create_many，不分标签；3bc89a2dc、84db98ec6）；结果步骤 = 共用 guide.form_result + 主档同步事实状态（11-28 C2，名字是加的几家；每次取卡现读：同步中并过一会儿再取 / 已同步 / 同步失败等公司页同一个词）；真页面勾一份新报来的账套 → 结果卡成功带公司名与同步中、库里建了并排上同步；同步失败那条结果卡写同步失败（实验栈电脑 / 手机）；离线单测 test_erp_company_guide"
-page_flows = ["erp.cc.guide.company-add", "erp.cc.guide.company-add.sync-failed"]
+basis = "ERP 声明 company_add（form 源，勾连接里还没接进 ERP 的公司 → 复核 → 确定；选项与建公司走公司页「从连接添加」同一份目录 cc_service._catalog 与 create_many，不分标签；3bc89a2dc、84db98ec6）；结果步骤 = 共用 guide.form_result + 主档同步事实状态（11-28 C2，名字是加的几家；每次取卡现读：同步中并过一会儿再取 / 已同步 / 同步失败等公司页同一个词）；真页面勾一份新报来的账套 → 结果卡成功带公司名与同步中、库里建了并排上同步；同步失败那条结果卡写同步失败（实验栈电脑 / 手机）；离线单测 test_erp_company_guide；P4 清单最前面加「新建公司」（不接账本、只给能管公司的人、要单独选；转调公司页「新建公司」同一个 create_company，仓库 / 收银台 / 收款方式照表单默认），真页面新建 → 公司列表里有这一家（实验栈电脑 / 手机）"
+page_flows = ["erp.cc.guide.company-add", "erp.cc.guide.company-add.sync-failed", "erp.cc.guide.company-new"]
 
 [[row]]
 id = "not_now"
