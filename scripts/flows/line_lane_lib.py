@@ -228,6 +228,12 @@ class Lab:
             # 一个本地账号只绑一个 LINE 号（绑新的会收回旧的）：每个测试 LINE 号一个临时账号，角色同基准账号，跑完删掉
             account = "lanelab-" + line_user[-8:].lower() + "@maclab.test"
             roles = [r for r in frappe.get_roles(self.user) if r not in ("All", "Guest", "Administrator")]
+            # 团队管理里「LINE」那一勾（基准岗位账号不一定开了，如回归实验室的采购 / 录入岗位）：每个测试账号都开
+            if self.product == "erp":
+                from pearnly_erp_portal.access.rules import LINE_ROLE
+            else:
+                from pearnly_cowork.access.menu import LINE_ROLE
+            roles = roles + [LINE_ROLE] * (LINE_ROLE not in roles)
             frappe.get_doc({"doctype": "User", "email": account, "first_name": "lanelab", "send_welcome_email": 0,
                             "user_type": "System User", "language": "th",
                             "roles": [{"role": role} for role in roles]}).insert(ignore_permissions=True)
