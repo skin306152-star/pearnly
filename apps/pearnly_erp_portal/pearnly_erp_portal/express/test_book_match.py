@@ -125,6 +125,18 @@ class Settle(Base):
         self.assertEqual(book_match.settle("CO-1", BOOK), book_match.WAITING)
         self.ensure.assert_called_once()
 
+    def test_a_failed_read_is_asked_again_only_after_a_while(self):
+        from datetime import datetime, timedelta
+
+        now = datetime(2026, 11, 30, 21, 0)
+        self.enterContext(patch("frappe.utils.now_datetime", return_value=now))
+        self.last = {"status": "failed", "requested_at": now - timedelta(minutes=2)}
+        self.assertEqual(book_match.settle("CO-1", BOOK), book_match.WAITING)
+        self.ensure.assert_not_called()
+        self.last = {"status": "failed", "requested_at": now - timedelta(minutes=11)}
+        self.assertEqual(book_match.settle("CO-1", BOOK), book_match.WAITING)
+        self.ensure.assert_called_once()
+
     def test_a_done_read_is_stored_before_deciding(self):
         self.made = {"status": "done", "request": "R1"}
 
@@ -174,6 +186,14 @@ class Claim(unittest.TestCase):
         doc.append.assert_called_once_with("units", {"unit_name": "box", "factor_to_base": 12.0})
         self.assertTrue(doc.flags.express_sync)
         doc.insert.assert_called_once_with(ignore_permissions=True)
+
+    def test_waiting_too_long_for_the_same_claim_is_not_an_error(self):
+        from redis.exceptions import LockError
+
+        lock = MagicMock()
+        lock.lock.return_value.__enter__.side_effect = LockError("busy")
+        with patch("pearnly_core.execution.state.store", return_value=lock):
+            self.assertIsNone(masters.claim(masters.PRODUCT, "CO-1", BOOK, {"express_code": "X"}))
 
     def test_read_meta_is_kept_with_the_facts(self):
         import gzip
@@ -315,6 +335,18 @@ class Refresh(Base):
         self.saved[BOOK["key"]] = time.time()
         waiting, saved = self.run_refresh([dict(OPEN)])
         self.assertEqual((waiting, saved["lines"][0]["product"]), ("", "PRD-05-ACER-52X"))
+
+    def test_a_read_in_flight_does_not_hold_back_a_row_the_facts_already_know(self):
+        self.made = {"status": "leased", "request": "R1"}
+        waiting, saved = self.run_refresh([dict(OPEN)])
+        self.assertEqual((waiting, saved["lines"][0]["product"]), ("", "PRD-05-ACER-52X"))
+        waiting, _saved = self.run_refresh([dict(OPEN), dict(OPEN)])
+        self.assertEqual(waiting, book_match.READING)  # 第二行认不出、又在读：等读回再定，不提新建
+
+    def test_rows_found_are_kept_even_while_waiting_for_the_rest(self):
+        self.saved[BOOK["key"]] = time.time() - book_match.FRESH - 5
+        waiting, saved = self.run_refresh([dict(OPEN), dict(OPEN)])
+        self.assertEqual((waiting, saved["lines"][0]["product"]), (book_match.READING, "PRD-05-ACER-52X"))
 
     def test_a_row_the_user_chose_is_left_alone(self):
         mine = {"item_type": "goods", "product": None, "decided": True, "new": True}  # 第一行账套里有，但人已选了新建

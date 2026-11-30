@@ -141,15 +141,14 @@ def refresh(doc) -> str:
     book = _book(doc, result)
     if not book:
         return ""
-    state = book_match.settle(doc.company, book)
-    if state != book_match.READY:
-        return book_match.READING
-    changed = _rematch(doc, result, value, book_match.matcher(doc.company, book))
-    if _open(value) and book_match.settle(doc.company, book, unresolved=True) != book_match.READY:
-        return book_match.READING  # 资料旧了、认不出：按需再读一次再定（读回成功仍没有才提新建）
+    # 先按此刻已有的资料认（在读的同步不挡认得出的行）；还有认不出的，才看资料能不能当准：在读、读失败、没读过、旧了 → 等读回
+    changed = _rematch(doc, result, value, book_match.matcher(doc.company, book)) \
+        if book_match.data_of(book) is not None else False
     if changed:
         _store(doc.name, value)
         doc.line_choices = _stored(doc.name)
+    if _open(value) and book_match.settle(doc.company, book, unresolved=True) != book_match.READY:
+        return book_match.READING  # 读回成功仍没有才交回「新建」
     return ""
 
 

@@ -847,28 +847,37 @@ def claim(doctype, company, book, values) -> str | None:
     code = str(values.get("express_code") or "")
     if doctype not in (PRODUCT, CUSTOMER, SUPPLIER) or not code or not company:
         return None
+    from redis.exceptions import LockError
+
     store = pearnly_state.store()
-    with store.lock(store.make_key(f"{CLAIM_LOCK}:{doctype}:{company}:{code}"), timeout=60, blocking_timeout=30):
-        name = _claimed(doctype, company, code)
-        if name:
-            if not frappe.db.get_value(doctype, name, "is_active"):
-                frappe.db.set_value(doctype, name, "is_active", 1, update_modified=False)
-            return name
-        record = {key: value for key, value in values.items() if key != "units"}
-        record["express_book"] = str((book or {}).get("label") or (book or {}).get("key") or "")[:140]
-        if doctype == PRODUCT:
-            record["origin"] = ORIGINS.get(record.get("ledger"), "express")
-        doc = frappe.get_doc({"doctype": doctype, **record})
-        for row in values.get("units") or []:
-            doc.append("units", {"unit_name": row["unit_name"], "factor_to_base": float(row["factor"])})
-        doc.flags.express_sync = True
-        try:
-            doc.insert(ignore_permissions=True)
-        except frappe.ValidationError:
-            frappe.clear_messages()
-            frappe.log_error(title="ERP Express master claim failed", message=frappe.get_traceback()[-1500:])
-            return None
-        return doc.name
+    try:
+        with store.lock(store.make_key(f"{CLAIM_LOCK}:{doctype}:{company}:{code}"), timeout=60, blocking_timeout=30):
+            return _claim_locked(doctype, company, book, values, code)
+    except LockError:
+        return None  # 同一件另一路正在认领、等太久：这次当没认出，下一次判定再认（那一路建好的按码认到）
+
+
+def _claim_locked(doctype, company, book, values, code):
+    name = _claimed(doctype, company, code)
+    if name:
+        if not frappe.db.get_value(doctype, name, "is_active"):
+            frappe.db.set_value(doctype, name, "is_active", 1, update_modified=False)
+        return name
+    record = {key: value for key, value in values.items() if key != "units"}
+    record["express_book"] = str((book or {}).get("label") or (book or {}).get("key") or "")[:140]
+    if doctype == PRODUCT:
+        record["origin"] = ORIGINS.get(record.get("ledger"), "express")
+    doc = frappe.get_doc({"doctype": doctype, **record})
+    for row in values.get("units") or []:
+        doc.append("units", {"unit_name": row["unit_name"], "factor_to_base": float(row["factor"])})
+    doc.flags.express_sync = True
+    try:
+        doc.insert(ignore_permissions=True)
+    except frappe.ValidationError:
+        frappe.clear_messages()
+        frappe.log_error(title="ERP Express master claim failed", message=frappe.get_traceback()[-1500:])
+        return None
+    return doc.name
 
 
 def _claimed(doctype, company, code):

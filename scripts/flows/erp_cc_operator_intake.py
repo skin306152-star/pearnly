@@ -104,7 +104,7 @@ groups = [{{"code": "DM", "desc": "วัตถุดิบ", "inv_acc": "11-04-
 if {one_group!r}:
     groups = groups[:1]
 patched = False
-stock_item = {{"code": "BK-{tag}", "name": "ของใหม่ {tag}", "kind": "stock", "unit": "", "prices": []}}
+stock_item = {{"code": "BK-{tag}", "name": "ของใหม่ {tag}", "kind": "stock", "unit": "ชิ้น", "prices": []}}
 if not seeded and {book_item!r}:
     import copy
     data = copy.deepcopy(before)

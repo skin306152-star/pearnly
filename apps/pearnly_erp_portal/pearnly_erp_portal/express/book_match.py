@@ -104,13 +104,25 @@ def settle(company, book, unresolved=False) -> str:
     reachable = requests.waiting(masters.KIND, book["key"]) is None
     failed = last is not None and last.get("status") == "failed"
     if stamp is None or failed:
-        if reachable:
-            masters.ensure(company, book)
+        if reachable and not _recently(last):
+            masters.ensure(company, book)  # 读失败的隔 :data:`RETRY_AFTER_FAILURE` 再请（同 Cowork），这期间照实等
         return WAITING
     if unresolved and time.time() - stamp > FRESH and reachable:
         masters.ensure(company, book)  # 没在读就请电脑再读一次（读回一律刷新这份资料，非现用账套也是，`masters._land`）
         return WAITING
     return READY
+
+
+RETRY_AFTER_FAILURE = 10 * 60  # 读失败后多久再请电脑读（秒，同 Cowork `account_masters.RETRY_AFTER_FAILURE`）
+
+
+def _recently(last) -> bool:
+    """最近一次读是不是刚失败（不到 :data:`RETRY_AFTER_FAILURE`）。"""
+    if not last or last.get("status") != "failed" or not last.get("requested_at"):
+        return False
+    from frappe.utils import get_datetime, now_datetime
+
+    return (now_datetime() - get_datetime(last["requested_at"])).total_seconds() < RETRY_AFTER_FAILURE
 
 
 def mrerp_waiting(company) -> bool:
