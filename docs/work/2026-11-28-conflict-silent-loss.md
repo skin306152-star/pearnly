@@ -635,3 +635,10 @@
 
 真机记录 | erp.line.postback.erp_save | 2026-11-30 | 8979419c1 | 三星（ERP-TEST，测试机副本） | 通过 | 采购 LANE-B2-0001 点「บันทึก」→「成功 · HP691130-001」，再点只回原号；PUR-2026-212672 ledger_state=written、ledger_docnum=HP691130-001、ledger_reason 空、ledger_job 有值；同一 line_message_id 1 行；识别计费 1 次。销售 LANE-S1-0001（散客，先问仓库再出卡）→「成功 · HS0000015」，再点回原号；SD-212676 同样全对
 真机记录 | erp.line.postback.erp_cancel | 2026-11-30 | 8979419c1 | 三星（ERP-TEST，测试机副本） | 通过 | LANE-B1-0001 点「ยกเลิก」→「已取消」，再点「บันทึก」仍回「已取消」，点「แก้ไข」→「该单据已不可用」；LI-212661 status=cancelled、purchase 空、File 记录已删、没有新采购单。备注：收单记录的 source_file 字段仍留旧路径字符串——原有行为（`intake._drop` 自 11-19 起只删 File、不清字段，识别失败同一路径），本分支没改；文件已删、已取消的单编辑页与保存都不再认它，不算缺陷（我给的通过标准写严了）
+
+### train-1130 回归抓到：导出多一列「Express 状态」（11-30，846cfee68）
+
+- 现象：`erp.exports` 新旧 × 电脑手机 4 格全红。采购 / 销售导出按 DocType 字段列表出列（`purchasing.output._columns`、`sales.output._columns`），把 ④ 加的虚字段 `ledger_word`（列表「Express 状态」筛选用，标签同为 Express Status）也列进去，导出多一列、表头与真实的 `ledger_state` 重名。
+- 修法（主会话定：导出不带它，改产品代码不改期望）：两处 `_columns` 按原生属性 `is_virtual` 跳过虚字段（不落库、没有存的值）。按类核过别的枚举字段的出口：全仓按 DocType 字段列表出列的只有这两处；打印与原生报表视图由字段上已有的 `print_hide` / `report_hide` 管；出入库没有按字段出列的导出（库存导出是余额，打印走原生打印格式）；列表列是页面声明的，不受影响。
+- 离线：`ExportsSkipVirtualFields` 用两张单据真实的 DocType 定义算导出列（不含 `ledger_word`、「Express 状态」表头只一列、`ledger_state` 仍在）：修前两条都红、修后绿。采购导出原有的金额小计表头重名（Discount Amount / Grand Total / Net Total）不归这次。
+- b3（挂本分支）：`erp.exports` 的判据段原样跑（换实验站账号）——采购 / 销售导出列 == `LEDGER_COLUMNS`、按 ledger_state 筛选一致、列表行字段对，全过；真导出 xlsx 表头「Express 状态」各只一列（采购 59 列、销售 41 列）；采购列表「Express 状态 = 失败」1605 → 22，与前一轮一致。流程的浏览器点导出那部分 b3 跑不了（流程框架只认回归实验室），留给 train 回归复跑。
