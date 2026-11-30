@@ -780,12 +780,12 @@ id = "erp.detail.sales.submitted"
 product = "ERP"
 where = "pearnly-sales 详情（已提交销售单）"
 steps = "列表里点开最新一张已提交的销售单"
-expect = "详情页 / 弹窗正常打开，按钮与菜单齐全（Cancel），控制台无报错（10-26：只读库位格赋值报错打断整页，冒烟以前只开列表）"
+expect = "详情页 / 弹窗正常打开，按钮与菜单齐全（作废 trade.void；11-28 起作废统一叫「作废」），控制台无报错（10-26：只读库位格赋值报错打断整页，冒烟以前只开列表）"
 check = "auto"
 files = ["apps/pearnly_erp_portal/pearnly_erp_portal/pearnly_erp_portal/page/pearnly_sales/pearnly_sales.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/sales.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/sales-entry.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/sales-fields.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/sales-form.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/sales-layout.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/sales-viewer.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/entry-choice.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/erp-originals.js"]
 smoke = "doc_detail"
 url = "/desk/pearnly-sales"
-args = { "doctype" = "ERP Sales Document", "status" = "submitted", "root" = "pearnly-sales", "open" = "route", "expect" = ["Cancel"], "filters" = { "source" = ["!=", "pos"] } }
+args = { "doctype" = "ERP Sales Document", "status" = "submitted", "root" = "pearnly-sales", "open" = "route", "expect" = ["trade.void"], "filters" = { "source" = ["!=", "pos"] } }
 site = "erp"
 
 [[entry]]
@@ -819,12 +819,12 @@ id = "erp.detail.purchase.submitted"
 product = "ERP"
 where = "pearnly-purchase 详情（已提交采购单）"
 steps = "列表里点开最新一张已提交的采购单"
-expect = "详情页 / 弹窗正常打开，按钮与菜单齐全（Amend、Cancel），控制台无报错（10-26：只读库位格赋值报错打断整页，冒烟以前只开列表）"
+expect = "详情页 / 弹窗正常打开，按钮与菜单齐全（Amend、作废 trade.void；11-28 起作废统一叫「作废」），控制台无报错（10-26：只读库位格赋值报错打断整页，冒烟以前只开列表）"
 check = "auto"
 files = ["apps/pearnly_erp_portal/pearnly_erp_portal/pearnly_erp_portal/page/pearnly_purchase/pearnly_purchase.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/purchase.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/purchase-entry.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/purchase-fields.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/purchase-form.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/purchase-layout.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/purchase-viewer.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/entry-choice.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/erp-originals.js"]
 smoke = "doc_detail"
 url = "/desk/pearnly-purchase"
-args = { "doctype" = "Purchase Document", "status" = "submitted", "root" = "pearnly-purchase", "open" = "route", "expect" = ["Amend", "Cancel"] }
+args = { "doctype" = "Purchase Document", "status" = "submitted", "root" = "pearnly-purchase", "open" = "route", "expect" = ["Amend", "trade.void"] }
 site = "erp"
 
 [[entry]]

@@ -330,8 +330,11 @@ def main():
             "pearnly_billing_api": endpoint, "pearnly_billing_host_header": CONTROL,
             "pearnly_billing_token": tenant_token(ROOT_TOKEN, tenant, "erp")})
         init(ERP)
+        from pearnly_erp_portal.access import menu
         from pearnly_erp_portal.team import service
-        for role in ("ERP Admin", "ERP User", "ERP Products"):
+        # 岗位按菜单功能勾选（`access.menu.role`，团队页「功能」那一栏）：发一个物料功能
+        products = menu.role("products")
+        for role in ("ERP Admin", "ERP User", products):
             if not frappe.db.exists("Role", role):
                 frappe.get_doc({"doctype": "Role", "role_name": role}).insert(ignore_permissions=True)
         boss = f"boss-{suffix}@example.test"
@@ -340,13 +343,14 @@ def main():
         frappe.db.commit()
         frappe.set_user(boss)
         member_email, member_username = f"erp-{suffix}@example.test", "Erp" + suffix
+        first_login = "erp-initial"  # 实验室一次性的初始口令（下面按它登录）
         result = service.add_member(username=member_username, email=member_email,
-            roles=["ERP Products"], password="erp-initial")
+            roles=[products], password=first_login, first_name="Lab")  # 名字必填（团队页新建成员）
         assert result["email"] == member_email
         bound = service._bound_subject(member_email)
         assert bound
         assert not frappe.db.sql("select name from `__Auth` where doctype='User' and name=%s", member_email)
-        assert login(member_username, "erp-initial").status_code == 200
+        assert login(member_username, first_login).status_code == 200
         service.set_member_password(member_email, "erp-reset")
         assert login(member_username, "erp-reset").status_code == 200
         service.set_member_active(member_email, 0)
