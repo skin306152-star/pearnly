@@ -226,6 +226,9 @@ class CloudLink:
         # 段 ③：自升级备好了 / 断开要删我们装的东西 → 本进程退出（main.step_cloud_loop 的 stop 看它）；试过失败的版本不再试
         self.quit = threading.Event()
         self.upgrade_failed: set = set()
+        # 写账线或按需请求正忙（main.step_cloud_loop 接上）：忙时自升级推迟到下一次看 ctl；推迟过的版本只记一次日志
+        self.busy: Callable[[], bool] = lambda: False
+        self.upgrade_deferred: Optional[str] = None
 
     def __repr__(self) -> str:
         return f"CloudLink(root={str(self.root)!r})"

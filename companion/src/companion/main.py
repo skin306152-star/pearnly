@@ -24,6 +24,8 @@ import argparse
 import os
 import signal
 import sys
+import threading
+from contextlib import contextmanager
 
 from . import runtime_mode
 from .config import CompanionConfig
@@ -111,6 +113,26 @@ def _register_app_user_model_id() -> None:
 
 
 # ── 步骤 ─────────────────────────────────────────────────────
+_HANDLING = [0]
+_HANDLING_LOCK = threading.Lock()
+
+
+@contextmanager
+def _handling():
+    """直写循环正在处理一件写账（含代录一张）：云端自升级据此推迟（``CloudLink.busy``）。"""
+    with _HANDLING_LOCK:
+        _HANDLING[0] += 1
+    try:
+        yield
+    finally:
+        with _HANDLING_LOCK:
+            _HANDLING[0] -= 1
+
+
+def handling() -> bool:
+    return _HANDLING[0] > 0
+
+
 def step_poll_loop(configs, stop=None) -> None:
     """console 直写循环(headless / 测试):拉任务 → DBF 直写 → ack。``stop``：要停时回真（默认看 SIGTERM / Ctrl+C）。"""
     from .multi_profile_worker import MultiProfileWorker
@@ -120,6 +142,10 @@ def step_poll_loop(configs, stop=None) -> None:
     configs = list(configs)
 
     def handle(cfg, qc, task, index_batch):
+        with _handling():
+            return _handle(cfg, qc, task, index_batch)
+
+    def _handle(cfg, qc, task, index_batch):
         log.info(
             "received task %s · profile=%s · invoice_no=%s · attempt=%s",
             task.id,
@@ -190,6 +216,8 @@ def step_cloud_loop() -> None:
         log.exception("云端 ctl 检查失败")
     current: list = []
     requests = RequestWorker(lambda: current)
+    # 录单或交请求时不自升级（cloud_self.upgrade 推迟到下一次看 ctl）
+    link.busy = lambda: handling() or requests.busy()
     said = None
     try:
         while not stop():

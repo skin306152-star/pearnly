@@ -160,6 +160,38 @@ def test_a_newer_package_is_staged_then_the_helper_swaps_and_we_quit(tmp_path):
             f"Add-Content -LiteralPath '{trace}'") in script
 
 
+def test_the_upgrade_waits_while_a_document_or_a_request_is_in_progress(tmp_path, caplog):
+    # 11-30：升级时进程在两张单之间退出；正在录单或交请求时推迟到下一次看 ctl，不算失败、只记一次
+    base, exe = _layout(tmp_path)
+    link = _link(tmp_path)
+    _package(link.root, "1.12.27")
+    busy = {"now": True}
+    link.busy = lambda: busy["now"]
+    spawned = []
+    run = dict(running=RUNNING, base=base, exe=exe, spawn=spawned.append, pid=4321)
+    with caplog.at_level("INFO"):
+        assert cloud_self.upgrade(link, **run) == cloud_self.DEFERRED
+        assert cloud_self.upgrade(link, **run) == cloud_self.DEFERRED
+    assert len([r for r in caplog.records if cloud_self.DEFERRED in r.getMessage()]) == 1
+    assert spawned == [] and not link.quit.is_set() and "1.12.27" not in link.upgrade_failed
+    assert not (base / "1.12.27").exists()                               # 忙时不拷不解压
+    busy["now"] = False
+    assert cloud_self.upgrade(link, **run) == cloud_self.STAGED and link.quit.is_set()
+
+
+def test_a_busy_check_that_fails_counts_as_idle(tmp_path):
+    base, exe = _layout(tmp_path)
+    link = _link(tmp_path)
+    _package(link.root, "1.12.27")
+
+    def boom():
+        raise RuntimeError("x")
+
+    link.busy = boom
+    assert cloud_self.upgrade(link, running=RUNNING, base=base, exe=exe, spawn=lambda c: None, pid=1) == \
+        cloud_self.STAGED
+
+
 @pytest.mark.parametrize("kind", ["checksum", "size", "no_exe", "bad_zip"])
 def test_a_bad_package_is_not_installed_and_not_retried(tmp_path, kind):
     base, exe = _layout(tmp_path)
