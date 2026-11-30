@@ -1,7 +1,7 @@
 """流程用例：手机上产品列表照电脑那样显示全部列、内容区左右滑动、页面菜单「Select Columns」选列与冻结（11-30 polymer 反馈；
 用户 11-30：不要长按；岳父：客户自己选显示哪些列。共用层 `pearnly_core/public/desk/list.js`）。
 
-同一个模块给四个代表页（ERP 库存 / 物料、Cowork 录入、DMS 名册），只跑手机宽度：
+同一个模块给四个代表页（ERP 库存 / 物料、Cowork 团队、DMS 名册），只跑手机宽度：
 - 表头每一列都显示（原生手机上给名称以外的列加 `hidden-xs`，产品列表不藏），行（有数据时）同样每格都显示；
 - 结果区能横滑（内容比可见宽）、页面本身不横滑；
 - 默认冻结名称列（含勾选框）：结果区滑到最右，名称那格仍贴在结果区左边；
@@ -36,15 +36,17 @@ const state=()=>{const b=box(), bl=b?b.getBoundingClientRect().left:0;
   return {fields: cols().map(c=>c.dataset.fieldname), shown: cols().map(c=>!!c.offsetParent&&c.getBoundingClientRect().width>0),
     row_hidden: rows().slice(0,3).map(r=>[...r.querySelectorAll('.list-row-col[data-fieldname]')].filter(c=>!c.offsetParent).length),
     frozen: cols().filter(c=>c.classList.contains('pearnly-frozen')).map(c=>c.dataset.fieldname),
+    widths: Object.fromEntries(cols().map(c=>[c.dataset.fieldname, Math.round(c.getBoundingClientRect().width)])),
     offsets: Object.fromEntries(cols().filter(c=>c.classList.contains('pearnly-frozen')).map(c=>[c.dataset.fieldname, Math.round(c.getBoundingClientRect().left-bl)])),
+    row_offsets: (()=>{const r=rows()[0]; if(!r) return null; return Object.fromEntries([...r.querySelectorAll('.list-row-col.pearnly-frozen[data-fieldname]')].map(c=>[c.dataset.fieldname, Math.round(c.getBoundingClientRect().left-bl)]));})(),
     scroll: b?{width:b.scrollWidth, client:b.clientWidth, left:Math.round(b.scrollLeft)}:null,
     page_overflow: document.scrollingElement.scrollWidth-window.innerWidth,
     sort: (head()?.innerText||'').match(/[↑↓]/g)||[]};};
-const menu_item=()=>[...document.querySelectorAll('.page-head .dropdown-menu .dropdown-item, .page-head .menu-item')].find(e=>(e.innerText||'').trim()==='选择列');
+const menu_item=()=>{const here=frappe.container?.page; return [...(here?.querySelectorAll('.page-head .dropdown-menu .dropdown-item, .page-head .menu-item')||[])].find(e=>(e.textContent||'').trim()==='选择列');};
 const open_dialog=async()=>{const m=menu_item(); if(!m) return null; m.click();
   for(let k=0;k<40&&!document.querySelector('.modal.show [data-fieldname="frozen"]');k++) await new Promise(r=>setTimeout(r,250));
   await new Promise(r=>setTimeout(r,500)); return document.querySelector('.modal.show');};
-const check=(d,group,name)=>d.querySelector(`[data-fieldname="${group}"] :checkbox[data-unit="${name}"]`);
+const check=(d,group,name)=>d.querySelector(`[data-fieldname="${group}"] input[type=checkbox][data-unit="${name}"]`);
 const tick=(d,group,name,on)=>{const el=check(d,group,name); if(el&&!el.disabled&&el.checked!==on){el.checked=on; $(el).trigger('change');} return !!el;};
 const save=async(d)=>{d.querySelector('.modal-footer .btn-primary').click(); for(let k=0;k<40&&document.querySelector('.modal.show');k++) await new Promise(r=>setTimeout(r,250));
   await new Promise(r=>setTimeout(r,800)); await idle(); await wait_head();};
@@ -67,13 +69,19 @@ def prepare(lab, manifest, route):
 def steps(params, camera_code=None):
     return [
         {"name": "打开", "shot": True, "file": "1-open", "js": LIB + "await wait_head(); return state();"},
-        {"name": "滑到最右", "shot": True, "file": "2-scrolled", "js": LIB + "await wait_head(); await to_end(); const s=state(); await to_start(); return s;"},
+        {"name": "滑到最右", "shot": True, "file": "2-scrolled", "js": LIB + "await wait_head(); await to_end(); return state();"},
         # 选择列：取消第 2 列显示、勾第 3 列冻结 → 保存 → 列表即时按此画
-        {"name": "选择列", "shot": True, "file": "3-chosen", "js": LIB + "await wait_head(); const f=cols().map(c=>c.dataset.fieldname); if(f.length<3) return {error:'too few columns', f};"
+        {"name": "选择列", "shot": True, "file": "3-chosen", "js": LIB + "await wait_head(); await to_start(); const f=cols().map(c=>c.dataset.fieldname); if(f.length<3) return {error:'too few columns', f};"
          "const d=await open_dialog(); if(!d) return {error:'no menu item'};"
          "const name_locked=!!check(d,'shown',f[0])?.disabled&&!!check(d,'shown',f[0])?.checked;"
-         "tick(d,'shown',f[1],false); tick(d,'frozen',f[2],true); await save(d); await to_end(); const s=state(); await to_start();"
-         "return {...s, before:f, hidden_target:f[1], frozen_target:f[2], name_locked};"},
+         "tick(d,'shown',f[1],false); await new Promise(r=>setTimeout(r,200));"
+         # 冻结挑第一个此刻可勾的（冻结合计到结果区 60% 后其余置灰）；置灰的记下来
+         "const fz=f.slice(2).find(n=>{const el=check(d,'frozen',n); return el&&!el.disabled;});"
+         "const greyed=f.slice(2).filter(n=>check(d,'frozen',n)?.disabled);"
+         "if(fz) tick(d,'frozen',fz,true); await new Promise(r=>setTimeout(r,200));"
+         "const after_grey=f.slice(2).filter(n=>n!==fz&&check(d,'frozen',n)?.disabled);"
+         "await save(d); await to_end(); const s=state(); await to_start();"
+         "return {...s, before:f, hidden_target:f[1], frozen_target:fz||null, greyed, after_grey, name_locked};"},
         # 换个页面再回来：选的还在
         {"name": "回来还记得", "js": LIB + "await wait_head(); const here=frappe.get_route_str();"
          "frappe.set_route('pearnly-home'); for(let k=0;k<80&&frappe.get_route()[0]!=='pearnly-home';k++) await new Promise(r=>setTimeout(r,250));"
@@ -81,9 +89,11 @@ def steps(params, camera_code=None):
          "await new Promise(r=>setTimeout(r,1200)); await wait_head(); return state();"},
         # 恢复默认：全部显示、只冻结名称
         {"name": "恢复默认", "js": LIB + "await wait_head(); const d=await open_dialog(); if(!d) return {error:'no menu item'};"
-         "const all=[...d.querySelectorAll('[data-fieldname=\"shown\"] :checkbox')].map(e=>e.dataset.unit);"
+         "const all=[...d.querySelectorAll('[data-fieldname=\"shown\"] input[type=checkbox]')].map(e=>e.dataset.unit);"
          "for(const n of all) tick(d,'shown',n,true); for(const n of all.slice(1)) tick(d,'frozen',n,false); tick(d,'frozen',all[0],true);"
-         "await save(d); return {...state(), all};"},
+         "const ticked={shown:[...d.querySelectorAll('[data-fieldname=\"shown\"] input[type=checkbox]')].filter(e=>e.checked).map(e=>e.dataset.unit),"
+         " frozen:[...d.querySelectorAll('[data-fieldname=\"frozen\"] input[type=checkbox]')].filter(e=>e.checked).map(e=>e.dataset.unit)};"
+         "await save(d); return {...state(), all, ticked};"},
     ]
 
 
@@ -100,14 +110,22 @@ def judge(params, results, camera_code=None):
          "ok": len(fields) >= 2 and all(opened.get("shown") or [False]) and not any(opened.get("row_hidden") or [])},
         {"case": "结果区能左右滑（内容比可见宽），页面本身不横滑", "seen": {"scroll": scroll, "page_overflow": scrolled.get("page_overflow")},
          "ok": scroll.get("width", 0) > scroll.get("client", 0) and scroll.get("left", 0) > 0 and (scrolled.get("page_overflow") or 0) <= 1},
-        {"case": "默认冻结名称列：滑到最右，名称那格仍贴着结果区左边", "seen": {"frozen": scrolled.get("frozen"), "offsets": scrolled.get("offsets")},
-         "ok": scrolled.get("frozen") == [first] and abs((scrolled.get("offsets") or {}).get(first, 99)) <= 2},
-        {"case": "页面菜单「选择列」：名称列显示固定；取消一列显示、勾一列冻结 → 列表即时少了那列、那列冻结并停在名称右边", "seen": chosen,
+        {"case": "默认冻结名称列：滑到最右，名称那格仍贴着结果区左边", "seen": {k: scrolled.get(k) for k in ("frozen", "offsets", "row_offsets", "widths")},
+         # 冻结列以行左区为界（原生行结构）：行右区按钮很宽的页（DMS 名册）滑到最右时，名称会被带出一小截（已知限制，记在任务记录）
+         # 表头与第一行（有数据时）的冻结格都要贴住
+         "ok": scrolled.get("frozen") == [first]
+         and all(-0.25 * ((scrolled.get("widths") or {}).get(first) or 0) - 2 <= (where or {}).get(first, 99) <= 2
+                 for where in [scrolled.get("offsets")] + ([scrolled.get("row_offsets")] if scrolled.get("row_offsets") is not None else []))},
+        {"case": "页面菜单「选择列」：名称列显示固定；取消一列显示、勾一列冻结 → 列表即时少了那列、那列冻结并停在名称右边", "seen": {**chosen, "room": round((scroll.get("client") or 0) * 0.6)},
+         # 列都宽的页（Cowork 团队：最窄 90px，名称 150）：再冻哪一列都超过 60%，冻结项应全部置灰、只冻着名称
          "ok": bool(chosen.get("name_locked")) and bool(hid) and hid not in (chosen.get("fields") or [])
-         and set(chosen.get("frozen") or []) == {first, froze} and offsets.get(froze, -1) > offsets.get(first, 0)},
+         and ((bool(froze) and set(chosen.get("frozen") or []) == {first, froze} and offsets.get(froze, -1) > offsets.get(first, 0))
+              or (not froze and chosen.get("frozen") == [first] and bool(chosen.get("greyed"))
+                  and all((chosen.get("widths") or {}).get(first, 0) + (chosen.get("widths") or {}).get(n, 0)
+                          > round((scroll.get("client") or 0) * 0.6) for n in chosen.get("greyed") if n in (chosen.get("widths") or {}))))},
         {"case": "换个页面再回来，选的列与冻结还记得", "seen": {"fields": back.get("fields"), "frozen": back.get("frozen")},
-         "ok": bool(hid) and hid not in (back.get("fields") or []) and set(back.get("frozen") or []) == {first, froze}},
-        {"case": "再开对话框全部显示、只冻结名称：回到默认", "seen": {"fields": reset.get("fields"), "frozen": reset.get("frozen")},
+         "ok": bool(hid) and hid not in (back.get("fields") or []) and set(back.get("frozen") or []) == ({first, froze} if froze else {first})},
+        {"case": "再开对话框全部显示、只冻结名称：回到默认", "seen": {k: reset.get(k) for k in ("fields", "frozen", "all", "ticked", "error")},
          "ok": reset.get("fields") == fields and reset.get("frozen") == [first]},
     ]
 

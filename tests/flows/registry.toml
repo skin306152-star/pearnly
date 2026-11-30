@@ -3626,11 +3626,11 @@ covers = [
 ]
 
 [[flow]]
-id = "cowork.list.scroll.intake"
-title = "手机上Cowork 录入列表：照电脑显示全部列、内容区左右滑动页面不横滑、默认冻结名称列、页面菜单「选择列」选显示与冻结并按页记住（11-30 polymer 反馈）"
-module = "scripts/flows/cowork_list_scroll_intake.py"
+id = "cowork.list.scroll.team"
+title = "手机上Cowork 团队列表：照电脑显示全部列、内容区左右滑动页面不横滑、默认冻结名称列、页面菜单「选择列」选显示与冻结并按页记住（11-30 polymer 反馈）"
+module = "scripts/flows/cowork_list_scroll_team.py"
 product = "cowork"
-start = "/desk/pearnly-intake"
+start = "/desk/pearnly-team"
 user = "admin"
 datasets = ["new"]
 viewports = ["mobile"]
@@ -3638,7 +3638,7 @@ covers = [
   "apps/pearnly_core/pearnly_core/public/desk/list.js",
   "apps/pearnly_core/pearnly_core/public/desk/product.css",
   "scripts/flows/desk_list_scroll.py",
-  "scripts/flows/cowork_list_scroll_intake.py",
+  "scripts/flows/cowork_list_scroll_team.py",
 ]
 
 [[flow]]
