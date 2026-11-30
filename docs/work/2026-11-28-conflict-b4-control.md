@@ -103,3 +103,10 @@
 
 - 流程在一次性实验室跑：等主会话通知「这一批已部署」后，另起一次性 colima 实例跑 `scripts/line-login-lab.sh all`（跨两租户绑定 / 解绑 / 改绑，真 Keycloak + 假 LINE）与 `tests/test_release_member_identity.py`（换池 / 注销，`unified-release-lab.yml`），跑完连同镜像一起删。不用长期控制面样板 `pearnly-sample-control`：只读核过（只数行数）有 13 个租户、13 条开户记录，是在用的本机管理后台。
 - 本机管理后台没迁到当前版本（样板库里没有 `Pearnly Line Login Link` 表）。这条修复合进 main 后，本机管理后台要迁移才生效；迁移属于「动在用的管理后台」，由主会话问用户后再做。
+
+## 一次性实验室实测（11-30，接手窗口三；colima `pearnly-ctl4` 4 核 6G，跑完连 VM 与镜像删掉；不碰 pearnly-sample-control）
+
+- 分支从基线 2d70d6f27 变基到 main 9f6555c75，6 个提交无冲突。
+- `PEARNLY_LINE_LOGIN_LAB_CONTEXT=colima-pearnly-ctl4 sh scripts/line-login-lab.sh all`（真 Keycloak 26.7.4 + 假 LINE，erp.lab / erp2.lab / billing.lab）：**40/40 通过**，含 E3 解绑后删 LINE 人、H1–H3 改绑（原持有人会话撤销、LINE 人仍只一个）、I1 补建、M1–M6 两个租户各自绑同一个 LINE、解绑一边保留另一边、L1–L6 共享入口与最后一边解绑删人。
+- `tests/test_release_member_identity.py`（`unified-release-lab.yml`，release-control / release-erp 两个站点，stdin 给 `configure-member-identity.py`）：前 7 项通过——私有 RPC 建成员 / 登录 / 重放 / 池隔离、Recorder、Keycloak 改不了归属、丢回复恢复、重置密码与结果不明恢复、并发建同一人收敛、**注销清除**（`purge_members` 预检 / 冻结 / 未完成建号恢复 / 精确删除 / 404 重放 / 外来归属保护）。第 8 项「ERP Admin 加成员」停在测试本身过时：`add_member` 现在要求名字、岗位改成按功能勾选，测试里的 `roles=["ERP Products"]` 被拒（`Not permitted`）。这一段测的是 ERP 团队页，不是本分支改动，测试未改（另记待办）。
+- 没测到：`move_members`（换池）没有实验覆盖（这份测试与 LINE 登录实验都不走它），只有离线单测。
