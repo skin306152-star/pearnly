@@ -66,6 +66,9 @@ try {
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
   await send("Runtime.enable", {}, sessionId);
   await send("Page.enable", {}, sessionId);
+  // 浏览器时区按用户所在地（租户默认 Asia/Bangkok，`pearnly_core.provisioning.TENANT_DEFAULT_TIMEZONE`），不随跑的机器：页面按浏览器本地时间
+  // 取「当月」，GitHub 机器是 UTC，曼谷 0:00–7:00（UTC 还是前一天）页面取上个月、站点取这个月，月初那几小时「本月」类格假红（12-01）
+  await send("Emulation.setTimezoneOverride", { timezoneId: job.timezone || "Asia/Bangkok" }, sessionId);
   // 页面自己的脚本跑之前先注入的一段（流程模块的 PRELOAD）：例如把某个接口放慢、从第一帧起采样页面，看加载途中的样子
   if (job.preload) await send("Page.addScriptToEvaluateOnNewDocument", { source: job.preload }, sessionId);
   await send("Network.setCookie", { name: "sid", value: job.sid, domain: job.cookie_domain, path: "/", secure: false }, sessionId);
