@@ -649,3 +649,16 @@
 - 判定：不是 ④ 引入。第一次出卡时没有请求，`snapshot.request()` 只走 find → 落库标记 → `requests.waiting`（比版本）→ `requests.create`（参数校验），④ 改的落库代码（replace / _insert / lock / stale / reserve_seq）只在请求读好后才走。b3 上照现场造「较早快照行 + 放行过两笔（reserve_seq=2）+ 带 offsets、发票加减项单、Z 结尾时刻的新读回」：④（直调 land 与完整 request）和修前 2d70d6f27（这条路径与 main 相同）都正常落库、无异常、无 Error Log。「读好了没落」的更可能原因：引导之后的调用都是 refresh=False（不落库），副本起栈时调度暂停（每分钟的 advance 不跑）。CC 正式版上报的版本串是纯数字 `1.12.26`，`version_tuple` 正常；带后缀（如 `1.12.26-dev`）才会回 (0,) 判旧（原有）。
 - 修（原有的吞异常写法）：`request()` 原来把校验 / 键 / 值三类异常一律当「需更新」吞掉、不留痕（含落库撞错）。改成「需更新」只来自共用通道契约不认 `express_ar_open`（先判 `request_contracts.KINDS`）与 `waiting` 的 `update_needed`；其余异常记 Error Log（`ERP receivable snapshot request failed`）、回「正在读取」，下一次问时重发。`land_ready` 原来静默 pass，改成记 Error Log（`… landing failed`）。离线 3 条：通道不认 → 需更新且不建请求；建请求抛校验错 → 正在读取 + 留痕；落库抛错（按客户、整本两路）→ 正在读取 / 留痕：修前全红、修后绿。
 - 线上：同一吞异常在 main / 线上也有，只在真出错时误报「需更新」；线上调度不暂停，读好的那件每分钟由 advance 落库。
+
+### 「需更新」与「GET 不提交」两项修复（11-30，分支 pearnly/collection-snapshot-errors，基于 train-1130 97736a807）
+
+**① 新电脑离线时误报「需更新」**（501a52136）。定因：`express_ar_open` 是共享种类，「够得到」= 这本账套键下报过的全部电脑（键按账套 UID 算，同一账套的拷贝在别的电脑上同键）；共用层 `cc_desktop/requests.waiting` 只看在线的几台够不够版本。b3 复现：两台同键，1.12.26 那台超过 180 秒没心跳、1.12.19 那台在线 → 首次出卡回 outdated、不建请求；④ 与修前 2d70d6f27 结果相同。修：够得到的电脑里有版本够的、只是离线 → `offline`（沿用现有「电脑未连接 / 离线」状态与文案，不新增文案）；全都太旧才 `update_needed`。Cowork `companion/request_service.waiting` 同类同修（来领的不认这种请求、认它的那台此刻没来 → offline）。收款 `snapshot.request` 的退一步（不带 offsets 让在线旧电脑先读发票）改成对 update_needed 与 offline 都试，免得新电脑离线时把旧电脑能读的路也断了。离线：`test_update_needed_only_when_every_reaching_computer_is_too_old`（一新离线一旧在线 / 全旧 / 新在线 / 无电脑 / 全离线）、Cowork `test_a_capable_computer_away_is_offline_not_an_update`、收款 `test_a_new_computer_away_reads_as_not_connected_and_an_old_one_online_still_reads_invoices`：修前各红、修后绿。
+
+**② 引导卡片 GET 里的读取 / 落库被回滚**（c77dfa3b1）。定因：`assistant.api.guide_view` / `guide_card` / `guide_search` 是 GET，Frappe GET 结束整笔回滚（`frappe.app.sync_database`；只有维护模式才开只读事务）。卡片重取时选项函数请电脑读、落库、取走请求行，页面在同一请求里拿到新数据，库里回滚：请求行一直 done、快照不前进。方案：这三个 GET 成功时照 POST 提交（`_keep_reads` 设 `frappe.local.flags.commit`，出错照常回滚）；作答、确定仍只收 POST，事务边界不变；不改前端、不改请求方法（改方法要换前端构建产物，实时源码验不了）。b3 实测（真 HTTP；站点临时配假的 CC 引擎形状、测完删）：POST 开收款引导 → POST 答客户 → 未收发票题带 wait、「正在读取 Express」、读取请求已建 → 模拟电脑读好（发票余额 700 + 减项单 CNLAB1）→ GET 取卡：wait 消失、列出 CNLAB1；库里请求行已取走、快照两行 read_at 前进。同一流程把 `_keep_reads` 临时去掉（修前）：页面同样列出 CNLAB1，但请求行仍 done、快照停在 1000 / 旧时刻，连取两次都一样——即副本现象。更正：副本 14:40:56 的「CC stall: spinner 60s」不是这张卡的 wait（修前 GET 里也回 ready、wait 会消失），来源另查。
+按类：新增 `scripts/check-get-writes.py`（接进 Development checks）：从每个只收 GET 的白名单接口按导入追 5 层找写库，调到引导取卡 / 搜索当作会写库，接口或链上设提交标记 / 写库那层自己提交算已处理。全仓 65 个 GET 接口当前命中 2 处入基线：`assistant.api.events`（读事件时顺带记对话最后活动时间，GET 不提交，记不下来——真同类，原有、影响小，列给主会话）、Cowork 盘点模板（openpyxl `book.save`，误报）。
+
+**吞异常收窄**（397875300，code-review 后 3e42cf9ee 补：数据库冲突照旧抛给入口整笔重来，不吞）。
+
+code-review（medium，train-1130...本分支）：发现 4 / 真问题 2（1 条本分支引入：宽 except 吞了 1213；1 条原有：events GET）/ 修了 2（引入的那条 + 检查脚本追不到动态分派）/ 约 25 分钟。
+
+连带回归（`check-impact.py --base origin/pearnly/train-1130`：cc-desktop 15、assistant 13）：页面冒烟 erp.page.collections / home / purchase 通过；引导收款首次出卡 → 读回 → 卡片自刷新的真 HTTP 流程通过（上）；离线类入口随全闸门；`erp.cc.write`、主档同步、CC 连接、Cowork 推送、代录、云端 Express 等 manual 入口要测试机 CC，没测到。
