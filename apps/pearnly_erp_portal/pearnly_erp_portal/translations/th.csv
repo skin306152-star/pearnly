@@ -1623,6 +1623,7 @@ The POS daily total is not in the expected form. Import the POS export again,ข
 The Revenue Department replied in an unreadable format,ไม่สามารถอ่านรูปแบบข้อมูลที่ได้รับจากกรมสรรพากรได้
 The VAT does not match the 7% rate. Check it and submit again,ภาษีมูลค่าเพิ่มไม่ตรงกับอัตรา 7% กรุณาตรวจสอบแล้วส่งใหม่
 The account set cannot be reached right now. It will be sent automatically once connected.,ไม่สามารถเข้าถึงชุดบัญชีนี้ได้ในขณะนี้ ระบบจะส่งให้อัตโนมัติเมื่อเชื่อมต่อได้
+"The account set is missing the product, customer or supplier table",ชุดบัญชีไม่มีตารางสินค้า ลูกค้า หรือผู้จำหน่าย
 The account set on this computer is not the registered one. Waiting for another computer.,ชุดบัญชีบนคอมพิวเตอร์เครื่องนี้ไม่ใช่ชุดที่ลงทะเบียนไว้ กำลังรอคอมพิวเตอร์เครื่องอื่น
 The account you give customers for transfers,บัญชีที่ให้ลูกค้าโอนเข้า
 The accounting period is closed in Express,งวดบัญชีนี้ปิดแล้วใน Express
@@ -2630,6 +2631,7 @@ express.reason.refundWaiting,รอบันทึกสรุปยอดขา
 express.reason.resultUnknown,ยังไม่ยืนยันผลการส่ง กรุณาตรวจสอบใน Express ก่อนตัดสินใจส่งใหม่
 express.reason.stockInsufficient,สินค้าคงเหลือใน Express ไม่พอ
 express.reason.stockShort,{0} · คลัง {1}: ต้องการ {2} มี {3}
+express.reason.tablesMissing,ชุดบัญชีไม่มีตารางสินค้า ลูกค้า หรือผู้จำหน่าย
 express.reason.taxMissing,บริษัทไม่มีเลขประจำตัวผู้เสียภาษี 13 หลัก
 express.reason.voidedAfterWrite,บันทึกเข้า Express หลังยกเลิก
 express.reason.warehouseUnmapped,คลังนี้ไม่มีคลังที่ตรงกันใน Express
