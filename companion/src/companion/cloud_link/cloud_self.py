@@ -306,6 +306,11 @@ def upgrade(link, *, running: Optional[str] = None, base: Optional[Path] = None,
         return DEFERRED
     try:
         new_exe = stage(link.root, base, manifest)
+        if _busy(link):
+            # 拷包解压要几分钟，期间又领了单 / 请求：已解压的留着（下次不重解压），等忙完下一次再起小进程
+            log.info("云端自升级 · 到=%s 结果=%s（解压后又在忙，下次再换）", manifest["version"], DEFERRED)
+            link.upgrade_deferred = manifest["version"]
+            return DEFERRED
         spawn(helper_command(upgrade_script(os.getpid() if pid is None else pid, base, new_exe)))
     except ValueError as error:
         code = str(error) if str(error) in (CHECKSUM, BAD_PACKAGE) else FAILED

@@ -179,6 +179,19 @@ def test_the_upgrade_waits_while_a_document_or_a_request_is_in_progress(tmp_path
     assert cloud_self.upgrade(link, **run) == cloud_self.STAGED and link.quit.is_set()
 
 
+def test_work_that_starts_while_staging_still_defers_the_swap(tmp_path):
+    base, exe = _layout(tmp_path)
+    link = _link(tmp_path)
+    _package(link.root, "1.12.27")
+    answers = iter([False, True])          # 开始时不忙，拷包解压期间领了一张
+    link.busy = lambda: next(answers, False)
+    spawned = []
+    run = dict(running=RUNNING, base=base, exe=exe, spawn=spawned.append, pid=4321)
+    assert cloud_self.upgrade(link, **run) == cloud_self.DEFERRED
+    assert spawned == [] and not link.quit.is_set() and (base / "1.12.27" / "companion.exe").exists()
+    assert cloud_self.upgrade(link, **run) == cloud_self.STAGED and len(spawned) == 1   # 忙完：不重解压，直接换
+
+
 def test_a_busy_check_that_fails_counts_as_idle(tmp_path):
     base, exe = _layout(tmp_path)
     link = _link(tmp_path)
