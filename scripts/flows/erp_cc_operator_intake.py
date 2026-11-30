@@ -34,8 +34,9 @@ NOT_CONNECTED = "未连接电脑"  # 单据页同一句（ERP 词条 No computer
 OTHER_USER = "flow.other.person@erp.regression"
 
 
-def prepare(lab, manifest, direction=None, no_computer=False, new_item=False, mode="operator", company_name=None):
-    """``mode``：会话模式（代录 ``operator`` 建任务；直写 ``chat`` 不建任务，`erp_cc_guide_direct_lib`）；``company_name``：换一家公司（MR.ERP 那遍）。"""
+def prepare(lab, manifest, direction=None, no_computer=False, new_item=False, mode="operator", company_name=None, one_group=False):
+    """``mode``：会话模式（代录 ``operator`` 建任务；直写 ``chat`` 不建任务，`erp_cc_guide_direct_lib`）；``company_name``：换一家公司（MR.ERP 那遍）；
+    ``one_group``：只放一个合格的存货科目组（不用人选，只剩预选，同 11-30 云端真机那张票：行物料「新建」、付款「现金」都是预选）。"""
     direction = direction or DIRECTION
     co, tag = company_name or company(manifest), "opi" + uuid.uuid4().hex[:6]
     if no_computer:
@@ -97,6 +98,8 @@ seeded = before is None
 # 早被别的流程读回过、没有合格组，种子不放，这一格稳定不通过）。主档已在时也补上这两个组，收尾按原样还原
 groups = [{{"code": "DM", "desc": "วัตถุดิบ", "inv_acc": "11-04-01-00", "fit": True, "used_by": 0}},
           {{"code": "P002", "desc": "สินค้า", "inv_acc": "11-04-02-00", "fit": True, "used_by": 0}}]
+if {one_group!r}:
+    groups = groups[:1]
 patched = False
 if not seeded and {new_item!r}:
     import copy

@@ -16,7 +16,7 @@ TITLE = "ERP CC 代录放票、不点开始前卡片直接写入：计划复述�
 
 
 def prepare(lab, manifest):
-    return purchase.prepare(lab, manifest, new_item=True)
+    return purchase.prepare(lab, manifest, new_item=True, one_group=True)
 
 
 def steps(params, camera_code=None):

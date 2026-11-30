@@ -17,7 +17,9 @@ from cc_lib import JS
 from cowork_operator_lib import BASE, CLEANUP, SUBJECT
 
 USER = "admin@cowork.regression"
-STARTED_OK = ("sent", "queued", "waiting_for_cc")  # 交上了（在途 / 排队等电脑）
+FIRST_REASON = "flow: not entered the first time"
+# 实验栈没有能写这份合成账套的电脑：产品交单照实回「没有可写入该账套的电脑」（未完成）。这两格守的是「交到了产品、产品给了真实结论」，
+# 不是推送写成（推送由 `cowork.pending.operator` 等流程守）：不再是「请求无效」、行上是产品这一次的原因
 
 
 def prepare(lab, manifest, scenario):
@@ -33,7 +35,7 @@ made = sessions.create(project=company["id"], period=period, mode="operator")
 frappe.db.set_value("Pearnly Assistant Session", {{"session_id": made["id"]}}, "title", {tag!r})
 if {scenario!r} == "rehand":
     # 同那晚副本：第一次交单这张没录成，任务转「需要处理」、这一行「未完成」
-    tasks.attach(made["task"], [{{"doc_id": name, "status": "failed", "reason": "flow: not entered the first time"}}], {{}}, "")
+    tasks.attach(made["task"], [{{"doc_id": name, "status": "failed", "reason": {FIRST_REASON!r}}}], {{}}, "")
 remembered = frappe.db.count("Cowork Express Choice", {{"subject": {SUBJECT!r}}})
 frappe.db.commit()
 print(json.dumps({{"company": company["id"], "doc": name, "session": made["id"], "task": made["task"], "remembered": remembered}}))
@@ -68,9 +70,10 @@ def judge(params, results, camera_code=None):
     return [
         {"case": "the plan writes the recognized document", "seen": planned,
          "ok": planned.get("status") == "ready" and doc in (planned.get("documents") or [])},
-        {"case": "starting hands it in to the operator task (no Invalid request)", "seen": started,
-         "ok": started.get("status") == "started" and not started.get("handed_status")
-         and handed.get(doc, {}).get("status") in STARTED_OK},
+        {"case": "starting hands it in to the product within the operator task (no Invalid request, a real result)",
+         "seen": started,
+         "ok": started.get("status") == "started" and not started.get("handed_status") and not started.get("error")
+         and bool(handed.get(doc, {}).get("status")) and FIRST_REASON not in str(handed.get(doc, {}).get("reason") or "")},
     ]
 
 
@@ -83,11 +86,11 @@ print(json.dumps({{"rows": [dict(r) for r in rows],
                   "remembered": frappe.db.count("Cowork Express Choice", {{"subject": {SUBJECT!r}}}),
                   "pushed": frappe.db.get_value("Cowork OCR History", {params['doc']!r}, "last_push_status") or ""}}, default=str))
 """)
+    rows = got.get("rows") or []
     return [
-        {"case": "the task row for the document is queued, not left not done", "saved": got,
-         "ok": [r.get("state") for r in got.get("rows") or []] == ["queued"] and got.get("status") in ("queued", "running")},
-        {"case": "the push is under way for the document", "saved": got.get("pushed"),
-         "ok": got.get("pushed") in ("pending", "success", "manual")},
+        {"case": "the task carries the document with the product's own result of this hand-in", "saved": got,
+         "ok": len(rows) == 1 and rows[0].get("state") in ("queued", "not_done", "saved")
+         and FIRST_REASON not in str(rows[0].get("reason") or "")},
         {"case": "remembered choices are unchanged (proposals used for this document only)",
          "saved": {"before": params.get("remembered"), "after": got.get("remembered")},
          "ok": got.get("remembered") == params.get("remembered")},

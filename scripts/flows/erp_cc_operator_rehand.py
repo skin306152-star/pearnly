@@ -17,7 +17,7 @@ TITLE = "ERP CC 代录交过一次有一张没录成：同一任务里再建计�
 
 
 def prepare(lab, manifest):
-    out = purchase.prepare(lab, manifest, new_item=True)
+    out = purchase.prepare(lab, manifest, new_item=True, one_group=True)
     lab.python(manifest["site"], f"""
 from pearnly_core.express_operator import tasks
 from pearnly_erp_portal.express import operator
