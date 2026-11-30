@@ -22,7 +22,6 @@ cowork.desk.pearnly-work.action.cowork.work.fields.manage
 cowork.desk.pearnly-work.action.cowork.work.labels.manage
 cowork.desk.pearnly-work.action.cowork.work.notify.title
 cowork.desk.pearnly-work.action.cowork.work.rules.manage
-erp.desk.pearnly-cashier.action.trade.recentOrders
 erp.desk.pearnly-company.action.Cancel
 erp.desk.pearnly-company.action.company.new
 erp.desk.pearnly-company.action.company.save
@@ -32,8 +31,6 @@ erp.desk.pearnly-inventory.action.Edit
 erp.desk.pearnly-inventory.action.preview
 erp.desk.pearnly-inventory.action.stock.opening.title
 erp.desk.pearnly-inventory.action.submit
-erp.desk.pearnly-pos-receipts
-erp.desk.pearnly-pos-shifts
 erp.desk.pearnly-products
 erp.desk.pearnly-products.action.product.action.import
 erp.desk.pearnly-products.action.product.action.new

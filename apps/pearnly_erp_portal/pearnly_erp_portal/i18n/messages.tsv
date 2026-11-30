@@ -2379,3 +2379,17 @@ Checklist	清单	รายการตรวจสอบ	チェックリスト	g
 Attachments	附件	ไฟล์แนบ	添付ファイル	guide.step.work.files
 Searched tasks	搜索了任务	ค้นหางานแล้ว	タスクを検索しました
 Searching tasks	正在搜索任务	กำลังค้นหางาน	タスクを検索しています
+Cashier	收银	แคชเชียร์	レジ	guide.business.cashier
+Choose an action.	选择操作。	เลือกการดำเนินการ	操作を選択してください。	guide.open.cashier
+Action	操作	การดำเนินการ	操作	guide.step.cashier.action
+Shift No	班次编号	เลขที่กะ	シフト番号	guide.step.cashier.shift
+From Date	开始日期	ตั้งแต่วันที่	開始日	guide.step.cashier.date_from
+To Date	结束日期	ถึงวันที่	終了日	guide.step.cashier.date_to
+Document Type	单据类型	ประเภทเอกสาร	伝票種類	guide.step.cashier.sale_type
+Status	状态	สถานะ	状態	guide.step.cashier.status
+Search	搜索	ค้นหา	検索	guide.step.cashier.search
+Current shift	当前班次	กะปัจจุบัน	現在のシフト	guide.option.cashier.current
+Shift summary	班次汇总	สรุปกะ	シフト集計	guide.option.cashier.summary
+{0} receipts	{0} 张小票	{0} ใบเสร็จ	レシート {0} 件	guide.fact.cashier.receipts
+Viewed cashier records	查看了收银记录	ดูบันทึกการรับเงินแล้ว	レジ記録を確認しました
+Viewing cashier records	正在查看收银记录	กำลังดูบันทึกการรับเงิน	レジ記録を確認しています

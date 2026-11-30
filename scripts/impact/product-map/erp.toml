@@ -184,6 +184,16 @@ where = "CC 工具 erp_work_search（按关键词找卡片，同看板页筛选�
 tests = ["unit:tests/test_erp_work_guide.py::TypedTool"]
 
 [[row]]
+id = "erp.cc.tool.erp_cashier"
+product = "ERP"
+channel = "cc-chat"
+ends = ["desktop", "mobile"]
+kind = "cc-tool"
+anchor = "tool:erp:erp_cashier"
+where = "CC 工具 erp_cashier（当前班次、班次汇总、班次记录、收银记录、一张小票，同收银三页；只读，班次记录导出走「收银」引导卡）"
+tests = ["unit:tests/test_erp_cashier_guide.py::TypedTool", "flow:erp.cc.guide.cashier"]
+
+[[row]]
 id = "erp.cc.tool.erp_parties"
 product = "ERP"
 channel = "cc-chat"
@@ -837,6 +847,7 @@ ends = ["desktop", "mobile"]
 kind = "nav-page"
 anchor = "nav:erp:pearnly-pos-receipts"
 where = "侧栏「pearnly-pos-receipts」"
+cc = ["erp_cashier"]
 tests = ["impact:erp.page.pos-receipts", "flow:erp.page-lists"]
 
 [[row]]
@@ -847,6 +858,7 @@ ends = ["desktop", "mobile"]
 kind = "nav-page"
 anchor = "nav:erp:pearnly-pos-shifts"
 where = "侧栏「pearnly-pos-shifts」"
+cc = ["erp_cashier"]
 tests = ["impact:erp.page.pos-shifts", "flow:erp.page-lists"]
 
 [[row]]
@@ -1058,6 +1070,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-cashier:trade.recentOrders"
 where = "pearnly-cashier 页头「trade.recentOrders」"
+cc = ["erp_cashier"]
 tests = ["flow:erp.pos.shift-buttons"]
 
 [[row]]

@@ -464,6 +464,7 @@ Credit notes need a person to post them in MR.ERP,贷项通知单需在 MR.ERP �
 Credit sales,赊销
 Currency,货币
 Current,当前
+Current shift,当前班次
 Custom,自定义
 Custom fields,自定义字段
 Custom fields saved,自定义字段已保存
@@ -1472,6 +1473,7 @@ Shift No,班次编号
 Shift Records,班次记录
 Shift closed · Cash difference {0},已交班 · 差额 {0}
 Shift not found,班次不存在
+Shift summary,班次汇总
 Shift {0} opened,已开班 · 班次 {0}
 Shift {0} · Expected cash {1},班次 {0} · 应有现金 {1}
 Shift {0} · opened {1} · expected cash {2},班次 {0} · 开班 {1} · 应有现金 {2}
@@ -1933,10 +1935,12 @@ Viewed a collection,查看了收款
 Viewed a document,查看了单据详情
 Viewed a stock count,查看了盘点结果
 Viewed a task board,查看了看板
+Viewed cashier records,查看了收银记录
 Viewing a collection,正在查看收款
 Viewing a document,正在查看单据详情
 Viewing a stock count,正在查看盘点结果
 Viewing a task board,正在查看看板
+Viewing cashier records,正在查看收银记录
 Visibility,可见范围
 Void Reason,作废原因
 Void all current observations for this product and recount it? Previous records remain in the history.,确定要撤销该物料在本任务中的当前记录并重新盘点吗？原记录将保留在历史记录中。
@@ -2631,6 +2635,7 @@ express.state.written,已写入
 express.summary.extra,补单
 express.void,Express 作废
 goods,货物
+guide.business.cashier,收银
 guide.business.company,公司资料
 guide.business.company_add,添加公司
 guide.business.customer,客户
@@ -2656,8 +2661,10 @@ guide.consent.stock_entries.void,要作废单据吗？
 guide.consent.stocktake.close,要结束盘点吗？
 guide.consent.stocktake.delete,要删除盘点吗？
 guide.consent.supplier.inactive,要停用供应商吗？
+guide.fact.cashier.receipts,{0} 张小票
 guide.fact.company.none,未选公司
 guide.fact.work.nothing,没有要改的项
+guide.open.cashier,选择操作。
 guide.open.company,选择操作。
 guide.open.company_add,选择要添加的公司。
 guide.open.customer,选择操作。
@@ -2667,6 +2674,8 @@ guide.open.stock_card,选择报表和日期。
 guide.open.stocktake,选择操作。
 guide.open.supplier,选择操作。
 guide.open.work,选择操作。
+guide.option.cashier.current,当前班次
+guide.option.cashier.summary,班次汇总
 guide.option.company.note_add,添加笔记
 guide.option.company.note_delete,删除笔记
 guide.option.company.note_edit,编辑笔记
@@ -2679,6 +2688,14 @@ guide.refused.stock_files_limit,项目过多
 guide.refused.stock_units_mismatch,台数与数量不符
 guide.review.department,部门
 guide.review.salesman,销售员
+guide.step.cashier.action,操作
+guide.step.cashier.date_from,开始日期
+guide.step.cashier.date_to,结束日期
+guide.step.cashier.q,搜索
+guide.step.cashier.sale_type,单据类型
+guide.step.cashier.search,搜索
+guide.step.cashier.shift,班次编号
+guide.step.cashier.status,状态
 guide.step.collection.book,账套
 guide.step.collection.company,公司
 guide.step.collection.customer,客户
@@ -3558,6 +3575,7 @@ void,已作废
 {0} more items,另有 {0} 项
 {0} moved {1} to {2},{0} 将卡片「{1}」移至 {2}
 {0} of {1} units,{0} / {1} 台
+{0} receipts,{0} 张小票
 {0} rows were not imported,{0} 行未导入
 {0} selected · total {1},已选 {0} 张 · 合计 {1}
 "{0} · Warehouse {1}: need {2}, have {3}",{0} · 仓 {1}：需要 {2}，现有 {3}

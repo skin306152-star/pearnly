@@ -3406,6 +3406,21 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.cc.guide.cashier"
+title = "ERP 版 CC 收银引导（只读）真页面：班次记录 → 确定 → 结果卡带工作簿；文件里的班次与交班记录页同日期的查询一致"
+module = "scripts/flows/erp_cc_guide_cashier.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/cashier/cc_guide.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/cashier/guide.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/form_result.py",
+]
+
+[[flow]]
 id = "erp.cc.guide.supplier"
 title = "ERP 版 CC 供应商引导（直写）真页面：新建 → 复核 → 确定 → 结果卡成功带名称；供应商主档里真有这一条"
 module = "scripts/flows/erp_cc_guide_supplier.py"

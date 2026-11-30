@@ -50,6 +50,44 @@
   看板服务拒绝（没权限）原句退回且回滚不写、看不到的看板选不了也答不进去、打字工具只读同看板页取数。
 - 流程 `erp.cc.guide.work`（新）+ 回归 `cowork.cc.guide.work`，电脑 + 手机。结果见「验证」。
 
+## 块 2：收银只读
+
+### 做了什么
+
+- 新声明 `cashier/cc_guide.py`（业务 id `cashier`，菜单「收银」，图标 store，只直写、`writes: False`，三种账本的公司都给）+ 产品函数 `cashier/guide.py`：
+  看什么（当前班次 / 班次汇总 / 班次记录 / 收银记录，各按收银三页的能力码列）→ 班次（汇总时；交班记录页同一个 `shifts.list_shifts`，服务端翻页，
+  只本对话公司、员工只看自己的班）→ 日期段（班次记录、收银记录；推荐本对话月份，截止不早于起始）→ 收银记录的类型、状态、搜索词（可不答）→ 确定。
+  - 当前班次 `shifts.current_shift`、班次汇总 `shifts.summary`（收银台 / 交班记录页同两个）：结果卡写状态与汇总事实（销售笔数、退款笔数、毛额、
+    净总计、应有现金，全用页面已有词）；没开班写「尚未开班」（`trade.noShift`）。
+  - 班次记录：按日期取交班记录页同一个列表，把这几个班交给交班记录页「导出」同一个 `output.workbook(names)`，工作簿进对话；一个班都没有不出文件。
+  - 收银记录：收银记录页同一组筛选交 `sales.count_sales`（页面 `api_sale_total`），结果卡写「N 张小票」。逐张明细用打字工具。
+  - 全部在 `masters.company.acting(本对话公司)` 下执行；权限、公司收银开关（`guard._require_pos_for_cashier`）、员工只看本人的，都由这些函数自己判；
+    被拒原句退回第一步。菜单 `allowed` = 有 cashier.read / shifts.read / receipts.read 之一且 `pos_enabled_any`（侧栏收银三页同一判据）。
+- 只读打字工具 `erp_cashier`（`cashier/cc_tools.py`）：current_shift / shift_summary / shifts / receipts（带总数，可按班次）/ receipt，20 一页。
+- **退款、作废、开关班、柜台收款不进 CC**（主会话 11-30 ②）：不提供任何写入口。
+- 小票导出：网页收银记录页没有导出，按建议 A 只做查询（已发主会话；若定 B 再补）。
+
+### 闭环口径
+
+CC 里看到的就是三页同一个函数回的数：汇总事实 = 交班记录页点开那个班的汇总；导出的工作簿 = 交班记录页筛同日期、全选导出的那一份。
+流程 `erp.cc.guide.cashier` verify：对话里那份工作簿的班次编号 = 交班记录页同日期查询的班次编号（非空）。
+
+### 产品地图（ERP 基线 −3 行）
+
+| 行 | 补了什么 | 依据 |
+|---|---|---|
+| `erp.desk.pearnly-pos-shifts` | `cc = ["erp_cashier"]` | 本块：班次列表 / 汇总有读工具，导出有引导卡 |
+| `erp.desk.pearnly-pos-receipts` | `cc = ["erp_cashier"]` | 本块：小票列 / 看 / 计数有读工具与引导卡；退款、作废不进 CC（主会话 ②，页面上办） |
+| `erp.desk.pearnly-cashier.action.trade.recentOrders` | `cc = ["erp_cashier"]` | 收银台「最近订单」= 当班小票：`erp_cashier` current_shift + receipts(shift) |
+
+覆盖总表：新加 `cashier` 行，ERP 直写 `done`（页面流程 `erp.cc.guide.cashier`），Cowork 两格 out（Cowork 没有收银台）。
+
+### 测试
+
+- 离线 `tests/test_erp_cashier_guide.py` 12 条（接进 CI）：菜单同侧栏判据（没开收银台 / 没能力不出、代录没有）、各项按能力码列；当前班次事实、没开班；
+  汇总只列本公司的班、别家公司的班答不进去；别人的班被服务原句退回；导出按对话月份、只导本公司本月的班、空不出文件；日期颠倒退回；
+  收银记录筛选与页面同参数（搜索词 = q）；不能用的对话公司拒；打字工具只读。
+
 ## 验证
 
 （随块更新）

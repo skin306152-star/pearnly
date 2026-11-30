@@ -464,6 +464,7 @@ Credit notes need a person to post them in MR.ERP,返品・値引伝票は MR.ER
 Credit sales,掛売上
 Currency,通貨
 Current,現在
+Current shift,現在のシフト
 Custom,カスタム
 Custom fields,カスタムフィールド
 Custom fields saved,カスタムフィールドを保存しました
@@ -1472,6 +1473,7 @@ Shift No,シフト番号
 Shift Records,シフト記録
 Shift closed · Cash difference {0},シフト終了 · 現金差異 {0}
 Shift not found,シフトが見つかりません
+Shift summary,シフト集計
 Shift {0} opened,シフト {0} を開始しました
 Shift {0} · Expected cash {1},シフト {0} · 現金予定額 {1}
 Shift {0} · opened {1} · expected cash {2},シフト {0} · 開始 {1} · 現金予定額 {2}
@@ -1933,10 +1935,12 @@ Viewed a collection,入金を確認しました
 Viewed a document,書類を確認しました
 Viewed a stock count,棚卸結果を確認しました
 Viewed a task board,ボードを確認しました
+Viewed cashier records,レジ記録を確認しました
 Viewing a collection,入金を確認しています
 Viewing a document,書類を確認しています
 Viewing a stock count,棚卸結果を確認しています
 Viewing a task board,ボードを確認しています
+Viewing cashier records,レジ記録を確認しています
 Visibility,公開範囲
 Void Reason,取消理由
 Void all current observations for this product and recount it? Previous records remain in the history.,この商品の現在の記録を取り消して再棚卸しますか？以前の記録は履歴に残ります。
@@ -2631,6 +2635,7 @@ express.state.written,書き込み済み
 express.summary.extra,追加分
 express.void,Express で取消
 goods,物品
+guide.business.cashier,レジ
 guide.business.company,会社情報
 guide.business.company_add,会社を追加
 guide.business.customer,顧客
@@ -2656,8 +2661,10 @@ guide.consent.stock_entries.void,書類を取消しますか？
 guide.consent.stocktake.close,棚卸を終了しますか？
 guide.consent.stocktake.delete,棚卸を削除しますか？
 guide.consent.supplier.inactive,仕入先を無効にしますか？
+guide.fact.cashier.receipts,レシート {0} 件
 guide.fact.company.none,会社が未選択です
 guide.fact.work.nothing,変更する項目がありません
+guide.open.cashier,操作を選択してください。
 guide.open.company,操作を選択してください。
 guide.open.company_add,追加する会社を選択してください。
 guide.open.customer,操作を選択してください。
@@ -2667,6 +2674,8 @@ guide.open.stock_card,レポートと日付を選択してください。
 guide.open.stocktake,操作を選択してください。
 guide.open.supplier,操作を選択してください。
 guide.open.work,操作を選択してください。
+guide.option.cashier.current,現在のシフト
+guide.option.cashier.summary,シフト集計
 guide.option.company.note_add,メモを追加
 guide.option.company.note_delete,メモを削除
 guide.option.company.note_edit,メモを編集
@@ -2679,6 +2688,14 @@ guide.refused.stock_files_limit,項目が多すぎます
 guide.refused.stock_units_mismatch,個体数が数量と一致しません
 guide.review.department,部門
 guide.review.salesman,営業担当
+guide.step.cashier.action,操作
+guide.step.cashier.date_from,開始日
+guide.step.cashier.date_to,終了日
+guide.step.cashier.q,検索
+guide.step.cashier.sale_type,伝票種類
+guide.step.cashier.search,検索
+guide.step.cashier.shift,シフト番号
+guide.step.cashier.status,状態
 guide.step.collection.book,会計データ
 guide.step.collection.company,会社
 guide.step.collection.customer,顧客
@@ -3558,6 +3575,7 @@ void,取消済み
 {0} more items,ほか {0} 件
 {0} moved {1} to {2},{0} が「{1}」を{2}に移動しました
 {0} of {1} units,{0} / {1} 台
+{0} receipts,レシート {0} 件
 {0} rows were not imported,{0} 行は取り込めませんでした
 {0} selected · total {1},{0} 件選択 · 合計 {1}
 "{0} · Warehouse {1}: need {2}, have {3}",{0} · 倉庫 {1}：必要 {2}、在庫 {3}

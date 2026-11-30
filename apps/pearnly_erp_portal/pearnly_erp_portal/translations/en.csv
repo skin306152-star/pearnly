@@ -464,6 +464,7 @@ Credit notes need a person to post them in MR.ERP,Credit notes need a person to 
 Credit sales,Credit sales
 Currency,Currency
 Current,Current
+Current shift,Current shift
 Custom,Custom
 Custom fields,Custom fields
 Custom fields saved,Custom fields saved
@@ -1472,6 +1473,7 @@ Shift No,Shift No
 Shift Records,Shift Records
 Shift closed · Cash difference {0},Shift closed · Cash difference {0}
 Shift not found,Shift not found
+Shift summary,Shift summary
 Shift {0} opened,Shift {0} opened
 Shift {0} · Expected cash {1},Shift {0} · Expected cash {1}
 Shift {0} · opened {1} · expected cash {2},Shift {0} · opened {1} · expected cash {2}
@@ -1933,10 +1935,12 @@ Viewed a collection,Viewed a collection
 Viewed a document,Viewed a document
 Viewed a stock count,Viewed a stock count
 Viewed a task board,Viewed a task board
+Viewed cashier records,Viewed cashier records
 Viewing a collection,Viewing a collection
 Viewing a document,Viewing a document
 Viewing a stock count,Viewing a stock count
 Viewing a task board,Viewing a task board
+Viewing cashier records,Viewing cashier records
 Visibility,Visibility
 Void Reason,Void Reason
 Void all current observations for this product and recount it? Previous records remain in the history.,Void all current observations for this product and recount it? Previous records remain in the history.
@@ -2631,6 +2635,7 @@ express.state.written,Written
 express.summary.extra,Late receipts
 express.void,Cancel in Express
 goods,goods
+guide.business.cashier,Cashier
 guide.business.company,Company Details
 guide.business.company_add,Add Company
 guide.business.customer,Customers
@@ -2656,8 +2661,10 @@ guide.consent.stock_entries.void,Void the document?
 guide.consent.stocktake.close,Close the stock count?
 guide.consent.stocktake.delete,Delete the stock count?
 guide.consent.supplier.inactive,Disable the supplier?
+guide.fact.cashier.receipts,{0} receipts
 guide.fact.company.none,No company selected
 guide.fact.work.nothing,Nothing to change
+guide.open.cashier,Choose an action.
 guide.open.company,Choose an action.
 guide.open.company_add,Choose the companies to add.
 guide.open.customer,Choose an action.
@@ -2667,6 +2674,8 @@ guide.open.stock_card,Choose the report and dates.
 guide.open.stocktake,Choose an action.
 guide.open.supplier,Choose an action.
 guide.open.work,Choose an action.
+guide.option.cashier.current,Current shift
+guide.option.cashier.summary,Shift summary
 guide.option.company.note_add,Add note
 guide.option.company.note_delete,Delete note
 guide.option.company.note_edit,Edit note
@@ -2679,6 +2688,14 @@ guide.refused.stock_files_limit,Too many items
 guide.refused.stock_units_mismatch,The number of units does not match the quantity
 guide.review.department,Department
 guide.review.salesman,Salesman
+guide.step.cashier.action,Action
+guide.step.cashier.date_from,From Date
+guide.step.cashier.date_to,To Date
+guide.step.cashier.q,Search
+guide.step.cashier.sale_type,Document Type
+guide.step.cashier.search,Search
+guide.step.cashier.shift,Shift No
+guide.step.cashier.status,Status
 guide.step.collection.book,Account Set
 guide.step.collection.company,Company
 guide.step.collection.customer,Customer
@@ -3558,6 +3575,7 @@ void,void
 {0} more items,{0} more items
 {0} moved {1} to {2},{0} moved {1} to {2}
 {0} of {1} units,{0} of {1} units
+{0} receipts,{0} receipts
 {0} rows were not imported,{0} rows were not imported
 {0} selected · total {1},{0} selected · total {1}
 "{0} · Warehouse {1}: need {2}, have {3}","{0} · Warehouse {1}: need {2}, have {3}"

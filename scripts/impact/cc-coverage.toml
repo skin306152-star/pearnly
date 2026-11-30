@@ -536,3 +536,17 @@ erp_operator = ["out:只做直写"]
 cell = "erp_direct"
 basis = "ERP 声明 customer（form 源：新建 / 编辑 → 类型、税号 → 名称与其余各格，照客户页弹窗字段；公司类型新建填了税号推荐税务局登记；编辑推荐现值、只交答了的字段；改成停用走允许卡；转调客户页同一组 create_customer / update_customer，本对话公司下按主档公司口径；评估 docs/work/2026-11-30-cc-erp-parity-docs.md P1）；结果步骤 = 共用 guide.form_result；离线单测 test_erp_party_guide"
 page_flows = ["erp.cc.guide.customer"]
+
+[[row]]
+id = "cashier"
+name = "收银查询：当前班次、班次汇总、班次记录导出、收银记录（只读）"
+guide = "cashier"
+cowork_direct = ["out:Cowork 没有收银台（收银日汇总是另一项 pos_day）"]
+cowork_operator = ["out:Cowork 没有收银台"]
+erp_direct = ["done"]
+erp_operator = ["out:只做直写"]
+
+[[row.link]]
+cell = "erp_direct"
+basis = "ERP 声明 cashier（form 源，只读：当前班次 / 班次汇总回汇总事实，班次记录按日期筛出的班交交班记录页同一个 output.workbook 放进对话，收银记录用收银记录页同一组筛选计笔数；全部转调收银三页同一组 shifts / sales / output 服务函数，在本对话公司下执行；菜单同侧栏收银三页的判据；退款、作废、开关班、柜台收款不进 CC，主会话 11-30 ②；评估 docs/work/2026-11-30-cc-erp-parity-docs.md P4）；只读打字工具 erp_cashier；离线单测 test_erp_cashier_guide"
+page_flows = ["erp.cc.guide.cashier"]

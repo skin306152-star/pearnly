@@ -553,10 +553,11 @@ desktop_version: 1.12.21
 | 25 | 付款、退货 / 贷项；作废 / 改已进账本的单；ERP 定时 / 文件夹；代录做库存与 POS | —（11-12、11-14 定先不做） | —（11-12、11-14 定先不做） | —（11-12、11-14 定先不做） | —（11-12、11-14 定先不做） |
 | 26 | 供应商：新建、编辑、停用启用（ERP 主档） | —（Cowork 不养主档（账本主档只读回读）） | —（Cowork 不养主档（账本主档只读回读）） | ✅ | —（只做直写） |
 | 27 | 客户：新建、编辑、停用启用（ERP 主档） | —（Cowork 不养主档（账本主档只读回读）） | —（Cowork 不养主档（账本主档只读回读）） | ✅ | —（只做直写） |
+| 28 | 收银查询：当前班次、班次汇总、班次记录导出、收银记录（只读） | —（Cowork 没有收银台（收银日汇总是另一项 pos_day）） | —（Cowork 没有收银台） | ✅ | —（只做直写） |
 
-范围内共 **97 格**：✅ 41、◐ 11、○ 7、✗ 4、等 MR.ERP 5、等云端 28、等公司接入 1。
+范围内共 **98 格**：✅ 42、◐ 11、○ 7、✗ 4、等 MR.ERP 5、等云端 28、等公司接入 1。
 
-按证据：**真机通过 5** · **真模型通过 1** · **只有服务端 46** · **没做 11**；另 等 MR.ERP 5 · 等云端 28 · 等公司接入 1 · 范围外 67。
+按证据：**真机通过 5** · **真模型通过 1** · **只有服务端 47** · **没做 11**；另 等 MR.ERP 5 · 等云端 28 · 等公司接入 1 · 范围外 70。
 
 ### 按格依据
 
@@ -659,4 +660,5 @@ desktop_version: 1.12.21
 | add_company | ERP 直写 · 云端 | ⇢云 | 等云端 | pearnly_erp_portal 声明了 company_add（chat）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口在正式部署不显示（cloud_entry）） |
 | supplier | ERP 直写 | ✅ | 只有服务端 | ERP 声明 supplier（form 源：新建 / 编辑 → 税号、分支机构类型 → 名称与其余各格，照供应商页弹窗字段；新建填了税号推荐税务局登记（网页「查询」同一个 masters.rd.lookup）；编辑推荐现值、只交答了的字段；改成停用走允许卡；转调供应商页同一组 create_supplier / update_supplier，本对话公司下按主档公司口径；评估 docs/work/2026-11-30-cc-erp-parity-docs.md P1）；结果步骤 = 共用 guide.form_result；离线单测 test_erp_party_guide；页面流程 `erp.cc.guide.supplier` |
 | customer | ERP 直写 | ✅ | 只有服务端 | ERP 声明 customer（form 源：新建 / 编辑 → 类型、税号 → 名称与其余各格，照客户页弹窗字段；公司类型新建填了税号推荐税务局登记；编辑推荐现值、只交答了的字段；改成停用走允许卡；转调客户页同一组 create_customer / update_customer，本对话公司下按主档公司口径；评估 docs/work/2026-11-30-cc-erp-parity-docs.md P1）；结果步骤 = 共用 guide.form_result；离线单测 test_erp_party_guide；页面流程 `erp.cc.guide.customer` |
+| cashier | ERP 直写 | ✅ | 只有服务端 | ERP 声明 cashier（form 源，只读：当前班次 / 班次汇总回汇总事实，班次记录按日期筛出的班交交班记录页同一个 output.workbook 放进对话，收银记录用收银记录页同一组筛选计笔数；全部转调收银三页同一组 shifts / sales / output 服务函数，在本对话公司下执行；菜单同侧栏收银三页的判据；退款、作废、开关班、柜台收款不进 CC，主会话 11-30 ②；评估 docs/work/2026-11-30-cc-erp-parity-docs.md P4）；只读打字工具 erp_cashier；离线单测 test_erp_cashier_guide；页面流程 `erp.cc.guide.cashier` |
 <!-- cc-coverage:end -->

@@ -464,6 +464,7 @@ Credit notes need a person to post them in MR.ERP,ใบลดหนี้ต้
 Credit sales,ขายเชื่อ
 Currency,สกุลเงิน
 Current,ปัจจุบัน
+Current shift,กะปัจจุบัน
 Custom,กำหนดเอง
 Custom fields,ช่องที่กำหนดเอง
 Custom fields saved,บันทึกช่องที่กำหนดเองแล้ว
@@ -1472,6 +1473,7 @@ Shift No,เลขที่กะ
 Shift Records,ประวัติกะ
 Shift closed · Cash difference {0},ปิดกะแล้ว · ผลต่างเงินสด {0}
 Shift not found,ไม่พบกะนี้
+Shift summary,สรุปกะ
 Shift {0} opened,เปิดกะแล้ว · กะ {0}
 Shift {0} · Expected cash {1},กะ {0} · เงินสดที่ควรมี {1}
 Shift {0} · opened {1} · expected cash {2},กะ {0} · เปิด {1} · เงินสดที่ควรมี {2}
@@ -1933,10 +1935,12 @@ Viewed a collection,ดูรายการรับชำระแล้ว
 Viewed a document,ดูเอกสารแล้ว
 Viewed a stock count,ดูผลการตรวจนับสต็อกแล้ว
 Viewed a task board,ดูบอร์ดแล้ว
+Viewed cashier records,ดูบันทึกการรับเงินแล้ว
 Viewing a collection,กำลังดูรายการรับชำระ
 Viewing a document,กำลังดูเอกสาร
 Viewing a stock count,กำลังดูผลการตรวจนับสต็อก
 Viewing a task board,กำลังดูบอร์ด
+Viewing cashier records,กำลังดูบันทึกการรับเงิน
 Visibility,การมองเห็น
 Void Reason,เหตุผลในการยกเลิก
 Void all current observations for this product and recount it? Previous records remain in the history.,ต้องการยกเลิกรายการตรวจนับปัจจุบันของสินค้านี้ในงานนี้และตรวจนับใหม่ใช่หรือไม่ รายการเดิมจะยังคงอยู่ในประวัติ
@@ -2631,6 +2635,7 @@ express.state.written,บันทึกแล้ว
 express.summary.extra,ใบเพิ่มเติม
 express.void,ยกเลิกใน Express
 goods,สินค้า
+guide.business.cashier,แคชเชียร์
 guide.business.company,ข้อมูลบริษัท
 guide.business.company_add,เพิ่มบริษัท
 guide.business.customer,ลูกค้า
@@ -2656,8 +2661,10 @@ guide.consent.stock_entries.void,ยกเลิกเอกสารหรื�
 guide.consent.stocktake.close,ปิดการตรวจนับหรือไม่
 guide.consent.stocktake.delete,ลบการตรวจนับหรือไม่
 guide.consent.supplier.inactive,ปิดใช้งานผู้จำหน่ายหรือไม่
+guide.fact.cashier.receipts,{0} ใบเสร็จ
 guide.fact.company.none,ยังไม่ได้เลือกบริษัท
 guide.fact.work.nothing,ไม่มีรายการที่จะแก้ไข
+guide.open.cashier,เลือกการดำเนินการ
 guide.open.company,เลือกการดำเนินการ
 guide.open.company_add,เลือกบริษัทที่จะเพิ่ม
 guide.open.customer,เลือกการดำเนินการ
@@ -2667,6 +2674,8 @@ guide.open.stock_card,เลือกรายงานและวันที�
 guide.open.stocktake,เลือกการดำเนินการ
 guide.open.supplier,เลือกการดำเนินการ
 guide.open.work,เลือกการดำเนินการ
+guide.option.cashier.current,กะปัจจุบัน
+guide.option.cashier.summary,สรุปกะ
 guide.option.company.note_add,เพิ่มบันทึก
 guide.option.company.note_delete,ลบบันทึก
 guide.option.company.note_edit,แก้ไขบันทึก
@@ -2679,6 +2688,14 @@ guide.refused.stock_files_limit,รายการมากเกินไป
 guide.refused.stock_units_mismatch,จำนวนรายชิ้นไม่ตรงกับจำนวน
 guide.review.department,แผนก
 guide.review.salesman,พนักงานขาย
+guide.step.cashier.action,การดำเนินการ
+guide.step.cashier.date_from,ตั้งแต่วันที่
+guide.step.cashier.date_to,ถึงวันที่
+guide.step.cashier.q,ค้นหา
+guide.step.cashier.sale_type,ประเภทเอกสาร
+guide.step.cashier.search,ค้นหา
+guide.step.cashier.shift,เลขที่กะ
+guide.step.cashier.status,สถานะ
 guide.step.collection.book,ชุดบัญชี
 guide.step.collection.company,บริษัท
 guide.step.collection.customer,ลูกค้า
@@ -3558,6 +3575,7 @@ void,ยกเลิกแล้ว
 {0} more items,และอีก {0} รายการ
 {0} moved {1} to {2},"{0} ย้ายการ์ด ""{1}"" ไปที่ {2}"
 {0} of {1} units,{0} / {1} รายการ
+{0} receipts,{0} ใบเสร็จ
 {0} rows were not imported,นำเข้าไม่ได้ {0} แถว
 {0} selected · total {1},เลือก {0} ใบ · รวม {1}
 "{0} · Warehouse {1}: need {2}, have {3}",{0} · คลัง {1}: ต้องการ {2} มี {3}
