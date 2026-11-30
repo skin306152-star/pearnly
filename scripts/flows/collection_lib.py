@@ -29,8 +29,9 @@ RECEIPT_TYPES = [
 PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 
 
-def seed(lab, manifest, tag) -> dict:
-    """收款员、收款类型、客户与两张发票。回 ``{company, book, customer, invoices, facts_before}``。"""
+def seed(lab, manifest, tag, offset=False) -> dict:
+    """收款员、收款类型、客户与两张发票；``offset`` 再加一张这位客户的减项单（RECTYP 5，未收 300，``offsets`` 回 ``[单号]``）。
+    回 ``{company, book, customer, invoices, offsets, facts_before}``。"""
     co = company(manifest)
     return lab.python(manifest["site"], f"""
 from pearnly_erp_portal.collection import service, snapshot
@@ -63,9 +64,12 @@ invoices = [{{"docnum": "IVA{tag}".upper(), "rectyp": "3", "docdat": "2026-10-01
               "net": "1000.00", "received": "0.00", "remaining": "1000.00"}},
             {{"docnum": "IVB{tag}".upper(), "rectyp": "3", "docdat": "2026-10-05", "customer": code, "salesman": "", "department": "",
               "net": "800.00", "received": "300.00", "remaining": "500.00"}}]
-snapshot.replace(co, book["key"], invoices, frappe.utils.now_datetime().isoformat(), customer=code)
+offsets = [{{"docnum": "SRA{tag}".upper(), "rectyp": "5", "docdat": "2026-09-20", "customer": code, "salesman": "", "department": "",
+             "net": "300.00", "received": "0.00", "remaining": "300.00"}}] if {bool(offset)!r} else []
+snapshot.replace(co, book["key"], invoices + offsets, frappe.utils.now_datetime().isoformat(), customer=code)
 frappe.db.commit()
 print(json.dumps({{"company": co, "book": book["key"], "customer": code, "invoices": [row["docnum"] for row in invoices],
+                  "offsets": [row["docnum"] for row in offsets],
                   "department": data["receipt_run"].get("department") or "",
                   "facts_before": before}}, default=str, ensure_ascii=False))
 """)

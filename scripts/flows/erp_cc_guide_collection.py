@@ -20,13 +20,15 @@ USER = "admin@erp.regression"
 CARD = "qa('[data-slot=\"cc-guide-run\"]').pop()"
 
 
-def prepare(lab, manifest):
+def prepare(lab, manifest, offset=False):
+    """``offset``（erp.cc.guide.collection.offset）：客户另有一张减项单，发票那题勾第一张收 600 + 减项单（默认 300，金额框显示 -300.00），
+    应分 = 600 − 300 = 300，现金 300。"""
     site = manifest["site"]
     set_language(lab, site, USER, "zh")
     tag = "gc" + uuid.uuid4().hex[:6]
-    seeded = seed(lab, manifest, tag)
+    seeded = seed(lab, manifest, tag, offset=offset)
     title = lab.python(site, f"print(json.dumps({{'t': frappe.db.get_value('ERP Company', {seeded['company']!r}, 'company_name')}}))")["t"]
-    return {**seeded, "tag": tag, "title": title, "cases": []}
+    return {**seeded, "tag": tag, "title": title, "cases": [], "pay": "300" if seeded.get("offsets") else "600"}
 
 
 # 页面小工具：给受控输入框填值（同人打字：原生 setter + input 事件）、读此刻的卡
@@ -46,6 +48,8 @@ def steps(params, camera_code=None):
 def _steps(params):
     code = json.dumps(params["customer"])
     first = json.dumps(params["invoices"][0])
+    offsets = json.dumps(params.get("offsets") or [])
+    pay = json.dumps(params.get("pay") or "600")
     # 一轮：照此刻卡上的题逐个答（客户按码搜、发票勾第一张收 600、方式现金 600、其余点第一个），点「提交」，等卡换版本
     answer = (HELP + "const q=(k)=>card()?.querySelector(`[data-slot=\"cc-guide-question\"][data-key=\"${k}\"]`); "
               "const radio=async(k,want)=>{const box=q(k); const items=[...box.querySelectorAll('[data-slot=\"cc-guide-option\"]')]; "
@@ -56,15 +60,20 @@ def _steps(params):
               f" else if(k==='invoices'){{ await until(()=>q(k).querySelectorAll('[role=\"checkbox\"]').length, 40); "
               f"  const rows=[...q(k).querySelectorAll('[data-slot=\"item\"]')]; const row=rows.find(r=>r.innerText.includes({first}))||rows[0]; "
               "  row?.querySelector('[role=\"checkbox\"]')?.click(); await sleep(300); const inp=row?.querySelector('input.cc-guide-amount'); if(inp) setVal(inp,'600'); "
+              f"  for(const off of {offsets}){{ const o=rows.find(r=>r.innerText.includes(off)); o?.querySelector('[role=\"checkbox\"]')?.click(); await sleep(300); "
+              "    window.__offsetBox={note: o?.innerText||'', shown: o?.querySelector('input.cc-guide-amount')?.value||'', "
+              "      placeholder: o?.querySelector('input.cc-guide-amount')?.placeholder||''}; } "
+              "  window.__invoiceTotal=q(k).querySelector('[data-slot=\"cc-guide-total\"]')?.innerText||''; "
               "  await sleep(200); done.push([k, !!row]); }"
               " else if(k==='methods'){ await until(()=>q(k).querySelectorAll('input.cc-guide-amount').length, 40); "
-              "  const inp=q(k).querySelector('input.cc-guide-amount'); setVal(inp,'600'); await sleep(200); done.push([k, true]); }"
+              f"  const inp=q(k).querySelector('input.cc-guide-amount'); setVal(inp,{pay}); await sleep(200); done.push([k, true]); }}"
               " else if(k==='day'){ const inp=q(k).querySelector('input'); if(!inp.value) setVal(inp, new Date().toISOString().slice(0,10)); done.push([k,true]); }"
               " else { done.push([k, await radio(k)]); } } "
               "const before=card()?.innerText||''; const submit=[...card().querySelectorAll('button')].find(b=>b.innerText.split('\\n')[0].trim()==='提交'); "
               "const enabled=!!submit&&!submit.disabled; submit?.click(); "
               "await until(()=>card()&&card().innerText!==before, 60); await sleep(800); "
-              "return {done, enabled, status: card()?.dataset.status||'', next: keys()};")
+              "return {done, enabled, status: card()?.dataset.status||'', next: keys(), offset: window.__offsetBox||null, "
+              "invoice_total: window.__invoiceTotal||''};")
     return [
         # 同真实用户：新对话先在输入框下面选公司（月份、账套随之定好），再说话；没选公司的对话引导卡会先问公司
         {"name": "选公司", "js": JS + f"const want={json.dumps(params['title'])}; "
@@ -99,6 +108,21 @@ def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
     menu, review, wrote = (by.get(k) or {} for k in ("点收款", "复核", "写入"))
     asked = [k for name in ("答第一轮", "答第二轮", "答第三轮") for k, _ok in ((by.get(name) or {}).get("done") or [])]
+    pay = "300.00" if params.get("offsets") else "600.00"
+    offset_cases = []
+    if params.get("offsets"):
+        box = next(((by.get(name) or {}).get("offset") for name in ("答第一轮", "答第二轮", "答第三轮") if (by.get(name) or {}).get("offset")), {}) or {}
+        total = next(((by.get(name) or {}).get("invoice_total") for name in ("答第一轮", "答第二轮", "答第三轮")
+                      if (by.get(name) or {}).get("offset")), "")
+        sr = params["offsets"][0]
+        offset_cases = [
+            {"case": "发票那题列出减项单（带类型），勾上后金额框显示负数 -300.00（同确认卡，用户 11-30），占位也是负数；合计 = 600 − 300 = 300.00",
+             "seen": {**box, "total": total},
+             "ok": sr in (box.get("note") or "") and "贷项通知单" in (box.get("note") or "") and box.get("shown") == "-300.00"
+             and (box.get("placeholder") or "").startswith("-") and "300.00" in (total or "")},
+            {"case": "复核卡：减项单一行带负号 -300", "seen": review,
+             "ok": sr in review.get("text", "") and "-300" in review.get("text", "")},
+        ]
     return [
         {"case": "业务菜单有「收款」，点了对话里出引导卡（不是模型出的），公司 / 日期 / 账套进「已定」", "seen": menu,
          "ok": "收款" in (menu.get("labels") or []) and (menu.get("picked") or {}).get("via") in ("row", "more")
@@ -106,9 +130,10 @@ def judge(params, results, camera_code=None):
          and "customer" in (menu.get("keys") or []) and len(menu.get("decided") or []) >= 1},
         {"case": "卡上依次问了客户、发票、收款方式", "seen": asked,
          "ok": all(k in asked for k in ("customer", "invoices", "methods"))},
-        {"case": "复核卡：客户码、第一张发票、合计 600.00", "seen": review,
+        {"case": f"复核卡：客户码、第一张发票、合计 {pay}", "seen": review,
          "ok": review.get("status") == "reviewing" and params["customer"] in review.get("text", "")
-         and params["invoices"][0] in review.get("text", "") and "600.00" in review.get("total", "")},
+         and params["invoices"][0] in review.get("text", "") and pay in review.get("total", "")},
+        *offset_cases,
         {"case": "点「写入」：结果一行（排队，等 CC 桌面版）", "seen": wrote,
          "ok": bool(wrote.get("clicked")) and wrote.get("result") in ("queued", "entered")},
         {"case": "删掉这段会话", "seen": by.get("删除会话"), "ok": bool((by.get("删除会话") or {}).get("ids"))},
@@ -123,8 +148,9 @@ print(json.dumps({{"rows": rows}}, default=str))
 """)
     rows = out.get("rows") or []
     top = rows[0] if rows else {}
-    return [{"case": "库里：一笔来源 cc、待写入、现金 600、同意是页面上这一下（guide:<运行>:<版本>）", "seen": out,
-             "ok": top.get("status") in ("queued", "writing", "written") and str(top.get("cash")).startswith("600")
+    pay = "300" if params.get("offsets") else "600"
+    return [{"case": f"库里：一笔来源 cc、待写入、现金 {pay}、同意是页面上这一下（guide:<运行>:<版本>）", "seen": out,
+             "ok": top.get("status") in ("queued", "writing", "written") and str(top.get("cash")).startswith(pay)
              and str(top.get("consent_ref") or "").startswith("guide:")}]
 
 

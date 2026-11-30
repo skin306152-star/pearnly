@@ -2339,6 +2339,23 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.cc.guide.collection.offset"
+title = "ERP 版 CC 收款引导卡带减项单：减项单金额框显示负数 -300.00（同确认卡）、合计 = 发票 − 减项、复核带负号、写入现金 300（用户 11-30）"
+module = "scripts/flows/erp_cc_guide_collection_offset.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "frontend/assistant/src/components/tool-uis/guide-inputs.tsx",
+  "frontend/assistant/src/lib/guide-inputs.ts",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/guide.py",
+  "scripts/flows/erp_cc_guide_collection.py",
+  "scripts/flows/collection_lib.py",
+]
+
+[[flow]]
 id = "erp.cc.typed-collection"
 title = "ERP 版 CC 打字说要收款：只打开收款卡，客户搜索框预填说到的客户码，卡上什么都不替用户答，库里不建草稿（用户 11-16）"
 module = "scripts/flows/erp_cc_typed_collection.py"
