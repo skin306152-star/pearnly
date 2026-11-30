@@ -7,6 +7,7 @@
 「单据」（总表第 14 行单据维护，主会话 11-24）：同一组函数，先选操作（处理 / 导出 / 删除）与方向（采购 / 销售），清单是对话选择器选的
 公司与月份里这个方向的全部单据（列表同一个查询，服务端搜索翻页）；导出是这个月这个方向的整张列表；删除走允许卡、只删草稿（同网页）。
 直写与代录都开（代录对话里清单本来就是对话月份）。ERP 改票面进 CC 是第二批。
+作废、打印（评估 2026-11-30-cc-erp-parity-docs P2，主会话 11-30）：作废只列还没写进账本的已提交单、要填作废原因、走允许卡；打印放 PDF 进对话。
 """
 
 
@@ -36,16 +37,20 @@ GUIDES = [
      "modes": ["chat", "operator"], "ledgers": ["express_local", "express_cloud", "mrerp"],
      "allowed": "pearnly_erp_portal.express.cc_guide_pending.allowed",
      "opening_key": "guide.open.documents", "source": "form", "writes": True,
-     "consent": {"key": "action", "value": "delete"},
+     "consent": {"key": "action", "in": ["delete", "void"]},
      "steps": [
          {"key": "action", "input": "choice", "rule": "always",
           "options": "pearnly_erp_portal.express.guide_pending.action_options"},
          {"key": "direction", "input": "choice", "rule": "always", "after": ["action"],
           "options": "pearnly_erp_portal.express.guide_pending.direction_options"},
          {"key": "item", "input": "choice", "rule": "always", "search": True, "after": ["direction"],
-          "when": {"key": "action", "in": ["handle"]}, "options": "pearnly_erp_portal.express.guide_pending.document_options"},
+          "when": {"key": "action", "in": ["handle", "void", "print"]},
+          "options": "pearnly_erp_portal.express.guide_pending.document_options"},
          {"key": "items", "input": "multi", "rule": "always", "search": True, "after": ["direction"],
           "when": {"key": "action", "in": ["delete"]}, "options": "pearnly_erp_portal.express.guide_pending.document_options"},
+         {"key": "reason", "input": "text", "rule": "always", "after": ["item"], "when": {"key": "action", "value": "void"}},
+         {"key": "kind", "input": "choice", "rule": "always", "after": ["item"], "when": {"key": "action", "value": "print"},
+          "options": "pearnly_erp_portal.express.guide_pending.kind_options"},
      ],
      "draft": "pearnly_erp_portal.express.guide_pending.draft", "review": "pearnly_erp_portal.express.guide_pending.review",
      "confirm": "pearnly_erp_portal.express.guide_pending.confirm", "result": "pearnly_erp_portal.express.guide_pending.result",

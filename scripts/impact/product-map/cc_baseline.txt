@@ -39,15 +39,9 @@ erp.desk.pearnly-products.action.product.action.import
 erp.desk.pearnly-products.action.product.action.new
 erp.desk.pearnly-products.action.product.action.submit
 erp.desk.pearnly-purchase.action.Amend
-erp.desk.pearnly-purchase.action.Cancel
 erp.desk.pearnly-purchase.action.New
-erp.desk.pearnly-purchase.action.Print
 erp.desk.pearnly-purchase.action.Submit
-erp.desk.pearnly-purchase.action.substitute_receipt
-erp.desk.pearnly-purchase.action.wht_cert
-erp.desk.pearnly-sales.action.Cancel
 erp.desk.pearnly-sales.action.New
-erp.desk.pearnly-sales.action.Print
 erp.desk.pearnly-sales.action.Submit
 erp.desk.pearnly-stock-count.action.Print
 erp.desk.pearnly-stock-count.action.stock.action.export

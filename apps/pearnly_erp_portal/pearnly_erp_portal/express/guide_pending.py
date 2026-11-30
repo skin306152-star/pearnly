@@ -77,8 +77,20 @@ def _pending_confirm(ctx, values, draft, consent) -> dict:
 # 操作：处理（交采购 / 销售引导，从判定卡接着走）、导出（网页导出同一个工作簿函数，这家公司这个月这个方向整张列表，文件放进对话）、
 # 删除（允许卡；网页同一个删草稿函数，已提交的跳过、结果卡说跳过几张与原因）。ERP 改票面进 CC 是第二批（主会话 11-24），本批没有。
 
-HANDLE, EXPORT, DELETE = "handle", "export", "delete"
-ACTIONS = ((HANDLE, "guide.option.pending.handle"), (EXPORT, "trade.export.action"), (DELETE, "Delete"))
+HANDLE, EXPORT, DELETE, VOID, PRINT = "handle", "export", "delete", "void", "print"
+ACTIONS = ((HANDLE, "guide.option.pending.handle"), (EXPORT, "trade.export.action"), (DELETE, "Delete"), (VOID, "trade.void"),
+           (PRINT, "Print"))
+# 作废、打印（评估 docs/work/2026-11-30-cc-erp-parity-docs.md P2；主会话 11-30 定：CC 里作废只给还没写进账本的单）。
+# 作废：只列已提交、账本状态是空（没接账本）或「录入中」的单（`express.contracts.ledger_word`，同列表「Express 状态」那一格）：
+# ERP 作废时排队中的写账件一并撤掉（网页同一个 `entry.cancel` → `express.push.void`），业务闭环；已写进 / 失败 / 结果不明的不列，
+# 要作废去单据页。确定时按同一判据再核一次。打印：已提交或已作废的单，网页同一个打印格式（框架原生 `frappe.get_print`，权限走
+# 同一个 `printing.context.before_print`），采购的代收据 / 预扣税凭证走网页同一个 `purchasing.output.voucher`；文件放进对话。
+SUBMITTED, VOIDED = "submitted", "void"
+PRINT_FORMATS = {"receipt": ("Purchase Document", "Pearnly Purchase Goods Receipt"),
+                 "document": ("ERP Sales Document", "Pearnly Sales Document")}
+PRINT_WORDS = {"receipt": "Print", "document": "Print", "substitute_receipt": "Substitute Receipt",
+               "wht_cert": "Withholding Tax Certificate"}
+PDF = "application/pdf"
 PURCHASE, SALES = "purchase", "sales"
 DIRECTIONS = ((PURCHASE, "guide.option.direction.purchase"), (SALES, "guide.option.direction.sales"))
 PAGE_MAX = 50
@@ -185,11 +197,26 @@ def document_options(ctx, txt="", start=0, page_length=20, codes=None):
     with _acting(ctx):
         if codes is not None:
             wanted = [str(code) for code in codes][:LIMIT]
-            by = {item["code"]: item for item in (_row(direction, row) for row in _named(records, ctx, direction, wanted))}
+            by = {item["code"]: item for item in (_row(direction, row) for row in _named(records, ctx, direction, wanted)
+                                                   if _fits(_answer(ctx, "action"), row))}
             return {"options": [by[code] for code in wanted if code in by], "more": False}
         start, size = max(0, int(start or 0)), max(1, min(int(page_length or 20), PAGE_MAX))
         rows = records.rows(_params(ctx, direction, str(txt or "").strip()), start=start, limit=size + 1)
-    return {"options": [_row(direction, row) for row in rows[:size]], "more": len(rows) > size}
+    # 作废 / 打印只列这一操作办得了的单（列表查询本身不按状态筛：销售列表没有状态筛选，同网页）；翻页按列表原样
+    return {"options": [_row(direction, row) for row in rows[:size] if _fits(_answer(ctx, "action"), row)], "more": len(rows) > size}
+
+
+def _fits(action, row) -> bool:
+    """这张单能不能做这个操作：作废 = 已提交、没接账本或账本状态还是「录入中」；打印 = 已提交或已作废；其余操作都列。"""
+    from pearnly_erp_portal.express import contracts
+
+    status = str(row.get("status") or "")
+    if action == VOID:
+        return status == SUBMITTED and not row.get("ledger_docnum") and \
+            contracts.ledger_word(row.get("ledger_state"), row.get("ledger_reason")) in ("", contracts.ENTERING)
+    if action == PRINT:
+        return status in (SUBMITTED, VOIDED)
+    return True
 
 
 def _documents(ctx) -> bool:
@@ -205,7 +232,7 @@ def draft(ctx, values) -> dict:
 
 def _chosen(ctx) -> list:
     action = _answer(ctx, "action")
-    if action == HANDLE:
+    if action in (HANDLE, VOID, PRINT):
         return [_answer(ctx, "item")]
     return list(_answer(ctx, "items", [])) if action == DELETE else []
 
@@ -219,16 +246,21 @@ def review(ctx, draft) -> dict:
     rows = {row["code"]: row for row in document_options(ctx, codes=chosen)["options"]} if chosen else {}
     tables = []
     if action != EXPORT:
-        key = "item" if action == HANDLE else "items"
+        key = "items" if action == DELETE else "item"
         tables.append({"key": key, "label_key": "guide.step.pending.items", "step": key,
                        "rows": [{"code": code, "name": rows[code]["name"], "note": rows[code].get("note") or "", "amount": ""}
                                 for code in chosen if code in rows]})
-    return {"version": draft, "ready": True, "problem": "", "problem_text": "",
-            "lines": [{"key": "action", "label_key": "guide.step.pending.action", "value": _(dict(ACTIONS).get(action, "")),
-                       "step": "action"},
-                      {"key": "direction", "label_key": "guide.q.direction", "value": _(dict(DIRECTIONS).get(direction, "")),
-                       "step": "direction"}],
-            "tables": tables, "total": ""}
+    lines = [{"key": "action", "label_key": "guide.step.pending.action", "value": _(dict(ACTIONS).get(action, "")),
+              "step": "action"},
+             {"key": "direction", "label_key": "guide.q.direction", "value": _(dict(DIRECTIONS).get(direction, "")),
+              "step": "direction"}]
+    if action == VOID:
+        lines.append({"key": "reason", "label_key": "trade.voidReason", "value": " ".join(str(_answer(ctx, "reason")).split()),
+                      "step": "reason"})
+    if action == PRINT:
+        lines.append({"key": "kind", "label_key": "guide.step.documents.kind", "value": _(PRINT_WORDS.get(_answer(ctx, "kind"), "")),
+                      "step": "kind"})
+    return {"version": draft, "ready": True, "problem": "", "problem_text": "", "lines": lines, "tables": tables, "total": ""}
 
 
 def _export(ctx, direction) -> dict:
@@ -275,6 +307,78 @@ def _delete(ctx, direction, codes) -> dict:
     return {"status": "entered", "deleted": int(done.get("deleted") or 0), "skipped": locked + missing, "skip_reason_text": why}
 
 
+def _one(ctx, direction, code) -> dict | None:
+    """选的那一张（列表同一份条件按名查回，且这一操作办得了）；不在了回 None。"""
+    rows = _named(_records(direction), ctx, direction, [code])
+    row = rows[0] if rows else None
+    return row if row and _fits(_answer(ctx, "action"), row) else None
+
+
+def _void(ctx, direction, code, reason) -> dict:
+    """网页同一个作废（`purchasing.entry.cancel` / `sales.entry.cancel`：锁单、库存回冲、排队中的写账件撤掉）。确定前按同一判据再核：
+    这期间写进了账本 / 不再是已提交的，退回选单那一步。"""
+    if direction == SALES:
+        from pearnly_erp_portal.sales import entry
+    else:
+        from pearnly_erp_portal.purchasing import entry
+    with _acting(ctx):
+        row = _one(ctx, direction, code)
+        if not row:
+            return {"returned": {"item": {"reason": "not offered"}}}
+        try:
+            entry.cancel(row["name"], " ".join(reason.split()))
+        except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
+            frappe.db.rollback()
+            frappe.clear_messages()
+            return {"returned": {"item": {"reason": "pending_refused", "text": _(str(error))[:300]}}}
+    return {"status": "entered", "voided": 1, "label": _row(direction, row)["name"]}
+
+
+def kind_options(ctx, txt="", start=0, page_length=20, codes=None):
+    """打什么：销售 = 销售单（网页「打印」）；采购 = 收货单（入过库的才有，同网页菜单）、代收据、预扣税凭证（已提交的；预扣税有金额才有）。"""
+    direction, code = _answer(ctx, "direction"), _answer(ctx, "item")
+    kinds = []
+    if direction in dict(DIRECTIONS) and code:
+        with _acting(ctx):
+            row = _one(ctx, direction, code)
+        if row and direction == SALES:
+            kinds = ["document"]
+        elif row:
+            submitted = str(row.get("status") or "") == SUBMITTED
+            kinds = [kind for kind, ok in (("receipt", bool(row.get("stock_posted_at"))), ("substitute_receipt", submitted),
+                                           ("wht_cert", submitted and float(row.get("wht_amount") or 0) > 0)) if ok]
+    rows = [{"code": kind, "name": _(PRINT_WORDS[kind])} for kind in kinds]
+    return _only(rows, codes) if codes is not None else {"options": rows, "more": False}
+
+
+def _print(ctx, direction, code, kind) -> dict:
+    """打出来放进对话：打印格式走框架原生 `frappe.get_print`（网页打印同一个格式与权限钩子），凭证走网页同一个 `output.voucher`
+    （同网页：凭证挂到单据上，之后再点拿同一份）。"""
+    from pearnly_core.assistant import files as chat_files
+
+    with _acting(ctx), _conversation(ctx):
+        row = _one(ctx, direction, code)
+        if not row or kind not in [item["code"] for item in kind_options(ctx)["options"]]:
+            return {"returned": {"kind": {"reason": "not offered"}}}
+        number = str(row.get("doc_no") or row.get("system_no") or row["name"]).replace("/", "-")
+        filename = f"{number}-{kind}.pdf"
+        try:
+            if kind in PRINT_FORMATS:
+                doctype, print_format = PRINT_FORMATS[kind]
+                content = frappe.get_print(doctype, row["name"], print_format, as_pdf=True)
+            else:
+                from pearnly_erp_portal.purchasing import output
+
+                made = output.voucher(row["name"], kind)
+                content = frappe.get_doc("File", made["file"]).get_content()
+            path = chat_files.add_to_conversation(filename, content, PDF)
+        except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
+            frappe.db.rollback()
+            frappe.clear_messages()
+            return {"returned": {"kind": {"reason": "pending_refused", "text": _(str(error))[:300]}}}
+        return {"status": "entered", "label": _row(direction, row)["name"], "files": [{"file": chat_files.resolve(path), "name": filename}]}
+
+
 def confirm(ctx, values, draft, consent) -> dict:
     if not _documents(ctx):
         return _pending_confirm(ctx, values, draft, consent)
@@ -283,6 +387,10 @@ def confirm(ctx, values, draft, consent) -> dict:
         return _export(ctx, direction)
     if action == DELETE:
         return _delete(ctx, direction, [str(code) for code in values["items"]][:LIMIT])
+    if action == VOID:
+        return _void(ctx, direction, str(values["item"]), str(values.get("reason") or ""))
+    if action == PRINT:
+        return _print(ctx, direction, str(values["item"]), str(values.get("kind") or ""))
     document = str(values["item"])
     shown = next(iter(document_options(ctx, codes=[document])["options"]), None)
     if not shown:
@@ -301,6 +409,8 @@ def result(ctx, draft):
         return {**done, "status": "ready", "docnum": str(done.get("label") or "")}
     if done.get("files") is not None:
         return {**done, "status": "ready"}
+    if done.get("voided"):
+        return {**done, "status": "ready", "docnum": str(done.get("label") or ""), "reason_text": _("trade.state.void")}
     if "deleted" in done:
         deleted, skipped = int(done.get("deleted") or 0), int(done.get("skipped") or 0)
         why = str(done.get("skip_reason_text") or "")

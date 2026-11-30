@@ -338,5 +338,110 @@ class Documents(Base):
         self.assertEqual(done["result"]["reason_text"], "Only Draft documents can be deleted")
 
 
+class VoidAndPrint(Base):
+    """作废、打印（评估 2026-11-30-cc-erp-parity-docs P2，主会话 11-30）：作废只列已提交、还没写进账本（没接账本 / 录入中）的单，
+    要原因、走允许卡、转调网页同一个 entry.cancel；打印放 PDF 进对话（打印格式走框架原生，凭证走网页同一个 output.voucher）。"""
+
+    EXTRA = {"purchase": [
+        {"name": "PD-7", "doc_no": "IV7", "supplier_name": "Seller W", "doc_date": "2026-11-05", "grand_total": 70, "status": "submitted",
+         "company": "CO-1", "ledger_state": "written", "ledger_docnum": "RR0007", "stock_posted_at": "2026-11-05", "wht_amount": 0},
+        {"name": "PD-8", "doc_no": "IV8", "supplier_name": "Seller Q", "doc_date": "2026-11-06", "grand_total": 80, "status": "submitted",
+         "company": "CO-1", "ledger_state": "queued", "wht_amount": 3, "stock_posted_at": "2026-11-06"},
+        {"name": "PD-9", "doc_no": "IV9", "supplier_name": "Seller U", "doc_date": "2026-11-07", "grand_total": 90, "status": "submitted",
+         "company": "CO-1", "ledger_state": "held", "ledger_reason": "cc_desktop.result_unknown"},
+        {"name": "PD-10", "doc_no": "IV10", "supplier_name": "Seller V", "doc_date": "2026-11-08", "grand_total": 9, "status": "void",
+         "company": "CO-1"}],
+        "sales": [{"name": "SD-3", "doc_no": "", "system_no": "SI-3", "buyer_name": "Buyer C", "doc_date": "2026-11-09",
+                   "grand_total": 300, "status": "submitted", "company": "CO-1", "source": "manual"}]}
+
+    def setUp(self):
+        super().setUp()
+        for direction, rows in self.EXTRA.items():
+            DOCS[direction].extend(dict(row) for row in rows)
+            self.addCleanup(lambda d=direction, n=len(rows): [DOCS[d].pop() for _ in range(n)])
+        STATE.update(cancelled=[], vouchers=[], printed=[])
+        for direction in ("purchase", "sales"):
+            module = sys.modules[f"pearnly_erp_portal.{'sales' if direction == 'sales' else 'purchasing'}.entry"]
+            module.cancel = (lambda d: lambda name, reason=None: STATE["cancelled"].append((d, ACTING[-1], name, reason))
+                             or {"name": name, "status": "void"})(direction)
+        sys.modules["pearnly_erp_portal.purchasing.output"].voucher = \
+            lambda name, kind: STATE["vouchers"].append((name, kind)) or {"file": "FILE-1", "file_url": "/private/files/x.pdf"}
+        frappe.get_print = lambda doctype, name, print_format, as_pdf=False: STATE["printed"].append(
+            (doctype, name, print_format, as_pdf, ACTING[-1])) or b"%PDF"
+        frappe.get_doc = lambda doctype, name: types.SimpleNamespace(get_content=lambda: b"%PDF-voucher")
+
+    def opened(self, action, direction):
+        name = run.start(SESSION, "documents")["run"]
+        run.answer(name, {"action": action})
+        return name, run.answer(name, {"direction": direction})
+
+    @staticmethod
+    def codes(found, key="item"):
+        return [row["code"] for row in {q["key"]: q for q in found["card"]["questions"]}[key]["options"]]
+
+    def test_void_lists_only_submitted_documents_not_yet_in_a_ledger(self):
+        name, found = self.opened("void", "purchase")
+        # PD-4 没接账本、PD-8 录入中；PD-7 已写进、PD-9 结果不明、PD-1 草稿、PD-10 已作废都不列
+        self.assertEqual(self.codes(found), ["P:PD-4", "P:PD-8"])
+        refused = run.answer(name, {"item": "P:PD-7"})["refused"]
+        self.assertEqual({key: value["code"] for key, value in refused.items()}, {"item": "not offered"})
+
+    def test_void_asks_a_reason_draws_the_allow_card_and_calls_the_web_cancel(self):
+        name, found = self.opened("void", "purchase")
+        found = run.answer(name, {"item": "P:PD-8"})
+        self.assertEqual([q["key"] for q in found["card"]["questions"]], ["reason"])
+        found = run.answer(name, {"reason": "Wrong  supplier"})
+        self.assertEqual(found["consent"], "allow")
+        self.assertIn(("reason", "Wrong supplier"), [(line["key"], line["value"]) for line in found["review"]["lines"]])
+        done = run.confirm(name, found["version"])
+        self.assertEqual(STATE["cancelled"], [("purchase", "CO-1", "PD-8", "Wrong supplier")])
+        self.assertEqual((done["result"]["status"], done["result"]["docnum"], done["result"]["reason_text"]),
+                         ("ready", "IV8 · Seller Q", "trade.state.void"))
+
+    def test_a_document_written_to_the_ledger_meanwhile_is_not_voided(self):
+        name, found = self.opened("void", "sales")
+        self.assertEqual(self.codes(found), ["S:SD-3"])
+        found = run.answer(name, {"item": "S:SD-3"})
+        found = run.answer(name, {"reason": "dup"})
+        DOCS["sales"][-1].update(ledger_state="written", ledger_docnum="IV0003")   # 确定前电脑写进了账本
+        run.confirm(name, found["version"])
+        self.assertEqual(STATE["cancelled"], [])
+
+    def test_print_offers_what_the_web_offers_for_that_document(self):
+        name, found = self.opened("print", "purchase")
+        self.assertEqual(self.codes(found), ["P:PD-4", "P:PD-7", "P:PD-8", "P:PD-9", "P:PD-10"])   # 已提交或已作废
+        found = run.answer(name, {"item": "P:PD-8"})
+        self.assertEqual(self.codes(found, "kind"), ["receipt", "substitute_receipt", "wht_cert"])
+        found = run.answer(name, {"kind": "receipt"})
+        self.assertEqual(found["consent"], "confirm")
+        done = run.confirm(name, found["version"])
+        self.assertEqual(STATE["printed"], [("Purchase Document", "PD-8", "Pearnly Purchase Goods Receipt", True, "CO-1")])
+        self.assertEqual(STATE["files"], ["IV8-receipt.pdf"])
+        self.assertEqual(done["result"]["status"], "ready")
+
+    def test_a_voided_document_prints_only_its_receipt_and_vouchers_need_submitted(self):
+        name, found = self.opened("print", "purchase")
+        found = run.answer(name, {"item": "P:PD-10"})
+        self.assertEqual(self.codes(found, "kind"), [])                       # 没入库的作废单：网页菜单也没有收货单
+        name, found = self.opened("print", "purchase")
+        found = run.answer(name, {"item": "P:PD-4"})
+        self.assertEqual(self.codes(found, "kind"), ["substitute_receipt"])  # 没入库、没有预扣税
+
+    def test_a_voucher_comes_from_the_web_voucher_function_into_the_conversation(self):
+        name, found = self.opened("print", "purchase")
+        run.answer(name, {"item": "P:PD-8"})
+        found = run.answer(name, {"kind": "wht_cert"})
+        run.confirm(name, found["version"])
+        self.assertEqual(STATE["vouchers"], [("PD-8", "wht_cert")])
+        self.assertEqual(STATE["files"], ["IV8-wht_cert.pdf"])
+
+    def test_sales_print_is_the_sales_document_format(self):
+        name, found = self.opened("print", "sales")
+        run.answer(name, {"item": "S:SD-3"})
+        found = run.answer(name, {"kind": "document"})
+        run.confirm(name, found["version"])
+        self.assertEqual(STATE["printed"][0][:3], ("ERP Sales Document", "SD-3", "Pearnly Sales Document"))
+
+
 if __name__ == "__main__":
     unittest.main()

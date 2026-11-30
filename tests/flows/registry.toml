@@ -3378,6 +3378,9 @@ covers = [
 id = "erp.cc.guide.supplier"
 title = "ERP 版 CC 供应商引导（直写）真页面：新建 → 复核 → 确定 → 结果卡成功带名称；供应商主档里真有这一条"
 module = "scripts/flows/erp_cc_guide_supplier.py"
+id = "erp.cc.guide.documents-void"
+title = "ERP 版 CC「单据」引导（直写）真页面：作废已提交、没接账本的销售单 → 原因 → 允许 → 结果卡已作废；单子已作废、原因一致"
+module = "scripts/flows/erp_cc_guide_documents_void.py"
 product = "erp"
 start = "/assistant"
 user = "admin"
@@ -3393,6 +3396,14 @@ covers = [
 id = "erp.cc.guide.customer"
 title = "ERP 版 CC 客户引导（直写）真页面：编辑 → 改电话并停用 → 允许 → 结果卡成功带名称；客户主档里电话改了、已停用"
 module = "scripts/flows/erp_cc_guide_customer.py"
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/cc_guide_pending.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_pending.py",
+]
+
+[[flow]]
+id = "erp.cc.guide.documents-print"
+title = "ERP 版 CC「单据」引导（直写）真页面：打印已提交的销售单 → 结果卡带 PDF；对话里真有这份文件"
+module = "scripts/flows/erp_cc_guide_documents_print.py"
 product = "erp"
 start = "/assistant"
 user = "admin"
@@ -3402,4 +3413,6 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_guide_party.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/masters/guide_party.py",
   "apps/pearnly_core/pearnly_core/assistant/guide/form_result.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/cc_guide_pending.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_pending.py",
 ]

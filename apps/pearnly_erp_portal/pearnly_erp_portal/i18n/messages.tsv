@@ -2337,3 +2337,6 @@ Remarks	备注	หมายเหตุ	備考	guide.step.customer.note
 Status	状态	สถานะ	状態	guide.step.customer.status
 Disable the customer?	要停用客户吗？	ปิดใช้งานลูกค้าหรือไม่	顧客を無効にしますか？	guide.consent.customer.inactive
 Listed suppliers or customers	列出了供应商或客户	แสดงรายชื่อผู้จำหน่ายหรือลูกค้า	仕入先または顧客一覧を表示
+Void the document?	要作废单据吗？	ยกเลิกเอกสารหรือไม่	書類を取消しますか？	guide.consent.documents.void
+Void Reason	作废原因	เหตุผลในการยกเลิก	取消理由	guide.step.documents.reason
+Print	打印	พิมพ์	印刷	guide.step.documents.kind

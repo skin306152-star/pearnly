@@ -1303,6 +1303,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-purchase:trade.void"
 where = "pearnly-purchase 页头「trade.void」（作废）"
+cc = ["erp_list_documents"]
 tests = ["flow:erp.purchase.actions"]
 
 [[row]]
@@ -1367,6 +1368,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-purchase:Print"
 where = "pearnly-purchase 页头「Print」"
+cc = ["erp_list_documents"]
 tests = ["unit:tests/test_print_formats_pdf.py", "unit:tests/test_erp_printing.py", "e2e:e2e.erp.print-pdf"]
 
 [[row]]
@@ -1387,6 +1389,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-purchase:substitute_receipt"
 where = "pearnly-purchase 页头「substitute_receipt」"
+cc = ["erp_list_documents"]
 tests = ["flow:erp.purchase.actions"]
 
 [[row]]
@@ -1397,6 +1400,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-purchase:wht_cert"
 where = "pearnly-purchase 页头「wht_cert」"
+cc = ["erp_list_documents"]
 tests = ["flow:erp.purchase.actions"]
 
 [[row]]
@@ -1407,6 +1411,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-sales:trade.void"
 where = "pearnly-sales 页头「trade.void」（作废）"
+cc = ["erp_list_documents"]
 tests = ["flow:erp.sales.actions"]
 
 [[row]]
@@ -1471,6 +1476,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-sales:Print"
 where = "pearnly-sales 页头「Print」"
+cc = ["erp_list_documents"]
 tests = ["unit:tests/test_print_formats_pdf.py", "unit:tests/test_erp_printing.py"]
 
 [[row]]
