@@ -1232,6 +1232,18 @@ cc_na = "列表多选（框架通用），由所选单据的动作工具承接"
 tests = ["flow:cowork.team.bulk-disable"]
 
 [[row]]
+id = "cowork.desk.all.action.select-columns"
+product = "Cowork"
+channel = "desk"
+ends = ["desktop", "mobile"]
+kind = "page-action"
+anchor = "action:cowork:*:Select Columns"
+group = "desk.*.Select Columns"
+where = "* 页头菜单「Select Columns」（列表 / 盘点明细：选显示的列与冻结的列，按本人 × 页面 × 手机 / 电脑记住）"
+cc_na = "表格显示方式（框架通用），只改本人看到的列，不是业务动作"
+tests = ["flow:cowork.list.scroll.team"]
+
+[[row]]
 id = "cowork.desk.form-user.action.Save"
 product = "Cowork"
 channel = "desk"

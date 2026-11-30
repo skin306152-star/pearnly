@@ -335,7 +335,7 @@ pearnly_navigation = [{'product': 'dms',
   # 页头入口声明（回归方案 A 节，10-26）：每页页头允许出现的入口（语义码）。我们自己的页面由 scripts/check-entries.py 核对代码里
   # 加的每个按钮都在这里；框架原生视图（Form/User、报表）运行时只放行这里列的（core desk/actions.js）；"*" 是各页共用的。
   'actions': {
-    "*": ["selection"],
+    "*": ["selection", "Select Columns"],
     "pearnly-connect": ["dms.connect.acct.writeAdd", "dms.connect.acct.readChange", "dms.connect.acct.readAdd"],
     "pearnly-home": ["home.ledger.export", "home.topup", "home.plans.title", "Delete", "home.billing"],
     "pearnly-records": ["Delete"],

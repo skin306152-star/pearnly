@@ -305,6 +305,9 @@
 			return p.stockCountEntry({ count, t, row, entry, continuous, scan, on_saved: own_refresh,
 				on_done: () => filter?.set_value("differences") });
 		}
+		// 明细表的列键（选列 / 冻结按键记，见 render_data）；第一列物料名称总显示
+		const COLUMN_KEYS = ["name", "code", "barcode", "book_position", "actual_positions", "unit", "book", "counted", "diff", "diff_value", "status"];
+		const DETAIL_PICK = { doctype: "Cowork Stocktake Item", scope: "pearnly-stocktake:detail" };
 		async function render_data() {
 			if (!state || !table_host || !table_host[0].isConnected) return;
 			// 最上面那张四格汇总卡片已按用户口径删掉；任务进度仍在页面指示器上
@@ -346,7 +349,11 @@
 				...(state.can_view_costs ? [{ name: t("cowork.stock.count.differenceValue"), fit: [110, null, null], format: value => value }] : []),
 				{ name: t("cowork.stock.col.status"), fit: [140, 3, null], format: value => value },
 			];
-			const slot = { full: 0, compact: 1, phone: 2 }[size];
+			// 11-30 用户：手机上也要看全（「这张表手机上肯定显示不全」）——各档都给电脑那套列与列宽，放不下由表格自己左右滑动；
+			// 显示哪几列、冻结哪几列各人在页面菜单「Select Columns」里选（`p.table` 的 `pick`，共用 `table-columns.js`），
+			// 按「本人 × 盘点明细 × 手机 / 电脑」记住，手机默认冻结物料名称。以前手机只留四列、横屏六列的裁剪（09-26 / 10-15）取消。
+			columns.forEach((column, index) => { column.key = COLUMN_KEYS.filter(key => key !== "diff_value" || state.can_view_costs)[index]; });
+			const slot = 0;
 			// 手机竖屏列窄，数量三列用短列名（账面 / 实盘 / 差异），不被截成「账…」。
 			const shown = columns.map((column, index) => [{ ...column, width: column.fit[slot],
 				name: size === "phone" && column.short ? column.short : column.name }, index])
@@ -374,7 +381,8 @@
 					...(state.can_view_costs ? [value_diff ? danger(qty(r.difference_value)) : qty(r.difference_value)] : []),
 					quantity_diff || moved || r.stock_changed ? danger(p.escape(status)) : p.escape(status),
 				]);
-			}), { ...table_options(), ...(size === "full" ? {} : { layout: "ratio" }) });
+			}), { ...table_options(), pick: DETAIL_PICK, ...(size === "full" ? {} : { layout: "fixed" }) });
+			p.table_pick(page, DETAIL_PICK, shown.map(([c]) => ({ key: c.key, label: c.name, width: c.width })), () => render_data());
 		}
 		async function records(row) {
 			const entries = state.entries.filter(e=>e.item===row.name);

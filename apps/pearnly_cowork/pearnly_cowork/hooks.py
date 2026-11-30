@@ -554,7 +554,7 @@ pearnly_navigation = [{'product': 'cowork',
   # 页头入口声明（回归方案 A 节，10-26）：每页页头允许出现的入口（语义码）。我们自己的页面由 scripts/check-entries.py 核对代码里
   # 加的每个按钮都在这里；框架原生视图（Form/User、报表）运行时只放行这里列的（core desk/actions.js）；"*" 是各页共用的。
   'actions': {
-    "*": ["selection"],
+    "*": ["selection", "Select Columns"],
     "pearnly-home": ["home.ledger.export", "home.topup", "home.plans.title", "Delete", "home.billing"],
     "pearnly-intake": ["cowork.folder.new", "Export", "Submit", "Save", "intake.action.new"],
     "pearnly-recon-bank": ["cowork.recon.new", "cowork.recon.presets", "cowork.recon.running", "cowork.recon.start", "Cancel", "cowork.recon.live.back", "Save", "cowork.recon.export", "cowork.recon.questions"],

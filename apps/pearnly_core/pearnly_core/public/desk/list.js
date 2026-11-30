@@ -397,7 +397,7 @@
 		// 三个产品的表格共用），列表只给出列、格子与宽度。入口照原生报表 Report View：页面菜单「Select Columns」。
 		// 记忆按「本人 × 页面路由 × 手机 / 电脑」；嵌在表单里的列表（container）不记、不出入口。
 		columns_scope() {
-			return this.container ? "" : (frappe.get_route?.() || [])[0] || "";
+			return this.container ? "" : ((frappe.get_route?.() || [])[0] || "");
 		}
 		column_settings() {
 			if (!this.chosen) this.chosen = p.table_columns.load({doctype: this.doctype, scope: this.columns_scope(),
@@ -424,8 +424,10 @@
 		// 同一页重建列表（库存页切「显示方式」）不会多出一项；点时找这一页当前的那张列表
 		setup_columns_menu() {
 			if (this.container || !this.page?.add_menu_item) return;
-			this.page.pearnly_columns_list = this;
-			this.page.add_menu_item(__("Select Columns"), () => this.page.pearnly_columns_list?.open_column_settings());
+			// 同一页面对象上别的表格（盘点明细 `p.table_pick`）也挂这一项：菜单只调页面当前登记的动作，谁最后建谁生效
+			this.page.pearnly_pick_columns = () => this.open_column_settings();
+			const page = this.page;
+			this.page.add_menu_item(__("Select Columns"), () => page.pearnly_pick_columns?.());
 		}
 		open_column_settings() {
 			const box = this.$frappe_list?.find(".result-container")[0];

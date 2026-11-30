@@ -621,11 +621,24 @@ frappe.provide("frappe.pearnly");
 			parent.append(frappe.views.QueryReport.prototype.get_no_result_message());
 			return { destroy: () => parent.empty() };
 		}
-		const specs = columns.map((column) =>
+		let specs = columns.map((column) =>
 			typeof column === "string"
 				? { name: column, editable: false, format: p.escape }
 				: { editable: false, ...column },
 		);
+		// 选列与冻结（`table-columns.js`，11-30 用户：三个产品的表格都一样）：给了 `pick: {doctype, scope}` 就按本人的选择
+		// 去掉隐藏的列、冻结的列用 DataTable 原生的 `sticky`（同 Report View）。列的键是 `key`（没有就用下标）；第一列总显示。
+		const {pick, ...table_options} = options;
+		let keep = specs.map(() => true);
+		if (pick && p.table_columns) {
+			const fields = specs.map((spec, index) => String(spec.key ?? index));
+			const chosen = p.table_columns.load({doctype: pick.doctype, scope: pick.scope, fields, subject: fields[0]});
+			const shown = new Set(p.table_columns.visible(fields, chosen, fields[0]));
+			keep = fields.map(name => shown.has(name));
+			specs = specs.map((spec, index) => ({...spec, sticky: chosen.frozen.includes(fields[index])}))
+				.filter((_, index) => keep[index]);
+		}
+		data = data.map(row => row.filter((_, index) => keep[index]));
 		const rows = data.map((row) => specs.map((spec, index) => {
 			const value = row[index];
 			const html = spec.format ? spec.format(value, row, spec, data) : (value == null ? "" : String(value));
@@ -649,7 +662,7 @@ frappe.provide("frappe.pearnly");
 			checkboxColumn: false,
 			language: frappe.boot.lang,
 			translations: frappe.utils.datatable.get_translations(),
-			...options,
+			...table_options,
 		});
 		// **点列头直接排序**（用户 2026-09-25："点列头我要的是这种，不要那种繁琐的点开、选择"）：
 		// 官方只把排序藏在列头右侧那颗小箭头的菜单里。这里沿用**官方自己的排序通道**
@@ -673,6 +686,22 @@ frappe.provide("frappe.pearnly");
 				order === "asc" ? "desc" : (order === "desc" ? "none" : "asc"));
 		});
 		return p.table_menu(table);
+	};
+	// `p.table` 的「Select Columns」入口（页面菜单一项，原生 `add_menu_item` 按文字去重）：columns = [{key, label, width}]（同建表时的列，
+	// 第一项是名称），点开选列对话框，存好后叫 `redraw()` 重画（重画时 `p.table` 带同一个 `pick` 取回选择）。
+	p.table_pick = (page, pick, columns, redraw) => {
+		if (!page?.add_menu_item || !p.table_columns) return;
+		const current = {pick, columns, redraw};
+		// 同一页面对象上的列表（`list.js` setup_columns_menu）也挂这一项：菜单只调页面当前登记的动作，谁最后建谁生效
+		page.pearnly_pick_columns = () => {
+			const fields = current.columns.map(col => String(col.key));
+			const chosen = p.table_columns.load({doctype: current.pick.doctype, scope: current.pick.scope, fields, subject: fields[0]});
+			p.table_columns.open({columns: current.columns.map(col => ({fieldname: String(col.key), label: col.label})), chosen,
+				width_of: name => current.columns.find(col => String(col.key) === name)?.width || 100,
+				room: (window.innerWidth || 360) * 0.6,
+				on_save: next => { p.table_columns.save(current.pick, next); return current.redraw(); }});
+		};
+		page.add_menu_item(__("Select Columns"), () => page.pearnly_pick_columns?.());
 	};
 	// 列头菜单只留排序三项。官方 datatable 默认还挂"移除栏"和"冻结/解冻"，本项目表格是
 	// **只读展示、列由代码定义**：少一列 / 冻一列都不是业务动作，留着只是误导（用户

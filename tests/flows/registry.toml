@@ -3617,7 +3617,7 @@ product = "erp"
 start = "/desk/pearnly-products"
 user = "admin"
 datasets = ["new"]
-viewports = ["mobile"]
+viewports = ["desktop", "mobile"]
 covers = [
   "apps/pearnly_core/pearnly_core/public/desk/list.js",
   "apps/pearnly_core/pearnly_core/public/desk/product.css",
@@ -3633,7 +3633,7 @@ product = "cowork"
 start = "/desk/pearnly-team"
 user = "admin"
 datasets = ["new"]
-viewports = ["mobile"]
+viewports = ["desktop", "mobile"]
 covers = [
   "apps/pearnly_core/pearnly_core/public/desk/list.js",
   "apps/pearnly_core/pearnly_core/public/desk/product.css",
@@ -3655,4 +3655,34 @@ covers = [
   "apps/pearnly_core/pearnly_core/public/desk/product.css",
   "scripts/flows/desk_list_scroll.py",
   "scripts/flows/dms_list_scroll_roster.py",
+]
+
+[[flow]]
+id = "erp.stocktake.detail-scroll"
+title = "手机上 ERP 盘点单详情（盘点中）的明细表看全：全部列、表格左右滑动页面不横滑、默认冻结物料名称、页面菜单「选择列」选显示与冻结并记住（11-30 用户）"
+module = "scripts/flows/erp_stocktake_detail_scroll.py"
+start = "/desk/pearnly-stock-count"
+user = "stock"
+datasets = ["new"]
+viewports = ["mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stocktake.js",
+  "apps/pearnly_core/pearnly_core/public/desk/product.js",
+  "apps/pearnly_core/pearnly_core/public/desk/table-columns.js",
+  "scripts/flows/erp_stocktake_detail_scroll.py",
+]
+
+[[flow]]
+id = "erp.stocktake.detail-scroll.ended"
+title = "手机上 ERP 盘点单详情（已结束）的明细表看全：全部列、表格左右滑动页面不横滑、默认冻结物料名称、页面菜单「选择列」选显示与冻结并记住（11-30 用户）"
+module = "scripts/flows/erp_stocktake_detail_scroll_ended.py"
+start = "/desk/pearnly-stock-count"
+user = "stock"
+datasets = ["new"]
+viewports = ["mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stocktake.js",
+  "apps/pearnly_core/pearnly_core/public/desk/product.js",
+  "apps/pearnly_core/pearnly_core/public/desk/table-columns.js",
+  "scripts/flows/erp_stocktake_detail_scroll.py",
 ]

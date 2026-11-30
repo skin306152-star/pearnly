@@ -14,9 +14,13 @@
 	const key = scope => (scope ? `pearnly-columns:${scope}:${mobile() ? "phone" : "desktop"}` : null);
 	const escape = value => (p.escape ? p.escape(value) : String(value ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`));
 
+	// 刚存的选择先记在本页（原生 user_settings 存是异步的，存完马上重画时读到的还是旧的）
+	const recent = new Map();
+	const recent_key = (doctype, scope) => `${doctype}\u0000${key(scope)}`;
+
 	// 记住的选择 → {hidden, frozen}（只留本表格还有的列；第一列不隐藏；隐藏的不冻结）
 	function load({doctype, scope, fields, subject}) {
-		const saved = scope ? frappe.get_user_settings?.(doctype, key(scope)) : null;
+		const saved = scope ? (recent.get(recent_key(doctype, scope)) || frappe.get_user_settings?.(doctype, key(scope))) : null;
 		const known = new Set(fields.filter(name => name !== subject));
 		const hidden = Array.isArray(saved?.hidden) ? saved.hidden.filter(name => known.has(name)) : [];
 		const frozen = Array.isArray(saved?.frozen)
@@ -26,7 +30,9 @@
 	}
 
 	function save({doctype, scope}, chosen) {
-		if (scope && frappe.model?.user_settings?.save) frappe.model.user_settings.save(doctype, key(scope), chosen);
+		if (!scope) return;
+		recent.set(recent_key(doctype, scope), chosen);
+		if (frappe.model?.user_settings?.save) frappe.model.user_settings.save(doctype, key(scope), chosen);
 	}
 
 	// 显示的列（照原顺序）

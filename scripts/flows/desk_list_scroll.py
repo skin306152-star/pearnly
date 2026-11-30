@@ -33,7 +33,7 @@ const cols=()=>[...(head()?.querySelectorAll('.list-row-col[data-fieldname]')||[
 const rows=()=>[...document.querySelectorAll('.frappe-list .result .list-row-container')].filter(e=>!e.querySelector('.list-row-head'));
 const wait_head=async()=>{for(let k=0;k<120&&!cols().length;k++) await new Promise(r=>setTimeout(r,250)); await idle(); await new Promise(r=>setTimeout(r,600));};
 const state=()=>{const b=box(), bl=b?b.getBoundingClientRect().left:0;
-  return {fields: cols().map(c=>c.dataset.fieldname), shown: cols().map(c=>!!c.offsetParent&&c.getBoundingClientRect().width>0),
+  return {mobile: !!frappe.is_mobile(), fields: cols().map(c=>c.dataset.fieldname), shown: cols().map(c=>!!c.offsetParent&&c.getBoundingClientRect().width>0),
     row_hidden: rows().slice(0,3).map(r=>[...r.querySelectorAll('.list-row-col[data-fieldname]')].filter(c=>!c.offsetParent).length),
     frozen: cols().filter(c=>c.classList.contains('pearnly-frozen')).map(c=>c.dataset.fieldname),
     widths: Object.fromEntries(cols().map(c=>[c.dataset.fieldname, Math.round(c.getBoundingClientRect().width)])),
@@ -102,30 +102,35 @@ def judge(params, results, camera_code=None):
     opened, scrolled, chosen, back, reset = (by.get(k) or {} for k in ("打开", "滑到最右", "选择列", "回来还记得", "恢复默认"))
     fields = opened.get("fields") or []
     first = fields[0] if fields else None
+    mobile = bool(opened.get("mobile"))
+    default = [first] if mobile else []   # 没记过：手机冻结名称列，电脑不冻结
     hid, froze = chosen.get("hidden_target"), chosen.get("frozen_target")
     scroll = scrolled.get("scroll") or {}
     offsets = chosen.get("offsets") or {}
+    widths = chosen.get("widths") or {}
+    room = round((scroll.get("client") or 0) * 0.6)
+    expect = set(default) | ({froze} if froze else set())
     return [
-        {"case": "表头每一列都显示（手机上不藏列），有数据的行每格也都显示", "seen": {k: opened.get(k) for k in ("fields", "shown", "row_hidden")},
+        {"case": "表头每一列都显示（手机上不藏列），有数据的行每格也都显示", "seen": {k: opened.get(k) for k in ("mobile", "fields", "shown", "row_hidden")},
          "ok": len(fields) >= 2 and all(opened.get("shown") or [False]) and not any(opened.get("row_hidden") or [])},
+        # 电脑宽度列放得下时不要求横滑，只要求页面本身不横滑
         {"case": "结果区能左右滑（内容比可见宽），页面本身不横滑", "seen": {"scroll": scroll, "page_overflow": scrolled.get("page_overflow")},
-         "ok": scroll.get("width", 0) > scroll.get("client", 0) and scroll.get("left", 0) > 0 and (scrolled.get("page_overflow") or 0) <= 1},
-        {"case": "默认冻结名称列：滑到最右，名称那格仍贴着结果区左边", "seen": {k: scrolled.get(k) for k in ("frozen", "offsets", "row_offsets", "widths")},
-         # 冻结列以行左区为界（原生行结构）：行右区按钮很宽的页（DMS 名册）滑到最右时，名称会被带出一小截（已知限制，记在任务记录）
-         # 表头与第一行（有数据时）的冻结格都要贴住
-         "ok": scrolled.get("frozen") == [first]
-         and all(-0.25 * ((scrolled.get("widths") or {}).get(first) or 0) - 2 <= (where or {}).get(first, 99) <= 2
-                 for where in [scrolled.get("offsets")] + ([scrolled.get("row_offsets")] if scrolled.get("row_offsets") is not None else []))},
-        {"case": "页面菜单「选择列」：名称列显示固定；取消一列显示、勾一列冻结 → 列表即时少了那列、那列冻结并停在名称右边", "seen": {**chosen, "room": round((scroll.get("client") or 0) * 0.6)},
-         # 列都宽的页（Cowork 团队：最窄 90px，名称 150）：再冻哪一列都超过 60%，冻结项应全部置灰、只冻着名称
+         "ok": (not mobile or (scroll.get("width", 0) > scroll.get("client", 0) and scroll.get("left", 0) > 0)) and (scrolled.get("page_overflow") or 0) <= 1},
+        # 冻结列以行左区为界（原生行结构）：行右区按钮很宽的页（DMS 名册）滑到最右时，名称会被带出一小截（已知限制，记在任务记录）；表头与第一行都要贴住
+        {"case": "默认冻结：手机冻结名称列且滑到最右仍贴着结果区左边，电脑不冻结", "seen": {k: scrolled.get(k) for k in ("frozen", "offsets", "row_offsets", "widths")},
+         "ok": scrolled.get("frozen") == default
+         and (not mobile or all(-0.25 * ((scrolled.get("widths") or {}).get(first) or 0) - 2 <= (where or {}).get(first, 99) <= 2
+                                for where in [scrolled.get("offsets")] + ([scrolled.get("row_offsets")] if scrolled.get("row_offsets") is not None else [])))},
+        # 列都宽的页（Cowork 团队：最窄 90px，名称 150）在手机上再冻哪一列都超过 60%，冻结项应全部置灰
+        {"case": "页面菜单「选择列」：名称列显示固定；取消一列显示、勾一列冻结 → 列表即时少了那列、那列冻结", "seen": {**chosen, "room": room},
          "ok": bool(chosen.get("name_locked")) and bool(hid) and hid not in (chosen.get("fields") or [])
-         and ((bool(froze) and set(chosen.get("frozen") or []) == {first, froze} and offsets.get(froze, -1) > offsets.get(first, 0))
-              or (not froze and chosen.get("frozen") == [first] and bool(chosen.get("greyed"))
-                  and all((chosen.get("widths") or {}).get(first, 0) + (chosen.get("widths") or {}).get(n, 0)
-                          > round((scroll.get("client") or 0) * 0.6) for n in chosen.get("greyed") if n in (chosen.get("widths") or {}))))},
+         and set(chosen.get("frozen") or []) == expect
+         and (not froze or not mobile or offsets.get(froze, -1) > offsets.get(first, 0))
+         and (bool(froze) or (mobile and bool(chosen.get("greyed"))
+                              and all(widths.get(first, 0) + widths.get(n, 0) > room for n in chosen.get("greyed") if n in widths)))},
         {"case": "换个页面再回来，选的列与冻结还记得", "seen": {"fields": back.get("fields"), "frozen": back.get("frozen")},
-         "ok": bool(hid) and hid not in (back.get("fields") or []) and set(back.get("frozen") or []) == ({first, froze} if froze else {first})},
-        {"case": "再开对话框全部显示、只冻结名称：回到默认", "seen": {k: reset.get(k) for k in ("fields", "frozen", "all", "ticked", "error")},
+         "ok": bool(hid) and hid not in (back.get("fields") or []) and set(back.get("frozen") or []) == expect},
+        {"case": "再开对话框全部显示、只冻结名称", "seen": {k: reset.get(k) for k in ("fields", "frozen", "all", "ticked", "error")},
          "ok": reset.get("fields") == fields and reset.get("frozen") == [first]},
     ]
 
