@@ -100,3 +100,21 @@ ERP 代录采购票 DG-TEST-2106-01（公司 Z1，云端 Express 账套）。写
 | erp.page.collections | 没测到 | 收款页不调写入计划与代录交单；--changed 未选中 |
 | cowork.cc.troubleshooting | 没测到 | 改动不碰待处理 / 自检 / 改字段工具 |
 | control.assistant | 没测到 | 控制面登录入口，改动不涉及 |
+
+## 追加：代录交单时提交出的单不排后台直写准备（11-30 真机 22:57）
+
+- 现象：代录交单时，开始前卡片问账套，推荐的是公司现用那本，不是对话账套。
+- 原因【读代码证实】：
+  - 代录交单 `operator._submit_intake` → `intake.submit_chat` → `entry.post` → `push.queue`：标排队，并排一件提交后的后台 `push.send`。只有引导确定时才带对话（`conversation.carried()`），代录不带。
+  - 后台那件抢在同一请求里紧接着的代录交单（`push.send(operator=…)`）之前跑，对话外按日期选账套，同期两本就停在「选账套」。
+  - 同期只有一本时，它还会排出直写写账件，代录这边只拿到 `already_queued`。
+- 修法：
+  - `express/conversation.operator_handing_in()` 范围。
+  - `_submit_intake` 在范围里提交。
+  - `push.queue` 在范围里只标排队、不排后台件（只在 enqueue 前加两行）。
+- 单测：`tests/test_cc_conversation_ledger_erp.py` 两条（范围内不排后台件、照样标排队；范围外照旧；`_submit_intake` 在范围里提交）。
+- 验证（头 00a171a3c）：
+  - 全闸门 exit=0。
+  - 候选离线 LANE EXIT 0。
+  - 实验栈 10 条流程 18/18：erp.cc.operator.intake（+ sales、new-item、agreed）、erp.cc.operator.rehand、no-computer、erp.cc.conversation-ledger、cc.operator、Cowork 两格；电脑 + 手机。跑完 down -v，0 残留。
+- 不在本分支：建单时把对话账套记到单上，并让准备也认它（兜底）。任务书在 `~/pearnly-devtools/handoff-1130/单上记账套兜底-任务书.md`。
