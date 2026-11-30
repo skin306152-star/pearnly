@@ -4136,7 +4136,7 @@ covers = [
 
 [[flow]]
 id = "cowork.cc.guide.review-lines"
-title = "Cowork 版 CC 采购引导（直写）复核卡加一行 / 删一行：加一行填好、再加一行删掉 → 立即录入；单据主页明细是留下的那一行，运行 done、推向本对话账套"
+title = "Cowork 版 CC 采购引导（直写）复核卡加一行 / 删一行：加一行填好、再加一行删掉 → 确定 → 新行的入账方式题 → 回到复核；单据主页明细是留下的那一行"
 module = "scripts/flows/cowork_cc_guide_review_lines.py"
 product = "cowork"
 start = "/assistant"
