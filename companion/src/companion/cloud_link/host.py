@@ -67,6 +67,7 @@ FALLBACK_SECONDS = 60.0   # 兜底扫描（防漏通知）的间隔
 CLEANUP_SECONDS = 60.0
 UNINSTALL_SECONDS = 20.0   # 「断开」时等云端删安装的回执（云端靠目录通知看到，兜底 60 秒；超了照常断开）
 WORKERS = 4
+INSTALL_HELLO = "install-hello"   # 安装脚本一开始写的握手文件（ctl\ 下）
 SUBST_TIMEOUT = 15
 _NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
 # 会话结束：不在连、不在已连上（断开、等重连、停住）
@@ -808,6 +809,19 @@ class CloudHost:
         self._poke()   # 中转线程按新的过期时刻重算等多久
         return ticket
 
+    def install_greeted(self) -> bool:
+        r"""安装脚本跑起来了没有：它一开始就在 ``ctl\install-hello`` 留文件（握手，11-30）。"""
+        try:
+            return (self.ctl_dir / INSTALL_HELLO).is_file()
+        except OSError:
+            return False
+
+    def clear_install_greeting(self) -> None:
+        try:
+            (self.ctl_dir / INSTALL_HELLO).unlink(missing_ok=True)
+        except OSError:
+            pass
+
     def run_install_program(self, program: str) -> bool:
         """段 ③ a 路径 A：断开当前连接、再连一次，这一次远端登录后直接跑 ``program``（安装命令，含一次性令牌；不进日志）。
         不发键、不碰窗口前后台。窗口不支持（旧宿主 / 测试替身）或没在跑回 False。"""
@@ -815,6 +829,7 @@ class CloudHost:
         run = getattr(window, "run_program_once", None) if window is not None else None
         if not self._running or not callable(run):
             return False
+        self.clear_install_greeting()   # 上一次留下的不算
         run(program)
         log.info("云端安装连接已起 · 主机=%s", self.host)
         return True
@@ -914,7 +929,7 @@ def _link_password_provider(host: str) -> Callable[[], str]:
 def _ctl_files() -> tuple:
     from . import ctl_files
 
-    return ctl_files.FILES
+    return tuple(ctl_files.FILES) + (INSTALL_HELLO,)
 
 
 def _step(name: str, action: Callable[[], Any]) -> None:

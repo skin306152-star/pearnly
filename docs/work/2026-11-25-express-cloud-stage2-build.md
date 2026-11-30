@@ -189,3 +189,8 @@ code-review（medium，段 ③ b / c）：发现 6 / 真 6 / 修 5（第 6 条�
 - 行上：被挤（账号已在别处登录，沿用现有词条）或未连接时出「重新连接」（新词条 reconnect 四语）；直接用存的连接与密码调 `cloud_connect`（inline、不带密码），没存密码回 `password_required` 时弹连接弹窗。被挤时先弹官方 `AlertDialog`：一句「别处的登录将断开」（新词条 reconnectConfirm 四语）+ 取消 / 重新连接，不加标题；「···」菜单不变。
 - 连接弹窗：下半段小标题由「实操登录」改为现有词条 `op.expressLogin`（Express 登录 / Express sign-in / เข้าสู่ระบบ Express / Express ログイン），删掉 `SETTINGS.operatorLogin` 键；上半段加「远程连接」（新词条 remoteLink 四语）。用户 11-30 当面要求，主会话转达认可。这不是同一键改文案（旧键删除、复用已有词条），check-copy 的 R-CHG 不涉及，`copy-approved.tsv` 里 11-25 那行 operatorLogin 登记随键作废。
 - 测试：`tests/test_cc_cloud_express.py::CloudReconnect` 与改过的 CloudExpressRow；产品地图 erp / cowork 云端行已补。
+### ① 握手快判 + ② 「需先注销云端登录」与人点重试
+- 真机 11-30：服务商放行「连接时启动程序」，第三轮（用户注销旧会话后）配对成功，登录到云端第一次动作 16.6 秒；前两轮失败是因为同账号留着 1b 手工 mstsc 的已断开会话，安装连接重连回它，启动程序不跑，等满 320 秒令牌过期。
+- ① `cloud_install.ps1` 一开始就写隧道 `ctl\install-hello`（写不进去不影响安装）；桥起安装连接前清掉旧的，安装连接登录后 60 秒（实测 16.6 秒的约 3.5 倍）既没握手也没配对应答 → 结果 `no_handshake`，立刻回平常连接，不再等 320 秒。握过手照旧等配对。
+- ② `no_handshake` 不记 install_blocked，记 `install_logoff`：页面行下显示「需先注销云端登录」（新词条 cloudStep.logoff 四语）；同一进程里自动连、退避重连不再试，人点「连接 / 重新连接」（`cloud_connect`）再试一次，提示随之清掉。握过手没配上照旧「需服务商处理」、本进程不再试。
+- 测试：`companion/tests/test_cloud_host.py`（60 秒没握手判 no_handshake、自动不重试、人点再试；握过手不截断）、`tests/test_cc_cloud_express.py::CloudInstallLogoff`、契约测试。
