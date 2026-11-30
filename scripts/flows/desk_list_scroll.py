@@ -142,7 +142,8 @@ def judge(params, results, camera_code=None):
          and set(chosen.get("frozen") or []) == expect
          and (not froze or not mobile or offsets.get(froze, -1) > offsets.get(first, 0))
          and (bool(froze) or (mobile and bool(chosen.get("greyed"))
-                              and all(widths.get(first, 0) + widths.get(n, 0) > room for n in chosen.get("greyed") if n in widths)))},
+                              # 宽度是取整后的数（对话框按未取整的宽算），正好卡在上限上的那一列允许 2px 误差（GitHub 上 125 + 19 = 144 对 143.6）
+                              and all(widths.get(first, 0) + widths.get(n, 0) > room - 2 for n in chosen.get("greyed") if n in widths)))},
         {"case": "换个页面再回来，选的列与冻结还记得", "seen": {"fields": back.get("fields"), "frozen": back.get("frozen")},
          "ok": bool(hid) and hid not in (back.get("fields") or []) and set(back.get("frozen") or []) == expect},
         {"case": "再开对话框全部显示、只冻结名称", "seen": {k: reset.get(k) for k in ("fields", "frozen", "all", "ticked", "error")},
