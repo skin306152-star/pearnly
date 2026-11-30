@@ -294,6 +294,7 @@ class CloudHost:
         self._pairing: Optional[pairing.BridgePairing] = None
         # 云端那份 CC 报的状态（ctl\\status.json，D4）：最近一份，只在内存
         self.cloud_state: Optional[dict] = None
+        self._session_wanted_at: Optional[float] = None   # 上次响应云端「请换会话」的时刻（单调时钟）
         self._set_title = set_title or _queued_title
         self._title_lang = ""
 
@@ -538,6 +539,28 @@ class CloudHost:
         self._poke()
         return True
 
+    def pump_session_wanted(self) -> bool:
+        r"""云端那份 CC 起来时没会话（自升级、重启）放了空的 ``ctl\session-wanted``：删掉它、换一个新会话（同重连时）。
+        ``session.json`` 还没被取走就不换（云端会取那一份）；离上次响应不到 ``SESSION_WANTED_GAP`` 秒先留着标记，下一轮再看。
+        回这次换没换。"""
+        wanted = self.ctl_dir / protocol.SESSION_WANTED_FILE
+        if not self._running or not wanted.exists():
+            return False
+        now = self._clock()
+        last = self._session_wanted_at
+        if last is not None and now - last < protocol.SESSION_WANTED_GAP:
+            return False
+        _step("remove session request", lambda: _remove(wanted))
+        if self.ctl_file.exists():
+            return False
+        with self._lock:
+            if not self._running:
+                return False
+            self._session_wanted_at = now
+            self._rotate()
+        log.info("云端请换会话：已换 · 主机=%s", self.host)
+        return True
+
     def pump_state(self) -> bool:
         r"""``ctl\\status.json`` 在就读（读后删）、用当前会话解开，存成 :attr:`cloud_state` 并通知界面。回有没有新状态。"""
         from . import ctl_files
@@ -712,6 +735,10 @@ class CloudHost:
             self.pump_state()
         except Exception:
             log.exception("读云端状态失败")
+        try:
+            self.pump_session_wanted()
+        except Exception:
+            log.exception("云端请换会话处理失败")
         handed = 0
         for path in relay.pending():
             with self._inflight_lock:

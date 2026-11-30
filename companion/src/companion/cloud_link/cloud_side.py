@@ -269,12 +269,13 @@ class CloudLink:
 def connect(stop: Callable[[], bool], *, find: Callable[[], Optional[Path]] = find_tunnel_root,
             take: Callable[[Path], Optional[protocol.Session]] = take_session,
             sleep: Callable[[float], None] = time.sleep, first: float = BACKOFF_FIRST,
-            most: float = BACKOFF_MOST, watch_factory=None) -> Optional[CloudLink]:
+            most: float = BACKOFF_MOST, watch_factory=None,
+            clock: Callable[[], float] = time.monotonic) -> Optional[CloudLink]:
     """等到隧道盘与会话文件都在：回 :class:`CloudLink`；等的时候 ``stop()`` 为真回 None。
 
     没有隧道盘：1 秒起翻倍、最多 30 秒探一次（探不到的盘符立即失败，不费事）。有隧道盘没会话：盯着 ``ctl``，桥一写新会话就接，
     最多等 ``most`` 秒再看一遍兜底。11-28 真机：以前一律退避到 15 分钟，桥重连后云端要等 3.5 分钟以上才接上。"""
-    wait, said = first, ""
+    wait, said, asked = first, "", None
     while not stop():
         root = find()
         session = take(root) if root is not None else None
@@ -285,12 +286,36 @@ def connect(stop: Callable[[], bool], *, find: Callable[[], Optional[Path]] = fi
         if state != said:
             log.info("云端等待隧道 · 状态=%s", state)
             said = state
+        if root is not None:
+            asked = want_session(root, asked, clock())
         if root is not None and watch_factory is not None:
             _wait_for_ctl(root, watch_factory, most, stop)
         else:
             _sleep_until(wait, stop, sleep)
             wait = min(most, wait * 2)
     return None
+
+
+def want_session(root: Path, last: Optional[float], now: float) -> Optional[float]:
+    r"""隧道盘在、没有会话：在 ``ctl`` 放一个空的 ``session-wanted`` 请桥换新会话（自升级 / 重启后旧会话只在旧进程内存里）。
+    已经放着（桥还没看）或离上次放不到 :data:`protocol.SESSION_WANTED_GAP` 秒就不放（放了会叫醒自己的 ``ctl`` 监视，
+    不能一轮一放）。回这次之后的「上次放的时刻」。放不了（盘刚断开）只记一行，下一轮再试。"""
+    if last is not None and now - last < protocol.SESSION_WANTED_GAP:
+        return last
+    path = Path(root) / "ctl" / protocol.SESSION_WANTED_FILE
+    try:
+        if not path.parent.is_dir():
+            return last   # 隧道盘刚断开（ctl 不在）：不在盘上建目录，下一轮再试
+        if path.exists():
+            return now
+        from . import cred_handoff as handoff
+
+        handoff.write_atomic(path, b"")
+    except OSError as exc:
+        log.info("云端请桥换会话没放上：%s", type(exc).__name__)
+        return last
+    log.info("云端没有会话，已请桥换新会话")
+    return now
 
 
 def _wait_for_ctl(root: Path, watch_factory, timeout: float, stop: Callable[[], bool]) -> None:
