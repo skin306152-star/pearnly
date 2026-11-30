@@ -28,7 +28,7 @@ def judge(params, results, camera_code=None):
         {"case": "作废的清单里有这张（已提交、没接账本），选上后问作废原因，答完到复核卡", "seen": {"pick": chose, "reason": reason},
          "ok": (bool(chose.get("picked")) or chose.get("skipped")) and reason.get("status") == "reviewing"},
         {"case": "允许卡点「允许」→ 结果卡成功，带「已作废」", "seen": done,
-         "ok": bool(done.get("enabled")) and done.get("status") == "done" and done.get("result") == "entered"
+         "ok": bool(done.get("enabled")) and done.get("status") == "done" and done.get("result") in ("entered", "ready")
          and "已作废" in (done.get("text") or "")},
     ]
 

@@ -366,8 +366,9 @@ class VoidAndPrint(Base):
                              or {"name": name, "status": "void"})(direction)
         sys.modules["pearnly_erp_portal.purchasing.output"].voucher = \
             lambda name, kind: STATE["vouchers"].append((name, kind)) or {"file": "FILE-1", "file_url": "/private/files/x.pdf"}
-        frappe.get_print = lambda doctype, name, print_format, as_pdf=False: STATE["printed"].append(
-            (doctype, name, print_format, as_pdf, ACTING[-1])) or b"%PDF"
+        _module("frappe.www.printview", get_html_and_style=lambda doctype, name, print_format: STATE["printed"].append(
+            (doctype, name, print_format, True, ACTING[-1])) or {"html": "<p>doc</p>", "style": "p{}"})
+        _module("frappe.utils.pdf", get_pdf=lambda html, options=None: b"%PDF")
         frappe.get_doc = lambda doctype, name: types.SimpleNamespace(get_content=lambda: b"%PDF-voucher")
         STATE["jobs"] = {}
         frappe.db.get_value = lambda doctype, name, field: next(

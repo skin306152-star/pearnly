@@ -83,8 +83,8 @@ ACTIONS = ((HANDLE, "guide.option.pending.handle"), (EXPORT, "trade.export.actio
 # 作废、打印（评估 docs/work/2026-11-30-cc-erp-parity-docs.md P2；主会话 11-30 定：CC 里作废只给还没写进账本的单）。
 # 作废：只列已提交、账本状态是空（没接账本）或「录入中」的单（`express.contracts.ledger_word`，同列表「Express 状态」那一格）：
 # ERP 作废时排队中的写账件一并撤掉（网页同一个 `entry.cancel` → `express.push.void`），业务闭环；已写进 / 失败 / 结果不明的不列，
-# 要作废去单据页。确定时按同一判据再核一次。打印：已提交或已作废的单，网页同一个打印格式（框架原生 `frappe.get_print`，权限走
-# 同一个 `printing.context.before_print`），采购的代收据 / 预扣税凭证走网页同一个 `purchasing.output.voucher`；文件放进对话。
+# 要作废去单据页。确定时按同一判据再核一次。打印：已提交或已作废的单，网页同一个打印格式（框架原生 `printview.get_html_and_style`，权限走
+# 同一个 `printing.context.before_print`，样式内联出 PDF），采购的代收据 / 预扣税凭证走网页同一个 `purchasing.output.voucher`；文件放进对话。
 SUBMITTED, VOIDED = "submitted", "void"
 PRINT_FORMATS = {"receipt": ("Purchase Document", "Pearnly Purchase Goods Receipt"),
                  "document": ("ERP Sales Document", "Pearnly Sales Document")}
@@ -362,8 +362,21 @@ def kind_options(ctx, txt="", start=0, page_length=20, codes=None):
     return _only(rows, codes) if codes is not None else {"options": rows, "more": False}
 
 
+def _format_pdf(doctype, name, print_format) -> bytes:
+    """网页打印同一个打印格式出 PDF：框架原生 `printview.get_html_and_style`（查读权限、跑 `before_print`，即网页打印同一条），
+    样式内联后交 `get_pdf`（同凭证、收发存报表的出 PDF 写法：不引站点资源地址，容器里解析不到自己的域名也能出）。"""
+    from frappe.utils.pdf import get_pdf
+    from frappe.www.printview import get_html_and_style
+
+    found = get_html_and_style(doctype, name, print_format)
+    if not found.get("html"):
+        frappe.throw(_("Not found"), frappe.DoesNotExistError)
+    return get_pdf(f'<!DOCTYPE html><html><head><meta charset="utf-8"><style>{found.get("style") or ""}</style></head>'
+                   f'<body>{found["html"]}</body></html>')
+
+
 def _print(ctx, direction, code, kind) -> dict:
-    """打出来放进对话：打印格式走框架原生 `frappe.get_print`（网页打印同一个格式与权限钩子），凭证走网页同一个 `output.voucher`
+    """打出来放进对话：打印格式走 :func:`_format_pdf`（网页打印同一个格式与权限钩子），凭证走网页同一个 `output.voucher`
     （同网页：凭证挂到单据上，之后再点拿同一份）。"""
     from pearnly_core.assistant import files as chat_files
 
@@ -376,7 +389,7 @@ def _print(ctx, direction, code, kind) -> dict:
         try:
             if kind in PRINT_FORMATS:
                 doctype, print_format = PRINT_FORMATS[kind]
-                content = frappe.get_print(doctype, row["name"], print_format, as_pdf=True)
+                content = _format_pdf(doctype, row["name"], print_format)
             else:
                 from pearnly_erp_portal.purchasing import output
 
