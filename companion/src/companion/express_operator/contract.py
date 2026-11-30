@@ -59,6 +59,7 @@ REASONS = {
     "negative_stock": HUMAN,  # 负库存被 Express 拦（4224 / 4091），已占号的按放弃流程作废
     "login_failed": HUMAN,  # 自动登录失败（只试一次，防锁账号）
     "login_missing": HUMAN,  # 这台电脑还没授权登录
+    "program_missing": HUMAN,  # 这台电脑上找不到 Express 程序（数据根、成员配置、在跑的进程、系统登记都没有）
     "license": HUMAN,  # Express 授权名额满 / 打不开单据（-330）
     "company_mismatch": HUMAN,  # 打开的公司 / 账套和批次对不上（整批停）
     "company_pick": HUMAN,  # 停在 Express 公司列表、要人选这家（配方没核过或登记表里找不到）
@@ -100,8 +101,8 @@ REASONS = {
 }
 
 # 遇到就整批停（不是只挂起这一张）
-BATCH_STOPPERS = frozenset({"company_mismatch", "login_failed", "login_missing", "license", "network_down", "budget",
-                            "account_in_use", "account_set_unavailable"})
+BATCH_STOPPERS = frozenset({"company_mismatch", "login_failed", "login_missing", "program_missing", "license", "network_down",
+                            "budget", "account_in_use", "account_set_unavailable"})
 
 
 def level(reason: str) -> str:

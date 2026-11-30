@@ -49,6 +49,7 @@ EXITS: Dict[str, Dict[str, Any]] = {
     "negative_stock": ask("fixed", DESKTOP, "p2"),                      # 账本允许的解决选项（改数量 / 换仓 / 先补入库 / 改物料设置 / 先留下），用户 11-14
     "login_failed": act("desktop_login", "p2"),
     "login_missing": act("desktop_login", "p2"),
+    "program_missing": act("express_program", "p2"),                  # 那台电脑上装好 / 打开 Express 后点继续
     "license": act("license", "p2"),
     "company_mismatch": act("company_link", "p2"),
     "company_pick": ask("screen", DESKTOP, "p2"),

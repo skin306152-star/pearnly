@@ -993,6 +993,7 @@ Date outside the account set period	日期不在账套期间内	วันที�
 Not enough stock	库存不够	สต็อกไม่พอ	在庫が足りません	operator.report.reason.negative_stock
 Express sign-in failed	Express 登录失败	เข้าสู่ระบบ Express ไม่สำเร็จ	Express のログインに失敗しました	operator.report.reason.login_failed
 Express sign-in not set	Express 登录未设置	ยังไม่ได้ตั้งค่าการเข้าสู่ระบบ Express	Express のログインが未設定です	operator.report.reason.login_missing
+Express program not found	未找到 Express 程序	ไม่พบโปรแกรม Express	Express のプログラムが見つかりません	operator.report.reason.program_missing
 Express license limit reached	Express 授权名额已满	สิทธิ์ใช้งาน Express เต็ม	Express のライセンス数の上限です	operator.report.reason.license
 Company does not match the task	公司与任务不符	บริษัทไม่ตรงกับงาน	会社がタスクと一致しません	operator.report.reason.company_mismatch
 Choose the company in Express	请在 Express 中选择公司	เลือกบริษัทใน Express	Express で会社を選択してください	operator.report.reason.company_pick

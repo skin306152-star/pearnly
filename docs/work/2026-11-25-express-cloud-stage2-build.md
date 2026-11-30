@@ -217,3 +217,12 @@ code-review（medium，段 ③ b / c）：发现 6 / 真 6 / 修 5（第 6 条�
 - **首装误判时第二个会话重新配对**（推断）：若桥把已装好的连接误判为首装、而服务商给同一账号新建了第二个会话，安装脚本会在那个会话里重新配对，重写同一 Windows 用户凭据里的云端设备密钥，可能让另一会话里正在跑的那份云端 CC 失效。11-30 真机那次重连回了旧会话，脚本没跑，未发生。误判本身已修（上一条）；脚本侧护栏已做（自动安装时本用户已有在跑的云端 CC 就不重新配对、写 `install-done=running`，桥按已装处理；人手动粘贴的命令不拦）。
 - **21:01 之后连接窗口画面全黑**（证实：测试机合盖所致，非缺陷）：测试机1 当时被合上盖子（合盖设为不执行任何操作），没有活动显示器，桌面不合成，本机看连接窗口与截屏都是黑的；连接、隧道、云端代录不受影响（代录在云端会话里截屏、发消息）。排查中已排除：桥各版本与模式、色深 16 / 32、位图缓存。22:54 开盖后只把最小化的连接窗口还原，画面即恢复（没断开、没重连），不需要补法。结论：测试机合盖所致，非缺陷。
 - **已知限制：客户电脑「合盖 = 睡眠」会断开云端连接**（连接与隧道随系统睡眠断开，醒来后重连）。用户 11-30 定：连接页不提示、不加文案，只记在这里。
+
+## 12-01 凌晨：云端代录找不到 Express 程序（接手窗口 cloud-stage2 express-exe）
+
+- 现象（真机 12-01 00:40）：云端第一次代录，云端 CC 5 秒失败 `[OPERATOR_LOGIN_MISSING] Express program not found`，卡片显示「Express 登录未设置」并给设置登录入口；Express 登录凭据其实已交到云端（桥日志云端凭据交接 answer ok）。
+- 定因（读代码证实）：`session._start_express` 程序文件不存在时也报 `login_missing`；云端建成员（`cloud_members.sync`）与代录取程序（`host.express_program`）都只认推断的「数据根\ExpressI.exe」，服务商发布的 Express 程序不在数据目录里。同链还有两处把「程序所在文件夹」当数据根：公司列表行号读登记表（`_registry_target`）、启动时的起始位置（`_launch` 的 cwd）。
+- 改法（本地、云端同一套）：新模块 `express_operator/program.py` 的 `find_program` 依次看：这张单的数据根里的 ExpressI.exe（本地原取法，排第一，本地行为不变）→ 成员配置里还在的 `express_exe` → 本 Windows 会话里在跑的 ExpressI 进程的程序路径 → 系统登记（App Paths、卸载信息、Windows 远程应用发布表 TSAppAllowList）。TSplus 自己的发布配置存在哪里未查到官方说明，未证实不读。`host.express_program` 用它，成员配置里的程序不在了而找到了新的就写回该成员（`ProfileStore.set_express_exe`）；开 Express 前程序文件不在就重找一次（`Session.relocate`），找不到报新原因码 `program_missing`。云端建成员同样用 `find_program`，找不到仍记推断路径（成员照建、直写不受影响），代录时再找。
+- 登记表：先看程序所在文件夹，那里没登记这本账套再看这张单的数据根。起始位置：程序文件夹里没有 `secure\SCCOMP.DBF`、数据根里有时用数据根（未真机证实 Express 是否靠起始位置找数据；两种情况下这样取都不会更错）。
+- 原因码 `program_missing`：级别 human、**整批停**（同批后面的单开的是同一台电脑上同一个程序，必然同样失败）；两份契约（CC 桌面版 `contract.py`、共用层 `contracts.py`）、前端 `operator-shared.ts`、停下出口 `stop_exits`（act express_program，p2）同步。四语新文案「未找到 Express 程序 / Express program not found / ไม่พบโปรแกรม Express / Express のプログラムが見つかりません」（对话卡片 `op.reason.program_missing`、Cowork / ERP 代录报告 `operator.report.reason.program_missing`）；不在 `LOGIN_REASONS` 里，不出「设置」登录入口。
+- 测试：`companion/tests/test_express_program.py`（各查找顺序、探测出错不挡下一种、本地不写回、云端找到写回、程序不在后重找、program_missing 与 login_missing 分开、起始位置与登记表回退数据根）；`test_operator_parts` 年度程序用例补「成员程序也不在 → 回空」；`tests/test_cc_operator.py` 原因数与整批停清单。Windows 专用的进程枚举、注册表读取只在 Windows 跑，已用 pyflakes 扫过未定义名字；待真机（云端）验：在跑进程的路径能读到、写回成员配置后再开不再找。

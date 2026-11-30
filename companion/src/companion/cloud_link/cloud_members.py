@@ -44,7 +44,8 @@ def placeholder_token(entry: dict) -> str:
 
 
 def sync(members: Iterable[dict], *, load: Optional[Callable] = None, detect: Optional[Callable] = None,
-         probe_sets: Optional[Callable] = None, probe_defaults: Optional[Callable] = None) -> tuple:
+         probe_sets: Optional[Callable] = None, probe_defaults: Optional[Callable] = None,
+         find: Optional[Callable] = None) -> tuple:
     """按下发的成员（``ctl_files.members_of`` 的结果）改本机成员。回 ``(结果码, 有没有改动)``。"""
     from .. import express_machine
     from ..account_probe import probe_account_sets, probe_default_accounts
@@ -56,6 +57,8 @@ def sync(members: Iterable[dict], *, load: Optional[Callable] = None, detect: Op
         from .cloud_books import detect
     probe_sets = probe_sets or probe_account_sets
     probe_defaults = probe_defaults or probe_default_accounts
+    if find is None:
+        from ..express_operator.program import find_program as find
     wanted = {profile_id(entry["site"]): entry for entry in members}
     changed = False
 
@@ -99,6 +102,9 @@ def sync(members: Iterable[dict], *, load: Optional[Callable] = None, detect: Op
         return NO_BOOKS, changed
     defaults = probe_defaults(chosen.path) or {}
     home = roots[0]
+    # 程序按真实情况找（与代录同一个函数）：云端 Express 程序通常不在数据目录里（12-01 首次代录 Express program not found）。
+    # 找不到先记数据根下的推断路径（成员照样建、照样能直写），代录开 Express 前会再找一次（session.relocate）
+    exe = find(roots=[home]) or str(Path(home) / "ExpressI.exe")
     for pid in missing:
         entry = wanted[pid]
         cfg = store.new_runtime_config()
@@ -109,7 +115,7 @@ def sync(members: Iterable[dict], *, load: Optional[Callable] = None, detect: Op
             kind="express",
             express_root=home,
             authorized_roots=express_machine.authorized_order(roots),
-            express_exe=str(Path(home) / "ExpressI.exe"),
+            express_exe=exe,
             account_dir=str(chosen.path),
             account_set=str(chosen.path),
             account_company=chosen.company,

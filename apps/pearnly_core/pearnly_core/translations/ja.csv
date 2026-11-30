@@ -347,6 +347,7 @@ Express history,Express の履歴
 Express is waiting for a choice,Express が選択を待っています
 Express license limit reached,Express のライセンス数の上限です
 Express no.,Express 番号
+Express program not found,Express のプログラムが見つかりません
 Express reopened,Express を再度開きました
 Express sign-in failed,Express のログインに失敗しました
 Express sign-in not set,Express のログインが未設定です
@@ -1499,6 +1500,7 @@ operator.report.reason.party_missing,Express に取引先がありません
 operator.report.reason.period_locked,期間は締め済みです
 operator.report.reason.period_outside,日付が会計データの期間外です
 operator.report.reason.placeholder_left,取消待ちの空伝票があります
+operator.report.reason.program_missing,Express のプログラムが見つかりません
 operator.report.reason.readback_mismatch,金額と税が不一致
 operator.report.reason.recipe_mismatch,この種類の伝票はまだ対応していません
 operator.report.reason.result_unknown,結果不明

@@ -4,6 +4,7 @@
 - 只启动配置里的服务器版 Express 程序（``express_exe``，与直写同一组授权）；
 - 登录：配方里的登录窗口样子核过（``login.verified``）才自动填；没核过、或这台电脑还没授权登录 → 必须人工
   （login_missing，请人先在 CC 里授权登录 / 自己打开 Express）；自动登录只试一次，失败就停（login_failed，防锁账号）；
+- 程序：配置里的程序文件不在时按 ``program.find_program`` 重找一次，找不到 → program_missing（整批停，不是登录问题）；
 - 公司核对：Express 开着这本账套时独占着它的 ISRUN（``account_lock.is_account_busy``，和直写判断「Express 开着账套」同一条），
   再加上 Express 窗口文字里能找到公司名就更稳；对不上整批停（company_mismatch），不在别的公司里录；
 - 退出：给主窗口发 WM_CLOSE（试点收尾实测正常退出），等窗口没了。
@@ -21,6 +22,11 @@ from typing import Callable, Dict, Iterable, Optional, Tuple
 from . import credentials
 from .engine import NeedHuman
 from .recipe import Recipe
+
+
+def _has_registry(folder: str) -> bool:
+    """这个文件夹是不是 Express 的年度文件夹（下面有公司登记表 ``secure\\SCCOMP.DBF``）。"""
+    return bool(folder) and os.path.isfile(os.path.join(folder, "secure", "SCCOMP.DBF"))
 
 
 def _busy(account_dir) -> bool:
@@ -90,7 +96,8 @@ class Session:
                  registry: Optional[Callable[[], Tuple[int, str]]] = None,
                  on_claim: Callable[[int], None] = lambda _pid: None, on_gone: Callable[[int], None] = lambda _pid: None,
                  share: Optional[Callable[[str], str]] = None, own_pids: Callable[[], Iterable[int]] = lambda: (),
-                 uid: Optional[Callable[[str], str]] = None, ensure_login: Optional[Callable[[], object]] = None):
+                 uid: Optional[Callable[[str], str]] = None, ensure_login: Optional[Callable[[], object]] = None,
+                 relocate: Optional[Callable[[], str]] = None, express_root: str = ""):
         self.desk, self.recipe = desk, recipe
         self.share = share or _share_path
         self._uids: Dict[str, str] = {}
@@ -112,10 +119,22 @@ class Session:
         self.own_pids = own_pids
         # 云端模式：本机凭据管理器里没有 Express 登录时先经隧道向桥要（cloud_link.cloud_side.ensure_express_login）；本地为 None
         self.ensure_login = ensure_login
+        # 程序文件不在了（装到别处、云端推断的路径不对）时重找一次（``host.express_program``：同一套查找，找到写回成员配置）
+        self.relocate = relocate
+        # 这张单的数据根（年度文件夹）：公司登记表先看程序所在文件夹，那里没有再看这里（云端程序不在数据目录里）
+        self.express_root = express_root
 
-    @staticmethod
-    def _launch(exe: str) -> int:
-        return subprocess.Popen([exe], cwd=os.path.dirname(exe)).pid  # noqa: S603 — 只启动配置里的 Express 程序
+    def _launch(self, exe: str) -> int:
+        return subprocess.Popen([exe], cwd=self.workdir(exe)).pid  # noqa: S603 — 只启动配置里的 Express 程序
+
+    def workdir(self, exe: str) -> str:
+        """启动 Express 的「起始位置」：程序所在文件夹（本地服务器版程序就在年度文件夹里，原来的取法）；程序文件夹里没有公司登记表、
+        这张单的数据根里有时用数据根（云端程序装在别处，12-01；与快捷方式「起始位置」指向数据目录的装法一致）。"""
+        home = os.path.dirname(exe)
+        root = str(self.express_root or "")
+        if root and not _has_registry(home) and _has_registry(root):
+            return root
+        return home
 
     def _windows(self):
         if self.pid is None and hasattr(self.desk, "instances"):
@@ -263,7 +282,12 @@ class Session:
         if not login.get("verified") or not credentials.exists(self.credential_target):
             raise NeedHuman("login_missing", "auto login not set up")
         if not (self.express_exe and Path(self.express_exe).is_file()):
-            raise NeedHuman("login_missing", "Express program not found")
+            found = self.relocate() if self.relocate is not None else ""
+            if not found:
+                raise NeedHuman("program_missing", "Express program not found")
+            self.express_exe = found
+            if hasattr(self.desk, "express_exe"):
+                self.desk.express_exe = found
         pid = self.launch(self.express_exe)
         self.opened_by_us = True
         if pid and hasattr(self.desk, "bind"):
@@ -292,14 +316,17 @@ class Session:
         登记表在 Express 程序所在的年度文件夹（同 CC 选账套时读的那一份）；读不到、没登记回 (0, "")。"""
         from ..account_probe import probe_account_sets
 
-        root = str(Path(self.express_exe).parent) if self.express_exe else ""
-        try:
-            sets = probe_account_sets(root, include_details=False) if root else []
-        except Exception:  # noqa: BLE001 — 读不到登记表：请人选
-            return 0, ""
-        for item in sets:
-            if self.same_place(item.path, self.account_dir):
-                return int(item.row or 0), str(item.name or "")
+        # 先看程序所在的年度文件夹（本地服务器版 Express 的登记表就在那里，原来的取法）；那里没登记这本账套再看这张单的数据根
+        # （云端程序装在别处，登记表在数据目录里，12-01）
+        places = [str(Path(self.express_exe).parent) if self.express_exe else "", self.express_root]
+        for root in dict.fromkeys(place for place in places if place):
+            try:
+                sets = probe_account_sets(root, include_details=False)
+            except Exception:  # noqa: BLE001 — 读不到登记表：看下一处，都不行就请人选
+                continue
+            for item in sets:
+                if self.same_place(item.path, self.account_dir):
+                    return int(item.row or 0), str(item.name or "")
         return 0, ""
 
     def _wait(self, ok: Callable[[], bool], seconds: float) -> bool:

@@ -505,9 +505,14 @@ def test_operator_opens_the_express_program_of_the_documents_year(tmp_path):
     year = tmp_path / "69EXP"
     year.mkdir()
     (year / "ExpressI.exe").write_bytes(b"")
+    (tmp_path / "68EXP").mkdir()
+    (tmp_path / "68EXP" / "ExpressI.exe").write_bytes(b"")
     member = str(tmp_path / "68EXP" / "ExpressI.exe")
     assert express_program(SimpleNamespace(express_root=str(year), express_exe=member)) == str(year / "ExpressI.exe")
     assert express_program(SimpleNamespace(express_root=str(tmp_path / "70EXP"), express_exe=member)) == member
+    # 成员的程序也不在了：不再交出一个不存在的路径（代录按 program_missing 停，见 test_express_program.py）
+    gone = str(tmp_path / "67EXP" / "ExpressI.exe")
+    assert express_program(SimpleNamespace(express_root=str(tmp_path / "70EXP"), express_exe=gone)) == ""
 
 
 def test_session_reports_what_express_said_when_the_login_is_refused_and_never_retries(monkeypatch):

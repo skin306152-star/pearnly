@@ -568,15 +568,35 @@ class Host:
             return ""
 
 
-def express_program(settings) -> str:
-    """开哪个 Express 程序：这张单所在数据根（年度文件夹）里的 ExpressI.exe；没有才用这个成员配的。
-    成员配的是配对时那一年的（10-27 实机：69EXP 的单用了成员默认的 68EXP 程序）；直写不开程序，代录要开对年度的。"""
+def express_program(settings, member=None, *, find: Optional[Callable] = None,
+                    save: Optional[Callable[[str, str], None]] = None) -> str:
+    """开哪个 Express 程序（本地、云端同一套，``program.find_program``）：这张单所在数据根（年度文件夹）里的 ExpressI.exe 优先
+    （10-27 实机：69EXP 的单用了成员默认的 68EXP 程序），其次成员配置里还在的那个，再按本会话在跑的 Express、系统登记找。
+    都没有回 ``""``（代录按 program_missing 停）。
+
+    成员配置里的程序文件不在了而这次找到了：写回这个成员的配置（``member`` 是成员配置，带 ``profile_id``），下次直接用；
+    成员配置的程序还在时不改（本地按年度取的程序不写回，与原来一样）。"""
+    from .program import find_program
+
     root = str(getattr(settings, "express_root", "") or "").strip()
-    if root:
-        candidate = Path(root) / "ExpressI.exe"
-        if candidate.is_file():
-            return str(candidate)
-    return str(getattr(settings, "express_exe", "") or "")
+    saved = str(getattr(settings, "express_exe", "") or "").strip()
+    found = (find or find_program)(roots=[root] if root else [], saved=saved)
+    profile = str(getattr(member, "profile_id", "") or "") if member is not None else ""
+    if found and profile and found != saved and not (saved and os.path.isfile(saved)):
+        try:
+            (save or _save_program)(profile, found)
+            if hasattr(member, "update"):
+                member.update(express_exe=found)
+            log.info("Express 程序已找到并写回成员配置 · 成员=%s · 程序=%s", profile, found)
+        except Exception as exc:  # noqa: BLE001 — 写不回只影响下次还要再找
+            log.warning("Express 程序写回成员配置失败：%s", type(exc).__name__)
+    return found
+
+
+def _save_program(profile_id: str, exe: str) -> None:
+    from ..profile_store import ProfileStore
+
+    ProfileStore.load().set_express_exe(profile_id, exe)
 
 
 def front_of(desk) -> Dict:
@@ -614,16 +634,18 @@ def express_factory(state, store, settings, root: Path, notify, member=None):
     from .session import Session
 
     recipe = R.load()
-    exe = express_program(settings)
+    exe = express_program(settings, member)
     desk = BackgroundDesk(exe)
     book = DbfBook(settings.account_dir)
     session = Session(desk, recipe, express_exe=exe, account_dir=str(settings.account_dir),
                       company_name=str(getattr(settings, "account_company", "") or ""),
                       credential_target=credentials.target("default"),  # 这个 Windows 用户的 Express 登录，一份
-                      on_claim=lambda pid: mark_opened(root, pid, state.id, exe, str(settings.account_dir)),
+                      on_claim=lambda pid: mark_opened(root, pid, state.id, session.express_exe, str(settings.account_dir)),
                       on_gone=lambda pid: unmark(root, pid),
                       own_pids=lambda: [int(pid) for pid in read_marks(root)],
-                      ensure_login=cloud_login())
+                      ensure_login=cloud_login(),
+                      relocate=lambda: express_program(settings, member),
+                      express_root=str(getattr(settings, "express_root", "") or ""))
     evidence_root = root / "evidence"
     evidence = Evidence(evidence_root, state.id)
     holder: Dict = {}

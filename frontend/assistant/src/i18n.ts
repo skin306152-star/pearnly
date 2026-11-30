@@ -1231,7 +1231,7 @@ const OPERATOR = {
     reason: {
       party_missing: "Party not in Express", item_missing: "Item not in Express", tax_setting_mismatch: "Party VAT setting differs from the invoice",
       period_locked: "Period closed", period_outside: "Date outside the account set period", negative_stock: "Not enough stock",
-      login_failed: "Express sign-in failed", login_missing: "Express sign-in not set", license: "Express license limit reached",
+      login_failed: "Express sign-in failed", login_missing: "Express sign-in not set", program_missing: "Express program not found", license: "Express license limit reached",
       company_mismatch: "Company does not match the task", company_pick: "Choose the company in Express",
       account_in_use: "Account signed in elsewhere", account_set_unavailable: "Account set unavailable",
       recipe_mismatch: "Document type not supported yet", unsupported: "Document type not supported yet",
@@ -1309,7 +1309,7 @@ const OPERATOR = {
     reason: {
       party_missing: "Express 中没有此对方", item_missing: "Express 中没有此商品", tax_setting_mismatch: "对方税务设置与票面不符",
       period_locked: "期间已关账", period_outside: "日期不在账套期间内", negative_stock: "库存不够",
-      login_failed: "Express 登录失败", login_missing: "Express 登录未设置", license: "Express 授权名额已满",
+      login_failed: "Express 登录失败", login_missing: "Express 登录未设置", program_missing: "未找到 Express 程序", license: "Express 授权名额已满",
       company_mismatch: "公司与任务不符", company_pick: "请在 Express 中选择公司",
       account_in_use: "账号已在别处登录", account_set_unavailable: "账套无法打开",
       recipe_mismatch: "此类单据暂不支持", unsupported: "此类单据暂不支持",
@@ -1387,7 +1387,7 @@ const OPERATOR = {
     reason: {
       party_missing: "ไม่มีคู่ค้านี้ใน Express", item_missing: "ไม่มีสินค้านี้ใน Express", tax_setting_mismatch: "การตั้งค่าภาษีของคู่ค้าไม่ตรงกับใบกำกับ",
       period_locked: "งวดปิดบัญชีแล้ว", period_outside: "วันที่อยู่นอกงวดของชุดบัญชี", negative_stock: "สต็อกไม่พอ",
-      login_failed: "เข้าสู่ระบบ Express ไม่สำเร็จ", login_missing: "ยังไม่ได้ตั้งค่าการเข้าสู่ระบบ Express", license: "สิทธิ์ใช้งาน Express เต็ม",
+      login_failed: "เข้าสู่ระบบ Express ไม่สำเร็จ", login_missing: "ยังไม่ได้ตั้งค่าการเข้าสู่ระบบ Express", program_missing: "ไม่พบโปรแกรม Express", license: "สิทธิ์ใช้งาน Express เต็ม",
       company_mismatch: "บริษัทไม่ตรงกับงาน", company_pick: "เลือกบริษัทใน Express",
       account_in_use: "บัญชีเข้าสู่ระบบที่อื่นอยู่", account_set_unavailable: "เปิดชุดบัญชีไม่ได้",
       recipe_mismatch: "ยังไม่รองรับเอกสารประเภทนี้", unsupported: "ยังไม่รองรับเอกสารประเภทนี้",
@@ -1465,7 +1465,7 @@ const OPERATOR = {
     reason: {
       party_missing: "Express にこの取引先がありません", item_missing: "Express にこの商品がありません", tax_setting_mismatch: "取引先の税設定が請求書と一致しません",
       period_locked: "期間は締め済みです", period_outside: "日付が会計データの期間外です", negative_stock: "在庫が足りません",
-      login_failed: "Express にログインできません", login_missing: "Express ログインが未設定です", license: "Express のライセンス数の上限です",
+      login_failed: "Express にログインできません", login_missing: "Express ログインが未設定です", program_missing: "Express のプログラムが見つかりません", license: "Express のライセンス数の上限です",
       company_mismatch: "会社がタスクと一致しません", company_pick: "Express で会社を選択してください",
       account_in_use: "アカウントが別の場所でログイン中です", account_set_unavailable: "会計データを開けません",
       recipe_mismatch: "この種類の伝票にはまだ対応していません", unsupported: "この種類の伝票にはまだ対応していません",

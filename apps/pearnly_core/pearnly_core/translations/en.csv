@@ -347,6 +347,7 @@ Express history,Express history
 Express is waiting for a choice,Express is waiting for a choice
 Express license limit reached,Express license limit reached
 Express no.,Express no.
+Express program not found,Express program not found
 Express reopened,Express reopened
 Express sign-in failed,Express sign-in failed
 Express sign-in not set,Express sign-in not set
@@ -1497,6 +1498,7 @@ operator.report.reason.party_missing,Party not in Express
 operator.report.reason.period_locked,Period closed
 operator.report.reason.period_outside,Date outside the account set period
 operator.report.reason.placeholder_left,Blank document left to void
+operator.report.reason.program_missing,Express program not found
 operator.report.reason.readback_mismatch,Amount and VAT differ
 operator.report.reason.recipe_mismatch,Document type not supported yet
 operator.report.reason.result_unknown,Result unknown

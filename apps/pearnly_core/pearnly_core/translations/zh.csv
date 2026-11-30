@@ -347,6 +347,7 @@ Express history,Express 历史
 Express is waiting for a choice,Express 有提示框待选择
 Express license limit reached,Express 授权名额已满
 Express no.,Express 单号
+Express program not found,未找到 Express 程序
 Express reopened,Express 已重新打开
 Express sign-in failed,Express 登录失败
 Express sign-in not set,Express 登录未设置
@@ -1499,6 +1500,7 @@ operator.report.reason.party_missing,Express 中没有此对方
 operator.report.reason.period_locked,期间已关账
 operator.report.reason.period_outside,日期不在账套期间内
 operator.report.reason.placeholder_left,Express 留有空单待作废
+operator.report.reason.program_missing,未找到 Express 程序
 operator.report.reason.readback_mismatch,金额和税不一致
 operator.report.reason.recipe_mismatch,此类单据暂不支持
 operator.report.reason.result_unknown,结果不明

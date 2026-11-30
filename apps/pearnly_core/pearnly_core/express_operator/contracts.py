@@ -26,6 +26,7 @@ REASONS = {
     "negative_stock": HUMAN,
     "login_failed": HUMAN,
     "login_missing": HUMAN,
+    "program_missing": HUMAN,  # 这台电脑上找不到 Express 程序（整批停：同批后面的单开的是同一个程序）
     "license": HUMAN,
     "company_mismatch": HUMAN,
     "company_pick": HUMAN,  # 停在 Express 公司列表、要人选这家（配方没核过或登记表里找不到）
@@ -59,8 +60,8 @@ REASONS = {
 # 代录回执原因最多存多长（``[OPERATOR_<原因>] <说明>`` 整段，CC 桌面版说明最多 2000 字）：同
 # ``cc_desktop.wire.ack_rules.OPERATOR_REASON_MAX``（测试守住两边一致）
 REASON_MAX = 2100
-BATCH_STOPPERS = frozenset({"company_mismatch", "login_failed", "login_missing", "license", "network_down", "budget",
-                            "account_in_use", "account_set_unavailable"})
+BATCH_STOPPERS = frozenset({"company_mismatch", "login_failed", "login_missing", "program_missing", "license", "network_down",
+                            "budget", "account_in_use", "account_set_unavailable"})
 
 
 def level(reason: str) -> str:

@@ -1,0 +1,215 @@
+# -*- coding: utf-8 -*-
+"""代录开哪个 Express 程序（``express_operator.program.find_program``，本地与云端同一个函数）、找不到时的原因码与重找、
+找到后写回成员配置（12-01 云端首次代录 ``[OPERATOR_LOGIN_MISSING] Express program not found``）。"""
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from companion.express_operator import contract as K
+from companion.express_operator import credentials
+from companion.express_operator import host as H
+from companion.express_operator import program as P
+from companion.express_operator.engine import NeedHuman
+from companion.express_operator.session import Session
+
+
+def _exe(folder: Path) -> str:
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "ExpressI.exe"
+    path.write_bytes(b"")
+    return str(path)
+
+
+def _never():
+    raise AssertionError("前面已经找到了，不该再查")
+
+
+# ── 查找顺序 ───────────────────────────────────────────────────────────────
+def test_the_documents_year_folder_comes_first(tmp_path):
+    year = _exe(tmp_path / "69EXP")
+    saved = _exe(tmp_path / "68EXP")
+    assert P.find_program(roots=[str(tmp_path / "69EXP")], saved=saved, running=_never, registered=_never) == year
+
+
+def test_a_saved_program_that_still_exists_comes_before_running_and_registered(tmp_path):
+    saved = _exe(tmp_path / "Express")
+    assert P.find_program(roots=[str(tmp_path / "data")], saved=saved, running=_never, registered=_never) == saved
+
+
+def test_the_running_express_of_this_session_is_used_when_the_saved_path_is_gone(tmp_path):
+    program = _exe(tmp_path / "Program Files" / "ExpressI")
+    found = P.find_program(roots=[str(tmp_path / "ExpressI-Cloud")], saved=str(tmp_path / "ExpressI-Cloud" / "ExpressI.exe"),
+                           running=lambda: [program], registered=_never)
+    assert found == program
+
+
+def test_system_registrations_are_the_last_place_looked(tmp_path):
+    program = _exe(tmp_path / "Apps" / "Express")
+    found = P.find_program(roots=[], saved="", running=lambda: [],
+                           registered=lambda: [f'"{program}",0', str(tmp_path / "gone" / "ExpressI.exe")])
+    assert found == program
+
+
+def test_nothing_found_is_an_empty_answer_and_other_programs_never_count(tmp_path):
+    other = tmp_path / "SQL" / "sqlservr.exe"
+    other.parent.mkdir()
+    other.write_bytes(b"")
+    assert P.find_program(roots=[str(tmp_path)], saved=str(other), running=lambda: [str(other)],
+                          registered=lambda: [str(other)]) == ""
+
+
+def test_a_failing_probe_does_not_stop_the_next_one(tmp_path):
+    program = _exe(tmp_path / "Apps")
+
+    def broken():
+        raise OSError("access denied")
+
+    assert P.find_program(roots=[], saved="", running=broken, registered=lambda: [program]) == program
+
+
+def test_probes_off_windows_find_nothing():
+    assert P.running_programs() == [] and P.registered_programs() == []
+
+
+# ── 本地、云端同一个函数（host.express_program），找到后写回 ─────────────────────
+def test_local_keeps_the_year_program_and_writes_nothing_back(tmp_path):
+    year = _exe(tmp_path / "69EXP")
+    member_exe = _exe(tmp_path / "68EXP")
+    saved = []
+    settings = SimpleNamespace(express_root=str(tmp_path / "69EXP"), express_exe=member_exe)
+    member = SimpleNamespace(profile_id="profile-1")
+    assert H.express_program(settings, member, save=lambda *a: saved.append(a)) == year
+    assert saved == []  # 成员的程序还在：按年度取的程序不写回（与原来一样）
+
+
+def test_cloud_finds_the_running_program_and_writes_it_back_once(tmp_path):
+    program = _exe(tmp_path / "Program Files" / "ExpressI")
+    stale = str(tmp_path / "ExpressI-Cloud" / "ExpressI.exe")
+    settings = SimpleNamespace(express_root=str(tmp_path / "ExpressI-Cloud"), express_exe=stale)
+    member = SimpleNamespace(profile_id="cloud-erp", update=lambda **kw: member.__dict__.update(kw))
+    saved = []
+
+    def find(**kw):
+        return P.find_program(**kw, running=lambda: [program], registered=lambda: [])
+
+    assert H.express_program(settings, member, find=find, save=lambda *a: saved.append(a)) == program
+    assert saved == [("cloud-erp", program)] and member.express_exe == program
+
+
+def test_the_same_finder_serves_cloud_members_and_operator_entry(tmp_path, monkeypatch):
+    """云端建成员（cloud_members.sync）与代录（host.express_program）用的是同一个 find_program。"""
+    from companion.cloud_link import cloud_members
+
+    calls = []
+    monkeypatch.setattr(P, "find_program", lambda **kw: calls.append(kw) or "")
+    H.express_program(SimpleNamespace(express_root="R", express_exe=""))
+    assert calls == [{"roots": ["R"], "saved": ""}]
+    assert "find_program" in Path(cloud_members.__file__).read_text(encoding="utf-8")
+
+
+def test_profile_store_writes_only_the_program_path(tmp_path):
+    from companion.profile_store import ProfileStore, ProfileStoreError
+
+    import base64
+
+    class _Protector:
+        def protect(self, value):
+            return "dpapi-current-user:v1:" + base64.b64encode(value[::-1].encode()).decode()
+
+        def unprotect(self, value):
+            return base64.b64decode(value.split(":", 2)[2]).decode()[::-1]
+
+    store = ProfileStore.load(tmp_path / "companion.json", protector=_Protector())
+    cfg = store.new_runtime_config()
+    cfg.update(bearer_token="exp_X_y", account_dir="D:\\b", account_set="D:\\b", express_exe="D:\\old\\ExpressI.exe",
+               profile_id="p1")
+    store.save_profile(cfg)
+    ProfileStore.load(tmp_path / "companion.json", protector=_Protector()).set_express_exe("p1", "C:\\E\\ExpressI.exe")
+    again = ProfileStore.load(tmp_path / "companion.json", protector=_Protector()).runtime_config("p1")
+    assert again.express_exe == "C:\\E\\ExpressI.exe" and again.bearer_token == "exp_X_y" and again.account_dir == "D:\\b"
+    with pytest.raises(ProfileStoreError):
+        store.set_express_exe("nobody", "x")
+
+
+# ── 开 Express 前：程序不在了就重找；找不到是 program_missing，不是 login_missing ──────────────
+class _Desk:
+    express_exe = ""
+
+
+def _session(exe, **kw):
+    recipe = SimpleNamespace(login={"verified": True}, data={})
+    launched = []
+    s = Session(_Desk(), recipe, express_exe=exe, account_dir="D:\\c\\TEST", company_name="", credential_target="t",
+                launch=lambda path: launched.append(path) or 0, sleep=lambda _s: None, **kw)
+    s.stage = lambda: "login"
+    return s, launched
+
+
+def test_a_missing_program_is_its_own_reason_and_stops_the_whole_task(monkeypatch, tmp_path):
+    monkeypatch.setattr(credentials, "exists", lambda _t: True)
+    s, launched = _session(str(tmp_path / "gone" / "ExpressI.exe"), relocate=lambda: "")
+    with pytest.raises(NeedHuman) as e:
+        s._start_express()
+    assert e.value.reason == "program_missing" and launched == []
+    assert K.level("program_missing") == K.HUMAN and "program_missing" in K.BATCH_STOPPERS
+
+
+def test_a_program_that_moved_is_found_again_before_starting(monkeypatch, tmp_path):
+    monkeypatch.setattr(credentials, "exists", lambda _t: True)
+    program = _exe(tmp_path / "new")
+    s, launched = _session(str(tmp_path / "gone" / "ExpressI.exe"), relocate=lambda: program)
+    s._start_express()
+    assert launched == [program] and s.express_exe == program and s.desk.express_exe == program
+
+
+def test_login_not_set_up_is_still_login_missing(monkeypatch, tmp_path):
+    monkeypatch.setattr(credentials, "exists", lambda _t: False)
+    s, launched = _session(_exe(tmp_path / "E"), relocate=_never)
+    with pytest.raises(NeedHuman) as e:
+        s._start_express()
+    assert e.value.reason == "login_missing" and launched == []
+
+
+# ── 程序不在数据目录里：起始位置与公司登记表看数据根 ────────────────────────────
+def _registry(folder: Path) -> None:
+    (folder / "secure").mkdir(parents=True, exist_ok=True)
+    (folder / "secure" / "SCCOMP.DBF").write_bytes(b"")
+
+
+def test_express_starts_in_its_own_year_folder_when_it_has_the_registry(tmp_path):
+    year = tmp_path / "69EXP"
+    exe = _exe(year)
+    _registry(year)
+    s, _ = _session(exe, express_root=str(tmp_path / "other"))
+    assert s.workdir(exe) == str(year)
+
+
+def test_express_installed_elsewhere_starts_in_the_data_root(tmp_path):
+    exe = _exe(tmp_path / "Program Files" / "ExpressI")
+    data = tmp_path / "ExpressI-Cloud"
+    _registry(data)
+    s, _ = _session(exe, express_root=str(data))
+    assert s.workdir(exe) == str(data)
+    s2, _ = _session(exe, express_root="")
+    assert s2.workdir(exe) == str(Path(exe).parent)
+
+
+def test_company_row_falls_back_to_the_data_root_registry(monkeypatch, tmp_path):
+    from companion import account_probe
+
+    exe = str(tmp_path / "Program Files" / "ExpressI.exe")
+    data = str(tmp_path / "ExpressI-Cloud")
+    seen = []
+
+    def probe(root, include_details=False):
+        seen.append(root)
+        if root != data:
+            raise FileNotFoundError(root)
+        return [SimpleNamespace(path="D:\\c\\TEST", row=4, name="Z1")]
+
+    monkeypatch.setattr(account_probe, "probe_account_sets", probe)
+    s, _ = _session(exe, express_root=data)
+    assert s._registry_target() == (4, "Z1") and seen == [str(Path(exe).parent), data]
