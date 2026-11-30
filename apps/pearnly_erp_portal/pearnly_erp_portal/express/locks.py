@@ -11,11 +11,11 @@ from frappe import _
 
 LOCKED = {
     "ERP Customer": ("customer_name", "party_type", "tax_id", "branch_type", "branch_no", "address", "contact_phone",
-                     "is_active", "express_code", "express_company", "express_book"),
+                     "is_active", "express_code", "express_company", "express_book", "express_claimed_from"),
     "ERP Supplier": ("supplier_name", "tax_id", "branch_type", "branch_no", "address", "phone", "is_active",
-                     "express_code", "express_company", "express_book"),
+                     "express_code", "express_company", "express_book", "express_claimed_from"),
     "ERP Product": ("product_name", "code", "internal_code", "barcode", "base_unit", "unit", "unit_price", "price_set", "is_active",
-                    "express_code", "express_stock", "express_company", "express_book"),
+                    "express_code", "express_stock", "express_company", "express_book", "express_claimed_from"),
     "ERP Warehouse": ("warehouse_name", "company", "is_active", "express_code", "express_book"),
 }
 # 接了 Express 的公司（有 express_book）：抬头的名称、地址、电话以 Express 账套为准，同步时覆盖（主会话 10-26，打印抬头取自这里）

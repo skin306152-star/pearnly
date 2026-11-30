@@ -209,6 +209,50 @@ class Claim(unittest.TestCase):
                          {"folder": "TEST", "rows": {"STMAS": 31}, "counts": {"products": 0}})
 
 
+class RetireScope(unittest.TestCase):
+    """主会话 11-30 定 A：认领自别的账套的档（express_claimed_from）不被现用账套的同步停用；落库按码认到就清空，之后照常；同步来的照旧。"""
+
+    def run_parties(self, book_key, rows):
+        current = {
+            "CUS-1": frappe._dict(name="CUS-1", customer_name="One", express_code="C-1", express_claimed_from=OTHER["key"]),
+            "CUS-2": frappe._dict(name="CUS-2", customer_name="Two", express_code="C-2", express_claimed_from=OTHER["key"]),
+            "CUS-3": frappe._dict(name="CUS-3", customer_name="Three", express_code="C-3", express_claimed_from=None),
+        }
+        upserted = {}
+        with patch.object(masters, "_mine", return_value=({"C-1": "CUS-1", "C-2": "CUS-2", "C-3": "CUS-3"},
+                                                          ["CUS-1", "CUS-2", "CUS-3"], [], current)), \
+                patch.object(masters, "_upsert", side_effect=lambda doctype, name, values, row=None:
+                             upserted.__setitem__(name, values) or 1), \
+                patch.object(masters, "_insert_new", return_value=0), patch.object(masters, "_rename", return_value=0), \
+                patch.object(masters, "_retire", return_value=0) as retire:
+            masters._parties(masters.CUSTOMER, "CO-1", "TEST", rows, masters._customer_fields, book_key=book_key)
+        return upserted, retire.call_args.args[1]
+
+    def test_a_claimed_record_is_not_retired_by_another_sets_sync(self):
+        upserted, retired = self.run_parties(BOOK["key"], [])
+        self.assertEqual(retired, ["CUS-3"])  # 同步来的照旧停用；认领自 OTHER 的两条不归 BOOK 管
+
+    def test_found_by_code_in_the_landed_set_clears_the_mark_then_retires_as_usual(self):
+        upserted, retired = self.run_parties(BOOK["key"], [{"code": "C-1", "name": "One", "tax_id": "", "branch": ""}])
+        self.assertIsNone(upserted["CUS-1"][masters.CLAIMED_FROM])  # 现用账套里也有它：清掉，从此与同步来的一样
+        self.assertEqual(retired, ["CUS-3"])
+        self.assertTrue(masters._retirable(frappe._dict(express_claimed_from=None), BOOK["key"]))
+
+    def test_the_set_it_was_claimed_from_still_retires_it(self):
+        _upserted, retired = self.run_parties(OTHER["key"], [])
+        self.assertEqual(retired, ["CUS-1", "CUS-2", "CUS-3"])  # 跨年度 / 同一本里没了：照旧停用
+
+    def test_a_claim_records_the_set_it_came_from(self):
+        doc = MagicMock()
+        doc.name = "CUS-NEW"
+        with patch.object(frappe, "local", SimpleNamespace(site="t"), create=True), \
+                patch("pearnly_core.execution.state.store", return_value=MagicMock()), \
+                patch.object(frappe, "db", Mock(get_value=Mock(return_value=None)), create=True), \
+                patch.object(frappe, "get_doc", return_value=doc) as get_doc:
+            masters.claim(masters.CUSTOMER, "CO-1", OTHER, {"express_code": "C-9", "customer_name": "Nine"})
+        self.assertEqual(get_doc.call_args.args[0][masters.CLAIMED_FROM], OTHER["key"])
+
+
 class Party(Base):
     def test_a_unique_tax_and_branch_is_claimed(self):
         with patch.object(book_match, "book_for", return_value=BOOK), \

@@ -421,7 +421,8 @@ def _land(company, book, made, inline=True):
         return {"state": SYNCING, "account_set": book["key"], "label": book["label"]}
     _record(company, {"state": SYNCING})
     frappe.db.commit()  # 公司页看得到「落库中」
-    counts = apply(company, book["label"], data, stale=_stock_stale(book["key"], since), company_name=book.get("company") or "")
+    counts = apply(company, book["label"], data, stale=_stock_stale(book["key"], since), company_name=book.get("company") or "",
+                   book_key=book["key"])
     return {"state": READY, "account_set": book["key"], "label": book["label"], **counts}
 
 
@@ -442,7 +443,8 @@ def land(company, book_key, label, since="", company_name=""):
             return {"state": "masters_invalid"}
         _record(company, {"state": SYNCING})
         frappe.db.commit()
-        result = {"state": READY, **apply(company, label, data, stale=_stock_stale(book_key, since), company_name=company_name)}
+        result = {"state": READY, **apply(company, label, data, stale=_stock_stale(book_key, since), company_name=company_name,
+                                          book_key=book_key)}
     except Exception as error:  # noqa: BLE001
         frappe.db.rollback()
         frappe.log_error(title="ERP Express master sync failed", message=frappe.get_traceback()[-3000:])
@@ -500,15 +502,15 @@ def _sync_once(company):
 STALE = "stale"  # 这一轮库存没套用：读完之后又有单写进去（`_stock_stale`）
 
 
-def apply(company, book, data, stale=False, company_name="", ledger=EXPRESS):
+def apply(company, book, data, stale=False, company_name="", ledger=EXPRESS, book_key=""):
     """把读好的整套主档落进 ERP（幂等：再落一次不改任何东西）。回各类新建 / 更新 / 停用的条数。``stale``：读完之后这份账套又有写账
     回执，库存这一轮不套用（回 ``stock: stale``，调用方再排一轮），主档、仓库照落。``ledger``：主档来自哪种账本（:data:`LEDGERS`，
     MR.ERP 由 `mrerp.masters` 整读后交进来，同一个落库），记在每条档的只读 ``ledger`` 上。"""
     frappe.flags.express_sync_written = 0
     counts = {}
-    counts["customers"] = _parties(CUSTOMER, company, book, data.get("customers"), _customer_fields, ledger)
-    counts["suppliers"] = _parties(SUPPLIER, company, book, data.get("suppliers"), _supplier_fields, ledger)
-    counts["products"] = _products(company, book, data, ledger)
+    counts["customers"] = _parties(CUSTOMER, company, book, data.get("customers"), _customer_fields, ledger, book_key)
+    counts["suppliers"] = _parties(SUPPLIER, company, book, data.get("suppliers"), _supplier_fields, ledger, book_key)
+    counts["products"] = _products(company, book, data, ledger, book_key)
     warehouses, counts["warehouses"] = _warehouses(company, book, data, ledger)
     # 同步建了 / 停了仓之后：没挂仓或挂着停用仓的收银台改挂主仓（10-30，接 Express 的公司第一次收银就报没有仓）
     from pearnly_erp_portal.cashier import terminals
@@ -640,6 +642,13 @@ def _claim(claimed, *finders):
     return None
 
 
+def _retirable(row, book_key) -> bool:
+    """这一条在这次落库里没认到、要按「Express 里没有了」停用吗：写入前认领自别的账套的（:data:`CLAIMED_FROM` 有值、不是这次落库的
+    那本）不停用——它来自对话选中的那本，不归现用账套管；同步来的、认领自这本的照旧停用（跨年度停用口径不变）。"""
+    claimed_from = str((row or {}).get(CLAIMED_FROM) or "")
+    return not claimed_from or claimed_from == str(book_key or "")
+
+
 def _retire(doctype, names, current=None):
     """这家公司在 Express 里已经没有了的档：停用（同步自己写，不受锁）。"""
     changed = 0
@@ -711,10 +720,13 @@ def _supplier_fields(item):
 
 PARTY_FIELDS = {CUSTOMER: ("customer_name", "tax_id", "branch_no", "branch_type", "party_type", "address", "contact_phone"),
                 SUPPLIER: ("supplier_name", "tax_id", "branch_no", "branch_type", "address", "phone")}
-SYNC_FIELDS = ("is_active", "ledger")  # 档上的 express_book 不比对（见文件头）
+# 档上的 express_book 不比对（见文件头）。``express_claimed_from``：写入前按对话账套认领的档记的那本账套键（:func:`claim`）；落库按码
+# 认到它就清空（从此与同步来的档一样），停用时跳过认领自别的账套的档（:func:`_retirable`，11-30 主会话定 A）
+CLAIMED_FROM = "express_claimed_from"
+SYNC_FIELDS = ("is_active", "ledger", CLAIMED_FROM)
 
 
-def _parties(doctype, company, book, rows, fields_of, ledger=None):
+def _parties(doctype, company, book, rows, fields_of, ledger=None, book_key=""):
     name_field = "customer_name" if doctype == CUSTOMER else "supplier_name"
     by_code, ours, free, current = _mine(doctype, company, [*PARTY_FIELDS[doctype], *SYNC_FIELDS])
     free_tax, free_name = {}, {}
@@ -728,7 +740,7 @@ def _parties(doctype, company, book, rows, fields_of, ledger=None):
         if not _first(seen, item["code"]):
             continue
         values = {**fields_of(item), "express_code": item["code"], "express_company": company, "is_active": 1,
-                  "ledger": ledger or EXPRESS}  # 同 :func:`party_values`
+                  "ledger": ledger or EXPRESS, CLAIMED_FROM: None}  # 同 :func:`party_values`
         name = _claim(claimed, lambda: by_code.get(item["code"]), lambda: by_code.get(_loose(item["code"])),
                       lambda: free_tax.pop((item["tax_id"], item["branch"]), None) if item["tax_id"] else None,
                       lambda: free_name.pop(item["name"].casefold(), None),
@@ -745,7 +757,8 @@ def _parties(doctype, company, book, rows, fields_of, ledger=None):
             fresh.append({**values, "express_book": book[:140]})
     changed += _rename(doctype, name_field, renames)
     changed += _insert_new(doctype, fresh)
-    return changed + _retire(doctype, [name for name in ours if name not in claimed], current)
+    return changed + _retire(doctype, [name for name in ours if name not in claimed and _retirable(current.get(name), book_key)],
+                             current)
 
 
 def same_name(current, wanted) -> bool:
@@ -775,7 +788,7 @@ PRODUCT_FIELDS = ("code", "barcode", "product_name", "base_unit", "unit", "expre
                   *SYNC_FIELDS)
 
 
-def _products(company, book, data, ledger=None):
+def _products(company, book, data, ledger=None, book_key=""):
     from pearnly_erp_portal.products import service as products
 
     units = contracts.unit_names(data)
@@ -805,7 +818,7 @@ def _products(company, book, data, ledger=None):
         name = _claim(claimed, lambda: by_code.get(item["code"]), lambda: by_code.get(_loose(item["code"])),
                       lambda: free_code.pop(item["code"], None),
                       lambda: free_name.pop(item["name"].casefold(), None))
-        values = product_values(company, item, ledger)
+        values = {**product_values(company, item, ledger), CLAIMED_FROM: None}
         if not name and not products.taken("code", item["code"], owner=company):
             # 问库而不是在内存里比：按库的排序规则比（泰文声调符号等会被当成一样），内存逐字比会漏
             values["code"] = item["code"]
@@ -819,7 +832,8 @@ def _products(company, book, data, ledger=None):
         else:
             fresh.append({**values, "express_book": book[:140], "origin": ORIGINS[ledger or EXPRESS]})
     changed += _insert_new(PRODUCT, fresh)
-    return changed + _retire(PRODUCT, [name for name in ours if name not in claimed], current)
+    return changed + _retire(PRODUCT, [name for name in ours if name not in claimed and _retirable(current.get(name), book_key)],
+                             current)
 
 
 def product_values(company, item, ledger=None) -> dict:
@@ -866,6 +880,7 @@ def _claim_locked(doctype, company, book, values, code):
         return name
     record = {key: value for key, value in values.items() if key != "units"}
     record["express_book"] = str((book or {}).get("label") or (book or {}).get("key") or "")[:140]
+    record[CLAIMED_FROM] = str((book or {}).get("key") or "")[:140] or None
     if doctype == PRODUCT:
         record["origin"] = ORIGINS.get(record.get("ledger"), "express")
     doc = frappe.get_doc({"doctype": doctype, **record})

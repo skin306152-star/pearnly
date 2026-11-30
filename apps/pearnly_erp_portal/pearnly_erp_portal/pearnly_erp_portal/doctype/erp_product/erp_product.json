@@ -35,6 +35,7 @@
   "express_code",
   "express_company",
   "express_book",
+  "express_claimed_from",
   "express_stock",
   "origin",
   "origin_doctype",
@@ -244,6 +245,14 @@
    "no_copy": 1
   },
   {
+   "fieldname": "express_claimed_from",
+   "fieldtype": "Data",
+   "label": "Express Account Set",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
    "fieldname": "express_stock",
    "fieldtype": "Check",
    "label": "Express Stock Item",
@@ -279,7 +288,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-19 12:00:00.000000",
+ "modified": "2026-11-30 22:00:00.000000",
  "module": "Pearnly ERP Portal",
  "name": "ERP Product",
  "naming_rule": "Expression",
