@@ -45,3 +45,11 @@
 | Updating the proxy entry task | กำลังอัปเดตงานทำใน Express → กำลังอัปเดตงานบันทึกแทน |
 | Proxy Entry Task | งานทำใน Express → งานบันทึกแทน |
 | This proxy entry task has expired. Start a new one. | งานทำใน Express นี้หมดอายุแล้ว กรุณาสร้างใหม่ → งานบันทึกแทนนี้หมดอายุแล้ว กรุณาสร้างใหม่ |
+
+## 核过、不改的两处（code-review medium，主会话 11-30 定）
+
+- CC 桌面版 `companion/src/companion/worker.py` 代录兜底的 `ack_failure("guided entry keys are not supported for operator entry", error_code="PAYLOAD_INVALID")`：
+  界面按错误码显示术语表的四语文案（`intake.error.PAYLOAD_INVALID` / `express.code.PAYLOAD_INVALID`「CC 桌面版无法读取此发票，请核对字段后重新提交」），
+  英文原文只是内部记录，不是用户可见文案，不改（改它还要发 CC 桌面版）。
+- 给模型看的工具说明里的 operator task / operator entry / operator mode（`assistant/tools.py`、`assistant/write_plan.py`、ERP `express/cc_tools.py`）：
+  是给模型的内部叫法，`express_operator.tasks.thread_note` 已写明不许这样对用户说；不在用户可见处，本次不改，也不进旧称检查（`tests/test_proxy_entry_name.py` 的 PROMPT 只拦实操 / hands-on / ทำใน Express）。
