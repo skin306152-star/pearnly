@@ -252,6 +252,7 @@ class Session:
         """把 Express 开到这家公司的这本账套：没开就启动；停在登录窗就自动登录（本人授权过才行）；停在公司列表就选这家
         （配方核过才行，没核过请人选）；工作日期框按「ตกลง」；最后核对公司。开着别的公司 → company_mismatch（不碰）。"""
         self._bind_existing()
+        pressed = ""
         waited = 0  # 按等过的秒数算时限（测试里 sleep 是假的）；每一步本身的等待在各自方法里
         while waited < OPEN_SECONDS:
             stage = self.stage()
@@ -276,11 +277,31 @@ class Session:
                 self._pick_company()
             elif stage == "work_date":
                 # 进公司后 Express 问工作日期（默认今天）：按「ตกลง」（10-26 实机）
-                self.desk.act([{"do": "dialog_button", "text": "ตกลง"}], windows=False)
+                reply = self.desk.act([{"do": "dialog_button", "text": "ตกลง"}], windows=False)
+                result = (reply.get("results") or [{}])[0] if isinstance(reply, dict) else {}
+                if not result.get("ok", True):
+                    pressed = str(result.get("error") or "")[:120]  # 按不下去（例如按钮字不同）：记下，停下时一起报
                 self.sleep(2)
             waited += 2
-        # 一直没走到这家公司的主窗口（卡在某一步）：如实报认不出的画面，不说成「开着别的公司」
-        raise NeedHuman("unknown_screen", f"{self.stage()}: {self.seen_text()}"[:300])
+        # 一直没走到这家公司的主窗口（卡在某一步）：如实报认不出的画面，不说成「开着别的公司」；
+        # 带上当时弹窗的标题、文字与按钮（12-01 云端停在工作日期一步，日志里看不出是哪个框）
+        stage = self.stage()
+        said = self.dialog_text() if stage != "login" else ""  # 登录窗不记（有用户名格）
+        detail = " | ".join(part for part in (f"{stage}: {self.seen_text()}", said,
+                                              f"press: {pressed}" if pressed else "") if part)
+        raise NeedHuman("unknown_screen", detail[:600])
+
+    def dialog_text(self) -> str:
+        """本批这个 Express 当前弹窗（非主窗口）的标题、控件字与按钮，给停下时的说明用。只读窗口清单里已有的字。"""
+        parts = []
+        for w in self._windows():
+            if not (w.get("owned") or w.get("cls") == "#32770"):
+                continue
+            texts = [t for t in w.get("texts", []) if t not in w.get("buttons", [])]
+            parts.append(" / ".join(x for x in [w.get("title", ""), " ".join(texts)[:240],
+                                                ("[" + ", ".join(w.get("buttons", [])) + "]") if w.get("buttons") else ""]
+                                   if x))
+        return " || ".join(parts)
 
     def _starting(self) -> bool:
         """Express 还在启动：主框架是空的（没有状态栏、没有任何控件字；登录窗弹没弹都算）。开着某家公司时状态栏一定有字。"""

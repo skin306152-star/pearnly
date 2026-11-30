@@ -359,3 +359,51 @@ def test_an_express_cc_did_not_start_is_never_ended(monkeypatch, tmp_path):
 @pytest.mark.skipif(__import__("sys").platform == "win32", reason="Windows 上会去开真实进程")
 def test_terminate_off_windows_does_nothing():
     assert P.terminate_express(4242) is False
+
+
+# ── 开公司这一段停下时带上当时弹窗的字（12-01 云端停在工作日期一步，日志里看不出是哪个框） ─────────────
+class _StuckDesk:
+    express_exe = ""
+
+    def __init__(self, windows, refuse=""):
+        self.wins, self.refuse, self.pressed = windows, refuse, 0
+
+    def act(self, actions, windows=True):
+        if actions[0].get("do") == "windows":
+            return {"results": [{"ok": True, "windows": self.wins}]}
+        self.pressed += 1
+        return {"results": [{"ok": False, "error": self.refuse, "refused": True}] if self.refuse else [{"ok": True}]}
+
+
+def _stuck(windows, refuse=""):
+    recipe = SimpleNamespace(login={"title_contains": "LogIn"},
+                             data={"session": {"work_date": "วันที่ทำการ", "company_list": ["ค้นหา"]}})
+    desk = _StuckDesk(windows, refuse)
+    return Session(desk, recipe, express_exe="", account_dir="D:\\c\\TEST", company_name="", credential_target="t",
+                   sleep=lambda _s: None), desk
+
+
+MAIN = {"title": "Express Accounting", "texts": [], "owned": False, "cls": "Afx:400000:8", "rect": [0, 0, 800, 600],
+        "buttons": []}
+
+
+def test_a_stop_while_opening_reports_the_dialog_and_why_the_button_was_not_pressed():
+    box = {"title": "Express", "texts": ["วันที่ทำการ 01/12/2569 ไม่อยู่ในงวดบัญชี", "OK"], "owned": True, "cls": "#32770",
+           "rect": [0, 0, 300, 120], "buttons": ["OK"]}
+    s, desk = _stuck([MAIN, box], refuse="0 buttons named 'ตกลง'")
+    with pytest.raises(NeedHuman) as e:
+        s.ensure_open()
+    assert e.value.reason == "unknown_screen" and desk.pressed > 0
+    assert e.value.detail.startswith("work_date: Express Accounting")
+    assert "ไม่อยู่ในงวดบัญชี" in e.value.detail and "[OK]" in e.value.detail and "press: 0 buttons" in e.value.detail
+
+
+def test_a_stop_on_the_login_window_never_reports_its_fields():
+    login = {"title": "เข้าสู่ระบบ/LogIn", "texts": ["BIT9"], "owned": True, "cls": "#32770", "rect": [0, 0, 300, 120],
+             "buttons": ["OK", "Cancel"]}
+    s, _desk = _stuck([MAIN, login])
+    s._login = lambda _login: None
+    s.program_ok = lambda: True
+    with pytest.raises(NeedHuman) as e:
+        s.ensure_open()
+    assert e.value.detail.startswith("login:") and "BIT9" not in e.value.detail
