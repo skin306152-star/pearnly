@@ -976,6 +976,39 @@ def test_after_pairing_the_bridge_waits_for_the_install_session_to_log_off_befor
     pending.pop(0)()
     assert host.resumed == 1                      # 注销了：回平常连接
     # 回平常连接 2 分钟云端 CC 还没报到（重连回了装之前就登录着的会话）：提示先注销云端登录
+    host.session = types.SimpleNamespace(snapshot=lambda: Snapshot(State.CONNECTED, None, None, "", 0, None))
     pending.pop(0)()
     status = json.loads(bridge.call("cloud_status", "{}"))
     assert status.get("install_logoff") is True and "step" not in status
+
+
+class _KeptHost(_InstallHost):
+    def install_outcome(self):
+        return "kept"
+
+
+def test_when_the_script_says_the_session_was_not_new_the_bridge_resumes_at_once(tmp_path):
+    # 安装脚本的护栏（有桌面外壳 / 业务程序 / 不是刚登录）判定不是新建的安装会话：不注销、在里面起 CC，写 kept；桥不再等它注销
+    host = _KeptHost()
+    pending = []
+    bridge = _bridge(tmp_path, {}, [])
+    bridge._later = lambda ms, fn: pending.append(fn)
+    bridge._cloud_host = host
+    bridge._auto_installing, bridge._auto_install_host = host.host, host
+    host.session = types.SimpleNamespace(snapshot=lambda: Snapshot(State.CONNECTED, None, None, "", 0, None))
+    bridge._end_auto_install(host, "paired")
+    assert host.resumed == 1
+    bridge.shutdown()
+
+
+def test_the_install_outcome_file_is_read_and_cleared(tmp_path):
+    from companion.cloud_link import host as host_mod
+
+    probe = types.SimpleNamespace(ctl_dir=tmp_path)
+    (tmp_path / host_mod.INSTALL_DONE).write_text("kept", encoding="utf-8")
+    (tmp_path / host_mod.INSTALL_HELLO).write_text("1", encoding="utf-8")
+    assert host_mod.CloudHost.install_outcome(probe) == "kept"
+    (tmp_path / host_mod.INSTALL_DONE).write_text("whatever", encoding="utf-8")
+    assert host_mod.CloudHost.install_outcome(probe) == ""
+    host_mod.CloudHost.clear_install_greeting(probe)
+    assert not any(tmp_path.iterdir())

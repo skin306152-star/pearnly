@@ -20,10 +20,42 @@ $ErrorActionPreference = 'Stop'
 
 # -Logoff（11-30，只有桥自动装时的「安装连接」带它）：本脚本就是这个会话的启动程序，结束时注销本会话（成功、失败、出错都注销），
 # 不在这个会话里起 CC（否则它留在一个断开后够不到隧道的会话里）；之后桥的平常连接新登录一次，由启动文件夹的 CC.lnk 拉起云端 CC。
-# 人手动粘贴的命令不带它：照旧在当前桌面里起 CC，不注销
+# 人手动粘贴的命令不带它：照旧在当前桌面里起 CC，不注销。
+#
+# 注销前的护栏（11-30 主会话：绝不能注销用户的工作会话）：「启动程序只在新建会话里执行」是前提，但服务商配置不同、万一在重连回的
+# 旧会话里也跑了，注销就会关掉别人的活。所以注销前先自证这是安装连接刚新建的会话，三条都满足才注销：
+#   1. 本会话里没有 explorer.exe——启动程序替代了桌面外壳，新建的安装会话没有外壳；人平常登录的会话都有；
+#   2. 本会话里没有 ExpressI.exe / EXCEL.EXE / WINWORD.EXE 等业务程序；
+#   3. 本会话是刚登录的——本会话里读得到开始时刻的进程，最早的一个不早于本脚本开始前 10 分钟（只比云端主机自己的时钟，
+#      不用桥那边生成令牌的时刻：两台电脑的时钟可能差几分钟）。
+# 任一条不满足：不注销，当作人手动装（在本会话里起 CC），并在隧道 ctl\install-done 写 kept 告诉桥；注销时写 logoff。
+$scriptStarted = (Get-Process -Id $PID).StartTime
+function Test-FreshInstallSession {
+    try {
+        $sid = (Get-Process -Id $PID).SessionId
+        $procs = @(Get-Process | Where-Object { $_.SessionId -eq $sid })
+        if ($procs | Where-Object { $_.ProcessName -ieq 'explorer' }) { return $false }
+        $busy = @('ExpressI', 'Express', 'EXCEL', 'WINWORD')
+        if ($procs | Where-Object { $busy -contains $_.ProcessName }) { return $false }
+        $times = @($procs | ForEach-Object { try { $_.StartTime } catch { $null } } | Where-Object { $_ })
+        if ($times.Count -eq 0) { return $false }
+        $oldest = ($times | Measure-Object -Minimum).Minimum
+        return (($scriptStarted - $oldest).TotalMinutes -le 10)
+    }
+    catch { return $false }
+}
+$script:freshSession = $false
+if ($Logoff) { $script:freshSession = Test-FreshInstallSession }
+function Write-Done([string]$What) {
+    try { [System.IO.File]::WriteAllText((Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'ctl') 'install-done'), $What) } catch { }
+}
 function Close-Session {
-    if ($Logoff) {
+    if ($Logoff -and $script:freshSession) {
+        Write-Done 'logoff'
         try { & (Join-Path $env:SystemRoot 'System32\logoff.exe') } catch { & (Join-Path $env:SystemRoot 'System32\shutdown.exe') /l }
+    }
+    elseif ($Logoff) {
+        Write-Done 'kept'
     }
 }
 trap { Close-Session; break }
@@ -153,7 +185,8 @@ $link.WorkingDirectory = $dest
 $link.Save()
 [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($link)
 [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
-if (-not $Logoff) {
+if (-not ($Logoff -and $script:freshSession)) {
+    # 人手动装、或护栏判定不是刚新建的安装会话（不注销）：在本会话里起 CC
     Start-Process -FilePath $exe -ArgumentList @('--cloud') -WorkingDirectory $dest | Out-Null
 }
 Stop-With $line $code

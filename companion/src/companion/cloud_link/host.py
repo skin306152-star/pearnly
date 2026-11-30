@@ -68,6 +68,7 @@ CLEANUP_SECONDS = 60.0
 UNINSTALL_SECONDS = 20.0   # 「断开」时等云端删安装的回执（云端靠目录通知看到，兜底 60 秒；超了照常断开）
 WORKERS = 4
 INSTALL_HELLO = "install-hello"   # 安装脚本一开始写的握手文件（ctl\ 下）
+INSTALL_DONE = "install-done"     # 安装脚本带 -Logoff 时结束前写的：logoff（注销了刚新建的安装会话）/ kept（护栏判定不是，没注销）
 SUBST_TIMEOUT = 15
 _NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
 # 会话结束：不在连、不在已连上（断开、等重连、停住）
@@ -821,11 +822,20 @@ class CloudHost:
         except OSError:
             return False
 
-    def clear_install_greeting(self) -> None:
+    def install_outcome(self) -> str:
+        r"""安装脚本收尾写的 ``ctl\install-done``：``logoff`` / ``kept``；还没写回空串。"""
         try:
-            (self.ctl_dir / INSTALL_HELLO).unlink(missing_ok=True)
+            text = (self.ctl_dir / INSTALL_DONE).read_text(encoding="utf-8", errors="replace").strip()
         except OSError:
-            pass
+            return ""
+        return text if text in ("logoff", "kept") else ""
+
+    def clear_install_greeting(self) -> None:
+        for name in (INSTALL_HELLO, INSTALL_DONE):
+            try:
+                (self.ctl_dir / name).unlink(missing_ok=True)
+            except OSError:
+                pass
 
     def run_install_program(self, program: str) -> bool:
         """段 ③ a 路径 A：断开当前连接、再连一次，这一次远端登录后直接跑 ``program``（安装命令，含一次性令牌；不进日志）。
@@ -934,7 +944,7 @@ def _link_password_provider(host: str) -> Callable[[], str]:
 def _ctl_files() -> tuple:
     from . import ctl_files
 
-    return tuple(ctl_files.FILES) + (INSTALL_HELLO,)
+    return tuple(ctl_files.FILES) + (INSTALL_HELLO, INSTALL_DONE)
 
 
 def _step(name: str, action: Callable[[], Any]) -> None:

@@ -132,6 +132,16 @@ def _host_idle(host) -> bool:
     return getattr(snapshot, "state", None) is State.IDLE
 
 
+def _install_outcome(host) -> str:
+    outcome = getattr(host, "install_outcome", None)
+    if not callable(outcome):
+        return ""
+    try:
+        return str(outcome() or "")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _install_greeted(host) -> bool:
     """安装脚本握过手没有；旧宿主 / 测试替身没有这一项时当握过（不按握手判）。"""
     greeted = getattr(host, "install_greeted", None)
@@ -590,6 +600,14 @@ class TomoBridge(QObject):
         self._cloud_cred_forget(cred_handoff.bridge_target(host_name, "default"))
 
     # ---- 段 ③ a：云端 CC 首次自动安装（路径 A：安装连接指定启动程序，不发键） ----
+    def _link_seen(self, name: str) -> bool:
+        try:
+            store = self._cloud_links()
+            link = store.get(name) if store is not None else None
+        except Exception:  # noqa: BLE001
+            return False
+        return bool(getattr(link, "cloud_seen", False))
+
     def _first_install(self, host, by_person: bool) -> bool:
         """这条连接的云端 CC 从没报过状态、这一轮会自动装：第一次连接直接走安装连接（11-30 真机：先建的平常会话装完后
         被重连回去，启动文件夹的 CC.lnk 不会在里面执行，云端 CC 起不来）。"""
@@ -614,6 +632,11 @@ class TomoBridge(QObject):
                 or not callable(getattr(host, "run_install_program", None)):
             return
         if name in self._auto_install_tried and not (by_person and name in self._retry_by_person):
+            return
+        if self._link_seen(name):
+            # 云端 CC 报到过的连接不再自动装（被服务商清掉 / 换了云端账号时由人用「···」→ 云端安装命令）；连上后迟迟不报到，
+            # 页面显示需先注销云端登录（11-30 主会话）
+            self._later(int((AUTO_INSTALL_CONNECT_WAIT + AUTO_INSTALL_START_WAIT) * 1000), lambda: self._check_cloud_started(host))
             return
         self._retry_by_person.discard(name)
         self._auto_install_tried.add(name)
@@ -731,8 +754,8 @@ class TomoBridge(QObject):
     def _check_cloud_started(self, host) -> None:
         """（界面线程）装好后回到平常连接 :data:`AUTO_INSTALL_START_WAIT` 秒，云端 CC 还没报状态：平常连接多半重连回了装之前就登录着的
         会话（启动文件夹的 CC.lnk 只在新登录时执行）→ 页面显示需先注销云端登录；注销后人点「重新连接」新登录一次即可。"""
-        if self._cloud_host is not host or getattr(host, "cloud_state", None) is not None:
-            return
+        if self._cloud_host is not host or getattr(host, "cloud_state", None) is not None or not _host_connected(host):
+            return   # 已报到 / 宿主换了 / 人断开了：不提示
         name = getattr(host, "host", "")
         log.info("云端 CC 装好后没报到，提示先注销云端登录 · 主机=%s", name)
         self._install_logoff.add(name)
@@ -754,8 +777,15 @@ class TomoBridge(QObject):
         def check() -> None:
             if self._cloud_host is not host:
                 return
+            if _install_outcome(host) == "kept":
+                # 脚本的护栏判定这不是刚新建的安装会话（有桌面外壳 / 业务程序 / 不是刚登录的）：没注销、在那个会话里起了 CC
+                log.info("云端安装会话不是新建的，脚本没注销、在里面起了云端 CC · 主机=%s", getattr(host, "host", ""))
+                return self._resume(host)
             if _host_connected(host) and time.monotonic() < deadline:
                 return self._later(AUTO_INSTALL_TICK_MS, check)
+            if _host_connected(host):
+                log.info("云端安装会话 %d 秒内没注销，照常回平常连接 · 主机=%s", int(AUTO_INSTALL_LOGOFF_WAIT),
+                         getattr(host, "host", ""))
             self._resume(host)
 
         check()
