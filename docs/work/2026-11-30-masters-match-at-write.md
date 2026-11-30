@@ -346,7 +346,14 @@ TEST 的资料里有 05-ACER-52X，ERP Product 里没有；那次读主档请求
 
 ## 17. 真机记录
 
-（待补：真机后按 `真机记录 | erp.line.postback.erp_item | <日期> | <被测提交 SHA> | <设备> | <通过 / 不通过：原因> | <步骤与看到的结果>` 写一行）
+真机记录 | erp.line.postback.erp_item | 2026-12-01 | 4b16a5f51 | 三星 + 测试官方号 + testerp 副本（测试机1） | 通过 | 票 A 识别完不问新物料、卡片标入库、认领 CCBK-1130（claimed_from=be4d2124）；票 B 照旧问新物料
+
+- 被测源码：集成分支 `pearnly/train-1201` 的 4b16a5f51（= 手机表格 e6104c2de + 本分支变基后 21 个提交），挂测试机1、外部回读确认；
+  合入头多出的 e12929446 只改测试工具（流程浏览器时区），产品代码与被测相同。
+- 公司 CO-140489（现用账套 69EXP\TEST，key be4d2124…，期间 2026）；没用 Z1：副本里云端连接移除后 Z1 的 `target.pick` 回 account_set_missing。
+  票 A：认领出 PRD-212822（express_company=CO-140489、express_claimed_from=be4d2124…、origin=express），编辑页物料「สมุดทดสอบ CCBK 1130」、入库勾选；
+  票 B：照旧出「全部新建并入库 / 全部只记账 / 逐项选择」。两票已取消（LI-212821、LI-212823），PRD-212822 已停用，资料里的 CCBK-1130 已删。付费识别 2 张。
+- 证据：`~/pearnly-devtools/handoff-1130/主档认领-LINE真机/`（截图 1–6、控制台与清理回读）。
 
 ## 18. 验证（分支头见提交说明；生产镜像 4b5dec8b、本机实验栈 pearnly-mmatch-lab）
 
@@ -360,6 +367,16 @@ TEST 的资料里有 05-ACER-52X，ERP Product 里没有；那次读主档请求
   r1 里收款引导两格不通过，原因是流程造的客户只在 ERP、不在账套客户表（与真实不符），已改 `collection_lib` 造数据，r2 通过；
   other-book 第一次是流程没取计划的账套字段，已补，r2 通过。
 - 代码审查（code-review medium）：发现 5、真问题 5、修了 5（在读同步挡住认得出的行、等待前没写回、流程种子缺单位、认领锁超时抛错、读失败频繁重发）。
+
+### 12-01 变基到 main 795053f2f 与集成分支 pearnly/train-1201
+
+- 变基冲突只有 A1+B 两处（流程 `prepare` 合成 `book_item` + `one_group`；登记表按 id 两边都留）；补单测钉住叠加行为（代录交单只标排队 →
+  紧接着按任务会话账套准备、并列不问；拿不到 → 本对话账套未定），`tests/test_cc_conversation_ledger_erp.py` 35 个通过。
+- GitHub Flows 抓到三条流程（dialog-choice、stop-choice、blocked-answered-once）直接 `push.send(operator=…)` 不带任务号，被硬拦停下；
+  改流程先建代录会话、交单带任务号（线上调用方都带，见第 16 节），不放松硬拦。
+- 本机实验栈（生产镜像 4b5dec8b）：本分支 23 条 44/44、修正后 3 条 3/3、其余代录族 13 条 28/28；train 上两边代表 16 条 28/28；
+  流程浏览器时区固定曼谷后，按 UTC 机器跑 cc.operator / cowork.operator.unknown / cowork.pending.operator 10/10。
+- 全闸门只红产品地图（真机记录补上后转绿）；候选离线 LANE EXIT 0；code-review medium 发现 2、修 2（单测覆盖）；逐提交公开扫描拦截 0。
 
 ### 影响清单逐入口（`scripts/check-impact.py`）
 

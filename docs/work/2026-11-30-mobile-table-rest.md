@@ -43,8 +43,8 @@
 - 没测到：iPhone 上 LINE 内置浏览器（要真 iPhone）；公司页「存货差异」（要接了 Express 且有差异的公司，实验栈没有，靠共用 `p.table` 与表格视图同一接法）；
   物料按台期初弹窗、盘点录入序列号表、Cowork 上传批次表（只换成共用 `p.table`，未单独起流程）。
 
-真机记录 | erp.scan.line.stocktake.liff-camera | 2026-11-30 | a75248835 | — | 没测到：盘点页只改了「各区进度」小表的列（手机也给四列），相机 / LIFF 未动；随第一步的两行一起由集成真机补 | 富菜单「盘点」→ LIFF 打开盘点单 → 开始盘点 → 相机
-真机记录 | cowork.scan.line.stocktake.liff-camera | 2026-11-30 | a75248835 | — | 没测到：同上（Cowork 盘点页「各区进度」小表） | 同 ERP
+真机记录 | erp.scan.line.stocktake.liff-camera | 2026-12-01 | 4b16a5f51 | 三星 SM-A146P LINE | 通过 | 富菜单「盘点」→ LIFF 打开盘点单 → 开始盘点 → 相机授权 → 扫测试码认出物料 → 录数（集成分支 pearnly/train-1201 挂测试机1；与合入头只差测试工具提交 e12929446，产品代码相同）
+真机记录 | cowork.scan.line.stocktake.liff-camera | 2026-12-01 | 4b16a5f51 | 三星 SM-A146P LINE | 通过 | 同 ERP（富菜单「库存盘点」）
 
 ## C. 只读明细（`transactions.js` 共用件）
 - `p.trade.lines(t, {readonly: true})`（已提交的入 / 出 / 调拨 / 物料调整单查看、收银小票查看）不再给原生 Grid，给一个 HTML 格；

@@ -63,5 +63,5 @@
 - 已知限制：行右区按钮很宽的页（DMS 名册）冻结列宽 + 按钮区宽 > 屏宽时，滑到最右名称被带出一小截；列都宽的页（Cowork 团队）手机上按 60% 只能冻名称。
 - code-review medium：5 发现，修 3（电脑端照旧不收窄、隐藏排序列取消排序、测试会话清列设置），2 小问题不改（手机名称列 40% 截断、横竖屏换份要重建列表）。
 
-真机记录 | erp.scan.line.stocktake.liff-camera | 2026-11-30 | 636d9748a | — | 没测到：盘点页只改了明细表的列与选列，相机 / LIFF 未动；要进集成分支由拼车窗口安排三星 LINE 真机 | 富菜单「盘点」→ LIFF 打开盘点单 → 开始盘点 → 相机
-真机记录 | cowork.scan.line.stocktake.liff-camera | 2026-11-30 | 636d9748a | — | 没测到：同上（Cowork 盘点页明细表），相机 / LIFF 未动 | 同 ERP
+真机记录 | erp.scan.line.stocktake.liff-camera | 2026-12-01 | 4b16a5f51 | 三星 SM-A146P LINE | 通过 | 富菜单「盘点」→ LIFF 打开盘点单 → 开始盘点 → 相机授权 → 扫测试码认出物料 → 录数（集成分支 pearnly/train-1201 挂测试机1；与合入头只差测试工具提交 e12929446，产品代码相同）
+真机记录 | cowork.scan.line.stocktake.liff-camera | 2026-12-01 | 4b16a5f51 | 三星 SM-A146P LINE | 通过 | 同 ERP（富菜单「库存盘点」）
