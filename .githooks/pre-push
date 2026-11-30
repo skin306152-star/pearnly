@@ -1,12 +1,17 @@
 #!/bin/sh
-# Shared by this repository's worktrees. main only moves forward to a commit
-# whose GitHub CI already passed (GitHub branch protection is unavailable on
-# this private repository's plan, so this hook is the guard).
+# Shared by this repository's worktrees.
+# 1. Public scan (the repository is public): every commit this push brings that no
+#    remote branch has yet is scanned on its own; any block refuses the push.
+# 2. main only moves forward to a commit whose GitHub CI already passed (GitHub
+#    branch protection is unavailable on this repository's plan, so this hook is the guard).
 set -eu
 zero=0000000000000000000000000000000000000000
 check=architecture-and-offline
 status=0
+tips=
 while read -r local_ref local_sha remote_ref remote_sha; do
+    # Deleting a branch brings no content: nothing to scan.
+    [ "$local_sha" = "$zero" ] || tips="$tips $local_sha"
     [ "$remote_ref" = refs/heads/main ] || continue
     if [ "$local_sha" = "$zero" ]; then
         echo "pre-push: refusing to delete main." >&2
@@ -28,4 +33,30 @@ while read -r local_ref local_sha remote_ref remote_sha; do
         status=1
     fi
 done
-exit "$status"
+
+[ -n "$tips" ] || exit "$status"
+# New commits: what this push brings that no remote-tracking branch already has
+# (a new branch, a fast-forward and a rewritten force push alike), oldest first.
+# shellcheck disable=SC2086
+commits=$(git rev-list --reverse $tips --not --remotes)
+[ -n "$commits" ] || exit "$status"
+scanner="$(git rev-parse --show-toplevel)/scripts/public-scan.py"
+if [ ! -f "$scanner" ]; then
+    echo "pre-push: public scan refused the push: scripts/public-scan.py is missing on this branch. Rebase onto origin/main and push again." >&2
+    exit 1
+fi
+count=$(printf '%s\n' "$commits" | wc -l | tr -d ' ')
+# shellcheck disable=SC2086
+if output=$(python3 "$scanner" --require-dict --commits $commits 2>&1); then
+    echo "pre-push: public scan: $count new commit(s), blocked 0." >&2
+    exit "$status"
+fi
+printf '%s\n' "$output" | grep -v '^public-scan: blocked=' >&2 || true
+if ! printf '%s\n' "$output" | grep -q '^public-scan: blocked=[0-9]* warned=[0-9]* dict=loaded$'; then
+    echo "pre-push: public scan refused the push: the local dictionary is missing or the scan failed (see above)." >&2
+    exit 1
+fi
+bad=$(printf '%s\n' "$output" | sed -n 's/^\([0-9a-f]*\) 结果：拦截 \([1-9][0-9]*\) .*/\1/p' | head -n 1)
+echo "pre-push: public scan refused the push: commit ${bad:-?} adds blocked content (file:line and rule above, values not printed)." >&2
+echo "pre-push: details: python3 scripts/public-scan.py --commits ${bad:-<sha>}; rewrite the commit with placeholder values, then push again." >&2
+exit 1
