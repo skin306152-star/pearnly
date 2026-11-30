@@ -668,6 +668,32 @@ class Fill(Base):
         self.assertTrue(found["review"]["fill"])
 
 
+    def test_cancel_stop_and_reopen_while_filling_write_nothing_and_keep_the_fill(self):
+        """先填票面时：取消 = 这次结束、什么都不写；对话停止之后的确定不办、仍在填票面；documents 源没有「回到某一步」
+        （复核就地改），重开 = 同一张单再开一次（旧的那次作废、新的从填票面开始）。"""
+        found = run.start("S1", "purchase", doc_ids=["I:1"], at="fill")
+        name = found["run"]
+        _plan._to_utc = getattr(_plan, "_to_utc", lambda moment: moment)       # 替身：时钟本来就是同一时区
+        self.now["stopped_at"] = self.tick()                                 # 对话里按了停止（晚于这次最后一次改动）
+        found = run.confirm(name, found["version"], found["review"]["seen"])
+        self.assertEqual((found["outcome"], found["stage"], found["review"]["fill"]), (run.STOPPED, documents.REVIEW, True))
+        self.now["stopped_at"] = None
+        found = run.reopen(name, "documents", found["version"])
+        self.assertEqual((found["outcome"], found["review"]["fill"]), (run.REFUSED, True))
+        again = run.start("S1", "purchase", doc_ids=["I:1"], at="fill")      # 重开：旧的作废，新的照样先填票面
+        self.assertEqual((self.docs[name].status, again["review"]["fill"]), ("cancelled", True))
+        found = run.cancel(again["run"])
+        self.assertEqual(found["status"], "cancelled")
+        self.assertEqual((PLANS, self.confirmed, self.recorded), ([], [], []))  # 都没写、没记答
+
+    def test_the_other_hand_over_steps_do_not_change(self):
+        """``at=asking`` 照旧先判定出题卡，``at=review`` 照旧不出题、没定的留下；都不带 fill。"""
+        asking = run.start("S1", "purchase", doc_ids=["I:1"])
+        self.assertEqual((asking["stage"], "review" in asking), (documents.ASKING, False))
+        review = run.start("S1", "purchase", doc_ids=["I:1", "I:2"], at="review")
+        self.assertEqual((review["stage"], review["review"].get("fill"), review["review"]["held"]), (documents.REVIEW, None, ["I:1", "I:2"]))
+
+
 class OperatorStart(Base):
     """A4：代录开始前那张卡并进引导（`express_operator.guide_start`）：这个月的完整待录清单开一次引导；写过的问再录不录、结果不明的
     问入没入账、没单时问月份；三张卡的题在同一张卡上；确定后带「再录一次」交 `hand_in`。"""
