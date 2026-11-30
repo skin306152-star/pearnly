@@ -538,6 +538,28 @@ def _forget(link: CloudLink, host, handle_forget) -> Optional[str]:
     return code
 
 
+_unreachable = [""]   # 上一次 ctl 检查时隧道盘不可达的错误名（空 = 可达）；只在变化时记日志
+
+
+def checked(check: Callable[[CloudLink], object], link: CloudLink) -> None:
+    """看一遍 ``ctl``：隧道盘暂时不可达（桥重启、装包、网络抖动时 ``\\tsclient`` 回 PermissionError 等 OSError）只在状态变化时记一行、
+    不带堆栈，下一轮兜底再看；恢复时记一行。别的错误照旧带堆栈记下。"""
+    try:
+        check(link)
+    except OSError as exc:
+        name = type(exc).__name__
+        if _unreachable[0] != name:
+            log.info("云端隧道暂时不可达，稍后再看 · 原因=%s", name)
+            _unreachable[0] = name
+        return
+    except Exception:
+        log.exception("云端 ctl 检查失败")
+        return
+    if _unreachable[0]:
+        log.info("云端隧道恢复")
+        _unreachable[0] = ""
+
+
 class CtlWatch:
     """后台线程：``ctl`` 有变化（或每 60 秒兜底）时 :func:`check_ctl`。"""
 
@@ -568,10 +590,7 @@ class CtlWatch:
                     self._reopen()
                 if self._halt.is_set():
                     break
-                try:
-                    self._check(self.link)
-                except Exception:
-                    log.exception("云端 ctl 检查失败")
+                checked(self._check, self.link)
         finally:
             self._close(self._watcher)
 
@@ -683,6 +702,6 @@ def ensure_express_login(connection: str = CONNECTION, *, link: Optional[CloudLi
         return "error"
 
 
-__all__ = ["CloudLink", "CtlWatch", "ReloadingTransport", "Running", "check_ctl", "connect", "current",
+__all__ = ["CloudLink", "CtlWatch", "ReloadingTransport", "Running", "check_ctl", "checked", "connect", "current",
            "ensure_express_login", "find_tunnel_root", "given_root", "install", "paired_device_key", "paired_host", "read_host", "run_pair", "start",
            "take_members", "take_session"]

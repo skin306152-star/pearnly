@@ -210,10 +210,7 @@ def step_cloud_loop() -> None:
         cloud_self.ensure_marker(cloud_self.install_base())   # 11-25 之前装的没有标记：装在我们目录里的那份补上
     except Exception:
         log.exception("云端安装标记检查失败")
-    try:
-        cloud_side.check_ctl(link)   # 桥在会话之后紧跟着写的成员文件：不等监视线程，先看一眼
-    except Exception:
-        log.exception("云端 ctl 检查失败")
+    cloud_side.checked(cloud_side.check_ctl, link)   # 桥在会话之后紧跟着写的成员文件：不等监视线程，先看一眼
     current: list = []
     requests = RequestWorker(lambda: current)
     # 录单或交请求时不自升级（cloud_self.upgrade 推迟到下一次看 ctl）
