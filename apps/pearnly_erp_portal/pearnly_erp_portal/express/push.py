@@ -441,6 +441,17 @@ def send(doctype, name, operator=None, session="", poll=False):
         return _send(doctype, name, operator)
 
 
+def _conversation_lost(company, operator) -> str:
+    """代录交单、CC 对话里的直写（硬拦，11-30 管钱底线「只写对话选中的账套」）：这一次是在对话 / 代录任务里交的，却拿不到这家的
+    本对话账套（任务找不到会话、会话挂的不是这家）→ 回 ``ledger_needed`` 停下，不退回按单据日期另选一本写。网页、LINE、每分钟巡检
+    不在对话里，照旧按日期。"""
+    if not (operator or conversation.session()):
+        return ""
+    if conversation.pinned(_company(company)) is None and enabled(company):
+        return conversation.LEDGER_NEEDED
+    return ""
+
+
 # 写回前再核的账本栏与单据状态（准备途中提交过、作废恰好在这个空档完成：状态变了也放弃这次排件，11-28 B ③）
 LEDGER_SEEN = ("ledger_state", "ledger_job", "ledger_reason", "ledger_book", "ledger_needed", "status")
 
@@ -498,6 +509,11 @@ def _send(doctype, name, operator, poll=False):
         _set(doctype, name, {"ledger_state": None, "ledger_reason": "", "ledger_needed": None})
         frappe.db.commit()
         return {"status": "nothing_to_write"}
+    lost = _conversation_lost(company, operator)
+    if lost:
+        _set(doctype, name, {"ledger_state": contracts.HELD, "ledger_reason": lost, "ledger_needed": None})
+        frappe.db.commit()
+        return {"status": "held", "reason": lost}
     result, vat_fields, unmapped = _prepare_body(doctype, company, body)
     # 写回前再核：准备途中可能提交过（主档落地「不带着事务等」，`masters`），行锁随之放开；锁内重读，账本栏与开始时不一样
     # （这期间有人答了题、另一次准备已排件或停下）就放弃这次的结论，以后到的为准，不盖回旧的「停下、要问」、不再排一件

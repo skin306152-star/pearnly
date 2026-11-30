@@ -2790,6 +2790,7 @@ class UnmappedWarehouse(PushModule):
                 mock.patch.object(self.push.prepare, "prepare", lambda doc, company, ensure:
                                   {"payload": {"payload_version": 4}, "book": {"key": "BK"}}), \
                 mock.patch.object(self.push.jobs, "enqueue", side_effect=AssertionError("must not queue")), \
+                mock.patch.object(self.push.conversation, "pinned", lambda row, task=None: {"status": "set", "key": "BK"}), \
                 mock.patch.object(frappe.db, "commit", lambda: None, create=True):
             result = self.push.send(self.push.PURCHASE, "PI-1", operator={"id": "b1", "index": 1, "total": 1})
         self.assertEqual(result, {"status": "held", "reason": E.WAREHOUSE_UNMAPPED})

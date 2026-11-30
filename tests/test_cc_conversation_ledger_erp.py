@@ -300,6 +300,24 @@ class PlanGateTests(base.PushModule):
         self.addCleanup(patcher.stop)
         frappe.local.pearnly_assistant = {"session_id": "sesn_1"}
         self.addCleanup(setattr, frappe.local, "pearnly_assistant", None)
+        # 这段对话 / 这个代录任务挂的是这家、本对话账套已定（交单硬拦只在拿不到它时停下，见下面那条）
+        self.pin = {"status": "set", "key": "K-1", "label": "T.8", "options": []}
+        patcher = mock.patch.object(conversation, "pinned", lambda row, task=None: self.pin)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_a_push_in_a_conversation_that_cannot_resolve_its_account_set_stops_instead_of_picking_by_date(self):
+        """11-30 云端真机（管钱底线「只写对话选中的账套」）：对话 / 代录里交单却拿不到这家的本对话账套 → 停在「本对话账套未定」，
+        不准备、不按单据日期另选一本写；网页、每分钟巡检不在对话里，照旧。"""
+        self.pin = None
+        self.permitted.add("P:PUR-1")
+        out = self.push.send("Purchase Document", "PUR-1", operator={"id": "b1", "task": "TK1"})
+        self.assertEqual((out["status"], out["reason"]), ("held", conversation.LEDGER_NEEDED))
+        self.assertEqual(self.prepared, [])
+        frappe.local.pearnly_assistant = None
+        fake.STATE.db.table("Purchase Document")["PUR-1"].update(ledger_state=E.QUEUED, ledger_reason="")
+        self.assertEqual(self.push.send("Purchase Document", "PUR-1")["status"], "held")  # 网页路径：照旧准备
+        self.assertEqual(self.prepared, ["Purchase Document"])
 
     def test_a_direct_push_in_a_conversation_without_a_started_plan_is_refused(self):
         out = self.push.send("Purchase Document", "PUR-1")

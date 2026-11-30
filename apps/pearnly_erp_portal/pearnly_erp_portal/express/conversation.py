@@ -94,7 +94,14 @@ def pinned(company_row, task=None) -> dict | None:
     if not company:
         return None
     project, found = _conversation_of(str(task or _TASK.get() or ""))
-    if project != company or not found:
+    if project != company:
+        return None
+    if not found:
+        # 对话 / 代录任务挂的就是这家，却解析不出本对话账套（读出错、账套名单一时读不到）：这家接 Express 就当「未定」停下
+        # （`target.pick` → ``ledger_needed``），不退回按单据日期另选、另问账套（11-30 云端真机：开始卡问账套、推荐了现用的空模板）。
+        # 不接 Express 的公司（MR.ERP、纯 ERP）本来就不用本对话账套，照旧
+        if frappe.db.get_value("ERP Company", company, "express_enabled"):
+            return {"status": "needed", "key": "", "label": "", "options": []}
         return None
     key = str(found.get("id") or "") if found.get("status") == "set" else ""
     return {"status": "set" if key else "needed", "key": key, "label": str(found.get("label") or ""),

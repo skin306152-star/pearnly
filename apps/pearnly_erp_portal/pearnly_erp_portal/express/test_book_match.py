@@ -401,6 +401,28 @@ class LatestTie(unittest.TestCase):
         self.assertEqual(self.target.current(self.ROW, "2026-11-30")["key"], self.TEST["key"])
 
 
+class ConversationPin(unittest.TestCase):
+    """11-30 云端真机：对话挂的就是这家、却解析不出本对话账套时不退回按日期选（开始卡问账套、推荐现用的空模板）。"""
+
+    def pinned(self, project, found, express):
+        from pearnly_erp_portal.express import conversation
+
+        with patch.object(conversation, "_conversation_of", return_value=(project, found)), \
+                patch.object(frappe, "db", Mock(get_value=Mock(return_value=express)), create=True):
+            return conversation.pinned({"name": "CO-1"}, task="TK1")
+
+    def test_unresolved_in_its_own_conversation_is_undecided_not_by_date(self):
+        self.assertEqual(self.pinned("CO-1", None, 1)["status"], "needed")
+        self.assertEqual(self.pinned("CO-1", None, 1)["key"], "")
+
+    def test_other_companies_and_companies_without_express_keep_the_date(self):
+        self.assertIsNone(self.pinned("CO-2", None, 1))
+        self.assertIsNone(self.pinned("CO-1", None, 0))
+
+    def test_a_set_ledger_is_used(self):
+        self.assertEqual(self.pinned("CO-1", {"status": "set", "id": "K", "label": "TEST"}, 1)["key"], "K")
+
+
 class Matched(unittest.TestCase):
     def test_the_book_is_asked_only_when_erp_has_nothing(self):
         ledger = Mock(return_value=({"product": "PRD-9", "express_non_stock": False}, 1))

@@ -63,6 +63,7 @@ class Payload(Case):
         payload = {"payload_version": 4, "doctype": "HP", "lines": []}
         with mock.patch.object(self.push, "document", lambda doctype, name: {"ref": "PI-1@x", "number": "PI-1"}), \
                 mock.patch.object(self.push, "company_of", lambda doctype, name: "CO-1"), \
+                mock.patch.object(self.push.conversation, "pinned", lambda row, task=None: {"status": "set", "key": "BK"}), \
                 mock.patch.object(self.push, "_prepare_body", lambda doctype, company, body:
                                   ({"payload": copy.deepcopy(payload), "book": {"key": "BK-1"}}, None, None)), \
                 mock.patch.object(self.push, "actor_of", lambda *a: "a@x"), \
@@ -97,6 +98,7 @@ class Payload(Case):
         made = []
         with mock.patch.object(self.push, "document", lambda doctype, name: {"ref": "PI-1@x", "number": "PI-1"}), \
                 mock.patch.object(self.push, "company_of", lambda doctype, name: "CO-1"), \
+                mock.patch.object(self.push.conversation, "pinned", lambda row, task=None: {"status": "set", "key": "BK"}), \
                 mock.patch.object(self.push, "_prepare_body", lambda doctype, company, body:
                                   ({"payload": {"payload_version": 4, "doctype": "HP"}, "book": {"key": "BK-1"}}, None, None)), \
                 mock.patch.object(self.push, "operator_owned", lambda doctype, name: False), \
