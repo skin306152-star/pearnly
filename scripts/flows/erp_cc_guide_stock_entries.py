@@ -182,7 +182,44 @@ def verify(lab, manifest, params, camera_code=None):
          and lines("transfer") == [(product, 2.0, wh1)]},
         {"case": "物料调整：按行选仓（仓 02 增加 1 件单价 5、仓 01 减少 1 件）", "seen": entry_adjust,
          "ok": lines("adjust") == [(product, 1.0, wh2), (product, -1.0, wh1)] and cost("adjust") == 5.0},
+        *_closure(lab, manifest, params, rows),
     ]
+
+
+def _closure(lab, manifest, params, rows) -> list:
+    web = _web_and_void(lab, manifest, params)
+    listed = web.get("listed") or {}
+    same = all([(item["name"], item["status"]) for item in listed.get(direction) or []]
+               == [((rows.get(direction) or {}).get("name"), "submitted")] for direction in ("in", "out", "transfer", "adjust"))
+    return [
+        {"case": "闭环：网页库存单页同一列表接口里四张各在、已提交、单号同库里（同在网页办的）", "seen": listed, "ok": same},
+        {"case": "闭环：出库那张在网页走下一步「作废」成功，库存冲回 1 件", "seen": web,
+         "ok": web.get("voided") == "void" and web.get("qty_after") == web.get("qty_before") + 1},
+    ]
+
+
+def _web_and_void(lab, manifest, params) -> dict:
+    """闭环（用户 11-30「网页上看到的结果与在网页办的一样、能继续走后续动作」）：用网页库存单页同一组接口，以本人身份、在这家公司下
+    看列表里这四张（状态已提交、单号与库里一致），再对出库那张走网页的下一步「作废」，读回已作废、库存冲回。"""
+    return lab.python(manifest["site"], f"""
+from pearnly_erp_portal.inventory import api, stock
+from pearnly_erp_portal.masters import company as companies
+frappe.set_user({USER!r})
+out = {{"listed": {{}}}}
+with companies.acting({params['company']!r}):
+    for direction in ("in", "out", "transfer", "adjust"):
+        rows = api.api_list_stock_entries(direction=direction, limit=50)
+        mine = [row for row in rows if str(row.get("reason") or "").startswith("flow {params['tag']} ")]
+        out["listed"][direction] = [{{"name": row["name"], "status": row.get("status"), "doc_no": row.get("doc_no")}} for row in mine]
+    target = (out["listed"].get("out") or [{{}}])[0].get("name")
+    before = stock.current_balance({params['product']!r}, {params['wh1']!r}).qty
+    if target:
+        api.api_void_stock_entry(name=target)
+        frappe.db.commit()
+    out["voided"] = frappe.db.get_value("ERP Stock Entry", target, "status") if target else None
+    out["qty_before"], out["qty_after"] = float(before), float(stock.current_balance({params['product']!r}, {params['wh1']!r}).qty)
+print(json.dumps(out, default=str))
+""")
 
 
 def cleanup(lab, manifest, params):

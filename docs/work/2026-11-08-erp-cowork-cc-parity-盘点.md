@@ -283,15 +283,15 @@ P0 合计约 **写码 9–12 小时 + 机器 5–6 小时**（另加用户试用
 | 物料 | 导入（Excel） | `import_template` `import_products` | 缺 | 对话附件 → 同一导入函数；模板放进对话 | 1.5 |
 | 物料 | 分类建改 | `create_category` `update_category` | 缺 | 主档模板 | 0.5 |
 | 物料 | 按台管理开关、期初、台查询导出 | `serials.*` | 缺 | 只读查询先做；开关属设置，管理员可做 | 2 |
-| 库存 | 在库一览 / 按物料合计 | `stock` `stock_count` `stock_totals` `stock_summary` | 在做 | `erp_stock_lookup`（P2-1） | — |
-| 库存 | 导出 | `stock_export` | 缺 | 单据模板「导出」（产出文件放进对话） | 0.5 |
-| 库存 | 期初（预览 / 提交 / 模板 / 读文件） | `preview_stock_opening` 等 | 缺 | 对话附件 → 同一函数；先预览给人看再提交（同网页两步） | 2 |
-| 仓库 | 建 / 改仓库、仓位 | `create_warehouse` `update_warehouse` `get_locations` `save_locations` | 缺 | 设置类，管理员；主档模板 | 1.5 |
+| 库存 | 在库一览 / 按物料合计 | `stock` `stock_count` `stock_totals` `stock_summary` | 已有（11-30） | 11-30 核对：原写「在做 erp_stock_lookup（P2-1）」，代码里一直没有；11-30 补 `erp_stock_lookup`（同 `stock.stock_overview` 分页）+「库存」卡（`inventory.cc_guide_inventory`） | — |
+| 库存 | 导出 | `stock_export` | 已有（11-30） | 「库存」卡确定 = 库存页导出同一个 `api.stock_export_file`，文件放进对话 | 0.5 |
+| 库存 | 期初（预览 / 提交 / 模板 / 读文件） | `preview_stock_opening` 等 | 缺 | 11-30 核对：接了 Express 的公司网页本身就拒（`inventory/opening_batch.py`「Opening stock is read from Express」），CC 只给接了账本的公司出菜单 → 只剩 MR.ERP 公司；CC 跟网页同样限制（主会话 11-30 定），排在库存类第 4 期 | 2 |
+| 仓库 | 建 / 改仓库、仓位 | `create_warehouse` `update_warehouse` `get_locations` `save_locations` | 缺 | 11-30 核对：接了 Express 的公司网页拒建仓（`inventory/warehouses.py` EXPRESS_FIRST）、同步来的仓名 / 启用锁定；CC 跟网页同样限制，只做改 ERP 自有栏与盘点仓位（库存类第 4 期） | 1.5 |
 | 入库 / 出库 / 调拨 / 物料调整 | 列 / 看 | `list_stock_entries` `get_stock_entry` `stock_entry_total` | 部分（`erp_list_documents` 只看写 Express 的状态） | 单据模板「列 / 看」覆盖四种 | 1.5 |
-| 同上 | 建草稿 / 改草稿 / 提交 / 删草稿 | `create_stock_entry` `update_stock_entry` `submit_stock_entry` `delete_stock_entry_draft` `receive` `issue` `adjust` | 缺 | 单据模板「建 / 改 / 提交」；按行物料与仓位照网页 | 3 |
+| 同上 | 建草稿 / 改草稿 / 提交 / 删草稿 | `create_stock_entry` `update_stock_entry` `submit_stock_entry` `delete_stock_entry_draft` `receive` `issue` `adjust` | 部分（11-30） | 11-30 核对：网页新建是一步建单并提交（`stock-entry.js` submit: 1），草稿只来自「按盘点结果调整物料」；四种「新建并提交」已有引导（`inventory.cc_stock_guides`，11-30 起页面点卡流程电脑 / 手机）、打字 `erp_stock_guide` 开卡；处理盘点草稿、删草稿归库存类第 2 期 | 3 |
 | 同上 | 作废 | `void_stock_entry` | 缺 | 单据模板「作废」；已进 Express 的照现有规则排作废 | 1 |
 | 同上 | 附件 | `stock_upload*` `add_stock_entry_files` `remove_stock_entry_file` | 缺 | 对话附件挂到单据 | 1 |
-| 收发存报表 | 单品明细 | `stock_card` | 在做 | `erp_stock_card`（P2-1） | — |
+| 收发存报表 | 单品明细 | `stock_card` | 部分 | 11-30 核对：原写「在做 erp_stock_card（P2-1）」，代码里没有；有整份导出（`erp_stock_card_export` + 收发存报表引导），单品明细可用导出的物料范围取一件 | — |
 | 盘点 | 列 / 看差异 / 新建 / 记数 / 重盘 / 结束 / 生成调整单 | `list_stock_counts` `stock_count_review` `create_stock_count` `stock_count_add_entry` `stock_count_recount` `stock_count_close` `stock_count_adjust` | 在做 | P1-1 六个工具 | — |
 | 盘点 | 导出差异表、删除、改 / 作废一条记数、就地新建物料、上传表导入 | `stock_count_export` `stock_count_delete` `stock_count_edit_entry` `stock_count_create_product` `create_stock_count(file_url)` | 缺 | 盘点模板补全 | 2.5 |
 | 采购 | 列 / 看 / 看原件 | `purchase_records` `purchase_document` `purchase_file_page` | 已有 | `erp_list_documents` `erp_document_detail` `erp_document_original` | — |

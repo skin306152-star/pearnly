@@ -296,7 +296,7 @@
 | 查单、待处理、详情、原件、推送结果 | 没验 | `erp_list_documents`、`erp_pending`、`erp_document_detail`、`erp_document_original`、`erp_push_results`（`E/express/cc_tools.py:639-736`） | 只列有账本状态的单（`:346-347`），没接账本的公司列出来是空的；详情只认采购、销售 |
 | 盘点：列、看差异、新建、记数、重盘、结束、生成调整单草稿 | 没验 | 6 个 `erp_stocktake_*`（`E/inventory/cc_tools.py:186-231`） | 新建可在别家公司建、记数不核本对话公司（审计 C7）；多仓每次都问（审计 D-6）；扫到没有的码不能就地新建物料 |
 | 收发存报表导出 | 没验 | `erp_stock_card_export`（`E/inventory/cc_tools.py:232`） | 只有整份导出，没有单品查询 |
-| **ERP 网页有、CC 没有的动作** | 做不了 | — | 盘点 §11 共 48 行：已有 5、部分 4、不适用 2、待定 1、**仍缺 36**。缺的大类：物料（列 / 建 / 改 / 导入 / 分类 / 按台）、库存查询与期初、仓库仓位、出入库调拨调整的建改提交作废、采购销售的新建 / 修改 / 作废 / 付款收款 / 删草稿 / 打印导出、供应商客户、收银班次与小票、任务看板、公司新建改资料与同步 Express、团队、个人资料、LINE 绑定、电脑。ADR-027 段 3「补齐 ERP」没人在做。产品地图基线里 ERP 网页动作 95 行还欠 73 行（`scripts/impact/product-map/cc_baseline.txt`） |
+| **ERP 网页有、CC 没有的动作** | 做不了 | — | 盘点 §11 共 48 行：已有 5、部分 4、不适用 2、待定 1、**仍缺 36**。缺的大类：物料（列 / 建 / 改 / 导入 / 分类 / 按台）、库存查询与期初、仓库仓位、出入库调拨调整的建改提交作废、采购销售的新建 / 修改 / 作废 / 付款收款 / 删草稿 / 打印导出、供应商客户、收银班次与小票、任务看板、公司新建改资料与同步 Express、团队、个人资料、LINE 绑定、电脑。ADR-027 段 3「补齐 ERP」没人在做。产品地图基线里 ERP 网页动作 95 行还欠 73 行（`scripts/impact/product-map/cc_baseline.txt`）。11-30 库存类核对（评估 `2026-11-30-cc-erp-parity-stock.md` 0.1 节）：盘点 §11 写「在做」的 `erp_stock_lookup` / `erp_stock_card` 代码里一直没有，11-30 第 1 期补 `erp_stock_lookup` 与「库存」卡、打字开卡 `erp_stock_guide`；库存单网页新建是一步提交（草稿只来自盘点调整）；接了 Express 的公司网页本就拒建仓、拒期初，CC 照同样限制；产品地图库存类 28 行 11-30 起还欠 13 行（期初 5、物料 4、盘点打印 / 导出 2、仓库 2） |
 
 ---
 
@@ -531,10 +531,10 @@ desktop_version: 1.12.21
 | 3 | 随单新建对方 / 物料（采购销售里的两道题） | ✗ ⇢桌 P2 · ⇢MR · ⇢云 | ✗ ⇢桌 P2 · ⇢MR · ⇢云 | ✗ ⇢桌 P2 · ⇢MR · ⇢云 | ✗ ⇢桌 P2 · ⇢MR · ⇢云 |
 | 4 | 收款 | —（只在 ERP） | —（代录不做收款） | ✅ · ◐ P1 · ⇢云 | —（代录不做收款） |
 | 5 | POS 日汇总 | ✅ · —（只支持 Express 账套） · ⇢云 | —（只做直写） | —（ERP 有自己的收银台（存疑，P3 前核对）） | —（只做直写） |
-| 6 | 出库 | —（Cowork 无库存业务） | —（Cowork 无库存业务） | ◐ P4 · ⇢MR · ⇢云 | —（11-12 先不做） |
-| 7 | 调拨 | —（Cowork 无库存业务） | —（Cowork 无库存业务） | ◐ P4 · ⇢MR · ⇢云 | —（11-12 先不做） |
-| 8 | 物料调整 | —（Cowork 无库存业务） | —（Cowork 无库存业务） | ◐ P4 · ⇢MR · ⇢云 | —（11-12 先不做） |
-| 9 | 入库 | —（Cowork 无库存业务） | —（Cowork 无库存业务） | ◐ P4 · ⇢MR · ⇢云 | —（11-12 先不做） |
+| 6 | 出库 | —（Cowork 无库存业务） | —（Cowork 无库存业务） | ✅ · ○ MRERP · ⇢云 | —（11-12 先不做） |
+| 7 | 调拨 | —（Cowork 无库存业务） | —（Cowork 无库存业务） | ✅ · ○ MRERP · ⇢云 | —（11-12 先不做） |
+| 8 | 物料调整 | —（Cowork 无库存业务） | —（Cowork 无库存业务） | ✅ · ○ MRERP · ⇢云 | —（11-12 先不做） |
+| 9 | 入库 | —（Cowork 无库存业务） | —（Cowork 无库存业务） | ✅ · ○ MRERP · ⇢云 | —（11-12 先不做） |
 | 10 | 盘点 | ✅ | —（只做直写） | ✅ | —（只做直写） |
 | 11 | 结果不明核对、待处理 | ✅ · ◐ P2 · ⇢云 | ✅ · ◐ P2 · ⇢云 | ✅ · ◐ P2 · ⇢云 | ○ P2 · ⇢MR · ⇢云 |
 | 12 | 文件夹定时任务 | ✅ · ◐ P4 · ⇢云 | —（只做直写） | —（11-12 先不做） | —（11-12 先不做） |
@@ -551,9 +551,9 @@ desktop_version: 1.12.21
 | 23 | 添加公司（从连接里的账本添加） | —（现有公司选择窗的页面功能（没核）） | —（现有公司选择窗的页面功能（没核）） | ✅ · ⇢公 · ⇢云 | —（只做直写） |
 | 24 | 付款、退货 / 贷项；作废 / 改已进账本的单；ERP 定时 / 文件夹；代录做库存与 POS | —（11-12、11-14 定先不做） | —（11-12、11-14 定先不做） | —（11-12、11-14 定先不做） | —（11-12、11-14 定先不做） |
 
-范围内共 **91 格**：✅ 33、◐ 15、○ 2、✗ 4、等 MR.ERP 9、等云端 27、等公司接入 1。
+范围内共 **91 格**：✅ 37、◐ 11、○ 6、✗ 4、等 MR.ERP 5、等云端 27、等公司接入 1。
 
-按证据：**真机通过 5** · **真模型通过 1** · **只有服务端 42** · **没做 6**；另 等 MR.ERP 9 · 等云端 27 · 等公司接入 1 · 范围外 59。
+按证据：**真机通过 5** · **真模型通过 1** · **只有服务端 42** · **没做 10**；另 等 MR.ERP 5 · 等云端 27 · 等公司接入 1 · 范围外 59。
 
 ### 按格依据
 
@@ -600,17 +600,17 @@ desktop_version: 1.12.21
 | collection | ERP 直写 · 云端 | ⇢云 | 等云端 | pearnly_erp_portal 声明了 collection（chat）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口在正式部署不显示（cloud_entry）） |
 | pos_day | Cowork 直写 · 本地 | ✅ | 只有服务端 | Cowork 声明 pos（form 源，交导出文件、没见过的版式在卡上答列、复核、确定按天建票；cc-guided-pos 232ab6d79 起；11-23 补结果步骤：每天那张票一行，复用 guide_documents.result 取推送状态与单号，没推过的标未推送）；真页面交导出 → 复核每天一行 → 确定 → 结果卡每天一行未推送，两张票推送目标本对话账套（11-23 实验栈电脑 / 手机两格）；另有离线单测 test_cowork_pos_guide；页面流程 `cowork.cc.guide.pos` |
 | pos_day | Cowork 直写 · 云端 | ⇢云 | 等云端 | pearnly_cowork 声明了 pos（chat）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口在正式部署不显示（cloud_entry）） |
-| stock_out | ERP 直写 · 本地 | ◐ P4 | 只有服务端 | ERP 声明 stock_out（form 源，本对话公司下、只限本地 / 云端 Express 账本：按行选物料与仓、单价、用途、对话附件，复核点确定转调网页同一个 api_create_stock_entry 提交，按运行 + 版本幂等；cc-guided-stock-entries bd8d3f855 / 63fed0ed4，train-1124 拼入）；离线单测 test_erp_stock_entry_guide，流程 erp.cc.guide.stock-entries 在回归实验栈四单走到确定（train-1124 6c8cb08f5 通过，服务端走卡接口），页面点卡整条证据归后续；流程 `erp.cc.guide.stock-entries` |
-| stock_out | ERP 直写 · MR.ERP | ⇢MR | 等 MR.ERP | pearnly_erp_portal 声明了 stock_out（chat）；等 MR.ERP（开着） |
+| stock_out | ERP 直写 · 本地 | ✅ | 只有服务端 | ERP 声明 stock_out（form 源，本对话公司下、只限本地 / 云端 Express 账本：按行选物料与仓、单价、用途、对话附件，复核点确定转调网页同一个 api_create_stock_entry 提交，按运行 + 版本幂等；cc-guided-stock-entries bd8d3f855 / 63fed0ed4，train-1124 拼入）；离线单测 test_erp_stock_entry_guide，流程 erp.cc.guide.stock-entries 在回归实验栈四单走到确定（train-1124 6c8cb08f5 通过，服务端走卡接口）；11-30 库存类第 1 期：单价同网页带出进「已定」、复核点回可改，流程改成真页面点卡（电脑 / 手机两格）四单各点到结果卡，读回库存单与卡上答的一致，再用网页库存单页同一列表接口看到四张已提交、对出库那张走网页「作废」成功库存冲回（闭环）；页面流程 `erp.cc.guide.stock-entries` |
+| stock_out | ERP 直写 · MR.ERP | ○ MRERP | 没做 | pearnly_erp_portal 声明了 stock_out（chat）；打字路径能办，没有引导卡 |
 | stock_out | ERP 直写 · 云端 | ⇢云 | 等云端 | pearnly_erp_portal 声明了 stock_out（chat）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口在正式部署不显示（cloud_entry）） |
-| stock_transfer | ERP 直写 · 本地 | ◐ P4 | 只有服务端 | ERP 声明 stock_transfer（form 源，本对话公司下、只限本地 / 云端 Express 账本：按行选物料与仓、单价、用途、对话附件，复核点确定转调网页同一个 api_create_stock_entry 提交，按运行 + 版本幂等；cc-guided-stock-entries bd8d3f855 / 63fed0ed4，train-1124 拼入）；离线单测 test_erp_stock_entry_guide，流程 erp.cc.guide.stock-entries 在回归实验栈四单走到确定（train-1124 6c8cb08f5 通过，服务端走卡接口），页面点卡整条证据归后续 |
-| stock_transfer | ERP 直写 · MR.ERP | ⇢MR | 等 MR.ERP | pearnly_erp_portal 声明了 stock_transfer（chat）；等 MR.ERP（开着） |
+| stock_transfer | ERP 直写 · 本地 | ✅ | 只有服务端 | ERP 声明 stock_transfer（form 源，本对话公司下、只限本地 / 云端 Express 账本：按行选物料与仓、单价、用途、对话附件，复核点确定转调网页同一个 api_create_stock_entry 提交，按运行 + 版本幂等；cc-guided-stock-entries bd8d3f855 / 63fed0ed4，train-1124 拼入）；离线单测 test_erp_stock_entry_guide，流程 erp.cc.guide.stock-entries 在回归实验栈四单走到确定（train-1124 6c8cb08f5 通过，服务端走卡接口）；11-30 库存类第 1 期：单价同网页带出进「已定」、复核点回可改，流程改成真页面点卡（电脑 / 手机两格）四单各点到结果卡，读回库存单与卡上答的一致，再用网页库存单页同一列表接口看到四张已提交、对出库那张走网页「作废」成功库存冲回（闭环）；页面流程 `erp.cc.guide.stock-entries` |
+| stock_transfer | ERP 直写 · MR.ERP | ○ MRERP | 没做 | pearnly_erp_portal 声明了 stock_transfer（chat）；打字路径能办，没有引导卡 |
 | stock_transfer | ERP 直写 · 云端 | ⇢云 | 等云端 | pearnly_erp_portal 声明了 stock_transfer（chat）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口在正式部署不显示（cloud_entry）） |
-| stock_adjust | ERP 直写 · 本地 | ◐ P4 | 只有服务端 | ERP 声明 stock_adjust（form 源，本对话公司下、只限本地 / 云端 Express 账本：按行选物料与仓、单价、用途、对话附件，复核点确定转调网页同一个 api_create_stock_entry 提交，按运行 + 版本幂等；cc-guided-stock-entries bd8d3f855 / 63fed0ed4，train-1124 拼入）；离线单测 test_erp_stock_entry_guide，流程 erp.cc.guide.stock-entries 在回归实验栈四单走到确定（train-1124 6c8cb08f5 通过，服务端走卡接口），页面点卡整条证据归后续 |
-| stock_adjust | ERP 直写 · MR.ERP | ⇢MR | 等 MR.ERP | pearnly_erp_portal 声明了 stock_adjust（chat）；等 MR.ERP（开着） |
+| stock_adjust | ERP 直写 · 本地 | ✅ | 只有服务端 | ERP 声明 stock_adjust（form 源，本对话公司下、只限本地 / 云端 Express 账本：按行选物料与仓、单价、用途、对话附件，复核点确定转调网页同一个 api_create_stock_entry 提交，按运行 + 版本幂等；cc-guided-stock-entries bd8d3f855 / 63fed0ed4，train-1124 拼入）；离线单测 test_erp_stock_entry_guide，流程 erp.cc.guide.stock-entries 在回归实验栈四单走到确定（train-1124 6c8cb08f5 通过，服务端走卡接口）；11-30 库存类第 1 期：单价同网页带出进「已定」、复核点回可改，流程改成真页面点卡（电脑 / 手机两格）四单各点到结果卡，读回库存单与卡上答的一致，再用网页库存单页同一列表接口看到四张已提交、对出库那张走网页「作废」成功库存冲回（闭环）；页面流程 `erp.cc.guide.stock-entries` |
+| stock_adjust | ERP 直写 · MR.ERP | ○ MRERP | 没做 | pearnly_erp_portal 声明了 stock_adjust（chat）；打字路径能办，没有引导卡 |
 | stock_adjust | ERP 直写 · 云端 | ⇢云 | 等云端 | pearnly_erp_portal 声明了 stock_adjust（chat）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口在正式部署不显示（cloud_entry）） |
-| stock_in | ERP 直写 · 本地 | ◐ P4 | 只有服务端 | ERP 声明 stock_in（form 源，本对话公司下、只限本地 / 云端 Express 账本：按行选物料与仓、单价、用途、对话附件，复核点确定转调网页同一个 api_create_stock_entry 提交，按运行 + 版本幂等；cc-guided-stock-entries bd8d3f855 / 63fed0ed4，train-1124 拼入）；离线单测 test_erp_stock_entry_guide，流程 erp.cc.guide.stock-entries 在回归实验栈四单走到确定（train-1124 6c8cb08f5 通过，服务端走卡接口），页面点卡整条证据归后续 |
-| stock_in | ERP 直写 · MR.ERP | ⇢MR | 等 MR.ERP | pearnly_erp_portal 声明了 stock_in（chat）；等 MR.ERP（开着） |
+| stock_in | ERP 直写 · 本地 | ✅ | 只有服务端 | ERP 声明 stock_in（form 源，本对话公司下、只限本地 / 云端 Express 账本：按行选物料与仓、单价、用途、对话附件，复核点确定转调网页同一个 api_create_stock_entry 提交，按运行 + 版本幂等；cc-guided-stock-entries bd8d3f855 / 63fed0ed4，train-1124 拼入）；离线单测 test_erp_stock_entry_guide，流程 erp.cc.guide.stock-entries 在回归实验栈四单走到确定（train-1124 6c8cb08f5 通过，服务端走卡接口）；11-30 库存类第 1 期：单价同网页带出进「已定」、复核点回可改，流程改成真页面点卡（电脑 / 手机两格）四单各点到结果卡，读回库存单与卡上答的一致，再用网页库存单页同一列表接口看到四张已提交、对出库那张走网页「作废」成功库存冲回（闭环）；页面流程 `erp.cc.guide.stock-entries` |
+| stock_in | ERP 直写 · MR.ERP | ○ MRERP | 没做 | pearnly_erp_portal 声明了 stock_in（chat）；打字路径能办，没有引导卡 |
 | stock_in | ERP 直写 · 云端 | ⇢云 | 等云端 | pearnly_erp_portal 声明了 stock_in（chat）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口在正式部署不显示（cloud_entry）） |
 | stocktake | Cowork 直写 | ✅ | 只有服务端 | Cowork 声明 stocktake（form 源，一个「盘点」入口先选操作：模板、按表新建、计数（可记 0）、结束、导出、删除；结束与删除走允许卡；cdb104b3d、c0c936631、80c1c2770）；结果步骤 = 共用 guide.form_result（11-25 C1，名字是盘点名、不出内部编号）；真页面下载模板 → 结果卡成功带 stocktake-template.xlsx、对话里服务端同名（电脑 / 手机）；离线单测 test_cowork_stocktake_guide；页面流程 `cowork.cc.guide.stocktake` |
 | stocktake | ERP 直写 | ✅ | 只有服务端 | ERP 声明 stocktake（form 源，本对话公司下：按仓库新建、计数、结束、按结果出调整单、删除；未知条码就地新建物料再记数；结束与删除走允许卡；b0fcdc66b、e101bb82b）；结果步骤 = 共用 guide.form_result（11-28 C2，名字是盘点名称、删除写张数）；真页面新建 → 结果卡成功带名称、库里真有这份盘点（实验栈电脑 / 手机两格）；离线单测 test_erp_stocktake_guide；页面流程 `erp.cc.guide.stocktake` |

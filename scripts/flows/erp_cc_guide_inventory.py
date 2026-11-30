@@ -1,21 +1,29 @@
 """流程用例：ERP 版 CC「库存」引导（直写，评估 docs/work/2026-11-30-cc-erp-parity-stock.md 第 1 期）真页面：点业务菜单「库存」→
-显示方式照「已定」（按仓库）、仓库选这家公司的第一个仓、物料跳过 → 确定 → 结果卡「成功」带一份 stock.csv；
-这份文件真放进了这段对话，行数与库存页同一筛选（`stock.stock_count`，本对话公司、这个仓）一致。只读：不写账本、不动库存。"""
+先在这个仓入库一笔；显示方式照「已定」（按仓库）、仓库选这家公司的第一个仓（第一项是「全部」）、物料跳过 → 确定 → 结果卡「成功」带一份 stock.csv；
+这份文件真放进了这段对话，行与库存页同一筛选（`stock.stock_overview`，本对话公司、这个仓）一样。卡本身只读；cleanup 作废造数那张。"""
 from __future__ import annotations
 
 import erp_cc_guide_form_lib as lib
+from erp_lib import codes
 
 TITLE = "ERP 版 CC 库存引导（直写）：选一个仓 → 确定 → 结果卡成功带 stock.csv；对话里真有这份文件，行数同库存页"
 
 
 def prepare(lab, manifest):
-    return lib.prepare(lab, manifest, tag_prefix="ein", extra="""
-from pearnly_erp_portal.inventory import stock, warehouses
+    # 先在网页库存单同一个接口入库一笔（仓 01 进 3 件），这个仓一定有行；cleanup 作废它
+    product = next(iter(codes(manifest).values()))["product"]
+    return lib.prepare(lab, manifest, tag_prefix="ein", extra=f"""
+from pearnly_erp_portal.inventory import api, stock, warehouses
 from pearnly_erp_portal.masters import company as companies
 with companies.acting(company):
     wh = warehouses.names_of()[0]
-    expected = stock.stock_count(warehouse=wh)
-extra = {"warehouse": wh, "expected": expected}
+    made = api.api_create_stock_entry(direction="in", posting_date=frappe.utils.today(), warehouse=wh, purpose="other",
+                                      reason="flow inventory seed", submit=1,
+                                      lines=[{{"product": {product!r}, "qty": 3, "warehouse": wh, "unit_cost": "7"}}])
+    frappe.db.commit()
+    rows = stock.stock_overview(warehouse=wh, limit=0)
+extra = {{"warehouse": wh, "seed": made["name"], "expected": len(rows),
+         "names": sorted(str(row.get("product_name") or "") for row in rows)}}
 """)
 
 
@@ -41,18 +49,29 @@ def judge(params, results, camera_code=None):
 def verify(lab, manifest, params, camera_code=None):
     runs = lib.run_row(lab, manifest, params, "inventory")
     found = lab.python(manifest["site"], f"""
+import csv, io
 from pearnly_core.assistant import files
 frappe.set_user({lib.USER!r})
 frappe.local.pearnly_assistant = {{"session_id": {params['session']!r}}}
-rows = None
+names = None
 for entry, read, origin in files._kept():
     if entry.endswith("--stock.csv"):
-        rows = len([line for line in read().decode("utf-8-sig").splitlines() if line.strip()]) - 1
-print(json.dumps({{"rows": rows}}))
+        rows = list(csv.reader(io.StringIO(read().decode("utf-8-sig"))))
+        names = sorted(row[0] for row in rows[1:] if row)
+print(json.dumps({{"names": names}}))
 """)
     return [lib.done_case(runs),
-            {"case": "对话里服务端真放了 stock.csv，数据行数同库存页这个仓的命中数", "seen": {**found, "expected": params["expected"]},
-             "ok": found.get("rows") is not None and found["rows"] == params["expected"]}]
+            {"case": "闭环：对话里服务端真放了 stock.csv，行与库存页这个仓的列表一样（同一批物料、同样行数，含刚入库那一件）",
+             "seen": {**found, "expected": params["names"]},
+             "ok": params["expected"] > 0 and found.get("names") == params["names"]}]
 
 
-cleanup = lib.cleanup
+def cleanup(lab, manifest, params):
+    """删对话；作废造数的那张入库单（冲回库存）。"""
+    lib.cleanup(lab, manifest, params, extra=f"""
+from pearnly_erp_portal.inventory import documents
+frappe.set_user("Administrator")
+if {params.get('seed')!r} and frappe.db.get_value("ERP Stock Entry", {params.get('seed')!r}, "status") == "submitted":
+    documents.void_entry({params.get('seed')!r})
+frappe.set_user({lib.USER!r})   # 删对话要以对话本人身份（`sessions.owned`）
+""")

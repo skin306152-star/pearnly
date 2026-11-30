@@ -179,19 +179,21 @@ cell = "cowork_direct.express_local"
 basis = "Cowork 声明 pos（form 源，交导出文件、没见过的版式在卡上答列、复核、确定按天建票；cc-guided-pos 232ab6d79 起；11-23 补结果步骤：每天那张票一行，复用 guide_documents.result 取推送状态与单号，没推过的标未推送）；真页面交导出 → 复核每天一行 → 确定 → 结果卡每天一行未推送，两张票推送目标本对话账套（11-23 实验栈电脑 / 手机两格）；另有离线单测 test_cowork_pos_guide"
 page_flows = ["cowork.cc.guide.pos"]
 
+# 库存四单 MR.ERP 那格（11-30 核对，评估 docs/work/2026-11-30-cc-erp-parity-stock.md D2）：MR.ERP 写库存单 11-19 已做（mrerp/stock.py），
+# 不是「等 MR.ERP」，是 CC 引导的 ledgers 没写 mrerp；开不开等用户定（评估第 12 节 ①），定了做在库存类第 5 期
 [[row]]
 id = "stock_out"
 name = "出库"
 guide = "stock_out"
 cowork_direct = ["out:Cowork 无库存业务"]
 cowork_operator = ["out:Cowork 无库存业务"]
-erp_direct = ["half:p4", "wait:mrerp", "wait:cloud"]
+erp_direct = ["done", "todo:mrerp", "wait:cloud"]
 erp_operator = ["out:11-12 先不做"]
 
 [[row.link]]
 cell = "erp_direct.express_local"
-basis = "ERP 声明 stock_out（form 源，本对话公司下、只限本地 / 云端 Express 账本：按行选物料与仓、单价、用途、对话附件，复核点确定转调网页同一个 api_create_stock_entry 提交，按运行 + 版本幂等；cc-guided-stock-entries bd8d3f855 / 63fed0ed4，train-1124 拼入）；离线单测 test_erp_stock_entry_guide，流程 erp.cc.guide.stock-entries 在回归实验栈四单走到确定（train-1124 6c8cb08f5 通过，服务端走卡接口），页面点卡整条证据归后续"
-flows = ["erp.cc.guide.stock-entries"]
+basis = "ERP 声明 stock_out（form 源，本对话公司下、只限本地 / 云端 Express 账本：按行选物料与仓、单价、用途、对话附件，复核点确定转调网页同一个 api_create_stock_entry 提交，按运行 + 版本幂等；cc-guided-stock-entries bd8d3f855 / 63fed0ed4，train-1124 拼入）；离线单测 test_erp_stock_entry_guide，流程 erp.cc.guide.stock-entries 在回归实验栈四单走到确定（train-1124 6c8cb08f5 通过，服务端走卡接口）；11-30 库存类第 1 期：单价同网页带出进「已定」、复核点回可改，流程改成真页面点卡（电脑 / 手机两格）四单各点到结果卡，读回库存单与卡上答的一致，再用网页库存单页同一列表接口看到四张已提交、对出库那张走网页「作废」成功库存冲回（闭环）"
+page_flows = ["erp.cc.guide.stock-entries"]
 
 [[row]]
 id = "stock_transfer"
@@ -199,12 +201,13 @@ name = "调拨"
 guide = "stock_transfer"
 cowork_direct = ["out:Cowork 无库存业务"]
 cowork_operator = ["out:Cowork 无库存业务"]
-erp_direct = ["half:p4", "wait:mrerp", "wait:cloud"]
+erp_direct = ["done", "todo:mrerp", "wait:cloud"]
 erp_operator = ["out:11-12 先不做"]
 
 [[row.link]]
 cell = "erp_direct.express_local"
-basis = "ERP 声明 stock_transfer（form 源，本对话公司下、只限本地 / 云端 Express 账本：按行选物料与仓、单价、用途、对话附件，复核点确定转调网页同一个 api_create_stock_entry 提交，按运行 + 版本幂等；cc-guided-stock-entries bd8d3f855 / 63fed0ed4，train-1124 拼入）；离线单测 test_erp_stock_entry_guide，流程 erp.cc.guide.stock-entries 在回归实验栈四单走到确定（train-1124 6c8cb08f5 通过，服务端走卡接口），页面点卡整条证据归后续"
+basis = "ERP 声明 stock_transfer（form 源，本对话公司下、只限本地 / 云端 Express 账本：按行选物料与仓、单价、用途、对话附件，复核点确定转调网页同一个 api_create_stock_entry 提交，按运行 + 版本幂等；cc-guided-stock-entries bd8d3f855 / 63fed0ed4，train-1124 拼入）；离线单测 test_erp_stock_entry_guide，流程 erp.cc.guide.stock-entries 在回归实验栈四单走到确定（train-1124 6c8cb08f5 通过，服务端走卡接口）；11-30 库存类第 1 期：单价同网页带出进「已定」、复核点回可改，流程改成真页面点卡（电脑 / 手机两格）四单各点到结果卡，读回库存单与卡上答的一致，再用网页库存单页同一列表接口看到四张已提交、对出库那张走网页「作废」成功库存冲回（闭环）"
+page_flows = ["erp.cc.guide.stock-entries"]
 
 [[row]]
 id = "stock_adjust"
@@ -212,12 +215,13 @@ name = "物料调整"
 guide = "stock_adjust"
 cowork_direct = ["out:Cowork 无库存业务"]
 cowork_operator = ["out:Cowork 无库存业务"]
-erp_direct = ["half:p4", "wait:mrerp", "wait:cloud"]
+erp_direct = ["done", "todo:mrerp", "wait:cloud"]
 erp_operator = ["out:11-12 先不做"]
 
 [[row.link]]
 cell = "erp_direct.express_local"
-basis = "ERP 声明 stock_adjust（form 源，本对话公司下、只限本地 / 云端 Express 账本：按行选物料与仓、单价、用途、对话附件，复核点确定转调网页同一个 api_create_stock_entry 提交，按运行 + 版本幂等；cc-guided-stock-entries bd8d3f855 / 63fed0ed4，train-1124 拼入）；离线单测 test_erp_stock_entry_guide，流程 erp.cc.guide.stock-entries 在回归实验栈四单走到确定（train-1124 6c8cb08f5 通过，服务端走卡接口），页面点卡整条证据归后续"
+basis = "ERP 声明 stock_adjust（form 源，本对话公司下、只限本地 / 云端 Express 账本：按行选物料与仓、单价、用途、对话附件，复核点确定转调网页同一个 api_create_stock_entry 提交，按运行 + 版本幂等；cc-guided-stock-entries bd8d3f855 / 63fed0ed4，train-1124 拼入）；离线单测 test_erp_stock_entry_guide，流程 erp.cc.guide.stock-entries 在回归实验栈四单走到确定（train-1124 6c8cb08f5 通过，服务端走卡接口）；11-30 库存类第 1 期：单价同网页带出进「已定」、复核点回可改，流程改成真页面点卡（电脑 / 手机两格）四单各点到结果卡，读回库存单与卡上答的一致，再用网页库存单页同一列表接口看到四张已提交、对出库那张走网页「作废」成功库存冲回（闭环）"
+page_flows = ["erp.cc.guide.stock-entries"]
 
 [[row]]
 id = "stock_in"
@@ -225,12 +229,13 @@ name = "入库"
 guide = "stock_in"
 cowork_direct = ["out:Cowork 无库存业务"]
 cowork_operator = ["out:Cowork 无库存业务"]
-erp_direct = ["half:p4", "wait:mrerp", "wait:cloud"]
+erp_direct = ["done", "todo:mrerp", "wait:cloud"]
 erp_operator = ["out:11-12 先不做"]
 
 [[row.link]]
 cell = "erp_direct.express_local"
-basis = "ERP 声明 stock_in（form 源，本对话公司下、只限本地 / 云端 Express 账本：按行选物料与仓、单价、用途、对话附件，复核点确定转调网页同一个 api_create_stock_entry 提交，按运行 + 版本幂等；cc-guided-stock-entries bd8d3f855 / 63fed0ed4，train-1124 拼入）；离线单测 test_erp_stock_entry_guide，流程 erp.cc.guide.stock-entries 在回归实验栈四单走到确定（train-1124 6c8cb08f5 通过，服务端走卡接口），页面点卡整条证据归后续"
+basis = "ERP 声明 stock_in（form 源，本对话公司下、只限本地 / 云端 Express 账本：按行选物料与仓、单价、用途、对话附件，复核点确定转调网页同一个 api_create_stock_entry 提交，按运行 + 版本幂等；cc-guided-stock-entries bd8d3f855 / 63fed0ed4，train-1124 拼入）；离线单测 test_erp_stock_entry_guide，流程 erp.cc.guide.stock-entries 在回归实验栈四单走到确定（train-1124 6c8cb08f5 通过，服务端走卡接口）；11-30 库存类第 1 期：单价同网页带出进「已定」、复核点回可改，流程改成真页面点卡（电脑 / 手机两格）四单各点到结果卡，读回库存单与卡上答的一致，再用网页库存单页同一列表接口看到四张已提交、对出库那张走网页「作废」成功库存冲回（闭环）"
+page_flows = ["erp.cc.guide.stock-entries"]
 
 [[row]]
 id = "stocktake"

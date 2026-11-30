@@ -176,18 +176,20 @@ class InventoryCard(Base):
         STATE["caps"] = set()
         self.assertEqual(registry.offered()["chat"], [])
 
-    def test_ready_at_once_with_the_view_decided_and_only_this_companys_warehouses(self):
+    def test_asks_the_warehouse_first_with_all_on_top_and_the_view_decided(self):
         found = run.start(SESSION, "inventory")
-        self.assertTrue(found["card"]["ready"])
+        self.assertFalse(found["card"]["ready"])   # 仓库必答：卡不会一开就跳到确定
         self.assertEqual(list(self.questions(found)), ["warehouse", "product"])
         self.assertEqual({item["key"]: item["value"] for item in found["card"]["decided"]}, {"view": "position"})
-        self.assertEqual([row["code"] for row in self.questions(found)["warehouse"]["options"]], ["WH1", "WH2"])
+        self.assertEqual([row["code"] for row in self.questions(found)["warehouse"]["options"]], ["all", "WH1", "WH2"])
         self.assertEqual(_codes(run.answer(found["run"], {"warehouse": "WH9"})), {"warehouse": "not offered"})
+        self.assertTrue(run.answer(found["run"], {"warehouse": "all"})["card"]["ready"])
 
     def test_by_product_does_not_ask_for_a_product(self):
         name = run.start(SESSION, "inventory")["run"]
         found = run.answer(name, {"view": "product"})
         self.assertEqual(list(self.questions(found)), ["warehouse"])
+        self.assertEqual(self.questions(found)["warehouse"]["options"][0]["code"], "all")
 
     def test_confirming_exports_once_with_only_the_filters_given_and_files_it(self):
         name = run.start(SESSION, "inventory")["run"]
@@ -201,13 +203,13 @@ class InventoryCard(Base):
 
     def test_by_product_exports_the_totals_without_a_product(self):
         name = run.start(SESSION, "inventory")["run"]
-        found = run.answer(name, {"view": "product"})
+        found = run.answer(name, {"view": "product", "warehouse": "all"})   # 「全部」= 不带仓库（同页面留空）
         run.confirm(name, found["version"])
         self.assertEqual(STATE["exported"], [{"view": "product"}])
 
     def test_a_refused_export_goes_back_to_the_warehouse(self):
         STATE["refuse"] = "Not permitted"
-        found = run.start(SESSION, "inventory")
+        found = run.answer(run.start(SESSION, "inventory")["run"], {"warehouse": "WH1"})
         back = run.confirm(found["run"], found["version"])
         self.assertEqual(back["card"]["returned"]["warehouse"]["text"], "Not permitted")
         self.assertEqual(STATE["added"], [])

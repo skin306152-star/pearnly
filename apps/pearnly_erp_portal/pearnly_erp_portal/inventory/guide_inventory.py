@@ -1,6 +1,6 @@
 """ERP 库存的引导式（CC 对话里点「库存」）：声明 `inventory.cc_guide_inventory.GUIDES` 点名的产品函数。
 
-同库存页（`public/desk/inventory.js`）：显示方式（按仓库 / 按物料，默认按仓库）、仓库、物料（只在按仓库看时）→ 确定 → 在库一览放进对话。
+同库存页（`public/desk/inventory.js`）：显示方式（按仓库 / 按物料，默认按仓库）、仓库（第一项「全部」）、物料（只在按仓库看时）→ 确定 → 在库一览放进对话。
 仓库、物料的选项沿用收发存报表引导的两个函数（`inventory.guide_card`：本公司的仓、原生 `search_widget` 的物料）。
 出文件只调库存页导出同一个 `api.stock_export_file`（同 `api_stock_export` 的取数：`stock.stock_overview(limit=0)`，权限、本公司的仓、
 成本按岗位遮蔽都由它判；零库存照页面默认不列），在本对话公司下执行（`masters.company.acting`）。只读：不写账本、不动库存。
@@ -10,6 +10,7 @@ from __future__ import annotations
 import frappe
 from frappe import _
 
+ALL = "all"                                 # 仓库题第一项「全部」= 本公司全部仓（同页面仓库筛选留空）
 POSITION, PRODUCT = "position", "product"   # 同页面「显示方式」两项（`stock.view.*`）；按物料 = `contracts.PRODUCT_VIEW`
 VIEWS = ((POSITION, "stock.view.position"), (PRODUCT, "stock.view.product"))
 FILENAME = "stock.csv"                      # 同库存页导出的文件名（`api.api_stock_export`）
@@ -36,11 +37,24 @@ def view_default(ctx):
     return {"value": POSITION, "value_label": _(VIEWS[0][1]), "source": "default"}
 
 
+def warehouse_options(ctx, txt="", start=0, page_length=20, codes=None):
+    """第一项「全部」，其余是本公司的仓（`guide_card.warehouse_options`，同收发存报表引导）。"""
+    from pearnly_erp_portal.inventory import guide_card
+
+    every = {"code": ALL, "name": _("All")}
+    if codes is not None:
+        found = guide_card.warehouse_options(ctx, codes=[code for code in codes if code != ALL])
+        return {"options": ([every] if ALL in [str(code) for code in codes] else []) + found["options"], "more": False}
+    found = guide_card.warehouse_options(ctx, txt, start, page_length)
+    return {"options": ([every] if not str(txt or "").strip() and not int(start or 0) else []) + found["options"],
+            "more": found["more"]}
+
+
 def _args(values) -> dict:
     """答案 → 库存页导出的筛选（同页面 `query()`：按物料看时不带物料）。"""
     view = values.get("view") or POSITION
     args = {"view": PRODUCT} if view == PRODUCT else {}
-    if values.get("warehouse"):
+    if values.get("warehouse") and values["warehouse"] != ALL:
         args["warehouse"] = values["warehouse"]
     if view != PRODUCT and values.get("product"):
         args["product"] = values["product"]

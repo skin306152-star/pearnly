@@ -274,12 +274,13 @@ class Declaration(unittest.TestCase):
         self.assertEqual(sorted(names), sorted(tools.STEP_NAMES))
         self.assertEqual(set(names), {"erp_stocktake_list", "erp_stocktake_report", "erp_stocktake_create",
                                       "erp_stocktake_count", "erp_stocktake_close", "erp_stocktake_adjust",
-                                      "erp_stock_card_export"})
+                                      "erp_stock_card_export", "erp_stock_lookup", "erp_stock_guide"})
         by_name = {tool["name"]: tool["handler"].rpartition(".")[2] for tool in tools.TOOLS}
         self.assertEqual(by_name, {"erp_stocktake_list": "stocktake_list", "erp_stocktake_report": "stocktake_report",
                                    "erp_stocktake_create": "stocktake_create", "erp_stocktake_count": "stocktake_count",
                                    "erp_stocktake_close": "stocktake_close", "erp_stocktake_adjust": "stocktake_adjust",
-                                   "erp_stock_card_export": "stock_card_export"})
+                                   "erp_stock_card_export": "stock_card_export", "erp_stock_lookup": "stock_lookup",
+                                   "erp_stock_guide": "open_card"})
 
         def terms(path):
             return {line.split("\t")[0]: line.split("\t")[1:4]
@@ -299,8 +300,8 @@ class Declaration(unittest.TestCase):
             self.assertTrue(callable(getattr(tools, func)))
             for text in (tool["label"], tools.STEP_NAMES[tool["name"]]):
                 self.assertTrue(all(erp.get(text, [""])[:3]), f"{text} needs zh / th / ja")
-            if tool["name"] in ("erp_stocktake_adjust", "erp_stock_card_export"):
-                continue  # 只有 ERP 有（Cowork 盘点不生成调整单；收发存报表是 ERP 库存的）
+            if tool["name"] in ("erp_stocktake_adjust", "erp_stock_card_export", "erp_stock_lookup", "erp_stock_guide"):
+                continue  # 只有 ERP 有（Cowork 盘点不生成调整单；收发存报表、在库查询、库存单开卡是 ERP 库存的）
             twin = "cowork_" + tool["name"][len("erp_"):]
             start = source.index(f'{{"name": "{twin}", "label": "{tool["label"]}"')  # 同名工具、同一个步骤名
             end = source.find('{"name": "cowork_', start + 10)
