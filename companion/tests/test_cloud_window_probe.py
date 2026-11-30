@@ -143,3 +143,38 @@ def test_set_scale_sets_both_factors_and_releases():
                          ("release", 0x7000)]
     failed = ns.set_scale(0x1000, 100, calls=ScaleCalls(fail=0x80070057))
     assert failed == ["DesktopScaleFactor 80070057", "DeviceScaleFactor 80070057"]
+
+
+@pytest.mark.parametrize("data,depth,cache", [
+    ({}, None, None),
+    ({"color_depth": 32, "bitmap_persistence": False}, 32, False),
+    ({"color_depth": 24, "bitmap_persistence": True}, 24, True),
+    ({"color_depth": 8, "bitmap_persistence": "yes"}, None, None),
+    ({"color_depth": True}, None, None),
+])
+def test_colour_depth_and_bitmap_cache_switches(data, depth, cache):
+    config = window_probe.parse(data)
+    assert (config.color_depth, config.bitmap_persistence) == (depth, cache)
+
+
+def test_defaults_keep_sixteen_bit_colour_and_leave_the_bitmap_cache_alone():
+    params = window.ConnectParams.make(host="h", port=3389, user="u", domain="", tunnel_drive="x")
+    ax = FakeAx()
+    window.apply_settings(ax, params, "pw", nonscriptable=lambda c, n: None)
+    adv = ax.subs["AdvancedSettings9"].props
+    assert ax.props["ColorDepth"] == 16
+    assert "BitmapPersistence" not in adv and "BitmapPeristence" not in adv
+
+
+def test_colour_depth_and_bitmap_cache_go_into_the_control():
+    params = window.ConnectParams.make(host="h", port=3389, user="u", domain="", tunnel_drive="x", color_depth=32,
+                                       bitmap_persistence=False)
+    ax = FakeAx()
+    window.apply_settings(ax, params, "pw", nonscriptable=lambda c, n: None)
+    assert ax.props["ColorDepth"] == 32 and ax.subs["AdvancedSettings9"].props["BitmapPersistence"] == 0
+    old = FakeAx(refuse={"BitmapPersistence"})   # 旧控件只认旧拼法
+    params = window.ConnectParams.make(host="h", port=3389, user="u", domain="", tunnel_drive="x", bitmap_persistence=True)
+    window.apply_settings(old, params, "pw", nonscriptable=lambda c, n: None)
+    assert old.subs["AdvancedSettings9"].props["BitmapPeristence"] == 1
+    with pytest.raises(window.rdp.RdpValueError):
+        window.ConnectParams.make(host="h", port=1, user="u", domain="", tunnel_drive="x", color_depth=8)

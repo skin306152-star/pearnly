@@ -11,6 +11,7 @@
   - ``screen``（路线乙）：会话分辨率取本机主屏物理像素（下限 1280×768、上限 3840×2160），远端缩放固定 100%（96 DPI），
     连接期间不变；窗口同 ``stretch`` 可拉大拉小。
 - ``size``：只为试验：直接指定会话宽高（任何模式都生效，按控件允许范围夹住），用来测四档分辨率。
+- ``color_depth``：16 / 24 / 32（不写 = 原来的 16）；``bitmap_persistence``：true / false（不写 = 不设，控件默认）。11-30 黑屏判因用。
 - ``suppress_when_minimized``：``true`` 时连接前写当前用户的
   ``HKCU\\Software\\Microsoft\\Terminal Server Client\\RemoteDesktop_SuppressWhenMinimized = 2``（远程桌面客户端最小化时不停画）；
   默认 ``false``，什么都不写（已写过的不会被删，删用 ``reg delete``，见真机步骤）。
@@ -38,6 +39,7 @@ SCALE_PERCENT = 100   # 远端缩放 100% = 96 DPI
 REG_KEY = r"Software\Microsoft\Terminal Server Client"
 REG_VALUE = "RemoteDesktop_SuppressWhenMinimized"
 MAX_FILE = 4096
+COLOR_DEPTHS = (16, 24, 32)
 
 
 @dataclass(frozen=True)
@@ -45,6 +47,9 @@ class ProbeConfig:
     mode: str = DEFAULT_MODE
     size: Optional[Tuple[int, int]] = None
     suppress_when_minimized: bool = False
+    # 色深（16 / 24 / 32）：None = 原来的 16；位图缓存（BitmapPersistence）：None = 不设，保持控件默认（11-30 黑屏判因）
+    color_depth: Optional[int] = None
+    bitmap_persistence: Optional[bool] = None
 
     @property
     def smart_sizing(self) -> bool:
@@ -71,7 +76,12 @@ def parse(data: Any) -> ProbeConfig:
             size = (int(raw[0]), int(raw[1]))
         except (TypeError, ValueError):
             size = None
-    return ProbeConfig(mode=mode, size=size, suppress_when_minimized=data.get("suppress_when_minimized") is True)
+    depth = data.get("color_depth")
+    depth = depth if type(depth) is int and depth in COLOR_DEPTHS else None
+    cache = data.get("bitmap_persistence")
+    cache = cache if type(cache) is bool else None
+    return ProbeConfig(mode=mode, size=size, suppress_when_minimized=data.get("suppress_when_minimized") is True,
+                       color_depth=depth, bitmap_persistence=cache)
 
 
 def config_path() -> Path:

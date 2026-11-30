@@ -355,10 +355,13 @@ class CloudHost:
                     probe, window_probe.screen_pixels() if probe.mode == "screen" and probe.size is None else None)
                 params = ConnectParams.make(host=link.host, port=link.port, user=link.user, domain=link.domain,
                                             tunnel_drive=self.drive, width=width, height=height,
-                                            smart_sizing=probe.smart_sizing, scale=probe.scale)
+                                            smart_sizing=probe.smart_sizing, scale=probe.scale,
+                                            color_depth=probe.color_depth or 16,
+                                            bitmap_persistence=probe.bitmap_persistence)
                 wrote = window_probe.apply_registry(probe)
-                log.info("云端窗口试验：模式=%s 会话=%d×%d 远端缩放=%s 最小化不停画=%s", probe.mode, width, height,
-                         probe.scale or "不设", "已写" if wrote else "不写")
+                log.info("云端窗口试验：模式=%s 会话=%d×%d 远端缩放=%s 最小化不停画=%s 色深=%d 位图缓存=%s", probe.mode,
+                         width, height, probe.scale or "不设", "已写" if wrote else "不写", params.color_depth,
+                         "不设" if probe.bitmap_persistence is None else ("开" if probe.bitmap_persistence else "关"))
                 provider = (self._password_provider or _link_password_provider)(self.host)
                 self._window = self._window_factory(params, password_provider=self._provide(provider),
                                                     nonscriptable=self._nonscriptable(), on_change=self._changed,

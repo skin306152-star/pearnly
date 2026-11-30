@@ -87,18 +87,25 @@ class ConnectParams:
     smart_sizing: bool = False
     # 连接前显式设的远端缩放百分比（0 = 不设，按服务器默认）
     scale: int = 0
+    color_depth: int = 16
+    # 位图缓存（BitmapPersistence）：None = 不设，保持控件默认
+    bitmap_persistence: Optional[bool] = None
 
     @classmethod
     def make(cls, *, host: str, port: int, user: str, domain: str, tunnel_drive: str,
              width: int = rdp.DEFAULT_WIDTH, height: int = rdp.DEFAULT_HEIGHT,
-             smart_sizing: bool = False, scale: int = 0) -> "ConnectParams":
+             smart_sizing: bool = False, scale: int = 0, color_depth: int = 16,
+             bitmap_persistence: Optional[bool] = None) -> "ConnectParams":
         user, domain = rdp.split_account(domain + "\\" + user if domain else user)
         if not rdp.MIN_SIZE <= int(width) <= rdp.MAX_WIDTH or not rdp.MIN_SIZE <= int(height) <= rdp.MAX_HEIGHT:
             raise rdp.RdpValueError("size")
         if int(scale) and not 100 <= int(scale) <= 500:
             raise rdp.RdpValueError("scale")
+        if int(color_depth) not in (15, 16, 24, 32):
+            raise rdp.RdpValueError("color_depth")
         return cls(rdp.host(host), rdp.port(port), user, domain, rdp.drive(tunnel_drive), int(width), int(height),
-                   bool(smart_sizing), int(scale))
+                   bool(smart_sizing), int(scale), int(color_depth),
+                   None if bitmap_persistence is None else bool(bitmap_persistence))
 
 
 @dataclass(frozen=True)
@@ -157,7 +164,7 @@ def apply_settings(ax: Any, params: ConnectParams, password: str, *,
     _set(ax, "Domain", params.domain)
     _set(ax, "DesktopWidth", params.width)
     _set(ax, "DesktopHeight", params.height)
-    _set(ax, "ColorDepth", 16)
+    _set(ax, "ColorDepth", params.color_depth)
     adv = None
     for name in ADVANCED_SETTINGS:
         adv = ax.querySubObject(name)
@@ -173,6 +180,11 @@ def apply_settings(ax: Any, params: ConnectParams, password: str, *,
     _set(adv, "RedirectPorts", False)
     _set(adv, "RedirectSmartCards", False)
     _set(adv, "RedirectDrives", False)        # 不整体映射；隧道盘由 nonscriptable 在 DriveCollection 里单独打开
+    if params.bitmap_persistence is not None:
+        # 控件两个版本的属性名不同（IMsTscAdvancedSettings 拼作 BitmapPeristence）：先试正确拼法，不认再试旧拼法
+        value = 1 if params.bitmap_persistence else 0
+        if not adv.setProperty("BitmapPersistence", value):
+            _set(adv, "BitmapPeristence", value)
     if params.smart_sizing:
         _set(adv, "SmartSizing", True)        # 画面缩放到控件大小（只在本机缩放，会话分辨率不变）
     nonscriptable(ax, NonScriptable(enable_credssp=True, drive=params.tunnel_drive, scale=params.scale))
