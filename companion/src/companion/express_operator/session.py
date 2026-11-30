@@ -132,6 +132,9 @@ class Session:
         self.relocate = relocate
         # 这张单的数据根（年度文件夹）：公司登记表先看程序所在文件夹，那里没有再看这里（云端程序不在数据目录里）
         self.express_root = express_root
+        # 本批的工作日期（公历 ISO，批次在开 Express 前给）：Express 默认填本机今天，不在这本账套期间里会弹 Message#.70 / #.71，
+        # 这时按掉提示、把工作日期改成这一天再确定（12-01 云端旧年度账套）。没给就不改
+        self.work_day = ""
         # CC 自己起的 Express 始终没出认得出的窗口（启动失败、收尾时窗口没了进程还在）：结束这个进程，不留残留（12-01 云端留下两个）
         self.terminate = terminate or _terminate
         self.alive = alive or _alive
@@ -253,6 +256,8 @@ class Session:
         （配方核过才行，没核过请人选）；工作日期框按「ตกลง」；最后核对公司。开着别的公司 → company_mismatch（不碰）。"""
         self._bind_existing()
         pressed = ""
+        filled = ""  # 改过的工作日期（只改一次；改过仍弹「不在期间」就停）
+        refused_seen = False
         waited = 0  # 按等过的秒数算时限（测试里 sleep 是假的）；每一步本身的等待在各自方法里
         while waited < OPEN_SECONDS:
             stage = self.stage()
@@ -275,6 +280,25 @@ class Session:
                 self._login(self.recipe.login)
             elif stage == "company":
                 self._pick_company()
+            elif stage == "work_date" and self._period_refused():
+                # Express 说工作日期不在这本账套期间里（Message#.70 / #.71）：改过一次还弹 → 停下，带提示原文
+                said = self._period_refused()
+                if filled:
+                    raise NeedHuman("period_outside", f"work date {filled}: {said}"[:600])
+                self.desk.act([{"do": "dialog_button", "text": "ตกลง"}], windows=False)  # 按掉提示，回到工作日期框
+                refused_seen = True
+                self.sleep(1)
+            elif stage == "work_date" and refused_seen and not filled:
+                # 按本批单据日期改工作日期（框里现值什么格式、什么历法就照着写），再按确定
+                if not self.work_day:
+                    raise NeedHuman("period_outside", "work date: no document date")
+                reply = self.desk.act([{"do": "work_date_fill", "label": (self.recipe.data.get("session") or {}).get(
+                    "work_date", "วันที่ทำการ"), "day": self.work_day, "button": "ตกลง"}], windows=False)
+                result = (reply.get("results") or [{}])[0] if isinstance(reply, dict) else {}
+                if not result.get("ok", True):
+                    raise NeedHuman("unknown_screen", f"work date: {result.get('error', '')} | {self.dialog_text()}"[:600])
+                filled = str(result.get("filled") or self.work_day)
+                self.sleep(2)
             elif stage == "work_date":
                 # 进公司后 Express 问工作日期（默认今天）：按「ตกลง」（10-26 实机）
                 reply = self.desk.act([{"do": "dialog_button", "text": "ตกลง"}], windows=False)
@@ -290,6 +314,15 @@ class Session:
         detail = " | ".join(part for part in (f"{stage}: {self.seen_text()}", said,
                                               f"press: {pressed}" if pressed else "") if part)
         raise NeedHuman("unknown_screen", detail[:600])
+
+    def _period_refused(self) -> str:
+        """Express 弹着「工作日期不在期间」的提示框（配方 ``session.work_date_refused`` 的标题）时回它的字，没有回空。"""
+        titles = (self.recipe.data.get("session") or {}).get("work_date_refused") or []
+        for w in self._windows():
+            title = str(w.get("title", ""))
+            if any(title.startswith(t) for t in titles):
+                return " / ".join([title] + [t for t in w.get("texts", []) if t not in w.get("buttons", [])])[:400] or title
+        return ""
 
     def dialog_text(self) -> str:
         """本批这个 Express 当前弹窗（非主窗口）的标题、控件字与按钮，给停下时的说明用。只读窗口清单里已有的字。"""

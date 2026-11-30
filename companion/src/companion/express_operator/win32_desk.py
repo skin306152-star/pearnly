@@ -20,7 +20,7 @@ import time
 import zlib
 from typing import Dict, List, Optional, Sequence
 
-from .desk import CC_INPUT_MARK, Refused, run
+from .desk import CC_INPUT_MARK, Refused, run, work_date_text
 from .program import is_express_name
 
 PROCESS = "expressi.exe"  # 服务器版的名字；认程序一律用 program.is_express_name（云端叫 ExpressI-Cloud.exe）
@@ -744,6 +744,37 @@ class WindowsDesk:
         user32.PostMessageW(dialog, WM_COMMAND, wparam, lparam)
         return {"sent": True}
 
+    def work_date_fill(self, a: Dict) -> Dict:
+        """工作日期框（Static ``label``「วันที่ทำการ」所在、能用的那个 #32770）：输入格里按现值的格式与历法填 ``day``（WM_SETTEXT，
+        同自动登录的填法），再按 ``button``。Express 默认填本机今天，不在这本账套期间里会弹 Message#.70 / #.71（12-01 云端旧年度账套）。"""
+        boxes = []
+        for w in self.windows():
+            hwnd = HWND(w["hwnd"])
+            if w["cls"] != "#32770" or not user32.IsWindowEnabled(hwnd):
+                continue
+            kids = [ch for ch in self._children(hwnd) if user32.IsWindowVisible(ch)]
+            if any(self._cls(ch) == "Static" and self._gettext(ch).strip() == a["label"] for ch in kids):
+                boxes.append((hwnd, kids))
+        if len(boxes) != 1:
+            raise Refused(f"{len(boxes)} work date windows")
+        hwnd, kids = boxes[0]
+        edits = [ch for ch in kids if self._cls(ch) == "Edit"]
+        if len(edits) != 1:
+            raise Refused(f"{len(edits)} work date fields")
+        current = self._gettext(edits[0]).strip()
+        text = work_date_text(current, a["day"])
+        if not text:
+            raise Refused(f"work date format not known: {current!r}")
+        buf = ctypes.create_unicode_buffer(text)
+        user32.SendMessageTimeoutW(edits[0], 0x000C, 0, ctypes.addressof(buf), 0x2, 1000, ctypes.byref(ctypes.c_size_t()))
+        buttons = [ch for ch in kids if self._cls(ch) == "Button"
+                   and self._gettext(ch).replace("&", "").strip() == a.get("button", "ตกลง")]
+        if len(buttons) != 1:
+            raise Refused(f"{len(buttons)} buttons named {a.get('button', 'ตกลง')!r}")
+        dialog, wparam, lparam = button_command(buttons[0])
+        user32.PostMessageW(dialog, WM_COMMAND, wparam, lparam)
+        return {"was": current, "filled": text}
+
     def company_pick(self, a: Dict) -> Dict:
         """公司列表（#32770 里一个 MFCGridCtrl，10-27 实机）选这家公司，全程发消息、不碰真键盘鼠标：
         ① 先按登记表行号移过去（表按 COMPNAM 升序 = CC 的 account_set_row，实机核对一致）：默认选中的第一行常是别家真实公司，
@@ -977,6 +1008,8 @@ class WindowsDesk:
             return self.login_fill(a)
         if op == "company_pick":
             return self.company_pick(a)
+        if op == "work_date_fill":
+            return self.work_date_fill(a)
         raise Refused(f"unknown action {op}")
 
     def act(self, actions: List[Dict], windows: bool = True) -> Dict:

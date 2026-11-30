@@ -407,3 +407,111 @@ def test_a_stop_on_the_login_window_never_reports_its_fields():
     with pytest.raises(NeedHuman) as e:
         s.ensure_open()
     assert e.value.detail.startswith("login:") and "BIT9" not in e.value.detail
+
+
+# ── 工作日期不在这本账套期间里（12-01 云端旧年度账套：Express 默认填本机今天，弹 Message#.70 / #.71） ─────────
+from companion.express_operator.desk import work_date_text  # noqa: E402
+
+
+@pytest.mark.parametrize("current,day,want", [
+    ("20261201", "2021-06-15", "20210615"),      # 云端实取：公历 YYYYMMDD
+    ("25691201", "2021-06-15", "25640615"),      # 佛历 YYYYMMDD
+    ("01/12/2569", "2021-06-15", "15/06/2564"),  # 佛历 DD/MM/YYYY
+    ("01-12-2026", "2021-06-15", "15-06-2021"),
+    ("1/12/2026", "2021-06-05", "05/06/2021"),
+    ("01/12/69", "2021-06-15", ""),              # 认不出：不猜
+    ("", "2021-06-15", ""), ("20261201", "", ""), ("20261201", "bad", "")])
+def test_work_date_follows_the_fields_own_format_and_calendar(current, day, want):
+    assert work_date_text(current, day) == want
+
+
+SESSION_MARKS = {"work_date": "วันที่ทำการ", "company_list": ["ค้นหา"],
+                 "work_date_refused": ["Message#. 70", "Message#. 71"]}
+
+
+class _WorkDateExpress:
+    """工作日期框 + 两个提示框的小模拟：按确定时日期不在期间（2021–2023）就依次弹 #.71、#.70。"""
+
+    def __init__(self, field="20261201", period=("20210101", "20231231")):
+        self.field, self.period, self.msgs, self.fills, self.inside = field, period, [], [], False
+        self.express_exe = ""
+
+    def _ok(self):
+        if self.period[0] <= self.field <= self.period[1]:
+            self.inside = True
+        else:
+            self.msgs = ["Message#. 71", "Message#. 70"]
+
+    def act(self, actions, windows=True):
+        a = actions[0]
+        if a["do"] == "windows":
+            wins = [MAIN] if self.inside else [MAIN, {"title": "", "texts": ["วันที่ทำการ", self.field, "ตกลง", "..."],
+                                                    "owned": True, "cls": "#32770", "buttons": ["ตกลง", "..."]}]
+            if self.msgs and not self.inside:
+                wins.append({"title": self.msgs[0], "texts": ["วันที่ไม่อยู่ในงวด", "&ตกลง"], "owned": True, "cls": "#32770",
+                             "buttons": ["&ตกลง"]})
+            return {"results": [{"ok": True, "windows": wins}]}
+        if a["do"] == "dialog_button":
+            if self.msgs:
+                self.msgs.pop(0)
+            else:
+                self._ok()
+            return {"results": [{"ok": True}]}
+        if a["do"] == "work_date_fill":
+            text = work_date_text(self.field, a["day"])
+            self.fills.append(text)
+            self.field = text
+            self._ok()
+            return {"results": [{"ok": True, "filled": text}]}
+        raise AssertionError(a)
+
+
+def _work_session(desk, day):
+    recipe = SimpleNamespace(login={"title_contains": "LogIn"}, data={"session": SESSION_MARKS})
+    s = Session(desk, recipe, express_exe="", account_dir="D:\\c\\TEST", company_name="", credential_target="t",
+                sleep=lambda _s: None)
+    s.work_day = day
+    s.company_ok = lambda: True
+    return s
+
+
+def test_an_old_ledger_gets_the_batch_date_as_work_date_and_opens():
+    desk = _WorkDateExpress()
+    s = _work_session(desk, "2021-06-15")
+    s.ensure_open()
+    assert desk.fills == ["20210615"] and s.attached
+
+
+def test_a_work_date_inside_the_period_is_left_as_express_set_it():
+    desk = _WorkDateExpress(field="20261201", period=("20260101", "20261231"))
+    s = _work_session(desk, "2026-11-30")
+    s.ensure_open()
+    assert desk.fills == [] and s.attached  # 本地当年度账套：照旧只按确定，不改工作日期
+
+
+def test_a_date_still_refused_after_one_change_stops_with_expresss_words():
+    desk = _WorkDateExpress()
+    s = _work_session(desk, "2024-06-15")  # 本批日期也不在 2021–2023 里（预检本该拦下；这里兜底）
+    with pytest.raises(NeedHuman) as e:
+        s.ensure_open()
+    assert e.value.reason == "period_outside" and desk.fills == ["20240615"]
+    assert "20240615" in e.value.detail and "วันที่ไม่อยู่ในงวด" in e.value.detail
+
+
+def test_no_document_date_means_no_guessing():
+    s = _work_session(_WorkDateExpress(), "")
+    with pytest.raises(NeedHuman) as e:
+        s.ensure_open()
+    assert e.value.reason == "period_outside"
+
+
+def test_the_batch_gives_the_first_unfinished_documents_date_before_opening():
+    from companion.express_operator import batch as Bt
+
+    opened = []
+    session = SimpleNamespace(work_day="", ensure_open=lambda: opened.append(session.work_day))
+    docs = [SimpleNamespace(status=K.SAVED, draft={"date": "2021-06-01"}),
+            SimpleNamespace(status=K.PENDING, draft={"date": "2021-06-15"})]
+    runner = SimpleNamespace(session=session, state=SimpleNamespace(docs=docs))
+    Bt.Runner._open(runner)
+    assert opened == ["2021-06-15"]

@@ -19,6 +19,7 @@ Windows 上的实现是 ``win32_desk.WindowsDesk``；测试里用假 Express（�
 """
 from __future__ import annotations
 
+import re
 from typing import Dict, List, Protocol
 
 
@@ -27,6 +28,32 @@ CC_INPUT_MARK = 0x50524E4C  # "PRNL"
 
 
 FIT_SLACK = 16  # 最大化的窗口边框本来就比工作区多出几像素；差这么多以内不算超出
+
+
+_DIGITS8 = re.compile(r"^(\d{4})(\d{2})(\d{2})$")
+_SLASHED = re.compile(r"^(\d{1,2})([/.-])(\d{1,2})\2(\d{4})$")
+
+
+def work_date_text(current: str, day: str) -> str:
+    """工作日期框里要填的字：照框里现值的格式与历法写 ``day``（公历 ISO）。现值 ``YYYYMMDD``（12-01 云端实取 20261201）
+    或 ``DD/MM/YYYY``；年份大于 2400 当佛历（+543），否则公历。认不出现值的格式回 ``""``（不猜，调用方停下）。"""
+    import datetime as _dt
+
+    try:
+        when = _dt.date.fromisoformat(str(day or "").strip()[:10])
+    except ValueError:
+        return ""
+    text = str(current or "").strip()
+    found = _DIGITS8.match(text)
+    if found:
+        year = when.year + 543 if int(found.group(1)) > 2400 else when.year
+        return f"{year:04d}{when.month:02d}{when.day:02d}"
+    found = _SLASHED.match(text)
+    if found:
+        year = when.year + 543 if int(found.group(4)) > 2400 else when.year
+        sep = found.group(2)
+        return f"{when.day:02d}{sep}{when.month:02d}{sep}{year:04d}"
+    return ""
 
 
 def fit_rect(rect: List[int], work: List[int], *, main: bool = False) -> List[int]:

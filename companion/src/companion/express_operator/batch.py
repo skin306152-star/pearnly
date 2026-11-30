@@ -295,7 +295,7 @@ class Runner:
                     s.counts_start = self.book.counts()
                 self._set(status=K.BATCH_RUNNING, reason="", started=s.started or self.clock())
                 try:
-                    self.session.ensure_open()
+                    self._open()
                     self._probe()
                     self._loop()
                 finally:
@@ -311,6 +311,13 @@ class Runner:
                 return s
             raise
         return s
+
+    def _open(self) -> None:
+        """开 Express 到这家公司：先告诉会话本批工作日期该填哪天（第一张还没录完的单的日期；Express 弹「不在期间」时才用，12-01）。"""
+        if hasattr(self.session, "work_day"):
+            self.session.work_day = next((str((d.draft or {}).get("date") or "") for d in self.state.docs
+                                          if d.status in (K.PENDING, K.ENTERING, K.WAITING)), "")
+        self.session.ensure_open()
 
     # ── 一件一件来（写账队列每次交一张，代录宿主 ``host`` 用）─────────────────────
     def add(self, draft: Draft, task: str = "") -> DocState:
@@ -449,13 +456,13 @@ class Runner:
             self._tidy()
             s.counts_start = s.counts_start or self.book.counts()
             self._set(status=K.BATCH_RUNNING, reason="", started=self.clock())
-            self.session.ensure_open()
+            self._open()
         else:
             if s.status != K.BATCH_RUNNING:
                 self._set(status=K.BATCH_RUNNING, reason="")
             if self._reopen:
                 self._reopen = False
-                self.session.ensure_open()
+                self._open()
         if self.probe and d.doc_type not in self._probed:
             self._probed.add(d.doc_type)
             self._hint(d)
@@ -776,7 +783,7 @@ class Runner:
             return False
         self._close()
         try:
-            self.session.ensure_open()
+            self._open()
             self._reopen = False  # 这里已经重开、核过公司
         except NeedHuman as e:
             self._set(status=K.BATCH_STOPPED, reason=e.reason)
