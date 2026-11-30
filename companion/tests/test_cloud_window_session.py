@@ -366,6 +366,28 @@ def test_apply_settings_properties_and_password_only_in_cleartext():
     assert leaked == []
 
 
+def test_apply_settings_sets_the_start_program_only_when_given():
+    """段 ③ a 路径 A：安装连接把安装命令放进 SecuredSettings 的 StartProgram；平常的连接不碰，上一次设过的用空串清掉。"""
+    ax = FakeAx()
+    window.apply_settings(ax, PARAMS, "pw", nonscriptable=lambda a, ns: None)
+    assert not any(name.startswith("SecuredSettings") for name in ax.subs)
+    ax = FakeAx(missing={"SecuredSettings3"})
+    window.apply_settings(ax, PARAMS, "pw", nonscriptable=lambda a, ns: None, start_program="powershell -File x.ps1")
+    assert ax.subs["SecuredSettings2"].props == {"StartProgram": "powershell -File x.ps1", "WorkDir": ""}
+    window.apply_settings(ax, PARAMS, "pw", nonscriptable=lambda a, ns: None, start_program="")
+    assert ax.subs["SecuredSettings2"].props["StartProgram"] == ""
+    ax = FakeAx(missing=set(window.SECURED_SETTINGS))
+    with pytest.raises(window.ControlSettingError, match="SecuredSettings"):
+        window.apply_settings(ax, PARAMS, "pw", nonscriptable=lambda a, ns: None, start_program="p")
+    assert "ClearTextPassword" not in ax.subs["AdvancedSettings9"].props   # 设不进去就不连、不交密码
+
+
+def test_the_start_program_is_used_once_and_cleared_on_the_next_connect():
+    assert window.program_for_connect("powershell -File x.ps1", False) == "powershell -File x.ps1"
+    assert window.program_for_connect(None, True) == ""      # 上一次设过：这次清掉
+    assert window.program_for_connect(None, False) is None   # 平常的连接不碰这一项
+
+
 def test_apply_settings_falls_back_to_older_advanced_settings():
     ax = FakeAx(missing={"AdvancedSettings9", "AdvancedSettings8"})
     window.apply_settings(ax, PARAMS, "pw", nonscriptable=lambda a, ns: None)

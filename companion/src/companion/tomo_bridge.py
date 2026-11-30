@@ -98,13 +98,22 @@ FEATURES = ("company_folders", "devices", "sites", "express_places", "operator",
             "mrerp_login_inline", "connect_dialog")
 
 
-# 段 ③ a 首次自动安装：连上后最多等多久（秒）、发键后最多等配对多久（秒）、轮询间隔（毫秒）
+# 段 ③ a 首次自动安装：连上后最多等多久（秒）、起安装连接后最多等配对多久（秒）、轮询间隔（毫秒）
 AUTO_INSTALL_CONNECT_WAIT = 90.0
-AUTO_INSTALL_PAIR_WAIT = 120.0
+# 安装连接：断开 3 秒 → 登录 → 远端拷包解压 → 配对（令牌 device_pairing.INSTALL_TOKEN_TTL = 300 秒，安装脚本自己最多等 150 秒）
+AUTO_INSTALL_PAIR_WAIT = 320.0
 AUTO_INSTALL_TICK_MS = 1000
 # 连上之后先等云端那份 CC 报状态这么久（秒），到点还没报才当作没装：云端 CC 是登录后从启动项起来、再找隧道与会话，比桥这边
 # 「已连接 + 有隧道盘」晚几秒到几十秒；不等就会在每次重启 / 重连时对已装好的云端再装一遍（抢前台、发键、重新配对）
 AUTO_INSTALL_REPORT_WAIT = 45.0
+
+
+def _host_connected(host) -> bool:
+    """宿主的连接窗口是不是已连接（已登录）。"""
+    from .cloud_link import settings_link
+
+    session = getattr(host, "session", None)
+    return settings_link.status_of(session.snapshot() if session is not None else None) == "connected"
 
 
 def _later(ms: int, fn) -> None:
@@ -179,6 +188,8 @@ class TomoBridge(QObject):
         # 段 ③ a 首次自动安装：每台云端主机本进程只试一次；进行中的主机名（cloud_status 回 installing，页面不自己发令牌）
         self._auto_install_tried: set = set()
         self._auto_installing = ""
+        # 起过安装连接却没拿到配对回执的主机（页面显示需服务商处理；云端 CC 报来状态后清掉）
+        self._install_blocked: set = set()
         # 自动安装走到哪一步（⑥，11-28 用户：等待时显示在做哪一步）：preparing / installing / pairing / finding；空 = 不在装
         self._cloud_step = ""
         self._later = _later
@@ -545,13 +556,14 @@ class TomoBridge(QObject):
         self._cloud_forgets.discard("default")
         self._cloud_cred_forget(cred_handoff.bridge_target(host_name, "default"))
 
-    # ---- 段 ③ a：云端 CC 首次自动安装（cloud_link/auto_install.py） ----
+    # ---- 段 ③ a：云端 CC 首次自动安装（路径 A：安装连接指定启动程序，不发键） ----
     def _start_auto_install(self, host) -> None:
-        """（界面线程）连上云端、云端那份 CC 还没报过状态时，替人装：等连上 → 备好 cc\\ → 拿令牌 → 发键 → 等配对回执。
-        每台主机本进程只试一次；不成就照旧由页面出「云端安装命令」（兜底）。"""
+        """（界面线程）连上云端、云端那份 CC 还没报过状态时，替人装：等连上 → 再等云端报状态 → 备好 cc\\ → 拿令牌 →
+        断开后单开一次「安装连接」，让远端登录后直接跑安装命令（``CloudHost.run_install_program``，不经桌面外壳、不发键、
+        不抢前台）→ 等配对回执 → 回到平常的连接。每台主机本进程只试一次；拿不到配对回执记 ``install_blocked``（页面显示需服务商处理）。"""
         name = getattr(host, "host", "")
         if not name or name in self._auto_install_tried or getattr(host, "cloud_state", None) is not None \
-                or not callable(getattr(host, "window_handle", None)):   # 没有连接窗口可发键的宿主不自动装
+                or not callable(getattr(host, "run_install_program", None)):
             return
         self._auto_install_tried.add(name)
         self._auto_installing = name
@@ -559,16 +571,10 @@ class TomoBridge(QObject):
         reported_by: list = []   # 连上后等云端报状态的截止时刻（连上那一刻才定）
         log.info("云端自动安装 · 开始 · 主机=%s", name)
 
-        def connected() -> bool:
-            from .cloud_link import settings_link
-
-            session = getattr(host, "session", None)
-            return settings_link.status_of(session.snapshot() if session is not None else None) == "connected"
-
         def tick() -> None:
             if self._cloud_host is not host or getattr(host, "cloud_state", None) is not None:
                 return self._end_auto_install(host, "skipped")
-            if not (connected() and getattr(host, "drive", "")):
+            if not (_host_connected(host) and getattr(host, "drive", "")):
                 if time.monotonic() < deadline:
                     return self._later(AUTO_INSTALL_TICK_MS, tick)
                 return self._end_auto_install(host, "not_connected")
@@ -583,46 +589,41 @@ class TomoBridge(QObject):
         tick()
 
     def _auto_install_send(self, host, result: dict) -> dict:
-        """（界面线程）cc\\ 备好了：生成令牌、后台发键，再等配对回执。"""
+        """（界面线程）cc\\ 备好了：生成令牌、起安装连接，再等配对回执。命令（含令牌）只在这里的局部变量里，不进日志、不落盘。"""
         if not result.get("ok") or self._cloud_host is not host:
             self._end_auto_install(host, str(result.get("code") or "prepare_failed"))
             return result
-        if getattr(host, "cloud_state", None) is not None:   # 备 cc\ 的时候云端报来了：已装好，不发键
+        if getattr(host, "cloud_state", None) is not None:   # 备 cc\ 的时候云端报来了：已装好，不装
             self._end_auto_install(host, "skipped")
             return result
         try:
             from .cloud_link.cloud_package import install_command
+            from .cloud_link.device_pairing import INSTALL_TOKEN_TTL
 
-            ticket = host.begin_pairing("")
-            command = install_command(str(host.drive or ""), ticket.token)
-            handle = int(host.window_handle())
+            ticket = host.begin_pairing("", ttl=INSTALL_TOKEN_TTL)
+            started = host.run_install_program(install_command(str(host.drive or ""), ticket.token))
+            ticket = None
         except Exception as exc:
             log.warning("云端自动安装没能开始：%s", type(exc).__name__)
             self._end_auto_install(host, "not_running")
             return result
-
+        if not started:
+            self._end_auto_install(host, "not_running")
+            return result
         self._set_cloud_step("installing")
-
-        def send() -> dict:
-            from .cloud_link import auto_install
-
-            return {"ok": auto_install.run(command, auto_install.Sender(handle))}
-
-        self._job(send, after=lambda sent: self._auto_install_wait(host, sent))
+        self._auto_install_wait(host)
         return result
 
-    def _auto_install_wait(self, host, sent: dict) -> dict:
-        """（界面线程）键发出去了：每 2 秒看一次配对，成了收尾，超时或失败退回兜底。"""
-        if not sent.get("ok"):
-            self._end_auto_install(host, "send_failed")
-            return sent
+    def _auto_install_wait(self, host) -> None:
+        """（界面线程）安装连接起了：每 2 秒看一次配对，成了或超时都回到平常的连接；没成记 ``install_blocked``。"""
         deadline = time.monotonic() + AUTO_INSTALL_PAIR_WAIT
-        self._set_cloud_step("pairing")
 
         def check() -> None:
             if self._cloud_host is not host:
                 return self._end_auto_install(host, "stopped")
             state = str((host.pairing_status() or {}).get("state") or "")
+            if state in ("answered", "waiting") and self._cloud_step != "pairing":
+                self._set_cloud_step("pairing")
             if state == "paired":
                 return self._end_auto_install(host, "paired")
             if state == "failed" or time.monotonic() >= deadline:
@@ -630,7 +631,6 @@ class TomoBridge(QObject):
             self._later(AUTO_INSTALL_TICK_MS * 2, check)
 
         check()
-        return sent
 
     def _set_cloud_step(self, step: str) -> None:
         self._cloud_step = step
@@ -639,13 +639,16 @@ class TomoBridge(QObject):
     def _end_auto_install(self, host, outcome: str) -> None:
         log.info("云端自动安装 · 结束 · 主机=%s 结果=%s", getattr(host, "host", ""), outcome)
         self._auto_installing = ""
-        # 配好了：云端 CC 起来后去找账套，直到它报来状态（cloud_status 里清掉）；没成就不显示步骤（页面出安装命令兜底）
+        # 配好了：云端 CC 起来后去找账套，直到它报来状态（cloud_status 里清掉）；起过安装连接却没配上：服务商那边不放行连接时
+        # 启动程序（或同账号的旧会话接走了这次连接）→ 页面显示需服务商处理，「···」里留「云端安装命令」给看得到桌面的人手动用
         self._cloud_step = "finding" if outcome == "paired" else ""
-        if outcome == "paired":
+        if outcome in ("timeout", "failed"):
+            self._install_blocked.add(getattr(host, "host", ""))
+        if outcome in ("paired", "timeout", "failed") and self._cloud_host is host:
             try:
-                host.minimize_window()
+                host.resume_connection()   # 安装连接结束（程序跑完注销 / 超时断开）→ 回到平常的连接
             except Exception:
-                log.exception("云端连接窗口收起失败")
+                log.exception("云端回到平常连接失败")
         self.changed.emit()
 
     def _cloud_pair(self, method: str, lang: str) -> dict:
@@ -738,14 +741,19 @@ class TomoBridge(QObject):
                 self._cloud_step = ""   # 云端 CC 报来状态（账套已找过）：这一步完了
             if self._cloud_step:
                 result["step"] = self._cloud_step
+            if host is not None and host.host in self._install_blocked:
+                if getattr(host, "cloud_state", None) is not None:
+                    self._install_blocked.discard(host.host)   # 有人手动装好了：云端报来状态
+                else:
+                    result["install_blocked"] = True
             return result
         if method in ("cloud_disconnect", "cloud_forget"):
             # 「断开」只停连接、留着连接记录与已存密码（重新登录免输，启动不自动连）；「删除连接」（cloud_forget）停了再删连接记录、
             # 远程桌面密码与实操登录（11-28 用户：删凭据是单独的明确动作）
             forget = method == "cloud_forget"
-            # 段 ③：还连着时先在后台请云端删我们装的东西、等回执（最多 20 秒，cloud_host.uninstall_cloud），
-            # 再回界面线程关窗即断开、停中转、撤隧道盘，最后后台删连接
-            # 桥没连着时（连接窗口已关、没连上）没有通道请云端删，云端的安装留着（已知限制，见施工记录段 ③）
+            # 段 ③「移除」：还连着时先在后台请云端删我们装的东西、等回执（最多 20 秒，cloud_host.uninstall_cloud），
+            # 再回界面线程关窗即断开、停中转、撤隧道盘，最后后台删连接。「断开」只断开、云端的安装留着（11-30 主会话：以 11-28
+            # 「断开只断开」为准，11-24 的断开连带删作废）。桥没连着时没有通道请云端删，云端的安装留着（已知限制，见施工记录段 ③）
             held: dict = {}
             host = self._cloud_host
 
@@ -768,7 +776,7 @@ class TomoBridge(QObject):
                 return settings_link.disconnect(held["store"], held["session"],
                                                 forget_operator=self._forget_cloud_operator if forget else None)
 
-            if host is not None and getattr(host, "running", False) and hasattr(host, "uninstall_cloud"):
+            if forget and host is not None and getattr(host, "running", False) and hasattr(host, "uninstall_cloud"):
                 return self._job(work, prelude=host.uninstall_cloud, between=stop_here)
             stop_here()
             return self._job(work)

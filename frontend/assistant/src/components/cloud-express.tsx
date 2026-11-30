@@ -48,6 +48,8 @@ export type CloudStatus = {
   operatorRemembered: boolean;
   /** 桥替人装云端 CC 走到哪一步（preparing / installing / pairing / finding）；空 = 不在装 */
   step: string;
+  /** 桥起过安装连接却没拿到配对回执（服务商不放行连接时启动程序等）：显示需服务商处理 */
+  installBlocked: boolean;
 };
 
 const DEFAULT_PORT = 3389;
@@ -56,7 +58,7 @@ const DEFAULT_PORT = 3389;
 export function cloudStatus(raw: unknown): CloudStatus | null {
   const value = (raw ?? {}) as {
     ok?: boolean; state?: string; link?: CloudStatus["link"]; places?: unknown; remembered?: unknown; reason?: unknown;
-    cloud?: Partial<CloudSummary> | null; forget?: unknown; installing?: unknown;
+    cloud?: Partial<CloudSummary> | null; forget?: unknown; installing?: unknown; install_blocked?: unknown;
     operator_remembered?: unknown; step?: unknown;
   };
   if (!value.ok) return null;
@@ -76,6 +78,7 @@ export function cloudStatus(raw: unknown): CloudStatus | null {
     installing: value.installing === true,
     operatorRemembered: value.operator_remembered === true,
     step: typeof value.step === "string" ? value.step : "",
+    installBlocked: value.install_blocked === true,
   };
 }
 
@@ -241,6 +244,12 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
           </DropdownMenu>
         )}
       </div>
+      {/* 桥起过安装连接却没配上：需服务商处理（只是状态，不带按钮） */}
+      {status.installBlocked && !status.step && !cloud && (
+        <div className="cc-settings-row text-body" data-slot="cc-cloud-express-blocked">
+          <span className="cc-status-line" data-status="attention">{st.cloudStep.provider}</span>
+        </div>
+      )}
       {/* 桥替人装云端 CC 时显示在做哪一步（11-28 用户：等待时要知道在做什么），只用官方 Spinner + 一行字 */}
       {status.step && (st.cloudStep as Record<string, string>)[status.step] && (
         <div className="cc-settings-row text-muted-foreground text-body" data-slot="cc-cloud-express-step">
@@ -282,8 +291,9 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
           api={api}
           onClose={(connected) => {
             setDialog("");
-            // 云端那份 CC 还没报过状态（没装好）：给出安装命令（自动安装做好前的兜底）
-            if (connected && !cloud && !status.installing) pair();
+            // 旧桌面版（没有自动安装，cloud_status 不带 forget）：云端那份 CC 还没报过状态就给出安装命令。新桌面版由桥自己装
+            // （连接时启动程序，不发键），安装命令只留在「···」里给看得到云端桌面的人手动用（11-30 主会话）
+            if (connected && !cloud && !status.installing && !status.forget) pair();
             reload();
           }}
         />
