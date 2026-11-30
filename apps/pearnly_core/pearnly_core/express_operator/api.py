@@ -250,17 +250,26 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
         # 加锁读整份（连单据行）拿别人刚提交的状态并锁住任务行，两路同时交单只有一路交得出去
         locked = frappe.get_doc(tasks.DOCTYPE, tasks._own_name(task, for_update=True), for_update=True)
         found = {**tasks.view(locked), "expired": tasks.expired(locked)}
-        if locked.company != company or locked.status != "preparing":
+        if locked.company != company:
             frappe.throw(_("Invalid request"))
         if found.get("expired"):
             frappe.throw(_(tasks.EXPIRED))  # 已失效的任务不交单（B04）：写入计划的「写入」照这句告诉用户另开一个
+        if locked.status != "preparing":
+            # 交过一次的任务（11-30 云端真机：第一次有一张没录成，补答后再点「写入」一律「请求无效」、写账件建不出来）：
+            # 按单分流——没录成的在任务里带着答案重交（同任务内作答 / 重试），在排 / 在录 / 已入账 / 结果不明 / 不在任务里的跳过并给原因
+            results, skipped = tasks.rehand(locked, doc_ids, answers)
+            return {"batch": locked.name, "results": results, "skipped": skipped,
+                    **({} if results else {"status": NOTHING_HANDED_IN})}
         # 交哪些单由服务端按这家公司这个月的完整待录清单定（第 4 项，主会话 11-10：页面只交已加载的那几页，第 51 张起漏掉）；
         # 写入计划给的单是这份清单里用户同意写的那几张（`hand_in`），清单外的不交
         wanted = set(doc_ids)
-        doc_ids, server_groups, _skipped = waiting(company, found["period"], [str(doc_id) for doc_id in again], task=task)
+        doc_ids, server_groups, listed = waiting(company, found["period"], [str(doc_id) for doc_id in again], task=task)
         doc_ids = [doc_id for doc_id in doc_ids if doc_id in wanted]
         if not doc_ids:
-            frappe.throw(_("Invalid request"))
+            # 一张都不在待录清单里：不建空批次，按清单给的原因（结果不明 / 已入账）说，其余是「不在待录清单里」
+            reasons = {str(item.get("doc_id")): str(item.get("reason") or "") for item in listed}
+            return {"batch": str(task), "results": [], "status": NOTHING_HANDED_IN,
+                    "skipped": [{"doc_id": doc_id, "reason": reasons.get(doc_id) or NOT_WAITING} for doc_id in wanted]}
         groups = {**server_groups, **{key: value for key, value in groups.items() if key in server_groups}}
     batch = {"id": str(task) if task else uuid.uuid4().hex[:12], "total": len(doc_ids), "start_at": float(start_at or 0),
              "again": [str(doc_id) for doc_id in again if str(doc_id) in doc_ids],
@@ -273,9 +282,15 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
     return {"batch": batch["id"], "results": results}
 
 
-def hand_in(company, task, doc_ids, again=None) -> dict:
-    """写入计划开始（`assistant.write_plan.start`）：把用户同意写的单交给这个代录任务（同 `start` 的任务路径）。"""
-    return start(company, list(doc_ids), task=task, again=list(again or ()))
+NOTHING_HANDED_IN = "nothing_handed_in"  # 这次一张都没交出去（结构化，不再是笼统的「请求无效」）：原因逐张在 skipped 里
+NOT_WAITING = "not_waiting"  # 不在这家这个月的待录清单里（期间被移到不入账、已被别处写掉等）
+
+
+def hand_in(company, task, doc_ids, again=None, answers=None) -> dict:
+    """写入计划开始（`assistant.write_plan.start`）：把用户同意写的单交给这个代录任务（同 `start` 的任务路径）。``answers``：
+    计划复述过、用户同意的预选值（``{doc_id: [{kind, subject, value, label, remember}]}``，`write_plan.agreed_answers`），
+    产品当作人定的记下再交（11-30：只预选、没点过的行物料 / 付款，ERP 收单记录开录时判「未定」整张不交）。"""
+    return start(company, list(doc_ids), task=task, again=list(again or ()), answers=dict(answers or {}))
 
 
 # ── 实操任务（服务端记录，``tasks``）：只给本人看、改 ─────────────────────────────────────────────

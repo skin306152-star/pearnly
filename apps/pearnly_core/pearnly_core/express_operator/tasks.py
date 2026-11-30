@@ -483,6 +483,40 @@ def _resubmit(doc, rows, answers=None) -> None:
         doc.status, doc.finished_at = "queued", None
 
 
+# 交过一次的任务再按写入计划交单（`api.start` 任务不在准备中时，:func:`rehand`）：跳过的单逐张给原因（给 CC 如实转述）
+REHAND_SKIP = {"queued": "already_queued", "pending": "already_queued", "saved": "already_entered",
+               "skipped": "skipped", "cancelled": "cancelled"}
+NOT_IN_TASK = "not_in_task"
+RESULT_UNKNOWN_SKIP = "last_write_result_unknown"  # 同 `api.waiting` 的跳过原因
+
+
+def rehand(doc, doc_ids, answers=None) -> tuple:
+    """写入计划在交过一次的任务里再开始（11-30 云端真机：第一次一张没录成、补答后再点「写入」被判「请求无效」）：``doc`` 是
+    调用方加锁读出的任务。这个任务里「未完成」的单带着答案在同一任务里重交（同 :func:`answer` 的路：先问产品此刻状态、按原批次号
+    交回）；在排 / 在录 / 已入账 / 结果不明 / 已跳过 / 不在这个任务里的不交，逐张给原因。回 ``(交了的结果行, 跳过的 [{doc_id, reason}])``。"""
+    answers = answers if isinstance(answers, dict) else {}
+    rows = {r.doc_id: r for r in doc.get("documents") or []}
+    wanted = [str(doc_id) for doc_id in doc_ids or () if doc_id]
+    _refresh(doc, [rows[doc_id] for doc_id in wanted if doc_id in rows and rows[doc_id].state in OPEN_STATES])
+    again, skipped = [], []
+    for doc_id in wanted:
+        row = rows.get(doc_id)
+        if row is None:
+            skipped.append({"doc_id": doc_id, "reason": NOT_IN_TASK})
+        elif row.state == "not_done" and row.reason == RESULT_UNKNOWN:
+            skipped.append({"doc_id": doc_id, "reason": RESULT_UNKNOWN_SKIP})
+        elif row.state == "not_done":
+            again.append(row)
+        else:
+            skipped.append({"doc_id": doc_id, "reason": REHAND_SKIP.get(row.state) or str(row.state or "")})
+    if again:
+        _resubmit(doc, again, {row.doc_id: list(answers.get(row.doc_id) or []) for row in again})
+    _save(doc)
+    results = [{"doc_id": row.doc_id, "status": "queued" if row.state == "queued" else "not_done",
+                **({"reason": row.reason} if row.state != "queued" and row.reason else {})} for row in again]
+    return results, skipped
+
+
 def answer(name, doc_id, answers) -> dict:
     """录到中途停下等人选的那一张：人在任务里点了选项，产品先记下（同开始前确认），再把这一张交回同一个任务（批次号不变，
     排在这一批最后）。单张「重试」走同一条路，``answers`` 为空（CC 本机重录不了已经回执给站点的单）。只认这个任务里「未完成」的
@@ -587,6 +621,6 @@ def resume(name) -> dict:
     return view(doc)
 
 
-__all__ = ["CONTROL_ACTIONS", "DOCTYPE", "EXPIRED", "STOP", "EVENT", "RESUMABLE", "STATUSES", "WAITING_FOR_CC", "answer", "answer_many", "attach", "attention", "wake_waiting", "waiting_documents", "create", "delete", "expired", "expired_sessions", "listing",
+__all__ = ["CONTROL_ACTIONS", "DOCTYPE", "EXPIRED", "NOT_IN_TASK", "REHAND_SKIP", "STOP", "EVENT", "RESUMABLE", "STATUSES", "WAITING_FOR_CC", "answer", "answer_many", "rehand", "attach", "attention", "wake_waiting", "waiting_documents", "create", "delete", "expired", "expired_sessions", "listing",
            "mark_running", "message_sent", "push_control", "read", "resume", "settle", "site_product", "take_controls", "thread", "thread_note",
            "update", "view"]

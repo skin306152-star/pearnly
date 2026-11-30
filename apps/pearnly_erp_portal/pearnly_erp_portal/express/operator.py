@@ -706,7 +706,9 @@ def apply_intake_answers(company, name, answers) -> list:
             value = str(answer.get("value") or "")
             values.update(_payment_values(doc.direction, value))
             chosen["payment_decided"] = True
-            choices.remember(company, PAYMENT_KIND, pay, value, str(answer.get("label") or ""))  # 按对方记住，下次预选
+            if answer.get("remember") is not False:
+                # 按对方记住，下次预选；写入计划交来的预选（用户同意了复述，`write_plan.agreed_answers`）只用在这一张、不记
+                choices.remember(company, PAYMENT_KIND, pay, value, str(answer.get("label") or ""))
             continue
         if not isinstance(answer, dict) or not str(answer.get("subject") or "").startswith(subject):
             rest.append(answer)

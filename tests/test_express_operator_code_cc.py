@@ -1021,9 +1021,11 @@ class StartTakesTheWholeListTests(Base):
         self.assertNotIn('API + "start"', shared)
 
     def test_nothing_waiting_is_refused_instead_of_starting_an_empty_task(self):
+        # 11-30 起不再是笼统的「请求无效」：一张都不在待录清单里，回结构化状态与逐张原因，不建空批次
         STATE["attrs"]["p.sources"] = lambda company, period, offset, limit: {"documents": [], "next_offset": None}
-        with self.assertRaises(ValidationError_):
-            api.start("CO-1", ["D001"], task=self.task)
+        out = api.start("CO-1", ["D001"], task=self.task)
+        self.assertEqual(out["status"], api.NOTHING_HANDED_IN)
+        self.assertEqual(out["skipped"], [{"doc_id": "D001", "reason": api.NOT_WAITING}])
         self.assertEqual(self.submitted, [])
 
 
@@ -1196,6 +1198,78 @@ class ListedDocumentsStayListedTests(Base):
         self.rows.append({"doc_id": "D4", "group": "purchase"})
         api.documents("CO-1", "2026-10", task=self.task)
         self.assertEqual(frappe.get_doc("Pearnly Express Operator Task", self.task).get("listed"), before)
+
+class HandInAgainTests(Base):
+    """11-30 云端真机（DG-TEST-2106-01）：代录任务第一次交单有一张没录成（收单记录的行物料只是预选），补答后同一任务里再建计划、
+    再点「写入」，`api.start` 见任务不在准备中一律「请求无效」，写账件建不出来，CC 照着又问同一题。交过一次的任务按单分流：
+    没录成的带着答案在任务里重交，在排 / 已入账 / 不在任务里的跳过并给原因；一张都没交时回结构化状态。"""
+
+    def setUp(self):
+        super().setUp()
+        self.submitted, self.answers = [], []
+        self.rows = [{"doc_id": f"D{n}", "group": "purchase"} for n in range(1, 4)]
+        self.state = {}
+        self.fail = {"D2"}
+
+        def sources(company, period, offset, limit):
+            page = self.rows[offset:offset + limit]
+            return {"documents": [dict(row) for row in page], "next_offset": None, "total": len(self.rows)}
+
+        def status(company, doc_ids):
+            return [{"doc_id": doc_id, **self.state.get(doc_id, {"state": "queued"})} for doc_id in doc_ids]
+
+        def submit(company, doc_ids, batch, computer, answers):
+            self.submitted.append(list(doc_ids))
+            self.answers.append(dict(answers or {}))
+            return [{"doc_id": doc_id, "status": "failed", "reason": "Some lines have no product yet"}
+                    if doc_id in self.fail else {"doc_id": doc_id, "status": "sent"} for doc_id in doc_ids]
+
+        STATE["hooks"]["pearnly_express_operator"].update(sources="p.sources", submit="p.submit", precheck="p.precheck",
+                                                          status="p.status")
+        STATE["attrs"].update({"p.sources": sources, "p.submit": submit, "p.status": status,
+                               "p.precheck": lambda company, ids: {"documents": [{"doc_id": i, "state": "ready"} for i in ids]}})
+        self.task = tasks.create("CO-1", "2026-10")["name"]
+        first = api.hand_in("CO-1", self.task, ["D1", "D2", "D3"])
+        self.assertEqual([row["status"] for row in first["results"]], ["sent", "failed", "sent"])
+        self.assertEqual(frappe.get_doc("Pearnly Express Operator Task", self.task).status, "queued")
+
+    def test_a_document_not_entered_is_handed_in_again_with_the_answers_and_the_rest_say_why(self):
+        self.fail = set()
+        line = [{"kind": "item", "subject": "erp-intake:LI-2:0", "value": "@new", "label": "ACER", "remember": False}]
+        out = api.hand_in("CO-1", self.task, ["D1", "D2", "D9"], answers={"D2": line})
+        self.assertEqual(self.submitted[-1], ["D2"])  # 只重交没录成的那张
+        self.assertEqual(self.answers[-1], {"D2": line})  # 带着写入计划交来的答案
+        self.assertEqual(out["results"], [{"doc_id": "D2", "status": "queued"}])
+        self.assertEqual(out["skipped"], [{"doc_id": "D1", "reason": "already_queued"},
+                                          {"doc_id": "D9", "reason": tasks.NOT_IN_TASK}])
+        self.assertNotIn("status", out)
+        rows = {row.doc_id: row for row in frappe.get_doc("Pearnly Express Operator Task", self.task).documents}
+        self.assertEqual((rows["D2"].state, rows["D2"].reason), ("queued", ""))
+
+    def test_still_not_entered_keeps_its_reason_and_entered_or_unknown_ones_are_not_handed_in(self):
+        self.state = {"D1": {"state": "saved", "docnum": "RR1"}}
+        out = api.hand_in("CO-1", self.task, ["D1", "D2"])
+        self.assertEqual(self.submitted[-1], ["D2"])
+        self.assertEqual(out["results"], [{"doc_id": "D2", "status": "not_done", "reason": "Some lines have no product yet"}])
+        self.assertEqual(out["skipped"], [{"doc_id": "D1", "reason": "already_entered"}])
+        doc = frappe.get_doc("Pearnly Express Operator Task", self.task)
+        next(row for row in doc.documents if row.doc_id == "D2").reason = tasks.RESULT_UNKNOWN
+        doc.save()
+        out = api.hand_in("CO-1", self.task, ["D2"])
+        self.assertEqual(out["status"], api.NOTHING_HANDED_IN)  # 结果不明要人先在 Express 核对，不重交
+        self.assertEqual(out["skipped"], [{"doc_id": "D2", "reason": "last_write_result_unknown"}])
+
+    def test_nothing_left_to_hand_in_is_a_status_not_invalid_request(self):
+        out = api.hand_in("CO-1", self.task, ["D1", "D3"])
+        self.assertEqual(out["status"], api.NOTHING_HANDED_IN)
+        self.assertEqual({item["reason"] for item in out["skipped"]}, {"already_queued"})
+        self.assertEqual(len(self.submitted), 1)  # 只有 setUp 那一次
+
+    def test_the_status_word_the_write_plan_reads_is_the_one_the_api_returns(self):
+        source = (ROOT / "apps/pearnly_core/pearnly_core/assistant/write_plan.py").read_text(encoding="utf-8")
+        self.assertIn("operator_api.NOTHING_HANDED_IN", source)
+        self.assertEqual(api.NOTHING_HANDED_IN, "nothing_handed_in")  # 写入计划测试里的假模块用同一个词
+
 
 if __name__ == "__main__":
     unittest.main()

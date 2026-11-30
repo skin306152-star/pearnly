@@ -144,13 +144,16 @@ class WritePlanTests(unittest.TestCase):
             [d for d in self.docs if d not in ("D007", "D010") or d in again], {},
             [{"doc_id": "D007", "reason": "moved_to_not_entered"}]
             + ([] if "D010" in again else [{"doc_id": "D010", "reason": "already_entered"}]))
-        def hand_in(company, task, ids, again=()):
+        self.handed_answers, self.hand_in_result = [], {}
+        def hand_in(company, task, ids, again=(), answers=None):
             # 产品交单途中会回滚当前事务：交单前计划的「已开始」必须已经提交（11-11 真模型场景）
             self.committed_at_hand_in = [row["status"] for row in getattr(FAKE.db, "committed", {}).values()]
             self.handed.append((company, task, list(ids), list(again)))
-            return {"batch": task}
+            self.handed_answers.append(answers)
+            return {"batch": task, **self.hand_in_result}
 
         operator_api.hand_in = hand_in
+        operator_api.NOTHING_HANDED_IN = "nothing_handed_in"  # 同 `express_operator.api`
         tasks = types.ModuleType("pearnly_core.express_operator.tasks")
         tasks.read = lambda name: {"company": "CO-1", "period": "2026-10"}
         assistant = types.ModuleType("pearnly_core.assistant")
@@ -247,6 +250,59 @@ class WritePlanTests(unittest.TestCase):
         self.assertEqual(self.committed_at_hand_in, ["started"])  # 先提交「已开始」再交单
         self.assertEqual(self.start(out["plan"])["status"], "not_awaiting")  # 同一份计划只开始一次
         self.assertEqual(started["note"], self.plan_module.OPERATOR_START_NOTE)
+
+    def test_the_proposals_said_back_in_the_plan_are_handed_in_as_the_user_agreed(self):
+        """11-30 云端真机（DG-TEST-2106-01）：收单记录的行物料「新建并入库」、付款「现金」只是预选，计划照共用契约判可写、复述给
+        用户，用户点「写入」后产品开录判「未定」整张不交——同一个「预选算不算定」两边口径相反。用户同意了复述的计划，这几项就当
+        人定的交下去（同 LINE 一键照预选确认）；只用这一次（不按对方记住），整家公司一个口径的入账方式照旧记住。"""
+        line = {"kind": "item", "subject": "erp-intake:LI-1:0", "label": "ACER 52X", "value": "@new", "value_label": "New",
+                "source": "rule", "search": "own_products", "direction": "purchase"}
+        pay = {"kind": "payment", "subject": "erp-intake-pay:purchase|0105", "label": "Digital", "value": "cash",
+               "source": "rule", "options": [{"code": "cash", "name": "Cash"}, {"code": "credit", "name": "Unpaid"}],
+               "direction": "purchase"}
+        posting = {"kind": "goods_posting", "subject": "goods_posting", "label": "Goods", "value": "stock", "source": "rule",
+                   "options": [{"code": "stock", "name": "Stock"}, {"code": "expense", "name": "Expense"}]}
+        decided = {"kind": "payment", "subject": "erp-intake-pay:purchase|0999", "label": "Other", "value": "cash",
+                   "source": "remembered", "options": [{"code": "cash", "name": "Cash"}]}
+        self.docs = {"I:LI-1": {"state": "check", "items": [line, pay, posting]},
+                     "I:LI-2": {"state": "check", "items": [decided]}}
+        out = self.plan()
+        self.assertEqual(sorted(out["documents"]), ["I:LI-1", "I:LI-2"])  # 预选照共用契约判可写，进计划复述
+        self.turn[0] += 1
+        self.assertEqual(self.start(out["plan"])["status"], "started")
+        answers = self.handed_answers[-1]
+        self.assertEqual(sorted(answers), ["I:LI-1"])  # 只交有预选的那张；已定的不用答
+        given = {row["kind"]: row for row in answers["I:LI-1"]}
+        self.assertEqual({kind: row["value"] for kind, row in given.items()},
+                         {"item": "@new", "payment": "cash", "goods_posting": "stock"})
+        self.assertEqual(given["item"]["subject"], "erp-intake:LI-1:0")  # 产品按归类键写回记录的那一行
+        self.assertFalse(given["item"]["remember"])
+        self.assertFalse(given["payment"]["remember"])  # 预选只用这一次：不按对方记住
+        self.assertTrue(given["goods_posting"]["remember"])  # 同 `record` 补记的整家公司口径
+
+    def test_the_kept_proposals_are_the_same_as_the_answer_tool_keeps(self):
+        # 计划交预选时按公司记住的那几类，与 `write_precheck.api.record` 补记的同一份（两处各写一份，这里核一致）
+        import ast
+        tree = ast.parse((CORE / "write_precheck/api.py").read_text(encoding="utf-8"))
+        kept = next(ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign)
+                    and getattr(node.targets[0], "id", "") == "KEPT_PROPOSALS")
+        self.assertEqual(tuple(kept), tuple(self.plan_module.KEPT_PROPOSALS))
+
+    def test_a_plan_whose_documents_were_all_left_out_says_why_not_invalid_request(self):
+        # 11-30 云端真机：交过一次的任务再写，原来一律「请求无效」；现在逐张给原因，说明不让 CC 再建同一份计划
+        self.hand_in_result = {"results": [], "status": "nothing_handed_in",
+                               "skipped": [{"doc_id": "D001", "reason": "already_queued"}]}
+        out = self.plan()
+        self.turn[0] += 1
+        started = self.start(out["plan"])
+        self.assertEqual(started["handed"]["status"], "nothing_handed_in")
+        self.assertEqual(started["note"], self.plan_module.OPERATOR_NOTHING_HANDED_NOTE)
+        self.hand_in_result = {"results": [{"doc_id": "D002", "status": "queued"}],
+                               "skipped": [{"doc_id": "D001", "reason": "already_queued"}]}
+        out = self.plan()
+        self.turn[0] += 1
+        started = self.start(out["plan"])
+        self.assertIn(self.plan_module.OPERATOR_SKIPPED_NOTE, started["note"])
 
     def test_an_operator_start_with_no_computer_of_the_user_does_not_say_handed_to_a_computer(self):
         # 11-16 H 组（测试机1 H5）：交单了，任务主人却没有能写的电脑，CC 照「已交给电脑」说。改成照产品那句（单据页同一句）说清

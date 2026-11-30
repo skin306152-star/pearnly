@@ -78,6 +78,15 @@ CHANGED_NOTE = ("These documents changed after the plan was said back (changed),
 DIRECT_START_NOTE = ("Started: push exactly these documents (documents) now with the push tool, at most 5 per call, in this "
                      "order; report what was written only from the push results. Stop at once if a push says stopped.")
 OPERATOR_START_NOTE = "Handed to the computer that enters them; progress shows in this conversation."
+# 交过一次的任务再开始（`express_operator.tasks.rehand`）：有的单没交（在排 / 已入账 / 结果不明 / 不在这个任务里），原因逐张在
+# handed.skipped；一张都没交时 handed.status 是 nothing_handed_in，不是笼统的「请求无效」（11-30 云端真机循环）
+OPERATOR_SKIPPED_NOTE = ("Some documents were not handed in again (handed.skipped, with a reason each: already_queued, "
+                         "already_entered, last_write_result_unknown, skipped, cancelled, not_in_task, not_waiting): tell the "
+                         "user which and why in plain words.")
+OPERATOR_NOTHING_HANDED_NOTE = ("Nothing was handed in: every document was left out, with a reason each in handed.skipped "
+                                "(already_queued, already_entered, last_write_result_unknown, skipped, cancelled, not_in_task, "
+                                "not_waiting). Tell the user exactly that in plain words; do not say it failed for an unknown "
+                                "reason and do not make the same plan again.")
 # 交单了但任务主人此刻没有能写的电脑（未连接 / 够不到账套 / 只有同事的在线 / 关着）：不说「已交给电脑」，照这句告诉用户（11-16 H 组）
 OPERATOR_NO_COMPUTER_NOTE = ("Queued, but no computer of the user can enter them now: {reason}. Tell the user exactly that in "
                              "plain words; do not say they were handed to a computer. They are entered once that is fixed.")
@@ -310,13 +319,37 @@ def start(tool_input) -> dict:
         from pearnly_core.express_operator import api as operator_api
 
         again = [item["doc_id"] for item in planned if item.get("again") and item["doc_id"] in write]
-        handed = operator_api.hand_in(doc.company, doc.operator_task, write, again=again)
+        handed = operator_api.hand_in(doc.company, doc.operator_task, write, again=again,
+                                      answers=agreed_answers(card, write))
+        if handed.get("status") == operator_api.NOTHING_HANDED_IN:
+            return {**out, "handed": handed, "note": OPERATOR_NOTHING_HANDED_NOTE}
         from pearnly_core.express_operator import products
 
         computer = products.computer_words(doc.company, frappe.session.user)
         note = OPERATOR_NO_COMPUTER_NOTE.format(reason=computer) if computer else OPERATOR_START_NOTE
+        if handed.get("skipped"):
+            note += " " + OPERATOR_SKIPPED_NOTE
         return {**out, "handed": handed, "note": note, **({"no_computer": computer} if computer else {})}
     return {**out, "note": DIRECT_START_NOTE}
+
+
+# 整家公司一个口径、不随单据变的预选：照预选写进去了就按预选记住（= `write_precheck.api.KEPT_PROPOSALS`，单测核两处一致；
+# 不从那里导入：会话读写导入本模块时不带起判定层）
+KEPT_PROPOSALS = ("goods_posting",)
+
+def agreed_answers(card: dict, write: list) -> dict:
+    """计划复述过、用户同意的预选值，当作人定的答案交给代录（``{doc_id: [{kind, subject, value, label, remember}]}``）。
+
+    11-30 云端真机：ERP 收单记录的行物料「新建并入库」、付款「现金」只是预选，计划按共用契约照预选判可写、复述给用户，
+    用户点「写入」后产品开录却判「未定」整张不交——同一个「预选算不算定」两边口径相反。用户在新消息里同意了复述的计划，
+    就是对这些预选的确认（同 LINE「ยืนยัน」一键照预选确认，`contracts.defaults`），交单时一并交下去，产品照人点的记下。
+    只用在这一次（不按对方 / 公司记住），除了整家公司一个口径的项（:data:`KEPT_PROPOSALS`，同 `write_precheck.api.record`）。"""
+    contracts, _products = _precheck()
+    expanded, _errors = contracts.expand(card, contracts.defaults(card))
+    keep = set(write)
+    return {doc_id: [{**row, "remember": bool(row.get("remember")) and row.get("kind") in KEPT_PROPOSALS}
+                     for row in rows]
+            for doc_id, rows in expanded.items() if doc_id in keep and rows}
 
 
 def from_page(session_id: str, company: str, doc_ids: list, consent: str) -> dict:

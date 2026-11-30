@@ -463,3 +463,66 @@ class Submit(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AgreedPlanSettlesTheRecord(Base):
+    """契约一致（11-30 云端真机 DG-TEST-2106-01）：共用契约判可写的收单记录，按写入计划交来的预选（用户同意了复述的计划，
+    `assistant.write_plan.agreed_answers` = `contracts.expand(card, contracts.defaults(card))`、只用这一次）交单时，产品不能再因
+    「行没定 / 付款没定」拒收。原来：行物料「新建」、付款「现金」只是预选，计划照预选判可写，开录判「部分行未选物料」整张不交。"""
+
+    def setUp(self):
+        super().setUp()
+        self.record_doc = SimpleNamespace(
+            name="LI-1", direction="purchase", source="cc", is_paid=0, payment_method="",
+            line_choices=json.dumps({"lines": [{"item_type": "goods", "product": None, "decided": False, "new": False}],
+                                     "warehouse": None}),
+            result=json.dumps({"supplier_name": "Digital", "supplier_tax_id": "0105500000001", "doc_date": "2021-06-15",
+                               "lines": [{"description": "ACER 52X"}]}))
+        self.enterContext(patch.object(frappe, "get_doc", create=True, side_effect=lambda *a, **kw: self.record_doc))
+        self.db.set_value.side_effect = self.set_value
+        self.db.get_value.side_effect = self.record
+        self.enterContext(patch("pearnly_erp_portal.express.choices.chosen", return_value=""))
+        self.enterContext(patch("pearnly_erp_portal.inventory.warehouses.names_of", return_value=["WH-1"]))
+        self.enterContext(patch.object(frappe.db, "commit", create=True))
+
+    def set_value(self, doctype, name, values, *args, **kwargs):
+        if isinstance(values, dict) and "line_choices" in values:
+            self.record_doc.line_choices = values["line_choices"]
+        if isinstance(values, dict) and "is_paid" in values:
+            self.record_doc.is_paid = values["is_paid"]
+
+    def record(self, doctype, name, fields=None, as_dict=False, **kw):
+        if isinstance(fields, list) and "line_choices" in fields:
+            return SimpleNamespace(line_choices=self.record_doc.line_choices, direction="purchase",
+                                   result=self.record_doc.result)
+        if fields == "line_choices":
+            return self.record_doc.line_choices
+        return self.get_value(doctype, name, fields, as_dict)
+
+    def test_the_proposals_a_plan_hands_in_settle_lines_payment_and_warehouse(self):
+        from pearnly_core.write_precheck import contracts as card_contracts
+
+        items = operator.intake_items("CO-1", self.record_doc, json.loads(self.record_doc.result))
+        card = card_contracts.merge([{"doc_id": "I:LI-1", "state": "check", "items": items}])
+        self.assertIn("I:LI-1", card_contracts.writable(card))  # 共用契约：预选照预选写，判可写
+        expanded, errors = card_contracts.expand(card, card_contracts.defaults(card))
+        self.assertEqual(errors, [])
+        given = [{**row, "remember": False} for row in expanded["I:LI-1"]]  # 同写入计划交的：只用这一次
+        self.assertEqual({row["kind"] for row in given}, {"payment", "item", "location"})
+        with patch.object(intake, "submit_chat", side_effect=frappe.ValidationError("stop here")) as chat, \
+                patch("pearnly_erp_portal.express.choices.remember") as remember:
+            results = operator.submit("CO-1", ["I:LI-1"], {"task": "T1"}, "PC-1", {"I:LI-1": given})
+        chat.assert_called_once()  # 过了「行没定 / 付款没定」两道底线，走到网页同一个入账函数
+        self.assertEqual(results, [{"doc_id": "I:LI-1", "status": "failed", "reason": "stop here"}])
+        remember.assert_not_called()  # 预选不按对方记住
+        chosen = json.loads(self.record_doc.line_choices)
+        self.assertTrue(chosen["lines"][0]["decided"] and chosen["lines"][0]["new"])
+        self.assertTrue(chosen["payment_decided"])
+        self.assertEqual(chosen["warehouse"], "WH-1")
+
+    def test_without_the_agreed_proposals_the_record_is_still_held(self):
+        # 没有写入计划同意过（不交预选）：照旧「行没定」留下，不悄悄按预选提交（主会话 11-16「点了才算」）
+        with patch.object(intake, "submit_chat") as chat:
+            results = operator.submit("CO-1", ["I:LI-1"], {"task": "T1"}, "PC-1")
+        self.assertEqual(results, [{"doc_id": "I:LI-1", "status": "failed", "reason": operator.UNDECIDED_LINES_TEXT}])
+        chat.assert_not_called()
