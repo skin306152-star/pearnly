@@ -1,2 +1,3 @@
 # 只收 GET 的接口写了库却不提交（scripts/check-get-writes.py）的存量：只许减少。每行：接口<TAB>原因
 pearnly_cowork.stocktake.desk_api.api_stock_count_template	误报：upload.py:55 的 book.save 是 openpyxl 存 Excel 到内存，不写库
+pearnly_core.assistant.api.events	误报：读事件顺带记的上下文用量 / 最后活动时间由 sessions._remember_context 自己提交（检查只认写库那一层自己提交，认不出上一层调用方提交）；整请求提交会把读事件里其余本该随 GET 回滚的副作用也提交（11-30 试过，ERP composer 流程红）

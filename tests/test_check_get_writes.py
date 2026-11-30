@@ -36,10 +36,10 @@ class CheckGetWrites(unittest.TestCase):
     def test_the_card_gets_of_the_guide_commit(self):
         # 引导取卡 / 搜索的 GET 由接口设提交标记（选项函数是按声明动态调的，静态追不到）
         index = check.Index()
-        for name in ("guide_card", "guide_view", "guide_search", "events"):
+        for name in ("guide_card", "guide_view", "guide_search"):
             self.assertTrue(check._follow(index, "pearnly_core.assistant.api", name, set(), 0)["commits"], name)
-        # 读事件顺带记最后活动时间（`context.active`）：写库，所以要提交（11-30 从基线移除）
-        self.assertTrue(check._follow(index, "pearnly_core.assistant.api", "events", set(), 0)["writes"])
+        # 读事件不整请求提交：要留的那两样由 `sessions._remember_context` 自己提交（基线里登记为误报）
+        self.assertFalse(check._follow(index, "pearnly_core.assistant.api", "events", set(), 0)["commits"])
         # 取卡 / 搜索会调到引导的选项函数（动态，静态追不进去）：当作会写库，所以少了提交标记就会被拦
         for name in ("guide_view", "guide_search"):
             self.assertTrue(check._follow(index, "pearnly_core.assistant.api", name, set(), 0)["writes"], name)

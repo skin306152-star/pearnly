@@ -82,7 +82,7 @@ def businesses(session_id=None):
 
 
 def _keep_reads():
-    """取卡 / 搜索选项、读事件这几个 GET 也要提交（11-30）：读事件时顺带记对话最后活动时间与上下文用量；出卡时题目的选项函数会请电脑读一次、把读好的落库并取走请求行
+    """取卡 / 搜索选项这几个 GET 也要提交（11-30）：出卡时题目的选项函数会请电脑读一次、把读好的落库并取走请求行
     （收款未收发票 `collection.snapshot.request`，各产品同类的按需读取）。Frappe 的 GET 结束时默认整笔回滚：页面拿到新数据、
     库里却回滚，请求行一直「读好了」、快照不前进，带 wait 的卡片重取不停（train-1130 副本「转圈 60 秒」）。成功才提交
     （出错照常回滚，`frappe.app.sync_database`）；作答、确定这些写仍只收 POST，事务边界不变。"""
@@ -209,7 +209,6 @@ def delete(session_id):
 
 @frappe.whitelist(methods=["GET"])
 def events(session_id, after=None, status=0):
-    _keep_reads()  # 读事件时顺带记最后活动时间、上下文用量（`context.active` 等，本就要留下）
     return sessions.events(session_id, after=after or None, status=frappe.utils.cint(status) == 1)
 
 
