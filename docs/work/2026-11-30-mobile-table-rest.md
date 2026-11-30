@@ -26,3 +26,22 @@
 
 ## ADR-007 登记（本步新增的自定义）
 - 无新增自定义样式 / 手势：`p.table` 手机版式、选列对话框、冻结均沿用第一步已登记的做法；任务管理表格视图按视图显隐「Select Columns」用原生菜单项的 `hide` 类。
+
+## 顺手修的第一步缺陷
+- 手机上的 `p.table` 点列头排序后，虚拟列表把滚动区高度改回它自己算的数（实测 71px → 700px），横向滚动条掉到弹窗 / 一屏底下：
+  `per_row_heights` 每次画行后按当次行高重新收短。流程判据补上「排序后滚动条仍贴最后一行」。
+
+## A 验证（基线 0d410358e，本机实验栈 pearnly-mtr-lab，线上镜像 4b5dec8b）
+- 新流程：`erp.work.table-scroll`、`cowork.work.table-scroll`（表格视图 + 已归档弹窗，电脑 + 手机）、`erp.table-dialogs-scroll`（收发存弹窗、盘点单品记录弹窗，电脑 + 手机），
+  共用判据 `scripts/flows/desk_table_scroll.py`。判：列与电脑同名同序、表格横滑而页面不横滑、手机上行不重叠不截字（排序后也一样）、滚动条贴最后一行（排序前后）、
+  页面表的选列 / 冻结即时生效并记住、恢复默认、表格视图以外「Select Columns」收起；弹窗表不冻结、不挂选列。
+- 受影响回归 47 个流程（产品地图与共用件闸门列出的 + 新流程 + 盘点明细 / 库存列表 / 收发存 / Cowork 上传）：159/159 通过（两种宽度）。
+- 全闸门：只红产品地图一项（第一步登记的两条 LIFF 相机行「没测到」，预期）；候选离线 LANE EXIT 0。
+- 改前 / 改后截图（375 宽）：`~/pearnly-devtools/handoff-1130/tablerest/shots-a-before/`、`shots-a-after/`。
+- 真机：三星 Chrome（adb 反向端口连实验栈）任务管理表格视图、库存列表、收发存弹窗、盘点明细（换行、排序、选择列）正常，截图 `tablerest/samsung/`；
+  iPhone 17e 模拟器 iOS 27 Safari 任务管理表格视图：全列、表格中部左滑横滑、标题冻结、页面不动、菜单有「选择列」，截图 `tablerest/ios/`。
+- 没测到：iPhone 上 LINE 内置浏览器（要真 iPhone）；公司页「存货差异」（要接了 Express 且有差异的公司，实验栈没有，靠共用 `p.table` 与表格视图同一接法）；
+  物料按台期初弹窗、盘点录入序列号表、Cowork 上传批次表（只换成共用 `p.table`，未单独起流程）。
+
+真机记录 | erp.scan.line.stocktake.liff-camera | 2026-11-30 | a75248835 | — | 没测到：盘点页只改了「各区进度」小表的列（手机也给四列），相机 / LIFF 未动；随第一步的两行一起由集成真机补 | 富菜单「盘点」→ LIFF 打开盘点单 → 开始盘点 → 相机
+真机记录 | cowork.scan.line.stocktake.liff-camera | 2026-11-30 | a75248835 | — | 没测到：同上（Cowork 盘点页「各区进度」小表） | 同 ERP
