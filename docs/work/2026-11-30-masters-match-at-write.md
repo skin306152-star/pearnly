@@ -322,3 +322,41 @@ TEST 的资料里有 05-ACER-52X，ERP Product 里没有；那次读主档请求
 ## 17. 真机记录
 
 （待补：真机后按 `真机记录 | erp.line.postback.erp_item | <日期> | <被测提交 SHA> | <设备> | <通过 / 不通过：原因> | <步骤与看到的结果>` 写一行）
+
+## 18. 验证（分支头见提交说明；生产镜像 4b5dec8b、本机实验栈 pearnly-mmatch-lab）
+
+- 单测：`express/test_book_match.py` 48 个；受影响旧测试在生产镜像里重跑通过（代录收单 23、LINE 收单 155、CC 收单 16、写账直连 237、
+  写账判定 34、收款 113 + 80 + 46 + 28、MR.ERP 60 + 47 + 21、公司 46、本对话账套 30 等）。
+- 候选离线：`cand-local.sh offline` LANE EXIT 0（118 组）。
+- 流程（电脑 + 手机，实验栈挂本分支）：r1 / r2 / r3 合计——
+  `erp.cc.operator.intake`、`.sales`、`.new-item`、`.book-item`（新）、`.other-book`（新）、`erp.company.masters.latest-tie`（新）、
+  `erp.company.masters.same-period`、`erp.cc.conversation-ledger`、`erp.cc.guide.collection`、`.offset`、`erp.cc.typed-collection`、
+  `erp.web.collection`、`erp.line.collection`、`erp.collection.date`、`erp.collections.refused`、`cc.operator`、`cc.sidebar-modes` 全部通过。
+  r1 里收款引导两格不通过，原因是流程造的客户只在 ERP、不在账套客户表（与真实不符），已改 `collection_lib` 造数据，r2 通过；
+  other-book 第一次是流程没取计划的账套字段，已补，r2 通过。
+- 代码审查（code-review medium）：发现 5、真问题 5、修了 5（在读同步挡住认得出的行、等待前没写回、流程种子缺单位、认领锁超时抛错、读失败频繁重发）。
+
+### 影响清单逐入口（`scripts/check-impact.py`）
+
+| 入口 | 结果 |
+| --- | --- |
+| erp.line.item-questions | 没测到（只能真机：LINE 官方号 + 付费识别；步骤单已写，主会话排 12-01 真机）；离线 LINE 收单 155 个通过 |
+| erp.line.precheck-questions | 没测到（同上，真机）；离线 test_write_precheck_line_ask 39 个通过 |
+| erp.cc.connect | 通过（离线 test_erp_cc_companies；连接本身未改） |
+| erp.cc.write | 通过（流程 erp.cc.conversation-ledger、代录放票 5 条；离线写账直连 237）；真写 Express 没测到（要测试机） |
+| erp.cc.masters | 通过（流程 same-period、latest-tie；单测 RetireScope / LatestTie）；真电脑读回没测到 |
+| erp.cc.stock-void | 通过（离线写账直连）；真写没测到 |
+| cc.operator.page | 通过（流程 cc.operator 电脑 + 手机、新旧数据） |
+| erp.mrerp.direct | 通过（离线 60） |
+| erp.collection.server | 通过（离线 113 + 流程收款 6 条） |
+| erp.cc.stock-entry | 通过（离线写账直连、库存四单引导 27）；真写没测到 |
+| erp.cc.pos-day | 通过（离线写账直连）；真写没测到 |
+| erp.cc.pos-refund | 通过（离线写账直连）；真写没测到 |
+| erp.trade.line-stock | 通过（离线 test_erp_line_item_choice 17）；网页手点没测到（没有对应流程） |
+| erp.cc.collection | 通过（流程 erp.cc.typed-collection、erp.cc.guide.collection 电脑 + 手机） |
+| erp.mrerp.masters | 通过（离线 test_erp_mrerp_onboarding 21） |
+| cc.operator.start-card | 通过（流程代录放票 5 条） |
+| erp.entry.choices | 没测到（网页选择框未改；提交时按码认的路径由离线写账直连覆盖） |
+| erp.ocr / erp.execution / erp.tax-documents | 没测到（付费识别）；识别后预选的改动由单测与流程造的识别结果覆盖 |
+| erp.cc.stock-transfer | 通过（离线写账直连）；真写没测到 |
+| shared.conflict-catch | 通过（闸门内冲突类检查与测试） |
