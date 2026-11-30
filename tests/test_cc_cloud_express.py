@@ -187,6 +187,9 @@ class CloudPairingBlock(unittest.TestCase):
         menu = text.split("<DropdownMenuContent", 1)[1].split("</DropdownMenuContent>", 1)[0]
         self.assertIn('<DropdownMenuItem onSelect={pair} data-slot="cc-cloud-express-pair">', menu)
         self.assertIn("{st.installCommand}", menu)
+        # 11-30：手动兜底只在已连接、云端此刻没在报状态、不在自动安装时出现
+        self.assertIn('{state === "connected" && !cloud && !status.installing && (\n'
+                      '                <DropdownMenuItem onSelect={pair} data-slot="cc-cloud-express-pair">', menu)
         # 断开连接即丢掉配对块
         disconnect = text.split("const disconnect = () => {", 1)[1].split("};", 1)[0]
         self.assertIn("setPairing(null);", disconnect)
