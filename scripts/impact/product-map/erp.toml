@@ -170,8 +170,18 @@ channel = "cc-chat"
 ends = ["desktop", "mobile"]
 kind = "cc-tool"
 anchor = "tool:erp:erp_work_board"
-where = "CC 工具 erp_work_board（看一块看板的列表与卡片、按关键词找卡片，同看板页；只读，建改移动评论走「任务管理」引导卡）"
+where = "CC 工具 erp_work_board（看一块看板的列表与卡片，同看板页；只读，建改移动评论走「任务管理」引导卡）"
 tests = ["unit:tests/test_erp_work_guide.py::TypedTool", "flow:erp.cc.guide.work"]
+
+[[row]]
+id = "erp.cc.tool.erp_work_search"
+product = "ERP"
+channel = "cc-chat"
+ends = ["desktop", "mobile"]
+kind = "cc-tool"
+anchor = "tool:erp:erp_work_search"
+where = "CC 工具 erp_work_search（按关键词找卡片，同看板页筛选区；只读）"
+tests = ["unit:tests/test_erp_work_guide.py::TypedTool"]
 
 [[row]]
 id = "erp.cc.tool.erp_parties"

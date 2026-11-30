@@ -16,9 +16,9 @@
   绑 `WorkGuide("pearnly_erp_portal.work", "erp")`；只直写，三种账本的公司都给（看板不按公司隔开、不写账本，用户 11-16）。
   只转调看板页同一组 `work.api`（boards_list / board_lists / board / card / create / update / move / toggle_done / comment）与 `work.service.attach`；
   权限由看板服务判（看板成员、tasks.use），菜单 `allowed` = `work.access.allowed`（看板页同一口径）。
-- **只读打字工具** `erp_work_board`（`work/cc_tools.py`）：一块看板（默认看板）的列表与卡片要点、按关键词找（看板页筛选区同一个 `search`）；
-  建改移动评论由描述指向引导卡。ERP 不另加写入型看板工具（评估 §2.1：写入一律经引导卡）。
-- 术语表：ERP 加 `guide.business.work` 等 25 条步骤 / 选项词条（与 Cowork 同字同译）+ 工具标签 / 步骤名 2 条；四语齐，`i18n-build.py` 重新生成。
+- **只读打字工具** `erp_work_board`（一块看板的列表与卡片要点，``mine`` 只留分派给本人的）、`erp_work_search`（看板页筛选区同一个 `search`）
+  （`work/cc_tools.py`）；参数与 Cowork `cowork_work_board / cowork_work_search` 一致（候选离线的两产品工具一致检查）；建改移动评论由描述指向引导卡。ERP 不另加写入型看板工具（评估 §2.1：写入一律经引导卡）。
+- 术语表：ERP 加 `guide.business.work` 等 25 条步骤 / 选项词条（与 Cowork 同字同译）+ 工具标签 / 步骤名 4 条；四语齐，`i18n-build.py` 重新生成。
 - 已在共享笔记接缝约定文件登记（抽共用层）。
 
 ### 闭环口径

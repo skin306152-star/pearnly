@@ -287,18 +287,18 @@ class Refusals(Base):
 
 
 class TypedTool(Base):
-    def test_the_board_tool_reads_the_board_page_data_only(self):
+    def test_the_board_tools_read_the_board_page_data_only(self):
         from pearnly_erp_portal.work import cc_tools
 
-        frappe.clear_messages = lambda: None
         out = json.loads(cc_tools.board({}))
         self.assertEqual([card["title"] for card in out["cards"]], ["VAT for ABC", "Payroll"])
         self.assertEqual(out["cards"][0]["list"], "To do")
-        out = json.loads(cc_tools.board({"keyword": "pay"}))
-        self.assertEqual([card["id"] for card in out["cards"]], ["C2"])
+        out = json.loads(cc_tools.board({"mine": True}))
+        self.assertEqual([card["id"] for card in out["cards"]], ["C1"])   # 只分派给本人的
+        self.assertEqual(json.loads(cc_tools.search({"keyword": "pay"}))["cards"], ["C2"])
         self.assertEqual(STATE["calls"], [])
-        self.assertEqual([tool["name"] for tool in cc_tools.TOOLS], ["erp_work_board"])
-        self.assertNotIn("approval", cc_tools.TOOLS[0])
+        self.assertEqual([tool["name"] for tool in cc_tools.TOOLS], ["erp_work_board", "erp_work_search"])
+        self.assertFalse(any(tool.get("approval") for tool in cc_tools.TOOLS))
 
 
 if __name__ == "__main__":

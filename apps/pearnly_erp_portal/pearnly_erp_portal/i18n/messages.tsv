@@ -2377,3 +2377,5 @@ Done	完成	เสร็จ	完了	guide.step.work.checked
 Item	项目	รายการ	項目	guide.step.work.new_item
 Checklist	清单	รายการตรวจสอบ	チェックリスト	guide.step.work.new_group
 Attachments	附件	ไฟล์แนบ	添付ファイル	guide.step.work.files
+Searched tasks	搜索了任务	ค้นหางานแล้ว	タスクを検索しました
+Searching tasks	正在搜索任务	กำลังค้นหางาน	タスクを検索しています
