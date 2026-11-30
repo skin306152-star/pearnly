@@ -594,3 +594,20 @@
 - 库里有 LINE 按用户排队分支单向迁移留下的新表与新字段（`Pearnly LINE Lane`、事件行几列），本分支的格子都不受影响。
 
 浏览器实测（实验站，账号 acc.erp@…，界面中文）：采购列表「筛选」→ 字段「Express 状态」→ 第一次值框是灰的（官方 `base_control.js` 见 `is_virtual` 就禁用）。改共用 `pearnly_core/public/desk/list.js`：只对页面在 `filter_fields` 里声明的字段，交给筛选的副本去掉 `is_virtual`（937d5ef17）。重挂后下拉列「录入中 / 成功 / 失败 / 结果不明」，选「失败」应用后 1605 → 22 条，清掉筛选后恢复；控制台只有实验站一直有的 socket.io Unauthorized。采购 / 销售 / 入库三页页面冒烟（`scripts/smoke/run.py --target local`，站点名换成实验站）通过。**list.js 是共用件**：变基后 `check-impact.py` 会多出共用列表的入口，逐入口实测时一并测。
+
+## ④ 接手窗口三（11-30，会话工作树 reverent-goldwasser-6f9706）
+
+- 变基：`git rebase --onto origin/main 2d70d6f27`，main 9b2e37ae0，53 个提交无冲突，头 be5da2b7a。与变基前 1369b146e 比：除 main 也动过的 `tests/test_erp_collection.py`（自动合并，main 侧加了 ① 收款读回的替身）外改动逐字相同；main 新提交不碰 express/contracts、pending、transactions.js、line_cards、cc_tools，「结果不明」对齐无回退。
+- 候选离线（生产镜像 4b5dec8b，测 be5da2b7a）：LANE EXIT 0。`check-unlocked-overwrite --extended`：分支 284 处 / main 291 处，均新增 0。
+- 全闸门：除产品地图外全过。产品地图红一处：本分支改到 `integrations/line_cards.py`、`intake.py`，命中只能真机的 `erp.line.postback.erp_save`、`erp_cancel`，要同一提交附真机记录行。主会话 11-30 定：与 LINE 连发分支合成集成分支后在测试机副本上用三星一次做两边的真机行，记录行的 SHA 写集成分支头；不写「没测到」进 main。
+
+### code-review（medium，origin/main...be5da2b7a）
+
+| 发现 | 真问题 | 修了 | 耗时 |
+|---|---|---|---|
+| 2 | 2（1 条本分支带进来，1 条原有） | 1 | 约 25 分钟 |
+
+1. CC 推送结论只认 Express 收回的原样码（`cc_tools._unconfirmed`），MR.ERP 导入结果不明（`mrerp.result_unknown: …`）的单在 CC 列单里标 result_unknown、推送时却又交一次（经 `_route`，MR.ERP 那边再停下）。改成同列单的判据 `contracts.result_unknown`；`test_each_state_goes_the_way_the_document_page_does` 加一张 MR.ERP 结果不明的单：修前 `queued`、修后 `unconfirmed`（d55d56cb7）。
+2. 原有：`service.reserved()` 读收款明细上限 `MAX_INVOICES * 200` 行、超过静默截断，占用会少算。④ 只是从 `_rows` 搬过来，不在本分支改，记进共享笔记「已知问题与结论.md」。
+
+排除：Express 状态「失败」档的 `not in` / `not like` 遇到原因为空（NULL）——锁定版本 Frappe 查询引擎对这两个运算符自动套 `ifnull`（`database/query.py` `_should_apply_ifnull`），不会漏。
