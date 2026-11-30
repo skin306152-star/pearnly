@@ -946,7 +946,11 @@
 					});
 					choices.append(button);
 				}
-				body.replaceChildren(...(item.evidence.length ? [evidence] : []), count, choices);
+				// 证据表外包原生横滑容器（`.table-responsive`），手机上列多时表格自己左右滑（11-30 手机表格第二步 B）
+				const scroller = document.createElement("div");
+				scroller.className = "table-responsive";
+				scroller.append(evidence);
+				body.replaceChildren(...(item.evidence.length ? [scroller] : []), count, choices);
 				dialog.show();
 			}
 			if (questions.length) {

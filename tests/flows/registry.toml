@@ -3751,3 +3751,16 @@ covers = [
   "scripts/flows/erp_readonly_lines_scroll.py",
   "scripts/flows/desk_table_scroll.py",
 ]
+
+[[flow]]
+id = "erp.stock-card.scroll"
+title = "ERP 收发存二级明细：两层表头的自写表包在原生横滑容器里，手机上表格自己左右滑、页面不横滑，电脑照旧铺满（11-30 手机表格第二步 B）"
+module = "scripts/flows/erp_stock_card_scroll.py"
+start = "/desk/pearnly-stock-card"
+user = "stock"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stock-card.js",
+  "scripts/flows/erp_stock_card_scroll.py",
+]

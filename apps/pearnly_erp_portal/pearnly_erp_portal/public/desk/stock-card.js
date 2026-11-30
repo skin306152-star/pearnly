@@ -162,6 +162,8 @@
 	}
 
 	p.ledger_table = (t, card) => build_table(p.ledger_grid(t, card));
+	// 表本身不动，外面包一层原生横滑容器（Bootstrap `.table-responsive`）：手机上 11 列放不下时表格自己左右滑，页面不横滑（11-30 手机表格第二步 B）
+	const scrolling = table => $('<div class="table-responsive">').append(table);
 
 	// ── 库存页用的那个**弹窗**明细（**不是**收发存那张表）─────────────────────
 	//
@@ -333,7 +335,7 @@
 				if (frappe.get_route()[0] !== root) return;
 				form.set_value("opening", p.number(current.opening.qty));
 				form.set_value("closing", p.number(current.closing.qty));
-				form.fields_dict.movements.$wrapper.empty().append(p.ledger_table(t, current));
+				form.fields_dict.movements.$wrapper.empty().append(scrolling(p.ledger_table(t, current)));
 			}
 			// **一排 4 个**字段（用户 2026-09-25："分成一排4组方，视觉对齐"）：6 个字段排成
 			// 两排 4+2，第二排末尾补空栏，两排的竖线才对得齐；明细表另起一节占满整宽
@@ -354,7 +356,7 @@
 				{ fieldtype: "HTML", fieldname: "movements" },
 			], 4));
 			const host = form.fields_dict.movements.$wrapper;
-			host.empty().append(p.ledger_table(t, card));
+			host.empty().append(scrolling(p.ledger_table(t, card)));
 		}
 
 		async function render(rest, current) {
