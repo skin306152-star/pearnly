@@ -1303,7 +1303,7 @@ const OPERATOR = {
   th: {
     mode: "โหมด",
     direct: "บันทึกตรง", directHint: "บันทึกเข้าบัญชี Express โดยตรง",
-    handsOn: "ทำใน Express", handsOnHint: "กรอกทีละใบในหน้าต่าง Express",
+    handsOn: "บันทึกแทน", handsOnHint: "กรอกทีละใบในหน้าต่าง Express",
     tasks: "งาน", newTask: "งานใหม่", tasksEmpty: "ไม่มีงาน", placeholder: "รอบนี้จะทำเอกสารใดบ้าง",
     state: { preparing: "กำลังเตรียม", running: "กำลังทำ", attention: "รอคุณดำเนินการ", done: "เสร็จแล้ว" } as Record<string, string>,
     queued: "รอคอมพิวเตอร์ว่าง",

@@ -134,10 +134,10 @@ Changed the month,เปลี่ยนเดือนแล้ว
 Changing the month,กำลังเปลี่ยนเดือน
 Charges,รายการหักเงิน
 Checked push choices,ตรวจสอบสิ่งที่ต้องเลือกก่อนส่งแล้ว
-Checked the proxy entry task,ตรวจสอบงานทำใน Express แล้ว
+Checked the proxy entry task,ตรวจสอบงานบันทึกแทนแล้ว
 Checked your account,ตรวจสอบข้อมูลบัญชีแล้ว
 Checking push choices,กำลังตรวจสอบสิ่งที่ต้องเลือกก่อนส่ง
-Checking the proxy entry task,กำลังตรวจสอบงานทำใน Express
+Checking the proxy entry task,กำลังตรวจสอบงานบันทึกแทน
 Checking your account,กำลังตรวจสอบข้อมูลบัญชี
 Checkpoint Key,คีย์จุดตรวจสอบ
 Checkpoints,จุดตรวจสอบ
@@ -643,7 +643,7 @@ Products,สินค้า
 Products & Stock,สินค้าและสต็อก
 Provide at least one line item,กรุณากรอกรายการอย่างน้อยหนึ่งบรรทัด
 Proxy Entry Ledgers,ระบบบัญชีที่บันทึกแทนได้
-Proxy Entry Task,งานทำใน Express
+Proxy Entry Task,งานบันทึกแทน
 Proxy entry is not yet available for MR.ERP account sets,ชุดบัญชี MR.ERP ยังไม่รองรับการบันทึกแทน
 Public Key,คีย์สาธารณะ
 Purchase,ซื้อ
@@ -906,7 +906,7 @@ This month,เดือนนี้
 This operator's DMS account,บัญชี DMS ของพนักงานรายนี้
 This operator's DMS password,รหัสผ่าน DMS ของพนักงานรายนี้
 This photo could not be read. Save it as JPEG and upload it again.,ไม่สามารถอ่านรูปภาพนี้ได้ กรุณาบันทึกเป็น JPEG แล้วอัปโหลดใหม่
-This proxy entry task has expired. Start a new one.,งานทำใน Express นี้หมดอายุแล้ว กรุณาสร้างใหม่
+This proxy entry task has expired. Start a new one.,งานบันทึกแทนนี้หมดอายุแล้ว กรุณาสร้างใหม่
 This site has more than one product manifest installed: {0}. One deployment can host only one product.,เว็บไซต์นี้ติดตั้งรายการผลิตภัณฑ์ไว้มากกว่าหนึ่งรายการ: {0} การติดตั้งแต่ละชุดรองรับได้เพียงผลิตภัณฑ์เดียว
 This site has no CC Desktop installer address yet.,ไซต์นี้ยังไม่ได้ตั้งค่าที่อยู่ไฟล์ติดตั้ง CC เดสก์ท็อป
 "This site has no LINE access token configured, so it cannot send messages",เว็บไซต์นี้ยังไม่ได้ตั้งค่า LINE access token จึงไม่สามารถส่งข้อความได้
@@ -959,8 +959,8 @@ Unit price,ราคาต่อหน่วย
 Unknown product: {0},ผลิตภัณฑ์ที่ไม่รู้จัก: {0}
 Unrecognized Express screen,ไม่รู้จักหน้าจอ Express
 Unsaved document open in Express,มีเอกสารที่ยังไม่บันทึกเปิดค้างใน Express
-Updated the proxy entry task,อัปเดตงานทำใน Express แล้ว
-Updating the proxy entry task,กำลังอัปเดตงานทำใน Express
+Updated the proxy entry task,อัปเดตงานบันทึกแทนแล้ว
+Updating the proxy entry task,กำลังอัปเดตงานบันทึกแทน
 Upload,อัปโหลด
 Upload a transfer slip before submitting,กรุณาอัปโหลดหลักฐานการโอนก่อนส่ง
 Upload a transfer slip up to 10 MB,กรุณาอัปโหลดหลักฐานการโอนขนาดไม่เกิน 10 MB

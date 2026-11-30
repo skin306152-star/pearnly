@@ -955,11 +955,11 @@ Company Title	公司名称	ชื่อบริษัท	会社名
 Start At	开始时间	เวลาเริ่ม	開始時刻	
 Express Number	Express 单号	เลขที่ Express	Express 番号	
 Voided Number	作废单号	เลขที่ที่ยกเลิก	取消番号	
-Checked the proxy entry task	查看了代录任务	ตรวจสอบงานทำใน Express แล้ว	代行入力タスクを確認しました
-Updated the proxy entry task	更新了代录任务	อัปเดตงานทำใน Express แล้ว	代行入力タスクを更新しました
-Checking the proxy entry task	正在查看代录任务	กำลังตรวจสอบงานทำใน Express	代行入力タスクを確認しています
-Updating the proxy entry task	正在更新代录任务	กำลังอัปเดตงานทำใน Express	代行入力タスクを更新しています
-Proxy Entry Task	代录任务	งานทำใน Express	代行入力タスク
+Checked the proxy entry task	查看了代录任务	ตรวจสอบงานบันทึกแทนแล้ว	代行入力タスクを確認しました
+Updated the proxy entry task	更新了代录任务	อัปเดตงานบันทึกแทนแล้ว	代行入力タスクを更新しました
+Checking the proxy entry task	正在查看代录任务	กำลังตรวจสอบงานบันทึกแทน	代行入力タスクを確認しています
+Updating the proxy entry task	正在更新代录任务	กำลังอัปเดตงานบันทึกแทน	代行入力タスクを更新しています
+Proxy Entry Task	代录任务	งานบันทึกแทน	代行入力タスク
 User Turn	用户消息序号	ลำดับข้อความผู้ใช้	ユーザーメッセージ番号
 Last Stop At	最近一次停止	หยุดล่าสุดเมื่อ	最終停止日時
 Pending Controls	待执行的操作	การดำเนินการที่รออยู่	保留中の操作
@@ -1151,7 +1151,7 @@ Or type a value	或直接输入	หรือพิมพ์ค่าเอง	�
 Enter conversion	填换算	กรอกอัตราแปลง	換算を入力	guide.option.unit.factor
 Enter unit cost	填单位成本	กรอกต้นทุนต่อหน่วย	単位原価を入力	guide.option.cost_basis.given
 No cost posting	不结转	ไม่ลงต้นทุนขาย	原価振替なし	guide.option.cost_basis.none
-This proxy entry task has expired. Start a new one.	此代录任务已失效，请新建一个。	งานทำใน Express นี้หมดอายุแล้ว กรุณาสร้างใหม่	この代行入力タスクは期限切れです。新しく作成してください。	
+This proxy entry task has expired. Start a new one.	此代录任务已失效，请新建一个。	งานบันทึกแทนนี้หมดอายุแล้ว กรุณาสร้างใหม่	この代行入力タスクは期限切れです。新しく作成してください。	
 Purchases	采购	ซื้อ	仕入	guide.business.purchase
 Sales	销售	ขาย	売上	guide.business.sales
 Collection	收款	รับชำระ	入金	guide.business.collection
