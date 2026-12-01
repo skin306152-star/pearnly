@@ -154,6 +154,19 @@ const INVALID_FIELD_KEYS: Record<string, string> = {
 
 const optionList = (rows: Option[] | undefined) =>
   (rows || []).map((row) => ({ label: row.label, value: row.id }));
+/**
+ * 四级地址用官方可搜索的 Combobox（按钮触发、弹层里可输入泰文筛选）：77 个府的原生下拉在 LINE 内
+ * 选不到后半段（12-01 ris：销售五次打开都没能选到排第 49 的府）。值一律按字符串比，回显与保存载荷不变。
+ */
+const geoOptionList = (rows: Option[] | undefined) =>
+  (rows || []).map((row) => ({ label: row.label, value: String(row.id) }));
+/**
+ * 打开地址选择弹层时先把这一格滚到屏幕顶端：弹层与搜索键盘一起出现，格子在下半屏时
+ * 弹层只能摆在格子上方、筛选后的结果被键盘盖住（12-01 iOS 模拟器实测）。
+ */
+function revealGeo(field: string): void {
+  document.querySelector<HTMLElement>(".pn-field-" + field)?.scrollIntoView({ block: "start" });
+}
 
 const total = computed(() =>
   payments.value.reduce(
@@ -715,43 +728,51 @@ function changeLocale(value: Locale): void {
               :label="t('dms.edit.road')"
               v-model="customer.road"
             />
-            <FormControl variant="outline" :class="fieldClass('province_id')"
-              type="select"
+            <FormControl variant="outline" :class="[...fieldClass('province_id'), 'pn-editor-geo']"
+              type="combobox"
+              trigger="button"
+              @update:open="(open: boolean) => open && revealGeo('province_id')"
               :placeholder="t('dms.edit.chooseOption')"
               :empty-text="t('dms.edit.noOptions')"
               :label="t('dms.edit.province')"
               required
-              :options="optionList(geo.provinces)"
+              :options="geoOptionList(geo.provinces)"
               v-model="customer.province_id"
               @update:model-value="onProvinceChange"
             />
-            <FormControl variant="outline" :class="fieldClass('district_id')"
-              type="select"
+            <FormControl variant="outline" :class="[...fieldClass('district_id'), 'pn-editor-geo']"
+              type="combobox"
+              trigger="button"
+              @update:open="(open: boolean) => open && revealGeo('district_id')"
               :placeholder="t('dms.edit.chooseOption')"
               :empty-text="t('dms.edit.noOptions')"
               :label="t('dms.edit.district')"
               required
-              :options="optionList(geo.districts)"
+              :options="geoOptionList(geo.districts)"
               v-model="customer.district_id"
               @update:model-value="onDistrictChange"
             />
-            <FormControl variant="outline" :class="fieldClass('subdistrict_id')"
-              type="select"
+            <FormControl variant="outline" :class="[...fieldClass('subdistrict_id'), 'pn-editor-geo']"
+              type="combobox"
+              trigger="button"
+              @update:open="(open: boolean) => open && revealGeo('subdistrict_id')"
               :placeholder="t('dms.edit.chooseOption')"
               :empty-text="t('dms.edit.noOptions')"
               :label="t('dms.edit.subdistrict')"
               required
-              :options="optionList(geo.subdistricts)"
+              :options="geoOptionList(geo.subdistricts)"
               v-model="customer.subdistrict_id"
               @update:model-value="onSubdistrictChange"
             />
-            <FormControl variant="outline" :class="fieldClass('zipcode_id')"
-              type="select"
+            <FormControl variant="outline" :class="[...fieldClass('zipcode_id'), 'pn-editor-geo']"
+              type="combobox"
+              trigger="button"
+              @update:open="(open: boolean) => open && revealGeo('zipcode_id')"
               :placeholder="t('dms.edit.chooseOption')"
               :empty-text="t('dms.edit.noOptions')"
               :label="t('dms.edit.postcode')"
               required
-              :options="optionList(geo.zipcodes)"
+              :options="geoOptionList(geo.zipcodes)"
               v-model="customer.zipcode_id"
             />
           </div>
@@ -1115,6 +1136,11 @@ function changeLocale(value: Locale): void {
 .pn-editor-invalid:not(.pn-editor-section) :deep(button),
 .pn-editor-invalid:not(.pn-editor-section) :deep(textarea) {
   border-color: var(--outline-red-2);
+}
+
+/* 地址四格的选择按钮与其他输入格同宽（官方 Combobox 按钮默认按内容宽）。 */
+.pn-editor-geo :deep([data-slot="trigger"]) {
+  width: 100%;
 }
 
 .pn-editor-section.pn-editor-invalid {
