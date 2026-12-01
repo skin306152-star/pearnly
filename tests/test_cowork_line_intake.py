@@ -351,6 +351,12 @@ class LineHandlerTest(unittest.TestCase):
         self.assertEqual(self.say("เมนู"), {"type": "text", "text": "This account cannot send documents"})
         self.assertEqual(self.say("hello"), {"type": "text", "text": "Tap the menu to start"})
 
+    def test_stickers_keep_the_old_sentence(self):
+        self.menu_ready("intake")
+        with mock.patch.object(handlers.line_binding, "user_of", return_value="a@x"):
+            handlers._handle(self.event(message={"type": "sticker", "id": "s1"}), "U1")
+        self.assertEqual(self.replies, ["Tap the menu to start"])
+
     def test_words_answering_a_question_never_bring_the_card(self):
         """12-01：兜底回卡只在所有答题处理器都不认领之后——答题中打的字是答案。"""
         from pearnly_cowork.line import ask

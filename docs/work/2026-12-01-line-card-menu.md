@@ -1,7 +1,7 @@
 # 需求影响评估：ERP / Cowork 的 LINE 聊天内菜单卡片与关键词
 
 - 基线：`main = origin/main = edd4c597d`（工作树 `.claude/worktrees/line-card-menu-9f7cf4`，只读阶段未改代码）
-- 状态：第一阶段（只读 + 评估），等主会话审定
+- 状态：主会话 12-01 审定放行（Q2 不加重来词、Q3 绑定成功带卡、Q4 不画编号、Q5 DMS 本批不动；Q1 说明小字待用户定，先不画）；施工见文末「施工记录」
 
 ## 0. 需求原文与理解
 
@@ -58,8 +58,8 @@
 
 - **共用层新增一件** `pearnly_core/line_ui/menu_card.py`（文件头写明「多产品共用」，纯函数无 IO）：
   - `card(alt_text, head, rows)` → Flex bubble；`row(icon_url, theme, title, action, num="", desc="")`，排版与 DMS `menu_cards.py` 逐像素同款（主题色表也搬过来）。
-  - `is_menu_word(text, extra=())`：DMS 的菜单词判定（整句 casefold + `เมน` 前缀 ≤6），产品可追加自己的词。
-- **产品各自声明**（ADR-009）：ERP 在 `integrations/line_menu.py` 加 `card_items(user)`，Cowork 在 `line/menu.py` 加同名函数——**项与判据直接复用富菜单的 `FUNCTIONS` + `wanted_variant`**，保证卡片与富菜单永远一致（一份事实源）。
+  - `is_menu_word(text)`：整句 casefold 的菜单词（施工时定：**不带** DMS 的 `เมน` 前缀容错——它排在答题前，会把答题中的短名称如「เมนา」吃掉；打错的写法落到兜底，照样回卡）。
+- **产品各自声明**（ADR-009）：ERP `integrations/line_chat_menu.py`、Cowork `line/chat_menu.py` 的 `card(user)`——**项、顺序、动作直接取富菜单的 `wanted_variant` + `payload()` 的格子**，卡片与富菜单永远一致（一份事实源）；富菜单文件本身不改（发布内容零变化，不触发盘点相机真机行）。
 - **DMS 本批不迁移**到共用件：`dms-address` 窗口正在改 `pearnly_dms` 的 LINE 入口，避免撞文件；DMS 迁到共用 `menu_card` 列为后续小项（行为零变化）。
 
 ## 4. 上下游数据
@@ -91,7 +91,7 @@
 ### 关键词（建议）
 | 词 | ERP | Cowork | 说明 |
 |---|---|---|---|
-| `เมนู` 及 `เมน`前缀≤6 的打错、`menu 菜单 菜單 選單 メニュー` | 回卡片 | 回卡片 | 现有词 + DMS 的容错；整句才算 |
+| `เมนู menu 菜单 菜單 選單 メニュー`（整句） | 回卡片 | 回卡片 | 打错的 `เมน` 等落到兜底，同样回卡 |
 | 认不出的话（兜底） | 回卡片（替换「Tap the menu to start」） | 同左 | 同 DMS 无会话时的做法 |
 | ERP 方向词 `1/2/ซื้อ/ขาย/…` | 不变 | — | 已有 |
 | `สวัสดี / hello / 你好…` 问候 | 不单独做 | 不单独做 | 兜底已回卡片，效果相同，免得问候前缀抢答题中的名称（如供应商「สวัสดีมาร์ท」） |
@@ -153,3 +153,15 @@
 - 机器跑：全闸门 ≈ 15 分钟；候选三车道 ≈ 40–60 分钟（可与 code-review medium 并行）；受影响流程 ≈ 15 分钟。
 - 等真机：≈ 20 分钟实测 + 排队时间（取决于测试机 / 三星占用）。
 - 合计：放行后约 **3–3.5 小时**到「可合入」。能否赶上今天这批：若下午放行、部署在今晚，**可以赶上**；若这批要在 3 小时内部署，则赶不上，需如实顺延到下一批。
+
+## 施工记录（第二阶段）
+
+- 分支 `pearnly/line-card-menu`，基线 `origin/main = edd4c597d`。
+- 新增：`pearnly_core/line_ui/menu_card.py`（共用版式 + 菜单词）、ERP `integrations/line_chat_menu.py`、Cowork `line/chat_menu.py`、
+  两产品 `public/images/line-menu/card/*.png`（`scripts/render-line-menu-card-icons.py` 从富菜单格子裁出）。
+- 改动：ERP `integrations/handlers.py`（菜单词 / 兜底 / 绑定成功回卡）、`line_flow.py`（删 `MENU_WORDS`，`menu()` 只留给「请先选择类型」）；
+  Cowork `line/handlers.py`（同上；贴图等非文字仍回原句）、`line/flow.py`（删 `MENU_WORDS` 与 `menu()`）。
+- 登记：共用件 `line-menu-card`（`scripts/impact/shared-parts.toml`，入口 erp.line.chat / cowork.line.chat，真机步骤已补）；产品地图 erp / cowork 的 `line.message.text` 两行补说明与测试引用。
+- 测试：`tests/test_line_menu_card.py`（新，Development checks 新步骤）；ERP `test_line_intake.py` 新 `MenuCard` 类与答题中两条；Cowork `tests/test_cowork_line_intake.py` 新 8 条。
+- 文案：零新增、零改动（`check-copy`：新增 0 · 改动 0）。「Tap the menu to start」只剩无项账号与非文字消息时出现。
+- code-review medium：3 条（前缀容错抢答题 important、Cowork 贴图回卡 nit、图标缓存版本 nit），均已修并补测试。

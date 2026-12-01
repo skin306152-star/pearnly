@@ -195,6 +195,9 @@ def _handle(event: dict, user_id: str) -> bool:
 
     if text and flow.allowed(bound) and _as(bound, lambda: ask.text(user_id, text, reply_token)):
         return True
+    if not text:
+        _reply(reply_token, _("Tap the menu to start"))  # 贴图、位置等：照旧一句（同 ERP 不对这些回卡）
+        return True
     # 上面谁都没认领（答题中的字都已被各自的处理器接走）：回菜单卡，同 DMS 无会话时认不出的话（12-01）
     _menu_card(bound, reply_token, _("Tap the menu to start"))
     return True

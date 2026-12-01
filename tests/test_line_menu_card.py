@@ -20,14 +20,11 @@ class MenuWords(unittest.TestCase):
         for word in ("เมนู", " เมนู ", "menu", "MENU", "Menu", "菜单", "菜單", "選單", "メニュー"):
             self.assertTrue(menu_card.is_menu_word(word), word)
 
-    def test_short_thai_typos_like_dms(self):
-        for word in ("เมน", "เมนB", "เมนูู"):
-            self.assertTrue(menu_card.is_menu_word(word), word)
-
-    def test_answers_names_and_other_commands_are_not_menu_words(self):
-        # 答题时打的名称、关键字，方向词、DMS 的重来词都不能被吃成菜单
-        for word in ("", "เมนูอาหาร ร้านดี", "เมนูของร้าน", "menus", "main menu", "菜单栏", "1", "ซื้อ", "ขาย",
-                     "เริ่มใหม่", "restart", "สวัสดี", "hello", "เม"):
+    def test_answers_names_typos_and_other_commands_are_not_menu_words(self):
+        # 菜单词排在答题之前判：答题时打的名称、关键字（客户「เมนา」）、方向词、DMS 的重来词都不能被吃成菜单。
+        # 打错的「เมน」不在这里认，交给兜底（认不出的话回菜单卡），见 ERP / Cowork 的测试
+        for word in ("", "เมนูอาหาร ร้านดี", "เมนูของร้าน", "เมนา", "เมน", "เมนB", "menus", "main menu", "菜单栏", "1", "ซื้อ",
+                     "ขาย", "เริ่มใหม่", "restart", "สวัสดี", "hello", "เม"):
             self.assertFalse(menu_card.is_menu_word(word), word)
 
 

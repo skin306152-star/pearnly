@@ -17,6 +17,8 @@ TEXT = {"intake": ("Send documents to ERP", "Upload · Review · Choose destinat
         "work": ("Task Management", "Assign · Track · Discuss")}
 # 每项下面那行灰色说明（同富菜单格子上的小字）：等用户定（12-01 Q1），定了改成 True
 DESCRIPTIONS = False
+# 图标地址带 ?v=：换图标时一起改（LINE 按地址缓存图片，见 scripts/render-line-menu-card-icons.py）
+ICON_VERSION = "1"
 ICONS = "/assets/pearnly_cowork/images/line-menu/card/"
 
 
@@ -28,7 +30,7 @@ def card(user):
     names = [name for name in menu.FUNCTIONS if name in variant.split("+")]
     areas = menu.payload(variant, getattr(frappe.local, "lang", None))["areas"]  # 与 names 同序
     base = frappe.utils.get_url().rstrip("/") + ICONS
-    items = [menu_card.item(icon_url=f"{base}{name}.png?v=1", theme=THEMES[name], title=_(TEXT[name][0]),
+    items = [menu_card.item(icon_url=f"{base}{name}.png?v={ICON_VERSION}", theme=THEMES[name], title=_(TEXT[name][0]),
                             desc=_(TEXT[name][1]) if DESCRIPTIONS else "", action=area["action"])
              for name, area in zip(names, areas)]
     return menu_card.card(alt_text=_("Cowork menu"), title=_("Choose what to do"), items=items)

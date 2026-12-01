@@ -1191,6 +1191,16 @@ class MenuCard(Base):
         self.assertEqual(bound, {"type": "text", "text": "Bound to Somchai"})
         self.assertEqual(self.rows(card), [("Record sales", self.action("sales"))])
 
+    def test_a_short_name_like_the_menu_word_goes_to_the_search_it_answers(self):
+        """审查 12-01：选公司 / 对方时打的名称（如「เมนา」）是答案，不被当成菜单词（菜单词只认整句）。"""
+        self.roles["buyer"] = {"integration.read", "purchase.write"}
+        with patch.object(line_flow, "search", return_value=True) as search, \
+                patch("pearnly_core.line_binding.user_of", return_value="buyer"):
+            handlers.handle({"type": "message", "source": {"userId": "U1"}, "replyToken": "r",
+                             "message": {"type": "text", "text": "เมนา"}})
+        search.assert_called_once_with("U1", "buyer", "เมนา", "r")
+        self.assertEqual(self.replies, [])                # 搜索接走了，没有回菜单卡
+
     def test_follow_does_not_send_the_card(self):
         handlers.handle({"type": "follow", "source": {"userId": "U1"}, "replyToken": "r"})
         self.assertEqual(self.replies[-1], [{"type": "text", "text": "Send the code from the ERP page to bind"}])

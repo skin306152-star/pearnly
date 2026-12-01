@@ -18,19 +18,15 @@ THEME_GREEN = {"accent": "#198c6a", "soft": "#e8f7f1", "border": "#d3eee4"}
 THEME_ORANGE = {"accent": "#c26a16", "soft": "#fff2e3", "border": "#f5dfc7"}
 THEME_TEAL = {"accent": "#0f7c8c", "soft": "#e6f5f7", "border": "#cdeaee"}
 
-# 叫菜单的词：用户手打的，整句（去空白、不分大小写）才算，不做前缀 —— 答题时打的名称、关键字不能被吃成菜单。
-# 唯一例外是泰文「เมน」开头且不超过 6 个字：เมนู 的常见打错（เมน / เมนB，DMS 真机实拍，`pearnly_dms.line.commands`）。
+# 叫菜单的词：用户手打的，整句（去空白、不分大小写）才算，不做前缀 —— 菜单词排在答题之前判，答题时打的名称、关键字
+# （如客户「เมนา」）不能被吃成菜单。DMS 认的打错写法（เมน / เมนB，`pearnly_dms.line.commands`）这里不认：ERP、Cowork 认不出的话
+# 本来就回菜单卡（兜底在所有答题处理器之后），打错也照样看到卡，不必在答题前抢。
 MENU_WORDS = frozenset({"เมนู", "menu", "菜单", "菜單", "選單", "メニュー"})
-_MENU_PREFIX = "เมน"
-_MENU_MAX_LEN = 6
 ALT_TEXT_MAX = 400  # LINE Flex altText 上限
 
 
 def is_menu_word(text: str) -> bool:
-    stripped = (text or "").strip()
-    if stripped.casefold() in MENU_WORDS:
-        return True
-    return len(stripped) <= _MENU_MAX_LEN and stripped.startswith(_MENU_PREFIX)
+    return (text or "").strip().casefold() in MENU_WORDS
 
 
 def _disc(icon_url: str, soft: str, size: str, img: str) -> Dict[str, Any]:

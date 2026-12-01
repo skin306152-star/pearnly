@@ -10,6 +10,8 @@ being drawn again. Re-run after re-rendering the tiles:
       -v "$PWD:/repo" <frappe image> /repo/scripts/render-line-menu-card-icons.py
 
 Offline and idempotent; it only rewrites `public/images/line-menu/card/` of the two apps.
+When an icon changes, bump the `?v=` of the icon address in `integrations/line_chat_menu.py`
+and `line/chat_menu.py` in the same commit, or LINE keeps showing the cached old icon.
 The icon is the part of the card above the title that differs from the card colour;
 the card colour around it is made transparent (flood fill from the corners, so a
 white glyph inside a filled icon stays white).
