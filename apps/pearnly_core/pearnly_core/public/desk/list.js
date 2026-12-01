@@ -547,16 +547,16 @@
 			const box = this.$result.parent(".result-container")[0];
 			if (box) box.style.maxHeight = "";
 		}
-		// 原生把结果区定成「从它顶上到分页之上」的整块高度（base_list.js `set_result_height`），横向滚动条就画在这块的最底下：
-		// 手机上行少时滚动条离表格很远、找不到（11-30 主会话看截图）。手机上这块改成最多那么高、行少时随行收短，
-		// 滚动条贴在最后一行下面，分页跟着上来；行多时同原生（铺到分页之上、表头在里面钉顶）。电脑照旧。
+		// 原生把结果区定成「从它顶上到分页之上」的整块高度（base_list.js `set_result_height`），行多时结果区自己上下滚、表头在里面钉顶。
+		// 手机上结果区随各行长、跟页面一起上下滚，不再自带纵向滚动（12-01 用户截图：表在页面里再滚一层，表头压住滑到底下的第一行、
+		// 右边多一条内层滚动条；行少时横向滚动条也离表格很远，11-30）。横滑照旧在结果区里（手指在任何一行上左右滑）。电脑、弹窗里的列表照旧。
 		set_result_height() {
 			frappe.views.BaseList.prototype.set_result_height.call(this);
 			if (this.container || !frappe.is_mobile?.() || !this.$result?.length) return;
 			const box = this.$result.parent(".result-container")[0];
-			if (!box?.style.height) return;
-			box.style.maxHeight = box.style.height;
+			if (!box) return;
 			box.style.height = "auto";
+			box.style.maxHeight = "";
 			this.$result[0].style.height = "auto";
 		}
 		destroy() {

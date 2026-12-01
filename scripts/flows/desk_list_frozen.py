@@ -7,6 +7,7 @@
   验的是共用样式在高矮不一的行里的表现，不改库。
 - 每一步对每一行的每个冻结格（含表头）：格高 = 行高；冻结格那一竖条（行顶到行底、格左到格右）里任一点 `elementFromPoint` 命中的是
   这一格自己（或它里面的东西）；计算出的底色不透明；格里的字不出格（字的包围盒右缘 ≤ 格右缘）；冻结列头底边不低于第一行顶边。
+- 手机上整页列表的结果区不自带纵向滚动（12-01 用户截图里表头压第一行、右边竖灰条的来由）。
 - 横滑到最左 / 中间 / 最右各查一遍；鼠标停在一行上：那行冻结格的底色 = 整行的底色（原生悬停灰）。
 - 改冻结列（页面菜单「选择列」）：手机上冻结换成另一列（名称不冻）、电脑上冻结名称 + 第二列（多列），滑到最右再查；
   手机再换两档宽度（375 iPhone、412 三星）各查一遍。
@@ -71,7 +72,9 @@ const check=(hover)=>{const b=box(); if(!b) return {error:'no list'}; const br=b
   const head_gap=hf&&r0?Math.round((r0.getBoundingClientRect().top-hf.getBoundingClientRect().bottom)*10)/10:null;
   if(head_gap!==null&&head_gap<-0.5) say('header_over_first_row',null,{gap:head_gap});
   return {problems, cells, kinds:rows().map(kind), frozen:[...(head()?.querySelectorAll('.pearnly-frozen')||[])].map(c=>c.dataset.fieldname),
-    scroll:[Math.round(b.scrollLeft),b.scrollWidth,b.clientWidth], width:innerWidth, mobile:!!frappe.is_mobile(), head_gap};};
+    scroll:[Math.round(b.scrollLeft),b.scrollWidth,b.clientWidth], width:innerWidth, mobile:!!frappe.is_mobile(), head_gap,
+    // 结果区自己能上下滚多少（手机上整页列表应为 0：随内容长、跟页面一起滚，12-01）
+    inner_scroll:Math.max(0,b.scrollHeight-b.clientHeight)};};
 const slide=async(where)=>{const b=box(); if(b){b.scrollLeft=where==='end'?b.scrollWidth:where==='mid'?(b.scrollWidth-b.clientWidth)/2:0;} await pause(400);};
 const hover_row=()=>{const r=rows()[1]||rows()[0]; return r?{row:r, bg:shown_bg(r.closest('.list-row-container'))}:null;};
 const menu_item=()=>{const here=frappe.container?.page; return [...(here?.querySelectorAll('.page-head .dropdown-menu .dropdown-item, .page-head .menu-item')||[])].find(e=>(e.textContent||'').trim()==='选择列');};
@@ -144,6 +147,10 @@ def judge(params, results, camera_code=None):
                       "seen": {k: value.get(k) for k in ("problems", "scroll", "width", "frozen", "head_gap", "error", "picked")},
                       "ok": not value.get("error") and not value.get("problems") and (value.get("cells") or 0) > 0
                       if (mobile or name in ("改冻结列", "复原冻结") or value.get("frozen")) else not value.get("error")})
+    if mobile and not params.get("open"):
+        cases.append({"case": "手机上整页列表的结果区不自带纵向滚动（随内容长、跟页面一起滚；表头不压第一行、没有内层滚动条）",
+                      "seen": {name: (by.get(name) or {}).get("inner_scroll") for name in looked},
+                      "ok": all((by.get(name) or {}).get("inner_scroll") is not None and by[name]["inner_scroll"] <= 1 for name in looked)})
     if "改冻结列" in by:
         want = 1 if mobile else 2
         cases.append({"case": "选择列改冻结：手机换成另一列、电脑名称加第二列", "seen": refrozen.get("picked"),
