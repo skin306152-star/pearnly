@@ -38,3 +38,9 @@
   （`test_cowork_push_fixed` 选择项视图销售变体）。旧代码下新增用例失败、新代码通过。
 - 流程格 `cc.operator.stop-choice` 加销售变体（S1 销售 4 格）。
 - 真机步骤单：`~/pearnly-devtools/handoff-1201/销售新建库存品-真机步骤.md`（LINE 销售必测，只用测试账套）。
+
+## 证据（11c3f69f3）
+
+- 本地全闸门 exit=0；候选三车道 offline / flow / snapshot 均 LANE EXIT 0（生产镜像 42503ce942f3；flow 7 组、snapshot 6 组），固定栈跑完 down -v 回读 0。
+- GitHub Flows run 46607441306：5 条流程 6/6 通过，含 `cc.operator.stop-choice [new / desktop]`（含 S1 销售 4 格）、`erp.cc.operator.intake.sales`。
+- code-review（medium）：发现 2，真问题 2（均为小问题），已修（a4425d9c0）。
