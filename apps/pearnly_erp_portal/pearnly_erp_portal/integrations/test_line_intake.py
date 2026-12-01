@@ -256,6 +256,13 @@ class Flow(Base):
             self.send_image()
         self.assertEqual(self.card(), ("Choose a type first", ["a=col&s=start"]))
 
+    def test_a_document_from_an_account_without_document_roles_is_refused_without_the_card(self):
+        """审查 12-01：只有盘点岗位的账号没有可选的类型，发图回「此账号不能发送单据」，不出标题为「请先选择类型」的卡。"""
+        self.roles["buyer"] = {"integration.read", "count.write"}
+        with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
+            self.send_image()
+        self.assertEqual(self.replies[-1], [{"type": "text", "text": "This account cannot send documents"}])
+
     def test_unfollow_unbinds_and_resyncs_the_menu(self):
         """删除 / 屏蔽官方号：解绑这个 LINE、按权限重挂菜单，不回消息（与 Cowork 同一做法）。"""
         self.enterContext(patch("pearnly_core.line.user_language", return_value="th"))

@@ -120,6 +120,8 @@ def not_ready(line_user_id, user, payload, reply_token):
     direction = payload.get("direction")
     if direction in DIRECTIONS and guard.has(direction + ".write", user=user):  # 选过的方向此刻已没权限：同没选类型，按权限出卡
         return _next(line_user_id, user, payload, reply_token)
+    if not any(guard.has(name + ".write", user=user) for name in (*DIRECTIONS, "collection")):
+        return _text(reply_token, _("This account cannot send documents"))  # 只有盘点等：没有可选的类型，不出「请先选择类型」
     return menu(user, reply_token, _("Choose a type first"))
 
 

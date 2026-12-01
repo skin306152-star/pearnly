@@ -4,6 +4,7 @@
 版式与 DMS `menu/menu_cards.py` 同款（DMS 迁到共用件是后续小项）。
 """
 import ast
+import csv
 import json
 import pathlib
 import sys
@@ -122,6 +123,12 @@ class RichMenuAndCardStayInStep(unittest.TestCase):
             expected = line_menu_text.wording(text, line_menu_text.glossary(base / "i18n/messages.tsv"))
             self.assertEqual(manifest["wording"], expected, f"{product}: wording changed but the rich-menu tiles were not "
                                                             f"re-rendered (run the tile script, see its docstring)")
+            # 卡片运行时 `_()` 读的是生成的翻译包：同一 msgid 的译文必须与格子图上画的一样
+            for lang in ("th", "zh", "ja"):
+                with open(base / f"translations/{lang}.csv", encoding="utf-8") as handle:
+                    packed = {row[0]: row[1] for row in csv.reader(handle) if len(row) >= 2}
+                for name, (title, subtitle) in text.items():
+                    self.assertEqual([packed.get(title), packed.get(subtitle)], expected[name][lang], (product, name, lang))
             self.assertEqual(manifest["tiles"], line_menu_text.tile_hashes(tiles, functions),
                              f"{product}: tile images differ from what the tile script drew (re-render, do not edit or revert tiles alone)")
             for name in functions:
