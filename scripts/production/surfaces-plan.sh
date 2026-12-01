@@ -58,7 +58,9 @@ PY
   # shellcheck disable=SC2206  # 测试用：按空格拆成多个 -v 参数
   [[ -z "${PEARNLY_PLAN_MOUNTS:-}" ]] || mounts=($PEARNLY_PLAN_MOUNTS)
   started=$(date +%s)
-  timeout 900 docker run --rm --name "$name" --memory 2g --network "$network" ${dns[@]+"${dns[@]}"} "${mounts[@]}" \
+  # 时限按「全部站点的全部套都落后」留足：对照要逐套取回线上现有的图，生产机到 LINE 取图约 2.5–3 秒一套
+  # （12-01：ERP 8 个频道 × 60 套全落后，实测 1178 秒，原 900 秒时限把跑完的预览判成没跑成、部署停在激活前）。
+  timeout 3600 docker run --rm --name "$name" --memory 2g --network "$network" ${dns[@]+"${dns[@]}"} "${mounts[@]}" \
     -v "$work/common.json:$SITES/common_site_config.json:ro" --env-file "$work/env" -e FRAPPE_STREAM_LOGGING=1 -w "$SITES" \
     --entrypoint /home/frappe/frappe-bench/env/bin/python "$image" -m pearnly_core.line_surfaces check --product "$product" \
     </dev/null > "$work/out" 2>&1
