@@ -9,7 +9,8 @@
   这一格自己（或它里面的东西）；计算出的底色不透明；格里的字不出格（字的包围盒右缘 ≤ 格右缘）；冻结列头底边不低于第一行顶边。
 - 手机上整页列表的结果区不自带纵向滚动（12-01 用户截图里表头压第一行、右边竖灰条的来由）。
 - 横滑到最左 / 中间 / 最右各查一遍；鼠标停在一行上：那行冻结格的底色 = 整行的底色（原生悬停灰）。
-- 改冻结列（页面菜单「选择列」）：手机上冻结换成另一列（名称不冻）、电脑上冻结名称 + 第二列（多列），滑到最右再查；
+- 改冻结列（页面菜单「选择列」）：手机上名称不冻时后面的列勾不上（冻结只能从第一列起连着）、电脑上冻结名称 + 第二列（多列），滑到最右再查；
+- 滑开以后每个冻结格都停在它的贴边位置（只冻后面一列时 sticky 停不到左边缘，12-01 真机）；
   手机再换两档宽度（375 iPhone、412 三星）各查一遍。
 收尾删掉本格记下的选列设置（下一格从默认开始）。
 """
@@ -67,7 +68,9 @@ const check=(hover)=>{const b=box(); if(!b) return {error:'no list'}; const br=b
         if(y<top+1||y>bottom-6) continue;
         for(const x of [r.left+2,r.left+r.width/2,r.right-2]){const el=document.elementFromPoint(x,y); if(!el||el.closest('.tooltip')) continue;  // 原生 title 提示框浮在最上层，不算
           if(!(el===c||c.contains(el))) {say('covered_by',name,{x:Math.round(x),y:Math.round(y),hit:(el.className||el.tagName).toString().slice(0,40),text:(el.innerText||'').trim().slice(0,12)}); break;}}}
-      if(hover&&row===hover.row&&s.backgroundColor!==hover.bg) say('hover_bg',name,{cell:s.backgroundColor,row:hover.bg});}}
+      if(hover&&row===hover.row&&s.backgroundColor!==hover.bg) say('hover_bg',name,{cell:s.backgroundColor,row:hover.bg});
+      // 滑开以后冻结格真的停在它的贴边位置（12-01 真机：只冻后面一列时 sticky 停不到左边缘，整表一起滑，别的检查都看不出来）
+      if(b.scrollLeft>=20&&Math.abs((r.left-br.left-b.clientLeft)-(parseFloat(c.style.left)||0))>2) say('not_stuck',name,{left:Math.round(r.left-br.left),want:c.style.left});}}
   const hf=head()?.querySelector('.pearnly-frozen'), r0=rows()[0];
   const head_gap=hf&&r0?Math.round((r0.getBoundingClientRect().top-hf.getBoundingClientRect().bottom)*10)/10:null;
   if(head_gap!==null&&head_gap<-0.5) say('header_over_first_row',null,{gap:head_gap});
@@ -111,7 +114,8 @@ def steps(params, camera_code=None):
     if page:
         # 手机：名称不冻、改冻另一列（长按改冻结列的同一结果）；电脑：名称 + 第二列一起冻（多列）
         out.append({"name": "改冻结列", "shot": True, "file": "5-refrozen", "js": LIB + "await slide('start');"
-                    # 手机：冻结项按顺序挑第一个还能勾的（冻结合计到上限的置灰），名称以外
+                    # 手机：名称不冻、只冻后面的列——冻结只能从第一列起连着勾，后面的应勾不上（12-01 真机：只冻「仓库」时整表一起滑）；
+                    # 电脑：名称 + 第二列一起冻（多列）
                     "const picked=await pick(names=>frappe.is_mobile()?names.slice(1):names.slice(0,2), frappe.is_mobile()?1:2);"
                     + again + "await slide('end'); return {...check(), picked};"})
         out.append({"name": "复原冻结", "js": LIB + "const picked=await pick(names=>names.slice(0,1));" + again
@@ -142,19 +146,21 @@ def judge(params, results, camera_code=None):
     ]
     for name in looked:
         value = by.get(name) or {}
-        cases.append({"case": f"{name}：冻结格盖满整行、点得到自己、底色不透明、字不出格、列头不压第一行"
+        cases.append({"case": f"{name}：冻结格盖满整行、点得到自己、底色不透明、字不出格、滑开后停在贴边位置、列头不压第一行"
                       + ("、悬停行冻结格同整行底色" if name == "悬停" else ""),
                       "seen": {k: value.get(k) for k in ("problems", "scroll", "width", "frozen", "head_gap", "error", "picked")},
-                      "ok": not value.get("error") and not value.get("problems") and (value.get("cells") or 0) > 0
+                      "ok": not value.get("error") and not value.get("problems") and ((value.get("cells") or 0) > 0 or (mobile and name == "改冻结列"))
                       if (mobile or name in ("改冻结列", "复原冻结") or value.get("frozen")) else not value.get("error")})
     if mobile and not params.get("open"):
         cases.append({"case": "手机上整页列表的结果区不自带纵向滚动（随内容长、跟页面一起滚；表头不压第一行、没有内层滚动条）",
                       "seen": {name: (by.get(name) or {}).get("inner_scroll") for name in looked},
                       "ok": all((by.get(name) or {}).get("inner_scroll") is not None and by[name]["inner_scroll"] <= 1 for name in looked)})
     if "改冻结列" in by:
-        want = 1 if mobile else 2
-        cases.append({"case": "选择列改冻结：手机换成另一列、电脑名称加第二列", "seen": refrozen.get("picked"),
-                      "ok": len((refrozen.get("picked") or {}).get("got") or []) == want and refrozen.get("frozen") == refrozen["picked"]["got"]})
+        picked = refrozen.get("picked") or {}
+        cases.append({"case": "选择列改冻结：手机上名称不冻时后面的列勾不上（冻结只能从第一列起连着）、电脑名称加第二列一起冻",
+                      "seen": {"picked": picked, "frozen": refrozen.get("frozen")},
+                      "ok": (picked.get("got") == [] and refrozen.get("frozen") == []) if mobile
+                      else (len(picked.get("got") or []) == 2 and refrozen.get("frozen") == picked.get("got"))})
     return cases
 
 

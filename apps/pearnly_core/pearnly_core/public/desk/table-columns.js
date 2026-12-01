@@ -5,7 +5,7 @@
  *   - 把冻结的列贴在横向滚动区左边（照原生 DataTable `setColumnSticky` / `setStickyColumnStyle`：`position: sticky`，
  *     left = 左边已冻结列的宽度和，不挪列；最后一列冻结列加 `pearnly-frozen-last`，样式见 product.css）。
  * 横向滚动由表格自己的容器负责（`overflow-x: auto`），这里不碰滚动。
- * 约定：第一列（subject）总显示；没显示的不冻结；冻结的合计超过滚动区宽度的上限（`room`：手机 40%、电脑 60%）后其余冻结项置灰；
+ * 约定：第一列（subject）总显示；没显示的不冻结；冻结的只能是从第一列起连着的几列（12-01）；冻结的合计超过滚动区宽度的上限（`room`：手机 40%、电脑 60%）后其余冻结项置灰；
  * 新加的列默认显示（只记隐藏的）；
  * 没记过时手机冻结第一列、电脑不冻结；`scope` 为空（嵌在表单里的表格）不记、不出入口。ADR-007 登记见 docs/work/2026-11-30-mobile-list-scroll.md。
  */
@@ -24,10 +24,21 @@
 		const saved = scope ? (recent.get(recent_key(doctype, scope)) || frappe.get_user_settings?.(doctype, key(scope))) : null;
 		const known = new Set(fields.filter(name => name !== subject));
 		const hidden = Array.isArray(saved?.hidden) ? saved.hidden.filter(name => known.has(name)) : [];
-		const frozen = Array.isArray(saved?.frozen)
-			? saved.frozen.filter(name => (name === subject || known.has(name)) && !hidden.includes(name))
-			: mobile() && subject ? [subject] : [];
-		return {hidden, frozen};
+		const fallback = mobile() && subject ? [subject] : [];
+		if (!Array.isArray(saved?.frozen)) return {hidden, frozen: fallback};
+		// 冻结的只能是从第一列起连着的几列（同表格软件的冻结）：sticky 的格子要滑到左边缘才停住，前面没冻的列让它停不到
+		// （12-01 真机：名称不冻、只冻「仓库」，整表一起滑）。记着的不是连着的（旧设置）就回到默认
+		const wanted = new Set(saved.frozen);
+		const frozen = leading(fields.filter(name => name === subject || !hidden.includes(name)), wanted);
+		return {hidden, frozen: saved.frozen.length && frozen.length !== saved.frozen.filter(name => fields.includes(name) && !hidden.includes(name)).length
+			? fallback : frozen};
+	}
+
+	// 显示的列里从第一列起连着勾了冻结的那几列
+	function leading(shown, wanted) {
+		const out = [];
+		for (const name of shown) { if (!wanted.has(name)) break; out.push(name); }
+		return out;
 	}
 
 	function save({doctype, scope}, chosen) {
@@ -77,22 +88,24 @@
 			primary_action: values => {
 				const shown = new Set([subject, ...(values.shown || [])]);
 				const next = {hidden: fields.filter(name => !shown.has(name)),
-					frozen: fields.filter(name => shown.has(name) && (values.frozen || []).includes(name))};
+					frozen: leading(fields.filter(name => shown.has(name)), new Set(values.frozen || []))};
 				dialog.hide();
 				frappe.utils.play_sound?.("click");
 				return on_save(next);
 			},
 		});
 		const boxes = name => dialog.fields_dict[name].$wrapper.find(":checkbox").toArray();
+		// 冻结只能从第一列起连着勾：前面有显示的列没勾，后面的就勾不上（已勾的取消）；合计到上限后其余置灰
 		const lock = () => {
 			const shown = new Set([subject, ...(dialog.get_value("shown") || [])]);
-			const frozen = (dialog.get_value("frozen") || []).filter(name => shown.has(name));
+			const frozen = leading(fields.filter(name => shown.has(name)), new Set(dialog.get_value("frozen") || []));
 			const used = frozen.reduce((sum, name) => sum + width_of(name), 0);
+			const next = fields.filter(name => shown.has(name))[frozen.length];  // 唯一还能接着勾的那一列
 			for (const el of boxes("shown")) if (el.dataset.unit === subject) { el.checked = true; el.disabled = true; }
 			for (const el of boxes("frozen")) {
 				const name = el.dataset.unit;
-				if (!shown.has(name) && el.checked) { el.checked = false; $(el).trigger("change"); }
-				el.disabled = !el.checked && (!shown.has(name) || used + width_of(name) > room);
+				if (el.checked && !frozen.includes(name)) { el.checked = false; $(el).trigger("change"); }
+				el.disabled = !el.checked && (name !== next || used + width_of(name) > room);
 			}
 		};
 		dialog.show();
