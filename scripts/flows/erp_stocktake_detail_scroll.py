@@ -35,7 +35,17 @@ const state=()=>{const b=body(); const bl=b?b.getBoundingClientRect().left:0; co
     row_gaps: (()=>{const rs=[...(b?.querySelectorAll('.dt-row')||[])].map(r=>({top:parseFloat(r.style.top)||0, h:r.getBoundingClientRect().height,
       clipped:[...r.querySelectorAll('.dt-cell__content')].some(c=>c.scrollHeight>c.clientHeight+1)})).sort((x,y)=>x.top-y.top);
       return {bad: rs.slice(1).filter((r,i)=>Math.abs(rs[i].top+rs[i].h-r.top)>2).length, clipped: rs.filter(r=>r.clipped).length, rows: rs.length};})(),
-    page_overflow: document.scrollingElement.scrollWidth-window.innerWidth};};
+    page_overflow: document.scrollingElement.scrollWidth-window.innerWidth,
+    // 12-01 真机（共用列表横滑后冻结列漏字）：冻结格盖满整行、点得到自己、底色不透明（同 `desk_list_frozen.py` 的读法，这里是 DataTable 的 sticky 格）
+    cover: (()=>{if(!b) return null; const br=b.getBoundingClientRect(); const bad=[]; let n=0;
+      const alpha=c=>{const m=String(c).match(/rgba?\(([^)]+)\)/); if(!m) return c==='transparent'?0:1; const v=m[1].split(',').map(Number); return v.length>3?v[3]:1;};
+      for(const row of b.querySelectorAll('.dt-row')){const rr=row.getBoundingClientRect(); if(rr.bottom<br.top||rr.top>br.top+b.clientHeight) continue;
+        for(const c of row.querySelectorAll('.dt-cell--sticky')){n++; const r=c.getBoundingClientRect();
+          if(r.height<rr.height-1.5) bad.push(['height',Math.round(r.height),Math.round(rr.height)]);
+          if(alpha(getComputedStyle(c).backgroundColor)<1) bad.push(['transparent',getComputedStyle(c).backgroundColor]);
+          for(const y of [rr.top+1,rr.top+rr.height/2,rr.bottom-2]){if(y<br.top+1||y>br.top+b.clientHeight-6) continue;
+            for(const x of [r.left+2,r.right-2]){const el=document.elementFromPoint(x,y); if(el&&!(el===c||c.contains(el))) bad.push(['covered_by',Math.round(x),Math.round(y),String(el.className).slice(0,30)]);}}}}
+      return {cells:n, bad:bad.slice(0,8)};})()};};
 const to_end=async()=>{const b=body(); if(b){b.scrollLeft=b.scrollWidth; b.dispatchEvent(new Event('scroll'));} await new Promise(r=>setTimeout(r,500));};
 const to_start=async()=>{const b=body(); if(b){b.scrollLeft=0; b.dispatchEvent(new Event('scroll'));} await new Promise(r=>setTimeout(r,300));};
 const menu_item=()=>{const here=frappe.container?.page; return [...(here?.querySelectorAll('.page-head .dropdown-menu .dropdown-item, .page-head .menu-item')||[])].find(e=>(e.textContent||'').trim()==='选择列');};
@@ -122,6 +132,8 @@ def judge(params, results, camera_code=None):
         {"case": "长文字折行、行跟着变高：行与行不重叠不留缝、格子里的字不被截，点列头排序后也一样",
          "seen": {"opened": opened.get("row_gaps"), "sorted": ordered.get("row_gaps")},
          "ok": all((st.get("row_gaps") or {}).get("rows") and not st["row_gaps"]["bad"] and not st["row_gaps"]["clipped"] for st in (opened, ordered))},
+        {"case": "冻结格盖满整行、点得到自己、底色不透明（打开时与滑到最右）", "seen": {"opened": opened.get("cover"), "scrolled": scrolled.get("cover")},
+         "ok": all((st.get("cover") or {}).get("cells") and not st["cover"]["bad"] for st in (opened, scrolled))},
         {"case": "默认冻结物料名称：滑到最右仍贴着表格左边", "seen": {"sticky": scrolled.get("sticky"), "name_offset": scrolled.get("name_offset")},
          "ok": scrolled.get("sticky") == [name] and scrolled.get("name_offset") is not None and abs(scrolled.get("name_offset")) <= 2},
         {"case": "选择列：名称固定显示；取消一列、冻一列 → 表格即时少那列、那列冻结", "seen": chosen,

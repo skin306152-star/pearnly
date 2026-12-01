@@ -1,0 +1,156 @@
+"""流程用例：共用列表（`pearnly_core/public/desk/list.js` + `table-columns.js` + `product.css`）的冻结列横滑后盖得住、不叠字
+（12-01 用户真机：iPhone / 三星横滑后，后面列的泰文从冻结的第一列上下漏出来；悬停行里冻结格只盖一块白；首页扣费的日期压到第二列）。
+
+各页的包装模块给出页面与数据（`erp_list_frozen_inventory.py` 等）；同一套检查：
+- 数据要有三种行（手机宽度）：第一列一行 / 别的列更高、第一列更高、全一行——没有就不算测到（判「数据有……」那条不过）。
+  固定数据集里没有长值的页（Cowork 团队、DMS 名册），包装模块让这一步把一行里非冻结格的字换成长泰文、另一行冻结格换成长泰文，
+  验的是共用样式在高矮不一的行里的表现，不改库。
+- 每一步对每一行的每个冻结格（含表头）：格高 = 行高；冻结格那一竖条（行顶到行底、格左到格右）里任一点 `elementFromPoint` 命中的是
+  这一格自己（或它里面的东西）；计算出的底色不透明；格里的字不出格（字的包围盒右缘 ≤ 格右缘）；冻结列头底边不低于第一行顶边。
+- 横滑到最左 / 中间 / 最右各查一遍；鼠标停在一行上：那行冻结格的底色 = 整行的底色（原生悬停灰）。
+- 改冻结列（页面菜单「选择列」）：手机上冻结换成另一列（名称不冻）、电脑上冻结名称 + 第二列（多列），滑到最右再查；
+  手机再换两档宽度（375 iPhone、412 三星）各查一遍。
+收尾删掉本格记下的选列设置（下一格从默认开始）。
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from desk_list import IDLE  # noqa: E402
+from desk_list_scroll import cleanup as reset_columns  # noqa: E402
+
+TITLE = "共用列表冻结列：高矮不一的行横滑后冻结格盖满整行、底色随行、字不出格、列头不压第一行"
+
+LONG = "คลังสำนักงานใหญ่ สาขาลาดพร้าว ชั้นสองฝั่งตะวันออก"
+
+# 页面上的读法。root：列表所在的范围（整页列表是当前页面；弹窗里的列表是那个弹窗）
+LIB = IDLE + r"""
+const root=()=>window.__frozen_root?document.querySelector(window.__frozen_root):(frappe.container?.page||document);
+const box=()=>root()?.querySelector('.frappe-list .result-container');
+const head=()=>root()?.querySelector('.frappe-list .result .list-row-head');
+const rows=()=>[...(root()?.querySelectorAll('.frappe-list .result .list-row-container')||[])].filter(e=>!e.querySelector('.list-row-head')).map(e=>e.querySelector('.list-row')).filter(Boolean);
+const alpha=c=>{const m=String(c).match(/rgba?\(([^)]+)\)/); if(!m) return c==='transparent'?0:1; const v=m[1].split(',').map(Number); return v.length>3?v[3]:1;};
+const pause=ms=>new Promise(r=>setTimeout(r,ms));
+const wait_rows=async()=>{for(let k=0;k<120&&!rows().length;k++) await pause(250); await idle(); await pause(800);};
+// 格里的字（只量文字，不量勾选框）的包围盒
+const text_box=el=>{const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT); let box=null; for(let n=w.nextNode();n;n=w.nextNode()){if(!n.textContent.trim()) continue;
+  const r=document.createRange(); r.selectNodeContents(n); for(const b of r.getClientRects()){if(!b.width) continue; box=box?{left:Math.min(box.left,b.left),top:Math.min(box.top,b.top),right:Math.max(box.right,b.right),bottom:Math.max(box.bottom,b.bottom)}:{left:b.left,top:b.top,right:b.right,bottom:b.bottom};}}
+  return box&&{...box,height:box.bottom-box.top};};
+// 看得见的底色：透明就往上找（同 `table-columns.js` background）
+const shown_bg=el=>{for(let n=el;n&&n!==document.documentElement;n=n.parentElement){const c=getComputedStyle(n).backgroundColor; if(alpha(c)>0) return c;} return getComputedStyle(document.body).backgroundColor;};
+// 一行里各格的字高（只看格里的字，不看格被拉到多高）：冻结格比别的格矮 / 高 / 一样
+const kind=row=>{const cells=[...row.querySelectorAll('.level-left > .list-row-col[data-fieldname]')]; const fz=cells.filter(c=>c.classList.contains('pearnly-frozen'));
+  if(!fz.length) return null; const h=el=>Math.round(text_box(el)?.height||0); const a=Math.max(...fz.map(h)), b=Math.max(0,...cells.filter(c=>!fz.includes(c)).map(h));
+  return a+4<b?'frozen_short':a>b+4?'frozen_tall':'even';};
+// 没有高矮不一的行时（固定数据里没有长值的页）：一行非冻结格、另一行冻结格的字换成长泰文
+const make_mixed=async()=>{const rs=rows(); const have=new Set(rs.map(kind)); if(rs.length<2) return [...have];
+  const leaf=c=>{let e=c; while(e.children.length===1&&!e.querySelector('input')) e=e.children[0]; return [...e.querySelectorAll('*')].filter(x=>!x.children.length&&x.tagName!=='INPUT').pop()||e;};
+  if(!have.has('frozen_short')){const c=[...rs[0].querySelectorAll('.level-left > .list-row-col.pearnly-wrap-col:not(.pearnly-frozen)')][0]; if(c) leaf(c).textContent=__LONG__;}
+  if(!have.has('frozen_tall')){const c=rs[1].querySelector('.level-left > .list-row-col.pearnly-frozen .level-item:not(.select-like)')||rs[1].querySelector('.level-left > .list-row-col.pearnly-frozen'); if(c) leaf(c).textContent=__LONG__;}
+  await pause(300); return [...new Set(rows().map(kind))];};
+const check=(hover)=>{const b=box(); if(!b) return {error:'no list'}; const br=b.getBoundingClientRect(); const top=br.top+b.clientTop, bottom=top+b.clientHeight;
+  const problems=[]; const say=(what,row,extra)=>problems.length<12&&problems.push({what,row,...extra});
+  const all=[head(),...rows()].filter(Boolean); let cells=0;
+  for(const [i,row] of all.entries()){const rr=row.getBoundingClientRect(); if(rr.bottom<top||rr.top>bottom) continue;
+    const name=(row.querySelector('.list-row-col[data-fieldname]')?.innerText||'').replace(/\s+/g,' ').slice(0,20);
+    for(const c of row.querySelectorAll('.list-row-col.pearnly-frozen')){cells++; const r=c.getBoundingClientRect(); const s=getComputedStyle(c);
+      // 格高 = 行高（行自己的底线 1px 不算）
+      if(r.height<rr.height-1.5) say('height',name,{cell:Math.round(r.height),row:Math.round(rr.height)});
+      if(alpha(s.backgroundColor)<1) say('transparent',name,{bg:s.backgroundColor});
+      const t=text_box(c); if(t&&t.right>r.right+1) say('overflow',name,{text:Math.round(t.right),cell:Math.round(r.right)});
+      // 冻结格那一竖条：行顶到行底（只看结果区里看得见的部分，底下横向滚动条那一条不算）
+      for(const y of [rr.top+1,rr.top+rr.height*0.25,rr.top+rr.height/2,rr.bottom-rr.height*0.25,rr.bottom-2]){
+        if(y<top+1||y>bottom-6) continue;
+        for(const x of [r.left+2,r.left+r.width/2,r.right-2]){const el=document.elementFromPoint(x,y); if(!el||el.closest('.tooltip')) continue;  // 原生 title 提示框浮在最上层，不算
+          if(!(el===c||c.contains(el))) {say('covered_by',name,{x:Math.round(x),y:Math.round(y),hit:(el.className||el.tagName).toString().slice(0,40),text:(el.innerText||'').trim().slice(0,12)}); break;}}}
+      if(hover&&row===hover.row&&s.backgroundColor!==hover.bg) say('hover_bg',name,{cell:s.backgroundColor,row:hover.bg});}}
+  const hf=head()?.querySelector('.pearnly-frozen'), r0=rows()[0];
+  const head_gap=hf&&r0?Math.round((r0.getBoundingClientRect().top-hf.getBoundingClientRect().bottom)*10)/10:null;
+  if(head_gap!==null&&head_gap<-0.5) say('header_over_first_row',null,{gap:head_gap});
+  return {problems, cells, kinds:rows().map(kind), frozen:[...(head()?.querySelectorAll('.pearnly-frozen')||[])].map(c=>c.dataset.fieldname),
+    scroll:[Math.round(b.scrollLeft),b.scrollWidth,b.clientWidth], width:innerWidth, mobile:!!frappe.is_mobile(), head_gap};};
+const slide=async(where)=>{const b=box(); if(b){b.scrollLeft=where==='end'?b.scrollWidth:where==='mid'?(b.scrollWidth-b.clientWidth)/2:0;} await pause(400);};
+const hover_row=()=>{const r=rows()[1]||rows()[0]; return r?{row:r, bg:shown_bg(r.closest('.list-row-container'))}:null;};
+const menu_item=()=>{const here=frappe.container?.page; return [...(here?.querySelectorAll('.page-head .dropdown-menu .dropdown-item, .page-head .menu-item')||[])].find(e=>(e.textContent||'').trim()==='选择列');};
+const pick=async(freeze)=>{const m=menu_item(); if(!m) return {error:'no menu item'}; m.click();
+  for(let k=0;k<40&&!document.querySelector('.modal.show [data-fieldname="frozen"]');k++) await pause(250); await pause(500);
+  const d=document.querySelector('.modal.show'); const boxes=g=>[...d.querySelectorAll(`[data-fieldname="${g}"] input[type=checkbox]`)];
+  const names=boxes('frozen').map(e=>e.dataset.unit); const set=(el,on)=>{if(el&&el.checked!==on){el.checked=on; $(el).trigger('change');}};
+  for(const el of boxes('frozen')) set(el,false); await pause(200);
+  const want=freeze(names); const got=[];
+  for(const n of want){const el=boxes('frozen').find(e=>e.dataset.unit===n); if(el&&!el.disabled){set(el,true); got.push(n);} await pause(150);}
+  d.querySelector('.modal-footer .btn-primary').click(); for(let k=0;k<40&&document.querySelector('.modal.show');k++) await pause(250);
+  for(let k=0;k<40&&JSON.stringify([...(head()?.querySelectorAll('.pearnly-frozen')||[])].map(c=>c.dataset.fieldname))!==JSON.stringify(got);k++) await pause(250);
+  await idle(); await wait_rows(); return {names, got};};
+""".replace("__LONG__", json.dumps(LONG))
+
+
+def steps(params, camera_code=None):
+    """params：`before`（可选，进页面后先跑的一段 js：搜本格的数据）、`open`（可选，点开弹窗、设 `window.__frozen_root`；弹窗里的
+    列表没有「选择列」）、`inject`（没有高矮不一的行时换长字）。"""
+    first = LIB + "await idle();" + params.get("before", "") + params.get("open", "") + "await wait_rows();"
+    mixed = "const kinds=await make_mixed();" if params.get("inject") else "const kinds=rows().map(kind);"
+    page = not params.get("open")  # 弹窗里的列表没有「选择列」
+    out = [
+        {"name": "最左", "shot": True, "file": "1-start", "js": first + mixed + "await slide('start'); return {...check(), seeded:kinds};"},
+        {"name": "中间", "shot": True, "file": "2-mid", "js": LIB + "await slide('mid'); return check();"},
+        {"name": "最右", "shot": True, "file": "3-end", "js": LIB + "await slide('end'); return check();"},
+        # 鼠标停在第二行上（行中间）：原生给整行换悬停灰，冻结格同色
+        {"name": "悬停", "shot": True, "file": "4-hover",
+         "pointer": "(()=>{" + LIB + "const r=hover_row()?.row; if(!r) return null; const x=r.getBoundingClientRect();"
+                    " return [Math.min(innerWidth-30,x.left+x.width/2), x.top+x.height/2];})()",
+         "js": LIB + "const h=hover_row(); return {...check(h), hover_bg:h?.bg};"},
+    ]
+    if page:
+        # 手机：名称不冻、改冻一列文本列（长按改冻结列的同一结果）；电脑：名称 + 第二列一起冻（多列）
+        out.append({"name": "改冻结列", "shot": True, "file": "5-refrozen", "js": LIB + "await slide('start');"
+                    "const picked=await pick(names=>frappe.is_mobile()?[(rows()[0]&&[...rows()[0].querySelectorAll('.list-row-col.pearnly-wrap-col[data-fieldname]')].map(c=>c.dataset.fieldname).find(n=>names.includes(n)))||names[2]].filter(Boolean):names.slice(0,2));"
+                    "await slide('end'); return {...check(), picked};"})
+        out.append({"name": "复原冻结", "js": LIB + "const picked=await pick(names=>names.slice(0,1)); await slide('end'); return {...check(), picked};"})
+    out += [
+        {"name": "375 宽", "width": 375, "shot": True, "file": "6-375", "js": LIB + "await pause(1200); await idle(); await slide('end'); return check();"},
+        {"name": "412 宽", "width": 412, "shot": True, "file": "7-412", "js": LIB + "await pause(1200); await idle(); await slide('end'); return check();"},
+    ]
+    return out
+
+
+def judge(params, results, camera_code=None):
+    by = {r.get("step"): r.get("value") or {} for r in results}
+    start = by.get("最左") or {}
+    mobile = bool(start.get("mobile"))
+    looked = [name for name in ("最左", "中间", "最右", "悬停", "改冻结列", "复原冻结", "375 宽", "412 宽") if name in by]
+    if not mobile:
+        looked = [name for name in looked if name not in ("375 宽", "412 宽")]  # 电脑宽度不换宽
+    kinds = set(start.get("seeded") or start.get("kinds") or [])
+    # 漏字的两种行（冻结列比别的列矮 / 高）一定要有；造了数据的页三种都要有（换长字的页不一定有一样高的行）
+    need = {"frozen_short", "frozen_tall"} | (set() if params.get("inject") else {"even"})
+    refrozen = by.get("改冻结列") or {}
+    cases = [
+        {"case": "数据有高矮不一的行：冻结列比别的列矮、比别的列高（造了数据的页另有一样高的行；手机宽度）", "seen": sorted(k for k in kinds if k),
+         "ok": not mobile or need <= kinds},
+        {"case": "表头与各行都有冻结格", "seen": {"cells": start.get("cells"), "frozen": start.get("frozen")},
+         "ok": bool(start.get("frozen")) and (start.get("cells") or 0) >= 2 if mobile else True},
+    ]
+    for name in looked:
+        value = by.get(name) or {}
+        cases.append({"case": f"{name}：冻结格盖满整行、点得到自己、底色不透明、字不出格、列头不压第一行"
+                      + ("、悬停行冻结格同整行底色" if name == "悬停" else ""),
+                      "seen": {k: value.get(k) for k in ("problems", "scroll", "width", "frozen", "head_gap", "error", "picked")},
+                      "ok": not value.get("error") and not value.get("problems") and (value.get("cells") or 0) > 0
+                      if (mobile or name in ("改冻结列", "复原冻结") or value.get("frozen")) else not value.get("error")})
+    if "改冻结列" in by:
+        want = 1 if mobile else 2
+        cases.append({"case": "选择列改冻结：手机换成另一列、电脑名称加第二列", "seen": refrozen.get("picked"),
+                      "ok": len((refrozen.get("picked") or {}).get("got") or []) == want and refrozen.get("frozen") == refrozen["picked"]["got"]})
+    return cases
+
+
+def verify(lab, manifest, params, camera_code=None):
+    return []
+
+
+def cleanup(lab, manifest, params):
+    reset_columns(lab, manifest, params)

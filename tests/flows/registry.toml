@@ -3703,6 +3703,93 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.list.frozen.inventory"
+title = "ERP 库存列表：高矮不一的行（第一列一行 / 别的列折行、第一列折行、全一行）横滑到中间与最右，冻结格盖满整行不漏字、悬停底色随行、改冻结列与 375 / 412 两档宽度同样成立（12-01 真机反馈）"
+module = "scripts/flows/erp_list_frozen_inventory.py"
+product = "erp"
+start = "/desk/pearnly-inventory"
+user = "stock"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/list.js",
+  "apps/pearnly_core/pearnly_core/public/desk/product.css",
+  "apps/pearnly_core/pearnly_core/public/desk/table-columns.js",
+  "scripts/flows/desk_list_frozen.py",
+  "scripts/flows/erp_list_frozen_inventory.py",
+]
+
+[[flow]]
+id = "erp.list.frozen.home"
+title = "首页扣费记录（第一列日期时间）：日期在冻结格内折行不压第二列、冻结格盖满整行、列头不压第一行、悬停底色随行（12-01 真机反馈）"
+module = "scripts/flows/erp_list_frozen_home.py"
+product = "erp"
+start = "/desk/pearnly-home"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/list.js",
+  "apps/pearnly_core/pearnly_core/public/desk/product.css",
+  "apps/pearnly_core/pearnly_core/public/desk/table-columns.js",
+  "scripts/flows/desk_list_frozen.py",
+  "scripts/flows/erp_list_frozen_home.py",
+  "apps/pearnly_core/pearnly_core/public/desk/home.js",
+]
+
+[[flow]]
+id = "cowork.list.frozen.team"
+title = "Cowork 团队列表：高矮不一的行横滑后冻结格盖满整行不漏字、悬停底色随行、改冻结列与两档手机宽度同样成立（12-01 真机反馈）"
+module = "scripts/flows/cowork_list_frozen_team.py"
+product = "cowork"
+start = "/desk/pearnly-team"
+user = "admin"
+datasets = ["new"]
+viewports = ["mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/list.js",
+  "apps/pearnly_core/pearnly_core/public/desk/product.css",
+  "apps/pearnly_core/pearnly_core/public/desk/table-columns.js",
+  "scripts/flows/desk_list_frozen.py",
+  "scripts/flows/cowork_list_frozen_team.py",
+]
+
+[[flow]]
+id = "dms.list.frozen.roster"
+title = "DMS 操作员名册列表：高矮不一的行（造三名操作员）横滑后冻结格盖满整行不漏字、悬停底色随行、改冻结列与两档手机宽度同样成立（12-01 真机反馈）"
+module = "scripts/flows/dms_list_frozen_roster.py"
+product = "dms"
+start = "/desk/pearnly-roster"
+user = "admin"
+datasets = ["new"]
+viewports = ["mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/list.js",
+  "apps/pearnly_core/pearnly_core/public/desk/product.css",
+  "apps/pearnly_core/pearnly_core/public/desk/table-columns.js",
+  "scripts/flows/desk_list_frozen.py",
+  "scripts/flows/dms_list_frozen_roster.py",
+]
+
+[[flow]]
+id = "erp.list.frozen.units-dialog"
+title = "弹窗里的共用列表（物料「按台记录」）：手机上高矮不一的行横滑后冻结格盖满整行不漏字、悬停底色随行、375 / 412 两档宽度同样成立（12-01 真机反馈）"
+module = "scripts/flows/erp_list_frozen_units.py"
+product = "erp"
+start = "/desk/pearnly-products"
+user = "admin"
+datasets = ["new"]
+viewports = ["mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/list.js",
+  "apps/pearnly_core/pearnly_core/public/desk/product.css",
+  "apps/pearnly_core/pearnly_core/public/desk/table-columns.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/products.js",
+  "scripts/flows/desk_list_frozen.py",
+  "scripts/flows/erp_list_frozen_units.py",
+]
+
+[[flow]]
 id = "erp.stocktake.detail-scroll"
 title = "手机上 ERP 盘点单详情（盘点中）的明细表看全：全部列、表格左右滑动页面不横滑、默认冻结物料名称、页面菜单「选择列」选显示与冻结并记住（11-30 用户）"
 module = "scripts/flows/erp_stocktake_detail_scroll.py"

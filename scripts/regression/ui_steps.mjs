@@ -1,6 +1,6 @@
 // 页面操作步骤驱动（回归实验室复核用）：一个无头 Chrome 带会话打开起始页，按顺序在页面里执行若干段 JS（可 await），
 // 每步输出一行 JSON（步骤名、返回值、这一步里的页面报错），可选截图。不点真实鼠标，步骤里直接调框架 / 产品的同一套函数。
-// 用法：node scripts/regression/ui_steps.mjs '<JSON>'，JSON = {base, cookie_domain, sid, start, ready, preload, shots, mobile, width, video, steps: [{name, js, wait_ms, shot, full, file}]}
+// 用法：node scripts/regression/ui_steps.mjs '<JSON>'，JSON = {base, cookie_domain, sid, start, ready, preload, shots, mobile, width, video, steps: [{name, js, wait_ms, shot, full, file, width, height, pointer}]}
 // width：手机宽度（默认 390）；full：截图时把整张表单截全；height：手机宽度时这一步之前把视口高度改成它（模拟安卓键盘弹出整页变矮，0 = 还原 844）
 // 实验室站点的域名：SMOKE_CHROME_RULES="MAP erp.regression.localhost 127.0.0.1"
 import { DEVTOOLS_PORT_FLAG, devtoolsVersion } from "../smoke/devtools.mjs";
@@ -90,8 +90,15 @@ try {
   for (const [index, step] of (job.steps || []).entries()) {
     logs.length = 0;
     console.log(JSON.stringify({ progress: step.name }));  // 被外面整格杀掉时，run.py 据此说卡在哪一步
-    if (job.mobile && step.height !== undefined) {
+    // step.width：从这一步起换一个手机宽度（同一格里看 iPhone 375 与三星 412 两档，12-01 冻结列），之后的步骤沿用
+    if (job.mobile && step.width) job.width = step.width;
+    if (job.mobile && (step.height !== undefined || step.width)) {
       await send("Emulation.setDeviceMetricsOverride", { width: job.width || 390, height: step.height || 844, deviceScaleFactor: 2, mobile: true }, sessionId);
+    }
+    // step.pointer：一个算出 [x, y]（视口坐标）的表达式，跑这一步之前把鼠标移过去（悬停底色这类 :hover 状态，12-01 冻结列）
+    if (step.pointer) {
+      const at = (await send("Runtime.evaluate", { expression: step.pointer, returnByValue: true }, sessionId).catch(() => ({})))?.result?.value;
+      if (Array.isArray(at)) { await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] }, sessionId); await sleep(300); }
     }
     const helper = `window.__unmark = () => document.querySelectorAll('.__mark').forEach((e) => e.remove());
       window.__mark = (el, n) => { if (!el) return false; const r = el.getBoundingClientRect(); const pad = 4;
