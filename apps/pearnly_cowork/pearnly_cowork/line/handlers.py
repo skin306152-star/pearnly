@@ -9,8 +9,9 @@ import frappe
 from frappe import _
 
 from pearnly_core import line, line_binding
+from pearnly_core.line_ui import menu_card
 
-from pearnly_cowork.line import binding, flow, intake, menu
+from pearnly_cowork.line import binding, chat_menu, flow, intake, menu
 
 # 解绑词是用户手打的，按中英泰日四套写法都认（与 ERP 同一组）。
 UNBIND_WORDS = ("ยกเลิกการผูก", "ยกเลิกการเชื่อมต่อ", "解绑", "unbind", "連携解除")
@@ -34,7 +35,16 @@ def _bind_with_code(user_id: str, text: str, reply_token: str) -> None:
     menu.request_sync(user_id)
     from pearnly_core.account.names import display_name
 
-    _reply(reply_token, _("Bound to {0}").format(display_name(consumed["user"])))  # 姓名（10-30），没填过就是用户名
+    # 姓名（10-30），没填过就是用户名；同一次回复带上菜单卡（主会话 12-01 Q3）
+    bound_text = {"type": "text", "text": _("Bound to {0}").format(display_name(consumed["user"]))}
+    card = chat_menu.card(consumed["user"])
+    line.reply(reply_token, [bound_text, card] if card else [bound_text])
+
+
+def _menu_card(bound, reply_token, fallback):
+    """回这个账号的菜单卡（项同富菜单、按权限）；一项都没有回 ``fallback`` 那句。会话不动：在等答的题由 `ask.reattach` 重带在卡后。"""
+    card = chat_menu.card(bound)
+    line.reply(reply_token, [card or {"type": "text", "text": fallback}])
 
 
 def handle(event: dict) -> bool:
@@ -174,8 +184,8 @@ def _handle(event: dict, user_id: str) -> bool:
     if not binding.enabled(bound):
         _reply(reply_token, _("LINE is not enabled for this account"))
         return True
-    if text.casefold() in {word.casefold() for word in flow.MENU_WORDS} and flow.allowed(bound):
-        flow.menu(reply_token)
+    if menu_card.is_menu_word(text):
+        _menu_card(bound, reply_token, _("This account cannot send documents"))
         return True
     # 正在选账套：打的字就是找账套的关键词（用户 2026-09-27）。只在重新点了菜单、停在选账套这一步时接，否则交给下面
     if text and flow.allowed(bound) and _as(bound, lambda: flow.search(user_id, text, reply_token)):
@@ -185,5 +195,6 @@ def _handle(event: dict, user_id: str) -> bool:
 
     if text and flow.allowed(bound) and _as(bound, lambda: ask.text(user_id, text, reply_token)):
         return True
-    _reply(reply_token, _("Tap the menu to start"))
+    # 上面谁都没认领（答题中的字都已被各自的处理器接走）：回菜单卡，同 DMS 无会话时认不出的话（12-01）
+    _menu_card(bound, reply_token, _("Tap the menu to start"))
     return True

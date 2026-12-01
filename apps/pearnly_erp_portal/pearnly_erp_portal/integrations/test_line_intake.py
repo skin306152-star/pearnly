@@ -236,11 +236,12 @@ class Flow(Base):
         voucher.assert_called_once()
         self.assertNotIn("U1", self.sessions)  # 没有进采购的选择
 
-    def test_menu_word_offers_collections_to_collectors(self):
+    def test_a_document_before_a_type_offers_collections_to_collectors(self):
+        """还没选类型就发文件：「请先选择类型」+ 按岗位的原生按钮（收款员只有收款，用户 11-25 批）。"""
         self.roles["buyer"] = {"integration.read", "collection.write"}
         with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
-            handlers.handle({"type": "message", "source": {"userId": "U1"}, "replyToken": "r",
-                             "message": {"type": "text", "text": "เมนู"}})
+            self.send_image()
+        self.assertEqual(self.last_text(), "Choose a type first")
         self.assertEqual([(b["label"], b["data"]) for b in self.buttons()],
                          [("Collections", "a=col&s=start"), ("Cancel", "a=erp&s=cancel")])
 
@@ -644,6 +645,12 @@ class LineItems(Base):
         self.sessions["U1"] = {"state": line_flow.STATE, "payload": {"direction": "purchase", "entry": "upload", "company": "CO-1",
                                                                      "party": "@doc", "is_paid": 0, "payment_method": ""}}
         self.roles["buyer"] = {"purchase.write", "purchase.read", "integration.read"}
+        # 打菜单词 / 认不出的话回菜单卡（12-01，`line_chat_menu.card`）
+        from pearnly_erp_portal.integrations import line_chat_menu, line_menu
+
+        self.enterContext(patch.object(line_menu, "_", _same))
+        self.enterContext(patch.object(line_chat_menu, "_", _same))
+        self.enterContext(patch("frappe.utils.get_url", return_value="https://testerp.pearnly.com"))
 
     def add(self, name, lines, warehouse=None):
         choices = {"warehouse": warehouse, "lines": lines}
@@ -845,6 +852,31 @@ class LineItems(Base):
         self.say("เมนู")                                  # 没题在等答：菜单词照常交给菜单
         self.assertNotEqual(self.replies[-1], [again])
 
+    def test_words_typed_while_an_item_question_waits_never_bring_the_menu_card(self):
+        """12-01：兜底回菜单卡只在所有答题处理器都不认领之后——答题中打的普通字是答案，不出卡。"""
+        self.add("LI-1", [self.row()], warehouse="WH-1")
+        self.begin("LI-1")
+        self.say("x")
+        self.assertNotIn("flex", [message.get("type") for message in self.replies[-1]])
+
+    def test_words_typed_while_a_precheck_question_waits_never_bring_the_menu_card(self):
+        self.add("LI-1", [self.row(True, product="P1")], warehouse="WH-1")
+        self.judge.docs["I:LI-1"] = [{**VAT, "subject": "s"}]
+        self.begin("LI-1")
+        self.say("x")
+        self.assertNotIn("flex", [message.get("type") for message in self.replies[-1]])
+
+    def test_the_menu_word_while_a_question_waits_shows_the_card_then_the_question_again(self):
+        """12-01：答题中打「เมนู」出菜单卡，会话不动，那道题在卡后重新带上（按钮照样能点）。"""
+        self.add("LI-1", [self.row()], warehouse="WH-1")
+        question, = self.begin("LI-1")
+        self.say("เมนู")
+        card, again = self.replies[-1]
+        self.assertEqual(card["type"], "flex")
+        self.assertEqual((again["text"], self.labels(again)), (question["text"], self.labels(question)))
+        self.press(again, 0)
+        self.assertEqual(self.replies[-1], [{"card": "LI-1"}])
+
     def other_card(self, action):
         """点另一张（已出卡的）卡片上的按钮：保存回「已过账」、取消回「已取消」。"""
         with patch.object(intake, "save_card", return_value={"name": "PD-1", "system_no": "PE-1"}), \
@@ -1026,7 +1058,9 @@ class Language(Base):
     def test_japanese_typed_words_are_understood(self):
         # 11-08 补日文：手打的菜单、解绑、采购 / 销售词也认日文（同按钮上的字与 DMS、Cowork）
         self.assertTrue(handlers._is_unbind("連携解除"))
-        self.assertIn("メニュー", line_flow.MENU_WORDS)
+        from pearnly_core.line_ui import menu_card
+
+        self.assertTrue(menu_card.is_menu_word("メニュー"))
         self.assertEqual((line_flow.DIRECTION_WORDS["仕入"], line_flow.DIRECTION_WORDS["売上"]), ("purchase", "sales"))
 
     def test_unsupported_phone_language_uses_the_bound_account_language(self):
@@ -1080,6 +1114,86 @@ class Language(Base):
         self.enterContext(patch.object(frappe.db, "commit", create=True))
         intake.run("LI-1", "U1")
         self.assertEqual(seen["lang"], "zh")
+
+
+class MenuCard(Base):
+    """聊天里的菜单卡（用户 2026-12-01「和 dms 一样的那种」）：项与判据同富菜单，没权限的项不画；打菜单词、认不出的话、绑定成功时回。"""
+
+    def setUp(self):
+        super().setUp()
+        from pearnly_erp_portal.integrations import line_chat_menu, line_menu
+
+        self.line_menu, self.chat_menu = line_menu, line_chat_menu
+        self.enterContext(patch.object(line_menu, "_", _same))
+        self.enterContext(patch.object(line_chat_menu, "_", _same))
+        self.enterContext(patch("frappe.utils.get_url", return_value="https://testerp.pearnly.com"))
+
+    def action(self, name):
+        """富菜单上这一格的动作（卡片上同一项必须一模一样）。"""
+        return next(area["action"] for area in self.line_menu.payload(name, None)["areas"])
+
+    def say(self, text, user="buyer"):
+        with patch("pearnly_core.line_binding.user_of", return_value=user):
+            handlers.handle({"type": "message", "source": {"userId": "U1"}, "replyToken": "r",
+                             "message": {"type": "text", "text": text}})
+        return self.replies[-1]
+
+    @staticmethod
+    def rows(message):
+        body = message["contents"]["body"]["contents"]
+        return [(row["contents"][1]["contents"][0]["text"], row["action"]) for row in body[2:]]
+
+    def test_menu_words_reply_the_card_with_the_permitted_rich_menu_items(self):
+        self.roles["buyer"] = {"integration.read", "count.write", "collection.write"}
+        for word in ("เมนู", " Menu ", "เมน", "メニュー", "菜單"):
+            message, = self.say(word)
+            self.assertEqual((message["type"], message["altText"]), ("flex", "ERP menu"))
+            self.assertEqual(self.rows(message), [
+                ("Stock count", self.action("stocktake")),
+                ("Record collections", {"type": "postback", "data": "a=col&s=start", "displayText": "Collections",
+                                        "label": "Collections"})])
+        self.assertEqual(self.sessions, {})               # 菜单不动会话
+        icon = message["contents"]["body"]["contents"][2]["contents"][0]["contents"][0]["url"]
+        self.assertEqual(icon, "https://testerp.pearnly.com/assets/pearnly_erp_portal/images/line-menu/card/stocktake.png?v=1")
+
+    def test_card_items_follow_the_rich_menu_order_and_actions(self):
+        self.roles["buyer"] = {"integration.read", "purchase.write", "sales.write", "count.write", "collection.write"}
+        message = self.chat_menu.card("buyer")
+        areas = self.line_menu.payload("purchase+sales+stocktake+collection", "th")["areas"]
+        self.assertEqual([action for _title, action in self.rows(message)], [area["action"] for area in areas])
+        self.assertEqual([title for title, _action in self.rows(message)],
+                         ["Record purchases", "Record sales", "Stock count", "Record collections"])
+
+    def test_unrecognised_words_reply_the_card(self):
+        self.roles["buyer"] = {"integration.read", "purchase.write"}
+        message, = self.say("hello")
+        self.assertEqual(self.rows(message), [("Record purchases", self.action("purchase"))])
+
+    def test_accounts_without_any_item_keep_the_old_sentences(self):
+        self.roles["buyer"] = {"integration.read"}
+        self.assertEqual(self.say("เมนู"), [{"type": "text", "text": "This account cannot send documents"}])
+        self.assertEqual(self.say("hello"), [{"type": "text", "text": "Tap the menu to start"}])
+
+    def test_answers_and_other_words_are_not_menu_words(self):
+        from pearnly_core.line_ui import menu_card
+
+        for word in ("เมนูอาหาร ร้านดี", "menus", "1", "ซื้อ", "เริ่มใหม่", "เมนูของร้านค้า"):
+            self.assertFalse(menu_card.is_menu_word(word), word)
+
+    def test_binding_reply_carries_the_card(self):
+        self.roles["buyer"] = {"integration.manage", "integration.read", "sales.write"}
+        with patch("pearnly_core.line_binding.consume_bind_code", return_value={"user": "buyer"}), \
+                patch("pearnly_core.line.get_profile", return_value={}), \
+                patch("pearnly_core.line_binding.bind"), \
+                patch.object(handlers, "_display_name", return_value="Somchai"), \
+                patch.object(self.line_menu, "request_sync"):
+            bound, card = self.say("123456", user=None)
+        self.assertEqual(bound, {"type": "text", "text": "Bound to Somchai"})
+        self.assertEqual(self.rows(card), [("Record sales", self.action("sales"))])
+
+    def test_follow_does_not_send_the_card(self):
+        handlers.handle({"type": "follow", "source": {"userId": "U1"}, "replyToken": "r"})
+        self.assertEqual(self.replies[-1], [{"type": "text", "text": "Send the code from the ERP page to bind"}])
 
 
 class RichMenu(Base):

@@ -250,6 +250,8 @@ class LineHandlerTest(unittest.TestCase):
         for patch in [
             mock.patch.object(handlers, "_", side_effect=lambda text, *a, **k: text),
             mock.patch.object(handlers, "_reply", side_effect=lambda token, text: self.replies.append(text)),
+            # 菜单卡（12-01）整条消息经 line.reply：记成消息本身
+            mock.patch.object(handlers.line, "reply", side_effect=lambda token, messages: self.replies.extend(messages)),
             mock.patch.object(handlers.binding, "enabled", return_value=True),
             mock.patch.object(handlers.flow, "allowed", return_value=True),
             mock.patch.object(handlers.menu, "request_sync"),
@@ -279,7 +281,7 @@ class LineHandlerTest(unittest.TestCase):
     def test_japanese_unbind_word_is_understood(self):
         # 11-08 补日文：DMS 早就认「連携解除」，Cowork 同一组
         self.assertIn("連携解除", handlers.UNBIND_WORDS)
-        self.assertIn("メニュー", handlers.flow.MENU_WORDS)
+        self.assertTrue(handlers.menu_card.is_menu_word("メニュー"))
 
     def test_item_buttons_and_words_go_to_the_item_questions_first(self):
         """11-06 按行选物料：识别后按行追问的按钮（a=cowork_item）交出卡前的提问（`line.ask`，11-19 起编排按行追问与写账前置判定）；
@@ -297,6 +299,94 @@ class LineHandlerTest(unittest.TestCase):
         search.assert_called_once_with("U1", "ice", "tok")
         account_search.assert_called_once_with("U1", "ice", "tok")
         self.assertEqual(self.replies, [])
+
+    def menu_ready(self, variant):
+        self.enterContext(mock.patch.object(handlers.menu, "_", side_effect=lambda text, *a, **k: text))
+        self.enterContext(mock.patch.object(handlers.chat_menu, "_", side_effect=lambda text, *a, **k: text))
+        self.enterContext(mock.patch.object(handlers.menu.frappe.utils, "get_url", return_value="https://t.example"))
+        self.enterContext(mock.patch.object(handlers.menu, "wanted_variant", return_value=variant))
+
+    def say(self, text, user="a@x"):
+        from pearnly_cowork.line import ask
+
+        with mock.patch.object(handlers.line_binding, "user_of", return_value=user), \
+                mock.patch.object(handlers.flow, "search", return_value=False), \
+                mock.patch.object(ask, "text", return_value=False):
+            handlers._handle(self.event(message={"type": "text", "text": text}), "U1")
+        return self.replies[-1]
+
+    @staticmethod
+    def rows(message):
+        return [(row["contents"][1]["contents"][0]["text"], row["action"])
+                for row in message["contents"]["body"]["contents"][2:]]
+
+    @staticmethod
+    def action(name):
+        """富菜单上这一格的动作（卡片上同一项必须一模一样）。"""
+        return handlers.menu.payload(name, None)["areas"][0]["action"]
+
+    def test_menu_words_reply_the_card_with_the_permitted_rich_menu_items(self):
+        """12-01「和 dms 一样的那种」：菜单卡的项与判据同富菜单（`menu.wanted_variant`），没权限的项不画；不再只给「发单据进 ERP」。"""
+        self.menu_ready("stocktake+work")
+        for word in ("เมนู", "เมน", "MENU", "菜單"):
+            message = self.say(word)
+            self.assertEqual((message["type"], message["altText"]), ("flex", "Cowork menu"))
+            self.assertEqual(self.rows(message), [("Stock count", self.action("stocktake")),
+                                                  ("Task Management", self.action("work"))])
+        icon = message["contents"]["body"]["contents"][2]["contents"][0]["contents"][0]["url"]
+        self.assertEqual(icon, "https://t.example/assets/pearnly_cowork/images/line-menu/card/stocktake.png?v=1")
+
+    def test_card_items_follow_the_rich_menu_order_and_actions(self):
+        self.menu_ready("intake+stocktake+work")
+        areas = handlers.menu.payload("intake+stocktake+work", "th")["areas"]
+        self.assertEqual([action for _title, action in self.rows(handlers.chat_menu.card("a@x"))],
+                         [area["action"] for area in areas])
+
+    def test_unrecognised_words_reply_the_card(self):
+        self.menu_ready("intake")
+        self.assertEqual(self.rows(self.say("hello")), [("Send documents to ERP", self.action("intake"))])
+
+    def test_accounts_without_any_item_keep_the_old_sentences(self):
+        self.menu_ready("")
+        self.assertEqual(self.say("เมนู"), {"type": "text", "text": "This account cannot send documents"})
+        self.assertEqual(self.say("hello"), {"type": "text", "text": "Tap the menu to start"})
+
+    def test_words_answering_a_question_never_bring_the_card(self):
+        """12-01：兜底回卡只在所有答题处理器都不认领之后——答题中打的字是答案。"""
+        from pearnly_cowork.line import ask
+
+        self.menu_ready("intake")
+        with mock.patch.object(handlers.line_binding, "user_of", return_value="a@x"), \
+                mock.patch.object(handlers.flow, "search", return_value=False), \
+                mock.patch.object(ask, "text", return_value=True):
+            handlers._handle(self.event(message={"type": "text", "text": "ice"}), "U1")
+        self.assertEqual(self.replies, [])
+
+    def test_the_menu_word_while_a_question_waits_shows_the_card_and_keeps_the_session(self):
+        from pearnly_cowork.line import ask
+
+        self.menu_ready("intake")
+        with mock.patch.object(handlers.line_binding, "user_of", return_value="a@x"), \
+                mock.patch.object(ask, "text", return_value=True) as answer, \
+                mock.patch.object(handlers.flow.line_session, "set_session") as write, \
+                mock.patch.object(handlers.flow.line_session, "clear_session") as clear:
+            handlers._handle(self.event(message={"type": "text", "text": "เมนู"}), "U1")
+        answer.assert_not_called()
+        write.assert_not_called()
+        clear.assert_not_called()
+        self.assertEqual(self.replies[-1]["type"], "flex")
+
+    def test_binding_reply_carries_the_card(self):
+        self.menu_ready("work")
+        with mock.patch.object(handlers.line_binding, "consume_bind_code", return_value={"user": "a@x"}), \
+                mock.patch.object(handlers.line, "get_profile", return_value={}), \
+                mock.patch.object(handlers.line_binding, "bind"), \
+                mock.patch("pearnly_core.account.names.display_name", return_value="Somchai"):
+            with mock.patch.object(handlers.line_binding, "user_of", return_value=None):
+                handlers._handle(self.event(message={"type": "text", "text": "123456"}), "U1")
+        bound, card = self.replies
+        self.assertEqual(bound, {"type": "text", "text": "Bound to Somchai"})
+        self.assertEqual(self.rows(card), [("Task Management", self.action("work"))])
 
     def test_menu_tap_needs_binding(self):
         with mock.patch.object(handlers.line_binding, "user_of", return_value=None):

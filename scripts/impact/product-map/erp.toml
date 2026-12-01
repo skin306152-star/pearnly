@@ -627,9 +627,9 @@ channel = "line"
 ends = ["mobile"]
 kind = "line-message"
 anchor = "line:erp:message:text"
-where = "LINE 里给 ERP 打字（「เมนู」「ซื้อ」「ยกเลิก」等）"
-parts = ["line"]
-tests = ["impact:erp.line.webhook-sim"]
+where = "LINE 里给 ERP 打字（「เมนู」回菜单卡、「ซื้อ」「ยกเลิก」等；认不出的话回菜单卡，12-01）"
+parts = ["line", "line-menu-card"]
+tests = ["impact:erp.line.webhook-sim", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_menu_words_reply_the_card_with_the_permitted_rich_menu_items", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_unrecognised_words_reply_the_card", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_the_menu_word_while_a_question_waits_shows_the_card_then_the_question_again", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_words_typed_while_an_item_question_waits_never_bring_the_menu_card", "unit:tests/test_line_menu_card.py"]
 group = "line.message.text"
 
 [[row]]
@@ -690,7 +690,7 @@ channel = "line"
 ends = ["mobile"]
 kind = "line-postback"
 anchor = "line:erp:postback:mode"
-where = "LINE 选采购 / 销售（富菜单与「เมนู」回的按钮，a=mode:…）"
+where = "LINE 选采购 / 销售（富菜单、「เมนู」回的菜单卡与「请先选择类型」的按钮，a=mode:…）"
 parts = ["line"]
 tests = ["unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_steps_run_in_order_and_skip_single_company"]
 

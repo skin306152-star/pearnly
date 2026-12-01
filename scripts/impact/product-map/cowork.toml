@@ -1025,9 +1025,9 @@ channel = "line"
 ends = ["mobile"]
 kind = "line-message"
 anchor = "line:cowork:message:text"
-where = "LINE 里给 Cowork 打字（「เมนู」等）"
-parts = ["line"]
-tests = ["impact:cowork.line.webhook-sim", "unit:tests/test_cowork_line_intake.py::test_words_typed_while_choosing_the_account_set_go_to_the_search"]
+where = "LINE 里给 Cowork 打字（「เมนู」回菜单卡；认不出的话回菜单卡，12-01）"
+parts = ["line", "line-menu-card"]
+tests = ["impact:cowork.line.webhook-sim", "unit:tests/test_cowork_line_intake.py::test_words_typed_while_choosing_the_account_set_go_to_the_search", "unit:tests/test_cowork_line_intake.py::test_menu_words_reply_the_card_with_the_permitted_rich_menu_items", "unit:tests/test_cowork_line_intake.py::test_words_answering_a_question_never_bring_the_card", "unit:tests/test_line_menu_card.py"]
 group = "line.message.text"
 
 [[row]]

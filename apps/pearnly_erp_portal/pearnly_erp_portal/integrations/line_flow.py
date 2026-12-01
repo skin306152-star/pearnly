@@ -46,7 +46,6 @@ METHOD_LABELS = {"cash": "Cash", "transfer": "Transfer", "promptpay": "PromptPay
 # 日文同按钮上的字（仕入 / 売上，11-08）。
 DIRECTION_WORDS = {"1": "purchase", "ซื้อ": "purchase", "purchase": "purchase", "buy": "purchase", "仕入": "purchase",
                    "2": "sales", "ขาย": "sales", "sales": "sales", "sell": "sales", "売上": "sales"}
-MENU_WORDS = ("เมนู", "menu", "菜单", "メニュー")
 # LINE 按钮最多 20 字：几家都叫「บริษัท …」时截断后只剩「2. บริษัท เดโม่ เทร」，分不清（录制问题 #26）。
 # 提问里列出带编号的全名；按钮上去掉这些通用的公司类型词，留下能区分的那段。
 _GENERIC_NAME_WORDS = re.compile("|".join(re.escape(word) for word in sorted((
@@ -106,9 +105,9 @@ def _text(reply_token, text):
     line_out.reply(reply_token, [{"type": "text", "text": text}])
 
 
-def menu(user, reply_token, prompt=""):
-    """手打「เมนู」：按岗位给 ซื้อ / ขาย / 收款几个原生按钮（与富菜单同一口径）。``prompt``：问话换成别的一句（还没选类型就发文件、
-    点了方向已失效的旧按钮时回「请先选择类型」，按钮同这一组，用户 11-25 批）。"""
+def menu(user, reply_token, prompt):
+    """按岗位给 ซื้อ / ขาย / 收款几个原生按钮（与富菜单同一口径）。手打「เมนู」回的是菜单卡（`line_chat_menu.card`，12-01）；
+    这里是流程里的追问：还没选类型就发文件、点了方向已失效的旧按钮时回「请先选择类型」（``prompt``，用户 11-25 批）。"""
     items = [_button(_(DIRECTION_LABELS[direction]), "a=mode:" + direction)
              for direction in DIRECTIONS
              if guard.has(direction + ".write", user=user)]
@@ -116,7 +115,7 @@ def menu(user, reply_token, prompt=""):
         items.append(_button(_("Collections"), "a=col&s=start"))  # 收款（同富菜单第 4 格，`line_collection`）
     if not items:
         return _text(reply_token, _("This account cannot send documents"))
-    _ask(reply_token, prompt or _("Choose what to record"), items)
+    _ask(reply_token, prompt, items)
 
 
 def not_ready(line_user_id, user, payload, reply_token):

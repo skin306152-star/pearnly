@@ -10,11 +10,12 @@ import frappe
 from frappe import _
 
 from pearnly_core import line, line_binding
+from pearnly_core.line_ui import menu_card
 from pearnly_core.write_precheck import line_ask
 
 from pearnly_erp_portal.access import guard
-from pearnly_erp_portal.integrations import (intake, line_cards, line_collection, line_flow, line_items, line_menu, line_out,
-                                             line_questions)
+from pearnly_erp_portal.integrations import (intake, line_cards, line_chat_menu, line_collection, line_flow, line_items, line_menu,
+                                             line_out, line_questions)
 
 # 解绑指令词是**用户手打的词**，所以按通道语言认，并容错中英泰三套写法：
 # 认不出就等于这个功能对用户不存在。日文同 DMS（連携解除，11-08）。
@@ -44,10 +45,17 @@ def _bind_with_code(user_id: str, text: str, reply_token: str) -> None:
         return
     profile = line.get_profile(user_id) or {}
     line_binding.bind(user_id, consumed["user"], profile.get("displayName") or "")
-    # 绑上就挂按岗位的那套菜单；回执里同时给 ซื้อ / ขาย 两个原生按钮（旧线上绑定后回菜单）。
+    # 绑上就挂按岗位的那套菜单；同一次回复里带上菜单卡（主会话 12-01 Q3：第一个能用卡片的时刻，免费 reply）。
     line_menu.request_sync(user_id)
-    line_out.reply(reply_token, [{"type": "text", "text": _("Bound to {0}").format(
-        _display_name(consumed["user"]))}])
+    bound_text = {"type": "text", "text": _("Bound to {0}").format(_display_name(consumed["user"]))}
+    menu = line_chat_menu.card(consumed["user"])
+    line_out.reply(reply_token, [bound_text, menu] if menu else [bound_text])
+
+
+def _menu_card(bound, reply_token, fallback):
+    """回这个账号的菜单卡（项同富菜单、按权限）；一项都没有回 ``fallback`` 那句。会话不动：在等答的题由 `line_out` 重带在卡后。"""
+    menu = line_chat_menu.card(bound)
+    line_out.reply(reply_token, [menu or {"type": "text", "text": fallback}])
 
 
 def _receive_document(user_id: str, bound: str, message: dict, reply_token: str) -> None:
@@ -273,8 +281,8 @@ def _handle(event: dict) -> bool:
     if not guard.has("integration.read", user=bound):
         line_out.reply(reply_token, [{"type": "text", "text": _("LINE is not enabled for this account")}])
         return True
-    if text.casefold() in line_flow.MENU_WORDS:
-        line_flow.menu(bound, reply_token)
+    if menu_card.is_menu_word(text):
+        _menu_card(bound, reply_token, _("This account cannot send documents"))
         return True
     if line_collection.text(user_id, bound, text, reply_token, event.get("webhookEventId") or ""):
         return True  # 正在录收款：打的字是客户关键字、金额或确认词（在「1 / 2」选方向之前认）
@@ -288,5 +296,6 @@ def _handle(event: dict) -> bool:
     if direction:
         line_flow.start(user_id, bound, direction, reply_token)
         return True
-    line_out.reply(reply_token, [{"type": "text", "text": _("Tap the menu to start")}])
+    # 上面谁都没认领（答题中的字都已被各自的处理器接走）：回菜单卡，同 DMS 无会话时认不出的话（12-01）
+    _menu_card(bound, reply_token, _("Tap the menu to start"))
     return True

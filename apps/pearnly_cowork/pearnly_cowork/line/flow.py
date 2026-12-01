@@ -35,7 +35,6 @@ DIRECTIONS = ("purchase", "sales")
 MODE = {"mrerp": "payment"}
 # 快捷回复一次最多 13 个按钮：选项最多 12 个，留一个给「取消」。
 MAX_CHOICES = 12
-MENU_WORDS = ("เมนู", "menu", "菜单", "菜單", "メニュー")
 # 识别后在问的题（`line.ask` 的票、`line.items` 的按行追问、共用出题器 `write_precheck.line_ask` 的 KEY）：这里的各步不改它们
 ASKING_KEYS = ("tickets", "items", "precheck_ask")
 
@@ -90,11 +89,6 @@ def _text(reply_token, text):
 def _ask(reply_token, text, items):
     items = items[:MAX_CHOICES] + [_button(_("Cancel"), "a=cowork&s=cancel")]
     _reply(reply_token, [{"type": "text", "text": text, "quickReply": {"items": items}}])
-
-
-def menu(reply_token):
-    """手打「เมนู」：给「发单据进 ERP」一个原生按钮（与富菜单同一个 postback）。"""
-    _ask(reply_token, _("Choose what to do"), [_button(_("Send to ERP"), START)])
 
 
 # ── 各步 ────────────────────────────────────────────────────────────────────
