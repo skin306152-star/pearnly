@@ -909,12 +909,14 @@ class StockGroupDecidedByTheServer(unittest.TestCase):
 
     def test_stock_line_modes_and_new_items_mean_the_same_on_both_ends(self):
         modes = number_constants(self.PUSH / "common.py", ("ITEM_MODE_STOCK",))["ITEM_MODE_STOCK"]
-        sale = number_constants(self.PUSH / "sales_mapper.py", ("ITEM_MODE_STOCK_SALE",))["ITEM_MODE_STOCK_SALE"]
+        sale = number_constants(self.PUSH / "common.py", ("ITEM_MODE_STOCK_SALE",))["ITEM_MODE_STOCK_SALE"]
         self.assertIn(f'"{modes}"', (COMPANION / "dbf_detail.py").read_text(encoding="utf-8"))
         self.assertIn(f'"{sale}"', (COMPANION / "stock_sale.py").read_text(encoding="utf-8"))
         # 服务端按「库存行没带物料码」判这张单要新建：CC 桌面版对没带码的库存行先按品名找、找不到才建档（建档时挂上面那个组）
         rule = (self.PUSH / "stock_acc_group.py").read_text(encoding="utf-8")
         self.assertIn('not str(item.get("code") or "").strip()', rule)
+        # 进货、销售两种库存行都会新建（12-01：以前只认进货那一种，销售「全部新建并出库」开始前不问组）
+        self.assertIn('item.get("item_mode") in STOCK_ITEM_MODES', rule)
 
 
 class Release1122Edges(unittest.TestCase):
