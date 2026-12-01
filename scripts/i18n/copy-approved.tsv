@@ -288,3 +288,5 @@ pearnly_core:Proxy Entry Task	zh	代录任务	2026-11-30	docs/work/2026-11-30-re
 pearnly_core:Proxy Entry Ledgers	zh	代录账本	2026-11-30	docs/work/2026-11-30-rename-handson-to-dailu.md（用户 11-30「要统一改成代录，实操不要再出现」；英文 msgid 同改为 proxy entry，主会话 11-30 定）
 pearnly_core:This proxy entry task has expired. Start a new one.	zh	此代录任务已失效，请新建一个。	2026-11-30	docs/work/2026-11-30-rename-handson-to-dailu.md（用户 11-30「要统一改成代录，实操不要再出现」；英文 msgid 同改为 proxy entry，主会话 11-30 定）
 pearnly_cowork:Proxy Entry Ledgers	zh	代录账本	2026-11-30	docs/work/2026-11-30-rename-handson-to-dailu.md（用户 11-30「要统一改成代录，实操不要再出现」；英文 msgid 同改为 proxy entry，主会话 11-30 定）
+pearnly_cowork:Purchase & sales entry	zh	采购销售录入	2026-12-01	docs/work/2026-12-01-line-card-menu.md（用户 12-01「就按推荐的改吧。不要送入，录入」：Cowork 菜单第 1 格由「发送单据至 ERP」改名，新词条替换旧词条）
+pearnly_cowork:Upload · Review · Record in ERP	zh	上传 · 复核 · 录入 ERP	2026-12-01	docs/work/2026-12-01-line-card-menu.md（同上，第 1 格说明由「上传 · 复核 · 选择目标」改）

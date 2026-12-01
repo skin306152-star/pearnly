@@ -1369,6 +1369,7 @@ Progress,进度
 PromptPay,PromptPay
 Provider Evidence,服务商调用证据
 Proxy Entry Ledgers,代录账本
+Purchase & sales entry,采购销售录入
 Purchase (expense),采购（费用）
 Purchase (goods),采购（货品）
 Purchase or sales?,请选择进项或销项
@@ -1657,9 +1658,7 @@ Seller tax ID missing,缺卖方税号
 Selling Price,售价
 Send,发表
 Send anyway,仍然推送
-Send documents to ERP,发送单据至 ERP
 Send the code from the Cowork page to bind,请发送 Cowork 页面上的绑定码
-Send to ERP,发送单据至 ERP
 Sending was cancelled because the account set was in use. Close Express and send again,账套正被占用，已终止推送，请关闭 Express 后重新推送
 Service,服务
 Service fees,服务费
@@ -2220,7 +2219,7 @@ Upload both files.,请上传两份文件。
 Upload files,上传文件
 Upload the POS export.,请上传 POS 导出。
 Upload the stock count sheet as an .xlsx file.,请上传 .xlsx 格式的盘点表。
-Upload · Review · Choose destination,上传 · 复核 · 选择目标
+Upload · Review · Record in ERP,上传 · 复核 · 录入 ERP
 Uploaded By,上传人
 Uploaded from the PC,已上传
 Uploading,上传中

@@ -794,7 +794,7 @@ Status cannot go backwards: {0} → {1},ไม่สามารถย้อน�
 Status must be active or inactive,สถานะต้องเป็น active หรือ inactive
 Stock,สต็อก
 Stock Card Report,รายงานรับ-จ่าย-คงเหลือ
-Stock Count,ตรวจนับสินค้า
+Stock Count,ตรวจนับสต็อก
 Stock In,รับเข้า
 Stock In / Out,สินค้าคงคลัง (รับเข้า/จ่ายออก)
 Stock Out,จ่ายออก
@@ -1461,7 +1461,7 @@ nav.sales,บันทึกการขาย
 nav.stockCard,รายงานรับ-จ่าย-คงเหลือ
 nav.stockIn,รับเข้า
 nav.stockOut,จ่ายออก
-nav.stocktake,ตรวจนับสินค้า
+nav.stocktake,ตรวจนับสต็อก
 nav.suppliers,ผู้จำหน่าย
 nav.team,จัดการทีมงาน
 nav.warehouses,คลังสินค้า

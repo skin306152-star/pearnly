@@ -33,7 +33,7 @@ CONFIG = "pearnly_cowork_line_menus"
 FUNCTIONS = ("intake", "stocktake", "work")
 # 每格的标题、说明（四语词条）：底部富菜单的格子图（`scripts/render-line-menu-tiles.py`）与聊天里的菜单卡（`chat_menu`）
 # 都只从这里取（用户 2026-12-01：副菜单和卡片菜单同步更新）；改了要重画格子图，`tests/test_line_menu_card.py` 拦走样。
-TEXT = {"intake": ("Send documents to ERP", "Upload · Review · Choose destination"),
+TEXT = {"intake": ("Purchase & sales entry", "Upload · Review · Record in ERP"),  # 用户 12-01：同 ERP「采购录入 / 销售录入」，录入不用送入
         "stocktake": ("Stock count", "Scan barcodes · Record quantities"),
         "work": ("Task Management", "Assign · Track · Discuss")}
 # 每格的主色与描边：格子图与菜单卡同一份；格子画法与 ERP 同一套（`scripts/line_menu_tiles.py`，用户 12-01），盘点与 ERP 同色
@@ -91,9 +91,9 @@ def payload(variant, language) -> dict:
             action = {"type": "uri", "label": _("Task Management", lang=language)[:20],
                       "uri": line_login.entry_url(WORK_ROUTE)}
         else:
-            # 按钮 label 最多 20 字：用短说法；点了在聊天里显示的仍是菜单图上的全称
-            label = _("Send documents to ERP", lang=language)
-            action = {"type": "postback", "data": flow.START, "displayText": label, "label": _("Send to ERP", lang=language)[:20]}
+            # 点了在聊天里显示这一格的标题（同格子图、卡片）；按钮 label 最多 20 字（读屏用，不显示）
+            label = _(TEXT[name][0], lang=language)
+            action = {"type": "postback", "data": flow.START, "displayText": label, "label": label[:20]}
         areas.append({"bounds": _cell(index), "action": action})
     return {"size": {"width": SIZE[0], "height": SIZE[1]}, "selected": False,
             "chatBarText": _("Cowork menu", lang=language)[:14], "areas": areas}

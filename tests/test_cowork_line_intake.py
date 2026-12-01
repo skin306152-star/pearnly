@@ -313,17 +313,21 @@ class LineHandlerTest(unittest.TestCase):
                 mock.patch.object(handlers.flow, "search", return_value=False), \
                 mock.patch.object(ask, "text", return_value=False):
             handlers._handle(self.event(message={"type": "text", "text": text}), "U1")
-        return self.replies[-1]
+        return self.replies[-1] if self.replies else None
 
     @staticmethod
     def rows(message):
-        return [(row["contents"][1]["contents"][0]["text"], row["action"])
+        return [(row["contents"][2]["contents"][0]["text"], row["action"])
                 for row in message["contents"]["body"]["contents"][2:] if "action" in row]
+
+    @staticmethod
+    def numbers(message):
+        return [row["contents"][1]["text"] for row in message["contents"]["body"]["contents"][2:] if "action" in row]
 
     def test_rows_carry_the_rich_menu_cell_wording_and_the_card_ends_with_the_menu_word_hint(self):
         self.menu_ready("work")
         *_head, row, hint = self.say("เมนู")["contents"]["body"]["contents"]
-        self.assertEqual([text["text"] for text in row["contents"][1]["contents"]], list(handlers.menu.TEXT["work"]))
+        self.assertEqual([text["text"] for text in row["contents"][2]["contents"]], list(handlers.menu.TEXT["work"]))
         self.assertEqual(hint["text"], "Type menu to bring up this menu any time")
 
     @staticmethod
@@ -350,12 +354,42 @@ class LineHandlerTest(unittest.TestCase):
 
     def test_unrecognised_words_reply_the_card(self):
         self.menu_ready("intake")
-        self.assertEqual(self.rows(self.say("hello")), [("Send documents to ERP", self.action("intake"))])
+        self.assertEqual(self.rows(self.say("hello")), [("Purchase & sales entry", self.action("intake"))])
 
     def test_accounts_without_any_item_keep_the_old_sentences(self):
         self.menu_ready("")
         self.assertEqual(self.say("เมนู"), {"type": "text", "text": "This account cannot send documents"})
         self.assertEqual(self.say("hello"), {"type": "text", "text": "Tap the menu to start"})
+
+    def test_numbers_are_the_rich_menu_cell_positions_and_missing_items_leave_gaps(self):
+        """用户 12-01「编号也加上」：编号 = 富菜单格子位置（发单据 1、盘点 2、任务 3），看不到的项不显示、编号不重排。"""
+        self.menu_ready("intake+stocktake+work")
+        self.assertEqual(self.numbers(self.say("เมนู")), ["1", "2", "3"])
+        self.menu_ready("work")
+        self.assertEqual(self.numbers(self.say("เมนู")), ["3"])
+
+    def test_typing_a_number_does_what_tapping_that_item_does(self):
+        self.menu_ready("intake+stocktake")
+        with mock.patch.object(handlers.flow, "start") as start:
+            self.say("1")
+        start.assert_called_once_with("U1", "tok")
+        message = self.say("2")                           # 盘点开网页：回只有这一行的卡，点了即开
+        self.assertEqual((self.rows(message), self.numbers(message)), ([("Stock count", self.action("stocktake"))], ["2"]))
+        message = self.say("3")                           # 这个账号没有任务：同认不出的话，回整张卡
+        self.assertEqual(self.numbers(message), ["1", "2"])
+
+    def test_numbers_answering_a_question_are_not_menu_numbers(self):
+        from pearnly_cowork.line import ask
+
+        self.menu_ready("intake+stocktake+work")
+        with mock.patch.object(handlers.line_binding, "user_of", return_value="a@x"), \
+                mock.patch.object(handlers.flow, "search", return_value=False), \
+                mock.patch.object(ask, "text", return_value=True) as answer, \
+                mock.patch.object(handlers.flow, "start") as start:
+            handlers._handle(self.event(message={"type": "text", "text": "1"}), "U1")
+        answer.assert_called_once()
+        start.assert_not_called()
+        self.assertEqual(self.replies, [])
 
     def test_stickers_keep_the_old_sentence(self):
         self.menu_ready("intake")

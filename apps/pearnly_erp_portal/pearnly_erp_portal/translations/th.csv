@@ -2661,7 +2661,7 @@ guide.business.stock_entries,เอกสารสต็อก
 guide.business.stock_in,รับเข้า
 guide.business.stock_out,จ่ายออก
 guide.business.stock_transfer,โอนย้ายระหว่างคลัง
-guide.business.stocktake,ตรวจนับสินค้า
+guide.business.stocktake,ตรวจนับสต็อก
 guide.business.supplier,ผู้จำหน่าย
 guide.business.work,จัดการงาน
 guide.consent.company.note_delete,ลบบันทึกหรือไม่
@@ -2842,7 +2842,7 @@ guide.step.stock_transfer.warehouse,คลังต้นทาง
 guide.step.stocktake.action,การดำเนินการ
 guide.step.stocktake.category,หมวดหมู่
 guide.step.stocktake.code,บาร์โค้ด / คิวอาร์โค้ด
-guide.step.stocktake.count,ตรวจนับสินค้า
+guide.step.stocktake.count,ตรวจนับสต็อก
 guide.step.stocktake.default_cost,ต้นทุนอ้างอิง
 guide.step.stocktake.mode,วิธี
 guide.step.stocktake.product_name,ชื่อสินค้า

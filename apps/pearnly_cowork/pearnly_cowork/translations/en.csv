@@ -1369,6 +1369,7 @@ Progress,Progress
 PromptPay,PromptPay
 Provider Evidence,Provider Evidence
 Proxy Entry Ledgers,Proxy Entry Ledgers
+Purchase & sales entry,Purchase & sales entry
 Purchase (expense),Purchase (expense)
 Purchase (goods),Purchase (goods)
 Purchase or sales?,Purchase or sales?
@@ -1657,9 +1658,7 @@ Seller tax ID missing,Seller tax ID missing
 Selling Price,Selling Price
 Send,Send
 Send anyway,Send anyway
-Send documents to ERP,Send documents to ERP
 Send the code from the Cowork page to bind,Send the code from the Cowork page to bind
-Send to ERP,Send to ERP
 Sending was cancelled because the account set was in use. Close Express and send again,Sending was cancelled because the account set was in use. Close Express and send again
 Service,Service
 Service fees,Service fees
@@ -2220,7 +2219,7 @@ Upload both files.,Upload both files.
 Upload files,Upload files
 Upload the POS export.,Upload the POS export.
 Upload the stock count sheet as an .xlsx file.,Upload the stock count sheet as an .xlsx file.
-Upload · Review · Choose destination,Upload · Review · Choose destination
+Upload · Review · Record in ERP,Upload · Review · Record in ERP
 Uploaded By,Uploaded By
 Uploaded from the PC,Uploaded from the PC
 Uploading,Uploading

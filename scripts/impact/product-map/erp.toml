@@ -578,7 +578,7 @@ where = "LINE 富菜单中上「销售」"
 parts = ["line"]
 tests = ["unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_tiles_follow_permissions_and_stocktake_opens_the_native_page"]
 group = "line.menu.sales"
-na = { Cowork = "Cowork 富菜单一个「ส่งเอกสารเข้า ERP」格，进去再选采购 / 销售" }
+na = { Cowork = "Cowork 富菜单一个「บันทึกการซื้อ-ขาย」格，进去再选采购 / 销售" }
 
 [[row]]
 id = "erp.line.menu.stocktake"

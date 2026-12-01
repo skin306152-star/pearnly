@@ -868,6 +868,16 @@ class LineItems(Base):
         self.say("x")
         self.assertNotIn("flex", [message.get("type") for message in self.replies[-1]])
 
+    def test_numbers_typed_while_an_item_question_waits_are_answers_not_menu_numbers(self):
+        """12-01 卡片编号：答题中打的数字（数量、编号等）是答案，不当卡片编号、不出卡。"""
+        self.add("LI-1", [self.row()], warehouse="WH-1")
+        self.begin("LI-1")
+        with patch.object(line_flow, "start") as start:
+            for number in ("1", "3", "4"):
+                self.say(number)
+                self.assertNotIn("flex", [message.get("type") for message in self.replies[-1]])
+        start.assert_not_called()
+
     def test_words_typed_while_a_precheck_question_waits_never_bring_the_menu_card(self):
         self.add("LI-1", [self.row(True, product="P1")], warehouse="WH-1")
         self.judge.docs["I:LI-1"] = [{**VAT, "subject": "s"}]
@@ -1145,19 +1155,23 @@ class MenuCard(Base):
         with patch("pearnly_core.line_binding.user_of", return_value=user):
             handlers.handle({"type": "message", "source": {"userId": "U1"}, "replyToken": "r",
                              "message": {"type": "text", "text": text}})
-        return self.replies[-1]
+        return self.replies[-1] if self.replies else None
 
     @staticmethod
     def rows(message):
         body = message["contents"]["body"]["contents"]
-        return [(row["contents"][1]["contents"][0]["text"], row["action"]) for row in body[2:] if "action" in row]
+        return [(row["contents"][2]["contents"][0]["text"], row["action"]) for row in body[2:] if "action" in row]
+
+    @staticmethod
+    def numbers(message):
+        return [row["contents"][1]["text"] for row in message["contents"]["body"]["contents"][2:] if "action" in row]
 
     def test_rows_carry_the_rich_menu_cell_wording_and_the_card_ends_with_the_menu_word_hint(self):
         """12-01：标题、说明小字与富菜单格子同一份声明（`line_menu.TEXT`），底部一句同 DMS 菜单卡。"""
         self.roles["buyer"] = {"integration.read", "purchase.write"}
         message, = self.say("เมนู")
         *_head, row, hint = message["contents"]["body"]["contents"]
-        self.assertEqual([text["text"] for text in row["contents"][1]["contents"]], list(self.line_menu.TEXT["purchase"]))
+        self.assertEqual([text["text"] for text in row["contents"][2]["contents"]], list(self.line_menu.TEXT["purchase"]))
         self.assertEqual(hint["text"], "Type menu to bring up this menu any time")
 
     def test_menu_words_reply_the_card_with_the_permitted_rich_menu_items(self):
@@ -1217,6 +1231,38 @@ class MenuCard(Base):
                              "message": {"type": "text", "text": "เมนา"}})
         search.assert_called_once_with("U1", "buyer", "เมนา", "r")
         self.assertEqual(self.replies, [])                # 搜索接走了，没有回菜单卡
+
+    def test_numbers_are_the_rich_menu_cell_positions_and_missing_items_leave_gaps(self):
+        """用户 12-01「编号也加上」：编号 = 富菜单格子位置（采购 1、销售 2、盘点 3、收款 4），看不到的项不显示、编号不重排。"""
+        self.roles["buyer"] = {"integration.read", "purchase.write", "sales.write", "count.write", "collection.write"}
+        self.assertEqual(self.numbers(self.say("เมนู")[0]), ["1", "2", "3", "4"])
+        self.roles["buyer"] = {"integration.read", "collection.write"}
+        self.assertEqual(self.numbers(self.say("เมนู")[0]), ["4"])
+        self.roles["buyer"] = {"integration.read", "sales.write", "collection.write"}
+        self.assertEqual(self.numbers(self.say("เมนู")[0]), ["2", "4"])
+
+    def test_typing_a_number_does_what_tapping_that_item_does(self):
+        self.roles["buyer"] = {"integration.read", "purchase.write", "sales.write", "count.write", "collection.write"}
+        with patch.object(line_flow, "start") as start:
+            self.say("1")
+            self.say(" 2 ")
+        self.assertEqual([call.args[2] for call in start.call_args_list], ["purchase", "sales"])
+        message, = self.say("3")                          # 盘点开网页：回只有这一行的卡，点了即开
+        self.assertEqual(self.rows(message), [("Stock count", self.action("stocktake"))])
+        self.assertEqual(self.numbers(message), ["3"])
+        from pearnly_erp_portal.integrations import line_collection
+
+        with patch.object(line_collection, "answer") as answer:
+            self.say("4")
+        self.assertEqual(answer.call_args.args[2], "a=col&s=start")
+
+    def test_a_number_without_that_item_is_answered_like_unrecognised_words(self):
+        self.roles["buyer"] = {"integration.read", "sales.write"}
+        with patch.object(line_flow, "start") as start:
+            for word in ("1", "4", "5", "0", "๑"):
+                message, = self.say(word)
+                self.assertEqual(self.numbers(message), ["2"], word)  # 回整张卡（只有销售）
+        start.assert_not_called()
 
     def test_follow_does_not_send_the_card(self):
         handlers.handle({"type": "follow", "source": {"userId": "U1"}, "replyToken": "r"})

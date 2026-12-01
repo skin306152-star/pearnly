@@ -1128,8 +1128,8 @@ Purchase or sales?	请选择进项或销项	กรุณาเลือกซื
 Reading the company list from the ERP. Tap the menu again in a moment.	正在从 ERP 读取公司列表，请稍后重新点击菜单。	กำลังอ่านรายชื่อบริษัทจาก ERP กรุณากดเมนูอีกครั้งในอีกสักครู่	ERPから会社一覧を読み込んでいます。少ししてからもう一度メニューを押してください。	
 Recognised {0} documents	已识别 {0} 张单据	อ่านเอกสารแล้ว {0} ใบ	{0} 件の書類を読み取りました	
 Scan barcodes · Record quantities	扫描条码 · 记录数量	สแกนบาร์โค้ด · บันทึกจำนวน	バーコード読取 · 数量記録	
-Send documents to ERP	发送单据至 ERP	ส่งเอกสารเข้า ERP	書類をERPへ送信	
-Send to ERP	发送单据至 ERP	ส่งเอกสารเข้า ERP	書類をERPへ送信	
+Purchase & sales entry	采购销售录入	บันทึกการซื้อ-ขาย	仕入・売上の入力	
+Upload · Review · Record in ERP	上传 · 复核 · 录入 ERP	อัปโหลด · ตรวจทาน · บันทึกเข้า ERP	アップロード · 確認 · ERP へ入力	
 Service or stock?	请选择服务或存货	กรุณาเลือกบริการหรือสินค้า	サービスですか、在庫品ですか？	
 Stock count	库存盘点	ตรวจนับสต็อก	棚卸	
 Tap Send documents to ERP in the menu first	请先点击菜单中的「发送单据至 ERP」	กรุณากด «ส่งเอกสารเข้า ERP» ในเมนูก่อน	先にメニューの「書類をERPへ送信」を押してください	
@@ -1137,7 +1137,6 @@ Tap the menu to start	请点击菜单开始	กรุณากดเมนูเ
 There is not enough recognition balance. Top up and send the document again.	识别余额不足，请充值后重新发送。	ยอดคงเหลือสำหรับอ่านเอกสารไม่เพียงพอ กรุณาเติมเงินแล้วส่งใหม่	読み取り残高が不足しています。チャージしてからもう一度送信してください。	
 This account cannot send documents	此账号无权发送单据	บัญชีนี้ไม่มีสิทธิ์ส่งเอกสาร	このアカウントは書類を送信できません	
 This option is no longer current	此选项已失效，请重新点击菜单	ตัวเลือกนี้หมดอายุแล้ว กรุณาเริ่มใหม่จากเมนู	この選択肢は無効です。メニューからやり直してください	
-Upload · Review · Choose destination	上传 · 复核 · 选择目标	อัปโหลด · ตรวจทาน · เลือกปลายทาง	アップロード · 確認 · 送信先選択	
 Buyer address	买方地址	ที่อยู่ผู้ซื้อ	買い手住所	
 Buyer branch	买方分支机构	สาขาผู้ซื้อ	買い手支店	
 Buyer tax ID	买方税号	เลขประจำตัวผู้เสียภาษีผู้ซื้อ	買い手税番号	
@@ -2479,13 +2478,13 @@ With Stock	走库存	บันทึกพร้อมสต็อก	在庫で�
 Withholding Tax	预扣税申报表	แบบ ภ.ง.ด.3 / ภ.ง.ด.53	源泉徴収税申告書	guide.business.wht
 Choose the tax month.	选择税务月份。	เลือกเดือนภาษี	課税月を選択してください。	guide.open.wht
 Tax Month	税务月份	เดือนภาษี	課税月	guide.step.wht.period
-Stock Count	盘点	ตรวจนับสินค้า	棚卸	guide.business.stocktake
+Stock Count	盘点	ตรวจนับสต็อก	棚卸	guide.business.stocktake
 Choose an action.	选择操作。	เลือกการดำเนินการ	操作を選択してください。	guide.open.stocktake
 Action	操作	การดำเนินการ	操作	guide.step.stocktake.action
 Sheet	表格文件	ไฟล์	シート	guide.step.stocktake.file
 Name	名称	ชื่อ	名前	guide.step.stocktake.title
-Stock count	库存盘点	ตรวจนับสินค้า	棚卸	guide.step.stocktake.count
-Stock counts	库存盘点	ตรวจนับสินค้า	棚卸	guide.step.stocktake.counts
+Stock count	库存盘点	ตรวจนับสต็อก	棚卸	guide.step.stocktake.count
+Stock counts	库存盘点	ตรวจนับสต็อก	棚卸	guide.step.stocktake.counts
 Quantity counted this time	本次实盘数量	จำนวนที่นับครั้งนี้	今回の実地数量	guide.step.stocktake.rows
 Method	方式	วิธี	方法	guide.step.stocktake.mode
 Close the stock count?	要结束盘点吗？	ปิดการตรวจนับหรือไม่	棚卸を終了しますか？	guide.consent.stocktake.close

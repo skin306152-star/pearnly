@@ -1369,6 +1369,7 @@ Progress,進捗
 PromptPay,PromptPay
 Provider Evidence,プロバイダー呼び出し証跡
 Proxy Entry Ledgers,代行入力先の帳簿
+Purchase & sales entry,仕入・売上の入力
 Purchase (expense),仕入（経費）
 Purchase (goods),仕入（商品）
 Purchase or sales?,仕入ですか、売上ですか？
@@ -1657,9 +1658,7 @@ Seller tax ID missing,販売者の納税者番号なし
 Selling Price,販売価格
 Send,送信
 Send anyway,このまま送信
-Send documents to ERP,書類をERPへ送信
 Send the code from the Cowork page to bind,Cowork 画面のコードを送信して連携してください
-Send to ERP,書類をERPへ送信
 Sending was cancelled because the account set was in use. Close Express and send again,会計データが使用中のため送信を中止しました。Express を閉じてから再送信してください
 Service,サービス
 Service fees,サービス料
@@ -2220,7 +2219,7 @@ Upload both files.,両方のファイルをアップロードしてください�
 Upload files,ファイルのアップロード
 Upload the POS export.,POS のエクスポートをアップロードしてください。
 Upload the stock count sheet as an .xlsx file.,棚卸表は .xlsx 形式でアップロードしてください。
-Upload · Review · Choose destination,アップロード · 確認 · 送信先選択
+Upload · Review · Record in ERP,アップロード · 確認 · ERP へ入力
 Uploaded By,アップロードしたユーザー
 Uploaded from the PC,アップロード済み
 Uploading,アップロード中

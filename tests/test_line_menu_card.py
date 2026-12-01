@@ -139,8 +139,9 @@ class RichMenuAndCardStayInStep(unittest.TestCase):
             self.assertFalse({"FUNCTIONS", "TEXT", "COLORS", "THEMES", "LABELS", "ITEMS"} & _assigned_names(path),
                              f"{product}: card declares its own cells")
             module = pathlib.Path(menu).stem
-            for needle in (f"{module}.wanted_variant(user)", f"{module}.payload(variant", f"{module}.FUNCTIONS",
+            for needle in (f"{module}.wanted_variant(user)", f"{module}.payload(", f"{module}.FUNCTIONS",
                            f"{module}.TEXT[name][0]", f"{module}.TEXT[name][1]", f"menu_card.theme(*{module}.COLORS[name])",
+                           f"{module}.FUNCTIONS.index(name) + 1", "num=number(name)",  # 编号 = 富菜单格子位置（用户 12-01）
                            "menu_card.card("):
                 self.assertIn(needle, source, f"{product}: {needle}")
 

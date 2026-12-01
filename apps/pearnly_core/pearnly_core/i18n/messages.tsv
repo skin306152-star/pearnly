@@ -5,7 +5,7 @@ Recognition Records	识别记录	บันทึกการอ่านเอ�
 Push Log	推送日志	บันทึกการส่งข้อมูล	プッシュログ
 Reconciliation	对账中心	ศูนย์กระทบยอด	照合センター
 Master Data	主数据	ข้อมูลหลัก	マスタデータ
-Stock Count	库存盘点	ตรวจนับสินค้า	棚卸
+Stock Count	库存盘点	ตรวจนับสต็อก	棚卸
 Collaboration Boards (WeKan)	协作看板（WeKan）	กระดานทำงานร่วม (WeKan)	コラボボード（WeKan）
 CC Desktop	CC 桌面版	CC เดสก์ท็อป	CC デスクトップ	
 Express Push Guide	Express 推送手册	คู่มือการส่งเข้า Express	Express プッシュガイド
@@ -407,7 +407,7 @@ Intake Workbench	录入工作台	ศูนย์บันทึกเอกส�
 Recognition Records	识别记录	บันทึกการอ่านเอกสาร	認識記録	nav.history
 Push Log	推送日志	บันทึกการส่งข้อมูล	プッシュログ	nav.pushLogs
 Reconciliation	对账中心	ศูนย์กระทบยอด	照合センター	nav.reconcile
-Stock Count	库存盘点	ตรวจนับสินค้า	棚卸	nav.stocktake
+Stock Count	库存盘点	ตรวจนับสต็อก	棚卸	nav.stocktake
 Master Data	主数据	ข้อมูลหลัก	マスタデータ	nav.masterData
 Customers	客户管理	จัดการลูกค้า	顧客管理	nav.clients
 Company	公司	ข้อมูลบริษัท	会社情報	nav.company

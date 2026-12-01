@@ -286,6 +286,14 @@ def _handle(event: dict) -> bool:
         return True  # 正在答出卡前的写前判定题：打的字是编号、名称或编码（菜单词、「ซื้อ / ขาย」不在这里认）
     if line_flow.search(user_id, bound, text, reply_token):
         return True  # 正停在选公司 / 供应商 / 客户 / 仓库：打的字是名称或编号
+    picked = line_chat_menu.chosen(bound, text)
+    if picked:
+        # 打卡片上的编号（= 富菜单格子位置，用户 12-01）：同点那一格。开网页的项回只有这一行的卡，点了即开
+        name, action = picked
+        if action["type"] == "postback":
+            return _postback(user_id, bound, action["data"], reply_token, event.get("webhookEventId") or "")
+        line_out.reply(reply_token, [line_chat_menu.card(bound, only=name)])
+        return True
     direction = line_flow.DIRECTION_WORDS.get(text.casefold())
     if direction:
         line_flow.start(user_id, bound, direction, reply_token)

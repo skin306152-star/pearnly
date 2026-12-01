@@ -198,6 +198,14 @@ def _handle(event: dict, user_id: str) -> bool:
     if not text:
         _reply(reply_token, _("Tap the menu to start"))  # 贴图、位置等：照旧一句（同 ERP 不对这些回卡）
         return True
+    picked = chat_menu.chosen(bound, text)
+    if picked:
+        # 打卡片上的编号（= 富菜单格子位置，用户 12-01）：同点那一格。开网页的项回只有这一行的卡，点了即开
+        name, action = picked
+        if action["type"] == "postback":
+            return _postback(user_id, bound, action["data"], reply_token)
+        line.reply(reply_token, [chat_menu.card(bound, only=name)])
+        return True
     # 上面谁都没认领（答题中的字都已被各自的处理器接走）：回菜单卡，同 DMS 无会话时认不出的话（12-01）
     _menu_card(bound, reply_token, _("Tap the menu to start"))
     return True

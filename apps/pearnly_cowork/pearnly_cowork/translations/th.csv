@@ -1369,6 +1369,7 @@ Progress,ความคืบหน้า
 PromptPay,พร้อมเพย์
 Provider Evidence,หลักฐานการเรียกใช้ผู้ให้บริการ
 Proxy Entry Ledgers,ระบบบัญชีที่บันทึกแทนได้
+Purchase & sales entry,บันทึกการซื้อ-ขาย
 Purchase (expense),ซื้อ (ค่าใช้จ่าย)
 Purchase (goods),ซื้อ (สินค้า)
 Purchase or sales?,กรุณาเลือกซื้อหรือขาย
@@ -1657,9 +1658,7 @@ Seller tax ID missing,ไม่มีเลขประจำตัวผู้�
 Selling Price,ราคาขาย
 Send,ส่ง
 Send anyway,ยืนยันการส่ง
-Send documents to ERP,ส่งเอกสารเข้า ERP
 Send the code from the Cowork page to bind,กรุณาส่งรหัสผูกบัญชีจากหน้า Cowork
-Send to ERP,ส่งเอกสารเข้า ERP
 Sending was cancelled because the account set was in use. Close Express and send again,ยกเลิกการส่งแล้วเนื่องจากชุดบัญชีกำลังถูกใช้งาน กรุณาปิด Express แล้วส่งใหม่
 Service,บริการ
 Service fees,ค่าบริการ
@@ -1752,7 +1751,7 @@ Stock,สินค้าคงคลัง
 Stock (goods from now on),สินค้าคงเหลือ (เอกสารสินค้าทั้งหมด)
 Stock (this kind from now on),สินค้าคงเหลือ (เอกสารประเภทนี้ทั้งหมด)
 Stock Account Group per Account Set,กลุ่มรหัสบัญชีสินค้าคงเหลือของแต่ละชุดบัญชี
-Stock Count,ตรวจนับสินค้า
+Stock Count,ตรวจนับสต็อก
 Stock changed; recount,สต็อกมีการเปลี่ยนแปลง ต้องตรวจนับใหม่
 Stock count,ตรวจนับสต็อก
 Stock count closed,ปิดการตรวจนับแล้ว
@@ -1760,7 +1759,7 @@ Stock count closed,ปิดการตรวจนับแล้ว
 Stock count photos are not yet supported. Remove the photos before saving.,ยังไม่รองรับรูปภาพการตรวจนับสินค้า กรุณานำรูปภาพออกก่อนบันทึก
 Stock count template,เทมเพลตตรวจนับ
 Stock count workbench,หน้าปฏิบัติงานตรวจนับ
-Stock counts,ตรวจนับสินค้า
+Stock counts,ตรวจนับสต็อก
 Stock item,สินค้าคงเหลือ
 Stock item not found in Express,ไม่พบสินค้าใน Express
 Stock or expense for this company's documents like this?,บริษัทนี้บันทึกเอกสารประเภทนี้เข้าสินค้าคงเหลือหรือเป็นค่าใช้จ่าย
@@ -2220,7 +2219,7 @@ Upload both files.,กรุณาอัปโหลดไฟล์ทั้ง�
 Upload files,อัปโหลดไฟล์
 Upload the POS export.,กรุณาอัปโหลดไฟล์ส่งออก POS
 Upload the stock count sheet as an .xlsx file.,กรุณาอัปโหลดใบตรวจนับสินค้าเป็นไฟล์ .xlsx
-Upload · Review · Choose destination,อัปโหลด · ตรวจทาน · เลือกปลายทาง
+Upload · Review · Record in ERP,อัปโหลด · ตรวจทาน · บันทึกเข้า ERP
 Uploaded By,ผู้อัปโหลด
 Uploaded from the PC,อัปโหลดแล้ว
 Uploading,กำลังอัปโหลด
@@ -3522,7 +3521,7 @@ guide.business.pending,รอดำเนินการ
 guide.business.pos,ยอดขายรายวันจาก POS
 guide.business.readback,อ่านข้อมูลกลับ
 guide.business.recon,ศูนย์กระทบยอด
-guide.business.stocktake,ตรวจนับสินค้า
+guide.business.stocktake,ตรวจนับสต็อก
 guide.business.vat,แบบ ภ.พ.30
 guide.business.wht,แบบ ภ.ง.ด.3 / ภ.ง.ด.53
 guide.business.work,จัดการงาน
@@ -3600,8 +3599,8 @@ guide.step.recon.sales_vat,รายงานภาษีขาย
 guide.step.recon.source,แหล่งที่มา
 guide.step.recon.statement,รายการเดินบัญชีธนาคาร
 guide.step.stocktake.action,การดำเนินการ
-guide.step.stocktake.count,ตรวจนับสินค้า
-guide.step.stocktake.counts,ตรวจนับสินค้า
+guide.step.stocktake.count,ตรวจนับสต็อก
+guide.step.stocktake.counts,ตรวจนับสต็อก
 guide.step.stocktake.file,ไฟล์
 guide.step.stocktake.mode,วิธี
 guide.step.stocktake.rows,จำนวนที่นับครั้งนี้

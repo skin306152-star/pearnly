@@ -957,7 +957,7 @@ channel = "line"
 ends = ["mobile"]
 kind = "line-menu"
 anchor = "line:cowork:menu:intake"
-where = "LINE 富菜单「ส่งเอกสารเข้า ERP」"
+where = "LINE 富菜单「บันทึกการซื้อ-ขาย」（原「ส่งเอกสารเข้า ERP」，12-01 改名）"
 parts = ["line"]
 tests = ["unit:tests/test_cowork_line_intake.py::test_menu_tap_starts_flow", "unit:tests/test_cowork_line_intake.py::test_menu_tap_needs_binding"]
 group = "line.menu.purchase"
@@ -1113,7 +1113,7 @@ channel = "line"
 ends = ["mobile"]
 kind = "line-postback"
 anchor = "line:cowork:postback:cowork_erp_start"
-where = "LINE 富菜单「ส่งเอกสารเข้า ERP」的按钮（action=cowork_erp_start，新旧菜单同一个）"
+where = "LINE 富菜单「บันทึกการซื้อ-ขาย」（原「ส่งเอกสารเข้า ERP」，12-01 改名）的按钮（action=cowork_erp_start，新旧菜单同一个）"
 parts = ["line"]
 tests = ["unit:tests/test_cowork_line_intake.py::test_menu_tap_starts_flow", "unit:tests/test_cowork_line_intake.py::test_postback_data_parsing"]
 
