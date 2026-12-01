@@ -6,7 +6,8 @@
 · 带前缀（ต. / ตำบล / แขวง、อ. / อำเภอ / เขต、จ. / จังหวัด）的按级对；没带前缀的每一段只要对上路径里任一级即可；
 · 先按名字完全一致找，一个都没有时才放宽到「同级只差一个字」（`geo_matching.near` 的口径）；
 · 5 位数字当邮编，只用来在多个候选里缩小范围；
-· 返回所有对得上的镇（府 → 县 → 镇 的完整路径），唯一就定、多个让人选、零个重问，由调用方决定。
+· 返回所有对得上的镇（府 → 县 → 镇 的完整路径）；放宽才对上的带 ``near=True``。名字完全一致且唯一才可直接定，
+  放宽得到的哪怕只有一个也要让人点按钮确认（主会话 12-01），多个让人选、零个重问，由调用方决定。
 """
 
 from __future__ import annotations
@@ -79,7 +80,9 @@ def match_answer(text: str, provinces: Sequence, children: Callable[[str, str], 
                     if not all(any(_same(label, token, near) for label in path) for token in loose):
                         continue
                     found.append({"province_id": str(p_id), "province_name": p_name, "district_id": str(d_id),
-                                  "district_name": d_name, "subdistrict_id": str(s_id), "subdistrict_name": s_name})
+                                  "district_name": d_name, "subdistrict_id": str(s_id), "subdistrict_name": s_name,
+                                  # 靠「只差一个字」放宽才对上的：调用方不得自动定，要让人点一下确认
+                                  "near": near})
         if found:
             return _narrow_by_zip(found, parts["zipcode"], children)
     return []

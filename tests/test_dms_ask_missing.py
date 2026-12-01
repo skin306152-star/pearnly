@@ -165,6 +165,20 @@ class Flow(Isolated):
         self.assertEqual(reply["text"], "TXT_PICK_ZIPCODE")       # that subdistrict has two postcodes
         self.assertEqual([i["action"]["label"] for i in reply["quickReply"]["items"]], ["33000", "33001"])
 
+    def test_a_one_letter_typo_is_never_settled_without_a_tap(self):
+        d = {**self.COMPLETE, "province_id": "", "district_id": "", "subdistrict_id": "", "zipcode_id": ""}
+        payload, _ = self.ask.begin({"draft": d, "nonce": "n0"}, "u")
+        reply = self.ask.answer({"user_id": "u"}, "L", self.session(payload), "ต.โนนเพ็ด อ.พยุห์")
+        self.assertEqual(reply["text"], "TXT_PICK_SUBDISTRICT")
+        self.assertEqual([i["action"]["label"] for i in reply["quickReply"]["items"]], ["ต.โนนเพ็ก อ.พยุห์"])
+        self.assertEqual(self.store.written[-1][1]["draft"]["subdistrict_id"], "")   # not settled by the typo
+        item = reply["quickReply"]["items"][0]
+        data = {k: v[0] for k, v in parse_qs(item["action"]["data"]).items()}
+        reply = self.ask.answer({"user_id": "u"}, "L", self.session(self.store.written[-1][1]), data["v"],
+                                field=data["f"], nonce=data["nonce"])
+        self.assertEqual(self.store.written[-1][1]["draft"]["subdistrict_id"], "2267")
+        self.assertEqual(reply["type"], "flex")
+
     def test_order_and_every_field_kind(self):
         blank = {**self.COMPLETE, "prefix_id": "", "house_no": "", "birthday_be": ""}
         payload, question = self.ask.begin({"draft": blank, "nonce": "n0"}, "u")

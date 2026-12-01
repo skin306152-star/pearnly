@@ -194,11 +194,11 @@ def _apply(field: str, value: str, d: Dict[str, Any], ask: Dict[str, Any], direc
             paths = [picked["path"]]
         else:
             paths = address_text.match_answer(value, directory.list_geo("provinces"), directory.list_geo)
-        if len(paths) == 1:
+        if len(paths) == 1 and (picked is not None or not paths[0].get("near")):
             for key in (*_GEO, "zipcode_id"):
                 d[key] = paths[0].get(key, "") if key != "zipcode_id" else ""
             return True, None
-        if 1 < len(paths) <= MAX_CHOICES:
+        if 1 <= len(paths) <= MAX_CHOICES:  # 多个候选，或只差一个字才对上的那一个：都让销售点按钮确认
             return False, {"field": field, "choices": [
                 {"id": p["subdistrict_id"], "label": address_text.button_label(p), "path": p} for p in paths]}
         return False, None
