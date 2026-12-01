@@ -29,7 +29,7 @@
 - 改前：销售「新建并出库」建的库存品（回执 `line_modes` 里 `mode=stock_sale, created=true`）不计 → 零库存主档的账套第一次靠销售建了库存品后，
   服务端仍以为 0 件，零主档那一档（`resolve_stock_acc_group`）一直用到下一次心跳刷新总数才翻成「已有库存品」那一档。
 - 改后：两种库存行的新建都计，零主档判断在这张写成功时当场翻，与进货一致。
-- 单测：`tests/test_cowork_*`（见提交）。
+- 单测：`tests/test_cowork_created_stock_count.py`（改前销售新建不计、改后计）；旧仓对照脚本 `scripts/cowork-ack-effects-source-parity.py` 登记这处有意变化。
 
 ## 验证
 

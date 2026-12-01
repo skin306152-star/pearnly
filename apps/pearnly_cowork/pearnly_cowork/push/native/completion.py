@@ -14,8 +14,10 @@ NOTIFICATION = 'Cowork Push Notification'
 
 
 def created_stock_count(branch, modes):
+    """这张写成功时新建了几件库存品（进货 ``stock_item``、销售「新建并出库」``stock_sale`` 都算，12-01）：加到连接上的库存品总数，
+    零库存主档的账套靠这张建了第一件后当场翻成「已有库存品」那一档，不等下一次心跳。"""
     return sum(1 for mode in (modes or []) if isinstance(mode, dict)
-               and mode.get('mode') == common.ITEM_MODE_STOCK and mode.get('created')) if branch == 'legacy' else 0
+               and mode.get('mode') in common.STOCK_ITEM_MODES and mode.get('created')) if branch == 'legacy' else 0
 
 
 def success(row, timestamp):
