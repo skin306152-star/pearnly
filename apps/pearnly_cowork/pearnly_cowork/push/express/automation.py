@@ -28,6 +28,7 @@ from pearnly_core.tax_documents.rules import from_title
 from pearnly_core.tax_documents.rules import normalize as normalize_document_type
 
 from pearnly_core.express_rules.push import choices as choice_rules
+from pearnly_core.express_rules.push.common import STOCK_ITEM_MODES
 from pearnly_cowork.push.express import company_choices
 from pearnly_cowork.push.express.pushed import fit_ref_no
 from pearnly_core.express_rules.targets import account_match
@@ -123,7 +124,7 @@ PURCHASE_ACCOUNT_TIERS = {"task_default": A, "remembered": A, "chosen": A, "comp
 SALES_ACCOUNT_TIERS = {"config_default": B, "task_default": A, "remembered": A, "chosen": A, "company_rule": A,
                        "category_map": B}
 HISTORY_VERSION = 2
-STOCK_MODES = ("stock_item", "stock_sale")
+STOCK_MODES = STOCK_ITEM_MODES  # 进、出两种库存行，单一来源在共用层
 _THAI_MONTHS = (("มกราคม", "ม.ค."), ("กุมภาพันธ์", "ก.พ."), ("มีนาคม", "มี.ค."), ("เมษายน", "เม.ย."),
                 ("พฤษภาคม", "พ.ค."), ("มิถุนายน", "มิ.ย."), ("กรกฎาคม", "ก.ค."), ("สิงหาคม", "ส.ค."),
                 ("กันยายน", "ก.ย."), ("ตุลาคม", "ต.ค."), ("พฤศจิกายน", "พ.ย."), ("ธันวาคม", "ธ.ค."))

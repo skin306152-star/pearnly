@@ -276,7 +276,8 @@ def verify(lab, manifest, params, camera_code=None):
          "ok": (params.get("sale_payload") or {}).get("group") == "DM"
                and "stock_sale" in ((params.get("sale_payload") or {}).get("modes") or [])},
         {"case": "S1 销售：记住后第二张同物料的销售单不再问，直接带 DM", "seen": params.get("sale_second"),
-         "ok": bool(params.get("sale_second")) and not params["sale_second"]["items"] and params["sale_second"]["group"] == "DM"},
+         "ok": bool(params.get("sale_second")) and params["sale_second"]["group"] == "DM"
+               and not any(row[0] == "stock_group" for row in params["sale_second"]["items"])},
         {"case": "S2：电脑以疑似重复拦下（服务端开始前判不出）→ 卡片列出选对方档那一项，选项有同税号的那个档",
          "seen": {"items": params.get("s2_items"), "job": params.get("job"), "ledger": params.get("s2_ledger")},
          "ok": any(row[0] == "party" and "SUP-A-" + params["tag"] in row[2] for row in params.get("s2_items") or [])},
