@@ -1,22 +1,22 @@
 {
  "tiles": {
   "intake": {
-   "en": "e5c5a06b314a3934",
-   "ja": "8d921c08d8a82cd8",
-   "th": "585dbd31835fba69",
-   "zh": "4b7c73ecdf754896"
+   "en": "2459ddaf72e78a2d",
+   "ja": "9b8db310554fbbad",
+   "th": "e0f16c1d85e4cd9b",
+   "zh": "46bb9cd8be8d218c"
   },
   "stocktake": {
-   "en": "41644719a8ad3123",
-   "ja": "c17d5635d4fa1fdb",
-   "th": "f0b8aac5d9fb30b6",
-   "zh": "f0fdc79eeada6c06"
+   "en": "03ef355274c1f836",
+   "ja": "4cc96ec1901ecbdc",
+   "th": "8715e021939bc3fa",
+   "zh": "d4486d1c2ea34765"
   },
   "work": {
-   "en": "aec6b85f2b2ec534",
-   "ja": "a342a6a5a58c7e88",
-   "th": "cf7dc8efe8373653",
-   "zh": "61c622b63be9feeb"
+   "en": "8cf587d9a36cf2ac",
+   "ja": "509185a01cfca88c",
+   "th": "87da3b0b5803468a",
+   "zh": "04e7f84ed3535aed"
   }
  },
  "wording": {
@@ -48,7 +48,7 @@
     "バーコード読取 · 数量記録"
    ],
    "th": [
-    "ตรวจนับสินค้า",
+    "ตรวจนับสต็อก",
     "สแกนบาร์โค้ด · บันทึกจำนวน"
    ],
    "zh": [
