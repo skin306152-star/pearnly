@@ -85,7 +85,7 @@
 				if (!values) return;
 				d.pearnly_busy = true;
 				try { if (!(await save(values, true))) return; }
-				catch (error) { if (!error?._server_messages && !error?.responseJSON) console.error(error); return; }
+				catch (error) { window.pearnlyCaught(error, "stocktake-save"); return; }  // 服务端的错框架已提示，停在弹窗
 				finally { d.pearnly_busy = false; }
 			}
 			d.hide(); on_done?.();
