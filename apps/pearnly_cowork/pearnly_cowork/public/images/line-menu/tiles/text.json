@@ -1,0 +1,78 @@
+{
+ "tiles": {
+  "intake": {
+   "en": "e5c5a06b314a3934",
+   "ja": "8d921c08d8a82cd8",
+   "th": "585dbd31835fba69",
+   "zh": "4b7c73ecdf754896"
+  },
+  "stocktake": {
+   "en": "41644719a8ad3123",
+   "ja": "c17d5635d4fa1fdb",
+   "th": "f0b8aac5d9fb30b6",
+   "zh": "f0fdc79eeada6c06"
+  },
+  "work": {
+   "en": "aec6b85f2b2ec534",
+   "ja": "a342a6a5a58c7e88",
+   "th": "cf7dc8efe8373653",
+   "zh": "61c622b63be9feeb"
+  }
+ },
+ "wording": {
+  "intake": {
+   "en": [
+    "Send documents to ERP",
+    "Upload · Review · Choose destination"
+   ],
+   "ja": [
+    "書類をERPへ送信",
+    "アップロード · 確認 · 送信先選択"
+   ],
+   "th": [
+    "ส่งเอกสารเข้า ERP",
+    "อัปโหลด · ตรวจทาน · เลือกปลายทาง"
+   ],
+   "zh": [
+    "发送单据至 ERP",
+    "上传 · 复核 · 选择目标"
+   ]
+  },
+  "stocktake": {
+   "en": [
+    "Stock count",
+    "Scan barcodes · Record quantities"
+   ],
+   "ja": [
+    "棚卸",
+    "バーコード読取 · 数量記録"
+   ],
+   "th": [
+    "ตรวจนับสินค้า",
+    "สแกนบาร์โค้ด · บันทึกจำนวน"
+   ],
+   "zh": [
+    "库存盘点",
+    "扫描条码 · 记录数量"
+   ]
+  },
+  "work": {
+   "en": [
+    "Task Management",
+    "Assign · Track · Discuss"
+   ],
+   "ja": [
+    "タスク管理",
+    "割り当て · 追跡 · 相談"
+   ],
+   "th": [
+    "จัดการงาน",
+    "มอบหมาย · ติดตาม · พูดคุย"
+   ],
+   "zh": [
+    "任务管理",
+    "分派 · 跟进 · 讨论"
+   ]
+  }
+ }
+}

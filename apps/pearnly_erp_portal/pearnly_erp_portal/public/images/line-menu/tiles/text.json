@@ -1,0 +1,102 @@
+{
+ "tiles": {
+  "collection": {
+   "en": "3a2c18a51b1f5aa3",
+   "ja": "840295a83988d016",
+   "th": "badc59f5738fb937",
+   "zh": "6b264e81b2652f9a"
+  },
+  "purchase": {
+   "en": "7d3e4dea794629e0",
+   "ja": "b8eab5eacd5063de",
+   "th": "3fa7ae66ea4a9e41",
+   "zh": "9dc9aa3901a8e8a3"
+  },
+  "sales": {
+   "en": "54aafae20b4ea81d",
+   "ja": "778668c6517395df",
+   "th": "faaa9600ce95beba",
+   "zh": "0efedcf85ff87c6f"
+  },
+  "stocktake": {
+   "en": "12b1688ae177acc8",
+   "ja": "3f4079d479e4468f",
+   "th": "ad613085080015a4",
+   "zh": "5472870ad59eb583"
+  }
+ },
+ "wording": {
+  "collection": {
+   "en": [
+    "Record collections",
+    "Record customer payments"
+   ],
+   "ja": [
+    "入金入力",
+    "顧客の入金を記録"
+   ],
+   "th": [
+    "บันทึกรับชำระ",
+    "บันทึกเงินที่รับจากลูกค้า"
+   ],
+   "zh": [
+    "收款录入",
+    "记录客户付款"
+   ]
+  },
+  "purchase": {
+   "en": [
+    "Record purchases",
+    "Receive documents and add stock"
+   ],
+   "ja": [
+    "仕入入力",
+    "伝票を登録して入庫"
+   ],
+   "th": [
+    "บันทึกการซื้อ",
+    "รับเอกสารและรับสินค้าเข้าสต็อก"
+   ],
+   "zh": [
+    "采购录入",
+    "收单并入库"
+   ]
+  },
+  "sales": {
+   "en": [
+    "Record sales",
+    "Issue documents and deduct stock"
+   ],
+   "ja": [
+    "売上入力",
+    "伝票を登録して出庫"
+   ],
+   "th": [
+    "บันทึกการขาย",
+    "ออกเอกสารและตัดสินค้าออกจากสต็อก"
+   ],
+   "zh": [
+    "销售录入",
+    "开单并出库"
+   ]
+  },
+  "stocktake": {
+   "en": [
+    "Stock count",
+    "Count stock on the web"
+   ],
+   "ja": [
+    "棚卸",
+    "Webで在庫を数える"
+   ],
+   "th": [
+    "ตรวจนับสต็อก",
+    "ตรวจนับสินค้าผ่านหน้าเว็บ"
+   ],
+   "zh": [
+    "盘点",
+    "在网页端清点库存"
+   ]
+  }
+ }
+}
