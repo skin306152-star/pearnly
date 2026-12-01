@@ -108,6 +108,7 @@ apps/pearnly_cowork/pearnly_cowork/ocr/validation/accounting.py	*	数据：识�
 apps/pearnly_cowork/pearnly_cowork/ocr/schema/invoice.py	*	数据：给识别模型的字段说明（含泰文票面关键词），按原字面比对或写入外部系统，不进界面
 apps/pearnly_cowork/pearnly_cowork/ocr/enterprise/local/gl_parser.py	*	数据：总账解析：借/贷/余额表头别名与期初余额关键词，按原字面比对或写入外部系统，不进界面
 apps/pearnly_dms/pearnly_dms/line/commands.py	*	数据：DMS LINE 全局命令词（重新开始/菜单/问候）的匹配词，按原字面比对或写入外部系统，不进界面
+apps/pearnly_core/pearnly_core/line_ui/menu_card.py	*	数据：ERP / Cowork LINE 唤起菜单卡的手打词（菜单 / 菜單 / 選單 / メニュー），按原字面比对，不进界面
 apps/pearnly_cowork/pearnly_cowork/reconciliation/bank_statement.py	*	数据：银行流水期初余额行关键词，按原字面比对或写入外部系统，不进界面
 apps/pearnly_core/pearnly_core/mrerp/push/autocreate.py	*	数据：MR.ERP 自建费用物料的类型短标签与默认物料名，按原字面比对或写入外部系统，不进界面
 apps/pearnly_dms/pearnly_dms/intake/customer_diff.py	*	数据：泰文数字转阿拉伯数字的映射，按原字面比对或写入外部系统，不进界面
