@@ -166,47 +166,5 @@
 		}
 	}
 
-	// 冻结表头（12-01 用户：往下滚表头停在顶部，左右滑和现在一样）。表格外层为横滑是 `overflow-x: auto`，浏览器把它当成纵向 sticky 的
-	// 参照，`position: sticky; top` 停不住（实测下滚 700px 表头跑到 −504px）：表头留在横滑容器里（左右滑照旧、冻结列头照旧 sticky left），
-	// 页面上下滚时按滚动量把表头整行往下平移、停在 `top_of()` 给的那条线下（页头下沿 / 弹窗顶），到表格最后一行为止。
-	// 滚动监听 passive + requestAnimationFrame 合帧，滚动时只读 scrollTop、只写 transform；几何量一次缓存，`measure()` 重量（重画、转屏、页头变高）。
-	// head：表头那一行的容器；scroller：上下滚动的那个元素；last()：表格最后一行；top_of()：停的那条线（视口坐标）；返回 {measure, detach}
-	function pin_header({head, scroller, last, top_of}) {
-		let geo = null, frame = 0;
-		const place = () => {
-			frame = 0;
-			if (!head.isConnected) { detach(); return; }
-			if (!geo) return;
-			const shift = Math.min(Math.max(0, scroller.scrollTop - geo.start), geo.room);
-			head.style.transform = shift ? `translateY(${shift}px)` : "";
-			head.classList.toggle("pearnly-head-pinned", shift > 0);
-		};
-		const on_scroll = () => { if (!frame) frame = requestAnimationFrame(place); };
-		const measure = () => {
-			if (!head.isConnected) { detach(); return; }  // 宿主被拆掉了（没再建表）：自己解绑，不留监听
-			head.style.transform = "";
-			head.classList.remove("pearnly-head-pinned");
-			if (!head.offsetParent) { geo = null; return; }
-			const top = head.getBoundingClientRect().top, end = last()?.getBoundingClientRect().bottom ?? top;
-			// 滚到 scrollTop = start 时表头上沿碰到停线；最多平移到表头底边贴住最后一行底边
-			geo = {start: scroller.scrollTop + top - top_of(), room: Math.max(0, end - top - head.getBoundingClientRect().height)};
-			place();
-		};
-		function detach() {
-			scroller.removeEventListener("scroll", on_scroll);
-			window.removeEventListener("resize", measure);
-			window.removeEventListener("orientationchange", measure);
-			if (frame) cancelAnimationFrame(frame);
-			geo = null;
-			head.style.transform = "";
-			head.classList.remove("pearnly-head-pinned");
-		}
-		scroller.addEventListener("scroll", on_scroll, {passive: true});
-		window.addEventListener("resize", measure);
-		window.addEventListener("orientationchange", measure);
-		measure();
-		return {measure, detach};
-	}
-
-	p.table_columns = {pin_header, key, load, save, visible, open, stick, background, room, kind, text_width, mobile};
+	p.table_columns = {key, load, save, visible, open, stick, background, room, kind, text_width, mobile};
 })();

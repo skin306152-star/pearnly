@@ -75,7 +75,6 @@
 	// 第几次换路由（列表条件只在进到页面时取回一次，见 ProductList 构造里 `entering`）
 	let navigation = 0;
 	frappe.router?.on?.("change", () => { navigation += 1; });
-	let pin_seq = 0;  // 冻结表头：弹窗关闭事件按列表编号命名
 	class ProductList extends frappe.views.BaseList {
 		constructor(options) {
 			super(options);
@@ -458,31 +457,6 @@
 				// 行的平时底色取结果区的（画表时手指 / 鼠标正停在某行上，那行此刻是悬停灰，不能记成它的底色）；表头取表头自己的
 				base: el => p.table_columns.background(el.closest(".list-row-head") ? el : this.$result[0])});
 		}
-		// 冻结表头（`table_columns.pin_header`）：
-		// · 整页列表：手机上勾了「表头」才冻，跟着 `.main-section` 上下滚，表头停在页头下沿；
-		// · 弹窗里的列表：手机上默认就冻（不出选项、不加入口，12-01 主会话定）。弹窗里的列表结果区限高（60vh，见 resize_list）、自己上下滚，
-		//   表头停在结果区顶上（原生让表头钉顶的那条规则只管页面里的列表，弹窗里不生效）；弹窗关了就解绑。
-		// 不冻时、电脑宽度、表单里嵌的列表：不挂任何监听与样式
-		apply_pinned_header(phone) {
-			const head = this.$result?.children(".list-row-container")[0];
-			const modal = this.container ? this.$frappe_list?.closest(".modal")[0] : null;
-			const want = phone && head && this.data?.length && (this.container ? Boolean(modal) : Boolean(this.column_settings().header));
-			if (this.pinned && (!want || this.pinned.head !== head)) { this.pinned.detach(); this.pinned = null; }
-			if (!want) return;
-			if (!this.pinned) {
-				const box = this.$result.parent(".result-container")[0];
-				const scroller = modal ? box : (this.page.main.closest(".main-section")[0] || document.querySelector(".main-section"));
-				if (!scroller) return;
-				const bar = () => this.page.wrapper.find(".page-head")[0];
-				this.pinned = {head, ...p.table_columns.pin_header({head, scroller,
-					last: () => this.$result.children(".list-row-container").last()[0],
-					top_of: () => modal ? box.getBoundingClientRect().top + box.clientTop
-						: (bar()?.getBoundingClientRect().bottom ?? scroller.getBoundingClientRect().top)})};
-				// 每张列表自己的事件名：同一弹窗里可能有几张表，不能互相摘掉
-				const event = `hidden.bs.modal.pearnlyPin${this.pin_id ||= ++pin_seq}`;
-				if (modal) $(modal).off(event).one(event, () => { this.pinned?.detach(); this.pinned = null; });
-			} else this.pinned.measure();
-		}
 		get_no_result_message() {
 			// Keep upstream SVG/layout; expose only a caller-provided working action.
 			return frappe.views.ListView.prototype.get_no_result_message.call({
@@ -535,7 +509,6 @@
 				this.$result.children(".list-row-container").css({width: "100%", minWidth});
 			}
 			this.apply_frozen();
-			this.apply_pinned_header(phone);
 			if (this.container) {
 				// Embedded home ledger shares native rendering/paging, but is not the
 				// full-page list whose height Frappe derives from the viewport top.
@@ -579,19 +552,31 @@
 		// 原生把结果区定成「从它顶上到分页之上」的整块高度（base_list.js `set_result_height`），行多时结果区自己上下滚、表头在里面钉顶。
 		// 手机上结果区随各行长、跟页面一起上下滚，不再自带纵向滚动（12-01 用户截图：表在页面里再滚一层，表头压住滑到底下的第一行、
 		// 右边多一条内层滚动条；行少时横向滚动条也离表格很远，11-30）。横滑照旧在结果区里（手指在任何一行上左右滑）。电脑、弹窗里的列表照旧。
+		// 例外：勾了「冻结表头」（「选择列」里「冻结表头与列」组第一项，12-01 用户）——照原生，结果区就是这块整高、上下左右都在里面滚，
+		// 表头用原生的 sticky 钉在结果区顶上、冻结列 sticky 贴左，两个方向都由浏览器自己合成，不挂任何滚动监听（12-01 三星真机：
+		// 用脚本跟着页面滚动挪表头，快甩时跟不上）；滚动条不显示（`pearnly-own-scroll`，product.css）。
 		set_result_height() {
 			frappe.views.BaseList.prototype.set_result_height.call(this);
 			if (this.container || !frappe.is_mobile?.() || !this.$result?.length) return;
 			const box = this.$result.parent(".result-container")[0];
 			if (!box) return;
+			const own = Boolean(this.column_settings().header);
+			box.classList.toggle("pearnly-own-scroll", own);
+			if (own) {
+				// 高度交给 CSS：一屏（`dvh`，地址栏伸缩、转屏、安卓键盘弹出时浏览器自己跟着变）减去结果区上方那一段与下方分页栏，
+				// 分页、「加载更多」总在屏内；上方那一段只在画表时量一次（页面此刻没滚，就是它离视口顶的距离），不挂任何监听
+				const above = Math.max(0, Math.round(box.getBoundingClientRect().top + (this.page.main.closest(".main-section")[0]?.scrollTop || 0)));
+				const below = Math.ceil(this.$paging_area?.[0]?.getBoundingClientRect().height || 0) + 8;
+				box.style.height = `calc(100dvh - ${above + below}px)`;
+				box.style.maxHeight = "";
+				return;
+			}
 			box.style.height = "auto";
 			box.style.maxHeight = "";
 			this.$result[0].style.height = "auto";
 		}
 		destroy() {
 			this.destroyed = true;
-			this.pinned?.detach();
-			this.pinned = null;
 			++this.sequence;
 			$(window).off("resize", this.layout_handler);
 			this.page.wrapper.off("show", this.layout_handler);

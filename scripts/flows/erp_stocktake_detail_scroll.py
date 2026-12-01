@@ -76,7 +76,7 @@ frappe.set_user("stock@erp.regression")
 companies.set_active_company({company!r})
 doc = count.create_count(title="scroll " + tag, warehouse={warehouse!r})
 frappe.db.commit()
-for product, qty in zip(picks, [3, 0] + [1] * 22):  # 24 行：页面滚得动，冻结表头才验得了（12-01）
+for product, qty in zip(picks, [3, 0] + [1] * 22):  # 24 行：表格自己滚得动，表头停在表格顶上才验得了（12-01）
     item = count.ensure_item(count=doc["name"], product=product)
     count.add_entry(count=doc["name"], item=item["name"], qty=qty, request_id="scroll-" + item["name"])
     frappe.db.commit()
@@ -110,22 +110,15 @@ def steps(params, camera_code=None):
         {"name": "恢复默认", "js": LIB + "await wait_table(); const d=await open_dialog(); if(!d) return {error:'no menu item'}; const all=units(d,'shown');"
          "for(const n of all) tick(d,'shown',n,true); for(const n of all.slice(1)) tick(d,'frozen',n,false); tick(d,'frozen',all[0],true);"
          "await save(d); return state();"},
-        # 冻结表头（12-01 用户：全局覆盖，所有表格）：「冻结表头与列」组第一项「表头」→ 页面下滚 DataTable 表头停在页头下沿、
-        # 表头区域里取不到下方行的字；再取消，表头随页面滚走
+        # 冻结表头（12-01）：这张表手机上本来就封顶高度、自己上下滚，DataTable 的表头在表格顶上不动——「选择列」里不出「表头」这一项
+        # （组标题照旧「冻结」）；表格里下滚，表头原地不动、表头区域里取不到下方行的字
         {"name": "冻结表头", "shot": True, "file": "4-header", "js": LIB + "await wait_table(); await to_start(); const d=await open_dialog(); if(!d) return {error:'no menu item'};"
-         "const title=(d.querySelector('[data-fieldname=\"frozen\"] .control-label, [data-fieldname=\"frozen\"] label')?.innerText||'').trim();"
-         "const has=!!check(d,'frozen','__pearnly_header__'); tick(d,'frozen','__pearnly_header__',true); await save(d);"
-         # 手机上表格封顶高度时页面滚不动、表格自己滚（表头本来就在表格顶上）：页面滚得动验页面滚，滚不动验表格自己滚
-         "const se=document.querySelector('.main-section'); se.scrollTop=500; await new Promise(r=>setTimeout(r,500)); const page_scrolls=se.scrollTop>0;"
-         "const h0=Math.round(host().querySelector('.dt-header').getBoundingClientRect().top);"
-         "if(!page_scrolls){const b=body(); b.scrollTop=300; await new Promise(r=>setTimeout(r,500));}"
-         "const bar=page_scrolls?Math.round((frappe.container?.page?.querySelector('.page-head')||document.querySelector('.page-head')).getBoundingClientRect().bottom):h0;"
-         "const h=host().querySelector('.dt-header'); const r=h.getBoundingClientRect(); const leaks=[];"
+         "const title=(d.querySelector('[data-fieldname=frozen] .control-label, [data-fieldname=frozen] label')?.innerText||'').trim();"
+         "const has=!!check(d,'frozen','__pearnly_header__'); d.querySelector('.modal-header .btn-modal-close, .modal-header [data-dismiss=modal]')?.click();"
+         "await new Promise(r=>setTimeout(r,600)); const h=host().querySelector('.dt-header'); const top0=Math.round(h.getBoundingClientRect().top);"
+         "const b=body(); b.scrollTop=300; await new Promise(r=>setTimeout(r,500)); const r=h.getBoundingClientRect(); const leaks=[];"
          "for(let y=r.top+2;y<r.bottom-1;y+=6) for(let x=r.left+4;x<r.right-4;x+=24){const el=document.elementFromPoint(x,y); if(el&&!el.closest('.tooltip')&&!h.contains(el)&&el.closest('.datatable')) leaks.push([Math.round(x),Math.round(y)]);}"
-         "const out={title, has, page_scrolls, scroll:Math.round(page_scrolls?se.scrollTop:body().scrollTop), top:Math.round(r.top), bar, leaks:leaks.slice(0,5)};"
-         "body().scrollTop=0;"
-         "se.scrollTop=0; await new Promise(r=>setTimeout(r,300)); const d2=await open_dialog(); tick(d2,'frozen','__pearnly_header__',false); await save(d2);"
-         "se.scrollTop=500; await new Promise(r=>setTimeout(r,500)); out.off_top=Math.round(host().querySelector('.dt-header').getBoundingClientRect().top); se.scrollTop=0; return out;"},
+         "const out={title, has, scroll:Math.round(b.scrollTop), top0, top:Math.round(r.top), leaks:leaks.slice(0,5)}; b.scrollTop=0; return out;"},
     ]
 
 
@@ -157,10 +150,10 @@ def judge(params, results, camera_code=None):
          and (not chosen.get("fz") or chosen.get("fz_label") in (chosen.get("sticky") or []))},
         {"case": "换页再回来还记得", "seen": {"labels": back.get("labels"), "sticky": back.get("sticky")},
          "ok": chosen.get("hid_label") not in (back.get("labels") or []) and (back.get("sticky") or []) == (chosen.get("sticky") or [])},
-        {"case": "冻结表头：「冻结表头与列」组第一项「表头」，勾上后下滚表头停在顶上（页面滚得动时停在页头下沿、取消后随页面滚走；表格自己滚时停在表格顶上）、表头区域里取不到下方行的字",
+        {"case": "冻结表头：这张表本来就自滚、表头在表格顶上——选择列不出「表头」、组标题照旧「冻结」；表格里下滚表头原地不动、表头区域里取不到下方行的字",
          "seen": by.get("冻结表头"),
-         "ok": (lambda v: v.get("has") and v.get("title") == "冻结表头与列" and v.get("scroll", 0) > 0 and abs(v.get("top", 0) - v.get("bar", 0)) <= 1
-                and not v.get("leaks") and (not v.get("page_scrolls") or v.get("off_top", 0) < v.get("bar", 0) - 5))(by.get("冻结表头") or {})},
+         "ok": (lambda v: v.get("has") is False and v.get("title") == "冻结" and v.get("scroll", 0) > 0 and abs(v.get("top", 0) - v.get("top0", 0)) <= 1
+                and not v.get("leaks"))(by.get("冻结表头") or {})},
         {"case": "恢复默认：全部列、只冻结名称", "seen": {"labels": reset.get("labels"), "sticky": reset.get("sticky")},
          "ok": reset.get("labels") == labels and reset.get("sticky") == [name]},
     ]

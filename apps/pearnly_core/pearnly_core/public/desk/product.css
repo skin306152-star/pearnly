@@ -248,20 +248,34 @@ body.pearnly-product-desk .frappe-list .result :is(.list-row, .list-row-head) > 
 body.pearnly-product-desk .frappe-list .result :is(.list-row, .list-row-head) > .level-left > .list-row-col.pearnly-frozen > * {
 	min-width: 0;
 }
-/* 冻结表头停住时（`table_columns.pin_header`）：整个表头容器铺页面底色，表头灰底的圆角外、左右留白里不透出滑到下面的行；
-   层级高于各行（各行冻结格是 1），低于页头、下拉与弹窗 */
-body.pearnly-product-desk .frappe-list .result .list-row-container.pearnly-head-pinned {
-	position: relative; /* 层级要有定位才生效（弹窗里的列表没有原生钉顶那条 sticky，各行冻结格 z-index 1 会盖上来） */
+/* 冻结表头（12-01 用户；`list.js` set_result_height）：勾了「表头」的手机整页列表，结果区就是唯一的滚动区（原生整高），表头用原生的
+   sticky 钉在顶上（Frappe list.scss 给列表首行的那条）；滚动条不显示（上午用户嫌的内层竖灰条），滚到头不带着页面滚。
+   弹窗里的列表结果区本来就限高自滚，手机上表头一样钉顶（原生那条只管页面里的列表）。表头容器铺底色，灰底圆角外不透出下面的行。 */
+body.pearnly-product-desk .frappe-list .result-container.pearnly-own-scroll {
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: none;
+}
+body.pearnly-product-desk .frappe-list .result-container.pearnly-own-scroll::-webkit-scrollbar {
+	display: none;
+}
+body.pearnly-product-desk .frappe-list .result-container.pearnly-own-scroll .result .list-row-container:first-child {
 	background-color: var(--bg-color);
-	z-index: 3;
 }
-body.pearnly-product-desk .datatable .dt-header.pearnly-head-pinned {
-	position: relative;
-	z-index: 3;
-	background-color: var(--dt-header-cell-bg, var(--bg-color));
-}
-body.pearnly-product-desk .modal .frappe-list .result .list-row-container.pearnly-head-pinned {
-	background-color: var(--modal-bg, var(--bg-color));
+@media (max-width: 575.98px) {
+	body.pearnly-product-desk .modal .frappe-list .result-container {
+		scrollbar-width: none;
+		overscroll-behavior: contain;
+	}
+	body.pearnly-product-desk .modal .frappe-list .result-container::-webkit-scrollbar {
+		display: none;
+	}
+	body.pearnly-product-desk .modal .frappe-list .result .list-row-container:first-child {
+		position: sticky;
+		top: 0;
+		z-index: 2;
+		background-color: var(--modal-bg, var(--bg-color));
+	}
 }
 body.pearnly-product-desk .frappe-list .list-row-container:is(:hover, :focus) > .list-row:not(.list-row-head) .list-row-col.pearnly-frozen {
 	--pearnly-frozen-fill: var(--highlight-color);
