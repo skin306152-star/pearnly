@@ -81,8 +81,9 @@ def steps(params, camera_code=None):
          "const d=await open_dialog(); if(!d) return {error:'no menu item'};"
          "const name_locked=!!check(d,'shown',f[0])?.disabled&&!!check(d,'shown',f[0])?.checked;"
          "tick(d,'shown',f[1],false); await new Promise(r=>setTimeout(r,200));"
-         # 冻结挑第一个此刻可勾的（冻结合计到上限后其余置灰：手机 40%、电脑 60%）；置灰的记下来
-         "const fz=f.slice(2).find(n=>{const el=check(d,'frozen',n); return el&&!el.disabled;});"
+         # 冻结挑第一个此刻可勾、还没勾的（冻结只能从第一列起连着勾，12-01：电脑上名称没冻时就是名称、手机上是名称后的下一列；
+         # 冻结合计到上限后其余置灰：手机 40%、电脑 60%）；置灰的记下来
+         "const fz=f.find(n=>{const el=check(d,'frozen',n); return el&&!el.disabled&&!el.checked;});"
          "const greyed=f.slice(2).filter(n=>check(d,'frozen',n)?.disabled);"
          "if(fz) tick(d,'frozen',fz,true); await new Promise(r=>setTimeout(r,200));"
          "const after_grey=f.slice(2).filter(n=>n!==fz&&check(d,'frozen',n)?.disabled);"
