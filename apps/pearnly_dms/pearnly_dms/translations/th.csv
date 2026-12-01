@@ -267,6 +267,9 @@ Please choose a report,กรุณาเลือกรายงาน
 "Please choose from the card above, or type restart to begin a new item",กรุณาเลือกรายการจากการ์ดด้านบน หรือพิมพ์ เริ่มใหม่ เพื่อเริ่มรายการใหม่
 Please choose the type of data to search,กรุณาเลือกประเภทข้อมูลที่ต้องการค้นหา
 Please correct it in DMS.,กรุณาแก้ไขใน DMS
+Please select the postal code.,กรุณาเลือกรหัสไปรษณีย์
+Please select the subdistrict.,กรุณาเลือกตำบล
+Please select the title.,กรุณาเลือกคำนำหน้า
 Please send a photo of the customer's ID card,กรุณาส่งรูปบัตรประชาชนของลูกค้า
 Please send the customer's ID card photo and phone number,กรุณาส่งรูปบัตรประชาชนและเบอร์โทรศัพท์ของลูกค้า
 "Please sign out of DMS elsewhere, then tap Retry within 30 minutes",กรุณาออกจากระบบ DMS ที่อื่น แล้วกดลองใหม่ภายใน 30 นาที
@@ -274,6 +277,10 @@ Please send the customer's ID card photo and phone number,กรุณาส่�
 Please take the ID card photo again,กรุณาถ่ายรูปบัตรประชาชนอีกครั้ง
 Please tap Edit to review and update the customer's information on the edit page.,กรุณากด «แก้ไข» เพื่อตรวจสอบและแก้ไขข้อมูลลูกค้าในหน้าแก้ไข
 Please tap Retry within 30 minutes.,กรุณากด «ลองใหม่» ภายใน 30 นาที
+Please type the customer's date of birth.,กรุณาพิมพ์วันเกิดของลูกค้า
+Please type the customer's house number.,กรุณาพิมพ์บ้านเลขที่ของลูกค้า
+"Please type the customer's subdistrict, district and province.",กรุณาพิมพ์ตำบล อำเภอ จังหวัดของลูกค้า
+Please type the date of birth again.,กรุณาพิมพ์วันเกิดอีกครั้ง
 Postcode,รหัสไปรษณีย์
 Previous,หน้าก่อนหน้า
 Previous page,หน้าก่อนหน้า
@@ -366,6 +373,7 @@ Stock by location,สต๊อกตามที่จอดรถ
 Stop / resume,หยุดใช้ / ใช้งาน
 Stopped {0},หยุดใช้ {0} แล้ว
 Subdistrict,ตำบล
+"Subdistrict, district and province not found. Please type them again.",ไม่พบตำบล อำเภอ จังหวัด กรุณาพิมพ์อีกครั้ง
 Submission Evidence,หลักฐานการส่ง
 Submission Nonce,รหัสสุ่มการส่ง
 Subtype,ประเภทย่อย
@@ -532,10 +540,16 @@ dms.card.REVIEW_LAST_NAME,นามสกุล
 dms.card.REVIEW_PEOPLE_ID,เลขบัตรประชาชน
 dms.card.TXT_ACTION_CREATE,สร้างลูกค้าใหม่แล้ว
 dms.card.TXT_ACTION_UPDATE,อัปเดตข้อมูลลูกค้าแล้ว
+dms.card.TXT_ADDRESS_NOT_FOUND,ไม่พบตำบล อำเภอ จังหวัด กรุณาพิมพ์อีกครั้ง
 dms.card.TXT_ADMIN_AUTH_FAIL,อัปเดตไม่สำเร็จ กรุณาแจ้งผู้ดูแลระบบให้ตรวจสอบรหัสผ่านผู้ดูแลระบบใน Pearnly
 dms.card.TXT_ADMIN_NEEDED,กรุณาตั้งค่าบัญชีผู้ดูแลระบบใน Pearnly ก่อนอัปเดต
+dms.card.TXT_ASK_ADDRESS,กรุณาพิมพ์ตำบล อำเภอ จังหวัดของลูกค้า
+dms.card.TXT_ASK_BIRTHDAY,กรุณาพิมพ์วันเกิดของลูกค้า
 dms.card.TXT_ASK_CARD,ได้รับเบอร์โทรศัพท์แล้ว กรุณาถ่ายรูปบัตรประชาชนของลูกค้า
+dms.card.TXT_ASK_HOUSE_NO,กรุณาพิมพ์บ้านเลขที่ของลูกค้า
 dms.card.TXT_ASK_PHONE,ได้รับรูปบัตรประชาชนแล้ว กรุณาพิมพ์เบอร์โทรศัพท์ของลูกค้า
+dms.card.TXT_ASK_PREFIX,กรุณาเลือกคำนำหน้า
+dms.card.TXT_BIRTHDAY_AGAIN,กรุณาพิมพ์วันเกิดอีกครั้ง
 dms.card.TXT_BLURRY,ภาพบัตรประชาชนไม่ชัด กรุณาถ่ายรูปใหม่
 dms.card.TXT_BOOKING_CANCELLED,ยกเลิกรายการแล้ว ไม่มีการบันทึกข้อมูลใด ๆ · พิมพ์ เมนู เพื่อเริ่มใหม่
 dms.card.TXT_BOOKING_CUSTOMER,พบข้อมูลลูกค้าในระบบ
@@ -590,6 +604,8 @@ dms.card.TXT_NOT_READY,กำลังบันทึก
 dms.card.TXT_NO_CREDIT,เครดิตไม่เพียงพอ กรุณาติดต่อผู้ดูแลระบบของบริษัทเพื่อเติมเงินหรือสมัครแพ็กเกจที่ pearnly.com/dms
 dms.card.TXT_NO_ENDPOINT,ยังไม่ได้ตั้งค่าการเชื่อมต่อ DMS กรุณาติดต่อผู้ดูแลระบบ
 dms.card.TXT_PICK_ABOVE,กรุณาเลือกรายการจากการ์ดด้านบน หรือพิมพ์ เริ่มใหม่ เพื่อเริ่มรายการใหม่
+dms.card.TXT_PICK_SUBDISTRICT,กรุณาเลือกตำบล
+dms.card.TXT_PICK_ZIPCODE,กรุณาเลือกรหัสไปรษณีย์
 dms.card.TXT_RECEIPT_ADVISOR,ที่ปรึกษาการขาย: {name}
 dms.card.TXT_RECEIPT_BOOKING,"เปิดใบจองสำเร็จ
 เลขที่ใบจอง: {booking_no}

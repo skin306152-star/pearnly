@@ -35,6 +35,7 @@ from pearnly_core import line
 from pearnly_core import line_session as store
 from pearnly_dms.line import cards as cards
 from pearnly_dms.intake import draft as draft
+from pearnly_dms.intake import ask_missing
 from pearnly_dms.intake import scan as id_scan
 from pearnly_dms.intake import service as dms_intake
 from pearnly_dms.ocr import ocr_review as ocr_review
@@ -189,8 +190,29 @@ def handle_postback(binding: dict, line_user_id: str, reply_token: str, postback
         _claim_review(binding, line_user_id, reply_token, pb, sess)
         return
     if action == cards.ACT_CHOOSE_NEW:
-        _new_customer_review(line_user_id, reply_token, pb, sess)
+        _new_customer_review(binding, line_user_id, reply_token, pb, sess)
         return
+
+    # 补问的候选按钮（称谓 / 镇 / 邮编）：只校验不消费 nonce，答完换新 nonce（`intake.ask_missing`）。
+    if action == ask_missing.ACT_ANSWER:
+        reply = ask_missing.answer(binding, line_user_id, sess, str(pb.get("v") or ""),
+                                   field=str(pb.get("f") or ""), nonce=str(pb.get("nonce") or ""))
+        if reply is not None:
+            _send(line_user_id, reply, reply_token)
+        return
+
+    # 新客户保存前仍缺 DMS 必填（例如编辑页里没填全）：接着在对话里问，不再只叫人去编辑页。
+    if (action == cards.ACT_CREATE and payload.get("scenario") == "none"
+            and ask_missing.missing(payload.get("draft") or {})):
+        if not store.verify_nonce(sess, pb.get("nonce"), "reviewing"):
+            _reply(reply_token, cards.TXT_EXPIRED)
+            return
+        directory = ask_missing._directory(payload, str(binding.get("user_id") or ""))
+        if directory is not None:
+            new, question = ask_missing.next_step(payload, directory)
+            if store.replace_session_snapshot(line_user_id, sess, "reviewing", new):
+                _send(line_user_id, question, reply_token)
+            return
 
     # 称谓同理（2026-10-29 ris 实案）：写进去的客户档缺称谓、缺户籍地址，DMS 表单校验必拦；
     # 认领 / 更新时 DMS 里空着的先用这次草稿补（`draft.master_gaps`），补不出才交编辑页。
@@ -292,7 +314,8 @@ def _claim_review(binding: dict, line_user_id: str, reply_token: str, pb: Dict[s
                     reply_token=reply_token, claim=True)
 
 
-def _new_customer_review(line_user_id: str, reply_token: str, pb: Dict[str, Any], sess: Optional[dict]) -> None:
+def _new_customer_review(binding: dict, line_user_id: str, reply_token: str, pb: Dict[str, Any],
+                         sess: Optional[dict]) -> None:
     """相似候选里点了「新客户」：先出新客户卡（与查无此人时同一张），点「保存新客户」才写。"""
     payload = (sess or {}).get("payload") or {}
     if not store.verify_nonce(sess, pb.get("nonce"), "reviewing") or not payload.get("summary"):
@@ -300,8 +323,10 @@ def _new_customer_review(line_user_id: str, reply_token: str, pb: Dict[str, Any]
         return
     nonce = secrets.token_hex(8)
     review = {**{k: v for k, v in payload.items() if k != "candidates"}, "scenario": "none", "nonce": nonce}
+    card = cards.new_customer_card(payload["summary"], nonce)
+    review, first_question = ask_missing.begin(review, str(binding.get("user_id") or ""))
     if store.replace_session_snapshot(line_user_id, sess, "reviewing", review):
-        _send(line_user_id, cards.new_customer_card(payload["summary"], nonce), reply_token)
+        _send(line_user_id, first_question or card, reply_token)
 
 
 def _write_gap(action: str, payload: dict, pb: Dict[str, Any]) -> str:
@@ -557,6 +582,9 @@ def _publish_review(binding: dict, line_user_id: str, sess: Optional[dict], res:
     if scenario == "none":
         payload = {**base, "scenario": "none"}
         card = cards.new_customer_card(summary, nonce)
+        # 缺 DMS 必填（没识别到的称谓 / 地址 / 门牌 / 生日）→ 先在对话里补问，补齐才出这张卡（`intake.ask_missing`）。
+        payload, first_question = ask_missing.begin(payload, str(binding.get("user_id") or ""))
+        card = first_question or card
     elif scenario == "exact":
         payload = {**base, "scenario": "exact_diff", "customer_id": res["match"]["customer_id"],
                    "customer_baseline": dict(res["match"].get("current_fields") or {})}

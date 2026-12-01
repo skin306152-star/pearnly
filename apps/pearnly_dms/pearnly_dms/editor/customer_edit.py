@@ -25,6 +25,7 @@ from pearnly_dms.editor import booking_edit as editor
 from pearnly_dms.editor.edit_snapshot import GEO_FIELDS
 from pearnly_dms.line import cards as cards
 from pearnly_dms.intake import draft as draft
+from pearnly_dms.intake import ask_missing
 from pearnly_dms.menu import menu_flow as menu_flow
 from pearnly_dms.line import out as _out
 from pearnly_dms.intake.customer_diff import diff_customer_fields
@@ -181,6 +182,10 @@ def _card(
             )(summary, nonce)
     elif lookup["scenario"] == "none":
         card = cards.new_customer_card(summary, nonce)
+        # 编辑页是兜底：保存回来仍缺 DMS 必填 → 接着在对话里问剩下的；已补齐 → 直接出卡（`intake.ask_missing`）。
+        new.pop("ask", None)
+        new, question = ask_missing.begin(new, str(binding.get("user_id") or ""), nonce)
+        card = question or card
     else:
         new["candidates"] = lookup.get("candidates") or []
         card = cards.candidates_message(new["candidates"], nonce)

@@ -68,6 +68,15 @@ def route(binding: dict, line_user_id: str, reply_token: str, text: str) -> None
     if query_flow.handle_text(binding, line_user_id, reply_token, sess, text):
         return
 
+    # 新客户补问 DMS 必填（称谓 / 区县府 / 邮编 / 门牌 / 生日）：回答先于「认电话」，门牌、生日里的数字不被吃成号码。
+    from pearnly_dms.intake import ask_missing
+
+    if ask_missing.asking(sess):
+        reply = ask_missing.answer(binding, line_user_id, sess, text)
+        if reply is not None:
+            line.reply(reply_token, [reply])
+        return
+
     # 逐问/待确认态**先于一切文本路**（尤其"认电话"）：金额、单字被吃成号码就废一次会话。
     # 待确认态的文本只提醒点确认/丢弃，**不覆写会话**（确认/取消是 postback 专属）。
     if state == "booking_qa" and booking_qa.handle_text(

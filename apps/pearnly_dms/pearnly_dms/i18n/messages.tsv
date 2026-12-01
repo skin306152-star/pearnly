@@ -459,3 +459,11 @@ Available	空车	รถรุ่น ว่าง	空き車	dms.card.report.HEAD_
 Vehicles	车辆	รถรุ่น	車両	dms.card.report.HEAD_OTHER
 Updated {date} {time} Total	更新 {date} {time} 合计	อัพเดต {date} เวลา {time} Total	更新 {date} {time} 合計	dms.card.report.FOOT
 Model/Color	车型/颜色	Model/Color	車種/色	dms.card.report.HEAD_CODE
+Please select the title.	请选择称谓。	กรุณาเลือกคำนำหน้า	敬称を選択してください。	dms.card.TXT_ASK_PREFIX
+Please type the customer's subdistrict, district and province.	请输入客户的镇、县、府。	กรุณาพิมพ์ตำบล อำเภอ จังหวัดของลูกค้า	お客様の町村・郡区・都県を入力してください。	dms.card.TXT_ASK_ADDRESS
+Please select the subdistrict.	请选择镇。	กรุณาเลือกตำบล	町村を選択してください。	dms.card.TXT_PICK_SUBDISTRICT
+Subdistrict, district and province not found. Please type them again.	找不到该镇、县、府，请重新输入。	ไม่พบตำบล อำเภอ จังหวัด กรุณาพิมพ์อีกครั้ง	町村・郡区・都県が見つかりません。もう一度入力してください。	dms.card.TXT_ADDRESS_NOT_FOUND
+Please select the postal code.	请选择邮编。	กรุณาเลือกรหัสไปรษณีย์	郵便番号を選択してください。	dms.card.TXT_PICK_ZIPCODE
+Please type the customer's house number.	请输入客户的门牌号。	กรุณาพิมพ์บ้านเลขที่ของลูกค้า	お客様の番地を入力してください。	dms.card.TXT_ASK_HOUSE_NO
+Please type the customer's date of birth.	请输入客户的出生日期。	กรุณาพิมพ์วันเกิดของลูกค้า	お客様の生年月日を入力してください。	dms.card.TXT_ASK_BIRTHDAY
+Please type the date of birth again.	请重新输入出生日期。	กรุณาพิมพ์วันเกิดอีกครั้ง	生年月日をもう一度入力してください。	dms.card.TXT_BIRTHDAY_AGAIN

@@ -267,6 +267,9 @@ Please choose a report,Please choose a report
 "Please choose from the card above, or type restart to begin a new item","Please choose from the card above, or type restart to begin a new item"
 Please choose the type of data to search,Please choose the type of data to search
 Please correct it in DMS.,Please correct it in DMS.
+Please select the postal code.,Please select the postal code.
+Please select the subdistrict.,Please select the subdistrict.
+Please select the title.,Please select the title.
 Please send a photo of the customer's ID card,Please send a photo of the customer's ID card
 Please send the customer's ID card photo and phone number,Please send the customer's ID card photo and phone number
 "Please sign out of DMS elsewhere, then tap Retry within 30 minutes","Please sign out of DMS elsewhere, then tap Retry within 30 minutes"
@@ -274,6 +277,10 @@ Please send the customer's ID card photo and phone number,Please send the custom
 Please take the ID card photo again,Please take the ID card photo again
 Please tap Edit to review and update the customer's information on the edit page.,Please tap Edit to review and update the customer's information on the edit page.
 Please tap Retry within 30 minutes.,Please tap Retry within 30 minutes.
+Please type the customer's date of birth.,Please type the customer's date of birth.
+Please type the customer's house number.,Please type the customer's house number.
+"Please type the customer's subdistrict, district and province.","Please type the customer's subdistrict, district and province."
+Please type the date of birth again.,Please type the date of birth again.
 Postcode,Postcode
 Previous,Previous
 Previous page,Previous page
@@ -366,6 +373,7 @@ Stock by location,Stock by location
 Stop / resume,Stop / resume
 Stopped {0},Stopped {0}
 Subdistrict,Subdistrict
+"Subdistrict, district and province not found. Please type them again.","Subdistrict, district and province not found. Please type them again."
 Submission Evidence,Submission Evidence
 Submission Nonce,Submission Nonce
 Subtype,Subtype
@@ -532,10 +540,16 @@ dms.card.REVIEW_LAST_NAME,Last name
 dms.card.REVIEW_PEOPLE_ID,ID number
 dms.card.TXT_ACTION_CREATE,New customer created
 dms.card.TXT_ACTION_UPDATE,Customer data updated
+dms.card.TXT_ADDRESS_NOT_FOUND,"Subdistrict, district and province not found. Please type them again."
 dms.card.TXT_ADMIN_AUTH_FAIL,Update failed. Please ask the admin to check the admin password in Pearnly.
 dms.card.TXT_ADMIN_NEEDED,An admin account must be set up in Pearnly before updating.
+dms.card.TXT_ASK_ADDRESS,"Please type the customer's subdistrict, district and province."
+dms.card.TXT_ASK_BIRTHDAY,Please type the customer's date of birth.
 dms.card.TXT_ASK_CARD,Phone number received. Please take a photo of the customer's ID card.
+dms.card.TXT_ASK_HOUSE_NO,Please type the customer's house number.
 dms.card.TXT_ASK_PHONE,ID card photo received. Please type the customer's phone number.
+dms.card.TXT_ASK_PREFIX,Please select the title.
+dms.card.TXT_BIRTHDAY_AGAIN,Please type the date of birth again.
 dms.card.TXT_BLURRY,The card could not be read clearly. Please take the photo again.
 dms.card.TXT_BOOKING_CANCELLED,Discarded. Nothing was saved · Type menu to start again
 dms.card.TXT_BOOKING_CUSTOMER,Customer found in the system
@@ -590,6 +604,8 @@ dms.card.TXT_NOT_READY,Entering
 dms.card.TXT_NO_CREDIT,Not enough credit. Please ask your company admin to top up or subscribe at pearnly.com/dms
 dms.card.TXT_NO_ENDPOINT,The DMS connection is not set up yet. Please contact the admin.
 dms.card.TXT_PICK_ABOVE,"Please choose from the card above, or type restart to begin a new item"
+dms.card.TXT_PICK_SUBDISTRICT,Please select the subdistrict.
+dms.card.TXT_PICK_ZIPCODE,Please select the postal code.
 dms.card.TXT_RECEIPT_ADVISOR,Advisor: {name}
 dms.card.TXT_RECEIPT_BOOKING,"Booking created
 Booking no.: {booking_no}
