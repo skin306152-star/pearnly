@@ -1,10 +1,10 @@
 {
  "tiles": {
   "intake": {
-   "en": "2459ddaf72e78a2d",
-   "ja": "9b8db310554fbbad",
-   "th": "e0f16c1d85e4cd9b",
-   "zh": "46bb9cd8be8d218c"
+   "en": "77b860b13a529817",
+   "ja": "4589f2aaae5ff916",
+   "th": "23cfe57f067542e9",
+   "zh": "15de62fcbf6e6ada"
   },
   "stocktake": {
    "en": "03ef355274c1f836",
@@ -22,20 +22,20 @@
  "wording": {
   "intake": {
    "en": [
-    "Send documents to ERP",
-    "Upload · Review · Choose destination"
+    "Purchase & sales entry",
+    "Upload · Review · Record in ERP"
    ],
    "ja": [
-    "書類をERPへ送信",
-    "アップロード · 確認 · 送信先選択"
+    "仕入・売上の入力",
+    "アップロード · 確認 · ERP へ入力"
    ],
    "th": [
-    "ส่งเอกสารเข้า ERP",
-    "อัปโหลด · ตรวจทาน · เลือกปลายทาง"
+    "บันทึกการซื้อ-ขาย",
+    "อัปโหลด · ตรวจทาน · บันทึกเข้า ERP"
    ],
    "zh": [
-    "发送单据至 ERP",
-    "上传 · 复核 · 选择目标"
+    "采购销售录入",
+    "上传 · 复核 · 录入 ERP"
    ]
   },
   "stocktake": {
