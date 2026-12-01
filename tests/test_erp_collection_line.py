@@ -431,6 +431,23 @@ class Steps(Base):
         self.assertEqual(self.step(), "card")
         self.assertIn("Save", [item["label"] for item in self.flex_buttons()])
 
+    def test_ask_again_gives_the_current_step_for_the_menu_card_without_sending(self):
+        """真机 12-01：收款答题中打「เมนู」回菜单卡，卡后把当前这一步重新出一次（`ask_again` 只拼消息、不发送，调用方拼进同一次回复）。"""
+        self.assertEqual(flow.ask_again("U1", "a@x"), [])               # 没在收款里
+        self.tap("a=col&s=start")
+        asked, sent = self.last(), len(LINE.replies)
+        again = flow.ask_again("U1", "a@x")
+        self.assertEqual((again, len(LINE.replies), self.step()), (asked, sent, "customer"))
+        self.to_invoices(("IV1",))
+        self.assertEqual(self.step(), "method")
+        asked, sent = self.last(), len(LINE.replies)
+        self.assertEqual([m.get("text") for m in flow.ask_again("U1", "a@x")], [m.get("text") for m in asked])
+        self.assertEqual((len(LINE.replies), self.step()), (sent, "method"))
+        self.pick("Cash")                                                  # 重问后照常接着答
+        self.type("1000")
+        self.assertEqual(self.step(), "card")
+        self.assertEqual(flow.ask_again("U1", "nobody@x"), [])            # 没有收款岗位的账号：不重问
+
     def test_an_old_cancel_asks_the_current_step_again(self):
         self.tap("a=col&s=start")
         old_cancel = next(item["data"] for item in self.buttons() if item["label"] == "Cancel")

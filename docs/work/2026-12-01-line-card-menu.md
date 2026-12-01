@@ -374,3 +374,19 @@
   采购 / 销售点下去显示「ซื้อ / ขาย」也同理。
 
 真机记录 | cowork.scan.line.stocktake.liff-camera | 2026-12-01 | 0d3e4cd9a | Samsung SM-A146P · LINE 内置浏览器 · testcowork 测试环境 | 通过 | Cowork-test 富菜单「库存盘点」→ 123 → 开始盘点 → 扫码 → LINE 原生相机授权「仅允许本次」→ 画面 → 扫测试机屏幕 Code128 P-0004 → 认出 ข้าวหอมมะลิ ตราฉัตร 5 กก.；未录数
+
+### 答题中调出菜单卡：所有「等用户答」的状态逐一核对（主会话 12-01 要求按类修）
+
+规则：答题中打菜单词（或认不出的话落到兜底）回菜单卡时，卡后把当前这道题重新出一次（同一次回复），会话不变；答题中打数字仍由答题接走。
+
+| 产品 | 等答的状态 | 会话 | 卡后重出 | 测试 |
+|---|---|---|---|---|
+| ERP | 上传前：手动 / 识别、公司、供应商 / 客户、已付、付款方式 | `erp_intake`（未选完） | `line_flow.ask_again`（不写会话） | `Flow.test_the_menu_card_while_an_upload_step_waits_asks_that_step_again` |
+| ERP | 识别后：物料 / 仓库题 | `erp_intake.items` | `line_out` 统一出口重带（原有） | `LineItems.test_the_menu_word_while_a_question_waits_shows_the_card_then_the_question_again` |
+| ERP | 识别后：写前判定题 | `erp_intake.precheck_ask` | 同上（原有） | `LineItems` 写前判定用例 |
+| ERP | 收款各步：公司、日期、账本、菜单、客户、发票、方式、金额、逐张、凭证、确认卡 | `erp_collection` | `line_collection.ask_again`（同点旧步骤按钮那条现有处理；确认卡、方式会重出一张） | `tests/test_erp_collection_line.py::test_ask_again_gives_the_current_step_for_the_menu_card_without_sending`、`MenuCard.test_the_menu_card_during_a_collection_is_followed_by_that_step` |
+| ERP | 收款「再加一种方式」「分摊」 | `erp_collection` | **不重出**：这两步可能要等电脑读数据（用这次回复令牌接着回），拼不进菜单卡那次回复；点菜单「收款」或直接打字照常接着走 | — |
+| Cowork | 上传前：目标、账套、进销项、付款方式、服务 / 存货 | `cowork_intake`（未选完） | `flow.ask_again`（只读：不写会话；账套目录还没读到时不重问，不请电脑读、不起等结果） | `test_ask_again_repeats_the_waiting_step_without_writing_the_session`、`test_the_menu_card_is_followed_by_the_waiting_upload_step` |
+| Cowork | 识别后：按行追问存货、写前判定题 | 会话 `tickets / items / precheck_ask` | `ask.reattach`（原有） | 原有用例 |
+
+上传前那几步与收款之外，ERP / Cowork 的 LINE 没有别的「等打字答」的状态（盘点、任务都在网页里）。

@@ -993,6 +993,27 @@ def edit_url(name) -> str:
     return line_login.entry_url(EDIT_ROUTE + name)
 
 
+# 菜单卡后重问时不重问的两步：要等电脑读数据（`_wait_read` 用这次的回复令牌接着回），拼不进菜单卡那一次回复
+_NOT_ASKED_AGAIN = ("more", "split")
+
+
+def ask_again(line_user_id, user) -> list:
+    """收款停在某一步时，这一步再问一遍的消息（不发送，调用方拼进菜单卡后的同一次回复，真机 12-01：答题中打「เมนู」后这道题要重新出现）。
+    同点了旧步骤的按钮（:func:`_repeat`，确认卡、收款方式那几步照它重出一张）。没在收款里、没有收款岗位、停在要等读数据的两步
+    （``_NOT_ASKED_AGAIN``）→ []；出错只记日志，不挡菜单卡。"""
+    payload = payload_of(line_user_id)
+    if not payload.get("step") or payload["step"] in _NOT_ASKED_AGAIN or not guard.has(WRITE, user=user):
+        return []
+    try:
+        with acting(user), line_out.collecting() as messages:
+            # overwrite-ok: 同点旧步骤的按钮那条现有处理（_repeat），重出当前这一步
+            _repeat(line_user_id, payload, "")
+        return messages
+    except Exception:
+        frappe.log_error(title="ERP LINE collection ask again failed", message=frappe.get_traceback()[-1500:])
+        return []
+
+
 def _repeat(line_user_id, payload, reply_token):
     """照当前这一步再问一次（停在按钮那几步时打了别的字、点了旧步骤的按钮）。"""
     step = payload["step"]

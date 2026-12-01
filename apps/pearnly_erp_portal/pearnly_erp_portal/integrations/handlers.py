@@ -305,7 +305,10 @@ def _handle(event: dict) -> bool:
 
 
 def _menu_reply(user_id, bound, reply_token, fallback):
-    """回菜单卡（项同富菜单、按权限；一项都没有回 ``fallback`` 那句）。会话不动：停在上传前某一步按钮题时卡后把那一步连按钮再问一遍
-    （`line_flow.ask_again`，真机 12-01）；识别后在等答的题由 `line_out` 重带在最后。同一次回复。"""
+    """回菜单卡（项同富菜单、按权限；一项都没有回 ``fallback`` 那句）。答题中调出菜单卡，卡后把当前这道题重新出一次（真机 12-01）：
+    上传前那几步（`line_flow.ask_again`，不写会话）、收款各步（`line_collection.ask_again`，同点旧步骤按钮）在这里接上；
+    识别后的物料 / 仓库 / 写前判定题由 `line_out` 重带在最后。同一次回复。"""
     menu = line_chat_menu.card(bound)
-    line_out.reply(reply_token, [menu or {"type": "text", "text": fallback}] + line_flow.ask_again(user_id, bound))
+    # 两种上传前 / 收款的会话互斥（同一个 LINE 用户一份会话），最多一种有题
+    again = line_flow.ask_again(user_id, bound) + line_collection.ask_again(user_id, bound)
+    line_out.reply(reply_token, [menu or {"type": "text", "text": fallback}] + again)

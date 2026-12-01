@@ -1300,6 +1300,17 @@ class MenuCard(Base):
                 self.assertEqual(self.numbers(message), ["2"], word)  # 回整张卡（只有销售）
         start.assert_not_called()
 
+    def test_the_menu_card_during_a_collection_is_followed_by_that_step(self):
+        """真机 12-01：收款答题中打「เมนู」，卡后接收款当前这一步（`line_collection.ask_again`，同一次回复）。"""
+        from pearnly_erp_portal.integrations import line_collection
+
+        self.roles["buyer"] = {"integration.read", "collection.write"}
+        step = {"type": "text", "text": "Type the customer code or part of the name"}
+        with patch.object(line_collection, "ask_again", return_value=[step]) as again:
+            card, asked = self.say("เมนู")
+        again.assert_called_once_with("U1", "buyer")
+        self.assertEqual((card["type"], asked), ("flex", step))
+
     def test_follow_does_not_send_the_card(self):
         handlers.handle({"type": "follow", "source": {"userId": "U1"}, "replyToken": "r"})
         self.assertEqual(self.replies[-1], [{"type": "text", "text": "Send the code from the ERP page to bind"}])
