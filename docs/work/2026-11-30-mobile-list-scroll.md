@@ -92,7 +92,7 @@
 - 受影响流程（run.py --changed）16 流程 26/26；全闸门 exit=0；候选 offline / snapshot / flow 三车道 LANE EXIT 0；单测 test-desk-list-freeze 7/7。
 - 电脑默认宽度：改前改后截图逐像素一致。
 - 真机：iPhone 17 模拟器（iOS 27）Safari 库存中间 / 最右、首页扣费最左 / 最右通过。三星 Chrome / LINE、iPhone LINE 见下方真机记录（待补）。
-- 首页「表头压第一行 / 竖灰条」：确认是手机结果区自带纵向滚动（表头钉顶、内层滚动条），本分支未改，待主会话定。
+- 首页「表头压第一行 / 竖灰条」：确认是手机结果区自带纵向滚动（表头钉顶、内层滚动条）。主会话 12-01 定去掉：`list.js` set_result_height 手机上整页列表结果区随行长、跟页面一起滚（9cdd38ee8），横滑照旧，电脑与弹窗不变；流程 desk_list_frozen 断言手机上结果区内层可滚 ≤ 1px（换回旧写法时首页为 1306px，不通过）。
 
 共用件连带回归（check-impact：desk-list 43 入口、desk-shell 50 入口，本机实验栈 scripts/smoke/run.py --target local --diff）：通过 41、不通过 1、没测到 10。
 
