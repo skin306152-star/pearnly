@@ -86,3 +86,68 @@
 - `table-columns.js` stick()：底色写成 `var(--pearnly-frozen-fill, 平时底色)`，列间距遮盖用同一个颜色；新增可选 `base(el)`。
 - `list.js`：行的平时底色取结果区的（画表那一刻正悬停的行不会被记成灰），表头取表头的。
 - 电脑：默认不冻结，改前改后截图逐像素一致；冻结后同样生效。
+
+**验证（12-01，头 9086d6ab5）**
+- 新流程：erp.list.frozen.inventory（手机 + 电脑）、erp.list.frozen.home（手机 + 电脑）、cowork.list.frozen.team、dms.list.frozen.roster、erp.list.frozen.units-dialog（手机）7/7 通过；换回 origin/main 的三个产品文件再跑，这 5 条全部不通过（电脑格在冻结后不通过）。erp.stocktake.detail-scroll / .ended 加遮挡断言，新旧都通过（p.table 是 DataTable，格子本来就撑满、底色不透明）。
+- 受影响流程（run.py --changed）16 流程 26/26；全闸门 exit=0；候选 offline / snapshot / flow 三车道 LANE EXIT 0；单测 test-desk-list-freeze 7/7。
+- 电脑默认宽度：改前改后截图逐像素一致。
+- 真机：iPhone 17 模拟器（iOS 27）Safari 库存中间 / 最右、首页扣费最左 / 最右通过。三星 Chrome / LINE、iPhone LINE 见下方真机记录（待补）。
+- 首页「表头压第一行 / 竖灰条」：确认是手机结果区自带纵向滚动（表头钉顶、内层滚动条），本分支未改，待主会话定。
+
+共用件连带回归（check-impact：desk-list 43 入口、desk-shell 50 入口，本机实验栈 scripts/smoke/run.py --target local --diff）：通过 41、不通过 1、没测到 10。
+
+| 入口 | 产品 | 方式 | 结果 | 说明 |
+| `erp.page.home` | ERP | auto：page | 通过 | 0.7 秒 |
+| `erp.page.products` | ERP | auto：page | 通过 | 0.5 秒 |
+| `erp.page.inventory` | ERP | auto：page | 通过 | 0.6 秒 |
+| `erp.page.stock-in` | ERP | auto：page | 通过 | 0.5 秒 |
+| `erp.page.stock-out` | ERP | auto：page | 通过 | 0.4 秒 |
+| `erp.page.stock-transfer` | ERP | auto：page | 通过 | 0.5 秒 |
+| `erp.page.stock-adjust` | ERP | auto：page | 通过 | 0.4 秒 |
+| `erp.page.stock-card` | ERP | auto：page | 通过 | 0.5 秒 |
+| `erp.page.stock-count` | ERP | auto：page | 通过 | 0.5 秒 |
+| `erp.page.cashier` | ERP | auto：page | 通过 | 0.5 秒 |
+| `erp.page.company` | ERP | auto：page | 通过 | 0.6 秒 |
+| `erp.page.warehouses` | ERP | auto：page | 通过 | 0.5 秒 |
+| `erp.page.team` | ERP | auto：page | 通过 | 0.7 秒 |
+| `erp.page.purchase` | ERP | auto：page | 通过 | 0.6 秒 |
+| `erp.page.suppliers` | ERP | auto：page | 通过 | 0.6 秒 |
+| `erp.page.sales` | ERP | auto：page | 通过 | 0.7 秒 |
+| `erp.page.pos-receipts` | ERP | auto：page | 通过 | 0.5 秒 |
+| `erp.page.pos-shifts` | ERP | auto：page | 通过 | 0.5 秒 |
+| `erp.page.clients` | ERP | auto：page | 通过 | 0.6 秒 |
+| `erp.page.tasks` | ERP | auto：page | 通过 | 0.5 秒 |
+| `cowork.page.home` | Cowork | auto：page | 通过 | 1.3 秒 |
+| `cowork.page.intake` | Cowork | auto：page | 通过 | 0.6 秒 |
+| `cowork.page.recon-bank` | Cowork | auto：page | 通过 | 0.9 秒 |
+| `cowork.page.recon-income` | Cowork | auto：page | 通过 | 0.5 秒 |
+| `cowork.page.recon-vat` | Cowork | auto：page | 通过 | 0.4 秒 |
+| `cowork.page.stocktake` | Cowork | auto：page | 通过 | 0.5 秒 |
+| `cowork.page.work` | Cowork | auto：page | 通过 | 0.4 秒 |
+| `cowork.page.team` | Cowork | auto：page | 通过 | 0.4 秒 |
+| `dms.page.home` | DMS | auto：page | 通过 | 1.4 秒 |
+| `dms.page.connect` | DMS | auto：page | 通过 | 0.5 秒 |
+| `dms.page.records` | DMS | auto：page | 通过 | 0.5 秒 |
+| `dms.page.roster` | DMS | auto：page | 通过 | 0.5 秒 |
+| `erp.report.stock-count-variance` | ERP | manual | 没测到 | manual：交验收窗口按清单实测 |
+| `shared.sidebar-order` | 共用 | manual | 没测到 | manual：交验收窗口按清单实测 |
+| `shared.user-menu` | 共用 | offline | 没测到 | offline：交验收窗口按清单实测 |
+| `erp.company-menu` | ERP | manual | 没测到 | manual：交验收窗口按清单实测 |
+| `erp.detail.sales.draft` | ERP | auto：doc_detail | 通过 |  |
+| `erp.detail.sales.submitted` | ERP | auto：doc_detail | 通过 |  |
+| `erp.detail.sales.void` | ERP | auto：doc_detail | 通过 |  |
+| `erp.detail.purchase.draft` | ERP | auto：doc_detail | 通过 |  |
+| `erp.detail.purchase.submitted` | ERP | auto：doc_detail | 通过 |  |
+| `erp.detail.purchase.void` | ERP | auto：doc_detail | 通过 |  |
+| `erp.detail.stock-in.submitted` | ERP | auto：doc_detail | 通过 |  |
+| `erp.detail.stock-out.void` | ERP | auto：doc_detail | 通过 |  |
+| `erp.stock-count.switch.posted-to-active` | ERP | auto：record_switch | 没测到 | no Posted ERP Stock Count |
+| `erp.stock-count.switch.active-to-posted` | ERP | auto：record_switch | 没测到 | no Posted ERP Stock Count |
+| `erp.purchase.detail.not-permitted` | ERP | auto：not_permitted | 没测到 | 没配受限账号 SMOKE_USER_ERP_LIMITED |
+| `erp.sales.detail.not-permitted` | ERP | auto：not_permitted | 没测到 | 没配受限账号 SMOKE_USER_ERP_LIMITED |
+| `cowork.stocktake.switch` | Cowork | manual | 没测到 | manual：交验收窗口按清单实测 |
+| `erp.page.collections` | ERP | auto：page | 通过 | 0.5 秒 |
+| `erp.report.stock-summary-qty-sort` | ERP | auto：api_time | 不通过 | {"ok": false, "why": "refuse: erp-old.regression.localhost is not a test tenant"} |
+| `shared.keyboard.erp-dialogs` | ERP | manual | 没测到 | manual：交验收窗口按清单实测 |
+
+上表唯一「不通过」是计时探针拒跑本机实验栈站点（只认测试租户，环境原因，与本改动无关）；「没测到」10 条是人工 / 离线入口与实验栈缺数据（无已过账盘点、没配受限账号），交验收窗口。
