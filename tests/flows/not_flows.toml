@@ -319,3 +319,7 @@ reason = "Cowork 分类树接口：产品里没有调用方（产品地图 not_e
 [[file]]
 file = "apps/pearnly_cowork/pearnly_cowork/masters/workspace_api.py"
 reason = "Cowork 工作区主档导入接口：产品里没有调用方（产品地图 not_entries 登记为兼容保留），没有页面可跑；冲突重来由 tests/test_conflict_catch_sites.py 守住，实验室验证脚本 scripts/cowork-workspace-import-lab-verify.py（11-28 B ① 登记）"
+
+[[file]]
+file = "apps/pearnly_dms/pearnly_dms/ocr/ocr_id_card.py"
+reason = "DMS 身份证识别：每次要真调付费识别模型（Claude / 谷歌），付费识别不进默认回归，回归实验室不跑；识别结果归一（门牌兜底、称谓、日期）由 tests/test_dms_card_address_line.py 与 tests/test_claude_ocr_products.py 离线守住"
