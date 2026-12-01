@@ -108,10 +108,12 @@ Could not check the customer data. Please try again.,核对客户资料失败，
 Could not read data from DMS. Please try again.,从 DMS 读取资料失败，请重试。
 Could not send the photo. Please try again.,照片发送失败，请重试。
 Count,数量
+Create a booking,新建订车单
 "Create a car booking: choose the model and colour, then save",建立订车单：选择车型、颜色并保存
 "Create a few extra DMS accounts used only by this system, with the same rights as the connection's account. When many people work at once, each request takes a free account instead of queueing on one. Do not sign in to these accounts on the DMS website.",在 DMS 后台另建几个只给本系统用的账号，权限和连接账号相同。很多人同时操作时，每次会挑一个空闲账号，不用在一个账号上排队。这些账号不要再拿去 DMS 网页上登录。
 "Create a new customer from an ID card, or update an existing customer",用身份证建立新客户，或更新已有客户的资料
 Create and track bookings,建立和跟进订车单
+Create customer data,建立客户资料
 Credit/debit card,信用卡/借记卡
 Custom 1–30,自定义 1–30
 Customer,客户
@@ -167,6 +169,7 @@ Finance,贷款
 Finance approved,贷款已批
 Finance pending,贷款待批
 First name,名
+First-time setup,首次设置
 Fit the ID card inside the frame,请将身份证置于框内
 Floor,楼层
 Freebies,赠品
@@ -564,8 +567,11 @@ dms.card.TXT_EXPIRED,此项已过期，请重新开始。
 dms.card.TXT_ID_CHECKSUM,身份证号校验位不符，请核对卡面号码后重新拍照，确保号码清晰可见。
 dms.card.TXT_INTRO,拍摄客户身份证即可开始登记新客户。
 dms.card.TXT_LOOKUP_FAIL,核对客户资料失败，请重试。
+dms.card.TXT_MANUAL_BOOKING,新建订车单
+dms.card.TXT_MANUAL_CUSTOMER,建立客户资料
 dms.card.TXT_MANUAL_PICK,使用手册
 dms.card.TXT_MANUAL_PICK_SUB,选择一个主题播放教程视频
+dms.card.TXT_MANUAL_SETUP,首次设置
 dms.card.TXT_MENU_BAR,菜单
 dms.card.TXT_MENU_D1,用身份证建立新客户，或更新已有客户的资料
 dms.card.TXT_MENU_D2,建立订车单：选择车型、颜色并保存

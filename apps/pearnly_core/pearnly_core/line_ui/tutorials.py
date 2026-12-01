@@ -15,6 +15,7 @@
                                  "youtube": "https://youtu.be/…"}]}]}
 
 - ``cell`` = 产品菜单上的一项（分类行的标题、图标、颜色取那一项，目录里不另写）；产品不认的格整类不显示。
+- 一条主题一个 YouTube 地址，同一份目录里不重复；同一功能下主题键、各语言标题不重复（:func:`problems`）。
 - 主题有 ``youtube`` 地址才显示；分类下没有可看的主题 → 分类不显示；一个都没有 → :func:`answer` 回 ``None``，产品回主菜单卡。
 - 编号 = 主题在可看列表里的顺序（1 起）。
 
@@ -36,7 +37,8 @@ logger = logging.getLogger(__name__)
 CATALOG_URL = "https://media.pearnly.com/line-tutorials/{product}.json"
 CACHE_SECONDS = 600  # 改了目录最多 10 分钟生效
 GOOD_SECONDS = 86400  # 读不到时用上一次读到的好版本
-FETCH_TIMEOUT = 3
+FETCH_TIMEOUT = 2  # 在 webhook 里读（reply 令牌有时限）：慢就放弃，走上一次好版本 / 产品内置
+MISS_SECONDS = 60  # 读失败后这么久内不再去读（R2 出问题时每次点都不再等）
 LANGS = ("th", "zh", "en", "ja")
 ACTION = "tut"
 OPEN = "a=" + ACTION  # 富菜单第 6 格 / 菜单卡第 6 行 / 打「6」：出分类卡
@@ -60,7 +62,7 @@ def problems(catalog, cells=None) -> List[str]:
         return ["catalog must be an object with a categories list"]
     if not isinstance(catalog.get("version"), int):
         out.append("version must be an integer")
-    seen_cells = set()
+    seen_cells, seen_links = set(), {}
     for index, category in enumerate(catalog["categories"], 1):
         where = f"category {index}"
         if not isinstance(category, dict) or not isinstance(category.get("topics"), list):
@@ -74,7 +76,7 @@ def problems(catalog, cells=None) -> List[str]:
         elif cells is not None and cell not in cells:
             out.append(f"{where}: {cell} is not a menu cell of this product")
         seen_cells.add(cell)
-        codes = set()
+        codes, titles = set(), {lang: set() for lang in LANGS}
         for number, topic in enumerate(category["topics"], 1):
             at = f"{where} topic {number}"
             if not isinstance(topic, dict):
@@ -99,6 +101,17 @@ def problems(catalog, cells=None) -> List[str]:
                 out.append(f"{at}: youtube must be an https address of at most {URL_MAX} characters")
             elif youtube and urlparse(youtube).hostname not in YOUTUBE_HOSTS:
                 out.append(f"{at}: youtube must be a youtube.com or youtu.be address")
+            elif youtube:
+                # 一条主题一个视频地址（用户 12-01「每个视频主题和跳转链接能否一对一」）
+                if youtube in seen_links:
+                    out.append(f"{at}: youtube {youtube} is already used by {seen_links[youtube]}")
+                seen_links.setdefault(youtube, at)
+            for lang in LANGS:
+                text = (title or {}).get(lang) if isinstance(title, dict) else None
+                if isinstance(text, str) and text.strip():
+                    if text.strip() in titles[lang]:
+                        out.append(f"{at}: title.{lang} repeats another topic of this category")
+                    titles[lang].add(text.strip())
     return out
 
 
@@ -127,7 +140,7 @@ def topic_title(topic, lang) -> str:
 
 # ── 读目录（服务端；有人点「使用手册」时才读） ─────────────────────────────────
 def _fetch(product) -> Optional[dict]:
-    """读 R2 上这个产品的目录：合格 → 目录；还没上传（404）→ 空目录；其余（网络、格式不对）→ ``None``。"""
+    """读 R2 上这个产品的目录：合格 → 目录；还没上传（404）、网络、超时、格式不对 → ``None``。"""
     import requests
 
     url = CATALOG_URL.format(product=product)
@@ -137,7 +150,8 @@ def _fetch(product) -> Optional[dict]:
         logger.warning("[line tutorials] %s unreadable: %s", product, type(exc).__name__)
         return None
     if response.status_code == 404:
-        return {"version": 0, "categories": []}
+        logger.info("[line tutorials] %s catalog not uploaded yet", product)
+        return None  # 还没上传 / 误删：当读不到（上一次好版本、产品内置照用）
     if response.status_code != 200:
         logger.warning("[line tutorials] %s HTTP %s", product, response.status_code)
         return None
@@ -152,28 +166,24 @@ def _fetch(product) -> Optional[dict]:
     return catalog
 
 
-def load(product, fetch: Callable[[str], Optional[dict]] = None) -> Optional[dict]:
-    """这个产品的目录（缓存 :data:`CACHE_SECONDS`）；读不到用上一次好版本；从没读到过 → ``None``。"""
+def load(product, fetch: Callable[[str], Optional[dict]] = None, builtin: Optional[dict] = None) -> Optional[dict]:
+    """这个产品的目录：读到了以 R2 为准（缓存 :data:`CACHE_SECONDS`）；读不到（网络、超时、格式不对、还没上传）用上一次好版本，
+    没有好版本用产品给的内置目录 ``builtin``（DMS 有线上已在用的三条，主会话 12-01：改接后不能比原来差）；都没有 → ``None``。
+    读失败后 :data:`MISS_SECONDS` 内不再去读，R2 出问题时不让每次点击都等超时。"""
     import frappe
 
     key = _KEY.format(product=product)
     cached = frappe.cache.get_value(key)
     if cached:
         return json.loads(cached)
-    catalog = (fetch or _fetch)(product)
+    catalog = None if frappe.cache.get_value(key + ":miss") else (fetch or _fetch)(product)
     if catalog is None:
+        frappe.cache.set_value(key + ":miss", "1", expires_in_sec=MISS_SECONDS)
         good = frappe.cache.get_value(key + ":good")
-        return json.loads(good) if good else None
-    if not catalog["categories"]:
-        # 目录文件不见了（404 当空目录）不冲掉上一次的好版本：误删时照常能看（这 10 分钟也按好版本回）
-        good = frappe.cache.get_value(key + ":good")
-        if good:
-            frappe.cache.set_value(key, good, expires_in_sec=CACHE_SECONDS)
-            return json.loads(good)
+        return json.loads(good) if good else builtin
     text = json.dumps(catalog, ensure_ascii=False)
     frappe.cache.set_value(key, text, expires_in_sec=CACHE_SECONDS)
-    if catalog["categories"]:
-        frappe.cache.set_value(key + ":good", text, expires_in_sec=GOOD_SECONDS)
+    frappe.cache.set_value(key + ":good", text, expires_in_sec=GOOD_SECONDS)
     return catalog
 
 

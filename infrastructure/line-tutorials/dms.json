@@ -7,10 +7,10 @@
     {
      "code": "setup",
      "title": {
-      "th": "ตั้งค่าเชื่อมต่อและพนักงาน",
-      "zh": "连接与员工设置",
-      "en": "Connection and staff setup",
-      "ja": "接続とスタッフの設定"
+      "th": "ตั้งค่าครั้งแรก",
+      "zh": "首次设置",
+      "en": "First-time setup",
+      "ja": "初回設定"
      },
      "youtube": "https://youtu.be/w6LfhValnQ8"
     }
@@ -22,10 +22,10 @@
     {
      "code": "customer",
      "title": {
-      "th": "เมนู 1 จัดทำข้อมูลลูกค้า",
-      "zh": "菜单 1 建立客户资料",
-      "en": "Menu 1: Create customer data",
-      "ja": "メニュー 1 顧客データの作成"
+      "th": "จัดทำข้อมูลลูกค้า",
+      "zh": "建立客户资料",
+      "en": "Create customer data",
+      "ja": "顧客データの作成"
      },
      "youtube": "https://youtu.be/Exx-jFaG9KY"
     }
@@ -37,10 +37,10 @@
     {
      "code": "booking",
      "title": {
-      "th": "เมนู 2 จัดทำใบจอง",
-      "zh": "菜单 2 新建订车单",
-      "en": "Menu 2: Create a booking",
-      "ja": "メニュー 2 予約の作成"
+      "th": "จัดทำใบจอง",
+      "zh": "新建订车单",
+      "en": "Create a booking",
+      "ja": "予約の作成"
      },
      "youtube": "https://youtu.be/YKyLuja5Ldg"
     }

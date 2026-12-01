@@ -108,10 +108,12 @@ Could not check the customer data. Please try again.,ตรวจสอบข้
 Could not read data from DMS. Please try again.,อ่านข้อมูลจาก DMS ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง
 Could not send the photo. Please try again.,ส่งรูปไม่สำเร็จ กรุณาลองอีกครั้ง
 Count,จำนวน
+Create a booking,จัดทำใบจอง
 "Create a car booking: choose the model and colour, then save",สร้างใบจองรถยนต์ เลือกรุ่น สี และบันทึกการจอง
 "Create a few extra DMS accounts used only by this system, with the same rights as the connection's account. When many people work at once, each request takes a free account instead of queueing on one. Do not sign in to these accounts on the DMS website.",สร้างบัญชี DMS เพิ่มอีกสองสามบัญชีสำหรับระบบนี้โดยเฉพาะ ให้มีสิทธิ์เท่ากับบัญชีของการเชื่อมต่อ เมื่อมีคนใช้งานพร้อมกันจำนวนมาก ระบบจะเลือกบัญชีที่ว่างให้ ไม่ต้องรอคิวบัญชีเดียว ห้ามนำบัญชีเหล่านี้ไปเข้าสู่ระบบบนเว็บ DMS
 "Create a new customer from an ID card, or update an existing customer",จัดทำข้อมูลลูกค้าใหม่จากบัตรประชาชน หรืออัปเดตข้อมูลลูกค้าเดิม
 Create and track bookings,สร้างและติดตามใบจอง
+Create customer data,จัดทำข้อมูลลูกค้า
 Credit/debit card,บัตรเครดิต/เดบิต
 Custom 1–30,กำหนดเอง 1–30
 Customer,ลูกค้า
@@ -167,6 +169,7 @@ Finance,ไฟแนนซ์
 Finance approved,ไฟแนนซ์อนุมัติแล้ว
 Finance pending,ไฟแนนซ์รออนุมัติ
 First name,ชื่อ
+First-time setup,ตั้งค่าครั้งแรก
 Fit the ID card inside the frame,กรุณาวางบัตรให้อยู่ในกรอบ
 Floor,ชั้น
 Freebies,รายการของแถม
@@ -564,8 +567,11 @@ dms.card.TXT_EXPIRED,รายการนี้หมดอายุแล้�
 dms.card.TXT_ID_CHECKSUM,อ่านเลขบัตรประชาชนได้ครบ 13 หลัก แต่หลักตรวจสอบไม่ผ่าน กรุณาตรวจสอบเลขบนบัตรอีกครั้ง แล้วถ่ายใหม่ให้เห็นเลขบัตรชัดเจน
 dms.card.TXT_INTRO,ถ่ายรูปบัตรประชาชนของลูกค้าเพื่อเริ่มบันทึกลูกค้าใหม่
 dms.card.TXT_LOOKUP_FAIL,ตรวจสอบข้อมูลลูกค้าไม่สำเร็จ กรุณาลองใหม่
+dms.card.TXT_MANUAL_BOOKING,จัดทำใบจอง
+dms.card.TXT_MANUAL_CUSTOMER,จัดทำข้อมูลลูกค้า
 dms.card.TXT_MANUAL_PICK,คู่มือการใช้งาน
 dms.card.TXT_MANUAL_PICK_SUB,เลือกหัวข้อเพื่อเปิดดูคลิป
+dms.card.TXT_MANUAL_SETUP,ตั้งค่าครั้งแรก
 dms.card.TXT_MENU_BAR,เมนู
 dms.card.TXT_MENU_D1,จัดทำข้อมูลลูกค้าใหม่จากบัตรประชาชน หรืออัปเดตข้อมูลลูกค้าเดิม
 dms.card.TXT_MENU_D2,สร้างใบจองรถยนต์ เลือกรุ่น สี และบันทึกการจอง

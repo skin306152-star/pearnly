@@ -111,7 +111,8 @@ class ManualTests(Isolated):
         tutorials = importlib.import_module("pearnly_core.line_ui.tutorials")
         with patch.object(tutorials, "load", return_value=cat) as load:
             self.manual.open_manual("tok", self.menu, cell)
-        load.assert_called_once_with("dms")
+        self.assertEqual(load.call_args.args, ("dms",))
+        self.assertEqual(load.call_count, 1)
         (token, (message,)), = self.replies[-1:]
         return message
 
@@ -144,6 +145,30 @@ class ManualTests(Isolated):
         # 10 月旧聊天里的「6.0」按钮（item=setup）不是分类：回分类卡
         message = self.opened(catalog(("customer", [("customer", YOUTUBE)])), "setup")
         self.assertEqual(message["altText"], "dms.card.TXT_MANUAL_PICK")
+
+    def test_without_any_catalog_the_three_videos_live_since_october_still_open(self):
+        """主会话 12-01：R2 目录从没读到过、读失败又没有好版本时用内置的三条，不比改接前差。"""
+        tutorials = importlib.import_module("pearnly_core.line_ui.tutorials")
+        with patch.object(tutorials, "load", side_effect=lambda product, builtin=None: builtin):
+            self.manual.open_manual("tok", self.menu)
+            categories = self.replies[-1][1][0]
+            self.manual.open_manual("tok", self.menu, "booking")
+            videos = self.replies[-1][1][0]
+        self.assertEqual([data(row["action"]["data"])["item"] for row in self.rows(categories)], ["portal", "customer", "booking"])
+        self.assertEqual(self.rows(videos)[0]["action"]["uri"], "https://youtu.be/YKyLuja5Ldg")
+        self.assertEqual(self.rows(videos)[0]["contents"][2]["contents"][0]["text"], "dms.card.TXT_MANUAL_BOOKING")
+
+    def test_the_builtin_matches_the_catalog_uploaded_to_r2(self):
+        import json
+
+        uploaded = json.loads((ROOT / "infrastructure/line-tutorials/dms.json").read_text(encoding="utf-8"))
+        got = [(c["cell"], t["code"], t["youtube"]) for c in uploaded["categories"] for t in c["topics"]]
+        self.assertEqual(got, [(cell, code, url) for cell, code, _key, url in self.manual.BUILTIN])
+        with open(APP / "i18n/messages.tsv", encoding="utf-8") as handle:
+            rows = {row[4]: row[:4] for row in csv.reader(handle, delimiter="\t", quoting=csv.QUOTE_NONE) if len(row) >= 5}
+        for category, (_cell, _code, key, _url) in zip(uploaded["categories"], self.manual.BUILTIN):
+            en, zh, th, ja = rows[key]
+            self.assertEqual(category["topics"][0]["title"], {"en": en, "zh": zh, "th": th, "ja": ja}, key)
 
     def test_no_reply_token_sends_nothing(self):
         tutorials = importlib.import_module("pearnly_core.line_ui.tutorials")
@@ -268,8 +293,10 @@ class GlossaryTests(unittest.TestCase):
             self.assertIsNotNone(values, key)
             self.assertTrue(all(value.strip() for value in values), key)
         self.assertEqual(rows["dms.card.TXT_MENU_ITEM6"][2], "คู่มือ")
-        # 12-01 起视频在 YouTube：「暂未上线」与 6.x 快捷按钮的词条已删
+        # 12-01 起视频在 YouTube：「暂未上线」与 6.x 快捷按钮的词条已删；三条标题留作内置目录的标题
         self.assertFalse([key for key in rows if key.startswith(("dms.manual.quick.", "dms.card.TXT_MANUAL_NOT_READY"))])
+        for code in ("setup", "customer", "booking"):
+            self.assertIn("dms.card.TXT_MANUAL_" + code.upper(), rows)
 
 
 if __name__ == "__main__":

@@ -3,7 +3,8 @@
 
 用户 2026-12-01（第二版）：ERP、Cowork、DMS 统一——点「使用手册」出功能分类卡，点分类出带编号的视频，点视频一律打开 YouTube，
 不在 LINE 里播（原来的「6.0 / 6.1 / 6.2 快捷按钮 + LINE 视频消息」与站点配置 `pearnly_dms_manual_*` 已去掉）。
-教程目录在 R2（`infrastructure/line-tutorials/dms.json` 校验后上传），加 / 换视频不部署；目录里没有可看的视频时回主菜单卡。
+教程目录在 R2（`infrastructure/line-tutorials/dms.json` 校验后上传），加 / 换视频不部署；R2 读不到时用上一次好版本，
+再没有就用这里内置的三条（:data:`BUILTIN`），不比改接前差；目录里确实没有可看的视频时回主菜单卡。
 
 分类 = DMS 菜单上已有的项（标题、图标、配色同菜单卡那一行，不另造）：进入 DMS（网页设置）/ 客户资料 / 订车。
 条目码同时是 postback 的 ``item=``；10 月旧聊天里的「6.1 / 6.2」按钮（``item=customer`` / ``booking``）点了正好进对应分类，
@@ -27,6 +28,22 @@ CELLS = {
     "customer": ("menu-1", "THEME_BLUE", "TXT_MENU_ITEM1"),
     "booking": ("menu-2", "THEME_PINK", "TXT_MENU_ITEM2"),
 }
+
+
+# 内置目录：线上 10 月起就能看的三条（主会话 12-01：改接后不能比原来差）。R2 目录从没读到过、或读失败且没有上一次好版本时用它；
+# 读到了以 R2 为准（`infrastructure/line-tutorials/dms.json` 与这里同内容）。标题用原来的手册词条（四语在 DMS 术语表）。
+BUILTIN = (
+    ("portal", "setup", "dms.card.TXT_MANUAL_SETUP", "https://youtu.be/w6LfhValnQ8"),
+    ("customer", "customer", "dms.card.TXT_MANUAL_CUSTOMER", "https://youtu.be/Exx-jFaG9KY"),
+    ("booking", "booking", "dms.card.TXT_MANUAL_BOOKING", "https://youtu.be/YKyLuja5Ldg"),
+)
+
+
+def builtin() -> dict:
+    return {"version": 0, "categories": [
+        {"cell": cell, "topics": [{"code": code, "title": {lang: i18n.t(key, lang=lang) for lang in ("th", "zh", "en", "ja")},
+                                   "youtube": url}]}
+        for cell, code, key, url in BUILTIN]}
 
 
 def cells() -> Dict[str, dict]:
@@ -56,7 +73,7 @@ def open_manual(reply_token: str, menu: Callable[[], dict], cell: str = "") -> N
     点分类的回分类卡、开手册的回主菜单卡（``menu()``，按这个人的权限画）。只用回覆令牌。"""
     from pearnly_core.line_ui import tutorials
 
-    catalog = tutorials.load("dms")
+    catalog = tutorials.load("dms", builtin=builtin())
     reply = messages(catalog, cell)
     if reply is None and cell:
         reply = messages(catalog, "")

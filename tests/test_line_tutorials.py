@@ -59,6 +59,15 @@ class Problems(unittest.TestCase):
             {"code": "a", "title": title("a"), "video": "https://x/a.mp4", "preview": "https://x/a.jpg"}]))))
         self.assertIn("unknown field(s) preview, video", found)
 
+    def test_one_youtube_address_per_topic_and_no_repeated_titles_in_a_category(self):
+        """用户 12-01「每个视频主题和跳转链接能否一对一」：同一个地址不能登记给两条主题（跨分类也不行）；同一功能下标题不重复。"""
+        same = catalog(("collection", [topic("a")]), ("purchase", [{"code": "b", "title": title("b"), "youtube": "https://youtu.be/a"}]))
+        self.assertIn("is already used by category 1 topic 1", " ".join(tutorials.problems(same)))
+        twin = catalog(("collection", [topic("a"), {"code": "b", "title": title("a"), "youtube": "https://youtu.be/b"}]))
+        found = " ".join(tutorials.problems(twin))
+        for lang in tutorials.LANGS:
+            self.assertIn(f"title.{lang} repeats another topic of this category", found)
+
     def test_duplicate_codes_cells_and_unknown_cells(self):
         found = " ".join(tutorials.problems(catalog(("collection", [topic("a"), topic("a")]), ("collection", [])),
                                             cells={"purchase"}))
@@ -97,6 +106,12 @@ class Answer(unittest.TestCase):
         self.assertEqual(got, [("1", "中 cc", {"type": "uri", "label": "1 中 cc", "uri": "https://youtu.be/cc"}),
                                ("2", "中 web", {"type": "uri", "label": "2 中 web", "uri": "https://youtu.be/web"})])
 
+    def test_the_nth_button_opens_the_nth_topics_own_address(self):
+        topics = [topic(f"t{n}") for n in range(1, 8)]
+        card, = answer("collection", catalog(("collection", topics)))
+        self.assertEqual([row["action"]["uri"] for row in rows(card)], [t["youtube"] for t in topics])
+        self.assertEqual([row["contents"][1]["text"] for row in rows(card)], [str(n) for n in range(1, 8)])
+
     def test_a_stale_category_falls_back(self):
         self.assertIsNone(answer("purchase", catalog(("collection", [topic("cc")]))))
 
@@ -131,20 +146,29 @@ class Load(unittest.TestCase):
         fetch.assert_called_once_with("erp")
         self.assertEqual(json.loads(self.store["pearnly:line-tutorials:erp:good"]), good)
 
-    def test_an_unreadable_catalog_uses_the_last_good_copy_or_nothing(self):
+    def test_an_unreadable_catalog_uses_the_last_good_copy_then_the_products_builtin_then_nothing(self):
+        """主会话 12-01：读不到（还没上传、网络、超时、格式不对）用上一次好版本；没有好版本用产品内置（DMS 线上已在用的三条）；
+        读到了以 R2 为准。"""
+        builtin = catalog(("customer", [topic("builtin")]))
         self.assertIsNone(tutorials.load("erp", lambda product: None))
+        self.store.clear()
+        self.assertEqual(tutorials.load("dms", lambda product: None, builtin=builtin), builtin)
+        self.store.clear()
         good = catalog(("collection", [topic("cc")]))
-        self.store["pearnly:line-tutorials:erp:good"] = json.dumps(good)
-        self.assertEqual(tutorials.load("erp", lambda product: None), good)
+        self.store["pearnly:line-tutorials:dms:good"] = json.dumps(good)
+        self.assertEqual(tutorials.load("dms", lambda product: None, builtin=builtin), good)
+        self.store.clear()
+        fresh = catalog(("booking", [topic("r2")]))
+        self.assertEqual(tutorials.load("dms", lambda product: fresh, builtin=builtin), fresh)
 
-    def test_a_missing_catalog_does_not_wipe_the_last_good_copy(self):
-        good = catalog(("collection", [topic("cc")]))
-        self.store["pearnly:line-tutorials:erp:good"] = json.dumps(good)
-        self.assertEqual(tutorials.load("erp", lambda product: {"version": 0, "categories": []}), good)
-        self.assertEqual(tutorials.load("erp", lambda product: {"version": 0, "categories": []}), good)  # 缓存里也是好版本
-        self.assertEqual(json.loads(self.store["pearnly:line-tutorials:erp:good"]), good)
+    def test_after_a_failed_read_the_next_taps_do_not_wait_on_r2_again(self):
+        fetch = mock.Mock(return_value=None)
+        tutorials.load("erp", fetch)
+        tutorials.load("erp", fetch)
+        fetch.assert_called_once_with("erp")
+        self.assertEqual(tutorials.FETCH_TIMEOUT, 2)   # webhook 里读：慢就放弃，不把整个回复拖没
 
-    def test_fetch_rejects_a_broken_catalog_and_treats_a_missing_one_as_empty(self):
+    def test_fetch_rejects_a_broken_catalog_and_treats_a_missing_one_as_unreadable(self):
         # 不依赖本机装没装 requests：换成同形状的假模块（只用到 get 与两个异常类）
         class RequestException(Exception):
             pass
@@ -159,8 +183,9 @@ class Load(unittest.TestCase):
             return types.SimpleNamespace(status_code=status, json=lambda: body)
 
         with mock.patch.object(requests, "get", return_value=response(404, None)) as get:
-            self.assertEqual(tutorials._fetch("erp"), {"version": 0, "categories": []})
+            self.assertIsNone(tutorials._fetch("erp"))
         self.assertEqual(get.call_args.args[0], "https://media.pearnly.com/line-tutorials/erp.json")
+        self.assertEqual(get.call_args.kwargs["timeout"], 2)
         with mock.patch.object(requests, "get", return_value=response(200, {"categories": [{"cell": "x"}]})):
             self.assertIsNone(tutorials._fetch("erp"))
         with mock.patch.object(requests, "get", side_effect=requests.ConnectionError("down")):

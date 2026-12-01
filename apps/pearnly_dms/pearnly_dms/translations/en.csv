@@ -108,10 +108,12 @@ Could not check the customer data. Please try again.,Could not check the custome
 Could not read data from DMS. Please try again.,Could not read data from DMS. Please try again.
 Could not send the photo. Please try again.,Could not send the photo. Please try again.
 Count,Count
+Create a booking,Create a booking
 "Create a car booking: choose the model and colour, then save","Create a car booking: choose the model and colour, then save"
 "Create a few extra DMS accounts used only by this system, with the same rights as the connection's account. When many people work at once, each request takes a free account instead of queueing on one. Do not sign in to these accounts on the DMS website.","Create a few extra DMS accounts used only by this system, with the same rights as the connection's account. When many people work at once, each request takes a free account instead of queueing on one. Do not sign in to these accounts on the DMS website."
 "Create a new customer from an ID card, or update an existing customer","Create a new customer from an ID card, or update an existing customer"
 Create and track bookings,Create and track bookings
+Create customer data,Create customer data
 Credit/debit card,Credit/debit card
 Custom 1–30,Custom 1–30
 Customer,Customer
@@ -167,6 +169,7 @@ Finance,Finance
 Finance approved,Finance approved
 Finance pending,Finance pending
 First name,First name
+First-time setup,First-time setup
 Fit the ID card inside the frame,Fit the ID card inside the frame
 Floor,Floor
 Freebies,Freebies
@@ -564,8 +567,11 @@ dms.card.TXT_EXPIRED,This item has expired. Please start again.
 dms.card.TXT_ID_CHECKSUM,"The 13-digit ID number was read, but its check digit does not match. Please check the number on the card, then retake the photo so the number is clearly visible."
 dms.card.TXT_INTRO,Take a photo of the customer's ID card to start a new customer record.
 dms.card.TXT_LOOKUP_FAIL,Could not check the customer data. Please try again.
+dms.card.TXT_MANUAL_BOOKING,Create a booking
+dms.card.TXT_MANUAL_CUSTOMER,Create customer data
 dms.card.TXT_MANUAL_PICK,User manual
 dms.card.TXT_MANUAL_PICK_SUB,Choose a topic to play its video
+dms.card.TXT_MANUAL_SETUP,First-time setup
 dms.card.TXT_MENU_BAR,Menu
 dms.card.TXT_MENU_D1,"Create a new customer from an ID card, or update an existing customer"
 dms.card.TXT_MENU_D2,"Create a car booking: choose the model and colour, then save"
