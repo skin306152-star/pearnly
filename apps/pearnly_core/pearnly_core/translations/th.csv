@@ -382,6 +382,7 @@ Flow Status,สถานะขั้นตอน
 For an inbound document the counterparty tax ID cannot be your own,เลขประจำตัวผู้เสียภาษีของคู่ค้าในเอกสารซื้อต้องไม่ตรงกับของบริษัท
 Frappe Light,ธีม Pearnly
 Freeze,ตรึง
+Freeze header and column,ตรึงหัวตารางและคอลัมน์
 From Express history,ตามเอกสารเดิมใน Express
 From the document type,ตามประเภทเอกสาร
 Full Name,ชื่อ-นามสกุล
@@ -824,6 +825,7 @@ System Type,ประเภทระบบ
 System URL,ที่อยู่ระบบ
 System URL is not filled in,ต้องระบุที่อยู่ระบบ
 System URL is required,ต้องระบุที่อยู่ระบบ
+Table header,หัวตาราง
 Target ERP,ERP ปลายทาง
 Task cost limit reached,ถึงวงเงินค่าใช้จ่ายของงานแล้ว
 Task default,ค่าเริ่มต้นของงาน

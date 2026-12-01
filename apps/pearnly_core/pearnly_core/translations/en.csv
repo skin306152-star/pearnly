@@ -381,6 +381,7 @@ Flow Status,Flow Status
 For an inbound document the counterparty tax ID cannot be your own,For an inbound document the counterparty tax ID cannot be your own
 Frappe Light,Pearnly
 Freeze,Freeze
+Freeze header and column,Freeze header and column
 From Express history,From Express history
 From the document type,From the document type
 Full Name,Full Name
@@ -822,6 +823,7 @@ System Type,System Type
 System URL,System URL
 System URL is not filled in,System URL is not filled in
 System URL is required,System URL is required
+Table header,Table header
 Target ERP,Target ERP
 Task cost limit reached,Task cost limit reached
 Task default,Task default

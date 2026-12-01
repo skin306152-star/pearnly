@@ -25,12 +25,13 @@
 		const known = new Set(fields.filter(name => name !== subject));
 		const hidden = Array.isArray(saved?.hidden) ? saved.hidden.filter(name => known.has(name)) : [];
 		const fallback = mobile() && subject ? [subject] : [];
-		if (!Array.isArray(saved?.frozen)) return {hidden, frozen: fallback};
+		const header = saved?.header === true;  // 冻结表头（12-01 用户：往下滚表头停在顶部；默认不勾）
+		if (!Array.isArray(saved?.frozen)) return {hidden, frozen: fallback, header};
 		// 冻结的只能是从第一列起连着的几列（同表格软件的冻结）：sticky 的格子要滑到左边缘才停住，前面没冻的列让它停不到
 		// （12-01 真机：名称不冻、只冻「仓库」，整表一起滑）。记着的不是连着的（旧设置）就回到默认
 		const wanted = new Set(saved.frozen);
 		const frozen = leading(fields.filter(name => name === subject || !hidden.includes(name)), wanted);
-		return {hidden, frozen: saved.frozen.length && frozen.length !== saved.frozen.filter(name => fields.includes(name) && !hidden.includes(name)).length
+		return {hidden, header, frozen: saved.frozen.length && frozen.length !== saved.frozen.filter(name => fields.includes(name) && !hidden.includes(name)).length
 			? fallback : frozen};
 	}
 
@@ -71,24 +72,31 @@
 	const visible = (fields, chosen, subject) => fields.filter(name => name === subject || !chosen.hidden.includes(name));
 
 	// 选列对话框。columns: [{fieldname, label}]（第一项是 subject）；width_of(fieldname) 量一列此刻的宽；room = 可冻结的最大宽度
-	function open({columns, chosen, width_of, room, on_save}) {
+	// header_item：「冻结」组第一项放「表头」（手机布局；组标题随之改为「冻结表头与列」，12-01 用户定）。词条用自己的「Table header」，
+	// 不沿用 Frappe 的「Header」（那条的译文一改，打印格式页眉、信头等处跟着变，12-01 主会话定）
+	const HEADER = "__pearnly_header__";
+	function open({columns, chosen, width_of, room, on_save, header_item = false}) {
 		const subject = columns[0].fieldname;
 		const fields = columns.map(col => col.fieldname);
 		const options = picked => columns.map(col => ({label: escape(__(col.label || col.fieldname)), value: col.fieldname,
 			checked: picked(col.fieldname)}));
+		const freeze_options = header_item
+			? [{label: escape(__("Table header")), value: HEADER, checked: Boolean(chosen.header)}, ...options(name => chosen.frozen.includes(name))]
+			: options(name => chosen.frozen.includes(name));
 		const dialog = new frappe.ui.Dialog({
 			title: __("Select Columns"),
 			fields: [
 				{fieldtype: "MultiCheck", fieldname: "shown", label: __("Show"), sort_options: false, columns: 1,
 					options: options(name => !chosen.hidden.includes(name)), on_change: () => lock()},
-				{fieldtype: "MultiCheck", fieldname: "frozen", label: __("Freeze"), sort_options: false, columns: 1,
-					options: options(name => chosen.frozen.includes(name)), on_change: () => lock()},
+				{fieldtype: "MultiCheck", fieldname: "frozen", label: header_item ? __("Freeze header and column") : __("Freeze"),
+					sort_options: false, columns: 1, options: freeze_options, on_change: () => lock()},
 			],
 			primary_action_label: __("Save"),
 			primary_action: values => {
 				const shown = new Set([subject, ...(values.shown || [])]);
 				const next = {hidden: fields.filter(name => !shown.has(name)),
-					frozen: leading(fields.filter(name => shown.has(name)), new Set(values.frozen || []))};
+					frozen: leading(fields.filter(name => shown.has(name)), new Set(values.frozen || [])),
+					header: header_item ? (values.frozen || []).includes(HEADER) : Boolean(chosen.header)};
 				dialog.hide();
 				frappe.utils.play_sound?.("click");
 				return on_save(next);
@@ -104,6 +112,7 @@
 			for (const el of boxes("shown")) if (el.dataset.unit === subject) { el.checked = true; el.disabled = true; }
 			for (const el of boxes("frozen")) {
 				const name = el.dataset.unit;
+				if (name === HEADER) continue;  // 表头与各列互不影响
 				if (el.checked && !frozen.includes(name)) { el.checked = false; $(el).trigger("change"); }
 				el.disabled = !el.checked && (name !== next || used + width_of(name) > room);
 			}
@@ -157,5 +166,43 @@
 		}
 	}
 
-	p.table_columns = {key, load, save, visible, open, stick, background, room, kind, text_width, mobile};
+	// 冻结表头（12-01 用户：往下滚表头停在顶部，左右滑和现在一样）。表格外层为横滑是 `overflow-x: auto`，浏览器把它当成纵向 sticky 的
+	// 参照，`position: sticky; top` 停不住（实测下滚 700px 表头跑到 −504px）：表头留在横滑容器里（左右滑照旧、冻结列头照旧 sticky left），
+	// 页面上下滚时按滚动量把表头整行往下平移、停在 `top_of()` 给的那条线下（页头下沿 / 弹窗顶），到表格最后一行为止。
+	// 滚动监听 passive + requestAnimationFrame 合帧，滚动时只读 scrollTop、只写 transform；几何量一次缓存，`measure()` 重量（重画、转屏、页头变高）。
+	// head：表头那一行的容器；scroller：上下滚动的那个元素；last()：表格最后一行；top_of()：停的那条线（视口坐标）；返回 {measure, detach}
+	function pin_header({head, scroller, last, top_of}) {
+		let geo = null, frame = 0;
+		const place = () => {
+			frame = 0;
+			if (!geo || !head.isConnected) return;
+			const shift = Math.min(Math.max(0, scroller.scrollTop - geo.start), geo.room);
+			head.style.transform = shift ? `translateY(${shift}px)` : "";
+			head.classList.toggle("pearnly-head-pinned", shift > 0);
+		};
+		const on_scroll = () => { if (!frame) frame = requestAnimationFrame(place); };
+		const measure = () => {
+			head.style.transform = "";
+			head.classList.remove("pearnly-head-pinned");
+			if (!head.offsetParent) { geo = null; return; }
+			const top = head.getBoundingClientRect().top, end = last()?.getBoundingClientRect().bottom ?? top;
+			// 滚到 scrollTop = start 时表头上沿碰到停线；最多平移到表头底边贴住最后一行底边
+			geo = {start: scroller.scrollTop + top - top_of(), room: Math.max(0, end - top - head.getBoundingClientRect().height)};
+			place();
+		};
+		scroller.addEventListener("scroll", on_scroll, {passive: true});
+		window.addEventListener("resize", measure);
+		window.addEventListener("orientationchange", measure);
+		measure();
+		return {measure, detach() {
+			scroller.removeEventListener("scroll", on_scroll);
+			window.removeEventListener("resize", measure);
+			window.removeEventListener("orientationchange", measure);
+			if (frame) cancelAnimationFrame(frame);
+			head.style.transform = "";
+			head.classList.remove("pearnly-head-pinned");
+		}};
+	}
+
+	p.table_columns = {pin_header, key, load, save, visible, open, stick, background, room, kind, text_width, mobile};
 })();

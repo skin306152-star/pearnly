@@ -81,16 +81,32 @@ const check=(hover)=>{const b=box(); if(!b) return {error:'no list'}; const br=b
 const slide=async(where)=>{const b=box(); if(b){b.scrollLeft=where==='end'?b.scrollWidth:where==='mid'?(b.scrollWidth-b.clientWidth)/2:0;} await pause(400);};
 const hover_row=()=>{const r=rows()[1]||rows()[0]; return r?{row:r, bg:shown_bg(r.closest('.list-row-container'))}:null;};
 const menu_item=()=>{const here=frappe.container?.page; return [...(here?.querySelectorAll('.page-head .dropdown-menu .dropdown-item, .page-head .menu-item')||[])].find(e=>(e.textContent||'').trim()==='选择列');};
-const pick=async(freeze,most=9)=>{const m=menu_item(); if(!m) return {error:'no menu item'}; m.click();
+const HEADER='__pearnly_header__';
+const pick=async(freeze,most=9,header=false)=>{const m=menu_item(); if(!m) return {error:'no menu item'}; m.click();
   for(let k=0;k<40&&!document.querySelector('.modal.show [data-fieldname="frozen"]');k++) await pause(250); await pause(500);
   const d=document.querySelector('.modal.show'); const boxes=g=>[...d.querySelectorAll(`[data-fieldname="${g}"] input[type=checkbox]`)];
-  const names=boxes('frozen').map(e=>e.dataset.unit); const set=(el,on)=>{if(el&&el.checked!==on){el.checked=on; $(el).trigger('change');}};
+  const names=boxes('frozen').map(e=>e.dataset.unit).filter(n=>n!==HEADER); const has_header=boxes('frozen').some(e=>e.dataset.unit===HEADER);
+  const set=(el,on)=>{if(el&&el.checked!==on){el.checked=on; $(el).trigger('change');}};
   for(const el of boxes('frozen')) set(el,false); await pause(200);
   const want=freeze(names); const got=[];
   for(const n of want){if(got.length>=most) break; const el=boxes('frozen').find(e=>e.dataset.unit===n); if(el&&!el.disabled){set(el,true); got.push(n);} await pause(150);}
+  if(header) set(boxes('frozen').find(e=>e.dataset.unit===HEADER),true);
+  const title=(d.querySelector('[data-fieldname="frozen"] .control-label, [data-fieldname="frozen"] label')?.innerText||'').trim();
   d.querySelector('.modal-footer .btn-primary').click(); for(let k=0;k<40&&document.querySelector('.modal.show');k++) await pause(250);
   for(let k=0;k<40&&JSON.stringify([...(head()?.querySelectorAll('.pearnly-frozen')||[])].map(c=>c.dataset.fieldname))!==JSON.stringify(got);k++) await pause(250);
-  await idle(); await wait_rows(); return {names, got};};
+  await idle(); await wait_rows(); return {names, got, has_header, title};};
+// 冻结表头（12-01）：页面上下滚的那个元素、停的那条线（页头下沿）、表头容器
+const page_scroller=()=>document.querySelector('.main-section');
+const bar_bottom=()=>(frappe.container?.page?.querySelector('.page-head')||document.querySelector('.page-head'))?.getBoundingClientRect().bottom||0;
+const head_box=()=>root()?.querySelector('.frappe-list .result .list-row-container:first-child');
+const head_state=()=>{const h=head_box(); if(!h) return null; const r=h.getBoundingClientRect(); const bar=bar_bottom(); const leaks=[];
+  // 表头区域里取不到下方行的字（上午的漏字不能在纵向重演）
+  for(let y=r.top+2;y<r.bottom-1;y+=6) for(let x=r.left+4;x<r.right-4;x+=24){const el=document.elementFromPoint(x,y); if(el&&!el.closest('.tooltip')&&!h.contains(el)&&el.closest('.frappe-list .result')) {leaks.push([Math.round(x),Math.round(y),(el.className||el.tagName).toString().slice(0,30)]); if(leaks.length>5) break;}}
+  const fz=h.querySelector('.pearnly-frozen'), b=box();
+  return {top:Math.round(r.top), bar:Math.round(bar), scroll:Math.round(page_scroller()?.scrollTop||0), leaks,
+    frozen_left: fz&&b?Math.round(fz.getBoundingClientRect().left-b.getBoundingClientRect().left-b.clientLeft):null, pinned:h.classList.contains('pearnly-head-pinned')};};
+const page_down=async(px)=>{const s=page_scroller(); if(s){s.scrollTop=px;} await pause(500);};
+
 """.replace("__LONG__", json.dumps(LONG))
 
 
@@ -120,6 +136,27 @@ def steps(params, camera_code=None):
                     + again + "await slide('end'); return {...check(), picked};"})
         out.append({"name": "复原冻结", "js": LIB + "const picked=await pick(names=>names.slice(0,1));" + again
                     + "await slide('end'); return {...check(), picked};"})
+    if not page:
+        # 弹窗里的列表（12-01 主会话定）：手机上默认冻结表头，不出选项。列表区下滚表头停在列表区顶上、表头区域里取不到下方行的字、
+        # 中段横滑冻结列头仍在左边缘；关掉弹窗后不再跟着滚（解绑）
+        out.append({"name": "弹窗表头", "shot": True, "file": "8-dialog-header", "js": LIB +
+                    # 弹窗里的列表结果区限高、自己上下滚：表头停在结果区顶上
+                    "const m=document.querySelector('[data-frozen-root]'); const b=box(); const top=()=>Math.round(b.getBoundingClientRect().top+b.clientTop);"
+                    "await slide('start'); b.scrollTop=300; await pause(500); const h=head_box();"
+                    "const st=head_state(); const down={...st, bar:top(), scroll:Math.round(b.scrollTop)}; await slide('mid'); const mid={...head_state(), bar:top()};"
+                    "m.querySelector('.modal-header .btn-modal-close, .modal-header [data-dismiss=modal], .modal-header .close')?.click(); await pause(800);"
+                    "const after={transform:h.style.transform, pinned:h.classList.contains('pearnly-head-pinned')};"
+                    "return {down, mid, after};"})
+    if page and params.get("header"):
+        # 冻结表头（只在手机布局出这一项）：勾上 → 页面下滚表头停在页头下沿、表头区域里取不到下方行的字、中段横滑冻结列头仍在左边缘；
+        # 再取消 → 表头随页面滚走
+        out += [
+            {"name": "冻结表头", "shot": True, "file": "8-header", "js": LIB + "await slide('start'); await page_down(0);"
+             "const picked=await pick(names=>names.slice(0,1),1,true); await page_down(600); const down=head_state(); await slide('mid');"
+             "const mid=head_state(); return {...check(), picked, down, mid};"},
+            {"name": "取消冻结表头", "js": LIB + "await page_down(0); const picked=await pick(names=>names.slice(0,1),1,false);"
+             "await page_down(600); const down=head_state(); await page_down(0); return {picked, down};"},
+        ]
     out += [
         {"name": "375 宽", "width": 375, "shot": True, "file": "6-375", "js": LIB + "await pause(1200); await idle();" + again + "await slide('end'); return check();"},
         {"name": "412 宽", "width": 412, "shot": True, "file": "7-412", "js": LIB + "await pause(1200); await idle();" + again + "await slide('end'); return check();"},
@@ -155,6 +192,27 @@ def judge(params, results, camera_code=None):
         cases.append({"case": "手机上整页列表的结果区不自带纵向滚动（随内容长、跟页面一起滚；表头不压第一行、没有内层滚动条）",
                       "seen": {name: (by.get(name) or {}).get("inner_scroll") for name in looked},
                       "ok": all((by.get(name) or {}).get("inner_scroll") is not None and by[name]["inner_scroll"] <= 1 for name in looked)})
+    if "弹窗表头" in by:
+        v = by.get("弹窗表头") or {}
+        down, mid, after = v.get("down") or {}, v.get("mid") or {}, v.get("after") or {}
+        cases.append({"case": "弹窗里的列表手机上默认冻结表头：列表区下滚表头停在列表区顶上、表头区域里取不到下方行的字、中段横滑冻结列头仍在左边缘、关弹窗后解绑",
+                      "seen": v,
+                      "ok": down.get("scroll", 0) > 0 and all(abs((st.get("top") or 0) - (st.get("bar") or 0)) <= 1 and not st.get("leaks") for st in (down, mid))
+                      and mid.get("frozen_left") is not None and abs(mid["frozen_left"]) <= 2 and not after.get("pinned")})
+    if "冻结表头" in by and not mobile:
+        cases.append({"case": "电脑宽度：选择列里不出「表头」这一项、组标题照旧「冻结」", "seen": (by.get("冻结表头") or {}).get("picked"),
+                      "ok": not ((by.get("冻结表头") or {}).get("picked") or {}).get("has_header")
+                      and ((by.get("冻结表头") or {}).get("picked") or {}).get("title") == "冻结"})
+    if "冻结表头" in by and mobile:
+        on, off = by.get("冻结表头") or {}, by.get("取消冻结表头") or {}
+        down, mid = on.get("down") or {}, on.get("mid") or {}
+        cases.append({"case": "冻结表头：选择列「冻结表头与列」组第一项「表头」；勾上后页面下滚表头停在页头下沿、表头区域里取不到下方行的字、中段横滑冻结列头仍在左边缘",
+                      "seen": {"picked": on.get("picked"), "down": down, "mid": mid},
+                      "ok": bool((on.get("picked") or {}).get("has_header")) and (on.get("picked") or {}).get("title") == "冻结表头与列"
+                      and down.get("scroll", 0) > 0 and all(abs((st.get("top") or 0) - (st.get("bar") or 0)) <= 1 and not st.get("leaks") for st in (down, mid))
+                      and mid.get("frozen_left") is not None and abs(mid["frozen_left"]) <= 2})
+        cases.append({"case": "取消冻结表头：表头随页面滚走（与没有这项时一样）", "seen": off.get("down"),
+                      "ok": (off.get("down") or {}).get("top", 0) < (off.get("down") or {}).get("bar", 0) - 5})
     if "改冻结列" in by:
         picked = refrozen.get("picked") or {}
         cases.append({"case": "选择列改冻结：手机上名称不冻时后面的列勾不上（冻结只能从第一列起连着）、电脑名称加第二列一起冻",

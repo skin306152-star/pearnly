@@ -382,6 +382,7 @@ Flow Status,進行ステータス
 For an inbound document the counterparty tax ID cannot be your own,仕入伝票では取引先の税番号を自社と同じにできません
 Frappe Light,Pearnly
 Freeze,固定
+Freeze header and column,見出しと列を固定
 From Express history,Express の過去伝票から
 From the document type,書類の種類から判断
 Full Name,氏名
@@ -824,6 +825,7 @@ System Type,システム種別
 System URL,システムURL
 System URL is not filled in,システムURLが未入力です
 System URL is required,システムURLは必須です
+Table header,見出し
 Target ERP,連携先 ERP
 Task cost limit reached,このタスクの費用上限に達しました
 Task default,タスクの既定値

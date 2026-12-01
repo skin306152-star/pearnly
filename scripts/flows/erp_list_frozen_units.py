@@ -26,6 +26,8 @@ def prepare(lab, manifest):
     name = "รถกระบะ " + tag.lower()
     # 副号与商品的码同一个命名空间、最长 40：长泰文放在颜色（最长 60）
     units = [("A" + tag, "E" + tag + "1", base.LONG), (("MR0" + tag + "9876543210")[:17], "E" + tag + "2", "ดำ"), ("B" + tag, "E" + tag + "3", "เทา")]
+    # 再加 9 台短号：弹窗要比屏幕高、滚得动，才验得了冻结表头（12-01）
+    units += [("C" + tag + str(n), "F" + tag + str(n), "ขาว") for n in range(9)]
     made = lab.python(manifest["site"], f"""
 from pearnly_erp_portal.inventory import documents, serials
 from pearnly_erp_portal.masters import company as companies
@@ -37,7 +39,7 @@ house = frappe.get_all("ERP Warehouse", filters={{"company": company, "is_active
 product = products.create_product(product_name={name!r}, unit="คัน", unit_price=100, default_cost=10)["name"]
 frappe.db.commit()
 documents.create_entry(direction="in", posting_date=frappe.utils.nowdate(), warehouse=house, submit=True,
-                       lines=[{{"product": product, "qty": 3, "unit": "คัน", "unit_cost": 10}}])
+                       lines=[{{"product": product, "qty": {len(units)}, "unit": "คัน", "unit_cost": 10}}])
 frappe.db.commit()
 serials.turn_on(product, units=[{{"serial_no": no, "secondary_no": second, "color": color, "warehouse": house}} for no, second, color in {units!r}],
                 kind="vehicle")

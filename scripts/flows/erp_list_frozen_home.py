@@ -29,7 +29,8 @@ frappe.db.commit()
 print(json.dumps({{"ok": True}}))
 """)
     # 一样高的行看字体（说明与日期各折几行随字体变，GitHub 机器与本机不同）：这一页只要求两种高矮不一的行
-    return {"route": "pearnly-home", "tag": tag, "no_even": True}
+    # 首页扣费一页 20 行，页面滚得动：冻结表头在这一页验（`header`）
+    return {"route": "pearnly-home", "tag": tag, "no_even": True, "header": True}
 
 
 steps, judge, verify, cleanup = base.steps, base.judge, base.verify, base.cleanup

@@ -76,36 +76,39 @@ test('手机上行照电脑画全部列，画完把 is_mobile 还原', async () 
 
 test('没记过：全部列显示；手机冻结名称列，电脑不冻结；页面菜单有「Select Columns」', async () => {
   const phone = await open(harness({ mobile: true }));
-  assert.deepEqual(plain(phone.column_settings()), { hidden: [], frozen: ['product_name'] });
+  assert.deepEqual(plain(phone.column_settings()), { hidden: [], frozen: ['product_name'], header: false });
   assert.deepEqual(plain(phone.spec.map(c => c.fieldname)), COLUMNS.map(c => c.fieldname));
   assert.deepEqual(plain(phone.menu), ['Select Columns']);
-  assert.deepEqual(plain((await open(harness({ mobile: false }))).column_settings()), { hidden: [], frozen: [] });
+  assert.deepEqual(plain((await open(harness({ mobile: false }))).column_settings()), { hidden: [], frozen: [], header: false });
 });
 
 test('保存后本页只画显示的列，按「页面 × 手机 / 电脑」记住；名称列总在；隐藏的列不冻结；已不在本页的丢掉', async () => {
   const store = {};
   const phone = await open(harness({ mobile: true, store }));
   await phone.save_column_settings(['warehouse'], ['product_name', 'balance']);
-  assert.deepEqual(plain(store['ERP Product|pearnly-columns:pearnly-inventory:phone']), { hidden: ['warehouse'], frozen: ['product_name', 'balance'] });
+  assert.deepEqual(plain(store['ERP Product|pearnly-columns:pearnly-inventory:phone']), { hidden: ['warehouse'], frozen: ['product_name', 'balance'], header: false });
   assert.deepEqual(plain(phone.spec.map(c => c.fieldname)), ['product_name', 'balance', 'barcode']);
   assert.deepEqual(plain(phone.columns.map(c => c.df.fieldname)), ['product_name', 'balance', 'barcode'], 'spec 与 columns 同序同下标');
   // 回来：取回；电脑那份、别的页面各自一份
   const back = await open(harness({ mobile: true, store }));
   assert.deepEqual(plain(back.spec.map(c => c.fieldname)), ['product_name', 'balance', 'barcode']);
   assert.deepEqual(plain(back.column_settings().frozen), ['product_name', 'balance']);
-  assert.deepEqual(plain((await open(harness({ mobile: false, store }))).column_settings()), { hidden: [], frozen: [] });
+  assert.deepEqual(plain((await open(harness({ mobile: false, store }))).column_settings()), { hidden: [], frozen: [], header: false });
   assert.deepEqual(plain((await open(harness({ mobile: true, store, route: 'pearnly-products' }))).column_settings().frozen), ['product_name']);
   // 记着的东西不合规：名称列被记成隐藏、冻结了隐藏的列、本页已没有的列
   store['ERP Product|pearnly-columns:pearnly-inventory:phone'] = { hidden: ['product_name', 'gone', 'barcode'], frozen: ['barcode', 'gone2', 'balance'] };
   const odd = await open(harness({ mobile: true, store }));
   // 冻结只能从第一列起连着（12-01 真机：只冻后面一列时 sticky 停不到左边缘，整表一起滑）：记着的不连着就回到手机默认（冻名称）
-  assert.deepEqual(plain(odd.column_settings()), { hidden: ['barcode'], frozen: ['product_name'] });
+  assert.deepEqual(plain(odd.column_settings()), { hidden: ['barcode'], frozen: ['product_name'], header: false });
   assert.deepEqual(plain(odd.spec.map(c => c.fieldname)), ['product_name', 'warehouse', 'balance']);
   // 只冻名称以外的一列（名称不冻）→ 回到默认；从第一列起连着的照旧
   store['ERP Product|pearnly-columns:pearnly-inventory:phone'] = { hidden: [], frozen: ['warehouse'] };
   assert.deepEqual(plain((await open(harness({ mobile: true, store }))).column_settings().frozen), ['product_name']);
   store['ERP Product|pearnly-columns:pearnly-inventory:phone'] = { hidden: [], frozen: ['product_name', 'warehouse'] };
   assert.deepEqual(plain((await open(harness({ mobile: true, store }))).column_settings().frozen), ['product_name', 'warehouse']);
+  // 冻结表头（12-01）：存了就带回来，没存过默认不冻
+  store['ERP Product|pearnly-columns:pearnly-inventory:phone'] = { hidden: [], frozen: ['product_name'], header: true };
+  assert.equal((await open(harness({ mobile: true, store }))).column_settings().header, true);
   store['ERP Product|pearnly-columns:pearnly-inventory:phone'] = { hidden: [], frozen: [] };
   assert.deepEqual(plain((await open(harness({ mobile: true, store }))).column_settings().frozen), [], '自己选了全不冻，照旧不冻');
 });

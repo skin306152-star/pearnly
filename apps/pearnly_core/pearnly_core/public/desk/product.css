@@ -248,6 +248,16 @@ body.pearnly-product-desk .frappe-list .result :is(.list-row, .list-row-head) > 
 body.pearnly-product-desk .frappe-list .result :is(.list-row, .list-row-head) > .level-left > .list-row-col.pearnly-frozen > * {
 	min-width: 0;
 }
+/* 冻结表头停住时（`table_columns.pin_header`）：整个表头容器铺页面底色，表头灰底的圆角外、左右留白里不透出滑到下面的行；
+   层级高于各行（各行冻结格是 1），低于页头、下拉与弹窗 */
+body.pearnly-product-desk .frappe-list .result .list-row-container.pearnly-head-pinned {
+	position: relative; /* 层级要有定位才生效（弹窗里的列表没有原生钉顶那条 sticky，各行冻结格 z-index 1 会盖上来） */
+	background-color: var(--bg-color);
+	z-index: 3;
+}
+body.pearnly-product-desk .modal .frappe-list .result .list-row-container.pearnly-head-pinned {
+	background-color: var(--modal-bg, var(--bg-color));
+}
 body.pearnly-product-desk .frappe-list .list-row-container:is(:hover, :focus) > .list-row:not(.list-row-head) .list-row-col.pearnly-frozen {
 	--pearnly-frozen-fill: var(--highlight-color);
 }

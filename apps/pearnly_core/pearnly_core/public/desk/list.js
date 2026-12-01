@@ -412,8 +412,8 @@
 			this.spec = this.all_spec.filter((_, i) => keep[i]);
 			this.columns = this.all_columns.filter((_, i) => keep[i]);
 		}
-		save_column_settings(hidden, frozen) {
-			this.chosen = {hidden, frozen};
+		save_column_settings(hidden, frozen, header = false) {
+			this.chosen = {hidden, frozen, header};
 			// 正按某列排序又把它藏了：取消这个排序（表头上看不到箭头，就没法看出 / 取消）
 			if (this.sort_by && hidden.includes(this.sort_by)) { this.sort_by = null; this.sort_order = null; }
 			p.table_columns.save({doctype: this.doctype, scope: this.columns_scope()}, this.chosen);
@@ -434,7 +434,9 @@
 			return p.table_columns.open({columns: this.all_spec, chosen: this.column_settings(),
 				// 冻结合计的上限（手机 40% / 电脑 60%）只按列宽算（不含列间距）；贴边位置（apply_frozen）才含间距
 				width_of: name => this.column_width(name, false), room: p.table_columns.room(box?.clientWidth || window.innerWidth),
-				on_save: next => this.save_column_settings(next.hidden, next.frozen)});
+				// 手机布局「冻结」组第一项「表头」（电脑列表结果区本来就自带滚动、表头钉顶，不出这项）
+				header_item: Boolean(frappe.is_mobile?.()),
+				on_save: next => this.save_column_settings(next.hidden, next.frozen, next.header)});
 		}
 		// 一列此刻的宽度（表头那格；没显示的按设定宽度估）；`gap` 连右边的列间距一起算（贴边位置要用）
 		column_width(fieldname, gap = true) {
@@ -454,6 +456,29 @@
 				all: this.$result.find(".list-row-col[data-fieldname]").toArray(), width_of: name => this.column_width(name),
 				// 行的平时底色取结果区的（画表时手指 / 鼠标正停在某行上，那行此刻是悬停灰，不能记成它的底色）；表头取表头自己的
 				base: el => p.table_columns.background(el.closest(".list-row-head") ? el : this.$result[0])});
+		}
+		// 冻结表头（`table_columns.pin_header`）：
+		// · 整页列表：手机上勾了「表头」才冻，跟着 `.main-section` 上下滚，表头停在页头下沿；
+		// · 弹窗里的列表：手机上默认就冻（不出选项、不加入口，12-01 主会话定）。弹窗里的列表结果区限高（60vh，见 resize_list）、自己上下滚，
+		//   表头停在结果区顶上（原生让表头钉顶的那条规则只管页面里的列表，弹窗里不生效）；弹窗关了就解绑。
+		// 不冻时、电脑宽度、表单里嵌的列表：不挂任何监听与样式
+		apply_pinned_header(phone) {
+			const head = this.$result?.children(".list-row-container")[0];
+			const modal = this.container ? this.$frappe_list?.closest(".modal")[0] : null;
+			const want = phone && head && this.data?.length && (this.container ? Boolean(modal) : Boolean(this.column_settings().header));
+			if (this.pinned && (!want || this.pinned.head !== head)) { this.pinned.detach(); this.pinned = null; }
+			if (!want) return;
+			if (!this.pinned) {
+				const box = this.$result.parent(".result-container")[0];
+				const scroller = modal ? box : this.page.main.closest(".main-section")[0] || document.querySelector(".main-section");
+				if (!scroller) return;
+				const bar = () => this.page.wrapper.find(".page-head")[0];
+				this.pinned = {head, ...p.table_columns.pin_header({head, scroller,
+					last: () => this.$result.children(".list-row-container").last()[0],
+					top_of: () => modal ? box.getBoundingClientRect().top + box.clientTop
+						: bar()?.getBoundingClientRect().bottom ?? scroller.getBoundingClientRect().top})};
+				if (modal) $(modal).one("hidden.bs.modal", () => { this.pinned?.detach(); this.pinned = null; });
+			} else this.pinned.measure();
 		}
 		get_no_result_message() {
 			// Keep upstream SVG/layout; expose only a caller-provided working action.
@@ -507,6 +532,7 @@
 				this.$result.children(".list-row-container").css({width: "100%", minWidth});
 			}
 			this.apply_frozen();
+			this.apply_pinned_header(phone);
 			if (this.container) {
 				// Embedded home ledger shares native rendering/paging, but is not the
 				// full-page list whose height Frappe derives from the viewport top.
@@ -561,6 +587,8 @@
 		}
 		destroy() {
 			this.destroyed = true;
+			this.pinned?.detach();
+			this.pinned = null;
 			++this.sequence;
 			$(window).off("resize", this.layout_handler);
 			this.page.wrapper.off("show", this.layout_handler);
