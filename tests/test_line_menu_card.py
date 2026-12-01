@@ -1,15 +1,19 @@
 """LINE 聊天里的菜单卡与菜单词（`pearnly_core.line_ui.menu_card`，多产品共用；用户 2026-12-01「和 dms 一样的那种」）。
 
-纯函数，不连库不出网。另核 ERP、Cowork 的菜单卡都经它出、各自只声明项（ADR-009），不再各写一份菜单词表；
+纯函数，不连库不出网。另核 ERP、Cowork 的菜单卡都经它出、项与文字和底部富菜单只有一份声明（ADR-009；用户 12-01「副菜单和卡片菜单要同步更新」）；
 版式与 DMS `menu/menu_cards.py` 同款（DMS 迁到共用件是后续小项）。
 """
+import ast
+import json
 import pathlib
 import sys
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
+sys.path.insert(0, str(ROOT / "scripts"))
 
+import line_menu_text  # noqa: E402
 from pearnly_core.line_ui import menu_card  # noqa: E402
 
 ACTION = {"type": "postback", "data": "a=mode:purchase", "displayText": "Buy", "label": "Buy"}
@@ -74,8 +78,82 @@ class Card(unittest.TestCase):
         self.assertEqual(len(card["altText"]), menu_card.ALT_TEXT_MAX)
 
 
+PRODUCTS = {
+    # 产品: (App, 富菜单模块, 菜单卡模块, 格子渲染脚本)
+    "erp": ("pearnly_erp_portal", "integrations/line_menu.py", "integrations/line_chat_menu.py", "scripts/render-line-menu-tiles.py"),
+    "cowork": ("pearnly_cowork", "line/menu.py", "line/chat_menu.py", "scripts/render-cowork-line-menu-tiles.py"),
+}
+
+
+def _assigned_names(path):
+    return {target.id for node in ast.parse(path.read_text(encoding="utf-8")).body if isinstance(node, ast.Assign)
+            for target in node.targets if isinstance(target, ast.Name)}
+
+
+def _literal(path, name):
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in node.targets):
+            return ast.literal_eval(node.value) if not isinstance(node.value, ast.Dict) or name != "THEMES" else \
+                [key.value for key in node.value.keys]
+    raise AssertionError(f"{path} has no {name}")
+
+
+class RichMenuAndCardStayInStep(unittest.TestCase):
+    """用户 2026-12-01：「以后副菜单和卡片菜单要同步更新」。富菜单（副菜单）与聊天菜单卡只有一份声明：富菜单模块的
+    FUNCTIONS（哪些格、顺序）+ TEXT（标题、说明词条）+ wanted_variant（按权限显示哪些）。格子图由渲染脚本按 TEXT 画并记下画了什么
+    （tiles/text.json），卡片在运行时读同一份 TEXT、取同一格的动作。只改一边（只改词条没重画格子、卡片另写一套项或文字、加了格没画图）就红。"""
+
+    def test_one_declaration_lists_the_cells_and_their_wording(self):
+        for product, (app, menu, _card, _render) in PRODUCTS.items():
+            functions, text = line_menu_text.declared(ROOT / "apps" / app / app / menu)
+            self.assertEqual(set(text), set(functions), product)
+            words = line_menu_text.glossary(ROOT / "apps" / app / app / "i18n/messages.tsv")
+            for title, subtitle in text.values():
+                for msgid in (title, subtitle):
+                    self.assertTrue(all((words.get(msgid) or {}).get(lang) for lang in line_menu_text.LANGS),
+                                    f"{product}: {msgid!r} needs all four languages in messages.tsv")
+
+    def test_the_tiles_were_drawn_from_the_current_declaration_and_glossary(self):
+        for product, (app, menu, _card, _render) in PRODUCTS.items():
+            base = ROOT / "apps" / app / app
+            functions, text = line_menu_text.declared(base / menu)
+            tiles = base / "public/images/line-menu/tiles"
+            manifest = json.loads((tiles / line_menu_text.MANIFEST).read_text(encoding="utf-8"))
+            expected = line_menu_text.wording(text, line_menu_text.glossary(base / "i18n/messages.tsv"))
+            self.assertEqual(manifest["wording"], expected, f"{product}: wording changed but the rich-menu tiles were not "
+                                                            f"re-rendered (run the tile script, see its docstring)")
+            self.assertEqual(manifest["tiles"], line_menu_text.tile_hashes(tiles, functions),
+                             f"{product}: tile images differ from what the tile script drew (re-render, do not edit or revert tiles alone)")
+            for name in functions:
+                for lang in line_menu_text.LANGS:
+                    self.assertTrue((base / "public/images/line-menu/tiles" / f"{name}-{lang}.png").is_file(), (name, lang))
+                self.assertTrue((base / "public/images/line-menu/card" / f"{name}.png").is_file(), name)
+
+    def test_the_card_has_no_cells_or_wording_of_its_own(self):
+        for product, (app, menu, card, _render) in PRODUCTS.items():
+            base = ROOT / "apps" / app / app
+            functions, _text = line_menu_text.declared(base / menu)
+            path = base / card
+            source = path.read_text(encoding="utf-8")
+            self.assertFalse({"FUNCTIONS", "TEXT", "LABELS", "ITEMS"} & _assigned_names(path), f"{product}: card declares its own cells")
+            module = pathlib.Path(menu).stem
+            for needle in (f"{module}.wanted_variant(user)", f"{module}.payload(variant", f"{module}.FUNCTIONS",
+                           f"{module}.TEXT[name][0]", f"{module}.TEXT[name][1]", "menu_card.card("):
+                self.assertIn(needle, source, f"{product}: {needle}")
+            self.assertEqual(set(_literal(path, "THEMES")), set(functions), f"{product}: a colour for every cell")
+
+    def test_the_tile_renderers_read_the_declaration(self):
+        for product, (app, menu, _card, render) in PRODUCTS.items():
+            functions, _text = line_menu_text.declared(ROOT / "apps" / app / app / menu)
+            source = (ROOT / render).read_text(encoding="utf-8")
+            self.assertIn(f'line_menu_text.declared(ROOT / "{menu}")', source, product)
+            self.assertIn("line_menu_text.write_manifest(", source, product)
+            style = "STYLE" if product == "erp" else "CELLS"
+            self.assertEqual(set(_literal(ROOT / render, style)), set(functions), product)
+
+
 class Callers(unittest.TestCase):
-    """ERP、Cowork 只声明项，菜单词与版式都经共用件；不再各自留一份菜单词表。"""
+    """ERP、Cowork 的菜单词与版式都经共用件，不再各自留一份菜单词表，也不再有「文字 + 快捷回复」的菜单回法。"""
 
     def test_products_use_the_shared_card_and_words(self):
         for path in ("apps/pearnly_erp_portal/pearnly_erp_portal/integrations/handlers.py",
@@ -83,22 +161,11 @@ class Callers(unittest.TestCase):
             source = (ROOT / path).read_text(encoding="utf-8")
             self.assertIn("menu_card.is_menu_word(text)", source, path)
             self.assertNotIn("MENU_WORDS", source, path)
-        for path in ("apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_chat_menu.py",
-                     "apps/pearnly_cowork/pearnly_cowork/line/chat_menu.py"):
-            source = (ROOT / path).read_text(encoding="utf-8")
-            self.assertIn("menu_card.card(", source, path)
-            self.assertIn(".wanted_variant(user)", source, path)  # 项与判据同富菜单
-            self.assertIn('.payload(variant, ', source, path)     # 动作取自富菜单那一格
         for path in ("apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_flow.py",
                      "apps/pearnly_cowork/pearnly_cowork/line/flow.py"):
-            self.assertNotIn("MENU_WORDS", (ROOT / path).read_text(encoding="utf-8"), path)
-
-    def test_card_icons_exist_for_every_rich_menu_function(self):
-        for app, names in (("pearnly_erp_portal", ("purchase", "sales", "stocktake", "collection")),
-                           ("pearnly_cowork", ("intake", "stocktake", "work"))):
-            for name in names:
-                icon = ROOT / "apps" / app / app / "public/images/line-menu/card" / f"{name}.png"
-                self.assertTrue(icon.is_file(), icon)
+            source = (ROOT / path).read_text(encoding="utf-8")
+            self.assertNotIn("MENU_WORDS", source, path)
+            self.assertNotIn('"Choose what to', source, path)  # 菜单的问话 + 快捷回复按钮那一版已删（12-01）
 
 
 if __name__ == "__main__":

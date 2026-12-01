@@ -105,24 +105,20 @@ def _text(reply_token, text):
     line_out.reply(reply_token, [{"type": "text", "text": text}])
 
 
-def menu(user, reply_token, prompt):
-    """按岗位给 ซื้อ / ขาย / 收款几个原生按钮（与富菜单同一口径）。手打「เมนู」回的是菜单卡（`line_chat_menu.card`，12-01）；
-    这里是流程里的追问：还没选类型就发文件、点了方向已失效的旧按钮时回「请先选择类型」（``prompt``，用户 11-25 批）。"""
-    items = [_button(_(DIRECTION_LABELS[direction]), "a=mode:" + direction)
-             for direction in DIRECTIONS
-             if guard.has(direction + ".write", user=user)]
-    if guard.has("collection.write", user=user):
-        items.append(_button(_("Collections"), "a=col&s=start"))  # 收款（同富菜单第 4 格，`line_collection`）
-    if not items:
-        return _text(reply_token, _("This account cannot send documents"))
-    _ask(reply_token, prompt, items)
+def menu(user, reply_token, title=None):
+    """回这个账号的菜单卡（`line_chat_menu.card`：项同富菜单、按权限）；一项都没有回「此账号不能发送单据」。``title`` 换掉卡片标题那句：
+    还没选类型就发文件、点了方向已失效的旧按钮时是「请先选择类型」（用户 11-25 批；12-01 起同「เมนู」一样回卡片，不再是文字 + 快捷回复）。"""
+    from pearnly_erp_portal.integrations import line_chat_menu
+
+    card = line_chat_menu.card(user, title=title)
+    line_out.reply(reply_token, [card or {"type": "text", "text": _("This account cannot send documents")}])
 
 
 def not_ready(line_user_id, user, payload, reply_token):
-    """选择没做完就发了文件：还没选类型 → 「请先选择类型」带类型按钮（:func:`menu`）；已选了方向、后面的题没答完 → 把当前那一题
+    """选择没做完就发了文件：还没选类型 → 标题为「请先选择类型」的菜单卡（:func:`menu`）；已选了方向、后面的题没答完 → 把当前那一题
     连按钮重新问一遍（:func:`_next`，同点按钮那一步），不回别的话（用户 11-25 批）。"""
     direction = payload.get("direction")
-    if direction in DIRECTIONS and guard.has(direction + ".write", user=user):  # 选过的方向此刻已没权限：同没选类型，按权限给按钮
+    if direction in DIRECTIONS and guard.has(direction + ".write", user=user):  # 选过的方向此刻已没权限：同没选类型，按权限出卡
         return _next(line_user_id, user, payload, reply_token)
     return menu(user, reply_token, _("Choose a type first"))
 

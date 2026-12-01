@@ -943,6 +943,7 @@ Type,種別
 Type a name or code to find it,名前またはコードを入力して検索
 Type a number,数値を入力
 Type a number greater than {0},{0} より大きい数値を入力
+Type menu to bring up this menu any time,いつでも メニュー と入力するとこのメニューを表示します
 Type of the connected system,接続先システムの種類
 Type {0} or more characters for results.,{0} 文字以上入力してください
 UI language,表示言語

@@ -3,7 +3,7 @@
 
 `integrations/line_menu.py` pastes these tiles into a 2500x1686 menu for each
 permission set and language when the menus are published, so the product image
-never needs fonts. Re-run after changing a tile's wording in `messages.tsv`:
+never needs fonts. Re-run after changing a cell's wording (`line_menu.TEXT` or `messages.tsv`):
 
     docker run --rm --network none --entrypoint /home/frappe/frappe-bench/env/bin/python \
       -v "$PWD:/repo" <frappe image> /repo/scripts/render-line-menu-tiles.py
@@ -14,8 +14,9 @@ IPAGothic, DejaVu). Purchase and sales icons are the ones of the old
 `pearnly-erp-v1` menu (cut from `line-menu-source.png`); the lock is the old
 "coming soon" lock without its text (user 2026-09-26).
 """
-import csv
 from pathlib import Path
+
+import line_menu_text
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -32,24 +33,16 @@ FONTS = {
     "ja": ("/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf", "/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf", 2),
     "en": ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0),
 }
-# function -> (title msgid, subtitle msgid, accent, card border, icon box in the source image)
-FUNCTIONS = {
-    "purchase": ("Record purchases", "Receive documents and add stock", "#198C6A", "#CCE6DE", (290, 184, 544, 438)),
-    "sales": ("Record sales", "Issue documents and deduct stock", "#7656D6", "#E1DAF6", (1124, 184, 1378, 438)),
-    "stocktake": ("Stock count", "Count stock on the web", "#D9731F", "#F6DEC8", None),
-    "collection": ("Record collections", "Record customer payments", "#2F6FCB", "#D3E2F6", None),
+# function -> (accent, card border, icon box in the source image). Order and wording (title / subtitle msgids)
+# are declared once in `integrations/line_menu.py` (FUNCTIONS / TEXT), shared with the chat menu card.
+STYLE = {
+    "purchase": ("#198C6A", "#CCE6DE", (290, 184, 544, 438)),
+    "sales": ("#7656D6", "#E1DAF6", (1124, 184, 1378, 438)),
+    "stocktake": ("#D9731F", "#F6DEC8", None),
+    "collection": ("#2F6FCB", "#D3E2F6", None),
 }
 LOCK_BOX = (2003, 240, 2163, 435)
 LOCKED_CARD, SUBTITLE = "#ECEAF2", "#6F6A80"
-
-
-def glossary():
-    rows = {}
-    with open(ROOT / "i18n/messages.tsv", encoding="utf-8") as handle:
-        for row in csv.reader(handle, delimiter="\t", quoting=csv.QUOTE_NONE):
-            if len(row) >= 4 and row[0] not in rows:
-                rows[row[0]] = dict(zip(("en", "zh", "th", "ja"), row[:4]))
-    return rows
 
 
 def base(fill, border=None):
@@ -105,9 +98,13 @@ def fit(path, size, value, limit=700):
 
 
 def main():
-    words, source = glossary(), Image.open(ART / "line-menu-source.png").convert("RGB")
+    functions, declared = line_menu_text.declared(ROOT / "integrations/line_menu.py")
+    assert set(functions) == set(STYLE) == set(declared), "line_menu.FUNCTIONS / TEXT and STYLE must list the same cells"
+    drawn = line_menu_text.wording(declared, line_menu_text.glossary(ROOT / "i18n/messages.tsv"))
+    source = Image.open(ART / "line-menu-source.png").convert("RGB")
     OUT.mkdir(exist_ok=True)
-    for name, (title, subtitle, accent, border, box) in FUNCTIONS.items():
+    for name in functions:
+        accent, border, box = STYLE[name]
         icon = source.crop(box) if box else (collection_icon(accent) if name == "collection" else stocktake_icon(accent))
         for lang in LANGS:
             bold, regular, stroke = FONTS[lang]
@@ -117,7 +114,7 @@ def main():
             else:
                 image.paste(icon, (TILE[0] // 2 - 6 - icon.width // 2, 184))
             draw = ImageDraw.Draw(image)
-            head, sub = words[title][lang], words[subtitle][lang]
+            head, sub = drawn[name][lang]
             text(draw, 548, head, fit(bold, 64, head), accent, stroke)
             text(draw, 644, sub, fit(regular, 36, sub, 660), SUBTITLE, 0)
             image.save(OUT / f"{name}-{lang}.png", optimize=True)
@@ -125,6 +122,7 @@ def main():
     lock = source.crop(LOCK_BOX)
     locked.paste(lock, (TILE[0] // 2 - 6 - lock.width // 2, TILE[1] // 2 - 22 - lock.height // 2))
     locked.save(OUT / "locked.png", optimize=True)
+    line_menu_text.write_manifest(OUT, drawn)
 
 
 if __name__ == "__main__":

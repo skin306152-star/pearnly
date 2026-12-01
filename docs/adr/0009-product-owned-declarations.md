@@ -49,3 +49,12 @@
 
 ERP 原生侧栏分组由自身 `pearnly_navigation[0]["groups"]` 声明，Core 仅通用渲染。2026-10-23：`groups` 里标题为 `None` 的条目不是分组，
 其中的页面按平铺项放在该位置（ERP 任务管理放在「销售系统」下方），仍由产品声明、Core 通用渲染。成本字段的 `field_permissions` 也放在 ERP `features.json`，Control 只按已授予角色及产品管理员过滤，Core 按原有校验落地。具体基线与开发顺序见 [对齐记录](../work/2026-09-22-shared-foundation-alignment.md)。
+
+## 2026-12-01 LINE 富菜单与聊天菜单卡同一份声明
+
+用户 12-01：「以后副菜单和卡片菜单要同步更新」。ERP、Cowork 的 LINE 底部富菜单与聊天里的菜单卡只有一份声明，在产品自己的富菜单模块
+（ERP `integrations/line_menu.py`、Cowork `line/menu.py`）：`FUNCTIONS`（哪些格、顺序）、`TEXT`（每格标题与说明的词条）、`wanted_variant`
+（按权限 / 购买功能显示哪些）。格子图由渲染脚本按 `TEXT` 画并记下画了什么（`tiles/text.json`），菜单卡（ERP `line_chat_menu.py`、
+Cowork `line/chat_menu.py`）运行时读同一份 `TEXT`、取同一格的动作，不另写项或文字；版式与菜单词在共用的 `pearnly_core/line_ui/menu_card.py`。
+`tests/test_line_menu_card.py`（Development checks）拦走样：只改词条没重画格子、卡片另写一套、加了格没画图都会红。DMS 的菜单卡与富菜单
+（`pearnly_dms/menu/`）还是各写一份，收进同一机制是后续项（见 [任务记录](../work/2026-12-01-line-card-menu.md)）。

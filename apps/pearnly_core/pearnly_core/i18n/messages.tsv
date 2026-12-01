@@ -140,6 +140,7 @@ Unbound At	解绑时间	ยกเลิกการผูกเมื่อ	連�
 LINE Login	LINE 登录	เข้าสู่ระบบด้วย LINE	LINEログイン
 LINE Login Link	LINE 登录关联	การเชื่อมโยงการเข้าสู่ระบบด้วย LINE	LINEログイン連携
 LINE Login Link Updated	LINE 登录关联更新时间	อัปเดตการเชื่อมโยง LINE เมื่อ	LINEログイン連携の更新日時
+Type menu to bring up this menu any time	随时输入 菜单 即可调出此菜单	พิมพ์ เมนู เพื่อเรียกเมนูนี้ได้ตลอดเวลา	いつでも メニュー と入力するとこのメニューを表示します	
 Whether this LINE can sign in to this account; kept in step with the identity service.	该 LINE 账号能否免密登录此账号，与身份服务自动同步。	ระบุว่า LINE นี้เข้าสู่ระบบบัญชีนี้โดยไม่ต้องใช้รหัสผ่านได้หรือไม่ และซิงก์กับบริการยืนยันตัวตนโดยอัตโนมัติ	このLINEでこのアカウントにログインできるか。ID サービスと自動で同期します。
 Signed In Via	登录方式	เข้าสู่ระบบผ่าน	ログイン方法
 This LINE account is not bound to this account on this site. Sign in with your password.	该 LINE 账号未绑定本站账号，请使用账号密码登录。	บัญชี LINE นี้ยังไม่ได้ผูกกับบัญชีของเว็บไซต์นี้ กรุณาเข้าสู่ระบบด้วยชื่อผู้ใช้และรหัสผ่าน	このLINEはこのサイトのこのアカウントに連携されていません。パスワードでログインしてください。

@@ -52,12 +52,6 @@ def _bind_with_code(user_id: str, text: str, reply_token: str) -> None:
     line_out.reply(reply_token, [bound_text, menu] if menu else [bound_text])
 
 
-def _menu_card(bound, reply_token, fallback):
-    """回这个账号的菜单卡（项同富菜单、按权限）；一项都没有回 ``fallback`` 那句。会话不动：在等答的题由 `line_out` 重带在卡后。"""
-    menu = line_chat_menu.card(bound)
-    line_out.reply(reply_token, [menu or {"type": "text", "text": fallback}])
-
-
 def _receive_document(user_id: str, bound: str, message: dict, reply_token: str) -> None:
     """收到图片/PDF：必须先选好方向与各项；按这组选择留底并排队识别。"""
     choices = line_flow.choices(user_id)
@@ -282,7 +276,7 @@ def _handle(event: dict) -> bool:
         line_out.reply(reply_token, [{"type": "text", "text": _("LINE is not enabled for this account")}])
         return True
     if menu_card.is_menu_word(text):
-        _menu_card(bound, reply_token, _("This account cannot send documents"))
+        line_flow.menu(bound, reply_token)
         return True
     if line_collection.text(user_id, bound, text, reply_token, event.get("webhookEventId") or ""):
         return True  # 正在录收款：打的字是客户关键字、金额或确认词（在「1 / 2」选方向之前认）
@@ -297,5 +291,6 @@ def _handle(event: dict) -> bool:
         line_flow.start(user_id, bound, direction, reply_token)
         return True
     # 上面谁都没认领（答题中的字都已被各自的处理器接走）：回菜单卡，同 DMS 无会话时认不出的话（12-01）
-    _menu_card(bound, reply_token, _("Tap the menu to start"))
+    menu = line_chat_menu.card(bound)
+    line_out.reply(reply_token, [menu or {"type": "text", "text": _("Tap the menu to start")}])
     return True

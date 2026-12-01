@@ -29,6 +29,12 @@ from pearnly_core.account import line_login
 CONFIG = "pearnly_erp_line_menus"
 # 格子顺序即位置（3 列 2 行，左上起）；后两格恒为锁。
 FUNCTIONS = ("purchase", "sales", "stocktake", "collection")
+# 每格的标题、说明（四语词条）：底部富菜单的格子图（`scripts/render-line-menu-tiles.py`）与聊天里的菜单卡（`line_chat_menu`）
+# 都只从这里取（用户 2026-12-01：副菜单和卡片菜单同步更新）；改了要重画格子图，`tests/test_line_menu_card.py` 拦走样。
+TEXT = {"purchase": ("Record purchases", "Receive documents and add stock"),
+        "sales": ("Record sales", "Issue documents and deduct stock"),
+        "stocktake": ("Stock count", "Count stock on the web"),
+        "collection": ("Record collections", "Record customer payments")}
 CAPABILITY = {"purchase": "purchase.write", "sales": "sales.write", "stocktake": "count.write",
               "collection": "collection.write"}
 VARIANTS = tuple("+".join(combo) for size in range(1, len(FUNCTIONS) + 1)

@@ -31,6 +31,11 @@ from pearnly_cowork.line import binding, flow
 CONFIG = "pearnly_cowork_line_menus"
 # 格子顺序即位置（3 列 2 行，左上起）；其余格子恒为锁。
 FUNCTIONS = ("intake", "stocktake", "work")
+# 每格的标题、说明（四语词条）：底部富菜单的格子图（`scripts/render-cowork-line-menu-tiles.py`）与聊天里的菜单卡（`chat_menu`）
+# 都只从这里取（用户 2026-12-01：副菜单和卡片菜单同步更新）；改了要重画格子图，`tests/test_line_menu_card.py` 拦走样。
+TEXT = {"intake": ("Send documents to ERP", "Upload · Review · Choose destination"),
+        "stocktake": ("Stock count", "Scan barcodes · Record quantities"),
+        "work": ("Task Management", "Assign · Track · Discuss")}
 VARIANTS = tuple("+".join(combo) for size in range(1, len(FUNCTIONS) + 1)
                  for combo in itertools.combinations(FUNCTIONS, size))
 LANGUAGES = line.USER_LANGUAGES

@@ -3,7 +3,7 @@
 
 `line/menu.py` pastes these tiles into a 2500x1686 menu for each permission set
 and language when the menus are published, so the product image never needs
-fonts. Re-run after changing a tile's wording in `messages.tsv`:
+fonts. Re-run after changing a cell's wording (`menu.TEXT` or `messages.tsv`):
 
     docker run --rm --network none --entrypoint /home/frappe/frappe-bench/env/bin/python \
       -v "$PWD:/repo" <frappe image> /repo/scripts/render-cowork-line-menu-tiles.py
@@ -17,8 +17,9 @@ the old "coming soon" card without its text (ERP 2026-09-26 rule).
 Task management (user 2026-09-27: "图标和 line 对齐") draws the web sidebar's
 Lucide `square-kanban` glyph over the old people icon, so both entries share one icon.
 """
-import csv
 from pathlib import Path
+
+import line_menu_text
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -33,12 +34,9 @@ FONTS = {
     "ja": ("/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf", "/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf", 2),
     "en": ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0),
 }
-# function -> (title msgid, subtitle msgid, cell (column, row) in the source image)
-FUNCTIONS = {
-    "intake": ("Send documents to ERP", "Upload · Review · Choose destination", (0, 0)),
-    "stocktake": ("Stock count", "Scan barcodes · Record quantities", (1, 0)),
-    "work": ("Task Management", "Assign · Track · Discuss", (2, 0)),
-}
+# function -> cell (column, row) in the source image. Order and wording (title / subtitle msgids) are declared
+# once in `line/menu.py` (FUNCTIONS / TEXT), shared with the chat menu card.
+CELLS = {"intake": (0, 0), "stocktake": (1, 0), "work": (2, 0)}
 # function -> Lucide glyph drawn over the source icon (same name as the sidebar icon in hooks).
 GLYPHS = {"work": "square-kanban"}
 # Icon box of a source card (tile coordinates): repainted, then the glyph is drawn centred in it.
@@ -49,15 +47,6 @@ LOCKED = (0, 1)
 BAND = (70, 450, 763, 740)
 TITLE_Y, SUBTITLE_Y = 525, 625
 INK, MUTED = "#202033", "#847E8F"
-
-
-def glossary():
-    rows = {}
-    with open(ROOT / "i18n/messages.tsv", encoding="utf-8") as handle:
-        for row in csv.reader(handle, delimiter="\t", quoting=csv.QUOTE_NONE):
-            if len(row) >= 4 and row[0] not in rows:
-                rows[row[0]] = dict(zip(("en", "zh", "th", "ja"), row[:4]))
-    return rows
 
 
 def cell(source, column, row):
@@ -107,23 +96,27 @@ def fit(path, size, value, width):
 
 
 def main():
-    words = glossary()
+    functions, declared = line_menu_text.declared(ROOT / "line/menu.py")
+    assert set(functions) == set(CELLS) == set(declared), "menu.FUNCTIONS / TEXT and CELLS must list the same cells"
+    drawn = line_menu_text.wording(declared, line_menu_text.glossary(ROOT / "i18n/messages.tsv"))
     source = Image.open(ART / "line-menu-source.png").convert("RGB")
     OUT.mkdir(parents=True, exist_ok=True)
-    for name, (title, subtitle, (column, row)) in FUNCTIONS.items():
+    for name in functions:
+        column, row = CELLS[name]
         for lang in LANGS:
             tile = blank(cell(source, column, row))
             if name in GLYPHS:
                 tile = glyph(tile, GLYPHS[name])
             bold, regular, stroke = FONTS[lang]  # CJK fonts have no bold face: a thin stroke instead
             draw = ImageDraw.Draw(tile)
-            head, sub = words[title][lang], words[subtitle][lang]
+            head, sub = drawn[name][lang]
             draw.text((TILE[0] // 2, TITLE_Y), head, font=fit(bold, 60, head, 640), fill=INK,
                       anchor="mm", stroke_width=stroke, stroke_fill=INK)
             draw.text((TILE[0] // 2, SUBTITLE_Y), sub, font=fit(regular, 34, sub, 640), fill=MUTED,
                       anchor="mm")
             tile.save(OUT / f"{name}-{lang}.png", optimize=True)
     blank(cell(source, *LOCKED)).save(OUT / "locked.png", optimize=True)
+    line_menu_text.write_manifest(OUT, drawn)
 
 
 if __name__ == "__main__":

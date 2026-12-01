@@ -48,6 +48,12 @@ class Base(unittest.TestCase):
         self.enterContext(patch("pearnly_core.line_session.serialized", side_effect=lambda uid, **kw: contextlib.nullcontext()))
         self.enterContext(patch("pearnly_erp_portal.access.guard.has",
                                 side_effect=lambda capability, user=None: capability in self.roles.get(user or frappe.session.user, set())))
+        # 菜单卡（12-01，`line_chat_menu.card`）：词条原样、图标与网页入口用测试站点地址
+        from pearnly_erp_portal.integrations import line_chat_menu, line_menu
+
+        self.enterContext(patch.object(line_menu, "_", _same))
+        self.enterContext(patch.object(line_chat_menu, "_", _same))
+        self.enterContext(patch("frappe.utils.get_url", return_value="https://testerp.pearnly.com"))
         self.network = self.enterContext(patch("requests.sessions.Session.request",
                                                side_effect=AssertionError("External network forbidden")))
         # 识别任务的检查点（④ #12，`execution.work.checkpoint`）：替身按一份 Work 的检查点存在内存里
@@ -66,6 +72,15 @@ class Base(unittest.TestCase):
 
     def last_text(self):
         return self.replies[-1][0]["text"]
+
+    def card(self):
+        """最后一次回复里的菜单卡（12-01 起「เมนู」「请先选择类型」都回它）：(标题, 各项点下去的 postback 数据 / 网址)。"""
+        message = self.replies[-1][0]
+        self.assertEqual(message["type"], "flex")
+        head, _separator, *rows = message["contents"]["body"]["contents"]
+        rows = [row for row in rows if "action" in row]
+        return (head["contents"][0]["contents"][0]["text"],
+                [row["action"].get("data") or row["action"].get("uri") for row in rows])
 
     def buttons(self):
         return [item["action"] for item in self.replies[-1][0]["quickReply"]["items"]]
@@ -135,14 +150,12 @@ class Flow(Base):
             self.roles["buyer"].discard("purchase.write")   # 答题中被取消了采购权限
             self.send_image()
         receive.assert_not_called()
-        self.assertEqual(self.last_text(), "Choose a type first")
-        self.assertEqual([b["data"] for b in self.buttons()], ["a=mode:sales", "a=erp&s=cancel"])
+        self.assertEqual(self.card(), ("Choose a type first", ["a=mode:sales"]))
 
     def test_a_stale_button_after_the_type_expired_offers_the_types_again(self):
         with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
             self.tap({"data": "a=erp&s=paid&v=0"})  # 会话已过期（没有方向）时点了旧按钮
-        self.assertEqual(self.last_text(), "Choose a type first")
-        self.assertEqual([b["data"] for b in self.buttons()], ["a=mode:purchase", "a=erp&s=cancel"])
+        self.assertEqual(self.card(), ("Choose a type first", ["a=mode:purchase"]))
 
     def test_several_companies_are_offered_as_numbered_buttons(self):
         self.companies = ["CO-1", "CO-2"]
@@ -237,13 +250,11 @@ class Flow(Base):
         self.assertNotIn("U1", self.sessions)  # 没有进采购的选择
 
     def test_a_document_before_a_type_offers_collections_to_collectors(self):
-        """还没选类型就发文件：「请先选择类型」+ 按岗位的原生按钮（收款员只有收款，用户 11-25 批）。"""
+        """还没选类型就发文件：标题为「请先选择类型」的菜单卡，项按岗位（收款员只有收款；用户 11-25 批，12-01 起回卡片）。"""
         self.roles["buyer"] = {"integration.read", "collection.write"}
         with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
             self.send_image()
-        self.assertEqual(self.last_text(), "Choose a type first")
-        self.assertEqual([(b["label"], b["data"]) for b in self.buttons()],
-                         [("Collections", "a=col&s=start"), ("Cancel", "a=erp&s=cancel")])
+        self.assertEqual(self.card(), ("Choose a type first", ["a=col&s=start"]))
 
     def test_unfollow_unbinds_and_resyncs_the_menu(self):
         """删除 / 屏蔽官方号：解绑这个 LINE、按权限重挂菜单，不回消息（与 Cowork 同一做法）。"""
@@ -270,18 +281,15 @@ class Documents(Base):
         download = self.enterContext(patch("pearnly_core.line.download_message_content"))
         with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
             handlers.handle(self.event())
-        # 用户 11-25 批：「请先选择类型」带与菜单同一组原生按钮（按这个账号的权限：这里只有采购），不再只回一句字
-        self.assertEqual(self.last_text(), "Choose a type first")
-        self.assertEqual([b["data"] for b in self.buttons()], ["a=mode:purchase", "a=erp&s=cancel"])
+        # 用户 11-25 批：「请先选择类型」带与菜单同一组项（按这个账号的权限：这里只有采购）；12-01 起是菜单卡，不再是文字 + 快捷回复
+        self.assertEqual(self.card(), ("Choose a type first", ["a=mode:purchase"]))
         download.assert_not_called()
 
     def test_the_type_buttons_follow_the_accounts_permissions(self):
         self.roles["buyer"] |= {"sales.write", "collection.write"}
         with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
             handlers.handle(self.event())
-        self.assertEqual(self.last_text(), "Choose a type first")
-        self.assertEqual([b["data"] for b in self.buttons()],
-                         ["a=mode:purchase", "a=mode:sales", "a=col&s=start", "a=erp&s=cancel"])
+        self.assertEqual(self.card(), ("Choose a type first", ["a=mode:purchase", "a=mode:sales", "a=col&s=start"]))
 
     def test_ready_document_is_received_as_the_bound_user_and_guest_restored(self):
         self.sessions["U1"] = {"state": line_flow.STATE, "payload": {"direction": "purchase", "entry": "upload", "company": "CO-1",
@@ -645,12 +653,6 @@ class LineItems(Base):
         self.sessions["U1"] = {"state": line_flow.STATE, "payload": {"direction": "purchase", "entry": "upload", "company": "CO-1",
                                                                      "party": "@doc", "is_paid": 0, "payment_method": ""}}
         self.roles["buyer"] = {"purchase.write", "purchase.read", "integration.read"}
-        # 打菜单词 / 认不出的话回菜单卡（12-01，`line_chat_menu.card`）
-        from pearnly_erp_portal.integrations import line_chat_menu, line_menu
-
-        self.enterContext(patch.object(line_menu, "_", _same))
-        self.enterContext(patch.object(line_chat_menu, "_", _same))
-        self.enterContext(patch("frappe.utils.get_url", return_value="https://testerp.pearnly.com"))
 
     def add(self, name, lines, warehouse=None):
         choices = {"warehouse": warehouse, "lines": lines}
@@ -1141,7 +1143,15 @@ class MenuCard(Base):
     @staticmethod
     def rows(message):
         body = message["contents"]["body"]["contents"]
-        return [(row["contents"][1]["contents"][0]["text"], row["action"]) for row in body[2:]]
+        return [(row["contents"][1]["contents"][0]["text"], row["action"]) for row in body[2:] if "action" in row]
+
+    def test_rows_carry_the_rich_menu_cell_wording_and_the_card_ends_with_the_menu_word_hint(self):
+        """12-01：标题、说明小字与富菜单格子同一份声明（`line_menu.TEXT`），底部一句同 DMS 菜单卡。"""
+        self.roles["buyer"] = {"integration.read", "purchase.write"}
+        message, = self.say("เมนู")
+        *_head, row, hint = message["contents"]["body"]["contents"]
+        self.assertEqual([text["text"] for text in row["contents"][1]["contents"]], list(self.line_menu.TEXT["purchase"]))
+        self.assertEqual(hint["text"], "Type menu to bring up this menu any time")
 
     def test_menu_words_reply_the_card_with_the_permitted_rich_menu_items(self):
         self.roles["buyer"] = {"integration.read", "count.write", "collection.write"}

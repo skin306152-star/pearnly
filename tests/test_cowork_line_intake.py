@@ -318,7 +318,13 @@ class LineHandlerTest(unittest.TestCase):
     @staticmethod
     def rows(message):
         return [(row["contents"][1]["contents"][0]["text"], row["action"])
-                for row in message["contents"]["body"]["contents"][2:]]
+                for row in message["contents"]["body"]["contents"][2:] if "action" in row]
+
+    def test_rows_carry_the_rich_menu_cell_wording_and_the_card_ends_with_the_menu_word_hint(self):
+        self.menu_ready("work")
+        *_head, row, hint = self.say("เมนู")["contents"]["body"]["contents"]
+        self.assertEqual([text["text"] for text in row["contents"][1]["contents"]], list(handlers.menu.TEXT["work"]))
+        self.assertEqual(hint["text"], "Type menu to bring up this menu any time")
 
     @staticmethod
     def action(name):
