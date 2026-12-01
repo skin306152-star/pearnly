@@ -188,6 +188,23 @@ class Flow(Isolated):
         self.assertEqual(reply["text"], "TXT_EXPIRED")
         self.assertEqual(len(self.store.written), before)
 
+    def test_a_snapshot_that_cannot_be_read_still_sends_the_card(self):
+        def broken(payload, user_id):
+            raise RuntimeError("snapshot pending")
+        self.ask._directory = broken
+        payload, question = self.ask.begin({"draft": {**self.COMPLETE, "house_no": ""}, "nonce": "n0"}, "u")
+        self.assertIsNone(question)
+        self.assertNotIn("ask", payload)
+        reply = self.ask.answer({"user_id": "u"}, "L", self.session({"draft": {}, "ask": {"field": "house_no"}, "nonce": "n"}), "1")
+        self.assertEqual(reply["text"], "TXT_LOOKUP_FAIL")
+
+    def test_a_subdistrict_without_postcodes_is_not_asked_to_pick_one(self):
+        TREE[("subdistricts", "100")].append(["5002", "ไม่มีรหัส"])
+        self.addCleanup(TREE[("subdistricts", "100")].pop)
+        d = {**self.COMPLETE, "province_id": "12", "district_id": "100", "subdistrict_id": "5002", "zipcode_id": ""}
+        payload, question = self.ask.begin({"draft": d, "nonce": "n0"}, "u")
+        self.assertEqual(question["type"], "flex")
+
     def test_not_asking_is_left_to_the_other_routes(self):
         self.assertIsNone(self.ask.answer({"user_id": "u"}, "L", self.session({"draft": {}}), "x"))
         self.assertFalse(self.ask.asking({"state": "collecting", "payload": {"ask": {"field": "house_no"}}}))

@@ -22,7 +22,8 @@ _LEVELS = (
     ("district", ("อำเภอ", "เขต", "อ.")),
     ("province", ("จังหวัด", "จ.")),
 )
-_MARKER = re.compile("|".join(re.escape(p) for _, prefixes in _LEVELS for p in prefixes))
+# 前缀只认在开头或空白之后（地名中间碰巧出现的同样字母不算）。
+_MARKER = re.compile(r"(?<!\S)(?:" + "|".join(re.escape(p) for _, prefixes in _LEVELS for p in prefixes) + ")")
 _ZIP = re.compile(r"(?<!\d)\d{5}(?!\d)")
 
 

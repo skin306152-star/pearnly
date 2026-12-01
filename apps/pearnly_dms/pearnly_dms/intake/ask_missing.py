@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import logging
 import secrets
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -35,6 +36,7 @@ MAX_CHOICES = 13
 _COMMON_PREFIXES = ("นาย", "นาง", "นางสาว", "เด็กชาย", "เด็กหญิง")
 
 ACT_ANSWER = "ask_answer"
+logger = logging.getLogger(__name__)
 
 
 def _s(value: Any) -> str:
@@ -147,6 +149,8 @@ def next_step(payload: Dict[str, Any], directory, nonce: str = "") -> Tuple[Dict
     nonce = nonce or secrets.token_hex(8)
     new = {**payload, "draft": d, "summary": summary, "nonce": nonce}
     gaps = missing(d)
+    if gaps and gaps[0] == "zipcode_id" and not directory.list_geo("zipcodes", _s(d.get("subdistrict_id"))):
+        gaps = gaps[1:]  # 主档里这个镇没有邮编可选：不问一句选不了的话，交给卡片上的保存守卫 / 编辑页
     if not gaps:
         new.pop("ask", None)
         return new, cards.new_customer_card(summary, nonce)
@@ -158,10 +162,14 @@ def begin(payload: Dict[str, Any], user_id: str, nonce: str = "") -> Tuple[Dict[
     """新客户出卡前调用：缺必填 → ``(带 ask 的 payload, 第一问)``；不缺或读不到主档 → ``(payload, None)``，照旧出卡。"""
     if not missing(payload.get("draft") or {}):
         return payload, None
-    directory = _directory(payload, user_id)
-    if directory is None:
+    try:
+        directory = _directory(payload, user_id)
+        if directory is None:
+            return payload, None
+        return next_step(payload, directory, nonce or str(payload.get("nonce") or ""))
+    except Exception:  # noqa: BLE001 — 读不到快照（生成中 / 不完整）不能让新客户卡也发不出：照旧出卡，保存守卫仍在
+        logger.warning("[dms ask] 补问读主档失败，照旧出卡", exc_info=True)
         return payload, None
-    return next_step(payload, directory, nonce or str(payload.get("nonce") or ""))
 
 
 # ── 回答 ───────────────────────────────────────────────────────────────────
@@ -221,14 +229,18 @@ def answer(binding: dict, line_user_id: str, sess: dict, value: str, *, field: s
         return {"type": "text", "text": cards.TXT_EXPIRED}
     if field and field != ask.get("field"):
         return {"type": "text", "text": cards.TXT_EXPIRED}
-    directory = _directory(payload, str(binding.get("user_id") or ""))
-    if directory is None:
-        return {"type": "text", "text": cards.TXT_NO_ENDPOINT}
-    d = dict(payload.get("draft") or {})
-    taken, choose = _apply(ask["field"], value, d, ask, directory)
-    if taken:
-        new, msg = next_step({**payload, "draft": d}, directory)
-    else:
+    try:
+        directory = _directory(payload, str(binding.get("user_id") or ""))
+        if directory is None:
+            return {"type": "text", "text": cards.TXT_NO_ENDPOINT}
+        d = dict(payload.get("draft") or {})
+        taken, choose = _apply(ask["field"], value, d, ask, directory)
+        if taken:
+            new, msg = next_step({**payload, "draft": d}, directory)
+    except Exception:  # noqa: BLE001 — 主档读失败：不改会话，请他稍后再答（与查重失败同一句）
+        logger.warning("[dms ask] 补问读主档失败", exc_info=True)
+        return {"type": "text", "text": cards.TXT_LOOKUP_FAIL}
+    if not taken:
         nonce_new = secrets.token_hex(8)
         new = {**payload, "nonce": nonce_new, "ask": choose or ask}
         msg = message(new["ask"], nonce_new, again=choose is None)
