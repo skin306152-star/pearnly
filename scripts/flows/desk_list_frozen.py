@@ -75,13 +75,13 @@ const check=(hover)=>{const b=box(); if(!b) return {error:'no list'}; const br=b
 const slide=async(where)=>{const b=box(); if(b){b.scrollLeft=where==='end'?b.scrollWidth:where==='mid'?(b.scrollWidth-b.clientWidth)/2:0;} await pause(400);};
 const hover_row=()=>{const r=rows()[1]||rows()[0]; return r?{row:r, bg:shown_bg(r.closest('.list-row-container'))}:null;};
 const menu_item=()=>{const here=frappe.container?.page; return [...(here?.querySelectorAll('.page-head .dropdown-menu .dropdown-item, .page-head .menu-item')||[])].find(e=>(e.textContent||'').trim()==='选择列');};
-const pick=async(freeze)=>{const m=menu_item(); if(!m) return {error:'no menu item'}; m.click();
+const pick=async(freeze,most=9)=>{const m=menu_item(); if(!m) return {error:'no menu item'}; m.click();
   for(let k=0;k<40&&!document.querySelector('.modal.show [data-fieldname="frozen"]');k++) await pause(250); await pause(500);
   const d=document.querySelector('.modal.show'); const boxes=g=>[...d.querySelectorAll(`[data-fieldname="${g}"] input[type=checkbox]`)];
   const names=boxes('frozen').map(e=>e.dataset.unit); const set=(el,on)=>{if(el&&el.checked!==on){el.checked=on; $(el).trigger('change');}};
   for(const el of boxes('frozen')) set(el,false); await pause(200);
   const want=freeze(names); const got=[];
-  for(const n of want){const el=boxes('frozen').find(e=>e.dataset.unit===n); if(el&&!el.disabled){set(el,true); got.push(n);} await pause(150);}
+  for(const n of want){if(got.length>=most) break; const el=boxes('frozen').find(e=>e.dataset.unit===n); if(el&&!el.disabled){set(el,true); got.push(n);} await pause(150);}
   d.querySelector('.modal-footer .btn-primary').click(); for(let k=0;k<40&&document.querySelector('.modal.show');k++) await pause(250);
   for(let k=0;k<40&&JSON.stringify([...(head()?.querySelectorAll('.pearnly-frozen')||[])].map(c=>c.dataset.fieldname))!==JSON.stringify(got);k++) await pause(250);
   await idle(); await wait_rows(); return {names, got};};
@@ -94,6 +94,7 @@ def steps(params, camera_code=None):
     first = LIB + "await idle();" + params.get("before", "") + params.get("open", "") + "await wait_rows();"
     mixed = "const kinds=await make_mixed();" if params.get("inject") else "const kinds=rows().map(kind);"
     page = not params.get("open")  # 弹窗里的列表没有「选择列」
+    again = "await make_mixed();" if params.get("inject") else ""  # 列表重画 / 换宽后换上去的长字没了，再换一次
     out = [
         {"name": "最左", "shot": True, "file": "1-start", "js": first + mixed + "await slide('start'); return {...check(), seeded:kinds};"},
         {"name": "中间", "shot": True, "file": "2-mid", "js": LIB + "await slide('mid'); return check();"},
@@ -105,14 +106,16 @@ def steps(params, camera_code=None):
          "js": LIB + "const h=hover_row(); return {...check(h), hover_bg:h?.bg};"},
     ]
     if page:
-        # 手机：名称不冻、改冻一列文本列（长按改冻结列的同一结果）；电脑：名称 + 第二列一起冻（多列）
+        # 手机：名称不冻、改冻另一列（长按改冻结列的同一结果）；电脑：名称 + 第二列一起冻（多列）
         out.append({"name": "改冻结列", "shot": True, "file": "5-refrozen", "js": LIB + "await slide('start');"
-                    "const picked=await pick(names=>frappe.is_mobile()?[(rows()[0]&&[...rows()[0].querySelectorAll('.list-row-col.pearnly-wrap-col[data-fieldname]')].map(c=>c.dataset.fieldname).find(n=>names.includes(n)))||names[2]].filter(Boolean):names.slice(0,2));"
-                    "await slide('end'); return {...check(), picked};"})
-        out.append({"name": "复原冻结", "js": LIB + "const picked=await pick(names=>names.slice(0,1)); await slide('end'); return {...check(), picked};"})
+                    # 手机：冻结项按顺序挑第一个还能勾的（冻结合计到上限的置灰），名称以外
+                    "const picked=await pick(names=>frappe.is_mobile()?names.slice(1):names.slice(0,2), frappe.is_mobile()?1:2);"
+                    + again + "await slide('end'); return {...check(), picked};"})
+        out.append({"name": "复原冻结", "js": LIB + "const picked=await pick(names=>names.slice(0,1));" + again
+                    + "await slide('end'); return {...check(), picked};"})
     out += [
-        {"name": "375 宽", "width": 375, "shot": True, "file": "6-375", "js": LIB + "await pause(1200); await idle(); await slide('end'); return check();"},
-        {"name": "412 宽", "width": 412, "shot": True, "file": "7-412", "js": LIB + "await pause(1200); await idle(); await slide('end'); return check();"},
+        {"name": "375 宽", "width": 375, "shot": True, "file": "6-375", "js": LIB + "await pause(1200); await idle();" + again + "await slide('end'); return check();"},
+        {"name": "412 宽", "width": 412, "shot": True, "file": "7-412", "js": LIB + "await pause(1200); await idle();" + again + "await slide('end'); return check();"},
     ]
     return out
 

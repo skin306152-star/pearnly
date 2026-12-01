@@ -480,13 +480,15 @@
 		}
 		resize_list() {
 			if (this.destroyed) return;
-			// 嵌在弹窗 / 表单里的列表看它自己显不显示：弹窗里的列表（物料「按台记录」）画好时页面主区不算显示，以前就此返回，
-			// 手机布局、冻结列一直没上（12-01）；弹窗还没打开完时等它打开再排
-			const host = this.container ? this.$frappe_list : this.page.main;
-			if (!host?.is(":visible")) {
-				if (this.container) this.$frappe_list?.closest(".modal").one("shown.bs.modal", this.layout_handler);
-				return;
-			}
+			// 弹窗里的列表看弹窗显不显示（物料「按台记录」画好时页面主区不算显示，以前就此返回，手机布局、冻结列一直没上，12-01）：
+			// 弹窗还没打开完时等它打开再排。别的列表（整页、嵌在表单里的）照旧看页面主区
+			const modal = this.container ? this.$frappe_list?.closest(".modal") : null;
+			if (modal?.length) {
+				if (!this.$frappe_list.is(":visible")) {
+					modal.off("shown.bs.modal.pearnly-list").one("shown.bs.modal.pearnly-list", this.layout_handler);
+					return;
+				}
+			} else if (!this.page.main.is(":visible")) return;
 			if (this.compact_columns) this.apply_column_widths();
 			const phone = Boolean(frappe.is_mobile?.());
 			if (phone) this.phone_column_widths();
