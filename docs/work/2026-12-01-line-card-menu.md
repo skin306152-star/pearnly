@@ -227,6 +227,10 @@
   涉及频道即生产上所有 ERP 租户与 Cowork 租户的 Messaging API 频道（含 testerp / testcowork 测试频道）；DMS 频道不变。具体清单以部署
   `--dry-run` 的 surfaces 计划输出为准。LINE 控制台无需手动操作。
 - 聊天菜单卡本身不需要发布（随回复发出），只是新代码上线即生效；不增 push、不增识别调用。
+- 部署前核对要重发布的频道：跑 `scripts/production/deploy.sh --dry-run`，输出里「站外 LINE 表面预览」逐产品、逐站列出「无变化」或
+  「部署时会发布 N 套（每套图与文字改了什么）」，这就是本批会重发布富菜单的频道清单；正式部署时 deploy-run.sh 激活前同样跑一遍，没跑成即部署失败。
+- 测试官方号：用户 12-01 授权（「发」），真机窗口在测试环境对 testerp / testcowork 两个测试站点各发布一次（`line_surfaces sync --site`），
+  之后正式部署时这两个站点显示「一致」不再重发。
 
 ## 真机清单（三星，testerp / testcowork 测试官方号，测试账号；由真机窗口执行）
 

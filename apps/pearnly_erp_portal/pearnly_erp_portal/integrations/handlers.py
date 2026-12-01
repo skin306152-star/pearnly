@@ -293,6 +293,7 @@ def _handle(event: dict) -> bool:
         # 打卡片上的编号（= 富菜单格子位置，用户 12-01）：同点那一格。开网页的项回只有这一行的卡，点了即开
         name, action = picked
         if action["type"] == "postback":
+            # overwrite-ok: 上面读会话只用来判断打的数字是不是卡片编号；这里同点该按钮，那一步自己重新读会话再写，不写回读出的值
             return _postback(user_id, bound, action["data"], reply_token, event.get("webhookEventId") or "")
         line_out.reply(reply_token, [line_chat_menu.card(bound, only=name)])
         return True
