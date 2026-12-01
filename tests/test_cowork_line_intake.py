@@ -423,6 +423,17 @@ class LineHandlerTest(unittest.TestCase):
             self.say("hello")
         self.assertEqual([call.args for call in again.call_args_list], [("U1", "tok"), ("U1", "tok")])
 
+    def test_tapping_a_rich_menu_cell_shows_its_title_and_typing_it_goes_there(self):
+        """用户 12-01「统一」：富菜单每格点下去显示的字 = 标题；手打标题同点那一格。"""
+        self.menu_ready("intake+stocktake+work")
+        for name, area in zip(handlers.menu.FUNCTIONS, handlers.menu.payload("intake+stocktake+work", "th")["areas"]):
+            action = area["action"]
+            self.assertEqual(action.get("displayText", action["label"]), handlers.menu.TEXT[name][0], name)
+        with mock.patch.object(handlers.flow, "start") as start:
+            self.say("Purchase & sales entry")
+        start.assert_called_once_with("U1", "tok")
+        self.assertEqual(self.numbers(self.say("task management")), ["3"])
+
     def test_stickers_keep_the_old_sentence(self):
         self.menu_ready("intake")
         with mock.patch.object(handlers.line_binding, "user_of", return_value="a@x"):

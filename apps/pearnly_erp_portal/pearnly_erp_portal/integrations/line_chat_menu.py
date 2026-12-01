@@ -21,16 +21,30 @@ def number(name) -> str:
     return str(line_menu.FUNCTIONS.index(name) + 1)
 
 
+def words(name) -> set:
+    """手打就等于点这一格的字：这一格的标题（四语，同格子图、卡片、富菜单点下去显示的字）与旧叫法，不分大小写。"""
+    msgids = [line_menu.TEXT[name][0]]
+    if name in line_menu.LABELS:  # 12-01 以前富菜单点下去显示的旧字（ซื้อ / ขาย / รับชำระหนี้ …），用户还会手打
+        msgids.append(line_menu.LABELS[name])
+    words = {str(_(msgid, lang=language)).strip().casefold() for msgid in msgids for language in line_menu.LANGUAGES}
+    words |= {msgid.casefold() for msgid in msgids}
+    from pearnly_erp_portal.integrations import line_flow
+
+    words |= {word.casefold() for word, cell in line_flow.DIRECTION_WORDS.items() if cell == name}  # 原有手打方向词
+    return {word for word in words if word}
+
+
 def chosen(user, text):
-    """打的是卡片上的编号：(项名, 点这一项的动作)；动作与富菜单那一格、卡片那一行同一个。不是编号、没有这一格、此账号看不到这一项
-    → ``None``（调用方按认不出的话回卡）。"""
+    """打的是卡片上的编号或某一格的字（:func:`words`）：(项名, 点这一项的动作)；动作与富菜单那一格、卡片那一行同一个。
+    认不出、没有这一格、此账号看不到这一项 → ``None``（调用方按认不出的话回卡）。"""
     wanted = (text or "").strip()
-    if not (wanted.isascii() and wanted.isdigit()):
+    if wanted.isascii() and wanted.isdigit():
+        index = int(wanted) - 1
+        name = line_menu.FUNCTIONS[index] if 0 <= index < len(line_menu.FUNCTIONS) else ""
+    else:
+        name = next((cell for cell in line_menu.FUNCTIONS if wanted.casefold() in words(cell)), "") if wanted else ""
+    if not name or name not in line_menu.wanted_variant(user).split("+"):
         return None
-    index = int(wanted) - 1
-    if not 0 <= index < len(line_menu.FUNCTIONS) or line_menu.FUNCTIONS[index] not in line_menu.wanted_variant(user).split("+"):
-        return None
-    name = line_menu.FUNCTIONS[index]
     return name, line_menu.payload(name, getattr(frappe.local, "lang", None))["areas"][0]["action"]
 
 

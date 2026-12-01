@@ -204,7 +204,7 @@ def _handle(event: dict, user_id: str) -> bool:
         return True
     picked = None if flow.choosing(flow.choices(user_id)) else chat_menu.chosen(bound, text)  # 上传前的选择没做完：打的数字是给那一步的，不当卡片编号
     if picked:
-        # 打卡片上的编号（= 富菜单格子位置，用户 12-01）：同点那一格。开网页的项回只有这一行的卡，点了即开
+        # 打卡片上的编号（= 富菜单格子位置）或某一格的字（标题、旧叫法，用户 12-01）：同点那一格。开网页的项回只有这一行的卡
         name, action = picked
         if action["type"] == "postback":
             # overwrite-ok: 上面读会话只用来判断打的数字是不是卡片编号；这里同点该按钮，那一步自己重新读会话再写，不写回读出的值

@@ -45,6 +45,8 @@ VARIANTS = tuple("+".join(combo) for size in range(1, len(FUNCTIONS) + 1)
 LANGUAGES = line.USER_LANGUAGES
 SIZE, CELL = (2500, 1686), (833, 843)
 BACKGROUND = "#FAF9FC"
+# 12-01 以前富菜单点下去聊天里显示的字（旧菜单图上的按钮字）。现在显示格子 / 卡片标题（`TEXT`，用户 12-01「统一」）；
+# 这组旧字只用来认用户手打的旧叫法（`line_chat_menu.chosen`），不再显示
 LABELS = {"purchase": "Buy", "sales": "Sell", "collection": "Collections"}
 # 收款那格点下去的按钮数据（`line_collection.answer` 的第一步）
 COLLECTION_DATA = "a=col&s=start"
@@ -88,13 +90,13 @@ def payload(variant, language) -> dict:
     for index, name in enumerate(FUNCTIONS):
         if name not in present:
             continue
+        # 点下去聊天里显示的字、按钮 label（读屏用，最多 20 字）都是这一格的标题，与格子图、卡片同一份声明（用户 12-01「统一」）
+        title = _(TEXT[name][0], lang=language)
         if name == "stocktake":
-            action = {"type": "uri", "label": _("Stock count", lang=language)[:20],
-                      "uri": line_login.entry_url(STOCKTAKE_ROUTE)}
+            action = {"type": "uri", "label": title[:20], "uri": line_login.entry_url(STOCKTAKE_ROUTE)}
         else:
-            label = _(LABELS[name], lang=language)
             data = COLLECTION_DATA if name == "collection" else "a=mode:" + name
-            action = {"type": "postback", "data": data, "displayText": label, "label": label[:20]}
+            action = {"type": "postback", "data": data, "displayText": title, "label": title[:20]}
         areas.append({"bounds": _cell(index), "action": action})
     return {"size": {"width": SIZE[0], "height": SIZE[1]}, "selected": False,
             "chatBarText": _("ERP menu", lang=language)[:14], "areas": areas}

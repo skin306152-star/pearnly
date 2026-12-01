@@ -1203,8 +1203,8 @@ class MenuCard(Base):
             self.assertEqual((message["type"], message["altText"]), ("flex", "ERP menu"))
             self.assertEqual(self.rows(message), [
                 ("Stock count", self.action("stocktake")),
-                ("Record collections", {"type": "postback", "data": "a=col&s=start", "displayText": "Collections",
-                                        "label": "Collections"})])
+                ("Record collections", {"type": "postback", "data": "a=col&s=start", "displayText": "Record collections",
+                                        "label": "Record collections"})])
         self.assertEqual(self.sessions, {})               # 菜单不动会话
         icon = message["contents"]["body"]["contents"][2]["contents"][0]["contents"][0]["url"]
         self.assertEqual(icon, "https://testerp.pearnly.com/assets/pearnly_erp_portal/images/line-menu/card/stocktake.png?v=2")
@@ -1310,6 +1310,38 @@ class MenuCard(Base):
             card, asked = self.say("เมนู")
         again.assert_called_once_with("U1", "buyer")
         self.assertEqual((card["type"], asked), ("flex", step))
+
+    def test_tapping_a_rich_menu_cell_shows_its_title(self):
+        """用户 12-01「统一」：富菜单每格点下去聊天里显示的字 = 这一格的标题（同格子图、卡片，同一份声明 `TEXT`）。"""
+        for name, area in zip(self.line_menu.FUNCTIONS, self.line_menu.payload("+".join(self.line_menu.FUNCTIONS), "th")["areas"]):
+            action = area["action"]
+            self.assertEqual(action.get("displayText", action["label"]), self.line_menu.TEXT[name][0], name)
+            self.assertEqual(action["label"], self.line_menu.TEXT[name][0][:20], name)
+
+    def test_typed_old_and_new_names_go_to_the_same_item(self):
+        """改显示字后，用户手打的旧叫法（ซื้อ / ขาย / รับชำระหนี้ 及各语言、方向词）和新标题都进同一项（同点那一格）。"""
+        thai = {"Buy": "ซื้อ", "Sell": "ขาย", "Collections": "รับชำระหนี้", "Record purchases": "บันทึกการซื้อ",
+                "Record sales": "บันทึกการขาย", "Record collections": "บันทึกรับชำระ", "Stock count": "ตรวจนับสต็อก"}
+        chinese = {"Buy": "采购", "Collections": "收款", "Record purchases": "采购录入", "Record collections": "收款录入"}
+        books = {"th": thai, "zh": chinese}
+        self.enterContext(patch.object(self.chat_menu, "_", lambda text, lang=None, **k: books.get(lang, {}).get(text, text)))
+        self.roles["buyer"] = {"integration.read", "purchase.write", "sales.write", "count.write", "collection.write"}
+        expect = {"purchase": ["ซื้อ", "บันทึกการซื้อ", "采购", "采购录入", "Buy", "record purchases", "仕入", "1"],
+                  "sales": ["ขาย", "บันทึกการขาย", "sell", "売上", "2"],
+                  "stocktake": ["ตรวจนับสต็อก", "Stock count", "3"],
+                  "collection": ["รับชำระหนี้", "บันทึกรับชำระ", "收款", "收款录入", "Collections", "4"]}
+        for name, typed in expect.items():
+            for word in typed:
+                picked = self.chat_menu.chosen("buyer", word)
+                self.assertEqual(picked and picked[0], name, word)
+        from pearnly_erp_portal.integrations import line_collection
+
+        with patch.object(line_collection, "answer") as answer, patch.object(line_flow, "start") as start:
+            self.say("รับชำระหนี้")
+            self.say("บันทึกการซื้อ")
+        self.assertEqual(answer.call_args.args[2], "a=col&s=start")
+        self.assertEqual(start.call_args.args[2], "purchase")
+        self.assertIsNone(self.chat_menu.chosen("buyer", "บันทึก"))       # 只认整句
 
     def test_follow_does_not_send_the_card(self):
         handlers.handle({"type": "follow", "source": {"userId": "U1"}, "replyToken": "r"})

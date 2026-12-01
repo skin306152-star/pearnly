@@ -145,6 +145,17 @@ class RichMenuAndCardStayInStep(unittest.TestCase):
                            "menu_card.card("):
                 self.assertIn(needle, source, f"{product}: {needle}")
 
+    def test_tapping_a_rich_menu_cell_shows_its_declared_title(self):
+        """用户 12-01「统一」：富菜单每格点下去聊天里显示的字、按钮 label 都取声明里的标题（`TEXT`），不另写一份；
+        手打的字也认同一份标题（菜单卡模块的 `words`）。"""
+        for product, (app, menu, card) in PRODUCTS.items():
+            source = (ROOT / "apps" / app / app / menu).read_text(encoding="utf-8")
+            self.assertIn("title = _(TEXT[name][0], lang=language)", source, product)
+            self.assertIn('"displayText": title', source, product)
+            self.assertNotIn('"displayText": label', source, product)
+            module = pathlib.Path(menu).stem
+            self.assertIn(f"msgids = [{module}.TEXT[name][0]]", (ROOT / "apps" / app / app / card).read_text(encoding="utf-8"), product)
+
     def test_both_products_tiles_are_drawn_one_way(self):
         source = RENDER.read_text(encoding="utf-8")
         for product, (app, menu, _card) in PRODUCTS.items():

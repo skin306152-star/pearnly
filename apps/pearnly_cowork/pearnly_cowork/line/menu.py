@@ -84,16 +84,14 @@ def payload(variant, language) -> dict:
     for index, name in enumerate(FUNCTIONS):
         if name not in present:
             continue
+        # 点下去聊天里显示的字、按钮 label（读屏用，最多 20 字）都是这一格的标题，与格子图、卡片同一份声明（用户 12-01「统一」）
+        title = _(TEXT[name][0], lang=language)
         if name == "stocktake":
-            action = {"type": "uri", "label": _("Stock count", lang=language)[:20],
-                      "uri": line_login.entry_url(STOCKTAKE_ROUTE)}
+            action = {"type": "uri", "label": title[:20], "uri": line_login.entry_url(STOCKTAKE_ROUTE)}
         elif name == "work":
-            action = {"type": "uri", "label": _("Task Management", lang=language)[:20],
-                      "uri": line_login.entry_url(WORK_ROUTE)}
+            action = {"type": "uri", "label": title[:20], "uri": line_login.entry_url(WORK_ROUTE)}
         else:
-            # 点了在聊天里显示这一格的标题（同格子图、卡片）；按钮 label 最多 20 字（读屏用，不显示）
-            label = _(TEXT[name][0], lang=language)
-            action = {"type": "postback", "data": flow.START, "displayText": label, "label": label[:20]}
+            action = {"type": "postback", "data": flow.START, "displayText": title, "label": title[:20]}
         areas.append({"bounds": _cell(index), "action": action})
     return {"size": {"width": SIZE[0], "height": SIZE[1]}, "selected": False,
             "chatBarText": _("Cowork menu", lang=language)[:14], "areas": areas}
