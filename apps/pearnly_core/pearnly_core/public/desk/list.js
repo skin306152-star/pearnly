@@ -470,13 +470,13 @@
 			if (!want) return;
 			if (!this.pinned) {
 				const box = this.$result.parent(".result-container")[0];
-				const scroller = modal ? box : this.page.main.closest(".main-section")[0] || document.querySelector(".main-section");
+				const scroller = modal ? box : (this.page.main.closest(".main-section")[0] || document.querySelector(".main-section"));
 				if (!scroller) return;
 				const bar = () => this.page.wrapper.find(".page-head")[0];
 				this.pinned = {head, ...p.table_columns.pin_header({head, scroller,
 					last: () => this.$result.children(".list-row-container").last()[0],
 					top_of: () => modal ? box.getBoundingClientRect().top + box.clientTop
-						: bar()?.getBoundingClientRect().bottom ?? scroller.getBoundingClientRect().top})};
+						: (bar()?.getBoundingClientRect().bottom ?? scroller.getBoundingClientRect().top)})};
 				if (modal) $(modal).one("hidden.bs.modal", () => { this.pinned?.detach(); this.pinned = null; });
 			} else this.pinned.measure();
 		}

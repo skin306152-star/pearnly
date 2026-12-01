@@ -825,7 +825,7 @@ frappe.provide("frappe.pearnly");
 		const bar = () => (host.closest(".page-container") || document).querySelector(".page-head");
 		host.pearnly_pinned = p.table_columns.pin_header({head, scroller,
 			last: () => host.querySelector(".datatable .dt-scrollable"),
-			top_of: () => modal ? Math.max(0, modal.getBoundingClientRect().top) : bar()?.getBoundingClientRect().bottom ?? scroller.getBoundingClientRect().top});
+			top_of: () => modal ? Math.max(0, modal.getBoundingClientRect().top) : (bar()?.getBoundingClientRect().bottom ?? scroller.getBoundingClientRect().top)});
 		if (modal) $(modal).one("hidden.bs.modal", () => { host.pearnly_pinned?.detach(); host.pearnly_pinned = null; });
 	}
 	// `p.table` 的「Select Columns」入口（页面菜单一项，原生 `add_menu_item` 按文字去重）：columns = [{key, label, width}]（同建表时的列，
