@@ -6,7 +6,7 @@
 
 · 一律**日在前、月在后**（泰国习惯），不按美式月 / 日猜；
 · 年份大于 2400 按佛历，否则按公历（+543）；两位数年份不收（猜不出世纪）；
-· 不存在的日期（31/02）或认不出是日期 → None，由调用方重问；
+· 不存在的日期（31/02）、晚于今天的日期或认不出是日期 → None，由调用方重问；
 · 认出后统一成卡片现有格式 ``dd/mm/yyyy``（佛历）。
 """
 
@@ -43,7 +43,7 @@ def _month(word: str) -> Optional[int]:
     return _MONTHS.get(key)
 
 
-def parse_birthday(text: str) -> Optional[str]:
+def parse_birthday(text: str, today: Optional[date] = None) -> Optional[str]:
     value = " ".join(str(text or "").split())
     if not value:
         return None
@@ -62,7 +62,9 @@ def parse_birthday(text: str) -> Optional[str]:
         return None
     gregorian = year - 543 if year > 2400 else year
     try:
-        date(gregorian, month, day)
+        born = date(gregorian, month, day)
     except ValueError:
         return None
+    if born > (today or date.today()):
+        return None  # 生日不会在未来（主会话 12-01）
     return f"{day:02d}/{month:02d}/{gregorian + 543}"

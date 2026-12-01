@@ -90,6 +90,13 @@ class Birthday(Isolated):
             self.assertIsNone(self.birthday.parse_birthday(text), text)
         self.assertEqual(self.birthday.parse_birthday("29/02/2543"), "29/02/2543")
 
+    def test_a_birth_date_after_today_is_asked_again(self):
+        from datetime import date
+        today = date(2026, 12, 1)
+        self.assertIsNone(self.birthday.parse_birthday("02/12/2569", today=today))
+        self.assertIsNone(self.birthday.parse_birthday("10/08/2596", today=today))
+        self.assertEqual(self.birthday.parse_birthday("01/12/2569", today=today), "01/12/2569")
+
 
 class AddressAnswer(Isolated):
     def match(self, text):
