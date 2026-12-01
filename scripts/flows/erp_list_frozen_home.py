@@ -28,7 +28,8 @@ for i, note in enumerate({notes!r}):
 frappe.db.commit()
 print(json.dumps({{"ok": True}}))
 """)
-    return {"route": "pearnly-home", "tag": tag}
+    # 一样高的行看字体（说明与日期各折几行随字体变，GitHub 机器与本机不同）：这一页只要求两种高矮不一的行
+    return {"route": "pearnly-home", "tag": tag, "no_even": True}
 
 
 steps, judge, verify, cleanup = base.steps, base.judge, base.verify, base.cleanup

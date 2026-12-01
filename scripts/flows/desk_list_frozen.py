@@ -132,7 +132,7 @@ def judge(params, results, camera_code=None):
         looked = [name for name in looked if name not in ("375 宽", "412 宽")]  # 电脑宽度不换宽
     kinds = set(start.get("seeded") or start.get("kinds") or [])
     # 漏字的两种行（冻结列比别的列矮 / 高）一定要有；造了数据的页三种都要有（换长字的页不一定有一样高的行）
-    need = {"frozen_short", "frozen_tall"} | (set() if params.get("inject") else {"even"})
+    need = {"frozen_short", "frozen_tall"} | (set() if params.get("inject") or params.get("no_even") else {"even"})
     refrozen = by.get("改冻结列") or {}
     cases = [
         {"case": "数据有高矮不一的行：冻结列比别的列矮、比别的列高（造了数据的页另有一样高的行；手机宽度）", "seen": sorted(k for k in kinds if k),

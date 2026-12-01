@@ -19,7 +19,8 @@ TITLE = "ERP 库存：" + base.TITLE
 
 def prepare(lab, manifest):
     tag = uuid.uuid4().hex[:5]
-    rows = [("น้ำแข็ง " + tag, ("RC" + tag + "ABCDEFGHIJKLM")[:20].upper()),
+    # 内部编码用最宽的字母 W 凑满 20 位：任何字体下都放不下文本列的上限宽（约 7.5 个字），一定折两行（GitHub 机器的字体比本机窄，12-01）
+    rows = [("น้ำแข็ง " + tag, ("RC" + tag.upper() + "W" * 20)[:20]),
             ("นมพาสเจอร์ไรส์รสจืด ตราหมีพูห์ ขวดใหญ่ " + tag, None),
             ("ไข่ไก่ " + tag, None)]
     made = lab.python(manifest["site"], f"""
