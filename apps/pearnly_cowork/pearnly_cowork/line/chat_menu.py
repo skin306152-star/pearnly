@@ -1,7 +1,7 @@
 """Cowork 官方号聊天里的菜单卡（用户 2026-12-01：「和 dms 一样的那种」；版式在共用的 `pearnly_core.line_ui.menu_card`）。
 
 打「เมนู」、认不出的话、绑定成功时回（`handlers`）。项、顺序、点下去的动作与判据都取自底部富菜单（`menu.payload` /
-`menu.wanted_variant`）：两处永远一致，没权限的项不画。标题、说明、颜色与格子图同一份声明（`TEXT` / `COLORS`，`scripts/render-cowork-line-menu-tiles.py`）；版式、顶部图标与标题、底部一句同 DMS 菜单卡，
+`menu.wanted_variant`）：两处永远一致，没权限的项不画。标题、说明、颜色与格子图同一份声明（`TEXT` / `COLORS`，`scripts/render-line-menu-tiles.py`）；版式、顶部图标与标题、底部一句同 DMS 菜单卡，
 图标从格子裁出（`scripts/render-line-menu-card-icons.py`）。
 """
 import frappe

@@ -3,7 +3,7 @@
 
 The chat menu card (`pearnly_core.line_ui.menu_card`) shows the same icon as the
 rich-menu cell it mirrors, so the icons are taken from the rendered tiles
-(`render-line-menu-tiles.py`, `render-cowork-line-menu-tiles.py`) instead of
+(`render-line-menu-tiles.py`, both products) instead of
 being drawn again. Re-run after re-rendering the tiles:
 
     docker run --rm --network none --entrypoint /home/frappe/frappe-bench/env/bin/python \
