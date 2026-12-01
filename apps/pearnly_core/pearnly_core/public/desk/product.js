@@ -816,6 +816,7 @@ frappe.provide("frappe.pearnly");
 	// 冻结表头（12-01 用户：「全局覆盖，所有表格」；同 `list.js` apply_pinned_header）：手机上，页面里带选列的表勾了「表头」、
 	// 弹窗里的表默认，页面 / 弹窗上下滚时 DataTable 的表头那一行停在页头下沿 / 弹窗顶上（`table_columns.pin_header`）；
 	// 表头本来就随正文横滑（DataTable 自己同步），左右滑不变。表自己的纵向滚动（`fit_height` 封顶时）照旧。
+	let pin_table_seq = 0;
 	function pin_table_header(host, chosen) {
 		const head = host.querySelector(".datatable .dt-header");
 		const modal = host.closest(".modal");
@@ -826,7 +827,9 @@ frappe.provide("frappe.pearnly");
 		host.pearnly_pinned = p.table_columns.pin_header({head, scroller,
 			last: () => host.querySelector(".datatable .dt-scrollable"),
 			top_of: () => modal ? Math.max(0, modal.getBoundingClientRect().top) : (bar()?.getBoundingClientRect().bottom ?? scroller.getBoundingClientRect().top)});
-		if (modal) $(modal).one("hidden.bs.modal", () => { host.pearnly_pinned?.detach(); host.pearnly_pinned = null; });
+		// 每个宿主自己的事件名：同一弹窗里可能有几张表，不能互相摘掉
+		const event = `hidden.bs.modal.pearnlyPinTable${host.pearnly_pin_id ||= ++pin_table_seq}`;
+		if (modal) $(modal).off(event).one(event, () => { host.pearnly_pinned?.detach(); host.pearnly_pinned = null; });
 	}
 	// `p.table` 的「Select Columns」入口（页面菜单一项，原生 `add_menu_item` 按文字去重）：columns = [{key, label, width}]（同建表时的列，
 	// 第一项是名称），点开选列对话框，存好后叫 `redraw()` 重画（重画时 `p.table` 带同一个 `pick` 取回选择）。

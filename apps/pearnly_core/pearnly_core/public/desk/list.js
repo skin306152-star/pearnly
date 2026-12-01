@@ -75,6 +75,7 @@
 	// 第几次换路由（列表条件只在进到页面时取回一次，见 ProductList 构造里 `entering`）
 	let navigation = 0;
 	frappe.router?.on?.("change", () => { navigation += 1; });
+	let pin_seq = 0;  // 冻结表头：弹窗关闭事件按列表编号命名
 	class ProductList extends frappe.views.BaseList {
 		constructor(options) {
 			super(options);
@@ -477,7 +478,9 @@
 					last: () => this.$result.children(".list-row-container").last()[0],
 					top_of: () => modal ? box.getBoundingClientRect().top + box.clientTop
 						: (bar()?.getBoundingClientRect().bottom ?? scroller.getBoundingClientRect().top)})};
-				if (modal) $(modal).one("hidden.bs.modal", () => { this.pinned?.detach(); this.pinned = null; });
+				// 每张列表自己的事件名：同一弹窗里可能有几张表，不能互相摘掉
+				const event = `hidden.bs.modal.pearnlyPin${this.pin_id ||= ++pin_seq}`;
+				if (modal) $(modal).off(event).one(event, () => { this.pinned?.detach(); this.pinned = null; });
 			} else this.pinned.measure();
 		}
 		get_no_result_message() {

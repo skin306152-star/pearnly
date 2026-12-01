@@ -175,13 +175,15 @@
 		let geo = null, frame = 0;
 		const place = () => {
 			frame = 0;
-			if (!geo || !head.isConnected) return;
+			if (!head.isConnected) { detach(); return; }
+			if (!geo) return;
 			const shift = Math.min(Math.max(0, scroller.scrollTop - geo.start), geo.room);
 			head.style.transform = shift ? `translateY(${shift}px)` : "";
 			head.classList.toggle("pearnly-head-pinned", shift > 0);
 		};
 		const on_scroll = () => { if (!frame) frame = requestAnimationFrame(place); };
 		const measure = () => {
+			if (!head.isConnected) { detach(); return; }  // 宿主被拆掉了（没再建表）：自己解绑，不留监听
 			head.style.transform = "";
 			head.classList.remove("pearnly-head-pinned");
 			if (!head.offsetParent) { geo = null; return; }
@@ -190,18 +192,20 @@
 			geo = {start: scroller.scrollTop + top - top_of(), room: Math.max(0, end - top - head.getBoundingClientRect().height)};
 			place();
 		};
-		scroller.addEventListener("scroll", on_scroll, {passive: true});
-		window.addEventListener("resize", measure);
-		window.addEventListener("orientationchange", measure);
-		measure();
-		return {measure, detach() {
+		function detach() {
 			scroller.removeEventListener("scroll", on_scroll);
 			window.removeEventListener("resize", measure);
 			window.removeEventListener("orientationchange", measure);
 			if (frame) cancelAnimationFrame(frame);
+			geo = null;
 			head.style.transform = "";
 			head.classList.remove("pearnly-head-pinned");
-		}};
+		}
+		scroller.addEventListener("scroll", on_scroll, {passive: true});
+		window.addEventListener("resize", measure);
+		window.addEventListener("orientationchange", measure);
+		measure();
+		return {measure, detach};
 	}
 
 	p.table_columns = {pin_header, key, load, save, visible, open, stick, background, room, kind, text_width, mobile};
