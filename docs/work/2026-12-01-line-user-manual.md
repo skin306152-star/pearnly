@@ -30,10 +30,18 @@
 | DMS | portal（进入 DMS） | ตั้งค่าครั้งแรก（首次设置） | https://youtu.be/w6LfhValnQ8 |
 | DMS | customer（客户资料） | จัดทำข้อมูลลูกค้า（建立客户资料） | https://youtu.be/Exx-jFaG9KY |
 | DMS | booking（订车） | จัดทำใบจอง（新建订车单） | https://youtu.be/YKyLuja5Ldg |
-| ERP | collection（收款） | รับชำระหนี้ด้วย CC / บนเว็บ Pearnly ERP / ผ่าน LINE | 空（视频在剪，上传 YouTube 后填） |
+| ERP | collection（收款）1 | รับชำระหนี้ด้วย CC | https://youtu.be/TFP6W-2rk-k（频道「ERP ตอนที่ 9」） |
+| ERP | collection（收款）2 | รับชำระหนี้บนเว็บ Pearnly ERP | https://youtu.be/MVo8lsH2VgM（「ตอนที่ 10」） |
+| ERP | collection（收款）3 | รับชำระหนี้ผ่าน LINE | https://youtu.be/NVpz7X4byiU（「ตอนที่ 11」） |
 
 地址取自公开频道页 `youtube.com/@pearnlyth/videos`（12-01 只读，22 条；没登录、没操作账号），与本机 `正式版/DMS教程/` 三条片名一致。
-主题标题在目录里四语（不在术语表）；ERP 收款三条是片名草稿，视频窗口给定稿后改目录即可。
+主题标题在目录里四语（不在术语表）。ERP 收款三条 12-01 晚从公开频道页只读核对（地址打开即对应片名），泰文用片名原文，中英日按官方简短写法：
+
+| # | ไทย | 中文 | English | 日本語 |
+|---|---|---|---|---|
+| 1 | รับชำระหนี้ด้วย CC | 用 CC 收款 | Collect payments with CC | CC で入金を記録 |
+| 2 | รับชำระหนี้บนเว็บ Pearnly ERP | 在 Pearnly ERP 网页收款 | Collect payments on the Pearnly ERP web | Pearnly ERP の Web で入金を記録 |
+| 3 | รับชำระหนี้ผ่าน LINE | 在 LINE 收款 | Collect payments in LINE | LINE で入金を記録 |
 
 ## 文案
 
