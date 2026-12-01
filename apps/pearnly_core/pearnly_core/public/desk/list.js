@@ -557,9 +557,10 @@
 		// 用脚本跟着页面滚动挪表头，快甩时跟不上）；滚动条不显示（`pearnly-own-scroll`，product.css）。
 		set_result_height() {
 			frappe.views.BaseList.prototype.set_result_height.call(this);
-			if (this.container || !frappe.is_mobile?.() || !this.$result?.length) return;
+			if (this.container || !this.$result?.length) return;
 			const box = this.$result.parent(".result-container")[0];
 			if (!box) return;
+			if (!frappe.is_mobile?.()) { box.classList.remove("pearnly-own-scroll"); return; }  // 窗口从手机宽度变回电脑：照原生
 			const own = Boolean(this.column_settings().header);
 			box.classList.toggle("pearnly-own-scroll", own);
 			if (own) {
