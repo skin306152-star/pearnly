@@ -165,9 +165,16 @@ def load(product, fetch: Callable[[str], Optional[dict]] = None) -> Optional[dic
     if catalog is None:
         good = frappe.cache.get_value(key + ":good")
         return json.loads(good) if good else None
+    if not catalog["categories"]:
+        # 目录文件不见了（404 当空目录）不冲掉上一次的好版本：误删时照常能看（这 10 分钟也按好版本回）
+        good = frappe.cache.get_value(key + ":good")
+        if good:
+            frappe.cache.set_value(key, good, expires_in_sec=CACHE_SECONDS)
+            return json.loads(good)
     text = json.dumps(catalog, ensure_ascii=False)
     frappe.cache.set_value(key, text, expires_in_sec=CACHE_SECONDS)
-    frappe.cache.set_value(key + ":good", text, expires_in_sec=GOOD_SECONDS)
+    if catalog["categories"]:
+        frappe.cache.set_value(key + ":good", text, expires_in_sec=GOOD_SECONDS)
     return catalog
 
 

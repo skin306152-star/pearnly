@@ -1281,9 +1281,10 @@ class RichMenu(unittest.TestCase):
         with mock.patch("frappe.utils.get_url", create=True, return_value="https://x"), \
                 mock.patch.object(line_menu, "_", lambda text, lang=None: text):
             areas = line_menu.payload("collection", "th")["areas"]
-        self.assertEqual(len(areas), 1)
+        self.assertEqual(len(areas), 2)                    # 收款 + 右下第 6 格「使用手册」（人人都有，12-01）
         self.assertEqual((areas[0]["bounds"]["x"], areas[0]["bounds"]["y"]), (0, 843))
         self.assertEqual(areas[0]["action"]["data"], "a=col&s=start")
+        self.assertEqual(((areas[1]["bounds"]["x"], areas[1]["bounds"]["y"]), areas[1]["action"]["data"]), ((1666, 843), "a=tut"))
         roles = {"integration.read", "collection.write"}
         with mock.patch("pearnly_erp_portal.access.guard.has", side_effect=lambda capability, user=None: capability in roles):
             self.assertEqual(line_menu.wanted_variant("a@x"), "collection")

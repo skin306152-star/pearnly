@@ -152,6 +152,13 @@ class Load(unittest.TestCase):
         self.store["pearnly:line-tutorials:erp:good"] = json.dumps(good)
         self.assertEqual(tutorials.load("erp", lambda product: None), good)
 
+    def test_a_missing_catalog_does_not_wipe_the_last_good_copy(self):
+        good = catalog(("collection", [topic("cc")]))
+        self.store["pearnly:line-tutorials:erp:good"] = json.dumps(good)
+        self.assertEqual(tutorials.load("erp", lambda product: {"version": 0, "categories": []}), good)
+        self.assertEqual(tutorials.load("erp", lambda product: {"version": 0, "categories": []}), good)  # 缓存里也是好版本
+        self.assertEqual(json.loads(self.store["pearnly:line-tutorials:erp:good"]), good)
+
     def test_fetch_rejects_a_broken_catalog_and_treats_a_missing_one_as_empty(self):
         # 不依赖本机装没装 requests：换成同形状的假模块（只用到 get 与两个异常类）
         class RequestException(Exception):
