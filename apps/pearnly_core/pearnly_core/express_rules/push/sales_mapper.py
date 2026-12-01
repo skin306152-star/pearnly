@@ -48,6 +48,7 @@ from pearnly_core.express_rules.push.common import (
     ExpressMapResult,
     ITEM_MODE_DIRECT,
     ITEM_MODE_NONSTOCK,
+    ITEM_MODE_STOCK_SALE,
     ITEMS_OK,
     split_by_account,
     _d,
@@ -93,7 +94,7 @@ _CASH_BUYER_TOKENS = frozenset({"เงินสด", "ขายสด", "cash"}
 # 小助手 1.1.39 起认它:按真实 STKTYP=0 进销存出库 + 移动加权成本结转 COGS;非真库存品它
 # 自退 needs_review。与画像框架的 ITEM_MODE_STOCK(采购侧 · 本期不发)分属两条路 —— 这条是
 # 用户对本批显式指定的销项路,不经指纹推断。缺省仍走销售·服务(item_mode_for · 行为不变)。
-ITEM_MODE_STOCK_SALE = "stock_sale"
+# ITEM_MODE_STOCK_SALE 定义在 common(与 ITEM_MODE_STOCK 并列),这里照名导入,老调用点不动。
 
 
 def _is_cash_buyer(raw: Any) -> bool:

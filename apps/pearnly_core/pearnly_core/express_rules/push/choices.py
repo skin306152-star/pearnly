@@ -637,7 +637,7 @@ def apply_to_payload(payload: Dict[str, Any], applied: Mapping[str, Any]) -> Dic
             code = items.get(norm_name(item.get("name")))
             if item.get("code"):
                 continue  # 行上自带的存货码（`common.extract_line_items` 照来源带上）不被同名的选择盖掉
-            if code and code != NEW and str(item.get("item_mode") or "") in ("stock_item", "stock_sale"):
+            if code and code != NEW and str(item.get("item_mode") or "") in common.STOCK_ITEM_MODES:
                 item["code"] = code
                 version = 2
     if applied.get("department"):
@@ -648,7 +648,7 @@ def apply_to_payload(payload: Dict[str, Any], applied: Mapping[str, Any]) -> Dic
         # 多仓账套选定的仓（只放了非主仓）：写在库存行上，`finalize_payload` 见行上 ``loccod`` 盖载荷 4（CC 校验在仓库代码表里）
         for item in payload.get("items") or []:
             code = locations.get(norm_name(item.get("name")))
-            if code and not item.get("loccod") and str(item.get("item_mode") or "") in ("stock_item", "stock_sale"):
+            if code and not item.get("loccod") and str(item.get("item_mode") or "") in common.STOCK_ITEM_MODES:
                 item["loccod"] = str(code)[:4]
     value = service_vat.chosen_value(applied.get(service_vat.KIND))
     if value and payload.get("direction") in (None, "", "purchase"):

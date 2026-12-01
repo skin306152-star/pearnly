@@ -297,6 +297,33 @@ class Prepare(Base):
         choices.remember(COMPANY["name"], held["needed"][0]["kind"], held["needed"][0]["subject"], "P002")
         self.assertEqual(self.prepare(doc(items=new))["payload"]["stock_acccod"], "P002")
 
+    def test_a_sale_that_creates_stock_items_decides_the_group_before_the_computer_does_too(self):
+        """12-01 真机 testerp：LINE 销售「全部新建并出库」，开始前没问组，保存约 28 秒后电脑才停「请先为此账套选择存货科目组」。
+        销售的库存行（``stock_sale``）同进货一样在 Express 里新建库存品，同一判据、同一题、同一记法：合格一个直接带，两个以上开始前问一次，
+        记住后下一张销售单不再问、直接带上。"""
+        from pearnly_erp_portal.express import contracts as K
+        key, = self.computer([book()])
+        new = [{"name": "D1201 Sale Item", "code": "", "unit": "ถุง", "qty": "3", "price": "100", "amount": "300.00",
+                "loccod": "02", "stock": True}]
+        sale = dict(direction="sales", paid=True, items=new)
+        one = [{"code": "DM", "desc": "วัตถุดิบ", "inv_acc": "11-04-01-00", "fit": True},
+               {"code": "ST01", "desc": "อุปกรณ์", "inv_acc": "14-01-03-00", "fit": False}]
+        self.masters(key, facts={"accounts": ACCOUNTS, "mapping": MAPPING, "catalog": {"isacc_candidates": one}})
+        item, = self.prepare(doc(**sale))["needed"]  # 新物料先答「新建」（全部新建并出库）
+        choices.remember(COMPANY["name"], item["kind"], item["subject"], C.NEW)
+        payload = self.prepare(doc(**sale))["payload"]
+        self.assertEqual([row["item_mode"] for row in payload["items"]], ["stock_sale"])
+        self.assertEqual(payload["stock_acccod"], "DM")
+        two = one + [{"code": "P002", "desc": "สินค้า", "inv_acc": "11-04-02-00", "fit": True}]
+        self.masters(key, facts={"accounts": ACCOUNTS, "mapping": MAPPING, "catalog": {"isacc_candidates": two}})
+        held = self.prepare(doc(**sale))
+        self.assertEqual(held["hold"], K.CHOICE + ":stock_group")
+        self.assertEqual([option["code"] for option in held["needed"][0]["options"]], ["DM", "P002"])
+        choices.remember(COMPANY["name"], held["needed"][0]["kind"], held["needed"][0]["subject"], "P002")
+        self.assertEqual(self.prepare(doc(**sale))["payload"]["stock_acccod"], "P002")
+        second = dict(sale, ref="SAL-2026-00013@20261201101010000000", number="IV-890")
+        self.assertEqual(self.prepare(doc(**second))["payload"]["stock_acccod"], "P002")  # 第二张不再问
+
     def test_service_vat_basis_is_asked_only_when_the_books_history_cannot_decide(self):
         """10-29：赊购单服务品的进项税口径按这本账套的历史（CC 随供应商主档报的 ``srv``）定；这家两种都有才问一次，
         按「这本账套 × 这家供应商」记在公司名下，再准备时写进载荷 ``srv_vattyp``（载荷 13）。电脑写时才拦下的（主档是旧的），

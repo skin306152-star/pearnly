@@ -529,7 +529,7 @@ covers = [
 
 [[flow]]
 id = "cc.operator.stop-choice"
-title = "代录 / 直写被电脑拦下后有路可走（11-16 真机 H5）：开始前问存货科目组（已有库存品的账套也问）、电脑以要人选的码拦下后卡片出原因与选项、选了带上再交"
+title = "代录 / 直写被电脑拦下后有路可走（11-16 真机 H5）：开始前问存货科目组（已有库存品的账套也问，进货与销售「新建并出库」都问，12-01）、电脑以要人选的码拦下后卡片出原因与选项、选了带上再交"
 module = "scripts/flows/cc_operator_stop_choice.py"
 start = "/assistant?c={session}"
 user = "admin"

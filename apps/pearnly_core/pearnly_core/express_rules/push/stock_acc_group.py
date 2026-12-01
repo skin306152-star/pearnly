@@ -90,7 +90,7 @@ def most_used_group(config: Optional[Dict[str, Any]]) -> str:
 
 
 def new_item_group(payload: Optional[Dict[str, Any]], config: Optional[Dict[str, Any]]) -> StockAccGroupChoice:
-    """这张要在 Express 里新建库存品(库存行没有存货码)、账套又没选过存货科目组时,新品挂哪个组(ERP、Cowork 同用,11-19)。
+    """这张要在 Express 里新建库存品(进货或销售的库存行没有存货码;销售「全部新建并出库」同样建档,12-01)、账套又没选过存货科目组时,新品挂哪个组(ERP、Cowork 同用,11-19)。
 
     `resolve_stock_acc_group` 只管零库存主档那一档(mapper 在零主档时调它);账套里已有库存品时 mapper 不带组,电脑照抄挂得最多的
     那组(CC 桌面版 `stock_template.pick` 的众数),那组的存货科目不像存货科目就在写账时停下(``STOCK_ACC_GROUP_UNFIT``;11-19 真机
@@ -101,7 +101,7 @@ def new_item_group(payload: Optional[Dict[str, Any]], config: Optional[Dict[str,
     载荷或端点已带仍合格的组(`remembered_group`)、没有要新建的库存品 → 回空;带的组已不合格当没带(11-22)。没带存货码、名字与账套里已有的库存品同名的行不是新建：电脑照名取已有那件
     （CC 桌面版 `stock_purchase` 复用同名库存品，``choices`` 同名不问存货对照），不为它定组。"""
     from pearnly_core.express_rules.push.choices import norm_name
-    from pearnly_core.express_rules.push.common import ITEM_MODE_STOCK
+    from pearnly_core.express_rules.push.common import STOCK_ITEM_MODES
 
     payload, cfg = payload or {}, config or {}
     if remembered_group(cfg, payload):
@@ -109,7 +109,7 @@ def new_item_group(payload: Optional[Dict[str, Any]], config: Optional[Dict[str,
     existing = {norm_name(row.get("name")) for row in cfg.get("reported_products") or ()
                 if isinstance(row, dict) and str(row.get("code") or "").strip()
                 and str(row.get("kind") or "stock") == "stock" and norm_name(row.get("name"))}
-    if not any(isinstance(item, dict) and item.get("item_mode") == ITEM_MODE_STOCK and not str(item.get("code") or "").strip()
+    if not any(isinstance(item, dict) and item.get("item_mode") in STOCK_ITEM_MODES and not str(item.get("code") or "").strip()
                and norm_name(item.get("name")) not in existing for item in payload.get("items") or ()):
         return StockAccGroupChoice("", "", False)
     groups = fit_stock_acc_groups(cfg)

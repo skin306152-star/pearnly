@@ -345,6 +345,13 @@ class ServiceEntrypoints(unittest.TestCase):
         self.assertEqual((view["stock_group"]["reason"], view["stock_group"]["recommended"]), ("stock_acc_group_required", "DM"))
         self.assertEqual([row["acccod"] for row in view["stock_group"]["groups"]], ["DM", "ST10"])
         self.assertNotIn("planned", view)
+        # 销售「全部新建并出库」（``stock_sale`` 行，12-01 真机：以前只认进货的 ``stock_item``，开始前不问、写账才停）：同一题
+        sale_item = {**payload, "direction": "sales", "items": [{"item_mode": "stock_sale", "code": "", "name": "Box"}]}
+        service.prepare_express = lambda *a, **k: types.SimpleNamespace(disposition="ready", payload=dict(sale_item))
+        view = service.choices_view("H1", "C1", BOOK, None)
+        self.assertEqual((view["stock_group"]["reason"], view["stock_group"]["recommended"]), ("stock_acc_group_required", "DM"))
+        self.assertNotIn("planned", view)
+        service.prepare_express = lambda *a, **k: types.SimpleNamespace(disposition="ready", payload=dict(new_item))
         context["selected"]["config"]["reported_stock_acc_groups"] = []
         self.assertEqual(service.choices_view("H1", "C1", BOOK, None)["stock_group"]["reason"], "stock_acc_group_missing")
         context["selected"]["config"]["reported_stock_acc_groups"] = [{"acccod": "DM", "fit": True, "used_by": 17}]

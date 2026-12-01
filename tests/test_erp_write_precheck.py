@@ -716,6 +716,16 @@ class NewStockGroup(unittest.TestCase):
         self.assertEqual(prepare.new_stock_group(self.NEW, self.config([("DM", 17)])), ("DM", ""))  # 没报总数：同样不赌众数
 
 
+    def test_a_new_stock_item_on_a_sale_is_decided_the_same_way(self):
+        """12-01：销售「全部新建并出库」的行（``stock_sale``）同样新建库存品，与进货同一判据（以前只认 ``stock_item``，永远不问）。"""
+        sale = {"items": [{"item_mode": "stock_sale", "code": "", "name": "Box"}]}
+        self.assertEqual(prepare.new_stock_group(sale, self.config([("DM", 17)], total=37)), ("DM", ""))
+        self.assertEqual(prepare.new_stock_group(sale, self.config([("DM", 17), ("ST10", 1)], total=37)),
+                         ("", E.CHOICE + ":" + choices.STOCK_GROUP))
+        self.assertEqual(prepare.new_stock_group(sale, self.config([("DM", 17), ("ST10", 1)], total=37, chosen="ST10")),
+                         ("", ""))  # 选过一次：下一张不再问（记住的组由准备带进载荷）
+        self.assertEqual(prepare.new_stock_group(sale, self.config([("ST10", 146)], total=162)), ("", ""))
+
 class Declared(unittest.TestCase):
     def test_the_product_declares_the_precheck_hook(self):
         source = (base.ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/hooks.py").read_text(encoding="utf-8")

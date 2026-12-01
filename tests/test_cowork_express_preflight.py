@@ -253,6 +253,13 @@ class NewItemGroupTests(unittest.TestCase):
         self.assertEqual(self.verdict({**self.NEW, "stock_acccod": "P002"}, self.config([], total=37)),
                          ("", "stock_acc_group_missing"))
 
+    def test_a_new_stock_item_on_a_sale_is_decided_like_a_purchase(self):
+        """12-01：销售的库存行（``stock_sale``）同样新建库存品，判据与进货一致（以前只认 ``stock_item``）。"""
+        sale = {"items": [{"item_mode": "stock_sale", "code": "", "name": "Box"}]}
+        self.assertEqual(self.verdict(sale, self.config([("DM", 17)], total=37)), ("DM", ""))
+        self.assertEqual(self.verdict(sale, self.config([("DM", 17), ("ST10", 1)], total=37)), ("", "stock_acc_group_required"))
+        self.assertEqual(self.verdict(sale, self.config([("DM", 17), ("ST10", 1)], total=37, chosen="ST10")), ("", ""))
+
     def test_a_stock_line_named_like_an_existing_stock_item_is_not_new(self):
         """没带存货码、与账套已有库存品同名的行电脑照名复用（不新建），不为它定组 / 停下（流程 cowork.express.warehouse 11-19）；
         同名的是非库存品、或另有一行真是新品的照旧要定组。"""

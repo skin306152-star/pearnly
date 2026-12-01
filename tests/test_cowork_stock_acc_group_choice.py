@@ -169,5 +169,59 @@ class PayloadTest(unittest.TestCase):
         self.assertEqual(result.payload["stock_acccod"], "SA")
         self.assertEqual(result.payload["payload_version"], 19)
 
+
+class SaleNewItemGroupTest(unittest.TestCase):
+    """销售单「全部新建并出库」的库存行同样在 Express 里新建库存品（12-01 真机：判据只认进货的 ``stock_item``，销售的
+    ``stock_sale`` 永远判成没有新品 → 开始前不问组，保存约 28 秒后电脑才停「请先为此账套选择存货科目组」）。与进货同一判据。"""
+
+    # 账套已有 37 件库存品，合格组只挂了 17（+1）件 → 证明不了挂得最多的组合格
+    UNPROVEN = {"stock_master_count": 37, "stcrd_lines": 10, "stcrd_lines_moving_stock": 0}
+
+    def _sale_payload(self):
+        result = _sale({"catalog_fingerprint": self.UNPROVEN, "reported_stock_acc_groups": GROUPS})
+        self.assertTrue(result.ok, result.reason)
+        self.assertEqual([item["item_mode"] for item in result.payload["items"]], ["stock_sale"])
+        self.assertNotIn("stock_acccod", result.payload)
+        return result.payload
+
+    def test_a_new_stock_sale_line_with_one_fit_group_carries_that_group(self):
+        from pearnly_core.express_rules.push import stock_acc_group
+
+        found = stock_acc_group.new_item_group(self._sale_payload(), {
+            "catalog_fingerprint": self.UNPROVEN, "reported_stock_acc_groups": [dict(GROUPS[0], used_by=17), GROUPS[2]]})
+        self.assertEqual((found.acccod, found.fail_reason, found.auto), ("SA", "", True))
+
+    def test_a_new_stock_sale_line_with_several_fit_groups_is_asked_before_writing(self):
+        from pearnly_core.express_rules.push import stock_acc_group
+
+        found = stock_acc_group.new_item_group(self._sale_payload(), {
+            "catalog_fingerprint": self.UNPROVEN, "reported_stock_acc_groups": GROUPS})
+        self.assertEqual((found.acccod, found.fail_reason), ("", stock_acc_group.REASON_ACC_GROUP_REQUIRED))
+        found = stock_acc_group.new_item_group(self._sale_payload(), {
+            "catalog_fingerprint": self.UNPROVEN, "reported_stock_acc_groups": GROUPS[2:]})
+        self.assertEqual(found.fail_reason, stock_acc_group.REASON_ACC_GROUP_MISSING)
+
+    def test_once_chosen_the_next_sale_is_not_asked_and_carries_the_remembered_group(self):
+        """问过一次按账套记住（config.stock_acccod）：下一张销售单不再问，映射器直接带上记住的组。"""
+        from pearnly_core.express_rules.push import stock_acc_group
+
+        config = {"catalog_fingerprint": self.UNPROVEN, "reported_stock_acc_groups": GROUPS, "stock_acccod": "SB"}
+        result = _sale(config)
+        self.assertTrue(result.ok, result.reason)
+        self.assertEqual(result.payload["stock_acccod"], "SB")
+        self.assertEqual(stock_acc_group.new_item_group(result.payload, config), ("", "", False))
+
+    def test_a_sale_of_known_or_same_named_stock_items_or_a_provable_majority_is_not_asked(self):
+        from pearnly_core.express_rules.push import stock_acc_group
+
+        config = {"catalog_fingerprint": self.UNPROVEN, "reported_stock_acc_groups": GROUPS}
+        coded = {"items": [{"item_mode": "stock_sale", "code": "P-1", "name": "Synthetic item"}]}
+        self.assertEqual(stock_acc_group.new_item_group(coded, config).fail_reason, "")
+        named = {**config, "reported_products": [{"code": "P-1", "name": "Synthetic item", "kind": "stock"}]}
+        self.assertEqual(stock_acc_group.new_item_group(self._sale_payload(), named).fail_reason, "")
+        proven = {"catalog_fingerprint": STOCKED, "reported_stock_acc_groups": GROUPS}  # 合格组 3 件 > 不合格 2 件
+        self.assertEqual(stock_acc_group.new_item_group(self._sale_payload(), proven), ("", "", False))
+
+
 if __name__ == "__main__":
     unittest.main()

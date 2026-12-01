@@ -165,6 +165,9 @@ ITEMS_MISMATCH = "mismatch"
 ITEM_MODE_NONSTOCK = "non_stock_item"  # V2 默认:非库存商品主档(不动库存/COGS)
 ITEM_MODE_DIRECT = "direct_account"  # 兜底:直接科目行(V1)
 ITEM_MODE_STOCK = "stock_item"  # V2-b(gated):真实进销存主档 STKTYP=0 · 本期 mapper 不发
+ITEM_MODE_STOCK_SALE = "stock_sale"  # 销项库存行:真库存出库 + 结转成本(`sales_mapper` 发)
+# 库存行(进、出两种):判「这张有没有库存行 / 要新建的库存品」一律认这一份,只认一种会漏掉另一方向(12-01 销售新建库存品不问组)
+STOCK_ITEM_MODES = (ITEM_MODE_STOCK, ITEM_MODE_STOCK_SALE)
 
 # 记账画像 posting_mode → 明细行 item_mode 的单一映射(两 mapper 共用,防口径漂移)。
 # manual_review 不该走到这(调用方已 escalate 交人);未知 posting_mode 保守回落非库存。
@@ -253,7 +256,7 @@ GUIDED_PARTY_BLOCKS = ("supplier", "customer")
 # CC 桌面版回的新原因码：三个 ``*_CHOICE`` 回执 ``meta.choice`` 带候选，服务端转成引导卡上的一题；其余直接转人工、不重试
 GUIDED_CHOICE_CODES = ("UNIT_CHOICE", "COST_BASIS_CHOICE", "CASH_ACCOUNT_CHOICE")
 GUIDED_REFUSAL_CODES = ("UNIT_CODE_NOT_FOUND", "ITEM_GROUP_NOT_FOUND", "INVALID_DUE_DATE", "PARTY_TYPE_NOT_FOUND")
-_STOCK_MODES = ("stock_item", "stock_sale")
+_STOCK_MODES = STOCK_ITEM_MODES
 
 
 def guided_keys_used(payload) -> bool:

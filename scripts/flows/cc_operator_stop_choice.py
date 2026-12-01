@@ -19,7 +19,7 @@ import uuid
 from cc_lib import JS
 from erp_lib import void_documents
 
-TITLE = "代录 / 直写被电脑拦下后有路可走：开始前问存货科目组、拦下的码出原因与选项卡、选了带上再交"
+TITLE = "代录 / 直写被电脑拦下后有路可走：开始前问存货科目组（进货、销售）、拦下的码出原因与选项卡、选了带上再交"
 READY = "document.readyState === 'complete' && !!document.querySelector('[data-mode=\"operator\"]')"
 USER = "admin@erp.regression"
 SUPPLIER_TAX = "0105561116001"  # 校验位正确（ERP 建供应商要核）
@@ -40,6 +40,7 @@ from pearnly_erp_portal.express import choices, facts, operator, precheck, push,
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.products import service as products
 from pearnly_erp_portal.purchasing import entry, suppliers
+from pearnly_erp_portal.sales import entry as sales_entry
 
 frappe.set_user({USER!r})
 company = {company!r}
@@ -114,6 +115,52 @@ ready = precheck.collect_document(push.PURCHASE, name)
 out["s1_payload_group"] = (ready["result"].get("payload") or {{}}).get("stock_acccod")
 out["s1_ready_hold"] = str(ready["result"].get("hold") or "")[:300]
 
+# S1 销售变体（12-01 真机：LINE 销售「全部新建并出库」开始前不问组、保存约 28 秒后电脑才停）：同一本账套先把进货记住的组删掉
+# （按账套记，不删就测不到「没选过」），销售单的新物料答「新建」后同样开始前问组；选 DM 后载荷带 DM；第二张同物料的销售单不再问
+def forget_group():
+    found = choices._name(company, choices.STOCK_GROUP, key)
+    if frappe.db.exists(choices.CHOICE, found):
+        frappe.delete_doc(choices.CHOICE, found, ignore_permissions=True, force=True)
+    frappe.db.commit()
+
+forget_group()
+sale_product = products.create_product(product_name="D1201 Sale Item {tag}", unit="ชิ้น", unit_price=500, default_cost=500)["name"]
+frappe.db.commit()
+def sale(no):
+    made = sales_entry.post({{"company": company, "doc_date": frappe.utils.nowdate(), "has_vat": 1, "vat_rate": 7, "source": "manual",
+                             "doc_kind": "receipt", "buyer_name": "flow sale {tag}", "warehouse": {warehouse!r}, "paid_amount": 1605,
+                             "payment_method": "cash", "payment_date": frappe.utils.nowdate(),
+                             "lines": [{{"product": sale_product, "item_type": "goods", "description": "D1201 Sale Item {tag}", "qty": 3,
+                                        "unit": "ชิ้น", "unit_price": 500, "vat_rate": 7, "vat_applicable": 1, "warehouse": {warehouse!r}}}]}},
+                            request_id="flow-h5-sale-{tag}-" + no)
+    frappe.db.commit()
+    return made["name"]
+
+out["sales"] = [sale("1")]
+found = precheck.collect_document(push.SALES, out["sales"][0])
+out["sale_first"] = kinds(found)
+for item in found["items"]:
+    if item["kind"] == "item":
+        choices.remember(company, "item", item["subject"], "__new__")
+        out["sale_item_subject"] = item["subject"]
+frappe.db.commit()
+found = precheck.collect_document(push.SALES, out["sales"][0])
+out["sale_group"] = kinds(found)
+out["sale_group_hold"] = str(found["result"].get("hold") or ("payload" if found["result"].get("payload") else found["result"]))[:300]
+group = next((item for item in found["items"] if item["kind"] == choices.STOCK_GROUP), None)
+if group:
+    choices.remember(company, choices.STOCK_GROUP, group["subject"], "DM")
+    out["group_subject"] = group["subject"]
+frappe.db.commit()
+found = precheck.collect_document(push.SALES, out["sales"][0])
+out["sale_payload"] = {{"group": (found["result"].get("payload") or {{}}).get("stock_acccod"),
+                       "modes": [row.get("item_mode") for row in (found["result"].get("payload") or {{}}).get("items") or []],
+                       "hold": str(found["result"].get("hold") or "")[:300]}}
+out["sales"].append(sale("2"))
+found = precheck.collect_document(push.SALES, out["sales"][1])
+out["sale_second"] = {{"items": kinds(found), "group": (found["result"].get("payload") or {{}}).get("stock_acccod"),
+                      "hold": str(found["result"].get("hold") or "")[:300]}}
+
 # S2：交进写账队列，电脑以「同税号两个供应商档」拦下（同电脑回执：写账件转人工带码、单据记成停下）
 # 代录交单都带任务号（写入计划 hand_in、重交、等电脑重试同样）：按任务会话的本对话账套准备；没任务号的代录交单在对话外按硬拦停下（主档认领 11-30）
 made = sessions.create(project=company, period=frappe.utils.nowdate()[:7], mode="operator")
@@ -166,7 +213,8 @@ if path and os.path.exists(path):
     os.remove(path)
 if backup and os.path.exists(backup):
     os.replace(backup, path)
-for kind, subject in (("item", {params.get("item_subject")!r}), (choices.STOCK_GROUP, {params.get("group_subject")!r})):
+for kind, subject in (("item", {params.get("item_subject")!r}), ("item", {params.get("sale_item_subject")!r}),
+                      (choices.STOCK_GROUP, {params.get("group_subject")!r})):
     if subject:
         found = choices._name({params.get("company")!r}, kind, subject)
         if frappe.db.exists(choices.CHOICE, found):
@@ -181,6 +229,8 @@ print("{{}}")
 """)
     if params.get("doc"):
         void_documents(lab, manifest["site"], [params["doc"]])
+    if params.get("sales"):
+        void_documents(lab, manifest["site"], list(params["sales"]), doctype="ERP Sales Document")
 
 
 def steps(params, camera_code=None):
@@ -216,6 +266,17 @@ def verify(lab, manifest, params, camera_code=None):
         {"case": "S1：选了 P002 后再准备，载荷带 stock_acccod = P002（不再交给 CC 桌面版按众数选）",
          "seen": {"group": params.get("s1_payload_group"), "hold": params.get("s1_ready_hold")},
          "ok": params.get("s1_payload_group") == "P002"},
+        {"case": "S1 销售：销售单的新物料先问新建还是对应已有（LINE「全部新建并出库」同一题）", "seen": params.get("sale_first"),
+         "ok": any(row[0] == "item" for row in params.get("sale_first") or [])},
+        {"case": "S1 销售：答「新建」后、没选过组 → 开始前问挂哪个组（12-01 以前销售不问、写账才停），只列合格的，推荐 DM",
+         "seen": {"all": params.get("sale_group"), "hold": params.get("sale_group_hold")},
+         "ok": any(row[0] == "stock_group" and row[1] == "DM" and sorted(row[2]) == ["DM", "P002"]
+                   for row in params.get("sale_group") or [])},
+        {"case": "S1 销售：选了 DM 后再准备，销售库存行（stock_sale）的载荷带 stock_acccod = DM", "seen": params.get("sale_payload"),
+         "ok": (params.get("sale_payload") or {}).get("group") == "DM"
+               and "stock_sale" in ((params.get("sale_payload") or {}).get("modes") or [])},
+        {"case": "S1 销售：记住后第二张同物料的销售单不再问，直接带 DM", "seen": params.get("sale_second"),
+         "ok": bool(params.get("sale_second")) and not params["sale_second"]["items"] and params["sale_second"]["group"] == "DM"},
         {"case": "S2：电脑以疑似重复拦下（服务端开始前判不出）→ 卡片列出选对方档那一项，选项有同税号的那个档",
          "seen": {"items": params.get("s2_items"), "job": params.get("job"), "ledger": params.get("s2_ledger")},
          "ok": any(row[0] == "party" and "SUP-A-" + params["tag"] in row[2] for row in params.get("s2_items") or [])},
