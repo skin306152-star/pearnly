@@ -1777,8 +1777,8 @@ Supplier type,Supplier type
 Surcharge,Surcharge
 Suspected misreading on these VAT report pages; lines not agreeing with the ledger: {0}. Check against the original.,Suspected misreading on these VAT report pages; lines not agreeing with the ledger: {0}. Check against the original.
 Table,Table
-Tap Send documents to ERP in the menu first,Tap Send documents to ERP in the menu first
 Tap the menu to start,Tap the menu to start
+Tap {0} in the menu first,Tap {0} in the menu first
 Target Computer,Target Computer
 Target Json,Target Json
 Task,Task

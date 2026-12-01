@@ -81,11 +81,11 @@ Count Mode	盘点方式	วิธีตรวจนับ	棚卸方式
 Counted At	盘点时间	เวลาตรวจนับ	棚卸日時	
 Counted By	盘点人	ผู้ตรวจนับ	棚卸担当者	
 Cowork Source File	Cowork 原始文件	ไฟล์ต้นฉบับ Cowork	Cowork 元ファイル	
-Cowork Stocktake	Cowork 库存盘点	ตรวจนับสินค้า Cowork	Cowork 棚卸	
-Cowork Stocktake Entry	Cowork 盘点记录	รายการตรวจนับสินค้า Cowork	Cowork 棚卸記録	
+Cowork Stocktake	Cowork 库存盘点	ตรวจนับสต็อก Cowork	Cowork 棚卸	
+Cowork Stocktake Entry	Cowork 盘点记录	รายการตรวจนับสต็อก Cowork	Cowork 棚卸記録	
 Cowork Stocktake Item	Cowork 盘点品项	รายการสินค้าสำหรับตรวจนับ Cowork	Cowork 棚卸品目	
 Cowork Stocktake Operation	Cowork 盘点操作记录	บันทึกการดำเนินการตรวจนับ Cowork	Cowork 棚卸操作記録	
-Cowork Stocktake Task	Cowork 盘点任务	งานตรวจนับสินค้า Cowork	Cowork 棚卸タスク	
+Cowork Stocktake Task	Cowork 盘点任务	งานตรวจนับสต็อก Cowork	Cowork 棚卸タスク	
 Created By	创建人	ผู้สร้าง	作成者	
 Current Json	当前数据（JSON）	ข้อมูลปัจจุบัน (JSON)	現在のデータ（JSON）	
 Entry	记录	รายการ	エントリー	
@@ -1132,7 +1132,7 @@ Purchase & sales entry	采购销售录入	บันทึกการซื้�
 Upload · Review · Record in ERP	上传 · 复核 · 录入 ERP	อัปโหลด · ตรวจทาน · บันทึกเข้า ERP	アップロード · 確認 · ERP へ入力	
 Service or stock?	请选择服务或存货	กรุณาเลือกบริการหรือสินค้า	サービスですか、在庫品ですか？	
 Stock count	库存盘点	ตรวจนับสต็อก	棚卸	
-Tap Send documents to ERP in the menu first	请先点击菜单中的「发送单据至 ERP」	กรุณากด «ส่งเอกสารเข้า ERP» ในเมนูก่อน	先にメニューの「書類をERPへ送信」を押してください	
+Tap {0} in the menu first	请先点击菜单中的「{0}」	กรุณากด «{0}» ในเมนูก่อน	先にメニューの「{0}」を押してください	
 Tap the menu to start	请点击菜单开始	กรุณากดเมนูเพื่อเริ่มต้น	メニューを押して始めてください	
 There is not enough recognition balance. Top up and send the document again.	识别余额不足，请充值后重新发送。	ยอดคงเหลือสำหรับอ่านเอกสารไม่เพียงพอ กรุณาเติมเงินแล้วส่งใหม่	読み取り残高が不足しています。チャージしてからもう一度送信してください。	
 This account cannot send documents	此账号无权发送单据	บัญชีนี้ไม่มีสิทธิ์ส่งเอกสาร	このアカウントは書類を送信できません	

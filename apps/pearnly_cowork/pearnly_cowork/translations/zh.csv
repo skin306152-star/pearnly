@@ -1777,8 +1777,8 @@ Supplier type,供应商类型
 Surcharge,附加费
 Suspected misreading on these VAT report pages; lines not agreeing with the ledger: {0}. Check against the original.,以下销项税报告页疑似识别错误，与总账不一致的行数：{0}。请对照原件核对。
 Table,表格
-Tap Send documents to ERP in the menu first,请先点击菜单中的「发送单据至 ERP」
 Tap the menu to start,请点击菜单开始
+Tap {0} in the menu first,请先点击菜单中的「{0}」
 Target Computer,指定电脑
 Target Json,冻结目标（JSON）
 Task,任务

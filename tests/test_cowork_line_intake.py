@@ -469,7 +469,7 @@ class LineHandlerTest(unittest.TestCase):
                 mock.patch.object(handlers.intake, "receive") as receive:
             handlers._handle(self.event(message={"type": "image", "id": "m1"}), "U1")
         receive.assert_not_called()
-        self.assertEqual(self.replies, ["Tap Send documents to ERP in the menu first"])
+        self.assertEqual(self.replies, ["Tap Purchase & sales entry in the menu first"])  # 名字取富菜单第 1 格的标题
 
     def test_document_after_choices_is_queued_as_the_bound_user(self):
         ready = {"target": "none", "direction": "purchase"}

@@ -528,11 +528,11 @@ Cowork Push Writer Lock,ล็อกการเขียนสำหรับ�
 Cowork Recon Preset,ค่าที่ตั้งไว้สำหรับกระทบยอด Cowork
 Cowork Recon Rerun,การกระทบยอดซ้ำ Cowork
 Cowork Source File,ไฟล์ต้นฉบับ Cowork
-Cowork Stocktake,ตรวจนับสินค้า Cowork
-Cowork Stocktake Entry,รายการตรวจนับสินค้า Cowork
+Cowork Stocktake,ตรวจนับสต็อก Cowork
+Cowork Stocktake Entry,รายการตรวจนับสต็อก Cowork
 Cowork Stocktake Item,รายการสินค้าสำหรับตรวจนับ Cowork
 Cowork Stocktake Operation,บันทึกการดำเนินการตรวจนับ Cowork
-Cowork Stocktake Task,งานตรวจนับสินค้า Cowork
+Cowork Stocktake Task,งานตรวจนับสต็อก Cowork
 Cowork Supplier Posting Profile,โปรไฟล์การลงบัญชีผู้จำหน่าย Cowork
 Cowork Tax Draft,ร่างแบบยื่นภาษี Cowork
 Cowork Tax Filing,ร่างแบบยื่นภาษี
@@ -1777,8 +1777,8 @@ Supplier type,ประเภทผู้จำหน่าย
 Surcharge,เงินเพิ่ม
 Suspected misreading on these VAT report pages; lines not agreeing with the ledger: {0}. Check against the original.,หน้ารายงานภาษีขายต่อไปนี้สงสัยว่าอ่านผิด จำนวนรายการที่ไม่ตรงกับบัญชีแยกประเภท: {0} กรุณาตรวจสอบกับต้นฉบับ
 Table,ตาราง
-Tap Send documents to ERP in the menu first,กรุณากด «ส่งเอกสารเข้า ERP» ในเมนูก่อน
 Tap the menu to start,กรุณากดเมนูเพื่อเริ่มต้น
+Tap {0} in the menu first,กรุณากด «{0}» ในเมนูก่อน
 Target Computer,คอมพิวเตอร์ที่ระบุ
 Target Json,ปลายทางที่ตรึงไว้ (JSON)
 Task,งาน

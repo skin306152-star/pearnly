@@ -1777,8 +1777,8 @@ Supplier type,仕入先区分
 Surcharge,加算金
 Suspected misreading on these VAT report pages; lines not agreeing with the ledger: {0}. Check against the original.,次の税務報告のページは読み取り誤りの疑いがあり、元帳と一致しない行数は {0} です。原本と照合してください。
 Table,テーブル
-Tap Send documents to ERP in the menu first,先にメニューの「書類をERPへ送信」を押してください
 Tap the menu to start,メニューを押して始めてください
+Tap {0} in the menu first,先にメニューの「{0}」を押してください
 Target Computer,指定のパソコン
 Target Json,固定送信先JSON
 Task,タスク

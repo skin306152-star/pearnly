@@ -137,7 +137,8 @@ def _document(user_id, bound, message, reply_token):
         return
     choices = flow.choices(user_id)
     if not flow.ready(choices):
-        _reply(reply_token, _("Tap Send documents to ERP in the menu first"))
+        # 引号里是富菜单第 1 格的标题，取同一份声明（`menu.TEXT`），改名不再漏改这一句（用户 12-01）
+        _reply(reply_token, _("Tap {0} in the menu first").format(_(menu.TEXT["intake"][0])))
         return
     try:
         _as(bound, lambda: intake.receive(line_user_id=user_id, bound=bound, message=message,
