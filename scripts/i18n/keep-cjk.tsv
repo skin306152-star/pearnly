@@ -239,3 +239,6 @@ apps/pearnly_core/pearnly_core/mrerp/push/xlsx/stock.py	*	数据：MR.ERP 库存
 apps/pearnly_core/pearnly_core/mrerp/push/stock_form.py	*	数据：MR.ERP 库存网页表单页上的泰文固定字（未关联日记账提示、未登录 / 被挤下线提示），按原字面比对页面，不进界面
 apps/pearnly_core/pearnly_core/mrerp/masters.py	ส่วนลดจ่าย	数据：MR.ERP 科目表里折扣科目的名称前缀（参考科目 18），按原字面比对，不进界面
 apps/pearnly_dms/pearnly_dms/query/stock_report.py	*	对方格式：MR.ERP 导出 / 车辆状态的泰文原文（表头、「รถว่าง」状态、合计行），按它认列与判空车，翻了就认不出
+apps/pearnly_dms/pearnly_dms/intake/birthday_text.py	*	输入词：销售在 LINE 里打的泰文 / 英文月份名（全称与缩写），按原字面认生日，翻了就认不出；问句本身走词条
+apps/pearnly_dms/pearnly_dms/intake/address_text.py	*	输入词 / 数据：泰国行政区划前缀（ต. / ตำบล / อำเภอ / จังหวัด…），按原字面拆销售打的地址，不进界面
+apps/pearnly_dms/pearnly_dms/intake/ask_missing.py	*	数据：DMS 称谓主档里常用称谓的原文（排按钮先后用），按原字面比对，不进界面；问句走词条

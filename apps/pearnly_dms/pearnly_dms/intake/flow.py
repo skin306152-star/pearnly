@@ -207,9 +207,14 @@ def handle_postback(binding: dict, line_user_id: str, reply_token: str, postback
         if not store.verify_nonce(sess, pb.get("nonce"), "reviewing"):
             _reply(reply_token, cards.TXT_EXPIRED)
             return
-        directory = ask_missing._directory(payload, str(binding.get("user_id") or ""))
-        if directory is not None:
-            new, question = ask_missing.next_step(payload, directory)
+        try:
+            directory = ask_missing._directory(payload, str(binding.get("user_id") or ""))
+            asked = ask_missing.next_step(payload, directory) if directory is not None else None
+        except Exception:  # noqa: BLE001 — 读不到本地快照：照旧走下面的保存守卫（缺地址 / 称谓叫人去编辑页）
+            logger.warning("[dms flow] 补问读主档失败，照旧走保存守卫", exc_info=True)
+            asked = None
+        if asked is not None:
+            new, question = asked
             if store.replace_session_snapshot(line_user_id, sess, "reviewing", new):
                 _send(line_user_id, question, reply_token)
             return
