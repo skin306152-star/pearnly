@@ -46,7 +46,8 @@ print(json.dumps({{"products": made}}))
               "for(let k=0;k<80&&!field('search');k++) await pause(250);"
               f"await field('search').set_value({json.dumps(tag)}); await pause(800); await idle();"
               "for(let k=0;k<80&&rows().length!==3;k++) await pause(250);")
-    return {"route": "pearnly-inventory", "tag": tag, "before": search, **made}
+    # 一样高的行看字体（GitHub 机器与本机折行不同，12-01 GitHub 上缺这一种）：只要求两种高矮不一的行
+    return {"route": "pearnly-inventory", "tag": tag, "before": search, "no_even": True, **made}
 
 
 steps, judge, verify, cleanup = base.steps, base.judge, base.verify, base.cleanup
