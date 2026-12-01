@@ -226,6 +226,8 @@ def discover_line(repo: Repo) -> list[Found]:
             if functions is not None and path.endswith("menu.py"):
                 for name in ast.literal_eval(functions):
                     add(f"line:{code}:menu:{name}", "line-menu", product, path, f"LINE 富菜单「{name}」格")
+                if isinstance(consts.get("MANUAL"), str):  # 「使用手册」格人人都有、不在权限格 FUNCTIONS 里（12-01）
+                    add(f"line:{code}:menu:{consts['MANUAL']}", "line-menu", product, path, "LINE 富菜单「使用手册」格")
             for node in ast.walk(tree):
                 if isinstance(node, ast.Constant) and isinstance(node.value, str) \
                         and node.value.startswith(tuple(k + "=" for k in POSTBACK_KEYS)):

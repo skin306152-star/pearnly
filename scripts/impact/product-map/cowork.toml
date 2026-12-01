@@ -2173,3 +2173,17 @@ anchor = "operator:cowork:computer_state"
 group = "cc.operator.computer_state"
 where = "代录 computer_state（任务排着等电脑、任务主人没有能写的电脑时为什么：未连接 / 够不到账套 / 只有同事的在线 / 关着，单据页同一句；11-16 H 组）"
 tests = ["unit:tests/test_cowork_companies.py::test_an_operator_task_says_why_no_computer_of_the_owner_can_enter_it", "unit:tests/test_express_operator_feed.py::test_a_task_waiting_for_the_computer_names_the_owners_computer", "unit:tests/test_write_plan.py::test_an_operator_start_with_no_computer_of_the_user_does_not_say_handed_to_a_computer"]
+
+[[row]]
+id = "cowork.line.menu.manual"
+product = "Cowork"
+channel = "line"
+ends = ["mobile"]
+kind = "line-menu"
+anchor = "line:cowork:menu:manual"
+where = "LINE 富菜单右下第 6 格与菜单卡第 6 行「使用手册」（人人都有；12-01）：功能分类卡 → 带编号的主题卡 → LINE 视频（+ YouTube 按钮）；教程目录在 R2，加视频不部署；Cowork 目录现在为空，点进去回主菜单卡"
+parts = ["line", "line-menu-card", "line-tutorials"]
+tests = ["unit:tests/test_cowork_line_intake.py::test_the_user_manual_opens_categories_then_topics_then_the_video_without_needing_intake", "unit:tests/test_cowork_line_intake.py::test_the_user_manual_without_playable_videos_replies_the_menu_card", "unit:tests/test_line_tutorials.py", "unit:tests/test_line_menu_card.py"]
+group = "line.menu.manual"
+device_only = "要真 LINE 官方号的富菜单图与 LINE App；实验栈没有 LINE 频道"
+device = "部署后在 testcowork（Cowork-test 官方号，三星 LINE）：底部右下第 6 格是「使用手册」图；Cowork 目录为空时点第 6 格 / 卡片第 6 行 / 打「6」回主菜单卡；四种手机语言各看一眼格子图"

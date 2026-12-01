@@ -142,6 +142,7 @@ Checking your account,正在查看账号信息
 Checkpoint Key,检查点键
 Checkpoints,检查点
 Choose a plan,选择套餐
+Choose a topic to play its video,选择一个主题播放教程视频
 Choose an item to continue,选择一项继续
 Choose document menu,选择单据菜单
 Choose the company in Express,请在 Express 中选择公司
@@ -1011,6 +1012,7 @@ Waiting for the server,正在等待服务器
 Warehouse,仓库
 Warehouses,仓库
 "Warehouses, stock-in and stock-out documents",仓库、入库与出库单据
+Watch on YouTube,在 YouTube 观看
 What Was Pushed,推送单据
 What Was Recognised,识别留证
 Whether this LINE can sign in to this account; kept in step with the identity service.,该 LINE 账号能否免密登录此账号，与身份服务自动同步。

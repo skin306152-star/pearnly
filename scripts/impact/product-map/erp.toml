@@ -2462,3 +2462,17 @@ anchor = "operator:erp:computer_state"
 group = "cc.operator.computer_state"
 where = "代录 computer_state（任务排着等电脑、任务主人没有能写的电脑时为什么：未连接 / 够不到账套 / 只有同事的在线 / 关着，单据页同一句；11-16 H 组）"
 tests = ["unit:tests/test_erp_write_precheck.py::ComputerState", "unit:tests/test_express_operator_feed.py::test_a_task_waiting_for_the_computer_names_the_owners_computer", "unit:tests/test_write_plan.py::test_an_operator_start_with_no_computer_of_the_user_does_not_say_handed_to_a_computer"]
+
+[[row]]
+id = "erp.line.menu.manual"
+product = "ERP"
+channel = "line"
+ends = ["mobile"]
+kind = "line-menu"
+anchor = "line:erp:menu:manual"
+where = "LINE 富菜单右下第 6 格与菜单卡第 6 行「使用手册」（人人都有；12-01）：功能分类卡 → 带编号的主题卡 → LINE 视频（主题有 YouTube 地址再附按钮）；教程目录在 R2，加视频不部署；目录没有可播视频时回主菜单卡"
+parts = ["line", "line-menu-card", "line-tutorials"]
+tests = ["unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_the_user_manual_opens_categories_then_numbered_topics_then_the_video", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_the_user_manual_without_playable_videos_replies_the_menu_card", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_tiles_follow_permissions_and_stocktake_opens_the_native_page", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_the_user_manual_needs_a_bound_account_with_line_enabled", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_the_user_manual_during_a_collection_is_followed_by_that_step", "unit:tests/test_line_tutorials.py", "unit:tests/test_line_menu_card.py"]
+group = "line.menu.manual"
+device_only = "要真 LINE 官方号的富菜单图、LINE App 播放视频消息与打开 YouTube；实验栈没有 LINE 频道"
+device = "部署后在 testerp（ERP-TEST 官方号，三星 LINE，四种手机语言各看一眼）：底部右下第 6 格是「使用手册」图（泰 คู่มือการใช้งาน）；收款视频上传 R2 并跑 publish-line-tutorials.py erp --upload 之前，点第 6 格 / 卡片第 6 行 / 打「6」回主菜单卡；上传后 10 分钟内：点第 6 格出「收款」分类卡 → 点收款出 1、2、3 主题 → 点一条在 LINE 里播放、封面对；填了 YouTube 的那条视频下面有「ดูบน YouTube」按钮、点了打开 YouTube；收款答到一半点使用手册看视频，看完那一步还在；只有盘点权限的账号也看得到收款教程"

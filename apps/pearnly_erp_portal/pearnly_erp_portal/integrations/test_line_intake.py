@@ -1157,6 +1157,10 @@ class Language(Base):
         self.assertEqual(seen["lang"], "zh")
 
 
+# 卡片第 6 行「使用手册」（用户 12-01）：人人都有，点下去是共用教程目录（`pearnly_core.line_ui.tutorials`）
+MANUAL_ROW = ("User manual", {"type": "postback", "data": "a=tut", "displayText": "User manual", "label": "User manual"})
+
+
 class MenuCard(Base):
     """聊天里的菜单卡（用户 2026-12-01「和 dms 一样的那种」）：项与判据同富菜单，没权限的项不画；打菜单词、认不出的话、绑定成功时回。"""
 
@@ -1192,7 +1196,8 @@ class MenuCard(Base):
         """12-01：标题、说明小字与富菜单格子同一份声明（`line_menu.TEXT`），底部一句同 DMS 菜单卡。"""
         self.roles["buyer"] = {"integration.read", "purchase.write"}
         message, = self.say("เมนู")
-        *_head, row, hint = message["contents"]["body"]["contents"]
+        *_head, row, manual, hint = message["contents"]["body"]["contents"]
+        self.assertEqual([text["text"] for text in manual["contents"][2]["contents"]], list(self.line_menu.TEXT["manual"]))
         self.assertEqual([text["text"] for text in row["contents"][2]["contents"]], list(self.line_menu.TEXT["purchase"]))
         self.assertEqual(hint["text"], "Type menu to bring up this menu any time")
 
@@ -1204,7 +1209,7 @@ class MenuCard(Base):
             self.assertEqual(self.rows(message), [
                 ("Stock count", self.action("stocktake")),
                 ("Record collections", {"type": "postback", "data": "a=col&s=start", "displayText": "Record collections",
-                                        "label": "Record collections"})])
+                                        "label": "Record collections"}), MANUAL_ROW])
         self.assertEqual(self.sessions, {})               # 菜单不动会话
         icon = message["contents"]["body"]["contents"][2]["contents"][0]["contents"][0]["url"]
         self.assertEqual(icon, "https://testerp.pearnly.com/assets/pearnly_erp_portal/images/line-menu/card/stocktake.png?v=2")
@@ -1215,12 +1220,12 @@ class MenuCard(Base):
         areas = self.line_menu.payload("purchase+sales+stocktake+collection", "th")["areas"]
         self.assertEqual([action for _title, action in self.rows(message)], [area["action"] for area in areas])
         self.assertEqual([title for title, _action in self.rows(message)],
-                         ["Record purchases", "Record sales", "Stock count", "Record collections"])
+                         ["Record purchases", "Record sales", "Stock count", "Record collections", "User manual"])
 
     def test_unrecognised_words_reply_the_card(self):
         self.roles["buyer"] = {"integration.read", "purchase.write"}
         message, = self.say("hello")
-        self.assertEqual(self.rows(message), [("Record purchases", self.action("purchase"))])
+        self.assertEqual(self.rows(message), [("Record purchases", self.action("purchase")), MANUAL_ROW])
 
     def test_accounts_without_any_item_keep_the_old_sentences(self):
         self.roles["buyer"] = {"integration.read"}
@@ -1242,7 +1247,7 @@ class MenuCard(Base):
                 patch.object(self.line_menu, "request_sync"):
             bound, card = self.say("123456", user=None)
         self.assertEqual(bound, {"type": "text", "text": "Bound to Somchai"})
-        self.assertEqual(self.rows(card), [("Record sales", self.action("sales"))])
+        self.assertEqual(self.rows(card), [("Record sales", self.action("sales")), MANUAL_ROW])
 
     def test_a_short_name_like_the_menu_word_goes_to_the_search_it_answers(self):
         """审查 12-01：选公司 / 对方时打的名称（如「เมนา」）是答案，不被当成菜单词（菜单词只认整句）。"""
@@ -1257,11 +1262,11 @@ class MenuCard(Base):
     def test_numbers_are_the_rich_menu_cell_positions_and_missing_items_leave_gaps(self):
         """用户 12-01「编号也加上」：编号 = 富菜单格子位置（采购 1、销售 2、盘点 3、收款 4），看不到的项不显示、编号不重排。"""
         self.roles["buyer"] = {"integration.read", "purchase.write", "sales.write", "count.write", "collection.write"}
-        self.assertEqual(self.numbers(self.say("เมนู")[0]), ["1", "2", "3", "4"])
+        self.assertEqual(self.numbers(self.say("เมนู")[0]), ["1", "2", "3", "4", "6"])  # 第 6 格「使用手册」人人都有（12-01）
         self.roles["buyer"] = {"integration.read", "collection.write"}
-        self.assertEqual(self.numbers(self.say("เมนู")[0]), ["4"])
+        self.assertEqual(self.numbers(self.say("เมนู")[0]), ["4", "6"])
         self.roles["buyer"] = {"integration.read", "sales.write", "collection.write"}
-        self.assertEqual(self.numbers(self.say("เมนู")[0]), ["2", "4"])
+        self.assertEqual(self.numbers(self.say("เมนู")[0]), ["2", "4", "6"])
 
     def test_typing_a_number_does_what_tapping_that_item_does(self):
         self.roles["buyer"] = {"integration.read", "purchase.write", "sales.write", "count.write", "collection.write"}
@@ -1297,8 +1302,68 @@ class MenuCard(Base):
         with patch.object(line_flow, "start") as start:
             for word in ("1", "4", "5", "0", "๑"):
                 message, = self.say(word)
-                self.assertEqual(self.numbers(message), ["2"], word)  # 回整张卡（只有销售）
+                self.assertEqual(self.numbers(message), ["2", "6"], word)  # 回整张卡（只有销售与使用手册）
         start.assert_not_called()
+
+    def tap(self, data, user="buyer"):
+        with patch("pearnly_core.line_binding.user_of", return_value=user):
+            handlers.handle({"type": "postback", "source": {"userId": "U1"}, "replyToken": "r", "postback": {"data": data}})
+        return self.replies[-1] if self.replies else None
+
+    def catalog(self, *topics):
+        from pearnly_core.line_ui import tutorials
+
+        cat = {"version": 1, "categories": [{"cell": "collection", "topics": list(topics)}]}
+        return patch.object(tutorials, "load", return_value=cat)
+
+    @staticmethod
+    def topic(code, youtube=""):
+        return {"code": code, "title": {lang: f"{lang} {code}" for lang in ("th", "zh", "en", "ja")},
+                "video": f"https://media.example/{code}.mp4", "preview": f"https://media.example/{code}.jpg", "youtube": youtube}
+
+    def test_the_user_manual_opens_categories_then_numbered_topics_then_the_video(self):
+        """用户 12-01：「使用手册」→ 功能分类（只有收款也出这一层）→ 带编号的主题 → 在 LINE 里发视频，有 YouTube 地址再附按钮。
+        不需要那一项的权限（只有采购的人也能看收款教程），不动会话。"""
+        self.roles["buyer"] = {"integration.read", "purchase.write"}
+        with self.catalog(self.topic("cc", youtube="https://youtu.be/x"), self.topic("web")):
+            card, = self.tap("a=tut")
+            rows = [row for row in card["contents"]["body"]["contents"][2:] if "action" in row]   # 分类行不画编号
+            self.assertEqual([(row["contents"][1]["contents"][0]["text"], row["action"]) for row in rows],
+                             [("Record collections", {"type": "postback", "data": "a=tut&c=collection",
+                                                      "displayText": "Record collections", "label": "Record collections"})])
+            card, = self.tap("a=tut&c=collection")
+            self.assertEqual(self.numbers(card), ["1", "2"])
+            video, button = self.tap("a=tut&c=collection&t=cc")
+            self.assertEqual(video["type"], "video")
+            self.assertEqual(button["contents"]["footer"]["contents"][0]["action"]["uri"], "https://youtu.be/x")
+            self.assertEqual(len(self.tap("a=tut&c=collection&t=web")), 1)      # 没填 YouTube：只发视频
+            card, = self.say("6")                                                  # 打「6」= 点第 6 格
+            self.assertEqual(card["altText"], "User manual")
+        self.assertEqual(self.sessions, {})
+
+    def test_the_user_manual_without_playable_videos_replies_the_menu_card(self):
+        """主会话 12-01：入口照常在第 6 格（富菜单图只能随发布更新），目录里还没有可播的视频时点进去回主菜单卡，不出「暂未上线」。"""
+        self.roles["buyer"] = {"integration.read", "sales.write"}
+        from pearnly_core.line_ui import tutorials
+
+        with patch.object(tutorials, "load", return_value=None):
+            card, = self.tap("a=tut")
+        self.assertEqual(self.numbers(card), ["2", "6"])
+
+    def test_the_user_manual_needs_a_bound_account_with_line_enabled(self):
+        self.assertEqual(self.tap("a=tut", user=None), [{"type": "text", "text": "Bind this account first"}])
+        self.roles["buyer"] = {"purchase.write"}
+        self.assertEqual(self.tap("a=tut"), [{"type": "text", "text": "LINE is not enabled for this account"}])
+
+    def test_the_user_manual_during_a_collection_is_followed_by_that_step(self):
+        """看手册不打断答题：回复后接着重出收款当前这一步（同菜单卡）。"""
+        from pearnly_erp_portal.integrations import line_collection
+
+        self.roles["buyer"] = {"integration.read", "collection.write"}
+        step = {"type": "text", "text": "Type the customer code or part of the name"}
+        with self.catalog(self.topic("cc")), patch.object(line_collection, "ask_again", return_value=[step]):
+            video, asked = self.tap("a=tut&c=collection&t=cc")
+        self.assertEqual((video["type"], asked), ("video", step))
 
     def test_the_menu_card_during_a_collection_is_followed_by_that_step(self):
         """真机 12-01：收款答题中打「เมนู」，卡后接收款当前这一步（`line_collection.ask_again`，同一次回复）。"""
@@ -1356,7 +1421,9 @@ class RichMenu(Base):
         self.enterContext(patch("frappe.utils.get_url", return_value="https://testerp.pearnly.com"))
         self.assertEqual(len(line_menu.VARIANTS), 15)  # 11-11 第 4 格收款
         areas = line_menu.payload("purchase+stocktake", "zh")["areas"]
-        self.assertEqual([area["bounds"]["x"] for area in areas], [0, 1666])  # 销售那格是锁、不可点
+        # 销售那格是锁、不可点；右下第 6 格「使用手册」人人都有（12-01）
+        self.assertEqual([(area["bounds"]["x"], area["bounds"]["y"]) for area in areas], [(0, 0), (1666, 0), (1666, 843)])
+        self.assertEqual(areas[2]["action"], {"type": "postback", "data": "a=tut", "displayText": "User manual", "label": "User manual"})
         self.assertEqual(areas[0]["action"]["data"], "a=mode:purchase")
         self.assertEqual(areas[1]["action"], {"type": "uri", "label": "Stock count",
                          "uri": "https://testerp.pearnly.com/api/method/pearnly_core.account.line_login.enter?to=%2Fdesk%2Fpearnly-stock-count"})

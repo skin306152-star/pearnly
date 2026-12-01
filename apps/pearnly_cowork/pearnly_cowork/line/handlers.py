@@ -9,7 +9,7 @@ import frappe
 from frappe import _
 
 from pearnly_core import line, line_binding
-from pearnly_core.line_ui import menu_card
+from pearnly_core.line_ui import menu_card, tutorials
 
 from pearnly_cowork.line import binding, chat_menu, flow, intake, menu
 
@@ -46,6 +46,18 @@ def _menu_card(user_id, bound, reply_token, fallback):
     连按钮再问一遍（真机 12-01）；识别后在等答的题由 `ask.reattach` 重带在最后。同一次回复（`line.batch`）。"""
     card = chat_menu.card(bound)
     line.reply(reply_token, [card or {"type": "text", "text": fallback}])
+    if flow.allowed(bound):
+        _as(bound, lambda: flow.ask_again(user_id, reply_token))
+
+
+def _tutorial(user_id, bound, data, reply_token):
+    """「使用手册」：分类卡 → 主题卡 → 视频（共用 `tutorials`，目录在 R2，加视频不部署）。看手册不动会话：答题中点开，
+    回复后接着重出当前这道题（同菜单卡）；目录里没有可播内容 → 回主菜单卡（主会话 12-01）。"""
+    messages = chat_menu.tutorial(data)
+    if messages is None:
+        _menu_card(user_id, bound, reply_token, _("Tap the menu to start"))
+        return
+    line.reply(reply_token, messages)
     if flow.allowed(bound):
         _as(bound, lambda: flow.ask_again(user_id, reply_token))
 
@@ -103,6 +115,15 @@ def _postback(user_id, bound, data, reply_token) -> bool:
         return True
     from pearnly_cowork.line import ask, save
 
+    if tutorials.is_action(data):
+        # 富菜单第 6 格「使用手册」、卡片第 6 行、打「6」，及其分类 / 主题（用户 12-01）：已绑定、开了 LINE 的人都能看，不要录入权限
+        if not bound:
+            _reply(reply_token, _("Bind this account first"))
+        elif not binding.enabled(bound):
+            _reply(reply_token, _("LINE is not enabled for this account"))
+        else:
+            _tutorial(user_id, bound, data, reply_token)
+        return True
     if data.startswith("a=" + save.RESULT_ACTION + "&"):
         # 「录入中」后的【查看结果】（用户 11-22）：发单本人的这张此刻的状态
         if _usable(bound, reply_token):

@@ -2178,6 +2178,7 @@ Turn this scheduled task off? Documents already entered stay as they are.,确定
 Turn this scheduled task on or off?,确定要启用或停用此定时任务吗？
 Turn this scheduled task on? Files in the folder not processed yet are processed at the run time.,确定要启用此定时任务吗？到点处理文件夹中未处理的文件。
 Turn this scheduled task on? Only files added to the folder from now on are processed.,确定要启用此定时任务吗？仅处理此后放入该文件夹的文件。
+Tutorial videos,教程视频
 Type,类型
 Type a few letters of the company or account set name to find it,输入公司名称或账套名称的关键字查找账套
 Type a word from the inventory account group name to find it,输入存货科目组名称关键字查找
@@ -2237,6 +2238,7 @@ Use the Cowork push service to access push records.,请通过 Cowork 推送服�
 Use the reconciliation workflow to change these records.,请通过对账流程更改此类记录。
 Use the stock count workflow to change these records.,请通过盘点流程更改此类记录。
 User Settings,用户菜单
+User manual,使用手册
 Username can only have letters and numbers,用户名只能包含英文字母和数字
 Usual rate %,常用税率 %
 VAT,VAT

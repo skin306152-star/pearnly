@@ -1,0 +1,19 @@
+{
+ "version": 1,
+ "categories": [
+  {
+   "cell": "collection",
+   "topics": [
+    {"code": "cc",
+     "title": {"th": "รับชำระหนี้ด้วย CC", "zh": "用 CC 收款", "en": "Collect payments with CC", "ja": "CC で入金を記録"},
+     "video": "", "preview": "", "youtube": ""},
+    {"code": "web",
+     "title": {"th": "รับชำระหนี้บนเว็บ Pearnly ERP", "zh": "在 Pearnly ERP 网页收款", "en": "Collect payments on Pearnly ERP web", "ja": "Pearnly ERP の Web で入金を記録"},
+     "video": "", "preview": "", "youtube": ""},
+    {"code": "line",
+     "title": {"th": "รับชำระหนี้ผ่าน LINE", "zh": "通过 LINE 收款", "en": "Collect payments in LINE", "ja": "LINE で入金を記録"},
+     "video": "", "preview": "", "youtube": ""}
+   ]
+  }
+ ]
+}

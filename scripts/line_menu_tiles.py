@@ -33,6 +33,7 @@ ICONS = {
     "collection": "banknote",
     "intake": "document",
     "work": "kanban",
+    "manual": "play",
 }
 LOCK_BOX = (2003, 240, 2163, 435)
 LOCKED_CARD, SUBTITLE = "#ECEAF2", "#6F6A80"
@@ -91,6 +92,13 @@ def kanban(draw, s, white):
         draw.line((s(x), s(92), s(x), s(bottom)), fill=white, width=s(12))
         for y in (92, bottom):
             draw.ellipse((s(x) - s(6), s(y) - s(6), s(x) + s(6), s(y) + s(6)), fill=white)
+
+
+def play(draw, s, white):
+    """Video frame with a play triangle (user manual: tutorial videos, 2026-12-01)."""
+    draw.rounded_rectangle((s(46), s(66), s(208), s(184)), radius=s(18), outline=white, width=s(11))
+    draw.polygon([(s(108), s(96)), (s(108), s(154)), (s(156), s(125))], fill=white)
+    draw.line((s(80), s(206), s(174), s(206)), fill=white, width=s(11))
 
 
 def icon(name, accent, source):

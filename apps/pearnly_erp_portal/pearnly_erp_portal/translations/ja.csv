@@ -1855,6 +1855,7 @@ Tracking by unit can only be turned off when every unit is sold or void,すべ�
 Transaction type,取引区分
 Transfer,振込
 Transfer Slip,振込明細
+Tutorial videos,チュートリアル動画
 Type,種別
 Type a word from the company name to find it,会社名の一部を入力して検索
 Type a word from the customer name to find it,顧客名の一部を入力して検索
@@ -1928,6 +1929,7 @@ Used for new documents only. Each location keeps its own stock.,新しい伝票�
 Used when a new purchase line does not say otherwise,新しい仕入明細で別途指定がない場合に使います
 User,ユーザー
 User Settings,ユーザーメニュー
+User manual,使い方マニュアル
 Username,ユーザー名
 Username can only have letters and numbers,ユーザー名は英数字のみ使用できます
 VAT,付加価値税（VAT）

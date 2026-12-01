@@ -10,7 +10,7 @@ import frappe
 from frappe import _
 
 from pearnly_core import line, line_binding
-from pearnly_core.line_ui import menu_card
+from pearnly_core.line_ui import menu_card, tutorials
 from pearnly_core.write_precheck import line_ask
 
 from pearnly_erp_portal.access import guard
@@ -102,7 +102,8 @@ def _postback(user_id: str, bound, data: str, reply_token: str, event_id: str = 
     params = {key: values[0] for key, values in parse_qs(data or "").items()}
     action = params.get("a") or ""
     if not (action.startswith("mode:") or action in ("erp", line_items.ACTION, line_ask.ACTION, line_collection.ACTION,
-                                                     line_cards.SAVE_ACTION, line_cards.CANCEL_ACTION, line_cards.RESULT_ACTION)):
+                                                     line_cards.SAVE_ACTION, line_cards.CANCEL_ACTION, line_cards.RESULT_ACTION,
+                                                     tutorials.ACTION)):
         return False
     if not bound:
         line_out.reply(reply_token, [{"type": "text", "text": _("Bind this account first")}])
@@ -113,6 +114,8 @@ def _postback(user_id: str, bound, data: str, reply_token: str, event_id: str = 
     if action.startswith("mode:"):
         # 富菜单（新旧两套都是 `a=mode:purchase|sales`）与「เมนู」回的按钮。
         line_flow.start(user_id, bound, action[len("mode:"):], reply_token)
+    elif action == tutorials.ACTION:
+        _tutorial(user_id, bound, data, reply_token)  # 富菜单第 6 格「使用手册」、卡片第 6 行、打「6」，及其分类 / 主题（用户 12-01）
     elif action == line_collection.ACTION:
         # 收款（富菜单第 4 格、「เมนู」里的按钮、收款各步与确认卡）：权限与规则在 `collection.service`
         line_collection.answer(user_id, bound, data, reply_token, event_id)
@@ -130,6 +133,17 @@ def _postback(user_id: str, bound, data: str, reply_token: str, event_id: str = 
     else:
         line_flow.answer(user_id, bound, data, reply_token)
     return True
+
+
+def _tutorial(user_id, bound, data, reply_token):
+    """「使用手册」：分类卡 → 主题卡 → 视频（共用 `tutorials`，目录在 R2，加视频不部署）。看手册不动会话：答题中点开，
+    回复后接着重出当前这道题（同菜单卡）；目录里没有可播内容 → 回主菜单卡（主会话 12-01）。"""
+    messages = line_chat_menu.tutorial(data)
+    if messages is None:
+        _menu_reply(user_id, bound, reply_token, _("Tap the menu to start"))
+        return
+    again = line_flow.ask_again(user_id, bound) + line_collection.ask_again(user_id, bound)
+    line_out.reply(reply_token, (messages + again)[:line_out.REPLY_MAX])
 
 
 def _save_card(name, reply_token, act=None):

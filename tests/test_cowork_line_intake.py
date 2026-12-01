@@ -25,6 +25,9 @@ EXPRESS_BOOKS = [
 ]
 
 
+# 卡片第 6 行「使用手册」（用户 12-01）：人人都有，点下去是共用教程目录（`pearnly_core.line_ui.tutorials`）
+MANUAL = {"type": "postback", "data": "a=tut", "displayText": "User manual", "label": "User manual"}
+
 class _Media:
     """LINE 下载服务器的回复替身：流式给 `size` 个字节；`declared` 为假时不带 Content-Length（逐块累加时才发现超了）。"""
 
@@ -342,7 +345,8 @@ class LineHandlerTest(unittest.TestCase):
 
     def test_rows_carry_the_rich_menu_cell_wording_and_the_card_ends_with_the_menu_word_hint(self):
         self.menu_ready("work")
-        *_head, row, hint = self.say("เมนู")["contents"]["body"]["contents"]
+        *_head, row, manual, hint = self.say("เมนู")["contents"]["body"]["contents"]
+        self.assertEqual([text["text"] for text in manual["contents"][2]["contents"]], list(handlers.menu.TEXT["manual"]))
         self.assertEqual([text["text"] for text in row["contents"][2]["contents"]], list(handlers.menu.TEXT["work"]))
         self.assertEqual(hint["text"], "Type menu to bring up this menu any time")
 
@@ -351,6 +355,40 @@ class LineHandlerTest(unittest.TestCase):
         """富菜单上这一格的动作（卡片上同一项必须一模一样）。"""
         return handlers.menu.payload(name, None)["areas"][0]["action"]
 
+    def tap(self, data, user="a@x"):
+        with mock.patch.object(handlers.line_binding, "user_of", return_value=user):
+            handlers._handle({"type": "postback", "replyToken": "tok", "postback": {"data": data}}, "U1")
+        return self.replies
+
+    def test_the_user_manual_opens_categories_then_topics_then_the_video_without_needing_intake(self):
+        """用户 12-01：「使用手册」→ 功能分类 → 带编号的主题 → LINE 视频（+ YouTube 按钮）；只有工作协调的人也能看，不要录入权限。"""
+        from pearnly_core.line_ui import tutorials
+
+        self.menu_ready("work")
+        topic = {"code": "a", "title": {lang: "t" for lang in tutorials.LANGS}, "video": "https://m.example/a.mp4",
+                 "preview": "https://m.example/a.jpg", "youtube": "https://youtu.be/a"}
+        cat = {"version": 1, "categories": [{"cell": "stocktake", "topics": [topic]}]}
+        with mock.patch.object(tutorials, "load", return_value=cat), mock.patch.object(handlers.flow, "allowed", return_value=False):
+            card, = self.tap("a=tut")
+            self.assertEqual(card["altText"], "User manual")
+            self.replies.clear()
+            card, = self.tap("a=tut&c=stocktake")
+            self.assertEqual(self.numbers(card), ["1"])
+            self.replies.clear()
+            video, button = self.tap("a=tut&c=stocktake&t=a")
+        self.assertEqual(video["originalContentUrl"], "https://m.example/a.mp4")
+        self.assertEqual(button["contents"]["footer"]["contents"][0]["action"]["uri"], "https://youtu.be/a")
+
+    def test_the_user_manual_without_playable_videos_replies_the_menu_card(self):
+        from pearnly_core.line_ui import tutorials
+
+        self.menu_ready("intake")
+        with mock.patch.object(tutorials, "load", return_value={"version": 0, "categories": []}):
+            card, = self.tap("a=tut")
+        self.assertEqual(self.numbers(card), ["1", "6"])
+        self.replies.clear()
+        self.assertEqual(self.tap("a=tut", user=None), ["Bind this account first"])
+
     def test_menu_words_reply_the_card_with_the_permitted_rich_menu_items(self):
         """12-01「和 dms 一样的那种」：菜单卡的项与判据同富菜单（`menu.wanted_variant`），没权限的项不画；不再只给「发单据进 ERP」。"""
         self.menu_ready("stocktake+work")
@@ -358,7 +396,7 @@ class LineHandlerTest(unittest.TestCase):
             message = self.say(word)
             self.assertEqual((message["type"], message["altText"]), ("flex", "Cowork menu"))
             self.assertEqual(self.rows(message), [("Stock count", self.action("stocktake")),
-                                                  ("Task Management", self.action("work"))])
+                                                  ("Task Management", self.action("work")), ("User manual", MANUAL)])
         icon = message["contents"]["body"]["contents"][2]["contents"][0]["contents"][0]["url"]
         self.assertEqual(icon, "https://t.example/assets/pearnly_cowork/images/line-menu/card/stocktake.png?v=2")
 
@@ -370,7 +408,7 @@ class LineHandlerTest(unittest.TestCase):
 
     def test_unrecognised_words_reply_the_card(self):
         self.menu_ready("intake")
-        self.assertEqual(self.rows(self.say("hello")), [("Purchase & sales entry", self.action("intake"))])
+        self.assertEqual(self.rows(self.say("hello")), [("Purchase & sales entry", self.action("intake")), ("User manual", MANUAL)])
 
     def test_accounts_without_any_item_keep_the_old_sentences(self):
         self.menu_ready("")
@@ -380,9 +418,9 @@ class LineHandlerTest(unittest.TestCase):
     def test_numbers_are_the_rich_menu_cell_positions_and_missing_items_leave_gaps(self):
         """用户 12-01「编号也加上」：编号 = 富菜单格子位置（发单据 1、盘点 2、任务 3），看不到的项不显示、编号不重排。"""
         self.menu_ready("intake+stocktake+work")
-        self.assertEqual(self.numbers(self.say("เมนู")), ["1", "2", "3"])
+        self.assertEqual(self.numbers(self.say("เมนู")), ["1", "2", "3", "6"])  # 第 6 格「使用手册」人人都有（12-01）
         self.menu_ready("work")
-        self.assertEqual(self.numbers(self.say("เมนู")), ["3"])
+        self.assertEqual(self.numbers(self.say("เมนู")), ["3", "6"])
 
     def test_typing_a_number_does_what_tapping_that_item_does(self):
         self.menu_ready("intake+stocktake")
@@ -392,7 +430,7 @@ class LineHandlerTest(unittest.TestCase):
         message = self.say("2")                           # 盘点开网页：回只有这一行的卡，点了即开
         self.assertEqual((self.rows(message), self.numbers(message)), ([("Stock count", self.action("stocktake"))], ["2"]))
         message = self.say("3")                           # 这个账号没有任务：同认不出的话，回整张卡
-        self.assertEqual(self.numbers(message), ["1", "2"])
+        self.assertEqual(self.numbers(message), ["1", "2", "6"])
 
     def test_numbers_typed_while_the_upload_choices_are_half_done_are_not_menu_numbers(self):
         """审查 12-01：停在上传前某一步（如选进销项）时打的数字是给这一步的，不当卡片编号、不从头重来。"""
@@ -401,7 +439,7 @@ class LineHandlerTest(unittest.TestCase):
                 mock.patch.object(handlers.flow, "start") as start:
             message = self.say("1")
         start.assert_not_called()
-        self.assertEqual(self.numbers(message), ["1", "2", "3"])  # 同认不出的话：回整张卡，会话不动
+        self.assertEqual(self.numbers(message), ["1", "2", "3", "6"])  # 同认不出的话：回整张卡，会话不动
 
     def test_numbers_answering_a_question_are_not_menu_numbers(self):
         from pearnly_cowork.line import ask
@@ -475,7 +513,7 @@ class LineHandlerTest(unittest.TestCase):
                 handlers._handle(self.event(message={"type": "text", "text": "123456"}), "U1")
         bound, card = self.replies
         self.assertEqual(bound, {"type": "text", "text": "Bound to Somchai"})
-        self.assertEqual(self.rows(card), [("Task Management", self.action("work"))])
+        self.assertEqual(self.rows(card), [("Task Management", self.action("work")), ("User manual", MANUAL)])
 
     def test_menu_tap_needs_binding(self):
         with mock.patch.object(handlers.line_binding, "user_of", return_value=None):

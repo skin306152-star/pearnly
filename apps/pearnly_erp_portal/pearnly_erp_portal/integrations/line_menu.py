@@ -25,19 +25,26 @@ from pearnly_core.execution import state as pearnly_state
 
 from pearnly_core import line, line_binding
 from pearnly_core.account import line_login
+from pearnly_core.line_ui import tutorials
 
 CONFIG = "pearnly_erp_line_menus"
-# 格子顺序即位置（3 列 2 行，左上起）；后两格恒为锁。
+# 格子顺序即位置（3 列 2 行，左上起）；第 5 格恒为锁，第 6 格是「使用手册」（`MANUAL`）。
 FUNCTIONS = ("purchase", "sales", "stocktake", "collection")
 # 每格的标题、说明（四语词条）：底部富菜单的格子图（`scripts/render-line-menu-tiles.py`）与聊天里的菜单卡（`line_chat_menu`）
 # 都只从这里取（用户 2026-12-01：副菜单和卡片菜单同步更新）；改了要重画格子图，`tests/test_line_menu_card.py` 拦走样。
 TEXT = {"purchase": ("Record purchases", "Receive documents and add stock"),
         "sales": ("Record sales", "Issue documents and deduct stock"),
         "stocktake": ("Stock count", "Count stock on the web"),
-        "collection": ("Record collections", "Record customer payments")}
+        "collection": ("Record collections", "Record customer payments"),
+        "manual": ("User manual", "Tutorial videos")}
 # 每格的主色与描边：格子图与菜单卡同一份（卡片行的描边、箭头、图标圆底都按它）
 COLORS = {"purchase": ("#198C6A", "#CCE6DE"), "sales": ("#7656D6", "#E1DAF6"),
-          "stocktake": ("#D9731F", "#F6DEC8"), "collection": ("#2F6FCB", "#D3E2F6")}
+          "stocktake": ("#D9731F", "#F6DEC8"), "collection": ("#2F6FCB", "#D3E2F6"), "manual": ("#0F7C8C", "#CDEAEE")}
+# 「使用手册」（用户 12-01，同 DMS 最后一格）：右下第 6 格，已绑定、开了 LINE 的人人都有，不进权限组合（`VARIANTS` 不变）；
+# 点下去是共用的教程目录（`pearnly_core.line_ui.tutorials`，加 / 换视频不部署）。改成 False：第 6 格回到锁、卡片不画第 6 行。
+MANUAL = "manual"
+MANUAL_SHOWN = True
+MANUAL_INDEX = 5
 CAPABILITY = {"purchase": "purchase.write", "sales": "sales.write", "stocktake": "count.write",
               "collection": "collection.write"}
 VARIANTS = tuple("+".join(combo) for size in range(1, len(FUNCTIONS) + 1)
@@ -98,6 +105,10 @@ def payload(variant, language) -> dict:
             data = COLLECTION_DATA if name == "collection" else "a=mode:" + name
             action = {"type": "postback", "data": data, "displayText": title, "label": title[:20]}
         areas.append({"bounds": _cell(index), "action": action})
+    if MANUAL_SHOWN:
+        title = _(TEXT[MANUAL][0], lang=language)
+        areas.append({"bounds": _cell(MANUAL_INDEX), "action": {"type": "postback", "data": tutorials.OPEN, "displayText": title,
+                                                                 "label": title[:20]}})
     return {"size": {"width": SIZE[0], "height": SIZE[1]}, "selected": False,
             "chatBarText": _("ERP menu", lang=language)[:14], "areas": areas}
 
@@ -111,6 +122,8 @@ def _image(variant, language) -> bytes:
     canvas = Image.new("RGB", SIZE, BACKGROUND)
     for index in range(6):
         name = FUNCTIONS[index] if index < len(FUNCTIONS) else None
+        if MANUAL_SHOWN and index == MANUAL_INDEX:
+            name, present = MANUAL, present + [MANUAL]
         tile = f"{name}-{language}.png" if name in present else "locked.png"
         cell = _cell(index)
         canvas.paste(Image.open(tiles / tile).convert("RGB"), (cell["x"], cell["y"]))

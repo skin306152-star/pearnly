@@ -142,6 +142,7 @@ Checking your account,アカウント情報を確認しています
 Checkpoint Key,チェックポイントキー
 Checkpoints,チェックポイント
 Choose a plan,プランを選ぶ
+Choose a topic to play its video,トピックを選ぶと動画を再生します
 Choose an item to continue,項目を選んで続けます
 Choose document menu,伝票メニューを選択
 Choose the company in Express,Express で会社を選択してください
@@ -1011,6 +1012,7 @@ Waiting for the server,サーバーを待っています
 Warehouse,倉庫
 Warehouses,倉庫
 "Warehouses, stock-in and stock-out documents",倉庫、入庫・出庫伝票
+Watch on YouTube,YouTube で見る
 What Was Pushed,何を送ったか
 What Was Recognised,認識の記録
 Whether this LINE can sign in to this account; kept in step with the identity service.,このLINEでこのアカウントにログインできるか。ID サービスと自動で同期します。

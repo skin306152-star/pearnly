@@ -1855,6 +1855,7 @@ Tracking by unit can only be turned off when every unit is sold or void,全部�
 Transaction type,业务类型
 Transfer,转账
 Transfer Slip,转账凭证
+Tutorial videos,教程视频
 Type,类型
 Type a word from the company name to find it,输入公司名称关键字查找
 Type a word from the customer name to find it,输入客户名称关键字查找
@@ -1928,6 +1929,7 @@ Used for new documents only. Each location keeps its own stock.,仅作为新单�
 Used when a new purchase line does not say otherwise,新建采购明细未单独指定时使用
 User,用户
 User Settings,用户菜单
+User manual,使用手册
 Username,用户名
 Username can only have letters and numbers,用户名只能包含英文字母和数字
 VAT,增值税

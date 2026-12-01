@@ -2178,6 +2178,7 @@ Turn this scheduled task off? Documents already entered stay as they are.,ต้
 Turn this scheduled task on or off?,เปิดหรือปิดงานตามกำหนดเวลานี้หรือไม่
 Turn this scheduled task on? Files in the folder not processed yet are processed at the run time.,ต้องการเปิดใช้งานตามกำหนดเวลานี้ใช่หรือไม่ ไฟล์ในโฟลเดอร์ที่ยังไม่ได้ประมวลผลจะถูกประมวลผลเมื่อถึงเวลา
 Turn this scheduled task on? Only files added to the folder from now on are processed.,ต้องการเปิดใช้งานตามกำหนดเวลานี้ใช่หรือไม่ ระบบจะประมวลผลเฉพาะไฟล์ที่วางในโฟลเดอร์หลังจากนี้
+Tutorial videos,คลิปสอนการใช้งาน
 Type,ประเภท
 Type a few letters of the company or account set name to find it,พิมพ์ชื่อบริษัทหรือชื่อชุดบัญชีบางส่วนเพื่อค้นหา
 Type a word from the inventory account group name to find it,พิมพ์คำในชื่อกลุ่มบัญชีสินค้าคงเหลือเพื่อค้นหา
@@ -2237,6 +2238,7 @@ Use the Cowork push service to access push records.,กรุณาเข้า�
 Use the reconciliation workflow to change these records.,กรุณาแก้ไขผ่านขั้นตอนการกระทบยอด
 Use the stock count workflow to change these records.,กรุณาเปลี่ยนแปลงรายการเหล่านี้ผ่านขั้นตอนตรวจนับสินค้า
 User Settings,เมนูผู้ใช้
+User manual,คู่มือการใช้งาน
 Username can only have letters and numbers,ชื่อผู้ใช้ใช้ได้เฉพาะตัวอักษรและตัวเลข
 Usual rate %,อัตราปกติร้อยละ
 VAT,VAT

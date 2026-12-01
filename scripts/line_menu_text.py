@@ -18,14 +18,15 @@ MANIFEST = "text.json"
 
 
 def declared(module: Path):
-    """(`FUNCTIONS`, `TEXT`) literals of a rich-menu module."""
+    """(cells, `TEXT`) of a rich-menu module: cells = `FUNCTIONS` (the permission cells, in order) plus `MANUAL`
+    (the user-manual cell everyone has, user 2026-12-01) when the module declares one."""
     values = {}
     for node in ast.parse(module.read_text(encoding="utf-8")).body:
         if isinstance(node, ast.Assign):
             for target in node.targets:
-                if isinstance(target, ast.Name) and target.id in ("FUNCTIONS", "TEXT"):
+                if isinstance(target, ast.Name) and target.id in ("FUNCTIONS", "TEXT", "MANUAL"):
                     values[target.id] = ast.literal_eval(node.value)
-    return tuple(values["FUNCTIONS"]), dict(values["TEXT"])
+    return tuple(values["FUNCTIONS"]) + ((values["MANUAL"],) if "MANUAL" in values else ()), dict(values["TEXT"])
 
 
 def colors(module: Path) -> dict:

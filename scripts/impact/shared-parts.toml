@@ -212,6 +212,14 @@ search = ["apps/**/*.py"]
 entries = ["erp.line.chat", "cowork.line.chat"]
 
 [[part]]
+id = "line-tutorials"
+name = "LINE「使用手册」：R2 上的教程目录（读取、缓存、校验）、功能分类卡、主题卡、视频与 YouTube 按钮（ERP、Cowork 第 6 格，用户 12-01；加视频不部署）"
+paths = ["apps/pearnly_core/pearnly_core/line_ui/tutorials.py"]
+markers = ["pearnly_core.line_ui import tutorials", "line_ui.tutorials", "import menu_card, tutorials"]
+search = ["apps/**/*.py"]
+entries = ["erp.line.chat", "cowork.line.chat"]
+
+[[part]]
 id = "line-receipt"
 name = "LINE 等结果的回执（先三个点，结果落库时用这次的回复令牌回结果，等不到回兜底；ERP、Cowork 的 LINE 保存 / 收款 / 正在读取，用户 11-22；DMS 的识别、查重、写入、订车、查询读取，11-23）"
 paths = ["apps/pearnly_core/pearnly_core/line_ui/receipt.py"]
@@ -1407,7 +1415,7 @@ files = ["apps/pearnly_cowork/pearnly_cowork/public/desk/intake-upload.js"]
 id = "erp.line.chat"
 product = "ERP"
 where = "LINE ERP-TEST 一对一"
-steps = "三星 adb：关注、绑定码、解绑词、富菜单 ซื้อ/ขาย、เมนู / เมน、1/2、每步快捷回复、打字找公司 / 供应商 / 客户 / 仓库、上传图片 / PDF、乱发文字、答题中打 เมนู 与普通字；菜单卡逐项点（采购 / 销售 / 盘点 / 收款），换只有部分岗位的账号再打 เมนู"
+steps = "三星 adb：关注、绑定码、解绑词、富菜单 ซื้อ/ขาย、เมนู / เมน、1/2、每步快捷回复、打字找公司 / 供应商 / 客户 / 仓库、上传图片 / PDF、乱发文字、答题中打 เมนู 与普通字；菜单卡逐项点（采购 / 销售 / 盘点 / 收款），换只有部分岗位的账号再打 เมนู；第 6 格「使用手册」→ 分类 → 主题 → 视频（+ YouTube 按钮），目录为空时回菜单卡（12-01）"
 expect = "马上能回的不出三个点；慢的先出三个点、回复到达时消失、不出现在回复之后；回复与按钮同 main；เมนู、乱发文字、绑定成功回菜单卡（项与富菜单一致，没岗位的项不出现），点了与富菜单同一格结果；答题中打普通字不出卡、打 เมนู 出卡后那道题重新带上；关注只回绑定提示"
 check = "manual"
 files = ["apps/pearnly_erp_portal/pearnly_erp_portal/hooks.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/handlers.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/binding.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/intake.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_flow.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_menu.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_chat_menu.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_cards.py"]

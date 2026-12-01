@@ -101,6 +101,7 @@ class RichMenuAndCardStayInStep(unittest.TestCase):
         for product, (app, menu, _card) in PRODUCTS.items():
             functions, text = line_menu_text.declared(ROOT / "apps" / app / app / menu)
             self.assertEqual(set(text), set(functions), product)
+            self.assertEqual(functions[-1], "manual", f"{product}: the user-manual cell is declared (12-01)")
             words = line_menu_text.glossary(ROOT / "apps" / app / app / "i18n/messages.tsv")
             for title, subtitle in text.values():
                 for msgid in (title, subtitle):
@@ -141,7 +142,8 @@ class RichMenuAndCardStayInStep(unittest.TestCase):
             module = pathlib.Path(menu).stem
             for needle in (f"{module}.wanted_variant(user)", f"{module}.payload(", f"{module}.FUNCTIONS",
                            f"{module}.TEXT[name][0]", f"{module}.TEXT[name][1]", f"menu_card.theme(*{module}.COLORS[name])",
-                           f"{module}.FUNCTIONS.index(name) + 1", "num=number(name)",  # 编号 = 富菜单格子位置（用户 12-01）
+                           f"{module}.FUNCTIONS.index(name)) + 1", f"{module}.MANUAL_INDEX if name == {module}.MANUAL",
+                           "num=number(name)",  # 编号 = 富菜单格子位置（用户 12-01；「使用手册」第 6 格）
                            "menu_card.card("):
                 self.assertIn(needle, source, f"{product}: {needle}")
 
@@ -164,6 +166,33 @@ class RichMenuAndCardStayInStep(unittest.TestCase):
         self.assertFalse((ROOT / "scripts/render-cowork-line-menu-tiles.py").exists())  # 不再留第二套画法（用户 12-01）
         tiles = (ROOT / "scripts/line_menu_tiles.py").read_text(encoding="utf-8")
         self.assertIn("line_menu_text.colors(", tiles)  # 格子颜色取产品声明
+
+
+class ManualCell(unittest.TestCase):
+    """用户 12-01「使用手册」：ERP、Cowork 右下第 6 格与卡片第 6 行同一份声明（`MANUAL` / `TEXT` / `COLORS`），人人都有、
+    不进权限组合；点下去走共用的教程目录（`tutorials.OPEN`），加视频不部署。"""
+
+    def test_both_products_declare_the_manual_cell_outside_the_permission_sets(self):
+        for product, (app, menu, card) in PRODUCTS.items():
+            source = (ROOT / "apps" / app / app / menu).read_text(encoding="utf-8")
+            self.assertIn('MANUAL = "manual"', source, product)
+            self.assertIn("MANUAL_INDEX = 5", source, product)  # 右下第 6 格
+            self.assertIn('"data": tutorials.OPEN', source, product)
+            functions, _text = line_menu_text.declared(ROOT / "apps" / app / app / menu)
+            self.assertNotIn("manual", ast.literal_eval(next(
+                node.value for node in ast.parse(source).body if isinstance(node, ast.Assign)
+                and any(isinstance(t, ast.Name) and t.id == "FUNCTIONS" for t in node.targets))), product)
+            self.assertIn("def tutorial(data):", (ROOT / "apps" / app / app / card).read_text(encoding="utf-8"), product)
+
+    def test_the_catalog_sources_pass_the_same_rules_the_server_applies(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("publish_line_tutorials", ROOT / "scripts/publish-line-tutorials.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        for product in PRODUCTS:
+            self.assertEqual(module.main([product]), 0, product)
 
 
 class Callers(unittest.TestCase):
