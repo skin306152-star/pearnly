@@ -41,10 +41,13 @@ def _bind_with_code(user_id: str, text: str, reply_token: str) -> None:
     line.reply(reply_token, [bound_text, card] if card else [bound_text])
 
 
-def _menu_card(bound, reply_token, fallback):
-    """回这个账号的菜单卡（项同富菜单、按权限）；一项都没有回 ``fallback`` 那句。会话不动：在等答的题由 `ask.reattach` 重带在卡后。"""
+def _menu_card(user_id, bound, reply_token, fallback):
+    """回这个账号的菜单卡（项同富菜单、按权限）；一项都没有回 ``fallback`` 那句。会话不动：停在上传前某一步按钮题时，卡后把那一步
+    连按钮再问一遍（真机 12-01）；识别后在等答的题由 `ask.reattach` 重带在最后。同一次回复（`line.batch`）。"""
     card = chat_menu.card(bound)
     line.reply(reply_token, [card or {"type": "text", "text": fallback}])
+    if flow.allowed(bound):
+        _as(bound, lambda: flow.ask_again(user_id, reply_token))
 
 
 def handle(event: dict) -> bool:
@@ -186,7 +189,7 @@ def _handle(event: dict, user_id: str) -> bool:
         _reply(reply_token, _("LINE is not enabled for this account"))
         return True
     if menu_card.is_menu_word(text):
-        _menu_card(bound, reply_token, _("This account cannot send documents"))
+        _menu_card(user_id, bound, reply_token, _("This account cannot send documents"))
         return True
     # 正在选账套：打的字就是找账套的关键词（用户 2026-09-27）。只在重新点了菜单、停在选账套这一步时接，否则交给下面
     if text and flow.allowed(bound) and _as(bound, lambda: flow.search(user_id, text, reply_token)):
@@ -199,9 +202,7 @@ def _handle(event: dict, user_id: str) -> bool:
     if not text:
         _reply(reply_token, _("Tap the menu to start"))  # 贴图、位置等：照旧一句（同 ERP 不对这些回卡）
         return True
-    choosing = flow.choices(user_id)
-    choosing = any(key not in flow.ASKING_KEYS for key in choosing) and not flow.ready(choosing)
-    picked = None if choosing else chat_menu.chosen(bound, text)  # 上传前的选择没做完：打的数字是给那一步的，不当卡片编号
+    picked = None if flow.choosing(flow.choices(user_id)) else chat_menu.chosen(bound, text)  # 上传前的选择没做完：打的数字是给那一步的，不当卡片编号
     if picked:
         # 打卡片上的编号（= 富菜单格子位置，用户 12-01）：同点那一格。开网页的项回只有这一行的卡，点了即开
         name, action = picked
@@ -211,5 +212,5 @@ def _handle(event: dict, user_id: str) -> bool:
         line.reply(reply_token, [chat_menu.card(bound, only=name)])
         return True
     # 上面谁都没认领（答题中的字都已被各自的处理器接走）：回菜单卡，同 DMS 无会话时认不出的话（12-01）
-    _menu_card(bound, reply_token, _("Tap the menu to start"))
+    _menu_card(user_id, bound, reply_token, _("Tap the menu to start"))
     return True

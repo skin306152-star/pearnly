@@ -16,6 +16,7 @@
 识别后在问的题（`line.ask`，11-19）也存在这个会话里（:data:`ASKING_KEYS`）：重选口径、取消上传前的选择都不打断它们；同一个人的会话
 读改写经 `line_session.serialized` 串行（三个产品同一把；识别完的后台任务与 LINE 事件可能同时改）。
 """
+import contextvars
 from urllib.parse import parse_qs, urlencode
 
 import frappe
@@ -47,8 +48,14 @@ def choices(line_user_id) -> dict:
     return dict(session.get("payload") or {}) if session.get("state") == STATE else {}
 
 
+# 只重问、不写会话（:func:`ask_again`）：这时 `_save` / `_clear` 什么都不做，会话保持原样
+_READ_ONLY = contextvars.ContextVar("cowork_line_flow_read_only", default=False)
+
+
 def _save(line_user_id, payload):
     """上传前的选择存回会话；识别后在问的题以会话里此刻的为准原样带上（这里的各步不改它们）。"""
+    if _READ_ONLY.get():
+        return
     with line_session.serialized(line_user_id):
         current = choices(line_user_id)
         payload = {**{key: value for key, value in payload.items() if key not in ASKING_KEYS},
@@ -94,6 +101,26 @@ def _ask(reply_token, text, items):
 # ── 各步 ────────────────────────────────────────────────────────────────────
 
 
+def choosing(payload) -> bool:
+    """上传前的选择开了头、还没选完（停在某一步按钮题上）。"""
+    return any(key not in ASKING_KEYS for key in payload) and not ready(payload)
+
+
+def ask_again(line_user_id, reply_token) -> bool:
+    """停在上传前某一步时，把这一步连按钮再问一遍，不写会话（打「เมนู」、认不出的话回菜单卡后接着带上，真机 12-01）；
+    没停在这几步返回 False。调用方已把会话用户切成绑定的这个账号。"""
+    payload = choices(line_user_id)
+    if not choosing(payload):
+        return False
+    token = _READ_ONLY.set(True)
+    try:
+        # overwrite-ok: _READ_ONLY 期间 _save / _clear 不写，只重问（读出的会话只用来出题）
+        _next(line_user_id, payload, reply_token)
+    finally:
+        _READ_ONLY.reset(token)
+    return True
+
+
 def start(line_user_id, reply_token):
     """从头问起（旧会话作废）。调用方已把会话用户切成绑定的这个账号。"""
     _next(line_user_id, {}, reply_token)
@@ -101,6 +128,8 @@ def start(line_user_id, reply_token):
 
 def _clear(line_user_id):
     """清掉上传前的选择；识别后在问的题照常留着（`line.ask`），没有就整个会话删掉。"""
+    if _READ_ONLY.get():
+        return
     with line_session.serialized(line_user_id):
         asking = {key: value for key, value in choices(line_user_id).items() if key in ASKING_KEYS}
         if asking:
@@ -242,6 +271,8 @@ def _ask_account(line_user_id, payload, reply_token, note="") -> bool:
     from pearnly_cowork.connections import account_search
 
     rows = _account_rows(payload)
+    if not rows and _READ_ONLY.get():
+        return True  # 只重问（`ask_again`）：目录还没读到就不重问这一步，不请电脑读、不起等结果
     if not rows:
         if getattr(frappe.local, "pearnly_cowork_capture", None) is not None:
             raise _StillReading()
@@ -251,7 +282,8 @@ def _ask_account(line_user_id, payload, reply_token, note="") -> bool:
         return True
     if len(rows) == 1:
         payload.update(account_set_key=str(rows[0]["source_id"]), account_label=account_search.label(payload["target"], rows[0]))
-        _prefetch_account(payload)
+        if not _READ_ONLY.get():
+            _prefetch_account(payload)
         return False
     if len(rows) <= MAX_CHOICES:
         # 不超过 12 份：直接列出来按序号点，不用打字（打了字没找到也照这样再列一次）

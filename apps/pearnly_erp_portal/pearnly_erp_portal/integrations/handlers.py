@@ -276,7 +276,7 @@ def _handle(event: dict) -> bool:
         line_out.reply(reply_token, [{"type": "text", "text": _("LINE is not enabled for this account")}])
         return True
     if menu_card.is_menu_word(text):
-        line_flow.menu(bound, reply_token)
+        _menu_reply(user_id, bound, reply_token, _("This account cannot send documents"))
         return True
     if line_collection.text(user_id, bound, text, reply_token, event.get("webhookEventId") or ""):
         return True  # 正在录收款：打的字是客户关键字、金额或确认词（在「1 / 2」选方向之前认）
@@ -286,9 +286,7 @@ def _handle(event: dict) -> bool:
         return True  # 正在答出卡前的写前判定题：打的字是编号、名称或编码（菜单词、「ซื้อ / ขาย」不在这里认）
     if line_flow.search(user_id, bound, text, reply_token):
         return True  # 正停在选公司 / 供应商 / 客户 / 仓库：打的字是名称或编号
-    choosing = line_flow.choices(user_id)
-    choosing = bool(choosing.get("direction")) and not line_flow.ready(choosing)
-    picked = None if choosing else line_chat_menu.chosen(bound, text)  # 上传前的选择没做完：打的数字是给那一步的，不当卡片编号
+    picked = None if line_flow.choosing(line_flow.choices(user_id)) else line_chat_menu.chosen(bound, text)  # 上传前的选择没做完：打的数字是给那一步的，不当卡片编号
     if picked:
         # 打卡片上的编号（= 富菜单格子位置，用户 12-01）：同点那一格。开网页的项回只有这一行的卡，点了即开
         name, action = picked
@@ -302,6 +300,12 @@ def _handle(event: dict) -> bool:
         line_flow.start(user_id, bound, direction, reply_token)
         return True
     # 上面谁都没认领（答题中的字都已被各自的处理器接走）：回菜单卡，同 DMS 无会话时认不出的话（12-01）
-    menu = line_chat_menu.card(bound)
-    line_out.reply(reply_token, [menu or {"type": "text", "text": _("Tap the menu to start")}])
+    _menu_reply(user_id, bound, reply_token, _("Tap the menu to start"))
     return True
+
+
+def _menu_reply(user_id, bound, reply_token, fallback):
+    """回菜单卡（项同富菜单、按权限；一项都没有回 ``fallback`` 那句）。会话不动：停在上传前某一步按钮题时卡后把那一步连按钮再问一遍
+    （`line_flow.ask_again`，真机 12-01）；识别后在等答的题由 `line_out` 重带在最后。同一次回复。"""
+    menu = line_chat_menu.card(bound)
+    line_out.reply(reply_token, [menu or {"type": "text", "text": fallback}] + line_flow.ask_again(user_id, bound))

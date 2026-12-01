@@ -186,10 +186,28 @@ def _pending(payload):
     return "upload"
 
 
-def _next(line_user_id, user, payload, reply_token, note=""):
-    """问下一步；``note``（打字找没找到时的那句）放在问题前面，按钮照这一步原来的给。"""
+def choosing(payload) -> bool:
+    """上传前的选择开了头、还没选完（停在某一步按钮题上）。"""
+    return bool(payload.get("direction")) and not ready(payload)
+
+
+def ask_again(line_user_id, user):
+    """停在上传前某一步时，这一步连按钮再问一遍的消息（不写会话、不发送），由调用方放进同一次回复；没停在这几步、方向已没权限 → []。
+    打「เมนู」、认不出的话回菜单卡后接着带上（真机 12-01：识别后的题有 `line_out` 重带，这几步原来没有）。"""
+    payload = choices(line_user_id)
+    if not choosing(payload) or not guard.has(payload["direction"] + ".write", user=user):
+        return []
+    with line_out.collecting() as messages:
+        # overwrite-ok: save=False，只重问不写会话（读出的会话只用来出题）
+        _next(line_user_id, user, payload, "", save=False)
+    return messages
+
+
+def _next(line_user_id, user, payload, reply_token, note="", save=True):
+    """问下一步；``note``（打字找没找到时的那句）放在问题前面，按钮照这一步原来的给。``save=False``：只重问，不写会话。"""
     step = _pending(payload)
-    _save(line_user_id, payload)
+    if save:
+        _save(line_user_id, payload)
     if step == "upload":
         # 上传前的拍摄提示（用户 2026-09-26）：侧着的照片会读错商品名，不另花识别费去转正。
         return _text(reply_token, summary(payload) + "\n" + _("Please upload a PDF or image") + "\n"

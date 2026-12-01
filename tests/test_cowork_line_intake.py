@@ -220,6 +220,19 @@ class LineFlowTest(unittest.TestCase):
         flow.answer("U1", "a=cowork&s=year&v=9", "tok")
         self.assertEqual(self.last()["text"], "This option is no longer current")
 
+    def test_ask_again_repeats_the_waiting_step_without_writing_the_session(self):
+        """真机 12-01 第 6 行（Cowork 同类）：回菜单卡时停在上传前某一步，把这一步连按钮再问一遍，会话一个字不改。"""
+        import copy
+
+        flow.start("U1", "tok")
+        asked = self.last()
+        before = copy.deepcopy(self.session["U1"])
+        self.assertTrue(flow.ask_again("U1", "tok"))
+        self.assertEqual(self.last(), asked)
+        self.assertEqual(self.session["U1"], before)
+        self.session.clear()
+        self.assertFalse(flow.ask_again("U1", "tok"))          # 没在选：不重问
+
     def test_cancel_clears_the_session(self):
         flow.start("U1", "tok")
         self.tap("Cancel")
@@ -254,6 +267,7 @@ class LineHandlerTest(unittest.TestCase):
             mock.patch.object(handlers.line, "reply", side_effect=lambda token, messages: self.replies.extend(messages)),
             # 上传前的选择（打数字是否当卡片编号看它，12-01）：默认没有进行中的
             mock.patch.object(handlers.flow, "choices", return_value={}),
+            mock.patch.object(handlers.flow, "ask_again", return_value=False),  # 卡后重问上传前那一步（12-01）另有用例
             mock.patch.object(handlers.binding, "enabled", return_value=True),
             mock.patch.object(handlers.flow, "allowed", return_value=True),
             mock.patch.object(handlers.menu, "request_sync"),
@@ -401,6 +415,13 @@ class LineHandlerTest(unittest.TestCase):
         answer.assert_called_once()
         start.assert_not_called()
         self.assertEqual(self.replies, [])
+
+    def test_the_menu_card_is_followed_by_the_waiting_upload_step(self):
+        self.menu_ready("intake")
+        with mock.patch.object(handlers.flow, "ask_again") as again:
+            self.say("เมนู")
+            self.say("hello")
+        self.assertEqual([call.args for call in again.call_args_list], [("U1", "tok"), ("U1", "tok")])
 
     def test_stickers_keep_the_old_sentence(self):
         self.menu_ready("intake")

@@ -142,6 +142,28 @@ class Flow(Base):
         self.assertEqual([b["data"] for b in self.buttons()][:2], ["a=erp&s=company&v=CO-1", "a=erp&s=company&v=CO-2"])
         self.assertNotIn("Choose a type first", self.last_text())
 
+    def test_the_menu_card_while_an_upload_step_waits_asks_that_step_again(self):
+        """真机 12-01 第 6 行：停在上传前的按钮题时打「เมนู」（选供应商那步）或认不出的话（已付 / 未付那步，打的字不是搜索），
+        卡后把那一步连按钮再问一遍，会话不动，按钮照样能点。"""
+        def say(word):
+            handlers.handle({"type": "message", "source": {"userId": "U1"}, "replyToken": "r",
+                             "message": {"type": "text", "text": word}})
+
+        with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
+            self.tap({"data": "a=mode:purchase"})
+            self.tap(self.buttons()[0])                       # Upload and recognise → 选供应商
+            for word in ("เมนู", "hello"):
+                asked, = self.replies[-1]
+                before = json.loads(json.dumps(self.sessions["U1"]))
+                with patch.object(line_flow, "search", return_value=False):  # 打的字不是供应商关键字
+                    say(word)
+                card, again = self.replies[-1]
+                self.assertEqual((card["type"], again), ("flex", asked), word)
+                self.assertEqual(self.sessions["U1"], before)
+                buttons = [item["action"] for item in again["quickReply"]["items"]]
+                self.tap(buttons[2] if word == "เมนู" else buttons[0])  # 重问的按钮能点：Acme，再「已付」
+        self.assertEqual((self.sessions["U1"]["payload"]["party"], self.sessions["U1"]["payload"]["is_paid"]), ("SUP-1", 1))
+
     def test_a_type_no_longer_permitted_offers_the_types_this_account_has(self):
         self.roles["buyer"] |= {"sales.write"}
         receive = self.enterContext(patch.object(intake, "receive"))

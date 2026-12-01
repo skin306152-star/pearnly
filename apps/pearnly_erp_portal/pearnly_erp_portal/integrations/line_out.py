@@ -55,10 +55,26 @@ def _with_question(line_user_id, messages) -> list:
 
 
 REPLY_MAX = 5  # LINE 一次最多 5 条
+COLLECTING = "pearnly_erp_line_collecting"  # frappe.local 上：:func:`collecting` 期间 reply 只攒不发
+
+
+@contextmanager
+def collecting():
+    """这段里 :func:`reply` 不发送，把消息攒进给出的列表（拼进同一次回复，如菜单卡后重问上传前那一步，`line_flow.ask_again`）。"""
+    previous, messages = getattr(frappe.local, COLLECTING, None), []
+    setattr(frappe.local, COLLECTING, messages)
+    try:
+        yield messages
+    finally:
+        setattr(frappe.local, COLLECTING, previous)
 
 
 def reply(reply_token, messages) -> bool:
     """回复令牌只能用一次、最多 5 条：已满 5 条就不重带。"""
+    collected = getattr(frappe.local, COLLECTING, None)
+    if collected is not None:
+        collected.extend(messages or ())
+        return True
     messages = list(messages or ())
     if len(messages) < REPLY_MAX:
         messages = _with_question(getattr(frappe.local, USER, None), messages)
