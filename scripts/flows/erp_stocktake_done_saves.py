@@ -22,12 +22,16 @@ frappe.set_user("stock@erp.regression")
 companies.set_active_company({company!r})
 doc = count.create_count(title="flow done " + {uuid.uuid4().hex[:6]!r}, warehouse={warehouse!r})
 frappe.db.commit()
-row = frappe.db.sql("select i.product, p.code from `tabERP Stock Count Item` i join `tabERP Product` p on p.name=i.product "
-                    "where i.`count`=%s and ifnull(p.code,'')!='' and ifnull(p.track_serial,0)=0 order by p.code limit 1",
-                    (doc["name"],), as_dict=True)
-print(json.dumps({{"count": doc["name"], "product": row[0].product if row else "", "code": row[0].code if row else ""}}))
+print(json.dumps({{"count": doc["name"]}}))
 """)
-    return {**out, "company": company, "warehouse": warehouse}
+    # 认哪一件：数据清单里按编码认的那件（新开户的盘点仓里没有在库行，不能从盘点行里取；同 `erp.stocktake.scan`）
+    if manifest["dataset"] == "new":
+        item = manifest["products"]["by_code"]
+        product, code = item["product"], item["scan"]
+    else:
+        first = manifest["products"][0]
+        product, code = first["name"], first["code"]
+    return {**out, "company": company, "warehouse": warehouse, "product": product, "code": code}
 
 
 def steps(params, camera_code=None):
