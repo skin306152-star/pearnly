@@ -539,6 +539,8 @@ class NativeSnapshotStore(SnapshotLabCase):
                     operator.status = "active"
                     operator.save(ignore_permissions=True)
                     self.publish()
+                    # 先读再写（`line_session` 11-30 起的契约）：上一轮直接改过这行（模拟未提交的业务草稿），不读就写会被当成旧读拒写
+                    line_session.get_session(marker)
                     line_session.set_session(marker, "booking_review", {"stage": "committed"})
                     frappe.db.commit()
                     captured_scope = self.key()
