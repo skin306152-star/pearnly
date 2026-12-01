@@ -737,9 +737,13 @@ frappe.provide("frappe.pearnly");
 		// 第二步（11-30 用户：「三个产品所有表格式界面共用一套」）：手机宽度上**每一张** `p.table` 都照电脑的列与顺序、表格自己横滑、
 		// 文本列换行（`phone_layout`），弹窗里的表也一样；只有给了 `pick` 的（页面里的主表）才再挂「Select Columns」并按人记住。
 		const phone = Boolean(p.table_columns && frappe.is_mobile?.());
+		parent[0].pearnly_pinned?.detach();  // 同一宿主重建表：旧表的冻结表头先解绑
+		parent[0].pearnly_pinned = null;
+		let pin_header = false;
 		if (pick && p.table_columns) {
 			const fields = specs.map((spec, index) => String(spec.key ?? index));
 			const chosen = p.table_columns.load({doctype: pick.doctype, scope: pick.scope, fields, subject: fields[0]});
+			pin_header = Boolean(chosen.header);
 			const shown = new Set(p.table_columns.visible(fields, chosen, fields[0]));
 			keep = fields.map(name => shown.has(name));
 			specs = specs.map((spec, index) => ({...spec, sticky: chosen.frozen.includes(fields[index])}))
@@ -782,8 +786,9 @@ frappe.provide("frappe.pearnly");
 		// 样式钩子（product.css）：带选列的表与手机上的表都用（冻结的列头随表头那行高、手机上格子折行）
 		parent[0].classList.toggle("pearnly-table-pick", Boolean(pick && p.table_columns) || phone);
 		if (phone) {
-			per_row_heights(table, heights, total => fit_height(parent[0], total));
+			per_row_heights(table, heights, total => { fit_height(parent[0], total); parent[0].pearnly_pinned?.measure(); });
 			fit_height(parent[0], heights.reduce((sum, height) => sum + height, 0));
+			pin_table_header(parent[0], pin_header);
 		}
 		// **点列头直接排序**（用户 2026-09-25："点列头我要的是这种，不要那种繁琐的点开、选择"）：
 		// 官方只把排序藏在列头右侧那颗小箭头的菜单里。这里沿用**官方自己的排序通道**
@@ -808,6 +813,21 @@ frappe.provide("frappe.pearnly");
 		});
 		return p.table_menu(table);
 	};
+	// 冻结表头（12-01 用户：「全局覆盖，所有表格」；同 `list.js` apply_pinned_header）：手机上，页面里带选列的表勾了「表头」、
+	// 弹窗里的表默认，页面 / 弹窗上下滚时 DataTable 的表头那一行停在页头下沿 / 弹窗顶上（`table_columns.pin_header`）；
+	// 表头本来就随正文横滑（DataTable 自己同步），左右滑不变。表自己的纵向滚动（`fit_height` 封顶时）照旧。
+	function pin_table_header(host, chosen) {
+		const head = host.querySelector(".datatable .dt-header");
+		const modal = host.closest(".modal");
+		if (!head || !(chosen || modal)) return;
+		const scroller = modal || host.closest(".main-section") || document.querySelector(".main-section");
+		if (!scroller) return;
+		const bar = () => (host.closest(".page-container") || document).querySelector(".page-head");
+		host.pearnly_pinned = p.table_columns.pin_header({head, scroller,
+			last: () => host.querySelector(".datatable .dt-scrollable"),
+			top_of: () => modal ? Math.max(0, modal.getBoundingClientRect().top) : bar()?.getBoundingClientRect().bottom ?? scroller.getBoundingClientRect().top});
+		if (modal) $(modal).one("hidden.bs.modal", () => { host.pearnly_pinned?.detach(); host.pearnly_pinned = null; });
+	}
 	// `p.table` 的「Select Columns」入口（页面菜单一项，原生 `add_menu_item` 按文字去重）：columns = [{key, label, width}]（同建表时的列，
 	// 第一项是名称），点开选列对话框，存好后叫 `redraw()` 重画（重画时 `p.table` 带同一个 `pick` 取回选择）。
 	p.table_pick = (page, pick, columns, redraw) => {
@@ -820,6 +840,7 @@ frappe.provide("frappe.pearnly");
 			p.table_columns.open({columns: current.columns.map(col => ({fieldname: String(col.key), label: col.label})), chosen,
 				width_of: name => rendered.get(current.pick.scope)?.[name] ?? current.columns.find(col => String(col.key) === name)?.width ?? 100,
 				room: p.table_columns.room(window.innerWidth || 360),
+				header_item: Boolean(frappe.is_mobile?.()),  // 手机布局「冻结」组第一项「表头」
 				on_save: next => { p.table_columns.save(current.pick, next); return current.redraw(); }});
 		};
 		// 返回这一项菜单（同一页上只有某个视图有这张表时，页面自己按视图显隐，如工作台「表格」视图）。

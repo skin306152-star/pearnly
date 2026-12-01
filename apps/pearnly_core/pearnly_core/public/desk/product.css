@@ -255,6 +255,11 @@ body.pearnly-product-desk .frappe-list .result .list-row-container.pearnly-head-
 	background-color: var(--bg-color);
 	z-index: 3;
 }
+body.pearnly-product-desk .datatable .dt-header.pearnly-head-pinned {
+	position: relative;
+	z-index: 3;
+	background-color: var(--dt-header-cell-bg, var(--bg-color));
+}
 body.pearnly-product-desk .modal .frappe-list .result .list-row-container.pearnly-head-pinned {
 	background-color: var(--modal-bg, var(--bg-color));
 }
