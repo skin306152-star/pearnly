@@ -7,7 +7,7 @@
 然后进入这个界面，不做多余功能"）；没有那项权限的格子只画锁、不可点。其余格子一直是锁
 （ERP 09-26 口径：锁上不写「เร็ว ๆ นี้」）。
 
-图由 `scripts/render-cowork-line-menu-tiles.py` 预先画好的格子在发布时拼成（产品镜像里不需要字体）。
+图由 `scripts/render-line-menu-tiles.py` 预先画好的格子在发布时拼成（与 ERP 同一套画法）（产品镜像里不需要字体）。
 发布是一次明确的部署动作（`publish()`，写 LINE 官方号）；没发布过就什么都不做，不替换官方号的菜单。
 """
 import hashlib
@@ -31,16 +31,18 @@ from pearnly_cowork.line import binding, flow
 CONFIG = "pearnly_cowork_line_menus"
 # 格子顺序即位置（3 列 2 行，左上起）；其余格子恒为锁。
 FUNCTIONS = ("intake", "stocktake", "work")
-# 每格的标题、说明（四语词条）：底部富菜单的格子图（`scripts/render-cowork-line-menu-tiles.py`）与聊天里的菜单卡（`chat_menu`）
+# 每格的标题、说明（四语词条）：底部富菜单的格子图（`scripts/render-line-menu-tiles.py`）与聊天里的菜单卡（`chat_menu`）
 # 都只从这里取（用户 2026-12-01：副菜单和卡片菜单同步更新）；改了要重画格子图，`tests/test_line_menu_card.py` 拦走样。
 TEXT = {"intake": ("Send documents to ERP", "Upload · Review · Choose destination"),
         "stocktake": ("Stock count", "Scan barcodes · Record quantities"),
         "work": ("Task Management", "Assign · Track · Discuss")}
+# 每格的主色与描边：格子图与菜单卡同一份；格子画法与 ERP 同一套（`scripts/line_menu_tiles.py`，用户 12-01），盘点与 ERP 同色
+COLORS = {"intake": ("#2F6FCB", "#D3E2F6"), "stocktake": ("#D9731F", "#F6DEC8"), "work": ("#7656D6", "#E1DAF6")}
 VARIANTS = tuple("+".join(combo) for size in range(1, len(FUNCTIONS) + 1)
                  for combo in itertools.combinations(FUNCTIONS, size))
 LANGUAGES = line.USER_LANGUAGES
 SIZE, CELL = (2500, 1686), (833, 843)
-BACKGROUND = "#F8F9FD"
+BACKGROUND = "#FAF9FC"  # 与格子图底色同（`scripts/line_menu_tiles.py`）
 STOCKTAKE_ROUTE = "/desk/pearnly-stocktake"
 WORK_ROUTE = "/desk/pearnly-work"
 _APPLIED = "pearnly:cowork:line-menu:"

@@ -28,6 +28,14 @@ def declared(module: Path):
     return tuple(values["FUNCTIONS"]), dict(values["TEXT"])
 
 
+def colors(module: Path) -> dict:
+    """`COLORS` literal of a rich-menu module: cell -> (accent, card border), shared by the tiles and the chat menu card."""
+    for node in ast.parse(module.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "COLORS" for t in node.targets):
+            return dict(ast.literal_eval(node.value))
+    raise KeyError(f"{module} declares no COLORS")
+
+
 def glossary(tsv: Path) -> dict:
     """msgid -> {lang: text}, first row of a msgid wins (as `_()` sees the generated translations)."""
     rows = {}

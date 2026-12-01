@@ -80,10 +80,11 @@ class Card(unittest.TestCase):
 
 
 PRODUCTS = {
-    # 产品: (App, 富菜单模块, 菜单卡模块, 格子渲染脚本)
-    "erp": ("pearnly_erp_portal", "integrations/line_menu.py", "integrations/line_chat_menu.py", "scripts/render-line-menu-tiles.py"),
-    "cowork": ("pearnly_cowork", "line/menu.py", "line/chat_menu.py", "scripts/render-cowork-line-menu-tiles.py"),
+    # 产品: (App, 富菜单模块, 菜单卡模块)；两个产品的格子图由同一个脚本、同一套画法画（scripts/render-line-menu-tiles.py）
+    "erp": ("pearnly_erp_portal", "integrations/line_menu.py", "integrations/line_chat_menu.py"),
+    "cowork": ("pearnly_cowork", "line/menu.py", "line/chat_menu.py"),
 }
+RENDER = ROOT / "scripts/render-line-menu-tiles.py"
 
 
 def _assigned_names(path):
@@ -91,21 +92,13 @@ def _assigned_names(path):
             for target in node.targets if isinstance(target, ast.Name)}
 
 
-def _literal(path, name):
-    for node in ast.parse(path.read_text(encoding="utf-8")).body:
-        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in node.targets):
-            return ast.literal_eval(node.value) if not isinstance(node.value, ast.Dict) or name != "THEMES" else \
-                [key.value for key in node.value.keys]
-    raise AssertionError(f"{path} has no {name}")
-
-
 class RichMenuAndCardStayInStep(unittest.TestCase):
     """用户 2026-12-01：「以后副菜单和卡片菜单要同步更新」。富菜单（副菜单）与聊天菜单卡只有一份声明：富菜单模块的
-    FUNCTIONS（哪些格、顺序）+ TEXT（标题、说明词条）+ wanted_variant（按权限显示哪些）。格子图由渲染脚本按 TEXT 画并记下画了什么
+    FUNCTIONS（哪些格、顺序）+ TEXT（标题、说明词条）+ COLORS（每格主色与描边）+ wanted_variant（按权限显示哪些）。格子图由渲染脚本按 TEXT 画并记下画了什么
     （tiles/text.json），卡片在运行时读同一份 TEXT、取同一格的动作。只改一边（只改词条没重画格子、卡片另写一套项或文字、加了格没画图）就红。"""
 
     def test_one_declaration_lists_the_cells_and_their_wording(self):
-        for product, (app, menu, _card, _render) in PRODUCTS.items():
+        for product, (app, menu, _card) in PRODUCTS.items():
             functions, text = line_menu_text.declared(ROOT / "apps" / app / app / menu)
             self.assertEqual(set(text), set(functions), product)
             words = line_menu_text.glossary(ROOT / "apps" / app / app / "i18n/messages.tsv")
@@ -115,7 +108,7 @@ class RichMenuAndCardStayInStep(unittest.TestCase):
                                     f"{product}: {msgid!r} needs all four languages in messages.tsv")
 
     def test_the_tiles_were_drawn_from_the_current_declaration_and_glossary(self):
-        for product, (app, menu, _card, _render) in PRODUCTS.items():
+        for product, (app, menu, _card) in PRODUCTS.items():
             base = ROOT / "apps" / app / app
             functions, text = line_menu_text.declared(base / menu)
             tiles = base / "public/images/line-menu/tiles"
@@ -136,27 +129,29 @@ class RichMenuAndCardStayInStep(unittest.TestCase):
                     self.assertTrue((base / "public/images/line-menu/tiles" / f"{name}-{lang}.png").is_file(), (name, lang))
                 self.assertTrue((base / "public/images/line-menu/card" / f"{name}.png").is_file(), name)
 
-    def test_the_card_has_no_cells_or_wording_of_its_own(self):
-        for product, (app, menu, card, _render) in PRODUCTS.items():
+    def test_the_card_has_no_cells_wording_or_colours_of_its_own(self):
+        for product, (app, menu, card) in PRODUCTS.items():
             base = ROOT / "apps" / app / app
             functions, _text = line_menu_text.declared(base / menu)
+            self.assertEqual(set(line_menu_text.colors(base / menu)), set(functions), f"{product}: a colour for every cell")
             path = base / card
             source = path.read_text(encoding="utf-8")
-            self.assertFalse({"FUNCTIONS", "TEXT", "LABELS", "ITEMS"} & _assigned_names(path), f"{product}: card declares its own cells")
+            self.assertFalse({"FUNCTIONS", "TEXT", "COLORS", "THEMES", "LABELS", "ITEMS"} & _assigned_names(path),
+                             f"{product}: card declares its own cells")
             module = pathlib.Path(menu).stem
             for needle in (f"{module}.wanted_variant(user)", f"{module}.payload(variant", f"{module}.FUNCTIONS",
-                           f"{module}.TEXT[name][0]", f"{module}.TEXT[name][1]", "menu_card.card("):
+                           f"{module}.TEXT[name][0]", f"{module}.TEXT[name][1]", f"menu_card.theme(*{module}.COLORS[name])",
+                           "menu_card.card("):
                 self.assertIn(needle, source, f"{product}: {needle}")
-            self.assertEqual(set(_literal(path, "THEMES")), set(functions), f"{product}: a colour for every cell")
 
-    def test_the_tile_renderers_read_the_declaration(self):
-        for product, (app, menu, _card, render) in PRODUCTS.items():
-            functions, _text = line_menu_text.declared(ROOT / "apps" / app / app / menu)
-            source = (ROOT / render).read_text(encoding="utf-8")
-            self.assertIn(f'line_menu_text.declared(ROOT / "{menu}")', source, product)
-            self.assertIn("line_menu_text.write_manifest(", source, product)
-            style = "STYLE" if product == "erp" else "CELLS"
-            self.assertEqual(set(_literal(ROOT / render, style)), set(functions), product)
+    def test_both_products_tiles_are_drawn_one_way(self):
+        source = RENDER.read_text(encoding="utf-8")
+        for product, (app, menu, _card) in PRODUCTS.items():
+            self.assertIn(f'"{app}": "{menu}"', source, product)
+        self.assertIn("line_menu_tiles.render(", source)
+        self.assertFalse((ROOT / "scripts/render-cowork-line-menu-tiles.py").exists())  # 不再留第二套画法（用户 12-01）
+        tiles = (ROOT / "scripts/line_menu_tiles.py").read_text(encoding="utf-8")
+        self.assertIn("line_menu_text.colors(", tiles)  # 格子颜色取产品声明
 
 
 class Callers(unittest.TestCase):

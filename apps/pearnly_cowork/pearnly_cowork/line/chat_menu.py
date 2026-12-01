@@ -1,7 +1,7 @@
 """Cowork 官方号聊天里的菜单卡（用户 2026-12-01：「和 dms 一样的那种」；版式在共用的 `pearnly_core.line_ui.menu_card`）。
 
 打「เมนู」、认不出的话、绑定成功时回（`handlers`）。项、顺序、点下去的动作与判据都取自底部富菜单（`menu.payload` /
-`menu.wanted_variant`）：两处永远一致，没权限的项不画。标题、说明与格子图同一份声明（`TEXT`，`scripts/render-cowork-line-menu-tiles.py`）；底部一句同 DMS 菜单卡，
+`menu.wanted_variant`）：两处永远一致，没权限的项不画。标题、说明、颜色与格子图同一份声明（`TEXT` / `COLORS`，`scripts/render-cowork-line-menu-tiles.py`）；版式、顶部图标与标题、底部一句同 DMS 菜单卡，
 图标从格子裁出（`scripts/render-line-menu-card-icons.py`）。
 """
 import frappe
@@ -11,9 +11,8 @@ from pearnly_core.line_ui import menu_card
 
 from pearnly_cowork.line import menu
 
-THEMES = {"intake": menu_card.THEME_BLUE, "stocktake": menu_card.THEME_ORANGE, "work": menu_card.THEME_PURPLE}
 # 图标地址带 ?v=：换图标时一起改（LINE 按地址缓存图片，见 scripts/render-line-menu-card-icons.py）
-ICON_VERSION = "1"
+ICON_VERSION = "2"  # 2：12-01 改成 DMS 样式的彩色线条图标
 ICONS = "/assets/pearnly_cowork/images/line-menu/card/"
 
 
@@ -24,9 +23,10 @@ def card(user, title=None):
         return None
     names = [name for name in menu.FUNCTIONS if name in variant.split("+")]
     areas = menu.payload(variant, getattr(frappe.local, "lang", None))["areas"]  # 与 names 同序
-    base = frappe.utils.get_url().rstrip("/") + ICONS
-    items = [menu_card.item(icon_url=f"{base}{name}.png?v={ICON_VERSION}", theme=THEMES[name], title=_(menu.TEXT[name][0]),
-                            desc=_(menu.TEXT[name][1]), action=area["action"])
+    site = frappe.utils.get_url().rstrip("/")
+    items = [menu_card.item(icon_url=f"{site}{ICONS}{name}.png?v={ICON_VERSION}", theme=menu_card.theme(*menu.COLORS[name]),
+                            title=_(menu.TEXT[name][0]), desc=_(menu.TEXT[name][1]), action=area["action"])
              for name, area in zip(names, areas)]
-    return menu_card.card(alt_text=_("Cowork menu"), title=title or _("Choose what to do"), items=items,
-                          hint=_("Type menu to bring up this menu any time"))
+    return menu_card.card(alt_text=_("Cowork menu"), title=title or _("Please choose a menu"),
+                          subtitle=_("Choose an item to continue"), items=items,
+                          hint=_("Type menu to bring up this menu any time"), head_icon_url=site + menu_card.HEAD_ICON)

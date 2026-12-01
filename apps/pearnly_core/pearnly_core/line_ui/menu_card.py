@@ -25,6 +25,17 @@ MENU_WORDS = frozenset({"เมนู", "menu", "菜单", "菜單", "選單", "�
 ALT_TEXT_MAX = 400  # LINE Flex altText 上限
 
 
+# 卡片顶部的图标（与 DMS 菜单卡同一张，放共用层：每个站点都装 pearnly_core）
+HEAD_ICON = "/assets/pearnly_core/images/line-menu/menu-head.png?v=1"
+
+
+def theme(accent: str, border: str) -> dict:
+    """一项的配色：主色（箭头、编号）与描边取富菜单那一格（产品的 `COLORS`），图标圆底是主色调到一成浓度的浅色（同 DMS 的 soft）。"""
+    channels = [int(accent[i:i + 2], 16) for i in (1, 3, 5)]
+    soft = "#" + "".join(f"{round(255 - (255 - value) * 0.1):02x}" for value in channels)
+    return {"accent": accent, "soft": soft, "border": border}
+
+
 def is_menu_word(text: str) -> bool:
     return (text or "").strip().casefold() in MENU_WORDS
 

@@ -35,6 +35,9 @@ TEXT = {"purchase": ("Record purchases", "Receive documents and add stock"),
         "sales": ("Record sales", "Issue documents and deduct stock"),
         "stocktake": ("Stock count", "Count stock on the web"),
         "collection": ("Record collections", "Record customer payments")}
+# 每格的主色与描边：格子图与菜单卡同一份（卡片行的描边、箭头、图标圆底都按它）
+COLORS = {"purchase": ("#198C6A", "#CCE6DE"), "sales": ("#7656D6", "#E1DAF6"),
+          "stocktake": ("#D9731F", "#F6DEC8"), "collection": ("#2F6FCB", "#D3E2F6")}
 CAPABILITY = {"purchase": "purchase.write", "sales": "sales.write", "stocktake": "count.write",
               "collection": "collection.write"}
 VARIANTS = tuple("+".join(combo) for size in range(1, len(FUNCTIONS) + 1)

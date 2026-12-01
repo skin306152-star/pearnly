@@ -1118,7 +1118,6 @@ The document date is outside the fiscal period of the chosen account set. Check 
 Choose the year and account set first.	请先选择年度和账套。	กรุณาเลือกปีบัญชีและชุดบัญชีก่อน	先に年度と会計データを選択してください。
 Account set	账套	ชุดบัญชี	会計データ	intake.target.accountSet
 Read again	重新读取	อ่านใหม่	再読み込み	intake.catalog.reload
-Choose what to do	选择操作	เลือกสิ่งที่ต้องการทำ	操作を選択	
 Could not read this document. Please send it again.	无法识别此单据，请重新发送。	ไม่สามารถอ่านเอกสารนี้ได้ กรุณาส่งใหม่	書類を読み取れませんでした。もう一度送信してください。	
 Could not store this document	无法保存此单据	ไม่สามารถบันทึกเอกสารนี้ได้	書類を保存できませんでした	
 Cowork menu	Cowork 菜单	เมนู Cowork	Coworkメニュー	
@@ -1132,7 +1131,7 @@ Scan barcodes · Record quantities	扫描条码 · 记录数量	สแกนบ�
 Send documents to ERP	发送单据至 ERP	ส่งเอกสารเข้า ERP	書類をERPへ送信	
 Send to ERP	发送单据至 ERP	ส่งเอกสารเข้า ERP	書類をERPへ送信	
 Service or stock?	请选择服务或存货	กรุณาเลือกบริการหรือสินค้า	サービスですか、在庫品ですか？	
-Stock count	库存盘点	ตรวจนับสินค้า	棚卸	
+Stock count	库存盘点	ตรวจนับสต็อก	棚卸	
 Tap Send documents to ERP in the menu first	请先点击菜单中的「发送单据至 ERP」	กรุณากด «ส่งเอกสารเข้า ERP» ในเมนูก่อน	先にメニューの「書類をERPへ送信」を押してください	
 Tap the menu to start	请点击菜单开始	กรุณากดเมนูเพื่อเริ่มต้น	メニューを押して始めてください	
 There is not enough recognition balance. Top up and send the document again.	识别余额不足，请充值后重新发送。	ยอดคงเหลือสำหรับอ่านเอกสารไม่เพียงพอ กรุณาเติมเงินแล้วส่งใหม่	読み取り残高が不足しています。チャージしてからもう一度送信してください。	

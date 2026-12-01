@@ -385,7 +385,6 @@ Choose the tax month.,เลือกเดือนภาษี
 Choose the year,เลือกปี
 Choose the year and account set first,กรุณาเลือกปีและชุดบัญชีก่อน
 Choose the year and account set first.,กรุณาเลือกปีบัญชีและชุดบัญชีก่อน
-Choose what to do,เลือกสิ่งที่ต้องการทำ
 Chosen At,เวลาที่เลือก
 Chosen By,ผู้เลือก
 Claim VAT,ขอคืนภาษีซื้อ
@@ -1755,7 +1754,7 @@ Stock (this kind from now on),สินค้าคงเหลือ (เอก
 Stock Account Group per Account Set,กลุ่มรหัสบัญชีสินค้าคงเหลือของแต่ละชุดบัญชี
 Stock Count,ตรวจนับสินค้า
 Stock changed; recount,สต็อกมีการเปลี่ยนแปลง ต้องตรวจนับใหม่
-Stock count,ตรวจนับสินค้า
+Stock count,ตรวจนับสต็อก
 Stock count closed,ปิดการตรวจนับแล้ว
 "Stock count created, {0} rows",สร้างการตรวจนับแล้ว จำนวน {0} แถว
 Stock count photos are not yet supported. Remove the photos before saving.,ยังไม่รองรับรูปภาพการตรวจนับสินค้า กรุณานำรูปภาพออกก่อนบันทึก

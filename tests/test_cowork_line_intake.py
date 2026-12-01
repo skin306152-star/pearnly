@@ -340,7 +340,7 @@ class LineHandlerTest(unittest.TestCase):
             self.assertEqual(self.rows(message), [("Stock count", self.action("stocktake")),
                                                   ("Task Management", self.action("work"))])
         icon = message["contents"]["body"]["contents"][2]["contents"][0]["contents"][0]["url"]
-        self.assertEqual(icon, "https://t.example/assets/pearnly_cowork/images/line-menu/card/stocktake.png?v=1")
+        self.assertEqual(icon, "https://t.example/assets/pearnly_cowork/images/line-menu/card/stocktake.png?v=2")
 
     def test_card_items_follow_the_rich_menu_order_and_actions(self):
         self.menu_ready("intake+stocktake+work")

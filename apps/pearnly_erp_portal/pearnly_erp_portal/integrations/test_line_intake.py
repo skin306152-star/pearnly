@@ -79,7 +79,7 @@ class Base(unittest.TestCase):
         self.assertEqual(message["type"], "flex")
         head, _separator, *rows = message["contents"]["body"]["contents"]
         rows = [row for row in rows if "action" in row]
-        return (head["contents"][0]["contents"][0]["text"],
+        return (head["contents"][-1]["contents"][0]["text"],
                 [row["action"].get("data") or row["action"].get("uri") for row in rows])
 
     def buttons(self):
@@ -1171,7 +1171,7 @@ class MenuCard(Base):
                                         "label": "Collections"})])
         self.assertEqual(self.sessions, {})               # 菜单不动会话
         icon = message["contents"]["body"]["contents"][2]["contents"][0]["contents"][0]["url"]
-        self.assertEqual(icon, "https://testerp.pearnly.com/assets/pearnly_erp_portal/images/line-menu/card/stocktake.png?v=1")
+        self.assertEqual(icon, "https://testerp.pearnly.com/assets/pearnly_erp_portal/images/line-menu/card/stocktake.png?v=2")
 
     def test_card_items_follow_the_rich_menu_order_and_actions(self):
         self.roles["buyer"] = {"integration.read", "purchase.write", "sales.write", "count.write", "collection.write"}

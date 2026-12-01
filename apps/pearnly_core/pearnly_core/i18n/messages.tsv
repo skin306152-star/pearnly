@@ -140,6 +140,8 @@ Unbound At	解绑时间	ยกเลิกการผูกเมื่อ	連�
 LINE Login	LINE 登录	เข้าสู่ระบบด้วย LINE	LINEログイン
 LINE Login Link	LINE 登录关联	การเชื่อมโยงการเข้าสู่ระบบด้วย LINE	LINEログイン連携
 LINE Login Link Updated	LINE 登录关联更新时间	อัปเดตการเชื่อมโยง LINE เมื่อ	LINEログイン連携の更新日時
+Please choose a menu	请选择需要的菜单	กรุณาเลือกเมนูที่ต้องการ	メニューを選んでください	
+Choose an item to continue	选择一项继续	เลือกรายการเพื่อดำเนินการต่อ	項目を選んで続けます	
 Type menu to bring up this menu any time	随时输入 菜单 即可调出此菜单	พิมพ์ เมนู เพื่อเรียกเมนูนี้ได้ตลอดเวลา	いつでも メニュー と入力するとこのメニューを表示します	
 Whether this LINE can sign in to this account; kept in step with the identity service.	该 LINE 账号能否免密登录此账号，与身份服务自动同步。	ระบุว่า LINE นี้เข้าสู่ระบบบัญชีนี้โดยไม่ต้องใช้รหัสผ่านได้หรือไม่ และซิงก์กับบริการยืนยันตัวตนโดยอัตโนมัติ	このLINEでこのアカウントにログインできるか。ID サービスと自動で同期します。
 Signed In Via	登录方式	เข้าสู่ระบบผ่าน	ログイン方法

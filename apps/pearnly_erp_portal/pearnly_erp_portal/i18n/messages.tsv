@@ -1244,7 +1244,6 @@ Choose the customer	请选择客户	กรุณาเลือกลูกค�
 Choose the payment method	请选择付款方式	กรุณาเลือกวิธีชำระเงิน	支払方法を選んでください
 Choose the supplier	请选择供应商	กรุณาเลือกผู้จำหน่าย	仕入先を選んでください
 Choose the warehouse	请选择仓库	กรุณาเลือกคลังสินค้า	倉庫を選んでください
-Choose what to record	请选择要录入的类型	กรุณาเลือกประเภทที่ต้องการบันทึก	記録する種類を選んでください
 Could not read this document. Please send it again.	识别失败，请重新发送	ไม่สามารถอ่านเอกสารได้ กรุณาส่งใหม่อีกครั้ง	読み取れませんでした。もう一度送ってください
 From the document	按票面识别	อ่านจากเอกสาร	書類から読み取る
 No items were read	未识别到明细	ไม่พบรายการในเอกสาร	明細を読み取れませんでした
