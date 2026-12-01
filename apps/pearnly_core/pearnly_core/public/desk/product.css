@@ -102,7 +102,9 @@ body.pearnly-product-desk .frappe-list.pearnly-wrap-subject .result-container .r
 	max-width: none;
 	white-space: normal;
 }
-body.pearnly-product-desk .pearnly-wrap-subject .result .list-subject > a.level-item {
+body.pearnly-product-desk .pearnly-wrap-subject .result .list-subject > .level-item:not(.select-like) {
+	flex-shrink: 1; /* 原生 level-item 不收缩：名称按一整行宽撑出格子（12-01 首页扣费的日期压到第二列） */
+	min-width: 0;
 	overflow: visible;
 	white-space: normal;
 	overflow-wrap: anywhere;
@@ -144,7 +146,9 @@ body.pearnly-product-desk .frappe-list .result .list-row-head .level-left.list-h
 		min-width: 0 !important;
 		max-width: 32vw !important;
 	}
-	body.pearnly-product-desk .frappe-list .result .list-row-container:not(:has(.list-row-head)) .list-subject > a.level-item {
+	body.pearnly-product-desk .frappe-list .result .list-row-container:not(:has(.list-row-head)) .list-subject > .level-item:not(.select-like) {
+		flex-shrink: 1; /* 原生 level-item 不收缩：名称按一整行宽撑出格子（12-01 首页扣费的日期压到第二列） */
+		min-width: 0;
 		overflow: visible;
 		white-space: normal;
 		overflow-wrap: anywhere;
@@ -213,6 +217,39 @@ body.pearnly-product-desk .pearnly-table-pick .datatable .dt-row-header > .dt-ce
 }
 body.pearnly-product-desk .frappe-list .list-row-col.pearnly-frozen-last {
 	box-shadow: 1px 0 0 var(--border-color);
+}
+/* 冻结格盖满整行（12-01 真机：横滑后后面列的字从冻结列上下漏出来、悬停行里冻结格只盖一块白）。三处，手机电脑一样：
+   ① 行左区随整行高（原生左区按内容高居中），冻结格在左区里撑满上下（连左区原生的上下内边距一起盖），字仍居中；
+      别的列不动（还是在行里居中）。换行列把行撑高时，冻结格不再只有自己一行字那么高、上下留透明带。
+   ② 冻结格的底色随行（`table-columns.js` stick 写 `var(--pearnly-frozen-fill, 平时底色)`）：原生悬停 / 聚焦给整行换
+      `--highlight-color`（frappe list.scss `.list-row-container:hover`），冻结格换同一个色；表头不跟。
+   ③ 冻结格自身不画出格：字一律在格内折行（名称格见上方折行规则），格外的一截裁掉，不压到后面的列上。 */
+body.pearnly-product-desk .frappe-list .result :is(.list-row, .list-row-head) > .level-left {
+	align-self: stretch;
+}
+/* 表头那行原生定高（`--list-row-height`），左区的上下内边距却照行的给，左区比表头高、上下各伸出一截：
+   表头左区不留上下内边距，冻结的列头正好是表头那么高，不伸出去压第一行 */
+body.pearnly-product-desk .frappe-list .result .list-row-head > .level-left {
+	padding-block: 0;
+}
+body.pearnly-product-desk .frappe-list .result :is(.list-row, .list-row-head) > .level-left > .list-row-col.pearnly-frozen {
+	align-self: stretch;
+	display: flex;
+	align-items: center;
+	overflow-x: clip;
+}
+body.pearnly-product-desk .frappe-list .result .list-row > .level-left > .list-row-col.pearnly-frozen {
+	margin-block: calc(-1 * var(--padding-xs));
+	padding-block: var(--padding-xs);
+}
+body.pearnly-product-desk .frappe-list .result :is(.list-row, .list-row-head) > .level-left > .list-row-col.pearnly-frozen.text-right {
+	justify-content: flex-end;
+}
+body.pearnly-product-desk .frappe-list .result :is(.list-row, .list-row-head) > .level-left > .list-row-col.pearnly-frozen > * {
+	min-width: 0;
+}
+body.pearnly-product-desk .frappe-list .list-row-container:is(:hover, :focus) > .list-row:not(.list-row-head) .list-row-col.pearnly-frozen {
+	--pearnly-frozen-fill: var(--highlight-color);
 }
 body.pearnly-product-desk .btn.btn-primary {
 	color: #fff;

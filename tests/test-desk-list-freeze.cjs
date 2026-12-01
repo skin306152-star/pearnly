@@ -124,6 +124,17 @@ test('共用模块 stick：冻结的列按左边已冻结列的宽度和贴住�
   assert.ok(cells.c[0].classList.set.has('pearnly-frozen-last') && !cells.a[0].classList.set.has('pearnly-frozen-last'));
 });
 
+test('共用模块 stick：冻结格底色写成「悬停 / 选中时可换的颜色变量，平时底色兜底」，平时底色按 base(el) 取（12-01 悬停行冻结格留白块）', async () => {
+  const h = harness({ mobile: true });
+  const cell = name => ({ name, classList: { set: new Set(), add(c) { this.set.add(c); }, remove(...c) { c.forEach(x => this.set.delete(x)); } },
+    style: {}, parentElement: null });
+  const cells = { a: [cell('a')] };
+  h.frappe.pearnly.table_columns.stick({ order: ['a'], frozen: ['a'], cells: n => cells[n], all: cells.a,
+    width_of: () => 100, base: () => 'rgb(1, 2, 3)' });
+  assert.equal(cells.a[0].style.backgroundColor, 'var(--pearnly-frozen-fill, rgb(1, 2, 3))');
+  assert.match(cells.a[0].style.boxShadow, /^1px 0 0 var\(--border-color\)/, '最后一列冻结列的分隔线');
+});
+
 test('共用模块 kind / room：手机上文本列换行、短列不换行（列声明 → 字段类型 → 本页的值）；冻结上限手机 40%、电脑 60%', async () => {
   const columns = harness({ mobile: true }).frappe.pearnly.table_columns;
   assert.equal(columns.kind({ declared: false, fieldtype: 'Data' }), 'short', '列声明优先');

@@ -451,7 +451,9 @@
 			if (right) { right.style.backgroundColor = ""; right.style.backgroundColor = p.table_columns.background(right); }
 			p.table_columns.stick({order: this.spec.map(col => col.fieldname), frozen: this.column_settings().frozen,
 				cells: name => this.$result.find(`.list-row-col[data-fieldname="${name}"]`).toArray(),
-				all: this.$result.find(".list-row-col[data-fieldname]").toArray(), width_of: name => this.column_width(name)});
+				all: this.$result.find(".list-row-col[data-fieldname]").toArray(), width_of: name => this.column_width(name),
+				// 行的平时底色取结果区的（画表时手指 / 鼠标正停在某行上，那行此刻是悬停灰，不能记成它的底色）；表头取表头自己的
+				base: el => p.table_columns.background(el.closest(".list-row-head") ? el : this.$result[0])});
 		}
 		get_no_result_message() {
 			// Keep upstream SVG/layout; expose only a caller-provided working action.
@@ -477,7 +479,14 @@
 			return actions.outerHTML;
 		}
 		resize_list() {
-			if (this.destroyed || !this.page.main.is(":visible")) return;
+			if (this.destroyed) return;
+			// 嵌在弹窗 / 表单里的列表看它自己显不显示：弹窗里的列表（物料「按台记录」）画好时页面主区不算显示，以前就此返回，
+			// 手机布局、冻结列一直没上（12-01）；弹窗还没打开完时等它打开再排
+			const host = this.container ? this.$frappe_list : this.page.main;
+			if (!host?.is(":visible")) {
+				if (this.container) this.$frappe_list?.closest(".modal").one("shown.bs.modal", this.layout_handler);
+				return;
+			}
 			if (this.compact_columns) this.apply_column_widths();
 			const phone = Boolean(frappe.is_mobile?.());
 			if (phone) this.phone_column_widths();

@@ -109,8 +109,11 @@
 		return getComputedStyle(document.body).backgroundColor;
 	}
 
-	// 贴住冻结的列。order: 显示的列（照顺序）；cells(fieldname) → 这一列的全部格子（表头与各行）；all = 全部可能冻结过的格子（先清）
-	function stick({order, frozen, cells, all, width_of}) {
+	// 贴住冻结的列。order: 显示的列（照顺序）；cells(fieldname) → 这一列的全部格子（表头与各行）；all = 全部可能冻结过的格子（先清）；
+	// base(el) → 这一格平时的底色（不给就取它所在那一行此刻的底色）。
+	// 底色写成 `var(--pearnly-frozen-fill, 平时底色)`：表格自己的样式在悬停 / 选中时换 `--pearnly-frozen-fill`，冻结格跟着整行变色
+	// （12-01 真机：画表那一刻写死白底，悬停的灰行里冻结格留一块白）；右侧列间距的遮盖用同一个颜色。
+	function stick({order, frozen, cells, all, width_of, base = background}) {
 		for (const el of all) {
 			el.classList.remove("pearnly-frozen", "pearnly-frozen-last");
 			Object.assign(el.style, {position: "", left: "", zIndex: "", backgroundColor: "", boxShadow: ""});
@@ -121,7 +124,8 @@
 			if (!wanted.has(name)) continue;
 			for (const el of cells(name)) {
 				el.classList.add("pearnly-frozen");
-				Object.assign(el.style, {position: "sticky", left: `${left}px`, zIndex: "1", backgroundColor: background(el)});
+				Object.assign(el.style, {position: "sticky", left: `${left}px`, zIndex: "1",
+					backgroundColor: `var(--pearnly-frozen-fill, ${base(el)})`});
 			}
 			left += width_of(name);
 			last = name;

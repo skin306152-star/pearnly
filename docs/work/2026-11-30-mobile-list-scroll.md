@@ -65,3 +65,24 @@
 
 真机记录 | erp.scan.line.stocktake.liff-camera | 2026-12-01 | 4b16a5f51 | 三星 SM-A146P LINE | 通过 | 富菜单「盘点」→ LIFF 打开盘点单 → 开始盘点 → 相机授权 → 扫测试码认出物料 → 录数（集成分支 pearnly/train-1201 挂测试机1；与合入头只差测试工具提交 e12929446，产品代码相同）
 真机记录 | cowork.scan.line.stocktake.liff-camera | 2026-12-01 | 4b16a5f51 | 三星 SM-A146P LINE | 通过 | 同 ERP（富菜单「库存盘点」）
+
+## 冻结列漏字（12-01，分支 pearnly/frozen-column-fix，基于 origin/main edd4c597d）
+用户 12-01 中午 iPhone（LINE 内置浏览器、Chrome）与三星截图：横滑后后面列的泰文从冻结的第一列上下露出来；选中 / 悬停行冻结格只盖一块白；
+首页扣费记录的日期压到第二列、表头压第一行、右边一条竖灰条。上一批真机没看出来：测试数据只有一行，多行截图拍的是盘点明细（p.table）。
+
+**复现**（本机实验栈 pearnly-frozen-lab，ERP 库存 6 行三种行型 + 泰文上下标、首页扣费 10 条，无头 Chrome 375 / 412 / 电脑）：
+- 漏字（证实）：手机段 `product.css` 把行设 `align-items: center`，左区里的格子按内容高居中；冻结格只有自身字高（实测 27px，行高 79px），
+  上下透明带里露出后面换行列的字。表头左区原生上下内边距 5px，比定高 30px 的表头高 7px，冻结列头只有 27px。
+- 悬停底色（证实）：`table-columns.js` stick() 把画表那一刻的行底色写死在格子上（白）；原生悬停 / 聚焦给 `.list-row-container` 换灰底，冻结格不跟。
+- 日期叠字（证实）：手机折行规则只认 `.list-subject > a.level-item`（能点开的行）；首页扣费这类不能点开的列表名称格是 `span.level-item.ellipsis`
+  （list.js get_subject_element），且原生 level-item 不收缩，日期按一整行宽撑出 32vw 的格子（字右缘 163 > 格右缘 143 > 第二列左缘 153）。
+- 表头压第一行、竖灰条（推断）：手机上结果区「最多一屏高」，行多时结果区自己纵向滚动、表头在里面钉顶（原生），用户在表里滚过一点；竖条是这个内层滚动条。
+  静止状态下实验栈不出现。处理方式报主会话定。
+
+**做法（只改共用件，三产品全部共用列表一起生效）**
+- `product.css`：行左区随整行高（`align-self: stretch`），冻结格在左区里撑满上下（负外边距盖住左区原生上下内边距）、字仍居中（flex 居中），
+  格外的一截裁掉（`overflow-x: clip`）；表头左区去掉上下内边距，冻结列头正好表头那么高；悬停 / 聚焦行的冻结格取 `--highlight-color`（同原生整行）。
+  名称折行规则从 `a.level-item` 放宽到名称格里的 `.level-item`（不含勾选框），并允许收缩（`flex-shrink: 1; min-width: 0`）。
+- `table-columns.js` stick()：底色写成 `var(--pearnly-frozen-fill, 平时底色)`，列间距遮盖用同一个颜色；新增可选 `base(el)`。
+- `list.js`：行的平时底色取结果区的（画表那一刻正悬停的行不会被记成灰），表头取表头的。
+- 电脑：默认不冻结，改前改后截图逐像素一致；冻结后同样生效。
