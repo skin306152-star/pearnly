@@ -3809,3 +3809,32 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stock-card.js",
   "scripts/flows/erp_stock_card_scroll.py",
 ]
+
+[[flow]]
+id = "erp.stocktake.done-saves"
+title = "ERP 盘点：连续录入点「完成」先保存当前这一条，空白直接走、数量空停住、右上角关闭不存（12-01）"
+module = "scripts/flows/erp_stocktake_done_saves.py"
+start = "/desk/pearnly-stock-count/{count}"
+user = "stock"
+datasets = ["new", "old"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stocktake-entry.js",
+  "scripts/flows/erp_stocktake_done_saves.py",
+  "scripts/flows/stocktake_lib.py",
+]
+
+[[flow]]
+id = "cowork.stocktake.done-saves"
+title = "Cowork 盘点：连续录入点「完成」先保存当前这一条，空白直接走、数量空停住、右上角关闭不存（12-01）"
+module = "scripts/flows/cowork_stocktake_done_saves.py"
+product = "cowork"
+start = "/desk/pearnly-stocktake/{count}"
+user = "stocktake"
+datasets = ["new", "old"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/stocktake-entry.js",
+  "scripts/flows/cowork_stocktake_done_saves.py",
+  "scripts/flows/stocktake_lib.py",
+]

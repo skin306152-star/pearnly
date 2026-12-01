@@ -14,7 +14,7 @@
 		let selected, lookup, request_id, scanner, busy = false, closed = false, camera = false;
 		// `scanned`：这一件是扫码来的，点「继续」后自动再开扫码器，打字选的回到框里（用户 11-02）
 		let scanned = false, last_code = "";
-		let last_place = null;
+		let last_place = null, original = "";
 		// 扫码器收起后多久真关相机（手机状态栏的相机指示一直亮着）
 		const PARK_MS = 3 * 60 * 1000;
 		let park_timer;
@@ -58,39 +58,60 @@
 			{ fieldtype: "HTML", fieldname: "photos", hidden: 1 },
 		];
 		const d = p.dialog(entry ? w("editEntry") : (continuous ? w("continuous") : w("record")), fields,
-			continuous ? w("saveNext") : __("Save"), async values => {
-				if (!selected || busy) return;
-				// Native Float normalizes an empty input to 0; an observation must be explicit.
-				if (!String(d.fields_dict.qty.$input.val()).trim()) {
-					frappe.msgprint(__("Enter a quantity"));
-					d.fields_dict.qty.$input.trigger("focus");
-					return;
-				}
-				busy = true;
-				try {
-					const payload = { qty: values.qty, warehouse: values.warehouse,
-						location: values.location || "", note: values.note || "", stock_token: lookup.stock_token,
-						photos: photos.map(photo => photo.url) };
-					if (entry) await p.call(api + "api_stock_count_edit_entry",
-						{ ...payload, entry: entry.name, version: entry.version }, "POST");
-					else await p.call(api + "api_stock_count_add_entry", { ...payload, count,
-						item: values.source_row || undefined, product: selected.name, request_id }, "POST");
-					last_place = { warehouse: values.warehouse, location: values.location || "" };
-					p.success(t("cowork.stock.count.entrySaved"), "click");
-					photos.length = 0;
-					await on_saved?.();
-					if (closed) return;
-					if (!continuous) d.hide();
-					else await next();
-				} finally { busy = false; }
-			});
+			continuous ? w("saveNext") : __("Save"), values => save(values));
 		d.$wrapper.find(".modal-dialog").addClass("modal-lg");
 		// 触屏上打开不自动聚焦框（框架默认聚焦第一格：键盘弹起、下拉展开，挡住扫码），要打字时点框；电脑照框架默认
 		if (!window.matchMedia?.("(pointer: fine)").matches) d.no_focus = true;
-		d.set_secondary_action(() => { d.hide(); on_done?.(); });
+		// 第二颗按钮：这一件已认出就先照「继续」存好再走（用户 12-01「任何时候点完成都保存」）；存不成停在弹窗（原生提示已出）。
+		// 没认出物料、或修改已录的记录一样没改，直接走（不白写一遍）。不存就走用右上角关闭。
+		d.set_secondary_action(async () => {
+			if (busy || d.pearnly_busy) return;
+			if (selected && (!entry || changed())) {
+				const values = d.get_values();  // 原生必填校验（缺了弹框架自己的提示）
+				if (!values) return;
+				d.pearnly_busy = true;
+				try { if (!(await save(values, true))) return; }
+				catch (error) { if (!error?._server_messages && !error?.responseJSON) console.error(error); return; }
+				finally { d.pearnly_busy = false; }
+			}
+			d.hide(); on_done?.();
+		});
+		// 修改已录的记录：打开时各格的值（`original`）与现在比，数量、仓库、仓位、备注或新照片有一样不同才算改了
+		const snapshot = () => JSON.stringify([String(d.fields_dict.qty.$input.val()).trim(),
+			...["warehouse", "location", "note"].map(key => String(d.get_value(key) || ""))]);
+		const changed = () => Boolean(photos.length) || snapshot() !== original;
 		// 连续盘点时第二颗是"完成"：收工离开扫码，落到差异那一屏（用户 2026-09-22 口径：
 		// "…下一项或者完成"）。单条录入/修改时它仍是"查看差异"。
 		d.set_secondary_action_label(continuous ? w("done") : w("review"));
+		// 「继续」/「保存」与第二颗（「完成」/「查看差异」）同一套保存：同一校验、同一接口、同一 request_id（失败重试、连点不重复入账）。
+		// `leaving`：第二颗按钮来的，存好由它关弹窗去差异页，不接下一件。存成功回 true；没存（校验没过、出错）回 false。
+		async function save(values, leaving = false) {
+			if (!selected || busy) return false;
+			// Native Float normalizes an empty input to 0; an observation must be explicit.
+			if (!String(d.fields_dict.qty.$input.val()).trim()) {
+				frappe.msgprint(__("Enter a quantity"));
+				d.fields_dict.qty.$input.trigger("focus");
+				return false;
+			}
+			busy = true;
+			try {
+				const payload = { qty: values.qty, warehouse: values.warehouse,
+					location: values.location || "", note: values.note || "", stock_token: lookup.stock_token,
+					photos: photos.map(photo => photo.url) };
+				if (entry) await p.call(api + "api_stock_count_edit_entry",
+					{ ...payload, entry: entry.name, version: entry.version }, "POST");
+				else await p.call(api + "api_stock_count_add_entry", { ...payload, count,
+					item: values.source_row || undefined, product: selected.name, request_id }, "POST");
+				last_place = { warehouse: values.warehouse, location: values.location || "" };
+				p.success(t("cowork.stock.count.entrySaved"), "click");
+				photos.length = 0;
+				await on_saved?.();
+				if (closed || leaving) return true;
+				if (!continuous) d.hide();
+				else await next();
+				return true;
+			} finally { busy = false; }
+		}
 		d.onhide = () => { closed = true; stop_camera(); };  // 关掉弹窗才真关相机（收起着的那一路也放掉）
 		const code = d.fields_dict.code;
 		// 框里带着盘点号查，原生下拉会多一行「已应用筛选 …」把盘点号露出来：这一格不要那一行
@@ -254,6 +275,7 @@
 				render_photos();
 				render_elsewhere();
 				render_recorded();
+				if (entry) original = snapshot();
 				d.fields_dict.qty.$input.trigger("focus");
 				// 结果那一声：查到了才响（从码来的那一次才算 —— 打开已录那一行不算"查了"）。
 				if (code) p.scan_result_sound(true);
