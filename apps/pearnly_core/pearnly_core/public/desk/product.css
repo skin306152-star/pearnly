@@ -249,11 +249,11 @@ body.pearnly-product-desk .frappe-list .result :is(.list-row, .list-row-head) > 
 	min-width: 0;
 }
 /* 冻结表头（12-01 用户；`list.js` set_result_height）：勾了「表头」的手机整页列表，结果区就是唯一的滚动区（原生整高），表头用原生的
-   sticky 钉在顶上（Frappe list.scss 给列表首行的那条）；滚动条不显示（上午用户嫌的内层竖灰条），滚到头不带着页面滚。
+   sticky 钉在顶上（Frappe list.scss 给列表首行的那条）；滚动条不显示（上午用户嫌的内层竖灰条），滚到头不带着页面滚、不出撞底拉伸。
    弹窗里的列表结果区本来就限高自滚，手机上表头一样钉顶（原生那条只管页面里的列表）。表头容器铺底色，灰底圆角外不透出下面的行。 */
 body.pearnly-product-desk .frappe-list .result-container.pearnly-own-scroll {
 	overflow-y: auto;
-	overscroll-behavior: contain;
+	overscroll-behavior: none; /* 不带页面滚，也不出安卓撞底的拉伸回弹（12-01 三星真机：回弹那 170ms 钉顶的表头被拉伸、发白） */
 	scrollbar-width: none;
 }
 body.pearnly-product-desk .frappe-list .result-container.pearnly-own-scroll::-webkit-scrollbar {
@@ -265,7 +265,7 @@ body.pearnly-product-desk .frappe-list .result-container.pearnly-own-scroll .res
 @media (max-width: 575.98px) {
 	body.pearnly-product-desk .modal .frappe-list .result-container {
 		scrollbar-width: none;
-		overscroll-behavior: contain;
+		overscroll-behavior: none;
 	}
 	body.pearnly-product-desk .modal .frappe-list .result-container::-webkit-scrollbar {
 		display: none;
