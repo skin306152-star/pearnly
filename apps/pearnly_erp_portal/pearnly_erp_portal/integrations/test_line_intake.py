@@ -1317,15 +1317,14 @@ class MenuCard(Base):
         return patch.object(tutorials, "load", return_value=cat)
 
     @staticmethod
-    def topic(code, youtube=""):
-        return {"code": code, "title": {lang: f"{lang} {code}" for lang in ("th", "zh", "en", "ja")},
-                "video": f"https://media.example/{code}.mp4", "preview": f"https://media.example/{code}.jpg", "youtube": youtube}
+    def topic(code, youtube="https://youtu.be/x"):
+        return {"code": code, "title": {lang: f"{lang} {code}" for lang in ("th", "zh", "en", "ja")}, "youtube": youtube}
 
-    def test_the_user_manual_opens_categories_then_numbered_topics_then_the_video(self):
-        """用户 12-01：「使用手册」→ 功能分类（只有收款也出这一层）→ 带编号的主题 → 在 LINE 里发视频，有 YouTube 地址再附按钮。
-        不需要那一项的权限（只有采购的人也能看收款教程），不动会话。"""
+    def test_the_user_manual_opens_categories_then_numbered_videos_that_open_youtube(self):
+        """用户 12-01（三个产品统一）：「使用手册」→ 功能分类（只有收款也出这一层）→ 带编号的视频 → 点了打开 YouTube。
+        不需要那一项的权限（只有采购的人也能看收款教程），不动会话；没填 YouTube 地址的视频不显示。"""
         self.roles["buyer"] = {"integration.read", "purchase.write"}
-        with self.catalog(self.topic("cc", youtube="https://youtu.be/x"), self.topic("web")):
+        with self.catalog(self.topic("cc", "https://youtu.be/cc"), self.topic("web", ""), self.topic("line", "https://youtu.be/ln")):
             card, = self.tap("a=tut")
             rows = [row for row in card["contents"]["body"]["contents"][2:] if "action" in row]   # 分类行不画编号
             self.assertEqual([(row["contents"][1]["contents"][0]["text"], row["action"]) for row in rows],
@@ -1333,10 +1332,9 @@ class MenuCard(Base):
                                                       "displayText": "Record collections", "label": "Record collections"})])
             card, = self.tap("a=tut&c=collection")
             self.assertEqual(self.numbers(card), ["1", "2"])
-            video, button = self.tap("a=tut&c=collection&t=cc")
-            self.assertEqual(video["type"], "video")
-            self.assertEqual(button["contents"]["footer"]["contents"][0]["action"]["uri"], "https://youtu.be/x")
-            self.assertEqual(len(self.tap("a=tut&c=collection&t=web")), 1)      # 没填 YouTube：只发视频
+            self.assertEqual([row["action"] for row in card["contents"]["body"]["contents"][2:] if "action" in row],
+                             [{"type": "uri", "label": "1 th cc", "uri": "https://youtu.be/cc"},
+                              {"type": "uri", "label": "2 th line", "uri": "https://youtu.be/ln"}])
             card, = self.say("6")                                                  # 打「6」= 点第 6 格
             self.assertEqual(card["altText"], "User manual")
         self.assertEqual(self.sessions, {})
@@ -1362,8 +1360,8 @@ class MenuCard(Base):
         self.roles["buyer"] = {"integration.read", "collection.write"}
         step = {"type": "text", "text": "Type the customer code or part of the name"}
         with self.catalog(self.topic("cc")), patch.object(line_collection, "ask_again", return_value=[step]):
-            video, asked = self.tap("a=tut&c=collection&t=cc")
-        self.assertEqual((video["type"], asked), ("video", step))
+            card, asked = self.tap("a=tut&c=collection")
+        self.assertEqual((card["altText"], asked), ("Record collections", step))
 
     def test_the_menu_card_during_a_collection_is_followed_by_that_step(self):
         """真机 12-01：收款答题中打「เมนู」，卡后接收款当前这一步（`line_collection.ask_again`，同一次回复）。"""

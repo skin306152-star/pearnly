@@ -1,120 +1,63 @@
 # -*- coding: utf-8 -*-
-"""LINE 菜单第 6 项「คู่มือ」：子菜单 6.0 / 6.1 / 6.2 → 在 LINE 里直接播放教程视频。
+"""LINE 菜单第 6 项「คู่มือ」：选功能 → 选视频 → 打开 YouTube（三个产品同一套，共用 `pearnly_core.line_ui.tutorials`）。
 
-客户 Korn 2026-10 提出：把教程视频放进第 6 项（6.0 首次设置、6.1 建立客户资料、6.2 开订车单）。
-条目、动作码、配置键都由产品在这里自己声明（ADR-009），控制面与共用层不保存镜像。
+用户 2026-12-01（第二版）：ERP、Cowork、DMS 统一——点「使用手册」出功能分类卡，点分类出带编号的视频，点视频一律打开 YouTube，
+不在 LINE 里播（原来的「6.0 / 6.1 / 6.2 快捷按钮 + LINE 视频消息」与站点配置 `pearnly_dms_manual_*` 已去掉）。
+教程目录在 R2（`infrastructure/line-tutorials/dms.json` 校验后上传），加 / 换视频不部署；目录里没有可看的视频时回主菜单卡。
 
-**视频地址不写死在代码里**。站点配置（`site_config.json`；整台 bench 共用就写
-`common_site_config.json`，`frappe.conf` 两者合并读）里每个条目一个键：
+分类 = DMS 菜单上已有的项（标题、图标、配色同菜单卡那一行，不另造）：进入 DMS（网页设置）/ 客户资料 / 订车。
+条目码同时是 postback 的 ``item=``；10 月旧聊天里的「6.1 / 6.2」按钮（``item=customer`` / ``booking``）点了正好进对应分类，
+「6.0」（``item=setup``）认不出 → 回分类卡。
 
-    "pearnly_dms_manual_setup":    {"video": "https://<媒体域名>/dms/…/6.0.mp4", "preview": "https://<媒体域名>/dms/…/6.0.jpg"}
-    "pearnly_dms_manual_customer": {"video": "https://<媒体域名>/dms/…/6.1.mp4", "preview": "https://<媒体域名>/dms/…/6.1.jpg"}
-    "pearnly_dms_manual_booking":  {"video": "https://<媒体域名>/dms/…/6.2.mp4", "preview": "https://<媒体域名>/dms/…/6.2.jpg"}
-
-两个值都填**完整 URL**，代码里不写死任何域名。视频托管在 Cloudflare R2 的公开媒体域名上、
-由用户本人上传（用户 2026-10 定），不放在生产服务器上。
-LINE 视频消息的要求：两个地址都必须是 https；视频 mp4（≤200MB），封面 JPEG（≤1MB）。
-没配置或配置不合格 → 那一项回「教程视频暂未上线」，不报错。
-
-**只用回覆（免费），不推播**：免费版每月只有 300 条推播额度。点按钮是同步 webhook，
-回覆令牌一定还新鲜；手上没有令牌就不发。看手册**不动会话**：订车做到一半点开视频，
-回来接着做。
+**只用回覆（免费），不推播**；看手册**不动会话**：订车做到一半点开，回来接着做。
 """
 
 from __future__ import annotations
 
-import json
-import logging
-from typing import Any, Dict, Optional
+from typing import Callable, Dict, Optional
 
+from pearnly_dms import i18n
 from pearnly_dms.line import cards
 from pearnly_dms.line import out
 
-logger = logging.getLogger(__name__)
-
-CONFIG_PREFIX = "pearnly_dms_manual_"
-# (条目码, 编号)：条目码同时是 postback 载荷和配置键后缀，不翻译。
-ITEMS = (("setup", "6.0"), ("customer", "6.1"), ("booking", "6.2"))
-_CODES = frozenset(code for code, _num in ITEMS)
-_MAX_URL = 2000  # LINE 对 originalContentUrl / previewImageUrl 的长度上限
-
-
-def config_key(code: str) -> str:
-    return CONFIG_PREFIX + code
-
-
-# 文案按收件人语言现取；写成显式常量引用，`sample-verify-dms-cards` 的防漏键守卫才扫得到。
-_TITLES = {
-    "setup": lambda: cards.TXT_MANUAL_SETUP,
-    "customer": lambda: cards.TXT_MANUAL_CUSTOMER,
-    "booking": lambda: cards.TXT_MANUAL_BOOKING,
+MANUAL = "manual"  # 菜单第 6 项（产品地图按它登记这一入口，同 ERP、Cowork 的 `MANUAL`）
+# 分类 → (菜单卡上那一行的图标、配色名、标题词条)；顺序 = 分类卡上的顺序由目录决定
+CELLS = {
+    "portal": ("menu-3", "THEME_PURPLE", "TXT_MENU_ITEM3"),
+    "customer": ("menu-1", "THEME_BLUE", "TXT_MENU_ITEM1"),
+    "booking": ("menu-2", "THEME_PINK", "TXT_MENU_ITEM2"),
 }
 
 
-def title(code: str) -> str:
-    return _TITLES[code]()
+def cells() -> Dict[str, dict]:
+    from pearnly_dms.menu import menu_cards
+
+    base = menu_cards.icon_base()
+    return {name: {"title": str(getattr(cards, title)), "icon_url": f"{base}/{icon}.png?v=1",
+                   "theme": getattr(menu_cards, theme)}
+            for name, (icon, theme, title) in CELLS.items()}
 
 
-# 快捷按钮上的短标题（LINE 快捷按钮标签最多 20 字符；英文、泰文原标题加编号会超长，另立按钮词条）
-_QUICK = {"setup": "dms.manual.quick.setup", "customer": "dms.manual.quick.customer",
-          "booking": "dms.manual.quick.booking"}
+def messages(catalog, cell: str = "") -> Optional[list]:
+    """「使用手册」（``cell`` 为空：分类卡）或某个分类（主题卡，每行点了打开 YouTube）；没有可看的视频 → ``None``。"""
+    from pearnly_core.line_ui import tutorials  # 用到时才导入：菜单层被各处导入，离线桩不一定带共用件
+    from pearnly_dms.menu import menu_cards
+
+    return tutorials.answer(
+        catalog, cells(), cell=cell, lang=i18n.line_lang(),
+        words={"manual": str(cards.TXT_MANUAL_PICK), "pick": str(cards.TXT_MENU_PICK_SUB),
+               "choose_topic": str(cards.TXT_MANUAL_PICK_SUB)},
+        head_icon_url=f"{menu_cards.icon_base()}/menu-head.png?v=1",
+        data_of=lambda name: cards._data(cards.ACT_MANUAL_VIDEO, item=name))
 
 
-def quick_label(code: str, num: str, lang: Optional[str] = None) -> str:
-    from pearnly_dms import i18n
+def open_manual(reply_token: str, menu: Callable[[], dict], cell: str = "") -> None:
+    """回「使用手册」/ 某个分类；目录里没有可看的视频（或点的是已不在目录里的旧按钮分类，如 10 月的「6.0」）→
+    点分类的回分类卡、开手册的回主菜单卡（``menu()``，按这个人的权限画）。只用回覆令牌。"""
+    from pearnly_core.line_ui import tutorials
 
-    return f"{num} {i18n.t(_QUICK[code], lang=lang or i18n.line_lang())}"
-
-
-def manual_card() -> Dict[str, Any]:
-    """子菜单：一句提示 + LINE 底部快捷按钮「6.x 短标题」（用户 2026-10-03 由卡片改为快捷按钮）。
-
-    按钮标签用按钮词条（≤ 20 字符），点按后聊天里显示的文字（displayText）是「编号 完整标题」。"""
-    items = [{"type": "action",
-              "action": {"type": "postback", "label": quick_label(code, num),
-                         "data": cards._data(cards.ACT_MANUAL_VIDEO, item=code),
-                         "displayText": f"{num} {title(code)}"}}
-             for code, num in ITEMS]
-    return {"type": "text", "text": cards.TXT_MANUAL_PICK, "quickReply": {"items": items}}
-
-
-def _https(url: str) -> bool:
-    return url.startswith("https://") and len(url) <= _MAX_URL and not any(ch.isspace() for ch in url)
-
-
-def video_message(code: str) -> Optional[Dict[str, Any]]:
-    """该条目的 LINE 视频消息；没配置 / 配置不合格就是 None。"""
-    import frappe
-
-    if code not in _CODES:
-        return None
-    raw = frappe.conf.get(config_key(code))
-    if not raw:
-        return None
-    if isinstance(raw, str):
-        try:
-            raw = json.loads(raw)
-        except ValueError:
-            raw = None
-    if not isinstance(raw, dict):
-        raw = {}
-    video = str(raw.get("video") or "").strip()
-    preview = str(raw.get("preview") or "").strip()
-    if not (_https(video) and _https(preview)):
-        # 配了却不合格：照常回"暂未上线"，但留一条日志给运维。
-        logger.warning("[dms manual] %s 配置不合格：需要 https 的 video 与 preview", config_key(code))
-        return None
-    return {"type": "video", "originalContentUrl": video, "previewImageUrl": preview}
-
-
-def open_manual(reply_token: str) -> None:
-    out.reply(reply_token, manual_card())
-
-
-def play(reply_token: str, code: str) -> None:
-    """点 6.x：回覆视频；没上线就回一句明确的话。两条路都只用回覆令牌。"""
-    message = video_message(code)
-    if message is None:
-        out.reply_text(reply_token, cards.TXT_MANUAL_NOT_READY)
-        return
-    out.reply(reply_token, message)
+    catalog = tutorials.load("dms")
+    reply = messages(catalog, cell)
+    if reply is None and cell:
+        reply = messages(catalog, "")
+    out.reply(reply_token, (reply or [menu()])[0])  # 卡片都只一条

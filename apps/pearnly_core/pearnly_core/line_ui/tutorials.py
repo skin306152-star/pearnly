@@ -1,9 +1,10 @@
-"""LINE 官方号里的「使用手册」：教程目录、两层卡片与视频（多产品共用：ERP、Cowork 的 LINE 入口；DMS 第 6 项迁过来是后续小项）。
+"""LINE 官方号里的「使用手册」：教程目录与两层卡片（多产品共用：ERP、Cowork、DMS 的 LINE 入口）。
 
-用户 2026-12-01：点「使用手册」→ 按功能分类（即使只有一类也出这一层）→ 点分类 → 带编号的视频主题 → 点一条在 LINE 里直接发这条视频，
-主题填了 YouTube 地址再附一个「在 YouTube 观看」按钮。加 / 换视频**不部署**：教程目录不进镜像，是 R2 公开媒体域名上的一份 JSON
-（:data:`CATALOG_URL`，源文件在仓库 ``content/line-tutorials/<产品>.json``，经 ``scripts/publish-line-tutorials.sh`` 校验后上传）；
-服务端在有人点「使用手册」时才读（不定时拉取），缓存 :data:`CACHE_SECONDS`，另存上一次读到的好版本 :data:`GOOD_SECONDS`。
+用户 2026-12-01（第二版，三个产品统一）：点「使用手册」→ 选功能（分类，即使只有一类也出这一层）→ 选该功能下带编号的视频
+→ 点视频**一律打开 YouTube**（行动作是 uri，直接开链接），不在 LINE 里播。加 / 换视频**不部署**：教程目录不进镜像，
+是 R2 公开媒体域名上的一份 JSON（:data:`CATALOG_URL`，源文件在仓库 ``infrastructure/line-tutorials/<产品>.json``，经
+``scripts/publish-line-tutorials.py`` 校验后上传）；服务端在有人点「使用手册」时才读（不定时拉取），缓存 :data:`CACHE_SECONDS`，
+另存上一次读到的好版本 :data:`GOOD_SECONDS`。
 
 目录形状（:func:`problems` 校验，上传脚本与服务端同一套规则）::
 
@@ -11,16 +12,14 @@
      "categories": [{"cell": "collection",
                      "topics": [{"code": "cc",
                                  "title": {"th": "…", "zh": "…", "en": "…", "ja": "…"},
-                                 "video": "https://…/x.mp4", "preview": "https://…/x.jpg",
                                  "youtube": "https://youtu.be/…"}]}]}
 
-- ``cell`` = 产品富菜单的功能格（分类行的标题、图标、颜色取那一格的声明，目录里不另写）；产品不认的格整类不显示。
-- 主题有 ``video`` + ``preview``（LINE 视频消息）或 ``youtube`` 之一才可播；都没有 → 不显示；分类下没有可播主题 → 分类不显示；
-  一个都没有 → :func:`answer` 回 ``None``，产品回主菜单卡（富菜单格子图只能随发布更新，入口照常在第 6 格，主会话 12-01）。
-- 编号 = 主题在可播列表里的顺序（1 起）。
+- ``cell`` = 产品菜单上的一项（分类行的标题、图标、颜色取那一项，目录里不另写）；产品不认的格整类不显示。
+- 主题有 ``youtube`` 地址才显示；分类下没有可看的主题 → 分类不显示；一个都没有 → :func:`answer` 回 ``None``，产品回主菜单卡。
+- 编号 = 主题在可看列表里的顺序（1 起）。
 
 只用回复（免费），不推播；看手册不动会话（答题中点开，题由产品按原规则重出）。
-本模块只依赖 Frappe（读缓存、取 ``frappe.local.lang``）与 requests（读目录），不导入任何产品。
+本模块只依赖 Frappe（读缓存）与 requests（读目录），不导入任何产品。
 """
 from __future__ import annotations
 
@@ -42,7 +41,7 @@ LANGS = ("th", "zh", "en", "ja")
 ACTION = "tut"
 OPEN = "a=" + ACTION  # 富菜单第 6 格 / 菜单卡第 6 行 / 打「6」：出分类卡
 TITLE_MAX = 60
-URL_MAX = 2000  # LINE originalContentUrl / previewImageUrl / uri 的长度上限
+URL_MAX = 1000  # LINE uri 动作的长度上限
 CODE = re.compile(r"^[a-z0-9][a-z0-9-]{0,19}$")
 YOUTUBE_HOSTS = frozenset({"youtu.be", "www.youtube.com", "youtube.com", "m.youtube.com"})
 _KEY = "pearnly:line-tutorials:{product}"
@@ -92,19 +91,19 @@ def problems(catalog, cells=None) -> List[str]:
                 text = (title or {}).get(lang) if isinstance(title, dict) else None
                 if not isinstance(text, str) or not text.strip() or len(text) > TITLE_MAX:
                     out.append(f"{at}: title.{lang} must be 1-{TITLE_MAX} characters")
-            for field in ("video", "preview", "youtube"):
-                value = topic.get(field, "")
-                if value and not _https(value):
-                    out.append(f"{at}: {field} must be an https address of at most {URL_MAX} characters")
-            if bool(topic.get("video")) != bool(topic.get("preview")):
-                out.append(f"{at}: video and preview go together (LINE needs a preview image)")
-            if topic.get("youtube") and _https(topic["youtube"]) and urlparse(topic["youtube"]).hostname not in YOUTUBE_HOSTS:
+            extra = set(topic) - {"code", "title", "youtube"}
+            if extra:
+                out.append(f"{at}: unknown field(s) {', '.join(sorted(extra))} (a topic is code, title and youtube)")
+            youtube = topic.get("youtube", "")
+            if youtube and not _https(youtube):
+                out.append(f"{at}: youtube must be an https address of at most {URL_MAX} characters")
+            elif youtube and urlparse(youtube).hostname not in YOUTUBE_HOSTS:
                 out.append(f"{at}: youtube must be a youtube.com or youtu.be address")
     return out
 
 
 def _playable(topic) -> bool:
-    return bool((topic.get("video") and topic.get("preview")) or topic.get("youtube"))
+    return bool(topic.get("youtube"))
 
 
 def shelves(catalog, cells) -> List[tuple]:
@@ -178,30 +177,33 @@ def load(product, fetch: Callable[[str], Optional[dict]] = None) -> Optional[dic
     return catalog
 
 
-# ── 卡片与视频 ────────────────────────────────────────────────────────────────
+# ── 卡片 ──────────────────────────────────────────────────────────────────────
 def is_action(data) -> bool:
+    """ERP、Cowork 的「使用手册」按钮（``a=tut`` / ``a=tut&c=<格>``）；DMS 用它自己的动作码，见 ``pearnly_dms.menu.manual``。"""
     return data == OPEN or (data or "").startswith(OPEN + "&")
 
 
-def _data(cell="", code="") -> str:
-    return OPEN + (f"&c={cell}" if cell else "") + (f"&t={code}" if code else "")
+def chosen_cell(data) -> str:
+    """``a=tut&c=<格>`` 里点的分类（没有 = 打开「使用手册」）。"""
+    query = (data or "").split("&", 1)[1] if "&" in (data or "") else ""
+    return (parse_qs(query).get("c") or [""])[0]
 
 
-def answer(data, catalog, cells: Dict[str, Dict[str, Any]], *, lang, words: Dict[str, str],
-           head_icon_url="") -> Optional[List[dict]]:
-    """点「使用手册」/ 某个分类 / 某条主题的回复消息；目录里没有可播内容（或点的那一项已不可播）→ ``None``（产品回主菜单卡）。
+def answer(catalog, cells: Dict[str, Dict[str, Any]], *, cell="", lang, words: Dict[str, str], head_icon_url="",
+           data_of: Callable[[str], str] = None) -> Optional[List[dict]]:
+    """点「使用手册」（``cell`` 为空：分类卡）或某个分类（主题卡）的回复消息；目录里没有可看的内容、点的分类已不可看 → ``None``
+    （产品回主菜单卡）。主题卡每一行点了直接打开 YouTube。
 
-    ``cells``：格名 → ``{"title", "icon_url", "theme"}``（产品富菜单那一格的标题、图标、配色）。
-    ``words``：本模块用到的文字，由产品按收件人语言取好（``manual`` / ``pick`` / ``choose_topic`` / ``youtube``），
-    词条在 ``pearnly_core`` 术语表。"""
-    params = {key: values[0] for key, values in parse_qs((data or "").split("&", 1)[1] if "&" in (data or "") else "").items()}
+    ``cells``：格名 → ``{"title", "icon_url", "theme"}``（产品菜单那一项的标题、图标、配色）。
+    ``words``：产品按收件人语言取好的字（``manual`` 卡片标题 / ``pick`` 分类卡副标题 / ``choose_topic`` 主题卡副标题）。
+    ``data_of``：点分类的 postback 数据（DMS 用自己的动作码）；默认 ``a=tut&c=<格>``。"""
     available = shelves(catalog, cells)
     if not available:
         return None
-    cell, code = params.get("c") or "", params.get("t") or ""
     if not cell:
+        data_of = data_of or (lambda name: f"{OPEN}&c={name}")
         items = [menu_card.item(icon_url=cells[name]["icon_url"], theme=cells[name]["theme"], title=cells[name]["title"],
-                                action={"type": "postback", "data": _data(name), "displayText": cells[name]["title"],
+                                action={"type": "postback", "data": data_of(name), "displayText": cells[name]["title"],
                                         "label": cells[name]["title"][:20]})
                  for name, _topics in available]
         return [menu_card.card(alt_text=words["manual"], title=words["manual"], subtitle=words["pick"], items=items,
@@ -209,40 +211,13 @@ def answer(data, catalog, cells: Dict[str, Dict[str, Any]], *, lang, words: Dict
     topics = dict(available).get(cell)
     if not topics:
         return None
-    if not code:
-        style = cells[cell]
-        items = []
-        for number, topic in enumerate(topics, 1):
-            title = topic_title(topic, lang)
-            if topic.get("video"):
-                action = {"type": "postback", "data": _data(cell, topic["code"]), "displayText": f"{number} {title}"[:300],
-                          "label": f"{number} {title}"[:20]}
-            else:  # 只有 YouTube：这一行点了直接打开 YouTube
-                action = {"type": "uri", "label": f"{number} {title}"[:20], "uri": topic["youtube"]}
-            items.append(menu_card.item(icon_url=style["icon_url"], theme=style["theme"], title=title, action=action,
-                                        num=str(number)))
-        return [menu_card.card(alt_text=style["title"], title=style["title"], subtitle=words["choose_topic"], items=items,
-                               head_icon_url=head_icon_url)]
-    topic = next((topic for topic in topics if topic["code"] == code and topic.get("video")), None)
-    if topic is None:
-        return None
-    title = topic_title(topic, lang)
-    out = [{"type": "video", "originalContentUrl": topic["video"], "previewImageUrl": topic["preview"]}]
-    if topic.get("youtube"):
-        out.append(youtube_card(title, topic["youtube"], words["youtube"], cells[cell]["theme"]["accent"]))
-    return out
+    style = cells[cell]
+    items = [menu_card.item(icon_url=style["icon_url"], theme=style["theme"], title=topic_title(topic, lang), num=str(number),
+                            action={"type": "uri", "label": f"{number} {topic_title(topic, lang)}"[:20], "uri": topic["youtube"]})
+             for number, topic in enumerate(topics, 1)]
+    return [menu_card.card(alt_text=style["title"], title=style["title"], subtitle=words["choose_topic"], items=items,
+                           head_icon_url=head_icon_url)]
 
 
-def youtube_card(title, url, label, accent) -> dict:
-    """视频后那张小卡：主题标题 + 一个打开 YouTube 的按钮。"""
-    return {"type": "flex", "altText": str(title)[:menu_card.ALT_TEXT_MAX],
-            "contents": {"type": "bubble", "size": "kilo",
-                         "body": {"type": "box", "layout": "vertical", "paddingAll": "14px",
-                                  "contents": [{"type": "text", "text": str(title), "size": "sm", "weight": "bold", "wrap": True}]},
-                         "footer": {"type": "box", "layout": "vertical", "paddingAll": "10px",
-                                    "contents": [{"type": "button", "style": "primary", "height": "sm", "color": accent,
-                                                  "action": {"type": "uri", "label": str(label)[:20], "uri": url}}]}}}
-
-
-__all__ = ["ACTION", "CATALOG_URL", "LANGS", "OPEN", "answer", "is_action", "load", "problems", "shelves", "topic_title",
-           "youtube_card"]
+__all__ = ["ACTION", "CATALOG_URL", "LANGS", "OPEN", "answer", "chosen_cell", "is_action", "load", "problems", "shelves",
+           "topic_title"]

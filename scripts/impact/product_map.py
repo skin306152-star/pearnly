@@ -190,7 +190,8 @@ LINE_FILES = {
             "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/intake.py"],
     "Cowork": ["apps/pearnly_cowork/pearnly_cowork/line/*.py"],
     # DMS 整体是第二期（SCAN_PRODUCTS）；先扫 11-26 新加的「报表查询 → 库存停放报表」（主会话：LINE 入口要有地图行，真机记录必备）
-    "DMS": ["apps/pearnly_dms/pearnly_dms/query/stock_flow.py"],
+    "DMS": ["apps/pearnly_dms/pearnly_dms/query/stock_flow.py",
+            "apps/pearnly_dms/pearnly_dms/menu/manual.py"],  # 第 6 项「使用手册」（12-01 三个产品统一）
 }
 MESSAGE_TYPES = ("text", "image", "file", "video", "audio", "sticker", "location")
 
@@ -226,8 +227,9 @@ def discover_line(repo: Repo) -> list[Found]:
             if functions is not None and path.endswith("menu.py"):
                 for name in ast.literal_eval(functions):
                     add(f"line:{code}:menu:{name}", "line-menu", product, path, f"LINE 富菜单「{name}」格")
-                if isinstance(consts.get("MANUAL"), str):  # 「使用手册」格人人都有、不在权限格 FUNCTIONS 里（12-01）
-                    add(f"line:{code}:menu:{consts['MANUAL']}", "line-menu", product, path, "LINE 富菜单「使用手册」格")
+            if isinstance(consts.get("MANUAL"), str) and path.endswith(("menu.py", "manual.py")):
+                # 「使用手册」格人人都有、不在权限格 FUNCTIONS 里；三个产品同一套（共用 line_ui.tutorials，12-01）
+                add(f"line:{code}:menu:{consts['MANUAL']}", "line-menu", product, path, "LINE 富菜单「使用手册」格")
             for node in ast.walk(tree):
                 if isinstance(node, ast.Constant) and isinstance(node.value, str) \
                         and node.value.startswith(tuple(k + "=" for k in POSTBACK_KEYS)):

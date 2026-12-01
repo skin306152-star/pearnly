@@ -2178,7 +2178,6 @@ Turn this scheduled task off? Documents already entered stay as they are.,この
 Turn this scheduled task on or off?,この定期タスクをオン／オフにしますか？
 Turn this scheduled task on? Files in the folder not processed yet are processed at the run time.,この定期タスクを有効にしますか？フォルダー内の未処理のファイルを実行時刻に処理します。
 Turn this scheduled task on? Only files added to the folder from now on are processed.,この定期タスクを有効にしますか？今後フォルダーに追加されたファイルだけを処理します。
-Tutorial videos,チュートリアル動画
 Type,種別
 Type a few letters of the company or account set name to find it,会社名または会計データ名の一部を入力して検索してください
 Type a word from the inventory account group name to find it,在庫勘定グループ名の一部を入力して検索
@@ -2264,6 +2263,7 @@ Value,値
 Value Label,値の名称
 Value of goods or services,商品・サービスの価額
 Version,バージョン
+Video guides,動画ガイド
 View differences,差異を見る
 View photo,写真を表示
 View result,結果を見る

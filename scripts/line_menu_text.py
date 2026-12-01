@@ -29,6 +29,14 @@ def declared(module: Path):
     return tuple(values["FUNCTIONS"]) + ((values["MANUAL"],) if "MANUAL" in values else ()), dict(values["TEXT"])
 
 
+def literal(module: Path, name: str):
+    """A top-level literal of a module (read without importing it)."""
+    for node in ast.parse(module.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in node.targets):
+            return ast.literal_eval(node.value)
+    raise KeyError(f"{module} declares no {name}")
+
+
 def colors(module: Path) -> dict:
     """`COLORS` literal of a rich-menu module: cell -> (accent, card border), shared by the tiles and the chat menu card."""
     for node in ast.parse(module.read_text(encoding="utf-8")).body:

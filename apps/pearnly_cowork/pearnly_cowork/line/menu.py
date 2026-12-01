@@ -37,14 +37,15 @@ FUNCTIONS = ("intake", "stocktake", "work")
 TEXT = {"intake": ("Purchase & sales entry", "Upload · Review · Record in ERP"),  # 用户 12-01：同 ERP「采购录入 / 销售录入」，录入不用送入
         "stocktake": ("Stock count", "Scan barcodes · Record quantities"),
         "work": ("Task Management", "Assign · Track · Discuss"),
-        "manual": ("User manual", "Tutorial videos")}
+        "manual": ("User manual", "Video guides")}
 # 每格的主色与描边：格子图与菜单卡同一份；格子画法与 ERP 同一套（`scripts/line_menu_tiles.py`，用户 12-01），盘点与 ERP 同色
 COLORS = {"intake": ("#2F6FCB", "#D3E2F6"), "stocktake": ("#D9731F", "#F6DEC8"), "work": ("#7656D6", "#E1DAF6"),
           "manual": ("#0F7C8C", "#CDEAEE")}
 # 「使用手册」（用户 12-01，同 ERP、DMS 最后一格）：右下第 6 格，已绑定、开了 LINE 的人人都有，不进权限组合（`VARIANTS` 不变）；
-# 点下去是共用的教程目录（`pearnly_core.line_ui.tutorials`，加 / 换视频不部署）。改成 False：第 6 格回到锁、卡片不画第 6 行。
+# 点下去是共用的教程目录（`pearnly_core.line_ui.tutorials`，加 / 换视频不部署）。Cowork 还没有教程视频，第 6 格先锁着（主会话 12-01）：
+# 有了视频改成 True 随那一批部署一次（格子图已画好），之后加视频都不用部署。
 MANUAL = "manual"
-MANUAL_SHOWN = True
+MANUAL_SHOWN = False
 MANUAL_INDEX = 5
 VARIANTS = tuple("+".join(combo) for size in range(1, len(FUNCTIONS) + 1)
                  for combo in itertools.combinations(FUNCTIONS, size))

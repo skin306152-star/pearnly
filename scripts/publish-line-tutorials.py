@@ -22,13 +22,16 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import line_menu_text  # noqa: E402
 from pearnly_core.line_ui import tutorials  # noqa: E402
 
-PRODUCTS = {"erp": ("pearnly_erp_portal", "integrations/line_menu.py"), "cowork": ("pearnly_cowork", "line/menu.py")}
+PRODUCTS = {"erp": ("pearnly_erp_portal", "integrations/line_menu.py"), "cowork": ("pearnly_cowork", "line/menu.py"),
+            "dms": ("pearnly_dms", "menu/manual.py")}
 BUCKET = "pearnly-media"
 
 
 def cells(product) -> set:
     app, menu = PRODUCTS[product]
     module = ROOT / "apps" / app / app / menu
+    if product == "dms":  # DMS 的分类是 `menu/manual.CELLS`（DMS 菜单卡上的项）
+        return set(line_menu_text.literal(module, "CELLS"))
     names, _text = line_menu_text.declared(module)
     manual = [name for name in names if name == "manual"]
     return set(names) - set(manual)
@@ -51,8 +54,7 @@ def main(argv=None) -> int:
     for cell, topics in shown:
         print(f"  {cell}")
         for number, topic in enumerate(topics, 1):
-            kinds = "+".join(kind for kind in ("video", "youtube") if topic.get(kind))
-            print(f"    {number} [{kinds}] " + " | ".join(topic["title"][lang] for lang in tutorials.LANGS))
+            print(f"    {number} {topic['youtube']}  " + " | ".join(topic["title"][lang] for lang in tutorials.LANGS))
     if not args.upload:
         return 0
     command = shlex.split(os.environ.get("WRANGLER", "npx -y wrangler@4")) + [

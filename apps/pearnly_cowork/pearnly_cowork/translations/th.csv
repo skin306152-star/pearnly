@@ -2178,7 +2178,6 @@ Turn this scheduled task off? Documents already entered stay as they are.,ต้
 Turn this scheduled task on or off?,เปิดหรือปิดงานตามกำหนดเวลานี้หรือไม่
 Turn this scheduled task on? Files in the folder not processed yet are processed at the run time.,ต้องการเปิดใช้งานตามกำหนดเวลานี้ใช่หรือไม่ ไฟล์ในโฟลเดอร์ที่ยังไม่ได้ประมวลผลจะถูกประมวลผลเมื่อถึงเวลา
 Turn this scheduled task on? Only files added to the folder from now on are processed.,ต้องการเปิดใช้งานตามกำหนดเวลานี้ใช่หรือไม่ ระบบจะประมวลผลเฉพาะไฟล์ที่วางในโฟลเดอร์หลังจากนี้
-Tutorial videos,คลิปสอนการใช้งาน
 Type,ประเภท
 Type a few letters of the company or account set name to find it,พิมพ์ชื่อบริษัทหรือชื่อชุดบัญชีบางส่วนเพื่อค้นหา
 Type a word from the inventory account group name to find it,พิมพ์คำในชื่อกลุ่มบัญชีสินค้าคงเหลือเพื่อค้นหา
@@ -2264,6 +2263,7 @@ Value,ค่า
 Value Label,ชื่อค่า
 Value of goods or services,มูลค่าสินค้าหรือบริการ
 Version,เวอร์ชัน
+Video guides,วิดีโอสอนการใช้งาน
 View differences,ดูผลต่าง
 View photo,ดูรูปภาพ
 View result,ดูผลลัพธ์

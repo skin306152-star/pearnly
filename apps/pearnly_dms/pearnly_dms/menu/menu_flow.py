@@ -12,7 +12,7 @@ async → 同步。
 
 `mode` 存在会话 payload，落档后的分叉在 `after_customer_saved` 里读它。
 
-第 6 项「คู่มือ」（教程视频）在 `menu/manual.py`：只回覆、不动会话。
+第 6 项「คู่มือ」（选功能 → 选视频 → 打开 YouTube）在 `menu/manual.py`：只回覆、不动会话。
 
 ⚠️ 三类动作（菜单 / 继续订车 / 重拍）**都不消费 nonce**：菜单是无状态入口；
 继续订车用客户号对齐防串档；重拍照"编辑"范式**只校验不消费** nonce ——
@@ -121,7 +121,7 @@ def handle_choice(
         return False
     action = _MENU_CHOICES[stripped]
     if action == cards.ACT_MENU_MANUAL:
-        manual.open_manual(reply_token)  # 看手册不动会话
+        manual.open_manual(reply_token, lambda: menu_cards.menu_card(can_query=can_query(binding)))  # 看手册不动会话
         return True
     if action == cards.ACT_MENU_QUERY:
         if not QUERY_FLOW_LANDED:
@@ -147,10 +147,12 @@ def handle_postback(
         _choose(binding, line_user_id, reply_token, sess, action)
     elif action == cards.ACT_MENU_MANUAL:
         # 第 6 项「คู่มือ」：所有已绑定的人都能看，不看购买功能、不看花名册那一栏；
-        # 不动会话（进行中的建档 / 订车照旧）。
-        manual.open_manual(reply_token)
+        # 不动会话（进行中的建档 / 订车照旧）。选功能 → 选视频 → 打开 YouTube（12-01 三个产品统一）。
+        manual.open_manual(reply_token, lambda: menu_cards.menu_card(can_query=can_query(binding)))
     elif action == cards.ACT_MANUAL_VIDEO:
-        manual.play(reply_token, str(pb.get("item") or ""))
+        # 「使用手册」里点的功能分类（``item=`` 分类码；10 月旧聊天里的 6.x 按钮也走这里）
+        manual.open_manual(reply_token, lambda: menu_cards.menu_card(can_query=can_query(binding)),
+                           str(pb.get("item") or ""))
     elif action == cards.ACT_CONTINUE_BOOKING:
         _continue_booking(binding, line_user_id, reply_token, pb, sess)
     else:  # ACT_RETAKE

@@ -1,4 +1,5 @@
-"""Zero-I/O checks for DMS LINE menu item 6 「คู่มือ」 (tutorial videos, customer Korn 2026-10).
+"""Zero-I/O checks for DMS LINE menu item 6 「คู่มือ」 (tutorial videos, customer Korn 2026-10; since 12-01 the
+three products share one flow: feature categories -> numbered videos -> open YouTube, `pearnly_core.line_ui.tutorials`).
 
 Loads the real menu, card, output and rich-menu modules over small stand-ins for Frappe,
 the LINE transport and the session store. Nothing sends LINE messages or touches a Site.
@@ -19,8 +20,13 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "apps/pearnly_dms/pearnly_dms"
 sys.path.insert(0, str(ROOT / "apps/pearnly_dms"))
 
-VIDEO = "https://media.example.test/dms/manual/6.1.mp4"
-COVER = "https://media.example.test/dms/manual/6.1.jpg"
+YOUTUBE = "https://youtu.be/Exx-jFaG9KY"
+
+
+def catalog(*categories):
+    return {"version": 1, "categories": [
+        {"cell": cell, "topics": [{"code": code, "title": {lang: f"{lang} {code}" for lang in ("th", "zh", "en", "ja")},
+                                   "youtube": url} for code, url in topics]} for cell, topics in categories]}
 
 
 def data(postback_data):
@@ -42,7 +48,7 @@ class Isolated(unittest.TestCase):
                                 local=types.SimpleNamespace(site="lab.localhost", lang="th"))
         self.frappe.utils = self.stub("frappe.utils", get_url=lambda: "https://tenant.example.test")
         self.stub("requests")
-        self.stub("pearnly_core", __path__=[])
+        self.stub("pearnly_core", __path__=[str(ROOT / "apps/pearnly_core/pearnly_core")])  # 共用件（line_ui）用真的
         self.replies, self.pushes = [], []
         self.stub("pearnly_core.line",
                   reply=lambda token, msgs: self.replies.append((token, msgs)) or True,
@@ -98,65 +104,51 @@ class ManualTests(Isolated):
         super().setUp()
         self.manual = importlib.import_module("pearnly_dms.menu.manual")
 
-    def test_submenu_is_text_with_three_quick_replies(self):
-        message = self.manual.manual_card()
-        # 用户 2026-10-03：卡片改成 LINE 底部快捷按钮；按钮「编号 短标题」，正文一句提示，点按后显示完整标题
-        self.assertEqual((message["type"], message["text"]), ("text", "dms.card.TXT_MANUAL_PICK"))
-        actions = [item["action"] for item in message["quickReply"]["items"]]
-        self.assertEqual([item["type"] for item in message["quickReply"]["items"]], ["action"] * 3)
-        self.assertEqual([action["label"] for action in actions],
-                         ["6.0 dms.manual.quick.setup", "6.1 dms.manual.quick.customer", "6.2 dms.manual.quick.booking"])
-        self.assertEqual([action["displayText"] for action in actions],
-                         ["6.0 dms.card.TXT_MANUAL_SETUP", "6.1 dms.card.TXT_MANUAL_CUSTOMER",
-                          "6.2 dms.card.TXT_MANUAL_BOOKING"])
-        self.assertEqual([data(action["data"]) for action in actions],
-                         [{"action": "manual_video", "item": code} for code in ("setup", "customer", "booking")])
-        self.assertTrue(all(action["type"] == "postback" for action in actions))
+    def menu(self):
+        return {"type": "flex", "altText": "main menu"}
 
-    def test_every_quick_reply_label_fits_line_in_four_languages(self):
-        # LINE 快捷按钮标签最多 20 字符，超了整条消息被拒、用户什么都收不到
-        rows = {row[-1]: row[:4] for row in csv.reader((APP / "i18n/messages.tsv").open(encoding="utf-8"), delimiter="\t")
-                if row and row[-1].startswith("dms.manual.quick.")}
-        self.assertEqual(sorted(rows), ["dms.manual.quick.booking", "dms.manual.quick.customer", "dms.manual.quick.setup"])
-        for (code, num) in self.manual.ITEMS:
-            for lang, text in zip(("en", "zh", "th", "ja"), rows["dms.manual.quick." + code]):
-                with self.subTest(code=code, lang=lang):
-                    self.assertTrue(text.strip())
-                    self.assertLessEqual(len(f"{num} {text}"), 20)
+    def opened(self, cat, cell=""):
+        tutorials = importlib.import_module("pearnly_core.line_ui.tutorials")
+        with patch.object(tutorials, "load", return_value=cat) as load:
+            self.manual.open_manual("tok", self.menu, cell)
+        load.assert_called_once_with("dms")
+        (token, (message,)), = self.replies[-1:]
+        return message
 
-    def test_configured_video_is_a_reply_with_the_right_fields(self):
-        self.conf["pearnly_dms_manual_customer"] = {"video": VIDEO, "preview": COVER}
-        self.manual.play("tok", "customer")
-        self.assertEqual(self.replies, [("tok", [{"type": "video", "originalContentUrl": VIDEO,
-                                                  "previewImageUrl": COVER}])])
+    @staticmethod
+    def rows(message):
+        return [row for row in message["contents"]["body"]["contents"][2:] if "action" in row]
+
+    def test_the_manual_lists_feature_categories_from_the_dms_menu(self):
+        """12-01：「使用手册」→ 功能分类卡；分类就是 DMS 菜单上的项（标题、图标同菜单卡那一行），只列有视频的。"""
+        message = self.opened(catalog(("portal", [("setup", "https://youtu.be/w6LfhValnQ8")]),
+                                      ("customer", [("customer", YOUTUBE)]), ("booking", [("booking", "")])))
+        self.assertEqual(message["altText"], "dms.card.TXT_MANUAL_PICK")
+        rows = self.rows(message)
+        self.assertEqual([data(row["action"]["data"]) for row in rows],
+                         [{"action": "manual_video", "item": "portal"}, {"action": "manual_video", "item": "customer"}])
+        self.assertEqual([row["contents"][1]["contents"][0]["text"] for row in rows],
+                         ["dms.card.TXT_MENU_ITEM3", "dms.card.TXT_MENU_ITEM1"])
+        self.assertTrue(rows[1]["contents"][0]["contents"][0]["url"].endswith("/menu-1.png?v=1"))
         self.assertEqual(self.pushes, [])
 
-    def test_config_written_as_json_text_also_works(self):
-        self.conf["pearnly_dms_manual_setup"] = '{"video": "%s", "preview": "%s"}' % (VIDEO, COVER)
-        self.assertEqual(self.manual.video_message("setup")["originalContentUrl"], VIDEO)
+    def test_a_category_lists_numbered_videos_that_open_youtube(self):
+        message = self.opened(catalog(("customer", [("customer", YOUTUBE), ("more", "https://youtu.be/x")])), "customer")
+        rows = self.rows(message)
+        self.assertEqual([row["contents"][1]["text"] for row in rows], ["1", "2"])
+        self.assertEqual(rows[0]["action"], {"type": "uri", "label": "1 th customer", "uri": YOUTUBE})
 
-    def test_missing_or_bad_config_says_not_online_yet(self):
-        cases = {
-            "booking": None,
-            "setup": {"video": VIDEO},
-            "customer": {"video": VIDEO.replace("https", "http"), "preview": COVER},
-        }
-        for code, value in cases.items():
-            self.conf.clear()
-            if value is not None:
-                self.conf["pearnly_dms_manual_" + code] = value
-            self.replies.clear()
-            self.manual.play("tok", code)
-            self.assertEqual(self.replies, [("tok", [{"type": "text", "text": "dms.card.TXT_MANUAL_NOT_READY"}])],
-                             code)
-        self.manual.play("tok", "unknown")
-        self.assertEqual(self.replies[-1][1][0]["text"], "dms.card.TXT_MANUAL_NOT_READY")
-        self.assertEqual(self.pushes, [])
+    def test_nothing_to_watch_replies_the_main_menu_and_old_buttons_land_on_the_categories(self):
+        self.assertEqual(self.opened({"version": 0, "categories": []}), self.menu())
+        self.assertEqual(self.opened(None), self.menu())
+        # 10 月旧聊天里的「6.0」按钮（item=setup）不是分类：回分类卡
+        message = self.opened(catalog(("customer", [("customer", YOUTUBE)])), "setup")
+        self.assertEqual(message["altText"], "dms.card.TXT_MANUAL_PICK")
 
     def test_no_reply_token_sends_nothing(self):
-        self.conf["pearnly_dms_manual_setup"] = {"video": VIDEO, "preview": COVER}
-        self.manual.play("", "setup")
-        self.manual.open_manual("")
+        tutorials = importlib.import_module("pearnly_core.line_ui.tutorials")
+        with patch.object(tutorials, "load", return_value=catalog(("customer", [("customer", YOUTUBE)]))):
+            self.manual.open_manual("", self.menu)
         self.assertEqual((self.replies, self.pushes), ([], []))
 
 
@@ -187,25 +179,35 @@ class MenuFlowTests(Isolated):
         self.stub("pearnly_dms.query.query_access", can_query=lambda binding: False)
         self.menu = importlib.import_module("pearnly_dms.menu.menu_flow")
 
-    def test_postbacks_open_the_submenu_and_play_without_touching_the_session(self):
+    def tutorials(self, cat):
+        tutorials = importlib.import_module("pearnly_core.line_ui.tutorials")
+        return patch.object(tutorials, "load", return_value=cat)
+
+    def test_postbacks_open_the_categories_and_a_category_without_touching_the_session(self):
         sess = {"state": "booking_qa", "payload": {"qa": {"step": "place"}}}
         self.store.session = sess
         self.assertIn(self.cards.ACT_MENU_MANUAL, self.menu.MENU_ACTIONS)
         self.assertIn(self.cards.ACT_MANUAL_VIDEO, self.menu.MENU_ACTIONS)
-        self.menu.handle_postback({"user_id": "u"}, "U1", "tok", self.cards.ACT_MENU_MANUAL, {}, sess)
-        self.assertEqual(self.replies[-1][1][0]["text"].split("\n")[0], "dms.card.TXT_MANUAL_PICK")
-        self.conf["pearnly_dms_manual_booking"] = {"video": VIDEO, "preview": COVER}
-        self.menu.handle_postback({"user_id": "u"}, "U1", "tok2", self.cards.ACT_MANUAL_VIDEO,
-                                  {"item": "booking"}, sess)
-        self.assertEqual(self.replies[-1], ("tok2", [{"type": "video", "originalContentUrl": VIDEO,
-                                                      "previewImageUrl": COVER}]))
+        with self.tutorials(catalog(("booking", [("booking", "https://youtu.be/YKyLuja5Ldg")]))):
+            self.menu.handle_postback({"user_id": "u"}, "U1", "tok", self.cards.ACT_MENU_MANUAL, {}, sess)
+            self.assertEqual(self.replies[-1][1][0]["altText"], "dms.card.TXT_MANUAL_PICK")
+            self.menu.handle_postback({"user_id": "u"}, "U1", "tok2", self.cards.ACT_MANUAL_VIDEO,
+                                      {"item": "booking"}, sess)
+        row = self.replies[-1][1][0]["contents"]["body"]["contents"][2]
+        self.assertEqual(row["action"]["uri"], "https://youtu.be/YKyLuja5Ldg")
         self.assertEqual(self.store.writes, [], "watching the manual keeps the booking in progress")
         self.assertEqual(self.pushes, [])
 
+    def test_an_empty_catalog_replies_the_main_menu_card(self):
+        with self.tutorials({"version": 0, "categories": []}):
+            self.menu.handle_postback({"user_id": "u"}, "U1", "tok", self.cards.ACT_MENU_MANUAL, {}, None)
+        self.assertEqual(self.replies[-1][1][0]["altText"], "dms.card.TXT_MENU_TITLE")
+
     def test_typing_six_in_the_menu_opens_the_manual(self):
         self.store.session = {"state": "menu", "payload": {}}
-        self.assertTrue(self.menu.handle_choice({"user_id": "u"}, "U1", "tok", self.store.session, "6"))
-        self.assertEqual(self.replies[-1][1][0]["text"].split("\n")[0], "dms.card.TXT_MANUAL_PICK")
+        with self.tutorials(catalog(("customer", [("customer", YOUTUBE)]))):
+            self.assertTrue(self.menu.handle_choice({"user_id": "u"}, "U1", "tok", self.store.session, "6"))
+        self.assertEqual(self.replies[-1][1][0]["altText"], "dms.card.TXT_MANUAL_PICK")
         self.assertFalse(self.menu.handle_choice({"user_id": "u"}, "U1", "tok", self.store.session, "66"))
 
 
@@ -255,9 +257,7 @@ class RichMenuTests(Isolated):
 
 
 class GlossaryTests(unittest.TestCase):
-    KEYS = ("TXT_MENU_ITEM6", "TXT_MENU_D6", "TXT_MANUAL_PICK", "TXT_MANUAL_PICK_SUB", "TXT_MANUAL_SETUP",
-            "TXT_MANUAL_CUSTOMER", "TXT_MANUAL_BOOKING", "TXT_MANUAL_NOT_READY",
-            "rich.manual.title", "rich.manual.sub")
+    KEYS = ("TXT_MENU_ITEM6", "TXT_MENU_D6", "TXT_MANUAL_PICK", "TXT_MANUAL_PICK_SUB", "rich.manual.title", "rich.manual.sub")
 
     def test_every_new_text_has_four_languages(self):
         with open(APP / "i18n/messages.tsv", encoding="utf-8") as handle:
@@ -268,8 +268,8 @@ class GlossaryTests(unittest.TestCase):
             self.assertIsNotNone(values, key)
             self.assertTrue(all(value.strip() for value in values), key)
         self.assertEqual(rows["dms.card.TXT_MENU_ITEM6"][2], "คู่มือ")
-        for code in ("setup", "customer", "booking"):
-            self.assertIn("dms.card.TXT_MANUAL_" + code.upper(), rows)
+        # 12-01 起视频在 YouTube：「暂未上线」与 6.x 快捷按钮的词条已删
+        self.assertFalse([key for key in rows if key.startswith(("dms.manual.quick.", "dms.card.TXT_MANUAL_NOT_READY"))])
 
 
 if __name__ == "__main__":

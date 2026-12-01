@@ -191,7 +191,7 @@ class ManualCell(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("publish_line_tutorials", ROOT / "scripts/publish-line-tutorials.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        for product in PRODUCTS:
+        for product in (*PRODUCTS, "dms"):  # DMS 第 6 项同一套（12-01 第二版）
             self.assertEqual(module.main([product]), 0, product)
 
 

@@ -77,14 +77,15 @@ def card(user, title=None, only=None):
 
 
 def tutorial(data):
-    """点「使用手册」/ 分类 / 主题（postback ``a=tut…``）的回复消息；目录里没有可播内容 → ``None``（调用方回主菜单卡）。
-    分类行的标题、图标、配色取对应功能格（同一份声明），所有有菜单的人看到的分类都一样（不按权限过滤，同 DMS 第 6 项）。"""
+    """点「使用手册」/ 某个分类（postback ``a=tut`` / ``a=tut&c=<格>``）的回复消息：分类卡 → 主题卡（每行点了打开 YouTube）；
+    目录里没有可看的视频 → ``None``（调用方回主菜单卡）。分类行的标题、图标、配色取对应功能格（同一份声明），
+    所有有菜单的人看到的分类都一样（不按权限过滤，同 DMS 第 6 项）。"""
     from pearnly_core.line_ui import tutorials
 
     site = frappe.utils.get_url().rstrip("/")
     cells = {name: {"title": _(line_menu.TEXT[name][0]), "icon_url": f"{site}{ICONS}{name}.png?v={ICON_VERSION}",
                     "theme": menu_card.theme(*line_menu.COLORS[name])} for name in line_menu.FUNCTIONS}
     words = {"manual": _(line_menu.TEXT[line_menu.MANUAL][0]), "pick": _("Choose an item to continue"),
-             "choose_topic": _("Choose a topic to play its video"), "youtube": _("Watch on YouTube")}
-    return tutorials.answer(data, tutorials.load("erp"), cells, lang=getattr(frappe.local, "lang", None) or "th", words=words,
-                            head_icon_url=site + menu_card.HEAD_ICON)
+             "choose_topic": _("Choose a topic to play its video")}
+    return tutorials.answer(tutorials.load("erp"), cells, cell=tutorials.chosen_cell(data),
+                            lang=getattr(frappe.local, "lang", None) or "th", words=words, head_icon_url=site + menu_card.HEAD_ICON)

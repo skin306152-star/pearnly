@@ -108,12 +108,10 @@ Could not check the customer data. Please try again.,顧客データを確認で
 Could not read data from DMS. Please try again.,DMS からデータを読み取れませんでした。もう一度お試しください。
 Could not send the photo. Please try again.,写真を送れませんでした。もう一度お試しください。
 Count,件数
-Create a booking,予約の作成
 "Create a car booking: choose the model and colour, then save",車の予約を作成：車種と色を選んで保存
 "Create a few extra DMS accounts used only by this system, with the same rights as the connection's account. When many people work at once, each request takes a free account instead of queueing on one. Do not sign in to these accounts on the DMS website.",このシステム専用の DMS アカウントを数件追加し、接続アカウントと同じ権限を付けてください。多人数が同時に操作するとき、1 つのアカウントで順番待ちせず空いているアカウントを使います。これらのアカウントで DMS の Web 画面にはログインしないでください。
 "Create a new customer from an ID card, or update an existing customer",身分証明書から新規顧客を作成、または既存顧客を更新
 Create and track bookings,予約の作成と確認
-Create customer data,顧客データの作成
 Credit/debit card,クレジット/デビットカード
 Custom 1–30,カスタム 1–30
 Customer,顧客
@@ -169,8 +167,6 @@ Finance,ローン
 Finance approved,ローン承認済み
 Finance pending,ローン審査中
 First name,名
-First setup,初回設定
-First-time setup,初回設定
 Fit the ID card inside the frame,身分証を枠に合わせてください
 Floor,階
 Freebies,景品
@@ -453,7 +449,6 @@ This step has expired. Go back to the chat and start again.,この手順は期�
 This system account is already registered,このシステムアカウントは登録済みです
 This system account no longer exists; reload the page,このシステムアカウントはもうありません。ページを再読み込みしてください
 "This tenant has more records than the current read limit allows, so this group was not read. The connection itself is fine; an administrator has to raise the limit and read again.",このテナントのデータ量が現在の読み取り上限を超えているため、このグループは読み取っていません。接続は正常です。管理者が上限を上げてから再度読み取ってください。
-This tutorial video is not available yet. Please check back later.,このチュートリアル動画はまだ公開されていません。しばらくしてからご覧ください。
 This year Top 10,今年 Top 10
 Title,敬称
 Too dark or too bright. Move to better light,暗すぎるか明るすぎます。明るさのちょうどよい場所へ
@@ -569,12 +564,8 @@ dms.card.TXT_EXPIRED,有効期限が切れました。もう一度やり直し�
 dms.card.TXT_ID_CHECKSUM,13 桁の身分証番号を読み取りましたが、チェック桁が一致しません。カードの番号を確認し、番号がはっきり写るように撮り直してください。
 dms.card.TXT_INTRO,お客様の身分証明書を撮影すると、新規顧客の登録を始めます。
 dms.card.TXT_LOOKUP_FAIL,顧客データを確認できませんでした。もう一度お試しください。
-dms.card.TXT_MANUAL_BOOKING,予約の作成
-dms.card.TXT_MANUAL_CUSTOMER,顧客データの作成
-dms.card.TXT_MANUAL_NOT_READY,このチュートリアル動画はまだ公開されていません。しばらくしてからご覧ください。
 dms.card.TXT_MANUAL_PICK,使い方マニュアル
 dms.card.TXT_MANUAL_PICK_SUB,トピックを選ぶと動画を再生します
-dms.card.TXT_MANUAL_SETUP,初回設定
 dms.card.TXT_MENU_BAR,メニュー
 dms.card.TXT_MENU_D1,身分証明書から新規顧客を作成、または既存顧客を更新
 dms.card.TXT_MENU_D2,車の予約を作成：車種と色を選んで保存
@@ -1093,9 +1084,6 @@ dms.err.ERR_KMS_MISSING,サーバーの暗号化キーが設定されていま�
 dms.err.ERR_NO_CREDS,ユーザー名とパスワードを入力してください
 dms.err.ERR_PLAYWRIGHT_MISSING,サーバーに Playwright 依存関係がありません。運用担当者にお問い合わせください
 dms.err.ERR_UNEXPECTED,サーバー内部エラーが発生しました。管理者にお問い合わせください
-dms.manual.quick.booking,予約の作成
-dms.manual.quick.customer,顧客データの作成
-dms.manual.quick.setup,初回設定
 dms.snapshot.as_of,データ取得時刻：{time}
 dms.snapshot.geo_as_of,住所データ取得時刻：{time}。手動で更新します。
 dms.snapshot.geo_stale,{time} 時点の古い住所データです。必要に応じて管理者に更新を依頼してください。

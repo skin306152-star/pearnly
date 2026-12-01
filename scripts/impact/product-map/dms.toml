@@ -13,3 +13,17 @@ parts = ["line"]
 tests = ["unit:tests/test_dms_stock_report.py::test_every_entry_opens_the_same_report_picker", "unit:tests/test_dms_stock_report.py::test_no_query_permission_means_no_report_menu_and_no_report", "unit:tests/test_dms_stock_report.py::test_scope_buttons_queue_one_background_read_with_the_reading_fallback", "unit:tests/test_dms_stock_report.py::test_images_then_one_card_with_one_download_button", "unit:tests/test_dms_stock_report.py::test_zero_rows_is_one_sentence_and_no_card", "unit:tests/test_dms_stock_report.py::test_render_hundreds_of_cars"]
 device_only = "要真 LINE 官方号的快捷回复、加载动画、图片消息、Flex 卡片与下载页（手机系统浏览器分享 / 下载 xlsx / PDF），以及真 MR.ERP 登录导出；实验栈没有 LINE 频道"
 device = "三星 SM-A146P · DMS 测试官方号 · testdms 专用测试操作员"
+
+[[row]]
+id = "dms.line.menu.manual"
+product = "DMS"
+channel = "line"
+ends = ["mobile"]
+kind = "line-menu"
+anchor = "line:dms:menu:manual"
+where = "LINE 菜单第 6 项「คู่มือ」（富菜单最后一格与菜单卡第 6 行）：12-01 起同 ERP——功能分类卡（进入 DMS / 客户资料 / 订车）→ 带编号的视频 → 点了打开 YouTube，不在 LINE 里播；教程目录在 R2，目录没有可看的视频时回主菜单卡"
+parts = ["line", "line-tutorials"]
+tests = ["unit:tests/test_dms_menu_manual.py::test_the_manual_lists_feature_categories_from_the_dms_menu", "unit:tests/test_dms_menu_manual.py::test_a_category_lists_numbered_videos_that_open_youtube", "unit:tests/test_dms_menu_manual.py::test_nothing_to_watch_replies_the_main_menu_and_old_buttons_land_on_the_categories", "unit:tests/test_dms_menu_manual.py::test_postbacks_open_the_categories_and_a_category_without_touching_the_session", "unit:tests/test_dms_menu_manual.py::test_typing_six_in_the_menu_opens_the_manual", "unit:tests/test_line_tutorials.py"]
+group = "line.menu.manual"
+device_only = "要真 LINE 官方号与 LINE App 打开 YouTube；实验栈没有 LINE 频道"
+device = "部署前先把 dms.json 传到 R2（publish-line-tutorials.py dms --upload），部署后在 testdms（DMS 测试官方号，三星 LINE）：富菜单「คู่มือ」/ 菜单卡第 6 行 / 菜单态打「6」→ 出三行分类（进入 DMS、客户资料、订车）→ 各点进去一条视频 → 点了打开 YouTube（三条：ตั้งค่าเชื่อมต่อและพนักงาน、เมนู 1 จัดทำข้อมูลลูกค้า、เมนู 2 จัดทำใบจอง）；订车逐问中途点手册，回来接着答；10 月旧聊天里的 6.1 / 6.2 按钮点了进对应分类、6.0 回分类卡"
