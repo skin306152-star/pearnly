@@ -1256,6 +1256,20 @@ class MenuCard(Base):
             self.say("4")
         self.assertEqual(answer.call_args.args[2], "a=col&s=start")
 
+    def test_numbers_typed_while_the_upload_choices_are_half_done_are_not_menu_numbers(self):
+        """审查 12-01：停在「已付 / 未付」这类按钮题时打的数字是给这一步的，不当卡片编号（不重开、不跳去盘点 / 收款）。"""
+        self.roles["buyer"] = {"integration.read", "purchase.write", "count.write", "collection.write"}
+        self.sessions["U1"] = {"state": line_flow.STATE, "payload": {"direction": "purchase", "entry": "upload", "company": "CO-1",
+                                                                     "party": "@doc"}}
+        from pearnly_erp_portal.integrations import line_collection
+
+        with patch.object(line_flow, "start") as start, patch.object(line_collection, "answer") as answer:
+            for number in ("1", "3", "4"):
+                self.say(number)
+        start.assert_not_called()
+        answer.assert_not_called()
+        self.assertEqual(self.sessions["U1"]["payload"]["party"], "@doc")
+
     def test_a_number_without_that_item_is_answered_like_unrecognised_words(self):
         self.roles["buyer"] = {"integration.read", "sales.write"}
         with patch.object(line_flow, "start") as start:

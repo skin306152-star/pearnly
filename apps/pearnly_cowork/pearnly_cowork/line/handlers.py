@@ -198,7 +198,9 @@ def _handle(event: dict, user_id: str) -> bool:
     if not text:
         _reply(reply_token, _("Tap the menu to start"))  # 贴图、位置等：照旧一句（同 ERP 不对这些回卡）
         return True
-    picked = chat_menu.chosen(bound, text)
+    choosing = flow.choices(user_id)
+    choosing = any(key not in flow.ASKING_KEYS for key in choosing) and not flow.ready(choosing)
+    picked = None if choosing else chat_menu.chosen(bound, text)  # 上传前的选择没做完：打的数字是给那一步的，不当卡片编号
     if picked:
         # 打卡片上的编号（= 富菜单格子位置，用户 12-01）：同点那一格。开网页的项回只有这一行的卡，点了即开
         name, action = picked

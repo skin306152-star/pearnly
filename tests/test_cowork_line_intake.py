@@ -252,6 +252,8 @@ class LineHandlerTest(unittest.TestCase):
             mock.patch.object(handlers, "_reply", side_effect=lambda token, text: self.replies.append(text)),
             # 菜单卡（12-01）整条消息经 line.reply：记成消息本身
             mock.patch.object(handlers.line, "reply", side_effect=lambda token, messages: self.replies.extend(messages)),
+            # 上传前的选择（打数字是否当卡片编号看它，12-01）：默认没有进行中的
+            mock.patch.object(handlers.flow, "choices", return_value={}),
             mock.patch.object(handlers.binding, "enabled", return_value=True),
             mock.patch.object(handlers.flow, "allowed", return_value=True),
             mock.patch.object(handlers.menu, "request_sync"),
@@ -377,6 +379,15 @@ class LineHandlerTest(unittest.TestCase):
         self.assertEqual((self.rows(message), self.numbers(message)), ([("Stock count", self.action("stocktake"))], ["2"]))
         message = self.say("3")                           # 这个账号没有任务：同认不出的话，回整张卡
         self.assertEqual(self.numbers(message), ["1", "2"])
+
+    def test_numbers_typed_while_the_upload_choices_are_half_done_are_not_menu_numbers(self):
+        """审查 12-01：停在上传前某一步（如选进销项）时打的数字是给这一步的，不当卡片编号、不从头重来。"""
+        self.menu_ready("intake+stocktake+work")
+        with mock.patch.object(handlers.flow, "choices", return_value={"target": "none"}), \
+                mock.patch.object(handlers.flow, "start") as start:
+            message = self.say("1")
+        start.assert_not_called()
+        self.assertEqual(self.numbers(message), ["1", "2", "3"])  # 同认不出的话：回整张卡，会话不动
 
     def test_numbers_answering_a_question_are_not_menu_numbers(self):
         from pearnly_cowork.line import ask
