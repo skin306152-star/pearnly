@@ -141,7 +141,10 @@ def normalize(data: dict) -> dict:
         "subdistrict_id": "",
         "zipcode_id": "",
     }
-    if not address["house_no"] and address["address_raw"]:
+    # 原文兜底只给「整段拆不出来」的情况：区 / 县 / 府拆出来了，门牌空就是证件没印门牌，
+    # 再塞原文会让门牌与区县府重复（12-01 ris 实案：卡片与 DMS 门牌都成了「ต.… อ.… จ.…」）。
+    split = any(address[key] for key in ("subdistrict", "district", "province"))
+    if not address["house_no"] and address["address_raw"] and not split:
         address["house_no"] = address["address_raw"][:120]
 
     missing = []

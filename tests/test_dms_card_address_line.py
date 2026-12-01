@@ -70,5 +70,43 @@ class AddressLine(Isolated):
         self.assertEqual(self.qa_cards._fallback_summary({"draft": {}})["address"], "—")
 
 
+class HouseNoFallback(Isolated):
+    """12-01 ris：证件门牌没读出来时，识别层把整行原文塞进门牌，卡片与 DMS 门牌都成了重复的区县府。"""
+
+    def setUp(self):
+        super().setUp()
+        sys.modules["frappe"].whitelist = lambda *a, **k: (lambda fn: fn)
+        self.stub("pearnly_core.ocr", MODE_MODEL_MAPS={"economy": {"flash_lite": "m"}})
+        self.ocr = importlib.import_module("pearnly_dms.ocr.ocr_id_card")
+
+    def read(self, **address):
+        fields = {"house_no": "", "moo": "", "soi": "", "road": "", "subdistrict": "", "district": "",
+                  "province": "", "zipcode": "", "address_raw": "", **address}
+        return self.ocr.normalize(fields)["id_card"]["address"]
+
+    def card(self, address):
+        geo = {"provinces": [["1", address["province"]]], "districts": [["4", address["district"]]],
+               "subdistricts": [["29", address["subdistrict"]]], "zipcodes": [["147", address["zipcode"]]]}
+        ids = {"house_no": address["house_no"], "province_id": "1", "district_id": "4",
+               "subdistrict_id": "29", "zipcode_id": "147"}
+        return self.draft.build_summary(ids, geo)["address"]
+
+    def test_split_address_without_house_no_leaves_house_no_empty_and_the_card_unrepeated(self):
+        address = self.read(address_raw="ต.บางนา อ.บางนา จ.กรุงเทพมหานคร", subdistrict="บางนา",
+                            district="บางนา", province="กรุงเทพมหานคร", zipcode="10260")
+        self.assertEqual(address["house_no"], "")
+        self.assertEqual(self.card(address), "ต.บางนา อ.บางนา จ.กรุงเทพมหานคร 10260")
+
+    def test_unsplit_address_still_falls_back_to_the_raw_line(self):
+        address = self.read(address_raw="12/7 บางนา กรุงเทพ")
+        self.assertEqual(address["house_no"], "12/7 บางนา กรุงเทพ")
+
+    def test_a_read_house_no_is_kept(self):
+        address = self.read(address_raw="12/7 ต.บางนา อ.บางนา จ.กรุงเทพมหานคร", house_no="12/7",
+                            subdistrict="บางนา", district="บางนา", province="กรุงเทพมหานคร", zipcode="10260")
+        self.assertEqual(address["house_no"], "12/7")
+        self.assertEqual(self.card(address), "12/7 ต.บางนา อ.บางนา จ.กรุงเทพมหานคร 10260")
+
+
 if __name__ == "__main__":
     unittest.main()
