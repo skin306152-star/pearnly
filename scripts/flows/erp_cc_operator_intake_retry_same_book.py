@@ -7,11 +7,12 @@ Express 收得下）。两本主档都放同一件已认领进 ERP 的存货，�
 
 1. 开始前卡片、作答、建写入计划、开始（同采购代录那几步）：写入计划目标是 T.7，开始交单不停在「选账套」。
 verify（服务端，产品自己的函数）：
-- 提交出的采购单记着对话那本（``ledger_book`` = T.7、``ledger_book_from`` = conversation），代录写账件的账套是 T.7；按日期会选 T.8。
-- 每分钟重试：撤掉代录那件、单据停在「没有电脑能写」（会自己好的原因）→ `push.poll` → 新的写账件写 T.7。
+- 提交出的采购单记着对话那本（``ledger_book`` = T.7、``ledger_book_from`` = conversation）与任务号（``ledger_task``），代录写账件写 T.7；
+  按日期会选 T.8。
+- 代录中途出错留下的排队单：同一任务再提交一张收单记录（同 `operator._submit_intake` 的提交范围），请求在交代录前断掉 → 单据排队、
+  无件、记着 T.7 与任务；任务没结束时巡检不接（按归属判，不按时间，`push.task_open`），第一张停在「没有电脑能写」也不接。
+- 人停掉任务后，每分钟重试（`push.poll`）接走两张，新的写账件都写 T.7。
 - 网页「再写一次」：那件转人工 → 本人调 `express.api.retry` → 新的写账件写 T.7。
-- 代录中途出错留下的排队单：同一任务再提交一张收单记录（同 `operator._submit_intake` 的提交范围），请求在交代录前断掉
-  → 单据排队、无件、记着 T.7；刚建的巡检先不接（`push._fresh_conversation`），过了宽限 → `push.poll` → 写账件写 T.7。
 cleanup 作废两张单、撤件，删会话、收单记录与合成电脑的账套、主档。
 """
 from __future__ import annotations
@@ -151,50 +152,49 @@ def judge(params, results, camera_code=None):
 
 def verify(lab, manifest, params, camera_code=None):
     got = lab.python(manifest["site"], f"""
-import datetime
 from pearnly_core.cc_desktop import jobs
+from pearnly_core.express_operator import tasks
 from pearnly_erp_portal.express import api, contracts, conversation, push
 from pearnly_erp_portal.integrations import intake
 DOC = "Purchase Document"
 frappe.set_user({USER!r})
 def state(name):
-    row = frappe.db.get_value(DOC, name, ["ledger_state", "ledger_reason", "ledger_book", "ledger_book_from", "ledger_job"],
-                              as_dict=True) or {{}}
+    row = frappe.db.get_value(DOC, name, ["ledger_state", "ledger_reason", "ledger_book", "ledger_book_from", "ledger_job",
+                                          "ledger_task"], as_dict=True) or {{}}
     row["job_book"] = frappe.db.get_value("Pearnly CC Job", row.get("ledger_job"), "book_key") if row.get("ledger_job") else ""
     row["job_key"] = frappe.db.get_value("Pearnly CC Job", row.get("ledger_job"), "request_key") if row.get("ledger_job") else ""
     return {{k: str(v or "") for k, v in row.items()}}
-def older(name):
-    frappe.db.set_value(DOC, name, "creation", datetime.datetime.now() - datetime.timedelta(minutes=push.FRESH_MINUTES + 5),
-                        update_modified=False)
 out = {{}}
 made = frappe.db.get_value(intake.DOCTYPE, {params['intake']!r}, "purchase")
 out["handed"] = state(made)
-# 1 每分钟重试：电脑那边不在（撤掉代录那件，单据停在「没有电脑能写」，会自己好的原因）→ 巡检
-if out["handed"]["ledger_job"]:
-    jobs.cancel(out["handed"]["ledger_job"], "replaced")
-push._set(DOC, made, {{"ledger_state": contracts.HELD, "ledger_reason": contracts.NO_WRITER, "ledger_job": None}})
-frappe.db.commit()
-push.poll()
-out["minute_retry"] = state(made)
-# 2 网页「再写一次」：那件转人工
-if out["minute_retry"]["ledger_job"]:
-    frappe.db.set_value("Pearnly CC Job", out["minute_retry"]["ledger_job"], {{"status": "manual", "reason": "flow: computer failed"}},
-                        update_modified=False)
-    frappe.db.commit()
-    api.retry(DOC, made)
-out["web_retry"] = state(made)
-# 3 代录中途出错：同一任务再提交一张（`operator._submit_intake` 的提交范围），交代录前请求断掉
+# 代录中途出错：同一任务再提交一张（`operator._submit_intake` 的提交范围），交代录前请求断掉 → 排队、无件、记着对话那本与任务
 with conversation.for_task({params['task']!r}), conversation.operator_handing_in():
     intake.submit_chat({params['second']!r})
 frappe.db.commit()
 second = frappe.db.get_value(intake.DOCTYPE, {params['second']!r}, "purchase")
 out["left_queued"] = state(second)
 push.poll()
-out["fresh_poll"] = state(second)
-older(second)
+out["open_task_poll"] = state(second)  # 任务没结束：归代录，巡检不抢（不按时间）
+# 第一张那件：电脑那边不在（撤掉代录那件，单据停在「没有电脑能写」，会自己好的原因）
+if out["handed"]["ledger_job"]:
+    jobs.cancel(out["handed"]["ledger_job"], "replaced")
+push._set(DOC, made, {{"ledger_state": contracts.HELD, "ledger_reason": contracts.NO_WRITER, "ledger_job": None}})
 frappe.db.commit()
 push.poll()
+out["open_task_retry"] = state(made)
+# 人停掉这个代录任务（同 cleanup 的收尾写法）→ 每分钟重试接走两张，都写单上那本
+frappe.db.set_value(tasks.DOCTYPE, {params['task']!r}, "status", "stopped", update_modified=False)
+frappe.db.commit()
+push.poll()
+out["minute_retry"] = state(made)
 out["late_poll"] = state(second)
+# 网页「再写一次」：那件转人工
+if out["minute_retry"]["ledger_job"]:
+    frappe.db.set_value("Pearnly CC Job", out["minute_retry"]["ledger_job"], {{"status": "manual", "reason": "flow: computer failed"}},
+                        update_modified=False)
+    frappe.db.commit()
+    api.retry(DOC, made)
+out["web_retry"] = state(made)
 print(json.dumps(out, default=str))
 """)
     t7 = params["t7"]
@@ -203,17 +203,22 @@ print(json.dumps(out, default=str))
     def has(row, **want):
         return all((row or {}).get(k) == v for k, v in want.items())
 
-    handed, minute, web = got.get("handed"), got.get("minute_retry"), got.get("web_retry")
-    left, fresh, late = got.get("left_queued"), got.get("fresh_poll"), got.get("late_poll")
+    task = params["task"]
+    handed, left, held_open = got.get("handed"), got.get("left_queued"), got.get("open_task_poll")
+    retry_open, minute, late, web = got.get("open_task_retry"), got.get("minute_retry"), got.get("late_poll"), got.get("web_retry")
     return [
-        {"case": "the handed-in document records the conversation's set and its operator job writes T.7", "saved": handed,
-         "ok": has(handed, **recorded) and handed.get("job_book") == t7 and handed.get("job_key", "").startswith("erp:operator:")},
-        {"case": "the minute retry writes T.7, not the dated T.8", "saved": minute,
-         "ok": has(minute, **recorded) and minute.get("job_book") == t7 and minute.get("ledger_job") != handed.get("ledger_job")},
+        {"case": "the handed-in document records the conversation's set and its task; its operator job writes T.7", "saved": handed,
+         "ok": has(handed, ledger_task=task, **recorded) and handed.get("job_book") == t7
+         and handed.get("job_key", "").startswith("erp:operator:")},
+        {"case": "a document left queued by a broken hand-in records T.7 and its task; the poll leaves it while the task is open",
+         "saved": [left, held_open],
+         "ok": has(left, ledger_state="queued", ledger_job="", ledger_task=task, **recorded) and held_open.get("ledger_job") == ""},
+        {"case": "while the task is open the poll does not take the held one either", "saved": retry_open,
+         "ok": retry_open.get("ledger_job") == "" and retry_open.get("ledger_reason") == "express.no_writer"},
+        {"case": "after the task is stopped the minute retry writes T.7, not the dated T.8", "saved": minute,
+         "ok": has(minute, **recorded) and minute.get("job_book") == t7 and minute.get("job_key", "").startswith("erp:purchase:")},
+        {"case": "after the task is stopped the broken hand-in's leftover is written into T.7", "saved": late,
+         "ok": has(late, **recorded) and late.get("job_book") == t7},
         {"case": "the web retry writes T.7", "saved": web,
          "ok": has(web, **recorded) and web.get("job_book") == t7 and web.get("ledger_job") != minute.get("ledger_job")},
-        {"case": "a document left queued by a broken hand-in records T.7 and the poll leaves it while fresh", "saved": [left, fresh],
-         "ok": has(left, ledger_state="queued", ledger_job="", **recorded) and fresh.get("ledger_job") == ""},
-        {"case": "after the grace the poll writes that leftover into T.7", "saved": late,
-         "ok": has(late, **recorded) and late.get("job_book") == t7},
     ]

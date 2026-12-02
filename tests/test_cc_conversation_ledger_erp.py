@@ -576,7 +576,7 @@ class RecordedBookPushTests(base.PushModule):
             self.addCleanup(patcher.stop)
 
     def queue(self):
-        self.table["PUR-1"].update(ledger_state="", ledger_book=None, ledger_book_from=None)
+        self.table["PUR-1"].update(ledger_state="", ledger_book=None, ledger_book_from=None, ledger_task=None)
         self.push.queue("Purchase Document", "PUR-1")
         return {key: self.table["PUR-1"].get(key) for key in ("ledger_state", "ledger_book", "ledger_book_from")}
 
@@ -587,6 +587,7 @@ class RecordedBookPushTests(base.PushModule):
     def test_the_operator_hand_in_records_the_tasks_account_set(self):
         with conversation.for_task("TK1"), conversation.operator_handing_in():
             self.assertEqual(self.queue()["ledger_book"], "K-1")
+        self.assertEqual(self.table["PUR-1"]["ledger_task"], "TK1")
         self.assertEqual(self.queued, [])
 
     def test_web_line_and_an_undecided_conversation_record_nothing(self):
@@ -615,43 +616,98 @@ class RecordedBookPushTests(base.PushModule):
         self.assertEqual(self.held(True), ({"status": "held", "reason": E.NO_BOOK}, "K-1"))
         self.assertEqual(self.held(False), ({"status": "held", "reason": E.NO_BOOK}, None))  # 旧单照旧
 
-    def test_the_minute_poll_leaves_a_fresh_conversation_document_to_the_request_that_built_it(self):
-        import datetime as dt
-        prepared = []
-        patcher = mock.patch.object(self.push, "now_datetime", lambda: dt.datetime(2026, 10, 24, 10, 0))
-        patcher.start()
-        self.addCleanup(patcher.stop)
+    def test_the_operator_hand_in_records_its_task_in_the_same_write_as_the_queue(self):
+        # 同一次 set_value（同一事务）：提交出错整笔回滚时单上不会只剩归属；代录交单外（引导、网页）不记任务
+        writes = []
+        real = frappe.db.set_value
+        with mock.patch.object(frappe.db, "set_value", lambda doctype, name, values=None, *a, **kw: writes.append(
+                dict(values) if isinstance(values, dict) else values) or real(doctype, name, values, *a, **kw)):
+            with conversation.for_task("TK1"), conversation.operator_handing_in():
+                self.queue()
+        self.assertEqual([w for w in writes if isinstance(w, dict) and "ledger_task" in w],
+                         [{"ledger_state": E.QUEUED, "ledger_reason": "", "ledger_target": E.LEDGER_EXPRESS, "ledger_book": "K-1",
+                           "ledger_book_from": "conversation", "ledger_task": "TK1"}])
+        self.table["PUR-1"]["ledger_task"] = None
+        with conversation.for_task("TK1"):  # 任务里、但不是交单提交（例：任务对话里引导确定）
+            self.queue()
+        self.inside = True
+        self.queue()
+        self.assertIsNone(self.table["PUR-1"].get("ledger_task"))
+
+    def test_handing_in_again_moves_the_document_to_the_current_task_only_when_it_changed(self):
+        writes = []
+        real = frappe.db.set_value
+        self.table["PUR-1"]["ledger_task"] = "TK1"
+        with mock.patch.object(frappe.db, "set_value", lambda *a, **kw: writes.append(a[2:]) or real(*a, **kw)):
+            self.push.claim_task("Purchase Document", "PUR-1", "TK1")  # rehand / 继续：同一任务不改
+            self.assertEqual(writes, [])
+            self.push.claim_task("Purchase Document", "PUR-1", "TK2")  # 旧任务结束后在新任务里再交
+            self.push.claim_task("ERP Stock Entry", "SE-9", "TK2")      # 收单记录不建库存单：不记
+            self.push.claim_task("Purchase Document", "PUR-1", "")
+        self.assertEqual(self.table["PUR-1"]["ledger_task"], "TK2")
+        self.assertEqual(len(writes), 1)
+
+    def test_the_minute_poll_leaves_a_document_of_an_open_operator_task_to_that_task(self):
+        prepared, open_tasks = [], {"TK1"}
         self.table["PUR-1"].update(ledger_state=E.QUEUED, ledger_reason="", ledger_job=None, ledger_book="K-1",
-                                   ledger_book_from="conversation", creation="2026-10-24 09:58:00")
+                                   ledger_book_from="conversation", ledger_task="TK1")
         with mock.patch.object(self.push, "_document", lambda doctype, name: {"ref": name, "number": name, "lines": [1]}), \
+                mock.patch.object(self.push, "task_open", lambda task: task in open_tasks), \
                 mock.patch.object(self.push, "_prepare_body", lambda doctype, company, body: prepared.append(
                     conversation.wanted_for({"name": "CO-1"}, body.get(E.CONVERSATION_BOOK))) or (
                     {"hold": E.READING, "book": {}}, None, None)):
+            # 任务没结束（提交到代录拿锁之间、或交单请求中途出错留下的）：巡检不抢
             self.assertEqual(self.push.send("Purchase Document", "PUR-1", poll=True)["status"], "skipped")
             self.assertEqual(prepared, [])
-            # 那次请求中途出错留下的（过了 FRESH_MINUTES）：巡检接着写，写单上那本
-            self.table["PUR-1"]["creation"] = "2026-10-24 09:50:00"
+            # 不是巡检（人点「再写一次」、答题后）照常准备，不受任务归属影响
+            self.push.send("Purchase Document", "PUR-1")
+            # 任务完成 / 停止 / 失效：巡检接走，写单上那本
+            open_tasks.clear()
+            self.table["PUR-1"].update(ledger_state=E.QUEUED, ledger_reason="")
             self.push.send("Purchase Document", "PUR-1", poll=True)
-            self.table["PUR-1"].update(ledger_state=E.QUEUED, ledger_reason="", creation="2026-10-24 09:59:00",
-                                       ledger_book_from=None)
-            self.push.send("Purchase Document", "PUR-1", poll=True)  # 网页的单不等
-        self.assertEqual(prepared, ["K-1", None])  # 留下的那张写单上那本；网页的单按日期
+            # 网页的单（没有任务、没有对话账套）：照旧按日期
+            self.table["PUR-1"].update(ledger_state=E.QUEUED, ledger_reason="", ledger_task=None, ledger_book_from=None)
+            self.push.send("Purchase Document", "PUR-1", poll=True)
+        self.assertEqual(prepared, ["K-1", "K-1", None])
 
-    def test_the_source_field_is_written_only_by_queue(self):
-        """``ledger_book_from`` 只在 `push.queue` 写（别处绕过就会出现按日期记的账套被当作对话定的）。"""
-        writes = []
-        for path in (base.ROOT / "apps").rglob("*.py"):
-            if "/tests/" in str(path) or path.name.startswith("test_"):
-                continue
-            text = path.read_text(encoding="utf-8")
-            for marker in ('"ledger_book_from":', "ledger_book_from=", "'ledger_book_from':", "ledger_book_from ="):
-                start = 0
-                while (found := text.find(marker, start)) >= 0:
-                    writes.append((path.name, text.rfind("\ndef ", 0, found)))
-                    start = found + 1
-        source = (base.ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/express/push.py").read_text(encoding="utf-8")
-        self.assertEqual(writes, [("push.py", source.index("\ndef queue("))])
+    def test_a_task_is_open_until_finished_stopped_expired_or_gone(self):
+        from pearnly_core.express_operator import tasks
+        state = {"status": "preparing", "expired": False, "exists": True}
+        with mock.patch.object(frappe.db, "exists", lambda doctype, name=None: state["exists"], create=True), \
+                mock.patch.object(frappe, "get_doc", lambda doctype, name=None, **kw: types.SimpleNamespace(
+                    status=state["status"]), create=True), \
+                mock.patch.object(tasks, "expired", lambda doc: state["expired"]):
+            for status in ("preparing", "queued", "running", "attention"):
+                state["status"] = status
+                self.assertTrue(self.push.task_open("TK1"), status)
+            for status in tasks.FINAL:
+                state["status"] = status
+                self.assertFalse(self.push.task_open("TK1"), status)
+            state.update(status="preparing", expired=True)  # 现有失效判法（7 天没动静、同公司开了更新的任务）
+            self.assertFalse(self.push.task_open("TK1"))
+            state.update(expired=False, exists=False)
+            self.assertFalse(self.push.task_open("TK1"))
+            self.assertFalse(self.push.task_open(""))
 
+    def test_the_source_field_is_written_only_by_queue_and_the_task_only_by_queue_and_claim(self):
+        """``ledger_book_from`` 只在 `push.queue` 写（别处绕过就会出现按日期记的账套被当作对话定的）；``ledger_task`` 只在
+        `push.queue`（交单提交时）与 `push.claim_task`（交单前改到当前任务）写。"""
+        def writes(field):
+            found = []
+            for path in (base.ROOT / "apps").rglob("*.py"):
+                if "/tests/" in str(path) or path.name.startswith("test_"):
+                    continue
+                text = path.read_text(encoding="utf-8")
+                for marker in (f'"{field}":', f"{field}=", f"'{field}':", f"{field} =", f'"{field}", ', f'["{field}"] ='):
+                    start = 0
+                    while (at := text.find(marker, start)) >= 0:
+                        line = text[text.rfind("\n", 0, at) + 1:text.find("\n", at)]
+                        if "set_value" in line or marker.endswith(":") or "=" in marker:
+                            found.append((path.name, text[text.rfind("\ndef ", 0, at) + 5:].split("(", 1)[0]))
+                        start = at + 1
+            return sorted(set(found))
+        self.assertEqual(writes("ledger_book_from"), [("push.py", "queue")])
+        self.assertEqual(writes("ledger_task"), [("push.py", "claim_task"), ("push.py", "queue")])
 
 class PrintedTotalTests(base.Base):
     """B3：对话里改票面合计只改数，不当场推（推送交回计划）；网页照旧当场重新写账。"""

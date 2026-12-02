@@ -57,6 +57,7 @@
   "ledger_job",
   "ledger_book",
   "ledger_book_from",
+  "ledger_task",
   "ledger_needed",
   "ledger_target"
  ],
@@ -416,6 +417,14 @@
    "fieldtype": "Select",
    "label": "Express Account Set Source",
    "options": "\nconversation",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "ledger_task",
+   "fieldtype": "Data",
+   "label": "Express Operator Task",
    "read_only": 1,
    "hidden": 1,
    "no_copy": 1

@@ -13,7 +13,6 @@
 提交时正好没报的照排，停在「没有账套」每分钟再试。断开优先：断开时这家公司还没写进去的单撤掉、标「已断开」（:func:`detach`）。
 """
 import json
-from datetime import datetime, timedelta
 
 import frappe
 from frappe import _
@@ -145,6 +144,8 @@ def queue(doctype, name):
         # 答题后重准备、代录中途出错留下的排队单）也写这一本（`conversation.wanted_for`），不按单据日期另挑（12-02 单上记账套兜底）。
         # ``ledger_book_from`` 只在这里写
         values.update({"ledger_book": pin["key"], "ledger_book_from": conversation.FROM_CONVERSATION})
+    if conversation.handing_in() and conversation.task() and doctype in TASK_FIELD:
+        values["ledger_task"] = conversation.task()  # 代录交单提交的：同一事务记下归哪个任务（巡检按它判，`task_open`）
     frappe.db.set_value(doctype, name, values, update_modified=False)
     if conversation.handing_in():
         return  # 代录交单时提交的：同一请求里紧接着按任务交代录，不排后台直写（`conversation.operator_handing_in`）
@@ -490,15 +491,25 @@ def _polled(row) -> bool:
     return not row.ledger_job and (row.ledger_state == contracts.QUEUED or (row.ledger_reason or "") in contracts.POLL_REASONS)
 
 
-FRESH_MINUTES = 5  # 对话里刚建的单巡检先不接的时长（:func:`_fresh_conversation`）；提交到拿行锁之间是毫秒到秒级
+# 记代录任务号的单据（收单记录只会提交成这两种，`operator._submit_intake`）
+TASK_FIELD = {PURCHASE: ("ledger_task",), SALES: ("ledger_task",)}
 
 
-def _fresh_conversation(row) -> bool:
-    """单上记着本对话账套（`queue`）、排队中还没有件、建单不到 :data:`FRESH_MINUTES` 分钟。"""
-    if not (conversation.recorded(row) and row.ledger_state == contracts.QUEUED and not row.ledger_job and row.creation):
+def task_open(task) -> bool:
+    """代录任务还没结束：不是完成 / 停止、也没失效（共用层 `express_operator.tasks.expired` 现有判法：7 天没动静、同公司开了更新的任务）。
+    任务删了算结束。只读。"""
+    from pearnly_core.express_operator import tasks
+
+    if not task or not frappe.db.exists(tasks.DOCTYPE, task):
         return False
-    created = row.creation if isinstance(row.creation, datetime) else datetime.fromisoformat(str(row.creation))
-    return created > now_datetime() - timedelta(minutes=FRESH_MINUTES)
+    doc = frappe.get_doc(tasks.DOCTYPE, task)
+    return doc.status not in tasks.FINAL and not tasks.expired(doc)
+
+
+def claim_task(doctype, name, task) -> None:
+    """代录交单前把这张单记到这一次交单的任务名下（旧任务已结束后在新任务里再交：巡检按新任务判，`task_open`）。同任务不写。"""
+    if task and doctype in TASK_FIELD and frappe.db.get_value(doctype, name, "ledger_task") != task:
+        frappe.db.set_value(doctype, name, "ledger_task", task, update_modified=False)
 
 
 def _send(doctype, name, operator, poll=False):
@@ -508,7 +519,7 @@ def _send(doctype, name, operator, poll=False):
     # `api.answer`、代录交单、收银日汇总合成后的同步交）一次只进一个，后来的在锁里读到已排的件就退出（11-16 验收：两次准备并行，
     # 晚落库的那次把答题后的账套与要问的项盖回去；按件数现算请求号时还会排出第二件、写两次账）
     row = frappe.db.get_value(doctype, name, ["name", "creation", "status", "owner", *LEDGER_SEEN, "ledger_target",
-                                              "ledger_book_from"], as_dict=True, for_update=True)
+                                              "ledger_book_from", *TASK_FIELD.get(doctype, ())], as_dict=True, for_update=True)
     if row and row.ledger_target == mrerp_contracts.LEDGER_MRERP and mrerp.enabled():
         return mrerp_push.send(doctype, name)  # 账本是 MR.ERP 的单（「再写一次」、对话直写）：走 MR.ERP 导入直写
     if not row or row.status != ready(doctype) or row.ledger_job or row.ledger_state not in contracts.OPEN_STATES:
@@ -517,10 +528,10 @@ def _send(doctype, name, operator, poll=False):
         # 巡检用普通读列出这张时它还该交，拿到锁时已被别的路径改了（转成要人选、被人改原因…）：按锁内的现值放弃，不准备、不排件
         # （11-28 B ③b：按旧值决定要不要写）。人工「再写一次」、答题后的 `resume` 不带 ``poll``，照原路径
         return {"status": "skipped", "reason": row.ledger_reason or ""}
-    if poll and _fresh_conversation(row):
-        # 对话 / 代录里刚建的单（单上记着本对话账套、排队中、还没有件）：提交它的那次请求随后自己准备（代录交单在同一请求里紧接着
-        # 按任务交代录、引导确定排了带对话的后台件），巡检先不接，免得在它拿行锁前抢成直写（masters-match-2 小窗口）。
-        # 那次请求中途出错留下的，过了 :data:`FRESH_MINUTES` 由巡检照单上记的那本接着写
+    if poll and row.get("ledger_task") and task_open(row.ledger_task):
+        # 代录任务的单（交单时提交、与单据同一事务记下任务号，`queue`）：任务没结束就归代录，巡检不接——包括提交到代录拿行锁之间
+        # 那一下（masters-match-2 小窗口）与那次请求中途出错留下的排队单（在写入计划里再写一次即交代录）；任务完成 / 停止 / 失效后
+        # 巡检接走，按单上记的本对话账套写（12-02 D(a')，按归属判、不按时间）
         return {"status": "skipped", "reason": row.ledger_reason or ""}
     company = company_of(doctype, name)
     if not enabled(company):

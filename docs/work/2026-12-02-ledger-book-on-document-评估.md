@@ -82,10 +82,14 @@
 - 云端 Express：账套名单同一份（`cc_desktop.books`，云端成员报的账套也在里面），同一条 `target.pick`，自动覆盖，无单独代码。
 - MR.ERP：`mrerp/push._wanted` 对 MR.ERP 公司把对话账套空串当 None（年度账套还没列进对话账套，公司接入第 3 批），一律按日期，且 `picked_for` 已是「对话 → ledger_book → 日期」。queue 对 MR.ERP 公司提前 return，本次不记、不改。MR.ERP 列进对话账套时再按本字段接上（登记为 follow-up）。
 
-### 4.5 poll 小窗口（masters-match-2）
+### 4.5 poll 小窗口（masters-match-2）—— 定案 D(a')（主会话 12-02）
 
-- 本次「建单即记」后，漏进窗口的那次 poll 也写对话那本（同一事务里与 QUEUED 一起提交）；剩下的缺陷是「同期一本时排出直写件、代录变 already_queued」（写错方式，不写错账套）。
-- **定案改为修法 C**（施工时读代码发现 B 堵不住：首次交单时任务还在 preparing，`api.start` 先 `products.submit`、返回后才 `tasks.attach` 写任务单据行，空档里任务里没有这张单）：`push._send(poll=True)` 遇到「单上记了本对话账套、排队中、还没有件、建单不到 `FRESH_MINUTES`（5）分钟」的单先跳过（`push._fresh_conversation`，在行锁内判）。代录中途出错留下的排队单过 5 分钟由巡检接着写单上那本。只改 ERP，不改共用层；网页 / LINE 的单没有来由，不受影响。已报主会话。
+- 修法 B 不成立：首次交单时任务还在 preparing，`api.start` 先 `products.submit`（收单记录在这里提交并 commit），返回后才 `tasks.attach` 写任务单据行，空档里任务里没有这张单。
+- 曾按时间窗做过修法 C（巡检对新建对话单等 5 分钟），主会话否决（按时间猜），已删。
+- **D(a')（只改 ERP）**：代录交单提交收单记录时（`operator._submit_intake` 包 `conversation.for_task(任务)` + `operator_handing_in`），`push.queue` 在**同一次写、同一事务**里记下任务号 `ledger_task`；`operator.submit` 每次交单前 `push.claim_task` 把单改记到当前任务（同任务不写）。`push._send(poll=True)` 在行锁内判：单上的任务未结束（`push.task_open`：不是 finished / stopped、共用层现有 `tasks.expired` 为假、任务还在）→ 跳过；结束 / 停止 / 失效 / 删了 → 巡检接走，按单上记的本对话账套写。不按时间。
+- 不改 pearnly_core（只读用 `tasks.DOCTYPE` / `FINAL` / `expired`）；Cowork 代录走自己的 `operator_source.submit` 与 Cowork 推送，不经 ERP push，不受影响。
+- 行为变化（有意）：交给代录的单（含 P: / S: 已存单据，经 `claim_task`）在任务未结束时，即使停在会自己好的原因上，巡检也不再按直写接，归代录（任务自己的 `wake_waiting` / 重交负责）。
+- 呈现与出口（主会话要求核）：任务停在 preparing、巡检不接的那张单——ERP 网页单据列表 / 单据弹窗显示「排队中」（`ledger_state=queued`，现有状态词）；CC 代录对话里它在待录清单里（`operator._ready_rows` 取排队中、无件的单，按 `P:` / `S:` 列出），再建写入计划、点写入即交代录；或停止任务后由巡检接走。「待处理」只列要人处理的（停下 / 失败 / 对不上），排队中的不列，是现有口径，不改。结论：现有呈现够，不新增改动。
 
 ### 4.6 收款（A1+B 没核的第 1 条）
 
@@ -143,9 +147,27 @@
 | 2 | 单上那本已不在 / 断开 / 期间不覆盖：停还是退回按日期 | 停（同 `target.pick(wanted)` 现有停法；NO_BOOK 每分钟再看，PERIOD_OUTSIDE 要人处理） | 退回按日期就违反「只写对话选中的」 |
 | 3 | 对话里本对话账套「未定」时建的单（写入闸一般先拦，少见）记不记一个「未定」标记 | 不记，照日期（网页上没有「定对话账套」的出口，记了会永久卡住） | 记了要另做网页出口 |
 | 4 | poll 小窗口用修法 B（poll 侧排除，共用层加一个只读查询） | B | A 要动任务状态机，范围更大 |
-| 5 | 与窗口 F 的约定 | 字段名 `ledger_book` + `ledger_book_from=conversation` 由本记录定，F 只引用；F 管任务 / 载荷带账套，不写单据这两列 | — |
+| 5 | 与窗口 F 的约定 | 见第 14 节字段约定，F 只引用；F 管任务 / 载荷带账套，不写单据这三列 | — |
 
 ## 13. 工作量与排期（机器耗时）
 
 - 预计重叠文件（今晚拼车批）：`express/push.py`（拼车加 `party_of`，在 `_party` 附近；我改 `queue`、`_send` hold 写回、`poll`，不碰 `_party` / `party_of`）。`sales/entry.py`、`purchasing/entry.py`、`line_cards`、`write_precheck/line_ask.py` 不动。拼车合入后变基。
 - 步骤：字段 + `wanted_for` + 各选账套点 + queue 记账套 + _send 不抹（约 1 小时）→ poll 排除（共用层，约 20 分钟）→ 单测（约 40 分钟）→ 全闸门（约 25 分钟）→ 候选离线（约 35 分钟）→ 流程格 + 受影响流程（约 45 分钟，用自己的实验栈）→ code-review medium（约 15 分钟）。合计约 4 小时机器耗时，不含等审定与变基。
+
+## 14. 字段约定（本记录为准，窗口 F 只引用；改约定经主会话）
+
+| 字段 | 单据 | 写的地方（唯一） | 含义 |
+| --- | --- | --- | --- |
+| `ledger_book` | 5 种写账单据 | 建单时 `push.queue`（对话来由）；准备停下 / 排件时 `push._send`（无来由时按日期选出的那本；有对话来由时不改写） | 写进 / 准备写进的 Express 账套键 |
+| `ledger_book_from` | 5 种写账单据 | 只 `push.queue` | `conversation` = `ledger_book` 是建单那一刻的本对话账套，对话外准备按它选（`conversation.wanted_for`）；空 = 没有来由，按日期 |
+| `ledger_task` | 采购单、销售单 | `push.queue`（代录交单提交时）、`push.claim_task`（交单前改到当前任务） | 这张单归哪个代录任务；任务未结束巡检不接（`push.task_open`） |
+
+单测 `RecordedBookPushTests.test_the_source_field_is_written_only_by_queue_and_the_task_only_by_queue_and_claim` 守写入点。
+
+## 15. 后续项（不在本批）
+
+- 网页上「日期不在账套期间内」（对话来由的单）没有专门出口，只能作废重录或在 CC 里改对话账套（主会话 12-02 记后续）。
+- MR.ERP：年度账套列进对话账套（公司接入第 3 批）时，`mrerp.push` 按本字段接上「对话 → 单上记的 → 日期」。
+- `api.remember_party_account` 核科目表只按日期选账套（只影响记不记得下，不写账）。
+- `book_match.warehouse_code` 在拼库存单单据体时按日期认仓码（主档认领线的文件，仓码各年度通常一致）。
+- 结构性修法 D 的共用层版本（(a) `products.submit` 同事务写任务行 / (b) 先 attach 再 submit）：`products.submit` 内部多次 commit，做不到同事务；(b) 要改 Cowork / ERP 共用的 `api.start` 顺序，连带 rehand、重交。本批的 D(a') 已在 ERP 侧按归属判，共用层版本暂不需要。

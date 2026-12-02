@@ -57,6 +57,11 @@ def operator_handing_in():
         _HANDING_IN.reset(token)
 
 
+def task() -> str:
+    """:func:`for_task` 带着的代录任务号（不在代录交单里回空串）。"""
+    return _TASK.get()
+
+
 def handing_in() -> bool:
     """:func:`operator_handing_in` 范围里（代录交单正在提交收单记录）。"""
     return _HANDING_IN.get()
@@ -138,7 +143,7 @@ def wanted_for(company_row, recorded_key="", task=None):
 
 
 __all__ = ["FROM_CONVERSATION", "LEDGER_NEEDED", "carried", "for_session", "for_task", "handing_in", "operator_handing_in",
-           "pinned", "recorded", "session", "wanted", "wanted_for"]
+           "pinned", "recorded", "session", "task", "wanted", "wanted_for"]
 
 
 def guide_ledger(session_id, project=None):
