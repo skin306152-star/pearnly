@@ -95,8 +95,10 @@ def steps(params, camera_code=None):
            "const field=()=>cur_dialog&&cur_dialog.fields_dict.pick_0;"
            "const shown=()=>[...(field()?.$wrapper[0].querySelectorAll('.awesomplete ul li')||[])].filter(li=>li.offsetParent!==null||li.getClientRects().length)"
            ".map(li=>(li.innerText||'').trim());"
-           "const typeIn=async t=>{const f=field(); f.$input.focus(); f.$input.val(t); f.$input[0].dispatchEvent(new Event('input',{bubbles:true}));"
-           "for(let k=0;k<40;k++){await pause(250); if(shown().length) break;} await pause(600); return shown();};")
+           # 打字后等服务端那一页画出来：下拉内容变了（或首屏从无到有）再读，最多 10 秒（负载高时回得慢，不拿上一次的旧列表当结果）
+           "const typeIn=async t=>{const f=field(); const before=JSON.stringify(shown()); f.$input.focus(); f.$input.val(t);"
+           "f.$input[0].dispatchEvent(new Event('input',{bubbles:true}));"
+           "for(let k=0;k<40;k++){await pause(250); const now=shown(); if(now.length&&JSON.stringify(now)!==before) break;} await pause(400); return shown();};")
     doc = json.dumps(params["doc"])
     return [
         {"name": "打开弹窗", "js": lib + "await idle();"

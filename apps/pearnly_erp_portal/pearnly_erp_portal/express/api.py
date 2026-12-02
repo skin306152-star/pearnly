@@ -4,8 +4,8 @@
 权限都在服务端：看单据要有这类单据的查看权与这家公司；选、再写一次要有开单权；同步只给管理员。选的值只认这份账套里有的
 （主档、科目表、部门、存货科目组），选过记在这家公司名下（`choices`），之后同类自动套用。
 """
+import hashlib
 import json
-import secrets
 
 import frappe
 from frappe import _
@@ -24,7 +24,7 @@ CAPABILITIES = {push.SALES: ("sales.read", "sales.write"), push.PURCHASE: ("purc
                 push.COUNT: ("count.read", "count.write")}
 FIXED = {"payment": choice_rules.PAYMENT_VALUES, "vat": choice_rules.VAT_VALUES}
 # 网页弹窗里选项多的项（整张存货 / 对方档 / 科目表，可上千条）不整张下发、不在浏览器里筛（AGENTS「列表、选择与搜索」）：
-# 整张留在服务端缓存（按本人 + 一次性令牌），弹窗用 Frappe 原生 Autocomplete 的 get_query 打字时到 :func:`choice_options` 按页取。
+# 整张留在服务端缓存（按本人 + 按内容算的令牌），弹窗用 Frappe 原生 Autocomplete 的 get_query 打字时到 :func:`choice_options` 按页取。
 # 「新建」这类动作项不是主档里的一行：永远排在最前、不参与筛选（12-02 真机：887 项里「新建」排最后，手机下拉只显示前 99 项）
 CHOICE_SMALL = 20        # 不多于这么多条照旧整张给（同写账前置判定 `precheck.SMALL`）
 CHOICE_PAGE = 20         # 搜索一页几条
@@ -110,9 +110,9 @@ def _mrerp_view(doctype, row):
     （`mrerp.push.send`，人点的、清被踢标记）；结果不明的不再推（可能已写进 MR.ERP）；已写入、排队中、正在导入的只看。"""
     reason = str(row.ledger_reason or "")
     # 导入菜单 / 默认值写 MR.ERP 的项目名；同期两本选哪本（`mrerp.catalog.pick`）同 Express 那项，标签是公司名
-    needed = [dict(item, label=_(MRERP_SUBJECTS.get(item["subject"], item["subject"])))
-              if item["kind"] != choices.ACCOUNT_SET else item
-              for item in _needed(row)] if row.ledger_state == contracts.HELD and reason == mrerp_contracts.CHOICE else []
+    needed = paged([dict(item, label=_(MRERP_SUBJECTS.get(item["subject"], item["subject"])))
+                    if item["kind"] != choices.ACCOUNT_SET else item
+                    for item in _needed(row)]) if row.ledger_state == contracts.HELD and reason == mrerp_contracts.CHOICE else []
     writer = guard.has(CAPABILITIES[doctype][1])
     from pearnly_erp_portal.mrerp import catalog  # 公司接入一侧：用到时导入（同 `mrerp.push`）
 
@@ -179,7 +179,7 @@ def _choice_key(token) -> str:
 
 
 def paged(needed) -> list:
-    """给网页弹窗的要人定的项：选项多于 :data:`CHOICE_SMALL` 条的项只带动作项（「新建」）与预选的那一条，整张存进缓存、
+    """给网页弹窗的要人定的项（Express 与 MR.ERP 的单据弹窗、提交前弹窗）：选项多于 :data:`CHOICE_SMALL` 条的项只带动作项（「新建」）与预选的那一条，整张存进缓存、
     回一个 ``choice_token``，页面打字时到 :func:`choice_options` 按页取。少的照旧整张给。"""
     out = []
     for item in needed or ():
@@ -187,13 +187,20 @@ def paged(needed) -> list:
         if len(rows) <= CHOICE_SMALL:
             out.append(item)
             continue
-        token = secrets.token_hex(12)
+        # 令牌按这份选项的内容算：同一项重开弹窗、答完回来的那一次都落同一份缓存，不越存越多（键里另有本人）
+        token = hashlib.sha256(json.dumps(rows, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:32]
         frappe.cache.set_value(_choice_key(token), rows, expires_in_sec=CHOICE_TTL)
         current = str(item.get("current") or "")
         keep = [row for row in rows if row.get("code") in CHOICE_ACTIONS] \
             + [row for row in rows if current and row.get("code") == current and row.get("code") not in CHOICE_ACTIONS]
         out.append({**item, "options": keep, "choice_token": token})
     return out
+
+
+def _require_any_writer() -> None:
+    """取弹窗选项：要有任一类单据的开单权（能答题的人，同 :func:`answer` / :func:`preflight` 的口径）；缓存本身只认本人。"""
+    if not any(guard.has(write) for _read, write in CAPABILITIES.values()):
+        frappe.throw(_("Not Permitted"), frappe.PermissionError)
 
 
 def _choice_label(row) -> str:
@@ -208,6 +215,7 @@ def choice_options(token, txt="", start=0, page_length=CHOICE_PAGE):
     """弹窗里一项的可选值（Frappe Autocomplete 的 ``get_query``，回 ``[{value, label}]``）：动作项在最前、不参与筛选；其余按编码、
     名称、分店包含 ``txt``（不分大小写）分页。范围就是弹窗打开时服务端算好的那一份（:func:`paged`，只本人的令牌认得）；答的值
     照旧由 :func:`answer` / :func:`preflight` 按这一项能选的值核。令牌过期回空（重开弹窗重取）。"""
+    _require_any_writer()
     try:
         start, page_length = max(0, int(start or 0)), max(1, min(int(page_length or CHOICE_PAGE), CHOICE_PAGE_MAX))
     except (TypeError, ValueError):
