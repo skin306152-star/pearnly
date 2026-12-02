@@ -34,8 +34,9 @@ export function trackViewport(root: HTMLElement = document.documentElement): () 
     const next = tallest - shown > KEYBOARD_MIN;
     root.toggleAttribute("data-cc-keyboard", next);
     // 键盘弹出后可见区比 --cc-keyboard-short-h（globals.css）还矮：标 data-cc-keyboard-short，手机输入框上方的快捷项收起、输入框优先（12-02）
-    const short = parseFloat(getComputedStyle(root).getPropertyValue("--cc-keyboard-short-h")) || 0;
-    root.toggleAttribute("data-cc-keyboard-short", next && shown < short);
+    // 界限只在键盘弹出时读（可见区滚动事件很密，平时不为它重算样式）
+    root.toggleAttribute("data-cc-keyboard-short",
+      next && shown < (parseFloat(getComputedStyle(root).getPropertyValue("--cc-keyboard-short-h")) || 0));
     if (open && !next) window.dispatchEvent(new Event(KEYBOARD_CLOSED));
     open = next;
   };
