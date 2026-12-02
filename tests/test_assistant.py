@@ -5632,6 +5632,22 @@ class ProjectTests(unittest.TestCase):
         self.hooks = {}
         self.assertEqual(self.projects.listing(), {"kind": None, "period": False, "scope": False, "projects": []})
 
+    def test_projects_name_the_only_company_so_the_new_page_picks_it(self):
+        """12-02 一套菜单规则：本人能用、已建的公司恰好一家时侧栏接口带上它（新建页自动选上）；产品没声明 ``only``、零家 / 多家
+        （产品回空）、回了本人不能用的编号、判断出错都回 None，不挡侧栏。"""
+        self.assertIsNone(self.projects.listing()["only"])
+        for given, want in (("co_abc1", {"id": "co_abc1", "title": "ABC"}), ("", None), ("co_gone", None)):
+            self.provider.only = lambda user, given=given: given
+            try:
+                self.assertEqual(self.projects.listing()["only"], want, given)
+            finally:
+                del self.provider.only
+        self.provider.only = lambda user: 1 / 0
+        try:
+            self.assertIsNone(self.projects.listing()["only"])
+        finally:
+            del self.provider.only
+
     def test_projects_pass_on_the_declared_connect_rows_only_when_the_product_gives_them(self):
         """设置 → 连接里出哪几种 ERP 的「连接」一行（11-07 MR.ERP 一行）：产品的 `connect()` 给 {种类: 连接接口前缀} 才回，
         形状不对的项丢掉，给空（ERP 的 MR.ERP 账本关着）就不回这个键；其余各键不变。"""

@@ -233,7 +233,8 @@ class Businesses(unittest.TestCase):
             self.assertIn("pearnly_guides = [", hooks, app)
 
     def test_the_new_conversation_page_is_filtered_as_not_filed_yet(self):
-        # 11-19：新建页没有对话号 = 还没挂公司：产品声明了账本判定的，只出三种账本都写了的业务；没声明的产品不过滤
+        # 12-02 一套菜单规则：新建页没有对话号、也没选公司 = 还没挂公司：产品声明了账本判定的，一项都不出（只留公司按钮）；
+        # 没声明的产品不过滤（11-19 起是「只出三种账本都写了的」）
         import frappe
         from unittest import mock
         from pearnly_core.assistant import guided
@@ -245,7 +246,7 @@ class Businesses(unittest.TestCase):
         with mock.patch.object(frappe, "get_hooks", lambda name: hooks.get(name) or {}), \
                 mock.patch.object(registry, "offered", lambda: {"chat": ["purchase", "sales"], "operator": []}), \
                 mock.patch.object(registry, "declared", lambda: [every, {**express, "id": "sales"}]):
-            self.assertEqual(guided.offered_for("")["chat"], ["purchase"])
+            self.assertEqual(guided.offered_for("")["chat"], [])
             hooks.pop(registry.LEDGER_HOOK)
             self.assertEqual(guided.offered_for("")["chat"], ["purchase", "sales"])
 

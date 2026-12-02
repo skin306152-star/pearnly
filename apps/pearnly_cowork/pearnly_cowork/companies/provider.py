@@ -48,6 +48,14 @@ def allowed(ref, user) -> bool:
     return bool(isinstance(ref, str) and ref and len(ref) <= 140 and frappe.db.exists(COMPANY, ref))
 
 
+def only(user) -> str:
+    """本人能用的公司主档恰好一家时回它（共用层新建页自动选上，`assistant.projects.only`）；没有录入功能、零家、多家回空。"""
+    if not scope.allowed("intake", user):
+        return ""
+    names = frappe.get_all(COMPANY, pluck="name", order_by="creation asc", limit_page_length=2)
+    return names[0] if len(names) == 1 else ""
+
+
 def valid_scope(value) -> bool:
     return identity.scope_value(value) is not None
 
@@ -148,3 +156,19 @@ def context(ref, period, work_scope, user) -> str:
     except Exception:
         frappe.log_error(title="Cowork company context failed")
         return ""
+
+
+def guide_ledger(session_id, project=None) -> str:
+    """引导菜单按账本过滤（共用 `assistant.guide.registry.ledger_of` 调，hooks ``pearnly_guide_ledger``；12-02 一套菜单规则，同 ERP
+    `express.conversation.guide_ledger`）：这段对话挂的公司（新建页给 ``project`` = 首页选的公司）主档接的是哪种账本——
+    MR.ERP（``adapter = mrerp``）回 ``"mrerp"``，其余按 Express（本地 / 云端现在分不出，一律本地）；没挂公司回 ``"no_company"``。
+    声明只对 Express 的项（读回、增值税、对账、收银）在 MR.ERP 公司上因此不出（以前出了也只能卡在没有选项的账套题）。"""
+    from pearnly_core.assistant import projects
+
+    company = projects.of_session(session_id)[0] if session_id else str(project or "")
+    if not company:
+        return "no_company"
+    adapter = frappe.db.get_value(COMPANY, company, "adapter")
+    if adapter is None:
+        return "none"
+    return "mrerp" if adapter == "mrerp" else "express_local"

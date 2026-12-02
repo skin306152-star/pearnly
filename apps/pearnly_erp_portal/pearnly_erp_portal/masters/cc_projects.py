@@ -57,6 +57,12 @@ def _visible(user) -> set:
     return set(cc_service.visible(user))
 
 
+def only(user) -> str:
+    """本人可见、启用的 ERP 公司恰好一家时回它（共用层新建页自动选上，`assistant.projects.only`）；否则回空。"""
+    visible = _visible(user)
+    return next(iter(visible)) if len(visible) == 1 else ""
+
+
 def allowed(ref, user) -> bool:
     return isinstance(ref, str) and bool(ref) and len(ref) <= 140 and ref in _visible(user)
 

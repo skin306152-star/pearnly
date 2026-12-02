@@ -4640,5 +4640,44 @@ class MrErpPendingAnswerTests(PendingAnswerTests):
             module.mrerp_answer("h1", "{}")
         self.assertEqual(calls, [])
 
+
+class MenuRuleTests(unittest.TestCase):
+    """12-02 一套菜单规则（直写 / 代录、ERP / Cowork 同一条）：Cowork 声明账本判定（`provider.guide_ledger`）与「只有一家」（`provider.only`）。
+    MR.ERP 公司上只对 Express 的业务（读回、增值税、对账、收银）不再出；首页没选公司是「没挂公司」；本人能用的主档恰好一家才回它。"""
+
+    def setUp(self):
+        reset()
+        frappe.db.tables["Cowork Company"] = {
+            "CO-EXP": Row(name="CO-EXP", adapter="express", creation="2026-01-01"),
+            "CO-MR": Row(name="CO-MR", adapter="mrerp", creation="2026-01-02")}
+        projects.sessions = {"S1": ("CO-MR", "2026-12", ""), "S2": ("", "", "")}
+
+    def test_the_ledger_follows_the_company_of_the_conversation_or_the_home_page(self):
+        self.assertEqual(provider.guide_ledger("", project="CO-EXP"), "express_local")
+        self.assertEqual(provider.guide_ledger("", project="CO-MR"), "mrerp")
+        self.assertEqual(provider.guide_ledger("", project=""), "no_company")
+        self.assertEqual(provider.guide_ledger("", project="CO-GONE"), "none")
+        self.assertEqual(provider.guide_ledger("S1", project="CO-EXP"), "mrerp")  # 有对话号只看对话
+        self.assertEqual(provider.guide_ledger("S2"), "no_company")
+
+    def test_only_one_usable_company_is_named(self):
+        self.assertEqual(provider.only("a@example.com"), "")  # 两家：不自动选
+        frappe.db.tables["Cowork Company"].pop("CO-MR")
+        self.assertEqual(provider.only("a@example.com"), "CO-EXP")
+        scope.features = {"ocr_history"}  # 没有录入功能：不能用，不选
+        self.assertEqual(provider.only("a@example.com"), "")
+        frappe.db.tables["Cowork Company"].clear()
+        scope.features = {"intake"}
+        self.assertEqual(provider.only("a@example.com"), "")
+
+    def test_purchase_and_sales_show_to_people_with_the_intake_function(self):
+        guides = importlib.import_module("pearnly_cowork.assistant.guides")
+        self.assertEqual({guide["id"]: guide.get("allowed") for guide in guides.GUIDES},
+                         {"purchase": "pearnly_cowork.assistant.guides.allowed", "sales": "pearnly_cowork.assistant.guides.allowed"})
+        self.assertTrue(guides.allowed("a@example.com"))
+        scope.features = {"ocr_history"}
+        self.assertFalse(guides.allowed("a@example.com"))
+        self.assertFalse(guides.allowed("Guest"))
+
 if __name__ == "__main__":
     unittest.main()

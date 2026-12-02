@@ -187,13 +187,17 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(chat(), ["collection", "purchase"])
         kind[0] = registry.NO_LEDGER
         self.assertEqual(chat(), [])
-        kind[0] = None  # 判不出：不过滤
-        self.assertEqual(chat(), ["collection", "purchase"])
-        kind[0] = registry.NO_COMPANY  # 还没挂公司：只出不挑账本的（三种都声明了），只对 Express 的选好公司再出（主会话 11-19）
+        kind[0] = None  # 回了不认识的值：判不出，只出不挑账本的（三种都声明了），错误上报（12-02 一套菜单规则：宁可少出不错出）
         self.assertEqual(chat(), ["purchase"])
-        ATTRS["app.ledger"] = lambda session_id: 1 / 0
-        self.assertIsNone(registry.ledger_of("S1"))
         self.assertIn("Assistant guide ledger check failed", [title for title, _m in LOGGED])
+        kind[0] = registry.NO_COMPANY  # 还没挂公司：一项都不出（12-02 一套菜单规则：没选公司不出业务菜单，只留公司按钮）
+        self.assertEqual(chat(), [])
+        LOGGED.clear()
+        ATTRS["app.ledger"] = lambda session_id: 1 / 0
+        self.assertEqual(registry.ledger_of("S1"), registry.UNKNOWN)
+        self.assertEqual(chat(), ["purchase"])
+        self.assertIn("Assistant guide ledger check failed", [title for title, _m in LOGGED])
+        self.assertEqual(registry.ledger_of(""), registry.NO_COMPANY)  # 没有对话号也没给公司：没挂公司，不问产品
         HOOKS.pop(registry.LEDGER_HOOK)
         self.assertIsNone(registry.ledger_of("S1"))  # 产品没声明：不过滤
 
@@ -222,10 +226,10 @@ class RegistryTests(unittest.TestCase):
                 mock.patch("pearnly_core.assistant.projects", projects, create=True), \
                 mock.patch("pearnly_core.assistant.sessions", sessions, create=True):
             chat = lambda *args: guided.offered_for(*args)["chat"]  # noqa: E731
-            self.assertEqual(chat("", ""), ["purchase"])  # 没选公司：只出不挑账本的
+            self.assertEqual(chat("", ""), [])  # 没选公司：一项都不出（12-02 一套菜单规则）
             self.assertEqual(chat("", "CO-EXP"), ["collection", "purchase"])  # 选了 Express 公司：Express 的业务出来
             self.assertEqual(chat("", "CO-MR"), ["purchase"])
-            self.assertEqual(chat("", "CO-OTHER"), ["purchase"])  # 本人不能用：当没选，不问产品
+            self.assertEqual(chat("", "CO-OTHER"), [])  # 本人不能用：当没选，不问产品
             self.assertNotIn(("", "CO-OTHER"), seen)
             self.assertEqual(chat("S1", "CO-MR"), ["collection", "purchase"])  # 有对话号：只看对话
             self.assertEqual(seen[-1], ("S1", None))

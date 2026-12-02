@@ -54,6 +54,8 @@ type State = {
   sections: readonly Section[];
   /** 设置 → 连接里出哪几种 ERP 的「连接」一行：{种类: 连接接口前缀}（产品按开关、按用户给；{} = 不出）。 */
   connect: Readonly<Record<string, string>>;
+  /** 本人能用、已建的公司恰好一家时是它（服务端 projects.only），新建页自动选上；零家、多家为 null（12-02 一套菜单规则）。 */
+  only: { id: string; title: string } | null;
   projects: ProjectRow[];
   filings: Record<string, Filing>;
   draft: Filing;
@@ -74,6 +76,7 @@ export const useProjects = create<State>(() => ({
   api: "",
   sections: [],
   connect: {},
+  only: null,
   projects: [],
   filings: {},
   draft: NO_FILING,
@@ -93,7 +96,8 @@ let readAt = -Infinity;
 /** 最近读完的一次公司列表的请求发出的时刻（还没读过是 -Infinity）。 */
 export const projectsSeen = () => readAt;
 
-type ProjectsReply = { kind?: string | null; period?: boolean; scope?: boolean; projects?: ProjectRow[]; api?: string; sections?: unknown[]; connect?: unknown };
+type ProjectsReply = { kind?: string | null; period?: boolean; scope?: boolean; projects?: ProjectRow[]; api?: string; sections?: unknown[]; connect?: unknown;
+  only?: { id?: string; title?: string } | null };
 
 /** 声明里的 connect：只留「种类 → 接口前缀」都是非空字符串的。 */
 export function connectOf(value: unknown): Record<string, string> {
@@ -133,6 +137,7 @@ export function refreshProjects(): Promise<ProjectKind> {
         api: kind && typeof out?.api === "string" ? out.api : "",
         sections: kind ? sectionsOf(out?.sections) : [],
         connect: connectOf(out?.connect),
+        only: kind && out?.only && typeof out.only.id === "string" && out.only.id ? { id: out.only.id, title: String(out.only.title ?? "") } : null,
         projects: sortRows([...kept, ...rows]),
       });
       readAt = seen;
@@ -448,7 +453,7 @@ export function resetProjects() {
   provisional.clear();
   holds.clear();
   store.setState({
-    loaded: false, kind: null, period: false, scope: false, api: "", sections: [], connect: {}, projects: [], filings: {}, draft: NO_FILING, shown: {},
+    loaded: false, kind: null, period: false, scope: false, api: "", sections: [], connect: {}, only: null, projects: [], filings: {}, draft: NO_FILING, shown: {},
     requestedGroup: null, more: EMPTY_CURSOR, error: "",
   });
 }

@@ -34,5 +34,28 @@ class GuideLedger(unittest.TestCase):
         self.of_session.assert_called_once_with("S1")
 
 
+
+class MenuRule(unittest.TestCase):
+    """12-02 一套菜单规则：采购 / 销售各按自己的功能出（`access.guard`，同网页）；本人可见的公司恰好一家才自动选。"""
+
+    def test_purchase_and_sales_follow_their_own_function(self):
+        from pearnly_erp_portal.express import cc_guides
+
+        held = {"buyer@x": {"purchase.write"}, "seller@x": {"sales.write"}}
+        with patch("pearnly_erp_portal.access.guard.has", side_effect=lambda cap, user=None: cap in held.get(user, set())):
+            self.assertEqual((cc_guides.allowed_purchase("buyer@x"), cc_guides.allowed_sales("buyer@x")), (True, False))
+            self.assertEqual((cc_guides.allowed_purchase("seller@x"), cc_guides.allowed_sales("seller@x")), (False, True))
+            self.assertFalse(cc_guides.allowed_purchase("Guest"))
+        self.assertEqual({guide["id"]: guide.get("allowed") for guide in cc_guides.GUIDES},
+                         {"purchase": "pearnly_erp_portal.express.cc_guides.allowed_purchase",
+                          "sales": "pearnly_erp_portal.express.cc_guides.allowed_sales"})
+
+    def test_only_one_visible_company_is_named(self):
+        from pearnly_erp_portal.masters import cc_projects
+
+        for visible, want in (({"CO-1"}, "CO-1"), ({"CO-1", "CO-2"}, ""), (set(), "")):
+            with patch.object(cc_projects, "_visible", return_value=visible):
+                self.assertEqual(cc_projects.only("u@x"), want, visible)
+
 if __name__ == "__main__":
     unittest.main()

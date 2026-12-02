@@ -61,6 +61,17 @@ class PickerSourceTests(unittest.TestCase):
         self.assertIn("onClick={() => load(search, erp, rows.length)}", self.picker)
         self.assertIn("setMore(out.rows.length >= CHOICES_PAGE);", self.picker)
 
+    def test_the_only_company_is_picked_once_on_a_new_chat(self):
+        # 12-02 一套菜单规则：本人只有一家公司（服务端 projects.only）新的空白对话自动选上，每段新对话一次（之后点「最近」不再选回来）；
+        # 多家不预选；新建页没选公司不出业务菜单（服务端 offered_for 回空）
+        chin = read("components/assistant-ui/projects.tsx")
+        body = chin[chin.index("const DraftChin: FC"):chin.index("\n};", chin.index("const DraftChin: FC"))]
+        self.assertIn("const only = useProjects((s) => s.only);", body)
+        self.assertIn("if (!only || draft.project || autoPicked.has(threadId)) return;", body)
+        self.assertIn("pick(only.id, only.title);", body)
+        store = read("lib/managed-agents/projects.ts")
+        self.assertIn("only: kind && out?.only && typeof out.only.id === \"string\" && out.only.id", store)
+
     def test_recents_first_and_the_current_company_is_ticked(self):
         body = self.picker.split('data-slot="cc-candidates">', 1)[1]
         self.assertLess(body.index('data-slot="cc-company-picker-recents"'), body.index("rows.map((row) => ("))

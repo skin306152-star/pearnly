@@ -393,6 +393,9 @@ export const WelcomeFiling: FC = () => {
   );
 };
 
+/** 已经自动选过公司的新对话（本页内，按对话的本地编号）。 */
+const autoPicked = new Set<string>();
+
 /** 新的空白对话（还没建会话）：「公司 ▾」点了弹选择公司窗口（company-picker.tsx：连接里读到的全部账套公司，选了就在这段对话里
  *  用它，没建过的顺手建），选了公司后接月份、分店与账套（本对话账套，period-chip 的 LedgerChip）。有公司分组的产品（Cowork、ERP）一直显示：一家都没有时弹窗里给「连接」。
  *  月份、分店的菜单默认向上开（下巴），手机问候下面那一行向下开。 */
@@ -412,6 +415,14 @@ const DraftChin: FC<{ side?: "top" | "bottom" }> = ({ side = "top" }) => {
     if (project === draft.project) return;
     setDraft(project ? { project, period: withPeriod ? chatMonth() : "", scope: "" } : NO_FILING);
   };
+  // 本人只有一家公司：新的空白对话打开时自动选上（每段新对话一次；用户之后点「最近」不再选回来）；多家不预选（12-02 一套菜单规则）
+  const only = useProjects((s) => s.only);
+  const threadId = useAuiState((s) => s.threadListItem.id);
+  useEffect(() => {
+    if (!only || draft.project || autoPicked.has(threadId)) return;
+    autoPicked.add(threadId);
+    pick(only.id, only.title);
+  }, [only, threadId]); // eslint-disable-line react-hooks/exhaustive-deps -- 只在拿到「只有一家」或换了一段新对话时选一次
   return (
     <>
       <button

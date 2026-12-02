@@ -161,7 +161,23 @@ def listing() -> dict:
                      "last_active": stat["last_active"], "count": stat["count"]})
     rows.sort(key=lambda row: row["last_active"], reverse=True)
     out["projects"] = rows
+    out["only"] = only(found, user)
     return out
+
+
+def only(found, user) -> dict | None:
+    """本人能用、已建的公司恰好一家时回它 ``{id, title}``（新建页自动选上，12-02 一套菜单规则）；零家、多家、产品没声明 ``only`` 回 None。
+    「一家」按产品的已建主档数（provider ``only(user) -> 编号``，本人可用的），选择弹窗里还没建的账套不算。"""
+    pick = getattr(found, "only", None) if found else None
+    if not pick:
+        return None
+    try:
+        ref = str(pick(user) or "")
+    except Exception:  # noqa: BLE001 — 判不出就不自动选，不挡侧栏
+        frappe.log_error(title="Assistant only project check failed")
+        return None
+    view = _view({ref: {}}, user).get(ref) if ref else None
+    return {"id": ref, "title": str(view.get("title") or "")} if view else None
 
 
 def of_session(session_id) -> tuple[str, str, str]:
