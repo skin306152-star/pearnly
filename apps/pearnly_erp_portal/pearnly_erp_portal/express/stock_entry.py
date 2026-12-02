@@ -316,7 +316,7 @@ def prepare(body, company_row, ensure_masters) -> dict:
     """``{"payload", "book"}`` 或 ``{"hold": 原因, ...}``（同 `prepare.prepare` 的形状，`push.send` 照样处理）。"""
     from pearnly_erp_portal.express import prepare as invoices
 
-    picked = target.pick(company_row, body["date"], conversation.wanted(company_row))
+    picked = target.pick(company_row, body["date"], conversation.wanted_for(company_row, body.get(contracts.CONVERSATION_BOOK)))
     company_name = company_row.get("company_name") or company_row["name"]
     if picked["reason"] == contracts.SEVERAL_BOOKS:
         return {"hold": contracts.CHOICE + ":" + choices.ACCOUNT_SET, "needed": invoices._needed_book(picked, company_name)}

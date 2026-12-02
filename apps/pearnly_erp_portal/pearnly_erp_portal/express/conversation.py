@@ -114,8 +114,31 @@ def wanted(company_row, task=None):
     return None if pin is None else pin["key"]
 
 
-__all__ = ["LEDGER_NEEDED", "carried", "for_session", "for_task", "handing_in", "operator_handing_in", "pinned", "session",
-           "wanted"]
+# 单据 ``ledger_book_from``：``ledger_book`` 是建单那一刻的本对话账套（只由 `push.queue` 写，12-02 单上记账套兜底）；空 = 没有来由
+# （准备停下 / 排件时按日期写上的，重试时不算数）
+FROM_CONVERSATION = "conversation"
+
+
+def recorded(row) -> str:
+    """单上记的本对话账套键：``ledger_book_from`` 是对话定的才回 ``ledger_book``，按日期写上的、没记的回空串。"""
+    if not row:
+        return ""
+    field = row.get if hasattr(row, "get") else lambda key: getattr(row, key, None)
+    return str(field("ledger_book") or "") if field("ledger_book_from") == FROM_CONVERSATION else ""
+
+
+def wanted_for(company_row, recorded_key="", task=None):
+    """准备一张单时交给 `target.pick` 的 ``wanted``，所有写账准备同一顺序：此刻在 CC 对话 / 代录任务里 → 本对话账套（:func:`wanted`）；
+    否则单上记的本对话账套（:func:`recorded`，对话外的每分钟重试、「再写一次」、答题后重准备都写对话那本，不按日期另挑）；
+    都没有 → None（按单据日期，网页 / LINE 建的单与旧单照旧）。"""
+    found = wanted(company_row, task)
+    if found is not None:
+        return found
+    return str(recorded_key) if recorded_key else None
+
+
+__all__ = ["FROM_CONVERSATION", "LEDGER_NEEDED", "carried", "for_session", "for_task", "handing_in", "operator_handing_in",
+           "pinned", "recorded", "session", "wanted", "wanted_for"]
 
 
 def guide_ledger(session_id, project=None):

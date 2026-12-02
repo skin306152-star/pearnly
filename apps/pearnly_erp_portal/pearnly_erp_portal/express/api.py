@@ -14,7 +14,7 @@ from pearnly_core.cc_desktop.wire import ack_rules
 from pearnly_core.express_rules.push import choices as choice_rules
 
 from pearnly_erp_portal.access import guard
-from pearnly_erp_portal.express import choices, contracts, facts, masters, pos_day, prepare, push, target, waiting
+from pearnly_erp_portal.express import choices, contracts, conversation, facts, masters, pos_day, prepare, push, target, waiting
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.mrerp import contracts as mrerp_contracts, push as mrerp_push
 
@@ -47,7 +47,7 @@ def _document(doctype, name, write=False):
         frappe.throw(_("Not Permitted"), frappe.PermissionError)
     guard.require(CAPABILITIES[doctype][1 if write else 0])
     fields = ["name", "status", "ledger_state", "ledger_docnum", "ledger_reason", "ledger_needed", "ledger_job",
-              "ledger_book", "ledger_target"]
+              "ledger_book", "ledger_book_from", "ledger_target"]
     if doctype == push.STOCK:
         fields += ["ledger_void_state", "ledger_void_reason", "ledger_void_job"]  # 作废原单（B 段 ①，先只开出入库单）
     if doctype == push.POS_DAY:
@@ -175,7 +175,8 @@ def _party_blocked(doctype, row, job):
     elif code in prepare.GROUP_CODES:
         if doctype in (push.STOCK, push.COUNT):
             # 库存单里新建的存货判不出存货科目（多仓闭环 P3x）：按这张单的日期用的那份账套问存货科目组
-            needed = prepare.book_group_needed(push._company(row.company), push.document(doctype, row.name)["date"])
+            body = push.document(doctype, row.name)
+            needed = prepare.book_group_needed(push._company(row.company), body["date"], body.get(contracts.CONVERSATION_BOOK))
         else:
             needed = prepare.group_needed(push.document(doctype, row.name), push._company(row.company))
     elif code in prepare.SERVICE_VAT_CODES:
@@ -235,9 +236,10 @@ def _view(doctype, row):
                 "waiting": waiting.of_job(row.ledger_void_state, row.ledger_void_job)}
     stuck = _pos_stuck(doctype, row, job)
     return {"state": row.ledger_state or "", "docnum": row.ledger_docnum or "", "reason": row.ledger_reason or "",
-            # 「没有账套」说出日期与已连接各本的期间（用户 11-14）
-            "reason_text": target.company_no_book_text(row.company, row.day)
-            if row.ledger_reason == contracts.NO_BOOK and row.get("day") else "",
+            # 「没有账套」说出日期与已连接各本的期间（用户 11-14）；单上记的本对话账套没连接时照实说那本（每分钟再看，连上接着写）
+            "reason_text": (target.recorded_missing_text() if conversation.recorded(row)
+                            else target.company_no_book_text(row.company, row.day) if row.get("day") else "")
+            if row.ledger_reason == contracts.NO_BOOK else "",
             "needed": needed, "can_answer": bool(needed) and guard.has(CAPABILITIES[doctype][1]),
             # 代录交的那件不给「再写一次」（`retry` 拒：代录的单由代录再录；被拦那一项答过后不再列，按钮出来也只会报错）
             # 迟到写成转人工（已写进 Express、单号在单据上）不给「再写一次」：再写就是第二张（主会话 11-28；`retry` 也拒）

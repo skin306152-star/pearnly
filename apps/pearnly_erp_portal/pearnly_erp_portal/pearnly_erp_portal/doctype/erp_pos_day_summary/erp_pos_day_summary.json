@@ -25,6 +25,7 @@
   "ledger_sent_at",
   "ledger_job",
   "ledger_book",
+  "ledger_book_from",
   "ledger_needed",
   "ledger_target"
  ],
@@ -177,6 +178,15 @@
    "no_copy": 1
   },
   {
+   "fieldname": "ledger_book_from",
+   "fieldtype": "Select",
+   "label": "Express Account Set Source",
+   "options": "\nconversation",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
    "fieldname": "ledger_needed",
    "fieldtype": "Long Text",
    "label": "Express Choices Needed",
@@ -196,7 +206,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-02 19:00:00.000000",
+ "modified": "2026-12-02 12:00:00.000000",
  "module": "Pearnly ERP Portal",
  "name": "ERP POS Day Summary",
  "naming_rule": "Expression",

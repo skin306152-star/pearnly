@@ -109,7 +109,7 @@ def service_vat_needed(doc, company_row):
     """被电脑以服务品进项税口径为由拦下后让人选的那一项（``kind = service_vat``，选项 เกณฑ์สิทธิ / เกณฑ์เงินสด）。
     归类键同写账规则问的那一项（`choices.service_vat_subject`，带账套键）；没有账套回 []。"""
     doc = contracts.checked(doc)
-    book = target.pick(company_row, doc["date"], conversation.wanted(company_row)).get("book")
+    book = target.pick(company_row, doc["date"], conversation.wanted_for(company_row, doc.get(contracts.CONVERSATION_BOOK))).get("book")
     if not book:
         return []
     party = doc["party"]
@@ -121,12 +121,14 @@ def service_vat_needed(doc, company_row):
 def group_needed(doc, company_row):
     """被电脑以存货科目组为由拦下后让人选的那一项（``kind = stock_group``）：这份账套过了存货科目判据的组；没有合格的组
     （要先在 Express 里配）或读不到账套资料回 []。"""
-    return book_group_needed(company_row, contracts.checked(doc)["date"])
+    doc = contracts.checked(doc)
+    return book_group_needed(company_row, doc["date"], doc.get(contracts.CONVERSATION_BOOK))
 
 
-def book_group_needed(company_row, date):
-    """这家公司这个日期用的那份账套要人选的存货科目组（:func:`group_needed`；库存单在 CC 里新建存货被拦下也用它，多仓闭环 P3x）。"""
-    picked = target.pick(company_row, date, conversation.wanted(company_row))
+def book_group_needed(company_row, date, recorded=""):
+    """这家公司这个日期用的那份账套要人选的存货科目组（:func:`group_needed`；库存单在 CC 里新建存货被拦下也用它，多仓闭环 P3x）。
+    ``recorded``：单上记的本对话账套（`push.document` 的 `contracts.CONVERSATION_BOOK`）。"""
+    picked = target.pick(company_row, date, conversation.wanted_for(company_row, recorded))
     book = picked.get("book")
     data = facts.load(book["key"]) if book else None
     if data is None:
@@ -139,7 +141,7 @@ def party_needed(doc, company_row):
     """写进去被电脑以对方档为由拦下后，让人选的那一项（``kind = party``）：这份账套里同税号的对方档，没税号按名称相近的，
     都没有就整张对方档表。选的值按公司记住（与写账规则问对方档同一个归类键），再准备时照选的写。读不到账套资料回 []。"""
     doc = contracts.checked(doc)
-    picked = target.pick(company_row, doc["date"], conversation.wanted(company_row))
+    picked = target.pick(company_row, doc["date"], conversation.wanted_for(company_row, doc.get(contracts.CONVERSATION_BOOK)))
     data = facts.load(picked["book"]["key"]) if picked.get("book") else None
     if data is None:
         return []
@@ -190,7 +192,7 @@ def prepare(doc, company_row, ensure_masters):
         doc = contracts.checked(doc)
     except contracts.DocumentError as error:
         return {"failed": error.code}
-    picked = target.pick(company_row, doc["date"], conversation.wanted(company_row))
+    picked = target.pick(company_row, doc["date"], conversation.wanted_for(company_row, doc.get(contracts.CONVERSATION_BOOK)))
     company_name = company_row.get("company_name") or company_row["name"]
     if picked["reason"] == contracts.SEVERAL_BOOKS:
         return {"hold": contracts.CHOICE + ":" + choices.ACCOUNT_SET, "needed": _needed_book(picked, company_name)}

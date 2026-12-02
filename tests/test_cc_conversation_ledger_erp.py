@@ -452,7 +452,205 @@ class PlanGateTests(base.PushModule):
     def test_the_operator_submits_the_intake_record_inside_the_hand_in_scope(self):
         source = (base.ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py").read_text(encoding="utf-8")
         body = source[source.index("def _submit_intake("):source.index("def _partial_docnums(")]
-        self.assertIn("with conversation.operator_handing_in():\n                chat_intake.submit_chat(row.name)", body)
+        self.assertIn("with conversation.for_task(task), conversation.operator_handing_in():\n                chat_intake.submit_chat(row.name)", body)
+
+
+class RecordedBookTests(_Books):
+    """12-02 单上记账套兜底（管钱底线「只写对话选中的账套」）：对话外准备一张对话里建的单，写单上记的本对话账套，不按日期另挑。
+
+    两本不同年度：T.7（2024，次年段到 2025-12-31）、T.8（2025，这家这一年选过它）。票据日期 2025-06-15 按日期选的是 T.8
+    （本年期间优先），对话里选的是 T.7（期间也覆盖这一天，Express 收得下）——对话外重试必须仍写 T.7。"""
+
+    DAY = "2025-06-15"
+
+    def setUp(self):
+        super().setUp()
+        frappe.local.pearnly_assistant = None  # 对话外：每分钟巡检、「再写一次」、答题后重准备都不在对话里
+        # 2025 年度 T.8 / T.9 同期，这家选过 T.8：按日期就是 T.8（选过的那本）
+        choices.remember(COMPANY["name"], choices.ACCOUNT_SET, "year:2025-01-01", self.t8, "T.8")
+
+    def test_by_date_the_other_year_would_be_picked(self):
+        self.assertEqual(target.pick(COMPANY, self.DAY)["book"]["key"], self.t8)
+
+    def test_outside_the_conversation_a_recorded_book_is_written_not_the_dated_one(self):
+        self.masters(self.t7)
+        result = self.prepare(base.doc(date=self.DAY, **{E.CONVERSATION_BOOK: self.t7}))
+        self.assertNotIn("hold", result, result)
+        self.assertEqual((result["book"]["key"], result["payload"]["account_set"]), (self.t7, T7_PATH))
+
+    def test_two_books_of_one_year_write_the_recorded_one_not_the_remembered_one(self):
+        self.masters(self.t9)
+        day = "2026-06-15"  # T.8 / T.9 同期：按日期写这家选过的 T.8
+        self.assertEqual(target.pick(COMPANY, day)["book"]["key"], self.t8)
+        result = self.prepare(base.doc(date=day, **{E.CONVERSATION_BOOK: self.t9}))
+        self.assertNotIn("hold", result, result)
+        self.assertEqual(result["book"]["key"], self.t9)
+
+    def test_a_recorded_book_no_longer_connected_or_out_of_period_stops_instead_of_picking_by_date(self):
+        result = self.prepare(base.doc(date=self.DAY, **{E.CONVERSATION_BOOK: "gone"}))
+        self.assertEqual((result["hold"], result.get("book")), (E.NO_BOOK, None))
+        result = self.prepare(base.doc(date="2027-03-01", **{E.CONVERSATION_BOOK: self.t7}))
+        self.assertEqual((result["hold"], result["book"]["key"]), (E.PERIOD_OUTSIDE, self.t7))
+
+    def test_inside_a_conversation_its_own_account_set_still_comes_first(self):
+        frappe.local.pearnly_assistant = {"session_id": "sesn_1"}
+        with mock.patch.object(conversation, "_conversation_of",
+                               lambda task: (COMPANY["name"], {"status": "set", "id": self.t8, "label": "T.8"})):
+            self.assertEqual(conversation.wanted_for(COMPANY, self.t7), self.t8)
+        frappe.local.pearnly_assistant = None
+        self.assertEqual(conversation.wanted_for(COMPANY, self.t7), self.t7)
+        self.assertIsNone(conversation.wanted_for(COMPANY, ""))  # 没记：按日期（网页 / LINE / 旧单照旧）
+
+    def test_only_a_book_recorded_by_the_conversation_counts(self):
+        # 准备停下时按日期写上的 ledger_book（没有来由）不算：旧单重试照旧按日期，不被钉在当时那本
+        self.assertEqual(conversation.recorded({"ledger_book": self.t7, "ledger_book_from": "conversation"}), self.t7)
+        for row in ({"ledger_book": self.t7}, {"ledger_book": self.t7, "ledger_book_from": ""}, {}, None,
+                    types.SimpleNamespace(ledger_book=self.t7, ledger_book_from=None)):
+            self.assertEqual(conversation.recorded(row), "", row)
+
+    def test_the_stock_entry_the_needed_items_and_the_precheck_use_the_recorded_book(self):
+        _utils(self)
+        from pearnly_erp_portal.express import precheck, prepare, stock_entry
+        body = {"date": self.DAY, "lines": [{"product": "P1"}], E.CONVERSATION_BOOK: self.t7}
+        self.assertEqual(stock_entry.prepare(body, COMPANY, lambda c, chosen: self.reads.append(chosen["key"])).get("hold"),
+                         E.READING)
+        self.assertEqual(self.reads, [self.t7])
+        seen = []
+        with mock.patch.object(prepare.target, "pick", lambda row, day, wanted=None: seen.append(wanted) or {"book": None}):
+            prepare.party_needed(base.doc(date=self.DAY, **{E.CONVERSATION_BOOK: self.t7}), COMPANY)
+            prepare.service_vat_needed(base.doc(date=self.DAY, **{E.CONVERSATION_BOOK: self.t7}), COMPANY)
+            prepare.group_needed(base.doc(date=self.DAY, **{E.CONVERSATION_BOOK: self.t7}), COMPANY)
+            prepare.party_needed(base.doc(date=self.DAY), COMPANY)
+        self.assertEqual(seen, [self.t7, self.t7, self.t7, None])
+        table = fake.STATE.db.table("Purchase Document")
+        table["PUR-9"] = {"name": "PUR-9", "company": COMPANY["name"], "doc_date": self.DAY, "ledger_book": self.t7,
+                          "ledger_book_from": "conversation"}
+        with mock.patch.object(precheck.push, "_company", lambda name: COMPANY):
+            self.assertEqual(precheck._book_of("Purchase Document", "PUR-9", COMPANY["name"]), self.t7)
+            table["PUR-9"].update(ledger_book=None, ledger_book_from=None)
+            self.assertEqual(precheck._book_of("Purchase Document", "PUR-9", COMPANY["name"]), self.t8)  # 没记：按日期
+
+    def test_the_pos_day_refund_and_exempt_mode_read_the_recorded_book(self):
+        from pearnly_erp_portal.express import pos_day
+        seen = []
+        with mock.patch.object(target, "pick", lambda row, day, wanted=None: seen.append(wanted) or {"book": None}):
+            pos_day._cross_year(COMPANY["name"], "2024-12-30", self.DAY, self.t7)
+            pos_day._exempt_mode(COMPANY["name"], self.DAY, self.t7)
+            pos_day._exempt_mode(COMPANY["name"], self.DAY)
+        self.assertEqual(seen, [None, self.t7, self.t7, None])  # 原 HS 那本按原单日期，退货 / 免税看的那本按单上记的
+
+
+    def test_a_recorded_book_that_is_not_connected_is_named_on_the_pending_list(self):
+        # 停下要看得见原因：单上记的本对话账套没连接 ≠ 日期不在已连接各本的期间里（那句会误导：别的账套可能正好覆盖这天）
+        from pearnly_erp_portal.express import pending
+        row = {"name": "PUR-1", "company": COMPANY["name"], "doctype": "Purchase Document", "ledger_state": E.HELD,
+               "ledger_reason": E.NO_BOOK, "number": "PUR-1", "party": "", "total": None, "date": self.DAY,
+               "direction": "", "recorded": True}
+        dated = {COMPANY["name"]: lambda day: "dated " + day}
+        self.assertEqual(pending._item(row, dated)["reason_label"], target.recorded_missing_text())
+        self.assertEqual(pending._item({**row, "recorded": False}, dated)["reason_label"], "dated " + self.DAY)
+
+
+class RecordedBookPushTests(base.PushModule):
+    """建单时记、准备时读、停下不抹（`push.queue` / `document` / `_send` / `poll`）。"""
+
+    LINKED = "2026-10-20 00:00:00"
+
+    def setUp(self):
+        super().setUp()
+        base.LinkStates.link_fixture(self)
+        fake.STATE.db.table("ERP Company")["CO-1"].update(express_enabled=1, express_linked_at=self.LINKED)
+        self.table = fake.STATE.db.table("Purchase Document")
+        self.table["PUR-1"] = {"name": "PUR-1", "status": "submitted", "doc_kind": "purchase_invoice", "company": "CO-1",
+                               "creation": "2026-10-21 09:00:00", "ledger_state": "", "owner": "staff@x"}
+        self.pin = {"status": "set", "key": "K-1", "label": "T.7", "options": []}
+        self.inside = False
+        patcher = mock.patch.object(conversation, "pinned", lambda row, task=None: self.pin if (
+            self.inside or conversation._TASK.get()) else None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.queued = []
+        for patcher in (mock.patch.object(frappe, "enqueue", lambda method, **kw: self.queued.append(kw), create=True),
+                        mock.patch.object(self.push, "_eligible", lambda doctype, doc: True)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def queue(self):
+        self.table["PUR-1"].update(ledger_state="", ledger_book=None, ledger_book_from=None)
+        self.push.queue("Purchase Document", "PUR-1")
+        return {key: self.table["PUR-1"].get(key) for key in ("ledger_state", "ledger_book", "ledger_book_from")}
+
+    def test_a_document_built_in_a_conversation_records_its_account_set_when_queued(self):
+        self.inside = True
+        self.assertEqual(self.queue(), {"ledger_state": E.QUEUED, "ledger_book": "K-1", "ledger_book_from": "conversation"})
+
+    def test_the_operator_hand_in_records_the_tasks_account_set(self):
+        with conversation.for_task("TK1"), conversation.operator_handing_in():
+            self.assertEqual(self.queue()["ledger_book"], "K-1")
+        self.assertEqual(self.queued, [])
+
+    def test_web_line_and_an_undecided_conversation_record_nothing(self):
+        self.assertEqual(self.queue(), {"ledger_state": E.QUEUED, "ledger_book": None, "ledger_book_from": None})
+        self.inside = True
+        self.pin = {"status": "needed", "key": "", "label": "", "options": []}
+        self.assertEqual(self.queue(), {"ledger_state": E.QUEUED, "ledger_book": None, "ledger_book_from": None})
+
+    def test_the_document_body_carries_only_a_conversation_book(self):
+        with mock.patch.object(self.push, "_document", lambda doctype, name: {"ref": name}):
+            self.table["PUR-1"].update(ledger_book="K-1", ledger_book_from="conversation")
+            self.assertEqual(self.push.document("Purchase Document", "PUR-1"), {"ref": "PUR-1", E.CONVERSATION_BOOK: "K-1"})
+            self.table["PUR-1"].update(ledger_book_from=None)  # 按日期写上的（旧单）：不带，准备照旧按日期
+            self.assertEqual(self.push.document("Purchase Document", "PUR-1"), {"ref": "PUR-1"})
+
+    def held(self, recorded):
+        self.table["PUR-1"].update(ledger_state=E.QUEUED, ledger_reason="", ledger_job=None, ledger_book="K-1",
+                                   ledger_book_from="conversation" if recorded else None)
+        with mock.patch.object(self.push, "document", lambda doctype, name: {"ref": name, "number": name, "lines": [1]}), \
+                mock.patch.object(self.push, "_prepare_body", lambda doctype, company, body: (
+                    {"hold": E.NO_BOOK, "book": None}, None, None)):
+            out = self.push.send("Purchase Document", "PUR-1")
+        return out, self.table["PUR-1"].get("ledger_book")
+
+    def test_a_hold_does_not_wipe_the_recorded_book(self):
+        self.assertEqual(self.held(True), ({"status": "held", "reason": E.NO_BOOK}, "K-1"))
+        self.assertEqual(self.held(False), ({"status": "held", "reason": E.NO_BOOK}, None))  # 旧单照旧
+
+    def test_the_minute_poll_leaves_a_fresh_conversation_document_to_the_request_that_built_it(self):
+        import datetime as dt
+        prepared = []
+        patcher = mock.patch.object(self.push, "now_datetime", lambda: dt.datetime(2026, 10, 24, 10, 0))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.table["PUR-1"].update(ledger_state=E.QUEUED, ledger_reason="", ledger_job=None, ledger_book="K-1",
+                                   ledger_book_from="conversation", creation="2026-10-24 09:58:00")
+        with mock.patch.object(self.push, "_document", lambda doctype, name: {"ref": name, "number": name, "lines": [1]}), \
+                mock.patch.object(self.push, "_prepare_body", lambda doctype, company, body: prepared.append(
+                    conversation.wanted_for({"name": "CO-1"}, body.get(E.CONVERSATION_BOOK))) or (
+                    {"hold": E.READING, "book": {}}, None, None)):
+            self.assertEqual(self.push.send("Purchase Document", "PUR-1", poll=True)["status"], "skipped")
+            self.assertEqual(prepared, [])
+            # 那次请求中途出错留下的（过了 FRESH_MINUTES）：巡检接着写，写单上那本
+            self.table["PUR-1"]["creation"] = "2026-10-24 09:50:00"
+            self.push.send("Purchase Document", "PUR-1", poll=True)
+            self.table["PUR-1"].update(ledger_state=E.QUEUED, ledger_reason="", creation="2026-10-24 09:59:00",
+                                       ledger_book_from=None)
+            self.push.send("Purchase Document", "PUR-1", poll=True)  # 网页的单不等
+        self.assertEqual(prepared, ["K-1", None])  # 留下的那张写单上那本；网页的单按日期
+
+    def test_the_source_field_is_written_only_by_queue(self):
+        """``ledger_book_from`` 只在 `push.queue` 写（别处绕过就会出现按日期记的账套被当作对话定的）。"""
+        writes = []
+        for path in (base.ROOT / "apps").rglob("*.py"):
+            if "/tests/" in str(path) or path.name.startswith("test_"):
+                continue
+            text = path.read_text(encoding="utf-8")
+            for marker in ('"ledger_book_from":', "ledger_book_from=", "'ledger_book_from':", "ledger_book_from ="):
+                start = 0
+                while (found := text.find(marker, start)) >= 0:
+                    writes.append((path.name, text.rfind("\ndef ", 0, found)))
+                    start = found + 1
+        source = (base.ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/express/push.py").read_text(encoding="utf-8")
+        self.assertEqual(writes, [("push.py", source.index("\ndef queue("))])
 
 
 class PrintedTotalTests(base.Base):

@@ -860,7 +860,7 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
                 # 同一张票已写进 Express：默认跳过（用户 11-09），原因带那张的单号；人在开始前卡片上点了「再录一次」的照交
                 results.append({"doc_id": doc_id, "status": "written", "reason": twin["docnum"]})
                 continue
-            target = _submit_intake(company, doc_id, given)
+            target = _submit_intake(company, doc_id, given, task=(batch or {}).get("task"))
             if isinstance(target, dict):
                 results.append(target)
                 continue
@@ -922,7 +922,7 @@ def _intake_twin(company, doc_id) -> dict:
                         lambda: chat_intake.totals(frappe.get_doc(chat_intake.DOCTYPE, row.name), result).get("grand_total"))
 
 
-def _submit_intake(company, doc_id, answers=None):
+def _submit_intake(company, doc_id, answers=None, task=""):
     """开录时把收单记录提交成 ERP 单据（网页同一个入账函数，请求号按记录固定、只入一次），回 ``(doctype, 名, 其余答案)`` 交代录；
     开始前卡片对这条记录答的先写回记录（:func:`apply_intake_answers`），还有定不了的行不提交；提交不了回这一张的结果行（原因原样）。"""
     import json
@@ -946,8 +946,9 @@ def _submit_intake(company, doc_id, answers=None):
                 return {"doc_id": doc_id, "status": "failed", "reason": _(NO_PAYMENT_TEXT)}
             from pearnly_erp_portal.express import conversation
 
-            # 提交出的单不排提交后的后台直写准备：下面 `submit` 紧接着按任务交代录（11-30 真机：后台那件抢先、对话外按日期选账套）
-            with conversation.operator_handing_in():
+            # 提交出的单不排提交后的后台直写准备：下面 `submit` 紧接着按任务交代录（11-30 真机：后台那件抢先、对话外按日期选账套）；
+            # 按任务会话取本对话账套记在单上（`push.queue`，后台 `_resubmit` 里没有对话也取得到）
+            with conversation.for_task(task), conversation.operator_handing_in():
                 chat_intake.submit_chat(row.name)
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
             frappe.db.rollback()

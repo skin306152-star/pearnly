@@ -293,7 +293,8 @@ def _preselect(raw, rows, data, company_row, body, doctype="", name=""):
     """没有记忆时的预选 → ``(值, 来源, 依据词条)``；没把握回空。规则在共用层（`write_precheck.preselect`）。"""
     kind, subject = raw["kind"], raw["subject"]
     if kind == choices.ACCOUNT_SET:
-        found = target.current(company_row, body.get("date") or "", conversation.wanted(company_row)) \
+        found = target.current(company_row, body.get("date") or "",
+                               conversation.wanted_for(company_row, body.get(contracts.CONVERSATION_BOOK))) \
             if body.get("date") else None
         codes = {row["code"] for row in rows}
         if found and found.get("key") in codes and found.get("writable"):
@@ -800,14 +801,16 @@ DATES = {push.PURCHASE: "doc_date", push.SALES: "doc_date", push.POS_DAY: "day",
 
 
 def _book_of(doctype, name, company):
-    """这张单写进的账套：CC 对话 / 代录里是本对话账套（`conversation.wanted`，记过的 ``ledger_book`` 也以它为准）；否则记过的
-    （``ledger_book``）就是它，没记按单据日期选（同写入，`target.pick`；同期几份时按选过的或今天该写的）。"""
+    """这张单写进的账套：CC 对话 / 代录里是本对话账套（`conversation.wanted`，记过的 ``ledger_book`` 也以它为准）；否则单上记的本对话
+    账套（建单时记的，`conversation.recorded`）；否则记过的（``ledger_book``）就是它，没记按单据日期选（同写入，`target.pick`；
+    同期几份时按选过的或今天该写的）。"""
     company_row = push._company(company)
-    wanted = conversation.wanted(company_row) if company_row else None
+    row = frappe.db.get_value(doctype, name, ["ledger_book", "ledger_book_from", DATES[doctype]], as_dict=True) or {}
+    # 本对话账套 → 单上记的本对话账套（同写账准备 `conversation.wanted_for`）
+    wanted = conversation.wanted_for(company_row, conversation.recorded(row)) if company_row else None
     if wanted is not None:
         return wanted
-    row = frappe.db.get_value(doctype, name, ["ledger_book", DATES[doctype]], as_dict=True) or {}
-    if row.get("ledger_book"):
+    if row.get("ledger_book"):  # 准备停下时记的那本（按日期选出、要问的项按它出）
         return row["ledger_book"]
     day = str(row.get(DATES[doctype]) or "")[:10] or datetime.now(ZoneInfo("Asia/Bangkok")).date().isoformat()
     found = target.current(company_row, day)

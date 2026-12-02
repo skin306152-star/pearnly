@@ -4113,8 +4113,8 @@ class PosDaySummaries(Base):
                 mock.patch.object(self.pos_day.companies, "vat_registered", lambda company, lookup=False: registered), \
                 mock.patch.object(self.pos_day.receipt_vat, "refresh", lambda names: refreshed.append(list(names))), \
                 mock.patch.object(self.pos_day.receipt_vat, "exempt_total", lambda names: D(exempt)), \
-                mock.patch.object(self.pos_day, "_cross_year", lambda company, first, second: cross_year), \
-                mock.patch.object(self.pos_day, "_exempt_mode", lambda company, day: exempt_mode), \
+                mock.patch.object(self.pos_day, "_cross_year", lambda company, first, second, recorded="": cross_year), \
+                mock.patch.object(self.pos_day, "_exempt_mode", lambda company, day, recorded="": exempt_mode), \
                 mock.patch.object(self.pos_day, "_book_path", lambda company, day: r"C:\Books\T8ACME"), \
                 mock.patch.object(frappe, "utils", types.SimpleNamespace(getdate=lambda value: __import__("datetime").date(2026, 10, 24)),
                                   create=True):

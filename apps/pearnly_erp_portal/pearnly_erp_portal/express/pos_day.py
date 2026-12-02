@@ -202,7 +202,10 @@ def document(name, ref) -> dict:
     税额（主会话 10-25）：标价含税，增值税登记户的小票逐行拆出税额（`cashier.vat`），日汇总合计各行税额、明细按各行税前额交
     （尾差由 `contracts.document` 落到税前）；还不知道这家公司是不是登记户（公司上没记、税务局也没查到）时停下，在单据上问一次。"""
     summary = frappe.db.get_value(DOCTYPE, name, ["company", "day", "first_receipt", "last_receipt", "sales_count",
-                                                  "doc_kind", "against"], as_dict=True)
+                                                  "doc_kind", "against", "ledger_book", "ledger_book_from"], as_dict=True)
+    from pearnly_erp_portal.express import conversation
+
+    recorded = conversation.recorded(summary)  # 单上记的本对话账套（对话外重试也写它，`conversation.wanted_for`）
     refund = (summary.doc_kind or HS) == SR
     against = None
     if refund:
@@ -215,7 +218,7 @@ def document(name, ref) -> dict:
             return {"ref": ref, "hold": REFUND_WAITING}
         # 原 HS 在上一年度的账套（年度账套分开）：照 Express 原生写进退货那天的账套，挂原单号与原单合计、明细「AVGPR」按平均成本回冲
         # （B3b 实录点 ②，S 盘 4,079 张原生 SR 如此；主会话 10-26 定不再停人工）
-        cross_year = _cross_year(summary.company, against.day, summary.day)
+        cross_year = _cross_year(summary.company, against.day, summary.day, recorded)
         against_book = _book_path(summary.company, against.day) if cross_year else ""
     if not _registered(summary.company, lookup=True):
         return {"ref": ref, "hold": f"{contracts.CHOICE}:{VAT_REGISTERED}",
@@ -285,7 +288,7 @@ def document(name, ref) -> dict:
     exempt = _registered(summary.company) == companies.VAT_YES and any(line.get("vat_exempt") for line in items)
     whole = False
     if exempt:
-        mode = _exempt_mode(summary.company, summary.day)
+        mode = _exempt_mode(summary.company, summary.day, recorded)
         if not mode:
             return {"ref": ref, "hold": f"{contracts.CHOICE}:{EXEMPT_MODE}",
                     "needed": [{"kind": EXEMPT_MODE, "subject": "company", "label": "",
@@ -349,14 +352,14 @@ def _registered(company, lookup=False) -> str:
     return choices.assumed(company, VAT_REGISTERED, "company") or companies.vat_registered(company, lookup=lookup)
 
 
-def _cross_year(company, original_day, refund_day) -> bool:
+def _cross_year(company, original_day, refund_day, recorded="") -> bool:
     """原 HS 与退货落在不同的账套（年度账套分开时）：Express 原生跨年退货的写法实录前先停人工（主会话 10-26）。原 HS 按它当时的
-    日期；退货在 CC 对话 / 代录里写进本对话账套（`conversation.wanted`）。"""
+    日期；退货写进的那本同写账准备（`conversation.wanted_for`：本对话账套 → 单上记的 ``recorded`` → 日期）。"""
     from pearnly_erp_portal.express import conversation, push, target
 
     row = push._company(company)
     first = (target.pick(row, str(original_day)).get("book") or {}).get("key")
-    second = (target.pick(row, str(refund_day), conversation.wanted(row)).get("book") or {}).get("key")
+    second = (target.pick(row, str(refund_day), conversation.wanted_for(row, recorded)).get("book") or {}).get("key")
     return bool(first and second and first != second)
 
 
@@ -368,12 +371,13 @@ def _book_path(company, day) -> str:
     return str((target.pick(row, str(day), conversation.wanted(row)).get("book") or {}).get("path") or "")
 
 
-def _exempt_mode(company, day):
-    """单里有免税商品时怎么写：账套开了逐行 VAT（或电脑还没回报这一项）拆开写；没开的按公司问一次、记住复用（没问过回空）。"""
+def _exempt_mode(company, day, recorded=""):
+    """单里有免税商品时怎么写：账套开了逐行 VAT（或电脑还没回报这一项）拆开写；没开的按公司问一次、记住复用（没问过回空）。
+    看的账套同写账准备（`conversation.wanted_for`，``recorded`` 是单上记的本对话账套）。"""
     from pearnly_erp_portal.express import choices, conversation, facts, push, target
 
     row = push._company(company)
-    book = (target.pick(row, str(day), conversation.wanted(row)).get("book") or {}).get("key")
+    book = (target.pick(row, str(day), conversation.wanted_for(row, recorded)).get("book") or {}).get("key")
     if not book or facts.vat_initem(facts.load(book)) in (None, "Y"):
         return EXEMPT_SPLIT
     return choices.chosen(company, EXEMPT_MODE, "company")

@@ -13,6 +13,7 @@
 提交时正好没报的照排，停在「没有账套」每分钟再试。断开优先：断开时这家公司还没写进去的单撤掉、标「已断开」（:func:`detach`）。
 """
 import json
+from datetime import datetime, timedelta
 
 import frappe
 from frappe import _
@@ -137,8 +138,14 @@ def queue(doctype, name):
         return
     if not doc or doc.ledger_state or not _eligible(doctype, doc):
         return
-    frappe.db.set_value(doctype, name, {"ledger_state": contracts.QUEUED, "ledger_reason": "",
-                                        "ledger_target": contracts.LEDGER_EXPRESS}, update_modified=False)
+    values = {"ledger_state": contracts.QUEUED, "ledger_reason": "", "ledger_target": contracts.LEDGER_EXPRESS}
+    pin = conversation.pinned(_company(doc.company)) if doc.company else None
+    if pin and pin["status"] == "set" and pin["key"]:
+        # CC 对话 / 代录里建的单：建单这一刻把本对话账套记在单上（与排队同一事务）。之后不在对话里准备（每分钟重试、「再写一次」、
+        # 答题后重准备、代录中途出错留下的排队单）也写这一本（`conversation.wanted_for`），不按单据日期另挑（12-02 单上记账套兜底）。
+        # ``ledger_book_from`` 只在这里写
+        values.update({"ledger_book": pin["key"], "ledger_book_from": conversation.FROM_CONVERSATION})
+    frappe.db.set_value(doctype, name, values, update_modified=False)
     if conversation.handing_in():
         return  # 代录交单时提交的：同一请求里紧接着按任务交代录，不排后台直写（`conversation.operator_handing_in`）
     carried = conversation.carried()  # CC 引导确定时提交的：后台按那段对话写（本对话账套、写入计划）
@@ -284,7 +291,16 @@ def _matched_product(line, company):
 
 
 def document(doctype, name) -> dict:
-    """这张 ERP 单交给写账规则的样子（`contracts.document`）；出入库单是库存单的样子（`stock_entry.document`）。"""
+    """这张 ERP 单交给写账规则的样子（`contracts.document`）；出入库单是库存单的样子（`stock_entry.document`）。单上记了本对话账套
+    （``ledger_book_from`` 是对话定的）时带 `contracts.CONVERSATION_BOOK`，准备按它选账套。"""
+    body = _document(doctype, name)
+    recorded = conversation.recorded(frappe.db.get_value(doctype, name, ["ledger_book", "ledger_book_from"], as_dict=True))
+    if recorded:
+        body[contracts.CONVERSATION_BOOK] = recorded
+    return body
+
+
+def _document(doctype, name) -> dict:
     if doctype == STOCK:
         return stock_entry.document(name, ref(name, frappe.db.get_value(STOCK, name, "creation")))
     if doctype == POS_DAY:
@@ -474,14 +490,25 @@ def _polled(row) -> bool:
     return not row.ledger_job and (row.ledger_state == contracts.QUEUED or (row.ledger_reason or "") in contracts.POLL_REASONS)
 
 
+FRESH_MINUTES = 5  # 对话里刚建的单巡检先不接的时长（:func:`_fresh_conversation`）；提交到拿行锁之间是毫秒到秒级
+
+
+def _fresh_conversation(row) -> bool:
+    """单上记着本对话账套（`queue`）、排队中还没有件、建单不到 :data:`FRESH_MINUTES` 分钟。"""
+    if not (conversation.recorded(row) and row.ledger_state == contracts.QUEUED and not row.ledger_job and row.creation):
+        return False
+    created = row.creation if isinstance(row.creation, datetime) else datetime.fromisoformat(str(row.creation))
+    return created > now_datetime() - timedelta(minutes=FRESH_MINUTES)
+
+
 def _send(doctype, name, operator, poll=False):
     if not operator and operator_owned(doctype, name):
         return {"status": "held", "reason": contracts.OPERATOR_OWNED}
     # 行锁（原生 SELECT … FOR UPDATE，锁到这次准备写回、提交为止）：同一张单的几次准备（提交后的后台一轮、每分钟 poll、答题后
     # `api.answer`、代录交单、收银日汇总合成后的同步交）一次只进一个，后来的在锁里读到已排的件就退出（11-16 验收：两次准备并行，
     # 晚落库的那次把答题后的账套与要问的项盖回去；按件数现算请求号时还会排出第二件、写两次账）
-    row = frappe.db.get_value(doctype, name, ["name", "creation", "status", "owner", *LEDGER_SEEN, "ledger_target"],
-                              as_dict=True, for_update=True)
+    row = frappe.db.get_value(doctype, name, ["name", "creation", "status", "owner", *LEDGER_SEEN, "ledger_target",
+                                              "ledger_book_from"], as_dict=True, for_update=True)
     if row and row.ledger_target == mrerp_contracts.LEDGER_MRERP and mrerp.enabled():
         return mrerp_push.send(doctype, name)  # 账本是 MR.ERP 的单（「再写一次」、对话直写）：走 MR.ERP 导入直写
     if not row or row.status != ready(doctype) or row.ledger_job or row.ledger_state not in contracts.OPEN_STATES:
@@ -489,6 +516,11 @@ def _send(doctype, name, operator, poll=False):
     if poll and not _polled(row):
         # 巡检用普通读列出这张时它还该交，拿到锁时已被别的路径改了（转成要人选、被人改原因…）：按锁内的现值放弃，不准备、不排件
         # （11-28 B ③b：按旧值决定要不要写）。人工「再写一次」、答题后的 `resume` 不带 ``poll``，照原路径
+        return {"status": "skipped", "reason": row.ledger_reason or ""}
+    if poll and _fresh_conversation(row):
+        # 对话 / 代录里刚建的单（单上记着本对话账套、排队中、还没有件）：提交它的那次请求随后自己准备（代录交单在同一请求里紧接着
+        # 按任务交代录、引导确定排了带对话的后台件），巡检先不接，免得在它拿行锁前抢成直写（masters-match-2 小窗口）。
+        # 那次请求中途出错留下的，过了 :data:`FRESH_MINUTES` 由巡检照单上记的那本接着写
         return {"status": "skipped", "reason": row.ledger_reason or ""}
     company = company_of(doctype, name)
     if not enabled(company):
@@ -529,12 +561,13 @@ def _send(doctype, name, operator, poll=False):
         return {"status": "held" if now.get("ledger_state") == contracts.HELD else "not_ready",
                 "reason": str(now.get("ledger_reason") or "")[:300]}
     book = result.get("book") or {}
+    # 单上记着本对话账套（`queue`）：停下时不改写它（没选出时原来写空，会抹掉对话那本；选出的就是同一本），重试照旧写对话那本
+    kept = {} if conversation.recorded(row) else {"ledger_book": book.get("key") or None}
     if "failed" in result:
         _set(doctype, name, {"ledger_state": contracts.FAILED, "ledger_reason": result["failed"][:500],
                              "ledger_needed": None})
     elif "hold" in result:
-        _set(doctype, name, {"ledger_state": contracts.HELD, "ledger_reason": result["hold"][:500],
-                             "ledger_book": book.get("key") or None,
+        _set(doctype, name, {"ledger_state": contracts.HELD, "ledger_reason": result["hold"][:500], **kept,
                              "ledger_needed": json.dumps(result.get("needed") or [], ensure_ascii=False) or None})
         if result["hold"].startswith(contracts.CHOICE) and result["hold"] != (row.ledger_reason or ""):
             # 提交时还问不了（主档那时还没读到），读到后才发现要人选：同样主动弹出，只在要问的变了时推一次
@@ -542,8 +575,8 @@ def _send(doctype, name, operator, poll=False):
     elif unmapped:
         # 单上的仓在 Express 里没有对应的仓库（主档同步已读过、仍没有码）：不写进 Express 主仓，停下交人（G15）；
         # 在 Express 建好同名仓库、主档同步认领后「再写一次」，或在 Express 里手工处理后标记已处理
-        _set(doctype, name, {"ledger_state": contracts.HELD, "ledger_reason": contracts.WAREHOUSE_UNMAPPED,
-                             "ledger_book": book.get("key") or None, "ledger_needed": None})
+        _set(doctype, name, {"ledger_state": contracts.HELD, "ledger_reason": contracts.WAREHOUSE_UNMAPPED, **kept,
+                             "ledger_needed": None})
     else:
         _set(doctype, name, {"ledger_book": book["key"], "ledger_needed": None, "ledger_sent_at": now_datetime()})
         payload = result["payload"]

@@ -24,7 +24,7 @@ import frappe
 from frappe import _
 
 from pearnly_erp_portal.access import guard
-from pearnly_erp_portal.express import contracts
+from pearnly_erp_portal.express import contracts, conversation
 
 PURCHASE = "Purchase Document"
 SALES = "ERP Sales Document"
@@ -207,7 +207,8 @@ def _ledger_rows(doctype, *, companies=None, names=None, attention=True, user=No
       新 → 旧，最多 `PENDING_MAX` 张；出入库只看本人能看的方向；
     - ``attention=False`` + ``names``：这几张单此刻的账本状态（状态变了时比对进出「待处理」用，不按人筛）。"""
     kind = KINDS[doctype]
-    fields = ["name", "status", kind.date, kind.number, "ledger_state", "ledger_reason", "modified"]
+    fields = ["name", "status", kind.date, kind.number, "ledger_state", "ledger_reason", "ledger_book", "ledger_book_from",
+              "modified"]
     fields += [field for field in (kind.party, kind.total) if field]
     fields += ["warehouse"] if kind.by_warehouse else ["company"]
     fields += ["direction"] if doctype == STOCK else []
@@ -250,6 +251,8 @@ def _ledger_rows(doctype, *, companies=None, names=None, attention=True, user=No
                     "number": row.get(kind.number) or row.name, "party": (row.get(kind.party) or "") if kind.party else "",
                     "total": row.get(kind.total) if kind.total else None, "direction": row.get("direction") or "",
                     "ledger_state": row.ledger_state or "", "ledger_reason": row.ledger_reason or "",
+                    # 单上记着本对话账套（建单时，`push.queue`）：「没有账套」说的是那本没连接，不是日期不在期间里
+                    "recorded": bool(conversation.recorded(row)),
                     "modified": str(row.modified or "")})
     return out
 
@@ -281,8 +284,7 @@ def _item(row, no_book=None) -> dict:
     item = {"document": row["name"], "company": row["company"], "doctype": row["doctype"],
             "reason_code": reason_code(row["ledger_state"], row["ledger_reason"]),
             # 「没有账套」说出日期与已连接各本的期间（用户 11-14；每家公司只查一次，`target.no_book_texts`）
-            "reason_label": (no_book or {})[row["company"]](row["date"])
-            if row["ledger_reason"] == contracts.NO_BOOK and row["company"] in (no_book or {}) and row["date"]
+            "reason_label": _no_book_label(row, no_book) if row["ledger_reason"] == contracts.NO_BOOK
             else reason_label(row["ledger_state"], row["ledger_reason"]),
             "invoice_no": row["number"], "counterparty": row["party"], "amount": _amount(row["total"]),
             "date": row["date"], "filename": "", "month": row["date"][:7], "action": "open", "url": _url(row)}
@@ -290,6 +292,17 @@ def _item(row, no_book=None) -> dict:
         # 要人选的单：带写账前置判定的单号（`express.precheck`），对话尾部的确认卡片按它判、答（单据页照旧能打开）
         item["doc_id"] = precheck_id(row["doctype"], row["name"])
     return item
+
+
+def _no_book_label(row, no_book) -> str:
+    """「没有账套」那一句：单上记的本对话账套没连接时照实说那本（`target.recorded_missing_text`）；否则说出日期与已连接各本的期间。"""
+    if row.get("recorded"):
+        from pearnly_erp_portal.express import target
+
+        return target.recorded_missing_text()
+    if row["company"] in (no_book or {}) and row["date"]:
+        return no_book[row["company"]](row["date"])
+    return reason_label(row["ledger_state"], row["ledger_reason"])
 
 
 def precheck_id(doctype, name) -> str:
@@ -304,7 +317,8 @@ def _items(companies, user=None) -> list:
         if guard.has(kind.capability, user=user):
             rows += _ledger_rows(doctype, companies=companies, user=user)
     rows.sort(key=lambda row: (row["modified"], row["name"]), reverse=True)
-    stopped = {row["company"] for row in rows if row["ledger_reason"] == contracts.NO_BOOK and row["company"]}
+    stopped = {row["company"] for row in rows
+               if row["ledger_reason"] == contracts.NO_BOOK and row["company"] and not row.get("recorded")}
     no_book = None
     if stopped:
         from pearnly_erp_portal.express import target

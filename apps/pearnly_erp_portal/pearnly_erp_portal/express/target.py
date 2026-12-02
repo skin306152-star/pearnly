@@ -150,6 +150,11 @@ def no_book_text(company_row, day, every=None) -> str:
     return _("{0} is outside the periods of the connected account sets: {1}").format(str(day or "")[:10], listed)
 
 
+def recorded_missing_text() -> str:
+    """单上记的本对话账套（建单时，`conversation.recorded`）此刻没连接（不在这家公司的名单里）：停下不另挑（12-02），每分钟再看。"""
+    return _("The account set selected in the conversation is not connected")
+
+
 def books_of(company_row) -> list:
     """这家公司（税号 + 分店）已连接的全部账套，不按日期挑。"""
     tax = contracts.tax13((company_row or {}).get("tax_id"))
@@ -173,4 +178,4 @@ def no_book_texts(companies) -> dict:
 
 
 __all__ = ["books_of", "candidates", "company_no_book_text", "current", "named", "no_book_text", "no_book_texts",
-           "option_name", "pick", "year_subject"]
+           "option_name", "pick", "recorded_missing_text", "year_subject"]
