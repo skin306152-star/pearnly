@@ -10,7 +10,7 @@
 // env(safe-area-inset-bottom) 那一截（键盘盖住了主屏幕指示条）。按可见区域比这个宽度下见过的最高矮多少判断：iOS 整屏高不变、
 // 只缩可见区域；安卓 resizes-content 时整屏也跟着变矮（第 10 轮 A14 实测按整屏比判不出来），所以比的是见过的最高，宽度变了
 // （转屏）重新记。乘 scale：双指放大时可见区域也变矮，不算键盘。键盘收起的那一下发 KEYBOARD_CLOSED（安卓返回键收起键盘时
-// 输入框仍聚焦，输入框据此收回一行，thread.tsx）。
+// 输入框仍聚焦，输入框据此收回一行，thread.tsx）。可见区比 --cc-keyboard-short-h 还矮时另标 data-cc-keyboard-short（快捷项收起，输入框优先）。
 
 // 可见区域比见过的最高矮过这么多像素算键盘弹出（地址栏伸缩只有几十像素）
 const KEYBOARD_MIN = 120;
@@ -33,6 +33,9 @@ export function trackViewport(root: HTMLElement = document.documentElement): () 
     tallest = Math.max(tallest, window.innerHeight, shown);
     const next = tallest - shown > KEYBOARD_MIN;
     root.toggleAttribute("data-cc-keyboard", next);
+    // 键盘弹出后可见区比 --cc-keyboard-short-h（globals.css）还矮：标 data-cc-keyboard-short，手机输入框上方的快捷项收起、输入框优先（12-02）
+    const short = parseFloat(getComputedStyle(root).getPropertyValue("--cc-keyboard-short-h")) || 0;
+    root.toggleAttribute("data-cc-keyboard-short", next && shown < short);
     if (open && !next) window.dispatchEvent(new Event(KEYBOARD_CLOSED));
     open = next;
   };
@@ -43,5 +46,6 @@ export function trackViewport(root: HTMLElement = document.documentElement): () 
     viewport.removeEventListener("resize", fit);
     viewport.removeEventListener("scroll", fit);
     root.removeAttribute("data-cc-keyboard");
+    root.removeAttribute("data-cc-keyboard-short");
   };
 }

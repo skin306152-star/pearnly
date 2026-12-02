@@ -1,0 +1,87 @@
+"""流程用例：CC 对话页 `/assistant` 手机上键盘弹出时输入框露在键盘上方（12-02 iPhone 用户截图：新对话首页点输入框，
+键盘弹起后输入框整个被键盘挡住）。
+
+无头 Chrome 弹不出软键盘：步骤带 `height`（`ui_steps.mjs`）在这一步之前把手机视口改矮，模拟键盘弹出后可见区只剩上面那一截
+（安卓 `interactive-widget=resizes-content` 的整页变矮；iOS 只缩可见区，CC 的手机外壳按 `lib/viewport.ts` 贴可见区，效果同一）。
+高度取 330 与 250（最矮一档）：iPhone 第三方输入法（带候选条）加 Safari 自动填充条时可见区约剩这么多。
+新对话首页（问候、公司条、快捷项、输入框）与已有对话两种都量：输入框整块在可见区里、中心点得到它自己、聚焦着；收起后仍在屏内。
+"""
+from __future__ import annotations
+
+import json
+import uuid
+
+TITLE = "CC 手机键盘：新对话首页与已有对话里，键盘弹出（可见区变矮）后输入框整块露在键盘上方"
+READY = "document.readyState === 'complete' && !!document.querySelector('textarea[aria-label]')"
+VISIBLE = 330
+LOW = 250  # 最矮一档（主会话 12-02）：第三方高键盘加自动填充条、小屏手机时可见区可能只剩这么多；底栏放不下时输入框优先
+
+LIB = (
+    "const until=async(f,n=120)=>{for(let k=0;k<n;k++){try{if(f())return true;}catch(e){} await new Promise(r=>setTimeout(r,250));} return false;};"
+    "const sleep=ms=>new Promise(r=>setTimeout(r,ms));"
+    "const ta=()=>document.querySelector('textarea[aria-label]');"
+    # 输入框整块：在可见区里（上沿 ≥ 0、下沿 ≤ 可见区高）、中心点命中输入框本身
+    "const measure=()=>{const t=ta(); const box=t?.closest('.cc-composer')||t; if(!box) return {error:'no composer'};"
+    " const r=box.getBoundingClientRect(); const h=window.visualViewport?visualViewport.height:innerHeight;"
+    " const tr=t.getBoundingClientRect(); const hit=document.elementFromPoint(tr.left+Math.min(tr.width/2,40),tr.top+tr.height/2);"
+    " return {top:Math.round(r.top), bottom:Math.round(r.bottom), visible:Math.round(h), focused:document.activeElement===t,"
+    " hit:!!hit&&(hit===t||box.contains(hit)), menu:!!document.querySelector('[data-slot=\"cc-business-menu\"]')?.getClientRects().length, empty:!document.querySelector('[data-role=\"user\"]'),"
+    " clear:r.height>0&&r.top>=-1&&r.bottom<=h+1&&!!hit&&(hit===t||box.contains(hit))};};"
+    "const focusIn=async()=>{const t=ta(); t.focus(); t.click(); await sleep(900); return measure();};"
+    "const say=async s=>{const t=ta(); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,s);"
+    " t.dispatchEvent(new Event('input',{bubbles:true})); await sleep(300); document.querySelector('button[aria-label=\"发送\"]').click();};"
+)
+
+
+def prepare(lab, manifest):
+    lab.python(manifest["site"], 'frappe.db.set_value("User", "admin@erp.regression", "language", "zh")\nfrappe.db.commit()\nprint("{}")')
+    return {"tag": "kb" + uuid.uuid4().hex[:6], "cases": []}
+
+
+def steps(params, camera_code=None):
+    text = json.dumps(params["tag"] + " 键盘")
+    return [
+        {"name": "新对话首页", "js": LIB + "await until(()=>ta()); await sleep(800); return measure();"},
+        {"name": "首页键盘弹出", "height": VISIBLE, "shot": True, "file": "1-welcome-keyboard", "js": LIB + "return await focusIn();"},
+        {"name": "首页矮键盘", "height": LOW, "shot": True, "file": "1b-welcome-low", "js": LIB + "return await focusIn();"},
+        {"name": "首页键盘收起", "height": 0, "js": LIB + "ta().blur(); await sleep(800); return measure();"},
+        {"name": "发一句", "js": LIB + f"await say({text}); await until(()=>!!document.querySelector('[data-role=\"user\"]'),80);"
+         "await until(()=>!document.querySelector('button[aria-label=\"停止\"]'),120); await sleep(800); return measure();"},
+        {"name": "对话键盘弹出", "height": VISIBLE, "shot": True, "file": "2-thread-keyboard", "js": LIB + "return await focusIn();"},
+        {"name": "对话矮键盘", "height": LOW, "shot": True, "file": "2b-thread-low", "js": LIB + "return await focusIn();"},
+        {"name": "对话键盘收起", "height": 0, "js": LIB + "ta().blur(); await sleep(800); return measure();"},
+    ]
+
+
+def judge(params, results, camera_code=None):
+    by = {r.get("step"): r.get("value") or {} for r in results}
+    welcome, thread = by.get("首页键盘弹出") or {}, by.get("对话键盘弹出") or {}
+    low_w, low_t = by.get("首页矮键盘") or {}, by.get("对话矮键盘") or {}
+    return [
+        {"case": f"可见区最矮一档（{LOW}）：首页与对话里输入框都整块露在键盘上方、点得到（放不下时输入框优先）",
+         "seen": {"welcome": low_w, "thread": low_t}, "ok": all(v.get("clear") and v.get("focused") for v in (low_w, low_t))},
+        {"case": f"新对话首页：键盘弹出（可见区 {VISIBLE}）后输入框整块露在键盘上方、点得到、聚焦着",
+         "seen": welcome, "ok": bool(welcome.get("empty")) and bool(welcome.get("clear")) and bool(welcome.get("focused"))},
+        {"case": f"已有对话：键盘弹出（可见区 {VISIBLE}）后输入框整块露在键盘上方、点得到、聚焦着",
+         "seen": thread, "ok": thread.get("empty") is False and bool(thread.get("clear")) and bool(thread.get("focused"))},
+        {"case": "可见区 330 时快捷项照常在；最矮一档收起快捷项（输入框优先）；键盘收起后快捷项回来",
+         "seen": {k: (by.get(k) or {}).get("menu") for k in ("新对话首页", "首页键盘弹出", "首页矮键盘", "首页键盘收起")},
+         "ok": all((by.get(k) or {}).get("menu") for k in ("新对话首页", "首页键盘弹出", "首页键盘收起")) and (by.get("首页矮键盘") or {}).get("menu") is False},
+        {"case": "键盘收起后输入框仍在屏内",
+         "seen": {k: by.get(k) for k in ("首页键盘收起", "对话键盘收起")},
+         "ok": all((by.get(k) or {}).get("clear") for k in ("首页键盘收起", "对话键盘收起"))},
+    ]
+
+
+def verify(lab, manifest, params, camera_code=None):
+    return []
+
+
+def cleanup(lab, manifest, params):
+    # 删掉这一格发的那段对话（标题含 tag）
+    lab.python(manifest["site"], f"""
+for name in frappe.get_all("Pearnly Assistant Session", filters={{"user": "admin@erp.regression", "title": ["like", "%{params['tag']}%"]}}, pluck="name", limit_page_length=5):
+    frappe.delete_doc("Pearnly Assistant Session", name, ignore_permissions=True, force=True)
+frappe.db.commit()
+print(json.dumps({{"ok": True}}))
+""")

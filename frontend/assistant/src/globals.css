@@ -866,6 +866,9 @@
   --cc-mdrawer-tail: calc(var(--cc-mdrawer-tray-pt) + var(--cc-mavatar) + var(--cc-mdrawer-bottom) * 2);
   --cc-keyboard-edge: var(--cc-space-8);         /* 外壳实测：键盘弹出时输入框向页面边各借 8（离屏边 8，设计文档 G15） */
   --cc-keyboard-gap: 10px;        /* 外壳实测：键盘弹出时输入框下只留一小截 */
+  /* CC 自定（12-02 实测）：键盘弹出后可见区比这矮时收起输入框上方的快捷项，输入框优先（新对话首页问候 + 快捷项 + 输入框在 250 高时放不下，
+     要约 267；第三方高键盘加 Safari 自动填充条时可见区可能只剩 250–300）。lib/viewport.ts 读它，标 data-cc-keyboard-short */
+  --cc-keyboard-short-h: 300px;
 
   /* 菜单（components/ui/menu.tsx 用时从这里读，见记录 2.6；统一取值见 V8） */
   --cc-menu-offset: var(--cc-space-4);           /* 现有值·CC 自定：主菜单离触发器 */
@@ -2816,6 +2819,8 @@ html[data-text-size="large"] [data-slot="aui_message-group"] { zoom: 1.12; }
 .cc-mmain .aui-thread-viewport-footer { padding-bottom: max(var(--cc-space-16), env(safe-area-inset-bottom)); }
 /* 键盘弹出时（lib/viewport.ts 的 data-cc-keyboard）指示条被键盘盖住：输入框贴着键盘，只留一小截（同 Claude 手机端） */
 :root[data-cc-keyboard] .cc-mmain .aui-thread-viewport-footer { padding-bottom: var(--cc-keyboard-gap); }
+/* 键盘弹出后可见区很矮（lib/viewport.ts 的 data-cc-keyboard-short，界限 --cc-keyboard-short-h）：收起快捷项，输入框整块露在键盘上方；键盘收起即回来 */
+:root[data-cc-keyboard-short] .cc-mmain [data-slot="cc-business-menu"] { display: none; }
 /* 键盘弹出、输入框展开时离屏边 8（照 Claude 手机 1.webp；内容区离屏边是 16 加页面卡片的细线，向外各借 8 加这条细线）；
    收成一行胶囊时仍是 16（按钮排查 M9；第 11 轮复量只借 8 时是 9） */
 :root[data-cc-keyboard] .cc-mmain .cc-composer:not([data-collapsed]) {

@@ -425,6 +425,21 @@ covers = [
 ]
 
 [[flow]]
+id = "cc.keyboard"
+title = "CC 手机键盘：新对话首页与已有对话里，键盘弹出（可见区 330 / 最矮 250）后输入框整块露在键盘上方、收起后仍在屏内（12-02 iPhone 截图：首页输入框被键盘挡住）"
+module = "scripts/flows/cc_keyboard.py"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["mobile"]
+covers = [
+  "frontend/assistant/src/components/assistant-ui/thread.tsx",
+  "frontend/assistant/src/lib/viewport.ts",
+  "frontend/assistant/src/components/mobile-shell.tsx",
+  "scripts/flows/cc_keyboard.py",
+]
+
+[[flow]]
 id = "cc.chat"
 title = "CC 对话页：新建对话、两轮收发、长回复电脑跟到底手机不跟、刷新从侧栏找回、搜索、落库（实验室假智能体后端，不调付费模型）"
 module = "scripts/flows/cc_chat.py"

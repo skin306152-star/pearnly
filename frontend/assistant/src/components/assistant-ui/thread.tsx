@@ -208,11 +208,13 @@ const ThreadRoot: FC<{ isEmpty: boolean; isLoading: boolean }> = ({ isEmpty, isL
           <ThreadPrimitive.ViewportFooter
             className={cn(
               "aui-thread-viewport-footer flex flex-col gap-(--cc-space-16) overflow-visible bg-linear-to-b from-transparent via-app/85 to-app pt-(--cc-space-16) pb-(--cc-space-16) md:pb-(--cc-space-24)",
-              !isEmpty &&
-                "sticky bottom-0 mt-auto rounded-t-xl",
+              // 已有对话时贴在对话区底上；手机新对话（问候、公司条、快捷项）也贴底：键盘弹出后对话区只剩键盘上方那一截，
+              // 不贴底时问候加输入框放不下、输入框排到键盘底下（12-02 iPhone 用户截图；电脑新对话照旧与问候一起居中）
+              isEmpty ? "max-md:sticky max-md:bottom-0 max-md:mt-auto" : "sticky bottom-0 mt-auto rounded-t-xl",
             )}
           >
-            <ThreadScrollToBottom />
+            {/* 新对话首页没有消息可回到：手机上底栏贴底后，键盘弹出时问候滚到底栏下面，不出「回到最新」 */}
+            {!isEmpty && <ThreadScrollToBottom />}
             <SendFailure />
             <ApprovalSheet />
             <RecordQuickReply />
