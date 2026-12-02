@@ -356,28 +356,19 @@ class LineHandlerTest(unittest.TestCase):
             handlers._handle({"type": "postback", "replyToken": "tok", "postback": {"data": data}}, "U1")
         return self.replies
 
-    def test_the_user_manual_cell_is_open_for_everyone_with_a_menu(self):
-        """用户 12-02：Cowork 也要有使用手册——第 6 格打开（富菜单右下格、卡片第 6 行、打「6」），同 ERP、DMS。"""
-        from pearnly_core.line_ui import tutorials
-
+    def test_the_user_manual_cell_stays_locked_until_cowork_has_videos(self):
+        """主会话 12-02：Cowork 这批不放视频，第 6 格「使用手册」继续锁着（富菜单图不变、卡片不画、打「6」不认）。"""
         self.menu_ready("intake+stocktake+work")
-        self.assertTrue(handlers.menu.MANUAL_SHOWN)
-        areas = handlers.menu.payload("intake+stocktake+work", "th")["areas"]
-        self.assertEqual(areas[-1], {"bounds": handlers.menu._cell(handlers.menu.MANUAL_INDEX),
-                                     "action": {"type": "postback", "data": "a=tut", "displayText": "User manual",
-                                                "label": "User manual"}})
-        self.assertEqual(self.numbers(self.say("เมนู")), ["1", "2", "3", "6"])
-        self.replies.clear()
-        with mock.patch.object(tutorials, "load", return_value={"version": 1, "categories": [{"cell": "work", "topics": [
-                {"code": "a", "title": {lang: "t" for lang in tutorials.LANGS}, "youtube": "https://youtu.be/a"}]}]}):
-            card = self.say("6")
-        self.assertEqual(card["altText"], "User manual")
+        self.assertFalse(handlers.menu.MANUAL_SHOWN)
+        self.assertEqual(len(handlers.menu.payload("intake+stocktake+work", "th")["areas"]), 3)
+        self.assertEqual(self.numbers(self.say("6")), ["1", "2", "3"])  # 同认不出的话：回整张卡
 
     def test_the_user_manual_opens_categories_then_videos_that_open_youtube_without_needing_intake(self):
         """用户 12-01：三个产品统一「使用手册」→ 功能分类 → 带编号的视频 → 打开 YouTube；打开第 6 格后只有工作协调的人也能看。"""
         from pearnly_core.line_ui import tutorials
 
         self.menu_ready("work")
+        self.enterContext(mock.patch.object(handlers.menu, "MANUAL_SHOWN", True))
         topic = {"code": "a", "title": {lang: "t" for lang in tutorials.LANGS}, "youtube": "https://youtu.be/a"}
         cat = {"version": 1, "categories": [{"cell": "stocktake", "topics": [topic]}]}
         self.assertEqual(self.numbers(self.say("เมนู")), ["3", "6"])
@@ -395,6 +386,7 @@ class LineHandlerTest(unittest.TestCase):
         from pearnly_core.line_ui import tutorials
 
         self.menu_ready("intake")
+        self.enterContext(mock.patch.object(handlers.menu, "MANUAL_SHOWN", True))
         own = {"code": "bank", "name": {lang: f"{lang} bank" for lang in tutorials.LANGS},
                "topics": [{"code": "a", "title": {lang: "t" for lang in tutorials.LANGS}, "youtube": "https://youtu.be/b"}]}
         with mock.patch.object(tutorials, "load", return_value={"version": 1, "categories": [own]}):

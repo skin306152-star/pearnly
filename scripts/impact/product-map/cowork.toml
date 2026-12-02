@@ -2181,9 +2181,7 @@ channel = "line"
 ends = ["mobile"]
 kind = "line-menu"
 anchor = "line:cowork:menu:manual"
-where = "LINE 富菜单右下第 6 格与菜单卡第 6 行「使用手册」（人人都有；12-02 打开，同 ERP、DMS）：功能分类卡（菜单格分类与目录自带名的分类）→ 带编号的视频 → 点了打开 YouTube；教程目录在 R2，加视频不部署；目录没有可看的视频时回主菜单卡"
+where = "LINE 富菜单右下第 6 格「使用手册」：Cowork 还没有教程视频，先锁着（`MANUAL_SHOWN = False`，富菜单图不变、卡片不画、打「6」不认）；打开后同 ERP（功能分类 → 视频 → YouTube，12-01）"
 parts = ["line", "line-menu-card", "line-tutorials"]
-tests = ["unit:tests/test_cowork_line_intake.py::test_the_user_manual_cell_is_open_for_everyone_with_a_menu", "unit:tests/test_cowork_line_intake.py::test_the_user_manual_opens_categories_then_videos_that_open_youtube_without_needing_intake", "unit:tests/test_cowork_line_intake.py::test_the_user_manual_without_videos_replies_the_menu_card", "unit:tests/test_line_tutorials.py", "unit:tests/test_line_menu_card.py"]
+tests = ["unit:tests/test_cowork_line_intake.py::test_the_user_manual_cell_stays_locked_until_cowork_has_videos", "unit:tests/test_cowork_line_intake.py::test_the_user_manual_opens_categories_then_videos_that_open_youtube_without_needing_intake", "unit:tests/test_cowork_line_intake.py::test_the_user_manual_without_videos_replies_the_menu_card", "unit:tests/test_line_tutorials.py", "unit:tests/test_line_menu_card.py"]
 group = "line.menu.manual"
-device_only = "要真 LINE 官方号的富菜单图与 LINE App 打开 YouTube；实验栈没有 LINE 频道"
-device = "部署后在 testcowork（Cowork 测试官方号，三星 LINE，四种手机语言各看一眼）：底部右下第 6 格是「使用手册」图（原来是锁）；目录没有可看的视频时点第 6 格 / 卡片第 6 行 / 打「6」回主菜单卡；目录上传后 10 分钟内：第 6 格出分类卡（菜单格分类与自带名的分类）→ 点分类出带编号的视频 → 点一条打开 YouTube；只有工作协调权限的账号也看得到"

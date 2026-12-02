@@ -42,10 +42,10 @@ TEXT = {"intake": ("Purchase & sales entry", "Upload · Review · Record in ERP"
 COLORS = {"intake": ("#2F6FCB", "#D3E2F6"), "stocktake": ("#D9731F", "#F6DEC8"), "work": ("#7656D6", "#E1DAF6"),
           "manual": ("#0F7C8C", "#CDEAEE")}
 # 「使用手册」（用户 12-01，同 ERP、DMS 最后一格）：右下第 6 格，已绑定、开了 LINE 的人人都有，不进权限组合（`VARIANTS` 不变）；
-# 点下去是共用的教程目录（`pearnly_core.line_ui.tutorials`，加 / 换视频不部署）。12-02 起第 6 格打开（用户：Cowork 也要有内容），
-# 目录里没有可看的视频时点了回主菜单卡。
+# 点下去是共用的教程目录（`pearnly_core.line_ui.tutorials`，加 / 换视频不部署）。Cowork 还没有教程视频，第 6 格先锁着（主会话 12-01）：
+# 有了视频改成 True 随那一批部署一次（格子图已画好），之后加视频都不用部署。
 MANUAL = "manual"
-MANUAL_SHOWN = True
+MANUAL_SHOWN = False
 MANUAL_INDEX = 5
 VARIANTS = tuple("+".join(combo) for size in range(1, len(FUNCTIONS) + 1)
                  for combo in itertools.combinations(FUNCTIONS, size))
