@@ -89,6 +89,14 @@ class Sales(Base):
         self.assertEqual(before, push._party(push.SALES, _sales_doc("CUS-NOTAX", "Somchai")))
         self.assertEqual(before["tax_id"], "")
 
+    def test_walk_in_with_a_tax_and_no_master_is_keyed_by_name_on_both_sides(self):
+        """散客、识别读出了税号、ERP 与账套里都认不到：提交时不建档（推送按名称），判定不再按识别的税号记。"""
+        payload = {"buyer_name": WALKIN, "party_type": "anonymous", "buyer_tax_id": VALID_TAX}
+        self.assertIsNone(sales_entry.submitted_customer(payload, COMPANY))
+        before = push.party_of(push.SALES, sales_entry.submitted_customer(payload, COMPANY), WALKIN)
+        self.assertEqual(before, push._party(push.SALES, _sales_doc(None, WALKIN)))
+        self.assertEqual(before["tax_id"], "")
+
     def test_new_person_customer_drops_the_tax_like_the_master_save(self):
         """随单将建的个人客户：落库时不存税号（`erp_customer.normalize`），判定同样不按税号记。"""
         payload = {"buyer_name": "นาย ก", "party_type": "person", "buyer_tax_id": VALID_TAX}
