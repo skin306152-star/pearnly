@@ -27,10 +27,26 @@
   `_buyer` / `_supplier` 也改用它），只查不建、账套那条不认领（`book_match.party_values`）；随单将建的客户按落库归一推算
   （`erp_customer.normalize`，DocType 的 validate 改用同一函数）。
 - `push.party_of`：推送（`_party`）与判定（`form_document`）都从这里取对方。
-- 旧键下记的答案不兜底（待主会话定）；pearnly_core 不改，Cowork 不受影响。
+- 旧键下记的答案不兜底（主会话 12-02 定）；这一段 pearnly_core 不改，Cowork 不受影响。
 
 ## 验证
 
-- 单测 `express/test_party_identity.py`（9 条，旧代码全不过）；加进候选离线车道。
+- 单测 `express/test_party_identity.py`（10 条，旧代码全不过）；加进候选离线车道。
 - 流程 `erp.express.walkin-choice`（`scripts/flows/erp_express_walkin_choice.py`）：散客按名称认到 13 个 0 税号的档 + 新物料 →
   预检答完 → 提交 → 推送排出写账件、不停在要人选。
+- 流程两格入口：网页表单（`api.preflight` → `sales.entry.post`）与 LINE 收单（散客 `@any` → 「全部新建并出库」→ `intake.save_card`）。
+- 表单里的两种小分叉（选了无税号客户但识别读出税号；散客 + 有税号未建档）各有一条单测。
+
+## 线上已被这个缺陷卡住的单怎么找（只读）
+
+ERP 采购 / 销售单（`ERP Sales Document`、`Purchase Document`）：`ledger_state = 'held'` 且 `ledger_reason LIKE 'choice_needed:%'`，
+且 `Pearnly CC Job` 里没有 `source_doctype` / `source_name` 指向它的件；`ledger_needed` 里的 `subject` 是 13 位税号开头
+（`sales|<13 位>|…` / `purchase|<13 位>|…`），同公司 `ERP Express Choice` 里却只有 `…|name:<名称>|…` 的同品名答案的，基本就是这一类。
+处理：单据页（或 LINE「编辑」打开的页面）重答一次即排件；不读旧键兜底（主会话 12-02 定）。
+
+## 同批两个小现象（12-02 真机 04v / 04t，主会话定这批一起做）
+
+- 物料题（打字查）预选「新建」时快捷按钮露出「__new__」：`line_ask._snapshot` 补进去的预选项按选项同一规则取标签（`guide.option.new`）。
+- 存货科目组题在 LINE 上没有题目：LINE 题目取 `guide.q.<kind>`，没有就退回项名。按类补齐 11 个没有题目词条的题
+  （department、exempt_mode、mrerp_default、mrerp_menu、operator_dialog、operator_form、posting_kind、receipt、refund、
+  stock_group、vat_registered），四语照 CC 前端 `precheck.kind` 现有叫法。新增词条 11 条，`check-copy` 拦截 0。
