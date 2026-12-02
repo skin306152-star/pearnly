@@ -59,12 +59,19 @@ def reserve(doctype, count) -> list:
 # 单号与每行的流水号并在那条连接上提交，本单事务就不再碰全站共用的计数器（几秒的过账期间别人建单不等）。不用 :func:`reserve`：
 # 它先提交调用方的事务，单据常在调用方自己的事务里建（盘点生成调整单、CC 引导确定）。本单事务若已拿着计数器（之前在同一事务里
 # 取过号），独立连接等不到它——等 :data:`ASIDE_WAIT` 秒就放弃、回 None，照旧逐条取号（只是慢，不出错）。失败只留空号。
+# **边界（主会话 12-02）**：只用于内部编号（文档名 ``STE-2026-…`` / ``STM-2026-…``，留空号可接受）。对外单据号（IR / IS / TF / IA /
+# 采购 / 销售…，``numbering.allocate`` 在本单事务里连续发）**不走预留、不跳号**——同类大单并发时等几秒也保持连号。
+# ``tests/test_series_lock_boundaries.py`` 断言这一条。
 ASIDE_WAIT = 2
+RESERVABLE = ("ERP Stock Entry", "ERP Stock Movement")  # 只有这两种内部编号可以先预留
 _POOL = "pearnly_reserved_names"
 
 
 def reserve_aside(doctype, count):
-    """在独立短连接上预留 ``count`` 个编号并提交，不碰当前事务；等不到计数器回 None（调用方照旧逐条取号）。"""
+    """在独立短连接上预留 ``count`` 个编号并提交，不碰当前事务；等不到计数器回 None（调用方照旧逐条取号）。只认
+    :data:`RESERVABLE` 的内部编号（对外单据号不预留，见上）。"""
+    if doctype not in RESERVABLE:
+        raise ValueError(f"{doctype}: only internal numbers are reserved aside")
     found = AUTONAME.match(frappe.get_meta(doctype).autoname or "")
     if not found or count <= 0:
         return None

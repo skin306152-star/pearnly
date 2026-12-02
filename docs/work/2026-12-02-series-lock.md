@@ -42,6 +42,19 @@
 - `express/bulk.counter_aside`：自用计数器（`tabSeries` 里 `pearnly-product-code` 一行）独立短连接加一并提交，第一次从已有最大号接上；`products.service._allocate_code` 用它发号（只读预览 `take=False` 不占号）。
   十线程实测：先 `insert ignore` 再加锁读会让两个会话互等排他锁成死锁（退回旧算法、仍撞号），改成先加锁读、没有这一行才插，并在冲突时重试——200 个号 200 个不同。
 
+### 主会话第三轮定（12-02）
+
+- **同类单据号保持现状**：对外单据号（IR / IS / TF / IA / 采购 / 销售…，`numbering.allocate`）在本单事务里连续发、不预留、不跳号；
+  同类大单并发时等几秒可以接受。预留号段**只用于内部编号**（库存单 / 流水的文档名，留空号可接受）：`express.bulk.RESERVABLE` 只认这两种，
+  代码注释写明；断言 `tests/test_series_lock_boundaries.py`（调用方只预留文档名 / 流水名、`allocate` 仍在本单事务里加锁连续发且不另提交）。
+- **物料编码计数器第一次用时从已有最大号接上**：含手工录过的更大编码；别的格式的旧编码（`P00012`、`PRD-9`、`P-12`）不算号也撞不上（新号只有 `P-` 加六位一种形状，
+  发出前仍核没被占用）。离线断言同上；真实站点核对 `scripts/regression/product_code_counter_check.py`（删计数器行模拟已有租户第一次用：
+  第一次发号 = 手工最大号 + 1，十线程 200 个全不同、没撞已有、预览不占号）——实验栈通过。
+- 线上已有租户的只读核实方法（由主会话排，连生产不在本窗口）：每个 ERP 站点
+  `select count(*), max(cast(substring(code, 3) as unsigned)) from `tabERP Product` where code regexp '^P-[0-9]+$'`（第一次发号 = 这个最大值 + 1）、
+  `select current from tabSeries where name = 'pearnly-product-code'`（应没有这一行）、
+  `select code from `tabERP Product` where code like 'P-%' and code not regexp '^P-[0-9]+$'`（怪形状编码，确认不是 `P-` 加六位数字）。
+
 ## 改动（第一步 + 闸门 + 入口第一层）
 
 1. 共用 `pearnly_core/transaction/segments.py`：长事务分段提交（满条数或拿锁满 0.5 秒先到为准，提交后可重新拿锁）。

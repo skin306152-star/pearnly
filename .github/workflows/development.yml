@@ -217,7 +217,7 @@ jobs:
       - name: Block new unbounded queries and full fetches sorted in the browser (baseline may only shrink)
         run: python3 scripts/check-unbounded-queries.py && python3 tests/test_check_unbounded_queries.py && python3 tests/test_list_filters.py && python3 tests/test_cowork_workbench_sort.py
       - name: Block new loops that take document numbers without committing or reserving, and keep long writers segmented (baseline may only shrink)
-        run: python3 scripts/check-series-lock.py && python3 tests/test_check_series_lock.py && python3 tests/test_transaction_segments.py && python3 tests/test_conflicts_busy.py
+        run: python3 scripts/check-series-lock.py && python3 tests/test_check_series_lock.py && python3 tests/test_transaction_segments.py && python3 tests/test_conflicts_busy.py && python3 tests/test_series_lock_boundaries.py
       - name: Block unlocked reads written back to the same table (MariaDB snapshot isolation is off) and keep it off in every MariaDB
         run: python3 scripts/check-unlocked-overwrite.py --extended && python3 tests/test_check_unlocked_overwrite.py && python3 tests/test_mariadb_snapshot_isolation.py && python3 tests/test_transaction_conflicts_stale_save.py
       - name: GET endpoints commit what they write (Frappe rolls a GET back; baseline only shrinks)
