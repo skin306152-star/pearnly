@@ -119,6 +119,12 @@ def steps(params, camera_code=None):
          "const b=body(); b.scrollTop=300; await new Promise(r=>setTimeout(r,500)); const r=h.getBoundingClientRect(); const leaks=[];"
          "for(let y=r.top+2;y<r.bottom-1;y+=6) for(let x=r.left+4;x<r.right-4;x+=24){const el=document.elementFromPoint(x,y); if(el&&!el.closest('.tooltip')&&!h.contains(el)&&el.closest('.datatable')) leaks.push([Math.round(x),Math.round(y)]);}"
          "const out={title, has, scroll:Math.round(b.scrollTop), top0, top:Math.round(r.top), leaks:leaks.slice(0,5)}; b.scrollTop=0; return out;"},
+        # 窗口宽度跨过手机 / 电脑（转屏、拖窄拖宽、分屏，12-02）：表按此刻宽度那一份选择重画——电脑宽度默认不冻，回到手机宽度冻名称
+        # （只在手机格里做：带触屏模拟的格才能改宽度）
+        {"name": "拖宽", "width": 900, "js": LIB + "if(!navigator.maxTouchPoints) return {skipped:true}; await new Promise(r=>setTimeout(r,1500)); await wait_table();"
+         "return {...state(), mobile:!!frappe.is_mobile()};"},
+        {"name": "拖窄", "width": 412, "js": LIB + "if(!navigator.maxTouchPoints) return {skipped:true}; await new Promise(r=>setTimeout(r,1500)); await wait_table();"
+         "return {...state(), mobile:!!frappe.is_mobile()};"},
     ]
 
 
@@ -156,7 +162,12 @@ def judge(params, results, camera_code=None):
                 and not v.get("leaks"))(by.get("冻结表头") or {})},
         {"case": "恢复默认：全部列、只冻结名称", "seen": {"labels": reset.get("labels"), "sticky": reset.get("sticky")},
          "ok": reset.get("labels") == labels and reset.get("sticky") == [name]},
-    ]
+    ] + ([] if (by.get("拖宽") or {}).get("skipped") or "拖宽" not in by else [
+        {"case": "窗口拖宽到电脑宽度表按电脑那份重画（默认不冻），拖回手机宽度又按手机那份（冻名称）",
+         "seen": {"wide": {k: (by.get("拖宽") or {}).get(k) for k in ("mobile", "sticky")}, "narrow": {k: (by.get("拖窄") or {}).get(k) for k in ("mobile", "sticky")}},
+         "ok": (by.get("拖宽") or {}).get("mobile") is False and (by.get("拖宽") or {}).get("sticky") == []
+         and (by.get("拖窄") or {}).get("mobile") is True and (by.get("拖窄") or {}).get("sticky") == [name]},
+    ])
 
 
 def verify(lab, manifest, params, camera_code=None):

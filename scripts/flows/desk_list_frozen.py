@@ -136,6 +136,14 @@ const pick_same=async()=>{const m=menu_item(); if(!m) return {error:'no menu ite
   const d=document.querySelector('.modal.show'); const on=g=>[...d.querySelectorAll(`[data-fieldname="${g}"] input[type=checkbox]`)].filter(e=>e.checked).map(e=>e.dataset.unit);
   const seen={frozen:on('frozen'), shown:on('shown')}; d.querySelector('.modal-footer .btn-primary').click();
   for(let k=0;k<40&&document.querySelector('.modal.show');k++) await pause(250); await idle(); await wait_rows(); return seen;};
+// 打开选择列、把「表头」改成 on，不保存（对话框留着，下一步换了宽度再点保存）
+const pick_open=async(on)=>{const m=menu_item(); if(!m) return {error:'no menu item'}; m.click();
+  for(let k=0;k<40&&!document.querySelector('.modal.show [data-fieldname="frozen"]');k++) await pause(250); await pause(500);
+  const el=document.querySelector(`.modal.show [data-fieldname="frozen"] input[data-unit="${HEADER}"]`); if(!el) return {error:'no header item'};
+  if(el.checked!==on){el.checked=on; $(el).trigger('change');} return {header:el.checked};};
+const save_open=async()=>{const d=document.querySelector('.modal.show'); if(!d) return {error:'no dialog'}; d.querySelector('.modal-footer .btn-primary').click();
+  for(let k=0;k<40&&document.querySelector('.modal.show');k++) await pause(250); await idle(); await pause(800); return {saved:true};};
+const settle=async()=>{await pause(1500); await idle(); await wait_rows();};
 // 此刻按哪份设置画的：冻结的列头、列表区是否自滚（冻结表头）、显示的列
 const column_state=()=>({mobile:!!frappe.is_mobile(), frozen:[...(head()?.querySelectorAll('.pearnly-frozen')||[])].map(c=>c.dataset.fieldname),
   own:!!box()?.classList.contains('pearnly-own-scroll'), width:innerWidth});
@@ -216,6 +224,16 @@ def steps(params, camera_code=None):
              "const turned=column_state(); const dialog=await pick_same(); return {turned, dialog, saved:column_state()};"},
             {"name": "竖屏再进", "wait_ms": 1500, "js": "if(!navigator.maxTouchPoints) return 0; setTimeout(()=>location.reload(),100); return 1;"},
             {"name": "竖屏再进后", "js": LIB + "await wait_rows(); return column_state();"},
+            # 不重进页面、只改窗口宽度（电脑窗口拖窄拖宽、分屏）两个方向：电脑宽度冻两列存下 → 拖窄回手机那份、原样保存 → 再拖宽回电脑那份
+            {"name": "拖宽", "width": 900, "js": LIB + "if(!navigator.maxTouchPoints) return {skipped:'desktop'}; await settle();"
+             "const wide=column_state(); const picked=await pick(names=>names.slice(0,2),2); return {wide, picked, saved:column_state()};"},
+            {"name": "拖窄", "width": 412, "js": LIB + "if(!navigator.maxTouchPoints) return {skipped:'desktop'}; await settle();"
+             "const narrow=column_state(); const dialog=await pick_same(); return {narrow, dialog, saved:column_state()};"},
+            {"name": "再拖宽", "width": 900, "js": LIB + "if(!navigator.maxTouchPoints) return {skipped:'desktop'}; await settle(); return column_state();"},
+            # 选列对话框开着时换宽度：手机宽度打开、取消「表头」，拖宽后点保存 → 存进手机那份，电脑那份与此刻的表不动
+            {"name": "弹窗开着-打开", "width": 412, "js": LIB + "if(!navigator.maxTouchPoints) return {skipped:'desktop'}; await settle(); return await pick_open(false);"},
+            {"name": "弹窗开着-拖宽保存", "width": 900, "js": LIB + "if(!navigator.maxTouchPoints) return {skipped:'desktop'}; await pause(1500); await save_open(); await settle(); return column_state();"},
+            {"name": "弹窗开着-拖窄", "width": 412, "js": LIB + "if(!navigator.maxTouchPoints) return {skipped:'desktop'}; await settle(); return column_state();"},
         ]
     return out
 
@@ -304,6 +322,22 @@ def judge(params, results, camera_code=None):
                       "ok": bool(want) and before.get("own") == header and wide.get("mobile") is False
                       and all(st.get("mobile") and st.get("frozen") == want and st.get("own") == header for st in (turned, saved, again))
                       and want[0] in (dialog.get("frozen") or []) and (("__pearnly_header__" in (dialog.get("frozen") or [])) == header)})
+    if mobile and "拖宽" in by:
+        wide, narrow, wide2 = by.get("拖宽") or {}, by.get("拖窄") or {}, by.get("再拖宽") or {}
+        two = ((wide.get("picked") or {}).get("got") or [])
+        want = ((by.get("竖屏再进后") or {}).get("frozen") or [])[:1]
+        header = bool(((by.get("转屏前手机设置") or {}).get("picked") or {}).get("has_header"))
+        n0, n1 = narrow.get("narrow") or {}, narrow.get("saved") or {}
+        cases.append({"case": "不重进页面改窗口宽度：电脑宽度冻两列存下 → 拖窄换回手机那份（冻结第一列、冻结表头）、原样保存不丢 → 再拖宽回到电脑那份（两列、不自滚）",
+                      "seen": {"wide": wide, "narrow": narrow, "wide2": wide2},
+                      "ok": len(two) == 2 and (wide.get("wide") or {}).get("mobile") is False and (wide.get("saved") or {}).get("frozen") == two
+                      and all(st.get("mobile") and st.get("frozen") == want and st.get("own") == header for st in (n0, n1))
+                      and wide2.get("mobile") is False and wide2.get("frozen") == two and wide2.get("own") is False})
+        opened, after, back = by.get("弹窗开着-打开") or {}, by.get("弹窗开着-拖宽保存") or {}, by.get("弹窗开着-拖窄") or {}
+        cases.append({"case": "选列对话框开着时换宽度：手机宽度打开、取消表头，拖宽后保存 → 电脑那份不变（两列、不自滚），拖窄回手机那份：冻结第一列、表头已取消",
+                      "seen": {"opened": opened, "after": after, "back": back},
+                      "ok": opened.get("header") is False and not opened.get("error") and after.get("mobile") is False and after.get("frozen") == two
+                      and after.get("own") is False and back.get("mobile") is True and back.get("frozen") == want and back.get("own") is False})
     if "改冻结列" in by:
         picked = refrozen.get("picked") or {}
         cases.append({"case": "选择列改冻结：手机上名称不冻时后面的列勾不上（冻结只能从第一列起连着）、电脑名称加第二列一起冻",

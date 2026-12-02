@@ -174,8 +174,12 @@
 	};
 	let closed = 0;  // 键盘收起的时刻：之后 1.5 秒内可见区的变化（收起动画、iOS 自己再挪一下）都再核一次
 	let screen = 0;  // 一屏多高：收起时量一次（收起动画里可见区事件连着发，不每次都量）
+	// 焦点还在要键盘 / 选择器的格上（切到下一格、键盘换成下拉选择器或日期滚轮）：不滚，等焦点离开这类格再核
+	const picking = (el) => !!el && (typing(el) || el.tagName === "SELECT"
+		|| (el.tagName === "INPUT" && ["date", "datetime-local", "month", "time", "week"].includes((el.type || "").toLowerCase())));
 	const back = () => {
 		if (open || Date.now() - closed > 1500 || Math.abs((window.scrollY || 0) - rest) < 1) return;
+		if (picking(document.activeElement)) return;
 		const page = document.scrollingElement || root;
 		if (page.scrollHeight <= screen + 1) window.scrollTo(0, rest);
 	};
@@ -215,7 +219,8 @@
 	};
 
 	document.addEventListener("focusin", (event) => {
-		if (!open) rest = window.scrollY || 0;
+		// 弹键盘前文档在哪：从别处点进来时记；在这类格之间切换（上一格刚收起键盘、iOS 推上去的还没回来）不改
+		if (!open && !picking(event.relatedTarget)) rest = window.scrollY || 0;
 		field = typing(event.target) ? event.target : null;
 		if (field) hold(field);
 		if (held) window.setTimeout(() => { if (!open || !timer) release(); }, 1200);
@@ -228,6 +233,8 @@
 			release();
 			field = null;
 			measure();
+			// 键盘已收（换成选择器那种）而焦点这才离开这类格：再核一次
+			if (!open && !picking(document.activeElement)) settleBack();
 		}, 0);
 	});
 	// 键盘弹出是一段动画，可见区连着变好几次：停下来再摆

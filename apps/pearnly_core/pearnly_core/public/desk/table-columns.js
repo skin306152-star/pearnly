@@ -12,12 +12,13 @@
 (() => {
 	const p = (frappe.pearnly = frappe.pearnly || {});
 	const mobile = () => Boolean(frappe.is_mobile?.());
-	const key = scope => (scope ? `pearnly-columns:${scope}:${mobile() ? "phone" : "desktop"}` : null);
+	// phone：哪一份（不给就按此刻的宽度）。选列对话框开着时转屏 / 拖窄拖宽，保存仍进打开时那一份（12-02）
+	const key = (scope, phone = mobile()) => (scope ? `pearnly-columns:${scope}:${phone ? "phone" : "desktop"}` : null);
 	const escape = value => (p.escape ? p.escape(value) : String(value ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`));
 
 	// 刚存的选择先记在本页（原生 user_settings 存是异步的，存完马上重画时读到的还是旧的）
 	const recent = new Map();
-	const recent_key = (doctype, scope) => `${doctype}\u0000${key(scope)}`;
+	const recent_key = (doctype, scope, phone = mobile()) => `${doctype}\u0000${key(scope, phone)}`;
 
 	// 记住的选择 → {hidden, frozen}（只留本表格还有的列；第一列不隐藏；隐藏的不冻结）
 	function load({doctype, scope, fields, subject}) {
@@ -42,10 +43,10 @@
 		return out;
 	}
 
-	function save({doctype, scope}, chosen) {
+	function save({doctype, scope}, chosen, phone = mobile()) {
 		if (!scope) return;
-		recent.set(recent_key(doctype, scope), chosen);
-		if (frappe.model?.user_settings?.save) frappe.model.user_settings.save(doctype, key(scope), chosen);
+		recent.set(recent_key(doctype, scope, phone), chosen);
+		if (frappe.model?.user_settings?.save) frappe.model.user_settings.save(doctype, key(scope, phone), chosen);
 	}
 
 	// 冻结的列合计最多占滚动区多宽（11-30 主会话看截图：手机上冻结列太宽、右边只看得到一两列 → 手机 40%，右边一屏还能看到两三列；
@@ -78,6 +79,7 @@
 	function open({columns, chosen, width_of, room, on_save, header_item = false}) {
 		const subject = columns[0].fieldname;
 		const fields = columns.map(col => col.fieldname);
+		const phone = mobile();  // 打开时是哪一份：对话框里的选项、上限、「表头」一项都按它；保存也进它（on_save 第二个参数）
 		const options = picked => columns.map(col => ({label: escape(__(col.label || col.fieldname)), value: col.fieldname,
 			checked: picked(col.fieldname)}));
 		const freeze_options = header_item
@@ -99,7 +101,7 @@
 					header: header_item ? (values.frozen || []).includes(HEADER) : Boolean(chosen.header)};
 				dialog.hide();
 				frappe.utils.play_sound?.("click");
-				return on_save(next);
+				return on_save(next, {phone});
 			},
 		});
 		const boxes = name => dialog.fields_dict[name].$wrapper.find(":checkbox").toArray();

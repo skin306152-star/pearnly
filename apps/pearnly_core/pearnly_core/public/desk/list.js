@@ -418,12 +418,16 @@
 			this.spec = this.all_spec.filter((_, i) => keep[i]);
 			this.columns = this.all_columns.filter((_, i) => keep[i]);
 		}
-		save_column_settings(hidden, frozen, header = false) {
-			this.chosen = {hidden, frozen, header};
+		// phone：存进哪一份（选列对话框打开时那一份；不给就按此刻宽度）。对话框开着时转屏 / 拖窄拖宽，存进打开时那一份，
+		// 此刻画的是另一份就不动它（下次跨回去时读到存好的）
+		save_column_settings(hidden, frozen, header = false, phone = Boolean(frappe.is_mobile?.())) {
+			const chosen = {hidden, frozen, header};
+			p.table_columns.save({doctype: this.doctype, scope: this.columns_scope()}, chosen, phone);
+			if (phone !== Boolean(frappe.is_mobile?.())) return Promise.resolve();
+			this.chosen = chosen;
 			this.chosen_key = p.table_columns.key(this.columns_scope());
 			// 正按某列排序又把它藏了：取消这个排序（表头上看不到箭头，就没法看出 / 取消）
 			if (this.sort_by && hidden.includes(this.sort_by)) { this.sort_by = null; this.sort_order = null; }
-			p.table_columns.save({doctype: this.doctype, scope: this.columns_scope()}, this.chosen);
 			this.use_column_settings();
 			return this.refresh();
 		}
@@ -443,7 +447,7 @@
 				width_of: name => this.column_width(name, false), room: p.table_columns.room(box?.clientWidth || window.innerWidth),
 				// 手机布局「冻结」组第一项「表头」（电脑列表结果区本来就自带滚动、表头钉顶，不出这项）
 				header_item: Boolean(frappe.is_mobile?.()),
-				on_save: next => this.save_column_settings(next.hidden, next.frozen, next.header)});
+				on_save: (next, opened) => this.save_column_settings(next.hidden, next.frozen, next.header, opened?.phone)});
 		}
 		// 一列此刻的宽度（表头那格；没显示的按设定宽度估）；`gap` 连右边的列间距一起算（贴边位置要用）
 		column_width(fieldname, gap = true) {

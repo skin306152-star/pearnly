@@ -820,7 +820,7 @@ frappe.provide("frappe.pearnly");
 			p.table_columns.open({columns: current.columns.map(col => ({fieldname: String(col.key), label: col.label})), chosen,
 				width_of: name => rendered.get(current.pick.scope)?.[name] ?? current.columns.find(col => String(col.key) === name)?.width ?? 100,
 				room: p.table_columns.room(window.innerWidth || 360),
-				on_save: next => { p.table_columns.save(current.pick, next); return current.redraw(); }});
+				on_save: (next, opened) => { p.table_columns.save(current.pick, next, opened?.phone); return current.redraw(); }});
 		};
 		// 返回这一项菜单（同一页上只有某个视图有这张表时，页面自己按视图显隐，如工作台「表格」视图）。
 		// 原生按文字去重时不返回元素，用页面上记住的那一项（菜单被 `p.clear_page` 清过再加时换成新的）

@@ -82,7 +82,9 @@ function page({ layout = 800, meta = 'width=device-width, initial-scale=1', coar
   const flush = () => { while (timers.length || state.frames.length) (timers.shift() || state.frames.shift())(); };
   return {
     body, root, view, viewport, state, covers, element, flush, listeners, viewListeners, probes,
-    focus(el) { document.activeElement = el; listeners.focusin({ target: el }); flush(); },
+    focus(el, from = null) { document.activeElement = el; listeners.focusin({ target: el, relatedTarget: from }); flush(); },
+    // 焦点从 from 移到 el：浏览器先发 focusout（定时器里才看 activeElement），再发 focusin
+    move(from, el) { listeners.focusout({}); document.activeElement = el; listeners.focusin({ target: el, relatedTarget: from }); flush(); },
     press(el) { document.activeElement = el; listeners.focusin({ target: el }); },  // 聚焦后不等定时器（浏览器紧接着自己滚）
     blur() { document.activeElement = body; listeners.focusout({}); flush(); },
     keyboard(height, top = 0) { view.height = height; view.offsetTop = top; viewListeners.resize(); flush(); },
@@ -325,4 +327,45 @@ test('a one-screen page already where it was before the keyboard is not touched'
   p.blur();
   p.keyboard(800);
   assert.deepEqual(p.state.scrolledTo, []);
+});
+
+// 主会话 12-02：键盘收起时焦点还在格上（切到下一格、键盘换成选择器）不滚，焦点离开这类格再滚回
+test('the keyboard closing while the field keeps focus does not move the page; leaving the field then does', () => {
+  const p = page();
+  const field = input(p, { top: 700 });
+  p.focus(field);
+  p.keyboard(351);
+  p.state.scrollY = 362;
+  p.keyboard(800);  // 键盘收起（如外接键盘、换成工具条），焦点还在
+  assert.deepEqual(p.state.scrolledTo, []);
+  p.blur();
+  assert.equal(p.state.scrollY, 0);
+});
+
+test('moving to the next field keeps the place from before the keyboard', () => {
+  const p = page();
+  const a = input(p, { top: 700 });
+  const b = input(p, { top: 760 });
+  p.focus(a);
+  p.keyboard(351);
+  p.state.scrollY = 362;
+  p.move(a, b);
+  assert.deepEqual(p.state.scrolledTo, [], 'still typing: nothing scrolls back');
+  p.blur();
+  p.keyboard(800);
+  assert.equal(p.state.scrollY, 0);
+});
+
+test('a select picker replacing the keyboard does not move the page until focus leaves it', () => {
+  const p = page();
+  const a = input(p, { top: 700 });
+  const select = p.element({ tagName: 'SELECT', parentElement: p.body, top: 720 });
+  p.focus(a);
+  p.keyboard(351);
+  p.state.scrollY = 362;
+  p.move(a, select);  // 键盘换成选择器：不是文字格，模块认为键盘收了
+  assert.deepEqual(p.state.scrolledTo, []);
+  assert.equal(p.state.scrollY, 362);
+  p.blur();
+  assert.equal(p.state.scrollY, 0);
 });
