@@ -5,6 +5,16 @@
    "cell": "collection",
    "topics": [
     {
+     "code": "cc",
+     "title": {
+      "th": "รับชำระหนี้ด้วย CC",
+      "zh": "用 CC 收款",
+      "en": "Collect payments with CC",
+      "ja": "CC で入金を記録"
+     },
+     "youtube": "https://youtu.be/6RQpn8tZ2Fs"
+    },
+    {
      "code": "web",
      "title": {
       "th": "รับชำระหนี้บนเว็บ Pearnly ERP",
