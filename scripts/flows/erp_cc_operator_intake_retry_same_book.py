@@ -25,7 +25,7 @@ from erp_lib import void_documents
 TITLE = "ERP CC 代录：对话建的单对话外再准备（每分钟重试、再写一次、中途出错的排队单）仍写对话那本，不按日期另挑（12-02）"
 USER = purchase.USER
 MY_NAME = "Flow Retry Same Book Co"
-MY_TAX = "0994000777069"
+MY_TAX = "0994000777060"
 BRANCH = "00003"
 DEVICE = "flow-erp-retry-same-book"
 T7_PATH, T8_PATH = "D:\\FLOWRS\\2567\\T7BOOK", "D:\\FLOWRS\\2568\\T8BOOK"
