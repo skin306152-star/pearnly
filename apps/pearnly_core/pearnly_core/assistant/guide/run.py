@@ -640,6 +640,7 @@ def _settle(guide: Mapping[str, Any], doc, answers: Dict[str, Any]) -> None:
 
 def answer(name: str, given: Mapping[str, Any], version: int | None = None) -> Dict[str, Any]:
     doc, guide, _now = _checked(name)
+    _forget_busy(doc)  # 改了答案：等锁超时时留着的同意键作废（对应的是改之前那一版）
     if doc.status not in OPEN:
         return {**_shown(doc), "outcome": REFUSED}
     if version is not None and int(version) != int(doc.version or 0):
@@ -719,6 +720,7 @@ def edit(name: str, doc_id: str, field: str, value: Any, version: int) -> Dict[s
     是单据号）；表单业务：声明点名的 ``edit(ctx, draft, row, field, value)``（``doc_id`` 是复核表的行码，预扣税逐行复核），只在复核中。
     收下版本 +1。"""
     doc, guide, _now = _checked(name)
+    _forget_busy(doc)  # 改了答案：等锁超时时留着的同意键作废（对应的是改之前那一版）
     if doc.status not in OPEN:
         return {**_shown(doc), "outcome": REFUSED}
     if int(version) != int(doc.version or 0):
@@ -775,6 +777,12 @@ def _busy_back(name: str, before: str, consent: str, exc) -> Dict[str, Any] | No
     _save(doc)
     _announce(doc)
     return {**_shown(doc), "outcome": BUSY, "reason_text": _(conflicts.BUSY)}
+
+
+def _forget_busy(doc) -> None:
+    """改答案 / 改格 / 回到某一步：上次等锁超时留着的同意键不再沿用（它对应改之前那一版卡）。"""
+    if doc.status in OPEN and doc.consent:
+        doc.consent = ""
 
 
 def _agreement(doc, version) -> str:
@@ -922,6 +930,7 @@ def reopen(name: str, key: str, version: int) -> Dict[str, Any]:
     草稿号保留，交给下一次 ``draft``（产品据它作废上一张）。
     按单据的业务（复核就地改一格，:func:`edit`）不走这里。"""
     doc, guide, _now = _checked(name)
+    _forget_busy(doc)  # 改了答案：等锁超时时留着的同意键作废（对应的是改之前那一版）
     if _documents(guide) or doc.status not in OPEN:
         return {**_shown(doc), "outcome": REFUSED}
     if int(version) != int(doc.version or 0):

@@ -205,6 +205,11 @@ def _allocate_code(take=True) -> str:
     used = frappe.get_all(DOCTYPE, filters={"code": ["like", f"{contracts.CODE_PREFIX}%"]},
                           pluck="code", limit_page_length=0)
     candidate = contracts.next_code(used)
+    if not take:
+        # 预览照计数器（失败留下的空号会让计数器跑在已有最大号前面）：只读、不加锁、不占号
+        row = frappe.db.sql("select `current` from `tabSeries` where `name` = %s", (CODE_COUNTER,))
+        if row and int(row[0][0] or 0) >= contracts.code_number(candidate):
+            candidate = contracts.code_of(int(row[0][0]) + 1)
     # 号被别件商品的其他码占着（比如有人把内部编码填成了下一个 P- 号）就往后跳，码的命名空间不撞（`products.codes`）
     for _attempt in range(100):
         if take:

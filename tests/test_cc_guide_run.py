@@ -362,6 +362,19 @@ class ConfirmTests(Base):
         self.assertEqual(done["status"], "done")
         self.assertEqual(consents, [f"guide:{name}:{found['version']}"] * 2)
 
+    def test_changing_an_answer_after_a_lock_timeout_drops_the_kept_consent(self):
+        frappe.QueryTimeoutError = type("QueryTimeoutError", (Exception,), {})
+        self.addCleanup(delattr, frappe, "QueryTimeoutError")
+
+        def busy(ctx, values, draft, consent):
+            raise frappe.QueryTimeoutError("Lock wait timeout exceeded")
+        ATTRS["app.release"] = busy
+        name, found = self.to_review()
+        run.confirm(name, found["version"])
+        self.assertTrue(self.docs[name].consent)
+        run.reopen(name, "customer", self.docs[name].version)
+        self.assertEqual(self.docs[name].consent, "")
+
     def test_try_again_later_from_an_exhausted_entry_is_the_same_case(self):
         frappe.ValidationError = type("ValidationError", (Exception,), {})
         self.addCleanup(delattr, frappe, "ValidationError")
