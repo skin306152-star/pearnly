@@ -1454,6 +1454,24 @@ class WriteDispatch(unittest.TestCase):
         self.assertIn("mark_stale(", transport)
         self.assertIn("request_full_report(", transport)
 
+    def test_a_write_task_without_an_account_set_is_refused_before_the_uid_check(self):
+        # 写账必须带账套（用户 12-01，docs/work/2026-12-02-write-needs-ledger-评估.md）：任何成员都不落到默认账套；只带文件号的也拒，
+        # 且在文件号核对之前拒（否则会按「文件号不符」放回排队反复派回）。回的码是服务端已转人工的 NO_ACCOUNT_SELECTION
+        handler = method_source_of(COMPANION / "worker.py", "_handle_dbf_task")
+        refuse = handler.index("if not str(payload.get('account_set') or '').strip():")
+        self.assertLess(refuse, handler.index("if expected_uid and"))
+        self.assertLess(handler.index("task_journal.written("), refuse)   # 写过的仍先按回执回报
+        self.assertIn("error_code='NO_ACCOUNT_SELECTION'", handler[refuse:handler.index("st = _task_settings(")])
+        for name in ("_task_settings", "task_account_dir"):
+            source = method_source_of(COMPANION / "worker.py", name)
+            empty = source.split("if not requested_set:", 1)[1].split("\n", 2)[1]
+            self.assertNotIn("current", empty, name)   # 没带账套不回成员默认账套
+        rules = (WIRE / "ack_rules.py").read_text(encoding="utf-8")
+        self.assertIn('"NO_ACCOUNT_SELECTION",', rules.split("NEEDS_PERSON_CODES = frozenset({", 1)[1].split("})", 1)[0])
+        # 服务端交出前一定换成领取电脑的非空写法（三层保证第三层）
+        localize = method_source_of(self.LOCATION, "localize")
+        self.assertIn("result['account_set'] = wire_account_set(path, path)", localize)
+
     def test_a_task_written_here_is_never_handed_back_to_the_queue(self):
         # 第 5 批审查：这台写过（回执没送到）的单先于占用探测、终止与文件号核对认出来，照上次回执回报；否则放回排队会交给
         # 没有本机写过记录的电脑再写一遍（服务端只按任务号去重不了 Express 里已建的单）

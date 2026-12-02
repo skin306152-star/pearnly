@@ -395,7 +395,7 @@ def test_the_worker_hands_a_stock_entry_to_the_stock_writer(monkeypatch, tmp_pat
     queue = SimpleNamespace(ack_success=lambda task_id, **kw: acks.append(("ok", kw.get("extracted_invoice_no"))),
                             ack_failure=lambda task_id, error, **kw: acks.append(("failed", kw.get("error_code"))))
     worker._handle_dbf_task(SimpleNamespace(default_depcod="", ui_lang="en"), queue,
-                            SimpleNamespace(id="T-9", payload=_entry("OU", [_line("ICE01", 1)]), invoice_no="X"))
+                            SimpleNamespace(id="T-9", payload=_entry("OU", [_line("ICE01", 1)], account_set=str(tmp_path)), invoice_no="X"))
     assert seen == [("OU", str(tmp_path))] and acks == [("ok", "OU690320-001")]
 
 

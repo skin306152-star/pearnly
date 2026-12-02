@@ -78,14 +78,17 @@ def _probe_task_account(root: str, requested_set: str):
 def _task_settings(cfg: CompanionConfig, payload: dict):
     """Resolve a task-bound account only from roots and SCCOMP rows visible on this PC.
 
-    None = 这台电脑上没有这份账套或没有写入权限（要人处理）；AccountUnreachable = 暂时读不到（稍后重试）。"""
+    None = 任务没带账套、或这台电脑上没有这份账套 / 没有写入权限（要人处理）；AccountUnreachable = 暂时读不到（稍后重试）。
+    没带账套的写账任务一律不写（用户 12-01：「不带账套的写账任务，一律拒绝」），不落到成员默认账套，本地、云端成员一样；
+    只带文件号不带账套的也不写（文件号只证明是登记过的那本，不证明是人选的那本）。服务端每条派发路径都带账套
+    （docs/work/2026-12-02-write-needs-ledger-评估.md），同只读任务 ``express_read.resolve``。"""
     from .secret_store import load_express_settings
 
-    current = load_express_settings(cfg)
     requested_set = str((payload or {}).get("account_set") or "").strip()
     requested_root = str((payload or {}).get("account_root") or "").strip()
     if not requested_set:
-        return current
+        return None
+    current = load_express_settings(cfg)
     if not requested_root:
         return (
             current
@@ -125,14 +128,14 @@ def task_account_dir(cfg: CompanionConfig, payload: dict) -> str:
     """这张单要写的账套目录（有人值守时先探它有没有被 Express 占用，gui_tray_workers）。
 
     任务带了账套：只在它的数据根是这台电脑授权过的根目录时才认（与 ``_task_settings`` 同一条规则，不探服务端给的任意路径），
-    就是那份账套的目录；没带账套（旧任务）用这个成员的默认账套。认不出回空串（不探，交给写入时如实回报）。"""
+    就是那份账套的目录；没带账套的不写（同 ``_task_settings``），也不探成员默认账套。认不出回空串（不探，交给写入时如实回报）。"""
     from .secret_store import load_express_settings
 
-    current = load_express_settings(cfg)
     requested_set = str((payload or {}).get("account_set") or "").strip()
     requested_root = str((payload or {}).get("account_root") or "").strip()
     if not requested_set:
-        return current.account_dir or ""
+        return ""
+    current = load_express_settings(cfg)
     if not requested_root:
         return requested_set if _norm_path(requested_set) == _norm_path(current.account_set) else ""
     roots = [current.express_root, *(getattr(cfg, "authorized_roots", None) or ())]
@@ -255,6 +258,15 @@ def _handle_dbf_task(
         if target_of(payload) != TARGET_EXPRESS:
             return _handle_operator_task(cfg, qc, task, None)
     expected_uid = str(payload.get("account_uid") or "").strip()
+    # 没带账套的写账任务一律不写、转人工（含只带文件号的）：放在文件号核对之前，不走「文件号不符退回队列」（退回会被反复派回空转）
+    if not str(payload.get("account_set") or "").strip():
+        log.warning(f"✗ dbf task {task.id} carries no account set, not written")
+        qc.ack_failure(
+            task.id,
+            "the task does not name an account set",
+            error_code="NO_ACCOUNT_SELECTION",
+        )
+        return "failed"
     # 方法无关「读设置」seam:DBF 直写只需所选账套整组(不需登录密码)。
     try:
         st = _task_settings(cfg, payload)

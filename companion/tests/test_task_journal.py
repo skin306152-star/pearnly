@@ -32,7 +32,7 @@ def _run(monkeypatch, task_id, writes):
         account_dir="C:/acct", account_set="A", account_company="", has_selection=lambda: True))
     queue = _Queue()
     cfg = SimpleNamespace(default_depcod="", ui_lang="en")
-    worker._handle_dbf_task(cfg, queue, SimpleNamespace(id=task_id, payload={"direction": "purchase"}, invoice_no="X"))
+    worker._handle_dbf_task(cfg, queue, SimpleNamespace(id=task_id, payload={"direction": "purchase", "account_set": "A"}, invoice_no="X"))
     return queue.acks[-1]
 
 

@@ -197,7 +197,7 @@ def test_the_receipt_carries_verify_and_a_redelivery_brings_it_back(monkeypatch,
             acks.append(meta)
 
     cfg = SimpleNamespace(default_depcod="", ui_lang="en")
-    task = SimpleNamespace(id="CWP-9", payload={"direction": "purchase"}, invoice_no="X")
+    task = SimpleNamespace(id="CWP-9", payload={"direction": "purchase", "account_set": "A"}, invoice_no="X")
     worker._handle_dbf_task(cfg, Queue(), task)
     worker._handle_dbf_task(cfg, Queue(), task)
     assert writes == [1]
