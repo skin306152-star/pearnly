@@ -63,3 +63,6 @@ ERP 采购 / 销售单（`ERP Sales Document`、`Purchase Document`）：`ledger
 | 泰文 | ไม่สำเร็จ · รอดำเนินการ | ไม่สำเร็จ · ต้องเลือก · สินค้า น้ำแข็งหลอด, ของใหม่ขายทดสอบ 1202C |
 | 英文 | Failed · Pending | Failed · Needs a choice · Product น้ำแข็งหลอด, ของใหม่ขายทดสอบ 1202C |
 | 日文 | 失敗 · 保留中 | 失敗 · 選択待ち · 商品 น้ำแข็งหลอด, ของใหม่ขายทดสอบ 1202C |
+
+用户 12-02 同意（原话「文案同意」，经主会话转达；给用户看的是「失败 · 待处理」→「失败 · 待选择 · 物料 <项名>」，按钮仍是「编辑」，
+只在 choice_needed 时变，网页列表不动）。已登记 `scripts/i18n/copy-approved.tsv`（`pearnly_core:guide.reason.held`）。

@@ -294,3 +294,4 @@ pearnly_cowork:Tap {0} in the menu first	zh	请先点击菜单中的「{0}」	20
 pearnly_erp_portal:Record purchases	zh	采购录入	2026-12-01	docs/work/2026-12-01-line-card-menu.md（用户 12-01「统一」：ERP 富菜单点下去显示的字由「采购」改为格子 / 卡片标题，词条本身不变）
 pearnly_erp_portal:Record sales	zh	销售录入	2026-12-01	docs/work/2026-12-01-line-card-menu.md（同上，由「销售」改）
 pearnly_erp_portal:Record collections	zh	收款录入	2026-12-01	docs/work/2026-12-01-line-card-menu.md（同上，由「收款」改）
+pearnly_core:guide.reason.held	zh	待选择	2026-12-02	docs/work/2026-12-02-walkin-sales-choice-key.md（用户 12-02「文案同意」：ERP LINE 保存结果停在要人选时原因由「待处理」改为「待选择 · <题目> <项名>」，如「失败 · 待选择 · 物料 <项名>」；按钮仍是「编辑」，网页列表不动；词条本身不变）
