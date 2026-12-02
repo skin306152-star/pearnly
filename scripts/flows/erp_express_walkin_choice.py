@@ -124,7 +124,9 @@ else:
                                            "express_company": company}}).insert(ignore_permissions=True).name
 pixel = base64.b64decode({base64.b64encode(PIXEL).decode()!r})
 file = frappe.get_doc({{"doctype": "File", "file_name": "line-walkin-{tag}.png", "is_private": 1, "content": pixel}}).insert()
+# 票面合计同识别结果（`recognition.checks.marks` 读 printed.total）：没有它写账前停在「票面合计缺失」，测不到这次的缺陷
 result = {{"doc_kind": "receipt", "doc_date": frappe.utils.nowdate(), "has_vat": 1, "vat_rate": 7, "buyer_name": "x",
+          "printed": {{"total": 105.93}},
           "lines": [{{"description": "ของใหม่ LINE {tag}", "qty": 1, "unit": "ชิ้น", "unit_price": 99}}]}}
 card = frappe.get_doc({{"doctype": intake.DOCTYPE, "status": intake.READY, "direction": "sales", "sent_by": frappe.session.user,
                         "line_user_id": "U-flow-walkin-{tag}", "language": "th", "media_type": "image", "company": company,
