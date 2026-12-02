@@ -2675,9 +2675,10 @@ class CardSave(Web):
         self.assertEqual((line["vat_rate"], line["wht_rate"]), (7.0, 3.0))
         self.assertEqual(intake._tidy_numbers("purchase", {"lines": [{"vat_rate": "n/a", "wht_rate": 1}]})["lines"], [{"wht_rate": 1.0}])
 
-    def express_row(self, state, reason="", docnum=""):
+    def express_row(self, state, reason="", docnum="", needed=None):
         """接了 Express：提交出来的单此刻的账本栏（`line_cards.result` 读的那几栏）。"""
-        row = frappe._dict(name="PD-1", system_no="PE-0001", ledger_state=state, ledger_reason=reason, ledger_docnum=docnum)
+        row = frappe._dict(name="PD-1", system_no="PE-0001", ledger_state=state, ledger_reason=reason, ledger_docnum=docnum,
+                           ledger_needed=json.dumps(needed) if needed is not None else None)
         other = getattr(self, "_other_values", None) or frappe.db.get_value.side_effect
         self._other_values = other
         frappe.db.get_value.side_effect = lambda doctype, name, fields=None, **kw: (
@@ -2717,6 +2718,18 @@ class CardSave(Web):
         failed = resume()[0]
         self.assertTrue(failed["text"].startswith("Failed · "), failed["text"])
         self.assertEqual(failed["quickReply"]["items"][0]["action"]["label"], "Edit")
+        # 12-02 真机：停在「要人选」的单原因写「待选择」+ 要选的项（题目 + 项名），不只「待处理」；按钮仍是【编辑】
+        self.express_row("held", "choice_needed:item", needed=[
+            {"kind": "item", "subject": "sales|0000000000000|a", "label": "น้ำแข็งหลอด"},
+            {"kind": "item", "subject": "sales|0000000000000|b", "label": "ของใหม่ 1202C"},
+            {"kind": "stock_group", "subject": "book", "label": "9.นิว ลิงค์"}])
+        words = {"guide.reason.held": "Needs a choice", "guide.q.item": "Product", "guide.q.stock_group": "Stock account group"}
+        with patch.object(line_cards, "_", side_effect=lambda text, *a, **k: words.get(text, text)):
+            held = resume()[0]
+        self.assertEqual(held["text"], "Failed · Needs a choice · Product น้ำแข็งหลอด, ของใหม่ 1202C · Stock account group 9.นิว ลิงค์")
+        self.assertEqual(held["quickReply"]["items"][0]["action"]["label"], "Edit")
+        self.express_row("held", "choice_needed:item", needed=[])
+        self.assertEqual(resume()[0]["text"], "Failed · Pending")  # 读不到要选的项：照旧
 
     def test_view_result_answers_the_sender_with_the_current_state(self):
         self.doc.status, self.doc.purchase = "confirmed", "PD-1"

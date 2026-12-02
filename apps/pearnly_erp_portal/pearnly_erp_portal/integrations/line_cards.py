@@ -359,8 +359,8 @@ def result(doc, created=None, *, final=False, name=""):
     from pearnly_erp_portal.express import contracts as express_contracts, pending
 
     doctype, name = recorded(doc, name or (created or {}).get("name") or "")
-    row = frappe.db.get_value(doctype, name, ["name", "system_no", "ledger_state", "ledger_reason", "ledger_docnum"],
-                              as_dict=True) if name else None
+    row = frappe.db.get_value(doctype, name, ["name", "system_no", "ledger_state", "ledger_reason", "ledger_docnum",
+                                              "ledger_needed"], as_dict=True) if name else None
     if not row:
         return saved(doc, created) if created else entering(doc) if final else None
     state, reason = row.get("ledger_state") or "", row.get("ledger_reason") or ""
@@ -383,7 +383,36 @@ def result(doc, created=None, *, final=False, name=""):
         number = row.get("ledger_docnum") or row.get("system_no") or row.name
         return {"type": "text", "text": f"{_(word)} · {number}"}
     why = _(express_contracts.MISMATCH_REASON) if state == express_contracts.MISMATCH else pending.reason_label(state, reason)
+    if state == express_contracts.HELD and reason.startswith(express_contracts.CHOICE):
+        why = choice_reason(row.get("ledger_needed")) or why
     return stopped(doc, " · ".join(part for part in (_(word), why) if part))
+
+
+CHOICE_LABELS_MAX = 3  # 原因行最多列几个要选的项名，其余省略
+
+
+def choice_reason(needed) -> str:
+    """停在「要人选」的单（``choice_needed:…``）在 LINE 结果里的原因：「待选择」+ 要选的是哪几项（题目词条 + 项名，同 LINE 出题），
+    不只写「待处理」（12-02 真机 SI2569-000014）。读不到要选的项回空（照旧）。"""
+    try:
+        items = json.loads(needed or "[]") if isinstance(needed, str) else (needed or [])
+    except ValueError:
+        return ""
+    groups = {}
+    for item in items if isinstance(items, list) else ():
+        if not isinstance(item, dict) or not item.get("kind"):
+            continue
+        groups.setdefault(str(item["kind"]), []).append(str(item.get("label") or "").strip())
+    if not groups:
+        return ""
+    parts = []
+    for kind, labels in groups.items():
+        key = f"guide.q.{kind}"
+        title = _(key)
+        names = [label for label in labels if label]
+        shown = ", ".join(names[:CHOICE_LABELS_MAX]) + (" …" if len(names) > CHOICE_LABELS_MAX else "")
+        parts.append(" ".join(part for part in ("" if title == key else title, shown) if part))
+    return " · ".join(part for part in (_("guide.reason.held"), *parts) if part)
 
 
 def resume(intake, name=""):

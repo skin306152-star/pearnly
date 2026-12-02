@@ -50,3 +50,16 @@ ERP 采购 / 销售单（`ERP Sales Document`、`Purchase Document`）：`ledger
 - 存货科目组题在 LINE 上没有题目：LINE 题目取 `guide.q.<kind>`，没有就退回项名。按类补齐 11 个没有题目词条的题
   （department、exempt_mode、mrerp_default、mrerp_menu、operator_dialog、operator_form、posting_kind、receipt、refund、
   stock_group、vat_registered），四语照 CC 前端 `precheck.kind` 现有叫法。新增词条 11 条，`check-copy` 拦截 0。
+
+## B1：LINE 结果里「要人选」的原因（改已有文案，待用户点头；单独一个提交，不同意整笔拿掉）
+
+改动点：`integrations/line_cards.result` → `choice_reason` 只在 `ledger_state = held` 且原因 `choice_needed:*` 时，把原因从
+「待处理」换成「待选择」+ 要选的项（题目词条 + 项名，同一类最多列 3 个，多了「…」）；状态词（「失败」）与按钮【编辑】不变；
+读不到要选的项时照旧。网页列表的「待处理」不动。全用现成词条（`guide.reason.held`、`guide.q.<kind>`），不新造状态词。
+
+| 语言 | 改前 | 改后（例：两件新物料要选） |
+| --- | --- | --- |
+| 中文 | 失败 · 待处理 | 失败 · 待选择 · 物料 น้ำแข็งหลอด, ของใหม่ขายทดสอบ 1202C |
+| 泰文 | ไม่สำเร็จ · รอดำเนินการ | ไม่สำเร็จ · ต้องเลือก · สินค้า น้ำแข็งหลอด, ของใหม่ขายทดสอบ 1202C |
+| 英文 | Failed · Pending | Failed · Needs a choice · Product น้ำแข็งหลอด, ของใหม่ขายทดสอบ 1202C |
+| 日文 | 失敗 · 保留中 | 失敗 · 選択待ち · 商品 น้ำแข็งหลอด, ของใหม่ขายทดสอบ 1202C |
