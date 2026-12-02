@@ -229,6 +229,18 @@ class RegistryTests(unittest.TestCase):
             self.assertNotIn(("", "CO-OTHER"), seen)
             self.assertEqual(chat("S1", "CO-MR"), ["collection", "purchase"])  # 有对话号：只看对话
             self.assertEqual(seen[-1], ("S1", None))
+        # 权限与新建页、对话内同一处（声明的 allowed，按账号判）：没勾这项功能的人选了 Express 公司也看不到，勾了才看得到
+        ATTRS["app.may_collect"] = lambda user: user == "boss@example.com"
+        self.declare(changed(express_only, allowed="app.may_collect"), changed(DOCS, ledgers=["express_local", "express_cloud", "mrerp"]))
+        with mock.patch.dict(sys.modules, {"pearnly_core.assistant.projects": projects,
+                                           "pearnly_core.assistant.sessions": sessions}), \
+                mock.patch("pearnly_core.assistant.projects", projects, create=True), \
+                mock.patch("pearnly_core.assistant.sessions", sessions, create=True):
+            self.assertEqual(guided.offered_for("", "CO-EXP")["chat"], ["purchase"])
+            self.assertEqual(guided.offered_for("S1")["chat"], ["purchase"])
+            with mock.patch.object(frappe, "session", types.SimpleNamespace(user="boss@example.com")):
+                self.assertEqual(guided.offered_for("", "CO-EXP")["chat"], ["collection", "purchase"])
+                self.assertEqual(guided.offered_for("S1")["chat"], ["collection", "purchase"])
 
     def test_a_business_shows_only_to_people_who_have_that_function(self):
         asked = []

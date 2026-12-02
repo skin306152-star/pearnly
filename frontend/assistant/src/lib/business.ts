@@ -57,12 +57,12 @@ function loadOfferedFor(sessionId: string, key: string) {
     .catch(() => undefined);
 }
 
-/** 新建页（还没有对话号）的菜单：带首页选的公司取（服务端核过本人能用，按它的账本种类过滤；不能用当没选）。取不到不报错，
- *  照用没选公司的那份。 */
+/** 新建页（还没有对话号）的菜单：带首页选的公司取（服务端核过本人能用，按它的账本种类过滤；不能用当没选）。取不到照用没选公司的那份
+ *  （出错照常上报）。 */
 export function loadOfferedForProject(project: string): Promise<void> {
   return get<Offered>("businesses", { project })
     .then((out) => useBusiness.setState((s) => ({ forProject: { ...s.forProject, [project]: shapeOf(out) } })))
-    .catch(() => undefined);
+    .catch(withReport(() => undefined, "business-offered-project"));
 }
 
 /** 菜单用的清单：有对话号时用这段对话过滤过的（公司|账套 变了就重取，取到之前先用上一份）；新建页选了公司用按这家公司过滤过的
