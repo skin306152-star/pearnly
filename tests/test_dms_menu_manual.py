@@ -146,6 +146,20 @@ class ManualTests(Isolated):
         message = self.opened(catalog(("customer", [("customer", YOUTUBE)])), "setup")
         self.assertEqual(message["altText"], "dms.card.TXT_MANUAL_PICK")
 
+    def test_a_category_of_its_own_shows_with_the_manual_items_icon_and_opens_its_videos(self):
+        """12-02：目录里不对应菜单项、自带四语名的分类，用第 6 项「คู่มือ」的图标；点了照样出带编号的视频。"""
+        own = {"code": "overview", "name": {lang: f"{lang} overview" for lang in ("th", "zh", "en", "ja")},
+               "topics": [{"code": "a", "title": {lang: f"{lang} a" for lang in ("th", "zh", "en", "ja")}, "youtube": YOUTUBE}]}
+        cat = catalog(("customer", [("customer", "https://youtu.be/x")]))
+        cat["categories"].append(own)
+        rows = self.rows(self.opened(cat))
+        self.assertEqual(data(rows[1]["action"]["data"]), {"action": "manual_video", "item": "overview"})
+        self.assertEqual(rows[1]["contents"][1]["contents"][0]["text"], "th overview")
+        self.assertTrue(rows[1]["contents"][0]["contents"][0]["url"].endswith("/menu-6.png?v=1"))
+        videos = self.opened(cat, "overview")
+        self.assertEqual(videos["altText"], "th overview")
+        self.assertEqual(self.rows(videos)[0]["action"]["uri"], YOUTUBE)
+
     def test_without_any_catalog_the_three_videos_live_since_october_still_open(self):
         """主会话 12-01：R2 目录从没读到过、读失败又没有好版本时用内置的三条，不比改接前差。"""
         tutorials = importlib.import_module("pearnly_core.line_ui.tutorials")

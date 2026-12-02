@@ -1339,6 +1339,22 @@ class MenuCard(Base):
             self.assertEqual(card["altText"], "User manual")
         self.assertEqual(self.sessions, {})
 
+    def test_a_category_of_its_own_shows_with_the_user_manual_cells_icon(self):
+        """12-02：不对应菜单格、目录自带四语名的分类（如「仓库与库存」）用「使用手册」格的图标，点了出它的视频。"""
+        from pearnly_core.line_ui import tutorials
+
+        self.roles["buyer"] = {"integration.read", "purchase.write"}
+        own = {"code": "warehouse", "name": {lang: f"{lang} warehouse" for lang in tutorials.LANGS},
+               "topics": [self.topic("w", "https://youtu.be/w")]}
+        with patch.object(tutorials, "load", return_value={"version": 1, "categories": [own]}):
+            card, = self.tap("a=tut")
+            row, = [row for row in card["contents"]["body"]["contents"][2:] if "action" in row]
+            self.assertEqual(row["action"]["data"], "a=tut&c=warehouse")
+            self.assertIn("/line-menu/card/manual.png", row["contents"][0]["contents"][0]["url"])
+            card, = self.tap("a=tut&c=warehouse")
+        self.assertEqual([row["action"]["uri"] for row in card["contents"]["body"]["contents"][2:] if "action" in row],
+                         ["https://youtu.be/w"])
+
     def test_the_user_manual_without_playable_videos_replies_the_menu_card(self):
         """主会话 12-01：入口照常在第 6 格（富菜单图只能随发布更新），目录里还没有可播的视频时点进去回主菜单卡，不出「暂未上线」。"""
         self.roles["buyer"] = {"integration.read", "sales.write"}

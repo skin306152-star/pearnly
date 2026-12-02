@@ -390,6 +390,22 @@ class LineHandlerTest(unittest.TestCase):
         self.assertEqual(self.numbers(card), ["1"])
         self.assertEqual(card["contents"]["body"]["contents"][2]["action"], {"type": "uri", "label": "1 t", "uri": "https://youtu.be/a"})
 
+    def test_a_category_of_its_own_shows_with_the_user_manual_cells_icon(self):
+        """12-02：不对应菜单格、目录自带四语名的分类（如「银行对账」）用「使用手册」格的图标，点了出它的视频。"""
+        from pearnly_core.line_ui import tutorials
+
+        self.menu_ready("intake")
+        own = {"code": "bank", "name": {lang: f"{lang} bank" for lang in tutorials.LANGS},
+               "topics": [{"code": "a", "title": {lang: "t" for lang in tutorials.LANGS}, "youtube": "https://youtu.be/b"}]}
+        with mock.patch.object(tutorials, "load", return_value={"version": 1, "categories": [own]}):
+            card, = self.tap("a=tut")
+            row = card["contents"]["body"]["contents"][2]
+            self.assertEqual(row["action"]["data"], "a=tut&c=bank")
+            self.assertIn("/line-menu/card/manual.png", row["contents"][0]["contents"][0]["url"])
+            self.replies.clear()
+            card, = self.tap("a=tut&c=bank")
+        self.assertEqual(card["contents"]["body"]["contents"][2]["action"]["uri"], "https://youtu.be/b")
+
     def test_the_user_manual_without_videos_replies_the_menu_card(self):
         from pearnly_core.line_ui import tutorials
 
