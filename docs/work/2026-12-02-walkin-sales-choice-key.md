@@ -66,3 +66,8 @@ ERP 采购 / 销售单（`ERP Sales Document`、`Purchase Document`）：`ledger
 
 用户 12-02 同意（原话「文案同意」，经主会话转达；给用户看的是「失败 · 待处理」→「失败 · 待选择 · 物料 <项名>」，按钮仍是「编辑」，
 只在 choice_needed 时变，网页列表不动）。已登记 `scripts/i18n/copy-approved.tsv`（`pearnly_core:guide.reason.held`）。
+
+## 真机记录（train-1202，C 窗口 12-02 做，经拼车窗口写入）
+
+真机记录 | erp.line.postback.erp_save | 2026-12-02 | 075d7573b | 三星 SM-A146P · LINE · ERP-TEST · testerp 副本（测试机1） | 通过 | 散客 + 新物料「全部新建并出库」→ 存货科目组题有题目「存货科目组」、物料题快捷按钮「新建」（不露 __new__）→ 保存 → 排出 CC 任务并被领取；69EXP\NLTTEST 停在「失败 · Express 库存不足」（负库存规则，主会话判通过），69EXP\TEST 成功 HS0000020，账套读回一致
+真机记录 | erp.line.postback.erp_cancel | 2026-12-02 | 075d7573b | 三星 SM-A146P · LINE · ERP-TEST · testerp 副本（测试机1） | 通过 | 出卡后「取消」→ 已取消；再点同卡「保存」只回已取消、未提交

@@ -104,3 +104,8 @@ DMS 富菜单格上的字（Manual / 使用手册 / คู่มือ / マニ�
   `check-copy` 拦截 0、`check-architecture`、`check-impact`、`check-external-writes` 通过；`check-product-map` 只剩 4 处「需真机记录」（erp / dms 使用手册、两产品盘点相机），合入前真机补。
 - code-review medium：两轮。第一轮真问题 1（收款格旧测试，已修）；第二轮 0（提醒的「部署前先传 DMS 目录」已由内置兜底解决，webhook 读 R2 超时已降到 2 秒并加失败短缓存）。
 - 未做：真机、部署、R2 上传。全闸门、候选三车道结果见下。
+
+## 真机记录（train-1202，C 窗口 12-02 做）
+
+真机记录 | erp.line.menu.manual | 2026-12-02 | 075d7573b | 三星 SM-A146P · LINE · ERP-TEST · testerp 副本（测试机1） | 通过 | 富菜单右下「使用手册」→ 卡片只「收款录入」→ 主题文字 3 行 + 3 个快捷按钮 → 依次开 YouTube 第 9/10/11 集；菜单卡第 6 行、打「6」同；收款答题中看手册后重出「输入客户编号或名称」、点主题后不接收款题；四语（中/泰/英/日）标题正确
+真机记录 | erp.scan.line.stocktake.liff-camera | 2026-12-02 | 075d7573b | 三星 SM-A146P · LINE LIFF · testerp 副本（测试机1） | 通过 | 富菜单「盘点」经 LIFF 打开盘点页（已登录）→ 开始盘点 → 扫码 → LINE 相机授权「仅允许本次」→ 读测试机屏幕 Code128「P-000028」→ 认出 ใหม่ 1202T-5；未提交
