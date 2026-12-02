@@ -75,7 +75,8 @@ def _fresh(function, *args, **kwargs):
     from pearnly_core.transaction import conflicts
 
     frappe.db.commit()
-    return _explained(conflicts.attempt, function, *args, **kwargs)
+    # busy：取号等锁 1205 也整笔重来（12-02）；被调的函数（建草稿 + 放行、改草稿、撤回）只在最后提交，请求号 / 版本防重
+    return _explained(conflicts.attempt, function, *args, busy=True, **kwargs)
 
 
 @frappe.whitelist(methods=["POST"])

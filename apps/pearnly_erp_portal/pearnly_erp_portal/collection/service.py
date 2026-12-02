@@ -731,7 +731,8 @@ def submit_web(company, customer, invoices, cash=0, methods=None, salesman=None,
     if not request:
         frappe.throw(_("Invalid request"))
     consent = WEB_CONSENT + request
-    done = frappe.db.get_value(DOCTYPE, {"consent_ref": consent, "collector": frappe.session.user}, "name")
+    # 加锁读查重（12-02，同采购 / 销售 11-28 B ③）：连点两下、或第一次撞上等锁超时整笔重来时，后到的那一次看得到先到的那一笔
+    done = frappe.db.get_value(DOCTYPE, {"consent_ref": consent, "collector": frappe.session.user}, "name", for_update=True)
     if done:
         return card(done)
     made = create_draft(company, customer, invoices, cash=cash, methods=methods, source="web", doc_date=doc_date or None,
@@ -976,7 +977,7 @@ def _retried(function, *args, busy_result=False, **kwargs):
         return result
 
     try:
-        return conflicts.retried(once)
+        return conflicts.retried(once, busy=True)  # 取号等锁 1205 也整笔重来（12-02）：同网页入口
     except (conflicts.Exhausted, conflicts.RollbackFailed):
         try:
             frappe.db.rollback()

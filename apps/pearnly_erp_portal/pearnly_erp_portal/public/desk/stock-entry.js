@@ -321,6 +321,8 @@
 					await p.call(api + "api_void_stock_entry", { name }, "POST");
 					d.hide(); await list.reload(); await editor(name);
 				})) });
+			// 这一次打开新建弹窗的幂等键（12-02）：连点、等锁超时后用原按钮再交都是同一张，不建第二张
+			const dedupe_key = name ? null : "web:" + frappe.utils.get_random(32);
 			d = p.dialog(name ? (doc.doc_no || name) : title_new(), fields, editable ? t("trade.action.submit") : t("trade.close"),
 				async (values, dialog) => {
 					if (!editable) { dialog.hide(); return; }
@@ -333,7 +335,7 @@
 					if (!await p.express_preflight("ERP Stock Entry", { direction: doc.direction || direction, ...clean({ ...values, lines: rows }) }, name)) return;
 					// 一次调用就建单/改单 + 过账；完了回列表，不停在这一页。
 					const result = await p.call(api + (name ? "api_update_stock_entry" : "api_create_stock_entry"), {
-						...(name ? { name } : { direction }), submit: 1, ...clean({ ...values, lines: rows }),
+						...(name ? { name } : { direction, dedupe_key }), submit: 1, ...clean({ ...values, lines: rows }),
 						attachments: files.names(),
 					}, "POST");
 					dialog.hide();
@@ -359,6 +361,7 @@
 
 		// `current()`：这次渲染还是不是最新的一次（`p.routed_page`）。同一次跳转可能触发两次渲染，先发起、后完成的那次
 		// 不能再建表单，否则会用默认仓盖掉用户刚选的仓（10-31 流程摄像头那格入库落到上一遍的仓）。
+		let page_key = null, page_sending = false;  // 整页新建：幂等键与「正在交」
 		async function open_new(current) {
 			p.breadcrumbs({ label: __(nav_label),
 				route: url(), trail: [{ label: title_new(), route: "" }] });
@@ -377,16 +380,24 @@
 			page_files = attachments_area(form, { can_attach: true });
 			page_files.restore(values.attachments);
 			await page_files.load();
+			page_key = "web:" + frappe.utils.get_random(32);  // 这一次整页新建的幂等键（12-02，同弹窗）
 			page.set_primary_action(t("trade.action.submit"), () => void submit_new());
 		}
 
 		async function submit_new() {
+			if (page_sending) return;  // 整页防连点：上一次还没回来不再交（12-02）
 			const values = entry_values();
 			if (!values) return;
 			if (!await units(values.lines, values, direction)) return;
 			if (!await p.express_preflight("ERP Stock Entry", { direction, ...values })) return;
-			const result = await p.call(api + "api_create_stock_entry",
-				{ direction, submit: 1, ...values, attachments: page_files?.names() || [] }, "POST");
+			page_sending = true;
+			let result;
+			try {
+				result = await p.call(api + "api_create_stock_entry",
+					{ direction, submit: 1, ...values, dedupe_key: page_key, attachments: page_files?.names() || [] }, "POST");
+			} finally {
+				page_sending = false;
+			}
 			await list?.reload();
 			p.success(t("trade.notice.submitted", result.doc_no || ""));
 			// 提交完回列表，不在编辑页停留。

@@ -67,12 +67,29 @@ def api_create_stock_entry(**kwargs):
         kwargs.pop(key, None)  # 盘点来的调整单只由盘点生成（`count.adjustment_draft`），接口不收；仓位 11-19 取消（旧页面带来的不收）
     _json_args(kwargs, "lines", "attachments")
     kwargs = _clean(kwargs)
+    # 幂等键（12-02）：网页这一次打开表单生成的 ``web:<号>``、CC 引导的 ``cc:guide:<运行>:<版本>``。同一个键再交（连点、等锁超时整笔
+    # 重来、用原按钮再交）回已建的那一张，不建第二张（库存单上 ``dedupe_key`` 唯一）
+    kwargs["dedupe_key"] = str(kwargs.get("dedupe_key") or "").strip()[:140] or None
     # 新建时先选好的附件（已传到原件层的登记 File）：建单前先核，建好后挂上（`inventory.attachments`）
     files = attachments.check(kwargs.pop("attachments", None))
-    result = documents.create_entry(**kwargs)
+    frappe.db.commit()  # 到这里还没写过：结束请求开头的读视图，重来与查重读到别人刚提交的
+    # busy：取号等锁 1205 整笔重来（锁等待 8 秒、最多 3 次，12-02）；建单与挂附件同一个事务、最后一次提交（以前先提交单子再挂附件，
+    # 挂附件出错会留下单子）
+    return conflicts.attempt(_create_stock_entry, kwargs, files, busy=True)
+
+
+
+def _create_stock_entry(kwargs, files):
+    key = kwargs.get("dedupe_key")
+    if key:
+        found = frappe.db.get_value(documents.DOCTYPE, {"dedupe_key": key}, ["name", "doc_no", "status"], as_dict=True,
+                                    for_update=True)
+        if found:
+            return {"name": found.name, "doc_no": found.doc_no, "status": found.status, "duplicate": True}
+    result = documents.create_entry(**kwargs, commit=False)
     if files:
         attachments.bind(documents._get(result["name"]), files)
-        frappe.db.commit()
+    frappe.db.commit()
     return result
 
 
