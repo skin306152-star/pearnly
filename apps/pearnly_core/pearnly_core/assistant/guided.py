@@ -39,19 +39,23 @@ def offered() -> dict:
     return registry.offered()
 
 
-def offered_for(session_id: str) -> dict:
+def offered_for(session_id: str, project: str = "") -> dict:
     """:func:`offered` 再按这段对话的账本种类过滤（`guide.registry.ledger_of`：产品判；判不出不过滤；还没挂公司、新建页（对话号空）
     只出不挑账本的业务；产品没声明账本判定的不过滤）。
-    只认本人的对话。菜单、选业务（`sessions.set_business`）、开始引导（`guide.run.start`）都按它，不信页面。"""
+    只认本人的对话。菜单、选业务（`sessions.set_business`）、开始引导（`guide.run.start`）都按它，不信页面。
+    ``project``：新建页（对话号空）首页下巴里选的公司——本人能用（`projects.allowed`，同建对话时挂公司的核对）就按它的账本判，
+    不能用当没选（12-02 真机：首页选了 Express 公司，「…」里仍没有入库 / 出库 / 调拨 / 物料调整）。有对话号时不看它。"""
     found = offered()
-    from pearnly_core.assistant import sessions
+    from pearnly_core.assistant import projects, sessions
     from pearnly_core.assistant.guide import registry
 
     if session_id:
         sessions.owned(session_id)
         ledger = registry.ledger_of(session_id)
+    elif project and frappe.get_hooks(registry.LEDGER_HOOK) and projects.allowed(project, frappe.session.user):
+        ledger = registry.ledger_of("", project=str(project))
     else:
-        # 新建页（还没有对话）= 还没挂公司：产品声明了账本判定的，同样只出不挑账本的业务（选好公司、对话建好后页面重取）
+        # 新建页（还没有对话）没选公司：产品声明了账本判定的，同样只出不挑账本的业务（选好公司页面带上重取）
         ledger = registry.NO_COMPANY if frappe.get_hooks(registry.LEDGER_HOOK) else None
     if ledger is None:
         return found

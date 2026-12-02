@@ -62,13 +62,15 @@ LEDGER_HOOK = "pearnly_guide_ledger"
 NO_LEDGER, NO_COMPANY = "none", "no_company"
 
 
-def ledger_of(session_id: str) -> str | None:
-    """这段对话此刻的账本种类（产品判，见 :data:`LEDGER_HOOK`）；判不出 / 出错回 None。"""
+def ledger_of(session_id: str, project: str = "") -> str | None:
+    """这段对话此刻的账本种类（产品判，见 :data:`LEDGER_HOOK`）；判不出 / 出错回 None。
+    ``project``：还没有对话的新建页，按首页选的公司判（调用方先核过本人能用，`guided.offered_for`）；有对话号时不看它。"""
     paths = frappe.get_hooks(LEDGER_HOOK) or []
-    if not session_id or not paths:
+    if not (session_id or project) or not paths:
         return None
     try:
-        found = frappe.get_attr(paths[-1])(session_id)
+        hook = frappe.get_attr(paths[-1])
+        found = hook(session_id) if session_id else hook("", project=project)
     except Exception:  # noqa: BLE001 — 判不出不挡菜单：按不过滤处理
         frappe.log_error(title="Assistant guide ledger check failed")
         return None

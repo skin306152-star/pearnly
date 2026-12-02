@@ -25,8 +25,11 @@ export type Offered = {
 type State = { offered: Offered | null; bySession: Record<string, string>; atBySession: Record<string, number>; draft: string;
   draftAt: number;
   /** 按这段对话公司的账本种类过滤过的菜单（businesses(session_id)，A1 11-19）；key = 公司|账套，换了就重取 */
-  forSession: Record<string, { key: string; offered: Offered }> };
-export const useBusiness = create<State>(() => ({ offered: null, bySession: {}, atBySession: {}, draft: "", draftAt: 0, forSession: {} }));
+  forSession: Record<string, { key: string; offered: Offered }>;
+  /** 新建页按首页下巴里选的公司过滤过的菜单（businesses(project)，12-02 真机：选了 Express 公司「…」里仍没有库存四项）；按公司记 */
+  forProject: Record<string, Offered> };
+export const useBusiness = create<State>(() => ({ offered: null, bySession: {}, atBySession: {}, draft: "", draftAt: 0, forSession: {},
+  forProject: {} }));
 
 /** 服务端的时刻（RFC3339，空 = 从会话开头算）→ 毫秒；读不出当 0（从开头算，宁可少出一句）。 */
 const msOf = (value: string | undefined) => {
@@ -54,18 +57,30 @@ function loadOfferedFor(sessionId: string, key: string) {
     .catch(() => undefined);
 }
 
-/** 菜单用的清单：有对话号时用这段对话过滤过的（公司|账套 变了就重取，取到之前先用上一份），新建页用全产品的。 */
+/** 新建页（还没有对话号）的菜单：带首页选的公司取（服务端核过本人能用，按它的账本种类过滤；不能用当没选）。取不到不报错，
+ *  照用没选公司的那份。 */
+export function loadOfferedForProject(project: string): Promise<void> {
+  return get<Offered>("businesses", { project })
+    .then((out) => useBusiness.setState((s) => ({ forProject: { ...s.forProject, [project]: shapeOf(out) } })))
+    .catch(() => undefined);
+}
+
+/** 菜单用的清单：有对话号时用这段对话过滤过的（公司|账套 变了就重取，取到之前先用上一份）；新建页选了公司用按这家公司过滤过的
+ *  （换公司即时重取），没选公司用不带公司的那份（只有不挑账本的业务）。 */
 export function useOffered(sessionId: string | null): Offered | null {
-  const project = useProjects((s) => (sessionId ? s.filings[sessionId]?.project : "") ?? "");
+  const project = useProjects((s) => (sessionId ? s.filings[sessionId]?.project : s.draft.project) ?? "");
   const ledger = useLedgers((s) => (sessionId ? s.views[sessionId]?.current : "") ?? "");
   const key = `${project}|${ledger}`;
   const all = useBusiness((s) => s.offered);
   const own = useBusiness((s) => (sessionId ? s.forSession[sessionId] : undefined));
+  const drafted = useBusiness((s) => (!sessionId && project ? s.forProject[project] : undefined));
   useEffect(() => {
     void loadOffered();
     if (sessionId) loadOfferedFor(sessionId, key);
-  }, [sessionId, key]);
-  return own?.offered ?? all;
+    else if (project) void loadOfferedForProject(project);
+  }, [sessionId, key, project]);
+  if (sessionId) return own?.offered ?? all;
+  return project ? drafted ?? all : all;
 }
 
 /** 侧栏列表读到的会话业务。 */

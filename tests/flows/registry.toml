@@ -3223,6 +3223,23 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.cc.home-stock-menu"
+title = "ERP 版 CC 新建页首页选公司后业务菜单即按公司出（12-02 真机：选了 Express 公司「…」里仍没有库存四项）：选 Express 公司（直写）有入库 / 出库 / 调拨 / 物料调整与库存单；没选公司、代录没有；下巴显示公司名（电脑 / 手机）"
+module = "scripts/flows/erp_cc_home_stock_menu.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "frontend/assistant/src/lib/business.ts",
+  "frontend/assistant/src/components/company-picker.tsx",
+  "apps/pearnly_core/pearnly_core/assistant/guided.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/registry.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/conversation.py",
+]
+
+[[flow]]
 id = "cowork.cc.guide.mrerp-purchase"
 title = "Cowork 版 CC 采购引导在接 MR.ERP 的公司直写对话里：账套两个已关联导入菜单未选 → 题卡问导入菜单（代码 · 名称）→ 复核卡 →「立即录入」→ 结果卡；菜单记在账套名下、票推向这份账套（编造的 MR.ERP 连接，不带凭据）"
 module = "scripts/flows/cowork_cc_guide_mrerp_purchase.py"

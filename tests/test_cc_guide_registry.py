@@ -197,6 +197,39 @@ class RegistryTests(unittest.TestCase):
         HOOKS.pop(registry.LEDGER_HOOK)
         self.assertIsNone(registry.ledger_of("S1"))  # 产品没声明：不过滤
 
+    def test_the_new_chat_menu_follows_the_company_chosen_on_the_home_page(self):
+        # 12-02 真机：首页选了 Express 公司（还没有对话号），「…」里仍没有库存四项——菜单固定按「没挂公司」过滤。
+        # 新建页带首页选的公司：本人能用就按它的账本判，不能用当没选；有对话号时只看对话
+        from unittest import mock
+
+        from pearnly_core.assistant import guided
+
+        express_only = changed(FORM, allowed=None, ledgers=["express_local", "express_cloud"])
+        self.declare(express_only, changed(DOCS, ledgers=["express_local", "express_cloud", "mrerp"]))
+        HOOKS[registry.LEDGER_HOOK] = ["app.ledger"]
+        seen = []
+
+        def ledger(session_id, project=None):
+            seen.append((session_id, project))
+            return {"CO-EXP": "express_local", "CO-MR": "mrerp"}.get(project, "express_local" if session_id else "no_company")
+
+        ATTRS["app.ledger"] = ledger
+        allowed = {"CO-EXP", "CO-MR"}
+        projects = types.SimpleNamespace(allowed=lambda project, user: project in allowed)
+        sessions = types.SimpleNamespace(owned=lambda session_id: None)
+        with mock.patch.dict(sys.modules, {"pearnly_core.assistant.projects": projects,
+                                           "pearnly_core.assistant.sessions": sessions}), \
+                mock.patch("pearnly_core.assistant.projects", projects, create=True), \
+                mock.patch("pearnly_core.assistant.sessions", sessions, create=True):
+            chat = lambda *args: guided.offered_for(*args)["chat"]  # noqa: E731
+            self.assertEqual(chat("", ""), ["purchase"])  # 没选公司：只出不挑账本的
+            self.assertEqual(chat("", "CO-EXP"), ["collection", "purchase"])  # 选了 Express 公司：Express 的业务出来
+            self.assertEqual(chat("", "CO-MR"), ["purchase"])
+            self.assertEqual(chat("", "CO-OTHER"), ["purchase"])  # 本人不能用：当没选，不问产品
+            self.assertNotIn(("", "CO-OTHER"), seen)
+            self.assertEqual(chat("S1", "CO-MR"), ["collection", "purchase"])  # 有对话号：只看对话
+            self.assertEqual(seen[-1], ("S1", None))
+
     def test_a_business_shows_only_to_people_who_have_that_function(self):
         asked = []
         self.declare(changed(FORM, allowed="app.access.collector"), DOCS,

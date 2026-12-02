@@ -190,21 +190,22 @@ const Choices: FC<{ reload: { current: () => void } }> = ({ reload }) => {
     return () => window.clearTimeout(timer);
   }, [search, erp]); // eslint-disable-line react-hooks/exhaustive-deps -- 搜索词或标签变了才重取
 
-  const finish = (id: string, title: string) => {
-    const then = useCompanyPicker.getState().then;
-    close();
+  const finish = (id: string, title: string, then = useCompanyPicker.getState().then) => {
+    if (useCompanyPicker.getState().then === then) close(); // 建档那几秒里窗口被别处重开过：那一次的窗口留着
     then?.(id, title);
   };
   const pick = async (row: CompanyChoice) => {
     if (row.company) return finish(row.company, row.title);
     if (busy) return;
+    // 选的那一刻的去处：建档要几秒，这期间窗口被关掉（关窗清掉 then）建好的公司也照样交回（12-02 真机：选即建后首页按钮只写「公司」，推断）
+    const then = useCompanyPicker.getState().then;
     setBusy(row.identity);
     setError("");
     try {
       const key = keys.current.get(row.identity) ?? requestKey();
       keys.current.set(row.identity, key);
       const made = await createCompany(row, key);
-      finish(made.id, made.title || row.title);
+      finish(made.id, made.title || row.title, then);
     } catch (e) { reportCaught(e, "company-picker");
       setError(shownError(e));
     } finally {

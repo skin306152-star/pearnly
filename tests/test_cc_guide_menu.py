@@ -26,13 +26,19 @@ import assert from "node:assert/strict";
 const g = globalThis as any;
 const posted: any[] = [];
 g.fetch = async (url: string, init: any = {}) => {
+  if (String(url).includes("businesses") && String(url).includes("project=CO-EXP"))
+    return new Response(JSON.stringify({ message: { chat: ["purchase", "stock_in", "stock_out"], operator: ["purchase"] } }));
   if (String(url).includes("businesses")) return new Response(JSON.stringify({ message: { chat: ["purchase", "sales", "collection", "payment"], operator: ["purchase"] } }));
   posted.push({ url: String(url), body: JSON.parse(init.body || "{}") });
   return new Response(JSON.stringify({ message: {} }));
 };
-const { useBusiness, loadOffered, chooseBusiness, noteBusiness, useCurrentBusiness, promptOf } = await import("@/lib/business");
+const { useBusiness, loadOffered, loadOfferedForProject, chooseBusiness, noteBusiness, useCurrentBusiness, promptOf } = await import("@/lib/business");
 await loadOffered();
 assert.deepEqual(useBusiness.getState().offered?.operator, ["purchase"]);
+// 新建页按首页选的公司取（12-02）：带 project，记在这家公司名下；没选公司那份不变
+await loadOfferedForProject("CO-EXP");
+assert.deepEqual(useBusiness.getState().forProject["CO-EXP"]?.chat, ["purchase", "stock_in", "stock_out"]);
+assert.deepEqual(useBusiness.getState().offered?.chat, ["purchase", "sales", "collection", "payment"]);
 // 新建页（没有会话）：记在本页，不发请求
 chooseBusiness(null, "purchase");
 assert.equal(useBusiness.getState().draft, "purchase");
@@ -101,8 +107,13 @@ class GuideMenuTests(unittest.TestCase):
         self.assertIn(".catch(() => undefined);", biz)
         self.assertIn("if (sessionId) loadOfferedFor(sessionId, key);", biz)
         self.assertIn("const key = `${project}|${ledger}`;", biz)
-        self.assertIn("}, [sessionId, key]);", biz)
-        self.assertIn("return own?.offered ?? all;", biz)  # 服务端清单按声明的 order 排（A2 线 F1，lib/business menuOf）
+        self.assertIn("}, [sessionId, key, project]);", biz)
+        self.assertIn("if (sessionId) return own?.offered ?? all;", biz)
+        # 12-02 真机：新建页（没有对话号）按首页下巴里选的公司取菜单（服务端按它的账本过滤），换公司即时重取；没选公司用不带公司的那份
+        self.assertIn('get<Offered>("businesses", { project })', biz)
+        self.assertIn("(sessionId ? s.filings[sessionId]?.project : s.draft.project)", biz)
+        self.assertIn("else if (project) void loadOfferedForProject(project);", biz)
+        self.assertIn("return project ? drafted ?? all : all;", biz)  # 服务端清单按声明的 order 排（A2 线 F1，lib/business menuOf）
         # 用户 11-17 定稿：没选的是描边小按钮（图标 + 业务名）；选中只留这一项、实底（主按钮那档）带 ×，点 × 取消
         # （按表单走的业务 = 本对话开着的引导，× 取消这次引导）
         self.assertIn('variant="outline" data-business={business}', body)  # 用户 11-19：32 高 14 号字（默认档 .cc-btn），不用 24 高的列表小按钮

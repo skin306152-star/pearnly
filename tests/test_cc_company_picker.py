@@ -53,6 +53,10 @@ class PickerSourceTests(unittest.TestCase):
         self.assertIn("if (row.company) return finish(row.company, row.title);", pick)
         self.assertIn("const made = await createCompany(row, key);", pick)
         self.assertIn("keys.current.set(row.identity, key);", pick)   # 同一行重点不重建
+        # 12-02：建档那几秒里窗口被关掉（关窗清掉去处），建好的公司照样交回去处——选的那一刻先记下，不在建好后才从窗口状态取
+        self.assertLess(pick.index("const then = useCompanyPicker.getState().then;"), pick.index("await createCompany"))
+        self.assertIn("finish(made.id, made.title || row.title, then);", pick)
+        self.assertIn("if (useCompanyPicker.getState().then === then) close();", self.picker)
         # 「显示更多」接着服务端下一页
         self.assertIn("onClick={() => load(search, erp, rows.length)}", self.picker)
         self.assertIn("setMore(out.rows.length >= CHOICES_PAGE);", self.picker)

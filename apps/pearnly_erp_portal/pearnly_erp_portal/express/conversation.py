@@ -118,15 +118,16 @@ __all__ = ["LEDGER_NEEDED", "carried", "for_session", "for_task", "handing_in", 
            "wanted"]
 
 
-def guide_ledger(session_id):
+def guide_ledger(session_id, project=None):
     """引导菜单按账本过滤（共用 `assistant.guide.registry.ledger_of` 调，hooks ``pearnly_guide_ledger``）：这段对话挂的公司账本是
     哪一种——MR.ERP（`mrerp.push.handles`）、Express（公司开了 Express）、都没接回 ``"none"``；还没挂公司回 ``"no_company"``
     （只出不挑账本的业务）。
-    本地 / 云端 Express 现在分不出（云端还没接），一律按本地；声明里两种都写的业务不受影响。"""
+    本地 / 云端 Express 现在分不出（云端还没接），一律按本地；声明里两种都写的业务不受影响。
+    ``project``：还没有对话的新建页首页选的公司（共用层已核过本人能用）；有对话号时按对话挂的公司。"""
     from pearnly_core.assistant import projects
     from pearnly_erp_portal.mrerp import push as mrerp_push
 
-    company = projects.of_session(session_id)[0]
+    company = projects.of_session(session_id)[0] if session_id else str(project or "")
     if not company:
         return "no_company"
     if mrerp_push.handles(company):
