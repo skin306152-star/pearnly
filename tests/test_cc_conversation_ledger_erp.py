@@ -603,18 +603,28 @@ class RecordedBookPushTests(base.PushModule):
             self.table["PUR-1"].update(ledger_book_from=None)  # 按日期写上的（旧单）：不带，准备照旧按日期
             self.assertEqual(self.push.document("Purchase Document", "PUR-1"), {"ref": "PUR-1"})
 
-    def held(self, recorded):
+    def held(self, recorded, book=None, reason=E.NO_BOOK):
         self.table["PUR-1"].update(ledger_state=E.QUEUED, ledger_reason="", ledger_job=None, ledger_book="K-1",
                                    ledger_book_from="conversation" if recorded else None)
         with mock.patch.object(self.push, "document", lambda doctype, name: {"ref": name, "number": name, "lines": [1]}), \
                 mock.patch.object(self.push, "_prepare_body", lambda doctype, company, body: (
-                    {"hold": E.NO_BOOK, "book": None}, None, None)):
+                    {"hold": reason, "book": book}, None, None)):
             out = self.push.send("Purchase Document", "PUR-1")
         return out, self.table["PUR-1"].get("ledger_book")
 
     def test_a_hold_does_not_wipe_the_recorded_book(self):
         self.assertEqual(self.held(True), ({"status": "held", "reason": E.NO_BOOK}, "K-1"))
         self.assertEqual(self.held(False), ({"status": "held", "reason": E.NO_BOOK}, None))  # 旧单照旧
+        # 这次准备用了别的那本（另一段对话里再交，本对话账套优先）停下要人选：记这次用的那本，网页按它列选项、答题
+        self.assertEqual(self.held(True, {"key": "K-2"}, "choice_needed:account"),
+                         ({"status": "held", "reason": "choice_needed:account"}, "K-2"))
+
+    def test_a_web_correction_of_a_conversation_purchase_keeps_its_account_set(self):
+        self.table["PUR-0"] = {"name": "PUR-0", "ledger_book": "K-1", "ledger_book_from": "conversation"}
+        self.table["PUR-1"]["corrected_from"] = "PUR-0"
+        self.assertEqual(self.queue(), {"ledger_state": E.QUEUED, "ledger_book": "K-1", "ledger_book_from": "conversation"})
+        self.table["PUR-0"]["ledger_book_from"] = None  # 原单是按日期写的：新单照旧按日期
+        self.assertEqual(self.queue(), {"ledger_state": E.QUEUED, "ledger_book": None, "ledger_book_from": None})
 
     def test_the_operator_hand_in_records_its_task_in_the_same_write_as_the_queue(self):
         # 同一次 set_value（同一事务）：提交出错整笔回滚时单上不会只剩归属；代录交单外（引导、网页）不记任务
@@ -640,6 +650,9 @@ class RecordedBookPushTests(base.PushModule):
         self.table["PUR-1"]["ledger_task"] = "TK1"
         with mock.patch.object(frappe.db, "set_value", lambda *a, **kw: writes.append(a[2:]) or real(*a, **kw)):
             self.push.claim_task("Purchase Document", "PUR-1", "TK1")  # rehand / 继续：同一任务不改
+            self.assertEqual(writes, [])
+            with mock.patch.object(self.push, "task_open", lambda task: task == "TK1"):
+                self.push.claim_task("Purchase Document", "PUR-1", "TK2")  # 旧任务还开着：仍归它
             self.assertEqual(writes, [])
             self.push.claim_task("Purchase Document", "PUR-1", "TK2")  # 旧任务结束后在新任务里再交
             self.push.claim_task("ERP Stock Entry", "SE-9", "TK2")      # 收单记录不建库存单：不记

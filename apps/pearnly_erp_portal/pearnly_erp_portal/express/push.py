@@ -144,6 +144,13 @@ def queue(doctype, name):
         # 答题后重准备、代录中途出错留下的排队单）也写这一本（`conversation.wanted_for`），不按单据日期另挑（12-02 单上记账套兜底）。
         # ``ledger_book_from`` 只在这里写
         values.update({"ledger_book": pin["key"], "ledger_book_from": conversation.FROM_CONVERSATION})
+    elif doctype == PURCHASE:
+        # 网页「修改」对话里建的采购单出的新单（``corrected_from``，单据号不同、账本栏不随单复制）：沿用原单记的本对话账套
+        before = frappe.db.get_value(doctype, name, "corrected_from")
+        kept = conversation.recorded(frappe.db.get_value(doctype, before, ["ledger_book", "ledger_book_from"], as_dict=True)) \
+            if before else ""
+        if kept:
+            values.update({"ledger_book": kept, "ledger_book_from": conversation.FROM_CONVERSATION})
     if conversation.handing_in() and conversation.task() and doctype in TASK_FIELD:
         values["ledger_task"] = conversation.task()  # 代录交单提交的：同一事务记下归哪个任务（巡检按它判，`task_open`）
     frappe.db.set_value(doctype, name, values, update_modified=False)
@@ -493,6 +500,7 @@ def _polled(row) -> bool:
 
 # 记代录任务号的单据（收单记录只会提交成这两种，`operator._submit_intake`）
 TASK_FIELD = {PURCHASE: ("ledger_task",), SALES: ("ledger_task",)}
+TASK_CACHE = "pearnly_erp_task_open"
 
 
 def task_open(task) -> bool:
@@ -500,15 +508,24 @@ def task_open(task) -> bool:
     任务删了算结束。只读。"""
     from pearnly_core.express_operator import tasks
 
-    if not task or not frappe.db.exists(tasks.DOCTYPE, task):
+    if not task:
         return False
-    doc = frappe.get_doc(tasks.DOCTYPE, task)
-    return doc.status not in tasks.FINAL and not tasks.expired(doc)
+    seen = getattr(frappe.local, TASK_CACHE, None)  # 一轮巡检（:func:`poll`）里一个任务只查一次；别处现查
+    if seen is not None and task in seen:
+        return seen[task]
+    doc = frappe.get_doc(tasks.DOCTYPE, task) if frappe.db.exists(tasks.DOCTYPE, task) else None
+    found = bool(doc) and doc.status not in tasks.FINAL and not tasks.expired(doc)
+    if seen is not None:
+        seen[task] = found
+    return found
 
 
 def claim_task(doctype, name, task) -> None:
     """代录交单前把这张单记到这一次交单的任务名下（旧任务已结束后在新任务里再交：巡检按新任务判，`task_open`）。同任务不写。"""
-    if task and doctype in TASK_FIELD and frappe.db.get_value(doctype, name, "ledger_task") != task:
+    if not task or doctype not in TASK_FIELD:
+        return
+    before = frappe.db.get_value(doctype, name, "ledger_task")
+    if before != task and not task_open(before):  # 旧任务还开着就仍归它（两个任务同时交同一张时不来回改）
         frappe.db.set_value(doctype, name, "ledger_task", task, update_modified=False)
 
 
@@ -572,8 +589,8 @@ def _send(doctype, name, operator, poll=False):
         return {"status": "held" if now.get("ledger_state") == contracts.HELD else "not_ready",
                 "reason": str(now.get("ledger_reason") or "")[:300]}
     book = result.get("book") or {}
-    # 单上记着本对话账套（`queue`）：停下时不改写它（没选出时原来写空，会抹掉对话那本；选出的就是同一本），重试照旧写对话那本
-    kept = {} if conversation.recorded(row) else {"ledger_book": book.get("key") or None}
+    # 停下时记这次准备用的那本（要问的项按它出、网页按它列选项）；没选出时：单上记着本对话账套就不改写（原来写空，会抹掉对话那本）
+    kept = {"ledger_book": book["key"]} if book.get("key") else {} if conversation.recorded(row) else {"ledger_book": None}
     if "failed" in result:
         _set(doctype, name, {"ledger_state": contracts.FAILED, "ledger_reason": result["failed"][:500],
                              "ledger_needed": None})
@@ -1095,6 +1112,14 @@ def poll():
     from pearnly_core.express_operator import tasks as hands_on_tasks
     from pearnly_erp_portal.express import operator
 
+    setattr(frappe.local, TASK_CACHE, {})
+    try:
+        _poll(hands_on_tasks, operator)
+    finally:
+        setattr(frappe.local, TASK_CACHE, None)
+
+
+def _poll(hands_on_tasks, operator):
     # 交给代录、在任务里等电脑的单不按直写重试（归代录；原来会被这一轮当成直写写进去），由任务自己再交（11-10）
     hands_on = operator.waiting_targets()
     for doctype in DIRECTIONS:
