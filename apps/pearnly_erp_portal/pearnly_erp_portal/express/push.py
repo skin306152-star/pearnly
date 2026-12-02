@@ -157,13 +157,22 @@ def _party(doctype, doc):
     if doctype == SALES:
         row = frappe.db.get_value("ERP Customer", doc.customer, ["express_code", "customer_name", "tax_id", "branch_no"],
                                   as_dict=True) if doc.customer else None
-        return {"code": (row or {}).get("express_code") or "", "name": doc.buyer_name or (row or {}).get("customer_name"),
-                "tax_id": (row or {}).get("tax_id") or "", "branch": (row or {}).get("branch_no") or ""}
+        return party_of(SALES, row, doc.buyer_name)
     row = frappe.db.get_value("ERP Supplier", doc.supplier, ["express_code", "supplier_name", "tax_id", "branch_no"],
                               as_dict=True) if doc.supplier else None
-    return {"code": (row or {}).get("express_code") or "", "name": doc.supplier_name or (row or {}).get("supplier_name"),
-            "tax_id": doc.supplier_tax_id or (row or {}).get("tax_id") or "",
-            "branch": doc.supplier_branch_no or (row or {}).get("branch_no") or ""}
+    return party_of(doctype, row, doc.supplier_name, doc.supplier_tax_id, doc.supplier_branch_no)
+
+
+def party_of(doctype, row, name, tax_id="", branch=""):
+    """交给写账规则的对方（码、名称、税号、分店）：挂的档 ``row`` + 单头的名称（采购还有单头的税号、分店，销售单不存）。
+    推送（:func:`_party`，存下的单）与提交前的判定（:func:`form_document`，提交时会挂上的档）都从这里取，「要人选一次」的答案
+    按同一个对方记、同一个对方找（12-02 散客：判定按名称记、推送按客户档税号找，答了照样停下）。"""
+    row = row or {}
+    if doctype == SALES:
+        return {"code": row.get("express_code") or "", "name": name or row.get("customer_name"),
+                "tax_id": row.get("tax_id") or "", "branch": row.get("branch_no") or ""}
+    return {"code": row.get("express_code") or "", "name": name or row.get("supplier_name"),
+            "tax_id": tax_id or row.get("tax_id") or "", "branch": branch or row.get("branch_no") or ""}
 
 
 def _lines(doctype, doc):
@@ -215,24 +224,19 @@ def form_document(doctype, payload, company) -> dict:
         from pearnly_erp_portal.sales import entry
 
         totals = entry.preview(payload)
-        row = frappe.db.get_value("ERP Customer", payload.get("customer"), ["express_code", "customer_name", "tax_id",
-                                  "branch_no"], as_dict=True) if payload.get("customer") else None
-        party = {"code": (row or {}).get("express_code") or "",
-                 "name": payload.get("buyer_name") or (row or {}).get("customer_name") or "-",
-                 "tax_id": (row or {}).get("tax_id") or payload.get("buyer_tax_id") or "",
-                 "branch": (row or {}).get("branch_no") or payload.get("buyer_branch_no") or ""}
+        # 对方按提交时会挂上的档取（同提交的认法，只查不建），与推送同一个 :func:`party_of`
+        party = party_of(SALES, entry.submitted_customer(payload, company), str(payload.get("buyer_name") or "").strip())
+        party["name"] = party["name"] or "-"
         paid = str(payload.get("is_paid", 1)) not in ("0", "False", "false", "")
         number, currency = payload.get("system_no") or "-", "THB"
     else:
         from pearnly_erp_portal.purchasing import entry
 
         totals = entry.preview(payload)
-        row = frappe.db.get_value("ERP Supplier", payload.get("supplier"), ["express_code", "supplier_name", "tax_id",
-                                  "branch_no"], as_dict=True) if payload.get("supplier") else None
-        party = {"code": (row or {}).get("express_code") or "",
-                 "name": payload.get("supplier_name") or (row or {}).get("supplier_name") or "-",
-                 "tax_id": payload.get("supplier_tax_id") or (row or {}).get("tax_id") or "",
-                 "branch": payload.get("supplier_branch_no") or (row or {}).get("branch_no") or ""}
+        party = party_of(PURCHASE, entry.submitted_supplier(payload, company),
+                         str(payload.get("supplier_name") or "").strip(), payload.get("supplier_tax_id"),
+                         payload.get("supplier_branch_no"))
+        party["name"] = party["name"] or "-"
         paid = str(payload.get("is_paid") or 0) not in ("0", "False", "false", "")
         number, currency = payload.get("doc_no") or payload.get("system_no") or "-", payload.get("currency") or "THB"
     from pearnly_erp_portal.inventory import warehouses

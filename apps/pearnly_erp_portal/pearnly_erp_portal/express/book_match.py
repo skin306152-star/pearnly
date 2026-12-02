@@ -229,8 +229,9 @@ def parties(kind, company, day=None) -> list | None:
     return built[key]
 
 
-def party(kind, company, tax_id, branch="", day=None) -> str | None:
-    """提交时 ERP 认不出的对方（``supplier`` / ``customer``）：按本单账套同税号 + 分店唯一的那条认领或补建 ERP 档；认不出回 None。"""
+def party_values(kind, company, tax_id, branch="", day=None):
+    """本单账套里同税号 + 分店唯一的那条对方（``supplier`` / ``customer``）→ ``(账套, ERP 档要写的字段)``；认不出回 None。只读：
+    提交时 :func:`party` 按它认领或补建，提交前的写账判定按它算「提交时会挂上的档」（`push.form_document`）。"""
     from pearnly_erp_portal.express import contracts, masters
 
     tax = contracts.tax13(tax_id)
@@ -244,7 +245,18 @@ def party(kind, company, tax_id, branch="", day=None) -> str | None:
     if len(found) != 1:
         return None
     doctype = masters.SUPPLIER if kind == "supplier" else masters.CUSTOMER
-    return masters.claim(doctype, company, book, masters.party_values(doctype, company, found[0]))
+    return book, masters.party_values(doctype, company, found[0])
+
+
+def party(kind, company, tax_id, branch="", day=None) -> str | None:
+    """提交时 ERP 认不出的对方（``supplier`` / ``customer``）：按本单账套同税号 + 分店唯一的那条认领或补建 ERP 档；认不出回 None。"""
+    from pearnly_erp_portal.express import masters
+
+    found = party_values(kind, company, tax_id, branch, day)
+    if not found:
+        return None
+    doctype = masters.SUPPLIER if kind == "supplier" else masters.CUSTOMER
+    return masters.claim(doctype, company, found[0], found[1])
 
 
 def warehouse_code(warehouse, day=None) -> str:

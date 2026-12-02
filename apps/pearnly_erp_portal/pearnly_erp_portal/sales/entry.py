@@ -100,25 +100,76 @@ def preview(payload):
 # ── 买方：销项的单据上就有买方块，客户主档可以有也可以没有 ──────────────────
 
 
-def _buyer(payload, company=None, started=None):
+CUSTOMER_PARTY_FIELDS = ("express_code", "customer_name", "tax_id", "branch_no")
+
+
+def _buyer_identity(payload):
+    """识别读出的买方税号 / 分店（销售单本身不存，随提交带来）。"""
+    tax = contracts.buyer_tax(payload.get("buyer_tax_id"))
+    branch = contracts.branch_no(payload.get("buyer_branch_no")) if tax else None
+    return tax, branch, "branch" if branch and branch != "00000" else "hq"
+
+
+def _customer_key(payload, company=None, *, claim=True):
+    """这张单提交时挂哪份客户档 → ``(档名, 账套那条的字段)``：表单选的 > 按税号认（ERP 里的、ERP 先前建过没挂码的、本单账套里同税号
+    唯一的那条）> 按名称认。``claim=False`` 只查（提交前的写账判定，:func:`submitted_customer`）：账套那条不认领、回它的字段；
+    名称认出几条不报错、回空（提交时照样报）。"""
     from pearnly_erp_portal.express import book_match
     from pearnly_erp_portal.masters.selection import match_party, unlinked_party
 
     key = payload.get("customer")
     name = str(payload.get("buyer_name") or "").strip()
-    # 识别读出的买方税号 / 分店（销售单本身不存，随提交带来）：先按税号认客户，认不出才按名称，新建时一并记下
-    tax = contracts.buyer_tax(payload.get("buyer_tax_id"))
-    branch = contracts.branch_no(payload.get("buyer_branch_no")) if tax else None
+    # 先按税号认客户，认不出才按名称，新建时一并记下
+    tax, branch, branch_type = _buyer_identity(payload)
+    booked = None
     if not key and tax:
-        branch_type = "branch" if branch and branch != "00000" else "hq"
         key = (match_party("customer", name, tax_id=tax, branch_type=branch_type, branch_no=branch, company=company,
                            ambiguous="none")
-               or unlinked_party("customer", tax, branch_type=branch_type, branch_no=branch)
-               # ERP 里没有：按这张单写进的那本账套已读回的客户表认（同税号 + 分店唯一），认领或补建带 Express 码的档（11-30）
-               or book_match.party("customer", company, tax, branch if branch_type == "branch" else "00000",
-                                   payload.get("doc_date")))
-    if not key:
-        key = match_party("customer", name, company=company)
+               or unlinked_party("customer", tax, branch_type=branch_type, branch_no=branch))
+        ledger_branch = branch if branch_type == "branch" else "00000"
+        if not key and claim:
+            # ERP 里没有：按这张单写进的那本账套已读回的客户表认（同税号 + 分店唯一），认领或补建带 Express 码的档（11-30）
+            key = book_match.party("customer", company, tax, ledger_branch, payload.get("doc_date"))
+        elif not key:
+            found = book_match.party_values("customer", company, tax, ledger_branch, payload.get("doc_date"))
+            booked = found[1] if found else None
+    if not key and not booked:
+        key = match_party("customer", name, company=company, **({} if claim else {"ambiguous": "none"}))
+    return key, booked
+
+
+def _unknown_buyers():
+    return {_("Unknown buyer", lang=lang) for lang in ("en", "zh", "th", "ja")}
+
+
+def _new_identity(tax, branch, branch_type):
+    return {"tax_id": tax, "branch_type": branch_type,
+            "branch_no": branch if branch and branch != "00000" else None} if tax else {}
+
+
+def submitted_customer(payload, company=None):
+    """提交时这张单会挂上的客户档（:data:`CUSTOMER_PARTY_FIELDS` 那几栏），提交前的写账判定用（`express.push.form_document`）：
+    与提交（:func:`_buyer`）同一个认法、只查不建。随单将建 / 将认领的档按落库那份字段推算（客户档保存时的归一同样套上）；
+    不挂档（散客认不到、未知买方）回 None。判定与推送因此按同一个对方记、找「要人选一次」的答案（12-02 散客按名称认到档）。"""
+    from pearnly_erp_portal.pearnly_erp_portal.doctype.erp_customer.erp_customer import normalize
+
+    key, booked = _customer_key(payload, company, claim=False)
+    if key:
+        return frappe.db.get_value("ERP Customer", key, CUSTOMER_PARTY_FIELDS, as_dict=True)
+    if booked:
+        return frappe._dict({field: booked.get(field) for field in CUSTOMER_PARTY_FIELDS})
+    name = str(payload.get("buyer_name") or "").strip()
+    party = payload.get("party_type") or "person"
+    if not name or party == "anonymous" or name in _unknown_buyers():
+        return None
+    row = normalize({"customer_name": name, "party_type": party, **_new_identity(*_buyer_identity(payload))})
+    return frappe._dict({field: row.get(field) for field in CUSTOMER_PARTY_FIELDS})
+
+
+def _buyer(payload, company=None, started=None):
+    name = str(payload.get("buyer_name") or "").strip()
+    tax, branch, branch_type = _buyer_identity(payload)
+    key = _customer_key(payload, company)[0]
     if key:
         if not frappe.db.exists("ERP Customer", key):
             frappe.throw(_("Customer not found. Please select the customer again."))
@@ -140,10 +191,8 @@ def _buyer(payload, company=None, started=None):
     payload["party_type"] = party
     # 新买方进客户名录（录制问题 #13）：与采购提交时自动建供应商同一做法。散客（匿名）和
     # 「未知买方」不建 —— 那不是一个真实客户。
-    unknown = {_("Unknown buyer", lang=lang) for lang in ("en", "zh", "th", "ja")}
-    if not key and party != "anonymous" and name not in unknown:
-        identity = {"tax_id": tax, "branch_type": "branch" if branch and branch != "00000" else "hq",
-                    "branch_no": branch if branch and branch != "00000" else None} if tax else {}
+    if not key and party != "anonymous" and name not in _unknown_buyers():
+        identity = _new_identity(tax, branch, branch_type)
         # 单据开始时已接上 Express 的公司：随单建的档先归这家公司（不对全租户各家都可见），写进去后挂上 Express 码（`push.link_party`）
         owner = express_push.owner(company, started)
         key = frappe.get_doc({"doctype": "ERP Customer", "customer_name": name, "party_type": party,

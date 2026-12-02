@@ -11,14 +11,16 @@ from frappe.model.document import Document
 from pearnly_erp_portal.express import locks as express_locks
 
 
+def normalize(row):
+    """按买方类型清掉不该有的值（落库前；提交前的写账判定按它推算随单将建的档，`sales.entry.submitted_customer`）。"""
+    if row.get("party_type") != "company":
+        row.update({"tax_id": None, "branch_type": None, "branch_no": None})
+    elif row.get("branch_type") != "branch":
+        row.update({"branch_no": None})
+    return row
+
+
 class ERPCustomer(Document):
     def validate(self):
         express_locks.guard(self)
-        if self.party_type != "company":
-            self.tax_id = None
-            self.branch_type = None
-            self.branch_no = None
-        elif self.branch_type != "branch":
-            self.branch_no = None
-        if self.party_type == "anonymous":
-            self.tax_id = None
+        normalize(self)

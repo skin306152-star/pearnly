@@ -47,18 +47,48 @@ def _book_party(company, tax, options, day):
     return book_match.party("supplier", company, tax, branch, day)
 
 
-def _supplier(payload, company=None, started=None):
+SUPPLIER_PARTY_FIELDS = ("express_code", "supplier_name", "tax_id", "branch_no")
+
+
+def _supplier_key(payload, company=None, *, claim=True):
+    """这张单提交时挂哪份供应商档 → ``(档名, 账套那条的字段)``：表单选的 > 按税号（或没税号时按名称）认 > ERP 先前建过没挂码的 >
+    本单账套里同税号唯一的那条。``claim=False`` 只查（提交前的写账判定，:func:`submitted_supplier`）：账套那条不认领、回它的字段；
+    名称认出几条不报错、回空（提交时照样报）。"""
+    from pearnly_erp_portal.express import book_match
     from pearnly_erp_portal.masters.selection import match_party, unlinked_party
 
     key = payload.get("supplier")
+    if key:
+        return key, None
     name = str(payload.get("supplier_name") or "").strip()
-    if not key:
-        tax = payload.get("supplier_tax_id")
-        options = {"branch_type": payload.get("supplier_branch_type"), "branch_no": payload.get("supplier_branch_no")}
-        # 同税号几条分不出：先用 ERP 自己先前建过的那条，没有再按名称 / 新建；挂哪条 Express 档写账时在 ERP 里选一次
-        key = match_party("supplier", name, tax_id=tax, company=company, ambiguous="none" if tax else "throw",
-                          **options) or (unlinked_party("supplier", tax, **options) if tax else None) \
-            or (_book_party(company, tax, options, payload.get("doc_date")) if tax else None)
+    tax = payload.get("supplier_tax_id")
+    options = {"branch_type": payload.get("supplier_branch_type"), "branch_no": payload.get("supplier_branch_no")}
+    # 同税号几条分不出：先用 ERP 自己先前建过的那条，没有再按名称 / 新建；挂哪条 Express 档写账时在 ERP 里选一次
+    key = match_party("supplier", name, tax_id=tax, company=company,
+                      ambiguous="none" if tax or not claim else "throw", **options) \
+        or (unlinked_party("supplier", tax, **options) if tax else None)
+    if key or not tax:
+        return key, None
+    if claim:
+        return _book_party(company, tax, options, payload.get("doc_date")), None
+    branch = options.get("branch_no") if options.get("branch_type") == "branch" else "00000"
+    found = book_match.party_values("supplier", company, tax, branch, payload.get("doc_date"))
+    return None, found[1] if found else None
+
+
+def submitted_supplier(payload, company=None):
+    """提交时这张单会挂上的供应商档（:data:`SUPPLIER_PARTY_FIELDS` 那几栏），提交前的写账判定用（`express.push.form_document`）：
+    与提交（:func:`_supplier`）同一个认法、只查不建；随单将认领的账套那条按它的字段；将新建的回 None（新档的税号、分店就是
+    表单上的，推送时单上的那几栏为准）。判定与推送因此按同一个对方记、找「要人选一次」的答案（12-02）。"""
+    key, booked = _supplier_key(payload, company, claim=False)
+    if key:
+        return frappe.db.get_value("ERP Supplier", key, SUPPLIER_PARTY_FIELDS, as_dict=True)
+    return frappe._dict({field: booked.get(field) for field in SUPPLIER_PARTY_FIELDS}) if booked else None
+
+
+def _supplier(payload, company=None, started=None):
+    name = str(payload.get("supplier_name") or "").strip()
+    key = _supplier_key(payload, company)[0]
     if key:
         if not frappe.db.exists("ERP Supplier", key):
             frappe.throw(_("Supplier not found. Please select the supplier again."))

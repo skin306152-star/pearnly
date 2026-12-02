@@ -1,0 +1,138 @@
+"""提交前的写账判定与推送按同一个对方记、找「要人选一次」的答案（12-02 真机 SI2569-000014）。
+
+现象：LINE 销售散客、票上新物料，开始前答「全部新建并出库」，保存后单子停在 choice_needed:item、没排写账件。提交前的判定
+（`push.form_document`）只看表单选的客户：散客没选 → 按名称记答案；提交时 `sales.entry._buyer` 按名称认到已有客户档（税号 13 个 0），
+推送（`push._party`）按档的税号找 → 键不同、当没答过。修法：判定按提交时同一个认法找「会挂上的档」（`submitted_customer` /
+`submitted_supplier`，只查不建），与推送共用 `push.party_of`。
+
+在锁定的 Frappe 运行时里跑（候选离线车道）；库、主档认法、账套资料都换成替身。
+"""
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+import frappe
+
+from pearnly_core.express_rules.push import choices as choice_rules
+from pearnly_erp_portal.express import push
+from pearnly_erp_portal.purchasing import entry as purchase_entry
+from pearnly_erp_portal.sales import entry as sales_entry
+
+COMPANY = "CO-1"
+WALKIN = "ลูกค้าทั่วไป"
+ZEROS = "0000000000000"
+VALID_TAX = "0105561116001"  # 校验位正确
+CUSTOMERS = {
+    "CUS-WALKIN": {"express_code": "C-0001", "customer_name": WALKIN, "tax_id": ZEROS, "branch_no": None},
+    "CUS-NOTAX": {"express_code": "", "customer_name": "Somchai", "tax_id": None, "branch_no": None},
+}
+SUPPLIERS = {"SUP-1": {"express_code": "S-1", "supplier_name": "ร้านเดิม", "tax_id": VALID_TAX, "branch_no": None}}
+
+
+def _db_value(doctype, name, fields=None, as_dict=False, **_kwargs):
+    rows = {"ERP Customer": CUSTOMERS, "ERP Supplier": SUPPLIERS}.get(doctype, {})
+    row = rows.get(name)
+    if row is None:
+        return None
+    if isinstance(fields, (list, tuple)):
+        return frappe._dict({field: row.get(field) for field in fields})
+    return row.get(fields)
+
+
+def _sales_doc(customer, buyer_name):
+    return frappe._dict({"customer": customer, "buyer_name": buyer_name})
+
+
+def _item_key(direction, party, item="น้ำแข็งหลอด"):
+    return choice_rules.item_subject(direction, party["tax_id"], party["name"], item)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.object(frappe, "local", SimpleNamespace(site="t", lang="th"), create=True))
+        self.enterContext(patch.object(frappe, "db", SimpleNamespace(get_value=_db_value), create=True))
+        self.by_name = {}
+        self.enterContext(patch("pearnly_erp_portal.masters.selection.match_party",
+                                side_effect=lambda kind, name, **kw: None if kw.get("tax_id") else self.by_name.get(name)))
+        self.enterContext(patch("pearnly_erp_portal.masters.selection.unlinked_party", return_value=None))
+        self.booked = None
+        self.enterContext(patch("pearnly_erp_portal.express.book_match.party_values",
+                                side_effect=lambda *a, **kw: self.booked))
+        self.claim = self.enterContext(patch("pearnly_erp_portal.express.book_match.party", return_value=None))
+        self.enterContext(patch.object(sales_entry, "_unknown_buyers", return_value={"Unknown buyer"}))
+
+
+class Sales(Base):
+    def test_walk_in_found_by_name_uses_the_master_tax_on_both_sides(self):
+        """12-02：没选客户的散客，提交时按名称认到税号 13 个 0 的档 → 判定也按这份档的税号记物料题，推送照它找得到。"""
+        self.by_name[WALKIN] = "CUS-WALKIN"
+        payload = {"buyer_name": WALKIN, "party_type": "anonymous"}
+        before = push.party_of(push.SALES, sales_entry.submitted_customer(payload, COMPANY), WALKIN)
+        after = push._party(push.SALES, _sales_doc("CUS-WALKIN", WALKIN))
+        self.assertEqual(before, after)
+        self.assertEqual(before["tax_id"], ZEROS)
+        self.assertEqual(_item_key("sales", before), f"sales|{ZEROS}|น้ำแข็งหลอด")
+        self.assertEqual(_item_key("sales", before), _item_key("sales", after))
+
+    def test_walk_in_without_a_master_is_keyed_by_name_on_both_sides(self):
+        payload = {"buyer_name": WALKIN, "party_type": "anonymous"}
+        self.assertIsNone(sales_entry.submitted_customer(payload, COMPANY))
+        before = push.party_of(push.SALES, None, WALKIN)
+        after = push._party(push.SALES, _sales_doc(None, WALKIN))
+        self.assertEqual(before, after)
+        self.assertTrue(_item_key("sales", before).startswith("sales|name:"))
+
+    def test_selected_customer_without_tax_ignores_the_tax_read_off_the_bill(self):
+        """选了没有税号的客户、识别读出了税号：推送按档（空税号）找，判定不再按识别的税号记。"""
+        payload = {"customer": "CUS-NOTAX", "buyer_name": "Somchai", "buyer_tax_id": VALID_TAX}
+        before = push.party_of(push.SALES, sales_entry.submitted_customer(payload, COMPANY), "Somchai")
+        self.assertEqual(before, push._party(push.SALES, _sales_doc("CUS-NOTAX", "Somchai")))
+        self.assertEqual(before["tax_id"], "")
+
+    def test_new_person_customer_drops_the_tax_like_the_master_save(self):
+        """随单将建的个人客户：落库时不存税号（`erp_customer.normalize`），判定同样不按税号记。"""
+        payload = {"buyer_name": "นาย ก", "party_type": "person", "buyer_tax_id": VALID_TAX}
+        row = sales_entry.submitted_customer(payload, COMPANY)
+        self.assertEqual(row.customer_name, "นาย ก")
+        self.assertIsNone(row.tax_id)
+
+    def test_new_company_customer_keeps_the_tax(self):
+        payload = {"buyer_name": "บริษัท ข จำกัด", "party_type": "company", "buyer_tax_id": VALID_TAX}
+        row = sales_entry.submitted_customer(payload, COMPANY)
+        self.assertEqual(row.tax_id, VALID_TAX)
+
+    def test_book_match_is_read_not_claimed_before_submit(self):
+        """ERP 里没有、本单账套里同税号唯一一条：判定按那条的字段算，不认领、不建档。"""
+        self.booked = ("BOOK", {"express_code": "C-9", "customer_name": "บริษัท ค", "tax_id": VALID_TAX, "branch_no": None})
+        payload = {"buyer_name": "บริษัท ค", "party_type": "anonymous", "buyer_tax_id": VALID_TAX}
+        row = sales_entry.submitted_customer(payload, COMPANY)
+        self.assertEqual((row.express_code, row.tax_id), ("C-9", VALID_TAX))
+        self.claim.assert_not_called()
+
+    def test_unknown_buyer_is_not_a_master(self):
+        payload = {"buyer_name": "Unknown buyer", "party_type": "person"}
+        self.assertIsNone(sales_entry.submitted_customer(payload, COMPANY))
+
+
+class Purchase(Base):
+    def test_supplier_found_by_name_uses_its_tax_on_both_sides(self):
+        """采购同类：没选供应商、票面没税号，提交时按名称认到带税号的档 → 判定与推送都按档的税号。"""
+        self.by_name["ร้านเดิม"] = "SUP-1"
+        payload = {"supplier_name": "ร้านเดิม", "supplier_tax_id": ""}
+        before = push.party_of(push.PURCHASE, purchase_entry.submitted_supplier(payload, COMPANY), "ร้านเดิม",
+                               payload["supplier_tax_id"], "")
+        doc = frappe._dict({"supplier": "SUP-1", "supplier_name": "ร้านเดิม", "supplier_tax_id": "",
+                            "supplier_branch_no": ""})
+        after = push._party(push.PURCHASE, doc)
+        self.assertEqual(before, after)
+        self.assertEqual(before["tax_id"], VALID_TAX)
+
+    def test_book_match_is_read_not_claimed_before_submit(self):
+        self.booked = ("BOOK", {"express_code": "S-9", "supplier_name": "ร้านใหม่", "tax_id": VALID_TAX, "branch_no": None})
+        row = purchase_entry.submitted_supplier({"supplier_name": "ร้านใหม่", "supplier_tax_id": VALID_TAX}, COMPANY)
+        self.assertEqual(row.express_code, "S-9")
+        self.claim.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
