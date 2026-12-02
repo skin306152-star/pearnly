@@ -211,7 +211,8 @@ def _allocate_code(take=True) -> str:
             number = bulk.counter_aside(CODE_COUNTER, floor=contracts.code_number(candidate) - 1)
             if number is not None:
                 candidate = contracts.code_of(number)
-        if not codes.holders(candidate) and not frappe.db.exists(DOCTYPE, {"code": candidate}):
+        # 发号多半一次就空着；被占（手工录进内部编码、旧数据）才往后试，最多 100 次
+        if not codes.holders(candidate) and not frappe.db.exists(DOCTYPE, {"code": candidate}):  # loop-query: 见上
             break
         used.append(candidate)
         candidate = contracts.next_code(used)

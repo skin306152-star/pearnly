@@ -59,12 +59,8 @@ def retried(function, *args, busy=False, **kwargs):
     最多 :data:`BUSY_TRIES` 次，用尽同样抛 :class:`Exhausted`；结束时锁等待复原。"""
     if not busy:
         return _retried(function, args, kwargs, False)
-    previous = _lock_wait()
-    _set_lock_wait(BUSY_WAIT)
-    try:
+    with _LockWait(BUSY_WAIT):
         return _retried(function, args, kwargs, True)
-    finally:
-        _set_lock_wait(previous)
 
 
 def _retried(function, args, kwargs, busy):
@@ -113,21 +109,31 @@ def _timed_out(error) -> bool:
     return isinstance(timeout, type) and isinstance(error, timeout)
 
 
-def _lock_wait():
-    """这条连接现在的锁等待（秒）；读不到回 None（复原时不动）。"""
-    try:
-        return int(frappe.db.sql("select @@session.innodb_lock_wait_timeout")[0][0])
-    except Exception:  # noqa: BLE001 — 读不到就不改，照站点默认
-        return None
+class _LockWait:
+    """本次调用这条连接的锁等待缩到 ``seconds``，结束复原成进来时的值（连接是复用的）。只在 ``busy`` 入口进出各一次。"""
 
+    def __init__(self, seconds):
+        self.seconds, self.previous = seconds, None
 
-def _set_lock_wait(seconds):
-    if seconds is None:
-        return
-    try:
-        frappe.db.sql(f"set session innodb_lock_wait_timeout = {int(seconds)}")
-    except Exception:  # noqa: BLE001 — 设不上就照站点默认等（只是等得久），不挡建单
-        pass
+    def __enter__(self):
+        try:
+            self.previous = int(frappe.db.sql("select @@session.innodb_lock_wait_timeout")[0][0])
+        except Exception:  # noqa: BLE001 — 读不到就不改，照站点默认
+            return self
+        self._set(self.seconds)
+        return self
+
+    def __exit__(self, *exc):
+        if self.previous is not None:
+            self._set(self.previous)
+        return False
+
+    @staticmethod
+    def _set(seconds):
+        try:
+            frappe.db.sql(f"set session innodb_lock_wait_timeout = {int(seconds)}")
+        except Exception:  # noqa: BLE001 — 设不上就照站点默认等（只是等得久），不挡建单
+            pass
 
 
 BUSY = "Please try again later"

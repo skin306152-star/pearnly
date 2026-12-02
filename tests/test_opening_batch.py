@@ -94,7 +94,22 @@ class OpeningBatch(unittest.TestCase):
         self.taken_codes = set()
         products = ModuleType("pearnly_erp_portal.products")
         products.codes = SimpleNamespace(assert_free=self.assert_free)
+        # 网页期初批量分段提交（12-02 取号等锁，`pearnly_core.transaction.segments`）：这里只记走过几段，不真提交
+        self.segments = []
+        segments = ModuleType("pearnly_core.transaction.segments")
+        test = self
+
+        class Segments:
+            def __init__(self, rows=200, seconds=0.5, after=None):
+                test.segments.append(0)
+
+            def advance(self, full=False):
+                test.segments[-1] += 1
+                return False
+
+        segments.Segments = Segments
         modules = {"frappe": frappe, "frappe.utils": utils, "pearnly_core": core, "pearnly_erp_portal.products": products,
+                   "pearnly_core.transaction": ModuleType("pearnly_core.transaction"), "pearnly_core.transaction.segments": segments,
                    "pearnly_erp_portal": ModuleType("pearnly_erp_portal"),
                    "pearnly_erp_portal.access": access, "pearnly_erp_portal.inventory": inventory,
                    "pearnly_erp_portal.masters": masters, "pearnly_erp_portal.express": express}
