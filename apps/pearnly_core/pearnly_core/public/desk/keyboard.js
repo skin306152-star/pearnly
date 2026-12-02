@@ -233,8 +233,9 @@
 			release();
 			field = null;
 			measure();
-			// 键盘已收（换成选择器那种）而焦点这才离开这类格：再核一次
-			if (!open && !picking(document.activeElement)) settleBack();
+			// 键盘已收（换成选择器那种）而焦点这才离开这类格：文档确实不在原处才再核一次（点按钮、勾选框这类没弹过键盘的不量、不开窗口，
+			// 不然这 1.5 秒里人自己拉文档（Safari 收地址栏）会被拉回去）
+			if (!open && !picking(document.activeElement) && Math.abs((window.scrollY || 0) - rest) >= 1) settleBack();
 		}, 0);
 	});
 	// 键盘弹出是一段动画，可见区连着变好几次：停下来再摆

@@ -369,3 +369,40 @@ test('a select picker replacing the keyboard does not move the page until focus 
   p.blur();
   assert.equal(p.state.scrollY, 0);
 });
+
+// 主会话 12-02：焦点离开时只在文档确实不在原处才再核一次——没开过键盘时焦点离开不动 DOM、不开窗口；文档在原处时不拉回
+test('focus leaving a control that never opened the keyboard touches nothing and opens no settle window', () => {
+  const p = page();
+  const button = p.element({ tagName: 'BUTTON', parentElement: p.body, top: 300 });
+  const before = p.probes.length;
+  let appended = 0;
+  const append = p.body.appendChild;
+  p.body.appendChild = (el) => { appended++; return append(el); };
+  p.focus(button);
+  p.blur();
+  assert.equal(appended, 0, 'no ruler measured');
+  assert.equal(p.probes.length, before);
+  // 窗口没开：之后人自己拉文档（Safari 收地址栏），可见区滚动不把它拉回
+  p.state.scrollY = 40;
+  p.scrollView();
+  assert.deepEqual(p.state.scrolledTo, []);
+  assert.equal(p.state.scrollY, 40);
+});
+
+test('with the page already back in place, focus leaving the next control does not measure or scroll', () => {
+  const p = page();
+  const field = input(p, { top: 300 });
+  p.focus(field);
+  p.keyboard(351);
+  p.blur();
+  p.keyboard(800);
+  assert.deepEqual(p.state.scrolledTo, [], 'the page never left its place');
+  let appended = 0;
+  const append = p.body.appendChild;
+  p.body.appendChild = (el) => { appended++; return append(el); };
+  const tapped = p.element({ tagName: 'BUTTON', parentElement: p.body, top: 100 });
+  p.focus(tapped);
+  p.blur();
+  assert.equal(appended, 0, 'no ruler measured');
+  assert.deepEqual(p.state.scrolledTo, []);
+});
