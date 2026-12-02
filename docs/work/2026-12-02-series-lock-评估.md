@@ -189,3 +189,52 @@
 - ERP：主档同步分段 / 仓库即提交、盘点导入与期初分块 + 续写进度、`bulk.reserve` 认带年份格式、库存单请求号、各写入口包第一层、LINE 回复、
   `push.poll` 逐单接、代录交单接 1205；Cowork：LINE 回复、自动推不记失败。闸门：新静态检查 + 基线。
 - 机器耗时：复现与压测脚本约 1.5 小时（要实验栈）；施工约 5 小时；全闸门 + 完整候选 + 流程约 2 小时。
+
+## 16. 交接给施工窗口（主会话 12-02：复现 + 施工交 F 窗口）
+
+### 16.1 复现方法（先做，修前修后同一方法）
+
+- 环境：自己的回归实验栈（`infrastructure/compose/regression-lab.yml`，名额问主会话），`new` 数据集（公司按正式方式接上 Express）。不连测试机、不读真账套。
+- 大账套：照流程 `erp_express_new_item` / `cc_operator_stop_choice` 的做法在站点里临时放一份账套资料（`express.facts.save`），造大：
+  2000 件库存品 × 20 个仓，`stock` 行让每件在多数仓都有数（差异上千笔），仓库 20 个都是 ERP 里还没有的（触发 `_warehouses` 新建）。
+  量级对齐生产 CO-198854（2019 件、23 仓、对齐流水 1753 笔）。也可用 testerp 上 69EXP\NLTTEST 的规模（1079 件、275 仓）作第二档。跑完还原资料、删造的物料与流水。
+- 触发同步：后台起 `express.masters.apply`（或 `sync`/`land` 同路径，按主档同步任务的入口，不走测试机），记开始与结束时刻。
+- 并发建单：同步开始后 1 秒起，3 个租户站点 × 10 个账号（实验栈多站点；不够就 1 站点 × 30 并发先跑）各循环建单 1 分钟：
+  库存单（入库 / 出库 / 调拨 / 调整，走 `inventory/api.api_create_stock_entry`）、销售单（`sales.entry.post`，含出库行）、采购单、新建物料；
+  另一路在同步期间提交一张 1000 行的盘点调整单（15.1 的「大单」情形），同时建销售单。
+- 量：每次建单的耗时（p50 / p95 / 最大）、1205 次数、同步总时长。修前预期：同步期间建单 ≥50 秒后 1205；修后目标：p95 ≤ 2 秒、无 1205。
+- 留仓库：做成可重复的脚本（`scripts/regression/` 下，带「只在实验栈跑、跑完还原」的守卫），压测结果贴进任务记录。
+
+### 16.2 要改的文件与顺序
+
+1. 共用层 `pearnly_core/transaction/conflicts.py`：加认 1205 的选项（建单入口本次请求锁等待 8 秒、整笔回滚重来最多 3 次、封顶约 25 秒、`finally` 复原等待时间）。
+2. 主档同步 `pearnly_erp_portal/express/masters.py`：`_warehouses` 新仓建完即提交；`_stock` 每 200 笔提交（`apply()` 末尾 :535 的提交保留）；MR.ERP 的 `mrerp/masters.py:212` 走同一个 `apply`，一起受益。
+3. `express/bulk.py`：`AUTONAME` 认带 `{YYYY}` 的格式（库存流水 / 库存单 / 序列号能用 `reserve`）。
+4. 盘点上传导入 `inventory/count.py`（`create_count(snapshot=False)` + `apply_import`）、期初批量 `inventory/opening_batch.py:_submit`：预留号段 + 分块提交 + 续写（幂等可重入，用现成进度显示做到第几行 / 还剩多少，只用真数）。
+5. 各建单入口包第一层：`purchasing/api`、`sales/api`、`collection/api`、`inventory/api.api_create_stock_entry`、`assistant/guide/run.confirm`、LINE `integrations/handlers._save_card`、Cowork `line/save.py`。
+6. 逐入口闭环（15.3 表的「要补」全部）：网页库存单请求号 + 防连点（`public/desk/stock-entry.js`、`product.js` 弹窗、服务端 `inventory/documents.create_entry` 按 `dedupe_key` 查重）；收款查重加锁读（`collection/service.py:702-722`）；
+   CC 引导卡 1205 不记 FAILED、留在确认步、同版本再确定（`assistant/guide/run.py:786-834` + 前端 `components/tool-uis/guide-review.tsx` 失败卡）；
+   库存单与附件同事务（`inventory/api.py:72-75`、`documents.py:213`）；LINE 回「失败 · 请稍后重试」+ 保存快捷回复（ERP `integrations/handlers.py:146-159`、`line_cards`；Cowork `line/save.py:76-92`）；
+   `express/push.poll` 逐单接异常（:1055-1068）；代录交单接 1205（`express/operator.py:952-955`、`pearnly_core/express_operator/tasks.py:463-488`，并核 :877-879 的中间态）；
+   Cowork 自动推 1205 不记失败（`push/automation/sweep.py:158-168`）。
+7. 防复发闸门：新静态检查（循环里插入共用编号 DocType / 调 `apply_movement` 而循环内不提交、也不预留号段），基线只减，接进 gate 与 CI。
+
+### 16.3 已想到的坑
+
+- **幂等键**：第一层整笔重来的前提是每个入口有请求号；网页库存单现在没有，必须先补再包重来，否则重来可能出两张。CC 引导的去重键是 `cc:guide:<运行>:<版本>`，「同版本再确定」不能递增版本。
+- **`bulk.reserve` 留空号**：预留后立刻提交，失败会留下用不上的空号（共用计数器，空号不只在盘点名上）；不影响正确性，记在记录里，不要为它加补号逻辑。
+- **同步做到一半的可见状态**：`_stock` 分段提交后，同步途中结存是逐段对齐的；公司页已有 `express_sync_state`「落库中」。要在施工评估里定：
+  落库中能不能开单（建议照常能开：开单按当时结存核，对齐写的是调整流水，同一物料 × 仓的行锁保证不串），以及页面上要不要多一句（建议不加，沿用状态）。
+  同步中途失败：下次同步按「目标 − 当前结存」补剩下的，天然可重入；`client_uuid` 带本次时刻，不靠它防重。
+- **锁等待调短的作用域**：`SET SESSION innodb_lock_wait_timeout` 只能设在本次请求那条业务连接上并在 `finally` 复原（连接复用）；后台任务不调短。
+  仓库里唯一的先例是 `pearnly_dms/snapshots/store.py:462`（私有连接设 2 秒）。
+- **结存行锁**：同步还拿着 `ERP Stock Balance` 行锁，分段后才放；同一物料 × 仓的出入库在一段之内仍会等（秒级）。
+- **期初批量**：现在外面包着 `conflicts.attempt`（冲突整笔重来），改成分块续写后要把「已落到第几行」记在期初单上，重来从那一行续，不重复记流水。
+
+### 16.4 与其他分支重叠的文件（开工前从最新 main 再核一次）
+
+- 今晚列车 `pearnly/train-1202`（应已合入 main）：`express/push.py`（散客取对方身份 `party_of` / `form_document`）、`integrations/handlers.py`、
+  `integrations/line_cards.py`（B1 `choice_reason`）、Cowork `line/handlers.py`、`express/book_match.py`、`assistant/guide/registry.py` / `guided.py` / `api.py`（首页按公司取菜单）。
+- E 的 ledger-book 分支（主会话说改 `express/push.py` 的 `queue` / `poll`）：与本件第 6 项 `push.poll` 逐单接异常直接重叠，先问 E 合入顺序。
+- 我手上的「菜单一套规则」（`pearnly/cc-menu-one-rule`，本地）：改 `assistant/guide/registry.py`、`guided.py`、`assistant/projects.py`、Cowork `companies/provider.py`；
+  与本件第 5 项改 `assistant/guide/run.confirm` 相邻不重叠。
