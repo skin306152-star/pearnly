@@ -6,7 +6,8 @@
 教程目录在 R2（`infrastructure/line-tutorials/dms.json` 校验后上传），加 / 换视频不部署；R2 读不到时用上一次好版本，
 再没有就用这里内置的三条（:data:`BUILTIN`），不比改接前差；目录里确实没有可看的视频时回主菜单卡。
 
-分类 = DMS 菜单上已有的项（标题、图标、配色同菜单卡那一行，不另造）：进入 DMS（网页设置）/ 客户资料 / 订车。
+分类 = DMS 菜单上已有的项（标题、图标、配色同菜单卡那一行，不另造）：进入 DMS（网页设置）/ 客户资料 / 订车；
+目录也可以有自带四语名的分类（不对应菜单项），用第 6 项的图标与配色。
 条目码同时是 postback 的 ``item=``；10 月旧聊天里的「6.1 / 6.2」按钮（``item=customer`` / ``booking``）点了正好进对应分类，
 「6.0」（``item=setup``）认不出 → 回分类卡。
 
@@ -65,7 +66,9 @@ def messages(catalog, cell: str = "") -> Optional[list]:
         words={"manual": str(cards.TXT_MANUAL_PICK), "pick": str(cards.TXT_MENU_PICK_SUB),
                "choose_topic": str(cards.TXT_MANUAL_PICK_SUB)},
         head_icon_url=f"{menu_cards.icon_base()}/menu-head.png?v=1",
-        data_of=lambda name: cards._data(cards.ACT_MANUAL_VIDEO, item=name))
+        data_of=lambda name: cards._data(cards.ACT_MANUAL_VIDEO, item=name),
+        # 目录自带名的分类（不对应菜单项）用第 6 项「คู่มือ」自己的图标与配色（同 ERP、Cowork，12-02）
+        other={"icon_url": f"{menu_cards.icon_base()}/menu-6.png?v=1", "theme": menu_cards.THEME_TEAL})
 
 
 def open_manual(reply_token: str, menu: Callable[[], dict], cell: str = "") -> None:

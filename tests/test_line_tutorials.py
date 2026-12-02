@@ -129,6 +129,74 @@ class Answer(unittest.TestCase):
         self.assertLessEqual(len(rows(card)[0]["action"]["label"]), 20)
 
 
+OTHER = {"icon_url": "https://s/manual.png", "theme": menu_card.theme("#0F7C8C", "#CDEAEE")}
+
+
+def own(code, topics, label=None):
+    """不对应菜单格、自带四语名的分类（用户 12-02：如 ERP「仓库与库存」、Cowork「银行对账」）。"""
+    return {"code": code, "name": title(label or code), "topics": list(topics)}
+
+
+class OwnCategories(unittest.TestCase):
+    """目录里不对应菜单格的分类：自带四语名，用「使用手册」格的图标与配色；校验与菜单格分类同一套。"""
+
+    def cat(self, *categories):
+        return {"version": 1, "categories": [c if isinstance(c, dict) else {"cell": c[0], "topics": list(c[1])}
+                                             for c in categories]}
+
+    def test_a_category_of_its_own_is_valid_with_code_and_four_language_names(self):
+        self.assertEqual(tutorials.problems(self.cat(own("warehouse", [topic("w")]), ("collection", [topic("cc")])),
+                                            set(CELLS)), [])
+
+    def test_its_name_needs_all_four_languages_and_must_not_repeat(self):
+        broken = own("warehouse", [topic("w")])
+        del broken["name"]["ja"]
+        found = " ".join(tutorials.problems(self.cat(broken, own("team", [topic("t")], label="same"),
+                                                     own("pos", [topic("p")], label="same"))))
+        self.assertIn("category 1: name.ja must be", found)
+        self.assertIn("category 3: name.th repeats another category", found)
+
+    def test_cell_and_code_cannot_be_mixed_and_code_cannot_shadow_a_menu_cell(self):
+        mixed = own("warehouse", [topic("w")])
+        mixed["cell"] = "collection"
+        found = " ".join(tutorials.problems(self.cat(mixed, own("purchase", [topic("p")]), own("bad code", [topic("b")]),
+                                                     own("team", [topic("t")]), own("team", [topic("u")], label="team2")),
+                                            set(CELLS)))
+        self.assertIn("category 1: use either cell", found)
+        self.assertIn("category 2: code purchase is a menu cell of this product", found)
+        self.assertIn("category 3: code must be", found)
+        self.assertIn("category 5: code team listed twice", found)
+
+    def test_unknown_category_fields_and_one_address_per_topic_across_both_kinds(self):
+        extra = own("warehouse", [topic("w")])
+        extra["icon"] = "x"
+        found = " ".join(tutorials.problems(self.cat(extra, ("collection", [topic("w")]))))
+        self.assertIn("unknown field(s) icon", found)
+        self.assertIn("youtube https://youtu.be/w is already used by category 1 topic 1", found)
+
+    def test_the_manual_lists_both_kinds_in_catalog_order_with_the_manual_cells_look(self):
+        cat = self.cat(own("warehouse", [topic("w")], label="Warehouses"), ("collection", [topic("cc")]),
+                       own("empty", [topic("e", youtube=False)]))
+        card, = tutorials.answer(cat, CELLS, lang="zh", words=WORDS, other=OTHER)
+        got = [(row["contents"][0]["contents"][0]["url"], row["action"]) for row in rows(card)]
+        self.assertEqual(got, [
+            ("https://s/manual.png", {"type": "postback", "data": "a=tut&c=warehouse", "displayText": "中 Warehouses",
+                                      "label": "中 Warehouses"}),
+            ("https://s/col.png", {"type": "postback", "data": "a=tut&c=collection", "displayText": "Record collections",
+                                   "label": "Record collections"})])
+
+    def test_its_topics_card_is_titled_with_its_own_name_in_the_viewers_language(self):
+        cat = self.cat(own("warehouse", [topic("w1"), topic("w2")], label="Warehouses"))
+        card, = tutorials.answer(cat, CELLS, cell="warehouse", lang="ja", words=WORDS, other=OTHER)
+        self.assertEqual(card["altText"], "日 Warehouses")
+        self.assertEqual([row["action"]["uri"] for row in rows(card)], ["https://youtu.be/w1", "https://youtu.be/w2"])
+
+    def test_without_the_products_look_categories_of_their_own_are_not_shown(self):
+        cat = self.cat(own("warehouse", [topic("w")]))
+        self.assertIsNone(tutorials.answer(cat, CELLS, lang="th", words=WORDS))
+        self.assertIsNone(tutorials.answer(cat, CELLS, cell="warehouse", lang="th", words=WORDS))
+
+
 class Load(unittest.TestCase):
     """读 R2 目录：缓存 10 分钟；读不到用上一次好版本；从没读到过不出内容。"""
 

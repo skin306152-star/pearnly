@@ -13,7 +13,7 @@
 |---|---|
 | `pearnly_core/line_ui/tutorials.py`（新共用件 `line-tutorials`） | 读 R2 目录 `https://media.pearnly.com/line-tutorials/<产品>.json`（有人点时才读，超时 2 秒；读到了以 R2 为准、缓存 10 分钟并存为好版本 24 小时；读不到——还没上传 404、网络、超时、格式不对——用上一次好版本，再没有用产品内置，失败后 60 秒内不再去读）；校验（四语标题、YouTube 地址 https 且是 youtube.com / youtu.be、只认 code / title / youtube 三个字段、**一个地址只给一条主题、同一功能下主题键与各语言标题不重复**）；分类卡 → 视频卡（编号 1 起，第 N 行打开目录第 N 条自己的地址）。没有可看的 → `None`，产品回主菜单卡 |
 | ERP `integrations/line_menu.py` | `MANUAL = "manual"`、`MANUAL_INDEX = 5`、`MANUAL_SHOWN = True`；`TEXT` / `COLORS` 加一格；每一套富菜单都画第 6 格（不进权限组合，套数不变：60），动作 `a=tut` |
-| Cowork `line/menu.py` | 同上声明，但 `MANUAL_SHOWN = False`：第 6 格继续锁，富菜单图与动作逐字节不变（不重发）；有视频后改 True 部署一次 |
+| Cowork `line/menu.py` | 同上声明；12-02 起 `MANUAL_SHOWN = True`（用户：Cowork 也要有内容）：第 6 格打开、卡片第 6 行、打「6」，富菜单每频道新建 28 套 |
 | ERP `line_chat_menu.py`、Cowork `chat_menu.py` | 菜单卡第 6 行（编号 6）、打「6」/ 打格子标题 = 点第 6 格；`tutorial(data)` 组装分类（取功能格的标题、图标、配色）；「请先选择类型」那张卡不放第 6 行 |
 | ERP / Cowork `handlers.py` | postback `a=tut…`：已绑定、开了 LINE 即可（不要功能权限）；不动会话，回复后按现有规则重出当前题 |
 | DMS `menu/manual.py`（改写）、`menu/menu_flow.py`、`line/cards.py` | 第 6 项接共用件，**内置三条兜底**（`BUILTIN`：功能 → 原手册标题词条 → YouTube 地址，与 `dms.json` 同内容、有单测钉住；R2 从没读到过或读失败又没好版本时用它，不比改接前差）：分类 = DMS 菜单上的项（进入 DMS / 客户资料 / 订车，标题、图标、配色同菜单卡那一行）；分类按钮仍用 DMS 自己的动作码 `action=manual_video&item=<分类>`（10 月旧聊天的 6.1 / 6.2 按钮正好进对应分类、6.0 回分类卡）；没有可看的回 DMS 主菜单卡。原「快捷按钮子菜单 + LINE 视频消息 + 站点配置 `pearnly_dms_manual_*`」删除；DMS 富菜单与菜单卡不动 |
@@ -22,6 +22,15 @@
 | 目录源（不进镜像） | `infrastructure/line-tutorials/erp.json`（收款三条，地址未填 = 不显示）、`cowork.json`（空）、`dms.json`（三条，地址取自公开频道 @pearnlyth）、README；`scripts/publish-line-tutorials.py <产品> [--upload]` |
 | 检查 | 新 `tests/test_line_tutorials.py`（Development checks 新步骤）；`tests/test_dms_menu_manual.py` 改写；`tests/test_line_menu_card.py` 加 `ManualCell`；ERP `test_line_intake.py`、Cowork `tests/test_cowork_line_intake.py`、`tests/test_erp_collection_line.py`、`scripts/production/test-dms-runtime.py` 跟着改 |
 | 登记 | 共用件 `line-tutorials`（入口 erp / cowork / dms.line.chat）；产品地图 `erp.line.menu.manual`、`cowork.line.menu.manual`、`dms.line.menu.manual`；发现器认 `MANUAL` 与 DMS `menu/manual.py` |
+
+## 12-02 增量
+
+- 收款三集换成重传后的新地址（旧的三条已从频道删除）：第 9 集 `6RQpn8tZ2Fs`、第 10 集 `Zt179DOzO5c`、第 11 集 `q3LFCz_9kgY`；从 YouTube 公开 oEmbed 只读核对，片名与集数一一对应。
+- 目录支持**不对应菜单格的分类**（如 ERP「仓库与库存」、Cowork「银行对账」）：分类写 `code` + 四语 `name`（代替 `cell`），分类行用产品「使用手册」那一格的图标与配色
+  （ERP / Cowork `card/manual.png`，DMS `menu-6.png`，三个产品同一做法）。校验扩展：`cell` 与 `code` / `name` 不能同时写、分类只认 `cell` / `code` / `name` / `topics`、
+  `code` 格式同主题键且不能与产品菜单格同名、分类 `code` 不重复、`name` 四语齐全且各语言不重复；一个地址只给一条主题（跨两种分类）。产品不给 `other` 时这类分类不显示。
+- Cowork 第 6 格打开（`MANUAL_SHOWN = True`；格子图 12-01 已画好，未改）。
+- 三份目录内容仍只有原来的 6 条：其余按用户确认后的对照表登记（`~/pearnly-devtools/handoff-1201/LINE使用手册-三产品视频对照表.md`，等 Q1–Q5 答复）。
 
 ## 目录（第一批内容）
 
@@ -54,14 +63,14 @@ DMS 富菜单格上的字（Manual / 使用手册 / คู่มือ / マニ�
 ## 上线顺序（重要）
 
 1. 上传 DMS 目录：`python3 scripts/publish-line-tutorials.py dms --upload`（旧代码不读它，先传后传都无害）。没传也不出事：DMS 用内置三条。
-2. 部署：ERP 每个频道新建 60 套富菜单（第 6 格图变了）；Cowork、DMS 富菜单不变、不重发。
+2. 部署：ERP 每个频道新建 60 套、Cowork 每个频道新建 28 套富菜单（第 6 格图变了）；DMS 富菜单不变、不重发。
 3. ERP 收款视频上 YouTube 后：改 `erp.json` 填地址 → `publish-line-tutorials.py erp --upload`，10 分钟内出现，不部署。
 
 ## 真机清单（三星 SM-A146P，测试官方号，测试账号）
 
 - **ERP（testerp）**：底部右下第 6 格是「使用手册」图（泰 / 中 / 英 / 日各看一眼），其余格不变；目录没地址时点第 6 格、卡片第 6 行、打「6」都回主菜单卡；
   若要验分类→视频：可临时上传一份带测试地址的 erp.json（用完改回）→ 第 6 格出「收款」分类 → 带编号的视频 → 点开 YouTube；收款答到一半点使用手册，那一步随后重出；只有盘点权限的账号也看得到。
-- **Cowork（testcowork）**：第 6 格仍是锁、富菜单与卡片同改动前；打「6」回整张卡。
+- **Cowork（testcowork）**：底部右下第 6 格是「使用手册」图（原来是锁，四语各看一眼）；目录没有可看的视频时点第 6 格 / 卡片第 6 行 / 打「6」回主菜单卡；目录上传后：分类卡（含自带名的分类，图标同第 6 格）→ 带编号的视频 → 点了打开 YouTube；只有工作协调权限的账号也看得到。
 - **DMS（testdms）**：dms.json 上传前（用内置）和上传后各点一次，富菜单「คู่มือ」/ 菜单卡第 6 行 / 菜单态打「6」→ 三行分类（进入 DMS、客户资料、订车）→ 各一条视频 → 点了打开 YouTube（三条原来能看的现在都能点开）；订车逐问中途点手册，回来接着答；DMS 其余菜单项照旧。
 - 原有格点下去照旧：盘点经 LIFF 打开、相机授权照旧（`*.scan.line.stocktake.liff-camera`）。
 

@@ -50,9 +50,9 @@ def main(argv=None) -> int:
     if found:
         return 1
     shown = tutorials.shelves(catalog, cells(args.product))
-    print(f"OK {source.relative_to(ROOT)}: {sum(len(t) for _c, t in shown)} playable topic(s) in {len(shown)} categor(y/ies)")
-    for cell, topics in shown:
-        print(f"  {cell}")
+    print(f"OK {source.relative_to(ROOT)}: {sum(len(t) for _c, t, _n in shown)} playable topic(s) in {len(shown)} categor(y/ies)")
+    for cell, topics, name in shown:
+        print(f"  {cell}" + ("  " + " | ".join(name[lang] for lang in tutorials.LANGS) if name else ""))
         for number, topic in enumerate(topics, 1):
             print(f"    {number} {topic['youtube']}  " + " | ".join(topic["title"][lang] for lang in tutorials.LANGS))
     if not args.upload:

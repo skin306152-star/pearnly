@@ -15,6 +15,12 @@
                                  "youtube": "https://youtu.be/…"}]}]}
 
 - ``cell`` = 产品菜单上的一项（分类行的标题、图标、颜色取那一项，目录里不另写）；产品不认的格整类不显示。
+- 不对应菜单格的功能（如 ERP「仓库与库存」、Cowork「银行对账」，用户 12-02）写 ``"code"`` + 四语 ``"name"`` 代替 ``cell``::
+
+      {"code": "warehouse", "name": {"th": "…", "zh": "…", "en": "…", "ja": "…"}, "topics": [...]}
+
+  分类行用产品「使用手册」那一格的图标与配色（:func:`answer` 的 ``other``，三个产品同一个做法），标题取 ``name``；
+  ``code`` 不能与产品的菜单格同名（点分类的 postback 用同一个参数）。
 - 一条主题一个 YouTube 地址，同一份目录里不重复；同一功能下主题键、各语言标题不重复（:func:`problems`）。
 - 主题有 ``youtube`` 地址才显示；分类下没有可看的主题 → 分类不显示；一个都没有 → :func:`answer` 回 ``None``，产品回主菜单卡。
 - 编号 = 主题在可看列表里的顺序（1 起）。
@@ -62,19 +68,43 @@ def problems(catalog, cells=None) -> List[str]:
         return ["catalog must be an object with a categories list"]
     if not isinstance(catalog.get("version"), int):
         out.append("version must be an integer")
-    seen_cells, seen_links = set(), {}
+    seen_cells, seen_links, seen_names = set(), {}, {lang: set() for lang in LANGS}
     for index, category in enumerate(catalog["categories"], 1):
         where = f"category {index}"
         if not isinstance(category, dict) or not isinstance(category.get("topics"), list):
-            out.append(f"{where}: needs cell and a topics list")
+            out.append(f"{where}: needs cell (or code and name) and a topics list")
             continue
-        cell = category.get("cell")
-        if not isinstance(cell, str) or not cell:
-            out.append(f"{where}: cell missing")
-        elif cell in seen_cells:
-            out.append(f"{where}: cell {cell} listed twice")
-        elif cells is not None and cell not in cells:
-            out.append(f"{where}: {cell} is not a menu cell of this product")
+        extra = set(category) - {"cell", "code", "name", "topics"}
+        if extra:
+            out.append(f"{where}: unknown field(s) {', '.join(sorted(extra))} (a category is cell or code and name, and topics)")
+        if "cell" in category and ("code" in category or "name" in category):
+            out.append(f"{where}: use either cell (a menu cell) or code and name (a category of its own), not both")
+            continue
+        if "cell" in category or "code" not in category:
+            cell = category.get("cell")
+            if not isinstance(cell, str) or not cell:
+                out.append(f"{where}: cell missing")
+            elif cell in seen_cells:
+                out.append(f"{where}: cell {cell} listed twice")
+            elif cells is not None and cell not in cells:
+                out.append(f"{where}: {cell} is not a menu cell of this product")
+        else:
+            cell = category.get("code")
+            if not isinstance(cell, str) or not CODE.match(cell):
+                out.append(f"{where}: code must be 1-20 of a-z 0-9 -")
+            elif cell in seen_cells:
+                out.append(f"{where}: code {cell} listed twice")
+            elif cells is not None and cell in cells:
+                out.append(f"{where}: code {cell} is a menu cell of this product (use cell instead)")
+            name = category.get("name")
+            for lang in LANGS:
+                text = name.get(lang) if isinstance(name, dict) else None
+                if not isinstance(text, str) or not text.strip() or len(text) > TITLE_MAX:
+                    out.append(f"{where}: name.{lang} must be 1-{TITLE_MAX} characters")
+                elif text.strip() in seen_names[lang]:
+                    out.append(f"{where}: name.{lang} repeats another category")
+                else:
+                    seen_names[lang].add(text.strip())
         seen_cells.add(cell)
         codes, titles = set(), {lang: set() for lang in LANGS}
         for number, topic in enumerate(category["topics"], 1):
@@ -119,17 +149,24 @@ def _playable(topic) -> bool:
     return bool(topic.get("youtube"))
 
 
-def shelves(catalog, cells) -> List[tuple]:
-    """``[(cell, [可播主题…]), …]``：只留产品认的格、可播的主题、有可播主题的分类；顺序照目录。"""
+def shelves(catalog, cells, own=True) -> List[tuple]:
+    """``[(键, [可播主题…], 四语名或 None), …]``：菜单格分类只留产品认的格（键 = 格，名 None）；自带名的分类（键 = ``code``）
+    ``own`` 为真才留，与菜单格同名的不留；只留可播的主题、有可播主题的分类；顺序照目录。"""
     if not catalog or problems(catalog):
         return []
     out = []
     for category in catalog["categories"]:
-        if category["cell"] not in cells:
-            continue
+        if "cell" in category:
+            name, label = category["cell"], None
+            if name not in cells:
+                continue
+        else:
+            name, label = category["code"], category["name"]
+            if not own or name in cells:
+                continue
         topics = [topic for topic in category["topics"] if _playable(topic)]
         if topics:
-            out.append((category["cell"], topics))
+            out.append((name, topics, label))
     return out
 
 
@@ -200,28 +237,38 @@ def chosen_cell(data) -> str:
 
 
 def answer(catalog, cells: Dict[str, Dict[str, Any]], *, cell="", lang, words: Dict[str, str], head_icon_url="",
-           data_of: Callable[[str], str] = None) -> Optional[List[dict]]:
+           data_of: Callable[[str], str] = None, other: Optional[Dict[str, Any]] = None) -> Optional[List[dict]]:
     """点「使用手册」（``cell`` 为空：分类卡）或某个分类（主题卡）的回复消息；目录里没有可看的内容、点的分类已不可看 → ``None``
     （产品回主菜单卡）。主题卡每一行点了直接打开 YouTube。
 
     ``cells``：格名 → ``{"title", "icon_url", "theme"}``（产品菜单那一项的标题、图标、配色）。
     ``words``：产品按收件人语言取好的字（``manual`` 卡片标题 / ``pick`` 分类卡副标题 / ``choose_topic`` 主题卡副标题）。
-    ``data_of``：点分类的 postback 数据（DMS 用自己的动作码）；默认 ``a=tut&c=<格>``。"""
-    available = shelves(catalog, cells)
+    ``data_of``：点分类的 postback 数据（DMS 用自己的动作码）；默认 ``a=tut&c=<格>``。
+    ``other``：自带名的分类（不对应菜单格）用的 ``{"icon_url", "theme"}``，三个产品都给「使用手册」那一格的；不给则这类分类不显示。"""
+    available = shelves(catalog, cells, own=other is not None)
     if not available:
         return None
+
+    def style_of(name, label):
+        if label is None:
+            return cells[name]
+        return {"title": label.get(lang) or label["th"], "icon_url": other["icon_url"], "theme": other["theme"]}
+
     if not cell:
         data_of = data_of or (lambda name: f"{OPEN}&c={name}")
-        items = [menu_card.item(icon_url=cells[name]["icon_url"], theme=cells[name]["theme"], title=cells[name]["title"],
-                                action={"type": "postback", "data": data_of(name), "displayText": cells[name]["title"],
-                                        "label": cells[name]["title"][:20]})
-                 for name, _topics in available]
+        items = []
+        for name, _topics, label in available:
+            style = style_of(name, label)
+            items.append(menu_card.item(icon_url=style["icon_url"], theme=style["theme"], title=style["title"],
+                                        action={"type": "postback", "data": data_of(name), "displayText": style["title"],
+                                                "label": style["title"][:20]}))
         return [menu_card.card(alt_text=words["manual"], title=words["manual"], subtitle=words["pick"], items=items,
                                head_icon_url=head_icon_url)]
-    topics = dict(available).get(cell)
-    if not topics:
+    found = [(topics, label) for name, topics, label in available if name == cell]
+    if not found:
         return None
-    style = cells[cell]
+    topics, label = found[0]
+    style = style_of(cell, label)
     items = [menu_card.item(icon_url=style["icon_url"], theme=style["theme"], title=topic_title(topic, lang), num=str(number),
                             action={"type": "uri", "label": f"{number} {topic_title(topic, lang)}"[:20], "uri": topic["youtube"]})
              for number, topic in enumerate(topics, 1)]
