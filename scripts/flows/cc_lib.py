@@ -83,6 +83,15 @@ JS = (
     "const item=()=>q(`[data-slot=\"cc-business-more-menu\"] [data-business=\"${key}\"]`); "
     "more.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,pointerType:'mouse'})); "
     "if(!await until(item,40)) return {label:'', via:''}; const b=item(); const label=b.innerText.trim(); b.click(); return {label, via:'more'};};"
+    # 菜单此刻的全部业务键：一排直接摆出的 + 「更多」下拉里的（按下就开，读完按 Escape 收起）；只读不点
+    "const menuKeys=async()=>{const row=menuRow(); if(!row) return []; "
+    "const out=[...row.querySelectorAll(':scope > button[data-business]')].map(b=>b.dataset.business); "
+    "const more=row.querySelector(':scope > button[data-slot=\"cc-business-more\"]'); "
+    "if(more){more.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,pointerType:'mouse'})); "
+    "const menu=()=>q('[data-slot=\"cc-business-more-menu\"]'); await until(menu,40); "
+    "out.push(...[...(menu()?.querySelectorAll('[data-business]')||[])].map(b=>b.dataset.business)); "
+    "document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})); await until(()=>!menu(),20);} "
+    "return out;};"
     # 每个请求最多等 60 秒，超时就带着接口名抛错（11-13：一格的请求一直没回，整格挂满 900 秒、看不出卡在哪个请求）
     "const call=async(m,args,post)=>{const body=new URLSearchParams(args||{}); const stop=new AbortController(); "
     "const timer=setTimeout(()=>stop.abort(),60000); try{ const r=await fetch('/api/method/'+m+(post?'':'?'+body),"

@@ -19,17 +19,6 @@ TITLE = "ERP 版 CC 新建页首页选公司后业务菜单即按公司出：选
 READY = "document.readyState === 'complete' && !!document.querySelector('[data-slot=\"cc-chin-company\"]')"
 STOCK = ["stock_in", "stock_out", "stock_transfer", "stock_adjust", "stock_entries"]
 
-# 菜单此刻的全部业务键：一排直接摆出的 + 「更多」下拉里的（Radix 下拉按下就开，读完按 Escape 收起）
-KEYS = ("const keysNow=async()=>{const row=menuRow(); if(!row) return []; "
-        "const out=[...row.querySelectorAll(':scope > button[data-business]')].map(b=>b.dataset.business); "
-        "const more=row.querySelector(':scope > button[data-slot=\"cc-business-more\"]'); "
-        "if(more){more.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,pointerType:'mouse'})); "
-        "const menu=()=>q('[data-slot=\"cc-business-more-menu\"]'); await until(menu,40); "
-        "out.push(...[...(menu()?.querySelectorAll('[data-business]')||[])].map(b=>b.dataset.business)); "
-        "document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})); await until(()=>!menu(),20);} "
-        "return out;};")
-
-
 def prepare(lab, manifest):
     co = company(manifest)
     out = lab.python(manifest["site"], f"""
@@ -43,13 +32,13 @@ print(json.dumps({{"title": row.company_name, "express": bool(row.express_enable
 
 def steps(params, camera_code=None):
     return [
-        {"name": "新建页菜单", "js": JS + KEYS + f"const TITLE={json.dumps(params['title'])}; const STOCK={json.dumps(STOCK)}; "
-         "await toMode('chat'); await until(menuRow,80); await sleep(500); const before=await keysNow(); "
+        {"name": "新建页菜单", "js": JS + f"const TITLE={json.dumps(params['title'])}; const STOCK={json.dumps(STOCK)}; "
+         "await toMode('chat'); await until(menuRow,80); await sleep(500); const before=await menuKeys(); "
          "const picked=await pickCompany(TITLE); "
          # 选好公司后菜单按这家公司重取：等到库存项出现（最多 20 秒），再读一遍
-         "let after=[]; for(let k=0;k<40;k++){after=await keysNow(); if(STOCK.every(s=>after.includes(s))) break; await sleep(500);} "
+         "let after=[]; for(let k=0;k<40;k++){after=await menuKeys(); if(STOCK.every(s=>after.includes(s))) break; await sleep(500);} "
          "const chin=(q('[data-slot=\"cc-chin-company\"]')?.innerText||'').trim(); "
-         "await toMode('operator'); await sleep(1500); const operator=await keysNow(); await toMode('chat'); "
+         "await toMode('operator'); await sleep(1500); const operator=await menuKeys(); await toMode('chat'); "
          "return {before, picked, after, chin, operator};"},
     ]
 
