@@ -2593,6 +2593,22 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.cc.operator.intake.retry-same-book"
+title = "ERP CC 代录：对话建的单对话外再准备（每分钟重试、再写一次、中途出错的排队单）仍写对话那本，不按日期另挑（12-02 单上记账套兜底）"
+module = "scripts/flows/erp_cc_operator_intake_retry_same_book.py"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/push.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/prepare.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/conversation.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/api.py",
+]
+
+[[flow]]
 id = "erp.cc.operator.intake.agreed"
 title = "ERP CC 代录放票、不点开始前卡片直接写入：计划复述过的预选（新建物料、现金）随开始交下，提交成 ERP 采购单、付款不按供应商记住（11-30 云端真机循环 ①）"
 module = "scripts/flows/erp_cc_operator_intake_agreed.py"
