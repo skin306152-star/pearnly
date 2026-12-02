@@ -1859,6 +1859,7 @@ Not written to Express (disconnected)	未写入 Express（已断开）	ไม่
 Linked to Express At	接上 Express 时刻	เวลาที่เชื่อมต่อ Express	Express 接続日時
 This account code is already a stock item code in Express	此科目码已是 Express 库存品的编码	รหัสบัญชีนี้เป็นรหัสสินค้าคงคลังใน Express แล้ว	この勘定コードは Express の在庫品コードです	express.error.ACCOUNT_CODE_IS_STOCK_ITEM
 CC Desktop has not been given this account set. Check the account sets in CC Desktop	CC 桌面版未获授权使用此账套，请检查 CC 桌面版的账套设置	CC เดสก์ท็อปยังไม่ได้รับสิทธิ์ชุดบัญชีนี้ กรุณาตรวจสอบชุดบัญชีใน CC เดสก์ท็อป	CC デスクトップにこの会計データが許可されていません。CC デスクトップの会計データを確認してください	express.error.ACCOUNT_SET_NOT_ALLOWED
+CC Desktop on this PC does not have this account set, or cannot write to it. Check the account set chosen in CC Desktop	此电脑的 CC 桌面版中没有此账套或无写入权限，请检查 CC 桌面版所选账套	CC เดสก์ท็อปในเครื่องนี้ไม่มีชุดบัญชีนี้หรือไม่มีสิทธิ์บันทึก กรุณาตรวจสอบชุดบัญชีที่เลือกใน CC เดสก์ท็อป	このパソコンの CC デスクトップにこの会計データがないか、書き込み権限がありません。CC デスクトップで選んだ会計データを確認してください	express.error.NO_ACCOUNT_SELECTION
 The amounts do not add up. Correct them and submit again	金额合计不一致，请更正后重新提交	ยอดรวมไม่ตรงกัน กรุณาแก้ไขแล้วส่งใหม่	金額が合いません。直して再送信してください	express.error.AMOUNTS_NOT_CONSISTENT
 The entry does not balance. Check the amounts	分录借贷不平，请核对金额	ยอดเดบิตและเครดิตไม่เท่ากัน กรุณาตรวจสอบยอดเงิน	仕訳の貸借が合いません。金額を確認してください	express.error.ENTRY_NOT_BALANCED
 This warehouse is not in the Express account set	Express 账套中无此仓库	ไม่มีคลังสินค้านี้ในชุดบัญชี Express	この Express 会計データにこの倉庫はありません	express.error.ERR_LOCATION

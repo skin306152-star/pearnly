@@ -230,6 +230,7 @@ CC Desktop is out of date. Update CC Desktop and submit again,CC デスクトッ
 CC Desktop is writing this collection,CC デスクトップがこの入金を書き込み中です
 CC Desktop needs an update,CC デスクトップの更新が必要です
 CC Desktop not connected,CC デスクトップが接続されていません
+"CC Desktop on this PC does not have this account set, or cannot write to it. Check the account set chosen in CC Desktop",このパソコンの CC デスクトップにこの会計データがないか、書き込み権限がありません。CC デスクトップで選んだ会計データを確認してください
 Calculation Version,計算バージョン
 Calendar,カレンダー
 "Camera could not start. Allow camera access on an HTTPS page, or enter the code below.",カメラを起動できません。HTTPSページでカメラを許可するか、コードを入力してください。
@@ -2554,6 +2555,7 @@ express.error.MAPPING_MISSING_ITEM,対応する在庫品目がありません。
 express.error.MISSING_CUSTOMER,顧客がありません。顧客を選択して再送信してください
 express.error.MISSING_REF_NO,請求書番号がありません。追加して再送信してください
 express.error.MISSING_SUPPLIER,仕入先がありません。追加して再送信してください
+express.error.NO_ACCOUNT_SELECTION,このパソコンの CC デスクトップにこの会計データがないか、書き込み権限がありません。CC デスクトップで選んだ会計データを確認してください
 express.error.OPERATOR_EXEMPT_LINES_NEED_PER_ITEM_VAT,この会計データでは免税明細と課税明細を同じ伝票に入れられません。Express で入力してください
 express.error.OPERATOR_UNAVAILABLE,このパソコンでは Express の代行入力ができません
 express.error.PARTY_TYPE_NOT_FOUND,Express にこの種別がありません

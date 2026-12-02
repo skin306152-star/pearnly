@@ -230,6 +230,7 @@ CC Desktop is out of date. Update CC Desktop and submit again,CC 桌面版版本
 CC Desktop is writing this collection,CC 桌面版正在写入此收款
 CC Desktop needs an update,CC 桌面版需更新
 CC Desktop not connected,CC 桌面版未连接
+"CC Desktop on this PC does not have this account set, or cannot write to it. Check the account set chosen in CC Desktop",此电脑的 CC 桌面版中没有此账套或无写入权限，请检查 CC 桌面版所选账套
 Calculation Version,计算版本
 Calendar,日历
 "Camera could not start. Allow camera access on an HTTPS page, or enter the code below.",摄像头无法启动。请在 HTTPS 页面允许摄像头权限，或手动输入编码。
@@ -2554,6 +2555,7 @@ express.error.MAPPING_MISSING_ITEM,缺少对应存货，请选择后重新提交
 express.error.MISSING_CUSTOMER,缺少客户，请选择客户后重新提交
 express.error.MISSING_REF_NO,缺少发票号，请补充后重新提交
 express.error.MISSING_SUPPLIER,缺少供应商，请补充后重新提交
+express.error.NO_ACCOUNT_SELECTION,此电脑的 CC 桌面版中没有此账套或无写入权限，请检查 CC 桌面版所选账套
 express.error.OPERATOR_EXEMPT_LINES_NEED_PER_ITEM_VAT,此账套的单据不能同时有免税行和应税行，请在 Express 中录入
 express.error.OPERATOR_UNAVAILABLE,此电脑不能代录 Express
 express.error.PARTY_TYPE_NOT_FOUND,Express 中没有此类型

@@ -230,6 +230,7 @@ CC Desktop is out of date. Update CC Desktop and submit again,CC Desktop is out 
 CC Desktop is writing this collection,CC Desktop is writing this collection
 CC Desktop needs an update,CC Desktop needs an update
 CC Desktop not connected,CC Desktop not connected
+"CC Desktop on this PC does not have this account set, or cannot write to it. Check the account set chosen in CC Desktop","CC Desktop on this PC does not have this account set, or cannot write to it. Check the account set chosen in CC Desktop"
 Calculation Version,Calculation Version
 Calendar,Calendar
 "Camera could not start. Allow camera access on an HTTPS page, or enter the code below.","Camera could not start. Allow camera access on an HTTPS page, or enter the code below."
@@ -2554,6 +2555,7 @@ express.error.MAPPING_MISSING_ITEM,The matching stock item is missing. Choose it
 express.error.MISSING_CUSTOMER,The customer is missing. Choose the customer and submit again.
 express.error.MISSING_REF_NO,The invoice number is missing. Add it and submit again.
 express.error.MISSING_SUPPLIER,The supplier is missing. Add it and submit again.
+express.error.NO_ACCOUNT_SELECTION,"CC Desktop on this PC does not have this account set, or cannot write to it. Check the account set chosen in CC Desktop"
 express.error.OPERATOR_EXEMPT_LINES_NEED_PER_ITEM_VAT,Exempt and taxable lines cannot be mixed in this account set. Enter this document in Express
 express.error.OPERATOR_UNAVAILABLE,This computer cannot enter documents into Express
 express.error.PARTY_TYPE_NOT_FOUND,Type not found in Express

@@ -230,6 +230,7 @@ CC Desktop is out of date. Update CC Desktop and submit again,CC เดสก์
 CC Desktop is writing this collection,CC เดสก์ท็อปกำลังบันทึกรายการนี้
 CC Desktop needs an update,CC เดสก์ท็อปต้องอัปเดต
 CC Desktop not connected,CC เดสก์ท็อปไม่ได้เชื่อมต่อ
+"CC Desktop on this PC does not have this account set, or cannot write to it. Check the account set chosen in CC Desktop",CC เดสก์ท็อปในเครื่องนี้ไม่มีชุดบัญชีนี้หรือไม่มีสิทธิ์บันทึก กรุณาตรวจสอบชุดบัญชีที่เลือกใน CC เดสก์ท็อป
 Calculation Version,เวอร์ชันการคำนวณ
 Calendar,ปฏิทิน
 "Camera could not start. Allow camera access on an HTTPS page, or enter the code below.",ไม่สามารถเปิดกล้องได้ กรุณาอนุญาตการเข้าถึงกล้องบนหน้า HTTPS หรือป้อนรหัสด้วยตนเอง
@@ -2554,6 +2555,7 @@ express.error.MAPPING_MISSING_ITEM,ไม่มีสินค้าที่จ
 express.error.MISSING_CUSTOMER,ไม่มีข้อมูลลูกค้า กรุณาเลือกลูกค้าแล้วส่งใหม่
 express.error.MISSING_REF_NO,ไม่มีเลขที่เอกสาร กรุณาเพิ่มแล้วส่งใหม่
 express.error.MISSING_SUPPLIER,ไม่มีข้อมูลผู้จำหน่าย กรุณาเพิ่มแล้วส่งใหม่
+express.error.NO_ACCOUNT_SELECTION,CC เดสก์ท็อปในเครื่องนี้ไม่มีชุดบัญชีนี้หรือไม่มีสิทธิ์บันทึก กรุณาตรวจสอบชุดบัญชีที่เลือกใน CC เดสก์ท็อป
 express.error.OPERATOR_EXEMPT_LINES_NEED_PER_ITEM_VAT,ชุดบัญชีนี้ใส่รายการยกเว้นภาษีและรายการที่มีภาษีในเอกสารเดียวกันไม่ได้ กรุณาบันทึกใน Express
 express.error.OPERATOR_UNAVAILABLE,คอมพิวเตอร์เครื่องนี้บันทึกแทนใน Express ไม่ได้
 express.error.PARTY_TYPE_NOT_FOUND,ไม่พบประเภทนี้ใน Express
