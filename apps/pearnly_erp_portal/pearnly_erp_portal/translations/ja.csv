@@ -683,6 +683,7 @@ Express Job,Express 書き込み
 Express Mark,Express マーク
 Express No.,Express 番号
 Express Note,Express メモ
+Express Proxy Entry Task,Express 代行入力タスク
 Express Sent At,Express 送信日時
 Express Status,Express 状態
 Express Stock Item,Express 在庫品
@@ -1631,6 +1632,7 @@ The Revenue Department replied in an unreadable format,税務局の応答形式�
 The VAT does not match the 7% rate. Check it and submit again,付加価値税額が 7% と合いません。確認して再送信してください
 The account set cannot be reached right now. It will be sent automatically once connected.,現在この会計データにアクセスできません。接続後に自動で送信します
 The account set on this computer is not the registered one. Waiting for another computer.,このパソコンの会計データは登録されたものではありません。別のパソコンを待っています
+The account set selected in the conversation is not connected,会話で選択した会計データが接続されていません
 The account you give customers for transfers,入金時に相手へ伝える口座
 The accounting period is closed in Express,会計期間は Express で締め済みです
 The amount is invalid,金額が無効です

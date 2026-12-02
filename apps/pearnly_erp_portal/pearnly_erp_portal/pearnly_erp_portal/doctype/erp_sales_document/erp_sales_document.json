@@ -424,7 +424,7 @@
   {
    "fieldname": "ledger_task",
    "fieldtype": "Data",
-   "label": "Express Operator Task",
+   "label": "Express Proxy Entry Task",
    "read_only": 1,
    "hidden": 1,
    "no_copy": 1

@@ -876,7 +876,7 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
             _remember(company, doctype, name, given)
             frappe.db.commit()
         push.release_operator(doctype, name)
-        push.claim_task(doctype, name, (batch or {}).get("task"))
+        push.claim_task(doctype, name, (batch or {}).get("task"))  # loop-query: 一次交单的几张，每张一次（同下面的 send）
         result = push.send(doctype, name, operator={**batch, "index": index, "doc": doc_id, "company": company}) or {}
         status, reason = result.get("status") or "", result.get("reason") or ""
         if status == "held" and reason in contracts.RETRY_REASONS:

@@ -683,6 +683,7 @@ Express Job,Express Job
 Express Mark,Express Mark
 Express No.,Express No.
 Express Note,Express Note
+Express Proxy Entry Task,Express Proxy Entry Task
 Express Sent At,Express Sent At
 Express Status,Express Status
 Express Stock Item,Express Stock Item
@@ -1631,6 +1632,7 @@ The Revenue Department replied in an unreadable format,The Revenue Department re
 The VAT does not match the 7% rate. Check it and submit again,The VAT does not match the 7% rate. Check it and submit again
 The account set cannot be reached right now. It will be sent automatically once connected.,The account set cannot be reached right now. It will be sent automatically once connected.
 The account set on this computer is not the registered one. Waiting for another computer.,The account set on this computer is not the registered one. Waiting for another computer.
+The account set selected in the conversation is not connected,The account set selected in the conversation is not connected
 The account you give customers for transfers,The account you give customers for transfers
 The accounting period is closed in Express,The accounting period is closed in Express
 The amount is invalid,The amount is invalid

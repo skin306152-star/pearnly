@@ -524,7 +524,7 @@ def claim_task(doctype, name, task) -> None:
     """代录交单前把这张单记到这一次交单的任务名下（旧任务已结束后在新任务里再交：巡检按新任务判，`task_open`）。同任务不写。"""
     if not task or doctype not in TASK_FIELD:
         return
-    before = frappe.db.get_value(doctype, name, "ledger_task")
+    before = frappe.db.get_value(doctype, name, "ledger_task", for_update=True)  # 行锁：随后 `_send` 同一把锁
     if before != task and not task_open(before):  # 旧任务还开着就仍归它（两个任务同时交同一张时不来回改）
         frappe.db.set_value(doctype, name, "ledger_task", task, update_modified=False)
 
@@ -1112,14 +1112,7 @@ def poll():
     from pearnly_core.express_operator import tasks as hands_on_tasks
     from pearnly_erp_portal.express import operator
 
-    setattr(frappe.local, TASK_CACHE, {})
-    try:
-        _poll(hands_on_tasks, operator)
-    finally:
-        setattr(frappe.local, TASK_CACHE, None)
-
-
-def _poll(hands_on_tasks, operator):
+    setattr(frappe.local, TASK_CACHE, {})  # 这一轮里一个代录任务只查一次（`task_open`）；frappe.local 随这次后台任务结束
     # 交给代录、在任务里等电脑的单不按直写重试（归代录；原来会被这一轮当成直写写进去），由任务自己再交（11-10）
     hands_on = operator.waiting_targets()
     for doctype in DIRECTIONS:
@@ -1141,3 +1134,4 @@ def _poll(hands_on_tasks, operator):
         frappe.db.commit()
     hands_on_tasks.wake_waiting()  # 代录任务里等电脑的单：叫醒任务再按代录交一次（电脑没好就继续等）
     mrerp_push.poll()  # 功能关着时直接返回
+    setattr(frappe.local, TASK_CACHE, None)

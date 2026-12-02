@@ -683,6 +683,7 @@ Express Job,งานบันทึก Express
 Express Mark,เครื่องหมาย Express
 Express No.,เลขที่ Express
 Express Note,หมายเหตุ Express
+Express Proxy Entry Task,งานบันทึกแทนใน Express
 Express Sent At,ส่ง Express เมื่อ
 Express Status,สถานะ Express
 Express Stock Item,สินค้าคงคลัง Express
@@ -1631,6 +1632,7 @@ The Revenue Department replied in an unreadable format,ไม่สามาร�
 The VAT does not match the 7% rate. Check it and submit again,ภาษีมูลค่าเพิ่มไม่ตรงกับอัตรา 7% กรุณาตรวจสอบแล้วส่งใหม่
 The account set cannot be reached right now. It will be sent automatically once connected.,ไม่สามารถเข้าถึงชุดบัญชีนี้ได้ในขณะนี้ ระบบจะส่งให้อัตโนมัติเมื่อเชื่อมต่อได้
 The account set on this computer is not the registered one. Waiting for another computer.,ชุดบัญชีบนคอมพิวเตอร์เครื่องนี้ไม่ใช่ชุดที่ลงทะเบียนไว้ กำลังรอคอมพิวเตอร์เครื่องอื่น
+The account set selected in the conversation is not connected,ชุดบัญชีที่เลือกในการสนทนายังไม่ได้เชื่อมต่อ
 The account you give customers for transfers,บัญชีที่ให้ลูกค้าโอนเข้า
 The accounting period is closed in Express,งวดบัญชีนี้ปิดแล้วใน Express
 The amount is invalid,จำนวนเงินไม่ถูกต้อง
