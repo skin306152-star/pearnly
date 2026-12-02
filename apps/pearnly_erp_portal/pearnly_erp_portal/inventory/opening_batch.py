@@ -303,7 +303,11 @@ def preview(*, warehouse, as_of_date, rows, note=None):
     return _result(_review(rows, context, _catalog(rows)), context, note)
 
 
-def _submit(*, warehouse, as_of_date, rows, note, review_token=None, legacy=False):
+def _submit(*, warehouse, as_of_date, rows, note, review_token=None, legacy=False, segmented=False):
+    """``segmented``（网页期初批量，12-02 取号等锁）：每个位置一笔期初 + 一笔流水都从全站共用的编号计数器取号，几千行一个事务会让
+    同站点别人建单等满 50 秒——分段提交（`pearnly_core.transaction.segments`），每段提交后重新锁住剩下的物料。可续：期初按「一个位置
+    只放一次」、流水按固定的 ``client_uuid``；中途失败已放的留着，重新预览时它们显示为已有（跳过），再交只放剩下的（审核签名随之变，
+    旧签名报「重新预览」）。建商品顺手放的期初、旧报表接口照旧一个事务，由调用方提交。"""
     context = _context(warehouse, as_of_date)
     rows = _rows(rows)
     catalog = _catalog(rows)
@@ -330,8 +334,24 @@ def _submit(*, warehouse, as_of_date, rows, note, review_token=None, legacy=Fals
     places = {}
     for row in reviewed:
         places.setdefault((row["product"], row["warehouse"]), []).append(row)
+    groups = list(places.values())
+    done = [0]
+
+    def resume():
+        """一段提交之后：重新锁住还没放的物料、开新的保存点（提交会放掉锁和保存点）。"""
+        nonlocal savepoint
+        stock.lock_products([group[0]["product"] for group in groups[done[0]:]])
+        savepoint = "opening_batch_" + frappe.generate_hash(length=12)
+        frappe.db.savepoint(savepoint)
+
+    from pearnly_core.transaction.segments import Segments
+
+    segment = Segments(after=resume) if segmented else None
     try:
-        for group in places.values():
+        for group in groups:
+            if segment is not None and done[0]:
+                segment.advance()  # 上一个位置放完：到段头就提交
+            done[0] += 1
             row = group[0]
             qty = sum((item["qty"] for item in group), Decimal(0))
             name = contracts.position_name("OPN", row["product"], row["warehouse"])
@@ -370,7 +390,7 @@ def _submit(*, warehouse, as_of_date, rows, note, review_token=None, legacy=Fals
 
 def submit(*, warehouse, as_of_date, rows, review_token, note=None):
     require_batch_access()
-    result = _submit(warehouse=warehouse, as_of_date=as_of_date, rows=rows, note=note, review_token=review_token)
+    result = _submit(warehouse=warehouse, as_of_date=as_of_date, rows=rows, note=note, review_token=review_token, segmented=True)
     warehouses.remember("opening", warehouse)  # 下次预填本人上次选的仓（多仓闭环 P1，问 2）
     return result
 

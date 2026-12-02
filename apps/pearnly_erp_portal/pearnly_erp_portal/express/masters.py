@@ -59,6 +59,10 @@ EXPRESS, MRERP = contracts.LEDGER_EXPRESS, "mrerp"
 LEDGERS = (EXPRESS, MRERP)
 ORIGINS = {EXPRESS: "express", MRERP: "mrerp"}
 COMMIT_EVERY = 500  # 落库每改这么多条提交一次（任务中途出错，已落的不丢；再同步一次幂等补齐）
+# 新建仓、库存对齐流水都要从全站共用的编号计数器取号（`format:XXX-{#####}` 共用 `tabSeries` 里 '' 那一行，`bulk.SERIES_KEY`），
+# 这一行的锁到提交才放。以前一路到 `apply()` 末尾才提交，大账套首次同步时全站建单等满 50 秒报 1205（12-02 生产 CO-198854 引导调拨；
+# 评估 docs/work/2026-12-02-series-lock-评估.md）。现在按段提交（`pearnly_core.transaction.segments`：满条数或拿锁满 0.5 秒先到为准）
+STOCK_COMMIT_EVERY = 200  # 库存对齐一段最多这么多笔（同评估第 16.2 节）
 POLL_EVERY = 8
 EVENT = "pearnly_erp_express_sync"  # 手动同步做完推给发起人：{company, state, note}
 NOTIFY_KEY = "erp-express-sync-notify:"  # 缓存：哪几个人在等这家公司的同步结果
@@ -507,6 +511,7 @@ def apply(company, book, data, stale=False, company_name="", ledger=EXPRESS, boo
     回执，库存这一轮不套用（回 ``stock: stale``，调用方再排一轮），主档、仓库照落。``ledger``：主档来自哪种账本（:data:`LEDGERS`，
     MR.ERP 由 `mrerp.masters` 整读后交进来，同一个落库），记在每条档的只读 ``ledger`` 上。"""
     frappe.flags.express_sync_written = 0
+    frappe.flags.express_sync_segments = None
     counts = {}
     counts["customers"] = _parties(CUSTOMER, company, book, data.get("customers"), _customer_fields, ledger, book_key)
     counts["suppliers"] = _parties(SUPPLIER, company, book, data.get("suppliers"), _supplier_fields, ledger, book_key)
@@ -583,10 +588,14 @@ def _differs(current, values):
 
 
 def _written():
-    """落库改了 / 建了一条：每 :data:`COMMIT_EVERY` 条提交一次（大账套首次落库几千条，不攒成一个大事务）。"""
+    """落库改了 / 建了一条：攒满 :data:`COMMIT_EVERY` 条、或这一段拿锁满 0.5 秒就提交（大账套首次落库几千条，不攒成一个大事务，
+    也不长时间拿着全站共用的编号计数器）。可重入：主档按编码认领，中途失败下一次同步只补剩下的。"""
+    from pearnly_core.transaction.segments import Segments
+
     frappe.flags.express_sync_written = (frappe.flags.express_sync_written or 0) + 1
-    if frappe.flags.express_sync_written % COMMIT_EVERY == 0:
-        frappe.db.commit()
+    if frappe.flags.express_sync_segments is None:
+        frappe.flags.express_sync_segments = Segments(rows=COMMIT_EVERY)
+    frappe.flags.express_sync_segments.advance()
     return 1
 
 
@@ -1085,8 +1094,13 @@ def _stock(company, warehouses, stock_rows, differences=None):
         if key[0] in linked and key not in wanted:
             wanted[key] = Decimal(0)  # Express 里这个仓已经没有了
     wanted = {key: qty for key, qty in wanted.items() if key[0] not in skipped}
+    from pearnly_core.transaction.segments import Segments
+
     stamp = now_datetime().strftime("%Y%m%d%H%M%S")
     moved = 0
+    # 一笔流水一个号 + 一行结存锁：分段提交（满 STOCK_COMMIT_EVERY 笔或拿锁满 0.5 秒）。可重入：按「目标 − 当前结存」算差，中途失败
+    # 已对齐的段留着，下一次同步只补剩下的（`client_uuid` 带本次时刻，不靠它防重）
+    segment = Segments(rows=STOCK_COMMIT_EVERY)
     for (product, warehouse), qty in wanted.items():
         delta = qty - current.get((product, warehouse), Decimal(0))
         if abs(delta) <= TOL:
@@ -1097,6 +1111,7 @@ def _stock(company, warehouses, stock_rows, differences=None):
                                  client_uuid=f"{SYNC_REASON}:{stamp}:{product}:{warehouse}"[:140],
                                  internal=True, allow_inactive=True, company=company, system=True)
             moved += 1
+            segment.advance()
         except frappe.ValidationError:
             frappe.clear_messages()
             frappe.log_error(title="ERP Express stock sync failed", message=frappe.get_traceback()[-1500:])

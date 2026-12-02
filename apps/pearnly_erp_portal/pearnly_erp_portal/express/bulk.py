@@ -23,7 +23,9 @@ import frappe
 
 CHUNK = 500
 RESERVE_TRIES = 5
-AUTONAME = re.compile(r"^format:([A-Z][A-Z-]*-)\{(#+)\}$")  # 盘点行是 STC-ITEM-{#####}
+# 盘点行是 STC-ITEM-{#####}；库存流水 / 库存单 / 序列号带年份 STM-{YYYY}-{#####}（取号同一个计数器，年份按当天，同 Frappe
+# `parse_naming_series` 的 YYYY），12-02 取号等锁：盘点导入、期初批量也要先预留号段
+AUTONAME = re.compile(r"^format:([A-Z][A-Z-]*-)(\{YYYY\}-)?\{(#+)\}$")
 SERIES_KEY = ""  # `format:XXX-{#####}` 的计数器键：Frappe `parse_naming_series` 只拿到 `#####` 一段，前缀是空串（各 DocType 共用一个计数器）
 
 
@@ -35,7 +37,11 @@ def reserve(doctype, count) -> list:
     found = AUTONAME.match(frappe.get_meta(doctype).autoname or "")
     if not found:
         raise ValueError(f"{doctype}: unsupported autoname for bulk insert")
-    prefix, digits = found.group(1), len(found.group(2))
+    prefix, digits = found.group(1), len(found.group(3))
+    if found.group(2):
+        from frappe.utils import now_datetime
+
+        prefix += now_datetime().strftime("%Y") + "-"
     for attempt in range(RESERVE_TRIES):
         frappe.db.commit()
         try:

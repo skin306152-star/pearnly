@@ -219,7 +219,13 @@ def apply_import(*, count, rows) -> dict:
 
     同一份表**重复上传是覆盖不是叠加**：导入记录用 `import:<任务>:<行>` 当幂等锚，
     再传一次是改那一条，不是又记一笔（用户改完数重传是常态）。
+
+    分段提交（12-02 取号等锁，`pearnly_core.transaction.segments`）：一行要新建盘点行、导入记录、可能还有物料，都从全站共用的编号
+    计数器取号；几千行一个事务会让同站点别人建单等满 50 秒。每段提交后重新锁住这份盘点；中途失败已进的行留着，再传一次照上面
+    的幂等锚覆盖、补齐剩下的。
     """
+    from pearnly_core.transaction.segments import Segments
+
     guard.require("count.write")
     count_state.lock_task(count)
     task = _get(count)
@@ -228,7 +234,10 @@ def apply_import(*, count, rows) -> dict:
     applied = counted = 0
     problems = []
     company = count_company(task.name)
+    segment = Segments(after=lambda: count_state.lock_task(count))
     for number, row in enumerate(rows, start=2):
+        if number > 2:
+            segment.advance()  # 上一行写完：到段头就提交
         if row.get("serial_no") and companies.unit_tracking(company):
             # 按台公司一台一行（岳父 10-25）：按车架号认台；表里没有的台 = 没盘到（同手机逐台扫）
             outcome = _import_unit(task, row, company)
