@@ -135,6 +135,9 @@ def open_with_files(session_id: str, business: str, refs) -> Dict[str, Any]:
     if row.get("operator_task"):
         # 代录会话：发出即由代录任务识别（`files.start_sent`），不另开引导再识别一遍
         return {"status": "refused", "reason": "operator_takes_files_on_send"}
+    if not row.get("project"):
+        # 没挂公司的对话没有业务菜单、也开不了引导（12-02 一套菜单规则）：叫模型先问录到哪家、挂上（同写入计划的 no_company）
+        return {"status": "refused", "reason": "no_company"}
     if business not in documents_businesses(row.session_id, "chat"):
         return {"status": "refused", "reason": "business_not_offered", "offered": documents_businesses(row.session_id, "chat")}
     given = [str(ref) for ref in refs or () if str(ref or "").strip()][:FILES_MAX]

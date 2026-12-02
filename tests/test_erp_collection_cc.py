@@ -223,6 +223,18 @@ class TypedCollectionOpensTheCard(Base):
         frappe.local.pearnly_assistant = {}
         self.assertEqual(json.loads(cc_tools.guide({}))["reason"], cc_tools.NOT_IN_CONVERSATION)
 
+    def test_a_conversation_without_a_company_asks_for_one_first(self):
+        # 12-02 一套菜单规则：没挂公司的对话没有业务菜单、也开不了收款卡——回 no_company，模型先问录到哪家、挂上再开
+        from pearnly_core.assistant.guide import run
+
+        started = []
+        with mock.patch.object(cc_tools, "_company", return_value=""), \
+                mock.patch.object(run, "start", lambda *args, **kw: started.append(args) or {"run": "RUN9"}):
+            out = json.loads(cc_tools.guide({"hint": "IV1"}))
+        self.assertEqual((out["status"], out["reason"]), ("not_saved", cc_tools.NO_COMPANY))
+        self.assertIn("pearnly_file_conversation", out["note"])
+        self.assertEqual(started, [])
+
 
 class OtherEntriesDoNotUseTheCcTools(unittest.TestCase):
     """拿掉 CC 的建草稿 / 挂凭证 / 放行三个工具不影响网页、LINE、MR.ERP 账套的收款（主会话 11-19 ②）：除了 CC 工具模块自己和收款引导

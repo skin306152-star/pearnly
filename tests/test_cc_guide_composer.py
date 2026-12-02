@@ -84,7 +84,7 @@ class ComposerTests(unittest.TestCase):
         guided = types.ModuleType("pearnly_core.assistant.guided")
         guided.offered_for = lambda session_id: self.offered
         sessions = types.ModuleType("pearnly_core.assistant.sessions")
-        sessions.owned = lambda session_id: Row(session_id=session_id, operator_task="")
+        sessions.owned = lambda session_id: Row(session_id=session_id, operator_task="", project="CO-1")
         run = types.ModuleType("pearnly_core.assistant.guide.run")
         for key in ("_open_runs", "start", "answer", "DOCTYPE"):
             setattr(run, key, getattr(engine, key))
@@ -191,6 +191,9 @@ class ComposerTests(unittest.TestCase):
             owned = sessions.owned
             sessions.owned = lambda session_id: Row(session_id=session_id, operator_task="T1")
             self.assertEqual(composer.open_with_files("s1", "purchase", ["file_1"])["reason"], "operator_takes_files_on_send")
+            # 12-02 一套菜单规则：没挂公司的对话开不了引导，回 no_company（模型先问录到哪家、挂上），不开卡
+            sessions.owned = lambda session_id: Row(session_id=session_id, operator_task="", project="")
+            self.assertEqual(composer.open_with_files("s1", "purchase", ["file_1"]), {"status": "refused", "reason": "no_company"})
             sessions.owned = owned
             self.assertEqual(engine.started, [])
             refused = composer.open_with_files("s1", "collection", ["file_1"])

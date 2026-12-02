@@ -223,7 +223,7 @@ CORE_TOOLS = [
      "label": "Filed the conversation under a company",
      "modes": ["chat"],
      "description": "File this conversation under the company the user just chose, when it is not filed under one yet "
-                    "(a write came back with reason no_company). Ask first with ask_user: one question listing the "
+                    "(a write, a guide or a card came back with reason no_company). Ask first with ask_user: one question listing the "
                     "user's companies, each option label exactly the company's name (at most 4; Other lets the user "
                     "type another). Then call this with company = that company's id. The server accepts only the "
                     "company the user picked or typed on the latest ask_user card, only once, and only while the "

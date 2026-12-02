@@ -552,6 +552,9 @@ def guide(tool_input) -> str:
     if not session:
         return _json({"status": "not_saved", "reason": NOT_IN_CONVERSATION})
     hint = " ".join(str((tool_input or {}).get("hint") or "").split())[:140]
+    if not _company():
+        # 没挂公司的对话没有业务菜单、也开不了卡（12-02 一套菜单规则）：先问录到哪家、挂上，再开
+        return _json({"status": "not_saved", "reason": NO_COMPANY, "note": NO_COMPANY_NOTE})
     try:
         found = run.start(session, "collection", hint=hint)
         company = _company()
