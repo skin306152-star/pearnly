@@ -173,13 +173,15 @@
 		return Math.max(height, tall);
 	};
 	let closed = 0;  // 键盘收起的时刻：之后 1.5 秒内可见区的变化（收起动画、iOS 自己再挪一下）都再核一次
+	let screen = 0;  // 一屏多高：收起时量一次（收起动画里可见区事件连着发，不每次都量）
 	const back = () => {
 		if (open || Date.now() - closed > 1500 || Math.abs((window.scrollY || 0) - rest) < 1) return;
 		const page = document.scrollingElement || root;
-		if (page.scrollHeight <= screenful() + 1) window.scrollTo(0, rest);
+		if (page.scrollHeight <= screen + 1) window.scrollTo(0, rest);
 	};
 	const settleBack = () => {
 		closed = Date.now();
+		screen = screenful();
 		back();
 		window.setTimeout(back, 400);
 	};

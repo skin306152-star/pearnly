@@ -501,7 +501,12 @@
 			// 宽度跨过手机 / 电脑：换用那一份设置；显示的列不同就按新的一份重画（重画完会再回到这里）
 			const columns = this.spec.map(col => col.fieldname).join();
 			this.use_column_settings();
-			if (this.spec.map(col => col.fieldname).join() !== columns) return this.refresh();
+			if (this.spec.map(col => col.fieldname).join() !== columns) {
+				// 正按的那一列在这一份里藏了：取消这个排序（同 save_column_settings）
+				if (this.sort_by && !this.spec.some(col => col.fieldname === this.sort_by)
+					&& this.all_spec.some(col => col.fieldname === this.sort_by)) { this.sort_by = null; this.sort_order = null; }
+				return this.refresh();
+			}
 			if (this.compact_columns) this.apply_column_widths();
 			const phone = Boolean(frappe.is_mobile?.());
 			if (phone) this.phone_column_widths();

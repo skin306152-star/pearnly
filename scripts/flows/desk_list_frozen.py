@@ -206,14 +206,15 @@ def steps(params, camera_code=None):
     ]
     if page:
         # 横屏（电脑宽度）进列表再转回竖屏（12-02 三星：手机的冻结列与冻结表头都不生效、「选择列」全不勾，点「保存」把手机那份存成全不勾）。
-        # 先在手机宽度存一份（冻结第一列 + 表头），再按电脑宽度重新进页面、转回手机宽度：应换回手机那份；原样保存后、再进一次都还在
+        # 先在手机宽度存一份（冻结第一列 + 表头），再按电脑宽度重新进页面、转回手机宽度：应换回手机那份；原样保存后、再进一次都还在。
+        # 只在手机格（带触屏模拟）里做，电脑格这几步直接返回
         out += [
-            {"name": "转屏前手机设置", "js": LIB + "await slide('start'); const picked=await pick(names=>names.slice(0,1),1,true); return {picked, ...column_state()};"},
-            {"name": "横屏进列表", "width": 900, "wait_ms": 1500, "js": "setTimeout(()=>location.reload(),100); return 1;"},
+            {"name": "转屏前手机设置", "js": LIB + "if(!frappe.is_mobile()) return {skipped:'desktop'}; await slide('start'); const picked=await pick(names=>names.slice(0,1),1,true); return {picked, ...column_state()};"},
+            {"name": "横屏进列表", "width": 900, "wait_ms": 1500, "js": "if(!navigator.maxTouchPoints) return 0; setTimeout(()=>location.reload(),100); return 1;"},
             {"name": "横屏", "js": LIB + "await wait_rows(); return column_state();"},
-            {"name": "转回竖屏", "width": 412, "shot": True, "file": "9-rotated", "js": LIB + "await pause(1500); await idle(); await wait_rows();"
+            {"name": "转回竖屏", "width": 412, "shot": True, "file": "9-rotated", "js": LIB + "if(!navigator.maxTouchPoints) return {skipped:'desktop'}; await pause(1500); await idle(); await wait_rows();"
              "const turned=column_state(); const dialog=await pick_same(); return {turned, dialog, saved:column_state()};"},
-            {"name": "竖屏再进", "wait_ms": 1500, "js": "setTimeout(()=>location.reload(),100); return 1;"},
+            {"name": "竖屏再进", "wait_ms": 1500, "js": "if(!navigator.maxTouchPoints) return 0; setTimeout(()=>location.reload(),100); return 1;"},
             {"name": "竖屏再进后", "js": LIB + "await wait_rows(); return column_state();"},
         ]
     return out
