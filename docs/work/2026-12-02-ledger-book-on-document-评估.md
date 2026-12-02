@@ -171,3 +171,24 @@
 - `api.remember_party_account` 核科目表只按日期选账套（只影响记不记得下，不写账）。
 - `book_match.warehouse_code` 在拼库存单单据体时按日期认仓码（主档认领线的文件，仓码各年度通常一致）。
 - 结构性修法 D 的共用层版本（(a) `products.submit` 同事务写任务行 / (b) 先 attach 再 submit）：`products.submit` 内部多次 commit，做不到同事务；(b) 要改 Cowork / ERP 共用的 `api.start` 顺序，连带 rehand、重交。本批的 D(a') 已在 ERP 侧按归属判，共用层版本暂不需要。
+
+## 16. 验证（分支 pearnly/ledger-book-on-document，基线 587b7b06b，未变基）
+
+- 单测：`tests/test_cc_conversation_ledger_erp.py` 55 条全过（新增 20 条）；受影响的测试文件逐个跑都过（合跑时与基线同有跨文件干扰，基线合跑也有 9 个错误）。
+- 全闸门 `gate.sh`：exit=0（c0e0d7769；之后只改流程脚本）。
+- 候选离线 `cand-local.sh offline`（线上镜像 sha256:328ff208…）：LANE EXIT 0。
+- 流程（自己的实验栈 pearnly-lbook，用完 down -v，容器 / 卷 / 网络回读 0）：
+  - 新格 `erp.cc.operator.intake.retry-same-book` 通过（T.7 / T.8 不同年度：代录交单、任务开着时巡检不接、停止任务后每分钟重试与中途出错的排队单、网页「再写一次」全写 T.7）。
+  - `run.py --changed --base origin/main`：45 个流程、110 格全过（两套数据、两种宽度）。
+- code-review（medium）：发现 5 / 真问题 4（另 1 条为既有问题）/ 修了 4 / 约 15 分钟。
+- 离线回放（62 套 / 101 本）：本次只改「选哪本账套」，载荷与写入代码不变，旧单走与基线同一调用（单测守），未跑，交主会话定。
+- 连带回归闸门逐入口：
+
+| 入口 | 结果 |
+| --- | --- |
+| erp.cc.write（auto） | 流程覆盖通过；冒烟没跑（实验栈已拆，变基后与流程一起补） |
+| erp.cc.stock-entry（auto） | 同上 |
+| cc.operator.page / cc.operator.start-card（offline） | 通过（test_cc_operator、test_express_operator_code_cc） |
+| erp.mrerp.direct（offline） | 通过（test_erp_express_direct） |
+| erp.cc.collection（offline） | 通过（test_erp_collection、test_erp_write_precheck） |
+| erp.cc.connect、erp.cc.stock-void、erp.cc.companies、erp.cc.pos-day、erp.cc.pos-refund、erp.entry.choices、erp.cc.stock-transfer（manual） | 没测到：要测试机 + CC 桌面版实写 Express，今晚测试机归拼车 / 真机窗口；步骤见交接 |
