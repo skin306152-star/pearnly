@@ -1,0 +1,15 @@
+{
+ "apps/pearnly_control/pearnly_control/billing_remote.py": 1,
+ "apps/pearnly_control/pearnly_control/features.py": 2,
+ "apps/pearnly_core/pearnly_core/ai_usage/ledger.py": 1,
+ "apps/pearnly_core/pearnly_core/line_binding.py": 1,
+ "apps/pearnly_cowork/pearnly_cowork/history/certificates.py": 1,
+ "apps/pearnly_cowork/pearnly_cowork/ocr/feedback/service.py": 1,
+ "apps/pearnly_dms/pearnly_dms/connections/api.py": 1,
+ "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/count.py": 2,
+ "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/stock_guide.py": 1,
+ "apps/pearnly_erp_portal/pearnly_erp_portal/masters/company.py": 1,
+ "apps/pearnly_erp_portal/pearnly_erp_portal/products/line_memory.py": 1,
+ "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/category_memory.py": 1,
+ "apps/pearnly_erp_portal/pearnly_erp_portal/team/service.py": 1
+}

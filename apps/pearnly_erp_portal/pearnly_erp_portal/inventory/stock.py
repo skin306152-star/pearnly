@@ -219,7 +219,7 @@ def apply_lines(*, warehouse: str, movement_type: str, lines, posting_date=None,
                       posting_date=posting_date)
 
     movements, updated = [], []
-    for index, line in enumerate(lines):
+    for index, line in enumerate(lines):  # series-ok: 一张单的明细，一张单一个事务（取号等锁评估 15.1 不拆）
         result = apply_movement(
             product=line["product"], warehouse=line["warehouse"],
             movement_type=movement_type,
@@ -252,7 +252,7 @@ def apply_transfer(*, warehouse: str, to_warehouse: str, lines, posting_date=Non
     movements, updated = [], []
     common = {"posting_date": posting_date, "ref_type": ref_type, "ref_id": ref_id, "doc_no": doc_no, "reason": reason,
               "internal": True, "company": company}
-    for index, line in enumerate(lines):
+    for index, line in enumerate(lines):  # series-ok: 一张单的明细，一张单一个事务（取号等锁评估 15.1 不拆）
         out = apply_movement(product=line["product"], warehouse=warehouse,
                              movement_type=contracts.TRANSFER_OUT, qty=line["qty"], unit=line.get("unit"),
                              client_uuid=client_uuid if index == 0 else None, **common)
@@ -286,7 +286,7 @@ def reverse_movements(*, ref_type, ref_id, client_uuid, reason=None, company=Non
         if any(owner != company for owner in resolved_companies.values()):
             frappe.throw(_("Warehouse not found"))
     lock_products([row.product for row in rows])
-    for row in rows:
+    for row in rows:  # series-ok: 一张单的明细，一张单一个事务（取号等锁评估 15.1 不拆）
         apply_movement(product=row.product, warehouse=row.warehouse,
                        movement_type=contracts.ADJUST, qty=-contracts.d(row.qty_base),
                        ref_type="void", ref_id=ref_id, doc_no=row.doc_no, reason=reason,
