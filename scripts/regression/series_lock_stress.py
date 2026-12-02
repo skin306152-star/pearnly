@@ -6,7 +6,8 @@
 - ``--scenario sync``（默认）：合成一本大账套（``--warehouses`` 个仓、``--products`` 件库存品，每件在一个仓有结存），
   对一家**新的** LAB 公司跑首次主档同步 ``express.masters.apply``（新建全部仓、物料，每件一笔对齐流水；规模对齐生产 CO-198854：
   2019 件、23 个新仓、1753 笔）。
-- ``--scenario bigdoc``：一张 ``--lines`` 行的物料调整单一次过账（一张单一个事务，按约定不拆）。
+- ``--scenario bigdoc``：一张 ``--lines`` 行的物料调整单一次过账（一张单一个事务，按约定不拆；20 笔起开始前先预留号段）。
+- ``--scenario masters``：没有同步 / 大单，``--users`` 个人在 ``--seconds`` 秒里只同时新建物料与客户，量自动编码撞号（修前有、修后 0）。
 
 同时 ``--users`` 个线程（各自一个数据库连接，等于各自一个人）在**另一家** LAB 公司轮流建：入库、出库、调拨、调整、销售单、采购单、
 新建物料（每人用自己的物料与结存行，人与人之间只共用编号计数器）。输出一行 JSON：同步 / 大单耗时，同步前与进行中各类建单的
@@ -32,6 +33,7 @@ import time
 SITES_PATH = "/home/frappe/frappe-bench/sites"
 SYNC_TAX, WORK_TAX = "0105599991201", "0105599991202"
 KINDS = ("in", "out", "transfer", "adjust", "sales", "purchase", "product")
+MASTER_KINDS = ("product", "customer")  # ``--scenario masters``：只同时新建物料 / 客户（自动编码并发撞号，12-02）
 
 
 def connect(site):
@@ -103,6 +105,7 @@ def cleanup(frappe):
     for doctype in ("ERP Product", "ERP Customer", "ERP Supplier"):
         removed += _delete(frappe, doctype, {"express_company": ["in", made]})
     removed += _delete(frappe, "ERP Product", {"product_name": ["like", "LAB NEW %"]})
+    removed += _delete(frappe, "ERP Customer", {"customer_name": ["like", "LAB NEW %"]})
     removed += _delete(frappe, "ERP Warehouse", {"company": ["in", made]})
     removed += _delete(frappe, "ERP Company", {"name": ["in", made]})
     frappe.db.commit()
@@ -152,6 +155,10 @@ def make(frappe, kind, target, product, serial):
 
         service.create_product(product_name=f"LAB NEW {serial}")
         frappe.db.commit()
+    elif kind == "customer":
+        from pearnly_erp_portal.masters import customers
+
+        customers.create_customer(customer_name=f"LAB NEW {serial}")
     else:
         line = {"product": product, "description": "LAB", "qty": 1, "unit_price": 10, "warehouse": warehouse}
         if kind == "sales":
@@ -179,8 +186,9 @@ def child_creators(args):
 
         product, serial = target["products"][index], 0
         with open(f"{args.stop}.{index}.jsonl", "w") as out, acting(target["company"]):
+            kinds = MASTER_KINDS if args.scenario == "masters" else KINDS
             while not os.path.exists(args.stop):
-                kind = KINDS[(index + serial) % len(KINDS)]
+                kind = kinds[(index + serial) % len(kinds)]
                 serial += 1
                 started_at, started = time.time(), time.monotonic()
                 outcome = "ok"
@@ -255,6 +263,7 @@ def spawn(args, role, extra=(), quiet=False):
     return subprocess.Popen([sys.executable, os.path.abspath(__file__), "--site", args.site, "--role", role,
                              "--products", str(args.products), "--warehouses", str(args.warehouses),
                              "--lines", str(args.lines), "--users", str(args.users), "--stop", args.stop, "--go", args.go,
+                             "--scenario", args.scenario,
                              *extra], stdout=subprocess.DEVNULL if quiet else subprocess.PIPE, text=True)
 
 
@@ -273,14 +282,15 @@ def summary(rows):
 
 
 def by_kind(rows):
-    return {kind: summary([row for row in rows if row["kind"] == kind]) for kind in KINDS
+    return {kind: summary([row for row in rows if row["kind"] == kind]) for kind in (*KINDS, "customer")
             if any(row["kind"] == kind for row in rows)}
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--site", default="erp.maclab.localhost")
-    parser.add_argument("--scenario", choices=("sync", "bigdoc"), default="sync")
+    parser.add_argument("--scenario", choices=("sync", "bigdoc", "masters"), default="sync")
+    parser.add_argument("--seconds", type=float, default=30.0, help="masters：同时新建持续几秒")
     parser.add_argument("--users", type=int, default=10)
     parser.add_argument("--products", type=int, default=2000)
     parser.add_argument("--warehouses", type=int, default=20)
@@ -307,16 +317,21 @@ def main():
     wait = int(frappe.db.sql("select @@global.innodb_lock_wait_timeout")[0][0])
     frappe.destroy()
 
-    heavy = spawn(args, args.scenario)
-    json.loads(heavy.stdout.readline())  # 那一方的资料准备好了（大单先建好物料，不算进去）
+    heavy = spawn(args, args.scenario) if args.scenario != "masters" else None
+    if heavy is not None:
+        json.loads(heavy.stdout.readline())  # 那一方的资料准备好了（大单先建好物料，不算进去）
     creators = spawn(args, "creators", ("--target", json.dumps(target)), quiet=True)
     time.sleep(args.warmup)
     began = time.time()
     open(args.go, "w").close()
-    lines = heavy.stdout.read().splitlines()
-    heavy.wait()
+    if heavy is not None:
+        lines = heavy.stdout.read().splitlines()
+        heavy.wait()
+        heavy_result = json.loads(lines[-1]) if lines else {"error": heavy.returncode}
+    else:
+        time.sleep(args.seconds)
+        heavy_result = {"seconds": args.seconds}
     ended = time.time()
-    heavy_result = json.loads(lines[-1]) if lines else {"error": heavy.returncode}
     time.sleep(args.tail)
     open(args.stop, "w").close()
     creators.wait(timeout=240)

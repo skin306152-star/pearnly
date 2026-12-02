@@ -20,6 +20,28 @@
 - **单张大单**（第三行）第一步不管（一张单一个事务不拆）：别的类型建单仍等约 7 秒（同为共用计数器）。要不要做第二步（按前缀分计数器）由主会话定。
 - 顺带看到的存量问题（不在本任务）：多人同时新建物料偶尔撞 `code_key` 唯一（自动编码 `P-0000xx` 并发撞号，`products.service._allocate_code`），修前修后都有。
 
+### 第二轮（主会话 12-02：第二步不做；单张大单先预留号段；物料编码撞号纳入本任务）
+
+修后数字（`~/pearnly-devtools/handoff-1202/series-lock-runs3/`）：
+
+| 档 | 修前 | 修后 |
+|---|---|---|
+| 1000 行调整单过账期间，别的类型建单 | 入库 / 出库 / 调拨 / 采购 / 新建物料 p95 约 7 秒 | 入库 0.07、出库 0.08、调拨 0.09、采购 0.14、新建物料 0.04、销售 0.35 秒 |
+| 同上，**同为调整单** | 约 7 秒 | 约 7.8 秒（不变，见下） |
+| 10 人同时只新建物料 / 客户 30 秒 | 物料 1375 次里 **405 次撞号失败**（`code_key` 唯一） | 1377 次 **0 撞号**，p95 0.04 秒 |
+| 2000 件首次同步期间（回归） | — | p95 0.80 秒，最长 3.7 秒（销售），0 个 1205 |
+
+- 大单剩下的等待：同为调整单（单号 IA…）等的是**按类型的单据号**（`numbering.allocate`，`ERP Doc Sequence` 里这一类全站一行，`FOR UPDATE` 到本单提交）。
+  这是同类单据号连续发号的正常互斥；要消除只能把单据号也放到独立连接上取——大单失败时 IA 单号会跳号。由主会话定。
+- 销售 / 采购各有一把全站提交锁（`erp-sales-post` / `erp-purchase-post`，`blocking_timeout` 20 秒）本来就串行：修后最长 2–5 秒的来源，不在本批改。
+- 物料编码按类核过：只有物料是「取已有最大号 +1」自动发号（客户、供应商、仓库的编码不是系统发的；单据号走 `numbering` 本来就加锁）。
+
+改动：
+- `express/bulk.reserve_aside` / `hold` / `take` / `release`：在**独立短连接**上预留并提交（不碰调用方事务；本事务已拿着计数器时 2 秒等不到就回 None，照旧逐条取号）。
+  `inventory/documents`：一张单 20 笔流水起（`RESERVE_FROM`），新建并过账时在插入单据之前预留单号与流水号，草稿过账时在过账开头预留流水号；`stock.apply_movement` 先领预留的号。用剩的留空号。
+- `express/bulk.counter_aside`：自用计数器（`tabSeries` 里 `pearnly-product-code` 一行）独立短连接加一并提交，第一次从已有最大号接上；`products.service._allocate_code` 用它发号（只读预览 `take=False` 不占号）。
+  十线程实测：先 `insert ignore` 再加锁读会让两个会话互等排他锁成死锁（退回旧算法、仍撞号），改成先加锁读、没有这一行才插，并在冲突时重试——200 个号 200 个不同。
+
 ## 改动（第一步 + 闸门 + 入口第一层）
 
 1. 共用 `pearnly_core/transaction/segments.py`：长事务分段提交（满条数或拿锁满 0.5 秒先到为准，提交后可重新拿锁）。
@@ -38,9 +60,15 @@
 - 落库中照常能开单：开单按当时结存核，对齐写的是调整流水；同一物料 × 仓的结存行锁保证不串，最多等一段（≤0.5 秒 + 一笔）。
 - 同步中途失败：已对齐的段留着，下一次同步只补剩下的（按「目标 − 当前结存」算差，天然可重入）。断言：压测脚本修后每次都把 15000 件全部对齐（`heavy.counts.stock`），建单无 1205。
 
+## ④ CC 引导卡（已做；与 D 的 cc-menu-one-rule 核过不重叠）
+
+- `transaction/conflicts.is_busy`：1205，或 `busy` 重来用尽后回的「请稍后重试」。
+- `assistant/guide/run.confirm` / `_confirm_documents`：撞上这一种不记 FAILED——回到确定前的状态、**留着这次的同意键**（再点「确定」用同一个键交，库存单 `dedupe_key` 同一个，只出一张），回 `outcome: busy` 与现成「请稍后重试」。
+- `inventory/stock_guide.confirm`：等锁超时原样抛给引导（不当成哪一步填错退回）。
+- 前端 `guide-run-card.tsx`：回来是 busy 就把那句放进卡上现成的失败提示条；复核卡照旧、「确定」照旧可点。
+
 ## 还没做（等列车与 E 合入后变基）
 
-- ④ CC 引导卡 1205 不记 FAILED、留在确认步、同版本再确定（`assistant/guide/run.py` + 前端 `guide-review.tsx`）；
 - ⑤ LINE（ERP `integrations/handlers.py`、Cowork `line/save.py`）回「失败 · 请稍后重试」+ 快捷回复「บันทึก」；
 - ⑥ `express/push.poll` 逐单接异常（E 先合）、代录交单接 1205、Cowork 自动推 1205 不记 failed、对话直写回「录入中」。
 - 检查：全闸门、完整候选离线、共用件逐入口实测（`check-impact.py` 命中 transaction 12 个入口 + 盘点 / 库存一批）、code-review medium。
