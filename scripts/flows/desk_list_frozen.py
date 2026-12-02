@@ -192,7 +192,8 @@ def steps(params, camera_code=None):
                     "const res=b.querySelector('.result'); const content=[...res.children].reduce((n,c)=>n+c.getBoundingClientRect().height,0);"
                     "const room={own:b.scrollHeight-b.clientHeight, content:Math.round(content), client:b.clientHeight, result:Math.round(res.getBoundingClientRect().height),"
                     " pad:getComputedStyle(b).paddingTop+'/'+getComputedStyle(b).paddingBottom+'/'+getComputedStyle(res).paddingBottom+'/'+getComputedStyle(res).marginBottom};"
-                    "return {down, mid, room, bar_hidden:getComputedStyle(b).scrollbarWidth==='none'};"})
+                    # 滚回顶上再交给后面几步（后面按「列表区没往下滚」量列头压不压第一行；长表头把表头撑高后，滚到底的那一截换宽后还留着）
+                    "const bar_hidden=getComputedStyle(b).scrollbarWidth==='none'; b.scrollTop=0; await pause(300); return {down, mid, room, bar_hidden};"})
     if page and params.get("header"):
         # 冻结表头（只在手机布局出这一项）：勾上 → 页面下滚表头停在页头下沿、表头区域里取不到下方行的字、中段横滑冻结列头仍在左边缘；
         # 再取消 → 表头随页面滚走
