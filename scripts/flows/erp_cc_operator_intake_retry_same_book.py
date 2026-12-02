@@ -94,9 +94,9 @@ def record(n):
     frappe.db.set_value(intake.DOCTYPE, doc.name, "line_choices", json.dumps(value))
     return doc.name
 first = record(1)
-second = record(2)  # 「中途出错」那一张：不放进对话，verify 里按代录提交范围提交
 frappe.db.commit()
-print(json.dumps({{"session": made["id"], "task": made.get("task") or "", "intake": first, "second": second, "company": co,
+print(json.dumps({{"session": made["id"], "task": made.get("task") or "", "intake": first, "company": co,
+                  "product": product, "warehouse": warehouse,
                   "t7": t7, "t8": t8, "chosen": chosen.get("status"), "by_date": (target.pick(row, {DAY!r}).get("book") or {{}}).get("key")}}))
 """)
     return {**out, "tag": tag, "direction": "purchase", "doc_id": "I:" + out["intake"], "no_computer": False, "new_item": False,
@@ -105,7 +105,7 @@ print(json.dumps({{"session": made["id"], "task": made.get("task") or "", "intak
 
 def cleanup(lab, manifest, params):
     made = lab.python(manifest["site"], f"""
-print(json.dumps({{"made": frappe.get_all("ERP LINE Intake", filters={{"name": ["in", [{params['intake']!r}, {params['second']!r}]]}},
+print(json.dumps({{"made": frappe.get_all("ERP LINE Intake", filters={{"name": ["in", [{params['intake']!r}, {params.get('second', '')!r}]]}},
                                          pluck="purchase", limit_page_length=2)}}))
 """)
     void_documents(lab, manifest["site"], [name for name in made.get("made") or [] if name])
@@ -115,8 +115,9 @@ import os
 from pearnly_core.cc_desktop import books
 from pearnly_erp_portal.express import facts
 frappe.set_user("Administrator")
-if frappe.db.exists("ERP LINE Intake", {params['second']!r}):
-    frappe.delete_doc("ERP LINE Intake", {params['second']!r}, ignore_permissions=True, force=True)
+second = frappe.db.get_value("ERP LINE Intake", {{"request_key": "flow-{params['tag']}-2"}})
+if second:
+    frappe.delete_doc("ERP LINE Intake", second, ignore_permissions=True, force=True)
 for key in ({params['t7']!r}, {params['t8']!r}):
     path = facts._path(key)
     if os.path.exists(path):
@@ -167,11 +168,26 @@ def state(name):
 out = {{}}
 made = frappe.db.get_value(intake.DOCTYPE, {params['intake']!r}, "purchase")
 out["handed"] = state(made)
-# 代录中途出错：同一任务再提交一张（`operator._submit_intake` 的提交范围），交代录前请求断掉 → 排队、无件、记着对话那本与任务
-with conversation.for_task({params['task']!r}), conversation.operator_handing_in():
-    intake.submit_chat({params['second']!r})
+# 代录中途出错：开始之后同一任务再放一张、提交（`operator._submit_intake` 的提交范围），交代录前请求断掉 → 排队、无件、记着对话那本与任务
+import base64, hashlib
+pixel = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+file = frappe.get_doc({{"doctype": "File", "file_name": "{params['tag']}-2.png", "is_private": 1, "content": pixel}}).insert()
+lines = [{{"item_type": "goods", "description": "ของเดิม {params['tag']}", "qty": 3, "unit_price": 100, "vat_rate": 7}}]
+result = {{"doc_no": "{params['tag'].upper()}-2", "doc_date": {DAY!r}, "doc_kind": "purchase_invoice", "has_vat": 1,
+          "supplier_name": "flow same book supplier {params['tag']}", "lines": lines, "printed": {{"total": "321.00"}}}}
+rec = frappe.get_doc({{"doctype": intake.DOCTYPE, "status": intake.READY, "direction": "purchase", "owner": frappe.session.user,
+                       "sent_by": frappe.session.user, "source": intake.SOURCE_CC, "session_id": {params['session']!r},
+                       "request_key": "flow-{params['tag']}-2", "language": "zh", "media_type": "image", "company": {params['company']!r},
+                       "party": "@doc", "is_paid": 1, "payment_method": "cash", "source_file": file.file_url,
+                       "source_file_name": file.name, "file_hash": hashlib.sha256(pixel + b"2").hexdigest(),
+                       "received_at": frappe.utils.now(), "result": json.dumps(result, ensure_ascii=False)}}).insert(ignore_permissions=True)
+frappe.db.set_value(intake.DOCTYPE, rec.name, "line_choices", json.dumps(
+    {{"lines": [{{"item_type": "goods", "product": {params['product']!r}, "new": False, "decided": True}}], "warehouse": {params['warehouse']!r}}}))
 frappe.db.commit()
-second = frappe.db.get_value(intake.DOCTYPE, {params['second']!r}, "purchase")
+with conversation.for_task({params['task']!r}), conversation.operator_handing_in():
+    intake.submit_chat(rec.name)
+frappe.db.commit()
+second = frappe.db.get_value(intake.DOCTYPE, rec.name, "purchase")
 out["left_queued"] = state(second)
 push.poll()
 out["open_task_poll"] = state(second)  # 任务没结束：归代录，巡检不抢（不按时间）
@@ -218,7 +234,7 @@ print(json.dumps(out, default=str))
         {"case": "after the task is stopped the minute retry writes T.7, not the dated T.8", "saved": minute,
          "ok": has(minute, **recorded) and minute.get("job_book") == t7 and minute.get("job_key", "").startswith("erp:purchase:")},
         {"case": "after the task is stopped the broken hand-in's leftover is written into T.7", "saved": late,
-         "ok": has(late, **recorded) and late.get("job_book") == t7},
+         "ok": has(late, **recorded) and late.get("job_book") == t7 and late.get("job_key", "").startswith("erp:purchase:")},
         {"case": "the web retry writes T.7", "saved": web,
          "ok": has(web, **recorded) and web.get("job_book") == t7 and web.get("ledger_job") != minute.get("ledger_job")},
     ]
