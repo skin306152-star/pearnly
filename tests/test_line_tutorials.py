@@ -7,6 +7,7 @@ import json
 import pathlib
 import sys
 import types
+import unicodedata
 import unittest
 from unittest import mock
 
@@ -39,6 +40,11 @@ def answer(cell, cat, lang="th"):
 
 def rows(message):
     return [row for row in message["contents"]["body"]["contents"][2:] if "action" in row]
+
+
+def buttons(message):
+    """主题那一步（12-02）：一条文字消息下面的快捷按钮。"""
+    return [item["action"] for item in message["quickReply"]["items"]]
 
 
 class Problems(unittest.TestCase):
@@ -98,19 +104,32 @@ class Answer(unittest.TestCase):
                                  data_of=lambda cell: f"action=manual_video&item={cell}")
         self.assertEqual(rows(card)[0]["action"]["data"], "action=manual_video&item=collection")
 
-    def test_a_category_lists_numbered_videos_in_the_viewers_language_that_open_youtube(self):
+    def test_a_category_replies_numbered_titles_with_quick_reply_buttons_that_open_youtube(self):
+        """用户 12-02「选收款后，出现 1，2，3，视频主题名字，点击后跳转，用快捷按钮」：一条文字（现成那句 + 逐行编号与完整标题），
+        快捷按钮是 URI 动作，点了直接开 YouTube；没地址的主题不出、编号不跳。"""
         cat = catalog(("collection", [topic("cc"), topic("off", youtube=False), topic("web")]))
-        card, = answer("collection", cat, lang="zh")
-        self.assertEqual(card["altText"], "Record collections")
-        got = [(row["contents"][1]["text"], row["contents"][2]["contents"][0]["text"], row["action"]) for row in rows(card)]
-        self.assertEqual(got, [("1", "中 cc", {"type": "uri", "label": "1 中 cc", "uri": "https://youtu.be/cc"}),
-                               ("2", "中 web", {"type": "uri", "label": "2 中 web", "uri": "https://youtu.be/web"})])
+        message, = answer("collection", cat, lang="zh")
+        self.assertEqual(message["type"], "text")
+        self.assertEqual(message["text"], "Choose a topic to play its video\n1 中 cc\n2 中 web")
+        self.assertEqual(message["quickReply"]["items"],
+                         [{"type": "action", "action": {"type": "uri", "label": "1 中 cc", "uri": "https://youtu.be/cc"}},
+                          {"type": "action", "action": {"type": "uri", "label": "2 中 web", "uri": "https://youtu.be/web"}}])
 
     def test_the_nth_button_opens_the_nth_topics_own_address(self):
-        topics = [topic(f"t{n}") for n in range(1, 8)]
-        card, = answer("collection", catalog(("collection", topics)))
-        self.assertEqual([row["action"]["uri"] for row in rows(card)], [t["youtube"] for t in topics])
-        self.assertEqual([row["contents"][1]["text"] for row in rows(card)], [str(n) for n in range(1, 8)])
+        topics = [topic(f"t{n}") for n in range(1, 14)]
+        message, = answer("collection", catalog(("collection", topics)))
+        self.assertEqual([action["uri"] for action in buttons(message)], [t["youtube"] for t in topics])
+        self.assertEqual([action["label"].split(" ")[0] for action in buttons(message)], [str(n) for n in range(1, 14)])
+        self.assertLessEqual(len(buttons(message)), tutorials.QUICK_MAX)
+
+    def test_more_than_thirteen_videos_in_one_feature_cannot_be_uploaded(self):
+        """LINE 一条消息最多 13 个快捷按钮：一个功能下可看的超过 13 条，校验不过（上传脚本拦），不会有视频悄悄不显示；
+        没地址的不算。"""
+        ok = catalog(("collection", [topic(f"t{n}") for n in range(1, 14)] + [topic("off", youtube=False)]))
+        self.assertEqual(tutorials.problems(ok), [])
+        found = tutorials.problems(catalog(("collection", [topic(f"t{n}") for n in range(1, 15)])))
+        self.assertEqual(found, ["category 1: at most 13 topics with a youtube address (one quick reply button each)"])
+        self.assertIsNone(answer("collection", catalog(("collection", [topic(f"t{n}") for n in range(1, 15)]))))
 
     def test_a_stale_category_falls_back(self):
         self.assertIsNone(answer("purchase", catalog(("collection", [topic("cc")]))))
@@ -122,11 +141,23 @@ class Answer(unittest.TestCase):
             self.assertFalse(tutorials.is_action(data), data)
         self.assertEqual((tutorials.chosen_cell("a=tut"), tutorials.chosen_cell("a=tut&c=collection")), ("", "collection"))
 
-    def test_labels_fit_line(self):
+    def test_labels_fit_line_and_keep_the_full_title_in_the_text(self):
         long = topic("cc")
         long["title"] = {lang: "ก" * 60 for lang in tutorials.LANGS}
-        card, = answer("collection", catalog(("collection", [long])))
-        self.assertLessEqual(len(rows(card)[0]["action"]["label"]), 20)
+        message, = answer("collection", catalog(("collection", [long])))
+        self.assertEqual(buttons(message)[0]["label"], "1 " + "ก" * 18)
+        self.assertIn("1 " + "ก" * 60, message["text"])
+
+    def test_labels_are_not_cut_inside_a_thai_character(self):
+        """泰文上下标元音、声调是组合符：第 20 字落在组合符上时连它的底字一起退掉，不留半个字。"""
+        self.assertEqual(tutorials.label_of("1 รับชำระหนี้ผ่าน LINE"), "1 รับชำระหนี้ผ่าน LI")
+        text = "1 " + "ก" * 17 + "กี้"            # 第 20 字是「ี」（组合符）
+        self.assertEqual(tutorials.label_of(text), "1 " + "ก" * 17)
+        for cut in ("2 รับชำระหนี้บนเว็บ Pearnly ERP", "3 รับชำระหนี้ด้วย CC", "1 ตั้งค่าครั้งแรก"):
+            label = tutorials.label_of(cut)
+            self.assertLessEqual(len(label), 20)
+            self.assertFalse(len(label) < len(cut) and unicodedata.category(cut[len(label)]).startswith("M")
+                             and not label.endswith(" "), cut)
 
 
 OTHER = {"icon_url": "https://s/manual.png", "theme": menu_card.theme("#0F7C8C", "#CDEAEE")}
@@ -185,11 +216,10 @@ class OwnCategories(unittest.TestCase):
             ("https://s/col.png", {"type": "postback", "data": "a=tut&c=collection", "displayText": "Record collections",
                                    "label": "Record collections"})])
 
-    def test_its_topics_card_is_titled_with_its_own_name_in_the_viewers_language(self):
+    def test_its_topics_open_their_videos(self):
         cat = self.cat(own("warehouse", [topic("w1"), topic("w2")], label="Warehouses"))
-        card, = tutorials.answer(cat, CELLS, cell="warehouse", lang="ja", words=WORDS, other=OTHER)
-        self.assertEqual(card["altText"], "日 Warehouses")
-        self.assertEqual([row["action"]["uri"] for row in rows(card)], ["https://youtu.be/w1", "https://youtu.be/w2"])
+        message, = tutorials.answer(cat, CELLS, cell="warehouse", lang="ja", words=WORDS, other=OTHER)
+        self.assertEqual([action["uri"] for action in buttons(message)], ["https://youtu.be/w1", "https://youtu.be/w2"])
 
     def test_without_the_products_look_categories_of_their_own_are_not_shown(self):
         cat = self.cat(own("warehouse", [topic("w")]))

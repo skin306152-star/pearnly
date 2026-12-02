@@ -23,7 +23,8 @@
   ``code`` 不能与产品的菜单格同名（点分类的 postback 用同一个参数）。
 - 一条主题一个 YouTube 地址，同一份目录里不重复；同一功能下主题键、各语言标题不重复（:func:`problems`）。
 - 主题有 ``youtube`` 地址才显示；分类下没有可看的主题 → 分类不显示；一个都没有 → :func:`answer` 回 ``None``，产品回主菜单卡。
-- 编号 = 主题在可看列表里的顺序（1 起）。
+- 编号 = 主题在可看列表里的顺序（1 起）。选了功能回一条文字 + 快捷按钮（每条主题一个，点了开 YouTube）；
+  一个功能下可看的主题最多 13 条（LINE 快捷按钮上限），多了校验不过、上传不了，不会有视频悄悄不显示。
 
 只用回复（免费），不推播；看手册不动会话（答题中点开，题由产品按原规则重出）。
 本模块只依赖 Frappe（读缓存）与 requests（读目录），不导入任何产品。
@@ -33,6 +34,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import unicodedata
 from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import parse_qs, urlparse
 
@@ -49,6 +51,8 @@ LANGS = ("th", "zh", "en", "ja")
 ACTION = "tut"
 OPEN = "a=" + ACTION  # 富菜单第 6 格 / 菜单卡第 6 行 / 打「6」：出分类卡
 TITLE_MAX = 60
+LABEL_MAX = 20  # LINE 按钮标签上限
+QUICK_MAX = 13  # LINE 一条消息最多 13 个快捷按钮：一个功能下可看的主题不超过这个数（校验拦，上传不了）
 URL_MAX = 1000  # LINE uri 动作的长度上限
 CODE = re.compile(r"^[a-z0-9][a-z0-9-]{0,19}$")
 YOUTUBE_HOSTS = frozenset({"youtu.be", "www.youtube.com", "youtube.com", "m.youtube.com"})
@@ -107,6 +111,8 @@ def problems(catalog, cells=None) -> List[str]:
                     seen_names[lang].add(text.strip())
         seen_cells.add(cell)
         codes, titles = set(), {lang: set() for lang in LANGS}
+        if sum(1 for topic in category["topics"] if isinstance(topic, dict) and topic.get("youtube")) > QUICK_MAX:
+            out.append(f"{where}: at most {QUICK_MAX} topics with a youtube address (one quick reply button each)")
         for number, topic in enumerate(category["topics"], 1):
             at = f"{where} topic {number}"
             if not isinstance(topic, dict):
@@ -238,8 +244,9 @@ def chosen_cell(data) -> str:
 
 def answer(catalog, cells: Dict[str, Dict[str, Any]], *, cell="", lang, words: Dict[str, str], head_icon_url="",
            data_of: Callable[[str], str] = None, other: Optional[Dict[str, Any]] = None) -> Optional[List[dict]]:
-    """点「使用手册」（``cell`` 为空：分类卡）或某个分类（主题卡）的回复消息；目录里没有可看的内容、点的分类已不可看 → ``None``
-    （产品回主菜单卡）。主题卡每一行点了直接打开 YouTube。
+    """点「使用手册」（``cell`` 为空：分类卡）或某个分类（主题：一条文字 + 快捷按钮）的回复消息；目录里没有可看的内容、点的分类已不可看 → ``None``
+    （产品回主菜单卡）。主题的快捷按钮点了直接打开 YouTube。
+    快捷按钮只挂在最后一条消息上：产品在主题这一步后面不能再接别的消息（不重出答到一半的题）。
 
     ``cells``：格名 → ``{"title", "icon_url", "theme"}``（产品菜单那一项的标题、图标、配色）。
     ``words``：产品按收件人语言取好的字（``manual`` 卡片标题 / ``pick`` 分类卡副标题 / ``choose_topic`` 主题卡副标题）。
@@ -261,19 +268,30 @@ def answer(catalog, cells: Dict[str, Dict[str, Any]], *, cell="", lang, words: D
             style = style_of(name, label)
             items.append(menu_card.item(icon_url=style["icon_url"], theme=style["theme"], title=style["title"],
                                         action={"type": "postback", "data": data_of(name), "displayText": style["title"],
-                                                "label": style["title"][:20]}))
+                                                "label": label_of(style["title"])}))
         return [menu_card.card(alt_text=words["manual"], title=words["manual"], subtitle=words["pick"], items=items,
                                head_icon_url=head_icon_url)]
     found = [(topics, label) for name, topics, label in available if name == cell]
     if not found:
         return None
-    topics, label = found[0]
-    style = style_of(cell, label)
-    items = [menu_card.item(icon_url=style["icon_url"], theme=style["theme"], title=topic_title(topic, lang), num=str(number),
-                            action={"type": "uri", "label": f"{number} {topic_title(topic, lang)}"[:20], "uri": topic["youtube"]})
-             for number, topic in enumerate(topics, 1)]
-    return [menu_card.card(alt_text=style["title"], title=style["title"], subtitle=words["choose_topic"], items=items,
-                           head_icon_url=head_icon_url)]
+    topics, _label = found[0]
+    # 用户 12-02：选了功能后回一条文字（现成那句 + 逐行「编号 完整标题」），下面是 LINE 原生快捷按钮，点了直接开 YouTube
+    # （快捷按钮支持 URI 动作；标签最多 20 字、最多 13 个，见 :data:`QUICK_MAX`，目录校验保证一个功能最多这么多条可看的）。
+    lines = [words["choose_topic"]] + [f"{number} {topic_title(topic, lang)}" for number, topic in enumerate(topics, 1)]
+    buttons = [{"type": "action", "action": {"type": "uri", "label": label_of(f"{number} {topic_title(topic, lang)}"),
+                                             "uri": topic["youtube"]}}
+               for number, topic in enumerate(topics, 1)]
+    return [{"type": "text", "text": "\n".join(lines), "quickReply": {"items": buttons[:QUICK_MAX]}}]
+
+
+def label_of(text, limit=LABEL_MAX) -> str:
+    """按钮标签截到 ``limit`` 字，不截断在组合符中间（泰文上下标元音、声调符号是组合符，截断处后一个是组合符就连前面的字一起退掉）。"""
+    if len(text) <= limit:
+        return text
+    cut = limit
+    while cut > 0 and unicodedata.category(text[cut]).startswith("M"):
+        cut -= 1
+    return text[:cut].rstrip()
 
 
 __all__ = ["ACTION", "CATALOG_URL", "LANGS", "OPEN", "answer", "chosen_cell", "is_action", "load", "problems", "shelves",

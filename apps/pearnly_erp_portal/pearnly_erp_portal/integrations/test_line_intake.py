@@ -1330,9 +1330,9 @@ class MenuCard(Base):
             self.assertEqual([(row["contents"][1]["contents"][0]["text"], row["action"]) for row in rows],
                              [("Record collections", {"type": "postback", "data": "a=tut&c=collection",
                                                       "displayText": "Record collections", "label": "Record collections"})])
-            card, = self.tap("a=tut&c=collection")
-            self.assertEqual(self.numbers(card), ["1", "2"])
-            self.assertEqual([row["action"] for row in card["contents"]["body"]["contents"][2:] if "action" in row],
+            topics, = self.tap("a=tut&c=collection")       # 12-02：一条文字 + 快捷按钮，点了开 YouTube
+            self.assertEqual(topics["text"], "Choose a topic to play its video\n1 th cc\n2 th line")
+            self.assertEqual([item["action"] for item in topics["quickReply"]["items"]],
                              [{"type": "uri", "label": "1 th cc", "uri": "https://youtu.be/cc"},
                               {"type": "uri", "label": "2 th line", "uri": "https://youtu.be/ln"}])
             card, = self.say("6")                                                  # 打「6」= 点第 6 格
@@ -1351,9 +1351,8 @@ class MenuCard(Base):
             row, = [row for row in card["contents"]["body"]["contents"][2:] if "action" in row]
             self.assertEqual(row["action"]["data"], "a=tut&c=warehouse")
             self.assertIn("/line-menu/card/manual.png", row["contents"][0]["contents"][0]["url"])
-            card, = self.tap("a=tut&c=warehouse")
-        self.assertEqual([row["action"]["uri"] for row in card["contents"]["body"]["contents"][2:] if "action" in row],
-                         ["https://youtu.be/w"])
+            topics, = self.tap("a=tut&c=warehouse")
+        self.assertEqual([item["action"]["uri"] for item in topics["quickReply"]["items"]], ["https://youtu.be/w"])
 
     def test_the_user_manual_without_playable_videos_replies_the_menu_card(self):
         """主会话 12-01：入口照常在第 6 格（富菜单图只能随发布更新），目录里还没有可播的视频时点进去回主菜单卡，不出「暂未上线」。"""
@@ -1370,14 +1369,18 @@ class MenuCard(Base):
         self.assertEqual(self.tap("a=tut"), [{"type": "text", "text": "LINE is not enabled for this account"}])
 
     def test_the_user_manual_during_a_collection_is_followed_by_that_step(self):
-        """看手册不打断答题：回复后接着重出收款当前这一步（同菜单卡）。"""
+        """看手册不打断答题：分类卡之后接着重出收款当前这一步（同菜单卡）；主题那一步（文字 + 快捷按钮）后面不接，
+        快捷按钮只挂在最后一条消息上（12-02）。"""
         from pearnly_erp_portal.integrations import line_collection
 
         self.roles["buyer"] = {"integration.read", "collection.write"}
         step = {"type": "text", "text": "Type the customer code or part of the name"}
         with self.catalog(self.topic("cc")), patch.object(line_collection, "ask_again", return_value=[step]):
-            card, asked = self.tap("a=tut&c=collection")
-        self.assertEqual((card["altText"], asked), ("Record collections", step))
+            card, asked = self.tap("a=tut")
+            self.assertEqual((card["altText"], asked), ("User manual", step))
+            self.replies.clear()
+            topics, = self.tap("a=tut&c=collection")
+        self.assertEqual(topics["quickReply"]["items"][0]["action"]["uri"], "https://youtu.be/x")
 
     def test_the_menu_card_during_a_collection_is_followed_by_that_step(self):
         """真机 12-01：收款答题中打「เมนู」，卡后接收款当前这一步（`line_collection.ask_again`，同一次回复）。"""

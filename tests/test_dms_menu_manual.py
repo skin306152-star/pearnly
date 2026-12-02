@@ -120,6 +120,11 @@ class ManualTests(Isolated):
     def rows(message):
         return [row for row in message["contents"]["body"]["contents"][2:] if "action" in row]
 
+    @staticmethod
+    def buttons(message):
+        """主题那一步（12-02）：一条文字 + 快捷按钮，点了开 YouTube。"""
+        return [item["action"] for item in message["quickReply"]["items"]]
+
     def test_the_manual_lists_feature_categories_from_the_dms_menu(self):
         """12-01：「使用手册」→ 功能分类卡；分类就是 DMS 菜单上的项（标题、图标同菜单卡那一行），只列有视频的。"""
         message = self.opened(catalog(("portal", [("setup", "https://youtu.be/w6LfhValnQ8")]),
@@ -133,11 +138,12 @@ class ManualTests(Isolated):
         self.assertTrue(rows[1]["contents"][0]["contents"][0]["url"].endswith("/menu-1.png?v=1"))
         self.assertEqual(self.pushes, [])
 
-    def test_a_category_lists_numbered_videos_that_open_youtube(self):
+    def test_a_category_lists_numbered_videos_with_quick_reply_buttons_that_open_youtube(self):
+        """用户 12-02：选了功能回一条文字（编号 + 标题）+ 快捷按钮，同 ERP、Cowork；只有一条也照样出这一步。"""
         message = self.opened(catalog(("customer", [("customer", YOUTUBE), ("more", "https://youtu.be/x")])), "customer")
-        rows = self.rows(message)
-        self.assertEqual([row["contents"][1]["text"] for row in rows], ["1", "2"])
-        self.assertEqual(rows[0]["action"], {"type": "uri", "label": "1 th customer", "uri": YOUTUBE})
+        self.assertEqual(message["text"], "dms.card.TXT_MANUAL_PICK_SUB\n1 th customer\n2 th more")
+        self.assertEqual(self.buttons(message), [{"type": "uri", "label": "1 th customer", "uri": YOUTUBE},
+                                                 {"type": "uri", "label": "2 th more", "uri": "https://youtu.be/x"}])
 
     def test_nothing_to_watch_replies_the_main_menu_and_old_buttons_land_on_the_categories(self):
         self.assertEqual(self.opened({"version": 0, "categories": []}), self.menu())
@@ -157,8 +163,7 @@ class ManualTests(Isolated):
         self.assertEqual(rows[1]["contents"][1]["contents"][0]["text"], "th overview")
         self.assertTrue(rows[1]["contents"][0]["contents"][0]["url"].endswith("/menu-6.png?v=1"))
         videos = self.opened(cat, "overview")
-        self.assertEqual(videos["altText"], "th overview")
-        self.assertEqual(self.rows(videos)[0]["action"]["uri"], YOUTUBE)
+        self.assertEqual(self.buttons(videos)[0]["uri"], YOUTUBE)
 
     def test_without_any_catalog_the_three_videos_live_since_october_still_open(self):
         """主会话 12-01：R2 目录从没读到过、读失败又没有好版本时用内置的三条，不比改接前差。"""
@@ -169,8 +174,9 @@ class ManualTests(Isolated):
             self.manual.open_manual("tok", self.menu, "booking")
             videos = self.replies[-1][1][0]
         self.assertEqual([data(row["action"]["data"])["item"] for row in self.rows(categories)], ["portal", "customer", "booking"])
-        self.assertEqual(self.rows(videos)[0]["action"]["uri"], "https://youtu.be/YKyLuja5Ldg")
-        self.assertEqual(self.rows(videos)[0]["contents"][2]["contents"][0]["text"], "dms.card.TXT_MANUAL_BOOKING")
+        self.assertEqual(self.buttons(videos), [{"type": "uri", "label": "1 dms.card.TXT_MANUA",
+                                                 "uri": "https://youtu.be/YKyLuja5Ldg"}])
+        self.assertIn("1 dms.card.TXT_MANUAL_BOOKING", videos["text"])
 
     def test_the_builtin_matches_the_catalog_uploaded_to_r2(self):
         import json
@@ -232,8 +238,7 @@ class MenuFlowTests(Isolated):
             self.assertEqual(self.replies[-1][1][0]["altText"], "dms.card.TXT_MANUAL_PICK")
             self.menu.handle_postback({"user_id": "u"}, "U1", "tok2", self.cards.ACT_MANUAL_VIDEO,
                                       {"item": "booking"}, sess)
-        row = self.replies[-1][1][0]["contents"]["body"]["contents"][2]
-        self.assertEqual(row["action"]["uri"], "https://youtu.be/YKyLuja5Ldg")
+        self.assertEqual(self.replies[-1][1][0]["quickReply"]["items"][0]["action"]["uri"], "https://youtu.be/YKyLuja5Ldg")
         self.assertEqual(self.store.writes, [], "watching the manual keeps the booking in progress")
         self.assertEqual(self.pushes, [])
 
