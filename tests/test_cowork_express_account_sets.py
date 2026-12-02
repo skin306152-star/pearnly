@@ -261,6 +261,13 @@ class Whitelists(unittest.TestCase):
         rows = _account_sets([{"code": "B", "path": r"S:\X\B", "root": r"S:\X", "uid": "v:1", "share": r"\\srv\s\X\B"}])
         self.assertEqual((rows[0]["attributes"]["uid"], rows[0]["attributes"]["share"]), ("v:1", r"\\srv\s\X\B"))
 
+    def test_a_reported_account_set_without_a_location_never_becomes_a_reachable_row(self):
+        # 写账必须带账套（12-02）：可达行的位置非空是服务端「交出的件都带账套」的第一层（领单 localize 用它换写法）
+        from pearnly_core.cc_desktop.wire import report_rules
+
+        raw = [{"code": "", "path": ""}, {"name": "X", "path": "   "}, {"code": "B", "path": r"S:\X\B"}]
+        self.assertEqual([row["source_id"] for row in report_rules.account_sets(raw)], [r"s:\x\b"])  # 键是规范写法
+
 
 # ── 池与心跳 ─────────────────────────────────────────────────────────────────────────
 

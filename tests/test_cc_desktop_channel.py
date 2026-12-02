@@ -183,6 +183,21 @@ class Queue(Base):
                          ("success", "IV691023-001", "ok"))
         self.assertEqual(self.ack(self.office, job["job"]), {"ok": True, "status": "success", "idempotent": True})
 
+    def test_a_job_always_leaves_with_this_computers_account_set_and_only_to_a_computer_that_reaches_it(self):
+        # 写账必须带账套（12-02，docs/work/2026-12-02-write-needs-ledger-评估.md）：CC 桌面版对没带 account_set 的写账件一律拒写，
+        # 服务端靠三层保证交出的件都带：可达行 path 非空（test_books_from_a_heartbeat）、只交给够得到的电脑、交出前换成这台的写法
+        other = contracts.book_key(contracts.book_identity(PATH_B, "vsn:9999/9"))
+        self.enqueue(key=other, name="SD-B")   # 先排：够得到的过滤失效时领到的就是它
+        key = contracts.book_key(contracts.book_identity(PATH, "vsn:1234/5"))
+        job = jobs.enqueue(source_doctype="ERP Sales Document", source_name="SD-0", request_key="erp:SD-0",
+                           actor="staff@x", book_key=key, payload={"direction": "sales", "account_set": "",
+                                                                   "payload_version": 4},
+                           payload_version=4, label="SD-0")
+        leased = self.lease(self.office)["jobs"]
+        self.assertEqual([item["log_id"] for item in leased], [job["job"]])   # 这台没报 PATH_B：那本的件不交给它
+        self.assertTrue(leased[0]["payload"]["account_set"])
+        self.assertEqual(leased[0]["payload"]["account_dir"], PATH)
+
     def test_a_job_the_product_no_longer_wants_is_cancelled_instead_of_leased(self):
         """领单前兜底（11-13 作废单）：产品声明了 ``still_wanted`` 且说这件不要了（来源单据已作废）——不交给电脑，撤掉、原因 voided，
         产品收到状态；没声明的站点照旧领。"""
