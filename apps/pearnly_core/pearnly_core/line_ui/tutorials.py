@@ -243,7 +243,8 @@ def chosen_cell(data) -> str:
 
 
 def answer(catalog, cells: Dict[str, Dict[str, Any]], *, cell="", lang, words: Dict[str, str], head_icon_url="",
-           data_of: Callable[[str], str] = None, other: Optional[Dict[str, Any]] = None) -> Optional[List[dict]]:
+           data_of: Callable[[str], str] = None, other: Optional[Dict[str, Any]] = None,
+           grouped: bool = True) -> Optional[List[dict]]:
     """点「使用手册」（``cell`` 为空：分类卡）或某个分类（主题：一条文字 + 快捷按钮）的回复消息；目录里没有可看的内容、点的分类已不可看 → ``None``
     （产品回主菜单卡）。主题的快捷按钮点了直接打开 YouTube。
     快捷按钮只挂在最后一条消息上：产品在主题这一步后面不能再接别的消息（不重出答到一半的题）。
@@ -251,7 +252,10 @@ def answer(catalog, cells: Dict[str, Dict[str, Any]], *, cell="", lang, words: D
     ``cells``：格名 → ``{"title", "icon_url", "theme"}``（产品菜单那一项的标题、图标、配色）。
     ``words``：产品按收件人语言取好的字（``manual`` 卡片标题 / ``pick`` 分类卡副标题 / ``choose_topic`` 主题卡副标题）。
     ``data_of``：点分类的 postback 数据（DMS 用自己的动作码）；默认 ``a=tut&c=<格>``。
-    ``other``：自带名的分类（不对应菜单格）用的 ``{"icon_url", "theme"}``，三个产品都给「使用手册」那一格的；不给则这类分类不显示。"""
+    ``other``：自带名的分类（不对应菜单格）用的 ``{"icon_url", "theme"}``，三个产品都给「使用手册」那一格的；不给则这类分类不显示。
+    ``grouped``：产品自己声明使用手册分不分功能（ERP、Cowork 分；DMS 不分，用户 12-02「功能很少，就做汇总」）。不分时打开
+    「使用手册」直接回全部可看的视频（按目录顺序连续编号，同主题那一步的文字 + 快捷按钮）；超过 :data:`QUICK_MAX` 条放不下时
+    仍出分类卡，不丢视频。点某个分类（旧按钮）照样出该分类的视频。"""
     available = shelves(catalog, cells, own=other is not None)
     if not available:
         return None
@@ -261,6 +265,10 @@ def answer(catalog, cells: Dict[str, Dict[str, Any]], *, cell="", lang, words: D
             return cells[name]
         return {"title": label.get(lang) or label["th"], "icon_url": other["icon_url"], "theme": other["theme"]}
 
+    if not cell and not grouped:
+        everything = [topic for _name, topics, _label in available for topic in topics]
+        if len(everything) <= QUICK_MAX:
+            return [_topics_message(everything, lang, words)]
     if not cell:
         data_of = data_of or (lambda name: f"{OPEN}&c={name}")
         items = []
@@ -275,13 +283,17 @@ def answer(catalog, cells: Dict[str, Dict[str, Any]], *, cell="", lang, words: D
     if not found:
         return None
     topics, _label = found[0]
-    # 用户 12-02：选了功能后回一条文字（现成那句 + 逐行「编号 完整标题」），下面是 LINE 原生快捷按钮，点了直接开 YouTube
-    # （快捷按钮支持 URI 动作；标签最多 20 字、最多 13 个，见 :data:`QUICK_MAX`，目录校验保证一个功能最多这么多条可看的）。
+    return [_topics_message(topics, lang, words)]
+
+
+def _topics_message(topics, lang, words) -> dict:
+    """用户 12-02：一条文字（现成那句 + 逐行「编号 完整标题」），下面是 LINE 原生快捷按钮，点了直接开 YouTube
+    （快捷按钮支持 URI 动作；标签最多 20 字、最多 13 个，见 :data:`QUICK_MAX`；调用方保证不超过）。"""
     lines = [words["choose_topic"]] + [f"{number} {topic_title(topic, lang)}" for number, topic in enumerate(topics, 1)]
     buttons = [{"type": "action", "action": {"type": "uri", "label": label_of(f"{number} {topic_title(topic, lang)}"),
                                              "uri": topic["youtube"]}}
                for number, topic in enumerate(topics, 1)]
-    return [{"type": "text", "text": "\n".join(lines), "quickReply": {"items": buttons[:QUICK_MAX]}}]
+    return {"type": "text", "text": "\n".join(lines), "quickReply": {"items": buttons[:QUICK_MAX]}}
 
 
 def label_of(text, limit=LABEL_MAX) -> str:

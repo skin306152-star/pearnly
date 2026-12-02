@@ -122,6 +122,23 @@ class Answer(unittest.TestCase):
         self.assertEqual([action["label"].split(" ")[0] for action in buttons(message)], [str(n) for n in range(1, 14)])
         self.assertLessEqual(len(buttons(message)), tutorials.QUICK_MAX)
 
+    def test_a_product_that_does_not_group_lists_every_video_at_once(self):
+        """产品自己声明不分功能（`grouped=False`，DMS 12-02）：打开使用手册直接回全部可看的视频，按目录顺序连续编号；
+        点某个分类（旧按钮）照样只出该分类；全部超过 13 条时仍出分类卡，不丢视频。"""
+        cat = catalog(("purchase", [topic("p1"), topic("off", youtube=False)]), ("collection", [topic("cc"), topic("web")]))
+        message, = tutorials.answer(cat, CELLS, lang="en", words=WORDS, grouped=False)
+        self.assertEqual(message["text"], "Choose a topic to play its video\n1 p1\n2 cc\n3 web")
+        self.assertEqual([action["uri"] for action in buttons(message)],
+                         ["https://youtu.be/p1", "https://youtu.be/cc", "https://youtu.be/web"])
+        only, = tutorials.answer(cat, CELLS, cell="collection", lang="en", words=WORDS, grouped=False)
+        self.assertEqual([action["label"] for action in buttons(only)], ["1 cc", "2 web"])
+        many = catalog(("purchase", [topic(f"p{n}") for n in range(1, 8)]), ("collection", [topic(f"c{n}") for n in range(1, 8)]))
+        card, = tutorials.answer(many, CELLS, lang="en", words=WORDS, grouped=False)
+        self.assertEqual(card["altText"], "User manual")
+        self.assertEqual(len(rows(card)), 2)
+        grouped, = tutorials.answer(cat, CELLS, lang="en", words=WORDS)          # 默认分功能（ERP、Cowork）
+        self.assertEqual(grouped["altText"], "User manual")
+
     def test_more_than_thirteen_videos_in_one_feature_cannot_be_uploaded(self):
         """LINE 一条消息最多 13 个快捷按钮：一个功能下可看的超过 13 条，校验不过（上传脚本拦），不会有视频悄悄不显示；
         没地址的不算。"""

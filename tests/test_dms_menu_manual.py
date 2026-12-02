@@ -125,18 +125,26 @@ class ManualTests(Isolated):
         """主题那一步（12-02）：一条文字 + 快捷按钮，点了开 YouTube。"""
         return [item["action"] for item in message["quickReply"]["items"]]
 
-    def test_the_manual_lists_feature_categories_from_the_dms_menu(self):
-        """12-01：「使用手册」→ 功能分类卡；分类就是 DMS 菜单上的项（标题、图标同菜单卡那一行），只列有视频的。"""
+    def test_the_manual_lists_every_video_at_once_without_choosing_a_feature(self):
+        """用户 12-02「dms那边功能很少，就做汇总吧，点使用手册，就出现各视频的按钮点击后跳转，就不要功能这一步了」：
+        点「คู่มือ」直接回一条文字——按目录顺序连续编号、完整标题——下面每条一个快捷按钮，点了开 YouTube；没地址的不出。"""
+        self.assertFalse(self.manual.GROUPED)
         message = self.opened(catalog(("portal", [("setup", "https://youtu.be/w6LfhValnQ8")]),
-                                      ("customer", [("customer", YOUTUBE)]), ("booking", [("booking", "")])))
-        self.assertEqual(message["altText"], "dms.card.TXT_MANUAL_PICK")
-        rows = self.rows(message)
-        self.assertEqual([data(row["action"]["data"]) for row in rows],
-                         [{"action": "manual_video", "item": "portal"}, {"action": "manual_video", "item": "customer"}])
-        self.assertEqual([row["contents"][1]["contents"][0]["text"] for row in rows],
-                         ["dms.card.TXT_MENU_ITEM3", "dms.card.TXT_MENU_ITEM1"])
-        self.assertTrue(rows[1]["contents"][0]["contents"][0]["url"].endswith("/menu-1.png?v=1"))
+                                      ("customer", [("customer", YOUTUBE)]), ("booking", [("booking", ""), ("b2", "https://youtu.be/b2")])))
+        self.assertEqual(message["text"], "dms.card.TXT_MANUAL_PICK_SUB\n1 th setup\n2 th customer\n3 th b2")
+        self.assertEqual(self.buttons(message), [{"type": "uri", "label": "1 th setup", "uri": "https://youtu.be/w6LfhValnQ8"},
+                                                 {"type": "uri", "label": "2 th customer", "uri": YOUTUBE},
+                                                 {"type": "uri", "label": "3 th b2", "uri": "https://youtu.be/b2"}])
         self.assertEqual(self.pushes, [])
+
+    def test_more_videos_than_quick_reply_buttons_fall_back_to_the_feature_categories(self):
+        """LINE 一条消息最多 13 个快捷按钮：全部视频超过 13 条放不下时仍出分类卡（不丢视频）。"""
+        many = catalog(("customer", [(f"c{n}", f"https://youtu.be/c{n}") for n in range(1, 8)]),
+                       ("booking", [(f"b{n}", f"https://youtu.be/b{n}") for n in range(1, 8)]))
+        message = self.opened(many)
+        self.assertEqual(message["altText"], "dms.card.TXT_MANUAL_PICK")
+        self.assertEqual([data(row["action"]["data"])["item"] for row in self.rows(message)], ["customer", "booking"])
+        self.assertEqual(len(self.buttons(self.opened(many, "booking"))), 7)
 
     def test_a_category_lists_numbered_videos_with_quick_reply_buttons_that_open_youtube(self):
         """用户 12-02：选了功能回一条文字（编号 + 标题）+ 快捷按钮，同 ERP、Cowork；只有一条也照样出这一步。"""
@@ -145,35 +153,32 @@ class ManualTests(Isolated):
         self.assertEqual(self.buttons(message), [{"type": "uri", "label": "1 th customer", "uri": YOUTUBE},
                                                  {"type": "uri", "label": "2 th more", "uri": "https://youtu.be/x"}])
 
-    def test_nothing_to_watch_replies_the_main_menu_and_old_buttons_land_on_the_categories(self):
+    def test_nothing_to_watch_replies_the_main_menu_and_old_buttons_land_on_all_videos(self):
         self.assertEqual(self.opened({"version": 0, "categories": []}), self.menu())
         self.assertEqual(self.opened(None), self.menu())
-        # 10 月旧聊天里的「6.0」按钮（item=setup）不是分类：回分类卡
+        # 10 月旧聊天里的「6.0」按钮（item=setup）不是分类：回全部视频
         message = self.opened(catalog(("customer", [("customer", YOUTUBE)])), "setup")
-        self.assertEqual(message["altText"], "dms.card.TXT_MANUAL_PICK")
+        self.assertEqual(self.buttons(message), [{"type": "uri", "label": "1 th customer", "uri": YOUTUBE}])
 
-    def test_a_category_of_its_own_shows_with_the_manual_items_icon_and_opens_its_videos(self):
-        """12-02：目录里不对应菜单项、自带四语名的分类，用第 6 项「คู่มือ」的图标；点了照样出带编号的视频。"""
+    def test_a_category_of_its_own_is_listed_with_the_rest(self):
+        """12-02：目录里不对应菜单项、自带四语名的分类，汇总时照样按目录顺序列进来。"""
         own = {"code": "overview", "name": {lang: f"{lang} overview" for lang in ("th", "zh", "en", "ja")},
                "topics": [{"code": "a", "title": {lang: f"{lang} a" for lang in ("th", "zh", "en", "ja")}, "youtube": YOUTUBE}]}
         cat = catalog(("customer", [("customer", "https://youtu.be/x")]))
         cat["categories"].append(own)
-        rows = self.rows(self.opened(cat))
-        self.assertEqual(data(rows[1]["action"]["data"]), {"action": "manual_video", "item": "overview"})
-        self.assertEqual(rows[1]["contents"][1]["contents"][0]["text"], "th overview")
-        self.assertTrue(rows[1]["contents"][0]["contents"][0]["url"].endswith("/menu-6.png?v=1"))
-        videos = self.opened(cat, "overview")
-        self.assertEqual(self.buttons(videos)[0]["uri"], YOUTUBE)
+        self.assertEqual([button["uri"] for button in self.buttons(self.opened(cat))], ["https://youtu.be/x", YOUTUBE])
+        self.assertEqual(self.buttons(self.opened(cat, "overview"))[0]["uri"], YOUTUBE)
 
     def test_without_any_catalog_the_three_videos_live_since_october_still_open(self):
         """主会话 12-01：R2 目录从没读到过、读失败又没有好版本时用内置的三条，不比改接前差。"""
         tutorials = importlib.import_module("pearnly_core.line_ui.tutorials")
         with patch.object(tutorials, "load", side_effect=lambda product, builtin=None: builtin):
             self.manual.open_manual("tok", self.menu)
-            categories = self.replies[-1][1][0]
+            everything = self.replies[-1][1][0]
             self.manual.open_manual("tok", self.menu, "booking")
             videos = self.replies[-1][1][0]
-        self.assertEqual([data(row["action"]["data"])["item"] for row in self.rows(categories)], ["portal", "customer", "booking"])
+        self.assertEqual([button["uri"] for button in self.buttons(everything)],
+                         ["https://youtu.be/w6LfhValnQ8", "https://youtu.be/Exx-jFaG9KY", "https://youtu.be/YKyLuja5Ldg"])
         self.assertEqual(self.buttons(videos), [{"type": "uri", "label": "1 dms.card.TXT_MANUA",
                                                  "uri": "https://youtu.be/YKyLuja5Ldg"}])
         self.assertIn("1 dms.card.TXT_MANUAL_BOOKING", videos["text"])
@@ -228,14 +233,14 @@ class MenuFlowTests(Isolated):
         tutorials = importlib.import_module("pearnly_core.line_ui.tutorials")
         return patch.object(tutorials, "load", return_value=cat)
 
-    def test_postbacks_open_the_categories_and_a_category_without_touching_the_session(self):
+    def test_postbacks_open_all_videos_and_a_category_without_touching_the_session(self):
         sess = {"state": "booking_qa", "payload": {"qa": {"step": "place"}}}
         self.store.session = sess
         self.assertIn(self.cards.ACT_MENU_MANUAL, self.menu.MENU_ACTIONS)
         self.assertIn(self.cards.ACT_MANUAL_VIDEO, self.menu.MENU_ACTIONS)
         with self.tutorials(catalog(("booking", [("booking", "https://youtu.be/YKyLuja5Ldg")]))):
             self.menu.handle_postback({"user_id": "u"}, "U1", "tok", self.cards.ACT_MENU_MANUAL, {}, sess)
-            self.assertEqual(self.replies[-1][1][0]["altText"], "dms.card.TXT_MANUAL_PICK")
+            self.assertEqual(self.replies[-1][1][0]["quickReply"]["items"][0]["action"]["uri"], "https://youtu.be/YKyLuja5Ldg")
             self.menu.handle_postback({"user_id": "u"}, "U1", "tok2", self.cards.ACT_MANUAL_VIDEO,
                                       {"item": "booking"}, sess)
         self.assertEqual(self.replies[-1][1][0]["quickReply"]["items"][0]["action"]["uri"], "https://youtu.be/YKyLuja5Ldg")
@@ -251,7 +256,7 @@ class MenuFlowTests(Isolated):
         self.store.session = {"state": "menu", "payload": {}}
         with self.tutorials(catalog(("customer", [("customer", YOUTUBE)]))):
             self.assertTrue(self.menu.handle_choice({"user_id": "u"}, "U1", "tok", self.store.session, "6"))
-        self.assertEqual(self.replies[-1][1][0]["altText"], "dms.card.TXT_MANUAL_PICK")
+        self.assertEqual(self.replies[-1][1][0]["quickReply"]["items"][0]["action"]["uri"], YOUTUBE)
         self.assertFalse(self.menu.handle_choice({"user_id": "u"}, "U1", "tok", self.store.session, "66"))
 
 

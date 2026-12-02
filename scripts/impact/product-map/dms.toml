@@ -21,9 +21,9 @@ channel = "line"
 ends = ["mobile"]
 kind = "line-menu"
 anchor = "line:dms:menu:manual"
-where = "LINE 菜单第 6 项「คู่มือ」（富菜单最后一格与菜单卡第 6 行）：12-01 起同 ERP——功能分类卡（进入 DMS / 客户资料 / 订车）→ 带编号的视频 → 点了打开 YouTube，不在 LINE 里播；教程目录在 R2，目录没有可看的视频时回主菜单卡"
+where = "LINE 菜单第 6 项「คู่มือ」（富菜单最后一格与菜单卡第 6 行）：12-02 起不分功能（DMS 声明 `GROUPED = False`）——直接回一条文字（全部视频连续编号 + 完整标题）+ 快捷按钮，点了打开 YouTube，不在 LINE 里播；教程目录在 R2，目录没有可看的视频时回主菜单卡"
 parts = ["line", "line-tutorials"]
-tests = ["unit:tests/test_dms_menu_manual.py::test_the_manual_lists_feature_categories_from_the_dms_menu", "unit:tests/test_dms_menu_manual.py::test_a_category_lists_numbered_videos_that_open_youtube", "unit:tests/test_dms_menu_manual.py::test_nothing_to_watch_replies_the_main_menu_and_old_buttons_land_on_the_categories", "unit:tests/test_dms_menu_manual.py::test_postbacks_open_the_categories_and_a_category_without_touching_the_session", "unit:tests/test_dms_menu_manual.py::test_typing_six_in_the_menu_opens_the_manual", "unit:tests/test_line_tutorials.py"]
+tests = ["unit:tests/test_dms_menu_manual.py::test_the_manual_lists_every_video_at_once_without_choosing_a_feature", "unit:tests/test_dms_menu_manual.py::test_a_category_lists_numbered_videos_with_quick_reply_buttons_that_open_youtube", "unit:tests/test_dms_menu_manual.py::test_nothing_to_watch_replies_the_main_menu_and_old_buttons_land_on_all_videos", "unit:tests/test_dms_menu_manual.py::test_postbacks_open_all_videos_and_a_category_without_touching_the_session", "unit:tests/test_dms_menu_manual.py::test_typing_six_in_the_menu_opens_the_manual", "unit:tests/test_line_tutorials.py"]
 group = "line.menu.manual"
 device_only = "要真 LINE 官方号与 LINE App 打开 YouTube；实验栈没有 LINE 频道"
-device = "部署前先把 dms.json 传到 R2（publish-line-tutorials.py dms --upload），部署后在 testdms（DMS 测试官方号，三星 LINE）：富菜单「คู่มือ」/ 菜单卡第 6 行 / 菜单态打「6」→ 出三行分类（进入 DMS、客户资料、订车）→ 各点进去一条视频 → 点了打开 YouTube（三条：ตั้งค่าเชื่อมต่อและพนักงาน、เมนู 1 จัดทำข้อมูลลูกค้า、เมนู 2 จัดทำใบจอง）；订车逐问中途点手册，回来接着答；10 月旧聊天里的 6.1 / 6.2 按钮点了进对应分类、6.0 回分类卡"
+device = "部署后在 testdms（DMS 测试官方号，三星 LINE；dms.json 12-02 已传 R2）：富菜单「คู่มือ」/ 菜单卡第 6 行 / 菜单态打「6」→ 直接回一条文字「1 首次设置 / 2 建立客户资料 / 3 新建订车单」（按手机语言）+ 3 个快捷按钮 → 逐个点开核对是 DMS ตอนที่ 1 / 2 / 3；泰文标签没有半个字；订车逐问中途点手册，回来接着答；10 月旧聊天里的 6.1 / 6.2 按钮点了出对应那一条、6.0 回全部视频"
