@@ -76,6 +76,16 @@ def next_code(existing) -> str:
     return f"{CODE_PREFIX}{max(used, default=0) + 1:0{CODE_DIGITS}d}"
 
 
+def code_number(code) -> int:
+    """``P-000029`` → 29；认不出回 0。"""
+    match = _CODE_RE.match(str(code or ""))
+    return int(match.group(1)) if match else 0
+
+
+def code_of(number) -> str:
+    return f"{CODE_PREFIX}{int(number):0{CODE_DIGITS}d}"
+
+
 def decimal_or_none(value):
     """金额/数量解析：空值保持空（不是 0）。
 

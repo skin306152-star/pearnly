@@ -190,17 +190,28 @@ def _attach_image(image_url, product: str):
                         {"attached_to_doctype": DOCTYPE, "attached_to_name": product})
 
 
-def _allocate_code() -> str:
+CODE_COUNTER = "pearnly-product-code"  # 物料自动编码的自用计数器（`tabSeries` 一行，12-02）
+
+
+def _allocate_code(take=True) -> str:
     """发下一个商品编码（旧线上 ERP 门户里编码是只读的，新平台同样不让手输）。
 
-    发号看全租户（本地档各家公司都看得到）；建档前 `_assert_unique` 再核一次。
+    发号看全租户（本地档各家公司都看得到）；建档前 `_assert_unique` 再核一次。``take``：真发号——在自用计数器上独立短连接加一并提交
+    （`express.bulk.counter_aside`，第一次从已有的最大号接上），多人同时新建不会拿到同一个号（以前取最大值 +1，10 人同时新建偶尔撞
+    唯一约束报错，12-02 取号压测）；新建失败只留空号。``take=False`` 只读预览，不占号。
     """
+    from pearnly_erp_portal.express import bulk
+
     used = frappe.get_all(DOCTYPE, filters={"code": ["like", f"{contracts.CODE_PREFIX}%"]},
                           pluck="code", limit_page_length=0)
     candidate = contracts.next_code(used)
     # 号被别件商品的其他码占着（比如有人把内部编码填成了下一个 P- 号）就往后跳，码的命名空间不撞（`products.codes`）
     for _attempt in range(100):
-        if not codes.holders(candidate):
+        if take:
+            number = bulk.counter_aside(CODE_COUNTER, floor=contracts.code_number(candidate) - 1)
+            if number is not None:
+                candidate = contracts.code_of(number)
+        if not codes.holders(candidate) and not frappe.db.exists(DOCTYPE, {"code": candidate}):
             break
         used.append(candidate)
         candidate = contracts.next_code(used)
@@ -215,7 +226,7 @@ def next_code_preview() -> dict:
     入库那一刻才定，所以这里只是预览、不写任何东西。
     """
     guard.require("products.view")
-    return {"code": _allocate_code()}
+    return {"code": _allocate_code(take=False)}
 
 
 def standard_fields(*, unit=None, unit_price=None, vat_applicable=True, image_url=None, min_stock=None, default_cost=None,

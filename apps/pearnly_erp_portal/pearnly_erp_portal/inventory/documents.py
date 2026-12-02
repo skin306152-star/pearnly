@@ -205,6 +205,14 @@ def create_entry(*, direction, posting_date, lines, warehouse=None, supplier=Non
         "lines": [{**_line_row(line), **({"unit_cost": None} if transfer else {})} for line in lines],
     })
     serials.set_doc_serials(doc, lines)  # 按台管理的物料：这一行登记 / 选中的台（`inventory.serials`）
+    if _posting_now(submit) and _movements(lines, direction) >= RESERVE_FROM:
+        # 大单建单并过账：插入单据之前（本事务还没碰共用计数器）一次预留单号与流水号，之后整张单不再等计数器（12-02 取号等锁）
+        from pearnly_erp_portal.express import bulk
+
+        own = bulk.reserve_aside(DOCTYPE, 1)
+        if own:
+            doc.name, doc.flags.name_set = own[0], True
+        doc.flags.pearnly_numbers_reserved = _reserve(_movements(lines, direction))
     access.write_entry(doc, "insert")
     # 直接过账：与建单在同一个事务里（中途失败整笔回滚，不会剩一张草稿）。
     if _posting_now(submit):
@@ -402,12 +410,44 @@ def _movement_type(doc) -> str:
     return contracts.STOCK_OUT
 
 
+# 一张单多少笔流水起先预留号段（12-02 取号等锁，主会话第二轮）：实验栈 1000 行调整单过账约 10 秒、期间别人建单 p95 约 7 秒；
+# 二十笔以内过账在一秒内，逐条取号就够
+RESERVE_FROM = 20
+
+
+def _movements(lines, direction) -> int:
+    return len(lines) * (2 if direction == TRANSFER else 1)  # 调拨一行一出一进两笔
+
+
+def _reserve(count) -> bool:
+    """大单开始写之前在独立短连接上预留 ``count`` 个流水号，交给本次请求领用（`express.bulk.reserve_aside`）。回预留到没有。"""
+    from pearnly_erp_portal.express import bulk
+
+    if count < RESERVE_FROM:
+        return False
+    names = bulk.reserve_aside(stock.MOVEMENT, count)
+    bulk.hold(stock.MOVEMENT, names)
+    return bool(names)
+
+
 def _post(doc) -> dict:
     """把单据的每一行落成流水，并把单据置为"已提交"。**不提交事务** —— 调用方决定
     是"建单 + 过账"一笔提交，还是单独提交一张草稿。
 
-    流水幂等锚是单据名，所以重复提交不会记两次。
+    流水幂等锚是单据名，所以重复提交不会记两次。大单（:data:`RESERVE_FROM` 笔起）的流水号开始前一次预留好（建单时已预留的
+    直接用），过账期间不再拿着全站共用的编号计数器；用剩的留成空号。
     """
+    from pearnly_erp_portal.express import bulk
+
+    if not doc.flags.get("pearnly_numbers_reserved"):
+        _reserve(_movements(doc.lines, doc.direction))
+    try:
+        return _post_lines(doc)
+    finally:
+        bulk.release(stock.MOVEMENT)
+
+
+def _post_lines(doc) -> dict:
     company = warehouses.company_of(doc.warehouse)
     if doc.direction == "out":
         # 账本是 MR.ERP、这份账套设成不允许负库存：照 MR.ERP 出库网页，提交前按本公司各仓合计拦（`mrerp.stock`；其余不拦）

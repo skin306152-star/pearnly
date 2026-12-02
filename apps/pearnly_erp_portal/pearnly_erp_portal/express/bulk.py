@@ -55,6 +55,100 @@ def reserve(doctype, count) -> list:
         return [prefix + ("%0" + str(digits) + "d") % (start + offset) for offset in range(1, count + 1)]
 
 
+# 单张大单先预留号段（12-02 取号等锁，主会话第二轮：不做按前缀分计数器）：一张单一个事务不拆，但开始写之前用**独立的短连接**一次取够
+# 单号与每行的流水号并在那条连接上提交，本单事务就不再碰全站共用的计数器（几秒的过账期间别人建单不等）。不用 :func:`reserve`：
+# 它先提交调用方的事务，单据常在调用方自己的事务里建（盘点生成调整单、CC 引导确定）。本单事务若已拿着计数器（之前在同一事务里
+# 取过号），独立连接等不到它——等 :data:`ASIDE_WAIT` 秒就放弃、回 None，照旧逐条取号（只是慢，不出错）。失败只留空号。
+ASIDE_WAIT = 2
+_POOL = "pearnly_reserved_names"
+
+
+def reserve_aside(doctype, count):
+    """在独立短连接上预留 ``count`` 个编号并提交，不碰当前事务；等不到计数器回 None（调用方照旧逐条取号）。"""
+    found = AUTONAME.match(frappe.get_meta(doctype).autoname or "")
+    if not found or count <= 0:
+        return None
+    prefix, digits = found.group(1), len(found.group(3))
+    if found.group(2):
+        from frappe.utils import now_datetime
+
+        prefix += now_datetime().strftime("%Y") + "-"
+    database = _aside_connection()
+    try:
+        database.sql(f"set session innodb_lock_wait_timeout = {int(ASIDE_WAIT)}")
+        row = database.sql("select `current` from `tabSeries` where `name` = %s for update", (SERIES_KEY,))
+        start = int(row[0][0]) if row and row[0][0] is not None else None
+        if start is None:
+            return None  # 计数器还没有这一行（新站点）：照旧逐条取号建它
+        database.sql("update `tabSeries` set `current` = %s where `name` = %s", (start + count, SERIES_KEY))
+        database.commit()
+    except Exception:  # noqa: BLE001 — 等不到 / 冲突：不预留，照旧逐条取号
+        try:
+            database.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        return None
+    finally:
+        database.close()
+    return [prefix + ("%0" + str(digits) + "d") % (start + offset) for offset in range(1, count + 1)]
+
+
+def _aside_connection():
+    from frappe.database import get_db
+
+    conf = frappe.conf
+    return get_db(socket=conf.db_socket, host=conf.db_host, port=conf.db_port,
+                  user=conf.db_user or conf.db_name, password=conf.db_password, cur_db_name=conf.db_name)
+
+
+def counter_aside(key, floor=0):
+    """自用计数器 ``key``（``tabSeries`` 里自己一行，不是共用的 ''）在独立短连接上加一并提交，回加完的值；至少是 ``floor + 1``
+    （第一次用时从已有的最大号接上）。两个人同时取不会拿到同一个号，也不长时间拿锁；取了没用上只留空号。取不到回 None。"""
+    database = _aside_connection()
+    try:
+        database.sql(f"set session innodb_lock_wait_timeout = {int(ASIDE_WAIT)}")
+        for _attempt in range(RESERVE_TRIES):
+            try:
+                # 先加锁读；没有这一行才插（每次都 insert ignore 会先拿共享锁，两个会话互等排他锁成死锁，12-02 十线程实测）
+                row = database.sql("select `current` from `tabSeries` where `name` = %s for update", (key,))
+                if not row:
+                    database.sql("insert ignore into `tabSeries` (`name`, `current`) values (%s, 0)", (key,))
+                    row = database.sql("select `current` from `tabSeries` where `name` = %s for update", (key,))
+                number = max(int(row[0][0] or 0), int(floor or 0)) + 1
+                database.sql("update `tabSeries` set `current` = %s where `name` = %s", (number, key))
+                database.commit()
+                return number
+            except Exception:  # noqa: BLE001 — 撞上死锁 / 等锁超时：回滚、再来
+                database.rollback()
+        return None  # 取不到：调用方照旧（只是并发时可能撞号，撞了由唯一约束拦下）
+    finally:
+        database.close()
+
+
+def hold(doctype, names) -> None:
+    """把预留到的编号交给本次请求，:func:`take` 逐个领用（建文档时先领，领完照旧取号）。"""
+    if names:
+        pool = getattr(frappe.local, _POOL, None)
+        if pool is None:
+            pool = {}
+            setattr(frappe.local, _POOL, pool)
+        pool.setdefault(doctype, []).extend(names)
+
+
+def take(doctype):
+    """领一个本次请求预留的编号；没有回 None。"""
+    pool = getattr(frappe.local, _POOL, None) or {}
+    names = pool.get(doctype)
+    return names.pop(0) if names else None
+
+
+def release(doctype) -> None:
+    """这一单用剩的预留号不带给下一单（留成空号）。"""
+    pool = getattr(frappe.local, _POOL, None)
+    if pool:
+        pool.pop(doctype, None)
+
+
 def _take(count) -> int:
     """锁住计数器、加上 ``count``，回加之前的值（不提交）。"""
     row = frappe.db.sql("select `current` from `tabSeries` where `name` = %s for update", (SERIES_KEY,))

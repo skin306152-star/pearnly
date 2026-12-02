@@ -173,6 +173,11 @@ def apply_movement(*, product: str, warehouse: str, movement_type: str, qty, uni
         "client_uuid": client_uuid,
         "created_by": frappe.session.user,
     })
+    from pearnly_erp_portal.express import bulk
+
+    reserved = bulk.take(MOVEMENT)  # 大单开始前预留的流水号（`documents._reserve`，12-02 取号等锁）：有就用，不再碰共用计数器
+    if reserved:
+        doc.name, doc.flags.name_set = reserved, True
     doc.insert(ignore_permissions=True)
     _save_balance(product, warehouse, new_balance)
     return {"movement": doc.name, "deduped": False, "qty_on_hand": float(new_balance.qty),

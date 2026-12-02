@@ -516,7 +516,7 @@ def next_product_code(*, count) -> dict:
     _get(count)
     from pearnly_erp_portal.products import service as product_service
 
-    return {"code": product_service._allocate_code()}
+    return {"code": product_service._allocate_code(take=False)}
 
 def ensure_item(*, count, code=None, product=None) -> dict:
     """把扫到的货**登记**进这份盘点（没有就补一行，账面取当前结存）。
