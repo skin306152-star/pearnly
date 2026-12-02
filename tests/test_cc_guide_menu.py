@@ -108,7 +108,7 @@ class GuideMenuTests(unittest.TestCase):
         self.assertIn("if (sessionId) loadOfferedFor(sessionId, key);", biz)
         self.assertIn("const key = `${project}|${ledger}`;", biz)
         self.assertIn("}, [sessionId, key, project]);", biz)
-        self.assertIn("if (sessionId) return own?.offered ?? all;", biz)
+        self.assertIn("if (sessionId) return own?.offered ?? drafted ?? all;", biz)  # 对话刚建好：先用同一家公司那份，不闪回
         # 12-02 真机：新建页（没有对话号）按首页下巴里选的公司取菜单（服务端按它的账本过滤），换公司即时重取；没选公司用不带公司的那份
         self.assertIn('get<Offered>("businesses", { project })', biz)
         self.assertIn("(sessionId ? s.filings[sessionId]?.project : s.draft.project)", biz)

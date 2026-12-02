@@ -56,7 +56,8 @@ def _allowed(guide: Dict[str, Any]) -> bool:
         return False
 
 
-# 产品声明「这段对话的账本是哪一种」：``pearnly_guide_ledger = ["<点路径>"]``，函数(对话号) → ``declaration.LEDGERS`` 之一；
+# 产品声明「这段对话的账本是哪一种」：``pearnly_guide_ledger = ["<点路径>"]``，函数(对话号, project=None) → ``declaration.LEDGERS`` 之一
+# （没有对话号的新建页以 ``project=`` 交首页选的公司，12-02；只收对话号的旧写法会判不出、菜单不过滤）；
 # 公司没接账本回 :data:`NO_LEDGER`；对话还没挂公司回 :data:`NO_COMPANY`；判不出回 None（不按账本过滤）。没声明的产品不按账本过滤
 LEDGER_HOOK = "pearnly_guide_ledger"
 NO_LEDGER, NO_COMPANY = "none", "no_company"

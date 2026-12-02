@@ -73,13 +73,14 @@ export function useOffered(sessionId: string | null): Offered | null {
   const key = `${project}|${ledger}`;
   const all = useBusiness((s) => s.offered);
   const own = useBusiness((s) => (sessionId ? s.forSession[sessionId] : undefined));
-  const drafted = useBusiness((s) => (!sessionId && project ? s.forProject[project] : undefined));
+  // 新建页按公司取到的那份；第一句刚建好对话、这段对话的还没取到时也先用它（同一家公司），不闪回没选公司的那份
+  const drafted = useBusiness((s) => (project ? s.forProject[project] : undefined));
   useEffect(() => {
     void loadOffered();
     if (sessionId) loadOfferedFor(sessionId, key);
     else if (project) void loadOfferedForProject(project);
   }, [sessionId, key, project]);
-  if (sessionId) return own?.offered ?? all;
+  if (sessionId) return own?.offered ?? drafted ?? all;
   return project ? drafted ?? all : all;
 }
 
