@@ -153,6 +153,7 @@ class Answer(unittest.TestCase):
         self.assertEqual(tutorials.label_of("1 รับชำระหนี้ผ่าน LINE"), "1 รับชำระหนี้ผ่าน LI")
         text = "1 " + "ก" * 17 + "กี้"            # 第 20 字是「ี」（组合符）
         self.assertEqual(tutorials.label_of(text), "1 " + "ก" * 17)
+        self.assertEqual(tutorials.label_of("\u0e34" * 25), "\u0e34" * 20)  # 全是组合符也不给空标签
         for cut in ("2 รับชำระหนี้บนเว็บ Pearnly ERP", "3 รับชำระหนี้ด้วย CC", "1 ตั้งค่าครั้งแรก"):
             label = tutorials.label_of(cut)
             self.assertLessEqual(len(label), 20)

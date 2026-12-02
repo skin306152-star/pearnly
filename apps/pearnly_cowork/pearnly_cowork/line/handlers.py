@@ -52,7 +52,7 @@ def _menu_card(user_id, bound, reply_token, fallback):
 
 def _tutorial(user_id, bound, data, reply_token):
     """「使用手册」：分类卡 → 主题（文字 + 快捷按钮）→ 视频（共用 `tutorials`，目录在 R2，加视频不部署）。看手册不动会话：答题中点开，
-    回复后接着重出当前这道题（同菜单卡）；目录里没有可播内容 → 回主菜单卡（主会话 12-01）。"""
+    分类卡之后接着重出当前这道题（同菜单卡），主题那一步之后不接（快捷按钮只挂在最后一条消息上）；目录里没有可播内容 → 回主菜单卡（主会话 12-01）。"""
     messages = chat_menu.tutorial(data)
     if messages is None:
         _menu_card(user_id, bound, reply_token, _("Tap the menu to start"))

@@ -291,7 +291,7 @@ def label_of(text, limit=LABEL_MAX) -> str:
     cut = limit
     while cut > 0 and unicodedata.category(text[cut]).startswith("M"):
         cut -= 1
-    return text[:cut].rstrip()
+    return text[:cut].rstrip() or text[:limit]  # 退到空（全是组合符的怪标题）就照原样截：LINE 不收空标签
 
 
 __all__ = ["ACTION", "CATALOG_URL", "LANGS", "OPEN", "answer", "chosen_cell", "is_action", "load", "problems", "shelves",
