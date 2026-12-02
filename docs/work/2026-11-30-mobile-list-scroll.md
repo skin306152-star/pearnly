@@ -183,3 +183,24 @@ check-copy 新增 2、改动 0、拦截 0；组标题改名属用户批准（12-
 **候选车道**：flow / snapshot 两条车道只跑 DMS 服务端 Python 测试（dms-flow-lab-init、test-dms-native-flow / recovery / state-store、
 sample-verify-dms-booking-flow、test-line-usage-redis；dms-snapshot-lab-init、test-dms-manual-native、test-dms-snapshot-queue / reads / store-native），
 不开浏览器、不加载 pearnly_core desk 文件，本批前端改动不影响它们（12-01 晚主会话认可不为前端改动重跑）。
+
+## 12-02 手机三处问题（用户 12-01 晚 iPhone LINE、12-02 三星；分支 `pearnly/mobile-three-fixes`，基线 587b7b06b）
+
+1. **折行的长列头从冻结列头格上下漏出**（证实：本机实验栈泰语公司资料页 390 宽，改前表头 49–79、税号列头的字 45–83）：原生表头那行定高
+   `--list-row-height`（30px），手机上文本列的列头按列宽折成两三行，字伸出表头；冻结列头格只有表头那么高，横滑后上下各露一截。
+   修：手机上表头那行随字长高（`height: auto`，原生高度作最矮），右区随行；冻结列头格本来就撑满表头行（12-01 的 `align-self: stretch`）。改后表头 43px、字都在里面。
+   流程（`desk_list_frozen.py`，五个包装页共用）：「长表头」步把一列文本列的列头换成必然折行的长泰文，勾冻结表头前、后各断言一次
+   「各列头的字不出表头那行、冻结列头格从字最上沿到最下沿那一竖条取不到别的列头」；旧代码两条都不过。
+2. **iOS 收起键盘后页头被顶上去、拉不回来**（证实：iOS 27 模拟器 iPhone 17，仿 LINE 的 WKWebView 宿主 `~/pearnly-devtools/ios-keyboard-sim/hostapp`
+   与 Safari 都复现）：iOS 弹键盘时把文档往上推（scrollY 362 / 323）露出这一格，收起时没推回去，留 34px（App 内嵌）/ 40px（Safari），页头只露 15 / 9px。
+   Desk 页面在框架一屏高的 `.main-section` 里滚，人怎么划都只滚它，文档那一截回不来。共用键盘模块没参与（拦截 `scrollBy` 实测 0 次）；
+   12-01 那批只改列表样式，不是那批的回归，原来就有。三星没复现（安卓 `resizes-content` 整页变矮，不推文档）。
+   修（共用 `desk/keyboard.js` 第 4 条）：弹键盘前记下文档滚到哪；收起后 1.5 秒内（含收起动画与 iOS 自己再挪那一下）文档不比一屏高、却不在原处的，滚回原处；
+   文档本来就长的页面（网站页、LINE 独立页）不动。模拟器三种宿主（Safari、仿 LINE inset、键盘时缩矮网页）改后收键盘 scrollY 0、页头 0–49 完整。
+   无头 Chrome 里文档滚不动、模拟不出这一截，流程断言不了：单测 `tests/test-desk-keyboard.cjs` 加 3 条（一屏页回原处、长文档页不动、没动过的不碰），旧代码第一条不过。
+   键盘开着的那段时间 iOS 把整页推上去、页头在屏外，是系统行为（Safari 同），没改。
+3. **横屏进列表再转竖屏，手机的列设置失效、保存存成全不勾**（读码证实 + 流程复现）：列表第一次读设置后一直用缓存，在电脑宽度读到的是电脑那份
+   （不冻、不勾表头），转竖屏后仍套它，保存写进手机那份。修（`list.js`）：读设置时按此刻宽度的键核对，键变了重读；显示的列不同就按新的一份重画。
+   流程：手机宽度存「冻结第一列 + 表头」→ 900 宽重新进页面 → 转回 412：冻结列、表头自滚都在，「选择列」照样勾着，原样保存后、再进一次都还在；旧代码不过。
+
+**真机清单**：见交接 `~/pearnly-devtools/handoff-1202/手机三处问题-交接.md`。

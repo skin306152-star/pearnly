@@ -177,6 +177,16 @@ body.pearnly-product-desk .frappe-list .result .list-row-head .level-left.list-h
 		flex: 0 0 calc(var(--pearnly-actions-width, 0px) + 2 * var(--padding-sm));
 		width: calc(var(--pearnly-actions-width, 0px) + 2 * var(--padding-sm));
 	}
+	/* 表头那行随列头的字长高（12-01 iPhone 泰文：「เลขประจำตัวผู้เสียภาษี」这类文本列的列头按列宽折成两三行，原生表头定高
+	   `--list-row-height`、字从表头上下伸出去，横滑后从冻结的列头格上下漏出来）。原生高度留作最矮；右区（计数）原生也定高，随表头那行。 */
+	body.pearnly-product-desk .frappe-list .result .list-row-head {
+		height: auto;
+		min-height: var(--list-row-height);
+	}
+	body.pearnly-product-desk .frappe-list .result .list-row-head .level-right {
+		height: auto;
+		align-self: stretch;
+	}
 	/* 结果区行少时随行收短（`list.js` set_result_height）：原生给结果 `min-height: 200px`，两三行时下面空一截、横向滚动条又离表格远了 */
 	body.pearnly-product-desk .layout-main-section .frappe-list .result-container .result {
 		min-height: 0;

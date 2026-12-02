@@ -11,10 +11,10 @@ const vm = require('node:vm');
 const source = fs.readFileSync('apps/pearnly_core/pearnly_core/public/desk/keyboard.js', 'utf8');
 
 // 一个只够这份脚本用的假页面：元素有父子、样式、在页面里的位置；整页滚动与容器滚动都改它们在屏幕上的位置。
-function page({ layout = 800, meta = 'width=device-width, initial-scale=1', coarse = true } = {}) {
+function page({ layout = 800, meta = 'width=device-width, initial-scale=1', coarse = true, documentHeight = layout } = {}) {
   const listeners = {}, viewListeners = {}, timers = [];
   // origin：元素坐标原点比布局视口低多少（Safari / 安卓为 0；iOS App 内嵌网页是可见区顶端，等于 offsetTop）
-  const state = { scrollY: 0, scrolledBy: [], origin: 0, frames: [] };
+  const state = { scrollY: 0, scrolledBy: [], scrolledTo: [], origin: 0, frames: [] };
   const element = (props) => {
     const el = {
       tagName: 'DIV', parentElement: null, style: { position: 'static', overflowY: 'visible' }, readOnly: false, disabled: false,
@@ -51,7 +51,7 @@ function page({ layout = 800, meta = 'width=device-width, initial-scale=1', coar
   const probes = [];
   body.appendChild = (el) => { el.parentElement = body; probes.push(el); };
   const document = {
-    documentElement: root, body, activeElement: body,
+    documentElement: root, body, activeElement: body, scrollingElement: { scrollHeight: documentHeight },
     createElement: () => {
       const el = element({ style: { position: 'fixed', overflowY: 'visible' } });
       el.remove = () => { probes.splice(probes.indexOf(el), 1); el.parentElement = null; };
@@ -74,6 +74,8 @@ function page({ layout = 800, meta = 'width=device-width, initial-scale=1', coar
     visualViewport: view, getComputedStyle: (el) => el.style, matchMedia: (query) => ({ matches: query === '(pointer: coarse)' && coarse }),
     setTimeout: (fn) => { timers.push(fn); return timers.length; }, clearTimeout: () => {},
     scrollBy: (x, y) => { state.scrollY += y; state.scrolledBy.push(y); },
+    scrollTo: (x, y) => { state.scrollY = y; state.scrolledTo.push(y); },
+    get scrollY() { return state.scrollY; },
     requestAnimationFrame: (fn) => { state.frames.push(fn); },
   };
   vm.runInNewContext(source, { window, document });
@@ -285,4 +287,42 @@ test('a date field low in a dialog keeps its focus: the scroll that places it do
   assert.deepEqual([...new Set(seen)], [null], 'no scroll happened while the field still said Date');
   assert.equal(date.getAttribute('data-fieldtype'), 'Date', 'the type is back after the scroll');
   assert.ok(date.getBoundingClientRect().bottom <= 354 / 3 + 1, JSON.stringify(date.getBoundingClientRect()));
+});
+
+// 12-01 iPhone LINE：采购新建页点「物料」再收键盘，iOS 推上去的整页没推回（App 内嵌网页留 34px、Safari 留 40px），
+// Desk 的页面在一屏高的 `.main-section` 里滚，文档那一截人划不回来，页头只露一条边
+test('after the keyboard closes, a one-screen page that iOS left pushed up goes back to where it was', () => {
+  const p = page();
+  const field = input(p, { top: 700 });
+  p.focus(field);
+  p.keyboard(351);
+  p.state.scrollY = 362;  // iOS 自己把整页往上推，露出这一格
+  p.blur();
+  p.state.scrollY = 34;  // 收起时没推回去
+  p.keyboard(800);
+  assert.equal(p.state.scrollY, 0);
+  assert.ok(p.state.scrolledTo.length >= 1);
+});
+
+test('a page that scrolls the document itself (website, LINE page) is not moved after the keyboard closes', () => {
+  const p = page({ documentHeight: 2400 });
+  const field = input(p, { top: 700 });
+  p.state.scrollY = 500;
+  p.focus(field);
+  p.keyboard(351);
+  p.blur();
+  p.state.scrollY = 640;  // 人在键盘开着时自己往下滚了
+  p.keyboard(800);
+  assert.equal(p.state.scrollY, 640);
+  assert.deepEqual(p.state.scrolledTo, []);
+});
+
+test('a one-screen page already where it was before the keyboard is not touched', () => {
+  const p = page();
+  const field = input(p, { top: 300 });
+  p.focus(field);
+  p.keyboard(351);
+  p.blur();
+  p.keyboard(800);
+  assert.deepEqual(p.state.scrolledTo, []);
 });

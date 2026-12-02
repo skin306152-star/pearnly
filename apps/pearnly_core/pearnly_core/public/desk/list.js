@@ -399,9 +399,15 @@
 		columns_scope() {
 			return this.container ? "" : ((frappe.get_route?.() || [])[0] || "");
 		}
+		// 手机、电脑各记一份：宽度在两者之间切换（横屏进来再转竖屏、平板分屏）时按此刻的宽度重读那一份（12-02 三星：横屏进列表再转竖屏，
+		// 手机的冻结列与冻结表头都不生效、「选择列」全不勾，这时点「保存」把电脑那份存进了手机那份）
 		column_settings() {
-			if (!this.chosen) this.chosen = p.table_columns.load({doctype: this.doctype, scope: this.columns_scope(),
-				fields: this.all_spec.map(col => col.fieldname), subject: this.all_spec[0]?.fieldname});
+			const key = p.table_columns.key(this.columns_scope());
+			if (!this.chosen || this.chosen_key !== key) {
+				this.chosen = p.table_columns.load({doctype: this.doctype, scope: this.columns_scope(),
+					fields: this.all_spec.map(col => col.fieldname), subject: this.all_spec[0]?.fieldname});
+				this.chosen_key = key;
+			}
 			return this.chosen;
 		}
 		// 按选择定本页画哪几列（`spec` / `columns` 与原生渲染同序同下标；第一列总在）
@@ -414,6 +420,7 @@
 		}
 		save_column_settings(hidden, frozen, header = false) {
 			this.chosen = {hidden, frozen, header};
+			this.chosen_key = p.table_columns.key(this.columns_scope());
 			// 正按某列排序又把它藏了：取消这个排序（表头上看不到箭头，就没法看出 / 取消）
 			if (this.sort_by && hidden.includes(this.sort_by)) { this.sort_by = null; this.sort_order = null; }
 			p.table_columns.save({doctype: this.doctype, scope: this.columns_scope()}, this.chosen);
@@ -491,6 +498,10 @@
 					return;
 				}
 			} else if (!this.page.main.is(":visible")) return;
+			// 宽度跨过手机 / 电脑：换用那一份设置；显示的列不同就按新的一份重画（重画完会再回到这里）
+			const columns = this.spec.map(col => col.fieldname).join();
+			this.use_column_settings();
+			if (this.spec.map(col => col.fieldname).join() !== columns) return this.refresh();
 			if (this.compact_columns) this.apply_column_widths();
 			const phone = Boolean(frappe.is_mobile?.());
 			if (phone) this.phone_column_widths();

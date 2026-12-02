@@ -28,6 +28,8 @@ from desk_list_scroll import cleanup as reset_columns  # noqa: E402
 TITLE = "共用列表冻结列：高矮不一的行横滑后冻结格盖满整行、底色随行、字不出格、列头不压第一行"
 
 LONG = "คลังสำนักงานใหญ่ สาขาลาดพร้าว ชั้นสองฝั่งตะวันออก"
+# 必然折行的长列头（泰文、没有空格可断：手机上文本列最宽约 7.5 个字，这串至少折三行）
+LONG_HEAD = "เลขประจำตัวผู้เสียภาษีอากรของผู้ประกอบการจดทะเบียน"
 
 # 页面上的读法。root：列表所在的范围（整页列表是当前页面；弹窗里的列表是那个弹窗）
 LIB = IDLE + r"""
@@ -113,8 +115,32 @@ const head_state=()=>{const h=head_box(); if(!h) return null; const r=h.getBound
     // 第一行在表头下面完整露出（滚动为 0 时量才有意义；上午用户报的「表头压住第一行」）
     first_gap: (()=>{const r1=rows()[0]; return r1?Math.round((r1.getBoundingClientRect().top-r.bottom)*10)/10:null;})()};};
 const page_down=async(px)=>{const s=page_scroller(); if(s){s.scrollTop=px;} await pause(500);};
+// 折行的长列头（12-01 iPhone 泰文「เลขประจำตัวผู้เสียภาษี」折成两三行、从冻结列头格上下漏出来）：第二个起的一列文本列的列头换成长泰文
+// （没有文本列就让第一个非冻结列按文本列折行），按列宽必然折成多行，不靠字体宽度
+const long_head=async()=>{const h=head(); if(!h) return null; const cols=[...h.querySelectorAll('.level-left > .list-row-col[data-fieldname]:not(.pearnly-frozen)')];
+  const c=cols.find(e=>e.classList.contains('pearnly-wrap-col'))||cols[0]; if(!c) return null; c.classList.add('pearnly-wrap-col');
+  let e=c; while(e.children.length===1) e=e.children[0]; const leaf=[...e.querySelectorAll('*')].filter(x=>!x.children.length&&!x.matches('input')).pop()||e;
+  leaf.textContent=__LONG_HEAD__; await pause(300); return c.dataset.fieldname;};
+// 表头：各列头的字都在表头那行里（不上下伸出）；冻结列头格从字的最上沿到最下沿那一竖条里取不到别的列头
+const head_leak=()=>{const h=head(); if(!h) return {error:'no header'}; const hr=h.getBoundingClientRect(); const cells=[...h.querySelectorAll('.list-row-col[data-fieldname]')];
+  const boxes=cells.map(c=>({c,t:text_box(c)})).filter(x=>x.t); const top=Math.min(hr.top,...boxes.map(x=>x.t.top)), bottom=Math.max(hr.bottom,...boxes.map(x=>x.t.bottom));
+  const lines=Math.max(0,...boxes.map(x=>Math.round(x.t.height/(parseFloat(getComputedStyle(x.c).lineHeight)||20))));
+  const out=boxes.filter(x=>x.t.top<hr.top-0.5||x.t.bottom>hr.bottom+0.5).map(x=>({col:x.c.dataset.fieldname,text:[Math.round(x.t.top),Math.round(x.t.bottom)]}));
+  const leaks=[]; const fz=h.querySelector('.list-row-col.pearnly-frozen');
+  if(fz){const r=fz.getBoundingClientRect(); for(let y=top+1;y<bottom;y+=3) for(const x of [r.left+3,r.left+r.width/2,r.right-3]){const el=document.elementFromPoint(x,y);
+    const other=el&&el.closest('.list-row-head .list-row-col[data-fieldname]'); if(other&&other!==fz&&leaks.length<6) leaks.push({x:Math.round(x),y:Math.round(y),col:other.dataset.fieldname});}}
+  return {head:[Math.round(hr.top),Math.round(hr.bottom)], frozen_head:fz?Math.round(fz.getBoundingClientRect().height):null, lines, out, leaks};};
+// 选择列对话框：读勾着的，原样点「保存」（不改任何一项）
+const pick_same=async()=>{const m=menu_item(); if(!m) return {error:'no menu item'}; m.click();
+  for(let k=0;k<40&&!document.querySelector('.modal.show [data-fieldname="frozen"]');k++) await pause(250); await pause(500);
+  const d=document.querySelector('.modal.show'); const on=g=>[...d.querySelectorAll(`[data-fieldname="${g}"] input[type=checkbox]`)].filter(e=>e.checked).map(e=>e.dataset.unit);
+  const seen={frozen:on('frozen'), shown:on('shown')}; d.querySelector('.modal-footer .btn-primary').click();
+  for(let k=0;k<40&&document.querySelector('.modal.show');k++) await pause(250); await idle(); await wait_rows(); return seen;};
+// 此刻按哪份设置画的：冻结的列头、列表区是否自滚（冻结表头）、显示的列
+const column_state=()=>({mobile:!!frappe.is_mobile(), frozen:[...(head()?.querySelectorAll('.pearnly-frozen')||[])].map(c=>c.dataset.fieldname),
+  own:!!box()?.classList.contains('pearnly-own-scroll'), width:innerWidth});
 
-""".replace("__LONG__", json.dumps(LONG))
+""".replace("__LONG__", json.dumps(LONG)).replace("__LONG_HEAD__", json.dumps(LONG_HEAD))
 
 
 def steps(params, camera_code=None):
@@ -128,6 +154,9 @@ def steps(params, camera_code=None):
         {"name": "最左", "shot": True, "file": "1-start", "js": first + mixed + "await slide('start'); return {...check(), seeded:kinds};"},
         {"name": "中间", "shot": True, "file": "2-mid", "js": LIB + "await slide('mid'); return check();"},
         {"name": "最右", "shot": True, "file": "3-end", "js": LIB + "await slide('end'); return check();"},
+        # 折行的长列头：滑到中间（后面的列头滑到冻结列头底下），表头随字长高、冻结列头格盖满、字不从表头上下伸出
+        {"name": "长表头", "shot": True, "file": "3b-long-head", "js": LIB + "const col=await long_head(); await slide('mid');"
+         "return {...check(), long_head:col, leak:head_leak()};"},
         # 鼠标停在第二行上（行中间）：原生给整行换悬停灰，冻结格同色
         {"name": "悬停", "shot": True, "file": "4-hover",
          "pointer": "(()=>{" + LIB + "const r=hover_row()?.row; if(!r) return null; const x=r.getBoundingClientRect();"
@@ -163,9 +192,10 @@ def steps(params, camera_code=None):
             # 勾上：列表区成为唯一的滚动区（页面不滚），表头原生钉在列表区顶上；滚到底分页栏仍在屏内
             {"name": "冻结表头", "shot": True, "file": "8-header", "js": LIB + "await slide('start'); await page_down(0);"
              "const picked=await pick(names=>names.slice(0,1),1,true); const b=box(); b.scrollTop=0; await pause(300); const rest=head_state();"
+             "await long_head(); await slide('mid'); const leak=head_leak(); await slide('start');"
              "b.scrollTop=600; await pause(500); const down=head_state(); await slide('mid');"
              "const mid=head_state(); b.scrollTop=b.scrollHeight; await pause(400); const bottom=head_state(); b.scrollTop=0; await slide('start');"
-             "return {...check(), picked, rest, down, mid, bottom};"},
+             "return {...check(), picked, rest, down, mid, bottom, leak};"},
             {"name": "取消冻结表头", "js": LIB + "await page_down(0); const picked=await pick(names=>names.slice(0,1),1,false);"
              "await page_down(600); const h=head_box().getBoundingClientRect(); const down={top:Math.round(h.top), bar:Math.round(bar_bottom()), own:Math.max(0,box().scrollHeight-box().clientHeight)};"
              "await page_down(0); return {picked, down};"},
@@ -174,6 +204,18 @@ def steps(params, camera_code=None):
         {"name": "375 宽", "width": 375, "shot": True, "file": "6-375", "js": LIB + "await pause(1200); await idle();" + again + "await slide('end'); return check();"},
         {"name": "412 宽", "width": 412, "shot": True, "file": "7-412", "js": LIB + "await pause(1200); await idle();" + again + "await slide('end'); return check();"},
     ]
+    if page:
+        # 横屏（电脑宽度）进列表再转回竖屏（12-02 三星：手机的冻结列与冻结表头都不生效、「选择列」全不勾，点「保存」把手机那份存成全不勾）。
+        # 先在手机宽度存一份（冻结第一列 + 表头），再按电脑宽度重新进页面、转回手机宽度：应换回手机那份；原样保存后、再进一次都还在
+        out += [
+            {"name": "转屏前手机设置", "js": LIB + "await slide('start'); const picked=await pick(names=>names.slice(0,1),1,true); return {picked, ...column_state()};"},
+            {"name": "横屏进列表", "width": 900, "wait_ms": 1500, "js": "setTimeout(()=>location.reload(),100); return 1;"},
+            {"name": "横屏", "js": LIB + "await wait_rows(); return column_state();"},
+            {"name": "转回竖屏", "width": 412, "shot": True, "file": "9-rotated", "js": LIB + "await pause(1500); await idle(); await wait_rows();"
+             "const turned=column_state(); const dialog=await pick_same(); return {turned, dialog, saved:column_state()};"},
+            {"name": "竖屏再进", "wait_ms": 1500, "js": "setTimeout(()=>location.reload(),100); return 1;"},
+            {"name": "竖屏再进后", "js": LIB + "await wait_rows(); return column_state();"},
+        ]
     return out
 
 
@@ -237,6 +279,30 @@ def judge(params, results, camera_code=None):
                       and bottom.get("paging_bottom") is not None and bottom["paging_bottom"] <= bottom.get("inner", 0)})
         cases.append({"case": "取消冻结表头：回到随页面滚（结果区不自带纵向滚动、表头随页面滚走）", "seen": off.get("down"),
                       "ok": (off.get("down") or {}).get("own", 99) <= 1 and (off.get("down") or {}).get("top", 0) < (off.get("down") or {}).get("bar", 0) - 5})
+    if mobile and "长表头" in by:
+        v = by.get("长表头") or {}
+        leak = v.get("leak") or {}
+        cases.append({"case": "折行的长列头（泰文，勾冻结表头前）：列头折成多行、表头那行随字长高，各列头的字不从表头上下伸出，冻结列头格那一竖条里取不到别的列头",
+                      "seen": {"col": v.get("long_head"), "leak": leak, "problems": v.get("problems")},
+                      "ok": bool(v.get("long_head")) and (leak.get("lines") or 0) >= 2 and not leak.get("out") and not leak.get("leaks")
+                      and not leak.get("error") and not v.get("problems")})
+    if mobile and "冻结表头" in by:
+        leak = (by.get("冻结表头") or {}).get("leak") or {}
+        cases.append({"case": "折行的长列头（勾了冻结表头、列表区自滚）：同上，字不出表头、冻结列头格那一竖条里取不到别的列头",
+                      "seen": leak, "ok": (leak.get("lines") or 0) >= 2 and not leak.get("out") and not leak.get("leaks") and not leak.get("error")})
+    if mobile and "转回竖屏" in by:
+        before, wide = by.get("转屏前手机设置") or {}, by.get("横屏") or {}
+        turned = (by.get("转回竖屏") or {}).get("turned") or {}
+        dialog = (by.get("转回竖屏") or {}).get("dialog") or {}
+        saved = (by.get("转回竖屏") or {}).get("saved") or {}
+        again = by.get("竖屏再进后") or {}
+        want = (before.get("frozen") or [])[:1]
+        header = bool((before.get("picked") or {}).get("has_header"))
+        cases.append({"case": "横屏（电脑宽度）进列表再转回竖屏：换回手机那份设置（冻结第一列、冻结表头），「选择列」照样勾着，原样保存后、再进一次都还在",
+                      "seen": {"before": before, "wide": wide, "turned": turned, "dialog": dialog, "saved": saved, "again": again},
+                      "ok": bool(want) and before.get("own") == header and wide.get("mobile") is False
+                      and all(st.get("mobile") and st.get("frozen") == want and st.get("own") == header for st in (turned, saved, again))
+                      and want[0] in (dialog.get("frozen") or []) and (("__pearnly_header__" in (dialog.get("frozen") or [])) == header)})
     if "改冻结列" in by:
         picked = refrozen.get("picked") or {}
         cases.append({"case": "选择列改冻结：手机上名称不冻时后面的列勾不上（冻结只能从第一列起连着）、电脑名称加第二列一起冻",

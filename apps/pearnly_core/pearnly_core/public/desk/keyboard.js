@@ -158,6 +158,31 @@
 		if (timer) window.clearTimeout(timer);
 		timer = window.setTimeout(place, wait);
 	};
+	// 4. 键盘收起后整页停在半路（12-01 iPhone LINE：采购新建页点「物料」再收键盘，整页留在往上 34px 处，页头只露一条边、拉不下来）：
+	//    iOS 弹键盘时把整页（文档）往上推，让这一格露出来；收起时不一定推回原处（模拟器实测 LINE 一类 App 内嵌网页留 34px、
+	//    Safari 留 40px）。Desk 的页面本身不在文档上滚（框架 `.main-section` 一屏高 `100vh`、自己滚），人在页面上怎么划滚的都是
+	//    `.main-section`，文档那一截再也回不去。所以：弹键盘前记下文档滚到哪；收起后（动画停下再核一次）文档不比一屏（`100vh`
+	//    与没键盘时的可见区取大）高、却没回到原处的，滚回原处。文档本来就长、要在文档上滚的页面（网站页、LINE 独立页）不动。
+	let rest = 0;
+	const screenful = () => {
+		const ruler = document.createElement("div");
+		ruler.style.cssText = "position:fixed;top:0;width:1px;height:100vh;visibility:hidden;pointer-events:none";
+		document.body.appendChild(ruler);
+		const height = ruler.getBoundingClientRect().height;
+		ruler.remove();
+		return Math.max(height, tall);
+	};
+	let closed = 0;  // 键盘收起的时刻：之后 1.5 秒内可见区的变化（收起动画、iOS 自己再挪一下）都再核一次
+	const back = () => {
+		if (open || Date.now() - closed > 1500 || Math.abs((window.scrollY || 0) - rest) < 1) return;
+		const page = document.scrollingElement || root;
+		if (page.scrollHeight <= screenful() + 1) window.scrollTo(0, rest);
+	};
+	const settleBack = () => {
+		closed = Date.now();
+		back();
+		window.setTimeout(back, 400);
+	};
 	const measure = () => {
 		if (Math.abs(view.width - wide) > 1) {
 			wide = view.width;
@@ -172,6 +197,7 @@
 		if (now === open) return;
 		open = now;
 		root.classList.toggle("pearnly-keyboard-open", open);
+		if (!open) settleBack();
 		if (open) {
 			probe = document.createElement("div");
 			probe.setAttribute("aria-hidden", "true");
@@ -187,6 +213,7 @@
 	};
 
 	document.addEventListener("focusin", (event) => {
+		if (!open) rest = window.scrollY || 0;
 		field = typing(event.target) ? event.target : null;
 		if (field) hold(field);
 		if (held) window.setTimeout(() => { if (!open || !timer) release(); }, 1200);
@@ -204,7 +231,7 @@
 	// 键盘弹出是一段动画，可见区连着变好几次：停下来再摆
 	view.addEventListener("resize", () => {
 		measure();
-		if (!open) return;
+		if (!open) return back();
 		later(80);
 		if (settle) window.clearTimeout(settle);
 		settle = window.setTimeout(() => {
@@ -214,5 +241,6 @@
 	});
 	view.addEventListener("scroll", () => {
 		if (open) measure();
+		else back();
 	});
 })();
