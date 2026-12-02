@@ -234,6 +234,9 @@ g.dispatchEvent = (e: Event) => fired.push(e.type);
 g.visualViewport = { height: 786, offsetTop: 0, scale: 1, addEventListener: (t: string, f: () => void) => (handlers[t] = f), removeEventListener: (t: string) => delete handlers[t] };
 const props: Record<string, string> = {};
 const attrs = new Set<string>();
+// globals.css 的 --cc-keyboard-short-h（键盘弹出后可见区比它矮时收起快捷项，12-02）
+let reads = 0;
+g.getComputedStyle = () => ({ getPropertyValue: (k: string) => (reads++, k === "--cc-keyboard-short-h" ? "300px" : "") });
 const root: any = {
   style: { setProperty: (k: string, v: string) => (props[k] = v) },
   toggleAttribute: (k: string, on: boolean) => (on ? attrs.add(k) : attrs.delete(k)),
@@ -247,9 +250,17 @@ g.visualViewport.height = 475;
 handlers.resize!();
 assert.equal(props["--cc-vvh"], "475px");
 assert.equal(attrs.has("data-cc-keyboard"), true);
+assert.equal(attrs.has("data-cc-keyboard-short"), false, "475 high: the quick entries stay");
 g.visualViewport.offsetTop = 120;
 handlers.scroll!();
 assert.equal(props["--cc-vvtop"], "120px");
+// 第三方高键盘：可见区只剩 250，比 --cc-keyboard-short-h 矮 → data-cc-keyboard-short（快捷项收起，输入框优先）
+g.visualViewport.height = 250;
+handlers.resize!();
+assert.equal(attrs.has("data-cc-keyboard-short"), true);
+g.visualViewport.height = 475;
+handlers.resize!();
+assert.equal(attrs.has("data-cc-keyboard-short"), false);
 // 双指放大两倍：可见区域按 CSS 像素只剩一半，乘上 scale 还是整屏，不算键盘
 g.visualViewport.height = 393;
 g.visualViewport.scale = 2;
@@ -258,8 +269,11 @@ assert.equal(attrs.has("data-cc-keyboard"), false);
 // 地址栏伸缩只差几十像素：不算键盘
 g.visualViewport.height = 730;
 g.visualViewport.scale = 1;
+reads = 0;
 handlers.resize!();
 assert.equal(attrs.has("data-cc-keyboard"), false);
+assert.equal(attrs.has("data-cc-keyboard-short"), false);
+assert.equal(reads, 0, "no keyboard: the limit is not read");
 // 放大与地址栏那两下键盘都是收起的：只有真从弹出变收起才发 KEYBOARD_CLOSED（上面 475 → 放大那一下发过一次）
 assert.deepEqual(fired, ["cc:keyboard-closed"]);
 // 安卓 resizes-content：键盘弹出时整屏高也跟着变矮（第 10 轮 A14），按这个宽度下见过的最高判，照样认得出
@@ -283,6 +297,7 @@ handlers.resize!();
 stop();
 assert.deepEqual(Object.keys(handlers), []);
 assert.equal(attrs.has("data-cc-keyboard"), false);
+assert.equal(attrs.has("data-cc-keyboard-short"), false);
 // 没有 visualViewport：不写，CSS 退回 --cc-vh
 delete g.visualViewport;
 const none: Record<string, string> = {};
