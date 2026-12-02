@@ -36,7 +36,8 @@ name = recognized({ref!r})
 frappe.db.delete("Cowork Express Choice", {{"connection": conn["name"], "kind": "payment"}})
 frappe.db.commit()
 since = str(frappe.utils.now_datetime())
-print(json.dumps({{"company": company["id"], "doc": name, "since": since}}, default=str))
+print(json.dumps({{"company": company["id"], "title": company.get("title") or frappe.db.get_value("Cowork Company", company["id"], "title"),
+                  "doc": name, "since": since}}, default=str))
 """)
     tag = "guide" + uuid.uuid4().hex[:6]
     return {**out, "ref": ref, "tag": tag, "cases": []}
@@ -67,7 +68,9 @@ def steps(params, camera_code=None):
     prompt = ("const said=()=>{const all=qa('[data-slot=\"cc-business-prompt\"]'); return {count: all.length, "
               "business: all[0]?.dataset.business||'', text: all[0]?.innerText.trim()||'', reply: !!all[0]?.closest('[data-role]')};}; ")
     return [
-        {"name": "业务菜单", "js": JS + menu + prompt + "const shown=await until(()=>row(),120); "
+        # 12-02 一套菜单规则：没选公司不出业务菜单——先在新建页选这家公司（只有一家时已自动选上，再选同一家不变）
+        {"name": "业务菜单", "js": JS + menu + prompt + f"const picked0=await pickCompany({json.dumps(params['title'])}); "
+         "const shown=await until(()=>row(),120); "
          # 完整清单读量宽度的那一排（手机上收进「更多」的也在，menuLabels）；点一律经 pickBusiness：一排里有就点，收进「更多」的开「更多」点
          # （一排摆几项按真实宽度量，随字体 / 语言变，11-28 本机 Mac 手机格「收款」进了「更多」）
          "const labels=menuLabels(); "
@@ -76,7 +79,7 @@ def steps(params, camera_code=None):
          "await pick('purchase'); const picked={chosen: row()?.dataset.business||'', placeholder: ph(), prompt: said()}; "
          "await cancel(); const cancelled=said(); "
          "await pick('sales'); const switched=said(); await cancel(); "
-         "return {shown, labels, picked, cancelled, switched, cleared: row()?.dataset.business ?? null, placeholder: ph(), after: said()};"},
+         "return {company: picked0, shown, labels, picked, cancelled, switched, cleared: row()?.dataset.business ?? null, placeholder: ph(), after: said()};"},
         {"name": "出卡", "js": head + f"const sent=await say({json.dumps(_call(params))}); const shown=await until(()=>{CARD}?.dataset.phase==='ask',200); "
          "await sleep(800); return {...read(), sent, seen: shown, sheet: !!q('[data-slot=\"cc-ask-sheet\"]'), ask: !!q('[data-slot=\"cc-askq\"]')};"},
         {"name": "提交", "js": head + reply + finish +

@@ -19,6 +19,7 @@ import json
 import uuid
 
 from cc_lib import JS
+import cowork_cc_guide_form_lib as form
 
 TITLE = "Cowork 版 CC 对账引导：卡上交两侧文件确定 → 结果卡带追问 → guide_follow 答错题被拒、答对后追问消失并记成预设"
 USER = "admin@cowork.regression"
@@ -27,10 +28,12 @@ DOCTYPE = "Cowork Income Reconciliation"
 
 
 def prepare(lab, manifest, company=None):
-    """``company``：会话开在这家公司下（MR.ERP 那格，`cowork_cc_guide_recon_mrerp`）；不给是不带公司的对话。"""
+    """``company``：会话开在这家公司下（MR.ERP 那格，`cowork_cc_guide_recon_mrerp`）；不给就照表单引导那一套造一家接 Express 的公司
+    （`cowork_cc_guide_form_lib.seed`）开在它下面——12-02 一套菜单规则：没挂公司的对话开不了引导。"""
     tag = "rf" + uuid.uuid4().hex[:6]
     tax = "1" + f"{uuid.uuid4().int % 10 ** 12:012d}"   # 13 位、首位不是 0 的编造税号
-    out = lab.python(manifest["site"], f"""
+    seeded = company is None
+    out = lab.python(manifest["site"], (form.seed() if seeded else "") + f"""
 import base64, io
 import openpyxl
 from pearnly_core.assistant import sessions
@@ -55,16 +58,18 @@ ledger = (f"GL income {{tag}}.xlsx", book([("GL", [["วันที่", "ใ�
 sales_vat = (f"VAT income {{tag}}.xlsx", book([("VAT", head + [table, sale])]))
 frappe.db.set_value("User", {USER!r}, "language", "zh")
 frappe.set_user({USER!r})
-made = sessions.create(project={company!r}, period=frappe.utils.today()[:7]) if {company!r} else sessions.create(period=frappe.utils.today()[:7])
+made = sessions.create(project={"company['id']" if seeded else repr(company)}, period=frappe.utils.today()[:7])
 frappe.db.set_value("Pearnly Assistant Session", {{"session_id": made["id"]}}, "title", tag)
 frappe.db.commit()
-print(json.dumps({{"session": made["id"], "ledger": list(ledger), "sales_vat": list(sales_vat),
+print(json.dumps({{"session": made["id"], "ledger": list(ledger), "sales_vat": list(sales_vat), "seeded": {seeded!r},
                   "ocr": frappe.db.count("Pearnly OCR Work") if frappe.db.table_exists("Pearnly OCR Work") else 0}}))
 """)
     return {**out, "tag": tag, "tax": tax, "scope": f"income|{tax}|4201", "cases": []}
 
 
 def cleanup(lab, manifest, params):
+    if params.get("seeded"):
+        form.cleanup(lab, manifest, {"company": ""})  # 造的那家公司与它的对话（form_lib 同一套清理）
     lab.python(manifest["site"], f"""
 from pearnly_core.assistant import sessions
 from pearnly_cowork.recon_center import api, presets
