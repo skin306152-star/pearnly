@@ -280,6 +280,7 @@ Deleted {0}. {1} already pushed were kept,ลบ {0} รายการแล้
 Deleted {0}. {1} being pushed were not deleted,ลบ {0} รายการแล้ว {1} รายการกำลังส่ง ไม่ได้ลบ
 Deleting the OIDC client failed: {0} {1},ลบ OIDC client ไม่สำเร็จ: {0} {1}
 Deleting the account failed: {0} {1},ลบบัญชีไม่สำเร็จ: {0} {1}
+Department,แผนก
 Deployment,การติดตั้ง
 Description,คำอธิบาย
 Device Digest,รหัสย่อเครื่อง
@@ -299,6 +300,7 @@ Doc No,เลขที่เอกสาร
 Document,เอกสาร
 Document Type,ประเภทเอกสาร
 Document date,วันที่เอกสาร
+Document menu,เมนูเอกสาร
 Document no.,เลขที่เอกสาร
 Document partly saved in Express,มีเอกสารบันทึกไม่ครบใน Express
 Document type not supported yet,ยังไม่รองรับเอกสารประเภทนี้
@@ -334,6 +336,7 @@ Enter unit cost,กรอกต้นทุนต่อหน่วย
 Entering,กำลังบันทึก
 Error Message,ข้อความข้อผิดพลาด
 Event ID,Event ID
+Exempt items,สินค้ายกเว้นภาษี
 Expense,ค่าใช้จ่าย
 Expense / Item Category,หมวดค่าใช้จ่าย/สินค้า
 Expired,หมดอายุ
@@ -349,6 +352,7 @@ Express history,ประวัติใน Express
 Express is waiting for a choice,Express รอการเลือก
 Express license limit reached,สิทธิ์ใช้งาน Express เต็ม
 Express no.,เลขที่ใน Express
+Express prompt,ข้อความถามของ Express
 Express reopened,เปิด Express ใหม่แล้ว
 Express sign-in failed,เข้าสู่ระบบ Express ไม่สำเร็จ
 Express sign-in not set,ยังไม่ได้ตั้งค่าการเข้าสู่ระบบ Express
@@ -487,6 +491,8 @@ Locked; released in {0}s,ถูกล็อกอยู่ จะปลดล็
 Looked up a tax ID,ตรวจสอบเลขประจำตัวผู้เสียภาษีแล้ว
 Looking up a tax ID,กำลังตรวจสอบเลขประจำตัวผู้เสียภาษี
 Looking up the OIDC client failed: {0} {1},ค้นหา OIDC client ไม่สำเร็จ: {0} {1}
+MR.ERP import menu,เมนูนำเข้า MR.ERP
+MR.ERP settings,การตั้งค่า MR.ERP
 Made a write plan,จัดทำแผนบันทึกแล้ว
 Making a write plan,กำลังจัดทำแผนบันทึก
 Manage purchase orders and payment details.,จัดการเอกสารซื้อและรายละเอียดการชำระเงิน
@@ -681,6 +687,7 @@ Reading companies and years took too long. Please try again.,อ่านข้�
 Reason,สาเหตุ
 Receipt Meta,ข้อมูลผลตอบกลับ
 Received,จำนวนเงินที่ได้รับจริง
+Receiving account,บัญชีรับเงิน
 Recognition Raw,ผลลัพธ์ดิบจากการอ่านเอกสาร
 Recognition Records,บันทึกการอ่านเอกสาร
 Recognition Task,งานอ่านเอกสาร
@@ -748,6 +755,7 @@ Sales Commission Owner,ผู้ได้รับค่าคอมมิชช
 Sales Records,บันทึกการขาย
 Sales commission owner,ผู้รับค่าคอมมิชชันการขาย
 Sales documents and customer dealings,เอกสารขายและรายการเคลื่อนไหวกับลูกค้า
+Sales returns account,บัญชีรับคืนสินค้า
 Salesperson,พนักงานขาย
 Same ID number means the same customer,เลขบัตรเดียวกันถือเป็นลูกค้าคนเดียวกัน
 Save,บันทึก
@@ -763,6 +771,7 @@ Seller,ผู้ขาย
 Seller Tax ID,เลขประจำตัวผู้เสียภาษีของผู้ขาย
 Server unreachable,เชื่อมต่อเซิร์ฟเวอร์ไม่ได้
 Service VAT basis,เกณฑ์ภาษีบริการ
+Service or stock,บริการหรือสินค้า
 Session,เซสชัน
 Session ID,รหัสเซสชัน
 Session Payload,เพย์โหลดเซสชัน
@@ -800,6 +809,7 @@ Stock Count,ตรวจนับสต็อก
 Stock In,รับเข้า
 Stock In / Out,สินค้าคงคลัง (รับเข้า/จ่ายออก)
 Stock Out,จ่ายออก
+Stock account group,กลุ่มบัญชีสินค้าคงเหลือ
 "Stock in/out summary (kept item, see the ERP manifest)",สรุปรับ-จ่าย-คงเหลือสินค้า
 Stopped,หยุดแล้ว
 Stored encrypted; never shown,จัดเก็บแบบเข้ารหัส และไม่แสดงค่า
@@ -993,6 +1003,7 @@ VAT %,อัตราภาษี %
 VAT Amount,ภาษีมูลค่าเพิ่ม
 VAT Included,รวมภาษีมูลค่าเพิ่ม
 VAT Rate %,อัตราภาษี %
+VAT registered,จดทะเบียนภาษีมูลค่าเพิ่ม
 VAT return (P.P.30) and withholding tax (P.N.D.3 / P.N.D.53) drafts with input tax checks,ร่างแบบ ภ.พ.30 และ ภ.ง.ด.3 / ภ.ง.ด.53 พร้อมตรวจภาษีซื้อ
 Valid for {0},เหลืออายุ {0}
 Verify State,ผลการตรวจสอบ
@@ -1198,23 +1209,34 @@ guide.q.business_mismatch,เอกสาร {count} ใบเป็น{label}
 guide.q.cash_account,บัญชีรับจ่ายเงิน
 guide.q.cost_basis,ต้นทุนขาย
 guide.q.current_book,ชุดบัญชี
+guide.q.department,แผนก
 guide.q.detail,รายการ
 guide.q.direction,ประเภท
 guide.q.document_policy,บันทึกบัญชีหรือไม่
+guide.q.exempt_mode,สินค้ายกเว้นภาษี
 guide.q.goods_posting,วิธีบันทึกบัญชี
 guide.q.item,สินค้า
 guide.q.location,คลังสินค้า
+guide.q.mrerp_default,การตั้งค่า MR.ERP
+guide.q.mrerp_menu,เมนูนำเข้า MR.ERP
 guide.q.new_item,สินค้าใหม่
 guide.q.new_party,คู่ค้าใหม่
 guide.q.operator_again,บันทึกบัญชีแล้ว
+guide.q.operator_dialog,ข้อความถามของ Express
+guide.q.operator_form,เมนูเอกสาร
 guide.q.operator_month,เดือน
 guide.q.operator_other,เอกสารเดือน {month} · บทสนทนานี้ {period}
 guide.q.operator_resolve,ไม่ทราบผล
 guide.q.party,คู่ค้า
 guide.q.payment,การชำระเงิน
+guide.q.posting_kind,บริการหรือสินค้า
+guide.q.receipt,บัญชีรับเงิน
+guide.q.refund,บัญชีรับคืนสินค้า
 guide.q.service_vat,เกณฑ์ภาษีบริการ
+guide.q.stock_group,กลุ่มบัญชีสินค้าคงเหลือ
 guide.q.unit,หน่วย
 guide.q.vat,ภาษีซื้อ
+guide.q.vat_registered,จดทะเบียนภาษีมูลค่าเพิ่ม
 guide.reason.account_period_mismatch,งวดไม่ตรง
 guide.reason.already_entered,บันทึกบัญชีแล้ว
 guide.reason.blocking,เลขที่ วันที่ หรือจำนวนเงินไม่ถูกต้อง

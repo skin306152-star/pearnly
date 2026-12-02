@@ -25,7 +25,7 @@ TEXTS = {"guide.q.payment": "付款方式", "guide.q.party": "对方", "guide.q.
          "No match for “{0}”": "没有找到「{0}」", "Too many matches; type a few more letters to narrow it down": "结果过多",
          "guide.q.unit": "单位", "guide.option.cost_basis.none": "不结转", "guide.option.cost_basis.given": "填单位成本",
          "guide.option.unit.factor": "填换算", "guide.line.number": "输入数字", "guide.line.numberAbove": "输入大于 {0} 的数字",
-         "guide.line.other": "或直接输入"}
+         "guide.line.other": "或直接输入", "guide.option.new": "新建", "guide.q.item": "物料"}
 
 PAY = {"kind": "payment", "subject": "purchase|1|abc", "label": "ABC", "options": [{"code": "cash"}, {"code": "credit"}]}
 PARTY = {"kind": "party", "subject": "purchase|0105550000001", "label": "ABC", "search": "parties"}
@@ -174,6 +174,14 @@ class Render(Fixture):
         message = self.start(backend)["messages"][0]
         self.assertEqual(labels(message), ["ABC Co", "取消"])
         self.assertIn("输入名称或编码查找", message["text"])
+
+    def test_search_question_preselected_new_shows_the_new_word_not_the_code(self):
+        """12-02 真机：物料题（打字查）预选「新建」时按钮露出原码「__new__」——按选项同一规则取词条。"""
+        item = {"kind": "item", "subject": "sales|0000000000000|x", "label": "ของใหม่", "search": "products",
+                "value": "__new__", "value_label": "", "source": c.RULE}
+        message = self.start(Backend({"d1": [item]}))["messages"][0]
+        self.assertEqual(labels(message), ["新建", "取消"])
+        self.assertNotIn("__new__", message["text"])
 
     def test_postback_data_carries_index_not_value_and_fits(self):
         backend = Backend({"d1": [BOOKS]})

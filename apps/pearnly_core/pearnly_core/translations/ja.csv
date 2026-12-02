@@ -280,6 +280,7 @@ Deleted {0}. {1} already pushed were kept,{0} 件を削除しました。送信�
 Deleted {0}. {1} being pushed were not deleted,{0} 件を削除しました。送信中の {1} 件は削除していません
 Deleting the OIDC client failed: {0} {1},OIDCクライアントの削除に失敗: {0} {1}
 Deleting the account failed: {0} {1},アカウントの削除に失敗: {0} {1}
+Department,部門
 Deployment,デプロイ
 Description,説明
 Device Digest,パソコンダイジェスト
@@ -299,6 +300,7 @@ Doc No,伝票番号
 Document,書類
 Document Type,伝票種別
 Document date,伝票日付
+Document menu,伝票メニュー
 Document no.,伝票番号
 Document partly saved in Express,Express に保存が完了していない伝票があります
 Document type not supported yet,この種類の伝票はまだ対応していません
@@ -334,6 +336,7 @@ Enter unit cost,単位原価を入力
 Entering,入力中
 Error Message,エラーメッセージ
 Event ID,イベントID
+Exempt items,免税品の記帳
 Expense,経費
 Expense / Item Category,費用・商品カテゴリ
 Expired,期限切れ
@@ -349,6 +352,7 @@ Express history,Express の履歴
 Express is waiting for a choice,Express が選択を待っています
 Express license limit reached,Express のライセンス数の上限です
 Express no.,Express 番号
+Express prompt,Express の確認画面
 Express reopened,Express を再度開きました
 Express sign-in failed,Express のログインに失敗しました
 Express sign-in not set,Express のログインが未設定です
@@ -487,6 +491,8 @@ Locked; released in {0}s,ロック中です。{0} 秒後に解除されます
 Looked up a tax ID,税番号を照会しました
 Looking up a tax ID,税番号を照会しています
 Looking up the OIDC client failed: {0} {1},OIDCクライアントの照会に失敗: {0} {1}
+MR.ERP import menu,MR.ERP の取込メニュー
+MR.ERP settings,MR.ERP の設定
 Made a write plan,書き込み計画を作成しました
 Making a write plan,書き込み計画を作成しています
 Manage purchase orders and payment details.,仕入伝票と支払明細を管理します。
@@ -681,6 +687,7 @@ Reading companies and years took too long. Please try again.,会社と年度の�
 Reason,理由
 Receipt Meta,受領メタ
 Received,受領額
+Receiving account,入金勘定
 Recognition Raw,認識の生データ
 Recognition Records,認識記録
 Recognition Task,認識タスク
@@ -748,6 +755,7 @@ Sales Commission Owner,販売手数料の帰属
 Sales Records,販売記録
 Sales commission owner,販売手数料の帰属
 Sales documents and customer dealings,販売伝票と顧客取引
+Sales returns account,売上返品勘定
 Salesperson,営業
 Same ID number means the same customer,同一の身分証番号は同一顧客とみなす
 Save,保存
@@ -763,6 +771,7 @@ Seller,売り手
 Seller Tax ID,売り手税番号
 Server unreachable,サーバーに接続できません
 Service VAT basis,サービス消費税の基準
+Service or stock,サービスか在庫か
 Session,セッション
 Session ID,セッションID
 Session Payload,セッションのペイロード
@@ -800,6 +809,7 @@ Stock Count,棚卸
 Stock In,入庫
 Stock In / Out,在庫（入出庫）
 Stock Out,出庫
+Stock account group,在庫勘定グループ
 "Stock in/out summary (kept item, see the ERP manifest)",受払在庫の集計（維持項目。ERPマニフェスト参照）
 Stopped,停止しました
 Stored encrypted; never shown,暗号化して保存し、表示しません
@@ -993,6 +1003,7 @@ VAT %,税率%
 VAT Amount,税額
 VAT Included,税込
 VAT Rate %,税率%
+VAT registered,付加価値税登録事業者
 VAT return (P.P.30) and withholding tax (P.N.D.3 / P.N.D.53) drafts with input tax checks,付加価値税申告（ภ.พ.30）と源泉徴収税申告（ภ.ง.ด.3 / ภ.ง.ด.53）の下書きと仕入税チェック
 Valid for {0},残り有効時間 {0}
 Verify State,照合結果
@@ -1198,23 +1209,34 @@ guide.q.business_mismatch,{count} 件の書類は{label}
 guide.q.cash_account,入出金勘定
 guide.q.cost_basis,売上原価
 guide.q.current_book,帳簿
+guide.q.department,部門
 guide.q.detail,明細
 guide.q.direction,種類
 guide.q.document_policy,記帳
+guide.q.exempt_mode,免税品の記帳
 guide.q.goods_posting,計上方法
 guide.q.item,商品
 guide.q.location,倉庫
+guide.q.mrerp_default,MR.ERP の設定
+guide.q.mrerp_menu,MR.ERP の取込メニュー
 guide.q.new_item,新規商品
 guide.q.new_party,新規取引先
 guide.q.operator_again,記帳済み
+guide.q.operator_dialog,Express の確認画面
+guide.q.operator_form,伝票メニュー
 guide.q.operator_month,月
 guide.q.operator_other,伝票 {month} · この会話 {period}
 guide.q.operator_resolve,結果不明
 guide.q.party,取引先
 guide.q.payment,支払方法
+guide.q.posting_kind,サービスか在庫か
+guide.q.receipt,入金勘定
+guide.q.refund,売上返品勘定
 guide.q.service_vat,サービス消費税の基準
+guide.q.stock_group,在庫勘定グループ
 guide.q.unit,単位
 guide.q.vat,仮払消費税
+guide.q.vat_registered,付加価値税登録事業者
 guide.reason.account_period_mismatch,期間が一致しません
 guide.reason.already_entered,記帳済み
 guide.reason.blocking,番号・日付・金額に誤り

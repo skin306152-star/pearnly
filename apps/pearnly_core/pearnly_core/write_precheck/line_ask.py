@@ -154,14 +154,19 @@ def _snapshot(question: Mapping[str, Any], item: Mapping[str, Any], backend) -> 
     推荐项照 guide 排第一；搜索题的预选值不在选项里时补成第一个（名称取判定给的 ``value_label``）。"""
     params = question.get("title_params") or {}
     entries = _entries(question, item)
-    options = [{"code": str(option.get("code") or ""),
-                "label": str(option.get("name") or _say(backend, option.get("label_key") or "") or option.get("code") or ""),
+
+    def label_of(option: Mapping[str, Any]) -> str:
+        return str(option.get("name") or _say(backend, option.get("label_key") or "") or option.get("code") or "")
+
+    options = [{"code": str(option.get("code") or ""), "label": label_of(option),
                 **({"full": f"{option['code']} {option['name']}"} if _coded(option) else {}),
                 **({"entry": entries[option.get("code")]} if option.get("code") in entries else {})}
                for option in question.get("options") or ()]
     preselected = str(question.get("preselected") or "")
     if preselected and question.get("search") and preselected not in {option["code"] for option in options}:
-        options.insert(0, {"code": preselected, "label": str(item.get("value_label") or preselected)})
+        # 名称取判定给的 ``value_label``；没有名称的（「新建」）按选项同一规则取词条，不露原码（12-02 真机按钮「__new__」）
+        shown = guide._option(str(question.get("kind") or ""), {"code": preselected, "name": item.get("value_label") or ""}, False)
+        options.insert(0, {"code": preselected, "label": label_of(shown)})
     title = _say(backend, question.get("title_key") or "", params) or str(params.get("label") or "")
     label = str(params.get("label") or "")
     return {"key": question["key"], "kind": question.get("kind") or "", "title": title,

@@ -280,6 +280,7 @@ Deleted {0}. {1} already pushed were kept,Deleted {0}. {1} already pushed were k
 Deleted {0}. {1} being pushed were not deleted,Deleted {0}. {1} being pushed were not deleted
 Deleting the OIDC client failed: {0} {1},Deleting the OIDC client failed: {0} {1}
 Deleting the account failed: {0} {1},Deleting the account failed: {0} {1}
+Department,Department
 Deployment,Deployment
 Description,Description
 Device Digest,Device Digest
@@ -299,6 +300,7 @@ Doc No,Doc No
 Document,Document
 Document Type,Document Type
 Document date,Document date
+Document menu,Document menu
 Document no.,Document no.
 Document partly saved in Express,Document partly saved in Express
 Document type not supported yet,Document type not supported yet
@@ -334,6 +336,7 @@ Enter unit cost,Enter unit cost
 Entering,Entering
 Error Message,Error Message
 Event ID,Event ID
+Exempt items,Exempt items
 Expense,Expense
 Expense / Item Category,Expense / Item Category
 Expired,Expired
@@ -349,6 +352,7 @@ Express history,Express history
 Express is waiting for a choice,Express is waiting for a choice
 Express license limit reached,Express license limit reached
 Express no.,Express no.
+Express prompt,Express prompt
 Express reopened,Express reopened
 Express sign-in failed,Express sign-in failed
 Express sign-in not set,Express sign-in not set
@@ -486,6 +490,8 @@ Locked; released in {0}s,Locked; released in {0}s
 Looked up a tax ID,Looked up a tax ID
 Looking up a tax ID,Looking up a tax ID
 Looking up the OIDC client failed: {0} {1},Looking up the OIDC client failed: {0} {1}
+MR.ERP import menu,MR.ERP import menu
+MR.ERP settings,MR.ERP settings
 Made a write plan,Made a write plan
 Making a write plan,Making a write plan
 Manage purchase orders and payment details.,Manage purchase orders and payment details.
@@ -679,6 +685,7 @@ Reading companies and years took too long. Please try again.,Reading companies a
 Reason,Reason
 Receipt Meta,Receipt Meta
 Received,Received
+Receiving account,Receiving account
 Recognition Raw,Recognition Raw
 Recognition Records,Recognition Records
 Recognition Task,Recognition Task
@@ -746,6 +753,7 @@ Sales Commission Owner,Sales Commission Owner
 Sales Records,Sales Records
 Sales commission owner,Sales commission owner
 Sales documents and customer dealings,Sales documents and customer dealings
+Sales returns account,Sales returns account
 Salesperson,Salesperson
 Same ID number means the same customer,Same ID number means the same customer
 Save,Save
@@ -761,6 +769,7 @@ Seller,Seller
 Seller Tax ID,Seller Tax ID
 Server unreachable,Server unreachable
 Service VAT basis,Service VAT basis
+Service or stock,Service or stock
 Session,Session
 Session ID,Session ID
 Session Payload,Session Payload
@@ -798,6 +807,7 @@ Stock Count,Stock Count
 Stock In,Stock In
 Stock In / Out,Stock In / Out
 Stock Out,Stock Out
+Stock account group,Stock account group
 "Stock in/out summary (kept item, see the ERP manifest)","Stock in/out summary (kept item, see the ERP manifest)"
 Stopped,Stopped
 Stored encrypted; never shown,Stored encrypted; never shown
@@ -991,6 +1001,7 @@ VAT %,VAT %
 VAT Amount,VAT Amount
 VAT Included,VAT Included
 VAT Rate %,VAT Rate %
+VAT registered,VAT registered
 VAT return (P.P.30) and withholding tax (P.N.D.3 / P.N.D.53) drafts with input tax checks,VAT return (P.P.30) and withholding tax (P.N.D.3 / P.N.D.53) drafts with input tax checks
 Valid for {0},Valid for {0}
 Verify State,Verify State
@@ -1196,23 +1207,34 @@ guide.q.business_mismatch,{count} documents are {label}
 guide.q.cash_account,Cash account
 guide.q.cost_basis,Cost of goods sold
 guide.q.current_book,Account set
+guide.q.department,Department
 guide.q.detail,Line items
 guide.q.direction,Type
 guide.q.document_policy,Post
+guide.q.exempt_mode,Exempt items
 guide.q.goods_posting,Posting
 guide.q.item,Product
 guide.q.location,Warehouse
+guide.q.mrerp_default,MR.ERP settings
+guide.q.mrerp_menu,MR.ERP import menu
 guide.q.new_item,New product
 guide.q.new_party,New counterparty
 guide.q.operator_again,Posted
+guide.q.operator_dialog,Express prompt
+guide.q.operator_form,Document menu
 guide.q.operator_month,Month
 guide.q.operator_other,Dated {month} · this conversation {period}
 guide.q.operator_resolve,Result unknown
 guide.q.party,Counterparty
 guide.q.payment,Payment
+guide.q.posting_kind,Service or stock
+guide.q.receipt,Receiving account
+guide.q.refund,Sales returns account
 guide.q.service_vat,Service VAT basis
+guide.q.stock_group,Stock account group
 guide.q.unit,Unit
 guide.q.vat,Input VAT
+guide.q.vat_registered,VAT registered
 guide.reason.account_period_mismatch,Period mismatch
 guide.reason.already_entered,Posted
 guide.reason.blocking,"Number, date or amount is invalid"

@@ -1103,6 +1103,17 @@ Post	是否入账	บันทึกบัญชีหรือไม่	記帳	
 Type	业务类型	ประเภท	種類	guide.q.direction
 Account set	账套	ชุดบัญชี	帳簿	guide.q.account_set
 Account set	账套	ชุดบัญชี	帳簿	guide.q.current_book
+Department	部门	แผนก	部門	guide.q.department
+MR.ERP import menu	MR.ERP 导入菜单	เมนูนำเข้า MR.ERP	MR.ERP の取込メニュー	guide.q.mrerp_menu
+MR.ERP settings	MR.ERP 设置	การตั้งค่า MR.ERP	MR.ERP の設定	guide.q.mrerp_default
+Sales returns account	销货退回科目	บัญชีรับคืนสินค้า	売上返品勘定	guide.q.refund
+VAT registered	增值税登记户	จดทะเบียนภาษีมูลค่าเพิ่ม	付加価値税登録事業者	guide.q.vat_registered
+Exempt items	免税商品写法	สินค้ายกเว้นภาษี	免税品の記帳	guide.q.exempt_mode
+Stock account group	存货科目组	กลุ่มบัญชีสินค้าคงเหลือ	在庫勘定グループ	guide.q.stock_group
+Service or stock	服务或存货	บริการหรือสินค้า	サービスか在庫か	guide.q.posting_kind
+Receiving account	收款科目	บัญชีรับเงิน	入金勘定	guide.q.receipt
+Document menu	单据菜单	เมนูเอกสาร	伝票メニュー	guide.q.operator_form
+Express prompt	Express 提示框	ข้อความถามของ Express	Express の確認画面	guide.q.operator_dialog
 Cash	现金	เงินสด	現金	guide.option.payment.cash
 Credit	赊账	เงินเชื่อ	掛け	guide.option.payment.credit
 Claim	抵扣	ขอคืน	控除	guide.option.vat.claim

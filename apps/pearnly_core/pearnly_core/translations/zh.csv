@@ -280,6 +280,7 @@ Deleted {0}. {1} already pushed were kept,已删除 {0} 条，已保留 {1} 条�
 Deleted {0}. {1} being pushed were not deleted,已删除 {0} 条，{1} 条正在推送，未删除
 Deleting the OIDC client failed: {0} {1},删除 OIDC 客户端失败：{0} {1}
 Deleting the account failed: {0} {1},删除账号失败：{0} {1}
+Department,部门
 Deployment,部署
 Description,说明
 Device Digest,电脑摘要
@@ -299,6 +300,7 @@ Doc No,单据号
 Document,票面
 Document Type,单据类型
 Document date,单据日期
+Document menu,单据菜单
 Document no.,单据号
 Document partly saved in Express,Express 里有一张未存完的单
 Document type not supported yet,此类单据暂不支持
@@ -334,6 +336,7 @@ Enter unit cost,填单位成本
 Entering,录入中
 Error Message,错误信息
 Event ID,事件 ID
+Exempt items,免税商品写法
 Expense,费用
 Expense / Item Category,费用/物料类别
 Expired,已过期
@@ -349,6 +352,7 @@ Express history,Express 历史
 Express is waiting for a choice,Express 有提示框待选择
 Express license limit reached,Express 授权名额已满
 Express no.,Express 单号
+Express prompt,Express 提示框
 Express reopened,Express 已重新打开
 Express sign-in failed,Express 登录失败
 Express sign-in not set,Express 登录未设置
@@ -487,6 +491,8 @@ Locked; released in {0}s,锁定中，{0} 秒后释放
 Looked up a tax ID,查了税号
 Looking up a tax ID,正在查税号
 Looking up the OIDC client failed: {0} {1},查询 OIDC 客户端失败：{0} {1}
+MR.ERP import menu,MR.ERP 导入菜单
+MR.ERP settings,MR.ERP 设置
 Made a write plan,已拟好写入计划
 Making a write plan,正在拟写入计划
 Manage purchase orders and payment details.,管理采购单据及付款明细。
@@ -681,6 +687,7 @@ Reading companies and years took too long. Please try again.,读取公司和年�
 Reason,原因
 Receipt Meta,回执信息
 Received,实收金额
+Receiving account,收款科目
 Recognition Raw,识别原始输出
 Recognition Records,识别记录
 Recognition Task,识别任务
@@ -748,6 +755,7 @@ Sales Commission Owner,销售提成归属
 Sales Records,销售记录
 Sales commission owner,销售提成归属
 Sales documents and customer dealings,销售单据与客户往来
+Sales returns account,销货退回科目
 Salesperson,销售
 Same ID number means the same customer,证件号相同视为同一客户
 Save,保存
@@ -763,6 +771,7 @@ Seller,卖方
 Seller Tax ID,卖方税号
 Server unreachable,服务器无法连接
 Service VAT basis,服务税口径
+Service or stock,服务或存货
 Session,会话
 Session ID,会话 ID
 Session Payload,会话载荷
@@ -800,6 +809,7 @@ Stock Count,库存盘点
 Stock In,入库
 Stock In / Out,库存（入库/出库）
 Stock Out,出库
+Stock account group,存货科目组
 "Stock in/out summary (kept item, see the ERP manifest)",库存收发存汇总
 Stopped,已停止
 Stored encrypted; never shown,加密存储，不显示
@@ -993,6 +1003,7 @@ VAT %,税率%
 VAT Amount,税额
 VAT Included,含增值税
 VAT Rate %,税率%
+VAT registered,增值税登记户
 VAT return (P.P.30) and withholding tax (P.N.D.3 / P.N.D.53) drafts with input tax checks,增值税申报（ภ.พ.30）与预扣税申报（ภ.ง.ด.3 / ภ.ง.ด.53）草稿及进项核查
 Valid for {0},剩余有效期 {0}
 Verify State,核对结果
@@ -1198,23 +1209,34 @@ guide.q.business_mismatch,{count} 张票面是{label}
 guide.q.cash_account,收付款科目
 guide.q.cost_basis,出库成本
 guide.q.current_book,账套
+guide.q.department,部门
 guide.q.detail,明细
 guide.q.direction,业务类型
 guide.q.document_policy,是否入账
+guide.q.exempt_mode,免税商品写法
 guide.q.goods_posting,入账方式
 guide.q.item,物料
 guide.q.location,仓库
+guide.q.mrerp_default,MR.ERP 设置
+guide.q.mrerp_menu,MR.ERP 导入菜单
 guide.q.new_item,新物料
 guide.q.new_party,新建对方
 guide.q.operator_again,已入账
+guide.q.operator_dialog,Express 提示框
+guide.q.operator_form,单据菜单
 guide.q.operator_month,月份
 guide.q.operator_other,票面 {month} · 本对话 {period}
 guide.q.operator_resolve,结果不明
 guide.q.party,对方
 guide.q.payment,付款方式
+guide.q.posting_kind,服务或存货
+guide.q.receipt,收款科目
+guide.q.refund,销货退回科目
 guide.q.service_vat,服务税口径
+guide.q.stock_group,存货科目组
 guide.q.unit,单位
 guide.q.vat,进项税
+guide.q.vat_registered,增值税登记户
 guide.reason.account_period_mismatch,期间不符
 guide.reason.already_entered,已入账
 guide.reason.blocking,单号、日期或金额有误
