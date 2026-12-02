@@ -124,6 +124,12 @@ class Busy(unittest.TestCase):
     def test_the_wrapped_function_keeps_its_own_arguments(self):
         self.assertEqual(self.conflicts.retried(lambda a, b=0: a + b, 1, b=2, busy=True), 3)
 
+    def test_busy_is_a_lock_timeout_or_the_exhausted_try_again_later(self):
+        self.assertTrue(self.conflicts.is_busy(QueryTimeoutError("x")))
+        self.assertTrue(self.conflicts.is_busy(ValidationError(self.conflicts.BUSY)))
+        self.assertFalse(self.conflicts.is_busy(ValidationError("Warehouse not found")))
+        self.assertFalse(self.conflicts.is_busy(QueryDeadlockError("x")))
+
 
 if __name__ == "__main__":
     unittest.main()

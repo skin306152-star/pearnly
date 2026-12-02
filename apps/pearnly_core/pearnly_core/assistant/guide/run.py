@@ -45,6 +45,9 @@ PAGE = 20
 IDLE_MINUTES = 120  # 放了这么久没人动就失效（同 LINE 收款确认卡 `line_collection.CARD_MINUTES`，开工方案 11-15 定）
 # 交回页面的状态（不是记录的状态）
 CHANGED, REFUSED, STOPPED = "changed", "refused", "stopped"
+# 确定时撞上等锁超时（12-02 取号等锁，用户认可三层处理）：系统已自己重来过（入口 `conflicts.attempt(busy=True)`），仍不行就不记失败——
+# 回到确定前的状态、留着这次的同意键，卡上照旧是「确定」，再点用同一个键交（只出一张）；页面在卡上显示现成「请稍后重试」
+BUSY = "busy"
 CONTEXT_FIELDS = {"company": "company", "ledger": "ledger", "period": "period"}   # 声明的 expires 名 → 记录的列
 DOCUMENT_HOOKS = d.DOCUMENT_HOOKS     # documents 源要声明点名的产品函数
 
@@ -758,8 +761,32 @@ def _edit_form(guide: Mapping[str, Any], doc, row: str, field: str, value: Any) 
     return _shown(doc)
 
 
+def _busy_back(name: str, before: str, consent: str, exc) -> Dict[str, Any] | None:
+    """确定撞上等锁超时：回到确定前的状态（同意键留着，再点「确定」用同一个键，只出一张），回 ``outcome: busy`` 与现成一句；
+    不是这一种回 None（照旧记失败）。"""
+    from pearnly_core.transaction import conflicts
+
+    if not conflicts.is_busy(exc):
+        return None
+    frappe.clear_messages()
+    doc = _locked(name)
+    doc.status, doc.consent = before, consent
+    doc.version = int(doc.version or 0) + 1
+    _save(doc)
+    _announce(doc)
+    return {**_shown(doc), "outcome": BUSY, "reason_text": _(conflicts.BUSY)}
+
+
+def _agreement(doc, version) -> str:
+    """这次确定的同意键：上次撞上等锁超时留下的就接着用（再交只出一张），否则按卡的版本。"""
+    if doc.status in OPEN and str(doc.consent or "").startswith(f"guide:{doc.name}:"):
+        return str(doc.consent)
+    return f"guide:{doc.name}:{int(version)}"
+
+
 def _confirm_documents(guide: Mapping[str, Any], doc, consent: str, seen) -> Dict[str, Any]:
     """按单据的确定（引擎的核对已过）：先落下「已确定」，再放行、按模式分叉（:func:`documents.confirm`）。"""
+    before = doc.status
     doc.status, doc.consent = CONFIRMED, consent
     _acted(doc)
     doc.version = int(doc.version or 0) + 1
@@ -779,6 +806,9 @@ def _confirm_documents(guide: Mapping[str, Any], doc, consent: str, seen) -> Dic
         doc.status = DONE
     except Exception as exc:  # noqa: BLE001 — 放行 / 产品函数拒了、出错：记失败与原因码，交回页面（结果卡说明）
         frappe.db.rollback()
+        back = _busy_back(name, before, consent, exc)
+        if back is not None:
+            return back
         doc = _locked(name)
         # 结果卡带原因（`reasons.failure`：产品 frappe.throw 的正式文案 → 原因码表 → 通用一句）；错误编号只进 Error Log。
         # 那句已经写进结果卡：清掉消息队列，接口回包不再带一条服务端弹窗
@@ -797,7 +827,7 @@ def _confirm_documents(guide: Mapping[str, Any], doc, consent: str, seen) -> Dic
 def confirm(name: str, version: int, seen: str | None = None) -> Dict[str, Any]:
     """``seen``：按单据的业务，页面带回复核卡上的指纹（``review.seen``）；与此刻不一致（票在别处改过）不办。表单业务不用。"""
     doc, guide, now = _checked(name)
-    consent = f"guide:{doc.name}:{int(version)}"
+    consent = _agreement(doc, version)
     if doc.status in (CONFIRMED, DONE, FAILED):
         # 同一确定再来一次（双击、重发、另一台设备）：回上次的结果，不办第二次
         return {**_shown(doc), "outcome": "" if doc.consent == consent else REFUSED}
@@ -815,6 +845,7 @@ def confirm(name: str, version: int, seen: str | None = None) -> Dict[str, Any]:
     decided = _decided(guide, doc, answers)
     if steps.state(guide, answers, decided) != steps.READY or (guide.get("review") and doc.status != REVIEWING):
         return {**_shown(doc), "outcome": REFUSED}
+    before = doc.status
     doc.status, doc.consent = CONFIRMED, consent
     _acted(doc)
     doc.version = int(doc.version or 0) + 1
@@ -840,6 +871,9 @@ def confirm(name: str, version: int, seen: str | None = None) -> Dict[str, Any]:
         doc.status = DONE
     except Exception as exc:  # noqa: BLE001 — 业务函数拒了 / 出错：记失败与原因码，交回页面（结果卡说明）
         frappe.db.rollback()
+        back = _busy_back(name, before, consent, exc)
+        if back is not None:
+            return back
         doc = _locked(name)
         # 结果卡带原因（`reasons.failure`：产品 frappe.throw 的正式文案 → 原因码表 → 通用一句）；错误编号只进 Error Log。
         # 那句已经写进结果卡：清掉消息队列，接口回包不再带一条服务端弹窗

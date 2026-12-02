@@ -148,6 +148,16 @@ def attempt(function, *args, busy=False, **kwargs):
         frappe.throw(frappe._(BUSY))
 
 
+def is_busy(error) -> bool:
+    """是不是「等锁超时」这一种：1205（``QueryTimeoutError``），或 ``busy`` 重来用尽后 :func:`attempt` 回的「请稍后重试」。给停在原处、
+    用原按钮再交的入口认（CC 引导卡不记失败，12-02 取号等锁）。"""
+    if _timed_out(error):
+        return True
+    validation = getattr(frappe, "ValidationError", None)
+    return (isinstance(validation, type) and isinstance(error, validation)
+            and str(error).strip() in {BUSY, frappe._(BUSY)})
+
+
 def is_conflict(error) -> bool:
     """这个异常是不是「换一笔新事务重来就可能过」的数据库冲突：1020 / 1213（``QueryDeadlockError``），或关隔离后 Frappe 保存前比对的
     ``TimestampMismatchError``（:func:`_stale_save`，不含业务自己抛的「请刷新」）。给保存点里接异常、后台「这次不记、下一轮再来」的地方

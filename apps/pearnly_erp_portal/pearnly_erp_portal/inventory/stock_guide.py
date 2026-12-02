@@ -920,6 +920,10 @@ def confirm(ctx, values, draft, consent) -> dict:
                 **({"purpose": values["purpose"]} if values.get("purpose") else {}),
                 reason=values.get("note") or None, lines=_lines(ctx, values), submit=1, dedupe_key=key, attachments=files)
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
+            from pearnly_core.transaction import conflicts
+
+            if conflicts.is_busy(error):
+                raise  # 等锁超时不是哪一步填错：交回引导停在确认步、用原按钮再交（`guide.run._busy_back`，12-02）
             frappe.db.rollback()
             frappe.clear_messages()
             return {"returned": {_step_of(ctx, error): {"reason": REFUSED, "text": str(error)[:300]}}}

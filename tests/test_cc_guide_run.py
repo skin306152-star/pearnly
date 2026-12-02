@@ -340,6 +340,38 @@ class ConfirmTests(Base):
             self.assertEqual((failed["status"], failed["reason"], failed["reason_text"]), ("failed", code, text))
             self.assertNotIn("Error Log", json.dumps(failed, ensure_ascii=False))
 
+    def test_a_lock_wait_timeout_keeps_the_review_and_the_same_consent_for_the_next_click(self):
+        """12-02 取号等锁：确定撞上等锁超时（入口已自己重来过）不记失败——回到复核、留着同意键，卡上回现成「请稍后重试」；
+        再点「确定」用同一个键交（只出一张），成了照常完成。"""
+        frappe.QueryTimeoutError = type("QueryTimeoutError", (Exception,), {})
+        self.addCleanup(delattr, frappe, "QueryTimeoutError")
+        consents, calls = [], [0]
+
+        def busy_once(ctx, values, draft, consent):
+            consents.append(consent)
+            calls[0] += 1
+            if calls[0] == 1:
+                raise frappe.QueryTimeoutError("Lock wait timeout exceeded")
+            return {"status": "entered", "docnum": "RE0002"}
+        ATTRS["app.release"] = busy_once
+        name, found = self.to_review()
+        back = run.confirm(name, found["version"])
+        self.assertEqual((back["outcome"], back["status"], back["reason_text"]), ("busy", "reviewing", "Please try again later"))
+        self.assertNotEqual(self.docs[name].status, "failed")
+        done = run.confirm(name, back["version"])
+        self.assertEqual(done["status"], "done")
+        self.assertEqual(consents, [f"guide:{name}:{found['version']}"] * 2)
+
+    def test_try_again_later_from_an_exhausted_entry_is_the_same_case(self):
+        frappe.ValidationError = type("ValidationError", (Exception,), {})
+        self.addCleanup(delattr, frappe, "ValidationError")
+
+        def exhausted(ctx, values, draft, consent):
+            raise frappe.ValidationError("Please try again later")
+        ATTRS["app.release"] = exhausted
+        name, found = self.to_review()
+        self.assertEqual(run.confirm(name, found["version"])["outcome"], "busy")
+
 
 class EndTests(Base):
     def test_a_changed_account_set_expires_the_run_and_nothing_more_is_taken(self):

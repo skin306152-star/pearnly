@@ -370,6 +370,8 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null }> = ({ 
         // 没收下（拒收）：这张卡还停在这一步，不留「刚点过」——之后后台换步时用户可能已经在翻历史
         if (next.outcome === "refused" || next.outcome === "stopped") acted.current = false;
         setView(next);
+        // 确定撞上等锁超时（服务端已自己重来过）：卡回到确定前、照旧可点「确定」，卡上显示服务端给的现成「请稍后重试」（12-02）
+        if (next.outcome === "busy") { acted.current = false; setFailure(next.reason_text ?? ""); }
       }, (err) => { acted.current = false; reportCaught(err, "guide-act"); setFailure(shownError(err)); })
       .finally(() => setBusy(false));
   }, []);
