@@ -71,3 +71,4 @@ ERP 采购 / 销售单（`ERP Sales Document`、`Purchase Document`）：`ledger
 
 真机记录 | erp.line.postback.erp_save | 2026-12-02 | 075d7573b | 三星 SM-A146P · LINE · ERP-TEST · testerp 副本（测试机1） | 通过 | 散客 + 新物料「全部新建并出库」→ 存货科目组题有题目「存货科目组」、物料题快捷按钮「新建」（不露 __new__）→ 保存 → 排出 CC 任务并被领取；69EXP\NLTTEST 停在「失败 · Express 库存不足」（负库存规则，主会话判通过），69EXP\TEST 成功 HS0000020，账套读回一致
 真机记录 | erp.line.postback.erp_cancel | 2026-12-02 | 075d7573b | 三星 SM-A146P · LINE · ERP-TEST · testerp 副本（测试机1） | 通过 | 出卡后「取消」→ 已取消；再点同卡「保存」只回已取消、未提交
+真机记录 | cowork.line.postback.precheck | 2026-12-02 | 075d7573b | 三星 SM-A146P · LINE · Cowork-test · testcowork 副本（测试机1） | 通过 | 69EXP\NLTTEST 销项发票：出卡前一题一条消息，第二行题目名「账套」、按钮正常，答完出复核卡；69EXP\TEST 无题直接出卡；均取消未推送
