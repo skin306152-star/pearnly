@@ -90,6 +90,20 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.express.choice-search"
+title = "ERP Express 弹窗选项多的题（物料 150 项）：服务端分页搜索、「新建」总在最前、按编码 / 名称搜到第 130 项（12-02 真机：887 项里新建排最后，手机只显示前 99 项）"
+module = "scripts/flows/erp_express_choice_search.py"
+start = "/desk/pearnly-purchase/{doc}"
+user = "purchase"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/api.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/transactions.js",
+  "scripts/flows/erp_express_choice_search.py",
+]
+
+[[flow]]
 id = "erp.work.board"
 title = "ERP 任务管理：打开即显示默认看板的列表、整块看板走 POST、只看不改（10-29 GET 里建默认看板再手动 commit）"
 module = "scripts/flows/work_board.py"

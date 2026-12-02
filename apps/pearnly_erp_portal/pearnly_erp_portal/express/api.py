@@ -5,6 +5,7 @@
 （主档、科目表、部门、存货科目组），选过记在这家公司名下（`choices`），之后同类自动套用。
 """
 import json
+import secrets
 
 import frappe
 from frappe import _
@@ -22,6 +23,14 @@ CAPABILITIES = {push.SALES: ("sales.read", "sales.write"), push.PURCHASE: ("purc
                 push.STOCK: ("stock.read", "stock.write"), push.POS_DAY: ("cashier.read", "cashier.write"),
                 push.COUNT: ("count.read", "count.write")}
 FIXED = {"payment": choice_rules.PAYMENT_VALUES, "vat": choice_rules.VAT_VALUES}
+# 网页弹窗里选项多的项（整张存货 / 对方档 / 科目表，可上千条）不整张下发、不在浏览器里筛（AGENTS「列表、选择与搜索」）：
+# 整张留在服务端缓存（按本人 + 一次性令牌），弹窗用 Frappe 原生 Autocomplete 的 get_query 打字时到 :func:`choice_options` 按页取。
+# 「新建」这类动作项不是主档里的一行：永远排在最前、不参与筛选（12-02 真机：887 项里「新建」排最后，手机下拉只显示前 99 项）
+CHOICE_SMALL = 20        # 不多于这么多条照旧整张给（同写账前置判定 `precheck.SMALL`）
+CHOICE_PAGE = 20         # 搜索一页几条
+CHOICE_PAGE_MAX = 50
+CHOICE_TTL = 2 * 60 * 60  # 弹窗开着的这段时间够用；过期了重开弹窗重取
+CHOICE_ACTIONS = (choice_rules.NEW,)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -165,6 +174,53 @@ def _options(item, data):
     return rows
 
 
+def _choice_key(token) -> str:
+    return f"pearnly:express-choice:{frappe.session.user}:{token}"
+
+
+def paged(needed) -> list:
+    """给网页弹窗的要人定的项：选项多于 :data:`CHOICE_SMALL` 条的项只带动作项（「新建」）与预选的那一条，整张存进缓存、
+    回一个 ``choice_token``，页面打字时到 :func:`choice_options` 按页取。少的照旧整张给。"""
+    out = []
+    for item in needed or ():
+        rows = list(item.get("options") or ())
+        if len(rows) <= CHOICE_SMALL:
+            out.append(item)
+            continue
+        token = secrets.token_hex(12)
+        frappe.cache.set_value(_choice_key(token), rows, expires_in_sec=CHOICE_TTL)
+        current = str(item.get("current") or "")
+        keep = [row for row in rows if row.get("code") in CHOICE_ACTIONS] \
+            + [row for row in rows if current and row.get("code") == current and row.get("code") not in CHOICE_ACTIONS]
+        out.append({**item, "options": keep, "choice_token": token})
+    return out
+
+
+def _choice_label(row) -> str:
+    code = str(row.get("code") or "")
+    if code == choice_rules.NEW:
+        return _("New")
+    return " · ".join(part for part in (code, str(row.get("name") or ""), str(row.get("branch") or "")) if part)
+
+
+@frappe.whitelist()
+def choice_options(token, txt="", start=0, page_length=CHOICE_PAGE):
+    """弹窗里一项的可选值（Frappe Autocomplete 的 ``get_query``，回 ``[{value, label}]``）：动作项在最前、不参与筛选；其余按编码、
+    名称、分店包含 ``txt``（不分大小写）分页。范围就是弹窗打开时服务端算好的那一份（:func:`paged`，只本人的令牌认得）；答的值
+    照旧由 :func:`answer` / :func:`preflight` 按这一项能选的值核。令牌过期回空（重开弹窗重取）。"""
+    try:
+        start, page_length = max(0, int(start or 0)), max(1, min(int(page_length or CHOICE_PAGE), CHOICE_PAGE_MAX))
+    except (TypeError, ValueError):
+        frappe.throw(_("Invalid request"))
+    rows = frappe.cache.get_value(_choice_key(str(token or "")[:64])) or []
+    needle = " ".join(str(txt or "").split()).casefold()[:100]
+    actions = [row for row in rows if row.get("code") in CHOICE_ACTIONS]
+    data = [row for row in rows if row.get("code") not in CHOICE_ACTIONS and (not needle or any(
+        needle in str(row.get(key) or "").casefold() for key in ("code", "name", "branch")))]
+    return [{"value": str(row.get("code") or ""), "label": _choice_label(row)}
+            for row in actions + data[start:start + page_length]]
+
+
 def _party_blocked(doctype, row, job):
     """电脑拦下、要在 ERP 里选一次才能再写的（转人工）：对方档（疑似重复 / 同税号分店认不准）、新建库存品的存货科目组、
     赊购单服务品的进项税口径。
@@ -223,7 +279,7 @@ def _view(doctype, row):
     data = facts.load(row.ledger_book) if row.ledger_book else None
     job = jobs.find_by_name(row.ledger_job) if row.ledger_job else None
     blocked = _party_blocked(doctype, row, job)
-    needed = [{**item, "options": _options(item, data)} for item in (blocked or _needed(row))] \
+    needed = paged([{**item, "options": _options(item, data)} for item in (blocked or _needed(row))]) \
         if row.ledger_state == contracts.HELD else []
     if row.get("ledger_void_state"):
         # 已写进 Express、又在 ERP 作废的：看作废那一件（转人工的能重试，电脑重核原单再作废）
@@ -300,7 +356,7 @@ def document_express(doctype, name):
 
 
 @frappe.whitelist(methods=["POST"])
-def preflight(doctype, payload, answers=None, name=None):
+def preflight(doctype, payload, answers=None, name=None, paged_options=0):
     """提交前（用户 10-23：「点提交后，缺字段应该马上弹窗要求选择」）：表单此刻的内容（不存）按写账规则准备一遍，回要人定的
     项 ``{"needed": [...]}``，页面当场弹窗问；``answers`` 给了先照选的记住（同 :func:`answer` 的核对）再判一遍，直到没有要问的。
     要问的一次收齐（写账前置判定 `express.precheck.collect_form`：账套、选择项、存货科目组、库存单科目），``current`` 是预选。
@@ -327,7 +383,8 @@ def preflight(doctype, payload, answers=None, name=None):
         write_precheck.save(company, found, answers)
         frappe.db.commit()
     items = operator.legacy_needed(write_precheck.collect_form(doctype, payload, company))
-    return {"needed": items}
+    # 网页弹窗（``paged_options``）：选项多的项按页取（:func:`paged`）；服务端自己调的（LINE 卡片、库存引导）照旧整张
+    return {"needed": paged(items) if str(paged_options) in ("1", "true", "True") else items}
 
 
 @frappe.whitelist(methods=["POST"])

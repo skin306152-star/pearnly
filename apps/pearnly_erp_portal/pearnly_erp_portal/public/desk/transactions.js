@@ -164,15 +164,23 @@
 			label: EXPRESS_OPTIONS[option.code] ? __(EXPRESS_OPTIONS[option.code])
 				: item.kind === "account_set" ? option.name  // 账套的编码是内部键，只显示名称与位置
 				: [option.code, option.name, option.branch].filter(Boolean).join(" · ")}));
-		// 选项多（科目表、整张对方档表）用官方可输入搜索的下拉，少的用普通下拉
-		return {fieldtype: options.length > 20 ? "Autocomplete" : "Select", fieldname: `pick_${index}`, reqd: 1,
+		// 选项多（科目表、整张对方档表、存货）用官方可输入搜索的下拉，少的用普通下拉。多到服务端不整张下发的（`choice_token`，
+		// `express.api.paged`）：打字时到服务端按页取（官方 Autocomplete 的 get_query），「新建」这类动作项总在最前（12-02 真机）
+		const paged = Boolean(item.choice_token);
+		return {fieldtype: paged || options.length > 20 ? "Autocomplete" : "Select", fieldname: `pick_${index}`, reqd: 1,
+			...(paged ? {get_query: () => ({query: "pearnly_erp_portal.express.api.choice_options", params: {token: item.choice_token}})} : {}),
 			// MR.ERP 的导入菜单 / 主档默认值：同类几项一起问时，标题用这一项自己的名字（ซื้อ (สินค้า)、บัญชีเจ้าหนี้…），
 			// 同类总称挪进说明（用户 11-16 定，沿用现成词条；Express 各项不变）
 			...(item.kind.startsWith("mrerp_") && item.label
 				? {label: item.label, description: __(kind?.[direction] || kind || item.kind)}
 				: {label: __(kind?.[direction] || kind || item.kind), description: item.label || ""}),
 			default: item.current || "",
-			options: options.length > 20 ? options : [{value: "", label: ""}, ...options]};
+			options: paged || options.length > 20 ? options : [{value: "", label: ""}, ...options]};
+	});
+	// 服务端按页取的项：返回的就是筛好的（动作项在最前、不参与筛选），浏览器不再按输入的字筛一遍（官方的筛法会把「新建」筛掉）
+	const paged_inputs = (dialog, needed) => needed.forEach((item, index) => {
+		const field = item.choice_token && dialog?.fields_dict?.[`pick_${index}`];
+		if (field?.awesomplete) field.awesomplete.filter = () => true;
 	});
 	const answers_of = (needed, values) => needed.map((item, index) =>
 		({kind: item.kind, subject: item.subject, value: values[`pick_${index}`]}));
@@ -187,7 +195,7 @@
 		const shown = error => Boolean(error?._server_messages || error?.responseJSON?._server_messages);
 		let info;
 		try {
-			info = await p.call(api, {doctype, payload: JSON.stringify(payload), name: name || undefined}, "POST");
+			info = await p.call(api, {doctype, payload: JSON.stringify(payload), name: name || undefined, paged_options: 1}, "POST");
 		} catch (error) { globalThis.pearnlyCaught?.(error, "transactions");
 			if (shown(error)) return false;
 			info = null;
@@ -201,10 +209,12 @@
 					d.hide();
 					resolve(answers_of(needed, values));
 				});
+				paged_inputs(dialog, needed);
 				dialog.onhide = () => { if (!picked) resolve(null); };
 			});
 			if (!answers) return false;
-			info = await p.call(api, {doctype, payload: JSON.stringify(payload), answers: JSON.stringify(answers), name: name || undefined}, "POST")
+			info = await p.call(api, {doctype, payload: JSON.stringify(payload), answers: JSON.stringify(answers), name: name || undefined,
+				paged_options: 1}, "POST")
 				.catch((caughtError) => { globalThis.pearnlyCaught?.(caughtError, "transactions"); return (() => null)(caughtError); });
 		}
 		return true;
@@ -296,7 +306,7 @@
 		];
 		const action = info.can_answer ? __("Save") : info.can_check ? __("mrerp.unknown.check")
 			: info.can_retry ? __("Retry") : __("Close");
-		p.dialog(mrerp_ledger ? "MR.ERP" : __("Express"), fields, action, async (values, dialog) => {
+		const express_dialog = p.dialog(mrerp_ledger ? "MR.ERP" : __("Express"), fields, action, async (values, dialog) => {
 			if (info.can_answer) {
 				await p.call(api + "answer", {doctype, name, answers: JSON.stringify(answers_of(info.needed, values))}, "POST");
 				p.success(__("Saved"), "click");
@@ -312,6 +322,7 @@
 			dialog.hide();
 			if (info.can_answer || info.can_check || info.can_retry) await reload?.();
 		});
+		paged_inputs(express_dialog, info.needed);
 	};
 	p.trade = {
 		// 单据打印：框架原生打印视图（预览、打印、存 PDF 都在那一页），版面是 `printing` 的标准 Print Format（岳父样板 1:1）
