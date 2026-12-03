@@ -60,6 +60,7 @@ import {
 import type { CardPhase } from "./card-phase";
 import { useSessionId } from "./operator-card";
 import { type ChoiceOption, optionLabel } from "./operator-words";
+import { PlainText, shownText } from "@/components/plain-text";
 
 /** 按下后多久内的选中算「点了一下」（数字键、鼠标、触屏），单选题就翻到下一题。 */
 const PICK_MS = 1000;
@@ -242,7 +243,7 @@ export const AskCard: FC<{
       {frame(
         <Questionnaire noValidate onSubmit={(e) => { e.preventDefault(); primary(); }} data-phase="ask" shortcuts={multi ? undefined : "numbers"}>
           <QuestionnaireItem key={at} name={`q${at}`} multiple={multi}>
-            <QuestionnaireTitle data-slot="cc-askq-question">{q.question}</QuestionnaireTitle>
+            <QuestionnaireTitle data-slot="cc-askq-question"><PlainText value={q.question} /></QuestionnaireTitle>
             {shown.length > 1 && (
               <div className="cc-ui-questionnaire-pager" data-slot="cc-askq-pager">
                 <Button type="button" variant="ghost" size="icon-xs" aria-label={ask.prev} disabled={place === 0} onClick={() => setPos(place - 1)}>
@@ -254,17 +255,17 @@ export const AskCard: FC<{
                 </Button>
               </div>
             )}
-            {q.subtitle && <QuestionnaireDescription>{q.subtitle}</QuestionnaireDescription>}
-            <QuestionnaireChoices aria-label={q.question}>
+            {shownText(q.subtitle) && <QuestionnaireDescription><PlainText value={q.subtitle} /></QuestionnaireDescription>}
+            <QuestionnaireChoices aria-label={shownText(q.question)}>
               {q.options.map((o) => (
                 <QuestionnaireChoice key={o.label} value={o.value ?? o.label} checked={state.labels.includes(o.label)} data-slot="cc-askq-option"
                   disabled={busy} onChange={() => set(toggle(q, state, o.label))} onPointerDown={touch}
                   onClick={() => { if (!o.entry) pickAndGo(o.label); }}>
                   <span className="flex flex-wrap items-center gap-(--cc-space-8)">
-                    <span className="cc-askq-label">{shownLabel(o.label)}</span>
+                    <span className="cc-askq-label">{shownLabel(shownText(o.label))}</span>
                     {isRecommended(o) && <Badge variant="secondary">{guide.recommended}</Badge>}
                   </span>
-                  {o.description && <QuestionnaireChoiceDescription className="cc-askq-desc">{o.description}</QuestionnaireChoiceDescription>}
+                  {shownText(o.description) && <QuestionnaireChoiceDescription className="cc-askq-desc"><PlainText value={o.description} /></QuestionnaireChoiceDescription>}
                 </QuestionnaireChoice>
               ))}
               {!q.noOther && (
@@ -276,7 +277,7 @@ export const AskCard: FC<{
             </QuestionnaireChoices>
             {q.options.filter((o) => o.entry && state.labels.includes(o.label)).map((o) => (
               <div key={o.label} className="cc-guide-body" data-slot="cc-askq-entry">
-                <Input inputMode="decimal" aria-label={shownLabel(o.label)} value={state.entries?.[o.label] ?? ""} disabled={busy}
+                <Input inputMode="decimal" aria-label={shownLabel(shownText(o.label))} value={state.entries?.[o.label] ?? ""} disabled={busy}
                   aria-invalid={(!!state.entries?.[o.label] && !entryOk(o.entry!, state.entries?.[o.label])) || undefined}
                   onChange={(e) => set({ ...state, entries: { ...state.entries, [o.label]: e.target.value } })} />
               </div>

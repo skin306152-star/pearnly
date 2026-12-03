@@ -45,14 +45,23 @@ def problem(tool_input: Mapping[str, Any]) -> Optional[str]:
     if not isinstance(questions, list) or not QUESTIONS_MIN <= len(questions) <= QUESTIONS_MAX:
         return f"ask_user needs {QUESTIONS_MIN}-{QUESTIONS_MAX} questions."
     for index, question in enumerate(questions, start=1):
-        if not isinstance(question, Mapping) or not _text(question.get("question")):
-            return f"Question {index} needs question text."
+        # 卡上的字（题目、标题、选项名、选项说明）只收文字：对象 / 数字原样交给页面会被当文字渲染、整页崩（12-04 拼车 O2 同类），
+        # 不合就把原因交回模型重给（同别的形状不合）
+        if not isinstance(question, Mapping) or not isinstance(question.get("question"), str) \
+                or not _text(question.get("question")):
+            return f"Question {index} needs question text (a string)."
+        if not isinstance(question.get("header"), str):
+            return f"Question {index} needs a header string of at most {HEADER_MAX} characters."
         header = _text(question.get("header"), 100)
         if not header or len(header) > HEADER_MAX:
             return f"Question {index} needs a header of at most {HEADER_MAX} characters."
         options = question.get("options")
         if not isinstance(options, list) or not OPTIONS_MIN <= len(options) <= OPTIONS_MAX:
             return f"Question {index} needs {OPTIONS_MIN}-{OPTIONS_MAX} options (the card adds Other itself)."
+        if any(not isinstance(option, Mapping) or not isinstance(option.get("label"), str)
+               or option.get("description") not in (None, "") and not isinstance(option.get("description"), str)
+               for option in options):
+            return f"Question {index}: each option needs a label string and, if given, a description string."
         labels = [_text(option.get("label"), 100) if isinstance(option, Mapping) else "" for option in options]
         if not all(labels) or len(set(labels)) != len(labels):
             return f"Question {index} needs distinct option labels."

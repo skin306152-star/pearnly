@@ -19,6 +19,7 @@ import { AskUserBody } from "./ask-card";
 import { ASK_TOOL } from "./ask-shared";
 import { GUIDE_TOOL } from "./guide-shared";
 import { askText } from "./steps";
+import { PlainText, shownText } from "@/components/plain-text";
 
 export function ApprovalSheet() {
   const phone = useIsMobile();
@@ -43,13 +44,13 @@ export function ApprovalSheet() {
   return (
     <section key={approval.id} data-slot="cc-ask-sheet" aria-label={question} className="cc-ask-sheet">
       <div className="flex items-start gap-(--cc-space-12)">
-        <p className="cc-ask-sheet-q">{question}</p>
+        <p className="cc-ask-sheet-q">{shownText(question)}</p>
         <button type="button" className="cc-card-btn" data-icon="" aria-label={t("deny")} onClick={() => respond(false)}>
           <XIcon />
         </button>
       </div>
       {/* 事实行（这一步会动到哪家公司、哪本账套；服务端给了才出），同电脑上的允许卡 */}
-      {approval.note ? <p className="cc-ask-note">{approval.note}</p> : null}
+      {shownText(approval.note) ? <p className="cc-ask-note"><PlainText value={approval.note} /></p> : null}
       <ChangeList preview={approval.preview} />
       <div className="cc-ask-foot">
         <ApprovalFailure message={approval.failure} />

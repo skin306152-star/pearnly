@@ -400,6 +400,13 @@ def _note(tool: dict, values: dict) -> str:
     return str(text or "").strip()
 
 
+def _shown(value) -> str:
+    """允许卡上的一格：文字照用；空是空；别的（数字、对象、列表）转成 JSON 文字。"""
+    if value is None:
+        return ""
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
+
+
 def approval_view(name: str, tool_input) -> dict:
     """等「允许」时卡片上显示的：这一步要做什么（`ask_when` 里给了参数的那句，否则 `ask`，没写就用步骤名）、一行事实（`note`，
     会动到哪家公司、哪本账套；没有就不给）和要改哪几项（`preview`：[{field, before, after}]，由工具的 `preview` 按当前设置现算；
@@ -416,8 +423,9 @@ def approval_view(name: str, tool_input) -> dict:
             frappe.clear_messages()
             frappe.log_error(title="Assistant approval preview failed")
     if rows is None:
-        rows = [{"field": key, "before": "", "after": value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)}
-                for key, value in values.items()]
+        rows = [{"field": key, "before": "", "after": value} for key, value in values.items()]
+    # 卡上「改哪几项」的字只给文字（产品的 preview 与模型给的参数都可能是数字 / 对象；页面当文字渲染，对象会整页崩，12-04 拼车 O2 同类）
+    rows = [{key: _shown(row.get(key)) for key in ("field", "before", "after")} for row in rows or () if isinstance(row, dict)]
     # 问句跟着这次改的内容走：`ask_when` 是 {参数: 问句}，给了哪个参数就问哪句（按声明顺序取第一个），
     # 都没给才用 `ask`。例：定时任务只改提醒时刻，不该问「启用还是停用」（2026-10-13）。
     ask = next((text for key, text in (tool.get("ask_when") or {}).items() if _given(values, key)), None)

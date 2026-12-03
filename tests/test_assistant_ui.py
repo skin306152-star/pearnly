@@ -12035,5 +12035,37 @@ class HooksUnconditionalTests(unittest.TestCase):
         self.assertEqual(found, [])
 
 
+class PlainTextTests(unittest.TestCase):
+    """12-04 拼车 O2：卡片文字位交来对象时 React 整页崩（#31）。来自服务端 / 模型工具输入的文字位一律经 `components/plain-text`：
+    文字照用、数字真假转文字、对象列表空都不画；提问卡、允许卡、引导卡事实行都用它（服务端也已校验 / 转文字，这里是最后一道）。"""
+
+    def test_only_text_is_rendered(self):
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { shownText } from "@/lib/plain-text";
+assert.equal(shownText("一句"), "一句");
+assert.equal(shownText(3), "3");
+assert.equal(shownText(false), "false");
+for (const bad of [{ doc_id: "D1", reason: "x" }, ["a"], null, undefined]) assert.equal(shownText(bad), "");
+console.log("HARNESS OK");
+""")
+
+    def test_card_text_slots_go_through_it(self):
+        uses = {"components/tool-uis/ask-card.tsx": ["<PlainText value={q.question} />", "<PlainText value={o.description} />",
+                                                     "shownLabel(shownText(o.label))"],
+                "components/tool-uis/approval-bar.tsx": ["<PlainText value={change.after} />", "<PlainText value={approval?.note} />"],
+                "components/tool-uis/approval-sheet.tsx": ["{shownText(question)}", "<PlainText value={approval.note} />"],
+                "components/tool-uis/steps.tsx": ["{shownText(question)}"],
+                "components/tool-uis/guide-operator.tsx": [".map(shownText).filter(Boolean)", "<PlainText value={fact} />"],
+                "components/tool-uis/guide-run-card.tsx": ["(q.facts ?? []).map(shownText).filter(Boolean)"],
+                "components/tool-uis/guide-inputs.tsx": ["(sub.facts ?? []).map(shownText).filter(Boolean)"]}
+        for path, needles in uses.items():
+            source = (SRC / path).read_text(encoding="utf-8")
+            for needle in needles:
+                with self.subTest(path=path, needle=needle):
+                    self.assertIn(needle, source)
+
+
 if __name__ == "__main__":
     unittest.main()

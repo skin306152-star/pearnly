@@ -17,6 +17,7 @@ type Login = { set: boolean; user: string } | null;
 let askLogin: () => Promise<Login> = loginHere;
 export const setGuideLogin = (next: () => Promise<Login>) => { askLogin = next; };
 import { writeLine } from "./operator-start";
+import { PlainText, shownText } from "@/components/plain-text";
 
 type Act = (call: () => Promise<GuideView>) => void;
 
@@ -30,7 +31,7 @@ export function operatorTitle(view: GuideView): string | null {
 export const GuideOperatorHead: FC<{ view: GuideView; busy: boolean; act: Act }> = ({ view, busy, act }) => {
   const block = view.operator;
   // 事实行只认文字（约定：服务端已翻好的一句）；旧服务端交来对象时跳过，不把整页渲染崩（12-04 拼车 O2）
-  const facts = Object.values(view.card?.facts ?? {}).flat().filter((fact): fact is string => typeof fact === "string" && !!fact);
+  const facts = Object.values(view.card?.facts ?? {}).flat().map(shownText).filter(Boolean);
   const [login, setLogin] = useState<Login>(null);
   const operator = !!block;
   useEffect(() => {
@@ -66,7 +67,7 @@ export const GuideOperatorHead: FC<{ view: GuideView; busy: boolean; act: Act }>
         <div className="cc-op-line" data-slot="cc-op-computer"><span className="min-w-0 flex-1 wrap-break-word">{block.computer}</span></div>
       )}
       {facts.map((fact) => (
-        <div key={fact} className="cc-op-line" data-slot="cc-guide-fact"><span className="min-w-0 flex-1 wrap-break-word">{fact}</span></div>
+        <div key={fact} className="cc-op-line" data-slot="cc-guide-fact"><span className="min-w-0 flex-1 wrap-break-word"><PlainText value={fact} /></span></div>
       ))}
     </div>
   );

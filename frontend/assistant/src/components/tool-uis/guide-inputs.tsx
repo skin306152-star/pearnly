@@ -19,6 +19,7 @@ import { reportCaught, withReport } from "@/lib/caught";
 import { shownError } from "@/lib/frappe";
 import { type GuideSub, guideFiles } from "@/lib/guide-run";
 import { ACCEPT, refusalOf } from "@/lib/managed-agents/attachments";
+import { PlainText, shownText } from "@/components/plain-text";
 import {
   type AmountOption, type AmountRow, type ValueKind, amountsProblem, fillRest, formatMinor, lockedRows, setAmount, signedSumMinor, splitRemainder, sumMinor,
   shownAmount, toMinor, toggleRow, typedAmount, valueOk,
@@ -400,7 +401,7 @@ export const SubQuestionsField: FC<{
       return (
         <div key={sub.key} className="flex min-w-0 flex-col gap-(--cc-space-4)" data-slot="cc-guide-subquestion" data-key={sub.key}>
           <div className="cc-askq-label">{sub.title}</div>
-          {(sub.facts ?? []).map((fact) => <p key={fact} className="cc-askq-desc">{fact}</p>)}
+          {(sub.facts ?? []).map(shownText).filter(Boolean).map((fact) => <p key={fact} className="cc-askq-desc"><PlainText value={fact} /></p>)}
           {sub.input === "choice" || sub.input === "multi" ? (
             <PlainChoices options={sub.options ?? []} multi={sub.input === "multi"} label={sub.title} disabled={disabled}
               picked={Array.isArray(current) ? current : typeof current === "string" && current ? [current] : []}

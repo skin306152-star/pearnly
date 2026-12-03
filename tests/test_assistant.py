@@ -622,6 +622,15 @@ class RelayTests(unittest.TestCase):
                              {"ask": "Save?", "preview": [{"field": "Day", "before": "1", "after": "5"}]})
             self.assertEqual(tools.approval_view("plain", {"task": "T1"}),
                              {"ask": "Did", "preview": [{"field": "task", "before": "", "after": "T1"}]})
+        # 12-04 拼车 O2 同类：卡上「改哪几项」的字只给文字——产品 preview 给了数字 / 对象、模型参数是对象，都转成文字（页面当文字渲染，对象会整页崩）
+        with mock.patch.object(tools, "declared", return_value=declared), \
+                mock.patch.object(tools.frappe, "get_attr", return_value=lambda data: [
+                    {"field": "Qty", "before": 1, "after": {"x": 2}}, {"field": "Gone", "before": None, "after": None}, "junk"],
+                    create=True):
+            self.assertEqual(tools.approval_view("always", {"run_day": 5})["preview"],
+                             [{"field": "Qty", "before": "1", "after": '{"x": 2}'}, {"field": "Gone", "before": "", "after": ""}])
+            self.assertEqual(tools.approval_view("plain", {"rows": [{"a": 1}], "n": 3})["preview"],
+                             [{"field": "rows", "before": "", "after": '[{"a": 1}]'}, {"field": "n", "before": "", "after": "3"}])
         # 问句跟着这次改的内容走（2026-10-13：只改提醒时卡片却问「启用还是停用」）：给了 ask_when 里的参数才用那句
         declared = [{"name": "switch", "label": "Switched", "approval": True, "ask": "Change it?",
                      "ask_when": {"enabled": "Turn it on or off?"}, "preview": "x.preview"}]
@@ -6887,7 +6896,13 @@ class AskUserTests(unittest.TestCase):
                {"questions": [{**self.QUESTIONS["questions"][0], "options": [{"label": "Only"}]}]},
                {"questions": [{**self.QUESTIONS["questions"][0], "options": [{"label": "A"}, {"label": "A"}]}]},
                {"questions": [{**self.QUESTIONS["questions"][1], "search": {"kind": "warehouses"}}]},
-               {"questions": [{**self.QUESTIONS["questions"][0], "question": ""}]}]
+               {"questions": [{**self.QUESTIONS["questions"][0], "question": ""}]},
+               # 12-04 拼车 O2 同类：卡上的字只收文字（对象 / 数字交给页面会被当文字渲染、整页崩），拒收让模型重给
+               {"questions": [{**self.QUESTIONS["questions"][0], "question": {"text": "Which?"}}]},
+               {"questions": [{**self.QUESTIONS["questions"][0], "header": 12}]},
+               {"questions": [{**self.QUESTIONS["questions"][0], "options": [{"label": {"a": 1}}, {"label": "B"}]}]},
+               {"questions": [{**self.QUESTIONS["questions"][0], "options": [{"label": "A", "description": ["x"]},
+                                                                            {"label": "B"}]}]}]
         for tool_input in bad:
             with self.subTest(tool_input=tool_input):
                 self.assertIsInstance(ask.problem(tool_input), str)

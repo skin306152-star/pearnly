@@ -76,3 +76,12 @@
   `held_reasons` / `waiting` 的 `text`（`_reasons`）、识别行 `reason_text`（`_with_reason`）、代录卡头 `computer`、拒收原因 `refused.text`。
 - 不在本次范围：`ask_user` / 允许卡等由模型工具输入构成的卡（文字来自模型，形状由工具声明约束）。
 - 文案：`check-copy --report` 新增 0、改动 0、拦截 0（拼的句子全是共用原因表现有词条）。
+
+## 提问卡 / 允许卡（模型工具输入构成的卡，主会话 12-04 追加）
+
+- 服务端 `ask.problem`：题目、标题、选项名、选项说明必须是文字，不是就拒收、把原因交回模型重给（同别的形状不合）。
+- 服务端 `tools.approval_view`：「改哪几项」每一格（产品 `preview` 与按参数列的兜底）都转成文字（数字 / 对象 / 列表转 JSON 文字，空为空串）。
+- 前端共用「只渲染文字」：`lib/plain-text.ts`（`shownText`）+ `components/plain-text.tsx`（`PlainText`）；提问卡题目 / 副标题 / 选项名 / 选项说明、
+  允许卡问句 / 说明 / 改动三格、引导卡三处事实行都经它（对象 / 列表 / 空不画，数字真假转文字）。
+- 测试：`tests/test_assistant.py`（提问卡非文字拒收、允许卡改动转文字）、`tests/test_assistant_ui.py` `PlainTextTests`（取值规则、各文字位经它）；
+  前端源码测试 279 项、类型检查、前端写法闸门（kit / tokens / i18n）照过；文案新增 0。

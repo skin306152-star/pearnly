@@ -25,6 +25,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { ApprovalBar } from "./approval-bar";
 import { TypingDots } from "@/components/typing-dots";
 import { Marquee } from "@/components/ui/marquee";
+import { shownText } from "@/components/plain-text";
 
 type Args = Record<string, unknown> | undefined;
 type Step = { verb: string; target?: string; input?: string; showOutput: boolean; own?: boolean };
@@ -234,7 +235,7 @@ const AskStep: FC<StepProps & { card: CardState }> = ({ toolName, args, approval
   return (
     <div className="aui-step cc-ask" data-phase={card.phase}>
       {phone && <div className="cc-ask-label">{t("question")}</div>}
-      <p className="cc-ask-q">{question}</p>
+      <p className="cc-ask-q">{shownText(question)}</p>
       <ApprovalBar approval={approval as ToolApproval | undefined} card={card} respondToApproval={respondToApproval} />
     </div>
   );

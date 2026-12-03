@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { CardState } from "@/lib/approval-card";
 import { guide, steps, t } from "@/i18n";
+import { PlainText, shownText } from "@/components/plain-text";
 
 type Change = { field: string; before: string; after: string };
 type Approval = {
@@ -54,14 +55,14 @@ export function ChangeList({ preview, className }: { preview?: readonly Change[]
     <ul className={cn("cc-ask-changes", className)}>
       {shown.map((change, i) => (
         <li key={i} className="break-words">
-          <span className="me-(--cc-space-8) text-ink-3">{change.field}</span>
-          {change.before ? (
+          <span className="me-(--cc-space-8) text-ink-3"><PlainText value={change.field} /></span>
+          {shownText(change.before) ? (
             <>
-              <span className="line-through decoration-ink-4">{change.before}</span>
+              <span className="line-through decoration-ink-4"><PlainText value={change.before} /></span>
               <ArrowRightIcon aria-hidden className="mx-(--cc-space-6) inline size-(--cc-icon-xs) align-middle text-ink-3" />
             </>
           ) : null}
-          <span className="font-medium">{change.after}</span>
+          <span className="font-medium"><PlainText value={change.after} /></span>
         </li>
       ))}
       {more > 0 && <li className="text-ink-3">{t("moreItems").replace("{0}", String(more))}</li>}
@@ -127,7 +128,7 @@ export function ApprovalBar({
 
   return (
     <div className={cn("flex flex-col", className)}>
-      {approval?.note ? <p className="cc-ask-note">{approval.note}</p> : null}
+      {shownText(approval?.note) ? <p className="cc-ask-note"><PlainText value={approval?.note} /></p> : null}
       <ChangeList preview={approval?.preview} />
       {buttons && (
         <div className="cc-ask-foot">

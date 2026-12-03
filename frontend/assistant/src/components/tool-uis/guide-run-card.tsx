@@ -37,6 +37,7 @@ import { CardFoot, CardFrame, CardLine, QuestionFrame } from "./card-frame";
 import { GuideCardBody, guideCardOf } from "./guide-card";
 import { GuideOperatorHead, operatorTitle } from "./guide-operator";
 import { GuideReady, GuideResultCard, GuideReview, GuideUploadsLine, runAttrs } from "./guide-review";
+import { PlainText, shownText } from "@/components/plain-text";
 
 type Values = Record<string, unknown>;
 
@@ -223,7 +224,7 @@ const Asking: FC<{ view: GuideView; sessionId: string | null; busy: boolean; fai
               </Button>
             </div>
           )}
-          {(q.facts ?? []).map((fact) => <QuestionnaireDescription key={fact} data-slot="cc-guide-fact">{fact}</QuestionnaireDescription>)}
+          {(q.facts ?? []).map(shownText).filter(Boolean).map((fact) => <QuestionnaireDescription key={fact} data-slot="cc-guide-fact"><PlainText value={fact} /></QuestionnaireDescription>)}
 
           {(returned || refused) && (
             <Alert variant="destructive" data-slot="cc-guide-returned">
