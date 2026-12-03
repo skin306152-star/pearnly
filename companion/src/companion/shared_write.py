@@ -669,33 +669,75 @@ def row_count(account_dir, table: str) -> Optional[int]:
     return int.from_bytes(head[4:8], "little") if len(head) == 8 else None
 
 
+UNBALANCED_LOOKBACK = 2000   # 上次核对之后最多回看这么多行（隔太久没写的账套，第一次只看最近的）
+UNBALANCED_REMEMBER = 500    # 已报过的凭证号记这么多个（同一张只报一次）
+
+
 def express_unbalanced(account_dir, since: int, ours, *, recheck: float = RECHECK_SECONDS, sleep=None) -> List[str]:
-    """GLJNLIT 第 ``since`` 行之后、不是我们追加的（``ours``：行号）未删行按凭证号分组，借（TRNTYP 0）贷（1）合计不等的凭证；
-    第一次有不平的，等 ``recheck`` 秒再读一次，仍不平才算。只按行号读这几行（不扫表、不进持锁窗口）；读不了表回空（不影响这笔）。"""
-    def scan() -> Dict[str, List[Decimal]]:
-        table = dbf.Table(str(Path(account_dir) / f"{JOURNAL}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
-        table.open(dbf.READ_ONLY)
-        try:
-            sums: Dict[str, List[Decimal]] = {}
-            for index in range(since, len(table)):
-                if index + 1 in ours:
-                    continue
-                row = table[index]
-                if dbf.is_deleted(row):
-                    continue
-                side = str(row["TRNTYP"] or "").strip()
-                amount = Decimal(str(row["AMOUNT"] or 0)).quantize(Decimal("0.01"))
-                pair = sums.setdefault(str(row["VOUCHER"] or "").strip(), [Decimal(0), Decimal(0)])
-                pair[0 if side == "0" else 1] += amount
-            return {voucher: pair for voucher, pair in sums.items() if pair[0] != pair[1]}
-        finally:
-            table.close()
+    """写入时段内别人（Express）新存的、借（TRNTYP 0）贷（1）合计不等的凭证 → ["凭证号: Dr x Cr y", …]。
+
+    - 看的范围：从「上次核对读到的行」（``PEARNLY.DOCNO`` 用途 unbalanced，最多回看 :data:`UNBALANCED_LOOKBACK` 行）与 ``since``
+      （本次 commit 动手前的行数）较早的那个起，到现在的尾部；不是我们追加的（``ours``：行号）未删行。上次核对时 Express 还没存完、
+      窗口外才落最后一行的凭证，这次照样看得到（主会话 12-04）。
+    - 看起来不平的凭证按 VOUCHER 索引取它的全部行重算（跨过起点的凭证不误报）；第一次有不平的等 ``recheck`` 秒再看一次。
+    - 同一张凭证只报一次：报过的记进 ``PEARNLY.DOCNO``，之后不再报。
+    只读尾部、不扫整表、不进持锁窗口；读不了表回空（不影响这笔）。"""
+    from . import cdx_lookup, docno
+
+    path = Path(account_dir) / f"{JOURNAL}.DBF"
+
+    def sums_of(table, rows) -> Dict[str, List[Decimal]]:
+        out: Dict[str, List[Decimal]] = {}
+        for row in rows:
+            if dbf.is_deleted(row):
+                continue
+            side = str(row["TRNTYP"] or "").strip()
+            amount = Decimal(str(row["AMOUNT"] or 0)).quantize(Decimal("0.01"))
+            pair = out.setdefault(str(row["VOUCHER"] or "").strip(), [Decimal(0), Decimal(0)])
+            pair[0 if side == "0" else 1] += amount
+        return out
+
+    def scan(table, start: int, reported: set) -> Dict[str, List[Decimal]]:
+        rows = [table[index] for index in range(start, len(table)) if index + 1 not in ours]
+        bad = {v: pair for v, pair in sums_of(table, rows).items() if pair[0] != pair[1] and v not in reported}
+        for voucher in list(bad):
+            found = cdx_lookup.find(account_dir, JOURNAL, "VOUCHER", voucher)
+            if found is not None:   # 按索引取这张凭证的全部未删行重算（起点之前的行也算进来）
+                whole = sums_of(table, [r for r in cdx_lookup.records(table, found) if recno(r) not in ours])
+                pair = whole.get(voucher)
+                if pair is None or pair[0] == pair[1]:
+                    bad.pop(voucher)
+                else:
+                    bad[voucher] = pair
+        return bad
 
     try:
-        bad = scan()
+        table = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+        table.open(dbf.READ_ONLY)
+        try:
+            state = docno.mark(account_dir, JOURNAL, "unbalanced", table, "VOUCHER") or {}
+            reported = set(state.get("reported") or [])
+            start = since
+            if isinstance(state.get("rows"), int):
+                start = min(since, max(state["rows"], since - UNBALANCED_LOOKBACK))
+            bad = scan(table, start, reported)
+        finally:
+            table.close()
         if bad and recheck:
             (sleep or time.sleep)(recheck)
-            bad = scan()
+            table = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+            table.open(dbf.READ_ONLY)
+            try:
+                bad = scan(table, start, reported)
+            finally:
+                table.close()
+        table = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+        table.open(dbf.READ_ONLY)
+        try:
+            remembered = (sorted(reported) + sorted(bad))[-UNBALANCED_REMEMBER:]
+            docno.keep(account_dir, JOURNAL, "unbalanced", table, "VOUCHER", len(table), reported=remembered)
+        finally:
+            table.close()
     except Exception:   # 核对本身出错：不影响这笔，记日志
         log.exception("[shared-write] could not check vouchers saved meanwhile")
         return []
