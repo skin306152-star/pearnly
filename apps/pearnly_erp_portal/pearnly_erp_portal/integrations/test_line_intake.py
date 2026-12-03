@@ -1101,6 +1101,18 @@ class LineItems(Base):
         self.assertEqual(first["type"], "text")
         self.assertIn("express.reason.offline", first["text"])
 
+    def test_a_computer_that_is_off_is_said_before_the_card_even_when_the_masters_are_read(self):
+        """12-03 真机 1a：主档早已读过、能写这本账套的电脑都关着：出卡前先说「电脑离线」，卡上「保存」照留。"""
+        from pearnly_erp_portal.express import pending, push
+
+        self.enterContext(patch.object(pending, "_", _same))
+        self.enterContext(patch.object(push, "linked", return_value=True))
+        self.enterContext(patch.object(self.items, "_book", return_value={"key": "BK-1"}))
+        self.enterContext(patch.object(push, "idle_note", return_value="express.cc_desktop_offline"))
+        self.add("LI-1", [self.row(True, product="P1")], warehouse="WH-1")
+        first, card = self.begin("LI-1")
+        self.assertEqual((first["text"], card), ("express.reason.offline", {"card": "LI-1"}))
+
     def test_a_ticket_still_reading_its_masters_asks_after_the_read_instead_of_a_bare_card(self):
         """12-03 E11-B：主档还在读（判定等待、会自己好）：不直接出卡，先说「对方 · 单号 / 正在读取」并挂在主档读完上；读完接着问
         剩下的题（抵不抵…）再出卡。每张只等一次，第二次照出卡。"""
@@ -2892,6 +2904,12 @@ class CardSave(Web):
         self.assertIsNone(resume())  # 还在排：接着等
         self.express_row("held", "express.masters_reading")
         self.assertIsNone(resume())  # 主档在读、会自己好：还算在录入，接着等
+        # 排队中而能写的电脑都关着 / 没连 CC（交进队列时就记下，`push.idle_note`）：同样当场回原因（12-03 真机）
+        for reason, why in (("express.cc_desktop_offline", "express.reason.offline"),
+                            ("express.cc_desktop_not_connected", "No computer connected")):
+            self.express_row("queued", reason)
+            told, = resume()
+            self.assertEqual(told["text"], "Entering\n" + why, reason)
         # 12-03 B 下半截（有意的行为变化）：停在要人处理的等待上（没有能写的电脑 / 电脑没开 / 要更新 / 读失败）当场回
         # 「录入中 · 原因」+【查看结果】，不干等 55 秒；状态词不变（每分钟自己再试）
         for reason, why in (("express.no_writer", "express.reason.noWriter"), ("express.masters_offline", "express.reason.offline"),

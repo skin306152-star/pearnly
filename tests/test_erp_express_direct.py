@@ -2062,7 +2062,7 @@ LINK_RULES_GOLDEN = {'amended|PUR-A2': None,
  'detach|count': 4,
  'detach|leased_manual': ['detached', 'express.disconnected', 'J3'],
  'detach|leased_success': ['written', 'OU-9', ''],
- 'no_book|poll': ['held', 'express.account_set_missing', 'J1', 'BK'],
+ 'no_book|poll': ['queued', 'express.cc_desktop_not_connected', 'J1', 'BK'],
  'no_book|send': ['held', 'express.account_set_missing', None],
  'queue|0|False|after|ERP POS Day Summary': None,
  'queue|0|False|after|ERP Sales Document': None,
@@ -3343,7 +3343,7 @@ class WriterAtClaim(PushModule):
         self.assertIn('const WAITING_COMPUTER = "express.waiting_computer";', desk)
         self.assertIn('if (text === WAITING_COMPUTER) return __("Waiting for computer");', desk)
         self.assertIn('__("Waiting for computer")', desk)
-        self.assertIn("p.waiting_computer(row?.ledger_reason)", desk)          # 列表悬浮
+        self.assertIn("p.waiting_computer(reason)", desk)          # 列表悬浮
         self.assertIn('info.state === "queued" ? p.waiting_computer(info.reason)', desk)  # 单据页 Express 弹窗原因栏
 
     def test_waiting_for_computer_is_worded_exactly_as_the_cc_page_in_four_languages(self):

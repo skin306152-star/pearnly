@@ -237,9 +237,15 @@
 	// 停在要人处理的等待上（电脑没开 / 要更新 / 读失败 / 没有能写的电脑；服务端 `express.contracts.NEEDS_PERSON_WAIT`，契约测试比对）：
 	// 状态词仍是「录入中」，悬浮说要做什么（12-03 B 下半截）
 	const NEEDS_PERSON_WAIT = ["express.no_writer", "express.masters_offline", "express.masters_update_needed", "express.masters_failed"];
-	p.express_waiting = row => (row?.ledger_state === "held" && NEEDS_PERSON_WAIT.includes(row?.ledger_reason || "")
-		? __(EXPRESS_REASONS[row.ledger_reason]) : row?.ledger_state !== "queued" ? ""
-		: row?.ledger_waiting === "express_open" ? __("express.error.ACCOUNT_BUSY_LOCKED") : p.waiting_computer(row?.ledger_reason));
+	// 排队中而此刻没人能写（电脑都关着 / 没连 CC / 够不到账套；服务端 `express.contracts.QUEUED_PERSON_WAITS`，契约测试比对）同样说原因
+	const QUEUED_PERSON_WAITS = ["express.cc_desktop_offline", "express.cc_desktop_not_connected", "express.no_writer"];
+	p.express_waiting = row => {
+		const reason = row?.ledger_reason || "";
+		if (row?.ledger_state === "held" && NEEDS_PERSON_WAIT.includes(reason)) return __(EXPRESS_REASONS[reason]);
+		if (row?.ledger_state !== "queued") return "";
+		if (row?.ledger_waiting === "express_open") return __("express.error.ACCOUNT_BUSY_LOCKED");
+		return QUEUED_PERSON_WAITS.includes(reason) ? __(EXPRESS_REASONS[reason]) : p.waiting_computer(reason);
+	};
 	p.express = async (doctype, name, reload) => {
 		const api = "pearnly_erp_portal.express.api.";
 		const info = await p.call(api + "document_express", {doctype, name}, "POST");

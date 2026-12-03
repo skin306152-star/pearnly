@@ -17,6 +17,18 @@
 
 文案：全部用已有词条，没有新增，也没有改动。读失败用「同步失败」（`company.syncExpress.failed`，§15 #5）；要更新用「CC Desktop needs an update」；离线用 `express.reason.offline`；没有能写的电脑用 `express.reason.noWriter`。
 
+## 第一轮真机后补的（12-04，真机 0563798c1 离线几格不通过）
+
+- 原因：真机里主档早已读过、只是能写的电脑关着。单据照常排进写账队列，「为什么没写」原来只在每分钟巡检时记；测试环境调度停着，于是原因一直空。LINE 保存回执只认「钉在某台电脑上」；出卡前判定也不看电脑在不在线。服务端判离线的依据（180 秒没心跳）本身没问题。
+- 修法：
+  - ERP 交进写账队列那一刻就记下此刻为什么没人写（`push.idle_note`：未连接 / 离线 / 没有能写的电脑），每分钟巡检与出卡前同用。
+  - 排队中停在这几种原因上，和停在要人处理的等待上一样，LINE 当场回「录入中 · 原因」（`contracts.waiting_on_person` 认 `QUEUED_PERSON_WAITS`）。
+  - 出卡前接 Express 的公司，能写这本账套的电脑都关着时先说「电脑离线」（`intake.writer_reason`）。
+  - 单据列表悬停同样说原因。
+  - Cowork LINE 保存后在等电脑写、能写的电脑都关着：当场回「录入中 · 电脑离线」（`card_save._idle_reason`，已有词条 `intake.agent.state.offline`）。
+- 金标 `LINK_RULES_GOLDEN` 的 `no_book|poll` 一格随之改为排队中、未连接电脑。那一格的测试替身不走真实入队，原来停在旧的「没有账套」，属于有意的变化。
+- 没做：排队中的离线单进 ERP「待处理」（「待处理」只收停下的单，这一步要改入口范围，另排）；Cowork 网页列表悬停仍只说「录入中」。
+
 ## 有意的行为变化
 
 - `test_line_intake` 里原来断言「没有能写的电脑」时 `resume()` 回 None、接着等。现在改为当场回「录入中 · 没有能写此账套的电脑」（§15.1）。

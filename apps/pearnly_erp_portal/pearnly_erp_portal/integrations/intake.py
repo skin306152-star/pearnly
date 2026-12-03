@@ -777,7 +777,22 @@ def card_notes(doc) -> tuple:
     """出卡前卡上要先说的两句（同一份判定只判一次）：``(写不进又没得选的原因, 要人处理的等待原因)``；前一句有时后一句不说。"""
     found = judged(doc)
     stop = stopped_reason(doc, found)
-    return stop, "" if stop else waiting_reason(found)
+    return stop, "" if stop else (waiting_reason(found) or writer_reason(doc))
+
+
+def writer_reason(doc) -> str:
+    """接 Express 的公司：这张要写进的那本账套此刻没有电脑能写（发票人一台登录过 CC 的电脑都没有 / 能写的都关着 / 都够不到这本），
+    回那句原因（同排队中的单，`express.push._queued_note`）；有电脑能写、没接 Express、定不出账套回空（12-03 真机：主档早已读过、
+    电脑关着时出卡前一句都不说）。"""
+    from pearnly_erp_portal.express import contracts as express_contracts, pending, push
+
+    if not push.linked(doc.company):
+        return ""
+    book = line_items._book(doc, json.loads(doc.result or "{}"))
+    if not book or not book.get("key"):
+        return ""
+    code = push.idle_note(doc.sent_by or frappe.session.user, doc.company, book["key"])
+    return pending.reason_label(express_contracts.QUEUED, code) if code else ""
 
 
 def waiting_reason(found) -> str:

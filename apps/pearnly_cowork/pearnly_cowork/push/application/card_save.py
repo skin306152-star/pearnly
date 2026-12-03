@@ -116,7 +116,7 @@ def outcome(name) -> dict:
             if row.get("last_push_record") else ""
         return {"status": "success", "docnum": docnum or "", "reason": ""}
     if status == "pending":
-        return {"status": "pending", "docnum": "", "reason": ""}
+        return {"status": "pending", "docnum": "", "reason": _idle_reason(name)}
     from pearnly_cowork.push import unknown
 
     if unknown.is_unknown(row, unknown.records([row.get("last_push_record")])):
@@ -130,6 +130,23 @@ def outcome(name) -> dict:
 
 # 取消不动的推送结果：推出去了（录入中 / 成功），或结果不明（账本里可能已有，同列表删除跳过它，`history.removal._pushing`）
 KEPT = ("pending", "success", "unknown")
+
+
+def _idle_reason(name) -> str:
+    """推出去在等电脑写、而能替这张写的电脑（录入人自己的、能替他写的同事的）此刻都不在线：回「电脑离线」（要人开机，12-03 真机：
+    CC 关着时 LINE 保存只回「录入中」、不说原因）；有电脑在线、或判不出的回空（照常等回执）。只读。"""
+    from pearnly_cowork.connections import pool
+
+    row = frappe.db.get_value(HISTORY, name, ["owner", "push_connection", "push_account_set"], as_dict=True) or {}
+    if not row.get("push_connection") or not frappe.db.exists("Cowork ERP Connection", row.push_connection):
+        return ""
+    doc = frappe.get_doc("Cowork ERP Connection", row.push_connection)
+    peers = pool.presence(doc.name)
+    key = row.get("push_account_set") or None
+    able = set(pool.writers(doc, key, peers=pool.owned(peers, row.owner))) | set(pool.stand_ins(doc, key, row.owner, peers=peers))
+    if not able or any((peers.get(device) or {}).get("online") for device in able):
+        return ""
+    return _("intake.agent.state.offline")
 
 
 def cancel(name) -> dict:

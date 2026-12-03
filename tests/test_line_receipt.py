@@ -520,6 +520,8 @@ class StatusWordTables(unittest.TestCase):
         self.assertEqual(set(web), set(contracts.AUTO_RETRY_REASONS))
         person = re.findall(r'"([^"]+)"', page.split("const NEEDS_PERSON_WAIT = [", 1)[1].split("];", 1)[0])
         self.assertEqual(set(person), set(contracts.NEEDS_PERSON_WAIT))  # 列表悬浮说原因的那几种（12-03）
+        queued = re.findall(r'"([^"]+)"', page.split("const QUEUED_PERSON_WAITS = [", 1)[1].split("];", 1)[0])
+        self.assertEqual(set(queued), set(contracts.QUEUED_PERSON_WAITS))
         self.assertEqual(set(contracts.AUTO_RETRY_REASONS), {contracts.NO_BOOK, contracts.NO_WRITER, contracts.READING,
                                                              contracts.REFUND_WAITING, contracts.MASTERS_OFFLINE,
                                                              contracts.MASTERS_UPDATE, contracts.MASTERS_FAILED})

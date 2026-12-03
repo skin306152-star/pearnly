@@ -280,10 +280,17 @@ def ledger_settled(state, reason) -> bool:
     return bool(state) and ledger_word(state, reason) != ENTERING
 
 
+QUEUED_PERSON_WAITS = (OFFLINE, NOT_CONNECTED, NO_WRITER)  # 排队中、此刻没人能写（`push._queued_note`）
+
+
 def waiting_on_person(state, reason) -> bool:
-    """停在要人处理的等待上（电脑没开 / 要更新 / 读失败 / 没有能写的电脑，:data:`NEEDS_PERSON_WAIT`）：状态词仍是「录入中」（每分钟
-    自己再试，好了接着写），但 LINE 上等结果的人当场就该知道要做什么，不干等到兜底（12-03 B 下半截）。"""
-    return state == HELD and str(reason or "") in NEEDS_PERSON_WAIT
+    """停在要人处理的等待上（电脑没开 / 要更新 / 读失败 / 没有能写的电脑，:data:`NEEDS_PERSON_WAIT`；或排队中而能写的电脑都关着、
+    没连 CC、够不到账套、钉着的那台不在线）：状态词仍是「录入中」（好了自己接着写），但 LINE 上等结果的人当场就该知道要做什么，
+    不干等到兜底（12-03 B 下半截）。"""
+    reason = str(reason or "")
+    if state == QUEUED:
+        return reason in QUEUED_PERSON_WAITS or waiting_computer_of(reason) is not None
+    return state == HELD and reason in NEEDS_PERSON_WAIT
 
 
 def needs_person(state, reason) -> bool:

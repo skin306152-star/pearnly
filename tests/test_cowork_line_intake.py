@@ -693,6 +693,7 @@ class LineCardSaveTest(unittest.TestCase):
         self.submit = mock.patch.object(save.application, "submit",
                                         return_value={"status": "prepared", "name": "PR-1", "revision": 1}).start()
         self.confirm = mock.patch.object(save.application, "confirm", return_value={"status": "pending"}).start()
+        self.idle = mock.patch.object(save, "_idle_reason", return_value="").start()  # 能写的电脑在线（各条按需改）
         self.addCleanup(mock.patch.stopall)
 
     def get_value(self, doctype, name, fields=None, as_dict=False):
@@ -921,6 +922,15 @@ class LineCardSaveTest(unittest.TestCase):
         self.assertEqual(owed()[0]["text"], "Failed · T:push.disabled")
         self.after = {"last_push_status": "manual", "last_push_reason": "ERR_TECHNICAL", "last_push_record": "PR-1"}
         self.assertEqual(owed(unknown={"PR-1"})[0]["text"], "Result unknown")
+
+    def test_computers_that_are_off_are_said_at_once_instead_of_waiting(self):
+        """12-03 真机 5b：推出去在等电脑写、能替这张写的电脑都关着：当场回「录入中 · 电脑离线」+【查看结果】，不等 55 秒兜底。"""
+        self.idle.return_value = "intake.agent.state.offline"
+        start, replies = self._waited()
+        start.assert_not_called()  # 不等：当场回
+        told, = replies[0]
+        self.assertEqual(told["text"], "Entering\nintake.agent.state.offline")
+        self.assertEqual([item["action"]["data"] for item in told["quickReply"]["items"]], ["a=cowork_result&n=CWH-3"])
 
     def test_a_receipt_already_there_is_the_answer_at_once(self):
         self.after = {"last_push_status": "success", "last_push_reason": "", "last_push_record": "PR-1"}

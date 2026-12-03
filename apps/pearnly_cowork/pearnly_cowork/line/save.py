@@ -61,8 +61,10 @@ def _busy(name, cancel=False) -> dict:
                                                                     "displayText": label, "data": data}}]}}
 
 
-def _entering(name) -> dict:
-    return {"type": "text", "text": _("Entering"), "quickReply": {"items": [_view(name)]}}  # 同列表「录入中」
+def _entering(name, why="") -> dict:
+    """「录入中」+【查看结果】（同列表）；``why``：此刻要人处理的原因（电脑离线），另起一行（同 ERP `line_cards.entering`）。"""
+    text = "\n".join(part for part in (_("Entering"), why) if part)
+    return {"type": "text", "text": text, "quickReply": {"items": [_view(name)]}}
 
 
 def _outcome(name):
@@ -78,7 +80,8 @@ def _outcome(name):
         # 结果不明：沿用已有词，只给【查看结果】，不给【编辑】（改了再存会重推、可能重复入账）；核对在录入列表 / CC 待处理
         return {"type": "text", "text": _("Result unknown"), "quickReply": {"items": [_view(name)]}}
     if found["status"] == "pending":
-        return None
+        # 能写的电脑都关着：当场回「录入中 · 电脑离线」，不干等到兜底（12-03 B 下半截）；电脑在线的照常等回执
+        return _entering(name, found["reason"]) if found.get("reason") else None
     return False
 
 

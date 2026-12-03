@@ -664,6 +664,12 @@ def _send(doctype, name, operator, poll=False):
                            actor=actor_of(doctype, row, book["key"]), book_key=book["key"], payload=payload, payload_version=int(payload.get("payload_version") or 1),
                            label=body["number"])
         _set(doctype, name, {"ledger_job": job["job"]})
+        # 交进队列这一刻就记下此刻为什么还没人写（电脑没开 / 没连 CC / 够不到账套），不等每分钟巡检（12-03 真机：测试环境调度停着时
+        # 原因一直空，LINE 回执与列表都只说「录入中」）；写成 / 被领走时由 :func:`job_changed` 清掉
+        note = idle_note(actor_of(doctype, row, book["key"]), company_of(doctype, name), book["key"])
+        if note:
+            # 带上状态：LINE 上等这张结果的人当场收到「录入中 · 原因」（`pending.line_changed` → `contracts.waiting_on_person`）
+            _set(doctype, name, {"ledger_state": contracts.QUEUED, "ledger_reason": note})
     frappe.db.commit()
     if "failed" in result:
         return {"status": "failed", "reason": result["failed"][:300]}
@@ -1102,8 +1108,14 @@ def _queued_note(doctype, row):
     pinned = jobs.waiting_computer(row.ledger_job) if row.get("ledger_job") else None
     if pinned is not None:
         return contracts.waiting_computer(pinned)
-    found = writers_of(actor_of(doctype, row, row.ledger_book), company_of(doctype, row.name), row.ledger_book) \
-        if row.ledger_book else {"state": "ok"}
+    return idle_note(actor_of(doctype, row, row.ledger_book), company_of(doctype, row.name), row.ledger_book) \
+        if row.ledger_book else ""
+
+
+def idle_note(actor, company, book_key) -> str:
+    """``actor`` 交到这家公司 ``book_key`` 的单此刻为什么没人写：一台登录过 CC 的电脑都没有 → 未连接；能写的都关着 → 离线；
+    都够不到这份账套 → 没有电脑能写；有电脑能写回空。排队中的单（:func:`_queued_note`）与 LINE 出卡前（`intake.writer_reason`）同用。"""
+    found = writers_of(actor, company, book_key)
     return {"missing": contracts.NOT_CONNECTED, "offline": contracts.OFFLINE,
             "unreachable": contracts.NO_WRITER}.get(found["state"], "")
 
