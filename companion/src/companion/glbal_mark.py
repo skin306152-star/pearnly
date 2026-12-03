@@ -130,6 +130,19 @@ def _marked(state: str, spots, key) -> Tuple[str, List[int], List[str]]:
     return "".join(text), touched, odd
 
 
+def _rows(account_dir, table, accounts) -> list:
+    """GLBAL 里这几个科目的未删行（行号升序）：按 Express 以 ACCNUM 开头的标签只读这几行（``cdx_lookup``，12-04 第二轮读表提速：
+    以前每笔整表读一遍，NLT 约 5 MB）；用不了索引（合成表、没有 runner、没有合适标签）照旧整表读——两种读法结果相同，回归里拿整表读当标准答案。"""
+    from . import cdx_lookup
+
+    if not accounts:
+        return []
+    hits = cdx_lookup.find_many(account_dir, TABLE, "ACCNUM", sorted(accounts))
+    if hits is None:
+        return list(S.live_rows(table))
+    return cdx_lookup.records(table, (number for numbers in hits.values() for number in numbers))
+
+
 def ops(account_dir, entries: Iterable) -> list:
     """共享增量写（``shared_write``）用：按上面的规则算成操作清单而不写盘——要改的行比对后把 ``CALSTA`` 换成标好的值，
     没有的「科目 + 部门」行照原生追加（索引由 runner 增量维护，不再重建）。没标上的格照旧记进 :func:`collecting`。"""
@@ -152,7 +165,7 @@ def ops(account_dir, entries: Iterable) -> list:
             skipped += [f"{acc}|{dep}|{index}: {REASON_NO_TABLE}" for (acc, dep), spots in wanted.items() for index in spots]
             wanted = {}
         found = set()
-        for rec in S.live_rows(table):
+        for rec in _rows(account_dir, table, {acc for acc, _dep in wanted}):
             key = (_text(rec["ACCNUM"]), _text(rec["DEPCOD"]))
             spots = wanted.get(key)
             if not spots:

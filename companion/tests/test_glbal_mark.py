@@ -201,3 +201,32 @@ def test_the_receipt_carries_what_was_not_marked(acct, monkeypatch):
                            invoice_no="PO-1", attended=False)
     assert worker._handle_dbf_task(SimpleNamespace(default_depcod="", ui_lang="en"), Queue(), task) is None
     assert seen["glbal_unmarked"] and all("no GLBAL" in text for text in seen["glbal_unmarked"])
+
+
+def test_marking_reads_only_the_journal_accounts_through_the_index_and_plans_the_same_ops(acct, monkeypatch):
+    """第二轮读表提速（12-04）：按 Express 以 ACCNUM 开头的标签只读要标的科目那几行（``cdx_lookup``），算出的操作清单与整表读逐项相同；
+    这里用整表扫描实现的假索引（同 runner 语义：未删行、行号升序）切到「按索引」分支，并核只问了这几个科目。"""
+    import datetime as dt
+
+    from companion import cdx_lookup
+
+    _glbal(acct, [(PURCHASE_ACC, DONE12), ("11-04-02-00", DONE12), (AP_ACC, DONE12), (PURCHASE_ACC, DONE12)])
+    entries = [{"ACCNUM": PURCHASE_ACC, "DEPCOD": "", "VOUDAT": dt.date(2026, 1, 15)},
+               {"ACCNUM": AP_ACC, "DEPCOD": "", "VOUDAT": dt.date(2026, 1, 15)},
+               {"ACCNUM": "77-77-77-77", "DEPCOD": "", "VOUDAT": dt.date(2026, 1, 15)}]
+    whole = glbal_mark.ops(acct, entries)
+    asked = []
+
+    def by_index(account_dir, table, field, values, deleted=False):
+        asked.append((table, field, sorted(values)))
+        t = dbf.Table(str(acct / f"{table}.DBF"), codepage=S.CODEPAGE)
+        t.open(dbf.READ_ONLY)
+        try:
+            return {v: [i + 1 for i, r in enumerate(t) if str(r[field]).strip() == v and not dbf.is_deleted(r)]
+                    for v in values}
+        finally:
+            t.close()
+
+    monkeypatch.setattr(cdx_lookup, "find_many", by_index)
+    assert glbal_mark.ops(acct, entries) == whole
+    assert asked == [("GLBAL", "ACCNUM", sorted([PURCHASE_ACC, AP_ACC, "77-77-77-77"]))]
