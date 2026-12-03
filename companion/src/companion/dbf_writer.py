@@ -69,6 +69,7 @@ ERR_FIELD_WIDTH = "FIELD_TOO_LONG"
 ERR_WRITE = "DBF_WRITE_FAILED"
 ERR_VERIFY = "READBACK_VERIFY_FAILED"
 ERR_INDEX = "CDX_REINDEX_FAILED"  # CDX 重建/索引回查失败 → 回滚,Express 查不到
+ERR_INDEX_TIMEOUT = "INDEX_TIMEOUT"  # 重建 / 回查超时(大表经网络盘慢，不是占用) → 回滚,按普通失败计次数、到次数转人工
 ERR_REINDEX_UNAVAILABLE = "REINDEX_UNAVAILABLE"  # 正式包缺 cdx_reindex_runner → 不写、转人工(10-25)
 ERR_WAITING_LOCK = "ACCOUNT_BUSY_LOCKED"  # Express 占用账套 → 回滚,稍后自动重试(非失败)
 ERR_SUPPLIER_DUP = "SUPPLIER_DUP_SUSPECTED"  # 疑似重复供应商 → 不建,转人工确认
@@ -778,6 +779,8 @@ def _reindex(account_dir: Path, tables=S.WRITE_TABLES) -> None:
             cdx_reindex.reindex(account_dir, tables)
         except cdx_reindex.CdxBusyError as e:
             raise _WriteError(str(e), ERR_WAITING_LOCK) from e
+        except cdx_reindex.CdxTimeoutError as e:
+            raise _WriteError(str(e), ERR_INDEX_TIMEOUT) from e
         except cdx_reindex.CdxReindexError as e:
             raise _WriteError(str(e), ERR_INDEX) from e
         return
@@ -889,6 +892,8 @@ def _verify_index(account_dir: Path, header: tuple, docnum: str) -> None:
         cdx_reindex.verify_indexed(account_dir, header, docnum)
     except cdx_reindex.CdxBusyError as e:
         raise _WriteError(str(e), ERR_WAITING_LOCK) from e
+    except cdx_reindex.CdxTimeoutError as e:
+        raise _WriteError(str(e), ERR_INDEX_TIMEOUT) from e
     except cdx_reindex.CdxReindexError as e:
         raise _WriteError(str(e), ERR_INDEX) from e
 

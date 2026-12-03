@@ -697,6 +697,8 @@ Express code,Express code
 "Express did not read back what was written, so it was undone. It is retried automatically","Express did not read back what was written, so it was undone. It is retried automatically"
 Express has this account set open. It is sent automatically once Express is closed,Express has this account set open. It is sent automatically once Express is closed
 Express has this account set open. It is written automatically once Express is closed,Express has this account set open. It is written automatically once Express is closed
+"Express indexing timed out, so the entry was undone","Express indexing timed out, so the entry was undone"
+"Express kept this account set open, so it was not written","Express kept this account set open, so it was not written"
 External System Reference,External System Reference
 Factor to Base Unit,Factor to Base Unit
 Failed,Failed
@@ -2518,6 +2520,7 @@ express.comment.writtenAfterChange,Written to Express after the document changed
 express.comment.writtenEarlier,Written to Express by an earlier entry: {0}
 express.comment.writtenTwice,"Written to Express twice: earlier {0}, current {1}"
 express.error.ACCOUNT_BUSY_LOCKED,Express has this account set open. It is written automatically once Express is closed
+express.error.ACCOUNT_BUSY_TOO_LONG,"Express kept this account set open, so it was not written"
 express.error.ACCOUNT_CODE_IS_STOCK_ITEM,This account code is already a stock item code in Express
 express.error.ACCOUNT_COMPANY_MISMATCH,The chosen account set belongs to another company. Check the account set
 express.error.ACCOUNT_DIR_NOT_ALLOWED,CC Desktop is not allowed to write to this account set. Check the account set chosen in CC Desktop
@@ -2541,6 +2544,7 @@ express.error.ERR_ACCOUNT_UID_MISMATCH,The account set on this computer is not t
 express.error.ERR_LOCATION,This warehouse is not in the Express account set
 express.error.ERR_PAYLOAD_VERSION,CC Desktop is out of date. Update CC Desktop and submit again
 express.error.FIELD_TOO_LONG,A field is longer than Express allows. Shorten it and submit again
+express.error.INDEX_TIMEOUT,"Express indexing timed out, so the entry was undone"
 express.error.INVALID_DOC_DATE,The document date is invalid. Correct it and submit again.
 express.error.INVALID_DUE_DATE,Due date is before the document date
 express.error.INVALID_INVOICE_DATE,The document date is invalid. Correct it and submit again.

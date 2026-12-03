@@ -697,6 +697,8 @@ Express code,Express コード
 "Express did not read back what was written, so it was undone. It is retried automatically",書き込み後の確認が合わず元に戻しました。自動で再試行します
 Express has this account set open. It is sent automatically once Express is closed,Express でこの会計データが開かれています。Express を閉じると自動で送信されます
 Express has this account set open. It is written automatically once Express is closed,Express でこの会計データが開かれています。Express を閉じると自動で書き込まれます
+"Express indexing timed out, so the entry was undone",Express の索引作成が時間切れのため元に戻しました
+"Express kept this account set open, so it was not written",Express でこの会計データが開かれたままのため、書き込めませんでした
 External System Reference,外部システム参照
 Factor to Base Unit,基準単位への換算係数
 Failed,失敗
@@ -2518,6 +2520,7 @@ express.comment.writtenAfterChange,書類の変更後に Express に書き込ま
 express.comment.writtenEarlier,以前の書き込みが Express に記録されました：{0}
 express.comment.writtenTwice,Express に2回書き込まれました：以前 {0}、現在 {1}
 express.error.ACCOUNT_BUSY_LOCKED,Express でこの会計データが開かれています。Express を閉じると自動で書き込まれます
+express.error.ACCOUNT_BUSY_TOO_LONG,Express でこの会計データが開かれたままのため、書き込めませんでした
 express.error.ACCOUNT_CODE_IS_STOCK_ITEM,この勘定コードは Express の在庫品コードです
 express.error.ACCOUNT_COMPANY_MISMATCH,選んだ会計データは別の会社のものです。会計データを確認してください
 express.error.ACCOUNT_DIR_NOT_ALLOWED,CC デスクトップはこの会計データに書き込めません。CC デスクトップの会計データ設定を確認してください
@@ -2541,6 +2544,7 @@ express.error.ERR_ACCOUNT_UID_MISMATCH,このパソコンの会計データは�
 express.error.ERR_LOCATION,この Express 会計データにこの倉庫はありません
 express.error.ERR_PAYLOAD_VERSION,CC デスクトップが古いバージョンです。更新して再送信してください
 express.error.FIELD_TOO_LONG,Express の上限を超える長さの項目があります。短くして再送信してください
+express.error.INDEX_TIMEOUT,Express の索引作成が時間切れのため元に戻しました
 express.error.INVALID_DOC_DATE,書類の日付が無効です。修正して再送信してください
 express.error.INVALID_DUE_DATE,支払期日が伝票日付より前です
 express.error.INVALID_INVOICE_DATE,書類の日付が無効です。修正して再送信してください

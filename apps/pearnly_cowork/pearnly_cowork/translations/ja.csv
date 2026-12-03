@@ -814,6 +814,8 @@ Express Root Key,Express プログラムフォルダーキー
 Express document,Express 伝票番号
 Express has this account set open. It is sent automatically once Express is closed,Express でこの会計データが開かれています。Express を閉じると自動で送信されます
 Express has this account set open. It is written automatically once Express is closed,Express でこの会計データが開かれています。Express を閉じると自動で書き込まれます
+"Express indexing timed out, so the entry was undone",Express の索引作成が時間切れのため元に戻しました
+"Express kept this account set open, so it was not written",Express でこの会計データが開かれたままのため、書き込めませんでした
 Express record,Express の取引先
 External Docnum,ERP伝票番号
 Factor to Base,基準単位換算係数
@@ -3651,6 +3653,7 @@ intake.agent.state.noWriter,書き込めるパソコンがありません
 intake.agent.state.offline,パソコンがオフライン
 intake.catalog.reload,再読み込み
 intake.error.ACCOUNT_BUSY_LOCKED,Express でこの会計データが開かれています。Express を閉じると自動で書き込まれます
+intake.error.ACCOUNT_BUSY_TOO_LONG,Express でこの会計データが開かれたままのため、書き込めませんでした
 intake.error.ACCOUNT_CODE_IS_STOCK_ITEM,この勘定コードは Express の在庫品コードです
 intake.error.ACCOUNT_COMPANY_MISMATCH,選んだ会計データは別の会社のものです。会計データを確認してください
 intake.error.ACCOUNT_DIR_NOT_ALLOWED,CC デスクトップはこの会計データに書き込めません。CC デスクトップの会計データ設定を確認してください
@@ -3714,6 +3717,7 @@ intake.error.ERR_UNIT_PRICE_UNREADABLE,明細の単価が読み取れません�
 intake.error.ERR_UNKNOWN_UPLOAD_OUTCOME,MR.ERP の取込結果を取得できません。MR.ERP で確認してください
 intake.error.ERR_VAT_RATE_ANOMALY,付加価値税額が 7% と合いません。確認して再送信してください
 intake.error.FIELD_TOO_LONG,Express の上限を超える長さの項目があります。短くして再送信してください
+intake.error.INDEX_TIMEOUT,Express の索引作成が時間切れのため元に戻しました
 intake.error.INVALID_DOC_DATE,書類の日付が無効です。修正して再送信してください
 intake.error.INVALID_DUE_DATE,支払期日が伝票日付より前です
 intake.error.INVALID_INVOICE_DATE,書類の日付が無効です。修正して再送信してください

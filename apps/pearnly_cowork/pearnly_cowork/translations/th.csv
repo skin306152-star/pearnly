@@ -814,6 +814,8 @@ Express Root Key,คีย์โฟลเดอร์โปรแกรม Expre
 Express document,เลขที่เอกสาร Express
 Express has this account set open. It is sent automatically once Express is closed,Express กำลังเปิดชุดบัญชีนี้อยู่ ระบบจะส่งให้อัตโนมัติเมื่อปิด Express
 Express has this account set open. It is written automatically once Express is closed,Express กำลังเปิดชุดบัญชีนี้อยู่ ระบบจะบันทึกให้อัตโนมัติเมื่อปิด Express
+"Express indexing timed out, so the entry was undone",Express สร้างดัชนีไม่ทันเวลา จึงยกเลิกแล้ว
+"Express kept this account set open, so it was not written",Express เปิดชุดบัญชีนี้ค้างไว้ จึงไม่ได้บันทึก
 Express record,ข้อมูลคู่ค้าใน Express
 External Docnum,เลขที่เอกสาร ERP
 Factor to Base,อัตราแปลงเป็นหน่วยฐาน
@@ -3651,6 +3653,7 @@ intake.agent.state.noWriter,ไม่มีคอมพิวเตอร์ท�
 intake.agent.state.offline,คอมพิวเตอร์ออฟไลน์
 intake.catalog.reload,อ่านใหม่
 intake.error.ACCOUNT_BUSY_LOCKED,Express กำลังเปิดชุดบัญชีนี้อยู่ ระบบจะบันทึกให้อัตโนมัติเมื่อปิด Express
+intake.error.ACCOUNT_BUSY_TOO_LONG,Express เปิดชุดบัญชีนี้ค้างไว้ จึงไม่ได้บันทึก
 intake.error.ACCOUNT_CODE_IS_STOCK_ITEM,รหัสบัญชีนี้เป็นรหัสสินค้าคงคลังใน Express แล้ว
 intake.error.ACCOUNT_COMPANY_MISMATCH,ชุดบัญชีที่เลือกเป็นของบริษัทอื่น กรุณาตรวจสอบชุดบัญชี
 intake.error.ACCOUNT_DIR_NOT_ALLOWED,CC เดสก์ท็อปไม่มีสิทธิ์บันทึกข้อมูลลงชุดบัญชีนี้ กรุณาตรวจสอบชุดบัญชีที่เลือกใน CC เดสก์ท็อป
@@ -3714,6 +3717,7 @@ intake.error.ERR_UNIT_PRICE_UNREADABLE,อ่านราคาต่อหน�
 intake.error.ERR_UNKNOWN_UPLOAD_OUTCOME,ไม่ได้รับผลการนำเข้าจาก MR.ERP กรุณาตรวจสอบใน MR.ERP
 intake.error.ERR_VAT_RATE_ANOMALY,ภาษีมูลค่าเพิ่มไม่ตรงกับอัตรา 7% กรุณาตรวจสอบแล้วส่งใหม่
 intake.error.FIELD_TOO_LONG,มีช่องข้อมูลยาวเกินกว่าที่ Express รองรับ กรุณาแก้ให้สั้นลงแล้วส่งใหม่
+intake.error.INDEX_TIMEOUT,Express สร้างดัชนีไม่ทันเวลา จึงยกเลิกแล้ว
 intake.error.INVALID_DOC_DATE,วันที่เอกสารไม่ถูกต้อง กรุณาแก้ไขแล้วส่งใหม่
 intake.error.INVALID_DUE_DATE,วันครบกำหนดอยู่ก่อนวันที่เอกสาร
 intake.error.INVALID_INVOICE_DATE,วันที่เอกสารไม่ถูกต้อง กรุณาแก้ไขแล้วส่งใหม่

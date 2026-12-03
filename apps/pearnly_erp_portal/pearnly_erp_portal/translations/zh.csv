@@ -697,6 +697,8 @@ Express code,Express 编码
 "Express did not read back what was written, so it was undone. It is retried automatically",写入后校验不一致，已撤回，将自动重试
 Express has this account set open. It is sent automatically once Express is closed,Express 正在使用此账套，关闭后将自动推送
 Express has this account set open. It is written automatically once Express is closed,Express 正在使用此账套，关闭后将自动写入
+"Express indexing timed out, so the entry was undone",Express 索引重建超时，已撤回
+"Express kept this account set open, so it was not written",Express 一直开着此账套，未写入
 External System Reference,外部系统引用
 Factor to Base Unit,换算到库存单位的系数
 Failed,失败
@@ -2518,6 +2520,7 @@ express.comment.writtenAfterChange,单据变更后写进了 Express：{0}
 express.comment.writtenEarlier,之前的写入已写进 Express：{0}
 express.comment.writtenTwice,两次写进了 Express：之前 {0}，当前 {1}
 express.error.ACCOUNT_BUSY_LOCKED,Express 正在使用此账套，关闭后将自动写入
+express.error.ACCOUNT_BUSY_TOO_LONG,Express 一直开着此账套，未写入
 express.error.ACCOUNT_CODE_IS_STOCK_ITEM,此科目码已是 Express 库存品的编码
 express.error.ACCOUNT_COMPANY_MISMATCH,所选账套属于其他公司，请核对账套
 express.error.ACCOUNT_DIR_NOT_ALLOWED,CC 桌面版没有此账套的写入权限，请检查 CC 桌面版所选账套
@@ -2541,6 +2544,7 @@ express.error.ERR_ACCOUNT_UID_MISMATCH,此电脑上的账套与登记的不一�
 express.error.ERR_LOCATION,Express 账套中无此仓库
 express.error.ERR_PAYLOAD_VERSION,CC 桌面版版本过旧，请更新后重新提交
 express.error.FIELD_TOO_LONG,部分字段超出 Express 允许的长度，请缩短后重新提交
+express.error.INDEX_TIMEOUT,Express 索引重建超时，已撤回
 express.error.INVALID_DOC_DATE,单据日期无效，请修改后重新提交
 express.error.INVALID_DUE_DATE,到期日早于单据日期
 express.error.INVALID_INVOICE_DATE,单据日期无效，请修改后重新提交

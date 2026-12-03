@@ -814,6 +814,8 @@ Express Root Key,Express 程序目录键
 Express document,Express 单号
 Express has this account set open. It is sent automatically once Express is closed,Express 正在使用此账套，关闭后将自动推送
 Express has this account set open. It is written automatically once Express is closed,Express 正在使用此账套，关闭后将自动写入
+"Express indexing timed out, so the entry was undone",Express 索引重建超时，已撤回
+"Express kept this account set open, so it was not written",Express 一直开着此账套，未写入
 Express record,Express 对应档案
 External Docnum,ERP 凭证号
 Factor to Base,换算系数
@@ -3651,6 +3653,7 @@ intake.agent.state.noWriter,没有能写的电脑
 intake.agent.state.offline,电脑离线
 intake.catalog.reload,重新读取
 intake.error.ACCOUNT_BUSY_LOCKED,Express 正在使用此账套，关闭后将自动写入
+intake.error.ACCOUNT_BUSY_TOO_LONG,Express 一直开着此账套，未写入
 intake.error.ACCOUNT_CODE_IS_STOCK_ITEM,此科目码已是 Express 库存品的编码
 intake.error.ACCOUNT_COMPANY_MISMATCH,所选账套属于其他公司，请核对账套
 intake.error.ACCOUNT_DIR_NOT_ALLOWED,CC 桌面版没有此账套的写入权限，请检查 CC 桌面版所选账套
@@ -3714,6 +3717,7 @@ intake.error.ERR_UNIT_PRICE_UNREADABLE,明细单价无法识别，请更正后�
 intake.error.ERR_UNKNOWN_UPLOAD_OUTCOME,未取得 MR.ERP 导入结果，请在 MR.ERP 中核对
 intake.error.ERR_VAT_RATE_ANOMALY,增值税额与 7% 税率不符，请核对后重新提交
 intake.error.FIELD_TOO_LONG,部分字段超出 Express 允许的长度，请缩短后重新提交
+intake.error.INDEX_TIMEOUT,Express 索引重建超时，已撤回
 intake.error.INVALID_DOC_DATE,单据日期无效，请修改后重新提交
 intake.error.INVALID_DUE_DATE,到期日早于单据日期
 intake.error.INVALID_INVOICE_DATE,单据日期无效，请修改后重新提交

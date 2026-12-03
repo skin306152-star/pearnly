@@ -45,6 +45,11 @@ class CdxBusyError(CdxReindexError):
     """账套被占用(Express 正开着该表 → EXCLUSIVE 拿不到)→ 调用方回滚 + 转 waiting_lock 重试。"""
 
 
+class CdxTimeoutError(CdxReindexError):
+    """runner 超过 :data:`_TIMEOUT_S` 没做完(大表经 SMB 重建慢)：不是占用——占用时独占打开当场被拒(报错带 lock / denied 等)。
+    调用方回滚、按普通失败回报(计重试次数，到次数转人工)。12-03 NLT：GLJNLIT 274 MB 重建超 90 秒被当成占用，等锁无限重试。"""
+
+
 # 独占失败/被占用的错误特征(Harbour 错误描述 · 大小写无关)。SMB 上独占被拒时,USE 常未
 # 建好工作区 → REINDEX 报 "Workarea not in use";一并归类为占用(交调用方走重试,不当硬失败)。
 _BUSY_TOKENS = (
@@ -125,10 +130,8 @@ def _run(action: str, account_dir: Path, table: str, tag: str = "x", key: str = 
                 cmd, timeout=_TIMEOUT_S, capture_output=True, creationflags=_NO_WINDOW
             )
         except subprocess.TimeoutExpired as e:
-            # 超时多半是 EXCLUSIVE 被 Express 占着阻塞 → 当占用,转 waiting_lock 重试。
-            raise CdxBusyError(
-                f"{action} {table} 超时 {_TIMEOUT_S}s(Express 可能正占用账套)"
-            ) from e
+            # 超时 ≠ 占用：占用时独占打开当场被拒，走 runner 的 error= 与 _BUSY_TOKENS；超时是表大、网络盘慢
+            raise CdxTimeoutError(f"{action} {table} timed out after {_TIMEOUT_S}s") from e
         return Path(logpath).read_text(encoding="cp874", errors="replace")
     finally:
         try:

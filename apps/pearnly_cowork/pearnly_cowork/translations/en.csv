@@ -814,6 +814,8 @@ Express Root Key,Express Root Key
 Express document,Express document
 Express has this account set open. It is sent automatically once Express is closed,Express has this account set open. It is sent automatically once Express is closed
 Express has this account set open. It is written automatically once Express is closed,Express has this account set open. It is written automatically once Express is closed
+"Express indexing timed out, so the entry was undone","Express indexing timed out, so the entry was undone"
+"Express kept this account set open, so it was not written","Express kept this account set open, so it was not written"
 Express record,Express record
 External Docnum,External Docnum
 Factor to Base,Factor to Base
@@ -3651,6 +3653,7 @@ intake.agent.state.noWriter,No computer can write
 intake.agent.state.offline,Computer offline
 intake.catalog.reload,Read again
 intake.error.ACCOUNT_BUSY_LOCKED,Express has this account set open. It is written automatically once Express is closed
+intake.error.ACCOUNT_BUSY_TOO_LONG,"Express kept this account set open, so it was not written"
 intake.error.ACCOUNT_CODE_IS_STOCK_ITEM,This account code is already a stock item code in Express
 intake.error.ACCOUNT_COMPANY_MISMATCH,The chosen account set belongs to another company. Check the account set
 intake.error.ACCOUNT_DIR_NOT_ALLOWED,CC Desktop is not allowed to write to this account set. Check the account set chosen in CC Desktop
@@ -3714,6 +3717,7 @@ intake.error.ERR_UNIT_PRICE_UNREADABLE,A line unit price cannot be read. Correct
 intake.error.ERR_UNKNOWN_UPLOAD_OUTCOME,No MR.ERP import result was returned. Check in MR.ERP
 intake.error.ERR_VAT_RATE_ANOMALY,The VAT does not match the 7% rate. Check it and submit again
 intake.error.FIELD_TOO_LONG,A field is longer than Express allows. Shorten it and submit again
+intake.error.INDEX_TIMEOUT,"Express indexing timed out, so the entry was undone"
 intake.error.INVALID_DOC_DATE,The document date is invalid. Correct it and submit again.
 intake.error.INVALID_DUE_DATE,Due date is before the document date
 intake.error.INVALID_INVOICE_DATE,The document date is invalid. Correct it and submit again.
