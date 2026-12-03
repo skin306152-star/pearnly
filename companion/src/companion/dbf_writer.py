@@ -6,8 +6,9 @@ ISRUN(增号)→ APTRN(单头)→ ISVAT(进项税)→ GLJNL+GLJNLIT(分录 Dr �
 STCRD/STMAS,分录照原生直接记物料科目组科目(永续借存货、定期借购货,``purchase_lines.stock_journal``),其余行照旧不碰库存。
 
 ⚠️ 风险高(替闭源 Express 复刻过账)。强制护栏:**三重一致性闸 = 写盘目标 == 客户所选账套
-(目录+账套名+ISINFO 公司)· 缺所选 fail-safe 拒** · 写前备份 · 失败整体回滚 · 读回校验借贷平 ·
-REFNUM+SUPCOD 幂等 · reindex 重建 CDX。金额用 decimal 算、写库转 double(VFP `B`)·日期存公历。
+(目录+账套名+ISINFO 公司)· 缺所选 fail-safe 拒** · 记录式写入(``shared_write``:一张单的行记成操作清单,一次交 runner
+共享加锁执行、索引随写随更,Express 开着单据窗口也照写)· 读回校验借贷平,不符按撤销日志撤回。金额用 decimal 算、写库转
+double(VFP `B`)·日期存公历。
 
 真机写 live 账套留客户机器(本模块可对只读副本/合成表全 headless 测)。
 """
@@ -304,16 +305,15 @@ def write_purchase(
     selected_dir: str = "",
     expected_company: str = "",
     index_batch=None,
-    shared: bool = False,
 ) -> DbfWriteResult:
     """把一张采购票直写进账套 DBF。失败整体回滚,绝不留半截单。
 
     三重一致性闸(客户所选账套·缺所选 fail-safe 拒):allowed_sets=账套名(C3)+
     selected_dir=写盘目录(C2)+ expected_company=目标 ISINFO 公司(防同尾目录串账套)。
 
-    ``shared``:记录式写入(``shared_write``,Express 开着单据窗口也照写,12-03):写前检查与业务计算一字不改,要动的行记成操作清单,
-    一次交 runner 共享加锁执行、索引随写随更;读回不符按撤销日志撤回。不整表备份、不整表重建、不整份拷回(``make_backup`` /
-    ``index_batch`` 不用)。
+    记录式写入(``shared_write``,Express 开着单据窗口也照写,12-03):写前检查与业务计算不变,要动的行记成操作清单,一次交 runner
+    共享加锁执行、索引随写随更;读回不符按撤销日志撤回。不整表备份、不整表重建、不整份拷回;``make_backup`` / ``index_batch``
+    不再用,留着与销货、退货、库存单同一个调用口。
     """
     clock = StepClock("purchase")
     v = validate_purchase_payload(payload, allowed=allowed_sets)
@@ -430,111 +430,10 @@ def write_purchase(
     records_vat = vat > 0 and not deferred_vat
 
     clock.lap("checks")
-    if shared:
-        return _write_purchase_shared(
-            account_dir, entry, payload, docdat, vatprd, base, vat, total, has_vat, prefix, userid, depcod,
-            srv=srv, deferred_vat=deferred_vat, records_vat=records_vat, locations=locations,
-            existing_code=existing_code, clock=clock)
-    backup_dir = _backup(account_dir, S.PURCHASE_BACKUP_TABLES + stock_location_tables(locations)
-                         + dbf_remarks.tables(entry.items)) if make_backup else None
-    clock.lap("backup")
-    docnum = ""
-    moves = [] if locations is not None else None
-    costing: dict = {}  # 库存行共用的取价状态(``stock_costing``),写完把分仓链记进 STLOC
-    try:
-        # 新供应商 → 先在 APMAS 建档(在备份-回滚事务内)拿到码
-        entry.supplier_code = master_create.ensure_supplier(
-            account_dir, entry, created_date=docdat, userid=userid
-        )
-        created_supplier = bool(not existing_code)
-        docnum, line_modes, has_stock, notes, gl_rows = _write_all(
-            account_dir,
-            entry,
-            payload,
-            docdat,
-            vatprd,
-            base,
-            vat,
-            total,
-            has_vat,
-            prefix,
-            userid,
-            depcod,
-            srv=srv,
-            deferred_vat=deferred_vat,
-            **_located(locations, moves, costing),
-        )
-        stloc_expected, notes = record_locations(account_dir, moves, notes)
-        chain_expected = record_chains(account_dir, costing)
-        # 按台号码:明细行号 = 载荷顺序(混行单分段写也用整张单的行号,`dbf_detail.runs`)
-        remarks = dbf_remarks.write(account_dir, docnum, enumerate(entry.items, start=1))
-        clock.lap("write")
-        detail_n = (
-            len(entry.items) if (entry.items_status == "ok" and entry.items) else 0
-        )
-        _reindex_or_defer(
-            account_dir,
-            S.WRITE_TABLES,
-            detail_n,
-            "APMAS" if created_supplier else "",
-            index_batch,
-            more=(S.LOCATION_TABLES if stloc_expected else ()) + dbf_remarks.tables(entry.items),
-        )
-        clock.lap("reindex")
-        _verify(
-            account_dir,
-            docnum,
-            total,
-            records_vat,  # 只有有税额的单写进项税记录（整单免税不写，同原生）；口径 2 开单不写（付款时 Express 记）
-            base=base,
-            detail_n=detail_n,
-            has_stock=has_stock,
-            stock_seqs=dbf_detail.stock_line_numbers(line_modes),
-        )
-        verify_locations(account_dir, stloc_expected)
-        verify_chains(account_dir, chain_expected)
-        check_remarks(account_dir, docnum, remarks)
-        clock.lap("verify")
-        _verify_index(account_dir, cdx_reindex.TAG_AP_DOCNUM, docnum)
-        clock.lap("index_check")
-        # 写完顺手核对(第 3 期第 6 条):只报不回滚,随回执 meta.verify 交回
-        verify = write_verify.check(account_dir, write_verify.Expected(
-            side="purchase", docnum=docnum, party_code=entry.supplier_code, docdat=docdat,
-            rectyp=S.RECTYP[prefix], refnum=entry.ref_no, lines=gl_rows,
-            tax_id=entry.supplier_tax_id, branch=entry.supplier_branch, has_vat=records_vat))
-        clock.lap("write_check")
-        _discard_backup(backup_dir)  # 校验通过(已提交)→ 删快照,磁盘恒定
-        product_master.backfill_committed(account_dir)  # 这本账套的直接科目行商品补过了（只在这张单里补过时记）
-        clock.lap("cleanup")
-        clock.log(docnum, "ok")
-        return DbfWriteResult(
-            True,
-            docnum=docnum,
-            backup_dir=None,
-            party_code=entry.supplier_code,
-            created_party=created_supplier,
-            line_modes=line_modes,
-            notes=notes,
-            verify=verify,
-        )
-    except Exception as e:  # 任何失败 → 回滚还原
-        clock.lap("failed_step")
-        if backup_dir:
-            _restore(account_dir, backup_dir)
-            _discard_backup(
-                backup_dir
-            )  # 已回滚 → 删快照(保留路径串作 rolled_back 标记)
-        clock.lap("rollback")
-        clock.log(docnum, "rolled_back")
-        code = _error_code(e)
-        log.exception("dbf write failed, rolled back")
-        return DbfWriteResult(
-            False,
-            error_code=code,
-            error=str(e),
-            backup_dir=str(backup_dir) if backup_dir else None,
-            evidence=e.evidence if isinstance(e, _WriteError) else None,
-        )
+    return _write_purchase_shared(
+        account_dir, entry, payload, docdat, vatprd, base, vat, total, has_vat, prefix, userid, depcod,
+        srv=srv, deferred_vat=deferred_vat, records_vat=records_vat, locations=locations,
+        existing_code=existing_code, clock=clock)
 
 
 def _rec(rec) -> dict:
@@ -692,11 +591,10 @@ def _write_all(
     locations=None,
     moves=None,
     costing=None,
-    rec=None,
+    rec: W.Recorder,
 ) -> tuple:
-    """写完采购六表,返回 (凭证号, 逐行 mode, 有无库存行, 诚实标注, 实际写的分录 [(SEQIT, ACCNUM, 借贷, 金额)])。
-
-    ``rec``(记录式写入的记录器):行照旧算,只记进 ``rec`` 不落盘(表只读打开取栏位);不给照旧直接写。"""
+    """把采购六表要写的行记进 ``rec``(记录式写入,不落盘;表只读打开取栏位),返回 (凭证号, 逐行 mode, 有无库存行, 诚实标注,
+    实际写的分录 [(SEQIT, ACCNUM, 借贷, 金额)])。"""
     rectyp = S.RECTYP[prefix]
     paid = prefix == "HP"
     # 按这套账自己的设置(2026-10-08):这本单据簿挂哪本日记账、设没设默认部门;赊购的应付行记供应商档上的科目、
@@ -795,7 +693,7 @@ def _write_all(
         line_modes, groups = purchase_lines.write_detail(
             account_dir, docnum, docdat, entry, gl_rows, depcod=depcod, userid=userid,
             items=inclusive_items(entry.items, flgvat, total),  # 现购价含税：明细记含税（同原生）
-            **_located(locations, moves, costing), **_rec(rec),
+            **_located(locations, moves, costing), rec=rec,
         )
         gl_rows = purchase_lines.stock_journal(account_dir, gl_rows, groups, getattr(entry, "items_account", ""),
                                                periodic=periodic)
@@ -857,21 +755,18 @@ def _write_all(
             _append(gi, "GLJNLIT", rec, S.journal_stamp(gi, line), native=True)
     finally:
         gi.close()
-    if rec is not None:
-        rec.extend(glbal_mark.ops(account_dir, written))
-    else:
-        glbal_mark.mark(account_dir, written)  # 科目余额对应格标待重算（照 Express 原生，11-12）
+    rec.extend(glbal_mark.ops(account_dir, written))  # 科目余额对应格标待重算（照 Express 原生，11-12）
 
     _bump_isrun(account_dir, prefix, jnltyp, rec=rec)
     notes = _update_apbal(account_dir, prefix, entry.supplier_code, docdat, total, rec=rec)
     if prefix == "RR":
         # 赊购加供应商余额、记最后进货日（原生；现购 HP 不动，``master_create.move_party_balance``）
-        master_create.move_party_balance(account_dir, "APMAS", entry.supplier_code, total, received=docdat, **_rec(rec))
+        master_create.move_party_balance(account_dir, "APMAS", entry.supplier_code, total, received=docdat, rec=rec)
     return docnum, line_modes, purchase_lines.has_stock_lines(line_modes), notes, [row[:3] for row in gl_rows]
 
 
 def _update_apbal(
-    account_dir: Path, doctype: str, supcod: str, docdat, total: Decimal, rec=None
+    account_dir: Path, doctype: str, supcod: str, docdat, total: Decimal, rec: W.Recorder
 ) -> dict:
     """采购应付按单别 × 会计期分桶累加。RR(赊购)→ 'RR{期}',HP(现购)→ 'HP{期}'。
 
@@ -888,11 +783,7 @@ def _update_apbal(
         # 同 _update_arbal:命中软删行 = 应付余额加进 Express 看不见的行。没有活行就 append。
         for r in S.live_rows(t):
             if (r.SUPCOD or "").strip() == supcod:
-                if rec is not None:  # 纯累加栏:锁内重读再加(Express 同时加的照样算进去)
-                    rec.add("APBAL", W.recno(r), {field: total})
-                    return {}
-                with r as row:
-                    row[field] = float(Decimal(str(row[field] or 0)) + total)
+                rec.add("APBAL", W.recno(r), {field: total})  # 纯累加栏:锁内重读再加(Express 同时加的照样算进去)
                 return {}
         _append(t, "APBAL", rec, {"SUPCOD": supcod, field: _f(total)}, native=False)
     finally:
