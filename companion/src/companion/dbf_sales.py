@@ -39,6 +39,7 @@ from . import stock_guard, stock_location
 from . import stock_sale
 from . import stock_template
 from . import cdx_lookup
+from . import docno
 from . import cdx_reindex
 from .consistency import account_company_matches
 from .dbf_writer import (
@@ -188,43 +189,27 @@ def _native_running(artrn, book: Dict[str, str], account_dir=None) -> Optional[T
     """照 Express 原生留空单号时的编法：簿前缀 + 这本簿 ISRUN 的下一个号（IV0000277；带年份段的 2300002 照原样往后数）→
     (本张单号, 写完后 ISRUN.DOCNUM 该记的下一个号)。账套里已有这个号（含软删行，号用过就是用过）就往后跳；这本簿没有能用的流水号 → None。
 
-    给了 ``account_dir``：候选号一批 20 个按 DOCNUM 索引查（含软删行，同收款 ``dbf_receipt._taken``）；索引不含软删行 / 没有 runner /
-    出错 → 整表读一遍已用单号（标准答案）。"""
+    给了 ``account_dir``：判占用走发号水位（``docno.counter_number``，同收款 / 库存单：只读上次之后新增的行 + 索引里未删行，结论与整表读
+    一致）；没给照旧整表读一遍已用单号（标准答案）。"""
     current = book.get("running", "")
     if not current.isdigit():
         return None
-    used: Optional[set] = None
+
+    def fits(docnum: str) -> bool:
+        return len(docnum.encode("cp874", "replace")) <= _MAX_DOCNUM
+
+    if account_dir is not None:
+        return docno.counter_number(account_dir, "ARTRN", book["prefix"], current, opened=artrn, fits=fits)
+    used = {(r.DOCNUM or "").strip() for r in artrn}
     width, number = len(current), int(current)
-    for _ in range(500):
-        batch = []
-        for step in range(20):
-            docnum = f"{book['prefix']}{str(number + step).zfill(width)}"
-            if len(docnum.encode("cp874", "replace")) > _MAX_DOCNUM:
-                break
-            batch.append(docnum)
-        if not batch:
+    for _ in range(10000):
+        docnum = f"{book['prefix']}{str(number).zfill(width)}"
+        if not fits(docnum):
             return None
-        taken = None if used is not None or account_dir is None else _taken(account_dir, artrn, batch)
-        if taken is None:
-            if used is None:
-                used = {(r.DOCNUM or "").strip() for r in artrn}
-            taken = used
-        for offset, docnum in enumerate(batch):
-            if docnum not in taken:
-                return docnum, str(number + offset + 1).zfill(width)
-        if len(batch) < 20:
-            return None
-        number += len(batch)
+        if docnum not in used:
+            return docnum, str(number + 1).zfill(width)
+        number += 1
     return None
-
-
-def _taken(account_dir, artrn, docnums) -> Optional[set]:
-    """这批候选号里 ARTRN 已有的（含软删行）：按 DOCNUM 索引只读这几行；用不了索引（Express 的标签不含软删行时也是）回 ``None``。"""
-    found = cdx_lookup.find_many(account_dir, "ARTRN", "DOCNUM", docnums, deleted=True)
-    if found is None:
-        return None
-    return {(r.DOCNUM or "").strip()
-            for r in cdx_lookup.records(artrn, [n for numbers in found.values() for n in numbers], live=False)}
 
 
 def _sales_docnum(artrn, books: List[Dict[str, str]], doctype: str, docdate_be: str,
