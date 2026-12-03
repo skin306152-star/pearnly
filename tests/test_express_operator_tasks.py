@@ -605,8 +605,17 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(seen["counts"], {"saved": 1, "queued": 1, "not_done": 1})
         done = json.loads(tools.control({"task": name, "action": "skip", "documents": ["2"]}))
         self.assertEqual([c["doc_id"] for c in done["queued"]], ["h2"])  # 「第 2 张」对上任务里的第二张
-        with self.assertRaises(_Throw):
-            tools.control({"task": name, "action": "retry", "documents": ["9"]})
+        # 不在任务里的单：不抛错，回 not_in_task（12-03 拼车：开始前跳过的票，任务后说「那张也录」报请求无效）
+        self.package.api = types.SimpleNamespace(source_rows=lambda company, period: [
+            {"doc_id": "h9", "group": "purchase", "ref": "INV-9"}, {"doc_id": "h8", "group": "skip", "ref": "INV-8"}])
+        sys.modules["pearnly_core.express_operator.api"] = self.package.api
+        self.addCleanup(sys.modules.pop, "pearnly_core.express_operator.api", None)
+        out = json.loads(tools.control({"task": name, "action": "retry", "documents": ["9", "INV-9", "INV-8"]}))
+        self.assertEqual((out["status"], out["not_in_task"]), ("not_in_task", ["9", "INV-9", "INV-8"]))
+        self.assertEqual(out["still_waiting"], [{"doc_id": "h9", "ref": "INV-9"}])  # 「不入账」组的不算待录
+        self.assertNotIn("queued", out)
+        mixed = json.loads(tools.control({"task": name, "action": "skip", "documents": ["1", "INV-9"]}))
+        self.assertEqual(([c["doc_id"] for c in mixed["queued"]], mixed["not_in_task"]), (["h1"], ["INV-9"]))
         self.assertEqual({t["name"] for t in tools.TOOLS}, set(tools.STEP_NAMES))
         # 没录成的原因交给模型的是产品给的那句话（测试机1 11-12：模型把「choice_needed:account_set」原样说给用户），码另放
         # reason_code；产品没声明 reason_text、给不出话的照原样
