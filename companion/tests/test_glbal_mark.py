@@ -185,10 +185,10 @@ def test_a_failed_readback_rolls_the_whole_document_back(acct, monkeypatch):
 
     from companion import dbf_writer
 
-    def broken(path, changed):
+    def broken(*args, **kwargs):
         raise dbf_writer._WriteError("readback", dbf_writer.ERR_VERIFY)
 
-    monkeypatch.setattr(glbal_mark, "_verify", broken)
+    monkeypatch.setattr(dbf_writer, "_verify", broken)  # 记录式写入：GLBAL 随整张单一次执行，读回不符整张单撤回
     res = _buy(acct, _purchase([_item("ICE01", 2, 20.0, "stock_item")]))
     assert not res.ok and res.error_code == "READBACK_VERIFY_FAILED"
     assert _live_state(acct) == before  # GLBAL 的计算状态与整张单一起按撤销日志撤回
