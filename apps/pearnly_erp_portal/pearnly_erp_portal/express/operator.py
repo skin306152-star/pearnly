@@ -738,7 +738,7 @@ def apply_intake_answers(company, name, answers) -> list:
             value = str(answer.get("value") or "")
             if value not in (recognition.VAT_CLAIM, recognition.VAT_EXPENSE):
                 frappe.throw(_("Invalid request"))
-            choices.remember(company, choices.SLIP_VAT, slip, value, str(answer.get("label") or ""))
+            choices.remember(company, choices.SLIP_VAT, slip, value, str(answer.get("label") or ""))  # loop-query: 一张收单只有这一题
             continue
         if isinstance(answer, dict) and answer.get("kind") == "payment" and answer.get("subject") == pay:
             value = str(answer.get("value") or "")

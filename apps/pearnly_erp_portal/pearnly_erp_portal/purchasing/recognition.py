@@ -207,7 +207,8 @@ def recognise(attachments, document_name=None, billing_reference=None, company=N
                      policy.UnsupportedDocument)
     # 小票 / 简易税票的税额抵不抵（用户 12-03 挪到提交前问）：这家选过就照选的重算；网页还没选过的按 Express 历史推荐预选
     # （勾选框照它带出，人可以改）；LINE / CC 没选过的带着「要问」（``slip_vat``）去出卡 / 复核前的题。
-    documents = [(_answered(doc, company, prefill), codes, used) for doc, codes, used in documents]
+    documents = [(_answered(doc, company, prefill), codes, used)  # loop-query: 一个文件里几张票，有上限（`segments`）
+                 for doc, codes, used in documents]
     result = documents[0][0]
     # 识别成功才报账（同一 reference 只扣一次）；网页每次识别都是一次付费调用，各用一个编号。
     billing.charge(units, billing_reference or f"erp.purchase:{frappe.generate_hash(length=20)}",
@@ -430,7 +431,7 @@ def _anchor_with_ocr(documents, images, company):
     if not text:
         return documents
     own = re.sub(r"\D", "", str(frappe.db.get_value("ERP Company", company, "tax_id") or "")) if company else ""
-    return [(*_anchor(result, issues, text, own), model) if wanted & set(issues) else (result, issues, model)
+    return [(*_anchor(result, issues, text, own), model) if wanted & set(issues) else (result, issues, model)  # loop-query: 只有单张图片才走到这里
             for result, issues, model in documents]
 
 
