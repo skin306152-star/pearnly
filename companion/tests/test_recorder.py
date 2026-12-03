@@ -128,26 +128,27 @@ def test_a_failed_readback_says_whether_the_undo_finished(book):
     assert caught.value.undone is True
 
 
-def test_while_recording_live_rows_also_yields_the_documents_pending_rows(book, tmp_path):
-    def codes():
-        t = dbf.Table(str(book / "ARTRN.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
-        t.open(dbf.READ_ONLY)
-        try:
-            return [(str(r.DOCNUM).strip(), r["AMOUNT"], r.NAME, W.recno(r)) for r in S.live_rows(t)]
-        finally:
-            t.close()
-
+def test_while_recording_readers_take_the_documents_pending_rows_explicitly(book, tmp_path):
+    """主会话 12-04 更正：不隐式改 live_rows；读函数在记录期间显式取 ``W.pending(表)``。"""
     rec = W.Recorder(book)
     h = rec.append("ARTRN", {"DOCNUM": "NEW1"})
-    assert [c[0] for c in codes()] == ["IV1", "IV2"]                   # 不在记录期间：原样
-    with W.recording(rec):
-        rows = codes()
-        assert [c[0] for c in rows] == ["IV1", "IV2", "NEW1"]
-        assert rows[-1][1:] == (0, "", None)                             # 没给的栏：数字 0、字符空；没有行号
-        rec.update(h, {"AMOUNT": 7})
-        assert codes()[-1][1] == 7                                       # 改过的值马上看得见
-        other = W.Recorder(tmp_path / "ELSEWHERE")
-        other.append("ARTRN", {"DOCNUM": "X"})
-        with W.recording(other):
-            assert [c[0] for c in codes()] == ["IV1", "IV2"]             # 别的账套的记录器不串
-    assert [c[0] for c in codes()] == ["IV1", "IV2"]
+    assert W.current() is None and W.pending("ARTRN") == []                 # 不在记录期间：空
+    t = dbf.Table(str(book / "ARTRN.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_ONLY)
+    try:
+        with W.recording(rec):
+            assert W.current() is rec
+            assert [str(r.DOCNUM).strip() for r in S.live_rows(t)] == ["IV1", "IV2"]   # live_rows 原样（不吐待追加行）
+            rows = W.pending("artrn", t)
+            assert [(r.DOCNUM, r["AMOUNT"], r.NAME, r.handle, W.recno(r)) for r in rows] == [("NEW1", 0, "", h, None)]
+            assert W.pending("ARTRN")[0].AMOUNT is None                        # 没给表结构：没给值的栏回 None
+            rec.update(h, {"AMOUNT": 7})
+            assert W.pending("ARTRN", t)[0].AMOUNT == 7
+            other = W.Recorder(tmp_path / "ELSEWHERE")
+            other.append("ARTRN", {"DOCNUM": "X"})
+            with W.recording(other):
+                assert W.pending("ARTRN", t) == []                             # 别的账套的记录器不串
+            assert W.current() is rec
+        assert W.current() is None
+    finally:
+        t.close()
