@@ -148,9 +148,9 @@ class LineFlowTest(unittest.TestCase):
         self.books = self.many_books()
         flow.start("U1", "tok")
         self.tap("MR.ERP")
-        self.assertTrue(self.search("Alpha"))   # 13 份都匹配：请多打几个字，不列
-        self.assertEqual(self.last()["text"], "Too many matches; type a few more letters to narrow it down")
-        self.assertEqual(self.labels(), ["Cancel"])
+        self.assertTrue(self.search("Alpha"))   # 13 份都匹配：先列前 12 份可点，末行再请多打几个字（NLT 12-03 #11）
+        self.assertEqual(self.last()["text"].splitlines()[-1], "Too many matches; type a few more letters to narrow it down")
+        self.assertEqual(self.labels(), [str(index) for index in range(1, 13)] + ["Cancel"])
         self.assertTrue(self.search("251"))   # 2510–2513 → 4 份，列序号
         self.assertEqual(self.labels(), ["1", "2", "3", "4", "Cancel"])
         self.assertTrue(self.search("zzz"))

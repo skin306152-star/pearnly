@@ -1338,19 +1338,40 @@ class Permissions(Base):
         # 11-20 真模型：「客户 <码> 付了 <发票号>」CC 开卡带的是发票号或「码 + 发票号」，客户题曾为空。对不上客户时按未收发票快照认
         self.as_user("a@x")
         mine = [{"code": "2100883", "name": "ร้านป้าแดง", "tax_id": ""}]
-        self.assertEqual(service.customers("CO-1", "IV2"), {"items": mine, "total": 1})
+        self.assertEqual(service.customers("CO-1", "IV2"), {"items": mine, "total": 1, "invoices": {"2100883": ["IV2"]}})
         self.assertEqual(service.customers("CO-1", "2100883 IV1")["items"], mine)
         self.assertEqual(service.customers("CO-1", "iv3")["items"][0]["code"], "2100900")
         self.assertEqual(service.customers("CO-1", "IV1 IV3")["total"], 2)       # 两张发票两位客户：都列
         self.assertEqual(service.customers("CO-1", "IV1 IV2")["total"], 1)       # 同一位客户只列一次
         self.assertEqual(service.customers("CO-1", "IV1 IV3", start=1, limit=1)["items"][0]["code"], "2100900")
         self.assertEqual(service.customers("CO-1", "IV9"), {"items": [], "total": 0})   # 快照里没有：照旧空
-        self.assertEqual(service.customers("CO-1", "IV")["total"], 0)           # 单号只精确对，不按一部分
+        self.assertEqual(service.customers("CO-1", "IV")["total"], 0)           # 一部分不到 4 个字：不认
         # 别家公司的快照不认；能对上客户时不走发票（照旧按客户搜）
         snapshot.replace("CO-2", "OTHER-BOOK", [{"docnum": "IVX", "customer": "2100883", "net": "1", "remaining": "1"}],
                          "2026-11-11T03:00:00+00:00")
         self.assertEqual(service.customers("CO-1", "IVX")["total"], 0)
         self.assertEqual(service.customers("CO-1", "ป้า")["items"], mine)
+
+    def test_four_or_more_letters_of_an_invoice_number_find_its_customer(self):
+        """NLT 12-03 #13：收款员会打发票号的一段（后几位）。整串对不上时，打 4 个字以上按「包含」认；打的字当字面量（% _ 不当通配）。"""
+        self.as_user("a@x")
+        snapshot.replace("CO-1", BOOK["key"], [{"docnum": "IV0000042", "customer": "2100900", "net": "9", "remaining": "9"}],
+                         "2026-11-11T03:00:00+00:00", customer="2100900")
+        found = service.customers("CO-1", "0042")
+        self.assertEqual(([row["code"] for row in found["items"]], found["invoices"]), (["2100900"], {"2100900": ["IV0000042"]}))
+        self.assertEqual(service.customers("CO-1", "042")["total"], 0)      # 不到 4 个字
+        self.assertEqual(service.customers("CO-1", "IV%%")["total"], 0)     # % 按字面
+        self.assertEqual(service.customers("CO-1", "IV__0042")["total"], 0)  # _ 按字面
+
+    def test_the_customer_box_shows_the_matched_invoice_numbers_so_the_browser_keeps_them(self):
+        """NLT 12-03 #13：官方 Autocomplete 拿到结果后在浏览器里再按「标签 + 说明 + 值」筛一遍，按发票号找到的客户不带单号会被筛掉。"""
+        from pearnly_erp_portal.collection import api
+
+        self.as_user("a@x")
+        [row] = api.api_collection_customer_search("IV2", "CO-1")
+        self.assertEqual((row["value"], row["description"]), ("2100883", "IV2"))
+        typed = "IV2"
+        self.assertIn(typed.lower(), (row["label"] + row["description"] + row["value"]).lower())
 
     def test_methods_listed_for_the_collector(self):
         self.as_user("a@x")

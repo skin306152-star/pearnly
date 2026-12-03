@@ -352,11 +352,18 @@ def text(line_user_id, user, typed, reply_token, event_id="") -> bool:
             _type_day(line_user_id, payload, typed, reply_token)
         elif step == "customer":
             _type_customer(line_user_id, payload, typed, reply_token)
+        elif step == "invoices":
+            _type_on_invoices(line_user_id, payload, typed, reply_token)
         elif step in ("amount", "each"):
             _type_amount(line_user_id, payload, typed, reply_token)
         elif step == "voucher":
             _ask_voucher(reply_token)
         else:
+            # 按钮那几步打了对不上的字：先说找不到，再照这一步问一次（NLT 12-03 #10：原来没有任何提示）
+            if typed:
+                frappe.local.pearnly_collection_prefix = [
+                    *(getattr(frappe.local, "pearnly_collection_prefix", None) or []),
+                    {"type": "text", "text": _("No match for “{0}”").format(typed[:40])}]
             _repeat(line_user_id, payload, reply_token)
     return True
 
@@ -518,12 +525,14 @@ def _type_company(line_user_id, payload, typed, reply_token):
         return _pick_company(line_user_id, payload, found[0][0], reply_token, note=found[0][1])
     if not found:
         return _ask_company(reply_token, payload, note=_("No match for “{0}”").format(typed[:40]))
-    if len(found) > MAX_CHOICES:
-        return _ask(reply_token, _("Too many matches; type a few more letters to narrow it down"))
+    # 结果太多：先列前 12 个（`match` 已按名称相同 / 开头相同排在前）可点，末行再请多打几个字（同共用层
+    # `write_precheck.line_ask`，NLT 12-03 #11）
+    more, found = len(found) > MAX_CHOICES, found[:MAX_CHOICES]
     payload["numbered"] = {"step": "company", "keys": [key for key, _label in found]}  # 打序号选（`_numbered`）
     _save(line_user_id, payload)
     _ask(reply_token, "\n".join([_("Found {0}. Tap the number to choose:").format(len(found))]
-                                + [f"{index}. {label}" for index, (_key, label) in enumerate(found, 1)]),
+                                + [f"{index}. {label}" for index, (_key, label) in enumerate(found, 1)]
+                                + ([_("Too many matches; type a few more letters to narrow it down")] if more else [])),
          [_button(text, _data("company", key)) for text, (key, _label) in zip(choice_labels([label for _key, label in found]), found)])
 
 
@@ -542,14 +551,19 @@ def _type_customer(line_user_id, payload, typed, reply_token):
     exact = [row for row in items if str(row["code"]).casefold() == typed.casefold()]
     if len(exact) == 1:
         return _pick_customer(line_user_id, payload, exact[0]["code"], reply_token)
+    if len(items) == 1 and found.get("invoices"):  # 打的是发票号、只对上一位客户：直接出他的发票
+        return _pick_customer(line_user_id, payload, items[0]["code"], reply_token)
     if not items:
         return _ask_customer(reply_token, note=_("No match for “{0}”").format(typed[:40]))
-    if int(found.get("total") or 0) > MAX_CHOICES:
-        return _ask(reply_token, _("Too many matches; type a few more letters to narrow it down"))
+    if payload.get("step") != "customer":  # 选发票那步打了别的客户（:func:`_type_on_invoices`）：回到选客户
+        payload.update(step="customer", picked=[])
     payload["offered"] = {row["code"]: row["name"] for row in items}
     _save(line_user_id, payload)
+    # 结果太多：先列前 12 个可点，末行再请多打几个字（同共用层 `write_precheck.line_ask`，NLT 12-03 #11）
     _ask(reply_token, "\n".join([_("Found {0}. Tap the number to choose:").format(len(items))]
-                                + [f"{index}. {row['code']} {row['name']}" for index, row in enumerate(items, 1)]),
+                                + [f"{index}. {row['code']} {row['name']}" for index, row in enumerate(items, 1)]
+                                + ([_("Too many matches; type a few more letters to narrow it down")]
+                                   if int(found.get("total") or 0) > len(items) else [])),
          [_button(text, _data("customer", row["code"])) for text, row in zip(choice_labels([row["name"] for row in items]), items)])
 
 
@@ -635,6 +649,22 @@ def _answer_invoice(line_user_id, payload, value, reply_token):
     payload["picked"] = [docnum for docnum in payload["order"] if docnum in picked]
     _save(line_user_id, payload)
     _show_invoices(payload, reply_token)
+
+
+def _type_on_invoices(line_user_id, payload, typed, reply_token):
+    """停在选发票这步打的字（NLT 12-03 #10：原来只把同一张卡原样再发一次）：列表里的单号 → 勾上 / 取消这张；否则同选客户那步
+    找客户（编号、名称、税号、发票号），对上别的客户就换过去；都对不上，卡上面说找不到。"""
+    wanted = typed.casefold()
+    docnum = next((docnum for docnum in payload.get("order") or [] if docnum.casefold() == wanted), None)
+    if docnum:
+        return _answer_invoice(line_user_id, payload, docnum, reply_token)
+    found = _service().customers(payload["company"], typed, limit=MAX_CHOICES) if typed else {"items": []}
+    codes = [row["code"] for row in found["items"]]
+    if not codes:
+        return _show_invoices(payload, reply_token, note=_("No match for “{0}”").format(typed[:40]))
+    if codes == [payload.get("customer")]:  # 还是这位客户：勾的不动
+        return _show_invoices(payload, reply_token)
+    _type_customer(line_user_id, payload, typed, reply_token)
 
 
 READING_CODES = ("express.masters_reading", "collection.mrerp_reading")  # 主档还在读（Express / MR.ERP）

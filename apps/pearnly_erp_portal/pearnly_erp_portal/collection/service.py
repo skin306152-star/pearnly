@@ -271,6 +271,7 @@ def customers(company, q="", start=0, limit=12) -> dict:
 
 
 INVOICE_WORDS_MAX = 5
+INVOICE_PART_MIN = 4  # 按单号的一段找客户：至少打几个字（主会话 12-03 定）
 
 
 def _book_customers(company):
@@ -297,11 +298,23 @@ def _customers_by_invoice(company, text, start, limit) -> dict:
     哪几个词是这家公司未收清发票的单号（快照，按单号精确对、最多几个词），回这些发票的客户。只认账本里在用的客户；单号与客户按原样比
     （库的排序规则把只差空白的当相等）。快照里没有（还没读过 / 已收清）就照旧是空。"""
     words = list(dict.fromkeys(text.split()))[:INVOICE_WORDS_MAX]
-    owners = []
-    for row in frappe.get_all(snapshot.DOCTYPE, filters={"company": company, "docnum": ["in", words]},
-                              fields=["docnum", "customer"], order_by="doc_date asc, docnum asc", limit_page_length=SEARCH_MAX):
-        if any(row.docnum.lower() == word.lower() for word in words) and row.customer and row.customer not in owners:
-            owners.append(row.customer)
+    owners, hits = [], {}  # hits：客户 → 对上的单号（网页下拉第二行显示，`api_collection_customer_search`）
+
+    def take(rows, same):
+        for row in rows:
+            if row.customer and any(same(row.docnum.lower(), word.lower()) for word in words):
+                if row.customer not in owners:
+                    owners.append(row.customer)
+                hits.setdefault(row.customer, []).append(row.docnum)
+
+    fields, order = ["docnum", "customer"], "doc_date asc, docnum asc"
+    take(frappe.get_all(snapshot.DOCTYPE, filters={"company": company, "docnum": ["in", words]}, fields=fields,
+                        order_by=order, limit_page_length=SEARCH_MAX), lambda docnum, word: docnum == word)
+    # 整串对不上：单号的一段也认（打 4 个字以上，NLT 12-03 #13：收款员会打发票号的后几位）
+    for word in [] if owners else [word for word in words if len(word) >= INVOICE_PART_MIN][:INVOICE_WORDS_MAX]:
+        part = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")  # 打的字当字面量（% _ \\ 不当通配符）
+        take(frappe.get_all(snapshot.DOCTYPE, filters={"company": company, "docnum": ["like", f"%{part}%"]},  # loop-query: 最多 5 个词
+                            fields=fields, order_by=order, limit_page_length=SEARCH_MAX), lambda docnum, word: word in docnum)
     if not owners:
         return {"items": [], "total": 0}
     book = _book_customers(company)
@@ -312,7 +325,8 @@ def _customers_by_invoice(company, text, start, limit) -> dict:
             CUSTOMER, filters={**master_access.ledger_filters(company), "is_active": 1, "express_code": ["in", owners]},
             fields=["express_code", "customer_name", "tax_id"], limit_page_length=SEARCH_MAX)}
     items = [{"code": code, "name": rows[code].customer_name, "tax_id": rows[code].tax_id or ""} for code in owners if code in rows]
-    return {"items": items[start:start + limit], "total": len(items)}
+    return {"items": items[start:start + limit], "total": len(items),
+            "invoices": {row["code"]: hits[row["code"]][:INVOICE_WORDS_MAX] for row in items[start:start + limit]}}
 
 
 def customer_code(company, given) -> str:

@@ -152,8 +152,11 @@ def api_collection_customer_search(txt="", company=None, start=0):
     if not company:
         return []
     found = _explained(service.customers, company, q=txt, start=start, limit=20)
-    # description 放税号：原生 Autocomplete 在本地再按「标签 + 说明 + 值」筛一遍，按税号搜到的不会被筛掉（11-15），下拉第二行就是税号
-    return [{"value": row["code"], "label": f"{row['code']} {row['name']}", "description": row.get("tax_id") or ""}
+    # description 放税号：原生 Autocomplete 在本地再按「标签 + 说明 + 值」筛一遍，按税号搜到的不会被筛掉（11-15），下拉第二行就是税号；
+    # 按发票号找到的客户再带上对上的单号（NLT 12-03 #13：不带就被本地那一遍筛掉，打发票号搜不到）
+    invoices = found.get("invoices") or {}
+    return [{"value": row["code"], "label": f"{row['code']} {row['name']}",
+             "description": " · ".join(filter(None, [row.get("tax_id") or "", *invoices.get(row["code"], [])]))}
             for row in found["items"]]
 
 

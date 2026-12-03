@@ -223,8 +223,8 @@ class Base(T.Base):
 
         def walk(node):
             if isinstance(node, dict):
-                if node.get("type") == "button":
-                    out.append(node["action"])
+                if node.get("type") == "button" or (node.get("type") == "box" and node.get("action")):
+                    out.append(node["action"])  # 发票行整行可点（box 自带 postback，NLT 12-03 #12）
                 for value in node.values():
                     walk(value)
             elif isinstance(node, list):
@@ -317,7 +317,11 @@ class Steps(Base):
                                                       "is_active": 1}
         self.tap("a=col&s=start")
         self.type("shop")
-        self.assertEqual(self.last_text(), "Too many matches; type a few more letters to narrow it down")
+        # NLT 12-03 #11：先列前 12 个可点（可打序号），末行再请多打几个字
+        lines = self.last_text().split("\n")
+        self.assertEqual((lines[0], len(lines), lines[-1]),
+                         ("Found 12. Tap the number to choose:", 14, "Too many matches; type a few more letters to narrow it down"))
+        self.assertEqual(len(self.buttons()), 13)  # 12 个 + 取消
         self.assertEqual(self.step(), "customer")
         self.type("nothing like it")
         self.assertIn("No match for “nothing like it”", self.last_text())
@@ -416,6 +420,62 @@ class Steps(Base):
         self.assertEqual(self.payload()["picked"], ["IV1"])
         self.tap("a=col&s=inv&v=IV3")  # 别的客户的发票：不是这一步给的
         self.assertEqual(self.last_text(), "This option is no longer current")
+
+    def test_typing_on_the_invoice_step_picks_a_listed_invoice_or_switches_customer(self):
+        """NLT 12-03 #10：选发票那步打字原来只把同一张卡原样再发一次。打列表里的单号＝点这一行；打别的客户（编号、名称、发票号）＝
+        换过去；都对不上，卡上面说找不到；还是这位客户的，勾的不动。"""
+        self.tap("a=col&s=start")
+        self.type(C1)
+        self.type("iv2")
+        self.assertEqual(self.payload()["picked"], ["IV2"])
+        self.type("ร้านป้า")                              # 还是这位客户：勾的不动、照出卡
+        self.assertEqual((self.step(), self.payload()["picked"]), ("invoices", ["IV2"]))
+        self.type("no such thing")
+        self.assertEqual((self.last()[0]["text"], self.last()[1]["type"]), ("No match for “no such thing”", "flex"))
+        self.assertEqual(self.payload()["picked"], ["IV2"])
+        self.type("IV3")                                  # 别的客户的发票号：换到那位客户，出他的发票
+        self.assertEqual((self.step(), self.payload()["customer"], self.payload()["order"], self.payload()["picked"]),
+                         ("invoices", "2100900", ["IV3"], []))
+        self.type("ร้าน")                                 # 对上好几位：回到选客户、列出来点
+        self.assertEqual((self.step(), [item["label"] for item in self.buttons()][:2]), ("customer", ["1. ร้านป้าแดง", "2. ร้านลุงชัย"]))
+        self.type("1")
+        self.assertEqual((self.step(), self.payload()["customer"]), ("invoices", C1))
+
+    def test_typing_something_unexpected_on_a_button_step_says_no_match_before_asking_again(self):
+        """NLT 12-03 #10 同类：按钮那几步（收款方式等）打了对不上的字，原来不说就重问；现在先说找不到。"""
+        self.tap("a=col&s=start")
+        self.type(C1)
+        self.tap("a=col&s=inv&v=IV1")
+        self.tap("a=col&s=invoices&v=done")
+        self.type("hello")
+        self.assertEqual(self.step(), "method")
+        self.assertEqual(self.last()[0]["text"], "No match for “hello”")
+        self.assertIn("Choose the collection method", self.last_text())
+
+    def test_an_invoice_row_is_tapped_as_a_whole_and_its_state_wraps_instead_of_being_cut(self):
+        """NLT 12-03 #12：选中后按钮字被截成「เลือก…」（按钮字不换行、只占一行的 1/3）。改成整行可点、右边的状态是能换行的字。"""
+        self.tap("a=col&s=start")
+        self.type(C1)
+        self.tap("a=col&s=inv&v=IV1")
+        rows = []
+
+        def walk(node):
+            if isinstance(node, dict):
+                if node.get("type") == "box" and node.get("action"):
+                    rows.append(node)
+                for value in node.values():
+                    walk(value)
+            elif isinstance(node, list):
+                for value in node:
+                    walk(value)
+
+        walk(self.last())
+        self.assertEqual([parse_qs(row["action"]["data"])["v"] for row in rows], [["IV1"], ["IV2"]])
+        for row, label in zip(rows, ("Selected", "Select")):
+            state = row["contents"][-1]
+            self.assertEqual((state["type"], state["contents"][0]["text"], state["contents"][0]["wrap"]), ("box", label, True))
+        self.assertNotIn('"type": "button", "style": "primary", "height": "sm", "color": "#6B3FF2", "action": {"type": "postback", '
+                         '"label": "Selected"', json.dumps(self.last()))
 
     def test_invoice_balances_already_reserved_by_another_collector_are_shown_net(self):
         T.Base.draft(self, "600", user="b@x")

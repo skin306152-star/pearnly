@@ -226,12 +226,14 @@ def search(payload, text) -> list | None:
                if row.get("code")]
     if not options:
         return [{"type": "text", "text": _("No match for “{0}”").format(str(text).strip()[:40])}, _row_question(asking)]
-    if len(options) > MAX_RESULTS:
-        return [_message(_("Too many matches; type a few more letters to narrow it down"), [])]
+    # 结果太多：先列前 12 个可点，末行再请多打几个字（同共用层 `write_precheck.line_ask`，NLT 12-03 #11）
+    more, options = len(options) > MAX_RESULTS, options[:MAX_RESULTS]
     asking["offered"] = [row["code"] for row in options]
     asking["offered_labels"] = [_option_label(row) for row in options]
     lines = [_("Found {0}. Tap the number to choose:").format(len(options))]
     lines += [f"{index}. {label}" for index, label in enumerate(asking["offered_labels"], 1)]
+    if more:
+        lines.append(_("Too many matches; type a few more letters to narrow it down"))
     return [_message("\n".join(lines), [_button(str(index), v="o", i=asking["i"], k=index - 1)
                                          for index in range(1, len(options) + 1)])]
 

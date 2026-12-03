@@ -311,13 +311,15 @@ def search(line_user_id, user, text, reply_token) -> bool:
         # 没找到：照这一步原来的问法与按钮再问一次（供应商 / 客户那几个最近用过的按钮还在，验收 10-24）
         _next(line_user_id, user, payload, reply_token, note=_("No match for “{0}”").format(str(text).strip()[:40]))
         return True
-    if len(found) > MAX_RESULTS:
-        _ask(reply_token, _("Too many matches; type a few more letters to narrow it down"), [])
-        return True
+    # 结果太多：先列前 12 个（`match` 已按名称相同 / 开头相同排在前）可点，末行再请多打几个字（同共用层
+    # `write_precheck.line_ask`，NLT 12-03 #11）
+    more, found = len(found) > MAX_RESULTS, found[:MAX_RESULTS]
     payload["offered"] = {step: [key for key, _label in found]}
     _save(line_user_id, payload)
     lines = [_("Found {0}. Tap the number to choose:").format(len(found))]
     lines += [f"{index}. {label}" for index, (_key, label) in enumerate(found, 1)]
+    if more:
+        lines.append(_("Too many matches; type a few more letters to narrow it down"))
     items = [_button(text, urlencode({"a": "erp", "s": step, "v": key}))
              for text, (key, _label) in zip(choice_labels([short_name(label) for _key, label in found]), found)]
     _ask(reply_token, "\n".join(lines), items)

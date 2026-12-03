@@ -792,6 +792,20 @@ class LineItems(Base):
                          [("service", None), ("goods", "P-9")])
         self.assertEqual(self.replies[-1], [{"card": "LI-1"}])
 
+    def test_too_many_items_found_lists_the_first_twelve_then_asks_for_more_letters(self):
+        """NLT 12-03 #11：结果太多原来只请多打几个字、不列；现在先列前 12 个可点（打序号也行），末行再请多打几个字。"""
+        self.add("LI-1", [self.row(), self.row()], warehouse="WH-1")
+        self.begin("LI-1")
+        self.tap("a=erp_item&v=each&n=LI-1")
+        self.tap("a=erp_item&v=pick&n=LI-1&i=0")
+        found = [(f"P-{index}", f"C{index} Box", False) for index in range(13)]  # `_products` 最多取 12 + 1
+        with patch.object(self.items, "_products", return_value=found):
+            self.say("box")
+        text = self.replies[-1][0]["text"].splitlines()
+        self.assertEqual((text[0], len(text), text[-1]),
+                         ("Found 12. Tap the number to choose:", 14, "Too many matches; type a few more letters to narrow it down"))
+        self.assertEqual(len(self.sessions["U1"]["payload"][self.items.ASKING]["offered"]), 12)
+
     def test_the_warehouse_is_asked_only_for_stock_lines_and_kept_for_the_batch(self):
         self.add("LI-1", [self.row(True, product="P1")])
         self.add("LI-2", [self.row(True, product="P2")])

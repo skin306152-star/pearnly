@@ -531,9 +531,8 @@ def search(line_user_id, user, text, reply_token) -> bool:
         _reply(reply_token, [_text(_("No match for “{0}”").format(wanted[:40])), _question(doc, asking)])
         line_flow.keep(line_user_id, payload)
         return True
-    if len(found) > MAX_CHOICES:
-        _reply(reply_token, _message(_("Too many matches; type a few more letters to narrow it down"), [], doc.name))
-        return True
+    # 结果太多：先列前 12 个可点，末行再请多打几个字（同共用层 `write_precheck.line_ask`，NLT 12-03 #11）
+    more, found = len(found) > MAX_CHOICES, found[:MAX_CHOICES]
     if step == "pick" and len(found) == 1 and found[0][2]:
         return _picked(line_user_id, payload, reply_token, doc, found[0][0]) or True  # 编码准确命中
     asking["offered"] = [row[0] for row in found]
@@ -541,6 +540,8 @@ def search(line_user_id, user, text, reply_token) -> bool:
     value = {"pick": "o", "warehouse": "w"}[step]
     lines = [_("Found {0}. Tap the number to choose:").format(len(found))]
     lines += [f"{index}. {row[1]}" for index, row in enumerate(found, 1)]
+    if more:
+        lines.append(_("Too many matches; type a few more letters to narrow it down"))
     extra = {"i": asking.get("i")} if step == "pick" else {}
     _reply(reply_token, _message("\n".join(lines), [_button(str(index), v=value, n=doc.name, k=index - 1, **extra)
                                                     for index in range(1, len(found) + 1)], doc.name))

@@ -13,6 +13,7 @@ from frappe import _
 from pearnly_erp_portal.integrations.line_cards import COLORS, _be_date, _kv, _separator
 
 ACCENT = COLORS["collection"]
+PICKED_ROW = ACCENT[:7] + "1A"  # 选中的发票行底色：收款色的淡底（LINE 支持 #RRGGBBAA）
 
 
 def _money(value) -> str:
@@ -53,16 +54,23 @@ def _invoice_row(docnum, payload):
     picked = docnum in (payload.get("picked") or [])
     kind = _kind((payload.get("kinds") or {}).get(docnum))
     due = _money(payload["due"][docnum])
-    button = _clean(_postback(_("Selected") if picked else _("Select"), _data("inv", docnum),
-                              "primary" if picked else "secondary"))
-    button["flex"] = 2
-    return {"type": "box", "layout": "horizontal", "margin": "md", "spacing": "sm", "alignItems": "center", "contents": [
-        {"type": "box", "layout": "vertical", "flex": 4, "contents": [
-            {"type": "text", "text": docnum, "size": "sm", "weight": "bold", "color": "#1B1B2B", "wrap": True},
-            {"type": "text", "text": " · ".join(part for part in (kind, _be_date(payload["dates"].get(docnum)),
-                                                                   _("Due {0}").format("-" + due if kind else due)) if part),
-             "size": "xxs", "color": "#777777", "wrap": True}]},
-        button]}
+    label = str(_("Selected") if picked else _("Select"))
+    # 整行可点（Flex box 自带 postback）；右边的状态是能换行的字，不是按钮——LINE 按钮字不换行，窄了就截成「เลือก…」
+    # （NLT 12-03 #12）。选中的行底色与状态字用收款色
+    state = {"type": "box", "layout": "vertical", "flex": 2, "paddingAll": "sm", "cornerRadius": "md", "justifyContent": "center",
+             "backgroundColor": ACCENT if picked else "#EEEEEE", "contents": [
+                 {"type": "text", "text": label, "size": "sm", "weight": "bold", "align": "center", "wrap": True,
+                  "color": "#FFFFFF" if picked else "#1B1B2B"}]}
+    return {"type": "box", "layout": "horizontal", "margin": "md", "spacing": "sm", "alignItems": "center", "paddingAll": "xs",
+            "cornerRadius": "md", "backgroundColor": PICKED_ROW if picked else "#FFFFFF",
+            "action": {"type": "postback", "label": label[:20], "data": _data("inv", docnum), "displayText": f"{label} {docnum}"[:300]},
+            "contents": [
+                {"type": "box", "layout": "vertical", "flex": 4, "contents": [
+                    {"type": "text", "text": docnum, "size": "sm", "weight": "bold", "color": "#1B1B2B", "wrap": True},
+                    {"type": "text", "text": " · ".join(part for part in (kind, _be_date(payload["dates"].get(docnum)),
+                                                                           _("Due {0}").format("-" + due if kind else due)) if part),
+                     "size": "xxs", "color": "#777777", "wrap": True}]},
+                state]}
 
 
 def invoices(payload) -> dict:

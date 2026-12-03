@@ -325,12 +325,13 @@ def search(line_user_id, text, reply_token) -> bool:
     if not found:
         _ask_account(line_user_id, payload, reply_token, note=_("No account set matches “{0}”").format(text[:40]))
         return True
-    if len(found) > MAX_RESULTS:
-        _ask(reply_token, _("Too many matches; type a few more letters to narrow it down"), [])
-        return True
+    # 结果太多：先列前 12 个可点，末行再请多打几个字（同共用层 `write_precheck.line_ask`，NLT 12-03 #11）
+    more, found = len(found) > MAX_RESULTS, found[:MAX_RESULTS]
     _offer(line_user_id, payload, [row["value"] for row in found], [row["label"] for row in found])
     lines = [_("Found {0}. Tap the number to choose:").format(len(found))]
     lines += [f"{index + 1}. {row['label']}" for index, row in enumerate(found)]
+    if more:
+        lines.append(_("Too many matches; type a few more letters to narrow it down"))
     items = [_button(str(index + 1), urlencode({"a": "cowork", "s": "account", "v": index}))
              for index in range(len(found))]
     _ask(reply_token, "\n".join(lines), items)
