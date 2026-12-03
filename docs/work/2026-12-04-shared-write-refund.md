@@ -13,7 +13,7 @@
   `test_stock_location.py`、`test_worker_payload_gate.py`、`test_multi_profile_worker.py` 共 211 项通过；`tests/test_companion_contract.py` OK。
 - 新旧逐字节：同一合成账套 7 个场景（基本、退款转账凭证、同单第二张、混合免税、免税金额栏、跨年复制客户档、按台号码）旧写法与新写法
   25 张 DBF 逐条记录原始字节全同（录入时刻固定）。
-- 回归插件 `scripts/express_regression_types/refund.py`：合成账套 1/1 ok（无 runner，索引与 CALSTA 未核）。
+- 回归插件 `scripts/express_regression_types/refund.py`（挑现成现销 HS 退 1 个）与 `refund_cross_year.py`（已知问题 #1：工作副本旁建期间前移一年、带分店号新客户档的原年度账套，跨年退货复制客户档）：合成账套各 1/1 ok（无 runner，索引与 CALSTA 未核）。
 
 ## 未做 / 待验
 - 测试机2 的 100 套 T 副本 + TEST / d2bak / NLTTEST 真 runner 回归（新旧逐字节 / 索引 = 整表重建 / 强制撤回 / CALSTA）：排期由窗口3 接手统一安排。
