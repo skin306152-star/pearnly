@@ -865,25 +865,25 @@ def stock_location_tables(locations) -> tuple:
     return S.LOCATION_TABLES if locations is not None else ()
 
 
-def record_locations(account_dir, moves, notes, rec=None):
-    """把这张单的库存变动记进各仓结存 STLOC → (读回要核的终值, 合并后的 notes)。账套没有 STLOC(moves 是 None)
-    什么都不做、notes 原样。``rec``:记录式写入,只记不写(``stock_location.apply(..., rec=)``)。"""
+def record_locations(account_dir, moves, notes, *, rec):
+    """把这张单的库存变动记进各仓结存 STLOC(记进记录器 ``rec``,不落盘)→ (读回要核的终值, 合并后的 notes)。账套没有 STLOC
+    (moves 是 None)什么都不做、notes 原样。"""
     if moves is None:
         return {}, notes
     try:
-        expected, extra = stock_location.apply(account_dir, moves, **_rec(rec))
+        expected, extra = stock_location.apply(account_dir, moves, rec=rec)
     except stock_location.LocationError as e:
         raise _WriteError(str(e), ERR_LOCATION) from e
     return expected, ({**(notes or {}), **extra} if extra else notes)
 
 
-def record_chains(account_dir, costing, rec=None) -> dict:
+def record_chains(account_dir, costing, *, rec) -> dict:
     """分仓计价账套:这张单动过的各 (存货, 仓) 批次链与本单货值记进 STLOC(``stock_chain``;STLOC 结存已由 ``record_locations`` 记好)
     → 读回要核的值。没有库存行 / 不分仓计价时什么都不做。"""
     book = (costing or {}).get("book")
     if book is None or not book.by_place:
         return {}
-    return stock_chain.write(account_dir, *book.chain_writes(), **_rec(rec))
+    return stock_chain.write(account_dir, *book.chain_writes(), rec=rec)
 
 
 def verify_chains(account_dir, expected) -> None:
