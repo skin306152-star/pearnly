@@ -4006,3 +4006,16 @@ covers = [
   "scripts/flows/cowork_stocktake_done_saves.py",
   "scripts/flows/stocktake_lib.py",
 ]
+
+[[flow]]
+id = "cc.operator.deep-link"
+title = "ERP CC 整页打开代录会话的链接（?c=op_…）：落在代录模式那段对话，地址仍带 ?c=，不落到直写首页（12-03 窗口 5 拼车所见）"
+module = "scripts/flows/cc_operator_deep_link.py"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "frontend/assistant/src/lib/nav.ts",
+  "frontend/assistant/src/lib/managed-agents/runtime-provider.tsx",
+]
