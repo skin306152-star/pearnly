@@ -409,7 +409,10 @@ function useRevealStep(frame: RefObject<HTMLDivElement | null>, view: GuideView 
     // 等这一步画好、量出高度（两帧：React 提交后浏览器排版一次）
     let frameId = requestAnimationFrame(() => {
       frameId = requestAnimationFrame(() => {
-        const top = viewport.querySelector<HTMLElement>('[data-slot="cc-thread-fade"]')?.offsetHeight ?? 0;
+        // 上沿被盖住的：电脑是滚动区顶上的淡出条；手机是浮在内容上的顶栏（.cc-mtopbar，滚动区不另加淡出），取盖进视口的那一截
+        const fade = viewport.querySelector<HTMLElement>('[data-slot="cc-thread-fade"]')?.offsetHeight ?? 0;
+        const bar = document.querySelector<HTMLElement>(".cc-mtopbar");
+        const top = Math.max(fade, bar ? bar.getBoundingClientRect().bottom - viewport.getBoundingClientRect().top : 0);
         const bottom = viewport.querySelector<HTMLElement>(".aui-thread-viewport-footer")?.offsetHeight ?? 0;
         watcher.reveal(card, { top, bottom });
       });

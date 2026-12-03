@@ -3148,6 +3148,21 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.cc.guide.wait-chart"
+title = "Cowork 版 CC 销售引导：账套科目表没读到时复核卡列等待原因、不算「已跳过」、卡片自己再取；读到后不切对话自己转成题卡，卡在对话最下面（12-03 录制 B）"
+module = "scripts/flows/cowork_cc_guide_wait_chart.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+  "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
+]
+
+[[flow]]
 id = "cowork.cc.guide.sales"
 title = "Cowork 版 CC 销售引导（直写）真页面：题卡逐题点 → 复核卡 →「立即录入」→ 结果卡已交出；运行 done、同意来自页面、推向本对话账套 T.8（实验栈没有识别，单据由 run.start(doc_ids) 交进来）"
 module = "scripts/flows/cowork_cc_guide_sales.py"
