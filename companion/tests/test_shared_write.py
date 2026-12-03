@@ -59,6 +59,19 @@ def test_the_plan_encodes_every_value_as_hex_in_the_tables_own_format(book):
     assert lines[2] == f"D|ARTRN|2|AMOUNT={b'-1.25'.hex().upper()}"
 
 
+def test_text_is_stripped_like_the_dbf_library_writes_it(book):
+    # 摘要按单据簿 JNLEXP 拼出、客户没有名字时末尾留一个不换行空格：dbf 库写字符栏先 strip()，共享写同样去掉（T7 / T8 / T9ASIAR 回归）
+    text = W.plan_text(book, [W.Append("ARTRN", {"NAME": "ร้าน\xa0", "DOCNUM": "  RE1 "})])
+    fields = dict(part.split("=") for part in text.splitlines()[0].split("|")[2].split(";"))
+    assert bytes.fromhex(fields["NAME"]) == "ร้าน".encode(S.CODEPAGE) and bytes.fromhex(fields["DOCNUM"]) == b"RE1"
+
+
+def test_a_swap_compares_the_old_value_as_read(book):
+    text = W.plan_text(book, [W.Swap("ARTRN", 1, {"NAME": (" 01", "001")})])
+    old, new = text.strip().split("NAME=")[1].split(">")
+    assert bytes.fromhex(old) == b" 01" and bytes.fromhex(new) == b"001"
+
+
 def test_a_plain_append_keeps_the_value_as_given(book):
     text = W.plan_text(book, [W.Append("ARTRN", {"SEQIT": "2"}, native=False)])
     assert bytes.fromhex(text.split("SEQIT=")[1].strip()) == b"2"

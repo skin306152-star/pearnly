@@ -138,12 +138,13 @@ def _structure(account_dir: Path, table: str) -> Dict[str, _Field]:
         t.close()
 
 
-def _text(name: str, kind: _Field, value: Value, right: bool = True) -> str:
+def _text(name: str, kind: _Field, value: Value, right: bool = True, written: bool = True) -> str:
     """一个字段值 → runner 认的文字（之后再转十六进制）。"""
     if kind.kind == "C":
-        text = "" if value is None else str(value)
-        if right and name in S.RIGHT_ALIGNED_FIELDS and text.strip():
-            text = text.strip().rjust(kind.length)
+        # 同 ``dbf`` 库写字符栏：两头空白（含不换行空格 \xa0）先去掉（``dbf.tables.update_character``），写出的字节与以前的直写一致
+        text = "" if value is None else (str(value).strip() if written else str(value))
+        if right and name in S.RIGHT_ALIGNED_FIELDS and text:
+            text = text.rjust(kind.length)
         return text
     if kind.kind in "NF":
         number = Decimal(str(value or 0))
@@ -158,8 +159,8 @@ def _text(name: str, kind: _Field, value: Value, right: bool = True) -> str:
     raise ValueError(f"field {name} type {kind.kind} is not written by shared write")
 
 
-def _hex(name: str, kind: _Field, value: Value, right: bool = True) -> str:
-    raw = _text(name, kind, value, right).encode(S.CODEPAGE, errors=S.UNICODE_ERRORS)
+def _hex(name: str, kind: _Field, value: Value, right: bool = True, written: bool = True) -> str:
+    raw = _text(name, kind, value, right, written).encode(S.CODEPAGE, errors=S.UNICODE_ERRORS)
     if kind.kind == "C":
         raw = raw[:kind.length]
     return raw.hex().upper()
@@ -189,7 +190,8 @@ def plan_text(account_dir: Path, ops: Sequence[Op]) -> str:
             lines.append(f"A|{op.table.upper()}|{';'.join(parts)}")
         elif isinstance(op, Swap):
             pairs = _pairs(account_dir, structures, op.table, {k: v for k, v in op.changes.items()})
-            parts = [f"{key}={_hex(key, kind, old)}>{_hex(key, kind, new)}" for key, kind, (old, new) in pairs]
+            # 比对用的旧值照读到的原样（开头的空格是数据，例：GLBAL 计算状态栏没算过的位）；要写的新值同 dbf 库去两头空白
+            parts = [f"{key}={_hex(key, kind, old, written=False)}>{_hex(key, kind, new)}" for key, kind, (old, new) in pairs]
             lines.append(f"S|{op.table.upper()}|{op.recno}|{';'.join(parts)}")
         else:
             pairs = _pairs(account_dir, structures, op.table, dict(op.deltas))
