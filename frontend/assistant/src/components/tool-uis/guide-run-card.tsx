@@ -26,7 +26,7 @@ import { NearBottom } from "@/lib/follow-scroll";
 import { shownError } from "@/lib/frappe";
 import type { AmountRow } from "@/lib/guide-inputs";
 import {
-  answerGuide, answeredOk, cancelGuide, rerouteGuide, refusedText, firstPosition, type GuideDecided, type GuideOption, type GuideQuestion, type GuideView, initialValue, isClosed, isEmpty,
+  answerGuide, answeredOk, cancelGuide, rerouteGuide, refusedText, restoreGuide, firstPosition, type GuideDecided, type GuideOption, type GuideQuestion, type GuideView, initialValue, isClosed, isEmpty,
   isDocReview, isWaiting, READING_TRIES, searchGuide, splitTotal, toSend, viewGuide, WAIT_TRIES, waitDelay,
 } from "@/lib/guide-run";
 import type { GuideRun } from "@/lib/managed-agents/reducer";
@@ -269,12 +269,25 @@ const Frame: FC<{ view: GuideView; children: React.ReactNode; head?: React.React
   </QuestionFrame>
 );
 
-/** 取消 / 失效（F5）：一行，不能点（共用骨架的一行态）。 */
-export const GuideClosed: FC<{ view: GuideView }> = ({ view }) => (
-  <CardLine slot="cc-guide-run" phase="cancelled"
-    attrs={{ "data-run": view.run, "data-status": view.stale ? "expired" : view.status, "data-ended": "", "aria-disabled": "true" }}
-    title={businessName(view.business)} answer={view.status === "cancelled" ? steps.cancelled : guide.expired} />
-);
+/** 取消 / 失效（F5）：一行，不能点（共用骨架的一行态）。按单据的卡被拒绝的：一行写「已拒绝 N」，带「撤回」（那几张回到待录，12-03）。 */
+export const GuideClosed: FC<{ view: GuideView; busy?: boolean; act?: Act }> = ({ view, busy, act }) => {
+  const held = view.rejected ?? [];
+  const answer = held.length && act ? (
+    <span className="flex min-w-0 items-center gap-(--cc-space-8)">
+      <span className="min-w-0 flex-1">{guide.rejected(held.length)}</span>
+      <Button type="button" variant="ghost" size="xs" data-slot="cc-guide-restore" disabled={busy}
+        onClick={() => act(() => restoreGuide(view.run, view.version))}>
+        {guide.withdraw}
+      </Button>
+    </span>
+  ) : view.status === "cancelled" ? steps.cancelled : guide.expired;
+  return (
+    <CardLine slot="cc-guide-run" phase="cancelled"
+      attrs={{ "data-run": view.run, "data-status": view.stale ? "expired" : view.status, "data-ended": "",
+        ...(held.length ? { "data-rejected": String(held.length) } : { "aria-disabled": "true" }) }}
+      title={businessName(view.business)} answer={answer} />
+  );
+};
 
 /** 按单据的题卡（documents 源的题卡段）：就是第 1 期那张卡（同一组件、同一种答案 [{key, value}]），交给这次引导。代录时卡头
  *  （写入 公司 · 账套 · 电脑）与登录 / 事实行在同一张卡的上半截，题目接在下面（一张卡，不另起一张）。 */
@@ -308,7 +321,7 @@ export const GuideRunView: FC<{
   view: GuideView; sessionId: string | null; busy: boolean; failure: string; act: Act; decidedOpen?: boolean;
   /** 卡片还在过一会儿再取（等待里转圈用；取的次数用完就不转了，原因句照旧） */ polling?: boolean;
 }> = ({ view, sessionId, busy, failure, act, decidedOpen, polling }) => {
-  if (isClosed(view)) return <GuideClosed view={view} />;
+  if (isClosed(view)) return <GuideClosed view={view} busy={busy} act={act} />;
   const props = { view, sessionId, busy, failure, act, polling };
   const documents = view.source === "documents";
   const head = documents ? (

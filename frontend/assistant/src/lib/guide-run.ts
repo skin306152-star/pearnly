@@ -96,6 +96,8 @@ export type GuideView = {
   run: string; business: string; status: GuideStatus | string; version: number; company?: string; ledger?: string; period?: string;
   /** 用户最后一次动它的时刻（服务端 run.view，12-03 起；同事件的 acted_at） */
   acted_at?: string;
+  /** 按单据的卡点「拒绝」结束：标了「已拒绝」、还没撤回的票（12-03；结束的卡上给「撤回」） */
+  rejected?: string[];
   /** N5：confirm = 「确定」；allow = 允许卡样式（拒绝 / 允许） */
   consent?: "confirm" | "allow";
   /** 允许式确定的问句（同线上允许卡「要……吗」，服务端按本页语言翻好；引擎窗口 11-16 约定）；没有时标题栏写业务名 */
@@ -135,7 +137,9 @@ export type GuideTransport = {
   reopen: (run: string, step: string, version: number) => Promise<GuideView>;
   /** N1b：确定之后结果里的追问（P3 加 guide_follow） */
   follow: (run: string, answers: Record<string, unknown>, version: number) => Promise<GuideView>;
-  cancel: (run: string) => Promise<GuideView>;
+  cancel: (run: string, reject?: boolean) => Promise<GuideView>;
+  /** 被拒绝结束的卡上撤回（按单据，12-03） */
+  restore?: (run: string, version: number) => Promise<GuideView>;
   /** 没点业务交的票按票面方向改投（view.reroute 时调） */
   reroute?: (run: string) => Promise<GuideView>;
   search: (run: string, key: string, txt: string, start: number) => Promise<GuidePage>;
@@ -158,7 +162,8 @@ const real: GuideTransport = {
   edit: (run, docId, field, value, version) => post<GuideView>("guide_edit", { run_name: run, doc_id: docId, field, value, version }),
   reopen: (run, step, version) => post<GuideView>("guide_reopen", { run_name: run, step, version }),
   follow: (run, answers, version) => post<GuideView>("guide_follow", { run_name: run, answers: JSON.stringify(answers), version }),
-  cancel: (run) => post<GuideView>("guide_cancel", { run_name: run }),
+  cancel: (run, reject) => post<GuideView>("guide_cancel", { run_name: run, ...(reject ? { reject: 1 } : {}) }),
+  restore: (run, version) => post<GuideView>("guide_restore", { run_name: run, version }),
   reroute: (run) => post<GuideView>("guide_reroute", { run_name: run }),
   search: (run, key, txt, start) =>
     get<GuidePage>("guide_search", { run_name: run, key, txt, start, page_length: SEARCH_PAGE }),
@@ -179,7 +184,10 @@ export const confirmGuide = (run: string, version: number, seen?: string) => tra
 export const editGuide = (run: string, docId: string, field: string, value: string, version: number) => transport.edit(run, docId, field, value, version);
 export const reopenGuide = (run: string, step: string, version: number) => transport.reopen(run, step, version);
 export const followGuide = (run: string, answers: Record<string, unknown>, version: number) => transport.follow(run, answers, version);
-export const cancelGuide = (run: string) => transport.cancel(run);
+/** ``reject``：卡上点「拒绝」（按单据的卡上的票这次不入账）；业务胶囊上取消选择不带。 */
+export const cancelGuide = (run: string, reject?: boolean) => transport.cancel(run, reject);
+/** 被拒绝结束的卡上点「撤回」：那几张票回到待录。替身没有时照旧取卡。 */
+export const restoreGuide = (run: string, version: number) => (transport.restore ? transport.restore(run, version) : transport.view(run));
 export const rerouteGuide = (run: string) => (transport.reroute ? transport.reroute(run) : transport.view(run));
 export const guideFiles = (sessionId: string | null): GuideFiles | null => (sessionId ? transport.files(sessionId) : null);
 export const searchGuide = (run: string, key: string, txt: string, start = 0) => transport.search(run, key, txt, start);

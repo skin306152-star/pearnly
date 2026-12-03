@@ -87,6 +87,20 @@ class GuideRunCardTests(unittest.TestCase):
             self.assertIn(f'@frappe.whitelist(methods=["GET"])\ndef {name}(', api)
 
 
+    def test_only_the_cards_reject_marks_tickets_and_the_ended_card_offers_withdraw(self):
+        # 12-03 主会话：复核卡上点「拒绝」= 这几张这次不入账；业务胶囊上取消选择业务不算；结束的卡上「已拒绝 N」带「撤回」
+        lib = read("lib/guide-run.ts")
+        self.assertIn('post<GuideView>("guide_cancel", { run_name: run, ...(reject ? { reject: 1 } : {}) })', lib)
+        self.assertIn('post<GuideView>("guide_restore", { run_name: run, version })', lib)
+        self.assertIn("cancelGuide(view.run, true)", read("components/tool-uis/guide-review.tsx"))
+        self.assertIn("cancelGuide(open.run)", read("components/assistant-ui/thread.tsx"))
+        card = read("components/tool-uis/guide-run-card.tsx")
+        self.assertIn("act(() => restoreGuide(view.run, view.version))", card)
+        self.assertIn("guide.rejected(held.length)", card)
+        api = (ROOT / "apps/pearnly_core/pearnly_core/assistant/api.py").read_text(encoding="utf-8")
+        self.assertIn('@frappe.whitelist(methods=["POST"])\ndef guide_restore(run_name, version):', api)
+
+
 class PageEndpointTests(unittest.TestCase):
     """页面（A2 的 lib/guide-run.ts）调的每个引导接口在服务端都有，方法对、参数名对、交给引擎同名的函数（约定见共享笔记
     「引导卡页面接口-约定-11-19.md」）：改一步 guide_reopen、就地改一格 guide_edit、结果里的追问 guide_follow、确定带复核指纹 seen。"""

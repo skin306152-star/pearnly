@@ -41,7 +41,7 @@ type Props = { view: GuideView; sessionId: string | null; busy: boolean; failure
  *  允许卡式确定（N5）是「允许」（主会话 11-16 定）。 */
 function decideButtons({ view, act }: Props, ready: boolean, seen?: string, label?: string): FrameButton[] {
   const confirm = () => act(() => confirmGuide(view.run, view.version, seen));
-  const cancel = () => act(() => cancelGuide(view.run));
+  const cancel = () => act(() => cancelGuide(view.run, true));   // 卡上点「拒绝」：这几张这次不入账（可在结束的卡上撤回）
   const allow = view.consent === "allow";
   return [
     { slot: "cc-guide-cancel", label: t("deny"), onClick: cancel },
