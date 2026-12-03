@@ -71,7 +71,7 @@ def test_none_numerics_are_blank_and_verbatim_fields_keep_their_bytes(book):
                               W.Delete("ARTRN", 2)])
     first, second = text.splitlines()
     fields = dict(part.split("=") for part in first.split("|")[2].split(";"))
-    assert fields["AMOUNT"] == "" and bytes.fromhex(fields["SEQIT"]) == b" 1 "
+    assert "AMOUNT" not in fields and bytes.fromhex(fields["SEQIT"]) == b" 1 "   # 追加时 None 数字栏不进清单（新行本来空白）
     assert second == "X|ARTRN|2"
 
 
