@@ -43,11 +43,6 @@ def live_rows(table):
     for r in table:
         if not dbf.is_deleted(r):
             yield r
-    # 照写全路径（12-04）：记录式写入期间（``shared_write.recording(rec)``），同一账套同一张表的本单待追加行接在盘上活行之后，
-    # 让按码读主档的函数看得见本单刚新建的供应商 / 客户 / 商品（旧写法新行已在盘上，读得到）。不在记录期间：原样。
-    from . import shared_write
-
-    yield from shared_write.pending_rows(table)
 
 
 def orgnum_to_branch5(v) -> str:
