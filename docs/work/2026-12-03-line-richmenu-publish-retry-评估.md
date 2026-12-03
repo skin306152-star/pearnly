@@ -128,3 +128,12 @@
   速度等（40 / 60 / 90 秒，`rich_menu.RATE_DELAYS`），不再用 2 / 5 / 15 秒。积压的旧套因此分几次部署删完（ERP 各频道约 4 次、testerp 约 5 次）。
 - 同一次实测（窗口 5）：149 套逐套重试 429 跑了约 10 分钟，释放发布锁时 `LockNotOwnedError`，整个频道记失败、汇总写 `deleted 0`，实际删了 129 套
   （正在用的 60 套全在）。已改：一次最多删 35 套、429 立即停（几十秒内做完）；删完后锁释放出错照样报实际删了几套，PRUNE 行另记 `lock_error`。
+
+## 15. 真机记录（窗口 5 在拼车里测，12-03）
+被测提交 71d2c024a 之后本分支只改了删旧套的限额、429 即停和锁出错时的计数（`line_surfaces/{rich_menu,prune,__main__}.py`），不碰菜单内容与 LIFF / 盘点入口。
+
+真机记录 | cowork.scan.line.stocktake.liff-camera | 2026-12-03 | 71d2c024a | 三星 SM-A146P + 测试机1 全屏码图 | 通过 | 拼车 train-1203-cowork 2208042cc：Cowork-test 富菜单「库存盘点」→ LIFF 打开盘点 → 开始盘点 → 扫码 → LINE 原生授权「仅允许本次」→ 出画面 → 读出 EAN-13 → 认出对应商品，关弹窗不记数
+真机记录 | erp.scan.line.stocktake.liff-camera | 2026-12-03 | 71d2c024a | 三星 SM-A146P + 测试机1 全屏码图 | 通过 | 拼车 train-1203-erp 36b0a67ae：ERP-TEST 富菜单「盘点」→ LIFF → 新建盘点单 → 开始盘点 → LINE 原生授权 → 读出 Code128 → 认出对应物料，不记数
+真机记录 | erp.line.menu.manual | 2026-12-03 | 71d2c024a | 三星 SM-A146P | 通过 | 拼车 train-1203-erp 36b0a67ae：sync 前、sync 并删掉 129 套旧菜单后各走一遍：富菜单 6 格（第 5 格锁）→「使用手册」→ 选功能 → 3 个视频按钮；点视频打开 YouTube
+
+命令行（窗口 5）：testcowork / testerp `check` 均 drift []；testerp 只读 prune 210 / 正在用 61 / 可删 149；sync 发布 published false、清旧套实删 129（暴露 LINE 配额与锁计数两处，已在第 14 节修）。
