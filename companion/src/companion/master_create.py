@@ -92,12 +92,13 @@ def _row_branch(r) -> str:
     return S.orgnum_to_branch5(getattr(r, "ORGNUM", 0))
 
 
-def party_orgnum(account_dir: Path, table: str, codefield: str, code: str) -> int:
+def party_orgnum(account_dir: Path, table: str, codefield: str, code: str, rec=None) -> int:
     """对方档(APMAS/ARMAS)这条码的 ORGNUM(分店号,0 = 总店);查不到按总店 0。
 
     凭证表头与进 / 销项税记录的分店号跟着对方档走(真账:表头 = 档 99%+,税记录 = 表头 99%+),
-    税表(ภ.พ.30)上的分店一栏就是它。
+    税表(ภ.พ.30)上的分店一栏就是它。照写时(当前记录器,或 ``rec``)盘上没有再认本单待追加的同码新档(旧写法建完即落盘,读得到)。
     """
+    rec = _active(rec)
     code = str(code or "").strip()
     if not code:
         return 0
@@ -108,6 +109,9 @@ def party_orgnum(account_dir: Path, table: str, codefield: str, code: str) -> in
                 return int(S.orgnum_to_branch5(getattr(r, "ORGNUM", 0)))
     finally:
         t.close()
+    for row in _pending(rec, table):
+        if str(row.get(codefield) or "").strip() == code:
+            return int(S.orgnum_to_branch5(row.get("ORGNUM") or 0))
     return 0
 
 
@@ -158,6 +162,17 @@ def _norm_match(name: str) -> str:
     return "".join(ch for ch in s if ch.isalnum())
 
 
+
+
+def _active(rec):
+    """照写的记录器：调用方给了就用它，没给就取这次写入正在记录的（``with shared_write.recording(rec):``，``W.current()``）；都没有回 None（写函数的外壳 ``records`` 再自己开一个）。"""
+    if rec is not None:
+        return rec
+    from . import shared_write as W
+
+    return W.current()
+
+
 def _open(account_dir: Path, name: str, mode):
     t = dbf.Table(str(account_dir / f"{name}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     t.open(mode)
@@ -165,7 +180,21 @@ def _open(account_dir: Path, name: str, mode):
 
 
 # 记录式写入（照写，12-03）：带 ``rec``（A 层记录器，一张单一个）时不落盘，追加 / 改记进 ``rec``，一次交 runner APPLY；
-# 查重、发新码同时看本单待追加的行；读回由调用方在 APPLY 后调 :func:`verify_created`。不带 ``rec`` 照旧写。
+# 查重、发新码同时看本单待追加的行；读回由调用方在 APPLY 后调 :func:`verify_created`。不给、也不在记录中：外壳 ``_records`` 自己开一个，返回前提交、读回。
+
+
+def _records(func):
+    """写函数外壳(同 ``product_master.records``):没给记录器、也不在记录中时自己开一个,返回前提交并读回。"""
+    import functools
+
+    @functools.wraps(func)
+    def run(account_dir, *args, rec=None, **kwargs):
+        from . import product_master
+
+        with product_master.recorder_for(account_dir, rec) as active:
+            return func(account_dir, *args, rec=active, **kwargs)
+
+    return run
 
 
 def _pending(rec, table: str) -> List[dict]:
@@ -248,6 +277,7 @@ def _find_code(
     只认还算数的档:会计删掉一个客户后复用它的码,新单就挂在 Express 里根本列不出来的
     对手方上 —— 单据落地了却查无此客户,比多建一个档难查得多。
     """
+    rec = _active(rec)
     tax = (tax_id or "").strip()
     name = _norm_space(core_name)
     want_branch = _branch_no(branch)
@@ -337,6 +367,7 @@ def _ar_acc_from_lines(lines, fallback: str) -> str:
 
 def _code_exists(account_dir: Path, table: str, codefield: str, code: str, rec=None) -> bool:
     """这个码在这张表里还算数(只看未删的行:删掉的客户不能再用来挂新单;``rec``:本单待追加的也算)。"""
+    rec = _active(rec)
     t = _open(account_dir, table, dbf.READ_ONLY)
     try:
         if any((getattr(r, codefield) or "").strip() == code for r in S.live_rows(t)):
@@ -349,6 +380,7 @@ def _code_exists(account_dir: Path, table: str, codefield: str, code: str, rec=N
 PARTY_CODE = {"APMAS": "SUPCOD", "ARMAS": "CUSCOD"}
 
 
+@_records
 def move_party_balance(account_dir: Path, table: str, code: str, amount: Decimal, *, received=None, rec=None) -> bool:
     """对方档余额（``APMAS / ARMAS.BALANCE``）加 ``amount``（减就传负数），照 Express 原生（11-07 取证）：
 
@@ -359,27 +391,11 @@ def move_party_balance(account_dir: Path, table: str, code: str, amount: Decimal
     以前 CC 只加月桶不加余额，原生作废 CC 写的单时余额被多减一次（TEST RR691107-001）。老表没有这一栏不写；只改未删的行。
     找不到这个码返回 False（调用方在写前备份里，已建好档，正常不会发生）。
 
-    带 ``rec``（照写）：余额记成「按增量加」（锁内重读再加，别人同时改的照样算进去）；最后进货日只往后记，记成「比对后改」
+    照写（记录器，见 ``product_master.recorder_for``）：余额记成「按增量加」（锁内重读再加，别人同时改的照样算进去）；最后进货日只往后记，记成「比对后改」
     （旧值 = 现在读到的，别人刚改过就整单停下重来）；这个对方档是本单刚建、还没落盘的，直接并进那条待追加的值。
     """
-    if rec is not None:
-        return _party_balance_ops(Path(account_dir), table, code, Decimal(str(amount)), received, rec)
-    t = _open(Path(account_dir), table, dbf.READ_WRITE)
-    try:
-        names = {name.upper() for name in t.field_names}
-        field = PARTY_CODE[table]
-        for r in S.live_rows(t):
-            if (getattr(r, field) or "").strip() != code:
-                continue
-            with r as rec:
-                if "BALANCE" in names:
-                    rec["BALANCE"] = float(Decimal(str(rec["BALANCE"] or 0)) + Decimal(str(amount)))
-                if received is not None and "LASRCV" in names and (rec["LASRCV"] is None or rec["LASRCV"] < received):
-                    rec["LASRCV"] = received
-            return True
-        return False
-    finally:
-        t.close()
+    rec = _active(rec)
+    return _party_balance_ops(Path(account_dir), table, code, Decimal(str(amount)), received, rec)
 
 
 def party_balance_ops(account_dir: Path, table: str, code: str, amount: Decimal) -> list:
@@ -464,14 +480,6 @@ def _cash_customer(account_dir: Path) -> str:
         t.close()
     hits = [h for h in hits if h]
     return hits[0] if len(hits) == 1 else ""
-
-
-def _reindex(account_dir: Path, table: str) -> None:
-    t = _open(account_dir, table, dbf.READ_WRITE)
-    try:
-        t.reindex()
-    finally:
-        t.close()
 
 
 def find_supplier_code(
@@ -604,11 +612,8 @@ def verify_customer_row(
 
 
 def _put(table, name: str, rec, row: dict) -> None:
-    """新建对方档的一行:带记录器记进去(同 dbf 库原样写,``native=False``),不带照旧直接追加。"""
-    if rec is not None:
-        rec.append(name, row, native=False)
-    else:
-        table.append(row)
+    """新建对方档的一行记进记录器(同 dbf 库原样写,``native=False``);``table`` 只读打开,只用来看有哪些栏。"""
+    rec.append(name, row, native=False)
 
 
 def created_parties(rec) -> List[Tuple[str, str, str]]:
@@ -672,6 +677,7 @@ def _payterm(table, days) -> dict:
     return {"PAYTRM": int(days)}
 
 
+@_records
 def ensure_supplier(
     account_dir: Path,
     entry,
@@ -681,7 +687,8 @@ def ensure_supplier(
     ap_acc: str = "",
     rec=None,
 ) -> str:
-    """find-or-create 供应商,返回 SUPCOD。不带 ``rec``:已在备份-回滚事务内调用;带 ``rec``:只记追加,读回见 :func:`verify_created`。"""
+    """find-or-create 供应商,返回 SUPCOD。照写:只记进记录器(``product_master.recorder_for``),读回见 :func:`verify_created`。"""
+    rec = _active(rec)
     if entry.supplier_code:
         return entry.supplier_code
     core = _strip_prename(entry.supplier_name)
@@ -704,7 +711,7 @@ def ensure_supplier(
                and Decimal(str(getattr(entry, "vat_amount", "0") or "0")) != 0)
     addr1, addr2, addr3 = _split_address(getattr(entry, "supplier_address", ""))
 
-    t = _open(account_dir, "APMAS", dbf.READ_ONLY if rec is not None else dbf.READ_WRITE)
+    t = _open(account_dir, "APMAS", dbf.READ_ONLY)
     try:
         _put(t, "APMAS", rec,
             {
@@ -732,15 +739,10 @@ def ensure_supplier(
         )
     finally:
         t.close()
-    if rec is not None:
-        return code
-    _reindex(account_dir, "APMAS")
-    err = verify_supplier_row(account_dir, code, tax_id=entry.supplier_tax_id)
-    if err:  # 建完读不回 → 抛错,由 writer 备份回滚
-        raise ValueError(err)
-    return code
+    return code   # 读回在提交后(verify_created)
 
 
+@_records
 def ensure_customer(
     account_dir: Path,
     entry,
@@ -750,10 +752,11 @@ def ensure_customer(
     ar_acc: str = "",
     rec=None,
 ) -> str:
-    """find-or-create 客户,返回 CUSCOD。已在备份-回滚事务内调用。
+    """find-or-create 客户,返回 CUSCOD。照写:只记进记录器(``product_master.recorder_for``),读回见 :func:`verify_created`。
 
     现金客户(云端给 เงินสด):这套账里有这个码就用;没有就认这套账自己唯一的现金客户(按名称);
     再没有才建一个 เงินสด(以前直接写这个码,62 套里 56 套根本没有这个客户 → 单据挂在查无此人的客户上)。"""
+    rec = _active(rec)
     wanted = ""
     if entry.customer_code:
         if entry.customer_code != CASH_CUSTOMER or _code_exists(account_dir, "ARMAS", "CUSCOD", CASH_CUSTOMER, rec):
@@ -781,7 +784,7 @@ def ensure_customer(
         raise ValueError("新客户没有可用的应收科目(分录与账套默认科目都没有)")
     addr1, addr2, addr3 = _split_address(getattr(entry, "customer_address", ""))
 
-    t = _open(account_dir, "ARMAS", dbf.READ_ONLY if rec is not None else dbf.READ_WRITE)
+    t = _open(account_dir, "ARMAS", dbf.READ_ONLY)
     try:
         _put(t, "ARMAS", rec,
             {
@@ -808,10 +811,4 @@ def ensure_customer(
         )
     finally:
         t.close()
-    if rec is not None:
-        return code
-    _reindex(account_dir, "ARMAS")
-    err = verify_customer_row(account_dir, code, tax_id=entry.customer_tax_id)
-    if err:  # 建完读不回 → 抛错,由 writer 备份回滚(与 ensure_supplier 同口径)
-        raise ValueError(err)
-    return code
+    return code   # 读回在提交后(verify_created)
