@@ -127,3 +127,13 @@
 1. testenv 副本（主会话排队）：跑 `scripts/smoke/run.py --diff` 自动入口；挂只读读数浮层，确认后请主会话安排用户 iPhone LINE 录屏（百度键盘收起键 + 系统键盘各一次）。
 2. 三星：Chrome / LINE 竖屏收键盘、横屏 CC 输入框。
 3. 本机 cand-local（排队，本机重活上限 2 份）；最终头全闸门。
+
+## 12-03 iPhone 复录（18:01，testcowork Cowork 车 adab31261 含 38636d58b + 读数浮层）：通过
+
+| 收法 | 页面时间 | 读数 | 页头 |
+|---|---|---|---|
+| 百度收起键收「票面日期」（光标留在格里） | 20.64 收起 / 23.66 | `sy0 ih734 shell734 var734px hd0` → 可见区回 768 后 `shell768 hd0`，焦点仍 TEXTAREA | 完整 |
+| 同上第二次 | 34.20 收起 / 36.52 | `sy0 hd0`，焦点仍 TEXTAREA | 完整 |
+| 系统键盘（English US）「物料」页签底部格，点「完成」 | 53.49 | `sy0 ih768 doc768/734 shell768 var768px hd0`，焦点 BODY | 完整 |
+
+键盘开着时外壳为框架原样 `shell768`；iOS 弹键盘时整页上推（如 `sy95`）是系统行为，收起即回顶。帧 `~/pearnly-devtools/handoff-1203/keyboard-shell/frames1801/`。
