@@ -128,6 +128,20 @@ def _state(folder: Path):
             if path.is_file()}
 
 
+def _live_state(folder: Path):
+    """每张表还算数的行（原始字节）。记录式写入撤回时追加的行打删除标记、改过的写回旧值（同 Express 作废），文件字节不再与写前相同，
+    比的是未删行。"""
+    out = {}
+    for path in sorted(folder.glob("*.DBF")):
+        table = dbf.Table(str(path), codepage=S.CODEPAGE)
+        table.open(dbf.READ_ONLY)
+        try:
+            out[path.name] = [bytes(record._data) for record in table if not dbf.is_deleted(record)]
+        finally:
+            table.close()
+    return out
+
+
 def _stloc(acct, code, loc):
     rows = _rows(acct, "STLOC", STKCOD=code, LOCCOD=loc)
     assert len(rows) <= 1
@@ -215,7 +229,7 @@ def test_without_any_code_the_main_warehouse_stloc_row_is_kept_like_express(acct
 
     for module in (W, WS):
         monkeypatch.setattr(module, "_backup", backup)
-    res = _buy(acct, _purchase([_item("ICE01", 10, 100.0, "stock_item")]), make_backup=True)
+    res = _buy(acct, _purchase([_item("ICE01", 10, 100.0, "stock_item")]), make_backup=True)  # 进货是记录式写入，不备份
     assert res.ok, res.error
     sale = _sell(acct, _sale([_item("ICE01", 3, 90.0, "stock_sale")]), make_backup=True)
     assert sale.ok, sale.error
@@ -224,7 +238,7 @@ def test_without_any_code_the_main_warehouse_stloc_row_is_kept_like_express(acct
     assert row["LOCBAL"] == 12.0 and row["QTY1"] == 10.0 and row["QTY3"] == -3.0  # 期初 5 + 10 − 3
     assert row["LOCBAL"] == row["BEGBAL"] + sum(row[f"QTY{m}{s}"] for s in ("", "NY") for m in range(1, 13))
     assert row["LPURDAT"] == dt.date(2026, 1, 15) and row["LSELDAT"] == dt.date(2026, 3, 20)
-    assert backed == [S.PURCHASE_BACKUP_TABLES + S.LOCATION_TABLES, S.SALES_BACKUP_TABLES + S.LOCATION_TABLES]
+    assert backed == [S.SALES_BACKUP_TABLES + S.LOCATION_TABLES]
     assert _stloc(acct, "ICE01", "02") is None
 
 
@@ -232,13 +246,8 @@ def test_an_account_set_without_stloc_is_untouched_when_no_code_is_given(acct, m
     (acct / "STLOC.DBF").unlink()
     for extra in acct.glob("STLOC.*"):
         extra.unlink()
-    backed = []
-    real_backup = W._backup
-    monkeypatch.setattr(W, "_backup", lambda account_dir, tables=None: backed.append(tables) or real_backup(
-        account_dir, tables))
-    res = _buy(acct, _purchase([_item("ICE01", 10, 100.0, "stock_item")]), make_backup=True)
+    res = _buy(acct, _purchase([_item("ICE01", 10, 100.0, "stock_item")]))
     assert res.ok, res.error
-    assert backed == [S.PURCHASE_BACKUP_TABLES]
     assert not (acct / "STLOC.DBF").exists()
 
 
@@ -256,7 +265,7 @@ def test_a_material_created_with_the_document_gets_its_stloc_row(acct):
 
 
 def test_a_failure_after_stloc_was_written_restores_it(acct, monkeypatch):
-    before = _state(acct)
+    before = _live_state(acct)
 
     def boom(*_args, **_kwargs):
         raise W._WriteError("forced", W.ERR_VERIFY)
@@ -264,21 +273,21 @@ def test_a_failure_after_stloc_was_written_restores_it(acct, monkeypatch):
     monkeypatch.setattr(W, "_verify", boom)
     res = _buy(acct, _purchase([_item("ICE01", 10, 100.0, "stock_item")], loccod="02"), make_backup=True)
     assert not res.ok and res.error_code == W.ERR_VERIFY
-    assert _state(acct) == before  # STLOC 在备份里，一起还原
+    assert _live_state(acct) == before  # STLOC 与整张单一起按撤销日志撤回
 
 
 def test_a_readback_that_does_not_match_rolls_back(acct, monkeypatch):
-    before = _state(acct)
+    before = _live_state(acct)
     real = stock_location.apply
 
-    def lying(account_dir, moves):
-        expected, notes = real(account_dir, moves)
+    def lying(account_dir, moves, **kwargs):
+        expected, notes = real(account_dir, moves, **kwargs)
         return {key: {**values, "LOCBAL": values["LOCBAL"] + 1} for key, values in expected.items()}, notes
 
     monkeypatch.setattr(stock_location, "apply", lying)
     res = _buy(acct, _purchase([_item("ICE01", 10, 100.0, "stock_item")], loccod="02"), make_backup=True)
     assert not res.ok and res.error_code == W.ERR_VERIFY and res.evidence["table"] == "STLOC"
-    assert _state(acct) == before
+    assert _live_state(acct) == before
 
 
 def test_a_date_outside_the_fiscal_calendar_keeps_the_balance_and_reports_the_bucket(acct):
