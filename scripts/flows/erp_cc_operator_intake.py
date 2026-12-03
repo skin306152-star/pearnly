@@ -209,13 +209,19 @@ def steps(params, camera_code=None):
          "   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(box,' '); "
          "   box.dispatchEvent(new Event('input',{bubbles:true})); } "
          "   await until(()=>qa('[data-slot=\"cc-askq-choice\"]').length>0,80); qa('[data-slot=\"cc-askq-choice\"]')[0]?.click(); } } "
-         " await sleep(300); asked.push({q: qn, options: opts.map(o=>o.innerText.trim())}); const n=c.querySelector('[data-slot=\"cc-askq-next\"]'); if(!n||n.disabled) break; n.click(); "
+         " await sleep(300); const on=opts.find(o=>o.getAttribute('aria-checked')==='true'); "
+         " asked.push({q: qn, options: opts.map(o=>o.innerText.trim()), picked: (on?.innerText.trim()||'').split(/\\s/)[0]}); const n=c.querySelector('[data-slot=\"cc-askq-next\"]'); if(!n||n.disabled) break; n.click(); "
          " await until(()=>{const d=" + card + "; return !d || d.querySelector('[data-slot=\"cc-ask-answer\"],[data-slot=\"cc-ask-failure\"]') "
          "  || (d.querySelector('[data-slot=\"cc-askq-question\"]')?.innerText.trim()||'')!==qn;},80); await sleep(500); } "
-         # 题全答完、票已就绪（12-03 operator-remembered-payment：答过 / 记住的付款不再问）：问答卡收起、换回开始前卡，这也是存上了
+         # 题全答完、票已就绪（12-03 operator-remembered-payment：答过 / 记住的付款不再问）：问答卡收起、换回开始前卡；
+         # 存没存以服务端读回为准（收单记录的付款方式 = 卡上选的、付款已定），不看界面字
          "const back=q('[data-slot=\"cc-op-before\"]'); const cleared=!" + card + " && !!back; "
          "if(cleared) failure=back.querySelector('[data-slot=\"cc-ask-failure\"]')?.innerText.trim()||''; "
-         "return {asked, answer, failure, cleared};"},
+         "const got=(await call('frappe.client.get_value', {doctype:'ERP LINE Intake', filters:" + json.dumps(params["intake"]) + ", "
+         "fieldname: JSON.stringify(['is_paid','payment_method','line_choices'])}))||{}; "
+         "let chosen={}; try{ chosen=JSON.parse(got.line_choices||'{}')||{}; }catch(x){} "
+         "const stored={is_paid: got.is_paid, payment_method: got.payment_method||'', payment_decided: !!chosen.payment_decided}; "
+         "return {asked, answer, failure, cleared, stored};"},
         {"name": "建写入计划", "js": JS + f"const sent=await say({json.dumps(plan_line)}); "
          "await until(()=>!!toolResult('pearnly_write_plan'),240); const r=toolResult('pearnly_write_plan')||{}; "
          "await until(()=>!!q('button.aui-composer-send'),80); "
@@ -240,6 +246,15 @@ def steps(params, camera_code=None):
     ] if params.get("no_computer") else [])
 
 
+def _payment_read_back(answered) -> bool:
+    """卡上付款题选的编码（cash / transfer …）与服务端读回的收单记录一致、且付款已定（卡上没有付款题的格只看已定）。"""
+    stored = answered.get("stored") or {}
+    picked = [a.get("picked") for a in answered.get("asked") or [] if isinstance(a, dict) and "付款" in (a.get("q") or "")]
+    if not stored.get("payment_decided"):
+        return False
+    return all(code and (code == stored.get("payment_method") if stored.get("is_paid") else code == "credit") for code in picked)  # 未付记 credit（express.operator.UNPAID）
+
+
 def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
     card, answered, planned, started = (by.get(k) or {} for k in ("开始前卡片", "作答发送", "建写入计划", "开始"))
@@ -248,8 +263,11 @@ def judge(params, results, camera_code=None):
     return [
         {"case": "the start card asks about the dropped ticket", "seen": {k: card.get(k) for k in ("got", "question", "nth")},
          "ok": card.get("got") is True},
+        # 12-03 改断言（行为按设计改变，不是放宽）：修前答完付款又问同一题，问答卡停在「已答」；修后答完票即就绪，问答卡收起换回
+        # 开始前卡。所以断言行为本身：卡收起（或旧的已答行）且无报错，并且服务端读回这张票的付款方式就是卡上选的、付款已定
         {"case": "answering the start card is saved, not refused", "seen": answered,
-         "ok": bool(answered.get("answer") or answered.get("cleared")) and not answered.get("failure")},
+         "ok": bool(answered.get("answer") or answered.get("cleared")) and not answered.get("failure")
+         and _payment_read_back(answered)},
         {"case": "the write plan writes the dropped ticket (not skipped as not found)", "seen": planned,
          "ok": planned.get("status") == "ready" and doc_id in (planned.get("documents") or [])},
         {"case": "starting hands the ticket in as an ERP document", "seen": started,
