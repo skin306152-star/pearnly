@@ -653,19 +653,9 @@ def backfill_account_items(account_dir: Path, *, created_date: _dt.date, userid:
         finally:
             t.close()
 
-    # CC 写的单：旧版单头录入人记 PEARNLY；11-07 起单头记 Express 账户名，看凭证头的机器标记（``writer_id.cc_vouchers``）
-    marked = writer_id.cc_vouchers(account_dir)
-    ours = {r["DOCNUM"] for name in ("APTRN", "ARTRN") for r in live(name, "DOCNUM", "USERID")
-            if S.is_pearnly(r["USERID"]) or r["DOCNUM"] in marked}
-    if not ours:
-        return []
-    accounts = {r["ACCNUM"] for r in live("GLACC", "ACCNUM") if r["ACCNUM"]}
-    items = {r["STKCOD"] for r in live("STMAS", "STKCOD")}
-    wanted: Dict[str, Dict] = {}
-    for r in live("STCRD", "DOCNUM", "STKCOD", "STKDES", "TQUCOD"):
-        code = r["STKCOD"]
-        if r["DOCNUM"] in ours and code in accounts and code not in items and code not in wanted:
-            wanted[code] = r
+    wanted = _backfill_wanted_indexed(account_dir, live)
+    if wanted is None:   # 用不了索引：整表读（也是比对的标准答案）
+        wanted = _backfill_wanted_whole(account_dir, live)
     made = []
     for code, r in sorted(wanted.items()):
         try:
@@ -677,6 +667,76 @@ def backfill_account_items(account_dir: Path, *, created_date: _dt.date, userid:
         if created:
             made.append(code)
     return made
+
+
+def _backfill_wanted_whole(account_dir: Path, live) -> Dict[str, Dict]:
+    """要补建的 {科目码: 第一条用它的 CC 明细行}：整表读单头、凭证标记、科目表、主档、明细（用不了索引时，也是比对的标准答案）。"""
+    # CC 写的单：旧版单头录入人记 PEARNLY；11-07 起单头记 Express 账户名，看凭证头的机器标记（``writer_id.cc_vouchers``）
+    marked = writer_id.cc_vouchers(account_dir)
+    ours = {r["DOCNUM"] for name in ("APTRN", "ARTRN") for r in live(name, "DOCNUM", "USERID")
+            if S.is_pearnly(r["USERID"]) or r["DOCNUM"] in marked}
+    if not ours:
+        return {}
+    accounts = {r["ACCNUM"] for r in live("GLACC", "ACCNUM") if r["ACCNUM"]}
+    items = {r["STKCOD"] for r in live("STMAS", "STKCOD")}
+    wanted: Dict[str, Dict] = {}
+    for r in live("STCRD", "DOCNUM", "STKCOD", "STKDES", "TQUCOD"):
+        code = r["STKCOD"]
+        if r["DOCNUM"] in ours and code in accounts and code not in items and code not in wanted:
+            wanted[code] = r
+    return wanted
+
+
+def _backfill_wanted_indexed(account_dir: Path, live) -> Optional[Dict[str, Dict]]:
+    """同 :func:`_backfill_wanted_whole`，按索引只读要的行（第二轮读表提速）：科目表、主档整读（小表）→ 「是科目码、主档里没有」的码按
+    STCRD.STKCOD 索引找明细行 → 只对这些行的单号按 APTRN / ARTRN.DOCNUM 索引看单头是不是 CC 写的，单头录入人不是 PEARNLY 时才读凭证
+    标记。绝大多数账套第一步就没有候选行，单头、凭证、明细都不整表读。哪一步用不了索引回 ``None``（调用方整表读）。"""
+    from . import cdx_lookup
+
+    accounts = {r["ACCNUM"] for r in live("GLACC", "ACCNUM") if r["ACCNUM"]}
+    items = {r["STKCOD"] for r in live("STMAS", "STKCOD")}
+    candidates = sorted(accounts - items)
+    if not candidates or not (account_dir / "STCRD.DBF").exists():
+        return {}
+    found = cdx_lookup.find_many(account_dir, "STCRD", "STKCOD", candidates)
+    if found is None:
+        return None
+    lines = _rows_at(account_dir, "STCRD", [n for numbers in found.values() for n in numbers],
+                     ("DOCNUM", "STKCOD", "STKDES", "TQUCOD"))
+    lines = [r for r in lines if r["STKCOD"] in accounts and r["STKCOD"] not in items]
+    docnums = sorted({r["DOCNUM"] for r in lines})
+    if not docnums:
+        return {}
+    heads = []
+    for name in ("APTRN", "ARTRN"):
+        if not (account_dir / f"{name}.DBF").exists():
+            continue
+        hits = cdx_lookup.find_many(account_dir, name, "DOCNUM", docnums)
+        if hits is None:
+            return None
+        heads += [r for r in _rows_at(account_dir, name, [n for numbers in hits.values() for n in numbers], ("DOCNUM", "USERID"))
+                  if r["DOCNUM"] in docnums]
+    ours = {r["DOCNUM"] for r in heads if S.is_pearnly(r["USERID"])}
+    rest = {r["DOCNUM"] for r in heads} - ours
+    if rest:
+        ours |= rest & set(writer_id.cc_vouchers(account_dir))
+    wanted: Dict[str, Dict] = {}
+    for r in lines:
+        code = r["STKCOD"]
+        if r["DOCNUM"] in ours and code not in wanted:
+            wanted[code] = r
+    return wanted
+
+
+def _rows_at(account_dir: Path, name: str, recnos, fields) -> List[Dict]:
+    """按行号（1 起）只读这几行未删的，升序，取这几栏（值同整表读的 ``live``）。"""
+    from . import cdx_lookup
+
+    t = _open(account_dir, name, dbf.READ_ONLY)
+    try:
+        return [{f: (_gv(r, f) or "") for f in fields} for r in cdx_lookup.records(t, recnos)]
+    finally:
+        t.close()
 
 
 def backfill_committed(account_dir) -> None:
