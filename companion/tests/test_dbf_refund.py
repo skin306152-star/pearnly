@@ -257,12 +257,32 @@ def test_a_customer_code_created_meanwhile_waits_unless_the_undo_did_not_finish(
 
 def test_a_copied_row_keeps_only_fields_the_runner_can_write(tmp_path):
     """跨年复制客户档：备注类栏（M）runner 写不了，跳过，其余照抄。"""
-    table = dbf.Table(str(tmp_path / "ARMAS.DBF"), "CUSCOD C(10); BALANCE N(14,2); NOTE M", codepage=S.CODEPAGE,
+    table = dbf.Table(str(tmp_path / "ARMAS.DBF"), "CUSCOD C(10); BALANCE N(14,2); TAXRAT N(5,2); NOTE M",
+                      codepage=S.CODEPAGE, dbf_type=S.DBF_TYPE)
+    table.open(dbf.READ_WRITE)
+    table.close()
+    row = {"CUSCOD": "C1", "BALANCE": 0.0, "TAXRAT": None, "NOTE": "long text", "GONE": "x"}
+    # 原档空白的数字栏（TAXRAT）不传：runner 追加的新行本来全空白，传 None 会被写成 0.00（真 runner 回归 12-04）
+    assert dbf_refund._encodable(tmp_path, "ARMAS", row) == {"CUSCOD": "C1", "BALANCE": 0.0}
+
+
+def test_a_copied_customer_keeps_a_blank_numeric_field_blank_byte_for_byte(tmp_path):
+    """跨年复制客户档：原年度那条客户档的空白数字栏（ARMAS.TAXRAT 这类）不交给 runner，新年度追加的那行这一栏仍是全空白，与旧写法
+    逐字节一致（真 runner 回归 12-04：传了空值被写成「0.00」）。"""
+    from companion import shared_write as W
+
+    table = dbf.Table(str(tmp_path / "ARMAS.DBF"), "CUSCOD C(10); BALANCE N(14,2); TAXRAT N(5,2)", codepage=S.CODEPAGE,
                       dbf_type=S.DBF_TYPE)
     table.open(dbf.READ_WRITE)
     table.close()
-    row = {"CUSCOD": "C1", "BALANCE": 0.0, "NOTE": "long text", "GONE": "x"}
-    assert dbf_refund._encodable(tmp_path, "ARMAS", row) == {"CUSCOD": "C1", "BALANCE": 0.0}
+    source = {"CUSCOD": "NEWC", "BALANCE": -107.0, "TAXRAT": None}
+    plan = W.plan_text(tmp_path, [W.Append("ARMAS", dbf_refund._encodable(tmp_path, "ARMAS", source), native=False)])
+    fields = dict(part.split("=") for part in plan.splitlines()[0].split("|")[2].split(";"))
+    assert set(fields) == {"CUSCOD", "BALANCE"}
+    W.apply_with_dbf(tmp_path, [W.Append("ARMAS", dbf_refund._encodable(tmp_path, "ARMAS", source), native=False)])
+    raw = (tmp_path / "ARMAS.DBF").read_bytes()
+    header, length = int.from_bytes(raw[8:10], "little"), int.from_bytes(raw[10:12], "little")
+    assert raw[header + 1 + 10 + 14: header + 1 + 10 + 14 + 5] == b"     "
 
 
 def _live(folder: Path):
