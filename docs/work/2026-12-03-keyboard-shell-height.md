@@ -159,6 +159,7 @@
 - 原因：宽 ≥ 768 走电脑布局，新对话首页底栏与问候一起居中、不贴底，下面还有下巴（公司、月份、分店），可见区 100 放不下。
 - 修法（`frontend/assistant/src/globals.css`，只在 `width >= 768px` 且键盘弹出时生效，电脑不弹键盘不受影响）：底栏贴底、只留一小截；可见区比 `--cc-keyboard-short-h` 矮时快捷项与下巴先收起，键盘收起即回来（同手机竖屏「输入框优先」）。
 - `cc.keyboard` 横屏可见高从 150 改成真机的 100：改前首页输入框 `top -13`（不过），改后 `45..90` 整块可见、聚焦，收起后快捷项回来；其余各条照过。
+- 复测（窗口 5，ERP 新车 9c2ea374e 变基到 main 969ac4ca7、含 cac576ba2，`PEARNLY_TESTENV_LOCAL_SPA=1` live；读回 `/assistant` 样式含 `data-cc-keyboard-short`、`cc-composer-chin`）：三星 Chrome 横屏 e2eerp 新对话首页、已有对话，与 LINE 内置浏览器横屏，键盘弹出后输入框整块在键盘上方、能打字，收起后公司 / 月份那排回来。**通过，结案。** 截图 `~/pearnly-devtools/train-1203/erp/121–126`、`130–133`。
 
 ## 12-03 ERP 车（testerp，车头 36b0a67ae 含 38636d58b）三星与电脑：窗口 5
 
@@ -169,7 +170,7 @@
 | S4 列表 / 冻结 | 通过 |
 | S5 侧栏抽屉、头像区（含 LINE） | 通过 |
 | S6 转屏 | 通过 |
-| S7 CC 横屏 | 不通过 → cac576ba2 修，待复测 |
+| S7 CC 横屏 | 首轮不通过 → cac576ba2 修；复测通过（ERP 新车 9c2ea374e，三星 Chrome 与 LINE 各一遍，截图 erp/121–126、130–133） |
 | S8 ERP LINE 盘点 LIFF 新建物料最下面格 | 通过（erp/44–45）；DMS 订车编辑页没测到（DMS 不在本车，流程 dms.keyboard.editor 本机与 GitHub 通过） |
 | S9 扫码弹窗 | 通过 |
 | D1 电脑不挂外壳类 | 通过 |
