@@ -217,3 +217,52 @@ def test_an_undo_after_someone_else_changed_the_row_takes_back_only_our_part(boo
         W.commit(rec, verify=express_saves_then_readback_fails)
     row = _rows(book)[0][1]
     assert row["AMOUNT"] == 107.0 and row["NAME"].strip() == "ร้าน"
+
+
+def _second_table(book):
+    t = dbf.Table(str(book / "STMAS.DBF"), "STKCOD C(10); TOTBAL N(14,2); TOTVAL N(14,2); UNITPR N(14,4)", dbf_type="vfp",
+                  codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    t.append({"STKCOD": "A1", "TOTBAL": 10.0, "TOTVAL": 100.0, "UNITPR": 10.0})
+    t.close()
+
+
+def test_a_conflict_on_the_second_table_touches_nothing_in_the_first(book):
+    """主会话 12-04 第 3 条：跨表、第二张表才对不上（同 STMAS 先、STLOC 后的真场景）——第一张表一个字节都没动。"""
+    _second_table(book)
+    before_ar, before_st = _rows(book, live=False), _rows(book, "STMAS", live=False)
+    rec = W.Recorder(book)
+    rec.swap("STMAS", 1, {"TOTBAL": (10.0, 15.0), "TOTVAL": (100.0, 150.0)})
+    rec.append("ARTRN", {"DOCNUM": "RR1"})
+    rec.swap("ARTRN", 2, {"AMOUNT": (49.0, 60.0)})   # 盘上是 50：Express 刚改过
+    with pytest.raises(W.Conflict):
+        W.commit(rec)
+    assert _rows(book, "STMAS", live=False) == before_st and _rows(book, live=False) == before_ar
+
+
+def test_an_undo_takes_back_our_part_of_a_balance_and_keeps_their_average_price(book):
+    """主会话 12-04 第 2 条：撤回时被别人改过的栏分开处理——数量、金额按差额减回；平均单价（派生栏）留对方的值。"""
+    _second_table(book)
+    rec = W.Recorder(book)
+    rec.swap("STMAS", 1, {"TOTBAL": (10.0, 15.0), "TOTVAL": (100.0, 150.0), "UNITPR": (10.0, 10.0)})
+
+    def express_saves_then_readback_fails(applied):
+        t = dbf.Table(str(book / "STMAS.DBF"), codepage=S.CODEPAGE)
+        t.open(dbf.READ_WRITE)
+        with t[0] as fields:   # Express 在我们之上又进了 2 件、20 元，重算平均单价
+            fields.TOTBAL, fields.TOTVAL, fields.UNITPR = 17.0, 170.0, 9.5
+        t.close()
+        raise ValueError("readback")
+
+    with pytest.raises(ValueError):
+        W.commit(rec, verify=express_saves_then_readback_fails)
+    row = _rows(book, "STMAS")[0][1]
+    assert (row["TOTBAL"], row["TOTVAL"], row["UNITPR"]) == (12.0, 120.0, 9.5)
+
+
+def test_the_plan_marks_derived_fields_and_the_runner_reports_how_long_it_held_the_rows(book, monkeypatch):
+    _second_table(book)
+    text = W.plan_text(book, [W.Swap("STMAS", 1, {"TOTBAL": (10.0, 15.0), "UNITPR": (10.0, 9.0)})])
+    assert "|TOTBAL=" in text and ";UNITPR~=" in text
+    applied = W._result("lock_tries=1\nheld_ms=3\napplied=.T.\n", [])
+    assert applied.notes["held_ms"] == ["3"] and applied.notes["lock_tries"] == ["1"]
