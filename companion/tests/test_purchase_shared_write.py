@@ -64,6 +64,27 @@ def _bytes(folder: Path):
     return {path.name: path.read_bytes() for path in sorted(folder.glob("*.DBF"))}
 
 
+def _field_diff(old: Path, new: Path, name: str):
+    """两份表逐行逐栏比原始字节：[(行, 栏, 旧字节, 新字节)]，失败时一眼看出差在哪。"""
+    out = []
+    tables = [dbf.Table(str(folder / f"{name}.DBF"), codepage=S.CODEPAGE) for folder in (old, new)]
+    for table in tables:
+        table.open(dbf.READ_ONLY)
+    try:
+        if len(tables[0]) != len(tables[1]):
+            out.append(("rows", len(tables[0]), len(tables[1])))
+        for number, (a, b) in enumerate(zip(*tables), start=1):
+            for field in tables[0].field_names:
+                start, length = a._meta[field][1], a._meta[field][2]
+                left, right = bytes(a._data[start:start + length]), bytes(b._data[start:start + length])
+                if left != right:
+                    out.append((number, field, left, right))
+    finally:
+        for table in tables:
+            table.close()
+    return name, out
+
+
 def _same_as_old(acct, tmp_path, payload):
     old, new = _copies(acct, tmp_path)
     before = _bytes(new)
@@ -73,7 +94,8 @@ def _same_as_old(acct, tmp_path, payload):
     assert (second.docnum, second.party_code, second.created_party, second.line_modes, second.notes) == \
         (first.docnum, first.party_code, first.created_party, first.line_modes, first.notes)
     written, expected = _bytes(new), _bytes(old)
-    assert [name for name in expected if written[name] != expected[name]] == []
+    differ = [name for name in expected if written[name] != expected[name]]
+    assert differ == [], [_field_diff(old, new, name[:-4]) for name in differ]
     assert [name for name in expected if written[name] != before[name]], "nothing was written"
     return first, new
 
