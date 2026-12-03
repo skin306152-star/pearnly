@@ -4,13 +4,14 @@
 直写的建档原样复用、一行不改，这里只是多一个调用方：
 - 查找、疑似重复、建档、读回都是直写那几个函数（``master_create`` 的对方档、``product_master`` 的库存品 / 非库存品），
   口径一致：先按税号 / 名称找，找到就用；疑似重复不建、交人；人在预检里选了「新建」（``confirmed_new``）才跳过找；
-- 写前同直写三道闸（账套名、写盘目录、账套公司），写前选择性备份，建档、重建索引（CDX 重建程序）、读回任一步失败
-  整笔还原，账套被占用按「等账套」回报；只碰主档表（APMAS / ARMAS / STMAS / ISACC），不碰交易表与 ISRUN；
+- 写前同直写三道闸（账套名、写盘目录、账套公司）；建档照直写的记录式写入（``shared_write``，12-03 照写）：要建的行先记成操作清单，
+  一次交 runner 共享打开、按 Express 的锁规则追加 / 改行，索引随写随更；读回（码在、类型 / 税号对、按码索引恰好一条）不符按撤销日志
+  撤回。表被独占（Express 重算、期末结账、重建索引）或写的同时别人刚改过这一行 / 也建了同一个码，按「等账套」回报；只碰主档表
+  （APMAS / ARMAS / STMAS / ISACC），不碰交易表与 ISRUN；
 - 账套锁由写账线拿着（与直写同一把 PEARNLY.LCK）。
 
-主档索引要独占重建：Express 开着这本账套时建不了。所以要建档时先让宿主正常退出这一批的 Express（``before_create``），
-建完下一张再开；批里第一张在开 Express 之前就建好。建好的码写回载荷（``supplier`` / ``customer`` 的 ``code``、
-明细行的 ``code``），代录照码录。直接科目行（``direct_account``，费用单的明细）：直写按科目记、不建档；但 Express 界面里录明细
+以前主档索引要独占重建，建档前先让宿主退出这一批的 Express（``before_create``）；照写之后 Express 开着也照建，不再退出（参数保留，
+不调用）。建好的码写回载荷（``supplier`` / ``customer`` 的 ``code``、明细行的 ``code``），代录照码录。直接科目行（``direct_account``，费用单的明细）：直写按科目记、不建档；但 Express 界面里录明细
 一定要商品码，会计手录费用单用的是挂在费用科目上的服务品——这里照直写建非库存品的同一个函数（``ensure_item``）按这一行的科目建
 （10-27 实机 PDM-INV-0926-018-OP 停在「Express 中没有此商品」）。
 用到我们以前建的、形状不全的服务品（单位空、换算系数 0，Express 进货单按码查不到）时，在同一笔事务里只补空字段
@@ -161,55 +162,63 @@ def _ambiguous_error(side: str) -> str:
     return dbf_writer.ERR_SUPPLIER_AMBIGUOUS if side == "purchase" else dbf_sales.ERR_CUSTOMER_AMBIGUOUS
 
 
-def _create(plan: _Plan, account_dir: Path, docdat: _dt.date, userid: str) -> List[Dict]:
-    """在备份-还原事务里建：对方档 → 商品档 → 重建这几张主档表的索引 → 回查。任一步抛错由调用方还原。"""
-    from .. import cdx_reindex, dbf_writer, master_create, product_master
+def _create(plan: _Plan, account_dir: Path, docdat: _dt.date, userid: str, rec) -> List[Dict]:
+    """把要建的记进记录器 ``rec``：对方档 → 商品档（同一张单后建的看得见先建的）。不落盘；由调用方一次提交、读回。"""
+    from .. import master_create, product_master
 
-    created, touched = [], set()
+    created = []
     if plan.party_create:
         if plan.side == "purchase":
-            plan.party_code = master_create.ensure_supplier(account_dir, plan.entry, created_date=docdat, userid=userid)
-            touched.add("APMAS")
+            plan.party_code = master_create.ensure_supplier(account_dir, plan.entry, created_date=docdat, userid=userid,
+                                                            rec=rec)
         else:
-            plan.party_code = master_create.ensure_customer(account_dir, plan.entry, created_date=docdat, userid=userid)
-            touched.add("ARMAS")
+            plan.party_code = master_create.ensure_customer(account_dir, plan.entry, created_date=docdat, userid=userid,
+                                                            rec=rec)
         created.append({"kind": "party", "code": plan.party_code})
     for line in plan.lines:
         if line["code"] and line.get("repair"):
             # 我们以前建的服务品单位空 / 换算系数 0（Express 进货单按码查不到）：只补空字段（10-28 主会话定）
-            product_master.repair_shape(account_dir, line["code"], line["repair"])
-            touched.add("STMAS")
+            product_master.repair_shape(account_dir, line["code"], line["repair"], rec=rec)
             created.append({"kind": "repaired", "code": line["code"]})
             continue
         if line["code"]:
             continue
         if line["mode"] == ACCOUNT_MODE:
             line["code"], _made = product_master.ensure_account_item(account_dir, line["account"], created_date=docdat,
-                                                                     userid=userid)
-            touched.update(("STMAS", "ISACC"))
+                                                                     userid=userid, rec=rec)
             created.append({"kind": "item", "code": line["code"], "name": ""})
             continue
         if line["mode"] in STOCK_MODES:
             made = product_master.ensure_stock_item(account_dir, line["name"], userid=userid, unit=line["unit"],
                                                     acccod=line.get("acccod") or getattr(plan.entry, "stock_acccod", ""),
                                                     exempt=line.get("exempt"), stkgrp=line.get("stkgrp", ""),
-                                                    negallow=line.get("negallow", ""))
+                                                    negallow=line.get("negallow", ""), rec=rec)
             line["code"] = made.stkcod
         else:
             line["code"] = product_master.ensure_item(account_dir, line["name"], line["account"], created_date=docdat,
-                                                      userid=userid, unit=line["unit"], exempt=line.get("exempt"))
-            touched.add("ISACC")  # 非库存品可能连带建了科目映射
-        touched.add("STMAS")
+                                                      userid=userid, unit=line["unit"], exempt=line.get("exempt"), rec=rec)
         created.append({"kind": "item", "code": line["code"], "name": line["name"]})
-    if touched:
-        # 建档函数里的重建对 Express 的 CDX 不起作用，照直写用随包的重建程序重建（Express 才查得到）；Express 开着这张表 → 等账套
-        dbf_writer._reindex(account_dir, tuple(sorted(touched)))
-        if "STMAS" in touched and cdx_reindex.runner_available():
-            table, tag = cdx_reindex.TAG_STMAS_CODE
-            for item in created:
-                if item["kind"] in ("item", "repaired") and not cdx_reindex.seek(account_dir, table, tag, item["code"]).found:
-                    raise dbf_writer._WriteError(f"STMAS index lookup missed {item['code']}", dbf_writer.ERR_INDEX)
     return created
+
+
+def _verifier(account_dir: Path, rec, created: List[Dict]):
+    """提交后的读回（:func:`shared_write.commit` 的 ``verify``）：新建的对方档、商品、科目映射都落了且按码索引恰好一条，补过形状的品
+    补上了。不符抛错（``commit`` 按撤销日志撤回后原样再抛）。清单在提交前从记录器取（提交后记录器里的是已写的）。"""
+    from .. import dbf_writer, master_create, product_master
+
+    parties = master_create.created_parties(rec)
+    nonstock, stock = product_master.created_codes(rec)
+    accounts = product_master.created_accounts(rec)
+    repaired = {item["code"]: item for item in created if item["kind"] == "repaired"}
+
+    def verify(_applied) -> None:
+        err = (master_create.verify_created(account_dir, parties)
+               or product_master.verify_created(account_dir, nonstock, stock, accounts)
+               or master_create.indexed_once(account_dir, "STMAS", "STKCOD", list(repaired)))
+        if err:
+            raise dbf_writer._WriteError(err, dbf_writer.ERR_INDEX if "index lookup missed" in err else dbf_writer.ERR_VERIFY)
+
+    return verify
 
 
 def amount_only_line(payload: Dict) -> Optional[Dict]:
@@ -249,11 +258,11 @@ def written_codes(payload: Dict) -> Dict:
 
 
 def prepare(payload: Dict, settings, *, before_create: Callable[[], None] = lambda: None) -> Prepared:
-    """代录前把这张单要的主档备齐。``settings`` 是写账线选好的账套（目录、账套名、公司），``before_create`` 在真要建档前调
-    （宿主借此退出这一批开着的 Express）。不认识的单种、什么都不用建：原样或只补上找到的码，不碰账套。"""
+    """代录前把这张单要的主档备齐。``settings`` 是写账线选好的账套（目录、账套名、公司）。``before_create`` 已不调用（照写之后
+    Express 开着也照建，不再先退出；参数留给宿主现有调用方）。不认识的单种、什么都不用建：原样或只补上找到的码，不碰账套。"""
     from .. import dbf_writer
     from .. import dbf_schema as S
-    from .. import master_create, stock_template
+    from .. import master_create
     from ..consistency import account_company_matches
     from ..purchase_adapter import allowed_account_sets, validate_purchase_payload
     from ..sales_adapter import validate_sales_payload
@@ -312,19 +321,33 @@ def prepare(payload: Dict, settings, *, before_create: Callable[[], None] = lamb
     ok, reason = account_company_matches(account_dir, settings.account_company)
     if not ok:
         return Prepared(False, payload, error_code=dbf_writer.ERR_COMPANY, error=reason, outcome="needs_review")
-    before_create()
     docdat = S.be_yymmdd_to_greg(str(payload["docdate_be"]))
-    backup = dbf_writer._backup(account_dir, MASTER_TABLES)
-    try:
-        from .. import writer_id
+    from .. import shared_write as W
+    from .. import writer_id
 
-        created = _create(plan, account_dir, docdat, writer_id.resolve(account_dir))  # 建档人同直写：授权的 Express 账户名
-    except Exception as exc:  # noqa: BLE001 — 任一步失败：主档表整笔还原，照直写的错误码回执
-        dbf_writer._restore(account_dir, backup)
-        dbf_writer._discard_backup(backup)
-        code = (stock_template.ERR_STOCK_GROUP if isinstance(exc, stock_template.InventoryAccountUnfit)
-                else dbf_writer._error_code(exc))
+    rec = W.Recorder(account_dir)
+    try:
+        created = _create(plan, account_dir, docdat, writer_id.resolve(account_dir), rec)  # 建档人同直写：授权的 Express 账户名
+        W.commit(rec, verify=_verifier(account_dir, rec, created))
+    except Exception as exc:  # noqa: BLE001 — 任一步失败：没写或已按撤销日志撤回，照直写的错误码回执
+        code = _failure_code(exc)
         outcome = "waiting_lock" if code == dbf_writer.ERR_WAITING_LOCK else "needs_review"
         return Prepared(False, payload, error_code=code, error=str(exc)[:300], outcome=outcome)
-    dbf_writer._discard_backup(backup)
     return Prepared(True, _with_codes(payload, plan), created=created)
+
+
+def _failure_code(exc: Exception) -> str:
+    """建档失败 → 回执错误码（同直写收款的口径）：被独占 / 写时别人刚改过 / 同一刻也建了同一个码 → 等账套（稍后重写）；缺 runner →
+    不写转人工；写失败按撤干净没有分；存货科目组不合格单独给码；读回不符照直写。"""
+    from .. import dbf_writer, master_create, stock_template
+    from .. import shared_write as W
+
+    if isinstance(exc, (W.Busy, W.Conflict, master_create.CodeTakenMeanwhile)):
+        return dbf_writer.ERR_WAITING_LOCK
+    if isinstance(exc, W.RunnerMissing):
+        return dbf_writer.ERR_REINDEX_UNAVAILABLE
+    if isinstance(exc, W.ApplyError):
+        return dbf_writer.ERR_WRITE if exc.undone else dbf_writer.ERR_UNDO_INCOMPLETE
+    if isinstance(exc, stock_template.InventoryAccountUnfit):
+        return stock_template.ERR_STOCK_GROUP
+    return dbf_writer._error_code(exc)
