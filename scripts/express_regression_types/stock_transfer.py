@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import importlib.util
-from decimal import Decimal
 from pathlib import Path
 
 
@@ -19,28 +18,7 @@ READBACK = ("dbf_transfer", "_verify")
 
 
 def plan(acct: Path):
-    c = _common()
-    from companion import dbf_transfer, stock_location
-
-    if dbf_transfer.book_row(acct) is None:
-        return None, "no RL book in ISRUN"
-    if stock_location._file(acct, stock_location.TABLE) is None:
-        return None, "no STLOC"
-    places = sorted(stock_location.warehouses(acct))
-    if len(places) < 2:
-        return None, "fewer than two locations in ISTAB 21"
-    when = c.doc_date(acct)
-    if when is None:
-        return None, "no ISPRD"
-    for source in places:
-        items = c.stock_items(acct, Decimal(2), source)[:2]
-        if items:
-            target = next(code for code in places if code != source)
-            return {"payload_version": 15, "direction": "stock", "doctype": "RL", "docdate_be": when[1],
-                    "ref_no": "REG-RL-0001", "remark": "", "loccod": source, "to_loccod": target,
-                    "items": [{**item, "qty": "1", "loccod": source} for item in items]}, None
-    return None, "no location holds a stock item with balance >= 2"
-
+    return _common().transfer_payload(acct)
 
 def write(payload: dict, book: Path):
     from companion import dbf_transfer

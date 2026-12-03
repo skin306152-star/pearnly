@@ -1,8 +1,7 @@
-"""领用 OU（照写全路径 W4）：主仓有结存的两件存货各领 1。"""
+"""领用 OU（照写全路径 W4）：按账套负库存规则挑两件能领的存货，各领 1（结存不到 1 领现有结存）。"""
 from __future__ import annotations
 
 import importlib.util
-from decimal import Decimal
 from pathlib import Path
 
 
@@ -20,13 +19,10 @@ READBACK = ("dbf_stock", "_verify")
 
 def plan(acct: Path):
     c = _common()
-    from companion import account_rules
-
-    items = c.stock_items(acct, Decimal(2), account_rules.main_location(acct))[:2]
+    items = c.stock_items(acct, 2)
     if not items:
-        return None, "no stock item with balance >= 2 on the main location"
-    return c.entry(acct, "OU", [{**item, "qty": "1"} for item in items])
-
+        return None, "no stock item can be issued under this book's stock rules"
+    return c.entry(acct, "OU", [c.line(item, item["take"]) for item in items])
 
 def write(payload: dict, book: Path):
     return _common().write_entry(payload, book)
