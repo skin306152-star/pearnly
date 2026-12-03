@@ -122,10 +122,10 @@ REFUSALS = (ERR_ALREADY_COLLECTED, ERR_INVOICE_NOT_FOUND, ERR_RECEIPT_TYPE, ERR_
             ERR_NOT_POSTABLE)
 
 WRITE_TABLES = ("ISRUN", "ARTRN", "ARRCPIT", "ARRCPCQ", "GLJNL", "GLJNLIT", "ARBAL")
-# 收款可能动的全部表：worker 写前粗探占用用它（``worker._write_tables``）；写的那一刻再按这张单真要写的表探一次（``shared_write.tables``）
+# 收款可能动的全部表（验收脚本当「允许变化的表」用）；写的那一刻按这张单真要写的表探独占（``shared_write.commit``）
 BACKUP_TABLES = WRITE_TABLES + ("ARMAS", "GLBAL", "BKTRN")
 REQUIRED_TABLES = ("ISRUN", "ARTRN", "ARRCPIT", "ARRCPCQ", "GLJNL", "GLJNLIT", "ARMAS")
-# 银行流水：只在有方式指到户头时写（粗探照 BACKUP_TABLES 带上，文件不存在的跳过；写的那一刻只在真写时探）
+# 银行流水：只在有方式指到户头时写（写的那一刻只在真写时探）
 BANK_TABLE = "BKTRN"
 BANK_TRNTYP = "bR"          # 收款进户头（付款是 bP、收支票 QR）
 BANK_CHQSTAT = "19"         # 原生 2265 / 2265 行同值，含义没查到，照原生

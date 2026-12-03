@@ -5,7 +5,7 @@
   2. 单实例守卫(同机第二个实例友好退出)
   3. 托盘常驻 + Tomo 窗口(手动打开时直接打开 Tomo;没配对 Express 也能用 Tomo,连接在「连接与设置」里配)
      (或 --headless console 直写循环,须已配对)
-  4. poll loop:queue_client.poll() 拉任务 → DBF 直写 → 写盘后即重建索引(后台 CDX)→ ack
+  4. poll loop:queue_client.poll() 拉任务 → DBF 直写(记录式写入 shared_write.commit,runner APPLY,索引随写增量维护)→ ack
   5. Ctrl+C / SIGTERM 优雅停止
 
 CLI:
