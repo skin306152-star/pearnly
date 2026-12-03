@@ -1012,7 +1012,7 @@ def _verify(
 
     if detail_n:
         _verify_detail(account_dir, docnum, base, detail_n, has_stock=has_stock,
-                       since_recno=since.get("STCRD", 0), stock_seqs=stock_seqs)
+                       since_recno=since.get("STCRD", 0), stock_seqs=stock_seqs, recnos=written.get("STCRD"))
 
     gi = _open(account_dir, "GLJNLIT", dbf.READ_ONLY)
     try:
@@ -1074,12 +1074,14 @@ def _verify_detail(
     has_stock: bool = False,
     since_recno: int = 0,
     stock_seqs=None,
+    recnos=None,
 ) -> None:
-    """读回明细(委托共用 dbf_detail);不符 → 抛错触发回滚。V2-b 卖库存放行库存影响行(混行单只放行 ``stock_seqs`` 那几行)。"""
+    """读回明细(委托共用 dbf_detail);不符 → 抛错触发回滚。V2-b 卖库存放行库存影响行(混行单只放行 ``stock_seqs`` 那几行)。
+    ``recnos``:APPLY 回报的 STCRD 追加行号,给了只读这几行;没给照旧整表读。"""
     try:
         err = dbf_detail.verify_detail(
             account_dir, docnum, base, detail_n, allow_stock_impact=has_stock,
-            since_recno=since_recno, stock_seqs=stock_seqs,
+            since_recno=since_recno, stock_seqs=stock_seqs, recnos=recnos,
         )
     except dbf_detail.DetailVerifyError as e:
         # 明细读回不符:message 一字不改(既有按文本 match 的断言依赖),证据随第三参带走。
