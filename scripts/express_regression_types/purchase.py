@@ -3,12 +3,11 @@
 变体（同一套挑数据，各自一个插件文件）：``purchase_cash``（现购 HP，价含税）、``purchase_new``（新供应商带分店号 + 随单新建库存品 +
 按台号码，走「本单待追加行可读」那条路）。
 
-旧写法（``--old`` 源码的 ``write_purchase`` 没有 ``shared`` 参数）照旧直写；新写法传 ``shared=True``。
+同一个调用：``--old`` 指向照写之前的源码（整表备份 + 直写 + 重建），``--new`` 指向照写之后的源码（进货只有记录式写入）。
 """
 from __future__ import annotations
 
 import datetime as dt
-import inspect
 from decimal import Decimal
 from pathlib import Path
 
@@ -98,5 +97,4 @@ def plan(acct: Path):
 def write(payload: dict, book: Path):
     from companion import dbf_writer as W
 
-    shared = {"shared": True} if "shared" in inspect.signature(W.write_purchase).parameters else {}
-    return W.write_purchase(payload, book, allowed_sets=("DATAT",), selected_dir=str(book), make_backup=False, **shared)
+    return W.write_purchase(payload, book, allowed_sets=("DATAT",), selected_dir=str(book), make_backup=False)
