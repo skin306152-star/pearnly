@@ -104,6 +104,7 @@ class Applied:
     seconds: float = 0.0
     _undo: Optional[object] = None
     notes: Dict[str, List[str]] = field(default_factory=dict)   # :func:`commit` 写后核对的结果（例：``express_unbalanced``）
+    swapped: Dict[Tuple[str, int], Dict[str, Value]] = field(default_factory=dict)   # 本批比对后改的 (表, 行号) → {栏: 写入的值}
 
     def rollback(self) -> bool:
         """按撤销日志撤回这次写的全部内容；撤干净回 True。"""
@@ -255,6 +256,8 @@ def apply(account_dir, ops: Sequence[Op]) -> Applied:
     else:
         raise RunnerMissing(f"cdx_reindex_runner missing: {cdx_reindex.runner_path()}", undone=True)
     result.seconds = round(time.monotonic() - started, 2)
+    result.swapped = {(op.table.upper(), op.recno): {name.upper(): new for name, (_old, new) in op.changes.items()}
+                      for op in ops if isinstance(op, Swap)}
     return result
 
 
@@ -526,6 +529,7 @@ def _undo_dbf(table, undo: List[tuple]) -> None:
 
 
 __all__ = ["APPLY_TIMEOUT_SECONDS", "Add", "Append", "Applied", "ApplyError", "Conflict", "Op", "RunnerMissing", "SLOW_SECONDS",
+           "moved_after_us",
            "Swap", "apply", "apply_with_dbf", "plan_text", "recno", "tables"]
 
 
@@ -707,6 +711,7 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
     if written > SLOW_SECONDS:
         log.warning("[shared-write] slow: probe-to-written %.2fs (limit %.0fs), tables %s", written, SLOW_SECONDS, ",".join(tables(ops)))
     if verify is not None:
+        token = _verifying.set(applied)
         try:
             verify(applied)
         except Exception as exc:
@@ -715,6 +720,8 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
                 log.error("[shared-write] readback failed and the undo did not finish")
             exc.undone = undone   # 撤干净没有：调用方据此分 ERR_UNDO_INCOMPLETE（同收款）
             raise
+        finally:
+            _verifying.reset(token)
     applied.close()
     if since is not None:
         ours = {number for table, number in applied.appended if table.upper() == JOURNAL}
@@ -728,6 +735,23 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
 # ── 记录期间读函数显式取本单待追加行（照写全路径，主会话 12-04 更正：不隐式改 live_rows，读函数自己合并） ───────────
 
 _current: contextvars.ContextVar[Optional["Recorder"]] = contextvars.ContextVar("shared_write_recorder", default=None)
+_verifying: contextvars.ContextVar[Optional[Applied]] = contextvars.ContextVar("shared_write_verifying", default=None)
+
+
+def moved_after_us(table: str, recno: Optional[int], name: str) -> bool:
+    """读回期间：``表`` 第 ``recno`` 行的 ``name`` 栏是不是本批「比对后改」写的（runner 在锁内核对旧值并写入，写完才放锁）。
+
+    是 → 读回时这一栏与要写的值不一样，只可能是对方在我们放锁之后又改了它（照写：Express 同时存同一件品，12-04 两台实测），
+    不是我们没写对——读回按绝对值比这一栏会误判、把写对的单撤掉；调用方记一笔说明，不判失败。不在读回期间 / 不是本批改的回 False。"""
+    applied = _verifying.get()
+    if applied is None or recno is None:
+        return False
+    written = applied.swapped.get((table.upper(), int(recno)))
+    if not written or name.upper() not in written:
+        return False
+    log.info("[shared-write] %s:%s %s changed after we wrote it (another writer), readback skips it", table, recno, name)
+    applied.notes.setdefault("moved_after_us", []).append(f"{table.upper()}:{recno}:{name.upper()}")
+    return True
 
 
 @contextlib.contextmanager
