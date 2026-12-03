@@ -144,8 +144,9 @@ def start(key, line_user_id, reply_token, fallback_messages, wait=None, *, resum
 
 def _join(client, name, key, life) -> None:
     """把这个动作挂到主题下：主题集合只延长、不缩短过期（同一主题上既有 10 分钟的 :func:`watch`，又有 70 秒的 :func:`start`，
-    后来的短的不能把前面长的挤掉，12-03 审查）。``name`` 未加前缀：``sadd`` 由 RedisWrapper 自己加站点前缀，``ttl`` / ``expire``
-    是原生方法、用完整键。"""
+    后来的短的不能把前面长的挤掉，12-03 审查）。"""
+    # Frappe `RedisWrapper` 的 sadd / smembers 自己加站点前缀（传不带前缀的名）；expire / ttl 是 redis 原生的，要传完整键
+    # （12-04 窗口12 查出：原来都传 make_key 后的键，集合加了两层前缀、过期落在另一个键上，从没真设上）
     client.sadd(name, key)
     full = client.make_key(name)
     ttl = getattr(client, "ttl", None)
@@ -304,7 +305,7 @@ def wake_topic(topic) -> int:
         return 0
     try:
         client = _store()
-        keys = client.smembers(_TOPIC + topic) or ()
+        keys = client.smembers(_TOPIC + topic) or ()  # RedisWrapper 自己加站点前缀（同 :func:`_join`）
     except Exception:  # noqa: BLE001 —— 叫不醒只是等到兜底，不影响落库本身
         logger.warning("[line receipt] could not read the topic", exc_info=True)
         return 0

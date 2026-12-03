@@ -46,7 +46,7 @@ class Redis:
     def getdel(self, key):
         return self.values.pop(key, None)
 
-    # 同 Frappe ``RedisWrapper``：集合类方法自己 make_key（传未加前缀的名）；expire 是原生方法，按完整键
+    # 同 Frappe RedisWrapper：sadd / smembers 自己加站点前缀；set / get / expire / ttl 是 redis 原生的、传什么用什么
     def sadd(self, key, member):
         self.sets.setdefault(self.make_key(key), set()).add(member)
 
