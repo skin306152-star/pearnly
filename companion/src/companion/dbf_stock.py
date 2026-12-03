@@ -44,6 +44,7 @@ from . import dbf_remarks
 from . import dbf_schema as S
 from . import fiscal_period
 from . import glbal_mark
+from . import master_create
 from . import product_master
 from . import shared_write as W
 from . import stock_chain
@@ -338,15 +339,14 @@ def write_stock_entry(
     *,
     userid: str = S.PEARNLY_USERID,
     depcod: str = "",
-    make_backup: bool = True,
     allowed_sets: tuple = (),
     selected_dir: str = "",
     expected_company: str = "",
-    index_batch=None,
     today: Optional[_dt.date] = None,
+    **_ignored,
 ) -> DbfWriteResult:
-    """把一张库存单直写进账套 DBF。失败整体回滚，绝不留半截单。``allowed_sets`` / ``index_batch`` 与进项、销项同签名（库存单
-    不按账套名白名单核：单据里没有账套名，账套由 ``selected_dir`` 与 ``expected_company`` 两道闸锁定；主档索引逐张重建）。"""
+    """把一张库存单写进账套 DBF（照写：记录器一次共享写）。失败按撤销日志撤回，绝不留半截单。``allowed_sets`` 与进项、销项同签名
+    （库存单不按账套名白名单核：单据里没有账套名，账套由 ``selected_dir`` 与 ``expected_company`` 两道闸锁定）。"""
     clock = StepClock(DIRECTION)
     problem = _validate(payload)
     if problem:
@@ -407,27 +407,29 @@ def write_stock_entry(
     # （``shared_write.commit``：探独占 → APPLY → 读回，读回不符按撤销日志撤回）。不再整表备份、独占重建索引、整份拷回
     rec = W.Recorder(account_dir)
     try:
-        today = today or _dt.date.today()
-        docnum, following = native_docnum(account_dir, kind, book["prefix"])
-        create_new_items(account_dir, items, found, userid=userid, acccod=str(payload.get("stock_acccod") or "").strip(),
-                         rec=rec)
-        docnum, lines, total, inventory = _write(account_dir, doctype, kind, docdate_be, docdat, account, remark,
-                                                 items, found, locations, moves, depcod=depcod, userid=userid,
-                                                 ref_no=str(payload.get("ref_no") or ""), today=today,
-                                                 header_loc=str(payload.get("loccod") or "").strip(), prefix=book["prefix"],
-                                                 docnum=docnum, chain_out=chain_out, rec=rec)
-        posted = _post(account_dir, kind, docnum, docdat, account, remark, total, inventory, depcod=depcod,
-                       userid=userid, today=today, doctype=doctype,
-                       jnltyp=book["jnltyp"] if doctype == COUNT else "", rec=rec)  # 领用 / 调整照旧 00（已验收），盘点照原生取 ISRUN 的
-        set_running(account_dir, kind, book["prefix"], following, rec)
-        stloc_expected, notes = record_locations(account_dir, moves, None, rec)
-        chain_expected = stock_chain.write(account_dir, chain_out.get("after", {}), chain_out.get("values", {}), rec=rec)
-        remarks = dbf_remarks.write(account_dir, docnum, enumerate(items, start=1), rec=rec)  # 按台号码：明细行号 = 载荷顺序
-        if doctype == COUNT and moves is not None:
-            main = account_rules.main_location(account_dir)
-            _stamp_take_dates(account_dir, {(match["stkcod"], stock_location.location_at(locations, index) or main)
-                                            for index, match in enumerate(found)}, docdat, rec)
-        clock.lap("plan")
+        with W.recording(rec):  # 只包「算清单」：本单新建的存货 / 科目品经 W.pending 读得到
+            today = today or _dt.date.today()
+            docnum, following = native_docnum(account_dir, kind, book["prefix"])
+            create_new_items(account_dir, items, found, userid=userid, acccod=str(payload.get("stock_acccod") or "").strip(),
+                             rec=rec)
+            docnum, lines, total, inventory = _write(account_dir, doctype, kind, docdate_be, docdat, account, remark,
+                                                     items, found, locations, moves, depcod=depcod, userid=userid,
+                                                     ref_no=str(payload.get("ref_no") or ""), today=today,
+                                                     header_loc=str(payload.get("loccod") or "").strip(), prefix=book["prefix"],
+                                                     docnum=docnum, chain_out=chain_out, rec=rec)
+            posted = _post(account_dir, kind, docnum, docdat, account, remark, total, inventory, depcod=depcod,
+                           userid=userid, today=today, doctype=doctype,
+                           jnltyp=book["jnltyp"] if doctype == COUNT else "", rec=rec)  # 领用 / 调整照旧 00（已验收），盘点照原生取 ISRUN 的
+            set_running(account_dir, kind, book["prefix"], following, rec)
+            stloc_expected, notes = record_locations(account_dir, moves, None, rec)
+            chain_expected = stock_chain.write(account_dir, chain_out.get("after", {}), chain_out.get("values", {}), rec=rec)
+            remarks = dbf_remarks.write(account_dir, docnum, enumerate(items, start=1), rec=rec)  # 按台号码：明细行号 = 载荷顺序
+            if doctype == COUNT and moves is not None:
+                main = account_rules.main_location(account_dir)
+                _stamp_take_dates(account_dir, {(match["stkcod"], stock_location.location_at(locations, index) or main)
+                                                for index, match in enumerate(found)}, docdat, rec)
+            created = _created(rec)
+            clock.lap("plan")
     except Exception as exc:  # 记录阶段失败：一个字节没写
         clock.lap("failed_step")
         clock.log(docnum, "not_written")
@@ -437,6 +439,7 @@ def write_stock_entry(
 
     def verify(applied) -> None:
         clock.lap("write")
+        _verify_created(account_dir, created)
         _verify(account_dir, docnum, len(lines), total, posted)
         verify_locations(account_dir, stloc_expected)
         chain_problems = stock_chain.verify(account_dir, chain_expected)
@@ -448,11 +451,26 @@ def write_stock_entry(
         _verify_index(account_dir, cdx_reindex.TAG_STCRD_DOC, docnum, shared=True)
         clock.lap("index_check")
 
-    failed = commit(rec, verify, clock, docnum, "stock entry")
+    failed, checked = commit(rec, verify, clock, docnum, "stock entry")
     if failed is not None:
         return failed
     clock.log(docnum, "ok")
-    return DbfWriteResult(True, docnum=docnum, line_modes=lines, notes=notes)
+    return DbfWriteResult(True, docnum=docnum, line_modes=lines, notes={**(notes or {}), **checked} or None)
+
+
+def _created(rec: W.Recorder):
+    """本单随单新建的存货、科目服务品（``product_master`` 记在记录器里的）：写后按码读回、同码只能一条。"""
+    nonstock, stock = product_master.created_codes(rec)
+    return nonstock, stock, product_master.created_accounts(rec)
+
+
+def _verify_created(account_dir, created) -> None:
+    nonstock, stock, accounts = created
+    if not (nonstock or stock or accounts):
+        return
+    problem = product_master.verify_created(account_dir, nonstock, stock, accounts)
+    if problem is not None:
+        raise _WriteError(problem, ERR_VERIFY, {"kind": "readback_verify", "table": "STMAS"})
 
 
 def record_locations(account_dir, moves, notes, rec: W.Recorder):
@@ -466,34 +484,39 @@ def record_locations(account_dir, moves, notes, rec: W.Recorder):
     return expected, ({**(notes or {}), **extra} if extra else notes)
 
 
-def commit(rec: W.Recorder, verify, clock: StepClock, docnum: str, what: str) -> Optional[DbfWriteResult]:
-    """库存单 / 调拨 / 作废共用：交记录器（``shared_write.commit``）→ 失败回 :class:`DbfWriteResult`，成功回 None。错误码同收款：
-    独占打开（Express 重算、期末、重建索引）或写的同时别人改了取号 / 结存 → 等账套（一个字节没留）；缺 runner → 不可写；
-    写失败已撤干净 → 可重试，没撤干净 → 要人看；读回不符 → 已撤回、照原错误码。"""
+def commit(rec: W.Recorder, verify, clock: StepClock, docnum: str, what: str) -> Tuple[Optional[DbfWriteResult], dict]:
+    """库存单 / 调拨 / 作废共用：交记录器（``shared_write.commit``）→ (失败回执或 None, 写后核对的 notes)。错误码同收款：
+    独占打开（Express 重算、期末、重建索引）、写的同时别人改了取号 / 结存、随单新建的码同时被 Express 用了 → 等账套（一个字节没留）；
+    缺 runner → 不可写；写失败已撤干净 → 可重试，没撤干净 → 要人看；读回不符 → 已撤回、照原错误码。"""
     try:
-        W.commit(rec, verify=verify)
+        applied = W.commit(rec, verify=verify)
+    except master_create.CodeTakenMeanwhile as exc:
+        undone = getattr(exc, "undone", True)
+        clock.log(docnum, "code_taken_meanwhile" if undone else "undo_incomplete")
+        return DbfWriteResult(False, error_code=ERR_WAITING_LOCK if undone else ERR_UNDO_INCOMPLETE,
+                              error=f"a new code was taken in Express meanwhile ({exc}), nothing kept"), {}
     except W.Busy as exc:
         clock.log(docnum, "exclusive_open")
         return DbfWriteResult(False, error_code=ERR_WAITING_LOCK,
-                              error=f"the account set is held exclusively in Express ({exc}), nothing touched")
+                              error=f"the account set is held exclusively in Express ({exc}), nothing touched"), {}
     except W.Conflict as exc:
         clock.log(docnum, "changed_meanwhile")
         return DbfWriteResult(False, error_code=ERR_WAITING_LOCK,
-                              error=f"the account set changed while writing ({exc}), nothing kept")
+                              error=f"the account set changed while writing ({exc}), nothing kept"), {}
     except W.RunnerMissing as exc:
-        return DbfWriteResult(False, error_code=ERR_REINDEX_UNAVAILABLE, error=str(exc))
+        return DbfWriteResult(False, error_code=ERR_REINDEX_UNAVAILABLE, error=str(exc)), {}
     except W.ApplyError as exc:
         clock.log(docnum, "rolled_back" if exc.undone else "undo_incomplete")
         log.error("%s write failed (%s): %s", what, "undone" if exc.undone else "UNDO INCOMPLETE", exc)
-        return DbfWriteResult(False, error_code=ERR_WRITE if exc.undone else ERR_UNDO_INCOMPLETE, error=str(exc))
+        return DbfWriteResult(False, error_code=ERR_WRITE if exc.undone else ERR_UNDO_INCOMPLETE, error=str(exc)), {}
     except Exception as exc:  # 读回不符：commit 已按撤销日志撤回（``exc.undone`` = 撤干净没有）
         undone = getattr(exc, "undone", True)
         clock.lap("failed_step")
         clock.log(docnum, "rolled_back" if undone else "undo_incomplete")
         log.exception("%s readback failed, %s", what, "undone" if undone else "UNDO INCOMPLETE")
         return DbfWriteResult(False, error_code=_error_code(exc) if undone else ERR_UNDO_INCOMPLETE, error=str(exc),
-                              evidence=exc.evidence if isinstance(exc, _WriteError) else None)
-    return None
+                              evidence=exc.evidence if isinstance(exc, _WriteError) else None), {}
+    return None, dict(applied.notes or {})
 
 
 def _creatable(item) -> bool:
@@ -511,7 +534,7 @@ def new_item_shortages(account_dir, items, found, reduces, header_loc="") -> Lis
              "need": abs(_dec(item.get("qty"))), "have": Decimal(0)} for item in pending]
 
 
-def create_new_items(account_dir, items, found, *, userid, acccod="", rec=None) -> None:
+def create_new_items(account_dir, items, found, *, userid, acccod="", rec: W.Recorder) -> None:
     """``found`` 里留空（``None``）的行 = Express 里没有、人选了新建的商品：建 0 余额库存品（`product_master.ensure_stock_item`：
     克隆账套结构、单位取票面或账套众数、记真实建档日，同采购 / 销售），按建出的码认回来填进 ``found``。同一张单同名的两行只建一次
     （建档先按品名找）。``acccod``：人在 ERP 里为这份账套选的存货科目组（载荷 ``stock_acccod``）；没选、账套里用得最多的那组又判不出

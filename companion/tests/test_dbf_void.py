@@ -20,7 +20,7 @@ from test_stock_location import _live, _rows, _state, _stloc, acct  # noqa: F401
 def _void(acct, docnum, doctype, items, **extra):
     payload = {"payload_version": 8, "direction": "stock", "action": "void", "doctype": doctype, "docnum": docnum,
                "items": items, **extra}
-    return dbf_void.void_stock_entry(payload, acct, selected_dir=str(acct), make_backup=extra.pop("make_backup", False))
+    return dbf_void.void_stock_entry(payload, acct, selected_dir=str(acct))
 
 
 def _deleted(acct, name, docnum):
@@ -69,7 +69,7 @@ def test_voiding_an_increase_takes_the_quantity_back_out(book):
 def test_a_document_changed_in_express_is_left_alone(book):
     res = _write(book, _entry("OU", [_line("ICE01", 2)]))
     before = _state(book)
-    out = _void(book, res.docnum, "OU", [{"code": "ICE01", "loccod": "01", "qty": "3"}], make_backup=True)
+    out = _void(book, res.docnum, "OU", [{"code": "ICE01", "loccod": "01", "qty": "3"}])
     assert not out.ok and out.error_code == dbf_void.ERR_CHANGED == "VOID_DOCUMENT_CHANGED"
     assert "TRNQTY 2" in out.error
     assert _state(book) == before
@@ -114,7 +114,7 @@ def test_a_failure_after_writing_restores_every_table(book, monkeypatch):
         raise RuntimeError("disk")
 
     monkeypatch.setattr(dbf_void, "_verify", boom)
-    out = _void(book, res.docnum, "OU", [{"code": "ICE01", "qty": "2"}], make_backup=True)
+    out = _void(book, res.docnum, "OU", [{"code": "ICE01", "qty": "2"}])
     assert not out.ok
     assert _live(book) == before
 

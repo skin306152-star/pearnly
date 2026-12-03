@@ -38,7 +38,7 @@ def _line(code, qty, **extra):
 
 
 def _write(acct, payload, **kw):
-    return dbf_transfer.write_transfer(payload, acct, selected_dir=str(acct), make_backup=kw.pop("make_backup", False),
+    return dbf_transfer.write_transfer(payload, acct, selected_dir=str(acct),
                                        today=TODAY, **kw)
 
 
@@ -94,7 +94,7 @@ def test_voiding_a_transfer_marks_it_cancelled_and_rolls_both_locations_back(rl_
     assert res.ok, res.error
     payload = {"payload_version": 14, "direction": "stock", "action": "void", "doctype": "RL", "docnum": res.docnum,
                "items": [{"seq": 1, "code": "ICE01", "loccod": "01", "qty": "2"}]}
-    out = dbf_void.void_stock_entry(payload, rl_book, selected_dir=str(rl_book), make_backup=False)
+    out = dbf_void.void_stock_entry(payload, rl_book, selected_dir=str(rl_book))
     assert out.ok, out.error
     head = _rows(rl_book, "STTRN", DOCNUM=res.docnum)[0]
     assert (head["DOCSTAT"], head["NXTSEQ"].strip()) == ("C", "")
@@ -112,7 +112,7 @@ def test_a_transfer_changed_in_express_is_not_voided(rl_book):
     res = _write(rl_book, _transfer([_line("ICE01", 2)]))
     payload = {"payload_version": 14, "direction": "stock", "action": "void", "doctype": "RL", "docnum": res.docnum,
                "items": [{"seq": 1, "code": "ICE01", "loccod": "02", "qty": "2"}]}
-    out = dbf_void.void_stock_entry(payload, rl_book, selected_dir=str(rl_book), make_backup=False)
+    out = dbf_void.void_stock_entry(payload, rl_book, selected_dir=str(rl_book))
     assert not out.ok and out.error_code == dbf_void.ERR_CHANGED
 
 
@@ -154,7 +154,7 @@ def test_an_item_marked_new_is_created_before_the_transfer(rl_book):
     before = _live(rl_book)
     from unittest import mock
     with mock.patch.object(dbf_transfer, "_verify", side_effect=dbf_transfer._WriteError("boom", "READBACK_VERIFY_FAILED")):
-        res = _write(rl_book, _transfer([item], payload_version=15), make_backup=True)
+        res = _write(rl_book, _transfer([item], payload_version=15))
     assert not res.ok and _live(rl_book) == before
     res = _write(rl_book, _transfer([item], payload_version=15))
     assert res.ok, res.error
@@ -276,7 +276,7 @@ def test_voiding_a_costed_transfer_rolls_the_period_values_of_both_locations_bac
     assert res.ok, res.error
     payload = {"payload_version": 14, "direction": "stock", "action": "void", "doctype": "RL", "docnum": res.docnum,
                "items": [{"seq": 1, "code": "ICE01", "loccod": "01", "qty": "2"}]}
-    out = dbf_void.void_stock_entry(payload, rl_book, selected_dir=str(rl_book), make_backup=False)
+    out = dbf_void.void_stock_entry(payload, rl_book, selected_dir=str(rl_book))
     assert out.ok, out.error
     source, target = _stloc(rl_book, "ICE01", "01"), _stloc(rl_book, "ICE01", "02")
     assert all(source[name] == before[name] for name in source if name.startswith(("VAL", "QTY")))
@@ -297,7 +297,7 @@ def test_voiding_a_transfer_in_a_book_costed_by_warehouse_puts_both_lot_chains_b
     assert res.ok, res.error
     payload = {"payload_version": 14, "direction": "stock", "action": "void", "doctype": "RL", "docnum": res.docnum,
                "items": [{"seq": 1, "code": "ICE01", "loccod": "01", "qty": "2"}]}
-    out = dbf_void.void_stock_entry(payload, rl_book, selected_dir=str(rl_book), make_backup=False)
+    out = dbf_void.void_stock_entry(payload, rl_book, selected_dir=str(rl_book))
     assert out.ok, out.error
     source, target = _stloc(rl_book, "ICE01", "01"), _stloc(rl_book, "ICE01", "02")
     assert (source["MLOTNUM"].strip(), source["MREMBAL"], source["MREMVAL"], source["LOCVAL"]) == (head, 5.0, 50.0, 50.0)
