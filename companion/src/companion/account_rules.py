@@ -12,6 +12,7 @@ from __future__ import annotations
 import datetime as _dt
 from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Dict, Optional, Tuple
 
 import dbf
@@ -203,8 +204,28 @@ def item_group_accounts(account_dir, codes, slot: str) -> Dict[str, str]:
 _PARTY = {"APMAS": "SUPCOD", "ARMAS": "CUSCOD"}
 
 
-def party_terms(account_dir, table: str, code: str) -> Tuple[str, int]:
-    """对方档（APMAS / ARMAS）上的 (科目 ACCNUM, 付款期天数 PAYTRM)；查不到是 ('', 0)。"""
+def _pending_party(rec, table: str, code: str):
+    """记录式写入（``shared_write.Recorder``）：本单随单新建、还在待追加的对方档行（按属性读，同盘上的行）；没有回 None。
+    旧写法新档已落盘、下面这几个读法读得到它，记录式写入要从记录器里看。"""
+    if rec is None:
+        return None
+    for values in rec.pending(table):
+        row = {str(key).upper(): value for key, value in values.items()}
+        if str(row.get(_PARTY[table]) or "").strip() == code:
+            return SimpleNamespace(**row)
+    return None
+
+
+def _terms_of(r) -> Tuple[str, int]:
+    try:
+        days = int(float(_gv(r, "PAYTRM", 0) or 0))
+    except (TypeError, ValueError):
+        days = 0
+    return str(_gv(r, "ACCNUM")), max(days, 0)
+
+
+def party_terms(account_dir, table: str, code: str, rec=None) -> Tuple[str, int]:
+    """对方档（APMAS / ARMAS）上的 (科目 ACCNUM, 付款期天数 PAYTRM)；查不到是 ('', 0)。``rec``：也看本单待追加的新档。"""
     code = str(code or "").strip()
     if not code:
         return "", 0
@@ -217,24 +238,21 @@ def party_terms(account_dir, table: str, code: str) -> Tuple[str, int]:
     try:
         for r in S.live_rows(t):
             if str(_gv(r, _PARTY[table])) == code:
-                try:
-                    days = int(float(_gv(r, "PAYTRM", 0) or 0))
-                except (TypeError, ValueError):
-                    days = 0
-                return str(_gv(r, "ACCNUM")), max(days, 0)
+                return _terms_of(r)
     finally:
         t.close()
-    return "", 0
+    pending = _pending_party(rec, table, code)
+    return _terms_of(pending) if pending is not None else ("", 0)
 
 
-def control_account(account_dir, table: str, code: str, fallback: str) -> str:
+def control_account(account_dir, table: str, code: str, fallback: str, rec=None) -> str:
     """应收 / 应付行记哪个科目：对方档上挂的（Express 自己过账也用它），不在科目表里或没挂才用调用方给的。
-    62 套里 44% 的客户、16% 的供应商挂的不是账套默认的应收 / 应付科目。"""
-    acc, _days = party_terms(account_dir, table, code)
+    62 套里 44% 的客户、16% 的供应商挂的不是账套默认的应收 / 应付科目。``rec``：也看本单待追加的新档。"""
+    acc, _days = party_terms(account_dir, table, code, rec)
     return acc if acc and acc != fallback and postable_account(account_dir, acc) else fallback
 
 
-def party_salesman(account_dir, code: str) -> str:
+def party_salesman(account_dir, code: str, rec=None) -> str:
     """客户档上的销售员（``ARMAS.SLMCOD``）；没有这一栏、没填、查不到客户都是空。
 
     销售单的销售员照 Express 自己的做法取客户档上的（覆盖表 G-A15，11-12：原生赊销单 90%、现销单 93.5% 带销售员、客户档 59% 带，
@@ -256,7 +274,8 @@ def party_salesman(account_dir, code: str) -> str:
                 return str(_gv(r, "SLMCOD"))
     finally:
         t.close()
-    return ""
+    pending = _pending_party(rec, "ARMAS", code)  # 本单随单新建的客户（``rec``）
+    return str(_gv(pending, "SLMCOD")) if pending is not None else ""
 
 
 def due_date(docdat: _dt.date, days: int) -> _dt.date:

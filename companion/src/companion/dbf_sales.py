@@ -716,18 +716,18 @@ def _write_all(
     else:
         if debits:
             debits[0]["acc"] = account_rules.control_account(
-                account_dir, "ARMAS", entry.customer_code, str(debits[0].get("acc") or "")
+                account_dir, "ARMAS", entry.customer_code, str(debits[0].get("acc") or ""), **_rec(rec)
             )
-        payterm = account_rules.party_terms(account_dir, "ARMAS", entry.customer_code)[1]
+        payterm = account_rules.party_terms(account_dir, "ARMAS", entry.customer_code, **_rec(rec))[1]
         duedat = account_rules.due_date(docdat, payterm)
         if entry.due_date_be:
             # 载荷 21:复核卡上的到期日(票面写的 / 人改的)盖过客户档账期;账期天数 = 到期日 − 单据日(同原生:到期日 = 单据日 + 账期)
             duedat = S.be_yymmdd_to_greg(entry.due_date_be)
             payterm = (duedat - docdat).days
     name = entry.customer_name
-    salesman = account_rules.party_salesman(account_dir, entry.customer_code)
+    salesman = account_rules.party_salesman(account_dir, entry.customer_code, **_rec(rec))
     # 凭证表头与销项税记录的分店号 = 这家客户档的分店号(税表分店一栏;真账一致 99%+)。
-    orgnum = master_create.party_orgnum(account_dir, "ARMAS", "CUSCOD", entry.customer_code)
+    orgnum = master_create.party_orgnum(account_dir, "ARMAS", "CUSCOD", entry.customer_code, **_rec(rec))
     flgvat, amount, aftdisc, total_, netval, netamt = amount_fields(
         cash, has_vat, base, vat, total
     )
