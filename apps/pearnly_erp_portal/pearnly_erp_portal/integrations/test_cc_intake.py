@@ -380,6 +380,7 @@ class WebExtras(Base):
                                 side_effect=lambda name: SimpleNamespace(file_url=f"/private/files/{name}-c.pdf",
                                                                          name=f"{name}-C{next(copies)}")))
         self.enterContext(patch("pearnly_core.originals.registered.filename", side_effect=lambda file: f"{getattr(file, 'name', file)}.pdf"))
+        self.enterContext(patch("pearnly_core.originals.registered.sha256", side_effect=lambda file: "ab" * 32))
         self.enterContext(patch.object(intake, "now", return_value="2026-12-03 10:00:00"))
         self.prepared = self.enterContext(patch.object(intake.line_items, "prepare"))
         self.filled = self.enterContext(patch("pearnly_erp_portal.purchasing.category_memory.fill"))
@@ -400,6 +401,8 @@ class WebExtras(Base):
         self.assertEqual(len(first["web_files"]), 1)
         self.assertTrue(first["web_files"][0].startswith("F2-"))
         self.assertNotEqual(self.made[0]["source_file_name"], self.made[1]["source_file_name"])
+        # 有源文件的记录必带指纹（`ERP LINE Intake.validate`；12-03 拼车 E7 #1 漏了它，24MB 四页 PDF 整次识别失败）
+        self.assertEqual({row.get("file_hash") for row in self.made}, {"ab" * 32})
         self.assertEqual(self.prepared.call_count, 2)
         self.assertEqual(self.filled.call_count, 2)  # 采购：分类按记忆预填，同网页第一张
         self.require.assert_any_call("purchase.write")

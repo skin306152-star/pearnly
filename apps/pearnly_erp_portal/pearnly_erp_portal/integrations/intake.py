@@ -228,6 +228,9 @@ def keep_web(*, direction, company, attachments, extras) -> list:
     user, out = frappe.session.user, []
     language = getattr(frappe.local, "lang", None) or channel_language()
     media_type = "pdf" if str(registered.filename(bills[0]) or "").lower().endswith(".pdf") else "image"
+    # 有源文件的记录必带指纹（`ERP LINE Intake.validate`）：同 LINE / CC 收单，按第一份原件的 sha256（12-03 拼车 E7 #1：漏了它
+    # 每张都建不出来、整次识别回滚）
+    file_hash = registered.sha256(bills[0])
     for extra in extras:  # series-ok: 一个文件里的几张票（同 LINE / CC 拆张），张数有界（最多 128 页），建完这一批识别任务随即提交
         if direction == "purchase":
             # 分类：同网页第一张（`purchasing.recognition.recognise`），按「供应商 + 品名」记住的预填到空着的行
@@ -240,7 +243,8 @@ def keep_web(*, direction, company, attachments, extras) -> list:
         record = frappe.get_doc({
             "doctype": DOCTYPE, "status": READY, "direction": direction, "owner": user, "sent_by": user,
             "source": SOURCE_WEB, "language": language, "media_type": media_type,
-            "source_file": source.file_url, "source_file_name": source.name, "received_at": now(), "company": company,
+            "source_file": source.file_url, "source_file_name": source.name, "file_hash": file_hash,
+            "received_at": now(), "company": company,
             "party": line_flow.FROM_DOCUMENT, "is_paid": 1, "payment_method": "cash",  # 同网页新建的默认「已付、现金」
             "result": json.dumps(result, ensure_ascii=False, default=str)}).insert(ignore_permissions=True)
         line_items.prepare(record, result)  # loop-query: 每行预选并存上（同 LINE / CC 逐张），张数有界
