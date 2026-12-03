@@ -64,6 +64,25 @@ NOT_WRITABLE = "not_writable"      # 写不了：Express 自己也拒（期间�
 WAITING = "waiting"                # 等电脑读账套（主档、科目表还没读到），读到后重判，不问人
 DOC_STATES = (CHECK, UNKNOWN, NOT_WRITABLE, WAITING)
 
+# ── 等待单在等什么（产品给了才带，事实里的 ``wait``；12-03 B 下半截）──
+# 会自己好的：电脑正在读 / 退货原单还没写成，读到后重判，复核卡转圈、LINE 等读完再问；其余要人处理（开电脑、更新 CC 桌面版、
+# 换账套…），只列原因、不转圈不重取。不认识的码照样透传、按要人处理。
+WAIT_READING = "reading"
+WAIT_REFUND = "refund_waiting"
+WAIT_OFFLINE = "offline"
+WAIT_MISSING = "missing"
+WAIT_UPDATE = "update_needed"
+WAIT_FAILED = "failed"
+WAIT_UNAVAILABLE = "unavailable"
+WAIT_NO_WRITER = "no_writer"
+SELF_HEALING_WAITS = frozenset({"", WAIT_READING, WAIT_REFUND})
+WAIT_MAX = 40
+
+
+def waits_by_itself(code) -> bool:
+    """这种等待会不会自己好（空串 = 产品没细分，按旧口径算在读）。"""
+    return str(code or "") in SELF_HEALING_WAITS
+
 # ── 哪一类进哪一组 ──
 # party 按方向进采购 / 销售；account 按归类键与方向：``stock:<单别>`` 是库存单科目，销项是收入科目，其余是服务类费用科目
 KIND_GROUPS = {
@@ -290,6 +309,8 @@ def _fact(doc: Mapping[str, Any], doc_id: str) -> Dict[str, Any]:
             fact[field] = _text(doc.get(field), LABEL_MAX)
     if isinstance(doc.get("record"), str) and doc.get("record"):
         fact["record"] = doc["record"]
+    if isinstance(doc.get("wait"), str) and doc.get("wait").strip():
+        fact["wait"] = doc["wait"].strip()[:WAIT_MAX]
     return fact
 
 
@@ -300,7 +321,8 @@ def _target_key(target: Mapping[str, Any]) -> Tuple[str, str]:
 def merge(docs: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     """一批单 → 一张卡片。
 
-    入：``[{doc_id, state?, reason?, ref?, party?, record?, direction?, target?, items?: [...]}]``（``state`` 缺省 ``check``；
+    入：``[{doc_id, state?, reason?, ref?, party?, record?, wait?, direction?, target?, items?: [...]}]``（``state`` 缺省 ``check``；
+    ``wait``：等待单在等什么，见 :data:`SELF_HEALING_WAITS`；
     ``target``：这张单写进哪份账套，字段同代录预检的写入目标 ``{connection, connection_title, account_set,
     account_set_title, account_set_path}``）。
     出：``{groups: [{group, items}], unknown, not_writable, waiting, ready, targets, counts}``：
@@ -487,6 +509,7 @@ __all__ = ["BOOK", "BOOK_SETTING", "CC", "CHECK", "COMPANY_RULE", "DECIDED", "DE
            "EXPRESS_HISTORY", "FACE", "FREE_KINDS", "GROUPS", "HISTORY", "KINDS", "KIND_GROUPS", "MAX_ANSWERS", "MAX_DOCUMENTS",
            "KEPT_PER_DOCUMENT_KINDS", "NOT_WRITABLE", "OPEN", "PAYMENT", "PER_DOCUMENT_KINDS", "PINNED", "PROPOSED", "PROPOSED_SOURCES",
            "PURCHASE", "PrecheckError", "REMEMBERED", "RULE", "SALES", "SERVICE", "SMALL_LIST", "SOURCES", "STATES", "STOCK",
-           "STOCK_ACCOUNT_PREFIX", "SUGGESTED", "TASK_DEFAULT", "UNKNOWN", "WAITING", "applies", "defaults", "entry_answer", "entry_number", "expand", "group_of",
+           "STOCK_ACCOUNT_PREFIX", "SUGGESTED", "TASK_DEFAULT", "UNKNOWN", "WAITING", "WAIT_FAILED", "WAIT_MISSING", "WAIT_NO_WRITER", "WAIT_OFFLINE",
+           "WAIT_READING", "WAIT_REFUND", "WAIT_UNAVAILABLE", "WAIT_UPDATE", "SELF_HEALING_WAITS", "applies", "defaults", "entry_answer", "entry_number", "expand", "group_of",
            "held_back", "item_key", "items_of", "merge", "needs_card", "normalize_item", "preview", "state_of",
-           "writable"]
+           "waits_by_itself", "writable"]

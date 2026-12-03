@@ -166,6 +166,21 @@ class Merge(unittest.TestCase):
         self.assertEqual(card["ready"], ["D4"])
         self.assertTrue(c.needs_card(card))
 
+    def test_waiting_facts_carry_what_they_wait_for(self):
+        card = c.merge([doc("D1", state=c.WAITING, reason="masters_wait", wait="offline"),
+                        doc("D2", state=c.WAITING, reason="masters_wait"),
+                        doc("D3", state=c.WAITING, wait="  something-new  ")])
+        self.assertEqual(card["waiting"][0]["wait"], "offline")
+        self.assertNotIn("wait", card["waiting"][1])
+        self.assertEqual(card["waiting"][2]["wait"], "something-new")
+
+    def test_only_reading_and_refund_waits_heal_by_themselves(self):
+        for code in ("", None, c.WAIT_READING, c.WAIT_REFUND):
+            self.assertTrue(c.waits_by_itself(code), code)
+        for code in (c.WAIT_OFFLINE, c.WAIT_MISSING, c.WAIT_UPDATE, c.WAIT_FAILED, c.WAIT_UNAVAILABLE,
+                     c.WAIT_NO_WRITER, "something-new"):
+            self.assertFalse(c.waits_by_itself(code), code)
+
     def test_bad_documents_are_programming_errors(self):
         for docs in ([{"items": []}], [doc("D1"), doc("D1")], [doc("D1", state="lost")],
                      [doc(f"D{i}") for i in range(c.MAX_DOCUMENTS + 1)]):
