@@ -305,8 +305,12 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
                 applied["vat"] = value
                 used("vat", party_key)
             else:
-                needed.append({"kind": "vat", "subject": party_key, "label": name,
-                               "options": [{"code": code} for code in VAT_VALUES], "current": ""})
+                question = {"kind": "vat", "subject": party_key, "label": name,
+                            "options": [{"code": code} for code in VAT_VALUES], "current": ""}
+                history = _input_vat_history(config, fields, applied, tax, branch)
+                if history:
+                    question["history"] = history  # 这家在 Express 里的抵扣口径串（推荐用，`input_vat`）
+                needed.append(question)
 
         # ── 服务品进项税口径：赊购单有服务品、这本账套的历史定不了才问 ──
         _service_vat(fields, posting_kind, config, applied, needed if (ask_service_vat or guided) else [], chosen, used,
@@ -579,6 +583,27 @@ def _supplier_verdict(rows, fields, applied, tax, branch) -> Optional[str]:
     if len(exact) == 1 or (len(same) == 1 and not exact):
         return service_vat.verdict(str((exact or same)[0].get("srv") or ""))
     return None if same else ""
+
+
+def _input_vat_history(config, fields, applied, tax, branch) -> str:
+    """这家供应商的小票税额抵扣口径串（主档行的 :data:`input_vat.KEY`，CC 桌面版 12-03 起报）；找不到这家、几个档定不了、
+    旧版没报都回空串（当没有历史）。配对同 :func:`_supplier_verdict`。"""
+    from pearnly_core.express_rules.push import input_vat
+
+    rows = [row for row in _rows(config.get("reported_suppliers")) if input_vat.KEY in row]
+    if not rows:
+        return ""
+    code = str(fields.get("party_code") or applied.get("party") or "").strip()
+    if code and code != NEW:
+        row = next((row for row in rows if str(row["code"]).strip() == code), None)
+        return str((row or {}).get(input_vat.KEY) or "")
+    if code == NEW or len(digits(tax)) != 13:
+        return ""
+    same = [row for row in rows if digits(row.get("tax_id")) == digits(tax)]
+    exact = [row for row in same if branch5(row.get("branch")) == branch5(branch)]
+    if len(exact) == 1 or (len(same) == 1 and not exact):
+        return str((exact or same)[0].get(input_vat.KEY) or "")
+    return ""
 
 
 def _service_vat(fields, posting_kind, config, applied, needed, chosen, used, explicit, book, name, tax, branch):

@@ -2618,6 +2618,7 @@ express.precheck.note.onlyRecord,เลขผู้เสียภาษีน�
 express.precheck.note.sameBranch,เลขผู้เสียภาษีและสาขาตรงกัน
 express.precheck.note.splitExempt,สินค้ายกเว้นภาษีไม่คิด VAT รายบรรทัด
 express.precheck.note.vatExpense,ใบเสร็จและใบกำกับภาษีอย่างย่อโดยทั่วไปไม่ขอคืนภาษีซื้อ
+express.precheck.note.vatHistory,ตามเอกสารเดิมใน Express
 express.precheck.note.vatSales,มียอดขายที่มีภาษี
 express.precheck.note.writable,มีเครื่องที่บันทึกได้
 express.reason.choiceNeeded,ต้องเลือกก่อนบันทึกเข้า Express

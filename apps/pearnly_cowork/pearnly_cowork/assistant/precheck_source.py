@@ -458,7 +458,9 @@ def _preselect(item, rows, fields, direction, shared):
     elif kind == "payment":
         value = preselect.payment(fields, direction=direction)
     elif kind == "vat":
-        value = preselect.vat()
+        # 这家在 Express 里有税额的单一贯一种 → 照它、依据「按 Express 历史」；否则记费用（按规则，`preselect.vat_from_history`）
+        value, from_history = preselect.vat_from_history(item.get("history"))
+        return value, (card.HISTORY if from_history else card.RULE)
     elif kind == pos_contract.RECEIPT_KIND:
         value = preselect.receipt_account(item.get("label"), shared.get("accounts") or rows)
     elif kind == pos_contract.REFUND_KIND:

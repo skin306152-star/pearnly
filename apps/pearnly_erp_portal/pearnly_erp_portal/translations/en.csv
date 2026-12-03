@@ -2618,6 +2618,7 @@ express.precheck.note.onlyRecord,Only one with this tax number
 express.precheck.note.sameBranch,Tax number and branch match
 express.precheck.note.splitExempt,Exempt items without VAT per line
 express.precheck.note.vatExpense,Receipts and simplified tax invoices are usually not claimed
+express.precheck.note.vatHistory,From Express history
 express.precheck.note.vatSales,Has taxed sales
 express.precheck.note.writable,A computer can write it
 express.reason.choiceNeeded,Choose before writing to Express

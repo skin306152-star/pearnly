@@ -143,7 +143,8 @@ def test_reads_the_whole_master_and_stock_by_warehouse_without_touching_the_book
                                   "address": "1 ถนนหนึ่ง เมือง 31000", "phone": "044-111111", "payterm": "30",
                                   "srv": "0"}]  # 没有赊销历史（service_vat，11-12 晚）
     assert data["suppliers"] == [{"code": "ชาญ\xa0ฟู้ด", "name": "ชาญ ฟู้ด", "prename": "", "tax_id": "0105556012345", "branch": "00000",
-                                  "address": "", "phone": "", "payterm": "0", "srv": "0"}]  # 没有赊购历史（service_vat）
+                                  "address": "", "phone": "", "payterm": "0", "srv": "0",
+                                  "ivt": "0"}]  # 没有赊购历史（service_vat）、没有带税额的进货单（input_vat）
     ice, freight = data["products"]
     assert ice == {"code": "P01", "name": "น้ำแข็งหลอด", "kind": "stock", "group": "ICE", "unit": "ถง",
                    "sale_unit": "ถง", "sale_factor": "1", "purchase_unit": "กล", "purchase_factor": "12",

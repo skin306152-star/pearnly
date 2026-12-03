@@ -364,6 +364,11 @@ class Preselect(unittest.TestCase):
         self.assertEqual(p.vat(), p.EXPENSE)
         self.assertEqual(p.vat(["claim", "claim"]), p.CLAIM)
         self.assertEqual(p.vat(["claim", "expense"]), p.EXPENSE)
+        # 按这家在 Express 里的口径串（12-03）：一贯一种照它、算按历史；两种都有 / 没有 / 旧版没报 → 记费用、按规则
+        self.assertEqual(p.vat_from_history("Y"), (p.CLAIM, True))
+        self.assertEqual(p.vat_from_history("N"), (p.EXPENSE, True))
+        for history in ("NY", "0", "", None):
+            self.assertEqual(p.vat_from_history(history), (p.EXPENSE, False))
 
     def test_payment_follows_the_shared_funnel(self):
         self.assertEqual(p.payment({"payment_status": "paid"}), p.CASH)

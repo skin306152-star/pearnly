@@ -2618,6 +2618,7 @@ express.precheck.note.onlyRecord,この税番号はこの1件のみ
 express.precheck.note.sameBranch,税番号と支店が一致
 express.precheck.note.splitExempt,免税商品は行ごとに非課税
 express.precheck.note.vatExpense,レシートと簡易税票は通常控除しません
+express.precheck.note.vatHistory,Express の過去伝票から
 express.precheck.note.vatSales,課税売上あり
 express.precheck.note.writable,書き込めるパソコンがあります
 express.reason.choiceNeeded,Express に書き込む前に選択が必要です

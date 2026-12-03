@@ -102,6 +102,21 @@ class Choices(unittest.TestCase):
                            posting_kind="service", config=CONFIG, remembered={}, account_resolved=True)
         self.assertEqual(kinds(result), ["vat"])
 
+    def test_the_vat_question_carries_the_suppliers_express_history(self):
+        # 12-03：这家在 Express 里有税额的单的抵扣口径串（CC 桌面版上报 ivt）带在题上，卡片据此推荐；旧版没报的不带
+        slip = purchase(document_type="simplified_tax_invoice", posting_payment_manual="credit")
+        claimed = {**CONFIG, "reported_suppliers": [{**SUPPLIERS[0], "ivt": "Y"}]}
+        for config, want in ((claimed, "Y"), (CONFIG, None)):
+            result = C.resolve(slip, direction="purchase", posting_kind="service", config=config, remembered={},
+                               account_resolved=True)
+            question = next(item for item in result["needed"] if item["kind"] == "vat")
+            self.assertEqual(question.get("history"), want)
+        # 记住过的照旧直接用，不再问
+        subject = C.supplier_subject("purchase", SUPPLIER, "BANGCHAK GREENNET CO.,LTD.")
+        kept = C.resolve(slip, direction="purchase", posting_kind="service", config=claimed,
+                         remembered={"vat": {subject: "expense"}}, account_resolved=True)
+        self.assertEqual((kinds(kept), kept["applied"]["vat"]), ([], "expense"))
+
     def test_a_remembered_value_that_left_express_is_asked_again(self):
         subject = C.supplier_subject("purchase", SUPPLIER, "BANGCHAK GREENNET CO.,LTD.")
         result = C.resolve(purchase(posting_payment_manual="credit"), direction="purchase", posting_kind="service",

@@ -62,6 +62,7 @@ NOTE_SAME_BRANCH = "express.precheck.note.sameBranch"    # 同税号、同分店
 NOTE_ONLY_RECORD = "express.precheck.note.onlyRecord"    # 这个税号只有这一个档
 NOTE_NOT_IN_BOOK = "express.precheck.note.notInBook"     # 账套里还没有
 NOTE_VAT_EXPENSE = "express.precheck.note.vatExpense"    # 小票、简易税票的税额一般不抵进项
+NOTE_VAT_HISTORY = "express.precheck.note.vatHistory"    # 这家在 Express 里有税额的单一贯这么记（`input_vat`，12-03）
 NOTE_WRITABLE = "express.precheck.note.writable"         # 有电脑能写的那份
 NOTE_ACCOUNT_NAME = "express.precheck.note.accountName"  # 科目名称对得上
 NOTE_MOST_USED = "express.precheck.note.mostUsedGroup"   # 账套里挂得最多的合格组
@@ -311,7 +312,8 @@ def _preselect(raw, rows, data, company_row, body, doctype="", name=""):
     if kind == "item":
         return choice_rules.NEW, card.RULE, NOTE_NOT_IN_BOOK
     if kind == "vat":
-        return preselect.vat(), card.RULE, NOTE_VAT_EXPENSE
+        value, from_history = preselect.vat_from_history(raw.get("history"))
+        return (value, card.HISTORY, NOTE_VAT_HISTORY) if from_history else (value, card.RULE, NOTE_VAT_EXPENSE)
     if kind == "receipt":
         value = preselect.receipt_account(raw.get("label"), _accounts(data))
         return (value, card.RULE, NOTE_ACCOUNT_NAME) if value else ("", "", "")

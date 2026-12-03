@@ -172,6 +172,18 @@ class Collect(Precheck):
             self.precheck.search("CO-1", "P:PI-1", "products", "", 0, 10)
 
 
+class VatHistory(Precheck):
+    def test_the_vat_preselect_follows_the_suppliers_express_history(self):
+        """12-03：这家在 Express 里有税额的单一贯抵 → 推荐「抵」、依据「按 Express 历史单据」；没有 / 两种都有 → 记费用、照旧的依据。"""
+        raw = {"kind": "vat", "subject": "purchase|0105555000011", "options": [], "label": "ร้าน A"}
+        cases = (("Y", ("claim", card.HISTORY, self.precheck.NOTE_VAT_HISTORY)),
+                 ("NY", ("expense", card.RULE, self.precheck.NOTE_VAT_EXPENSE)),
+                 (None, ("expense", card.RULE, self.precheck.NOTE_VAT_EXPENSE)))
+        for history, expected in cases:
+            question = {**raw, "history": history} if history else raw
+            self.assertEqual(self.precheck._preselect(question, [], {}, self.row, {}), expected)
+
+
 class PosDay(Precheck):
     """收银日汇总：写入那条准备先停「是不是增值税登记户」，再停「免税商品怎么写」，最后才到收款科目。判定一遍列出。"""
 

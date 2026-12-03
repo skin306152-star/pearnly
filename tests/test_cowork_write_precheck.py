@@ -243,6 +243,13 @@ class Collect(unittest.TestCase):
         self.assertTrue(all(item["state"] == card.PROPOSED for item in card.items_of(merged)))
         self.assertEqual([group["group"] for group in merged["groups"]], ["book", "purchase", "stock", "service", "payment"])
 
+    def test_the_vat_preselect_follows_the_suppliers_express_history(self):
+        # 12-03：这家在 Express 里有税额的单一贯抵 → 推荐「抵」、来源按历史；两种都有 → 记费用、按规则
+        for history, expected in (("Y", ("claim", card.HISTORY)), ("NY", ("expense", card.RULE))):
+            found, _calls, _m = self.run_document(needed=({**VAT, "history": history},))
+            item = self.by_kind(found)["vat"]
+            self.assertEqual((item["value"], item["source"]), expected)
+
     def test_remembered_values_are_decided_and_task_defaults_are_not_listed(self):
         decided = {"applied": {"account": "5100", "payment": "credit", "vat": "claim"},
                    "decided_by": {"account": "remembered", "payment": "company_rule", "vat": "task_default"}}

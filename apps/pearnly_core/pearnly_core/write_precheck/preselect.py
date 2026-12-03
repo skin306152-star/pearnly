@@ -8,7 +8,7 @@
 |---|---|---|
 | :func:`party` | 对方档 | 同税号的档里这本账套用得最多的；没有次数时分店一致的唯一档；只有一个同税号档就它；一个都没有就「新建」 |
 | :func:`most_used` | 存货科目组等 | 次数最多的（只在给定范围里），平手取编码小的 |
-| :func:`vat` | 小票 / 简易税票的税额抵不抵 | 这家以往记法一贯就照它，否则「不抵」（简易税票一般不能抵进项，CC 在对话里提醒会计核对，Q7） |
+| :func:`vat` / :func:`vat_from_history` | 小票 / 简易税票的税额抵不抵 | 这家在 Express 里有税额的单一贯一种就照它（12-03，`input_vat`），否则「不抵」（简易税票一般不能抵进项，CC 在对话里提醒会计核对，Q7） |
 | :func:`payment` | 现购 / 赊购 | 共用付款判定漏斗（票种：收据 = 已付，只有税票 = 赊） |
 | :func:`refund_account` | 收银退货科目 | 科目表里名称含「รับคืน / ลดหนี้」的唯一科目 |
 | :func:`vat_registered` | 是否增值税登记户 | 公司税号 13 位、有过带税的销售 → 是 |
@@ -84,6 +84,15 @@ def vat(history: Iterable[str] = ()) -> str:
     """小票 / 简易税票的税额：这家以往的记法一贯一种就照它，否则「不抵（记费用）」。"""
     seen = {str(value) for value in history or () if str(value) in VAT_VALUES}
     return seen.pop() if len(seen) == 1 else EXPENSE
+
+
+def vat_from_history(history: Any = "") -> tuple:
+    """小票税额抵不抵，按这家在 Express 里的口径串（`express_rules.push.input_vat`）：一贯一种 → ``(那一种, True)``（依据
+    「按 Express 历史」）；两种都有、没有历史 → ``(记费用, False)``（按规则，用户 12-03）。"""
+    from pearnly_core.express_rules.push import input_vat
+
+    seen = input_vat.values(history)
+    return (seen[0], True) if len(seen) == 1 else (EXPENSE, False)
 
 
 def payment(fields: Mapping[str, Any], direction: str = "purchase") -> str:

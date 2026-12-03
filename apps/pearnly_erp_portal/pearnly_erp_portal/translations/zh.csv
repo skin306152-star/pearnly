@@ -2618,6 +2618,7 @@ express.precheck.note.onlyRecord,此税号仅此一家
 express.precheck.note.sameBranch,税号和分店都对得上
 express.precheck.note.splitExempt,免税商品按行不计税
 express.precheck.note.vatExpense,小票、简易税票的税额一般不抵进项
+express.precheck.note.vatHistory,按 Express 历史单据
 express.precheck.note.vatSales,有含税销售
 express.precheck.note.writable,有电脑能写入
 express.reason.choiceNeeded,写入 Express 前需要选择

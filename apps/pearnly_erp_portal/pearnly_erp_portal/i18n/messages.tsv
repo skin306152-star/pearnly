@@ -1970,6 +1970,7 @@ Tax number and branch match	税号和分店都对得上	เลขผู้เส
 Only one with this tax number	此税号仅此一家	เลขผู้เสียภาษีนี้มีเพียงรายเดียว	この税番号はこの1件のみ	express.precheck.note.onlyRecord
 Not in the account set yet	账套中未建	ยังไม่มีในชุดบัญชี	会計データにまだありません	express.precheck.note.notInBook
 Receipts and simplified tax invoices are usually not claimed	小票、简易税票的税额一般不抵进项	ใบเสร็จและใบกำกับภาษีอย่างย่อโดยทั่วไปไม่ขอคืนภาษีซื้อ	レシートと簡易税票は通常控除しません	express.precheck.note.vatExpense
+From Express history	按 Express 历史单据	ตามเอกสารเดิมใน Express	Express の過去伝票から	express.precheck.note.vatHistory
 A computer can write it	有电脑能写入	มีเครื่องที่บันทึกได้	書き込めるパソコンがあります	express.precheck.note.writable
 Account name matches	科目名称对得上	ชื่อบัญชีตรงกัน	勘定科目名が一致	express.precheck.note.accountName
 Most used fitting group in the account set	账套里用得最多的合格组	กลุ่มที่ใช้มากที่สุดในชุดบัญชี	会計データで最も使われている適合グループ	express.precheck.note.mostUsedGroup

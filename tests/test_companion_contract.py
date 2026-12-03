@@ -1779,6 +1779,20 @@ class ServiceVatBasis(unittest.TestCase):
 
 
 
+class InputVatHistory(unittest.TestCase):
+    """小票税额抵不抵进项的历史口径串（12-03）：CC 桌面版（`companion/input_vat.py`）与共用规则（`push/input_vat.py`）的
+    常量一致；CC 两处上报（心跳目录、ERP 主档读取）都带这个键，服务端净化时留下它；CC 排序后的并集服务端认得出。"""
+
+    def test_constants_and_report_keys_agree(self):
+        shared, copy = module_constants(RULES / "input_vat.py"), module_constants(COMPANION / "input_vat.py")
+        for name in ("CLAIMED", "EXPENSED", "NO_HISTORY", "KEY"):
+            self.assertEqual(shared[name], copy[name], name)
+        self.assertIn("input_vat.KEY", (COMPANION / "catalog_probe.py").read_text(encoding="utf-8"))
+        self.assertIn("input_vat.KEY", (COMPANION / "express_masters.py").read_text(encoding="utf-8"))
+        self.assertIn(shared["KEY"], module_constants(WIRE / "report_rules.py")["SUPPLIER_KEYS"])
+        self.assertEqual("".join(sorted((shared["CLAIMED"], shared["EXPENSED"]))), "NY")
+
+
 class CatalogWarehouses(unittest.TestCase):
     """仓库表随心跳目录报（CC 桌面版 1.12.18，11-08 Cowork 推单选 Express 仓库）：CC 报的键 = 服务端净化留下的键；
     主仓 / 在用用 "1" 标（服务端只认 "1"）；代码表段与 CC 写入校验的仓库表同一段（ISTAB 21）。"""

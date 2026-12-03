@@ -241,13 +241,19 @@ def _service_vat_customers(customers: list, folder: Path) -> list:
 def _service_vat(suppliers: list, folder: Path) -> list:
     """每家供应商带上这本账套赊购单的服务品进项税口径串 ``srv``（同心跳目录 ``catalog_probe.probe_suppliers``，10-29）；
     读账套原表（只读几栏、按行数增量，``service_vat.history``），不进副本：单据表大、录单时一直在变，复制它会让主档反复重读；
-    APTRN 读不了就不带。"""
+    APTRN 读不了就不带。另带小票税额抵不抵进项的口径串 ``ivt``（``input_vat``）。"""
     from . import service_vat
 
+    from . import input_vat
+
     known, read = service_vat.supplier_report(folder)
-    if not read:
-        return suppliers
-    return [{**row, "srv": known.get(row["code"]) or service_vat.NO_HISTORY} for row in suppliers]
+    if read:
+        suppliers = [{**row, "srv": known.get(row["code"]) or service_vat.NO_HISTORY} for row in suppliers]
+    # 小票税额抵不抵进项的历史口径串 ``ivt``（``input_vat``，12-03，同心跳目录）；读不了就不带
+    claims, claims_read = input_vat.supplier_report(folder)
+    if claims_read:
+        suppliers = [{**row, input_vat.KEY: claims.get(row["code"]) or input_vat.NO_HISTORY} for row in suppliers]
+    return suppliers
 
 
 def collect(folder: Path) -> tuple:
