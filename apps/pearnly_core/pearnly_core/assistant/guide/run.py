@@ -360,6 +360,8 @@ def _question(guide: Mapping[str, Any], step: Mapping[str, Any], ctx: Dict[str, 
             out["max_rows"] = found["max_rows"]
         if step.get("zero"):
             out["zero"] = True   # 金额多选的行上可以是 0（盘点数到 0），页面据此收 0
+        if step.get("qty"):
+            out["qty"] = True    # 每行填的是数量（库存单的物料、盘点数）：格子标「数量」、不出合计（用户 12-03 确认）
         if step["input"] == "split":
             total = found.get("total") or _split_total(guide, step, answers, ctx)
             if total is not None:

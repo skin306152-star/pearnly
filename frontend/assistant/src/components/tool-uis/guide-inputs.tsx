@@ -52,10 +52,12 @@ export const AmountsField: FC<{
   rows: readonly AmountRow[];
   disabled?: boolean;
   zero?: boolean;
+  /** 每行填的是数量（库存单的物料、盘点数，题上的 qty）：格子标「数量」、不出合计、提示值不按金额格式（用户 12-03 确认） */
+  qty?: boolean;
   /** 一次最多几行（题上的 max_rows）：满了其余没勾的行（不带 free）禁用 */
   maxRows?: number;
   onChange: (rows: AmountRow[]) => void;
-}> = ({ options, rows, disabled, zero, maxRows, onChange }) => {
+}> = ({ options, rows, disabled, zero, qty, maxRows, onChange }) => {
   const id = useId();
   const picked = new Map(rows.map((row) => [row.code, row.amount]));
   const wrong = amountsProblem(options, rows, zero);
@@ -79,9 +81,10 @@ export const AmountsField: FC<{
               {option.note ? <ItemDescription>{option.note}</ItemDescription> : null}
             </ItemContent>
             <ItemActions>
-              <Input className="cc-guide-amount w-(--cc-guide-amount-w) shrink-0" inputMode="decimal" aria-label={`${guide.amount} ${optionName(option)}`}
+              <Input className="cc-guide-amount w-(--cc-guide-amount-w) shrink-0" inputMode="decimal"
+                aria-label={`${qty ? guide.qty : guide.amount} ${optionName(option)}`}
                 disabled={disabled || !checked} value={shownAmount(option, picked.get(option.code) ?? "")}
-                placeholder={toMinor(option.max ?? option.amount) !== null
+                placeholder={qty ? (option.max ?? option.amount ?? undefined) : toMinor(option.max ?? option.amount) !== null
                   ? formatMinor((option.negative ? -1n : 1n) * (toMinor(option.max ?? option.amount) as bigint), lang) : undefined}
                 aria-invalid={(wrong.code === option.code && wrong.problem !== "") || undefined}
                 onChange={(event) => onChange(setAmount(rows, option.code, typedAmount(option, event.currentTarget.value)))} />
@@ -89,7 +92,7 @@ export const AmountsField: FC<{
           </Item>
         );
       })}
-      <TotalLine total={signedSumMinor(options, rows)} />
+      {qty ? null : <TotalLine total={signedSumMinor(options, rows)} />}
     </ItemGroup>
   );
 };
@@ -274,17 +277,18 @@ export const SearchAmountsField: FC<{
   search?: SearchFn;
   rows: readonly AmountRow[];
   zero?: boolean;
+  qty?: boolean;
   maxRows?: number;
   searchBox?: boolean;
   label: string;
   disabled?: boolean;
   onChange: (rows: AmountRow[]) => void;
-}> = ({ options, more = false, search, searchBox = !!search, rows, zero, maxRows, label, disabled, onChange }) => {
+}> = ({ options, more = false, search, searchBox = !!search, rows, zero, qty, maxRows, label, disabled, onChange }) => {
   const found = useOptions(options, more, search, rows.map((row) => row.code));
   return (
     <div className="flex min-w-0 flex-col">
       {search && searchBox && <SearchBox value={found.txt} label={label} disabled={disabled} onChange={found.setTxt} />}
-      <AmountsField options={found.options} rows={rows} zero={zero} maxRows={maxRows} disabled={disabled} onChange={onChange} />
+      <AmountsField options={found.options} rows={rows} zero={zero} qty={qty} maxRows={maxRows} disabled={disabled} onChange={onChange} />
       {found.searched && !found.options.length && <div className="cc-menu-label">{t("noResults")}</div>}
       {found.more && <MoreButton onClick={found.loadMore} />}
     </div>

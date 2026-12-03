@@ -147,6 +147,29 @@ assert.ok(html({ phase: "cancelled" }).includes(steps.cancelled));
 """
 
 
+QTY = r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server.browser";
+import { AmountsField } from "@/components/tool-uis/guide-inputs";
+import { guide } from "@/i18n";
+
+// 数量题（库存单的物料、盘点数，用户 12-03 确认）：格子标「数量」、不出合计；金额题照旧标「金额」、有合计
+const options = [{ code: "P1", name: "Rice" }, { code: "P2", name: "Oil" }];
+const rows = [{ code: "P1", amount: "10" }, { code: "P2", amount: "3" }];
+const draw = (qty: boolean) => renderToStaticMarkup(createElement(AmountsField, { options, rows, qty, onChange: () => {} }));
+const counted = draw(true);
+assert.ok(counted.includes(`aria-label="${guide.qty} Rice"`));
+assert.ok(!counted.includes(`aria-label="${guide.amount} Rice"`));
+assert.ok(!counted.includes('data-slot="cc-guide-total"'));
+const money = draw(false);
+assert.ok(money.includes(`aria-label="${guide.amount} Rice"`));
+assert.ok(money.includes('data-slot="cc-guide-total"'));
+(globalThis as any).done();
+"""
+
+
 def read(rel: str) -> str:
     return (SRC / rel).read_text(encoding="utf-8")
 
@@ -154,6 +177,9 @@ def read(rel: str) -> str:
 class GuideCardTests(unittest.TestCase):
     def test_answers_follow_the_three_tiers(self):
         run_ts(PURE, stubs=STUBS, lang="zh")
+
+    def test_quantity_rows_are_labelled_quantity_without_a_total(self):
+        run_ts(QTY, stubs=STUBS, lang="zh")
 
     def test_card_renders_the_server_card_with_kit_components(self):
         for lang in ("zh", "en", "th", "ja"):

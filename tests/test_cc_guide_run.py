@@ -968,6 +968,15 @@ class PageFieldTests(Base):
         self.assertIs(invoices["zero"], True)
         self.assertNotIn("total", invoices)
 
+    def test_a_qty_step_says_so_and_others_do_not(self):
+        """数量题（库存单的物料、盘点数，用户 12-03 确认）：题面带 ``qty: true``，页面格子标「数量」、不出合计；金额题不带。"""
+        counted = {**GUIDE, "steps": [dict(GUIDE["steps"][0]), {**GUIDE["steps"][1], "qty": True}, *GUIDE["steps"][2:]]}
+        ATTRS["app.GUIDES"] = [counted]
+        name = run.start("S1", "collection")["run"]
+        self.assertNotIn("qty", run.view(self.docs[name])["card"]["questions"][0])   # 别的题不带
+        found = run.answer(name, {"customer": "C001"})
+        self.assertIs(next(q for q in found["card"]["questions"] if q["key"] == "invoices")["qty"], True)
+
 
 class ReopenTests(Base):
     """复核卡 / 已定项上点某一步「改」（guide_reopen）：回到那一步重问，原答案作为题的 ``value``（不当 preselected），依赖它的后面各步

@@ -54,7 +54,7 @@ DOCUMENT_HOOKS = ("intake", "uploads", "review", "edit", "confirm", "result")
 REJECT_HOOKS = ("reject", "restore")
 PATH_KEYS = ("allowed", "draft", "review", "confirm", "result", "follow", "intake", "uploads", "edit", "note", "reject", "restore")
 STEP_KEYS = frozenset({"key", "input", "rule", "tier", "options", "search", "default", "after", "when", "remember", "required",
-                       "check", "apply", "facts", "zero"})
+                       "check", "apply", "facts", "zero", "qty"})
 # ``check(ctx, value) -> 原因码 | ""``：作答时服务端再核一遍（选项里有、形状对之外的业务规则：金额合计、日期在期间里）；
 # ``apply(ctx, value)``：答案收下之后要落的一步（例：选了账套记进本对话）；``facts(ctx) -> [一行事实]``：题目下的事实行（已翻译的字，
 # 只陈述事实：可录的日期段、在读、电脑没连），没有就不出。三个都是点路径、都可选
@@ -98,6 +98,8 @@ def _step_problems(step: Any, seen: List[str]) -> List[str]:
         out.append(f"step {key}: {kind} takes no options")
     if "zero" in step and (step["zero"] is not True or kind != "amounts"):
         out.append(f"step {key}: zero is True and only on amounts")
+    if "qty" in step and (step["qty"] is not True or kind != "amounts"):
+        out.append(f"step {key}: qty is True and only on amounts")
     if "search" in step and (step["search"] is not True or kind not in SEARCH_INPUTS):
         out.append(f"step {key}: search is True and only on {sorted(SEARCH_INPUTS)}")
     if ask == AUTO and not _is_path(step.get("default")):

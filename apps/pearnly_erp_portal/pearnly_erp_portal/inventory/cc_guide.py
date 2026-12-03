@@ -33,7 +33,7 @@ GUIDES = [
          {"key": "count", "input": "choice", "rule": "always", "search": True, "after": ["action"],
           "when": {"key": "action", "in": ["count", "new_product", "close", "adjust", "delete"]},
           "options": "pearnly_erp_portal.inventory.guide.count_options"},
-         {"key": "rows", "input": "amounts", "rule": "always", "search": True, "zero": True, "after": ["count"],
+         {"key": "rows", "input": "amounts", "qty": True, "rule": "always", "search": True, "zero": True, "after": ["count"],
           "when": {"key": "action", "value": "count"}, "options": "pearnly_erp_portal.inventory.guide.item_options"},
          {"key": "mode", "input": "choice", "rule": "auto", "after": ["count"], "when": {"key": "action", "value": "count"},
           "options": "pearnly_erp_portal.inventory.guide.mode_options", "default": "pearnly_erp_portal.inventory.guide.mode_default"},

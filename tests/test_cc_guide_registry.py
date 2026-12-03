@@ -110,6 +110,10 @@ class ShapeTests(unittest.TestCase):
         self.assertEqual(d.problems(counted), [])
         self.assertTrue(any("zero" in p for p in d.problems(
             changed(FORM, steps=[{"key": "rows", "input": "split", "rule": "always", "options": "app.mod.x", "zero": True}]))))
+        self.assertEqual(d.problems(changed(FORM, steps=[{"key": "rows", "input": "amounts", "rule": "always",
+                                                          "options": "app.mod.items", "qty": True}])), [])
+        self.assertTrue(any("qty" in p for p in d.problems(   # 数量标记只用在金额多选题上
+            changed(FORM, steps=[{"key": "rows", "input": "split", "rule": "always", "options": "app.mod.x", "qty": True}]))))
         self.assertEqual(d.problems(changed(FORM, steps=[{"key": "at", "input": "time", "rule": "always"}])), [])
         self.assertEqual(d.problems(changed(FORM, steps=[{"key": "kind", "input": "month", "rule": "remember",
                                                           "remember": "workspace"}])), [])

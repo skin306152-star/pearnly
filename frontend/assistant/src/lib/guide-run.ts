@@ -19,6 +19,8 @@ export type GuideQuestion = {
   options?: GuideOption[]; more?: boolean; search?: boolean; facts?: string[]; wait?: boolean; preselected?: unknown; value?: unknown;
   /** N4：金额多选行上可以是 0（盘点数到 0）。待定：view 还没带这个键（声明有），带上前当 false */
   zero?: boolean;
+  /** 每行填的是数量（库存单的物料、盘点数）：格子标「数量」、不出合计、不按金额格式（用户 12-03 确认）。 */
+  qty?: boolean;
   /** 多行输入一次最多几行（split / amounts，选项函数此刻给；带 free 的选项不占名额），wire 50ba9dfb9 */
   max_rows?: number;
   /** 带搜索的单选题：搜索框初值，选项已按它搜过（对话里说的客户名 / 单号预填，用户 11-16）；只是初值，不当答案、不勾选 */

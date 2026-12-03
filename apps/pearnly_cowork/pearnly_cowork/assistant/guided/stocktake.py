@@ -358,7 +358,7 @@ GUIDES = [
           "options": "pearnly_cowork.assistant.guided.stocktake.count_options"},
          {"key": "counts", "input": "multi", "rule": "always", "search": True, "after": ["action"],
           "when": {"key": "action", "value": "delete"}, "options": "pearnly_cowork.assistant.guided.stocktake.count_options"},
-         {"key": "rows", "input": "amounts", "rule": "always", "search": True, "zero": True, "after": ["count"],
+         {"key": "rows", "input": "amounts", "qty": True, "rule": "always", "search": True, "zero": True, "after": ["count"],
           "when": {"key": "action", "value": "count"}, "options": "pearnly_cowork.assistant.guided.stocktake.item_options"},
          {"key": "mode", "input": "choice", "rule": "auto", "after": ["count"], "when": {"key": "action", "value": "count"},
           "options": "pearnly_cowork.assistant.guided.stocktake.mode_options",

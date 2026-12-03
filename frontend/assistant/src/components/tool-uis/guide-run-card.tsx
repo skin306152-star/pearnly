@@ -69,10 +69,10 @@ const QuestionBody: FC<{
       );
     case "amounts":
       return search || q.more ? (
-        <SearchAmountsField options={q.options ?? []} more={q.more} search={search} searchBox={box} rows={(value as AmountRow[]) ?? []} zero={q.zero} maxRows={q.max_rows}
+        <SearchAmountsField options={q.options ?? []} more={q.more} search={search} searchBox={box} rows={(value as AmountRow[]) ?? []} zero={q.zero} qty={q.qty} maxRows={q.max_rows}
           label={q.title} disabled={disabled} onChange={onChange} />
       ) : (
-        <AmountsField options={q.options ?? []} rows={(value as AmountRow[]) ?? []} zero={q.zero} maxRows={q.max_rows} disabled={disabled} onChange={onChange} />
+        <AmountsField options={q.options ?? []} rows={(value as AmountRow[]) ?? []} zero={q.zero} qty={q.qty} maxRows={q.max_rows} disabled={disabled} onChange={onChange} />
       );
     case "split":
       return <SplitField options={q.options ?? []} rows={(value as AmountRow[]) ?? []} total={splitTotal(q, all, values)} maxRows={q.max_rows} disabled={disabled} onChange={onChange} />;
