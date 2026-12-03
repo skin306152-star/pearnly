@@ -1605,6 +1605,8 @@ covers = [
   "frontend/assistant/src/components/tool-uis/ask-*.tsx",
   "frontend/assistant/src/components/tool-uis/approval-sheet.tsx",
   "frontend/assistant/src/components/tool-uis/approval-bar.tsx",
+  "frontend/assistant/src/components/plain-text.tsx",
+  "frontend/assistant/src/lib/plain-text.ts",
   "frontend/assistant/src/lib/ask-reply.ts",
   "apps/pearnly_core/pearnly_core/assistant/ask.py",
 ]
@@ -2347,6 +2349,8 @@ covers = [
   "apps/pearnly_cowork/pearnly_cowork/assistant/tools.py",
   "apps/pearnly_core/pearnly_core/assistant/toolrun.py",
   "frontend/assistant/src/components/tool-uis/approval-bar.tsx",
+  "frontend/assistant/src/components/plain-text.tsx",
+  "frontend/assistant/src/lib/plain-text.ts",
   "frontend/assistant/src/components/tool-uis/approval-sheet.tsx",
   "frontend/assistant/src/lib/approval-card.ts",
 ]
@@ -2561,6 +2565,8 @@ covers = [
   "frontend/assistant/src/components/tool-uis/operator-start.tsx",
   "frontend/assistant/src/components/tool-uis/ask-shared.ts",
   "frontend/assistant/src/components/tool-uis/ask-card.tsx",
+  "frontend/assistant/src/components/plain-text.tsx",
+  "frontend/assistant/src/lib/plain-text.ts",
 ]
 
 [[flow]]

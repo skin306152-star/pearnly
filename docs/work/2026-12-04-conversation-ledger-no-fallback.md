@@ -85,3 +85,10 @@
   允许卡问句 / 说明 / 改动三格、引导卡三处事实行都经它（对象 / 列表 / 空不画，数字真假转文字）。
 - 测试：`tests/test_assistant.py`（提问卡非文字拒收、允许卡改动转文字）、`tests/test_assistant_ui.py` `PlainTextTests`（取值规则、各文字位经它）；
   前端源码测试 279 项、类型检查、前端写法闸门（kit / tokens / i18n）照过；文案新增 0。
+
+## code-review（medium，整条分支到 71c903d74）
+
+- 没有本分支引入的真问题。记下不改：① 两张单单号与原因完全相同时事实行合成一行（少见）；② 对话账套失联时 ERP `pinned` 的 label 为空，目前调用方只用 key / options，
+  主档工具已按 missing 改「未定」，没有把空名称给人看的地方。
+- 本地闸门（71c903d74）拦两处，已补：`tests/test_cc_allow_card_note.py` 比对手机允许卡事实行的那句改成新写法（位置断言不变）；两个新文件
+  `components/plain-text.tsx`、`lib/plain-text.ts` 登记进覆盖允许卡 / 提问卡的三条流程 covers。这两步重跑通过，其余闸门项同代码已过。

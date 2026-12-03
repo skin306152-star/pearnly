@@ -36,7 +36,8 @@ class AllowCardNoteTests(unittest.TestCase):
     def test_the_phone_sheet_shows_the_same_fact_line_under_its_question(self):
         source = (Path(ROOT) / "frontend/assistant/src/components/tool-uis/approval-sheet.tsx").read_text(encoding="utf-8")
         body = source[source.index("export function ApprovalSheet"):]
-        line = '{approval.note ? <p className="cc-ask-note">{approval.note}</p> : null}'
+        # 12-04：事实行经「只渲染文字」（`components/plain-text`，对象不画），位置不变：问句之后、改动清单之前
+        line = '{shownText(approval.note) ? <p className="cc-ask-note"><PlainText value={approval.note} /></p> : null}'
         self.assertIn(line, body)
         self.assertLess(body.index('className="cc-ask-sheet-q"'), body.index(line))
         self.assertLess(body.index(line), body.index("<ChangeList"))
