@@ -287,7 +287,7 @@ def _ask_account(line_user_id, payload, reply_token, note="") -> bool:
         return False
     if len(rows) <= MAX_CHOICES:
         # 不超过 12 份：直接列出来按序号点，不用打字（打了字没找到也照这样再列一次）
-        labels = [account_search.label(payload["target"], row) for row in rows]
+        labels = account_search.labels(payload["target"], rows)  # 仍同名的带位置（同 CC 账套下拉）
         _offer(line_user_id, payload, [str(row["source_id"]) for row in rows], labels)
         lines = ([note] if note else []) + [_("Choose the company")]
         lines += [f"{index + 1}. {label}" for index, label in enumerate(labels)]

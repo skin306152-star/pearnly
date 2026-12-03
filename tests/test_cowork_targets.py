@@ -485,6 +485,16 @@ class AccountSearchTests(unittest.TestCase):
         self.assertEqual(self.find("69exp"), ["69EXP · 6902 ASIA-SPORT（บริษัท เอเชีย สปอร์ต จำกัด）"])
         self.assertEqual(self.find(OTHER_TAX[-6:]), ["69EXP · 6902 ASIA-SPORT（บริษัท เอเชีย สปอร์ต จำกัด）"])
 
+    def test_copies_with_the_same_folder_and_name_show_their_place(self):
+        """12-03 testcowork 真机：「70EXP · Z.ข้อมูลเปล่าของเวอร์ชั่น1」两本列出来一模一样。仍同名的带位置（同 CC 账套下拉）。"""
+        rows = [book(r"S:\70EXP\ZDEMO", "Z.demo", "70EXP", row=1), book(r"C:\PEARNLYEXPRESS\70EXP\ZDEMO", "Z.demo", "70EXP", row=1),
+                book(r"S:\70EXP\OTHER", "Other", "70EXP", row=2)]
+        found = account_search.labels("express", rows)
+        self.assertEqual(found[2], account_search.label("express", rows[2]))   # 不同名的照旧
+        self.assertNotEqual(found[0], found[1])
+        self.assertTrue(found[0].startswith(account_search.label("express", rows[0])) and found[0].endswith(rows[0]["source_id"]))
+        self.assertEqual(catalog_groups.distinct_labels(["A", "A", "B"], ["p1", "p2", "p3"]), ["A · p1", "A · p2", "B"])
+
     def test_nothing_for_blank_or_unmatched_and_unwritable_books_are_hidden(self):
         self.assertEqual(self.find("   "), [])
         self.assertEqual(self.find("zzz"), [])

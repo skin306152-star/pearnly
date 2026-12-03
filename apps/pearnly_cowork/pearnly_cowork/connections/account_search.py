@@ -71,7 +71,15 @@ def search(adapter: object, rows: Iterable[Any] | None, query: object) -> list[d
         return []
     found = [row for row in usable(adapter, rows) if all(term in _haystack(adapter, row) for term in terms)]
     found.sort(key=lambda row: _order(adapter, row))
-    return [{"value": _text(row.get("source_id")), "label": label(adapter, row)} for row in found]
+    return [{"value": _text(row.get("source_id")), "label": text} for row, text in zip(found, labels(adapter, found))]
 
 
-__all__ = ["label", "search", "usable"]
+def labels(adapter: object, rows) -> list:
+    """一组账套的显示名（:func:`label`），仍同名的带上位置（`catalog_groups.distinct_labels`，同 CC 账套下拉）。"""
+    from pearnly_cowork.targets.catalog_groups import distinct_labels
+
+    rows = list(rows)
+    return distinct_labels([label(adapter, row) for row in rows], [_text(row.get("source_id")) for row in rows])
+
+
+__all__ = ["label", "labels", "search", "usable"]

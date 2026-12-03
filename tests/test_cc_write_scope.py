@@ -64,8 +64,10 @@ class _Conversation(unittest.TestCase):
                    mock.patch.object(sys.modules["pearnly_cowork.assistant"], "write_scope", write_scope, create=True),
                    mock.patch.object(write_scope.projects, "of_session",
                                      lambda session: (self.filed or "", "2026-10", ""))]
+        # ledger_labels：候选账套的显示名（同名带年度 / 位置，`companies.identity.ledger_labels`；这里按名称原样）
         identity = types.SimpleNamespace(covering=lambda sets, period: [
-            item for item in sets if str(item.get("period")) == period[:4]])
+            item for item in sets if str(item.get("period")) == period[:4]],
+            ledger_labels=lambda books: [item.get("label") or item.get("key") for item in books])
         service = types.SimpleNamespace(listing=lambda search, start, limit: [
             {"id": "CO-A", "title": "บริษัท Pearnly จำกัด", "tax_id": "0105555000001"},
             {"id": "CO-C", "title": "Gamma", "tax_id": ""}])

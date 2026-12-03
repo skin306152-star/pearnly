@@ -16,6 +16,17 @@ from typing import Any, Iterable, Mapping
 _UNORDERED = 10**9
 
 
+def distinct_labels(labels, places) -> list:
+    """一组账套的显示名仍有相同的（年度文件夹与账套名都一样：同一份账套的副本在不同位置），给这几个后面带上位置
+    （``places`` 与 ``labels`` 一一对应，账套键 / 路径）。LINE 选账套与 CC 账套下拉同用这一条（12-03 testcowork：
+    「70EXP · Z.ข้อมูลเปล่าของเวอร์ชั่น1」两本列出来一模一样）。"""
+    labels, places = [str(label or "") for label in labels], [str(place or "") for place in places]
+    counts = {}
+    for label in labels:
+        counts[label] = counts.get(label, 0) + 1
+    return [" · ".join(part for part in (label, place) if part) if counts[label] > 1 and place and place != label else label
+            for label, place in zip(labels, places)]
+
 def year_rank(label: object) -> int:
     """标签里最大的那个数字（69EXP → 69、2568 → 2568）；没有数字的排到最后。"""
     numbers = [int(value) for value in re.findall(r"\d+", str(label or ""))]
@@ -118,4 +129,4 @@ def groups(adapter: object, account_sets: Iterable[Any] | None) -> list[dict[str
     return []
 
 
-__all__ = ["groups", "year_rank"]
+__all__ = ["distinct_labels", "groups", "year_rank"]

@@ -17,7 +17,7 @@ from typing import Any, Iterable, Mapping
 
 from pearnly_core.tax_documents.amounts import valid_tax_id
 from pearnly_core.express_rules.targets import account_match
-from pearnly_cowork.targets.catalog_groups import year_rank
+from pearnly_cowork.targets.catalog_groups import distinct_labels, year_rank
 from pearnly_core.express_rules.targets.identity import account_set_company, normalize_express_account_key
 
 HEAD_OFFICE = "00000"
@@ -140,16 +140,14 @@ def book_id(connection: object, key: object, attributes: Mapping[str, Any] | Non
     return book_key(book_identity(key, uid)) if uid else book_key(f"{_text(connection)}|{book_identity(key)}")
 
 
+
 def ledger_labels(books) -> list:
-    """账套选项与选完后胶囊上的字：「年度文件夹 · 账套名」（同 LINE 选账套 `account_search.label`）；这样写仍有同名的，再带上位置
-    （12-03 testcowork：一家公司 8 本都叫「9.ข้อมูลทดสอบเวอร์ชั่น 1」，只显示名字分不清；同 ERP `target.option_name` 带位置）。"""
+    """CC 账套选项、选完后胶囊与写账「账套」那一题上的字（``books`` 是 :func:`book` 的样子）：「年度文件夹 · 账套名」
+    （同 LINE 选账套 `connections.account_search.label`），仍同名的再带上位置（`catalog_groups.distinct_labels`，LINE 同一条；
+    12-03 testcowork：一家公司 8 本都叫「9.ข้อมูลทดสอบเวอร์ชั่น 1」）。"""
     heads = [" · ".join(part for part in (str(item.get("year_label") or ""), str(item.get("label") or item.get("key") or ""))
                         if part) for item in books]
-    counts = {}
-    for head in heads:
-        counts[head] = counts.get(head, 0) + 1
-    return [" · ".join(part for part in (head, str(item.get("key") or "")) if part) if counts[head] > 1 and item.get("key")
-            and str(item.get("key")) != str(item.get("label") or "") else head for item, head in zip(books, heads)]
+    return distinct_labels(heads, [item.get("key") for item in books])
 
 
 def book(adapter: object, connection: object, row: Mapping[str, Any]) -> dict:
