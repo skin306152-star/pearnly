@@ -160,6 +160,12 @@ def _pending_rows(rec, table: str) -> List[Tuple[int, Dict]]:
     return [(handle, {str(k).upper(): v for k, v in values.items()}) for handle, values in rec.pending_items(table)]
 
 
+def _by_code(account_dir, table, stkcod: str):
+    """已打开的 STMAS 里这个码的盘上未删行（升序，同整表读的次序）：按 Express 的 STKCOD 索引只读这几行
+    （``stock_location.rows_where``，收款 12-03 的做法），用不了索引照旧整表读（标准答案）。"""
+    return stock_location.rows_where(account_dir, table, "STMAS", "STKCOD", [str(stkcod or "").strip()])
+
+
 def _recorded_rows(account_dir: Path, rec, *, code: str = "", name: str = "") -> List[Dict]:
     """同 ``stock_lookup.find_rows_by_code``（给 ``code``）/ ``find_rows``（给 ``name``）的结果，但结存叠加本单已记的增减（``rec.current``），
     并接上本单待追加的同码 / 同名库存品（物理行序在盘上的行之后，同旧写法新行追加在表尾）。"""
@@ -182,7 +188,8 @@ def _recorded_rows(account_dir: Path, rec, *, code: str = "", name: str = "") ->
     t.open(dbf.READ_ONLY)
     try:
         names = {f.upper() for f in t.field_names}
-        for r in t:
+        # 按码：Express 的 STKCOD 索引只读这几行（用不了索引照旧整表读）；按名：比的是规范化后的名，索引用不上，整表读
+        for r in (_by_code(account_dir, t, wanted) if by_code else t):
             if dbf.is_deleted(r) or str(_gv(r, "STKTYP")) != stock_lookup.STOCK_TYPE or not hit(_gv(r, "STKCOD"), _gv(r, "STKDES")):
                 continue
             number = dbf.recno(r) + 1
@@ -231,7 +238,7 @@ def standard_cost(account_dir: Path, stkcod: str) -> float:
     t = dbf.Table(str(Path(account_dir) / "STMAS.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     t.open(dbf.READ_ONLY)
     try:
-        for r in t:
+        for r in _by_code(account_dir, t, stkcod):
             if not dbf.is_deleted(r) and _gv(r, "STKCOD") == stkcod:
                 return float(_gv(r, "STNPR") or 0)
         for _handle, row in _pending_rows(None, "STMAS"):  # 本单随单新建的品（记录期间）
@@ -560,8 +567,8 @@ def _record_stmas(account_dir: Path, stkcod: str, qty: Decimal, value: Decimal, 
     t.open(dbf.READ_ONLY)
     try:
         info = {name.upper(): t.field_info(name) for name in t.field_names}
-        # 只看盘上的活行（不走 ``live_rows``：记录期间它会接上本单待追加行，那些没有行号，下面单独按句柄改）
-        for r in t:
+        # 只看盘上的活行（待追加的新品没有行号，下面单独按句柄改）；按 STKCOD 索引只读这几行，用不了索引照旧整表读
+        for r in _by_code(account_dir, t, stkcod):
             if dbf.is_deleted(r) or _gv(r, "STKCOD") != stkcod:
                 continue
             number = dbf.recno(r) + 1
