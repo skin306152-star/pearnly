@@ -398,7 +398,9 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
     slip = _slip_item(company, doc, result)
     asked = [*intake_items(company, doc, result), *slip]
     found = {"result": {"hold": waiting}, "items": [], "data": None} if waiting else intake_found(company, doc, asked)
-    own = [needed_of(item, item.get("options") or []) for item in asked]
+    # 要人选的只放还没定的：卡上点过 / 按对方记住过的付款（source = 记住的）已定，不再问（12-03 测试机2：开始前卡片答完付款，
+    # 刷新又问同一题，卡片永远到不了「就绪」）；只有预选、没人点过的照问（11-08 管钱：不按默认「已付、现金」悄悄交单）
+    own = [needed_of(item, item.get("options") or []) for item in asked if item.get("source") != card.REMEMBERED]
     if found is None:
         check = {**view, "state": "check", "items": asked}
         return {"doc_id": doc_id, "state": "choose", "reason": contracts.CHOICE + ":payment", "needed": own, "precheck": check}

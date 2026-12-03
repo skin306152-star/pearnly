@@ -157,6 +157,34 @@ class Precheck(Base):
         self.assertEqual(row["state"], "choose")
         self.assertEqual([n["kind"] for n in row["needed"]], ["payment", "party"])
 
+    def test_a_payment_answered_on_the_card_is_not_asked_again(self):
+        """12-03 测试机2（testerp 线上代码）：开始前卡片答了付款、交回「记下」，刷新又问同一题，换答「转账」也一样——卡片永远到不了
+        就绪。记住的付款已定，不再放进 needed；只有预选、没人点过的照问（11-08 管钱）。答案按卡片真实交回的形状走一遍。"""
+        doc = self.doc()  # 行已定（服务）、没有仓库题：记录自己的只剩付款
+        store = {}
+        self.enterContext(patch("pearnly_erp_portal.express.choices.chosen",
+                                side_effect=lambda company, kind, subject: store.get((company, kind, subject))))
+        self.enterContext(patch("pearnly_erp_portal.express.choices.remember",
+                                side_effect=lambda company, kind, subject, value, label="": store.update({(company, kind, subject): value})))
+        found = {"result": {"book": {}}, "items": [], "data": None}  # Express 那边可写、没有要选的
+        self.enterContext(patch.object(frappe, "get_doc", return_value=doc))
+        self.enterContext(patch.object(intake, "build_payload", return_value={"company": "CO-1"}))
+        self.enterContext(patch("pearnly_erp_portal.express.precheck.collect_form", return_value=found))
+
+        first = operator._intake_precheck("CO-1", "I:LI-1")
+        self.assertEqual(first["state"], "choose")  # 预选「已付、现金」没人点过：照问
+        need = first["needed"][0]
+        self.assertEqual((need["kind"], need["subject"], need["current"]), ("payment", "erp-intake-pay:purchase|name:ACME", "cash"))
+        for value in ("cash", "transfer"):
+            # 卡片交回的（`ask-shared.docAnswers`）：{kind, subject, value, label}，值是选项编码
+            rest = operator.apply_intake_answers("CO-1", "LI-1", [
+                {"kind": need["kind"], "subject": need["subject"], "value": value, "label": need["label"]}])
+            self.assertEqual(rest, [])
+            again = operator._intake_precheck("CO-1", "I:LI-1")
+            self.assertEqual(again["state"], "ready", value)
+            self.assertNotIn("needed", again)
+            self.assertEqual(operator.intake_items("CO-1", doc, json.loads(doc.result))[0]["value"], value)
+
     def test_a_slip_vat_question_is_asked_before_the_card_even_while_express_waits(self):
         """12-03 拼车 E11-B：接了 Express 的公司，判定在等电脑 / 读主档时整张不出题，「抵不抵」留到保存时只给「编辑」。这道题是收单
         自己的：Express 那边等待、写不了时照样出（推荐按这家在 Express 的历史），交判定的入参不再带 ``slip_vat``（不问两遍）；
