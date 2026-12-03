@@ -504,8 +504,11 @@ def reading_failures(session_id: str) -> List[Dict[str, Any]]:
             if not isinstance(item, Mapping) or item.get("state") != "failed":
                 continue
             code = str(item.get("reason") or "")
-            group = groups.setdefault(code, {"business": doc.business, "reason": code,
-                                             "text": _fact_text(code) if code else "", "count": 0, "of": len(files)})
+            # 与卡片同一取法：产品给了这份的原因句（``reason_text``，例如 ERP 收单记录的「该文件不是采购或销售单据」）照用，
+            # 没给才按原因码翻（12-03 窗口 5 复测：卡上是记录原因，交给模型的却是码翻出的「识别失败」）
+            text = str(item.get("reason_text") or "").strip() or (_fact_text(code) if code else "")
+            group = groups.setdefault(text or code, {"business": doc.business, "reason": code, "text": text, "count": 0,
+                                                     "of": len(files)})
             group["count"] += 1
         out.extend(groups.values())
     return out

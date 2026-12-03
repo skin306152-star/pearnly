@@ -226,6 +226,15 @@ class Walk(Base):
             ("This is not a purchase or sales document", "This is not a purchase or sales document", 1, 3),
             ("not_available", documents.reason_text("not_available"), 1, 3)])
         self.assertEqual({g["business"] for g in found}, {"purchase"})
+        # 产品给了原因句（reason_text，卡上照它显示）：交给模型的也是这一句，不是码翻出的那句（12-03 窗口 5 复测）
+        ATTRS["app.uploads"] = lambda ctx, batches: {"files": [
+            {"batch": b, "state": "failed", "reason": "failed", "reason_text": "该文件不是采购或销售单据"} for b in batches],
+            "doc_ids": [], "wait": False}
+        [group] = documents.reading_failures("S1")
+        self.assertEqual((group["reason"], group["text"], group["count"]), ("failed", "该文件不是采购或销售单据", 3))
+        ATTRS["app.uploads"] = lambda ctx, batches: {"files": [
+            {"batch": b, "state": states[b][0], **({"reason": states[b][1]} if states[b][1] else {})} for b in batches],
+            "doc_ids": [], "wait": True}
         states.update({"B-F1": ("done", ""), "B-F2": ("done", ""), "B-F3": ("done", "")})
         self.assertEqual(documents.reading_failures("S1"), [])
         self.assertEqual(documents.reading_failures("S2"), [])   # 别的对话
