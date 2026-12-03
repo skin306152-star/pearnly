@@ -4072,3 +4072,20 @@ covers = [
   "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
 ]
+
+[[flow]]
+id = "erp.cc.guide.guessed-composer"
+title = "ERP 版 CC 直写不点业务、直接用输入框 + 上传一张票只发文件：开采购引导卡（不定方向、识别完按票面改投）并已交进识别；这条消息不交给模型，重新打开后用户这条还在、对话里没有模型的回复或提问（12-04 B2）"
+module = "scripts/flows/erp_cc_guide_guessed_composer.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_core/pearnly_core/assistant/guide/composer.py",
+  "apps/pearnly_core/pearnly_core/assistant/sessions.py",
+  "apps/pearnly_core/pearnly_core/assistant/local_messages.py",
+  "frontend/assistant/src/lib/managed-agents/session-controller.ts",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py",
+]

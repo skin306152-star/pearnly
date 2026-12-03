@@ -48,7 +48,9 @@ print("{{}}")
 
 
 def steps(params, camera_code=None):
+    # ``guessed``：不点业务直接交票（12-03 用户：直接传票也开引导卡；服务端先按采购开、不定方向，识别完按票面改投）
     business, name = json.dumps(params["business"]), json.dumps(params["file"])
+    guessed = "true" if params.get("guessed") else "false"
     return [
         {"name": "打开直写对话", "wait_ms": 6000, "js": JS +
          f"setTimeout(()=>location.assign('/assistant?c='+encodeURIComponent({json.dumps(params['session'])})),0); return true;"},
@@ -56,9 +58,9 @@ def steps(params, camera_code=None):
 const card=()=>{CARD};
 if(!await until(composerReady,200)) return {{error:'composer not ready'}};
 if(!await until(()=>menuRow(),160)) return {{error:'no business menu'}};
-const picked=await pickBusiness({business});
-const prompt=await until(()=>q('[data-slot="cc-business-prompt"]'),80);
-await sleep(1500);  // 选业务的那一下交给服务端（POST business）
+const picked={guessed}?{{label:'(none)'}}:await pickBusiness({business});
+const prompt={guessed}?true:await until(()=>q('[data-slot="cc-business-prompt"]'),80);
+if(!{guessed}) await sleep(1500);  // 选业务的那一下交给服务端（POST business）
 // 文件选择框替身：组件库点「添加文件」时临时建一个 file 输入框并 click()，这里给它放进这张票
 if(!window.__fileHook){{window.__fileHook=1; const orig=HTMLInputElement.prototype.click;
   HTMLInputElement.prototype.click=function(){{ if(this.type==='file'&&window.__nextFile){{const dt=new DataTransfer(); dt.items.add(window.__nextFile);
@@ -84,8 +86,11 @@ const stageOf=c=>c?.dataset.stage||(c?.querySelector('[data-slot="cc-guide-uploa
 const moved=await until(()=>card()&&card().dataset.business==={business}&&['reading','asking','review'].includes(stageOf(card())),240);
 await sleep(500);
 const c=card();
+// 12-04 B2：票进了卡、这条消息没交给模型：重新打开后用户这条（带这张票）还在，对话里没有模型的回复 / 提问卡
+const mine=qa('[data-role="user"]').filter(e=>(e.innerText||'').includes({name})||[...e.querySelectorAll('[aria-label]')].some(a=>(a.getAttribute('aria-label')||'').includes({name}))).length;
+const agent=qa('[data-role="assistant"]').filter(e=>(e.innerText||'').includes('[lab-agent]')).length;
 return {{moved, cards: qa('[data-slot="cc-guide-run"]').length, business: c?.dataset.business||'', stage: stageOf(c),
-  status: c?.dataset.status||'', run: c?.dataset.run||'', text: (c?.innerText||'').slice(0,300)}};"""},
+  status: c?.dataset.status||'', run: c?.dataset.run||'', text: (c?.innerText||'').slice(0,300), mine, agent}};"""},
     ]
 
 
@@ -94,7 +99,8 @@ def judge(params, results, camera_code=None):
     sent, card = by.get("选业务再用输入框上传发出") or {}, by.get("引导卡") or {}
     business = params["business"]
     return [
-        {"case": f"业务菜单点了「{WORD[business]}」，CC 那句「请上传…」出来了；输入框挂上了票、能发",
+        {"case": "没点业务，输入框挂上了票、能发" if params.get("guessed") else
+         f"业务菜单点了「{WORD[business]}」，CC 那句「请上传…」出来了；输入框挂上了票、能发",
          "seen": {k: sent.get(k) for k in ("picked", "prompt", "shown", "ready", "error")},
          "ok": bool((sent.get("picked") or {}).get("label")) and bool(sent.get("prompt")) and bool(sent.get("shown"))
          and bool(sent.get("ready"))},
@@ -102,6 +108,9 @@ def judge(params, results, camera_code=None):
          "seen": {"opened": sent.get("opened"), **card},
          "ok": bool(sent.get("opened")) and bool(card.get("moved")) and card.get("cards") == 1 and card.get("business") == business
          and card.get("stage") in ("reading", "asking", "review") and card.get("status") in ("asking", "reviewing")},
+        {"case": "这条只带票的消息没交给模型：重新打开后用户这条（带这张票）还在，对话里没有模型的回复或提问（12-04 B2）",
+         "seen": {"mine": card.get("mine"), "agent": card.get("agent")},
+         "ok": card.get("mine") == 1 and card.get("agent") == 0},
     ]
 
 
@@ -129,8 +138,10 @@ def guide_cases(got, params):
     runs = [run for run in got.get("runs") or [] if run.get("business") == params["business"]]
     documents = (runs[0].get("documents") if runs else None) or {}
     return [
-        {"case": f"这段对话记着业务「{params['business']}」，只开了一条这项业务的引导运行", "seen": got,
-         "ok": got.get("business") == params["business"] and len(runs) == 1},
+        {"case": f"这段对话记着业务「{'（没点）' if params.get('guessed') else params['business']}」，只开了一条"
+                 f"{params['business']}引导运行", "seen": got,
+         "ok": (got.get("business") or "") == ("" if params.get("guessed") else params["business"]) and len(runs) == 1
+         and bool((runs[0].get("documents") or {}).get("guessed")) == bool(params.get("guessed"))},
         {"case": "交进引导的就是输入框刚上传的那一份（对话文件编号），识别批次已有", "seen": documents,
          "ok": bool(got.get("uploaded")) and documents.get("files") == got.get("uploaded")
          and bool(documents.get("batches"))},
