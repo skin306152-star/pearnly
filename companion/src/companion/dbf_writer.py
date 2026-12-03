@@ -23,6 +23,7 @@ from typing import Any, Dict, Optional
 import dbf
 
 from . import amount_only
+from . import cdx_lookup
 from . import cdx_reindex
 from . import dbf_detail
 from . import dbf_remarks
@@ -146,14 +147,22 @@ def _gl_line(docnum, seqit, docdat, accnum, descrp, trntyp, amt, depcod, departm
     return row
 
 
-def _next_docnum(aptrn, prefix: str, docdate_be: str) -> str:
+def _next_docnum(aptrn, prefix: str, docdate_be: str, *, account_dir=None, name: str = "APTRN") -> str:
     """DOCNUM = PREFIX + 佛历YYMMDD + '-' + 当日序号(3位)。扫 APTRN 取当日最大 +1。
 
     ⚠️ 这里**故意连软删行一起扫**(与 _verify 相反)。号是给人看的凭证编号,
     删掉的 RR690531-002 在会计手上、在打印件上仍是"用过的号";跳过软删行就会把它再发一次,
     PACK 前后同号两张单撞在一起。查重问"还算不算数",发号问"用没用过",判据本就不同。
+
+    给了 ``account_dir``(``name`` = 这张表的表名)就先按索引只读这个前缀的行(``cdx_lookup.find_prefix``,只认不带筛选条件的
+    DOCNUM 标签,软删行也在里面;12-04 主会话方案 D);用不了索引(没有这种标签 / 没有 runner / 出错)照旧整表扫(标准答案)。
+    取到的行照样过下面同一个前缀判断,所以结论与整表扫一致。
     """
     head = f"{prefix}{docdate_be}-"
+    if account_dir is not None:
+        found = cdx_lookup.find_prefix(account_dir, name, "DOCNUM", head, deleted=True)
+        if found is not None:
+            aptrn = cdx_lookup.records(aptrn, found, live=False)
     seq = 0
     for r in aptrn:
         dn = (r.DOCNUM or "").strip()
@@ -564,7 +573,7 @@ def _write_all(
 
     ap = _writable(account_dir, "APTRN", rec)
     try:
-        docnum = _next_docnum(ap, prefix, str(payload["docdate_be"]))
+        docnum = _next_docnum(ap, prefix, str(payload["docdate_be"]), account_dir=account_dir)
         _append(ap, "APTRN", rec,
             {
                 "RECTYP": rectyp,
