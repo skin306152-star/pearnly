@@ -161,18 +161,6 @@ def test_a_missing_row_is_appended_the_way_express_does_and_indexed(acct, monkey
             assert state.rstrip() == ("0" + "1" * 11 if acc in posted else DONE12), acc
 
 
-def test_nothing_is_reindexed_when_no_row_is_added(acct, monkeypatch):
-    from companion import dbf_writer
-
-    _native_glbal(acct, [(PURCHASE_ACC, DONE12), (VAT_IN_ACC, DONE12), (AP_ACC, DONE12), ("11-04-02-00", DONE12)])
-    reindexed = []
-    real = dbf_writer._reindex
-    monkeypatch.setattr(dbf_writer, "_reindex", lambda d, tables=S.WRITE_TABLES: (reindexed.append(tuple(tables)), real(d, tables))[1])
-    res = _buy(acct, _purchase([_item("ICE01", 2, 20.0, "stock_item")]))
-    assert res.ok, res.error
-    assert all(glbal_mark.TABLE not in tables for tables in reindexed)
-
-
 def test_a_book_without_glbal_is_written_as_before_and_says_so(acct):
     with glbal_mark.collecting() as unmarked:
         res = _buy(acct, _purchase([_item("ICE01", 2, 20.0, "stock_item")]))

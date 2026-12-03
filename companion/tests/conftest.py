@@ -68,12 +68,6 @@ def _no_real_windows_notifications(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _write_backups_in_tmp(tmp_path, monkeypatch):
-    """写前快照放本机(dbf_writer._local_backup_root):测试里放进本次的临时目录,不落到机器的公共临时目录。"""
-    monkeypatch.setenv("PEARNLY_WRITE_BACKUP_DIR", str(tmp_path / "write-backups"))
-
-
-@pytest.fixture(autouse=True)
 def _account_set_cache_in_tmp(tmp_path, monkeypatch):
     """上次扫到的账套清单(projection_refresh 本机缓存):测试里放进本次的临时目录。"""
     import importlib

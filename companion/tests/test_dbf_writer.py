@@ -338,37 +338,8 @@ def test_a_failed_readback_leaves_no_document(datat, monkeypatch):
     assert [r for r in _rows(datat, "GLJNLIT", VOUCHER="RR581231-001") if not dbf.is_deleted(r)] == []
 
 
-def test_backup_discarded_on_success(datat):
-    """写盘成功 → per-write 快照即删,账套盘不堆积(磁盘恒定)。"""
-    before = {p.name for p in datat.parent.iterdir()}
-    res = W.write_purchase(_payload(), datat, allowed_sets=("DATAT",), selected_dir=str(datat), make_backup=True)
-    assert res.ok, res.error
-    assert res.backup_dir is None  # 成功不返快照路径(已删)
-    leftover = [n for n in ({p.name for p in datat.parent.iterdir()} - before) if "pearnly_bak" in n]
-    assert leftover == []  # 无遗留快照目录
-
-
-# ── 选择性备份(只备会写的表 · 治网络盘整目录 copytree 慢)──────
-def test_selective_backup_skips_unrelated_files(datat):
-    # 账套里塞一个不在 allowlist 的大文件 + 一个 allowlist 内但合成账套没建的表文件
-    (datat / "STCRD.DBF").write_bytes(b"stock")  # allowlist 含且存在 → 应备
-    (datat / "UNRELATED.DBF").write_bytes(b"x" * 4096)  # 不在 allowlist → 不应备
-    dest = W._backup(datat, S.BACKUP_TABLES)
-    names = {p.name for p in dest.iterdir()}
-    assert "APTRN.DBF" in names  # 采购写表
-    assert "APMAS.DBF" in names  # 自建主档表(漏备则建档回滚不全)
-    assert "STCRD.DBF" in names  # allowlist 内且存在
-    assert "UNRELATED.DBF" not in names  # 整目录 copytree 才会带上它
-    assert len(names) < len(list(datat.iterdir()))  # 严格少于整目录
-
-
-def test_backup_is_limited_to_the_side_the_invoice_writes(datat, caplog):
-    # 2026-09-28 压测:每张单整套备份 14 张表 → 进项不备销项三表,销项不备进项三表;写完日志留一行分步耗时
-    assert not {"ARTRN", "ARBAL", "ARMAS"} & set(S.PURCHASE_BACKUP_TABLES)
-    assert not {"APTRN", "APBAL", "APMAS"} & set(S.SALES_BACKUP_TABLES)
-    assert {"ISRUN", "ISVAT", "GLJNL", "GLJNLIT", "STCRD", "STMAS"} <= set(S.PURCHASE_BACKUP_TABLES) & set(
-        S.SALES_BACKUP_TABLES
-    )
+def test_a_purchase_logs_its_step_timing(datat, caplog):
+    # 写完日志留一行分步耗时(2026-09-28 压测找慢在哪;记录式写入:检查 → 记录 → 执行 → 读回)
     import logging
 
     with caplog.at_level(logging.INFO):
@@ -376,13 +347,6 @@ def test_backup_is_limited_to_the_side_the_invoice_writes(datat, caplog):
     assert res.ok, res.error
     timing = [r.getMessage() for r in caplog.records if r.getMessage().startswith("[timing] purchase")]
     assert timing and "record=" in timing[0] and "apply=" in timing[0] and " ok " in timing[0]
-
-
-def test_selective_backup_default_full_copy(datat):
-    # tables=None 维持整目录复制(向后兼容)
-    (datat / "UNRELATED.DBF").write_bytes(b"x")
-    dest = W._backup(datat)
-    assert (dest / "UNRELATED.DBF").exists()
 
 
 # ── 新供应商自动建档(原拒写 → 现 APMAS 建档)─────────────────
