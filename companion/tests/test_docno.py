@@ -364,3 +364,25 @@ def test_cc_vouchers_by_watermark_match_the_whole_scan(acct):
     _vouchers(acct, [{"VOUCHER": "RR690531-002", "CREBY": S.PEARNLY_USERID}])
     assert writer_id.cc_vouchers(acct) == writer_id._scan_cc_vouchers(acct) == {"RR690531-001", "RR690531-002"}
     assert _file(acct)["tables"]["GLJNL"]["set:cc"]["rows"] == 3
+
+
+def test_a_head_without_a_six_digit_date_scans_the_whole_table(acct):
+    _add(acct, "RR6905-007", "RR6905-002")
+    _delete(acct, "RR6905-007")
+    t = _table(acct)
+    try:
+        assert docno.next_number(acct, "APTRN", "RR6905-", opened=t) == "RR6905-008"
+        assert docno.next_number(acct, "APTRN", "RR6905-", opened=t, pending=["RR6905-009"]) == "RR6905-010"
+    finally:
+        t.close()
+
+
+def test_an_unchanged_watermark_is_not_written_again(acct, monkeypatch):
+    _add(acct, "RR690531-001")
+    _same(acct, "RR690531-002")
+
+    def refuse(*a, **k):
+        raise AssertionError("rewrote an unchanged watermark")
+
+    monkeypatch.setattr(docno.tempfile, "mkstemp", refuse)
+    _same(acct, "RR690531-002")
