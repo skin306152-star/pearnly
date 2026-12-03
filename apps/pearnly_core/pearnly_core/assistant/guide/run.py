@@ -405,8 +405,11 @@ def _query_key(guide: Mapping[str, Any], doc, asked: List[Mapping[str, Any]], an
 
 def view(doc) -> Dict[str, Any]:
     """这次引导此刻给页面的全部：状态、版本、这张卡的题与已定项；复核中带复核视图，办完带结果。"""
+    acted = frappe.utils.get_datetime(doc.acted_at) if doc.get("acted_at") else None
     out = {"run": doc.name, "business": doc.business, "status": doc.status, "version": int(doc.version or 0),
-           "company": doc.company or "", "ledger": doc.ledger or "", "period": doc.period or ""}
+           "company": doc.company or "", "ledger": doc.ledger or "", "period": doc.period or "",
+           # 用户最后一次动它的时刻（同事件的 acted_at）：页面拿卡片取到的新一版跟上它在对话里的位置
+           "acted_at": _iso(acted) if acted else ""}
     if doc.status in (CANCELLED, EXPIRED):
         return {**out, "reason": doc.ended_reason or ""}
     guide = registry.find(doc.business)
@@ -536,6 +539,12 @@ def _stale(guide: Mapping[str, Any], doc, now: Mapping[str, Any]) -> str:
     return ""
 
 
+def _acted(doc) -> None:
+    """记下用户这一刻动了这次引导（开始、作答、交文件、改格、改某一步、确定、取消、答结果里的追问）：对话页把已结束的引导卡排在
+    这个时刻（12-03 引导式一步接一步往下走）。后台推进（识别完、读到账套、写完、失效）不记，旧卡不会因为后台完成跳到新卡下面。"""
+    doc.acted_at = frappe.utils.now_datetime()
+
+
 def _end(doc, status: str, reason: str = "") -> None:
     doc.status = status
     doc.ended_reason = reason
@@ -597,6 +606,7 @@ def start(session_id: str, business: str, doc_ids=None, at: str = "asking", oper
             _end(old, CANCELLED, "replaced")
     doc = _insert({"session_id": now["session_id"], "user": frappe.session.user, "business": business, "status": ASKING,
                    "company": now["company"], "ledger": now["ledger"], "period": now["period"], "answers": "{}", "version": 1,
+                   "acted_at": frappe.utils.now_datetime(),
                    **({"hint": " ".join(str(hint).split())[:140]} if str(hint or "").strip() else {}),
                    **({"documents": documents_column} if documents_column else {})})
     _announce(doc)
@@ -674,6 +684,7 @@ def answer(name: str, given: Mapping[str, Any], version: int | None = None) -> D
         doc.reopened = json.dumps({key: value for key, value in reopened.items() if key not in given}, ensure_ascii=False, default=str)
     if changed and any(by_key[key].get("apply") for key in changed):
         _fill_context(doc, _conversation(doc.session_id))
+    _acted(doc)
     _settle(guide, doc, answers)
     return _shown(doc)
 
@@ -693,6 +704,7 @@ def _answer_documents(guide: Mapping[str, Any], doc, given: Mapping[str, Any]) -
     if found.get("refused"):
         return {**_shown(doc), "outcome": REFUSED, "refused": found["refused"],
                 **({"errors": found["errors"]} if found.get("errors") else {})}
+    _acted(doc)
     doc.version = int(doc.version or 0) + 1
     _save(doc)
     _announce(doc)
@@ -716,6 +728,7 @@ def edit(name: str, doc_id: str, field: str, value: Any, version: int) -> Dict[s
         code, text = str(found["refused"]), _docs().reason_text(str(found["refused"]))
         return {**_shown(doc), "outcome": REFUSED, "refused": {str(field or ""): {"code": code, "text": text}},
                 **({"refused_text": {str(field or ""): text}} if text else {})}
+    _acted(doc)
     doc.version = int(doc.version or 0) + 1
     _save(doc)
     _announce(doc)
@@ -738,6 +751,7 @@ def _edit_form(guide: Mapping[str, Any], doc, row: str, field: str, value: Any) 
     if not str(made.get("draft") or ""):
         frappe.throw(_("Invalid request"))
     doc.draft = str(made["draft"])
+    _acted(doc)
     doc.version = int(doc.version or 0) + 1
     _save(doc)
     _announce(doc)
@@ -747,6 +761,7 @@ def _edit_form(guide: Mapping[str, Any], doc, row: str, field: str, value: Any) 
 def _confirm_documents(guide: Mapping[str, Any], doc, consent: str, seen) -> Dict[str, Any]:
     """按单据的确定（引擎的核对已过）：先落下「已确定」，再放行、按模式分叉（:func:`documents.confirm`）。"""
     doc.status, doc.consent = CONFIRMED, consent
+    _acted(doc)
     doc.version = int(doc.version or 0) + 1
     _save(doc)
     frappe.db.commit()      # 先落下「已确定」再办：办到一半出错，这次确定不会被当成没点过而办第二次
@@ -801,6 +816,7 @@ def confirm(name: str, version: int, seen: str | None = None) -> Dict[str, Any]:
     if steps.state(guide, answers, decided) != steps.READY or (guide.get("review") and doc.status != REVIEWING):
         return {**_shown(doc), "outcome": REFUSED}
     doc.status, doc.consent = CONFIRMED, consent
+    _acted(doc)
     doc.version = int(doc.version or 0) + 1
     _save(doc)
     frappe.db.commit()      # 先落下「已确定」再办：办到一半出错，这次确定不会被当成没点过而办第二次
@@ -888,6 +904,7 @@ def reopen(name: str, key: str, version: int) -> Dict[str, Any]:
     doc.answers = json.dumps(kept, ensure_ascii=False, default=str)
     # 草稿号留着：下一次生成草稿时产品据 ``ctx["draft"]`` 作废上一张（收款：作废旧草稿再建新的），清掉就留下孤儿草稿（A2 11-19）
     doc.status, doc.result = ASKING, ""
+    _acted(doc)
     doc.version = int(doc.version or 0) + 1
     _save(doc)
     _announce(doc)
@@ -897,6 +914,7 @@ def reopen(name: str, key: str, version: int) -> Dict[str, Any]:
 def cancel(name: str) -> Dict[str, Any]:
     doc, _guide_found, _now = _checked(name)
     if doc.status in OPEN:
+        _acted(doc)
         _end(doc, CANCELLED, "user")
     return _shown(doc)
 
@@ -926,6 +944,7 @@ def follow(name: str, given: Mapping[str, Any], version: int | None = None) -> D
         reason = next(iter((made or {}).get("returned") or {"questions": {"reason": "refused"}}.values()), {})
         return {**current, "outcome": REFUSED, "refused": _refusal({"questions": str((reason or {}).get("reason") or "refused")})}
     doc.result = json.dumps(dict(made), ensure_ascii=False, default=str)
+    _acted(doc)
     doc.version = int(doc.version or 0) + 1
     _save(doc)
     _announce(doc)
@@ -981,12 +1000,16 @@ def event(doc) -> Dict[str, Any]:
 
     ``started_at`` 是这次引导建起来的时刻（不随每一步变）：对话页按它排引导卡、定卡在哪条消息前面。11-26 回归：原来页面拿「第一次收到这次
     引导的事件」的修改时间当开始时间，待处理确定的同一笔里先开销售引导、再把待处理标完成，页面确定前没补拉到待处理时，待处理的开始时间
-    成了完成那刻、晚于它开出来的销售引导，销售复核卡排到了待处理结果卡上面。"""
+    成了完成那刻、晚于它开出来的销售引导，销售复核卡排到了待处理结果卡上面。
+    ``acted_at`` 是用户最后一次动它的时刻（:func:`_acted`，12-03 起；旧记录没有，回空串）：开着的引导卡页面画在对话最后，已结束的按它排
+    （没有就回落 ``started_at``）——上传、CC 的说明之后才交的文件、作答、确定，卡就排在它们后面，引导一步接一步往下走。"""
     moment = frappe.utils.get_datetime(doc.modified) if doc.get("modified") else None
     created = frappe.utils.get_datetime(doc.creation) if doc.get("creation") else None
+    acted = frappe.utils.get_datetime(doc.acted_at) if doc.get("acted_at") else None
     return {"id": f"pgd_{doc.name}_{int(doc.version or 0)}", "type": TYPE, "run": doc.name, "business": doc.business,
             "status": doc.status, "version": int(doc.version or 0),
-            "processed_at": _iso(moment) if moment else "", "started_at": _iso(created) if created else ""}
+            "processed_at": _iso(moment) if moment else "", "started_at": _iso(created) if created else "",
+            "acted_at": _iso(acted) if acted else ""}
 
 
 def _iso(moment) -> str:
@@ -1011,7 +1034,7 @@ def feed(session_id: str, since=None) -> List[Dict[str, Any]]:
         filters = {"session_id": session_id, "user": frappe.session.user}
         if since is not None:
             filters["modified"] = [">=", since]
-        rows = frappe.get_all(DOCTYPE, filters=filters, fields=["name", "business", "status", "version", "modified", "creation"],
+        rows = frappe.get_all(DOCTYPE, filters=filters, fields=["name", "business", "status", "version", "modified", "creation", "acted_at"],
                               order_by="modified asc", limit_page_length=50)
         return [event(row) for row in rows]
     except Exception:  # noqa: BLE001

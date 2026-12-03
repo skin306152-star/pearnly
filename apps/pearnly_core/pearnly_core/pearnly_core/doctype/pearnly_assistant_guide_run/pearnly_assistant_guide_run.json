@@ -21,7 +21,8 @@
   "version",
   "consent",
   "result",
-  "ended_reason"
+  "ended_reason",
+  "acted_at"
  ],
  "fields": [
   {
@@ -126,11 +127,17 @@
    "fieldtype": "Data",
    "label": "Reason",
    "read_only": 1
+  },
+  {
+   "fieldname": "acted_at",
+   "fieldtype": "Datetime",
+   "label": "Last Active",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-19 22:00:00.000000",
+ "modified": "2026-12-03 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Pearnly Core",
  "name": "Pearnly Assistant Guide Run",

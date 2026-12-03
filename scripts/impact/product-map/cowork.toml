@@ -1933,8 +1933,8 @@ channel = "cc-chat"
 ends = ["desktop", "mobile"]
 kind = "cc-action"
 anchor = "ccaction:cowork:guide-run"
-where = "CC 对话里的引导卡（按表单的业务，例 ERP 收款：点菜单上的业务开一次，卡上一步步选填、复核后「写入」、结果一行；引导式 P0 接线）"
-tests = ["unit:tests/test_cc_guide_run_card.py::test_the_menu_opens_a_form_guide_only_for_form_businesses_in_a_conversation", "unit:tests/test_cc_guide_run_card.py::test_the_card_sends_only_chosen_values_and_confirms_with_the_shown_version"]
+where = "CC 对话里的引导卡（按表单的业务，例 ERP 收款：点菜单上的业务开一次，卡上一步步选填、复核后「写入」、结果一行；引导式 P0 接线；12-03 起开着的卡画在对话最后、换步滚到眼前，已结束的按用户最后一次操作排；复核里等电脑读账套的单另列原因、自动再取）"
+tests = ["unit:tests/test_cc_guide_run_card.py::test_the_menu_opens_a_form_guide_only_for_form_businesses_in_a_conversation", "unit:tests/test_cc_guide_run_card.py::test_the_card_sends_only_chosen_values_and_confirms_with_the_shown_version", "unit:tests/test_cc_guide_run_card.py::test_the_conversation_draws_each_run_once_with_the_newest_version_open_ones_last", "unit:tests/test_cc_guide_documents.py::test_tickets_waiting_for_the_chart_are_not_skipped_they_wait_with_the_reason_and_ask_once_read"]
 group = "cc.action.guide-run"
 [[row]]
 id = "cowork.cc.action.guide-menu"

@@ -37,7 +37,8 @@ import assert from "node:assert/strict";
 import { answeredOk, firstPosition, initialValue, isClosed, isWaiting, splitTotal, toSend, WAIT_TRIES, waitDelay,
   type GuideQuestion } from "@/lib/guide-run";
 import { menuOf, businessName, useBusiness } from "@/lib/business";
-import { guidePlacement } from "@/lib/guide-run";
+import { guidePlacement, READING_TRIES, stillReading } from "@/lib/guide-run";
+import { NEAR_BOTTOM_PX, NearBottom, revealTop } from "@/lib/follow-scroll";
 
 const q = (input: string, extra: Partial<GuideQuestion> = {}): GuideQuestion =>
   ({ key: input, input: input as GuideQuestion["input"], rule: "always", tier: "how", title: input, required: true, ...extra });
@@ -118,6 +119,49 @@ const placed = guidePlacement([{ run: "A", startedAt: at(3).toISOString() }, { r
 assert.equal(placed.get("A"), "m2");
 assert.equal(placed.get("B"), "");
 assert.equal(placed.get("C"), "");
+// 12-03 引导式一步接一步往下走：开着的（等人答 / 复核）不管哪时开始都排在末尾——点业务开卡、之后上传与 CC 的说明，卡都在它们下面
+const open = guidePlacement([{ run: "O", startedAt: at(3).toISOString(), status: "reviewing" },
+  { run: "Q", startedAt: at(3).toISOString(), status: "asking" }], msgs);
+assert.equal(open.get("O"), "");
+assert.equal(open.get("Q"), "");
+// 已结束的按用户最后一次动它的时刻（确定在 m2 之后）排，没有回落开始时刻
+const done = guidePlacement([{ run: "D", startedAt: at(3).toISOString(), actedAt: at(7).toISOString(), status: "done" },
+  { run: "E", startedAt: at(3).toISOString(), status: "done" }], msgs);
+assert.equal(done.get("D"), "m3");
+assert.equal(done.get("E"), "m2");
+// 11-26 不回归：待处理在 m1 之后被点确定（acted 2 分），后台在 12 分才写完；它开出来的销售引导 4 分开始、还开着
+// —— 待处理排在 m2 前面，销售引导在末尾（不会跑到待处理上面）
+const pending = guidePlacement([{ run: "P", startedAt: at(1).toISOString(), actedAt: at(2).toISOString(), status: "done" },
+  { run: "S", startedAt: at(4).toISOString(), actedAt: at(4).toISOString(), status: "reviewing" }], msgs);
+assert.equal(pending.get("P"), "m2");
+assert.equal(pending.get("S"), "");
+
+// 换到新的一步滚到眼前（lib/follow-scroll.ts revealTop）：整张看得见不动；放得下贴着输入框上沿；放不下卡顶露在上沿下面
+const box = { scrollTop: 0, scrollHeight: 2000, clientHeight: 800, topCover: 40, bottomCover: 120 };
+assert.equal(revealTop({ ...box, scrollTop: 1200, cardTop: 1500, cardHeight: 300 }), null);          // 1240..1880 里看得全
+assert.equal(revealTop({ ...box, scrollTop: 400, cardTop: 1500, cardHeight: 300 }), 1120);            // 卡底 1800 + 120 - 800
+assert.equal(revealTop({ ...box, scrollTop: 400, cardTop: 1100, cardHeight: 900 }), 1060);            // 放不下：卡顶 1100 - 40
+assert.equal(revealTop({ ...box, scrollTop: 0, cardTop: 1900, cardHeight: 300, scrollHeight: 2000 }), 1200); // 不超过最底下
+// 在不在底部附近按滚动事件记：卡变高（scrollHeight 变大）之前在底部，就还算在底部
+const listeners: Record<string, () => void> = {};
+const vp = { scrollTop: 1200, scrollHeight: 2000, clientHeight: 800,
+  addEventListener: (type: string, fn: () => void) => { listeners[type] = fn; }, removeEventListener: () => {} } as any;
+const watcher = NearBottom.of(vp);
+assert.equal(NearBottom.of(vp), watcher);
+assert.equal(watcher.near, true);
+vp.scrollHeight = 2600;               // 新的一步画出来，内容变高：没有滚动事件，还算在底部
+assert.equal(watcher.near, true);
+vp.scrollTop = 600; listeners.scroll(); // 用户往上翻
+assert.equal(watcher.near, false);
+assert.equal(NEAR_BOTTOM_PX, 120);
+// 复核里有等电脑读账套的单（12-03）：卡片过一会儿再取；读到了、复核不再带 wait 就停
+const reviewing = { run: "R", business: "purchase", status: "reviewing", version: 3 };
+assert.equal(isWaiting({ ...reviewing, review: { rows: [], held: [], seen: "", ready: false, wait: true } } as any), true);
+assert.equal(isWaiting({ ...reviewing, review: { rows: [], held: [], seen: "", ready: false } } as any), false);
+assert.equal(stillReading({}), true);
+assert.equal(stillReading({ state: "reading" }), true);
+assert.equal(stillReading({ state: "offline" }), false);
+assert.equal(READING_TRIES > WAIT_TRIES, true);
 assert.equal(businessName("recon"), "对账");
 assert.equal(businessName("collection"), "Collection");
 assert.equal(businessName("unknown_biz"), "unknown_biz");

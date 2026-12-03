@@ -22,7 +22,7 @@ import { fileUrl } from "@/lib/managed-agents/api";
 import {
   canEdit, cancelGuide, cellValue, confirmGuide, type DocMark, type DocRow, editGuide, followGuide, type GuideDocResult, type GuideDocReview,
   type GuideResult, type GuideReview as FormReviewData, type GuideReviewTable, type GuideTableRow, type GuideUploads, type GuideView, HEAD_FIELDS, isDocResult, isDocReview,
-  LINE_FIELDS, refusedText, reopenGuide, subsAnswered,
+  LINE_FIELDS, refusedText, reopenGuide, stillReading, subsAnswered,
 } from "@/lib/guide-run";
 import { ChangeList } from "./approval-bar";
 import { CardFrame, type FrameButton } from "./card-frame";
@@ -316,12 +316,28 @@ const DocReview: FC<Props & { review: GuideDocReview; head?: ReactNode }> = (pro
         {review.rows.map((row) => (
           <DocBlock key={row.doc_id} row={row} open={review.rows.length === 1} disabled={busy} onCommit={edit} />
         ))}
-        {review.held.length > 0 && (
-          <div className="cc-op-line" data-slot="cc-guide-held">
-            <span className="min-w-0 flex-1">{op.doc.skipped}</span>
-            <span className="tabular-nums">{review.held.length}</span>
+        {/* 等电脑读账套的单不算跳过：一行原因（服务端已翻好）带张数，卡片过一会儿再取，读到了服务端重判、该问的出题（12-03） */}
+        {(review.waiting ?? []).map((group) => (
+          <div key={`wait:${group.text}`} className="cc-op-line" data-slot="cc-guide-waiting" data-reason={group.reason}>
+            <span className="min-w-0 flex-1">{group.text || op.doc.waiting}</span>
+            {stillReading(group) ? <Spinner /> : null}
+            <span className="tabular-nums">{group.docs.length}</span>
           </div>
-        )}
+        ))}
+        {/* 留下的按原因一行一个（Express 也写不了 / 上次结果不明 / 这次没答的题）；旧服务端没有分组时照旧一行「已跳过 N」 */}
+        {review.held_reasons
+          ? review.held_reasons.map((group) => (
+              <div key={`held:${group.reason}:${group.text}`} className="cc-op-line" data-slot="cc-guide-held" data-reason={group.reason}>
+                <span className="min-w-0 flex-1">{group.text || op.doc.skipped}</span>
+                <span className="tabular-nums">{group.docs.length}</span>
+              </div>
+            ))
+          : review.held.length > 0 && (
+              <div className="cc-op-line" data-slot="cc-guide-held">
+                <span className="min-w-0 flex-1">{op.doc.skipped}</span>
+                <span className="tabular-nums">{review.held.length}</span>
+              </div>
+            )}
       </div>
     </CardFrame>
   );

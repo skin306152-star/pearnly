@@ -356,8 +356,48 @@ def stage(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, 
     if fresh and (needs_card(built) or built["questions"]) and st.get("at") != REVIEW:
         return {"stage": ASKING, "uploads": uploads, "doc_ids": doc_ids, "card": built, "found": found, "held": held}
     writable = [doc_id for doc_id in guide.writable(found, []) if doc_id in doc_ids and doc_id not in held] if found else []
+    # 等电脑读账套的单（科目表 / 主档还没读到，`write_precheck` 的 waiting）不算留下：读到后重判、该问的再问（12-03 录制：
+    # 3 张都在等科目表时卡上写成「ข้ามแล้ว 3」、不说原因也不再取）
+    waiting = [doc_id for doc_id in _fact_docs(found, card_contracts.WAITING) if doc_id in doc_ids and doc_id not in writable]
     return {"stage": REVIEW, "uploads": uploads, "doc_ids": doc_ids, "card": built, "found": found,
-            "review_docs": writable, "held": [doc_id for doc_id in doc_ids if doc_id not in writable]}
+            "review_docs": writable, "waiting": waiting,
+            "held": [doc_id for doc_id in doc_ids if doc_id not in writable and doc_id not in waiting]}
+
+
+def _fact_docs(found: Mapping[str, Any], key: str) -> List[str]:
+    return [str(fact.get("doc_id")) for fact in (found or {}).get(key) or () if isinstance(fact, Mapping) and fact.get("doc_id")]
+
+
+def _reasons(found: Mapping[str, Any], doc_ids: List[str], key: str, code: str) -> List[Dict[str, Any]]:
+    """这几张单在判定里的事实（等待 / 写不了 / 结果不明）按原因分组：``[{reason, text, docs}]``；产品给了这一张的原因句（已按本轮
+    语言翻好）照用，没给用共用原因表的那句。"""
+    out: Dict[str, Dict[str, Any]] = {}
+    for fact in (found or {}).get(key) or ():
+        doc_id = str(fact.get("doc_id") or "") if isinstance(fact, Mapping) else ""
+        if doc_id not in doc_ids:
+            continue
+        text = str(fact.get("reason") or "") or reason_text(code)
+        group = out.setdefault(text, {"reason": code, "text": text, "docs": []})
+        group["docs"].append(doc_id)
+        if fact.get("wait"):
+            group["state"] = str(fact["wait"])
+    return list(out.values())
+
+
+# 等待里还会自己好的（电脑正在读）：页面转圈、过一会儿再取；没带状态的（产品没说在等什么）同在读。电脑没开、读失败、要更新 CC
+# 这些等人处理的只列原因，不转圈、不一直取
+READING_STATES = frozenset({"", "reading"})
+
+
+def _held_reasons(found: Mapping[str, Any], held: List[str]) -> List[Dict[str, Any]]:
+    """复核卡上留下的单为什么留下（按原因分组，页面一行一个原因带张数）：Express 也写不了、上次结果不明，其余是这次没答的题。"""
+    groups = [*_reasons(found, held, card_contracts.NOT_WRITABLE, "not_writable"),
+              *_reasons(found, held, card_contracts.UNKNOWN, "last_write_result_unknown")]
+    told = {doc_id for group in groups for doc_id in group["docs"]}
+    rest = [doc_id for doc_id in held if doc_id not in told]
+    if rest:
+        groups.append({"reason": "held", "text": reason_text("held"), "docs": rest})
+    return groups
 
 
 def _facts(found: Mapping[str, Any]) -> Dict[str, Any]:
@@ -390,8 +430,14 @@ def view(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, A
         return out
     rows = (_call(guide_decl["review"], ctx, now["review_docs"]) or {}).get("rows") or [] if now["review_docs"] else []
     _card, versions = _judge(ctx["company"], now["review_docs"])
+    found = now.get("found") or {}
+    waiting = _reasons(found, now["waiting"], card_contracts.WAITING, "waiting_for_computer")
     out["review"] = {"rows": rows, "held": now["held"], "seen": _fingerprint(rows, versions),
-                     "ready": any(not row.get("blocking") for row in rows), **({"facts": facts} if facts else {})}
+                     "ready": any(not row.get("blocking") for row in rows), **({"facts": facts} if facts else {}),
+                     # 留下的按原因一行一个；等电脑读账套的单另列、带 wait（页面过一会儿再取，读到了这一批再判、该问的出题）
+                     "held_reasons": _held_reasons(found, now["held"]),
+                     **({"waiting": waiting} if waiting else {}),
+                     **({"wait": True} if any(group.get("state", "") in READING_STATES for group in waiting) else {})}
     return out
 
 
@@ -495,6 +541,7 @@ def confirm(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], consent: st
     docs = [doc_id for doc_id in now["review_docs"] if doc_id not in blocked]
     held = [{"doc_id": doc_id, "reason": BLOCKING} for doc_id in blocked]
     held += [{"doc_id": doc_id, "reason": "held"} for doc_id in now["held"]]
+    held += [{"doc_id": doc_id, "reason": "waiting_for_computer"} for doc_id in now.get("waiting") or ()]
     if not docs:
         return {"status": "nothing_to_write", "docs": now["doc_ids"], "write": [], "held": held}
     plan = write_plan.from_page(ctx["session"], ctx["company"], docs, consent)

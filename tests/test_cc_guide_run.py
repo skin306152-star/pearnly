@@ -357,9 +357,42 @@ class EndTests(Base):
 
     def test_cancel_closes_the_run(self):
         name = run.start("S1", "collection")["run"]
-        self.assertEqual(run.cancel(name), {"run": name, "business": "collection", "status": "cancelled", "version": 2,
-                                            "company": "CO1", "ledger": "B1", "period": "2026-11", "reason": "user"})
+        found = run.cancel(name)
+        self.assertTrue(found.pop("acted_at"))  # 取消也是用户动了它（12-03：已结束的卡按这个时刻排）
+        self.assertEqual(found, {"run": name, "business": "collection", "status": "cancelled", "version": 2,
+                                 "company": "CO1", "ledger": "B1", "period": "2026-11", "reason": "user"})
         self.assertEqual(run.answer(name, {"customer": "C001"})["outcome"], "refused")
+
+    def test_the_last_action_time_follows_the_user_and_not_the_background(self):
+        # 12-03 引导式一步接一步往下走：已结束的卡在对话里按用户最后一次动它的时刻排（开始、作答、确定、取消……），
+        # 后台推进（停止、失效、写完）不改它；事件与取卡都带同一个时刻
+        saved = NOW[0]
+        self.addCleanup(NOW.__setitem__, 0, saved)
+        NOW[0] = datetime.datetime(2026, 11, 14, 10, 31)
+        name = run.start("S1", "collection")["run"]
+        self.assertEqual(self.docs[name].acted_at, NOW[0])
+        started = SENT[-1]["acted_at"]
+        self.assertTrue(started)
+        NOW[0] = datetime.datetime(2026, 11, 14, 10, 35)
+        run.answer(name, {"customer": "C001"})
+        self.assertEqual(self.docs[name].acted_at, NOW[0])
+        answered = SENT[-1]["acted_at"]
+        self.assertGreater(answered, started)
+        self.assertEqual(run.view(self.docs[name])["acted_at"], answered)
+        NOW[0] = datetime.datetime(2026, 11, 14, 10, 40)
+        run.end_open("S1", "stopped")  # 点了停止：后台把它标失效，不是用户动了这张卡
+        self.assertEqual(self.docs[name].status, run.EXPIRED)
+        self.assertEqual(SENT[-1]["acted_at"], answered)
+        self.assertEqual(run.event(self.docs[name])["started_at"], SENT[0]["started_at"])
+
+    def test_confirm_is_a_user_action_and_the_finished_write_keeps_its_time(self):
+        saved = NOW[0]
+        self.addCleanup(NOW.__setitem__, 0, saved)
+        name, found = self.to_review()
+        NOW[0] = datetime.datetime(2026, 11, 14, 11, 0)
+        run.confirm(name, found["version"])
+        self.assertEqual(self.docs[name].status, run.DONE)
+        self.assertEqual(self.docs[name].acted_at, datetime.datetime(2026, 11, 14, 11, 0))
 
     def test_each_step_announces_one_event_whose_id_carries_the_version(self):
         name, found = self.to_review()

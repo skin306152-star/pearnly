@@ -123,6 +123,8 @@ export type GuideEvent = {
   processed_at: string;
   /** 这次引导建起来的时刻（不随每一步变，11-26 起）；旧事件没有，页面回落到第一次收到的 processed_at。 */
   started_at?: string;
+  /** 用户最后一次动它的时刻（开始、作答、交文件、改格、确定、取消；后台推进不变，12-03 起）：已结束的卡按它排；旧事件没有回落 started_at。 */
+  acted_at?: string;
 };
 
 export type FeedEvent = StreamEvent | NoticeEvent | AnswerEvent | ToolRunEvent | ProgressEvent | StoppedEvent | WritePlanEvent | GuideEvent;

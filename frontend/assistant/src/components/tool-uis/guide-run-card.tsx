@@ -9,7 +9,7 @@
 // 标题、选项名、事实行由服务端按本页语言翻好。只用标准组件（问卷部件、按钮、徽章、折叠）与 globals.css 的令牌。
 
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
-import { type FC, type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type FC, type KeyboardEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Shortcut } from "@/components/shortcut";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -22,11 +22,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ask, guide, steps, t } from "@/i18n";
 import { businessName, noteRunView } from "@/lib/business";
 import { reportCaught } from "@/lib/caught";
+import { NearBottom } from "@/lib/follow-scroll";
 import { shownError } from "@/lib/frappe";
 import type { AmountRow } from "@/lib/guide-inputs";
 import {
   answerGuide, answeredOk, cancelGuide, refusedText, firstPosition, type GuideDecided, type GuideOption, type GuideQuestion, type GuideView, initialValue, isClosed, isEmpty,
-  isWaiting, searchGuide, splitTotal, toSend, viewGuide, WAIT_TRIES, waitDelay,
+  isDocReview, isWaiting, READING_TRIES, searchGuide, splitTotal, toSend, viewGuide, WAIT_TRIES, waitDelay,
 } from "@/lib/guide-run";
 import type { GuideRun } from "@/lib/managed-agents/reducer";
 import {
@@ -342,20 +343,73 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null }> = ({ 
   }, [run.run]);
   useEffect(load, [load, run.version]);
   useEffect(() => {
-    if (!isWaiting(view) || tries.current >= WAIT_TRIES) return;
+    // 复核里等电脑读账套：读科目表要几分钟，取的次数放宽（读完卡片自己转出题，不用切走再切回）
+    const cap = view?.review && isDocReview(view.review) && view.review.wait ? READING_TRIES : WAIT_TRIES;
+    if (!isWaiting(view) || tries.current >= cap) return;
     const timer = window.setTimeout(() => { tries.current += 1; load(); }, waitDelay(tries.current));
     return () => window.clearTimeout(timer);
   }, [view, load]);
   useEffect(() => { tries.current = 0; }, [view?.version, view?.status]);
   // 本页记的运行状态跟上（菜单在引导开着时不出，推送断开时也按卡上这一版判）
   useEffect(() => { if (view && sessionId) noteRunView(sessionId, view); }, [view, sessionId]);
+  // 刚在这张卡上点过（作答、确定、改格……）：下一步出来时不管在不在底部都滚到它（用户就在看这张卡）
+  const acted = useRef(false);
   const act: Act = useMemo(() => (call) => {
+    acted.current = true;
     setBusy(true);
     setFailure("");
     void call()
-      .then(setView, (err) => { reportCaught(err, "guide-act"); setFailure(shownError(err)); })
+      .then((next) => {
+        // 没收下（拒收）：这张卡还停在这一步，不留「刚点过」——之后后台换步时用户可能已经在翻历史
+        if (next.outcome === "refused" || next.outcome === "stopped") acted.current = false;
+        setView(next);
+      }, (err) => { acted.current = false; reportCaught(err, "guide-act"); setFailure(shownError(err)); })
       .finally(() => setBusy(false));
   }, []);
+  const frame = useRef<HTMLDivElement>(null);
+  useRevealStep(frame, view, acted);
   if (!view) return null;
-  return <GuideRunView view={view} sessionId={sessionId} busy={busy} failure={failure} act={act} />;
+  return (
+    <div ref={frame} data-slot="cc-guide-run-step" className="empty:hidden">
+      <GuideRunView view={view} sessionId={sessionId} busy={busy} failure={failure} act={act} />
+    </div>
+  );
 };
+
+/** 这张卡此刻在哪一步（变了就是走到了新的一步）：版本、状态、阶段、题、有没有复核 / 结果、等不等。 */
+function stepOf(view: GuideView): string {
+  return [view.version, view.status, view.stage ?? "", (view.card?.questions ?? []).map((q) => q.key).join(","),
+    view.review ? "review" : "", view.result ? "result" : "", isWaiting(view) ? "wait" : ""].join("|");
+}
+
+/** 引导式一步接一步往下走（12-03）：卡换到新的一步时滚进可见区——在底部附近、或刚在这张卡上点过才滚；往上翻在看历史不拉回
+ *  （lib/follow-scroll.ts NearBottom / revealTop）。第一次画出来只对开着的卡（打开旧对话不为已结束的卡挪画面）。 */
+function useRevealStep(frame: RefObject<HTMLDivElement | null>, view: GuideView | null, acted: { current: boolean }) {
+  const last = useRef("");
+  const step = view ? stepOf(view) : "";
+  useLayoutEffect(() => {
+    if (!view || !step || step === last.current) return;
+    const first = last.current === "";
+    last.current = step;
+    if (first && !OPEN_STEP.has(view.status)) return;
+    const by = acted.current;
+    acted.current = false;
+    const card = frame.current;
+    const viewport = card?.closest<HTMLElement>('[data-slot="aui_thread-viewport"]');
+    if (!card || !viewport) return;
+    const watcher = NearBottom.of(viewport);
+    if (!(by || watcher.near)) return;
+    // 等这一步画好、量出高度（两帧：React 提交后浏览器排版一次）
+    let frameId = requestAnimationFrame(() => {
+      frameId = requestAnimationFrame(() => {
+        const top = viewport.querySelector<HTMLElement>('[data-slot="cc-thread-fade"]')?.offsetHeight ?? 0;
+        const bottom = viewport.querySelector<HTMLElement>(".aui-thread-viewport-footer")?.offsetHeight ?? 0;
+        watcher.reveal(card, { top, bottom });
+      });
+    });
+    return () => cancelAnimationFrame(frameId);
+  }, [step]);
+}
+
+/** 第一次画出来就滚到眼前的卡：还开着、等人操作的。 */
+const OPEN_STEP: ReadonlySet<string> = new Set(["asking", "reviewing"]);

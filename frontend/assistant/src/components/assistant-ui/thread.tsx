@@ -55,7 +55,7 @@ import { useSendFailure } from "@/lib/managed-agents/send-failure";
 import { stopRun } from "@/lib/managed-agents/stop-run";
 import { useActiveSessionSnapshot, useOpenState, useRecordOffered } from "@/lib/managed-agents/runtime-provider";
 import { statusText, ThinkingClock, turnActivity, turnStartedAt } from "@/lib/managed-agents/turn";
-import { OpenSettler, type OpenState } from "@/lib/follow-scroll";
+import { NearBottom, OpenSettler, type OpenState } from "@/lib/follow-scroll";
 import { holdImeEnter } from "@/lib/ime";
 import { useDraftKeeper } from "@/lib/managed-agents/drafts";
 import { KEYBOARD_CLOSED } from "@/lib/viewport";
@@ -65,7 +65,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { type Business, businessName, chooseBusiness, menuOf, noteRunView, noteStartedRun, promptOf, useBusinessAt, useBusinessCarry, useCurrentBusiness, useOffered, useStartedRuns } from "@/lib/business";
-import { cancelGuide, guidePlacement, startGuide } from "@/lib/guide-run";
+import { cancelGuide, guidePlacement, OPEN_RUN, startGuide } from "@/lib/guide-run";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ensureSessionOf, type SessionItem } from "@/lib/managed-agents/ensure-session";
 import { getSessionController } from "@/lib/managed-agents/session-controller";
@@ -165,7 +165,7 @@ const ThreadRoot: FC<{ isEmpty: boolean; isLoading: boolean }> = ({ isEmpty, isL
         className="relative flex flex-1 flex-col overflow-x-auto overflow-y-auto [scrollbar-gutter:stable] scroll-smooth"
       >
         {/* 上沿（同 Claude 桌面端）：内容滚到顶栏下面这一段里淡出，不贴着顶栏；不占版面（内容离上沿 --cc-thread-top）；手机顶栏自己淡出，这里高为 0 */}
-        <div aria-hidden="true" className="pointer-events-none sticky top-0 z-(--cc-z-raise) -mb-(--cc-thread-fade) h-(--cc-thread-fade) shrink-0 bg-linear-to-b from-app to-transparent" />
+        <div aria-hidden="true" data-slot="cc-thread-fade" className="pointer-events-none sticky top-0 z-(--cc-z-raise) -mb-(--cc-thread-fade) h-(--cc-thread-fade) shrink-0 bg-linear-to-b from-app to-transparent" />
         <div
           ref={settle.content}
           className={cn(
@@ -260,14 +260,18 @@ async function pickBusiness(sessionId: string | null, business: string, forms: r
   if (!id) return;
   return startGuide(id, business)
     .then((view) => noteStartedRun(id, { run: view.run, business: view.business, status: view.status, version: view.version,
-      startedAt: new Date().toISOString() }))
+      startedAt: new Date().toISOString(), actedAt: view.acted_at }))
     .catch(withReport(() => undefined, "guide-start"));
 }
 
-/** 引导运行还开着（卡上等人答 / 复核）的状态。 */
-const OPEN_GUIDE: ReadonlySet<string> = new Set(["asking", "reviewing"]);
+/** 时刻字符串 → 毫秒（服务端的 +00:00 与本页的 Z 写法混着比）；读不出当最晚。 */
+const ms = (at: string | undefined): number => {
+  const value = at ? new Date(at).getTime() : Number.NaN;
+  return Number.isNaN(value) ? Number.MAX_SAFE_INTEGER : value;
+};
 
-/** 这段对话的引导运行（按开始先后）：事件里的与本页刚开的合在一起，同一次取版本大的那份。 */
+/** 这段对话的引导运行：事件里的与本页刚开的合在一起，同一次取版本大的那份（用户最后一次动它的时刻两边谁有用谁的、取晚的）。
+ *  排序：已结束的按用户最后一次动它的时刻（没有回落开始时刻），开着的排最后（同 guidePlacement：要人操作的卡在最下面）。 */
 function useGuideRunList(): GuideRun[] {
   const snapshot = useActiveSessionSnapshot();
   const started = useStartedRuns((s) => (snapshot.sessionId ? s.bySession[snapshot.sessionId] : undefined));
@@ -276,9 +280,13 @@ function useGuideRunList(): GuideRun[] {
     for (const run of started ?? []) byRun.set(run.run, run as GuideRun);
     for (const run of snapshot.guides.values()) {
       const was = byRun.get(run.run);
-      if (!was || was.version <= run.version) byRun.set(run.run, run);
+      const actedAt = [was?.actedAt, run.actedAt].filter((v): v is string => !!v).sort((a, b) => ms(a) - ms(b)).pop();
+      if (!was || was.version <= run.version) byRun.set(run.run, { ...run, actedAt });
+      else if (actedAt) byRun.set(run.run, { ...was, actedAt });
     }
-    return [...byRun.values()].sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+    const at = (run: GuideRun) => ms(run.actedAt || run.startedAt);
+    const open = (run: GuideRun) => (OPEN_RUN.has(run.status) ? 1 : 0);
+    return [...byRun.values()].sort((a, b) => open(a) - open(b) || at(a) - at(b) || ms(a.startedAt) - ms(b.startedAt));
   }, [snapshot.guides, started]);
 }
 
@@ -345,6 +353,7 @@ function useSettleOnOpen(follow: boolean) {
   const settler = useRef<OpenSettler | null>(null);
   useEffect(() => {
     if (!viewport || !content) return;
+    NearBottom.of(viewport); // 引导卡换步时要知道换步之前在不在底部：视口一出现就开始记（lib/follow-scroll.ts NearBottom）
     const created = new OpenSettler(viewport, content, () => openState.current);
     settler.current = created;
     if (openedNow.current && !sending.current) created.settle();
@@ -496,7 +505,7 @@ const BusinessMenu: FC = () => {
   const aui = useAui();
   const record = useRecordOffered();
   // 本对话开着的引导卡（卡上等人答 / 复核）：它的业务就是选中的那一项，× 取消这次引导（不再开第二张）
-  const open = useGuideRunList().filter((run) => OPEN_GUIDE.has(run.status)).pop();
+  const open = useGuideRunList().filter((run) => OPEN_RUN.has(run.status)).pop();
   const current = useCurrentBusiness(sessionId) as Business | "";
   useBusinessCarry(sessionId);
   const list = menuOf(offered, mode);

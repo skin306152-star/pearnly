@@ -71,8 +71,17 @@ export type DocRow = {
   /** 待定（已问 guided-erp）：这一行能改的格；没带时按 review.EDITABLE（表头八格 + 明细四列）都能改 */
   editable?: string[];
 };
+/** 一组留下 / 等待的单（服务端 documents.view：同一原因一组）：reason 原因码，text 已按本页语言翻好的那句，docs 单号。 */
+export type DocReason = { reason: string; text: string; docs: string[];
+  /** 等待的在等什么（产品给的状态码，例 reading 在读 / offline 电脑没开）；没带或 reading 是还在读（转圈、接着取） */ state?: string };
+/** 等待里还会自己好的（电脑正在读）：同服务端 documents.READING_STATES。 */
+export const stillReading = (group: Pick<DocReason, "state">) => !group.state || group.state === "reading";
 export type GuideDocReview = {
   rows: DocRow[]; held: string[]; seen: string; ready: boolean; facts?: Record<string, string[]>;
+  /** 留下的单按原因分组（12-03 起；旧服务端没有时只显示「已跳过 N」） */
+  held_reasons?: DocReason[];
+  /** 等电脑读账套的单（不算留下）：带 wait 时页面过一会儿再取，读到后服务端重判、该问的出题 */
+  waiting?: DocReason[]; wait?: boolean;
 };
 export type GuideUploads = { files: { batch: string; state: "reading" | "done" | "failed" | string; reason?: string; reason_text?: string }[]; wait: boolean };
 export type GuideDocResult = {
@@ -88,6 +97,8 @@ export const isDocResult = (result: unknown): result is GuideDocResult => !!resu
 export type GuideStatus = "asking" | "reviewing" | "confirmed" | "done" | "failed" | "cancelled" | "expired";
 export type GuideView = {
   run: string; business: string; status: GuideStatus | string; version: number; company?: string; ledger?: string; period?: string;
+  /** 用户最后一次动它的时刻（服务端 run.view，12-03 起；同事件的 acted_at） */
+  acted_at?: string;
   /** N5：confirm = 「确定」；allow = 允许卡样式（拒绝 / 允许） */
   consent?: "confirm" | "allow";
   /** 允许式确定的问句（同线上允许卡「要……吗」，服务端按本页语言翻好；引擎窗口 11-16 约定）；没有时标题栏写业务名 */
@@ -173,6 +184,8 @@ export const isClosed = (view: Pick<GuideView, "status" | "stale">) => view.stat
 
 /** 等外部读取时再取的间隔（毫秒）：3、5、8、13 秒……封顶 30 秒，最多 WAIT_TRIES 次（不常驻轮询）。 */
 export const WAIT_TRIES = 12;
+/** 复核里等电脑读账套（12-03）：读一份账套的科目表、主档要几分钟，按 30 秒一次接着取到这么多次（约 20 分钟），读完卡片自己转出题。 */
+export const READING_TRIES = 40;
 export function waitDelay(attempt: number): number {
   let a = 3000, b = 5000;
   for (let i = 0; i < attempt; i++) [a, b] = [b, a + b];
@@ -181,7 +194,8 @@ export function waitDelay(attempt: number): number {
 
 /** 这张卡要不要过一会儿再取：有题在等读取，或结果还在等。 */
 export const isWaiting = (view: GuideView | null) =>
-  !!view && !isClosed(view) && (!!view.card?.wait || !!view.card?.questions.some((q) => q.wait) || !!view.result?.wait || !!view.uploads?.wait);
+  !!view && !isClosed(view) && (!!view.card?.wait || !!view.card?.questions.some((q) => q.wait) || !!view.result?.wait || !!view.uploads?.wait ||
+    (isDocReview(view.review) && !!view.review.wait));
 
 /** 一开始停在哪一题：有退回的停在第一道退回的题，否则第一道。 */
 export function firstPosition(questions: readonly GuideQuestion[], returned: GuideReturned | undefined): number {
@@ -279,11 +293,25 @@ export function refusedText(view: Pick<GuideView, "refused" | "refused_text">, k
 }
 export const isRefused = (view: Pick<GuideView, "refused">, key: string) => !!view.refused?.[key];
 
-/** 每次引导该排在哪条消息前面（开始时刻之后的第一条消息的编号；比所有消息都晚的为 ""，排在末尾）。纯函数。 */
-export function guidePlacement(runs: readonly { run: string; startedAt: string }[], messages: readonly { id: string; createdAt?: Date }[]): Map<string, string> {
+/** 还开着、等人答 / 复核（含识别中、等读账套）的引导状态：卡画在对话最后。 */
+export const OPEN_RUN: ReadonlySet<string> = new Set(["asking", "reviewing"]);
+
+/** 每次引导该排在哪条消息前面（纯函数）："" = 排在末尾（所有消息之后）。
+ *  引导式一步接一步往下走（12-03 录制：识别结果的复核卡排在上传消息上面，要往上翻）：
+ *  - 开着的（asking / reviewing）一律排在末尾：要人操作的卡永远在最下面，后来的上传、CC 的说明都在它上面；
+ *  - 已结束的按用户最后一次动它的时刻（actedAt：作答、确定、取消……，后台推进不算）排在那之后的第一条消息前面，没有 actedAt
+ *    （旧事件）回落开始时刻。后台完成的旧卡（11-26：待处理确定时先开销售引导、再把待处理标完成）按它最后一次被人点的时刻排，
+ *    仍在新开的那张上面。 */
+export function guidePlacement(runs: readonly { run: string; startedAt: string; actedAt?: string; status?: string }[],
+  messages: readonly { id: string; createdAt?: Date }[]): Map<string, string> {
   const out = new Map<string, string>();
   for (const run of runs) {
-    const at = run.startedAt ? new Date(run.startedAt).getTime() : Number.POSITIVE_INFINITY;
+    if (run.status && OPEN_RUN.has(run.status)) {
+      out.set(run.run, "");
+      continue;
+    }
+    const moment = run.actedAt || run.startedAt;
+    const at = moment ? new Date(moment).getTime() : Number.POSITIVE_INFINITY;
     const next = messages.find((m) => (m.createdAt?.getTime() ?? 0) > at);
     out.set(run.run, next?.id ?? "");
   }

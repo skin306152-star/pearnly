@@ -32,16 +32,19 @@ class GuideRunCardTests(unittest.TestCase):
         self.assertIn("pickBusiness(sessionId, business, offered?.forms ?? [], aui.threadListItem())", thread)
         # 点菜单开的卡也是对话内容：不出欢迎语；卡还开着时菜单不出（不再开第二张）；卡取到的新一版跟进本页记的状态
         self.assertIn("const isEmpty = useAuiState(isNewChatView) && !pending && !guides && !prompted;", thread)
-        self.assertIn('const OPEN_GUIDE: ReadonlySet<string> = new Set(["asking", "reviewing"]);', thread)
+        self.assertIn('export const OPEN_RUN: ReadonlySet<string> = new Set(["asking", "reviewing"]);', read("lib/guide-run.ts"))
+        self.assertIn("OPEN_RUN.has(run.status)", thread)
         self.assertIn("noteRunView(sessionId, view)", read("components/tool-uis/guide-run-card.tsx"))
         self.assertIn('forms: out?.forms ?? []', read("lib/business.ts"))
 
-    def test_the_conversation_draws_each_run_once_with_the_newest_version_in_start_order(self):
+    def test_the_conversation_draws_each_run_once_with_the_newest_version_open_ones_last(self):
         thread = read("components/assistant-ui/thread.tsx")
         body = thread[thread.index("function useGuideRunList(): GuideRun[]"):]
         body = body[:body.index("\n}\n")]
-        self.assertIn("if (!was || was.version <= run.version) byRun.set(run.run, run);", body)
-        self.assertIn("a.startedAt.localeCompare(b.startedAt)", body)
+        self.assertIn("if (!was || was.version <= run.version) byRun.set(run.run, { ...run, actedAt });", body)
+        # 12-03：开着的排最后（要人操作的卡在最下面），已结束的按用户最后一次动它的时刻，没有回落开始时刻
+        self.assertIn("open(a) - open(b) || at(a) - at(b) || ms(a.startedAt) - ms(b.startedAt)", body)
+        self.assertIn("const at = (run: GuideRun) => ms(run.actedAt || run.startedAt);", body)
         self.assertIn("<BusinessPrompt />\n            <GuideRuns />", thread)
         self.assertIn("<GuideRunCard key={run.run} run={run} sessionId={snapshot.sessionId} />", thread)
         reducer = read("lib/managed-agents/reducer.ts")
@@ -50,6 +53,10 @@ class GuideRunCardTests(unittest.TestCase):
         # 开始先后按服务端给的建起来时刻（不随每一步变）；旧事件没有才回落到第一次收到的那条（11-26 待处理 → 销售引导顺序颠倒）
         self.assertIn("startedAt: event.started_at || was?.startedAt || event.processed_at", reducer)
         self.assertIn("started_at?: string;", read("lib/managed-agents/events.ts"))
+        # 用户最后一次动它的时刻（12-03）：事件带、卡片取到的新一版也带（本页记的跟上），旧事件没有就留着先前的
+        self.assertIn("acted_at?: string;", read("lib/managed-agents/events.ts"))
+        self.assertIn("actedAt: event.acted_at || was?.actedAt", reducer)
+        self.assertIn("actedAt: view.acted_at || r.actedAt", read("lib/business.ts"))
 
     def test_the_card_sends_only_chosen_values_and_confirms_with_the_shown_version(self):
         card = read("components/tool-uis/guide-run-card.tsx")

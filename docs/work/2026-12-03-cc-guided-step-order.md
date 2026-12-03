@@ -1,0 +1,67 @@
+# CC 引导式一步接一步往下走（A 卡片顺序与滚动 + B 等读账套不算跳过）
+
+- 分支：`pearnly/cc-guided-step-order`，基线 origin/main `a934767b2`；工作树 `.claude/worktrees/device-round2-c06860`。
+- 评估：[2026-12-03-cc-guided-step-order-评估.md](2026-12-03-cc-guided-step-order-评估.md)（A–E 与遗留分支盘点）；12-03 新主会话批准 A + B 在本分支施工，C、D、E 不在本分支。
+- 主会话定的口径：用户在往上翻历史时不强制拉回底部（出 ↓）；在底部附近时自动滚到新的一步（照 Claude）。A+B 先合，series-lock、cc-erp-documents-manual、cc-menu-one-rule 之后再变基。
+
+## 改了什么
+
+### A 要操作的卡在最下面、换步滚到眼前
+
+- 服务端 `Pearnly Assistant Guide Run` 加 `acted_at`（Datetime，只读，标签用 Frappe 自带词「Last Active」，原生 DocType 迁移，不需补丁）：
+  `run._acted` 在开始、作答（表单与单据）、改格、改某一步、确定、取消、答结果里的追问时记；后台推进（识别完、读到账套、写完、停止 / 失效）不记。
+  事件 `pearnly.guide` 与取卡 `run.view` 都带 `acted_at`（UTC ISO，同 `started_at` 写法）。
+- 页面 `lib/guide-run.ts` `guidePlacement`：开着的引导（asking / reviewing，含识别中、等读账套）一律排在对话最后；已结束的按 `actedAt`（没有回落 `startedAt`）排在那之后的第一条消息前面。
+  `thread.tsx` `useGuideRunList` 合并事件与本页记的运行时带上 `actedAt`，排序：已结束的按 `actedAt || startedAt`，开着的最后；时刻按毫秒比（服务端 `Z` 与本页写法混着比）。
+  11-26（`dd8c65f59`）场景不回归：待处理在被点确定的时刻排，后台写完不挪；它开出来的销售引导开着排最后。
+  顺带消除「新开引导先用浏览器时钟占位、时钟差几秒时短暂排错」的已知未修项（开着的卡不再按时刻排）。
+- 换步滚动 `lib/follow-scroll.ts`：`NearBottom`（每个对话视口一份，按滚动事件记「在不在底部附近」，内容变高不算离开底部）与纯函数 `revealTop`；
+  `guide-run-card.tsx` `useRevealStep`：卡的步骤（版本、状态、阶段、题、复核 / 结果、等待）变了，且用户在底部附近（120px）或刚在这张卡上点过，就把卡滚进可见区——放得下卡底贴输入框上沿，放不下卡顶露在上沿下面；第一次画出来只对开着的卡。往上翻看历史时不拉回，组件库照旧出 ↓。电脑、手机同一条。
+
+### B 等电脑读账套的单不算「已跳过」
+
+- `assistant/guide/documents.py` `stage`：判定里 `waiting`（等电脑读账套：科目表 / 主档还没读到）的单不进 `held`，另列 `waiting`；`view` 的复核带
+  `waiting: [{reason, text, docs}]`（原因句用产品给的那句，如 Cowork `cowork.masters.reading`）与 `wait: true`；留下的单按原因分组 `held_reasons`
+  （Express 也写不了 `not_writable`、上次结果不明 `last_write_result_unknown`、这次没答的题 `held`），原因句走共用原因表 `guide.reason.*`（已有词条）。
+  确定时等待的单记成留下、原因 `waiting_for_computer`（结果行显示已有的「รอคิว / 等待」）。
+- 页面 `isWaiting` 认复核里的 `wait`，卡片按原有退避重取（上限 `WAIT_TRIES`）；读到账套后服务端重判，有新题就进出题卡。
+- `guide-review.tsx`：等待一行一个原因带张数和转圈；留下的一行一个原因带张数；旧服务端没有分组时照旧「已跳过 N」。
+- 核对过的其它等待状态：`direct_push.WAITING_FOR_CC`、`write_plan.SKIP_WAITING`、代录 `tasks.WAITING_FOR_CC` 都在确定之后（结果行带原因句，不在复核卡的留下里）；
+  ERP 的 `book_match.WAITING` / `express.waiting_computer` 经同一个写账判定的 `waiting` 状态进复核，随本修复一起；ERP 收款是表单源，没有留下这一说。
+
+## 文案
+
+- 不新增、不改已有文案：DocType 字段标签用 Frappe 自带词「Last Active」；复核卡原因句全部复用已上线词条（`guide.reason.*`、`cowork.masters.*`、`op.doc.*`）。
+- `python3 scripts/check-copy.py`：新增 0 · 改动 0 · 删除 0 · 拦截 0（`--report` 第 5 节「登记与豁免变动：无」）。
+
+## 产品地图
+
+- `cowork.cc.action.guide-run`、`erp.cc.action.guide-run` 两行补写 12-03 的行为与两条新测试；`check-product-map.py` 通过。
+
+## 检查（本地，绑定提交见交付）
+
+| 检查 | 结果 |
+| --- | --- |
+| 单元：`tests/test_cc_guide_run.py`（76）、`test_cc_guide_documents.py`（34）、`test_cc_guide_run_card.py`（7）、`test_cc_guide_run_ui.py`（11，含 TS 纯函数）、`test_erp_guide_documents.py`、`test_cc_mobile_content.py`、`test_cc_run_indicator.py` | 通过 |
+| `tsc --noEmit`（frontend/assistant） | 通过 |
+| `check-architecture.py` | PASS（0） |
+| `check-copy.py` | 拦截 0 |
+| `check-product-map.py` / `check-unbounded-queries.py` | 通过 |
+| 全闸门 `gate.sh`、候选离线 `cand-local.sh`、code-review medium | 见下方「交付」 |
+
+## 共用件连带回归（`check-impact.py`）
+
+命中 `assistant`（13 个入口）、`cc-composer`（2 个入口）；要跑的流程 `cc.attach-delete`、`cowork.cc.attach-delete`。逐入口结果在实测后填。
+
+## 测试环境逐入口验收（待主会话排队：测试机2 与 testcowork 由视频窗口占用，云端 Express 代录 20:00 以后）
+
+| 产品 | 业务 | 模式 | 端 | 卡在最下面、自动可见 | 截图 |
+| --- | --- | --- | --- | --- | --- |
+| Cowork | 采购 / 销售 | 直写 / 代录（本地 Express） | 电脑 / 手机 | 待测 | |
+| ERP | 采购 / 销售 / 收款 | 直写 / 代录（本地 Express、MR.ERP） | 电脑 / 手机 | 待测 | |
+| 云端 Express 代录 | 采购 | 代录 | 电脑 | 待测（20:00 后） | |
+| B 复现 | Cowork 采购，账套科目表未读 | 直写 | 电脑 | 待测：等待一行带原因 → 读完自动出题 | |
+
+## 交付
+
+（推送前填：提交 SHA、闸门与候选结果、code-review 结论、截图路径。）

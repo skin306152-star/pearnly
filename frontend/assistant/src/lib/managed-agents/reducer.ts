@@ -207,7 +207,7 @@ export type Projection = {
   guides: ReadonlyMap<string, GuideRun>;
 };
 
-export type GuideRun = { run: string; business: string; status: GuideRunStatus; version: number; startedAt: string };
+export type GuideRun = { run: string; business: string; status: GuideRunStatus; version: number; startedAt: string; actedAt?: string };
 
 export const initialProjection = (): Projection => ({
   messages: [],
@@ -928,7 +928,9 @@ function applyEventInner(state: Projection, event: FeedEvent): Projection {
       if (was && was.version >= event.version) return state;
       const next: GuideRun = { run: event.run, business: event.business, status: event.status, version: event.version,
         // 按引导建起来的时刻排（服务端给的 started_at，不随每一步变）；旧事件没有才回落到第一次收到的那条的时刻
-        startedAt: event.started_at || was?.startedAt || event.processed_at };
+        startedAt: event.started_at || was?.startedAt || event.processed_at,
+        // 用户最后一次动它的时刻（已结束的卡按它排，见 guide-run.ts guidePlacement）；旧事件没有就留着先前收到的
+        actedAt: event.acted_at || was?.actedAt };
       return { ...state, guides: new Map(state.guides).set(event.run, next) };
     }
 

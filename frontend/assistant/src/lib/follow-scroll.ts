@@ -217,3 +217,78 @@ export class OpenSettler {
     v.scrollTo({ top, behavior: "instant" });
   }
 }
+
+// ── 引导卡换到新的一步：滚到眼前（12-03 录制：识别结果的复核卡出来了，画面停在别处，要往上翻）──────────────────────────
+// 引导式一步接一步往下走：开着的引导卡画在对话最后（guide-run.ts guidePlacement），换到新的一步（出题、进复核、出结果、等读账套转出题）
+// 时，用户在底部附近、或刚在这张卡上点过，就把卡滚进可见区：卡放得下就到最底下（卡贴着输入框上沿），放不下就让卡顶露在上沿下面。
+// 用户往上翻在看历史（离底部超过 NEAR_BOTTOM_PX、也没点这张卡）不拉回，组件库照旧出 ↓（照 Claude；主会话 12-03 定）。电脑与手机同一条。
+
+/** 离最底下多近算「在底部附近」（px）：差不多一行字加卡片间距。 */
+export const NEAR_BOTTOM_PX = 120;
+
+export type RevealBox = {
+  /** 视口此刻 */ scrollTop: number; scrollHeight: number; clientHeight: number;
+  /** 卡在滚动内容里的上沿、卡高 */ cardTop: number; cardHeight: number;
+  /** 视口上沿被顶栏淡出盖住的高、下沿被输入框（贴底的底栏）盖住的高 */ topCover: number; bottomCover: number;
+};
+
+/** 卡要滚进可见区时视口该停的位置（纯函数）；已经整张看得见回 null（不动）。 */
+export function revealTop(box: RevealBox): number | null {
+  const bottom = Math.max(0, box.scrollHeight - box.clientHeight);
+  const seenTop = box.scrollTop + box.topCover;
+  const seenBottom = box.scrollTop + box.clientHeight - box.bottomCover;
+  if (box.cardTop >= seenTop - 1 && box.cardTop + box.cardHeight <= seenBottom + 1) return null;
+  const room = box.clientHeight - box.topCover - box.bottomCover;
+  // 放得下：卡底贴着输入框上沿（卡在最后，通常就是最底下）；放不下：卡顶露在上沿下面，往下看题
+  const top = box.cardHeight <= room ? box.cardTop + box.cardHeight - box.clientHeight + box.bottomCover : box.cardTop - box.topCover;
+  return Math.min(Math.max(0, top), bottom);
+}
+
+type ScrollBox = Pick<HTMLElement, "scrollTop" | "scrollHeight" | "clientHeight" | "addEventListener" | "removeEventListener"
+  | "getBoundingClientRect" | "scrollTo" | "querySelector">;
+
+/** 盯着一个对话视口「在不在底部附近」：按滚动事件记（内容变高不算用户离开底部——卡变高之前在底部，就还算在底部）。 */
+const WATCHERS = new WeakMap<object, NearBottom>();
+
+export class NearBottom {
+  near: boolean;
+  private readonly off: () => void;
+
+  constructor(private readonly viewport: ScrollBox, private readonly px = NEAR_BOTTOM_PX) {
+    this.near = this.measure();
+    const onScroll = () => { this.near = this.measure(); };
+    viewport.addEventListener("scroll", onScroll, { passive: true });
+    this.off = () => viewport.removeEventListener("scroll", onScroll);
+  }
+
+  private measure(): boolean {
+    const v = this.viewport;
+    return v.scrollHeight - v.scrollTop - v.clientHeight <= this.px;
+  }
+
+  dispose() {
+    this.off();
+  }
+
+  /** 这个视口的那一份（对话页的视口一出现就建，之后卡片取同一份：卡变高之前的「在不在底部」才记得住）。 */
+  static of(viewport: ScrollBox): NearBottom {
+    let found = WATCHERS.get(viewport);
+    if (!found) {
+      found = new NearBottom(viewport);
+      WATCHERS.set(viewport, found);
+    }
+    return found;
+  }
+
+  /** 把这张卡滚进可见区（见 revealTop）；滚了回 true。 */
+  reveal(card: Pick<HTMLElement, "getBoundingClientRect" | "offsetHeight">, covers: { top: number; bottom: number }): boolean {
+    const v = this.viewport;
+    const cardTop = card.getBoundingClientRect().top - v.getBoundingClientRect().top + v.scrollTop;
+    const top = revealTop({ scrollTop: v.scrollTop, scrollHeight: v.scrollHeight, clientHeight: v.clientHeight, cardTop,
+      cardHeight: card.offsetHeight, topCover: covers.top, bottomCover: covers.bottom });
+    if (top === null) return false;
+    v.scrollTo({ top, behavior: "smooth" });
+    this.near = top >= v.scrollHeight - v.clientHeight - this.px;
+    return true;
+  }
+}

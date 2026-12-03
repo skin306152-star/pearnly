@@ -175,7 +175,10 @@ def document(history, posting_kind=None, hint=None, conversation=False) -> dict:
            "direction": found["direction"] or "", "legacy": legacy}
     if view.get("wait"):
         # 要选的科目还没有可选值（科目表还没读到）：读到后重判，不问人
-        return {**out, "state": card.WAITING, "reason": str(view["wait"].get("message") or "")}
+        # ``wait``：科目表此刻的状态（reading 在读 / offline 电脑没开 / failed 读失败……，`push.application.service.masters_wait`），
+        # 引导卡只对在读的转圈、接着取（12-03）
+        return {**out, "state": card.WAITING, "reason": str(view["wait"].get("message") or ""),
+                "wait": str(view["wait"].get("state") or "")}
     if not found["direction"]:
         # 判不出进项还是销项：先定方向（按对方记住，同代录资料区的分组），后面的项按方向才算得出
         from pearnly_cowork.assistant.operator_source import party_key
