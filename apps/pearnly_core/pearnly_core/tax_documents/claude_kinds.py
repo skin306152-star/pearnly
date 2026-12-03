@@ -9,7 +9,7 @@
 评估 `docs/work/2026-12-03-precheck-vat-history-评估.md` 4.1。
 """
 import re
-from collections.abc import Mapping
+from typing import Mapping
 
 from pearnly_core.tax_documents import codes as tax_codes
 

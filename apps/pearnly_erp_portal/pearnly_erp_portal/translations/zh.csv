@@ -738,6 +738,7 @@ Found {0}. Tap the number to choose:,找到 {0} 个，请点击序号选择：
 Found: {0},已查到：{0}
 "Free note kept with the collection record (who took the money, reference).",收款记录备注（收款人、参考号）。
 From Date,开始日期
+From Express history,按 Express 历史单据
 From Location,调出仓位
 From Product,起始物料
 From Warehouse,调出仓库

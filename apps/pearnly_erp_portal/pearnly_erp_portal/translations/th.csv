@@ -738,6 +738,7 @@ Found {0}. Tap the number to choose:,พบ {0} รายการ กรุณ�
 Found: {0},พบข้อมูล: {0}
 "Free note kept with the collection record (who took the money, reference).",หมายเหตุของรายการรับเงิน (ผู้รับเงิน เลขที่อ้างอิง)
 From Date,จากวันที่
+From Express history,ตามเอกสารเดิมใน Express
 From Location,ตำแหน่งต้นทาง
 From Product,รหัสสินค้า
 From Warehouse,คลังต้นทาง

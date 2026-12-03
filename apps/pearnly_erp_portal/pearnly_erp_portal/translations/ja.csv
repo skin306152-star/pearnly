@@ -738,6 +738,7 @@ Found {0}. Tap the number to choose:,{0} 件見つかりました。番号をタ
 Found: {0},取得: {0}
 "Free note kept with the collection record (who took the money, reference).",入金記録に残す自由記入（受け取った人、参照番号）。
 From Date,開始日
+From Express history,Express の過去伝票から
 From Location,移動元保管場所
 From Product,開始品目
 From Warehouse,移動元倉庫
