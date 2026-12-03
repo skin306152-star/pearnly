@@ -229,32 +229,40 @@ def existing(account_dir, entry, docdat) -> Optional[Tuple[str, str]]:
     也写不进原单号）时认不出，照常写。
 
     不整表读（照写第二轮提速，12-04；Express 的 ARTRN 没有 SONUM 标签）：发号水位文件（``docno.collect``，``PEARNLY.DOCNO``）记着
-    「原单号 → 那张退货单在第几行」，之后只读水位之后新增的行（第一次 / PACK 后整表播种一次）；判重时按行号只读挂这张原单的那几行，
-    再用上面的条件逐项比（软删的、改过单号的照样认：按行号读，不按单号找）。结论与整表读（:func:`_existing_scan`，标准答案）一致。"""
+    每张退货单（RECTYP 5）的「原单号 → 行号」与「参考号 YOUREF → 行号」，之后只读水位之后新增的行（第一次 / PACK 后整表播种一次）；
+    判重时按行号只读「原单号是这张」或「参考号是这次」的那几行，再用上面的条件逐项比——读的是行的现值，所以 Express 里改过单号、日期、
+    金额照样按现值判；老行被改了原单号也认得（参考号那一路找得到；同一张日汇总按原单分张时几张 SR 参考号相同）。只有原单号与参考号
+    两个都被原地改成这次的值才会漏（等于手工造一张我方单）。结论与整表读（:func:`_existing_scan`，标准答案）一致。"""
     from . import docno
 
     table = _open(Path(account_dir), "ARTRN", dbf.READ_ONLY)
     try:
         if "SONUM" not in _fields(table):
             return None
-        keys = docno.collect(account_dir, "ARTRN", _SR_PART, _sr_key, field="DOCNUM", opened=table)
-        against = str(entry.refund_against or "").strip()
-        numbers = sorted(int(key.rsplit(_SEP, 1)[1]) for key in keys if key.rsplit(_SEP, 1)[0] == against)
+        keys = docno.collect(account_dir, "ARTRN", _SR_PART, _sr_keys, field="DOCNUM", opened=table)
+        wanted = {f"S{_SEP}{str(entry.refund_against or '').strip()}", f"Y{_SEP}{str(entry.ref_no or '').strip()}"}
+        numbers = sorted({int(key.rsplit(_SEP, 1)[1]) for key in keys if key.rsplit(_SEP, 1)[0] in wanted})
         return _first_written(cdx_lookup.records(table, numbers, live=True), entry, docdat)
     finally:
         table.close()
 
 
-_SR_PART = "refund-sonum"   # 发号水位文件里这一项的用途名
+_SR_PART = "refund-sr"   # 发号水位文件里这一项的用途名
 _SEP = "\t"
 
 
-def _sr_key(record):
-    """新增段收集（``docno.collect``）：退货单（RECTYP 5）挂了原单号的行 → 「原单号\t行号（1 起）」；连软删行一起记，读的时候再按未删行过滤。"""
+def _sr_keys(record):
+    """新增段收集（``docno.collect``）：退货单（RECTYP 5）的行 → 「S\t原单号\t行号」「Y\t参考号\t行号」（行号 1 起；空的不记）；连软删行
+    一起记，读的时候按未删行与现值过滤。"""
     if str(record["RECTYP"] or "").strip() != RECTYP:
         return ()
-    sonum = str(record["SONUM"] or "").strip()
-    return (f"{sonum}{_SEP}{dbf.recno(record) + 1}",) if sonum else ()
+    number = dbf.recno(record) + 1
+    out = []
+    for tag, field in (("S", "SONUM"), ("Y", "YOUREF")):
+        value = str(record[field] or "").strip()
+        if value:
+            out.append(f"{tag}{_SEP}{value}{_SEP}{number}")
+    return tuple(out)
 
 
 def _first_written(rows, entry, docdat) -> Optional[Tuple[str, str]]:
