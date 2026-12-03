@@ -1102,3 +1102,25 @@ class NothingToSplitTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FactsAreTextTests(unittest.TestCase):
+    """12-04 拼车 O2（文档卡事实对象整页崩，同类口子）：产品给的事实行、子题说明只把文字交给页面——对象、数字不交（页面当文字渲染）。"""
+
+    def test_sub_questions_keep_only_text_facts_and_notes(self):
+        logged = []
+        saved = run.frappe.log_error
+        run.frappe.log_error = lambda **kw: logged.append(kw)
+        try:
+            subs = run._subs([{"key": "a", "input": "choice", "title": "A", "facts": ["已读完", {"doc_id": "D1"}, 3, " "],
+                               "note": {"x": 1}},
+                              {"key": "b", "input": "choice", "title": "B", "facts": "not a list", "note": "说明"}])
+        finally:
+            run.frappe.log_error = saved
+        self.assertEqual([(sub.get("facts"), sub.get("note")) for sub in subs], [(["已读完"], None), (None, "说明")])
+        self.assertEqual(run._texts([{"doc_id": "D1", "reason": "x"}, "一句"]), ["一句"])
+
+    def test_option_facts_are_filtered_the_same_way(self):
+        import inspect
+
+        self.assertIn('facts.extend(_texts(found.get("facts")))', inspect.getsource(run))

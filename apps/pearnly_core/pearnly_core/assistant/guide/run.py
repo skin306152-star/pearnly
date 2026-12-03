@@ -267,6 +267,11 @@ def _refusal(found: Mapping[str, str]) -> Dict[str, Dict[str, str]]:
     return {key: {"code": str(code), "text": _t(f"guide.refused.{code}")} for key, code in found.items()}
 
 
+def _texts(raw: Any) -> List[str]:
+    """产品给的事实行 → 只留非空文字（对象、数字等不交给页面当文字渲染）。"""
+    return [item for item in (raw if isinstance(raw, (list, tuple)) else ()) if isinstance(item, str) and item.strip()]
+
+
 def _subs(raw: Any) -> List[Dict[str, Any]]:
     """产品给的子题（``{key, input, title, options?, preselected?, required?, facts?}``）：形状不对的那一题不出、记一笔日志。"""
     out: List[Dict[str, Any]] = []
@@ -280,9 +285,15 @@ def _subs(raw: Any) -> List[Dict[str, Any]]:
         if item.get("options") is not None:
             sub["options"] = [{"code": str(row["code"]), "name": str(row.get("name") or row["code"])}
                               for row in item["options"] if isinstance(row, Mapping) and row.get("code") not in (None, "")]
-        for key in ("preselected", "facts", "note"):
-            if item.get(key) not in (None, "", [], {}):
-                sub[key] = item[key]
+        if item.get("preselected") not in (None, "", [], {}):
+            sub["preselected"] = item["preselected"]
+        # 页面把事实行、说明当文字渲染（`lib/guide-run.ts` 约定是已翻好的句子）：只收文字，对象 / 别的样子不交给页面（12-04 拼车 O2：
+        # 文档卡的事实对象整页崩，同类口子一起收）
+        facts = _texts(item.get("facts"))
+        if facts:
+            sub["facts"] = facts
+        if isinstance(item.get("note"), str) and item["note"].strip():
+            sub["note"] = item["note"]
         out.append(sub)
     return out
 
@@ -353,7 +364,7 @@ def _question(guide: Mapping[str, Any], step: Mapping[str, Any], ctx: Dict[str, 
             total = found.get("total") or _split_total(guide, step, answers, ctx)
             if total is not None:
                 out["total"] = total
-        facts.extend(found.get("facts") or ())
+        facts.extend(_texts(found.get("facts")))  # 同上一段：只收文字
         if found.get("wait"):
             out["wait"] = True
     if step.get("facts"):

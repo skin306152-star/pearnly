@@ -66,3 +66,13 @@
 - 待第二轮：页面不崩、看到「对话中选定的账套未连接」、A 加回后写进 A。
 
 真机记录 | erp.cc.chat-push | 2026-12-04 | 674ff74a1（含 6179d8a3d） | 测试机1 CC + testerp | 不通过：不写 B 成立，但引导卡渲染事实对象整页崩；已修，待复测 | CO-00120 在 A 下建对话 → 去掉 A → 同一对话交 W5O2-1204-02
+
+## 同类排查：服务端字段直接进页面文字渲染（主会话 12-04 要求）
+
+- 改：`guide.run._subs` 子题的 `facts` / `note` 原样转交 → 只收文字（`_texts`，对象 / 数字不交）；选项步的 `facts`（`run` 里唯一没转文字的那一处）
+  同样只收文字。测试 `tests/test_cc_guide_run.py` `FactsAreTextTests`。产品给的子题事实（物料 `_shown_value`、收款 `texts.explain`、Cowork 各引导）都是文字，
+  各产品引导测试照过（products / collection / company / folder_task / recon / vat / wht / pos / readback / stock_entry）。
+- 核过不用改（服务端给的就是文字）：卡片标题 / 选项名（`_subs` 与选项已 `str`）、已定项 `value_label`（`write_precheck.guide`）、复核卡
+  `held_reasons` / `waiting` 的 `text`（`_reasons`）、识别行 `reason_text`（`_with_reason`）、代录卡头 `computer`、拒收原因 `refused.text`。
+- 不在本次范围：`ask_user` / 允许卡等由模型工具输入构成的卡（文字来自模型，形状由工具声明约束）。
+- 文案：`check-copy --report` 新增 0、改动 0、拦截 0（拼的句子全是共用原因表现有词条）。
