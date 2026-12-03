@@ -37,8 +37,19 @@
 - 没有公司的旧收银台不写空串键、补丁不动它。
 - 不改（原有）：全新 DMS 站点第一次登记时还没有连接行可锁，两位管理员同一刻首次登记仍可能留两行；首次登记只在开通时一次，记在这里。
 
+## 实验栈实测（12-03 16:xx，本机 pearnly-lock-erp，线上镜像 eeaa9170 + 本分支 30ee9aaf0 实时源码）
+
+脚本 `scripts/regression/concurrency_leftovers_lab.py`，结果 `~/pearnly-devtools/handoff-1202/concurrency-lab-run1.txt`，`RESULT PASS`：
+
+- #11 默认收银台：新公司 10 线程同时 `ensure_default`，5 轮都只建 1 台、10 个线程拿到同一台（单号跳号 = 撞唯一键回滚的那几次插入）。
+- #11 默认公司：取消现有默认后 10 线程同时取 → 只有 1 家默认；两线程同时插入默认公司 → 库里只有 1 家默认；跑完还原。
+- #9：让 RQ `Job.delete` 先删旧任务状态哈希，原生 `frappe.enqueue(deduplicate=True)` 抛 `InvalidJobOperation`（复现）；`enqueue_once` 补排上（queued）。
+- #10：本账套 1 笔占用 600 + 别家账套 12000 行同号明细（建得更晚）：旧读法算 0（复现），新读法 600，别家 12000。
+- 迁移后：两张表 `default_key` 唯一索引在（Non_unique = 0），补丁 `v1_36_default_keys` 已记、存量默认公司填上 `default`。
+- 收尾：`maclab.sh reset erp --yes`，容器 / 卷 / 网络回读 0；`~/.config/pearnly-lock`、`~/.pearnly-lock` 已删。
+- 没测到：DMS 换读档账号（没有 DMS 实验栈，只有离线断言 `tests/test_default_keys.py`）。
+
 ## 还没做
 
-- 实验栈并发实测（pearnly-lock 栈，10 线程首次开收银 / 首次取默认公司 / 两人同时换读档账号；真 RQ 造旧任务过期补排；收款同号 12000 行）。
 - 生产只读（17:00 后与窗口 7 合一次）：各租户是否已有重复默认 / 读档账号（脚本在共享笔记 `窗口11-默认行重复只读统计.py`）。
-- 全闸门、完整候选离线、code-review medium。
+- 全闸门（排队中）、完整候选离线。
