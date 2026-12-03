@@ -17,7 +17,6 @@ S 盘副本 1,040 本、962 万条只读统计，11-02）：
 
 from __future__ import annotations
 
-from array import array
 from pathlib import Path
 from typing import Iterable, List, Optional, Sequence, Tuple
 
@@ -34,6 +33,32 @@ ERR_TOO_LONG = "FIELD_TOO_LONG"
 
 class RemarkError(Exception):
     """说明对不上（读回条数 / 内容不符）→ 调用方整单回滚。"""
+
+
+
+
+def _active(rec):
+    """照写的记录器：调用方给了就用它，没给就取这次写入正在记录的（``with shared_write.recording(rec):``，``W.current()``）；都没有回 None（写函数的外壳 ``records`` 再自己开一个）。"""
+    if rec is not None:
+        return rec
+    from . import shared_write as W
+
+    return W.current()
+
+
+
+def _records(func):
+    """写函数外壳(同 ``product_master.records``):没给记录器、也不在记录中时自己开一个,返回前提交。"""
+    import functools
+
+    @functools.wraps(func)
+    def run(account_dir, *args, rec=None, **kwargs):
+        from . import product_master
+
+        with product_master.recorder_for(account_dir, rec) as active:
+            return func(account_dir, *args, rec=active, **kwargs)
+
+    return run
 
 
 def seqnum_text(seq) -> str:
@@ -75,30 +100,18 @@ def planned(pairs: Iterable[Tuple[object, object]]) -> List[Tuple[str, str]]:
     return out
 
 
+@_records
 def append(account_dir, docnum: str, rows: Sequence[Tuple[str, str]], rec=None) -> int:
-    """追加这张单的行说明；回追加前的记录数（读回只看这之后的行：同号单早有说明时不混）。dbf 库写字符栏会去掉两头空格，
-    SEQNUM 追加后按字节补成原生写法。
-
-    ``rec``（照写，A 层记录器）：只记进去，SEQNUM 按原样字节写（``verbatim``，不去空格、不按行号右对齐——行说明的行号是
-    「右对齐 3 位再补空格到 8 位」，不是整栏右对齐）；回记录时的记录数（APPLY 时别人追加的行号在它之后，读回按单号过滤，不混）。"""
-    from dbf.constants import LENGTH, START
-
+    """追加这张单的行说明（照写：记进记录器，见 ``product_master.recorder_for``）；回记录时的记录数（读回只看这之后的行：同号单早有
+    说明时不混；提交时别人追加的行号也在它之后，读回按单号过滤）。SEQNUM 按原样字节写（``verbatim``，不去空格、不按行号右对齐——行说明
+    的行号是「右对齐 3 位再补空格到 8 位」，不是整栏右对齐）。"""
     table = dbf.Table(str(Path(account_dir) / f"{TABLE}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
-    table.open(dbf.READ_ONLY if rec is not None else dbf.READ_WRITE)
+    table.open(dbf.READ_ONLY)
     try:
         since = len(table)
-        if rec is not None:
-            for seqnum, text in rows:
-                rec.append(TABLE, {"DOCNUM": docnum, "SEQNUM": seqnum.ljust(8)[:8], "REMARK": text},
-                           native=False, verbatim=("SEQNUM",))
-            return since
         for seqnum, text in rows:
-            table.append({"DOCNUM": docnum, "SEQNUM": seqnum.strip(), "REMARK": text})
-            record = table[-1]
-            fielddef = record._meta["SEQNUM"]
-            start, length = fielddef[START], fielddef[LENGTH]
-            record._data[start:start + length] = array("B", seqnum.ljust(length)[:length].encode("ascii"))
-            record._update_disk()
+            rec.append(TABLE, {"DOCNUM": docnum, "SEQNUM": seqnum.ljust(8)[:8], "REMARK": text},
+                       native=False, verbatim=("SEQNUM",))
         return since
     finally:
         table.close()
@@ -140,8 +153,9 @@ Written = Tuple[List[Tuple[str, str]], int]  # (写了哪些行, 追加前的记
 def write(account_dir, docnum: str, pairs: Iterable[Tuple[object, object]], rec=None) -> Written:
     """写入器写完明细后调：``pairs`` = ``[(这一项实际写的 STCRD 行号, 载荷明细行)]``。没有说明什么都不碰。
     ``rec``：只记进记录器（见 :func:`append`），读回照旧在 APPLY 后调 :func:`check`。"""
+    rec = _active(rec)
     rows = planned(pairs)
-    return (rows, append(account_dir, docnum, rows, rec)) if rows else (rows, 0)
+    return (rows, append(account_dir, docnum, rows, rec=rec)) if rows else (rows, 0)
 
 
 def check(account_dir, docnum: str, written: Optional[Written]) -> None:
@@ -157,22 +171,21 @@ def has_line_remarks(account_dir, docnum: str) -> bool:
     return any(not deleted and not seqnum.strip().startswith("@") for seqnum, _text, deleted in _read(account_dir, docnum))
 
 
+@_records
 def void(account_dir, docnum: str, rec=None) -> int:
     """作废：给这张单的行说明打删除标记（字段不改，整单说明「@n」不动），回打了几条。调拨 RL 原生保留说明，调用方不调。
     ``rec``（照写）：记成「打删除标记」操作，不落盘。"""
+    rec = _active(rec)
     path = Path(account_dir) / f"{TABLE}.DBF"
     if not path.is_file():
         return 0
     table = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
-    table.open(dbf.READ_ONLY if rec is not None else dbf.READ_WRITE)
+    table.open(dbf.READ_ONLY)
     count = 0
     try:
         for record in S.live_rows(table):
             if (record.DOCNUM or "").strip() == docnum and not (record.SEQNUM or "").strip().startswith("@"):
-                if rec is not None:
-                    rec.delete(TABLE, dbf.recno(record) + 1)
-                else:
-                    dbf.delete(record)
+                rec.delete(TABLE, dbf.recno(record) + 1)
                 count += 1
         return count
     finally:

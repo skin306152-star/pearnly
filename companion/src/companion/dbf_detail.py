@@ -133,6 +133,18 @@ def runs(items: list, is_stock) -> List[Tuple[bool, List[int], list]]:
     return out
 
 
+
+
+def _active(rec):
+    """照写的记录器：调用方给了就用它，没给就取这次写入正在记录的（``with shared_write.recording(rec):``，``W.current()``）；都没有回 None（写函数的外壳 ``records`` 再自己开一个）。"""
+    if rec is not None:
+        return rec
+    from . import shared_write as W
+
+    return W.current()
+
+
+
 def _open(account_dir, name: str, mode):
     t = dbf.Table(str(Path(account_dir) / f"{name}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     t.open(mode)
@@ -188,6 +200,7 @@ def _account_line(account_dir, account: str, unit: str, docdat, userid: str, nam
     return code, "direct_account", reason, created
 
 
+@product_master.records
 def write_stcrd_detail(
     account_dir,
     docnum: str,
@@ -213,6 +226,7 @@ def write_stcrd_detail(
     在 APPLY 后由调用方调 :func:`verify_detail`。
 
     `ref_no` 只有采购侧传(真账镜像:采购行带 REFNUM 98%+,销项行 0/14834 带)。"""
+    rec = _active(rec)
     line_modes: List[dict] = []
     location = account_rules.main_location(account_dir)
     if product_master.backfill_due(account_dir):
@@ -221,14 +235,11 @@ def write_stcrd_detail(
         made = product_master.backfill_account_items(Path(account_dir), created_date=docdat, userid=userid, rec=rec)
         if made:
             log.info("补建直接科目行要的商品 %s: %s", account_dir, ",".join(made))
-    t = _open(account_dir, "STCRD", dbf.READ_ONLY if rec is not None else dbf.READ_WRITE)
+    t = _open(account_dir, "STCRD", dbf.READ_ONLY)
     fields = {name.upper() for name in t.field_names}
 
     def put(row):
-        if rec is not None:
-            rec.append("STCRD", row, native=True)
-        else:
-            S.append_stcrd(t, row)
+        rec.append("STCRD", row, native=True)   # 行号类字段照原生右对齐(同以前的 append_stcrd)
 
     try:
         for seq, it in zip(line_numbers(items, seqs), items):
