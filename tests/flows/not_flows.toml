@@ -335,3 +335,19 @@ reason = "Cowork 页面共用的选文件 / multipart POST 辅助（盘点、对
 [[file]]
 file = "apps/pearnly_dms/pearnly_dms/connections/api.py"
 reason = "DMS 连接页（登记 / 更换读档账号、改写账号）：每次都要先拿账号真登录客户的 DMS 系统试号、数客户（外部系统），回归实验室没有 DMS 外部系统；离线由 tests/test_dms_account_check_background.py 候选检查与 tests/test_default_keys.py（换读档账号锁序，12-03 #11）守住"
+
+[[file]]
+file = "apps/pearnly_core/pearnly_core/cc_desktop/logs_api.py"
+reason = "取电脑日志（NLT #9，ERP 那条通道）：要一台在线的 Windows CC 桌面版领请求、交回本机日志，回归实验室和 CI 都没有；发起 / 定向领取 / 只给管理员 / 只本人下载 / 记审计 / 7 天删由 tests/test_cc_desktop_channel.py::RemoteLogs 离线守住，真机走拼车（产品地图 erp.cc.action.computer-logs）"
+
+[[file]]
+file = "apps/pearnly_core/pearnly_core/cc_desktop/logs.py"
+reason = "同上 logs_api.py 背后的模块（取电脑日志的权限、审计、下载、每天清理）：要真的 CC 桌面版交回日志，流程跑不了；tests/test_cc_desktop_channel.py::RemoteLogs 离线守住"
+
+[[file]]
+file = "apps/pearnly_cowork/pearnly_cowork/folder_intake/logs_api.py"
+reason = "取电脑日志（NLT #9，Cowork 那条通道）：要一台在线的 Windows CC 桌面版，回归实验室和 CI 都没有；定向领取、只给管理员、领时再核管理员由 tests/test_cowork_companion_requests.py 离线守住，真机走拼车（产品地图 cowork.cc.action.computer-logs）"
+
+[[file]]
+file = "frontend/assistant/src/components/computer-logs.tsx"
+reason = "CC 设置 → 连接里电脑那一行的「取日志」：点了要等真的 CC 桌面版交回日志才出「下载日志」，流程跑不了；类型检查与构建在闸门里，真机走拼车（产品地图 erp / cowork.cc.action.computer-logs）"

@@ -45,9 +45,9 @@ def connect() -> dict:
     # 浏览器里「连接」那一栏的电脑列表（只读，欠账 B50）：能看公司的人都有，按声明出、不按产品名写死
     found = {"computers": API + "computers"}
     # 电脑那一行「···」→「取日志」（NLT #9）：只给管理员（接口在服务端同样核，`pearnly_core.cc_desktop.logs`）
-    from pearnly_core.cc_desktop import logs
+    from pearnly_core.cc_desktop import log_access
 
-    if logs.is_admin():
+    if log_access.is_admin():
         found["logs"] = "pearnly_core.cc_desktop.logs_api."
     if mrerp.enabled() and connection.is_admin():
         found["mrerp"] = "pearnly_erp_portal.mrerp.api."

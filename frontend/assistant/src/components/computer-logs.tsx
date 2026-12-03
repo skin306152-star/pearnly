@@ -2,6 +2,7 @@
 // 交回后行内出「下载日志」。只有产品声明了 connect.logs（服务端只对管理员声明，接口也只给管理员）才出；ERP 与 Cowork
 // 同一个组件，接口前缀按声明（ERP：pearnly_core.cc_desktop.logs_api.，Cowork：pearnly_cowork.folder_intake.logs_api.）。
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { DropdownMenu, SubMenu } from "@/components/ui/menu";
 import { postMethod, shownError, siteFetch } from "@/lib/frappe";
 import { useProjects } from "@/lib/managed-agents/projects";
@@ -89,9 +90,9 @@ export function LogsLine({ state, href }: { state?: LogState; href: (request: st
   if (!state) return null;
   if (state.phase === "done" && state.request) {
     return (
-      <a href={href(state.request)} className="cc-btn mt-(--cc-space-4) self-start">
-        {st.logsDownload}
-      </a>
+      <Button asChild variant="secondary" className="mt-(--cc-space-4) self-start">
+        <a href={href(state.request)}>{st.logsDownload}</a>
+      </Button>
     );
   }
   return (

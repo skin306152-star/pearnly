@@ -760,13 +760,13 @@ class PoolRequestTests(unittest.TestCase):
         self.assertEqual(contracts.target("companion_logs", "PC1", "K"), ("PC1", ""))
 
     def _logs_module(self, admins):
-        logs = types.ModuleType("pearnly_core.cc_desktop.logs")
+        logs = types.ModuleType("pearnly_core.cc_desktop.log_access")
         logs.require_admin = lambda: self.frappe.session.user if self.frappe.session.user in admins else (_ for _ in ()).throw(
             PermissionError("Not Permitted"))
         logs.is_admin = lambda user=None: (user or self.frappe.session.user) in admins
         package = types.ModuleType("pearnly_core.cc_desktop")
-        package.logs = logs
-        modules = {"pearnly_core.cc_desktop.logs": logs, "pearnly_core.cc_desktop": package}
+        package.log_access = logs
+        modules = {"pearnly_core.cc_desktop.log_access": logs, "pearnly_core.cc_desktop": package}
         if "pearnly_core" not in sys.modules:
             modules["pearnly_core"] = types.ModuleType("pearnly_core")
         return mock.patch.dict(sys.modules, modules)

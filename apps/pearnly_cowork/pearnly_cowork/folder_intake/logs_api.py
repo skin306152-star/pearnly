@@ -14,7 +14,7 @@ from frappe.utils import now_datetime
 
 from pearnly_core.cc_desktop import logs
 from pearnly_core.cc_desktop.wire import request_contracts as contracts
-from pearnly_cowork.companion import devices, request_service
+from pearnly_cowork.companion import request_service
 
 KIND = logs.KIND
 
@@ -77,7 +77,7 @@ def taken(request):
     user, _view = _own(request)
     content, _meta = request_service.result(request)
     device = frappe.db.get_value(request_service.REQUEST, request, "target_device") or ""
-    label = devices.labels([device]).get(device) or device
+    label = next((row.get("device") for row in computers() if row.get("id") == device), "") or device  # 电脑名同「连接」列表
     logs.audit(user, label, device, request)
     frappe.db.commit()  # 审计在 GET 里也要留下（Frappe GET 不自动提交）
     return content, logs.filename(label, now_datetime())

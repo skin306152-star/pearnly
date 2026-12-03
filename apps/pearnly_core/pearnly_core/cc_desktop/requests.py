@@ -245,9 +245,9 @@ def _lease(doc, context, wanted, moment):
 
 
 def _admin(user) -> bool:
-    from pearnly_core.cc_desktop import logs  # logs 依赖本模块，这里按需导入
+    from pearnly_core.cc_desktop import log_access
 
-    return logs.is_admin(user)
+    return log_access.is_admin(user)
 
 
 def _lease_aimed(context, wanted, kinds, moment):

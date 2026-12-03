@@ -18,29 +18,15 @@ import frappe
 from frappe import _
 
 from pearnly_core.cc_desktop import contracts as desktop_contracts
-from pearnly_core.cc_desktop import devices, documents, requests
+from pearnly_core.cc_desktop import devices, documents, log_access, requests
 from pearnly_core.cc_desktop.wire import request_contracts as contracts
 
 KIND = "companion_logs"
-ADMIN_ROLES = ("System Manager", "ERP Admin", "Cowork Admin")
+ADMIN_ROLES, is_admin, require_admin = log_access.ADMIN_ROLES, log_access.is_admin, log_access.require_admin
 _UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
 # ── 两条通道共用 ─────────────────────────────────────────────────────────────
-
-
-def is_admin(user=None) -> bool:
-    user = user or frappe.session.user
-    if not user or user == "Guest":
-        return False
-    return bool(set(ADMIN_ROLES) & set(frappe.get_roles(user)))
-
-
-def require_admin() -> str:
-    user = frappe.session.user
-    if not is_admin(user):
-        frappe.throw(_("Not Permitted"), frappe.PermissionError)
-    return user
 
 
 def request_key(*parts) -> str:
@@ -55,8 +41,10 @@ def filename(label, moment) -> str:
 
 def audit(user, label, device, request) -> None:
     """原生审计：谁、什么时候（Activity Log 自带时间）、取了哪台电脑的日志。"""
+    from pearnly_core.account import names
+
     frappe.get_doc({"doctype": "Activity Log", "subject": f"CC logs downloaded: {label} ({device})",
-                    "status": "Success", "user": user, "full_name": user,
+                    "status": "Success", "user": user, "full_name": names.display_name(user),  # person-name: 审计行的人名栏，取自共用 display_name
                     "content": f"request={request}"}).insert(ignore_permissions=True)
 
 
