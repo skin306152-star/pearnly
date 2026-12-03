@@ -140,7 +140,7 @@ def test_a_service_line_takes_the_unit_of_the_item_created_with_it(acct):
     assert len(lines) == 1 and lines[0]["TQUCOD"].strip()
 
 
-# ── 发号走水位（12-04 主会话方案 F；逐情形与整表扫比号见 ``test_docno_watermark.py``） ─────────────────────────────────────
+# ── 发号走水位（12-04 主会话方案 F；逐情形与整表扫比号见 ``test_docno.py``） ─────────────────────────────────────
 
 
 def test_a_purchase_numbers_through_the_watermark_and_the_next_one_reads_only_its_own_row(acct):
