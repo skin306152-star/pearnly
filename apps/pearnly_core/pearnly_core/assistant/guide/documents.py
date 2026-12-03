@@ -649,7 +649,7 @@ def view(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, A
     rows = (_call(guide_decl["review"], ctx, now["review_docs"]) or {}).get("rows") or [] if now["review_docs"] else []
     _card, versions = _judge(ctx["company"], now["review_docs"]) if not now.get("fill") else ({}, {})
     found = now.get("found") or {}
-    waiting = _reasons(found, now["waiting"], card_contracts.WAITING, "waiting_for_computer")
+    waiting = _reasons(found, now.get("waiting") or [], card_contracts.WAITING, "waiting_for_computer")
     out["review"] = {"rows": rows, "held": now["held"], "seen": _fingerprint(rows, versions),
                      "ready": any(not row.get("blocking") for row in rows), **({"facts": facts} if facts else {}),
                      # 留下的按原因一行一个；等电脑读账套的单另列、带 wait（页面过一会儿再取，读到了这一批再判、该问的出题）
