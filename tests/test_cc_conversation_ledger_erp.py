@@ -565,6 +565,11 @@ class RecordedBookTests(_Books):
             self.assertTrue(pos_day._cross_year(COMPANY["name"], "2024-12-30", self.DAY, self.t8))
             self.assertEqual(pos_day._book_path(COMPANY["name"], "2024-12-30"), T7_PATH)
         self.assertEqual(seen, [None, self.t8, None])
+        seen.clear()
+        with mock.patch.object(target, "pick", pick):   # 原 HS 建单时记了本对话账套（同期几本里选的那本）：原单那本就是它
+            self.assertTrue(pos_day._cross_year(COMPANY["name"], "2024-12-30", self.DAY, "", self.t7))
+            self.assertEqual(pos_day._book_path(COMPANY["name"], "2024-12-30", self.t7), "CONVERSATION")
+        self.assertEqual(seen, [self.t7, None, self.t7])
 
 
     def test_a_recorded_book_that_is_not_connected_is_named_on_the_pending_list(self):
