@@ -262,6 +262,10 @@ def begin(line_user_id, names):
         if not payload:
             return None
         waiting = list(payload.get(WAITING) or [])
+        if not waiting and not _busy(payload):
+            # 新的一批：上一批答过的物料不再沿用（`line_items.BATCH_ITEMS` 只管同一批，code-review 12-03：留在会话里会把几天后的票
+            # 照旧答案定下、不再问）
+            payload.pop(line_items.BATCH_ITEMS, None)
         payload[WAITING] = waiting + [name for name in names if name not in waiting]
         seen = set(payload[WAITING])
         messages = _drive(payload)

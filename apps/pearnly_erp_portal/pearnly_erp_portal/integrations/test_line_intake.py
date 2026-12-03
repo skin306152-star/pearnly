@@ -955,6 +955,12 @@ class LineItems(Base):
         self.assertEqual((self.lines("LI-2")[0]["item_type"], self.lines("LI-2")[0]["decided"]), ("service", True))
         self.assertTrue(released[2]["text"].startswith("Acme · LI-3"))              # LI-3 的 Item 2 是另一件：照问
         self.assertIn("2. Item 2", released[2]["text"])
+        self.tap("a=erp_item&v=all_none&n=LI-3")                                     # 这一批答完
+        # 下一批（没有排着、也没在问的时候来的票）：上一批的答案不沿用，照问
+        self.add("LI-4", [self.row()], warehouse="WH-1")
+        question, = self.begin("LI-4")
+        self.assertTrue(question["text"].startswith("Acme · LI-4"))
+        self.assertFalse(self.lines("LI-4")[0].get("decided"))
 
     def test_unrelated_words_while_an_item_question_waits_ask_it_again(self):
         """11-19 真机：答物料题时打「x」回「请点击下方菜单开始」，题再也找不回来。现在重发这道题（按钮照样能点）。"""
