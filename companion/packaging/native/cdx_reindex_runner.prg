@@ -30,8 +30,9 @@
 *   清单(companion shared_write.plan_text,一行一个操作,值都是十六进制):
 *     A|表|字段=值;…            追加一行
 *     S|表|行号|字段=旧>新;…     比对后改:锁行、锁内重读,每个字段都等于旧值才写新值,否则整批停(conflict=)
+*     X|表|行号                  打删除标记(撤销 = 原来没删的取消删除标记)
 *     D|表|行号|字段=增量;…      按增量加:锁行、锁内重读、加上去
-*   撤销日志(每一步动手前先写一行):H|表|写前表头32字节 / A|表|行号|第几个操作 / S|表|行号|第几个操作 / D|表|行号|字段=旧>新;…
+*   撤销日志(每一步动手前先写一行):H|表|写前表头32字节 / A|表|行号|第几个操作 / S|表|行号|第几个操作 / D|表|行号|字段=旧>新;… / X|表|行号|第几个操作|原来已删 1/0
 *   APPLY 输出:appended=表:行号(每个追加一行)、applied=.T.;失败输出 conflict= 或 error=,并在同一进程里按日志倒序撤回,
 *   输出 undone=.T./.F.。UNDO(进程被杀之后由 companion 调)只按日志撤回,输出 undone=.T./.F.。
 *   撤回:追加的行把值写回(被打断的空白行也补上,使它进索引)再打删除标记;比对后改的写回旧值;按增量加的减回。
@@ -247,6 +248,8 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
             aRes := DoSwap(cTable, Val(aParts[3]), Pairs(aParts[4]), i, nUndo, aDone)
          CASE cKind == "D"
             aRes := DoAdd(cTable, Val(aParts[3]), Pairs(aParts[4]), nUndo, aDone)
+         CASE cKind == "X"
+            aRes := DoErase(cTable, Val(aParts[3]), i, nUndo, aDone)
          OTHERWISE
             aRes := { .F., "unknown op " + cKind }
          ENDCASE
@@ -397,6 +400,22 @@ STATIC FUNCTION DoAppend(cTable, aVals, nOp, nUndo, aDone)
    dbRUnlock(nRec)
    RETURN { .T., "" }
 
+STATIC FUNCTION DoErase(cTable, nRec, nOp, nUndo, aDone)
+   // 打删除标记(同 Express 作废留痕,12-04 照写全路径 A 层):锁行 → 记撤销(原来是否已删)→ 删 → 解锁
+   LOCAL lWas
+   IF ! WaitLock(nRec)
+      RETURN { .F., "error=row lock timeout " + cTable + ":" + LTrim(Str(nRec)) }
+   ENDIF
+   dbGoto(nRec)
+   lWas := Deleted()
+   Journal(nUndo, aDone, "X|" + cTable + "|" + LTrim(Str(nRec)) + "|" + LTrim(Str(nOp)) + "|" + iif(lWas, "1", "0"))
+   IF ! lWas
+      dbDelete()
+      dbCommit()
+   ENDIF
+   dbRUnlock(nRec)
+   RETURN { .T., "" }
+
 STATIC FUNCTION DoSwap(cTable, nRec, aVals, nOp, nUndo, aDone)
    LOCAL i, nF
    IF ! WaitLock(nRec)
@@ -491,6 +510,10 @@ STATIC FUNCTION Undo(cDir, aOps, aDone, hHeads)
                   lOk := .F.
                ENDIF
             NEXT
+         CASE aParts[ 1 ] == "X"
+            IF Len(aParts) >= 5 .AND. aParts[ 5 ] == "0" .AND. Deleted()
+               dbRecall()                         // 原来没删的才取消删除标记
+            ENDIF
          CASE aParts[ 1 ] == "D"
             aVals := Pairs(aParts[ 4 ])
             FOR j := 1 TO Len(aVals)
