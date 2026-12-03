@@ -141,3 +141,21 @@
 | `pearnly/cc-precheck-book-wiring`（未合入） | ERP `express/precheck.py`（`_preselect` 末尾单位题、`save`）、Cowork `assistant/precheck_source.py`（`document`、`remember`）、`write_precheck/contracts.py` | 本件改 `_preselect` 的 vat 一行、ERP `collect` 交给 `choices` 的 fields；`contracts.py` 不动 | 后合的变基，预计只有上下文冲突 |
 | `pearnly/ledger-book-on-document`（未合入） | ERP `express/precheck.py`（`_preselect` 账套支、`_book_of`）、`express/push.py` | 本件改 `push.form_document` 交给判定的那一行；不动 `purchase_document.json` | 那条先合（主会话定），本件合入前变基 |
 | 已合入 C（5409d7603） | — | 提示词读买方作辅助；本件的产品规则做最终判定 | — |
+
+## 15. 评测结果（12-03，甲骨文 gate，6QAA，本分支代码）
+
+样本：视频窗口做的虚构油票 16 张版式票（无标签买方块单张 / 一页 3 张、字淡、带标签买方栏、真简易税票、一页混放）+ 它的 2 份原件（各 3 张）
++ 用户 3 份原件，共 18 份 32 张；答案在甲骨文 `corpus/fuel-buyer/`（不进仓库）。打分 `scripts/claude-ocr/score_slip_buyer.py`，
+规程见 `docs/development/verification.md`「闸 ①b」。
+
+| 跑法 | 遍 | 印了买方却没读到 | 票种错 | 漏票 |
+|---|---|---|---|---|
+| 不带本公司税号（= 只有提示词 C） | 1 / 2 / 3 | 3 / 3 / 0 | 3 / 3 / 1 | 0 / 0 / 0 |
+| 带本公司税号（本分支规则，首版） | 1 / 2 / 3 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 2 |
+| 带本公司税号（补「收据兼税票没印买方 → 简易」后） | 1 / 2 / 3 | **0 / 0 / 0** | **0 / 0 / 0** | **0 / 0 / 0** |
+
+- 只靠提示词：用户那份 3 张拼页原件 3 遍里 2 遍整页漏读买方 → 产品规则是必须的。
+- 首版第 3 遍的 2 张漏票：3 张单号都读成同一个机打码（RD 号），Cowork 按单号去重并成一张 —— 单号读法问题，不是买方；
+  这次复验 3 遍没再出现，列为已知问题（要改读法，归下一轮识别评测）。
+- 「真简易税票判成完整税票」1 次：模型归成收据兼税票、没给含税标记。按用户口径（本公司税号已知而票上没有 → 简易）补进 `claude_kinds`。
+- 费用：0.27 美元（台账 round12/ocr-spend.md）。

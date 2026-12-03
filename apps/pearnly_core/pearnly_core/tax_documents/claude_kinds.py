@@ -41,10 +41,15 @@ def _numbers(value):
         yield from _NUMBER.findall(_JOINED.sub("", value))
 
 
+def _own(own_tax) -> str:
+    own = _digits(own_tax)
+    return own if len(own) == 13 and own != "0" * 13 else ""
+
+
 def own_buyer(doc, own_tax) -> str:
     """这张票印着本公司做买方 → 本公司税号；否则空串（没有本公司税号、卖方是本公司、印着另一家买方、哪里都没出现）。"""
-    own = _digits(own_tax)
-    if len(own) != 13 or own == "0" * 13 or not isinstance(doc, Mapping) or _digits(doc.get("seller_tax")) == own:
+    own = _own(own_tax)
+    if not own or not isinstance(doc, Mapping) or _digits(doc.get("seller_tax")) == own:
         return ""
     buyer = _digits(doc.get("buyer_tax"))
     if len(buyer) == 13:
@@ -69,6 +74,8 @@ def document_type(kind, doc, own_tax=None):
         return tax_codes.TAX_INVOICE if doc.get("seller_tax") and doc.get("buyer_tax") else tax_codes.SIMPLIFIED_TAX_INVOICE
     if kind in ("tax_invoice", "receipt_tax_invoice", "bill_invoice", "utility") and not doc.get("seller_tax"):
         return tax_codes.RECEIPT
-    if kind == "receipt_tax_invoice" and doc.get("price_mode") == "inclusive" and not doc.get("buyer_tax"):
+    if kind == "receipt_tax_invoice" and not doc.get("buyer_tax") and (doc.get("price_mode") == "inclusive" or _own(own_tax)):
+        # 收据兼税票没印买方：含税价的是简易税票；本公司税号已知而票上哪里都没有它（也没有别家买方）同样是简易税票
+        # （用户 12-03「没出现才按简易税票」；12-03 评测：ABB 被归成收据兼税票、没给含税标记，按完整税票记了）
         return tax_codes.SIMPLIFIED_TAX_INVOICE
     return TYPES.get(kind, tax_codes.OTHER)

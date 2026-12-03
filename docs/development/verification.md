@@ -16,7 +16,7 @@
 | Compose、镜像、底座依赖 | 配置解析、锁定版本/架构核对；受影响启动与持久化 | 底座升级加入安装、迁移、恢复及 DMS 关键回归 |
 | 检查脚本、CI | 语法、正常路径和关键拒绝路径，核实作用范围 | 不为每行配置写一份镜像测试，不触发业务全量作为默认 |
 | 界面文案（术语表、CC 网页 `i18n.ts` / TSX、CC 桌面版 `i18n.py`、Keycloak 主题、页面与邮件模板） | `python3 scripts/check-copy.py`（相对 merge-base 的新增 / 改动文案与新代码里的写死、拼接；改已有文案先给用户看并登记），交付时附 `--report` 清单给用户和测试窗口；见 [界面文案](interface-copy.md) | 改了闸门本身或词表时跑 `python3 tests/test_check_copy.py`；整改存量用 `--audit` 出报告 |
-| 发票识别读法（模型版本、提示词、读法、识别后确定性规则） | 两批金标同口径评测四项指标不退、测试租户并发压测（3 租户 × 10 人）速度不退；见 [识别改动上线闸门](#识别改动上线闸门) | 一次只改一个变量；成本变化先报告再上线 |
+| 发票识别读法（模型版本、提示词、读法、识别后确定性规则） | 两批金标同口径评测四项指标不退、小票买方与票种两项为 0（每份 3 遍）、测试租户并发压测（3 租户 × 10 人）速度不退；见 [识别改动上线闸门](#识别改动上线闸门) | 一次只改一个变量；成本变化先报告再上线 |
 | 改到登记的共用件（`scripts/impact/shared-parts.toml`：扫码 / 相机、上传、LINE 共用流程与三个点、公司切换 / 选择框、页面注册与侧栏、权限钩子、CC 设置页与心跳、`cc_desktop` 通道、写账规则、按码找商品、下载等） | `python3 scripts/check-impact.py` 出影响清单，清单里**每个入口**按「通过 / 不通过 / 没测到（原因）」记进任务记录；见 [共用件连带回归闸门](#共用件连带回归闸门) | 上线后对线上测试租户跑只读冒烟子集 |
 | 新增 / 删除 / 改动用户能碰到的入口（页面、页头按钮、LINE 菜单 / 按钮 / 卡片 / 消息、CC 工具、代录钩子、CC 视图与外壳动作），或代码新读一个 `pearnly_*` 站点配置键 | `python3 scripts/check-product-map.py`：同一提交里登记进 `scripts/impact/product-map/`、每端写测试；影响清单里的流程照跑、上线必验行部署后逐租户核；见 [产品地图](#产品地图) | 只能真机的行进本批真机单 |
 | 验收场景与登记（`tests/acceptance/`、`scripts/acceptance/`、地图行的验收属性） | `python3 scripts/check-acceptance.py`；改到场景的 `covers` 文件后，这条场景的证据自动过期，要重跑并登记；见 [验收测试标准](acceptance-testing.md) | 真环境运行的时间与费用先报主会话；动测试机、手机、测试账套先拿占用锁 |
@@ -129,6 +129,18 @@ App 下虽然有 `.pre-commit-config.yaml`，但它们不是根级统一检查�
     「印了的读错或漏读」不升、「真票被拒」为 0 照旧严格。2026-10-02 首次按此判（`docs/work/2026-10-02-release-batch-next.md`）。
 - 压测同样省费用：发票识别用回放（`scripts/ocr-replay.py` 开 `pearnly_ocr_replay`，交回以前的真结果、不调谷歌、识别费 0；
   只认 `testcowork` / `testerp` / `testdms` 系列站点，`check-architecture.py` 拦误开；原件池与回放库留在生产机），对账从 15 套减到 5 套。
+
+**闸 ①b：小票 / 油票买方与票种（门槛 0，每份读 3 遍）**（主会话 12-03 定，所有识别改动都要过）
+
+旧评测只评字段、不评票种，语料里也没有「买方块不带标签、一页拼多张」的热敏油票，12-03 用户录视频时漏读买方、完整税票被判成简易税票才暴露。
+
+- 样本只在甲骨文语料：`corpus/cases/fb-*`（视频窗口做的虚构油票：无标签买方块单张 / 一页 3 张、字淡、带标签买方栏、真简易税票、一页混放）
+  与用户的 3 份原件（`fuel*`）；答案与本公司税号在 `corpus/fuel-buyer/answers.json`、`own.json`（含真实客户税号，不进仓库）。
+- 跑：`GATE_DIRECT_KEY_FILE=<6QAA 密钥> bash scripts/claude-ocr/run-gate.sh invoices --set cases --ids <fb-* 与 fuel*> --name <轮次>N
+  --own-tax /corpus/fuel-buyer/own.json --cap 0.5`，N = 1、2、3 各一遍（漏读是概率性的，读一遍看不出）。约 0.1 美元一遍。
+- 打分：`python3 scripts/claude-ocr/score_slip_buyer.py corpus/fuel-buyer/answers.json runs-prod/cases-<轮次>{1,2,3}-cowork.jsonl`。
+  两项门槛都是 0，三遍每遍都要过：**印了买方却没读到**；**产品判的票种错**（完整税票 / 简易税票，看 Cowork 存下的票种，
+  即识别读法加「本公司税号判买方」规则之后的结果）。漏票另报，也要为 0。
 
 **闸 ②：测试租户并发压测（3 租户 × 10 人同时上传）**：速度不退（排队、单页耗时、整份完成时间），在测试租户上跑。
 现阶段目标是 3 个租户各 10 人同时用不排队（用户 2026-10-07：「100 人压测不要做了，太大了」）；扩容验收另按 [生产容量](production-capacity.md)。

@@ -432,6 +432,10 @@ class OwnBuyer(unittest.TestCase):
         other = {"seller_tax": self.STATION, "buyer_tax": "0105500000777", "notes": self.OWN}
         self.assertEqual(claude_kinds.with_own_buyer(other, self.OWN)["buyer_tax"], "0105500000777")
         self.assertEqual(self.kind("receipt", notes=self.OWN), codes.RECEIPT)
+        # 收据兼税票没印买方、本公司税号已知却哪里都没有 → 简易税票（12-03 评测 ABB 被当完整税票）；不知道本公司税号时照旧
+        self.assertEqual(self.kind("receipt_tax_invoice"), codes.SIMPLIFIED_TAX_INVOICE)
+        self.assertEqual(self.kind("receipt_tax_invoice", own=""), codes.TAX_INVOICE)
+        self.assertEqual(self.kind("receipt_tax_invoice", buyer_tax="0105500000777"), codes.TAX_INVOICE)
 
     def test_with_own_buyer_fills_the_buyer_tax_and_leaves_the_input_alone(self):
         from pearnly_core.tax_documents import claude_kinds
