@@ -18,6 +18,10 @@
 *   SSEEK   —— 同 SEEK,但共享只读打开(共享增量写之后回查用:Express 这时可能开着这张表)
 *   TAGS    —— 枚举标签(诊断用)
 *   DUMP    —— 共享只读打开,按每个标签的索引顺序列出「标签|行号|键值十六进制」(诊断 / 回归用:增量维护的索引与整表重建逐行比)
+*   ROWS    —— cdx_reindex_runner.exe ROWS <DIR> <查询文件> x x <LOG>:共享只读,按索引找行号(写前检查只读要的几行,12-03 NLT)。
+*              查询一行一个:K|编号|表|字段|键值十六进制(已按字段宽度补空格);挑一个键表达式就是这个字段、或以「字段+」开头、
+*              没有筛选条件的标签,SEEK 到第一条、往后取到键前缀不再相同;输出 hit|编号|行号(含软删行),找不到合适标签输出
+*              notag|编号;最后 rows_done=.T.。
 * 传 <LOG> 时把结果写到指定文件(companion 走本地临时文件,不在共享账套留垃圾);
 * 缺省写 <DIR>\cdx_reindex_runner.log。可选参数可省略(NIL 防御兜底)。
 *
@@ -62,6 +66,12 @@ PROCEDURE Main(cAction, cDir, cTable, cTag, cKey, cLog)
    IF Upper(cAction) == "APPLY" .OR. Upper(cAction) == "UNDO"
       s_nLog := n
       SharedWrite(Upper(cAction), cDir, cTable, cTag, Val(cKey))
+      FClose(n)
+      RETURN
+   ENDIF
+   IF Upper(cAction) == "ROWS"
+      s_nLog := n
+      Rows(cDir, cTable)
       FClose(n)
       RETURN
    ENDIF
@@ -130,6 +140,53 @@ PROCEDURE Main(cAction, cDir, cTable, cTag, cKey, cLog)
       FWrite(n, "error=" + oErr:Description + hb_eol())
    END SEQUENCE
    FClose(n)
+   RETURN
+
+* ── 按索引找行号 ────────────────────────────────────────────────────────────────────────────
+
+STATIC PROCEDURE Rows(cDir, cQueries)
+   LOCAL aParts, cLine, cTable, cField, cKey, nTag, i, cExpr, oErr
+   SET EXCLUSIVE OFF
+   SET DELETED OFF
+   Set(_SET_DBFLOCKSCHEME, 3)
+   FOR EACH cLine IN ReadLines(cQueries)
+      aParts := hb_ATokens(cLine, "|")
+      IF Len(aParts) < 5 .OR. aParts[ 1 ] != "K"
+         LOOP
+      ENDIF
+      cTable := aParts[ 3 ]
+      cField := Upper(aParts[ 4 ])
+      cKey := hb_HexToStr(aParts[ 5 ])
+      BEGIN SEQUENCE WITH {| e | Break( e ) }
+         IF Select(cTable) > 0
+            dbSelectArea(cTable)
+         ELSE
+            USE (cDir + "\" + cTable) ALIAS (cTable) NEW SHARED READONLY VIA "DBFCDX"
+         ENDIF
+         nTag := 0
+         FOR i := 1 TO OrdCount()
+            cExpr := Upper(StrTran(OrdKey(i), " ", ""))
+            IF Empty(OrdFor(i)) .AND. (cExpr == cField .OR. Left(cExpr, Len(cField) + 1) == cField + "+")
+               nTag := i
+               EXIT
+            ENDIF
+         NEXT
+         IF nTag == 0
+            Out("notag|" + aParts[ 2 ])
+         ELSE
+            OrdSetFocus(nTag)
+            dbSeek(cKey, .T.)
+            DO WHILE ! Eof() .AND. Left(OrdKeyVal(), Len(cKey)) == cKey
+               Out("hit|" + aParts[ 2 ] + "|" + LTrim(Str(RecNo())))
+               dbSkip()
+            ENDDO
+         ENDIF
+      RECOVER USING oErr
+         Out("notag|" + aParts[ 2 ] + "|" + oErr:Description)
+      END SEQUENCE
+   NEXT
+   CLOSE DATABASES
+   Out("rows_done=.T.")
    RETURN
 
 * ── 共享增量写 ──────────────────────────────────────────────────────────────────────────────

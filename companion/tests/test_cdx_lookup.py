@@ -1,0 +1,121 @@
+# -*- coding: utf-8 -*-
+"""按 CDX 索引找行号（cdx_lookup，12-03 NLT 写前检查提速）：runner 输出的解析；收款走「按索引」时与整表读结论、写出的字节完全相同。
+
+真 runner 的 ``ROWS`` 在测试机上用真账副本验（``scripts/express-receipt-shared-regression.py``）；这里用一个整表扫描实现的假查找
+（与 runner 同一语义：字段等于值的行，含软删行，升序）把收款写路切到「按索引」分支。"""
+
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+
+import dbf
+import pytest
+
+from companion import cdx_lookup, dbf_receipt as R, dbf_schema as S
+from test_dbf_receipt import _payload, _write, acct  # noqa: F401  (fixture)
+
+
+def test_parse_groups_hits_per_query_in_order():
+    text = "hit|1|9\nhit|0|5\nhit|0|3\nhit|0|5\nrows_done=.T.\n"
+    assert cdx_lookup.parse(text, 3) == [[3, 5], [9], []]
+
+
+def test_a_query_without_a_plain_index_means_read_the_whole_table():
+    assert cdx_lookup.parse("hit|0|3\nnotag|1\nrows_done=.T.\n", 2) is None
+
+
+def test_an_unfinished_run_is_an_error():
+    with pytest.raises(RuntimeError):
+        cdx_lookup.parse("hit|0|3\n", 1)
+
+
+def test_no_runner_reads_the_whole_table(tmp_path):
+    assert cdx_lookup.find_many(tmp_path, "ARTRN", "DOCNUM", ["X"]) is None
+
+
+def _scan(account_dir, table, field, values):
+    t = dbf.Table(str(Path(account_dir) / f"{table}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_ONLY)
+    try:
+        wanted = [str(v) for v in values]
+        return {v: [dbf.recno(r) + 1 for r in t if str(r[field] or "").strip() == v] for v in wanted}
+    finally:
+        t.close()
+
+
+def _state(folder: Path):
+    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(folder.iterdir()) if p.suffix.upper() == ".DBF"}
+
+
+@pytest.fixture
+def indexed(monkeypatch):
+    calls = []
+
+    def fake(account_dir, table, field, values):
+        calls.append((table, field))
+        return _scan(account_dir, table, field, values)
+
+    monkeypatch.setattr(cdx_lookup, "find_many", fake)
+    return calls
+
+
+PAYLOADS = [
+    {},
+    {"cash": "9972.00", "methods": ()},
+    {"invoices": (("IVPB2400376", "10002.24"),), "methods": (("TB", "10002.00"), ("DC", "0.24"))},
+    {"invoices": (("IVP42400240", "2001.00"), ("IVP42400241", "1000.00")), "cash": "3001.00", "methods": ()},
+]
+
+
+@pytest.mark.parametrize("over", PAYLOADS)
+def test_indexed_reads_write_the_same_bytes_as_whole_table_reads(acct, tmp_path, indexed, over, monkeypatch):
+    import shutil
+
+    twin = tmp_path / "twin" / acct.name
+    shutil.copytree(acct, twin)
+    res = _write(acct, _payload(**over))
+    assert res.ok, res.error
+    assert ("ARTRN", "DOCNUM") in indexed and ("ARTRN", "CUSCOD") in indexed
+    monkeypatch.setattr(cdx_lookup, "find_many", lambda *a, **k: None)
+    plain = R.write_receipt(_payload(**over), twin, allowed_sets=("NLTTEST",), selected_dir=str(twin))
+    assert plain.ok and plain.docnum == res.docnum
+    assert _state(acct) == _state(twin)
+
+
+def test_indexed_reads_refuse_the_same_way(acct, indexed):
+    paid = _write(acct, _payload(invoices=(("IVP42400239", "9972.00"), ("IVPAID", "300.00")), methods=(("BB", "10272.00"),)))
+    missing = _write(acct, _payload(invoices=(("IVX", "50.00"),), methods=(("BB", "50.00"),)))
+    other = _write(acct, _payload(customer="C2", invoices=(("IVP42400239", "10.00"),), cash="10.00", methods=()))
+    assert (paid.ok, paid.error_code) == (False, R.ERR_ALREADY_COLLECTED)
+    assert (missing.ok, missing.error_code) == (False, R.ERR_INVOICE_NOT_FOUND)
+    assert (other.ok, other.error_code) == (False, R.ERR_INVOICE_NOT_FOUND)
+
+
+def test_indexed_reads_find_a_receipt_already_written(acct, indexed):
+    first = _write(acct, _payload())
+    again = _write(acct, _payload())
+    assert first.ok and again.ok and again.docnum == first.docnum
+    t = _open(acct)
+    try:
+        assert len([r for r in S.live_rows(t) if str(r["DOCNUM"]).strip() == first.docnum]) == 1
+    finally:
+        t.close()
+
+
+def test_indexed_reads_skip_numbers_already_used_even_deleted(acct, indexed):
+    t = _open(acct, dbf.READ_WRITE)
+    try:
+        t.append({"DOCNUM": "RE2403080", "RECTYP": "9"})
+        dbf.delete(t[-1])
+        t.append({"DOCNUM": "RE2403081", "RECTYP": "9"})
+    finally:
+        t.close()
+    res = _write(acct, _payload())
+    assert res.ok and res.docnum == "RE2403082"
+
+
+def _open(acct, mode=dbf.READ_ONLY):
+    t = dbf.Table(str(acct / "ARTRN.DBF"), codepage=S.CODEPAGE)
+    t.open(mode)
+    return t
