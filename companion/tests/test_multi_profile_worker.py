@@ -27,14 +27,6 @@ def _task(profile_id: str, number: int):
     )
 
 
-class _Batch:
-    def __init__(self):
-        self.flushes = 0
-
-    def flush(self):
-        self.flushes += 1
-
-
 class _Client:
     def __init__(self, cfg, scripts):
         self.cfg = cfg
@@ -44,7 +36,7 @@ class _Client:
         self.health_calls = []
         self.closed = False
 
-    def poll(self, index_pending=None):
+    def poll(self):
         self.poll_count += 1
         item = self.script.pop(0) if self.script else None
         if isinstance(item, Exception):
@@ -80,7 +72,7 @@ def test_round_robin_is_fair_and_task_keeps_its_own_client():
     made, handled = {}, []
     concurrent = {"now": 0, "max": 0}
 
-    def handle(cfg, client, task, _batch):
+    def handle(cfg, client, task):
         concurrent["now"] += 1
         concurrent["max"] = max(concurrent["max"], concurrent["now"])
         assert cfg.profile_id == client.profile_id == task.payload["profile"]
@@ -92,7 +84,6 @@ def test_round_robin_is_fair_and_task_keeps_its_own_client():
         queue_factory=_factory(scripts, made),
         periodic_runner=_no_periodic,
         task_handler=handle,
-        index_batch_factory=_Batch,
     )
 
     first = worker.run_round()
@@ -120,8 +111,7 @@ def test_one_profile_failure_does_not_block_the_next_profile():
         [_cfg("A"), _cfg("B")],
         queue_factory=_factory(scripts, made),
         periodic_runner=_no_periodic,
-        task_handler=lambda cfg, client, task, batch: handled.append(task.id),
-        index_batch_factory=_Batch,
+        task_handler=lambda cfg, client, task: handled.append(task.id),
         on_status=lambda pid, status, detail: statuses.append((pid, status, detail)),
     )
 
@@ -147,7 +137,6 @@ def test_profile_is_only_marked_offline_after_consecutive_failures():
         queue_factory=_factory(scripts, made),
         periodic_runner=_no_periodic,
         task_handler=lambda *args: None,
-        index_batch_factory=_Batch,
         on_status=lambda pid, status, detail: statuses.append((pid, status, detail)),
     )
 
@@ -165,8 +154,7 @@ def test_each_active_profile_is_polled_at_most_once_per_round():
         [_cfg("A")],
         queue_factory=_factory(scripts, made),
         periodic_runner=_no_periodic,
-        task_handler=lambda cfg, client, task, batch: handled.append(task.id),
-        index_batch_factory=_Batch,
+        task_handler=lambda cfg, client, task: handled.append(task.id),
     )
 
     worker.run_round()
@@ -209,7 +197,6 @@ def test_refresh_command_from_poll_forces_next_heartbeat():
         queue_factory=factory,
         periodic_runner=periodic,
         task_handler=lambda *args: None,
-        index_batch_factory=_Batch,
     )
 
     worker.run_round()
@@ -228,8 +215,7 @@ def test_paused_profile_has_no_client_heartbeat_or_poll():
         [_cfg("A", paused=True), _cfg("B")],
         queue_factory=_factory(scripts, made),
         periodic_runner=_no_periodic,
-        task_handler=lambda cfg, client, task, batch: handled.append(task.id),
-        index_batch_factory=_Batch,
+        task_handler=lambda cfg, client, task: handled.append(task.id),
     )
 
     result = worker.run_round()
@@ -254,7 +240,6 @@ def test_heartbeat_cadence_and_failure_state_are_isolated_per_profile():
         queue_factory=_factory({}, made),
         periodic_runner=periodic,
         task_handler=lambda *args: None,
-        index_batch_factory=_Batch,
     )
 
     worker.run_round()
@@ -284,7 +269,6 @@ def test_process_update_check_is_owned_by_one_active_profile():
         queue_factory=_factory({}, made),
         periodic_runner=periodic,
         task_handler=lambda *args: None,
-        index_batch_factory=_Batch,
         on_update_available=lambda pid, update: updates.append((pid, update)),
     )
 
@@ -294,28 +278,22 @@ def test_process_update_check_is_owned_by_one_active_profile():
     assert updates == [("B", {"version": "1.1.65"})]
 
 
-def test_idle_after_task_flushes_only_that_profiles_batch():
+def test_idle_after_task_finishes_only_that_profiles_batch():
     scripts = {"A": [_task("A", 1), None], "B": [None, None]}
-    made, batches = {}, []
-
-    def batch_factory():
-        batch = _Batch()
-        batches.append(batch)
-        return batch
+    made, done = {}, []
 
     worker = MultiProfileWorker(
         [_cfg("A"), _cfg("B")],
         queue_factory=_factory(scripts, made),
         periodic_runner=_no_periodic,
         task_handler=lambda *args: None,
-        index_batch_factory=batch_factory,
+        on_batch_done=done.append,
     )
 
     worker.run_round()
     worker.run_round()
 
-    assert batches[0].flushes == 1
-    assert batches[1].flushes == 0
+    assert done == ["A"]
 
 
 def test_close_signals_and_closes_every_started_profile_even_if_one_fails():
@@ -325,7 +303,6 @@ def test_close_signals_and_closes_every_started_profile_even_if_one_fails():
         queue_factory=_factory({}, made),
         periodic_runner=_no_periodic,
         task_handler=lambda *args: None,
-        index_batch_factory=_Batch,
     )
     worker.run_round()
 
@@ -472,7 +449,7 @@ def test_tasks_run_inside_the_write_window_the_on_demand_thread_watches():
     worker = MultiProfileWorker(
         [_cfg("A")], queue_factory=_factory({"A": [_task("A", "T1"), None]}, made),
         periodic_runner=_no_periodic, clock=clock, rejections=_Rejections(),
-        task_handler=lambda cfg, qc, task, batch: seen.append(request_wake._WRITING.is_set()),
+        task_handler=lambda cfg, qc, task: seen.append(request_wake._WRITING.is_set()),
     )
     worker.run_round()
     assert seen == [True] and not request_wake._WRITING.is_set()

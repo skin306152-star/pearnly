@@ -216,7 +216,7 @@ def write_once():
             method='dbf', account_dir=TARGET, account_set=TARGET, express_root=ROOT,
             authorized_roots=[ROOT], account_company=company, autostart=False, ui_lang='zh')
         WRITE_STATE.update(writer_invoked=True, erp_writes='unknown', wire_task=task.id)
-        route_task(cfg, qc, task, index_batch=None)
+        route_task(cfg, qc, task)
         WRITE_STATE['route_returned'] = True
         return {'wire_task': task.id, 'route_returned': True}
     finally:

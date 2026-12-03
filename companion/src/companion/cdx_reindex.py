@@ -188,46 +188,6 @@ def seek(account_dir: Path, table: str, tag: str, key: str, *, shared: bool = Fa
     )
 
 
-class IndexBatch:
-    """批量主档索引累积器:逐票把主档表(STMAS/STCRD/ISACC/ARMAS/APMAS)登记进来,
-    队列转空时一次性重建——一批 N 张只重建一次主档索引,而非逐票 N 次(SMB 上每次重建
-    都昂贵,逐票重建是「3 张间隔卡顿」的根因)。
-
-    交易表(ARTRN/APTRN 等)仍逐票重建——逐票 `verify_indexed` 回查靠它;主档只影响
-    Express 商品/客户查找的可见性,延到批末重建对账务正确性无影响(GL 由 companion 显式
-    写 GLJNLIT,不依赖主档)。
-    """
-
-    def __init__(self) -> None:
-        self._pending: dict = {}  # account_dir(str) -> set(主档表名)
-
-    def add(self, account_dir, tables: Iterable[str]) -> None:
-        self._pending.setdefault(str(account_dir), set()).update(t for t in tables if t)
-
-    def pending_dirs(self) -> list:
-        """还没重建主档索引的账套目录（领取请求的 ``index_pending`` 按它们的文件号报，见 multi_profile_worker）。"""
-        return sorted(self._pending)
-
-    def flush(self) -> None:
-        """重建累积的主档索引(每账套一次)。失败只记日志不抛——单据已记账且交易表回查
-        通过,商品可见性延后由下批推送/夜间 PACK 兜底,绝不因可见性回滚已成功的记账。"""
-        if not self._pending:
-            return
-        pending, self._pending = self._pending, {}
-        for d, tables in pending.items():
-            try:
-                reindex(Path(d), tuple(sorted(tables)))
-            except Exception:
-                # 留着下一批再重建（10-25：原来失败就丢，主档索引与数据一直对不上，Express 查商品会出错）；
-                # 还没重建的账套随领取请求的 ``index_pending`` 报给服务端（pending_dirs）
-                self.add(d, tables)
-                log.warning(
-                    "[batch-index] 主档批量重建失败,留到下一批再重建: %s",
-                    d,
-                    exc_info=True,
-                )
-
-
 def verify_indexed(account_dir: Path, header: tuple, docnum: str, *, shared: bool = False) -> None:
     """回查单头按 DOCNUM 索引必须命中(确认 Express 能查到)。失败抛 CdxReindexError。
 

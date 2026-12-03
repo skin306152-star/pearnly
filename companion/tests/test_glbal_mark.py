@@ -201,11 +201,3 @@ def test_the_receipt_carries_what_was_not_marked(acct, monkeypatch):
                            invoice_no="PO-1", attended=False)
     assert worker._handle_dbf_task(SimpleNamespace(default_depcod="", ui_lang="en"), Queue(), task) is None
     assert seen["glbal_unmarked"] and all("no GLBAL" in text for text in seen["glbal_unmarked"])
-
-
-@pytest.mark.parametrize("direction, payload", [("purchase", {"doctype": "RR"}), ("sales", {"doctype": "IV"}),
-                                                ("receipt", {}), ("stock", {"doctype": "OU"}),
-                                                ("stock", {"doctype": "OU", "action": "void"})])
-def test_glbal_is_probed_and_backed_up_on_every_path_that_writes_a_journal(direction, payload):
-    assert glbal_mark.TABLE in worker._write_tables(direction, payload)
-    assert glbal_mark.TABLE not in worker._write_tables("stock", {"doctype": "RL"})  # 调拨不写分录

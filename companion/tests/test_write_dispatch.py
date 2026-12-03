@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """多台电脑写账（ADR-021 第 3 批服务端、第 5 批 CC 桌面版 1.7.0）的桌面端一侧：
 
-- 领取请求每次带 ``index_pending``（主档索引还没重建的账套文件号，全部成员合起来），任务读可选的 ``attended``；
+- 领取请求每次带空的 ``index_pending``（照写起不再延后重建主档索引），任务读可选的 ``attended``；
 - 写前用本机目录文件号核服务端下发的 ``account_uid``：对不上、或这台上找不到这份账套 → 不写，按「等账套」回报
   ``[ERR_ACCOUNT_UID_MISMATCH]``（单子回到排队交给别的电脑），并让下一次心跳整套重扫；读不出文件号不算对不上；
 - 有人值守时先探**这张单的**账套有没有被占用，占用就先放掉租约再弹询问框；替别人写（``attended=false``）不问；
@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from companion import account_probe, cdx_reindex, device_facts, master_refresh, task_journal, worker
+from companion import account_probe, device_facts, master_refresh, task_journal, worker
 from companion.multi_profile_worker import MultiProfileWorker
 from companion.queue_client import QueueClient, QueueClientConfig
 
@@ -124,15 +124,13 @@ def _lease_client(jobs, sent):
     return client
 
 
-def test_every_lease_request_says_which_account_sets_still_need_their_index_rebuilt():
+def test_every_lease_request_reports_no_account_set_waiting_for_an_index_rebuild():
+    """照写起不再把主档索引延到批末重建：每次领取都报空的 ``index_pending``（新版报空 = 不黏住账套，旧版才报真值）。"""
     sent = []
     client = _lease_client([], sent)
     client.poll()
-    client.poll(index_pending=["b", "a", "a", " ", ""])
-    client.poll(index_pending=[f"u{n:04d}" for n in range(600)])
-    assert sent[0] == {"max": 1, "agent_id": "comp-1", "index_pending": []}   # 都重建了也报（空列表），不是旧版
-    assert sent[1]["index_pending"] == ["a", "b"]
-    assert len(sent[2]["index_pending"]) == 500
+    client.poll()
+    assert sent == [{"max": 1, "agent_id": "comp-1", "index_pending": []}] * 2
 
 
 @pytest.mark.parametrize("value,expected", [(True, True), (False, False), (None, None), ("false", None)])
@@ -145,34 +143,13 @@ def test_a_job_says_whether_the_person_who_entered_it_is_at_this_computer(value,
     assert task.attended is expected and task.payload == {"direction": "purchase"}
 
 
-def test_the_index_batch_lists_the_account_sets_still_waiting_for_a_rebuild(monkeypatch):
-    batch = cdx_reindex.IndexBatch()
-    batch.add("S:\\B", ["STMAS"])
-    batch.add("S:\\A", ["APMAS"])
-    assert batch.pending_dirs() == ["S:\\A", "S:\\B"]
-    monkeypatch.setattr(cdx_reindex, "reindex", lambda path, tables: None)
-    batch.flush()
-    assert batch.pending_dirs() == []
-
-
-class _Batch:
-    def __init__(self, dirs=()):
-        self.dirs = list(dirs)
-
-    def pending_dirs(self):
-        return list(self.dirs)
-
-    def flush(self):
-        self.dirs = []
-
-
 class _Client:
     def __init__(self, cfg, polls):
         self.cfg = cfg
         self.polls = polls
 
-    def poll(self, index_pending=None):
-        self.polls.append((self.cfg.bearer_token, index_pending))
+    def poll(self):
+        self.polls.append(self.cfg.bearer_token)
         return None
 
     def health(self, **kwargs):
@@ -189,17 +166,6 @@ def _member(name, **extra):
     return SimpleNamespace(**values)
 
 
-def test_the_computer_reports_the_union_of_every_members_pending_account_sets():
-    batches = iter([_Batch(["S:\\A", "S:\\B"]), _Batch(["S:\\B", "C:\\LOCAL"])])
-    polls = []
-    uids = {"S:\\A": "u-a", "S:\\B": "u-b", "C:\\LOCAL": ""}
-    scheduler = MultiProfileWorker([_member("A"), _member("B")], queue_factory=lambda cfg: _Client(cfg, polls),
-                                   periodic_runner=lambda *a: None, index_batch_factory=lambda: next(batches),
-                                   uid_of=uids.get)
-    scheduler.run_round()
-    assert polls == [("exp_A_s", ["u-a", "u-b"]), ("exp_B_s", ["u-a", "u-b"])]
-
-
 def test_each_member_says_hello_before_it_polls_and_a_stopped_member_does_not_poll():
     polls, said, statuses = [], [], []
 
@@ -210,12 +176,12 @@ def test_each_member_says_hello_before_it_polls_and_a_stopped_member_does_not_po
 
     members = [_member("A"), _member("B"), _member("C", device_state="superseded")]
     scheduler = MultiProfileWorker(members, queue_factory=lambda cfg: _Client(cfg, polls),
-                                   periodic_runner=lambda *a: None, index_batch_factory=_Batch,
+                                   periodic_runner=lambda *a: None,
                                    announce=announce, on_status=lambda pid, key, detail: statuses.append((pid, key)))
     scheduler.run_round()
     scheduler.run_round()
     assert said == ["A", "B", "A"]
-    assert [token for token, _pending in polls] == ["exp_A_s", "exp_A_s"]
+    assert polls == ["exp_A_s", "exp_A_s"]
     assert ("B", "offline") in statuses and ("C", "offline") in statuses and ("A", "offline") not in statuses
 
 
@@ -226,7 +192,7 @@ def test_a_failing_hello_never_stops_the_member():
         raise RuntimeError("boom")
 
     scheduler = MultiProfileWorker([_member("A")], queue_factory=lambda cfg: _Client(cfg, polls),
-                                   periodic_runner=lambda *a: None, index_batch_factory=_Batch, announce=announce)
+                                   periodic_runner=lambda *a: None, announce=announce)
     assert scheduler.run_round().polled_profiles == 1 and polls
 
 
@@ -302,11 +268,11 @@ def test_a_task_already_written_here_is_never_handed_back_because_express_is_ope
     pw = _poll_worker()
     queue = _AckQueue()
     task = SimpleNamespace(id="T-5", invoice_no="INV", payload={}, attended=True)
-    assert pw.handle_task(_cfg(profile_id="P1"), queue, task, None, "zh",
+    assert pw.handle_task(_cfg(profile_id="P1"), queue, task, "zh",
                           write=worker._handle_dbf_task) is None
     assert queue.acks == [("success", "T-5", None, None)]
     queue = _AckQueue()
-    assert pw.handle_task(_cfg(profile_id="P1"), queue, task, None, "zh", write=worker._handle_dbf_task) is None
+    assert pw.handle_task(_cfg(profile_id="P1"), queue, task, "zh", write=worker._handle_dbf_task) is None
     assert queue.acks == [("success", "T-5", None, None)]
 
 
@@ -317,8 +283,8 @@ def test_an_operator_task_goes_to_express_even_though_express_has_the_book_open(
     written = []
     task = SimpleNamespace(id="T-9", invoice_no="INV", payload={"entry_mode": "operator"}, attended=True)
     queue = _AckQueue()
-    assert pw.handle_task(_cfg(profile_id="P1"), queue, task, None, "zh",
-                          write=lambda cfg, q, t, index_batch=None: written.append(t.id)) is None
+    assert pw.handle_task(_cfg(profile_id="P1"), queue, task, "zh",
+                          write=lambda cfg, q, t: written.append(t.id)) is None
     assert written == ["T-9"] and queue.acks == []
 
 
@@ -400,10 +366,10 @@ def test_a_long_operator_task_keeps_the_watchdog_from_restarting_the_poll_thread
     pw._live.tick()
     stalls = []
 
-    def write(cfg, q, t, index_batch=None):
+    def write(cfg, q, t):
         _time.sleep(2.5)
         stalls.append(pw.stall_seconds())
 
     task = SimpleNamespace(id="T-11", invoice_no="INV", payload={"entry_mode": "operator"}, attended=True)
-    assert pw.handle_task(_cfg(profile_id="P1"), _AckQueue(), task, None, "zh", write=write) is None
+    assert pw.handle_task(_cfg(profile_id="P1"), _AckQueue(), task, "zh", write=write) is None
     assert stalls and stalls[0] < 1.6  # 录单期间照常盖时标（直写的单不变）

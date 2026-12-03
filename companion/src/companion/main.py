@@ -119,7 +119,7 @@ def step_poll_loop(configs) -> None:
         configs = [configs]
     configs = list(configs)
 
-    def handle(cfg, qc, task, index_batch):
+    def handle(cfg, qc, task):
         log.info(
             "received task %s · profile=%s · invoice_no=%s · attempt=%s",
             task.id,
@@ -127,7 +127,7 @@ def step_poll_loop(configs) -> None:
             task.invoice_no,
             task.attempt_count,
         )
-        return route_task(cfg, qc, task, index_batch=index_batch)
+        return route_task(cfg, qc, task)
 
     from . import device_link
     from .profile_store import ProfileStore

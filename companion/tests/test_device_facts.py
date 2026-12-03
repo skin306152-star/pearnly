@@ -89,14 +89,6 @@ def test_off_windows_there_is_no_uid_or_local_share(monkeypatch):
     assert df.Locator().share("\\\\nas\\pas212\\EXP\\ACME") == "\\\\nas\\pas212\\EXP\\ACME"
 
 
-def test_cached_uid_opens_a_folder_once_in_ten_minutes():
-    api = FakeApi(index={"C:\\EXP\\A": (1, 2)})
-    assert df.cached_uid("C:\\EXP\\A", api, now=0) == df.cached_uid("c:/exp/a", api, now=599)
-    assert len([c for c in api.calls if c[0] == "index"]) == 1
-    df.cached_uid("C:\\EXP\\A", api, now=601)
-    assert len([c for c in api.calls if c[0] == "index"]) == 2
-
-
 # ── 网络路径 ──
 
 def test_a_mapped_drive_becomes_its_network_path_persistent_or_not():

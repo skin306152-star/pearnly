@@ -210,17 +210,17 @@ def test_masters_are_prepared_before_the_operator_and_failures_ack_like_direct_w
     monkeypatch.setattr(worker.task_journal, "remember", lambda *_a: None)
     monkeypatch.setattr(worker, "activity", lambda *_a, **_k: None)
     outcomes = iter([
-        lambda p, before: (before(), masters.Prepared(True, {**p, "supplier": {"code": "S0001"}},
-                                                      created=[{"kind": "party", "code": "S0001"}]))[1],
-        lambda p, before: masters.Prepared(False, p, error_code="SUPPLIER_DUP_SUSPECTED", error="dup",
-                                           outcome="needs_review"),
+        lambda p: masters.Prepared(True, {**p, "supplier": {"code": "S0001"}},
+                                   created=[{"kind": "party", "code": "S0001"}]),
+        lambda p: masters.Prepared(False, p, error_code="SUPPLIER_DUP_SUSPECTED", error="dup", outcome="needs_review"),
     ])
-    monkeypatch.setattr(masters, "prepare", lambda p, _st, before_create: next(outcomes)(p, before_create))
+    # 照写起建主档不再先让宿主退出 Express（共享增量写，Express 开着也照建）
+    monkeypatch.setattr(masters, "prepare", lambda p, _st, **_k: next(outcomes)(p))
     qc = Queue()
     st = express_settings(str(tmp_path), exe=r"\\s\ExpressI.exe")
     task = SimpleNamespace(id="t1", payload={"doctype": "RR"}, invoice_no="")
     assert worker._handle_operator_task(SimpleNamespace(ui_lang="zh"), qc, task, st) is None
-    assert handled == [{"doctype": "RR", "supplier": {"code": "S0001"}}] and closed == [{"doctype": "RR"}]
+    assert handled == [{"doctype": "RR", "supplier": {"code": "S0001"}}] and closed == []
     assert qc.acks[0] == ("success", "t1", "RR0000008",
                           {"operator": {"batch": "b", "masters": [{"kind": "party", "code": "S0001"}]},
                            "party_code": "S0001"})  # 顶层同直写：实际用的对方码（1.12.23）
