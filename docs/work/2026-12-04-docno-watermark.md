@@ -6,13 +6,14 @@
 ## 落点
 - `companion/src/companion/docno.py`（W1 写、归 W1）：
   - `next_number(account_dir, table, head, *, field="DOCNUM", opened=None, pending=(), width=3)` / `max_used(...)`：「前缀+佛历日期-序号」取号（DOCNUM、GLJNL.VOUCHER）。
-  - `collect(account_dir, table, part, pick, *, field, opened=None, seed=None)`：通用「从水位之后的新增段收集」（`writer_id.cc_vouchers` 用）。
+  - `counter_number(account_dir, table, prefix, current, *, field="DOCNUM", opened=None, fits=…, batch=20, limit=10000)` → `(单号, 计数器下一个号) | None`：ISRUN 计数器出号判占用（收款 RE、库存单 / 调拨原生流水号）。文件只记「编号 ≥ 记录时计数器」的号（连软删行）；占用 = 文件 ∪ 水位后新增段 ∪ 索引未删行命中；计数器比记录时小 → 整表重播。
+  - `collect(account_dir, table, part, pick, *, field, opened=None, seed=None)`：通用「从水位之后的新增段收集」（`writer_id.cc_vouchers` 用，整表重播用它原来的按字节快读）。
   - `scan_max(rows, head, field)`：整表扫判据（标准答案）。
 - `dbf_writer._next_docnum(table, prefix, docdate_be, *, account_dir=None, name=)`：给了 `account_dir` 走 `docno.next_number`，没给整表扫。
-- 调用方：进货（W1）已接；销货 / POS（W2，`pos_journal._next_voucher` 改调 `docno.next_number(field="VOUCHER")`）、退货（W3）、库存单 STTRN（W4）、收款 `_next_docnum` 与 `cc_vouchers`（A 层）各自改调用点。
+- 调用方：进货（W1）、收款 `dbf_receipt._next_docnum` 与 `writer_id.cc_vouchers`（A 层授权 W1 改）已接；销货 / POS（W2，`pos_journal._next_voucher` 改调 `docno.next_number(field="VOUCHER")`）、退货（W3）、库存单 STTRN 日期格式号与原生流水号（W4，`dbf_stock.native_docnum` 改调 `docno.counter_number`）各自改调用点。
 
 ## 文件
-`{"v":1,"tables":{"APTRN":{"max:DOCNUM":{"rows":水位,"tail":水位那行的号,"max":{"RR690531-":7}}},"GLJNL":{"max:VOUCHER":{…},"set:cc":{"rows","tail","items":[…]}}}}`
+`{"v":1,"tables":{"APTRN":{"max:DOCNUM":{"rows":水位,"tail":水位那行的号,"max":{"RR690531-":7}}},"ARTRN":{"run:DOCNUM:RE":{"rows","tail","floor":计数器,"items":[…]}},"GLJNL":{"max:VOUCHER":{…},"set:cc":{"rows","tail","items":[…]}}}}`
 - 每个用途各自一个水位；只记盘上已有行的事实（不含本次要发的号），一张单写成 / 撤回 / 失败都不用改它。
 - 取号 = max(文件里到水位的最大号 ∪ 水位之后新增行（连软删行）, 索引里未删行的最大号, 本单待落盘的号) + 1。
 - 整表重播：文件没有 / 坏 / 版本不符 / 行数 < 水位 / 水位那行的号换了（PACK、ZAP）。

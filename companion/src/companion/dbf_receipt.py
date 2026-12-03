@@ -56,6 +56,7 @@ import dbf
 from . import account_lock
 from . import account_rules
 from . import cdx_lookup
+from . import docno
 from . import cdx_reindex
 from . import dbf_schema as S
 from . import fiscal_period
@@ -513,42 +514,16 @@ def _missing_tables(account_dir) -> List[str]:
 
 
 def _next_docnum(account_dir, run: Dict[str, str]) -> Tuple[str, str]:
-    """(本张单号, 写完后 ISRUN.DOCNUM 该记的下一个号)。单号 = 前缀 + ISRUN 的下一个号；账套里已有（含软删行，号用过就是用过了）就往后跳。"""
+    """(本张单号, 写完后 ISRUN.DOCNUM 该记的下一个号)。单号 = 前缀 + ISRUN 的下一个号；账套里已有（含软删行，号用过就是用过了）就往后跳。
+
+    判占用走发号水位（``docno.counter_number``，12-04 方案 F：只读上次之后新增的行 + 索引里未删行，结论与整表读一致）。"""
     prefix, current = run["prefix"], run["next"]
     if not prefix or not current.isdigit():
         raise Refused(ERR_BOOK, f"ISRUN RE row has no usable running number (prefix {prefix!r}, next {current!r})")
-    width = len(current)
-    number = int(current)
-    used: Optional[set] = None   # 整表读的已用单号（用不了索引时才读，只读一次）
-    for _ in range(500):   # 一批 20 个候选号按索引查（含软删行），最多 10000 个
-        batch = []
-        for step in range(20):
-            docnum = f"{prefix}{str(number + step).zfill(width)}"
-            if _bytes(docnum) > _WIDTH["docnum"]:
-                break
-            batch.append(docnum)
-        if not batch:
-            break
-        taken = None if used is not None else _taken(account_dir, batch)
-        if taken is None:
-            if used is None:
-                with _artrn(account_dir, live=False) as (rows, _table):
-                    used = {_str(r, "DOCNUM") for r in rows}
-            taken = used
-        for offset, docnum in enumerate(batch):
-            if docnum not in taken:
-                return docnum, str(number + offset + 1).zfill(width)
-        number += len(batch)
-    raise Refused(ERR_BOOK, f"no free RE number after {prefix}{current}")
-
-
-def _taken(account_dir, docnums) -> Optional[set]:
-    """这批候选号里账套已有的（含软删行，号用过就是用过了）；用不了索引回 ``None``。"""
-    found = cdx_lookup.find_many(account_dir, "ARTRN", "DOCNUM", docnums, deleted=True)   # 软删行的单号也算占过
+    found = docno.counter_number(account_dir, "ARTRN", prefix, current, fits=lambda docnum: _bytes(docnum) <= _WIDTH["docnum"])
     if found is None:
-        return None
-    with _artrn(account_dir) as (_rows, table):
-        return {_str(r, "DOCNUM") for r in cdx_lookup.records(table, [n for numbers in found.values() for n in numbers], live=False)}
+        raise Refused(ERR_BOOK, f"no free RE number after {prefix}{current}")
+    return found
 
 
 # ── 写 ──────────────────────────────────────────────────────────────────────────────────────────

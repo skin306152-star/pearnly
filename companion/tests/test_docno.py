@@ -258,3 +258,109 @@ def test_a_collection_reseeds_with_the_callers_own_whole_read(acct):
     _vouchers(acct, [{"VOUCHER": "JV690531-002", "CREBY": "PEARNLY"}])
     assert docno.collect(acct, "GLJNL", "cc", _pick_cc, field="VOUCHER", seed=seed) == {"JV690531-001", "JV690531-002"}
     assert seeded == [1]
+
+
+# ── 计数器出号判占用（收款 RE、库存单原生流水号）：与整表读（连软删行）比 ─────────────────────────────────────────────
+
+
+def _run_reference(folder: Path, prefix: str, current: str):
+    t = _table(folder)
+    try:
+        used = {str(r["DOCNUM"] or "").strip() for r in t}
+    finally:
+        t.close()
+    number, width = int(current), len(current)
+    while True:
+        docnum = f"{prefix}{str(number).zfill(width)}"
+        if docnum not in used:
+            return docnum, str(number + 1).zfill(width)
+        number += 1
+
+
+def _run_same(folder: Path, prefix: str, current: str, expected: str):
+    ours = docno.counter_number(folder, "APTRN", prefix, current)
+    assert ours == _run_reference(folder, prefix, current)
+    assert ours[0] == expected
+
+
+def test_a_counter_number_seeds_and_skips_used_numbers_deleted_ones_included(acct):
+    _add(acct, "RE00041", "RE00042", "RE00043", "RE00001", "XX00044")
+    _delete(acct, "RE00043")
+    _run_same(acct, "RE", "00041", "RE00044")
+    entry = _file(acct)["tables"]["APTRN"]["run:DOCNUM:RE"]
+    assert entry["floor"] == 41 and entry["items"] == ["RE00041", "RE00042", "RE00043"]   # 低于计数器的号不记
+
+
+def test_a_counter_number_reads_only_new_rows_after_the_mark(acct):
+    _add(acct, "RE00041")
+    _run_same(acct, "RE", "00041", "RE00042")
+    data = _file(acct)
+    data["tables"]["APTRN"]["run:DOCNUM:RE"]["items"].append("RE00042")   # 证明水位之前不再读：信文件
+    (acct / docno.FILE).write_text(json.dumps(data), encoding="utf-8")
+    assert docno.counter_number(acct, "APTRN", "RE", "00041")[0] == "RE00043"
+
+
+def test_our_undone_row_and_express_taking_a_number_meanwhile_are_seen(acct):
+    _add(acct, "RE00041")
+    _run_same(acct, "RE", "00042", "RE00042")
+    _add(acct, "RE00042")
+    _delete(acct, "RE00042")                       # 我们撤回：追加行留成删除行
+    _run_same(acct, "RE", "00042", "RE00043")
+    _add(acct, "RE00043")                          # Express 同时用计数器出了 -43（计数器还没推到这里）
+    _run_same(acct, "RE", "00042", "RE00044")
+
+
+def test_express_voiding_a_low_number_does_not_matter(acct):
+    _add(acct, "RE00010", "RE00041")
+    _run_same(acct, "RE", "00042", "RE00042")
+    _delete(acct, "RE00010")
+    _run_same(acct, "RE", "00042", "RE00042")
+
+
+def test_a_counter_set_back_or_a_pack_reseeds(acct):
+    _add(acct, "RE00041", "RE00042")
+    _run_same(acct, "RE", "00043", "RE00043")
+    _run_same(acct, "RE", "00041", "RE00043")      # 计数器被调回：文件里低于 43 的号已丢 → 不信文件、整表重播
+    _delete(acct, "RE00042")
+    t = _table(acct, dbf.READ_WRITE)
+    try:
+        t.pack()
+    finally:
+        t.close()
+    _add(acct, "RE00050")
+    _run_same(acct, "RE", "00041", "RE00042")
+
+
+def test_a_counter_number_that_cannot_fit_gives_none(acct):
+    _add(acct, "RE99")
+    assert docno.counter_number(acct, "APTRN", "RE", "99", fits=lambda n: len(n) <= 4) is None
+
+
+def test_a_counter_number_counts_live_rows_the_index_finds(acct, monkeypatch):
+    _add(acct, "RE00041", "RE00001")
+    _run_same(acct, "RE", "00042", "RE00042")
+    t = _table(acct, dbf.READ_WRITE)
+    try:
+        with t[1] as r:
+            r.DOCNUM = "RE00042"   # Express 把水位之前的一张单原地改成了候选号（未删行）
+    finally:
+        t.close()
+
+    def by_index(account_dir, table, field, values, *, deleted=False):
+        return {v: ([2] if v == "RE00042" else []) for v in values}
+
+    monkeypatch.setattr(cdx_lookup, "find_many", by_index)
+    _run_same(acct, "RE", "00042", "RE00043")
+
+
+# ── writer_id.cc_vouchers 走新增段收集：与整表按字节快读比 ─────────────────────────────────────────────────────────
+
+
+def test_cc_vouchers_by_watermark_match_the_whole_scan(acct):
+    from companion import writer_id
+
+    _vouchers(acct, [{"VOUCHER": "RR690531-001", "CREBY": S.PEARNLY_USERID}, {"VOUCHER": "JV690531-001", "CREBY": "somchai"}])
+    assert writer_id.cc_vouchers(acct) == writer_id._scan_cc_vouchers(acct) == {"RR690531-001"}
+    _vouchers(acct, [{"VOUCHER": "RR690531-002", "CREBY": S.PEARNLY_USERID}])
+    assert writer_id.cc_vouchers(acct) == writer_id._scan_cc_vouchers(acct) == {"RR690531-001", "RR690531-002"}
+    assert _file(acct)["tables"]["GLJNL"]["set:cc"]["rows"] == 3
