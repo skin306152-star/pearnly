@@ -57,6 +57,7 @@ class Heic(unittest.TestCase):
                 self.assertEqual((image.format, image.size), ("JPEG", (40, 30)), fmt)
         self.assertFalse(heic.needs_jpeg(b"\xff\xd8\xff\xe0" + b"\0" * 20))
         self.assertFalse(heic.needs_jpeg(b"%PDF-1.7"))
+        self.assertFalse(heic.needs_jpeg(b"BMW,100\nBMX,200\n"))  # BM 开头的 CSV 不是位图
         self.assertEqual(heic.jpeg_name("scan.TIF"), "scan.jpg")
         self.assertEqual(heic.jpeg_name("scan.tiff"), "scan.jpg")
         self.assertEqual(heic.jpeg_name("old.bmp"), "old.jpg")

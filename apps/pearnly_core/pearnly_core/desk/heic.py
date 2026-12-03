@@ -15,7 +15,7 @@ from frappe import _
 BRANDS = frozenset({b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"mif1", b"msf1"})
 EXTENSIONS = (".heic", ".heif")
 # CC 对话附件也收 TIFF / BMP（12-03 用户批：识别限制不比引擎严）；对话模型只看 JPEG / PNG / GIF / WebP，收件时同样转 JPEG
-# （多帧 TIFF 取第一帧，同「图片算一页」）。按文件头认：TIFF「II*\0」/「MM\0*」，BMP「BM」。
+# （多帧 TIFF 取第一帧，同「图片算一页」）。按文件头认：TIFF「II*\0」/「MM\0*」，BMP「BM」且保留字段为 0。
 RASTER_EXTENSIONS = (".tif", ".tiff", ".bmp")
 QUALITY = 92
 
@@ -27,8 +27,9 @@ def is_heic(content) -> bool:
 
 def is_raster(content) -> bool:
     """TIFF / BMP（对话模型不收，收件时转 JPEG）。"""
-    head = bytes(content[:4]) if isinstance(content, (bytes, bytearray)) else b""
-    return head in (b"II*\x00", b"MM\x00*") or head[:2] == b"BM"
+    head = bytes(content[:10]) if isinstance(content, (bytes, bytearray)) else b""
+    # BMP 再核文件头的保留字段（第 6–9 字节为 0）：只看「BM」会把 BMW 开头的 CSV / 文本当成位图
+    return head[:4] in (b"II*\x00", b"MM\x00*") or (len(head) == 10 and head[:2] == b"BM" and head[6:10] == b"\x00" * 4)
 
 
 def needs_jpeg(content) -> bool:
