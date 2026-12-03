@@ -81,3 +81,18 @@ LINE 出卡前问题（`erp.line.precheck-questions`、`cowork.line.precheck-que
    - CC 直写对话「单据」→ 新建 → 采购：填单号、供应商（另选测试供应商）、一行物料 → 判定卡 → 写入 → Express 里读回这张 RR / HP；
    - 同样新建 → 销售：另选客户 → 写入 → Express 读回；
    - 新建一张采购但别让电脑写（关 CC 桌面版或在电脑写之前）→「单据」→ 修改这张 → 改数量 → 写入 → 新单写进 Express、原单不写（原单排队件已撤）。
+
+## 12-04 真机修复：同卡答案作废的 Express 题（`express/operator.remember_intake`）
+- 现象（窗口5 接手 2，testerp 挂 c581b9bec）：手工新建采购，新物料行第 1 道（ERP 物料）答「只记账」，第 2 道（这一行对应的 Express 物料，PN00036）提交回 417「没有记下：SERVICE NEW1」，写不下去。
+- 原因：一张卡的题一次交。记录自己的答案写回后（这一行改成只记账）Express 那边不再问物料对应，`precheck.save` 见卡上有、重判没有就整批拒。main 上同一段：CC 识别收单遇新物料答「只记账」同样会中，修好全入口受益。
+- 修（70d181208）：写回之前记下 Express 那边当时问了哪几题，写回后不再问的跳过；交之前也没问过的照旧交去核（核不上照旧回「没有记下」）。离线 `tests/test_erp_write_precheck.py` 加一条。
+- 共用件连带回归（`check-impact.py --files express/operator.py`）：`cc.operator.page`、`cc.operator.start-card`；另 `remember_intake` 经 `precheck.remember` 被直写引导与 LINE 出卡前提问调用。
+
+| 入口 | 怎么测 | 结果 |
+|---|---|---|
+| cc.operator.start-card（代录开始卡逐题作答） | 流程 erp.cc.operator.intake / .sales（GitHub Flows） | 待测 |
+| cc.operator.page | 同上流程覆盖代录会话 | 待测 |
+| erp.cc.guide.purchase / sales（直写引导判定卡） | 流程（GitHub Flows）+ 真机重测（接手 2） | 待测 |
+| erp.cc.guide.documents（单据卡新建 / 修改） | 真机重测（接手 2） | 待测 |
+
+- 两点体验（主会话 12-04 定）：①物料题选项只显示「其他」——3c 的 e24f0ca4f（大列表题推荐项排第一）改的同一处，本分支已变基带上（b71fda1c4 起），真机复测看；②两道题标题一样——改已有文案，下一批，清单在共享笔记「窗口12-文案清单-物料两题标题-1204.md」。
