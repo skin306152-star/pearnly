@@ -558,6 +558,10 @@ class HandOver(Base):
         found = run.start("S1", "purchase", doc_ids=["I:1", "I:2"], at="review")
         self.assertEqual(found["stage"], documents.REVIEW)
         self.assertEqual(([row["doc_id"] for row in found["review"]["rows"]], found["review"]["held"]), (["I:2"], ["I:1"]))
+        # 从复核接着走的卡点「待选择」也真的出题（不去掉 at 就永远算复核：状态成了出题、卡上却没题）
+        found = run.reopen(found["run"], run.HELD_KEY, found["version"])
+        self.assertEqual(found["stage"], documents.ASKING)
+        self.assertEqual([q["docs"] for q in found["card"]["questions"]], [["I:1"]])
 
     def test_bad_hand_overs_are_refused_before_anything_is_replaced(self):
         first = run.start("S1", "purchase")["run"]

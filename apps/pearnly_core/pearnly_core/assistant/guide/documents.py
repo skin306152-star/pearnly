@@ -446,6 +446,8 @@ def reask_held(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> bool:
             if again & {str(d) for d in q.get("docs") or ()}}
     st["held"] = [doc_id for doc_id in st["held"] if doc_id not in again]
     st["asked"] = [key for key in st["asked"] if key not in keys]
+    # 别的引导交来、从复核接着走（``at=review``）的卡：不去掉就永远算复核，状态改成出题、卡上却不出题
+    st.pop("at", None)
     _save_state(doc, st)
     return True
 

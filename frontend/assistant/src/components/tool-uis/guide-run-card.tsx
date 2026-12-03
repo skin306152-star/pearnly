@@ -152,8 +152,8 @@ const Decided: FC<{
 };
 
 /** 在问的这一轮。 */
-const Asking: FC<{ view: GuideView; sessionId: string | null; busy: boolean; failure: string; act: Act; decidedOpen?: boolean }> = ({
-  view, sessionId, busy, failure, act, decidedOpen,
+const Asking: FC<{ view: GuideView; sessionId: string | null; busy: boolean; failure: string; act: Act; decidedOpen?: boolean; polling?: boolean }> = ({
+  view, sessionId, busy, failure, act, decidedOpen, polling,
 }) => {
   const card = view.card!;
   const questions = card.questions;
@@ -165,8 +165,9 @@ const Asking: FC<{ view: GuideView; sessionId: string | null; busy: boolean; fai
   const ok = (question: GuideQuestion) => answeredOk(question, values[question.key], question.input === "split" ? splitTotal(question, questions, all) : "");
   const skippable = (question: GuideQuestion) => !question.required && isEmpty(values[question.key]);
   const last = place >= questions.length - 1;
-  // 还在读的题（服务端 wait、选项还没来）：不往下、不提交、不跳过——12-03 窗口 5：第 2 页还在读就按了 Ctrl↵，整张卡按没答提交、票被留下
-  const loading = (question: GuideQuestion) => !!question.wait && !(question.options ?? []).length;
+  // 还在读的题（服务端 wait、选项还没来）：不往下、不提交、不跳过——12-03 窗口 5：第 2 页还在读就按了 Ctrl↵，整张卡按没答提交、票被留下。
+  // 只在页面还在过一会儿再取时拦：取的次数用完（电脑没开、读失败）还拦就卡死、只剩拒绝，那时照旧可跳过
+  const loading = (question: GuideQuestion) => !!polling && !!question.wait && !(question.options ?? []).length;
   const ready = !questions.some(loading) && questions.every((question) => ok(question) || skippable(question));
   const [decidedValues, setDecided] = useState<Values>({});
   const submit = () => {
@@ -334,7 +335,7 @@ export const GuideRunView: FC<{
     const title = documents ? operatorTitle(view) : null;
     return (
       <Frame view={view} head={title} headBody={title ? <GuideOperatorHead view={view} busy={busy} act={act} /> : null}>
-        <Asking key={`${view.run}:${view.version}`} view={view} sessionId={sessionId} busy={busy} failure={failure} act={act} decidedOpen={decidedOpen} />
+        <Asking key={`${view.run}:${view.version}`} view={view} sessionId={sessionId} busy={busy} failure={failure} act={act} decidedOpen={decidedOpen} polling={polling} />
       </Frame>
     );
   }
