@@ -1060,6 +1060,12 @@ def _mark_after_send(title, function, *args) -> None:
         frappe.log_error(title=title)
 
 
+def _guide_documents():
+    from pearnly_core.assistant.guide import documents
+
+    return documents
+
+
 def _composer():
     from pearnly_core.assistant.guide import composer
 
@@ -1107,10 +1113,14 @@ def send(session_id, text) -> dict:
     # （`guide.composer`，11-28：直写点「采购」后用输入框 + 上传，原来只记「已交出」、不识别）
     planned = waits.quietly("Assistant composer files to guide failed", lambda: _composer().plan(row, text),
                             default={}) if "/uploads/" in text else {}
+    # 开着的单据引导里识别失败的文件与卡上同一份原因（用户在对话里问「这个文件怎么了」时 CC 照说，不凭文件名猜；12-03 拼车）
+    failed = waits.quietly("Assistant guide reading note failed",
+                           lambda: _guide_documents().reading_failures(row.session_id), default=[])
     note = contracts.system_message(contracts.carry_text(row.get("pending_carry")), company,
                                     contracts.notices_note(shown), toolrun.TYPED_INSTEAD_NOTE if typed_instead else "",
                                     contracts.business_note(row.get("business")),
                                     contracts.composer_files_note(planned),
+                                    contracts.reading_failed_note(failed),
                                     contracts.language_note(spoken or toolrun.interface_language(row.session_id)),
                                     contracts.now_note(frappe.utils.now_datetime(), frappe.utils.get_system_timezone()))
     if note:

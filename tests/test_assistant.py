@@ -2775,6 +2775,8 @@ class NoticeTests(unittest.TestCase):
                                    get_value=lambda *a, **k: None, rollback=lambda: None)
         planned = {"business": "purchase", "run": "GR-1", "files": ["file_1"]}
         composer = types.SimpleNamespace(plan=mock.Mock(return_value=planned), queue=lambda found: queued.append(found))
+        failed = [{"business": "purchase", "reason": "r", "text": "该文件不是采购或销售单据", "count": 1, "of": 1}]
+        guide_documents = types.SimpleNamespace(reading_failures=mock.Mock(return_value=[]))
         files = types.SimpleNamespace(commit=lambda row, ids, via, guided=(): ids, ids_in=lambda row, text: ["file_1"])
         note = "\n\n[Attached file, mounted read-only in the sandbox:\n- z1.png → /mnt/session/uploads/file_1/z1.png]"
         with mock.patch.object(sessions, "owned", return_value=row), \
@@ -2787,6 +2789,7 @@ class NoticeTests(unittest.TestCase):
                 mock.patch.object(sessions.notices, "uncarried", lambda sid, user: []), \
                 mock.patch.object(sessions.titles, "start", lambda row, text, user: None), \
                 mock.patch.object(sessions, "_composer", lambda: composer), \
+                mock.patch.object(sessions, "_guide_documents", lambda: guide_documents), \
                 mock.patch.dict(sys.modules, {"pearnly_core.assistant.files": files}), \
                 mock.patch.object(sessions.frappe, "db", db, create=True):
             sessions.send("sesn_mine1", note)
@@ -2802,6 +2805,16 @@ class NoticeTests(unittest.TestCase):
             sessions.send("sesn_mine1", "这几张合计多少")
             composer.plan.assert_not_called()
             self.assertNotIn("<guide_files>", posted[-1][-1]["content"][0]["text"])
+            self.assertNotIn("<guide_reading>", posted[-1][-1]["content"][0]["text"])
+            # 卡上识别失败：用户问起时 CC 照卡上的原因说
+            guide_documents.reading_failures.return_value = failed
+            sessions.send("sesn_mine1", "这个文件怎么了？")
+            self.assertIn(contracts.reading_failed_note(failed), posted[-1][-1]["content"][0]["text"])
+            guide_documents.reading_failures.side_effect = RuntimeError("boom")   # 查不出不挡发消息
+            sessions.send("sesn_mine1", "这个文件怎么了？")
+            self.assertNotIn("<guide_reading>", posted[-1][-1]["content"][0]["text"])
+            guide_documents.reading_failures.side_effect = None
+            guide_documents.reading_failures.return_value = []
             # 没选业务（12-03）：票已交进引导卡、卡片按票面分采购 / 销售，模型不问业务、不自己识别
             composer.plan.return_value = {"business": "purchase", "run": "GR-1", "files": ["file_1"], "guessed": True}
             sessions.send("sesn_mine1", note)
@@ -2817,6 +2830,21 @@ class NoticeTests(unittest.TestCase):
             sessions.send("sesn_mine1", note)
             self.assertNotIn("<guide_files>", posted[-1][-1]["content"][0]["text"])
         self.assertEqual(contracts.composer_files_note({}), "")
+
+    def test_reading_failures_on_the_guide_card_reach_cc_with_the_card_reason(self):
+        """12-03 拼车：引导卡上识别失败，模型看不到原因。批末系统消息带上卡上那句原因（一组一行），没有失败不带。"""
+        note = contracts.reading_failed_note([
+            {"business": "purchase", "reason": "x", "text": "该文件不是采购或销售单据", "count": 1, "of": 1},
+            {"business": "purchase", "reason": "not_available", "text": "", "count": 2, "of": 3},
+            {"business": "purchase", "reason": "", "text": "", "count": 0, "of": 3}])
+        lines = note.split("\n")
+        self.assertEqual(len(lines), 2)
+        self.assertIn("recognition failed for 1 of 1 files", lines[0])
+        self.assertIn("该文件不是采购或销售单据", lines[0])
+        self.assertIn("do not guess what the files contain", lines[0])
+        self.assertIn("as the card shows it: not_available", lines[1])
+        self.assertEqual(contracts.reading_failed_note([]), "")
+        self.assertIn(contracts.READING_NO_REASON, contracts.reading_failed_note([{"business": "sales", "count": 1}]))
 
     def test_send_tells_cc_the_interface_language_out_of_sight(self):
         # 10-19 测试：中文界面、中文提问夹着泰文公司名和单号（「P3-DEP-H 用 T.7 推送」），CC 整段答成泰文。

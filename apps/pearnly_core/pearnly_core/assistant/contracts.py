@@ -1049,6 +1049,25 @@ def composer_files_note(planned) -> str:
     return ""
 
 
+# 引导卡上识别失败的文件（`guide.documents.reading_failures`）：原因与卡片同一份，用户问起时 CC 照说、不猜内容（12-03 拼车）。只给模型
+READING_FAILED_NOTE = ("<guide_reading>On the {business} guide card, recognition failed for {count} of {of} files. Reason, as "
+                       "the card shows it: {why}. If the user asks about these files, tell them this reason in plain words; do "
+                       "not guess what the files contain.</guide_reading>")
+READING_NO_REASON = "none given"
+
+
+def reading_failed_note(groups) -> str:
+    """批末系统消息里的一段：开着的单据引导里识别失败的文件按原因一行；没有回空。"""
+    lines = []
+    for group in groups or ():
+        if not isinstance(group, dict) or not group.get("count"):
+            continue
+        why = _tag_body(group.get("text") or group.get("reason"), 300) or READING_NO_REASON
+        lines.append(READING_FAILED_NOTE.format(business=_tag_body(group.get("business"), 40), count=int(group["count"]),
+                                                of=int(group.get("of") or group["count"]), why=why))
+    return "\n".join(lines)
+
+
 def system_message(*texts):
     """一批事件末尾的那条系统消息：引擎规定每批最多一条、只能放在最后（紧跟用户消息），所以接续、提醒、日期
     合成一条，段与段空一行。全是空的回 None（这一批不带系统消息）。"""

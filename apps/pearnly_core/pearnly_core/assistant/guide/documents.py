@@ -484,6 +484,33 @@ def restore(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> List[str
     return done
 
 
+def reading_failures(session_id: str) -> List[Dict[str, Any]]:
+    """本人这段对话开着的单据引导里识别失败的文件，与卡片同一份（产品 ``uploads`` 钩子），按原因分组：
+    ``[{business, reason, text, count, of}]``；``text`` 是卡上那句（本轮语言），说不出回空。没有开着的、还没交文件的回空表。
+    随每条消息交给模型（`contracts.reading_failed_note`）：用户在对话里问「这个文件怎么了」时 CC 照卡上的原因说
+    （12-03 拼车：空白页 PDF 识别失败，模型看不到原因，只能叫人看卡片，或凭文件名猜）。"""
+    from pearnly_core.assistant.guide import registry, run
+
+    out: List[Dict[str, Any]] = []
+    for name in run._open_runs(session_id):
+        doc = frappe.get_doc(run.DOCTYPE, name)  # loop-query: 一段对话同一时刻最多一条开着的引导（_open_runs 有界）
+        guide_decl = registry.find(doc.business)
+        st = state(doc)
+        if not guide_decl or guide_decl.get("source") != "documents" or st.get("preset") or not st["batches"]:
+            continue
+        files = list((_call(guide_decl["uploads"], run._ctx(doc, {}), st["batches"]) or {}).get("files") or ())
+        groups: Dict[str, Dict[str, Any]] = {}
+        for item in files:
+            if not isinstance(item, Mapping) or item.get("state") != "failed":
+                continue
+            code = str(item.get("reason") or "")
+            group = groups.setdefault(code, {"business": doc.business, "reason": code,
+                                             "text": _fact_text(code) if code else "", "count": 0, "of": len(files)})
+            group["count"] += 1
+        out.extend(groups.values())
+    return out
+
+
 def _fact_docs(found: Mapping[str, Any], key: str) -> List[str]:
     return [str(fact.get("doc_id")) for fact in (found or {}).get(key) or () if isinstance(fact, Mapping) and fact.get("doc_id")]
 

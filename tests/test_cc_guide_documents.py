@@ -208,6 +208,28 @@ class Base(unittest.TestCase):
 
 
 class Walk(Base):
+    def test_failed_reading_comes_to_cc_with_the_reason_the_card_shows(self):
+        """12-03 拼车：空白页 PDF 识别失败，卡上有原因、模型看不到，用户问「这个文件怎么了」时只能叫人看卡片或凭文件名猜。
+        开着的单据引导里识别失败的文件按原因交给模型（与卡片同一份：产品 uploads），原因码按共用原因表翻，句子照用；
+        还在读、读完的不算；没交文件的不查。"""
+        frappe.get_doc = lambda doctype, name: self.docs[name]
+        name = run.start("S1", "purchase")["run"]
+        self.assertEqual(documents.reading_failures("S1"), [])   # 还没交文件
+        run.answer(name, {"documents": ["F1", "F2", "F3"]})
+        states = {"B-F1": ("failed", "This is not a purchase or sales document"), "B-F2": ("failed", "not_available"),
+                  "B-F3": ("reading", "")}
+        ATTRS["app.uploads"] = lambda ctx, batches: {"files": [
+            {"batch": b, "state": states[b][0], **({"reason": states[b][1]} if states[b][1] else {})} for b in batches],
+            "doc_ids": [], "wait": True}
+        found = documents.reading_failures("S1")
+        self.assertEqual([(g["reason"], g["text"], g["count"], g["of"]) for g in found], [
+            ("This is not a purchase or sales document", "This is not a purchase or sales document", 1, 3),
+            ("not_available", documents.reason_text("not_available"), 1, 3)])
+        self.assertEqual({g["business"] for g in found}, {"purchase"})
+        states.update({"B-F1": ("done", ""), "B-F2": ("done", ""), "B-F3": ("done", "")})
+        self.assertEqual(documents.reading_failures("S1"), [])
+        self.assertEqual(documents.reading_failures("S2"), [])   # 别的对话
+
     def test_the_first_card_only_asks_for_the_files_and_they_go_to_the_product_through_the_one_entry(self):
         found = run.start("S1", "purchase")
         self.assertEqual((found["source"], found["stage"]), ("documents", documents.FILES))
