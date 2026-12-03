@@ -35,6 +35,38 @@ SERVICE_ACC = "41-03-00-00"  # Express 服务类物料（编码就是科目，ER
 CUSTOMER = "เงินสด"
 
 
+_TAGGED = {("ARTRN", "DOCNUM"), ("STCRD", "DOCNUM"), ("STCRD", "STKCOD"), ("ARMAS", "CUSCOD")}  # 真账套有的标签（SONUM、RDOCNUM 没有）
+
+
+def _fake_index(account_dir, table, field, values, *, deleted=False):
+    """模拟 Express 的 CDX 标签（都带 FOR .NOT.DELETED()）：有标签的字段按值找未删行的行号；要连软删行一起看、或没有标签 → None（整表读）。"""
+    if deleted or (table.upper(), field.upper()) not in _TAGGED:
+        return None
+    t = dbf.Table(str(Path(account_dir) / f"{table}.DBF"), codepage=S.CODEPAGE)
+    t.open(dbf.READ_ONLY)
+    try:
+        out = {str(v): [] for v in values}
+        for r in t:
+            if dbf.is_deleted(r):
+                continue
+            key = str(r[field] or "").rstrip()
+            if key in out:
+                out[key].append(dbf.recno(r) + 1)
+        return out
+    finally:
+        t.close()
+
+
+@pytest.fixture(autouse=True, params=["scan", "index"])
+def reading(request, monkeypatch):
+    """每条用例两种读法各跑一遍（照写第二轮读表提速）：整表读（标准答案）与按索引只读需要的行，结论必须一样。"""
+    from companion import cdx_lookup
+
+    if request.param == "index":
+        monkeypatch.setattr(cdx_lookup, "find_many", _fake_index)
+    return request.param
+
+
 @pytest.fixture
 def book(acct):
     isinfo(acct, MAINLOC="01", ACCNUM00=CASH, ISPERPETUA="Y")
@@ -844,3 +876,22 @@ def test_a_refund_hangs_the_unit_numbers_under_its_stock_line(book):
     finally:
         table.close()
     assert [(seq.strip(), text) for seq, text in rows] == [("1", "S/N 352948094653751")]
+
+
+def test_the_reads_before_writing_use_the_index_and_never_the_whole_table(book, reading, monkeypatch):
+    """有索引时：原单、原单明细、已退数量（按存货码）、跨年客户档都只读索引找到的行，不整表扫 ARTRN / STCRD。"""
+    if reading != "index":
+        pytest.skip("index reading only")
+    from companion import cdx_lookup
+
+    asked = []
+    real = cdx_lookup.find_many
+    monkeypatch.setattr(cdx_lookup, "find_many", lambda *a, **k: asked.append((a[1], a[2])) or real(*a, **k))
+    scans = []
+    real_live = S.live_rows
+    monkeypatch.setattr(S, "live_rows", lambda t: scans.append(Path(t.filename).stem.upper()) or real_live(t))
+    assert dbf_refund.original(book, "HS691025-001", Decimal("200.00")) == CUSTOMER
+    origins = dbf_refund._origins(book, "HS691025-001")
+    assert dbf_refund._returned(book, "HS691025-001", origins) == {}
+    assert ("ARTRN", "DOCNUM") in asked and ("STCRD", "DOCNUM") in asked and ("STCRD", "STKCOD") in asked
+    assert "ARTRN" not in scans and "STCRD" not in scans
