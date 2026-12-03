@@ -113,7 +113,7 @@ def num(value):
 
 def digests(acct, skip=WRITE_SET):
     return {p.name.upper(): hashlib.sha256(p.read_bytes()).hexdigest() for p in Path(acct).iterdir()
-            if p.is_file() and p.stem.upper() not in skip}
+            if p.is_file() and p.stem.upper() not in skip and p.name.upper() != "PEARNLY.DOCNO"}  # 发号水位不是账
 
 
 def items_named(acct, name):

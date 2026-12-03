@@ -15,6 +15,10 @@ double(VFP `B`)·日期存公历。
 
 from __future__ import annotations
 
+import json
+import os
+import re
+import tempfile
 import time
 from decimal import Decimal
 from pathlib import Path
@@ -147,6 +151,11 @@ def _gl_line(docnum, seqit, docdat, accnum, descrp, trntyp, amt, depcod, departm
     return row
 
 
+DOCNO_FILE = "PEARNLY.DOCNO"   # 发号水位（与 PEARNLY.LCK 同在账套目录；12-04 主会话方案 F）
+_DOCNO_VERSION = 1
+_DOCNO_HEAD = re.compile(r".*\d{6}-\Z", re.S)   # 我方单号格式的「前缀+佛历日期-」
+
+
 def _next_docnum(aptrn, prefix: str, docdate_be: str, *, account_dir=None, name: str = "APTRN") -> str:
     """DOCNUM = PREFIX + 佛历YYMMDD + '-' + 当日序号(3位)。扫 APTRN 取当日最大 +1。
 
@@ -154,24 +163,113 @@ def _next_docnum(aptrn, prefix: str, docdate_be: str, *, account_dir=None, name:
     删掉的 RR690531-002 在会计手上、在打印件上仍是"用过的号";跳过软删行就会把它再发一次,
     PACK 前后同号两张单撞在一起。查重问"还算不算数",发号问"用没用过",判据本就不同。
 
-    给了 ``account_dir``(``name`` = 这张表的表名)就先按索引只读这个前缀的行(``cdx_lookup.find_prefix``,只认不带筛选条件的
-    DOCNUM 标签,软删行也在里面;12-04 主会话方案 D);用不了索引(没有这种标签 / 没有 runner / 出错)照旧整表扫(标准答案)。
-    取到的行照样过下面同一个前缀判断,所以结论与整表扫一致。
+    给了 ``account_dir``(``name`` = 这张表的表名;W1 进货 / W2 销货 POS / W3 退货 / W4 库存单同一处)走发号水位(12-04 主会话方案 F;
+    真账套的 DOCNUM 标签全带 ``FOR .NOT.DELETED()``,按索引拿不到软删行):账套目录的 ``PEARNLY.DOCNO`` 记着每张表读到第几行
+    (水位)、到那一行为止我方格式每个「前缀+日期-」用过的最大序号(连软删行)。取号只读水位之后新增的行并进去,再与索引里未删行
+    (``cdx_lookup.find_prefix``)的最大号取大 +1,然后把水位推到当前行数写回。文件里只有盘上已有行的事实,不含这次要发的号,所以
+    这张单写成、撤回或失败都不用改它。文件没有 / 坏 / 版本不符 / 行数比水位少或水位那一行不是记下的那张单(PACK、ZAP)→ 整表扫一次
+    重新播种。没给 ``account_dir`` 照旧整表扫(标准答案)。
     """
     head = f"{prefix}{docdate_be}-"
-    if account_dir is not None:
-        found = cdx_lookup.find_prefix(account_dir, name, "DOCNUM", head, deleted=True)
-        if found is not None:
-            aptrn = cdx_lookup.records(aptrn, found, live=False)
+    if account_dir is None:
+        return f"{head}{_scan_max(aptrn, head) + 1:03d}"
+    rows = len(aptrn)
+    seen = _docno_seen(account_dir, name, aptrn, rows)
+    if seen is None:
+        maxes = _docno_fold({}, aptrn)   # 播种:整表(连软删行)
+    else:
+        mark, maxes = seen
+        maxes = _docno_fold(maxes, (aptrn[i] for i in range(mark, rows)))   # 只读水位之后新增的行
+    seq = max(0, maxes.get(head, 0))
+    live = cdx_lookup.find_prefix(account_dir, name, "DOCNUM", head, deleted=False)
+    if live:
+        seq = max(seq, _scan_max(cdx_lookup.records(aptrn, live, live=True), head))
+    _docno_save(account_dir, name, rows, _tail(aptrn, rows), maxes)
+    return f"{head}{seq + 1:03d}"
+
+
+def _scan_max(rows, head: str) -> int:
     seq = 0
-    for r in aptrn:
+    for r in rows:
         dn = (r.DOCNUM or "").strip()
         if dn.startswith(head):
             try:
                 seq = max(seq, int(dn[len(head) :]))
             except ValueError:
                 continue
-    return f"{head}{seq + 1:03d}"
+    return seq
+
+
+def _docno_fold(maxes: Dict[str, int], rows) -> Dict[str, int]:
+    """把这些行(连软删行)里我方格式的号并进 ``{「前缀+日期-」: 最大序号}``;拆法与 :func:`_scan_max` 的前缀判断逐字一致。"""
+    for r in rows:
+        dn = (r.DOCNUM or "").strip()
+        for i, ch in enumerate(dn):
+            if ch != "-" or not _DOCNO_HEAD.match(dn[: i + 1]):
+                continue
+            try:
+                seq = int(dn[i + 1 :])
+            except ValueError:
+                continue
+            if seq > maxes.get(dn[: i + 1], 0):
+                maxes[dn[: i + 1]] = seq
+    return maxes
+
+
+def _tail(table, rows: int) -> str:
+    return (table[rows - 1].DOCNUM or "").strip() if rows else ""
+
+
+def _docno_load(account_dir) -> Optional[dict]:
+    try:
+        data = json.loads((Path(account_dir) / DOCNO_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("v") != _DOCNO_VERSION or not isinstance(data.get("tables"), dict):
+        return None
+    return data
+
+
+def _docno_entry(account_dir, name: str) -> Optional[dict]:
+    data = _docno_load(account_dir)
+    entry = data["tables"].get(name) if data else None
+    if not isinstance(entry, dict) or not isinstance(entry.get("rows"), int) or not isinstance(entry.get("max"), dict) \
+            or not isinstance(entry.get("tail"), str):
+        return None
+    if not all(isinstance(k, str) and isinstance(v, int) for k, v in entry["max"].items()):
+        return None
+    return entry
+
+
+def _docno_seen(account_dir, name: str, table, rows: int):
+    """水位还可信 → (水位, 到水位为止的最大号);不可信(没有 / 坏 / PACK、ZAP 后行数变少或水位那一行换了单)→ ``None``(整表播种)。"""
+    entry = _docno_entry(account_dir, name)
+    if entry is None or entry["rows"] > rows or entry["rows"] < 0:
+        return None
+    if _tail(table, entry["rows"]) != entry["tail"]:
+        return None
+    return entry["rows"], dict(entry["max"])
+
+
+def _docno_save(account_dir, name: str, rows: int, tail: str, maxes: Dict[str, int]) -> None:
+    """临时文件 + 替换(调用方持账套写者锁 PEARNLY.LCK;没持锁同时写也只是丢一次水位,下次多读几行,不会发重号)。写不了只记日志。"""
+    folder = Path(account_dir)
+    data = _docno_load(folder) or {"v": _DOCNO_VERSION, "tables": {}}
+    data["tables"][name] = {"rows": rows, "tail": tail, "max": maxes}
+    try:
+        fd, tmp = tempfile.mkstemp(prefix=".docno-", dir=str(folder))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
+            os.replace(tmp, folder / DOCNO_FILE)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+    except OSError as e:
+        log.warning("[docno] %s watermark not saved (next number reads more rows): %s", name, e)
 
 
 def _bump_isrun(
