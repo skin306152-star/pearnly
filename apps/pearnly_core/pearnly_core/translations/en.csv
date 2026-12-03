@@ -476,6 +476,7 @@ Leased By,Leased By
 Leave blank to keep the current password.,Leave blank to keep the current password.
 Leave blank to keep unchanged,Leave blank to keep unchanged
 Leave empty to match from the DMS account automatically.,Leave empty to match from the DMS account automatically.
+Left Out,Left Out
 Line Amount,Line Amount
 Line Discount,Line Discount
 Line No,Line No
@@ -1249,6 +1250,7 @@ guide.reason.failed,Processing error
 guide.reason.held,Needs a choice
 guide.reason.last_write_result_unknown,Result unknown
 guide.reason.ledger_needed,Account set not chosen
+guide.reason.left_out,Skip
 guide.reason.moved_to_not_entered,Skip
 guide.reason.no_account_set,No account set
 guide.reason.not_available,Not available

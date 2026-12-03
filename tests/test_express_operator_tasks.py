@@ -106,7 +106,7 @@ def _fake_frappe(state):
         found = [row for row in rows if match(row, filters)]
         if not found:
             return None
-        return _Row({f: found[0].get(f) for f in field}) if isinstance(field, list) else found[0][field]
+        return _Row({f: found[0].get(f) for f in field}) if isinstance(field, list) else found[0].get(field)
 
     def exists(doctype, filters):
         return any(match(row, filters) for row in state["sessions"])
@@ -668,6 +668,58 @@ class TaskTests(unittest.TestCase):
         # 开始以后不再带这两项（任务里的单以 documents 为准）
         name = self._started()
         self.assertNotIn("waiting", json.loads(tools.status({"task": name})))
+
+    def _tools(self, sources):
+        """tools 模块，产品的待录清单换成 ``sources``（同 `api.source_rows` 那份）；准备中的状态读到的同一份。"""
+        sys.modules["pearnly_core.express_operator"].tasks = self.tasks
+        self.package.api = types.SimpleNamespace(source_rows=lambda company, period: [dict(row) for row in sources])
+        sys.modules["pearnly_core.express_operator.api"] = self.package.api
+        self.addCleanup(sys.modules.pop, "pearnly_core.express_operator.api", None)
+        self.tasks.products.sources = lambda company, period, offset, limit: {"documents": [dict(r) for r in sources],
+                                                                              "total": len(sources)}
+        self.package.uploads = types.SimpleNamespace(read=lambda name: {"uploads": []})
+        self.package.listed = types.SimpleNamespace(remember=lambda name, company, rows: {}, gone=lambda *a, **k: [])
+        spec = importlib.util.spec_from_file_location(
+            "op_tools", ROOT / "apps/pearnly_core/pearnly_core/express_operator/tools.py")
+        tools = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tools)
+        return tools
+
+    def test_before_the_start_skip_leaves_a_waiting_document_out_of_this_task_and_redo_puts_it_back(self):
+        # 12-03 拼车 O2：代录还没开始时让 CC 跳过待录的几张，两次「请求无效」、写入计划卡住（control 只认已交的单、
+        # push_control 准备中一律拒）。准备中跳过记在任务上（left_out，票本身不动），重做拿回；认不出的照实回，不笼统拒
+        import json
+
+        tools = self._tools([{"doc_id": "I:LI-1", "group": "purchase", "ref": "INV-1", "party": "Siam"},
+                             {"doc_id": "I:LI-2", "group": "purchase", "ref": "INV-2"},
+                             {"doc_id": "P:PI-9", "group": "skip", "ref": "X"}])
+        made = self.tasks.create("CO-1", "2026-10")
+        name = made["name"]
+        out = json.loads(tools.control({"task": name, "action": "skip", "documents": ["INV-1", "I:LI-2", "NOPE", "X"]}))
+        self.assertEqual((out["status"], out["left_out"], out["not_waiting"]),
+                         ("left_out", ["I:LI-1", "I:LI-2"], ["NOPE", "X"]))  # 票号、单号都认；不在待录清单的（含「不入账」组）照实回
+        seen = json.loads(tools.status({"task": name}))
+        self.assertEqual((seen["waiting"], seen["waiting_total"]), ([], 1))  # 「不入账」组那张仍算在资料总数里（同原口径）
+        self.assertEqual([row["doc_id"] for row in seen["left_out"]], ["I:LI-1", "I:LI-2"])
+        self.assertEqual(seen["left_out"][0]["ref"], "INV-1")
+        self.assertIn("left_out", seen["next"])
+        back = json.loads(tools.control({"task": name, "action": "retry", "documents": ["I:LI-2"]}))
+        self.assertEqual((back["status"], back["left_out"]), ("put_back", ["I:LI-1"]))
+        self.assertEqual([row["doc_id"] for row in json.loads(tools.status({"task": name}))["waiting"]], ["I:LI-2"])
+        none = json.loads(tools.control({"task": name, "action": "skip", "documents": ["ZZ"]}))
+        self.assertEqual((none["status"], none["not_waiting"]), ("not_waiting", ["ZZ"]))  # 一张都认不出：不记、不抛
+        self.assertEqual(self.tasks.left_out(self.state["rows"][0]), ["I:LI-1"])
+        with self.assertRaises(_Throw):
+            tools.control({"task": name, "action": "delete", "documents": ["I:LI-1"]})
+        # 已交给电脑的任务照旧走 push_control（按编号），left_out 只给准备中的任务
+        started = self._started()
+        done = json.loads(tools.control({"task": started, "action": "skip", "documents": ["2"]}))
+        self.assertEqual([c["doc_id"] for c in done["queued"]], ["h2"])
+        with self.assertRaises(_Throw):
+            self.tasks.leave_out(started, "skip", ["h1"])
+        self.allowed.clear()
+        with self.assertRaises(PermissionError_):
+            self.tasks.leave_out(name, "skip", ["I:LI-2"])  # 公司权限收回后不再收
 
     def test_attention_lists_tasks_that_need_you_counting_each_document_once(self):
         # 主会话 11-03：「待处理」里的代录一组只算「需要你处理」的任务；任务里没录成的单都已在产品自己的待处理里列着的不另算

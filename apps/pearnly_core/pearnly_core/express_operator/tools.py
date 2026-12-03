@@ -66,12 +66,13 @@ def _preparing(view: dict) -> dict:
 
     found = products.sources(view["company"], view.get("period") or "", 0, WAITING_SHOWN)
     rows = [row for row in found.get("documents") or [] if isinstance(row, dict) and row.get("doc_id")]
+    dropped = set(_left_out(view["name"]))
     read = uploads.read(view["name"]).get("uploads") or []
     # 这段对话里交的票识别出的单（12-03 窗口 5：一批里有旧挂单时，CC 把旧挂单的日期说成用户刚交那张的）：标出来，模型据此分清
     here = {str(doc.get("doc_id")) for row in read for doc in row.get("documents") or [] if isinstance(doc, dict) and doc.get("doc_id")}
     waiting = [{**{key: row[key] for key in DOC_KEYS if row.get(key) not in (None, "")},
                 **({"sent_here": True} if str(row["doc_id"]) in here else {})}
-               for row in rows if row.get("group") != "skip"]
+               for row in rows if row.get("group") != "skip" and str(row["doc_id"]) not in dropped]
     # 这次列出过、之后被直写写进账本的单：照实给出（已入账 · 单号），开始时跳过；不说成「没有了」（主会话 11-24）
     snapshot = listed.remember(view["name"], view["company"], rows)
     gone = listed.gone(view["company"], snapshot, [row["doc_id"] for row in rows], period=view.get("period") or "")
@@ -81,7 +82,12 @@ def _preparing(view: dict) -> dict:
              "documents": [{key: doc[key] for key in ("doc_id", "ref", "party", "date") if doc.get(key)}
                            for doc in row.get("documents") or [] if isinstance(doc, dict)]}
             for row in read]
-    out = {"waiting": waiting, "waiting_total": int(found.get("total") or len(waiting)), "uploads": sent}
+    out = {"waiting": waiting, "waiting_total": max(0, int(found.get("total") or len(waiting)) - len(dropped)), "uploads": sent}
+    if dropped:
+        # 用户说这次不录的（`tasks.leave_out`）：单列出来，CC 能照实复述「这几张这次不录」
+        known = {str(row["doc_id"]): row for row in rows}
+        out["left_out"] = [{"doc_id": doc_id, **{key: known[doc_id][key] for key in ("ref", "party", "date")
+                                                 if doc_id in known and known[doc_id].get(key)}} for doc_id in sorted(dropped)]
     if entered:
         out["entered"] = entered
     if left:
@@ -100,16 +106,59 @@ NEXT_PREPARING = ("Nothing has been entered yet. waiting lists the documents thi
                   "entered in Express another way in the meantime (docnum is the Express number): they are already entered "
                   "and the task skips them; say so with the number, never that they disappeared. left lists documents from this "
                   "task's list that are no longer waiting for another reason (state: not_done, cancelled, queued elsewhere, "
-                  "or unknown): say what state each is in; the task does not enter them.")
+                  "or unknown): say what state each is in; the task does not enter them. left_out lists documents the user "
+                  "said not to enter this time (express_operator_control skip before the start): the write plan leaves them "
+                  "out; redo (retry) puts one back.")
 NEXT_ATTENTION = ("Some documents need the user: the cards in this conversation ask what is missing (one question covers "
                   "every document that needs the same answer). Point the user to them; do not ask the same thing again.")
 
 
+def _left_out(name) -> list:
+    return tasks.left_out(frappe._dict(left_out=frappe.db.get_value(
+        tasks.DOCTYPE, {"name": str(name), "owner": tasks._user()}, "left_out")))
+
+
+def _leave_out(view: dict, action: str, keys) -> dict:
+    """还没开始的任务（12-03 拼车 O2：开始前想跳过哪张都「请求无效」）：按此刻这家这个月的待录清单认单号（doc_id 或票号），
+    跳过的记进任务（`tasks.leave_out`），写入计划与交单都不含它；重做拿回来。认不出的照实回 ``not_waiting``，不笼统拒。"""
+    from pearnly_core.express_operator import api
+
+    if action not in tasks.CONTROL_ACTIONS:
+        frappe.throw(_("Invalid request"))
+    rows = [row for row in api.source_rows(view["company"], view.get("period") or "") if row.get("group") != "skip"]
+    by_id = {str(row["doc_id"]) for row in rows}
+    by_ref: dict = {}
+    for row in rows:
+        if row.get("ref"):
+            by_ref.setdefault(str(row["ref"]).strip(), str(row["doc_id"]))
+    known = set(_left_out(view["name"]))
+    wanted, unknown = [], []
+    for item in keys or []:
+        key = str(item).strip()
+        doc_id = key if key in by_id or (action == "retry" and key in known) else by_ref.get(key)
+        (wanted if doc_id else unknown).append(doc_id or key)
+    out: dict = {"status": "not_waiting", "not_waiting": unknown} if not wanted else {
+        "status": "left_out" if action == "skip" else "put_back", **tasks.leave_out(view["name"], action, wanted),
+        **({"not_waiting": unknown} if unknown else {})}
+    out["note"] = LEAVE_OUT_NOTE
+    return out
+
+
+LEAVE_OUT_NOTE = ("The task has not started. left_out is every document the user said not to enter this time; the write plan "
+                  "leaves them out (the documents themselves are unchanged and stay waiting for later). not_waiting lists "
+                  "what is not in this company's waiting list for the month: tell the user exactly which, do not guess. "
+                  "If a write plan was already said back, make it again before starting.")
+
+
 def control(tool_input) -> str:
-    """跳过 / 重做这个任务里的几张（按编号或单据编号）：记下，交给执行的电脑去做。"""
+    """跳过 / 重做这个任务里的几张（按编号或单据编号）：已交给电脑的记下，交给执行的电脑去做；还没开始的记在任务上，写入计划
+    不含它（``_leave_out``）。"""
     values = tool_input or {}
     name, action = str(values.get("task") or ""), str(values.get("action") or "")
-    docs = _numbered(tasks.read(name))
+    view = tasks.read(name)
+    if view["status"] == "preparing":
+        return json.dumps(_leave_out(view, action, values.get("documents")), ensure_ascii=False, default=str)
+    docs = _numbered(view)
     by_n = {row["n"]: row["doc_id"] for row in docs}
     by_id = {row["doc_id"] for row in docs}
     wanted = []
@@ -143,7 +192,9 @@ TOOLS = [
      "description": "Skip or redo documents of the Express entry task this conversation belongs to. action skip leaves "
                     "the documents out of this run; action redo (retry) enters them again. documents are the numbers from "
                     "express_operator_status (1, 2, ...) or their doc_id. The computer doing the task carries it out when it "
-                    "is online; say so if it is not. Only call it when the user asked for it.",
+                    "is online; say so if it is not. Before the task starts, documents are the doc_id (or document number) "
+                    "from waiting: skip keeps them out of the write plan this time, redo puts them back. Only call it when "
+                    "the user asked for it.",
      "input_schema": {"type": "object", "properties": {
          "task": {"type": "string"},
          "action": {"type": "string", "enum": list(tasks.CONTROL_ACTIONS)},

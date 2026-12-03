@@ -477,6 +477,7 @@ Leased By,取得したパソコン
 Leave blank to keep the current password.,空欄の場合、現在のパスワードを保持します。
 Leave blank to keep unchanged,空欄なら変更しません
 Leave empty to match from the DMS account automatically.,空欄の場合は DMS アカウントから自動照合します。
+Left Out,今回は記帳しない
 Line Amount,行金額
 Line Discount,行値引
 Line No,行番号
@@ -1251,6 +1252,7 @@ guide.reason.failed,処理エラー
 guide.reason.held,選択待ち
 guide.reason.last_write_result_unknown,結果不明
 guide.reason.ledger_needed,帳簿未選択
+guide.reason.left_out,記帳しない
 guide.reason.moved_to_not_entered,記帳しない
 guide.reason.no_account_set,帳簿がありません
 guide.reason.not_available,利用できません

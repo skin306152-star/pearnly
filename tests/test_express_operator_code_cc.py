@@ -125,7 +125,7 @@ def fake_frappe(state):
             return None
         if isinstance(field, list):  # 多列：同 Frappe 回一行（as_dict 时可按属性取）
             return types.SimpleNamespace(**{f: found[0].get(f) for f in field}, get=lambda key, row=found[0]: row.get(key))
-        return found[0][field]
+        return found[0].get(field)  # 没值的列同 Frappe 回 None（任务的 left_out 多数没有）
 
     def get_all(doctype, filters=None, fields=None, order_by="", limit_page_length=None, limit_start=0, **kwargs):
         state["queries"].append((doctype, dict(filters or {}), order_by, limit_page_length))

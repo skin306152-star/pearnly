@@ -477,6 +477,7 @@ Leased By,เครื่องที่รับงาน
 Leave blank to keep the current password.,เว้นว่างไว้หากไม่ต้องการเปลี่ยนรหัสผ่านปัจจุบัน
 Leave blank to keep unchanged,เว้นว่างไว้หากไม่แก้ไข
 Leave empty to match from the DMS account automatically.,เว้นว่างเพื่อจับคู่อัตโนมัติตามบัญชี DMS
+Left Out,ไม่บันทึกครั้งนี้
 Line Amount,จำนวนเงินรายบรรทัด
 Line Discount,ส่วนลดรายบรรทัด
 Line No,ลำดับบรรทัด
@@ -1251,6 +1252,7 @@ guide.reason.failed,เกิดข้อผิดพลาด
 guide.reason.held,ต้องเลือก
 guide.reason.last_write_result_unknown,ไม่ทราบผล
 guide.reason.ledger_needed,ยังไม่เลือกชุดบัญชี
+guide.reason.left_out,ไม่บันทึกบัญชี
 guide.reason.moved_to_not_entered,ไม่บันทึกบัญชี
 guide.reason.no_account_set,ไม่มีชุดบัญชี
 guide.reason.not_available,ใช้ไม่ได้

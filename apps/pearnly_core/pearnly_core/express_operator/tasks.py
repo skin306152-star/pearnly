@@ -450,6 +450,33 @@ def push_control(name, action: str, doc_ids) -> dict:
     return {"queued": added, "computer": doc.computer or ""}
 
 
+LEFT_OUT_MAX = 1000  # 同 `api.SOURCES_MAX`：一个月的待录单最多这么多张
+
+
+def left_out(doc) -> list:
+    """还没开始的任务里，用户在对话里说这次不录的单号（只表示这个任务这次不录，不改票本身的状态）。"""
+    found = frappe.parse_json(doc.get("left_out") or "[]") or []
+    return [str(item) for item in found if item] if isinstance(found, list) else []
+
+
+def leave_out(name, action: str, doc_ids) -> dict:
+    """准备中的任务：对话里说「跳过这几张」记进 ``left_out``，「重做 / 还是录」拿出来（12-03 拼车 O2：开始前没有跳过的路，
+    `push_control` 一律请求无效）。单号由调用方按此刻的待录清单认过；只给准备中的任务用。回此刻这次不录的全部单号。"""
+    if action not in CONTROL_ACTIONS:
+        frappe.throw(_("Invalid request"))
+    doc = _own(name, for_update=True)
+    _require_company(doc.company)
+    if doc.status != "preparing":
+        frappe.throw(_("Invalid request"))
+    wanted = [str(d) for d in doc_ids or [] if d]
+    kept = [d for d in left_out(doc) if action == "skip" or d not in wanted]
+    if action == "skip":
+        kept += [d for d in wanted if d not in kept]
+    doc.left_out = frappe.as_json(kept[-LEFT_OUT_MAX:]) if kept else ""
+    _save(doc)
+    return {"left_out": kept[-LEFT_OUT_MAX:]}
+
+
 def take_controls(name) -> list:
     """CC 页面取走还没做的跳过 / 重做（取走即清空，做没做成看任务进度）。"""
     doc = _own(name, for_update=True)

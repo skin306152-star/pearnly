@@ -1,0 +1,94 @@
+"""代录开始前「这次不录」（12-03 拼车 O2）：用户在代录对话里说跳过的单（任务的 ``left_out``）不进写入计划、也不交单，跳过原因
+``left_out``；票本身不动，下次的任务照常列出。``api.waiting`` 是写入计划（`assistant.write_plan.make`）与交单（`api.start`）共用的
+那份清单，ERP、Cowork 同一份（产品只给 ``sources`` / ``precheck``）。不连库。"""
+import importlib.util
+import json
+import sys
+import types
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class _Throw(Exception):
+    pass
+
+
+class LeftOutWaitingTests(unittest.TestCase):
+    def setUp(self):
+        self.tasks_rows = {"t1": {"name": "t1", "owner": "a@example.com", "left_out": json.dumps(["I:LI-2"])},
+                           "t2": {"name": "t2", "owner": "b@example.com", "left_out": json.dumps(["I:LI-1"])}}
+        frappe = types.ModuleType("frappe")
+        frappe.session = types.SimpleNamespace(user="a@example.com")
+        frappe._ = lambda text: text
+        frappe._dict = dict
+        frappe.whitelist = lambda *a, **k: (lambda fn: fn)
+
+        def throw(message, exc=None):
+            raise _Throw(message)
+
+        def get_value(doctype, filters, field):
+            row = self.tasks_rows.get(filters["name"])
+            return row.get(field) if row and row["owner"] == filters["owner"] else None
+
+        frappe.throw = throw
+        frappe.parse_json = lambda text: json.loads(text) if isinstance(text, str) else text
+        frappe.db = types.SimpleNamespace(get_value=get_value, commit=lambda: None)
+        sources = [{"doc_id": "I:LI-1", "group": "purchase"}, {"doc_id": "I:LI-2", "group": "purchase"},
+                   {"doc_id": "P:PI-9", "group": "skip"}]
+        products = types.SimpleNamespace(
+            sources=lambda company, period, offset, limit: {"documents": [dict(r) for r in sources], "next_offset": None},
+            precheck=lambda company, ids: {"documents": [{"doc_id": i, "state": "ready"} for i in ids]})
+        tasks = types.SimpleNamespace(DOCTYPE="Pearnly Express Operator Task", RESULT_UNKNOWN="push.result_unknown",
+                                      _user=lambda: frappe.session.user,
+                                      left_out=lambda doc: [str(i) for i in json.loads(doc.get("left_out") or "[]")])
+        listed = types.SimpleNamespace(remember=lambda task, company, rows: {}, gone=lambda *a, **k: [],
+                                       ENTERED="already_entered", LEFT="no_longer_waiting")
+        package = types.ModuleType("pearnly_core.express_operator")
+        package.listed, package.products, package.tasks = listed, products, tasks
+        package.shapes = types.SimpleNamespace(GROUPS=("purchase", "sales", "skip"))
+        package.uploads = types.SimpleNamespace()
+        originals = types.ModuleType("pearnly_core.originals")
+        originals.local_file, originals.upload_limits = types.SimpleNamespace(), types.SimpleNamespace()
+        rules = types.ModuleType("pearnly_core.originals.rules")
+        rules.UPLOAD_MAX_BYTES = 1
+        errors = types.ModuleType("pearnly_core.execution.errors")
+        errors.Deferred = type("Deferred", (Exception,), {})
+        stubs = {"frappe": frappe, "pearnly_core": types.ModuleType("pearnly_core"),
+                 "pearnly_core.express_operator": package, "pearnly_core.originals": originals,
+                 "pearnly_core.originals.rules": rules, "pearnly_core.execution": types.ModuleType("pearnly_core.execution"),
+                 "pearnly_core.execution.errors": errors}
+        self.saved = {key: sys.modules.get(key) for key in stubs}
+        sys.modules.update(stubs)
+        spec = importlib.util.spec_from_file_location("lo_api", ROOT / "apps/pearnly_core/pearnly_core/express_operator/api.py")
+        self.api = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.api)
+
+    def tearDown(self):
+        for key, value in self.saved.items():
+            if value is None:
+                sys.modules.pop(key, None)
+            else:
+                sys.modules[key] = value
+
+    def test_documents_left_out_of_the_task_are_skipped_with_their_own_reason(self):
+        doc_ids, _groups, skipped = self.api.waiting("CO-1", "2026-10", [], task="t1")
+        self.assertEqual(doc_ids, ["I:LI-1"])
+        self.assertIn({"doc_id": "I:LI-2", "reason": self.api.LEFT_OUT}, skipped)
+        self.assertIn({"doc_id": "P:PI-9", "reason": "moved_to_not_entered"}, skipped)
+
+    def test_only_this_task_counts_and_without_a_task_nothing_is_left_out(self):
+        self.assertEqual(self.api.waiting("CO-1", "2026-10", [])[0], ["I:LI-1", "I:LI-2"])            # 没有任务（直写）不读
+        self.assertEqual(self.api.waiting("CO-1", "2026-10", [], task="t2")[0], ["I:LI-1", "I:LI-2"])  # 别人的任务不算
+        self.assertEqual(self.api.waiting("CO-1", "2026-10", [], task="t9")[0], ["I:LI-1", "I:LI-2"])  # 没有这个任务
+
+    def test_the_reason_has_a_stop_exit_and_words(self):
+        stop_exits = (ROOT / "apps/pearnly_core/pearnly_core/assistant/stop_exits.py").read_text(encoding="utf-8")
+        self.assertIn(f'"{self.api.LEFT_OUT}": ask(', stop_exits)
+        words = (ROOT / "apps/pearnly_core/pearnly_core/i18n/messages.tsv").read_text(encoding="utf-8")
+        self.assertIn(f"\tguide.reason.{self.api.LEFT_OUT}\n", words)
+
+
+if __name__ == "__main__":
+    unittest.main()

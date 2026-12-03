@@ -184,10 +184,11 @@ def remember(company, answers, task=""):
         return precheck_products.remember(company, {str(doc_id): rows for doc_id, rows in answers.items() if rows})
 
 
-def waiting(company, period, again, task="") -> tuple[list, dict, list]:
-    """这家公司这个月此刻该交的全部单（按产品的资料顺序）、各自的分组、去掉的单 ``[{doc_id, reason}]``：资料分页取全，去掉人移到
-    「不入账」（skip）的、结果不明还没标的、同一张票已写进 Express 的（``again`` 里用户说了「再录一次」的照交）。不看页面加载了几页
-    （第 4 项）。写入计划（`assistant.write_plan`）按它定代录这次写哪几张。"""
+LEFT_OUT = "left_out"  # 写入计划跳过原因：用户在对话里说这次不录（`tasks.leave_out`）
+
+
+def source_rows(company, period) -> list:
+    """这家公司这个月此刻的全部资料行（产品 ``sources`` 分页取全、按单号去重）；超过 ``SOURCES_MAX`` 照实拒，不悄悄截断。"""
     rows, offset = [], 0
     while True:
         found = products.sources(company, str(period or ""), offset, PAGE_MAX)
@@ -199,10 +200,22 @@ def waiting(company, period, again, task="") -> tuple[list, dict, list]:
         offset = int(following)
     if len(rows) > SOURCES_MAX:
         frappe.throw(_("Invalid request"))
-    rows = list({str(row["doc_id"]): row for row in rows}.values())
+    return list({str(row["doc_id"]): row for row in rows}.values())
+
+
+def waiting(company, period, again, task="") -> tuple[list, dict, list]:
+    """这家公司这个月此刻该交的全部单（按产品的资料顺序）、各自的分组、去掉的单 ``[{doc_id, reason}]``：资料分页取全，去掉人移到
+    「不入账」（skip）的、用户在这段代录对话里说这次不录的（``task`` 的 ``left_out``）、结果不明还没标的、同一张票已写进 Express 的
+    （``again`` 里用户说了「再录一次」的照交）。不看页面加载了几页（第 4 项）。写入计划（`assistant.write_plan`）按它定代录这次写哪几张。"""
+    rows = source_rows(company, period)
     candidates = [str(row["doc_id"]) for row in rows if row.get("group") != "skip"]
     skipped = [{"doc_id": str(row["doc_id"]), "reason": "moved_to_not_entered"} for row in rows if row.get("group") == "skip"]
     if task:
+        # 用户在这段代录对话里说这次不录的（`tasks.leave_out`）：照「这次不录」跳过，票本身不动（12-03 拼车 O2）
+        left = set(tasks.left_out(frappe._dict(left_out=frappe.db.get_value(
+            tasks.DOCTYPE, {"name": str(task), "owner": tasks._user()}, "left_out"))))
+        skipped += [{"doc_id": doc_id, "reason": LEFT_OUT} for doc_id in candidates if doc_id in left]
+        candidates = [doc_id for doc_id in candidates if doc_id not in left]
         # 这次代录列出过、之后被直写写进账本的：照「同一张票已写进账本」跳过，带单号（不凭空消失，主会话 11-24）
         snapshot = listed.remember(str(task), company, rows)
         for row in listed.gone(company, snapshot, [row["doc_id"] for row in rows]):

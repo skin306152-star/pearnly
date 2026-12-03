@@ -968,6 +968,7 @@ Proxy Entry Task	代录任务	งานบันทึกแทน	代行入力�
 User Turn	用户消息序号	ลำดับข้อความผู้ใช้	ユーザーメッセージ番号
 Last Stop At	最近一次停止	หยุดล่าสุดเมื่อ	最終停止日時
 Pending Controls	待执行的操作	การดำเนินการที่รออยู่	保留中の操作
+Left Out	本次不录	ไม่บันทึกครั้งนี้	今回は記帳しない
 Request Key	请求键	คีย์คำขอ	リクエストキー
 Recognition Task	识别任务	งานอ่านเอกสาร	認識タスク
 Uploaded At	上传时间	เวลาอัปโหลด	アップロード日時
@@ -1095,6 +1096,7 @@ No account set	没有账套	ไม่มีชุดบัญชี	帳簿があ
 Period mismatch	期间不符	งวดไม่ตรง	期間が一致しません	guide.reason.account_period_mismatch
 Account set not chosen	未选账套	ยังไม่เลือกชุดบัญชี	帳簿未選択	guide.reason.ledger_needed
 Skip	不入账	ไม่บันทึกบัญชี	記帳しない	guide.reason.moved_to_not_entered
+Skip	不入账	ไม่บันทึกบัญชี	記帳しない	guide.reason.left_out
 Processing error	处理出错	เกิดข้อผิดพลาด	処理エラー	guide.reason.failed
 Needs a choice	待选择	ต้องเลือก	選択待ち	guide.reason.undecided_items
 Not supported	不支持	ไม่รองรับ	対応していません	guide.reason.unsupported

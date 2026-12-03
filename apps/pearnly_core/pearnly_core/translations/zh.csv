@@ -477,6 +477,7 @@ Leased By,领取的电脑
 Leave blank to keep the current password.,留空则不修改当前密码。
 Leave blank to keep unchanged,留空则不修改
 Leave empty to match from the DMS account automatically.,留空则按 DMS 账号自动匹配
+Left Out,本次不录
 Line Amount,行金额
 Line Discount,行折扣
 Line No,行号
@@ -1251,6 +1252,7 @@ guide.reason.failed,处理出错
 guide.reason.held,待选择
 guide.reason.last_write_result_unknown,结果不明
 guide.reason.ledger_needed,未选账套
+guide.reason.left_out,不入账
 guide.reason.moved_to_not_entered,不入账
 guide.reason.no_account_set,没有账套
 guide.reason.not_available,不可用
