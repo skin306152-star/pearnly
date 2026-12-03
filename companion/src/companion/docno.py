@@ -9,13 +9,15 @@
 - :func:`counter_number` —— Express 计数器出号（ISRUN 的下一个号，收款 RE、库存单 / 调拨原生流水号 OU0000002 这类）判占用：候选号只会
   ≥ 当前计数器，文件只记「编号 ≥ 记录时计数器」的号（连软删行，通常很少）；占用 = 文件里的 ∪ 水位后新增段 ∪ 索引里未删行命中。
   计数器比上次记录时小（有人手工调回）→ 不信文件、整表重播。
-- :func:`collect` —— 通用的「从水位之后的新增段收集」：调用方给一个从行里认值的函数（例：``writer_id.cc_vouchers`` 认 CREBY 是机器
-  标记的凭证号），文件里存认出的值集合，之后只读新增段。
+- :func:`collect` —— 通用的「从水位之后的新增段收集」：调用方给一个从行里认值的函数（例：``dbf_refund`` 认退货单的原单号），
+  文件里存认出的值集合，之后只读新增段。集合要整份读写，只给认出的值很少的用途（会随写单一直涨的，例「CC 写过的全部凭证」，改按需查）。
 
 文件里只有盘上已有行的事实，不含这次要发的号，所以一张单写成、撤回、失败都不用回头改它。每个用途各自一个水位（同一张表的
 取号与收集各记各的，互不拖累）。水位不可信 → 整表重播一次：文件没有 / 坏 / 版本不符 / 行数比水位少 / 水位那一行的值换了（PACK、ZAP）。
 
-写回用临时文件 + 替换；调用方持账套写者锁 PEARNLY.LCK 时在锁内读改写。没持锁时同时写也只是丢一次水位（下次多读几行），不会发重号。
+写回用临时文件 + 替换，在 PEARNLY.LCK 第 2 个字节的字节锁里（与账套写者锁的第 1 个字节互不相挡，读路径锁外也能写）锁内重读、只换自己
+用途的段，两台 CC 同时写不互相盖掉；锁不到只是这次不写（下次多读几行），不会发重号。文件大小与历史长度无关：取号段只管近两年的日期、
+最多 MAX_HEADS 个，集合段超过 MAX_ITEMS 不记；旧版 / 超量的段读到即裁（:func:`_migrate`）。
 写不了（只读共享等）只记日志、照常出结果。
 
 已知极端（记在任务记录与已知问题）：Express 把水位之前的某一行**原地**改成我方格式的号、再把它删掉 —— 这个号不在文件里、也不在
@@ -23,10 +25,13 @@
 """
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import re
 import tempfile
+import threading
+import time
 from pathlib import Path
 from typing import Callable, Dict, Iterable, Optional, Set
 
@@ -41,6 +46,15 @@ log = get_logger(__name__)
 FILE = "PEARNLY.DOCNO"   # 与 PEARNLY.LCK 同在账套目录
 VERSION = 1
 _HEAD = re.compile(r".*\d{6}-\Z", re.S)   # 我方号的「前缀+佛历日期-」
+
+# 文件大小与历史长度无关（12-04 提速验收）：
+# - 取号（max:*）只记日期在「今天往前 WINDOW_DAYS 天」之后的「前缀+日期-」（``since`` 记从哪天起是全的），最多 MAX_HEADS 个（超了从
+#   最早的日期整天整天地丢，``since`` 跟着往后挪）；更早日期的号被请求时整表扫（标准答案），不写回。
+# - 计数器出号（run:*）只记 ≥ 计数器的号，超过 MAX_ITEMS 个不记（下次整表重播）；新增段收集（set:*）同上。
+WINDOW_DAYS = 740
+MAX_HEADS = 4000
+MAX_ITEMS = 2000
+LOCK_SECONDS = 3.0
 
 
 # ── 取号 ─────────────────────────────────────────────────────────────────────────────────────────
@@ -70,16 +84,20 @@ def max_used(account_dir, table: str, head: str, *, field: str = "DOCNUM", opene
         part = f"max:{field.upper()}"
         data = _load(account_dir)
         entry = _trusted(data, table, part, t, rows, field, "max")
+        since = max(_window(), entry[2] if entry is not None else 0)
+        if _day(head) < since:   # 文件不管这么早的日期：整表扫（标准答案），不写回
+            return max([scan_max(t, head, field), *(_pending_seq(v, head) for v in pending)])
         if entry is None:
-            maxes = _fold({}, t, field)   # 播种：整表（连软删行）
+            maxes = _fold({}, t, field, since)   # 播种：整表（连软删行）
         else:
-            mark, maxes = entry
-            maxes = _fold(maxes, (t[i] for i in range(mark, rows)), field)   # 只读水位之后新增的行
+            mark, maxes, _since = entry
+            maxes = _fold(maxes, (t[i] for i in range(mark, rows)), field, since)   # 只读水位之后新增的行
         seq = max(0, maxes.get(head, 0))
+        maxes, since = _trim(maxes, since)
         live = cdx_lookup.find_prefix(account_dir, table, field, head, deleted=False)
         # 水位之前被原地改成这个号的未删行：按索引找；用不了索引（没有 runner / 缺标签）整表未删行兜底
         seq = max(seq, scan_max(S.live_rows(t) if live is None else cdx_lookup.records(t, live, live=True), head, field))
-        _save(account_dir, data, table, part, {"rows": rows, "tail": _tail(t, rows, field), "max": maxes})
+        _save(account_dir, data, table, part, {"rows": rows, "tail": _tail(t, rows, field), "since": since, "max": maxes})
     return max([seq, *(_pending_seq(v, head) for v in pending)])
 
 
@@ -136,7 +154,8 @@ def counter_number(account_dir, table: str, prefix: str, current: str, *, field:
             if _run_number(value, prefix) is not None:
                 used.add(value)
         used = {v for v in used if _run_number(v, prefix) is not None and _run_number(v, prefix) >= number}   # 低于计数器的号不会再是候选
-        _save(account_dir, data, table, key, {"rows": rows, "tail": _tail(t, rows, field), "floor": number, "items": sorted(used)})
+        if len(used) <= MAX_ITEMS:
+            _save(account_dir, data, table, key, {"rows": rows, "tail": _tail(t, rows, field), "floor": number, "items": sorted(used)})
         live_all: Optional[Set[str]] = None
         for _ in range(max(1, limit // batch)):
             candidates = []
@@ -169,7 +188,7 @@ def collect(account_dir, table: str, part: str, pick: Callable[[object], Iterabl
             opened=None, seed: Optional[Callable[[], Iterable[str]]] = None) -> Set[str]:
     """``pick(行)`` 认出的值的集合（行连软删行一起交给 ``pick``，要不要软删行由它定）。文件里存这个集合，之后只读水位之后的新增行。
 
-    ``part``：用途名（例 ``"cc"``）；``field``：水位那一行拿来认 PACK 的栏（例 ``"VOUCHER"``）。``seed``：整表重播时用调用方自己的
+    ``part``：用途名（例 ``"refund-sr"``）；``field``：水位那一行拿来认 PACK 的栏（例 ``"VOUCHER"``）。``seed``：整表重播时用调用方自己的
     整表读法（例：按字节快读），没给用 ``pick`` 逐行读。注意集合只增不减：水位之前的行后来被删 / 改，集合里仍留着当时认出的值。"""
     with _table(account_dir, table, opened) as t:
         rows = len(t)
@@ -184,7 +203,8 @@ def collect(account_dir, table: str, part: str, pick: Callable[[object], Iterabl
             for i in range(mark, rows):
                 items.update(pick(t[i]))
         items = {str(v) for v in items}
-        _save(account_dir, data, table, key, {"rows": rows, "tail": _tail(t, rows, field), "items": sorted(items)})
+        if len(items) <= MAX_ITEMS:   # 超了不记（下次整表重播），文件不随它涨
+            _save(account_dir, data, table, key, {"rows": rows, "tail": _tail(t, rows, field), "items": sorted(items)})
     return items
 
 
@@ -219,12 +239,13 @@ def _tail(table, rows: int, field: str) -> str:
     return _value(table[rows - 1], field) if rows else ""
 
 
-def _fold(maxes: Dict[str, int], rows, field: str) -> Dict[str, int]:
-    """把这些行（连软删行）里我方格式的号并进 ``{「前缀+日期-」: 最大序号}``；拆法与 :func:`scan_max` 的前缀判断逐字一致。"""
+def _fold(maxes: Dict[str, int], rows, field: str, since: int = 0) -> Dict[str, int]:
+    """把这些行（连软删行）里我方格式的号并进 ``{「前缀+日期-」: 最大序号}``；拆法与 :func:`scan_max` 的前缀判断逐字一致。
+    日期早于 ``since``（:func:`_day`）的不记。"""
     for r in rows:
         value = _value(r, field)
         for i, ch in enumerate(value):
-            if ch != "-" or not _HEAD.match(value[: i + 1]):
+            if ch != "-" or not _HEAD.match(value[: i + 1]) or _day(value[: i + 1]) < since:
                 continue
             try:
                 seq = int(value[i + 1:])
@@ -233,6 +254,82 @@ def _fold(maxes: Dict[str, int], rows, field: str) -> Dict[str, int]:
             if seq > maxes.get(value[: i + 1], 0):
                 maxes[value[: i + 1]] = seq
     return maxes
+
+
+# 不再存的用途（12-04 提速验收：``GLJNL`` 的 ``set:cc`` 是「CC 写过的全部凭证号」，随 CC 写的凭证一直涨，BIGB 上 12.5 MB 每次整份
+# 读写；改由 ``writer_id.cc_written`` 按需查凭证头）
+_RETIRED = (("GLJNL", "set:cc"),)
+_DROPPED = "_dropped"   # 只在内存里：这次读到的文件带着已不用的段，写回时即使本用途没变也要写
+
+
+def _day(head: str) -> int:
+    """「…YYMMDD-」→ 可比大小的日期（佛历年；两位年 50–99 记 25xx、00–49 记 26xx）。只当排序 / 窗口用，判据不靠它。"""
+    digits = head[-7:-1]
+    yy, mm, dd = int(digits[:2]), int(digits[2:4]), int(digits[4:6])
+    return ((2500 if yy >= 50 else 2600) + yy) * 10000 + mm * 100 + dd
+
+
+def _today() -> dt.date:
+    return dt.date.today()
+
+
+def _window() -> int:
+    """取号文件管的最早日期：今天往前 :data:`WINDOW_DAYS` 天（约两个会计年度）。"""
+    day = _today() - dt.timedelta(days=WINDOW_DAYS)
+    return (day.year + 543) * 10000 + day.month * 100 + day.day
+
+
+def _trim(maxes: Dict[str, int], since: int):
+    """丢掉早于 ``since`` 的「前缀+日期-」；超过 :data:`MAX_HEADS` 个时从最早的日期整天丢、``since`` 跟着挪 → (maxes, since)。"""
+    maxes = {head: seq for head, seq in maxes.items() if _day(head) >= since}
+    if len(maxes) > MAX_HEADS:
+        days = sorted({_day(head) for head in maxes}, reverse=True)
+        kept, count = days[0], 0
+        per_day: Dict[int, int] = {}
+        for head in maxes:
+            per_day[_day(head)] = per_day.get(_day(head), 0) + 1
+        for day in days:
+            if count + per_day[day] > MAX_HEADS:
+                break
+            count, kept = count + per_day[day], day
+        since = days[0] + 1 if count == 0 else kept
+        maxes = {head: seq for head, seq in maxes.items() if _day(head) >= since}
+    return maxes, since
+
+
+def _migrate(data: dict) -> bool:
+    """旧版 / 超量的段读到时就地裁剪（不报错）：去掉不再存的用途，取号段按窗口与上限裁，超量的集合段丢掉（下次整表重播）。
+    改了回 True（写回时整份重写一次）。"""
+    changed = False
+    for table, key in _RETIRED:
+        if (data["tables"].get(table) or {}).pop(key, None) is not None:
+            changed = True
+    window = _window()
+    for parts in data["tables"].values():
+        for key in list(parts):
+            entry = parts[key]
+            if not isinstance(entry, dict):
+                continue
+            if key.startswith("max:") and isinstance(entry.get("max"), dict):
+                old_since = entry.get("since", 0)
+                if not isinstance(old_since, int) or isinstance(old_since, bool):
+                    parts.pop(key)
+                    changed = True
+                    continue
+                try:
+                    maxes, since = _trim(entry["max"], max(window, old_since))
+                except (TypeError, ValueError):
+                    parts.pop(key)
+                    changed = True
+                    continue
+                if maxes != entry["max"] or since != old_since:
+                    entry["max"], entry["since"] = maxes, since
+                    changed = True
+            elif (key.startswith("run:") or key.startswith("set:")) and isinstance(entry.get("items"), list) \
+                    and len(entry["items"]) > MAX_ITEMS:
+                parts.pop(key)
+                changed = True
+    return changed
 
 
 def _load(account_dir) -> Optional[dict]:
@@ -244,6 +341,8 @@ def _load(account_dir) -> Optional[dict]:
         return None
     if not all(isinstance(v, dict) for v in data["tables"].values()):
         return None
+    if _migrate(data):   # 旧版 / 超量的段：读到即裁，下一次写回时整份重写
+        data[_DROPPED] = True
     return data
 
 
@@ -268,31 +367,100 @@ def _trusted(data: Optional[dict], table: str, key: str, opened, rows: int, fiel
             return None
     if _tail(opened, mark, field) != tail:   # PACK 后又追加：行数没少，但水位那一行换了
         return None
+    if kind == "max":
+        since = entry.get("since", 0)
+        return (mark, body, since if isinstance(since, int) and not isinstance(since, bool) else 0)
     return (mark, body, entry["floor"]) if kind == "run" else (mark, body)
 
 
 def _save(account_dir, data: Optional[dict], table: str, key: str, entry: dict) -> None:
-    """把这个用途的新水位写回（``data``：这次调用开头读到的整份文件）；和文件里已有的一样就不写（读路径不白写账套目录）。"""
+    """把这个用途的新水位写回（``data``：这次调用开头读到的整份文件）；和文件里已有的一样就不写（读路径不白写账套目录）。
+
+    靠什么锁：写回在 :func:`_locked` 里——账套目录 ``PEARNLY.LCK`` 的第 2 个字节（字节锁，经 SMB 对别的电脑同样有效；第 1 个字节是
+    账套写者锁 ``account_write_lock.held``，互不相挡，所以持不持写者锁都能写）+ 本进程内的线程锁。锁内重读一次文件、只换这个用途的段
+    再写回，别的用途刚写的段不会被盖掉。锁不到（3 秒）就不写，只记日志（下次多读几行，不会发重号）。"""
     folder = Path(account_dir)
-    if data is not None and (data["tables"].get(table) or {}).get(key) == entry:
+    dropped = bool(data.pop(_DROPPED, False)) if data is not None else False
+    if data is not None and not dropped and (data["tables"].get(table) or {}).get(key) == entry:
         return
-    # 用开头读到的那份（不再读一次）：没持锁的同时写最多盖掉别的用途刚推的水位，下次多读几行，不会发重号
-    data = data if data is not None else {"v": VERSION, "tables": {}}
-    data["tables"].setdefault(table, {})[key] = entry
     try:
-        fd, tmp = tempfile.mkstemp(prefix=".docno-", dir=str(folder))
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
-            os.replace(tmp, folder / FILE)
-        except BaseException:
+        with _locked(folder):
+            fresh = _load(folder)
+            if fresh is not None and not fresh.pop(_DROPPED, False) and (fresh["tables"].get(table) or {}).get(key) == entry:
+                return
+            fresh = fresh if fresh is not None else {"v": VERSION, "tables": {}}
+            fresh.pop(_DROPPED, None)
+            fresh["tables"].setdefault(table, {})[key] = entry
+            fd, tmp = tempfile.mkstemp(prefix=".docno-", dir=str(folder))
             try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
-    except OSError as e:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump(fresh, f, ensure_ascii=False, separators=(",", ":"))
+                os.replace(tmp, folder / FILE)
+            except BaseException:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+                raise
+    except (OSError, TimeoutError) as e:
         log.warning("[docno] %s %s watermark not saved (the next call reads more rows): %s", table, key, e)
+
+
+_THREADS = threading.Lock()
+_LOCK_FILE = "PEARNLY.LCK"   # 同 ``account_write_lock.LOCK_NAME``；那边锁第 1 个字节，这里锁第 2 个
+
+
+class _locked:
+    """独占 ``PEARNLY.DOCNO`` 的读改写：本进程的线程锁 + ``PEARNLY.LCK`` 第 2 个字节的字节锁（Windows，别的电脑、别的进程；开发机锁目录）。"""
+
+    def __init__(self, folder: Path):
+        self._folder, self._fd = folder, None
+
+    def __enter__(self):
+        deadline = time.monotonic() + LOCK_SECONDS
+        if not _THREADS.acquire(timeout=LOCK_SECONDS):
+            raise TimeoutError("docno lock (thread)")
+        try:
+            # Windows：PEARNLY.LCK 第 2 个字节；其它系统（开发 / 测试）flock 与写者锁的 flock 会互相挡，改锁账套目录本身
+            self._fd = (os.open(str(self._folder / _LOCK_FILE), os.O_RDWR | os.O_CREAT, 0o666) if os.name == "nt"
+                        else os.open(str(self._folder), os.O_RDONLY))
+            while True:
+                try:
+                    _byte_lock(self._fd, True)
+                    return self
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("docno lock (file)") from None
+                    time.sleep(0.02)
+        except BaseException:
+            if self._fd is not None:
+                os.close(self._fd)
+                self._fd = None
+            _THREADS.release()
+            raise
+
+    def __exit__(self, *exc):
+        try:
+            _byte_lock(self._fd, False)
+        except OSError:
+            pass
+        finally:
+            os.close(self._fd)
+            self._fd = None
+            _THREADS.release()
+        return False
+
+
+def _byte_lock(fd: int, take: bool) -> None:
+    if os.name == "nt":
+        import msvcrt
+
+        os.lseek(fd, 1, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_NBLCK if take else msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(fd, (fcntl.LOCK_EX | fcntl.LOCK_NB) if take else fcntl.LOCK_UN)
 
 
 class _table:

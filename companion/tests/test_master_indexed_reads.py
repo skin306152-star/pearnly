@@ -187,7 +187,8 @@ def test_backfill_through_the_indexes_matches_the_whole_table_read(datat, tmp_pa
     other = tmp_path / "copy"
     shutil.copytree(datat, other)
     marks = []
-    monkeypatch.setattr(writer_id, "cc_vouchers", lambda d: marks.append(d) or {"RR0000003"})
+    monkeypatch.setattr(writer_id, "cc_vouchers", lambda d: {"RR0000003"})
+    monkeypatch.setattr(writer_id, "cc_written", lambda d, v: marks.append(d) or {"RR0000003"} & set(v))
 
     _whole(monkeypatch)
     want = _backfill(datat)
@@ -204,6 +205,7 @@ def test_backfill_with_no_candidate_lines_reads_no_heads_vouchers_or_details(dat
     from companion import writer_id
 
     monkeypatch.setattr(writer_id, "cc_vouchers", lambda d: pytest.fail("vouchers read"))
+    monkeypatch.setattr(writer_id, "cc_written", lambda d, v: pytest.fail("vouchers read"))
     calls = []
     _indexed(monkeypatch, calls)
     assert _backfill(datat)[0] == []
