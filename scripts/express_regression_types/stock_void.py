@@ -1,8 +1,7 @@
-"""作废库存单 OU / JU / TK（照写全路径 W4）：作废真账里最新一张未作废的（原生作废：单头 C、明细打删除标记、分录金额清空、结存与链回写前）。"""
+"""作废库存单（照写全路径 W4）：原始副本里先用新写法写一张领用 OU（领不了写调增 JU），新旧两份再作废它；写不成才作废真账里现成的。"""
 from __future__ import annotations
 
 import importlib.util
-from decimal import Decimal
 from pathlib import Path
 
 
@@ -19,8 +18,7 @@ READBACK = ("dbf_void", "_verify")
 
 
 def plan(acct: Path):
-    return _common().void_plan(acct, transfer=False)
-
+    return _common().seeded_void(acct, transfer=False)
 
 def write(payload: dict, book: Path):
     return _common().write_void(payload, book)

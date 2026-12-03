@@ -1,8 +1,7 @@
-"""作废调拨 RL（照写全路径 W4）：作废真账里最新一张未作废的调拨（单头 C、那一对明细打删除标记、两仓结存回滚）。"""
+"""作废调拨 RL（照写全路径 W4）：原始副本里先用新写法写一张调拨，新旧两份再作废它；账套没有 RL 簿或不到两个仓时作废现成的。"""
 from __future__ import annotations
 
 import importlib.util
-from decimal import Decimal
 from pathlib import Path
 
 
@@ -19,8 +18,7 @@ READBACK = ("dbf_void", "_verify")
 
 
 def plan(acct: Path):
-    return _common().void_plan(acct, transfer=True)
-
+    return _common().seeded_void(acct, transfer=True)
 
 def write(payload: dict, book: Path):
     return _common().write_void(payload, book)
