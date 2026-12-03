@@ -179,7 +179,7 @@ def test_direct_writes_are_handled_with_the_beat(monkeypatch):
     poll._stop = False
     poll._batch_stats = {}
     used = []
-    monkeypatch.setattr(poll, "_beating", lambda run, limit=None: used.append(limit) or run(), raising=False)
+    monkeypatch.setattr(poll, "_beating", lambda run, limit=None, name="": used.append(limit) or run(), raising=False)
     cfg = SimpleNamespace(profile_id="P1")
     task = SimpleNamespace(id="T1", payload={"direction": "receipt"}, invoice_no="RE1")
     poll.handle_task(cfg, None, task, None, "en", write=lambda *a, **k: None)

@@ -420,7 +420,9 @@ def _handle_dbf_task(
     outcome = _outcome_for(res.error_code)
     if outcome == "waiting_lock" and res.error_code == ERR_WAITING_LOCK:
         log.warning(f"… dbf task {task.id} waiting_lock: {res.error_code} · {res.error}")
-        return _ack_express_busy(qc, task, res.error, meta)
+        outcome = _ack_express_busy(qc, task, res.error, meta)
+        activity("log_record_fail", lang=cfg.ui_lang, err=res.error or res.error_code)
+        return outcome
     _busy_waits.pop(str(task.id), None)
     log.warning(f"✗ dbf task {task.id} {outcome}: {res.error_code} · {res.error}")
     qc.ack_failure(

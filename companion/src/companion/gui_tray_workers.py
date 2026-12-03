@@ -113,7 +113,7 @@ class PollWorker(QThread):
         except Exception:
             return ""
 
-    def _beating(self, run, limit: Optional[float] = None):
+    def _beating(self, run, limit: Optional[float] = None, name: str = "operator-liveness"):
         """代录一张要几十秒到几分钟（等人停手、Express 慢时等画面）：这段时间旁路每秒盖一次存活时标，看门狗不把取任务线程
         当卡死重启（11-01 录制机：暂停等人时判卡死 184 秒、重启取任务线程，新线程接着领后面的单，和还在录的那张撞在一起，
         后面每张都「命令被禁用」）。代录自己有时限（画面宽限、服务器断线等待），真卡住由它转人工。
@@ -127,7 +127,7 @@ class PollWorker(QThread):
                     return
                 self._live.tick()
 
-        threading.Thread(target=beat, name="operator-liveness", daemon=True).start()
+        threading.Thread(target=beat, name=name, daemon=True).start()
         try:
             return run()
         finally:
@@ -155,7 +155,7 @@ class PollWorker(QThread):
                 # 直写一张在大账套上要几分钟（写前备份、重建索引经网络盘，12-03 NLT 一笔 331 秒）：写的时候照样盖存活时标，
                 # 看门狗不在正常的长写入中途判卡死、重启取任务线程（5 分钟 3 次后停手不再领单）；超过上限才放手交给看门狗
                 outcome = self._beating(lambda: write(cfg, queue, task, index_batch=index_batch),
-                                        limit=DIRECT_WRITE_BEAT_SECONDS)
+                                        limit=DIRECT_WRITE_BEAT_SECONDS, name="write-liveness")
         except Exception:
             batch["fail"] += 1
             batch["sessions"].add(_session(task))
