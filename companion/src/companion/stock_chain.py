@@ -304,13 +304,16 @@ def verify(account_dir, expected: Dict[Key, dict]) -> List[str]:
     problems: List[str] = []
     table = stock_location._open(account_dir, stock_location.TABLE, dbf.READ_ONLY)
     try:
-        found = {}
+        found, rows = {}, {}
         for rec in stock_location.rows_where(account_dir, table, stock_location.TABLE, "STKCOD", {key[0] for key in expected}):
             key = (stock_location._text(rec, "STKCOD"), stock_location._text(rec, "LOCCOD"))
             if key in expected and key not in found:
                 found[key] = {name: stock_location._value(rec, name) for name in expected[key]}
+                rows[key] = dbf.recno(rec) + 1
     finally:
         table.close()
+    from . import shared_write as W
+
     for key, values in expected.items():
         got = found.get(key)
         if got is None:
@@ -318,6 +321,13 @@ def verify(account_dir, expected: Dict[Key, dict]) -> List[str]:
             continue
         for name, value in values.items():
             have = got.get(name)
+            if isinstance(value, float):
+                moved = abs(_dec(have) - _dec(value)) > Decimal("0.000001")
+            else:
+                moved = str(have or "").rstrip() != str(value or "").rstrip()
+            # 照写：本单比对后改写进去、之后又变了 = Express 放锁后又存了同一件品，不判失败（同 stock_location.verify）
+            if moved and W.moved_after_us(stock_location.TABLE, rows.get(key), name):
+                continue
             if isinstance(value, float):
                 if abs(_dec(have) - _dec(value)) > Decimal("0.000001"):
                     problems.append(f"STLOC {key} {name} {have!r} != {value!r}")

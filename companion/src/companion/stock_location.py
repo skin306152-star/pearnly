@@ -323,19 +323,25 @@ def verify(account_dir, expected: Dict[tuple, dict]) -> None:
     if table is None:
         raise LocationVerifyError("STLOC missing after write", {"kind": "readback_verify", "table": TABLE})
     try:
-        found = {}
+        found, rows = {}, {}
         for rec in rows_where(account_dir, table, TABLE, "STKCOD", {key[0] for key in expected}):
             key = (_text(rec, "STKCOD"), _text(rec, "LOCCOD"))
             if key in expected and key not in found:
                 found[key] = {name: _value(rec, name) for name in expected[key]}
+                rows[key] = dbf.recno(rec) + 1
     finally:
         table.close()
+    from . import shared_write as W
+
     for key, values in expected.items():
         got = found.get(key)
         for name, want in values.items():
             have = None if got is None else got.get(name)
             same = have == want if not isinstance(want, float) else (
                 have is not None and abs(_dec(have) - _dec(want)) <= _TOLERANCE)
+            # 照写：这一栏是本单比对后改写进去的、之后又变了 = Express 在我们放锁后又存了同一件品（不是我们没写对），不判失败
+            if not same and got is not None and W.moved_after_us(TABLE, rows.get(key), name):
+                continue
             if not same:
                 raise LocationVerifyError(
                     f"STLOC {key[0]}@{key[1]} {name} {have!r} != {want!r}",
