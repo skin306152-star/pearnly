@@ -252,8 +252,17 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
       //    任一行锁不到就全部放开、退避后整批重试（不持一个等一个，不与 Express 互等）；锁全后逐栏比对，全对上才写，写完即放。
       //    以前整批（含追加）都持着行锁，跨网络一笔进货持锁 3.4 秒，另一台 / Express 锁不到；先锁后写也避免了先改 STMAS 到 STLOC
       //    才撞上、撤不回。②里撞上或锁不到：撤回①追加的行（只有我们自己的行，撤得干净），回 conflict= 由 CC 稍后重写。
+      // ⓪ 追加之前先试一遍：要改的已有行锁得到、旧值都对得上才往下（立刻放开）；锁不到 / 对不上就什么都不写、回 conflict=
+      //    （12-04 实测：Express 卡在报错框一直占着行，CC 每次重试都先追加再撤回，白用掉 46 个单号）。只是预检，②照旧锁内再比一次。
+      aRes := PreLockAll(cDir, aOps, hHeads, nUndo, aDone)
+      UnlockAll()
+      IF ! aRes[1]
+         cFail := aRes[2]
+         lConflict := Left(cFail, 9) == "conflict="
+      ENDIF
+      s_nHeld := 0
       nA0 := QpcUs()
-      FOR i := 1 TO Len(aOps)
+      FOR i := 1 TO iif(Empty(cFail), Len(aOps), 0)
          aParts := hb_ATokens(aOps[i], "|")
          IF aParts[1] == "A"
             IF s_nHalf == 0
@@ -487,6 +496,19 @@ STATIC FUNCTION DoErase(cTable, nRec, nOp, nUndo, aDone)
    ENDIF
    Release(cTable, nRec)
    RETURN { .T., "" }
+
+STATIC PROCEDURE UnlockAll()
+   // 放开 PreLockAll 锁住的全部行（⓪预检后用；②之后由 CLOSE DATABASES 一起放）
+   LOCAL cKey, nAt
+   FOR EACH cKey IN hb_HKeys(s_hLocked)
+      nAt := At(":", cKey)
+      IF Select(Left(cKey, nAt - 1)) > 0
+         dbSelectArea(Left(cKey, nAt - 1))
+         dbRUnlock(Val(SubStr(cKey, nAt + 1)))
+      ENDIF
+   NEXT
+   s_hLocked := { => }
+   RETURN
 
 STATIC FUNCTION PreLockAll(cDir, aOps, hHeads, nUndo, aDone)
    LOCAL aRows := {}, aParts, i, j, nEnd := hb_MilliSeconds() + s_nLockSecs * 1000, nTry := 0, lAll, aVals, nF, nBack
