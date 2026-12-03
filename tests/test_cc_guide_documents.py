@@ -236,6 +236,20 @@ class Walk(Base):
         found = run.answer(found["run"], {"documents": ["F1"]}, found["version"])
         self.assertEqual((found["stage"], read), (documents.READING, [["F1"]]))
 
+    def test_a_failed_reading_line_says_why(self):
+        # 12-03 #2：识别行失败只给码，卡上只剩「失败」
+        ATTRS["app.uploads"] = lambda ctx, batches: {"files": [{"batch": b, "state": "failed", "reason": "not_available"}
+                                                               for b in batches], "doc_ids": [], "wait": False}
+        saved = frappe._
+        frappe._ = lambda text: {"guide.reason.not_available": "不可用"}.get(text, text)
+        try:
+            found = run.start("S1", "purchase")
+            found = run.answer(found["run"], {"documents": ["F1"]}, found["version"])
+        finally:
+            frappe._ = saved
+        [line] = found["uploads"]["files"]
+        self.assertEqual((line["reason"], line["reason_text"]), ("not_available", "不可用"))
+
     def test_a_payment_of_one_party_on_two_tickets_is_one_question_and_answers_go_through_the_guided_record(self):
         name, found = self.to_card()
         self.assertEqual(found["stage"], documents.ASKING)

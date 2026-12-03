@@ -410,6 +410,16 @@ def _facts(found: Mapping[str, Any]) -> Dict[str, Any]:
     return {key: list(found.get(key) or ()) for key in (card_contracts.WAITING, card_contracts.NOT_WRITABLE) if found.get(key)}
 
 
+def _with_reason(item: Mapping[str, Any]) -> Dict[str, Any]:
+    """识别行：产品只给了原因码的补上那一句（共用原因表；12-03 #2 卡上只剩「失败」、不说为什么），翻不出的不造字。"""
+    item = dict(item)
+    if item.get("reason") and not item.get("reason_text"):
+        text = _fact_text(str(item["reason"]))
+        if text:
+            item["reason_text"] = text
+    return item
+
+
 @in_conversation
 def view(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, Any]:
     """给页面的那一段（``guide.run.view`` 并进去）：交文件 / 识别中 / 题卡 / 复核。"""
@@ -429,7 +439,8 @@ def view(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, A
             out["refused"] = {FILE_KEY: {"code": COMPANY_NEEDED, "text": _text("guide.refused." + COMPANY_NEEDED, {})}}
         return out
     if now.get("uploads"):
-        out["uploads"] = {"files": list(now["uploads"].get("files") or ()), "wait": bool(now["uploads"].get("wait"))}
+        out["uploads"] = {"files": [_with_reason(item) for item in now["uploads"].get("files") or ()],
+                          "wait": bool(now["uploads"].get("wait"))}
     if now["stage"] == READING:
         out["card"] = {"version": 2, "source": "documents", "ready": False, "decided": [], "questions": [], "wait": True}
         return out
