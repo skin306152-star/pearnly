@@ -3664,3 +3664,5 @@ void,ยกเลิกแล้ว
 {who} restored this card,{who} กู้คืนการ์ดนี้
 {who} set the due date to {0},{who} ตั้งวันครบกำหนดเป็น {0}
 {who}'s automation: {0} {1},ระบบอัตโนมัติ ({who}): {0} {1}
+"Express kept this account set open, so it was not written",Express เปิดชุดบัญชีนี้ค้างไว้ จึงไม่ได้บันทึก
+express.error.ACCOUNT_BUSY_TOO_LONG,Express เปิดชุดบัญชีนี้ค้างไว้ จึงไม่ได้บันทึก

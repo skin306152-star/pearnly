@@ -4184,3 +4184,5 @@ workspace.tax_id_duplicate,この納税者番号は既に別の会社で使用�
 {who} set the due date to {0},{who} が期日を {0} に設定しました
 {who}'s automation: {0} {1},自動化（{who}）：{0} {1}
 «{0}» starts {1} ({2}). Put the documents in {3} and make sure they are complete.,「{0}」は{1}に開始します（{2}）。{3} に書類を入れ、漏れがないか確認してください。
+"Express kept this account set open, so it was not written",Express でこの会計データが開かれたままのため、書き込めませんでした
+intake.error.ACCOUNT_BUSY_TOO_LONG,Express でこの会計データが開かれたままのため、書き込めませんでした

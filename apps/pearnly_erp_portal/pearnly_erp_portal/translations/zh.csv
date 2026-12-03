@@ -3664,3 +3664,5 @@ void,已作废
 {who} restored this card,{who} 恢复了此卡片
 {who} set the due date to {0},{who} 将到期日设为 {0}
 {who}'s automation: {0} {1},自动化（{who}）：{0} {1}
+"Express kept this account set open, so it was not written",Express 一直开着此账套，未写入
+express.error.ACCOUNT_BUSY_TOO_LONG,Express 一直开着此账套，未写入
