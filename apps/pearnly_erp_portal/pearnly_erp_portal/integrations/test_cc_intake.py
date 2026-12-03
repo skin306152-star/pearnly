@@ -380,6 +380,7 @@ class WebExtras(Base):
                                 side_effect=lambda name: SimpleNamespace(file_url=f"/private/files/{name}-c.pdf",
                                                                          name=f"{name}-C{next(copies)}")))
         self.enterContext(patch("pearnly_core.originals.registered.filename", side_effect=lambda file: f"{file.name}.pdf"))
+        self.enterContext(patch.object(intake, "now", return_value="2026-12-03 10:00:00"))
         self.prepared = self.enterContext(patch.object(intake.line_items, "prepare"))
         self.filled = self.enterContext(patch("pearnly_erp_portal.purchasing.category_memory.fill"))
         self.enterContext(patch("pearnly_erp_portal.purchasing.category_memory.matched_supplier", return_value="SUP-1"))
