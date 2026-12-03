@@ -43,9 +43,16 @@
 2. 62 套离线账套（测试机 C 盘）回放：新旧写法逐字段比。
 3. 泰文排序：用真账套的只读副本复验键顺序（增量与整表重建逐行一致）。
 
-## 6. 进度
+## 6. 进度与证据
 
-- [ ] runner 动作与编译（Windows，Harbour 3.0 MinGW，GTNUL）
-- [ ] 收款操作清单 + 执行 + 撤销 + 时序调整
-- [ ] 离线测试（Python 侧；runner 在 Windows CI / 测试机）
-- [ ] 验收 1–3
+- [x] runner 动作 `APPLY` / `UNDO` / `SSEEK` / `DUMP`，测试机2 编译（Harbour 3.0.0 Rev. 16951，MinGW，GTNUL；exe sha256 `d78e5ad8…`）。
+  编译中查出两处：Harbour 3.0 没有 `FCommit`（去掉，`FWrite` 本身不经缓冲）；**`NOTE` 是 Clipper 的注释关键字**，以 `Note(` 开头的语句整行被当注释，
+  导致撤销日志与追加行号全空（已改名 `Journal`，`Open` / `Text` 一并改名防同类）。
+- [x] 收款操作清单 + 执行 + 撤销 + 时序调整（检查 → 探占用 → 共享写 → 读回 / 撤回）。
+- [x] Python 侧：同一套语义的执行器（开发 / 测试），10 个收款场景新旧写法写出的 DBF **逐字节相同**；收款相关测试 138 条通过。
+- [x] 真账副本离线回归（`scripts/express-receipt-shared-regression.py`，测试机2 自建副本，旧源码 969ac4ca7 + 开发回落 vs 新源码 + 新 runner）：
+  TEST、TEST 的 d2 备份、NLTTEST（385 MB，与 NLT 现场同类）3 / 3 通过——①写到的 10 张表未删行逐字节相同（双精度栏按数值）；
+  ②增量维护的索引与整表重建逐标签逐行相同（含泰文名称键）；③读回强制失败 → 按撤销日志撤回，未删行与写前相同、索引一致。
+  撤回的已知差别：双精度栏（如 ARMAS.BALANCE）写回值与原值到分位相同，最后一位二进制可能不同（约 1e-10；Harbour `Str` / `Val` 不能逐位往返）。
+- [ ] 62 套 T 账套回放（只在测试机1 `C:\PearnlyExpress\70EXP`）
+- [ ] 测试机1 正版 Express 并发验收（第 5 节第 1 条）
