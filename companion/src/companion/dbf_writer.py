@@ -735,11 +735,6 @@ def check_remarks(account_dir, docnum, written) -> None:
         raise _WriteError(str(exc), ERR_VERIFY) from exc
 
 
-def stock_location_tables(locations) -> tuple:
-    """要维护 STLOC 的单多备份 STLOC;账套没有 STLOC(``locations`` 是 None)不多备份。"""
-    return S.LOCATION_TABLES if locations is not None else ()
-
-
 def record_locations(account_dir, moves, notes, *, rec):
     """把这张单的库存变动记进各仓结存 STLOC(记进记录器 ``rec``,不落盘)→ (读回要核的终值, 合并后的 notes)。账套没有 STLOC
     (moves 是 None)什么都不做、notes 原样。"""
