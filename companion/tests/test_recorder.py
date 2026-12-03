@@ -126,3 +126,28 @@ def test_a_failed_readback_says_whether_the_undo_finished(book):
     with pytest.raises(ValueError) as caught:
         W.commit(rec, verify=wrong)
     assert caught.value.undone is True
+
+
+def test_while_recording_live_rows_also_yields_the_documents_pending_rows(book, tmp_path):
+    def codes():
+        t = dbf.Table(str(book / "ARTRN.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+        t.open(dbf.READ_ONLY)
+        try:
+            return [(str(r.DOCNUM).strip(), r["AMOUNT"], r.NAME, W.recno(r)) for r in S.live_rows(t)]
+        finally:
+            t.close()
+
+    rec = W.Recorder(book)
+    h = rec.append("ARTRN", {"DOCNUM": "NEW1"})
+    assert [c[0] for c in codes()] == ["IV1", "IV2"]                   # 不在记录期间：原样
+    with W.recording(rec):
+        rows = codes()
+        assert [c[0] for c in rows] == ["IV1", "IV2", "NEW1"]
+        assert rows[-1][1:] == (0, "", None)                             # 没给的栏：数字 0、字符空；没有行号
+        rec.update(h, {"AMOUNT": 7})
+        assert codes()[-1][1] == 7                                       # 改过的值马上看得见
+        other = W.Recorder(tmp_path / "ELSEWHERE")
+        other.append("ARTRN", {"DOCNUM": "X"})
+        with W.recording(other):
+            assert [c[0] for c in codes()] == ["IV1", "IV2"]             # 别的账套的记录器不串
+    assert [c[0] for c in codes()] == ["IV1", "IV2"]
