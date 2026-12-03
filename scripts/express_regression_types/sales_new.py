@@ -29,6 +29,6 @@ def plan(acct: Path):
         items += [_S.line("น้ำแข็งทดสอบ W2 ใหม่", "", 2, "40.00", "stock_sale"),
                   _S.line("น้ำแข็งทดสอบ W2 ใหม่", "", 1, "20.00", "stock_sale")]
     items.append(_S.line("ค่าบริการทดสอบ W2", "", 1, "50.00", "direct_account"))
-    customer = {"code": "", "name": "ร้านทดสอบ W2 ใหม่", "tax_id": "0105599000017", "prename": "ร้าน",
+    customer = {"code": "", "name": "ร้านทดสอบ W2 ใหม่", "tax_id": "0105599000019", "prename": "ร้าน",
                 "customer_new": True, "branch": "00002"}
     return _S.payload("HS", day, accounts, cash, customer, items, ref="REG-W2N"), ""
