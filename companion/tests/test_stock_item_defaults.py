@@ -27,6 +27,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import _synth_account  # noqa: E402
 
 from companion import dbf_schema as S  # noqa: E402
+from companion import shared_write as W  # noqa: E402
 from companion import product_master as PM  # noqa: E402
 from companion import stock_purchase as SP  # noqa: E402
 from companion import stock_sale as SS  # noqa: E402
@@ -251,21 +252,22 @@ def test_master_records_the_real_creation_date_not_the_invoice_date(acct):
 
 
 def test_purchase_line_modes_carry_the_guess(acct):
-    modes, _ = SP.write_stock_in_lines(
-        acct,
-        "PV-001",
-        _DOCDAT,
-        [{"name": _NEW, "qty": "3", "amount": "300", "unit": ""}],
-        "SUP",
-    )
+    rec = W.Recorder(acct)  # 进货库存行只有记录式写入（12-04）：行与新建的存货记进记录器
+    with W.recording(rec):
+        modes, _ = SP.write_stock_in_lines(
+            acct,
+            "PV-001",
+            _DOCDAT,
+            [{"name": _NEW, "qty": "3", "amount": "300", "unit": ""}],
+            "SUP",
+            rec=rec,
+        )
     assert modes[0]["created"] is True
     assert modes[0]["unit_guessed"] is True
     assert modes[0]["unit_code"] == "ลต"
 
 
 def test_sale_line_modes_carry_the_guess(acct):
-    from companion import shared_write as W
-
     rec = W.Recorder(acct)  # 销货库存行只有记录式写入（12-04）：行与新建的存货记进记录器
     with W.recording(rec):
         modes, _ = SS.write_stock_lines(
@@ -283,13 +285,16 @@ def test_sale_line_modes_carry_the_guess(acct):
 
 def test_every_line_mode_declares_the_two_keys(acct):
     """键要恒在(值可以是 False/''):主站少一个键就少一条标注,而且不报错 —— 最难查的那种。"""
-    modes, _ = SP.write_stock_in_lines(
-        acct,
-        "PV-002",
-        _DOCDAT,
-        [{"name": "สินค้า OIL01", "qty": "1", "amount": "10", "unit": "ลิตร"}],
-        "SUP",
-    )
+    rec = W.Recorder(acct)  # 进货库存行只有记录式写入（12-04）：行与新建的存货记进记录器
+    with W.recording(rec):
+        modes, _ = SP.write_stock_in_lines(
+            acct,
+            "PV-002",
+            _DOCDAT,
+            [{"name": "สินค้า OIL01", "qty": "1", "amount": "10", "unit": "ลิตร"}],
+            "SUP",
+            rec=rec,
+        )
     assert modes[0]["created"] is False  # 复用既有档
     assert modes[0]["unit_guessed"] is False
     assert modes[0]["unit_code"] == ""
