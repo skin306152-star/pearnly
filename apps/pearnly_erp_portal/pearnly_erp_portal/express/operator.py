@@ -849,6 +849,19 @@ def _remember(company, doctype, name, given, seen=None) -> None:
     write_precheck.save_answers(company, doctype, name, given, seen)
 
 
+def _busy(error) -> bool:
+    """等锁超时（1205，或入口层重来用尽回的「请稍后重试」）与数据库冲突：换一笔事务再交就可能过，代录照「等电脑」排着下一轮再交。"""
+    from pearnly_core.transaction import conflicts
+
+    return conflicts.is_busy(error) or conflicts.is_conflict(error)
+
+
+def _waiting() -> str:
+    from pearnly_core.express_operator.tasks import WAITING_FOR_CC
+
+    return WAITING_FOR_CC
+
+
 def submit(company, doc_ids, batch, computer, answers=None) -> list:
     results = []
     again = set((batch or {}).get("again") or ())
@@ -875,9 +888,19 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
         if given:
             _remember(company, doctype, name, given)
             frappe.db.commit()
-        push.release_operator(doctype, name)
-        push.claim_task(doctype, name, (batch or {}).get("task"))  # loop-query: 一次交单的几张，每张一次（同下面的 send）
-        result = push.send(doctype, name, operator={**batch, "index": index, "doc": doc_id, "company": company}) or {}
+        try:
+            push.release_operator(doctype, name)
+            push.claim_task(doctype, name, (batch or {}).get("task"))  # loop-query: 一次交单的几张，每张一次（同下面的 send）
+            result = push.send(doctype, name, operator={**batch, "index": index, "doc": doc_id, "company": company}) or {}
+        except Exception as error:
+            if not _busy(error):
+                raise
+            # 这张撞上等锁超时（1205）或冲突：只回滚这一张，照「等电脑」排着（每分钟那一轮叫醒任务再交，`tasks.wake_waiting`），
+            # 不让整批交单报错、后面几张都交不上（12-03 取号等锁 ⑥）。人在开始前卡片答的已在上面落库（`_remember`）
+            frappe.db.rollback()
+            frappe.clear_messages()
+            results.append({"doc_id": doc_id, "status": _waiting(), "reason": ""})
+            continue
         status, reason = result.get("status") or "", result.get("reason") or ""
         if status == "held" and reason in contracts.RETRY_REASONS:
             # 电脑还没报这家的账套 / 主档还在读 / 没有电脑能写：任务排着等电脑（共用层 WAITING_FOR_CC），电脑那边好了再交（11-10）
@@ -945,13 +968,22 @@ def _submit_intake(company, doc_id, answers=None, task=""):
             if not settle_payment(company, row.name, record):
                 frappe.db.commit()
                 return {"doc_id": doc_id, "status": "failed", "reason": _(NO_PAYMENT_TEXT)}
+            # 开始前卡片答的（行的选择、付款）先落库：下面建单撞等锁回滚时不连带丢掉——之后叫醒再交不带答案（`tasks.settle`）
+            frappe.db.commit()
             from pearnly_erp_portal.express import conversation
 
             # 提交出的单不排提交后的后台直写准备：下面 `submit` 紧接着按任务交代录（11-30 真机：后台那件抢先、对话外按日期选账套）；
             # 按任务会话取本对话账套记在单上（`push.queue`，后台 `_resubmit` 里没有对话也取得到）
             with conversation.for_task(task), conversation.operator_handing_in():
                 chat_intake.submit_chat(row.name)
-        except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
+        except Exception as error:
+            if _busy(error):
+                # 建单取号撞上等锁超时（1205，排在别人的建单后面）或冲突：这张照「等电脑」排着，每分钟那一轮叫醒任务再交（12-03 ⑥）
+                frappe.db.rollback()
+                frappe.clear_messages()
+                return {"doc_id": doc_id, "status": _waiting(), "reason": ""}
+            if not isinstance(error, (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError)):
+                raise
             frappe.db.rollback()
             frappe.clear_messages()
             return {"doc_id": doc_id, "status": "failed", "reason": str(error)[:300]}

@@ -96,9 +96,23 @@
 - 测试：`tests/test_series_lock_entries.py`（新，接进 Development checks 同一步）、`test_cowork_da_tiers`（自动推 1205 行为）、
   `test_erp_cc_chat_push`（直写 1205 → queued / 再写一次 → 请稍后重试）。
 
+## ⑥ 补齐（12-03 晚，E `ledger-book-on-document` 已在 main da7dd74d7；本分支变基到它）
+
+- 变基冲突两处：CC 引导卡 `guide-run-card.tsx`（main 新加「刚点过」标记 `acted`，本分支的等锁分支照它也清掉标记）；
+  `shared-parts.toml` 事务件的 `not_entries`（两边各加了几项，取并集）。
+- 每分钟巡检 `express/push.poll`：逐单接住等锁超时（1205）与冲突——只回滚这一张、单子停在原处，下一分钟再交；这一轮照常往下走
+  （代录叫醒 `tasks.wake_waiting`、MR.ERP 巡检照跑）。每张之前先提交前面记下的「为什么还没写」。别的错误照旧抛。
+- 代录交单 `express/operator.submit` / `_submit_intake`：建单取号或交单撞等锁 / 冲突 → 这一张回「等电脑」（`WAITING_FOR_CC`），
+  任务照排着，每分钟巡检叫醒任务再交（`tasks.settle` → `_resubmit`）；不再整批报错、连累同批后面几张。
+  877-879 的中间态：Express 的项 `_remember` 在交单前已提交（记在公司名下，再交时不用再答）；收单记录这条，开始前卡片答的行选择、
+  付款现在在建单前先提交（叫醒再交不带答案，原来一起回滚会丢）。仍有的边角：收单记录还没建成单时答的 Express 项（`rest`）只能记在
+  建成的单上，这一张撞等锁时这几项不保留，再交时停在要人选、照现有原因请人答一次。
+- 测试：`tests/test_erp_express_direct.py`（巡检里一张 1205 不停整轮、单子停在原处、别的错误照抛）、
+  `express/test_operator_intake.py`（建单 / 交单 1205 → 等电脑、答案先落库）。
+
 ## 还没做（等 E 合入后变基）
 
-- ⑥ `express/push.poll` 逐单接异常（E 改 `poll` / `_polled`）、代录交单接 1205（E 改 `operator.submit` / `_submit_intake`，并核 877-879 先提交答案再 `push.send` 的中间态）。
+- ~~⑥ push.poll 逐单接异常、代录交单接 1205~~：已在上一节补齐。
 - 真机：`erp.line.postback.erp_save` / `erp_cancel` 被改到，要真机记录（三星 + testerp，主会话排）。等锁超时在真机上造不出，真机只核正常保存 / 取消照旧；1205 分支离线断言。
 - 检查：全闸门、完整候选离线、共用件逐入口实测、code-review medium。
 

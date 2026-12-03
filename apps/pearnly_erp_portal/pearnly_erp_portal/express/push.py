@@ -20,6 +20,7 @@ from frappe.utils import now_datetime
 
 from pearnly_core.cc_desktop import books, devices, jobs
 from pearnly_core.cc_desktop.wire import ack_rules
+from pearnly_core.transaction import conflicts
 from pearnly_core.express_rules.contracts import pos as pos_contract
 
 from pearnly_erp_portal.express import book_match, choices, contracts, conversation, pos_day, prepare, printed, stock_entry
@@ -1147,12 +1148,21 @@ def poll():
                 continue  # MR.ERP 的单由 `mrerp.push.poll` 看
             if (doctype, row.name) in hands_on:
                 continue
-            if _polled(row):
-                send(doctype, row.name, poll=True)  # 锁内按现值再判一次（:func:`_send`）
-            elif row.ledger_job and row.ledger_state == contracts.QUEUED:
-                note = _queued_note(doctype, row)
-                if note != (row.ledger_reason or ""):
-                    _set(doctype, row.name, {"ledger_reason": note})
+            frappe.db.commit()  # 前面几张记下的「为什么还没写」先落库：下面这张撞等锁回滚时不连带丢掉
+            try:
+                if _polled(row):
+                    send(doctype, row.name, poll=True)  # 锁内按现值再判一次（:func:`_send`）
+                elif row.ledger_job and row.ledger_state == contracts.QUEUED:
+                    note = _queued_note(doctype, row)
+                    if note != (row.ledger_reason or ""):
+                        _set(doctype, row.name, {"ledger_reason": note})
+            except Exception as error:
+                # 一张撞上等锁超时（1205，建单取号排在别人后面）或冲突：只回滚这一张，单子还停在原处，下一分钟这一轮再交；
+                # 不让整轮停掉、后面的单和代录叫醒、MR.ERP 巡检都跟着不跑（12-03 取号等锁 ⑥）。别的错误照旧抛
+                if not (conflicts.is_busy(error) or conflicts.is_conflict(error)):
+                    raise
+                frappe.db.rollback()
+                frappe.clear_messages()
         frappe.db.commit()
     hands_on_tasks.wake_waiting()  # 代录任务里等电脑的单：叫醒任务再按代录交一次（电脑没好就继续等）
     mrerp_push.poll()  # 功能关着时直接返回

@@ -432,6 +432,31 @@ class Submit(Base):
         self.assertEqual(chat.call_count, 1)  # 第二次已提交过，不再提交
         self.assertEqual(send.call_args.args[:2], ("Purchase Document", "PO-7"))
 
+    def test_a_lock_wait_while_handing_in_waits_for_the_next_round_instead_of_failing_the_batch(self):
+        """12-03 取号等锁 ⑥：建单取号或交单撞上等锁超时（1205）/ 冲突：这一张照「等电脑」排着（每分钟那一轮叫醒任务再交），
+        不报错、不连累同批后面几张；开始前卡片答的（行选择、付款）在建单前已落库，叫醒再交不带答案也不丢。"""
+        from pearnly_core.express_operator.tasks import WAITING_FOR_CC
+
+        timeout = type("QueryTimeoutError", (Exception,), {})
+        frappe.QueryTimeoutError = timeout
+        self.addCleanup(delattr, frappe, "QueryTimeoutError")
+        commits = []
+        with patch.object(intake, "submit_chat", side_effect=timeout("Lock wait timeout exceeded")), \
+                patch.object(frappe.db, "commit", side_effect=lambda: commits.append(1)):
+            results = operator.submit("CO-1", ["I:LI-1"], {"task": "T1"}, "PC-1")
+        self.assertEqual(results, [{"doc_id": "I:LI-1", "status": WAITING_FOR_CC, "reason": ""}])
+        self.assertTrue(commits)  # 建单之前答案已落库
+
+        def submit_chat(name):
+            self.rows[name].purchase, self.rows[name].status = "PO-7", "confirmed"
+            return {"name": "PO-7"}
+
+        with patch.object(intake, "submit_chat", side_effect=submit_chat), \
+                patch.object(operator.push, "release_operator"), patch.object(operator.push, "claim_task"), \
+                patch.object(operator.push, "send", side_effect=timeout("Lock wait timeout exceeded")):
+            results = operator.submit("CO-1", ["I:LI-1"], {"task": "T1"}, "PC-1")
+        self.assertEqual(results, [{"doc_id": "I:LI-1", "status": WAITING_FOR_CC, "reason": ""}])
+
     def test_a_refused_submission_comes_back_as_failed(self):
         with patch.object(intake, "submit_chat", side_effect=frappe.ValidationError("Supplier is required")):
             results = operator.submit("CO-1", ["I:LI-1"], {"task": "T1"}, "PC-1")

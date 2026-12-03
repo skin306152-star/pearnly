@@ -1679,6 +1679,42 @@ class LinkStates(PushModule):
         self.assertEqual(prepared, ["PUR-1"])  # 走到了准备那一步
         self.assertNotEqual((again or {}).get("status"), "skipped")
 
+    def test_a_lock_wait_on_one_document_does_not_stop_the_minute_round(self):
+        """12-03 取号等锁 ⑥：每分钟那一轮里一张撞上等锁超时（1205）或冲突：只回滚这一张、下一分钟再交；这一轮照常往下走
+        （代录叫醒、MR.ERP 巡检照跑）。别的错误照旧抛。"""
+        F = ledger_columns()
+        self.company()
+        self.documents(self.AFTER)
+        self.push.queue("Purchase Document", "PUR-1")
+        row = fake.STATE.db.table("Purchase Document")["PUR-1"]
+        row.update({F["state"]: "held", F["reason"]: E.NO_BOOK, F["job"]: None})
+        from pearnly_core.express_operator import tasks
+        from pearnly_erp_portal.express import operator
+
+        timeout = type("QueryTimeoutError", (Exception,), {})
+        frappe.QueryTimeoutError = timeout
+        self.addCleanup(delattr, frappe, "QueryTimeoutError")
+        self.enterContext(mock.patch.object(frappe, "clear_messages", lambda: None, create=True))
+        woken = []
+
+        def busy(doctype, name, operator=None, **kw):
+            raise timeout("Lock wait timeout exceeded")
+
+        with mock.patch.object(operator, "waiting_targets", lambda: set()), \
+                mock.patch.object(tasks, "wake_waiting", lambda: woken.append(1)), \
+                mock.patch.object(self.push, "send", busy):
+            self.push.poll()  # 不抛
+        self.assertEqual(woken, [1])
+        self.assertEqual((row[F["state"]], row[F["reason"]], row[F["job"]]), ("held", E.NO_BOOK, None))  # 还停在原处，下一分钟再交
+
+        def broken(doctype, name, operator=None, **kw):
+            raise KeyError("not a lock wait")
+
+        with mock.patch.object(operator, "waiting_targets", lambda: set()), \
+                mock.patch.object(tasks, "wake_waiting", lambda: None), \
+                mock.patch.object(self.push, "send", broken), self.assertRaises(KeyError):
+            self.push.poll()
+
     def test_the_minute_poll_still_sends_what_it_should(self):
         """同一道判断不挡巡检该交的：排队中没有件、停在会自己好的原因上的照常交。"""
         self.assertTrue(self.push._polled(Row(ledger_state="queued", ledger_reason="", ledger_job=None)))
