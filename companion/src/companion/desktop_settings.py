@@ -319,7 +319,7 @@ class DesktopSettings:
         if store.profiles:
             return machine_roots(store)
         places = list(store.global_settings.express_places)
-        if not places:
+        if not places and not store.global_settings.places_touched:   # 用户删光了位置：不再全机找默认
             places = list(store.fill_default_places(default_places(store)))
         if not places:
             return self._merge_detected([])
@@ -582,7 +582,9 @@ class DesktopSettings:
         if kept:
             log.info("暂时访问不到的数据根（保留授权，下次在线时照常扫描）：%s", kept)
         if not store.global_settings.express_places and roots:
-            store.fill_default_places(places)
+            # 用户点的「重新查找」：删光了位置也照样记下找到的默认位置（不同于后台自动的那次查找）
+            for place in places:
+                store.add_place(place)
         result = self._use_roots(roots, lang, offline=kept)
         if result.get("ok"):
             master_refresh.rescan_soon()

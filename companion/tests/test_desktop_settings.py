@@ -612,7 +612,7 @@ def test_two_searches_at_once_run_the_machine_search_only_once(tmp_path, monkeyp
     import threading
 
     store = _store(tmp_path, monkeypatch, with_member=False)
-    calls, release = [], threading.Event()
+    calls, release, waiting = [], threading.Event(), threading.Event()
 
     def slow_default(_store):
         calls.append(1)
@@ -622,13 +622,25 @@ def test_two_searches_at_once_run_the_machine_search_only_once(tmp_path, monkeyp
     monkeypatch.setattr(desktop_settings, "default_places", slow_default)
     monkeypatch.setattr(express_machine, "places_roots", lambda places: [r"S:\EXP68"])
     settings = _settings(store)
+    lock = settings._detect_lock
+
+    class Spy:   # 第二路已读过计数、正在等第一路的锁时才放行第一路
+        def __enter__(self):
+            if calls:
+                waiting.set()
+            return lock.__enter__()
+
+        def __exit__(self, *exc):
+            return lock.__exit__(*exc)
+
+    settings._detect_lock = Spy()
     results: list = []
     threads = [threading.Thread(target=lambda: results.append(settings.detect())) for _ in range(2)]
-    for thread in threads:
-        thread.start()
+    threads[0].start()
     while not calls:
         threading.Event().wait(0.01)
-    threading.Event().wait(0.05)
+    threads[1].start()
+    assert waiting.wait(5)
     release.set()
     for thread in threads:
         thread.join(5)
@@ -672,3 +684,20 @@ def test_an_old_store_writing_places_keeps_what_others_wrote_since(tmp_path, mon
     fresh = ProfileStore.load(old.path, protector=_Protector())
     assert list(fresh.global_settings.express_places) == [r"D:\DEMOVDO", r"E:\MORE"]
     assert len(fresh.profiles) == 1
+
+
+def test_find_again_after_the_user_removed_every_place_writes_the_found_default(tmp_path, monkeypatch):
+    # 自动查找不再写默认（用户删光了），但用户自己点「重新查找」照样记下找到的位置
+    store = _store(tmp_path, monkeypatch, with_member=False)
+    monkeypatch.setattr(desktop_settings, "default_places", lambda _store: ["P:\\"])
+    monkeypatch.setattr(express_machine, "places_roots", lambda places: [r"P:\69EXP"])
+    monkeypatch.setattr(desktop_settings.master_refresh, "rescan_soon", lambda: None)
+    settings = _settings(store)
+    settings.detect()
+    settings.remove_place("P:\\", "zh")
+    settings._detected = None
+    assert settings.detect() == []
+
+    assert settings.rescan("zh") == {"ok": True}
+    assert list(ProfileStore.load(store.path, protector=_Protector()).global_settings.express_places) == ["P:\\"]
+    assert settings.snapshot()["express_roots"] == [r"P:\69EXP"]
