@@ -221,8 +221,12 @@ class Book:
     （``stock_lookup`` 的结存：stkcod、totbal / totval、mrembal / mremval）。"""
 
     def __init__(self, account_dir, docnum: str, docdat, places: Iterable[Tuple[str, str]] = (),
-                 masters: Optional[Dict[str, Dict[str, Any]]] = None, *, master_fields: Optional[Dict[str, Any]] = None):
+                 masters: Optional[Dict[str, Dict[str, Any]]] = None, *, master_fields: Optional[Dict[str, Any]] = None,
+                 rec=None):
         self.account_dir = account_dir
+        # 记录式写入（``shared_write.Recorder``，照写全路径）：主档增减记进它、不落盘；None = 旧写法照旧直写。本单的取价状态全在
+        # 本对象内存里累计，写前读盘的那几道（主档快照、批号、先进先出的批、分仓链）不需要看它
+        self.rec = rec
         self.docnum, self.docdat = docnum, docdat
         self.master_fields = dict(master_fields or {})  # 每一行都写进主档的栏（库存单：LASUPD）
         self.fifo = is_fifo(account_dir)
@@ -399,7 +403,7 @@ class Book:
             self.place_values[place] = self.place_values.get(place, Decimal(0)) + signed_value
             master["MLOTNUM"] = stock_chain.stored_head(self.chains[place])
             stock_sale.move_stmas(self.account_dir, stkcod, signed, signed_value, fields=master,
-                                  lots=(self.chains[place].bal, self.chains[place].val))
+                                  lots=(self.chains[place].bal, self.chains[place].val), rec=self.rec)
             return Line(unit_cost, value, fields)
         if signed < 0 and new_bal < 0 and head_lot and stkcod not in self.marked:
             # 原生：批次链结存变成负数时，主档当前批次栏首字符改成「-」（11-18 实录 OU0000002）；明细上的指针仍写原样
@@ -409,7 +413,7 @@ class Book:
             self.heads[stkcod] = master["MLOTNUM"] = new_head
             if adjust_in:  # 主档批号换成新批、不再带「负」标记（同单后面的调增行不再按带标记记；其余写法照旧）
                 self.marked.discard(stkcod)
-        stock_sale.move_stmas(self.account_dir, stkcod, signed, signed_value, fields=master)
+        stock_sale.move_stmas(self.account_dir, stkcod, signed, signed_value, fields=master, rec=self.rec)
         return Line(unit_cost, value, fields)
 
     def chain_writes(self) -> Tuple[Dict[Tuple[str, str], stock_chain.Chain], Dict[Tuple[str, str], Decimal]]:
