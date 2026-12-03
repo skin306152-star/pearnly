@@ -42,6 +42,7 @@ from . import cdx_lookup
 from . import cdx_reindex
 from . import dbf_detail
 from . import dbf_remarks
+from . import dbf_writer
 from . import dbf_schema as S
 from . import fiscal_period
 from . import glbal_mark
@@ -235,18 +236,10 @@ def set_running(account_dir, doctyp: str, prefix: str, following: str, rec: W.Re
         table.close()
 
 
-def _next_docnum(table, prefix: str, docdate_be: str) -> str:
-    """单别 + 佛历年月日 + '-' + 当日序号（3 位）；连软删行一起数（删掉的号在会计手上仍是用过的号）。"""
-    head = f"{prefix}{docdate_be}-"
-    seq = 0
-    for r in table:
-        docnum = (r.DOCNUM or "").strip()
-        if docnum.startswith(head):
-            try:
-                seq = max(seq, int(docnum[len(head):]))
-            except ValueError:
-                continue
-    return f"{head}{seq + 1:03d}"
+def _next_docnum(table, prefix: str, docdate_be: str, *, account_dir=None) -> str:
+    """单别 + 佛历年月日 + '-' + 当日序号（3 位）；连软删行一起数（删掉的号在会计手上仍是用过的号）。给了 ``account_dir`` 走
+    ``dbf_writer`` 的发号水位（12-04 方案 F：只读上次之后新增的 STTRN 行 + 索引里未删行的最大号），没给照旧整表扫（标准答案）。"""
+    return dbf_writer._next_docnum(table, prefix, docdate_be, account_dir=account_dir, name="STTRN")
 
 
 # 取价与批次栏共用 ``stock_costing``（库存单、调拨、销货、进货一套，K 系列 11-22）；这几个旧名留给本模块与调拨内部用
@@ -589,7 +582,7 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
     if not docnum:
         head = _open(account_dir, "STTRN", dbf.READ_ONLY)
         try:
-            docnum = _next_docnum(head, prefix or doctype, docdate_be)
+            docnum = _next_docnum(head, prefix or doctype, docdate_be, account_dir=account_dir)
         finally:
             head.close()
     total = Decimal(0)

@@ -223,7 +223,7 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
     if not docnum:
         head = _open(account_dir, "STTRN", dbf.READ_ONLY)
         try:
-            docnum = _next_docnum(head, TRANSFER, docdate_be)
+            docnum = _next_docnum(head, TRANSFER, docdate_be, account_dir=account_dir)
         finally:
             head.close()
     lines: List[Dict] = []
