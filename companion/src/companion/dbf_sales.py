@@ -639,8 +639,15 @@ def _write_sale_shared(account_dir, entry, payload, docdate_be, docdat, vatprd, 
     except W.ApplyError as e:
         clock.log(docnum, "rolled_back" if e.undone else "undo_incomplete")
         return DbfWriteResult(False, error_code=ERR_WRITE if e.undone else ERR_UNDO_INCOMPLETE, error=str(e))
-    except Exception as e:  # 读回不符:已按撤销日志撤回
+    except Exception as e:  # 读回不符:已按撤销日志撤回(``undone`` 是 False = 没撤干净,转人工)
         clock.lap("failed_step")
+        if getattr(e, "undone", True) is False:
+            clock.log(docnum, "undo_incomplete")
+            log.exception("dbf sale readback failed and the undo did not finish")
+            return DbfWriteResult(False, error_code=ERR_UNDO_INCOMPLETE, error=str(e))
+        if getattr(e, "code", "") == ERR_WAITING_LOCK:  # 新码 Express 同一刻也建了:已撤回,稍后重写另发码
+            clock.log(docnum, "waiting")
+            return DbfWriteResult(False, error_code=ERR_WAITING_LOCK, error=str(e))
         clock.log(docnum, "rolled_back")
         log.exception("dbf sale readback failed, undone")
         return DbfWriteResult(False, error_code=_sale_error_code(e), error=str(e),
