@@ -40,9 +40,6 @@
   "old_write": 6,
   "reindex": 1
  },
- "express_operator/masters.py": {
-  "old_write": 3
- },
  "glbal_mark.py": {
   "READ_WRITE": 1,
   "append_native": 1,
@@ -60,7 +57,7 @@
   "append_native": 1
  },
  "product_master.py": {
-  "READ_WRITE": 6,
+  "READ_WRITE": 3,
   "old_write": 4
  },
  "queue_client.py": {
