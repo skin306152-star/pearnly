@@ -51,16 +51,21 @@
 - **没有税号的公司**：规则不起作用，照旧按模型读到的买方判（C 的提示词改进仍在）；不报错、不提示。
 - 已保存的单不回头改：规则对新识别生效。Cowork 还没推的旧单，推送时 `choices` 照旧看存下的票种（是简易就出「抵不抵」题，有 E 的推荐）。
 
-### 4.2 ERP 也出「抵不抵」（2-7 方案 C）
+### 4.2 ERP 也问「抵不抵」，挪到提交前（2-7 方案 C；主会话 12-03 定）
 
-- 现状：ERP 识别时简易税票直接 `has_vat = 0`，不含税价的另补一行「不可抵扣的增值税」（`purchasing/recognition.py:279-302、405-420`）；
-  推 Express 的载荷不带票种、税额已是 0 → 共用出题条件不满足 → 不问。
-- 改法：
-  1. 采购单存下识别出的票种和票面税额（新隐藏字段，例 `tax_document_type`、`printed_vat`；旧单为空 = 照旧不问）。
-  2. ERP 准备写账（`express/push.py` 组 fields、`express/precheck.py collect`）时把这两个值交给共用 `choices`，同 Cowork 一样出题、按「这本账套 × 这家供应商」记住。
-  3. 选「记费用」= 现在的写法，不变。选「抵」怎么落，见 §12 第 1 条（要主会话定）。
-- 记忆：两边用同一个题型（`kind = "vat"`）、同一个记忆键（`party_key`）、同一份值（`claim` / `expense`）。存储各在各的产品里
-  （Cowork 存连接配置、ERP 存公司写账记忆，产品本来就分站点），规则和键完全一致。
+- 原状：识别时简易税票直接不抵（`has_vat = 0`，不含税价另补一行「不可抵扣的增值税」），推 Express 时不带票种、不出题。
+- 主会话定：**提交前问**，ERP 单、库存成本、Express 一开始就按答案记，不出现两本账对不上；提交后不再问、不再拆。
+- 三处提交前都拿得到卖方税号、票种、票面税额（采购识别结果本来就有 `supplier_tax_id`、`document_type`、`printed.vat`）：
+  - 识别（`purchasing/recognition.py`）：要问的带 `slip_vat`；按答案重算（`with_vat_choice`）—— 抵按税票记、不补那一行；记费用照旧。
+    识别时先套用这家记过的答案；网页（`prefill`）没记过的再按 E 的 Express 历史推荐预选（`express/choices.slip_suggestion`）。
+  - LINE 出卡前、CC 复核前：收单组提交参数（`integrations/intake.build_payload`）先按记过的答案重算，没答的带着「要问」；
+    提交前的写账判定（`express/push.form_document` → `contracts.document(slip=…)` → `pages`）按票面票种与税额出共用那道题
+    （`choices.slip_vat_question`，同 Cowork），推荐按 E。答案按供应商记进公司写账记忆。
+  - 没接 Express / 账本是 MR.ERP 的公司：出卡前的题（`operator.intake_own_view`）加同一道题（推荐记费用、按规则），答案写回收单时记住。
+  - 网页：Tax Invoice 勾选按「记过的答案 → E 推荐 → 记费用」带出；提交时服务端按勾选重排「不可抵扣的增值税」行（`recognition.fit_slip`）
+    并按供应商记住这次勾选。网页的写账判定不再问一遍（只认 LINE / CC 交来的「要问」）。
+- 记忆：两条线同一个题型（`vat`）、同一个记忆键（`supplier_subject`）、同一份值（`claim` / `expense`），存储各在各的产品。
+- 不改采购单结构（答案在提交前定，不用存票种字段）。
 
 ### 4.3 按 Express 历史推荐（E）
 
@@ -119,9 +124,7 @@
 
 ## 12. 要定的点
 
-| # | 问题 | 我的建议 | 不定的影响 |
-| --- | --- | --- | --- |
-| 1 | ERP 采购单在**提交时**就按含税成本入库、排 Express；「抵不抵」卡片在提交之后。选「抵」时 ERP 这张单怎么办？ | **只在写 Express 时按「抵」写**（载荷里把不可抵扣那行 / 含税价拆回税额，Express 进 ภพ.30），ERP 单与库存成本不动；单据页标出「Express 按抵进项写」。理由：改已提交单要连带改库存成本、已收付款，风险远大于收益；油费几乎都是服务行，不进库存 | 若要 ERP 单也跟着改，要另做「已过账单改税额 + 库存成本调整」，工作量和风险大一截 |
+- 已定：ERP 改在提交前问（主会话 12-03），原 §12-1「只在写 Express 时按抵写」作废。无其他待定项。
 
 ## 13. 工作量与排期（机器时间）
 
@@ -136,5 +139,5 @@
 | 分支 | 同文件 | 交叠 | 处理 |
 |---|---|---|---|
 | `pearnly/cc-precheck-book-wiring`（未合入） | ERP `express/precheck.py`（`_preselect` 末尾单位题、`save`）、Cowork `assistant/precheck_source.py`（`document`、`remember`）、`write_precheck/contracts.py` | 本件改 `_preselect` 的 vat 一行、ERP `collect` 交给 `choices` 的 fields；`contracts.py` 不动 | 后合的变基，预计只有上下文冲突 |
-| `pearnly/ledger-book-on-document`（未合入） | ERP `express/precheck.py`（`_preselect` 账套支、`_book_of`）、`express/push.py`、`purchase_document.json` | `push.py` 与 `purchase_document.json` 本件也要改（加字段、组 fields）：同文件不同位置；DocType JSON 两边都加字段，合并时要手工并字段列表 | 先合的那个之后，另一个变基并重跑迁移测试 |
+| `pearnly/ledger-book-on-document`（未合入） | ERP `express/precheck.py`（`_preselect` 账套支、`_book_of`）、`express/push.py` | 本件改 `push.form_document` 交给判定的那一行；不动 `purchase_document.json` | 那条先合（主会话定），本件合入前变基 |
 | 已合入 C（5409d7603） | — | 提示词读买方作辅助；本件的产品规则做最终判定 | — |
