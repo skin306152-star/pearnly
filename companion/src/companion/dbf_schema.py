@@ -530,10 +530,8 @@ WRITE_TABLES = ("ISRUN", "APTRN", "ISVAT", "GLJNL", "GLJNLIT", "APBAL")
 # (stock_location),没带仓库码的单不碰,与以前逐字节相同。
 LOCATION_TABLES = ("STLOC",)
 
-# 写前备份的 allowlist:覆盖所有写路径会 mutate 的表 —— 采购/销项过账表
-# (WRITE_TABLES + SALES_WRITE_TABLES)+ 自建主档(APMAS/ARMAS)+ 存货(STCRD/STBAL,
-# 当前不写但留前向兼容)。漏一张 → 回滚不全,故宁可多备。选择性备份只复制其中存在的表,
-# 远小于整账套 255 文件(网络盘上 copytree 整目录是推送慢的根因)。
+# 直写会动的表清单(采购 / 销项过账表 + 自建主档 + 存货 + 科目余额)。12-04 照写起不再写前整表备份(记录器按撤销日志只撤自己写的行),
+# 这几份清单只留给验收与回归脚本当「允许变化的表」用。
 BACKUP_TABLES = (
     "ISRUN",
     "APTRN",
@@ -554,7 +552,7 @@ BACKUP_TABLES = (
     "GLBAL",
 )
 
-# 按方向只备份这张单会写的表(2026-09-28 压测:每张单整套备份 14 张表是推送慢的一处)。
+# 按方向的清单(进项 / 销项)。
 # 进项不写 ARTRN/ARBAL/ARMAS,销项不写 APTRN/APBAL/APMAS;其余(流水号/税/分录/库存/主档)两边都可能写。
 PURCHASE_BACKUP_TABLES = tuple(t for t in BACKUP_TABLES if t not in ("ARTRN", "ARBAL", "ARMAS"))
 SALES_BACKUP_TABLES = tuple(t for t in BACKUP_TABLES if t not in ("APTRN", "APBAL", "APMAS"))
