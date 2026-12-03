@@ -54,6 +54,8 @@ if IS_WIN:
     user32.GetCursorPos.argtypes = [ctypes.POINTER(W.POINT)]
     user32.VkKeyScanExW.argtypes = [W.WCHAR, W.HKL]
     user32.VkKeyScanExW.restype = ctypes.c_short
+    user32.GetKeyState.argtypes = [ctypes.c_int]
+    user32.GetKeyState.restype = ctypes.c_short
     user32.LoadKeyboardLayoutW.argtypes = [W.LPCWSTR, W.UINT]
     user32.LoadKeyboardLayoutW.restype = W.HKL
     user32.PostMessageW.argtypes = [HWND, W.UINT, W.WPARAM, W.LPARAM]
@@ -152,6 +154,7 @@ VK = {"ENTER": 0x0D, "RETURN": 0x0D, "TAB": 0x09, "ESC": 0x1B, "ESCAPE": 0x1B, "
       "PGDN": 0x22, "PAGE_DOWN": 0x22, "NEXT": 0x22, "SPACE": 0x20, "SHIFT": 0x10, "CTRL": 0x11, "CONTROL": 0x11,
       "ALT": 0x12}
 VK.update({f"F{i}": 0x6F + i for i in range(1, 13)})
+VK_CAPITAL = 0x14  # 大写锁定（只读它的开关状态，不发这个键）
 # 要带「扩展键」标记，否则 NumLock 开着时 Home 打出 7、Insert 打出 0（试点实测）
 EXTENDED = {0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E}
 US_LAYOUT, TH_LAYOUT = "00000409", "0000041E"
@@ -417,10 +420,18 @@ class WindowsDesk:
         if code == -1:
             raise Refused(f"cannot type {ch!r}")
         vk, shift = code & 0xFF, (code >> 8) & 0xFF
+        # 大写锁定开着时 Windows 对字母键再反一次大小写（12-03 实验机：单号 SWX1S01 录成 swx1s01、物料码查不到）：照此刻的锁定
+        # 状态把 Shift 反过来，打出来的就是要的字。只管字母、只在调用方没带修饰键时（带了就是快捷键，照原样按）；不动人的锁定状态
+        if ch.isascii() and ch.isalpha() and not mods and not shift & 6 and self._caps_on():
+            shift ^= 1
         extra = [VK["SHIFT"]] if shift & 1 else []
         extra += [VK["CTRL"]] if shift & 2 else []
         extra += [VK["ALT"]] if shift & 4 else []
         self._tap(vk, list(mods) + extra)
+
+    @staticmethod
+    def _caps_on() -> bool:
+        return bool(user32.GetKeyState(VK_CAPITAL) & 1)
 
     def type_ascii(self, text: str) -> None:
         for ch in text:
