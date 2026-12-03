@@ -20,7 +20,7 @@
 - 帧 12.5s 起到结束：`sy34 ih734 vv734@0 doc768/734 ms-34 hd-34 shell734 var734px`，页头被 LINE 标题栏挡住。外壳已跟到 734，但这台 LINE 平时就是 html 高 734、可见高 768（键盘前 16.35 已是 `ih768 doc768/734`），外壳缩后文档仍 768，模块按 12-02 规矩等失焦、一直不拉回。
 - 结论：光靠外壳跟随不够，改为键盘收起即拉回（上表最后一行）。模拟器复现不了这种收法（本机 Xcode 无 Simulator.app，工具切不了软键盘），新代码在仿 LINE 宿主上普通聚焦 / 失焦读数：平时 `sy0 ih748 doc748 shell748 hd0`，失焦后 `sy0 doc714 shell714 hd0`；待用户复录两种收法。帧与截图 `~/pearnly-devtools/handoff-1203/keyboard-shell/frames1726/`。
 
-## CC 手机横屏键盘（并入项）结论：没复现，不改 CC 代码
+## CC 手机横屏键盘（并入项）模拟器阶段：没复现（已被下文「三星 Chrome 真机复现，已修」取代）
 
 - iOS 模拟器 iPhone 17 横屏、仿 LINE 宿主：键盘弹起后可见区约 50（`vv 50@216`），输入那一行在键盘上方、能打字；下面的公司条被键盘上方工具条盖住（系统控件）。
 - 无头 Chrome 模拟安卓 resizes-content，宽 800：可见区 150 时首页输入框 29..74、已有对话 81..126，都整块在可见区内、聚焦着（`cc.keyboard` 新步骤，改前构建上即通过）。
@@ -59,7 +59,9 @@
 | 8 | 安卓 resizes-content | 待三星真机 |
 | 9 | 电脑不变、平板 | 流程桌面宽格通过（不挂类）；平板待 |
 
-## 共用件连带回归清单（54 个入口）
+## 共用件连带回归清单（54 个入口，12-03 晚实测）
+
+来源：ERP 车 testerp 自动冒烟（窗口 5，36b0a67ae，只读，通过 26 / 不通过 0 / 没测到 11，全表 `~/pearnly-devtools/train-1203/erp-smoke-shell.md`）；本机实验栈 pearnly-kbshell-lab 挂本分支冒烟（通过 41 / 不通过 0 / 没测到 13，`~/pearnly-devtools/handoff-1203/keyboard-shell/smoke-local.md`）；受限账号补跑、离线检查、三星与 iPhone 真机、iPhone 17 模拟器人工项。**没有不通过项。**
 
 命中的共用件：`desk-shell`（产品外壳与页面注册（product.js；字段说明图标 field-help.js））、`phone-keyboard`（手机键盘不盖住正在填的格（Desk 页面与弹窗、LINE 独立页））
 只改到调用方的入口：`shared.keyboard.erp-dialogs`、`shared.keyboard.cowork-intake`
@@ -68,65 +70,67 @@
 
 | 入口 | 产品 | 位置 | 怎么点 | 预期 | 方式 | 结果 |
 |---|---|---|---|---|---|---|
-| `erp.page.home` | ERP | pearnly-home | 侧栏点「pearnly-home」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.page.products` | ERP | pearnly-products | 侧栏点「pearnly-products」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.page.inventory` | ERP | pearnly-inventory | 侧栏点「pearnly-inventory」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.page.stock-in` | ERP | pearnly-stock-in | 侧栏点「pearnly-stock-in」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.page.stock-out` | ERP | pearnly-stock-out | 侧栏点「pearnly-stock-out」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.page.stock-transfer` | ERP | pearnly-stock-transfer | 侧栏点「pearnly-stock-transfer」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.page.stock-adjust` | ERP | pearnly-stock-adjust | 侧栏点「pearnly-stock-adjust」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.page.stock-card` | ERP | pearnly-stock-card | 侧栏点「pearnly-stock-card」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.page.stock-count` | ERP | pearnly-stock-count | 侧栏点「pearnly-stock-count」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.page.cashier` | ERP | pearnly-cashier | 侧栏点「pearnly-cashier」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.page.company` | ERP | pearnly-company | 侧栏点「pearnly-company」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.page.warehouses` | ERP | pearnly-warehouses | 侧栏点「pearnly-warehouses」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.page.team` | ERP | pearnly-team | 侧栏点「pearnly-team」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.page.purchase` | ERP | pearnly-purchase | 侧栏点「pearnly-purchase」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.page.suppliers` | ERP | pearnly-suppliers | 侧栏点「pearnly-suppliers」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.page.sales` | ERP | pearnly-sales | 侧栏点「pearnly-sales」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.page.pos-receipts` | ERP | pearnly-pos-receipts | 侧栏点「pearnly-pos-receipts」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.page.pos-shifts` | ERP | pearnly-pos-shifts | 侧栏点「pearnly-pos-shifts」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.page.clients` | ERP | pearnly-clients | 侧栏点「pearnly-clients」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.page.tasks` | ERP | pearnly-tasks | 侧栏点「pearnly-tasks」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `cowork.page.home` | Cowork | pearnly-home | 侧栏点「pearnly-home」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `cowork.page.intake` | Cowork | pearnly-intake | 侧栏点「pearnly-intake」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `cowork.page.recon-bank` | Cowork | pearnly-recon-bank | 侧栏点「pearnly-recon-bank」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `cowork.page.recon-income` | Cowork | pearnly-recon-income | 侧栏点「pearnly-recon-income」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `cowork.page.recon-vat` | Cowork | pearnly-recon-vat | 侧栏点「pearnly-recon-vat」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `cowork.page.stocktake` | Cowork | pearnly-stocktake | 侧栏点「pearnly-stocktake」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `cowork.page.work` | Cowork | pearnly-work | 侧栏点「pearnly-work」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `cowork.page.team` | Cowork | pearnly-team | 侧栏点「pearnly-team」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `dms.page.home` | DMS | pearnly-home | 侧栏点「pearnly-home」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `dms.page.connect` | DMS | pearnly-connect | 侧栏点「pearnly-connect」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `dms.page.records` | DMS | pearnly-records | 侧栏点「pearnly-records」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `dms.page.roster` | DMS | pearnly-roster | 侧栏点「pearnly-roster」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.report.stock-count-variance` | ERP | 盘点差异报表 | /desk/query-report/ERP Stock Count Variance（没有页面内链接，直接输地址，选一份盘点作筛选） | 筛选框可用、出报表；不带筛选时框架会跳回盘点页（原生行为） | manual | 没测到（人工项，等 testenv 副本） |
-| `shared.sidebar-order` | 共用 | 侧栏标题菜单 | 任一产品页 → 侧栏标题 → 侧栏顺序 → 拖动、保存、放弃 | 顺序生效，子项不重复 | manual | 没测到（人工项，等 testenv 副本） |
-| `shared.user-menu` | 共用 | 左下角头像：账号区（ERP 公司 / 个人信息 / 团队管理；Cowork 个人信息 / 团队管理；DMS 个人信息） | 业务页（带列表筛选）→ 点左下角 → 落账号区第一项 → 账号区里切换几项 → 再点左下角；另：直接打开账号页 → 点左下角；账号区里点业务菜单 | 进去落第一项（ERP 公司）；再点回到进去前那一页、筛选还在，侧栏是业务菜单；切换账号项不丢原页；直接打开账号页再点回首页；点业务菜单照常进那一页（11-23） | offline | 没测到（离线项，随全闸门跑，待最终头重跑后填） |
-| `erp.company-menu` | ERP | 侧栏标题 → 公司 | 任一 ERP 页 → 侧栏标题 → 公司；>10 家出搜索；切换 | 可滚动、能搜索（名称 / 税号）、同名带分店号，切换后刷新为该公司 | manual | 没测到（人工项，等 testenv 副本） |
-| `erp.detail.sales.draft` | ERP | pearnly-sales 详情（草稿销售单） | 列表里点开最新一张草稿的销售单 | 详情页 / 弹窗正常打开，按钮与菜单齐全（Submit），控制台无报错（10-26：只读库位格赋值报错打断整页，冒烟以前只开列表） | auto：doc_detail | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.detail.sales.submitted` | ERP | pearnly-sales 详情（已提交销售单） | 列表里点开最新一张已提交的销售单 | 详情页 / 弹窗正常打开，按钮与菜单齐全（作废 trade.void；11-28 起作废统一叫「作废」），控制台无报错（10-26：只读库位格赋值报错打断整页，冒烟以前只开列表） | auto：doc_detail | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.detail.sales.void` | ERP | pearnly-sales 详情（已作废销售单） | 列表里点开最新一张已作废的销售单 | 详情页 / 弹窗正常打开，按钮与菜单齐全（（只读，无操作按钮）），控制台无报错（10-26：只读库位格赋值报错打断整页，冒烟以前只开列表） | auto：doc_detail | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.detail.purchase.draft` | ERP | pearnly-purchase 详情（草稿采购单） | 列表里点开最新一张草稿的采购单 | 详情页 / 弹窗正常打开，按钮与菜单齐全（Submit），控制台无报错（10-26：只读库位格赋值报错打断整页，冒烟以前只开列表） | auto：doc_detail | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.detail.purchase.submitted` | ERP | pearnly-purchase 详情（已提交采购单） | 列表里点开最新一张已提交的采购单 | 详情页 / 弹窗正常打开，按钮与菜单齐全（Amend、作废 trade.void；11-28 起作废统一叫「作废」），控制台无报错（10-26：只读库位格赋值报错打断整页，冒烟以前只开列表） | auto：doc_detail | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.detail.purchase.void` | ERP | pearnly-purchase 详情（已作废采购单） | 列表里点开最新一张已作废的采购单 | 详情页 / 弹窗正常打开，按钮与菜单齐全（（只读，无操作按钮）），控制台无报错（10-26：只读库位格赋值报错打断整页，冒烟以前只开列表） | auto：doc_detail | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.detail.stock-in.submitted` | ERP | pearnly-stock-in 详情（已提交入库单） | 列表里点开最新一张已提交的入库单 | 详情页 / 弹窗正常打开，按钮与菜单齐全（Print），控制台无报错（10-26：只读库位格赋值报错打断整页，冒烟以前只开列表） | auto：doc_detail | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.detail.stock-out.void` | ERP | pearnly-stock-out 详情（已作废出库单） | 列表里点开最新一张已作废的出库单 | 详情页 / 弹窗正常打开，按钮与菜单齐全（Print），控制台无报错（10-26：只读库位格赋值报错打断整页，冒烟以前只开列表） | auto：doc_detail | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.stock-count.switch.posted-to-active` | ERP | 库存盘点详情：页内从已过账的一份切到进行中的一份 | 打开最新一份已过账的盘点 → 同一页里切到最新一份进行中的盘点 | 页头与「⋯」菜单只有进行中该有的（结束盘点），没有上一份留下的「导出」；控制台无报错（验收 10-27） | auto：record_switch | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.stock-count.switch.active-to-posted` | ERP | 库存盘点详情：页内从进行中的一份切到已过账的一份 | 打开最新一份进行中的盘点 → 同一页里切到最新一份已过账的盘点 | 页头与「⋯」菜单只有已过账该有的（导出），没有上一份留下的「结束盘点」；控制台无报错（验收 10-27） | auto：record_switch | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.purchase.detail.not-permitted` | ERP | 采购单详情：看不到别人单的采购岗打开同事的单 | 受限账号（只有采购岗）直接打开 /desk/pearnly-purchase/<别人建的单> | 框架原生无权限页（图 + 官方文案 + 回首页），不白屏，控制台无未捕获错误（验收 10-27） | auto：not_permitted | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `erp.sales.detail.not-permitted` | ERP | 销售单详情：看不到别人单的销售岗打开同事的单 | 受限账号（只有销售岗）直接打开 /desk/pearnly-sales/<别人建的单> | 框架原生无权限页，不白屏，控制台无未捕获错误（验收 10-27） | auto：not_permitted | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `cowork.stocktake.switch` | Cowork | Cowork 盘点详情：页内从一份切到另一份（进行中 ↔ 已结束） | 盘点 → 打开一份已结束的 → 同一页切到进行中的；再反过来 | 页头与「⋯」菜单只有当前这份状态该有的入口，没有上一份留下的；控制台无报错 | manual | 没测到（人工项，等 testenv 副本） |
-| `erp.page.collections` | ERP | pearnly-collections | 侧栏「销售 → 收款」：列表翻页、筛选、搜索、点开一笔看发票与凭证、导出；页头「新建」弹窗（公司、客户搜索、发票表格、方式）提交；点开草稿改并保存、撤回；打开 pearnly-collections/<记录> 与旧地址 pearnly-my-collections/<记录> | 收款岗位与管理员打开出内容（不是无权限页），新建提交即放行、草稿存好版本 +1、撤回后状态已撤回；只有销售岗位的是无权限页、接口 403；旧地址转到同一笔；控制台无报错 | auto：page | 没测到（自动冒烟要 testenv 副本，排队中） |
-| `shared.keyboard.erp-dialogs` | ERP | 手机宽度的弹窗：物料「新建」、团队「添加用户」、入库「明细」 | 手机打开 ERP → 物料 → 新建 / 团队 → 添加用户 / 出入库 → 新建入库 → 明细行，逐个点最下面几格 | 键盘弹出后正在填的格在键盘与弹窗按钮栏之上，弹窗能继续上下滚；关掉键盘弹窗回到整屏 | manual | 没测到（人工项，等三星 / iPhone 真机；无头 Chrome 流程 erp.keyboard.dialogs 本机与 GitHub 均通过） |
-| `shared.keyboard.cowork-intake` | Cowork | pearnly-intake 录入复核（手机宽度） | 手机打开 Cowork → 录入 → 打开一张复核，点最下面的明细 / 备注格 | 正在填的格不被键盘和贴顶的分区导航盖住 | manual | 没测到（人工项，等真机；流程 cowork.keyboard.intake 本机与 GitHub 均通过） |
-| `shared.keyboard.dms-editor` | DMS | LINE 订车编辑页（LIFF #/dms/editor） | LINE 里打开订车编辑页，点最下面几格；保存被拒时跳到出错那一格 | 正在填的格在键盘与贴底操作条（提示 + 保存）之上 | manual | 没测到（人工项，等真机；流程 dms.keyboard.editor GitHub 通过） |
-| `shared.keyboard.erp-line-stocktake` | ERP | LINE 手机盘点 /stocktake | LINE → 盘点 → 扫到没有的码出新建商品各格，点最下面几格；数量 / 备注格 | 正在填的格在键盘之上 | manual | 没测到（人工项，等真机；流程 erp.keyboard.line-stocktake GitHub 通过） |
-## 待做（等资源）
+| `erp.page.home` | ERP | pearnly-home | 侧栏点「pearnly-home」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | ERP 车 testerp：通过；本机实验栈：通过 |
+| `erp.page.products` | ERP | pearnly-products | 侧栏点「pearnly-products」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | ERP 车 testerp：通过；本机实验栈：通过 |
+| `erp.page.inventory` | ERP | pearnly-inventory | 侧栏点「pearnly-inventory」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | ERP 车 testerp：通过；本机实验栈：通过 |
+| `erp.page.stock-in` | ERP | pearnly-stock-in | 侧栏点「pearnly-stock-in」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | ERP 车 testerp：通过；本机实验栈：通过 |
+| `erp.page.stock-out` | ERP | pearnly-stock-out | 侧栏点「pearnly-stock-out」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | ERP 车 testerp：通过；本机实验栈：通过 |
+| `erp.page.stock-transfer` | ERP | pearnly-stock-transfer | 侧栏点「pearnly-stock-transfer」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | ERP 车 testerp：通过；本机实验栈：通过 |
+| `erp.page.stock-adjust` | ERP | pearnly-stock-adjust | 侧栏点「pearnly-stock-adjust」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | ERP 车 testerp：通过；本机实验栈：通过 |
+| `erp.page.stock-card` | ERP | pearnly-stock-card | 侧栏点「pearnly-stock-card」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | ERP 车 testerp：通过；本机实验栈：通过 |
+| `erp.page.stock-count` | ERP | pearnly-stock-count | 侧栏点「pearnly-stock-count」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | ERP 车 testerp：通过；本机实验栈：通过 |
+| `erp.page.cashier` | ERP | pearnly-cashier | 侧栏点「pearnly-cashier」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | ERP 车 testerp：通过；本机实验栈：通过 |
+| `erp.page.company` | ERP | pearnly-company | 侧栏点「pearnly-company」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | ERP 车 testerp：通过；本机实验栈：通过 |
+| `erp.page.warehouses` | ERP | pearnly-warehouses | 侧栏点「pearnly-warehouses」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | ERP 车 testerp：通过；本机实验栈：通过 |
+| `erp.page.team` | ERP | pearnly-team | 侧栏点「pearnly-team」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | ERP 车 testerp：通过；本机实验栈：通过 |
+| `erp.page.purchase` | ERP | pearnly-purchase | 侧栏点「pearnly-purchase」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | ERP 车 testerp：通过；本机实验栈：通过 |
+| `erp.page.suppliers` | ERP | pearnly-suppliers | 侧栏点「pearnly-suppliers」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | ERP 车 testerp：通过；本机实验栈：通过 |
+| `erp.page.sales` | ERP | pearnly-sales | 侧栏点「pearnly-sales」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | ERP 车 testerp：通过；本机实验栈：通过 |
+| `erp.page.pos-receipts` | ERP | pearnly-pos-receipts | 侧栏点「pearnly-pos-receipts」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | ERP 车 testerp：通过；本机实验栈：通过 |
+| `erp.page.pos-shifts` | ERP | pearnly-pos-shifts | 侧栏点「pearnly-pos-shifts」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | ERP 车 testerp：通过；本机实验栈：通过 |
+| `erp.page.clients` | ERP | pearnly-clients | 侧栏点「pearnly-clients」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | ERP 车 testerp：通过；本机实验栈：通过 |
+| `erp.page.tasks` | ERP | pearnly-tasks | 侧栏点「pearnly-tasks」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | ERP 车 testerp：通过；本机实验栈：通过 |
+| `cowork.page.home` | Cowork | pearnly-home | 侧栏点「pearnly-home」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 本机实验栈：通过 |
+| `cowork.page.intake` | Cowork | pearnly-intake | 侧栏点「pearnly-intake」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 本机实验栈：通过 |
+| `cowork.page.recon-bank` | Cowork | pearnly-recon-bank | 侧栏点「pearnly-recon-bank」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 本机实验栈：通过 |
+| `cowork.page.recon-income` | Cowork | pearnly-recon-income | 侧栏点「pearnly-recon-income」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 本机实验栈：通过 |
+| `cowork.page.recon-vat` | Cowork | pearnly-recon-vat | 侧栏点「pearnly-recon-vat」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 本机实验栈：通过 |
+| `cowork.page.stocktake` | Cowork | pearnly-stocktake | 侧栏点「pearnly-stocktake」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 本机实验栈：通过 |
+| `cowork.page.work` | Cowork | pearnly-work | 侧栏点「pearnly-work」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 本机实验栈：通过 |
+| `cowork.page.team` | Cowork | pearnly-team | 侧栏点「pearnly-team」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 本机实验栈：通过 |
+| `dms.page.home` | DMS | pearnly-home | 侧栏点「pearnly-home」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 本机实验栈：通过 |
+| `dms.page.connect` | DMS | pearnly-connect | 侧栏点「pearnly-connect」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 本机实验栈：通过 |
+| `dms.page.records` | DMS | pearnly-records | 侧栏点「pearnly-records」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 本机实验栈：通过 |
+| `dms.page.roster` | DMS | pearnly-roster | 侧栏点「pearnly-roster」，页面里每个按钮 / 选择框 / 列表点一遍 | 有权限的员工打开出内容（不是无权限页），控制台无报错 | auto：page | 本机实验栈：通过 |
+| `erp.report.stock-count-variance` | ERP | 盘点差异报表 | /desk/query-report/ERP Stock Count Variance（没有页面内链接，直接输地址，选一份盘点作筛选） | 筛选框可用、出报表；不带筛选时框架会跳回盘点页（原生行为） | manual | 部分通过：不带筛选打开跳回盘点页（原生），外壳 doc714/714、无报错；带筛选出报表没测到（本机实验栈无已过账盘点） |
+| `shared.sidebar-order` | 共用 | 侧栏标题菜单 | 任一产品页 → 侧栏标题 → 侧栏顺序 → 拖动、保存、放弃 | 顺序生效，子项不重复 | manual | 部分通过：进入「侧栏排序」、「丢弃 / 保存」在工具栏上方可见、丢弃退出正常；拖动没测到（iPhone Safari 长按侧栏项弹出系统链接预览，拖不起来，与外壳无关、未在旧代码上对照） |
+| `shared.user-menu` | 共用 | 左下角头像：账号区（ERP 公司 / 个人信息 / 团队管理；Cowork 个人信息 / 团队管理；DMS 个人信息） | 业务页（带列表筛选）→ 点左下角 → 落账号区第一项 → 账号区里切换几项 → 再点左下角；另：直接打开账号页 → 点左下角；账号区里点业务菜单 | 进去落第一项（ERP 公司）；再点回到进去前那一页、筛选还在，侧栏是业务菜单；切换账号项不丢原页；直接打开账号页再点回首页；点业务菜单照常进那一页（11-23） | offline | 通过（离线 tests/test-desk-user-menu.cjs 5/5） |
+| `erp.company-menu` | ERP | 侧栏标题 → 公司 | 任一 ERP 页 → 侧栏标题 → 公司；>10 家出搜索；切换 | 可滚动、能搜索（名称 / 税号）、同名带分店号，切换后刷新为该公司 | manual | 通过（iPhone 17 模拟器 Safari 本机实验栈 erp-old：侧栏标题 → 公司 → 两家可选、当前打勾，切到另一家后刷新为该公司，外壳 doc714/714；截图 m-company1–3） |
+| `erp.detail.sales.draft` | ERP | pearnly-sales 详情（草稿销售单） | 列表里点开最新一张草稿的销售单 | 详情页 / 弹窗正常打开，按钮与菜单齐全（Submit），控制台无报错（10-26：只读库位格赋值报错打断整页，冒烟以前只开列表） | auto：doc_detail | ERP 车 testerp：没测到（no draft ERP Sales Document）；本机实验栈：通过 |
+| `erp.detail.sales.submitted` | ERP | pearnly-sales 详情（已提交销售单） | 列表里点开最新一张已提交的销售单 | 详情页 / 弹窗正常打开，按钮与菜单齐全（作废 trade.void；11-28 起作废统一叫「作废」），控制台无报错（10-26：只读库位格赋值报错打断整页，冒烟以前只开列表） | auto：doc_detail | ERP 车 testerp：通过；本机实验栈：通过 |
+| `erp.detail.sales.void` | ERP | pearnly-sales 详情（已作废销售单） | 列表里点开最新一张已作废的销售单 | 详情页 / 弹窗正常打开，按钮与菜单齐全（（只读，无操作按钮）），控制台无报错（10-26：只读库位格赋值报错打断整页，冒烟以前只开列表） | auto：doc_detail | ERP 车 testerp：没测到（no void ERP Sales Document）；本机实验栈：通过 |
+| `erp.detail.purchase.draft` | ERP | pearnly-purchase 详情（草稿采购单） | 列表里点开最新一张草稿的采购单 | 详情页 / 弹窗正常打开，按钮与菜单齐全（Submit），控制台无报错（10-26：只读库位格赋值报错打断整页，冒烟以前只开列表） | auto：doc_detail | ERP 车 testerp：没测到（no draft Purchase Document）；本机实验栈：通过 |
+| `erp.detail.purchase.submitted` | ERP | pearnly-purchase 详情（已提交采购单） | 列表里点开最新一张已提交的采购单 | 详情页 / 弹窗正常打开，按钮与菜单齐全（Amend、作废 trade.void；11-28 起作废统一叫「作废」），控制台无报错（10-26：只读库位格赋值报错打断整页，冒烟以前只开列表） | auto：doc_detail | ERP 车 testerp：通过；本机实验栈：通过 |
+| `erp.detail.purchase.void` | ERP | pearnly-purchase 详情（已作废采购单） | 列表里点开最新一张已作废的采购单 | 详情页 / 弹窗正常打开，按钮与菜单齐全（（只读，无操作按钮）），控制台无报错（10-26：只读库位格赋值报错打断整页，冒烟以前只开列表） | auto：doc_detail | ERP 车 testerp：没测到（no void Purchase Document）；本机实验栈：通过 |
+| `erp.detail.stock-in.submitted` | ERP | pearnly-stock-in 详情（已提交入库单） | 列表里点开最新一张已提交的入库单 | 详情页 / 弹窗正常打开，按钮与菜单齐全（Print），控制台无报错（10-26：只读库位格赋值报错打断整页，冒烟以前只开列表） | auto：doc_detail | ERP 车 testerp：通过；本机实验栈：通过 |
+| `erp.detail.stock-out.void` | ERP | pearnly-stock-out 详情（已作废出库单） | 列表里点开最新一张已作废的出库单 | 详情页 / 弹窗正常打开，按钮与菜单齐全（Print），控制台无报错（10-26：只读库位格赋值报错打断整页，冒烟以前只开列表） | auto：doc_detail | ERP 车 testerp：没测到（no void ERP Stock Entry on the first list page）；本机实验栈：通过 |
+| `erp.stock-count.switch.posted-to-active` | ERP | 库存盘点详情：页内从已过账的一份切到进行中的一份 | 打开最新一份已过账的盘点 → 同一页里切到最新一份进行中的盘点 | 页头与「⋯」菜单只有进行中该有的（结束盘点），没有上一份留下的「导出」；控制台无报错（验收 10-27） | auto：record_switch | ERP 车 testerp：通过；本机实验栈：没测到（no Posted ERP Stock Count） |
+| `erp.stock-count.switch.active-to-posted` | ERP | 库存盘点详情：页内从进行中的一份切到已过账的一份 | 打开最新一份进行中的盘点 → 同一页里切到最新一份已过账的盘点 | 页头与「⋯」菜单只有已过账该有的（导出），没有上一份留下的「结束盘点」；控制台无报错（验收 10-27） | auto：record_switch | ERP 车 testerp：通过；本机实验栈：没测到（no Posted ERP Stock Count） |
+| `erp.purchase.detail.not-permitted` | ERP | 采购单详情：看不到别人单的采购岗打开同事的单 | 受限账号（只有采购岗）直接打开 /desk/pearnly-purchase/<别人建的单> | 框架原生无权限页（图 + 官方文案 + 回首页），不白屏，控制台无未捕获错误（验收 10-27） | auto：not_permitted | 通过（本机实验栈，受限账号 purchase@ / sales@erp.regression） |
+| `erp.sales.detail.not-permitted` | ERP | 销售单详情：看不到别人单的销售岗打开同事的单 | 受限账号（只有销售岗）直接打开 /desk/pearnly-sales/<别人建的单> | 框架原生无权限页，不白屏，控制台无未捕获错误（验收 10-27） | auto：not_permitted | 通过（本机实验栈，受限账号 purchase@ / sales@erp.regression） |
+| `cowork.stocktake.switch` | Cowork | Cowork 盘点详情：页内从一份切到另一份（进行中 ↔ 已结束） | 盘点 → 打开一份已结束的 → 同一页切到进行中的；再反过来 | 页头与「⋯」菜单只有当前这份状态该有的入口，没有上一份留下的；控制台无报错 | manual | 没测到（本机 cowork-old 管理员盘点列表为空，ERP 车不含 Cowork 盘点）；同类 ERP 盘点页内切换 erp.stock-count.switch.* 在 ERP 车冒烟通过 |
+| `erp.page.collections` | ERP | pearnly-collections | 侧栏「销售 → 收款」：列表翻页、筛选、搜索、点开一笔看发票与凭证、导出；页头「新建」弹窗（公司、客户搜索、发票表格、方式）提交；点开草稿改并保存、撤回；打开 pearnly-collections/<记录> 与旧地址 pearnly-my-collections/<记录> | 收款岗位与管理员打开出内容（不是无权限页），新建提交即放行、草稿存好版本 +1、撤回后状态已撤回；只有销售岗位的是无权限页、接口 403；旧地址转到同一笔；控制台无报错 | auto：page | ERP 车 testerp：通过；本机实验栈：通过 |
+| `shared.keyboard.erp-dialogs` | ERP | 手机宽度的弹窗：物料「新建」、团队「添加用户」、入库「明细」 | 手机打开 ERP → 物料 → 新建 / 团队 → 添加用户 / 出入库 → 新建入库 → 明细行，逐个点最下面几格 | 键盘弹出后正在填的格在键盘与弹窗按钮栏之上，弹窗能继续上下滚；关掉键盘弹窗回到整屏 | manual | 通过（三星 S2，ERP 车；流程 erp.keyboard.dialogs 本机与 GitHub 通过） |
+| `shared.keyboard.cowork-intake` | Cowork | pearnly-intake 录入复核（手机宽度） | 手机打开 Cowork → 录入 → 打开一张复核，点最下面的明细 / 备注格 | 正在填的格不被键盘和贴顶的分区导航盖住 | manual | 通过（三星 S3 LINE + Chrome、iPhone LINE 复录 18:01，Cowork 车） |
+| `shared.keyboard.dms-editor` | DMS | LINE 订车编辑页（LIFF #/dms/editor） | LINE 里打开订车编辑页，点最下面几格；保存被拒时跳到出错那一格 | 正在填的格在键盘与贴底操作条（提示 + 保存）之上 | manual | 没测到真机（DMS 不在拼车）；流程 dms.keyboard.editor 本机与 GitHub 通过 |
+| `shared.keyboard.erp-line-stocktake` | ERP | LINE 手机盘点 /stocktake | LINE → 盘点 → 扫到没有的码出新建商品各格，点最下面几格；数量 / 备注格 | 正在填的格在键盘之上 | manual | 通过（三星 S8 ERP LINE 盘点 LIFF，ERP 车） |
 
-1. testenv 副本（主会话排队）：跑 `scripts/smoke/run.py --diff` 自动入口；挂只读读数浮层，确认后请主会话安排用户 iPhone LINE 录屏（百度键盘收起键 + 系统键盘各一次）。
-2. 三星：Chrome / LINE 竖屏收键盘、横屏 CC 输入框。
-3. 本机 cand-local（排队，本机重活上限 2 份）；最终头全闸门。
+## 未覆盖（如实）
+
+- `cowork.stocktake.switch`：没测到（本机 cowork-old 盘点列表为空，Cowork 车已交窗口 7）。
+- `shared.keyboard.dms-editor`：没上真机（DMS 不在拼车），只有流程。
+- `shared.sidebar-order` 拖动、`erp.report.stock-count-variance` 带筛选出报表：没测到。
+- S7 CC 横屏修复 cac576ba2 的三星复测：待窗口 5。
 
 ## 12-03 iPhone 复录（18:01，testcowork Cowork 车 adab31261 含 38636d58b + 读数浮层）：通过
 
