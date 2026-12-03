@@ -53,6 +53,14 @@
 | `dms.ocr.id-card` | 不经过：身份证读法用 `ID_CARD_SYSTEM`，没改 |
 | `shared.originals.download`、`erp.stock-count.upload`、`erp.stock-in.attach`、`erp.stock-out.attach`、`erp.cc.troubleshooting`、`cc.assistant`、`cc.operator.page`、`cc.desktop.requests`、`cowork.line.chat`、`erp.collection.server` | 不经过读法文字：只改提示词，原件存取、附件、对话、收款代码未动 |
 
+## 代码审查（code-review medium）与已知问题
+
+1. 「其他带税号的一方都算买方」可能把小票上的加盟经营者 / 代收方读成买方 → 简易税票被当完整税票、错抵进项。
+   核对：金标 215 份新旧「没印买方却填了买方」都是 0（逐份对照 3 遍里 1 次，是 6701664 漏票后配对错位）；热敏组 57 张简易税票新旧都仍是简易税票、
+   没读出买方。现有语料里没出现；收紧写法要再改提示词、再全量重录（约 20 美元），超出本次预算 —— 未改，交主会话定。
+2. 卖方那半句没限定只用于小票：开票方没印税号时可能把另一方税号挪给卖方（6801148 旧版 3 遍里 2 遍同样，6901191 新旧各 3 遍都对）—— 未改，同上。
+3. 闸门脚本按线程交回读法没有单元测试（脚本要 stub Frappe、导入整套产品代码，放进测试进程会污染其他测试）—— 未补，以本次三组输出无串结果行为证。
+
 ## 费用
 
 台账 `~/pearnly-devtools/test-window/round12/ocr-spend.md`：窗口 4 合计约 25.6 美元（基准全量重录 20.68 + 补录 1.14 + 逐份对照 3.37 + 小样本与排查 0.4）。
