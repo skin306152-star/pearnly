@@ -22,6 +22,7 @@ import dbf
 import pytest
 
 from account_rules_fixture import glacc, isinfo, seed
+from companion import account_lock, shared_write
 from companion import dbf_refund
 from companion import dbf_schema as S
 from companion import dbf_sales as WS
@@ -225,12 +226,104 @@ def test_a_voided_original_is_not_found(book):
 
 
 def test_a_failed_readback_rolls_everything_back(book):
-    before = _state(book)
+    before = _live(book)
     with mock.patch.object(dbf_refund, "_verify", side_effect=dbf_refund._WriteError("boom", "READBACK_VERIFY_FAILED")):
         res = _write(book, _refund(transfers=[{"acc": QR_ACC, "amount": "60.00", "label": "พร้อมเพย์"}]),
                      make_backup=True)
     assert not res.ok and res.error_code == "READBACK_VERIFY_FAILED"
+    # 记录式写入按撤销日志撤回：追加的行留着删除标记（同 Express 作废留痕），改过的值写回；还算数的行与写前一样
+    assert _live(book) == before
+
+
+def test_a_readback_whose_undo_did_not_finish_goes_to_a_person(book):
+    """读回不符而撤销日志没撤干净：报 WRITE_UNDO_INCOMPLETE（不再自动重试，转人工核对这张单），同收款。"""
+    with mock.patch.object(dbf_refund, "_verify", side_effect=dbf_refund._WriteError("boom", "READBACK_VERIFY_FAILED")), \
+            mock.patch.object(shared_write.Applied, "rollback", lambda self: False):
+        res = _write(book, _refund())
+    assert not res.ok and res.error_code == "WRITE_UNDO_INCOMPLETE"
+
+
+@pytest.mark.parametrize("undone,code", [(True, "ACCOUNT_BUSY_LOCKED"), (False, "WRITE_UNDO_INCOMPLETE")])
+def test_a_customer_code_created_meanwhile_waits_unless_the_undo_did_not_finish(book, undone, code):
+    """读回发现同一刻 Express 也建了这个客户码：撤干净按「等账套」稍后再写；没撤干净转人工（重试会把半张认成已写）。"""
+    from companion import master_create
+
+    taken = master_create.CodeTakenMeanwhile("ARMAS", CUSTOMER, [1, 2])
+    with mock.patch.object(dbf_refund, "_verify", side_effect=taken), \
+            mock.patch.object(shared_write.Applied, "rollback", lambda self: undone):
+        res = _write(book, _refund())
+    assert not res.ok and res.error_code == code
+
+
+def test_a_copied_row_keeps_only_fields_the_runner_can_write(tmp_path):
+    """跨年复制客户档：备注类栏（M）runner 写不了，跳过，其余照抄。"""
+    table = dbf.Table(str(tmp_path / "ARMAS.DBF"), "CUSCOD C(10); BALANCE N(14,2); NOTE M", codepage=S.CODEPAGE,
+                      dbf_type=S.DBF_TYPE)
+    table.open(dbf.READ_WRITE)
+    table.close()
+    row = {"CUSCOD": "C1", "BALANCE": 0.0, "NOTE": "long text", "GONE": "x"}
+    assert dbf_refund._encodable(tmp_path, "ARMAS", row) == {"CUSCOD": "C1", "BALANCE": 0.0}
+
+
+def _live(folder: Path):
+    return {path.stem: _rows(folder, path.stem) for path in sorted(folder.iterdir())
+            if path.is_file() and path.suffix.upper() == ".DBF"}
+
+
+def test_an_exclusive_open_touches_nothing_and_waits(book):
+    """Express 重算 / 期末 / 重建索引独占着账套：一个字节不动，按「等账套」稍后再写；只是共享打开（单据窗口开着）照写。"""
+    before = _state(book)
+    with mock.patch.object(account_lock, "exclusive_tables", lambda account_dir, tables: ["ARTRN"]):
+        res = _write(book, _refund())
+    assert not res.ok and res.error_code == "ACCOUNT_BUSY_LOCKED"
     assert _state(book) == before
+
+
+def test_a_number_taken_meanwhile_undoes_the_refund_and_waits(book):
+    """记下之后、写进去之前别人（Express）刚动了 SR 计数器：整单撤回，按「等账套」稍后再写，还算数的行与写前一样。"""
+    before = _live(book)
+    real = shared_write.apply
+
+    def bumped(account_dir, ops):
+        table = dbf.Table(str(Path(account_dir) / "ISRUN.DBF"), codepage=S.CODEPAGE)
+        table.open(dbf.READ_WRITE)
+        try:
+            for row in S.live_rows(table):
+                if str(row["PREFIX"]).strip() == "SR":
+                    with row as fields:
+                        fields["DOCNUM"] = "0000002"
+        finally:
+            table.close()
+        return real(account_dir, ops)
+
+    with mock.patch.object(shared_write, "apply", bumped):
+        res = _write(book, _refund())
+    assert not res.ok and res.error_code == "ACCOUNT_BUSY_LOCKED"
+    after = _live(book)
+    assert [r for r in after["ISRUN"] if r["PREFIX"].strip() == "SR"][0]["DOCNUM"].strip() == "0000002"
+    after["ISRUN"], before["ISRUN"] = [], []
+    assert after == before
+
+
+def test_the_refund_is_one_commit_and_never_backs_up_or_rebuilds_indexes(book):
+    """照写（12-03）：整张退货单（单头、明细、结存、销项税、凭证、退款转账凭证、计数器、月桶、客户余额、各仓、行说明）一次交 runner，
+    不整表备份、不重建索引。"""
+    from companion import cdx_reindex, dbf_writer
+
+    calls = []
+    real = shared_write.apply
+
+    def counted(account_dir, ops):
+        calls.append(shared_write.tables(ops))
+        return real(account_dir, ops)
+
+    with mock.patch.object(shared_write, "apply", counted), \
+            mock.patch.object(dbf_writer, "_backup", side_effect=AssertionError("backup")), \
+            mock.patch.object(cdx_reindex, "reindex", side_effect=AssertionError("reindex")):
+        res = _write(book, _refund(transfers=[{"acc": QR_ACC, "amount": "60.00", "label": "พร้อมเพย์"}]))
+    assert res.ok, res.error
+    assert len(calls) == 1
+    assert {"ARTRN", "STCRD", "STMAS", "GLJNL", "GLJNLIT", "ISRUN", "ARBAL", "ARMAS"} <= set(calls[0])
 
 
 @pytest.mark.parametrize("change", [
