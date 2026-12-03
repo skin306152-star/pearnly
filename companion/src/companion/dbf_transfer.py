@@ -17,7 +17,8 @@
   同 CC 写的其他库存单交给 Express「计算成本」排。
 
 认不出的行整单停 ``STOCK_ITEM_NOT_FOUND``，人在 ERP 里选了新建的行（``new_ok``，载荷 15）在写前备份里建 0 余额存货再调（同出入库单）；两个仓都必须在这套账的仓库代码表里、且不是同一个仓；账套不许负库存时按
-调出仓结存核（``stock_guard``）。全程在一份写前备份里，任何一步失败整单回滚；写完读回单头、成对明细、各仓结存、确认没有凭证。
+调出仓结存核（``stock_guard``）。照写（12-03）：要动的行全部记进记录器、一次交 runner 共享写（``dbf_stock.commit``）；写完读回单头、
+成对明细、各仓结存、确认没有凭证，不符按撤销日志撤回。
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from . import dbf_detail
 from . import dbf_remarks
 from . import dbf_schema as S
 from . import fiscal_period
+from . import shared_write as W
 from . import stock_chain
 from . import stock_guard
 from . import stock_location
@@ -43,7 +45,7 @@ from . import stock_units
 from .consistency import account_company_matches
 from .dbf_stock import (ERR_BOOK, ERR_STOCK_ITEM, _creatable, _dec, _filtered, _fit, _next_docnum, _validate_common,
                         native_docnum, set_running,
-                        create_new_items, new_item_shortages)
+                        commit, create_new_items, new_item_shortages)
 from .dbf_writer import (
     ERR_ACCOUNT_DIR,
     ERR_COMPANY,
@@ -52,13 +54,8 @@ from .dbf_writer import (
     ERR_VERIFY,
     StepClock,
     _WriteError,
-    _backup,
-    _bump_isrun,
-    _discard_backup,
     _error_code,
     _open,
-    _reindex,
-    _restore,
     _verify_index,
     check_remarks,
 )
@@ -170,29 +167,34 @@ def write_transfer(
         return stock_guard.refusal(account_dir, short)
     remark = _fit(payload.get("remark") or "", 50)
     clock.lap("checks")
-    # 要建新存货时主档也进写前备份（调拨本身不动 STMAS）
-    by_place = stock_chain.applies(account_dir)  # 分仓计价账套：两个仓的批次链都在 STLOC，主档抄调入仓的链（11-19）
-    backup_dir = _backup(account_dir, TABLES + (("STMAS",) if None in found or by_place else ()) + dbf_remarks.tables(items)) \
-        if make_backup else None
-    clock.lap("backup")
     docnum = ""
+    rec = W.Recorder(account_dir)  # 照写（12-03）：记进记录器，一次交 runner 共享写
     try:
         today = today or _dt.date.today()
-        create_new_items(account_dir, items, found, userid=userid, acccod=str(payload.get("stock_acccod") or "").strip())
+        create_new_items(account_dir, items, found, userid=userid, acccod=str(payload.get("stock_acccod") or "").strip(),
+                         rec=rec)
         docnum, following = native_docnum(account_dir, TRANSFER, TRANSFER)  # 原生流水号（用户 11-18 定 D5）
         chain_out: dict = {}
         docnum, lines, moves = _write(account_dir, docdate_be, docdat, remark, items, found, source, target,
-                                      userid=userid, today=today, docnum=docnum, chain_out=chain_out)
-        set_running(account_dir, TRANSFER, TRANSFER, following)
+                                      userid=userid, today=today, docnum=docnum, chain_out=chain_out, rec=rec)
+        set_running(account_dir, TRANSFER, TRANSFER, following, rec)
         try:
-            expected, notes = stock_location.apply(account_dir, moves)
+            expected, notes = stock_location.apply(account_dir, moves, rec=rec)
         except stock_location.LocationError as exc:
             raise _WriteError(str(exc), ERR_LOCATION) from exc
-        chain_expected = stock_chain.write(account_dir, chain_out.get("after", {}), chain_out.get("values", {}))
-        remarks = dbf_remarks.write(account_dir, docnum, enumerate(items, start=1))  # 按台号码：一对明细同一个行号，说明挂一次
+        chain_expected = stock_chain.write(account_dir, chain_out.get("after", {}), chain_out.get("values", {}), rec=rec)
+        # 按台号码：一对明细同一个行号，说明挂一次
+        remarks = dbf_remarks.write(account_dir, docnum, enumerate(items, start=1), rec=rec)
+        clock.lap("plan")
+    except Exception as exc:  # 记录阶段失败：一个字节没写
+        clock.lap("failed_step")
+        clock.log(docnum, "not_written")
+        log.exception("stock transfer plan failed, nothing written")
+        return DbfWriteResult(False, error_code=_error_code(exc), error=str(exc),
+                              evidence=exc.evidence if isinstance(exc, _WriteError) else None)
+
+    def verify(applied) -> None:
         clock.lap("write")
-        _reindex(account_dir, ("STTRN", "STCRD", "ISRUN") + S.LOCATION_TABLES + dbf_remarks.tables(items))
-        clock.lap("reindex")
         _verify(account_dir, docnum, found, source, target)
         check_remarks(account_dir, docnum, remarks)
         try:
@@ -203,27 +205,21 @@ def write_transfer(
         if chain_problems:
             raise _WriteError("; ".join(chain_problems[:5]), ERR_VERIFY)
         clock.lap("verify")
-        _verify_index(account_dir, cdx_reindex.TAG_STCRD_DOC, docnum)
+        _verify_index(account_dir, cdx_reindex.TAG_STCRD_DOC, docnum, shared=True)
         clock.lap("index_check")
-        _discard_backup(backup_dir)
-        clock.log(docnum, "ok")
-        return DbfWriteResult(True, docnum=docnum, line_modes=lines, notes=notes)
-    except Exception as exc:  # 任何失败 → 回滚还原
-        clock.lap("failed_step")
-        if backup_dir:
-            _restore(account_dir, backup_dir)
-            _discard_backup(backup_dir)
-        clock.log(docnum, "rolled_back")
-        log.exception("stock transfer write failed, rolled back")
-        return DbfWriteResult(False, error_code=_error_code(exc), error=str(exc),
-                              backup_dir=str(backup_dir) if backup_dir else None,
-                              evidence=exc.evidence if isinstance(exc, _WriteError) else None)
+
+    failed = commit(rec, verify, clock, docnum, "stock transfer")
+    if failed is not None:
+        return failed
+    clock.log(docnum, "ok")
+    return DbfWriteResult(True, docnum=docnum, line_modes=lines, notes=notes)
 
 
-def _write(account_dir, docdate_be, docdat, remark, items, found, source, target, *, userid, today, docnum="", chain_out=None):
+def _write(account_dir, docdate_be, docdat, remark, items, found, source, target, *, userid, today, docnum="", chain_out=None,
+           rec: W.Recorder):
     """单头 + 成对明细 → (单号, 逐行结果, 各仓结存变动)。``chain_out``：分仓计价账套写后两个仓的批次链（``stock_chain``）。"""
     if not docnum:
-        head = _open(account_dir, "STTRN", dbf.READ_WRITE)
+        head = _open(account_dir, "STTRN", dbf.READ_ONLY)
         try:
             docnum = _next_docnum(head, TRANSFER, docdate_be)
         finally:
@@ -249,7 +245,7 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
     early_state: dict = {}
     place_values: dict = {}
     total = Decimal(0)
-    table = _open(account_dir, "STCRD", dbf.READ_WRITE)
+    table = _open(account_dir, "STCRD", dbf.READ_ONLY)  # 只取栏目；行记进记录器
     try:
         for seq, (item, match) in enumerate(zip(items, found), start=1):
             stkcod = match["stkcod"]
@@ -309,22 +305,22 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
                     chains[key] = stock_chain.moved(chains[key], sign * abs(units.base_qty), sign * value,
                                                     row["MLOTNUM"] if sign > 0 else "")
                     place_values[key] = place_values.get(key, Decimal(0)) + sign * value
-                S.append_stcrd(table, _filtered(table, row))
+                rec.append("STCRD", _filtered(table, row))
                 # 分仓计价：两个仓的期桶金额随货值增减、调入仓记最后变动日（11-20 实录）；不分仓计价照旧不动金额、日期栏
                 moves.append(stock_location.Move(stkcod, here, sign * units.base_qty, sign * value if loc_cost else Decimal(0),
                                                  docdat, stock_location.KIND_TRANSFER_COSTED if loc_cost
                                                  else stock_location.KIND_TRANSFER))
             if by_wh:
                 stock_sale.move_stmas(account_dir, stkcod, 0, 0, fields={"MLOTNUM": stock_chain.stored_head(chains[in_key])},
-                                      lots=(chains[in_key].bal, chains[in_key].val))
+                                      lots=(chains[in_key].bal, chains[in_key].val), rec=rec)
             lines.append(dbf_detail.line_mode(seq, str(item.get("name") or ""), stkcod, mode=stock_sale.ITEM_MODE))
     finally:
         table.close()
     if by_place and chain_out is not None:
         chain_out.update({"after": {key: chains[key] for key in place_values}, "values": place_values})
-    head = _open(account_dir, "STTRN", dbf.READ_WRITE)
+    head = _open(account_dir, "STTRN", dbf.READ_ONLY)
     try:
-        S.append_native(head, _filtered(head, {
+        rec.append("STTRN", _filtered(head, {
             "DOCNUM": docnum, "DOCDAT": docdat, "POSOPR": S.STCRD_POSOPR_TRANSFER_OUT, "PEOPLE": target, "REMARK": remark,
             "LOCCOD": source, "TRNVAL": float(total), "NXTSEQ": str(len(items)), "DOCSTAT": "N", "USERID": userid, "CHGDAT": today}))
     finally:

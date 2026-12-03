@@ -247,37 +247,54 @@ def stored_head(chain: Chain) -> str:
     return mark(chain.head) if chain.marked or chain.bal < 0 else chain.head
 
 
-def write(account_dir, after: Dict[Key, Chain], value_moves: Dict[Key, Decimal]) -> Dict[Key, dict]:
-    """把写后的链记进 STLOC 这几行（行已由 ``stock_location.apply`` 建好 / 改好结存），``LOCVAL`` 加上本单货值 → 读回要核的值。"""
+def write(account_dir, after: Dict[Key, Chain], value_moves: Dict[Key, Decimal], rec=None) -> Dict[Key, dict]:
+    """把写后的链记进 STLOC 这几行（行已由 ``stock_location.apply`` 建好 / 改好结存），``LOCVAL`` 加上本单货值 → 读回要核的值。
+
+    ``rec``（``shared_write.Recorder``，照写全路径 W4）：给了就不落盘——真表上的行记成比对后改（读本单已记的结存，同一行与
+    ``stock_location.apply`` 记的那条合并），本单新建、还待追加的行改那条追加的值。"""
     if not after:
         return {}
     expected: Dict[Key, dict] = {}
-    table = stock_location._open(account_dir, stock_location.TABLE, dbf.READ_WRITE)
+    table = stock_location._open(account_dir, stock_location.TABLE, dbf.READ_WRITE if rec is None else dbf.READ_ONLY)
     if table is None:
         return expected
     try:
         fields = {name.upper() for name in table.field_names}
+
+        def chained(key, current) -> dict:
+            chain = after[key]
+            locval = _dec(stock_location._value(current, "LOCVAL")) + value_moves.get(key, Decimal(0))
+            values = {"MLOTNUM": stored_head(chain), "MREMBAL": float(chain.bal), "MREMVAL": float(chain.val),
+                      "LOCVAL": float(locval)}
+            locbal = _dec(stock_location._value(current, "LOCBAL"))
+            if locbal > 0:  # 原生：写后这个仓结存为正时 UNITPR = 货值 / 结存，≤ 0 不动（11-20 实录 P0 / P2 / P5）
+                values["UNITPR"] = float((locval / locbal).quantize(Decimal("0.0001")))
+            return {name: value for name, value in values.items() if name in fields}
+
         seen = set()
-        for rec in S.live_rows(table):
-            key = (stock_location._text(rec, "STKCOD"), stock_location._text(rec, "LOCCOD"))
+        for row in S.live_rows(table):
+            key = (stock_location._text(row, "STKCOD"), stock_location._text(row, "LOCCOD"))
             if key not in after or key in seen:
                 continue
             seen.add(key)
-            chain = after[key]
-            locval = _dec(stock_location._value(rec, "LOCVAL")) + value_moves.get(key, Decimal(0))
-            values = {"MLOTNUM": stored_head(chain), "MREMBAL": float(chain.bal), "MREMVAL": float(chain.val),
-                      "LOCVAL": float(locval)}
-            locbal = _dec(stock_location._value(rec, "LOCBAL"))
-            if locbal > 0:  # 原生：写后这个仓结存为正时 UNITPR = 货值 / 结存，≤ 0 不动（11-20 实录 P0 / P2 / P5）
-                values["UNITPR"] = float((locval / locbal).quantize(Decimal("0.0001")))
-            values = {name: value for name, value in values.items() if name in fields}
-            with rec as row:
-                for name, value in values.items():
-                    row[name] = value
+            values = chained(key, stock_location._Current(row, rec))
+            stock_location.set_fields(rec, row, values)
+            expected[key] = values
+        for key, handle in stock_location.pending_rows(rec, set(after) - seen).items():
+            values = chained(key, _pending_values(rec, handle))
+            rec.update(handle, values)
             expected[key] = values
     finally:
         table.close()
     return expected
+
+
+def _pending_values(rec, handle) -> dict:
+    """记录器里一条待追加行的值（按句柄）。"""
+    for at, values in rec.pending_items(stock_location.TABLE):
+        if at == handle:
+            return values
+    return {}
 
 
 def verify(account_dir, expected: Dict[Key, dict]) -> List[str]:

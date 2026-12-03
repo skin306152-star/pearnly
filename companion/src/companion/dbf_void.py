@@ -18,7 +18,10 @@
 两仓 STLOC 按原单回滚（不动日期、金额栏）；STMAS 不动、没有凭证；ISRUN 不回退。
 
 只作废 ERP 自己写进去、Express 里没被改过的单：写前按载荷带来的逐行（行号、存货码、仓库码、数量）核原单，对不上回
-:data:`ERR_CHANGED` 转人工；原单已作废（DOCSTAT C）当作已完成；原单所在会计期间已关账回 ``PERIOD_LOCKED``。失败整体回滚。
+:data:`ERR_CHANGED` 转人工；原单已作废（DOCSTAT C）当作已完成；原单所在会计期间已关账回 ``PERIOD_LOCKED``。
+
+照写（12-03）：改字段、打删除标记、结存回滚全部记进记录器（``shared_write.Recorder``），一次交 runner 共享写（``dbf_stock.commit``）；
+写完读回，不符按撤销日志撤回（撤销 = 写回旧值、取消删除标记）。
 """
 
 from __future__ import annotations
@@ -36,24 +39,21 @@ from . import dbf_remarks
 from . import dbf_schema as S
 from . import fiscal_period
 from . import glbal_mark
+from . import shared_write as W
 from . import stock_chain
 from . import stock_guard
 from . import stock_location
 from . import stock_sale
 from .consistency import account_company_matches
-from .dbf_stock import COUNT, ISSUE, KINDS, _dec
+from .dbf_stock import COUNT, ISSUE, KINDS, _dec, commit
 from .dbf_transfer import TRANSFER
 from .dbf_writer import (
     ERR_LOCATION,
     DbfWriteResult,
     StepClock,
     _WriteError,
-    _backup,
-    _discard_backup,
     _error_code,
     _open,
-    _reindex,
-    _restore,
 )
 from .logger import get_logger
 
@@ -220,30 +220,36 @@ def void_stock_entry(
     # 行附加说明（按台号码）：原生作废领用 / 调整等给行说明打删除标记，调拨 RL 保留（S 盘副本统计 157 留 : 5 删，11-02）
     remarks = () if transfer or not dbf_remarks.has_line_remarks(account_dir, docnum) else (dbf_remarks.TABLE,)
     clock.lap("checks")
-    backup_dir = _backup(account_dir, TABLES + (glbal_mark.TABLE,) + (S.LOCATION_TABLES if has_stloc else ()) + remarks) \
-        if make_backup else None
-    clock.lap("backup")
+    recorder = W.Recorder(account_dir)
     try:
         chains_before = _chains_now(account_dir, docnum, transfer)
-        moves, chain_rows = _void_lines(account_dir, docnum, kind)
+        moves, chain_rows = _void_lines(account_dir, docnum, kind, recorder)
         if not transfer:  # 调拨不改全仓结存（STMAS 不动），也没有凭证
-            _restore_masters(account_dir, moves)
-        _void_head(account_dir, docnum)
+            _restore_masters(account_dir, moves, recorder)
+        _void_head(account_dir, docnum, recorder)
         if not transfer:
-            _void_journal(account_dir, docnum)
+            _void_journal(account_dir, docnum, recorder)
         if remarks:
-            dbf_remarks.void(account_dir, docnum)
+            dbf_remarks.void(account_dir, docnum, rec=recorder)
         expected = {}
         if has_stloc and moves:
             back = [_transfer_back(item) if transfer else stock_location.revert(item) for item in moves]
             try:
-                expected, _notes = stock_location.apply(account_dir, back)
+                expected, _notes = stock_location.apply(account_dir, back, rec=recorder)
             except stock_location.LocationError as exc:
                 raise _WriteError(str(exc), ERR_LOCATION) from exc
-        chain_expected = _rechain(account_dir, docnum, transfer, chain_rows, chains_before)
+        voided = {row["RECNO"] for row in chain_rows} | _line_recnos(account_dir, docnum)
+        chain_expected = _rechain(account_dir, docnum, transfer, chain_rows, chains_before, recorder, voided)
+        clock.lap("plan")
+    except Exception as exc:  # 记录阶段失败：一个字节没写
+        clock.lap("failed_step")
+        clock.log(docnum, "not_written")
+        log.exception("stock entry void plan failed, nothing written")
+        return DbfWriteResult(False, error_code=_error_code(exc), error=str(exc),
+                              evidence=exc.evidence if isinstance(exc, _WriteError) else None)
+
+    def verify(applied) -> None:
         clock.lap("write")
-        _reindex(account_dir, TABLES + (S.LOCATION_TABLES if has_stloc else ()) + remarks)
-        clock.lap("reindex")
         _verify(account_dir, docnum)
         if remarks and dbf_remarks.has_line_remarks(account_dir, docnum):
             raise _WriteError(f"{docnum}: line remarks still live after void", ERR_VERIFY)
@@ -257,17 +263,21 @@ def void_stock_entry(
             raise _WriteError(f"void {docnum}: " + "; ".join(problems[:3]), ERR_VERIFY,
                               {"kind": "readback_verify", "table": "STLOC", "docnum": docnum})
         clock.lap("verify")
-        _discard_backup(backup_dir)
-        clock.log(docnum, "voided")
-        return DbfWriteResult(True, docnum=docnum)
-    except Exception as exc:  # 任何失败 → 回滚还原
-        if backup_dir:
-            _restore(account_dir, backup_dir)
-            _discard_backup(backup_dir)
-        clock.log(docnum, "rolled_back")
-        log.exception("stock entry void failed, rolled back")
-        return DbfWriteResult(False, error_code=_error_code(exc), error=str(exc),
-                              evidence=exc.evidence if isinstance(exc, _WriteError) else None)
+
+    failed = commit(recorder, verify, clock, docnum, "stock entry void")
+    if failed is not None:
+        return failed
+    clock.log(docnum, "voided")
+    return DbfWriteResult(True, docnum=docnum)
+
+
+def _line_recnos(account_dir: Path, docnum: str) -> set:
+    """这张单还算数的明细行号（0 起，同 ``dbf.recno``）：作废记进记录器后盘上仍是活行，读剩余链时要当作已删。"""
+    table = _open(account_dir, "STCRD", dbf.READ_ONLY)
+    try:
+        return {dbf.recno(r) for r in S.live_rows(table) if _text(r, "DOCNUM") == docnum}
+    finally:
+        table.close()
 
 
 def _transfer_back(item: stock_location.Move) -> stock_location.Move:
@@ -277,12 +287,12 @@ def _transfer_back(item: stock_location.Move) -> stock_location.Move:
     return stock_location.Move(item.stkcod, item.loccod, -item.qty, Decimal(0), item.docdat, stock_location.KIND_TRANSFER)
 
 
-def _void_lines(account_dir: Path, docnum: str, kind: str) -> Tuple[List[stock_location.Move], List[dict]]:
+def _void_lines(account_dir: Path, docnum: str, kind: str, recorder: W.Recorder) -> Tuple[List[stock_location.Move], List[dict]]:
     """明细行打删除标记（NETVAL 记这一行的货值；调拨只打标记、字段不改），回原单的库存变动，以及各行记的写前链（回链用）。"""
     move_kind = stock_location.KIND_ISSUE if kind == ISSUE else stock_location.KIND_ADJUST
     moves = []
     chain_rows = []
-    table = _open(account_dir, "STCRD", dbf.READ_WRITE)
+    table = _open(account_dir, "STCRD", dbf.READ_ONLY)
     try:
         fields_present = {name.upper() for name in table.field_names}
         for rec in S.live_rows(table):
@@ -305,11 +315,10 @@ def _void_lines(account_dir: Path, docnum: str, kind: str) -> Tuple[List[stock_l
                                                  stock_location.KIND_TRANSFER_COSTED if value else stock_location.KIND_TRANSFER))
             else:
                 moves.append(stock_location.move(row, move_kind))
-                with rec as fields:
-                    fields["NETVAL"] = float(_dec(row["TRNVAL"]))
+                recorder.swap("STCRD", W.recno(rec), {"NETVAL": (rec["NETVAL"], float(_dec(row["TRNVAL"])))})
             if chained:
                 chain_rows[-1].update({"qty": moves[-1].qty, "value": moves[-1].value})
-            dbf.delete(rec)
+            recorder.delete("STCRD", W.recno(rec))
     finally:
         table.close()
     return moves, chain_rows
@@ -371,9 +380,9 @@ def _chains_now(account_dir: Path, docnum: str, transfer: bool) -> Dict:
     return out
 
 
-def _chain_rows(account_dir: Path, keys) -> Dict:
+def _chain_rows(account_dir: Path, keys, voided=frozenset()) -> Dict:
     """作废后这几条链上剩下的明细（本单的行此时已打删除标记），一次扫描：各链 → [(排序键, 动作, 单号, 行号, 日期, 库存数量)]。
-    排序照原生当天重算（日期 → ``stock_chain.order_of``）。"""
+    排序照原生当天重算（日期 → ``stock_chain.order_of``）。``voided``：本单要打删除标记的行号（0 起；记录器里还没落盘，当作已删）。"""
     main = account_rules.main_location(account_dir)
     codes = {key[0] for key in keys}
     out: Dict = {key: [] for key in keys}
@@ -382,7 +391,7 @@ def _chain_rows(account_dir: Path, keys) -> Dict:
         fields_present = {name.upper() for name in table.field_names}
         for rec in S.live_rows(table):
             code = _text(rec, "STKCOD")
-            if code not in codes or not rec["DOCDAT"]:
+            if code not in codes or not rec["DOCDAT"] or dbf.recno(rec) in voided:
                 continue
             loc = _text(rec, "LOCCOD") or main
             entry = ((rec["DOCDAT"], stock_chain.order_of(rec["POSOPR"], rec["DOCNUM"], rec["SEQNUM"])), _text(rec, "POSOPR"),
@@ -425,7 +434,8 @@ def _previous_lot(remaining: list, before_recno: int, place: bool = False) -> st
     return ""
 
 
-def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[dict], before: Dict) -> Dict:
+def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[dict], before: Dict, recorder: W.Recorder,
+             voided=frozenset()) -> Dict:
     """批次链回写前（见模块说明）→ 仓链读回要核的值。"""
     if not before:
         return {}
@@ -434,7 +444,7 @@ def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[di
     after: Dict = {}
     values: Dict = {}
     master_from: Dict[str, Any] = {}
-    remaining = _chain_rows(account_dir, list(before))
+    remaining = _chain_rows(account_dir, list(before), voided)
     # 主档链只回没记着仓链的那些行（记着仓链的行写入时是把主档设成仓链、不按差额动主档）；先回主档、再让仓链抄主档，
     # 同一件存货既有记链的仓又有没记链的仓（老账套部分存货）时，主档最后跟仓链走，与写入时一致
     for key, now in sorted(before.items(), key=lambda item: item[0][1] is not None):
@@ -490,58 +500,54 @@ def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[di
             master_from[key[0]] = new  # 主档抄这个仓的链（写入时同样抄最后写的那个仓）
         else:
             master_from[key[0]] = new
-    expected = stock_chain.write(account_dir, after, values) if after else {}
+    expected = stock_chain.write(account_dir, after, values, rec=recorder) if after else {}
     for code, chain in master_from.items():
         stock_sale.move_stmas(account_dir, code, 0, 0, fields={"MLOTNUM": stock_chain.stored_head(chain)},
-                              lots=(chain.bal, chain.val))
+                              lots=(chain.bal, chain.val), rec=recorder)
     return expected
 
 
-def _restore_masters(account_dir: Path, moves: List[stock_location.Move]) -> None:
+def _restore_masters(account_dir: Path, moves: List[stock_location.Move], recorder: W.Recorder) -> None:
     """商品主档结存加回原单的变动（Express 作废时动 TOTBAL / TOTVAL，UNITPR 随之重算；批次链 MREMBAL / MREMVAL 同样加回，既有写法）。"""
     back: Dict[str, Tuple[Decimal, Decimal]] = {}
     for item in moves:
         qty, value = back.get(item.stkcod, (Decimal(0), Decimal(0)))
         back[item.stkcod] = (qty - item.qty, value - item.value)
-    missing = sorted(code for code, (qty, value) in back.items() if not stock_sale.move_stmas(account_dir, code, qty, value))
+    missing = sorted(code for code, (qty, value) in back.items() if not stock_sale.move_stmas(account_dir, code, qty, value, rec=recorder))
     if missing:
         raise _WriteError(f"STMAS missing {missing}", ERR_CHANGED)
 
 
-def _void_head(account_dir: Path, docnum: str) -> None:
-    table = _open(account_dir, "STTRN", dbf.READ_WRITE)
+def _void_head(account_dir: Path, docnum: str, recorder: W.Recorder) -> None:
+    table = _open(account_dir, "STTRN", dbf.READ_ONLY)
     try:
         for rec in S.live_rows(table):
             if _text(rec, "DOCNUM") == docnum:
-                with rec as fields:
-                    fields["DOCSTAT"] = VOIDED
-                    fields["TRNVAL"] = 0.0
-                    fields["NXTSEQ"] = ""
+                recorder.swap("STTRN", W.recno(rec), {"DOCSTAT": (rec["DOCSTAT"], VOIDED), "TRNVAL": (rec["TRNVAL"], 0.0),
+                                                      "NXTSEQ": (rec["NXTSEQ"], "")})
     finally:
         table.close()
 
 
-def _void_journal(account_dir: Path, docnum: str) -> None:
+def _void_journal(account_dir: Path, docnum: str, recorder: W.Recorder) -> None:
     """凭证头标 C、分录金额改成空（零金额 / 定期盘存账套没有凭证，什么都不动）。"""
-    journal = _open(account_dir, "GLJNL", dbf.READ_WRITE)
+    journal = _open(account_dir, "GLJNL", dbf.READ_ONLY)
     try:
         for rec in S.live_rows(journal):
             if _text(rec, "VOUCHER") == docnum:
-                with rec as fields:
-                    fields["DOCSTAT"] = VOIDED
+                recorder.swap("GLJNL", W.recno(rec), {"DOCSTAT": (rec["DOCSTAT"], VOIDED)})
     finally:
         journal.close()
-    entries = _open(account_dir, "GLJNLIT", dbf.READ_WRITE)
+    entries = _open(account_dir, "GLJNLIT", dbf.READ_ONLY)
     written = []  # 作废改的是原单的分录行（金额清空）：这几行的科目余额同样要重算
     try:
         for rec in S.live_rows(entries):
             if _text(rec, "VOUCHER") == docnum:
                 written.append({"ACCNUM": _text(rec, "ACCNUM"), "DEPCOD": _text(rec, "DEPCOD"), "VOUDAT": rec["VOUDAT"]})
-                with rec as fields:
-                    fields["AMOUNT"] = None
+                recorder.swap("GLJNLIT", W.recno(rec), {"AMOUNT": (rec["AMOUNT"], None)})  # 空值（不是 0），同原生
     finally:
         entries.close()
-    glbal_mark.mark(account_dir, written)  # 科目余额对应格标待重算（照 Express 原生，11-12）
+    recorder.extend(glbal_mark.ops(account_dir, written))  # 科目余额对应格标待重算（照 Express 原生，11-12；同收款）
 
 
 def _verify(account_dir: Path, docnum: str) -> None:
