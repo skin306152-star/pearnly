@@ -18,7 +18,7 @@ import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, PencilIcon } from "lucide
 import { type FC, type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Shortcut } from "@/components/shortcut";
 import { Marquee } from "@/components/ui/marquee";
-import { ask, co, guide, op, steps, t } from "@/i18n";
+import { ask, co, guide, steps, t } from "@/i18n";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -59,7 +59,7 @@ import {
 } from "./ask-shared";
 import type { CardPhase } from "./card-phase";
 import { useSessionId } from "./operator-card";
-import { type ChoiceOption, EXPENSE_CODE, NEW_CODE } from "./operator-words";
+import { type ChoiceOption, optionLabel } from "./operator-words";
 
 /** 按下后多久内的选中算「点了一下」（数字键、鼠标、触屏），单选题就翻到下一题。 */
 const PICK_MS = 1000;
@@ -119,7 +119,8 @@ const OtherInput: FC<{ question: AskQuestion; state: AskState; onChange: (other:
       {listing && (
         <div className="cc-askq-other-list" role="listbox" aria-label={ask.other}>
           {listed.map((c) => {
-            const label = c.code === NEW_CODE ? op.option.new! : c.code === EXPENSE_CODE ? op.option.expense! : [c.code, c.name].filter(Boolean).join(" ");
+            // 选项说法只认一处（`optionLabel`：新建 / 记费用 / 标记码只写名称 / 编码 + 名称）
+            const label = optionLabel("", c);
             const on = state.otherCode === c.code;
             return (
               <button key={c.code} type="button" role="option" aria-selected={on} className="cc-menu-item" data-slot="cc-askq-choice" onClick={() => onChange(label, c.code)}>

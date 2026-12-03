@@ -597,6 +597,11 @@ const BOOK = "be4d2124c58bf1504d40950fa1f457d2ec986ebb";
 assert.equal(optionLabel("account_set", { code: BOOK, name: "9.บริษัท Pearnly จำกัด · \\\\accserver\\d$\\ACCOUNT\\69EXP\\TEST" }), "9.บริษัท Pearnly จำกัด · \\\\accserver\\d$\\ACCOUNT\\69EXP\\TEST");
 assert.ok(!optionLabel("current_book", { code: BOOK, name: "T.8" }).includes(BOOK));
 assert.ok(!optionLabel("account_set", { code: BOOK, name: "" }).includes(BOOK));
+// 服务端固定选项的标记码不露出（12-02 线上开始卡物料题「其他」列表露出「@record 只记账」）：只写名称；新建照旧按类说
+assert.equal(optionLabel("item", { code: "@record", name: "只记账" }), "只记账");
+assert.equal(optionLabel("", { code: "@record", name: "只记账" }), "只记账");
+assert.equal(optionLabel("item", { code: "__new__", name: "Add and issue" }), op.option.newItem);
+assert.equal(optionLabel("item", { code: "P-1", name: "Rice" }), "P-1 Rice");
 // 标题不给内部编号（生产照片：任务卡列了 24 行 CWH-哈希）
 assert.equal(docTitle({}, "CWH-af181ee25a4fb64fbe6c26a506a97959df4eb66bc140b112"), op.untitled);
 assert.equal(docTitle({}, "P:PUR-0001"), op.untitled);
