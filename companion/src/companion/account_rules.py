@@ -12,7 +12,6 @@ from __future__ import annotations
 import datetime as _dt
 from collections import Counter
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Dict, Optional, Tuple
 
 import dbf
@@ -204,16 +203,12 @@ def item_group_accounts(account_dir, codes, slot: str) -> Dict[str, str]:
 _PARTY = {"APMAS": "SUPCOD", "ARMAS": "CUSCOD"}
 
 
-def _pending_party(rec, table: str, code: str):
-    """记录式写入（``shared_write.Recorder``）：本单随单新建、还在待追加的对方档行（按属性读，同盘上的行）；没有回 None。
-    旧写法新档已落盘、下面这几个读法读得到它，记录式写入要从记录器里看。"""
-    if rec is None:
-        return None
-    for values in rec.pending(table):
-        row = {str(key).upper(): value for key, value in values.items()}
-        if str(row.get(_PARTY[table]) or "").strip() == code:
-            return SimpleNamespace(**row)
-    return None
+def _pending_party(opened, table: str, code: str):
+    """记录式写入期间（``shared_write.recording``）本单随单新建、还在待追加的对方档行（只读，按属性读，同盘上的行）；没有回 None。
+    旧写法新档已落盘、下面这几个读法读得到它，记录式写入要从记录器里看。``opened``：已打开的这张表（核对同一账套、补栏型默认值）。"""
+    from . import shared_write as W
+
+    return next((row for row in W.pending(table, opened) if str(row[_PARTY[table]] or "").strip() == code), None)
 
 
 def _terms_of(r) -> Tuple[str, int]:
@@ -224,8 +219,8 @@ def _terms_of(r) -> Tuple[str, int]:
     return str(_gv(r, "ACCNUM")), max(days, 0)
 
 
-def party_terms(account_dir, table: str, code: str, rec=None) -> Tuple[str, int]:
-    """对方档（APMAS / ARMAS）上的 (科目 ACCNUM, 付款期天数 PAYTRM)；查不到是 ('', 0)。``rec``：也看本单待追加的新档。"""
+def party_terms(account_dir, table: str, code: str) -> Tuple[str, int]:
+    """对方档（APMAS / ARMAS）上的 (科目 ACCNUM, 付款期天数 PAYTRM)；查不到是 ('', 0)。记录期间也看本单待追加的新档。"""
     code = str(code or "").strip()
     if not code:
         return "", 0
@@ -239,20 +234,20 @@ def party_terms(account_dir, table: str, code: str, rec=None) -> Tuple[str, int]
         for r in S.live_rows(t):
             if str(_gv(r, _PARTY[table])) == code:
                 return _terms_of(r)
+        pending = _pending_party(t, table, code)
+        return _terms_of(pending) if pending is not None else ("", 0)
     finally:
         t.close()
-    pending = _pending_party(rec, table, code)
-    return _terms_of(pending) if pending is not None else ("", 0)
 
 
-def control_account(account_dir, table: str, code: str, fallback: str, rec=None) -> str:
+def control_account(account_dir, table: str, code: str, fallback: str) -> str:
     """应收 / 应付行记哪个科目：对方档上挂的（Express 自己过账也用它），不在科目表里或没挂才用调用方给的。
-    62 套里 44% 的客户、16% 的供应商挂的不是账套默认的应收 / 应付科目。``rec``：也看本单待追加的新档。"""
-    acc, _days = party_terms(account_dir, table, code, rec)
+    62 套里 44% 的客户、16% 的供应商挂的不是账套默认的应收 / 应付科目。记录期间也看本单待追加的新档。"""
+    acc, _days = party_terms(account_dir, table, code)
     return acc if acc and acc != fallback and postable_account(account_dir, acc) else fallback
 
 
-def party_salesman(account_dir, code: str, rec=None) -> str:
+def party_salesman(account_dir, code: str) -> str:
     """客户档上的销售员（``ARMAS.SLMCOD``）；没有这一栏、没填、查不到客户都是空。
 
     销售单的销售员照 Express 自己的做法取客户档上的（覆盖表 G-A15，11-12：原生赊销单 90%、现销单 93.5% 带销售员、客户档 59% 带，
@@ -272,10 +267,10 @@ def party_salesman(account_dir, code: str, rec=None) -> str:
         for r in S.live_rows(t):
             if str(_gv(r, _PARTY["ARMAS"])) == code:
                 return str(_gv(r, "SLMCOD"))
+        pending = _pending_party(t, "ARMAS", code)  # 本单随单新建的客户（记录期间）
+        return str(_gv(pending, "SLMCOD")) if pending is not None else ""
     finally:
         t.close()
-    pending = _pending_party(rec, "ARMAS", code)  # 本单随单新建的客户（``rec``）
-    return str(_gv(pending, "SLMCOD")) if pending is not None else ""
 
 
 def due_date(docdat: _dt.date, days: int) -> _dt.date:
@@ -300,15 +295,15 @@ def common_type(account_dir, table: str, field: str, fallback: str = "00") -> st
 # ── 明细行 ──────────────────────────────────────────────────────────────────
 
 
-def localize_stcrd(account_dir, row: dict, unit: str, location: Optional[str] = None, rec=None) -> dict:
-    """存货卡片行：单位码查这套账自己的单位表（解析不出留空），仓库用主仓。``rec``（记录式写入）：主档读得到本单待追加的新品。"""
+def localize_stcrd(account_dir, row: dict, unit: str, location: Optional[str] = None) -> dict:
+    """存货卡片行：单位码查这套账自己的单位表（解析不出留空），仓库用主仓。记录期间主档读得到本单待追加的新品（``stock_units._master``）。"""
     row["TQUCOD"] = unit_code.resolve(account_dir, unit) if unit else ""
     if not row["TQUCOD"] and row.get("STKCOD"):
         # 行上没单位（ERP 收银小票、非库存的服务）：用这件品主档的库存单位、倍数 1。单位空着 Express 录退货时要人手补选、
         # 倍数默认 0，不改成 1 就报 13（验收 10-26 B3b 实录点 ①）
         from . import stock_units
 
-        master = stock_units._master(account_dir, str(row["STKCOD"]).strip(), rec)
+        master = stock_units._master(account_dir, str(row["STKCOD"]).strip())
         code = str((master or {}).get("QUCOD") or "").strip()
         if code:
             row["TQUCOD"] = code
