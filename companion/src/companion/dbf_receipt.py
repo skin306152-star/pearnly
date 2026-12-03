@@ -779,11 +779,26 @@ def journal_rows(plan: _Plan) -> List[Tuple[str, str, str, Decimal]]:
     return rows + [(SEQIT_RECEIVABLE, plan.ar_acc, S.TRNTYP_CREDIT if owed > 0 else S.TRNTYP_DEBIT, abs(owed))]
 
 
+def _armas_padded(account_dir, customer: str, names) -> Optional[Dict[str, str]]:
+    """客户档这一行几栏的定宽原值（同 ``payment_methods.lookup_padded``）：按 CUSCOD 索引只读这一行，用不了索引照旧整表读。"""
+    found = cdx_lookup.find(account_dir, "ARMAS", "CUSCOD", customer)
+    if found is None:
+        return payment_methods.lookup_padded(account_dir, "ARMAS", "CUSCOD", customer, names)
+    table = _open(Path(account_dir), "ARMAS", dbf.READ_ONLY)
+    try:
+        for rec in cdx_lookup.records(table, found):
+            if _str(rec, "CUSCOD") == customer:
+                return payment_methods.padded(table, rec, names)
+    finally:
+        table.close()
+    return None
+
+
 def description(account_dir, jnlexp: str, customer: str) -> str:
     """凭证摘要：单据簿 RE 行的 ``JNLEXP`` 按这位客户算出、截到 50 字节（GLJNL / GLJNLIT.DESCRP C(50)）。"""
     from .pos_journal import fit
 
-    armas = payment_methods.lookup_padded(account_dir, "ARMAS", "CUSCOD", customer,
+    armas = _armas_padded(account_dir, customer,
                                           ("CUSCOD", "PRENAM", "CUSNAM", "CUSNAM2")) or {}
     text = payment_methods.journal_text(jnlexp, {"ARMAS": armas})
     return fit(text, 50).rstrip(" ")
@@ -806,7 +821,7 @@ def bank_name(account_dir, customer: str) -> str:
     （原生 NLTTEST：没有前缀名的 2208 行 = CUSNAM，有前缀名的 13 行 = PRENAM + \xa0 + CUSNAM；其余 44 行是客户后来改了名）。"""
     from .pos_journal import fit
 
-    armas = payment_methods.lookup_padded(account_dir, "ARMAS", "CUSCOD", customer, ("PRENAM", "CUSNAM")) or {}
+    armas = _armas_padded(account_dir, customer, ("PRENAM", "CUSNAM")) or {}
     text = "\xa0".join(part for part in (armas.get("PRENAM", "").strip(), armas.get("CUSNAM", "").strip()) if part)
     return fit(text, BANK_NAME_WIDTH).rstrip(" ")
 
