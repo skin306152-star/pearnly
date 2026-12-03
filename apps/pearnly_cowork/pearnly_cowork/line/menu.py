@@ -23,6 +23,7 @@ from frappe import _
 from pearnly_core.execution import state as pearnly_state
 
 from pearnly_core import line, line_binding
+from pearnly_core.line_surfaces import rich_menu as shared_menu
 from pearnly_core.account import line_login
 from pearnly_core.line_ui import tutorials
 
@@ -30,6 +31,8 @@ from pearnly_cowork.access import scope
 from pearnly_cowork.line import binding, flow
 
 CONFIG = "pearnly_cowork_line_menus"
+# 上一版发布的编号（旧套清理保留它，最近一次部署的 BEFORE 回退点一直有效；`line_surfaces.rich_menu.save`）
+PREVIOUS = "pearnly_cowork_line_menus_previous"
 # 格子顺序即位置（3 列 2 行，左上起）；第 4、5 格恒为锁，第 6 格是「使用手册」（`MANUAL`）。
 FUNCTIONS = ("intake", "stocktake", "work")
 # 每格的标题、说明（四语词条）：底部富菜单的格子图（`scripts/render-line-menu-tiles.py`）与聊天里的菜单卡（`chat_menu`）
@@ -68,17 +71,8 @@ def key(language, variant) -> str:
 
 
 def _request(method, path, *, body=None, image=None, missing_ok=False, session=None):
-    if not line.can_send():
-        raise RuntimeError("LINE channel unavailable")
-    # 走 `line.request`：令牌不进本层变量，网络错误不带 requests 内部各层，错误日志里就没有令牌。
-    origin = "https://api-data.line.me" if image is not None else "https://api.line.me"
-    response = line.request(method, origin + "/v2/bot/" + path, json=body, data=image, timeout=20,
-                            headers={"Content-Type": "image/png"} if image is not None else None, session=session)
-    if response.status_code == 404 and missing_ok:
-        return {}
-    if response.status_code != 200:
-        raise RuntimeError(f"LINE rich menu HTTP {response.status_code}: {response.text[:200]}")
-    return response.json() if response.content else {}
+    # 三个产品同一份：5xx / 读超时有限次重试，报错带方法与路径（`pearnly_core.line_surfaces.rich_menu`）
+    return shared_menu.call(method, path, body=body, image=image, missing_ok=missing_ok, session=session)
 
 
 def _cell(index):
@@ -130,32 +124,25 @@ def _image(variant, language) -> bytes:
 
 
 def _has_image(menu_id, session=None) -> bool:
-    return line.rich_menu_has_image(menu_id, session=session)
+    return shared_menu.has_image(menu_id, session=session)
 
 
 def publish() -> dict:
     """幂等发布「语言 × 权限组合」的菜单（内容散列命名，重跑复用），并把已绑定用户挂上。
 
-    不删任何旧菜单、不改官方号默认菜单（未绑定的人仍看到默认那套）。
+    不删任何旧菜单（旧套由 ``python -m pearnly_core.line_surfaces prune`` 另行清理）、不改官方号默认菜单（未绑定的人仍看到默认那套）。
     """
-    from frappe.installer import update_site_config
-
     cache = pearnly_state.store()
     with cache.lock(cache.make_key("pearnly:cowork:publish-menu"), timeout=PUBLISH_LOCK_SECONDS,
                     blocking_timeout=5), requests.Session() as http:
-        existing = {item["name"]: item["richMenuId"]
-                    for item in _request("GET", "richmenu/list", session=http).get("richmenus", [])}
-        result = {}
+        releases = []
         for language, variant in itertools.product(LANGUAGES, VARIANTS):
             body, image = payload(variant, language), _image(variant, language)
             revision = hashlib.sha256(json.dumps(body, sort_keys=True).encode() + image).hexdigest()[:12]
             body["name"] = f"pearnly-cowork-{language}-{variant.replace('+', '-')}-{revision}"[:300]
-            menu_id = existing.get(body["name"]) or _request("POST", "richmenu", body=body, session=http)["richMenuId"]
-            if not _has_image(menu_id, session=http):
-                _request("POST", f"richmenu/{quote(menu_id, safe='')}/content", image=image, session=http)
-            result[key(language, variant)] = menu_id
-        update_site_config(CONFIG, result)
-        frappe.conf[CONFIG] = result
+            releases.append((key(language, variant), body, image))
+        result = shared_menu.publish_set(releases, session=http)
+        shared_menu.save(CONFIG, PREVIOUS, result)
     reconcile()
     return result
 

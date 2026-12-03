@@ -3,6 +3,10 @@
 #
 # 由本机 `scripts/production/deploy.sh` 经一次 SSH 后台启动（nohup，日志不经 SSH 回传）；也可在服务器上手工跑：
 #   nohup bash deploy-run.sh ghcr.io/skin306152-star/pearnly/frappe@sha256:<64位> <main 完整 SHA> </dev/null >/dev/null 2>&1 &
+# 续跑（12-03）：同一次部署停在三个产品都激活之后的某一步（状态 failed surfaces / foundation / readback）时，
+#   deploy-run.sh <镜像> <SHA> --from <那一步>
+# 只从那一步接着做：照旧核镜像 revision、同步并核对部署工具，先核三个产品网页容器确实已是这份镜像（不是就停），
+# 跳过租户配置对比、新镜像预览和三个产品激活（不再进维护模式）；回读的时间窗沿用原部署那次的开始时间。
 # 步骤、顺序与 10-16 之后的人工模板（deploy-template.sh）相同，不改激活脚本本身：
 #   - 镜像 revision 标签必须等于要部署的 SHA；
 #   - 激活前从镜像同步 /opt/pearnly/deploy，check-deploy-image.py 必须通过；本脚本也必须与镜像里那份一致；
@@ -17,8 +21,11 @@ set -u
 
 image=${1:-}
 sha=${2:-}
-if [[ ! "$image" =~ ^ghcr\.io/skin306152-star/pearnly/frappe@sha256:[0-9a-f]{64}$ || ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
-  printf 'usage: deploy-run.sh ghcr.io/skin306152-star/pearnly/frappe@sha256:<digest> <40-char sha>\n' >&2
+from=
+if [[ "${3:-}" == --from ]]; then from=${4:-}; fi
+if [[ ! "$image" =~ ^ghcr\.io/skin306152-star/pearnly/frappe@sha256:[0-9a-f]{64}$ || ! "$sha" =~ ^[0-9a-f]{40}$ \
+      || ( -n "${3:-}" && ! "$from" =~ ^(surfaces|foundation|readback)$ ) ]]; then
+  printf 'usage: deploy-run.sh ghcr.io/skin306152-star/pearnly/frappe@sha256:<digest> <40-char sha> [--from surfaces|foundation|readback]\n' >&2
   exit 2
 fi
 STATE=${PEARNLY_STATE_DIR:-/opt/pearnly/state}
@@ -42,11 +49,19 @@ fi
 printf '%s\n' "$$" > "$lock/pid"
 printf '%s\n' "$sha" > "$lock/sha"
 
+previous=$(cat "$status" 2>/dev/null || true)
 exec >>"$log" 2>&1
 step=start
 set_status() { printf '%s\n' "$1" > "$status"; }
 log() { printf '== %s %s\n' "$(date -u +%FT%TZ)" "$*"; }
-fail() { log "FAILED $step: $*"; set_status "failed $step"; exit 1; }
+# 续跑在走到要续的那一步之前就停下（被拒、镜像 / 工具核对没过）：状态文件放回原来的「failed <步骤>」，修好后还能再续
+started=
+fail() {
+  log "FAILED $step: $*"
+  if [[ -n "$from" && -z "$started" ]]; then set_status "$previous"; else set_status "failed $step"; fi
+  exit 1
+}
+refuse() { fail "RESUME REFUSED: $*"; }
 
 ( while true; do
     printf '%s %s\n' "$(date '+%T')" "$(free -m | awk '/Mem:/{print "avail="$7" used="$3} /Swap:/{print "swap_used="$3}' | tr '\n' ' ')"
@@ -55,9 +70,16 @@ fail() { log "FAILED $step: $*"; set_status "failed $step"; exit 1; }
 sampler=$!
 trap 'kill $sampler 2>/dev/null; rm -rf "$lock"' EXIT
 
+if [[ -n "$from" ]]; then
+  # 只接同一次部署停下的那一步：三个产品都已激活之后才停的（failed surfaces / foundation / readback）
+  [[ "$previous" == "failed $from" ]] || refuse "--from $from needs this deployment's status to be 'failed $from' (it is '${previous:-none}')"
+  since=$(cat "$STATE/deploy-$short.since" 2>/dev/null) || refuse "no deploy-$short.since from the original run"
+  log "resume image=$image sha=$sha from=$from (original start $since)"
+else
+  since=$(date +%s)
+  printf '%s\n' "$since" > "$STATE/deploy-$short.since"
+fi
 set_status "running $step"
-since=$(date +%s)
-printf '%s\n' "$since" > "$STATE/deploy-$short.since"
 log "start image=$image sha=$sha"
 log "free before"; free -m
 log "non-production containers"; docker ps --format '{{.Names}}' | grep -v '^pearnly-production-' || echo "(none)"
@@ -77,7 +99,18 @@ docker rm pearnly-deploy-sync >/dev/null
 python3 "$ROOT/scripts/production/check-deploy-image.py" "$image" "$ROOT" || fail "deploy tooling does not match this image"
 cmp -s "$self" "$ROOT/scripts/production/deploy-run.sh" || fail "this runner is not the copy inside the image"
 
-step=config; set_status "running $step"
+if [[ -n "$from" ]]; then
+  step=resume-check; set_status "running $step"
+  for product in erp cowork dms; do
+    current=$(docker inspect -f '{{.Config.Image}}' "pearnly-production-$product-web-1" 2>/dev/null)
+    [[ "$current" == "$image" ]] || refuse "pearnly-production-$product-web-1 runs '${current:-nothing}', not this image; resume only after all three products are activated"
+  done
+  log "all three products already run this image; skip config, preview and activation"
+fi
+
+step=config
+if [[ -z "$from" ]]; then
+set_status "running $step"
 log "tenant config: formal tenants against the test tenant (product map classes)"
 python3 "$ROOT/scripts/production/check-tenant-config.py" --map "$ROOT/scripts/production/product-map.json" \
   || fail "tenant config check found differences that block the deployment (BLOCK lines above)"
@@ -87,6 +120,7 @@ python3 "$ROOT/scripts/production/check-tenant-config.py" --map "$ROOT/scripts/p
 step=plan; set_status "running $step"
 log "LINE surfaces preview with the new image (read-only one-off containers)"
 bash "$ROOT/scripts/production/surfaces-plan.sh" "$image" || fail "LINE surfaces preview did not run (PLAN-FAILED lines above); production is unchanged"
+fi
 
 wait_mem() {
   local i avail
@@ -100,6 +134,7 @@ wait_mem() {
 }
 
 for product in erp cowork dms; do
+  [[ -z "$from" ]] || break
   step=$product; set_status "running $step"
   wait_mem || fail "memory did not recover to 8 GB in 10 minutes"
   log "activate $product"
@@ -113,7 +148,12 @@ done
 # 全部站点逐站对照「LINE 上现挂的 / 这一版代码应有的」，有漂移才发布、发布后回读；没有渠道凭据的站点跳过并列出。
 # 发布前打 PLAN 行（每套改了哪些文字字段、图变没变）与 BEFORE 行（原配置，可原样交回 restore 回退，旧菜单从不删）；
 # 发布后给有效绑定的人当场重挂并回读（发布前挂着的一个不少、都挂到这一版）；任何一站出错或回读不一致 → 部署失败。
+# 12-03：三个产品都跑完再判定（以前 ERP 一站失败 Cowork / DMS 就不跑）；LINE 偶发 5xx 已在发布里有限次重试。
+# 失败后修好（或 LINE 恢复）用 deploy.sh --resume 从这一步续跑：已发布的站点没有漂移、自动跳过。
+reach() { [[ -n "$started" || -z "$from" || "$from" == "$1" ]] && started=1; }
+if reach surfaces; then
 step=surfaces; set_status "running $step"
+surface_failed=
 for product in erp cowork dms; do
   log "LINE surfaces $product: publish where this release differs, then read back"
   docker exec -w /home/frappe/frappe-bench/sites "pearnly-production-$product-web-1" \
@@ -123,10 +163,14 @@ for product in erp cowork dms; do
   grep -E '^(PLAN|BEFORE|ROLLBACK|SITE|SUMMARY) ' "$STATE/surfaces-$product-$short.log"
   if [[ $rc -ne 0 ]]; then
     tail -25 "$STATE/surfaces-$product-$short.log"
-    fail "LINE surfaces $product exited $rc (SUMMARY above names the site; roll a published site back with: docker exec -w /home/frappe/frappe-bench/sites pearnly-production-$product-web-1 /home/frappe/frappe-bench/env/bin/python -m pearnly_core.line_surfaces restore --product $product --site <site> --surface <surface> --before '<config JSON of its BEFORE line>')"
+    log "LINE surfaces $product exited $rc (SUMMARY above names the site; roll a published site back with: docker exec -w /home/frappe/frappe-bench/sites pearnly-production-$product-web-1 /home/frappe/frappe-bench/env/bin/python -m pearnly_core.line_surfaces restore --product $product --site <site> --surface <surface> --before '<config JSON of its BEFORE line>')"
+    surface_failed+=" $product"
   fi
 done
+[[ -z "$surface_failed" ]] || fail "LINE surfaces failed for:$surface_failed (see the lines above; resume with deploy.sh --resume once fixed)"
+fi
 
+if reach foundation; then
 step=foundation; set_status "running $step"
 wait_mem || fail "memory did not recover to 8 GB in 10 minutes"
 log "activate foundation"
@@ -135,7 +179,9 @@ rc=$?
 tail -2 "$STATE/activate-foundation-$short.log"
 if [[ $rc -ne 0 ]]; then tail -25 "$STATE/activate-foundation-$short.log"; fail "activate-foundation.sh exited $rc"; fi
 log "free after"; free -m
+fi
 
+reach readback
 step=readback; set_status "running $step"
 log "readback"
 bash "$ROOT/scripts/production/deploy-readback.sh" "$image" "$since" || fail "readback found problems (activation itself finished)"

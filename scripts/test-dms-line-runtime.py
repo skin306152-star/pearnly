@@ -405,6 +405,8 @@ class LineTokenNotLogged(unittest.TestCase):
         self.enterContext(patch.object(frappe, "conf", frappe._dict(
             pearnly_line_channel_access_token=self.TOKEN, pearnly_dms_rich_menus={"basic": "b", "query": "q"})))
         self.request = self.enterContext(patch.object(line.requests, "request"))
+        # 富菜单接口对 5xx / 读超时有限次重试（共用层 rich_menu），这里不真等
+        self.enterContext(patch("pearnly_core.line_surfaces.rich_menu.time.sleep"))
 
     def logged(self, call):
         try:

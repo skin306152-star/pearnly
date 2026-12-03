@@ -19,12 +19,15 @@ import frappe
 import requests
 
 from pearnly_core import line, line_binding
+from pearnly_core.line_surfaces import rich_menu as shared_menu
 from pearnly_dms import i18n
 from pearnly_dms.line import cards
 from pearnly_dms.menu.links import account_action
 from pearnly_dms.query.query_access import can_query
 
 CONFIG = "pearnly_dms_rich_menus"
+# 上一版发布的编号（旧套清理保留它，最近一次部署的 BEFORE 回退点一直有效；`line_surfaces.rich_menu.save`）
+PREVIOUS = "pearnly_dms_rich_menus_previous"
 LANGUAGES = i18n.LANGUAGES
 VARIANTS = ("basic", "query")
 _APPLIED = "pearnly:dms:line-menu:"
@@ -39,8 +42,8 @@ def _state_store():
 
 
 
-class UserRejected(RuntimeError):
-    """LINE 说这个用户 ID 本身无效（例如部署回读留下的假身份）：重试也不会好。"""
+# LINE 说这个用户 ID 本身无效：类在共用层（三个产品同一份判定），这里保留原名给 ``sync`` 与测试用
+UserRejected = shared_menu.UserRejected
 
 
 # 新频道第一次发布要建全部菜单并逐张传图（ERP 28 套约 85 次 LINE 请求）：2026-10-27 polymer 开户用了约 145 秒，
@@ -54,21 +57,9 @@ def key(language, variant) -> str:
 
 
 def _request(method, path, *, body=None, image=None, missing_ok=False, session=None):
-    if not line.can_send():
-        raise RuntimeError("LINE channel unavailable")
-    # 走 `line.request`：令牌不进本层变量，网络错误不带 requests 内部各层，错误日志里就没有令牌。
-    origin = "https://api-data.line.me" if image is not None else "https://api.line.me"
-    response = line.request(method, origin + "/v2/bot/" + path, json=body, data=image, timeout=20,
-                            headers={"Content-Type": "image/png"} if image is not None else None, session=session)
-    if response.status_code == 404 and missing_ok:
-        return {}
-    if response.status_code == 400 and path.startswith("user/") and "'userId'" in response.text:
-        raise UserRejected(f"LINE rejected the user id: {response.text[:200]}")
-    if response.status_code != 200:
-        # LINE 把原因放在响应体里（例如 "An image has already been uploaded to the richmenu"）。
-        # 只报状态码会让排查从"看一句话"变成"猜半天"，所以带上正文（截断）。
-        raise RuntimeError(f"LINE rich menu HTTP {response.status_code}: {response.text[:200]}")
-    return response.json() if response.content else {}
+    # 三个产品同一份（`pearnly_core.line_surfaces.rich_menu`）：5xx / 读超时有限次重试；报错带方法、路径、LINE 请求号与
+    # LINE 的正文（例如 "An image has already been uploaded to the richmenu"），不用猜；LINE 说用户 ID 无效抛 ``UserRejected``。
+    return shared_menu.call(method, path, body=body, image=image, missing_ok=missing_ok, session=session)
 
 
 def _has_image(menu_id, session=None):
@@ -79,7 +70,7 @@ def _has_image(menu_id, session=None):
     同一套菜单会被重复发布（开户重跑、改渠道、换租户用同域名同 LIFF 时内容散列都一样），
     每次都盲传就会在第二次直接失败 —— 2026-09-20 线上就是这么卡住开户的。
     """
-    return line.rich_menu_has_image(menu_id, session=session)
+    return shared_menu.has_image(menu_id, session=session)
 
 
 def payload(query=False, language="th"):
@@ -132,28 +123,16 @@ def _release(language, variant):
 
 def publish():
     """Idempotently publish every language × variant. Never delete a previous release's menu."""
-    from frappe.installer import update_site_config
-
     cache = _state_store()
     with cache.lock(cache.make_key("pearnly:dms:publish-menu"), timeout=PUBLISH_LOCK_SECONDS,
                     blocking_timeout=5), requests.Session() as http:
-        existing = {item["name"]: item["richMenuId"] for item in _request("GET", "richmenu/list", session=http).get("richmenus", [])}
-        result = {}
-        for language in LANGUAGES:
-            for variant in VARIANTS:
-                body, image = _release(language, variant)
-                menu_id = existing.get(body["name"])
-                if not menu_id:
-                    menu_id = _request("POST", "richmenu", body=body, session=http)["richMenuId"]
-                # 只有确实没有图才传（新菜单，或上一次跑到一半的补传）；已经有图就直接跳过。
-                if not _has_image(menu_id, session=http):
-                    _request("POST", f"richmenu/{quote(menu_id, safe='')}/content", image=image, session=http)
-                result[key(language, variant)] = menu_id
+        # 只有确实没有图才传（新菜单，或上一次跑到一半的补传）；已经有图就直接跳过（共用 ``publish_set``）。
+        result = shared_menu.publish_set(((key(language, variant), *_release(language, variant))
+                                          for language in LANGUAGES for variant in VARIANTS), session=http)
         # 兼容旧键：旧代码与状态回读仍按 `basic` / `query` 取泰文那两套。
         result["basic"], result["query"] = result[key("th", "basic")], result[key("th", "query")]
         _request("POST", "user/all/richmenu/" + result["basic"], session=http)
-        update_site_config(CONFIG, result)
-        frappe.conf[CONFIG] = result
+        shared_menu.save(CONFIG, PREVIOUS, result)
         reconcile()
         return result
 

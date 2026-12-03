@@ -115,11 +115,15 @@ class PublishLock(unittest.TestCase):
 
 
     def test_image_check_reads_only_the_status(self):
-        """11-13 testerp：问「有没有图」把整张图读下来，生产到 api-data.line.me 慢时超时、整次发布失败。"""
+        """11-13 testerp：问「有没有图」把整张图读下来，生产到 api-data.line.me 慢时超时、整次发布失败。
+        12-03：刚建的菜单必然没图，直接传、不问；只有已有的菜单才问（上次可能建了没传完）。"""
         for name in MODULES:
             with self.subTest(name):
-                _module, channel, _store = self.publish(name)
-                self.assertTrue(channel.checks)
+                _module, first, _store = self.publish(name)
+                self.assertEqual(first.checks, [], "fresh menus upload without asking")
+                made = [{"name": n, "richMenuId": f"richmenu-{i + 1}"} for i, n in enumerate(first.names)]
+                _module, channel, _store = self.publish(name, FreshChannel(menus=made))
+                self.assertEqual(len(channel.checks), len(made))
                 self.assertEqual(set(channel.checks), {True})
                 self.assertEqual(channel.closed, len(channel.checks))
 

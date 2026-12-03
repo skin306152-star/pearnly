@@ -34,6 +34,8 @@ class Channel:
         path = url.split("/v2/bot/", 1)[1]
         if path == "richmenu/list":
             return Response({"richmenus": list(self.menus)})
+        if path == "info":
+            return Response({"userId": getattr(self, "bot", "Ubot-channel-1")})
         if method == "POST" and path == "richmenu":
             self.created += 1
             menu_id = f"richmenu-new-{self.created}"
@@ -372,6 +374,179 @@ class Surfaces(unittest.TestCase):
                     self.assertEqual(channel.default, before["basic"])
                 patch.stopall()
 
+    # ── 12-02 事故：LINE 偶发 5xx / 读超时。共用层 rich_menu 有限次重试，报错带方法、路径、第几套、LINE 请求号 ──
+
+    def flaky(self, channel, fail):
+        """``fail(method, path, n)`` 返回要替换的响应（或要抛的异常）；``n`` 是这一类调用第几次。返回 None 走频道本身。"""
+        seen, real = {}, channel.request
+
+        def request(method, url, **kwargs):
+            path = url.split("/v2/bot/", 1)[1]
+            kind = (method, "content" if path.endswith("/content") else path if path == "richmenu/list" else path.split("/")[0])
+            seen[kind] = seen.get(kind, 0) + 1
+            outcome = fail(method, path, seen[kind])
+            if outcome is not None:
+                self.injected.append((method, path))
+            if isinstance(outcome, Exception):
+                raise outcome
+            if outcome == "apply-then-500":
+                real(method, url, **kwargs)
+                outcome = Response({}, status=500)
+            return outcome or real(method, url, **kwargs)
+
+        channel.request, self.seen = request, seen
+        self.slept, self.injected = [], []
+        sleeper = patch("pearnly_core.line_surfaces.rich_menu.time.sleep", self.slept.append)
+        sleeper.start()
+        self.addCleanup(sleeper.stop)
+
+    def test_line_5xx_and_read_timeouts_are_retried_and_the_publish_lands(self):
+        import requests
+
+        for product in MODULES:
+            with self.subTest(product):
+                channel = Channel()
+                self.published_old(product, channel)
+                busy = Response({}, status=500)
+                busy.text = '{"message":"Internal Server Error"}'
+                # 建第 3 套时 LINE 回两次 500，传第 5 张图读超时一次，列表回一次 429
+                self.flaky(channel, lambda method, path, n: busy if (method, path, n) in {("POST", "richmenu", 3), ("POST", "richmenu", 4)}
+                           else requests.ReadTimeout("read timed out") if path.endswith("/content") and method == "POST" and n == 5
+                           else Response({}, status=429) if path == "richmenu/list" and n == 2 else None)
+                module = self.stage(product, channel)
+                row = line_surfaces.sync_site(product, emit=lambda text: None)["rich_menu"]
+                self.assertTrue(row["published"] and row["ok"])
+                # 每次出错都等一下再试；三类故障（建菜单 500 两次、传图读超时、列表 429）都碰到了
+                self.assertEqual(len(self.slept), len(self.injected), self.injected)
+                self.assertEqual({m for m, _ in self.injected} >= {"POST", "GET"}, True, self.injected)
+                self.assertEqual(sum(1 for m, p in self.injected if (m, p) == ("POST", "richmenu")), 2, self.injected)
+                self.assertTrue(line_surfaces.clean(module.drift()))
+                patch.stopall()
+
+    def test_retries_run_out_with_method_path_set_number_and_line_request_id(self):
+        for product in MODULES:
+            with self.subTest(product):
+                channel = Channel()
+                self.published_old(product, channel)
+                busy = Response({}, status=500)
+                busy.text, busy.headers = '{"message":"Internal Server Error"}', {"x-line-request-id": "req-abc"}
+                self.flaky(channel, lambda method, path, n: busy if method == "POST" and path.endswith("/content") and n >= 2 else None)
+                self.stage(product, channel)
+                with self.assertRaisesRegex(RuntimeError, r"rich menu 2/\d+ \S+: LINE rich menu POST richmenu/richmenu-new-2/content "
+                                                          r"HTTP 500 request req-abc: .*Internal Server Error"):
+                    line_surfaces.sync_site(product, emit=lambda text: None)
+                self.assertEqual(self.slept, [2, 5, 15])
+                patch.stopall()
+
+    def test_an_upload_that_landed_despite_a_5xx_counts_as_done(self):
+        """LINE 回 5xx 但图其实传上了：重试得到 400「already been uploaded」，当作成功，不让发布失败。"""
+        for product in MODULES:
+            with self.subTest(product):
+                channel = Channel()
+                self.published_old(product, channel)
+                real = channel.request
+
+                def uploaded_twice(method, url, **kwargs):
+                    menu_id = url.split("/v2/bot/", 1)[1].split("/")[1] if url.endswith("/content") else ""
+                    if method == "POST" and menu_id in channel.images:
+                        response = Response({}, status=400)
+                        response.text = '{"message":"An image has already been uploaded to the richmenu"}'
+                        return response
+                    return real(method, url, **kwargs)
+
+                channel.request = uploaded_twice
+                self.flaky(channel, lambda method, path, n: "apply-then-500" if method == "POST" and path.endswith("/content") and n == 1
+                           else None)
+                self.stage(product, channel)
+                self.assertTrue(line_surfaces.sync_site(product, emit=lambda text: None)["rich_menu"]["published"])
+                patch.stopall()
+
+    def test_client_errors_are_not_retried(self):
+        channel = Channel()
+        self.published_old("erp", channel)
+        bad = Response({}, status=400)
+        bad.text = '{"message":"Invalid request body"}'
+        self.flaky(channel, lambda method, path, n: bad if (method, path) == ("POST", "richmenu") else None)
+        self.stage("erp", channel)
+        with self.assertRaisesRegex(RuntimeError, r"rich menu 1/\d+ .*POST richmenu HTTP 400: .*Invalid request body"):
+            line_surfaces.sync_site("erp", emit=lambda text: None)
+        self.assertEqual((self.slept, self.seen[("POST", "richmenu")]), ([], 1))
+
+    def test_new_menus_upload_their_image_without_asking_first(self):
+        """刚建的菜单必然没图：直接传，不再 GET 问（每站发布少约三分之一的请求）；已有的才问。"""
+        for product in MODULES:
+            with self.subTest(product):
+                channel = Channel()
+                self.published_old(product, channel)
+                self.flaky(channel, lambda method, path, n: None)
+                module = self.stage(product, channel)
+                line_surfaces.sync_site(product, emit=lambda text: None)
+                created = self.seen[("POST", "richmenu")]
+                self.assertEqual(created, len(module.wanted()))
+                self.assertEqual(self.seen[("POST", "content")], created)
+                # 只剩 explain（PLAN 逐套比图）那几次 GET，发布本身没问
+                self.assertEqual(self.seen.get(("GET", "content"), 0), len(module.wanted()))
+                patch.stopall()
+
+    # ── 旧套清理（prune）：保留集合按频道汇总、只删本产品前缀；发布把上一版存进 PREVIOUS ──
+
+    def test_publish_keeps_the_previous_release_for_rollback_and_prune(self):
+        for product in MODULES:
+            with self.subTest(product):
+                channel = Channel()
+                self.published_old(product, channel)
+                module = self.stage(product, channel)
+                before = dict(self.conf[module.CONFIG])
+                line_surfaces.sync_site(product, emit=lambda text: None)
+                self.assertEqual(self.conf[module.PREVIOUS], before)
+                after = dict(self.conf[module.CONFIG])
+                importlib.import_module(PUBLISHER[product]).publish()  # 同一版再发一次：上一版不被自己覆盖
+                self.assertEqual((self.conf[module.PREVIOUS], self.conf[module.CONFIG]), (before, after))
+                patch.stopall()
+
+    def test_prune_keeps_current_previous_default_and_mounted_menus_of_its_own_product_only(self):
+        from pearnly_core.line_surfaces import prune
+
+        for product in MODULES:
+            with self.subTest(product):
+                channel, self.bindings = Channel(), {}
+                self.published_old(product, channel)
+                module = self.stage(product, channel)
+                line_surfaces.sync_site(product, emit=lambda text: None)
+                stale = {"richMenuId": "richmenu-stale", "name": f"pearnly-{product}-th-x-000000000000"}
+                mounted = {"richMenuId": "richmenu-mounted", "name": f"pearnly-{product}-th-y-111111111111"}
+                default = {"richMenuId": "richmenu-default", "name": f"pearnly-{product}-default-222222222222"}
+                others = [{"richMenuId": "richmenu-hand", "name": "made in LINE console"},
+                          {"richMenuId": "richmenu-other", "name": "pearnly-zzz-th-x-333333333333"}]
+                channel.menus += [stale, mounted, default, *others]
+                if product != "dms":  # DMS 的默认菜单是它自己发布的那套
+                    channel.default = "richmenu-default"
+                self.bindings = {"Ualice": sorted(k for k in self.conf[module.CONFIG] if ":" in k)[0]}
+                channel.user_menus = {"Ualice": "richmenu-mounted"}
+                facts = prune.site_facts(product, module)
+                self.assertEqual(facts["channel"], "Ubot-channel-1")
+                result = prune.plan(product, {"a": facts})["Ubot-channel-1"]
+                expected = ["richmenu-stale"] + ([] if product != "dms" else ["richmenu-default"])
+                self.assertEqual([menu_id for menu_id, _ in result["deletable"]], sorted(expected))
+                self.assertEqual(result["skip"], "")
+                kept = set(self.conf[module.CONFIG].values()) | set(self.conf[module.PREVIOUS].values())
+                self.assertTrue(kept <= set(facts["keep"]))
+                patch.stopall()
+
+    def test_prune_plans_per_channel_and_skips_everything_when_a_site_is_unreadable(self):
+        from pearnly_core.line_surfaces import prune
+
+        shared = {"m1": "pearnly-erp-a", "m2": "pearnly-erp-b", "m3": "pearnly-erp-c"}
+        facts = {"testalpha": {"channel": "C1", "keep": {"m1"}, "menus": shared},
+                 "testerp": {"channel": "C1", "keep": {"m2"}, "menus": shared},
+                 "gize": {"channel": "C2", "keep": set(), "menus": {"m9": "pearnly-erp-z"}}}
+        plans = prune.plan("erp", facts)
+        self.assertEqual(plans["C1"]["sites"], ["testalpha", "testerp"])
+        self.assertEqual(plans["C1"]["deletable"], [("m3", "pearnly-erp-c")], "a menu another site on the channel uses stays")
+        self.assertEqual((plans["C2"]["total"], plans["C2"]["kept"]), (1, 0))
+        facts["vision"] = {"error": "cannot connect"}
+        self.assertTrue(all(row["skip"] for row in prune.plan("erp", facts).values()))
+
 
 class FakeFrappe:
     """``runner`` 里 ``frappe`` 的替身：每站一份配置，``connect`` 可以按站失败。"""
@@ -412,7 +587,7 @@ class Runner(unittest.TestCase):
         return code, json.loads(summary[0].removeprefix("SUMMARY "))
 
     def test_test_tenants_go_first_and_a_failed_sync_leaves_the_formal_tenants_alone(self):
-        """11-28 主会话：testcowork 的发布是 erpcowork 之前的真实演练——测试站先，任一站不过就停，后面的正式站不动。"""
+        """11-28 主会话：testcowork 的发布是 erpcowork 之前的真实演练——测试站先，测试站不过就停，后面的正式站不动。"""
         ok = {"rich_menu": {"behind": [], "missing": [], "ok": True, "published": True}}
         sites = {"erpcowork.pearnly.com": {"pearnly_product": "cowork", "__rows": ok},
                  "acme.pearnly.com": {"pearnly_product": "cowork", "__rows": ok},
@@ -427,6 +602,21 @@ class Runner(unittest.TestCase):
         code, summary = self.run_main(sites, mode="sync")
         self.assertEqual((code, summary["not_run"]), (0, []))
         self.assertEqual(self.visited, ["testcowork.pearnly.com", "acme.pearnly.com", "erpcowork.pearnly.com"])
+
+    def test_after_the_rehearsal_one_formal_site_failing_does_not_stop_the_others(self):
+        """12-02：演示频道 erprec 一次 LINE 500 挡住了后面 5 家正式租户。测试站都过了之后逐站独立：失败记下、接着跑，最后退出码 1。"""
+        ok = {"rich_menu": {"behind": [], "missing": [], "ok": True, "published": True}}
+        sites = {"testerp.pearnly.com": {"pearnly_product": "cowork", "__rows": ok},
+                 "erprec.pearnly.com": {"pearnly_product": "cowork", "__raise": "LINE rich menu POST richmenu HTTP 500"},
+                 "gize.pearnly.com": {"pearnly_product": "cowork", "__rows": ok},
+                 "vision.pearnly.com": {"pearnly_product": "cowork", "__broken": True},
+                 "zeta.pearnly.com": {"pearnly_product": "cowork", "__rows": ok}}
+        code, summary = self.run_main(sites, mode="sync")
+        self.assertEqual(code, 1)
+        self.assertEqual(self.visited, ["testerp.pearnly.com", "erprec.pearnly.com", "gize.pearnly.com", "zeta.pearnly.com"])
+        self.assertEqual((sorted(summary["failed"]), summary["not_run"]), (["erprec.pearnly.com", "vision.pearnly.com"], []))
+        self.assertEqual(summary["published"], ["testerp.pearnly.com rich_menu", "gize.pearnly.com rich_menu",
+                                                "zeta.pearnly.com rich_menu"])
 
     def test_check_still_reads_every_site_after_a_failure(self):
         ok = {"rich_menu": {"behind": [], "missing": [], "ok": True}}
@@ -449,6 +639,51 @@ class Runner(unittest.TestCase):
         self.assertEqual(summary["skipped"], {"b.test rich_menu": "no LINE channel credentials"})
         self.assertEqual(list(summary["failed"]), ["d.test", "f.test"])
         self.assertEqual(summary["ok"], ["e.test rich_menu"])
+
+    def test_prune_is_a_rehearsal_unless_applied_and_reads_back_after_deleting(self):
+        from pearnly_core.line_surfaces import prune
+
+        sites = {"testerp.pearnly.com": {"pearnly_product": "erp", "pearnly_erp_line_menus": {"k": "m1"}},
+                 "gize.pearnly.com": {"pearnly_product": "erp", "pearnly_erp_line_menus": {"k": "m9"}},
+                 "ris.pearnly.com": {"pearnly_product": "dms"}}
+        facts = {"testerp.pearnly.com": {"channel": "C1", "keep": {"m1"}, "menus": {"m1": "pearnly-erp-a", "m2": "pearnly-erp-b"}},
+                 "gize.pearnly.com": {"channel": "C2", "keep": {"m9"}, "menus": {"m9": "pearnly-erp-z"}}}
+        fake, deleted, lines = FakeFrappe(sites), [], []
+        module = MagicMock(CONFIG="pearnly_erp_line_menus", ready=lambda: "", drift=lambda: {"behind": [], "missing": []})
+
+        def go(*argv):
+            lines.clear()
+            with patch.object(runner, "frappe", fake), patch.object(runner.os, "listdir", lambda path: list(sites)), \
+                    patch.object(runner.os.path, "isfile", lambda path: True), \
+                    patch.object(runner.line_surfaces, "declared", lambda product: [module]), \
+                    patch("pearnly_core.line.can_send", lambda: True), \
+                    patch.object(prune, "site_facts", lambda product, m: facts[fake.site]), \
+                    patch.object(prune, "delete", lambda ids: deleted.append((fake.site, ids)) or {"deleted": len(ids), "failed": {}}), \
+                    patch("builtins.print", lambda text, **k: lines.append(text)):
+                code = runner.main(["prune", "--product", "erp", *argv])
+            return code, json.loads(lines[-1].removeprefix("SUMMARY "))
+
+        code, summary = go()
+        self.assertEqual((code, deleted, summary["deleted"]), (0, [], 0))
+        self.assertEqual(summary["channels"]["C1"]["deletable"], 1)
+        self.assertTrue(any(line.startswith("CHANNEL ") and "pearnly-erp-b" in line for line in lines))
+        code, summary = go("--apply")
+        self.assertEqual((code, deleted, summary["deleted"]), (0, [("testerp.pearnly.com", ["m2"])], 1))
+        deleted.clear()
+        # --site 只限定清理哪个频道；保留集合仍读全部站点（共用频道的另一站正在用的不会被删）
+        facts["gize.pearnly.com"] = {"channel": "C1", "keep": {"m2"}, "menus": {"m1": "pearnly-erp-a", "m2": "pearnly-erp-b"}}
+        code, summary = go("--site", "testerp.pearnly.com", "--apply")
+        self.assertEqual((code, deleted), (0, []))
+        self.assertEqual(summary["channels"]["C1"]["sites"], ["gize.pearnly.com", "testerp.pearnly.com"])
+        facts["gize.pearnly.com"] = {"channel": "C2", "keep": {"m9"}, "menus": {"m9": "pearnly-erp-z"}}
+        sites["vision.pearnly.com"] = {"pearnly_product": "erp", "__broken": True}
+        code, summary = go("--apply")
+        self.assertEqual((code, deleted), (1, []))
+        self.assertEqual(summary["unreadable"], ["vision.pearnly.com"])
+
+    def test_apply_only_goes_with_prune(self):
+        with self.assertRaises(SystemExit):
+            runner.main(["sync", "--product", "erp", "--apply"])
 
     def test_all_clean_exits_zero(self):
         code, summary = self.run_main({

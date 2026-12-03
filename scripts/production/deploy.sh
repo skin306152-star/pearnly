@@ -11,6 +11,10 @@
 #                                                这个标记已经构建过：跳过构建（--skip-stage 再跳过放镜像）
 #   scripts/production/deploy.sh --attach [--tag <标记>]
 #                                                部署还在服务器上跑而本机断开了：重新接上看进度和结果（不给标记就接最近一个发布标记）
+#   scripts/production/deploy.sh --resume --tag <标记> --digest sha256:<64位>
+#                                                这次部署停在三个产品都激活之后（failed surfaces / foundation / readback）：
+#                                                只从停下的那一步续跑，不重新构建、放镜像、激活产品（正式租户不再进维护）；
+#                                                服务器先核三个产品已是这份镜像，回读时间窗沿用原部署（12-03，富菜单遇 LINE 500 那次的教训）
 #
 # 按发布标记部署（10-31）：流程闸、构建、放镜像、服务器核对镜像 revision 都针对标记所指的那个提交，不再要求部署的是 main 最新；
 # main 照常往前合，不为部署冻结。
@@ -54,6 +58,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run) mode=dry-run ;;
     --attach) mode=attach ;;
+    --resume) mode=resume ;;
     --tag) tag=${2:-}; shift ;;
     --digest) digest=${2:-}; shift ;;
     --skip-stage) skip_stage=1 ;;
@@ -62,6 +67,9 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
+if [[ $mode == resume && ( -z "$tag" || -z "$digest" ) ]]; then
+  printf -- '--resume 要和 --tag、--digest 一起用（续的是那个标记那份镜像停下的部署）\n' >&2; exit 2
+fi
 if [[ -n "$digest" && ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
   printf '--digest 要写成 sha256:<64 位十六进制>\n' >&2; exit 2
 fi
@@ -364,6 +372,34 @@ say "部署${tag:+发布标记 $tag → }提交 $short"
 
 if [[ $mode == attach ]]; then
   :
+elif [[ $mode == resume ]]; then
+  # 原部署已过流程闸、租户配置对比、构建、放镜像与三个产品激活；这里只在生产机上从停下的那一步接着做
+  say "续跑：读服务器上这次部署的状态，只接 failed surfaces / foundation / readback"
+  if ! runner=$(git -C "$REPO" show "$sha:scripts/production/deploy-run.sh"); then
+    stop "提交 $short 里没有 scripts/production/deploy-run.sh" "按旧的人工步骤续跑"
+  fi
+  grep -q -- '--from' <<<"$runner" || stop "提交 $short 的 deploy-run.sh 还不会续跑（--from）" "按 production-deploy-steps 人工续跑剩下的步骤"
+  image="$IMAGE_REPO@$digest"
+  started=$(printf '%s\n' "$runner" | ssh_production "set -eu
+S=$REMOTE_STATE
+if [ -f \$S/deploy.lock/pid ] && kill -0 \"\$(cat \$S/deploy.lock/pid)\" 2>/dev/null; then echo \"BUSY \$(cat \$S/deploy.lock/sha 2>/dev/null)\"; exit 0; fi
+st=\$(cat \$S/deploy-$short.status 2>/dev/null || true)
+case \"\$st\" in 'failed surfaces'|'failed foundation'|'failed readback') ;; *) echo \"NORESUME \$st\"; exit 0 ;; esac
+f=\$S/deploy-run-$short.sh
+cat > \$f
+[ ! -f \$S/deploy-$short.log ] || mv \$S/deploy-$short.log \$S/deploy-$short.log.\$(date +%s)
+nohup bash \$f '$image' '$sha' --from \"\${st#failed }\" </dev/null >/dev/null 2>&1 &
+p=\$!
+# 状态文件此刻还是原来的「failed <步骤>」：等续跑进程拿到锁再回，免得随后看进度读到旧状态就判失败
+for i in \$(seq 1 30); do [ \"\$(cat \$S/deploy.lock/pid 2>/dev/null)\" = \"\$p\" ] && break; sleep 1; done
+echo \"STARTED \$p \${st#failed }\"") || stop "SSH 启动失败" "生产没被这次动过；网络恢复后重跑同一条 --resume"
+  case "$started" in
+    STARTED*) say "  已启动（服务器进程 $(cut -d' ' -f2 <<<"$started")），从「$(cut -d' ' -f3 <<<"$started")」接着做，日志 $REMOTE_STATE/deploy-$short.log" ;;
+    BUSY*) stop "生产机上已有一次部署在跑（${started#BUSY }）" "等那次结束再说" ;;
+    NORESUME*) stop "这次部署的状态是「${started#NORESUME }」，不是停在三个产品激活之后的步骤，不能续跑" \
+      "只读看 $REMOTE_STATE/deploy-$short.log；激活前停下的直接重跑 deploy.sh --tag $tag --digest $digest --skip-stage" ;;
+    *) stop "启动结果不明：$started" "只读看 $REMOTE_STATE/deploy-$short.log 再决定" ;;
+  esac
 elif [[ $mode == dry-run ]]; then
   t0=$(date +%s)
   say "演练：不触发构建、不放镜像；只读连生产一次做租户配置对比"
@@ -516,7 +552,7 @@ case "$status" in
     ;;
   "failed readback")
     stop "激活全部完成，回读有问题（见上面 PROBLEM 行）" "不自动回滚；逐项看：维护模式没关、Error Log 有新报错、域名不通还是容器没换" \
-      "处理后可单独重跑回读：ssh 到生产机 bash /opt/pearnly/deploy/scripts/production/deploy-readback.sh <镜像> \$(cat $REMOTE_STATE/deploy-$short.since)"
+      "处理后只重跑回读：scripts/production/deploy.sh --resume --tag $tag --digest $digest"
     ;;
   "failed config")
     stop "激活前的租户配置对比没过（上面 BLOCK 行）" "生产服务没动（镜像已放上生产机）" \
@@ -524,13 +560,17 @@ case "$status" in
   "failed surfaces")
     stop "三个产品已激活，站外 LINE 表面同步或回读没过（上面 SUMMARY / FAILED 行写了哪一站）" \
       "不自动回滚；没发布的站点菜单仍是旧的，已发布的站点在日志里有 BEFORE 行" \
-      "看 $REMOTE_STATE/surfaces-<产品>-$short.log；要回退某站用 FAILED 行里的 restore 命令；修好后 deploy.sh --tag $tag --digest $digest --skip-stage 重跑" ;;
+      "看 $REMOTE_STATE/surfaces-<产品>-$short.log；要回退某站用日志里的 restore 命令" \
+      "LINE 恢复或修好后只从这一步续跑（不重新激活产品）：scripts/production/deploy.sh --resume --tag $tag --digest $digest" ;;
   "failed plan")
     stop "激活前用新镜像做的站外 LINE 表面预览没跑成（上面 PLAN-FAILED 行）" "生产服务没动（镜像已放上生产机）" \
       "看 PLAN-FAILED 行；修好后 scripts/production/deploy.sh --tag $tag --digest $digest --skip-stage" ;;
   "failed revision"|"failed sync-tooling"|"failed start")
     stop "激活前的核对没过（${status}）" "生产服务没动；看上面日志的 FAILED 行" ;;
-  "failed erp"|"failed cowork"|"failed dms"|"failed foundation")
+  "failed foundation")
+    stop "三个产品已激活、LINE 表面已同步，基础层激活失败" "不自动回滚；日志 $REMOTE_STATE/activate-foundation-$short.log" \
+      "处理后只从这一步续跑：scripts/production/deploy.sh --resume --tag $tag --digest $digest" ;;
+  "failed erp"|"failed cowork"|"failed dms")
     product=${status#failed }
     stop "激活 $product 失败，停在原地（之后的产品没动）" \
       "不自动回滚；$product 可能还在维护模式，日志 $REMOTE_STATE/activate-$product-$short.log" \

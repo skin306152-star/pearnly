@@ -33,7 +33,7 @@ def stub(path, body):
 
 class Runner(unittest.TestCase):
     def run_runner(self, revision=SHA, fail_product='', memory=(30000,), lock_pid=None, config_exit=0, surfaces_exit=0,
-                   plan_exit=0):
+                   plan_exit=0, args=(), status_before=None, since_before=None, container_image=IMAGE):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             state, deploy, bin_dir = root / 'state', root / 'deploy', root / 'bin'
@@ -62,6 +62,7 @@ class Runner(unittest.TestCase):
                 f'sys.exit({config_exit})\n')
             stub(bin_dir / 'docker', f'echo "docker $*" >> "{trace}"\n'
                  f'if [ "$1 $2" = "image inspect" ]; then echo {revision}; fi\n'
+                 f'if [ "$1" = inspect ]; then echo {container_image}; fi\n'
                  # 站外 LINE 表面同步（surfaces 步骤）：按产品回一行 SUMMARY；surfaces_exit 非 0 时 cowork 那一步失败
                  'case "$*" in *pearnly_core.line_surfaces*) p=${@: -1}; echo "SUMMARY {\\"product\\": \\"$p\\"}";'
                  f' [ "$p" != cowork ] || exit {surfaces_exit} ;; esac\n')
@@ -71,16 +72,21 @@ class Runner(unittest.TestCase):
             stub(bin_dir / 'free', f'm=$(head -1 "{readings}"); [ $(wc -l < "{readings}") -gt 1 ] && sed -i.bak 1d "{readings}"\n'
                  'echo "              total        used        free      shared  buff/cache   available"\n'
                  'echo "Mem:          32000        2000       1000          0       1000       $m"\n')
+            if status_before is not None:
+                (state / f'deploy-{SHA[:8]}.status').write_text(status_before + '\n')
+            if since_before is not None:
+                (state / f'deploy-{SHA[:8]}.since').write_text(since_before + '\n')
             if lock_pid is not None:
                 (state / 'deploy.lock').mkdir()
                 (state / 'deploy.lock/pid').write_text(f'{lock_pid}\n')
             env = dict(os.environ, PATH=f'{bin_dir}{os.pathsep}{os.environ["PATH"]}',
                        PEARNLY_STATE_DIR=str(state), PEARNLY_DEPLOY_ROOT=str(deploy),
                        PEARNLY_DEPLOY_MEM_WAIT_SECONDS='0')
-            result = subprocess.run(['bash', str(runner_copy), IMAGE, SHA], env=env, text=True,
+            result = subprocess.run(['bash', str(runner_copy), IMAGE, SHA, *args], env=env, text=True,
                                     capture_output=True, timeout=60)
             short = SHA[:8]
             read = lambda p: p.read_text() if p.exists() else ''
+            self.since = read(state / f'deploy-{short}.since').strip()
             return (result, read(trace).splitlines(), read(state / f'deploy-{short}.status').strip(),
                     read(state / f'deploy-{short}.log'), (state / 'deploy.lock').exists())
 
@@ -114,15 +120,58 @@ class Runner(unittest.TestCase):
         self.assertFalse(locked)
 
     def test_surfaces_failure_stops_before_foundation(self):
+        """12-03：一个产品失败，其余产品照样同步完（以前 ERP 一失败 Cowork / DMS 就不跑），再判定失败、停在基础层前。"""
         result, trace, status, log, locked = self.run_runner(surfaces_exit=1)
         self.assertEqual(result.returncode, 1)
         self.assertEqual(status, 'failed surfaces')
         self.assertIn('LINE surfaces cowork exited 1', log)
+        self.assertIn('LINE surfaces failed for: cowork', log)
         self.assertIn('line_surfaces restore --product cowork', log)
         surfaces = [line.split()[-1] for line in trace if 'pearnly_core.line_surfaces' in line]
-        self.assertEqual(surfaces, ['erp', 'cowork'])
+        self.assertEqual(surfaces, ['erp', 'cowork', 'dms'])
         self.assertFalse([l for l in trace if l.startswith(('activate-foundation', 'deploy-readback'))])
         self.assertFalse(locked)
+
+    def test_resume_from_surfaces_skips_activation_and_keeps_the_original_window(self):
+        """12-02 那次停在富菜单后只能手写脚本续跑。--from 只接三个产品激活之后的那一步：不再对比配置、预览、激活。"""
+        result, trace, status, log, locked = self.run_runner(args=('--from', 'surfaces'), status_before='failed surfaces',
+                                                             since_before='1700000000')
+        self.assertEqual(result.returncode, 0, log)
+        self.assertEqual(status, 'ok')
+        self.assertEqual(self.since, '1700000000')
+        self.assertFalse([l for l in trace if l.startswith(('activate-product', 'check-tenant-config', 'surfaces-plan'))])
+        self.assertEqual([l.split()[-1] for l in trace if 'pearnly_core.line_surfaces' in l], ['erp', 'cowork', 'dms'])
+        self.assertTrue([l for l in trace if l.startswith('activate-foundation')])
+        readback = next(l for l in trace if l.startswith('deploy-readback.sh'))
+        self.assertTrue(readback.endswith(' 1700000000'), readback)
+        self.assertTrue(any(l.startswith('check-deploy-image') for l in trace), 'tooling is still checked')
+        self.assertFalse(locked)
+        result, trace, status, log, _ = self.run_runner(args=('--from', 'readback'), status_before='failed readback',
+                                                        since_before='1700000000')
+        self.assertEqual((result.returncode, status), (0, 'ok'))
+        self.assertFalse([l for l in trace if l.startswith('activate') or 'line_surfaces' in l])
+
+    def test_resume_is_refused_without_touching_the_status(self):
+        for args, before, image, why in (
+                (('--from', 'surfaces'), 'failed erp', IMAGE, "needs this deployment's status to be 'failed surfaces'"),
+                (('--from', 'surfaces'), 'failed surfaces', 'ghcr.io/old@sha256:' + '0' * 64, 'runs '),
+                (('--from', 'foundation'), 'failed surfaces', IMAGE, "status to be 'failed foundation'")):
+            with self.subTest(before=before, image=image):
+                result, trace, status, log, locked = self.run_runner(args=args, status_before=before, since_before='1',
+                                                                     container_image=image)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(status, before, 'the original failure stays so it can be resumed later')
+                self.assertIn('RESUME REFUSED', log)
+                self.assertIn(why, log)
+                self.assertFalse([l for l in trace if l.startswith('activate') or 'line_surfaces' in l])
+                self.assertFalse(locked)
+
+    def test_resume_only_names_steps_after_activation(self):
+        for args in (('--from', 'erp'), ('--from',), ('--to', 'surfaces')):
+            with self.subTest(args):
+                result, trace, status, log, _ = self.run_runner(args=args)
+                self.assertEqual(result.returncode, 2)
+                self.assertFalse(trace)
 
     def test_tenant_config_is_checked_with_the_image_map_before_activation(self):
         result, trace, status, log, _ = self.run_runner()
@@ -367,7 +416,7 @@ class Driver(unittest.TestCase):
     def run_driver(self, *args, build='success', stage='success', remote_status='ok', candidate='success',
                    busy_server=False, attach_failures=0, flows=FLOWS_OK, base_flows='', changed='', on_main=True,
                    with_map=False, config_rc=0, liff_rc=0, dump=True, manual='', external=False, external_rc=0,
-                   external_facts=True, stage_log=False, plan_rc=0):
+                   external_facts=True, stage_log=False, plan_rc=0, started='STARTED 4242'):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             repo, bin_dir = root / 'repo', root / 'bin'
@@ -439,7 +488,7 @@ esac
 case "$*" in
   *"--map-b64"*) cat > "{root}/config-script"; echo "  tenants read: erp 2"; {('case "$*" in *external-config-collect*) echo \'__EXT {"version": 1, "sites": {}}\' ;; esac;' if external_facts else '')} {('echo "__MANUAL ' + manual + '";') if manual else ''} {('echo ' + repr(json.dumps({"erp": [{"site": "mrerp.pearnly.com", "keys": {"pearnly_line_liff_id": "1-a"}}, {"site": "gize.pearnly.com", "keys": {"pearnly_line_liff_id": None}}], "dms": {"error": "x"}})) + ' >&2;') if dump else ''} {'echo "  BLOCK erp mrerp.pearnly.com pearnly_x"; exit 1' if config_rc else 'echo "  tenant config check passed"'} ;;
   *"bash -s"*) cat > "{root}/plan-script"; echo 'SUMMARY {{"product": "cowork", "ok": ["ccx.pearnly.com rich_menu"], "drift": ["erpcowork.pearnly.com rich_menu"], "skipped": {{"ccdemo.pearnly.com rich_menu": "no LINE channel credentials"}}, "failed": {{}}, "changes": {{"erpcowork.pearnly.com rich_menu": {{"zh:intake": {{"image": "same", "text": ["cell 1 label: a -> b"]}}}}}}}}'; {'echo "PLAN-FAILED dms: preview exited 2"; exit 1' if plan_rc else ':'} ;;
-  *"nohup bash"*) cat > /dev/null; {'echo "BUSY abc"' if busy_server else 'echo "STARTED 4242"'} ;;
+  *"nohup bash"*) cat > /dev/null; {'echo "BUSY abc"' if busy_server else f'echo "{started}"'} ;;
   *"tail -n"*)
     n=$(cat "{root}/attach-count" 2>/dev/null || echo 0); echo $((n + 1)) > "{root}/attach-count"
     if [ "$n" -lt {attach_failures} ]; then echo "== start"; exit 255; fi
@@ -701,6 +750,31 @@ esac
         self.assertEqual(result.returncode, 1)
         self.assertIn('部署进程已经不在', result.stderr)
         self.assertEqual(self.kinds(calls), ['ssh start', 'ssh attach'])
+
+    def test_resume_starts_from_the_failed_step_on_the_server_only(self):
+        result, calls = self.run_driver('--resume', '--tag', TAG, '--digest', DIGEST, started='STARTED 4242 surfaces')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.kinds(calls), ['ssh start', 'ssh attach'], 'no flows gate, config SSH, build or stage')
+        self.assertFalse([c for c in calls if c.startswith('gh ')])
+        start = next(c for c in calls if 'nohup bash' in c)
+        self.assertIn("'failed surfaces'|'failed foundation'|'failed readback'", start)
+        self.assertIn('--from', start)
+        self.assertNotIn('rm -f', start, 'the failed status is what the server resumes from')
+        self.assertIn('从「surfaces」接着做', result.stdout)
+
+    def test_resume_refuses_a_deploy_that_stopped_before_activation_finished(self):
+        result, calls = self.run_driver('--resume', '--tag', TAG, '--digest', DIGEST, started='NORESUME failed cowork')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('不能续跑', result.stderr)
+        self.assertEqual(self.kinds(calls), ['ssh start'])
+        result, calls = self.run_driver('--resume', '--tag', TAG)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(self.kinds(calls), [])
+
+    def test_failed_surfaces_points_at_resume(self):
+        result, calls = self.run_driver('--tag', TAG, '--digest', DIGEST, '--skip-stage', remote_status='failed surfaces')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f'deploy.sh --resume --tag {TAG} --digest {DIGEST}', result.stderr)
 
     def test_attach_only_reads(self):
         result, calls = self.run_driver('--attach')

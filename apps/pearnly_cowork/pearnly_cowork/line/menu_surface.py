@@ -15,6 +15,7 @@ from pearnly_cowork.line import menu as menu
 
 SURFACE = "rich_menu"
 CONFIG = menu.CONFIG
+PREVIOUS = menu.PREVIOUS
 _request = menu._request
 _IMAGES = {}
 
