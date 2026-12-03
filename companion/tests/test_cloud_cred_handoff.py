@@ -476,3 +476,23 @@ def test_bridge_forget_removes_locally_and_queues_the_cloud_forget(tmp_path):
         {"ok": True, "removed": False}
     assert requested == ["c-2"]
     bridge._cloud_host = None
+
+
+def test_a_file_being_replaced_counts_as_not_there_yet(tmp_path, monkeypatch):
+    """窗口 3 12-03：Windows 上对方正在替换 / 删除交接文件时 open() 抛 PermissionError，以前当失败（配对退出码 7）。
+    现在同「还没到」：回 None、文件不动，下一轮再读到。"""
+    path = tmp_path / "ctl" / "request.bin"
+    handoff.write_atomic(path, b"payload")
+    real_open = open
+
+    def busy(target, *args, **kwargs):
+        if str(target) == str(path):
+            raise PermissionError(13, "The process cannot access the file because it is being used by another process")
+        return real_open(target, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.open", busy)
+    assert handoff.take(path) is None
+    assert path.exists()                       # 没删：下一轮再读
+    monkeypatch.setattr("builtins.open", real_open)
+    assert handoff.take(path) == b"payload"    # 下一轮读到，读后删掉
+    assert not path.exists()

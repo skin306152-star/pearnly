@@ -453,12 +453,17 @@ def remove_confirmed(path: Path) -> bool:
 
 
 def take(path: Path) -> Optional[bytes]:
-    """读一份交接文件，读后删除并回读确认（删不掉仍回内容，由兜底再删）；没有回 None。"""
+    """读一份交接文件，读后删除并回读确认（删不掉仍回内容，由兜底再删）；没有回 None。
+    对方正在替换 / 删除这份文件时（Windows 上 ``os.replace`` / ``os.remove`` 进行中）``open`` 抛 PermissionError：同「还没到」，
+    回 None、下一轮轮询再读（窗口 3 12-03：以前当失败，配对直接退出码 7，test_cloud_side 偶发挂的也是它）。"""
     path = Path(path)
     try:
         with open(path, "rb") as handle:
             data = handle.read(_MAX_FILE + 1)
     except FileNotFoundError:
+        return None
+    except PermissionError:
+        log.info("云端凭据交接 · 事件=busy 原因=PermissionError")
         return None
     if not remove_confirmed(path):
         log.warning("云端凭据交接 · 事件=remove_unconfirmed 原因=-")
