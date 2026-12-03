@@ -20,8 +20,11 @@
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as _dt
+import os
 import subprocess
+import threading
 import tempfile
 import time
 from dataclasses import dataclass, field
@@ -111,8 +114,10 @@ class Applied:
         self._undo = None
 
 
-def recno(record) -> int:
-    """``dbf`` 记录 → 1 起的行号。"""
+def recno(record) -> Optional[int]:
+    """``dbf`` 记录 → 1 起的行号；本单待追加行（:class:`PendingRow`，还没有行号）回 None——要改它用 ``rec.update(row.handle, …)``。"""
+    if isinstance(record, PendingRow):
+        return None
     return dbf.recno(record) + 1
 
 
@@ -643,3 +648,75 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
             log.warning("[shared-write] vouchers saved meanwhile do not balance: %s", others)
             applied.notes[NOTE_EXPRESS_UNBALANCED] = others
     return applied
+
+
+# ── 记录期间让读函数看见本单待追加行（照写全路径，主会话 12-04 定：读函数不加参数） ─────────────────────────
+
+_recording = threading.local()
+
+
+@contextlib.contextmanager
+def recording(rec: "Recorder"):
+    """``with W.recording(rec):`` 期间，``dbf_schema.live_rows(表)`` 在盘上活行之后再吐 ``rec`` 里同一账套、同一张表的本单待追加行
+    （:class:`PendingRow`）。只包「算清单」那一段；``commit`` 与读回不要包（读回要看真行号）。
+
+    约定：用了这个上下文，就别再对同一张表自己拼 ``rec.pending(...)``（会重复计数）；遍历整张表 ``t``（不走 ``live_rows``，例：发码
+    要连软删行一起看、按物理行序克隆模板）的地方不受影响，那里要看本单待追加行仍自己用 ``rec.pending``。"""
+    stack = getattr(_recording, "stack", None)
+    if stack is None:
+        stack = _recording.stack = []
+    stack.append(rec)
+    try:
+        yield rec
+    finally:
+        stack.pop()
+
+
+def _same_dir(a, b) -> bool:
+    return os.path.normcase(os.path.abspath(str(a))) == os.path.normcase(os.path.abspath(str(b)))
+
+
+def pending_rows(table) -> Iterable["PendingRow"]:
+    """``dbf_schema.live_rows`` 用：当前记录器里与这张已打开的表同账套、同表名的本单待追加行；不在记录期间回空。"""
+    stack = getattr(_recording, "stack", None)
+    if not stack:
+        return ()
+    rec = stack[-1]
+    path = Path(str(getattr(table, "filename", "") or ""))
+    if not path.name or not _same_dir(path.parent, rec.account_dir):
+        return ()
+    fields = {name.upper(): table.field_info(name) for name in table.field_names}
+    return [PendingRow(handle, values, fields) for handle, values in rec.pending_items(path.stem)]
+
+
+class PendingRow:
+    """本单待追加行的只读视图：``r.FIELD`` / ``r["FIELD"]``（大小写都行）；表里有、本单没给的栏按空（字符）/ 0（数字）/
+    None（日期）/ False（逻辑）。``handle`` 给 ``rec.update`` 用；没有行号（``W.recno`` 回 None）。"""
+
+    def __init__(self, handle: int, values: Dict[str, Value], fields: Dict[str, tuple]):
+        object.__setattr__(self, "handle", handle)
+        object.__setattr__(self, "_values", {k.upper(): v for k, v in values.items()})
+        object.__setattr__(self, "_fields", fields)
+
+    def _get(self, name: str):
+        key = name.upper()
+        if key in self._values:
+            return self._values[key]
+        if key not in self._fields:
+            raise AttributeError(name)
+        kind = chr(self._fields[key][0])
+        return "" if kind in "CM" else 0 if kind in "NFBYI" else False if kind == "L" else None
+
+    def __getattr__(self, name: str):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return self._get(name)
+
+    def __getitem__(self, name: str):
+        try:
+            return self._get(name)
+        except AttributeError:
+            raise KeyError(name) from None
+
+    def __setattr__(self, name, value):
+        raise TypeError("a pending row is read-only; use rec.update(row.handle, …)")
