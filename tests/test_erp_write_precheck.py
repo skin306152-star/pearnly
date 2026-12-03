@@ -518,6 +518,49 @@ class DroppedTicket(Precheck):
         self.assertEqual(saved, [(self.push.PURCHASE, "PI-7", express)])
 
 
+    def test_an_express_question_made_moot_by_an_own_answer_on_the_same_card_is_skipped(self):
+        # 12-04 真机：手工新建采购的新物料行，同一张卡答「只记账」（记录自己的题）又答了这一行的 Express 物料对应——写回后
+        # 那一行不再要对应，这一题跳过，不整批回「没有记下」；别的照旧交 `precheck.save` 核
+        row = types.SimpleNamespace(name="LI-1", direction="purchase", purchase=None, sales_document=None)
+        own = [{"kind": "item", "subject": "erp-intake:LI-1:0", "value": "@record"}]
+        mapping = {"kind": "product", "subject": "purchase|SERVICE NEW1", "value": "PN00036"}
+        account = {"kind": "account", "subject": "purchase|x", "value": "51-01"}
+        state = {"applied": False}
+        saved = []
+        intake = types.SimpleNamespace(DOCTYPE="ERP LINE Intake")
+
+        def found(company, doc, asked, given=None):
+            items = [{"kind": "account", "subject": "purchase|x"}]
+            if not state["applied"]:
+                items.append({"kind": "product", "subject": "purchase|SERVICE NEW1"})
+            return {"items": items}
+
+        def apply(company, name, answers):
+            state["applied"] = True
+            return [a for a in answers if a["kind"] != "item"]
+
+        with mock.patch.dict(sys.modules, {"pearnly_erp_portal.integrations.intake": intake}), \
+                mock.patch("pearnly_erp_portal.integrations.intake", intake, create=True), \
+                mock.patch.object(self.operator, "apply_intake_answers", apply), \
+                mock.patch.object(frappe, "get_doc", lambda doctype, name: types.SimpleNamespace(
+                    name=name, direction="purchase", result="{}"), create=True), \
+                mock.patch.object(self.operator, "intake_items", lambda company, doc, result: []), \
+                mock.patch.object(self.operator, "intake_found", found), \
+                mock.patch.object(self.precheck, "save", lambda company, found, answers, seen=None:
+                                  saved.append(answers) or len(answers)):
+            self.assertEqual(self.operator.remember_intake("CO-1", row, own + [mapping, account]), 1)
+            self.assertEqual(saved, [[account]])
+            saved.clear()
+            state["applied"] = False
+            self.assertEqual(self.operator.remember_intake("CO-1", row, own + [mapping]), 0)  # 只剩被作废的那题：不判
+            self.assertEqual(saved, [])
+            # 交之前也没问过的题照旧交去核（核不上由 `precheck.save` 回「没有记下」）
+            state["applied"] = False
+            stray = {"kind": "warehouse", "subject": "purchase|w", "value": "01"}
+            self.operator.remember_intake("CO-1", row, own + [stray])
+            self.assertEqual(saved, [[stray]])
+
+
 class OperatorReceipt(Precheck):
     def test_a_receipt_of_a_document_made_from_a_dropped_ticket_also_reaches_the_ticket_task_row(self):
         # 11-17 验收：写成后只把 P:<单> 交给代录回执，任务条目记的是放票时的 I:<记录>，找不到所属任务、一直「排队中」没单号

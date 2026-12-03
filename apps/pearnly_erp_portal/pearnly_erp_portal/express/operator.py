@@ -586,17 +586,47 @@ def remember_intake(company, row, answers, seen=None) -> int:
         own = INTAKE_SUBJECT + row.name
         rest = [answer for answer in answers if not str(answer.get("subject") or "").startswith((own, INTAKE_PAY))]
         return write_precheck.save_answers(company, *done, rest, seen) if rest else 0
+    import json
+
+    # 同一张卡一次交来的：记录自己的答案（例如某行改成「只记账」）会让 Express 那边的题不再问（那一行不用对应 Express 物料）。
+    # 先按交之前的样子记下当时问了哪些，写回之后不再问的那几题跳过；别的对不上照旧整批拒（`precheck.save`，12-04 真机：手工新建
+    # 采购的新物料行答「只记账」后，同卡的物料对应题回「没有记下」）
+    before = _express_keys(company, row.name, answers)
     rest = apply_intake_answers(company, row.name, answers)
     if not rest:
         return 0
     doc = frappe.get_doc(chat_intake.DOCTYPE, row.name)
-    import json
-
     asked = intake_items(company, doc, json.loads(doc.result or "{}"))
     found = intake_found(company, doc, asked, write_precheck.given_of(rest))
     if found is None:
         frappe.throw(_("Invalid request"))  # 记录自己的还没定齐时卡片不问 Express 那几项
+    if before:
+        now = {(item["kind"], item["subject"]) for item in found["items"]}
+        rest = [answer for answer in rest if (answer.get("kind"), answer.get("subject")) in now
+                or (answer.get("kind"), answer.get("subject")) not in before]
+        if not rest:
+            return 0
     return write_precheck.save(company, found, rest, seen)
+
+
+def _express_keys(company, name, answers) -> set:
+    """交来的答案里有记录自己的（付款、行、仓库）时：写回之前 Express 那边问了哪几题（``{(kind, subject)}``）；判不出回空集。"""
+    import json
+
+    from pearnly_erp_portal.express import precheck as write_precheck
+    from pearnly_erp_portal.integrations import intake as chat_intake
+
+    own = INTAKE_SUBJECT + name
+    if not any(str(answer.get("subject") or "").startswith((own, INTAKE_PAY)) for answer in answers):
+        return set()
+    doc = frappe.get_doc(chat_intake.DOCTYPE, name)
+    asked = intake_items(company, doc, json.loads(doc.result or "{}"))
+    try:
+        found = intake_found(company, doc, asked, write_precheck.given_of(answers))
+    except frappe.ValidationError:
+        frappe.clear_messages()
+        return set()
+    return {(item["kind"], item["subject"]) for item in (found or {}).get("items") or ()}
 
 
 # ---------------- 收单记录在开始前卡片里要人定的（A 批 1b）----------------
