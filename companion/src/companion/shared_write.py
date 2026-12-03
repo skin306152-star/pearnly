@@ -104,7 +104,7 @@ class Applied:
     seconds: float = 0.0
     _undo: Optional[object] = None
     notes: Dict[str, List[str]] = field(default_factory=dict)   # :func:`commit` 写后核对的结果（例：``express_unbalanced``）
-    swapped: Dict[Tuple[str, int], Dict[str, Value]] = field(default_factory=dict)   # 本批比对后改的 (表, 行号) → {栏: 写入的值}
+    swapped: Dict[Tuple[str, int], Dict[str, Value]] = field(default_factory=dict)   # 本批写过的 (表, 行号) → {栏: 写入的值}（比对后改 + 追加）
 
     def rollback(self) -> bool:
         """按撤销日志撤回这次写的全部内容；撤干净回 True。"""
@@ -258,6 +258,10 @@ def apply(account_dir, ops: Sequence[Op]) -> Applied:
     result.seconds = round(time.monotonic() - started, 2)
     result.swapped = {(op.table.upper(), op.recno): {name.upper(): new for name, (_old, new) in op.changes.items()}
                       for op in ops if isinstance(op, Swap)}
+    # 本批追加的行也算「我们写的」（W4 12-04：新建库位当天 Express 同时存同一件品，改的是我们刚追加的 STLOC 行）
+    for op, (table, number) in zip((op for op in ops if isinstance(op, Append)), result.appended):
+        result.swapped.setdefault((str(table).upper(), int(number)), {}).update(
+            {name.upper(): value for name, value in op.values.items()})
     return result
 
 
@@ -739,7 +743,8 @@ _verifying: contextvars.ContextVar[Optional[Applied]] = contextvars.ContextVar("
 
 
 def moved_after_us(table: str, recno: Optional[int], name: str) -> bool:
-    """读回期间：``表`` 第 ``recno`` 行的 ``name`` 栏是不是本批「比对后改」写的（runner 在锁内核对旧值并写入，写完才放锁）。
+    """读回期间：``表`` 第 ``recno`` 行的 ``name`` 栏是不是本批写的（比对后改：runner 在锁内核对旧值并写入，写完才放锁；
+    追加的新行：本批追加时写进去的栏）。
 
     是 → 读回时这一栏与要写的值不一样，只可能是对方在我们放锁之后又改了它（照写：Express 同时存同一件品，12-04 两台实测），
     不是我们没写对——读回按绝对值比这一栏会误判、把写对的单撤掉；调用方记一笔说明，不判失败。不在读回期间 / 不是本批改的回 False。"""
