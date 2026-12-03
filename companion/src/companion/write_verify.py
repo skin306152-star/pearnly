@@ -81,10 +81,16 @@ def _day(value):
     return value.date() if hasattr(value, "date") and callable(value.date) else value
 
 
-def _rows(account_dir: Path, table: str, since: int, match) -> List:
+def _rows(account_dir: Path, table: str, since: int, match, key: Tuple[str, str]) -> List:
+    """这张表里本单的未删行：先按 Express 的索引找 ``key``（栏, 值）那几行、只读它们（``cdx_lookup``，12-04 第二轮读表提速：以前整表扫，
+    GLJNLIT / 单头表在大账套上几百 MB）；用不了索引照旧整表读。之后照旧按 ``since`` 与 ``match`` 过滤，两种读法结果相同。"""
+    from . import cdx_lookup
+
     t = _open(account_dir, table)
     try:
-        return [r for r in S.live_rows(t) if dbf.recno(r) >= since and match(r)]
+        hits = cdx_lookup.find(account_dir, table, key[0], key[1])
+        rows = S.live_rows(t) if hits is None else cdx_lookup.records(t, hits)
+        return [r for r in rows if dbf.recno(r) >= since and match(r)]
     finally:
         t.close()
 
@@ -109,7 +115,8 @@ def _compare(account_dir: Path, want: Expected) -> Tuple[List[str], Dict[str, st
     side = _SIDES[want.side]
     since = want.since or {}
     differ: List[str] = []
-    heads = _rows(account_dir, side["head"], since.get(side["head"], 0), lambda r: _text(r.DOCNUM) == want.docnum)
+    heads = _rows(account_dir, side["head"], since.get(side["head"], 0), lambda r: _text(r.DOCNUM) == want.docnum,
+                  ("DOCNUM", want.docnum))
     head = heads[0] if heads else None
     party_code = _text(getattr(head, side["party"], "")) if head is not None else ""
     if head is None:
@@ -124,7 +131,8 @@ def _compare(account_dir: Path, want: Expected) -> Tuple[List[str], Dict[str, st
         if _text(getattr(head, side["ref"], "")) != _text(want.refnum):
             differ.append("refnum")
 
-    lines = _rows(account_dir, "GLJNLIT", since.get("GLJNLIT", 0), lambda r: _text(r.VOUCHER) == want.docnum)
+    lines = _rows(account_dir, "GLJNLIT", since.get("GLJNLIT", 0), lambda r: _text(r.VOUCHER) == want.docnum,
+                  ("VOUCHER", want.docnum))
     written = Counter((_text(r.SEQIT), _text(r.ACCNUM), _text(r.TRNTYP)) for r in lines)
     planned = Counter((_text(a), _text(b), _text(c)) for a, b, c in want.lines)
     if written != planned:
@@ -134,7 +142,7 @@ def _compare(account_dir: Path, want: Expected) -> Tuple[List[str], Dict[str, st
 
     if want.has_vat:
         vats = _rows(account_dir, "ISVAT", since.get("ISVAT", 0),
-                     lambda r: _text(r.DOCNUM) == want.docnum and _text(r.VATREC) == side["vatrec"])
+                     lambda r: _text(r.DOCNUM) == want.docnum and _text(r.VATREC) == side["vatrec"], ("DOCNUM", want.docnum))
         vat = vats[0] if vats else None
         if vat is not None:
             if _day(vat.DOCDAT) != _day(want.docdat) and "date" not in differ:
@@ -151,7 +159,8 @@ def _compare(account_dir: Path, want: Expected) -> Tuple[List[str], Dict[str, st
 
     party: Dict[str, str] = {}
     if party_code:
-        masters = _rows(account_dir, side["master"], 0, lambda r: _text(getattr(r, side["party"], "")) == party_code)
+        masters = _rows(account_dir, side["master"], 0, lambda r: _text(getattr(r, side["party"], "")) == party_code,
+                        (side["party"], party_code))
         if masters:
             master = masters[0]
             tax, orgnum = _get(master, "TAXID"), _get(master, "ORGNUM")
