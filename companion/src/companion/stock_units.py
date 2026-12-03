@@ -54,9 +54,11 @@ def _text(rec, name: str) -> str:
         return ""
 
 
-def _master(account_dir, stkcod: str, rec=None) -> Optional[dict]:
-    """这件存货主档上的库存单位与包装单位 / 系数。``rec``（记录式写入）：盘上没有时看本单待追加的新品（同旧写法新行已落盘）。"""
-    recorder = rec
+def _master(account_dir, stkcod: str) -> Optional[dict]:
+    """这件存货主档上的库存单位与包装单位 / 系数。记录式写入期间（``shared_write.recording``）盘上没有时看本单待追加的新品
+    （旧写法新行已落盘，读得到）。"""
+    from . import shared_write as W
+
     path = Path(account_dir) / "STMAS.DBF"
     if not stkcod or not path.is_file():
         return None
@@ -68,24 +70,23 @@ def _master(account_dir, stkcod: str, rec=None) -> Optional[dict]:
             if _text(rec, "STKCOD") == stkcod:
                 return {name: (rec[name] if name in names else None)
                         for name in ("QUCOD", *(field for pair in _PACKS for field in pair))}
+        for row in W.pending("STMAS", table):
+            if str(row["STKCOD"] or "").strip() == stkcod:
+                return {name: (row[name] if name in names else None)
+                        for name in ("QUCOD", *(field for pair in _PACKS for field in pair))}
     finally:
         table.close()
-    for values in (recorder.pending("STMAS") if recorder is not None else ()):
-        row = {str(k).upper(): v for k, v in values.items()}
-        if str(row.get("STKCOD") or "").strip() == stkcod:
-            return {name: (row.get(name) if name in names else None)
-                    for name in ("QUCOD", *(field for pair in _PACKS for field in pair))}
     return None
 
 
-def resolve(account_dir, stkcod: str, unit: str, qty, given_factor=None, rec=None) -> Units:
+def resolve(account_dir, stkcod: str, unit: str, qty, given_factor=None) -> Units:
     """这一行（存货 ``stkcod``、单位 ``unit``、数量 ``qty``）照 Express 怎么写。``given_factor``：来源自己的换算率（ERP 商品单位表）。
 
     单位码一律用这件商品自己在 STMAS 上的单位（库存单位 QUCOD 或三个包装单位）；行上的单位不是它的单位时写库存单位码、记日志
     （主会话 10-25：固定映射表只在没有主档时兜底）。"""
     qty = _dec(qty)
     unit = str(unit or "").strip()
-    master = _master(account_dir, stkcod, rec)
+    master = _master(account_dir, stkcod)
     code = unit_code.resolve(account_dir, unit) if unit else ""
     given = _dec(given_factor)
     if master is None:
