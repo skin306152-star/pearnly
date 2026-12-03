@@ -49,7 +49,7 @@ def plan(acct: Path):
     banks = _receiving_accounts(acct, {cash, accounts["ar_acc"], accounts["revenue_acc"], accounts["vat_output_acc"]})
     if len(banks) < 2:
         return None, "fewer than two postable receiving accounts"
-    body = _S.payload("HS", day, accounts, cash, _S.existing(_S._text(next(
+    body = _S.payload(acct, "HS", day, accounts, cash, _S.existing(_S._text(next(
         (r["CUSCOD"] for r in _S.rows(acct, "ARMAS") if _S._text(r.get("CUSCOD"))), ""))),
         [_S.line("ขายหน้าร้าน", "", 1, "100.00", "direct_account")], ref="B2610130001-9")
     body.update(payload_version=3, items=[], items_status="empty")  # 日汇总不带明细（金额照上面这一行算好的单头）
