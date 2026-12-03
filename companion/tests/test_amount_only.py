@@ -174,7 +174,7 @@ class AmountOnlyTicketTest(unittest.TestCase):
         self.settings = SimpleNamespace(account_dir=str(self.acct), account_set="DATAT", account_company="")
 
     def _prepare(self, payload):
-        return masters.prepare(payload, self.settings, before_create=lambda: None)
+        return masters.prepare(payload, self.settings)
 
     def test_a_ticket_without_lines_is_entered_as_one_service_line_coded_with_its_account(self):
         for status in ("empty", "incomplete", "mismatch"):
