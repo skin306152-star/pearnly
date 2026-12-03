@@ -465,6 +465,24 @@ class ProviderTests(unittest.TestCase):
         self.assertNotIn("Call the accounting program by its name, Express.", source)
         self.assertIn("Books line of the <company> note", source)
 
+    def test_the_company_details_of_an_mrerp_company_list_its_mrerp_books(self):
+        # 12-03 拼车 E10：公司说明列了 MR.ERP 账套，公司资料（erp_company_profile → `cc_service.detail`）却读到空名单、本月账套未设，
+        # CC 说「两边不一致，请核对」。两处同一份 `cc_service.account_sets`：MR.ERP 的公司给 MR.ERP 账套，覆盖本月的标出、本月就是它
+        mrerp = importlib.import_module("pearnly_erp_portal.mrerp")
+        catalog = importlib.import_module("pearnly_erp_portal.mrerp.catalog")
+        service = importlib.import_module("pearnly_erp_portal.masters.cc_service")
+        STATE.db.table("ERP Company")["CO-00002"].update(mrerp_enabled=1, mrerp_connection="MC1", mrerp_account_set="6:1")
+        books_ = [{"key": "6:0", "label": "Test Co 2025", "connection": "MC1", "period_start": "2025-01-01",
+                   "period_end": "2025-12-31", "next_end": None, "comidyear": "0"},
+                  {"key": "6:1", "label": "Test Co 2026", "connection": "MC1", "period_start": "2026-01-01",
+                   "period_end": "2026-12-31", "next_end": None, "comidyear": "1"}]
+        with mock.patch.object(mrerp, "MRERP_LEDGER_ENABLED", True), \
+                mock.patch.object(catalog, "books_of", lambda company: list(books_)):
+            found = service.detail("CO-00002", "2026-10")
+        self.assertEqual([(item["label"], item["adapter"], item["covers"]) for item in found["account_sets"]],
+                         [("Test Co 2026", "mrerp", True), ("Test Co 2025", "mrerp", False)])
+        self.assertEqual(found["period_set"]["key"], "6:1")
+
     def test_context_stays_the_same_while_the_sync_state_moves_through_its_steps(self):
         BOOKS[(TAX_A, "00000")] = [book("K69", "Siam 69", "2026-01-01", "2026-12-31")]
         before = cc_projects.context("CO-00001", "2026-10", "", "boss@x")

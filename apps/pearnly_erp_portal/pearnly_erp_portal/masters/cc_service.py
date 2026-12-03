@@ -104,10 +104,19 @@ def _year(book) -> str:
 
 
 def account_sets(row) -> list:
-    """这家公司的 Express 账套（CC 桌面版报来的，按税号 + 分店），新年度在前；形状同 Cowork 公司页的账套行。"""
+    """这家公司的账套，新年度在前；形状同 Cowork 公司页的账套行。账本是 MR.ERP 的（`mrerp.push.handles`）列 MR.ERP 账套
+    （`mrerp.catalog.books_of`，``adapter`` 为 mrerp），其余是 Express 账套（CC 桌面版报来的，按税号 + 分店）。公司说明、公司资料
+    工具、公司页同用这一份（12-03 拼车 E10：说明列了 MR.ERP 账套，公司资料工具却读到空的）。"""
     from pearnly_core.cc_desktop import books
     from pearnly_erp_portal.express import contracts
+    from pearnly_erp_portal.mrerp import catalog as mrerp_catalog, push as mrerp_push
 
+    if row.get("name") and mrerp_push.handles(row.name):
+        out = [{"connection": item.get("connection") or "", "adapter": "mrerp", "key": item["key"], "label": item.get("label") or "",
+                "year_label": _year(item), "branch": "", "period_start": str(item.get("period_start") or "")[:10],
+                "period_end": str(item.get("period_end") or "")[:10], "next_end": str(item.get("next_end") or "")[:10],
+                "writable": True} for item in mrerp_catalog.books_of(row.name)]
+        return sorted(out, key=lambda item: item["period_start"], reverse=True)
     tax = contracts.tax13(row.get("tax_id"))
     found = books.for_company(tax, row.get("branch")) if tax else []
     out = [{"connection": "", "adapter": "express", "key": item["key"], "label": item.get("label") or item.get("path") or "",
@@ -178,6 +187,11 @@ def period_book(row, sets, period, found=None) -> dict | None:
     多本按记过的、都不覆盖退最新可写的；A 线 11-12 A8，不再取覆盖本月的第一份）。没月份、定不了一本回 None。
     ``found``：调用方已取的 `cc_projects.ledgers` 结果（:func:`detail` 同时要覆盖标记，不取两遍）。"""
     found = found if found is not None else _month_books(row, period)
+    if not found and period and sets and sets[0].get("adapter") == "mrerp":
+        # MR.ERP 的公司：写进哪本按单据日期选（`mrerp.catalog.pick`），这个月覆盖恰好一本就是它
+        cover = covering(sets, period)
+        item = cover[0] if len(cover) == 1 else None
+        return {"key": item["key"], "label": item["label"], "connection": item.get("connection") or ""} if item else None
     key = (found or {}).get("default") or ""
     item = next((item for item in sets if item["key"] == key), None) if key else None
     return {"key": item["key"], "label": item["label"], "connection": ""} if item else None
@@ -190,9 +204,12 @@ def detail(company, period=None) -> dict:
     period = _period(period)
     row = get(company)
     month = _month_books(row, period)
-    # 「全部账套」里覆盖这个月的高亮（A 线 11-12）：同本对话账套的可选项（`cc_projects.ledgers` 的 covers），页面不按日期现算
-    covered = {item["id"] for item in (month or {}).get("options") or () if item.get("covers")}
-    sets = [{**item, "covers": item["key"] in covered} for item in account_sets(row)]
+    every = account_sets(row)
+    # 「全部账套」里覆盖这个月的高亮（A 线 11-12）：同本对话账套的可选项（`cc_projects.ledgers` 的 covers），页面不按日期现算；
+    # MR.ERP 的公司没有本对话账套（写进哪本按单据日期选），按期间现算
+    covered = {item["id"] for item in (month or {}).get("options") or () if item.get("covers")} if month is not None \
+        else {item["key"] for item in covering(every, period)}
+    sets = [{**item, "covers": item["key"] in covered} for item in every]
     found = {
         "company": {**_row(row), "combined_vat": False, "created_by": row.owner or "", "created_at": when(row.creation),
                     "desk_url": f"{DESK}/{row.name}"},
@@ -759,14 +776,11 @@ def context_text(company, period="", user=None) -> str:
     """给 CC 的公司说明（`cc_context.company_note`）。接 Express 的公司有本对话账套（共用层在说明后接它那一段，A 线 11-12）：
     账套只列出、不标「覆盖这个月」，写进哪本由那一段定。账本是 MR.ERP 的（`mrerp.push.handles`，同引导菜单 `conversation.guide_ledger`）
     列 MR.ERP 账套（`mrerp.catalog.books_of`）、说 MR.ERP（11-23 testerp）。"""
-    from pearnly_erp_portal.mrerp import catalog as mrerp_catalog, push as mrerp_push
+    from pearnly_erp_portal.mrerp import push as mrerp_push
 
     row = get(company, user)
     mrerp = mrerp_push.handles(row.name)
-    if mrerp:
-        sets = sorted(mrerp_catalog.books_of(row.name), key=lambda item: str(item.get("period_start") or ""), reverse=True)
-    else:
-        sets = account_sets(row)
+    sets = account_sets(row)  # MR.ERP 的公司是 MR.ERP 账套（同公司资料工具、公司页）
     synced = str(row.express_synced_at or "")[:10]
     return cc_context.company_note({
         "id": row.name, "title": row.company_name or row.name, "short_name": row.short_name or "",
