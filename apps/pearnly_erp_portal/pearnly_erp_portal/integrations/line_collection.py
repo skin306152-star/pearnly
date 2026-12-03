@@ -1196,13 +1196,45 @@ def _withdraw_tap(line_user_id, params, reply_token):
             return None if _used(nonce) else _text(reply_token, _(EXPIRED))
         _store().set(_store().make_key(_USED_KEY + nonce), "1", ex=USED_SECONDS)
         _pending_off(name)
-        return _text(reply_token, _status_text(_service().withdraw(name)))
+        return _withdraw_reply(name, line_user_id, reply_token, _service().withdraw(name))
     claimed = _consume(line_user_id, nonce, name)
     if claimed is None:
         return _stale_card(line_user_id, nonce, name, reply_token)
     view = _service().withdraw(name)
     _clear(line_user_id)
-    _text(reply_token, _status_text(view))
+    _withdraw_reply(name, line_user_id, reply_token, view)
+
+
+def _withdraw_reply(name, line_user_id, reply_token, view):
+    """撤回的回话：当场撤成的回「已撤回」；电脑正在写、记了「撤回中」的（12-03 NLT #8）先三个点，这一轮回执落库（`notify`）就用同一张
+    令牌回结论——「已撤回」或写成了的「成功 · RE 号」；等不到回「撤回中」，之后写成 / 失败推送一次、撤成的不推（:func:`owed_withdraw`，
+    12-04 真机：只回过「撤回中」，之后一直没有下文）。"""
+    if not view.get("withdrawing") or not line_user_id:
+        return _text(reply_token, _status_text(view))
+    if not line_receipt.start(_receipt_key(name), line_user_id, reply_token, [{"type": "text", "text": _status_text(view)}],
+                              resume="pearnly_erp_portal.integrations.line_collection.resume_withdraw",
+                              owed="pearnly_erp_portal.integrations.line_collection.owed_withdraw",
+                              args={"name": name, "line_user_id": line_user_id}):
+        _text(reply_token, _status_text(view))
+
+
+def resume_withdraw(name, line_user_id):
+    """（`line_receipt` 的短任务）撤回中的这一轮有了结论：回「已撤回」或「成功 · RE 号」（记作告诉过）；还没有回 None 接着等。"""
+    view = _read(name)
+    if view["status"] not in FINAL:
+        return None
+    claim(name, view)
+    return _result_messages(view)
+
+
+def owed_withdraw(name, line_user_id):
+    """（`line_receipt.resume_owed` 的短任务）回过「撤回中」之后有了结论：撤成的回 ``[]``（就是本人要的，不推）；没撤成（写成了、
+    失败）推送一次结果；还没结论回 None。"""
+    view = _read(name)
+    if view["status"] not in FINAL:
+        return None
+    claim(name, view)
+    return [] if view["status"] == contracts.WITHDRAWN else _result_messages(view)
 
 
 def _pending_on(name):

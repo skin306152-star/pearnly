@@ -388,7 +388,9 @@ BUILDERS = {ERP + "line_cards.py": {"entering"}, ERP + "line_collection.py": {"_
 # 兜底函数（与「正在读取」那句的取法）只许这些函数用：把它交给 line_receipt.start 的，或【查看结果】答此刻状态的
 CALLERS = {"entering": {"result", "_await"},  # result：只在 final（再点保存 / 查看结果）时回录入中
            # owed_release：回过兜底之后、只在已失败 / 退回时推结果（12-03 NLT #6），不会是「录入中」
-           "_result_messages": {"_release", "resume_release", "_show_result", "owed_release"},
+           # resume_withdraw / owed_withdraw：撤回中之后有了结论才回（已撤回 / 成功 / 失败，12-04）
+           "_result_messages": {"_release", "resume_release", "_show_result", "owed_release", "resume_withdraw",
+                                "owed_withdraw"},
            "_entering": {"reply", "show"}, "_wait_accounts": {"_ask_account"},
            "_wait_read": {"_pick_customer", "_answer_invoices_done"},
            "reading_text": {"_pick_customer"}}

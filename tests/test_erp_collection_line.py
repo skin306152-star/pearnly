@@ -124,11 +124,12 @@ class FakeRedis:
     def getdel(self, key):
         return self.values.pop(key, None)
 
+    # 同 Frappe ``RedisWrapper``：集合类方法自己 make_key（传未加前缀的名）
     def sadd(self, key, member):
-        self.values.setdefault(key, set()).add(member)
+        self.values.setdefault(self.make_key(key), set()).add(member)
 
     def smembers(self, key):
-        return set(self.values.get(key) or ())
+        return set(self.values.get(self.make_key(key)) or ())
 
     def expire(self, key, seconds):
         return True
@@ -770,9 +771,43 @@ class Release(Base):
         self.jobs.report("J-" + name, "leased")  # 电脑领走、正在写
         self.tap(withdraw, event="evt-w")
         self.assertEqual(T.S.table("ERP Collection")[name]["status"], C.WRITING)
-        self.assertIn("Withdrawing", self.last_text())
+        # 12-04 真机：先三个点等这一轮的结论，等不到才回「撤回中」
+        self.assertTrue(line_receipt.pending("erp:col:" + name))
         self.jobs.report("J-" + name, "cancelled", reason="collection.withdrawn")  # 这一轮没写进去：通道撤掉
         self.assertEqual(T.S.table("ERP Collection")[name]["status"], C.WITHDRAWN)
+        flow.notify(name)
+        self.assertEqual(LINE.replies[-1][0], "r-evt-w")  # 用点撤回那次的令牌回结论
+        self.assertIn(" · Cancelled", self.last_text())  # 已撤回的状态词（同网页「收款」页）
+        self.assertEqual(LINE.pushes, [])
+
+    def _withdrawing_past_the_wait(self):
+        name = self.card()
+        self.tap(self.card_button("Save")["data"])
+        self.timeout()
+        withdraw = self.buttons()[1]["data"]
+        self.jobs.report("J-" + name, "leased")
+        self.timers.made.clear()
+        self.tap(withdraw, event="evt-w")
+        self.timeout()  # 这一轮还没完：回「撤回中」
+        self.assertEqual(LINE.replies[-1][0], "r-evt-w")
+        self.assertIn("Withdrawing", self.last_text())
+        return name
+
+    def test_withdrawn_after_the_withdrawing_reply_is_not_pushed(self):
+        name = self._withdrawing_past_the_wait()
+        self.jobs.report("J-" + name, "cancelled", reason="collection.withdrawn")
+        flow.notify(name)
+        self.assertEqual(T.S.table("ERP Collection")[name]["status"], C.WITHDRAWN)
+        self.assertEqual(LINE.pushes, [])  # 撤成的就是本人要的：不推
+
+    def test_written_after_the_withdrawing_reply_is_pushed_once(self):
+        # 撤不及、这一轮写成了：本人以为撤了，推送一次「成功 · RE 号」
+        name = self._withdrawing_past_the_wait()
+        self.jobs.report("J-" + name, "success", docnum="RE2403099")
+        flow.notify(name)
+        flow.notify(name)
+        self.assertEqual(len(LINE.pushes), 1)
+        self.assertIn("Succeeded · RE2403099", LINE.pushes[0][1][0]["text"])
 
 
 class Rights(Base):
