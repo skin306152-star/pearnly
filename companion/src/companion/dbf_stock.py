@@ -38,6 +38,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import dbf
 
 from . import account_rules
+from . import cdx_lookup
 from . import cdx_reindex
 from . import dbf_detail
 from . import dbf_remarks
@@ -183,20 +184,43 @@ def native_docnum(account_dir, doctyp: str, prefix: str) -> Tuple[str, str]:
     current = current.pop() if len(current) == 1 else ""
     if not current.isdigit():
         raise _WriteError(f"ISRUN {doctyp}/{prefix} has no usable running number {current!r}", ERR_BOOK)
+    width, number = len(current), int(current)
+    used: Optional[set] = None   # 整表读的已用单号（用不了索引时才读，只读一次）
+    for _ in range(500):   # 一批 20 个候选号按索引查（含软删行），最多 10000 个（同收款）
+        batch = []
+        for step in range(20):
+            docnum = f"{prefix}{str(number + step).zfill(width)}"
+            if len(docnum) > 12:
+                break
+            batch.append(docnum)
+        if not batch:
+            break
+        taken = used if used is not None else _taken(account_dir, batch)
+        if taken is None:
+            head = _open(account_dir, "STTRN", dbf.READ_ONLY)
+            try:
+                used = {(r.DOCNUM or "").strip() for r in head}
+            finally:
+                head.close()
+            taken = used
+        for offset, docnum in enumerate(batch):
+            if docnum not in taken:
+                return docnum, str(number + offset + 1).zfill(width)
+        number += len(batch)
+    raise _WriteError(f"no free {prefix} number after {prefix}{current}", ERR_BOOK)
+
+
+def _taken(account_dir, docnums) -> Optional[set]:
+    """这批候选号里 STTRN 已有的（含软删行，号用过就是用过了）；用不了索引（Express 的标签不含软删行时也是）回 ``None``。"""
+    found = cdx_lookup.find_many(account_dir, "STTRN", "DOCNUM", docnums, deleted=True)
+    if found is None:
+        return None
     head = _open(account_dir, "STTRN", dbf.READ_ONLY)
     try:
-        used = {(r.DOCNUM or "").strip() for r in head}
+        return {(r.DOCNUM or "").strip()
+                for r in cdx_lookup.records(head, [n for numbers in found.values() for n in numbers], live=False)}
     finally:
         head.close()
-    width, number = len(current), int(current)
-    for _ in range(10000):
-        docnum = f"{prefix}{str(number).zfill(width)}"
-        if len(docnum) > 12:
-            break
-        if docnum not in used:
-            return docnum, str(number + 1).zfill(width)
-        number += 1
-    raise _WriteError(f"no free {prefix} number after {prefix}{current}", ERR_BOOK)
 
 
 def set_running(account_dir, doctyp: str, prefix: str, following: str, rec: W.Recorder) -> None:
@@ -240,7 +264,7 @@ def _stored_heads(account_dir, codes, rec: Optional[W.Recorder] = None) -> Dict[
     try:
         if "MLOTNUM" not in {name.upper() for name in table.field_names}:
             return out
-        for row in S.live_rows(table):
+        for row in stock_location.rows_where(account_dir, table, "STMAS", "STKCOD", codes):
             code = (row.STKCOD or "").strip()
             if code in codes:
                 out[code] = str(row.MLOTNUM or "").rstrip()
@@ -263,7 +287,7 @@ def _lots(account_dir, keys, docdat=None) -> Dict[Tuple[str, str], Tuple[Decimal
     main = account_rules.main_location(account_dir)
     table = _open(account_dir, "STCRD", dbf.READ_ONLY)
     try:
-        for rec in S.live_rows(table):
+        for rec in stock_location.rows_where(account_dir, table, "STCRD", "STKCOD", {key[0] for key in keys}):
             if (rec.POSOPR or "").strip() != S.STCRD_POSOPR_PURCHASE:
                 continue
             key = ((rec.STKCOD or "").strip(), (rec.LOCCOD or "").strip() or main)
@@ -287,7 +311,7 @@ def _location_states(account_dir, keys) -> Dict[Tuple[str, str], Tuple[Decimal, 
     try:
         values = [name for name in (field.upper() for field in table.field_names)
                   if name == "BEGVAL" or re.fullmatch(r"VAL\d+(NY)?", name)]
-        for rec in S.live_rows(table):
+        for rec in stock_location.rows_where(account_dir, table, stock_location.TABLE, "STKCOD", {key[0] for key in keys}):
             key = ((rec.STKCOD or "").strip(), (rec.LOCCOD or "").strip())
             if key in keys:
                 out[key] = (_dec(rec.LOCBAL), sum((_dec(rec[name]) for name in values), Decimal(0)))
@@ -304,7 +328,7 @@ def _stamp_take_dates(account_dir, places, docdat, rec: W.Recorder) -> None:
         if "TAKDAT" not in {name.upper() for name in table.field_names}:
             return
         seen = set()
-        for row in S.live_rows(table):
+        for row in stock_location.rows_where(account_dir, table, stock_location.TABLE, "STKCOD", {key[0] for key in places}):
             key = ((row.STKCOD or "").strip(), (row.LOCCOD or "").strip())
             if key in places:
                 seen.add(key)
@@ -751,14 +775,16 @@ def _verify(account_dir, docnum: str, line_count: int, total: Decimal, posted: L
 
     head = _open(account_dir, "STTRN", dbf.READ_ONLY)
     try:
-        heads = [r for r in S.live_rows(head) if (r.DOCNUM or "").strip() == docnum]
+        heads = [r for r in stock_location.rows_where(account_dir, head, "STTRN", "DOCNUM", {docnum})
+                 if (r.DOCNUM or "").strip() == docnum]
     finally:
         head.close()
     if len(heads) != 1:
         fail(f"{len(heads)} header rows", "STTRN")
     table = _open(account_dir, "STCRD", dbf.READ_ONLY)
     try:
-        rows = [r for r in S.live_rows(table) if (r.DOCNUM or "").strip() == docnum]
+        rows = [r for r in stock_location.rows_where(account_dir, table, "STCRD", "DOCNUM", {docnum})
+                if (r.DOCNUM or "").strip() == docnum]
         signed = sum((_dec(r.XTRNVAL) * (-1 if (r.POSOPR or "").strip() == S.STCRD_POSOPR_ISSUE else 1) for r in rows),
                      Decimal(0))
     finally:
@@ -768,7 +794,8 @@ def _verify(account_dir, docnum: str, line_count: int, total: Decimal, posted: L
     entries = _open(account_dir, "GLJNLIT", dbf.READ_ONLY)
     try:
         got = sorted(((r.TRNTYP or "").strip(), (r.ACCNUM or "").strip(), _q2(r.AMOUNT))
-                     for r in S.live_rows(entries) if (r.VOUCHER or "").strip() == docnum)
+                     for r in stock_location.rows_where(account_dir, entries, "GLJNLIT", "VOUCHER", {docnum})
+                     if (r.VOUCHER or "").strip() == docnum)
     finally:
         entries.close()
     if got != sorted(posted):
