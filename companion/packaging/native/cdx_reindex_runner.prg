@@ -44,7 +44,8 @@ REQUEST DBFCDX
 
 STATIC s_nLog := -1
 STATIC s_nLockSecs := 10
-STATIC s_hLocked := { => }                      // PreLock 锁住、整批写完才放的行（表:行号）
+STATIC s_hLocked := { => }                      // PreLockAll 锁住、整批写完才放的行（表:行号）
+STATIC s_nHeld := 0                              // 整批锁全的时刻（毫秒），写完输出持锁时长 held_ms=
 STATIC s_cDir := ""                              // 共享增量写的账套目录(BlankFields 按字节写空白要用)
 
 PROCEDURE Main(cAction, cDir, cTable, cTag, cKey, cLog)
@@ -222,6 +223,7 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
    SET DELETED OFF
    Set(_SET_DBFLOCKSCHEME, 3)                    // VFP:与 Express 同位(11-12 实验 P0 / P1 / a0)
    s_hLocked := { => }
+   s_nHeld := 0
    IF cAction == "UNDO"
       aDone := ReadLines(cUndo)
       Out("undone=" + iif(Undo(cDir, aOps, aDone, hHeads), ".T.", ".F."))
@@ -240,20 +242,14 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
       RETURN
    ENDIF
    BEGIN SEQUENCE WITH {| e | Break( e ) }
-      // 先锁住本批所有「比对后改」的行并逐栏比对（12-04 两台实测：Express 同时存同一件品，逐条做时先改了 STMAS、
-      // 到 STLOC 才撞上，撤回 STMAS 时它已被 Express 叠加过、撤不回）。全对上才动手，锁一直持到这批写完（CLOSE DATABASES）。
-      FOR i := 1 TO Len(aOps)
-         aParts := hb_ATokens(aOps[i], "|")
-         IF aParts[1] == "S"
-            OpenTable(cDir, aParts[2], hHeads, nUndo, aDone)
-            aRes := PreLock(aParts[2], Val(aParts[3]), Pairs(aParts[4]))
-            IF ! aRes[1]
-               cFail := aRes[2]
-               lConflict := Left(cFail, 9) == "conflict="
-               EXIT
-            ENDIF
-         ENDIF
-      NEXT
+      // 先锁住本批所有要改的已有行（比对后改 / 增量 / 删除标记）再逐栏比对（12-04 两台实测：Express 同时存同一件品，逐条做时
+      // 先改了 STMAS、到 STLOC 才撞上，撤回 STMAS 时它已被 Express 叠加过、撤不回）。全对上才动手，锁持到这批写完。
+      // 锁法：按「表名 + 行号」固定顺序逐行试锁、不等待；任一行锁不到就全部放开、退避后整批重试（不持一个等一个，不与 Express 互等）。
+      aRes := PreLockAll(cDir, aOps, hHeads, nUndo, aDone)
+      IF ! aRes[1]
+         cFail := aRes[2]
+         lConflict := Left(cFail, 9) == "conflict="
+      ENDIF
       FOR i := 1 TO iif(Empty(cFail), Len(aOps), 0)
          aParts := hb_ATokens(aOps[i], "|")
          cKind := aParts[1]
@@ -283,6 +279,9 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
    FClose(nUndo)
    IF Empty(cFail)
       CLOSE DATABASES
+      IF s_nHeld > 0
+         Out("held_ms=" + LTrim(Str(hb_MilliSeconds() - s_nHeld)))
+      ENDIF
       PatchHeads(cDir, hHeads)
       FOR i := 1 TO Len(aDone)
          aParts := hb_ATokens(aDone[i], "|")
@@ -322,8 +321,9 @@ STATIC FUNCTION Pairs(cText)
       IF nEq > 1
          cVal := SubStr(cPair, nEq + 1)
          nGt := At(">", cVal)
-         IF nGt > 0
-            AAdd(aOut, { Upper(Left(cPair, nEq - 1)), hb_HexToStr(Left(cVal, nGt - 1)), hb_HexToStr(SubStr(cVal, nGt + 1)) })
+         IF nGt > 0                               // 栏名带 ~ = 派生栏（例 STMAS.UNITPR，由别的栏算出）：撤回时被人改过就留对方值
+            AAdd(aOut, { Upper(StrTran(Left(cPair, nEq - 1), "~", "")), hb_HexToStr(Left(cVal, nGt - 1)), ;
+                         hb_HexToStr(SubStr(cVal, nGt + 1)), Right(Left(cPair, nEq - 1), 1) == "~" })
          ELSE
             AAdd(aOut, { Upper(Left(cPair, nEq - 1)), hb_HexToStr(cVal) })
          ENDIF
@@ -395,14 +395,15 @@ STATIC FUNCTION NumText(nF)
    RETURN ""
 
 STATIC FUNCTION DoAppend(cTable, aVals, nOp, nUndo, aDone)
-   LOCAL nEnd := hb_MilliSeconds() + s_nLockSecs * 1000, i, nF, nRec
+   // 持着整批行锁时最多等表头 2 秒（Express 追加一行只持表头约 27 毫秒）；等不到就整批撤回、回「撞上了」由 CC 稍后重写，不与对方互等
+   LOCAL nEnd := hb_MilliSeconds() + iif(Empty(s_hLocked), s_nLockSecs, Min(s_nLockSecs, 2)) * 1000, i, nF, nRec
    DO WHILE .T.
       dbAppend()                                // 共享方式:锁表头追加,新行保持锁定
       IF ! NetErr()
          EXIT
       ENDIF
       IF hb_MilliSeconds() > nEnd
-         RETURN { .F., "error=append lock timeout " + cTable }
+         RETURN { .F., iif(Empty(s_hLocked), "error=append lock timeout ", "conflict=append lock ") + cTable }
       ENDIF
       hb_idleSleep(0.1)
    ENDDO
@@ -434,24 +435,68 @@ STATIC FUNCTION DoErase(cTable, nRec, nOp, nUndo, aDone)
    Release(cTable, nRec)
    RETURN { .T., "" }
 
-STATIC FUNCTION PreLock(cTable, nRec, aVals)
-   // 写任何字节之前：锁住这一行（不放，持到这批写完）并逐栏比对旧值
-   LOCAL i, nF
-   IF ! WaitLock(nRec)
-      RETURN { .F., "error=row lock timeout " + cTable + ":" + LTrim(Str(nRec)) }
-   ENDIF
-   dbGoto(nRec)                                  // 锁内重读
-   FOR i := 1 TO Len(aVals)
-      nF := FieldPos(aVals[ i ][ 1 ])
-      IF nF == 0 .OR. ! Same(nF, aVals[ i ][ 2 ])
-         RETURN { .F., "conflict=" + cTable + ":" + LTrim(Str(nRec)) + ":" + aVals[ i ][ 1 ] }
+STATIC FUNCTION PreLockAll(cDir, aOps, hHeads, nUndo, aDone)
+   LOCAL aRows := {}, aParts, i, j, nEnd := hb_MilliSeconds() + s_nLockSecs * 1000, nTry := 0, lAll, aVals, nF, nBack
+   FOR i := 1 TO Len(aOps)
+      aParts := hb_ATokens(aOps[i], "|")
+      IF aParts[1] $ "SDX"
+         AAdd(aRows, { aParts[2], Val(aParts[3]), iif(aParts[1] == "S", Pairs(aParts[4]), {}) })
       ENDIF
    NEXT
-   s_hLocked[ cTable + ":" + LTrim(Str(nRec)) ] := .T.
+   IF Empty(aRows)
+      RETURN { .T., "" }
+   ENDIF
+   ASort(aRows,,, {| a, b | a[1] + Str(a[2], 12) < b[1] + Str(b[2], 12) })
+   FOR i := 1 TO Len(aRows)
+      OpenTable(cDir, aRows[ i ][ 1 ], hHeads, nUndo, aDone)
+   NEXT
+   DO WHILE .T.
+      nTry++
+      lAll := .T.
+      FOR i := 1 TO Len(aRows)
+         dbSelectArea(aRows[ i ][ 1 ])
+         IF ! dbRLock(aRows[ i ][ 2 ])            // 试一次，不等
+            lAll := .F.
+            FOR j := 1 TO i - 1                   // 已锁的全部放开
+               dbSelectArea(aRows[ j ][ 1 ])
+               dbRUnlock(aRows[ j ][ 2 ])
+            NEXT
+            EXIT
+         ENDIF
+      NEXT
+      IF lAll
+         EXIT
+      ENDIF
+      IF hb_MilliSeconds() > nEnd
+         Out("lock_tries=" + LTrim(Str(nTry)))
+         RETURN { .F., "error=row lock timeout " + aRows[ i ][ 1 ] + ":" + LTrim(Str(aRows[ i ][ 2 ])) }
+      ENDIF
+      nBack := Min(0.05 * (2 ^ Min(nTry - 1, 4)), 0.8) + hb_Random() * 0.05
+      hb_idleSleep(nBack)
+   ENDDO
+   s_nHeld := hb_MilliSeconds()
+   Out("lock_tries=" + LTrim(Str(nTry)))
+   FOR i := 1 TO Len(aRows)
+      s_hLocked[ aRows[ i ][ 1 ] + ":" + LTrim(Str(aRows[ i ][ 2 ])) ] := .T.
+   NEXT
+   FOR i := 1 TO Len(aRows)                      // 锁内逐栏比对
+      aVals := aRows[ i ][ 3 ]
+      IF Empty(aVals)
+         LOOP
+      ENDIF
+      dbSelectArea(aRows[ i ][ 1 ])
+      dbGoto(aRows[ i ][ 2 ])
+      FOR j := 1 TO Len(aVals)
+         nF := FieldPos(aVals[ j ][ 1 ])
+         IF nF == 0 .OR. ! Same(nF, aVals[ j ][ 2 ])
+            RETURN { .F., "conflict=" + aRows[ i ][ 1 ] + ":" + LTrim(Str(aRows[ i ][ 2 ])) + ":" + aVals[ j ][ 1 ] }
+         ENDIF
+      NEXT
+   NEXT
    RETURN { .T., "" }
 
 STATIC FUNCTION DoSwap(cTable, nRec, aVals, nOp, nUndo, aDone)
-   // 行已由 PreLock 锁住并比对过；这里锁内再核一次再写，写完不放锁（整批写完 CLOSE DATABASES 时一起放）
+   // 行已由 PreLockAll 锁住并比对过；这里锁内再核一次再写，写完不放锁（整批写完 CLOSE DATABASES 时一起放）
    LOCAL i, nF
    IF ! WaitLock(nRec)
       RETURN { .F., "error=row lock timeout " + cTable + ":" + LTrim(Str(nRec)) }
@@ -529,7 +574,7 @@ STATIC FUNCTION DoAdd(cTable, nRec, aVals, nUndo, aDone)
    RETURN { .T., "" }
 
 STATIC PROCEDURE Release(cTable, nRec)
-   // 放这一行的锁，PreLock 锁住的行除外（整批写完才放）
+   // 放这一行的锁，PreLockAll 锁住的行除外（整批写完才放）
    IF ! hb_HHasKey(s_hLocked, cTable + ":" + LTrim(Str(nRec)))
       dbRUnlock(nRec)
    ENDIF
@@ -584,8 +629,8 @@ STATIC FUNCTION Undo(cDir, aOps, aDone, hHeads)
                   AAdd(aBack, aVals[ j ])
                ELSEIF ! Same(nF, aVals[ j ][ 2 ])
                   // 我们写完后又被别人改过（读回失败才撤、锁早已放开时 Express 同时存同一件品）：数字栏只减回我们那一份
-                  // （同 D 的撤回），其它栏留对方的新值
-                  IF dbStruct()[ nF ][ 2 ] $ "NFBYI"
+                  // （同 D 的撤回）；派生栏（~，例平均单价）与文字 / 日期栏留对方的新值（undo_kept=，CC 记进 notes）
+                  IF dbStruct()[ nF ][ 2 ] $ "NFBYI" .AND. ! aVals[ j ][ 4 ]
                      FieldPut(nF, FieldGet(nF) - (Val(aVals[ j ][ 3 ]) - Val(aVals[ j ][ 2 ])))
                      Out("undo_merged=" + aDone[ i ] + " " + aVals[ j ][ 1 ])
                   ELSE
