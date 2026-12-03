@@ -39,4 +39,6 @@
   - 同改动面：`cowork.cc.approval-cards`、`cowork.cc.ask`、`cc.chat`（新 / 旧数据）。
   - 实验栈没有识别，改投那一步由单测和真机守。
 - 共用件 assistant（13 个入口）：`cc.assistant` 由真机 B2 复测守；`cc.operator.thread`、`erp.cc.chat-push`、`cowork.cc-chat.push` 由上面的流程和单测覆盖；其余入口不经交票这条路，记「没测到（不经改动路径）」。
-- 闸门 / 候选 / 真机：（交付时补）
+- 闸门（61b6329dd）：306 / 308，两处已修（11cd4c887）后重跑通过：一处是给只置「带过」的批量写加 `overwrite-ok` 标注，另一处是把新表控制器登记进共用件 assistant。
+- 候选离线（`cand-local.sh offline`，镜像 eeaa9170，61b6329dd）：LANE EXIT 0。
+- 真机：B2 同场景复测交窗口 5 接手 3（测试站让出后）。
