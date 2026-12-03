@@ -66,6 +66,31 @@ type State = {
 
 const EMPTY_CURSOR: GroupCursor = { recent: null, groups: {} };
 
+// 新对话选的公司（draft）存在本标签页：从单据页返回时有的浏览器（LINE 内置浏览器）整页重载，原来公司丢了、对话建成「最近」，
+// 交的票没有公司（12-03 #2）。只存本标签页（sessionStorage），读写出错按没有处理
+const DRAFT_KEY = "cc.draft-filing";
+
+function savedDraft(): Filing {
+  try {
+    const found = JSON.parse(window.sessionStorage.getItem(DRAFT_KEY) ?? "null") as Partial<Filing> | null;
+    if (found && typeof found.project === "string" && found.project) {
+      return { project: found.project, period: String(found.period ?? ""), scope: String(found.scope ?? "") };
+    }
+  } catch {
+    // 读不到按没有
+  }
+  return NO_FILING;
+}
+
+function keepDraft(draft: Filing) {
+  try {
+    if (draft.project) window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    else window.sessionStorage.removeItem(DRAFT_KEY);
+  } catch {
+    // 存不了不挡新对话
+  }
+}
+
 export const useProjects = create<State>(() => ({
   loaded: false,
   kind: null,
@@ -76,7 +101,7 @@ export const useProjects = create<State>(() => ({
   connect: {},
   projects: [],
   filings: {},
-  draft: NO_FILING,
+  draft: savedDraft(),
   shown: {},
   requestedGroup: null,
   more: EMPTY_CURSOR,
@@ -84,6 +109,7 @@ export const useProjects = create<State>(() => ({
 }));
 
 const store = useProjects;
+store.subscribe((next, before) => { if (next.draft !== before.draft) keepDraft(next.draft); });
 
 // ---------------------------------------------------------------- 读
 let loading: Promise<ProjectKind> | null = null;
