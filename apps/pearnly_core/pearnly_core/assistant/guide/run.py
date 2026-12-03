@@ -48,6 +48,7 @@ CHANGED, REFUSED, STOPPED = "changed", "refused", "stopped"
 # 确定时撞上等锁超时（12-02 取号等锁，用户认可三层处理）：系统已自己重来过（入口 `conflicts.attempt(busy=True)`），仍不行就不记失败——
 # 回到确定前的状态、留着这次的同意键，卡上照旧是「确定」，再点用同一个键交（只出一张）；页面在卡上显示现成「请稍后重试」
 BUSY = "busy"
+HELD_KEY = "held"   # 按单据的复核卡上「待选择」那组（`reopen` 的步骤名）
 CONTEXT_FIELDS = {"company": "company", "ledger": "ledger", "period": "period"}   # 声明的 expires 名 → 记录的列
 DOCUMENT_HOOKS = d.DOCUMENT_HOOKS     # documents 源要声明点名的产品函数
 
@@ -942,10 +943,20 @@ def reopen(name: str, key: str, version: int) -> Dict[str, Any]:
     按单据的业务（复核就地改一格，:func:`edit`）不走这里。"""
     doc, guide, _now = _checked(name)
     _forget_busy(doc)  # 改了答案：等锁超时时留着的同意键作废（对应的是改之前那一版）
-    if _documents(guide) or doc.status not in OPEN:
+    if doc.status not in OPEN or (_documents(guide) and str(key or "") != HELD_KEY):
         return {**_shown(doc), "outcome": REFUSED}
     if int(version) != int(doc.version or 0):
         return {**_shown(doc), "outcome": CHANGED}
+    if _documents(guide):
+        # 复核卡「待选择」那组（这次没答的题留下的票）点一下：这几张重新出题（12-03 窗口 5：多页题卡没加载完就提交，票被留下、卡上没有再答的入口）
+        if not _docs().reask_held(guide, doc, _ctx(doc, _answers(doc))):
+            return {**_shown(doc), "outcome": REFUSED, "refused": _refusal({HELD_KEY: "not offered"})}
+        doc.status = ASKING
+        _acted(doc)
+        doc.version = int(doc.version or 0) + 1
+        _save(doc)
+        _announce(doc)
+        return _shown(doc)
     key = str(key or "")
     answers = _answers(doc)
     decided = _decided(guide, doc, answers)

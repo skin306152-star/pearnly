@@ -441,6 +441,27 @@ class Walk(Base):
         self.assertEqual(self.asked_results, ["I:1"])  # 结果只向产品要交出去的那几张
         self.assertEqual(rows["I:2"]["reason"], "held")
 
+    def test_tickets_held_for_an_unanswered_question_can_be_asked_again_from_the_review(self):
+        # 12-03 窗口 5：多页题卡没加载完就提交，票被留下、复核卡只剩「待选择」没有再答的入口；点那组重新出题，只动这几张
+        name, found = self.to_card()
+        self.items["I:2"] = [dict(ACCOUNT, subject="purchase|ink")]
+        found = run.view(self.docs[name])
+        keys = {q["kind"]: q["key"] for q in found["card"]["questions"]}
+        found = self.answer_card(name, [{"key": keys["payment"], "value": "cash"}])
+        self.assertEqual([g["reason"] for g in found["review"]["held_reasons"]], ["held"])
+        found = run.reopen(name, run.HELD_KEY, found["version"])
+        self.assertEqual(found["stage"], documents.ASKING)
+        [question] = found["card"]["questions"]
+        self.assertEqual((question["kind"], question["docs"]), ("account", ["I:2"]))
+        found = self.answer_card(name, [{"key": question["key"], "value": "51-01"}])
+        self.assertEqual(found["stage"], documents.REVIEW)
+        self.assertNotIn("I:2", found["review"]["held"])   # 重问答了的那张不再留下（替身的记答案对已记住的项也算没答，只看这张）
+
+    def test_asking_again_is_refused_when_nothing_waits_for_a_choice(self):
+        name, found = self.to_review()
+        self.assertEqual(found["review"]["held"], [])
+        self.assertEqual(run.reopen(name, run.HELD_KEY, found["version"])["outcome"], run.REFUSED)
+
     def test_review_edits_go_to_the_product_and_computed_cells_do_not_change(self):
         name, found = self.to_review()
         found = run.edit(name, "I:1", "doc_no", "IV-9", found["version"])

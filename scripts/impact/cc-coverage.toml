@@ -46,7 +46,7 @@ erp_operator = ["done", "half:p2", "wait:cloud"]
 cell = "cowork_direct.express_local"
 basis = "Cowork 声明 purchase（documents 源，chat + operator，三种账本，f96b4029d / d7468bc14）；直写对话里按单据引导真页面从题卡（付款方式）点到复核、「立即录入」、结果卡已交出，运行 done、同意来自页面、推向本对话账套（11-23 实验栈电脑 / 手机两格；实验栈没有识别，单据由 run.start(doc_ids) 交进来，交文件 → 识别那段不在流程里）；11-28 加交文件那段：先选业务再用输入框 + 上传只发文件，进该业务引导并交识别（cowork.cc.guide.purchase-composer，修前没卡、没运行）"
 page_flows = ["cowork.cc.guide.purchase", "cowork.cc.guide.purchase-composer"]
-flows = ["cowork.cc.guide"]
+flows = ["cowork.cc.guide", "cowork.cc.guide.held-reask"]  # held-reask 12-03：「待选择」的票点一下重新出题
 
 [[row.link]]
 cell = "cowork_direct.mrerp"

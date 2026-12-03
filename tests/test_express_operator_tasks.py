@@ -655,7 +655,7 @@ class TaskTests(unittest.TestCase):
         seen = json.loads(tools.status({"task": made["name"]}))
         self.assertEqual(asked, [("CO-1", "2026-10", 0, tools.WAITING_SHOWN)])
         self.assertEqual(seen["waiting"], [{"doc_id": "I:LI-1", "kind": "purchase", "date": "2026-10-03", "party": "Siam",
-                                            "ref": "INV-1", "total": "107.00"}])  # 移到「不入账」的不列
+                                            "ref": "INV-1", "total": "107.00", "sent_here": True}])  # 移到「不入账」的不列；对话里交的标出来
         self.assertEqual(seen["waiting_total"], 2)
         self.assertEqual(seen["uploads"], [{"filename": "h3.jpg", "state": "done", "documents": [
             {"doc_id": "I:LI-1", "ref": "INV-1", "party": "Siam", "date": "2026-10-03"}]}])

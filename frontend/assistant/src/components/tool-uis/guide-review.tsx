@@ -327,7 +327,16 @@ const DocReview: FC<Props & { review: GuideDocReview; head?: ReactNode }> = (pro
         ))}
         {/* 留下的按原因一行一个（Express 也写不了 / 上次结果不明 / 这次没答的题）；旧服务端没有分组时照旧一行「已跳过 N」 */}
         {review.held_reasons
-          ? review.held_reasons.map((group) => (
+          ? review.held_reasons.map((group) => group.reason === "held" ? (
+              // 这次没答的题留下的（「待选择」）：点一下这几张重新出题（12-03 窗口 5：原来没有再答的入口，只能拒绝重来）
+              <Button key={`held:${group.reason}:${group.text}`} type="button" variant="ghost" size="sm" className="w-full justify-start"
+                data-slot="cc-guide-held" data-reason={group.reason} disabled={busy}
+                onClick={() => act(() => reopenGuide(view.run, "held", view.version))}>
+                <span className="min-w-0 flex-1 text-start">{group.text || op.doc.skipped}</span>
+                <span className="tabular-nums">{group.docs.length}</span>
+                <ChevronRightIcon />
+              </Button>
+            ) : (
               <div key={`held:${group.reason}:${group.text}`} className="cc-op-line" data-slot="cc-guide-held" data-reason={group.reason}>
                 <span className="min-w-0 flex-1">{group.text || op.doc.skipped}</span>
                 <span className="tabular-nums">{group.docs.length}</span>

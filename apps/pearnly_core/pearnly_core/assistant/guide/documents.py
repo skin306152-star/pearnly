@@ -430,6 +430,26 @@ def routed(doc, found: Mapping[str, Any]) -> None:
     _save_state(doc, st)
 
 
+@in_conversation
+def reask_held(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> bool:
+    """复核卡「待选择」那组（这次问过、没答的题留下的票）重新出题：只清这几张的「留下」和覆盖它们的题的「问过」，别的票不动。
+    Express 写不了、上次结果不明留下的不在其中（重问也写不了）。回有没有可重问的；改的是 ``doc.documents``，状态与版本由调用方定。"""
+    now = stage(guide_decl, doc, ctx)
+    if now["stage"] != REVIEW:
+        return False
+    groups = _held_reasons(now.get("found") or {}, now["held"])
+    again = {doc_id for group in groups if group["reason"] == "held" for doc_id in group["docs"]}
+    if not again:
+        return False
+    st = state(doc)
+    keys = {str(q.get("key") or "") for q in (now.get("card") or {}).get("questions") or ()
+            if again & {str(d) for d in q.get("docs") or ()}}
+    st["held"] = [doc_id for doc_id in st["held"] if doc_id not in again]
+    st["asked"] = [key for key in st["asked"] if key not in keys]
+    _save_state(doc, st)
+    return True
+
+
 def _fact_docs(found: Mapping[str, Any], key: str) -> List[str]:
     return [str(fact.get("doc_id")) for fact in (found or {}).get(key) or () if isinstance(fact, Mapping) and fact.get("doc_id")]
 
@@ -694,6 +714,6 @@ def search(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], key: str, tx
     return found if isinstance(found, dict) else {"options": list(found or ())}
 
 
-__all__ = ["ASKING", "AnswerError", "COMPANY_NEEDED", "route", "route_of", "routed", "FILES", "FILE_KEY", "FOLLOW", "LEDGER_PREFIX", "MISMATCH_PREFIX", "READING", "REVIEW",
+__all__ = ["ASKING", "AnswerError", "COMPANY_NEEDED", "reask_held", "route", "route_of", "routed", "FILES", "FILE_KEY", "FOLLOW", "LEDGER_PREFIX", "MISMATCH_PREFIX", "READING", "REVIEW",
            "SKIP", "answer", "card_for", "check_answers", "confirm", "edit", "held_on_card", "initial", "ledger_question",
            "mismatch_question", "needs_card", "record", "result", "search", "stage", "state", "view"]

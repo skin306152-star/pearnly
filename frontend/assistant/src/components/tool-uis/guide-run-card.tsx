@@ -165,7 +165,9 @@ const Asking: FC<{ view: GuideView; sessionId: string | null; busy: boolean; fai
   const ok = (question: GuideQuestion) => answeredOk(question, values[question.key], question.input === "split" ? splitTotal(question, questions, all) : "");
   const skippable = (question: GuideQuestion) => !question.required && isEmpty(values[question.key]);
   const last = place >= questions.length - 1;
-  const ready = questions.every((question) => ok(question) || skippable(question));
+  // 还在读的题（服务端 wait、选项还没来）：不往下、不提交、不跳过——12-03 窗口 5：第 2 页还在读就按了 Ctrl↵，整张卡按没答提交、票被留下
+  const loading = (question: GuideQuestion) => !!question.wait && !(question.options ?? []).length;
+  const ready = !questions.some(loading) && questions.every((question) => ok(question) || skippable(question));
   const [decidedValues, setDecided] = useState<Values>({});
   const submit = () => {
     const given: Values = {};
@@ -177,8 +179,14 @@ const Asking: FC<{ view: GuideView; sessionId: string | null; busy: boolean; fai
     }
     act(() => answerGuide(view.run, given, view.version));
   };
-  const primary = () => (last ? ready && submit() : setPos(place + 1));
+  const primary = () => {
+    if (q && loading(q)) return;
+    if (last) {
+      if (ready) submit();
+    } else setPos(place + 1);
+  };
   const skip = () => {
+    if (loading(q)) return;
     setValues((s) => ({ ...s, [q.key]: undefined }));
     if (last) submit(); else setPos(place + 1);
   };
@@ -238,12 +246,12 @@ const Asking: FC<{ view: GuideView; sessionId: string | null; busy: boolean; fai
         )}
         <QuestionnaireActions>
           {skippable(q) && (
-            <Button type="button" variant="secondary" size="xs" className="col-start-2" data-slot="cc-askq-skip" disabled={busy} onClick={skip}>
+            <Button type="button" variant="secondary" size="xs" className="col-start-2" data-slot="cc-askq-skip" disabled={busy || loading(q)} onClick={skip}>
               {ask.skip}
             </Button>
           )}
           {/* 不用 type=submit：问卷部件在提交时会先把焦点跳到空着的输入格（分摊里没用的方式本来就空着），不交 */}
-          <Button type="button" size="xs" className="col-start-3" data-slot="cc-askq-next" onClick={primary} disabled={busy || (last ? !ready : !(ok(q) || skippable(q)))}>
+          <Button type="button" size="xs" className="col-start-3" data-slot="cc-askq-next" onClick={primary} disabled={busy || loading(q) || (last ? !ready : !(ok(q) || skippable(q)))}>
             {last ? ask.submit : ask.next}
             <Shortcut keys="Ctrl↵" />
           </Button>

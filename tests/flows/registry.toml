@@ -4019,3 +4019,19 @@ covers = [
   "frontend/assistant/src/lib/nav.ts",
   "frontend/assistant/src/lib/managed-agents/runtime-provider.tsx",
 ]
+
+[[flow]]
+id = "cowork.cc.guide.held-reask"
+title = "Cowork 版 CC 采购引导：题卡全跳过、票留在「待选择」→ 点那一行重新出题 → 作答后票回到复核卡（12-03 窗口 5 拼车：多页题卡没读完就提交，票被留下、没有再答的入口）"
+module = "scripts/flows/cowork_cc_guide_held_reask.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/run.py",
+  "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
+  "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+]
