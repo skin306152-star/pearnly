@@ -275,7 +275,7 @@ export const GuideClosed: FC<{ view: GuideView; busy?: boolean; act?: Act }> = (
   const answer = held.length && act ? (
     <span className="flex min-w-0 items-center gap-(--cc-space-8)">
       <span className="min-w-0 flex-1">{guide.rejected(held.length)}</span>
-      <Button type="button" variant="ghost" size="xs" data-slot="cc-guide-restore" disabled={busy}
+      <Button type="button" variant="secondary" size="xs" data-slot="cc-guide-restore" disabled={busy}
         onClick={() => act(() => restoreGuide(view.run, view.version))}>
         {guide.withdraw}
       </Button>
