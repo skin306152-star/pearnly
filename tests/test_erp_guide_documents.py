@@ -165,6 +165,9 @@ class Intake(Base):
         self.assertEqual([(r["direction"], r["request_key"], r["session_id"], r["company"]) for r in RECEIVED],
                          [("purchase", "F1", "S1", "CO-1"), ("purchase", "BAD", "S1", "CO-1")])
         self.assertRaises(ValueError, G.intake, {**CTX, "business": "collection"}, ["F1"])
+        RECEIVED.clear()
+        G.intake({**CTX, "guessed": True}, ["F2"])   # 输入框交票没点业务：不定方向，ERP 先按采购读、卖方是本公司改读销售
+        self.assertEqual(RECEIVED[0]["direction"], "")
 
     def test_uploads_bring_the_tickets_of_each_file_and_wait_while_reading(self):
         found = G.uploads(CTX, ["LI-1", "LI-3", "LI-X"])

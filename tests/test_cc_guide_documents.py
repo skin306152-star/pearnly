@@ -269,6 +269,50 @@ class Walk(Base):
                          [("5370-01", "ค่าน้ำมัน", True)])
         self.assertEqual(question["preselected"], "5370-01")   # 推荐项排第一、标推荐，引导卡不默认勾选（12-03 测试机实测付款题同样），要用户点
 
+    def _guessed_card(self):
+        ATTRS["app.GUIDES"] = [PURCHASE, {**PURCHASE, "id": "sales", "label_key": "guide.business.sales", "order": 30,
+                                          "opening_key": "guide.open.sales"}]
+        seen = []
+        ATTRS["app.intake"] = lambda ctx, files: seen.append(ctx.get("guessed")) or {"batches": [f"B-{f}" for f in files]}
+        name = run.start("S1", "purchase", guessed=True)["run"]
+        run.answer(name, {"documents": ["F1"]})
+        self.assertEqual(seen, [True])   # 交识别不定方向（产品按票面读）
+        self.reading = False
+        return name
+
+    def test_tickets_sent_without_a_business_that_are_all_sales_turn_the_card_into_sales(self):
+        # 12-03 用户：直接传票也开引导卡、按票面判采购 / 销售
+        self.directions = {"I:1": "sales", "I:2": "sales"}
+        name = self._guessed_card()
+        found = run.view(self.docs[name])
+        self.assertTrue(found["reroute"])                        # 页面见到随即调一次改投（GET 不写库）
+        self.assertFalse(any(q["key"].startswith(documents.MISMATCH_PREFIX) for q in found["card"]["questions"]))
+        found = run.reroute(name)
+        self.assertEqual((found["business"], found.get("reroute")), ("sales", None))
+        self.assertEqual(run.reroute(name)["version"], found["version"])   # 改投过不再动
+
+    def test_a_mixed_batch_keeps_purchases_on_this_card_and_opens_the_sales_card_after_it(self):
+        self.directions = {"I:1": "purchase", "I:2": "sales"}
+        name = self._guessed_card()
+        found = run.reroute(name)
+        self.assertEqual((found["business"], self.doc_ids), ("purchase", ["I:1", "I:2"]))
+        self.assertEqual(json.loads(self.docs[name].documents)["only"], ["I:1"])
+        self.assertEqual(found["card"]["questions"][0]["docs"], ["I:1"])   # 这张卡只问采购那张
+        run.cancel(name)                                                   # 办完 / 取消后接着开销售那张
+        [after] = [d for d in self.docs.values() if d.name != name]
+        self.assertEqual((after.business, json.loads(after.documents)["doc_ids"]), ("sales", ["I:2"]))
+
+    def test_tickets_of_the_opened_direction_stay_and_a_card_with_a_chosen_business_is_never_rerouted(self):
+        self.directions = {"I:1": "purchase", "I:2": "purchase"}
+        name = self._guessed_card()
+        self.assertEqual(run.reroute(name)["business"], "purchase")
+        self.assertTrue(json.loads(self.docs[name].documents)["routed"])
+        self.directions = {"I:1": "sales", "I:2": "sales"}
+        plain = run.start("S1", "purchase")["run"]                        # 点了业务的卡：照旧问「业务对不上」，不改投
+        run.answer(plain, {"documents": ["F2"]})
+        self.assertNotIn("reroute", run.view(self.docs[plain]))
+        self.assertEqual(run.reroute(plain)["business"], "purchase")
+
     def test_a_payment_of_one_party_on_two_tickets_is_one_question_and_answers_go_through_the_guided_record(self):
         name, found = self.to_card()
         self.assertEqual(found["stage"], documents.ASKING)

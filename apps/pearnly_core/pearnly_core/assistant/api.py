@@ -156,6 +156,14 @@ def guide_cancel(run_name):
     return run.cancel(str(run_name or ""))
 
 
+@frappe.whitelist(methods=["POST"])
+def guide_reroute(run_name):
+    """没点业务交的票识别完：按票面方向改投（`guide.run.reroute`，页面见到 ``reroute`` 随即调）。"""
+    from pearnly_core.assistant.guide import run
+
+    return run.reroute(str(run_name or ""))
+
+
 @frappe.whitelist(methods=["GET"])
 def guide_search(run_name, key, txt="", start=0, page_length=20):
     from pearnly_core.assistant.guide import run

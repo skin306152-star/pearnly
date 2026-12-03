@@ -153,7 +153,9 @@ def intake(ctx, file_ids) -> dict:
     from pearnly_core.assistant import files
     from pearnly_erp_portal.integrations import intake as chat_intake
 
-    direction = _direction(ctx)
+    # 输入框交票没点业务（``guessed``，引擎先按采购开卡）：不定方向，同代录放文件——先按采购读、票上卖方是本公司改读销售
+    # （`intake.receive_chat`），卡片再按读出的方向改投
+    direction = "" if ctx.get("guessed") else _direction(ctx)
     batches, refused = [], {}
     with _conversation(ctx):
         for file_id in list(dict.fromkeys(str(item) for item in file_ids or () if item))[:FILES_MAX]:

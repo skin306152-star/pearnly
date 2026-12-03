@@ -8,8 +8,8 @@
   没有开着的同业务引导就开一次（开新的会照旧取消别的业务那条）；同业务引导已过了交文件（在识别 / 题卡 / 复核）不动它，由模型照常处理。
   开引导在发出前（同一请求，便宜），交文件（存原件、交识别要走网络）在发出后由后台做（:func:`hand_in`，同代录 ``files.start_sent``）；
   交不成卡停在交文件那一题，用户在卡上再交。识别按对话文件编号去重（产品 ``intake`` 的请求键），模型再调识别工具也不会再扣一次。
-- 没选业务、这个产品这个模式有按单据的业务：不猜方向，告诉模型问一次是哪项业务，再用 ``pearnly_guide`` 带 ``business`` 与 ``files`` 开
-  （:func:`open_with_files`，打字路径同一个入口）。
+- 没选业务、这个产品这个模式有按单据的业务（12-03 用户：直接传票也开引导卡）：先按采购开卡交识别、不定方向，识别完卡片按票面方向
+  改投（`run.reroute`：全是销售改成销售卡；混批销售的排在采购卡办完后接着开）。
 - 代录会话同一套（12-03 用户：引导式为主，代录交票也出引导卡）：按代录模式能开的业务判；引导交文件那一题照旧经
   ``files.commit(via="guide")`` 记进这次代录任务，识别请求键同一个文件编号，与发出时的 ``files.start_sent`` 不会重复识别、重复扣费。
 
@@ -70,7 +70,7 @@ def _run_holding(session_id: str, business: str, file_ids: List[str]) -> str:
 
 def plan(row: Mapping[str, Any], text: str) -> Dict[str, Any]:
     """发出前（`sessions.send`）：这句带着的本人上传文件怎么接。回 ``{"business", "run", "files"}``（交进这次引导，引导已开好）/
-    ``{"ask": [业务…], "files"}``（没选业务，叫模型问一次）/ ``{"busy": 业务, "files"}``（同业务的卡还开着、已过交文件）/
+    没选业务时同样交进开出的引导（多带 ``"guessed": True``）/ ``{"busy": 业务, "files"}``（同业务的卡还开着、已过交文件）/
     ``{}``（不接）。出错不挡发消息，只记日志。"""
     from pearnly_core.assistant import files
 
@@ -91,7 +91,19 @@ def plan(row: Mapping[str, Any], text: str) -> Dict[str, Any]:
                 name = str(run.start(row.session_id, business).get("run") or "")
             return {"business": business, "run": name, "files": ids} if name else {}
         if not business and offered:
-            return {"ask": offered, "files": ids}
+            # 没点业务（12-03 用户：直接传票也开引导卡）：先按采购开、交识别不定方向，识别完卡片按票面方向改投（`run.reroute`）；
+            # 同一段对话已有开着、还在交文件的单据卡就交进它
+            first = "purchase" if "purchase" in offered else offered[0]
+            open_runs = {item: _run_taking_files(row.session_id, item) for item in offered}
+            busy = next((item for item, found in open_runs.items() if found is None), "")
+            if busy:
+                return {"busy": busy, "files": ids}   # 有张单据卡还在办（已过交文件）：不另开（会把它作废）
+            name = next((found for found in open_runs.values() if found), "")
+            if not name:
+                from pearnly_core.assistant.guide import run
+
+                name = str(run.start(row.session_id, first, guessed=True).get("run") or "")
+            return {"business": first, "run": name, "files": ids, "guessed": True} if name else {}
     except Exception:  # noqa: BLE001 — 接不住就照旧发消息（模型按说明处理），不让这句发不出
         frappe.db.rollback()
         frappe.log_error(title="Assistant composer files to guide failed")

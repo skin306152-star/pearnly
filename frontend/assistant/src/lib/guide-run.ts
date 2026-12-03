@@ -105,6 +105,8 @@ export type GuideView = {
   stale?: boolean; reason?: string; outcome?: "changed" | "refused" | "stopped" | "busy" | "";
   /** outcome 为 busy 时服务端给的现成一句（「请稍后重试」，已按本页语言翻好） */
   reason_text?: string;
+  /** 没点业务交的票识别完了：页面随即调一次 reroute，服务端按票面方向改投（全是销售改成销售卡；混批销售那几张排在这张后面） */
+  reroute?: boolean;
   /** 不收的原因：引擎回 {键: {code, text}}（text 已翻译，11-16 定）；documents 的 guide_edit 回 {格: 码} + refused_text {格: 已翻译} */
   refused?: Record<string, string | { code: string; text?: string }>; refused_text?: Record<string, string>;
   card?: GuideCard & { source?: "documents"; wait?: boolean;
@@ -134,6 +136,8 @@ export type GuideTransport = {
   /** N1b：确定之后结果里的追问（P3 加 guide_follow） */
   follow: (run: string, answers: Record<string, unknown>, version: number) => Promise<GuideView>;
   cancel: (run: string) => Promise<GuideView>;
+  /** 没点业务交的票按票面方向改投（view.reroute 时调） */
+  reroute?: (run: string) => Promise<GuideView>;
   search: (run: string, key: string, txt: string, start: number) => Promise<GuidePage>;
   /** 交文件那一题：本对话已交的文件、当场添加（传进本对话） */
   files: (sessionId: string) => GuideFiles;
@@ -155,6 +159,7 @@ const real: GuideTransport = {
   reopen: (run, step, version) => post<GuideView>("guide_reopen", { run_name: run, step, version }),
   follow: (run, answers, version) => post<GuideView>("guide_follow", { run_name: run, answers: JSON.stringify(answers), version }),
   cancel: (run) => post<GuideView>("guide_cancel", { run_name: run }),
+  reroute: (run) => post<GuideView>("guide_reroute", { run_name: run }),
   search: (run, key, txt, start) =>
     get<GuidePage>("guide_search", { run_name: run, key, txt, start, page_length: SEARCH_PAGE }),
   files: (sessionId) => ({
@@ -175,6 +180,7 @@ export const editGuide = (run: string, docId: string, field: string, value: stri
 export const reopenGuide = (run: string, step: string, version: number) => transport.reopen(run, step, version);
 export const followGuide = (run: string, answers: Record<string, unknown>, version: number) => transport.follow(run, answers, version);
 export const cancelGuide = (run: string) => transport.cancel(run);
+export const rerouteGuide = (run: string) => (transport.reroute ? transport.reroute(run) : transport.view(run));
 export const guideFiles = (sessionId: string | null): GuideFiles | null => (sessionId ? transport.files(sessionId) : null);
 export const searchGuide = (run: string, key: string, txt: string, start = 0) => transport.search(run, key, txt, start);
 

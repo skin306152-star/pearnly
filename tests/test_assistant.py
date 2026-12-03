@@ -2802,12 +2802,12 @@ class NoticeTests(unittest.TestCase):
             sessions.send("sesn_mine1", "这几张合计多少")
             composer.plan.assert_not_called()
             self.assertNotIn("<guide_files>", posted[-1][-1]["content"][0]["text"])
-            # 没选业务：叫模型问一次是哪项业务，再用 pearnly_guide 带 business 与 files
-            composer.plan.return_value = {"ask": ["purchase", "sales"], "files": ["file_1"]}
+            # 没选业务（12-03）：票已交进引导卡、卡片按票面分采购 / 销售，模型不问业务、不自己识别
+            composer.plan.return_value = {"business": "purchase", "run": "GR-1", "files": ["file_1"], "guessed": True}
             sessions.send("sesn_mine1", note)
             text = posted[-1][-1]["content"][0]["text"]
-            self.assertIn("ask once with ask_user which of these they are: purchase, sales", text)
-            self.assertIn("pearnly_guide", text)
+            self.assertIn("sorts them into purchase or sales from the tickets", text)
+            self.assertIn("do not ask which business they are", text)
             # 同业务的卡还开着、已过交文件：告诉模型请用户先办完再交
             composer.plan.return_value = {"busy": "purchase", "files": ["file_1"]}
             sessions.send("sesn_mine1", note)

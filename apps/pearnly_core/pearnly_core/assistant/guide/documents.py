@@ -270,7 +270,7 @@ DOCS_MAX = 200                   # 一次引导最多几张（同写入计划 DI
 OPERATOR_DOCS_MAX = 1000         # 代录开始前：这个月的完整待录清单（同 `express_operator.api.SOURCES_MAX`）
 
 
-def initial(doc_ids=None, at: str = ASKING, operator: Mapping[str, Any] | None = None) -> str:
+def initial(doc_ids=None, at: str = ASKING, operator: Mapping[str, Any] | None = None, guessed: bool = False) -> str:
     """新开一次的 ``documents`` 列：文件、识别批次、问过的题、留下的单、业务题答了什么。
 
     ``doc_ids``（公开入口，别的引导 / 代录开始前交来已有的单：待处理改票面、收银日汇总建好的票、这个月的待录清单）：不交文件、
@@ -286,6 +286,9 @@ def initial(doc_ids=None, at: str = ASKING, operator: Mapping[str, Any] | None =
         found.update(doc_ids=ids, preset=True, at=at, mismatch=SKIP)
     if operator:
         found.update(operator={"task": str(operator.get("task") or ""), "period": str(operator.get("period") or "")}, again=[])
+    if guessed and doc_ids is None:
+        # 输入框交票、没点业务（`guide.composer`）：先按这项业务开、交识别不定方向，识别完按票面方向改投（:func:`route`）
+        found["guessed"] = True
     return json.dumps(found)
 
 
@@ -341,10 +344,13 @@ def stage(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, 
         doc_ids = [str(item) for item in uploads.get("doc_ids") or () if item]
         if uploads.get("wait") or not doc_ids:
             return {"stage": READING, "uploads": uploads, "doc_ids": doc_ids, "held": []}
+    if st.get("only") is not None:
+        doc_ids = [doc_id for doc_id in doc_ids if doc_id in set(st["only"])]   # 混批改投后这张卡留下的那几张
     held = [doc_id for doc_id in st["held"] if doc_id in doc_ids]
     if doc_ids:
+        # 没点业务交的票（guessed）方向按票面定、改投（:func:`route`），不出「业务对不上」那题
         found, built = card_for(ctx["company"], doc_ids, ctx["session"], ctx["business"],
-                                mismatch_answered=bool(st.get("mismatch")))
+                                mismatch_answered=bool(st.get("mismatch") or st.get("guessed")))
     else:
         found, built = {}, {"questions": [], "decided": [], "counts": {"questions": 0}, "facts": {"waiting": [], "not_writable": []}}
     if st.get("operator"):
@@ -379,6 +385,43 @@ def stage(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, 
     return {"stage": REVIEW, "uploads": uploads, "doc_ids": doc_ids, "card": built, "found": found,
             "review_docs": writable, "waiting": waiting,
             "held": [doc_id for doc_id in doc_ids if doc_id not in writable and doc_id not in waiting]}
+
+
+def route_of(business: str, found: Mapping[str, Any], doc_ids: List[str]) -> Dict[str, Any] | None:
+    """没点业务交的这批票（guessed）该怎么分（12-03 用户：直接传票也开引导卡，按票面判采购 / 销售）：
+    ``{"switch": 业务}`` 全是另一个方向，这张卡改成那项业务；``{"keep": [这张卡留下的], "next": {"business", "doc_ids"}}``
+    混批，另一个方向的排在这张办完后接着开（同一段对话同一时刻只开一张卡）；没有要改的回 None。判不出方向的留在这张卡。"""
+    directions = found.get("directions") or {}
+    other = [doc_id for doc_id in doc_ids if _side(str(directions.get(doc_id) or "")) not in ("", business)]
+    if not other or business not in ("purchase", "sales"):
+        return None
+    keep = [doc_id for doc_id in doc_ids if doc_id not in set(other)]
+    target = "sales" if business == "purchase" else "purchase"
+    if not keep:
+        return {"switch": target}
+    return {"keep": keep, "next": {"business": target, "doc_ids": other}}
+
+
+@in_conversation
+def route(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, Any] | None:
+    """这次（没点业务交的票）此刻要不要改投：识别完、还没改投过才算；``None`` = 不用。只读（落在 `run.reroute`）。"""
+    st = state(doc)
+    if not st.get("guessed") or st.get("routed") or not st["batches"]:
+        return None
+    now = stage(guide_decl, doc, ctx)
+    if now["stage"] == READING or not now["doc_ids"]:
+        return None
+    return route_of(str(ctx.get("business") or ""), now.get("found") or {}, now["doc_ids"]) or {}
+
+
+def routed(doc, found: Mapping[str, Any]) -> None:
+    """记下改投结果（`run.reroute` 调）：之后不再判；混批记这张卡留下的与接着开的。"""
+    st = state(doc)
+    st["routed"] = True
+    if found.get("keep") is not None:
+        st["only"] = list(found["keep"])
+        st["next"] = dict(found["next"])
+    _save_state(doc, st)
 
 
 def _fact_docs(found: Mapping[str, Any], key: str) -> List[str]:
@@ -440,6 +483,9 @@ def view(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, A
     """给页面的那一段（``guide.run.view`` 并进去）：交文件 / 识别中 / 题卡 / 复核。"""
     now = stage(guide_decl, doc, ctx)
     out: Dict[str, Any] = {"stage": now["stage"]}
+    st = state(doc)
+    if st.get("guessed") and not st.get("routed") and now["stage"] != READING and now["doc_ids"]:
+        out["reroute"] = True   # 没点业务交的票识别完了：页面随即调一次 `guide_reroute` 按票面方向改投（GET 不写库）
     operator = state(doc).get("operator")
     if operator:
         from pearnly_core.express_operator import guide_start
@@ -499,7 +545,7 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
         from pearnly_core.assistant import files as chat_files, sessions
 
         chat_files.commit(sessions.owned(ctx["session"]), files, via="guide")
-        made = _call(guide_decl["intake"], ctx, files) or {}
+        made = _call(guide_decl["intake"], {**ctx, **({"guessed": True} if st.get("guessed") else {})}, files) or {}
         if not made.get("batches"):
             return {"refused": {FILE_KEY: "not accepted"}, "detail": made.get("refused") or {}}
         _save_state(doc, {**st, "files": files, "batches": list(made["batches"]),
@@ -638,6 +684,6 @@ def search(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], key: str, tx
     return found if isinstance(found, dict) else {"options": list(found or ())}
 
 
-__all__ = ["ASKING", "AnswerError", "COMPANY_NEEDED", "FILES", "FILE_KEY", "FOLLOW", "LEDGER_PREFIX", "MISMATCH_PREFIX", "READING", "REVIEW",
+__all__ = ["ASKING", "AnswerError", "COMPANY_NEEDED", "route", "route_of", "routed", "FILES", "FILE_KEY", "FOLLOW", "LEDGER_PREFIX", "MISMATCH_PREFIX", "READING", "REVIEW",
            "SKIP", "answer", "card_for", "check_answers", "confirm", "edit", "held_on_card", "initial", "ledger_question",
            "mismatch_question", "needs_card", "record", "result", "search", "stage", "state", "view"]

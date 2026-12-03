@@ -56,10 +56,10 @@ class Engine:
     def _open_runs(self, session_id):
         return [name for name, run in self.runs.items() if run["status"] in ("asking", "reviewing")]
 
-    def start(self, session_id, business):
+    def start(self, session_id, business, guessed=False):
         name = f"GR-{len(self.runs) + 1}"
         self.runs[name] = {"name": name, "business": business, "status": "asking", "documents": "{}"}
-        self.started.append((session_id, business))
+        self.started.append((session_id, business, "guessed") if guessed else (session_id, business))
         return {"run": name}
 
     def answer(self, name, given, version=None):
@@ -141,10 +141,16 @@ class ComposerTests(unittest.TestCase):
         engine = Engine([{**waiting, "business": "collection"}])
         self.assertEqual(self._plan(engine, Row(session_id="s1", business="purchase"))["run"], "GR-2")
 
-    def test_without_a_business_the_model_asks_once_and_other_cases_are_not_taken(self):
+    def test_without_a_business_a_purchase_card_opens_and_routes_by_the_tickets_and_other_cases_are_not_taken(self):
+        # 12-03 用户：直接传票也开引导卡（不再叫模型问业务），识别完按票面方向改投（run.reroute）
         engine = Engine()
         self.assertEqual(self._plan(engine, Row(session_id="s1", business="")),
-                         {"ask": ["purchase", "sales"], "files": ["file_1", "file_2"]})
+                         {"business": "purchase", "run": "GR-1", "files": ["file_1", "file_2"], "guessed": True})
+        self.assertEqual(engine.started, [("s1", "purchase", "guessed")])
+        busy = Engine([{"name": "GR-9", "business": "sales", "status": "reviewing", "documents": json.dumps({"batches": ["B1"]})}])
+        self.assertEqual(self._plan(busy, Row(session_id="s1", business="")), {"busy": "sales", "files": ["file_1", "file_2"]})
+        self.assertEqual(busy.started, [])   # 在办的卡不被新开的作废
+        engine = Engine()
         for row, text in ((Row(session_id="s1", business="collection"), "x /uploads/ y"),   # 表单业务：卡上自己交凭证
                           (Row(session_id="s1", business="stocktake"), "x /uploads/ y"),    # 没点名单据函数
                           (Row(session_id="s1", business="purchase"), "只有字")):

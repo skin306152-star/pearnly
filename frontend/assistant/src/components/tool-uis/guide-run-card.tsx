@@ -26,7 +26,7 @@ import { NearBottom } from "@/lib/follow-scroll";
 import { shownError } from "@/lib/frappe";
 import type { AmountRow } from "@/lib/guide-inputs";
 import {
-  answerGuide, answeredOk, cancelGuide, refusedText, firstPosition, type GuideDecided, type GuideOption, type GuideQuestion, type GuideView, initialValue, isClosed, isEmpty,
+  answerGuide, answeredOk, cancelGuide, rerouteGuide, refusedText, firstPosition, type GuideDecided, type GuideOption, type GuideQuestion, type GuideView, initialValue, isClosed, isEmpty,
   isDocReview, isWaiting, READING_TRIES, searchGuide, splitTotal, toSend, viewGuide, WAIT_TRIES, waitDelay,
 } from "@/lib/guide-run";
 import type { GuideRun } from "@/lib/managed-agents/reducer";
@@ -375,6 +375,15 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null }> = ({ 
       }, (err) => { acted.current = false; reportCaught(err, "guide-act"); setFailure(shownError(err)); })
       .finally(() => setBusy(false));
   }, []);
+  // 没点业务交的票识别完了（view.reroute）：随即请服务端按票面方向改投一次（取卡是 GET 不写库）；同一版只请一次
+  const rerouted = useRef("");
+  useEffect(() => {
+    if (!view?.reroute || busy) return;
+    const key = `${view.run}:${view.version}`;
+    if (rerouted.current === key) return;
+    rerouted.current = key;
+    void rerouteGuide(view.run).then(setView, (err) => reportCaught(err, "guide-reroute"));
+  }, [view, busy]);
   const frame = useRef<HTMLDivElement>(null);
   useRevealStep(frame, view, acted);
   if (!view) return null;

@@ -585,7 +585,8 @@ def _checked(name: str):
 
 
 # ── 走法 ─────────────────────────────────────────────────────────────────────────────────────────────────────
-def start(session_id: str, business: str, doc_ids=None, at: str = "asking", operator=None, hint: str = "") -> Dict[str, Any]:
+def start(session_id: str, business: str, doc_ids=None, at: str = "asking", operator=None, hint: str = "",
+          guessed: bool = False) -> Dict[str, Any]:
     """点菜单上的业务开一次引导。``doc_ids``（只对按单据的业务，公开入口）：别的引导 / 代录开始前把已有单据交进来，不交文件、不等识别，
     从判定（``at="asking"``）或复核（``at="review"``）接着走（`documents.initial`）。``operator``：代录开始前那张卡
     （`express_operator.guide_start.start` 调，``{task, period}``）。``hint``：打字说要办这件事时提到的客户名 / 单号（CC 工具开卡时给，
@@ -600,7 +601,8 @@ def start(session_id: str, business: str, doc_ids=None, at: str = "asking", oper
         frappe.throw(_("Invalid request"))  # 声明还没点名 documents 源要的产品函数（这一格还不能在页面上办）
     if doc_ids is not None and not _documents(guide):
         frappe.throw(_("Invalid request"))
-    documents_column = _docs().initial(doc_ids, at, operator) if _documents(guide) else None  # 先核单据，核不过不作废旧的
+    # 先核单据，核不过不作废旧的；``guessed``：输入框交票没点业务（`composer.plan`），识别完按票面方向改投（:func:`reroute`）
+    documents_column = _docs().initial(doc_ids, at, operator, guessed=guessed) if _documents(guide) else None
     if doc_ids:
         _docs().check_handed(now["company"], list(json.loads(documents_column)["doc_ids"]), now["session_id"])
     for name in _open_runs(now["session_id"]):
@@ -832,7 +834,9 @@ def _confirm_documents(guide: Mapping[str, Any], doc, consent: str, seen) -> Dic
     doc.version = int(doc.version or 0) + 1
     _save(doc)
     _announce(doc)
-    return _shown(doc)
+    shown = _shown(doc)
+    _open_next(doc)
+    return shown
 
 
 def confirm(name: str, version: int, seen: str | None = None) -> Dict[str, Any]:
@@ -962,7 +966,47 @@ def cancel(name: str) -> Dict[str, Any]:
     if doc.status in OPEN:
         _acted(doc)
         _end(doc, CANCELLED, "user")
+        shown = _shown(doc)
+        _open_next(doc)
+        return shown
     return _shown(doc)
+
+
+def reroute(name: str) -> Dict[str, Any]:
+    """没点业务交的票识别完了（页面见到 ``reroute`` 随即调）：按票面方向改投——全是另一个方向就把这张卡改成那项业务；混批这张卡
+    留下本方向的，另一个方向的排在这张办完（确定 / 取消）后接着开。已改投过、不是这类、已结束的原样回。"""
+    doc, guide, _now = _checked(name)
+    if doc.status not in OPEN or not _documents(guide):
+        return _shown(doc)
+    found = _docs().route(guide, doc, _ctx(doc, _answers(doc)))
+    if found is None:
+        return _shown(doc)
+    if found.get("switch"):
+        target = registry.find(found["switch"])
+        mode = _conversation(doc.session_id)["mode"]
+        if target and _documents(target) and found["switch"] in registry.offered().get(mode, []):
+            doc.business = found["switch"]
+        found = {}
+    elif found.get("next") and found["next"]["business"] not in registry.offered().get(_conversation(doc.session_id)["mode"], []):
+        found = {}   # 这个模式开不了另一项业务：都留在这张卡（写账照票面方向判）
+    _docs().routed(doc, found)
+    doc.version = int(doc.version or 0) + 1
+    _save(doc)
+    _announce(doc)
+    return _shown(doc)
+
+
+def _open_next(doc) -> None:
+    """混批改投排着的另一项业务（:func:`reroute`）：这张办完 / 取消后接着开，交进那几张已识别的票、从出题接着走。开不成只记日志。"""
+    following = _docs().state(doc).get("next") if _documents(registry.find(doc.business) or {}) else None
+    if not following:
+        return
+    try:
+        start(doc.session_id, str(following.get("business") or ""), doc_ids=list(following.get("doc_ids") or ()), at="asking")
+        frappe.db.commit()
+    except Exception:  # noqa: BLE001 — 接着开不成不影响这张的结果；票都在，用户可再按菜单开
+        frappe.db.rollback()
+        frappe.log_error(title="Assistant guide next business failed")
 
 
 def follow(name: str, given: Mapping[str, Any], version: int | None = None) -> Dict[str, Any]:
