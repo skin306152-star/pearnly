@@ -65,6 +65,10 @@ class GlobalSettings:
     express_places: tuple = ()
     # 每个位置给哪几种成员读（place_channels，11-07 共用电脑隔离）：((位置, (通道, ...)), ...)，见 express_places 文件头
     place_channels: tuple = ()
+    # 位置清单用户亲手加 / 删过（12-03 测试机2 首装：用户加 DEMOVDO、删 P:\\ 后被之后结束的全机查找整份写回 P:\\）：
+    # 之后第一次装的自动默认（fill_default_places）不再写；places_removed = 用户删掉的位置（墓碑），自动默认不再加回
+    places_touched: bool = False
+    places_removed: tuple = ()
 
     @classmethod
     def from_config(cls, cfg: CompanionConfig) -> "GlobalSettings":
@@ -93,6 +97,10 @@ class GlobalSettings:
         places = values.get("express_places")
         values["express_places"] = tuple(str(place).strip() for place in places if str(place).strip()) \
             if isinstance(places, (list, tuple)) else ()
+        removed = values.get("places_removed")
+        values["places_removed"] = tuple(str(place).strip() for place in removed if str(place).strip()) \
+            if isinstance(removed, (list, tuple)) else ()
+        values["places_touched"] = bool(values.get("places_touched"))
         from .express_places import normalize_channels
 
         values["place_channels"] = normalize_channels(values.get("place_channels"))
@@ -412,33 +420,114 @@ class ProfileStore:
         object.__setattr__(cfg, "_profile_store", self)
         return self.path
 
+    # ── Express 位置：按操作改（12-03 首装覆盖）──
+    # 位置清单有好几个写者：设置页的添加 / 移除、第一次装的全机查找（几十秒）、「重新查找」，各自拿着读得早的 ProfileStore。
+    # 以前都是「拿手里那份整份写回」，后结束的那个把别处刚做的加 / 删盖掉（连带把旧的成员列表写回）。现在每次在锁里先重读文件，
+    # 只做这一个操作再写；用户加 / 删过就记下（places_touched），删掉的留墓碑（places_removed），自动默认只在「文件里仍为空、
+    # 用户没动过」时才写。
+
     def set_places(self, places) -> None:
-        """这台电脑的「Express 位置」（整份换掉，express_places）。成员的数据根由调用方随后按新位置写（express_machine.apply_roots）。
+        """整份换掉「Express 位置」（升级、测试准备用；不算用户动过）。成员的数据根由调用方随后按新位置写（express_machine.apply_roots）。
         按给的原样存，只去掉同一个文件夹的重复写法；一个在另一个下面的照样单列（express_places.add，11-08）。"""
         from .express_places import add
 
-        kept: list = []
-        for place in places or ():
-            kept = add(kept, place)
-        settings = self._settled(replace(self.global_settings, express_places=tuple(kept)), self._profiles)
-        self._write(settings, self._profiles)
+        with _DEVICE_LOCK:
+            self._reload_locked()
+            kept: list = []
+            for place in places or ():
+                kept = add(kept, place)
+            self._write_places_locked(kept)
+
+    def add_place(self, path: str, *, replace_all: bool = False) -> tuple:
+        """用户添加一个位置（``replace_all``：旧设置页的「更换…」，换成只剩这一个）。回写好后的位置清单。"""
+        from .express_places import add, same_root
+
+        with _DEVICE_LOCK:
+            self._reload_locked()
+            before = list(self.global_settings.express_places)
+            places = add([] if replace_all else before, path)
+            dropped = [place for place in before if not any(same_root(place, item) for item in places)]
+            self._write_places_locked(places, touched=True, removed=_tombstones(
+                self.global_settings.places_removed, dropped, places))
+            return self.global_settings.express_places
+
+    def remove_place(self, path: str) -> tuple:
+        """用户移除一个位置（留墓碑）。不在清单里就不改。回写好后的位置清单。"""
+        from .express_places import same_root
+
+        with _DEVICE_LOCK:
+            self._reload_locked()
+            before = list(self.global_settings.express_places)
+            places = [place for place in before if not same_root(place, path)]
+            if len(places) != len(before):
+                dropped = [place for place in before if same_root(place, path)]
+                self._write_places_locked(places, touched=True, removed=_tombstones(
+                    self.global_settings.places_removed, dropped, places))
+            return self.global_settings.express_places
+
+    def fill_default_places(self, places) -> tuple:
+        """第一次装自动找到的默认位置：只在文件里仍没有位置、用户也没加 / 删过时写（用户删过的不加回）。回此刻的位置清单
+        （用户在查找期间已经加了位置，就是用户的那份）。"""
+        from .express_places import add, within
+
+        with _DEVICE_LOCK:
+            self._reload_locked()
+            settings = self.global_settings
+            if settings.express_places or settings.places_touched:
+                return settings.express_places
+            kept: list = []
+            for place in places or ():
+                if not within(place, settings.places_removed):
+                    kept = add(kept, place)
+            if kept:
+                self._write_places_locked(kept)
+            return self.global_settings.express_places
+
+    def _write_places_locked(self, places, *, touched: Optional[bool] = None, removed: Optional[tuple] = None) -> None:
+        changes: dict = {"express_places": tuple(places)}
+        if touched is not None:
+            changes["places_touched"] = bool(touched)
+        if removed is not None:
+            changes["places_removed"] = tuple(removed)
+        settings = self._settled(replace(self.global_settings, **changes), self._profiles)
+        self._write_locked(settings, self._profiles)
         self.global_settings = settings
+
+    def _reload_locked(self) -> None:
+        """（锁里）先按文件里此刻的全局设置与成员更新手里这份，再改：别的 ProfileStore 刚写的位置、成员不被旧副本盖掉。
+        读不到（还没有文件、不是这一版的格式、文件坏了）就用手里这份。"""
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if raw.get("schema_version") not in SUPPORTED_SCHEMA_VERSIONS or not isinstance(raw.get("global"), dict) \
+                or not isinstance(raw.get("profiles"), list):
+            return
+        try:
+            fresh = self._from_versioned(self.path, raw, self._protector)
+        except (ProfileStoreError, TypeError, ValueError):
+            _log.warning("重读配置文件失败（按手里这份改）", exc_info=True)
+            return
+        self.global_settings, self._profiles = fresh.global_settings, list(fresh._profiles)
 
     def set_place_channels(self, path: str, kinds, *, by: str = "设置页") -> None:
         """一个位置给哪几种成员读（设置页的「Cowork / ERP」勾，place_channels）。位置不在清单里抛 :class:`ProfileStoreError`。
         改了就记一行日志：哪个位置、从什么改成什么、谁改的（入口 + Windows 登录名；11-08 测试机查「谁勾上了 ERP」只能靠文件时间）。"""
         from .express_places import CHANNELS, channels_of, same_root
 
-        place = next((item for item in self.global_settings.express_places if same_root(item, path)), "")
-        if not place:
-            raise ProfileStoreError("place not found")
-        wanted = tuple(name for name in CHANNELS if name in set(kinds or ()))
-        before = tuple(channels_of(place, self.global_settings.place_channels))
-        pairs = tuple(item for item in self.global_settings.place_channels if not same_root(item[0], place))
-        # 别的位置照旧；万一还有没登记的，按成员补（_settled），不因为改了这一个就给出去
-        settings = self._settled(replace(self.global_settings, place_channels=((place, wanted), *pairs)), self._profiles)
-        self._write(settings, self._profiles)
-        self.global_settings = settings
+        with _DEVICE_LOCK:
+            self._reload_locked()
+            place = next((item for item in self.global_settings.express_places if same_root(item, path)), "")
+            if not place:
+                raise ProfileStoreError("place not found")
+            wanted = tuple(name for name in CHANNELS if name in set(kinds or ()))
+            before = tuple(channels_of(place, self.global_settings.place_channels))
+            pairs = tuple(item for item in self.global_settings.place_channels if not same_root(item[0], place))
+            # 别的位置照旧；万一还有没登记的，按成员补（_settled），不因为改了这一个就给出去
+            settings = self._settled(replace(self.global_settings, place_channels=((place, wanted), *pairs)),
+                                     self._profiles)
+            self._write_locked(settings, self._profiles)
+            self.global_settings = settings
         if before != wanted:
             log.info("Express 位置 %s 给哪几种成员：%s → %s（%s，%s）", place, list(before), list(wanted), by, _login_name())
 
@@ -642,6 +731,17 @@ class ProfileStore:
 
 
 _DEVICE_LOCK = threading.RLock()
+
+
+def _tombstones(removed, dropped, places) -> tuple:
+    """用户删掉的位置（墓碑）：加上这次删的，去掉这次又加回来的（同一个文件夹的不同写法算一个）。"""
+    from .express_places import same_root
+
+    kept = [item for item in removed or () if not any(same_root(item, place) for place in places)]
+    for item in dropped:
+        if not any(same_root(item, old) for old in kept):
+            kept.append(item)
+    return tuple(kept)
 
 
 def _device_of(raw) -> str:

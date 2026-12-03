@@ -140,6 +140,9 @@ class CompanionConfig:
     express_places: tuple = ()
     # 每个位置给哪几种成员读（全局，place_channels，11-07 共用电脑隔离）：((位置, (通道, ...)), ...)，见 express_places 文件头
     place_channels: tuple = ()
+    # 位置清单用户亲手加 / 删过（全局，12-03 首装覆盖）：之后第一次装的自动默认不再写进来；places_removed = 用户删掉的位置（墓碑）
+    places_touched: bool = False
+    places_removed: tuple = ()
 
     def resolved_express_root(self) -> Optional[str]:
         """探测账套用的数据根:显式 express_root 优先,否则取 account_dir 的父目录。"""

@@ -556,3 +556,119 @@ def test_an_old_worker_copy_saving_on_a_heartbeat_does_not_put_the_switches_back
     tray_cfg.update(ui_lang="zh").save()
     g = ProfileStore.load(store.path, protector=_Protector()).global_settings
     assert (g.ui_lang, g.keep_awake, g.autostart) == ("zh", False, False)
+
+
+# ── 12-03 测试机2 首装：用户加 / 删的位置被之后结束的全机查找写回 P:\ ──
+
+def test_a_slow_first_search_keeps_the_place_the_user_added_meanwhile(tmp_path, monkeypatch):
+    # 全机查找几十秒：开始时还没位置；找完前用户已加了 DEMOVDO → 找完不再把 P:\ 写进去，内存里的年度也只留用户的
+    import threading
+
+    store = _store(tmp_path, monkeypatch, with_member=False)
+    started, release = threading.Event(), threading.Event()
+
+    def slow_default(_store):
+        started.set()
+        release.wait(5)
+        return ["P:\\"]
+
+    monkeypatch.setattr(desktop_settings, "default_places", slow_default)
+    monkeypatch.setattr(express_machine, "places_roots",
+                        lambda places: [r"P:\69EXP"] if express_machine.within(r"P:\69EXP", places) else [])
+    monkeypatch.setattr(desktop_settings, "places_roots", lambda places: [r"D:\DEMOVDO\69EXP"])
+    monkeypatch.setattr(desktop_settings.master_refresh, "rescan_soon", lambda: None)
+    settings = _settings(store)
+    worker = threading.Thread(target=settings.detect)
+    worker.start()
+    assert started.wait(5)
+
+    assert settings.add_place(r"D:\DEMOVDO", "zh") == {"ok": True}
+    release.set()
+    worker.join(5)
+    fresh = ProfileStore.load(store.path, protector=_Protector()).global_settings
+
+    assert list(fresh.express_places) == [r"D:\DEMOVDO"] and fresh.places_touched is True
+    assert settings.snapshot()["express_roots"] == [r"D:\DEMOVDO\69EXP"]
+
+
+def test_a_default_place_the_user_removed_is_not_written_back(tmp_path, monkeypatch):
+    store = _store(tmp_path, monkeypatch, with_member=False)
+    monkeypatch.setattr(desktop_settings, "default_places", lambda _store: ["P:\\"])
+    monkeypatch.setattr(express_machine, "places_roots", lambda places: [r"P:\69EXP"])
+    monkeypatch.setattr(desktop_settings.master_refresh, "rescan_soon", lambda: None)
+    settings = _settings(store)
+    assert settings.detect() == [r"P:\69EXP"]
+
+    assert settings.remove_place("P:\\", "zh") == {"ok": True}
+    settings._detected = None   # 再找一次（如 CC 重启后）
+    settings.detect()
+    fresh = ProfileStore.load(store.path, protector=_Protector()).global_settings
+    assert fresh.express_places == () and fresh.places_removed == ("P:\\",)
+    assert settings.snapshot()["express_roots"] == []
+
+
+def test_two_searches_at_once_run_the_machine_search_only_once(tmp_path, monkeypatch):
+    # 自动连接与连接页同时调 detect：第二路等第一路找完、用它的结果，不再全机找一遍
+    import threading
+
+    store = _store(tmp_path, monkeypatch, with_member=False)
+    calls, release = [], threading.Event()
+
+    def slow_default(_store):
+        calls.append(1)
+        release.wait(5)
+        return ["S:\\"]
+
+    monkeypatch.setattr(desktop_settings, "default_places", slow_default)
+    monkeypatch.setattr(express_machine, "places_roots", lambda places: [r"S:\EXP68"])
+    settings = _settings(store)
+    results: list = []
+    threads = [threading.Thread(target=lambda: results.append(settings.detect())) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    while not calls:
+        threading.Event().wait(0.01)
+    threading.Event().wait(0.05)
+    release.set()
+    for thread in threads:
+        thread.join(5)
+
+    assert calls == [1] and results == [[r"S:\EXP68"], [r"S:\EXP68"]]
+
+
+def test_pairing_uses_the_places_the_user_left(tmp_path, monkeypatch):
+    # 配对授权的数据根（_pair 用 _detected）是用户最后留下的位置里的，不是被盖回的 P:\
+    store = _store(tmp_path, monkeypatch, with_member=False)
+    monkeypatch.setattr(desktop_settings, "default_places", lambda _store: ["P:\\"])
+    monkeypatch.setattr(express_machine, "places_roots", lambda places: [r"P:\69EXP"])
+    monkeypatch.setattr(desktop_settings, "places_roots", lambda places: [r"D:\DEMOVDO\69EXP"])
+    monkeypatch.setattr(desktop_settings.master_refresh, "rescan_soon", lambda: None)
+    seen = {}
+    monkeypatch.setattr(pairing_flow, "run", lambda _store, code, roots, profile_id, lang: seen.update(roots=roots) or
+                        SimpleNamespace(ok=True, error_key="", error_fmt={}))
+    settings = _settings(store)
+    settings.detect()
+    settings.add_place(r"D:\DEMOVDO", "zh")
+    settings.remove_place("P:\\", "zh")
+    settings.detect()   # 另一路晚到的查找：复用不了也只在用户的位置下面找
+
+    assert settings.pair("exp_e_s@testcowork.pearnly.com", "zh")["ok"] is True
+    assert seen["roots"] == [r"D:\DEMOVDO\69EXP"]
+
+
+def test_an_old_store_writing_places_keeps_what_others_wrote_since(tmp_path, monkeypatch):
+    # 读得早的 ProfileStore 写位置：先重读文件，不吞掉别处刚写的位置与成员
+    old = _store(tmp_path, monkeypatch, with_member=False)
+    other = ProfileStore.load(old.path, protector=_Protector())
+    cfg = other.new_runtime_config()
+    cfg.update(backend_url="https://testcowork.pearnly.com", bearer_token="exp_endpoint-1_secret",
+               account_dir=r"D:\DEMOVDO\69EXP\ACME", account_set=r"D:\DEMOVDO\69EXP\ACME", account_company="Acme Co.",
+               express_root=r"D:\DEMOVDO\69EXP", paired=True)
+    other.save_profile(cfg)
+    other.add_place(r"D:\DEMOVDO")
+
+    assert old.fill_default_places(["P:\\"]) == (r"D:\DEMOVDO",)
+    old.add_place(r"E:\MORE")
+    fresh = ProfileStore.load(old.path, protector=_Protector())
+    assert list(fresh.global_settings.express_places) == [r"D:\DEMOVDO", r"E:\MORE"]
+    assert len(fresh.profiles) == 1

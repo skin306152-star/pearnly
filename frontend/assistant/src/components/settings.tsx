@@ -30,8 +30,10 @@ import {
   type Desktop,
   type DesktopState,
   desktop,
+  detectExpress,
   type Link,
   membersHere,
+  onDetecting,
   onLink,
   otherSite,
   setTextSize,
@@ -397,14 +399,17 @@ function Connections({ api }: { api: Desktop }) {
   const { busy, error, setError, run } = useAction(api, refresh);
   const linkState = useLink();
   const [scanned, setScanned] = useState(false);
+  // 正在找 Express（自动连接或这里发起的，同一次，detectExpress）
+  const [detecting, setDetecting] = useState(false);
+  useEffect(() => onDetecting(setDetecting), []);
 
   useEffect(() => {
-    // 还没连也没找到 Express：后台找一次（读共享盘较慢）
+    // 还没连也没找到 Express：后台找一次（读共享盘较慢）；自动连接正在找就等它那一次，不另找
     if (state && !scanned && !state.members.length && !state.express_roots.length) {
       setScanned(true);
-      void run("scan", "detect");
+      void detectExpress(api).then(refresh);
     }
-  }, [state, scanned, run]);
+  }, [state, scanned, api, refresh]);
 
   if (!state) return null;
   const members = membersHere(state);
@@ -412,8 +417,9 @@ function Connections({ api }: { api: Desktop }) {
   const elsewhere = otherSite(state, product);
   const main = members.find((m) => m.kind !== "folder") ?? members[0];
   const roots = state.express_roots;
+  // 查找中只写在这一行：全机查找、「重新查找」时；添加位置时写在「添加文件夹」按钮上，这一行照旧显示已有的年度
   const express =
-    busy === "scan" || busy === "roots"
+    busy === "scan" || detecting
       ? st.scanning
       : !roots.length
         ? st.expressMissing
@@ -448,7 +454,7 @@ function Connections({ api }: { api: Desktop }) {
     (placeChannels?.defaults ?? [name]).includes(name)
     && (placeChannels?.places ?? []).filter((row) => row.channels.includes(name)).every((row) => row.path === path);
   const pickRoots = async () => {
-    const result = await run("roots", placesFeature ? "add_place" : "pick_roots");
+    const result = await run("add", placesFeature ? "add_place" : "pick_roots");
     if (result.ok && !members.length) connect(); // 找到 Express 就接着连上
   };
   // 需更新（旧版在已有新版电脑的池里登记，服务端回 update_needed）：桌面端在系统浏览器打开官网下载
@@ -534,11 +540,11 @@ function Connections({ api }: { api: Desktop }) {
           <Marquee className={cn("max-w-(--cc-settings-value-max) truncate text-body", roots.length ? "text-muted-foreground" : "text-danger")} title={express}>
             {express}
           </Marquee>
-          <button type="button" className="cc-btn" disabled={!!busy} onClick={() => void run("scan", "rescan")}>
+          <button type="button" className="cc-btn" disabled={!!busy || detecting} onClick={() => void run("scan", "rescan")}>
             {st.findAgain}
           </button>
           <button type="button" className="cc-btn" disabled={!!busy} onClick={() => void pickRoots()}>
-            {placesFeature ? st.addFolder : st.change}
+            {busy === "add" ? st.scanning : placesFeature ? st.addFolder : st.change}
           </button>
         </Row>
       )}

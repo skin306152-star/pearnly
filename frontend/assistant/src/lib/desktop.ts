@@ -563,6 +563,31 @@ async function registerCore(device: NonNullable<ThisComputer>, { rekey, rejoin }
   return body.message;
 }
 
+// 找 Express（还没连、没有数据根时，全机 + 局域网，要几十秒）：自动连接与设置里的连接页共用同一次（12-03 首装：两路各找一次，
+// 后找完的把用户中途加 / 删的位置盖回去；桌面端也只跑一次）。正在找时设置页在 Express 那一行显示查找中。
+let detecting: Promise<string[]> | null = null;
+const detectWatchers = new Set<(on: boolean) => void>();
+
+export function detectExpress(api: Desktop): Promise<string[]> {
+  if (!detecting) {
+    detecting = api
+      .call("detect")
+      .then((result) => result.roots ?? [])
+      .finally(() => {
+        detecting = null;
+        detectWatchers.forEach((watch) => watch(false));
+      });
+    detectWatchers.forEach((watch) => watch(true));
+  }
+  return detecting;
+}
+
+export function onDetecting(watch: (on: boolean) => void): () => void {
+  detectWatchers.add(watch);
+  watch(detecting !== null);
+  return () => void detectWatchers.delete(watch);
+}
+
 // 这个页面是哪个产品（useAutoConnect 记下，设置里的「连接」按钮照它走 Cowork 或共用通道）
 let pageProduct: string | undefined;
 
@@ -582,7 +607,7 @@ export async function connectComputer(api: Desktop, options: { replace?: number;
     const state = await api.state();
     if (channelOf(pageProduct) === "core") return await connectCore(api, state, options);
     let roots = state.express_roots ?? [];
-    if (!roots.length) roots = (await api.call("detect")).roots ?? [];
+    if (!roots.length) roots = await detectExpress(api);
     const device = thisComputer(state);
     const express = roots.length > 0;
     const stale = state.members.some((member) => member.device_state === "superseded");

@@ -18,6 +18,7 @@ import ntpath
 import os
 import subprocess
 import sys
+import threading
 import time
 from typing import Callable, Mapping, Optional
 from urllib.parse import urlsplit
@@ -159,6 +160,11 @@ class DesktopSettings:
         self._env = env   # 判定「系统位置」用的环境变量（测试里换掉；None = 本机的）
         self._load_store = load_store
         self._detected: list[str] | None = None
+        # 查找 Express 同时只跑一次（12-03 首装：自动连接、连接页、配对各自调 detect，后结束的把用户中途的加 / 删盖回去）：
+        # 正在找时再调的等它找完、直接用它的结果；_detected 的合并在 _roots_lock 里做
+        self._detect_lock = threading.Lock()
+        self._detect_runs = 0
+        self._roots_lock = threading.Lock()
         # 断开最后一个 Express 成员前这台电脑授权的数据根（_keep_roots），下次连接时照旧授权
         self._kept: list[str] = []
 
@@ -294,21 +300,42 @@ class DesktopSettings:
     def detect(self) -> list[str]:
         """还没有成员时后台找一次 Express。还没添加过位置（第一次装）：全机 + 局域网自动找一个，取它所在的位置作默认
         （express_machine.default_places，用户可移除、改）；之后只在位置下面找。断开连接前授权过的（``_kept``）在位置里的
-        一并算上，其中这会儿访问不到的照旧授权；一个都没找到时不拿它们去配对（配对要读得到账套），先留着。"""
+        一并算上，其中这会儿访问不到的照旧授权；一个都没找到时不拿它们去配对（配对要读得到账套），先留着。
+
+        同时只找一次：正在找时再调的等它找完、用它的结果（第一次登录有自动连接、连接页、配对三路）。找要几十秒，期间用户可能
+        已经加 / 删了位置：默认位置只在文件里仍为空、用户没动过时写（ProfileStore.fill_default_places），找到的年度按此刻的
+        位置清单筛过、与期间加位置找到的合并后再记。"""
+        runs = self._detect_runs
+        with self._detect_lock:
+            if self._detect_runs != runs and self._detected is not None:
+                return list(self._detected)
+            try:
+                return self._detect_once()
+            finally:
+                self._detect_runs += 1
+
+    def _detect_once(self) -> list[str]:
         store = self._store()
         if store.profiles:
             return machine_roots(store)
         places = list(store.global_settings.express_places)
         if not places:
-            places = default_places(store)
-            if places:
-                store.set_places(places)
+            places = list(store.fill_default_places(default_places(store)))
         if not places:
-            self._detected = []
-            return self._detected
+            return self._merge_detected([])
         roots, kept = rescan_roots(store, places, self._kept)
-        self._detected = roots if len(roots) > len(kept) else []
-        return self._detected
+        return self._merge_detected(roots if len(roots) > len(kept) else [])
+
+    def _merge_detected(self, roots: list, *, replace: bool = False) -> list[str]:
+        """还没有成员时找到的年度（内存，配对用）：并上已记下的（``replace`` 时不并），只留此刻位置清单里的。"""
+        with self._roots_lock:
+            places = list(self._store().global_settings.express_places)
+            merged: list[str] = []
+            for root in [*roots, *([] if replace else (self._detected or []))]:
+                if reaches(root, places) and not any(same_root(root, item) for item in merged):
+                    merged.append(root)
+            self._detected = merged
+            return list(merged)
 
     # ── 写 ──
     def pair(self, code: str, lang: str, profile_id: Optional[str] = None, switch: bool = False) -> dict:
@@ -518,7 +545,8 @@ class DesktopSettings:
         gone = gone_test()   # 原来授权的照旧带上，确实没了的不带（同一次每台服务器只问一次）
         current = [root for root in machine_roots(store) if reaches(root, places) and not reaches(root, [picked])
                    and not gone(root)]
-        return self._use_places(places, [*found, *current], lang)
+        return self._use_places(lambda fresh: fresh.add_place(picked, replace_all=replace), places,
+                                [*found, *current], lang)
 
     def remove_place(self, path: str, lang: str) -> dict:
         """（后台线程）从「Express 位置」移除一个：它下面的年度不再读、不再报。有 Express 成员时至少留一个（成员要有账套可用）。"""
@@ -528,13 +556,15 @@ class DesktopSettings:
         if len(places) == len(store.global_settings.express_places) or (express and not places):
             return {"ok": False}
         if not express:
-            store.set_places(places)
-            self._detected = [root for root in (self._detected or []) if reaches(root, places)] or None
+            store.remove_place(path)
+            with self._roots_lock:
+                latest = list(self._store().global_settings.express_places)
+                self._detected = [root for root in (self._detected or []) if reaches(root, latest)] or None
             return {"ok": True}
         gone = gone_test()
         roots = ([root for root in machine_roots(store) if reaches(root, places) and not gone(root)]
                  or places_roots(places))
-        return self._use_places(places, roots, lang)
+        return self._use_places(lambda fresh: fresh.remove_place(path), places, roots, lang)
 
     def rescan(self, lang: str) -> dict:
         """（后台线程）「重新查找」：在「Express 位置」下面再找一遍（不再整台电脑、局域网去搜），找到的全部授权；原来授权、
@@ -552,20 +582,29 @@ class DesktopSettings:
         if kept:
             log.info("暂时访问不到的数据根（保留授权，下次在线时照常扫描）：%s", kept)
         if not store.global_settings.express_places and roots:
-            store.set_places(places)
+            store.fill_default_places(places)
         result = self._use_roots(roots, lang, offline=kept)
         if result.get("ok"):
             master_refresh.rescan_soon()
         return result
 
-    def _use_places(self, places: list, roots: list, lang: str) -> dict:
-        """记下新的位置清单，再把位置下面的年度写进每个成员；位置里原来授权、这次访问不到的照旧保留。"""
+    def _use_places(self, change: Callable[[ProfileStore], object], places: list, roots: list, lang: str) -> dict:
+        """把位置下面的年度写进每个成员（位置里原来授权、这次访问不到的照旧保留），再按这一个操作（``change``：加 / 删）改位置清单——
+        在文件里此刻的清单上改，不拿手里的旧清单整份写回（查找期间别处的加 / 删不被盖掉）。还没有成员时先改清单，再把找到的年度
+        并进内存里已记下的（_merge_detected 按改好的清单筛）。"""
         store = self._store()
+        if not store.profiles:
+            if not roots:
+                return {"ok": False, "message": t("express_not_found", lang)}
+            change(store)
+            self._merge_detected(roots)
+            master_refresh.rescan_soon()
+            return {"ok": True}
         previous = [root for root in machine_roots(store) if reaches(root, places)]
         kept = offline_roots(roots, previous)
         result = self._use_roots([*roots, *kept], lang, offline=kept)
         if result.get("ok"):
-            self._store().set_places(places)
+            change(self._store())
             master_refresh.rescan_soon()
         return result
 
@@ -583,7 +622,7 @@ class DesktopSettings:
             # 只读成员按 Express 重新配对：读得到的排前面（配对要读账套），暂时访问不到的接在后面照旧授权
             self._upgrade_pool_members([*found, *(root for root in roots if root in offline)], lang)
             return {"ok": True, "profiles_changed": True}
-        self._detected = list(roots)
+        self._merge_detected(roots, replace=True)   # 还没有成员（「重新查找」）：找到的就是位置下面的全部
         return {"ok": True}
 
     def _upgrade_pool_members(self, roots: list, lang: str) -> None:
