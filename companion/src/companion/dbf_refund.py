@@ -226,17 +226,56 @@ def existing(account_dir, entry, docdat) -> Optional[Tuple[str, str]]:
 
     唯一引用：RECTYP 5、没作废、SONUM = 原单号、YOUREF = 载荷参考号（ERP 日汇总票号区间）、DOCDAT = 本次日期、NETAMT = 本次含税合计。
     换电脑重写（另一台的 ``task_journal`` 没记过）、回执丢失后 ERP 重发、重领任务都靠它不写第二张。表没有 SONUM 一栏（老账套，写 SR 时
-    也写不进原单号）时认不出，照常写。"""
-    total, ref = Decimal(entry.total_amount), str(entry.ref_no or "").strip()
-    with _lookup(account_dir, "ARTRN", [("SONUM", [entry.refund_against])]) as (rows, table):
+    也写不进原单号）时认不出，照常写。
+
+    不整表读（照写第二轮提速，12-04；Express 的 ARTRN 没有 SONUM 标签）：发号水位文件（``docno.collect``，``PEARNLY.DOCNO``）记着
+    「原单号 → 那张退货单在第几行」，之后只读水位之后新增的行（第一次 / PACK 后整表播种一次）；判重时按行号只读挂这张原单的那几行，
+    再用上面的条件逐项比（软删的、改过单号的照样认：按行号读，不按单号找）。结论与整表读（:func:`_existing_scan`，标准答案）一致。"""
+    from . import docno
+
+    table = _open(Path(account_dir), "ARTRN", dbf.READ_ONLY)
+    try:
         if "SONUM" not in _fields(table):
             return None
-        for r in rows:
-            if (_text(r, "RECTYP") == RECTYP and _text(r, "DOCSTAT") != "C" and _text(r, "SONUM") == entry.refund_against
-                    and _text(r, "YOUREF") == ref and r["DOCDAT"] == docdat
-                    and abs(_dec(r["NETAMT"]) - total) <= _TOLERANCE):
-                return _text(r, "DOCNUM"), _text(r, "CUSCOD")
-        return None
+        keys = docno.collect(account_dir, "ARTRN", _SR_PART, _sr_key, field="DOCNUM", opened=table)
+        against = str(entry.refund_against or "").strip()
+        numbers = sorted(int(key.rsplit(_SEP, 1)[1]) for key in keys if key.rsplit(_SEP, 1)[0] == against)
+        return _first_written(cdx_lookup.records(table, numbers, live=True), entry, docdat)
+    finally:
+        table.close()
+
+
+_SR_PART = "refund-sonum"   # 发号水位文件里这一项的用途名
+_SEP = "\t"
+
+
+def _sr_key(record):
+    """新增段收集（``docno.collect``）：退货单（RECTYP 5）挂了原单号的行 → 「原单号\t行号（1 起）」；连软删行一起记，读的时候再按未删行过滤。"""
+    if str(record["RECTYP"] or "").strip() != RECTYP:
+        return ()
+    sonum = str(record["SONUM"] or "").strip()
+    return (f"{sonum}{_SEP}{dbf.recno(record) + 1}",) if sonum else ()
+
+
+def _first_written(rows, entry, docdat) -> Optional[Tuple[str, str]]:
+    total, ref = Decimal(entry.total_amount), str(entry.ref_no or "").strip()
+    for r in rows:
+        if (_text(r, "RECTYP") == RECTYP and _text(r, "DOCSTAT") != "C" and _text(r, "SONUM") == entry.refund_against
+                and _text(r, "YOUREF") == ref and r["DOCDAT"] == docdat
+                and abs(_dec(r["NETAMT"]) - total) <= _TOLERANCE):
+            return _text(r, "DOCNUM"), _text(r, "CUSCOD")
+    return None
+
+
+def _existing_scan(account_dir, entry, docdat) -> Optional[Tuple[str, str]]:
+    """:func:`existing` 的整表读（标准答案，回归与单测里比对用）。"""
+    table = _open(Path(account_dir), "ARTRN", dbf.READ_ONLY)
+    try:
+        if "SONUM" not in _fields(table):
+            return None
+        return _first_written(S.live_rows(table), entry, docdat)
+    finally:
+        table.close()
 
 
 def _origins(account_dir, against: str) -> List[_Origin]:

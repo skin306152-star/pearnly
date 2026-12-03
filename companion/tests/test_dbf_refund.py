@@ -910,3 +910,66 @@ def test_the_refund_number_comes_from_the_numbering_mark_like_the_other_document
     assert first.ok and (book / "PEARNLY.DOCNO").is_file()
     second = _write(book, _refund(ref_no="SI2569-000010"))
     assert second.ok and second.docnum == "SR691026-002"
+
+
+def _edit_artrn(book, docnum, **values):
+    table = dbf.Table(str(book / "ARTRN.DBF"), codepage=S.CODEPAGE)
+    table.open(dbf.READ_WRITE)
+    try:
+        for r in table:
+            if str(r["DOCNUM"]).strip() == docnum:
+                if values.pop("_delete", False):
+                    dbf.delete(r)
+                if values:
+                    with r as fields:
+                        for key, value in values.items():
+                            fields[key] = value
+    finally:
+        table.close()
+
+
+def _entry(payload):
+    from companion.sales_adapter import build_sales_entry
+
+    return build_sales_entry(payload)
+
+
+def test_the_duplicate_check_matches_the_whole_table_read_even_after_express_renumbers_or_deletes(book):
+    """判重（照写第二轮提速）：按发号水位记的「原单号 → 行号」只读那几行，与整表读结论逐项一致——Express 手工改了单号仍认得（按行号
+    读，不按单号找），软删了就不算（同整表读只看未删行）；水位文件没了 / 表被 PACK 重新整表播种。"""
+    payload = _refund()
+    entry, day = _entry(payload), dt.date(2026, 10, 26)
+    assert dbf_refund.existing(book, entry, day) is None and dbf_refund._existing_scan(book, entry, day) is None
+    written = _write(book, copy.deepcopy(payload))
+    assert written.ok
+    both = (dbf_refund.existing(book, entry, day), dbf_refund._existing_scan(book, entry, day))
+    assert both == ((written.docnum, CUSTOMER),) * 2
+    _edit_artrn(book, written.docnum, DOCNUM="SR-MANUAL-1")          # Express 里手工改号
+    assert dbf_refund.existing(book, entry, day) == dbf_refund._existing_scan(book, entry, day) == ("SR-MANUAL-1", CUSTOMER)
+    (book / "PEARNLY.DOCNO").unlink()                                 # 水位文件没了：整表重播
+    assert dbf_refund.existing(book, entry, day) == ("SR-MANUAL-1", CUSTOMER)
+    _edit_artrn(book, "SR-MANUAL-1", _delete=True)                    # 软删（作废留痕）：不算写过
+    assert dbf_refund.existing(book, entry, day) is None and dbf_refund._existing_scan(book, entry, day) is None
+    again = _write(book, copy.deepcopy(payload))
+    assert again.ok and not again.skipped
+    table = dbf.Table(str(book / "ARTRN.DBF"), codepage=S.CODEPAGE)  # PACK：行号全变，水位那一行对不上 → 整表重播
+    table.open(dbf.READ_WRITE)
+    try:
+        table.pack()
+    finally:
+        table.close()
+    assert dbf_refund.existing(book, entry, day) == dbf_refund._existing_scan(book, entry, day) == (again.docnum, CUSTOMER)
+
+
+def test_the_duplicate_check_reads_only_rows_added_since_the_last_time(book, monkeypatch):
+    """播种之后判重不再整表读 ARTRN：只读水位之后新增的行和挂这张原单的那几行。"""
+    payload = _refund()
+    entry, day = _entry(payload), dt.date(2026, 10, 26)
+    dbf_refund.existing(book, entry, day)   # 播种
+    scans = []
+    real_live = S.live_rows
+    monkeypatch.setattr(S, "live_rows", lambda t: scans.append(Path(t.filename).stem.upper()) or real_live(t))
+    real_iter = dbf.Table.__iter__
+    monkeypatch.setattr(dbf.Table, "__iter__", lambda t: scans.append("iter:" + Path(t.filename).stem.upper()) or real_iter(t))
+    assert dbf_refund.existing(book, entry, day) is None
+    assert not [name for name in scans if name.endswith("ARTRN")]
