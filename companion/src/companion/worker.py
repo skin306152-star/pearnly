@@ -40,6 +40,13 @@ UNREACHABLE_RECHECK_SECONDS = (5.0, 5.0, 5.0)
 UID_MISMATCH_COOLDOWN_SECONDS = 20.0
 UID_MISMATCH_REPEAT_WINDOW = 120.0
 _uid_mismatch_seen: dict = {}   # 任务号 → 上次在这台对不上的时刻（monotonic）
+# 同一张单因 Express 独占着要写的表（重算 / 期末 / 重建索引，``shared_write.commit`` 写前探到 → ``ACCOUNT_BUSY_LOCKED``）连续回报
+# 「等账套」的次数上限：到了转人工、带原因，不无限等（12-03 NLT 分支一，12-04 并入照写）。服务端每次歇 30 秒再派
+# （ack_rules.EXPRESS_OPEN_REST_SECONDS），20 次约 10 多分钟。只记在本机内存：CC 重启从头数。
+ERR_BUSY_TOO_LONG = "ACCOUNT_BUSY_TOO_LONG"
+BUSY_MAX_WAITS = 20
+BUSY_FORGET_SECONDS = 1800.0   # 这么久没再因占用回报这张单，计数作废（中间写成或转了别的结果）
+_busy_waits: dict = {}   # 任务号 → (连续占用次数, 上次回报时刻 monotonic)
 
 
 class AccountUnreachable(Exception):
@@ -162,6 +169,33 @@ def _note_uid_mismatch(task_id: str, now: Optional[float] = None) -> bool:
     repeat = task_id in _uid_mismatch_seen
     _uid_mismatch_seen[task_id] = moment
     return repeat
+
+
+def _note_busy(task_id: str, now: Optional[float] = None) -> int:
+    """记下这张单又因 Express 独占着账套没写成，回连续第几次（过期的计数先清掉）。"""
+    moment = time.monotonic() if now is None else now
+    for key, (_count, seen) in list(_busy_waits.items()):
+        if moment - seen > BUSY_FORGET_SECONDS:
+            _busy_waits.pop(key, None)
+    count = _busy_waits.get(task_id, (0, moment))[0] + 1
+    _busy_waits[task_id] = (count, moment)
+    return count
+
+
+def _ack_express_busy(qc, task, detail: str, meta=None) -> str:
+    """Express 独占着要写的表：没到上限按「等账套」回报（不烧重试次数，服务端歇一会儿再派）；到了上限转人工、带原因。"""
+    from .dbf_writer import ERR_WAITING_LOCK
+
+    count = _note_busy(str(task.id))
+    if count < BUSY_MAX_WAITS:
+        qc.ack_failure(task.id, detail, error_code=ERR_WAITING_LOCK, outcome="waiting_lock",
+                       **({"meta": meta} if meta else {}))
+        return "waiting_lock"
+    _busy_waits.pop(str(task.id), None)
+    log.warning(f"✗ dbf task {task.id} the account set stayed held in Express for {count} tries, needs a person")
+    qc.ack_failure(task.id, f"the account set stayed held in Express for {count} tries: {detail}",
+                   error_code=ERR_BUSY_TOO_LONG, outcome="needs_review", **({"meta": meta} if meta else {}))
+    return "needs_review"
 
 
 def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
@@ -319,6 +353,7 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
     if res.ok and glbal_unmarked:
         meta["glbal_unmarked"] = list(glbal_unmarked)[:40]  # 这张单有几格科目余额没标待重算：要人在 Express 里跑一次重算
     if res.ok:
+        _busy_waits.pop(str(task.id), None)
         log.info(f"✓ dbf task {task.id} → {res.docnum}")
         task_journal.remember(
             task_journal.key_of(task), {"docnum": res.docnum, "line_modes": res.line_modes, "meta": meta}
@@ -336,6 +371,14 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
         )
         return None
     outcome = _outcome_for(res.error_code)
+    from .dbf_writer import ERR_WAITING_LOCK
+
+    if res.error_code == ERR_WAITING_LOCK:   # 表被独占（W.Busy）或比对后改撞上别人（W.Conflict）：等账套，连续到上限转人工
+        log.warning(f"… dbf task {task.id} waiting_lock: {res.error_code} · {res.error}")
+        outcome = _ack_express_busy(qc, task, res.error, meta)
+        activity("log_record_fail", lang=cfg.ui_lang, err=res.error or res.error_code)
+        return outcome
+    _busy_waits.pop(str(task.id), None)
     log.warning(f"✗ dbf task {task.id} {outcome}: {res.error_code} · {res.error}")
     qc.ack_failure(
         task.id, res.error, error_code=res.error_code, outcome=outcome, meta=meta

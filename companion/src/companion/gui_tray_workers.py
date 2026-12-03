@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import threading
+import time
 from copy import copy
+from typing import Optional
 
 from PySide6.QtCore import QThread, Signal
 
@@ -11,6 +13,9 @@ from . import watchdog
 from .config import CompanionConfig
 from .i18n import MessageSpec, default_lang, http_status_category, normalize
 from .logger import get_logger
+
+# 直写一张时旁路盖存活时标的上限（秒）：一张单正常写完远低于此（照写之后一笔一次 APPLY，网络盘上十秒级）；过了还没写完当真卡住，交给看门狗
+DIRECT_WRITE_BEAT_SECONDS = 1800.0
 
 log = get_logger(__name__)
 
@@ -108,17 +113,21 @@ class PollWorker(QThread):
         except Exception:
             return ""
 
-    def _beating(self, run):
+    def _beating(self, run, limit: Optional[float] = None, name: str = "operator-liveness"):
         """代录一张要几十秒到几分钟（等人停手、Express 慢时等画面）：这段时间旁路每秒盖一次存活时标，看门狗不把取任务线程
         当卡死重启（11-01 录制机：暂停等人时判卡死 184 秒、重启取任务线程，新线程接着领后面的单，和还在录的那张撞在一起，
-        后面每张都「命令被禁用」）。代录自己有时限（画面宽限、服务器断线等待），真卡住由它转人工。"""
+        后面每张都「命令被禁用」）。代录自己有时限（画面宽限、服务器断线等待），真卡住由它转人工。
+        ``limit``：最多盖这么多秒，之后不再盖，真卡住（网络盘读写僵死）看门狗照样看得到；None 一直盖到做完。"""
         done = threading.Event()
+        until = None if limit is None else time.monotonic() + limit
 
         def beat():
             while not done.wait(1.0):
+                if until is not None and time.monotonic() > until:
+                    return
                 self._live.tick()
 
-        threading.Thread(target=beat, name="operator-liveness", daemon=True).start()
+        threading.Thread(target=beat, name=name, daemon=True).start()
         try:
             return run()
         finally:
@@ -143,7 +152,9 @@ class PollWorker(QThread):
             if _operator_task(task):
                 outcome = self._beating(lambda: write(cfg, queue, task))
             else:
-                outcome = write(cfg, queue, task)
+                # 直写一张在大账套上可能要几十秒（12-03 NLT 旧写法一笔 331 秒）：写的时候照样盖存活时标，看门狗不在正常的长写入
+                # 中途判卡死、重启取任务线程（5 分钟 3 次后停手不再领单）；超过上限才放手交给看门狗（12-04 照写后留着防极端情况）
+                outcome = self._beating(lambda: write(cfg, queue, task), limit=DIRECT_WRITE_BEAT_SECONDS, name="write-liveness")
         except Exception:
             batch["fail"] += 1
             batch["sessions"].add(_session(task))

@@ -3688,3 +3688,5 @@ void,void
 {who} restored this card,{who} restored this card
 {who} set the due date to {0},{who} set the due date to {0}
 {who}'s automation: {0} {1},{who}'s automation: {0} {1}
+"Express kept this account set open, so it was not written","Express kept this account set open, so it was not written"
+express.error.ACCOUNT_BUSY_TOO_LONG,"Express kept this account set open, so it was not written"
