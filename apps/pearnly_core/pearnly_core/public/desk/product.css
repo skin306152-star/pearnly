@@ -711,3 +711,10 @@ body.pearnly-product-desk .pearnly-field-help-slot {
 		margin: calc(-1 * var(--padding-xs));
 	}
 }
+
+/* 手机外壳高跟着此刻的整页可见高（`desk/keyboard.js` 第 5 条写 `--pearnly-page-height`，只在触屏设备）：框架 `.main-section` 定死 `100vh`，
+   iOS 在光标留在格里、键盘收起时可见高比它矮 34，文档多出一截、停在往上 34 处遮住页头（12-02 iPhone LINE）。左边侧栏（框架同样 `100vh`）
+   与它并排撑着文档高，一起跟。电脑不挂这个类，照原生 */
+html.pearnly-page-fit body.pearnly-product-desk :is(.main-section, .body-sidebar, .body-sidebar-placeholder) {
+	height: var(--pearnly-page-height, 100vh);
+}

@@ -12,7 +12,7 @@ const source = fs.readFileSync('apps/pearnly_core/pearnly_core/public/desk/keybo
 
 // 一个只够这份脚本用的假页面：元素有父子、样式、在页面里的位置；整页滚动与容器滚动都改它们在屏幕上的位置。
 function page({ layout = 800, meta = 'width=device-width, initial-scale=1', coarse = true, documentHeight = layout } = {}) {
-  const listeners = {}, viewListeners = {}, timers = [];
+  const listeners = {}, viewListeners = {}, windowListeners = {}, timers = [];
   // origin：元素坐标原点比布局视口低多少（Safari / 安卓为 0；iOS App 内嵌网页是可见区顶端，等于 offsetTop）
   const state = { scrollY: 0, scrolledBy: [], scrolledTo: [], origin: 0, frames: [] };
   const element = (props) => {
@@ -42,7 +42,7 @@ function page({ layout = 800, meta = 'width=device-width, initial-scale=1', coar
   };
   const body = element({ tagName: 'BODY' });
   const root = {
-    clientHeight: layout, clientWidth: 360, classList: { set: new Set(), toggle(name, on) { on ? this.set.add(name) : this.set.delete(name); } },
+    clientHeight: layout, clientWidth: 360, classList: { set: new Set(), toggle(name, on) { on ? this.set.add(name) : this.set.delete(name); }, add(name) { this.set.add(name); } },
     style: { vars: {}, setProperty(name, value) { this.vars[name] = value; }, removeProperty(name) { delete this.vars[name]; } },
   };
   const covers = [];  // 贴顶 / 贴底条：elementFromPoint 命中它们
@@ -76,9 +76,12 @@ function page({ layout = 800, meta = 'width=device-width, initial-scale=1', coar
     scrollBy: (x, y) => { state.scrollY += y; state.scrolledBy.push(y); },
     scrollTo: (x, y) => { state.scrollY = y; state.scrolledTo.push(y); },
     get scrollY() { return state.scrollY; },
+    get innerHeight() { return state.innerHeight ?? layout; },
+    addEventListener: (name, fn) => { windowListeners[name] = fn; },
     requestAnimationFrame: (fn) => { state.frames.push(fn); },
   };
-  vm.runInNewContext(source, { window, document });
+  // 时钟：state.clock 给了就用它（测「收起 1.5 秒之后」），否则真时间
+  vm.runInNewContext(source, { window, document, Date: { now: () => state.clock ?? Date.now() } });
   const flush = () => { while (timers.length || state.frames.length) (timers.shift() || state.frames.shift())(); };
   return {
     body, root, view, viewport, state, covers, element, flush, listeners, viewListeners, probes,
@@ -124,7 +127,7 @@ test('a field on the page is scrolled above the keyboard, and only then', () => 
   // 键盘收起：类名与变量都清掉，弹窗回到原样
   p.keyboard(800);
   assert.ok(!p.root.classList.set.has('pearnly-keyboard-open'));
-  assert.deepEqual(p.root.style.vars, {});
+  assert.deepEqual(Object.keys(p.root.style.vars).filter((k) => k !== '--pearnly-page-height'), [], 'only the page height stays');
   assert.equal(p.probes.length, 0, 'the probe goes with the keyboard');
 });
 
@@ -133,7 +136,7 @@ test('the viewport shrinking without a focused text field changes nothing', () =
   p.keyboard(400);
   p.keyboard(700);
   assert.ok(!p.root.classList.set.has('pearnly-keyboard-open'));
-  assert.deepEqual(p.root.style.vars, {});
+  assert.deepEqual(Object.keys(p.root.style.vars).filter((k) => k !== '--pearnly-page-height'), [], 'only the page height stays');
   assert.deepEqual(p.state.scrolledBy, []);
 });
 
@@ -404,5 +407,58 @@ test('with the page already back in place, focus leaving the next control does n
   p.focus(tapped);
   p.blur();
   assert.equal(appended, 0, 'no ruler measured');
+  assert.deepEqual(p.state.scrolledTo, []);
+});
+
+// 12-02 iPhone LINE 黄框录屏回放：百度键盘用自己的「收起键盘」键收起、光标还留在格里——可见高 734（整屏 768 少 34），
+// 外壳原来定死 768，文档停在往上 34 处遮住页头。外壳高跟着可见高（--pearnly-page-height），焦点离开后再核一次拉回
+test('replay 12-02 iPhone LINE: keyboard hidden with focus kept fits the shell to 734; blur later still settles back', () => {
+  const p = page({ layout: 768 });
+  assert.equal(p.root.style.vars['--pearnly-page-height'], '768px', 'fitted on load');
+  const field = input(p, { top: 600 });
+  p.focus(field);                       // 13.07 focus（sy0 ih768 vv768）
+  p.state.innerHeight = 477;
+  p.state.scrollY = 291;
+  p.keyboard(334, 291);                 // 13.23 键盘弹起：vv334@291、sy291
+  assert.equal(p.root.style.vars['--pearnly-page-height'], '768px', 'not touched while the keyboard is up');
+  p.state.innerHeight = 734;
+  p.state.scrollY = 34;
+  p.keyboard(734, 0);                   // 13.75 键盘收起、没有失焦：ih734 vv734@0 sy34
+  assert.equal(p.root.style.vars['--pearnly-page-height'], '734px', 'the shell follows the 734 visible height');
+  assert.deepEqual(p.state.scrolledTo, [], 'focus still on the field: nothing pulled yet');
+  p.blur();                              // 18.86 真失焦
+  assert.equal(p.state.scrollY, 0, 'pulled back once focus leaves');
+  p.state.innerHeight = 768;
+  p.keyboard(768, 0);                   // 18.93 ih768 vv768
+  assert.equal(p.root.style.vars['--pearnly-page-height'], '768px');
+});
+
+test('a skipped pull-back is retried when the visible area returns to full height with focus still kept', () => {
+  const p = page({ layout: 768 });
+  const field = input(p, { top: 600 });
+  p.focus(field);
+  p.keyboard(334, 291);
+  p.state.scrollY = 34;
+  p.keyboard(734, 0);                   // 收起、焦点还在：跳过，记下待核
+  assert.deepEqual(p.state.scrolledTo, []);
+  p.viewListeners.resize && (() => { p.view.height = 768; p.viewListeners.resize(); p.flush(); })();
+  assert.equal(p.state.scrollY, 34, 'focus still kept on a typing field: still not pulled (picking)');
+  p.blur();
+  assert.equal(p.state.scrollY, 0);
+});
+
+test('a pending re-check that finds the page already back clears the mark: a later full-height resize opens no new pull-back window', () => {
+  const p = page({ layout: 768 });
+  const field = input(p, { top: 600 });
+  p.focus(field);
+  p.keyboard(334, 291);
+  p.state.scrollY = 34;
+  p.keyboard(734, 0);                   // 收起、焦点还在：记下待核
+  p.state.scrollY = 0;                  // 外壳跟上 734 后 iOS 自己回到顶（v3 真机 26.87→26.89）
+  p.blur();                              // 待核：已在原处，不用拉
+  p.state.clock = Date.now() + 2000;    // 收起 1.5 秒之后
+  p.state.scrollY = 40;                 // 人自己拉了文档（Safari 收地址栏）
+  p.view.height = 768; p.viewListeners.resize(); p.flush();
+  assert.equal(p.state.scrollY, 40, 'no stale pending pulls the page back');
   assert.deepEqual(p.state.scrolledTo, []);
 });

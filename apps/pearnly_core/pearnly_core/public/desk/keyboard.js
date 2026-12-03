@@ -177,17 +177,31 @@
 	// 焦点还在要键盘 / 选择器的格上（切到下一格、键盘换成下拉选择器或日期滚轮）：不滚，等焦点离开这类格再核
 	const picking = (el) => !!el && (typing(el) || el.tagName === "SELECT"
 		|| (el.tagName === "INPUT" && ["date", "datetime-local", "month", "time", "week"].includes((el.type || "").toLowerCase())));
+	let pending = false;  // 收起时焦点还在格上、当时没拉回：焦点离开或可见区回到整屏时再核一次（不受 1.5 秒窗口限制）
 	const back = () => {
 		if (open || Date.now() - closed > 1500 || Math.abs((window.scrollY || 0) - rest) < 1) return;
-		if (picking(document.activeElement)) return;
+		if (picking(document.activeElement)) { pending = true; return; }
+		pending = false;
 		const page = document.scrollingElement || root;
 		if (page.scrollHeight <= screen + 1) window.scrollTo(0, rest);
 	};
 	const settleBack = () => {
+		pending = false;  // 这次核过就清；焦点仍在格上时 back() 会再记上
 		closed = Date.now();
 		screen = screenful();
 		back();
 		window.setTimeout(back, 400);
+	};
+	// 5. 手机外壳高跟着此刻的整页可见高（12-02 iPhone LINE 黄框读数：百度键盘用自己的「收起键盘」键收起、光标还留在格里时，iOS 给的
+	//    可见高是 734，整屏 768 少 34；框架外壳 `.main-section` 定死 `100vh`（768），文档就比可见区高 34、停在往上 34 处，页头被遮；
+	//    光标一离开可见高回到 768 才好）。键盘没弹起时把 `innerHeight` 写进 `--pearnly-page-height`，外壳按它（product.css），
+	//    文档始终等于可见区、没有多出来的一截可停；键盘弹起期间不动（那时由第 3 条把格子摆进可见区）。CC 对话页同理（`viewport.ts`）。
+	const fit = () => {
+		if (open) return;
+		const height = Math.round(window.innerHeight || 0);
+		if (!height) return;
+		root.style.setProperty("--pearnly-page-height", `${height}px`);
+		root.classList.add("pearnly-page-fit");
 	};
 	const measure = () => {
 		if (Math.abs(view.width - wide) > 1) {
@@ -200,9 +214,10 @@
 			root.style.setProperty("--pearnly-visible-top", `${view.offsetTop}px`);
 			root.style.setProperty("--pearnly-visible-height", `${view.height}px`);
 		}
-		if (now === open) return;
+		if (now === open) return fit();
 		open = now;
 		root.classList.toggle("pearnly-keyboard-open", open);
+		fit();
 		if (!open) settleBack();
 		if (open) {
 			probe = document.createElement("div");
@@ -218,6 +233,8 @@
 		}
 	};
 
+	fit();
+	window.addEventListener("resize", () => window.setTimeout(fit, 0));
 	document.addEventListener("focusin", (event) => {
 		// 弹键盘前文档在哪：从别处点进来时记；在这类格之间切换（上一格刚收起键盘、iOS 推上去的还没回来）不改
 		if (!open && !picking(event.relatedTarget)) rest = window.scrollY || 0;
@@ -235,12 +252,13 @@
 			measure();
 			// 键盘已收（换成选择器那种）而焦点这才离开这类格：文档确实不在原处才再核一次（点按钮、勾选框这类没弹过键盘的不量、不开窗口，
 			// 不然这 1.5 秒里人自己拉文档（Safari 收地址栏）会被拉回去）
-			if (!open && !picking(document.activeElement) && Math.abs((window.scrollY || 0) - rest) >= 1) settleBack();
+			if (!open && !picking(document.activeElement) && (pending || Math.abs((window.scrollY || 0) - rest) >= 1)) settleBack();
 		}, 0);
 	});
 	// 键盘弹出是一段动画，可见区连着变好几次：停下来再摆
 	view.addEventListener("resize", () => {
 		measure();
+		if (!open && pending && view.height >= tall - 1) return settleBack();
 		if (!open) return back();
 		later(80);
 		if (settle) window.clearTimeout(settle);
