@@ -85,7 +85,6 @@ def test_a_stock_entry_is_looked_up_by_the_express_detail_index(book, monkeypatc
 
     seen = []
     monkeypatch.setattr(cdx_reindex, "runner_available", lambda: True)
-    monkeypatch.setattr(cdx_reindex, "reindex", lambda account_dir, tables: None)
     monkeypatch.setattr(shared_write, "_apply_with_runner", shared_write.apply_with_dbf)
     monkeypatch.setattr(account_lock, "exclusive_tables", lambda account_dir, tables: [])
     monkeypatch.setattr(cdx_reindex, "verify_indexed", lambda account_dir, header, docnum, **_k: seen.append((header, docnum)))

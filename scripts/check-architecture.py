@@ -110,11 +110,11 @@ def check_ocr_replay(root):
     return errors
 
 
-# 直写 Express 只能经共享增量写（照写全路径，主会话 12-04）：CC 桌面版里除 ``shared_write.py`` 以外，凡是 dbf 库 READ_WRITE 打开、
-# ``append_native(`` 追加、``dbf.write(`` 改字段、调 runner 整表重建（``cdx_reindex.reindex(`` / ``"REINDEX"``）的地方都按文件计数，
-# 不得多于基线（scripts/express-direct-writes-baseline.json）；新文件出现即拦。各路径改到记录器后基线逐个降到 0。
+# 直写 Express 只能经共享增量写（照写全路径，主会话 12-04；用户要求零容忍）：CC 桌面版里除 ``shared_write.py``（记录器与执行器）以外，
+# 凡是 dbf 库 READ_WRITE 打开、``append_native(`` 追加、``dbf.write(`` 改字段、调 runner 整表重建（``cdx_reindex.reindex(`` / ``"REINDEX"``）、
+# 旧写法的整表备份 / 拷回 / 重建（``_backup( _restore( _reindex(``、``IndexBatch``）一律拦，没有基线可加。新单据类型照
+# docs/development/architecture.md「直写 Express」一节：记录器 + ``shared_write.commit`` + 回归插件。
 DIRECT_WRITE_ROOT = "companion/src/companion"
-DIRECT_WRITE_BASELINE = "scripts/express-direct-writes-baseline.json"
 DIRECT_WRITE_EXEMPT = {"shared_write.py"}
 DIRECT_WRITE_PATTERNS = {
     "READ_WRITE": re.compile(r"\bdbf\.READ_WRITE\b"),
@@ -143,18 +143,9 @@ def direct_writes(root):
 
 
 def check_express_direct_writes(root):
-    errors = []
-    baseline_path = root / DIRECT_WRITE_BASELINE
-    if not (root / DIRECT_WRITE_ROOT).is_dir() or not baseline_path.is_file():
-        return errors
-    baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
-    for relative, counts in direct_writes(root).items():
-        allowed = baseline.get(relative, {})
-        for name, n in counts.items():
-            if n > allowed.get(name, 0):
-                errors.append(f"{DIRECT_WRITE_ROOT}/{relative}: {n} × {name} (baseline {allowed.get(name, 0)}) — "
-                              "Express is written only through shared_write.Recorder / commit")
-    return errors
+    return [f"{DIRECT_WRITE_ROOT}/{relative}: {n} × {name} — Express is written only through shared_write.Recorder / commit "
+            "(docs/development/architecture.md, direct Express writes)"
+            for relative, counts in direct_writes(root).items() for name, n in counts.items()]
 
 
 # Cowork 识别的 Cloud Run 镜像只拷 Dockerfile 里列的那几个目录 / 文件（ADR-0015）：从服务入口出发，模块顶层导入

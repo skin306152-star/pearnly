@@ -1,14 +1,7 @@
-"""后台重建 Express 账套 CDX 索引 + 索引回查(替换无效的 python `dbf` reindex)。
-
-companion 用 python `dbf` 写完记录后,Express 仍看不到该单——它靠结构化复合索引 CDX
-导航,而 `dbf.Table().reindex()` 对 Express CDX 是 no-op。本模块驱动随包内置的
-`cdx_reindex_runner.exe`(Harbour DBFCDX · GTNUL 编译)在后台:
-  · REINDEX —— 打开 Express 现存 CDX(tag 名/key 全保留),重建同名标签;
-  · SEEK    —— 用 Express 自己的索引 key 回查刚写的单/明细/主档,确认可被 Express 查到。
-等价 PACK/Reindex 的索引效果,但不开 Express、不需用户值守。
-
-runner 不在(未发版/兼容机)→ `runner_available()` 返 False,调用方回落旧行为(CDX 靠夜间
-PACK 兜),不报错。runner 在但失败/超时 → 抛 CdxReindexError,调用方回滚 + 转 needs_review。
+"""随包 runner（``cdx_reindex_runner.exe``，Harbour DBFCDX · GTNUL 编译）的调用：按 Express 自己的索引回查（``SEEK`` / ``SSEEK``）、
+列标签（``TAGS``）、自检（:func:`runner_status`）。写账一律经共享增量写（``shared_write``：runner ``APPLY``，索引随写增量维护）；
+12-04 照写起不再整表重建索引（旧的整表重建与批末重建都已删，机器闸 ``check_express_direct_writes`` 零容忍拦回来）。
+runner 不在（未发版 / 兼容机）→ :func:`runner_available` 返 False，正式包整单拒写转人工；开发 / 测试见 :func:`dbf_fallback_allowed`。
 """
 
 from __future__ import annotations
@@ -20,14 +13,14 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Optional, Tuple
+from typing import Optional, Tuple
 
 from .logger import get_logger
 
 log = get_logger(__name__)
 
 _RUNNER_NAME = "cdx_reindex_runner.exe"
-_TIMEOUT_S = 90  # 单表;GLJNLIT 等大表经 SMB 重建留余量
+_TIMEOUT_S = 90  # 一次回查 / 列标签;网络盘上留余量
 _NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW:不闪控制台窗
 
 # Express 固定索引(真 DATAT 实测·跨 AR/AP 同构):回查用。
@@ -38,19 +31,11 @@ TAG_STMAS_CODE = ("STMAS", "STMAS1")  # 商品主档按 STKCOD
 
 
 class CdxReindexError(Exception):
-    """runner 在但 REINDEX/回查失败 —— 调用方应回滚 + 转 needs_review/failed。"""
+    """runner 在但回查 / 列标签失败 —— 调用方撤回 + 转 needs_review/failed。"""
 
 
 class CdxBusyError(CdxReindexError):
-    """账套被占用(Express 正开着该表 → EXCLUSIVE 拿不到)→ 调用方回滚 + 转 waiting_lock 重试。"""
-
-
-# 独占失败/被占用的错误特征(Harbour 错误描述 · 大小写无关)。SMB 上独占被拒时,USE 常未
-# 建好工作区 → REINDEX 报 "Workarea not in use";一并归类为占用(交调用方走重试,不当硬失败)。
-_BUSY_TOKENS = (
-    "lock", "denied", "sharing", "used by", "being used", "占用", "在使用", "share",
-    "workarea", "in use",
-)
+    """runner 超时（多半是 Express 正独占着这张表）→ 调用方撤回 + 转 waiting_lock 重试。"""
 
 
 @dataclass
@@ -73,7 +58,7 @@ def runner_available() -> bool:
     return runner_path().is_file()
 
 
-# 只改 DBF、不重建 CDX 的回落只给开发 / 测试（合成表没有 Express 结构化 CDX）：正式包缺重建程序或重建失败时整单拒写、
+# 开发回落（``shared_write.apply_with_dbf``：Python 执行器只改 DBF、不碰 CDX）只给开发 / 测试（合成表没有 Express 结构化 CDX）：正式包缺 runner 时整单拒写、
 # 转人工（``REINDEX_UNAVAILABLE``）。10-25 测试机：用仓库源码离线写真 T 账套走了回落，Express 开单据报 -330 后退出。
 DBF_FALLBACK_ENV = "PEARNLY_ALLOW_DBF_REINDEX"
 _status_cache: dict = {}
@@ -96,9 +81,7 @@ def runner_status() -> str:
             import dbf
 
             with tempfile.TemporaryDirectory() as folder:
-                table = dbf.Table(str(Path(folder) / "PROBE.DBF"), "PROBE C(1)", dbf_type="db3")
-                table.open(dbf.READ_WRITE)
-                table.close()
+                dbf.Table(str(Path(folder) / "PROBE.DBF"), "PROBE C(1)", dbf_type="db3")   # 建表即落盘（建完是关着的）
                 out = _run("TAGS", Path(folder), "PROBE")
             value = "ok" if "used=.T." in out else "broken"
         except Exception:  # noqa: BLE001  起不来、超时都算不能跑
@@ -110,7 +93,7 @@ def runner_status() -> str:
 def _run(action: str, account_dir: Path, table: str, tag: str = "x", key: str = "x") -> str:
     """调 runner 一次,返回它写进本地临时 log 的文本(cp874 容错解码)。
 
-    log 走本地临时文件(不在共享账套留垃圾、避并发干扰)。REINDEX/无关动作的 tag/key
+    log 走本地临时文件(不在共享账套留垃圾、避并发干扰)。无关动作的 tag/key
     传占位 "x"(runner 忽略),只为保证显式 log 路径落在第 6 个位置参数上。
     """
     exe = runner_path()
@@ -140,18 +123,6 @@ def _run(action: str, account_dir: Path, table: str, tag: str = "x", key: str = 
 def _runner_error(out: str) -> Optional[str]:
     m = re.search(r"^error=(.+)$", out, re.MULTILINE)
     return m.group(1).strip() if m else None
-
-
-def reindex(account_dir: Path, tables: Iterable[str]) -> None:
-    """逐表重建 CDX。任一表失败/未确认重建 → 抛 CdxReindexError(调用方回滚)。"""
-    for t in tables:
-        out = _run("REINDEX", Path(account_dir), t)
-        if "reindex_done=.T." not in out:
-            err = _runner_error(out) or out.strip().replace("\n", " ")[:200]
-            low = err.lower()
-            if any(tok in low for tok in _BUSY_TOKENS):
-                raise CdxBusyError(f"REINDEX {t} 账套被占用: {err}")
-            raise CdxReindexError(f"REINDEX {t} failed: {err}")
 
 
 def tags(account_dir: Path, table: str) -> Tuple[int, Tuple[Tuple[str, str], ...]]:

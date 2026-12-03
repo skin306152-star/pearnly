@@ -25,24 +25,6 @@ def test_runner_path_dev_points_at_native_exe():
     assert p.parent.name == "native"
 
 
-def test_reindex_ok_when_done_marker_present(monkeypatch):
-    _patch_run(monkeypatch, "action=REINDEX\nused=.T. ordcount=4\nreindex_done=.T. ordcount=4\n")
-    C.reindex(_AD, ["ISRUN"])  # 不抛即通过
-
-
-def test_reindex_raises_on_error(monkeypatch):
-    _patch_run(monkeypatch, "action=REINDEX\nerror=open failed\n")
-    with pytest.raises(C.CdxReindexError) as e:
-        C.reindex(_AD, ["ARTRN"])
-    assert "ARTRN" in str(e.value) and "open failed" in str(e.value)
-
-
-def test_reindex_raises_when_no_done_marker(monkeypatch):
-    _patch_run(monkeypatch, "action=REINDEX\nused=.T. ordcount=0\n")
-    with pytest.raises(C.CdxReindexError):
-        C.reindex(_AD, ["STMAS"])
-
-
 def test_seek_found_parses_fields(monkeypatch):
     _patch_run(
         monkeypatch,
@@ -67,13 +49,6 @@ def test_verify_indexed_raises_when_missing(monkeypatch):
     _patch_run(monkeypatch, "seek_found=.F.\n")
     with pytest.raises(C.CdxReindexError):
         C.verify_indexed(_AD, C.TAG_AP_DOCNUM, "RR000000-001")
-
-
-def test_reindex_busy_error_when_lock_token(monkeypatch):
-    # 错误描述含占用特征 → CdxBusyError(可被调用方转 waiting_lock)。
-    _patch_run(monkeypatch, "action=REINDEX\nerror=open error: sharing violation\n")
-    with pytest.raises(C.CdxBusyError):
-        C.reindex(_AD, ["ARTRN"])
 
 
 def test_busy_is_subclass_of_reindex_error():

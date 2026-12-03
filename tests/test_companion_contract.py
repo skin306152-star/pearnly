@@ -2064,10 +2064,11 @@ class GuidedPayload(unittest.TestCase):
         cells = ["21-02-01-00||12: no GLBAL row", "11-04-02-00||2027-01-05: period not in this fiscal year"]
         self.assertEqual(self.common.sanitize_push_meta({"glbal_unmarked": cells}), {"glbal_unmarked": cells})
         self.assertEqual(self.common.sanitize_push_meta({"glbal_unmarked": "x"}), {})
-        # 每条写分录的直写都调同一步；收款 12-03 起走共享增量写，同一规则算成操作清单并进同一次 APPLY（``glbal_mark.ops``）
+        # 每条写分录的直写都调同一步：同一规则算成操作清单并进同一次 APPLY（``glbal_mark.ops``；12-04 照写起直接写盘的 mark 已删）
         for name in ("dbf_writer.py", "dbf_sales.py", "dbf_refund.py", "pos_journal.py", "dbf_stock.py", "dbf_void.py"):
-            text = (COMPANION / name).read_text(encoding="utf-8")   # 旧写法 mark、记录器写法 ops（照写全路径）都认
-            self.assertTrue("glbal_mark.mark(account_dir," in text or "glbal_mark.ops(account_dir," in text, name)
+            text = (COMPANION / name).read_text(encoding="utf-8")
+            self.assertIn("glbal_mark.ops(account_dir,", text, name)
+        self.assertNotIn("def mark(", (COMPANION / "glbal_mark.py").read_text(encoding="utf-8"))
         self.assertIn("ops += glbal_mark.ops(account_dir, written)", (COMPANION / "dbf_receipt.py").read_text(encoding="utf-8"))
 
     def test_vouchers_express_saved_unbalanced_during_a_receipt_write_reach_the_server(self):

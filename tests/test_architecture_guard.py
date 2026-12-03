@@ -109,6 +109,20 @@ class ArchitectureGuard(unittest.TestCase):
         self.assertTrue(any("compatibility entry" in x for x in guard.check(self.root)))
 
 
+    def test_any_direct_express_write_outside_shared_write_is_rejected_with_no_baseline(self):
+        """照写（12-04，用户要求零容忍）：CC 桌面版里除 shared_write.py 外，任何旧写法都拦，没有基线可加。"""
+        package = self.root / "companion/src/companion"
+        package.mkdir(parents=True)
+        (package / "shared_write.py").write_text("t.open(dbf.READ_WRITE)\n")   # 记录器的执行器本身
+        (package / "dbf_new_doc.py").write_text("def write(rec):\n    rec.append('ARTRN', {})\n")
+        self.assertEqual(guard.check_express_direct_writes(self.root), [])
+        for bad in ("t.open(dbf.READ_WRITE)", "S.append_native(t, row)", "dbf.write(r, X=1)", "cdx_reindex.reindex(d, ('ARTRN',))",
+                    "_backup(d, ('ARTRN',))", "_restore(d, b)", "_reindex(d)", "batch = IndexBatch()"):
+            (package / "dbf_new_doc.py").write_text(f"def write(d, t, r, row, b):\n    {bad}\n")
+            self.assertTrue(guard.check_express_direct_writes(self.root), bad)
+        self.assertFalse((self.root / "scripts/express-direct-writes-baseline.json").exists())
+
+
 class ProductDeclarations(unittest.TestCase):
     """ADR-009: a product declares its own catalog, menu and glossary."""
 

@@ -15,24 +15,21 @@ Express 原生保存一张单（11-12 正版 Express，Process Monitor 抓取 + 
 照原生的另外两种情形（11-12 测试机2 正版 Express、`70EXP\\test` 原生录 RR0000025 / RR0000026，录前录后比 GLBAL 原始字节）：
 - 那一位是空格（这一期还没算过，重算时整期照算）：Express 不碰 → 我们也不写、不报；
 - 对应的「科目 + 部门」行不存在：Express **追加一行**——科目码、部门照填，项目、计算状态全空格，金额栏全 0，表头只改行数 →
-  我们照样追加（:func:`dbf_schema.append_native`），并且**只在这种情形**重建 GLBAL 的索引（追加改了 CDX；写前备份与占用探测
-  本来就含 GLBAL，回滚连 CDX 一起还原）。常见情形仍只改一个字符、不重建。
+  我们照样追加（记成一条追加，索引随 runner ``APPLY`` 增量维护）。常见情形只改一个字符。
 
 还没证据、**不猜**的情形（主会话 11-12）：这几格不写，记进回执 ``meta.glbal_unmarked``（「科目|部门|期: 原因」），由人跑一次重算：
 - 单据日期不在 ISPRD 的本年度与下一年度里（判不出期间）；
 - 那一位不是 ``'1'``、``'0'`` 也不是空格；
 - 账套没有 GLBAL 表。
 
-写完立即读回：要标的位都是 ``'0'``，否则抛写盘的读回错误（``READBACK_VERIFY_FAILED``，同各写路的读回不符），由调用方整单回滚
-（GLBAL 已在各写路的写前备份里）。
+算成操作清单（:func:`ops`：比对后改 ``CALSTA`` + 缺行照原生追加），由各写路并进同一个记录器、同一次 ``APPLY``；写后读回与撤回
+由 ``shared_write.commit`` 统一做。12-04 照写起不再有直接写盘的 ``mark``（机器闸零容忍）。
 
-调用方式（各写路在写完 GLJNLIT、关表之后）::
+调用方式（各写路记完 GLJNLIT 之后，一个记录器里多段分录汇总后只调一次）::
 
-    entries = [...]                       # 刚追加 / 改过的 GLJNLIT 行（dict，至少有 ACCNUM、DEPCOD、VOUDAT）
-    glbal_mark.mark(account_dir, entries)
+    rec.extend(glbal_mark.ops(account_dir, written))   # written：本单全部 GLJNLIT 行（dict，至少有 ACCNUM、DEPCOD、VOUDAT）
 
 没标上的格由 :func:`collecting` 收集（``worker._handle_dbf_task`` 包住一次写入），随回执 ``meta.glbal_unmarked`` 回云端。
-收款分支（``pearnly/collection-cc-chat``）的写路合入后同样在写完 GLJNLIT 后调 :func:`mark`，并把 GLBAL 加进它的写前备份（:data:`TABLE`）。
 """
 
 from __future__ import annotations
@@ -106,56 +103,6 @@ def _cells(account_dir, entries: Iterable) -> List[Tuple[str, str, Optional[dt.d
     return out
 
 
-def mark(account_dir, entries: Iterable) -> List[str]:
-    """把这些分录行对应的 GLBAL 格标成待重算；返回没标上的格（同时记进 :func:`collecting`）。"""
-    cells = _cells(account_dir, entries)
-    if not cells:
-        return []
-    path = Path(account_dir) / f"{TABLE}.DBF"
-    if not path.is_file():
-        skipped = [f"{acc}|{dep}|: {REASON_NO_TABLE}" for acc, dep, _day_ in cells]
-        for text in skipped:
-            _note(text)
-        return skipped
-    wanted, skipped = _wanted(account_dir, cells)
-    changed = []  # (recno, 位)
-    appended = []  # (recno, 科目, 部门)
-    table = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
-    table.open(dbf.READ_WRITE)
-    try:
-        if FIELD not in {name.upper() for name in table.field_names}:
-            skipped += [f"{acc}|{dep}|{index}: {REASON_NO_TABLE}" for (acc, dep), spots in wanted.items() for index in spots]
-            wanted = {}
-        found = set()
-        for rec in S.live_rows(table):
-            key = (_text(rec["ACCNUM"]), _text(rec["DEPCOD"]))
-            spots = wanted.get(key)
-            if not spots:
-                continue
-            found.add(key)
-            text, touched, odd = _marked(str(rec[FIELD] or ""), spots, key)
-            skipped += odd
-            changed += [(dbf.recno(rec), index) for index in touched]
-            if touched:
-                with rec as fields:
-                    fields[FIELD] = text
-        for acc, dep in wanted:
-            if (acc, dep) not in found:  # 照原生追加一行：计算状态全空格（这一期还没算过），不用再标
-                S.append_native(table, {"ACCNUM": acc, "DEPCOD": dep})
-                appended.append((dbf.recno(table[-1]), acc, dep))
-    finally:
-        table.close()
-    _verify(path, changed)
-    if appended:
-        _verify_appended(path, appended)
-        from .dbf_writer import _reindex  # 写盘与重建索引在 dbf_writer（它导入本模块，这里按需导入免得互相导入）
-
-        _reindex(Path(account_dir), (TABLE,))
-    for text in skipped:
-        _note(text)
-    return skipped
-
-
 def _wanted(account_dir, cells) -> Tuple[dict, List[str]]:
     """要标的格 → ``({(科目, 部门): {位}}, 判不出期间的格)``。"""
     calendar = fiscal_period.load(account_dir)
@@ -184,7 +131,7 @@ def _marked(state: str, spots, key) -> Tuple[str, List[int], List[str]]:
 
 
 def ops(account_dir, entries: Iterable) -> list:
-    """共享增量写（``shared_write``）用：同 :func:`mark` 的规则，算成操作清单而不写盘——要改的行比对后把 ``CALSTA`` 换成标好的值，
+    """共享增量写（``shared_write``）用：按上面的规则算成操作清单而不写盘——要改的行比对后把 ``CALSTA`` 换成标好的值，
     没有的「科目 + 部门」行照原生追加（索引由 runner 增量维护，不再重建）。没标上的格照旧记进 :func:`collecting`。"""
     from . import shared_write as W
 
@@ -224,36 +171,4 @@ def ops(account_dir, entries: Iterable) -> list:
     return out
 
 
-def _verify(path: Path, changed: List[Tuple[int, int]]) -> None:
-    if not changed:
-        return
-    table = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
-    table.open(dbf.READ_ONLY)
-    try:
-        for recno, index in changed:
-            state = str(table[recno][FIELD] or "")
-            if len(state) < index or state[index - 1] != PENDING:
-                from .dbf_writer import ERR_VERIFY, _WriteError  # 写盘错误类在 dbf_writer（它导入本模块，这里按需导入免得互相导入）
-
-                raise _WriteError(f"GLBAL row {recno} {FIELD} position {index} is {state!r} after marking", ERR_VERIFY,
-                                  {"kind": "readback_verify", "table": TABLE, "recno": recno})
-    finally:
-        table.close()
-
-
-def _verify_appended(path: Path, appended: List[Tuple[int, str, str]]) -> None:
-    table = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
-    table.open(dbf.READ_ONLY)
-    try:
-        for recno, acc, dep in appended:
-            rec = table[recno] if recno < len(table) else None
-            if rec is None or (_text(rec["ACCNUM"]), _text(rec["DEPCOD"]), str(rec[FIELD] or "").strip()) != (acc, dep, ""):
-                from .dbf_writer import ERR_VERIFY, _WriteError
-
-                raise _WriteError(f"GLBAL row {recno} for {acc}|{dep} not appended as expected", ERR_VERIFY,
-                                  {"kind": "readback_verify", "table": TABLE, "recno": recno})
-    finally:
-        table.close()
-
-
-__all__ = ["TABLE", "collecting", "mark", "ops"]
+__all__ = ["TABLE", "collecting", "ops"]
