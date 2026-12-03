@@ -430,16 +430,9 @@ def reserved(book_key, docnums, exclude=None) -> dict:
     docnums = sorted(set(docnums or ()))
     if not docnums:
         return {}
-    lines = frappe.get_all(INVOICE, filters={"parenttype": DOCTYPE, "docnum": ["in", docnums]},  # bounded: 见 limit
-                           fields=["parent", "docnum", "amount"], limit_page_length=contracts.MAX_INVOICES * 200)
-    parents = sorted({row.parent for row in lines if row.parent != exclude})
-    if not parents:
+    lines = _reserving_lines(book_key, docnums, exclude)
+    if not lines:
         return {}
-    heads = {row.name: row for row in frappe.get_all(  # 只认同一本账套的收款记录（别家公司 / 别的年度账套同号的不算）
-        DOCTYPE, filters={"name": ["in", parents], "book_key": book_key, "status": ["in", [*contracts.RESERVING, contracts.WRITTEN]]},
-        fields=["name", "status", "written_at"], limit_page_length=len(parents))}
-    lines = [{**row, "status": heads[row.parent].status, "written_at": heads[row.parent].written_at}
-             for row in lines if row.parent in heads]
     read = {row.docnum: row.read_at for row in frappe.get_all(  # bounded: 本笔用到的几张
         snapshot.DOCTYPE, filters={"book_key": book_key, "docnum": ["in", docnums]}, fields=["docnum", "read_at"],
         limit_page_length=len(docnums))}
@@ -451,6 +444,35 @@ def reserved(book_key, docnums, exclude=None) -> dict:
             continue  # 快照已经是写后的余额
         out[row["docnum"]] = out.get(row["docnum"], contracts.ZERO) + contracts.money(row["amount"] or 0)
     return out
+
+
+RESERVING_PAGE = 1000
+
+
+def _reserving_lines(book_key, docnums, exclude=None) -> list:
+    """:func:`reserved` 要算的收款明细：本笔用到的单号、所属收款记录在同一本账套、占用中或已写入（``exclude`` 那笔除外），
+    每行带所属记录的状态与写入时刻。12-03 #10：原来只读前 ``MAX_INVOICES * 200`` 行明细就停，发票号每年每家公司都重复
+    （别家账套、已撤回的同号明细都算在这一万行里），超出的静默截断、占用少算；现在明细与所属记录都按页读完
+    （每页 :data:`RESERVING_PAGE`，读到不满一页为止），不截断。"""
+    lines, start = [], 0
+    while True:
+        page = frappe.get_all(  # bounded: 按页读完  loop-query: 分页读同一个查询，不是逐行
+            INVOICE, filters={"parenttype": DOCTYPE, "docnum": ["in", list(docnums)]},
+            fields=["parent", "docnum", "amount"], order_by="name asc", limit_start=start, limit_page_length=RESERVING_PAGE)
+        lines.extend(row for row in page if row.parent != exclude)
+        if len(page) < RESERVING_PAGE:
+            break
+        start += RESERVING_PAGE
+    parents = sorted({row.parent for row in lines})
+    heads = {}
+    for index in range(0, len(parents), RESERVING_PAGE):  # 只认同一本账套的收款记录（别家公司 / 别的年度账套同号的不算）
+        chunk = parents[index:index + RESERVING_PAGE]
+        heads.update({row.name: row for row in frappe.get_all(  # bounded: 一批最多 RESERVING_PAGE 个  loop-query: 按批取，不是逐行
+            DOCTYPE, filters={"name": ["in", chunk], "book_key": book_key,
+                              "status": ["in", [*contracts.RESERVING, contracts.WRITTEN]]},
+            fields=["name", "status", "written_at"], limit_page_length=len(chunk))})
+    return [{**row, "status": heads[row.parent].status, "written_at": heads[row.parent].written_at}
+            for row in lines if row.parent in heads]
 
 
 def _open_rows(book_key, customer, exclude=None, locked=None, used=()) -> dict:

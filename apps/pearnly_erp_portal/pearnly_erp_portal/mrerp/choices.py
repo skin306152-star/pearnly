@@ -72,9 +72,12 @@ def request_read(company, *, manual):
     row = company_row(company)
     if not row or not row.mrerp_enabled or not row.mrerp_connection or not row.mrerp_account_set:
         frappe.throw(_("Not Permitted"), frappe.PermissionError)
-    frappe.enqueue("pearnly_erp_portal.mrerp.choices.run_read", queue="short",
-                   job_id=f"erp-mrerp-menus::{row.mrerp_connection}::{row.mrerp_account_set}", deduplicate=True,
-                   enqueue_after_commit=True, timeout=JOB_TIMEOUT_SECONDS, connection=row.mrerp_connection,
+    from pearnly_core.transaction import queue
+
+    # 去重撞上刚过期的旧任务补排（12-03 #9：原来这次点击报错、要再点一次）
+    queue.enqueue_once("pearnly_erp_portal.mrerp.choices.run_read", queue="short",
+                       job_id=f"erp-mrerp-menus::{row.mrerp_connection}::{row.mrerp_account_set}",
+                       enqueue_after_commit=True, timeout=JOB_TIMEOUT_SECONDS, connection=row.mrerp_connection,
                    account_set=row.mrerp_account_set, manual=bool(manual))
     return {"company": company, "requested_at": str(now_datetime())}
 

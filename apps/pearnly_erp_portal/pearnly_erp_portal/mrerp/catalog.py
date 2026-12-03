@@ -30,8 +30,11 @@ def refresh(name, *, manual):
     connections.require_admin()
     if not frappe.db.exists(connections.CONNECTION, name):
         frappe.throw(_("Not Permitted"), frappe.PermissionError)
-    frappe.enqueue("pearnly_erp_portal.mrerp.catalog.run", queue="short", job_id=f"erp-mrerp-catalog::{name}",
-                   deduplicate=True, enqueue_after_commit=True, timeout=JOB_TIMEOUT_SECONDS, connection=name,
+    from pearnly_core.transaction import queue
+
+    # 去重撞上刚过期的旧任务补排（12-03 #9）
+    queue.enqueue_once("pearnly_erp_portal.mrerp.catalog.run", queue="short", job_id=f"erp-mrerp-catalog::{name}",
+                       enqueue_after_commit=True, timeout=JOB_TIMEOUT_SECONDS, connection=name,
                    manual=bool(manual))
     return {"connection": name, "requested_at": str(now_datetime())}
 

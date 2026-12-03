@@ -933,6 +933,23 @@ class Reservations(Base):
         self.assertEqual(result["detail"], {"available": {"SR1": "0.00"}})
         self.assertEqual(frappe.db.get_value("ERP Collection", second["name"], "status"), C.DRAFT)
 
+    def test_same_numbers_in_other_books_do_not_crowd_out_this_books_reservation(self):
+        """12-03 #10：发票号每年每家都重复。原来先按单号读前 ``MAX_INVOICES * 200`` 行明细（别家账套、已撤回的同号明细都算在内），
+        超出的静默截断、本账套的占用少算；现在明细与所属记录按页读完。这里把每页压到 2 行、塞 5 行排在前面的别家同号明细。"""
+        made = self.draft("600")
+        service.release(made["name"], made["version"], "line:evt-1")
+        for index in range(5):
+            S.table("ERP Collection")[f"OTHER-{index}"] = {"name": f"OTHER-{index}", "book_key": "other-book",
+                                                          "status": C.RESERVING[0], "written_at": None}
+            S.table("ERP Collection Invoice")[f"0-{index}"] = {"name": f"0-{index}", "parent": f"OTHER-{index}",
+                                                              "parenttype": "ERP Collection", "docnum": "IV1",
+                                                              "amount": "900", "idx": 1}
+        with mock.patch.object(service, "RESERVING_PAGE", 2):
+            self.assertEqual(service.reserved(BOOK["key"], ["IV1"]), {"IV1": C.money("600")})
+            self.assertEqual(service.reserved(BOOK["key"], ["IV1"], exclude=made["name"]), {})
+            self.assertEqual(service.reserved("other-book", ["IV1"]), {"IV1": C.money("4500")})
+        self.assertEqual(self.available()["IV1"], "400.00")
+
     def test_drafts_do_not_reserve_and_withdrawn_or_failed_ones_release_the_amount(self):
         made = self.draft("600")
         self.assertEqual(self.available()["IV1"], "1000.00")  # 草稿不占

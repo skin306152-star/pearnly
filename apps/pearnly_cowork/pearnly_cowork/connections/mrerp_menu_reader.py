@@ -28,9 +28,12 @@ def dispatch(request, *, manual):
     """`service.request_mrerp_menu` 的申请落定后排一个读取任务；同一连接同一账套只排一个，提交后可见。
 
     ``manual``：人点的（网页 / CC 的申请接口 `api.request_mrerp_menu`，11-11）—— 读取时先清被踢标记、这次照常登录；由调用入口显式给。"""
-    frappe.enqueue("pearnly_cowork.connections.mrerp_menu_reader.run", queue="short",
-                   job_id=f"cowork-mrerp-menus::{request['connection']}::{request['account_set_key']}",
-                   deduplicate=True, enqueue_after_commit=True, timeout=JOB_TIMEOUT_SECONDS,
+    from pearnly_core.transaction import queue
+
+    # 去重撞上刚过期的旧任务补排（12-03 #9）
+    queue.enqueue_once("pearnly_cowork.connections.mrerp_menu_reader.run", queue="short",
+                       job_id=f"cowork-mrerp-menus::{request['connection']}::{request['account_set_key']}",
+                       enqueue_after_commit=True, timeout=JOB_TIMEOUT_SECONDS,
                    connection=request["connection"], account_set_key=request["account_set_key"],
                    actor=request["actor"], manual=bool(manual))
 

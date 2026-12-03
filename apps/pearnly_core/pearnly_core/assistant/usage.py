@@ -20,8 +20,11 @@ def request(conversation: str, remote: str, user: str) -> None:
     if not remote:
         return
     try:
-        frappe.enqueue(JOB, queue=QUEUE, timeout=JOB_TIMEOUT, job_id=f"assistant-usage-{remote}", deduplicate=True,
-                       enqueue_after_commit=False, conversation=conversation, remote=remote, user=user)
+        from pearnly_core.transaction import queue
+
+        # 去重撞上刚过期的旧任务补排（12-03 #9：对话最后一轮撞上就少记这一轮的用量）
+        queue.enqueue_once(JOB, queue=QUEUE, timeout=JOB_TIMEOUT, job_id=f"assistant-usage-{remote}",
+                           enqueue_after_commit=False, conversation=conversation, remote=remote, user=user)
     except Exception as err:  # noqa: BLE001
         _note(f"assistant usage request failed: {type(err).__name__}")
 
