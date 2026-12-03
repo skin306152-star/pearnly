@@ -386,6 +386,36 @@ class Cowork(unittest.TestCase):
                                      document_policy={})
         self.assertEqual(plan["invoice_count"], 3)
 
+    def plan(self, result, pages):
+        from pearnly_cowork.ocr.results import prepare_history_batch
+        return prepare_history_batch(result, expected_page_count=pages, workspace="W", source="manual", client=None,
+                                     direction=None, posting_kind=None, payment=None, reference_kind="physical_page",
+                                     document_policy={})
+
+    def test_every_claude_entry_is_kept_even_with_the_same_number(self):
+        """12-03：同一页 3 张油票的单号被读成同一个机打码，Cowork 按单号并成一张、丢了 2 张。Claude 路线出几条存几张（主会话 12-03：
+        模型已把跨页的票、原件与副本合成一条，这一层不按单号并、不标重复）；用那一遍的真实读法回放。"""
+        case = json.loads((ROOT / "tests/fixtures/claude-ocr/same-number-slips.json").read_text(encoding="utf-8"))
+        plan = self.plan(self.pipeline(case["read"], case["pages"]), case["pages"])
+        self.assertEqual(plan["invoice_count"], 3)
+        totals = sorted(group["pages"][0]["fields"]["total_amount"] for group in plan["groups"])
+        self.assertEqual(totals, ["1006.50", "1006.50", "671.00"])
+        self.assertFalse(any(page.get("is_duplicate") for group in plan["groups"] for page in group["pages"]))
+        # 同号、同合计、同日期的两条也各存一张（不在这一层判重复）
+        twins = self.plan(self.pipeline(voucher(doc(), doc()), 1), 1)
+        self.assertEqual(twins["invoice_count"], 2)
+        # 跨页的票模型只出一条：续页留作这张的证据，不另成一张
+        spanning = self.plan(self.pipeline(voucher(doc(page=1)), 2), 2)
+        self.assertEqual((spanning["invoice_count"], spanning["groups"][0]["source_page_indices"]), (1, [1, 2]))
+
+    def test_the_google_route_still_groups_by_number(self):
+        from pearnly_cowork.ocr import results
+        result = self.pipeline(voucher(doc(), doc(total="214.00", subtotal="200.00", vat="14.00")), 1)
+        google = result.model_copy(update={"engine": "google_v1"})
+        self.assertEqual(self.plan(google, 1)["invoice_count"], 1)  # 谷歌路线照旧按单号并
+        from pearnly_cowork.ocr.execution import claude
+        self.assertIn(claude.ENGINE, results.CLAUDE_ENGINES)
+
     def test_not_invoice_and_vat_included(self):
         result = self.pipeline(voucher(kind="vat_report_or_list", entry="not_invoice"), 1)
         self.assertTrue(result.pages[0].invoice.is_not_invoice)

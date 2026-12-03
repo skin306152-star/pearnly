@@ -90,9 +90,17 @@ def page_confidence(page: dict) -> int:
 	return score
 
 
-def assess_confidence(pages: list[dict]) -> dict:
-	"""Legacy duplicate marking and highest-page quality, on an independent copy."""
+def assess_confidence(pages: list[dict], mark_duplicates: bool = True) -> dict:
+	"""Legacy duplicate marking and highest-page quality, on an independent copy.
+
+	``mark_duplicates=False``（Claude 路线，主会话 12-03）：模型已把跨页的票、原件与副本合成一条，出几条存几张，这一层不再按单号标重复
+	（同一页上被读成同号的不同小票会被吞掉，用户口径推送不查重、不拦）。"""
 	pages = deepcopy(pages)
+	if not mark_duplicates:
+		for page in pages:
+			page["is_duplicate"] = False
+		maximum = max((page_confidence(page) for page in pages), default=0)
+		return {"pages": pages, "confidence": "high" if maximum >= 6 else "medium" if maximum >= 3 else "low"}
 	seen, primary = set(), []
 	for page in pages:
 		number = (page.get("fields") or {}).get("invoice_number")

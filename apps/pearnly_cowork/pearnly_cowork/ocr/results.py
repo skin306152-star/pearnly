@@ -34,6 +34,10 @@ _L2_REVIEW_FALLBACKS = frozenset({
 })
 
 
+# Claude 识别路线的结果（`ocr.execution.claude.ENGINE`）：一条就是一张票，存档前不再按单号归组
+CLAUDE_ENGINES = ("claude_v1",)
+
+
 def _has_retained_result(invoice):
     # The source persistence cache calls number / amount / seller a usable
     # recognition. An explicit noninvoice classification is also a result.
@@ -173,8 +177,15 @@ def prepare_history_batch(result: PipelineResult, *, expected_page_count: int, w
     invoices = [page for page in raw_read if not all_pages_not_invoice([page])]
     if not invoices:
         invoices, evidence = raw_read, []
-    assessed = assess_confidence(invoices)
-    groups = _attach_unread(_attach_unread(group_invoices(assessed["pages"]), evidence, flag=False), unread)
+    if result.engine in CLAUDE_ENGINES:
+        # Claude 路线：模型已把跨页的票、原件与副本合成一条（提示词规定），出几条就存几张 —— 这一层不按单号并、不标重复
+        # （12-03 评测：同一页 3 张油票的单号都读成同一个机打码，按单号并成一张、丢了 2 张；用户口径推送不查重、不拦）
+        assessed = assess_confidence(invoices, mark_duplicates=False)
+        grouped = [group for page in assessed["pages"] for group in group_invoices([page])]
+    else:
+        assessed = assess_confidence(invoices)
+        grouped = group_invoices(assessed["pages"])
+    groups = _attach_unread(_attach_unread(grouped, evidence, flag=False), unread)
     prepared = []
     declared_direction = normalize_direction(direction)
     # 入口勾的付款方式（现金/赊账）：先归一，再逐张写成人工裁决。
