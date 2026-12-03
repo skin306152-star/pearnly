@@ -704,8 +704,9 @@ def find_stock_item_code(account_dir: Path, name: str, *, exempt: Optional[bool]
     return found or (_pending_code(rec, name, (_STOCK_TYPE,), exempt, account_dir) if rec is not None else None)
 
 
-def _verify_stock_item_row(account_dir: Path, stkcod: str) -> Optional[str]:
-    """读回新建库存主档:码在 + STKTYP==0 + 余额为 0(新品)。ok 返 None;否则返错误。"""
+def _verify_stock_item_row(account_dir: Path, stkcod: str, zero_balance: bool = True) -> Optional[str]:
+    """读回新建库存主档:码在 + STKTYP==0 + 余额为 0(新品)。ok 返 None;否则返错误。``zero_balance=False``:不看余额(照写时 APPLY 后
+    才读回,同一张单的入库 / 出库已把结存记在这条新档上,余额由结存那一路的读回核)。"""
     t = _open(account_dir, "STMAS", dbf.READ_ONLY)
     try:
         for r in S.live_rows(t):  # 同 verify_item_row:软删旧档不算数
@@ -713,7 +714,7 @@ def _verify_stock_item_row(account_dir: Path, stkcod: str) -> Optional[str]:
                 typ = str(_gv(r, "STKTYP"))
                 if typ != _STOCK_TYPE:
                     return f"STMAS {stkcod} STKTYP={typ!r} 非库存型(建库存档应为 0)"
-                if float(_gv(r, "MREMBAL") or 0) != 0:
+                if zero_balance and float(_gv(r, "MREMBAL") or 0) != 0:
                     return f"STMAS {stkcod} 新库存品 MREMBAL≠0"
                 return None
         return f"STMAS row {stkcod} not found after create"
@@ -864,20 +865,25 @@ def created_codes(rec) -> Tuple[List[str], List[str]]:
 
 def verify_created(account_dir: Path, nonstock: List[str] = (), stock: List[str] = (),
                    accounts: Dict[str, str] = None) -> Optional[str]:
-    """APPLY 之后读回本单新建的主档(同不带记录器时每建一件就读回的那几道:码在、类型对、新库存品余额 0、ISACC 映射在)。
-    ``accounts`` = {ACCCOD: 科目码}。全对回 None,否则回第一条错误(调用方撤回整单)。"""
+    """APPLY 之后读回本单新建的主档(同不带记录器时每建一件就读回的那几道:码在、类型对、新库存品余额 0、ISACC 映射在),再按码索引
+    查一次(:func:`master_create.indexed_once`)。``accounts`` = {ACCCOD: 科目码}。全对回 None,否则回第一条错误;同码被别人同时建了
+    抛 ``master_create.CodeTakenMeanwhile``(调用方撤回整单,按「等账套」稍后重写)。"""
     for code in nonstock:
         err = verify_item_row(account_dir, code)
         if err:
             return err
     for code in stock:
-        err = _verify_stock_item_row(account_dir, code)
+        err = _verify_stock_item_row(account_dir, code, zero_balance=False)  # 同单入库 / 出库已动结存,余额由结存读回核
         if err:
             return err
     for acccod, account in (accounts or {}).items():
         if _find_acccod(account_dir, account) != acccod:
             return f"ISACC {acccod}→{account} readback failed"
-    return None
+    # 再按 Express 的码索引查一次:查不到 = 索引没跟上;同码不止一条 = Express 同一刻也建了这个码(抛 master_create.CodeTakenMeanwhile)
+    from . import master_create
+
+    return (master_create.indexed_once(account_dir, "STMAS", "STKCOD", list(nonstock) + list(stock))
+            or master_create.indexed_once(account_dir, "ISACC", "ACCCOD", list(accounts or {})))
 
 
 def created_accounts(rec) -> Dict[str, str]:
