@@ -1685,9 +1685,10 @@ class LinkStates(PushModule):
         F = ledger_columns()
         self.company()
         self.documents(self.AFTER)
-        self.push.queue("Purchase Document", "PUR-1")
+        for doctype, name in (("Purchase Document", "PUR-1"), ("ERP Sales Document", "SD-1")):
+            self.push.queue(doctype, name)
+            fake.STATE.db.table(doctype)[name].update({F["state"]: "held", F["reason"]: E.NO_BOOK, F["job"]: None})
         row = fake.STATE.db.table("Purchase Document")["PUR-1"]
-        row.update({F["state"]: "held", F["reason"]: E.NO_BOOK, F["job"]: None})
         from pearnly_core.express_operator import tasks
         from pearnly_erp_portal.express import operator
 
@@ -1695,16 +1696,18 @@ class LinkStates(PushModule):
         frappe.QueryTimeoutError = timeout
         self.addCleanup(delattr, frappe, "QueryTimeoutError")
         self.enterContext(mock.patch.object(frappe, "clear_messages", lambda: None, create=True))
-        woken = []
+        woken, sent = [], []
 
         def busy(doctype, name, operator=None, **kw):
-            raise timeout("Lock wait timeout exceeded")
+            if name == "PUR-1":
+                raise timeout("Lock wait timeout exceeded")
+            sent.append(name)
 
         with mock.patch.object(operator, "waiting_targets", lambda: set()), \
                 mock.patch.object(tasks, "wake_waiting", lambda: woken.append(1)), \
                 mock.patch.object(self.push, "send", busy):
             self.push.poll()  # 不抛
-        self.assertEqual(woken, [1])
+        self.assertEqual((sent, woken), (["SD-1"], [1]))  # 后面的单照常交，代录照常叫醒
         self.assertEqual((row[F["state"]], row[F["reason"]], row[F["job"]]), ("held", E.NO_BOOK, None))  # 还停在原处，下一分钟再交
 
         def broken(doctype, name, operator=None, **kw):
