@@ -72,6 +72,9 @@ account_id() {
 }
 
 tunnel_id() {
+  # 隧道编号是固定的：本机 cloudflare.env 里写了 CF_TUNNEL_ID 就直接用。12-03 Cloudflare 的隧道查询接口连续回 503
+  # （解析记录接口照常），切域名卡在这一步；有了它切换只依赖解析记录接口。
+  [[ -n "${CF_TUNNEL_ID:-}" ]] && { echo "$CF_TUNNEL_ID"; return; }
   api GET "/accounts/$(account_id)/cfd_tunnel?name=pearnly-testenv&is_deleted=false" \
     | json "print(d['result'][0]['id'] if d['result'] else '')"
 }
