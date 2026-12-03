@@ -1,0 +1,140 @@
+# 需求影响评估：本公司税号判票种 + ERP 也问「抵不抵」（2-7 方案 C）+ 按 Express 历史推荐（E）
+
+> 基线 main 5409d7603（含 C：识别提示词读买方）。分支 `pearnly/precheck-vat-history`。主会话 12-03 审定 E 四条、2-7 选方案 C、
+> 本公司税号规则由用户 12-03 定；三件合成一个分支、一份评估。下面「要定的点」只剩 §12 第 1 条（ERP 已过账单怎么落「抵」）。
+
+## 0. 需求原文与理解
+
+- 用户 12-03（主会话转达）：
+  - 「点采购后，那买方肯定是当前账套啊，点销售卖方就是当前账套啊」→ 完整 / 简易税票由**产品规则**判，不靠模型给各块分角色。
+    采购：票面任何位置出现本公司税号就算印了买方，按完整税票；没出现才按简易税票。销售：卖方就是本公司，同样用本公司税号核对。
+  - E：这家供应商在 Express 里一直抵 → 推荐「抵」，依据「按 Express 历史」；一直不抵 → 推荐记费用；没有历史的真简易税票仍推荐记费用；
+    不改成不预选，不按整本账套推荐。
+  - 主会话审定 E：看全部历史、100% 一致才算「一直」；两种都有推荐记费用；**没有税额的单不计入**（不算抵也不算不抵）。
+  - 2-7 选方案 C：ERP 和 Cowork 同一道题、同一份记忆规则。方案 B（按本公司补买方）不做 —— 由上面的产品规则代替（它只认票面出现的本公司税号，不凭空补）。
+- 不在范围：识别提示词（C 已合入，作辅助）；分辨率；金标补样本（单列方案，见 C 的记录）。
+
+## 1. 现有同类与复用
+
+| 要做的 | 复用的现成东西 |
+|---|---|
+| 本公司税号判票种 | 判票种的唯一入口 `tax_documents/claude_kinds.py:document_type`（Cowork、ERP 的 Claude 路线都调它）；税号读错 1–2 位纠正 `claude_ocr/rules.py:26 fix_own_tax`（识别时已对 `seller_tax` / `buyer_tax` 做）；ERP 已有「本公司开的票不进采购」`checks.issued_by` 与 OCR 全文锚定（ADR-013 `_anchor_with_ocr`，只对「税票没写买方」） |
+| Express 历史 | 服务品进项税口径 `srv` 的整条路：CC 扫 APTRN（`companion/service_vat.py supplier_report`）→ 随供应商主档上报（Cowork 心跳 `catalog_probe.probe_suppliers`、ERP `express_masters`）→ 共用规则读 `config["reported_suppliers"]`（`choices.py:575-606`） |
+| 推荐 | `write_precheck/preselect.py:83 vat(history)` 已留历史参数；来源 `contracts.HISTORY`；依据文案 `guide.why.history`「按 Express 历史单据」（四语齐） |
+| ERP 出题 | 共用出题 `express_rules/push/choices.py:180 _expense_receipt`（票种 = 收据 / 简易税票、票面税额 > 0、卖方 13 位）；ERP 卡片 `express/precheck.py`（已接 `kind == "vat"` 的预选，只是走不到） |
+
+结论：全部扩展现有，不新建通道、不新建页面。
+
+## 2. Frappe 原生能力
+
+- ERP 采购单要多存两个隐藏字段（票种、票面税额），用原生 DocType 字段 + 迁移（`bench migrate` 自动加列，旧行为空）。其余不涉及。
+
+## 3. 按类通用
+
+- 本公司税号规则落在 `claude_kinds.document_type`（共用），Cowork 识别、ERP 采购识别、ERP 销售识别、对账的发票识别全部经过它 → 网页、LINE、CC 同一条。
+- 「抵不抵」题与推荐落在共用 `choices` / `preselect`，Cowork 与 ERP 的卡片（网页推送、CC 直写 / 代录 / 引导式、定时任务开始前卡片）同一套。
+
+## 4. 上下游数据
+
+### 4.1 本公司税号判票种（共用层）
+
+- 规则（纯函数，`claude_kinds`）：本公司税号 13 位、不是全 0 时，若它出现在这张票**卖方税号以外**的任何字段（`buyer_tax`、`notes`、
+  名称地址等模型写出的所有文字，按数字连读匹配），且卖方税号不是本公司 → 视为「印了买方」：买方税号为空就补成本公司税号（这是票面印着的，
+  不是凭空补），再按原规则判票种。于是油票、含税价收据兼税票（`receipt_tax_invoice` inclusive）从「简易」变「完整」。
+  `buyer_tax` 与本公司只差 1–2 位的，识别时 `fix_own_tax` 已纠正，这里同样认。
+- **为什么不看方向也安全**：销售票卖方就是本公司，规则要求「出现在卖方以外、且卖方不是本公司」，所以本公司开的简易税票不会被升级。
+  已核：C 闸门热敏组 57 张简易税票，卖方税号全是本公司（Sister Makeup 自己的销售小票），新规则下全部仍是简易税票；
+  另 8 张采购税票买方本就是本公司、本就是完整税票。零费用（用已有评测结果）。
+- **只升「简易 → 完整」**，不把普通收据（`receipt`，没有税票标题）升成税票：印了买方的收据依法仍不是税票。
+- 本公司税号来源：ERP = 公司档 `ERP Company.tax_id`（识别时已有 `own_tax`）；Cowork = 工作空间 `Cowork Workspace.tax_id`
+  （识别时目前没传，要从 `ocr/execution/workflow.py` 传进 `claude.recognize`，同 ERP）。
+- **没有税号的公司**：规则不起作用，照旧按模型读到的买方判（C 的提示词改进仍在）；不报错、不提示。
+- 已保存的单不回头改：规则对新识别生效。Cowork 还没推的旧单，推送时 `choices` 照旧看存下的票种（是简易就出「抵不抵」题，有 E 的推荐）。
+
+### 4.2 ERP 也出「抵不抵」（2-7 方案 C）
+
+- 现状：ERP 识别时简易税票直接 `has_vat = 0`，不含税价的另补一行「不可抵扣的增值税」（`purchasing/recognition.py:279-302、405-420`）；
+  推 Express 的载荷不带票种、税额已是 0 → 共用出题条件不满足 → 不问。
+- 改法：
+  1. 采购单存下识别出的票种和票面税额（新隐藏字段，例 `tax_document_type`、`printed_vat`；旧单为空 = 照旧不问）。
+  2. ERP 准备写账（`express/push.py` 组 fields、`express/precheck.py collect`）时把这两个值交给共用 `choices`，同 Cowork 一样出题、按「这本账套 × 这家供应商」记住。
+  3. 选「记费用」= 现在的写法，不变。选「抵」怎么落，见 §12 第 1 条（要主会话定）。
+- 记忆：两边用同一个题型（`kind = "vat"`）、同一个记忆键（`party_key`）、同一份值（`claim` / `expense`）。存储各在各的产品里
+  （Cowork 存连接配置、ERP 存公司写账记忆，产品本来就分站点），规则和键完全一致。
+
+### 4.3 按 Express 历史推荐（E）
+
+- CC 桌面版和 `srv` 同一次扫 APTRN：人在 Express 里录的进货单（作废的、Pearnly 写的、退货 / 减项不算），**只看有税额的单**（`VATAMT > 0`）：
+  价格类型 `FLGVAT` 是 1 / 2（进项税另记）→ 抵过；其余 → 没抵。口径串 `Y` 一贯抵 / `N` 一贯不抵 / `YN` 两种都有 / 没有 = 没有历史。没有税额的单不计入。
+- 实际能认出的只有「一贯抵」：Express 里抵进项的单是价格类型 1、记税额、进项税登记（ISVAT，VATREC P）有一行（12-02 核实 69PAISAR 油票 909/909）；
+  会计「记费用」的简易税票一般按无税录（价格类型 0、税额 0），和免税单在数据上分不开，按「没有税额的单不计入」会被排除。
+  所以口径串实际是 `Y`（有税额的单全部抵）/ `YN`（有税额的单里有的价格类型不是 1 / 2，极少）/ 没有历史；一贯不抵的供应商落到「没有历史」，
+  推荐记费用、依据显示「按规则」—— 推荐结果与用户口径一致，只是依据文字不是「按 Express 历史」。
+- 随供应商主档上报（新键，例 `ivt`），旧版 CC 不带 → 服务端当没有历史。
+- `choices._expense_receipt` 出题时按税号 + 分店找到这家，把口径串带在题上；两边 `_preselect` 的 vat 一行改成 `preselect.vat(历史)`：
+  `Y` → 推荐「抵」、来源 `HISTORY`；`N` → 推荐记费用、来源 `HISTORY`；`YN` / 没有 → 推荐记费用、来源 `RULE`（同现在）。仍是推荐，记住的照旧优先。
+
+### 4.4 Express、CC 桌面版
+
+- Express 写入：「记费用」不变；「抵」照 Cowork 现在的写法进进项税（ภพ.30）。
+- CC 桌面版：上报多一个键（不是写账载荷，`payload_contract` 不升版本）。发版顺序：先部署服务端，再和 D、write-needs-ledger 一起发正式版（主会话排）。
+
+## 5. 隔离与权限
+
+- 本公司税号按这家公司 / 工作空间取；历史按「这本账套 × 这家供应商」，随这本账套的主档上报；记忆按公司。不跨公司、不跨账套。
+- 卡片与答题权限不变，服务端照现在拦。
+
+## 6. 入口：网页、手机、LINE、拍照
+
+- 判票种在识别里，网页上传、LINE 收单、CC 上传、对账发票识别全部经过。
+- 「抵不抵」题在写账前置卡片：Cowork 网页推送、CC（直写 / 代录 / 引导式）、定时任务；ERP 网页 / LINE / CC 推 Express 前同一张卡片。
+
+## 7. 共用件与连带回归
+
+- 改到：`tax_documents/claude_kinds.py`、`express_rules/push/choices.py`、`write_precheck/preselect.py`、CC 主档上报。施工时
+  `python3 scripts/check-impact.py` 出清单逐入口记结果。
+- 测试：`claude_kinds` 单测（油票 / 含税收据兼税票：本公司税号在买方 / notes / 差 1 位；销售票本公司在卖方不升；没有税号不变；收据不升）；
+  `companion` 单测（DBF 夹具：一贯抵、一贯不抵、两种都有、免税单不计、Pearnly 写的与作废不算）与契约测试；`choices`、`preselect` 单测；
+  Cowork / ERP 预检项单测（推荐值与来源、ERP 出题条件）；ERP 迁移后旧单不出题。
+
+## 8. 存储与成本
+
+- ERP 采购单每行多两个小字段；CC 上报每家供应商多一两个字符。没有外部调用、识别费、固定月费。
+
+## 9. 删除、作废、追溯
+
+- 不产生要删的新数据；作废照旧。卡片记录存推荐值与来源，可追溯是按 Express 历史推荐的。
+
+## 10. 文案与官方 UI
+
+- Cowork / 引导式：依据用现有 `guide.why.history`，不新增。
+- ERP 卡片依据：新增 `express.precheck.note.vatHistory`「按 Express 历史单据」（四语沿用现有译法），过 `check-copy.py`。
+- 不改界面结构。
+
+## 11. 测试与验收
+
+- 离线：上面的单测、契约测试、闸门、候选离线检查、code-review medium。
+- 实测（测试机，先问主会话排队）：Cowork 与 ERP 各推一张「这家一贯抵」的油站简易税票 → 卡片推荐「抵」、依据「按 Express 历史单据」；
+  一张印了本公司税号的油票 → 识别后就是完整税票、不出这道题。
+
+## 12. 要定的点
+
+| # | 问题 | 我的建议 | 不定的影响 |
+| --- | --- | --- | --- |
+| 1 | ERP 采购单在**提交时**就按含税成本入库、排 Express；「抵不抵」卡片在提交之后。选「抵」时 ERP 这张单怎么办？ | **只在写 Express 时按「抵」写**（载荷里把不可抵扣那行 / 含税价拆回税额，Express 进 ภพ.30），ERP 单与库存成本不动；单据页标出「Express 按抵进项写」。理由：改已提交单要连带改库存成本、已收付款，风险远大于收益；油费几乎都是服务行，不进库存 | 若要 ERP 单也跟着改，要另做「已过账单改税额 + 库存成本调整」，工作量和风险大一截 |
+
+## 13. 工作量与排期（机器时间）
+
+1. 本公司税号判票种（共用 + Cowork 传税号 + 测试）：约 40 分钟。
+2. CC 上报口径串 + 契约测试：约 40 分钟。
+3. 共用 `choices` / `preselect` + Cowork 推荐：约 30 分钟。
+4. ERP：存票种与税额（DocType + 迁移）、出题、按 §12-1 落「抵」、依据词条：约 1.5 小时。
+5. 闸门、候选离线检查、code-review：约 1 小时。测试机实测按主会话排队。顺序 1→2→3 先做（不依赖 §12-1），4 等 §12-1。
+
+## 14. 和在途分支的交叠
+
+| 分支 | 同文件 | 交叠 | 处理 |
+|---|---|---|---|
+| `pearnly/cc-precheck-book-wiring`（未合入） | ERP `express/precheck.py`（`_preselect` 末尾单位题、`save`）、Cowork `assistant/precheck_source.py`（`document`、`remember`）、`write_precheck/contracts.py` | 本件改 `_preselect` 的 vat 一行、ERP `collect` 交给 `choices` 的 fields；`contracts.py` 不动 | 后合的变基，预计只有上下文冲突 |
+| `pearnly/ledger-book-on-document`（未合入） | ERP `express/precheck.py`（`_preselect` 账套支、`_book_of`）、`express/push.py`、`purchase_document.json` | `push.py` 与 `purchase_document.json` 本件也要改（加字段、组 fields）：同文件不同位置；DocType JSON 两边都加字段，合并时要手工并字段列表 | 先合的那个之后，另一个变基并重跑迁移测试 |
+| 已合入 C（5409d7603） | — | 提示词读买方作辅助；本件的产品规则做最终判定 | — |
