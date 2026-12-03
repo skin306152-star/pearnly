@@ -194,6 +194,20 @@ class Amend(Base):
                          ("3.00", 50.0, "PRD-A", "CAT-1", 3, "WH-2"))          # 物料、分类、预扣税、仓库没丢
         self.assertEqual(bag, {"description": "Bag", "qty": "1", "unit_price": "4", "item_type": "goods", "new_item": 1, "warehouse": "WH-2"})
 
+    def test_changed_lines_drop_the_totals_fixed_on_the_original(self):
+        # code-review：原单手工改过合计 / 带票面合计，明细改了以后这些对不上，按行重算（网页修改表单里人看得见、能改，CC 卡上没有）
+        fixed = {"amount_override": 1, "override_subtotal": 100, "override_discount": 0, "override_vat": 7, "override_grand": 107,
+                 "printed_total": 107}
+        ORIGINAL.update(fixed)
+        self.addCleanup(lambda: [ORIGINAL.pop(key) for key in fixed])
+        doc = self.made()
+        self.assertEqual({key: intake.build_payload(doc).get(key) for key in fixed}, fixed)   # 明细没动：原样带上
+        face = json.loads(doc.result)
+        face["lines"][0]["qty"] = "3"
+        doc.result = json.dumps(face)
+        payload = intake.build_payload(doc)
+        self.assertEqual([key for key in fixed if key in payload], [])
+
     def test_a_number_written_differently_is_a_change_but_a_quantity_is_not(self):
         doc = self.made()
         face = json.loads(doc.result)

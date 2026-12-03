@@ -29,6 +29,9 @@ PARTY_KEYS = ("supplier_name", "supplier_tax_id", "supplier_branch_no")
 LINE_COLUMNS = ("description", "qty", "unit_price")
 SRC = "src"          # 明细这一行来自原单第几行（加的行没有）
 HEAD_OFFICE = "00000"
+# 原单定死的合计：手工改的合计（``amount_override`` + ``override_*``）、票面合计（写账前核对用）。明细改了就不再对得上，
+# 网页修改表单里人能看见并改这几格，CC 复核卡上没有——明细一变就去掉，按行重算（同网页新录入）
+FIXED_TOTALS = ("amount_override", "override_subtotal", "override_discount", "override_vat", "override_grand", "printed_total")
 
 
 def _text(value) -> str:
@@ -108,8 +111,11 @@ def payload(name, result, chosen) -> dict:
             if line["item_type"] == "goods" and (chosen or {}).get("warehouse"):
                 line["warehouse"] = chosen["warehouse"]
         lines.append(line)
+    if lines != originals:
+        for key in FIXED_TOTALS:
+            out.pop(key, None)
     out["lines"] = lines
     return out
 
 
-__all__ = ["HEAD_KEYS", "SRC", "face", "form_payload", "payload"]
+__all__ = ["FIXED_TOTALS", "HEAD_KEYS", "SRC", "face", "form_payload", "payload"]
