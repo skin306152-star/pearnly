@@ -317,8 +317,9 @@ def test_the_refund_is_one_commit_and_never_backs_up_or_rebuilds_indexes(book):
         calls.append(shared_write.tables(ops))
         return real(account_dir, ops)
 
-    with mock.patch.object(shared_write, "apply", counted), \
-            mock.patch.object(cdx_reindex, "reindex", side_effect=AssertionError("reindex")):
+    # 整表重建 / 备份的函数已删（机器闸零容忍拦回来），这里只核「一次 commit」
+    assert not hasattr(cdx_reindex, "reindex")
+    with mock.patch.object(shared_write, "apply", counted):
         res = _write(book, _refund(transfers=[{"acc": QR_ACC, "amount": "60.00", "label": "พร้อมเพย์"}]))
     assert res.ok, res.error
     assert len(calls) == 1
