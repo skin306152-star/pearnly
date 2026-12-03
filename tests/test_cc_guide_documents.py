@@ -267,7 +267,7 @@ class Walk(Base):
         self.assertEqual(question["search"], "accounts")
         self.assertEqual([(o["code"], o.get("name"), o.get("recommended")) for o in question["options"]],
                          [("5370-01", "ค่าน้ำมัน", True)])
-        self.assertEqual(question["preselected"], "5370-01")   # 同别的「怎么录」题：推荐项排第一、页面默认勾上，用户点下一步才算答
+        self.assertEqual(question["preselected"], "5370-01")   # 推荐项排第一、标推荐，引导卡不默认勾选（12-03 测试机实测付款题同样），要用户点
 
     def test_a_payment_of_one_party_on_two_tickets_is_one_question_and_answers_go_through_the_guided_record(self):
         name, found = self.to_card()
