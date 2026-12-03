@@ -207,8 +207,10 @@ def plan_text(account_dir: Path, ops: Sequence[Op]) -> str:
     for op in ops:
         if isinstance(op, Append):
             keep = {name.upper() for name in op.verbatim}
+            # 数字栏值为 None 不进清单：runner 追加的新行本来就是全空白，传空串它会按 Val("") 写成 0（W3 跨年退货复制客户档 TAXRAT，12-04）
             parts = [f"{key}={_raw_hex(kind, value) if key in keep else _hex(key, kind, value, op.native)}"
-                     for key, kind, value in _pairs(account_dir, structures, op.table, op.values)]
+                     for key, kind, value in _pairs(account_dir, structures, op.table, op.values)
+                     if not (value is None and kind.kind in "NFBYI")]
             lines.append(f"A|{op.table.upper()}|{';'.join(parts)}")
         elif isinstance(op, Delete):
             lines.append(f"X|{op.table.upper()}|{op.recno}")

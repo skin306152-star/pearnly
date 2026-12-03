@@ -44,6 +44,7 @@ REQUEST DBFCDX
 
 STATIC s_nLog := -1
 STATIC s_nLockSecs := 10
+STATIC s_cDir := ""                              // 共享增量写的账套目录(BlankFields 按字节写空白要用)
 
 PROCEDURE Main(cAction, cDir, cTable, cTag, cKey, cLog)
    LOCAL n, lFound, i, cPath, cStkCod, cDocNum, cSeqNum, cStkDes, oErr
@@ -215,6 +216,7 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
    IF nLockSecs > 0
       s_nLockSecs := nLockSecs
    ENDIF
+   s_cDir := cDir
    SET EXCLUSIVE OFF
    SET DELETED OFF
    Set(_SET_DBFLOCKSCHEME, 3)                    // VFP:与 Express 同位(11-12 实验 P0 / P1 / a0)
@@ -430,13 +432,48 @@ STATIC FUNCTION DoSwap(cTable, nRec, aVals, nOp, nUndo, aDone)
       ENDIF
    NEXT
    Journal(nUndo, aDone, "S|" + cTable + "|" + LTrim(Str(nRec)) + "|" + LTrim(Str(nOp)))
-   FOR i := 1 TO Len(aVals)
-      nF := FieldPos(aVals[ i ][ 1 ])
-      FieldPut(nF, Typed(nF, aVals[ i ][ 3 ]))
-   NEXT
-   dbCommit()
+   PutValues(nRec, aVals, 3)
    dbRUnlock(nRec)
    RETURN { .T., "" }
+
+STATIC PROCEDURE PutValues(nRec, aVals, nCol)
+   // 写一行的几个栏(锁已持有):数字栏的值是空串 = 写全空白(同 dbf 库写 None、同 Express 原生作废的 AMOUNT),
+   // FieldPut 只能写数字(Val("") 是 0),所以先写其它栏并提交,再按字节把这些栏写成空格(12-04 照写全路径)
+   LOCAL i, nF, aBlank := {}
+   FOR i := 1 TO Len(aVals)
+      nF := FieldPos(aVals[ i ][ 1 ])
+      IF nF > 0
+         IF dbStruct()[ nF ][ 2 ] $ "NF" .AND. Empty(aVals[ i ][ nCol ])
+            AAdd(aBlank, nF)
+         ELSE
+            FieldPut(nF, Typed(nF, aVals[ i ][ nCol ]))
+         ENDIF
+      ENDIF
+   NEXT
+   dbCommit()
+   IF ! Empty(aBlank)
+      BlankFields(nRec, aBlank)
+   ENDIF
+   RETURN
+
+STATIC PROCEDURE BlankFields(nRec, aFields)
+   // 这一行的这些栏按字节写成空格:偏移 = 表头长度 + (行号 - 1) × 行长 + 删除标记 1 字节 + 前面各栏宽度之和
+   LOCAL aS := dbStruct(), h, i, j, nOff
+   h := FOpen(s_cDir + "\" + Alias() + ".DBF", FO_READWRITE + FO_SHARED)
+   IF h == F_ERROR
+      Break(ErrorNew())
+   ENDIF
+   FOR i := 1 TO Len(aFields)
+      nOff := Header() + (nRec - 1) * RecSize() + 1
+      FOR j := 1 TO aFields[ i ] - 1
+         nOff += aS[ j ][ 3 ]
+      NEXT
+      FSeek(h, nOff, FS_SET)
+      FWrite(h, Space(aS[ aFields[ i ] ][ 3 ]))
+   NEXT
+   FClose(h)
+   dbGoto(nRec)                                  // 丢掉缓冲里的 0,之后同一行再动时从盘上重读
+   RETURN
 
 STATIC FUNCTION DoAdd(cTable, nRec, aVals, nUndo, aDone)
    LOCAL i, nF, cLine := "", aNew := {}
@@ -462,7 +499,8 @@ STATIC FUNCTION DoAdd(cTable, nRec, aVals, nUndo, aDone)
 
 STATIC FUNCTION Undo(cDir, aOps, aDone, hHeads)
    // 按撤销日志倒序撤回;每一步都锁行、锁内重读再改。撤不了的步骤记 undo_failed= 并回 .F.
-   LOCAL lOk := .T., i, j, aParts, cTable, nRec, aVals, nF, oErr, aOp
+   LOCAL lOk := .T., i, j, aParts, cTable, nRec, aVals, nF, oErr, aOp, aBack
+   s_cDir := cDir
    CLOSE DATABASES
    FOR i := 1 TO Len(aDone)                      // 先取写前表头(日志里最早记的那份),撤完照它写回
       aParts := hb_ATokens(aDone[ i ], "|")
@@ -501,15 +539,17 @@ STATIC FUNCTION Undo(cDir, aOps, aDone, hHeads)
          CASE aParts[ 1 ] == "S"
             aOp := hb_ATokens(aOps[ Val(aParts[ 4 ]) ], "|")
             aVals := Pairs(aOp[ 4 ])
+            aBack := {}
             FOR j := 1 TO Len(aVals)
                nF := FieldPos(aVals[ j ][ 1 ])
                IF Same(nF, aVals[ j ][ 3 ])
-                  FieldPut(nF, Typed(nF, aVals[ j ][ 2 ]))
+                  AAdd(aBack, aVals[ j ])
                ELSEIF ! Same(nF, aVals[ j ][ 2 ])
                   Out("undo_failed=" + aDone[ i ] + " changed " + aVals[ j ][ 1 ])
                   lOk := .F.
                ENDIF
             NEXT
+            PutValues(nRec, aBack, 2)                 // 写回旧值:旧值是空白的数字栏照样写回空白
          CASE aParts[ 1 ] == "X"
             IF Len(aParts) >= 5 .AND. aParts[ 5 ] == "0" .AND. Deleted()
                dbRecall()                         // 原来没删的才取消删除标记

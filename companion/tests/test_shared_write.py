@@ -213,3 +213,11 @@ def test_a_runner_that_says_nothing_is_undone_from_its_log(book, runner):
         W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
     assert caught.value.undone is True
     assert [action for action, _plan in fake.calls] == ["APPLY", "UNDO"]
+
+
+def test_an_appended_none_number_is_left_out_of_the_plan_so_the_new_row_stays_blank(book):
+    """runner 追加新行本来全空白，数字栏传空串会按 Val("") 写成 0（12-04 测试机2：跨年退货复制客户档 TAXRAT 写成 0.00）；
+    None 的数字栏不进清单，与 dbf 库旧写法（None = 全空白）逐字节一致。"""
+    plan = W.plan_text(book, [W.Append("ARTRN", {"DOCNUM": "RE1", "AMOUNT": None})])
+    fields = dict(part.split("=") for part in plan.splitlines()[0].split("|")[2].split(";"))
+    assert "AMOUNT" not in fields and "DOCNUM" in fields
