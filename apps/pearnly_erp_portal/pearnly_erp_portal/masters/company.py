@@ -65,21 +65,33 @@ def unit_tracking(company) -> bool:
     return company_type(company) in UNIT_KINDS
 
 
+DEFAULT_SAVEPOINT = "erp_company_default"
+
+
 def ensure_default() -> str:
     """默认公司：没有就在第一次需要时建一条空档，资料页才有东西可填。"""
+    from pearnly_erp_portal.pearnly_erp_portal.doctype.erp_company.erp_company import DEFAULT_KEY
+
     existing = frappe.db.get_value(DOCTYPE, {"is_default": 1}, "name")
     if existing:
         return existing
-    any_company = frappe.db.get_value(DOCTYPE, {}, "name", order_by="creation asc")
-    if any_company:
-        frappe.db.set_value(DOCTYPE, any_company, "is_default", 1)
-        frappe.cache.delete_key("bootinfo")  # set_value 不走 on_change，公司清单缓存要自己清
-        return any_company
-    doc = frappe.get_doc({"doctype": DOCTYPE, "company_name": frappe.conf.get("pearnly_company_name")
-                          or "My Company", "is_default": 1, "is_active": 1})
-    doc.insert(ignore_permissions=True)
-    ensure_warehouse(doc.name)  # 开户自动建的公司同样「至少一个仓」（生产 gize 开户后 0 个仓，10-29）
-    return doc.name
+    # 先查再插（12-03 #11）：全站首次两个请求同时到，都看到「没有默认公司」。默认公司带唯一键 `default_key`，后插的撞重复键 →
+    # 回到保存点，加锁读先插的那家（加锁读看得到别人刚提交的行）
+    frappe.db.savepoint(DEFAULT_SAVEPOINT)
+    try:
+        any_company = frappe.db.get_value(DOCTYPE, {}, "name", order_by="creation asc")
+        if any_company:
+            frappe.db.set_value(DOCTYPE, any_company, {"is_default": 1, "default_key": DEFAULT_KEY})  # overwrite-ok: 并发由唯一键 default_key 兜住
+            frappe.cache.delete_key("bootinfo")  # set_value 不走 on_change，公司清单缓存要自己清
+            return any_company
+        doc = frappe.get_doc({"doctype": DOCTYPE, "company_name": frappe.conf.get("pearnly_company_name")
+                              or "My Company", "is_default": 1, "is_active": 1})
+        doc.insert(ignore_permissions=True)
+        ensure_warehouse(doc.name)  # 开户自动建的公司同样「至少一个仓」（生产 gize 开户后 0 个仓，10-29）
+        return doc.name
+    except frappe.DuplicateEntryError:
+        frappe.db.rollback(save_point=DEFAULT_SAVEPOINT)
+        return frappe.db.get_value(DOCTYPE, {"default_key": DEFAULT_KEY}, "name", for_update=True)
 
 
 def ensure_warehouse(company) -> str | None:

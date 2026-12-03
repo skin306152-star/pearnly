@@ -305,8 +305,14 @@ def _set_read_account(username: str, password: str, system_url: str | None = Non
     gap = _read_scope_gap(url, username, password)
     if gap:
         return _probe_failure({"error_friendly": gap}, username)
+    # 先查再删插（12-03 #11）：试号是外部调用、不攥着锁；写之前锁住本站那条连接，锁里重读当前的读档账号——两人同时换成不同账号，
+    # 后到的等先到的提交、读到它插的那行一并删掉，只留一行（加锁读看得到别人刚提交的行）
+    if _endpoint_name():
+        frappe.db.get_value(ENDPOINT, _endpoint_name(), "name", for_update=True)
+    current = frappe.get_all(SYSTEM_ACCOUNT, filters={"purpose": "read"}, fields=["name", "username"],  # bounded: 只有一两行
+                             for_update=True, limit_page_length=0)
     previous = frappe.db.get_value(ENDPOINT, _endpoint_name(), "username") if _endpoint_name() else None
-    doc, _saved = _store_connection(url, username, password)
+    doc, _saved = _store_connection(url, username, password)  # overwrite-ok: 连接行上面已加锁读，后到的等先到的提交
     for old in {row.username for row in current} | ({previous} if previous else set()):
         if old != username:
             _forget_session(url, old)

@@ -19,8 +19,10 @@ class ERPPOSTerminal(Document):
                 from pearnly_erp_portal.inventory import warehouses
 
                 frappe.throw(frappe._(warehouses.INACTIVE))
+        # 默认台的唯一键（12-03 #11）：默认那台 = 公司名，其余空（唯一索引允许多个空）；两人同时给一家公司建默认台，后插的撞重复键
+        self.default_key = self.company if self.is_default else None
         if self.is_default:
             for other in frappe.get_all("ERP POS Terminal", filters={
                     "company": self.company, "is_default": 1,
                     "name": ["!=", self.name or ""]}, pluck="name"):
-                frappe.db.set_value("ERP POS Terminal", other, "is_default", 0)
+                frappe.db.set_value("ERP POS Terminal", other, {"is_default": 0, "default_key": None})

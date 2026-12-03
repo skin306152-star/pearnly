@@ -21,6 +21,9 @@ WAREHOUSE_REQUIRED = "This terminal has no warehouse; set one in the terminal se
 FIELDS = ("name", "terminal_name", "company", "warehouse", "is_default", "is_active")
 
 
+DEFAULT_SAVEPOINT = "erp_terminal_default"
+
+
 def ensure_default(company=None, warehouse=None) -> str:
     """这家公司的**默认收银台**（没有就建一台）。
 
@@ -33,18 +36,25 @@ def ensure_default(company=None, warehouse=None) -> str:
     existing = frappe.db.get_value(DOCTYPE, {"company": company, "is_default": 1}, "name")
     if existing:
         return existing
-    any_terminal = frappe.db.get_value(DOCTYPE, {"company": company}, "name",
-                                       order_by="creation asc")
-    if any_terminal:
-        frappe.db.set_value(DOCTYPE, any_terminal, "is_default", 1)
-        return any_terminal
-    # 默认收银台名按界面语言（录制问题 #5：泰语界面也叫「Counter 1」）。
-    doc = frappe.get_doc({"doctype": DOCTYPE, "terminal_name": _("company.terminalDefaultName"),
-                          "company": company,
-                          "warehouse": warehouse or warehouses.main_of(company) or "",
-                          "is_default": 1, "is_active": 1})
-    doc.insert(ignore_permissions=True)
-    return doc.name
+    # 先查再插（12-03 #11）：一家公司首次开班 / 卖货两个请求同时到，都看到「没有默认台」。默认台带唯一键 `default_key`（= 公司），
+    # 后插的那个撞重复键 → 回到保存点，加锁读先插的那台（加锁读看得到别人刚提交的行）
+    frappe.db.savepoint(DEFAULT_SAVEPOINT)
+    try:
+        any_terminal = frappe.db.get_value(DOCTYPE, {"company": company}, "name",
+                                           order_by="creation asc")
+        if any_terminal:
+            frappe.db.set_value(DOCTYPE, any_terminal, {"is_default": 1, "default_key": company})  # overwrite-ok: 并发由唯一键 default_key 兜住，撞了回保存点读先到的
+            return any_terminal
+        # 默认收银台名按界面语言（录制问题 #5：泰语界面也叫「Counter 1」）。
+        doc = frappe.get_doc({"doctype": DOCTYPE, "terminal_name": _("company.terminalDefaultName"),
+                              "company": company,
+                              "warehouse": warehouse or warehouses.main_of(company) or "",
+                              "is_default": 1, "is_active": 1})
+        doc.insert(ignore_permissions=True)
+        return doc.name
+    except frappe.DuplicateEntryError:
+        frappe.db.rollback(save_point=DEFAULT_SAVEPOINT)
+        return frappe.db.get_value(DOCTYPE, {"default_key": company}, "name", for_update=True)
 
 
 def place_of(terminal_doc, *, company=None) -> str:
@@ -171,7 +181,7 @@ def create_terminal(*, terminal_name, warehouse=None, is_default=False, company=
     if doc.is_default:
         for other in frappe.get_all(DOCTYPE, filters={"company": company, "is_default": 1,
                                                       "name": ["!=", doc.name]}, pluck="name"):
-            frappe.db.set_value(DOCTYPE, other, "is_default", 0)
+            frappe.db.set_value(DOCTYPE, other, {"is_default": 0, "default_key": None})
     frappe.db.commit()
     return {"name": doc.name}
 

@@ -76,3 +76,5 @@ pearnly_erp_portal.patches.v1_32_unpaid_sales_payment_method
 pearnly_erp_portal.patches.v1_33_writer_rule_since
 # 库存只到「物料 × 仓库」（11-19 取消仓位，只有盘点保留仓位记录）：非盘点表的仓位清空，带过仓位的「物料 × 仓库」按流水重放成一行结存，删旧的带仓位结存行
 pearnly_erp_portal.patches.v1_33_warehouse_only_stock
+# 默认收银台 / 默认公司带唯一键 default_key（12-03 #11 先查再插）：存量默认行填键，并发留下的多余默认只取消默认标记、不删行
+pearnly_erp_portal.patches.v1_36_default_keys
