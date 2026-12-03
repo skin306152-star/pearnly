@@ -307,14 +307,28 @@ def _warehouses(company):
 
 
 def adopt(doc, payload) -> bool:
-    """排着的这张还没定仓、这一批刚在 LINE 里选过仓：沿用，不再问（回 True = 选择变了）。"""
-    value, batch = choices_of(doc), payload.get("batch_warehouse")
-    if not value or not batch or value.get("warehouse") or not _goods(value) or not _usable_warehouse(batch, doc.company):
+    """排着的这张轮到时，沿用这一批刚在 LINE 里答过的（回 True = 选择变了）：同一对方同一件物料照答过的定（:data:`BATCH_ITEMS`），
+    还没定仓的沿用这一批选过的仓。人在这张上定过的行不碰。"""
+    value = choices_of(doc)
+    if not value:
         return False
-    value["warehouse"] = batch
-    _save_choices(doc.name, value)
-    doc.line_choices = json.dumps(value, ensure_ascii=False)
-    return True
+    changed = False
+    answered = payload.get(BATCH_ITEMS) or {}
+    if answered:
+        keys = _subjects(doc)
+        for index, row in enumerate(value["lines"]):
+            found = answered.get(keys[index]) if index < len(keys) and keys[index] else None
+            if row and not row.get("decided") and found and (not found.get("product") or frappe.db.exists("ERP Product", found["product"])):
+                row.update({**found, "decided": True})  # loop-query: 一张票的几行，选了已有物料的才核一次在不在
+                changed = True
+    batch = payload.get("batch_warehouse")
+    if batch and not value.get("warehouse") and _goods(value) and _usable_warehouse(batch, doc.company):
+        value["warehouse"] = batch
+        changed = True
+    if changed:
+        _save_choices(doc.name, value)
+        doc.line_choices = json.dumps(value, ensure_ascii=False)
+    return changed
 
 
 def start(doc, payload) -> dict | None:
@@ -359,11 +373,31 @@ def _advance(line_user_id, payload, reply_token, doc):
     return _reply(reply_token, question)
 
 
+# 这一批 LINE 里答过的物料（会话里 ``batch_items``：{同对方同品名的记忆键: {item_type, product, new}}）：同一批排着的票轮到时，
+# 同一对方的同一件物料照这个答案定下、不再问（「问一次记住」，12-03 拼车 E9：5 张一起发，同一道题问了 5 遍）
+BATCH_ITEMS = "batch_items"
+BATCH_ITEMS_MAX = 200
+
+
+def _subjects(doc) -> list:
+    """这张票每一行的记忆键（同 `line_memory.subject`：方向 + 对方 + 品名）；没有品名的行回空串。"""
+    result = _result(doc)
+    tax, name = _party(doc, result)
+    lines = result.get("lines") or []
+    return [line_memory.subject(doc.direction, tax, name, str((row or {}).get("description") or "")).strip()
+            if isinstance(row, dict) and str(row.get("description") or "").strip() else "" for row in lines]
+
+
 def _set_rows(doc, payload, indexes, **values):
     value = choices_of(doc)
     for index in indexes:
         row = value["lines"][index]
         row.update(values, decided=True)
+    if payload is not None:
+        keys, kept = _subjects(doc), payload.setdefault(BATCH_ITEMS, {})
+        for index in indexes:
+            if index < len(keys) and keys[index] and len(kept) < BATCH_ITEMS_MAX:
+                kept[keys[index]] = {key: values.get(key) for key in ("item_type", "product", "new")}
     _place(doc, value, payload)
     _save_choices(doc.name, value)
     doc.line_choices = json.dumps(value, ensure_ascii=False)

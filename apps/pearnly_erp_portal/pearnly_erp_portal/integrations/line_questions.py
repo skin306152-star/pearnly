@@ -249,8 +249,11 @@ def begin(line_user_id, names):
         payload[WAITING] = waiting + [name for name in names if name not in waiting]
         messages = _drive(payload)
         if not messages and _busy(payload):
-            # 正在答别的票：这张排在后面，回一句「排队中」（现有词条），后面紧跟在问的那道题（快捷回复只挂在最后一条上）
-            messages = [_text(_("Queued")), *_again(payload)]
+            # 正在答别的票：这张排在后面，回一句「排队中」（现有词条），在问的那道题的按钮挂在这一句上（快捷回复只挂在最后一条上）；
+            # 不再整段重发题目——一次发 5 张时同一道题连出 5 遍（12-03 拼车 E9）。按钮照样认这一题
+            again = _again(payload)
+            buttons = (again[-1] if again else {}).get("quickReply")
+            messages = [{**_text(_("Queued")), "quickReply": buttons}] if buttons else [_text(_("Queued")), *again]
         line_flow.keep(line_user_id, payload)
         return messages
 

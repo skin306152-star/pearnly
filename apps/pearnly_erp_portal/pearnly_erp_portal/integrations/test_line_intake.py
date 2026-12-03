@@ -821,9 +821,10 @@ class LineItems(Base):
         self.add("LI-2", [self.row()], warehouse="WH-1")
         question, = self.begin("LI-1")
         # 排在 LI-1 后面：回「排队中」，后面紧跟 LI-1 在问的那道题（快捷回复只挂在最后一条上，11-19 真机），不出卡、不问 LI-2
-        queued, again = self.begin("LI-2")
-        self.assertEqual(queued, {"type": "text", "text": "Queued"})
-        self.assertEqual((again["text"], self.labels(again)), (question["text"], self.labels(question)))
+        queued, = self.begin("LI-2")
+        # 只回「排队中」，LI-1 那道题的按钮挂在这一句上（12-03 拼车 E9：一次发 5 张时同一道题不再连出 5 遍）
+        self.assertEqual(queued["text"], "Queued")
+        self.assertEqual(self.labels(queued), self.labels(question))
         self.tap("a=erp_item&v=all_new&n=LI-2")               # 不是当前这张：无效
         self.assertEqual(self.last_text(), "This option is no longer current")
         self.tap("a=erp_item&v=cancel&n=LI-1")
@@ -899,12 +900,27 @@ class LineItems(Base):
         self.add("LI-1", [self.row()], warehouse="WH-1")
         self.add("LI-2", [self.row(True, product="P2")], warehouse="WH-1")
         self.begin("LI-1")
-        queued, again = self.begin("LI-2")
-        self.assertEqual(queued["text"], "Queued")
-        self.assertTrue(again["text"].startswith("Acme · LI-1"))
-        self.press(again, 0)                              # 全部新建并入库
+        queued, = self.begin("LI-2")
+        self.assertEqual(queued["text"], "Queued")       # 按钮挂在「排队中」这一句上，是 LI-1 那道题的
+        self.press(queued, 0)                             # 全部新建并入库
         self.assertEqual(self.lines("LI-1")[0]["new"], True)
         self.assertEqual(self.replies[-1], [{"card": "LI-1"}, {"card": "LI-2"}])
+
+    def test_the_same_item_answered_once_in_a_batch_is_not_asked_again(self):
+        """「问一次记住」（12-03 拼车 E9）：同一批里先答了的物料（同对方同品名），排着的票轮到时照这个答案定下、不再问；
+        别的物料照问。"""
+        self.add("LI-1", [self.row()], warehouse="WH-1")
+        self.add("LI-2", [self.row()], warehouse="WH-1")                            # 同一件（Item 1）
+        self.add("LI-3", [self.row(True, product="P1"), self.row()], warehouse="WH-1")   # 第 2 行是另一件（Item 2）
+        self.begin("LI-1")
+        self.begin("LI-2")
+        self.begin("LI-3")
+        self.tap("a=erp_item&v=all_none&n=LI-1")
+        released = self.replies[-1]
+        self.assertEqual(released[:2], [{"card": "LI-1"}, {"card": "LI-2"}])        # LI-2 沿用「只记账」，直接出卡
+        self.assertEqual((self.lines("LI-2")[0]["item_type"], self.lines("LI-2")[0]["decided"]), ("service", True))
+        self.assertTrue(released[2]["text"].startswith("Acme · LI-3"))              # LI-3 的 Item 2 是另一件：照问
+        self.assertIn("2. Item 2", released[2]["text"])
 
     def test_unrelated_words_while_an_item_question_waits_ask_it_again(self):
         """11-19 真机：答物料题时打「x」回「请点击下方菜单开始」，题再也找不回来。现在重发这道题（按钮照样能点）。"""
@@ -1069,9 +1085,9 @@ class LineItems(Base):
         self.judge.docs["I:LI-1"] = [{**VAT, "subject": "one"}]
         self.judge.docs["I:LI-2"] = [{**VAT, "subject": "two"}]
         asked, = self.begin("LI-1")
-        queued, first = self.begin("LI-2")               # 答题中来的新票：排队，不出卡、不插题；后面紧跟 LI-1 在问的题
-        self.assertEqual(queued, {"type": "text", "text": "Queued"})
-        self.assertEqual((first["text"], self.labels(first)), (asked["text"], self.labels(asked)))
+        first, = self.begin("LI-2")                       # 答题中来的新票：排队，不出卡、不插题；LI-1 那道题的按钮挂在「排队中」上
+        self.assertEqual(first["text"], "Queued")
+        self.assertEqual(self.labels(first), self.labels(asked))
         self.press(first, 0)                              # 重出的这一组按钮照样能点
         self.assertEqual(self.judge.records[-1][1], ["I:LI-1"])  # 答案只记给 LI-1
         card, second = self.replies[-1]
