@@ -157,6 +157,30 @@ class Precheck(Base):
         self.assertEqual(row["state"], "choose")
         self.assertEqual([n["kind"] for n in row["needed"]], ["payment", "party"])
 
+    def test_a_slip_vat_question_is_asked_before_the_card_even_while_express_waits(self):
+        """12-03 拼车 E11-B：接了 Express 的公司，判定在等电脑 / 读主档时整张不出题，「抵不抵」留到保存时只给「编辑」。这道题是收单
+        自己的：Express 那边等待、写不了时照样出（推荐按这家在 Express 的历史），交判定的入参不再带 ``slip_vat``（不问两遍）；
+        答过（按供应商记过）就不问，判定照常如实报等待。"""
+        doc = self.doc()
+        result = json.loads(doc.result)
+        result.update(slip_vat={"document_type": "abb", "vat": "32.92"}, supplier_tax_id="0105551000001")
+        doc.result = json.dumps(result)
+        waiting = {"result": {"hold": operator.contracts.READING, "book": {}}, "items": [], "data": None}
+        with patch.object(frappe, "get_doc", return_value=doc), \
+                patch.object(intake, "build_payload", return_value={"company": "CO-1", "slip_vat": {"vat": "32.92"}}), \
+                patch("pearnly_erp_portal.express.precheck.collect_form", return_value=waiting) as collect, \
+                patch("pearnly_erp_portal.express.choices.chosen", return_value=""), \
+                patch("pearnly_erp_portal.express.choices.slip_suggestion", return_value="claim"), \
+                patch.object(operator.push, "linked", return_value=True):
+            row = operator._intake_precheck("CO-1", "I:LI-1")
+            self.assertNotIn("slip_vat", collect.call_args.args[1])
+            check = row["precheck"]
+            self.assertEqual(check["state"], "check")
+            vat = next(item for item in check["items"] if item["kind"] == "vat")
+            self.assertEqual((vat["value"], vat["source"], vat["subject"]), ("claim", "history", "purchase|0105551000001"))
+            with patch("pearnly_erp_portal.express.choices.chosen", return_value="expense"):
+                self.assertEqual(operator._intake_precheck("CO-1", "I:LI-1")["precheck"]["state"], "waiting")
+
     def test_ready_records_are_judged_on_the_same_payload_the_web_form_submits(self):
         doc = self.doc()
         found = {"result": {"book": {}}, "items": [{"kind": "account", "subject": "x"}], "data": None}

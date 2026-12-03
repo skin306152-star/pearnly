@@ -395,13 +395,19 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
             **({"party": party} if party else {})}
     # 没人定过的行按这张票写进的那本账套现算（主档后到也认上）；账套主档还不能当准、又有认不出的行：等读回，不当「没有」提新建
     waiting = line_items.refresh(doc)
-    asked = intake_items(company, doc, result)
+    slip = _slip_item(company, doc, result)
+    asked = [*intake_items(company, doc, result), *slip]
     found = {"result": {"hold": waiting}, "items": [], "data": None} if waiting else intake_found(company, doc, asked)
     own = [needed_of(item, item.get("options") or []) for item in asked]
     if found is None:
         check = {**view, "state": "check", "items": asked}
         return {"doc_id": doc_id, "state": "choose", "reason": contracts.CHOICE + ":payment", "needed": own, "precheck": check}
     state, reason = write_precheck._state(found["result"])
+    if slip and state != card.CHECK:
+        # 小票税额抵不抵是这张 ERP 单自己的题（12-03 E11-B）：Express 那边在等电脑 / 读主档、或写不了时照样先问它，答完再按
+        # 那时的判定走（等待 / 写不了如实报），不留到保存时只给「编辑」
+        state, reason = card.CHECK, ""
+        found = {**found, "items": []}
     if state == "ready" and any(item.get("source") != card.REMEMBERED for item in asked):
         # Express 那边可写、记录自己还有没定的（付款只有预选没点过、行、仓）：照样出这几题，点了才算（主会话 11-16）
         state, reason = "check", ""
@@ -425,6 +431,8 @@ def intake_payload(doc) -> dict:
     from pearnly_erp_portal.integrations import intake as chat_intake
 
     payload = chat_intake.build_payload(doc)
+    # 小票税额抵不抵由收单自己出题（:func:`_slip_item`，带 Express 历史推荐）：交判定时不再让写账规则出同一道题
+    payload.pop("slip_vat", None)
     if doc.direction == "sales" and not payload.get("system_no"):
         from pearnly_erp_portal.numbering import service as numbering
 
@@ -484,8 +492,12 @@ def intake_own_view(company, doc_id, row) -> dict:
 
 
 def _slip_item(company, doc, result) -> list:
-    """没接 Express / 账本是 MR.ERP 的公司：小票 / 简易税票的税额抵不抵也在出卡前问（同一道题、同一份按供应商的记忆，用户 12-03；
-    接了 Express 的由写账判定出这道题，`express.contracts.pages`）。没有 Express 历史可看，推荐记费用（按规则）。"""
+    """小票 / 简易税票的税额抵不抵（用户 12-03，提交前问）：LINE / CC 的收单在出卡前、复核前问，同一道题、同一份按供应商的记忆。
+    不管有没有接 Express、Express 那边此刻能不能写都由收单自己出这一题（12-03 E11-B：原来接了 Express 的交写账判定出，判定在等电脑 /
+    读主档时整张不出题，留到保存时只给「编辑」）。推荐：这家供应商在 Express 里有税额的单一贯一种就按历史（CC 桌面版上报的口径串，
+    `choices.slip_suggestion`），否则记费用（按规则）。"""
+    if doc.direction != "purchase" or not result.get("slip_vat"):  # = recognition.SLIP_VAT：不要问的先回，不导入识别（销售单、普通发票）
+        return []
     import json
 
     from pearnly_core.write_precheck import contracts as card
@@ -496,9 +508,11 @@ def _slip_item(company, doc, result) -> list:
     if doc.direction != "purchase" or not result.get(recognition.SLIP_VAT) or result.get(recognition.VAT_CHOICE) \
             or chosen.get(choices.SLIP_CHOICE) or choices.slip_answer(company, result):
         return []
+    suggested = choices.slip_suggestion(company, result) if push.linked(company) else ""
     return [{"kind": choices.SLIP_VAT, "subject": choices.slip_subject(result), "direction": "purchase",
-             "label": result.get("supplier_name") or result.get("doc_no") or doc.name, "value": recognition.VAT_EXPENSE,
-             "source": card.RULE, "options": [{"code": recognition.VAT_CLAIM}, {"code": recognition.VAT_EXPENSE}]}]
+             "label": result.get("supplier_name") or result.get("doc_no") or doc.name,
+             "value": suggested or recognition.VAT_EXPENSE, "source": card.HISTORY if suggested else card.RULE,
+             "options": [{"code": recognition.VAT_CLAIM}, {"code": recognition.VAT_EXPENSE}]}]
 
 
 def _intake_picked(company, row) -> dict:

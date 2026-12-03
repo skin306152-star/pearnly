@@ -194,8 +194,15 @@ class WithoutExpress(unittest.TestCase):
         self.assertIn("_slip_item(company, doc, result)", own_view)
         item = source.split("def _slip_item", 1)[1].split("\ndef ", 1)[0]
         for needle in ("choices.slip_answer(company, result)", "choices.slip_subject(result)",
-                       '"value": recognition.VAT_EXPENSE', "card.RULE"):
+                       '"value": suggested or recognition.VAT_EXPENSE', "card.RULE"):
             self.assertIn(needle, item)
+        # 接了 Express 的同样由收单自己出（12-03 E11-B：判定在等电脑 / 读主档时整张不出题），推荐按 Express 历史；交判定不再带 slip_vat
+        self.assertIn("choices.slip_suggestion(company, result)", item)
+        self.assertIn("card.HISTORY", item)
+        precheck = source.split("def _intake_precheck", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn("if slip and state != card.CHECK:", precheck)
+        payload = source.split("def intake_payload", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn('payload.pop("slip_vat", None)', payload)
         apply = source.split("def apply_intake_answers", 1)[1].split("\ndef ", 1)[0]
         # 答案写在这条收单上（只管这一张的也照用），要记住的才按供应商记；按识别的卖方税号或选定档的归类键都认
         self.assertIn("chosen[choices.SLIP_CHOICE] = value", apply)
