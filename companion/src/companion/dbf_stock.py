@@ -486,11 +486,12 @@ def commit(rec: W.Recorder, verify, clock: StepClock, docnum: str, what: str) ->
         clock.log(docnum, "rolled_back" if exc.undone else "undo_incomplete")
         log.error("%s write failed (%s): %s", what, "undone" if exc.undone else "UNDO INCOMPLETE", exc)
         return DbfWriteResult(False, error_code=ERR_WRITE if exc.undone else ERR_UNDO_INCOMPLETE, error=str(exc))
-    except Exception as exc:  # 读回不符：commit 已按撤销日志撤回
+    except Exception as exc:  # 读回不符：commit 已按撤销日志撤回（``exc.undone`` = 撤干净没有）
+        undone = getattr(exc, "undone", True)
         clock.lap("failed_step")
-        clock.log(docnum, "rolled_back")
-        log.exception("%s readback failed, undone", what)
-        return DbfWriteResult(False, error_code=_error_code(exc), error=str(exc),
+        clock.log(docnum, "rolled_back" if undone else "undo_incomplete")
+        log.exception("%s readback failed, %s", what, "undone" if undone else "UNDO INCOMPLETE")
+        return DbfWriteResult(False, error_code=_error_code(exc) if undone else ERR_UNDO_INCOMPLETE, error=str(exc),
                               evidence=exc.evidence if isinstance(exc, _WriteError) else None)
     return None
 
@@ -575,7 +576,7 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
             stkcod = match["stkcod"]
             # 包装单位按 Express 主档系数换成库存单位动结存（stock_units；验收 10-25 实测「1 กล่อง = 25 เส้น」按 1 写）
             units = stock_units.resolve(account_dir, stkcod, str(item.get("unit") or ""), _dec(item.get("qty")),
-                                        item.get("factor"))
+                                        item.get("factor"), rec=rec)
             qty = units.base_qty
             signed = -qty if kind == ISSUE else qty
             place = places[seq - 1]
@@ -596,7 +597,7 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
                     float(_q2(unit_cost) if unit_cost else 0), val=float(value if kind == ISSUE else signed_value),
                     rem_bal=out.fields["MREMBAL"], rem_val=out.fields["MREMVAL"], posopr=line_posopr,
                     unit=unit, depcod=depcod, accnumdr=account if kind == ISSUE else "", accnumcr=account if kind != ISSUE else ""),
-                    unit, stock_location.location_at(locations, seq - 1))
+                    unit, stock_location.location_at(locations, seq - 1), rec=rec)
                 # 原生：明细的品名栏是单头备注（没写备注时原生写什么待实录，先照旧写品名），批次链指当前那一批、结存记写前；
                 # 增加的行成为新的一批（LOT*），NETVAL = 货值；减少的行 NETVAL 0；单价 0 的行 UNITPR / XUNITPR 空
                 row.update({"STKDES": remark or row["STKDES"], "NETVAL": float(value) if signed > 0 else 0.0, **out.fields})
@@ -626,7 +627,7 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
                     float(_q2(unit_cost) if unit_cost else 0), val=float(signed_value),
                     rem_bal=float(new_bal), rem_val=float(new_val), posopr=posopr,
                     unit=unit, depcod=depcod, accnumdr="", accnumcr=account),
-                    unit, stock_location.location_at(locations, seq - 1))
+                    unit, stock_location.location_at(locations, seq - 1), rec=rec)
                 stock_units.stamp(row, units)
                 if units.factor != 1:
                     row["UNITPR"] = float(_q2(unit_cost * units.factor))  # 交易单位（每包）的单价，同 Express 原生
