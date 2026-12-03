@@ -142,7 +142,7 @@ def _tutorial(user_id, bound, data, reply_token):
     if messages is None:
         _menu_reply(user_id, bound, reply_token, _("Tap the menu to start"))
         return
-    line_out.reply(reply_token, messages)
+    line_out.reply(reply_token, messages, question=False)
 
 
 def _save_card(name, reply_token, act=None):

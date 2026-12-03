@@ -1384,8 +1384,8 @@ class MenuCard(Base):
         self.assertEqual(topics["quickReply"]["items"][0]["action"]["uri"], "https://youtu.be/x")
 
     def test_the_user_manual_while_a_recognised_question_waits_keeps_its_buttons_last(self):
-        """12-03 修：识别后有题在等答（按行选物料 / 写账判定）时，`line_out` 会在回复末尾重带那道题；最后一条已带快捷按钮的
-        不重带——原来只认 postback 按钮，主题那一步的 YouTube（uri）按钮会被重带的题盖掉。"""
+        """12-03 修：识别后有题在等答（按行选物料 / 写账判定）时，`line_out` 会在回复末尾重带那道题；使用手册两步不重带
+        （`question=False`）——原来主题那一步的 YouTube（uri）按钮会被重带的题盖掉。别的回复照旧重带。"""
         from pearnly_erp_portal.integrations import line_out, line_questions
 
         self.roles["buyer"] = {"integration.read", "purchase.write"}

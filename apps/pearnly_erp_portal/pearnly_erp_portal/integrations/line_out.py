@@ -30,9 +30,8 @@ def receiving(line_user_id):
 
 
 def _asks(message) -> bool:
-    """最后一条已带快捷按钮（题的 postback，或使用手册打开 YouTube 的 uri）：不再重带题——快捷按钮只挂在最后一条，重带会把它盖掉。"""
     items = ((message if isinstance(message, dict) else {}).get("quickReply") or {}).get("items") or ()
-    return any(isinstance(item, dict) and item.get("action") for item in items)
+    return any((item.get("action") or {}).get("type") == "postback" for item in items if isinstance(item, dict))
 
 
 def _waiting(line_user_id) -> bool:
@@ -70,14 +69,15 @@ def collecting():
         setattr(frappe.local, COLLECTING, previous)
 
 
-def reply(reply_token, messages) -> bool:
-    """回复令牌只能用一次、最多 5 条：已满 5 条就不重带。"""
+def reply(reply_token, messages, question=True) -> bool:
+    """回复令牌只能用一次、最多 5 条：已满 5 条就不重带。``question=False``：不在末尾重带等答的题——使用手册两步的快捷按钮
+    （选功能、打开 YouTube）要留在最后一条，重带会把它盖掉（12-03）；题照旧在等答，下一次回复照常重带。"""
     collected = getattr(frappe.local, COLLECTING, None)
     if collected is not None:
         collected.extend(messages or ())
         return True
     messages = list(messages or ())
-    if len(messages) < REPLY_MAX:
+    if question and len(messages) < REPLY_MAX:
         messages = _with_question(getattr(frappe.local, USER, None), messages)
     return line.reply(reply_token, messages)
 
