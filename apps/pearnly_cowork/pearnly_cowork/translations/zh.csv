@@ -1902,6 +1902,7 @@ The document file is damaged or cannot be decompressed.,文档文件已损坏或
 The document reader is unavailable. Contact your administrator.,文档读取服务不可用，请联系管理员。
 The document sections are incomplete or invalid.,文档逻辑单元不完整或无效。
 "The earlier version of this invoice is still in Express. Delete it in Express, or choose Send anyway",此发票的上一版本仍在 Express 中，请先在 Express 中删除，或点击「仍然推送」
+The entry could not be fully undone after a failed write. Check it in Express,写入失败后未能完全撤回，请在 Express 中核对
 The entry does not balance. Check the amounts,分录借贷不平，请核对金额
 The export contains an invalid or repeated history reference.,导出包含无效或重复的历史记录引用。
 The file check is busy. It will be retried.,原件核对繁忙，将稍后重试。
@@ -2031,6 +2032,7 @@ The uploaded file was not received. It will be sent again.,未收到上传的文
 The uploaded file was not received. Please upload again.,未收到上传的文件，请重新上传。
 The verified ERP export details are invalid.,已核实的 ERP 导出信息无效。
 The worksheet row or column information is invalid.,工作表行列信息无效。
+The write failed and could not be fully undone,写入失败，未能完全撤回
 The เงินสด supplier in MR.ERP is not on a cash or bank account.,MR.ERP 中供应商「เงินสด」的科目不是现金或银行科目。
 Then,自动
 There is not enough balance to read the scanned or photographed document. Top up and try again.,余额不足，无法读取扫描件或照片，请充值后再试。
@@ -3758,6 +3760,7 @@ intake.error.UNIT_CODE_NOT_FOUND,Express 中没有此单位
 intake.error.USER_ABORTED_BUSY,账套正被占用，已终止推送，请关闭 Express 后重新推送
 intake.error.VOID_DOCUMENT_CHANGED,此单在 Express 中已被修改，请在 Express 中核对
 intake.error.VOID_DOCUMENT_NOT_FOUND,Express 中找不到此单
+intake.error.WRITE_UNDO_INCOMPLETE,写入失败，未能完全撤回
 intake.error.account_not_in_chart,所用科目不在 Express 科目表中，请检查科目设置
 intake.error.account_set_not_allowed,CC 桌面版未获授权使用此账套，请检查 CC 桌面版的账套设置
 intake.error.agent_failed,CC 桌面版写入失败，将自动重试

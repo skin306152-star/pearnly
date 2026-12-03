@@ -1902,6 +1902,7 @@ The document file is damaged or cannot be decompressed.,The document file is dam
 The document reader is unavailable. Contact your administrator.,The document reader is unavailable. Contact your administrator.
 The document sections are incomplete or invalid.,The document sections are incomplete or invalid.
 "The earlier version of this invoice is still in Express. Delete it in Express, or choose Send anyway","The earlier version of this invoice is still in Express. Delete it in Express, or choose Send anyway"
+The entry could not be fully undone after a failed write. Check it in Express,The entry could not be fully undone after a failed write. Check it in Express
 The entry does not balance. Check the amounts,The entry does not balance. Check the amounts
 The export contains an invalid or repeated history reference.,The export contains an invalid or repeated history reference.
 The file check is busy. It will be retried.,The file check is busy. It will be retried.
@@ -2031,6 +2032,7 @@ The uploaded file was not received. It will be sent again.,The uploaded file was
 The uploaded file was not received. Please upload again.,The uploaded file was not received. Please upload again.
 The verified ERP export details are invalid.,The verified ERP export details are invalid.
 The worksheet row or column information is invalid.,The worksheet row or column information is invalid.
+The write failed and could not be fully undone,The write failed and could not be fully undone
 The เงินสด supplier in MR.ERP is not on a cash or bank account.,The เงินสด supplier in MR.ERP is not on a cash or bank account.
 Then,Then
 There is not enough balance to read the scanned or photographed document. Top up and try again.,There is not enough balance to read the scanned or photographed document. Top up and try again.
@@ -3758,6 +3760,7 @@ intake.error.UNIT_CODE_NOT_FOUND,Unit not found in Express
 intake.error.USER_ABORTED_BUSY,Sending was cancelled because the account set was in use. Close Express and send again
 intake.error.VOID_DOCUMENT_CHANGED,This document was changed in Express. Check it in Express
 intake.error.VOID_DOCUMENT_NOT_FOUND,This document is not in Express
+intake.error.WRITE_UNDO_INCOMPLETE,The write failed and could not be fully undone
 intake.error.account_not_in_chart,An account used for this invoice is not in the Express chart of accounts. Check the account settings
 intake.error.account_set_not_allowed,CC Desktop has not been given this account set. Check the account sets in CC Desktop
 intake.error.agent_failed,CC Desktop could not write this invoice. It is retried automatically

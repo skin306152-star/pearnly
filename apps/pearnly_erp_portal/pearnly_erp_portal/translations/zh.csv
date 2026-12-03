@@ -1669,6 +1669,7 @@ The discount exceeds the line amount,折扣超过该行金额
 The discount exceeds the total,折扣超过合计
 The document date is invalid. Correct it and submit again.,单据日期无效，请修改后重新提交
 The document number is longer than MR.ERP allows,单号超出 MR.ERP 允许的长度
+The entry could not be fully undone after a failed write. Check it in Express,写入失败后未能完全撤回，请在 Express 中核对
 The entry does not balance. Check the amounts,分录借贷不平，请核对金额
 The file could not be saved. Please try again shortly.,文件保存失败，请稍后重试
 The file is larger than 25 MB,文件超过 25 MB
@@ -1725,6 +1726,7 @@ The value is not a number,该值不是数字
 The value must be zero or more,该值不能小于 0
 The warehouse differs from the warehouse of this document,仓库与本单仓库不一致
 The warehouse has no matching Express warehouse,仓库在 Express 里没有对应的仓库
+The write failed and could not be fully undone,写入失败，未能完全撤回
 The เงินสด supplier in MR.ERP is not on a cash or bank account.,MR.ERP 中供应商「เงินสด」的科目不是现金或银行科目。
 Then,自动
 There are no lines,缺少明细
@@ -2599,6 +2601,7 @@ express.error.cash_account_missing,Express 未设置现金科目
 express.error.deposit_account_missing,此账套未设置定金科目
 express.error.invoice_not_found,Express 中没有此发票
 express.error.receipt_type_invalid,此收款方式在 Express 中没有可用科目
+express.error.WRITE_UNDO_INCOMPLETE,写入失败，未能完全撤回
 express.fail.amounts_not_consistent,金额合计不一致
 express.fail.bad_or_missing_date,单据日期缺失或无法识别
 express.fail.entry_not_balanced,分录借贷不平

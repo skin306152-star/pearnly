@@ -37,13 +37,14 @@ RE2401052 多张发票）：
 管钱底线（写前，持 ``PEARNLY.LCK``，worker 已拿着）：同客户、同 YOUREF、没作废的 RE 已在 → 回原号，一行不写（幂等）；逐张重读发票，
 任一张不在 / 不是这个客户 / 已作废 / 服务品现金制增值税（:data:`ERR_INVOICE_NOT_FOUND`，本批不收）或当前余额不够本次收（:data:`ERR_ALREADY_COLLECTED`，含已被别人收清）
 → **整单不写**，证据带每张的当前余额；不自动缩小金额。方式不在 / 没科目 / 科目冲突 → :data:`ERR_RECEIPT_TYPE`；有现金但账套没设现金科目
-→ :data:`ERR_CASH_ACCOUNT`。写入在一份写前备份里，任何一步失败整单回滚；写完读回单头、两张明细、凭证（借贷平）与发票余额，不符同样回滚。
+→ :data:`ERR_CASH_ACCOUNT`。写入用共享增量写（``shared_write``，12-03 NLT：以前整表备份 + 整表重建索引，网络盘一笔 331 秒且只能在没人开着 Express 时写）：检查之后紧挨着探占用，按操作清单共享加锁追加 / 改行、索引随写随更；任何一步失败或写完读回单头、两张明细、凭证（借贷平）与发票余额不符，按撤销日志撤回（留下带删除标记的行与用掉的单号，同 Express 作废）。
 """
 
 from __future__ import annotations
 
 import datetime as _dt
 import re
+import time
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
@@ -51,6 +52,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import dbf
 
+from . import account_lock
 from . import account_rules
 from . import cdx_reindex
 from . import dbf_schema as S
@@ -58,23 +60,24 @@ from . import fiscal_period
 from . import glbal_mark
 from . import master_create
 from . import payment_methods
+from . import shared_write as W
 from .consistency import account_company_matches
 from .dbf_writer import (
     ERR_ACCOUNT_DIR,
     ERR_COMPANY,
+    ERR_REINDEX_UNAVAILABLE,
+    ERR_UNDO_INCOMPLETE,
     ERR_VALIDATION,
     ERR_VERIFY,
+    ERR_WAITING_LOCK,
+    ERR_WRITE,
     DbfWriteResult,
     StepClock,
     _WriteError,
-    _backup,
     _department_accounts,
-    _discard_backup,
     _error_code,
     _gl_line,
     _open,
-    _reindex_or_defer,
-    _restore,
     _verify_index,
 )
 from .logger import get_logger
@@ -117,9 +120,10 @@ REFUSALS = (ERR_ALREADY_COLLECTED, ERR_INVOICE_NOT_FOUND, ERR_RECEIPT_TYPE, ERR_
             ERR_NOT_POSTABLE)
 
 WRITE_TABLES = ("ISRUN", "ARTRN", "ARRCPIT", "ARRCPCQ", "GLJNL", "GLJNLIT", "ARBAL")
-BACKUP_TABLES = WRITE_TABLES + ("ARMAS", "GLBAL", "BKTRN")  # GLBAL：写完分录标待重算（glbal_mark），不重建索引；BKTRN：银行流水（BANK_TABLE）
+# 收款可能动的全部表：worker 写前粗探占用用它（``worker._write_tables``）；写的那一刻再按这张单真要写的表探一次（``shared_write.tables``）
+BACKUP_TABLES = WRITE_TABLES + ("ARMAS", "GLBAL", "BKTRN")
 REQUIRED_TABLES = ("ISRUN", "ARTRN", "ARRCPIT", "ARRCPCQ", "GLJNL", "GLJNLIT", "ARMAS")
-# 银行流水：只在有方式指到户头时写（写前备份与占用探测照 BACKUP_TABLES 带上，文件不存在的两处都跳过；重建索引只在真写了时带上）
+# 银行流水：只在有方式指到户头时写（粗探照 BACKUP_TABLES 带上，文件不存在的跳过；写的那一刻只在真写时探）
 BANK_TABLE = "BKTRN"
 BANK_TRNTYP = "bR"          # 收款进户头（付款是 bP、收支票 QR）
 BANK_CHQSTAT = "19"         # 原生 2265 / 2265 行同值，含义没查到，照原生
@@ -538,9 +542,11 @@ class _Plan:
 
 
 def write_receipt(payload: Dict[str, Any], account_dir, *, userid: str = S.PEARNLY_USERID, depcod: str = "",
-                  make_backup: bool = True, allowed_sets: tuple = ALLOWED_ACCOUNT_SETS, selected_dir: str = "",
+                  allowed_sets: tuple = ALLOWED_ACCOUNT_SETS, selected_dir: str = "",
                   expected_company: str = "", index_batch=None) -> DbfWriteResult:
-    """把一张收款单直写进账套 DBF。失败整体回滚，绝不留半张；写前核不过整单不写。调用方（worker）已持 ``PEARNLY.LCK``。"""
+    """把一张收款单写进账套（共享增量写，``shared_write``）。写前核不过整单不写；写到一半失败或读回不符按撤销日志撤回，绝不留半张
+    （撤回留下带删除标记的行与用掉的单号，同 Express 作废）。调用方（worker）已持 ``PEARNLY.LCK``。``index_batch`` 不再用（不重建索引），
+    留着与别的写路同一个调用口。"""
     clock = StepClock("receipt")
     try:
         receipt = parse(payload, allowed=allowed_sets)
@@ -590,41 +596,52 @@ def write_receipt(payload: Dict[str, Any], account_dir, *, userid: str = S.PEARN
                  department=receipt.department or run.get("department", "") or depcod,
                  userid=_userid(receipt.user, userid), bank=bank, deposit_acc=deposit_acc)
     clock.lap("checks")
-    backup_dir = _backup(account_dir, BACKUP_TABLES) if make_backup else None
-    clock.lap("backup")
-    docnum = ""
     try:
-        banked = (BANK_TABLE,) if plan.bank else ()
-        since = _table_sizes(account_dir, _VERIFY_TABLES + banked)
-        docnum, gl_rows = _write_all(account_dir, plan)
-        _write_bank(account_dir, plan, docnum)
-        notes = None
-        if receipt.receivable():  # 只有减项单、正好抵平：原生 ARBAL、ARMAS 都不动
-            notes = _update_arbal(account_dir, receipt.customer, receipt.doc_date, receipt.receivable())
-            master_create.move_party_balance(account_dir, "ARMAS", receipt.customer, -receipt.receivable())
-        clock.lap("write")
-        _reindex_or_defer(account_dir, WRITE_TABLES + banked, 0, "", index_batch)
-        clock.lap("reindex")
+        docnum, gl_rows, ops, notes = _ops(account_dir, plan)
+    except _WriteError as exc:   # 计划时发现发票已不在（刚被删 / 改了客户）：一个字节没写
+        return DbfWriteResult(False, error_code=_error_code(exc), error=str(exc), evidence=exc.evidence)
+    since = _table_sizes(account_dir, _VERIFY_TABLES + ((BANK_TABLE,) if plan.bank else ()))
+    clock.lap("plan")
+    # 探占用紧挨着写（12-03 NLT）：上面的检查要整表读（网络盘 28–95 秒），探在它之后，「探到写完」才只有几秒，低于 Express
+    # 开窗口到第一次加锁最快的约 6 秒（11-12 实验 e1）。探到有人开着这些表：一个字节不动，按「等账套」回报
+    started = time.monotonic()
+    held = account_lock.busy_tables(account_dir, W.tables(ops))
+    if held:
+        clock.log(docnum, "express_open")
+        return DbfWriteResult(False, error_code=ERR_WAITING_LOCK,
+                              error=f"the account set is open in Express ({','.join(held)}), nothing touched")
+    try:
+        applied = W.apply(account_dir, ops)
+    except W.Conflict as exc:   # 写的同时别人刚改了单号 / 这张发票：已撤回，稍后再写
+        clock.log(docnum, "changed_meanwhile")
+        return DbfWriteResult(False, error_code=ERR_WAITING_LOCK,
+                              error=f"the account set changed while writing ({exc}), nothing kept")
+    except W.RunnerMissing as exc:
+        return DbfWriteResult(False, error_code=ERR_REINDEX_UNAVAILABLE, error=str(exc))
+    except W.ApplyError as exc:
+        clock.log(docnum, "rolled_back" if exc.undone else "undo_incomplete")
+        log.error("receipt write failed (%s): %s", "undone" if exc.undone else "UNDO INCOMPLETE", exc)
+        return DbfWriteResult(False, error_code=ERR_WRITE if exc.undone else ERR_UNDO_INCOMPLETE, error=str(exc))
+    written = time.monotonic() - started
+    clock.lap("write")
+    if written > W.SLOW_SECONDS:
+        log.warning("[shared-write] slow: receipt %s probe-to-written %.2fs (limit %.0fs)", docnum, written, W.SLOW_SECONDS)
+    try:
         _verify(account_dir, docnum, plan, gl_rows, since)
         clock.lap("verify")
-        _verify_index(account_dir, cdx_reindex.TAG_AR_DOCNUM, docnum)
+        _verify_index(account_dir, cdx_reindex.TAG_AR_DOCNUM, docnum, shared=True)
         clock.lap("index_check")
-        _discard_backup(backup_dir)
-        clock.log(docnum, "ok")
-        return DbfWriteResult(True, docnum=docnum, party_code=receipt.customer, notes=notes or None,
-                              receipt=_receipt_result(docnum, receipt, states, after=True))
-    except Exception as exc:  # 任何失败 → 回滚还原
+    except Exception as exc:  # 读回不符 / 索引查不到：按撤销日志撤回（不整表覆盖）
         clock.lap("failed_step")
-        if backup_dir:
-            _restore(account_dir, backup_dir)
-            _discard_backup(backup_dir)
-        clock.log(docnum, "rolled_back")
-        log.exception("receipt write failed, rolled back")
-        return DbfWriteResult(False, error_code=_error_code(exc), error=str(exc),
-                              backup_dir=str(backup_dir) if backup_dir else None,
+        undone = applied.rollback()
+        clock.log(docnum, "rolled_back" if undone else "undo_incomplete")
+        log.exception("receipt readback failed, %s", "undone" if undone else "UNDO INCOMPLETE")
+        return DbfWriteResult(False, error_code=_error_code(exc) if undone else ERR_UNDO_INCOMPLETE, error=str(exc),
                               evidence=exc.evidence if isinstance(exc, _WriteError) else None)
-
-
+    applied.close()
+    clock.log(docnum, "ok")
+    return DbfWriteResult(True, docnum=docnum, party_code=receipt.customer, notes=notes or None,
+                          receipt=_receipt_result(docnum, receipt, states, after=True))
 def _userid(user: str, fallback: str) -> str:
     """单头录入人：载荷 ``user``（录这笔收款的人）按 cp874 截 8 字节；没给用这台电脑的录入人（``writer_id``）。"""
     raw = str(user or "").strip().encode("cp874", "replace")[:_WIDTH["user"]]
@@ -642,86 +659,79 @@ def _receipt_result(docnum: str, receipt: Receipt, states: Dict[str, dict], *, a
     return {"docnum": docnum, "invoices": rows}
 
 
-def _write_all(account_dir: Path, plan: _Plan) -> Tuple[str, List[Tuple[str, str, str, Decimal]]]:
+def _ops(account_dir: Path, plan: _Plan) -> Tuple[str, List[Tuple[str, str, str, Decimal]], list, dict]:
+    """这张收款要动的行算成操作清单（``shared_write``，不写盘）→ (单号, 凭证分录, 清单, notes)。
+
+    行与值逐字段同原生（以前 ``_write_all`` 直接写的那些）；顺序：先比对后改 ISRUN 取号（同 Express 保存那一刻才取号，别人刚取过就
+    整批不写），再追加单头、比对后改被收发票的余额、追加收款明细与方式行、凭证、GLBAL 标待重算、银行流水，最后按增量加月桶与客户余额。"""
+    from . import dbf_sales
+
     receipt, run = plan.receipt, plan.run
     docdat = receipt.doc_date
     docnum, following = _next_docnum(account_dir, run)
     received = sum((method.amount for method, _acc in plan.methods), Decimal(0))
     first = plan.states[receipt.invoices[0][0]]
-
-    head = _open(account_dir, "ARTRN", dbf.READ_WRITE)
+    ops: list = [_run_swap(account_dir, following)]
+    ops.append(W.Append("ARTRN", {
+        "RECTYP": RECTYP, "DOCNUM": docnum, "DOCDAT": docdat, "DEPCOD": plan.department, "SLMCOD": plan.salesman,
+        "CUSCOD": receipt.customer, "YOUREF": receipt.ref_no, "DUEDAT": docdat, "BILNUM": BILNUM,
+        "NETAMT": float(receipt.total), "IVCAMT": float(receipt.total), "CSHRCV": float(receipt.cash),
+        "CHQRCV": float(received), "CHQPAS": float(received), "INTRCV": 0.0, "RCVAMT": 0.0, "REMAMT": 0.0,
+        "CMPLAPP": "Y", "CMPLDAT": docdat, "DOCSTAT": DOCSTAT if receipt.moves_money() else DOCSTAT_SETTLED,
+        "SRV_VATTYP": SRV_VATTYP,
+        "ORGNUM": int(first.get("orgnum") or 0), "USERID": plan.userid, "CHGDAT": _dt.date.today(),
+    }))
+    # 被收的发票与被抵的单：余额减本次，收清的标完成（原生 CMPLAPP Y + CMPLDAT 收款日），没收清的不动这两栏
+    amounts = {docno: (rectyp, amount) for docno, rectyp, amount in receipt.lines()}
+    head = _open(account_dir, "ARTRN", dbf.READ_ONLY)
     try:
-        S.append_native(head, _filtered(head, {
-            "RECTYP": RECTYP, "DOCNUM": docnum, "DOCDAT": docdat, "DEPCOD": plan.department, "SLMCOD": plan.salesman,
-            "CUSCOD": receipt.customer, "YOUREF": receipt.ref_no, "DUEDAT": docdat, "BILNUM": BILNUM,
-            "NETAMT": float(receipt.total), "IVCAMT": float(receipt.total), "CSHRCV": float(receipt.cash),
-            "CHQRCV": float(received), "CHQPAS": float(received), "INTRCV": 0.0, "RCVAMT": 0.0, "REMAMT": 0.0,
-            "CMPLAPP": "Y", "CMPLDAT": docdat, "DOCSTAT": DOCSTAT if receipt.moves_money() else DOCSTAT_SETTLED,
-            "SRV_VATTYP": SRV_VATTYP,
-            "ORGNUM": int(first.get("orgnum") or 0), "USERID": plan.userid, "CHGDAT": _dt.date.today(),
-        }))
-        # 被收的发票与被抵的单：余额减本次；收清的标完成（原生 CMPLAPP Y + CMPLDAT 收款日），没收清的不动这两栏
-        amounts = {docno: (rectyp, amount) for docno, rectyp, amount in receipt.lines()}
         for rec in S.live_rows(head):
             docno = _str(rec, "DOCNUM")
             if docno not in amounts or _str(rec, "RECTYP") != amounts[docno][0] or _str(rec, "CUSCOD") != receipt.customer \
                     or _str(rec, "DOCSTAT") == CANCELLED:
                 continue
             amount = amounts.pop(docno)[1]
-            with rec as row:
-                remaining = _q2(_dec(row["REMAMT"]) - amount)
-                row["RCVAMT"] = float(_q2(_dec(row["RCVAMT"]) + amount))
-                row["REMAMT"] = float(remaining)
-                if remaining == 0:
-                    row["CMPLAPP"] = "Y"
-                    row["CMPLDAT"] = docdat
-        if amounts:
-            raise _WriteError(f"invoices vanished while writing: {sorted(amounts)}", ERR_VERIFY,
-                              {"kind": "receipt_invoices", "missing": sorted(amounts)})
+            remaining = _q2(_dec(rec["REMAMT"]) - amount)
+            changes = {"RCVAMT": (rec["RCVAMT"], float(_q2(_dec(rec["RCVAMT"]) + amount))),
+                       "REMAMT": (rec["REMAMT"], float(remaining))}
+            if remaining == 0:
+                changes["CMPLAPP"] = (rec["CMPLAPP"], "Y")
+                changes["CMPLDAT"] = (rec["CMPLDAT"], docdat)
+            ops.append(W.Swap("ARTRN", W.recno(rec), changes))
     finally:
         head.close()
-
-    items = _open(account_dir, "ARRCPIT", dbf.READ_WRITE)
-    try:
-        for invoice, rectyp, amount in receipt.lines():
-            items.append(_filtered(items, {"RCPNUM": docnum, "DOCNUM": invoice, "RECTYP": rectyp,
-                                           "RCVAMT": float(amount), "VATAMT": 0.0}))
-    finally:
-        items.close()
-    lines = _open(account_dir, "ARRCPCQ", dbf.READ_WRITE)
-    try:
-        for method, _acc in plan.methods:
-            lines.append(_filtered(lines, {"RCPNUM": docnum, "CHQNUM": payment_methods.line_number(method.prefix, docnum),
-                                           "RCVAMT": float(method.amount)}))
-    finally:
-        lines.close()
-
+    if amounts:
+        raise _WriteError(f"invoices vanished while writing: {sorted(amounts)}", ERR_VERIFY,
+                          {"kind": "receipt_invoices", "missing": sorted(amounts)})
+    ops += [W.Append("ARRCPIT", {"RCPNUM": docnum, "DOCNUM": invoice, "RECTYP": rectyp, "RCVAMT": float(amount), "VATAMT": 0.0},
+                     native=False) for invoice, rectyp, amount in receipt.lines()]
+    ops += [W.Append("ARRCPCQ", {"RCPNUM": docnum, "CHQNUM": payment_methods.line_number(method.prefix, docnum),
+                                 "RCVAMT": float(method.amount)}, native=False) for method, _acc in plan.methods]
     gl_rows = journal_rows(plan)
-    if not gl_rows:  # 全抵：原生没有凭证（29 / 29）
-        _bump_run(account_dir, following)
-        return docnum, gl_rows
-    descrp = description(account_dir, run.get("jnlexp", ""), receipt.customer)
-    journal = _open(account_dir, "GLJNL", dbf.READ_WRITE)
-    try:
-        journal.append(S.journal_stamp(journal, _filtered(journal, {
-            "JNLTYP": run.get("jnltyp") or JNLTYP, "VOUDAT": docdat, "VOUCHER": docnum, "DESCRP": descrp, "TRNSTAT": "P",
-            "DOCSTAT": "N", "CREBY": S.PEARNLY_USERID}), userid=plan.userid))  # 稽核栏照原生（``dbf_schema.journal_stamp``）
-    finally:
-        journal.close()
-    departmental = _department_accounts(account_dir) if plan.department else frozenset()
-    entries = _open(account_dir, "GLJNLIT", dbf.READ_WRITE)
-    written = [_gl_line(docnum, seqit, docdat, acc, descrp, side, amount, plan.department, departmental)
-               for seqit, acc, side, amount in gl_rows]
-    try:
-        for line in written:
-            S.append_native(entries, S.journal_stamp(entries, _filtered(entries, line)))
-    finally:
-        entries.close()
-    glbal_mark.mark(account_dir, written)  # 科目余额对应格标待重算（照 Express 原生，11-12）
-    _bump_run(account_dir, following)
-    return docnum, gl_rows
-
-
+    if gl_rows:  # 全抵：原生没有凭证（29 / 29）
+        descrp = description(account_dir, run.get("jnlexp", ""), receipt.customer)
+        journal = _open(account_dir, "GLJNL", dbf.READ_ONLY)
+        try:
+            ops.append(W.Append("GLJNL", S.journal_stamp(journal, {
+                "JNLTYP": run.get("jnltyp") or JNLTYP, "VOUDAT": docdat, "VOUCHER": docnum, "DESCRP": descrp, "TRNSTAT": "P",
+                "DOCSTAT": "N", "CREBY": S.PEARNLY_USERID}, userid=plan.userid), native=False))  # 稽核栏照原生（``dbf_schema.journal_stamp``）
+        finally:
+            journal.close()
+        departmental = _department_accounts(account_dir) if plan.department else frozenset()
+        written = [_gl_line(docnum, seqit, docdat, acc, descrp, side, amount, plan.department, departmental)
+                   for seqit, acc, side, amount in gl_rows]
+        entries = _open(account_dir, "GLJNLIT", dbf.READ_ONLY)
+        try:
+            ops += [W.Append("GLJNLIT", S.journal_stamp(entries, line)) for line in written]
+        finally:
+            entries.close()
+        ops += glbal_mark.ops(account_dir, written)  # 科目余额对应格标待重算（照 Express 原生，11-12）
+    ops += _bank_ops(account_dir, plan, docnum)
+    notes: dict = {}
+    if receipt.receivable():  # 只有减项单、正好抵平：原生 ARBAL、ARMAS 都不动
+        arbal, notes = dbf_sales.arbal_ops(account_dir, receipt.customer, receipt.doc_date, BALANCE_BUCKET, receipt.receivable())
+        ops += arbal + master_create.party_balance_ops(account_dir, "ARMAS", receipt.customer, -receipt.receivable())
+    return docnum, gl_rows, ops, notes
 def journal_rows(plan: _Plan) -> List[Tuple[str, str, str, Decimal]]:
     """凭证分录 [(SEQIT, 科目, 借贷, 金额)]：SEQIT 2 现金与各方式按（科目, 借贷）合并、按科目排（原生多方式的 RE 分录行按科目升序，
     与方式行的先后无关：RE2402979 TX 行在前、分录 1112-01 在前；RE2402889 DC / AP / TF 三行分录 4100-04、5220-02、5390-01），
@@ -754,16 +764,16 @@ def description(account_dir, jnlexp: str, customer: str) -> str:
     return fit(text, 50).rstrip(" ")
 
 
-def _bump_run(account_dir: Path, following: str) -> None:
-    table = _open(account_dir, "ISRUN", dbf.READ_WRITE)
+def _run_swap(account_dir: Path, following: str):
+    """ISRUN 单据簿 RE 行的下一个号：比对后改（runner 锁行、锁内重读，还是读到的那个号才换成 ``following``）。"""
+    table = _open(account_dir, "ISRUN", dbf.READ_ONLY)
     try:
         for r in S.live_rows(table):
             if _str(r, "DOCTYP") == RUN_DOCTYP:
-                with r as rec:
-                    rec["DOCNUM"] = following
-                return
+                return W.Swap("ISRUN", W.recno(r), {"DOCNUM": (r["DOCNUM"], following)})
     finally:
         table.close()
+    raise Refused(ERR_BOOK, "the account set has no receipt (RE) book in ISRUN")
 
 
 def bank_name(account_dir, customer: str) -> str:
@@ -787,27 +797,16 @@ def bank_row(*, docnum: str, docdat, prefix: str, bank: str, amount: Decimal, cu
             "REFDOC": BANK_REFDOC, "VOUCHER": docnum, "USERID": userid, "CHGDAT": chgdat}
 
 
-def _write_bank(account_dir: Path, plan: _Plan, docnum: str) -> None:
+def _bank_ops(account_dir: Path, plan: _Plan, docnum: str) -> list:
+    """有方式指到户头时每种方式追加一行银行流水（照原生逐字段，见 :func:`bank_row`）。"""
     if not plan.bank:
-        return
+        return []
     receipt = plan.receipt
     name = bank_name(account_dir, receipt.customer)
-    table = _open(account_dir, BANK_TABLE, dbf.READ_WRITE)
-    try:
-        for method, bank in plan.bank:
-            S.append_native(table, _filtered(table, bank_row(
-                docnum=docnum, docdat=receipt.doc_date, prefix=method.prefix, bank=bank, amount=method.amount,
-                customer=receipt.customer, name=name, department=plan.department, userid=plan.userid,
-                chgdat=_dt.date.today())))
-    finally:
-        table.close()
-
-
-def _update_arbal(account_dir: Path, customer: str, docdat, total: Decimal) -> dict:
-    """客户应收 ``RE{期}`` 加本次 IVCAMT（判不出期就不写、把原因报回，同销项）。"""
-    from .dbf_sales import _update_arbal as update
-
-    return update(account_dir, customer, docdat, BALANCE_BUCKET, total)
+    return [W.Append(BANK_TABLE, bank_row(
+        docnum=docnum, docdat=receipt.doc_date, prefix=method.prefix, bank=bank, amount=method.amount,
+        customer=receipt.customer, name=name, department=plan.department, userid=plan.userid,
+        chgdat=_dt.date.today())) for method, bank in plan.bank]
 
 
 def _table_sizes(account_dir: Path, names=_VERIFY_TABLES) -> Dict[str, int]:
@@ -822,7 +821,7 @@ def _table_sizes(account_dir: Path, names=_VERIFY_TABLES) -> Dict[str, int]:
 
 
 def _verify(account_dir: Path, docnum: str, plan: _Plan, gl_rows, since: Dict[str, int]) -> None:
-    """读回：单头一行（RECTYP 9、金额栏）、发票行与方式行与要写的一致、凭证与要写的一致且借贷平、发票余额扣对了。不符抛写盘错误（回滚）。"""
+    """读回：单头一行（RECTYP 9、金额栏）、发票行与方式行与要写的一致、凭证与要写的一致且借贷平、发票余额扣对了。不符抛写盘错误（按撤销日志撤回）。"""
     receipt = plan.receipt
 
     def fail(what, table):

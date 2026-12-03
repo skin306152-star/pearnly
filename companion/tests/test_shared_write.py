@@ -1,0 +1,193 @@
+# -*- coding: utf-8 -*-
+"""共享增量写（shared_write，12-03 NLT #1 / #4）：操作清单的编码、runner 输出的解析与超时撤回、Python 执行（开发 / 测试）的同一套语义。
+
+runner（Harbour，Windows）本身在测试机上验；这里核 Python 一侧交给它的东西与收回的结果。"""
+
+from __future__ import annotations
+
+import datetime as dt
+import subprocess
+from decimal import Decimal
+from pathlib import Path
+
+import dbf
+import pytest
+
+from companion import cdx_reindex, dbf_schema as S, shared_write as W
+
+
+@pytest.fixture
+def book(tmp_path):
+    folder = tmp_path / "BOOK"
+    folder.mkdir()
+    t = dbf.Table(str(folder / "ARTRN.DBF"), "DOCNUM C(12); NAME C(20); SEQIT C(3); AMOUNT N(12,2); DOCDAT D; FLAG L",
+                  dbf_type="vfp", codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    t.append({"DOCNUM": "IV1", "NAME": "ร้าน", "AMOUNT": 100.0, "DOCDAT": dt.date(2026, 11, 10)})
+    t.append({"DOCNUM": "IV2", "AMOUNT": 50.0})
+    t.close()
+    return folder
+
+
+def _rows(folder, name="ARTRN", live=True):
+    t = dbf.Table(str(folder / f"{name}.DBF"), codepage=S.CODEPAGE)
+    t.open(dbf.READ_ONLY)
+    try:
+        return [(dbf.is_deleted(r), {f: r[f] for f in t.field_names}) for r in t if not (live and dbf.is_deleted(r))]
+    finally:
+        t.close()
+
+
+# ---------------- 清单编码 ----------------
+
+
+def test_the_plan_encodes_every_value_as_hex_in_the_tables_own_format(book):
+    text = W.plan_text(book, [
+        W.Append("ARTRN", {"DOCNUM": "RE1", "NAME": "ร้าน", "SEQIT": "2", "AMOUNT": Decimal("12.5"), "DOCDAT": dt.date(2026, 11, 10),
+                           "FLAG": True, "MISSING": "x"}),
+        W.Swap("ARTRN", 1, {"AMOUNT": (100.0, 90.0)}),
+        W.Add("ARTRN", 2, {"AMOUNT": Decimal("-1.25")}),
+    ])
+    lines = text.splitlines()
+    fields = dict(part.split("=") for part in lines[0].split("|")[2].split(";"))
+    assert lines[0].startswith("A|ARTRN|") and "MISSING" not in fields          # 这张表没有的栏不写
+    assert bytes.fromhex(fields["NAME"]) == "ร้าน".encode(S.CODEPAGE)              # 泰文按 cp874 字节
+    assert bytes.fromhex(fields["SEQIT"]) == b"  2"                               # 行号类字段照原生右对齐
+    assert bytes.fromhex(fields["AMOUNT"]) == b"12.50"                            # 按这一栏的小数位
+    assert bytes.fromhex(fields["DOCDAT"]) == b"20261110" and bytes.fromhex(fields["FLAG"]) == b"T"
+    assert lines[1] == f"S|ARTRN|1|AMOUNT={b'100.00'.hex().upper()}>{b'90.00'.hex().upper()}"
+    assert lines[2] == f"D|ARTRN|2|AMOUNT={b'-1.25'.hex().upper()}"
+
+
+def test_a_plain_append_keeps_the_value_as_given(book):
+    text = W.plan_text(book, [W.Append("ARTRN", {"SEQIT": "2"}, native=False)])
+    assert bytes.fromhex(text.split("SEQIT=")[1].strip()) == b"2"
+
+
+def test_tables_lists_each_table_once_in_order():
+    ops = [W.Swap("ISRUN", 1, {}), W.Append("ARTRN", {}), W.Append("artrn", {}), W.Add("ARMAS", 3, {})]
+    assert W.tables(ops) == ("ISRUN", "ARTRN", "ARMAS")
+
+
+# ---------------- runner 的结果 ----------------
+
+
+def test_the_runner_result_gives_where_each_row_went():
+    ops = [W.Swap("ISRUN", 1, {}), W.Append("ARTRN", {}), W.Append("GLJNLIT", {})]
+    result = W._result("applied_step=1\nappended=ARTRN:61\nappended=GLJNLIT:9\napplied=.T.\n", ops)
+    assert result.appended == [("ARTRN", 61), ("GLJNLIT", 9)]
+
+
+@pytest.mark.parametrize("text,kind,undone", [
+    ("conflict=ISRUN:1:DOCNUM\nundone=.T.\n", W.Conflict, True),
+    ("error=Lock timeout ARMAS:706\nundone=.T.\n", W.ApplyError, True),
+    ("error=Open error\nundone=.F.\n", W.ApplyError, False),
+    ("", W.ApplyError, False),
+])
+def test_a_failed_runner_run_says_whether_it_was_undone(text, kind, undone):
+    with pytest.raises(kind) as caught:
+        W._result(text, [W.Append("ARTRN", {})])
+    if isinstance(caught.value, W.ApplyError):
+        assert caught.value.undone is undone
+
+
+def test_a_conflict_that_could_not_be_undone_is_not_a_plain_conflict():
+    with pytest.raises(W.ApplyError) as caught:
+        W._result("conflict=ISRUN:1:DOCNUM\nundone=.F.\n", [])
+    assert caught.value.undone is False
+
+
+class _FakeRunner:
+    """假 runner：APPLY 按给定文字写输出（或超时），UNDO 写 undone。记下每次调用的动作。"""
+
+    def __init__(self, apply_text="applied=.T.\n", timeout=False, undo_text="undone=.T.\n"):
+        self.apply_text, self.timeout, self.undo_text, self.calls = apply_text, timeout, undo_text, []
+
+    def __call__(self, cmd, timeout=None, **_kw):
+        action, plan, undo, out = cmd[1], Path(cmd[3]), Path(cmd[4]), Path(cmd[6])
+        self.calls.append((action, plan.read_text(encoding="ascii")))
+        if action == "APPLY":
+            undo.write_text("A|ARTRN|61\n", encoding="ascii")
+            if self.timeout:
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            out.write_text(self.apply_text, encoding="ascii")
+        else:
+            out.write_text(self.undo_text, encoding="ascii")
+
+
+@pytest.fixture
+def runner(monkeypatch, tmp_path):
+    exe = tmp_path / "cdx_reindex_runner.exe"
+    exe.write_bytes(b"")
+    monkeypatch.setattr(cdx_reindex, "runner_path", lambda: exe)
+    monkeypatch.setattr(cdx_reindex, "runner_available", lambda: True)
+
+    def install(fake):
+        monkeypatch.setattr(W.subprocess, "run", fake)
+        return fake
+
+    return install
+
+
+def test_the_runner_gets_the_plan_and_a_rollback_undoes_with_the_same_files(book, runner):
+    fake = runner(_FakeRunner("appended=ARTRN:3\napplied=.T.\n"))
+    applied = W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
+    assert applied.appended == [("ARTRN", 3)]
+    assert fake.calls[0][0] == "APPLY" and fake.calls[0][1].startswith("A|ARTRN|DOCNUM=")
+    assert applied.rollback() is True
+    assert [action for action, _plan in fake.calls] == ["APPLY", "UNDO"]
+    assert applied.rollback() is True and len(fake.calls) == 2   # 只撤一次
+
+
+def test_a_runner_killed_by_the_timeout_is_undone_from_its_log(book, runner):
+    fake = runner(_FakeRunner(timeout=True))
+    with pytest.raises(W.ApplyError) as caught:
+        W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
+    assert caught.value.timeout and caught.value.undone
+    assert [action for action, _plan in fake.calls] == ["APPLY", "UNDO"]
+
+
+def test_a_timeout_whose_undo_fails_says_so(book, runner):
+    runner(_FakeRunner(timeout=True, undo_text="error=Open error\n"))
+    with pytest.raises(W.ApplyError) as caught:
+        W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
+    assert caught.value.undone is False
+
+
+def test_no_runner_and_no_development_switch_refuses(book, monkeypatch):
+    monkeypatch.setattr(cdx_reindex, "runner_available", lambda: False)
+    monkeypatch.delenv(cdx_reindex.DBF_FALLBACK_ENV)
+    with pytest.raises(W.RunnerMissing):
+        W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
+    assert len(_rows(book)) == 2
+
+
+# ---------------- Python 执行：同一套语义 ----------------
+
+
+def test_append_swap_and_add_then_close(book):
+    applied = W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1", "AMOUNT": 10.0}),
+                             W.Swap("ARTRN", 1, {"AMOUNT": (100.0, 90.0), "NAME": ("ร้าน", "ร้านใหม่")}),
+                             W.Add("ARTRN", 2, {"AMOUNT": Decimal("2.5")})])
+    applied.close()
+    rows = [r for _d, r in _rows(book)]
+    assert [(r["DOCNUM"].strip(), r["AMOUNT"]) for r in rows] == [("IV1", 90.0), ("IV2", 52.5), ("RE1", 10.0)]
+    assert rows[0]["NAME"].strip() == "ร้านใหม่"
+    assert applied.appended == [("ARTRN", 3)]
+
+
+def test_a_changed_row_stops_the_whole_batch_and_keeps_nothing(book):
+    before = _rows(book)
+    with pytest.raises(W.Conflict):
+        W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"}), W.Add("ARTRN", 2, {"AMOUNT": Decimal("1")}),
+                       W.Swap("ARTRN", 1, {"AMOUNT": (99.0, 90.0)})])   # 读到之后别人改成了 100
+    assert _rows(book) == before
+    assert _rows(book, live=False)[-1][0] is True   # 追加的那行留着删除标记（同 Express 作废）
+
+
+def test_rollback_after_a_readback_mismatch_restores_every_live_value(book):
+    before = _rows(book)
+    applied = W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"}), W.Swap("ARTRN", 1, {"AMOUNT": (100.0, 0.0)}),
+                             W.Add("ARTRN", 2, {"AMOUNT": Decimal("-50")})])
+    assert applied.rollback() is True
+    assert _rows(book) == before

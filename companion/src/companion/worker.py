@@ -643,6 +643,8 @@ def _outcome_for(error_code: Optional[str]) -> Optional[str]:
     return {
         ERR_WAITING_LOCK: "waiting_lock",  # Express 占用 → 重试不烧次数
         ERR_INDEX: "rolled_back",  # 写了一半已恢复备份
+        # 共享增量写失败后撤销日志没撤干净（shared_write）：再写可能重复，转人工核对这张单
+        "WRITE_UNDO_INCOMPLETE": "needs_review",
         ERR_SUPPLIER_DUP: "needs_review",  # 疑似重复供应商 → 人工确认
         ERR_CUSTOMER_DUP: "needs_review",
         # 同税号多档定不出 / 字段超宽:重试结论也一样,要人选档或改票(2026-09-28 压测:先按普通失败重试 3 次)。

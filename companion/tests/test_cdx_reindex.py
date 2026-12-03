@@ -78,3 +78,12 @@ def test_reindex_busy_error_when_lock_token(monkeypatch):
 
 def test_busy_is_subclass_of_reindex_error():
     assert issubclass(C.CdxBusyError, C.CdxReindexError)
+
+
+def test_a_shared_seek_opens_the_table_shared(monkeypatch):
+    # 共享增量写之后回查：Express 这时可能开着这张表，独占打不开 → SSEEK（共享只读）
+    seen = []
+    monkeypatch.setattr(C, "_run", lambda action, *a, **k: seen.append(action) or "seek_found=.T. recno=7 doc=RE1\n")
+    C.verify_indexed(_AD, C.TAG_AR_DOCNUM, "RE1", shared=True)
+    C.verify_indexed(_AD, C.TAG_AR_DOCNUM, "RE1")
+    assert seen == ["SSEEK", "SEEK"]

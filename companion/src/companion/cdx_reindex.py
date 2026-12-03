@@ -168,9 +168,10 @@ def tags(account_dir: Path, table: str) -> Tuple[int, Tuple[Tuple[str, str], ...
     return int(m.group(1)), found
 
 
-def seek(account_dir: Path, table: str, tag: str, key: str) -> SeekResult:
-    """按 Express 索引 key 回查。命中返 found=True + 字段;未命中 found=False。"""
-    out = _run("SEEK", Path(account_dir), table, tag, key)
+def seek(account_dir: Path, table: str, tag: str, key: str, *, shared: bool = False) -> SeekResult:
+    """按 Express 索引 key 回查。命中返 found=True + 字段;未命中 found=False。``shared``:共享只读打开(``SSEEK``,共享增量写之后
+    用——Express 这时可能已开着这张表,独占打不开)。"""
+    out = _run("SSEEK" if shared else "SEEK", Path(account_dir), table, tag, key)
     if "seek_found=.T." not in out:
         return SeekResult(False)
     recno = 0
@@ -227,13 +228,13 @@ class IndexBatch:
                 )
 
 
-def verify_indexed(account_dir: Path, header: tuple, docnum: str) -> None:
+def verify_indexed(account_dir: Path, header: tuple, docnum: str, *, shared: bool = False) -> None:
     """回查单头按 DOCNUM 索引必须命中(确认 Express 能查到)。失败抛 CdxReindexError。
 
-    header = TAG_AR_DOCNUM(销项)/ TAG_AP_DOCNUM(采购)。
+    header = TAG_AR_DOCNUM(销项)/ TAG_AP_DOCNUM(采购)。``shared`` 见 :func:`seek`。
     """
     table, tag = header
-    r = seek(Path(account_dir), table, tag, docnum)
+    r = seek(Path(account_dir), table, tag, docnum, shared=shared)
     if not r.found:
         raise CdxReindexError(
             f"重建后 {table}.{tag} 回查不到 {docnum}(Express 仍查不到该单)"

@@ -1,9 +1,13 @@
-* Pearnly cdx_reindex_runner —— Express FoxPro/DBF 账套的后台 CDX 重建 + 索引回查。
+* Pearnly cdx_reindex_runner —— Express FoxPro/DBF 账套的后台 CDX 重建 + 索引回查 + 共享增量写。
 *
 * 为什么存在:companion 用 python dbf 库写 DBF 记录后,Express 仍看不到该单,因为它靠
 * 结构化复合索引 CDX 导航,而 python 侧 reindex 对 CDX 无效。本工具用 Harbour DBFCDX
 * 打开 Express 现存 CDX(tag 名/key 全保留)→ REINDEX 重建同名标签 → DbSeek 回查命中,
 * 等价于 Express 自带 PACK/Reindex 的索引效果,但无需打开 Express、无需用户值守。
+*
+* 12-03 起(NLT #1 / #4)收款改为「共享增量写」:APPLY 照 Express 原生的写法共享打开表与 CDX、按 FoxPro / VFP 锁规则加锁
+* 逐条执行操作清单,索引由 DBFCDX 随写随更;失败按撤销日志倒序撤回。写法来自 11-12 共享写入实验的 sw_write.prg
+* (分支 pearnly/shared-write-exp-f03e6a,docs/work/2026-11-12-shared-write-experiment.md;实验分支本身不合入)。
 *
 * ★ 必须 GTNUL 编译(hbmk2 ... -gtnul -static -comp=mingw):默认 GTWIN console 驱动在
 *   companion 后台无窗口子进程里启动即 hang 死(抓不到控制台)。
@@ -11,11 +15,28 @@
 * 调用:cdx_reindex_runner.exe <ACTION> <DIR> <TABLE> [<TAG> <KEY> <LOG>]
 *   REINDEX —— 重建该表全部 CDX 标签;输出 reindex_done=.T. 或 error=...
 *   SEEK    —— 切到 <TAG> 索引,DbSeek(<KEY>);输出 seek_found=.T./.F.(+命中字段)
+*   SSEEK   —— 同 SEEK,但共享只读打开(共享增量写之后回查用:Express 这时可能开着这张表)
 *   TAGS    —— 枚举标签(诊断用)
 * 传 <LOG> 时把结果写到指定文件(companion 走本地临时文件,不在共享账套留垃圾);
 * 缺省写 <DIR>\cdx_reindex_runner.log。可选参数可省略(NIL 防御兜底)。
+*
+* 共享增量写:cdx_reindex_runner.exe APPLY|UNDO <DIR> <清单文件> <撤销日志> <等锁秒数> <LOG>
+*   清单(companion shared_write.plan_text,一行一个操作,值都是十六进制):
+*     A|表|字段=值;…            追加一行
+*     S|表|行号|字段=旧>新;…     比对后改:锁行、锁内重读,每个字段都等于旧值才写新值,否则整批停(conflict=)
+*     D|表|行号|字段=增量;…      按增量加:锁行、锁内重读、加上去
+*   撤销日志(每一步动手前先写一行):H|表|写前表头32字节 / A|表|行号|第几个操作 / S|表|行号|第几个操作 / D|表|行号|字段=旧>新;…
+*   APPLY 输出:appended=表:行号(每个追加一行)、applied=.T.;失败输出 conflict= 或 error=,并在同一进程里按日志倒序撤回,
+*   输出 undone=.T./.F.。UNDO(进程被杀之后由 companion 调)只按日志撤回,输出 undone=.T./.F.。
+*   撤回:追加的行把值写回(被打断的空白行也补上,使它进索引)再打删除标记;比对后改的写回旧值;按增量加的减回。
+*   追加之后在表头锁内把 Harbour 改掉的年份字节(第 2 字节)与第 29 字节写回写前的值(实验 a0)。
+
+#include "fileio.ch"
 
 REQUEST DBFCDX
+
+STATIC s_nLog := -1
+STATIC s_nLockSecs := 10
 
 PROCEDURE Main(cAction, cDir, cTable, cTag, cKey, cLog)
    LOCAL n, lFound, i, cPath, cStkCod, cDocNum, cSeqNum, cStkDes, oErr
@@ -37,17 +58,32 @@ PROCEDURE Main(cAction, cDir, cTable, cTag, cKey, cLog)
       RETURN
    ENDIF
    RDDSETDEFAULT("DBFCDX")
-   SET EXCLUSIVE ON
+   IF Upper(cAction) == "APPLY" .OR. Upper(cAction) == "UNDO"
+      s_nLog := n
+      SharedWrite(Upper(cAction), cDir, cTable, cTag, Val(cKey))
+      FClose(n)
+      RETURN
+   ENDIF
+   IF Upper(cAction) == "SSEEK"
+      SET EXCLUSIVE OFF
+   ELSE
+      SET EXCLUSIVE ON
+   ENDIF
    FWrite(n, "action=" + cAction + " table=" + cTable + " tag=" + cTag + hb_eol())
    BEGIN SEQUENCE
       cPath := cDir + "\\" + cTable
-      USE (cPath) NEW EXCLUSIVE VIA "DBFCDX"
+      IF Upper(cAction) == "SSEEK"
+         Set(_SET_DBFLOCKSCHEME, 3)
+         USE (cPath) NEW SHARED READONLY VIA "DBFCDX"
+      ELSE
+         USE (cPath) NEW EXCLUSIVE VIA "DBFCDX"
+      ENDIF
       FWrite(n, "used=.T. ordcount=" + LTrim(Str(OrdCount())) + " records=" + LTrim(Str(LastRec())) + hb_eol())
       IF Upper(cAction) == "TAGS"
          FOR i := 1 TO OrdCount()
             FWrite(n, "ord " + LTrim(Str(i)) + " name=" + OrdName(i) + " key=" + OrdKey(i) + hb_eol())
          NEXT
-      ELSEIF Upper(cAction) == "SEEK"
+      ELSEIF Upper(cAction) == "SEEK" .OR. Upper(cAction) == "SSEEK"
          OrdSetFocus(cTag)
          lFound := DbSeek(cKey)
          IF lFound
@@ -82,4 +118,350 @@ PROCEDURE Main(cAction, cDir, cTable, cTag, cKey, cLog)
       FWrite(n, "error=" + oErr:Description + hb_eol())
    END SEQUENCE
    FClose(n)
+   RETURN
+
+* ── 共享增量写 ──────────────────────────────────────────────────────────────────────────────
+
+STATIC PROCEDURE Out(cLine)
+   FWrite(s_nLog, cLine + hb_eol())
+   RETURN
+
+STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
+   LOCAL aOps := ReadLines(cPlan), aDone := {}, hHeads := { => }, nUndo, i, oErr, cFail := "", lConflict := .F.
+   LOCAL aParts, cKind, cTable, aRes
+   IF nLockSecs > 0
+      s_nLockSecs := nLockSecs
+   ENDIF
+   SET EXCLUSIVE OFF
+   SET DELETED OFF
+   Set(_SET_DBFLOCKSCHEME, 3)                    // VFP:与 Express 同位(11-12 实验 P0 / P1 / a0)
+   IF cAction == "UNDO"
+      aDone := ReadLines(cUndo)
+      Out("undone=" + iif(Undo(cDir, aOps, aDone, hHeads), ".T.", ".F."))
+      RETURN
+   ENDIF
+   nUndo := FCreate(cUndo)
+   IF nUndo < 0
+      Out("error=cannot create undo log")
+      Out("undone=.T.")
+      RETURN
+   ENDIF
+   BEGIN SEQUENCE WITH {| e | Break( e ) }
+      FOR i := 1 TO Len(aOps)
+         aParts := hb_ATokens(aOps[i], "|")
+         cKind := aParts[1]
+         cTable := aParts[2]
+         Open(cDir, cTable, hHeads, nUndo, aDone)
+         DO CASE
+         CASE cKind == "A"
+            aRes := DoAppend(cTable, Pairs(aParts[3]), i, nUndo, aDone)
+         CASE cKind == "S"
+            aRes := DoSwap(cTable, Val(aParts[3]), Pairs(aParts[4]), i, nUndo, aDone)
+         CASE cKind == "D"
+            aRes := DoAdd(cTable, Val(aParts[3]), Pairs(aParts[4]), nUndo, aDone)
+         OTHERWISE
+            aRes := { .F., "unknown op " + cKind }
+         ENDCASE
+         IF ! aRes[1]
+            cFail := aRes[2]
+            lConflict := Left(cFail, 9) == "conflict="
+            EXIT
+         ENDIF
+      NEXT
+   RECOVER USING oErr
+      cFail := "error=" + oErr:Description + " op=" + oErr:Operation + " oscode=" + LTrim(Str(oErr:OsCode))
+   END SEQUENCE
+   FClose(nUndo)
+   IF Empty(cFail)
+      CLOSE DATABASES
+      PatchHeads(cDir, hHeads)
+      FOR i := 1 TO Len(aDone)
+         aParts := hb_ATokens(aDone[i], "|")
+         IF aParts[1] == "A"
+            Out("appended=" + aParts[2] + ":" + aParts[3])
+         ENDIF
+      NEXT
+      Out("applied=.T.")
+      RETURN
+   ENDIF
+   Out(iif(lConflict .OR. Left(cFail, 6) == "error=", cFail, "error=" + cFail))
+   Out("undone=" + iif(Undo(cDir, aOps, aDone, hHeads), ".T.", ".F."))
+   RETURN
+
+STATIC FUNCTION ReadLines(cFile)
+   LOCAL aOut := {}, cLine
+   FOR EACH cLine IN hb_ATokens(StrTran(MemoRead(cFile), Chr(13), ""), Chr(10))
+      IF ! Empty(cLine)
+         AAdd(aOut, cLine)
+      ENDIF
+   NEXT
+   RETURN aOut
+
+STATIC PROCEDURE Note(nUndo, aDone, cLine)
+   // 撤销日志:先落盘再动手(进程被杀时 companion 按它调 UNDO)
+   IF nUndo >= 0
+      FWrite(nUndo, cLine + hb_eol())
+      FCommit(nUndo)
+   ENDIF
+   AAdd(aDone, cLine)
+   RETURN
+
+STATIC FUNCTION Pairs(cText)
+   // 「字段=值;…」→ {{字段, 值文字}};值是十六进制。比对后改的值是「旧>新」,拆成 {字段, 旧, 新}
+   LOCAL aOut := {}, cPair, nEq, cVal, nGt
+   FOR EACH cPair IN hb_ATokens(cText, ";")
+      nEq := At("=", cPair)
+      IF nEq > 1
+         cVal := SubStr(cPair, nEq + 1)
+         nGt := At(">", cVal)
+         IF nGt > 0
+            AAdd(aOut, { Upper(Left(cPair, nEq - 1)), hb_HexToStr(Left(cVal, nGt - 1)), hb_HexToStr(SubStr(cVal, nGt + 1)) })
+         ELSE
+            AAdd(aOut, { Upper(Left(cPair, nEq - 1)), hb_HexToStr(cVal) })
+         ENDIF
+      ENDIF
+   NEXT
+   RETURN aOut
+
+STATIC PROCEDURE Open(cDir, cTable, hHeads, nUndo, aDone)
+   LOCAL cHead
+   IF Select(cTable) > 0
+      dbSelectArea(cTable)
+      RETURN
+   ENDIF
+   IF ! hb_HHasKey(hHeads, cTable)
+      cHead := ReadHead(cDir + "\" + cTable + ".DBF")
+      hHeads[ cTable ] := cHead
+      Note(nUndo, aDone, "H|" + cTable + "|" + hb_StrToHex(cHead))
+   ENDIF
+   USE (cDir + "\" + cTable) ALIAS (cTable) NEW SHARED VIA "DBFCDX"
+   IF NetErr()
+      Break(ErrorNew())
+   ENDIF
+   RETURN
+
+STATIC FUNCTION WaitLock(nRec)
+   LOCAL nEnd := hb_MilliSeconds() + s_nLockSecs * 1000
+   DO WHILE .T.
+      IF dbRLock(nRec)
+         RETURN .T.
+      ENDIF
+      IF hb_MilliSeconds() > nEnd
+         RETURN .F.
+      ENDIF
+      hb_idleSleep(0.1)
+   ENDDO
+   RETURN .F.
+
+STATIC FUNCTION Typed(nF, cText)
+   // 文字 → 这一栏的值(C 原样字节;N/F/B/Y/I 按数字;D 用 YYYYMMDD;L 用 T/F)
+   LOCAL cT := dbStruct()[ nF ][ 2 ]
+   DO CASE
+   CASE cT $ "NFBYI"
+      RETURN Val(cText)
+   CASE cT == "D"
+      RETURN hb_SToD(cText)
+   CASE cT == "L"
+      RETURN cText == "T"
+   ENDCASE
+   RETURN cText
+
+STATIC FUNCTION Same(nF, cText)
+   LOCAL cT := dbStruct()[ nF ][ 2 ], xV := FieldGet(nF)
+   DO CASE
+   CASE cT $ "NFBYI"
+      RETURN Abs(xV - Val(cText)) < 0.000001
+   CASE cT == "D"
+      RETURN DToS(xV) == cText
+   CASE cT == "L"
+      RETURN xV == (cText == "T")
+   ENDCASE
+   RETURN RTrim(xV) == RTrim(cText)
+
+STATIC FUNCTION Text(nF)
+   // 这一栏当前值 → 撤销日志里的文字(数字用足够的小数位,免得撤回时丢精度)
+   LOCAL cT := dbStruct()[ nF ][ 2 ], xV := FieldGet(nF)
+   IF cT $ "NFBYI"
+      RETURN LTrim(Str(xV, 30, 6))
+   ENDIF
+   RETURN ""
+
+STATIC FUNCTION DoAppend(cTable, aVals, nOp, nUndo, aDone)
+   LOCAL nEnd := hb_MilliSeconds() + s_nLockSecs * 1000, i, nF, nRec
+   DO WHILE .T.
+      dbAppend()                                // 共享方式:锁表头追加,新行保持锁定
+      IF ! NetErr()
+         EXIT
+      ENDIF
+      IF hb_MilliSeconds() > nEnd
+         RETURN { .F., "error=append lock timeout " + cTable }
+      ENDIF
+      hb_idleSleep(0.1)
+   ENDDO
+   nRec := RecNo()
+   Note(nUndo, aDone, "A|" + cTable + "|" + LTrim(Str(nRec)) + "|" + LTrim(Str(nOp)))
+   FOR i := 1 TO Len(aVals)
+      nF := FieldPos(aVals[ i ][ 1 ])
+      IF nF > 0
+         FieldPut(nF, Typed(nF, aVals[ i ][ 2 ]))
+      ENDIF
+   NEXT
+   dbCommit()
+   dbRUnlock(nRec)
+   RETURN { .T., "" }
+
+STATIC FUNCTION DoSwap(cTable, nRec, aVals, nOp, nUndo, aDone)
+   LOCAL i, nF
+   IF ! WaitLock(nRec)
+      RETURN { .F., "error=row lock timeout " + cTable + ":" + LTrim(Str(nRec)) }
+   ENDIF
+   dbGoto(nRec)                                  // 锁内重读
+   FOR i := 1 TO Len(aVals)
+      nF := FieldPos(aVals[ i ][ 1 ])
+      IF nF == 0 .OR. ! Same(nF, aVals[ i ][ 2 ])
+         dbRUnlock(nRec)
+         RETURN { .F., "conflict=" + cTable + ":" + LTrim(Str(nRec)) + ":" + aVals[ i ][ 1 ] }
+      ENDIF
+   NEXT
+   Note(nUndo, aDone, "S|" + cTable + "|" + LTrim(Str(nRec)) + "|" + LTrim(Str(nOp)))
+   FOR i := 1 TO Len(aVals)
+      nF := FieldPos(aVals[ i ][ 1 ])
+      FieldPut(nF, Typed(nF, aVals[ i ][ 3 ]))
+   NEXT
+   dbCommit()
+   dbRUnlock(nRec)
+   RETURN { .T., "" }
+
+STATIC FUNCTION DoAdd(cTable, nRec, aVals, nUndo, aDone)
+   LOCAL i, nF, cLine := "", aNew := {}
+   IF ! WaitLock(nRec)
+      RETURN { .F., "error=row lock timeout " + cTable + ":" + LTrim(Str(nRec)) }
+   ENDIF
+   dbGoto(nRec)                                  // 锁内重读,按增量加(别人同时加的照样算进去)
+   FOR i := 1 TO Len(aVals)
+      nF := FieldPos(aVals[ i ][ 1 ])
+      IF nF > 0
+         AAdd(aNew, { nF, FieldGet(nF) + Val(aVals[ i ][ 2 ]) })
+         cLine += iif(Empty(cLine), "", ";") + aVals[ i ][ 1 ] + "=" + hb_StrToHex(Text(nF)) + ">" + ;
+                  hb_StrToHex(LTrim(Str(FieldGet(nF) + Val(aVals[ i ][ 2 ]), 30, 6)))
+      ENDIF
+   NEXT
+   Note(nUndo, aDone, "D|" + cTable + "|" + LTrim(Str(nRec)) + "|" + cLine)
+   FOR i := 1 TO Len(aNew)
+      FieldPut(aNew[ i ][ 1 ], aNew[ i ][ 2 ])
+   NEXT
+   dbCommit()
+   dbRUnlock(nRec)
+   RETURN { .T., "" }
+
+STATIC FUNCTION Undo(cDir, aOps, aDone, hHeads)
+   // 按撤销日志倒序撤回;每一步都锁行、锁内重读再改。撤不了的步骤记 undo_failed= 并回 .F.
+   LOCAL lOk := .T., i, j, aParts, cTable, nRec, aVals, nF, oErr, aOp
+   CLOSE DATABASES
+   FOR i := 1 TO Len(aDone)                      // 先取写前表头(日志里最早记的那份),撤完照它写回
+      aParts := hb_ATokens(aDone[ i ], "|")
+      IF aParts[ 1 ] == "H" .AND. ! hb_HHasKey(hHeads, aParts[ 2 ])
+         hHeads[ aParts[ 2 ] ] := hb_HexToStr(aParts[ 3 ])
+      ENDIF
+   NEXT
+   FOR i := Len(aDone) TO 1 STEP -1
+      aParts := hb_ATokens(aDone[ i ], "|")
+      IF aParts[ 1 ] == "H"
+         LOOP
+      ENDIF
+      cTable := aParts[ 2 ]
+      nRec := Val(aParts[ 3 ])
+      BEGIN SEQUENCE WITH {| e | Break( e ) }
+         Open(cDir, cTable, hHeads, -1, {})
+         IF ! WaitLock(nRec)
+            Out("undo_failed=" + aDone[ i ] + " lock")
+            lOk := .F.
+            BREAK
+         ENDIF
+         dbGoto(nRec)
+         DO CASE
+         CASE aParts[ 1 ] == "A"
+            IF ! Deleted()
+               aOp := hb_ATokens(aOps[ Val(aParts[ 4 ]) ], "|")
+               aVals := Pairs(aOp[ 3 ])
+               FOR j := 1 TO Len(aVals)         // 被打断的空白行也补上值,使它进索引,再删除(实验 d1)
+                  nF := FieldPos(aVals[ j ][ 1 ])
+                  IF nF > 0 .AND. ! Same(nF, aVals[ j ][ 2 ])
+                     FieldPut(nF, Typed(nF, aVals[ j ][ 2 ]))
+                  ENDIF
+               NEXT
+               dbDelete()
+            ENDIF
+         CASE aParts[ 1 ] == "S"
+            aOp := hb_ATokens(aOps[ Val(aParts[ 4 ]) ], "|")
+            aVals := Pairs(aOp[ 4 ])
+            FOR j := 1 TO Len(aVals)
+               nF := FieldPos(aVals[ j ][ 1 ])
+               IF Same(nF, aVals[ j ][ 3 ])
+                  FieldPut(nF, Typed(nF, aVals[ j ][ 2 ]))
+               ELSEIF ! Same(nF, aVals[ j ][ 2 ])
+                  Out("undo_failed=" + aDone[ i ] + " changed " + aVals[ j ][ 1 ])
+                  lOk := .F.
+               ENDIF
+            NEXT
+         CASE aParts[ 1 ] == "D"
+            aVals := Pairs(aParts[ 4 ])
+            FOR j := 1 TO Len(aVals)
+               nF := FieldPos(aVals[ j ][ 1 ])
+               IF Same(nF, aVals[ j ][ 3 ])
+                  FieldPut(nF, Val(aVals[ j ][ 2 ]))
+               ELSEIF ! Same(nF, aVals[ j ][ 2 ])     // 之后别人又加过:只减回我们那一份
+                  FieldPut(nF, FieldGet(nF) - (Val(aVals[ j ][ 3 ]) - Val(aVals[ j ][ 2 ])))
+               ENDIF
+            NEXT
+         ENDCASE
+         dbCommit()
+         dbRUnlock(nRec)
+      RECOVER USING oErr
+         Out("undo_failed=" + aDone[ i ] + " " + oErr:Description)
+         lOk := .F.
+      END SEQUENCE
+   NEXT
+   CLOSE DATABASES
+   PatchHeads(cDir, hHeads)
+   RETURN lOk
+
+STATIC PROCEDURE PatchHeads(cDir, hHeads)
+   LOCAL cTable
+   FOR EACH cTable IN hb_HKeys(hHeads)
+      PatchHead(cDir + "\" + cTable + ".DBF", hHeads[ cTable ])
+   NEXT
+   RETURN
+
+STATIC FUNCTION ReadHead(cFile)
+   LOCAL h := FOpen(cFile, FO_READ + FO_SHARED), c := Space(32)
+   IF h < 0 ; RETURN "" ; ENDIF
+   FRead(h, @c, 32)
+   FClose(h)
+   RETURN c
+
+STATIC PROCEDURE PatchHead(cFile, cHead0)
+   // 在表头锁(VFP:0x7FFFFFFE 长 1)内把第 2 字节(年)与第 29 字节(表标志)写回写前的值;行数、月日不动(实验 a0)
+   LOCAL h, nEnd := hb_MilliSeconds() + s_nLockSecs * 1000, c := Space(32)
+   IF Len(cHead0) != 32 ; RETURN ; ENDIF
+   h := FOpen(cFile, FO_READWRITE + FO_SHARED)
+   IF h < 0 ; RETURN ; ENDIF
+   DO WHILE ! hb_FLock(h, 0x7FFFFFFE, 1)
+      IF hb_MilliSeconds() > nEnd
+         FClose(h)
+         Out("head_patch=lock_timeout " + cFile)
+         RETURN
+      ENDIF
+      hb_idleSleep(0.1)
+   ENDDO
+   FSeek(h, 0, FS_SET)
+   FRead(h, @c, 32)
+   IF SubStr(c, 2, 1) != SubStr(cHead0, 2, 1)
+      FSeek(h, 1, FS_SET) ; FWrite(h, SubStr(cHead0, 2, 1), 1)
+   ENDIF
+   IF SubStr(c, 29, 1) != SubStr(cHead0, 29, 1)
+      FSeek(h, 28, FS_SET) ; FWrite(h, SubStr(cHead0, 29, 1), 1)
+   ENDIF
+   hb_FUnlock(h, 0x7FFFFFFE, 1)
+   FClose(h)
    RETURN
