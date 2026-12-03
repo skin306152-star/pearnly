@@ -1036,9 +1036,18 @@ def reroute(name: str) -> Dict[str, Any]:
     """没点业务交的票识别完了（页面见到 ``reroute`` 随即调）：按票面方向改投——全是另一个方向就把这张卡改成那项业务；混批这张卡
     留下本方向的，另一个方向的排在这张办完（确定 / 取消）后接着开。已改投过、不是这类、已结束的原样回。"""
     doc, guide, _now = _checked(name)
-    if doc.status in OPEN and _documents(guide):
-        _rerouted(guide, doc)
-    return _shown(doc)
+    changed = doc.status in OPEN and _documents(guide) and _rerouted(guide, doc)
+    shown = _shown(doc)
+    if changed:
+        # 卡按票面改投了：这段对话里模型先前挂着的提问卡（例如问「采购还是销售」）以卡为准作废，不再挡在卡上（12-04 B2）
+        try:
+            from pearnly_core.assistant import sessions
+
+            sessions.drop_waiting_cards(doc.session_id)
+        except Exception:  # noqa: BLE001 — 改投已办完，收不掉卡片只记日志
+            frappe.db.rollback()
+            frappe.log_error(title="Assistant guide reroute card drop failed")
+    return shown
 
 
 def _can_open(business: str, session_id: str) -> bool:

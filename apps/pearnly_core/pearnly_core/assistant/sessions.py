@@ -36,8 +36,8 @@ from datetime import datetime, timedelta, timezone
 import frappe
 from frappe import _
 
-from pearnly_core.assistant import (ask, config, context, contracts, engine, engines, ledger, notices, prefs, projects,
-                                    relay, sidebar, stopped, timing, titles, toolrun, tools, waits, write_plan)
+from pearnly_core.assistant import (ask, config, context, contracts, engine, engines, ledger, local_messages, notices, prefs,
+                                    projects, relay, sidebar, stopped, timing, titles, toolrun, tools, waits, write_plan)
 from pearnly_core.assistant.guide import run as guide_run
 
 SESSION = context.SESSION
@@ -767,6 +767,7 @@ def delete(session_id) -> None:
 
         notices.detach(locked.session_id, _user())
         stopped.forget(locked.session_id)
+        local_messages.forget(locked.session_id)
         write_plan.forget(locked.session_id)
         guide_run.forget(locked.session_id)  # 引导运行记录随对话删
         frappe.delete_doc(SESSION, locked.name, ignore_permissions=True)
@@ -864,7 +865,8 @@ def _partial_page(row, user, operator=False) -> dict:
     """引擎读不到时的这一页：最近的提醒，加上与正常增量同一套本站事件——执行记录、写入计划、引导运行、等后台结论的进度
     （`_with_tool_runs`），直写会话再带被停掉的半段回复，代录会话再带代录事件源（资料、开始前卡片、各步）。"""
     since = datetime.now(timezone.utc) - PARTIAL_WINDOW
-    events = _with_tool_runs([], row, since) + notices.feed(row.session_id, user, recent=True)
+    events = _with_tool_runs([], row, since) + notices.feed(row.session_id, user, recent=True) \
+        + local_messages.feed(row.session_id, since=since)   # 交给引导卡、没交模型的用户消息（12-04 B2）
     if operator:
         from pearnly_core.express_operator import feed
 
@@ -901,7 +903,8 @@ def events(session_id, after=None, status=False) -> dict:
             since = contracts.instant(found[0].get("processed_at"))
             page = {"events": _with_tool_runs(newer, row, since) + notices.feed(row.session_id, user, since=since,
                                                                           recent=since is None)
-                    + stopped.feed(row.session_id, since=since),  # 被停掉的半段回复（批 A ④）
+                    + stopped.feed(row.session_id, since=since)  # 被停掉的半段回复（批 A ④）
+                    + local_messages.feed(row.session_id, since=since),  # 交给引导卡、没交模型的用户消息（12-04 B2）
                     "full": False}
             return _with_run(page, row, api, tap.latest, found[-1].get("processed_at")) if status else page
     parts = _readable(_segment_events(api, segments(row)), segments(row), row)
@@ -909,7 +912,8 @@ def events(session_id, after=None, status=False) -> dict:
     part = parts[-1]
     _remember_context(row, part)
     history = _with_tool_runs(contracts.merge_by_time(history, notices.feed(row.session_id, user)
-                                                      + stopped.feed(row.session_id)), row)
+                                                      + stopped.feed(row.session_id)
+                                                      + local_messages.feed(row.session_id)), row)
     page = {"events": history, "full": True, "session": {"id": row.session_id, "title": row.title or "",
                                                          "archived_at": _when(row.modified) if row.archived else None}}
     if not status:
@@ -936,7 +940,8 @@ def _operator_events(row, user, api, after, status) -> dict:
             newer = found[1:]
             _remember_context(row, newer)
             since = contracts.instant(found[0].get("processed_at"))
-            extra = notices.feed(row.session_id, user, since=since, recent=since is None)
+            extra = notices.feed(row.session_id, user, since=since, recent=since is None) \
+                + local_messages.feed(row.session_id, since=since)   # 交给引导卡、没交模型的用户消息（12-04 B2）
             operator = feed.events(row, since) if since is not None else feed.events(row)
             page = {"events": _with_tool_runs(newer, row, since) + extra + operator, "full": False}
             if status:
@@ -951,7 +956,8 @@ def _operator_events(row, user, api, after, status) -> dict:
     # 资料与开始前卡片垫在引擎记下的第一句之后（本站记的发出时刻比引擎的早几百毫秒，整段重放按时间排时卡片会跑到第一句前面）
     said = next((event.get("processed_at") for event in history if event.get("type") == "user.message"), None)
     operator = feed.events(row, said=said)
-    history = _with_tool_runs(contracts.merge_by_time(history, notices.feed(row.session_id, user) + operator), row)
+    history = _with_tool_runs(contracts.merge_by_time(history, notices.feed(row.session_id, user) + operator
+                                                      + local_messages.feed(row.session_id)), row)
     page = {"events": history, "full": True, "session": {"id": row.session_id, "title": row.title or "",
                                                          "archived_at": _when(row.modified) if row.archived else None}}
     if not status:
@@ -1113,21 +1119,30 @@ def send(session_id, text) -> dict:
     # （`guide.composer`，11-28：直写点「采购」后用输入框 + 上传，原来只记「已交出」、不识别）
     planned = waits.quietly("Assistant composer files to guide failed", lambda: _composer().plan(row, text),
                             default={}) if "/uploads/" in text else {}
-    # 开着的单据引导里识别失败的文件与卡上同一份原因（用户在对话里问「这个文件怎么了」时 CC 照说，不凭文件名猜；12-03 拼车）
-    failed = waits.quietly("Assistant guide reading note failed",
-                           lambda: _guide_documents().reading_failures(row.session_id), default=[])
-    note = contracts.system_message(contracts.carry_text(row.get("pending_carry")), company,
-                                    contracts.notices_note(shown), toolrun.TYPED_INSTEAD_NOTE if typed_instead else "",
-                                    contracts.business_note(row.get("business")),
-                                    contracts.composer_files_note(planned),
-                                    contracts.reading_failed_note(failed),
-                                    contracts.language_note(spoken or toolrun.interface_language(row.session_id)),
-                                    contracts.now_note(frappe.utils.now_datetime(), frappe.utils.get_system_timezone()))
-    if note:
-        batch.append(note)
-    steps.done("prepare")
-    api.post(remote, batch)
-    steps.done("post")
+    # 票已交给引导卡（12-04 B2，主会话定：开了卡这条消息就不再交给模型）：原来照样交给模型、只附一句「别问」，模型仍用提问卡问
+    # 「采购还是销售」，卡改投后那张提问卡不收、挡住写入。现在这条只存本站、照样显示（`local_messages`），下次交模型时带上
+    handed = str(planned.get("run") or "")
+    earlier = [] if handed else local_messages.uncarried(row.session_id)
+    if handed:
+        local_messages.record(row.session_id, frappe.session.user, text)
+        steps.done("handed")
+    else:
+        # 开着的单据引导里识别失败的文件与卡上同一份原因（用户在对话里问「这个文件怎么了」时 CC 照说，不凭文件名猜；12-03 拼车）
+        failed = waits.quietly("Assistant guide reading note failed",
+                               lambda: _guide_documents().reading_failures(row.session_id), default=[])
+        note = contracts.system_message(contracts.carry_text(row.get("pending_carry")), company,
+                                        contracts.notices_note(shown), toolrun.TYPED_INSTEAD_NOTE if typed_instead else "",
+                                        local_messages.carry_note(earlier),
+                                        contracts.business_note(row.get("business")),
+                                        contracts.composer_files_note(planned),
+                                        contracts.reading_failed_note(failed),
+                                        contracts.language_note(spoken or toolrun.interface_language(row.session_id)),
+                                        contracts.now_note(frappe.utils.now_datetime(), frappe.utils.get_system_timezone()))
+        if note:
+            batch.append(note)
+        steps.done("prepare")
+        api.post(remote, batch)
+        steps.done("post")
     if row.get("operator_task"):
         from pearnly_core.express_operator import tasks as operator_tasks
 
@@ -1146,15 +1161,21 @@ def send(session_id, text) -> dict:
         waits.quietly("Assistant composer files queue failed", lambda: _composer().queue(planned))
     # 发出成功才算这段对话有了动静：最后活动时间记成现在（侧栏「上次更新」按它排；CC 回复时由 relay 再记）
     context.active(row.name)
-    turn = _count_turn(row.name)
-    if row.get("pending_carry"):
-        frappe.db.set_value(SESSION, row.name, "pending_carry", "")
-    if noted is not None:
-        # 发出成功才算带过（同提醒）
-        frappe.db.set_value(SESSION, row.name, "project_noted", noted, update_modified=False)
-    if shown:
-        # 发出成功才算带过（只标这次真带上的几条）；发不出（抛错）下次再带
-        notices.mark_carried(frappe.session.user, [item["name"] for item in shown])
+    if handed:
+        # 没交给模型：不算用户发给模型的一句（确认工具按它认卡片之后的消息），接续前文、公司说明、提醒都留到下次交模型时带
+        turn = int(frappe.db.get_value(SESSION, row.name, "user_turn") or 0)
+    else:
+        turn = _count_turn(row.name)
+        if row.get("pending_carry"):
+            frappe.db.set_value(SESSION, row.name, "pending_carry", "")
+        if noted is not None:
+            # 发出成功才算带过（同提醒）
+            frappe.db.set_value(SESSION, row.name, "project_noted", noted, update_modified=False)
+        if shown:
+            # 发出成功才算带过（只标这次真带上的几条）；发不出（抛错）下次再带
+            notices.mark_carried(frappe.session.user, [item["name"] for item in shown])
+        # 交给引导卡、没交模型的那几条这次带上了
+        local_messages.mark_carried([item["name"] for item in earlier])
     first = titles.provisional(row)
     if first:
         # 首条消息原文先当临时标题（只写本站，会话列表读本站表），不拖慢发送；第一轮结束后才概括（`titles`）。
@@ -1164,8 +1185,8 @@ def send(session_id, text) -> dict:
         # 上一轮结束时推送线程没排上概括（进程重启、过了时限）：这时补排
         titles.request(row.name, after_commit=True)
     steps.done("after")
-    steps.log("message send", first=int(bool(first)), operator=int(bool(row.get("operator_task"))))
-    return {"user_turn": turn}
+    steps.log("message send", first=int(bool(first)), operator=int(bool(row.get("operator_task"))), handed=int(bool(handed)))
+    return {"user_turn": turn, **({"handed_to_guide": handed} if handed else {})}
 
 
 def _count_turn(name: str) -> int:
@@ -1224,6 +1245,18 @@ def confirm(session_id, confirmations) -> dict:
         # 没抢到（同一刻别处点了、或刚被作废）：回此刻的状态
         runs[use_id] = status if status != "not_waiting" else _tool_runs(row, [use_id]).get(use_id, runs[use_id])
     return {"confirmed": len(batch), "runs": runs}
+
+
+def drop_waiting_cards(session_id) -> bool:
+    """模型挂着的提问卡 / 允许卡此刻作废（同用户打字代替点卡：先结束引擎那一轮，再作废卡片——只作废不打断，引擎还停在等结果）。
+    没有挂着的回 False。引导卡按票面改投时调（12-04 B2：卡已改投，模型先前问的「采购还是销售」不该再挂着挡住写入）。"""
+    row = owned(session_id)
+    if not toolrun.waiting(row.session_id):
+        return False
+    engine.adapter().post(current(row), [{"type": "user.interrupt"}])
+    frappe.db.commit()  # 作废开头要结束读快照：先提交已有的写入
+    toolrun.cancel_waiting(row.session_id)
+    return True
 
 
 def interrupt(session_id) -> None:

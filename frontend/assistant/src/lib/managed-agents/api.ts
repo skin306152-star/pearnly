@@ -117,8 +117,11 @@ export function listEvents(id: string, after?: string, status = false): Promise<
   return get("events", { session_id: id, after, status: status ? 1 : undefined });
 }
 
-export async function sendMessage(id: string, text: string): Promise<void> {
-  await post("send", { session_id: id, text });
+/** 发出的回应：``handed_to_guide`` 是这条消息带的票已交给那张引导卡、没交给模型（12-04 B2：不会有回复）。 */
+export type SendReply = { user_turn?: number; handed_to_guide?: string } | null;
+
+export async function sendMessage(id: string, text: string): Promise<SendReply> {
+  return (await post<SendReply>("send", { session_id: id, text })) ?? null;
 }
 
 /** 点「允许 / 拒绝」的回应（通用提问卡片 ask_user 的作答也走这里：「允许」项带 answers，按题目顺序 [{labels, other?, skipped?}]）：runs 是其中本站拦下的调用此刻在本站的状态（服务端 sessions.confirm；已作废、已执行的不再转给引擎，

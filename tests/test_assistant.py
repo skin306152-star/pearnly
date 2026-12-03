@@ -135,7 +135,7 @@ def _install_fakes():
     for part in ("base", "anthropic_managed_agents"):
         setattr(engines, part, _load(f"pearnly_core.assistant.engines.{part}", CORE / f"assistant/engines/{part}.py"))
     for part in ("timing", "config", "tools", "definition", "engine", "context", "ask", "waits", "toolrun", "sidebar", "usage",
-                 "titles", "stopped", "write_plan", "relay", "ledger", "projects"):
+                 "titles", "stopped", "local_messages", "write_plan", "relay", "ledger", "projects"):
         module = _load(f"pearnly_core.assistant.{part}", CORE / f"assistant/{part}.py")
         setattr(sys.modules["pearnly_core.assistant"], part, module)
     return frappe, sdk
@@ -147,6 +147,13 @@ _stopped = sys.modules["pearnly_core.assistant.stopped"]
 STOPPED_FEED, STOPPED_FORGET = _stopped.feed, _stopped.forget
 _stopped.feed = lambda conversation, since=None: []
 _stopped.forget = lambda conversation: None
+# 交给引导卡、没交模型的用户消息（12-04 B2，assistant/local_messages.py）：同上，会话读写的替身库不认它的表；它自己的测试用真函数
+_local = sys.modules["pearnly_core.assistant.local_messages"]
+LOCAL_FUNCS = {key: getattr(_local, key) for key in ("feed", "forget", "uncarried", "mark_carried", "record")}
+_local.feed = lambda conversation, since=None: []
+_local.forget = lambda conversation: None
+_local.uncarried = lambda conversation: []
+_local.mark_carried = lambda names: None
 # 写入计划（一句话下令，assistant/write_plan.py）：同上，会话读写的替身库不认它的表；它自己的测试用真函数
 _write_plan = sys.modules["pearnly_core.assistant.write_plan"]
 WRITE_PLAN_FEED, WRITE_PLAN_FORGET = _write_plan.feed, _write_plan.forget
@@ -2763,22 +2770,29 @@ class NoticeTests(unittest.TestCase):
                 mock.patch.object(toolrun, "interface_language", lambda conversation, user=None: "Thai"):
             self.assertTrue(toolrun._with_language("conv", '{"status": "saved"}').startswith('{"reply_language": "Thai"'))
 
-    def test_files_sent_from_the_input_box_go_to_the_chosen_documents_guide(self):
-        # 11-28 testerp：直写点「采购」后用输入框 + 上传、发出，原来只记「已交出」、不识别，CC 还回英文。现在：发出前问
-        # `guide.composer.plan` 怎么接，批末系统消息告诉模型（交进了引导卡 / 没选业务问一次），发出后排后台交识别；
-        # 只发文件判不出语言，用界面语言
+    def test_files_sent_from_the_input_box_go_to_the_guide_card_and_not_to_the_model(self):
+        # 11-28 testerp：直写点「采购」后用输入框 + 上传，原来只记「已交出」、不识别。12-04 B2（主会话定）：交票一旦开了引导卡，
+        # 这条消息就不再交给模型（原来照样交、只附一句「别问」，模型仍用提问卡问「采购还是销售」，卡改投后那张卡挡住写入）——
+        # 只存本站、照样显示；用户下次发话交给模型时随系统消息带上一次。同业务的卡还在办（busy）照旧交模型、叫用户先办完
         sessions = self._sessions()
         row = _Row(name="row1", session_id="sesn_mine1", user="a@example.com", title="t", pending_carry="", business="purchase")
-        posted, queued = [], []
+        posted, queued, recorded, carried, counted = [], [], [], [], []
         api = types.SimpleNamespace(post=lambda remote, batch: posted.append(batch))
-        db = types.SimpleNamespace(commit=lambda: None, set_value=lambda *a, **k: None, sql=lambda *a, **k: None,
-                                   get_value=lambda *a, **k: None, rollback=lambda: None)
+        db = types.SimpleNamespace(commit=lambda: None, set_value=lambda *a, **k: None,
+                                   sql=lambda *a, **k: counted.append(a), get_value=lambda *a, **k: 3, rollback=lambda: None)
         planned = {"business": "purchase", "run": "GR-1", "files": ["file_1"]}
         composer = types.SimpleNamespace(plan=mock.Mock(return_value=planned), queue=lambda found: queued.append(found))
         failed = [{"business": "purchase", "reason": "r", "text": "该文件不是采购或销售单据", "count": 1, "of": 1}]
         guide_documents = types.SimpleNamespace(reading_failures=mock.Mock(return_value=[]))
         files = types.SimpleNamespace(commit=lambda row, ids, via, guided=(): ids, ids_in=lambda row, text: ["file_1"])
         note = "\n\n[Attached file, mounted read-only in the sandbox:\n- z1.png → /mnt/session/uploads/file_1/z1.png]"
+        waiting = []   # 本站存着、还没带给模型的几条（替身）
+        local = types.SimpleNamespace(
+            record=lambda sid, user, text: (recorded.append((sid, user, text)),
+                                            waiting.append({"name": f"LM{len(recorded)}", "text": text}))[0],
+            uncarried=lambda sid: list(waiting),
+            carry_note=sessions.local_messages.carry_note,
+            mark_carried=lambda names: (carried.extend(names), waiting.clear()))
         with mock.patch.object(sessions, "owned", return_value=row), \
                 mock.patch.object(sessions, "segment_for_turn", return_value="sesn_mine1"), \
                 mock.patch.object(sessions.engine, "adapter", return_value=api), \
@@ -2790,22 +2804,34 @@ class NoticeTests(unittest.TestCase):
                 mock.patch.object(sessions.titles, "start", lambda row, text, user: None), \
                 mock.patch.object(sessions, "_composer", lambda: composer), \
                 mock.patch.object(sessions, "_guide_documents", lambda: guide_documents), \
+                mock.patch.object(sessions, "local_messages", local), \
                 mock.patch.dict(sys.modules, {"pearnly_core.assistant.files": files}), \
                 mock.patch.object(sessions.frappe, "db", db, create=True):
-            sessions.send("sesn_mine1", note)
-            text = posted[-1][-1]["content"][0]["text"]
-            self.assertIn("<language>Chinese</language>", text)  # 不是 English
-            self.assertIn(contracts.composer_files_note(planned), text)
-            self.assertIn("purchase guide card", text)
-            self.assertEqual(queued, [planned])
+            found = sessions.send("sesn_mine1", note)
+            self.assertEqual(posted, [])   # 没交给模型（不开一轮、不出提问卡）
+            self.assertEqual(recorded, [("sesn_mine1", sessions.frappe.session.user, note.strip())])
+            self.assertEqual(found, {"user_turn": 3, "handed_to_guide": "GR-1"})   # 不算发给模型的一句
+            self.assertFalse([a for a in counted if "user_turn" in str(a[0])])   # 不加用户轮数
+            self.assertEqual(queued, [planned])   # 文件照样交出、排后台交识别
             composer.plan.assert_called_once_with(row, note.strip())
-            # 只有文字：不问 composer、不排
+            # 没选业务（12-03）交票、卡片按票面分采购 / 销售：同样不交模型
+            composer.plan.return_value = {"business": "purchase", "run": "GR-2", "files": ["file_1"], "guessed": True}
+            self.assertEqual(sessions.send("sesn_mine1", note)["handed_to_guide"], "GR-2")
+            self.assertEqual(posted, [])
+            # 下一句只有文字：照常交模型，没带过的两条随系统消息带上一次、记带过；不问 composer
             composer.plan.reset_mock()
             queued.clear()
             sessions.send("sesn_mine1", "这几张合计多少")
             composer.plan.assert_not_called()
-            self.assertNotIn("<guide_files>", posted[-1][-1]["content"][0]["text"])
             self.assertNotIn("<guide_reading>", posted[-1][-1]["content"][0]["text"])
+            text = posted[-1][-1]["content"][0]["text"]
+            self.assertIn("<earlier_on_card>", text)
+            self.assertIn("z1.png", text)
+            self.assertNotIn("<guide_files>", text)
+            self.assertEqual(carried, ["LM1", "LM2"])
+            posted.clear()
+            sessions.send("sesn_mine1", "再说一句")
+            self.assertNotIn("<earlier_on_card>", posted[-1][-1]["content"][0]["text"])   # 带过一次就不再带
             # 卡上识别失败：用户问起时 CC 照卡上的原因说
             guide_documents.reading_failures.return_value = failed
             sessions.send("sesn_mine1", "这个文件怎么了？")
@@ -2815,17 +2841,11 @@ class NoticeTests(unittest.TestCase):
             self.assertNotIn("<guide_reading>", posted[-1][-1]["content"][0]["text"])
             guide_documents.reading_failures.side_effect = None
             guide_documents.reading_failures.return_value = []
-            # 没选业务（12-03）：票已交进引导卡、卡片按票面分采购 / 销售，模型不问业务、不自己识别
-            composer.plan.return_value = {"business": "purchase", "run": "GR-1", "files": ["file_1"], "guessed": True}
-            sessions.send("sesn_mine1", note)
-            text = posted[-1][-1]["content"][0]["text"]
-            self.assertIn("sorts them into purchase or sales from the tickets", text)
-            self.assertIn("do not ask which business they are", text)
-            # 同业务的卡还开着、已过交文件：告诉模型请用户先办完再交
+            # 同业务的卡还开着、已过交文件：交模型，告诉它请用户先办完再交
             composer.plan.return_value = {"busy": "purchase", "files": ["file_1"]}
             sessions.send("sesn_mine1", note)
             self.assertIn("A purchase guide card is still open", posted[-1][-1]["content"][0]["text"])
-            # composer 出错：照旧发出，不带说明
+            # composer 出错：照旧发给模型，不带说明
             composer.plan.side_effect = RuntimeError("boom")
             sessions.send("sesn_mine1", note)
             self.assertNotIn("<guide_files>", posted[-1][-1]["content"][0]["text"])
@@ -2845,6 +2865,23 @@ class NoticeTests(unittest.TestCase):
         self.assertIn("as the card shows it: not_available", lines[1])
         self.assertEqual(contracts.reading_failed_note([]), "")
         self.assertIn(contracts.READING_NO_REASON, contracts.reading_failed_note([{"business": "sales", "count": 1}]))
+
+    def test_waiting_cards_are_dropped_by_ending_the_turn_first(self):
+        # 12-04 B2：引导卡按票面改投时，模型先前挂着的提问卡以卡为准作废——先结束引擎那一轮，再作废（同用户打字代替点卡）
+        sessions = self._sessions()
+        row = _Row(name="row1", session_id="sesn_mine1", user="a@example.com")
+        posted, cancelled = [], []
+        api = types.SimpleNamespace(post=lambda remote, batch: posted.append((remote, batch)))
+        for waiting in (False, True):
+            with mock.patch.object(sessions, "owned", return_value=row), \
+                    mock.patch.object(sessions, "current", return_value="sesn_remote"), \
+                    mock.patch.object(sessions.engine, "adapter", return_value=api), \
+                    mock.patch.object(sessions.toolrun, "waiting", lambda sid: waiting), \
+                    mock.patch.object(sessions.toolrun, "cancel_waiting", lambda sid: cancelled.append(sid)), \
+                    mock.patch.object(sessions.frappe, "db", types.SimpleNamespace(commit=lambda: None), create=True):
+                self.assertEqual(sessions.drop_waiting_cards("sesn_mine1"), waiting)
+        self.assertEqual(posted, [("sesn_remote", [{"type": "user.interrupt"}])])
+        self.assertEqual(cancelled, ["sesn_mine1"])
 
     def test_send_tells_cc_the_interface_language_out_of_sight(self):
         # 10-19 测试：中文界面、中文提问夹着泰文公司名和单号（「P3-DEP-H 用 T.7 推送」），CC 整段答成泰文。
@@ -4651,11 +4688,64 @@ class ControlPlaneSettingsTests(unittest.TestCase):
         self.assertLess(relay_src.index("usage.request(conversation, remote, user)"), relay_src.index("_turn_ended(conversation)\n                        return"))
         sessions_src = (CORE / "assistant/sessions.py").read_text(encoding="utf-8")
         self.assertIn("stopped.feed(row.session_id, since=since)", sessions_src)
-        self.assertIn("+ stopped.feed(row.session_id)), row)", sessions_src)
+        self.assertIn("+ stopped.feed(row.session_id)\n", sessions_src)
         self.assertIn("stopped.forget(locked.session_id)", sessions_src)
         meta = json.loads((CORE / "pearnly_core/doctype/pearnly_assistant_stopped_reply/pearnly_assistant_stopped_reply.json")
                           .read_text(encoding="utf-8"))
         self.assertEqual([f["fieldname"] for f in meta["fields"]], ["session_id", "user", "event_id", "text"])
+
+    def test_messages_handed_to_a_guide_card_are_kept_shown_and_carried_once(self):
+        """12-04 B2：交给引导卡、没交模型的用户消息只存本站（只插入）；存下当场推一条与引擎同形的 user.message（编号 local- 开头，
+        页面按本站事件认、接替乐观气泡）；读事件时并进对话（刷新后还在）；下次交模型时带上一次、记带过；删对话一起删。"""
+        local = types.SimpleNamespace(**{**vars(sys.modules["pearnly_core.assistant.local_messages"]), **LOCAL_FUNCS})
+        inserted, published, updated, deleted = [], [], [], []
+
+        class Doc(_Row):
+            def insert(self, ignore_permissions=False):
+                self.update(name=f"lm{len(inserted) + 1}", creation=START)
+                inserted.append(self)
+                return self
+
+        def get_all(doctype, filters=None, fields=None, order_by=None, limit_page_length=0, **kw):
+            rows = [d for d in inserted if d.session_id == filters["session_id"]
+                    and ("carried" not in filters or d.carried == filters["carried"])]
+            return list(reversed(rows)) if "desc" in (order_by or "") else rows
+
+        def set_value(doctype, filters, field, value, update_modified=True):
+            updated.append((filters, field, value, update_modified))
+            for d in inserted:
+                if d.name in filters["name"][1]:
+                    d[field] = value
+
+        module = sys.modules["pearnly_core.assistant.local_messages"]
+        with mock.patch.object(module.frappe, "get_doc", lambda data: Doc(data), create=True), \
+                mock.patch.object(module.frappe, "get_all", get_all, create=True), \
+                mock.patch.object(module.frappe, "publish_realtime", lambda *a, **k: published.append((a, k)), create=True), \
+                mock.patch.object(module.frappe.db, "set_value", set_value, create=True), \
+                mock.patch.object(module.frappe.db, "delete", lambda dt, f: deleted.append(f), create=True), \
+                mock.patch.object(module.frappe.utils, "get_system_timezone", lambda: "Asia/Bangkok", create=True):
+            text = "\n\n[Attached file, mounted read-only in the sandbox:\n- z1.png → /mnt/session/uploads/file_1/z1.png]"
+            made = local.record("sesn_a1", "a@example.com", text)
+            self.assertEqual((made["id"], made["type"], made["content"][0]["text"]), ("local-msg-lm1", "user.message", text))
+            self.assertEqual(published[0][0][1]["event"], made)                    # 推给本人开着的页面
+            self.assertEqual(published[0][1]["user"], "a@example.com")
+            self.assertIsNone(local.record("sesn_a1", "a@example.com", "   "))       # 空的不记
+            self.assertEqual(local.feed("sesn_a1"), [made])                          # 刷新后从这里并进对话
+            rows = local.uncarried("sesn_a1")
+            self.assertIn("z1.png", local.carry_note(rows))
+            self.assertEqual(local.carry_note([]), "")
+            local.mark_carried([row.name for row in rows])
+            self.assertEqual(local.uncarried("sesn_a1"), [])                         # 带过一次就不再带
+            self.assertEqual(updated[-1][1:], ("carried", 1, False))
+            local.forget("sesn_a1")
+            self.assertEqual(deleted, [{"session_id": "sesn_a1"}])
+        sessions_src = (CORE / "assistant/sessions.py").read_text(encoding="utf-8")
+        for line in ("local_messages.feed(row.session_id, since=since)", "+ local_messages.feed(row.session_id)",
+                     "local_messages.forget(locked.session_id)"):
+            self.assertIn(line, sessions_src)                                         # 直写 / 代录、整段 / 增量都并进来
+        meta = json.loads((CORE / "pearnly_core/doctype/pearnly_assistant_local_message/pearnly_assistant_local_message.json")
+                          .read_text(encoding="utf-8"))
+        self.assertEqual([f["fieldname"] for f in meta["fields"]], ["session_id", "user", "text", "carried"])
 
     def test_plan_uses_the_platform_setting_and_forms_no_longer_carry_it(self):
         plan = (CONTROL / "provisioning.py").read_text(encoding="utf-8")

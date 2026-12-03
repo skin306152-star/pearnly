@@ -101,6 +101,17 @@ class GuideRunCardTests(unittest.TestCase):
         self.assertIn('@frappe.whitelist(methods=["POST"])\ndef guide_restore(run_name, version):', api)
 
 
+    def test_a_message_whose_files_went_to_a_guide_card_shows_no_reply_coming(self):
+        # 12-04 B2：输入框交票进了引导卡，服务端不交给模型、回 handed_to_guide；页面收起乐观的「在回复」（没有模型的一轮），
+        # 用户气泡由服务端推来的同形 user.message（local- 编号）接替
+        api = read("lib/managed-agents/api.ts")
+        self.assertIn('return (await post<SendReply>("send", { session_id: id, text })) ?? null;', api)
+        controller = read("lib/managed-agents/session-controller.ts")
+        self.assertIn("if (reply?.handed_to_guide) this.mergeProjection({ ...this.state, isRunning: false });", controller)
+        events = read("lib/managed-agents/events.ts")
+        self.assertIn('id.startsWith("local-")', events)
+
+
 class PageEndpointTests(unittest.TestCase):
     """页面（A2 的 lib/guide-run.ts）调的每个引导接口在服务端都有，方法对、参数名对、交给引擎同名的函数（约定见共享笔记
     「引导卡页面接口-约定-11-19.md」）：改一步 guide_reopen、就地改一格 guide_edit、结果里的追问 guide_follow、确定带复核指纹 seen。"""

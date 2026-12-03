@@ -565,7 +565,9 @@ export class SessionController {
     const post = postMessage(this.sessionId, full);
     this.sendInFlight = post;
     try {
-      await post;
+      const reply = await post;
+      // 票交给了引导卡、没交给模型（服务端只存这条、推回同形的气泡）：没有模型的一轮，「在回复」当场收起
+      if (reply?.handed_to_guide) this.mergeProjection({ ...this.state, isRunning: false });
     } catch (err) {
       // 回声已经到了：服务端早已收下（回复可能都在出了），没回来的只是这次请求的回应（中途断网）。这条算发出了：
       // 不撤气泡、不报发送失败，输入框也不放回（第 10 轮 E30：断网点停止约 2.4 秒后那句话被放回输入框，再按发送就重复一条）
