@@ -599,6 +599,9 @@ def _write_purchase_shared(account_dir, entry, payload, docdat, vatprd, base, va
         return DbfWriteResult(False, error_code=ERR_WRITE if e.undone else ERR_UNDO_INCOMPLETE, error=str(e))
     except Exception as e:  # 读回不符:已按撤销日志撤回
         clock.lap("failed_step")
+        if getattr(e, "code", "") == ERR_WAITING_LOCK:  # 新码 Express 同一刻也建了(master_create.CodeTakenMeanwhile):已撤回,稍后重写另发码
+            clock.log(docnum, "waiting")
+            return DbfWriteResult(False, error_code=ERR_WAITING_LOCK, error=str(e))
         clock.log(docnum, "rolled_back")
         log.exception("dbf write readback failed, undone")
         return DbfWriteResult(False, error_code=_error_code(e), error=str(e),
