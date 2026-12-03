@@ -101,3 +101,10 @@
 - ⑥ `express/push.poll` 逐单接异常（E 改 `poll` / `_polled`）、代录交单接 1205（E 改 `operator.submit` / `_submit_intake`，并核 877-879 先提交答案再 `push.send` 的中间态）。
 - 真机：`erp.line.postback.erp_save` / `erp_cancel` 被改到，要真机记录（三星 + testerp，主会话排）。等锁超时在真机上造不出，真机只核正常保存 / 取消照旧；1205 分支离线断言。
 - 检查：全闸门、完整候选离线、共用件逐入口实测、code-review medium。
+
+## 真机（窗口 5 ERP 拼车，12-03；testerp 测试环境、三星 ERP-TEST、公司 Pearnly、写办公室服务器上的测试账套；截图 `~/pearnly-devtools/train-1203/erp/`）
+
+真机记录 | erp.line.postback.erp_save | 2026-12-03 | cc10aea05 | 三星 ERP-TEST | 通过 | 18:57 LINE 发 W5E4-1203-01（现金 160.50）→ 复核卡「保存」连点两下 → 只回一次「成功 · HP691203-003」，服务端只有一张 PUR-2026-231186、已写进 Express；18:58 再点同一张卡「保存」仍回同一个号，没建第二张
+真机记录 | erp.line.postback.erp_cancel | 2026-12-03 | cc10aea05 | 三星 ERP-TEST | 通过 | 19:05 W5E4-1203-02 复核卡点「取消」→「已取消」；再点同一张卡「保存」仍回「已取消」，服务端没有这张单
+
+- 没测到：清单 #5 CC 对话推已提交的采购单（CC 直写采购卡「已识别 1 · 已跳过 1」，写入按钮灰、不给原因，是另一处已知缺陷，在修，不是本分支引入）。写入路径另由代录（HP0000169 / 170）和上面 LINE 保存覆盖。Cowork 车结果另记。
