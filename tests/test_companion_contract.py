@@ -1846,8 +1846,10 @@ class ReceiptContract(unittest.TestCase):
 
     def test_codes_the_server_acts_on_are_the_ones_cc_refuses_with_before_writing(self):
         """收款写前被拒退回草稿（主会话 11-14）：服务端认的码与 CC 回的码逐字相同（11-14 前服务端写成大写、从没对上过），
-        而且每一个都在写前备份之前就定了：拒绝发生在 ``_backup`` 之前的检查里，写入阶段（``_write_all`` 里取单号）抛的拒绝
-        走写入失败的码（``_error_code`` 只认 ``_WriteError``），不会被当成「写前就拒」。"""
+        而且每一个都在动账套之前就定了：拒绝发生在写前探占用（``account_lock.busy_tables``）之前的检查里，生成操作清单时（``_ops``
+        里取单号）抛的拒绝走写入失败的码（``_error_code`` 只认 ``_WriteError``），不会被当成「写前就拒」。
+        「写前可恢复」12-03 起由撤销日志承担（共享增量写，不再整表备份）：探占用之后才 ``W.apply``，读回不符按撤销日志
+        ``applied.rollback()``；``shared_write._apply_with_runner`` 把撤销日志文件交给 runner 的 APPLY，被打断时按同一份日志 UNDO。"""
         erp = module_constants(ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/collection/contracts.py")
         refusals = module_constants(COMPANION / "dbf_receipt.py")
         cc_codes = {refusals[name] for name in ("ERR_ALREADY_COLLECTED", "ERR_INVOICE_NOT_FOUND", "ERR_RECEIPT_TYPE",
@@ -1856,7 +1858,13 @@ class ReceiptContract(unittest.TestCase):
         self.assertEqual(set(erp["RETURNABLE"]), cc_codes)
         self.assertLessEqual(set(erp["UNCOLLECTABLE"]), cc_codes)
         write = method_source_of(COMPANION / "dbf_receipt.py", "write_receipt")
-        backup = write.index("_backup(")
+        backup = write.index("account_lock.busy_tables(")
+        self.assertLess(backup, write.index("W.apply("))
+        self.assertIn("applied.rollback()", write[write.index("W.apply("):])
+        apply = method_source_of(COMPANION / "shared_write.py", "_apply_with_runner")
+        self.assertIn("'APPLY'", apply)
+        self.assertIn("str(undo)", apply)
+        self.assertIn("_undo_with_runner(", apply)
         for check in ("_missing_tables(", "existing(", "_code_exists(", "run_row(", "plan_methods(", "plan_bank(",
                       "cash_account(", "receivable_account(", "check_invoices("):
             self.assertLess(write.index(check), backup, check)
@@ -2060,9 +2068,13 @@ class GuidedPayload(unittest.TestCase):
         cells = ["21-02-01-00||12: no GLBAL row", "11-04-02-00||2027-01-05: period not in this fiscal year"]
         self.assertEqual(self.common.sanitize_push_meta({"glbal_unmarked": cells}), {"glbal_unmarked": cells})
         self.assertEqual(self.common.sanitize_push_meta({"glbal_unmarked": "x"}), {})
-        # 每条写分录的直写都调同一步
-        for name in ("dbf_writer.py", "dbf_sales.py", "dbf_refund.py", "pos_journal.py", "dbf_stock.py", "dbf_void.py", "dbf_receipt.py"):
+        # 每条写分录的直写都调同一步；收款 12-03 起走共享增量写，同一规则算成操作清单并进同一次 APPLY（``glbal_mark.ops``）
+        for name in ("dbf_writer.py", "dbf_sales.py", "dbf_refund.py", "pos_journal.py", "dbf_stock.py", "dbf_void.py"):
             self.assertIn("glbal_mark.mark(account_dir,", (COMPANION / name).read_text(encoding="utf-8"), name)
+        self.assertIn("ops += glbal_mark.ops(account_dir, written)", (COMPANION / "dbf_receipt.py").read_text(encoding="utf-8"))
+        marked = method_source_of(COMPANION / "glbal_mark.py", "ops")
+        self.assertIn("_marked(state, spots, key)", marked)
+        self.assertIn("_note(text)", marked)
 
     def test_a_purchase_without_an_invoice_number_is_not_refused_by_cc(self):
         """缺供应商发票号不再拒收（覆盖表 D-5）：CC 采购适配层不再回 MISSING_REF_NO；销售的票面号照旧必填。"""
