@@ -148,8 +148,9 @@ def _join(client, name, key, life) -> None:
     是原生方法、用完整键。"""
     client.sadd(name, key)
     full = client.make_key(name)
-    left = client.ttl(full)
-    if left is None or left < life:
+    ttl = getattr(client, "ttl", None)
+    left = ttl(full) if callable(ttl) else None
+    if not isinstance(left, int) or left < life:
         client.expire(full, life)
 
 

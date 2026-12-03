@@ -323,8 +323,8 @@ class Flow(Base):
 class Documents(Base):
     def setUp(self):
         super().setUp()
-        # 会话已过期时识别完照旧直接出卡；出卡前核「写不了、又没得选」的原因（`intake.stopped_reason`）这里没有可判的
-        self.enterContext(patch.object(intake, "stopped_reason", return_value=""))
+        # 会话已过期时识别完照旧直接出卡；出卡前核「写不了、又没得选」与要人处理的原因（`intake.card_notes`）这里没有可判的
+        self.enterContext(patch.object(intake, "card_notes", return_value=("", "")))
 
     def event(self):
         return {"type": "message", "source": {"userId": "U1"}, "replyToken": "r",
@@ -1296,7 +1296,7 @@ class Language(Base):
             self.assertEqual(line.user_language("U1", default="th"), "ja")  # 问不到 LINE 也先用账号语言
 
     def test_the_card_uses_the_language_recorded_when_the_document_arrived(self):
-        self.enterContext(patch.object(intake, "stopped_reason", return_value=""))
+        self.enterContext(patch.object(intake, "card_notes", return_value=("", "")))
         from pearnly_core import line
 
         seen = {}
@@ -2360,7 +2360,7 @@ class Billing(Base):
 
     def setUp(self):
         super().setUp()
-        self.enterContext(patch.object(intake, "stopped_reason", return_value=""))  # 出卡前核原因：这里没有可判的
+        self.enterContext(patch.object(intake, "card_notes", return_value=("", "")))  # 出卡前核原因：这里没有可判的
 
     def test_units_are_physical_pages(self):
         from pearnly_erp_portal.recognition import billing, inputs
@@ -2461,7 +2461,7 @@ class SaveConflict(Base):
         super().setUp()
         from pearnly_erp_portal.integrations import line_out
 
-        self.enterContext(patch.object(intake, "stopped_reason", return_value=""))
+        self.enterContext(patch.object(intake, "card_notes", return_value=("", "")))
         self.enterContext(patch.object(intake, "totals", return_value={}))
         self.enterContext(patch("pearnly_erp_portal.integrations.line_cards.preview", return_value={}))
         self.enterContext(patch("pearnly_core.line_binding.user_of", return_value="buyer"))

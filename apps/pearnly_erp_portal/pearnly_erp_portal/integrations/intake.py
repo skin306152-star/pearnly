@@ -773,6 +773,13 @@ def stopped_reason(doc, found=None) -> str:
     return ""
 
 
+def card_notes(doc) -> tuple:
+    """出卡前卡上要先说的两句（同一份判定只判一次）：``(写不进又没得选的原因, 要人处理的等待原因)``；前一句有时后一句不说。"""
+    found = judged(doc)
+    stop = stopped_reason(doc, found)
+    return stop, "" if stop else waiting_reason(found)
+
+
 def waiting_reason(found) -> str:
     """判定里在等要人处理的事（电脑没开、要更新 CC 桌面版、读失败、没有能写的电脑；等待事实的 ``wait`` 不是会自己好的）→ 那句原因
     （同单据页与 LINE 回执，`express.pending.reason_label`）；没有回空。在读、退货原单这类会自己好的不说（12-03 B 下半截）。"""

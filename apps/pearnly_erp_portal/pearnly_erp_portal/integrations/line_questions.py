@@ -88,9 +88,7 @@ def cards_of(doc, result=None) -> list:
     「保存」；在等要人处理的（电脑没开、要更新、读失败、没有能写的电脑，`intake.waiting_reason`）先说那句原因、卡上「保存」照留；
     其余照常一张带「保存」的卡。判不出来不挡卡（卡片「保存」再按判定兜底）。"""
     try:
-        found = intake.judged(doc)
-        stop = intake.stopped_reason(doc, found)
-        waiting = "" if stop else intake.waiting_reason(found)
+        stop, waiting = intake.card_notes(doc)
     except Exception:
         frappe.db.rollback()
         frappe.clear_messages()
