@@ -180,7 +180,11 @@
 	let pending = false;  // 收起时焦点还在格上、当时没拉回：焦点离开或可见区回到整屏时再核一次（不受 1.5 秒窗口限制）
 	const back = () => {
 		if (open || Date.now() - closed > 1500 || Math.abs((window.scrollY || 0) - rest) < 1) return;
-		if (picking(document.activeElement)) { pending = true; return; }
+		// 打字的格还聚焦着、键盘却已收起（这里 open 为假：可见区没比整屏矮出一个键盘）= 输入法自带「收起键盘」键或安卓返回键收的，
+		// 光标留在格里、之后不会有失焦：照常拉回（12-03 iPhone LINE 录屏：外壳已跟到 734，文档仍有 768，停在往上 34 处 17 秒）。
+		// 下拉选择框、日期类的格收起键盘后由系统选择器接着用，仍等焦点离开再核
+		const el = document.activeElement;
+		if (picking(el) && !typing(el)) { pending = true; return; }
 		pending = false;
 		const page = document.scrollingElement || root;
 		if (page.scrollHeight <= screen + 1) window.scrollTo(0, rest);

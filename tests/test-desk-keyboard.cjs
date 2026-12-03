@@ -332,17 +332,17 @@ test('a one-screen page already where it was before the keyboard is not touched'
   assert.deepEqual(p.state.scrolledTo, []);
 });
 
-// 主会话 12-02：键盘收起时焦点还在格上（切到下一格、键盘换成选择器）不滚，焦点离开这类格再滚回
-test('the keyboard closing while the field keeps focus does not move the page; leaving the field then does', () => {
+// 主会话 12-02：键盘换成选择器（焦点在下拉框 / 日期格）不滚，焦点离开再滚回（见下面 select 那条）。
+// 12-03 iPhone LINE 录屏：打字的格还聚焦着、键盘已收起（输入法自带「收起键盘」键、安卓返回键、外接键盘）不会再有失焦，照常滚回原处
+test('the keyboard closing while a typing field keeps focus (input method hide key, Android back, external keyboard) moves the page back to where it was', () => {
   const p = page();
   const field = input(p, { top: 700 });
   p.focus(field);
   p.keyboard(351);
   p.state.scrollY = 362;
-  p.keyboard(800);  // 键盘收起（如外接键盘、换成工具条），焦点还在
-  assert.deepEqual(p.state.scrolledTo, []);
-  p.blur();
+  p.keyboard(800);  // 键盘收起，焦点还在
   assert.equal(p.state.scrollY, 0);
+  assert.equal(p.root.style.vars['--pearnly-page-height'], '800px');
 });
 
 test('moving to the next field keeps the place from before the keyboard', () => {
@@ -410,9 +410,9 @@ test('with the page already back in place, focus leaving the next control does n
   assert.deepEqual(p.state.scrolledTo, []);
 });
 
-// 12-02 iPhone LINE 黄框录屏回放：百度键盘用自己的「收起键盘」键收起、光标还留在格里——可见高 734（整屏 768 少 34），
-// 外壳原来定死 768，文档停在往上 34 处遮住页头。外壳高跟着可见高（--pearnly-page-height），焦点离开后再核一次拉回
-test('replay 12-02 iPhone LINE: keyboard hidden with focus kept fits the shell to 734; blur later still settles back', () => {
+// 12-02 / 12-03 iPhone LINE 黄框录屏回放：百度键盘用自己的「收起键盘」键收起、光标还留在格里——可见高 734（整屏 768 少 34），
+// 外壳原来定死 768，文档停在往上 34 处遮住页头。外壳高跟着可见高（--pearnly-page-height）；12-03 那台外壳跟上后文档仍 768，所以收起即拉回
+test('replay 12-02 / 12-03 iPhone LINE: keyboard hidden with focus kept fits the shell to 734 and pulls the page back at once', () => {
   const p = page({ layout: 768 });
   assert.equal(p.root.style.vars['--pearnly-page-height'], '768px', 'fitted on load');
   const field = input(p, { top: 600 });
@@ -425,24 +425,25 @@ test('replay 12-02 iPhone LINE: keyboard hidden with focus kept fits the shell t
   p.state.scrollY = 34;
   p.keyboard(734, 0);                   // 13.75 键盘收起、没有失焦：ih734 vv734@0 sy34
   assert.equal(p.root.style.vars['--pearnly-page-height'], '734px', 'the shell follows the 734 visible height');
-  assert.deepEqual(p.state.scrolledTo, [], 'focus still on the field: nothing pulled yet');
+  assert.equal(p.state.scrollY, 0, 'pulled back with focus still on the field');
   p.blur();                              // 18.86 真失焦
-  assert.equal(p.state.scrollY, 0, 'pulled back once focus leaves');
+  assert.equal(p.state.scrollY, 0);
   p.state.innerHeight = 768;
   p.keyboard(768, 0);                   // 18.93 ih768 vv768
   assert.equal(p.root.style.vars['--pearnly-page-height'], '768px');
 });
 
-test('a skipped pull-back is retried when the visible area returns to full height with focus still kept', () => {
+test('a pull-back skipped for a picker is retried when the visible area returns to full height, and done once focus leaves it', () => {
   const p = page({ layout: 768 });
   const field = input(p, { top: 600 });
+  const select = p.element({ tagName: 'SELECT', parentElement: p.body, top: 640 });
   p.focus(field);
   p.keyboard(334, 291);
   p.state.scrollY = 34;
-  p.keyboard(734, 0);                   // 收起、焦点还在：跳过，记下待核
+  p.move(field, select);                // 键盘换成选择器：跳过，记下待核
   assert.deepEqual(p.state.scrolledTo, []);
-  p.viewListeners.resize && (() => { p.view.height = 768; p.viewListeners.resize(); p.flush(); })();
-  assert.equal(p.state.scrollY, 34, 'focus still kept on a typing field: still not pulled (picking)');
+  p.view.height = 768; p.viewListeners.resize(); p.flush();
+  assert.equal(p.state.scrollY, 34, 'focus still on the picker: still not pulled');
   p.blur();
   assert.equal(p.state.scrollY, 0);
 });
@@ -450,11 +451,12 @@ test('a skipped pull-back is retried when the visible area returns to full heigh
 test('a pending re-check that finds the page already back clears the mark: a later full-height resize opens no new pull-back window', () => {
   const p = page({ layout: 768 });
   const field = input(p, { top: 600 });
+  const select = p.element({ tagName: 'SELECT', parentElement: p.body, top: 640 });
   p.focus(field);
   p.keyboard(334, 291);
   p.state.scrollY = 34;
-  p.keyboard(734, 0);                   // 收起、焦点还在：记下待核
-  p.state.scrollY = 0;                  // 外壳跟上 734 后 iOS 自己回到顶（v3 真机 26.87→26.89）
+  p.move(field, select);                // 键盘换成选择器：记下待核
+  p.state.scrollY = 0;                  // iOS 自己回到顶
   p.blur();                              // 待核：已在原处，不用拉
   p.state.clock = Date.now() + 2000;    // 收起 1.5 秒之后
   p.state.scrollY = 40;                 // 人自己拉了文档（Safari 收地址栏）
