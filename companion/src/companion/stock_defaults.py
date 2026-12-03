@@ -46,13 +46,18 @@ def mode(values: Iterable[str]) -> str:
     return min(counts, key=lambda v: (-counts[v], order[v]))
 
 
-def read(account_dir) -> StockDefaults:
+def read(account_dir, pending: Iterable[dict] = ()) -> StockDefaults:
     """账套里既有库存品(STKTYP=0 活行)的单位/类别众数。一条都没有 → 两项都空。
 
     单位众数还要过 unit_code.resolve:库里存着的码理应合法,但账套换过 Express 版本、
     ISTAB 被人删过码的情况真实存在,写一个该账套认不出的单位比留空更糟。
+    ``pending``:本单待追加的 STMAS 行(照写的记录器,键大写),排在盘上的行之后一起算(旧写法建完即落盘,同一张单后建的品看得见先建的)。
     """
     qucods, stkgrps = _stock_columns(account_dir)
+    for row in pending:
+        if str(row.get("STKTYP")) == stock_lookup.STOCK_TYPE:
+            qucods.append(_text(row.get("QUCOD")))
+            stkgrps.append(_text(row.get("STKGRP")))
     return StockDefaults(
         qucod=unit_code.resolve(account_dir, mode(qucods)),
         stkgrp=mode(stkgrps),
@@ -74,6 +79,12 @@ def _stock_columns(account_dir) -> tuple:
     finally:
         t.close()
     return qucods, stkgrps
+
+
+def _text(value) -> str:
+    if value is None:
+        return ""
+    return value.strip() if isinstance(value, str) else value
 
 
 def _gv(rec, field: str, default: str = "") -> str:

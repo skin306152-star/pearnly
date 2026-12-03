@@ -66,15 +66,17 @@ class StockAccGroupRequired(InventoryAccountUnfit):
     """
 
 
-def pick(account_dir, clone_fields: Iterable[str], *, acccod: str = "") -> Dict:
+def pick(account_dir, clone_fields: Iterable[str], *, acccod: str = "", pending: Iterable[dict] = ()) -> Dict:
     """取克隆模板:传入的存货科目组(会计为账套选的)优先,没传取账套里用得最多的那个组。
 
     账里一条库存品都没有 → 回落抄服务品档结构 + 传入的 `acccod`(见 _service_template)。
     选中的 ACCCOD 经 ISACC/GLACC 判不出是存货 → 抛 InventoryAccountUnfit。
+    ``pending``:本单待追加的 STMAS 行(照写的记录器,键大写),排在盘上的行之后照同一判据算(旧写法建完即落盘)。
     """
-    rows = _stock_rows(account_dir, clone_fields)
+    pending = list(pending)
+    rows = _stock_rows(account_dir, clone_fields, pending)
     if not rows:
-        return _service_template(account_dir, clone_fields, acccod)
+        return _service_template(account_dir, clone_fields, acccod, pending)
     dominant = _dominant_acccod(rows)
     code = (acccod or "").strip() or dominant
     assert_usable_group(account_dir, code)
@@ -87,7 +89,7 @@ def pick(account_dir, clone_fields: Iterable[str], *, acccod: str = "") -> Dict:
     return fields
 
 
-def _service_template(account_dir, clone_fields: Iterable[str], acccod: str) -> Dict:
+def _service_template(account_dir, clone_fields: Iterable[str], acccod: str, pending: Iterable[dict] = ()) -> Dict:
     """无库存品可抄时的回落:结构抄服务品档(STKTYP=3),存货科目取调用方传入值。
 
     只借结构 —— 服务品自己的 ACCCOD 指向收入/费用科目,照抄等于把存货记进费用,故必覆写。
@@ -102,28 +104,35 @@ def _service_template(account_dir, clone_fields: Iterable[str], acccod: str) -> 
             "ยังไม่ได้ตั้งค่ากลุ่มบัญชีสินค้าคงเหลือในชุดบัญชีนี้ กรุณาให้ผู้ทำบัญชีตั้งค่าก่อน"
         )
     assert_usable_group(account_dir, code)
-    fields = _service_fields(account_dir, clone_fields)
+    fields = _service_fields(account_dir, clone_fields, pending)
     fields["ACCCOD"] = code
     return fields
 
 
-def _service_fields(account_dir, clone_fields: Iterable[str]) -> Dict:
+def _service_fields(account_dir, clone_fields: Iterable[str], pending: Iterable[dict] = ()) -> Dict:
     """一条非库存档的结构字段(优先服务型 3,退而取任一非库存型)。一条都没有 → {}。"""
     fields = tuple(clone_fields)
     t = _open(account_dir, "STMAS")
     try:
-        fallback: Dict = {}
-        for r in t:
-            if dbf.is_deleted(r):
-                continue
-            typ = str(_gv(r, "STKTYP"))
-            if typ == _SERVICE_TYPE:
-                return {f: _gv(r, f) for f in fields}
-            if typ in stock_lookup.NONSTOCK_TYPES and not fallback:
-                fallback = {f: _gv(r, f) for f in fields}
-        return fallback
+        rows = [(str(_gv(r, "STKTYP")), {f: _gv(r, f) for f in fields}) for r in t if not dbf.is_deleted(r)]
     finally:
         t.close()
+    rows += [(str(row.get("STKTYP")), {f: _pending_value(row, f) for f in fields}) for row in pending]
+    fallback: Dict = {}
+    for typ, values in rows:
+        if typ == _SERVICE_TYPE:
+            return values
+        if typ in stock_lookup.NONSTOCK_TYPES and not fallback:
+            fallback = values
+    return fallback
+
+
+def _pending_value(row: dict, field: str):
+    """待追加行的一栏照「写进去再读出来」的样子给(同 ``_gv``)。"""
+    value = row.get(field)
+    if value is None:
+        return ""
+    return value.strip() if isinstance(value, str) else value
 
 
 def assert_usable_group(account_dir, acccod: str) -> str:
@@ -176,8 +185,8 @@ def _dominant_acccod(rows: List[Tuple[str, Dict]]) -> str:
     return stock_defaults.mode(code for code, _f in rows)
 
 
-def _stock_rows(account_dir, clone_fields: Iterable[str]) -> List[Tuple[str, Dict]]:
-    """全部带 ACCCOD 的 STKTYP=0 行 → [(ACCCOD, 克隆字段)],保持物理行序。"""
+def _stock_rows(account_dir, clone_fields: Iterable[str], pending: Iterable[dict] = ()) -> List[Tuple[str, Dict]]:
+    """全部带 ACCCOD 的 STKTYP=0 行 → [(ACCCOD, 克隆字段)],保持物理行序(本单待追加的排在后面)。"""
     fields = tuple(clone_fields)
     t = _open(account_dir, "STMAS")
     try:
@@ -189,9 +198,13 @@ def _stock_rows(account_dir, clone_fields: Iterable[str]) -> List[Tuple[str, Dic
             if not code:  # 缺科目联动的档克隆出来也没法归 GL
                 continue
             out.append((code, {f: _gv(r, f) for f in fields}))
-        return out
     finally:
         t.close()
+    for row in pending:
+        code = _pending_value(row, "ACCCOD")
+        if str(row.get("STKTYP")) == stock_lookup.STOCK_TYPE and code:
+            out.append((code, {f: _pending_value(row, f) for f in fields}))
+    return out
 
 
 def _isacc_inventory(account_dir, acccod: str) -> str:
