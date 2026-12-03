@@ -53,6 +53,19 @@
 
 命中 `assistant`（13 个入口）、`cc-composer`（2 个入口）；要跑的流程 `cc.attach-delete`、`cowork.cc.attach-delete`。逐入口结果在实测后填。
 
+## 本机实验栈（网页端，流程框架真页面）
+
+- 栈：自己的一套回归实验室 `pearnly-step-lab`（端口 18801–18803，线上镜像 `sha256:eeaa9170…`，挂本工作树源码、`--migrate` 迁到含 `acted_at` 的表结构），不碰别的窗口的栈。
+- 流程里加了「卡在最下面、滚到看得见、卡顶没被手机顶栏盖住」的断言（`scripts/flows/cc_lib.py` `PLACED` / `placed_case`），接到复核与结果两步：
+  `cowork.cc.guide.purchase / sales / operator-purchase / operator-sales`、`erp.cc.guide.purchase / sales / operator-purchase / operator-sales`、`erp.cc.guide.collection`，电脑 + 手机宽度：**18/18 通过**（源码 = c2a27f0c5 的内容）。
+  读数：每格 `last` 都是真；电脑卡在输入框上方（卡底离底栏 56–619px）；手机复核卡比屏幕高时卡顶贴在顶栏下（top 2px）、往下看题。
+  `erp.cc.guide.collection` 电脑那格就是 A 的原场景：对话里先有一句用户消息和回复，收款卡在它们下面。
+- B 新流程 `cowork.cc.guide.wait-chart`（销售票、本对话账套的科目表删掉，约 40 秒后由流程把科目表记回）：**2/2 通过**——等待一行带原因与转圈、没有「已跳过」、「写入」不能点；
+  科目表读到后不切对话，卡片自己转成题卡（科目）；两步卡都在最下面。
+- 截图：`~/pearnly-devtools/cc-guided-step-order/lab-shots-c2a27f0c5/<流程>-new-<desktop|mobile>/`（`1-review` / `2-result`，B 是 `1-waiting` / `2-asking`），结果 JSON 同目录。
+- 已知限制（记录不修）：实验栈电脑版本旧，等待原因显示的是「请更新 CC 桌面版以读取此账套的科目表」；这类不会自己好的等待（电脑没开、要更新、读失败）
+  也转圈，到重取次数用完（约 20 分钟）才停。要按状态区分得改共用写账判定契约（会连带 LINE 出题入口、要真机记录），本批不改。
+
 ## 测试环境逐入口验收（待主会话排队：测试机2 与 testcowork 由视频窗口占用，云端 Express 代录 20:00 以后）
 
 | 产品 | 业务 | 模式 | 端 | 卡在最下面、自动可见 | 截图 |
