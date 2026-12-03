@@ -317,11 +317,13 @@ const DocReview: FC<Props & { review: GuideDocReview; head?: ReactNode }> = (pro
         {review.rows.map((row) => (
           <DocBlock key={row.doc_id} row={row} open={review.rows.length === 1} disabled={busy} onCommit={edit} />
         ))}
-        {/* 等电脑读账套的单不算跳过：一行原因（服务端已翻好）带张数，卡片过一会儿再取，读到了服务端重判、该问的出题（12-03） */}
+        {/* 等电脑读账套的单不算跳过：一行原因（服务端已翻好）带张数，卡片过一会儿再取，读到了服务端重判、该问的出题（12-03）。
+            只有会自己好的组转圈；电脑没开、要更新 CC 桌面版这类只列原因（`wait: false`，旧服务端不带时照旧转圈） */}
         {(review.waiting ?? []).map((group) => (
-          <div key={`wait:${group.text}`} className="cc-op-line" data-slot="cc-guide-waiting" data-reason={group.reason}>
+          <div key={`wait:${group.wait !== false}:${group.text}`} className="cc-op-line" data-slot="cc-guide-waiting"
+            data-reason={group.reason} data-state={group.state}>
             <span className="min-w-0 flex-1">{group.text || op.doc.waiting}</span>
-            {props.polling ? <Spinner /> : null}
+            {props.polling && group.wait !== false ? <Spinner /> : null}
             <span className="tabular-nums">{group.docs.length}</span>
           </div>
         ))}

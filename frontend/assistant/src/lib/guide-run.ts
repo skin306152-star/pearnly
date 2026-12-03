@@ -72,7 +72,8 @@ export type DocRow = {
   editable?: string[];
 };
 /** 一组留下 / 等待的单（服务端 documents.view：同一原因一组）：reason 原因码，text 已按本页语言翻好的那句，docs 单号。 */
-export type DocReason = { reason: string; text: string; docs: string[] };
+/** 等待的组另带 `wait`（只有会自己好的为真：转圈、过一会儿再取）与 `state`（产品给的等待状态码），12-03 B 下半截 */
+export type DocReason = { reason: string; text: string; docs: string[]; wait?: boolean; state?: string };
 export type GuideDocReview = {
   rows: DocRow[]; held: string[]; seen: string; ready: boolean; facts?: Record<string, string[]>;
   /** 留下的单按原因分组（12-03 起；旧服务端没有时只显示「已跳过 N」） */

@@ -78,6 +78,12 @@ def save(name) -> dict:
             # 科目表此刻不能用（`service.masters_wait`）：还在读的带 ``wait``，读好了 LINE 接着保存（`line.save`）；电脑离线、读不到等
             # 等也不会好的照旧只回那句原因
             reading = (view["wait"].get("state") or "reading") == "reading"
+            if not reading:
+                # 要人处理的（电脑离线、要更新、读失败、读不到）：把那句原因记到票上，网页待处理显示它、不显示「未推送」（12-03）
+                from pearnly_cowork.history import push_state
+
+                push_state.record_failure(name, view["wait"].get("message") or "", connection=connection,
+                                          account_set=account_set)
             return {"stop": view["wait"].get("message") or "", **({"wait": True, "connection": connection} if reading else {})}
         if view.get("needed"):
             return {"stop": export_facts.reason_text("choice_needed")}

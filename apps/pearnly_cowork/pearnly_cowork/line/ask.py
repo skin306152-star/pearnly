@@ -15,9 +15,14 @@
 进度存在本人的 LINE 会话里（与上传前的选择同一个会话、30 分钟，键 :data:`TICKETS` 与两个出题器各自的键）；过期后旧按钮无效、不出卡
 （票照常在网页列表里）。判定出错的票不问，直接出卡（卡上保存照现有兜底停下回原因）。
 LINE 一次回复最多 5 条：前 5 条用回复令牌，其余推送。
+科目表还在读（12-03 E11-B：判定是「等电脑读科目表」时原来整张跳过出题、直接出卡）：问完时出题器交回 ``waiting``，先说那句原因（产品
+已翻好的「正在读取…」）、不出卡，挂在这条连接读完上（`line_receipt.watch`，主题同 `line.save`）；读完接着问剩下的题再出卡。每张只等
+一次；没被叫醒的，这个人下次在 LINE 里有动作时放出来照出卡（:data:`READ_FALLBACK`）。
 LINE 的快捷回复只挂在最后一条消息上：有题在等答时，这次要发的最后一条不是带按钮的题（新票排队、旧按钮无效、打了与答题无关的字），
 就在后面重带当前这道题（记在票上的 ``prompt``，原样重发、按钮照样有效；ERP 11-19 真机：排队那句把题的按钮顶掉了）。
 """
+import time
+
 import frappe
 from frappe import _
 
@@ -27,6 +32,7 @@ from pearnly_core.write_precheck import line_ask
 from pearnly_cowork.line import flow, items
 
 TICKETS = "tickets"
+READ_FALLBACK = 90  # 等科目表等了这么久还没被叫醒：这个人下次有动作时放出来照出卡（秒）
 STEP = "a=precheck"  # 共用出题器的按钮（= ``line_ask.ACTION``；字面量：产品地图按它认入口）
 ITEMS, PRECHECK = "items", "precheck"  # 当前这一张问到哪一段
 REPLY_MAX = 5
@@ -43,7 +49,73 @@ def _state(payload) -> dict:
         state = payload[TICKETS] = {"current": None, "queue": []}
     state.setdefault("current", None)
     state.setdefault("queue", [])
+    state.setdefault("reading", [])
     return state
+
+
+def _read_key(name) -> str:
+    return f"cowork:ticket-read:{name}"
+
+
+def _connection(name) -> str:
+    """这张票推往的连接（科目表读完按连接叫醒，同 `line.save`）。"""
+    from pearnly_cowork.line import save
+
+    return str(frappe.db.get_value(save.HISTORY, name, "push_connection") or "")
+
+
+def _park(payload, ticket, facts, messages) -> bool:
+    """问完时这张还在等科目表读完：先说那句原因、不出卡，挂在这条连接读完上。已等过一次、挂不上的回 False（照出卡）。"""
+    from pearnly_core.line_ui import receipt as line_receipt
+
+    state = _state(payload)
+    to = state.get("to") or ""
+    if ticket.get("read_once") or not to:
+        return False
+    connection = _connection(ticket["name"])
+    if not connection or not line_receipt.watch(_read_key(ticket["name"]), to, topics=[f"cowork:refresh:{connection}"],
+                                                 resume="pearnly_cowork.line.ask.read_done",
+                                                 args={"line_user_id": to, "name": ticket["name"]}):
+        return False
+    ticket["read_once"], ticket["read_at"] = True, time.time()
+    state["reading"].append(ticket)
+    said = next((str(fact.get("reason") or "") for fact in facts if fact.get("reason")), "")
+    if said:
+        messages.append({"type": "text", "text": said[:2000]})
+    return True
+
+
+def _release(payload, names=None) -> list:
+    """等科目表的票放回排队最前（``names``：读完叫醒的这几张；缺省放等够了 :data:`READ_FALLBACK` 的）。回放出的票名。"""
+    state = _state(payload)
+    now = time.time()
+    out = [ticket for ticket in state["reading"]
+           if (ticket["name"] in names if names is not None else now - float(ticket.get("read_at") or 0) >= READ_FALLBACK)]
+    if out:
+        state["reading"] = [ticket for ticket in state["reading"] if ticket not in out]
+        state["queue"] = out + state["queue"]
+    return [ticket["name"] for ticket in out]
+
+
+def read_done(line_user_id, name):
+    """（`line_receipt` 的短任务，按发票人的身份与语言）这张等的科目表读完了：放回排队最前，接着问、出卡，推送给这个人。"""
+    from pearnly_core.line_ui import receipt as line_receipt
+
+    line_receipt.forget(_read_key(name))
+    with line_session.serialized(line_user_id):
+        payload = flow.choices(line_user_id)
+        if not payload:
+            return None
+        state = _state(payload)
+        state["to"] = line_user_id
+        seen = _names(state)
+        if not _release(payload, [name]):
+            return None
+        messages = _run(payload, []) if not state.get("current") else []
+        _merged(line_user_id, payload, seen, messages)  # 同 arrive：写回前并上别人刚排进来的票
+        flow.keep(line_user_id, payload)
+    send(line_user_id, messages)
+    return None
 
 
 def send(line_user_id, messages, reply_token=""):
@@ -161,7 +233,8 @@ def _settle(payload, outcome, messages) -> bool:
                 {"label": " · ".join(part for part in (answer.get("title"), answer.get("label")) if part),
                  "value": answer.get("value_label") or answer.get("value")}
                 for answer in row.get("answers") or ())
-            messages.extend(_card(ticket))  # loop-query: 只认 ref 对上的当前这一张，每次最多一张
+            if not (row.get("waiting") and _park(payload, ticket, row["waiting"], messages)):
+                messages.extend(_card(ticket))  # loop-query: 只认 ref 对上的当前这一张，每次最多一张
             state["current"] = ticket = None
     for row in outcome.get("cancelled") or ():
         if ticket and row.get("ref") == ticket["name"]:
@@ -191,6 +264,7 @@ def _start(payload, ticket, messages) -> bool:
 def _run(payload, messages) -> list:
     """当前没有在问的：排着的票逐张开始，有题的出第一题、停在这一张；没题的直接出卡。"""
     state = _state(payload)
+    _release(payload)  # 等科目表等够了还没被叫醒的：照出卡（这个人此刻在 LINE 里有动作）
     if not state.get("current"):
         line_ask.stop(payload)  # 不该有残留的提问（例如上一张出错时）
         payload.pop(items.ASKING, None)
@@ -232,6 +306,7 @@ def arrive(line_user_id, records, pending) -> list:
     with line_session.serialized(line_user_id):
         payload = flow.choices(line_user_id)
         state = _state(payload)
+        state["to"] = line_user_id
         state["queue"].extend({"name": name, "card": card, "answers": []} for name in records)
         seen = _names(state)
         # 正在问别的：新票排在后面，这次只重带当前这道题（按钮还在最后一条上）
@@ -256,6 +331,7 @@ def step(line_user_id, data, reply_token):
         payload = flow.choices(line_user_id)
         existed = bool(payload)
         state = _state(payload)
+        state["to"] = line_user_id
         seen = _names(state)
         ticket = state.get("current")
         messages = []
@@ -294,6 +370,7 @@ def text(line_user_id, message, reply_token) -> bool:
     with line_session.serialized(line_user_id):
         payload = flow.choices(line_user_id)
         state = _state(payload)
+        state["to"] = line_user_id
         seen = _names(state)
         ticket = state.get("current") or {}
         messages = []
@@ -321,4 +398,5 @@ def text(line_user_id, message, reply_token) -> bool:
     return True
 
 
-__all__ = ["ITEMS", "PRECHECK", "STEP", "TICKETS", "arrive", "is_step", "reattach", "send", "step", "text", "touch"]
+__all__ = ["ITEMS", "PRECHECK", "READ_FALLBACK", "STEP", "TICKETS", "arrive", "is_step", "read_done", "reattach", "send", "step",
+           "text", "touch"]

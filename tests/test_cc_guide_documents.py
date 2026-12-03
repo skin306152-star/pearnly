@@ -143,10 +143,16 @@ class Base(unittest.TestCase):
                 and not any(i["kind"] == "account" for i in self.items["I:1"]):
             self.items["I:1"].append(dict(ACCOUNT))  # 付款定了以后账本那边才判得出科目（ERP 收单记录的第二轮）
         docs = [{"doc_id": d, "direction": self.directions[d], "items": [dict(i) for i in self.items[d]]}
-                if d not in self.waiting else {"doc_id": d, "state": c.WAITING, "reason": self.waiting[d]}
+                if d not in self.waiting else {"doc_id": d, "state": c.WAITING, **self._waited(self.waiting[d])}
                 for d in doc_ids if d in self.items]  # 产品只回本人能写、这家公司的单；等电脑读账套的回 waiting 与原因
         return {**c.merge(docs), "company": company, "company_title": "Co",
                 "directions": {d: self.directions[d] for d in doc_ids if d in self.items}}
+
+    @staticmethod
+    def _waited(value):
+        """等待替身：原因句，或（原因句, 等待状态码）。"""
+        reason, wait = value if isinstance(value, tuple) else (value, "")
+        return {"reason": reason, **({"wait": wait} if wait else {})}
 
     def record(self, company, doc_ids, answers, resume=False, guided=False):
         self.recorded.append({"answers": answers, "guided": guided})
@@ -415,12 +421,27 @@ class Walk(Base):
         review = found["review"]
         self.assertEqual((review["rows"], review["held"], review["held_reasons"], review["ready"]), ([], [], [], False))
         self.assertEqual(review["waiting"], [{"reason": "waiting_for_computer", "text": "Reading the chart of accounts",
-                                              "docs": ["I:1", "I:2"]}])
+                                              "docs": ["I:1", "I:2"], "wait": True}])
         self.assertTrue(review["wait"])          # 页面过一会儿再取
         self.waiting = {}                       # 电脑读到了科目表：再取就重判，该问的出题
         found = run.view(self.docs[name])
         self.assertEqual(found["stage"], documents.ASKING)
         self.assertEqual([q["kind"] for q in found["card"]["questions"]], ["payment"])
+
+    def test_only_waits_that_heal_by_themselves_spin_the_others_only_say_why(self):
+        # 12-03 B 下半截：电脑没开、要更新 CC 桌面版这类不会自己好的只列原因、不转圈不重取；在读的照旧转圈
+        name, _found = self.to_card()
+        self.waiting = {"I:1": ("Computer offline", "offline"), "I:2": ("Reading the chart of accounts", "reading")}
+        review = run.view(self.docs[name])["review"]
+        by_text = {group["text"]: group for group in review["waiting"]}
+        self.assertEqual((by_text["Computer offline"]["wait"], by_text["Computer offline"]["state"]), (False, "offline"))
+        self.assertEqual((by_text["Reading the chart of accounts"]["wait"], by_text["Reading the chart of accounts"]["state"]),
+                         (True, "reading"))
+        self.assertTrue(review["wait"])
+        self.waiting = {"I:1": ("Computer offline", "offline"), "I:2": ("CC Desktop needs an update", "update_needed")}
+        review = run.view(self.docs[name])["review"]
+        self.assertNotIn("wait", review)          # 没有会自己好的：页面不再取
+        self.assertEqual(sorted(group["text"] for group in review["waiting"]), ["CC Desktop needs an update", "Computer offline"])
 
     def test_a_reason_code_from_the_product_is_never_shown_as_is(self):
         # ERP 的等待 / 写不了原因是码（express.no_writer、no_account_set）：卡上用共用原因表那句，表里没有退回这一组的那句，不露码

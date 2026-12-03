@@ -1042,8 +1042,9 @@ def _submit_one(name, connection, account_set_key, posting_kind, route_device, o
     if refused:
         # 不是这家公司的账套：不写、不在票上留别家的去向（否则待处理页把它当成这张单的去向）
         return {"document": name, "status": "failed", **refused}
-    if wait and wait.get("state") in ("reading", "offline"):
-        # 要选的科目还没有可选值（已请电脑读这份账套的科目表）：不记成「要人选」，读到后再推
+    if wait and wait.get("state") == "reading":
+        # 要选的科目还没有可选值（已请电脑读这份账套的科目表）：不记成「要人选」，读到后再推。电脑离线不会自己好，同下面
+        # 记成原因进待处理（12-03 B 下半截，与 LINE 保存、复核卡同一口径）
         return {"document": name, "status": "waiting_for_cc", "reason": wait["state"],
                 "note": _masters_note(wait["state"])}
     if wait:

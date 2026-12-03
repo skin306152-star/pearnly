@@ -282,6 +282,17 @@ export function docAnswers(items: readonly AskItem[], questions: readonly AskQue
   return out;
 }
 
+/** 共用判定回包里在等电脑的单的原因句（去重，按出现顺序）：Cowork 给的是翻好的句子（科目表在读 / 电脑没开…）；只有码的
+ *  （ERP 的 express.*）不给人看（12-03 B 下半截：待处理里科目表没读到的单原来只出一个「推送」，不说为什么）。 */
+export function waitingOfCheck(reply: unknown): string[] {
+  const facts = reply && typeof reply === "object" ? (reply as { waiting?: unknown }).waiting : null;
+  if (!Array.isArray(facts)) return [];
+  const texts = facts
+    .map((f) => String((f as { reason?: unknown } | null)?.reason ?? "").trim())
+    .filter((text) => text && !/^[a-z0-9_.:-]+$/.test(text));
+  return [...new Set(texts)];
+}
+
 /** 共用判定的回包（write_precheck check，形状同 contracts.merge）里没定下的项（预选、未定），按卡片上的顺序。 */
 export function itemsOfCheck(reply: unknown): AskItem[] {
   const groups = (reply && typeof reply === "object" ? (reply as { groups?: unknown }).groups : null) ?? [];

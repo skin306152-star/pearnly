@@ -520,14 +520,22 @@ def _fact_docs(found: Mapping[str, Any], key: str) -> List[str]:
 
 def _reasons(found: Mapping[str, Any], doc_ids: List[str], key: str, code: str) -> List[Dict[str, Any]]:
     """这几张单在判定里的事实（等待 / 写不了 / 结果不明）按原因分组：``[{reason, text, docs}]``；产品给了这一张的原因句（已按本轮
-    语言翻好）照用，没给用共用原因表的那句。"""
-    out: Dict[str, Dict[str, Any]] = {}
+    语言翻好）照用，没给用共用原因表的那句。等待的组另带 ``state``（产品给的等待状态码）与 ``wait``：只有会自己好的（在读、退货原单）
+    为真，页面只给这几组转圈、过一会儿再取；要人处理的（电脑没开、要更新、读失败…）只列原因（12-03 B 下半截）。"""
+    out: Dict[Any, Dict[str, Any]] = {}
     for fact in (found or {}).get(key) or ():
         doc_id = str(fact.get("doc_id") or "") if isinstance(fact, Mapping) else ""
         if doc_id not in doc_ids:
             continue
         text = _fact_text(str(fact.get("reason") or "")) or reason_text(code)
-        out.setdefault(text, {"reason": code, "text": text, "docs": []})["docs"].append(doc_id)
+        if key != card_contracts.WAITING:
+            out.setdefault(text, {"reason": code, "text": text, "docs": []})["docs"].append(doc_id)
+            continue
+        wait = str(fact.get("wait") or "")
+        by_itself = card_contracts.waits_by_itself(wait)
+        group = out.setdefault((text, by_itself), {"reason": code, "text": text, "docs": [], "wait": by_itself,
+                                                   **({"state": wait} if wait else {})})
+        group["docs"].append(doc_id)
     return list(out.values())
 
 
@@ -607,7 +615,8 @@ def view(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, A
                      "ready": any(not row.get("blocking") for row in rows), **({"facts": facts} if facts else {}),
                      # 留下的按原因一行一个；等电脑读账套的单另列、带 wait（页面过一会儿再取，读到了这一批再判、该问的出题）
                      "held_reasons": _held_reasons(found, now["held"]),
-                     **({"waiting": waiting, "wait": True} if waiting else {})}
+                     **({"waiting": waiting} if waiting else {}),
+                     **({"wait": True} if any(group["wait"] for group in waiting) else {})}
     return out
 
 

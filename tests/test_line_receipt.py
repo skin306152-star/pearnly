@@ -260,6 +260,24 @@ class LineReceiptTest(unittest.TestCase):
         self.timers.fire()
         self.assertEqual(len(LINE.sent), 1)
 
+    def test_a_watch_without_a_reply_token_wakes_the_product_which_pushes_itself(self):
+        """12-03 E11-B：识别完那一刻没有回复令牌：只登记等谁叫醒、叫醒后跑产品的函数（它自己推送、回 None）；没有三个点、没有兜底计时。"""
+        seen = []
+        RESUMERS["product.read_done"] = lambda name: seen.append((name, frappe.session.user))
+        frappe.session.user = "a@x"
+        self.assertTrue(line_receipt.watch("erp:intake-read:LI-1", "U1", resume="product.read_done", args={"name": "LI-1"},
+                                           topics=["cc-request:erp_masters:B1"]))
+        self.assertEqual((LINE.loading, self.timers.made), ([], []))
+        frappe.session.user = "Administrator"
+        self.assertEqual(line_receipt.wake_topic("cc-request:erp_masters:B1"), 1)
+        line_receipt.resume("erp:intake-read:LI-1")
+        self.assertEqual((seen, LINE.sent), ([("LI-1", "a@x")], []))
+        self.assertTrue(line_receipt.forget("erp:intake-read:LI-1"))
+        self.assertFalse(line_receipt.watch("", "U1", resume="x"))
+        self.assertFalse(line_receipt.watch("k", "U1", resume=""))
+        REDIS.broken = True
+        self.assertFalse(line_receipt.watch("k", "U1", resume="x"))  # 记不下：调用方照旧当场出
+
     def test_a_failing_resumer_is_logged_and_leaves_the_fallback(self):
         RESUMERS["product.resume"] = lambda **kwargs: 1 / 0
         line_receipt.start("k", "U1", "tok-1", FALLBACK, resume="product.resume")

@@ -174,8 +174,10 @@ def document(history, posting_kind=None, hint=None, conversation=False) -> dict:
     out = {**base, "party": _party(doc, {"direction": found["direction"] or fields.get("direction")}), "target": target,
            "direction": found["direction"] or "", "legacy": legacy}
     if view.get("wait"):
-        # 要选的科目还没有可选值（科目表还没读到）：读到后重判，不问人
-        return {**out, "state": card.WAITING, "reason": str(view["wait"].get("message") or "")}
+        # 要选的科目还没有可选值（科目表还没读到）：读到后重判，不问人。``wait`` 是在等什么（`service.masters_wait` 的状态：在读会
+        # 自己好，电脑离线 / 要更新 / 读失败 / 读不到要人处理，12-03 B 下半截）
+        return {**out, "state": card.WAITING, "reason": str(view["wait"].get("message") or ""),
+                "wait": str(view["wait"].get("state") or card.WAIT_READING)}
     if not found["direction"]:
         # 判不出进项还是销项：先定方向（按对方记住，同代录资料区的分组），后面的项按方向才算得出
         from pearnly_cowork.assistant.operator_source import party_key

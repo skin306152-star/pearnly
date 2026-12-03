@@ -44,11 +44,16 @@ class Backend:
 
     def __init__(self, docs):
         self.docs, self.memory, self.records, self.serial = docs, {}, [], 0
+        self.waits = {}  # 等电脑读科目表的票：原因句与等待状态码
         self.parties = [{"code": "S001", "name": "ABC Co"}, {"code": "S002", "name": "ABD Co"}]
 
     def card(self, company, doc_ids):
         merged = []
         for doc_id in doc_ids:
+            if doc_id in self.waits:
+                reason, wait = self.waits[doc_id]
+                merged.append({"doc_id": doc_id, "state": c.WAITING, "reason": reason, "wait": wait})
+                continue
             rows = []
             for raw in self.docs.get(doc_id) or ():
                 found = self.memory.get((raw["kind"], raw["subject"]))
@@ -150,6 +155,33 @@ class LineAskTest(unittest.TestCase):
         return [message for batch in self.sent for message in batch if message.get("type") == "flex"]
 
     # ── 出卡的时机 ──
+
+    def test_a_document_still_reading_its_chart_asks_after_the_read_instead_of_a_bare_card(self):
+        """12-03 E11-B：科目表还在读（会自己好）：不直接出卡，先说那句原因、挂在这条连接读完上；读完接着问剩下的题再出卡。
+        每张只等一次。要人处理的等待（电脑离线）照旧出卡。"""
+        from pearnly_core.line_ui import receipt as line_receipt
+
+        watched = []
+        self.enterContext(mock.patch.object(ask, "_connection", return_value="EXP1"))
+        self.enterContext(mock.patch.object(line_receipt, "watch",
+                                            side_effect=lambda key, to, **kw: watched.append((key, to, kw)) or True))
+        self.enterContext(mock.patch.object(line_receipt, "forget", return_value=True))
+        self.backend.waits = {"H1": ("Reading the chart of accounts", c.WAIT_READING)}
+        messages = self.arrive("H1")
+        self.assertEqual(messages, [{"type": "text", "text": "Reading the chart of accounts"}])
+        (key, to, kw), = watched
+        self.assertEqual((to, kw["topics"], kw["args"]), ("U1", ["cowork:refresh:EXP1"], {"line_user_id": "U1", "name": "H1"}))
+        # 读完：这张还有一题
+        self.backend.waits = {}
+        self.backend.docs = {"H1": [PAY]}
+        ask.read_done(**kw["args"])
+        self.assertEqual(self.last()["text"].splitlines()[:2], ["ABC · H1", "Payment"])
+        self.assertEqual(self.cards_sent(), [])
+        # 电脑离线（要人处理）不挂：直接出卡
+        self.backend.waits = {"H2": ("Computer offline", c.WAIT_OFFLINE)}
+        self.store.clear()
+        self.assertEqual([m.get("card") for m in self.arrive("H2")], ["H2"])
+        self.assertEqual(len(watched), 1)
 
     def test_recognize_only_cards_go_straight_out_without_a_session(self):
         self.backend.docs = {"H1": [BOOK]}

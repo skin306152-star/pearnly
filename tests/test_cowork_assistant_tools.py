@@ -393,10 +393,9 @@ class PushWhileChartIsReadTests(unittest.TestCase):
                                                      "wait": {"state": state, "message": "msg:" + state}}
         return tools._push_one("H1")
 
-    def test_reading_or_offline_waits_without_recording_a_choice(self):
-        for state in ("reading", "offline"):
-            out = self._push(state)
-            self.assertEqual((out["status"], out["reason"]), ("waiting_for_cc", state))
+    def test_reading_waits_without_recording_a_choice(self):
+        out = self._push("reading")
+        self.assertEqual((out["status"], out["reason"]), ("waiting_for_cc", "reading"))
         self.assertEqual(self.failures, [])
         description = next(t for t in tools.TOOLS if t["name"] == "cowork_push_documents")["description"]
         self.assertIn("waiting_for_cc", description)
@@ -406,6 +405,10 @@ class PushWhileChartIsReadTests(unittest.TestCase):
         self.assertEqual(out["status"], "failed")
         # 停下时把这次要推往的连接与账套一并抄到票上（验收 F17：先识别后推的票原本没有去向，待处理页没法当场选）
         self.assertEqual(self.failures, [("H1", "msg:update_needed", {"connection": "EXP1", "account_set": "K"})])
+        # 电脑离线不会自己好：同样记成原因进待处理（12-03 B 下半截，与 LINE 保存、复核卡同一口径）
+        offline = self._push("offline")
+        self.assertEqual((offline["status"], offline["reason"]), ("failed", "offline"))
+        self.assertIn(("H1", "msg:offline", {"connection": "EXP1", "account_set": "K"}), self.failures)
 
 
 class RecognizeAttachmentTests(unittest.TestCase):

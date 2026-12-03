@@ -50,7 +50,7 @@ import { shownError } from "@/lib/frappe";
 import { Marquee } from "@/components/ui/marquee";
 import { reportCaught, withReport } from "../lib/caught";
 import { AskCard } from "./tool-uis/ask-card";
-import { askActions, type AskItem, type AskResult, itemQuestions, itemsOfCheck, keyAnswers } from "./tool-uis/ask-shared";
+import { askActions, type AskItem, type AskResult, itemQuestions, itemsOfCheck, keyAnswers, waitingOfCheck } from "./tool-uis/ask-shared";
 import { useAction } from "./tool-uis/operator-card";
 import { codeText } from "./tool-uis/operator-words";
 
@@ -403,6 +403,7 @@ export const PendingAsk: FC<{
   // 月结台账那一行（给了 head）：同以前的当场选，收着时只是一行，点开才判定（列表不逐行读账套）
   const [open, setOpen] = useState(!head);
   const [found, setFound] = useState<AskItem[] | null>(null);
+  const [waits, setWaits] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [sent, setSent] = useState<AskResult | null>(null);
   const action = useAction();
@@ -411,7 +412,11 @@ export const PendingAsk: FC<{
     if (!open || !company || !ids) return;
     let alive = true;
     void askActions.check(company, ids.split("\n")).then(
-      (reply) => alive && setFound(itemsOfCheck(reply)),
+      (reply) => {
+        if (!alive) return;
+        setWaits(waitingOfCheck(reply));
+        setFound(itemsOfCheck(reply));
+      },
       (caughtError: unknown) => {
         reportCaught(caughtError, "pending-ask");
         if (alive) setError(shownError(caughtError));
@@ -444,6 +449,10 @@ export const PendingAsk: FC<{
     )
   ) : !questions.length ? (
     <>
+      {/* 在等电脑的单（科目表没读到、电脑没开、要更新 CC 桌面版…）先说为什么，再给「推送」（12-03 B 下半截） */}
+      {waits.map((text) => (
+        <p key={text} className="text-ink-3 text-body" data-slot="cc-pending-waiting">{text}</p>
+      ))}
       <button type="button" className="cc-card-btn self-start" data-primary="" data-slot="cc-pending-push" disabled={action.busy || !!sent}
         onClick={() => remember([], null)}>
         {co.pushNow}

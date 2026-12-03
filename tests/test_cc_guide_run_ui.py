@@ -445,6 +445,22 @@ class GuideRunSourceTests(unittest.TestCase):
             self.assertIn(part, card)
         self.assertNotIn("<button", card)
 
+    def test_only_waits_that_heal_by_themselves_spin(self):
+        # 12-03 B 下半截：电脑没开 / 要更新 CC 桌面版这类等待组服务端带 wait: false，只列原因不转圈；旧服务端不带时照旧转圈
+        review = read("components/tool-uis/guide-review.tsx")
+        self.assertIn("{props.polling && group.wait !== false ? <Spinner /> : null}", review)
+        self.assertIn("wait?: boolean; state?: string", read("lib/guide-run.ts"))
+
+    def test_the_pending_ask_says_why_a_document_waits(self):
+        # 12-03 B 下半截：待处理里在等电脑的单先说原因句再给「推送」；只有码的（ERP express.*）不给人看
+        shared = read("components/tool-uis/ask-shared.ts")
+        self.assertIn("export function waitingOfCheck(reply: unknown): string[]", shared)
+        self.assertIn("!/^[a-z0-9_.:-]+$/.test(text)", shared)
+        pending = read("components/pending.tsx")
+        self.assertIn("setWaits(waitingOfCheck(reply));", pending)
+        after = pending[pending.index('data-slot="cc-pending-waiting"'):]
+        self.assertIn('data-slot="cc-pending-push"', after[:600])  # 原因句之后紧跟「推送」
+
     def test_values_come_only_from_the_card(self):
         # 写账的值只来自卡片上的选择与填写：交回走 toSend（码、文件 id、卡上填的数），不拼显示的字
         card = read("components/tool-uis/guide-run-card.tsx")

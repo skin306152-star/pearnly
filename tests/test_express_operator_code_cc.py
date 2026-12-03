@@ -800,6 +800,7 @@ class PrecheckTargetTests(Base):
         stubs["pearnly_erp_portal.access"].guard = guard
         contracts = stubs["pearnly_erp_portal.express.contracts"]
         contracts.CHOICE, contracts.READING = "choice_needed", "reading"
+        contracts.MASTERS_WAITS = ("reading",)
         contracts.UNKNOWN_DOCUMENT, contracts.UNKNOWN_DOCUMENT_LOG = "unknown_document", "Write precheck: unknown document kind"
         push = stubs["pearnly_erp_portal.express.push"]
         push.PURCHASE, push.SALES = "Pearnly Purchase", "Pearnly Sales"
