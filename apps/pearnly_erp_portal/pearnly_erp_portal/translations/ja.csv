@@ -593,6 +593,7 @@ Duplicate location code,ロケーションコードが重複しています
 ERP,ERP
 ERP Stock Count Variance,棚卸差異ボード
 ERP menu,ERPメニュー
+ERP product,ERP の商品
 ERP purchase recognition,仕入書類の読み取り
 ERP sales recognition,売上書類の読み取り
 Each product and location may appear only once,同じ商品と保管場所は1回だけ入力してください
@@ -2728,6 +2729,7 @@ guide.products.category_edit,カテゴリを編集
 guide.products.edit,商品を編集
 guide.products.rows,行数
 guide.products.skipped,{0}行をスキップしました
+guide.q.erp_item,ERP の商品
 guide.refused.products_one_file,ファイルを1つ選択してください
 guide.refused.stock_day_period,選択した月ではありません
 guide.refused.stock_files_limit,項目が多すぎます

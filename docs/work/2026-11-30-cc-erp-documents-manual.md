@@ -111,3 +111,14 @@ LINE 出卡前问题（`erp.line.precheck-questions`、`cowork.line.precheck-que
 网页单据卡真机结论（不是只能真机的入口，不用地图固定格式）：2026-12-04，70d181208，testerp 网页 + 测试机1 CC 1.12.26（合并车 674ff74a1），通过： 新建采购 HP691204-003、新建销售 HS0000025 读回一致；CC 关着时修订改数量→原单排队件作废、只写新单 HP691204-004；销售默认税额另修待复测
 
 真机记录 | cowork.line.postback.precheck | 2026-12-04 | 70d181208 | 三星 Cowork-test（testcowork 合并车 674ff74a1） | 通过 | 新供应商票先问科目一题一题→出卡→保存成功 HP691204-002；答到一半再拍仍问当前这张、第二张排着；题里取消回已取消并接着问下一张；识别后导出直接出卡
+
+## 12-04 物料两道题的标题（用户口头授权按标准改，主会话 12-04 转达）
+- 一张卡上同一行两道 `item` 题：收单记录自己的「这一行记成哪个 ERP 物料（已有 / 新建 / 只记账）」与账本那边的「这一行对应哪个 Express 物料」，原来标题都是「物料 · 行说明」。
+- 改：共用卡片项可带 `title_key`（`write_precheck.contracts.normalize_item`，缺省照旧 `guide.q.<kind>`；出题器与引擎已定项同用）；ERP 收单记录的物料题带 `guide.q.erp_item`。账本那边的「物料」不变（Cowork 与各账本共用）。
+- 文案（新增词条，登记 `scripts/i18n/copy-approved.tsv`）：
+
+| 键 | English | 中文 | ไทย | 日本語 |
+|---|---|---|---|---|
+| guide.q.erp_item | ERP product | ERP 物料 | สินค้าใน ERP | ERP の商品 |
+
+- 真机：随 10:00 后的补测一起看（同一张卡上两道题标题分得清）。

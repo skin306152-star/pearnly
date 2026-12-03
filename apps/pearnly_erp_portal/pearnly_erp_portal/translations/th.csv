@@ -593,6 +593,7 @@ Duplicate location code,รหัสตำแหน่งซ้ำ
 ERP,ERP
 ERP Stock Count Variance,แดชบอร์ดผลต่างการตรวจนับ
 ERP menu,เมนู ERP
+ERP product,สินค้าใน ERP
 ERP purchase recognition,อ่านเอกสารซื้อ
 ERP sales recognition,อ่านเอกสารขาย
 Each product and location may appear only once,สินค้าเดียวกันในตำแหน่งจัดเก็บเดียวกันระบุได้เพียงครั้งเดียว
@@ -2728,6 +2729,7 @@ guide.products.category_edit,แก้ไขหมวดหมู่
 guide.products.edit,แก้ไขสินค้า
 guide.products.rows,จำนวนแถว
 guide.products.skipped,ข้าม {0} แถว
+guide.q.erp_item,สินค้าใน ERP
 guide.refused.products_one_file,เลือกไฟล์เดียว
 guide.refused.stock_day_period,ไม่อยู่ในเดือนที่เลือก
 guide.refused.stock_files_limit,รายการมากเกินไป

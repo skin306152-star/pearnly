@@ -593,6 +593,7 @@ Duplicate location code,仓位编码重复
 ERP,ERP
 ERP Stock Count Variance,盘点差异看板
 ERP menu,ERP 菜单
+ERP product,ERP 物料
 ERP purchase recognition,采购单据识别
 ERP sales recognition,销售单据识别
 Each product and location may appear only once,同一物料和仓位只能填写一次
@@ -2728,6 +2729,7 @@ guide.products.category_edit,编辑分类
 guide.products.edit,编辑物料
 guide.products.rows,行数
 guide.products.skipped,已跳过 {0} 行
+guide.q.erp_item,ERP 物料
 guide.refused.products_one_file,请选择一个文件
 guide.refused.stock_day_period,不在所选月份
 guide.refused.stock_files_limit,项目过多

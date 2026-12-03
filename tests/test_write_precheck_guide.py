@@ -83,6 +83,11 @@ class Merge(unittest.TestCase):
         built = g.build(card(doc("d1", dict(PAY))))
         self.assertEqual(built["questions"][0]["title_key"], "guide.q.payment")
 
+    def test_a_product_title_key_names_the_question(self):
+        # 12-04：同一张卡两道 ``item`` 题（ERP 收单记录这一行记成哪个 ERP 物料 / 账本那边对应哪个物料）要分得清
+        built = g.build(card(doc("d1", dict(PAY, title_key="guide.q.erp_item"))))
+        self.assertEqual(built["questions"][0]["title_key"], "guide.q.erp_item")
+
 
 class OnlyClickedCounts(unittest.TestCase):
     """卡上没点过的预选项不生效（11-12 用户批准）：没答的题，它的单留下，不照预选写。"""

@@ -93,7 +93,7 @@ def _translate(built: Dict[str, Any]) -> Dict[str, Any]:
             option.pop("note_keys", None)
     for item in built["decided"]:
         item["source_label"] = _text(item.get("source_key") or "", {})
-        item["title"] = _text(f"guide.q.{item['kind']}", {"label": item.get("label") or "",
+        item["title"] = _text(item.get("title_key") or f"guide.q.{item['kind']}", {"label": item.get("label") or "",
                                                           "count": len(item.get("docs") or ())}) or item.get("label") or ""
     return built
 

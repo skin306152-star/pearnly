@@ -636,6 +636,7 @@ def _express_keys(company, name, answers) -> set:
 # 不和 Express 那些项合并。答案在交单时写回收单记录（:func:`apply_intake_answers`），再用网页同一个入账函数提交。
 
 INTAKE_SUBJECT = "erp-intake:"
+ERP_ITEM_TITLE = "guide.q.erp_item"
 UNPAID = "credit"
 RECORD_ONLY = "@record"
 METHOD_LABELS = {"cash": "Cash", "transfer": "Transfer", "promptpay": "PromptPay", "bank": "Bank", "cheque": "Cheque",
@@ -682,7 +683,8 @@ def intake_items(company, doc, result) -> list:
         current = line.get("product") or (RECORD_ONLY if line.get("item_type") == "service" else card_new())
         name = (_new_label(doc.direction) if current == card_new() else _("Record only") if current == RECORD_ONLY
                 else frappe.db.get_value("ERP Product", current, "product_name") or current)
-        items.append({"kind": "item", "subject": f"{subject}:{index}", "direction": doc.direction,
+        # 标题「ERP 物料」：同一张卡上账本那边还会问这一行对应哪个 Express 物料（也是 ``item``，标题「物料」），两题要分得清（12-04）
+        items.append({"kind": "item", "subject": f"{subject}:{index}", "direction": doc.direction, "title_key": ERP_ITEM_TITLE,
                       "label": str((lines[index] if index < len(lines) else {}).get("description") or ""),
                       "value": current, "value_label": name, "source": card.RULE, "search": "own_products"})
     moving = any(line and line.get("item_type", "goods") == "goods" for line in chosen.get("lines") or [])

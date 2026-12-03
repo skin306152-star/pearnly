@@ -593,6 +593,7 @@ Duplicate location code,Duplicate location code
 ERP,ERP
 ERP Stock Count Variance,ERP Stock Count Variance
 ERP menu,ERP menu
+ERP product,ERP product
 ERP purchase recognition,ERP purchase recognition
 ERP sales recognition,ERP sales recognition
 Each product and location may appear only once,Each product and location may appear only once
@@ -2728,6 +2729,7 @@ guide.products.category_edit,Edit Category
 guide.products.edit,Edit Product
 guide.products.rows,Rows
 guide.products.skipped,Skipped {0} row(s)
+guide.q.erp_item,ERP product
 guide.refused.products_one_file,Choose one file
 guide.refused.stock_day_period,Not in the selected month
 guide.refused.stock_files_limit,Too many items

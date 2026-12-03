@@ -172,7 +172,7 @@ def _text(value, limit) -> str:
 def normalize_item(raw: Mapping[str, Any], direction: str = "") -> Dict[str, Any]:
     """产品交来的一项 → 卡片里的一项（还没合并）。
 
-    入：``{kind, subject, label?, value?, value_label?, source?, options?, search?, direction?}``。
+    入：``{kind, subject, label?, value?, value_label?, source?, options?, search?, direction?, title_key?}``。
     ``options``：``[{code, name?, ...}]``，给了就是可选范围；``search``：可选范围太大时页面去服务端搜（例如 ``accounts`` /
     ``products``），值不在 ``options`` 里也不算错。"""
     if not isinstance(raw, Mapping):
@@ -209,6 +209,10 @@ def normalize_item(raw: Mapping[str, Any], direction: str = "") -> Dict[str, Any
         item["options"] = options
     if raw.get("search"):
         item["search"] = _text(raw.get("search"), 40)
+    if raw.get("title_key"):
+        # 题目标题的词条键（缺省按种类 ``guide.q.<kind>``）：同一种类在一张卡上问两件不同的事时产品给自己的说法（12-04：ERP 收单
+        # 记录这一行记成哪个 ERP 物料 vs 账本那边这一行对应哪个物料，原来都叫「物料」）
+        item["title_key"] = _text(raw.get("title_key"), 60)
     when = raw.get("when")
     if when is not None:
         item["when"] = _when(when)
