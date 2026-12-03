@@ -128,6 +128,12 @@ def _state(folder: Path):
             if path.is_file()}
 
 
+def _stloc(acct, code, loc):
+    rows = _rows(acct, "STLOC", STKCOD=code, LOCCOD=loc)
+    assert len(rows) <= 1
+    return rows[0] if rows else None
+
+
 def _live_state(folder: Path):
     """每张表还算数的行（原始字节）。记录式写入撤回时追加的行打删除标记、改过的写回旧值（同 Express 作废），文件字节不再与写前相同，
     比的是未删行。"""
@@ -140,12 +146,6 @@ def _live_state(folder: Path):
         finally:
             table.close()
     return out
-
-
-def _stloc(acct, code, loc):
-    rows = _rows(acct, "STLOC", STKCOD=code, LOCCOD=loc)
-    assert len(rows) <= 1
-    return rows[0] if rows else None
 
 
 def test_purchase_line_numbers_are_right_aligned_like_native_express(acct):
