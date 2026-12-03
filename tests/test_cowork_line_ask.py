@@ -236,6 +236,42 @@ class LineAskTest(unittest.TestCase):
         self.assertEqual([row[1] for row in self.backend.records], [["H1"], ["H2"]])
         self.assertEqual(self.sent[-1][0]["answered"], [{"label": "Inventory account group", "value": "1 · 1141 · สินค้า"}])
 
+    def arrives_meanwhile(self, name):
+        """另一张识别完、在本次读会话之后写回会话时排进来（`arrive` 的那次写）：直接改存着的会话。"""
+        payload = json.loads(json.dumps(self.payload()))
+        payload["tickets"]["queue"].append({"name": name, "card": {"direction": "purchase", "target": "Express", "mode": ""},
+                                            "answers": []})
+        self.store["U1"] = {**self.store["U1"], "payload": payload}
+
+    def test_a_document_queued_while_another_is_being_queued_is_not_lost(self):
+        """同 ERP 12-03 拼车 E9：两张同时排队，后写回的整份盖掉先排进来的那张、它一直不出卡。写回前再读会话并上它。"""
+        self.backend.docs = {"H1": [PAY]}
+        self.arrive("H1")
+        choices, reads = flow.choices, []
+
+        def read_then_another_arrives(user):
+            payload = choices(user)
+            if not reads:
+                self.arrives_meanwhile("H3")  # 本次读过之后、写回之前
+            reads.append(user)
+            return payload
+
+        with mock.patch.object(ask.flow, "choices", side_effect=read_then_another_arrives):
+            self.arrive("H2")
+        self.assertEqual([ticket["name"] for ticket in self.payload()["tickets"]["queue"]], ["H2", "H3"])
+        self.tap("Cash")
+        self.assertEqual([message["card"] for message in self.sent[-1]], ["H1", "H2", "H3"])
+
+    def test_a_document_queued_while_an_answer_is_handled_comes_out_after_it(self):
+        self.backend.docs = {"H1": [PAY]}
+        self.arrive("H1")
+        settle = ask._settle
+        with mock.patch.object(ask, "_settle", side_effect=lambda payload, outcome, messages: (
+                self.arrives_meanwhile("H2") or settle(payload, outcome, messages))):
+            self.tap("Cash")
+        self.assertEqual([message["card"] for message in self.sent[-1]], ["H1", "H2"])
+        self.assertEqual(self.payload()["tickets"]["queue"], [])
+
     def test_item_questions_come_first_then_the_rest_then_one_card(self):
         self.rows = {"H1": [{"kind": "item", "subject": "purchase|t|box", "label": "Box"}]}
         self.backend.docs = {"H1": [PAY]}

@@ -856,6 +856,40 @@ class LineItems(Base):
         self.tap("a=erp_item&v=more")                          # 旧的【继续】
         self.assertEqual(self.last_text(), "This option is no longer current")
 
+    def arrives_meanwhile(self, name):
+        """另一张识别完、在本次读会话之后写回会话时排进来（`begin` 的那次写）：直接改存着的会话。"""
+        stored = self.sessions["U1"]["payload"]
+        self.sessions["U1"] = {**self.sessions["U1"], "payload": {
+            **stored, line_questions.WAITING: list(stored.get(line_questions.WAITING) or []) + [name]}}
+
+    def test_a_document_queued_while_another_is_being_queued_is_not_lost(self):
+        """12-03 拼车 E9：一次发 5 张，第 2 张（LI-231194）排进去后被同时排队的另一张整份写回盖掉，一直不出卡。写回前再读会话、
+        并上别人刚排进来的，答完在问的那张后两张都出卡。"""
+        self.add("LI-1", [self.row()], warehouse="WH-1")
+        self.add("LI-2", [self.row(True, product="P2")], warehouse="WH-1")
+        self.add("LI-3", [self.row(True, product="P3")], warehouse="WH-1")
+        self.begin("LI-1")
+        again = line_questions._again
+        with patch.object(line_questions, "_again", side_effect=lambda payload: self.arrives_meanwhile("LI-3") or again(payload)):
+            queued, = self.begin("LI-2")
+        self.assertEqual(queued["text"], "Queued")
+        self.assertEqual(self.sessions["U1"]["payload"][line_questions.WAITING], ["LI-2", "LI-3"])
+        self.press(queued, 1)                             # LI-1 全部只记账
+        self.assertEqual(self.replies[-1], [{"card": "LI-1"}, {"card": "LI-2"}, {"card": "LI-3"}])
+        self.assertNotIn(line_questions.WAITING, self.sessions["U1"]["payload"])
+
+    def test_a_document_queued_while_an_answer_is_handled_comes_out_after_it(self):
+        """答题那次事件读会话之后、写回之前排进来的票，同一次回复里接着出卡（不在写回时盖掉）。"""
+        self.add("LI-1", [self.row()], warehouse="WH-1")
+        self.add("LI-2", [self.row(True, product="P2")], warehouse="WH-1")
+        self.begin("LI-1")
+        precheck = line_questions._precheck
+        with patch.object(line_questions, "_precheck",
+                          side_effect=lambda payload, doc: self.arrives_meanwhile("LI-2") or precheck(payload, doc)):
+            self.tap("a=erp_item&v=all_none&n=LI-1")
+        self.assertEqual(self.replies[-1], [{"card": "LI-1"}, {"card": "LI-2"}])
+        self.assertNotIn(line_questions.WAITING, self.sessions["U1"]["payload"])
+
     def test_another_person_s_document_is_not_answered(self):
         self.add("LI-1", [self.row()], warehouse="WH-1")
         self.begin("LI-1")

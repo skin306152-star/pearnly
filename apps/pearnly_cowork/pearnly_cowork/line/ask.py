@@ -200,6 +200,25 @@ def _run(payload, messages) -> list:
     return _prompted(state, messages)
 
 
+def _names(state) -> set:
+    """此刻排着的与在问的票（收单记录名）。"""
+    current = state.get("current") or {}
+    return {ticket.get("name") for ticket in state["queue"]} | ({current.get("name")} if current else set())
+
+
+def _merged(line_user_id, payload, seen, messages) -> None:
+    """写回会话前再读一次，并上别人刚排进来的票（``seen`` 外的，`arrive` 交进来的）：一次发几张、几张同时识别完时，读会话与
+    写回之间有人排进来，整份写回会把它盖掉、那张一直不出卡（同 ERP 12-03 拼车 E9）。此刻没在问的，并进来的接着开始。"""
+    state = _state(payload)
+    mine = _names(state)
+    fresh = _state(flow.choices(line_user_id))["queue"]
+    extra = [ticket for ticket in fresh if ticket.get("name") not in seen and ticket.get("name") not in mine]
+    if extra:
+        state["queue"].extend(extra)
+        if not state.get("current"):
+            _run(payload, messages)
+
+
 # ── 对外入口 ──────────────────────────────────────────────────────────────────
 
 
@@ -214,8 +233,11 @@ def arrive(line_user_id, records, pending) -> list:
         payload = flow.choices(line_user_id)
         state = _state(payload)
         state["queue"].extend({"name": name, "card": card, "answers": []} for name in records)
+        seen = _names(state)
         # 正在问别的：新票排在后面，这次只重带当前这道题（按钮还在最后一条上）
-        messages = _prompted(state, [] if state.get("current") else _run(payload, []))
+        messages = [] if state.get("current") else _run(payload, [])
+        _merged(line_user_id, payload, seen, messages)
+        messages = _prompted(state, messages)
         flow.keep(line_user_id, payload)
     return messages
 
@@ -234,6 +256,7 @@ def step(line_user_id, data, reply_token):
         payload = flow.choices(line_user_id)
         existed = bool(payload)
         state = _state(payload)
+        seen = _names(state)
         ticket = state.get("current")
         messages = []
         if line_ask.is_step(data):
@@ -244,6 +267,8 @@ def step(line_user_id, data, reply_token):
             messages.append({"type": "text", "text": _("This option is no longer current")})
         if not state.get("current"):
             _run(payload, messages)
+        if existed:
+            _merged(line_user_id, payload, seen, messages)
         _prompted(state, messages)
         if existed:
             flow.keep(line_user_id, payload)
@@ -269,6 +294,7 @@ def text(line_user_id, message, reply_token) -> bool:
     with line_session.serialized(line_user_id):
         payload = flow.choices(line_user_id)
         state = _state(payload)
+        seen = _names(state)
         ticket = state.get("current") or {}
         messages = []
         if ticket.get("stage") == ITEMS:
@@ -288,6 +314,7 @@ def text(line_user_id, message, reply_token) -> bool:
                 _run(payload, messages)
         else:
             return False
+        _merged(line_user_id, payload, seen, messages)
         _prompted(state, messages)
         flow.keep(line_user_id, payload)
     send(line_user_id, messages, reply_token)

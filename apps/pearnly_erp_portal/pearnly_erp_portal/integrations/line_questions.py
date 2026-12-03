@@ -201,9 +201,9 @@ def more(line_user_id, reply_token):
         if not payload or not payload.get(WAITING) or _busy(payload):
             messages = [_text(_(STALE))] + (_again(payload) if payload and _busy(payload) else [])
         else:
-            messages = _drive(payload)
-            # overwrite-ok: 读与写都在这个人的串行块里（`line_session.serialized`，同 `begin`），块里没人能插进来改会话
-            line_flow.keep(line_user_id, payload)
+            seen = set(payload[WAITING])
+            # 读与写都在这个人的串行块里（同 `begin`）；写回前再并上别人刚排进来的（:func:`_keep`）
+            messages = _keep(line_user_id, payload, seen, _drive(payload))
     send(line_user_id, messages, reply_token)
 
 
@@ -232,6 +232,22 @@ def _drive(payload, messages=()) -> list:
 # ── 入口 ─────────────────────────────────────────────────────────────────────
 
 
+def _keep(line_user_id, payload, seen, messages=()) -> list:
+    """写回会话前再读一次，并上别人刚排进来的票（``seen`` 外的，`begin` 交进来的）再写：一次发几张、几张同时识别完时，
+    读会话与写回之间有人排进来，原来整份写回就把它盖掉了，那张一直不出（12-03 拼车 E9，第 2 张 LI-231194 停在待出卡）。
+    此刻没在问的，并进来的接着开始（同 :func:`_drive`）。回补出的消息。"""
+    messages = list(messages)
+    fresh = line_flow.choices(line_user_id)
+    mine = list(payload.get(WAITING) or [])
+    extra = [name for name in fresh.get(WAITING) or [] if name not in seen and name not in mine]
+    if extra:
+        payload[WAITING] = mine + extra
+        if not _busy(payload):
+            messages = _drive(payload, messages)
+    line_flow.keep(line_user_id, payload)
+    return messages
+
+
 def begin(line_user_id, names):
     """识别完的几张票（`intake.run`）：回这次要发的消息（卡 / 第一题；正在问别的就排在后面、回「排队中」）。
     会话已过期或已换成别的流程（收款）回 None：调用方照旧直接出卡（卡片「保存」照判定兜底）。
@@ -247,6 +263,7 @@ def begin(line_user_id, names):
             return None
         waiting = list(payload.get(WAITING) or [])
         payload[WAITING] = waiting + [name for name in names if name not in waiting]
+        seen = set(payload[WAITING])
         messages = _drive(payload)
         if not messages and _busy(payload):
             # 正在答别的票：这张排在后面，回一句「排队中」（现有词条），在问的那道题的按钮挂在这一句上（快捷回复只挂在最后一条上）；
@@ -254,26 +271,23 @@ def begin(line_user_id, names):
             again = _again(payload)
             buttons = (again[-1] if again else {}).get("quickReply")
             messages = [{**_text(_("Queued")), "quickReply": buttons}] if buttons else [_text(_("Queued")), *again]
-        line_flow.keep(line_user_id, payload)
-        return messages
+        return _keep(line_user_id, payload, seen, messages)
 
 
 def after_items(line_user_id, payload, reply_token, doc=None, cancelled=None):
     """`line_items` 问完一张（``doc``）：接着问写前判定，问完出卡；在物料 / 仓库那几步点了「取消」（``cancelled``）：这张作废。
     然后接排着的下一张。"""
+    seen = set(payload.get(WAITING) or [])
     if doc is not None:
         messages = _precheck(payload, doc)
     else:
         messages = _cancel(cancelled.name) if cancelled is not None else [_text(_("Cancelled"))]
-    messages = _drive(payload, messages)
-    line_flow.keep(line_user_id, payload)
-    send(line_user_id, messages, reply_token)
+    send(line_user_id, _keep(line_user_id, payload, seen, _drive(payload, messages)), reply_token)
 
 
 def _after(line_user_id, payload, outcome, reply_token):
-    messages = _drive(payload, _settle(payload, outcome))
-    line_flow.keep(line_user_id, payload)
-    send(line_user_id, messages, reply_token)
+    seen = set(payload.get(WAITING) or [])
+    send(line_user_id, _keep(line_user_id, payload, seen, _drive(payload, _settle(payload, outcome))), reply_token)
 
 
 def answer(line_user_id, user, data, reply_token):
