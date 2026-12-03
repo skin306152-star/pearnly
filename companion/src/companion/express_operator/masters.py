@@ -327,7 +327,8 @@ def prepare(payload: Dict, settings, *, before_create: Callable[[], None] = lamb
 
     rec = W.Recorder(account_dir)
     try:
-        created = _create(plan, account_dir, docdat, writer_id.resolve(account_dir), rec)  # 建档人同直写：授权的 Express 账户名
+        with W.recording(rec):   # 算清单期间读函数（live_rows）看得见本单刚记下的新档；提交与读回不包（读回要看真行号）
+            created = _create(plan, account_dir, docdat, writer_id.resolve(account_dir), rec)  # 建档人同直写：授权的 Express 账户名
         W.commit(rec, verify=_verifier(account_dir, rec, created))
     except Exception as exc:  # noqa: BLE001 — 任一步失败：没写或已按撤销日志撤回，照直写的错误码回执
         code = _failure_code(exc)

@@ -250,3 +250,22 @@ def test_a_new_stock_item_whose_balance_moves_in_the_same_document_still_reads_b
     nonstock, stock = PM.created_codes(rec)
     _apply(rec)
     assert stock == [made.stkcod] and PM.verify_created(new, nonstock, stock) is None
+
+
+def test_without_a_recorder_argument_the_recording_one_is_used_and_pending_rows_are_not_counted_twice(books):
+    # 写路不层层传 rec：``with W.recording(rec):`` 期间各函数用这个记录器；live_rows 已吐本单待追加行，查重不再自己补一遍
+    _old, new = books
+    rec = Recorder(new)
+    entry = _cus_entry()
+    entry.customer_branch = "00002"
+    with W.recording(rec):
+        code = master_create.ensure_customer(new, entry, created_date=DAY)
+        assert master_create.ensure_customer(new, entry, created_date=DAY) == code   # 同税号同分店：一条，不判多档
+        assert master_create.party_orgnum(new, "ARMAS", "CUSCOD", code) == 2
+        assert dbf_remarks.write(new, "IV1", [(1, {"remarks": ["x"]})])[0]
+        first = PM.ensure_item(new, "ค่าบริการ", "41-01-00-00", created_date=DAY)
+        assert PM.ensure_item(new, "ค่าบริการ", "41-01-00-00", created_date=DAY) == first
+        assert PM.account_item_type(new, first) == "3"
+    assert len(rec.pending("ARMAS")) == 1 and len(rec.pending("STMAS")) == 1
+    assert [op.table for op in rec.ops].count("ARTRNRM") == 1
+    assert master_create.party_orgnum(new, "ARMAS", "CUSCOD", code) == 0        # 记录结束：盘上还没有
