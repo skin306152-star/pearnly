@@ -27,4 +27,6 @@
 - code-review medium（c6d6a839e..c172c1ddb）4 条：修 2（产品标记出错时「拒绝」整次 500、卡关不掉 → 标不上只记日志照常结束卡，加单测；
   Cowork 标记改动修改时间、单据在按修改时间排的列表里跳到最前 → 不改修改时间）；2 条记已知问题（见上）。
 - 单测：核心 54、ERP 引导 13、Cowork 引导 10、收单查重、受影响的 Cowork 列表 / 待处理 / 自动推测试（替身认勾选字段默认 0）。
-- 闸门 / 候选 / 流程：（交付时补）
+- 流程（本机实验栈 pearnly-cc3-lab，生产镜像 eeaa9170、源码本分支 6817b28c6 那版、新数据 / 桌面）：`erp.cc.guide.reject`、`cowork.cc.guide.reject`、
+  同改动面的 `cowork.cc.guide.held-reask`、`erp.cc.guide.documents-edit` 4/4 通过（218 秒）；实验栈用完已 down -v。
+- 闸门 / 候选：（交付时补）
