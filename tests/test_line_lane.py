@@ -210,6 +210,30 @@ class Draining(LaneCase):
         self.assertTrue(all(row["content"] is None for row in self.db.events.values()))
         self.assertIsNone(self.db.lanes[USER]["holder"])
 
+    def test_the_first_event_in_a_background_run_keeps_the_users_language(self):
+        """已知问题 #7 同类：道在短队列任务里排空时（`lane.run`），任务用户是 Guest。处理入口按本人 LINE 语言设好中文后，
+        锁定版 Frappe 第一次翻译按任务用户重设语言（站点泰文），这个任务的第一条事件就整条回成泰文。开头标「已定」后不再被冲掉。"""
+        self.local.job = types.SimpleNamespace(user="Guest", lang_resolved=False)
+        spoken = []
+
+        def frappe_like(text, *a, **k):   # 同 frappe.utils.translations._ 的行为
+            job = getattr(frappe.local, "job", None)
+            if job is not None and not job.lang_resolved:
+                frappe.local.lang = "th"   # set_user_lang(Guest) → 站点语言
+                job.lang_resolved = True
+            return f"[{frappe.local.lang}]{text}"
+
+        def handler(event, waited=0.0):
+            frappe.local.lang = "zh"       # 产品入口：line.user_language(本人)
+            spoken.append(frappe_like("reply"))
+            return True
+
+        self.patch(frappe, "_", frappe_like)
+        self.patch(line, "_dispatch_with_feedback", handler)
+        self.queue(self.event("a", 1000), self.event("b", 2000))
+        line_lane.run(USER)
+        self.assertEqual(spoken, ["[zh]reply", "[zh]reply"])
+
     def test_a_held_lane_is_left_to_its_holder(self):
         self.queue(self.event("a", 1000))
         line_lane.acquire(USER, "other-run")

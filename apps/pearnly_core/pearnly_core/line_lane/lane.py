@@ -206,9 +206,14 @@ def _hand_over(site: str, sites_path: str, line_user_id: str, holder: str) -> No
 
 def run(line_user_id: str) -> None:
     """短队列任务（扫描、线程满了）：拿到道就排空，拿不到就走。"""
+    from pearnly_core.execution import language
+
     holder = uuid.uuid4().hex
     if acquire(line_user_id, holder):
         frappe.set_user("Guest")
+        # 各产品处理入口按本人 LINE 的语言设 frappe.local.lang；后台任务里不先标「已定」，锁定版 Frappe 第一次翻译会按任务用户
+        # （Guest → 站点语言泰文）重设，这个任务处理的第一条事件就整条回成泰文（已知问题 #7 同类，`execution.language`）
+        language.settle("")
         drain(line_user_id, holder)
 
 

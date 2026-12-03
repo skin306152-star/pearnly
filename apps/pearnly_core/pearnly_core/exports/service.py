@@ -126,7 +126,9 @@ def run(job):
     frappe.db.commit()
     frappe.set_user(row.user)
     if row.lang:
-        frappe.local.lang = row.lang
+        from pearnly_core.execution import language
+
+        language.settle(row.lang)  # 发起时的页面语言，不被 Frappe 第一次翻译按任务用户重设
     try:
         filename, content = _unpack(frappe.get_attr(row.build_method)(**json.loads(row.arguments or "{}")),
                                     row.filename)
