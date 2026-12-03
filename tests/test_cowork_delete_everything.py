@@ -216,8 +216,7 @@ class PushWithdraw(unittest.TestCase):
 
     def test_a_push_being_written_or_already_settled_is_refused_with_its_reason(self):
         ledger = self._ledger()
-        for values, code in (({"status": "leased"}, "push.withdraw_writing"),
-                             ({"status": "success"}, "push.withdraw_settled"),
+        for values, code in (({"status": "success"}, "push.withdraw_settled"),
                              ({"status": "manual"}, "push.withdraw_settled"),
                              ({"status": "cancelled"}, "push.withdraw_settled"),
                              ({"status": "pending", "result_unknown": 1}, "push.withdraw_settled")):
@@ -231,6 +230,57 @@ class PushWithdraw(unittest.TestCase):
             ledger.withdraw_pending("CWP-1", context=object(), expected_revision=3)
         self.assertEqual(raised.exception.args[0], "push.native_revision_conflict")
         self.assertEqual((self.saved, self.cleared), ([], []))
+
+    def test_a_push_being_written_is_marked_withdrawing_once(self):
+        # 12-03 NLT #8：正在写的以前回「正在写入，无法撤回」，退回排队歇一会儿又被派出去，人实际撤不回。现在记「撤回中」，
+        # 这一轮没写进去就撤掉（`ack`），票上的推送状态先不动
+        ledger = self._ledger()
+        self.row = self._row(status="leased", withdraw_requested=0, reason="")
+        out = ledger.withdraw_pending("CWP-1", context=object(), expected_revision=4)
+        self.assertEqual((out["status"], out["withdraw_requested"]), ("leased", 1))
+        self.assertEqual((self.saved, self.cleared), ([("leased", "")], []))
+        self.row.revision = 4
+        ledger.withdraw_pending("CWP-1", context=object(), expected_revision=4)  # 再点一次：不再记
+        self.assertEqual(len(self.saved), 1)
+
+    def _ack(self, ledger, transition_status, stage="waiting_lock"):
+        """真 `ack` 的这一段：锁、领单、回执口径换成替身，只看「撤回中」怎么收尾。"""
+        import json as _json
+
+        ledger.frappe = mock.MagicMock()
+        ledger.frappe.db.get_value.return_value = _json.dumps({"adapter": "express"})
+        ledger._receipt_scope = lambda context, adapter: None
+        ledger._locks = lambda context, target: []
+        ledger._release = lambda row, locks: None
+        attempt = types.SimpleNamespace(status="leased", ack_digest="")
+        ledger._attempt = lambda row, adapter, token, fence: attempt
+        ledger.persist = lambda doc: None
+        ledger.acknowledgement = lambda **kw: types.SimpleNamespace(status=transition_status, reason="", stage=stage,
+                                                                     attempt=1)
+        ledger._response = lambda *a, **k: {"meta": {"stage": stage}}
+        ledger.encode = lambda value: "{}"
+        ledger.digest = lambda value: "d"
+        ledger.text = lambda value, **k: value
+        ledger.call = lambda function, *args, **kwargs: function(*args, **kwargs)
+        ledger.completion = mock.MagicMock()
+        ledger._written_check = lambda row, target, response: None
+        return ledger.ack("CWP-1", context=object(), adapter=object(), fence=1, attempt_token="t", success=False)
+
+    def test_a_withdrawn_push_that_came_back_unwritten_is_cancelled_and_not_sent_again(self):
+        # 12-03 NLT #8：撤回中的这一轮没写进去（等账套 / 普通失败要再排）：撤掉、票回「没推」；回给电脑的照这一轮本来的结论
+        ledger = self._ledger()
+        self.row = self._row(status="leased", withdraw_requested=1, reason="", wire_attempt=1, failure_count=0, branch="legacy", fence=1)
+        out = self._ack(ledger, "pending")
+        self.assertEqual((self.row.status, self.row.reason), ("cancelled", "push.withdrawn"))
+        self.assertEqual(self.cleared, ["CWP-1"])
+        self.assertEqual(out["status"], "pending")  # 回执协议里没有撤掉这一种：电脑照退回排队收尾，不会再领到
+        # 写成的照实记成功
+        ledger = self._ledger()
+        self.cleared = []
+        self.row = self._row(status="leased", withdraw_requested=1, reason="", wire_attempt=1, failure_count=0, branch="legacy", fence=1)
+        self._ack(ledger, "success", stage="success")
+        self.assertEqual(self.row.status, "success")
+        self.assertEqual(self.cleared, [])
 
     def test_every_refusal_and_the_button_have_four_languages(self):
         rows = {line.split("\t")[-1]: line.split("\t") for line in

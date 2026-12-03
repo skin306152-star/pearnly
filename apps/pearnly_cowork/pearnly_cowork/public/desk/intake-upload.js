@@ -636,8 +636,11 @@
 				$("<button type='button' class='btn btn-xs btn-default ml-2'>").text(__("cowork.push.withdraw"))
 					.on("click", event => void restore_rejected(record, $(event.currentTarget))).appendTo(row);
 			}
-			// 已放行、还在排队：可以撤回（误操作要能撤回，用户口径；不另确认）。电脑正在写的由服务端拒并说明
-			if (pushed === "pending" && record?.last_push_record && !recognize_only) {
+			// 已放行、还在排队或正在写：可以撤回（误操作要能撤回，用户口径；不另确认）。正在写的记「撤回中」，这一轮没写进去就撤掉
+			// （12-03 NLT #8，服务端读时补的 `push_withdrawing`）：撤回中只显示状态、不再给撤回
+			if (pushed === "pending" && record?.push_withdrawing) {
+				$("<div class='form-message blue'>").text(__("Withdrawing")).appendTo(wrapper);
+			} else if (pushed === "pending" && record?.last_push_record && !recognize_only) {
 				const row = $("<div class='form-message blue'>").appendTo(wrapper);
 				$("<span>").text(waiting || t("intake.push.pending")).appendTo(row);
 				$("<button type='button' class='btn btn-xs btn-default ml-2'>").text(__("cowork.push.withdraw"))
@@ -947,8 +950,10 @@
 		const withdraw = async (record, button) => {
 			button.prop("disabled", true);
 			try {
-				await p.call(PUSH + "withdraw", {name: record.last_push_record}, "POST");
-				frappe.show_alert({message: __("push.withdrawn"), indicator: "green"});
+				const view = await p.call(PUSH + "withdraw", {name: record.last_push_record}, "POST");
+				// 正在写的：记「撤回中」（这一轮写完没写进去才撤掉）；排队中的当场撤了
+				frappe.show_alert(view?.withdrawing ? {message: __("Withdrawing"), indicator: "blue"}
+					: {message: __("push.withdrawn"), indicator: "green"});
 			} finally {
 				current = await detail(record.name);
 				fill(current);

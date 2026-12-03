@@ -61,7 +61,7 @@ def _view(row):
     """A preparation receipt, never credentials, transport payload or raw reply."""
     result = {key: row.get(key) for key in (
         "name", "status", "revision", "history", "connection", "history_version",
-        "connection_revision", "reason", "result_unknown", "replayed", "blocked_by", "blocked_reason")}
+        "connection_revision", "reason", "result_unknown", "replayed", "blocked_by", "blocked_reason", "withdrawing")}
     result["checks"] = deepcopy(row.get("checks") or [])
     target = row.get('frozen_target') or {}
     evidence = target.get('preparation_evidence') or {}

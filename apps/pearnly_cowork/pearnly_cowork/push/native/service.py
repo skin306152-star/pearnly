@@ -174,6 +174,7 @@ def project(row):
         'branch', 'binding_generation', 'reason', 'fence', 'failure_count', 'wire_attempt',
         'external_docnum', 'invoice_no', 'seller_name', 'blocked_by', 'created_at', 'updated_at', 'completed_at')}
     result['result_unknown'] = bool(row.result_unknown)
+    result['withdrawing'] = bool(getattr(row, 'withdraw_requested', 0)) and row.status in ('pending', 'leased')
     for output, column, default in [('frozen_target','target_json',{}), ('frozen_payload','payload_json',{}),
                                     ('response_body','response_json',None), ('checks','checks_json',[])]:
         result[output] = json.loads(row.get(column)) if row.get(column) else default
@@ -611,6 +612,8 @@ def redeliverable(row, device):
     人还没核对；丢过的次数没到上限。电脑本机记着写没写过（推送记录号，`task_journal`；代录按批次文件读账套），重发不会写第二张。"""
     if not device or (row.written_by_device or '') != device or _lost_attempts(row) >= MAX_REDELIVERIES:
         return False
+    if getattr(row, 'withdraw_requested', 0):
+        return False  # 写着时要撤（:func:`withdraw_pending`）：不重发，按丢了转人工、结果不明（可能已写进去）
     if row.status == 'leased':
         return True
     return row.status == 'manual' and bool(row.result_unknown) and row.reason == UNKNOWN_REASON
@@ -903,7 +906,7 @@ def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
                 return _late_success(row, attempt, target, response, response_json, docnum, now)
             if attempt.ack_digest != ack_digest:
                 fail('push.native_ack_conflict')
-            return {**project(row), 'replayed': True}
+            return {**_wire(row), 'replayed': True}
         if row.status not in {'leased', 'manual'} or (row.status == 'manual' and not row.result_unknown):
             fail('push.native_stale_attempt')
         timestamp = now_utc(now)
@@ -921,12 +924,27 @@ def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
         if transition.status == 'success':
             completion.success(row, timestamp)
             checked = _written_check(row, target, response)
+        withdrawn = bool(getattr(row, 'withdraw_requested', 0)) and transition.status == 'pending'
+        if withdrawn:
+            # 写着时要撤（:func:`withdraw_pending`，12-03 NLT #8）、这一轮没写进去要再排：撤掉，不再派
+            row.status, row.reason, row.completed_at = 'cancelled', WITHDRAWN, timestamp
         # Preserve owner/active_attempt for exact duplicate ACK verification;
         # they no longer confer a lease and the next claim has a higher fence.
         _save_record(row, timestamp)
+        if withdrawn:
+            push_state.withdrawn(row)
         if checked == written_check.MISMATCH and isinstance(target.get('automation'), dict):
             _automation_mismatch(row, target)
-        return {**project(row), 'replayed': False}
+        return {**_wire(row), 'replayed': False}
+
+
+def _wire(row):
+    """回执的投影：写着时被撤掉的（:func:`withdraw_pending`）这边记撤掉，回给电脑的照这一轮本来的结论（退回排队）——
+    回执协议（`queue_contracts.ack_response`）里没有撤掉这一种；电脑不会再领到它。"""
+    out = project(row)
+    if row.status == 'cancelled' and row.reason == WITHDRAWN and getattr(row, 'withdraw_requested', 0):
+        out['status'] = 'pending'
+    return out
 
 
 def _late_partial(row, attempt, success, docnum):
@@ -1124,8 +1142,9 @@ WITHDRAW_SETTLED = 'push.withdraw_settled'
 
 def withdraw_pending(name, *, context, expected_revision):
     """人撤回已放行、还在排队的推送（``pending``，还没有电脑领走；A 线 11-13 主会话定）：转 ``cancelled``（原因
-    ``push.withdrawn``），票上的推送状态还指着它就清回「没推」，之后可以重推。电脑正在写的（``leased``）不撤：回「正在写入，
-    无法撤回」，写完照常记结果；已有结论的（成功、转人工、结果不明、已作废）回「已有结果，无法撤回」。
+    ``push.withdrawn``），票上的推送状态还指着它就清回「没推」，之后可以重推。电脑正在写的（``leased``）记「撤回中」
+    （``withdraw_requested``），这一轮没写进去就撤掉、写成了照实记成功；已有结论的（成功、转人工、结果不明、已作废）回「已有结果，
+    无法撤回」。
 
     不核是谁放行的：勾了录入功能就能处理本公司全部（用户 11-14 权限口径），录入权限与公司范围由 ``_authorize`` / ``_history``
     守。排队中不持写者锁，领单（:func:`lease`）同样先锁这条记录再判 ``pending``，两者互斥。"""
@@ -1138,7 +1157,12 @@ def withdraw_pending(name, *, context, expected_revision):
         if int(row.revision) != expected_revision:
             fail('push.native_revision_conflict')
         if row.status == 'leased':
-            fail(WITHDRAW_WRITING)
+            # 电脑正在写（12-03 NLT #8：以前回「正在写入，无法撤回」，退回排队歇一会儿又被派出去，人实际撤不回）：记「撤回中」，
+            # 这一轮没写进去就撤掉（:func:`ack`），写成了照实记成功，丢在电脑手里的不重发、转人工结果不明（:func:`redeliverable`）
+            if not getattr(row, 'withdraw_requested', 0):
+                row.withdraw_requested = 1
+                _save_record(row, now_utc())
+            return project(row)
         if row.status != 'pending' or row.result_unknown:
             fail(WITHDRAW_SETTLED)
         row.status, row.reason = 'cancelled', WITHDRAWN

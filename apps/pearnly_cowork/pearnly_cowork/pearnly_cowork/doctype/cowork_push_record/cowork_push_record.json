@@ -8,7 +8,7 @@
  "owner": "Administrator",
  "modified_by": "Administrator",
  "creation": "2026-09-21 00:00:00.000000",
- "modified": "2026-11-17 12:00:00.000000",
+ "modified": "2026-12-03 00:00:00.000000",
  "sort_field": "creation",
  "sort_order": "DESC",
  "actions": [],
@@ -61,7 +61,8 @@
   "written_by_device",
   "write_route",
   "verify_state",
-  "verify_json"
+  "verify_json",
+  "withdraw_requested"
  ],
  "fields": [
   {
@@ -409,6 +410,13 @@
    "label": "Write Check Detail",
    "fieldtype": "Code",
    "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "withdraw_requested",
+   "fieldtype": "Check",
+   "label": "Withdrawing",
+   "default": "0",
    "read_only": 1
   }
  ],
