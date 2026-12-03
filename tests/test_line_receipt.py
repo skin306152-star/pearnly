@@ -58,8 +58,9 @@ class Redis:
     def delete(self, key):
         return 1 if self.values.pop(key, None) is not None else 0
 
-    def exists(self, key):
-        return int(key in self.values)
+    def exists(self, *names):
+        # 同 Frappe ``RedisWrapper.exists``：自己再 make_key 一次（传已加前缀的完整键就查不到，12-04 真机 #5 的根因）
+        return sum(int(self.make_key(name) in self.values) for name in names)
 
 
 REDIS = Redis()

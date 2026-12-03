@@ -204,7 +204,8 @@ def owes(key) -> bool:
     """这个动作回过兜底、结论还没告诉（欠条在）。"""
     try:
         client = _store()
-        return bool(key) and bool(client.exists(client.make_key(_OWED + key)))
+        # 不用 ``exists``：Frappe 的 ``RedisWrapper.exists`` 自己再加一次站点前缀，传完整键永远查不到（12-04 真机 #5）
+        return bool(key) and client.get(client.make_key(_OWED + key)) is not None
     except Exception:  # noqa: BLE001
         return False
 
