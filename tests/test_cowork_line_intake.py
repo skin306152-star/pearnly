@@ -770,6 +770,7 @@ class LineCardSaveTest(unittest.TestCase):
 
     def test_cancel_deletes_an_untouched_draft_and_a_later_save_only_says_cancelled(self):
         self.values["staged"] = 1
+        self.after = {"last_push_status": "", "last_push_reason": "", "last_push_record": ""}
         self.assertEqual(self.save.cancel("CWH-3"), {"cancelled": True})
         self.save.removal.delete.assert_called_once_with(["CWH-3"])
         self.exists = False
@@ -781,9 +782,45 @@ class LineCardSaveTest(unittest.TestCase):
     def test_cancel_after_save_or_push_keeps_the_record(self):
         self.values.update(staged=0)
         self.assertEqual(self.save.cancel("CWH-3"), {"kept": True})
-        self.values.update(staged=1, last_push_status="pending")
-        self.assertEqual(self.save.cancel("CWH-3"), {"kept": True})
+        self.values.update(staged=1)
+        for status in ("pending", "success"):
+            self.after = {"last_push_status": status, "last_push_reason": "", "last_push_record": "PR-1"}
+            self.assertEqual(self.save.cancel("CWH-3"), {"kept": True})
         self.save.removal.delete.assert_not_called()
+
+    def test_cancel_after_a_refused_save_deletes_the_record_and_says_cancelled(self):
+        """12-03 拼车真机：保存被拒（明细合计对不上，推送记录 manual / items_mismatch，从没写进 Express）后在同一张卡点「取消」，
+        原来票上有推送状态就一律不动、回「已保存」。被拒 / 失败的照常删、回「已取消」；结果不明的仍不动（账本里可能已有）。"""
+        from pearnly_cowork.push import unknown
+
+        self.values.update(staged=1, last_push_status="failed")
+        self.after = {"last_push_status": "failed", "last_push_reason": "items_mismatch", "last_push_record": "PR-1"}
+        self.save.removal.delete.return_value = {"deleted": 1, "skipped": 0}
+        with mock.patch.object(unknown, "records", return_value={}), mock.patch.object(unknown, "is_unknown", return_value=False), \
+                mock.patch.object(self.line_save, "_", side_effect=lambda text, *a, **k: text):
+            self.assertEqual(self.save.cancel("CWH-3"), {"cancelled": True})
+            result, message = self.line_save._save("CWH-3", cancel=True)
+        self.assertEqual(message["text"], "Cancelled")
+        self.save.removal.delete.reset_mock()
+        with mock.patch.object(unknown, "records", return_value={}), mock.patch.object(unknown, "is_unknown", return_value=True):
+            self.assertEqual(self.save.cancel("CWH-3"), {"kept": True})
+        self.save.removal.delete.assert_not_called()
+        # 删的那一刻正好在推送（列表删除跳过）：不动
+        self.save.removal.delete.return_value = {"deleted": 0, "skipped": 1}
+        with mock.patch.object(unknown, "records", return_value={}), mock.patch.object(unknown, "is_unknown", return_value=False):
+            self.assertEqual(self.save.cancel("CWH-3"), {"kept": True})
+
+    def test_cancelling_a_pushed_card_answers_its_result_not_saved(self):
+        """取消时这张已推出去：回它此刻的结果（成功 · 单号 / 录入中），不说「已保存」。已完成（仅识别）的仍回已保存。"""
+        self.values.update(staged=1)
+        with mock.patch.object(self.line_save, "_", side_effect=lambda text, *a, **k: text):
+            self.after = {"last_push_status": "success", "last_push_reason": "", "last_push_record": "PR-1"}
+            self.assertEqual(self.line_save._save("CWH-3", cancel=True)[1]["text"], "Succeeded · EX-1")
+            self.after = {"last_push_status": "pending", "last_push_reason": "", "last_push_record": "PR-1"}
+            self.assertEqual(self.line_save._save("CWH-3", cancel=True)[1]["text"], "Entering")
+            self.values.update(staged=0)
+            self.after = {"last_push_status": "", "last_push_reason": "", "last_push_record": ""}
+            self.assertEqual(self.line_save._save("CWH-3", cancel=True)[1]["text"], "Saved")
 
     def test_a_pushed_card_is_not_pushed_twice(self):
         self.values["last_push_status"] = "success"

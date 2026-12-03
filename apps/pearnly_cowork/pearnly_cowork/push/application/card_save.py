@@ -122,13 +122,19 @@ def outcome(name) -> dict:
     return {"status": "", "docnum": "", "reason": ""}
 
 
+# 取消不动的推送结果：推出去了（录入中 / 成功），或结果不明（账本里可能已有，同列表删除跳过它，`history.removal._pushing`）
+KEPT = ("pending", "success", "unknown")
+
+
 def cancel(name) -> dict:
-    """卡片「取消」（用户 11-19）：这一张什么都不做——不推送、不保存，记录删掉（同列表删除）。已推送 / 已完成的不动（``kept``）；
-    已删的回已取消。"""
+    """卡片「取消」（用户 11-19）：这一张什么都不做——不推送、不保存，记录删掉（同列表删除）。推出去了 / 结果不明 / 已完成的不动
+    （``kept``）；已删的回已取消。保存被拒（明细对不上、要人选等，从没写进 Express）的照常删：原来票上有推送状态就一律不动，回了
+    「已保存」（12-03 拼车真机：先回不一致、再点取消却说已保存）。"""
     if not frappe.db.exists(HISTORY, name):
         return {"cancelled": True}
-    record = storage.read(name)
-    if record.get("last_push_status") or not record.get("staged"):
+    record = storage.read(name)  # 读取范围（工作空间 / 客户）由它核
+    if not record.get("staged") or outcome(name)["status"] in KEPT:
         return {"kept": True}
-    removal.delete([name])
+    if not removal.delete([name])["deleted"]:
+        return {"kept": True}  # 删的那一刻正好在推送（列表删除跳过推送中的）：不动
     return {"cancelled": True}

@@ -113,6 +113,13 @@ def _save(name, cancel=False):
     frappe.db.commit()
     if result.get("cancelled"):
         return result, {"type": "text", "text": _("Cancelled")}
+    if cancel and result.get("kept"):
+        # 取消时这张已推出去 / 结果不明：回它此刻的结果（成功 · 单号 / 录入中 / 结果不明），不说「已保存」；已完成（仅识别）的照旧
+        now = _outcome(name)
+        if now is None:
+            return result, _entering(name)
+        if now:
+            return result, now
     if result.get("saved") or result.get("kept"):
         return result, {"type": "text", "text": _("Saved")}
     if result.get("wait"):
