@@ -94,7 +94,7 @@ def plan(row: Mapping[str, Any], text: str) -> Dict[str, Any]:
             # 没点业务（12-03 用户：直接传票也开引导卡）：先按采购开、交识别不定方向，识别完卡片按票面方向改投（`run.reroute`）；
             # 同一段对话已有开着、还在交文件的单据卡就交进它
             first = "purchase" if "purchase" in offered else offered[0]
-            open_runs = {item: _run_taking_files(row.session_id, item) for item in offered}
+            open_runs = {item: _run_taking_files(row.session_id, item) for item in offered}  # loop-query: 按单据的业务两三项，每项看本对话开着的引导（最多一条）
             busy = next((item for item, found in open_runs.items() if found is None), "")
             if busy:
                 return {"busy": busy, "files": ids}   # 有张单据卡还在办（已过交文件）：不另开（会把它作废）
