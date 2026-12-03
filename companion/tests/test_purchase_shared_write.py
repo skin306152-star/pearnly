@@ -12,7 +12,7 @@ from pathlib import Path
 import dbf
 import pytest
 
-from companion import account_lock, cdx_reindex, dbf_schema as S, dbf_writer as W, shared_write as SW
+from companion import account_lock, cdx_reindex, dbf_detail, dbf_schema as S, dbf_writer as W, docno, shared_write as SW
 from test_stock_location import _append, _item, _purchase, acct  # noqa: F401  (fixture)
 
 
@@ -148,10 +148,64 @@ def test_a_purchase_numbers_through_the_watermark_and_the_next_one_reads_only_it
     payload = _purchase([_service("ค่าขนส่ง", 100.0)])
     first = _write(acct, payload)
     assert first.ok, first.error
-    mark = json.loads((acct / W.DOCNO_FILE).read_text(encoding="utf-8"))["tables"]["APTRN"]
+    mark = json.loads((acct / docno.FILE).read_text(encoding="utf-8"))["tables"]["APTRN"]["max:DOCNUM"]
     second = _write(acct, payload | {"ref_no": "INV-2"})
     assert second.ok, second.error
     head = f"RR{payload['docdate_be']}-"
     assert first.docnum.startswith(head) and second.docnum == f"{head}{int(first.docnum[len(head):]) + 1:03d}"
-    after = json.loads((acct / W.DOCNO_FILE).read_text(encoding="utf-8"))["tables"]["APTRN"]
+    after = json.loads((acct / docno.FILE).read_text(encoding="utf-8"))["tables"]["APTRN"]["max:DOCNUM"]
     assert after["rows"] == mark["rows"] + 1 and after["tail"] == first.docnum
+
+
+# ── 读回只读这次追加的行（APPLY 回报的行号；提速验收 12-04） ─────────────────────────────────────────────────────
+
+
+def _numbers(folder: Path, name: str, field: str, docnum: str):
+    table = dbf.Table(str(folder / f"{name}.DBF"), codepage=S.CODEPAGE)
+    table.open(dbf.READ_ONLY)
+    try:
+        return [dbf.recno(r) + 1 for r in table if not dbf.is_deleted(r) and str(r[field]).strip() == docnum]
+    finally:
+        table.close()
+
+
+def test_the_readback_reads_only_the_rows_the_write_reported(acct, monkeypatch):
+    _without_stloc(acct)
+    seen = {}
+    real = W._verify
+
+    def spy(*args, **kwargs):
+        seen.update(kwargs.get("written") or {})
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(W, "_verify", spy)
+    payload = _purchase([_item("ICE01", 2, 20.0, "stock_item"), _service("ค่าขนส่ง", 10.0)])
+    res = _write(acct, payload)
+    assert res.ok, res.error
+    docnum = res.docnum
+    for name, field in (("APTRN", "DOCNUM"), ("GLJNLIT", "VOUCHER"), ("ISVAT", "DOCNUM"), ("STCRD", "DOCNUM")):
+        assert set(_numbers(acct, name, field, docnum)) <= set(seen[name])
+    whole = dict(base=None, detail_n=0, has_stock=True)
+    total = W.Decimal(str(payload["total_amount"]))
+    W._verify(acct, docnum, total, True, **whole)                                    # 整表读：过
+    W._verify(acct, docnum, total, True, **whole, written=seen)                     # 只读追加行：同样过
+    with pytest.raises(W._WriteError, match="APTRN row missing"):
+        W._verify(acct, docnum, total, True, **whole, written={})                   # 没报追加行 = 没有这张单（不回落整表）
+    lines = _numbers(acct, "GLJNLIT", "VOUCHER", docnum)
+    with pytest.raises(W._WriteError, match="GL not balanced"):   # 少报一条分录：借贷不平（只看报回的行）
+        W._verify(acct, docnum, total, True, **whole, written={**seen, "GLJNLIT": lines[1:]})
+
+
+def test_the_detail_readback_gets_the_stcrd_rows(acct, monkeypatch):
+    _without_stloc(acct)
+    got = {}
+    real = dbf_detail.verify_detail
+
+    def spy(*args, **kwargs):
+        got["recnos"] = kwargs.get("recnos")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(dbf_detail, "verify_detail", spy)
+    res = _write(acct, _purchase([_item("ICE01", 2, 20.0, "stock_item"), _service("ค่าขนส่ง", 10.0)]))
+    assert res.ok, res.error
+    assert sorted(got["recnos"]) == _numbers(acct, "STCRD", "DOCNUM", res.docnum)

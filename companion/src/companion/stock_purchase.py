@@ -24,6 +24,7 @@ from typing import Dict, List, Optional, Tuple
 import dbf
 
 from . import account_rules
+from . import cdx_lookup
 from . import dbf_detail
 from . import dbf_fields
 from . import dbf_schema as S
@@ -66,7 +67,8 @@ def _stmas_state(account_dir: Path, stkcod: str, rec) -> Tuple[Decimal, Decimal,
     t = dbf.Table(str(Path(account_dir) / "STMAS.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     t.open(dbf.READ_ONLY)
     try:
-        for r in t:
+        found = cdx_lookup.find(account_dir, "STMAS", "STKCOD", stkcod)   # 按 STKCOD 索引只读这一品的行;用不了索引照旧整表读
+        for r in (t if found is None else cdx_lookup.records(t, found)):
             if dbf.is_deleted(r) or _gv(r, "STKCOD") != stkcod:
                 continue
             number = dbf.recno(r) + 1
