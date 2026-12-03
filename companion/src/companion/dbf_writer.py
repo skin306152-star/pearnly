@@ -37,6 +37,7 @@ from . import guided
 from . import master_create
 from . import purchase_lines
 from . import service_vat
+from . import shared_write as W
 from . import stock_chain
 from . import stock_location
 from . import stock_template
@@ -167,14 +168,16 @@ def _next_docnum(aptrn, prefix: str, docdate_be: str) -> str:
 
 
 def _bump_isrun(
-    account_dir: Path, prefix: str, jnltyp: str = S.JNLTYP_PURCHASE
+    account_dir: Path, prefix: str, jnltyp: str = S.JNLTYP_PURCHASE, rec=None
 ) -> None:
     """该单别计数器 +1(Express 内部连号;DOCNUM 仍按当日序号生成)。无该行则跳过。
 
     软删的计数器行不是 Express 在用的那条,写它等于计数器白涨(且掩盖"这套账没有该单别"
     这个事实)。找不到活行就跳过 —— 与原行为一致,只是不再往幽灵行上写。
+
+    ``rec``(记录式写入):记成比对后改——锁内还是读到的那个号才换,Express 同时存了这个单别的单(改过计数器)→ 冲突整单撤回、稍后再写。
     """
-    t = _open(account_dir, "ISRUN", dbf.READ_WRITE)
+    t = _open(account_dir, "ISRUN", dbf.READ_ONLY if rec is not None else dbf.READ_WRITE)
     try:
         for r in S.live_rows(t):
             if (r.PREFIX or "").strip() == prefix and (
@@ -186,8 +189,11 @@ def _bump_isrun(
                     nxt = int(cur) + 1
                 except ValueError:
                     return
-                with r as rec:
-                    rec.DOCNUM = str(nxt).zfill(width)
+                if rec is not None:
+                    rec.swap("ISRUN", W.recno(r), {"DOCNUM": (r["DOCNUM"], str(nxt).zfill(width))})
+                    return
+                with r as row:
+                    row.DOCNUM = str(nxt).zfill(width)
                 return
     finally:
         t.close()
@@ -298,11 +304,16 @@ def write_purchase(
     selected_dir: str = "",
     expected_company: str = "",
     index_batch=None,
+    shared: bool = False,
 ) -> DbfWriteResult:
     """把一张采购票直写进账套 DBF。失败整体回滚,绝不留半截单。
 
     三重一致性闸(客户所选账套·缺所选 fail-safe 拒):allowed_sets=账套名(C3)+
     selected_dir=写盘目录(C2)+ expected_company=目标 ISINFO 公司(防同尾目录串账套)。
+
+    ``shared``:记录式写入(``shared_write``,Express 开着单据窗口也照写,12-03):写前检查与业务计算一字不改,要动的行记成操作清单,
+    一次交 runner 共享加锁执行、索引随写随更;读回不符按撤销日志撤回。不整表备份、不整表重建、不整份拷回(``make_backup`` /
+    ``index_batch`` 不用)。
     """
     clock = StepClock("purchase")
     v = validate_purchase_payload(payload, allowed=allowed_sets)
@@ -419,6 +430,11 @@ def write_purchase(
     records_vat = vat > 0 and not deferred_vat
 
     clock.lap("checks")
+    if shared:
+        return _write_purchase_shared(
+            account_dir, entry, payload, docdat, vatprd, base, vat, total, has_vat, prefix, userid, depcod,
+            srv=srv, deferred_vat=deferred_vat, records_vat=records_vat, locations=locations,
+            existing_code=existing_code, clock=clock)
     backup_dir = _backup(account_dir, S.PURCHASE_BACKUP_TABLES + stock_location_tables(locations)
                          + dbf_remarks.tables(entry.items)) if make_backup else None
     clock.lap("backup")
@@ -521,6 +537,84 @@ def write_purchase(
         )
 
 
+def _rec(rec) -> dict:
+    """传给下层写函数的记录器参数:没有记录器时一个参数都不多传(旧写法与下层签名一字不差)。"""
+    return {} if rec is None else {"rec": rec}
+
+
+def _write_purchase_shared(account_dir, entry, payload, docdat, vatprd, base, vat, total, has_vat, prefix, userid, depcod, *,
+                           srv, deferred_vat, records_vat, locations, existing_code, clock) -> DbfWriteResult:
+    """记录式写入一张采购票(``shared_write``):与旧写法同一套行的算法记成操作清单 → ``W.commit``(探独占 → APPLY → 读回,
+    读回不符按撤销日志撤回)。新建的供应商 / 商品 / 科目在 APPLY 前从记录器取出,读回时逐个核对(同码被 Express 同时新建也在这里拦)。"""
+    rec = W.Recorder(account_dir)
+    docnum = ""
+    moves = [] if locations is not None else None
+    costing: dict = {}
+    try:
+        entry.supplier_code = master_create.ensure_supplier(account_dir, entry, created_date=docdat, userid=userid, rec=rec)
+        created_supplier = bool(not existing_code)
+        docnum, line_modes, has_stock, notes, gl_rows = _write_all(
+            account_dir, entry, payload, docdat, vatprd, base, vat, total, has_vat, prefix, userid, depcod,
+            srv=srv, deferred_vat=deferred_vat, rec=rec, **_located(locations, moves, costing))
+        stloc_expected, notes = record_locations(account_dir, moves, notes, rec=rec)
+        chain_expected = record_chains(account_dir, costing, rec=rec)
+        remarks = dbf_remarks.write(account_dir, docnum, enumerate(entry.items, start=1), rec=rec)
+        parties = master_create.created_parties(rec)
+        nonstock, stock = product_master.created_codes(rec)
+        accounts = product_master.created_accounts(rec)
+    except Exception as e:  # 记录阶段一个字节都没写
+        clock.lap("failed_step")
+        clock.log(docnum, "refused")
+        log.exception("dbf write failed before anything was written")
+        return DbfWriteResult(False, error_code=_error_code(e), error=str(e),
+                              evidence=e.evidence if isinstance(e, _WriteError) else None)
+    clock.lap("record")
+    detail_n = len(entry.items) if (entry.items_status == "ok" and entry.items) else 0
+
+    def readback(applied) -> None:
+        clock.lap("apply")
+        _verify(account_dir, docnum, total, records_vat, base=base, detail_n=detail_n, has_stock=has_stock,
+                stock_seqs=dbf_detail.stock_line_numbers(line_modes))
+        verify_locations(account_dir, stloc_expected)
+        verify_chains(account_dir, chain_expected)
+        check_remarks(account_dir, docnum, remarks)
+        problem = master_create.verify_created(account_dir, parties) \
+            or product_master.verify_created(account_dir, nonstock, stock, accounts)
+        if problem:
+            raise _WriteError(problem, ERR_VERIFY)
+        clock.lap("verify")
+        _verify_index(account_dir, cdx_reindex.TAG_AP_DOCNUM, docnum, shared=True)
+        clock.lap("index_check")
+
+    try:
+        W.commit(rec, verify=readback)
+    except (W.Busy, W.Conflict) as e:  # Express 独占着表 / 写的同时别人刚改了取号、结存、余额:没留下东西,稍后再写
+        clock.log(docnum, "waiting")
+        return DbfWriteResult(False, error_code=ERR_WAITING_LOCK, error=str(e))
+    except W.RunnerMissing as e:
+        clock.log(docnum, "refused")
+        return DbfWriteResult(False, error_code=ERR_REINDEX_UNAVAILABLE, error=str(e))
+    except W.ApplyError as e:
+        clock.log(docnum, "rolled_back" if e.undone else "undo_incomplete")
+        return DbfWriteResult(False, error_code=ERR_WRITE if e.undone else ERR_UNDO_INCOMPLETE, error=str(e))
+    except Exception as e:  # 读回不符:已按撤销日志撤回
+        clock.lap("failed_step")
+        clock.log(docnum, "rolled_back")
+        log.exception("dbf write readback failed, undone")
+        return DbfWriteResult(False, error_code=_error_code(e), error=str(e),
+                              evidence=e.evidence if isinstance(e, _WriteError) else None)
+    # 写完顺手核对(第 3 期第 6 条):只报不回滚,随回执 meta.verify 交回
+    verify = write_verify.check(account_dir, write_verify.Expected(
+        side="purchase", docnum=docnum, party_code=entry.supplier_code, docdat=docdat,
+        rectyp=S.RECTYP[prefix], refnum=entry.ref_no, lines=gl_rows,
+        tax_id=entry.supplier_tax_id, branch=entry.supplier_branch, has_vat=records_vat))
+    clock.lap("write_check")
+    product_master.backfill_committed(account_dir)
+    clock.log(docnum, "ok")
+    return DbfWriteResult(True, docnum=docnum, backup_dir=None, party_code=entry.supplier_code,
+                          created_party=created_supplier, line_modes=line_modes, notes=notes, verify=verify)
+
+
 class _WriteError(Exception):
     """写盘失败。args 保持 (message[, code]) —— 既有 len(e.args)>1 / args[1] 取码、
     str(e) 取文本的判读一字不变;evidence 只挂属性不进 args,避免诊断数据串进错误文本。"""
@@ -548,6 +642,21 @@ def _error_code(e: Exception) -> str:
     return ERR_WRITE
 
 
+def _writable(account_dir, name: str, rec):
+    """要写的表:旧写法读写打开;记录式写入只读打开(取栏位、读现值),写的内容记进 ``rec``。"""
+    return _open(account_dir, name, dbf.READ_WRITE if rec is None else dbf.READ_ONLY)
+
+
+def _append(table, name: str, rec, row: dict, *, native: bool) -> None:
+    """追加一行:``native`` 同 ``S.append_native``(行号类栏右对齐),否则同 ``table.append``。有 ``rec`` 只记不写。"""
+    if rec is not None:
+        rec.append(name, row, native=native)
+    elif native:
+        S.append_native(table, row)
+    else:
+        table.append(row)
+
+
 def _vat_branch(table, orgnum: int) -> dict:
     """税记录的分店号列(真表有 ORGNUM;老表没有这一列就不写)。"""
     return {"ORGNUM": int(orgnum or 0)} if "ORGNUM" in {f.upper() for f in table.field_names} else {}
@@ -572,8 +681,11 @@ def _write_all(
     locations=None,
     moves=None,
     costing=None,
+    rec=None,
 ) -> tuple:
-    """写完采购六表,返回 (凭证号, 逐行 mode, 有无库存行, 诚实标注, 实际写的分录 [(SEQIT, ACCNUM, 借贷, 金额)])。"""
+    """写完采购六表,返回 (凭证号, 逐行 mode, 有无库存行, 诚实标注, 实际写的分录 [(SEQIT, ACCNUM, 借贷, 金额)])。
+
+    ``rec``(记录式写入的记录器):行照旧算,只记进 ``rec`` 不落盘(表只读打开取栏位);不给照旧直接写。"""
     rectyp = S.RECTYP[prefix]
     paid = prefix == "HP"
     # 按这套账自己的设置(2026-10-08):这本单据簿挂哪本日记账、设没设默认部门;赊购的应付行记供应商档上的科目、
@@ -623,10 +735,10 @@ def _write_all(
     write_detail = entry.items_status == "ok" and bool(entry.items)
     nxtseq_override = {"NXTSEQ": str(len(entry.items))} if write_detail else {}
 
-    ap = _open(account_dir, "APTRN", dbf.READ_WRITE)
+    ap = _writable(account_dir, "APTRN", rec)
     try:
         docnum = _next_docnum(ap, prefix, str(payload["docdate_be"]))
-        S.append_native(ap, 
+        _append(ap, "APTRN", rec,
             {
                 "RECTYP": rectyp,
                 "DOCNUM": docnum,
@@ -658,7 +770,7 @@ def _write_all(
                 **({"PAYTRM": payterm} if "PAYTRM" in ap.field_names else {}),
                 **nxtseq_override,
             }
-        )
+        , native=True)
     finally:
         ap.close()
 
@@ -672,7 +784,7 @@ def _write_all(
         line_modes, groups = purchase_lines.write_detail(
             account_dir, docnum, docdat, entry, gl_rows, depcod=depcod, userid=userid,
             items=inclusive_items(entry.items, flgvat, total),  # 现购价含税：明细记含税（同原生）
-            **_located(locations, moves, costing),
+            **_located(locations, moves, costing), **_rec(rec),
         )
         gl_rows = purchase_lines.stock_journal(account_dir, gl_rows, groups, getattr(entry, "items_account", ""),
                                                periodic=periodic)
@@ -680,9 +792,9 @@ def _write_all(
     if vat > 0 and not deferred_vat:
         # 进项税记录只给有税额的单：整单免税（税额 0）原生不记（语料 5,078 张全免税进货单 95% 没有这一行，主会话 10-29）；
         # 混合税率的单照记，免税部分记 AMTRAT0
-        iv = _open(account_dir, "ISVAT", dbf.READ_WRITE)
+        iv = _writable(account_dir, "ISVAT", rec)
         try:
-            iv.append(
+            _append(iv, "ISVAT", rec,
                 {
                     "VATREC": S.ISVAT_VATREC_INPUT,
                     "RECTYP": rectyp,
@@ -702,14 +814,14 @@ def _write_all(
                     **{name: _f(Decimal(value)) for name, value in entry.vat_fields.items()
                        if name in {f.upper() for f in iv.field_names}},
                 }
-            )
+            , native=False)
         finally:
             iv.close()
 
     descrp = (f"ซื้อเชื่อจาก {name}" if prefix == "RR" else f"ซื้อสดจาก {name}")[:50]
-    gj = _open(account_dir, "GLJNL", dbf.READ_WRITE)
+    gj = _writable(account_dir, "GLJNL", rec)
     try:
-        gj.append(S.journal_stamp(gj, {  # 稽核栏照原生（录入人 / 当天，``dbf_schema.journal_stamp``）
+        _append(gj, "GLJNL", rec, S.journal_stamp(gj, {  # 稽核栏照原生（录入人 / 当天，``dbf_schema.journal_stamp``）
                 "JNLTYP": jnltyp,
                 "VOUDAT": docdat,
                 "VOUCHER": docnum,
@@ -717,7 +829,7 @@ def _write_all(
                 "TRNSTAT": "P",
                 "DOCSTAT": "N",
                 "CREBY": S.PEARNLY_USERID,  # 凭证建立人一律记机器标记（认 CC 写的单；单头录入人记 Express 账户名，``writer_id``）
-            }, userid=userid))
+            }, userid=userid), native=False)
     finally:
         gj.close()
 
@@ -726,26 +838,29 @@ def _write_all(
         raise _WriteError(unbalanced, ERR_ENTRY_NOT_BALANCED)
 
     departmental = _department_accounts(account_dir) if depcod else frozenset()
-    gi = _open(account_dir, "GLJNLIT", dbf.READ_WRITE)
+    gi = _writable(account_dir, "GLJNLIT", rec)
     written = [_gl_line(docnum, seqit, docdat, accnum, descrp, trntyp, amt, depcod, departmental)
                for seqit, accnum, trntyp, amt in gl_rows]
     try:
         for line in written:
-            S.append_native(gi, S.journal_stamp(gi, line))
+            _append(gi, "GLJNLIT", rec, S.journal_stamp(gi, line), native=True)
     finally:
         gi.close()
-    glbal_mark.mark(account_dir, written)  # 科目余额对应格标待重算（照 Express 原生，11-12）
+    if rec is not None:
+        rec.extend(glbal_mark.ops(account_dir, written))
+    else:
+        glbal_mark.mark(account_dir, written)  # 科目余额对应格标待重算（照 Express 原生，11-12）
 
-    _bump_isrun(account_dir, prefix, jnltyp)
-    notes = _update_apbal(account_dir, prefix, entry.supplier_code, docdat, total)
+    _bump_isrun(account_dir, prefix, jnltyp, rec=rec)
+    notes = _update_apbal(account_dir, prefix, entry.supplier_code, docdat, total, rec=rec)
     if prefix == "RR":
         # 赊购加供应商余额、记最后进货日（原生；现购 HP 不动，``master_create.move_party_balance``）
-        master_create.move_party_balance(account_dir, "APMAS", entry.supplier_code, total, received=docdat)
+        master_create.move_party_balance(account_dir, "APMAS", entry.supplier_code, total, received=docdat, **_rec(rec))
     return docnum, line_modes, purchase_lines.has_stock_lines(line_modes), notes, [row[:3] for row in gl_rows]
 
 
 def _update_apbal(
-    account_dir: Path, doctype: str, supcod: str, docdat, total: Decimal
+    account_dir: Path, doctype: str, supcod: str, docdat, total: Decimal, rec=None
 ) -> dict:
     """采购应付按单别 × 会计期分桶累加。RR(赊购)→ 'RR{期}',HP(现购)→ 'HP{期}'。
 
@@ -757,15 +872,18 @@ def _update_apbal(
     if field is None:
         log.warning("APBAL 月桶未写(会计需人工补记):%s", why)
         return {"apbal_not_written": why}
-    t = _open(account_dir, "APBAL", dbf.READ_WRITE)
+    t = _writable(account_dir, "APBAL", rec)
     try:
         # 同 _update_arbal:命中软删行 = 应付余额加进 Express 看不见的行。没有活行就 append。
         for r in S.live_rows(t):
             if (r.SUPCOD or "").strip() == supcod:
-                with r as rec:
-                    rec[field] = float(Decimal(str(rec[field] or 0)) + total)
+                if rec is not None:  # 纯累加栏:锁内重读再加(Express 同时加的照样算进去)
+                    rec.add("APBAL", W.recno(r), {field: total})
+                    return {}
+                with r as row:
+                    row[field] = float(Decimal(str(row[field] or 0)) + total)
                 return {}
-        t.append({"SUPCOD": supcod, field: _f(total)})
+        _append(t, "APBAL", rec, {"SUPCOD": supcod, field: _f(total)}, native=False)
     finally:
         t.close()
     return {}
@@ -845,25 +963,25 @@ def stock_location_tables(locations) -> tuple:
     return S.LOCATION_TABLES if locations is not None else ()
 
 
-def record_locations(account_dir, moves, notes):
+def record_locations(account_dir, moves, notes, rec=None):
     """把这张单的库存变动记进各仓结存 STLOC → (读回要核的终值, 合并后的 notes)。账套没有 STLOC(moves 是 None)
-    什么都不做、notes 原样。"""
+    什么都不做、notes 原样。``rec``:记录式写入,只记不写(``stock_location.apply(..., rec=)``)。"""
     if moves is None:
         return {}, notes
     try:
-        expected, extra = stock_location.apply(account_dir, moves)
+        expected, extra = stock_location.apply(account_dir, moves, **_rec(rec))
     except stock_location.LocationError as e:
         raise _WriteError(str(e), ERR_LOCATION) from e
     return expected, ({**(notes or {}), **extra} if extra else notes)
 
 
-def record_chains(account_dir, costing) -> dict:
+def record_chains(account_dir, costing, rec=None) -> dict:
     """分仓计价账套:这张单动过的各 (存货, 仓) 批次链与本单货值记进 STLOC(``stock_chain``;STLOC 结存已由 ``record_locations`` 记好)
     → 读回要核的值。没有库存行 / 不分仓计价时什么都不做。"""
     book = (costing or {}).get("book")
     if book is None or not book.by_place:
         return {}
-    return stock_chain.write(account_dir, *book.chain_writes())
+    return stock_chain.write(account_dir, *book.chain_writes(), **_rec(rec))
 
 
 def verify_chains(account_dir, expected) -> None:

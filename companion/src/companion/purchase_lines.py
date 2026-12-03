@@ -82,12 +82,15 @@ def write_detail(
     moves: Optional[list] = None,
     items: Optional[list] = None,
     costing: Optional[dict] = None,
+    rec=None,
 ) -> Tuple[List[dict], Dict[Tuple[str, str], Decimal]]:
     """写本单明细行,返回 (逐行 mode 结果, 库存行按物料科目组累计的入库额 {(ACCNUM01, ACCNUM02): 金额},交 :func:`stock_journal`)。
 
     混行(库存 + 非库存)照载荷顺序分段写,每行 SEQNUM = 它在整张单里的行号(以前两条路各从 1 起会撞,V1 整单拒收);
     只有库存行入库、进重分类。``items``：调用方按单据价格口径备好的明细（价含税的带含税额），不给用 ``entry.items``。
+    ``rec``：记录式写入的记录器（``shared_write``），往下传给两条路，只记不写；不给与以前一字不差。
     """
+    recording = {} if rec is None else {"rec": rec}
     items = entry.items if items is None else items
     segments = dbf_detail.runs(items, lambda it: _mode(it) == dbf_detail.ITEM_MODE_STOCK)
     whole = len(segments) == 1  # 只有一种行:调用与以前一字不差(不带 seqs)
@@ -109,6 +112,7 @@ def write_detail(
                 posopr=S.STCRD_POSOPR_PURCHASE,
                 **({"locations": locations} if locations is not None else {}),
                 **numbered,
+                **recording,
             )
             continue
         try:
@@ -126,6 +130,7 @@ def write_detail(
                 **({"locations": locations, "moves": moves} if locations is not None else {}),
                 **({"costing": costing} if costing is not None else {}),
                 **numbered,
+                **recording,
             )
         except Exception as e:  # 入库任一步失败 → 统一交会计(整单回滚·不留半截库存)
             raise StockLineError(str(e)) from e
