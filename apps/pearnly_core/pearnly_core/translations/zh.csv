@@ -22,6 +22,7 @@ Account number,收款账号
 Account set,账套
 Account set in use,账套正在使用
 Account set not chosen,未选账套
+Account set of another company,其他公司的账套
 Account set setting,账套设置
 Account set unavailable,账套无法打开
 Account signed in elsewhere,账号已在别处登录
@@ -563,6 +564,7 @@ Not posted,没有入账
 Not signed in,未登录
 Not subscribed,未订阅
 Not supported,不支持
+Not this conversation's account set,非本对话账套
 Not this time,本次不录
 Note,备注
 Notes,备注
@@ -1239,6 +1241,8 @@ guide.q.vat,进项税
 guide.q.vat_registered,增值税登记户
 guide.reason.account_period_mismatch,期间不符
 guide.reason.already_entered,已入账
+guide.reason.already_queued,已排队
+guide.reason.already_written,已入账
 guide.reason.blocking,单号、日期或金额有误
 guide.reason.failed,处理出错
 guide.reason.held,待选择
@@ -1249,9 +1253,12 @@ guide.reason.no_account_set,没有账套
 guide.reason.not_available,不可用
 guide.reason.not_found,未找到
 guide.reason.not_permitted,没有权限
+guide.reason.not_this_company_book,其他公司的账套
+guide.reason.not_this_conversation_book,非本对话账套
 guide.reason.not_writable,无法写入
 guide.reason.operator_mrerp,MR.ERP 账套暂不支持代录
 guide.reason.undecided_items,待选择
+guide.reason.unknown_document,未找到
 guide.reason.unsupported,不支持
 guide.reason.waiting_for_computer,等待
 guide.refused.not in this conversation,不是本对话的文件

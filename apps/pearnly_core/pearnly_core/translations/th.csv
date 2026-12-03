@@ -22,6 +22,7 @@ Account number,เลขที่บัญชี
 Account set,ชุดบัญชี
 Account set in use,ชุดบัญชีกำลังถูกใช้งาน
 Account set not chosen,ยังไม่เลือกชุดบัญชี
+Account set of another company,ชุดบัญชีของบริษัทอื่น
 Account set setting,การตั้งค่าชุดบัญชี
 Account set unavailable,เปิดชุดบัญชีไม่ได้
 Account signed in elsewhere,บัญชีเข้าสู่ระบบที่อื่นอยู่
@@ -563,6 +564,7 @@ Not posted,ยังไม่บันทึกบัญชี
 Not signed in,ยังไม่ได้เข้าสู่ระบบ
 Not subscribed,ยังไม่สมัคร
 Not supported,ไม่รองรับ
+Not this conversation's account set,ไม่ใช่ชุดบัญชีของบทสนทนานี้
 Not this time,ไม่บันทึกครั้งนี้
 Note,หมายเหตุ
 Notes,หมายเหตุ
@@ -1239,6 +1241,8 @@ guide.q.vat,ภาษีซื้อ
 guide.q.vat_registered,จดทะเบียนภาษีมูลค่าเพิ่ม
 guide.reason.account_period_mismatch,งวดไม่ตรง
 guide.reason.already_entered,บันทึกบัญชีแล้ว
+guide.reason.already_queued,อยู่ในคิวแล้ว
+guide.reason.already_written,บันทึกบัญชีแล้ว
 guide.reason.blocking,เลขที่ วันที่ หรือจำนวนเงินไม่ถูกต้อง
 guide.reason.failed,เกิดข้อผิดพลาด
 guide.reason.held,ต้องเลือก
@@ -1249,9 +1253,12 @@ guide.reason.no_account_set,ไม่มีชุดบัญชี
 guide.reason.not_available,ใช้ไม่ได้
 guide.reason.not_found,ไม่พบ
 guide.reason.not_permitted,ไม่ได้รับอนุญาต
+guide.reason.not_this_company_book,ชุดบัญชีของบริษัทอื่น
+guide.reason.not_this_conversation_book,ไม่ใช่ชุดบัญชีของบทสนทนานี้
 guide.reason.not_writable,เขียนไม่ได้
 guide.reason.operator_mrerp,ชุดบัญชี MR.ERP ยังไม่รองรับการบันทึกแทน
 guide.reason.undecided_items,ต้องเลือก
+guide.reason.unknown_document,ไม่พบ
 guide.reason.unsupported,ไม่รองรับ
 guide.reason.waiting_for_computer,รอคิว
 guide.refused.not in this conversation,ไม่ใช่ไฟล์ในบทสนทนานี้

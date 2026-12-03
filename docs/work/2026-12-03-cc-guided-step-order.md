@@ -32,9 +32,19 @@
 - 复核卡上的原因句：产品给的是翻好的句子（Cowork）照用；给的是原因码（ERP：`express.no_writer`、`no_account_set`）按共用原因表 `guide.reason.*` 翻，
   表里没有退回这一组的那句（「等待」/「无法写入」），不把码给人看（`documents._fact_text`，B 下半截调查时发现，随本分支修）。
 
+### 票的去向按本对话账套（主会话 12-03 定在本分支修根因）
+
+- 12-03 测试机：对话选了账套，引导卡交文件识别时票的去向却用公司建档时的账套（`operator_source.intake` 用 `seed_connection / seed_account_set`），
+  那本不在这家当前账套里 → 复核时 `write_scope.aim` 判 `not_this_company_book`，挡住闭环，违反用户「只写对话选中的账套」。main 上既有。
+- 改：`operator_source.intake_target`——有本对话（代录对话按其任务）账套就按它（`write_scope.place`）；没有就用这家公司覆盖处理月份、写得进的账套
+  （建档时那本在其中仍用它）；建档时的账套只兜底；读账套目录出错不挡上传、退回建档时的账套。资料区上传与引导卡交文件同一个入口，一起改。
+  测试 `tests/test_cowork_intake_target.py`（5 条，登记进 Development checks）。
+- 卡上原因说清：共用原因表补 `guide.reason.not_this_company_book`「其他公司的账套」、`not_this_conversation_book`「非本对话账套」、ERP `already_queued`「已排队」（主会话批准的新增官方短语，四语）；
+  ERP `already_written`、`unknown_document` 复用已有「已入账」「未找到」；测试守住复核卡会出的原因码都有人话。
+
 ## 文案
 
-- 不新增、不改已有文案：DocType 字段标签用 Frappe 自带词「Last Active」；复核卡原因句全部复用已上线词条（`guide.reason.*`、`cowork.masters.*`、`op.doc.*`）。
+- 不改已有文案。DocType 字段标签用 Frappe 自带词「Last Active」。新增 5 条原因词条（3 条新短语经主会话 12-03 批准：其他公司的账套 / 非本对话账套 / 已排队；2 条沿用已有说法：已入账 / 未找到），`check-copy.py` 新增 5 · 改动 0 · 拦截 0。
 - `python3 scripts/check-copy.py`：新增 0 · 改动 0 · 删除 0 · 拦截 0（`--report` 第 5 节「登记与豁免变动：无」）。
 
 ## 产品地图

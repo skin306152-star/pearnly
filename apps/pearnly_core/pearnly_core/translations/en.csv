@@ -22,6 +22,7 @@ Account number,Account number
 Account set,Account set
 Account set in use,Account set in use
 Account set not chosen,Account set not chosen
+Account set of another company,Account set of another company
 Account set setting,Account set setting
 Account set unavailable,Account set unavailable
 Account signed in elsewhere,Account signed in elsewhere
@@ -562,6 +563,7 @@ Not posted,Not posted
 Not signed in,Not signed in
 Not subscribed,Not subscribed
 Not supported,Not supported
+Not this conversation's account set,Not this conversation's account set
 Not this time,Not this time
 Notes,Notes
 Nothing to save,Nothing to save
@@ -1237,6 +1239,8 @@ guide.q.vat,Input VAT
 guide.q.vat_registered,VAT registered
 guide.reason.account_period_mismatch,Period mismatch
 guide.reason.already_entered,Posted
+guide.reason.already_queued,Queued
+guide.reason.already_written,Posted
 guide.reason.blocking,"Number, date or amount is invalid"
 guide.reason.failed,Processing error
 guide.reason.held,Needs a choice
@@ -1247,9 +1251,12 @@ guide.reason.no_account_set,No account set
 guide.reason.not_available,Not available
 guide.reason.not_found,Not found
 guide.reason.not_permitted,Not permitted
+guide.reason.not_this_company_book,Account set of another company
+guide.reason.not_this_conversation_book,Not this conversation's account set
 guide.reason.not_writable,Cannot be written
 guide.reason.operator_mrerp,Proxy entry is not yet available for MR.ERP account sets
 guide.reason.undecided_items,Needs a choice
+guide.reason.unknown_document,Not found
 guide.reason.unsupported,Not supported
 guide.reason.waiting_for_computer,Waiting
 guide.refused.not in this conversation,Not a file in this conversation

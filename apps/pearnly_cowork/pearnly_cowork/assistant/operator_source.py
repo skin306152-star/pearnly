@@ -376,19 +376,53 @@ def _settle(doc_id, memory) -> str:
 
 
 def intake(company, filename, content, request_key) -> dict:
-    """资料区上传一张：存成来源文件（原件层），按这家公司现用的连接与账套交识别（同录入工作台的上传 → 识别两步），
-    识别好后出现在这家公司的资料里。"""
+    """资料区上传一张 / 引导卡交文件：存成来源文件（原件层），按 :func:`intake_target` 定的连接与账套交识别（同录入工作台的上传 → 识别
+    两步），识别好后出现在这家公司的资料里。"""
     from pearnly_cowork.files import service as files
     from pearnly_cowork.ocr.execution import service as ocr
 
     row = frappe.db.get_value("Cowork Company", company, ["workspace", "seed_connection", "seed_account_set"],
                               as_dict=True)
-    if not row or not row.seed_connection:
+    if not row:
+        frappe.throw(frappe._("cowork.company.pending.no_target"))
+    connection, account_set = intake_target(company, row.seed_connection, row.seed_account_set)
+    if not connection:
         frappe.throw(frappe._("cowork.company.pending.no_target"))
     source = files.create(row.workspace, filename, content, request_key)
-    result = ocr.submit(source["name"], f"{request_key}:ocr"[:128], connection=row.seed_connection,
-                        account_set_key=row.seed_account_set or None)
+    result = ocr.submit(source["name"], f"{request_key}:ocr"[:128], connection=connection,
+                        account_set_key=account_set or None)
     return {"accepted": True, "source": source["name"], **{k: v for k, v in (result or {}).items() if k != "accepted"}}
+
+
+def intake_target(company, seed_connection="", seed_account_set="") -> tuple:
+    """交识别时票写进哪（连接，账套键），票上记下的去向就是它（写账判定按它核是不是这家公司的账本）。顺序（用户「只写对话选中的
+    账套」；12-03 实测：去向一直用建档时的账套，那本已不在这家当前账套里，选了本对话账套的票被判「其他公司的账套」）：
+
+    1. 本对话（代录对话按它的任务）的账套：在 CC 对话里交的，就写进对话选中的那本；
+    2. 这家公司当前覆盖这个月、写得进的账套（月份：对话的处理月份，不在对话里用今天）；建档时那本在其中就仍用它；
+    3. 建档时的账套（``seed_*``），只作最后兜底。
+    读账套目录出错不挡上传，退回建档时的账套。"""
+    from pearnly_cowork.assistant import write_scope
+
+    try:
+        pin = write_scope.pinned()
+        if pin and pin.get("key"):
+            return tuple(write_scope.place(pin))
+        from pearnly_cowork.companies import identity, service
+
+        period = write_scope.conversation_period() or frappe.utils.nowdate()[:7]
+        sets = [item for item in service.work_sets(company) if item.get("writable")]
+        covering = identity.covering(sets, str(period)[:7])
+        seed = (str(seed_connection or ""), write_scope.key_of(seed_account_set))
+        for item in covering:
+            if seed in {(str(c or ""), write_scope.key_of(k)) for c, k in item.get("places") or ()}:
+                return str(seed_connection or ""), str(seed_account_set or "")
+        if covering:
+            place = (covering[0].get("places") or [(covering[0].get("connection"), covering[0].get("key"))])[0]
+            return str(place[0] or ""), str(place[1] or "")
+    except Exception:  # noqa: BLE001 — 账套目录读不出不挡上传，照旧按建档时的账套交
+        frappe.log_error(title="Cowork intake target fallback")
+    return str(seed_connection or ""), str(seed_account_set or "")
 
 
 _DONE_PHASES = ("saved", "not_invoice")

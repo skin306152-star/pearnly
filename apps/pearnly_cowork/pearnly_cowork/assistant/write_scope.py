@@ -59,6 +59,12 @@ def _session() -> str:
     return str((getattr(frappe.local, "pearnly_assistant", None) or {}).get("session_id") or "")
 
 
+def conversation_period() -> str:
+    """本对话的处理月份（``YYYY-MM``）；不在 CC 对话里、没定回空串。"""
+    session = _session()
+    return str(projects.of_session(session)[1] or "")[:7] if session else ""
+
+
 def _company_sets(company, work_scope="") -> list:
     from pearnly_cowork.companies import service
 

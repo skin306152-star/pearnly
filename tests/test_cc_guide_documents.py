@@ -280,6 +280,15 @@ class Walk(Base):
         self.assertEqual(documents._fact_text("no_account_set"), documents.reason_text("no_account_set"))
         self.assertEqual(documents._fact_text("请更新 CC 桌面版"), "请更新 CC 桌面版")
 
+    def test_every_reason_the_review_card_can_show_has_words(self):
+        # 12-03：选的账套被判「其他公司的账套」时卡上只写「无法写入」不说清；复核卡与结果行会出的原因码都要在共用原因表里有人话
+        rows = (ROOT / "apps/pearnly_core/pearnly_core/i18n/messages.tsv").read_text(encoding="utf-8").splitlines()
+        keys = {row.split("\t")[-1] for row in rows if "\t" in row}
+        for code in ("not_this_company_book", "not_this_conversation_book", "already_queued", "already_written",
+                     "unknown_document", "not_writable", "waiting_for_computer", "held", "last_write_result_unknown",
+                     "no_account_set"):
+            self.assertIn("guide.reason." + code, keys, code)
+
     def test_one_ticket_waiting_does_not_hold_back_the_others_and_is_not_written(self):
         name, found = self.to_card()
         self.waiting = {"I:2": "Reading the chart of accounts"}

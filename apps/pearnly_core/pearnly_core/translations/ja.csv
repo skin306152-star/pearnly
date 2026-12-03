@@ -22,6 +22,7 @@ Account number,口座番号
 Account set,帳簿
 Account set in use,会計データは使用中です
 Account set not chosen,帳簿未選択
+Account set of another company,別会社の帳簿
 Account set setting,帳簿の設定
 Account set unavailable,会計データを開けません
 Account signed in elsewhere,アカウントは別の場所でログイン中です
@@ -563,6 +564,7 @@ Not posted,記帳されていません
 Not signed in,未ログイン
 Not subscribed,未登録
 Not supported,対応していません
+Not this conversation's account set,この会話の帳簿ではありません
 Not this time,今回は入力しない
 Note,備考
 Notes,備考
@@ -1239,6 +1241,8 @@ guide.q.vat,仮払消費税
 guide.q.vat_registered,付加価値税登録事業者
 guide.reason.account_period_mismatch,期間が一致しません
 guide.reason.already_entered,記帳済み
+guide.reason.already_queued,登録待ち
+guide.reason.already_written,記帳済み
 guide.reason.blocking,番号・日付・金額に誤り
 guide.reason.failed,処理エラー
 guide.reason.held,選択待ち
@@ -1249,9 +1253,12 @@ guide.reason.no_account_set,帳簿がありません
 guide.reason.not_available,利用できません
 guide.reason.not_found,見つかりません
 guide.reason.not_permitted,権限がありません
+guide.reason.not_this_company_book,別会社の帳簿
+guide.reason.not_this_conversation_book,この会話の帳簿ではありません
 guide.reason.not_writable,書き込めません
 guide.reason.operator_mrerp,MR.ERP の帳簿は代行入力に未対応
 guide.reason.undecided_items,選択待ち
+guide.reason.unknown_document,見つかりません
 guide.reason.unsupported,対応していません
 guide.reason.waiting_for_computer,待機中
 guide.refused.not in this conversation,この会話のファイルではありません
