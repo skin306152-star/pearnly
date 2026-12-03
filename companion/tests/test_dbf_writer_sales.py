@@ -355,18 +355,22 @@ def test_reject_write_to_dir_other_than_selected(datat, tmp_path):
     assert not res.ok and res.error_code == WP.ERR_ACCOUNT_DIR
 
 
-def test_sale_backup_and_rollback(datat, monkeypatch):
+def _live(d, name, **match):
+    return [r for r in _rows(d, name, **match) if not dbf.is_deleted(r)]
+
+
+def test_a_readback_mismatch_undoes_the_sale(datat, monkeypatch):
+    # 记录式写入(12-04):不整表备份;读回不符按撤销日志撤回——追加的行打上删除标记(同 Express 作废留痕),不留还算数的行
     monkeypatch.setattr(
         WS,
         "_verify",
         lambda *a, **k: (_ for _ in ()).throw(WS._WriteError("boom", WP.ERR_VERIFY)),
     )
-    res = WS.write_sale(_sale(), datat, allowed_sets=("DATAT",), selected_dir=str(datat), make_backup=True)
+    res = WS.write_sale(_sale(), datat, allowed_sets=("DATAT",), selected_dir=str(datat))
     assert not res.ok and res.error_code == WP.ERR_VERIFY
-    assert res.backup_dir  # 回滚标记保留
-    assert not Path(res.backup_dir).exists()  # 回滚后快照已删(磁盘不堆积)
-    assert _rows(datat, "ARTRN", DOCNUM="SO-9001") == []
-    assert _rows(datat, "GLJNLIT", VOUCHER="SO-9001") == []
+    assert res.backup_dir is None
+    assert _live(datat, "ARTRN", DOCNUM="SO-9001") == []
+    assert _live(datat, "GLJNLIT", VOUCHER="SO-9001") == []
 
 
 def test_same_sale_pushed_again_is_written_again(datat):
@@ -560,7 +564,7 @@ def test_detail_line_count_mismatch_rolls_back(datat, monkeypatch):
     monkeypatch.setattr(WS, "_write_stcrd_detail", _extra)
     res = WS.write_sale(_sale_items(), datat, allowed_sets=("DATAT",), selected_dir=str(datat), make_backup=True)
     assert not res.ok and res.error_code == WP.ERR_VERIFY
-    assert _rows(datat, "ARTRN", DOCNUM="SO-9001") == []  # 回滚
+    assert _live(datat, "ARTRN", DOCNUM="SO-9001") == []  # 撤回
 
 
 # ── V2 item_mode 分发(非库存主档 / 回落)──────────────────────
@@ -596,21 +600,6 @@ def test_nonstock_mode_creates_master_and_links(datat):
     assert float(row.PHYBAL or 0) == 0  # 无库存影响
     assert res.line_modes[0]["mode"] == "non_stock_item"
     assert res.line_modes[0]["reason"] == ""
-
-
-def test_nonstock_defers_master_index_to_batch(datat):
-    # 传 index_batch → 非库存主档照常建(STCRD 引用其码),但 STMAS/STCRD/ISACC 索引延后累积
-    from companion import product_master as PM
-    from companion.cdx_reindex import IndexBatch
-
-    b = IndexBatch()
-    res = WS.write_sale(
-        _sale_nonstock(), datat, allowed_sets=("DATAT",), selected_dir=str(datat),
-        make_backup=False, index_batch=b,
-    )
-    assert res.ok, res.error
-    assert PM.find_item_code(datat, "ค่าบริการล้างรถ")  # 主档照常落盘(数据不延后)
-    assert b._pending.get(str(datat)) == {"STCRD", "STMAS", "ISACC"}  # 索引推到批末
 
 
 def test_nonstock_fallback_to_direct_with_reason(datat, monkeypatch):

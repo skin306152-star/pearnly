@@ -1,11 +1,10 @@
 """销货 IV（照写全路径通用回归插件，W2）：现有客户赊销，同一件有货库存品两行（第二行在第一行扣过之后算、同一行主档两次改合成一条）
 + 一行直接记科目的服务。``sales_new`` / ``sales_pos`` 两个插件复用这里的取数。
 
-旧源码没有 ``shared``：``write`` 按签名判断，新源码走记录式写入（``write_sale(shared=True)``）。"""
+新源码的 ``write_sale`` 只有记录式写入；旧源码是整表备份 + 直写，同一个调用口。"""
 from __future__ import annotations
 
 import datetime as dt
-import inspect
 from decimal import Decimal
 from pathlib import Path
 
@@ -120,5 +119,4 @@ def plan(acct: Path):
 def write(payload: dict, book: Path):
     from companion import dbf_sales as WS
 
-    shared = {"shared": True} if "shared" in inspect.signature(WS.write_sale).parameters else {}
-    return WS.write_sale(payload, book, allowed_sets=(book.name,), selected_dir=str(book), **shared)
+    return WS.write_sale(payload, book, allowed_sets=(book.name,), selected_dir=str(book))
