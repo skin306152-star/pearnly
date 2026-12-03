@@ -982,10 +982,17 @@ def cancel(name: str, reject: bool = False) -> Dict[str, Any]:
     """结束这张卡。``reject``：卡上点的「拒绝」（不是业务胶囊上取消选择业务）。"""
     doc, guide, _now = _checked(name)
     if doc.status in OPEN:
-        _acted(doc)
         if reject and _documents(guide):
-            # 按单据的卡点「拒绝」：卡上此刻的票这次不入账（产品标「已拒绝」，待录 / 待处理都不再捞；结束的卡上可撤回）
-            _docs().reject(guide, doc, _ctx(doc, _answers(doc)))
+            # 按单据的卡点「拒绝」：卡上此刻的票这次不入账（产品标「已拒绝」，待录 / 待处理都不再捞；结束的卡上可撤回）。
+            # 标不上（读票、锁行出错）不挡结束这张卡：只记日志，那几张照旧在待录
+            try:
+                _docs().reject(guide, doc, _ctx(doc, _answers(doc)))
+            except Exception:  # noqa: BLE001 — 产品函数的任何错误都不让「拒绝」失败
+                frappe.db.rollback()
+                frappe.clear_messages()
+                frappe.log_error(title="Guide reject not marked")
+                doc = _locked(name) or doc
+        _acted(doc)
         _end(doc, CANCELLED, "user")
         shown = _shown(doc)
         _open_next(doc)

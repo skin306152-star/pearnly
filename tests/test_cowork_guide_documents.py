@@ -225,7 +225,7 @@ class Rejected(Base):
         self.marks = []
         self.docs = {"H2": self.Doc(name="H2", last_push_status="failed"), "H1": self.Doc(name="H1", last_push_status="success"),
                      "H3": self.Doc(name="H3", locked=True)}
-        frappe.db.set_value = lambda doctype, name, field, value: (self.marks.append((name, field, value)),
+        frappe.db.set_value = lambda doctype, name, field, value, update_modified=True: (self.marks.append((name, field, value)),
                                                                      self.docs[name].__setitem__(field, value))
 
     def test_only_waiting_documents_are_marked_and_restore_clears_the_mark(self):

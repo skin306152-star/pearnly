@@ -32,6 +32,7 @@ frappe._ = lambda text: text
 frappe.get_hooks = lambda name: HOOKS.get(name, [])
 frappe.get_attr = lambda path: ATTRS[path]
 frappe.log_error = lambda title="", message="": LOGGED.append(title)
+frappe.clear_messages = lambda: None
 frappe.session = types.SimpleNamespace(user="u@example.com")
 frappe.local = types.SimpleNamespace(pearnly_assistant=None)
 frappe.DoesNotExistError = LookupError
@@ -876,6 +877,16 @@ class Reject(Base):
         found = run.cancel(name, reject=True)
         self.assertEqual(run.restore(name, found["version"] - 1)["outcome"], run.CHANGED)
         self.assertEqual(self.restored_calls, [])
+
+    def test_a_failing_product_mark_still_ends_the_card(self):
+        def broken(ctx, ids):
+            raise LookupError("gone")
+        ATTRS["app.reject"] = broken
+        name, _found = self.to_review()
+        found = run.cancel(name, reject=True)
+        self.assertEqual(found["status"], "cancelled")
+        self.assertNotIn("rejected", found)
+        self.assertIn("Guide reject not marked", LOGGED)
 
     def test_clearing_the_business_is_not_a_rejection(self):
         name, _found = self.to_review()

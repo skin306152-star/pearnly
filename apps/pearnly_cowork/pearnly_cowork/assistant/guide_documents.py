@@ -258,7 +258,7 @@ def _mark(doc_ids, rejected: bool) -> dict:
             continue
         if bool(doc.get(push_state.REJECTED_FIELD)) == rejected or str(doc.last_push_status or "") in tools.PUSHED_OR_ON_ITS_WAY:
             continue
-        frappe.db.set_value(storage.DOCTYPE, doc_id, push_state.REJECTED_FIELD, int(rejected))
+        frappe.db.set_value(storage.DOCTYPE, doc_id, push_state.REJECTED_FIELD, int(rejected), update_modified=False)
         done.append(doc_id)
     return {"doc_ids": done}
 
