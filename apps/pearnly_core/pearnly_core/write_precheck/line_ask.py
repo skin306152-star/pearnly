@@ -19,6 +19,8 @@
 （``contracts.entry_number``，共用记答与 CC 引导卡同用），读不懂 / 不在范围当场再问；答案交「码:数」（同 CC 引导卡与
 ``express_rules.push.book_questions`` 的 ``factor:`` / ``given:``）。可自己填的题（``free``）打的字原样作答（同 CC 引导卡「其他」）。
 只有既没选项、不能搜、也不能自己填（或 ``entry`` 不是数字）的题才问不了，记进 ``left``。结果不明、写不了、等电脑的单不是题，也不问。
+问完（没有题）时这一批里有在等电脑读主档的单（等待事实 ``wait`` 为 ``reading``，会自己好），交回的 ``finished`` 带 ``waiting``（这些等待
+事实）：主档读回后可能还有题（物料、科目、抵不抵…），产品可先不出卡、等读完再交一次（12-03 E11-B / B 下半截）；要人处理的等待不带。
 
 每个对外函数回一个结果 ``{status, messages, finished, cancelled}``：产品先按 ``finished`` 逐张出卡、处理 ``cancelled``，再发 ``messages``
 （下一题、重问、旧按钮无效的提示）。``status``：``asking``（有题在等答）/ ``idle``（没有在问的）/ ``queued``（新票排在后面）/
@@ -64,10 +66,16 @@ def _outcome(state: Dict[str, Any], messages=(), finished=(), cancelled=(), stat
 
 
 def _summary(batch: Mapping[str, Any]) -> Dict[str, Any]:
-    """交回产品的一批：``{id, ref, company, doc_ids, answers, left}``；``answers`` 每项 ``{key, kind, title, label, value, value_label}``
-    （卡上显示答过的结果用）。"""
+    """交回产品的一批：``{id, ref, company, doc_ids, answers, left, waiting?}``；``answers`` 每项 ``{key, kind, title, label, value,
+    value_label}``（卡上显示答过的结果用）；``waiting``：最后一次判定里在等电脑读主档的等待事实（见模块说明）。"""
     return {"id": batch["id"], "ref": batch.get("ref"), "company": batch["company"], "doc_ids": list(batch["doc_ids"]),
-            "answers": list(batch.get("answers") or ()), "left": list(batch.get("left") or ())}
+            "answers": list(batch.get("answers") or ()), "left": list(batch.get("left") or ()),
+            **({"waiting": list(batch["reading"])} if batch.get("reading") else {})}
+
+
+def _reading(card: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """判定里在等电脑读主档的单（等待事实 ``wait`` 明说是 ``reading``；没细分的、要人处理的不算）。"""
+    return [dict(fact) for fact in card.get("waiting") or () if fact.get("wait") == c.WAIT_READING]
 
 
 # ── 会话 ─────────────────────────────────────────────────────────────────────
@@ -280,7 +288,9 @@ def _first(batch: Dict[str, Any], user, backend) -> Optional[Dict[str, Any]]:
     """这一批此刻要问的第一题（没有回 None）。不能对这家公司写账的人不问。"""
     if not backend.allowed(user, batch["company"]):
         return None
-    return _next(backend.card(batch["company"], batch["doc_ids"]), batch, backend)
+    card = backend.card(batch["company"], batch["doc_ids"])
+    batch["reading"] = _reading(card)
+    return _next(card, batch, backend)
 
 
 def _advance(state: Dict[str, Any], user, backend, finished: List, cancelled: List, messages: List) -> Dict[str, Any]:
@@ -342,6 +352,7 @@ def _answer(state: Dict[str, Any], code: str, label: str, user, backend) -> Dict
         return _outcome(state, [{"type": "text", "text": reason}, _render(batch, backend)])
     batch["answers"].append({"key": question["key"], "kind": question["kind"], "title": question["title"],
                              "label": question["label"], "value": code, "value_label": label})
+    batch["reading"] = _reading(found)
     following = _next(found, batch, backend)
     if following is not None:
         batch["question"] = following

@@ -773,6 +773,18 @@ def stopped_reason(doc, found=None) -> str:
     return ""
 
 
+def waiting_reason(found) -> str:
+    """判定里在等要人处理的事（电脑没开、要更新 CC 桌面版、读失败、没有能写的电脑；等待事实的 ``wait`` 不是会自己好的）→ 那句原因
+    （同单据页与 LINE 回执，`express.pending.reason_label`）；没有回空。在读、退货原单这类会自己好的不说（12-03 B 下半截）。"""
+    from pearnly_core.write_precheck import contracts as card
+    from pearnly_erp_portal.express import contracts as express_contracts, pending
+
+    for row in found.get("waiting") or ():
+        if not card.waits_by_itself(row.get("wait")):
+            return pending.reason_label(express_contracts.HELD, row.get("reason"))
+    return ""
+
+
 def cancel_card(name) -> dict:
     """LINE 卡片「取消」（用户 11-19）：这一张什么都不做——不提交、不保存、不写账本；记录落为已取消、源文件删掉（`_drop`），
     编辑页与「保存」都不再认它。已入账的不动（回原单号）；重复点只回已取消。"""

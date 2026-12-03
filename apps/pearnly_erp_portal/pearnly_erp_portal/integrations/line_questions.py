@@ -15,10 +15,16 @@ docs/work/2026-11-19-line-ask-all-before-card-评估.md 第 1、3、4、7 节）
 - 任何一题上的「取消」：这张照卡片「取消」的口径作废（`intake.cancel_card`），回「已取消」，接着问排着的下一张。
 - 会话（`line_flow` 的 LINE 会话，30 分钟）过期：不出卡；之后点旧按钮回「此选项已失效」。
 - 出题出错不挡卡：记日志，这张照出卡；卡片「保存」再按同一份判定兜底，题没答完不提交（`intake.save_card`）。
+- 主档还在读（12-03 E11-B：判定是「等电脑读主档」时原来整张跳过出题、直接出卡，留到保存时只给「编辑」）：先说「对方 · 单号 / 正在读取
+  Express 账套」、不出卡，挂在那本账套主档请求的读完上（`line_receipt.watch`）；读完（或读失败）接着问剩下的题再出卡。每张只等一次，
+  第二次照出卡；没被叫醒的，这个人下次在 LINE 里有动作时（传票、答题）放出来照出卡（:data:`READ_FALLBACK`）。
+- 要人处理的等待（电脑没开、要更新 CC 桌面版、读失败、没有能写的电脑）：卡前先说那句原因，卡上「保存」照留（ERP 单据保存即入账，
+  Express 那边电脑好了自己补写，12-03 B 下半截）。
 
 一次回复最多 5 条（LINE），多的用推送（:func:`send`）。
 """
 import json
+import time
 
 import frappe
 from frappe import _
@@ -30,8 +36,10 @@ from pearnly_core.write_precheck import line_ask
 from pearnly_erp_portal.integrations import intake, line_cards, line_flow, line_items, line_out
 
 WAITING = "intake_wait"   # 会话里排着、还没开始问的票（收单记录名）
+READING = "intake_reading"  # 等主档读完再问的票：``{收单记录名: {at, open}}``（每张只等一次）
+READ_FALLBACK = 90          # 等了这么久还没被叫醒：这个人下次有动作时放出来照出卡（秒）
 # 会话里这几项是识别后的提问：答题中又点菜单重选「ซื้อ / ขาย」、取消重选时不丢（`line_flow.start` / `cancel`）
-KEPT = (line_items.ASKING, line_ask.KEY, WAITING)
+KEPT = (line_items.ASKING, line_ask.KEY, WAITING, READING)
 # 出题器按钮的 postback 开头（= ``line_ask.ACTION``；字面量：产品地图按它认入口 line:erp:postback:precheck）
 PREFIX = "a=precheck&"
 STALE = "This option is no longer current"
@@ -76,17 +84,94 @@ def _card(doc, save=True, result=None):
 
 def cards_of(doc, result=None) -> list:
     """问完的这张出卡：写不进 Express、又没得选的（账套里没有合格的存货科目组，`intake.stopped_reason`）先说一句原因、卡上不放
-    「保存」；其余照常一张带「保存」的卡。判不出来不挡卡（卡片「保存」再按判定兜底）。"""
+    「保存」；在等要人处理的（电脑没开、要更新、读失败、没有能写的电脑，`intake.waiting_reason`）先说那句原因、卡上「保存」照留；
+    其余照常一张带「保存」的卡。判不出来不挡卡（卡片「保存」再按判定兜底）。"""
     try:
-        stop = intake.stopped_reason(doc)
+        found = intake.judged(doc)
+        stop = intake.stopped_reason(doc, found)
+        waiting = "" if stop else intake.waiting_reason(found)
     except Exception:
         frappe.db.rollback()
         frappe.clear_messages()
         frappe.log_error(title="ERP LINE card check failed", message=frappe.get_traceback()[-1500:])
-        stop = ""
+        stop = waiting = ""
     if stop:
         return [_text(stop), _card(doc, False, result) if result is not None else _card(doc, save=False)]
-    return [_card(doc, True, result) if result is not None else _card(doc)]
+    card = [_card(doc, True, result) if result is not None else _card(doc)]
+    return [_text(waiting), *card] if waiting else card
+
+
+# ---------------- 主档还在读：读完再问（12-03 E11-B） ----------------
+
+
+def _read_key(name) -> str:
+    return f"erp:intake-read:{name}"
+
+
+def _read_topic(doc) -> str:
+    """这张写进的那本账套主档请求读完时叫醒的主题（`cc_desktop.requests._wake`）；接 MR.ERP、定不出账套的回空（不等）。"""
+    from pearnly_erp_portal.express import book_match, contracts as express_contracts
+
+    if book_match.mrerp_waiting(doc.company):
+        return ""
+    book = line_items._book(doc, json.loads(doc.result or "{}"))
+    return f"cc-request:{express_contracts.MASTERS_REQUEST}{book['key']}" if book and book.get("key") else ""
+
+
+def _park(payload, doc) -> bool:
+    """在等主档读完的这张先不出卡：记进会话、挂在读完上。已等过一次、挂不上的回 False（照出卡）。"""
+    from pearnly_core.line_ui import receipt as line_receipt
+
+    seen = payload.setdefault(READING, {})
+    if doc.name in seen:
+        return False
+    try:
+        topic = _read_topic(doc)
+    except Exception:
+        frappe.db.rollback()
+        frappe.clear_messages()
+        frappe.log_error(title="ERP LINE reading topic failed", message=frappe.get_traceback()[-1500:])
+        topic = ""
+    if not topic or not line_receipt.watch(_read_key(doc.name), doc.line_user_id, topics=[topic],
+                                           resume="pearnly_erp_portal.integrations.line_questions.read_done",
+                                           args={"line_user_id": doc.line_user_id, "name": doc.name}):
+        return False
+    seen[doc.name] = {"at": time.time(), "open": True}
+    return True
+
+
+def _release(payload, names=None) -> list:
+    """等主档的票放回排队最前（``names``：读完叫醒的这几张；缺省放等够了 :data:`READ_FALLBACK` 的）。回放出的。"""
+    now, out = time.time(), []
+    for name, row in (payload.get(READING) or {}).items():
+        if row.get("open") and (name in names if names is not None else now - float(row.get("at") or 0) >= READ_FALLBACK):
+            row["open"] = False
+            out.append(name)
+    if out:
+        payload[WAITING] = out + [name for name in payload.get(WAITING) or () if name not in out]
+    return out
+
+
+def _finished(payload, doc) -> list:
+    """出题器交回问完的一张：还在等主档读完的先说一句、挂起（:func:`_park`），其余出卡。"""
+    return [_text("\n".join(part for part in (line_items.heading(doc), _("express.reason.reading")) if part))] \
+        if _park(payload, doc) else cards_of(doc)
+
+
+def read_done(line_user_id, name):
+    """（`line_receipt` 的短任务，按发票人的身份与语言）这张等的主档读完了：放回排队最前，接着问、出卡，推送给这个人。"""
+    from pearnly_core import line_session
+    from pearnly_core.line_ui import receipt as line_receipt
+
+    line_receipt.forget(_read_key(name))
+    with line_session.serialized(line_user_id):
+        payload = line_flow.choices(line_user_id)
+        if not payload or not _release(payload, [name]):
+            return None
+        messages = _drive(payload)
+        line_flow.keep(line_user_id, payload)
+    send(line_user_id, messages)
+    return None
 
 
 def _cancel(name) -> list:
@@ -110,7 +195,7 @@ def _settle(payload, outcome) -> list:
     for row in outcome.get("finished") or ():
         doc = _ready(row.get("ref"))  # loop-query: 一次只问一张，出题器每次最多回一张问完的
         if doc is not None:
-            messages += cards_of(doc)  # loop-query: 同上，最多一张
+            messages += _finished(payload, doc) if row.get("waiting") else cards_of(doc)  # loop-query: 同上，最多一张
     for row in outcome.get("cancelled") or ():
         messages += _cancel(row.get("ref"))  # loop-query: 一次只问一张，最多取消一张
     return messages + list(outcome.get("messages") or ())
@@ -211,6 +296,7 @@ def _drive(payload, messages=()) -> list:
     """没有在问的：排着的下一张开始（先物料与仓库，再写前判定，没有题就出卡），直到有一张在问或排空；一次回复放不下的停在第
     :data:`BATCH` 条，后面接「还有 N 张」（:func:`_more`）。"""
     messages = list(messages)
+    _release(payload)  # 等主档等够了还没被叫醒的：照出卡（这个人此刻在 LINE 里有动作）
     while not _busy(payload) and payload.get(WAITING):
         if len(messages) >= BATCH:
             messages.append(_more(len(payload[WAITING])))

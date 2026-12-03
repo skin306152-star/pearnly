@@ -234,7 +234,11 @@
 		return text.startsWith(WAITING_COMPUTER + ":")
 			? [__("Waiting for computer"), text.slice(WAITING_COMPUTER.length + 1)].filter(Boolean).join(" · ") : "";
 	};
-	p.express_waiting = row => (row?.ledger_state !== "queued" ? ""
+	// 停在要人处理的等待上（电脑没开 / 要更新 / 读失败 / 没有能写的电脑；服务端 `express.contracts.NEEDS_PERSON_WAIT`，契约测试比对）：
+	// 状态词仍是「录入中」，悬浮说要做什么（12-03 B 下半截）
+	const NEEDS_PERSON_WAIT = ["express.no_writer", "express.masters_offline", "express.masters_update_needed", "express.masters_failed"];
+	p.express_waiting = row => (row?.ledger_state === "held" && NEEDS_PERSON_WAIT.includes(row?.ledger_reason || "")
+		? __(EXPRESS_REASONS[row.ledger_reason]) : row?.ledger_state !== "queued" ? ""
 		: row?.ledger_waiting === "express_open" ? __("express.error.ACCOUNT_BUSY_LOCKED") : p.waiting_computer(row?.ledger_reason));
 	p.express = async (doctype, name, reload) => {
 		const api = "pearnly_erp_portal.express.api.";

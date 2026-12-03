@@ -1089,6 +1089,52 @@ class LineItems(Base):
         self.assertEqual(self.begin("LI-1"), [{"type": "text", "text": "express.error.STOCK_ACC_GROUP_UNFIT"},
                                               {"card": "LI-1", "save": False}])
 
+    def test_a_wait_a_person_must_clear_is_said_before_the_card_and_save_stays(self):
+        """12-03 B 下半截：判定在等要人处理的事（没有能写的电脑、电脑没开…）：卡前先说那句原因，卡上「保存」照留；在读的不说。"""
+        self.add("LI-1", [self.row(True, product="P1")], warehouse="WH-1")
+        self.judge.facts["I:LI-1"] = {"state": "waiting", "reason": "express.masters_offline", "wait": "offline"}
+        first, card = self.begin("LI-1")
+        self.assertEqual(card, {"card": "LI-1"})
+        self.assertEqual(first["type"], "text")
+        self.assertIn("express.reason.offline", first["text"])
+
+    def test_a_ticket_still_reading_its_masters_asks_after_the_read_instead_of_a_bare_card(self):
+        """12-03 E11-B：主档还在读（判定等待、会自己好）：不直接出卡，先说「对方 · 单号 / 正在读取」并挂在主档读完上；读完接着问
+        剩下的题（抵不抵…）再出卡。每张只等一次，第二次照出卡。"""
+        from pearnly_core.line_ui import receipt as line_receipt
+
+        self.add("LI-1", [self.row(True, product="P1")], warehouse="WH-1")
+        self.judge.facts["I:LI-1"] = {"state": "waiting", "reason": "express.masters_reading", "wait": "reading"}
+        watched = []
+        self.enterContext(patch.object(line_questions, "_read_topic", return_value="cc-request:erp_masters:BK-1"))
+        self.enterContext(patch.object(line_receipt, "watch", side_effect=lambda key, to, **kw: watched.append((key, to, kw))
+                                       or True))
+        sent = []
+        self.enterContext(patch.object(line_questions, "send", side_effect=lambda to, messages, token="": sent.append(messages)))
+        note, = self.begin("LI-1")
+        self.assertIn("express.reason.reading", note["text"])
+        self.assertNotIn("quickReply", note)
+        (key, _to, kw), = watched
+        self.assertEqual(kw["topics"], ["cc-request:erp_masters:BK-1"])
+        self.assertEqual(kw["args"]["name"], "LI-1")
+        # 读完：账套里认出了，这张还有一题（小票税额抵不抵）
+        self.judge.facts.clear()
+        self.judge.docs["I:LI-1"] = [{**VAT, "subject": "s"}]
+        frappe.session.user = "buyer"
+        try:
+            line_questions.read_done(**kw["args"])
+        finally:
+            frappe.session.user = "Guest"
+        question, = sent[-1]
+        self.assertEqual(self.labels(question)[0], "expense")
+        self.press(question, 0)
+        self.assertEqual(self.replies[-1], [{"card": "LI-1"}])
+        # 同一张再判出在读（例如又读一次）：不再挂，照出卡
+        self.judge.facts["I:LI-1"] = {"state": "waiting", "reason": "express.masters_reading", "wait": "reading"}
+        payload = line_flow.choices("U1")
+        self.assertEqual(line_questions._finished(payload, self.docs["LI-1"]), [{"card": "LI-1"}])
+        self.assertEqual(len(watched), 1)
+
     def test_a_ticket_with_nothing_to_ask_gets_its_card_at_once(self):
         self.add("LI-1", [self.row(True, product="P1")], warehouse="WH-1")
         self.judge.docs["I:LI-1"] = [{**VAT, "subject": "s", "value": "claim", "source": precheck_card.REMEMBERED}]

@@ -42,13 +42,16 @@ PAY_KEY, PARTY_KEY, BOOKS_KEY = (c.item_key(r["kind"], r["subject"]) for r in (P
 class Backend:
     """替身判定：每张单的项按 ``docs`` 给；记住的答案（``remember``）下次取卡时成为已定；``refuse`` 里的值记答时被产品拒。"""
 
-    def __init__(self, docs, parties=()):
-        self.docs, self.parties = docs, list(parties)
+    def __init__(self, docs, parties=(), waits=None):
+        self.docs, self.parties, self.waits = docs, list(parties), dict(waits or {})
         self.memory, self.records, self.refuse, self.denied, self.serial = {}, [], set(), set(), 0
 
     def card(self, company, doc_ids):
         merged = []
         for doc_id in doc_ids:
+            if doc_id in self.waits:  # 等电脑的单：只有等待事实（``wait`` 是在等什么）
+                merged.append({"doc_id": doc_id, "state": c.WAITING, "wait": self.waits[doc_id]})
+                continue
             items = []
             for raw in self.docs.get(doc_id) or ():
                 found = self.memory.get((raw["kind"], raw["subject"]))
@@ -337,6 +340,17 @@ class Queue(Fixture):
         self.assertEqual([b["ref"] for b in out["finished"]], ["I-2"])
         self.assertEqual(out["status"], ask.ASKING)
         self.assertEqual(self.payload[ask.KEY]["current"]["ref"], "I-1")
+
+    def test_a_ticket_still_reading_its_masters_says_so_when_finished(self):
+        """12-03 E11-B：在等电脑读主档（会自己好）的单问完交回时带 ``waiting``，产品可等读完再交一次；要人处理的不带。"""
+        reading = self.start(Backend({}, waits={"d1": c.WAIT_READING}))
+        self.assertEqual(reading["finished"][0]["waiting"], [{"doc_id": "d1", "reason": "", "wait": "reading"}])
+        for wait in (c.WAIT_OFFLINE, c.WAIT_NO_WRITER, ""):
+            self.payload = {}
+            out = self.start(Backend({}, waits={"d1": wait}))
+            self.assertNotIn("waiting", out["finished"][0], wait)
+        self.payload = {}
+        self.assertNotIn("waiting", self.start(Backend({"d1": []}))["finished"][0])
 
     def test_remembered_answer_lets_the_next_ticket_skip(self):
         backend = Backend({"d1": [PAY], "d2": [PAY]})

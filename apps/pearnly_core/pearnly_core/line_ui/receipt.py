@@ -44,6 +44,7 @@ logger = logging.getLogger(__name__)
 WAIT_SECONDS = 55
 LOADING_SECONDS = 60  # LINE loading 的上限（5–60、步长 5）
 LIFE_SECONDS = 70  # 「待回」在 Redis 里留多久：比令牌有效期略长，过了就当没在等
+WATCH_SECONDS = 10 * 60  # :func:`watch` 的等待留多久（没有令牌，不受 1 分钟限制）
 _KEY = "pearnly:line:receipt:"
 _TOPIC = "pearnly:line:receipt-topic:"
 _OWED = "pearnly:line:receipt-owed:"
@@ -140,6 +141,28 @@ def start(key, line_user_id, reply_token, fallback_messages, wait=None, *, resum
     timer = Timer(wait, fire)
     timer.daemon = True
     timer.start()
+    return True
+
+
+def watch(key, line_user_id, *, resume, args=None, topics=(), user=None, life=WATCH_SECONDS) -> bool:
+    """不回复的等待（12-03 E11-B：识别完那一刻手里没有回复令牌）：记下 ``resume`` 与 ``topics``，落库处 :func:`wake` /
+    :func:`wake_topic` 照样排 :func:`resume`；没有令牌，:func:`settle` 不回，产品的函数自己推送并 :func:`forget`、回 None。
+    不显示三个点、没有兜底计时：兜底由产品自己做（下次这个人有动作时）。记不下回 False（调用方照旧当场出）。"""
+    if not key or not resume:
+        return False
+    try:
+        client = _store()
+        client.set(client.make_key(_KEY + key), json.dumps({
+            "token": "", "to": line_user_id or "", "mark": secrets.token_hex(8), "resume": resume, "args": args or {},
+            "user": user or getattr(getattr(frappe, "session", None), "user", "") or "",
+            "lang": getattr(frappe.local, "lang", None) or ""}, ensure_ascii=False, default=str), ex=int(life))
+        for topic in topics or ():
+            name = client.make_key(_TOPIC + topic)
+            client.sadd(name, key)
+            client.expire(name, int(life))
+    except Exception:  # noqa: BLE001
+        logger.warning("[line receipt] could not note the watch", exc_info=True)
+        return False
     return True
 
 
@@ -320,4 +343,4 @@ def after_commit(function) -> None:
 
 
 __all__ = ["LIFE_SECONDS", "OWED_SECONDS", "Timer", "WAIT_SECONDS", "LOADING_SECONDS", "after_commit", "drop_owed", "forget", "owes",
-           "pending", "resume", "resume_owed", "retry_key", "settle", "start", "wake", "wake_topic"]
+           "pending", "resume", "resume_owed", "retry_key", "settle", "start", "wake", "wake_topic", "watch", "WATCH_SECONDS"]

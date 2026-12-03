@@ -494,6 +494,8 @@ class StatusWordTables(unittest.TestCase):
         page = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/transactions.js").read_text(encoding="utf-8")
         web = re.findall(r'"([^"]+)"', page.split("const AUTO_RETRY = [", 1)[1].split("];", 1)[0])
         self.assertEqual(set(web), set(contracts.AUTO_RETRY_REASONS))
+        person = re.findall(r'"([^"]+)"', page.split("const NEEDS_PERSON_WAIT = [", 1)[1].split("];", 1)[0])
+        self.assertEqual(set(person), set(contracts.NEEDS_PERSON_WAIT))  # 列表悬浮说原因的那几种（12-03）
         self.assertEqual(set(contracts.AUTO_RETRY_REASONS), {contracts.NO_BOOK, contracts.NO_WRITER, contracts.READING,
                                                              contracts.REFUND_WAITING, contracts.MASTERS_OFFLINE,
                                                              contracts.MASTERS_UPDATE, contracts.MASTERS_FAILED})
