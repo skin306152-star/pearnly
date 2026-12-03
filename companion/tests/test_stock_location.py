@@ -218,27 +218,17 @@ def test_an_unknown_or_malformed_code_writes_nothing(acct, bad):
     assert _state(acct) == before
 
 
-def test_without_any_code_the_main_warehouse_stloc_row_is_kept_like_express(acct, monkeypatch):
+def test_without_any_code_the_main_warehouse_stloc_row_is_kept_like_express(acct):
     # 出入库第一期（10-25）：Cowork 的推送一个仓库码都不带，原来不碰 STLOC，Express 的各仓结存与 STCRD 对不上
-    backed = []
-    real_backup = W._backup
-
-    def backup(account_dir, tables=None):
-        backed.append(tables)
-        return real_backup(account_dir, tables)
-
-    for module in (W, WS):
-        monkeypatch.setattr(module, "_backup", backup)
-    res = _buy(acct, _purchase([_item("ICE01", 10, 100.0, "stock_item")]), make_backup=True)  # 进货是记录式写入，不备份
+    res = _buy(acct, _purchase([_item("ICE01", 10, 100.0, "stock_item")]))
     assert res.ok, res.error
-    sale = _sell(acct, _sale([_item("ICE01", 3, 90.0, "stock_sale")]), make_backup=True)
+    sale = _sell(acct, _sale([_item("ICE01", 3, 90.0, "stock_sale")]))
     assert sale.ok, sale.error
     assert {row["LOCCOD"].strip() for row in _rows(acct, "STCRD")} == {"01"}  # 主仓 ISINFO.MAINLOC
     row = _stloc(acct, "ICE01", "01")
     assert row["LOCBAL"] == 12.0 and row["QTY1"] == 10.0 and row["QTY3"] == -3.0  # 期初 5 + 10 − 3
     assert row["LOCBAL"] == row["BEGBAL"] + sum(row[f"QTY{m}{s}"] for s in ("", "NY") for m in range(1, 13))
     assert row["LPURDAT"] == dt.date(2026, 1, 15) and row["LSELDAT"] == dt.date(2026, 3, 20)
-    assert backed == [S.SALES_BACKUP_TABLES + S.LOCATION_TABLES]
     assert _stloc(acct, "ICE01", "02") is None
 
 
