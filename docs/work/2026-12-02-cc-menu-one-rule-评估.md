@@ -58,8 +58,9 @@
 2. **单公司自动选**（共用层 + 前端）：新建页草稿为空且「本人可选的公司」恰好一家 → 自动选上；多家不预选。
    「一家」建议统一用 **provider 的 `listing`（本人可用、已建的公司）**，不算目录里没建的账套（那些点了才建）。
 3. **产品声明要补**：
-   - Cowork：加 `pearnly_guide_ledger`（按对话公司主档 `adapter` 回 `express_local` / `mrerp`，没连接回 `none`，没公司回 `no_company`）；
-     现有各项 `ledgers` 随即生效（readback / vat / recon / pos 在 MR.ERP 公司上自动不出）。
+   - Cowork：加 `pearnly_guide_ledger`（按对话公司主档 `adapter` 回 `express_local` / `mrerp`，主档不存在回 `none`，没公司回 `no_company`）；
+     现有各项 `ledgers` 随即生效（readback / vat / pos 在 MR.ERP 公司上自动不出；recon 声明了 mrerp、可走上传账本，照出）。
+     已知项（12-03 审查）：Cowork 公司 `adapter` 必填，主档在但 Express 连接已删 / 停用时仍按本地 Express 出菜单（ERP 此时回 `none`），本分支不改，另排。
    - ERP、Cowork：采购 / 销售补 `allowed`（采购按采购功能、销售按销售功能）。
    - 代录：operator 列表照 `modes` + 账本 + 权限出；代录谁能用（`pearnly_express_operator.allowed`）不变，作为进入代录模式的闸。
 4. **前端**：新建页没公司时不画业务菜单；有公司按公司取（今晚已做）；单公司自动选在首页加载公司列表后执行一次。
@@ -70,7 +71,7 @@
   ERP 收款这类「卡里自带选公司」的流程失去从「最近」进入的入口——口径已定，接受。
 - **手机首页高度**：没公司时少一排菜单，首页更矮；选了公司后多出一排，与今天对话内一样。键盘贴底（刚修的）不受影响（菜单在输入框上方同一位置）。
 - **代录**：没公司本来就发不出（`runtime-provider.tsx` 禁止发送），改后连菜单也不出，口径一致，原来「点了报错」的情况消失。
-- **Cowork**：MR.ERP 公司上 readback / vat / recon / pos 不再出现（原来出了也做不了）。
+- **Cowork**：MR.ERP 公司上 readback / vat / pos 不再出现（原来出了也做不了）；recon 可上传账本，照出。
 - **服务端防线**：`set_business` / `run.start` 同一判据，旧页面硬交也被拒。
 
 ## 4. 上下游、隔离、入口、共用件

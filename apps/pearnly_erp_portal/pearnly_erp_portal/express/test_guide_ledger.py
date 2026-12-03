@@ -34,7 +34,6 @@ class GuideLedger(unittest.TestCase):
         self.of_session.assert_called_once_with("S1")
 
 
-
 class MenuRule(unittest.TestCase):
     """12-02 一套菜单规则：采购 / 销售各按自己的功能出（`access.guard`，同网页）；本人可见的公司恰好一家才自动选。"""
 
@@ -56,6 +55,7 @@ class MenuRule(unittest.TestCase):
         for visible, want in (({"CO-1"}, "CO-1"), ({"CO-1", "CO-2"}, ""), (set(), "")):
             with patch.object(cc_projects, "_visible", return_value=visible):
                 self.assertEqual(cc_projects.only("u@x"), want, visible)
+
 
 if __name__ == "__main__":
     unittest.main()
