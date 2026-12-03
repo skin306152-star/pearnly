@@ -51,7 +51,11 @@ for package in ("pearnly_cowork", "pearnly_cowork.assistant", "pearnly_cowork.hi
 _module("pearnly_cowork.push.lifecycle", result_unknown=lambda status, reason: status == "manual" and "UNKNOWN" in str(reason))
 sys.modules["pearnly_cowork.push"].lifecycle = sys.modules["pearnly_cowork.push.lifecycle"]
 operator_source = _module("pearnly_cowork.assistant.operator_source")
-tools = _module("pearnly_cowork.assistant.tools", _primary=lambda pages: 0, _reason=lambda code: f"why:{code}")
+OWN_TAX = "0105561000038"   # 本公司税号（判方向替身：票上声明的优先，再看卖方 / 买方是不是本公司，同 `tools.judged_direction`）
+tools = _module("pearnly_cowork.assistant.tools", _primary=lambda pages: 0, _reason=lambda code: f"why:{code}",
+                direction_anchors=lambda: None,
+                judged_direction=lambda page, *_a: page.get("direction") or (
+                    "sales" if page.get("seller_tax") == OWN_TAX else "purchase" if page.get("buyer_tax") == OWN_TAX else ""))
 document_checks = _module("pearnly_cowork.assistant.document_checks",
                           record=lambda *a, **kw: CALLS["record"].append((a, kw)))
 storage = _module("pearnly_cowork.history.storage")
@@ -153,6 +157,19 @@ class Walk(Base):
                          ("ISUZU", "107.00", "50"))
         self.docs["H1"]["pages"][0]["fields"]["direction"] = "sales"
         self.assertEqual(G.review(CTX, ["H1"])["rows"][0]["face"]["party_name"], "Us")
+
+    def test_a_sales_ticket_without_a_declared_direction_shows_the_buyer_as_the_other_party(self):
+        # 12-03 测试机 C2：交识别时方向空，销售票复核卡「对方」显示成本公司（卖方）
+        fields = self.docs["H1"]["pages"][0]["fields"]
+        fields.update(direction="", seller_name="Us", seller_tax=OWN_TAX, buyer_name="Client", buyer_tax="0105536000001")
+        [row] = G.review(CTX, ["H1"])["rows"]
+        self.assertEqual((row["direction"], row["face"]["party_name"], row["face"]["party_tax"]), ("sales", "Client", "0105536000001"))
+        fields.update(seller_tax="", buyer_tax="")                  # 判不出：按这次引导的业务
+        self.assertEqual(G.review({**CTX, "business": "sales"}, ["H1"])["rows"][0]["face"]["party_name"], "Client")
+        self.assertEqual(G.review(CTX, ["H1"])["rows"][0]["face"]["party_name"], "Us")
+        fields.update(seller_tax=OWN_TAX)
+        G.edit(CTX, "H1", "party_name", "Client Co")                # 改「对方」写回买方
+        self.assertEqual((CALLS["update"][-1][1]["buyer_name"], CALLS["update"][-1][1]["seller_name"]), ("Client Co", "Us"))
 
     def test_an_edit_goes_back_onto_the_main_page_with_a_change_record(self):
         found = G.edit(CTX, "H1", "party_name", "ISUZU CO")

@@ -121,7 +121,7 @@ def direction_of(doc_id) -> str | None:
     if not doc or not doc.get("pages"):
         return None
     index, pages = _primary(doc)
-    return _direction(pages[index].get("fields") or {})
+    return _direction(doc, pages[index].get("fields") or {})
 
 
 # ── 复核 ─────────────────────────────────────────────────────────────────────
@@ -144,12 +144,21 @@ def _primary(doc):
     return (tools._primary(pages), pages) if pages else (None, pages)
 
 
-def _direction(fields) -> str:
-    return "sales" if str(fields.get("direction") or "") == "sales" else "purchase"
+def _direction(doc, fields, business: str = "") -> str:
+    """这张票是采购还是销售：同列表、资料区、写账判定一个判据（`tools.judged_direction`：票上声明的优先，再按本公司税号 / 账套税号
+    比买卖双方）；判不出按这次引导的业务，再不出当采购。12-03 测试机 C2：交识别时 ``direction`` 空，销售票一律当采购，
+    复核卡「对方」显示成本公司（卖方）。"""
+    from pearnly_cowork.assistant import tools
+
+    found = tools.judged_direction(fields, doc.get("workspace"), doc.get("push_connection"), doc.get("push_account_set"),
+                                   tools.direction_anchors())
+    if found in PARTY:
+        return found
+    return "sales" if business == "sales" else "purchase"
 
 
-def _face(fields) -> dict:
-    party = PARTY[_direction(fields)]
+def _face(fields, direction: str) -> dict:
+    party = PARTY[direction]
     out = {face: fields.get(key) for face, key in FACE_FIELDS.items()}
     out.update(party_name=fields.get(party[0]), party_tax=fields.get(party[1]), party_branch=fields.get(party[2]))
     if not out["date"]:
@@ -159,13 +168,14 @@ def _face(fields) -> dict:
     return out
 
 
-def _row(doc_id, doc) -> dict:
+def _row(doc_id, doc, business: str = "") -> dict:
     index, pages = _primary(doc)
     fields = (pages[index].get("fields") or {}) if index is not None else {}
-    face = card.face(_face(fields))
+    direction = _direction(doc, fields, business)
+    face = card.face(_face(fields, direction))
     marks = card.check(face)
     editable = [*card.EDITABLE, *(f"lines.{index}.{column}" for index in range(len(face["lines"])) for column in card.LINE_FIELDS)]
-    return {"doc_id": doc_id, "direction": _direction(fields), "version": str(doc.get("record_version") or ""), "face": face,
+    return {"doc_id": doc_id, "direction": direction, "version": str(doc.get("record_version") or ""), "face": face,
             "marks": marks["marks"], "cells": marks["cells"], "blocking": marks["blocking"], "editable": sorted(editable)}
 
 
@@ -175,7 +185,7 @@ def review(ctx, doc_ids) -> dict:
     for doc_id in _ids(doc_ids):
         doc = _read(doc_id)  # loop-query: 单据带各页字段，按存储同一个读法逐张读（同复核页），一次引导最多 DOCS_MAX 张
         if doc and doc.get("pages"):
-            rows.append(_row(doc_id, doc))
+            rows.append(_row(doc_id, doc, str(ctx.get("business") or "")))
     return {"rows": rows}
 
 
@@ -192,9 +202,10 @@ def edit(ctx, doc_id, field, value) -> dict:
         return {"refused": NOT_AVAILABLE}
     before = dict(pages[index].get("fields") or {})
     field = str(field or "")
-    face, _marks = card.edit(card.face(_face(before)), field, value)   # 改不了的格这里就拒（契约）
+    direction = _direction(doc, before, str(ctx.get("business") or ""))
+    face, _marks = card.edit(card.face(_face(before, direction)), field, value)   # 改不了的格这里就拒（契约）
     fields = dict(before)
-    party = PARTY[_direction(before)]
+    party = PARTY[direction]
     keys = []
     if field in ("party_name", "party_tax", "party_branch"):
         target = party[("party_name", "party_tax", "party_branch").index(field)]
@@ -220,7 +231,7 @@ def edit(ctx, doc_id, field, value) -> dict:
         frappe.db.rollback()
         frappe.clear_messages()
         return {"refused": "changed"}
-    return _row(str(doc_id), storage.project(saved) if not isinstance(saved, dict) else saved)
+    return _row(str(doc_id), storage.project(saved) if not isinstance(saved, dict) else saved, str(ctx.get("business") or ""))
 
 
 # ── 确定（直写）与结果 ────────────────────────────────────────────────────────
