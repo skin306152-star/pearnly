@@ -12076,7 +12076,7 @@ class AttentionPageTests(unittest.TestCase):
         run_ts(r"""
 import "cc-test-setup";
 import assert from "node:assert/strict";
-import { deviceId } from "@/lib/attention";
+import { deviceId, pageDeviceId } from "@/lib/attention";
 const box: Record<string, string> = {};
 const store = { getItem: (k: string) => box[k] ?? null, setItem: (k: string, v: string) => { box[k] = v; } };
 const first = deviceId(store);
@@ -12085,6 +12085,11 @@ assert.equal(deviceId(store), first);                    // 记住，下次同�
 box["cc-attention-device"] = "bad id!";
 assert.notEqual(deviceId(store), "bad id!");             // 认不出的换一个
 assert.match(deviceId(null), /^[A-Za-z0-9_-]{1,64}$/);   // 存不了也给一个
+// 每页上报的编号：设备编号接本页随机段，两个标签页不同、都合服务端格式（code-review：共用编号时切标签页会互相抹掉「在看」）
+const pageA = pageDeviceId(first), pageB = pageDeviceId(first);
+assert.notEqual(pageA, pageB);
+assert.ok(pageA.startsWith(first + "-"));
+assert.match(pageDeviceId("x".repeat(64)), /^[A-Za-z0-9_-]{1,64}$/);
 (globalThis as any).done();
 """, stubs={"./desktop": "export const desktop = async () => null;"})
 

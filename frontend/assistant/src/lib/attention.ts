@@ -4,7 +4,8 @@
 //     （服务端 75 秒没续算不在）；隐藏时报一次「不在」就停，空闲不发请求；
 //   - CC 桌面版桥 attention_seen（{session, visible}，同 CC 桌面版窗口 11-17 约定）：只在变化时报，托盘据此判这条提醒弹不弹；
 //     旧版桌面端不认这个方法时吞掉、页面照常。
-// 设备编号：这台浏览器自己记的一串随机字（服务端按它分设备，同一个人几台设备各报各的）。
+// 设备编号：这台浏览器自己记的一串随机字，后面再接本页的一段随机字（服务端按它分开记，同一个人几台设备、同一浏览器几个标签页
+// 各报各的：共用一个编号时，切标签页那一下后台页报的「不在」会抹掉前台页刚报的「在看」）。
 
 import { attentionSeen } from "./managed-agents/api";
 import { lookingHere, onViewChange, openSession } from "./managed-agents/activity";
@@ -29,6 +30,11 @@ export function deviceId(store: Pick<Storage, "getItem" | "setItem"> | null = sa
   }
 }
 
+/** 本页上报用的编号：这台设备的编号 + 本页一段随机字（标签页之间不互相抹掉）。 */
+export function pageDeviceId(base: string = deviceId()): string {
+  return `${base.slice(0, 54)}-${Math.random().toString(36).slice(2, 10) || "0"}`;
+}
+
 function safeStorage(): Storage | null {
   try {
     return typeof localStorage === "undefined" ? null : localStorage;
@@ -45,7 +51,7 @@ export function currentLook(): { session: string; visible: boolean } {
 /** 页面挂一次：变化时报（合并 300ms），看得见期间每 30 秒续服务端。回撤掉的函数。 */
 export function watchAttention(): () => void {
   if (typeof document === "undefined") return () => undefined;
-  const device = deviceId();
+  const device = pageDeviceId();
   let last = "";
   let settle = 0;
   let renew = 0;
