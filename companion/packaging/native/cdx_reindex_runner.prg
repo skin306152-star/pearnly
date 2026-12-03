@@ -152,6 +152,12 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
       Out("undone=" + iif(Undo(cDir, aOps, aDone, hHeads), ".T.", ".F."))
       RETURN
    ENDIF
+   Out("ops=" + LTrim(Str(Len(aOps))))
+   IF Empty(aOps)
+      Out("error=empty plan " + cPlan)
+      Out("undone=.T.")
+      RETURN
+   ENDIF
    nUndo := FCreate(cUndo)
    IF nUndo < 0
       Out("error=cannot create undo log")
@@ -163,7 +169,7 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
          aParts := hb_ATokens(aOps[i], "|")
          cKind := aParts[1]
          cTable := aParts[2]
-         Open(cDir, cTable, hHeads, nUndo, aDone)
+         OpenTable(cDir, cTable, hHeads, nUndo, aDone)
          DO CASE
          CASE cKind == "A"
             aRes := DoAppend(cTable, Pairs(aParts[3]), i, nUndo, aDone)
@@ -209,11 +215,10 @@ STATIC FUNCTION ReadLines(cFile)
    NEXT
    RETURN aOut
 
-STATIC PROCEDURE Note(nUndo, aDone, cLine)
+STATIC PROCEDURE Journal(nUndo, aDone, cLine)
    // 撤销日志:先落盘再动手(进程被杀时 companion 按它调 UNDO)
    IF nUndo >= 0
-      FWrite(nUndo, cLine + hb_eol())
-      FCommit(nUndo)
+      FWrite(nUndo, cLine + hb_eol())            // FWrite 不经缓冲直接写到系统:进程被杀也留得住
    ENDIF
    AAdd(aDone, cLine)
    RETURN
@@ -235,7 +240,7 @@ STATIC FUNCTION Pairs(cText)
    NEXT
    RETURN aOut
 
-STATIC PROCEDURE Open(cDir, cTable, hHeads, nUndo, aDone)
+STATIC PROCEDURE OpenTable(cDir, cTable, hHeads, nUndo, aDone)
    LOCAL cHead
    IF Select(cTable) > 0
       dbSelectArea(cTable)
@@ -244,7 +249,7 @@ STATIC PROCEDURE Open(cDir, cTable, hHeads, nUndo, aDone)
    IF ! hb_HHasKey(hHeads, cTable)
       cHead := ReadHead(cDir + "\" + cTable + ".DBF")
       hHeads[ cTable ] := cHead
-      Note(nUndo, aDone, "H|" + cTable + "|" + hb_StrToHex(cHead))
+      Journal(nUndo, aDone, "H|" + cTable + "|" + hb_StrToHex(cHead))
    ENDIF
    USE (cDir + "\" + cTable) ALIAS (cTable) NEW SHARED VIA "DBFCDX"
    IF NetErr()
@@ -290,11 +295,11 @@ STATIC FUNCTION Same(nF, cText)
    ENDCASE
    RETURN RTrim(xV) == RTrim(cText)
 
-STATIC FUNCTION Text(nF)
-   // 这一栏当前值 → 撤销日志里的文字(数字用足够的小数位,免得撤回时丢精度)
+STATIC FUNCTION NumText(nF)
+   // 这一栏当前值 → 撤销日志里的文字(数字记 12 位小数:双精度栏(B)写回时与原值逐位相同,只记到分位会差最后一位)
    LOCAL cT := dbStruct()[ nF ][ 2 ], xV := FieldGet(nF)
    IF cT $ "NFBYI"
-      RETURN LTrim(Str(xV, 30, 6))
+      RETURN LTrim(Str(xV, 40, 12))
    ENDIF
    RETURN ""
 
@@ -311,7 +316,7 @@ STATIC FUNCTION DoAppend(cTable, aVals, nOp, nUndo, aDone)
       hb_idleSleep(0.1)
    ENDDO
    nRec := RecNo()
-   Note(nUndo, aDone, "A|" + cTable + "|" + LTrim(Str(nRec)) + "|" + LTrim(Str(nOp)))
+   Journal(nUndo, aDone, "A|" + cTable + "|" + LTrim(Str(nRec)) + "|" + LTrim(Str(nOp)))
    FOR i := 1 TO Len(aVals)
       nF := FieldPos(aVals[ i ][ 1 ])
       IF nF > 0
@@ -335,7 +340,7 @@ STATIC FUNCTION DoSwap(cTable, nRec, aVals, nOp, nUndo, aDone)
          RETURN { .F., "conflict=" + cTable + ":" + LTrim(Str(nRec)) + ":" + aVals[ i ][ 1 ] }
       ENDIF
    NEXT
-   Note(nUndo, aDone, "S|" + cTable + "|" + LTrim(Str(nRec)) + "|" + LTrim(Str(nOp)))
+   Journal(nUndo, aDone, "S|" + cTable + "|" + LTrim(Str(nRec)) + "|" + LTrim(Str(nOp)))
    FOR i := 1 TO Len(aVals)
       nF := FieldPos(aVals[ i ][ 1 ])
       FieldPut(nF, Typed(nF, aVals[ i ][ 3 ]))
@@ -354,11 +359,11 @@ STATIC FUNCTION DoAdd(cTable, nRec, aVals, nUndo, aDone)
       nF := FieldPos(aVals[ i ][ 1 ])
       IF nF > 0
          AAdd(aNew, { nF, FieldGet(nF) + Val(aVals[ i ][ 2 ]) })
-         cLine += iif(Empty(cLine), "", ";") + aVals[ i ][ 1 ] + "=" + hb_StrToHex(Text(nF)) + ">" + ;
-                  hb_StrToHex(LTrim(Str(FieldGet(nF) + Val(aVals[ i ][ 2 ]), 30, 6)))
+         cLine += iif(Empty(cLine), "", ";") + aVals[ i ][ 1 ] + "=" + hb_StrToHex(NumText(nF)) + ">" + ;
+                  hb_StrToHex(LTrim(Str(FieldGet(nF) + Val(aVals[ i ][ 2 ]), 40, 12)))
       ENDIF
    NEXT
-   Note(nUndo, aDone, "D|" + cTable + "|" + LTrim(Str(nRec)) + "|" + cLine)
+   Journal(nUndo, aDone, "D|" + cTable + "|" + LTrim(Str(nRec)) + "|" + cLine)
    FOR i := 1 TO Len(aNew)
       FieldPut(aNew[ i ][ 1 ], aNew[ i ][ 2 ])
    NEXT
@@ -384,7 +389,7 @@ STATIC FUNCTION Undo(cDir, aOps, aDone, hHeads)
       cTable := aParts[ 2 ]
       nRec := Val(aParts[ 3 ])
       BEGIN SEQUENCE WITH {| e | Break( e ) }
-         Open(cDir, cTable, hHeads, -1, {})
+         OpenTable(cDir, cTable, hHeads, -1, {})
          IF ! WaitLock(nRec)
             Out("undo_failed=" + aDone[ i ] + " lock")
             lOk := .F.

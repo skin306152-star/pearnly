@@ -21,6 +21,7 @@ import hashlib
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import traceback
@@ -113,7 +114,7 @@ def main(argv=None) -> int:
 
 
 def check(args, book: Path, base: Path) -> dict:
-    pristine, old, new, undo = base / "pristine", base / "old" / book.name, base / "new" / book.name, base / "undo" / book.name
+    pristine, old, new, undo = base / "pristine" / book.name, base / "old" / book.name, base / "new" / book.name, base / "undo" / book.name
     shutil.copytree(book, pristine)
     payload, why = plan(pristine)
     if payload is None:
@@ -145,8 +146,9 @@ def check(args, book: Path, base: Path) -> dict:
     if got_undo["ok"] or got_undo["code"] != "READBACK_VERIFY_FAILED":
         problems.append(f"forced readback failure gave {got_undo}")
     for table in TABLES:
-        if live(undo, table) != before[table]:
-            problems.append(f"undo: {table} live rows not restored")
+        after = live(undo, table)
+        if after != before[table]:
+            problems.append(f"undo: {table} live rows not restored ({first_difference(before[table], after)})")
     problems += [f"undo: {text}" for text in index_problems(args, undo, base / "rebuilt_undo", "")]
     return {"state": "fail" if problems else "ok", "why": "; ".join(problems[:8]), "docnum": got_new["docnum"],
             "invoice": payload["invoices"][0]["docnum"]}
@@ -170,6 +172,13 @@ def write(args, companion, folder: Path, payload_file: Path, *, runner: str, bre
 # ── 选发票、拼载荷 ────────────────────────────────────────────────────────────────────────────
 
 
+def _value(record, name):
+    try:
+        return record[name]
+    except Exception:   # 真账里有坏日期等读不了的栏：当空值（只用来挑发票，比对用原始字节）
+        return None
+
+
 def rows(acct: Path, table: str, live_only=True):
     path = Path(acct) / f"{table}.DBF"
     if not path.is_file():
@@ -178,7 +187,7 @@ def rows(acct: Path, table: str, live_only=True):
     t.open(dbf.READ_ONLY)
     try:
         source = S.live_rows(t) if live_only else t
-        return [{f.upper(): r[f] for f in t.field_names} for r in source]
+        return [{f.upper(): _value(r, f) for f in t.field_names} for r in source]
     finally:
         t.close()
 
@@ -214,16 +223,42 @@ def plan(acct: Path):
 
 
 def live(acct: Path, table: str):
-    return [{k: v for k, v in r.items() if k not in IGNORED} for r in rows(acct, table)]
+    """未删行的原始字节（录入时刻 CHGTIM 那一段抹成空格），按行号排：比逐字段更严，也不怕真账里读不了的坏日期。"""
+    from dbf.constants import LENGTH, START
+
+    path = Path(acct) / f"{table}.DBF"
+    if not path.is_file():
+        return []
+    t = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_ONLY)
+    try:
+        spans = [(t[0]._meta[name][START], t[0]._meta[name][LENGTH]) for name in t.field_names
+                 if name.upper() in IGNORED] if len(t) else []
+        # 双精度栏（B）按数值比到 6 位小数：Harbour 撤回时按文字写回，与原值可能差最后一位二进制（约 1e-10，到分位完全相同）
+        doubles = [t[0]._meta[name][START] for name in t.field_names if t.field_info(name)[0] == ord("B")] if len(t) else []
+        out = []
+        for r in t:
+            if dbf.is_deleted(r):
+                continue
+            data = bytearray(bytes(r._data))
+            for start, length in spans:
+                data[start:start + length] = b" " * length
+            for start in doubles:
+                value = struct.unpack("<d", bytes(data[start:start + 8]))[0]
+                data[start:start + 8] = struct.pack("<d", round(value, 6))
+            out.append((dbf.recno(r) + 1, bytes(data)))
+        return out
+    finally:
+        t.close()
 
 
 def first_difference(a, b) -> str:
     if len(a) != len(b):
         return f"{len(a)} vs {len(b)} rows"
-    for i, (x, y) in enumerate(zip(a, b)):
-        if x != y:
-            keys = [k for k in x if x[k] != y.get(k)]
-            return f"row {i + 1} fields {keys[:6]}: {[x[k] for k in keys[:3]]} vs {[y[k] for k in keys[:3]]}"
+    for (na, x), (nb, y) in zip(a, b):
+        if na != nb or x != y:
+            at = next((i for i, (p, q) in enumerate(zip(x, y)) if p != q), -1)
+            return f"row {na}/{nb} byte {at}: {x[max(0, at - 8):at + 16]!r} vs {y[max(0, at - 8):at + 16]!r}"
     return "?"
 
 
