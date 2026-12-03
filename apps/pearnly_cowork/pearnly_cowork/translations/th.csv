@@ -1901,6 +1901,7 @@ The document file is damaged or cannot be decompressed.,ไฟล์เอกส
 The document reader is unavailable. Contact your administrator.,บริการอ่านเอกสารไม่พร้อมใช้งาน กรุณาติดต่อผู้ดูแลระบบ
 The document sections are incomplete or invalid.,ส่วนข้อมูลของเอกสารไม่ครบถ้วนหรือไม่ถูกต้อง
 "The earlier version of this invoice is still in Express. Delete it in Express, or choose Send anyway","เอกสารฉบับก่อนหน้ายังอยู่ใน Express กรุณาลบใน Express ก่อน หรือเลือก ""ยืนยันการส่ง"""
+The entry could not be fully undone after a failed write. Check it in Express,บันทึกไม่สำเร็จและยกเลิกได้ไม่ครบ โปรดตรวจสอบใน Express
 The entry does not balance. Check the amounts,ยอดเดบิตและเครดิตไม่เท่ากัน กรุณาตรวจสอบยอดเงิน
 The export contains an invalid or repeated history reference.,ข้อมูลส่งออกมีรหัสอ้างอิงประวัติที่ไม่ถูกต้องหรือซ้ำกัน
 The file check is busy. It will be retried.,ระบบตรวจไฟล์ไม่ว่าง ระบบจะลองใหม่ภายหลัง
@@ -2030,6 +2031,7 @@ The uploaded file was not received. It will be sent again.,ไม่ได้ร
 The uploaded file was not received. Please upload again.,ไม่ได้รับไฟล์ที่อัปโหลด กรุณาอัปโหลดใหม่
 The verified ERP export details are invalid.,ข้อมูล ERP ที่ยืนยันแล้วสำหรับการส่งออกไม่ถูกต้อง
 The worksheet row or column information is invalid.,ข้อมูลแถวหรือคอลัมน์ของเวิร์กชีตไม่ถูกต้อง
+The write failed and could not be fully undone,บันทึกไม่สำเร็จและยกเลิกได้ไม่ครบ
 The เงินสด supplier in MR.ERP is not on a cash or bank account.,ผู้จำหน่าย เงินสด ใน MR.ERP ไม่ได้ผูกกับบัญชีเงินสดหรือธนาคาร
 Then,ให้ทำ
 There is not enough balance to read the scanned or photographed document. Top up and try again.,ยอดคงเหลือไม่เพียงพอสำหรับการอ่านเอกสารสแกนหรือรูปถ่าย กรุณาเติมเงินแล้วลองใหม่
@@ -3756,6 +3758,7 @@ intake.error.UNIT_CODE_NOT_FOUND,ไม่พบหน่วยนับนี�
 intake.error.USER_ABORTED_BUSY,ยกเลิกการส่งแล้วเนื่องจากชุดบัญชีกำลังถูกใช้งาน กรุณาปิด Express แล้วส่งใหม่
 intake.error.VOID_DOCUMENT_CHANGED,เอกสารนี้ถูกแก้ไขใน Express แล้ว กรุณาตรวจสอบใน Express
 intake.error.VOID_DOCUMENT_NOT_FOUND,ไม่พบเอกสารนี้ใน Express
+intake.error.WRITE_UNDO_INCOMPLETE,บันทึกไม่สำเร็จและยกเลิกได้ไม่ครบ
 intake.error.account_not_in_chart,มีรหัสบัญชีที่ไม่อยู่ในผังบัญชีของ Express กรุณาตรวจการตั้งค่าบัญชี
 intake.error.account_set_not_allowed,CC เดสก์ท็อปยังไม่ได้รับสิทธิ์ชุดบัญชีนี้ กรุณาตรวจสอบชุดบัญชีใน CC เดสก์ท็อป
 intake.error.agent_failed,CC เดสก์ท็อปไม่สามารถบันทึกเอกสารนี้ได้ ระบบจะลองใหม่อัตโนมัติ

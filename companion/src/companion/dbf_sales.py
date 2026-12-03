@@ -886,6 +886,25 @@ def _update_arbal(
     return {}
 
 
+def arbal_ops(account_dir: Path, cuscod: str, docdat, doctype: str, total: Decimal) -> Tuple[list, dict]:
+    """共享增量写（``shared_write``）用：同 :func:`_update_arbal` 的规则，算成操作清单而不写盘——客户那一行（未删）的月桶按增量加，
+    没有就照旧追加一行。判不出期就不写桶，回 ``({}, {"arbal_not_written": 原因})``。"""
+    from . import shared_write as W
+
+    field, why = fiscal_period.resolve_month_field(account_dir, docdat, doctype.upper())
+    if field is None:
+        log.warning("ARBAL 月桶未写(会计需人工补记):%s", why)
+        return [], {"arbal_not_written": why}
+    t = _open(account_dir, "ARBAL", dbf.READ_ONLY)
+    try:
+        for r in S.live_rows(t):
+            if (r.CUSCOD or "").strip() == cuscod:
+                return [W.Add("ARBAL", W.recno(r), {field: Decimal(total)})], {}
+    finally:
+        t.close()
+    return [W.Append("ARBAL", {"CUSCOD": cuscod, field: _f(total)})], {}
+
+
 # 写后读回只核对**本次追加**的行:写入前记下这几张表的行数,之后追加的行记录号都 >= 它。
 _VERIFY_TABLES = ("ARTRN", "STCRD", "GLJNLIT", "ISVAT")
 

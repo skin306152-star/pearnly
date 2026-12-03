@@ -344,6 +344,24 @@ def move_party_balance(account_dir: Path, table: str, code: str, amount: Decimal
         t.close()
 
 
+def party_balance_ops(account_dir: Path, table: str, code: str, amount: Decimal) -> list:
+    """共享增量写（``shared_write``）用：同 :func:`move_party_balance` 的余额那一半，算成「按增量加」的操作（锁内重读再加，别人同时改的
+    照样算进去）。老表没有 ``BALANCE`` 或找不到这个码回空清单。"""
+    from . import shared_write as W
+
+    t = _open(Path(account_dir), table, dbf.READ_ONLY)
+    try:
+        if "BALANCE" not in {name.upper() for name in t.field_names}:
+            return []
+        field = PARTY_CODE[table]
+        for r in S.live_rows(t):
+            if (getattr(r, field) or "").strip() == code:
+                return [W.Add(table, W.recno(r), {"BALANCE": Decimal(str(amount))})]
+        return []
+    finally:
+        t.close()
+
+
 def _cash_customer(account_dir: Path) -> str:
     """这套账自己唯一的现金客户(名称是「เงินสด / ขายสด / cash…」);没有或不止一个返回空串。"""
     t = _open(account_dir, "ARMAS", dbf.READ_ONLY)

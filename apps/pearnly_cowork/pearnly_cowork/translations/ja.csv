@@ -1901,6 +1901,7 @@ The document file is damaged or cannot be decompressed.,文書ファイルが破
 The document reader is unavailable. Contact your administrator.,文書の読み取り機能が利用できません。管理者にお問い合わせください。
 The document sections are incomplete or invalid.,文書の論理単位が不完全または無効です。
 "The earlier version of this invoice is still in Express. Delete it in Express, or choose Send anyway",この伝票の前の版が Express に残っています。Express で削除するか「このまま送信」を選んでください
+The entry could not be fully undone after a failed write. Check it in Express,書き込みに失敗し、元に戻しきれませんでした。Express で確認してください
 The entry does not balance. Check the amounts,仕訳の貸借が合いません。金額を確認してください
 The export contains an invalid or repeated history reference.,エクスポート対象に無効または重複した履歴参照があります。
 The file check is busy. It will be retried.,ファイル確認が混み合っています。再試行します。
@@ -2030,6 +2031,7 @@ The uploaded file was not received. It will be sent again.,アップロードさ
 The uploaded file was not received. Please upload again.,アップロードしたファイルを受け取れませんでした。もう一度アップロードしてください。
 The verified ERP export details are invalid.,確認済みの ERP エクスポート情報が無効です。
 The worksheet row or column information is invalid.,ワークシートの行または列の情報が無効です。
+The write failed and could not be fully undone,書き込みに失敗し、元に戻しきれませんでした。Express で確認してください
 The เงินสด supplier in MR.ERP is not on a cash or bank account.,MR.ERP の仕入先「เงินสด」の勘定が現金・預金勘定ではありません。
 Then,実行
 There is not enough balance to read the scanned or photographed document. Top up and try again.,残高が不足しているため、スキャンや写真の書類を読み取れません。チャージしてからもう一度お試しください。
@@ -3756,6 +3758,7 @@ intake.error.UNIT_CODE_NOT_FOUND,Express にこの単位がありません
 intake.error.USER_ABORTED_BUSY,会計データが使用中のため送信を中止しました。Express を閉じてから再送信してください
 intake.error.VOID_DOCUMENT_CHANGED,この伝票は Express で変更されています。Express で確認してください
 intake.error.VOID_DOCUMENT_NOT_FOUND,この伝票は Express にありません
+intake.error.WRITE_UNDO_INCOMPLETE,書き込みに失敗し、元に戻しきれませんでした。Express で確認してください
 intake.error.account_not_in_chart,使う勘定科目が Express の勘定科目表にありません。科目設定を確認してください
 intake.error.account_set_not_allowed,CC デスクトップにこの会計データが許可されていません。CC デスクトップの会計データを確認してください
 intake.error.agent_failed,CC デスクトップが書き込めませんでした。自動で再試行します

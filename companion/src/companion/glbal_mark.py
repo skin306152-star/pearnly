@@ -117,15 +117,7 @@ def mark(account_dir, entries: Iterable) -> List[str]:
         for text in skipped:
             _note(text)
         return skipped
-    calendar = fiscal_period.load(account_dir)
-    wanted = {}  # (科目, 部门) -> {位}
-    skipped: List[str] = []
-    for acc, dep, day in cells:
-        period = calendar.locate(day) if (calendar is not None and day is not None) else None
-        if period is None:
-            skipped.append(f"{acc}|{dep}|{day}: {REASON_PERIOD}")
-            continue
-        wanted.setdefault((acc, dep), set()).add(position(period))
+    wanted, skipped = _wanted(account_dir, cells)
     changed = []  # (recno, 位)
     appended = []  # (recno, 科目, 部门)
     table = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
@@ -141,19 +133,12 @@ def mark(account_dir, entries: Iterable) -> List[str]:
             if not spots:
                 continue
             found.add(key)
-            state = str(rec[FIELD] or "")
-            text = list(state.ljust(max(len(state), max(spots))))
-            touched = False
-            for index in sorted(spots):
-                if text[index - 1] == DONE:
-                    text[index - 1] = PENDING
-                    touched = True
-                    changed.append((dbf.recno(rec), index))
-                elif text[index - 1] not in (PENDING, NEVER):
-                    skipped.append(f"{key[0]}|{key[1]}|{index}: {REASON_STATE}")
+            text, touched, odd = _marked(str(rec[FIELD] or ""), spots, key)
+            skipped += odd
+            changed += [(dbf.recno(rec), index) for index in touched]
             if touched:
                 with rec as fields:
-                    fields[FIELD] = "".join(text)
+                    fields[FIELD] = text
         for acc, dep in wanted:
             if (acc, dep) not in found:  # 照原生追加一行：计算状态全空格（这一期还没算过），不用再标
                 S.append_native(table, {"ACCNUM": acc, "DEPCOD": dep})
@@ -169,6 +154,74 @@ def mark(account_dir, entries: Iterable) -> List[str]:
     for text in skipped:
         _note(text)
     return skipped
+
+
+def _wanted(account_dir, cells) -> Tuple[dict, List[str]]:
+    """要标的格 → ``({(科目, 部门): {位}}, 判不出期间的格)``。"""
+    calendar = fiscal_period.load(account_dir)
+    wanted: dict = {}
+    skipped: List[str] = []
+    for acc, dep, day in cells:
+        period = calendar.locate(day) if (calendar is not None and day is not None) else None
+        if period is None:
+            skipped.append(f"{acc}|{dep}|{day}: {REASON_PERIOD}")
+            continue
+        wanted.setdefault((acc, dep), set()).add(position(period))
+    return wanted, skipped
+
+
+def _marked(state: str, spots, key) -> Tuple[str, List[int], List[str]]:
+    """一行的计算状态 → (标完的状态, 真改了的位, 状态不明没标的格)：只把 ``'1'`` 改成 ``'0'``。"""
+    text = list(state.ljust(max(len(state), max(spots))))
+    touched, odd = [], []
+    for index in sorted(spots):
+        if text[index - 1] == DONE:
+            text[index - 1] = PENDING
+            touched.append(index)
+        elif text[index - 1] not in (PENDING, NEVER):
+            odd.append(f"{key[0]}|{key[1]}|{index}: {REASON_STATE}")
+    return "".join(text), touched, odd
+
+
+def ops(account_dir, entries: Iterable) -> list:
+    """共享增量写（``shared_write``）用：同 :func:`mark` 的规则，算成操作清单而不写盘——要改的行比对后把 ``CALSTA`` 换成标好的值，
+    没有的「科目 + 部门」行照原生追加（索引由 runner 增量维护，不再重建）。没标上的格照旧记进 :func:`collecting`。"""
+    from . import shared_write as W
+
+    cells = _cells(account_dir, entries)
+    if not cells:
+        return []
+    path = Path(account_dir) / f"{TABLE}.DBF"
+    if not path.is_file():
+        for acc, dep, _day_ in cells:
+            _note(f"{acc}|{dep}|: {REASON_NO_TABLE}")
+        return []
+    wanted, skipped = _wanted(account_dir, cells)
+    out: list = []
+    table = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    table.open(dbf.READ_ONLY)
+    try:
+        if FIELD not in {name.upper() for name in table.field_names}:
+            skipped += [f"{acc}|{dep}|{index}: {REASON_NO_TABLE}" for (acc, dep), spots in wanted.items() for index in spots]
+            wanted = {}
+        found = set()
+        for rec in S.live_rows(table):
+            key = (_text(rec["ACCNUM"]), _text(rec["DEPCOD"]))
+            spots = wanted.get(key)
+            if not spots:
+                continue
+            found.add(key)
+            state = str(rec[FIELD] or "")
+            text, touched, odd = _marked(state, spots, key)
+            skipped += odd
+            if touched:
+                out.append(W.Swap(TABLE, W.recno(rec), {FIELD: (state, text)}))
+        out += [W.Append(TABLE, {"ACCNUM": acc, "DEPCOD": dep}) for acc, dep in wanted if (acc, dep) not in found]
+    finally:
+        table.close()
+    for text in skipped:
+        _note(text)
+    return out
 
 
 def _verify(path: Path, changed: List[Tuple[int, int]]) -> None:
@@ -203,4 +256,4 @@ def _verify_appended(path: Path, appended: List[Tuple[int, str, str]]) -> None:
         table.close()
 
 
-__all__ = ["TABLE", "collecting", "mark"]
+__all__ = ["TABLE", "collecting", "mark", "ops"]
