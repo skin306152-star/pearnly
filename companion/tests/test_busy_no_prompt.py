@@ -59,7 +59,8 @@ def test_a_line_receipt_while_express_has_the_book_open_waits_without_a_prompt_t
     pw = _computer(monkeypatch, acct)
     assert not hasattr(pw, "busy_prompt")   # 没有询问框这回事了
     server = _Server(_payload())
-    monkeypatch.setattr(account_lock, "_exclusive_error", _held_by_express("ISRUN", "ARTRN"), raising=False)
+    # 收款照写（12-03）：Express 单据窗口共享打开不拦，要等的是独占打开（重算 / 重建索引这类）
+    monkeypatch.setattr(account_lock, "_shared_error", _held_by_express("ISRUN", "ARTRN"), raising=False)
     before = _snapshot(acct)
     started = time.monotonic()
     for _ in range(3):   # 服务端歇一会儿又派来、人在 Express 里一直没关
@@ -67,7 +68,7 @@ def test_a_line_receipt_while_express_has_the_book_open_waits_without_a_prompt_t
     assert time.monotonic() - started < 10   # 取任务线程没在等人
     assert _snapshot(acct) == before and server.writes == []
     assert server.waits == [("PC1", "ACCOUNT_BUSY_LOCKED", "waiting_lock")] * 3
-    monkeypatch.setattr(account_lock, "_exclusive_error", lambda path: 0, raising=False)   # Express 关了
+    monkeypatch.setattr(account_lock, "_shared_error", lambda path: 0, raising=False)   # 独占的维护做完了
     assert pw.handle_task(_cfg("ERP"), server.queue_for("PC1"), server.lease(), None, "zh") is None
     assert server.writes == [("PC1", "RE2403080")] and server.lease() is None
 
@@ -76,11 +77,11 @@ def test_two_computers_on_one_book_both_keep_going_and_write_it_once(acct, monke
     """同一本账套两台电脑都报了（11-13 测试机1、测试机2）：Express 开着时两台轮流领到、都按「等账套」回报、都不卡；关了以后只写一次。"""
     first, second = _computer(monkeypatch, acct), _computer(monkeypatch, acct)
     server = _Server(_payload())
-    monkeypatch.setattr(account_lock, "_exclusive_error", _held_by_express("ISRUN"), raising=False)
+    monkeypatch.setattr(account_lock, "_shared_error", _held_by_express("ISRUN"), raising=False)   # 独占打开（12-03 照写）
     for _ in range(2):
         for name, pw in (("PC1", first), ("PC2", second)):
             assert pw.handle_task(_cfg("ERP"), server.queue_for(name), server.lease(), None, "zh") == "waiting_lock"
-    monkeypatch.setattr(account_lock, "_exclusive_error", lambda path: 0, raising=False)
+    monkeypatch.setattr(account_lock, "_shared_error", lambda path: 0, raising=False)
     for name, pw in (("PC2", second), ("PC1", first)):
         task = server.lease()
         if task is not None:

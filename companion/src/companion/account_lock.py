@@ -67,6 +67,49 @@ def _files(folder: Path) -> dict:
         return {entry.name.upper(): Path(entry.path) for entry in entries if entry.is_file()}
 
 
+_GENERIC_WRITE = 0x40000000
+_FILE_SHARE_READ_WRITE = 0x1 | 0x2
+
+
+def _shared_error(path) -> int:
+    """以「读写 + 共享读写」打开 ``path``（共享增量写 runner 打开表的方式）后立即关闭：成功回 0，否则回 Win32 错误码。非 Windows 恒 0。"""
+    if sys.platform != "win32":
+        return 0
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = kernel32.CreateFileW
+    create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD,
+                       wintypes.HANDLE]
+    create.restype = wintypes.HANDLE
+    invalid = ctypes.cast(-1, wintypes.HANDLE).value
+    handle = create(str(path), _GENERIC_READ | _GENERIC_WRITE, _FILE_SHARE_READ_WRITE, None, _OPEN_EXISTING,
+                    _FILE_ATTRIBUTE_NORMAL, None)
+    if handle == invalid:
+        return ctypes.get_last_error()
+    kernel32.CloseHandle(handle)
+    return 0
+
+
+def exclusive_tables(account_dir: str | Path, tables) -> list:
+    """这几张表里有哪些现在被别处**独占**（共享打开都不让）：逐张以共享增量写自己打开的方式（读写 + 共享读写）试开 ``.DBF`` 与
+    ``.CDX``，共享 / 锁冲突算独占。Express 单据窗口是共享打开（不拦，照写）；重算、期末结账、重建索引、PACK 这类维护动作独占打开（拦）。
+    其它同 :func:`busy_tables`（文件不存在不试、只探测不持有、按传入顺序去重）。收款共享增量写用（12-03 照写）。"""
+    if not account_dir:
+        return []
+    folder = Path(account_dir)
+    try:
+        present = _files(folder)
+    except OSError:
+        return []
+    held = []
+    for table in dict.fromkeys(str(t).upper() for t in tables or ()):
+        for ext in _PROBE_EXTS:
+            path = present.get(table + ext)
+            if path is not None and busy_from_winerror(_shared_error(path)):
+                held.append(table)
+                break
+    return held
+
+
 def busy_tables(account_dir: str | Path, tables) -> list:
     """这几张表里有哪些现在拿不到独占（别处开着）：逐张试开 ``<表>.DBF`` 与 ``<表>.CDX``，文件不存在的不试；共享 / 锁冲突算占用，
     别的错误不算（交正常写盘路径如实暴露）。返回被占的表名（按传入顺序，去重）；都能开回空列表。只探测，不持有句柄。
