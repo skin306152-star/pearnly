@@ -213,7 +213,14 @@ def run(line_user_id: str) -> None:
         frappe.set_user("Guest")
         # 各产品处理入口按本人 LINE 的语言设 frappe.local.lang；后台任务里不先标「已定」，锁定版 Frappe 第一次翻译会按任务用户
         # （Guest → 站点语言泰文）重设，这个任务处理的第一条事件就整条回成泰文（已知问题 #7 同类，`execution.language`）
-        language.settle("")
+        # 定成 Frappe 原来给 Guest 的那个（站点语言）：处理入口没设语言就回事件的路径（过期提示等）照旧，不变成进程默认的英文
+        try:
+            from frappe.translate import get_user_lang
+
+            site = get_user_lang("Guest")
+        except Exception:  # noqa: BLE001 —— 取不到就只标「已定」，各产品入口照常按本人设
+            site = ""
+        language.settle(site)
         drain(line_user_id, holder)
 
 
