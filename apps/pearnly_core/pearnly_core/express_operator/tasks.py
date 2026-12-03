@@ -477,6 +477,18 @@ def leave_out(name, action: str, doc_ids) -> dict:
     return {"left_out": kept[-LEFT_OUT_MAX:]}
 
 
+def put_back(name, doc_ids) -> list:
+    """开始后（任意状态）把这几张从「这次不录」拿出来：用户在同一对话说「那张也录」、同意现在录，下一份写入计划才会列它。回剩下的。"""
+    doc = _own(name, for_update=True)
+    _require_company(doc.company)
+    wanted = {str(d) for d in doc_ids or [] if d}
+    kept = [d for d in left_out(doc) if d not in wanted]
+    if len(kept) != len(left_out(doc)):
+        doc.left_out = frappe.as_json(kept) if kept else ""
+        _save(doc)
+    return kept
+
+
 def take_controls(name) -> list:
     """CC 页面取走还没做的跳过 / 重做（取走即清空，做没做成看任务进度）。"""
     doc = _own(name, for_update=True)
@@ -521,19 +533,26 @@ NOT_IN_TASK = "not_in_task"
 RESULT_UNKNOWN_SKIP = "last_write_result_unknown"  # 同 `api.waiting` 的跳过原因
 
 
-def rehand(doc, doc_ids, answers=None, again=()) -> tuple:
+def rehand(doc, doc_ids, answers=None, again=(), fresh=(), groups=None) -> tuple:
     """写入计划在交过一次的任务里再开始（11-30 云端真机：第一次一张没录成、补答后再点「写入」被判「请求无效」）：``doc`` 是
     调用方加锁读出的任务。这个任务里「未完成」的单带着答案在同一任务里重交（同 :func:`answer` 的路：先问产品此刻状态、按原批次号
-    交回）；在排 / 在录 / 已入账 / 结果不明 / 已跳过 / 不在这个任务里的不交，逐张给原因。回 ``(交了的结果行, 跳过的 [{doc_id, reason}])``。"""
+    交回）；在排 / 在录 / 已入账 / 结果不明 / 已跳过的不交，逐张给原因。``fresh``：不在这个任务里、此刻仍在这家这个月待录清单里的
+    （调用方按 `api.waiting` 认过，如开始前说过不录、后来又说要录的，12-03）——作为新的一行交进同一任务；其余不在任务里的照旧
+    ``not_in_task``。回 ``(交了的结果行, 跳过的 [{doc_id, reason}])``。"""
     answers = answers if isinstance(answers, dict) else {}
     again = {str(doc_id) for doc_id in again or ()}
     rows = {r.doc_id: r for r in doc.get("documents") or []}
     wanted = list(dict.fromkeys(str(doc_id) for doc_id in doc_ids or () if doc_id))
     _refresh(doc, [rows[doc_id] for doc_id in wanted if doc_id in rows and rows[doc_id].state in OPEN_STATES])
-    handed, skipped = [], []
+    handed, skipped, fresh = [], [], {str(doc_id) for doc_id in fresh or ()}
     for doc_id in wanted:
         row = rows.get(doc_id)
-        if row is None:
+        if row is None and doc_id in fresh:
+            row = doc.append("documents", {"doc_id": doc_id, "doc_group": (groups or {}).get(doc_id) or None,
+                                           "state": "not_done", "reason": ""})
+            rows[doc_id] = row
+            handed.append(row)
+        elif row is None:
             skipped.append({"doc_id": doc_id, "reason": NOT_IN_TASK})
         elif row.state == "not_done" and row.reason == RESULT_UNKNOWN:
             skipped.append({"doc_id": doc_id, "reason": RESULT_UNKNOWN_SKIP})
@@ -544,6 +563,7 @@ def rehand(doc, doc_ids, answers=None, again=()) -> tuple:
             skipped.append({"doc_id": doc_id, "reason": REHAND_SKIP.get(row.state) or str(row.state or "")})
     if handed:
         _resubmit(doc, handed, {row.doc_id: list(answers.get(row.doc_id) or []) for row in handed}, again)
+        _name_rows(doc, [row for row in handed if row.doc_id in fresh])  # 新交进来的行：单号与对方（同首次交单）
     _save(doc)
     results = [{"doc_id": row.doc_id, "status": "queued" if row.state == "queued" else "not_done",
                 **({"reason": row.reason} if row.state != "queued" and row.reason else {})} for row in handed]

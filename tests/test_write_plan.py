@@ -211,6 +211,12 @@ class WritePlanTests(unittest.TestCase):
     def start(self, plan):
         return json.loads(self.plan_module.tool_start({"plan": plan}))
 
+    def test_an_operator_plan_can_be_limited_to_the_documents_the_user_agreed_to_enter_now(self):
+        # 12-03 拼车：任务开始后用户说「那张也录」、CC 问过、用户同意现在录：计划只列那几张，清单外的、跳过的照旧不写
+        out = self.plan(documents=["D003", "D007", "D999"])
+        self.assertEqual((out["status"], out["documents"]), ("ready", ["D003"]))
+        self.assertEqual([item["doc_id"] for item in out["skipped"]], ["D007"])
+
     def test_an_operator_plan_takes_the_whole_waiting_list_not_only_a_loaded_page(self):
         # 第 4 项同一个口子：代录的单由服务端按完整待录清单定，51 张起也在；跳过的列原因
         out = self.plan()

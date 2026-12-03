@@ -88,6 +88,11 @@ def _fake_frappe(state):
             state["rows"].append(self)
             return self
 
+        def append(self, key, value):
+            row = _Row(value)
+            self.setdefault(key, []).append(row)
+            return row
+
         def save(self):
             assert self.flags.ignore_permissions
             state["seq"] += 1
@@ -610,7 +615,10 @@ class TaskTests(unittest.TestCase):
             {"doc_id": "h9", "group": "purchase", "ref": "INV-9"}, {"doc_id": "h8", "group": "skip", "ref": "INV-8"}])
         sys.modules["pearnly_core.express_operator.api"] = self.package.api
         self.addCleanup(sys.modules.pop, "pearnly_core.express_operator.api", None)
+        self.state["rows"][-1]["left_out"] = json.dumps(["h9"])  # 开始前说过不录
         out = json.loads(tools.control({"task": name, "action": "retry", "documents": ["9", "INV-9", "INV-8"]}))
+        self.assertEqual(self.tasks.left_out(self.state["rows"][-1]), [])  # 要录：拿回，下一份写入计划会列它
+        self.assertIn("whether to enter them now", out["note"])
         self.assertEqual((out["status"], out["not_in_task"]), ("not_in_task", ["9", "INV-9", "INV-8"]))
         self.assertEqual(out["still_waiting"], [{"doc_id": "h9", "ref": "INV-9"}])  # 「不入账」组的不算待录
         self.assertNotIn("queued", out)
@@ -735,6 +743,31 @@ class TaskTests(unittest.TestCase):
         self.allowed.clear()
         with self.assertRaises(PermissionError_):
             self.tasks.leave_out(name, "skip", ["I:LI-2"])  # 公司权限收回后不再收
+
+    def test_a_started_task_takes_in_a_document_still_waiting_that_the_user_now_wants_entered(self):
+        # 12-03 拼车：开始前说过不录的票，任务结束后在同一对话说「那张也录」→ 请求无效。CC 问过、用户同意现在录：写入计划只列这张，
+        # 开始时作为新的一行交进同一任务（调用方按待录清单认过的 fresh）；不在清单里的照旧 not_in_task
+        name = self._started()
+        self.statuses = {d: {"state": "saved", "docnum": "RR" + d} for d in ("h1", "h2", "h3")}
+        self.assertIn(self.tasks.settle(name)["status"], ("finished", "attention"))
+        self.tasks.products.status = lambda company, ids: [{"doc_id": i, **self.statuses.get(i, {"state": "queued"}),
+                                                            "ref": "INV-" + i} for i in ids]
+        doc = self.frappe.get_doc(self.tasks.DOCTYPE, name)
+        results, skipped = self.tasks.rehand(doc, ["h4", "h5"], {}, (), fresh=["h4"], groups={"h4": "purchase"})
+        self.assertEqual(results, [{"doc_id": "h4", "status": "queued"}])
+        self.assertEqual(skipped, [{"doc_id": "h5", "reason": self.tasks.NOT_IN_TASK}])
+        self.assertEqual(self.submitted[-1][1], ["h4"])
+        view = self.tasks.read(name)
+        self.assertEqual(view["status"], "queued")
+        row = [r for r in view["documents"] if r["doc_id"] == "h4"][0]
+        self.assertEqual((row["state"], row["doc_group"], row["ref"]), ("queued", "purchase", "INV-h4"))
+
+    def test_put_back_takes_documents_out_of_left_out_after_the_start(self):
+        made = self.tasks.create("CO-1", "2026-10")
+        self.tasks.leave_out(made["name"], "skip", ["a", "b"])
+        self.tasks.attach(made["name"], [{"doc_id": "c", "status": "sent"}], {}, "CCD-1", None)
+        self.assertEqual(self.tasks.put_back(made["name"], ["a"]), ["b"])
+        self.assertEqual(self.tasks.left_out(self.state["rows"][0]), ["b"])
 
     def test_attention_lists_tasks_that_need_you_counting_each_document_once(self):
         # 主会话 11-03：「待处理」里的代录一组只算「需要你处理」的任务；任务里没录成的单都已在产品自己的待处理里列着的不另算

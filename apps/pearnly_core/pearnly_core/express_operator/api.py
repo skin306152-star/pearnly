@@ -270,7 +270,14 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
         if locked.status != "preparing":
             # 交过一次的任务（11-30 云端真机：第一次有一张没录成，补答后再点「写入」一律「请求无效」、写账件建不出来）：
             # 按单分流——没录成的在任务里带着答案重交（同任务内作答 / 重试），在排 / 在录 / 已入账 / 结果不明 / 不在任务里的跳过并给原因
-            results, skipped = tasks.rehand(locked, doc_ids, answers, again)
+            # 不在任务里、此刻仍在待录清单里的（开始前说过不录、后来同意现在录的，12-03）：作为新行交进同一任务
+            known = {row.doc_id for row in locked.get("documents") or []}
+            outside = [doc_id for doc_id in doc_ids if doc_id not in known]
+            fresh, fresh_groups = [], {}
+            if outside:
+                waiting_ids, fresh_groups, _held = waiting(company, found["period"], [str(d) for d in again], task=task)
+                fresh = [doc_id for doc_id in outside if doc_id in set(waiting_ids)]
+            results, skipped = tasks.rehand(locked, doc_ids, answers, again, fresh=fresh, groups=fresh_groups)
             return {"batch": locked.name, "results": results, "skipped": skipped,
                     **({} if results else {"status": NOTHING_HANDED_IN})}
         # 交哪些单由服务端按这家公司这个月的完整待录清单定（第 4 项，主会话 11-10：页面只交已加载的那几页，第 51 张起漏掉）；

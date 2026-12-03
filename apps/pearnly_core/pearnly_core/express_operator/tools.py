@@ -186,8 +186,10 @@ def control(tool_input) -> str:
         return json.dumps(tasks.push_control(name, action, wanted), ensure_ascii=False, default=str)
     # 不在这个任务里的单（12-03 拼车：开始前说过不录的票，任务结束后在同一对话说「那张也录」→ 请求无效、让用户找团队）：
     # 不抛错，照实回哪些还在这家这个月的待录清单里（票本身没动），由 CC 说清楚、请用户新开一段代录去录
-    out = {"status": "not_in_task", "not_in_task": outside, "still_waiting": _still_waiting(view, outside),
-           "note": NOT_IN_TASK_NOTE}
+    still = _still_waiting(view, outside)
+    if action == "retry" and still:
+        tasks.put_back(name, [row["doc_id"] for row in still])  # 开始前说过不录的：拿回，下一份写入计划会列它
+    out = {"status": "not_in_task", "not_in_task": outside, "still_waiting": still, "note": NOT_IN_TASK_NOTE}
     if wanted:
         out.update(tasks.push_control(name, action, wanted))
     return json.dumps(out, ensure_ascii=False, default=str)
@@ -208,8 +210,10 @@ def _still_waiting(view: dict, keys) -> list:
 
 NOT_IN_TASK_NOTE = ("not_in_task lists documents that are not part of this task (for example ones the user said not to "
                     "enter before it started). still_waiting are those of them still waiting to be entered for this "
-                    "company and month: they were not entered and are unchanged. Tell the user so in plain words and that "
-                    "a new entry conversation for this month will list and enter them; never say the request was invalid.")
+                    "company and month: they were not entered and are unchanged. Tell the user so in plain words and ask "
+                    "in one sentence whether to enter them now. If the user says yes, make the write plan here with "
+                    "pearnly_write_plan documents set to their doc_id, say it back and start it after the user agrees, as "
+                    "usual. Never say the request was invalid and never send the user elsewhere.")
 
 
 TOOLS = [

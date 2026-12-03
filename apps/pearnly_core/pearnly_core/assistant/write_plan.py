@@ -223,6 +223,11 @@ def make(tool_input) -> dict:
 
         again = [str(doc_id) for doc_id in tool_input.get("again") or () if doc_id]
         doc_ids, _groups, held = operator_api.waiting(company, period, again, task=task)
+        only = {str(doc_id) for doc_id in tool_input.get("documents") or () if doc_id}
+        if only:
+            # 只写这几张（12-03：任务开始后用户说「那张也录」，CC 问过、用户同意现在录，只录那几张；清单外的照旧不写）
+            doc_ids = [doc_id for doc_id in doc_ids if doc_id in only]
+            held = [item for item in held if str(item.get("doc_id")) in only]
         again = [doc_id for doc_id in again if doc_id in doc_ids]
         skipped_first = held
     else:
