@@ -84,12 +84,14 @@ def line(name, code, qty, amount, mode, **extra):
             "amount": f"{Decimal(amount):.2f}", "unit": "", "item_mode": mode, **extra}
 
 
-def payload(doctype, day, accounts, cash, customer, items, *, ref="REG-W2"):
+def payload(acct: Path, doctype, day, accounts, cash, customer, items, *, ref="REG-W2"):
+    """``account_set`` = 账套目录名（``write`` 的白名单也是它，同进货插件）。"""
     amount = sum((Decimal(item["amount"]) for item in items), Decimal(0))
     vat = (amount * Decimal("0.07")).quantize(Decimal("0.01"))
     total = amount + vat
     party = accounts["ar_acc"] if doctype == "IV" else (cash or accounts["ar_acc"])
-    return {"payload_version": 21, "direction": "sales", "doctype": doctype, "account_set": "DATAT", "docdate_be": be(day),
+    return {"payload_version": 21, "direction": "sales", "doctype": doctype, "account_set": Path(acct).name,
+            "docdate_be": be(day),
             "vat_period_be": be(day)[:4] + "01", "ref_no": ref, "customer": customer, "vat_rate": 7.0,
             "base_amount": f"{amount:.2f}", "vat_amount": f"{vat:.2f}", "total_amount": f"{total:.2f}",
             "lines": [{"acc": party, "side": "D", "amount": f"{total:.2f}", "desc": "ลูกหนี้"},
@@ -113,7 +115,7 @@ def plan(acct: Path):
         code, name = picked
         items += [line(name, code, 1, "30.00", "stock_sale"), line(name, code, 1, "30.00", "stock_sale")]
     items.append(line("ค่าบริการทดสอบ W2", "", 1, "50.00", "direct_account"))
-    return payload("IV", day, accounts, cash, existing(customer), items), ""
+    return payload(acct, "IV", day, accounts, cash, existing(customer), items), ""
 
 
 def write(payload: dict, book: Path):
