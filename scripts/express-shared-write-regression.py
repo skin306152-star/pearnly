@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""共享增量写（照写全路径，12-04）真账副本离线回归——按单据类型挂插件，所有直写路径同一套标准。只在测试机的测试副本上跑，源账套只读。
+
+每本账套、每个类型（``--type``，插件 ``scripts/express_regression_types/<类型>.py``）：
+1. **新旧逐字节**：同一份载荷，一份副本用旧源码写（``--old``，整表备份 + 重建；用开发回落只改 DBF），一份用新源码 + 新 runner（``--new`` +
+   ``--runner``，记录器 → APPLY）。插件 ``TABLES`` 里每张表的未删行原始字节相同（录入时刻 CHGTIM 抹掉）；其它文件逐字节不变。
+2. **索引 = 整表重建**：新写法那份副本每张写到的表按每个标签列「行号 + 键值」（runner ``DUMP``），与复制后整表重建的逐行相同。
+3. **撤回**：另一份副本用新写法写、读回强制失败 → 按撤销日志撤回；未删行与写前相同、索引同第 2 条。
+4. **CALSTA**：新单分录（GLJNLIT VOUCHER = 单号）对应的 GLBAL 格写后不得还是「已算好」。
+
+插件约定（各窗口只写自己的插件文件，互不冲突）：
+- ``TABLES``：要逐字节比的表；
+- ``plan(acct: Path) -> (载荷 | None, 原因)``：在副本里挑数据拼一份载荷（在主进程里跑，``sys.path`` 已有新源码）；
+- ``write(payload, book: Path)``：调本类型的写入函数，回 ``DbfWriteResult``（在子进程里跑，``sys.path`` 是 ``--old`` 或 ``--new``）；
+- ``READBACK = ("模块", "函数")``：强制读回失败时替换成抛错的那个读回函数（例：收款 ``("dbf_receipt", "_verify")``）。
+
+    python scripts/express-shared-write-regression.py --type receipt --source <账套目录> --pattern "*" --work <工作目录> ^
+        --old <旧 companion\\src> --new <新 companion\\src> --runner <新 runner.exe> --out result.jsonl
+"""
+from __future__ import annotations
+
+import argparse
+import fnmatch
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import traceback
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def _load(path: Path, name: str):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def plugin(kind: str):
+    return _load(HERE / "express_regression_types" / f"{kind}.py", f"regtype_{kind}")
+
+
+def common():
+    """收款回归里的通用件（逐行原始字节、索引对整表重建、CALSTA 读回、文件摘要）。"""
+    return _load(HERE / "express-receipt-shared-regression.py", "receipt_regression")
+
+
+def one(args) -> int:
+    sys.path.insert(0, args.companion)
+    from companion import cdx_reindex
+
+    if args.runner:
+        exe = Path(args.runner)
+        cdx_reindex.runner_path = lambda: exe
+        cdx_reindex.runner_available = lambda: True
+    else:
+        cdx_reindex.runner_available = lambda: False
+        os.environ[cdx_reindex.DBF_FALLBACK_ENV] = "1"
+    kind = plugin(args.type)
+    if args.break_readback:
+        module_name, func = kind.READBACK
+        module = __import__(f"companion.{module_name}", fromlist=[func])
+
+        def broken(*_a, **_k):
+            from companion.dbf_writer import ERR_VERIFY, _WriteError
+
+            raise _WriteError("regression: readback forced to fail", ERR_VERIFY)
+
+        setattr(module, func, broken)
+    from companion import glbal_mark
+
+    book = Path(args.book)
+    payload = json.loads(Path(args.payload).read_text(encoding="utf-8"))
+    with glbal_mark.collecting() as unmarked:
+        res = kind.write(payload, book)
+    out = {"ok": res.ok, "docnum": res.docnum, "code": res.error_code, "error": res.error}
+    if res.ok and not args.break_readback and args.runner:
+        out["calsta"] = common().calsta_left(book, res.docnum, list(unmarked))
+    print(json.dumps(out, ensure_ascii=False, default=str))
+    return 0
+
+
+def write(args, companion, folder: Path, payload_file: Path, *, runner: str, break_readback=False) -> dict:
+    cmd = [sys.executable, "-I", str(Path(__file__).resolve()), "--one", "--type", args.type, "--companion", companion,
+           "--book", str(folder), "--payload", str(payload_file)]
+    if runner:
+        cmd += ["--runner", runner]
+    if break_readback:
+        cmd.append("--break-readback")
+    done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
+    last = (done.stdout.strip().splitlines() or ["{}"])[-1]
+    try:
+        got = json.loads(last)
+        return got if "ok" in got else {"ok": False, "code": "CRASH", "error": (done.stderr or done.stdout)[-1200:]}
+    except ValueError:
+        return {"ok": False, "code": "CRASH", "error": (done.stderr or done.stdout)[-1200:]}
+
+
+def check(args, book: Path, base: Path, reg, kind) -> dict:
+    pristine, old, new, undo = (base / name / book.name for name in ("pristine", "old", "new", "undo"))
+    shutil.copytree(book, pristine)
+    payload, why = kind.plan(pristine)
+    if payload is None:
+        return {"state": "skip", "why": why}
+    for folder in (old, new, undo):
+        shutil.copytree(pristine, folder)
+    payload_file = base / "payload.json"
+    payload_file.write_text(json.dumps(payload, ensure_ascii=False, default=str), encoding="utf-8")
+    problems = []
+    got_old = write(args, args.old, old, payload_file, runner="")
+    got_new = write(args, args.new, new, payload_file, runner=args.runner)
+    if not got_old["ok"] or not got_new["ok"]:
+        return {"state": "fail", "why": f"old {got_old} new {got_new}"}
+    if got_old["docnum"] != got_new["docnum"]:
+        problems.append(f"docnum old {got_old['docnum']} new {got_new['docnum']}")
+    for table in kind.TABLES:
+        a, b = reg.live(old, table), reg.live(new, table)
+        if a != b:
+            problems.append(f"{table}: rows differ ({reg.first_difference(a, b)})")
+    outside_new, outside_pristine = reg.digests(new), reg.digests(pristine)
+    if outside_new != outside_pristine:
+        problems.append(f"files outside the write set changed: {sorted(k for k in outside_new if outside_new[k] != outside_pristine.get(k))}")
+    calsta = got_new.get("calsta") or {}
+    if calsta.get("left"):
+        problems.append(f"calsta: GLBAL cells still '1' after the write: {calsta['left'][:5]}")
+    reg.TABLES = tuple(kind.TABLES)
+    problems += reg.index_problems(args, new, base / "rebuilt_new", "")
+    before = {table: reg.live(undo, table) for table in kind.TABLES}
+    got_undo = write(args, args.new, undo, payload_file, runner=args.runner, break_readback=True)
+    if got_undo["ok"] or got_undo["code"] != "READBACK_VERIFY_FAILED":
+        problems.append(f"forced readback failure gave {got_undo}")
+    for table in kind.TABLES:
+        after = reg.live(undo, table)
+        if after != before[table]:
+            problems.append(f"undo: {table} live rows not restored ({reg.first_difference(before[table], after)})")
+    problems += [f"undo: {text}" for text in reg.index_problems(args, undo, base / "rebuilt_undo", "")]
+    return {"state": "fail" if problems else "ok", "why": "; ".join(problems[:8]), "docnum": got_new["docnum"],
+            "calsta_cells": calsta.get("cells"), "calsta_unmarked": calsta.get("unmarked")}
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--one", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--companion", help=argparse.SUPPRESS)
+    parser.add_argument("--book", help=argparse.SUPPRESS)
+    parser.add_argument("--payload", help=argparse.SUPPRESS)
+    parser.add_argument("--break-readback", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--type", required=True)
+    parser.add_argument("--source")
+    parser.add_argument("--pattern", default="T*")
+    parser.add_argument("--work")
+    parser.add_argument("--old")
+    parser.add_argument("--new")
+    parser.add_argument("--runner", default="")
+    parser.add_argument("--out")
+    parser.add_argument("--limit", type=int, default=0)
+    args = parser.parse_args(argv)
+    if args.one:
+        return one(args)
+    sys.path.insert(0, args.new)
+    import dbf
+    from companion import dbf_schema as S
+
+    reg = common()
+    reg.dbf, reg.S = dbf, S
+    kind = plugin(args.type)
+    books = sorted(p for p in Path(args.source).iterdir() if p.is_dir() and fnmatch.fnmatch(p.name, args.pattern))
+    books = books[:args.limit] if args.limit else books
+    work = Path(args.work)
+    work.mkdir(parents=True, exist_ok=True)
+    counts = {"ok": 0, "fail": 0, "skip": 0}
+    with open(args.out, "w", encoding="utf-8") as out:
+        for book in books:
+            base = work / book.name
+            shutil.rmtree(base, ignore_errors=True)
+            try:
+                result = check(args, book, base, reg, kind)
+            except Exception:
+                result = {"state": "fail", "why": traceback.format_exc()[-800:]}
+            finally:
+                shutil.rmtree(base, ignore_errors=True)
+            result["book"], result["type"] = book.name, args.type
+            counts[result["state"]] += 1
+            out.write(json.dumps(result, ensure_ascii=False, default=str) + "\n")
+            out.flush()
+            print(result["state"], book.name, str(result.get("why", ""))[:200], flush=True)
+    print(json.dumps(counts))
+    return 1 if counts["fail"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
