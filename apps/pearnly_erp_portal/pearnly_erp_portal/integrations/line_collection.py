@@ -1207,8 +1207,8 @@ def _withdraw_tap(line_user_id, params, reply_token):
 
 def _withdraw_reply(name, line_user_id, reply_token, view):
     """撤回的回话：当场撤成的回「已撤回」；电脑正在写、记了「撤回中」的（12-03 NLT #8）先三个点，这一轮回执落库（`notify`）就用同一张
-    令牌回结论——「已撤回」或写成了的「成功 · RE 号」；等不到回「撤回中」，之后写成 / 失败推送一次、撤成的不推（:func:`owed_withdraw`，
-    12-04 真机：只回过「撤回中」，之后一直没有下文）。"""
+    令牌回结论——「已撤回」或写成了的「成功 · RE 号」；等不到回「撤回中」，之后有了结论推送一次（:func:`owed_withdraw`，12-04 真机：
+    只回过「撤回中」，之后一直没有下文）。"""
     if not view.get("withdrawing") or not line_user_id:
         return _text(reply_token, _status_text(view))
     if not line_receipt.start(_receipt_key(name), line_user_id, reply_token, [{"type": "text", "text": _status_text(view)}],
@@ -1228,13 +1228,13 @@ def resume_withdraw(name, line_user_id):
 
 
 def owed_withdraw(name, line_user_id):
-    """（`line_receipt.resume_owed` 的短任务）回过「撤回中」之后有了结论：撤成的回 ``[]``（就是本人要的，不推）；没撤成（写成了、
-    失败）推送一次结果；还没结论回 None。"""
+    """（`line_receipt.resume_owed` 的短任务）回过「撤回中」之后有了结论：推送一次（已撤回 / 写成了 / 失败；本人在等撤回的下文，
+    这种撤回很少）；还没结论回 None。"""
     view = _read(name)
     if view["status"] not in FINAL:
         return None
     claim(name, view)
-    return [] if view["status"] == contracts.WITHDRAWN else _result_messages(view)
+    return _result_messages(view)
 
 
 def _pending_on(name):

@@ -793,12 +793,14 @@ class Release(Base):
         self.assertIn("Withdrawing", self.last_text())
         return name
 
-    def test_withdrawn_after_the_withdrawing_reply_is_not_pushed(self):
+    def test_withdrawn_after_the_withdrawing_reply_is_pushed_once(self):
         name = self._withdrawing_past_the_wait()
         self.jobs.report("J-" + name, "cancelled", reason="collection.withdrawn")
         flow.notify(name)
+        flow.notify(name)
         self.assertEqual(T.S.table("ERP Collection")[name]["status"], C.WITHDRAWN)
-        self.assertEqual(LINE.pushes, [])  # 撤成的就是本人要的：不推
+        self.assertEqual(len(LINE.pushes), 1)  # 只回过「撤回中」：结论推送一次
+        self.assertIn(" · Cancelled", LINE.pushes[0][1][0]["text"])
 
     def test_written_after_the_withdrawing_reply_is_pushed_once(self):
         # 撤不及、这一轮写成了：本人以为撤了，推送一次「成功 · RE 号」
