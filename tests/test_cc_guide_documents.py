@@ -232,7 +232,14 @@ class Walk(Base):
         self.assertEqual(found["refused"]["documents"]["code"], "company_needed")
         self.assertEqual((read, COMMITTED), ([], []))   # 没交识别、文件也没记成已交
         self.assertEqual(found["stage"], documents.FILES)
-        self.now["company"] = "CO1"                      # 公司定了照常交
+        self.now["company"] = "CO1"                      # 对话后来挂上公司：取卡就不再说「未选公司」，交文件照常收
+        saved = (frappe.db.get_value, getattr(frappe, "get_doc", None))
+        frappe.db.get_value = lambda doctype, filters, field=None, **kw: filters["name"]
+        frappe.get_doc = lambda doctype, name: self.docs[name]
+        try:
+            self.assertNotIn("refused", run.view_of(found["run"]))
+        finally:
+            frappe.db.get_value, frappe.get_doc = saved
         found = run.answer(found["run"], {"documents": ["F1"]}, found["version"])
         self.assertEqual((found["stage"], read), (documents.READING, [["F1"]]))
 
@@ -260,7 +267,7 @@ class Walk(Base):
         self.assertEqual(question["search"], "accounts")
         self.assertEqual([(o["code"], o.get("name"), o.get("recommended")) for o in question["options"]],
                          [("5370-01", "ค่าน้ำมัน", True)])
-        self.assertEqual(question["preselected"], "5370-01")   # 推荐只是标出来，答案仍要用户点（卡片门禁 R8）
+        self.assertEqual(question["preselected"], "5370-01")   # 同别的「怎么录」题：推荐项排第一、页面默认勾上，用户点下一步才算答
 
     def test_a_payment_of_one_party_on_two_tickets_is_one_question_and_answers_go_through_the_guided_record(self):
         name, found = self.to_card()

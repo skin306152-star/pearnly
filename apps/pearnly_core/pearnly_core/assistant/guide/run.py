@@ -1004,11 +1004,17 @@ def view_of(name: str) -> Dict[str, Any]:
     if not found:
         frappe.throw(_("Not found"), frappe.DoesNotExistError)
     doc = frappe.get_doc(DOCTYPE, found)
-    out = view(doc)
+    stale = False
     if doc.status in OPEN:
         guide = registry.find(doc.business)
-        if guide and _stale(guide, doc, _conversation(doc.session_id)) and not _fill_context_needed(doc):
-            out["stale"] = True
+        now = _conversation(doc.session_id)
+        stale = bool(guide and _stale(guide, doc, now) and not _fill_context_needed(doc))
+        # 开始时没定、现在定了的（对话后来挂上公司、选了账套）按此刻的画卡，只在这次回包里补、不存（作答时 `_checked` 才补进记录）；
+        # 原来卡上一直写「未选公司」，直到下一次作答
+        _fill_context(doc, now)
+    out = view(doc)
+    if stale:
+        out["stale"] = True
     return out
 
 
