@@ -40,8 +40,12 @@ def _key(value: str, width: int) -> str:
     return raw.ljust(width, b" ").hex().upper()
 
 
-def find_many(account_dir, table: str, field: str, values: Iterable[str]) -> Optional[Dict[str, List[int]]]:
-    """``field`` 等于每个值的行（含软删行）→ ``{值: [行号（1 起，升序）]}``；用不了索引回 ``None``（调用方整表读）。"""
+def find_many(account_dir, table: str, field: str, values: Iterable[str], *,
+              deleted: bool = False) -> Optional[Dict[str, List[int]]]:
+    """``field`` 等于每个值的行 → ``{值: [行号（1 起，升序）]}``；用不了索引回 ``None``（调用方整表读）。
+
+    Express 自己的标签都带 ``FOR .NOT.DELETED()``（12-03 真账套实测），不含软删行：调用方要连软删行一起看（``deleted=True``，例：判单号
+    占没占过）而只有这种标签时回 ``None``，照旧整表读；只看未删行的调用方照用。"""
     values = list(dict.fromkeys(str(v) for v in values))
     if not values or not cdx_reindex.runner_available():
         return None
@@ -52,22 +56,26 @@ def find_many(account_dir, table: str, field: str, values: Iterable[str]) -> Opt
         width = _widths(account_dir, table).get(field.upper())
         if width is None:
             return None
-        hits = _run(account_dir, [(table.upper(), field.upper(), _key(v, width)) for v in values])
+        found = _run(account_dir, [(table.upper(), field.upper(), _key(v, width)) for v in values])
     except Exception as exc:  # noqa: BLE001 —— 任何问题都退回整表读，只记日志
         log.warning("[cdx-lookup] %s.%s by index failed, reading the whole table: %s", table, field, exc)
         return None
-    if hits is None:
-        log.info("[cdx-lookup] %s has no plain index on %s, reading the whole table", table, field)
+    if found is None:
+        log.info("[cdx-lookup] %s has no index on %s, reading the whole table", table, field)
+        return None
+    hits, live_only = found
+    if deleted and live_only:
+        log.info("[cdx-lookup] %s index on %s leaves out deleted rows, reading the whole table", table, field)
         return None
     return {value: hits[i] for i, value in enumerate(values)}
 
 
-def find(account_dir, table: str, field: str, value: str) -> Optional[List[int]]:
-    found = find_many(account_dir, table, field, [value])
+def find(account_dir, table: str, field: str, value: str, *, deleted: bool = False) -> Optional[List[int]]:
+    found = find_many(account_dir, table, field, [value], deleted=deleted)
     return None if found is None else found[str(value)]
 
 
-def _run(account_dir: Path, queries: Sequence[Tuple[str, str, str]]) -> Optional[List[List[int]]]:
+def _run(account_dir: Path, queries: Sequence[Tuple[str, str, str]]) -> Optional[Tuple[List[List[int]], bool]]:
     folder = Path(tempfile.mkdtemp(prefix="pearnly-rows-"))
     plan, out = folder / "rows.txt", folder / "out.log"
     try:
@@ -88,18 +96,21 @@ def _run(account_dir: Path, queries: Sequence[Tuple[str, str, str]]) -> Optional
     return parse(text, len(queries))
 
 
-def parse(text: str, count: int) -> Optional[List[List[int]]]:
-    """runner 输出 → 每个查询的行号（升序）；没跑完、或有一个查询没有合适标签 → ``None``。"""
+def parse(text: str, count: int) -> Optional[Tuple[List[List[int]], bool]]:
+    """runner 输出 → (每个查询的行号（升序）, 有没有查询用的是不含软删行的标签)；没跑完、或有一个查询没有合适标签 → ``None``。"""
     if "rows_done=.T." not in text:
         raise RuntimeError(f"runner did not finish: {text.strip()[:200]}")
     hits: List[List[int]] = [[] for _ in range(count)]
+    live_only = False
     for line in text.splitlines():
         parts = line.strip().split("|")
         if parts[0] == "notag":
             return None
+        if parts[0] == "live":
+            live_only = True
         if parts[0] == "hit" and len(parts) >= 3:
             hits[int(parts[1])].append(int(parts[2]))
-    return [sorted(set(found)) for found in hits]
+    return [sorted(set(found)) for found in hits], live_only
 
 
 def records(table, recnos: Iterable[int], *, live: bool = True) -> list:
