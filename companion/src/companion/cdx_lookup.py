@@ -1,0 +1,116 @@
+# -*- coding: utf-8 -*-
+"""按 Express 的 CDX 索引找行号（写前检查只读要的几行，12-03 NLT；评估 ``docs/work/2026-12-03-nlt-shared-write.md``）。
+
+以前检查、生成清单、读回都用 Python ``dbf`` 库逐行整表读：网络盘 5–8 MB/s 上一笔收款要整表读 ARTRN 6 次、GLJNLIT 1 次……
+现在交给随包 runner 的 ``ROWS``（共享只读）按索引 SEEK，回行号；取值仍用 ``dbf`` 库按行号读那一行（``table[行号 - 1]``，只读那一行），
+所以拿到的值与整表读完全一样，调用方原来的过滤条件一字不改。
+
+找不到合适的标签（键表达式就是这个字段、或以「字段+」开头、没有筛选条件）、没有 runner、runner 出错 → 回 ``None``，调用方照旧整表读，
+并记一行日志（整表读的实现保留：开发 / 测试的合成表没有 Express CDX，回归里也拿它当标准答案）。
+"""
+from __future__ import annotations
+
+import subprocess
+import tempfile
+from pathlib import Path
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+
+import dbf
+
+from . import cdx_reindex
+from . import dbf_schema as S
+from .logger import get_logger
+
+log = get_logger(__name__)
+
+TIMEOUT_SECONDS = 120
+
+
+def _widths(account_dir: Path, table: str) -> Dict[str, int]:
+    t = dbf.Table(str(Path(account_dir) / f"{table}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_ONLY)
+    try:
+        return {name.upper(): int(t.field_info(name)[1]) for name in t.field_names}
+    finally:
+        t.close()
+
+
+def _key(value: str, width: int) -> str:
+    raw = str(value).encode(S.CODEPAGE, errors=S.UNICODE_ERRORS)[:width]
+    return raw.ljust(width, b" ").hex().upper()
+
+
+def find_many(account_dir, table: str, field: str, values: Iterable[str]) -> Optional[Dict[str, List[int]]]:
+    """``field`` 等于每个值的行（含软删行）→ ``{值: [行号（1 起，升序）]}``；用不了索引回 ``None``（调用方整表读）。"""
+    values = list(dict.fromkeys(str(v) for v in values))
+    if not values or not cdx_reindex.runner_available():
+        return None
+    account_dir = Path(account_dir)
+    if not (account_dir / f"{table}.CDX").is_file():
+        return None
+    try:
+        width = _widths(account_dir, table).get(field.upper())
+        if width is None:
+            return None
+        hits = _run(account_dir, [(table.upper(), field.upper(), _key(v, width)) for v in values])
+    except Exception as exc:  # noqa: BLE001 —— 任何问题都退回整表读，只记日志
+        log.warning("[cdx-lookup] %s.%s by index failed, reading the whole table: %s", table, field, exc)
+        return None
+    if hits is None:
+        log.info("[cdx-lookup] %s has no plain index on %s, reading the whole table", table, field)
+        return None
+    return {value: hits[i] for i, value in enumerate(values)}
+
+
+def find(account_dir, table: str, field: str, value: str) -> Optional[List[int]]:
+    found = find_many(account_dir, table, field, [value])
+    return None if found is None else found[str(value)]
+
+
+def _run(account_dir: Path, queries: Sequence[Tuple[str, str, str]]) -> Optional[List[List[int]]]:
+    folder = Path(tempfile.mkdtemp(prefix="pearnly-rows-"))
+    plan, out = folder / "rows.txt", folder / "out.log"
+    try:
+        plan.write_text("".join(f"K|{i}|{table}|{field}|{key}\n" for i, (table, field, key) in enumerate(queries)), encoding="ascii")
+        subprocess.run([str(cdx_reindex.runner_path()), "ROWS", str(account_dir), str(plan), "x", "x", str(out)],
+                       timeout=TIMEOUT_SECONDS, capture_output=True, creationflags=cdx_reindex._NO_WINDOW)
+        text = out.read_text(encoding="cp874", errors="replace") if out.exists() else ""
+    finally:
+        for path in (plan, out):
+            try:
+                path.unlink()
+            except OSError:
+                pass
+        try:
+            folder.rmdir()
+        except OSError:
+            pass
+    return parse(text, len(queries))
+
+
+def parse(text: str, count: int) -> Optional[List[List[int]]]:
+    """runner 输出 → 每个查询的行号（升序）；没跑完、或有一个查询没有合适标签 → ``None``。"""
+    if "rows_done=.T." not in text:
+        raise RuntimeError(f"runner did not finish: {text.strip()[:200]}")
+    hits: List[List[int]] = [[] for _ in range(count)]
+    for line in text.splitlines():
+        parts = line.strip().split("|")
+        if parts[0] == "notag":
+            return None
+        if parts[0] == "hit" and len(parts) >= 3:
+            hits[int(parts[1])].append(int(parts[2]))
+    return [sorted(set(found)) for found in hits]
+
+
+def records(table, recnos: Iterable[int], *, live: bool = True) -> list:
+    """按行号从已打开的 ``dbf`` 表取记录（只读这几行），升序；``live``：跳过软删行（同 ``dbf_schema.live_rows``）。"""
+    out = []
+    for number in sorted(set(recnos)):
+        if 1 <= number <= len(table):
+            record = table[number - 1]
+            if not (live and dbf.is_deleted(record)):
+                out.append(record)
+    return out
+
+
+__all__ = ["find", "find_many", "parse", "records"]
