@@ -116,6 +116,25 @@ Pearnly ERP 的 `express` 域：采购 / 销售单在唯一提交点（`sales.en
 - **关快照隔离后的并发写法（11-26，[记录](../work/2026-11-26-isolation-save-conflict-retry.md)）**：同一事务里先普通读过之后，加锁读拿最新值、普通读仍是读视图里的旧副本，两者混用会对不上（保存前比对、链接校验报错）。写事务要么在新事务里**先加锁、后做任何普通读**，要么经 `conflicts.retried`（1020 / 1213 与 Frappe 保存前比对抛的 `TimestampMismatchError` 整笔回滚、换新读视图重来；1205 等锁超时、业务自己抛的「记录变了、请刷新」照原样报给用户）。不要在旧读视图里改用 `get_doc(..., for_update=True)` 补救（11-26 实验室实测更差：链接校验报错、子表锁更多死锁）。
 - **接数据库冲突只经共用层（11-26 B ①，[记录](../work/2026-11-26-conflict-retry-common.md)）**：白名单入口用 `conflicts.attempt`（用尽回「请稍后重试」）或 `retried`；保存点里接异常、后台「这次不记、下一轮再来」用 `conflicts.is_conflict(error)` 判断，冲突交外层或下一轮，不当普通错误吞掉。不新写只认 `QueryDeadlockError` 的 `except`——关隔离后同一种冲突还会报保存前比对；确实只该认死锁的（带条件的 UPDATE 抢占、只读、插入抢占、本来就全部往外抛）在那一行标 `# conflict-ok: 原因`，`scripts/check-conflict-catch.py` 拦。
 
+### 直写 Express 一律走记录式写入（照写，2026-12-04）
+
+CC 桌面版写本地 / 云端 Express 账套（DBF）只有一条路：`companion/src/companion/shared_write.py` 的记录器。用户 12-03 定「Express 开着窗口也照写」，
+写入期间不再整表备份、不再独占重建索引、不再「有人共享打开就等」。
+
+- **写法**：一次写入一个 `W.Recorder(account_dir)`；算清单那段包 `with W.recording(rec):`，追加 `rec.append`、改值 `rec.swap`（比对后改：取号、结存、
+  派生值）、纯累加 `rec.add`、作废 `rec.delete`、附属清单 `rec.extend(...)`（例 `glbal_mark.ops`，一个记录器多段分录汇总后只调一次）；最后
+  `W.commit(rec, verify=...)` 一次交 runner `APPLY`（开发 / 测试是 `apply_with_dbf`，同一套语义），读回不符按撤销日志只撤自己写的行。
+  读照旧只读打开真表；要看本单新建行的读函数显式合并 `W.pending(表)`，不加参数、不靠隐式混入。用法与异常 → 错误码见 `shared_write.py` 文件头与 `Recorder` 说明。
+- **独占检测保留**：`commit` 写前探 `account_lock.exclusive_tables`（Express 重算 / 期末 / 重建索引 / PACK 独占打开）→ `W.Busy` → 「等账套」，
+  一个字节不动。共享打开（单据窗口）照写。worker 不再写前探占用，也不把主档索引延到批末重建。
+- **机器闸零容忍**：`scripts/check-architecture.py` 的 `check_express_direct_writes` 在 `companion/src/companion/` 里除 `shared_write.py` 外拦
+  任何 `dbf.READ_WRITE`、`append_native(`、`dbf.write(`、runner `REINDEX`、整表备份 / 拷回 / 重建（`_backup( _restore( _reindex(`、`IndexBatch`）。
+  没有基线可加；旧写法函数已删，不留可调用的旧路。
+- **新单据类型 / 新直写路径**：同一提交加回归插件 `scripts/express_regression_types/<类型>.py`（`TABLES`、`READBACK`、`plan`、`write`），
+  载荷必须含「同单新建主档」（供应商 / 客户 / 物料 / 科目服务品）情形；在测试机副本上跑 `scripts/express-shared-write-regression.py --type <类型>`
+  四项全过：新旧逐字节、索引 = 整表重建、强制读回失败撤回干净、CALSTA 标待重算。没有旧写法可比的全新类型，以 Express 原生录同一张单的
+  前后原始字节为准写进插件。
+
 ### MR.ERP 规则（共用层，2026-11-02）
 
 `pearnly_core.mrerp`（文件头写明多产品共用；评估 [2026-11-02](../work/2026-11-02-mrerp-operator-and-erp-company-评估.md) §14.6，
