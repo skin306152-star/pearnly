@@ -29,6 +29,9 @@
 - 核对过的其它等待状态：`direct_push.WAITING_FOR_CC`、`write_plan.SKIP_WAITING`、代录 `tasks.WAITING_FOR_CC` 都在确定之后（结果行带原因句，不在复核卡的留下里）；
   ERP 的 `book_match.WAITING` / `express.waiting_computer` 经同一个写账判定的 `waiting` 状态进复核，随本修复一起；ERP 收款是表单源，没有留下这一说。
 
+- 复核卡上的原因句：产品给的是翻好的句子（Cowork）照用；给的是原因码（ERP：`express.no_writer`、`no_account_set`）按共用原因表 `guide.reason.*` 翻，
+  表里没有退回这一组的那句（「等待」/「无法写入」），不把码给人看（`documents._fact_text`，B 下半截调查时发现，随本分支修）。
+
 ## 文案
 
 - 不新增、不改已有文案：DocType 字段标签用 Frappe 自带词「Last Active」；复核卡原因句全部复用已上线词条（`guide.reason.*`、`cowork.masters.*`、`op.doc.*`）。

@@ -28,6 +28,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
+import re
 from typing import Any, Dict, List, Mapping
 
 import frappe
@@ -376,9 +377,21 @@ def _reasons(found: Mapping[str, Any], doc_ids: List[str], key: str, code: str) 
         doc_id = str(fact.get("doc_id") or "") if isinstance(fact, Mapping) else ""
         if doc_id not in doc_ids:
             continue
-        text = str(fact.get("reason") or "") or reason_text(code)
+        text = _fact_text(str(fact.get("reason") or "")) or reason_text(code)
         out.setdefault(text, {"reason": code, "text": text, "docs": []})["docs"].append(doc_id)
     return list(out.values())
+
+
+# 产品给的原因有两种：已按本轮语言翻好的一句（Cowork：科目表在读 / 电脑没开……），或原因码（ERP：express.no_writer、no_account_set）
+_REASON_CODE = re.compile(r"^[a-z0-9_.:-]+$")
+
+
+def _fact_text(reason: str) -> str:
+    """事实里的原因 → 卡上那一句：翻好的句子照用；原因码按共用原因表（``guide.reason.<码>``，码带产品前缀的取最后一段）翻，
+    表里没有回空（调用方退回这一组的那句），不把码给人看。"""
+    if not reason or not _REASON_CODE.match(reason):
+        return reason
+    return reason_text(reason) or reason_text(reason.rsplit(".", 1)[-1])
 
 
 def _held_reasons(found: Mapping[str, Any], held: List[str]) -> List[Dict[str, Any]]:

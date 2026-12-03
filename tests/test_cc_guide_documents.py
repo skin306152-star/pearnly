@@ -268,6 +268,18 @@ class Walk(Base):
         self.assertEqual(found["stage"], documents.ASKING)
         self.assertEqual([q["kind"] for q in found["card"]["questions"]], ["payment"])
 
+    def test_a_reason_code_from_the_product_is_never_shown_as_is(self):
+        # ERP 的等待 / 写不了原因是码（express.no_writer、no_account_set）：卡上用共用原因表那句，表里没有退回这一组的那句，不露码
+        name, _found = self.to_card()
+        self.waiting = {"I:1": "express.no_writer", "I:2": "Reading the chart of accounts"}
+        review = run.view(self.docs[name])["review"]
+        texts = [group["text"] for group in review["waiting"]]
+        self.assertNotIn("express.no_writer", texts)
+        self.assertIn("Reading the chart of accounts", texts)
+        self.assertEqual(sorted(d for group in review["waiting"] for d in group["docs"]), ["I:1", "I:2"])
+        self.assertEqual(documents._fact_text("no_account_set"), documents.reason_text("no_account_set"))
+        self.assertEqual(documents._fact_text("请更新 CC 桌面版"), "请更新 CC 桌面版")
+
     def test_one_ticket_waiting_does_not_hold_back_the_others_and_is_not_written(self):
         name, found = self.to_card()
         self.waiting = {"I:2": "Reading the chart of accounts"}
