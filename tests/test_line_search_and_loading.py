@@ -150,7 +150,7 @@ class ErpChoiceTiers(unittest.TestCase):
         payload, _again = self.run_search(self.companies(13))  # 先列前 12 个可点，末行再请多打几个字（NLT 12-03 #11）
         text, items = self.asked[-1]
         self.assertEqual((len(items), text.splitlines()[0], text.splitlines()[-1]),
-                         (12, "Found 12. Tap the number to choose:", "Too many matches; type a few more letters to narrow it down"))
+                         (12, "Found 13. Tap the number to choose:", "Too many matches; type a few more letters to narrow it down"))
         self.assertEqual(len(payload["offered"]["company"]), 12)
 
     def test_no_match_asks_again_and_an_exact_code_is_taken(self):

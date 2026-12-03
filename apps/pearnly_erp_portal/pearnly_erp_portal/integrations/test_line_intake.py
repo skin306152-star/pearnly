@@ -803,8 +803,29 @@ class LineItems(Base):
             self.say("box")
         text = self.replies[-1][0]["text"].splitlines()
         self.assertEqual((text[0], len(text), text[-1]),
-                         ("Found 12. Tap the number to choose:", 14, "Too many matches; type a few more letters to narrow it down"))
+                         ("Found 12+. Tap the number to choose:", 14, "Too many matches; type a few more letters to narrow it down"))
         self.assertEqual(len(self.sessions["U1"]["payload"][self.items.ASKING]["offered"]), 12)
+
+    def test_a_typed_number_after_a_search_picks_that_item_when_the_session_is_read_fresh(self):
+        """12-03 拼车真机 #9：列出找到的物料后打「4」被当新关键字、点「4」回此选项已失效——`search` 重读会话后把列出的那几件记在了
+        旧的那份上，存回去的没有。线上会话每次从 Redis 读出新的一份：这里让每次读都是独立的一份，同线上。"""
+        import copy
+
+        read = line_flow.choices
+        with patch.object(line_flow, "choices", side_effect=lambda uid: copy.deepcopy(read(uid))):
+            self.add("LI-1", [self.row(), self.row()], warehouse="WH-1")
+            self.begin("LI-1")
+            self.tap("a=erp_item&v=each&n=LI-1")
+            self.tap("a=erp_item&v=none&n=LI-1&i=0")
+            self.tap("a=erp_item&v=pick&n=LI-1&i=1")
+            found = [(f"P-{index}", f"C{index} Box", False) for index in range(13)]
+            with patch.object(self.items, "_products", return_value=found):
+                self.say("box")
+            self.assertEqual(len(self.sessions["U1"]["payload"][self.items.ASKING]["offered"]), 12)
+            frappe.db.get_value.return_value = {"express_code": "", "express_stock": 0}
+            self.say("4")
+            frappe.db.get_value.return_value = None
+        self.assertEqual([row["product"] for row in self.lines("LI-1")], [None, "P-3"])
 
     def test_the_warehouse_is_asked_only_for_stock_lines_and_kept_for_the_batch(self):
         self.add("LI-1", [self.row(True, product="P1")])

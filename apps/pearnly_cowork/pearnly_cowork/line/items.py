@@ -230,7 +230,8 @@ def search(payload, text) -> list | None:
     more, options = len(options) > MAX_RESULTS, options[:MAX_RESULTS]
     asking["offered"] = [row["code"] for row in options]
     asking["offered_labels"] = [_option_label(row) for row in options]
-    lines = [_("Found {0}. Tap the number to choose:").format(len(options))]
+    # 抬头写找到的总数：只多取了一件（12 + 1）、不知道总数时写「12+」
+    lines = [_("Found {0}. Tap the number to choose:").format(f"{len(options)}+" if more else len(options))]
     lines += [f"{index}. {label}" for index, label in enumerate(asking["offered_labels"], 1)]
     if more:
         lines.append(_("Too many matches; type a few more letters to narrow it down"))

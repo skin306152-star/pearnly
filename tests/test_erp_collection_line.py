@@ -320,7 +320,7 @@ class Steps(Base):
         # NLT 12-03 #11：先列前 12 个可点（可打序号），末行再请多打几个字
         lines = self.last_text().split("\n")
         self.assertEqual((lines[0], len(lines), lines[-1]),
-                         ("Found 12. Tap the number to choose:", 14, "Too many matches; type a few more letters to narrow it down"))
+                         ("Found 15. Tap the number to choose:", 14, "Too many matches; type a few more letters to narrow it down"))
         self.assertEqual(len(self.buttons()), 13)  # 12 个 + 取消
         self.assertEqual(self.step(), "customer")
         self.type("nothing like it")

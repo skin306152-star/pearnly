@@ -293,8 +293,8 @@ def search(line_user_id, user, text, reply_token) -> bool:
     if index is not None:
         # 打序号＝点第几个按钮：同点按钮一样选上（`answer`），下一问的第一行是选中的那家
         payload[step] = listed[index]
-        payload.pop("offered", None)
-        label = next((label for key, label in _options(step, payload, user) if key == listed[index]), "")
+        label = ((payload.pop("offered", None) or {}).get("names") or {}).get(listed[index]) or next(
+            (label for key, label in _options(step, payload, user) if key == listed[index]), "")
         if not label and step == "company":
             label = frappe.db.get_value("ERP Company", listed[index], "company_name") or ""
         _next(line_user_id, user, payload, reply_token, note=label)
@@ -313,10 +313,11 @@ def search(line_user_id, user, text, reply_token) -> bool:
         return True
     # 结果太多：先列前 12 个（`match` 已按名称相同 / 开头相同排在前）可点，末行再请多打几个字（同共用层
     # `write_precheck.line_ask`，NLT 12-03 #11）
-    more, found = len(found) > MAX_RESULTS, found[:MAX_RESULTS]
-    payload["offered"] = {step: [key for key, _label in found]}
+    total, more, found = len(found), len(found) > MAX_RESULTS, found[:MAX_RESULTS]
+    # 列出的名称也记下：打序号选上时下一问第一行写这家（12-03 拼车真机 #8：找出来的对方不在按钮选项里，首行是空的）
+    payload["offered"] = {step: [key for key, _label in found], "names": {key: label for key, label in found}}
     _save(line_user_id, payload)
-    lines = [_("Found {0}. Tap the number to choose:").format(len(found))]
+    lines = [_("Found {0}. Tap the number to choose:").format(total)]  # 抬头写找到的总数（拼车真机：对上 31 个写成 12）
     lines += [f"{index}. {label}" for index, (_key, label) in enumerate(found, 1)]
     if more:
         lines.append(_("Too many matches; type a few more letters to narrow it down"))

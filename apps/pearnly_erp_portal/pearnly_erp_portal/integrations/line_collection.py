@@ -527,10 +527,10 @@ def _type_company(line_user_id, payload, typed, reply_token):
         return _ask_company(reply_token, payload, note=_("No match for “{0}”").format(typed[:40]))
     # 结果太多：先列前 12 个（`match` 已按名称相同 / 开头相同排在前）可点，末行再请多打几个字（同共用层
     # `write_precheck.line_ask`，NLT 12-03 #11）
-    more, found = len(found) > MAX_CHOICES, found[:MAX_CHOICES]
+    total, more, found = len(found), len(found) > MAX_CHOICES, found[:MAX_CHOICES]
     payload["numbered"] = {"step": "company", "keys": [key for key, _label in found]}  # 打序号选（`_numbered`）
     _save(line_user_id, payload)
-    _ask(reply_token, "\n".join([_("Found {0}. Tap the number to choose:").format(len(found))]
+    _ask(reply_token, "\n".join([_("Found {0}. Tap the number to choose:").format(total)]  # 抬头写找到的总数
                                 + [f"{index}. {label}" for index, (_key, label) in enumerate(found, 1)]
                                 + ([_("Too many matches; type a few more letters to narrow it down")] if more else [])),
          [_button(text, _data("company", key)) for text, (key, _label) in zip(choice_labels([label for _key, label in found]), found)])
@@ -560,7 +560,7 @@ def _type_customer(line_user_id, payload, typed, reply_token):
     payload["offered"] = {row["code"]: row["name"] for row in items}
     _save(line_user_id, payload)
     # 结果太多：先列前 12 个可点，末行再请多打几个字（同共用层 `write_precheck.line_ask`，NLT 12-03 #11）
-    _ask(reply_token, "\n".join([_("Found {0}. Tap the number to choose:").format(len(items))]
+    _ask(reply_token, "\n".join([_("Found {0}. Tap the number to choose:").format(max(len(items), int(found.get("total") or 0)))]
                                 + [f"{index}. {row['code']} {row['name']}" for index, row in enumerate(items, 1)]
                                 + ([_("Too many matches; type a few more letters to narrow it down")]
                                    if int(found.get("total") or 0) > len(items) else [])),

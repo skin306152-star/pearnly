@@ -513,6 +513,9 @@ def search(line_user_id, user, text, reply_token) -> bool:
     payload, doc = _current(line_user_id, user, {"n": asking["intake"]})
     if not doc:
         return False
+    # `_current` 重读了会话：下面记「列出的是哪几件」要记在重读的这份上，否则存回去的没有、打序号 / 点按钮都认不出
+    # （12-03 拼车真机 #9：列出 12 件后打 4、点 4 都回「此选项已失效」）
+    asking = payload.get(ASKING) or {}
     offered = list(asking.get("offered") or [])
     index = typed_number(wanted, len(offered))
     if index is not None:
@@ -538,7 +541,8 @@ def search(line_user_id, user, text, reply_token) -> bool:
     asking["offered"] = [row[0] for row in found]
     line_flow.keep(line_user_id, payload)
     value = {"pick": "o", "warehouse": "w"}[step]
-    lines = [_("Found {0}. Tap the number to choose:").format(len(found))]
+    # 抬头写找到的总数：只多取了一件（`_products` 12 + 1）、不知道总数时写「12+」
+    lines = [_("Found {0}. Tap the number to choose:").format(f"{len(found)}+" if more else len(found))]
     lines += [f"{index}. {row[1]}" for index, row in enumerate(found, 1)]
     if more:
         lines.append(_("Too many matches; type a few more letters to narrow it down"))
