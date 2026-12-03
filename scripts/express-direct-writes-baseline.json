@@ -1,0 +1,84 @@
+{
+ "cdx_reindex.py": {
+  "READ_WRITE": 1,
+  "old_write": 1,
+  "reindex": 1
+ },
+ "dbf_detail.py": {
+  "READ_WRITE": 1
+ },
+ "dbf_refund.py": {
+  "READ_WRITE": 6,
+  "append_native": 2,
+  "old_write": 2
+ },
+ "dbf_remarks.py": {
+  "READ_WRITE": 2
+ },
+ "dbf_sales.py": {
+  "READ_WRITE": 6,
+  "append_native": 2,
+  "old_write": 2
+ },
+ "dbf_stock.py": {
+  "READ_WRITE": 7,
+  "append_native": 2,
+  "old_write": 3
+ },
+ "dbf_transfer.py": {
+  "READ_WRITE": 3,
+  "append_native": 1,
+  "old_write": 3
+ },
+ "dbf_void.py": {
+  "READ_WRITE": 4,
+  "old_write": 3
+ },
+ "dbf_writer.py": {
+  "READ_WRITE": 7,
+  "append_native": 2,
+  "old_write": 6,
+  "reindex": 1
+ },
+ "express_operator/masters.py": {
+  "old_write": 3
+ },
+ "glbal_mark.py": {
+  "READ_WRITE": 1,
+  "append_native": 1,
+  "old_write": 1
+ },
+ "master_create.py": {
+  "READ_WRITE": 4,
+  "old_write": 2
+ },
+ "multi_profile_worker.py": {
+  "old_write": 2
+ },
+ "pos_journal.py": {
+  "READ_WRITE": 3,
+  "append_native": 1
+ },
+ "product_master.py": {
+  "READ_WRITE": 6,
+  "old_write": 4
+ },
+ "queue_client.py": {
+  "old_write": 1
+ },
+ "stock_chain.py": {
+  "READ_WRITE": 1
+ },
+ "stock_location.py": {
+  "READ_WRITE": 1
+ },
+ "stock_purchase.py": {
+  "READ_WRITE": 1
+ },
+ "stock_sale.py": {
+  "READ_WRITE": 2
+ },
+ "worker.py": {
+  "old_write": 1
+ }
+}
