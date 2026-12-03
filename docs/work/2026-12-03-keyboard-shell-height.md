@@ -125,12 +125,17 @@
 | `shared.keyboard.dms-editor` | DMS | LINE 订车编辑页（LIFF #/dms/editor） | LINE 里打开订车编辑页，点最下面几格；保存被拒时跳到出错那一格 | 正在填的格在键盘与贴底操作条（提示 + 保存）之上 | manual | 没测到真机（DMS 不在拼车）；流程 dms.keyboard.editor 本机与 GitHub 通过 |
 | `shared.keyboard.erp-line-stocktake` | ERP | LINE 手机盘点 /stocktake | LINE → 盘点 → 扫到没有的码出新建商品各格，点最下面几格；数量 / 备注格 | 正在填的格在键盘之上 | manual | 通过（三星 S8 ERP LINE 盘点 LIFF，ERP 车） |
 
-## 未覆盖（如实）
+## 未覆盖（如实）与处理（主会话 12-03 定）
 
-- `cowork.stocktake.switch`：没测到（本机 cowork-old 盘点列表为空，Cowork 车已交窗口 7）。
-- `shared.keyboard.dms-editor`：没上真机（DMS 不在拼车），只有流程。
-- `shared.sidebar-order` 拖动、`erp.report.stock-count-variance` 带筛选出报表：没测到。
-- S7 CC 横屏修复 cac576ba2 的三星复测：待窗口 5。
+- `shared.keyboard.dms-editor`：DMS 不在拼车，没上真机（流程 dms.keyboard.editor 本机与 GitHub 通过）→ **上线后验证**（见下）。
+- `cowork.stocktake.switch`：本机无盘点数据 → 请窗口 5 在 testcowork 补测，补不了转上线后验证。
+- `shared.sidebar-order` 拖动：iPhone Safari 长按侧栏项弹出系统链接预览、拖不起来。已核实**改之前就这样**：在模拟器里撤掉外壳类、外壳回到 main 的 `100vh`（754）后长按同一项，同样弹预览（截图 `old-sidebar1`）。记已知问题，不在本分支修。另：旧外壳下排序模式的「丢弃 / 保存」被 Safari 工具栏压住一半（`old-sidebar0`），新外壳下完整露出（`m-sidebar1`）。
+- `erp.report.stock-count-variance` 带筛选出报表：没测到（与本改动无关：报表页不碰键盘逻辑，外壳只改高度；不带筛选打开已测）。
+
+## 上线后验证
+
+- testdms 上用三星打开 LINE 订车编辑页（`#/dms/editor`），点最下面几格：格在键盘与贴底操作条之上；收起后页头在、底部不留白（12-02 起欠着的 DMS 编辑页键盘一并补）。
+- 窗口 5 补不了的 `cowork.stocktake.switch` 在 testcowork 上补。
 
 ## 12-03 iPhone 复录（18:01，testcowork Cowork 车 adab31261 含 38636d58b + 读数浮层）：通过
 
