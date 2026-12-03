@@ -630,14 +630,15 @@ def write_receipt(payload: Dict[str, Any], account_dir, *, userid: str = S.PEARN
         return DbfWriteResult(False, error_code=_error_code(exc), error=str(exc), evidence=exc.evidence)
     since = _table_sizes(account_dir, _VERIFY_TABLES + ((BANK_TABLE,) if plan.bank else ()))
     clock.lap("plan")
-    # 探占用紧挨着写（12-03 NLT）：上面的检查要整表读（网络盘 28–95 秒），探在它之后，「探到写完」才只有几秒，低于 Express
-    # 开窗口到第一次加锁最快的约 6 秒（11-12 实验 e1）。探到有人开着这些表：一个字节不动，按「等账套」回报
+    # 探占用紧挨着写（12-03 NLT）。Express 开着单据窗口（共享打开这些表）照写：共享增量写与 Express 同一套锁（VFP 锁方案，锁表头追加、
+    # 锁行改），写完再核写入时段内别人新存的凭证（:func:`express_unbalanced`）。只有被独占打开（重算、期末结账、重建索引、PACK 这类
+    # 维护动作）才一个字节不动、按「等账套」回报（12-03 照写）
     started = time.monotonic()
-    held = account_lock.busy_tables(account_dir, W.tables(ops))
+    held = account_lock.exclusive_tables(account_dir, W.tables(ops))
     if held:
-        clock.log(docnum, "express_open")
+        clock.log(docnum, "exclusive_open")
         return DbfWriteResult(False, error_code=ERR_WAITING_LOCK,
-                              error=f"the account set is open in Express ({','.join(held)}), nothing touched")
+                              error=f"the account set is held exclusively in Express ({','.join(held)}), nothing touched")
     try:
         applied = W.apply(account_dir, ops)
     except W.Conflict as exc:   # 写的同时别人刚改了单号 / 这张发票：已撤回，稍后再写
@@ -667,9 +668,52 @@ def write_receipt(payload: Dict[str, Any], account_dir, *, userid: str = S.PEARN
         return DbfWriteResult(False, error_code=_error_code(exc) if undone else ERR_UNDO_INCOMPLETE, error=str(exc),
                               evidence=exc.evidence if isinstance(exc, _WriteError) else None)
     applied.close()
+    others = express_unbalanced(account_dir, since.get("GLJNLIT", 0), set(_by_table(applied.appended).get("GLJNLIT", ())))
+    clock.lap("others_check")
+    if others:
+        log.warning("[shared-write] vouchers saved meanwhile do not balance: %s", others)
+        notes = {**(notes or {}), NOTE_EXPRESS_UNBALANCED: others}
     clock.log(docnum, "ok")
     return DbfWriteResult(True, docnum=docnum, party_code=receipt.customer, notes=notes or None,
                           receipt=_receipt_result(docnum, receipt, states, after=True))
+
+
+# 写入时段内别人（Express）新存的凭证借贷不平（12-03 照写）：随回执 ``notes.express_unbalanced = ["凭证号: 借 x 贷 y", …]`` 回云端。
+# 我们这笔照常成功（已读回核对）；不平的单要人在 Express 里看（11-12 实验：Express 抢 GLJNLIT 表头锁被拒时会少存一行）。
+NOTE_EXPRESS_UNBALANCED = "express_unbalanced"
+_RECHECK_SECONDS = 5.0   # Express 存一张单分几次锁追加分录：刚好读在半中间会暂时不平，等一下再读一次
+
+
+def express_unbalanced(account_dir, since: int, ours, *, recheck: float = _RECHECK_SECONDS) -> List[str]:
+    """GLJNLIT 第 ``since`` 行之后、不是我们追加的（``ours``：行号）未删行按凭证号分组，借（TRNTYP 0）贷（1）合计不等的凭证；
+    第一次有不平的，等 ``recheck`` 秒再读一次，仍不平才算。读不了表回空（不因核对失败影响这笔的结果）。"""
+    def scan() -> Dict[str, List[Decimal]]:
+        table = _open(account_dir, "GLJNLIT", dbf.READ_ONLY)
+        try:
+            sums: Dict[str, List[Decimal]] = {}
+            for index in range(since, len(table)):
+                if index + 1 in ours:
+                    continue
+                row = table[index]
+                if dbf.is_deleted(row):
+                    continue
+                side = str(row["TRNTYP"] or "").strip()
+                amount = Decimal(str(row["AMOUNT"] or 0)).quantize(Decimal("0.01"))
+                pair = sums.setdefault(str(row["VOUCHER"] or "").strip(), [Decimal(0), Decimal(0)])
+                pair[0 if side == "0" else 1] += amount
+            return {voucher: pair for voucher, pair in sums.items() if pair[0] != pair[1]}
+        finally:
+            table.close()
+
+    try:
+        bad = scan()
+        if bad and recheck:
+            time.sleep(recheck)
+            bad = scan()
+    except Exception:   # 核对本身出错：不影响这笔，记日志
+        log.exception("[shared-write] could not check vouchers saved meanwhile")
+        return []
+    return [f"{voucher}: Dr {dr:.2f} Cr {cr:.2f}" for voucher, (dr, cr) in sorted(bad.items())][:40]
 def _userid(user: str, fallback: str) -> str:
     """单头录入人：载荷 ``user``（录这笔收款的人）按 cp874 截 8 字节；没给用这台电脑的录入人（``writer_id``）。"""
     raw = str(user or "").strip().encode("cp874", "replace")[:_WIDTH["user"]]
