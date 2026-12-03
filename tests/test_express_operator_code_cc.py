@@ -1091,6 +1091,22 @@ class ListedDocumentsStayListedTests(Base):
         self.state["D2"] = {"state": "not_done", "docnum": ""}
         self.assertEqual(tools._preparing(view)["left"], [{"doc_id": "D2", "ref": "PO-D2", "party": "T001", "state": "not_done"}])
 
+    def test_documents_read_from_files_sent_here_are_marked_apart_from_older_waiting_ones(self):
+        # 12-03 窗口 5：一批里有旧挂单时，CC 把旧挂单的日期说成用户刚交那张的；本对话交的票识别出的单要标出来
+        tools = importlib.import_module("pearnly_core.express_operator.tools")
+        uploads = importlib.import_module("pearnly_core.express_operator.uploads")
+        view = tasks.read(self.task)
+        saved = uploads.read
+        uploads.read = lambda name, batches=None: {"uploads": [{"filename": "bill.pdf", "state": "done",
+                                                                "documents": [{"doc_id": "D2", "ref": "PO-D2"}]}]}
+        try:
+            out = tools._preparing(view)
+        finally:
+            uploads.read = saved
+        self.assertEqual({row["doc_id"]: bool(row.get("sent_here")) for row in out["waiting"]},
+                         {"D1": False, "D2": True, "D3": False})
+        self.assertIn("sent_here", tools.NEXT_PREPARING)
+
     def test_every_listed_document_that_left_shows_its_state_and_new_ones_still_come_in(self):
         # 主会话 11-24：列出过的单任何情况下都不凭空消失——没录成、取消、读不到也照现状列出；读不到的记日志
         api.documents("CO-1", "2026-10", task=self.task)

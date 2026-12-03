@@ -66,7 +66,12 @@ def _preparing(view: dict) -> dict:
 
     found = products.sources(view["company"], view.get("period") or "", 0, WAITING_SHOWN)
     rows = [row for row in found.get("documents") or [] if isinstance(row, dict) and row.get("doc_id")]
-    waiting = [{key: row[key] for key in DOC_KEYS if row.get(key) not in (None, "")} for row in rows if row.get("group") != "skip"]
+    read = uploads.read(view["name"]).get("uploads") or []
+    # 这段对话里交的票识别出的单（12-03 窗口 5：一批里有旧挂单时，CC 把旧挂单的日期说成用户刚交那张的）：标出来，模型据此分清
+    here = {str(doc.get("doc_id")) for row in read for doc in row.get("documents") or [] if isinstance(doc, dict) and doc.get("doc_id")}
+    waiting = [{**{key: row[key] for key in DOC_KEYS if row.get(key) not in (None, "")},
+                **({"sent_here": True} if str(row["doc_id"]) in here else {})}
+               for row in rows if row.get("group") != "skip"]
     # 这次列出过、之后被直写写进账本的单：照实给出（已入账 · 单号），开始时跳过；不说成「没有了」（主会话 11-24）
     snapshot = listed.remember(view["name"], view["company"], rows)
     gone = listed.gone(view["company"], snapshot, [row["doc_id"] for row in rows], period=view.get("period") or "")
@@ -75,7 +80,7 @@ def _preparing(view: dict) -> dict:
     sent = [{"filename": row.get("filename") or "", "state": row.get("state") or "",
              "documents": [{key: doc[key] for key in ("doc_id", "ref", "party", "date") if doc.get(key)}
                            for doc in row.get("documents") or [] if isinstance(doc, dict)]}
-            for row in uploads.read(view["name"]).get("uploads") or []]
+            for row in read]
     out = {"waiting": waiting, "waiting_total": int(found.get("total") or len(waiting)), "uploads": sent}
     if entered:
         out["entered"] = entered
@@ -87,7 +92,9 @@ def _preparing(view: dict) -> dict:
 # 状态之外给模型的下一步（只给模型读，不是界面文案）：不提内部名词
 NEXT_PREPARING = ("Nothing has been entered yet. waiting lists the documents this task will enter (files the user put in "
                   "this conversation are recognized here and appear there once read; uploads shows each file's state), so "
-                  "never send the user elsewhere to upload. When the user wants them entered: settle the open questions, "
+                  "never send the user elsewhere to upload. Documents marked sent_here came from files sent in this conversation; the "
+                  "others were already waiting for this month. When you mention a document's date, amount or party, name "
+                  "which document it is (ref or party) and never give one document's details as another's. When the user wants them entered: settle the open questions, "
                   "make the write plan (pearnly_write_plan), say it back in one sentence and start it (pearnly_write_start) "
                   "only after the user agrees in a new message. entered lists documents from this task's list that were "
                   "entered in Express another way in the meantime (docnum is the Express number): they are already entered "
