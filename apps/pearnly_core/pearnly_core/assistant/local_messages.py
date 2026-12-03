@@ -80,6 +80,7 @@ def mark_carried(names, conversation: str = "") -> None:
     if conversation:
         oldest = frappe.db.get_value(DOCTYPE, {"name": ["in", names]}, "min(creation)")
         if oldest:
+            # overwrite-ok: 只把「没带过」置成「带过」，并发时谁先写都一样（不是读出再写回算好的值）
             frappe.db.set_value(DOCTYPE, {"session_id": conversation, "carried": 0, "creation": ["<", oldest]}, "carried", 1,
                                 update_modified=False)
 
