@@ -76,3 +76,11 @@ testai：谁先起谁占 8184、谁就承接 testai，第二套用 8185，`lab-s
 
 ## 7. 工作量
 改 run.sh、testenv.sh，加离线测试，约 1.5 小时；上机验收约 40 分钟。
+
+## 8. 上机验收（12-03 晚，测试机1，工具 = 本分支）
+- 起 ERP：Cowork 那套（窗口 5 的车）照跑；ERP 账本自动用 8185，ERP 按「第二套」收小（MariaDB 1G）；全部 healthy；testerp 切到测试环境、外网 200；线上 testerp 定时任务暂停；起之前内存闸核过（Windows 剩余 4.87G）。
+  - 切域名卡在 Cloudflare 隧道查询接口连续 503（纯文本，解析记录接口照常）→ `testenv-cloudflare.sh` 优先用本机 `CF_TUNNEL_ID`（固定隧道编号）。
+- `lab-stop cowork`：只停 Cowork 一套、testcowork 切回线上（直连 200）、恢复线上调度；ERP 12 个容器照跑、testerp 仍 200；打印「还在跑：pearnly-testenv-erp，保活进程留着」。
+- 再 `lab-start cowork`（源码 = Cowork 车 2208042cc）：ERP 在跑时起来，账本拿回空出来的 8184（承接 testai），识别 / 长任务进程各 2 个、MariaDB 1G；全部 healthy；testerp、testcowork 外网都 200，testai 首页 200。
+- 实测内存：两套同时空闲 WSL 已用约 3.2–3.5G（ERP 约 1.25G、Cowork 约 1.55G），Windows 剩余约 4.0–4.3G。
+- 没测到：两套同时压测（只测了空闲）。
