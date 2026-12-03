@@ -539,6 +539,33 @@ class RecordedBookTests(_Books):
             pos_day._exempt_mode(COMPANY["name"], self.DAY)
         self.assertEqual(seen, [None, self.t7, self.t7, None])  # 原 HS 那本按原单日期，退货 / 免税看的那本按单上记的
 
+    def test_the_original_year_book_of_a_cross_year_refund_is_picked_by_its_date_even_inside_a_conversation(self):
+        """已知问题 #1（12-04）：跨年退货交给 CC 桌面版的原年度账套位置（``against_book``）按原单日期选，与判跨年的那一步同一本；
+        本对话账套只管退货写进哪本——以前在 CC 对话 / 代录里取成了本对话账套（退货当期那本），CC 复制客户档时转人工。"""
+        from pearnly_erp_portal.express import pos_day
+        books = {"2024-12-30": {"key": "T7", "path": T7_PATH}, self.DAY: {"key": self.t8, "path": "T8"}}
+        seen = []
+
+        def pick(row, day, wanted=None):
+            seen.append(wanted)
+            return {"book": {"key": wanted, "path": "CONVERSATION"} if wanted else books[str(day)]}
+
+        frappe.local.pearnly_assistant = {"session_id": "sesn_1"}
+        try:
+            with mock.patch.object(conversation, "_conversation_of",
+                                   lambda task: (COMPANY["name"], {"status": "set", "id": self.t8, "label": "T.8"})), \
+                    mock.patch.object(target, "pick", pick):
+                self.assertTrue(pos_day._cross_year(COMPANY["name"], "2024-12-30", self.DAY))
+                self.assertEqual(pos_day._book_path(COMPANY["name"], "2024-12-30"), T7_PATH)
+        finally:
+            frappe.local.pearnly_assistant = None
+        self.assertEqual(seen, [None, self.t8, None])  # 原单那本两处都按日期；退货那本按本对话账套
+        seen.clear()
+        with mock.patch.object(target, "pick", pick):   # 对话外（夜间 1:20 / 重试）：照旧按日期，单上记的只管退货那本
+            self.assertTrue(pos_day._cross_year(COMPANY["name"], "2024-12-30", self.DAY, self.t8))
+            self.assertEqual(pos_day._book_path(COMPANY["name"], "2024-12-30"), T7_PATH)
+        self.assertEqual(seen, [None, self.t8, None])
+
 
     def test_a_recorded_book_that_is_not_connected_is_named_on_the_pending_list(self):
         # 停下要看得见原因：单上记的本对话账套没连接 ≠ 日期不在已连接各本的期间里（那句会误导：别的账套可能正好覆盖这天）

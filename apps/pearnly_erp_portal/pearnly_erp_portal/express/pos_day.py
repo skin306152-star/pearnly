@@ -352,23 +352,30 @@ def _registered(company, lookup=False) -> str:
     return choices.assumed(company, VAT_REGISTERED, "company") or companies.vat_registered(company, lookup=lookup)
 
 
+def _original_book(company, day) -> dict:
+    """原 HS 所在的那本账套：一律按原单日期选（年度账套按期间划分；同期几本时用这家选过的那本），不看本对话账套——本对话账套只管
+    退货写进哪本。以前取位置时带了本对话账套，在 CC 对话 / 代录里会把退货当期那本当成「原年度账套」，CC 桌面版复制客户档时
+    认出不是更早年度而转人工（已知问题 #1，12-04）。"""
+    from pearnly_erp_portal.express import push, target
+
+    return target.pick(push._company(company), str(day)).get("book") or {}
+
+
 def _cross_year(company, original_day, refund_day, recorded="") -> bool:
-    """原 HS 与退货落在不同的账套（年度账套分开时）：Express 原生跨年退货的写法实录前先停人工（主会话 10-26）。原 HS 按它当时的
-    日期；退货写进的那本同写账准备（`conversation.wanted_for`：本对话账套 → 单上记的 ``recorded`` → 日期）。"""
+    """原 HS 与退货落在不同的账套（年度账套分开时）：照 Express 原生跨年退货写（主会话 10-26）。原 HS 那本按它当时的日期
+    （:func:`_original_book`）；退货写进的那本同写账准备（`conversation.wanted_for`：本对话账套 → 单上记的 ``recorded`` → 日期）。"""
     from pearnly_erp_portal.express import conversation, push, target
 
+    first = _original_book(company, original_day).get("key")
     row = push._company(company)
-    first = (target.pick(row, str(original_day)).get("book") or {}).get("key")
     second = (target.pick(row, str(refund_day), conversation.wanted_for(row, recorded)).get("book") or {}).get("key")
     return bool(first and second and first != second)
 
 
 def _book_path(company, day) -> str:
-    """这一天该写的账套所在位置（跨年退货：新年度账套没有现金客户档时 CC 桌面版从原年度这本复制）。"""
-    from pearnly_erp_portal.express import conversation, push, target
-
-    row = push._company(company)
-    return str((target.pick(row, str(day), conversation.wanted(row)).get("book") or {}).get("path") or "")
+    """原 HS 那本账套所在位置（跨年退货：新年度账套没有现金客户档时 CC 桌面版从这本复制）。与 :func:`_cross_year` 判原单那本
+    同一个选法（按原单日期），两处不会指向不同的账套。"""
+    return str(_original_book(company, day).get("path") or "")
 
 
 def _exempt_mode(company, day, recorded=""):
