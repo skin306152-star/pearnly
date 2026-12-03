@@ -134,6 +134,9 @@ def uploads(company, period, batches) -> dict:
         work = frappe.db.get_value("Pearnly OCR Work", {"kind": chat_intake.CC_OCR_KIND, "reference": batch},
                                    ["status", "last_code"], as_dict=True, order_by="creation desc") or {}
         out[batch] = shapes.work_state(mine["status"], work.get("status"), work.get("last_code") or mine.get("reason") or "")
+        if out[batch]["state"] == "failed" and mine.get("reason"):
+            # 收单记录上没识别成的那句（已按收单时的语言写好，例如「该文件不是采购或销售单据」）：卡上照它说，原因码翻不出字时也不只剩「失败」
+            out[batch]["message"] = str(mine["reason"])[:300]
         if out[batch]["state"] == "done":
             out[batch]["documents"] = [_intake_row(row)["document"]
                                        for row in by_file.get(mine.get("file_hash") or batch, [])

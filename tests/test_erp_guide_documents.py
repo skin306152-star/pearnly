@@ -172,6 +172,13 @@ class Intake(Base):
         self.assertTrue(found["wait"])
         self.assertEqual([f["state"] for f in found["files"]], ["done", "reading", "failed"])
 
+    def test_a_file_that_was_not_read_says_the_records_reason(self):
+        # 12-03 窗口 5 拼车：空白页 PDF 识别不成，收单记录写着「该文件不是采购或销售单据」，卡上原来只剩「失败」
+        operator.uploads = lambda company, period, batches: {
+            "LI-5": {"state": "failed", "code": "not_document", "message": "该文件不是采购或销售单据"}}
+        [line] = G.uploads(CTX, ["LI-5"])["files"]
+        self.assertEqual((line["state"], line["reason"], line["reason_text"]), ("failed", "not_document", "该文件不是采购或销售单据"))
+
 
 class Review(Base):
     def test_the_face_comes_from_the_recognized_result_with_web_totals(self):

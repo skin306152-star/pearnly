@@ -181,7 +181,8 @@ def uploads(ctx, batches) -> dict:
         if state is None:
             files.append({"batch": batch, "state": FAILED, "reason": NOT_AVAILABLE})
             continue
-        files.append({"batch": batch, "state": state["state"], **({"reason": state["code"]} if state.get("code") else {})})
+        files.append({"batch": batch, "state": state["state"], **({"reason": state["code"]} if state.get("code") else {}),
+                      **({"reason_text": state["message"]} if state.get("message") else {})})
         if state["state"] in ("queued", "reading"):
             wait = True
         for document in state.get("documents") or ():
