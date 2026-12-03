@@ -104,8 +104,15 @@ def _store(content, filename):
         return stored
     from pearnly_core.originals import local_file
 
-    return frappe.get_doc({"doctype": "File", "file_name": filename, "is_private": 1,
-                           "content": local_file.as_bytes(content)}).insert(ignore_permissions=True)
+    try:
+        return frappe.get_doc({"doctype": "File", "file_name": filename, "is_private": 1,
+                               "content": local_file.as_bytes(content)}).insert(ignore_permissions=True)
+    except Exception as exc:  # noqa: BLE001 — 只把读坏的 PDF 换成正式拒收，别的原样抛
+        # 坏 PDF：Frappe 存文件时查 PDF 里有没有脚本（`frappe.utils.pdf.pdf_contains_js`），pypdf 读不了就抛 PdfStreamError 一类，
+        # 原来整次交文件 500（12-03 窗口 5 拼车实测）；按读不了拒收，卡上 / LINE 说原因
+        if type(exc).__module__.split(".")[0] != "pypdf":
+            raise
+        frappe.throw(_("This file cannot be read"))
 
 
 def _sha256(content) -> str:

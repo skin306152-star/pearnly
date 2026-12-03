@@ -1240,6 +1240,7 @@ Unbind Pearnly ERP LINE?	确定要解绑 Pearnly ERP LINE 吗？	ต้องก
 LINE is not enabled for this account	该账号未开通 LINE	บัญชีนี้ยังไม่ได้เปิดใช้ LINE	このアカウントは LINE が有効になっていません
 Choose a type first	请先选择类型	กรุณาเลือกประเภทก่อน	先に種類を選んでください
 Choose a company first	请先选择公司	กรุณาเลือกบริษัทก่อน	先に会社を選んでください
+This file cannot be read	无法读取此文件	ไม่สามารถอ่านไฟล์นี้ได้	このファイルは読み取れません
 Choose the company	选择公司	เลือกบริษัท	会社を選んでください
 Choose the customer	请选择客户	กรุณาเลือกลูกค้า	顧客を選んでください
 Choose the payment method	请选择付款方式	กรุณาเลือกวิธีชำระเงิน	支払方法を選んでください

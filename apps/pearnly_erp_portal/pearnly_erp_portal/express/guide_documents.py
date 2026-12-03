@@ -161,8 +161,14 @@ def intake(ctx, file_ids) -> dict:
         for file_id in list(dict.fromkeys(str(item) for item in file_ids or () if item))[:FILES_MAX]:
             filename, content = files.attachment(file_id)  # loop-query: 卡上一次交的文件，最多 FILES_MAX 份
             # 每份文件一条收单记录交识别（同代录放文件）
-            found = chat_intake.receive_chat(company=_company(ctx), direction=direction, filename=filename,  # loop-query: 最多 FILES_MAX 份
-                                             content=content, request_key=file_id, session_id=str(ctx.get("session") or ""))
+            try:
+                found = chat_intake.receive_chat(company=_company(ctx), direction=direction, filename=filename,  # loop-query: 最多 FILES_MAX 份
+                                                 content=content, request_key=file_id, session_id=str(ctx.get("session") or ""))
+            except (frappe.ValidationError, frappe.PermissionError) as error:
+                # 这一份交不进（读不了的文件、没有这项权限）：同 Cowork 记下原因、接着交下一份（原来整次交文件 500）
+                frappe.clear_messages()
+                refused[file_id] = str(error)[:200]
+                continue
             if found.get("status") == chat_intake.FAILED:
                 refused[file_id] = str(found.get("reason") or "failed")
             else:

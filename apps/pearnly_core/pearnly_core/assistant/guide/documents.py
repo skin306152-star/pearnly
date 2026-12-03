@@ -553,7 +553,11 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
         chat_files.commit(sessions.owned(ctx["session"]), files, via="guide")
         made = _call(guide_decl["intake"], {**ctx, **({"guessed": True} if st.get("guessed") else {})}, files) or {}
         if not made.get("batches"):
-            return {"refused": {FILE_KEY: "not accepted"}, "detail": made.get("refused") or {}}
+            # 一份都没收下：卡上说产品给的原因（读不了的文件等；原因码按共用原因表翻，翻不出不造字）
+            reasons = [_fact_text(str(reason)) for reason in (made.get("refused") or {}).values()]
+            text = next((reason for reason in reasons if reason), "")
+            return {"refused": {FILE_KEY: {"code": "not accepted", "text": text} if text else "not accepted"},
+                    "detail": made.get("refused") or {}}
         _save_state(doc, {**st, "files": files, "batches": list(made["batches"]),
                           **({"refused": made["refused"]} if made.get("refused") else {})})
         return {}

@@ -169,6 +169,24 @@ class Intake(Base):
         G.intake({**CTX, "guessed": True}, ["F2"])   # 输入框交票没点业务：不定方向，ERP 先按采购读、卖方是本公司改读销售
         self.assertEqual(RECEIVED[0]["direction"], "")
 
+    def test_a_file_that_cannot_be_stored_is_refused_with_its_reason_and_the_rest_go_on(self):
+        # 12-03 窗口 5：坏 PDF 存原件时被 Frappe 文件检查读坏，原来整次交文件 500
+        saved = self.receive
+
+        def receive(**kwargs):
+            if kwargs["request_key"] == "BROKEN":
+                raise frappe.ValidationError("This file cannot be read")
+            return saved(**kwargs)
+
+        from pearnly_erp_portal.integrations import intake
+        intake.receive_chat = receive
+        try:
+            found = G.intake(CTX, ["BROKEN", "F1"])
+        finally:
+            intake.receive_chat = self.receive
+        self.assertEqual(found["refused"], {"BROKEN": "This file cannot be read"})
+        self.assertEqual(len(found["batches"]), 1)
+
     def test_uploads_bring_the_tickets_of_each_file_and_wait_while_reading(self):
         found = G.uploads(CTX, ["LI-1", "LI-3", "LI-X"])
         self.assertEqual(found["doc_ids"], ["I:LI-1", "I:LI-2"])

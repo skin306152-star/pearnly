@@ -1779,6 +1779,7 @@ This document was changed in Express. Check it in Express,เอกสารน�
 "This document was issued by this company, not a purchase document",เอกสารนี้ออกโดยบริษัทนี้ ไม่ใช่เอกสารซื้อ
 This draft was already confirmed or discarded,แบบร่างนี้ถูกยืนยันหรือยกเลิกแล้ว
 This entry changed underneath you; reload and try again,เอกสารนี้ถูกแก้ไขแล้ว กรุณารีเฟรชแล้วลองอีกครั้ง
+This file cannot be read,ไม่สามารถอ่านไฟล์นี้ได้
 This file holds {0} documents; only the first is filled in. Upload the others separately.,ไฟล์นี้มีเอกสาร {0} ฉบับ ระบบกรอกให้เฉพาะฉบับแรก กรุณาอัปโหลดฉบับอื่นแยกกัน
 This file holds {0} documents; {1} more drafts created.,ไฟล์นี้มีเอกสาร {0} ฉบับ สร้างฉบับร่างเพิ่มอีก {1} ฉบับ
 This internal code already exists,รหัสภายในนี้มีอยู่แล้ว

@@ -243,6 +243,14 @@ class Walk(Base):
         found = run.answer(found["run"], {"documents": ["F1"]}, found["version"])
         self.assertEqual((found["stage"], read), (documents.READING, [["F1"]]))
 
+    def test_when_no_file_is_taken_the_card_says_the_products_reason(self):
+        # 12-03 窗口 5：坏 PDF 一份都没收下，卡上原来只有通用的「出了点问题」
+        ATTRS["app.intake"] = lambda ctx, files: {"batches": [], "refused": {f: "This file cannot be read" for f in files}}
+        found = run.start("S1", "purchase")
+        found = run.answer(found["run"], {"documents": ["F1"]}, found["version"])
+        self.assertEqual(found["outcome"], run.REFUSED)
+        self.assertEqual(found["refused"]["documents"], {"code": "not accepted", "text": "This file cannot be read"})
+
     def test_a_failed_reading_line_says_why(self):
         # 12-03 #2：识别行失败只给码，卡上只剩「失败」
         ATTRS["app.uploads"] = lambda ctx, batches: {"files": [{"batch": b, "state": "failed", "reason": "not_available"}

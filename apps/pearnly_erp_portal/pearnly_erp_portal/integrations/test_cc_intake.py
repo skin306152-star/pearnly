@@ -442,3 +442,21 @@ class WebExtras(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StoreUnreadable(unittest.TestCase):
+    """12-03 窗口 5：坏 PDF 存原件时 Frappe 查脚本（pypdf）读坏，原来整次交文件 500；改为按读不了拒收，别的错误原样抛。"""
+
+    def _insert_raising(self, exc):
+        return SimpleNamespace(insert=Mock(side_effect=exc))
+
+    def test_an_unreadable_pdf_is_refused_and_other_errors_pass_through(self):
+        broken = type("PdfStreamError", (Exception,), {"__module__": "pypdf.errors"})
+        with patch("pearnly_core.originals.registered.put", return_value=None), \
+                patch.object(frappe, "get_doc", return_value=self._insert_raising(broken("Stream has ended unexpectedly"))):
+            with self.assertRaises(frappe.ValidationError):
+                intake._store(b"%PDF-1.4 broken", "bad.pdf")
+        with patch("pearnly_core.originals.registered.put", return_value=None), \
+                patch.object(frappe, "get_doc", return_value=self._insert_raising(RuntimeError("disk full"))):
+            with self.assertRaises(RuntimeError):
+                intake._store(b"%PDF-1.4", "ok.pdf")

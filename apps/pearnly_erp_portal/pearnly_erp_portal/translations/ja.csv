@@ -1779,6 +1779,7 @@ This document was changed in Express. Check it in Express,この伝票は Expres
 "This document was issued by this company, not a purchase document",この書類は自社が発行したもので、仕入書類ではありません
 This draft was already confirmed or discarded,この下書きは確認済みか破棄済みです
 This entry changed underneath you; reload and try again,この明細は他で変更されました。再読み込みしてやり直してください
+This file cannot be read,このファイルは読み取れません
 This file holds {0} documents; only the first is filled in. Upload the others separately.,このファイルには {0} 件の書類があります。最初の 1 件だけ入力しました。残りは別々にアップロードしてください。
 This file holds {0} documents; {1} more drafts created.,このファイルには {0} 件の書類があります。下書きを {1} 件追加で作成しました。
 This internal code already exists,この社内コードは既に存在します
