@@ -459,6 +459,7 @@ paths = ["companion/src/companion/express_places.py", "companion/src/companion/e
 markers = ["express_places", "express_machine", "profile_store", "master_refresh"]
 search = ["companion/src/**"]
 entries = ["cc.desktop.places", "cc.desktop.requests"]
+not_entries = { "companion/src/companion/express_locate.py" = "找 Express 数据根与读公司登记表（SCCOMP）路径的底层函数，只用 express_places.trim_root 把数据根去尾斜杠且盘符根留反斜杠（12-03 NLT：Z:\\ 被削成 Z:、拼成 Z:NLT2565）；它服务的入口就是本件的 cc.desktop.places（选位置、找账套），由 companion/tests/test_root_drive_paths.py 守住" }
 
 [[part]]
 id = "cc-request-worker"

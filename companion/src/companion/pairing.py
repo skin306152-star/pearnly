@@ -23,6 +23,7 @@ import httpx
 from . import autostart, channel
 from .account_probe import AccountSet, probe_account_sets, with_identity
 from .config import CompanionConfig
+from .express_places import trim_root
 from .i18n import http_status_category, t
 from .logger import get_logger
 from .profile_store import ProfileStore, ProfileStoreError
@@ -141,6 +142,11 @@ def _report_with_retry(qc_cfg: QueueClientConfig, **report) -> dict:
     raise RuntimeError("unreachable")
 
 
+def _clean_roots(roots) -> list:
+    """配对授权的数据根：去空、去重（按写法），末尾斜杠去掉但盘符根留反斜杠（``Z:\\``，:func:`express_places.trim_root`）。"""
+    return list(dict.fromkeys(trim_root(root) for root in roots or () if trim_root(root)))
+
+
 def _device_state_after(cfg: CompanionConfig, token: str, previous_token: str) -> str:
     """配对后这个成员的 ``device_state``：换上了新密钥 → 清空（并让认电脑忘掉旧记录、马上再认一次）；沿用原密钥 → 照旧
     （服务端说过不能再用的密钥，重配一次也还是不能用，device_link）。"""
@@ -198,19 +204,13 @@ def pair(
             key, fmt = _dir_missing_spec(account_dir)
             return _failure(key, lang, **fmt)
         chosen, account_dir = reachable, str(reachable.path).strip()
-    effective_root = express_root or str(Path(account_dir).parent)
+    effective_root = trim_root(express_root or str(Path(account_dir).parent))  # 盘符根留反斜杠（12-03 NLT）
     requested_roots = (
         authorized_roots
         if authorized_roots is not None
         else (getattr(cfg, "authorized_roots", None) or [effective_root])
     )
-    roots = list(
-        dict.fromkeys(
-            str(root).strip().rstrip("\\/")
-            for root in requested_roots
-            if str(root).strip().rstrip("\\/")
-        )
-    )
+    roots = _clean_roots(requested_roots)
     if not roots:
         roots = [effective_root]
     sets = list(all_sets) if all_sets is not None else []
@@ -298,7 +298,7 @@ def pair(
         express_root=effective_root,
         authorized_roots=roots,
         express_exe=express_exe
-        or str(Path(express_root or Path(account_dir).parent) / "ExpressI.exe"),
+        or str(Path(trim_root(express_root or Path(account_dir).parent)) / "ExpressI.exe"),  # Z: 拼成 Z:ExpressI.exe（12-03 NLT）
         account_company=chosen.company,
         account_set_row=row,
         express_workdate=express_workdate,

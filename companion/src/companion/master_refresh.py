@@ -29,6 +29,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
+from .express_places import trim_root
 from .logger import get_logger
 
 log = get_logger(__name__)
@@ -77,7 +78,7 @@ def _roots(express_root: str, authorized_roots: Optional[list[str]]) -> list[str
     roots: list[str] = []
     seen: set[str] = set()
     for value in [express_root, *(authorized_roots or [])]:
-        root = str(value or "").strip().rstrip("\\/")
+        root = trim_root(value)
         identity = _norm(root)
         if not identity or identity in seen:
             continue
@@ -137,7 +138,7 @@ def _discover(roots: list[str], places) -> list[str]:
     stamps = {_sccomp_stamp(root) for root in roots} - {None}
     found = []
     for candidate in places_roots(places):
-        root = str(candidate or "").strip().rstrip("\\/")
+        root = trim_root(candidate)
         stamp = _sccomp_stamp(root) if root else None
         if not root or _norm(root) in known or stamp is None or stamp in stamps:
             continue

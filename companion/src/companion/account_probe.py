@@ -33,6 +33,7 @@ import dbf
 from . import dbf_schema as S
 from .account_index import INDEX
 from .express_locate import sccomp_path
+from .express_places import trim_root
 from .logger import get_logger
 
 log = get_logger(__name__)
@@ -230,10 +231,11 @@ def _resolve_path(raw: str, express_root: str | Path) -> str:
     if not raw:
         return ""
     if not (os.path.isabs(raw) or ntpath.isabs(raw)):
-        return os.path.join(str(express_root), raw)
+        # 登记表写相对路径（NLT2565）：拼在数据根下。根是盘符根时留反斜杠，否则拼成 Z:NLT2565（12-03 NLT，写入全被拒）
+        return os.path.join(trim_root(express_root), raw)
     if os.path.exists(raw) or not express_root:
         return raw
-    root = str(express_root)
+    root = trim_root(express_root)
     parts = [p for p in ntpath.normpath(raw.replace("/", "\\")).split("\\") if p and not p.endswith(":")]
     lowered = [p.lower() for p in parts]
     name = ntpath.basename(ntpath.normpath(root.replace("/", "\\")).rstrip("\\")).lower()

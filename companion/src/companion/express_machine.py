@@ -30,7 +30,7 @@ _DEFAULT_MIN_COMPANIES = 10
 
 
 # 路径判断在 express_places（位置清单，用户 10-24），这里照旧能引用
-from .express_places import norm_root, same_root, under, within, place_of, merge, reaches, parent_of  # noqa: E402,F401
+from .express_places import norm_root, same_root, under, within, place_of, merge, reaches, parent_of, trim_root  # noqa: E402,F401
 
 
 def year_key(root: str) -> int:
@@ -104,7 +104,7 @@ def member_roots(record) -> List[str]:
     primary = str(getattr(record, "express_root", "") or "").strip() or ntpath.dirname(
         str(getattr(record, "account_dir", "") or "").rstrip("\\/"))
     for root in (primary, *(getattr(record, "authorized_roots", None) or ())):
-        root = str(root or "").strip().rstrip("\\/")
+        root = trim_root(root)  # 盘符根留反斜杠：Z:\ 削成 Z: 再拼账套就成 Z:NLT2565（12-03 NLT）
         if root and not any(same_root(root, known) for known in found):
             found.append(root)
     return found
@@ -263,7 +263,7 @@ def places_roots(places: Iterable[str], *, seconds: float = PICK_SECONDS) -> Lis
         if sccomp_company_count(place) > 0:
             found.append(place)
         elif parent_of(place) and sccomp_company_count(parent_of(place)) > 0:
-            found.append(parent_of(place).rstrip("\\/"))  # 选的是某一本账套
+            found.append(trim_root(parent_of(place)))  # 选的是某一本账套
         else:
             deep.append(place)
     if deep:

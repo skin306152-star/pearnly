@@ -29,6 +29,7 @@ from collections import deque
 from pathlib import Path
 from typing import List, Mapping, Optional, Sequence, Tuple
 
+from .express_places import trim_root
 from .logger import get_logger
 
 # Express 年度数据根文件夹惯例:68EXP / EXP68 / 70exp …(Windows glob 大小写不敏感)。
@@ -62,7 +63,8 @@ def _safe_path_label(path: str | Path) -> str:
 
 def sccomp_path(root: str | Path) -> Path:
     """该数据根的公司登记表路径:`<root>/secure/SCCOMP.DBF`。"""
-    return Path(root) / "secure" / "SCCOMP.DBF"
+    # 盘符根要带反斜杠：Path("Z:") / "secure" 在 Windows 上是「Z 盘当前目录」下的 secure（12-03 NLT 读取碰巧正常、写入被拒）
+    return Path(trim_root(root)) / "secure" / "SCCOMP.DBF"
 
 
 def sccomp_company_count(root: str | Path) -> int:

@@ -42,6 +42,19 @@ def norm_root(path) -> str:
     return ntpath.normpath(text).lower().rstrip("\\/") if text else ""
 
 
+def trim_root(path) -> str:
+    """数据根 / 账套目录去掉末尾的斜杠，但盘符根留着反斜杠：``Z:\\`` 不能变成 ``Z:``——Windows 上 ``Z:`` 是「Z 盘的当前目录」，
+    再拼账套目录就成了 ``Z:NLT2565``，写入闸门判它会被系统改写、全部拒写（12-03 NLT 上线：账套放在盘符根目录）。
+    UNC 共享根 ``\\\\server\\share\\`` 去掉末尾斜杠后照样能拼（``\\\\server\\share\\NLT``）。只用来拼路径、存值；比较用 :func:`norm_root`。"""
+    text = str(path or "").strip()
+    trimmed = text.rstrip("\\/")
+    if not trimmed:
+        return text[:1]  # 只剩一个根斜杠（POSIX 的 /）：留着
+    if re.fullmatch(r"[A-Za-z]:", trimmed):
+        return trimmed + "\\"
+    return trimmed
+
+
 def same_root(left, right) -> bool:
     return bool(left) and bool(right) and norm_root(left) == norm_root(right)
 
