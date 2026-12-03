@@ -448,37 +448,40 @@ def write_refund(payload: Dict[str, Any], account_dir, entry, *, userid: str = S
         return DbfWriteResult(False, error_code=exc.code, error=str(exc))
     clock.lap("checks")
     docnum = ""
+    rec = W.Recorder(account_dir)
     try:
-        rec = W.Recorder(account_dir)
-        journal_since = pos_journal.sizes(account_dir) if journal else {}
-        moves = [] if locations is not None else None
-        created = copied is not None
-        if created:
-            # 新年度账套还没有这个客户档：照 Express 年度结转，从原年度账套复制过来再写（主会话 10-26；余额从 0 起，退货单再冲减——
-            # ``move_party_balance`` 带 rec 时并进这条待追加的行）
-            rec.append("ARMAS", _encodable(account_dir, "ARMAS", copied), native=False)
-        vatprd = S.be_yymmdd_to_greg(payload.get("vat_period_be") or docdate_be)
-        docnum, gl_rows, cash_acc, line_modes, posted = _write_all(rec, account_dir, entry, cuscod, lines, docdate_be, docdat,
-                                                           vatprd, userid=userid, depcod=depcod, moves=moves)
-        arbal, notes = arbal_ops(account_dir, cuscod, docdat, PREFIX, Decimal(entry.total_amount))
-        rec.extend(arbal)
-        master_create.move_party_balance(account_dir, "ARMAS", cuscod, -Decimal(entry.total_amount),
-                                         rec=rec)  # 退现金也减客户余额（实录 SR0000001）
-        stloc_expected, notes = record_locations(account_dir, moves, notes, rec=rec)
-        remarks = dbf_remarks.write(account_dir, docnum, ((line.seq, line.item) for line in lines),
-                                    rec=rec)  # 退货单的行号只数库存行
-        vouchers = []
-        if journal:
-            voucher_dep = depcod or account_rules.book(account_dir, journal).get("DEPCOD", "")
-            vouchers = pos_journal.write(
-                account_dir, journal, docnum=docnum, docdat=docdat, docdate_be=docdate_be, cash_acc=cash_acc,
-                transfers=entry.pos_transfers, userid=userid, depcod=voucher_dep,
-                departmental=_department_accounts(account_dir) if voucher_dep else frozenset(), reverse=True, rec=rec,
-                lines_out=posted)
-            notes = {**(notes or {}), "pos_vouchers": [item["voucher"] for item in vouchers]}
-        # 科目余额对应格标待重算（照 Express 原生，11-12）：退货凭证与退款转账凭证的分录一次交给 glbal_mark（同一记录器里分两次标
-        # 会互相看不见，W2 12-04）
-        rec.extend(glbal_mark.ops(account_dir, posted))
+        # 记录中（``W.recording``）：读对方档 / 主档的函数（例：``party_orgnum`` 取分店号）连本单待追加的行一起认——跨年复制过来的
+        # 客户档还没落盘，旧写法是先写进去再读
+        with W.recording(rec):
+            journal_since = pos_journal.sizes(account_dir) if journal else {}
+            moves = [] if locations is not None else None
+            created = copied is not None
+            if created:
+                # 新年度账套还没有这个客户档：照 Express 年度结转，从原年度账套复制过来再写（主会话 10-26；余额从 0 起，退货单再冲减——
+                # ``move_party_balance`` 带 rec 时并进这条待追加的行）
+                rec.append("ARMAS", _encodable(account_dir, "ARMAS", copied), native=False)
+            vatprd = S.be_yymmdd_to_greg(payload.get("vat_period_be") or docdate_be)
+            docnum, gl_rows, cash_acc, line_modes, posted = _write_all(rec, account_dir, entry, cuscod, lines, docdate_be, docdat,
+                                                               vatprd, userid=userid, depcod=depcod, moves=moves)
+            arbal, notes = arbal_ops(account_dir, cuscod, docdat, PREFIX, Decimal(entry.total_amount))
+            rec.extend(arbal)
+            master_create.move_party_balance(account_dir, "ARMAS", cuscod, -Decimal(entry.total_amount),
+                                             rec=rec)  # 退现金也减客户余额（实录 SR0000001）
+            stloc_expected, notes = record_locations(account_dir, moves, notes, rec=rec)
+            remarks = dbf_remarks.write(account_dir, docnum, ((line.seq, line.item) for line in lines),
+                                        rec=rec)  # 退货单的行号只数库存行
+            vouchers = []
+            if journal:
+                voucher_dep = depcod or account_rules.book(account_dir, journal).get("DEPCOD", "")
+                vouchers = pos_journal.write(
+                    account_dir, journal, docnum=docnum, docdat=docdat, docdate_be=docdate_be, cash_acc=cash_acc,
+                    transfers=entry.pos_transfers, userid=userid, depcod=voucher_dep,
+                    departmental=_department_accounts(account_dir) if voucher_dep else frozenset(), reverse=True, rec=rec,
+                    lines_out=posted)
+                notes = {**(notes or {}), "pos_vouchers": [item["voucher"] for item in vouchers]}
+            # 科目余额对应格标待重算（照 Express 原生，11-12）：退货凭证与退款转账凭证的分录一次交给 glbal_mark（同一记录器里分两次标
+            # 会互相看不见，W2 12-04）
+            rec.extend(glbal_mark.ops(account_dir, posted))
     except Exception as exc:  # 记的时候出错（还没交 runner）：一个字节没写
         clock.log(docnum, "not_written")
         log.exception("refund plan failed, nothing written")
