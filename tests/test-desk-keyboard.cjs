@@ -462,3 +462,16 @@ test('a pending re-check that finds the page already back clears the mark: a lat
   assert.equal(p.state.scrollY, 40, 'no stale pending pulls the page back');
   assert.deepEqual(p.state.scrolledTo, []);
 });
+
+test('pinch zoom does not refit the shell: innerHeight shrinks with the zoomed visible area on iOS', () => {
+  const p = page({ layout: 768 });
+  assert.equal(p.root.style.vars['--pearnly-page-height'], '768px');
+  p.view.scale = 2;
+  p.state.innerHeight = 384;
+  p.keyboard(384, 0);                   // 放大 2 倍：可见区与 innerHeight 都只剩一半
+  assert.equal(p.root.style.vars['--pearnly-page-height'], '768px', 'zoom is not a new page height');
+  p.view.scale = 1;
+  p.state.innerHeight = 768;
+  p.keyboard(768, 0);
+  assert.equal(p.root.style.vars['--pearnly-page-height'], '768px');
+});
