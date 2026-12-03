@@ -122,18 +122,78 @@ def _deleted_head(book, docnum):
         t.close()
 
 
-def test_a_running_number_used_by_a_deleted_sale_is_skipped_with_an_index_that_keeps_deleted_rows(acct, monkeypatch):
-    """原生簿往下编：候选号按索引查（含软删行）；被软删的单占过的号也往后跳（号用过就是用过了）。"""
+def test_a_running_number_used_by_a_deleted_sale_is_skipped(acct, monkeypatch):
+    """原生簿往下编走发号水位（``docno.counter_number``）：Express 的索引不含软删行，被软删的单占过的号也往后跳（号用过就是用过了）；
+    连写两张，第二张只读水位之后的新增行，号接着往后。"""
     seed(acct, "ISRUN", [{"DOCTYP": "IV", "PREFIX": "IV", "DOCNUM": "0000277", "JNLTYP": "S"}])
     _deleted_head(acct, "IV0000277")
     calls = []
-    many, prefix = _fakes(calls, keeps_deleted=True)
+    many, prefix = _fakes(calls)
     monkeypatch.setattr(cdx_lookup, "find_many", many)
     monkeypatch.setattr(cdx_lookup, "find_prefix", prefix)
-    res = _write(_without_stloc(acct), _sale([_service("ค่าขนส่ง", 100.0)], ref_no="SSIVA02001"))
-    assert res.ok, res.error
-    assert res.docnum == "IV0000278"
-    assert ("many", "ARTRN", "DOCNUM", True) in calls
+    first = _write(_without_stloc(acct), _sale([_service("ค่าขนส่ง", 100.0)], ref_no="SSIVA02001"))
+    assert first.ok, first.error
+    assert first.docnum == "IV0000278"
+    second = _write(acct, _sale([_service("ค่าแรง", 50.0)], ref_no="SSIVA02002"))
+    assert second.ok, second.error
+    assert second.docnum == "IV0000279"
+    assert ("many", "ARTRN", "DOCNUM", True) not in calls   # 不再要「含软删行」的索引（真账套没有，会整表读）
+
+
+def _artrn_rows(book, rows):
+    """ARTRN 追加 ``rows``：``(单号, 软删?)``。"""
+    t = dbf.Table(str(book / "ARTRN.DBF"), codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    try:
+        for docnum, deleted in rows:
+            t.append({"RECTYP": "3", "DOCNUM": docnum})
+            if deleted:
+                dbf.delete(t[-1])
+    finally:
+        t.close()
+
+
+def _running(book, current, account_dir):
+    from companion import dbf_sales as WS
+
+    t = dbf.Table(str(book / "ARTRN.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_ONLY)
+    try:
+        return WS._native_running(t, {"prefix": "IV", "running": current}, account_dir)
+    finally:
+        t.close()
+
+
+@pytest.mark.parametrize("current", ["0000277", "0000300", "9999998", "2300002"])
+def test_running_numbers_by_watermark_match_the_whole_table_read(acct, monkeypatch, current):
+    """水位 + 假索引（Express 式：不含软删行）与整表读逐次相同：已有活行 / 软删行占号、计数器之后成串用过、号快放不下、
+    两次之间 Express 又存了单（新增段）、Express 原地改号（只有索引看得到）。"""
+    calls = []
+    many, prefix = _fakes(calls)
+    monkeypatch.setattr(cdx_lookup, "find_many", many)
+    monkeypatch.setattr(cdx_lookup, "find_prefix", prefix)
+    _artrn_rows(acct, [("IV0000100", False), ("IV0000277", False), ("IV0000278", True), ("IV0000279", False), ("IV0000300", True),
+                       *((f"IV{n:07d}", n % 3 == 0) for n in range(301, 330)), ("IV9999998", True), ("IV2300002", False)])
+    steps = [
+        [],
+        [("IV0000280", True), ("IV0000330", False), ("IV0000331", True)],
+        [("IV0000281", False), ("IV0000332", False)],
+    ]
+    for extra in steps:
+        _artrn_rows(acct, extra)
+        assert _running(acct, current, acct) == _running(acct, current, None)
+    # Express 原地改号：一张计数器之前的旧单（IV0000100）改成下一个候选号（行数不变，水位之后没有新增行，只有索引里未删行看得到）
+    target = _running(acct, current, None)
+    t = dbf.Table(str(acct / "ARTRN.DBF"), codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    try:
+        for record in t:
+            if str(record["DOCNUM"] or "").strip() == "IV0000100" and target:
+                with record as row:
+                    row["DOCNUM"] = target[0]
+    finally:
+        t.close()
+    assert _running(acct, current, acct) == _running(acct, current, None)
 
 
 def test_a_pos_voucher_number_used_by_a_deleted_voucher_is_skipped(datat, monkeypatch):
