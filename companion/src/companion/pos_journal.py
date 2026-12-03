@@ -24,6 +24,7 @@ import dbf
 
 from . import account_rules
 from . import cdx_lookup
+from . import docno
 from . import glbal_mark
 from . import dbf_schema as S
 from .dbf_writer import ERR_VERIFY, _WriteError, _gl_line, _open
@@ -117,20 +118,17 @@ def check(account_dir, transfers: Iterable[Dict]) -> Tuple[Optional[str], Option
 def _next_voucher(table, prefix: str, docdate_be: str, pending: Iterable[Dict] = (), account_dir=None) -> str:
     """凭证号 = 单别 + 佛历年月日 + '-' + 当日序号(3 位)。连软删行一起数(删掉的号在会计手上仍是用过的号)。
     ``pending``:本单记在记录器里、还没落盘的 GLJNL 行(记录式写入;旧写法它们已在表里)。
-    给了 ``account_dir`` 先按 VOUCHER 索引只读这个前缀的行(``cdx_lookup.find_prefix``,只认含软删行的标签,同进货取号方案 D);
-    用不了索引照旧整表扫(标准答案)。"""
+    给了 ``account_dir`` 走发号水位(``docno.next_number``,同进货取号:只读上次之后新增的行,再与索引里未删行的最大号取大,
+    结论与整表扫一致);没给照旧整表扫(``docno.scan_max``,标准答案)。"""
     head = f"{prefix}{docdate_be}-"
-    seq = 0
-    rows = table
+    numbers = [str(row.get("VOUCHER") or row.get("voucher") or "").strip() for row in pending]
     if account_dir is not None:
-        found = cdx_lookup.find_prefix(account_dir, "GLJNL", "VOUCHER", head, deleted=True)
-        if found is not None:
-            rows = cdx_lookup.records(table, found, live=False)
-    for voucher in [*((r.VOUCHER or "").strip() for r in rows),
-                    *(str(row.get("VOUCHER") or row.get("voucher") or "").strip() for row in pending)]:
-        if voucher.startswith(head):
+        return docno.next_number(account_dir, "GLJNL", head, field="VOUCHER", opened=table, pending=numbers)
+    seq = docno.scan_max(table, head, "VOUCHER")
+    for value in numbers:
+        if value.startswith(head):
             try:
-                seq = max(seq, int(voucher[len(head):]))
+                seq = max(seq, int(value[len(head):]))
             except ValueError:
                 continue
     return f"{head}{seq + 1:03d}"
