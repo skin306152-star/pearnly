@@ -39,4 +39,4 @@ cdx_reindex_runner.exe <APPLY|UNDO> <账套目录> <清单文件> <撤销日志>
   `docs/work/2026-11-12-shared-write-experiment.md`)。
 - `ROWS`:共享只读,按清单里的「表 + 标签 + 键前缀」SEEK,回匹配行的行号(收款写前检查与读回按索引取行,`cdx_lookup.py`)。
   `cdx_reindex_runner.exe <ROWS> <账套目录> <清单文件> x x <输出路径>`。
-- 当前随包 exe:测试机2 用同一份 prg(sha256 前缀 `29204770c6d9fc13`)编译,1,274,377 字节,sha256 前缀 `c1616562d59b36ae`(12-04 晚:比对后改 / 撤回时数字栏的值为空就按字节写空白,同 dbf 库写 None、同 Express 原生作废的 AMOUNT;此前 12-04:APPLY 加 X 打删除标记 / 撤销取消删除;ROWS 认 FOR .NOT.DELETED() 的标签)。
+- 当前随包 exe:测试机2 用同一份 prg(sha256 前缀 `d78279fc0f36aa2f`)编译,1,275,529 字节,sha256 前缀 `b84e0b724c568261`(12-04 夜两台实测:APPLY 先锁住并比对本批所有比对后改的行,全对上才动手、写完才放锁——Express 同时存同一件品时不再先改了 STMAS 到 STLOC 才撞上而撤不回;撤回时某栏在我们写之后又被别人改过,数字栏只减回我们那一份、其它栏留对方新值。此前 12-04 晚:比对后改 / 撤回时数字栏的值为空就按字节写空白;APPLY 加 X 打删除标记 / 撤销取消删除;ROWS 认 FOR .NOT.DELETED() 的标签)。
