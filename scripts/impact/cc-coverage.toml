@@ -46,7 +46,7 @@ erp_operator = ["done", "half:p2", "wait:cloud"]
 cell = "cowork_direct.express_local"
 basis = "Cowork 声明 purchase（documents 源，chat + operator，三种账本，f96b4029d / d7468bc14）；直写对话里按单据引导真页面从题卡（付款方式）点到复核、「立即录入」、结果卡已交出，运行 done、同意来自页面、推向本对话账套（11-23 实验栈电脑 / 手机两格；实验栈没有识别，单据由 run.start(doc_ids) 交进来，交文件 → 识别那段不在流程里）；11-28 加交文件那段：先选业务再用输入框 + 上传只发文件，进该业务引导并交识别（cowork.cc.guide.purchase-composer，修前没卡、没运行）"
 page_flows = ["cowork.cc.guide.purchase", "cowork.cc.guide.purchase-composer"]
-flows = ["cowork.cc.guide", "cowork.cc.guide.held-reask"]  # held-reask 12-03：「待选择」的票点一下重新出题
+flows = ["cowork.cc.guide", "cowork.cc.guide.held-reask", "cowork.cc.guide.reject"]  # held-reask 12-03：「待选择」的票点一下重新出题；reject 12-03：复核卡拒绝 = 这次不入账、撤回回到复核
 
 [[row.link]]
 cell = "cowork_direct.mrerp"
@@ -63,7 +63,7 @@ page_flows = ["cowork.cc.guide.operator-purchase", "cowork.cc.guide.operator-new
 cell = "erp_operator.express_local"
 basis = "ERP 声明 purchase 只开 operator（express/cc_guides.py，d7468bc14）；代录对话里真页面从题卡（付款方式）点到复核、确定、结果卡交进代录，运行 done、一份写入计划、票进代录任务一次（11-23 实验栈电脑 / 手机两格；收单记录由 run.start(doc_ids) 交进来）；另有接口级的就地改、带复核指纹确定"
 page_flows = ["erp.cc.guide.operator-purchase", "erp.cc.guide.operator-other-month"]
-flows = ["erp.cc.operator.intake", "erp.cc.guide.documents-edit"]
+flows = ["erp.cc.operator.intake", "erp.cc.guide.documents-edit", "erp.cc.guide.reject"]  # reject 12-03：复核卡拒绝 = 收单记录 rejected、撤回回到复核
 
 [[row.link]]
 cell = "cowork_operator.mrerp"
