@@ -128,6 +128,25 @@ def _state(folder: Path):
             if path.is_file()}
 
 
+def _live(folder: Path):
+    """各表还算数的行（字符栏去两头空白）：照写后失败按撤销日志撤回，留下带删除标记的行与用掉的号（同 Express 作废），
+    还算数的内容与写前相同（逐字节整表还原是旧写法的整份拷回）。"""
+    import dbf as _dbf
+
+    out = {}
+    for path in sorted(folder.iterdir()):
+        if path.suffix.upper() != ".DBF":
+            continue
+        table = _dbf.Table(str(path), codepage=S.CODEPAGE)
+        table.open(_dbf.READ_ONLY)
+        try:
+            out[path.name] = [tuple(value.strip() if isinstance(value, str) else value for value in row)
+                              for row in table if not _dbf.is_deleted(row)]
+        finally:
+            table.close()
+    return out
+
+
 def _stloc(acct, code, loc):
     rows = _rows(acct, "STLOC", STKCOD=code, LOCCOD=loc)
     assert len(rows) <= 1

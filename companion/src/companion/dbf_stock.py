@@ -231,19 +231,24 @@ _fifo_take = stock_costing.fifo_take
 _lot_heads = stock_costing.lot_heads
 
 
-def _stored_heads(account_dir, codes) -> Dict[str, str]:
-    """各存货主档上此刻存的批号原样（STMAS.MLOTNUM，带「负」标记的照带）；主档没有批号栏时回空表（行上照旧记挂靠的批）。"""
+def _stored_heads(account_dir, codes, rec: Optional[W.Recorder] = None) -> Dict[str, str]:
+    """各存货主档上此刻存的批号原样（STMAS.MLOTNUM，带「负」标记的照带）；主档没有批号栏时回空表（行上照旧记挂靠的批）。
+    本单新建、还在记录器里待追加的存货同样算（新档没有批号）。"""
     out: Dict[str, str] = {}
     table = _open(account_dir, "STMAS", dbf.READ_ONLY)
     try:
         if "MLOTNUM" not in {name.upper() for name in table.field_names}:
             return out
-        for rec in S.live_rows(table):
-            code = (rec.STKCOD or "").strip()
+        for row in S.live_rows(table):
+            code = (row.STKCOD or "").strip()
             if code in codes:
-                out[code] = str(rec.MLOTNUM or "").rstrip()
+                out[code] = str(row.MLOTNUM or "").rstrip()
     finally:
         table.close()
+    for values in (rec.pending("STMAS") if rec is not None else ()):
+        code = str(values.get("STKCOD") or "").strip()
+        if code in codes:
+            out[code] = str(values.get("MLOTNUM") or "").rstrip()
     return out
 
 
@@ -558,7 +563,7 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
     # 盘盈行的 MLOTNUM 记写前主档那一批的原样批号（带「负」标记照带），挂靠的进货批只记 RDOCNUM（11-28 70EXP\\test 原生
     # TK0000002：501780 写前 20261026:TK0000001 → 行记它、RDOCNUM RR0000014，原生作废主档按行原样回写）；同一件存货一张单里第二行盘盈
     # 的写前批是前一行盘盈的新批
-    heads = _stored_heads(account_dir, {match["stkcod"] for match in found}) if count and gains else {}
+    heads = _stored_heads(account_dir, {match["stkcod"] for match in found}, rec) if count and gains else {}
     has_stloc = stock_location._file(account_dir, stock_location.TABLE) is not None
     located = _location_states(account_dir, set(places)) if count else {}
     fifo = _fifo(account_dir)
