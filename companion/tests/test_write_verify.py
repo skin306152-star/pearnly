@@ -232,3 +232,35 @@ def test_account_history_v2_leaves_out_what_pearnly_wrote(tmp_path):
     assert found["version"] == account_history.RESULT_VERSION == 3
     assert found["documents"] == 1
     assert found["suppliers"][0]["accounts"] == [{"code": "53-01-00-00", "docs": 1, "last": day.isoformat()}]
+
+
+@pytest.mark.parametrize("drift", [False, True])
+def test_indexed_reads_give_the_same_verdict_as_whole_table_reads(datat, monkeypatch, drift):
+    """第二轮读表提速（12-04）：单头按 DOCNUM、分录按 VOUCHER、税记录按 DOCNUM、主档按对方码走 Express 的索引只读那几行
+    （``cdx_lookup``）；这里用整表扫描实现的假索引（同 runner 语义：未删行、行号升序）切到「按索引」分支，结论与整表读相同。"""
+    from pathlib import Path
+
+    from companion import cdx_lookup
+
+    F.seed(datat, "APMAS", [{"SUPCOD": "S001", "SUPNAM": "บริษัท ปตท จำกัด", "TAXID": "0107544000108"}])
+    payload = P._payload()
+    res = W.write_purchase(payload, datat, allowed_sets=("DATAT",), selected_dir=str(datat), make_backup=False)
+    want = _expected(datat, res, payload)
+    if drift:
+        _set(datat, "GLJNLIT", "ACCNUM", "99-99-99-99", VOUCHER=res.docnum, SEQIT=S.SEQIT["purchase"])
+        _set(datat, "ISVAT", "TAXID", "0000000000000", DOCNUM=res.docnum)
+    whole = write_verify.check(datat, want)
+    asked = []
+
+    def by_index(account_dir, table, field, value, deleted=False):
+        asked.append((table, field))
+        t = dbf.Table(str(Path(account_dir) / f"{table}.DBF"), codepage=S.CODEPAGE)
+        t.open(dbf.READ_ONLY)
+        try:
+            return [i + 1 for i, r in enumerate(t) if str(r[field] or "").strip() == value and not dbf.is_deleted(r)]
+        finally:
+            t.close()
+
+    monkeypatch.setattr(cdx_lookup, "find", by_index)
+    assert write_verify.check(datat, want) == whole
+    assert ("APTRN", "DOCNUM") in asked and ("GLJNLIT", "VOUCHER") in asked and ("APMAS", "SUPCOD") in asked
