@@ -87,6 +87,7 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/api.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/transactions.js",
   "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/purchase-form.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/purchase-viewer.js",
 ]
 
 [[flow]]
@@ -2182,6 +2183,7 @@ covers = [
   "apps/pearnly_core/pearnly_core/assistant/files.py",
   "apps/pearnly_core/pearnly_core/assistant/contracts.py",
   "apps/pearnly_cowork/pearnly_cowork/files/api.py",
+  "apps/pearnly_cowork/pearnly_cowork/files/guard.py",
 ]
 
 [[flow]]
