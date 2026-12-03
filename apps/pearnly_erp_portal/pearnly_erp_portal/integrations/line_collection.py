@@ -1275,7 +1275,8 @@ def _result_messages(view) -> list:
     lines = [word, *([_("express.error.ACCOUNT_BUSY_LOCKED")] if waiting else []), head]
     items = [_button(_("View result"), _data("res", n=view["name"]))]
     token = _pending_of(view["name"])
-    if token and view.get("status") in contracts.WITHDRAWABLE and not view.get("withdrawing"):
+    if token and view.get("status") in contracts.WITHDRAWABLE and not view.get("withdrawing") and not (
+            view.get("ledger") == "mrerp" and view.get("status") == contracts.WRITING):  # MR.ERP 写入中撤不了（`mrerp.withdraw`）
         items.append(_button(_("Withdraw"), _data("wd", n=view["name"], p=1, k=token)))
     return [{"type": "text", "text": "\n".join(lines), "quickReply": {"items": items}}]
 
@@ -1325,14 +1326,13 @@ def resume_release(name, line_user_id):
 def owed_release(name, line_user_id):
     """（`line_receipt.resume_owed` 的短任务，按收款员的身份与语言）回过兜底「录入中」之后有了结论：失败、结果不明、写前被拒退回草稿
     的回要推送的消息（记作告诉过）；写成、撤回的回 ``[]``（不推，下次进「收款」或点【查看结果】时告诉）；还没结论回 None。
-    已经用别的方式告诉过（点了【查看结果】）的不再推。"""
+    已经用别的方式告诉过（点了【查看结果】、进入时列了）的那几处都销了欠条，不会走到这里。"""
     view = _read(name)
     if not _settled(view):
         return None
     if not (view.get("returned") or view["status"] == contracts.FAILED):
         return []
-    if not claim(name, view):
-        return []
+    claim(name, view)  # 记作告诉过（进「收款」不再列）；欠条还在就说明还没用别的方式告诉过（那几处都销欠条）
     if view.get("returned"):
         with _captured() as messages:
             _return_card(line_user_id, view)

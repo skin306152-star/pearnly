@@ -1038,7 +1038,12 @@ def retry(name) -> dict:
     from pearnly_erp_portal.collection import push
 
     doc = _own(name, for_update=True)
-    if ledger.handles(doc.company) or not contracts.retryable(doc.status, doc.reason) or not push.retry(doc.job):
+    if ledger.handles(doc.company) or not contracts.retryable(doc.status, doc.reason):
+        raise contracts.CollectionError(contracts.NOT_RETRYABLE, {"status": doc.status})
+    if int(doc.get("withdraw_requested") or 0):
+        # 撤回中写成了结果不明、人核对后要再写：撤回作罢（共用通道 `jobs.retry` 同样清掉要撤），否则下一次回执会被当成撤回
+        frappe.db.set_value(DOCTYPE, name, "withdraw_requested", 0, update_modified=False)
+    if not push.retry(doc.job):
         raise contracts.CollectionError(contracts.NOT_RETRYABLE, {"status": doc.status})
     return _view(frappe.get_doc(DOCTYPE, name))  # 回执已在同一事务里记回（排队中）
 

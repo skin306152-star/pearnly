@@ -63,7 +63,8 @@
 			// 账本是 MR.ERP 的、已写入的也能撤回：MR.ERP 没有删除导入，撤回后转人工、单号留着（`collection.mrerp.withdraw`）
 			// 写进 Express 结果不明的不撤回（Express 里可能已有），只给「重试」：钉回原电脑、按参照号查重再写（`collection.service.retry`）
 			const can_retry = Boolean(data.retryable);
-			const can_withdraw = !can_retry && !data.checkable && !data.withdrawing && (["queued", "writing", "failed"].includes(data.status)
+			const can_withdraw = !can_retry && !data.checkable && !data.withdrawing && (["queued", "failed"].includes(data.status)
+				|| (data.status === "writing" && data.ledger !== "mrerp")  // MR.ERP 写入中撤不了
 				|| (data.ledger === "mrerp" && data.status === "written"));
 			const voided = data.mrerp_voided;
 			const dialog = new frappe.ui.Dialog({title: data.name, size: "large", fields: [

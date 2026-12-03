@@ -274,6 +274,23 @@ class PushWithdraw(unittest.TestCase):
         self.assertEqual((self.row.status, self.row.reason), ("cancelled", "push.withdrawn"))
         self.assertEqual(self.cleared, ["CWP-1"])
         self.assertEqual(out["status"], "pending")  # 回执协议里没有撤掉这一种：电脑照退回排队收尾，不会再领到
+        # 写前就拒（整单没写）：同样撤掉；回给电脑的照转人工
+        ledger = self._ledger()
+        ledger.NEEDS_PERSON_CODES = {"FIELD_TOO_LONG"}
+        ledger._error_code = lambda error: "FIELD_TOO_LONG"
+        self.cleared = []
+        self.row = self._row(status="leased", withdraw_requested=1, reason="", wire_attempt=1, failure_count=0, branch="legacy", fence=1,
+                             response_json="")
+        self._ack(ledger, "manual", stage="needs_review")
+        self.assertEqual((self.row.status, self.cleared), ("cancelled", ["CWP-1"]))
+        # 别的转人工（可能已写进去）照记转人工
+        ledger = self._ledger()
+        ledger._error_code = lambda error: "READBACK_VERIFY_FAILED"
+        ledger.NEEDS_PERSON_CODES = {"FIELD_TOO_LONG"}
+        self.cleared = []
+        self.row = self._row(status="leased", withdraw_requested=1, reason="", wire_attempt=1, failure_count=0, branch="legacy", fence=1)
+        self._ack(ledger, "manual", stage="failed")
+        self.assertEqual((self.row.status, self.cleared), ("manual", []))
         # 写成的照实记成功
         ledger = self._ledger()
         self.cleared = []

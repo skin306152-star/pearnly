@@ -28,7 +28,8 @@ from pearnly_cowork.connections import preparation as preparation_sources
 from pearnly_core.express_rules.contracts.push import PushContractError, require_external_history
 from pearnly_core.express_rules.push import common
 from pearnly_core.express_rules.push import written_check
-from pearnly_core.cc_desktop.wire.ack_rules import acknowledgement, LEASE_SECONDS, MAX_ATTEMPTS
+from pearnly_core.cc_desktop.wire.ack_rules import acknowledgement, LEASE_SECONDS, MAX_ATTEMPTS, NEEDS_PERSON_CODES
+from pearnly_core.cc_desktop.wire.ack_rules import error_code as _error_code
 from pearnly_core.express_rules.push.referenced import used_facts
 from pearnly_cowork.push.native.contracts import (
     ACTIVE_STATUSES, LOCK_SCHEME, PushLedgerError, ReservationContext, business_identity, digest, document_identity,
@@ -924,9 +925,11 @@ def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
         if transition.status == 'success':
             completion.success(row, timestamp)
             checked = _written_check(row, target, response)
-        withdrawn = bool(getattr(row, 'withdraw_requested', 0)) and transition.status == 'pending'
+        withdrawn = bool(getattr(row, 'withdraw_requested', 0)) and (transition.status == 'pending' or (
+            transition.status == 'manual' and _error_code(error) in NEEDS_PERSON_CODES))
         if withdrawn:
-            # 写着时要撤（:func:`withdraw_pending`，12-03 NLT #8）、这一轮没写进去要再排：撤掉，不再派
+            # 写着时要撤（:func:`withdraw_pending`，12-03 NLT #8）、这一轮没写进去（要再排，或写前就拒、整单没写）：撤掉，不再派；
+            # 别的转人工（可能已写进去）照记转人工
             row.status, row.reason, row.completed_at = 'cancelled', WITHDRAWN, timestamp
         # Preserve owner/active_attempt for exact duplicate ACK verification;
         # they no longer confer a lease and the next claim has a higher fence.
@@ -939,11 +942,12 @@ def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
 
 
 def _wire(row):
-    """回执的投影：写着时被撤掉的（:func:`withdraw_pending`）这边记撤掉，回给电脑的照这一轮本来的结论（退回排队）——
-    回执协议（`queue_contracts.ack_response`）里没有撤掉这一种；电脑不会再领到它。"""
+    """回执的投影：写着时被撤掉的（:func:`withdraw_pending`）这边记撤掉，回给电脑的照这一轮本来的结论（等账套 / 失败退回排队，
+    写前拒转人工）——回执协议（`queue_contracts.ack_response`）里没有撤掉这一种；电脑不会再领到它。"""
     out = project(row)
     if row.status == 'cancelled' and row.reason == WITHDRAWN and getattr(row, 'withdraw_requested', 0):
-        out['status'] = 'pending'
+        stage = ((out.get('response_body') or {}).get('meta') or {}).get('stage')
+        out['status'] = 'manual' if stage in (common.STAGE_NEEDS_MAPPING, common.STAGE_NEEDS_REVIEW) else 'pending'
     return out
 
 

@@ -109,6 +109,15 @@ def start(key, line_user_id, reply_token, fallback_messages, wait=None, *, resum
     messages = list(fallback_messages or ())
 
     def fire():
+        if owed:
+            # 先记欠条、再取「待回」：结论恰在这一刻落库时，落库处看得到欠条（:func:`resume` 取不到「待回」就按欠条推）
+            try:
+                peeked = _decode(client.get(full))
+                if peeked and peeked.get("mark") == mark:
+                    client.set(owed_full, json.dumps({**peeked, "token": ""}, ensure_ascii=False, default=str),
+                               ex=OWED_SECONDS)
+            except Exception:  # noqa: BLE001 —— 记不下就和以前一样：下次进入或点【查看结果】时告诉
+                logger.warning("[line receipt] could not note the owed result")
         try:
             raw = client.getdel(full)
         except Exception:  # noqa: BLE001
@@ -116,6 +125,8 @@ def start(key, line_user_id, reply_token, fallback_messages, wait=None, *, resum
             return
         found = _decode(raw)
         if not found:
+            if owed:
+                _drop(client, owed_full)  # 结果先到、已由 settle 回过：不欠
             return  # 结果先到、已由 settle 回过
         if found.get("mark") != mark:
             # 同一个键又开始了一轮（又点了一次）：那一轮的「待回」还给它，由它自己的计时器或结果去回
@@ -124,13 +135,7 @@ def start(key, line_user_id, reply_token, fallback_messages, wait=None, *, resum
             except Exception:  # noqa: BLE001
                 pass
             return
-        if owed:
-            # 回了兜底：记欠条（令牌去掉，之后只能推送），结论到了由 :func:`resume_owed` 推一次
-            try:
-                client.set(owed_full, json.dumps({**found, "token": ""}, ensure_ascii=False, default=str), ex=OWED_SECONDS)
-            except Exception:  # noqa: BLE001 —— 记不下就和以前一样：下次进入或点【查看结果】时告诉
-                logger.warning("[line receipt] could not note the owed result")
-        send(messages)
+        send(messages)  # 回了兜底：欠条（上面先记的，令牌已去掉）留着，结论到了由 :func:`resume_owed` 推一次
 
     timer = Timer(wait, fire)
     timer.daemon = True
@@ -188,6 +193,13 @@ def wake(key) -> bool:
     return True
 
 
+def _drop(client, name):
+    try:
+        client.delete(name)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def owes(key) -> bool:
     """这个动作回过兜底、结论还没告诉（欠条在）。"""
     try:
@@ -240,9 +252,8 @@ def resume_owed(key):
             messages = frappe.get_attr(found["owed"])(**(found.get("args") or {}))
             if messages is None:
                 return
-            done = True
-            if messages:
-                _line().push(found["to"], list(messages)[:5], retry_key=retry_key(key, messages))
+            # 推不出去（网络、额度）：欠条放回去，下次落库再推（去重键相同，LINE 不会算两条）
+            done = not messages or bool(_line().push(found["to"], list(messages)[:5], retry_key=retry_key(key, messages)))
     except Exception:  # noqa: BLE001 —— 拼不出就留着欠条，下次落库再试；记日志
         frappe.db.rollback()
         frappe.log_error(title="LINE owed result failed", message=frappe.get_traceback()[-1500:])

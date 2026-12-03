@@ -1198,6 +1198,18 @@ class Withdraw(Base):
         service.withdraw(lost["name"])
         self.jobs.report("J-" + lost["name"], "manual", reason=C.EXPRESS_UNKNOWN)
         self.assertEqual(frappe.db.get_value("ERP Collection", lost["name"], "status"), C.FAILED)
+        # 人核对后「重试」：撤回作罢，之后的失败照记失败、不当撤回
+        service.retry(lost["name"])
+        self.assertEqual(frappe.db.get_value("ERP Collection", lost["name"], "withdraw_requested"), 0)
+        self.jobs.report("J-" + lost["name"], "manual", reason="[FIELD_TOO_LONG] too long")
+        self.assertNotEqual(frappe.db.get_value("ERP Collection", lost["name"], "status"), C.WITHDRAWN)
+        # 写后核对不上（可能已写进去）的转人工：不当撤回
+        verify = self.draft("100")
+        service.release(verify["name"], 1, "line:evt-1")
+        self.jobs.report("J-" + verify["name"], "leased")
+        service.withdraw(verify["name"])
+        self.jobs.report("J-" + verify["name"], "manual", reason="[READBACK_VERIFY_FAILED] mismatch")
+        self.assertEqual(frappe.db.get_value("ERP Collection", verify["name"], "status"), C.FAILED)
 
 
 class ResultUnknown(Base):

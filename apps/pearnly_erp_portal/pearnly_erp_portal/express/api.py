@@ -108,6 +108,8 @@ def _mrerp_view(doctype, row):
     from pearnly_erp_portal.mrerp import catalog  # 公司接入一侧：用到时导入（同 `mrerp.push`）
 
     return {"ledger": LEDGER_MRERP, "state": row.ledger_state or "", "docnum": row.ledger_docnum or "", "reason": reason,
+            # 页面的最后一档说法（同单据页 `reason_label`）：MR.ERP 回报的「码; 原文」没有词条时照旧给原文
+            "reason_label": pending.reason_label(row.ledger_state, reason) if reason else "",
             # 「没有账套」说出日期与这家各年度账套的期间（同 Express 那句的写法）
             "reason_text": catalog.no_book_text(row.company, row.day)
             if reason == contracts.NO_BOOK and row.get("day") else "",

@@ -323,6 +323,35 @@ class LineReceiptTest(unittest.TestCase):
         self.assertEqual(len(ERRORS), 1)
         self.assertTrue(line_receipt.owes("k"))
 
+    def test_a_failed_push_keeps_the_debt_for_the_next_landing(self):
+        RESUMERS["product.owed"] = lambda name: RESULT
+        line_receipt.start("k", "U1", "tok-1", FALLBACK, owed="product.owed", args={"name": "RC-1"})
+        self.timers.fire()
+        LINE.push = lambda to, messages, retry_key="": False  # LINE 推不出去（网络、额度）
+        try:
+            line_receipt.resume_owed("k")
+        finally:
+            del LINE.push
+        self.assertTrue(line_receipt.owes("k"))  # 欠条放回去，下次落库再推
+        line_receipt.resume_owed("k")
+        self.assertEqual(len(LINE.pushed), 1)
+
+    def test_the_debt_is_noted_before_the_wait_is_taken_and_dropped_if_the_result_won(self):
+        # 结论恰在兜底那一刻落库：先记欠条再取「待回」，落库处看得到；结果抢先回了就把欠条销掉
+        line_receipt.start("k", "U1", "tok-1", FALLBACK, owed="product.owed")
+        original = REDIS.getdel
+        seen = []
+        REDIS.getdel = lambda key: seen.append(line_receipt.owes("k")) or original(key)
+        try:
+            self.timers.fire()
+        finally:
+            REDIS.getdel = original
+        self.assertEqual(seen, [True])
+        line_receipt.start("k2", "U1", "tok-2", FALLBACK, owed="product.owed")
+        line_receipt.settle("k2", RESULT)
+        self.timers.fire()
+        self.assertFalse(line_receipt.owes("k2"))
+
     def test_a_new_round_drops_the_old_debt(self):
         line_receipt.start("k", "U1", "tok-1", FALLBACK, owed="product.owed")
         self.timers.fire()

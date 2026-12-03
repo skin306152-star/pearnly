@@ -202,11 +202,12 @@ def job_changed(view):
 
 
 def _withdrawn(view, state) -> bool:
-    """要撤的这件有了「没写进去」的结论：共用通道撤掉了它，或转人工但不是结果不明（结果不明可能已写进去，照记失败、只能重试）。"""
+    """要撤的这件有了「没写进去」的结论：共用通道撤掉了它，或转人工、原因是写前就拒的码（`ack_rules.NEEDS_PERSON_CODES`，
+    整单没写）。别的转人工（结果不明、写后核对不上…可能已写进去）照记失败。"""
     if view.get("status") == "cancelled":
         return True
-    reason = str(view.get("reason") or "")
-    return state == contracts.FAILED and view.get("status") == "manual" and not contracts.retryable(contracts.FAILED, reason)
+    return (state == contracts.FAILED and view.get("status") == "manual"
+            and ack_rules.error_code(view.get("reason")) in ack_rules.NEEDS_PERSON_CODES)
 
 
 def _tell(doc):
