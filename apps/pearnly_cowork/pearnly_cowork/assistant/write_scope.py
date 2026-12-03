@@ -315,9 +315,12 @@ def this_company_options(connection, day="") -> list | None:
     if pin and pin.get("key"):
         key = next((k for c, k in pin.get("places") or () if c == here), pin["key"])  # 这条连接上的那处写法
         return [{"key": key, "label": pin.get("label") or pin["key"]}]
-    sets = [item for item in found["sets"] if any(c == here for c, _k in _places(item))]
-    return [{"key": next(k for c, k in _places(item) if c == here), "label": item.get("label") or item.get("key")}
-            for item in covering(sets, day)]
+    from pearnly_cowork.companies.identity import ledger_labels
+
+    sets = covering([item for item in found["sets"] if any(c == here for c, _k in _places(item))], day)
+    # 同名的几本带年度文件夹 / 位置（同账套下拉 `companies.identity.ledger_labels`，12-03 testcowork 8 本同名分不清）
+    return [{"key": next(k for c, k in _places(item) if c == here), "label": label}
+            for item, label in zip(sets, ledger_labels(sets))]
 
 
 def keep(options, connection_of=None, company=None, task="") -> list | None:

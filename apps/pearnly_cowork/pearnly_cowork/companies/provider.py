@@ -108,9 +108,11 @@ def ledgers(ref, period, work_scope, user) -> dict:
         chosen = (identity.writable_first(sets) or [None])[0]  # 一本都不覆盖：最新一本可写的
     marked = {id(item) for item in covering}
     ordered = covering + [item for item in sets if id(item) not in marked and item.get("writable") is not False]
-    options = [{"id": item["identity"], "label": item.get("label") or item.get("key"),
-                "covers": id(item) in marked} for item in ordered[:LEDGER_OPTIONS_MAX]]
+    shown = ordered[:LEDGER_OPTIONS_MAX]
+    options = [{"id": item["identity"], "label": label, "covers": id(item) in marked}
+               for item, label in zip(shown, identity.ledger_labels(shown))]
     return {"options": options, "default": chosen["identity"] if chosen else ""}
+
 
 
 def book_of(ref, value, work_scope="") -> dict | None:

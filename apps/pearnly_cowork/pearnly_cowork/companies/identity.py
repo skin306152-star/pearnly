@@ -140,6 +140,18 @@ def book_id(connection: object, key: object, attributes: Mapping[str, Any] | Non
     return book_key(book_identity(key, uid)) if uid else book_key(f"{_text(connection)}|{book_identity(key)}")
 
 
+def ledger_labels(books) -> list:
+    """账套选项与选完后胶囊上的字：「年度文件夹 · 账套名」（同 LINE 选账套 `account_search.label`）；这样写仍有同名的，再带上位置
+    （12-03 testcowork：一家公司 8 本都叫「9.ข้อมูลทดสอบเวอร์ชั่น 1」，只显示名字分不清；同 ERP `target.option_name` 带位置）。"""
+    heads = [" · ".join(part for part in (str(item.get("year_label") or ""), str(item.get("label") or item.get("key") or ""))
+                        if part) for item in books]
+    counts = {}
+    for head in heads:
+        counts[head] = counts.get(head, 0) + 1
+    return [" · ".join(part for part in (head, str(item.get("key") or "")) if part) if counts[head] > 1 and item.get("key")
+            and str(item.get("key")) != str(item.get("label") or "") else head for item, head in zip(books, heads)]
+
+
 def book(adapter: object, connection: object, row: Mapping[str, Any]) -> dict:
     """一份账套给页面与 CC 的样子：`{connection, adapter, key, identity, places, label, year_label, branch, period_start,
     period_end, next_end, writable}`（``identity`` 见 :func:`book_id`；``places`` 是这本在各条连接上的（连接，账套键），
@@ -282,6 +294,6 @@ def scope_value(value: object) -> str:
     return text if re.fullmatch(r"\d{5}", text) else None
 
 
-__all__ = ["BOOKS_MAX", "HEAD_OFFICE", "autofill", "belongs", "book", "branch", "branches", "company_identity",
+__all__ = ["BOOKS_MAX", "HEAD_OFFICE", "autofill", "belongs", "book", "branch", "branches", "company_identity", "ledger_labels",
            "covering", "digits", "for_branch", "for_day", "identities", "name_identity", "newest_first", "route_branch",
            "scope_value", "scoped", "tax_id", "usable", "writable_first"]

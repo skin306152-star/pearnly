@@ -2799,13 +2799,13 @@ class ProviderLedgerTests(unittest.TestCase):
     def test_one_book_covering_the_month_is_the_default(self):
         found = self._ledgers("2024-05")
         self.assertEqual(found["default"], self.ids["T.7"])
-        self.assertEqual([(item["label"], item["covers"]) for item in found["options"]][0], ("T.7", True))
+        self.assertEqual([(item["label"], item["covers"]) for item in found["options"]][0], ("67EXP · T.7", True))
 
     def test_two_books_of_the_same_period_without_a_remembered_one_are_undecided(self):
         found = self._ledgers("2026-10")
         self.assertEqual(found["default"], "")
         covering = [item["label"] for item in found["options"] if item["covers"]]
-        self.assertEqual(sorted(covering), ["T.8", "T.9"])
+        self.assertEqual(sorted(covering), ["68EXP · T.8", "68EXP · T.9"])
         self.assertEqual([item["covers"] for item in found["options"]], [True, True, False])  # 覆盖的在前
 
     def test_the_remembered_book_in_use_is_the_default(self):
@@ -2821,6 +2821,15 @@ class ProviderLedgerTests(unittest.TestCase):
         found = self._ledgers("2030-01")
         self.assertEqual(found["default"], self.ids["T.9"])
         self.assertNotIn(self.ids["T.8"], [item["id"] for item in found["options"]])  # 选项只给可写的（覆盖的除外）
+
+    def test_books_with_the_same_name_carry_their_year_folder_then_their_place(self):
+        """12-03 testcowork：一家 8 本都叫「9.ข้อมูลทดสอบเวอร์ชั่น 1」，下拉与胶囊只写名字分不清。先带年度文件夹（同 LINE），
+        还同名的再带位置（同 ERP 账套下拉）。"""
+        books = [{"label": "Demo", "year_label": "65EXP", "key": "S:\\65EXP\\DEMO"},
+                 {"label": "Demo", "year_label": "70EXP", "key": "S:\\70EXP\\DEMO"},
+                 {"label": "Demo", "year_label": "70EXP", "key": "C:\\PEARNLYEXPRESS\\70EXP\\DEMO"}]
+        self.assertEqual(identity.ledger_labels(books),
+                         ["65EXP · Demo", "70EXP · Demo · S:\\70EXP\\DEMO", "70EXP · Demo · C:\\PEARNLYEXPRESS\\70EXP\\DEMO"])
 
     def test_the_id_is_connection_and_key(self):
         self.assertEqual(provider.ledger_parts(provider.ledger_id("C1", "c:\\x|y")), ("C1", "c:\\x|y"))
@@ -2860,7 +2869,7 @@ class BookIdentityTests(unittest.TestCase):
         company = self._company()
         fresh_request()
         found = provider.ledgers(company, "2026-10", "", "a@example.com")
-        self.assertEqual([item["label"] for item in found["options"]], ["TEST"])
+        self.assertEqual([item["label"] for item in found["options"]], ["69EXP · TEST"])
         self.assertEqual(found["default"], cc.book_key(cc.book_identity(self.UNC, self.UID)))
         self.assertEqual(found["options"][0]["id"], found["default"])
         fresh_request()
