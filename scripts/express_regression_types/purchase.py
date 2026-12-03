@@ -39,6 +39,27 @@ def _rows(acct: Path, table: str, fields):
         t.close()
 
 
+def _usable_group(acct: Path) -> str:
+    """随单新建库存品要挂的存货科目组：用产品自己的判据（``stock_template.assert_usable_group``，同建档前那一关）。先试这本账库存品
+    用得最多的组，再按 ISACC 顺序试；都不合格回空（这本账没有能自动建库存品的组，新旧写法都会同样拒写，不是这类回归要测的）。"""
+    from collections import Counter
+
+    from companion import stock_template
+
+    used = Counter(row["ACCCOD"] for row in _rows(acct, "STMAS", ("STKTYP", "ACCCOD"))
+                   if str(row["STKTYP"]) == "0" and row["ACCCOD"])
+    candidates = [code for code, _n in used.most_common()]
+    candidates += [row["ACCCOD"] for row in _rows(acct, "ISACC", ("ACCCOD",))
+                   if row["ACCCOD"] and row["ACCCOD"] not in candidates]
+    for code in candidates:
+        try:
+            stock_template.assert_usable_group(acct, code)
+        except Exception:  # noqa: BLE001  不合格（InventoryAccountUnfit 等）就试下一个
+            continue
+        return code
+    return ""
+
+
 def _be(day: dt.date) -> str:
     return f"{(day.year + 543) % 100:02d}{day.month:02d}{day.day:02d}"
 
@@ -63,6 +84,9 @@ def build(acct: Path, *, doctype: str = "RR", new: bool = False):
     suppliers = [row["SUPCOD"] for row in _rows(acct, "APMAS", ("SUPCOD",)) if row["SUPCOD"]]
     if not suppliers and not new:
         return None, "no supplier"
+    group = _usable_group(acct) if new else ""
+    if new and not group:
+        return None, "no item group can take a new stock item (stock_template.assert_usable_group)"
     first = calendar.periods[0]
     day = first.beg + dt.timedelta(days=min(14, (first.end - first.beg).days))
     pick = stock[0]
@@ -85,6 +109,8 @@ def build(acct: Path, *, doctype: str = "RR", new: bool = False):
             "vat_period_be": docdate[:4] + "01", "ref_no": f"W1-{doctype}", "vat_rate": 7.0,
             "base_amount": f"{amount:.2f}", "vat_amount": f"{vat:.2f}", "total_amount": f"{total:.2f}",
             "supplier": supplier, "items": items, "items_status": "ok", "items_account": accounts["fallback_acc"],
+            # 新库存品挂合格的存货科目组（整单的 ``stock_acccod``，新旧源码都认）
+            **({"stock_acccod": group} if group else {}),
             "lines": [{"acc": accounts["fallback_acc"], "side": "D", "amount": f"{amount:.2f}", "desc": "ซื้อ"},
                       {"acc": accounts["vat_input_acc"], "side": "D", "amount": f"{vat:.2f}", "desc": "ภาษีซื้อ"},
                       {"acc": accounts["ap_acc"], "side": "C", "amount": f"{total:.2f}", "desc": "เจ้าหนี้"}]}, ""
