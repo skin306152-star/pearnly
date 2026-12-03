@@ -65,3 +65,11 @@
   ② 写前可恢复由撤销日志承担：探占用（`account_lock.busy_tables`）之后才 `W.apply`，runner APPLY 先记撤销日志再动手，读回不符
   `applied.rollback()`、被打断按日志 UNDO；回归第 3 条（强制读回失败 → 撤回后各表与写前相同、索引一致）证明。
   合同测试改为锚这两处（拒写码都在探占用之前回；`ops += glbal_mark.ops(account_dir, written)`），不删断言。
+
+## 7. 提速（按索引读）回归：100 套里 2 套不过的原因（12-03 窗口3 接手）
+
+- 现象：100 套 T 账套 93 ok / 2 fail / 5 skip，不过的 T7NATP、T8POLYM 都是「按索引 / 整表读」两次算出的操作清单不同；逐字节、索引、撤回三项都过。
+- 原因：清单里 GLJNLIT 的录入时刻 `CHGTIM` 是生成清单那一刻的「时分」（`dbf_schema.journal_stamp`，同原生 HHMM），回归对同一张单先按索引、
+  再整表读各生成一次清单，两次正好跨过整分钟就不同。两次都出在「能收」那条（只有它生成分录）；这两套单独重跑都过。产品代码没有问题。
+- 修法：比对清单前抹掉 `CHGTIM` / `CHGDAT` / `CREDAT` 三个录入时刻栏（`_stampless`，与第 1 条逐字段比对本来就不比 `CHGTIM` 一致）。
+- 同时修了回归脚本：CALSTA 读回只核新写法（对照的旧源码 969ac4ca7 没有 `glbal_mark._wanted`）。
