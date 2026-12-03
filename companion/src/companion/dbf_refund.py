@@ -32,6 +32,7 @@ YOUREF = 载荷参考号（ERP 日汇总票号区间）、DOCDAT = 本次日期�
 from __future__ import annotations
 
 import datetime as _dt
+from contextlib import contextmanager
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -166,6 +167,26 @@ def _fields(table) -> set:
     return {name.upper() for name in table.field_names}
 
 
+@contextmanager
+def _lookup(account_dir, name: str, tries=(), *, live: bool = True):
+    """只读这张表要的行：``tries`` 是 ``[(字段, 值们), …]``，依次试 Express 的 CDX 索引（``cdx_lookup``，runner ``ROWS``），第一个能用的
+    就只按行号读它找到的那几行（升序，同整表读的顺序）；都用不了（没有合适标签 / 没有 runner / 合成表）照旧整表读——整表读是标准答案，
+    调用方的过滤条件一字不改，所以两种读法结论相同（照写第二轮读表提速，12-04）。``live``：跳过软删行。产出 ``(行, 表)``。"""
+    table = _open(Path(account_dir), name, dbf.READ_ONLY)
+    try:
+        for field, values in tries:
+            values = [str(v) for v in values if str(v or "").strip()]
+            if not values or field.upper() not in _fields(table):
+                continue
+            found = cdx_lookup.find_many(account_dir, name, field, values, deleted=not live)
+            if found is not None:
+                yield cdx_lookup.records(table, sorted({n for numbers in found.values() for n in numbers}), live=live), table
+                return
+        yield (S.live_rows(table) if live else iter(table)), table
+    finally:
+        table.close()
+
+
 def _filtered(table, row: Dict[str, Any]) -> Dict[str, Any]:
     """只写这张表有的列（老账套没有 CNTYP / SONUM / RDOCNUM / RETSTK / FLAG / BALANCE 时照旧写其余的）。"""
     fields = _fields(table)
@@ -189,12 +210,9 @@ def rdocnum(against: str, seq) -> str:
 
 def original(account_dir, against: str, against_total: Decimal) -> str:
     """ARTRN 里这张原单（现销 HS、没作废）→ 它的客户码；找不到 / 含税合计对不上抛 :class:`Refused`。"""
-    table = _open(Path(account_dir), "ARTRN", dbf.READ_ONLY)
-    try:
-        rows = [r for r in S.live_rows(table) if _text(r, "DOCNUM") == against and _text(r, "RECTYP") == ORIGINAL_RECTYP
+    with _lookup(account_dir, "ARTRN", [("DOCNUM", [against])]) as (found, _table):
+        rows = [r for r in found if _text(r, "DOCNUM") == against and _text(r, "RECTYP") == ORIGINAL_RECTYP
                 and _text(r, "DOCSTAT") != "C"]
-    finally:
-        table.close()
     if not rows:
         raise Refused(ERR_ORIGINAL_NOT_FOUND, f"cash sale {against} is not in Express (or it was cancelled)")
     found = _dec(rows[0]["NETAMT"])
@@ -209,33 +227,27 @@ def existing(account_dir, entry, docdat) -> Optional[Tuple[str, str]]:
     唯一引用：RECTYP 5、没作废、SONUM = 原单号、YOUREF = 载荷参考号（ERP 日汇总票号区间）、DOCDAT = 本次日期、NETAMT = 本次含税合计。
     换电脑重写（另一台的 ``task_journal`` 没记过）、回执丢失后 ERP 重发、重领任务都靠它不写第二张。表没有 SONUM 一栏（老账套，写 SR 时
     也写不进原单号）时认不出，照常写。"""
-    table = _open(Path(account_dir), "ARTRN", dbf.READ_ONLY)
-    try:
+    total, ref = Decimal(entry.total_amount), str(entry.ref_no or "").strip()
+    with _lookup(account_dir, "ARTRN", [("SONUM", [entry.refund_against])]) as (rows, table):
         if "SONUM" not in _fields(table):
             return None
-        total, ref = Decimal(entry.total_amount), str(entry.ref_no or "").strip()
-        for r in S.live_rows(table):
+        for r in rows:
             if (_text(r, "RECTYP") == RECTYP and _text(r, "DOCSTAT") != "C" and _text(r, "SONUM") == entry.refund_against
                     and _text(r, "YOUREF") == ref and r["DOCDAT"] == docdat
                     and abs(_dec(r["NETAMT"]) - total) <= _TOLERANCE):
                 return _text(r, "DOCNUM"), _text(r, "CUSCOD")
         return None
-    finally:
-        table.close()
 
 
 def _origins(account_dir, against: str) -> List[_Origin]:
-    table = _open(Path(account_dir), "STCRD", dbf.READ_ONLY)
-    try:
-        out = []
-        for r in S.live_rows(table):
+    out = []
+    with _lookup(account_dir, "STCRD", [("DOCNUM", [against])]) as (rows, _table):
+        for r in rows:
             if _text(r, "DOCNUM") != against:
                 continue
             qty, value = _dec(r["XTRNQTY"]), _dec(r["XTRNVAL"])
             out.append(_Origin(_text(r, "SEQNUM"), _text(r, "STKCOD"), _text(r, "LOCCOD"), qty, value,
                                value / qty if qty else _dec(r["XUNITPR"])))
-    finally:
-        table.close()
     return sorted(out, key=lambda row: (int(row.seq) if row.seq.isdigit() else 0, row.seq))
 
 
@@ -243,24 +255,23 @@ def _returned(account_dir, against: str, origins: List[_Origin]) -> Dict[str, De
     """以前的退货单已经退了原单各行多少（库存单位）。按原单真有的每一行拼出原生 RDOCNUM（:func:`rdocnum`）全等比较、物料码也要一样，
     不按单号前缀认：单号长短不一时前缀会把别的单的行认成这张的（13 位单号第 51 行与 14 位单号第 1 行拼出来一样，验收 10-26）。
     表没有 RDOCNUM 一栏时当没退过。"""
-    table = _open(Path(account_dir), "STCRD", dbf.READ_ONLY)
-    try:
+    # Express 拼 RDOCNUM 是「原单号 C(12) + 原单 SEQNUM 原样」：原生 / 新写的明细行号右对齐，存量 CC 单是左对齐，两种都认
+    # （验收 10-26：Express 里对着 CC 日汇总手工录的退货是「HS690705-0011␣␣」）
+    wanted = {rdocnum(against, row.seq): row for row in origins if row.seq}
+    wanted.update({f"{against:<12}{row.seq:<3}".rstrip(): row for row in origins if row.seq})
+    # 按索引只读可能挂这张原单的行：RDOCNUM 有标签按它，否则按原单各行的存货码（过滤条件要求存货码相同，结论不变），都没有整表读
+    tries = [("RDOCNUM", list(wanted)), ("STKCOD", sorted({row.stkcod for row in origins if row.stkcod}))]
+    with _lookup(account_dir, "STCRD", tries) as (rows, table):
         if "RDOCNUM" not in _fields(table):
             return {}
-        # Express 拼 RDOCNUM 是「原单号 C(12) + 原单 SEQNUM 原样」：原生 / 新写的明细行号右对齐，存量 CC 单是左对齐，两种都认
-        # （验收 10-26：Express 里对着 CC 日汇总手工录的退货是「HS690705-0011␣␣」）
-        wanted = {rdocnum(against, row.seq): row for row in origins if row.seq}
-        wanted.update({f"{against:<12}{row.seq:<3}".rstrip(): row for row in origins if row.seq})
         out: Dict[str, Decimal] = {}
-        for r in S.live_rows(table):
+        for r in rows:
             if _text(r, "POSOPR") != POSOPR:
                 continue
             row = wanted.get(str(r["RDOCNUM"] or "").rstrip())
             if row is not None and _text(r, "STKCOD") == row.stkcod:
                 out[row.seq] = out.get(row.seq, Decimal(0)) + _dec(r["XTRNQTY"])
         return out
-    finally:
-        table.close()
 
 
 _gross = dbf_fields.line_grosses  # 各行含税额（同 HS / HP 的价含税明细，见 dbf_fields）
@@ -334,9 +345,8 @@ def customer_from(book, cuscod: str, account_dir=None, *, today=None, userid: st
         before, this = fiscal_period.load(path), fiscal_period.load(account_dir)
         if not before or not this or not before.periods[0].beg < this.periods[0].beg:
             raise Refused(ERR_CUSTOMER_NOT_COPIED, f"the original year {book!r} is not an earlier year of this account set")
-    table = _open(path, "ARMAS", dbf.READ_ONLY)
-    try:
-        for rec in S.live_rows(table):
+    with _lookup(path, "ARMAS", [("CUSCOD", [cuscod])]) as (rows, table):
+        for rec in rows:
             if str(rec["CUSCOD"] or "").strip() == cuscod:
                 row = {name: rec[name] for name in table.field_names}
                 for name, value in list(row.items()):
@@ -352,8 +362,6 @@ def customer_from(book, cuscod: str, account_dir=None, *, today=None, userid: st
                     elif isinstance(value, (_dt.date, _dt.datetime)):
                         row[name] = None   # 最近开票 / 收款等日期：新建档时空着
                 return row
-    finally:
-        table.close()
     raise Refused(ERR_CUSTOMER_NOT_COPIED, f"customer {cuscod!r} is in neither this account set nor the original year {book!r}")
 
 
