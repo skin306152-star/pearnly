@@ -170,8 +170,11 @@ def move(row: dict, kind: str) -> Move:
 # ── 写 ──────────────────────────────────────────────────────────────────────
 
 
-def apply(account_dir, moves: Iterable[Move]) -> Tuple[Dict[tuple, dict], dict]:
-    """把这张单的库存变动记进 STLOC（在写路的备份-回滚事务内调用）→ (读回要核的各行终值, 回执 notes)。"""
+def apply(account_dir, moves: Iterable[Move], rec=None) -> Tuple[Dict[tuple, dict], dict]:
+    """把这张单的库存变动记进 STLOC（在写路的备份-回滚事务内调用）→ (读回要核的各行终值, 回执 notes)。
+
+    ``rec``（``shared_write.Recorder``，照写全路径 W4）：给了就不落盘——已有的行记成一条比对后改（整组：结存、期桶、日期一起按
+    读到的值算好，Express 同时改了这一行即整单撤回、等账套），新行记成追加；算法与不给时同一段，无并发时新旧逐字节相同。"""
     moves = list(moves)
     if not moves:
         return {}, {}
@@ -202,31 +205,33 @@ def apply(account_dir, moves: Iterable[Move]) -> Tuple[Dict[tuple, dict], dict]:
                 slot["dates"][field] = item.docdat
     classes = _stock_classes(account_dir, {key[0] for key in totals})
     expected: Dict[tuple, dict] = {}
-    table = _open(account_dir, TABLE, dbf.READ_WRITE)
+    table = _open(account_dir, TABLE, dbf.READ_WRITE if rec is None else dbf.READ_ONLY)
     if table is None:
         raise LocationError("this account set has no STLOC table")
     try:
         fields = {name.upper() for name in table.field_names}
         seen = set()
         stocked = set()  # STLOC 有行（任何仓）的存货
-        for rec in S.live_rows(table):
-            stocked.add(_text(rec, "STKCOD"))
-        _heal(account_dir, totals, stocked)
-        for rec in S.live_rows(table):
-            key = (_text(rec, "STKCOD"), _text(rec, "LOCCOD"))
+        for row in S.live_rows(table):
+            stocked.add(_text(row, "STKCOD"))
+        _heal(account_dir, totals, stocked, rec)
+        for row in S.live_rows(table):
+            key = (_text(row, "STKCOD"), _text(row, "LOCCOD"))
             if key not in totals or key in seen:
                 continue
             seen.add(key)
-            values = _updated(rec, totals[key], fields)
-            with rec as row:
-                for name, value in values.items():
-                    row[name] = value
+            values = _updated(_Current(row, rec), totals[key], fields)
+            set_fields(rec, row, values)
             expected[key] = values
         for key in [key for key in totals if key not in seen]:
             values = _updated(None, totals[key], fields)
             transfer_only = totals[key]["kinds"] <= {KIND_TRANSFER, KIND_TRANSFER_COSTED}
-            table.append({"STKCOD": key[0], "LOCCOD": key[1], "STATUS": "A",
-                          **({} if transfer_only else {"STKCLASS": classes.get(key[0], "")}), **values})
+            new_row = {"STKCOD": key[0], "LOCCOD": key[1], "STATUS": "A",
+                       **({} if transfer_only else {"STKCLASS": classes.get(key[0], "")}), **values}
+            if rec is None:
+                table.append(new_row)
+            else:
+                rec.append(TABLE, {name: value for name, value in new_row.items() if name.upper() in fields}, native=False)
             expected[key] = values
     finally:
         table.close()
@@ -238,7 +243,7 @@ def apply(account_dir, moves: Iterable[Move]) -> Tuple[Dict[tuple, dict], dict]:
     return expected, notes
 
 
-def _heal(account_dir, totals: Dict[tuple, dict], stocked: set) -> None:
+def _heal(account_dir, totals: Dict[tuple, dict], stocked: set, rec=None) -> None:
     """存货在 STLOC 一行都没有、主档却有结存（10-22 前的 CC 写库存不维护 STLOC 留下的，11-20 实录 70EXP 测试账套 PN00063：
     原生录单时选不到它）：把本单之前的主档结存记进主仓那一行（随本单新建），之后原生就选得到、各仓结存也加得上主档。
     各写路都是先改主档、再记 STLOC，所以本单之前的结存 = 主档现结存 − 本单的变动。"""
@@ -253,10 +258,11 @@ def _heal(account_dir, totals: Dict[tuple, dict], stocked: set) -> None:
         return
     try:
         balances = {}
-        for rec in S.live_rows(table):
-            code = _text(rec, "STKCOD")
-            if code in missing and code not in balances and _text(rec, "STKTYP") in ("", "0"):
-                balances[code] = _dec(_value(rec, "TOTBAL"))
+        for row in S.live_rows(table):
+            code = _text(row, "STKCOD")
+            if code in missing and code not in balances and _text(row, "STKTYP") in ("", "0"):
+                # 带记录器时本单对主档的改动还没落盘：取记录之后的值（同「先改主档、再记 STLOC」）
+                balances[code] = _dec(_value(_Current(row, rec, "STMAS"), "TOTBAL"))
     finally:
         table.close()
     for code, now in balances.items():
@@ -281,6 +287,45 @@ def _updated(rec, total: dict, fields: set) -> dict:
         if name in fields:
             values[name] = day if old is None or day > old else old
     return values
+
+
+class _Current:
+    """一行真表记录在本次记录器里的最新值（``rec.current``）；没有记录器就是那一行本身。只给 ``_value`` 读用。"""
+
+    def __init__(self, row, rec, table: str = TABLE):
+        self.row, self.rec, self.table = row, rec, table
+
+    def __getitem__(self, name):
+        stored = self.row[name]
+        if self.rec is None:
+            return stored
+        from . import shared_write as W
+        return self.rec.current(self.table, W.recno(self.row), name, stored)
+
+
+def set_fields(rec, row, values: dict, table: str = TABLE) -> None:
+    """改一行真表记录的几栏：没有记录器照旧就地写；有记录器记一条比对后改（旧值 = 读到的值；同一行同一单里改几次由记录器合并）。"""
+    if not values:
+        return
+    if rec is None:
+        with row as fields:
+            for name, value in values.items():
+                fields[name] = value
+        return
+    from . import shared_write as W
+    rec.swap(table, W.recno(row), {name: (_value(row, name), value) for name, value in values.items()})
+
+
+def pending_rows(rec, keys) -> Dict[tuple, int]:
+    """记录器里本单待追加的 STLOC 行：(品码, 仓码) → 句柄（``stock_location.apply`` 新建的行，之后链栏 / 盘点日接着改它）。"""
+    if rec is None:
+        return {}
+    out = {}
+    for handle, values in rec.pending_items(TABLE):
+        key = (str(values.get("STKCOD") or "").strip(), str(values.get("LOCCOD") or "").strip())
+        if key in keys and key not in out:
+            out[key] = handle
+    return out
 
 
 def verify(account_dir, expected: Dict[tuple, dict]) -> None:
