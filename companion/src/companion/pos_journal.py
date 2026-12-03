@@ -23,6 +23,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 import dbf
 
 from . import account_rules
+from . import cdx_lookup
 from . import glbal_mark
 from . import dbf_schema as S
 from .dbf_writer import ERR_VERIFY, _WriteError, _gl_line, _open
@@ -113,12 +114,19 @@ def check(account_dir, transfers: Iterable[Dict]) -> Tuple[Optional[str], Option
     return prefix, None, ""
 
 
-def _next_voucher(table, prefix: str, docdate_be: str, pending: Iterable[Dict] = ()) -> str:
+def _next_voucher(table, prefix: str, docdate_be: str, pending: Iterable[Dict] = (), account_dir=None) -> str:
     """凭证号 = 单别 + 佛历年月日 + '-' + 当日序号(3 位)。连软删行一起数(删掉的号在会计手上仍是用过的号)。
-    ``pending``:本单记在记录器里、还没落盘的 GLJNL 行(记录式写入;旧写法它们已在表里)。"""
+    ``pending``:本单记在记录器里、还没落盘的 GLJNL 行(记录式写入;旧写法它们已在表里)。
+    给了 ``account_dir`` 先按 VOUCHER 索引只读这个前缀的行(``cdx_lookup.find_prefix``,只认含软删行的标签,同进货取号方案 D);
+    用不了索引照旧整表扫(标准答案)。"""
     head = f"{prefix}{docdate_be}-"
     seq = 0
-    for voucher in [*((r.VOUCHER or "").strip() for r in table),
+    rows = table
+    if account_dir is not None:
+        found = cdx_lookup.find_prefix(account_dir, "GLJNL", "VOUCHER", head, deleted=True)
+        if found is not None:
+            rows = cdx_lookup.records(table, found, live=False)
+    for voucher in [*((r.VOUCHER or "").strip() for r in rows),
                     *(str(row.get("VOUCHER") or row.get("voucher") or "").strip() for row in pending)]:
         if voucher.startswith(head):
             try:
@@ -158,7 +166,7 @@ def write(account_dir, prefix: str, *, docnum: str, docdat, docdate_be: str, cas
     gj = _open(Path(account_dir), "GLJNL", dbf.READ_ONLY)
     try:
         for row in transfers:
-            voucher = _next_voucher(gj, prefix, docdate_be, rec.pending("GLJNL"))
+            voucher = _next_voucher(gj, prefix, docdate_be, rec.pending("GLJNL"), account_dir=account_dir)
             descrp = fit(f"{row.get('label') or ''} {docnum}".strip(), _GL_DESCRP)
             head = S.journal_stamp(gj, {"JNLTYP": GENERAL_JOURNAL, "VOUDAT": docdat, "VOUCHER": voucher, "DESCRP": descrp,
                                         "TRNSTAT": "P", "DOCSTAT": "N", "CREBY": S.PEARNLY_USERID},  # 机器标记
@@ -195,18 +203,27 @@ def _day(value):
 
 
 def verify(account_dir, written: List[Dict], cash_acc: str, since: Dict[str, int], docdat=None,
-           reverse: bool = False) -> List[str]:
+           reverse: bool = False, rows: Optional[Dict[str, List[int]]] = None) -> List[str]:
     """读回:每张凭证的表头在(普通日记账)、恰好两行分录、借收款科目 = 贷现金 = 这种方式的金额(``reverse`` 退货单:借现金 =
     贷收款科目)。不符抛写盘错误(回滚)。
 
     另回只报不回滚的不符(写完顺手核对,数字会计员第 3 期第 6 条,`write_verify`):凭证日期(表头与分录 VOUDAT)不是
-    这张日汇总单的日期 → ``["pos_date"]``;都对回空表。"""
+    这张日汇总单的日期 → ``["pos_date"]``;都对回空表。
+
+    ``rows``：APPLY 回报的追加行号 ``{表名: [行号]}``，给了就只读 GLJNL / GLJNLIT 的这几行（``cdx_lookup.records``），没给照旧
+    从写前行数往后整表读（标准答案）。"""
+    recnos = rows or {}
+
+    def appended(table, name):
+        numbers = recnos.get(name)
+        return S.live_rows(table) if numbers is None else cdx_lookup.records(table, numbers)
+
     if not written:
         return []
     gj = _open(Path(account_dir), "GLJNL", dbf.READ_ONLY)
     try:
         heads, days = {}, {}
-        for r in S.live_rows(gj):
+        for r in appended(gj, "GLJNL"):
             if dbf.recno(r) >= since.get("GLJNL", 0):
                 heads[(r.VOUCHER or "").strip()] = (r.JNLTYP or "").strip()
                 days.setdefault((r.VOUCHER or "").strip(), set()).add(_day(r.VOUDAT))
@@ -215,7 +232,7 @@ def verify(account_dir, written: List[Dict], cash_acc: str, since: Dict[str, int
     gi = _open(Path(account_dir), "GLJNLIT", dbf.READ_ONLY)
     try:
         lines: Dict[str, List] = {}
-        for r in S.live_rows(gi):
+        for r in appended(gi, "GLJNLIT"):
             if dbf.recno(r) >= since.get("GLJNLIT", 0):
                 lines.setdefault((r.VOUCHER or "").strip(), []).append(
                     ((r.TRNTYP or "").strip(), (r.ACCNUM or "").strip(), Decimal(str(r.AMOUNT))))
