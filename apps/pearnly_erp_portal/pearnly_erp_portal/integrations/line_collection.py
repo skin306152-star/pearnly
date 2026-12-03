@@ -555,8 +555,8 @@ def _type_customer(line_user_id, payload, typed, reply_token):
         return _pick_customer(line_user_id, payload, items[0]["code"], reply_token)
     if not items:
         return _ask_customer(reply_token, note=_("No match for “{0}”").format(typed[:40]))
-    if payload.get("step") != "customer":  # 选发票那步打了别的客户（:func:`_type_on_invoices`）：回到选客户
-        payload.update(step="customer", picked=[])
+    # 选发票那步打了别的客户（:func:`_type_on_invoices`）：回到选客户；勾过的留着，点回这位客户还在（:func:`_pick_customer`）
+    payload["step"] = "customer"
     payload["offered"] = {row["code"]: row["name"] for row in items}
     _save(line_user_id, payload)
     # 结果太多：先列前 12 个可点，末行再请多打几个字（同共用层 `write_precheck.line_ask`，NLT 12-03 #11）
@@ -576,6 +576,7 @@ def _pick_customer(line_user_id, payload, value, reply_token, note=""):
         (row["name"] for row in service.customers(payload["company"], value, limit=MAX_CHOICES)["items"]
          if row["code"] == value), value)
     payload.pop("offered", None)
+    kept = list(payload.get("picked") or []) if value == payload.get("customer") else []  # 点回同一位客户：勾过的还在
     payload.update(customer=value, customer_name=name, picked=[], cash="0", methods=[], allocation=None,
                    due={row["docnum"]: row["available"] for row in found["items"][:contracts.MAX_INVOICES]},
                    dates={row["docnum"]: row["doc_date"] for row in found["items"][:contracts.MAX_INVOICES]},
@@ -583,6 +584,7 @@ def _pick_customer(line_user_id, payload, value, reply_token, note=""):
                    kinds={row["docnum"]: row["rectyp"] for row in found["items"][:contracts.MAX_INVOICES]
                           if contracts.is_offset(row.get("rectyp"))},
                    order=[row["docnum"] for row in found["items"][:contracts.MAX_INVOICES]])
+    payload["picked"] = [docnum for docnum in payload["order"] if docnum in kept]
     if not payload["order"]:
         payload["step"] = "customer"
         _save(line_user_id, payload)
@@ -654,8 +656,11 @@ def _answer_invoice(line_user_id, payload, value, reply_token):
 def _type_on_invoices(line_user_id, payload, typed, reply_token):
     """停在选发票这步打的字（NLT 12-03 #10：原来只把同一张卡原样再发一次）：列表里的单号 → 勾上 / 取消这张；否则同选客户那步
     找客户（编号、名称、税号、发票号），对上别的客户就换过去；都对不上，卡上面说找不到。"""
-    wanted = typed.casefold()
-    docnum = next((docnum for docnum in payload.get("order") or [] if docnum.casefold() == wanted), None)
+    wanted, order = typed.casefold(), payload.get("order") or []
+    docnum = next((docnum for docnum in order if docnum.casefold() == wanted), None)
+    if docnum is None and len(wanted) >= _service().INVOICE_PART_MIN:  # 单号的一段（同客户栏按发票号找）：只对上一张才算
+        parts = [docnum for docnum in order if wanted in docnum.casefold()]
+        docnum = parts[0] if len(parts) == 1 else None
     if docnum:
         return _answer_invoice(line_user_id, payload, docnum, reply_token)
     found = _service().customers(payload["company"], typed, limit=MAX_CHOICES) if typed else {"items": []}

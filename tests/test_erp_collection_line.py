@@ -440,6 +440,20 @@ class Steps(Base):
         self.assertEqual((self.step(), [item["label"] for item in self.buttons()][:2]), ("customer", ["1. ร้านป้าแดง", "2. ร้านลุงชัย"]))
         self.type("1")
         self.assertEqual((self.step(), self.payload()["customer"]), ("invoices", C1))
+        self.tap("a=col&s=inv&v=IV1")
+        self.type("ร้าน")                                 # 列出来以后点回同一位客户：勾过的还在
+        self.type("1")
+        self.assertEqual((self.step(), self.payload()["picked"]), ("invoices", ["IV1"]))
+
+    def test_four_or_more_letters_of_a_listed_invoice_number_pick_it_when_only_one_has_them(self):
+        """评审：打单号的一段（同客户栏 4 个字起）原来落到找客户、又找回这位客户，卡原样重发、没有提示。"""
+        T.snapshot.replace("CO-1", T.BOOK["key"], [{"docnum": "IV0000042", "customer": C1, "net": "9", "remaining": "9"}],
+                           "2026-11-11T03:00:00+00:00", customer=C1, offsets=False)
+        self.tap("a=col&s=start")
+        self.type(C1)
+        self.assertIn("IV0000042", self.payload()["order"])
+        self.type("0042")
+        self.assertEqual(self.payload()["picked"], ["IV0000042"])
 
     def test_typing_something_unexpected_on_a_button_step_says_no_match_before_asking_again(self):
         """NLT 12-03 #10 同类：按钮那几步（收款方式等）打了对不上的字，原来不说就重问；现在先说找不到。"""

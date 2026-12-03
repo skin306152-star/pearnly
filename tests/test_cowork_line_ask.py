@@ -337,6 +337,22 @@ class LineAskTest(unittest.TestCase):
         self.assertEqual([answer["value"] for _history, answers in self.saved for answer in answers], ["B-2", "02"])
         self.assertIn("Payment", self.last()["text"])  # 两题都答了：接着问判定剩下的
 
+    def test_too_many_items_found_lists_the_first_twelve_then_asks_for_more_letters(self):
+        """NLT 12-03 #11（ERP 同类）：结果太多原来只请多打几个字、不列；现在先列前 12 个（按钮 12 个 + 取消），末行再请多打几个字。"""
+        self.rows = {"H1": [{"kind": "item", "subject": "purchase|t|box", "label": "Box"}]}
+        self.backend.docs = {"H1": [PAY]}
+        found = [{"code": f"B-{index}", "name": f"Box {index}"} for index in range(13)]
+        side = items._side
+        with mock.patch.object(items, "_side", side_effect=lambda name: (lambda *a: found) if name == "search" else side(name)):
+            self.arrive("H1")
+            self.tap("cowork.line.items.ea")
+            self.tap("cowork.line.items.pi")
+            self.assertTrue(self.type("box"))
+        lines = self.last()["text"].splitlines()
+        self.assertEqual((len(lines), lines[-1]), (14, "Too many matches; type a few more letters to narrow it down"))
+        self.assertIn("12. B-11 Box 11", lines)
+        self.assertEqual(len(self.last()["quickReply"]["items"]), 13)
+
     def test_cancel_in_the_item_question_drops_the_document_too(self):
         self.rows = {"H1": [{"kind": "item", "subject": "purchase|t|box", "label": "Box"}]}
         self.arrive("H1")

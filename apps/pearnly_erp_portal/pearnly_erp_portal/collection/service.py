@@ -305,7 +305,8 @@ def _customers_by_invoice(company, text, start, limit) -> dict:
             if row.customer and any(same(row.docnum.lower(), word.lower()) for word in words):
                 if row.customer not in owners:
                     owners.append(row.customer)
-                hits.setdefault(row.customer, []).append(row.docnum)
+                if row.docnum not in hits.setdefault(row.customer, []):  # 同一单号在几本账套的快照里各一行：只列一次
+                    hits[row.customer].append(row.docnum)
 
     fields, order = ["docnum", "customer"], "doc_date asc, docnum asc"
     take(frappe.get_all(snapshot.DOCTYPE, filters={"company": company, "docnum": ["in", words]}, fields=fields,
