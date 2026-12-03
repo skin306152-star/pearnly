@@ -1350,7 +1350,7 @@ class MenuCard(Base):
         with patch.object(tutorials, "load", return_value={"version": 1, "categories": [own]}):
             features, = self.tap("a=tut")
             button, = [item["action"] for item in features["quickReply"]["items"]]
-            self.assertEqual((button["data"], button["label"]), ("a=tut&c=warehouse", "1 en warehouse"))
+            self.assertEqual((button["data"], button["label"]), ("a=tut&c=warehouse", "1 th warehouse"))
             topics, = self.tap("a=tut&c=warehouse")
         self.assertEqual([item["action"]["uri"] for item in topics["quickReply"]["items"]], ["https://youtu.be/w"])
 
