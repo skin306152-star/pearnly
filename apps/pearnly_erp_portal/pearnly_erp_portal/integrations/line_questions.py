@@ -202,6 +202,7 @@ def more(line_user_id, reply_token):
             messages = [_text(_(STALE))] + (_again(payload) if payload and _busy(payload) else [])
         else:
             messages = _drive(payload)
+            # overwrite-ok: 读与写都在这个人的串行块里（`line_session.serialized`，同 `begin`），块里没人能插进来改会话
             line_flow.keep(line_user_id, payload)
     send(line_user_id, messages, reply_token)
 
