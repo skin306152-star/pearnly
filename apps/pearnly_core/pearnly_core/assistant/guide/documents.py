@@ -166,9 +166,24 @@ def card_for(company: str, doc_ids: List[str], session: str, business: str, hint
     if book:
         built["questions"].insert(0, book)
         built["counts"]["questions"] += 1
+    _show_recommended(found, built)
     for question in built["questions"]:
         question.setdefault("input", "choice")
     return found, _translate(built)
+
+
+def _show_recommended(found: Mapping[str, Any], built: Dict[str, Any]) -> None:
+    """大列表题（带服务端搜索的物料、科目，``options`` 空）把推荐的那一项放进选项排第一、标推荐（同 LINE 出题 `line_ask`）：
+    原来卡上只画「其他」，推荐的「新建」、推荐科目要点开搜索才看得到（12-03 测试机）。不默认选中，要用户点。"""
+    items = {item["key"]: item for item in card_contracts.items_of(found)}
+    for question in built["questions"]:
+        value = str(question.get("preselected") or "")
+        if not value or not question.get("search") or value in {str(o.get("code") or "") for o in question.get("options") or ()}:
+            continue
+        item = items.get(question["key"]) or {}
+        shown = guide._option(str(question.get("kind") or ""), {"code": value, "name": item.get("value_label") or "",
+                                                                 "recommended": True}, True, str(item.get("source") or ""))
+        question["options"] = [shown, *(question.get("options") or ())]
 
 
 def needs_card(built: Mapping[str, Any]) -> bool:

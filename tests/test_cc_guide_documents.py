@@ -250,6 +250,18 @@ class Walk(Base):
         [line] = found["uploads"]["files"]
         self.assertEqual((line["reason"], line["reason_text"]), ("not_available", "不可用"))
 
+    def test_a_long_list_question_shows_the_recommended_item_first_without_choosing_it(self):
+        # 12-03 测试机：带搜索的大列表题（物料、科目）options 空，卡上只画「其他」，推荐的「新建」/ 推荐科目看不见
+        self.items["I:1"] = [{"kind": "account", "subject": "purchase|fuel", "label": "Fuel", "options": [], "search": "accounts",
+                              "value": "5370-01", "value_label": "ค่าน้ำมัน", "source": c.RULE}]
+        self.items["I:2"] = []
+        _name, found = self.to_card()
+        [question] = found["card"]["questions"]
+        self.assertEqual(question["search"], "accounts")
+        self.assertEqual([(o["code"], o.get("name"), o.get("recommended")) for o in question["options"]],
+                         [("5370-01", "ค่าน้ำมัน", True)])
+        self.assertEqual(question["preselected"], "5370-01")   # 推荐只是标出来，答案仍要用户点（卡片门禁 R8）
+
     def test_a_payment_of_one_party_on_two_tickets_is_one_question_and_answers_go_through_the_guided_record(self):
         name, found = self.to_card()
         self.assertEqual(found["stage"], documents.ASKING)
