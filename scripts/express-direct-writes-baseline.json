@@ -4,11 +4,6 @@
   "old_write": 1,
   "reindex": 1
  },
- "dbf_sales.py": {
-  "READ_WRITE": 6,
-  "append_native": 2,
-  "old_write": 2
- },
  "glbal_mark.py": {
   "READ_WRITE": 1,
   "append_native": 1,
@@ -17,15 +12,8 @@
  "multi_profile_worker.py": {
   "old_write": 2
  },
- "pos_journal.py": {
-  "READ_WRITE": 3,
-  "append_native": 1
- },
  "queue_client.py": {
   "old_write": 1
- },
- "stock_sale.py": {
-  "READ_WRITE": 2
  },
  "worker.py": {
   "old_write": 1
