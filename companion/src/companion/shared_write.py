@@ -367,6 +367,13 @@ def apply_with_dbf(account_dir: Path, ops: Sequence[Op]) -> Applied:
         return opened[key]
 
     try:
+        # 同 runner：先把本批所有比对后改的行逐栏比对，全对上才动手（不留撤不回的半截；12-04 两台实测）
+        for op in ops:
+            if isinstance(op, Swap):
+                rec = table(op.table)[op.recno - 1]
+                for name, (old, _new) in op.changes.items():
+                    if not _same(rec[name], old):
+                        raise Conflict(f"{op.table}:{op.recno}:{name}")
         for op in ops:
             t = table(op.table)
             if isinstance(op, Append):
@@ -389,8 +396,10 @@ def apply_with_dbf(account_dir: Path, ops: Sequence[Op]) -> Applied:
                 for name, (old, _new) in op.changes.items():
                     if not _same(rec[name], old):
                         raise Conflict(f"{op.table}:{op.recno}:{name}")
-                undo.append(("S", op.table, op.recno, bytes(rec._data)))   # 撤回按原字节写回（同 runner 撤销日志）
+                raw = bytes(rec._data)
                 _assign(t, rec, {name: new for name, (_old, new) in op.changes.items()})
+                # 撤回按原字节写回（同 runner 撤销日志）；另记写完读到的值，撤回时据此认出之后被别人动过的栏
+                undo.append(("S", op.table, op.recno, raw, dict(op.changes), {name: rec[name] for name in op.changes}))
             else:
                 rec = t[op.recno - 1]
                 undo.append(("D", op.table, op.recno, dict(op.deltas)))
@@ -476,8 +485,20 @@ def _undo_dbf(table, undo: List[tuple]) -> None:
         elif step[0] == "S":
             from array import array
 
-            rec._data[:] = array("B", step[3])
-            rec._update_disk()
+            changes, written = step[4], step[5]
+            later = {name: rec[name] for name in changes if not _same(rec[name], written[name])}
+            if not later:
+                rec._data[:] = array("B", step[3])   # 我们写完没人再动：按原字节写回
+                rec._update_disk()
+                continue
+            # 我们写完后又被别人改过（同 runner）：没动过的栏写回旧值，动过的数字栏只减回我们那一份，其它栏留对方的新值
+            back = {}
+            for name, (old, new) in changes.items():
+                if name not in later:
+                    back[name] = old
+                elif isinstance(later[name], (int, float, Decimal)) and not isinstance(later[name], bool):
+                    back[name] = float(Decimal(str(later[name])) - (Decimal(str(new or 0)) - Decimal(str(old or 0))))
+            _assign(t, rec, back)
         else:
             with rec as fields:
                 for name, delta in step[3].items():

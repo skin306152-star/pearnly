@@ -185,3 +185,35 @@ def test_the_fallback_swaps_a_line_number_field_right_aligned_and_undoes_to_the_
     with pytest.raises(ValueError):
         W.commit(rec, verify=wrong)
     assert (_raw(book, 1, "SEQIT"), _rows(book)[0][1]["AMOUNT"]) == before
+
+
+def test_a_conflict_on_a_later_row_touches_nothing(book):
+    """12-04 两台实测：Express 同时存同一件品，逐条做时先改了前一行、到后一行才撞上，撤回前一行时它已被 Express 叠加过、撤不回。
+    现在先把本批所有比对后改的行比对完，全对上才动手：后一行对不上时，前一行与追加行一个字节都没动。"""
+    before = _rows(book, live=False)
+    rec = W.Recorder(book)
+    rec.append("ARTRN", {"DOCNUM": "RE7"})
+    rec.swap("ARTRN", 1, {"AMOUNT": (100.0, 110.0)})
+    rec.swap("ARTRN", 2, {"AMOUNT": (999.0, 60.0)})   # 盘上已不是 999（别人改过）
+    with pytest.raises(W.Conflict):
+        W.commit(rec)
+    assert _rows(book, live=False) == before
+
+
+def test_an_undo_after_someone_else_changed_the_row_takes_back_only_our_part(book):
+    """读回失败才撤回时锁早已放开：我们写完后 Express 又在同一行的数字栏加了自己的数，撤回只减回我们那一份。"""
+    rec = W.Recorder(book)
+    rec.swap("ARTRN", 1, {"AMOUNT": (100.0, 110.0), "NAME": ("ร้าน", "X")})
+
+    def express_saves_then_readback_fails(applied):
+        t = dbf.Table(str(book / "ARTRN.DBF"), codepage=S.CODEPAGE)
+        t.open(dbf.READ_WRITE)
+        with t[0] as fields:
+            fields.AMOUNT = fields.AMOUNT + 7   # Express 在我们写完之后叠加
+        t.close()
+        raise ValueError("readback")
+
+    with pytest.raises(ValueError):
+        W.commit(rec, verify=express_saves_then_readback_fails)
+    row = _rows(book)[0][1]
+    assert row["AMOUNT"] == 107.0 and row["NAME"].strip() == "ร้าน"
