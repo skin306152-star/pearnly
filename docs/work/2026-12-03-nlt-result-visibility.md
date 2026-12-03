@@ -33,4 +33,4 @@
 - 按类排查（主会话 12-04）：Frappe 16 `RedisWrapper` 自己加前缀的方法有 exists / sadd / smembers / hset / hget / hgetall / lpush / set_value 等 30 个。全仓 AST 扫描找到另外 3 处：
   - `line_receipt.start` / `wake_topic` 的主题集合：sadd / smembers 两边都双前缀（能用），但 `expire` 落在单前缀键上，集合永不过期。改为 sadd / smembers 传未加前缀的名、expire 传完整键；测试断言过期落在集合本身。
   - `scripts/acceptance/site/cowork_line_save.py`：`hgetall(make_key(USAGE_HASH))` 读不到 `line._count` 写的用量（永远 0）；`exists(wait_key)` 永远假。改为 `execute_command("HGETALL", …)` 与 `get(...) is not None`。
-- 闸门：`scripts/check-redis-prefix.py`（+ `tests/test_check_redis_prefix.py`）接进 Development checks：已 make_key 的键（含同函数里由它赋值的变量）交给上面这类方法就拦；确需的行尾写 `# redis-prefix: <原因>`。
+- 闸门：`scripts/check-redis-prefix.py`（+ `tests/test_check_redis_prefix.py`）接进 Development checks：已 make_key 的键（含同函数里由它赋值的变量、经同模块函数参数转交的）交给上面这类方法就拦；`pearnly/guide-wait-reasons`（e3226038c）的 `_join` 会被拦，它变基到本分支后要改；确需的行尾写 `# redis-prefix: <原因>`。

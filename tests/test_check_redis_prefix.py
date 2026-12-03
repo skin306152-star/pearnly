@@ -24,6 +24,12 @@ class RedisPrefixGateTest(unittest.TestCase):
                "    c.sadd('t:' + k, 1)\n    c.hgetall('h')\n    c.execute_command('HGETALL', c.make_key('h'))\n")
         self.assertEqual(gate.scan(src), [])
 
+    def test_a_full_key_handed_through_a_helper_parameter_is_caught(self):
+        # 12-03 `_join(client, client.make_key(topic), key, life)` 里 `client.sadd(name, key)`：集合双前缀、expire 落在别的键
+        src = ("def _join(client, name, key, life):\n    client.sadd(name, key)\n    client.expire(name, life)\n"
+               "def start(client, t, k):\n    _join(client, client.make_key('t:' + t), k, 70)\n")
+        self.assertEqual(gate.scan(src), [(5, "_join")])
+
     def test_a_waived_line_passes(self):
         src = "def f(c):\n    c.smembers(c.make_key('old'))  # redis-prefix: reads the old double-prefixed set\n"
         self.assertEqual(gate.scan(src), [])
