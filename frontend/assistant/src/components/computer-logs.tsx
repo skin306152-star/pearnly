@@ -1,6 +1,6 @@
 // 「设置 → 连接」电脑那一行「···」→「取日志 ›」最近 6 / 24 / 72 小时（NLT #9，12-03）：请那台电脑把日志打包交回，
 // 交回后行内出「下载日志」。只有产品声明了 connect.logs（服务端只对管理员声明，接口也只给管理员）才出；ERP 与 Cowork
-// 同一个组件，接口前缀按声明（ERP：pearnly_core.cc_desktop.logs_api.，Cowork：pearnly_cowork.folder_intake.logs_api.）。
+// 同一个组件，接口前缀按声明（ERP 走共用机器通道、Cowork 走自己的连接通道，各自在声明里给）。
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, SubMenu } from "@/components/ui/menu";
