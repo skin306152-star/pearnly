@@ -79,7 +79,6 @@ from .dbf_writer import (
     check_remarks,
     audit_fields,
     record_locations,
-    stock_location_tables,
     verify_locations,
 )
 from .logger import get_logger
