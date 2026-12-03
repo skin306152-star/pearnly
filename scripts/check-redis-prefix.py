@@ -89,7 +89,7 @@ def scan(source: str, path: str = "<src>") -> list:
 
 
 def files() -> list:
-    out = subprocess.run(["git", "ls-files", "*.py"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    out = subprocess.run(["git", "-c", "core.quotepath=off", "ls-files", "*.py"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
     return [path for path in out.splitlines() if not path.startswith("tests/")]
 
 
