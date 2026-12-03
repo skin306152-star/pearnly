@@ -587,7 +587,7 @@ def _write_purchase_shared(account_dir, entry, payload, docdat, vatprd, base, va
         clock.lap("index_check")
 
     try:
-        W.commit(rec, verify=readback)
+        applied = W.commit(rec, verify=readback)
     except (W.Busy, W.Conflict) as e:  # Express 独占着表 / 写的同时别人刚改了取号、结存、余额:没留下东西,稍后再写
         clock.log(docnum, "waiting")
         return DbfWriteResult(False, error_code=ERR_WAITING_LOCK, error=str(e))
@@ -610,6 +610,8 @@ def _write_purchase_shared(account_dir, entry, payload, docdat, vatprd, base, va
         tax_id=entry.supplier_tax_id, branch=entry.supplier_branch, has_vat=records_vat))
     clock.lap("write_check")
     product_master.backfill_committed(account_dir)
+    if applied.notes:  # 写入时段内 Express 同时存的凭证借贷不平(只报,不动它的单)
+        notes = {**(notes or {}), **applied.notes}
     clock.log(docnum, "ok")
     return DbfWriteResult(True, docnum=docnum, backup_dir=None, party_code=entry.supplier_code,
                           created_party=created_supplier, line_modes=line_modes, notes=notes, verify=verify)
