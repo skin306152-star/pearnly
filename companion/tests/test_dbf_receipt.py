@@ -445,7 +445,7 @@ def _live(folder: Path):
 
 
 def test_the_bank_table_is_probed_only_when_written(acct, monkeypatch):
-    assert "BKTRN" in R.BACKUP_TABLES and "BKTRN" not in R.WRITE_TABLES   # 写前（worker）粗探照旧带上 BKTRN
+    assert "BKTRN" in R.BACKUP_TABLES and "BKTRN" not in R.WRITE_TABLES   # 允许变化的表带上 BKTRN（只在真写时探）
     seen = []
     monkeypatch.setattr(R.account_lock, "exclusive_tables", lambda _dir, tables: seen.append(tuple(tables)) or [])
     assert _write(acct, _payload()).ok
