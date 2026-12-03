@@ -13,6 +13,7 @@ import json
 import uuid
 
 from cc_approval_lib import JS, set_language
+from cc_lib import placed_case
 from collection_lib import restore, seed
 
 TITLE = "ERP 版 CC 收款引导卡：点「收款」→ 卡上选客户、发票（收 600）、现金 → 复核 →「写入」→ 结果；值来自卡片，同意是页面上这一下"
@@ -92,13 +93,13 @@ def _steps(params):
         {"name": "答第二轮", "js": JS + answer},
         {"name": "答第三轮", "js": JS + "if(" + CARD + "?.dataset.status!=='asking') return {skipped: true}; " + answer},
         {"name": "复核", "shot": True, "file": "1-review", "js": JS + HELP +
-         "await until(()=>card()?.dataset.status==='reviewing', 60); const r=card()?.querySelector('[data-slot=\"cc-guide-review\"]'); "
-         "return {status: card()?.dataset.status||'', text: r?.innerText||'', total: r?.querySelector('[data-slot=\"cc-guide-total\"]')?.innerText||''};"},
+         "await until(()=>card()?.dataset.status==='reviewing', 60); await sleep(1200); const r=card()?.querySelector('[data-slot=\"cc-guide-review\"]'); "
+         "return {status: card()?.dataset.status||'', text: r?.innerText||'', total: r?.querySelector('[data-slot=\"cc-guide-total\"]')?.innerText||'', place: placed(card())};"},
         {"name": "写入", "shot": True, "file": "2-result", "js": JS + HELP +
          "const b=[...(card()?.querySelectorAll('button')||[])].find(x=>x.innerText.split('\\n')[0].trim()==='写入'); b?.click(); "
-         "await until(()=>card()?.querySelector('[data-slot=\"cc-guide-result\"]'), 60); "
+         "await until(()=>card()?.querySelector('[data-slot=\"cc-guide-result\"]'), 60); await sleep(1200); "
          "const res=card()?.querySelector('[data-slot=\"cc-guide-result\"]'); return {clicked: !!b, status: card()?.dataset.status||'', "
-         "result: res?.dataset.result||'', text: res?.innerText||''};"},
+         "result: res?.dataset.result||'', text: res?.innerText||'', place: placed(card())};"},
         {"name": "删除会话", "js": JS + f"const mine=(await ownChats({json.dumps(params['tag'])},'chat')); "
          "for(const s of mine) await call('pearnly_core.assistant.api.delete',{session_id:s.id},true); return {ids: mine.map(s=>s.id)};"},
     ]
@@ -124,6 +125,7 @@ def judge(params, results, camera_code=None):
              "ok": sr in review.get("text", "") and "-300" in review.get("text", "")},
         ]
     return [
+        placed_case("复核", review), placed_case("写入", wrote),
         {"case": "业务菜单有「收款」，点了对话里出引导卡（不是模型出的），公司 / 日期 / 账套进「已定」", "seen": menu,
          "ok": "收款" in (menu.get("labels") or []) and (menu.get("picked") or {}).get("via") in ("row", "more")
          and menu.get("status") == "asking" and menu.get("business") == "collection"

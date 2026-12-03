@@ -22,7 +22,7 @@ import { fileUrl } from "@/lib/managed-agents/api";
 import {
   canEdit, cancelGuide, cellValue, confirmGuide, type DocMark, type DocRow, editGuide, followGuide, type GuideDocResult, type GuideDocReview,
   type GuideResult, type GuideReview as FormReviewData, type GuideReviewTable, type GuideTableRow, type GuideUploads, type GuideView, HEAD_FIELDS, isDocResult, isDocReview,
-  LINE_FIELDS, refusedText, reopenGuide, stillReading, subsAnswered,
+  LINE_FIELDS, refusedText, reopenGuide, subsAnswered,
 } from "@/lib/guide-run";
 import { ChangeList } from "./approval-bar";
 import { CardFrame, type FrameButton } from "./card-frame";
@@ -34,7 +34,8 @@ import { SubQuestionsField } from "./guide-inputs";
 export const runAttrs = (view: GuideView) => ({ "data-run": view.run, "data-status": view.status, "data-business": view.business });
 
 type Act = (call: () => Promise<GuideView>) => void;
-type Props = { view: GuideView; sessionId: string | null; busy: boolean; failure: string; act: Act };
+type Props = { view: GuideView; sessionId: string | null; busy: boolean; failure: string; act: Act;
+  /** 卡片还在过一会儿再取（复核里等电脑读账套那一行转圈；取的次数用完就不转，原因句照旧） */ polling?: boolean };
 
 /** 脚上的按钮（卡片骨架 card-frame.tsx）：次按钮照线上允许卡叫「拒绝」（灰底，在主按钮左边；= 取消这次引导），主按钮确定是「写入」、
  *  允许卡式确定（N5）是「允许」（主会话 11-16 定）。 */
@@ -320,7 +321,7 @@ const DocReview: FC<Props & { review: GuideDocReview; head?: ReactNode }> = (pro
         {(review.waiting ?? []).map((group) => (
           <div key={`wait:${group.text}`} className="cc-op-line" data-slot="cc-guide-waiting" data-reason={group.reason}>
             <span className="min-w-0 flex-1">{group.text || op.doc.waiting}</span>
-            {stillReading(group) ? <Spinner /> : null}
+            {props.polling ? <Spinner /> : null}
             <span className="tabular-nums">{group.docs.length}</span>
           </div>
         ))}

@@ -15,6 +15,7 @@ import json
 import time
 
 import erp_cc_guide_operator_lib as operator_lib
+from cc_lib import placed_case
 import erp_cc_operator_intake as intake_flow
 
 USER = intake_flow.USER
@@ -55,6 +56,7 @@ def judge(params, results, camera_code=None):
     business, doc = params["business"], params["doc_id"]
     rows = done.get("rows") or []
     return [
+        placed_case("复核", review), placed_case("确定", done),
         {"case": f"直写对话里开出来的是{WORD[business]}引导卡（服务端出的，不经模型），不是代录卡，至少一题、逐题点完没有卡住",
          "seen": {"started": params.get("started"), **asked},
          "ok": asked.get("business") == business and not asked.get("operator") and not asked.get("stuck")

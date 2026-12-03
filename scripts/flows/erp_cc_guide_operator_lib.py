@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 
 import erp_cc_operator_intake as intake_flow
-from cc_lib import JS
+from cc_lib import JS, placed_case
 
 USER = intake_flow.USER
 CARD = "qa('[data-slot=\"cc-guide-run\"]').pop()"
@@ -61,16 +61,16 @@ def steps(params, camera_code=None):
          " const before=c.innerText; next.click(); await until(()=>!card()||card().innerText!==before,80); await sleep(500);} "
          "return {...head, asked};"},
         {"name": "复核", "shot": True, "file": "1-review", "js": JS + HELP +
-         "await until(()=>card()?.querySelector('[data-slot=\"cc-guide-review\"][data-source=\"documents\"]'),200); await sleep(500); "
+         "await until(()=>card()?.querySelector('[data-slot=\"cc-guide-review\"][data-source=\"documents\"]'),200); await sleep(1200); "
          "const r=card()?.querySelector('[data-slot=\"cc-guide-review\"]'); const b=card()?.querySelector('[data-slot=\"cc-guide-confirm\"]'); "
          "return {review: !!r, docs: [...(r?.querySelectorAll('[data-slot=\"cc-guide-doc\"]')||[])].map(d=>({doc: d.dataset.doc, blocking: !!d.dataset.blocking})), "
-         "text: r?.innerText||'', confirm: b?b.innerText.trim():'', enabled: !!b&&!b.disabled};"},
+         "text: r?.innerText||'', confirm: b?b.innerText.trim():'', enabled: !!b&&!b.disabled, place: placed(card())};"},
         {"name": "确定", "shot": True, "file": "2-result", "js": JS + HELP +
          "const b=card()?.querySelector('[data-slot=\"cc-guide-confirm\"]'); b?.click(); "
-         "await until(()=>card()?.querySelector('[data-slot=\"cc-guide-result\"]'),200); await sleep(800); "
+         "await until(()=>card()?.querySelector('[data-slot=\"cc-guide-result\"]'),200); await sleep(1200); "
          "const res=card()?.querySelector('[data-slot=\"cc-guide-result\"]'); "
          "return {clicked: !!b, status: card()?.dataset.status||'', result: res?.dataset.result||'', text: res?.innerText||'', "
-         "rows: [...(res?.querySelectorAll('[data-doc]')||[])].map(x=>({doc: x.dataset.doc, status: x.dataset.status||''}))};"},
+         "rows: [...(res?.querySelectorAll('[data-doc]')||[])].map(x=>({doc: x.dataset.doc, status: x.dataset.status||''})), place: placed(card())};"},
     ]
 
 
@@ -80,6 +80,7 @@ def judge(params, results, camera_code=None):
     business, doc = params["business"], params["doc_id"]
     rows = done.get("rows") or []
     return [
+        placed_case("复核", review), placed_case("确定", done),
         {"case": f"代录对话里开出来的是{WORD[business]}引导卡（服务端出的，不经模型），至少一题、逐题点完没有卡住",
          "seen": {"started": params.get("started"), **asked},
          "ok": asked.get("business") == business and not asked.get("stuck") and bool(asked.get("asked"))},

@@ -72,10 +72,7 @@ export type DocRow = {
   editable?: string[];
 };
 /** 一组留下 / 等待的单（服务端 documents.view：同一原因一组）：reason 原因码，text 已按本页语言翻好的那句，docs 单号。 */
-export type DocReason = { reason: string; text: string; docs: string[];
-  /** 等待的在等什么（产品给的状态码，例 reading 在读 / offline 电脑没开）；没带或 reading 是还在读（转圈、接着取） */ state?: string };
-/** 等待里还会自己好的（电脑正在读）：同服务端 documents.READING_STATES。 */
-export const stillReading = (group: Pick<DocReason, "state">) => !group.state || group.state === "reading";
+export type DocReason = { reason: string; text: string; docs: string[] };
 export type GuideDocReview = {
   rows: DocRow[]; held: string[]; seen: string; ready: boolean; facts?: Record<string, string[]>;
   /** 留下的单按原因分组（12-03 起；旧服务端没有时只显示「已跳过 N」） */

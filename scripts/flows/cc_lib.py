@@ -118,3 +118,22 @@ TOOL_RESULT = (
     "return null; } return null;};"
 )
 JS += TOOL_RESULT
+
+# 引导卡在对话里的位置（12-03 引导式一步接一步往下走）：last = 这张卡后面没有消息、也没有别的引导卡（要人操作的、刚办完的都在最下面）；
+# seen = 卡至少有一截在视口里、没被底栏（输入框）盖住；top / gap = 卡顶离视口上沿、卡底离底栏上沿各多少像素（截图核对用）
+PLACED = (
+    "const placed=c=>{if(!c) return {last:false, seen:false}; const vp=q('[data-slot=\"aui_thread-viewport\"]'); "
+    "const group=c.closest('[data-slot=\"aui_message-group\"]'); "
+    "const all=group?[...group.querySelectorAll('[data-message-id],[data-slot=\"cc-guide-run\"]')]:[]; "
+    "const r=c.getBoundingClientRect(), v=vp.getBoundingClientRect(); const foot=q('.aui-thread-viewport-footer'); "
+    "const floor=foot?Math.min(v.bottom, foot.getBoundingClientRect().top):v.bottom; "
+    "return {last: all[all.length-1]===c, seen: r.top<floor-8&&r.bottom>v.top+8, top: Math.round(r.top-v.top), gap: Math.round(floor-r.bottom)};};"
+)
+JS += PLACED
+
+
+def placed_case(step: str, value: dict) -> dict:
+    """judge 里的一条：这一步的引导卡在对话最下面、且滚到了看得见的地方（12-03）。"""
+    place = (value or {}).get("place") or {}
+    return {"case": f"{step}：引导卡在对话最下面、自动滚到看得见（不用往上翻）", "seen": place,
+            "ok": bool(place.get("last")) and bool(place.get("seen"))}

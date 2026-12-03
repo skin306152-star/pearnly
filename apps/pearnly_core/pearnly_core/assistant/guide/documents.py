@@ -377,16 +377,8 @@ def _reasons(found: Mapping[str, Any], doc_ids: List[str], key: str, code: str) 
         if doc_id not in doc_ids:
             continue
         text = str(fact.get("reason") or "") or reason_text(code)
-        group = out.setdefault(text, {"reason": code, "text": text, "docs": []})
-        group["docs"].append(doc_id)
-        if fact.get("wait"):
-            group["state"] = str(fact["wait"])
+        out.setdefault(text, {"reason": code, "text": text, "docs": []})["docs"].append(doc_id)
     return list(out.values())
-
-
-# 等待里还会自己好的（电脑正在读）：页面转圈、过一会儿再取；没带状态的（产品没说在等什么）同在读。电脑没开、读失败、要更新 CC
-# 这些等人处理的只列原因，不转圈、不一直取
-READING_STATES = frozenset({"", "reading"})
 
 
 def _held_reasons(found: Mapping[str, Any], held: List[str]) -> List[Dict[str, Any]]:
@@ -436,8 +428,7 @@ def view(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, A
                      "ready": any(not row.get("blocking") for row in rows), **({"facts": facts} if facts else {}),
                      # 留下的按原因一行一个；等电脑读账套的单另列、带 wait（页面过一会儿再取，读到了这一批再判、该问的出题）
                      "held_reasons": _held_reasons(found, now["held"]),
-                     **({"waiting": waiting} if waiting else {}),
-                     **({"wait": True} if any(group.get("state", "") in READING_STATES for group in waiting) else {})}
+                     **({"waiting": waiting, "wait": True} if waiting else {})}
     return out
 
 

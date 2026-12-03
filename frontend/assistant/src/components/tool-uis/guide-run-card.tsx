@@ -297,9 +297,10 @@ const DocumentsCard: FC<{ view: GuideView; busy: boolean; failure: string; act: 
 /** 一张卡此刻的样子（只画，不取）：展示页与对话页共用。卡片骨架一套（card-frame.tsx）：问答是问卷版式，复核 / 结果 / 识别中是头体脚。 */
 export const GuideRunView: FC<{
   view: GuideView; sessionId: string | null; busy: boolean; failure: string; act: Act; decidedOpen?: boolean;
-}> = ({ view, sessionId, busy, failure, act, decidedOpen }) => {
+  /** 卡片还在过一会儿再取（等待里转圈用；取的次数用完就不转了，原因句照旧） */ polling?: boolean;
+}> = ({ view, sessionId, busy, failure, act, decidedOpen, polling }) => {
   if (isClosed(view)) return <GuideClosed view={view} />;
-  const props = { view, sessionId, busy, failure, act };
+  const props = { view, sessionId, busy, failure, act, polling };
   const documents = view.source === "documents";
   const head = documents ? (
     <>
@@ -338,6 +339,8 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null }> = ({ 
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const tries = useRef(0);
+  // 等待的取数次数用完了（电脑没开、读失败这类不会自己好的，原因句写着）：不再转圈
+  const [gaveUp, setGaveUp] = useState(false);
   const load = useCallback(() => {
     void viewGuide(run.run).then(setView, (err) => reportCaught(err, "guide-view"));
   }, [run.run]);
@@ -345,11 +348,15 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null }> = ({ 
   useEffect(() => {
     // 复核里等电脑读账套：读科目表要几分钟，取的次数放宽（读完卡片自己转出题，不用切走再切回）
     const cap = view?.review && isDocReview(view.review) && view.review.wait ? READING_TRIES : WAIT_TRIES;
-    if (!isWaiting(view) || tries.current >= cap) return;
+    if (!isWaiting(view)) return;
+    if (tries.current >= cap) {
+      setGaveUp(true);
+      return;
+    }
     const timer = window.setTimeout(() => { tries.current += 1; load(); }, waitDelay(tries.current));
     return () => window.clearTimeout(timer);
   }, [view, load]);
-  useEffect(() => { tries.current = 0; }, [view?.version, view?.status]);
+  useEffect(() => { tries.current = 0; setGaveUp(false); }, [view?.version, view?.status]);
   // 本页记的运行状态跟上（菜单在引导开着时不出，推送断开时也按卡上这一版判）
   useEffect(() => { if (view && sessionId) noteRunView(sessionId, view); }, [view, sessionId]);
   // 刚在这张卡上点过（作答、确定、改格……）：下一步出来时不管在不在底部都滚到它（用户就在看这张卡）
@@ -371,7 +378,7 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null }> = ({ 
   if (!view) return null;
   return (
     <div ref={frame} data-slot="cc-guide-run-step" className="empty:hidden">
-      <GuideRunView view={view} sessionId={sessionId} busy={busy} failure={failure} act={act} />
+      <GuideRunView view={view} sessionId={sessionId} busy={busy} failure={failure} act={act} polling={isWaiting(view) && !gaveUp} />
     </div>
   );
 };

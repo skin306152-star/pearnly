@@ -37,7 +37,7 @@ import assert from "node:assert/strict";
 import { answeredOk, firstPosition, initialValue, isClosed, isWaiting, splitTotal, toSend, WAIT_TRIES, waitDelay,
   type GuideQuestion } from "@/lib/guide-run";
 import { menuOf, businessName, useBusiness } from "@/lib/business";
-import { guidePlacement, READING_TRIES, stillReading } from "@/lib/guide-run";
+import { guidePlacement, READING_TRIES } from "@/lib/guide-run";
 import { NEAR_BOTTOM_PX, NearBottom, revealTop } from "@/lib/follow-scroll";
 
 const q = (input: string, extra: Partial<GuideQuestion> = {}): GuideQuestion =>
@@ -158,9 +158,6 @@ assert.equal(NEAR_BOTTOM_PX, 120);
 const reviewing = { run: "R", business: "purchase", status: "reviewing", version: 3 };
 assert.equal(isWaiting({ ...reviewing, review: { rows: [], held: [], seen: "", ready: false, wait: true } } as any), true);
 assert.equal(isWaiting({ ...reviewing, review: { rows: [], held: [], seen: "", ready: false } } as any), false);
-assert.equal(stillReading({}), true);
-assert.equal(stillReading({ state: "reading" }), true);
-assert.equal(stillReading({ state: "offline" }), false);
 assert.equal(READING_TRIES > WAIT_TRIES, true);
 assert.equal(businessName("recon"), "对账");
 assert.equal(businessName("collection"), "Collection");

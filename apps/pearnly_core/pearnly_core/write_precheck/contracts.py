@@ -288,9 +288,6 @@ def _fact(doc: Mapping[str, Any], doc_id: str) -> Dict[str, Any]:
     for field in ("ref", "party"):
         if doc.get(field):
             fact[field] = _text(doc.get(field), LABEL_MAX)
-    if doc.get("wait"):
-        # 等待的单在等什么（产品给的状态码，例 Cowork 科目表 reading / offline / failed）：引导卡只对还在读的转圈、接着取
-        fact["wait"] = _text(doc.get("wait"), 40)
     if isinstance(doc.get("record"), str) and doc.get("record"):
         fact["record"] = doc["record"]
     return fact

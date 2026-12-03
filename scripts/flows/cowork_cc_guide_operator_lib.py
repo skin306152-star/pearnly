@@ -16,6 +16,7 @@ import uuid
 
 import cc_conversation_ledger as ledger
 import cowork_cc_guide_docs_lib as docs
+from cc_lib import placed_case
 
 USER = ledger.USER
 WORD = docs.WORD
@@ -59,6 +60,7 @@ def judge(params, results, camera_code=None):
     business, doc = params["business"], params["doc"]
     rows = done.get("rows") or []
     return [
+        placed_case("复核", review), placed_case("确定", done),
         {"case": f"代录对话里开出来的是{WORD[business]}引导卡（服务端出的，不经模型），逐题点完没有卡住",
          "seen": {"started": params.get("started"), **asked},
          "ok": asked.get("business") == business and not asked.get("stuck")},

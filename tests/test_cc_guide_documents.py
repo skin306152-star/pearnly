@@ -101,7 +101,6 @@ class Base(unittest.TestCase):
         self.now = {"session_id": "S1", "mode": "chat", "company": "CO1", "ledger": "B1", "period": "2026-11", "stopped_at": None}
         self.reading, self.doc_ids, self.second_round = True, ["I:1", "I:2"], False
         self.waiting = {}   # 单 → 原因句：这几张在等电脑读账套（科目表还没读到）
-        self.waiting_state = ""  # 在等什么（reading 在读 / offline 电脑没开）；空 = 产品没说
         self.items = {"I:1": [dict(PAY)], "I:2": [dict(PAY)]}     # 每张票此刻要问的（判定替身）
         self.directions = {"I:1": "purchase", "I:2": "purchase"}
         self.recorded, self.confirmed, self.edits = [], [], []
@@ -142,8 +141,7 @@ class Base(unittest.TestCase):
                 and not any(i["kind"] == "account" for i in self.items["I:1"]):
             self.items["I:1"].append(dict(ACCOUNT))  # 付款定了以后账本那边才判得出科目（ERP 收单记录的第二轮）
         docs = [{"doc_id": d, "direction": self.directions[d], "items": [dict(i) for i in self.items[d]]}
-                if d not in self.waiting else {"doc_id": d, "state": c.WAITING, "reason": self.waiting[d],
-                                               **({"wait": self.waiting_state} if self.waiting_state else {})}
+                if d not in self.waiting else {"doc_id": d, "state": c.WAITING, "reason": self.waiting[d]}
                 for d in doc_ids if d in self.items]  # 产品只回本人能写、这家公司的单；等电脑读账套的回 waiting 与原因
         return {**c.merge(docs), "company": company, "company_title": "Co",
                 "directions": {d: self.directions[d] for d in doc_ids if d in self.items}}
@@ -269,17 +267,6 @@ class Walk(Base):
         found = run.view(self.docs[name])
         self.assertEqual(found["stage"], documents.ASKING)
         self.assertEqual([q["kind"] for q in found["card"]["questions"]], ["payment"])
-
-    def test_waiting_on_a_computer_that_is_off_says_why_without_spinning(self):
-        # 电脑没开 / 读失败：只列原因，不带 wait（页面不转圈、不一直取）；在读的才带
-        name, _found = self.to_card()
-        self.waiting, self.waiting_state = {"I:1": "Computer offline", "I:2": "Computer offline"}, "offline"
-        review = run.view(self.docs[name])["review"]
-        self.assertEqual(review["waiting"], [{"reason": "waiting_for_computer", "text": "Computer offline", "docs": ["I:1", "I:2"],
-                                              "state": "offline"}])
-        self.assertNotIn("wait", review)
-        self.waiting_state = "reading"
-        self.assertTrue(run.view(self.docs[name])["review"]["wait"])
 
     def test_one_ticket_waiting_does_not_hold_back_the_others_and_is_not_written(self):
         name, found = self.to_card()
