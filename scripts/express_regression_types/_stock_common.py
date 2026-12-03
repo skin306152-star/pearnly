@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import datetime as dt
+import os
+import sys
 from decimal import Decimal
 from pathlib import Path
 
@@ -44,20 +46,45 @@ def doc_date(acct: Path):
     return day, f"{(day.year + 543) % 100:02d}{day.month:02d}{day.day:02d}"
 
 
-def stock_items(acct: Path, need: Decimal = Decimal(0), loccod: str = ""):
-    """库存品（STKTYP 0）里总结存 ≥ ``need`` 的（给了仓且有 STLOC：这个仓的结存也 ≥ ``need``），按码排序。"""
-    places = {}
-    for r in rows(acct, "STLOC"):
-        places[(text(r.get("STKCOD")), text(r.get("LOCCOD")))] = dec(r.get("LOCBAL"))
-    out = []
+def stock_items(acct: Path, count: int = 2, loccod: str = ""):
+    """挑 ``count`` 件能减少 1（结存不到 1 就减现有结存）的库存品（STKTYP 0）：→ [{code, name, unit, take}]。按账套自己的负库存规则判
+    （``stock_guard.shortages``，与写路同一道闸）：账套允许负库存时任何库存品都行；不许时这个仓（没给仓是主仓）结存要够。结存多的先挑。"""
+    from companion import stock_guard
+
+    negative = stock_guard.negative_allowed(acct)
+    candidates = []
     for r in rows(acct, "STMAS"):
         code = text(r.get("STKCOD"))
-        if not code or text(r.get("STKTYP")) not in ("", "0") or dec(r.get("TOTBAL")) < need:
+        if code and text(r.get("STKTYP")) in ("", "0"):
+            candidates.append((dec(r.get("TOTBAL")), code, text(r.get("STKDES")), text(r.get("QUCOD"))))
+    out = []
+    for total, code, name, unit in sorted(candidates, key=lambda c: (-c[0], c[1])):
+        take = Decimal(1) if negative or total >= 1 else total
+        if take <= 0:
             continue
-        if loccod and places and places.get((code, loccod), Decimal(0)) < need:
+        line = {"code": code, "name": name, "qty": format(take, "f"), "item_mode": "stock_sale"}
+        if not negative and stock_guard.shortages(acct, [line], [loccod or None], new_rows=False):
             continue
-        out.append({"code": code, "name": text(r.get("STKDES")), "unit": text(r.get("QUCOD"))})
-    return sorted(out, key=lambda item: item["code"])
+        out.append({"code": code, "name": name, "unit": unit, "take": format(take, "f")})
+        if len(out) >= count:
+            break
+    return out
+
+
+def any_stock_items(acct: Path, count: int = 2):
+    """任意库存品（增加用，不看结存）：→ [{code, name, unit}]。"""
+    out = []
+    for r in sorted(rows(acct, "STMAS"), key=lambda r: text(r.get("STKCOD"))):
+        code = text(r.get("STKCOD"))
+        if code and text(r.get("STKTYP")) in ("", "0"):
+            out.append({"code": code, "name": text(r.get("STKDES")), "unit": text(r.get("QUCOD"))})
+            if len(out) >= count:
+                break
+    return out
+
+
+def line(item: dict, qty: str, **extra) -> dict:
+    return {"code": item["code"], "name": item["name"], "unit": item["unit"], "qty": qty, **extra}
 
 
 def entry(acct: Path, doctype: str, lines):
@@ -83,18 +110,100 @@ def write_entry(payload: dict, book: Path):
     return dbf_stock.write_stock_entry(payload, book, selected_dir=str(book))
 
 
-# ── 作废：挑真账里现成的单 ─────────────────────────────────────────────────────────────────────
+# ── 作废：先在原始副本里写一张底单（新写法），新旧两份都从这份含底单的副本出发再作废 ─────────────────────────────
 
 
-def void_plan(acct: Path, transfer: bool):
-    """真账里最后一张未作废、能作废的库存单（OU / JU / TK）或调拨 RL（最新那张多半是链尾，回链走原样回写前的路）。"""
+def _runner_arg() -> str:
+    """回归主进程的 ``--runner``（插件约定不传 args，从命令行取）；没给（本机冒烟）回空。"""
+    argv = sys.argv
+    return argv[argv.index("--runner") + 1] if "--runner" in argv and argv.index("--runner") + 1 < len(argv) else ""
+
+
+def seed(acct: Path, write, payload: dict):
+    """在原始副本 ``acct`` 里用新写法写一张底单（有 runner 用 runner 共享写，索引随写随更，副本的索引仍与整表重建一致；没给 runner
+    用开发回落，只给本机合成账套冒烟）→ 回执。只改这份原始副本，旧新两份都从它复制出来。"""
+    from companion import cdx_reindex
+
+    exe = _runner_arg()
+    saved = (cdx_reindex.runner_path, cdx_reindex.runner_available, os.environ.get(cdx_reindex.DBF_FALLBACK_ENV))
+    try:
+        if exe:
+            cdx_reindex.runner_path = lambda: Path(exe)
+            cdx_reindex.runner_available = lambda: True
+        else:
+            cdx_reindex.runner_available = lambda: False
+            os.environ[cdx_reindex.DBF_FALLBACK_ENV] = "1"
+        return write(payload, acct)
+    finally:
+        cdx_reindex.runner_path, cdx_reindex.runner_available = saved[0], saved[1]
+        if saved[2] is None:
+            os.environ.pop(cdx_reindex.DBF_FALLBACK_ENV, None)
+        else:
+            os.environ[cdx_reindex.DBF_FALLBACK_ENV] = saved[2]
+
+
+def seeded_void(acct: Path, transfer: bool):
+    """写一张底单再作废它：库存单先试领用 OU（减少，走取价与回链），挑不到能领的存货就调增 JU +1；调拨照 RL 插件挑仓与存货。
+    底单写不成（账套缺簿、缺仓、科目不可记账）就退回挑真账里现成的单（:func:`void_plan`）。"""
+    if transfer:
+        from companion import dbf_transfer
+
+        payload, why = transfer_payload(acct)
+        if payload is None:
+            found, why_found = void_plan(acct, transfer=True)
+            return (found, None) if found else (None, f"no transfer to seed ({why}) and {why_found}")
+        res = seed(acct, lambda p, b: dbf_transfer.write_transfer(p, b, selected_dir=str(b)), payload)
+    else:
+        payload, why = None, ""
+        items = stock_items(acct, 1)
+        if items:
+            payload, why = entry(acct, "OU", [line(items[0], items[0]["take"])])
+        if payload is None:
+            more = any_stock_items(acct, 1)
+            payload, why = entry(acct, "JU", [line(more[0], "1", unit_cost="10")]) if more else (None, why or "no stock item")
+        if payload is None:
+            found, why_found = void_plan(acct, transfer=False)
+            return (found, None) if found else (None, f"no entry to seed ({why}) and {why_found}")
+        res = seed(acct, write_entry, payload)
+    if not res.ok:
+        return None, f"seed {payload['doctype']} failed: {res.error_code} {str(res.error)[:120]}"
+    return void_plan(acct, transfer, docnum=res.docnum)
+
+
+def transfer_payload(acct: Path):
+    """调拨载荷：ISRUN 有 RL 簿、ISTAB 有两个仓、有 STLOC；从能调出 1 的仓调到另一个仓（按账套负库存规则判）。"""
+    from companion import dbf_transfer, stock_location
+
+    if dbf_transfer.book_row(acct) is None:
+        return None, "no RL book in ISRUN"
+    if stock_location._file(acct, stock_location.TABLE) is None:
+        return None, "no STLOC"
+    places = sorted(stock_location.warehouses(acct))
+    if len(places) < 2:
+        return None, "fewer than two locations in ISTAB 21"
+    when = doc_date(acct)
+    if when is None:
+        return None, "no ISPRD"
+    for source in places:
+        items = stock_items(acct, 2, source)
+        if items:
+            target = next(code for code in places if code != source)
+            return {"payload_version": 15, "direction": "stock", "doctype": "RL", "docdate_be": when[1],
+                    "ref_no": "REG-RL-0001", "remark": "", "loccod": source, "to_loccod": target,
+                    "items": [line(item, item["take"], loccod=source) for item in items]}, None
+    return None, "no location can give a stock item under this book's stock rules"
+
+
+def void_plan(acct: Path, transfer: bool, docnum: str = ""):
+    """要作废的单：给了 ``docnum`` 就是那一张（底单），否则真账里最后一张未作废、能作废的库存单（OU / JU / TK）或调拨 RL
+    （最新那张多半是链尾，回链走原样回写前的路）。"""
     from companion import dbf_schema as S
     from companion import dbf_void
 
     kinds = {S.STCRD_POSOPR_TRANSFER_OUT: "RL"} if transfer else \
         {S.STCRD_POSOPR_ISSUE: "OU", S.STCRD_POSOPR_ADJUST: "JU", S.STCRD_POSOPR_COUNT: "TK"}
     heads = [r for r in rows(acct, "STTRN") if text(r.get("POSOPR")) in kinds and text(r.get("DOCSTAT")) != dbf_void.VOIDED
-             and text(r.get("DOCNUM")) and r.get("DOCDAT")]
+             and text(r.get("DOCNUM")) and r.get("DOCDAT") and (not docnum or text(r.get("DOCNUM")) == docnum)]
     if not heads:
         return None, "no live stock document of that kind"
     lines = {}
