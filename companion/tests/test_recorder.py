@@ -1,0 +1,75 @@
+# -*- coding: utf-8 -*-
+"""记录式写入（shared_write.Recorder / commit，照写全路径 A 层，12-03 晚）：合并规则、待追加行改值、删除标记、None 写空白、原样字节、
+读回失败撤回。runner 侧在测试机上验；这里用开发回落（Python 执行器，同一套语义）。"""
+
+from __future__ import annotations
+
+import datetime as dt
+from decimal import Decimal
+
+import dbf
+import pytest
+
+from companion import account_lock, cdx_reindex, dbf_schema as S, shared_write as W
+from test_shared_write import _rows, book  # noqa: F401  (fixture)
+
+
+@pytest.fixture(autouse=True)
+def fallback(monkeypatch):
+    monkeypatch.setattr(cdx_reindex, "runner_available", lambda: False)
+    monkeypatch.setattr(cdx_reindex, "dbf_fallback_allowed", lambda: True)
+    monkeypatch.setattr(account_lock, "exclusive_tables", lambda account_dir, tables: [])
+
+
+def test_swaps_and_adds_on_one_row_merge_and_appends_can_be_changed_later(book):
+    rec = W.Recorder(book)
+    h = rec.append("artrn", {"DOCNUM": "RE1", "AMOUNT": 1})
+    rec.update(h, {"AMOUNT": 5})
+    rec.swap("ARTRN", 1, {"AMOUNT": (100.0, 90.0)})
+    rec.swap("ARTRN", 1, {"AMOUNT": (90.0, 80.0), "NAME": ("ร้าน", "X")})
+    rec.add("ARTRN", 2, {"AMOUNT": Decimal("1.5")})
+    rec.add("ARTRN", 2, {"AMOUNT": Decimal("2")})
+    assert rec.pending("ARTRN") == [{"DOCNUM": "RE1", "AMOUNT": 5}] and rec.pending_items("ARTRN")[0][0] == h
+    assert rec.current("ARTRN", 1, "AMOUNT", 100.0) == 80.0
+    assert rec.current("ARTRN", 2, "AMOUNT", 50.0) == Decimal("53.5")
+    ops = rec.ops
+    assert len(ops) == 3 and ops[1] == W.Swap("ARTRN", 1, {"AMOUNT": (100.0, 80.0), "NAME": ("ร้าน", "X")})
+    applied = W.commit(rec)
+    rows = _rows(book)
+    assert rows[0][1]["AMOUNT"] == 80.0 and rows[0][1]["NAME"].strip() == "X" and rows[1][1]["AMOUNT"] == 53.5
+    assert rows[2][1]["DOCNUM"].strip() == "RE1" and rows[2][1]["AMOUNT"] == 5.0
+    assert rec.handles(applied) == {h: 3}
+
+
+def test_a_delete_marks_the_row_and_a_failed_readback_undoes_everything(book):
+    before = _rows(book, live=False)
+    rec = W.Recorder(book)
+    rec.delete("ARTRN", 2)
+    rec.append("ARTRN", {"DOCNUM": "RE9"})
+
+    def wrong(applied):
+        raise ValueError("readback")
+
+    with pytest.raises(ValueError):
+        W.commit(rec, verify=wrong)
+    after = _rows(book, live=False)
+    assert [row for deleted, row in after if not deleted] == [row for _d, row in before]
+
+
+def test_an_exclusive_open_touches_nothing(book, monkeypatch):
+    monkeypatch.setattr(account_lock, "exclusive_tables", lambda account_dir, tables: ["ARTRN"])
+    rec = W.Recorder(book)
+    rec.append("ARTRN", {"DOCNUM": "RE1"})
+    before = _rows(book, live=False)
+    with pytest.raises(W.Busy):
+        W.commit(rec)
+    assert _rows(book, live=False) == before
+
+
+def test_none_numerics_are_blank_and_verbatim_fields_keep_their_bytes(book):
+    text = W.plan_text(book, [W.Append("ARTRN", {"AMOUNT": None, "SEQIT": " 1 "}, verbatim=("SEQIT",)),
+                              W.Delete("ARTRN", 2)])
+    first, second = text.splitlines()
+    fields = dict(part.split("=") for part in first.split("|")[2].split(";"))
+    assert fields["AMOUNT"] == "" and bytes.fromhex(fields["SEQIT"]) == b" 1 "
+    assert second == "X|ARTRN|2"
