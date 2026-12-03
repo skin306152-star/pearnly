@@ -62,7 +62,7 @@ def one(args) -> int:
     with glbal_mark.collecting() as unmarked:
         res = R.write_receipt(payload, book, allowed_sets=(book.name,), selected_dir=str(book))
     out = {"ok": res.ok, "docnum": res.docnum, "code": res.error_code, "error": res.error}
-    if res.ok and not args.break_readback:
+    if res.ok and not args.break_readback and args.runner:   # 只核新写法（旧源码 969ac4ca7 的 glbal_mark 没有 _wanted）
         out["calsta"] = calsta_left(book, res.docnum, list(unmarked))
     print(json.dumps(out, ensure_ascii=False))
     return 0
