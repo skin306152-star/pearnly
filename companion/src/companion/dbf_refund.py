@@ -25,7 +25,8 @@ YOUREF = 载荷参考号（ERP 日汇总票号区间）、DOCDAT = 本次日期�
 单号：SR + 佛历年月日 + '-' + 当日序号（同 CC 写的其他单）。写前只读找原单：ARTRN 里这张现销 HS（RECTYP 1、没作废）找不到 →
 ``REFUND_ORIGINAL_NOT_FOUND``；含税合计与 ERP 记的对不上（在 Express 里被改过）→ ``REFUND_ORIGINAL_CHANGED``；每一行按存货码 + 仓库在
 原单 STCRD 里找那一行，找不到 → ``REFUND_LINE_NOT_FOUND``；扣掉以前退货单（RDOCNUM 指向它）已退的数量后不够退 → ``REFUND_EXCEEDS_ORIGINAL``。
-这些都整单拒、一行不写（转人工）。写入在一份写前备份里：任何一步失败整单回滚；写完读回单头、明细、凭证、销项税、各仓结存，不符同样回滚。
+这些都整单拒、一行不写（转人工）。写入用记录式写入（``shared_write``，照写全路径 12-03）：整张单先记成操作清单，一次共享加锁写入、
+索引随写随更（Express 开着单据窗口照写，只有被独占才等）；任何一步失败或写完读回单头、明细、凭证、销项税、各仓结存不符，按撤销日志撤回。
 """
 
 from __future__ import annotations
@@ -39,6 +40,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import dbf
 
 from . import account_rules
+from . import cdx_lookup
 from . import cdx_reindex
 from . import dbf_detail
 from . import dbf_fields
@@ -53,24 +55,25 @@ from . import pos_journal
 from . import stock_location
 from . import stock_sale
 from . import stock_units
+from . import shared_write as W
 from .dbf_writer import (
     ERR_FIELD_WIDTH,
     ERR_LOCATION,
+    ERR_REINDEX_UNAVAILABLE,
+    ERR_UNDO_INCOMPLETE,
     ERR_VERIFY,
+    ERR_WAITING_LOCK,
+    ERR_WRITE,
     DbfWriteResult,
     StepClock,
     _WriteError,
-    _backup,
     _bump_isrun,
     _department_accounts,
-    _discard_backup,
     _error_code,
     _f,
     _gl_line,
     _next_docnum,
     _open,
-    _reindex_or_defer,
-    _restore,
     _verify_index,
     amount_fields,
     check_remarks,
@@ -104,7 +107,6 @@ REFUSALS = (ERR_ORIGINAL_NOT_FOUND, ERR_ORIGINAL_CHANGED, ERR_LINE_NOT_FOUND, ER
 STOCK_MODE = stock_sale.ITEM_MODE   # 库存行；其余（non_stock_item / direct_account）只记金额与总账
 _CENT = Decimal("0.01")
 _TOLERANCE = Decimal("0.01")
-_VERIFY_TABLES = ("ARTRN", "STCRD", "GLJNLIT", "ISVAT")
 
 
 class Refused(Exception):
@@ -398,8 +400,12 @@ def plan_cross_year(account_dir, entry, items: List[Dict[str, Any]], locations) 
 
 def write_refund(payload: Dict[str, Any], account_dir, entry, *, userid: str = S.PEARNLY_USERID, depcod: str = "",
                  make_backup: bool = True, index_batch=None) -> DbfWriteResult:
-    """把一张收银退货单直写进账套 DBF（``write_sale`` 已核过载荷、写盘目录、账套名与公司）。失败整体回滚，绝不留半张。"""
-    from .dbf_sales import _field_overflow, _table_sizes, _update_arbal  # 同销项共用（避免循环导入）
+    """把一张收银退货单直写进账套 DBF（``write_sale`` 已核过载荷、写盘目录、账套名与公司）。
+
+    记录式写入（``shared_write``，照写全路径 12-03）：这张单要动的行先记进一个记录器（不落盘），检查之后一次交 runner ``APPLY``——
+    探占用只拦独占（Express 开着单据窗口照写）、共享加锁追加 / 改行、索引随写随更；读回不符按撤销日志撤回，绝不留半张。
+    ``make_backup`` / ``index_batch`` 不再用（不整表备份、不重建索引），留着与 ``write_sale`` 同一个调用口。"""
+    from .dbf_sales import _field_overflow, arbal_ops  # 同销项共用（避免循环导入）
 
     clock = StepClock("refund")
     account_dir = Path(account_dir)
@@ -441,68 +447,123 @@ def write_refund(payload: Dict[str, Any], account_dir, entry, *, userid: str = S
     except Refused as exc:
         return DbfWriteResult(False, error_code=exc.code, error=str(exc))
     clock.lap("checks")
-    backup_dir = _backup(account_dir, S.SALES_BACKUP_TABLES + stock_location_tables(locations)
-                         + dbf_remarks.tables(entry.items)) if make_backup else None
-    clock.lap("backup")
     docnum = ""
-    moves = [] if locations is not None else None
-    created = False
     try:
-        since = _table_sizes(account_dir)
+        rec = W.Recorder(account_dir)
         journal_since = pos_journal.sizes(account_dir) if journal else {}
-        if copied is not None:
-            # 新年度账套还没有这个客户档：照 Express 年度结转，从原年度账套复制过来再写（主会话 10-26；余额从 0 起，退货单再冲减）
-            customers = _open(account_dir, "ARMAS", dbf.READ_WRITE)
-            try:
-                customers.append(_filtered(customers, copied))
-            finally:
-                customers.close()
-            created = True
+        moves = [] if locations is not None else None
+        created = copied is not None
+        if created:
+            # 新年度账套还没有这个客户档：照 Express 年度结转，从原年度账套复制过来再写（主会话 10-26；余额从 0 起，退货单再冲减——
+            # ``move_party_balance`` 带 rec 时并进这条待追加的行）
+            rec.append("ARMAS", _encodable(account_dir, "ARMAS", copied), native=False)
         vatprd = S.be_yymmdd_to_greg(payload.get("vat_period_be") or docdate_be)
-        docnum, gl_rows, cash_acc, line_modes = _write_all(account_dir, entry, cuscod, lines, docdate_be, docdat,
+        docnum, gl_rows, cash_acc, line_modes, posted = _write_all(rec, account_dir, entry, cuscod, lines, docdate_be, docdat,
                                                            vatprd, userid=userid, depcod=depcod, moves=moves)
-        notes = _update_arbal(account_dir, cuscod, docdat, PREFIX, Decimal(entry.total_amount))
-        master_create.move_party_balance(account_dir, "ARMAS", cuscod, -Decimal(entry.total_amount))  # 退现金也减客户余额（实录 SR0000001）
-        stloc_expected, notes = record_locations(account_dir, moves, notes)
-        remarks = dbf_remarks.write(account_dir, docnum, ((line.seq, line.item) for line in lines))  # 退货单的行号只数库存行
+        arbal, notes = arbal_ops(account_dir, cuscod, docdat, PREFIX, Decimal(entry.total_amount))
+        rec.extend(arbal)
+        master_create.move_party_balance(account_dir, "ARMAS", cuscod, -Decimal(entry.total_amount),
+                                         rec=rec)  # 退现金也减客户余额（实录 SR0000001）
+        stloc_expected, notes = record_locations(account_dir, moves, notes, rec=rec)
+        remarks = dbf_remarks.write(account_dir, docnum, ((line.seq, line.item) for line in lines),
+                                    rec=rec)  # 退货单的行号只数库存行
         vouchers = []
         if journal:
             voucher_dep = depcod or account_rules.book(account_dir, journal).get("DEPCOD", "")
             vouchers = pos_journal.write(
                 account_dir, journal, docnum=docnum, docdat=docdat, docdate_be=docdate_be, cash_acc=cash_acc,
                 transfers=entry.pos_transfers, userid=userid, depcod=voucher_dep,
-                departmental=_department_accounts(account_dir) if voucher_dep else frozenset(), reverse=True)
+                departmental=_department_accounts(account_dir) if voucher_dep else frozenset(), reverse=True, rec=rec,
+                lines_out=posted)
             notes = {**(notes or {}), "pos_vouchers": [item["voucher"] for item in vouchers]}
+        # 科目余额对应格标待重算（照 Express 原生，11-12）：退货凭证与退款转账凭证的分录一次交给 glbal_mark（同一记录器里分两次标
+        # 会互相看不见，W2 12-04）
+        rec.extend(glbal_mark.ops(account_dir, posted))
+    except Exception as exc:  # 记的时候出错（还没交 runner）：一个字节没写
+        clock.log(docnum, "not_written")
+        log.exception("refund plan failed, nothing written")
+        return DbfWriteResult(False, error_code=_error_code(exc), error=str(exc),
+                              evidence=exc.evidence if isinstance(exc, _WriteError) else None)
+    clock.lap("plan")
+    parties = master_create.created_parties(rec) if created else []
+
+    def readback(applied) -> None:
         clock.lap("write")
-        _reindex_or_defer(account_dir, S.SALES_WRITE_TABLES, len(lines), "ARMAS", index_batch,
-                          more=(S.LOCATION_TABLES if stloc_expected else ()) + dbf_remarks.tables(entry.items))
-        clock.lap("reindex")
-        _verify(account_dir, docnum, entry, len(lines), gl_rows, since)
+        if parties:  # 复制过来的客户档：码在、税号对得上、码索引里恰好一条（同一刻 Express 也建了这个码 → 撤回、稍后再写）
+            problem = master_create.verify_created(account_dir, parties)
+            if problem:
+                raise _WriteError(f"refund {docnum}: {problem}", ERR_VERIFY)
+        _verify(account_dir, docnum, entry, len(lines), gl_rows, _appended(applied))
         verify_locations(account_dir, stloc_expected)
         check_remarks(account_dir, docnum, remarks)
         if vouchers:
             pos_journal.verify(account_dir, vouchers, cash_acc, journal_since, reverse=True)
         clock.lap("verify")
-        _verify_index(account_dir, cdx_reindex.TAG_AR_DOCNUM, docnum)
+        _verify_index(account_dir, cdx_reindex.TAG_AR_DOCNUM, docnum, shared=True)
         clock.lap("index_check")
-        _discard_backup(backup_dir)
-        clock.log(docnum, "ok")
-        return DbfWriteResult(True, docnum=docnum, party_code=cuscod, line_modes=line_modes, notes=notes, created_party=created)
-    except Exception as exc:  # 任何失败 → 回滚还原
+
+    try:
+        applied = W.commit(rec, verify=readback)
+    except (W.Busy, W.Conflict, master_create.CodeTakenMeanwhile) as exc:
+        # 被独占 / 写的同时别人刚改了号、结存、余额 / 同一刻建了同码客户：已撤回（或一字节没动），稍后再写；同码是在读回里发现的，
+        # 撤销日志没撤干净时不能当「等账套」重试（重试会把半张认成已写），转人工
+        if not getattr(exc, "undone", True):
+            clock.log(docnum, "undo_incomplete")
+            log.error("refund readback found %s and the undo did not finish", exc)
+            return DbfWriteResult(False, error_code=ERR_UNDO_INCOMPLETE, error=str(exc))
+        clock.log(docnum, "waiting_lock")
+        return DbfWriteResult(False, error_code=ERR_WAITING_LOCK, error=f"refund {docnum}: {exc}, nothing kept")
+    except W.RunnerMissing as exc:
+        return DbfWriteResult(False, error_code=ERR_REINDEX_UNAVAILABLE, error=str(exc))
+    except W.ApplyError as exc:
+        clock.log(docnum, "rolled_back" if exc.undone else "undo_incomplete")
+        log.error("refund write failed (%s): %s", "undone" if exc.undone else "UNDO INCOMPLETE", exc)
+        return DbfWriteResult(False, error_code=ERR_WRITE if exc.undone else ERR_UNDO_INCOMPLETE, error=str(exc))
+    except Exception as exc:  # 读回不符 / 索引查不到：commit 已按撤销日志撤回（``exc.undone`` 说明撤干净没有）
+        undone = getattr(exc, "undone", True)
         clock.lap("failed_step")
-        if backup_dir:
-            _restore(account_dir, backup_dir)
-            _discard_backup(backup_dir)
-        clock.log(docnum, "rolled_back")
-        log.exception("refund write failed, rolled back")
-        return DbfWriteResult(False, error_code=_error_code(exc), error=str(exc),
-                              backup_dir=str(backup_dir) if backup_dir else None,
+        clock.log(docnum, "rolled_back" if undone else "undo_incomplete")
+        log.exception("refund readback failed, %s", "undone" if undone else "UNDO INCOMPLETE")
+        return DbfWriteResult(False, error_code=_error_code(exc) if undone else ERR_UNDO_INCOMPLETE, error=str(exc),
                               evidence=exc.evidence if isinstance(exc, _WriteError) else None)
+    # 写入时段内 Express 同时新存的凭证借贷不平（``express_unbalanced``）：commit 写后核对的结果，随回执带回
+    notes = {**(notes or {}), **applied.notes} if applied.notes else notes
+    clock.log(docnum, "ok")
+    return DbfWriteResult(True, docnum=docnum, party_code=cuscod, line_modes=line_modes, notes=notes, created_party=created)
 
 
-def _write_all(account_dir, entry, cuscod: str, lines: List[_Line], docdate_be: str, docdat, vatprd, *, userid: str,
-               depcod: str, moves) -> Tuple[str, List[Tuple[str, str, str, Decimal]], str, List[Dict]]:
-    """单头、明细、主档结存、销项税、凭证、计数器 → (单号, 写下的分录 [(SEQIT, 科目, 借贷, 金额)], 现金科目, 逐行回执)。"""
+_ENCODABLE = set("CNFBYIDL")  # runner 清单能写的栏位类型（``shared_write.plan_text``）
+
+
+def _encodable(account_dir, name: str, row: Dict[str, Any]) -> Dict[str, Any]:
+    """整行复制（跨年客户档）只留这本账套这张表有、runner 能写的栏：备注 / 通用类栏（M / G / P）跳过并记日志，不让整单写不进去。"""
+    table = _readonly(account_dir, name)
+    try:
+        kinds = {field.upper(): chr(table.field_info(field)[0]) for field in table.field_names}
+    finally:
+        table.close()
+    dropped = [key for key in row if key.upper() in kinds and kinds[key.upper()] not in _ENCODABLE]
+    if dropped:
+        log.warning("copying %s row: fields %s are not copied (memo / general)", name, dropped)
+    return {key: value for key, value in row.items() if kinds.get(key.upper()) in _ENCODABLE}
+
+
+def _appended(applied) -> Dict[str, List[int]]:
+    """``APPLY`` 回报的追加行号按表分组（1 起）：读回只读这几行。"""
+    out: Dict[str, List[int]] = {}
+    for table, number in applied.appended:
+        out.setdefault(table.upper(), []).append(number)
+    return out
+
+
+def _readonly(account_dir, name: str):
+    return _open(Path(account_dir), name, dbf.READ_ONLY)
+
+
+def _write_all(rec, account_dir, entry, cuscod: str, lines: List[_Line], docdate_be: str, docdat, vatprd, *, userid: str,
+               depcod: str, moves) -> Tuple[str, List[Tuple[str, str, str, Decimal]], str, List[Dict], List[Dict]]:
+    """单头、明细、主档结存、销项税、凭证、计数器记进 ``rec``（不落盘）→ (单号, 写下的分录 [(SEQIT, 科目, 借贷, 金额)], 现金科目,
+    逐行回执, GLJNLIT 分录行（调用方连同退款转账凭证的一起交 ``glbal_mark.ops``）)。各表的追加顺序、值与以前直写的一样（新旧逐字节可比）。"""
     base, vat, total = Decimal(entry.base_amount), Decimal(entry.vat_amount), Decimal(entry.total_amount)
     has_vat = vat > 0 or bool(entry.vat_fields)  # 整张免税的退货单也写销项税记录（AMT01 0、AMTRAT0 全额，同原生 SR002100392）
     book = account_rules.book(account_dir, PREFIX)
@@ -512,53 +573,56 @@ def _write_all(account_dir, entry, cuscod: str, lines: List[_Line], docdate_be: 
     orgnum = master_create.party_orgnum(account_dir, "ARMAS", "CUSCOD", cuscod)
     flgvat, amount, aftdisc, total_, netval, netamt = amount_fields(True, has_vat, base, vat, total)
 
-    head = _open(account_dir, "ARTRN", dbf.READ_WRITE)
+    head = _readonly(account_dir, "ARTRN")
     try:
-        docnum = _next_docnum(head, PREFIX, docdate_be)
-        S.append_native(head, _filtered(head, {
-            "RECTYP": RECTYP, "DOCNUM": docnum, "DOCDAT": docdat, "YOUREF": entry.ref_no, "FLGVAT": flgvat,
-            "CUSCOD": cuscod, "VATRAT": float(entry.vat_rate), "AMOUNT": amount, "AFTDISC": aftdisc, "TOTAL": total_,
-            "NETVAL": netval, "VATAMT": _f(vat), "NETAMT": netamt, "RCVAMT": netamt, "REMAMT": 0.0, "CSHRCV": 0.0,
-            "IVCAMT": _f(entry.refund_against_total), "DOCSTAT": "N", "USERID": userid,
-            "CNTYP": CNTYP_CASH, "SONUM": entry.refund_against,
-            # 免税部分（载荷 `vat_fields` 的 AMTRAT0）：单头同销项税记录也记一份（Express 原生，实录第 10 条）
-            **({"AMTRAT0": _f(Decimal(entry.vat_fields["AMTRAT0"]))} if "AMTRAT0" in entry.vat_fields else {}),
-            **audit_fields(docdat, depcod, has_vat, orgnum), **({"NXTSEQ": str(len(lines))} if lines else {})}))  # 全是非库存行：同 HS 表头模式
+        docnum = _next_docnum(head, PREFIX, docdate_be)   # 连软删行一起扫（写前读）；同号读回再核（:func:`_verify`）
+        fields = _fields(head)
     finally:
         head.close()
+    rec.append("ARTRN", {key: value for key, value in {
+        "RECTYP": RECTYP, "DOCNUM": docnum, "DOCDAT": docdat, "YOUREF": entry.ref_no, "FLGVAT": flgvat,
+        "CUSCOD": cuscod, "VATRAT": float(entry.vat_rate), "AMOUNT": amount, "AFTDISC": aftdisc, "TOTAL": total_,
+        "NETVAL": netval, "VATAMT": _f(vat), "NETAMT": netamt, "RCVAMT": netamt, "REMAMT": 0.0, "CSHRCV": 0.0,
+        "IVCAMT": _f(entry.refund_against_total), "DOCSTAT": "N", "USERID": userid,
+        "CNTYP": CNTYP_CASH, "SONUM": entry.refund_against,
+        # 免税部分（载荷 `vat_fields` 的 AMTRAT0）：单头同销项税记录也记一份（Express 原生，实录第 10 条）
+        **({"AMTRAT0": _f(Decimal(entry.vat_fields["AMTRAT0"]))} if "AMTRAT0" in entry.vat_fields else {}),
+        **audit_fields(docdat, depcod, has_vat, orgnum), **({"NXTSEQ": str(len(lines))} if lines else {}),  # 全是非库存行：同 HS 表头模式
+    }.items() if key.upper() in fields})
 
     line_modes: List[Dict] = []
     cogs: Dict[Tuple[str, str], Decimal] = {}
     balances: Dict[str, Tuple[Decimal, Decimal]] = {}
-    table = _open(account_dir, "STCRD", dbf.READ_WRITE)
+    detail = _readonly(account_dir, "STCRD")
     try:
-        for line in lines:
-            item, units = line.item, line.units
-            master = stock_sale.find_stock_item(account_dir, str(item.get("name") or ""), line.stkcod)
-            bal, val = balances.get(line.stkcod, (_dec(master["mrembal"]), _dec(master["mremval"])))
-            new_bal, new_val = bal + units.base_qty, _q2(val + line.cost)
-            balances[line.stkcod] = (new_bal, new_val)
-            unitpr = _q2(line.gross / units.qty) if units.qty else line.gross
-            row = account_rules.localize_stcrd(account_dir, {
-                "STKCOD": line.stkcod, "DOCNUM": docnum, "SEQNUM": S.seqnum_text(line.seq), "DOCDAT": docdat, "REFNUM": "",
-                "DEPCOD": depcod, "POSOPR": POSOPR, "PEOPLE": cuscod, "TRNQTY": float(units.qty),
-                "UNITPR": float(unitpr), "DISCAMT": 0.0, "TRNVAL": float(line.gross), "NETVAL": float(line.net),
-                "XUNITPR": float(_q2(line.unit_cost)), "XTRNVAL": float(line.cost), "XSALVAL": float(line.net),
-                "STKDES": str(item.get("name") or "")[:50], "MREMBAL": float(new_bal), "MREMVAL": float(new_val),
-                "RDOCNUM": line.rdocnum, "RETSTK": RETSTK, "FLAG": FLAG, **({"MLOTNUM": line.mlotnum} if line.mlotnum else {}),
-                **({"VATCOD": EXEMPT_VATCOD} if item.get("vat_exempt") else {}),  # 免税行（含税额就是税前额，`_gross`）
-            }, units.unit, line.loccod)
-            stock_units.stamp(row, units)
-            S.append_stcrd(table, _filtered(table, row))
-            if moves is not None:
-                moves.append(stock_location.move(row, stock_location.KIND_RETURN))
-            stock_sale.move_stmas(account_dir, line.stkcod, units.base_qty, line.cost)
-            if line.cost:
-                cogs[line.accounts] = cogs.get(line.accounts, Decimal(0)) + line.cost
-            line_modes.append(dbf_detail.line_mode(line.number, str(item.get("name") or ""), line.stkcod,
-                                                   mode=stock_sale.ITEM_MODE))
+        detail_fields = _fields(detail)
     finally:
-        table.close()
+        detail.close()
+    for line in lines:
+        item, units = line.item, line.units
+        master = stock_sale.find_stock_item(account_dir, str(item.get("name") or ""), line.stkcod)
+        bal, val = balances.get(line.stkcod, (_dec(master["mrembal"]), _dec(master["mremval"])))
+        new_bal, new_val = bal + units.base_qty, _q2(val + line.cost)
+        balances[line.stkcod] = (new_bal, new_val)
+        unitpr = _q2(line.gross / units.qty) if units.qty else line.gross
+        row = account_rules.localize_stcrd(account_dir, {
+            "STKCOD": line.stkcod, "DOCNUM": docnum, "SEQNUM": S.seqnum_text(line.seq), "DOCDAT": docdat, "REFNUM": "",
+            "DEPCOD": depcod, "POSOPR": POSOPR, "PEOPLE": cuscod, "TRNQTY": float(units.qty),
+            "UNITPR": float(unitpr), "DISCAMT": 0.0, "TRNVAL": float(line.gross), "NETVAL": float(line.net),
+            "XUNITPR": float(_q2(line.unit_cost)), "XTRNVAL": float(line.cost), "XSALVAL": float(line.net),
+            "STKDES": str(item.get("name") or "")[:50], "MREMBAL": float(new_bal), "MREMVAL": float(new_val),
+            "RDOCNUM": line.rdocnum, "RETSTK": RETSTK, "FLAG": FLAG, **({"MLOTNUM": line.mlotnum} if line.mlotnum else {}),
+            **({"VATCOD": EXEMPT_VATCOD} if item.get("vat_exempt") else {}),  # 免税行（含税额就是税前额，`_gross`）
+        }, units.unit, line.loccod)
+        stock_units.stamp(row, units)
+        rec.append("STCRD", {key: value for key, value in row.items() if key.upper() in detail_fields})
+        if moves is not None:
+            moves.append(stock_location.move(row, stock_location.KIND_RETURN))
+        stock_sale.move_stmas(account_dir, line.stkcod, units.base_qty, line.cost, rec=rec)
+        if line.cost:
+            cogs[line.accounts] = cogs.get(line.accounts, Decimal(0)) + line.cost
+        line_modes.append(dbf_detail.line_mode(line.number, str(item.get("name") or ""), line.stkcod,
+                                               mode=stock_sale.ITEM_MODE))
     for index, item in enumerate(entry.items):
         mode = str(item.get("item_mode") or "")
         if mode != STOCK_MODE:
@@ -567,17 +631,17 @@ def _write_all(account_dir, entry, cuscod: str, lines: List[_Line], docdate_be: 
     line_modes.sort(key=lambda row: row["seq"])
 
     if has_vat:
-        tax = _open(account_dir, "ISVAT", dbf.READ_WRITE)
+        tax = _readonly(account_dir, "ISVAT")
         try:
             columns = _fields(tax)
-            given = {key: _f(value) for key, value in entry.vat_fields.items() if key in columns}
-            tax.append(_filtered(tax, {
-                "VATREC": S.ISVAT_VATREC_OUTPUT, "RECTYP": RECTYP, "VATPRD": vatprd, "VATDAT": docdat, "DOCDAT": docdat, "DOCNUM": docnum,
-                "REFNUM": docnum, "DESCRP": _fit(name, 60), "AMT01": _f(base), "VAT01": _f(vat), "DOCSTAT": "N",
-                "TAXID": entry.customer_tax_id, "PRENAM": entry.customer_prename[:15], "ORGNUM": int(orgnum or 0),
-                **given}))
         finally:
             tax.close()
+        given = {key: _f(value) for key, value in entry.vat_fields.items() if key in columns}
+        rec.append("ISVAT", {key: value for key, value in {
+            "VATREC": S.ISVAT_VATREC_OUTPUT, "RECTYP": RECTYP, "VATPRD": vatprd, "VATDAT": docdat, "DOCDAT": docdat, "DOCNUM": docnum,
+            "REFNUM": docnum, "DESCRP": _fit(name, 60), "AMT01": _f(base), "VAT01": _f(vat), "DOCSTAT": "N",
+            "TAXID": entry.customer_tax_id, "PRENAM": entry.customer_prename[:15], "ORGNUM": int(orgnum or 0),
+            **given}.items() if key.upper() in columns}, native=False)
 
     cash_acc = _cash_account(account_dir, entry)
     gl_rows: List[Tuple[str, str, str, Decimal]] = []
@@ -590,24 +654,23 @@ def _write_all(account_dir, entry, cuscod: str, lines: List[_Line], docdate_be: 
         gl_rows.append((SEQIT_INVENTORY, inventory_acc, S.TRNTYP_DEBIT, _q2(value)))
         gl_rows.append((SEQIT_COGS, cogs_acc, S.TRNTYP_CREDIT, _q2(value)))
     descrp = _fit(f"{DESCRIPTION} {name}", 50)
-    journal = _open(account_dir, "GLJNL", dbf.READ_WRITE)
+    journal = _readonly(account_dir, "GLJNL")
     try:
-        journal.append(S.journal_stamp(journal, _filtered(journal, {
+        rec.append("GLJNL", S.journal_stamp(journal, _filtered(journal, {
             "JNLTYP": jnltyp, "VOUDAT": docdat, "VOUCHER": docnum, "DESCRP": descrp, "TRNSTAT": "P", "DOCSTAT": "N",
-            "CREBY": S.PEARNLY_USERID}), userid=userid))  # 稽核栏照原生（``dbf_schema.journal_stamp``）
+            "CREBY": S.PEARNLY_USERID}), userid=userid), native=False)  # 稽核栏照原生（``dbf_schema.journal_stamp``）
     finally:
         journal.close()
     departmental = _department_accounts(account_dir) if depcod else frozenset()
-    entries = _open(account_dir, "GLJNLIT", dbf.READ_WRITE)
     written = [_gl_line(docnum, seqit, docdat, acc, descrp, side, value, depcod, departmental) for seqit, acc, side, value in gl_rows]
+    entries = _readonly(account_dir, "GLJNLIT")
     try:
         for line in written:
-            S.append_native(entries, S.journal_stamp(entries, _filtered(entries, line)))
+            rec.append("GLJNLIT", S.journal_stamp(entries, _filtered(entries, line)))
     finally:
         entries.close()
-    glbal_mark.mark(account_dir, written)  # 科目余额对应格标待重算（照 Express 原生，11-12）
-    _bump_isrun(account_dir, PREFIX, jnltyp)
-    return docnum, gl_rows, cash_acc, line_modes
+    _bump_isrun(account_dir, PREFIX, jnltyp, rec=rec)
+    return docnum, gl_rows, cash_acc, line_modes, written
 
 
 def _cash_account(account_dir, entry) -> str:
@@ -617,32 +680,38 @@ def _cash_account(account_dir, entry) -> str:
     return cash if cash and account_rules.postable_account(account_dir, cash) else given
 
 
-def _verify(account_dir, docnum: str, entry, line_count: int, gl_rows, since: Dict[str, int]) -> None:
+def _verify(account_dir, docnum: str, entry, line_count: int, gl_rows, appended: Dict[str, List[int]]) -> None:
     """读回：单头一行（RECTYP 5、含税合计、库存行数；全是非库存行时同 HS 表头模式记 1）、明细行数（POSOPR 2）、凭证与要写的一致且借贷平衡、有税时销项税在。
-    不符抛写盘错误（回滚）。只看这次追加的行。"""
+    不符抛写盘错误（撤回）。只读这次追加的那几行（``APPLY`` 回报的行号），不扫整表；单号另按 Express 的 DOCNUM 索引查一次，同号不止
+    这一张（别人同时用了这个号）也撤回。"""
     total = Decimal(entry.total_amount)
 
     def fail(what, table):
         raise _WriteError(f"refund {docnum}: {what}", ERR_VERIFY,
                           {"kind": "readback_verify", "table": table, "docnum": docnum})
 
-    def appended(name):
+    def rows(name):
+        numbers = appended.get(name, [])
+        if not numbers:
+            return []
         table = _open(Path(account_dir), name, dbf.READ_ONLY)
         try:
-            return [{key: r[key] for key in table.field_names} for r in S.live_rows(table)
-                    if dbf.recno(r) >= since.get(name, 0)]
+            return [{key: r[key] for key in table.field_names} for r in cdx_lookup.records(table, numbers)]
         finally:
             table.close()
 
-    heads = [r for r in appended("ARTRN") if str(r["DOCNUM"] or "").strip() == docnum]
+    heads = [r for r in rows("ARTRN") if str(r["DOCNUM"] or "").strip() == docnum]
     if (len(heads) != 1 or str(heads[0]["RECTYP"]).strip() != RECTYP or abs(_dec(heads[0]["NETAMT"]) - total) > _TOLERANCE
             or str(heads[0]["NXTSEQ"] or "").strip() != str(line_count or 1)):
         fail(f"header rows {heads!r}", "ARTRN")
-    rows = [r for r in appended("STCRD") if str(r["DOCNUM"] or "").strip() == docnum]
-    if len(rows) != line_count or any(str(r["POSOPR"]).strip() != POSOPR for r in rows):
-        fail(f"{len(rows)} detail rows, expected {line_count}", "STCRD")
+    same = cdx_lookup.find(account_dir, "ARTRN", "DOCNUM", docnum)
+    if same is not None and len(same) != 1:
+        fail(f"{len(same)} documents numbered {docnum}", "ARTRN")
+    details = [r for r in rows("STCRD") if str(r["DOCNUM"] or "").strip() == docnum]
+    if len(details) != line_count or any(str(r["POSOPR"]).strip() != POSOPR for r in details):
+        fail(f"{len(details)} detail rows, expected {line_count}", "STCRD")
     got = sorted((str(r["SEQIT"]).strip(), str(r["ACCNUM"]).strip(), str(r["TRNTYP"]).strip(), _q2(r["AMOUNT"]))
-                 for r in appended("GLJNLIT") if str(r["VOUCHER"] or "").strip() == docnum)
+                 for r in rows("GLJNLIT") if str(r["VOUCHER"] or "").strip() == docnum)
     if got != sorted(gl_rows):
         fail(f"journal lines {got} differ from {sorted(gl_rows)}", "GLJNLIT")
     debit = sum((amount for _seq, _acc, side, amount in got if side == S.TRNTYP_DEBIT), Decimal(0))
@@ -651,7 +720,7 @@ def _verify(account_dir, docnum: str, entry, line_count: int, gl_rows, since: Di
         fail(f"journal not balanced {debit} / {credit}", "GLJNLIT")
     if (Decimal(entry.vat_amount) > 0 or entry.vat_fields) and not any(
             str(r["DOCNUM"] or "").strip() == docnum and str(r["VATREC"]).strip() == S.ISVAT_VATREC_OUTPUT
-            for r in appended("ISVAT")):
+            for r in rows("ISVAT")):
         fail("output VAT row missing", "ISVAT")
 
 
