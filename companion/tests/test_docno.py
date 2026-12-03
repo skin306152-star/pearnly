@@ -386,3 +386,30 @@ def test_an_unchanged_watermark_is_not_written_again(acct, monkeypatch):
 
     monkeypatch.setattr(docno.tempfile, "mkstemp", refuse)
     _same(acct, "RR690531-002")
+
+
+# ── 用不了索引（find_* 回 None：没有 runner / 缺标签）：水位之前原地改号的未删行由整表未删行兜住 ─────────────────────────
+
+
+def _rename(folder: Path, index: int, number: str):
+    t = _table(folder, dbf.READ_WRITE)
+    try:
+        with t[index] as r:
+            r.DOCNUM = number
+    finally:
+        t.close()
+
+
+def test_without_an_index_a_live_row_renumbered_below_the_watermark_is_still_seen(acct):
+    _add(acct, "RR690531-001", "RR690531-002")
+    _same(acct, "RR690531-003")
+    _rename(acct, 0, "RR690531-009")   # 水位之前那张单被原地改号；find_prefix 回 None（autouse 打桩）
+    _same(acct, "RR690531-010")
+
+
+def test_without_an_index_a_counter_candidate_renumbered_below_the_watermark_is_taken(acct, monkeypatch):
+    monkeypatch.setattr(cdx_lookup, "find_many", lambda *a, **k: None)
+    _add(acct, "RE00041", "RE00001")
+    _run_same(acct, "RE", "00042", "RE00042")
+    _rename(acct, 1, "RE00042")
+    _run_same(acct, "RE", "00042", "RE00043")
