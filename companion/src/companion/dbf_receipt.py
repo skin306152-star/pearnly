@@ -680,40 +680,14 @@ def write_receipt(payload: Dict[str, Any], account_dir, *, userid: str = S.PEARN
 
 # 写入时段内别人（Express）新存的凭证借贷不平（12-03 照写）：随回执 ``notes.express_unbalanced = ["凭证号: 借 x 贷 y", …]`` 回云端。
 # 我们这笔照常成功（已读回核对）；不平的单要人在 Express 里看（11-12 实验：Express 抢 GLJNLIT 表头锁被拒时会少存一行）。
-NOTE_EXPRESS_UNBALANCED = "express_unbalanced"
+NOTE_EXPRESS_UNBALANCED = "express_unbalanced"   # 同 shared_write.NOTE_EXPRESS_UNBALANCED（合同测试按这个常量对服务端）
 _RECHECK_SECONDS = 5.0   # Express 存一张单分几次锁追加分录：刚好读在半中间会暂时不平，等一下再读一次
 
 
 def express_unbalanced(account_dir, since: int, ours, *, recheck: float = _RECHECK_SECONDS) -> List[str]:
-    """GLJNLIT 第 ``since`` 行之后、不是我们追加的（``ours``：行号）未删行按凭证号分组，借（TRNTYP 0）贷（1）合计不等的凭证；
-    第一次有不平的，等 ``recheck`` 秒再读一次，仍不平才算。读不了表回空（不因核对失败影响这笔的结果）。"""
-    def scan() -> Dict[str, List[Decimal]]:
-        table = _open(account_dir, "GLJNLIT", dbf.READ_ONLY)
-        try:
-            sums: Dict[str, List[Decimal]] = {}
-            for index in range(since, len(table)):
-                if index + 1 in ours:
-                    continue
-                row = table[index]
-                if dbf.is_deleted(row):
-                    continue
-                side = str(row["TRNTYP"] or "").strip()
-                amount = Decimal(str(row["AMOUNT"] or 0)).quantize(Decimal("0.01"))
-                pair = sums.setdefault(str(row["VOUCHER"] or "").strip(), [Decimal(0), Decimal(0)])
-                pair[0 if side == "0" else 1] += amount
-            return {voucher: pair for voucher, pair in sums.items() if pair[0] != pair[1]}
-        finally:
-            table.close()
+    """同 :func:`shared_write.express_unbalanced`（A 层通用，所有直写路径共用；这里保留收款原来的调用口）。"""
+    return W.express_unbalanced(account_dir, since, ours, recheck=recheck)
 
-    try:
-        bad = scan()
-        if bad and recheck:
-            time.sleep(recheck)
-            bad = scan()
-    except Exception:   # 核对本身出错：不影响这笔，记日志
-        log.exception("[shared-write] could not check vouchers saved meanwhile")
-        return []
-    return [f"{voucher}: Dr {dr:.2f} Cr {cr:.2f}" for voucher, (dr, cr) in sorted(bad.items())][:40]
 def _userid(user: str, fallback: str) -> str:
     """单头录入人：载荷 ``user``（录这笔收款的人）按 cp874 截 8 字节；没给用这台电脑的录入人（``writer_id``）。"""
     raw = str(user or "").strip().encode("cp874", "replace")[:_WIDTH["user"]]
