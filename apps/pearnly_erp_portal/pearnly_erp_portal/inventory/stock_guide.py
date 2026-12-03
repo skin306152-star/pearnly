@@ -94,7 +94,7 @@ def _acting(ctx):
 
 @contextlib.contextmanager
 def _conversation(ctx):
-    """读对话里的文件时带上这段对话（`assistant.files` 按它认本人本对话的文件），出来还原。"""
+    """带上这段对话（读对话里的文件：`assistant.files` 按它认本人本对话的文件；建单提交：`express.push.queue` 按它记本对话账套），出来还原。"""
     before = getattr(frappe.local, "pearnly_assistant", None)
     frappe.local.pearnly_assistant = {**(before or {}), "session_id": str(ctx.get("session") or "")}
     try:
@@ -856,11 +856,12 @@ def _units_step_for_error(ctx) -> str:
 def _confirm_action(ctx, values, action) -> dict:
     """对已有单：确定前按同一判据再核一次这张单（状态变了退回选单那一步），再调网页同一个接口；服务拒了整笔回滚、原因照服务原话。"""
     from pearnly_core.assistant import files as chat_files
+    from pearnly_erp_portal.express import conversation
     from pearnly_erp_portal.inventory import api
     from pearnly_erp_portal.printing import pdf
 
     name = str(values.get("item") or "")
-    with _acting(ctx), _conversation(ctx):
+    with _acting(ctx), _conversation(ctx), conversation.for_session(str(ctx.get("session") or "")):
         shown = next(iter(entry_options(ctx, codes=[name])["options"]), None)
         if not shown:
             return {"returned": {"item": {"reason": "not offered"}}}
@@ -895,7 +896,11 @@ def _confirm_action(ctx, values, action) -> dict:
 
 def confirm(ctx, values, draft, consent) -> dict:
     """点了「确定」：同一键（运行 + 版本）已建过就回那一张；否则存附件、`api_create_stock_entry(submit=1)`（同网页提交）。
-    服务拒了（仓、数量、按台、附件）整笔回滚、退回对应那一步，原因照服务原话。"""
+    服务拒了（仓、数量、按台、附件）整笔回滚、退回对应那一步，原因照服务原话。
+
+    建单、提交时带着这段对话（同采购 / 销售引导 `express.guide_documents`）：提交即排直写（`express.push.queue`）时按本对话账套
+    记在单上，后台写账也按这段对话准备；不带的话单上不记、后台按单据日期另挑一本（12-03 拼车真机：对话选 TEST2，入库单写进了 TEST）。"""
+    from pearnly_erp_portal.express import conversation
     from pearnly_erp_portal.inventory import api
 
     if str(values.get("action") or NEW) != NEW:
@@ -903,7 +908,7 @@ def confirm(ctx, values, draft, consent) -> dict:
 
     direction = _direction(ctx)
     key = _dedupe_key(consent)
-    with _acting(ctx):
+    with _acting(ctx), _conversation(ctx), conversation.for_session(str(ctx.get("session") or "")):
         existing = frappe.db.get_value(DOCTYPE, {"dedupe_key": key}, ["name", "doc_no", "status"], as_dict=True)
         if existing:
             return {"status": "entered", "name": existing["name"], "docnum": existing["doc_no"] or existing["name"]}

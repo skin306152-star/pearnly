@@ -187,7 +187,12 @@ _module("pearnly_erp_portal.express.api", preflight=_preflight)
 
 
 def _create(**kwargs):
+    from pearnly_erp_portal.express import conversation
+
     STATE["created"].append(kwargs)
+    # 建单、提交那一刻是否带着这段对话（`push.queue` 按它把本对话账套记在单上、后台写账按它准备）
+    STATE.setdefault("created_in", []).append(
+        (str((getattr(frappe.local, "pearnly_assistant", None) or {}).get("session_id") or ""), conversation.carried()))
     if STATE.get("refuse"):
         raise ValueError(STATE["refuse"])
     number = len(TABLES["ERP Stock Entry"]) + 1
@@ -483,6 +488,13 @@ class Walk(Base):
         TABLES["ERP Stock Entry"][0].update(ledger_state="held", ledger_reason="express.masters_reading")
         found = run.view(self.docs[name])["result"]
         self.assertEqual((found["status"], found.get("wait"), found["reason_text"]), ("queued", None, "express.reason.reading"))
+
+    def test_the_entry_is_created_inside_this_conversation_so_its_book_goes_on_the_entry(self):
+        # 12-03 拼车真机：对话选 TEST2，确定时没带对话，提交排直写时单上没记本对话账套、后台按日期写进了 TEST
+        name, found = self.out_to_review()
+        run.confirm(name, found["version"])
+        self.assertEqual(STATE["created_in"], [(SESSION, SESSION)])
+        self.assertIsNone(getattr(frappe.local, "pearnly_assistant", None))   # 出来还原
 
     def test_the_same_confirm_twice_and_a_replayed_key_create_one_entry(self):
         name, found = self.out_to_review()
