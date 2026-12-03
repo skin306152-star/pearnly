@@ -33,10 +33,10 @@ cdx_reindex_runner.exe <APPLY|UNDO> <账套目录> <清单文件> <撤销日志>
 可选参数可省略(NIL 防御);companion 走显式本地日志路径(不在共享账套留垃圾)。
 
 - `SSEEK`:同 `SEEK`,共享只读打开(共享增量写之后回查用)。
-- `APPLY` / `UNDO`:共享增量写(12-03 NLT,收款先用):共享打开表与 CDX、VFP 锁方案(与 Express 同位)、按清单追加 /
+- `APPLY` / `UNDO`:清单里还有 `X|表|行号`(打删除标记,撤销时原来没删的取消删除标记)。共享增量写(12-03 NLT,收款先用):共享打开表与 CDX、VFP 锁方案(与 Express 同位)、按清单追加 /
   比对后改 / 按增量加,索引随写随更;失败按撤销日志倒序撤回。清单与日志格式见 `cdx_reindex_runner.prg` 文件头与
   `companion/src/companion/shared_write.py`。写法来自 11-12 共享写入实验(`pearnly/shared-write-exp-f03e6a`,
   `docs/work/2026-11-12-shared-write-experiment.md`)。
 - `ROWS`:共享只读,按清单里的「表 + 标签 + 键前缀」SEEK,回匹配行的行号(收款写前检查与读回按索引取行,`cdx_lookup.py`)。
   `cdx_reindex_runner.exe <ROWS> <账套目录> <清单文件> x x <输出路径>`。
-- 当前随包 exe:测试机2 用同一份 prg(sha256 前缀 `de0113aa1f23e6ca`)编译,1,273,155 字节,sha256 前缀 `97365686456f042f`(12-03 晚:ROWS 也用 Express 自己带 FOR .NOT.DELETED() 的标签)。
+- 当前随包 exe:测试机2 用同一份 prg(sha256 前缀 `3a58ec06d0966fca`)编译,1,273,731 字节,sha256 前缀 `a06d76d3fc562f39`(12-04:APPLY 加 X 打删除标记 / 撤销取消删除;ROWS 认 FOR .NOT.DELETED() 的标签)。
