@@ -174,9 +174,11 @@ class ErpNoMatch(unittest.TestCase):
         payload = {"direction": "purchase", "entry": "upload", "company": "CO-1"}
         with patch.object(line_flow, "choices", return_value=payload), \
                 patch.object(line_flow, "_pending", return_value="party"), \
+                patch.object(line_flow, "_options", return_value=[]), \
                 patch.object(line_flow, "_searchable", return_value=[]), \
                 patch.object(line_flow, "_", side_effect=lambda text: text), \
                 patch.object(line_flow, "_next") as again:
+            # 「13」没有对应的序号（此刻没列选项），照旧当关键字找
             self.assertTrue(line_flow.search(USER, "u@example.com", "13", "r"))
         again.assert_called_once_with(USER, "u@example.com", payload, "r", note="No match for “13”")
 

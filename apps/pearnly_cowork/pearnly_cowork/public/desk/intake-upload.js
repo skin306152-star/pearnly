@@ -129,9 +129,17 @@
 		// 小助手回报的码是大写（`[ENTRY_NOT_BALANCED]`），词条有的是小写（`intake.error.entry_not_balanced`）：两种都认。
 		for (const key of [`intake.error.${code}`, `intake.error.${code.toLowerCase()}`]) {
 			const translated = __(key);
-			if (translated !== key) return translated;
+			if (translated !== key) return code === "STOCK_INSUFFICIENT" ? [translated, ...stock_shortages(text)].join("\n") : translated;
 		}
 		return __(text);
+	};
+	/** 库存不足逐件的说法（「物料 · 仓 01：需要 1，现有 0」）：同服务端 `express_rules.push.common.shortages_in_text` 的解析
+	 * （「物料@仓 need 要 have 有[ item 行][ new]」用「, 」隔开，新物料那一格是品名、可能带空格），同 `export_facts.reason_text`。 */
+	const stock_shortages = text => {
+		const body = text.includes("): ") ? text.split("): ").slice(1).join("): ") : text.replace(/^\[[^\]]*\]\s*/, "");
+		return body.split(", ").map(part => part.trim().match(/^(.+?)@(\S+) need (\S+) have (\S+)(?: item \S+)?(?: new)?$/))
+			.filter(Boolean).map(([, item, loc, need, have]) =>
+				__("intake.error.stockShort", [item.trim(), loc === "all" ? __("All") : loc, need, have]));
 	};
 	/** 「录入中」的票此刻在等 Express 关闭（服务端读的时候算的只读字段 `push_waiting`，`push/express_wait.py`）→ 现成那句；
 	 * 不在等的回空串。列表的悬浮说明与详情的提示行同用（2026-11-12：有人开着这本账套时网页只显示「录入中」）。 */

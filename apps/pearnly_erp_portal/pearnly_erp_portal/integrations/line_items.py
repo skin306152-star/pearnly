@@ -21,11 +21,13 @@ import frappe
 from frappe import _
 
 from pearnly_core import line
+from pearnly_core.line_ui.labels import typed_number
 
 from pearnly_erp_portal.integrations import line_flow, line_out
 from pearnly_erp_portal.products import line_memory, line_rules
 
 ACTION = "erp_item"
+MORE = "more"  # 「还有 N 张」的「继续」按钮（a=erp_item&v=more，`line_questions._drive`）
 ASKING = "items"
 MAX_CHOICES = line_flow.MAX_CHOICES
 STALE = "This option is no longer current"
@@ -385,6 +387,11 @@ def answer(line_user_id, user, data, reply_token):
     """快捷回复点回来的一步。"""
     params = {key: values[0] for key, values in parse_qs(data or "").items()}
     value = params.get("v") or ""
+    if value == MORE:
+        # 排着的卡一次回复放不下（答完题一次放出超过 5 张）：点「继续」用这次的回复令牌放下一批（`line_questions.more`）
+        from pearnly_erp_portal.integrations import line_questions
+
+        return line_questions.more(line_user_id, reply_token)
     payload, doc = _current(line_user_id, user, params)
     if not doc:
         return _reply(reply_token, _text(_(STALE)))
@@ -471,6 +478,14 @@ def search(line_user_id, user, text, reply_token) -> bool:
     payload, doc = _current(line_user_id, user, {"n": asking["intake"]})
     if not doc:
         return False
+    offered = list(asking.get("offered") or [])
+    index = typed_number(wanted, len(offered))
+    if index is not None:
+        # 列着序号（找到的物料、仓库）时打数字＝点第几个按钮（同 `line_flow.typed_number`）
+        if step == "pick":
+            return _picked(line_user_id, payload, reply_token, doc, offered[index]) or True
+        if _usable_warehouse(offered[index], doc.company):
+            return _chose_warehouse(line_user_id, payload, reply_token, doc, offered[index]) or True
     if step == "pick":
         found = _products(doc, wanted)
     else:

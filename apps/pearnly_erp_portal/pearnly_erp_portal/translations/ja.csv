@@ -2223,6 +2223,7 @@ erp.line.items.type,品目名かコードを入力してください
 erp.line.items.typeLocation,保管場所名の一部を入力して検索
 erp.line.lineName,LINE の名前
 erp.line.newCode,新しいコード
+erp.line.queue.more,残り {0} 件
 erp.line.remaining,残り {0}
 erp.line.status.bound,連携済み
 erp.line.status.unbound,未連携
@@ -3643,6 +3644,7 @@ void,取消済み
 {0} completed {1},{0} が「{1}」を完了しました
 {0} is outside the periods of the connected account sets: {1},{0} は接続済みの会計データの期間外です：{1}
 {0} mentioned you on {1},{0} が「{1}」であなたをメンションしました
+{0} more documents,残り {0} 件
 {0} more items,ほか {0} 件
 {0} moved {1} to {2},{0} が「{1}」を{2}に移動しました
 {0} of {1} units,{0} / {1} 台

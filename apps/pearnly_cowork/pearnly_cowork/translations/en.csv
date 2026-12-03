@@ -3801,6 +3801,7 @@ intake.error.pos_refund_items_invalid,Each returned line must be an Express stoc
 intake.error.posting_kind_needed,Choose service or stock for this invoice and submit again
 intake.error.posting_needs_review,Stock or expense for this company's documents like this?
 intake.error.receipt_type_invalid,This receipt type has no usable account in Express
+intake.error.stockShort,"{0} · Warehouse {1}: need {2}, have {3}"
 intake.mrerpDefault.ap_account,Payable account
 intake.mrerpDefault.ar_account,Receivable account
 intake.mrerpDefault.area,Sales area
@@ -4154,6 +4155,7 @@ workspace.tax_id_duplicate,This tax ID is already used by another company.
 {0} statement lines outside the ledger period ({1} to {2}) were left out; the opening balance is the balance before {1}.,{0} statement lines outside the ledger period ({1} to {2}) were left out; the opening balance is the balance before {1}.
 {0} statement rows were read with low confidence. Check them against the original,{0} statement rows were read with low confidence. Check them against the original
 {0} such groups this period,{0} such groups this period
+"{0} · Warehouse {1}: need {2}, have {3}","{0} · Warehouse {1}: need {2}, have {3}"
 {0} · counted {1} / {2} · differences {3},{0} · counted {1} / {2} · differences {3}
 {0} · counted {1}/{2} · differences {3},{0} · counted {1}/{2} · differences {3}
 {0}/{1} files,{0}/{1} files

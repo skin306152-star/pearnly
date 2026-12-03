@@ -2223,6 +2223,7 @@ erp.line.items.type,พิมพ์ชื่อหรือรหัสสิน
 erp.line.items.typeLocation,พิมพ์คำในชื่อตำแหน่งเพื่อค้นหา
 erp.line.lineName,ชื่อ LINE
 erp.line.newCode,สร้างรหัสใหม่
+erp.line.queue.more,เหลืออีก {0} ฉบับ
 erp.line.remaining,เหลือเวลา {0}
 erp.line.status.bound,ผูกบัญชีแล้ว
 erp.line.status.unbound,ยังไม่ได้ผูกบัญชี
@@ -3643,6 +3644,7 @@ void,ยกเลิกแล้ว
 {0} completed {1},"{0} ทำการ์ด ""{1}"" เสร็จแล้ว"
 {0} is outside the periods of the connected account sets: {1},วันที่ {0} อยู่นอกงวดของชุดบัญชีที่เชื่อมต่อ: {1}
 {0} mentioned you on {1},"{0} กล่าวถึงคุณในการ์ด ""{1}"""
+{0} more documents,เหลืออีก {0} ฉบับ
 {0} more items,และอีก {0} รายการ
 {0} moved {1} to {2},"{0} ย้ายการ์ด ""{1}"" ไปที่ {2}"
 {0} of {1} units,{0} / {1} รายการ

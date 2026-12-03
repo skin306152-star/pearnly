@@ -698,6 +698,25 @@ def clean_choice_meta(raw: Any) -> Dict[str, Any]:
     return out
 
 
+# 库存不足回报原文里的一处缺货（CC 桌面版 ``stock_guard.message``：「物料@仓 need 要 have 有[ item 行][ new]」，几处用「, 」隔开；
+# 随单新建的物料那一格是品名，可能带空格）
+_SHORTAGE_TEXT = re.compile(r"^(?P<item>.+?)@(?P<loc>\S+) need (?P<need>\S+) have (?P<have>\S+)(?: item \S+)?(?P<new> new)?$")
+
+
+def shortages_in_text(reason: Any) -> List[Dict[str, Any]]:
+    """库存不足的原因原文 → [{item, loccod, need, have, new}]（按回报的顺序；认不出的段跳过）。两产品给人看的库存不足明细都从这里取，
+    品名带空格的新物料整段保留（12-03 线上：ERP 单据页只显示了「1202C」）。纯函数。"""
+    text = str(reason or "")
+    body = text.split("): ", 1)[1] if "): " in text else text.split("] ", 1)[-1]
+    out = []
+    for part in body.split(", "):
+        found = _SHORTAGE_TEXT.match(part.strip())
+        if found:
+            out.append({"item": found["item"].strip(), "loccod": found["loc"], "need": found["need"],
+                        "have": found["have"], "new": bool(found["new"])})
+    return out
+
+
 def clean_shortages_meta(raw: Any) -> List[Dict[str, Any]]:
     """``meta.shortages`` → [{stkcod, loccod, need, have, name?, new?, item?}]；不是列表或有一条认不出（没有仓、数量不是数）回空列表。"""
     if not isinstance(raw, list) or not raw or len(raw) > _META_MAX_LIST:

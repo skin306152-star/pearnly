@@ -30,7 +30,7 @@ from frappe import _
 
 from pearnly_core import line, line_binding, line_session
 from pearnly_core.line_ui import receipt as line_receipt
-from pearnly_core.line_ui.labels import choice_labels
+from pearnly_core.line_ui.labels import choice_labels, typed_number
 
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.collection import contracts
@@ -335,6 +335,12 @@ def text(line_user_id, user, typed, reply_token, event_id="") -> bool:
         return True
     typed = str(typed or "").strip()
     with acting(user), _guarded(reply_token):
+        listed = _numbered(payload, step)
+        index = typed_number(typed, len(listed))
+        if index is not None:
+            # 列着序号时打数字＝点第几个按钮（同 `line_flow.typed_number`，12-03 真机：打「5」被当关键字搜）
+            _ANSWERS[step](line_user_id, payload, listed[index], reply_token)
+            return True
         if step == "card":
             if is_confirm(typed):
                 _confirm(line_user_id, payload.get("nonce") or "", payload.get("name") or "", reply_token, event_id)
@@ -353,6 +359,23 @@ def text(line_user_id, user, typed, reply_token, event_id="") -> bool:
         else:
             _repeat(line_user_id, payload, reply_token)
     return True
+
+
+def _numbered(payload, step) -> list:
+    """这一步此刻列着序号的选项值（按列出的顺序）；这一步没有带序号的列表回 []。"""
+    found = payload.get("numbered") or {}
+    if found.get("step") == step:
+        return list(found.get("keys") or [])  # 打字找出来的那份（选公司）
+    if step == "company":
+        rows = list(payload.get("companies") or {})
+        return rows if len(rows) <= MAX_CHOICES else []
+    if step == "book":
+        return list(payload.get("books") or {})
+    if step == "menu":
+        return list(payload.get("menus") or {})
+    if step in ("customer", "method"):
+        return list(payload.get("offered") or [])  # 客户：找到的 {编码: 名称}（按列出顺序）；收款方式：列出的几种
+    return []
 
 
 def is_confirm(typed) -> bool:
@@ -379,6 +402,7 @@ def _pick_company(line_user_id, payload, value, reply_token, note=""):
     if value not in payload.get("companies", {}):
         return _text(reply_token, _("This option is no longer current"))
     payload["company"] = value
+    payload.pop("numbered", None)
     _after_company(line_user_id, payload, reply_token, note=note)
 
 
@@ -496,6 +520,8 @@ def _type_company(line_user_id, payload, typed, reply_token):
         return _ask_company(reply_token, payload, note=_("No match for “{0}”").format(typed[:40]))
     if len(found) > MAX_CHOICES:
         return _ask(reply_token, _("Too many matches; type a few more letters to narrow it down"))
+    payload["numbered"] = {"step": "company", "keys": [key for key, _label in found]}  # 打序号选（`_numbered`）
+    _save(line_user_id, payload)
     _ask(reply_token, "\n".join([_("Found {0}. Tap the number to choose:").format(len(found))]
                                 + [f"{index}. {label}" for index, (_key, label) in enumerate(found, 1)]),
          [_button(text, _data("company", key)) for text, (key, _label) in zip(choice_labels([label for _key, label in found]), found)])

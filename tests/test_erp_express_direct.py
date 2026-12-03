@@ -2280,6 +2280,13 @@ class StaleJobReceipt(PushModule):
         self.assertEqual(pending.REASONS[E.MOVED_DURING_WRITE], "express.reason.writtenNeedsHandling")
         self.assertFalse(E.result_unknown(E.HELD, E.VOIDED_AFTER_WRITE))
         self.assertEqual(pending.reason_label(E.HELD, "some.other_code"), "Pending")  # 别的小写码照旧只说状态
+        # 库存不足逐件带物料与仓（12-02 线上：LINE 只说「Express 库存不足」）；品名带空格的新物料整段保留
+        short = "[STOCK_INSUFFICIENT] not enough stock in Express (negative stock not allowed): A1@01 need 1 have 0, ice tube@all need 3 have 0 new"
+        self.assertEqual(pending.reason_label(E.FAILED, short).splitlines(),
+                         ["express.reason.stockInsufficient", "express.reason.stockShort", "express.reason.stockShort"])
+        self.assertEqual([row["item"] for row in __import__("pearnly_core.express_rules.push.common", fromlist=["x"])
+                          .shortages_in_text(short)], ["A1", "ice tube"])
+        self.assertEqual(pending.stock_shortages("[PERIOD_LOCKED] closed"), [])
         self.landed("J1", "HP-OLD")
         view = precheck.document_view("P:PUR-1", "Purchase Document", "PUR-1", found={})
         self.assertEqual((view["state"], view["reason"]), (precheck.card.NOT_WRITABLE, precheck.WRITTEN))

@@ -1,0 +1,29 @@
+# LINE 列着序号时打数字选中 + 库存不足带物料与仓明细 + 排队卡分批放（主线总表第 14 条 #8、#4，已知缺陷「排队超 5 张多 1 次 push」，窗口 6）
+
+评估：`docs/work/2026-12-03-small-fixes-14-评估.md`（主会话 12-03 审定）。分支 `pearnly/small-line-pick-number`。
+
+## #8 打数字按序号选
+
+- 现象（12-03 线上真机，`handoff-1203/部署后线上验证-结果.md` ①）：ERP LINE 选公司时打「5」不是选第 5 项，被当关键字搜、回另一份「找到 9 个」；点快捷按钮正常。11-24 验收也记过同样现象（选供应商）。
+- 根因：`line_flow.search` 只认整串编码与名称关键字，不认序号。同类：收款各步（`line_collection.text`）、识别后物料 / 仓库找到的结果（`line_items.search`）、Cowork 选账套（`line/flow.search`）、Cowork 按行追问找到的存货与选仓（`line/items`、`line/ask.text`）。
+- 修法：共用层 `pearnly_core.line_ui.labels.typed_number`（1..N；全角、泰文数字、末尾带「.」也认；只认一两位数，13 位税号、长编码照旧按编码找）。各处在「这一步列着序号」时先认序号，等于点那个按钮，走按钮同一条路径与校验。DMS 候选认领不在本次（DMS 只修实际问题，未见报告）。
+- 测试：`tests/test_line_choice_labels.py`（`TypedNumber`：纯函数 + 各入口都接了的源码检查）、`test_line_intake.Flow.test_a_typed_number_picks_that_numbered_choice`、`test_erp_collection_line.Steps.test_a_typed_number_picks_that_numbered_choice`、`test_cowork_line_ask.test_a_typed_number_picks_the_numbered_item_or_warehouse`。
+
+## #4 库存不足明细
+
+- 现象（12-02 真机补测、12-03 线上验证 ②）：LINE / CC / 待处理只说「Express 库存不足」，单据页弹窗才在前端解析出明细；前端按 `\S+` 解析，品名带空格的新物料被截成最后一段（线上显示「1202C」，实为「ของใหม่ขายทดสอบ 1202C」）。Cowork 各处都没有明细。
+- 修法：共用层 `express_rules.push.common.shortages_in_text` 一处解析（按「, 」分段，品名整段保留）；ERP `pending.reason_label` / `stock_shortages` 与单据页弹窗（服务端给 `reason_text`，前端已优先用它）同一份；Cowork `export_facts.reason_text`（LINE、CC、待处理、结果表格共用）与网页 `p.intake_push_reason` 同样逐件列出。
+- 文案：Cowork 新增 `intake.error.stockShort`，四语照搬 ERP 已有的 `express.reason.stockShort`（同一句）。
+- 测试：`test_erp_express_direct`（reason_label 逐件、品名带空格）、`test_cowork_reason_language.test_stock_shortages_list_each_item_and_warehouse`。
+
+## 排队卡分批放（已知缺陷，主会话 12-03 定做法）
+
+- 现象（11-30 副本真机）：答题期间排了 ≥ 6 张，答完一次放出超过 5 张卡，只有答题那次的回复令牌，多出 1 次收费推送。
+- 修法：`line_questions._drive` 放到第 4 条就停，第 5 条是「还有 N 张」+【继续】（沿用 `a=erp_item`，`v=more`，不加新入口），点了用那次的回复令牌放下一批；放完后旧的【继续】回「此选项已失效」。
+- 文案：新增 `erp.line.queue.more`「还有 {0} 张」（四语）；按钮沿用已有「继续」。
+- 测试：`test_line_intake.LineItems.test_more_queued_cards_than_one_reply_holds_are_released_in_batches`。
+
+## 真机
+
+真机记录 | erp.line.postback.erp_item | 2026-12-03 | 0000000 | 三星 SM-A146P | 没测到：三星排队中（主会话定做完后一次排），测后改成实测记录 | 识别后物料「选已有物料」→ 打名称 → 找到列表打「2」选中；多仓打序号选仓；答题期间连发 6 张以上，答完放 4 张 +「还有 N 张」→【继续】
+真机记录 | cowork.line.postback.precheck | 2026-12-03 | 0000000 | 三星 SM-A146P | 没测到：三星排队中（主会话定做完后一次排），测后改成实测记录 | Cowork 新物料逐项选择 → 选已有存货 → 打名称 → 打「2」选中；多仓打序号选仓；接着出判定题

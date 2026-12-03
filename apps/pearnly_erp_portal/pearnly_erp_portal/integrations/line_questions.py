@@ -176,10 +176,44 @@ def open_question(line_user_id):
     return line_ask._render(batch, backend)
 
 
+# 一次回复最多 5 条（LINE）：排着的卡放到第 4 条就停，第 5 条是「还有 N 张」+【继续】，点了用那次的回复令牌放下一批——
+# 不走收费推送（11-30 副本：答题期间排队 ≥ 6 张，答完一次放出超过 5 张卡，多出 1 次 push；主会话 12-03 定这个做法）
+BATCH = line_out.REPLY_MAX - 1
+
+
+def _more(count) -> dict:
+    """「还有 N 张」+ 快捷回复【继续】（`line_items.answer` 的 ``v=more`` 接住，`more`）。"""
+    from urllib.parse import urlencode
+
+    label = _("Continue")[:20]
+    return {"type": "text", "text": _("erp.line.queue.more").format(count),
+            "quickReply": {"items": [{"type": "action", "action": {
+                "type": "postback", "label": label, "displayText": label,
+                "data": urlencode({"a": line_items.ACTION, "v": line_items.MORE})}}]}}
+
+
+def more(line_user_id, reply_token):
+    """点了「还有 N 张」的【继续】：放下一批（同 :func:`_drive`）；没有排着的了（会话过期、已放完）回「此选项已失效」。"""
+    from pearnly_core import line_session
+
+    with line_session.serialized(line_user_id):
+        payload = line_flow.choices(line_user_id)
+        if not payload or not payload.get(WAITING) or _busy(payload):
+            messages = [_text(_(STALE))] + (_again(payload) if payload and _busy(payload) else [])
+        else:
+            messages = _drive(payload)
+            line_flow.keep(line_user_id, payload)
+    send(line_user_id, messages, reply_token)
+
+
 def _drive(payload, messages=()) -> list:
-    """没有在问的：排着的下一张开始（先物料与仓库，再写前判定，没有题就出卡），直到有一张在问或排空。"""
+    """没有在问的：排着的下一张开始（先物料与仓库，再写前判定，没有题就出卡），直到有一张在问或排空；一次回复放不下的停在第
+    :data:`BATCH` 条，后面接「还有 N 张」（:func:`_more`）。"""
     messages = list(messages)
     while not _busy(payload) and payload.get(WAITING):
+        if len(messages) >= BATCH:
+            messages.append(_more(len(payload[WAITING])))
+            return messages
         doc = _ready(payload[WAITING].pop(0))  # loop-query: 一个文件里的几张票逐张开始，遇到要问的就停
         if doc is None:
             continue

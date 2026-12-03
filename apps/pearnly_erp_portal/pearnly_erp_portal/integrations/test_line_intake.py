@@ -186,6 +186,30 @@ class Flow(Base):
             self.tap({"data": "a=erp&s=entry&v=upload"})
         self.assertEqual([b["label"] for b in self.buttons()], ["1. Alpha", "2. Beta", "Cancel"])
 
+    def test_a_typed_number_picks_that_numbered_choice(self):
+        """12-03 线上真机：选公司时打「5」不是选第 5 项，而被当关键字搜、回了另一份「找到 9 个」。列着序号时打数字＝点第几个按钮
+        （全角、泰文数字一样认）；超出列表的数字照旧当关键字找。"""
+        self.companies = ["CO-1", "CO-2"]
+
+        def say(word):
+            handlers.handle({"type": "message", "source": {"userId": "U1"}, "replyToken": "r",
+                             "message": {"type": "text", "text": word}})
+
+        with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
+            self.tap({"data": "a=mode:purchase"})
+            self.tap({"data": "a=erp&s=entry&v=upload"})
+            with patch.object(line_flow, "_searchable", return_value=[]) as searched:
+                say("2")
+            searched.assert_not_called()
+            self.assertEqual(self.sessions["U1"]["payload"]["company"], "CO-2")
+            self.assertTrue(self.last_text().startswith("Beta\n"))           # 下一问第一行是选中的那家
+            with patch.object(line_flow, "_searchable", return_value=[]) as searched:
+                say("๙")                                                      # 只有 3 项：不是序号，照旧找
+            searched.assert_called_once()
+            self.assertNotIn("party", self.sessions["U1"]["payload"])
+            say("３.")
+        self.assertEqual(self.sessions["U1"]["payload"]["party"], "SUP-1")
+
     def test_similar_company_names_stay_distinguishable_within_the_20_character_buttons(self):
         """录制问题 #26：按钮去掉通用词，提问里列出带编号的全名。"""
         self.companies = ["CO-1", "CO-2"]
@@ -808,6 +832,28 @@ class LineItems(Base):
         self.assertEqual(self.replies[-1][0], {"type": "text", "text": "Cancelled"})
         self.assertTrue(self.replies[-1][1]["text"].startswith("Acme · LI-2"))
         self.assertNotIn({"card": "LI-1"}, [message for reply in self.replies for message in reply])
+
+    def test_more_queued_cards_than_one_reply_holds_are_released_in_batches(self):
+        """11-30 副本真机：答题期间排了 ≥ 6 张，答完一次放出超过 5 张卡，多出 1 次收费推送。一次回复放到第 4 张卡，第 5 条是
+        「还有 N 张」+【继续】，点了用那次的回复令牌放下一批（主会话 12-03）。"""
+        self.add("LI-1", [self.row()], warehouse="WH-1")
+        names = [f"LI-{index}" for index in range(2, 9)]
+        for name in names:
+            self.add(name, [self.row(True, product="P1")], warehouse="WH-1")
+        self.begin("LI-1")
+        for name in names:
+            self.begin(name)                                   # 都排在 LI-1 后面
+        self.tap("a=erp_item&v=all_new&n=LI-1")
+        first = self.replies[-1]
+        self.assertEqual(len(first), 5)
+        self.assertEqual(first[:4], [{"card": name} for name in ("LI-1", "LI-2", "LI-3", "LI-4")])
+        self.assertEqual(first[4]["text"], "erp.line.queue.more")
+        self.assertEqual(first[4]["quickReply"]["items"][0]["action"]["data"], "a=erp_item&v=more")
+        self.press(first[4], 0)
+        self.assertEqual(self.replies[-1][:4], [{"card": name} for name in ("LI-5", "LI-6", "LI-7", "LI-8")])
+        self.assertEqual(len(self.replies[-1]), 4)             # 放完了：不再有「还有」
+        self.tap("a=erp_item&v=more")                          # 旧的【继续】
+        self.assertEqual(self.last_text(), "This option is no longer current")
 
     def test_another_person_s_document_is_not_answered(self):
         self.add("LI-1", [self.row()], warehouse="WH-1")

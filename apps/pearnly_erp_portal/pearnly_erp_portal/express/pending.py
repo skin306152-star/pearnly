@@ -134,6 +134,16 @@ def _error_code(reason) -> str:
     return ""
 
 
+def stock_shortages(reason) -> list:
+    """库存不足的原因里逐件缺货的说法（「物料 · 仓 01：需要 1，现有 0」，解析同 Cowork，共用 `express_rules.push.common.shortages_in_text`）；
+    没有回 []。没有分仓结存的账套仓记 all（写「全部」）。"""
+    from pearnly_core.express_rules.push import common as push_common
+
+    return [_("express.reason.stockShort").format(row["item"], _("All") if row["loccod"] == "all" else row["loccod"],
+                                                   row["need"], row["have"])
+            for row in push_common.shortages_in_text(reason)]
+
+
 def reason_label(state, reason) -> str:
     """给人看的一句（按当前语言）：认得的原因码给译文；要人选一次的、没有原因的写状态；电脑回报的码有译文给译文，没有原样。"""
     reason = str(reason or "")
@@ -157,7 +167,8 @@ def reason_label(state, reason) -> str:
                 return text
     code = _error_code(reason)
     if code in CODES:
-        return _(CODES[code])
+        # 库存不足逐行带物料与仓（12-02 线上：LINE 只说「Express 库存不足」，单据页弹窗才有明细）：LINE、CC、待处理与单据页同一份
+        return "\n".join([_(CODES[code]), *stock_shortages(reason)]) if code == "STOCK_INSUFFICIENT" else _(CODES[code])
     if code:
         key = f"express.error.{code}"
         text = _(key)
@@ -386,4 +397,4 @@ def _operator_receipt(doctype, name) -> None:
 
 
 __all__ = ["KINDS", "PRECHECK_PREFIXES", "REASONS", "STOCK_ROUTES", "counts", "ledger_of", "matches", "needs_person", "notify", "pending", "pending_counts",
-           "precheck_id", "reason_code", "reason_label"]
+           "precheck_id", "reason_code", "reason_label", "stock_shortages"]

@@ -21,7 +21,7 @@ import frappe
 from frappe import _
 
 from pearnly_core import line, line_session
-from pearnly_core.line_ui.labels import choice_labels
+from pearnly_core.line_ui.labels import choice_labels, typed_number
 
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.masters import access as master_access
@@ -271,6 +271,15 @@ def _ask_search(reply_token, step, payload, user, note=""):
     _ask(reply_token, "\n".join(lines), items)
 
 
+def _listed(step, payload, user) -> list:
+    """这一步此刻列着序号的选项值：打字找出来的那份（``offered``），否则按钮题全部列出时的选项（放不下改成打字找时没有序号）。"""
+    offered = (payload.get("offered") or {}).get(step)
+    if offered:
+        return list(offered)
+    options = _options(step, payload, user)
+    return [key for key, _label in options] if len(options) <= MAX_CHOICES else []
+
+
 def search(line_user_id, user, text, reply_token) -> bool:
     """会话停在公司 / 供应商 / 客户 / 仓库这一步时收到的文字＝名称或编号：编号准确命中就直接选上；名称按模糊匹配列出，按序号点。
     不在这几步返回 False（交给菜单词等其余处理）。"""
@@ -278,6 +287,18 @@ def search(line_user_id, user, text, reply_token) -> bool:
     step = _pending(payload) if payload.get("direction") and payload.get("entry") == "upload" else ""
     if step not in SEARCHED or not str(text or "").strip():
         return False
+    # 只有一两位数字才可能是序号，才去取此刻列着的选项；名称、税号、编号照旧直接找，不多查一次选项
+    listed = _listed(step, payload, user) if typed_number(text, 99) is not None else []
+    index = typed_number(text, len(listed))  # 列着序号时打数字＝点第几个（共用 `line_ui.labels.typed_number`）
+    if index is not None:
+        # 打序号＝点第几个按钮：同点按钮一样选上（`answer`），下一问的第一行是选中的那家
+        payload[step] = listed[index]
+        payload.pop("offered", None)
+        label = next((label for key, label in _options(step, payload, user) if key == listed[index]), "")
+        if not label and step == "company":
+            label = frappe.db.get_value("ERP Company", listed[index], "company_name") or ""
+        _next(line_user_id, user, payload, reply_token, note=label)
+        return True
     rows = _searchable(step, payload, user, str(text or "").strip())
     exact, found = match(rows, text)
     if exact:

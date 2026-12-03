@@ -4,6 +4,7 @@ LINE 标签最多 20 个字。各处原来各自 ``[:20]`` 截断：同一组里
 「9.บริษัท Pearnly จำกัด」、同名分店、同前缀的仓库）截完就一样，只能靠序号猜（11-13 收款真机）。这里保证序号后面那段在名称不同时彼此不同。
 """
 import os
+import unicodedata
 
 QUICK_LABEL_MAX = 20
 _BREAKS = " ·-_/\\"
@@ -35,4 +36,15 @@ def choice_labels(names, limit=QUICK_LABEL_MAX) -> list:
     return [prefix + part for prefix, part in zip(prefixes, parts)]
 
 
-__all__ = ["QUICK_LABEL_MAX", "choice_labels"]
+def typed_number(text, count):
+    """打的是列表里的序号（1..count；全角、泰文数字、末尾带「.」也认）→ 从 0 起的下标；不是序号回 ``None``。
+    列着带序号的选项时，打数字就是选第几项、不当关键字搜（12-03 真机：ERP 选公司打「5」回了另一份「找到 9 个」）。
+    只认一两位数：13 位税号、长编码照旧交给按编码 / 名称找。"""
+    wanted = unicodedata.normalize("NFKC", str(text or "")).strip().rstrip(".")
+    if not wanted or len(wanted) > 2 or not wanted.isdecimal():
+        return None
+    index = int(wanted) - 1
+    return index if 0 <= index < count else None
+
+
+__all__ = ["QUICK_LABEL_MAX", "choice_labels", "typed_number"]

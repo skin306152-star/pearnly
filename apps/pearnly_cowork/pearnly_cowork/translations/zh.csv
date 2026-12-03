@@ -3801,6 +3801,7 @@ intake.error.pos_refund_items_invalid,退货明细须为 Express 库存商品
 intake.error.posting_kind_needed,请为此发票选择服务或存货后重新提交
 intake.error.posting_needs_review,本公司这类单据走库存还是记费用？
 intake.error.receipt_type_invalid,此收款方式在 Express 中没有可用科目
+intake.error.stockShort,{0} · 仓 {1}：需要 {2}，现有 {3}
 intake.mrerpDefault.ap_account,应付科目
 intake.mrerpDefault.ar_account,应收科目
 intake.mrerpDefault.area,销售区域
@@ -4154,6 +4155,7 @@ workspace.tax_id_duplicate,该税号已被其他公司使用。
 {0} statement lines outside the ledger period ({1} to {2}) were left out; the opening balance is the balance before {1}.,已排除 {0} 行总账期间（{1} 至 {2}）以外的账单行，期初余额取 {1} 之前的余额。
 {0} statement rows were read with low confidence. Check them against the original,对账单中有 {0} 行识别结果不确定，请对照原件核对
 {0} such groups this period,本期共有 {0} 组可按合计匹配
+"{0} · Warehouse {1}: need {2}, have {3}",{0} · 仓 {1}：需要 {2}，现有 {3}
 {0} · counted {1} / {2} · differences {3},{0} · 已盘点 {1} / {2} · 差异 {3}
 {0} · counted {1}/{2} · differences {3},{0} · 已盘 {1}/{2} · 差异 {3}
 {0}/{1} files,{0}/{1} 份

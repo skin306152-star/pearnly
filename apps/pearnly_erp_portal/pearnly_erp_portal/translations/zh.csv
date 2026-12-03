@@ -2223,6 +2223,7 @@ erp.line.items.type,请输入物料名称或编码
 erp.line.items.typeLocation,输入仓位名称关键字查找
 erp.line.lineName,LINE 名称
 erp.line.newCode,重新生成
+erp.line.queue.more,还有 {0} 张
 erp.line.remaining,剩余 {0}
 erp.line.status.bound,已绑定
 erp.line.status.unbound,未绑定
@@ -3643,6 +3644,7 @@ void,已作废
 {0} completed {1},{0} 完成了卡片「{1}」
 {0} is outside the periods of the connected account sets: {1},{0} 不在已连接账套的期间内：{1}
 {0} mentioned you on {1},{0} 在卡片「{1}」中提及您
+{0} more documents,还有 {0} 张
 {0} more items,另有 {0} 项
 {0} moved {1} to {2},{0} 将卡片「{1}」移至 {2}
 {0} of {1} units,{0} / {1} 台

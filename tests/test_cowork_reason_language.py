@@ -8,12 +8,14 @@ from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 APP = ROOT / "apps/pearnly_cowork/pearnly_cowork"
+sys.path.insert(0, str(ROOT / "apps/pearnly_core"))  # 库存不足明细的解析在共用层（`express_rules.push.common.shortages_in_text`）
 
 TABLES = {
     "th": {"The document date is outside the fiscal period.": "วันที่เอกสารอยู่นอกงวดบัญชี",
            "push.disabled": "ปิดการส่งอยู่", "intake.error.entry_not_balanced": "รายการไม่สมดุล"},
     "zh": {"The document date is outside the fiscal period.": "单据日期不在会计期间内", "push.disabled": "推送已关闭",
-           "intake.error.entry_not_balanced": "借贷不平"},
+           "intake.error.entry_not_balanced": "借贷不平", "intake.error.STOCK_INSUFFICIENT": "Express 库存不足",
+           "intake.error.stockShort": "{0} · 仓 {1}：需要 {2}，现有 {3}", "All": "全部"},
     "ja": {},
     # 英文：词条键的译文是一句话（`push.no_writer` → 这句）；英文原句当原文的不进表（译文同原文）
     "en": {"push.no_writer": "No computer with CC Desktop can write to this account set",
@@ -74,6 +76,13 @@ class ReasonText(unittest.TestCase):
         self.assertEqual(self._reason_text("th")(source), "วันที่เอกสารอยู่นอกงวดบัญชี")
         self.assertEqual(self._reason_text("zh")(source), "单据日期不在会计期间内")
         self.assertEqual(self._reason_text("zh")("push.disabled"), "推送已关闭")
+
+    def test_stock_shortages_list_each_item_and_warehouse(self):
+        """12-02 线上：LINE / CC 只说「Express 库存不足」，看不出缺哪件、哪个仓。逐件列出（品名带空格的新物料整段保留，同 ERP）。"""
+        reason = ("[STOCK_INSUFFICIENT] not enough stock in Express (negative stock not allowed): "
+                  "1202C@01 need 1 have 0, น้ำแข็ง หลอด@all need 3 have 0 item 2 new")
+        self.assertEqual(self._reason_text("zh")(reason).splitlines(),
+                         ["Express 库存不足", "1202C · 仓 01：需要 1，现有 0", "น้ำแข็ง หลอด · 仓 全部：需要 3，现有 0"])
 
     def test_helper_codes_match_lower_case_entries(self):
         self.assertEqual(self._reason_text("th")("[ENTRY_NOT_BALANCED] dr != cr"), "รายการไม่สมดุล")

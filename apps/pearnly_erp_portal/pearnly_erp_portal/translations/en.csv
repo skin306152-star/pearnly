@@ -2223,6 +2223,7 @@ erp.line.items.type,Type the item name or code
 erp.line.items.typeLocation,Type a word from the location name to find it
 erp.line.lineName,LINE name
 erp.line.newCode,New code
+erp.line.queue.more,{0} more documents
 erp.line.remaining,Time left {0}
 erp.line.status.bound,Bound
 erp.line.status.unbound,Not bound
@@ -3643,6 +3644,7 @@ void,void
 {0} completed {1},{0} completed {1}
 {0} is outside the periods of the connected account sets: {1},{0} is outside the periods of the connected account sets: {1}
 {0} mentioned you on {1},{0} mentioned you on {1}
+{0} more documents,{0} more documents
 {0} more items,{0} more items
 {0} moved {1} to {2},{0} moved {1} to {2}
 {0} of {1} units,{0} of {1} units

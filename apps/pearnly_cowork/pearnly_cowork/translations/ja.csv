@@ -3801,6 +3801,7 @@ intake.error.pos_refund_items_invalid,返品明細は Express の在庫品であ
 intake.error.posting_kind_needed,この伝票がサービスか在庫かを選んで再送信してください
 intake.error.posting_needs_review,この会社のこの種類の伝票は在庫と費用のどちらに計上しますか
 intake.error.receipt_type_invalid,この入金方法には Express で使える勘定科目がありません
+intake.error.stockShort,{0} · 倉庫 {1}：必要 {2}、在庫 {3}
 intake.mrerpDefault.ap_account,買掛金勘定
 intake.mrerpDefault.ar_account,売掛金勘定
 intake.mrerpDefault.area,販売地域
@@ -4154,6 +4155,7 @@ workspace.tax_id_duplicate,この納税者番号は既に別の会社で使用�
 {0} statement lines outside the ledger period ({1} to {2}) were left out; the opening balance is the balance before {1}.,総勘定元帳の期間（{1}〜{2}）外の明細行 {0} 行を除外しました。期首残高は {1} より前の残高です。
 {0} statement rows were read with low confidence. Check them against the original,明細に読み取りが不確かな行が {0} 行あります。原本と照合してください
 {0} such groups this period,今期このような組が {0} 組
+"{0} · Warehouse {1}: need {2}, have {3}",{0} · 倉庫 {1}：必要 {2}、在庫 {3}
 {0} · counted {1} / {2} · differences {3},{0} · 棚卸済み {1} / {2} · 差異 {3}
 {0} · counted {1}/{2} · differences {3},{0} · 棚卸済み {1}/{2} · 差異 {3}
 {0}/{1} files,{0}/{1} 件

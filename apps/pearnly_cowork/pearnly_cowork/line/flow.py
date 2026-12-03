@@ -23,6 +23,7 @@ import frappe
 from frappe import _
 
 from pearnly_core import line, line_session
+from pearnly_core.line_ui.labels import typed_number
 
 from pearnly_cowork.access import scope
 
@@ -314,6 +315,11 @@ def search(line_user_id, text, reply_token) -> bool:
     payload = choices(line_user_id)
     if not payload.get("target") or _pending(payload) != "account":
         return False
+    index = typed_number(text, len((payload.get("offered") or {}).get("account") or []))
+    if index is not None:
+        # 列着序号时打数字＝点第几个按钮（共用 `line_ui.labels.typed_number`，12-03 真机：打数字被当关键字搜）
+        answer(line_user_id, urlencode({"s": "account", "v": index}), reply_token)
+        return True
     rows = _account_rows(payload)
     found = account_search.search(payload["target"], rows, text)
     if not found:

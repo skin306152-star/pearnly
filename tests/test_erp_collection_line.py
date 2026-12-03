@@ -296,6 +296,19 @@ class Steps(Base):
         self.assertTrue(self.card_button("Edit")["uri"].endswith("/desk/pearnly-collections/" + name))  # 11-14 起只有「收款」一页
         self.assertEqual(frappe.session.user, "Guest")  # 做完还原
 
+    def test_a_typed_number_picks_that_numbered_choice(self):
+        """12-03 线上真机：列着序号时打数字被当关键字搜。打序号＝点第几个按钮（找到的客户、收款方式），超出列表的照旧当关键字。"""
+        self.tap("a=col&s=start")
+        self.type("ร้าน")
+        self.assertEqual([item["label"] for item in self.buttons()][:2], ["1. ร้านป้าแดง", "2. ร้านลุงชัย"])
+        self.type("1")
+        self.assertEqual((self.step(), self.payload()["customer"]), ("invoices", C1))
+        self.tap("a=col&s=inv&v=IV1")
+        self.tap("a=col&s=invoices&v=done")
+        self.assertEqual(self.step(), "method")
+        self.type("๑")                                   # 泰文数字 1 = Cash
+        self.assertEqual((self.step(), self.payload()["pending"]), ("amount", "@cash"))
+
     def test_more_than_twelve_customers_asks_for_more_letters_and_an_exact_code_picks_directly(self):
         for index in range(15):
             T.S.table("ERP Customer")[f"X{index}"] = {"name": f"X{index}", "express_company": "CO-1",

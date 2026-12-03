@@ -31,6 +31,15 @@ def reason_code(reason):
     return text if _REASON_KEY.fullmatch(text) else ""
 
 
+def _shortages(text):
+    """库存不足逐件的说法（「物料 · 仓 01：需要 1，现有 0」，同 ERP；解析共用 `express_rules.push.common.shortages_in_text`）。"""
+    from pearnly_core.express_rules.push import common as push_common
+
+    return [_("intake.error.stockShort").format(row["item"], _("All") if row["loccod"] == "all" else row["loccod"],
+                                                 row["need"], row["have"])
+            for row in push_common.shortages_in_text(text)]
+
+
 def reason_text(reason):
     """推送账本记的原因 → 给人看的话，与网页列表 `p.intake_push_reason` 同一套词条 `intake.error.<码>`：
     小助手回报 `[码] 原文`、服务端预检 `码` 或 `码:细节`；其余是存的词条原文（`push_state.source_text`），
@@ -43,7 +52,7 @@ def reason_text(reason):
             for key in dict.fromkeys(("intake.error." + match.group(1), "intake.error." + match.group(1).lower())):
                 translated = _(key)
                 if translated != key:
-                    return translated
+                    return "\n".join([translated, *_shortages(text)]) if match.group(1) == "STOCK_INSUFFICIENT" else translated
             return _(text)
     return _(text) if text else text
 

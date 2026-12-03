@@ -249,6 +249,26 @@ class LineAskTest(unittest.TestCase):
         self.assertEqual(self.cards_sent()[0]["answered"], [{"label": "Box", "value": "cowork.line.items.newOne"},
                                                             {"label": "Payment · ABC", "value": "Credit"}])
 
+    def test_a_typed_number_picks_the_numbered_item_or_warehouse(self):
+        """12-03 线上真机（ERP 同类）：列着序号时打数字被当关键字搜。找到的存货、要选的仓：打序号＝点第几个按钮。"""
+        self.rows = {"H1": [{"kind": "item", "subject": "purchase|t|box", "label": "Box"},
+                            {"kind": "location", "subject": "loc", "label": "Warehouse",
+                             "options": [{"code": "01", "name": "Main"}, {"code": "02", "name": "Back"}]}]}
+        self.backend.docs = {"H1": [PAY]}
+        found = [{"code": "B-1", "name": "Box small"}, {"code": "B-2", "name": "Box big"}]
+        side = items._side
+        with mock.patch.object(items, "_side", side_effect=lambda name: (lambda *a: found) if name == "search" else side(name)):
+            self.arrive("H1")
+            self.tap("cowork.line.items.ea")
+            self.tap("cowork.line.items.pi")
+            self.assertTrue(self.type("box"))
+            self.assertIn("2. B-2 Box big", self.last()["text"])
+            self.assertTrue(self.type("2"))
+            self.assertIn("1. 01 Main", self.last()["text"])
+            self.assertTrue(self.type("๒"))
+        self.assertEqual([answer["value"] for _history, answers in self.saved for answer in answers], ["B-2", "02"])
+        self.assertIn("Payment", self.last()["text"])  # 两题都答了：接着问判定剩下的
+
     def test_cancel_in_the_item_question_drops_the_document_too(self):
         self.rows = {"H1": [{"kind": "item", "subject": "purchase|t|box", "label": "Box"}]}
         self.arrive("H1")

@@ -21,6 +21,8 @@ from urllib.parse import parse_qs, urlencode
 import frappe
 from frappe import _
 
+from pearnly_core.line_ui.labels import typed_number
+
 ASKING = "items"
 ACTION = "cowork_item"
 MAX_RESULTS = 12
@@ -197,6 +199,22 @@ def _answered(asking, value, shown):
     return DONE, []
 
 
+def typed_choice(payload, text) -> str | None:
+    """这一步列着序号（找到的存货、要选的仓）时打的数字＝点第几个按钮：回那个按钮的回传数据（交 :func:`answer`）；不是序号回 None。"""
+    asking = payload.get(ASKING) or {}
+    current = asking.get("i")
+    if current is None or not asking.get("rows"):
+        return None
+    if asking.get("search") and asking.get("offered"):
+        index = typed_number(text, len(asking["offered"]))
+        return None if index is None else urlencode({"a": ACTION, "v": "o", "i": current, "k": index})
+    row = asking["rows"][current]
+    if row.get("kind") == "location":
+        index = typed_number(text, len(row.get("options") or []))
+        return None if index is None else urlencode({"a": ACTION, "v": "loc", "i": current, "k": index})
+    return None
+
+
 def search(payload, text) -> list | None:
     """在「选已有存货」这一步收到的文字＝名称或编码：在这份账套的存货里找（库存品与非库存品），回列序号按钮的消息。
     不在这一步回 None（交给别的处理）。"""
@@ -219,4 +237,4 @@ def search(payload, text) -> list | None:
 
 
 __all__ = ["ACTION", "ASKING", "CANCELLED", "DONE", "PENDING", "STALE", "active", "answer", "finish", "first_question", "is_step",
-           "rows_of", "search", "start"]
+           "rows_of", "search", "start", "typed_choice"]

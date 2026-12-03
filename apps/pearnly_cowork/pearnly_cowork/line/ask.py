@@ -239,15 +239,7 @@ def step(line_user_id, data, reply_token):
         if line_ask.is_step(data):
             _settle(payload, line_ask.postback(payload, data), messages)
         elif ticket and ticket.get("stage") == ITEMS:
-            status, replies = items.answer(payload, data)
-            messages.extend(replies)
-            if status == items.DONE:
-                ticket.setdefault("answers", []).extend(items.finish(payload))
-                _precheck(payload, ticket, messages)
-            elif status == items.CANCELLED:
-                items.finish(payload)
-                messages.extend(_cancel(ticket))
-                state["current"] = None
+            _items_answer(payload, state, ticket, data, messages)
         else:
             messages.append({"type": "text", "text": _("This option is no longer current")})
         if not state.get("current"):
@@ -256,6 +248,19 @@ def step(line_user_id, data, reply_token):
         if existed:
             flow.keep(line_user_id, payload)
     send(line_user_id, messages, reply_token)
+
+
+def _items_answer(payload, state, ticket, data, messages):
+    """按行追问的一个回答（点按钮，或列着序号时打的数字 `items.typed_choice`）：问完了接着出卡前判定，点了取消就取消这张。"""
+    status, replies = items.answer(payload, data)
+    messages.extend(replies)
+    if status == items.DONE:
+        ticket.setdefault("answers", []).extend(items.finish(payload))
+        _precheck(payload, ticket, messages)
+    elif status == items.CANCELLED:
+        items.finish(payload)
+        messages.extend(_cancel(ticket))
+        state["current"] = None
 
 
 def text(line_user_id, message, reply_token) -> bool:
@@ -267,7 +272,13 @@ def text(line_user_id, message, reply_token) -> bool:
         ticket = state.get("current") or {}
         messages = []
         if ticket.get("stage") == ITEMS:
-            messages.extend(items.search(payload, message) or [])  # 不在找存货这一步：下面重带当前这道题
+            data = items.typed_choice(payload, message)
+            if data:
+                _items_answer(payload, state, ticket, data, messages)  # 列着序号时打数字＝点那个按钮
+                if not state.get("current"):
+                    _run(payload, messages)
+            else:
+                messages.extend(items.search(payload, message) or [])  # 不在找存货这一步：下面重带当前这道题
         elif ticket.get("stage") == PRECHECK and line_ask.asking(payload):
             outcome = line_ask.text(payload, message)
             if outcome is None:
