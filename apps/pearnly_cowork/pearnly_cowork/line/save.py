@@ -52,6 +52,15 @@ def _stopped(name, text) -> dict:
     return {"type": "text", "text": str(text or "-")[:2000], "quickReply": {"items": [_edit(name)]}}
 
 
+def _busy(name, cancel=False) -> dict:
+    """等锁（1205）或冲突重来用尽（同 ERP 卡片，12-02 取号等锁）：什么都没推，回「失败 · 请稍后重试」+ 快捷回复同一个按钮再交同一张。"""
+    label = str(_("Cancel") if cancel else _("Save"))[:20]
+    data = urlencode({"a": "cowork_cancel" if cancel else "cowork_save", "n": name})  # = CANCEL_ACTION / SAVE_ACTION
+    return {"type": "text", "text": " · ".join((str(_("Failed")), str(_("Please try again later")))),
+            "quickReply": {"items": [{"type": "action", "action": {"type": "postback", "label": label,
+                                                                    "displayText": label, "data": data}}]}}
+
+
 def _entering(name) -> dict:
     return {"type": "text", "text": _("Entering"), "quickReply": {"items": [_view(name)]}}  # 同列表「录入中」
 
@@ -75,6 +84,8 @@ def _outcome(name):
 
 def _save(name, cancel=False):
     """保存（或取消）这张票：回 ``(这次的结果, 要回的消息)``；推出去在等回执时消息是 None。出错照原样回一句、什么都不推。"""
+    from pearnly_core.transaction import conflicts
+
     try:
         from pearnly_cowork.push.application import card_save
 
@@ -82,8 +93,18 @@ def _save(name, cancel=False):
     except (frappe.ValidationError, frappe.PermissionError) as error:
         frappe.db.rollback()
         frappe.clear_messages()
+        if conflicts.is_busy(error):
+            return {}, _busy(name, cancel)  # 等锁试过仍不行回的「请稍后重试」
         return {}, {"type": "text", "text": frappe.utils.strip_html(str(error)) or _("Not permitted")}
-    except Exception:
+    except (conflicts.Exhausted, conflicts.RollbackFailed):
+        frappe.db.rollback()
+        frappe.clear_messages()
+        return {}, _busy(name, cancel)
+    except Exception as error:
+        if conflicts.is_busy(error):
+            frappe.db.rollback()
+            frappe.clear_messages()
+            return {}, _busy(name, cancel)
         # 意外的错（11-19 真机：一处写错的表名让保存直接抛错、LINE 一句都不回）：记日志，回「失败」，什么都不推
         frappe.db.rollback()
         frappe.clear_messages()

@@ -313,6 +313,15 @@ def _route(kind, name, row) -> str:
     return ""
 
 
+def _later(kind, name) -> dict:
+    """交直写时撞上等锁超时 / 冲突（12-02 取号等锁）：这次什么都没写（整笔回滚）。还停在可交的状态就标回排队中（`push.requeue`），
+    每分钟巡检自己再交——对话里照「录入中」（用户认可的闭环：系统下一轮自己再交）；别的状态（再写一次、作废再排…）照实回
+    「请稍后重试」，由人再叫一次。"""
+    if push.requeue(kind.doctype, name):
+        return {"status": direct_push.QUEUED}
+    return {"status": direct_push.FAILED, "reason": str(_("Please try again later"))}
+
+
 COLLECTION_NOTE = "This is a collection: it is recorded only on the collection card (erp_collection_guide)."
 
 
@@ -344,11 +353,18 @@ def _push_one(document, tool_input) -> dict:
     if _unconfirmed(row, _job(row)) or _written_held(row):
         # 结果不明：不再推，核对后记下（erp_resolve_push_result）；迟到写成转人工：已写进，不再推
         return {"document": document, **_outcome(kind, name)}
+    from pearnly_core.transaction import conflicts
+
     try:
         sent = _route(kind, name, row)
-    except (frappe.ValidationError, frappe.PermissionError) as error:
+    except Exception as error:  # noqa: BLE001 — 只接等锁 / 冲突与业务错，别的原样抛
+        if not (conflicts.is_busy(error) or conflicts.is_conflict(error)
+                or isinstance(error, (frappe.ValidationError, frappe.PermissionError))):
+            raise
         frappe.db.rollback()
         frappe.clear_messages()
+        if conflicts.is_busy(error) or conflicts.is_conflict(error):
+            return {"document": document, **_later(kind, name)}
         return {"document": document, "status": direct_push.FAILED, "reason": str(error)[:300]}
     if not sent:
         return {"document": document, **_outcome(kind, name)}

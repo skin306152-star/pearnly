@@ -80,8 +80,24 @@
 - `inventory/stock_guide.confirm`：等锁超时原样抛给引导（不当成哪一步填错退回）。
 - 前端 `guide-run-card.tsx`：回来是 busy 就把那句放进卡上现成的失败提示条；复核卡照旧、「确定」照旧可点。
 
-## 还没做（等列车与 E 合入后变基）
+## ⑤⑥ 续做（12-03，窗口 11；变基到 origin/main 8cc7980d0，列车已在 main）
 
-- ⑤ LINE（ERP `integrations/handlers.py`、Cowork `line/save.py`）回「失败 · 请稍后重试」+ 快捷回复「บันทึก」；
-- ⑥ `express/push.poll` 逐单接异常（E 先合）、代录交单接 1205、Cowork 自动推 1205 不记 failed、对话直写回「录入中」。
-- 检查：全闸门、完整候选离线、共用件逐入口实测（`check-impact.py` 命中 transaction 12 个入口 + 盘点 / 库存一批）、code-review medium。
+照已审定评估第 15.3 节，先做不依赖 E（`pearnly/ledger-book-on-document`）的部分：
+
+- ⑤ LINE 卡片：ERP `integrations/handlers._save_card` 包 `conflicts.retried(busy=True)`（第一层：等锁 8 秒、整笔重来 ≤3 次）；
+  用尽 / 回滚失败回 `line_cards.busy`：「失败 · 请稍后重试」+ 快捷回复同一个按钮（保存 / 取消，postback 与卡片同一个，请求号
+  `line-intake:<记录>` 防重，只出一张）。Cowork `line/save._save`：1205、冲突用尽回 `_busy`（同形状，`cowork_save` / `cowork_cancel`）。
+  Cowork 不建 ERP 单、推送有自己的写者锁重来，不另包第一层（评估「按类一起改」只到回话）。文案全是现成词条（Failed、Please try again later、Save、Cancel），`check-copy` 新增 0。
+- ⑥ Cowork 自动推（`push/automation/sweep.run`）：一张撞 1205 / 冲突不记 failed，判定清回空（`auto_checked_at` 空，`_later`），下一轮照常再判再推；
+  推送记录已提交到票上的不清；别的意外照旧记 failed。
+- ⑥ CC 对话直写（`express/cc_tools._push_one`）：交直写撞 1205 / 冲突整笔回滚后，还停在排队中 / 停下、没有件、账本是 Express 的单标回
+  「排队中、还没交进队列」（`push.requeue`，锁内按现值），对话里照「录入中」（queued），每分钟巡检（`push._polled`）自己再交；
+  「再写一次」等别的状态照实回「请稍后重试」。注意：巡检交单不带对话上下文，账套按单上记的（E 的单上记账套合入后才完整）。
+- 测试：`tests/test_series_lock_entries.py`（新，接进 Development checks 同一步）、`test_cowork_da_tiers`（自动推 1205 行为）、
+  `test_erp_cc_chat_push`（直写 1205 → queued / 再写一次 → 请稍后重试）。
+
+## 还没做（等 E 合入后变基）
+
+- ⑥ `express/push.poll` 逐单接异常（E 改 `poll` / `_polled`）、代录交单接 1205（E 改 `operator.submit` / `_submit_intake`，并核 877-879 先提交答案再 `push.send` 的中间态）。
+- 真机：`erp.line.postback.erp_save` / `erp_cancel` 被改到，要真机记录（三星 + testerp，主会话排）。等锁超时在真机上造不出，真机只核正常保存 / 取消照旧；1205 分支离线断言。
+- 检查：全闸门、完整候选离线、共用件逐入口实测、code-review medium。

@@ -154,8 +154,15 @@ def _save_card(name, reply_token, act=None):
         # 同网页入口（11-28 B ②）：锁卡片之前先结束这次回调开头的读视图（到这里只读过绑定、权限），撞冲突整笔重来；
         # 成功先提交、再回 LINE（回了「已保存 / 已取消」就一定落了库）
         frappe.db.commit()
-        result = conflicts.retried(act or intake.save_card, name)
+        # busy：取号等锁 1205 也整笔重来（锁等待缩到 8 秒、最多 3 次，12-02）；卡片请求号 `line-intake:<记录>` 防重
+        result = conflicts.retried(act or intake.save_card, name, busy=True)
         frappe.db.commit()
+    except (conflicts.Exhausted, conflicts.RollbackFailed):
+        # 试了仍不行（12-02 用户认可的三层处理）：什么都没入账、卡片照旧可保存；回「失败 · 请稍后重试」+ 同一个按钮再交同一张
+        frappe.db.rollback()
+        frappe.clear_messages()
+        line_out.reply(reply_token, [line_cards.busy(name, cancel=act is not None)])
+        return
     except (frappe.ValidationError, frappe.PermissionError) as error:
         frappe.db.rollback()
         text = frappe.utils.strip_html(str(error) or "") or _("Not permitted")

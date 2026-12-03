@@ -421,6 +421,28 @@ def release_operator(doctype, name) -> bool:
 PLAN_PREFIXES = {PURCHASE: ("P",), SALES: ("S",), STOCK: ("M", "T"), POS_DAY: ("D",), COUNT: ("C",)}
 
 
+def requeue(doctype, name) -> bool:
+    """交直写撞上等锁超时 / 冲突、整笔回滚之后（CC 对话直写，12-02 取号等锁）：这张还停在可交的状态（排队中 / 停下、没有件、
+    账本是 Express）就标回「排队中、还没交进队列」并提交，每分钟 :func:`poll` 自己再交（锁内按现值再判）；回标没标上。
+    标不上（别的状态、撞锁）不抛。"""
+    if doctype not in DIRECTIONS:
+        return False
+    try:
+        row = frappe.db.get_value(doctype, name, ["ledger_state", "ledger_job", "ledger_target"], as_dict=True,
+                                  for_update=True) or {}
+        if row.get("ledger_state") not in contracts.OPEN_STATES or row.get("ledger_job") \
+                or row.get("ledger_target") == mrerp_contracts.LEDGER_MRERP:
+            frappe.db.rollback()
+            return False
+        _set(doctype, name, {"ledger_state": contracts.QUEUED, "ledger_reason": ""})
+        frappe.db.commit()
+        return True
+    except Exception:  # noqa: BLE001 — 标不上就照实说没交成
+        frappe.db.rollback()
+        frappe.clear_messages()
+        return False
+
+
 def intake_ids(doctype, name) -> list:
     """这张单是 CC 对话收单记录提交出来的：那条记录的编号（``I:<记录>``，引导「确定」时写入计划里记的是它）。"""
     link = {PURCHASE: "purchase", SALES: "sales_document"}.get(doctype)

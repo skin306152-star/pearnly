@@ -215,7 +215,16 @@ def _send(doctype, name, operator=None):
     return {"status": "sent"}
 
 
-push = _module("pearnly_erp_portal.express.push", PURCHASE=PURCHASE, SALES=SALES, STOCK=STOCK, POS_DAY=POS_DAY,
+def _requeue(doctype, name):
+    """同 `push.requeue`：还停在排队中 / 停下、没有件就标回排队中（巡检再交）。"""
+    row = STATE.db.table(doctype)[name]
+    if row.get("ledger_state") not in ("queued", "held") or row.get("ledger_job"):
+        return False
+    row.update(ledger_state="queued", ledger_reason="")
+    return True
+
+
+push = _module("pearnly_erp_portal.express.push", requeue=_requeue, PURCHASE=PURCHASE, SALES=SALES, STOCK=STOCK, POS_DAY=POS_DAY,
                COUNT=COUNT, ready=lambda doctype: "Posted" if doctype == COUNT else "submitted",
                enabled=lambda company: ENABLED.get(company, False), company_of=_company_of,
                operator_owned=lambda doctype, name: name in OPERATOR, send=_send)
@@ -749,6 +758,29 @@ class PushTests(unittest.TestCase):
         self.assertIn("erp_collection_guide", by["R:COL261111-AB12@1"]["note"])  # 收款只在收款卡上录
         self.assertEqual(CALLS, [("retry", PURCHASE, "PUR-4"), ("send", SALES, "SD-5")])
         self.assertIn("erp_push_results", out["note"])
+
+    def test_a_lock_wait_timeout_leaves_the_document_queued_for_the_next_round(self):
+        """12-02 取号等锁：交直写撞上等锁超时（整笔回滚、什么都没写）：还停在可交的状态就标回「排队中、还没交进队列」，每分钟巡检
+        自己再交，对话里照「录入中」；「再写一次」那条撞上照实回「请稍后重试」，不报错。"""
+
+        class Timeout(Exception):
+            pass
+
+        def stuck(*args, **kwargs):
+            raise Timeout()
+
+        doc(SALES, "SD-5", reason=E.NO_BOOK)
+        doc(PURCHASE, "PUR-4", state="failed", reason="[PERIOD_LOCKED] closed", ledger_job="J4")
+        JOBS["J4"] = {"job": "J4", "status": "manual", "request_key": "erp:purchase:PUR-4", "reason": "[PERIOD_LOCKED]"}
+        with mock.patch.object(frappe, "QueryTimeoutError", Timeout, create=True), \
+                mock.patch.object(push, "send", stuck), mock.patch.object(tools.api, "retry", stuck):
+            out = call(tools.push_documents, documents=["S:SD-5", "P:PUR-4"])
+        by = {item["document"]: item for item in out["results"]}
+        self.assertEqual(by["S:SD-5"]["status"], "queued")
+        self.assertEqual((STATE.db.table(SALES)["SD-5"]["ledger_state"], STATE.db.table(SALES)["SD-5"]["ledger_reason"]),
+                         ("queued", ""))  # 巡检 `push._polled`：排队中、没有件
+        self.assertEqual((by["P:PUR-4"]["status"], by["P:PUR-4"]["reason"]), ("failed", "Please try again later"))
+        self.assertEqual(STATE.db.table(PURCHASE)["PUR-4"]["ledger_state"], "failed")  # 不动
 
     def test_a_queued_document_waiting_for_express_says_so(self):
         doc(PURCHASE, "PUR-2", state="queued", ledger_job="J2")   # 早已交出去的

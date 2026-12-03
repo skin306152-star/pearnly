@@ -1032,6 +1032,52 @@ class UploadSweep(unittest.TestCase):
         self.assertEqual(sweep.unattended, [True, True])
         self.assertEqual((sweep.confirms, failed), ([("CWP-H2", "confirm:" + sweep.module.push_key("H2", 2))], []))
 
+    def test_a_lock_wait_timeout_is_not_failed_and_the_ticket_is_judged_again_next_round(self):
+        """12-02 取号等锁：推的时候撞上 1205（或冲突）不记 failed、判定清回空（``auto_checked_at`` 空），下一轮照常再判再推；
+        别的意外照旧记 failed。推送已记到票上的不清。"""
+        class Timeout(Exception):
+            pass
+
+        conflicts = types.SimpleNamespace(is_busy=None, is_conflict=None)
+        shared = {"pearnly_core.transaction": types.SimpleNamespace(conflicts=conflicts),
+                  "pearnly_core.transaction.conflicts": conflicts}
+
+        sweep = Sweep([_ticket("H1")], _judged("A", "push"))
+
+        def stuck(*args, **kwargs):
+            raise Timeout()
+
+        sweep.module.application.submit = stuck
+        sweep.module.frappe.db.get_value = lambda *a, **k: {"last_push_status": None, "last_push_record": None,
+                                                              "last_push_reason": ""}
+        with mock.patch.dict(sys.modules, shared), \
+                mock.patch.object(conflicts, "is_busy", side_effect=lambda error: isinstance(error, Timeout)), \
+                mock.patch.object(conflicts, "is_conflict", return_value=False):
+            self.assertEqual(sweep.module.run(), {"busy": 1})
+        self.assertEqual(sweep.marks[-1], ("H1", {"cls": "", "tier": "", "reasons": "", "checked_at": None}))
+        # 推送记录已经提交到票上：不清判定
+        sweep = Sweep([_ticket("H1")], _judged("A", "push"))
+        sweep.module.application.submit = stuck
+        sweep.module.frappe.db.get_value = lambda *a, **k: {"last_push_status": "pending", "last_push_record": "CWP-H1",
+                                                              "last_push_reason": ""}
+        with mock.patch.dict(sys.modules, shared), \
+                mock.patch.object(conflicts, "is_busy", side_effect=lambda error: isinstance(error, Timeout)), \
+                mock.patch.object(conflicts, "is_conflict", return_value=False):
+            self.assertEqual(sweep.module.run(), {"busy": 1})
+        self.assertEqual(len(sweep.marks), 1)  # 只有判定那一次
+        # 别的意外：照旧记 failed
+        sweep = Sweep([_ticket("H1")], _judged("A", "push"))
+
+        def boom(*args, **kwargs):
+            raise RuntimeError("boom")
+
+        sweep.module.application.submit = boom
+        with mock.patch.dict(sys.modules, shared), \
+                mock.patch.object(conflicts, "is_busy", return_value=False), \
+                mock.patch.object(conflicts, "is_conflict", return_value=False):
+            self.assertEqual(sweep.module.run(), {"failed": 1})
+        self.assertEqual(sweep.marks[-1][1]["reasons"], "failed")
+
     def test_proposals_stops_no_permission_and_no_computer_are_left_to_people(self):
         sweep = Sweep([_ticket("H1")], _judged("B", "propose"))
         self.assertEqual(sweep.module.run(), {"propose": 1})

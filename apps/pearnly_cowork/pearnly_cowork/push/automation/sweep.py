@@ -150,6 +150,28 @@ def _push(row, found) -> str:
     return "pushed"
 
 
+def _busy(error) -> bool:
+    """等锁超时 1205、或换一笔新事务就可能过的冲突（12-02 取号等锁）：不算这张推失败。"""
+    from pearnly_core.transaction import conflicts
+
+    return conflicts.is_busy(error) or conflicts.is_conflict(error)
+
+
+def _later(row) -> str:
+    """撞上等锁 / 冲突（:func:`_busy`）：这次的判定清掉（``auto_checked_at`` 回空），不记 failed，下一轮照常再判再推。
+    推送已经记到票上的（推送记录已提交）不清，照推送状态走。"""
+    try:
+        found = frappe.db.get_value(HISTORY, row.name, ["last_push_status", "last_push_record", "last_push_reason"],
+                                    as_dict=True, for_update=True) or {}
+        if not any(found.values()):
+            push_state.record_assessment(row.name, cls="", tier="", reasons="", checked_at=None)
+        frappe.db.commit()
+    except Exception:  # noqa: BLE001 — 清不掉就留着判过的状态（留给人在待处理里推），不挡别的
+        frappe.db.rollback()
+        frappe.clear_messages()
+    return "busy"
+
+
 def run(now=None) -> dict:
     """每 5 分钟（hooks ``scheduler_events`` 的 ``*/5``）：判并推这一轮的票，回各结局的张数。一张出意外只记日志、不挡别的。"""
     if frappe.conf.get("pearnly_product") != "cowork":
@@ -158,9 +180,13 @@ def run(now=None) -> dict:
     for row in candidates(now):
         try:
             outcome = one(row)
-        except Exception:  # noqa: BLE001 — 见上
+        except Exception as error:  # noqa: BLE001 — 见上
             frappe.db.rollback()
             frappe.clear_messages()
+            if _busy(error):
+                outcome = _later(row)
+                counts[outcome] = counts.get(outcome, 0) + 1
+                continue
             frappe.log_error(title="Cowork automatic push sweep failed", message=frappe.get_traceback()[-1500:])
             try:
                 _mark(row, "failed")

@@ -314,6 +314,15 @@ def stopped(doc, text) -> dict:
                                                                     "uri": editor_link(doc)}}]}}
 
 
+def busy(name, cancel=False) -> dict:
+    """「保存」/「取消」等锁试过仍不行（12-02 取号等锁）：「失败 · 请稍后重试」+ 快捷回复同一个按钮（再交同一张，请求号防重）。"""
+    label = (_("Cancel") if cancel else _("Save"))[:20]
+    data = urlencode({"a": "erp_cancel" if cancel else "erp_save", "n": name})  # = CANCEL_ACTION / SAVE_ACTION
+    return {"type": "text", "text": " · ".join((_("Failed"), _("Please try again later"))),
+            "quickReply": {"items": [{"type": "action", "action": {"type": "postback", "label": label,
+                                                                    "displayText": label, "data": data}}]}}
+
+
 def saved(doc, created) -> dict:
     """「成功 · 单号」（没接 Express、不写账本的公司提交即成功）：采购用系统号（PE…，同提交时回的那个；重复点时 ``created`` 只有
     内部名，按名取系统号）。"""
