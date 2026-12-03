@@ -1175,7 +1175,7 @@ def send(session_id, text) -> dict:
             # 发出成功才算带过（只标这次真带上的几条）；发不出（抛错）下次再带
             notices.mark_carried(frappe.session.user, [item["name"] for item in shown])
         # 交给引导卡、没交模型的那几条这次带上了
-        local_messages.mark_carried([item["name"] for item in earlier])
+        local_messages.mark_carried([item["name"] for item in earlier], row.session_id)
     first = titles.provisional(row)
     if first:
         # 首条消息原文先当临时标题（只写本站，会话列表读本站表），不拖慢发送；第一轮结束后才概括（`titles`）。
@@ -1247,11 +1247,13 @@ def confirm(session_id, confirmations) -> dict:
     return {"confirmed": len(batch), "runs": runs}
 
 
-def drop_waiting_cards(session_id) -> bool:
-    """模型挂着的提问卡 / 允许卡此刻作废（同用户打字代替点卡：先结束引擎那一轮，再作废卡片——只作废不打断，引擎还停在等结果）。
-    没有挂着的回 False。引导卡按票面改投时调（12-04 B2：卡已改投，模型先前问的「采购还是销售」不该再挂着挡住写入）。"""
+def drop_waiting_cards(session_id, only_tool: str = "") -> bool:
+    """模型挂着的卡片此刻作废（同用户打字代替点卡：先结束引擎那一轮，再作废卡片——只作废不打断，引擎还停在等结果）。
+    ``only_tool``：挂着的全是这种卡才收（引导卡按票面改投时只收提问卡 ``ask_user``——12-04 B2：卡已改投，模型先前问的「采购还是
+    销售」不该再挂着挡住写入；有「允许」卡挂着说明用户另让 CC 办着别的事，不动）。没收回 False。"""
     row = owned(session_id)
-    if not toolrun.waiting(row.session_id):
+    kinds = toolrun.waiting_tools(row.session_id)
+    if not kinds or (only_tool and kinds - {only_tool}):
         return False
     engine.adapter().post(current(row), [{"type": "user.interrupt"}])
     frappe.db.commit()  # 作废开头要结束读快照：先提交已有的写入

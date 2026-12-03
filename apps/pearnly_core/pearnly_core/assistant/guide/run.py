@@ -1039,11 +1039,12 @@ def reroute(name: str) -> Dict[str, Any]:
     changed = doc.status in OPEN and _documents(guide) and _rerouted(guide, doc)
     shown = _shown(doc)
     if changed:
-        # 卡按票面改投了：这段对话里模型先前挂着的提问卡（例如问「采购还是销售」）以卡为准作废，不再挡在卡上（12-04 B2）
+        # 卡按票面改投了：这段对话里模型先前挂着的提问卡（例如问「采购还是销售」）以卡为准作废，不再挡在卡上（12-04 B2）；
+        # 挂着「允许」卡时不动（用户另让 CC 办着别的事）
         try:
             from pearnly_core.assistant import sessions
 
-            sessions.drop_waiting_cards(doc.session_id)
+            sessions.drop_waiting_cards(doc.session_id, only_tool="ask_user")
         except Exception:  # noqa: BLE001 — 改投已办完，收不掉卡片只记日志
             frappe.db.rollback()
             frappe.log_error(title="Assistant guide reroute card drop failed")

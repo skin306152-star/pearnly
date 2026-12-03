@@ -153,7 +153,7 @@ LOCAL_FUNCS = {key: getattr(_local, key) for key in ("feed", "forget", "uncarrie
 _local.feed = lambda conversation, since=None: []
 _local.forget = lambda conversation: None
 _local.uncarried = lambda conversation: []
-_local.mark_carried = lambda names: None
+_local.mark_carried = lambda names, conversation="": None
 # 写入计划（一句话下令，assistant/write_plan.py）：同上，会话读写的替身库不认它的表；它自己的测试用真函数
 _write_plan = sys.modules["pearnly_core.assistant.write_plan"]
 WRITE_PLAN_FEED, WRITE_PLAN_FORGET = _write_plan.feed, _write_plan.forget
@@ -2792,7 +2792,7 @@ class NoticeTests(unittest.TestCase):
                                             waiting.append({"name": f"LM{len(recorded)}", "text": text}))[0],
             uncarried=lambda sid: list(waiting),
             carry_note=sessions.local_messages.carry_note,
-            mark_carried=lambda names: (carried.extend(names), waiting.clear()))
+            mark_carried=lambda names, conversation="": (carried.extend(names), waiting.clear()))
         with mock.patch.object(sessions, "owned", return_value=row), \
                 mock.patch.object(sessions, "segment_for_turn", return_value="sesn_mine1"), \
                 mock.patch.object(sessions.engine, "adapter", return_value=api), \
@@ -2872,16 +2872,18 @@ class NoticeTests(unittest.TestCase):
         row = _Row(name="row1", session_id="sesn_mine1", user="a@example.com")
         posted, cancelled = [], []
         api = types.SimpleNamespace(post=lambda remote, batch: posted.append((remote, batch)))
-        for waiting in (False, True):
+        # 改投只收提问卡（only_tool=ask_user）：挂着「允许」卡（用户另让 CC 办着别的事）时不动
+        for kinds, only, want in ((set(), "", False), ({"ask_user"}, "ask_user", True),
+                                  ({"ask_user", "erp_push_documents"}, "ask_user", False), ({"erp_push_documents"}, "", True)):
             with mock.patch.object(sessions, "owned", return_value=row), \
                     mock.patch.object(sessions, "current", return_value="sesn_remote"), \
                     mock.patch.object(sessions.engine, "adapter", return_value=api), \
-                    mock.patch.object(sessions.toolrun, "waiting", lambda sid: waiting), \
+                    mock.patch.object(sessions.toolrun, "waiting_tools", lambda sid, k=kinds: set(k)), \
                     mock.patch.object(sessions.toolrun, "cancel_waiting", lambda sid: cancelled.append(sid)), \
                     mock.patch.object(sessions.frappe, "db", types.SimpleNamespace(commit=lambda: None), create=True):
-                self.assertEqual(sessions.drop_waiting_cards("sesn_mine1"), waiting)
-        self.assertEqual(posted, [("sesn_remote", [{"type": "user.interrupt"}])])
-        self.assertEqual(cancelled, ["sesn_mine1"])
+                self.assertEqual(sessions.drop_waiting_cards("sesn_mine1", only_tool=only), want, (kinds, only))
+        self.assertEqual(posted, [("sesn_remote", [{"type": "user.interrupt"}])] * 2)
+        self.assertEqual(cancelled, ["sesn_mine1"] * 2)
 
     def test_send_tells_cc_the_interface_language_out_of_sight(self):
         # 10-19 测试：中文界面、中文提问夹着泰文公司名和单号（「P3-DEP-H 用 T.7 推送」），CC 整段答成泰文。

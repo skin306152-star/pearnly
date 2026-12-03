@@ -70,11 +70,18 @@ def carry_note(rows) -> str:
     return CARRY_INTRO.format(lines="\n".join(f"- {line}" for line in lines)) if lines else ""
 
 
-def mark_carried(names) -> None:
-    """交给模型成功才算带过（只标这次真带上的几条）。"""
+def mark_carried(names, conversation: str = "") -> None:
+    """交给模型成功才算带过（这次真带上的几条）；给了 ``conversation`` 时比它们更早、超出 `CARRY_MAX` 没带上的也一并记带过
+    （太旧了，不在下一句里倒着补）。"""
     names = [name for name in names or () if name]
-    if names:
-        frappe.db.set_value(DOCTYPE, {"name": ["in", names]}, "carried", 1, update_modified=False)
+    if not names:
+        return
+    frappe.db.set_value(DOCTYPE, {"name": ["in", names]}, "carried", 1, update_modified=False)
+    if conversation:
+        oldest = frappe.db.get_value(DOCTYPE, {"name": ["in", names]}, "min(creation)")
+        if oldest:
+            frappe.db.set_value(DOCTYPE, {"session_id": conversation, "carried": 0, "creation": ["<", oldest]}, "carried", 1,
+                                update_modified=False)
 
 
 def forget(conversation: str) -> None:

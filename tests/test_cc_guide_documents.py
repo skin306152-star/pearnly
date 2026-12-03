@@ -330,14 +330,14 @@ class Walk(Base):
         self.assertFalse(any(q["key"].startswith(documents.MISMATCH_PREFIX) for q in found["card"]["questions"]))
         dropped = []
         sessions = sys.modules["pearnly_core.assistant.sessions"]
-        with mock.patch.object(sessions, "drop_waiting_cards", lambda session_id: dropped.append(session_id) or True,
-                               create=True):
+        with mock.patch.object(sessions, "drop_waiting_cards",
+                               lambda session_id, only_tool="": dropped.append((session_id, only_tool)) or True, create=True):
             found = run.reroute(name)
             self.assertEqual((found["business"], found.get("reroute")), ("sales", None))
             # 12-04 B2：改投了，这段对话里模型先前挂着的提问卡（「采购还是销售」）以卡为准作废
-            self.assertEqual(dropped, ["S1"])
+            self.assertEqual(dropped, [("S1", "ask_user")])                    # 只收提问卡
             self.assertEqual(run.reroute(name)["version"], found["version"])   # 改投过不再动
-            self.assertEqual(dropped, ["S1"])                                  # 没改投就不动提问卡
+            self.assertEqual(dropped, [("S1", "ask_user")])                    # 没改投就不动提问卡
 
     def test_a_mixed_batch_keeps_purchases_on_this_card_and_opens_the_sales_card_after_it(self):
         self.directions = {"I:1": "purchase", "I:2": "sales"}

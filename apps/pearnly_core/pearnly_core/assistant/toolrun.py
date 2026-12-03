@@ -324,6 +324,13 @@ def waiting(conversation: str) -> bool:
         (conversation,), as_dict=True))
 
 
+def waiting_tools(conversation: str) -> set:
+    """本人这段对话此刻在等的卡片是哪几种工具（``ask_user`` 是提问卡，其余是「允许 / 拒绝」卡）。只读。"""
+    return {run.tool for run in frappe.db.sql(
+        f"SELECT tool, user FROM `tab{TOOL_RUN}` WHERE session_id=%s AND status='awaiting_approval'",
+        (conversation,), as_dict=True) if run.user == frappe.session.user}
+
+
 def cancel_waiting(conversation: str) -> int:
     """这一轮已经结束（点了停止、出错收尾、会话终止）：本对话还在等「允许」的调用都标成 cancelled。引擎不再等这些结果，
     别的设备上没刷新的旧卡片事后点「允许」也不会执行（`decide` 只认 awaiting_approval）。返回改了几条。
