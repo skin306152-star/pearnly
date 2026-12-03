@@ -1,6 +1,6 @@
 """收银退货日汇总 SR（照写全路径通用回归插件，W3）：在副本里挑一张现成的现销 HS（RECTYP 1、没作废），挂它的一行库存明细退 1 个库存单位。
 
-挑法：原单客户在 ARMAS；那一行是库存品（STMAS STKTYP 0）、成本与数量都有、扣掉以前退货单（RDOCNUM 指向它）已退的还剩 ≥ 1；
+挑法：原单客户在 ARMAS；那一行是库存品（STMAS STKTYP 0）、有税前额与数量（成本为 0 也行）、扣掉以前退货单（RDOCNUM 指向它）已退的还剩 ≥ 1；
 有现金（ISINFO.ACCNUM00）与一个可记账的 4 字头科目（记退货）；原单含销项税时还要有名称带 ภาษีขาย 的可记账科目。
 退款金额 = 这一行每个库存单位的税前额（NETVAL / XTRNQTY），税按原单税率算（这一行免税时不算税）。写在原单同一天（同一会计期）。
 没有合适原单的账套跳过并记原因。新旧两写都从同一份副本开始，结果逐字节比（见 ``express-shared-write-regression.py``）。
@@ -78,23 +78,34 @@ def plan(acct: Path):
              and r["DOCDAT"] and len(_text(r["DOCNUM"])) <= 12]
     if not heads:
         return None, "no cash sale (ARTRN RECTYP 1) with a customer in ARMAS"
-    detail = {}
-    for r in _rows(acct, "STCRD", ("DOCNUM", "SEQNUM", "STKCOD", "LOCCOD", "XTRNQTY", "XTRNVAL", "NETVAL", "VATCOD", "POSOPR")):
+    detail, returned = {}, {}
+    for r in _rows(acct, "STCRD", ("DOCNUM", "SEQNUM", "STKCOD", "LOCCOD", "XTRNQTY", "XTRNVAL", "NETVAL", "VATCOD", "POSOPR",
+                                   "RDOCNUM")):
         detail.setdefault(_text(r["DOCNUM"]), []).append(r)
+        if _text(r["POSOPR"]) == R.POSOPR and r["RDOCNUM"]:   # 以前的退货单挂的原单行（同 dbf_refund._returned 的认法）
+            key = (str(r["RDOCNUM"]).rstrip(), _text(r["STKCOD"]))
+            returned[key] = returned.get(key, Decimal(0)) + _dec(r["XTRNQTY"])
+    seen = {"cash_sales": len(heads), "with_lines": 0, "stock_lines": 0, "qty_left": 0}
     for head in sorted(heads, key=lambda r: r["DOCDAT"], reverse=True):
         against = _text(head["DOCNUM"])
-        origins = R._origins(acct, against)
-        if not origins:
+        lines = detail.get(against, [])
+        if not lines:
             continue
-        used = R._returned(acct, against, origins)
+        seen["with_lines"] += 1
         rate = Decimal(str(head["VATRAT"] or 0)) if _dec(head["VATAMT"]) > 0 else Decimal(0)
         if rate and not vat_acc:
             continue
-        for row in detail.get(against, []):
+        for row in sorted(lines, key=lambda r: int(_text(r["SEQNUM"]) or 0) if _text(r["SEQNUM"]).isdigit() else 0):
             code, seq = _text(row["STKCOD"]), _text(row["SEQNUM"])
-            qty, cost, net = _dec(row["XTRNQTY"]), _dec(row["XTRNVAL"]), _dec(row["NETVAL"])
-            if code not in stock or qty < 1 or cost <= 0 or net <= 0 or qty - used.get(seq, Decimal(0)) < 1:
+            qty, net = _dec(row["XTRNQTY"]), _dec(row["NETVAL"])
+            if code not in stock or net <= 0:
                 continue
+            seen["stock_lines"] += 1
+            used = (returned.get((R.rdocnum(against, seq), code), Decimal(0))
+                    + returned.get((f"{against:<12}{seq:<3}".rstrip(), code), Decimal(0)))
+            if qty < 1 or qty - used < 1:   # 成本为 0 的行照样能退（Express 还没「计算成本」时原单成本就是 0）
+                continue
+            seen["qty_left"] += 1
             exempt = _text(row["VATCOD"]) == "0"
             base = (net / qty).quantize(_CENT, ROUND_HALF_UP)
             line_rate = Decimal(0) if exempt else rate
@@ -102,7 +113,7 @@ def plan(acct: Path):
             total = base + vat
             return _payload(acct, head, against, code, stock[code], _text(row["LOCCOD"]), base, vat, total, line_rate, exempt,
                             cash, refund_acc, vat_acc), ""
-    return None, "no cash sale with a returnable stock line (stock item, cost, quantity left)"
+    return None, f"no cash sale with a returnable stock line ({seen})"
 
 
 def _payload(acct, head, against, code, master, loccod, base, vat, total, rate, exempt, cash, refund_acc, vat_acc):
