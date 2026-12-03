@@ -742,17 +742,18 @@ _current: contextvars.ContextVar[Optional["Recorder"]] = contextvars.ContextVar(
 _verifying: contextvars.ContextVar[Optional[Applied]] = contextvars.ContextVar("shared_write_verifying", default=None)
 
 
-def moved_after_us(table: str, recno: Optional[int], name: str) -> bool:
+def moved_after_us(table: str, recno: Optional[int], name: str, want: Value) -> bool:
     """读回期间：``表`` 第 ``recno`` 行的 ``name`` 栏是不是本批写的（比对后改：runner 在锁内核对旧值并写入，写完才放锁；
     追加的新行：本批追加时写进去的栏）。
 
     是 → 读回时这一栏与要写的值不一样，只可能是对方在我们放锁之后又改了它（照写：Express 同时存同一件品，12-04 两台实测），
-    不是我们没写对——读回按绝对值比这一栏会误判、把写对的单撤掉；调用方记一笔说明，不判失败。不在读回期间 / 不是本批改的回 False。"""
+    不是我们没写对——读回按绝对值比这一栏会误判、把写对的单撤掉；调用方记一笔说明，不判失败。``want``：读回要的值，必须就是本批
+    写进去的值（不一样 = 我们自己算的和写的对不上，照样判失败）。不在读回期间 / 不是本批写的回 False。"""
     applied = _verifying.get()
     if applied is None or recno is None:
         return False
     written = applied.swapped.get((table.upper(), int(recno)))
-    if not written or name.upper() not in written:
+    if not written or name.upper() not in written or not _same(written[name.upper()], want):
         return False
     log.info("[shared-write] %s:%s %s changed after we wrote it (another writer), readback skips it", table, recno, name)
     applied.notes.setdefault("moved_after_us", []).append(f"{table.upper()}:{recno}:{name.upper()}")

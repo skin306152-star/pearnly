@@ -340,7 +340,7 @@ def verify(account_dir, expected: Dict[tuple, dict]) -> None:
             same = have == want if not isinstance(want, float) else (
                 have is not None and abs(_dec(have) - _dec(want)) <= _TOLERANCE)
             # 照写：这一栏是本单比对后改写进去的、之后又变了 = Express 在我们放锁后又存了同一件品（不是我们没写对），不判失败
-            if not same and got is not None and W.moved_after_us(TABLE, rows.get(key), name):
+            if not same and got is not None and W.moved_after_us(TABLE, rows.get(key), name, want):
                 continue
             if not same:
                 raise LocationVerifyError(
