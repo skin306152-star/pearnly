@@ -118,7 +118,7 @@
 | `erp.stock-count.switch.active-to-posted` | ERP | 库存盘点详情：页内从进行中的一份切到已过账的一份 | 打开最新一份进行中的盘点 → 同一页里切到最新一份已过账的盘点 | 页头与「⋯」菜单只有已过账该有的（导出），没有上一份留下的「结束盘点」；控制台无报错（验收 10-27） | auto：record_switch | ERP 车 testerp：通过；本机实验栈：没测到（no Posted ERP Stock Count） |
 | `erp.purchase.detail.not-permitted` | ERP | 采购单详情：看不到别人单的采购岗打开同事的单 | 受限账号（只有采购岗）直接打开 /desk/pearnly-purchase/<别人建的单> | 框架原生无权限页（图 + 官方文案 + 回首页），不白屏，控制台无未捕获错误（验收 10-27） | auto：not_permitted | 通过（本机实验栈，受限账号 purchase@ / sales@erp.regression） |
 | `erp.sales.detail.not-permitted` | ERP | 销售单详情：看不到别人单的销售岗打开同事的单 | 受限账号（只有销售岗）直接打开 /desk/pearnly-sales/<别人建的单> | 框架原生无权限页，不白屏，控制台无未捕获错误（验收 10-27） | auto：not_permitted | 通过（本机实验栈，受限账号 purchase@ / sales@erp.regression） |
-| `cowork.stocktake.switch` | Cowork | Cowork 盘点详情：页内从一份切到另一份（进行中 ↔ 已结束） | 盘点 → 打开一份已结束的 → 同一页切到进行中的；再反过来 | 页头与「⋯」菜单只有当前这份状态该有的入口，没有上一份留下的；控制台无报错 | manual | 没测到（本机 cowork-old 管理员盘点列表为空，ERP 车不含 Cowork 盘点）；同类 ERP 盘点页内切换 erp.stock-count.switch.* 在 ERP 车冒烟通过 |
+| `cowork.stocktake.switch` | Cowork | Cowork 盘点详情：页内从一份切到另一份（进行中 ↔ 已结束） | 盘点 → 打开一份已结束的 → 同一页切到进行中的；再反过来 | 页头与「⋯」菜单只有当前这份状态该有的入口，没有上一份留下的；控制台无报错 | manual | 页面通过（窗口 5 testcowork 三星 LINE，cowork2/24–35）；控制台没测到（LINE 取不到）→ 上线后验证 |
 | `erp.page.collections` | ERP | pearnly-collections | 侧栏「销售 → 收款」：列表翻页、筛选、搜索、点开一笔看发票与凭证、导出；页头「新建」弹窗（公司、客户搜索、发票表格、方式）提交；点开草稿改并保存、撤回；打开 pearnly-collections/<记录> 与旧地址 pearnly-my-collections/<记录> | 收款岗位与管理员打开出内容（不是无权限页），新建提交即放行、草稿存好版本 +1、撤回后状态已撤回；只有销售岗位的是无权限页、接口 403；旧地址转到同一笔；控制台无报错 | auto：page | ERP 车 testerp：通过；本机实验栈：通过 |
 | `shared.keyboard.erp-dialogs` | ERP | 手机宽度的弹窗：物料「新建」、团队「添加用户」、入库「明细」 | 手机打开 ERP → 物料 → 新建 / 团队 → 添加用户 / 出入库 → 新建入库 → 明细行，逐个点最下面几格 | 键盘弹出后正在填的格在键盘与弹窗按钮栏之上，弹窗能继续上下滚；关掉键盘弹窗回到整屏 | manual | 通过（三星 S2，ERP 车；流程 erp.keyboard.dialogs 本机与 GitHub 通过） |
 | `shared.keyboard.cowork-intake` | Cowork | pearnly-intake 录入复核（手机宽度） | 手机打开 Cowork → 录入 → 打开一张复核，点最下面的明细 / 备注格 | 正在填的格不被键盘和贴顶的分区导航盖住 | manual | 通过（三星 S3 LINE + Chrome、iPhone LINE 复录 18:01，Cowork 车） |
@@ -128,14 +128,14 @@
 ## 未覆盖（如实）与处理（主会话 12-03 定）
 
 - `shared.keyboard.dms-editor`：DMS 不在拼车，没上真机（流程 dms.keyboard.editor 本机与 GitHub 通过）→ **上线后验证**（见下）。
-- `cowork.stocktake.switch`：本机无盘点数据 → 请窗口 5 在 testcowork 补测，补不了转上线后验证。
+- `cowork.stocktake.switch`：窗口 5 在 testcowork 补测（Cowork 新车 fa866533c 含 9008d9abd，三星 LINE「库存盘点」LIFF，同一页面经列表 已结束 → 进行中 → 已结束）：已结束只有状态点和「⋯」（导出、选择列），没有「开始盘点」；进行中有「开始盘点」，「⋯」= 结束盘点、选择列；切回已结束后没有上一份留下的「结束盘点」。**页面部分通过**（截图 `~/pearnly-devtools/train-1203/cowork2/24–35`）。LINE 内置浏览器取不到控制台 → 控制台无报错一项**上线后验证**。
 - `shared.sidebar-order` 拖动：iPhone Safari 长按侧栏项弹出系统链接预览、拖不起来。已核实**改之前就这样**：在模拟器里撤掉外壳类、外壳回到 main 的 `100vh`（754）后长按同一项，同样弹预览（截图 `old-sidebar1`）。记已知问题，不在本分支修。另：旧外壳下排序模式的「丢弃 / 保存」被 Safari 工具栏压住一半（`old-sidebar0`），新外壳下完整露出（`m-sidebar1`）。
 - `erp.report.stock-count-variance` 带筛选出报表：没测到（与本改动无关：报表页不碰键盘逻辑，外壳只改高度；不带筛选打开已测）。
 
 ## 上线后验证
 
 - testdms 上用三星打开 LINE 订车编辑页（`#/dms/editor`），点最下面几格：格在键盘与贴底操作条之上；收起后页头在、底部不留白（12-02 起欠着的 DMS 编辑页键盘一并补）。
-- 窗口 5 补不了的 `cowork.stocktake.switch` 在 testcowork 上补。
+- `cowork.stocktake.switch` 控制台：电脑 Chrome 打开 testcowork 盘点，已结束 ↔ 进行中经列表互切，开发者工具控制台无报错（页面部分已在测试副本通过）。
 
 ## 12-03 iPhone 复录（18:01，testcowork Cowork 车 adab31261 含 38636d58b + 读数浮层）：通过
 
