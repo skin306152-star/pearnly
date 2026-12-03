@@ -303,3 +303,53 @@ def test_readback_also_knows_a_row_we_appended_was_changed_after_us(book):
 
     W.commit(rec, verify=readback)
     assert seen == {"appended": True, "not_written": False}
+
+
+def _journal(tmp_path):
+    folder = tmp_path / "BOOK"
+    folder.mkdir()
+    t = dbf.Table(str(folder / "GLJNLIT.DBF"), "VOUCHER C(12); TRNTYP C(1); AMOUNT N(14,2)", dbf_type="vfp", codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    t.append({"VOUCHER": "OLD1", "TRNTYP": "0", "AMOUNT": 5.0})
+    t.close()
+    return folder
+
+
+def _express_saves(folder, voucher, amount):
+    x = dbf.Table(str(folder / "GLJNLIT.DBF"), codepage=S.CODEPAGE)
+    x.open(dbf.READ_WRITE)
+    x.append({"VOUCHER": voucher, "TRNTYP": "0", "AMOUNT": amount})   # 只有借方：贷方那行被跳过了
+    x.close()
+
+
+def _write_one(folder, docnum):
+    rec = W.Recorder(folder)
+    rec.append("GLJNLIT", {"VOUCHER": docnum, "TRNTYP": "0", "AMOUNT": 1})
+    rec.append("GLJNLIT", {"VOUCHER": docnum, "TRNTYP": "1", "AMOUNT": 1})
+    return W.commit(rec)
+
+
+def test_an_unbalanced_express_voucher_is_reported_once(tmp_path, monkeypatch):
+    """主会话 12-04：同一张 Express 凭证只报一次（报过的记进 PEARNLY.DOCNO）。"""
+    folder = _journal(tmp_path)
+    monkeypatch.setattr(W.time, "sleep", lambda s: None)
+    real = W.apply
+
+    def express_saves_meanwhile(account_dir, ops):
+        applied = real(account_dir, ops)
+        _express_saves(folder, "HP189", 10.7)
+        return applied
+
+    monkeypatch.setattr(W, "apply", express_saves_meanwhile)
+    assert _write_one(folder, "RR1").notes.get(W.NOTE_EXPRESS_UNBALANCED) == ["HP189: Dr 10.70 Cr 0.00"]
+    monkeypatch.setattr(W, "apply", real)
+    assert W.NOTE_EXPRESS_UNBALANCED not in _write_one(folder, "RR2").notes
+
+
+def test_a_voucher_express_saved_after_our_check_is_reported_by_the_next_write(tmp_path, monkeypatch):
+    """核对窗口之后 Express 才存的不平凭证：下一张 CC 单从上次读到的行接着看，报出来。"""
+    folder = _journal(tmp_path)
+    monkeypatch.setattr(W.time, "sleep", lambda s: None)
+    assert W.NOTE_EXPRESS_UNBALANCED not in _write_one(folder, "RR1").notes
+    _express_saves(folder, "HP190", 10.7)   # 两张 CC 单之间
+    assert _write_one(folder, "RR2").notes.get(W.NOTE_EXPRESS_UNBALANCED) == ["HP190: Dr 10.70 Cr 0.00"]

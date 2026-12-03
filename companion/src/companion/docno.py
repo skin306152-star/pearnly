@@ -188,6 +188,26 @@ def collect(account_dir, table: str, part: str, pick: Callable[[object], Iterabl
     return items
 
 
+# ── 通用水位（别的用途按行数续读，例：写后核对 Express 同时存的凭证） ───────────────────────────────────────────
+
+
+def mark(account_dir, table: str, part: str, opened, field: str) -> Optional[dict]:
+    """``part`` 这个用途上次记下的内容（含 ``rows`` 水位）；文件没有 / 坏 / 行数比水位少 / 水位那一行换了（PACK）回 None。"""
+    data = _load(account_dir)
+    entry = (data["tables"].get(table) or {}).get(f"use:{part}") if data else None
+    if not isinstance(entry, dict):
+        return None
+    rows, tail = entry.get("rows"), entry.get("tail")
+    if not isinstance(rows, int) or isinstance(rows, bool) or not isinstance(tail, str) or not 0 <= rows <= len(opened):
+        return None
+    return entry if _tail(opened, rows, field) == tail else None
+
+
+def keep(account_dir, table: str, part: str, opened, field: str, rows: int, **content) -> None:
+    """记下 ``part`` 这个用途读到第 ``rows`` 行（连同 ``content``）；写不了只记日志。"""
+    _save(account_dir, _load(account_dir), table, f"use:{part}", {"rows": rows, "tail": _tail(opened, rows, field), **content})
+
+
 # ── 文件 ─────────────────────────────────────────────────────────────────────────────────────────
 
 
@@ -295,4 +315,4 @@ class _table:
         return False
 
 
-__all__ = ["FILE", "collect", "counter_number", "max_used", "next_number", "scan_max"]
+__all__ = ["FILE", "collect", "counter_number", "keep", "mark", "max_used", "next_number", "scan_max"]

@@ -244,16 +244,36 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
       RETURN
    ENDIF
    BEGIN SEQUENCE WITH {| e | Break( e ) }
-      // 先锁住本批所有要改的已有行（比对后改 / 增量 / 删除标记）再逐栏比对（12-04 两台实测：Express 同时存同一件品，逐条做时
-      // 先改了 STMAS、到 STLOC 才撞上，撤回 STMAS 时它已被 Express 叠加过、撤不回）。全对上才动手，锁持到这批写完。
-      // 锁法：按「表名 + 行号」固定顺序逐行试锁、不等待；任一行锁不到就全部放开、退避后整批重试（不持一个等一个，不与 Express 互等）。
-      aRes := PreLockAll(cDir, aOps, hHeads, nUndo, aDone)
-      IF ! aRes[1]
-         cFail := aRes[2]
-         lConflict := Left(cFail, 9) == "conflict="
+      // 两段做（12-04 两台实测）：
+      // ① 先追加本单的新行（每行在 dbAppend 里锁表头→追加→放，不持任何已有行的锁）。
+      // ② 最后对本批要改的已有行（比对后改 / 增量 / 删除标记）做一个短临界区：按「表名 + 行号」固定顺序逐行试锁、不等待，
+      //    任一行锁不到就全部放开、退避后整批重试（不持一个等一个，不与 Express 互等）；锁全后逐栏比对，全对上才写，写完即放。
+      //    以前整批（含追加）都持着行锁，跨网络一笔进货持锁 3.4 秒，另一台 / Express 锁不到；先锁后写也避免了先改 STMAS 到 STLOC
+      //    才撞上、撤不回。②里撞上或锁不到：撤回①追加的行（只有我们自己的行，撤得干净），回 conflict= 由 CC 稍后重写。
+      FOR i := 1 TO Len(aOps)
+         aParts := hb_ATokens(aOps[i], "|")
+         IF aParts[1] == "A"
+            OpenTable(cDir, aParts[2], hHeads, nUndo, aDone)
+            aRes := DoAppend(aParts[2], Pairs(aParts[3]), i, nUndo, aDone)
+            IF ! aRes[1]
+               cFail := aRes[2]
+               lConflict := Left(cFail, 9) == "conflict="
+               EXIT
+            ENDIF
+         ENDIF
+      NEXT
+      IF Empty(cFail)
+         aRes := PreLockAll(cDir, aOps, hHeads, nUndo, aDone)
+         IF ! aRes[1]
+            cFail := aRes[2]
+            lConflict := Left(cFail, 9) == "conflict="
+         ENDIF
       ENDIF
       FOR i := 1 TO iif(Empty(cFail), Len(aOps), 0)
          aParts := hb_ATokens(aOps[i], "|")
+         IF aParts[1] == "A"
+            LOOP
+         ENDIF
          cKind := aParts[1]
          cTable := aParts[2]
          OpenTable(cDir, cTable, hHeads, nUndo, aDone)
@@ -398,8 +418,8 @@ STATIC FUNCTION NumText(nF)
    RETURN ""
 
 STATIC FUNCTION DoAppend(cTable, aVals, nOp, nUndo, aDone)
-   // 持着整批行锁时最多等表头 2 秒（Express 追加一行只持表头约 27 毫秒）；等不到就整批撤回、回「撞上了」由 CC 稍后重写，不与对方互等
-   LOCAL nEnd := hb_MilliSeconds() + iif(Empty(s_hLocked), s_nLockSecs, Min(s_nLockSecs, 2)) * 1000, i, nF, nRec, nT, nC, aH
+   // 追加时不持任何已有行的锁（两段做的第①段）；表头等不到就整批撤回、回「撞上了」由 CC 稍后重写
+   LOCAL nEnd := hb_MilliSeconds() + s_nLockSecs * 1000, i, nF, nRec, nT, nC, aH
    DO WHILE .T.
       nT := QpcUs()
       dbAppend()                                // 共享方式:锁表头追加,新行保持锁定(表头锁只在这一步里)
@@ -408,7 +428,7 @@ STATIC FUNCTION DoAppend(cTable, aVals, nOp, nUndo, aDone)
          EXIT
       ENDIF
       IF hb_MilliSeconds() > nEnd
-         RETURN { .F., iif(Empty(s_hLocked), "error=append lock timeout ", "conflict=append lock ") + cTable }
+         RETURN { .F., "conflict=append lock " + cTable }   // 表头一直被占：稍后重写
       ENDIF
       hb_idleSleep(0.1)
    ENDDO
@@ -489,7 +509,7 @@ STATIC FUNCTION PreLockAll(cDir, aOps, hHeads, nUndo, aDone)
       ENDIF
       IF hb_MilliSeconds() > nEnd
          Out("lock_retries=" + LTrim(Str(nTry - 1)))
-         RETURN { .F., "error=row lock timeout " + aRows[ i ][ 1 ] + ":" + LTrim(Str(aRows[ i ][ 2 ])) }
+         RETURN { .F., "conflict=row busy " + aRows[ i ][ 1 ] + ":" + LTrim(Str(aRows[ i ][ 2 ])) }   // 锁不到 = 有人正在改：稍后重写
       ENDIF
       nBack := Min(0.05 * (2 ^ Min(nTry - 1, 4)), 0.8) + hb_Random() * 0.05
       hb_idleSleep(nBack)
