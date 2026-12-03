@@ -14,6 +14,7 @@ REFNUM+SUPCOD 幂等 · reindex 重建 CDX。金额用 decimal 算、写库转 d
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import tempfile
@@ -542,6 +543,13 @@ def _rec(rec) -> dict:
     return {} if rec is None else {"rec": rec}
 
 
+def _recording(rec):
+    """``shared_write.recording``:记录期间 ``dbf_schema.live_rows`` 在盘上活行之后再吐本单待追加的行(A 层实现;实现前是空上下文,
+    新路不开)。"""
+    recording = getattr(W, "recording", None)
+    return recording(rec) if recording is not None else contextlib.nullcontext()
+
+
 def _write_purchase_shared(account_dir, entry, payload, docdat, vatprd, base, vat, total, has_vat, prefix, userid, depcod, *,
                            srv, deferred_vat, records_vat, locations, existing_code, clock) -> DbfWriteResult:
     """记录式写入一张采购票(``shared_write``):与旧写法同一套行的算法记成操作清单 → ``W.commit``(探独占 → APPLY → 读回,
@@ -551,14 +559,16 @@ def _write_purchase_shared(account_dir, entry, payload, docdat, vatprd, base, va
     moves = [] if locations is not None else None
     costing: dict = {}
     try:
-        entry.supplier_code = master_create.ensure_supplier(account_dir, entry, created_date=docdat, userid=userid, rec=rec)
-        created_supplier = bool(not existing_code)
-        docnum, line_modes, has_stock, notes, gl_rows = _write_all(
-            account_dir, entry, payload, docdat, vatprd, base, vat, total, has_vat, prefix, userid, depcod,
-            srv=srv, deferred_vat=deferred_vat, rec=rec, **_located(locations, moves, costing))
-        stloc_expected, notes = record_locations(account_dir, moves, notes, rec=rec)
-        chain_expected = record_chains(account_dir, costing, rec=rec)
-        remarks = dbf_remarks.write(account_dir, docnum, enumerate(entry.items, start=1), rec=rec)
+        with _recording(rec):  # 记录期间按码读主档(新供应商的分店号、新品的单位)也看得见本单待追加的行
+            entry.supplier_code = master_create.ensure_supplier(account_dir, entry, created_date=docdat, userid=userid,
+                                                                rec=rec)
+            created_supplier = bool(not existing_code)
+            docnum, line_modes, has_stock, notes, gl_rows = _write_all(
+                account_dir, entry, payload, docdat, vatprd, base, vat, total, has_vat, prefix, userid, depcod,
+                srv=srv, deferred_vat=deferred_vat, rec=rec, **_located(locations, moves, costing))
+            stloc_expected, notes = record_locations(account_dir, moves, notes, rec=rec)
+            chain_expected = record_chains(account_dir, costing, rec=rec)
+            remarks = dbf_remarks.write(account_dir, docnum, enumerate(entry.items, start=1), rec=rec)
         parties = master_create.created_parties(rec)
         nonstock, stock = product_master.created_codes(rec)
         accounts = product_master.created_accounts(rec)
@@ -597,8 +607,12 @@ def _write_purchase_shared(account_dir, entry, payload, docdat, vatprd, base, va
     except W.ApplyError as e:
         clock.log(docnum, "rolled_back" if e.undone else "undo_incomplete")
         return DbfWriteResult(False, error_code=ERR_WRITE if e.undone else ERR_UNDO_INCOMPLETE, error=str(e))
-    except Exception as e:  # 读回不符:已按撤销日志撤回
+    except Exception as e:  # 读回不符:已按撤销日志撤回(``undone`` 是 False = 没撤干净,转人工)
         clock.lap("failed_step")
+        if getattr(e, "undone", True) is False:
+            clock.log(docnum, "undo_incomplete")
+            log.exception("dbf write readback failed and the undo did not finish")
+            return DbfWriteResult(False, error_code=ERR_UNDO_INCOMPLETE, error=str(e))
         if getattr(e, "code", "") == ERR_WAITING_LOCK:  # 新码 Express 同一刻也建了(master_create.CodeTakenMeanwhile):已撤回,稍后重写另发码
             clock.log(docnum, "waiting")
             return DbfWriteResult(False, error_code=ERR_WAITING_LOCK, error=str(e))
