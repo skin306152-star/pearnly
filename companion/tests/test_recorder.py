@@ -264,8 +264,9 @@ def test_the_plan_marks_derived_fields_and_the_runner_reports_how_long_it_held_t
     _second_table(book)
     text = W.plan_text(book, [W.Swap("STMAS", 1, {"TOTBAL": (10.0, 15.0), "UNITPR": (10.0, 9.0)})])
     assert "|TOTBAL=" in text and ";UNITPR~=" in text
-    applied = W._result("lock_tries=1\nheld_ms=3\napplied=.T.\n", [])
-    assert applied.notes["held_ms"] == ["3"] and applied.notes["lock_tries"] == ["1"]
+    applied = W._result("lock_retries=0\nheld_us=310\nhdr=GLJNLIT:3:120:300:90:200\nhdr=STCRD:1:80:80:40:40\napplied=.T.\n", [])
+    assert applied.notes["held_us"] == ["310"] and applied.notes["lock_retries"] == ["0"]
+    assert applied.notes["hdr"] == ["GLJNLIT:3:120:300:90:200", "STCRD:1:80:80:40:40"]
 
 
 def test_readback_knows_a_field_we_swapped_was_changed_after_us(book):
