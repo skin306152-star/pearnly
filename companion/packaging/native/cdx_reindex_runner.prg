@@ -17,6 +17,7 @@
 *   SEEK    —— 切到 <TAG> 索引,DbSeek(<KEY>);输出 seek_found=.T./.F.(+命中字段)
 *   SSEEK   —— 同 SEEK,但共享只读打开(共享增量写之后回查用:Express 这时可能开着这张表)
 *   TAGS    —— 枚举标签(诊断用)
+*   DUMP    —— 共享只读打开,按每个标签的索引顺序列出「标签|行号|键值十六进制」(诊断 / 回归用:增量维护的索引与整表重建逐行比)
 * 传 <LOG> 时把结果写到指定文件(companion 走本地临时文件,不在共享账套留垃圾);
 * 缺省写 <DIR>\cdx_reindex_runner.log。可选参数可省略(NIL 防御兜底)。
 *
@@ -64,7 +65,7 @@ PROCEDURE Main(cAction, cDir, cTable, cTag, cKey, cLog)
       FClose(n)
       RETURN
    ENDIF
-   IF Upper(cAction) == "SSEEK"
+   IF Upper(cAction) == "SSEEK" .OR. Upper(cAction) == "DUMP"
       SET EXCLUSIVE OFF
    ELSE
       SET EXCLUSIVE ON
@@ -72,8 +73,9 @@ PROCEDURE Main(cAction, cDir, cTable, cTag, cKey, cLog)
    FWrite(n, "action=" + cAction + " table=" + cTable + " tag=" + cTag + hb_eol())
    BEGIN SEQUENCE
       cPath := cDir + "\\" + cTable
-      IF Upper(cAction) == "SSEEK"
+      IF Upper(cAction) == "SSEEK" .OR. Upper(cAction) == "DUMP"
          Set(_SET_DBFLOCKSCHEME, 3)
+         SET DELETED OFF
          USE (cPath) NEW SHARED READONLY VIA "DBFCDX"
       ELSE
          USE (cPath) NEW EXCLUSIVE VIA "DBFCDX"
@@ -107,6 +109,16 @@ PROCEDURE Main(cAction, cDir, cTable, cTag, cKey, cLog)
          ELSE
             FWrite(n, "seek_found=.F." + hb_eol())
          ENDIF
+      ELSEIF Upper(cAction) == "DUMP"
+         FOR i := 1 TO OrdCount()
+            OrdSetFocus(i)
+            dbGoTop()
+            DO WHILE ! Eof()
+               FWrite(n, OrdName(i) + "|" + LTrim(Str(RecNo())) + "|" + hb_StrToHex(hb_ValToStr(OrdKeyVal())) + hb_eol())
+               dbSkip()
+            ENDDO
+         NEXT
+         FWrite(n, "dump_done=.T." + hb_eol())
       ELSEIF Upper(cAction) == "REINDEX"
          REINDEX
          FWrite(n, "reindex_done=.T. ordcount=" + LTrim(Str(OrdCount())) + " records=" + LTrim(Str(LastRec())) + hb_eol())
