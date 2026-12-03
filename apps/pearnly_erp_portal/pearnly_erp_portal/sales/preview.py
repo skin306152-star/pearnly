@@ -3,7 +3,9 @@ import base64
 
 import frappe
 from frappe import _
-from pearnly_core.originals import registered
+from pearnly_core.desk import heic
+from pearnly_core.originals import checks, registered
+from pearnly_core.originals.rules import UPLOAD_MAX_BYTES
 
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.sales import access, files
@@ -28,7 +30,8 @@ def page_image(file, page=1):
     found = registered.entry(attached)
     if found:
         # 原件在原件层（ADR-024）：甲骨文那边画（回签名地址）、谷歌存储的由 Cloud Run 画，这台不读原件、不渲染
-        if found["kind"] != "pdf":
+        # 照片 / TIFF 也由那边画（浏览器显示不了 TIFF，12-03 拼车 E7 F3「无法加载预览」）
+        if found["kind"] not in ("pdf", "image"):
             frappe.throw(_("Invalid file"))
         try:
             return {"page": int(page), "pages": found["pages"], "image": registered.page_image(attached, int(page))}
@@ -37,7 +40,16 @@ def page_image(file, page=1):
     content = attached.get_content()
     if isinstance(content, str):
         content = content.encode("utf-8")
-    if len(content) > 20 * 1024 * 1024 or not content.startswith(b"%PDF-"):
+    if len(content) > UPLOAD_MAX_BYTES:  # 同上传上限（共用层一份，12-03 由 20MB 统一）
+        frappe.throw(_("Invalid file"))
+    if heic.is_raster(content):  # 存本机的 TIFF / BMP：浏览器显示不了，这里画第一页（同原件层的照片预览）
+        try:
+            picture = checks.render_page("image", content, 1)
+        except checks.Rejected:
+            frappe.throw(_("Invalid file"))
+        return {"page": 1, "pages": 1, "image": f"data:{checks.preview_type(picture)};base64,"
+                                                + base64.b64encode(picture).decode("ascii")}
+    if not content.startswith(b"%PDF-"):
         frappe.throw(_("Invalid file"))
     try:
         number = int(page)

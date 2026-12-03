@@ -104,6 +104,19 @@ class SharedLimitTests(unittest.TestCase):
         background = (ERP / "recognition/background.py").read_text(encoding="utf-8")
         self.assertRegex(background, r"(?m)^JOB_TIMEOUT = 3600\b")
 
+    def test_a_tiff_and_a_large_upload_can_be_previewed(self):
+        """收下的 TIFF 也看得到（浏览器显示不了，服务端画；12-03 拼车 E7 F3「无法加载预览」），预览不再按 20MB 拒。"""
+        for side, api in (("purchase", "api_purchase_file_page"), ("sales", "api_sale_file_page")):
+            viewer = (ERP / f"public/desk/{side}-viewer.js").read_text(encoding="utf-8")
+            self.assertIn("/\\.(pdf|tiff?)$/i.test(row.file_name || row.file_url)", viewer, side)
+            self.assertIn(api, viewer, side)
+        for package in ("purchasing", "sales"):
+            preview = (ERP / package / "preview.py").read_text(encoding="utf-8")
+            self.assertIn('found["kind"] not in ("pdf", "image")', preview, package)
+            self.assertIn("len(content) > UPLOAD_MAX_BYTES", preview, package)
+            self.assertIn('checks.render_page("image", content, 1)', preview, package)
+            self.assertNotRegex(preview, r"20 \* 1024 \* 1024", package)
+
     def test_one_list_of_types_that_can_be_recognised(self):
         """能交识别的类型共用层一份（`RECOGNITION_TYPES`）：ERP 采购 / 销售识别读它，收 TIFF / BMP / GIF；对话附件同样收。"""
         for ext in (".tif", ".tiff", ".bmp", ".gif", ".webp", ".png", ".jpg", ".jpeg", ".pdf"):
