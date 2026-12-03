@@ -1,7 +1,7 @@
 """LINE「使用手册」共用件（`pearnly_core.line_ui.tutorials`；用户 2026-12-01）。
 
-纯函数为主，不连库不出网：目录校验、可看筛选、分类卡 → 主题卡（每行打开 YouTube）、读目录的缓存与「上一次好版本」。
-12-01 第二版：三个产品统一，点视频一律打开 YouTube，不在 LINE 里播。
+纯函数为主，不连库不出网：目录校验、可看筛选、选功能 → 选主题（两步都是文字 + 快捷按钮，主题的按钮打开 YouTube）、读目录的缓存与「上一次好版本」。
+12-01 第二版：三个产品统一，点视频一律打开 YouTube，不在 LINE 里播；12-02 晚：两步都不用卡片。
 """
 import json
 import pathlib
@@ -14,12 +14,10 @@ from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
 
-from pearnly_core.line_ui import menu_card, tutorials  # noqa: E402
+from pearnly_core.line_ui import tutorials  # noqa: E402
 
-THEME = menu_card.theme("#2F6FCB", "#D3E2F6")
-CELLS = {"collection": {"title": "Record collections", "icon_url": "https://s/col.png", "theme": THEME},
-         "purchase": {"title": "Record purchases", "icon_url": "https://s/pur.png", "theme": THEME}}
-WORDS = {"manual": "User manual", "pick": "Choose an item to continue", "choose_topic": "Choose a topic to play its video"}
+CELLS = {"collection": {"title": "Record collections"}, "purchase": {"title": "Record purchases"}}
+WORDS = {"pick": "Choose an item to continue", "choose_topic": "Choose a topic to play its video"}
 
 
 def title(text):
@@ -35,15 +33,11 @@ def catalog(*categories):
 
 
 def answer(cell, cat, lang="th"):
-    return tutorials.answer(cat, CELLS, cell=cell, lang=lang, words=WORDS, head_icon_url="https://s/head.png")
-
-
-def rows(message):
-    return [row for row in message["contents"]["body"]["contents"][2:] if "action" in row]
+    return tutorials.answer(cat, CELLS, cell=cell, lang=lang, words=WORDS)
 
 
 def buttons(message):
-    """主题那一步（12-02）：一条文字消息下面的快捷按钮。"""
+    """两步（12-02 晚）：一条文字消息下面的快捷按钮。"""
     return [item["action"] for item in message["quickReply"]["items"]]
 
 
@@ -92,17 +86,34 @@ class Answer(unittest.TestCase):
             self.assertIsNone(answer("", cat))
 
     def test_the_manual_lists_only_categories_with_videos_even_when_there_is_one(self):
+        """用户 12-02 晚：点「使用手册」回一条文字（现成那句 + 逐行「编号 功能名」）+ 快捷按钮，没有卡片；只有一个功能也出这一步。"""
         cat = catalog(("purchase", [topic("p", youtube=False)]), ("collection", [topic("cc")]), ("unknown", [topic("u")]))
-        card, = answer("", cat)
-        self.assertEqual(card["altText"], "User manual")
-        (row,) = rows(card)
-        self.assertEqual(row["action"], {"type": "postback", "data": "a=tut&c=collection", "displayText": "Record collections",
-                                         "label": "Record collections"})
+        message, = answer("", cat)
+        self.assertEqual((message["type"], message["text"]), ("text", "Choose an item to continue\n1 Record collections"))
+        self.assertEqual(message["quickReply"]["items"],
+                         [{"type": "action", "action": {"type": "postback", "data": "a=tut&c=collection",
+                                                       "displayText": "Record collections", "label": "1 Record collections"}}])
+
+    def test_every_feature_gets_a_numbered_line_and_button_in_catalog_order(self):
+        cat = catalog(("purchase", [topic("p")]), ("collection", [topic("cc")]))
+        message, = answer("", cat)
+        self.assertEqual(message["text"], "Choose an item to continue\n1 Record purchases\n2 Record collections")
+        self.assertEqual([(a["data"], a["label"]) for a in buttons(message)],
+                         [("a=tut&c=purchase", "1 Record purchases"), ("a=tut&c=collection", "2 Record collections")])
 
     def test_a_product_can_use_its_own_postback_for_a_category(self):
-        card, = tutorials.answer(catalog(("collection", [topic("cc")])), CELLS, lang="th", words=WORDS,
-                                 data_of=lambda cell: f"action=manual_video&item={cell}")
-        self.assertEqual(rows(card)[0]["action"]["data"], "action=manual_video&item=collection")
+        message, = tutorials.answer(catalog(("collection", [topic("cc")])), CELLS, lang="th", words=WORDS,
+                                    data_of=lambda cell: f"action=manual_video&item={cell}")
+        self.assertEqual(buttons(message)[0]["data"], "action=manual_video&item=collection")
+
+    def test_more_than_thirteen_features_with_videos_cannot_be_uploaded(self):
+        """选功能那一步也是快捷按钮（最多 13 个）：有可看视频的功能超过 13 个，校验不过；没地址的功能不算。"""
+        many = {"version": 1, "categories": [own(f"f{n}", [topic(f"t{n}")]) for n in range(1, 14)]
+                + [own("off", [topic("off", youtube=False)])]}
+        self.assertEqual(tutorials.problems(many), [])
+        many["categories"].append(own("f14", [topic("t14")]))
+        self.assertEqual(tutorials.problems(many), ["at most 13 categories with a youtube address (one quick reply button each)"])
+        self.assertIsNone(answer("", many))
 
     def test_a_category_replies_numbered_titles_with_quick_reply_buttons_that_open_youtube(self):
         """用户 12-02「选收款后，出现 1，2，3，视频主题名字，点击后跳转，用快捷按钮」：一条文字（现成那句 + 逐行编号与完整标题），
@@ -124,7 +135,7 @@ class Answer(unittest.TestCase):
 
     def test_a_product_that_does_not_group_lists_every_video_at_once(self):
         """产品自己声明不分功能（`grouped=False`，DMS 12-02）：打开使用手册直接回全部可看的视频，按目录顺序连续编号；
-        点某个分类（旧按钮）照样只出该分类；全部超过 13 条时仍出分类卡，不丢视频。"""
+        点某个分类（旧按钮）照样只出该分类；全部超过 13 条时出选功能那一步（文字 + 快捷按钮），不丢视频。"""
         cat = catalog(("purchase", [topic("p1"), topic("off", youtube=False)]), ("collection", [topic("cc"), topic("web")]))
         message, = tutorials.answer(cat, CELLS, lang="en", words=WORDS, grouped=False)
         self.assertEqual(message["text"], "Choose a topic to play its video\n1 p1\n2 cc\n3 web")
@@ -133,11 +144,10 @@ class Answer(unittest.TestCase):
         only, = tutorials.answer(cat, CELLS, cell="collection", lang="en", words=WORDS, grouped=False)
         self.assertEqual([action["label"] for action in buttons(only)], ["1 cc", "2 web"])
         many = catalog(("purchase", [topic(f"p{n}") for n in range(1, 8)]), ("collection", [topic(f"c{n}") for n in range(1, 8)]))
-        card, = tutorials.answer(many, CELLS, lang="en", words=WORDS, grouped=False)
-        self.assertEqual(card["altText"], "User manual")
-        self.assertEqual(len(rows(card)), 2)
+        features, = tutorials.answer(many, CELLS, lang="en", words=WORDS, grouped=False)
+        self.assertEqual(features["text"], "Choose an item to continue\n1 Record purchases\n2 Record collections")
         grouped, = tutorials.answer(cat, CELLS, lang="en", words=WORDS)          # 默认分功能（ERP、Cowork）
-        self.assertEqual(grouped["altText"], "User manual")
+        self.assertEqual([a["data"] for a in buttons(grouped)], ["a=tut&c=purchase", "a=tut&c=collection"])
 
     def test_more_than_thirteen_videos_in_one_feature_cannot_be_uploaded(self):
         """LINE 一条消息最多 13 个快捷按钮：一个功能下可看的超过 13 条，校验不过（上传脚本拦），不会有视频悄悄不显示；
@@ -178,16 +188,13 @@ class Answer(unittest.TestCase):
                              and not label.endswith(" "), cut)
 
 
-OTHER = {"icon_url": "https://s/manual.png", "theme": menu_card.theme("#0F7C8C", "#CDEAEE")}
-
-
 def own(code, topics, label=None):
     """不对应菜单格、自带四语名的分类（用户 12-02：如 ERP「仓库与库存」、Cowork「银行对账」）。"""
     return {"code": code, "name": title(label or code), "topics": list(topics)}
 
 
 class OwnCategories(unittest.TestCase):
-    """目录里不对应菜单格的分类：自带四语名，用「使用手册」格的图标与配色；校验与菜单格分类同一套。"""
+    """目录里不对应菜单格的分类：自带四语名，选功能那一步用它的名称；校验与菜单格分类同一套。"""
 
     def cat(self, *categories):
         return {"version": 1, "categories": [c if isinstance(c, dict) else {"cell": c[0], "topics": list(c[1])}
@@ -223,26 +230,20 @@ class OwnCategories(unittest.TestCase):
         self.assertIn("unknown field(s) icon", found)
         self.assertIn("youtube https://youtu.be/w is already used by category 1 topic 1", found)
 
-    def test_the_manual_lists_both_kinds_in_catalog_order_with_the_manual_cells_look(self):
+    def test_the_manual_lists_both_kinds_in_catalog_order_by_their_names(self):
         cat = self.cat(own("warehouse", [topic("w")], label="Warehouses"), ("collection", [topic("cc")]),
                        own("empty", [topic("e", youtube=False)]))
-        card, = tutorials.answer(cat, CELLS, lang="zh", words=WORDS, other=OTHER)
-        got = [(row["contents"][0]["contents"][0]["url"], row["action"]) for row in rows(card)]
-        self.assertEqual(got, [
-            ("https://s/manual.png", {"type": "postback", "data": "a=tut&c=warehouse", "displayText": "中 Warehouses",
-                                      "label": "中 Warehouses"}),
-            ("https://s/col.png", {"type": "postback", "data": "a=tut&c=collection", "displayText": "Record collections",
-                                   "label": "Record collections"})])
+        message, = tutorials.answer(cat, CELLS, lang="zh", words=WORDS)
+        self.assertEqual(message["text"], "Choose an item to continue\n1 中 Warehouses\n2 Record collections")
+        self.assertEqual(buttons(message), [
+            {"type": "postback", "data": "a=tut&c=warehouse", "displayText": "中 Warehouses", "label": "1 中 Warehouses"},
+            {"type": "postback", "data": "a=tut&c=collection", "displayText": "Record collections",
+             "label": "2 Record collections"}])
 
     def test_its_topics_open_their_videos(self):
         cat = self.cat(own("warehouse", [topic("w1"), topic("w2")], label="Warehouses"))
-        message, = tutorials.answer(cat, CELLS, cell="warehouse", lang="ja", words=WORDS, other=OTHER)
+        message, = tutorials.answer(cat, CELLS, cell="warehouse", lang="ja", words=WORDS)
         self.assertEqual([action["uri"] for action in buttons(message)], ["https://youtu.be/w1", "https://youtu.be/w2"])
-
-    def test_without_the_products_look_categories_of_their_own_are_not_shown(self):
-        cat = self.cat(own("warehouse", [topic("w")]))
-        self.assertIsNone(tutorials.answer(cat, CELLS, lang="th", words=WORDS))
-        self.assertIsNone(tutorials.answer(cat, CELLS, cell="warehouse", lang="th", words=WORDS))
 
 
 class Load(unittest.TestCase):

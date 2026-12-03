@@ -364,7 +364,8 @@ class LineHandlerTest(unittest.TestCase):
         self.assertEqual(self.numbers(self.say("6")), ["1", "2", "3"])  # 同认不出的话：回整张卡
 
     def test_the_user_manual_opens_categories_then_videos_that_open_youtube_without_needing_intake(self):
-        """用户 12-01：三个产品统一「使用手册」→ 功能分类 → 带编号的视频 → 打开 YouTube；打开第 6 格后只有工作协调的人也能看。"""
+        """用户 12-01：三个产品统一「使用手册」→ 选功能 → 带编号的视频 → 打开 YouTube；打开第 6 格后只有工作协调的人也能看。
+        12-02 晚：两步都是一条文字 + 快捷按钮，没有卡片。"""
         from pearnly_core.line_ui import tutorials
 
         self.menu_ready("work")
@@ -374,16 +375,18 @@ class LineHandlerTest(unittest.TestCase):
         self.assertEqual(self.numbers(self.say("เมนู")), ["3", "6"])
         self.replies.clear()
         with mock.patch.object(tutorials, "load", return_value=cat), mock.patch.object(handlers.flow, "allowed", return_value=False):
-            card, = self.tap("a=tut")
-            self.assertEqual(card["altText"], "User manual")
+            features, = self.tap("a=tut")
+            self.assertEqual(features["text"], "Choose an item to continue\n1 " + handlers.menu.TEXT["stocktake"][0])
+            self.assertEqual([item["action"]["data"] for item in features["quickReply"]["items"]], ["a=tut&c=stocktake"])
             self.replies.clear()
             topics, = self.tap("a=tut&c=stocktake")       # 12-02：一条文字 + 快捷按钮，点了开 YouTube
         self.assertEqual(topics["text"], "Choose a topic to play its video\n1 t")
         self.assertEqual(topics["quickReply"]["items"], [{"type": "action", "action": {"type": "uri", "label": "1 t",
                                                                                         "uri": "https://youtu.be/a"}}])
 
-    def test_a_category_of_its_own_shows_with_the_user_manual_cells_icon(self):
-        """12-02：不对应菜单格、目录自带四语名的分类（如「银行对账」）用「使用手册」格的图标，点了出它的视频。"""
+    def test_a_category_of_its_own_shows_with_its_own_name(self):
+        """12-02：不对应菜单格、目录自带四语名的分类（如「银行对账」）按目录里的名称出在选功能那一步，点了出它的视频。
+        答题中点开也不接重出的题（快捷按钮只挂在最后一条，主会话 12-03）。"""
         from pearnly_core.line_ui import tutorials
 
         self.menu_ready("intake")
@@ -391,12 +394,13 @@ class LineHandlerTest(unittest.TestCase):
         own = {"code": "bank", "name": {lang: f"{lang} bank" for lang in tutorials.LANGS},
                "topics": [{"code": "a", "title": {lang: "t" for lang in tutorials.LANGS}, "youtube": "https://youtu.be/b"}]}
         with mock.patch.object(tutorials, "load", return_value={"version": 1, "categories": [own]}):
-            card, = self.tap("a=tut")
-            row = card["contents"]["body"]["contents"][2]
-            self.assertEqual(row["action"]["data"], "a=tut&c=bank")
-            self.assertIn("/line-menu/card/manual.png", row["contents"][0]["contents"][0]["url"])
+            again = self.enterContext(mock.patch.object(handlers.flow, "ask_again"))
+            features, = self.tap("a=tut")
+            button, = [item["action"] for item in features["quickReply"]["items"]]
+            self.assertEqual((button["data"], button["label"]), ("a=tut&c=bank", "1 th bank"))
             self.replies.clear()
             topics, = self.tap("a=tut&c=bank")
+            again.assert_not_called()
         self.assertEqual(topics["quickReply"]["items"][0]["action"]["uri"], "https://youtu.be/b")
 
     def test_the_user_manual_without_videos_replies_the_menu_card(self):

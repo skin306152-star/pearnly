@@ -1321,36 +1321,36 @@ class MenuCard(Base):
         return {"code": code, "title": {lang: f"{lang} {code}" for lang in ("th", "zh", "en", "ja")}, "youtube": youtube}
 
     def test_the_user_manual_opens_categories_then_numbered_videos_that_open_youtube(self):
-        """用户 12-01（三个产品统一）：「使用手册」→ 功能分类（只有收款也出这一层）→ 带编号的视频 → 点了打开 YouTube。
+        """用户 12-01（三个产品统一）：「使用手册」→ 选功能（只有收款也出这一步）→ 带编号的视频 → 点了打开 YouTube；
+        12-02 晚：两步都是一条文字 + 快捷按钮，没有卡片。
         不需要那一项的权限（只有采购的人也能看收款教程），不动会话；没填 YouTube 地址的视频不显示。"""
         self.roles["buyer"] = {"integration.read", "purchase.write"}
         with self.catalog(self.topic("cc", "https://youtu.be/cc"), self.topic("web", ""), self.topic("line", "https://youtu.be/ln")):
-            card, = self.tap("a=tut")
-            rows = [row for row in card["contents"]["body"]["contents"][2:] if "action" in row]   # 分类行不画编号
-            self.assertEqual([(row["contents"][1]["contents"][0]["text"], row["action"]) for row in rows],
-                             [("Record collections", {"type": "postback", "data": "a=tut&c=collection",
-                                                      "displayText": "Record collections", "label": "Record collections"})])
+            features, = self.tap("a=tut")
+            self.assertEqual(features["text"], "Choose an item to continue\n1 Record collections")
+            self.assertEqual([item["action"] for item in features["quickReply"]["items"]],
+                             [{"type": "postback", "data": "a=tut&c=collection", "displayText": "Record collections",
+                               "label": "1 Record collections"}])
             topics, = self.tap("a=tut&c=collection")       # 12-02：一条文字 + 快捷按钮，点了开 YouTube
             self.assertEqual(topics["text"], "Choose a topic to play its video\n1 th cc\n2 th line")
             self.assertEqual([item["action"] for item in topics["quickReply"]["items"]],
                              [{"type": "uri", "label": "1 th cc", "uri": "https://youtu.be/cc"},
                               {"type": "uri", "label": "2 th line", "uri": "https://youtu.be/ln"}])
-            card, = self.say("6")                                                  # 打「6」= 点第 6 格
-            self.assertEqual(card["altText"], "User manual")
+            again, = self.say("6")                                                 # 打「6」= 点第 6 格
+            self.assertEqual(again, features)
         self.assertEqual(self.sessions, {})
 
-    def test_a_category_of_its_own_shows_with_the_user_manual_cells_icon(self):
-        """12-02：不对应菜单格、目录自带四语名的分类（如「仓库与库存」）用「使用手册」格的图标，点了出它的视频。"""
+    def test_a_category_of_its_own_shows_with_its_own_name(self):
+        """12-02：不对应菜单格、目录自带四语名的分类（如「仓库与库存」）按目录里的名称出在选功能那一步，点了出它的视频。"""
         from pearnly_core.line_ui import tutorials
 
         self.roles["buyer"] = {"integration.read", "purchase.write"}
         own = {"code": "warehouse", "name": {lang: f"{lang} warehouse" for lang in tutorials.LANGS},
                "topics": [self.topic("w", "https://youtu.be/w")]}
         with patch.object(tutorials, "load", return_value={"version": 1, "categories": [own]}):
-            card, = self.tap("a=tut")
-            row, = [row for row in card["contents"]["body"]["contents"][2:] if "action" in row]
-            self.assertEqual(row["action"]["data"], "a=tut&c=warehouse")
-            self.assertIn("/line-menu/card/manual.png", row["contents"][0]["contents"][0]["url"])
+            features, = self.tap("a=tut")
+            button, = [item["action"] for item in features["quickReply"]["items"]]
+            self.assertEqual((button["data"], button["label"]), ("a=tut&c=warehouse", "1 en warehouse"))
             topics, = self.tap("a=tut&c=warehouse")
         self.assertEqual([item["action"]["uri"] for item in topics["quickReply"]["items"]], ["https://youtu.be/w"])
 
@@ -1368,19 +1368,38 @@ class MenuCard(Base):
         self.roles["buyer"] = {"purchase.write"}
         self.assertEqual(self.tap("a=tut"), [{"type": "text", "text": "LINE is not enabled for this account"}])
 
-    def test_the_user_manual_during_a_collection_is_followed_by_that_step(self):
-        """看手册不打断答题：分类卡之后接着重出收款当前这一步（同菜单卡）；主题那一步（文字 + 快捷按钮）后面不接，
-        快捷按钮只挂在最后一条消息上（12-02）。"""
-        from pearnly_erp_portal.integrations import line_collection
+    def test_the_user_manual_during_a_collection_is_not_followed_by_that_step(self):
+        """看手册不动会话，但两步（文字 + 快捷按钮）后面都不接重出的题：快捷按钮只挂在最后一条消息上，接了题按钮就被盖掉
+        （主会话 12-03）。题照旧在等答，打「เมนู」照常重出。"""
+        from pearnly_erp_portal.integrations import line_collection, line_flow
 
         self.roles["buyer"] = {"integration.read", "collection.write"}
         step = {"type": "text", "text": "Type the customer code or part of the name"}
-        with self.catalog(self.topic("cc")), patch.object(line_collection, "ask_again", return_value=[step]):
-            card, asked = self.tap("a=tut")
-            self.assertEqual((card["altText"], asked), ("User manual", step))
-            self.replies.clear()
+        with self.catalog(self.topic("cc")), patch.object(line_collection, "ask_again", return_value=[step]) as again, \
+                patch.object(line_flow, "ask_again", return_value=[step]):
+            features, = self.tap("a=tut")
+            self.assertEqual(features["quickReply"]["items"][0]["action"]["data"], "a=tut&c=collection")
             topics, = self.tap("a=tut&c=collection")
+        again.assert_not_called()
         self.assertEqual(topics["quickReply"]["items"][0]["action"]["uri"], "https://youtu.be/x")
+
+    def test_the_user_manual_while_a_recognised_question_waits_keeps_its_buttons_last(self):
+        """12-03 修：识别后有题在等答（按行选物料 / 写账判定）时，`line_out` 会在回复末尾重带那道题；最后一条已带快捷按钮的
+        不重带——原来只认 postback 按钮，主题那一步的 YouTube（uri）按钮会被重带的题盖掉。"""
+        from pearnly_erp_portal.integrations import line_out, line_questions
+
+        self.roles["buyer"] = {"integration.read", "purchase.write"}
+        question = {"type": "text", "text": "Which item?", "quickReply": {"items": [
+            {"type": "action", "action": {"type": "postback", "data": "a=q&v=1", "label": "1"}}]}}
+        with self.catalog(self.topic("cc")), patch.object(line_out, "_waiting", return_value=True), \
+                patch.object(line_questions, "open_question", return_value=question) as reopened:
+            features, = self.tap("a=tut")
+            topics, = self.tap("a=tut&c=collection")
+            words, again = self.say("hello")                    # 没带快捷按钮的回复照旧在末尾重带题
+        reopened.assert_called_once()
+        self.assertEqual(again, question)
+        self.assertEqual([item["action"]["type"] for item in features["quickReply"]["items"]], ["postback"])
+        self.assertEqual([item["action"]["type"] for item in topics["quickReply"]["items"]], ["uri"])
 
     def test_the_menu_card_during_a_collection_is_followed_by_that_step(self):
         """真机 12-01：收款答题中打「เมนู」，卡后接收款当前这一步（`line_collection.ask_again`，同一次回复）。"""

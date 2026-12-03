@@ -30,8 +30,9 @@ def receiving(line_user_id):
 
 
 def _asks(message) -> bool:
+    """最后一条已带快捷按钮（题的 postback，或使用手册打开 YouTube 的 uri）：不再重带题——快捷按钮只挂在最后一条，重带会把它盖掉。"""
     items = ((message if isinstance(message, dict) else {}).get("quickReply") or {}).get("items") or ()
-    return any((item.get("action") or {}).get("type") == "postback" for item in items if isinstance(item, dict))
+    return any(isinstance(item, dict) and item.get("action") for item in items)
 
 
 def _waiting(line_user_id) -> bool:

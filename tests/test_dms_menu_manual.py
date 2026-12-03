@@ -117,10 +117,6 @@ class ManualTests(Isolated):
         return message
 
     @staticmethod
-    def rows(message):
-        return [row for row in message["contents"]["body"]["contents"][2:] if "action" in row]
-
-    @staticmethod
     def buttons(message):
         """主题那一步（12-02）：一条文字 + 快捷按钮，点了开 YouTube。"""
         return [item["action"] for item in message["quickReply"]["items"]]
@@ -138,12 +134,13 @@ class ManualTests(Isolated):
         self.assertEqual(self.pushes, [])
 
     def test_more_videos_than_quick_reply_buttons_fall_back_to_the_feature_categories(self):
-        """LINE 一条消息最多 13 个快捷按钮：全部视频超过 13 条放不下时仍出分类卡（不丢视频）。"""
+        """LINE 一条消息最多 13 个快捷按钮：全部视频超过 13 条放不下时退回选功能那一步（同 ERP、Cowork：文字 + 快捷按钮，
+        不是卡片，12-03），不丢视频。"""
         many = catalog(("customer", [(f"c{n}", f"https://youtu.be/c{n}") for n in range(1, 8)]),
                        ("booking", [(f"b{n}", f"https://youtu.be/b{n}") for n in range(1, 8)]))
         message = self.opened(many)
-        self.assertEqual(message["altText"], "dms.card.TXT_MANUAL_PICK")
-        self.assertEqual([data(row["action"]["data"])["item"] for row in self.rows(message)], ["customer", "booking"])
+        self.assertEqual((message["type"], message["text"].split("\n")[0]), ("text", "dms.card.TXT_MENU_PICK_SUB"))
+        self.assertEqual([data(action["data"])["item"] for action in self.buttons(message)], ["customer", "booking"])
         self.assertEqual(len(self.buttons(self.opened(many, "booking"))), 7)
 
     def test_a_category_lists_numbered_videos_with_quick_reply_buttons_that_open_youtube(self):

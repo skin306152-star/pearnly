@@ -2181,7 +2181,7 @@ channel = "line"
 ends = ["mobile"]
 kind = "line-menu"
 anchor = "line:cowork:menu:manual"
-where = "LINE 富菜单右下第 6 格「使用手册」：Cowork 还没有教程视频，先锁着（`MANUAL_SHOWN = False`，富菜单图不变、卡片不画、打「6」不认）；打开后同 ERP（功能分类 → 视频 → YouTube，12-01）"
+where = "LINE 富菜单右下第 6 格「使用手册」：Cowork 还没有教程视频，先锁着（`MANUAL_SHOWN = False`，富菜单图不变、卡片不画、打「6」不认）；打开后同 ERP（选功能 → 视频 → YouTube，两步都是文字 + 快捷按钮、没有卡片，12-03）"
 parts = ["line", "line-menu-card", "line-tutorials"]
 tests = ["unit:tests/test_cowork_line_intake.py::test_the_user_manual_cell_stays_locked_until_cowork_has_videos", "unit:tests/test_cowork_line_intake.py::test_the_user_manual_opens_categories_then_videos_that_open_youtube_without_needing_intake", "unit:tests/test_cowork_line_intake.py::test_the_user_manual_without_videos_replies_the_menu_card", "unit:tests/test_line_tutorials.py", "unit:tests/test_line_menu_card.py"]
 group = "line.menu.manual"

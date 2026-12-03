@@ -210,11 +210,10 @@ paths = ["apps/pearnly_core/pearnly_core/line_ui/menu_card.py"]
 markers = ["pearnly_core.line_ui import menu_card", "line_ui.menu_card"]
 search = ["apps/**/*.py"]
 entries = ["erp.line.chat", "cowork.line.chat"]
-not_entries = { "apps/pearnly_core/pearnly_core/line_ui/tutorials.py" = "「使用手册」的分类卡 / 视频卡用同一版式（共用件 line-tutorials），入口见 line-tutorials 的 entries" }
 
 [[part]]
 id = "line-tutorials"
-name = "LINE「使用手册」：R2 上的教程目录（读取、缓存、校验）、功能分类卡、视频卡（点了打开 YouTube）（ERP、Cowork、DMS 第 6 格，用户 12-01 三个产品统一；加视频不部署）"
+name = "LINE「使用手册」：R2 上的教程目录（读取、缓存、校验）、选功能与选主题两步（都是文字 + 快捷按钮，主题的按钮打开 YouTube）（ERP、Cowork、DMS 第 6 格，用户 12-01 三个产品统一、12-03 两步都不用卡片；加视频不部署）"
 paths = ["apps/pearnly_core/pearnly_core/line_ui/tutorials.py"]
 markers = ["pearnly_core.line_ui import tutorials", "line_ui.tutorials", "import menu_card, tutorials"]
 search = ["apps/**/*.py"]

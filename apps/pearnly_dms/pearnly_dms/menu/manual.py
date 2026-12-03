@@ -65,16 +65,12 @@ def messages(catalog, cell: str = "") -> Optional[list]:
     """「使用手册」（``cell`` 为空：全部视频，DMS 不分功能）或某个分类（旧按钮：该分类的视频）——一条文字 + 快捷按钮，
     点了打开 YouTube；没有可看的视频 → ``None``。"""
     from pearnly_core.line_ui import tutorials  # 用到时才导入：菜单层被各处导入，离线桩不一定带共用件
-    from pearnly_dms.menu import menu_cards
 
     return tutorials.answer(
         catalog, cells(), cell=cell, lang=i18n.line_lang(),
         words={"manual": str(cards.TXT_MANUAL_PICK), "pick": str(cards.TXT_MENU_PICK_SUB),
                "choose_topic": str(cards.TXT_MANUAL_PICK_SUB)},
-        head_icon_url=f"{menu_cards.icon_base()}/menu-head.png?v=1",
         data_of=lambda name: cards._data(cards.ACT_MANUAL_VIDEO, item=name),
-        # 目录自带名的分类（不对应菜单项）用第 6 项「คู่มือ」自己的图标与配色（同 ERP、Cowork，12-02）
-        other={"icon_url": f"{menu_cards.icon_base()}/menu-6.png?v=1", "theme": menu_cards.THEME_TEAL},
         grouped=GROUPED)
 
 
