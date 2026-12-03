@@ -61,6 +61,16 @@ def _disable_cdx_runner(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _fresh_busy_counts():
+    """「Express 开着账套」的按任务计数（worker._busy_waits，到上限转人工）是进程内的：每个用例从零数，不互相串。"""
+    from companion import worker
+
+    worker._busy_waits.clear()
+    yield
+    worker._busy_waits.clear()
+
+
+@pytest.fixture(autouse=True)
 def _no_real_windows_notifications(monkeypatch):
     """Windows 应用通知（toast.py）：测试里一律当作没装 windows-toasts（CI 的 Windows 上装了，别真弹系统通知），
     托盘照常退回气泡；专测发通知的用例自己放假模块。"""

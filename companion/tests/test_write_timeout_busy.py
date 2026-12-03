@@ -75,13 +75,6 @@ def test_a_real_lock_refusal_still_waits_for_the_account_set(monkeypatch):
 # ---------------- 占用等待有上限 ----------------
 
 
-@pytest.fixture
-def clean_busy():
-    worker._busy_waits.clear()
-    yield
-    worker._busy_waits.clear()
-
-
 def _run(monkeypatch, account_dir, task_id):
     monkeypatch.setattr(worker, "_task_settings", lambda cfg, payload: SimpleNamespace(
         account_dir=str(account_dir), account_set="DATAT", account_company="", has_selection=lambda: True))
@@ -91,7 +84,7 @@ def _run(monkeypatch, account_dir, task_id):
     return worker._handle_dbf_task(cfg, queue, task), queue.acks
 
 
-def test_express_kept_open_waits_then_goes_to_a_person_with_the_reason(datat, monkeypatch, clean_busy):
+def test_express_kept_open_waits_then_goes_to_a_person_with_the_reason(datat, monkeypatch):
     monkeypatch.setattr(account_lock, "_exclusive_error", _held_by_express("ISRUN"), raising=False)
     outcomes = [_run(monkeypatch, datat, "CWP-BUSY-1") for _ in range(worker.BUSY_MAX_WAITS)]
 
@@ -104,7 +97,7 @@ def test_express_kept_open_waits_then_goes_to_a_person_with_the_reason(datat, mo
     assert "CWP-BUSY-1" not in worker._busy_waits   # 转了人工：之后再推是新的一轮
 
 
-def test_each_task_counts_its_own_waits(datat, monkeypatch, clean_busy):
+def test_each_task_counts_its_own_waits(datat, monkeypatch):
     monkeypatch.setattr(account_lock, "_exclusive_error", _held_by_express("ISRUN"), raising=False)
     for _ in range(worker.BUSY_MAX_WAITS - 1):
         _run(monkeypatch, datat, "CWP-BUSY-A")
@@ -112,7 +105,7 @@ def test_each_task_counts_its_own_waits(datat, monkeypatch, clean_busy):
     assert outcome == "waiting_lock"
 
 
-def test_a_written_task_forgets_its_waits(datat, monkeypatch, clean_busy):
+def test_a_written_task_forgets_its_waits(datat, monkeypatch):
     monkeypatch.setattr(account_lock, "_exclusive_error", _held_by_express("ISRUN"), raising=False)
     _run(monkeypatch, datat, "CWP-BUSY-W")
     monkeypatch.setattr(account_lock, "_exclusive_error", lambda path: 0, raising=False)
@@ -122,13 +115,9 @@ def test_a_written_task_forgets_its_waits(datat, monkeypatch, clean_busy):
 
 
 def test_old_waits_are_forgotten():
-    worker._busy_waits.clear()
-    try:
-        assert worker._note_busy("T1", now=0.0) == 1
-        assert worker._note_busy("T1", now=10.0) == 2
-        assert worker._note_busy("T1", now=10.0 + worker.BUSY_FORGET_SECONDS + 1) == 1
-    finally:
-        worker._busy_waits.clear()
+    assert worker._note_busy("T1", now=0.0) == 1
+    assert worker._note_busy("T1", now=10.0) == 2
+    assert worker._note_busy("T1", now=10.0 + worker.BUSY_FORGET_SECONDS + 1) == 1
 
 
 # ---------------- 长写入时看门狗不误判 ----------------
