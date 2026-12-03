@@ -229,3 +229,28 @@ def test_a_blank_date_compared_in_a_swap_is_eight_spaces_like_the_runners_dtos(b
     plan = W.plan_text(book, [W.Swap("ARTRN", 1, {"DOCDAT": (None, None)})])
     old, new = plan.splitlines()[0].split("|")[3].split("=")[1].split(">")
     assert bytes.fromhex(old) == b" " * 8 and new == ""
+
+
+def test_a_closed_write_leaves_no_folder_and_a_leftover_is_undone_at_start(book, runner, tmp_path, monkeypatch):
+    """主会话 12-04 第②条：读回无误 close() 删掉 runner 的临时目录；没走完的（目录还在、有撤销日志）在启动时按撤销日志撤回再删。"""
+    monkeypatch.setattr(W.tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(W.tempfile, "mkdtemp", lambda prefix: str(_mk(tmp_path / f"{prefix}1")))
+    runner(_FakeRunner("appended=ARTRN:3\napplied=.T.\n"))
+    applied = W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
+    applied.close()
+    assert not list(tmp_path.glob("pearnly-apply-*"))
+
+    left = _mk(tmp_path / "pearnly-apply-2")
+    (left / "plan.txt").write_text("A|ARTRN|\n")
+    (left / "undo.txt").write_text("A|ARTRN|3|1\n")
+    (left / W.ACCOUNT_FILE).write_text(str(book))
+    calls = []
+    monkeypatch.setattr(W, "_undo_with_runner", lambda account_dir, plan, undo, folder: calls.append(str(account_dir)) or True)
+    monkeypatch.setattr(W, "_recovered", __import__("threading").Lock())
+    assert W.recover_leftovers(min_age=0) == [f"{book}: undone=True"] and calls == [str(book)]
+    assert not left.exists()
+
+
+def _mk(path):
+    path.mkdir(parents=True, exist_ok=True)
+    return path
