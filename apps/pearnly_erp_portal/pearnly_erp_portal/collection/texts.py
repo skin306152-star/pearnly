@@ -68,28 +68,34 @@ def periods_text(rows, shown=str) -> str:
 
 
 def reason(value) -> str:
-    """回执里的原因给人看：电脑回的码有现成说法的换成它（会计期间已在 Express 关账），其余去掉码头照原文。"""
-    import re
-
+    """回执里的原因给人看（网页弹窗、LINE、CC 与导出共用，按看的人的语言）：电脑回的「[码] 原文」按码给四语正式文案
+    （`express.error.<码>`，与 ERP 单据同一张表，`express.pending.reason_label`）；服务端的码给现成说法。**原文不给人看**
+    （12-03 NLT：网页露出 CC 桌面版的中文技术信息，泰国用户看不懂）：认不出的一律「无法录入此收款」，原文只留在记录上排查用。"""
     from pearnly_core.cc_desktop.wire import ack_rules
 
-    if ack_rules.error_code(value) == "PERIOD_LOCKED":
+    from pearnly_erp_portal.express import pending
+
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    code = ack_rules.error_code(text)
+    if code == "PERIOD_LOCKED":
         return _("express.reason.periodLocked")
-    if ack_rules.error_code(value) == "deposit_account_missing":
+    if code == "deposit_account_missing":
         return _("Deposit is not set up for this account set")  # 抵了定金但账套没设定金科目（ISINFO.ACCNUM31）
-    text = str(value or "")
     if text == contracts.EXPRESS_UNKNOWN:
         # CC 桌面版写到一半断了：同 ERP 单据弹窗与待处理那句（先在 Express 核对，`express.pending.REASONS`）
         return _("express.reason.resultUnknown")
     if text in MRERP_CODES:
         return _(CODES[text])
+    if text in CODES:
+        return _(CODES[text])
     if text.startswith(("mrerp.", "ERR_MRERP", "ERR_AUTH", "ERR_TECHNICAL", "ERR_BUSINESS", "ERR_UNEXPECTED",
                         "express.voided_after_write")):
         # 写进 MR.ERP 的结论（`collection.mrerp.settle`）：同 ERP 单据待处理的说法（`express.pending.reason_label`）
-        from pearnly_erp_portal.express import pending
-
         return pending.reason_label("failed", text)
-    return re.sub(r"^\[[A-Za-z0-9_]+\]\s*", "", str(value or ""))
+    known = pending.known_label(text)
+    return known or _("Could not record this collection")
 
 
 def explain(error) -> str:

@@ -465,6 +465,7 @@ Corrected Value,修正值
 Cost of goods sold not set,出库成本未定
 Could not connect to MR.ERP,无法连接 MR.ERP
 Could not create the cash supplier in MR.ERP.,未能在 MR.ERP 中建立现金供应商。
+Could not enter this document in Express,未能录入 Express
 Could not finish,失败
 Could not read the MR.ERP master data.,无法读取 MR.ERP 主档。
 Could not read the MR.ERP menus. Try again later.,无法读取 MR.ERP 菜单，请稍后重试。
@@ -3728,6 +3729,7 @@ intake.error.MISSING_CUSTOMER,缺少客户，请选择客户后重新提交
 intake.error.MISSING_REF_NO,缺少发票号，请补充后重新提交
 intake.error.MISSING_SUPPLIER,缺少供应商，请补充后重新提交
 intake.error.NO_ACCOUNT_SELECTION,此电脑的 CC 桌面版中没有此账套或无写入权限，请检查 CC 桌面版所选账套
+intake.error.OPERATOR_ERROR,未能录入 Express
 intake.error.OPERATOR_EXEMPT_LINES_NEED_PER_ITEM_VAT,此账套的单据不能同时有免税行和应税行，请在 Express 中录入
 intake.error.OPERATOR_UNAVAILABLE,此电脑不能代录 Express
 intake.error.PARTY_TYPE_NOT_FOUND,Express 中没有此类型

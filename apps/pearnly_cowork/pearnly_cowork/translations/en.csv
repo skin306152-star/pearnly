@@ -465,6 +465,7 @@ Corrected Value,Corrected Value
 Cost of goods sold not set,Cost of goods sold not set
 Could not connect to MR.ERP,Could not connect to MR.ERP
 Could not create the cash supplier in MR.ERP.,Could not create the cash supplier in MR.ERP.
+Could not enter this document in Express,Could not enter this document in Express
 Could not finish,Could not finish
 Could not read the MR.ERP master data.,Could not read the MR.ERP master data.
 Could not read the MR.ERP menus. Try again later.,Could not read the MR.ERP menus. Try again later.
@@ -3728,6 +3729,7 @@ intake.error.MISSING_CUSTOMER,The customer is missing. Choose the customer and s
 intake.error.MISSING_REF_NO,The invoice number is missing. Add it and submit again.
 intake.error.MISSING_SUPPLIER,The supplier is missing. Add it and submit again.
 intake.error.NO_ACCOUNT_SELECTION,"CC Desktop on this PC does not have this account set, or cannot write to it. Check the account set chosen in CC Desktop"
+intake.error.OPERATOR_ERROR,Could not enter this document in Express
 intake.error.OPERATOR_EXEMPT_LINES_NEED_PER_ITEM_VAT,Exempt and taxable lines cannot be mixed in this account set. Enter this document in Express
 intake.error.OPERATOR_UNAVAILABLE,This computer cannot enter documents into Express
 intake.error.PARTY_TYPE_NOT_FOUND,Type not found in Express

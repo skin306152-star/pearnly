@@ -125,15 +125,6 @@ def reason_code(state, reason) -> str:
     return "failed" if state == contracts.FAILED else "manual"
 
 
-def _error_code(reason) -> str:
-    text = str(reason or "")
-    if text.startswith("[") and "]" in text:
-        code = text[1:text.index("]")]
-        if code and all(ch.isupper() or ch.isdigit() or ch == "_" for ch in code):
-            return code
-    return ""
-
-
 def stock_shortages(reason) -> list:
     """库存不足的原因里逐件缺货的说法（「物料 · 仓 01：需要 1，现有 0」，解析同 Cowork，共用 `express_rules.push.common.shortages_in_text`）；
     没有回 []。没有分仓结存的账套仓记 all（写「全部」）。"""
@@ -145,7 +136,8 @@ def stock_shortages(reason) -> list:
 
 
 def reason_label(state, reason) -> str:
-    """给人看的一句（按当前语言）：认得的原因码给译文；要人选一次的、没有原因的写状态；电脑回报的码有译文给译文，没有原样。"""
+    """给人看的一句（按当前语言）：认得的原因码给译文；要人选一次的、没有原因的写状态；电脑回报的码有译文给译文，
+    没有译文的不露原文、说状态（12-03 NLT：原文是 CC 桌面版的中文技术信息）。"""
     reason = str(reason or "")
     computer = contracts.waiting_computer_of(reason)
     if computer is not None:
@@ -153,6 +145,25 @@ def reason_label(state, reason) -> str:
         return " · ".join(part for part in (_("Waiting for computer"), computer) if part)
     if not reason or reason.startswith(contracts.CHOICE):
         return _(STATES.get(state, "Pending"))
+    known = known_label(reason)
+    if known:
+        return known
+    from pearnly_core.cc_desktop.wire import ack_rules
+
+    if ack_rules.error_code(reason) or _BARE_CODE.match(reason) or _CODE_DETAIL.match(reason):
+        # 认不得的码不原样给人看，说状态：电脑回的「[码] 原文」原文是 CC 桌面版的中文技术信息（12-03 NLT）；
+        # 小写码（11-15 右栏露出 cancelled）、「码:细节」（11-20 露出 low_confidence:…）同
+        return _(STATES.get(state, "Pending"))
+    return reason  # 服务端存的整句（MR.ERP 回报的「码; 原文」等）照旧
+
+
+def known_label(reason) -> str:
+    """原因有现成四语说法就回它，没有回空串（不回原文）：服务端原因码（:data:`REASONS`）、MR.ERP 结论、写入前通用检查的码
+    （`express.fail.<码>` / `mrerp.error.<码>`）、电脑回报的「[码] 原文」（:data:`CODES`、`express.error.<码>`）、
+    存成英文原句的服务端说法（有译文的）。ERP 单据与收款（`collection.texts.reason`）共用。"""
+    reason = str(reason or "").strip()
+    if not reason:
+        return ""
     if reason in REASONS:
         return _(REASONS[reason])
     if reason.startswith(MRERP_UNKNOWN):
@@ -165,18 +176,20 @@ def reason_label(state, reason) -> str:
             text = _(key)
             if text != key:
                 return text
-    code = _error_code(reason)
+    from pearnly_core.cc_desktop.wire import ack_rules
+
+    code = ack_rules.error_code(reason)  # 「[码] 原文」：码多为大写，收款单的几个照契约小写
     if code in CODES:
         # 库存不足逐行带物料与仓（12-02 线上：LINE 只说「Express 库存不足」，单据页弹窗才有明细）：LINE、CC、待处理与单据页同一份
         return "\n".join([_(CODES[code]), *stock_shortages(reason)]) if code == "STOCK_INSUFFICIENT" else _(CODES[code])
     if code:
         key = f"express.error.{code}"
         text = _(key)
-        if text != key:
-            return text
+        return text if text != key else ""
     if _BARE_CODE.match(reason) or _CODE_DETAIL.match(reason):
-        return _(STATES.get(state, "Pending"))  # 认不得的原因码不原样给人看（11-15 右栏露出 cancelled）：说状态
-    return reason
+        return ""
+    text = _(reason)  # 存成英文原句的服务端说法：有译文才给
+    return text if text != reason else ""
 
 
 def counts(items) -> dict:

@@ -230,6 +230,7 @@ CC Desktop is out of date. Update CC Desktop and submit again,CC デスクトッ
 CC Desktop is writing this collection,CC デスクトップがこの入金を書き込み中です
 CC Desktop needs an update,CC デスクトップの更新が必要です
 CC Desktop not connected,CC デスクトップが接続されていません
+"CC Desktop on this PC does not have this account set, or cannot write to it. Check the account set chosen in CC Desktop",このパソコンの CC デスクトップにこの会計データがないか、書き込み権限がありません。CC デスクトップで選んだ会計データを確認してください
 Calculation Version,計算バージョン
 Calendar,カレンダー
 "Camera could not start. Allow camera access on an HTTPS page, or enter the code below.",カメラを起動できません。HTTPSページでカメラを許可するか、コードを入力してください。
@@ -411,6 +412,7 @@ Cost Known,原価判明
 Cost of goods sold not set,売上原価が未設定です
 Could not connect to MR.ERP,MR.ERP に接続できません
 Could not create the cash supplier in MR.ERP.,MR.ERP に現金仕入先を作成できませんでした。
+Could not enter this document in Express,この伝票を Express に入力できませんでした
 Could not read the MR.ERP master data.,MR.ERP のマスターデータを読み取れません。
 Could not read this document. Please send it again.,読み取れませんでした。もう一度送ってください
 Could not record this collection,この入金を記録できません
@@ -992,6 +994,7 @@ No Open Shift,未開店
 No account set chosen,会計データが選ばれていません
 No attachments,添付ファイルなし
 No cards are assigned to you,割り当てられたカードはありません
+No cash account is set in Express,Express に現金勘定が設定されていません
 No company is available for this account,このアカウントで使える会社がありません
 No company selected,会社が未選択です
 No computer can write this account set,この会計データに書き込めるパソコンがありません
@@ -1670,9 +1673,11 @@ The file could not be saved. Please try again shortly.,ファイルを保存で�
 The file is larger than 25 MB,ファイルが 25 MB を超えています
 The first row must be the column headings; the sheet needs at least a product name column,1行目は見出し行です。少なくとも商品名の列が必要です
 The fiscal year start month must be between 1 and 12,会計年度の開始月は1〜12の範囲で指定してください
+The invoice balance is less than the amount received,請求書の残高が入金額より少ないです
 The invoice date is in the future. Correct it and submit again,伝票日付が未来です。直して再送信してください
 The invoice date is missing or unreadable. Fill it in and submit again,伝票日付がないか読み取れません。入力して再送信してください
 The invoice date looks wrong. Correct it and submit again,伝票日付がおかしいようです。確認して再送信してください
+The invoice is not in Express,この請求書は Express にありません
 The invoice number is longer than MR.ERP allows. Shorten it and submit again,請求書番号が MR.ERP の上限を超えています。短くして再送信してください
 The invoice number is missing. Add it and submit again.,請求書番号がありません。追加して再送信してください
 The item is not in Express,この商品は Express にありません
@@ -1804,6 +1809,7 @@ This product code already exists,この品目コードは既に存在します
 This product is already initialized in this warehouse; use a stock adjustment,この倉庫の商品は期首登録済みです。在庫調整を使用してください
 This receipt is in a daily summary sent to Express. Refund it instead,このレシートは Express に送った日次集計に入っています。返品にしてください
 This receipt is in a daily summary. Refund it instead,このレシートは日次集計に入っています。返品にしてください
+This receipt type has no usable account in Express,この入金方法には Express で使える勘定科目がありません
 This request was already recorded,このリクエストは登録済みです
 This sale is already voided,この売上はすでに無効です
 This salesman is not available,この営業担当は使えません
@@ -2561,6 +2567,8 @@ express.error.MAPPING_MISSING_ITEM,対応する在庫品目がありません。
 express.error.MISSING_CUSTOMER,顧客がありません。顧客を選択して再送信してください
 express.error.MISSING_REF_NO,請求書番号がありません。追加して再送信してください
 express.error.MISSING_SUPPLIER,仕入先がありません。追加して再送信してください
+express.error.NO_ACCOUNT_SELECTION,このパソコンの CC デスクトップにこの会計データがないか、書き込み権限がありません。CC デスクトップで選んだ会計データを確認してください
+express.error.OPERATOR_ERROR,この伝票を Express に入力できませんでした
 express.error.OPERATOR_EXEMPT_LINES_NEED_PER_ITEM_VAT,この会計データでは免税明細と課税明細を同じ伝票に入れられません。Express で入力してください
 express.error.OPERATOR_UNAVAILABLE,このパソコンでは Express の代行入力ができません
 express.error.PARTY_TYPE_NOT_FOUND,Express にこの種別がありません
@@ -2585,6 +2593,11 @@ express.error.UNIT_CHOICE,単位が未設定です
 express.error.UNIT_CODE_NOT_FOUND,Express にこの単位がありません
 express.error.VOID_DOCUMENT_CHANGED,この伝票は Express で変更されています。Express で確認してください
 express.error.VOID_DOCUMENT_NOT_FOUND,この伝票は Express にありません
+express.error.already_collected,請求書の残高が入金額より少ないです
+express.error.cash_account_missing,Express に現金勘定が設定されていません
+express.error.deposit_account_missing,この帳簿には手付金科目がありません
+express.error.invoice_not_found,この請求書は Express にありません
+express.error.receipt_type_invalid,この入金方法には Express で使える勘定科目がありません
 express.fail.amounts_not_consistent,金額が合いません
 express.fail.bad_or_missing_date,伝票日付がないか読み取れません
 express.fail.entry_not_balanced,仕訳の貸借が合いません

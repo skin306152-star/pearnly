@@ -465,6 +465,7 @@ Corrected Value,修正値
 Cost of goods sold not set,売上原価が未設定です
 Could not connect to MR.ERP,MR.ERP に接続できません
 Could not create the cash supplier in MR.ERP.,MR.ERP に現金仕入先を作成できませんでした。
+Could not enter this document in Express,この伝票を Express に入力できませんでした
 Could not finish,失敗
 Could not read the MR.ERP master data.,MR.ERP のマスターデータを読み取れません。
 Could not read the MR.ERP menus. Try again later.,MR.ERP のメニューを読み込めませんでした。後でもう一度お試しください。
@@ -3728,6 +3729,7 @@ intake.error.MISSING_CUSTOMER,顧客がありません。顧客を選択して�
 intake.error.MISSING_REF_NO,請求書番号がありません。追加して再送信してください
 intake.error.MISSING_SUPPLIER,仕入先がありません。追加して再送信してください
 intake.error.NO_ACCOUNT_SELECTION,このパソコンの CC デスクトップにこの会計データがないか、書き込み権限がありません。CC デスクトップで選んだ会計データを確認してください
+intake.error.OPERATOR_ERROR,この伝票を Express に入力できませんでした
 intake.error.OPERATOR_EXEMPT_LINES_NEED_PER_ITEM_VAT,この会計データでは免税明細と課税明細を同じ伝票に入れられません。Express で入力してください
 intake.error.OPERATOR_UNAVAILABLE,このパソコンでは Express の代行入力ができません
 intake.error.PARTY_TYPE_NOT_FOUND,Express にこの種別がありません

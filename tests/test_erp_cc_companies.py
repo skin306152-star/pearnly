@@ -1149,7 +1149,13 @@ class PendingTests(unittest.TestCase):
         self.assertEqual(dict(re.findall(r'"([^"]+)":\s*"([^"]+)"', table)), pending.REASONS)
         codes = page.split("const EXPRESS_CODES = {", 1)[1].split("};", 1)[0]
         self.assertEqual(dict(re.findall(r'(\w+):\s*"([^"]+)"', codes)), pending.CODES)
-        self.assertEqual(pending.reason_label(E.FAILED, "[SOMETHING_ELSE] raw text"), "[SOMETHING_ELSE] raw text")
+        # 12-03 NLT：电脑回的「[码] 原文」没有译文时不露原文（原文是 CC 桌面版的中文技术信息），说状态；有译文的给译文
+        self.assertEqual(pending.reason_label(E.FAILED, "[SOMETHING_ELSE] 写入失败：索引重建超时"), "Failed")
+        self.assertEqual(pending.reason_label(E.HELD, "[SOMETHING_ELSE] raw text"), "Pending")
+        with mock.patch.object(pending, "_", lambda text: "译:" + text if text.startswith("express.error.") else text):
+            self.assertEqual(pending.reason_label(E.FAILED, "[ACCOUNT_DIR_NOT_ALLOWED] 账套目录不在允许范围"),
+                             "译:express.error.ACCOUNT_DIR_NOT_ALLOWED")
+        self.assertEqual(pending.known_label("[SOMETHING_ELSE] raw text"), "")
         self.assertEqual(pending.reason_label(E.HELD, "plain words"), "plain words")
         # 11-15 线上：右栏待处理露出英文 cancelled（写账件被撤下的原因码）。撤下的几种有词条；认不得的小写码不原样给人看，说状态
         for code in ("cancelled", "replaced", "voided"):
@@ -1164,7 +1170,7 @@ class PendingTests(unittest.TestCase):
         # 迟到写成转人工：已写进 Express（单号在单据上），说「已写进 Express，需人工处理」
         self.assertEqual(pending.reason_label(E.HELD, "cc_desktop.result_unknown:moved_during_write"),
                          "express.reason.writtenNeedsHandling")
-        self.assertIn("/^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)*(:[a-z0-9_,.:]*)?$/.test(info.reason)", page)  # 单据页同一规则
+        self.assertIn("|| info.reason_label || \"\")", page)  # 单据页用服务端同一规则的结果（`api._view` 的 reason_label），不露原文
         # 11-20 线上「需要处理」露出 low_confidence:vendor_missing：「码:细节」没有译文也不原样给人看
         self.assertEqual(pending.reason_label(E.HELD, "some_new_code:detail_a,detail_b"), "Pending")
 

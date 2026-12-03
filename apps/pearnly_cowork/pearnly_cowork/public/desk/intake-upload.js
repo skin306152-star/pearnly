@@ -131,7 +131,8 @@
 			const translated = __(key);
 			if (translated !== key) return code === "STOCK_INSUFFICIENT" ? [translated, ...stock_shortages(text)].join("\n") : translated;
 		}
-		return __(text);
+		// 小助手回报的「[码] 原文」没有词条：不露原文（12-03 NLT），同服务端 `export_facts.reason_text`
+		return /^\[[A-Z0-9_]+\]/.test(text) ? __("Failed") : __(text);
 	};
 	/** 库存不足逐件的说法（「物料 · 仓 01：需要 1，现有 0」）：同服务端 `express_rules.push.common.shortages_in_text` 的解析
 	 * （「物料@仓 need 要 have 有[ item 行][ new]」用「, 」隔开，新物料那一格是品名、可能带空格），同 `export_facts.reason_text`。 */

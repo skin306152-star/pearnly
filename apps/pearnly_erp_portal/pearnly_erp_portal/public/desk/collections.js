@@ -78,7 +78,7 @@
 				shown("docnum", data.ledger === "mrerp" ? __("MR.ERP No.") : __("Express No."), data.docnum),
 				shown("book", __("Account Set"), data.book),
 				shown("total", __("Total"), money(data.total)),
-				...(data.reason ? [shown("reason", __("Reason"), voided?.text || data.reason_text || data.reason, "Small Text")] : []),
+				...(data.reason_text || voided?.text ? [shown("reason", __("Reason"), voided?.text || data.reason_text, "Small Text")] : []),
 				{fieldtype: "Section Break"},
 				{fieldtype: "Table", fieldname: "invoices", label: __("Invoices"), cannot_add_rows: true,
 					cannot_delete_rows: true, in_place_edit: false, read_only: 1,
@@ -151,7 +151,7 @@
 				...(current && !(rows || []).some(row => row.code === current) ? [{value: current, label: current}] : [])];
 			// 写前被电脑拒、退回草稿（`collection.push`，11-14）：原因放最前（同 LINE 还回的卡），改了再放行
 			const returned = card.returned ? [{fieldtype: "Small Text", fieldname: "reason", label: __("Reason"), read_only: 1,
-				default: card.reason_text || String(card.reason || "").replace(/^\[[A-Za-z0-9_]+\]\s*/, "")}, {fieldtype: "Section Break"}] : [];
+				default: card.reason_text}, {fieldtype: "Section Break"}] : [];
 			const fields = [
 				...returned,
 				{fieldtype: "Data", fieldname: "customer", label: __("Customer"), read_only: 1,

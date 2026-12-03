@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / "apps/pearnly_core"))  # 库存不足明细的解�
 
 TABLES = {
     "th": {"The document date is outside the fiscal period.": "วันที่เอกสารอยู่นอกงวดบัญชี",
-           "push.disabled": "ปิดการส่งอยู่", "intake.error.entry_not_balanced": "รายการไม่สมดุล"},
+           "push.disabled": "ปิดการส่งอยู่", "intake.error.entry_not_balanced": "รายการไม่สมดุล", "Failed": "ล้มเหลว"},
     "zh": {"The document date is outside the fiscal period.": "单据日期不在会计期间内", "push.disabled": "推送已关闭",
            "intake.error.entry_not_balanced": "借贷不平", "intake.error.STOCK_INSUFFICIENT": "Express 库存不足",
            "intake.error.stockShort": "{0} · 仓 {1}：需要 {2}，现有 {3}", "All": "全部"},
@@ -87,6 +87,11 @@ class ReasonText(unittest.TestCase):
     def test_helper_codes_match_lower_case_entries(self):
         self.assertEqual(self._reason_text("th")("[ENTRY_NOT_BALANCED] dr != cr"), "รายการไม่สมดุล")
 
+    def test_helper_raw_text_of_an_unknown_code_is_not_shown(self):
+        # 12-03 NLT：小助手回的「[码] 原文」没有词条时不露原文（CC 桌面版的中文技术信息），说「失败」
+        self.assertEqual(self._reason_text("th")("[SOME_NEW_CODE] 写入失败：索引重建超时"), "ล้มเหลว")
+        self.assertNotIn("索引", self._reason_text("zh")("[SOME_NEW_CODE] 写入失败：索引重建超时"))
+
     def test_the_stable_code_of_a_reason(self):
         # 月结台账的异常带 detail（`export_facts.reason_code`）：与 `reason_text` 认码同一套写法；整句原文认不出给空串
         stub = types.SimpleNamespace
@@ -112,6 +117,7 @@ class Sources(unittest.TestCase):
         body = source[source.index("p.intake_push_reason = reason =>"):source.index("const RESULT_UNKNOWN")]
         self.assertIn("if (!code) return text ? __(text) : text;", body)
         self.assertIn("`intake.error.${code.toLowerCase()}`", body)
+        self.assertIn('return /^\\[[A-Z0-9_]+\\]/.test(text) ? __("Failed") : __(text);', body)  # 没有词条的「[码] 原文」不露原文
         # 「码; 原文」同「码:细节」：网页列表与服务端（export_facts）同一条规则
         self.assertIn("(?=$|[:;])/)?.[1];", body)
         self.assertIn('(?=$|[:;])"))', (APP / "push/export_facts.py").read_text())

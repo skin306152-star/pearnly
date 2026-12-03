@@ -14,7 +14,7 @@ from pearnly_core.cc_desktop.wire import ack_rules
 from pearnly_core.express_rules.push import choices as choice_rules
 
 from pearnly_erp_portal.access import guard
-from pearnly_erp_portal.express import choices, contracts, conversation, facts, masters, pos_day, prepare, push, target, waiting
+from pearnly_erp_portal.express import choices, contracts, conversation, facts, masters, pending, pos_day, prepare, push, target, waiting
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.mrerp import contracts as mrerp_contracts, push as mrerp_push
 
@@ -221,6 +221,7 @@ def _view(doctype, row):
     if not push.enabled(row.company):
         # 断开了：只看状态、Express 单号与原因（已断开的照实写），不再给选、再写一次
         return {"state": row.ledger_state or "", "docnum": row.ledger_docnum or "", "reason": row.ledger_reason or "",
+                "reason_label": pending.known_label(row.ledger_reason),
                 "void": row.get("ledger_void_state") or "", "needed": [], "can_answer": False, "can_retry": False,
                 "can_mark_handled": False, "vat_whole": bool(row.get("vat_whole_document")), "waiting": ""}
     data = facts.load(row.ledger_book) if row.ledger_book else None
@@ -232,12 +233,15 @@ def _view(doctype, row):
         # 已写进 Express、又在 ERP 作废的：看作废那一件（转人工的能重试，电脑重核原单再作废）
         void_job = jobs.find_by_name(row.ledger_void_job) if row.ledger_void_job else None
         return {"state": row.ledger_state or "", "docnum": row.ledger_docnum or "", "reason": row.ledger_void_reason or "",
+                "reason_label": pending.known_label(row.ledger_void_reason),
                 "void": row.ledger_void_state, "needed": [], "can_answer": False,
                 "can_retry": bool(void_job and void_job["status"] == "manual") and guard.has(CAPABILITIES[doctype][1]),
                 # 作废那一件排队中、此刻在等 Express 关闭（同下）
                 "waiting": waiting.of_job(row.ledger_void_state, row.ledger_void_job)}
     stuck = _pos_stuck(doctype, row, job)
     return {"state": row.ledger_state or "", "docnum": row.ledger_docnum or "", "reason": row.ledger_reason or "",
+            # 原因的四语说法（认不出的空，页面不露原文，`pending.known_label`，12-03 NLT）
+            "reason_label": pending.known_label(row.ledger_reason),
             # 「没有账套」说出日期与已连接各本的期间（用户 11-14）；单上记的本对话账套没连接时照实说那本（每分钟再看，连上接着写）
             "reason_text": (target.recorded_missing_text() if conversation.recorded(row)
                             else target.company_no_book_text(row.company, row.day) if row.get("day") else "")

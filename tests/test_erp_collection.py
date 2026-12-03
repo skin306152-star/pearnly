@@ -2103,7 +2103,16 @@ class CollectionDate(TwoBooks):
 
         self.assertEqual(texts.reason("[PERIOD_LOCKED] accounting period of 2024-12-31 is locked in Express"),
                          "express.reason.periodLocked")
-        self.assertEqual(texts.reason("[X] other"), "other")
+        # 12-03 NLT：认不出的码不露电脑回的原文（CC 桌面版的中文技术信息），说「无法录入此收款」；认得的按码给四语
+        self.assertEqual(texts.reason("[X] 写入失败：索引重建超时"), "Could not record this collection")
+        from pearnly_erp_portal.express import pending
+
+        with mock.patch.object(pending, "_", lambda text: "译:" + text if text.startswith("express.error.") else text):
+            self.assertEqual(texts.reason("[ACCOUNT_DIR_NOT_ALLOWED] 账套目录 Z:NLT2565 不在允许范围"),
+                             "译:express.error.ACCOUNT_DIR_NOT_ALLOWED")
+            self.assertEqual(texts.reason("[already_collected] IV1 余额不足"), "译:express.error.already_collected")
+        self.assertEqual(texts.reason("collection.busy"), "CC Desktop is writing this collection")
+        self.assertEqual(texts.reason("cancelled"), "Cancelled")
         self.assertEqual(texts.reason("[deposit_account_missing] deposits 300 taken off but no deposit account"),
                          "Deposit is not set up for this account set")
 

@@ -4,7 +4,7 @@ from io import BytesIO
 import frappe
 from frappe import _
 
-from pearnly_erp_portal.collection import contracts, records
+from pearnly_erp_portal.collection import contracts, records, texts
 
 HEAD = (("name", "ID"), ("doc_date", "Collection Date"), ("collector_name", "Collector"), ("source", "Source"),
         ("customer", "Customer Code"), ("customer_name", "Customer Name"), ("total", "Total"), ("cash", "Cash"),
@@ -30,6 +30,8 @@ def _cell(row, key):
         value = _(contracts.RESULT_UNKNOWN) if contracts.result_unknown(value, row.get("reason")) else _(f"erp.collection.status.{value}")
     elif key == "source" and value:
         value = _(f"erp.collection.source.{value}")
+    elif key == "reason" and value:
+        value = texts.reason(value)  # 同收款页弹窗：按码给四语，不导出电脑回的原文（12-03 NLT）
     return _value(value)
 
 

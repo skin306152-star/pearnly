@@ -53,6 +53,8 @@ def reason_text(reason):
                 translated = _(key)
                 if translated != key:
                     return "\n".join([translated, *_shortages(text)]) if match.group(1) == "STOCK_INSUFFICIENT" else translated
+            if pattern is _REASON_CODES[0]:
+                return _("Failed")  # 小助手回报的「[码] 原文」没有词条：不露原文（12-03 NLT），`scripts/check-express-error-copy.py` 拦漏词条
             return _(text)
     return _(text) if text else text
 

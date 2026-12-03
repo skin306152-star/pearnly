@@ -230,6 +230,7 @@ CC Desktop is out of date. Update CC Desktop and submit again,CC Desktop is out 
 CC Desktop is writing this collection,CC Desktop is writing this collection
 CC Desktop needs an update,CC Desktop needs an update
 CC Desktop not connected,CC Desktop not connected
+"CC Desktop on this PC does not have this account set, or cannot write to it. Check the account set chosen in CC Desktop","CC Desktop on this PC does not have this account set, or cannot write to it. Check the account set chosen in CC Desktop"
 Calculation Version,Calculation Version
 Calendar,Calendar
 "Camera could not start. Allow camera access on an HTTPS page, or enter the code below.","Camera could not start. Allow camera access on an HTTPS page, or enter the code below."
@@ -411,6 +412,7 @@ Cost Known,Cost Known
 Cost of goods sold not set,Cost of goods sold not set
 Could not connect to MR.ERP,Could not connect to MR.ERP
 Could not create the cash supplier in MR.ERP.,Could not create the cash supplier in MR.ERP.
+Could not enter this document in Express,Could not enter this document in Express
 Could not read the MR.ERP master data.,Could not read the MR.ERP master data.
 Could not read this document. Please send it again.,Could not read this document. Please send it again.
 Could not record this collection,Could not record this collection
@@ -992,6 +994,7 @@ No Open Shift,No Open Shift
 No account set chosen,No account set chosen
 No attachments,No attachments
 No cards are assigned to you,No cards are assigned to you
+No cash account is set in Express,No cash account is set in Express
 No company is available for this account,No company is available for this account
 No company selected,No company selected
 No computer can write this account set,No computer can write this account set
@@ -1670,9 +1673,11 @@ The file could not be saved. Please try again shortly.,The file could not be sav
 The file is larger than 25 MB,The file is larger than 25 MB
 The first row must be the column headings; the sheet needs at least a product name column,The first row must be the column headings; the sheet needs at least a product name column
 The fiscal year start month must be between 1 and 12,The fiscal year start month must be between 1 and 12
+The invoice balance is less than the amount received,The invoice balance is less than the amount received
 The invoice date is in the future. Correct it and submit again,The invoice date is in the future. Correct it and submit again
 The invoice date is missing or unreadable. Fill it in and submit again,The invoice date is missing or unreadable. Fill it in and submit again
 The invoice date looks wrong. Correct it and submit again,The invoice date looks wrong. Correct it and submit again
+The invoice is not in Express,The invoice is not in Express
 The invoice number is longer than MR.ERP allows. Shorten it and submit again,The invoice number is longer than MR.ERP allows. Shorten it and submit again
 The invoice number is missing. Add it and submit again.,The invoice number is missing. Add it and submit again.
 The item is not in Express,The item is not in Express
@@ -1804,6 +1809,7 @@ This product code already exists,This product code already exists
 This product is already initialized in this warehouse; use a stock adjustment,This product is already initialized in this warehouse; use a stock adjustment
 This receipt is in a daily summary sent to Express. Refund it instead,This receipt is in a daily summary sent to Express. Refund it instead
 This receipt is in a daily summary. Refund it instead,This receipt is in a daily summary. Refund it instead
+This receipt type has no usable account in Express,This receipt type has no usable account in Express
 This request was already recorded,This request was already recorded
 This sale is already voided,This sale is already voided
 This salesman is not available,This salesman is not available
@@ -2561,6 +2567,8 @@ express.error.MAPPING_MISSING_ITEM,The matching stock item is missing. Choose it
 express.error.MISSING_CUSTOMER,The customer is missing. Choose the customer and submit again.
 express.error.MISSING_REF_NO,The invoice number is missing. Add it and submit again.
 express.error.MISSING_SUPPLIER,The supplier is missing. Add it and submit again.
+express.error.NO_ACCOUNT_SELECTION,"CC Desktop on this PC does not have this account set, or cannot write to it. Check the account set chosen in CC Desktop"
+express.error.OPERATOR_ERROR,Could not enter this document in Express
 express.error.OPERATOR_EXEMPT_LINES_NEED_PER_ITEM_VAT,Exempt and taxable lines cannot be mixed in this account set. Enter this document in Express
 express.error.OPERATOR_UNAVAILABLE,This computer cannot enter documents into Express
 express.error.PARTY_TYPE_NOT_FOUND,Type not found in Express
@@ -2585,6 +2593,11 @@ express.error.UNIT_CHOICE,Unit not set
 express.error.UNIT_CODE_NOT_FOUND,Unit not found in Express
 express.error.VOID_DOCUMENT_CHANGED,This document was changed in Express. Check it in Express
 express.error.VOID_DOCUMENT_NOT_FOUND,This document is not in Express
+express.error.already_collected,The invoice balance is less than the amount received
+express.error.cash_account_missing,No cash account is set in Express
+express.error.deposit_account_missing,Deposit is not set up for this account set
+express.error.invoice_not_found,The invoice is not in Express
+express.error.receipt_type_invalid,This receipt type has no usable account in Express
 express.fail.amounts_not_consistent,Amounts do not add up
 express.fail.bad_or_missing_date,Document date missing or unreadable
 express.fail.entry_not_balanced,Entry does not balance

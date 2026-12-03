@@ -230,6 +230,7 @@ CC Desktop is out of date. Update CC Desktop and submit again,CC 桌面版版本
 CC Desktop is writing this collection,CC 桌面版正在写入此收款
 CC Desktop needs an update,CC 桌面版需更新
 CC Desktop not connected,CC 桌面版未连接
+"CC Desktop on this PC does not have this account set, or cannot write to it. Check the account set chosen in CC Desktop",此电脑的 CC 桌面版中没有此账套或无写入权限，请检查 CC 桌面版所选账套
 Calculation Version,计算版本
 Calendar,日历
 "Camera could not start. Allow camera access on an HTTPS page, or enter the code below.",摄像头无法启动。请在 HTTPS 页面允许摄像头权限，或手动输入编码。
@@ -411,6 +412,7 @@ Cost Known,成本已知
 Cost of goods sold not set,出库成本未定
 Could not connect to MR.ERP,无法连接 MR.ERP
 Could not create the cash supplier in MR.ERP.,未能在 MR.ERP 中建立现金供应商。
+Could not enter this document in Express,未能录入 Express
 Could not read the MR.ERP master data.,无法读取 MR.ERP 主档。
 Could not read this document. Please send it again.,识别失败，请重新发送
 Could not record this collection,无法录入此收款
@@ -992,6 +994,7 @@ No Open Shift,尚未开班
 No account set chosen,未选择账套
 No attachments,无附件
 No cards are assigned to you,暂无分配给您的卡片
+No cash account is set in Express,Express 未设置现金科目
 No company is available for this account,此账号无可用公司
 No company selected,未选公司
 No computer can write this account set,没有能写此账套的电脑
@@ -1670,9 +1673,11 @@ The file could not be saved. Please try again shortly.,文件保存失败，请�
 The file is larger than 25 MB,文件超过 25 MB
 The first row must be the column headings; the sheet needs at least a product name column,第一行须为表头，且表格中至少包含物料名称列
 The fiscal year start month must be between 1 and 12,会计年度的起始月份必须在 1 到 12 之间
+The invoice balance is less than the amount received,发票余额少于本次收款
 The invoice date is in the future. Correct it and submit again,票面日期晚于当前日期，请更正后重新提交
 The invoice date is missing or unreadable. Fill it in and submit again,票面日期缺失或无法识别，请补填后重新提交
 The invoice date looks wrong. Correct it and submit again,票面日期可能有误，请核对后重新提交
+The invoice is not in Express,Express 中没有此发票
 The invoice number is longer than MR.ERP allows. Shorten it and submit again,发票号超出 MR.ERP 允许的长度，请缩短后重新提交
 The invoice number is missing. Add it and submit again.,缺少发票号，请补充后重新提交
 The item is not in Express,Express 中没有这件商品
@@ -1804,6 +1809,7 @@ This product code already exists,该物料编码已存在
 This product is already initialized in this warehouse; use a stock adjustment,该物料在此仓库已录入期初，请使用库存调整
 This receipt is in a daily summary sent to Express. Refund it instead,此小票已计入写进 Express 的收银日汇总，请改用退货
 This receipt is in a daily summary. Refund it instead,此小票已计入收银日汇总，请改用退货
+This receipt type has no usable account in Express,此收款方式在 Express 中没有可用科目
 This request was already recorded,该请求已记录
 This sale is already voided,该销售单已作废
 This salesman is not available,此销售员不可用
@@ -2561,6 +2567,8 @@ express.error.MAPPING_MISSING_ITEM,缺少对应存货，请选择后重新提交
 express.error.MISSING_CUSTOMER,缺少客户，请选择客户后重新提交
 express.error.MISSING_REF_NO,缺少发票号，请补充后重新提交
 express.error.MISSING_SUPPLIER,缺少供应商，请补充后重新提交
+express.error.NO_ACCOUNT_SELECTION,此电脑的 CC 桌面版中没有此账套或无写入权限，请检查 CC 桌面版所选账套
+express.error.OPERATOR_ERROR,未能录入 Express
 express.error.OPERATOR_EXEMPT_LINES_NEED_PER_ITEM_VAT,此账套的单据不能同时有免税行和应税行，请在 Express 中录入
 express.error.OPERATOR_UNAVAILABLE,此电脑不能代录 Express
 express.error.PARTY_TYPE_NOT_FOUND,Express 中没有此类型
@@ -2585,6 +2593,11 @@ express.error.UNIT_CHOICE,单位未定
 express.error.UNIT_CODE_NOT_FOUND,Express 中没有此单位
 express.error.VOID_DOCUMENT_CHANGED,此单在 Express 中已被修改，请在 Express 中核对
 express.error.VOID_DOCUMENT_NOT_FOUND,Express 中找不到此单
+express.error.already_collected,发票余额少于本次收款
+express.error.cash_account_missing,Express 未设置现金科目
+express.error.deposit_account_missing,此账套未设置定金科目
+express.error.invoice_not_found,Express 中没有此发票
+express.error.receipt_type_invalid,此收款方式在 Express 中没有可用科目
 express.fail.amounts_not_consistent,金额合计不一致
 express.fail.bad_or_missing_date,单据日期缺失或无法识别
 express.fail.entry_not_balanced,分录借贷不平

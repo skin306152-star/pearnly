@@ -238,9 +238,9 @@
 		const info = await p.call(api + "document_express", {doctype, name}, "POST");
 		const direction = doctype === "Purchase Document" ? "purchase" : "sales";
 		const mrerp_ledger = info.ledger === "mrerp";  // 同一个弹窗按账本来源取标题与单号栏（服务端 `ledger_of`）
-		// CC 桌面版回报的「[错误码] 原文」：认得的码给译文（会计期间已关账等），其余原样
+		// CC 桌面版回报的「[错误码] 原文」：认得的码给译文（会计期间已关账等）；认不出的不露原文（服务端 `reason_label`，12-03 NLT）
 		const code = (info.reason || "").match(/^\[([A-Z0-9_]+)\]/)?.[1];
-		// 其余电脑回报的码照 Cowork 同一套文案（`express.error.<码>`），没有译文的才原样
+		// 其余电脑回报的码照 Cowork 同一套文案（`express.error.<码>`）
 		const coded = code && __(`express.error.${code}`) !== `express.error.${code}` ? `express.error.${code}` : "";
 		// MR.ERP 账本的单（同 `express.pending.reason_label`）：结果不明一句；共用层的「码」「码:细节」「码; 原文」用 `mrerp.error.<码>`
 		const bare = (info.reason || "").match(/^(ERR_[A-Z0-9_]+|[a-z][a-z0-9_]*)(?=$|[:;])/)?.[1];
@@ -262,7 +262,7 @@
 		const reason = waiting ? waiting : computer ? computer : info.reason_text ? info.reason_text
 			: info.reason && !info.reason.startsWith("choice_needed") && info.state !== "detached"
 			? [__(EXPRESS_REASONS[info.reason] || EXPRESS_CODES[code] || coded || mrerp
-				|| (/^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*(:[a-z0-9_,.:]*)?$/.test(info.reason) ? "" : info.reason)), ...shortages].filter(Boolean).join("\n")
+				|| info.reason_label || ""), ...shortages].filter(Boolean).join("\n")
 			// 已断开：原因写「未写入 Express（已断开）」；核对不一致：原因写「核对不一致」（状态词都是「失败」）
 			: info.state === "detached" ? __("express.state.detached") : info.state === "mismatch" ? __("express.reason.mismatch") : "";
 		const fields = [

@@ -230,6 +230,7 @@ CC Desktop is out of date. Update CC Desktop and submit again,CC เดสก์
 CC Desktop is writing this collection,CC เดสก์ท็อปกำลังบันทึกรายการนี้
 CC Desktop needs an update,CC เดสก์ท็อปต้องอัปเดต
 CC Desktop not connected,CC เดสก์ท็อปไม่ได้เชื่อมต่อ
+"CC Desktop on this PC does not have this account set, or cannot write to it. Check the account set chosen in CC Desktop",CC เดสก์ท็อปในเครื่องนี้ไม่มีชุดบัญชีนี้หรือไม่มีสิทธิ์บันทึก กรุณาตรวจสอบชุดบัญชีที่เลือกใน CC เดสก์ท็อป
 Calculation Version,เวอร์ชันการคำนวณ
 Calendar,ปฏิทิน
 "Camera could not start. Allow camera access on an HTTPS page, or enter the code below.",ไม่สามารถเปิดกล้องได้ กรุณาอนุญาตการเข้าถึงกล้องบนหน้า HTTPS หรือป้อนรหัสด้วยตนเอง
@@ -411,6 +412,7 @@ Cost Known,ทราบต้นทุนแล้ว
 Cost of goods sold not set,ยังไม่ได้กำหนดต้นทุนขาย
 Could not connect to MR.ERP,เชื่อมต่อ MR.ERP ไม่ได้
 Could not create the cash supplier in MR.ERP.,สร้างผู้จำหน่ายเงินสดใน MR.ERP ไม่สำเร็จ
+Could not enter this document in Express,บันทึกเอกสารนี้ลงใน Express ไม่สำเร็จ
 Could not read the MR.ERP master data.,ไม่สามารถอ่านข้อมูลหลักจาก MR.ERP ได้
 Could not read this document. Please send it again.,ไม่สามารถอ่านเอกสารได้ กรุณาส่งใหม่อีกครั้ง
 Could not record this collection,บันทึกการรับชำระนี้ไม่ได้
@@ -992,6 +994,7 @@ No Open Shift,ยังไม่เปิดกะ
 No account set chosen,ยังไม่ได้เลือกชุดบัญชี
 No attachments,ไม่มีไฟล์แนบ
 No cards are assigned to you,ยังไม่มีการ์ดที่มอบหมายให้คุณ
+No cash account is set in Express,ยังไม่ได้ตั้งบัญชีเงินสดใน Express
 No company is available for this account,บัญชีนี้ไม่มีบริษัทที่ใช้งานได้
 No company selected,ยังไม่ได้เลือกบริษัท
 No computer can write this account set,ไม่มีเครื่องที่บันทึกชุดบัญชีนี้ได้
@@ -1670,9 +1673,11 @@ The file could not be saved. Please try again shortly.,บันทึกไฟ�
 The file is larger than 25 MB,ไฟล์ใหญ่เกิน 25 MB
 The first row must be the column headings; the sheet needs at least a product name column,แถวแรกต้องเป็นหัวคอลัมน์ และต้องมีคอลัมน์ชื่อสินค้าอย่างน้อยหนึ่งคอลัมน์
 The fiscal year start month must be between 1 and 12,เดือนเริ่มต้นปีบัญชีต้องอยู่ระหว่าง 1 ถึง 12
+The invoice balance is less than the amount received,ยอดคงค้างของใบกำกับน้อยกว่ายอดรับชำระ
 The invoice date is in the future. Correct it and submit again,วันที่เอกสารเป็นวันในอนาคต กรุณาแก้แล้วส่งใหม่
 The invoice date is missing or unreadable. Fill it in and submit again,ไม่มีวันที่เอกสารหรืออ่านไม่ได้ กรุณากรอกแล้วส่งใหม่
 The invoice date looks wrong. Correct it and submit again,วันที่เอกสารอาจไม่ถูกต้อง กรุณาตรวจสอบแล้วส่งใหม่
+The invoice is not in Express,ไม่พบใบกำกับนี้ใน Express
 The invoice number is longer than MR.ERP allows. Shorten it and submit again,เลขที่เอกสารยาวเกินกว่าที่ MR.ERP รองรับ กรุณาแก้ให้สั้นลงแล้วส่งใหม่
 The invoice number is missing. Add it and submit again.,ไม่มีเลขที่เอกสาร กรุณาเพิ่มแล้วส่งใหม่
 The item is not in Express,ไม่มีสินค้านี้ใน Express
@@ -1804,6 +1809,7 @@ This product code already exists,รหัสสินค้านี้มี�
 This product is already initialized in this warehouse; use a stock adjustment,สินค้านี้ในคลังนี้บันทึกยอดยกมาแล้ว กรุณาใช้การปรับปรุงสต็อก
 This receipt is in a daily summary sent to Express. Refund it instead,ใบเสร็จนี้อยู่ในยอดสรุปรายวันที่ส่งเข้า Express แล้ว กรุณาใช้การคืนสินค้าแทน
 This receipt is in a daily summary. Refund it instead,ใบเสร็จนี้อยู่ในยอดสรุปรายวันแล้ว กรุณาใช้การคืนสินค้าแทน
+This receipt type has no usable account in Express,ประเภทการรับชำระนี้ไม่มีบัญชีที่ใช้ได้ใน Express
 This request was already recorded,คำขอนี้ถูกบันทึกแล้ว
 This sale is already voided,เอกสารขายนี้ถูกยกเลิกแล้ว
 This salesman is not available,พนักงานขายนี้ใช้ไม่ได้
@@ -2561,6 +2567,8 @@ express.error.MAPPING_MISSING_ITEM,ไม่มีสินค้าที่จ
 express.error.MISSING_CUSTOMER,ไม่มีข้อมูลลูกค้า กรุณาเลือกลูกค้าแล้วส่งใหม่
 express.error.MISSING_REF_NO,ไม่มีเลขที่เอกสาร กรุณาเพิ่มแล้วส่งใหม่
 express.error.MISSING_SUPPLIER,ไม่มีข้อมูลผู้จำหน่าย กรุณาเพิ่มแล้วส่งใหม่
+express.error.NO_ACCOUNT_SELECTION,CC เดสก์ท็อปในเครื่องนี้ไม่มีชุดบัญชีนี้หรือไม่มีสิทธิ์บันทึก กรุณาตรวจสอบชุดบัญชีที่เลือกใน CC เดสก์ท็อป
+express.error.OPERATOR_ERROR,บันทึกเอกสารนี้ลงใน Express ไม่สำเร็จ
 express.error.OPERATOR_EXEMPT_LINES_NEED_PER_ITEM_VAT,ชุดบัญชีนี้ใส่รายการยกเว้นภาษีและรายการที่มีภาษีในเอกสารเดียวกันไม่ได้ กรุณาบันทึกใน Express
 express.error.OPERATOR_UNAVAILABLE,คอมพิวเตอร์เครื่องนี้บันทึกแทนใน Express ไม่ได้
 express.error.PARTY_TYPE_NOT_FOUND,ไม่พบประเภทนี้ใน Express
@@ -2585,6 +2593,11 @@ express.error.UNIT_CHOICE,ยังไม่ได้กำหนดหน่ว
 express.error.UNIT_CODE_NOT_FOUND,ไม่พบหน่วยนับนี้ใน Express
 express.error.VOID_DOCUMENT_CHANGED,เอกสารนี้ถูกแก้ไขใน Express แล้ว กรุณาตรวจสอบใน Express
 express.error.VOID_DOCUMENT_NOT_FOUND,ไม่พบเอกสารนี้ใน Express
+express.error.already_collected,ยอดคงค้างของใบกำกับน้อยกว่ายอดรับชำระ
+express.error.cash_account_missing,ยังไม่ได้ตั้งบัญชีเงินสดใน Express
+express.error.deposit_account_missing,ชุดบัญชีนี้ยังไม่ได้ตั้งบัญชีเงินมัดจำ
+express.error.invoice_not_found,ไม่พบใบกำกับนี้ใน Express
+express.error.receipt_type_invalid,ประเภทการรับชำระนี้ไม่มีบัญชีที่ใช้ได้ใน Express
 express.fail.amounts_not_consistent,ยอดรวมไม่ตรงกัน
 express.fail.bad_or_missing_date,ไม่มีวันที่เอกสารหรืออ่านไม่ได้
 express.fail.entry_not_balanced,ยอดเดบิตและเครดิตไม่เท่ากัน
