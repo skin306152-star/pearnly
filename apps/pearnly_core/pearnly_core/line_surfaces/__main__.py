@@ -181,14 +181,19 @@ def prune_channels(product, *, apply, only_sites=(), blocked=(), emit=None) -> d
             summary["skipped"][label] = skip
         elif apply and row["deletable"]:
             # 上限保护：一次删的不能超过「总数 − 正在用的」；正在用的一套都没有也停（多半是读漏了，删下去就是全删）
-            if row["in_use"] == 0 or len(row["deletable"]) > row["total"] - row["in_use"]:
-                summary["failed"][label] = f"guard: {len(row['deletable'])} to delete, {row['total']} total, {row['in_use']} in use"
+            # 当前配置引用的编号有不在列表里的：列表读漏了，照它删不安全
+            if row["in_use"] == 0 or row["missing_current"] or len(row["deletable"]) > row["total"] - row["in_use"]:
+                summary["failed"][label] = (f"guard: {len(row['deletable'])} to delete, {row['total']} total, "
+                                            f"{row['in_use']} in use, {len(row['missing_current'])} referenced but not listed")
                 rehearsal_failed |= rehearsal
                 line_row["guard"] = summary["failed"][label]
+                summary["channels"][label] = line_row
                 emit("PRUNE " + json.dumps(line_row, ensure_ascii=False, sort_keys=True))
                 continue
             try:
-                done = _in_site(row["sites"][0], lambda: prune.delete([menu_id for menu_id, _ in row["deletable"]]))
+                ids = [menu_id for menu_id, _ in row["deletable"]]
+                done = _in_site(row["sites"][0],
+                                lambda: prune.delete_unused(product, line_surfaces.declared(product)[0], ids))
                 line_row["after"] = _in_site(row["sites"][0], lambda: prune.count(product))
                 line_row.update(deleted=done["deleted"], failed=len(done["failed"]))
                 summary["deleted"] += done["deleted"]

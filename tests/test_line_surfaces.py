@@ -6,6 +6,7 @@
 Run with Frappe installed (candidate image). No Site, database, LINE, Redis or network:
 LINE, the lock store, the hooks and the site config are stand-ins.
 """
+import contextlib
 import importlib
 import json
 import unittest
@@ -668,6 +669,7 @@ class Runner(unittest.TestCase):
                 patch("pearnly_core.line.can_send", lambda: True), \
                 patch.object(prune, "site_facts", lambda product, m: facts[fake.site]), \
                 patch.object(prune, "delete", delete), \
+                patch.object(prune, "_lock", lambda product: contextlib.nullcontext()), \
                 patch.object(prune, "count", lambda product: remaining[fake.site]), \
                 patch("builtins.print", lambda text, **k: lines.append(text)):
             code = runner.main([*argv[:1], "--product", "erp", *argv[1:]])
@@ -735,6 +737,32 @@ class Runner(unittest.TestCase):
         self.assertEqual((code, self.deleted), (1, []))
         self.assertIn("guard", summary["failed"]["prune C1"])
         self.assertIn("test tenants", summary["pruned"]["skipped"]["C2"])
+        self.assertIn("C1", summary["pruned"]["channels"])
+        # 当前配置引用的编号不在频道列表里（列表读漏了）：不删
+        facts["testerp.pearnly.com"].update(keep={"a"}, current={"a", "gone"})
+        self.deleted = []
+        code, summary, _ = self.prune_main(sites, facts, "sync")
+        self.assertEqual((code, self.deleted), (1, []))
+        self.assertIn("1 referenced but not listed", summary["failed"]["prune C1"])
+        # 开户还没发布完的站点（配置空）所在频道不删
+        facts["testerp.pearnly.com"].update(current={"a"}, published=False)
+        code, summary, _ = self.prune_main(sites, facts, "sync")
+        self.assertEqual(self.deleted, [("gize.pearnly.com", ["d"])])
+        self.assertIn("not published yet", summary["pruned"]["skipped"]["C1"])
+
+    def test_the_delete_rereads_what_is_in_use_under_the_publish_lock(self):
+        """计划与真删之间发布切了配置：此刻新引用的不删；锁与发布同一把。"""
+        from pearnly_core.line_surfaces import prune
+
+        taken, gone = [], []
+        lock = MagicMock(__enter__=lambda self: taken.append("in"), __exit__=lambda self, *a: taken.append("out"))
+        store = MagicMock(make_key=lambda key: key, lock=lambda key, **kw: taken.append(key) or lock)
+        with patch("pearnly_core.execution.state.store", lambda: store), \
+                patch.object(prune, "site_facts", lambda product, module: {"keep": {"b"}}), \
+                patch.object(prune, "delete", lambda ids: gone.extend(ids) or {"deleted": len(ids), "failed": {}}):
+            prune.delete_unused("erp", object(), ["a", "b", "c"])
+        self.assertEqual(gone, ["a", "c"])
+        self.assertEqual(taken, ["pearnly:erp:publish-menu", "in", "out"])
 
     def test_apply_only_goes_with_prune(self):
         with self.assertRaises(SystemExit):

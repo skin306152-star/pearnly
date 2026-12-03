@@ -37,6 +37,7 @@ def site_facts(product: str, module) -> dict:
     keep = set()
     for key in (module.CONFIG, module.PREVIOUS):
         keep.update(value for value in (frappe.conf.get(key) or {}).values() if value)
+    current = {value for value in (frappe.conf.get(module.CONFIG) or {}).values() if value}
     default = (rich_menu.call("GET", "user/all/richmenu", missing_ok=True) or {}).get("richMenuId")
     if default:
         keep.add(default)
@@ -44,7 +45,9 @@ def site_facts(product: str, module) -> dict:
     keep.update(line_surfaces._mounts(module, set()).values())
     menus = {item["richMenuId"]: item["name"] for item in rich_menu.call("GET", "richmenu/list").get("richmenus", [])
              if str(item.get("name") or "").startswith(prefix(product))}
-    return {"channel": channel, "keep": keep, "menus": menus}
+    # current：本站配置当前引用的编号（上限保护用：它们必须都在频道列表里，否则列表读漏了）；
+    # published：开户还没发布过的站点（正在 set_line 也可能是这样）所在的频道不删，免得删掉它刚建、还没记进配置的菜单
+    return {"channel": channel, "keep": keep, "menus": menus, "current": current, "published": bool(current)}
 
 
 def plan(product: str, facts: dict) -> dict:
@@ -58,17 +61,24 @@ def plan(product: str, facts: dict) -> dict:
     for site, row in sorted(facts.items()):
         if "error" in row:
             continue
-        group = channels.setdefault(row["channel"], {"sites": [], "keep": set(), "menus": {}})
+        group = channels.setdefault(row["channel"], {"sites": [], "keep": set(), "menus": {}, "current": set(),
+                                                     "unpublished": []})
         group["sites"].append(site)
         group["keep"] |= row["keep"]
         group["menus"].update(row["menus"])
+        group["current"] |= row.get("current", set())
+        if not row.get("published", True):
+            group["unpublished"].append(site)
     out = {}
     for channel, group in channels.items():
         deletable = sorted((menu_id, name) for menu_id, name in group["menus"].items() if menu_id not in group["keep"])
         in_use = sum(1 for menu_id in group["menus"] if menu_id in group["keep"])
+        skip = (f"unreadable sites: {broken}" if broken else "") \
+            or (f"not published yet: {group['unpublished']}" if group["unpublished"] else "")
         out[channel] = {"sites": group["sites"], "total": len(group["menus"]), "in_use": in_use,
-                        "kept": len(group["menus"]) - len(deletable), "deletable": deletable,
-                        "skip": f"unreadable sites: {broken}" if broken else ""}
+                        "kept": len(group["menus"]) - len(deletable), "deletable": deletable, "skip": skip,
+                        # 当前配置引用、却不在频道列表里的编号：列表读漏了（或配置指着已删的），不能照这份列表删
+                        "missing_current": sorted(group["current"] - set(group["menus"]))}
     return out
 
 
@@ -76,6 +86,21 @@ def count(product: str) -> int:
     """当前站点频道上本产品前缀的菜单还有几套（删完回读写进 PRUNE 行）。"""
     return sum(1 for item in rich_menu.call("GET", "richmenu/list").get("richmenus", [])
                if str(item.get("name") or "").startswith(prefix(product)))
+
+
+def _lock(product: str):
+    """与这个产品的 ``publish()`` 同一把锁（``pearnly:<产品>:publish-menu``）：发布正在建菜单、还没把编号记进配置时不删。"""
+    from pearnly_core.execution import state
+
+    store = state.store()
+    return store.lock(store.make_key(f"pearnly:{product}:publish-menu"), timeout=900, blocking_timeout=120)
+
+
+def delete_unused(product: str, module, menu_ids) -> dict:
+    """拿着发布锁、按此刻重新读的保留集合再筛一遍，然后删（计划与真删之间若有发布切了配置，新引用的不会被删）。"""
+    with _lock(product):
+        keep = site_facts(product, module)["keep"]
+        return delete([menu_id for menu_id in menu_ids if menu_id not in keep])
 
 
 def delete(menu_ids) -> dict:
