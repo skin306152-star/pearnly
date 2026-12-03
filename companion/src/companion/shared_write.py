@@ -52,6 +52,7 @@ class Append:
     table: str
     values: Dict[str, Value]
     native: bool = True      # 行号类字段照原生右对齐（``dbf_schema.append_native``）；False = 同 ``table.append`` 原样写
+    verbatim: Tuple[str, ...] = ()   # 这几栏按原样字节写（不去两头空白、不右对齐；例：ARTRNRM.SEQNUM 原生「  1     」）
 
 
 @dataclass(frozen=True)
@@ -68,7 +69,14 @@ class Add:
     deltas: Dict[str, Decimal]
 
 
-Op = Union[Append, Swap, Add]
+@dataclass(frozen=True)
+class Delete:
+    """打删除标记（同 Express 作废留痕）：锁行 → 删 → 解锁；撤销 = 取消删除标记。"""
+    table: str
+    recno: int
+
+
+Op = Union[Append, Swap, Add, Delete]
 
 
 class Conflict(Exception):
@@ -147,6 +155,8 @@ def _text(name: str, kind: _Field, value: Value, right: bool = True, written: bo
             text = text.rjust(kind.length)
         return text
     if kind.kind in "NF":
+        if value is None and written:
+            return ""   # 同 dbf 库：None 写成全空白（W4：作废把 GLJNLIT.AMOUNT 写成 None）
         number = Decimal(str(value or 0))
         return f"{number:.{kind.decimals}f}"
     if kind.kind in "BYI":
@@ -164,6 +174,11 @@ def _hex(name: str, kind: _Field, value: Value, right: bool = True, written: boo
     if kind.kind == "C":
         raw = raw[:kind.length]
     return raw.hex().upper()
+
+
+def _raw_hex(kind: _Field, value: Value) -> str:
+    """按原样字节（``Append.verbatim``）：不去空白、不右对齐，只截到栏宽。"""
+    return ("" if value is None else str(value)).encode(S.CODEPAGE, errors=S.UNICODE_ERRORS)[:kind.length].hex().upper()
 
 
 def _pairs(account_dir: Path, structures: Dict[str, Dict[str, _Field]], table: str, values: Dict[str, Value]):
@@ -185,9 +200,12 @@ def plan_text(account_dir: Path, ops: Sequence[Op]) -> str:
     lines = []
     for op in ops:
         if isinstance(op, Append):
-            parts = [f"{key}={_hex(key, kind, value, op.native)}"
+            keep = {name.upper() for name in op.verbatim}
+            parts = [f"{key}={_raw_hex(kind, value) if key in keep else _hex(key, kind, value, op.native)}"
                      for key, kind, value in _pairs(account_dir, structures, op.table, op.values)]
             lines.append(f"A|{op.table.upper()}|{';'.join(parts)}")
+        elif isinstance(op, Delete):
+            lines.append(f"X|{op.table.upper()}|{op.recno}")
         elif isinstance(op, Swap):
             pairs = _pairs(account_dir, structures, op.table, {k: v for k, v in op.changes.items()})
             # 比对用的旧值照读到的原样（开头的空格是数据，例：GLBAL 计算状态栏没算过的位）；要写的新值同 dbf 库去两头空白
@@ -348,6 +366,10 @@ def apply_with_dbf(account_dir: Path, ops: Sequence[Op]) -> Applied:
                 number = recno(t[-1])
                 undo.append(("A", op.table, number))
                 appended.append((op.table.upper(), number))
+            elif isinstance(op, Delete):
+                rec = t[op.recno - 1]
+                undo.append(("X", op.table, op.recno))
+                dbf.delete(rec)
             elif isinstance(op, Swap):
                 rec = t[op.recno - 1]
                 for name, (old, _new) in op.changes.items():
@@ -391,6 +413,8 @@ def _undo_dbf(table, undo: List[tuple]) -> None:
         rec = t[step[2] - 1]
         if step[0] == "A":
             dbf.delete(rec)
+        elif step[0] == "X":
+            dbf.undelete(rec)
         elif step[0] == "S":
             with rec as fields:
                 for name, (_new, old) in step[3].items():
@@ -403,3 +427,135 @@ def _undo_dbf(table, undo: List[tuple]) -> None:
 
 __all__ = ["APPLY_TIMEOUT_SECONDS", "Add", "Append", "Applied", "ApplyError", "Conflict", "Op", "RunnerMissing", "SLOW_SECONDS",
            "Swap", "apply", "apply_with_dbf", "plan_text", "recno", "tables"]
+
+
+# ── 记录式写入（照写全路径 A 层，12-03 晚；接口页：共享笔记「A层-记录式写入-接口-1203.md」） ─────────────────────────
+
+
+class Busy(Exception):
+    """写前探到这些表被独占打开（Express 重算 / 期末结账 / 重建索引 / PACK）：一个字节没动，按「等账套」稍后再写。"""
+
+    def __init__(self, tables: Sequence[str]):
+        super().__init__(f"the account set is held exclusively in Express ({','.join(tables)}), nothing touched")
+        self.tables = tuple(tables)
+
+
+class Recorder:
+    """一次写入的「记录器」：各写路原来打开表 READ_WRITE 后的追加 / 改字段 / 按增量加 / 打删除标记，改为记到这里（不落盘），
+    最后由 :func:`commit` 一次交 runner ``APPLY``。读照旧用只读打开的真表；本次待追加的行用 :meth:`pending` 看。
+
+    - ``append`` 回一个句柄（整数），之后可 :meth:`update` 改这条待追加行的值（新建主档 / 新品同单再加余额、结存）；
+    - 同一 (表, 行号) 多次 :meth:`swap` 合并成一条（旧值取第一次、新值取最后一次）；多次 :meth:`add` 合并相加；
+    - :meth:`current` 读这一行这一栏在本次记录里的最新值（有 swap 用 swap 的新值，再加上 add 的增量），没记过回 ``missing``。"""
+
+    def __init__(self, account_dir):
+        self.account_dir = Path(account_dir)
+        self._ops: List[Optional[Op]] = []
+        self._swaps: Dict[Tuple[str, int], int] = {}
+        self._adds: Dict[Tuple[str, int], int] = {}
+
+    # 写
+    def append(self, table: str, values: Dict[str, Value], native: bool = True, verbatim: Iterable[str] = ()) -> int:
+        self._ops.append(Append(table.upper(), dict(values), native, tuple(name.upper() for name in verbatim)))
+        return len(self._ops) - 1
+
+    def update(self, handle: int, values: Dict[str, Value]) -> None:
+        op = self._ops[handle]
+        if not isinstance(op, Append):
+            raise TypeError(f"handle {handle} is not a pending append")
+        self._ops[handle] = Append(op.table, {**op.values, **values}, op.native, op.verbatim)
+
+    def swap(self, table: str, recno_: int, changes: Dict[str, Tuple[Value, Value]]) -> None:
+        key = (table.upper(), int(recno_))
+        at = self._swaps.get(key)
+        if at is None:
+            self._swaps[key] = len(self._ops)
+            self._ops.append(Swap(key[0], key[1], dict(changes)))
+            return
+        old = self._ops[at]
+        merged = dict(old.changes)
+        for name, (before, after) in changes.items():
+            merged[name] = (merged[name][0], after) if name in merged else (before, after)
+        self._ops[at] = Swap(key[0], key[1], merged)
+
+    def add(self, table: str, recno_: int, deltas: Dict[str, Decimal]) -> None:
+        key = (table.upper(), int(recno_))
+        at = self._adds.get(key)
+        if at is None:
+            self._adds[key] = len(self._ops)
+            self._ops.append(Add(key[0], key[1], {k: Decimal(str(v)) for k, v in deltas.items()}))
+            return
+        merged = dict(self._ops[at].deltas)
+        for name, delta in deltas.items():
+            merged[name] = merged.get(name, Decimal(0)) + Decimal(str(delta))
+        self._ops[at] = Add(key[0], key[1], merged)
+
+    def delete(self, table: str, recno_: int) -> None:
+        self._ops.append(Delete(table.upper(), int(recno_)))
+
+    def extend(self, ops: Iterable[Op]) -> None:
+        """接现成的操作清单（例：``glbal_mark.ops``）：逐条按上面的规则记（Swap / Add 照样合并）。"""
+        for op in ops:
+            if isinstance(op, Append):
+                self.append(op.table, op.values, op.native, op.verbatim)
+            elif isinstance(op, Swap):
+                self.swap(op.table, op.recno, op.changes)
+            elif isinstance(op, Add):
+                self.add(op.table, op.recno, op.deltas)
+            else:
+                self.delete(op.table, op.recno)
+
+    # 读
+    def pending(self, table: str) -> List[Dict[str, Value]]:
+        return [values for _handle, values in self.pending_items(table)]
+
+    def pending_items(self, table: str) -> List[Tuple[int, Dict[str, Value]]]:
+        key = table.upper()
+        return [(i, dict(op.values)) for i, op in enumerate(self._ops) if isinstance(op, Append) and op.table == key]
+
+    missing = object()
+
+    def current(self, table: str, recno_: int, name: str, stored: Value = None):
+        """这一行这一栏在本次记录之后的值：``stored`` 是真表里读到的当前值。"""
+        key, name = (table.upper(), int(recno_)), name.upper()
+        value = stored
+        at = self._swaps.get(key)
+        if at is not None and name in self._ops[at].changes:
+            value = self._ops[at].changes[name][1]
+        at = self._adds.get(key)
+        if at is not None and name in self._ops[at].deltas:
+            value = Decimal(str(value or 0)) + self._ops[at].deltas[name]
+        return value
+
+    @property
+    def ops(self) -> List[Op]:
+        return [op for op in self._ops if op is not None]
+
+    def handles(self, applied: "Applied") -> Dict[int, int]:
+        """执行后：句柄 → 实际行号（与 ``applied.appended`` 按追加顺序一一对应）。"""
+        numbers = iter(number for _table, number in applied.appended)
+        return {i: next(numbers) for i, op in enumerate(self._ops) if isinstance(op, Append)}
+
+
+def commit(rec: Recorder, *, verify=None) -> Applied:
+    """交一次记录器：探独占（:class:`Busy`）→ ``APPLY``（:class:`Conflict` / :class:`ApplyError` / :class:`RunnerMissing`，都已撤回）
+    → ``verify(applied)`` 读回（抛任何异常 = 按撤销日志撤回后原样再抛）→ 成功丢掉撤销日志，回 :class:`Applied`。
+    写后核 Express 同时新存的凭证借贷（``express_unbalanced``）在 A 层下一步并进来。"""
+    from . import account_lock
+
+    ops = rec.ops
+    if not ops:
+        return Applied([])
+    held = account_lock.exclusive_tables(rec.account_dir, tables(ops))
+    if held:
+        raise Busy(held)
+    applied = apply(rec.account_dir, ops)
+    if verify is not None:
+        try:
+            verify(applied)
+        except Exception:
+            if not applied.rollback():
+                log.error("[shared-write] readback failed and the undo did not finish")
+            raise
+    applied.close()
+    return applied
