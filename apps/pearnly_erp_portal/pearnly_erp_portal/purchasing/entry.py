@@ -226,6 +226,10 @@ def _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate=
     if original and original.get("company") and original.company != company:
         frappe.throw(_("Not permitted"), frappe.PermissionError)
     day = str(getdate(payload.get("doc_date") or nowdate()))
+    from pearnly_erp_portal.purchasing import recognition
+
+    # 小票 / 简易税票抵不抵（用户 12-03 提交前定）：按 Tax Invoice 勾选重排「不可抵扣的增值税」行，网页的勾选按供应商记住
+    payload = recognition.fit_slip(payload, company)
     raw_lines = list(payload.get("lines") or []) if isinstance(payload.get("lines"), list) else []
     payload["lines"] = _lines(payload)
     totals = _calculate(payload)

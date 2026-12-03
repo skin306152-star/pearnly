@@ -326,6 +326,39 @@ def _finish(result):
     _withholding(result)
 
 
+def _vat_line_name():
+    language = (frappe.db.get_single_value("System Settings", "language") if frappe.db else None) or "th"
+    return _("Non-claimable VAT", lang=language)
+
+
+def fit_slip(payload, company):
+    """提交时按 Tax Invoice 勾没勾重排「不可抵扣的增值税」行（还没答「抵不抵」的小票 / 简易税票，入参带 ``slip_vat``）：勾了 =
+    抵，去掉那一行；没勾 = 记费用，不含税价的票补回那一行（合计才等于实付）。网页上人提交的勾选按供应商记住（同 LINE / CC 答的那道题，
+    用户 12-03）；LINE / CC 交来的不记（那边在提交前的题里答、已记过）。回去掉 ``slip_vat`` 的入参。"""
+    slip = payload.pop(SLIP_VAT, None)
+    vat = checks.money((slip or {}).get("vat")) if isinstance(slip, dict) else None
+    if not vat or vat <= 0 or not isinstance(payload.get("lines"), list):
+        return payload
+    claim = str(payload.get("has_vat", 1)) not in ("0", "False", "false", "")
+    name = _vat_line_name()
+
+    def vat_line(row):
+        price = checks.money(row.get("unit_price"))
+        return (str(row.get("description") or "").strip() == name and (row.get("item_type") or "service") == "service"
+                and price is not None and abs(price - vat) <= checks.TOLERANCE)
+
+    lines = [row for row in payload["lines"] if not vat_line(row)]
+    if not claim and payload.get("price_mode") == "exclusive":
+        lines.append({"item_type": "service", "description": name, "qty": 1, "unit_price": float(vat), "vat_rate": 0})
+    payload["lines"] = lines
+    if company and payload.get("source") not in ("line", "cc"):
+        from pearnly_erp_portal.express import choices as express_choices
+
+        express_choices.remember(company, express_choices.SLIP_VAT, express_choices.slip_subject(payload),
+                                 VAT_CLAIM if claim else VAT_EXPENSE)
+    return payload
+
+
 def _answered(result, company, suggest):
     """按这家公司选过的「抵不抵」重算；没选过而 ``suggest``（网页预选）时按这家在 Express 里的历史推荐（`express.choices.slip_suggestion`）。"""
     if not company or not result.get(SLIP_VAT):
@@ -463,8 +496,7 @@ def _non_claimable_vat(result):
         return
     net = lines - (checks.money(result.get("discount_total")) or 0)
     if abs(net + vat - total) <= checks.TOLERANCE and abs(net - total) > checks.TOLERANCE:
-        language = (frappe.db.get_single_value("System Settings", "language") if frappe.db else None) or "th"
-        result["lines"].append({"item_type": "service", "description": _("Non-claimable VAT", lang=language),
+        result["lines"].append({"item_type": "service", "description": _vat_line_name(),
                                 "qty": 1, "unit_price": float(vat), "vat_rate": 0, NON_CLAIMABLE_VAT: True})
 
 

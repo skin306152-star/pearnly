@@ -70,6 +70,8 @@
 			return {...Object.fromEntries(["source", "requester", "requester_user", "external_ref", "image_sha256", "ocr_review"]
 				.filter(key => doc[key] !== undefined).map(key => [key, doc[key]])),
 				...(state.ocr_review ? {ocr_review: state.ocr_review} : {}),
+				// 小票 / 简易税票还没定「抵不抵」：交给服务端按 Tax Invoice 勾选重排「不可抵扣的增值税」行并按供应商记住（用户 12-03）
+				...(state.slip_vat ? {slip_vat: state.slip_vat} : {}),
 				// 入不入库、认不到的物料新建与否按行定（11-06 按行选物料与库存），不再交整张的开关
 				source: state.source || doc.source || "web", ...values, lines};
 		};
@@ -237,6 +239,7 @@
 					state.source = result.source;
 					state.ocr_hash = result.image_sha256;
 					state.ocr_review = result.ocr_review; // 识别标记随提交带上；票面合计（上面已填）此后显示
+					state.slip_vat = result.slip_vat || null; // 抵不抵：勾选已按记过的答案 / Express 历史带出，提交时服务端按勾选定
 					form.set_df_property("printed_total", "hidden", 0);
 					if (result.lines) await state.set_lines(result.lines);
 					state.ocr_complete = true;

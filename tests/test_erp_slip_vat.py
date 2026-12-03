@@ -132,6 +132,67 @@ class Precheck(unittest.TestCase):
         self.assertEqual((fields["document_type"], fields["vat"]), ("receipt", "0.00"))
 
 
+class WebSubmit(unittest.TestCase):
+    """网页：Tax Invoice 勾选就是答案，提交时服务端重排「不可抵扣的增值税」行并按供应商记住；LINE / CC 交来的不记。"""
+
+    def payload(self, has_vat, source="ocr", lines=None, mode="exclusive"):
+        return {"supplier_tax_id": STATION, "supplier_name": "ปั๊ม ก", "has_vat": has_vat, "price_mode": mode,
+                "source": source, "slip_vat": {"document_type": "simplified_tax_invoice", "vat": "65.85"},
+                "lines": lines if lines is not None else [{"item_type": "service", "description": "ดีเซล", "qty": 30,
+                                                            "unit_price": 31.355}]}
+
+    def run_fit(self, payload, company="CO-1"):
+        saved = []
+        with mock.patch.object(express_choices, "remember", lambda *args, **kwargs: saved.append(args)):
+            out = recognition.fit_slip(payload, company)
+        return out, saved
+
+    def test_ticked_means_claim_and_drops_the_vat_line(self):
+        vat_line = {"item_type": "service", "description": "Non-claimable VAT", "qty": 1, "unit_price": 65.85}
+        out, saved = self.run_fit(self.payload(1, lines=[self.payload(1)["lines"][0], vat_line]))
+        self.assertEqual([row["description"] for row in out["lines"]], ["ดีเซล"])
+        self.assertNotIn("slip_vat", out)
+        self.assertEqual(saved, [("CO-1", "vat", choice_rules.supplier_subject("purchase", STATION, ""), "claim")])
+
+    def test_unticked_means_expense_and_puts_the_vat_line_back_once(self):
+        out, saved = self.run_fit(self.payload(0))
+        self.assertEqual([row["description"] for row in out["lines"]], ["ดีเซล", "Non-claimable VAT"])
+        again, _ = self.run_fit({**out, "slip_vat": {"vat": "65.85"}})
+        self.assertEqual(len(again["lines"]), 2)  # 再交一次不会补两行
+        self.assertEqual(saved[0][3], "expense")
+        inclusive, _ = self.run_fit(self.payload(0, mode="inclusive"))
+        self.assertEqual(len(inclusive["lines"]), 1)  # 含税价的明细本来就含 VAT
+
+    def test_line_and_cc_submissions_are_not_remembered_and_plain_payloads_untouched(self):
+        for source in ("line", "cc"):
+            _out, saved = self.run_fit(self.payload(0, source=source))
+            self.assertEqual(saved, [])
+        plain = {"has_vat": 1, "lines": [{"description": "x"}]}
+        self.assertEqual(self.run_fit(dict(plain))[0], plain)
+
+    def test_the_web_precheck_does_not_ask_again(self):
+        source = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/express/push.py").read_text()
+        self.assertIn('payload.get("source") in ("line", "cc")', source)
+        entry = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/entry.py").read_text()
+        self.assertIn("payload = recognition.fit_slip(payload, company)", entry)
+        form = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/purchase-form.js").read_text()
+        self.assertIn("slip_vat: state.slip_vat", form)
+
+
+class WithoutExpress(unittest.TestCase):
+    def test_companies_without_express_ask_the_same_question_before_the_card(self):
+        """没接 Express / 账本是 MR.ERP：出卡前的题里同一道「抵不抵」，按供应商记、推荐记费用；答案在写回收单时记住。"""
+        source = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py").read_text()
+        own_view = source.split("def intake_own_view", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn("_slip_item(company, doc, result)", own_view)
+        item = source.split("def _slip_item", 1)[1].split("\ndef ", 1)[0]
+        for needle in ("choices.slip_answer(company, result)", "choices.slip_subject(result)",
+                       '"value": recognition.VAT_EXPENSE', "card.RULE"):
+            self.assertIn(needle, item)
+        apply = source.split("def apply_intake_answers", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn("choices.remember(company, choices.SLIP_VAT, slip, value", apply)
+
+
 class Intake(unittest.TestCase):
     def test_build_payload_carries_the_question_or_applies_the_answer(self):
         source = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/intake.py").read_text()
