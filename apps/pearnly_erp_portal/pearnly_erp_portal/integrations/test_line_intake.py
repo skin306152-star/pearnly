@@ -1091,6 +1091,9 @@ class LineItems(Base):
 
     def test_a_wait_a_person_must_clear_is_said_before_the_card_and_save_stays(self):
         """12-03 B 下半截：判定在等要人处理的事（没有能写的电脑、电脑没开…）：卡前先说那句原因，卡上「保存」照留；在读的不说。"""
+        from pearnly_erp_portal.express import pending
+
+        self.enterContext(patch.object(pending, "_", _same))  # 候选车道没有翻译缓存
         self.add("LI-1", [self.row(True, product="P1")], warehouse="WH-1")
         self.judge.facts["I:LI-1"] = {"state": "waiting", "reason": "express.masters_offline", "wait": "offline"}
         first, card = self.begin("LI-1")
@@ -1103,6 +1106,7 @@ class LineItems(Base):
         剩下的题（抵不抵…）再出卡。每张只等一次，第二次照出卡。"""
         from pearnly_core.line_ui import receipt as line_receipt
 
+        self.enterContext(patch.object(line_questions, "_", _same))  # 候选车道没有翻译缓存
         self.add("LI-1", [self.row(True, product="P1")], warehouse="WH-1")
         self.judge.facts["I:LI-1"] = {"state": "waiting", "reason": "express.masters_reading", "wait": "reading"}
         watched = []
