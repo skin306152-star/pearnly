@@ -66,17 +66,34 @@ def basics(acct: Path):
     return (day, accounts, cash if account_rules.postable_account(acct, cash) else "", customers[0]), ""
 
 
-def stock_item(acct: Path, at_least: Decimal = Decimal(2)):
-    """一件总结存够卖 ``at_least`` 的库存品（STKTYP 0）→ (码, 名)；没有回 None。"""
+def stock_items(acct: Path, at_least: Decimal = Decimal(2)):
+    """总结存够卖 ``at_least`` 的库存品（STKTYP 0）→ [(码, 名)]，按表顺序。"""
+    out = []
     for r in rows(acct, "STMAS"):
         if str(r.get("STKTYP")) == "0" and _text(r.get("STKCOD")) and Decimal(repr(float(r.get("TOTBAL") or 0))) >= at_least:
-            return _text(r["STKCOD"]), _text(r.get("STKDES")) or _text(r["STKCOD"])
-    return None
+            out.append((_text(r["STKCOD"]), _text(r.get("STKDES")) or _text(r["STKCOD"])))
+    return out
+
+
+def stock_item(acct: Path, at_least: Decimal = Decimal(2)):
+    """第一件总结存够卖的库存品 → (码, 名)；没有回 None。"""
+    found = stock_items(acct, at_least)
+    return found[0] if found else None
+
+
+def short(acct: Path, payload: dict) -> bool:
+    """这张单写的时候会不会因负库存整单被拒（与 ``write_sale`` 同一个核法：账套 / 商品级 NEGALLOW、NEGAUTH、按仓 CHKNEGLEV）。"""
+    from companion import stock_guard, stock_location
+
+    items = payload.get("items") or []
+    return bool(stock_guard.shortages(acct, items, stock_location.plan(acct, payload), new_rows=bool(items)))
 
 
 def negative_allowed(acct: Path) -> bool:
-    info = rows(acct, "ISINFO")
-    return not info or _text(info[0].get("NEGALLOW")).upper() != "N"
+    """账套能不能把库存写成负数（同 ``stock_guard.negative_allowed``：NEGALLOW = N 或设了 NEGAUTH 都不能）。"""
+    from companion import stock_guard
+
+    return stock_guard.negative_allowed(acct)
 
 
 def line(name, code, qty, amount, mode, **extra):
@@ -105,17 +122,18 @@ def existing(code):
 
 
 def plan(acct: Path):
+    """有货品两行 + 服务；不许负库存的账套挑第一件写得出去的品（按仓核、商品级设置都算），一件都没有只留服务行。"""
     got, why = basics(acct)
     if got is None:
         return None, why
     day, accounts, cash, customer = got
-    items = []
-    picked = stock_item(acct)
-    if picked:
-        code, name = picked
-        items += [line(name, code, 1, "30.00", "stock_sale"), line(name, code, 1, "30.00", "stock_sale")]
-    items.append(line("ค่าบริการทดสอบ W2", "", 1, "50.00", "direct_account"))
-    return payload(acct, "IV", day, accounts, cash, existing(customer), items), ""
+    service = line("ค่าบริการทดสอบ W2", "", 1, "50.00", "direct_account")
+    for code, name in stock_items(acct)[:200]:
+        items = [line(name, code, 1, "30.00", "stock_sale"), line(name, code, 1, "30.00", "stock_sale"), service]
+        candidate = payload(acct, "IV", day, accounts, cash, existing(customer), items)
+        if not short(acct, candidate):
+            return candidate, ""
+    return payload(acct, "IV", day, accounts, cash, existing(customer), [service]), ""
 
 
 def write(payload: dict, book: Path):
