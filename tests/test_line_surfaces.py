@@ -640,46 +640,101 @@ class Runner(unittest.TestCase):
         self.assertEqual(list(summary["failed"]), ["d.test", "f.test"])
         self.assertEqual(summary["ok"], ["e.test rich_menu"])
 
-    def test_prune_is_a_rehearsal_unless_applied_and_reads_back_after_deleting(self):
+    def prune_main(self, sites, facts, *argv, failing_delete=(), sync_fails=()):
+        """跑 ``runner.main``：LINE 换成 ``facts``（每站一份 site_facts），删除记进 ``self.deleted``。"""
         from pearnly_core.line_surfaces import prune
 
-        sites = {"testerp.pearnly.com": {"pearnly_product": "erp", "pearnly_erp_line_menus": {"k": "m1"}},
-                 "gize.pearnly.com": {"pearnly_product": "erp", "pearnly_erp_line_menus": {"k": "m9"}},
+        fake, lines = FakeFrappe(sites), []
+        remaining = {site: len(row["menus"]) for site, row in facts.items()}
+        module = MagicMock(CONFIG="pearnly_erp_line_menus", ready=lambda: "", drift=lambda: {"behind": [], "missing": []})
+        ok = {"rich_menu": {"behind": [], "missing": [], "ok": True, "published": False}}
+
+        def delete(ids):
+            self.deleted.append((fake.site, ids))
+            if fake.site in failing_delete:
+                return {"deleted": 0, "failed": {ids[0]: "HTTP 500"}}
+            remaining[fake.site] -= len(ids)
+            return {"deleted": len(ids), "failed": {}}
+
+        def sync_site(product, emit):
+            if fake.site in sync_fails:
+                raise RuntimeError("LINE rich menu POST richmenu HTTP 500")
+            return ok
+
+        with patch.object(runner, "frappe", fake), patch.object(runner.os, "listdir", lambda path: list(sites)), \
+                patch.object(runner.os.path, "isfile", lambda path: True), \
+                patch.object(runner.line_surfaces, "declared", lambda product: [module]), \
+                patch.object(runner.line_surfaces, "sync_site", sync_site), \
+                patch("pearnly_core.line.can_send", lambda: True), \
+                patch.object(prune, "site_facts", lambda product, m: facts[fake.site]), \
+                patch.object(prune, "delete", delete), \
+                patch.object(prune, "count", lambda product: remaining[fake.site]), \
+                patch("builtins.print", lambda text, **k: lines.append(text)):
+            code = runner.main([*argv[:1], "--product", "erp", *argv[1:]])
+        self.lines = lines
+        pruned = [json.loads(line.removeprefix("PRUNE ")) for line in lines if line.startswith("PRUNE ")]
+        return code, json.loads(lines[-1].removeprefix("SUMMARY ")), pruned
+
+    def test_prune_is_a_rehearsal_unless_applied_and_reads_back_after_deleting(self):
+        sites = {"testerp.pearnly.com": {"pearnly_product": "erp"}, "gize.pearnly.com": {"pearnly_product": "erp"},
                  "ris.pearnly.com": {"pearnly_product": "dms"}}
         facts = {"testerp.pearnly.com": {"channel": "C1", "keep": {"m1"}, "menus": {"m1": "pearnly-erp-a", "m2": "pearnly-erp-b"}},
                  "gize.pearnly.com": {"channel": "C2", "keep": {"m9"}, "menus": {"m9": "pearnly-erp-z"}}}
-        fake, deleted, lines = FakeFrappe(sites), [], []
-        module = MagicMock(CONFIG="pearnly_erp_line_menus", ready=lambda: "", drift=lambda: {"behind": [], "missing": []})
-
-        def go(*argv):
-            lines.clear()
-            with patch.object(runner, "frappe", fake), patch.object(runner.os, "listdir", lambda path: list(sites)), \
-                    patch.object(runner.os.path, "isfile", lambda path: True), \
-                    patch.object(runner.line_surfaces, "declared", lambda product: [module]), \
-                    patch("pearnly_core.line.can_send", lambda: True), \
-                    patch.object(prune, "site_facts", lambda product, m: facts[fake.site]), \
-                    patch.object(prune, "delete", lambda ids: deleted.append((fake.site, ids)) or {"deleted": len(ids), "failed": {}}), \
-                    patch("builtins.print", lambda text, **k: lines.append(text)):
-                code = runner.main(["prune", "--product", "erp", *argv])
-            return code, json.loads(lines[-1].removeprefix("SUMMARY "))
-
-        code, summary = go()
-        self.assertEqual((code, deleted, summary["deleted"]), (0, [], 0))
+        self.deleted = []
+        code, summary, pruned = self.prune_main(sites, facts, "prune")
+        self.assertEqual((code, self.deleted, summary["deleted"]), (0, [], 0))
         self.assertEqual(summary["channels"]["C1"]["deletable"], 1)
-        self.assertTrue(any(line.startswith("CHANNEL ") and "pearnly-erp-b" in line for line in lines))
-        code, summary = go("--apply")
-        self.assertEqual((code, deleted, summary["deleted"]), (0, [("testerp.pearnly.com", ["m2"])], 1))
-        deleted.clear()
+        self.assertEqual(pruned[0]["names"], ["pearnly-erp-b"])
+        code, summary, pruned = self.prune_main(sites, facts, "prune", "--apply")
+        self.assertEqual((code, self.deleted, summary["deleted"]), (0, [("testerp.pearnly.com", ["m2"])], 1))
+        self.assertEqual({k: pruned[0][k] for k in ("before", "in_use", "deleted", "after")},
+                         {"before": 2, "in_use": 1, "deleted": 1, "after": 1})
+        self.deleted.clear()
         # --site 只限定清理哪个频道；保留集合仍读全部站点（共用频道的另一站正在用的不会被删）
         facts["gize.pearnly.com"] = {"channel": "C1", "keep": {"m2"}, "menus": {"m1": "pearnly-erp-a", "m2": "pearnly-erp-b"}}
-        code, summary = go("--site", "testerp.pearnly.com", "--apply")
-        self.assertEqual((code, deleted), (0, []))
+        code, summary, _ = self.prune_main(sites, facts, "prune", "--site", "testerp.pearnly.com", "--apply")
+        self.assertEqual((code, self.deleted), (0, []))
         self.assertEqual(summary["channels"]["C1"]["sites"], ["gize.pearnly.com", "testerp.pearnly.com"])
         facts["gize.pearnly.com"] = {"channel": "C2", "keep": {"m9"}, "menus": {"m9": "pearnly-erp-z"}}
         sites["vision.pearnly.com"] = {"pearnly_product": "erp", "__broken": True}
-        code, summary = go("--apply")
-        self.assertEqual((code, deleted), (1, []))
+        code, summary, _ = self.prune_main(sites, facts, "prune", "--apply")
+        self.assertEqual((code, self.deleted), (1, []))
         self.assertEqual(summary["unreadable"], ["vision.pearnly.com"])
+
+    def test_sync_prunes_test_channels_first_then_formal_ones_and_logs_counts(self):
+        """用户 12-03：每次部署发布回读一致后自动删旧套；测试租户的频道先删（演练），正式租户的后删；没走完的站点所在频道不删。"""
+        sites = {name: {"pearnly_product": "erp"} for name in ("gize.pearnly.com", "testerp.pearnly.com", "vision.pearnly.com")}
+        facts = {"testerp.pearnly.com": {"channel": "C1", "keep": {"a"}, "menus": {"a": "pearnly-erp-a", "b": "pearnly-erp-b"}},
+                 "gize.pearnly.com": {"channel": "C2", "keep": {"c"}, "menus": {"c": "pearnly-erp-c", "d": "pearnly-erp-d"}},
+                 "vision.pearnly.com": {"channel": "C3", "keep": {"e"}, "menus": {"e": "pearnly-erp-e", "f": "pearnly-erp-f"}}}
+        self.deleted = []
+        code, summary, pruned = self.prune_main(sites, facts, "sync", sync_fails={"vision.pearnly.com"})
+        self.assertEqual(code, 1, "vision failed to sync")
+        self.assertEqual(self.deleted, [("testerp.pearnly.com", ["b"]), ("gize.pearnly.com", ["d"])])
+        self.assertEqual([row["channel"] for row in pruned], ["C1", "C2", "C3"])
+        self.assertIn("sync did not finish", pruned[2]["skip"])
+        self.assertEqual((pruned[0]["before"], pruned[0]["after"]), (2, 1))
+        self.assertEqual(summary["pruned"]["deleted"], 2)
+        self.assertTrue(self.lines.index(next(l for l in self.lines if l.startswith("PRUNE "))) >
+                        self.lines.index(next(l for l in self.lines if l.startswith("SITE "))), "prune runs after every site synced")
+
+    def test_formal_channels_wait_for_a_clean_rehearsal_and_the_guard_stops_a_full_wipe(self):
+        sites = {name: {"pearnly_product": "erp"} for name in ("gize.pearnly.com", "testerp.pearnly.com")}
+        facts = {"testerp.pearnly.com": {"channel": "C1", "keep": {"a"}, "menus": {"a": "pearnly-erp-a", "b": "pearnly-erp-b"}},
+                 "gize.pearnly.com": {"channel": "C2", "keep": {"c"}, "menus": {"c": "pearnly-erp-c", "d": "pearnly-erp-d"}}}
+        self.deleted = []
+        code, summary, pruned = self.prune_main(sites, facts, "sync", failing_delete={"testerp.pearnly.com"})
+        self.assertEqual(code, 1)
+        self.assertEqual(self.deleted, [("testerp.pearnly.com", ["b"])], "gize waits for the rehearsal")
+        self.assertIn("test tenants", summary["pruned"]["skipped"]["C2"])
+        self.assertIn("prune C1", summary["failed"])
+        # 正在用的一套都读不到（多半读漏了）：不删，报错
+        facts["testerp.pearnly.com"]["keep"] = {"zzz"}
+        self.deleted = []
+        code, summary, pruned = self.prune_main(sites, facts, "sync")
+        self.assertEqual((code, self.deleted), (1, []))
+        self.assertIn("guard", summary["failed"]["prune C1"])
+        self.assertIn("test tenants", summary["pruned"]["skipped"]["C2"])
 
     def test_apply_only_goes_with_prune(self):
         with self.assertRaises(SystemExit):

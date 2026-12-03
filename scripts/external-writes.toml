@@ -263,9 +263,9 @@ note = "三个产品 publish() 共用的建菜单 / 传图循环（12-03）；ER
 
 [[write]]
 target = "apps/pearnly_core/pearnly_core/line_surfaces/prune.py::delete"
-kind = "manual"
+kind = "drift-check"
 surface = "LINE 富菜单旧套清理"
-note = "python -m pearnly_core.line_surfaces prune 默认只读演练，--apply 才删；不进部署自动流程，由主会话在部署回读通过后手动跑（删了不可恢复，要人看过演练清单）"
+note = "用户 12-03 定：每次部署 surfaces 步骤 sync 末尾自动删本产品没在用的旧套（测试租户的频道先删；上限保护；删后逐站 drift() 回读，不一致即部署失败）；单独跑 prune 默认只读演练"
 
 [[write]]
 target = "apps/pearnly_dms/pearnly_dms/menu/rich_menu.py::publish"

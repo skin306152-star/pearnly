@@ -1,10 +1,14 @@
 """旧富菜单清理（多产品共用；方案见 12-01「LINE 富菜单旧套清理」，12-03 窗口 7 施工）。
 
-富菜单按内容散列命名、发布只建不删：ERP 每次改图每个频道 +60 套，LINE 每个频道上限 1000 套。所以单独一个命令清理，
-**不进部署自动流程**，由主会话在部署回读通过后手动跑：
+富菜单按内容散列命名、发布只建不删：ERP 每次改图每个频道 +60 套，LINE 每个频道上限 1000 套（12-03 读数：ERP 各频道
+177–210 套，正在用的 60 套）。**用户 12-03 定：每次部署发布并回读一致之后自动删掉旧套，三个产品共用这一处，进部署流程，
+以后不再每次问用户**（主会话转达，复述后用户回「对，按这个做」）。所以部署 ``sync`` 末尾自动跑（``__main__.prune_channels``），
+测试租户的频道先删、过了才删正式租户的；也可以单独跑：
 
-    python -m pearnly_core.line_surfaces prune --product erp            只读演练：逐频道列出共几套 / 保留几套 / 可删几套 + 名字
+    python -m pearnly_core.line_surfaces prune --product erp            只读演练：逐频道列出共几套 / 正在用几套 / 可删几套 + 名字
     python -m pearnly_core.line_surfaces prune --product erp --apply    真删，删完逐站回读 drift() 必须仍一致
+
+上限保护：一个频道一次要删的超过「总数 − 正在用的」，或正在用的一套都读不到，就停下报错、这个频道不删。
 
 只删同时满足的：① 名字是本产品前缀（``pearnly-<产品>-``）——LINE 控制台手建的、别的产品的一律不碰；② 不在保留集合里。
 保留集合**按频道汇总**（两个站点可能共用一个 LINE 频道，例如 testalpha 与 testerp）：该频道所有站点的当前配置与上一版配置
@@ -61,10 +65,17 @@ def plan(product: str, facts: dict) -> dict:
     out = {}
     for channel, group in channels.items():
         deletable = sorted((menu_id, name) for menu_id, name in group["menus"].items() if menu_id not in group["keep"])
-        out[channel] = {"sites": group["sites"], "total": len(group["menus"]),
+        in_use = sum(1 for menu_id in group["menus"] if menu_id in group["keep"])
+        out[channel] = {"sites": group["sites"], "total": len(group["menus"]), "in_use": in_use,
                         "kept": len(group["menus"]) - len(deletable), "deletable": deletable,
                         "skip": f"unreadable sites: {broken}" if broken else ""}
     return out
+
+
+def count(product: str) -> int:
+    """当前站点频道上本产品前缀的菜单还有几套（删完回读写进 PRUNE 行）。"""
+    return sum(1 for item in rich_menu.call("GET", "richmenu/list").get("richmenus", [])
+               if str(item.get("name") or "").startswith(prefix(product)))
 
 
 def delete(menu_ids) -> dict:
