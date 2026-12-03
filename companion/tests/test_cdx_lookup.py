@@ -155,3 +155,25 @@ def test_express_style_indexes_without_deleted_rows_write_the_same_bytes(acct, t
     again = _write(twin, _payload(**over))
     assert again.ok and again.docnum == res.docnum
     assert _state(acct) == _state(twin)
+
+
+def test_a_prefix_lookup_sends_the_unpadded_prefix_and_needs_a_plain_tag_for_deleted_rows(acct, monkeypatch):
+    """按前缀查（方案 D，12-04 主会话：按「前缀+日期」定新单号要连软删行一起数）：键不补空格到栏宽（runner 按键值前缀比对）；
+    要看软删行时只认不带筛选条件的标签，只有 FOR .NOT.DELETED() 的标签时回 None（调用方整表读）。"""
+    (Path(acct) / "ARTRN.CDX").write_bytes(b"x")
+    monkeypatch.setattr(cdx_lookup.cdx_reindex, "runner_available", lambda: True)
+    sent = []
+
+    def run(account_dir, queries):
+        sent.extend(queries)
+        return outcome
+
+    monkeypatch.setattr(cdx_lookup, "_run", run)
+    outcome = ([[7, 3]], False)
+    assert cdx_lookup.find_prefix(acct, "ARTRN", "DOCNUM", "SR691204-", deleted=True) == [7, 3]
+    assert sent == [("ARTRN", "DOCNUM", b"SR691204-".hex().upper())]
+    outcome = ([[7]], True)
+    assert cdx_lookup.find_prefix(acct, "ARTRN", "DOCNUM", "SR691204-", deleted=True) is None
+    assert cdx_lookup.find_prefix(acct, "ARTRN", "DOCNUM", "SR691204-") == [7]
+    outcome = None
+    assert cdx_lookup.find_prefix(acct, "ARTRN", "DOCNUM", "SR691204-", deleted=True) is None
