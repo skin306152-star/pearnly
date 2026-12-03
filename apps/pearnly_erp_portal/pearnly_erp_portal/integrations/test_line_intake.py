@@ -844,13 +844,24 @@ class LineItems(Base):
         self.begin("LI-1")
         for name in names:
             self.begin(name)                                   # 都排在 LI-1 后面
-        self.tap("a=erp_item&v=all_new&n=LI-1")
-        first = self.replies[-1]
+        sent = []   # 每次往 LINE 发：带没带回复令牌、几条（超过 5 条或没令牌 = 收费推送，已知问题 #8）
+
+        def record(to, messages, token="", **kw):
+            sent.append((token, len(messages)))
+            self.replies.append(messages)
+            return True
+
+        with patch("pearnly_core.line.reply_or_push", side_effect=record), \
+                patch("pearnly_core.line.reply", side_effect=lambda token, messages: record("", messages, token)), \
+                patch("pearnly_core.line.push", side_effect=AssertionError("no paid push")):
+            self.tap("a=erp_item&v=all_new&n=LI-1")
+            first = self.replies[-1]
+            self.press(first[4], 0)
+        self.assertTrue(sent and all(token and count <= 5 for token, count in sent), sent)   # 全用回复令牌、每次不超过 5 条
         self.assertEqual(len(first), 5)
         self.assertEqual(first[:4], [{"card": name} for name in ("LI-1", "LI-2", "LI-3", "LI-4")])
         self.assertEqual(first[4]["text"], "erp.line.queue.more")
         self.assertEqual(first[4]["quickReply"]["items"][0]["action"]["data"], "a=erp_item&v=more")
-        self.press(first[4], 0)
         self.assertEqual(self.replies[-1][:4], [{"card": name} for name in ("LI-5", "LI-6", "LI-7", "LI-8")])
         self.assertEqual(len(self.replies[-1]), 4)             # 放完了：不再有「还有」
         self.tap("a=erp_item&v=more")                          # 旧的【继续】
