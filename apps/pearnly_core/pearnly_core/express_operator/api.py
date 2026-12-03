@@ -275,7 +275,9 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
             outside = [doc_id for doc_id in doc_ids if doc_id not in known]
             fresh, fresh_groups = [], {}
             if outside:
-                waiting_ids, fresh_groups, _held = waiting(company, found["period"], [str(d) for d in again], task=task)
+                # 不带 task：带 task 时 waiting 会记快照并提交，放掉上面锁住的任务行（两路同时交单只交出一路的保护就没了）；
+                # 这次不录、列出后被写掉的过滤写入计划已按任务做过，这里只认此刻仍在待录清单里
+                waiting_ids, fresh_groups, _held = waiting(company, found["period"], [str(d) for d in again])
                 fresh = [doc_id for doc_id in outside if doc_id in set(waiting_ids)]
             results, skipped = tasks.rehand(locked, doc_ids, answers, again, fresh=fresh, groups=fresh_groups)
             return {"batch": locked.name, "results": results, "skipped": skipped,
