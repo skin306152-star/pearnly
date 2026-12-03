@@ -248,13 +248,26 @@ def test_existing_same_number_rows_do_not_block_the_push(datat):
     assert res.ok, res.error
 
 
+def _rows_on_disk(folder, name):
+    t = dbf.Table(str(folder / f"{name}.DBF"), codepage=S.CODEPAGE)
+    t.open(dbf.READ_ONLY)
+    try:
+        return len(t)
+    finally:
+        t.close()
+
+
 def test_detail_mismatch_evidence_reaches_write_result(datat, monkeypatch):
     """整条失败路径兜底:本次写入的明细读回行数不符 → write_sale 回 DbfWriteResult
     且 evidence 已装好(proof:证据不是只存在异常里,是进了对外返回的结果)。
-    这里把"写入前行数"压成 0,让预置的 2 条也算进本次,造出 4≠2。"""
+    这里把"写入前行数"压成 0、并把预置的 2 条也算进 APPLY 回报的本次追加行(读回只读这些行),造出 4≠2。"""
     _stcrd(datat, "IV690531-002", "1", 60.0)
     _stcrd(datat, "IV690531-002", "2", 40.0)
+    seeded = _rows_on_disk(datat, "STCRD")
     monkeypatch.setattr(WS, "_table_sizes", lambda account_dir: {})
+    written = WS._written
+    monkeypatch.setattr(WS, "_written", lambda applied: {**written(applied), "STCRD": [
+        *range(1, seeded + 1), *written(applied).get("STCRD", [])]})
 
     res = _push_sale(datat, _sale_items(ref_no="IV690531-002"))
     assert not res.ok
