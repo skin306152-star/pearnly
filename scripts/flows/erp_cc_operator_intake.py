@@ -212,7 +212,10 @@ def steps(params, camera_code=None):
          " await sleep(300); asked.push({q: qn, options: opts.map(o=>o.innerText.trim())}); const n=c.querySelector('[data-slot=\"cc-askq-next\"]'); if(!n||n.disabled) break; n.click(); "
          " await until(()=>{const d=" + card + "; return !d || d.querySelector('[data-slot=\"cc-ask-answer\"],[data-slot=\"cc-ask-failure\"]') "
          "  || (d.querySelector('[data-slot=\"cc-askq-question\"]')?.innerText.trim()||'')!==qn;},80); await sleep(500); } "
-         "return {asked, answer, failure};"},
+         # 题全答完、票已就绪（12-03 operator-remembered-payment：答过 / 记住的付款不再问）：问答卡收起、换回开始前卡，这也是存上了
+         "const back=q('[data-slot=\"cc-op-before\"]'); const cleared=!" + card + " && !!back; "
+         "if(cleared) failure=back.querySelector('[data-slot=\"cc-ask-failure\"]')?.innerText.trim()||''; "
+         "return {asked, answer, failure, cleared};"},
         {"name": "建写入计划", "js": JS + f"const sent=await say({json.dumps(plan_line)}); "
          "await until(()=>!!toolResult('pearnly_write_plan'),240); const r=toolResult('pearnly_write_plan')||{}; "
          "await until(()=>!!q('button.aui-composer-send'),80); "
@@ -246,7 +249,7 @@ def judge(params, results, camera_code=None):
         {"case": "the start card asks about the dropped ticket", "seen": {k: card.get(k) for k in ("got", "question", "nth")},
          "ok": card.get("got") is True},
         {"case": "answering the start card is saved, not refused", "seen": answered,
-         "ok": bool(answered.get("answer")) and not answered.get("failure")},
+         "ok": bool(answered.get("answer") or answered.get("cleared")) and not answered.get("failure")},
         {"case": "the write plan writes the dropped ticket (not skipped as not found)", "seen": planned,
          "ok": planned.get("status") == "ready" and doc_id in (planned.get("documents") or [])},
         {"case": "starting hands the ticket in as an ERP document", "seen": started,
