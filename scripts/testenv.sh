@@ -4,8 +4,9 @@
 # 打包、投递、环境文件和端口转发，避免多层引号把命令打散。
 #
 # **一个 app 一套栈**：DMS / ERP / Cowork 各有自己的项目名、MariaDB、Redis、站点卷与
-# 网络，互不影响；同时只跑一个。app 用第一个附加参数或 PEARNLY_TESTENV_APP 指定，
-# 默认 dms。
+# 网络，互不影响。app 用第一个附加参数或 PEARNLY_TESTENV_APP 指定，默认 dms。
+# **几套可以同时挂**（12-03 真机拼车）：先 `lab-start erp`、再 `lab-start cowork`（各自的 PEARNLY_TESTENV_SRC），
+# 后起的不停掉先起的；域名、线上测试租户的调度、`lab-stop` 都只动自己那个产品。先起的那套账本占 8184、承接 testai。
 #
 # **工具与被测代码分开**：驱动与测试辅助脚本取**本分支**，产品代码与 compose 取
 # PEARNLY_TESTENV_SRC（默认就是当前工作树）。所以「改完代码要上测试机」时，把源指向
@@ -22,7 +23,6 @@ host=${PEARNLY_TESTENV_HOST:-lenovo-office-lan}
 distro=${PEARNLY_TESTENV_DISTRO:-Ubuntu-24.04}
 remote_deploy=/opt/pearnly-testenv/deploy
 win_temp=/mnt/c/Users/codexops/AppData/Local/Temp
-archive=pearnly-testenv-deploy.tgz
 
 wsl() { ssh -o BatchMode=yes "$host" "wsl -d $distro -u root -- $*"; }
 wsl_bash() { ssh -o BatchMode=yes "$host" "wsl -d $distro -u root -- bash $*"; }
@@ -42,16 +42,21 @@ resolve_app() {
   esac
 }
 
-sync() {
+sync() {  # sync [产品]：不给就按 PEARNLY_TESTENV_APP（默认 dms）
   # 工具取本分支，产品代码与 compose 取被测树（$src）。
   # COPYFILE_DISABLE：macOS 自带的 tar 默认把扩展属性写成 `._文件名` 一起打包，
   # 解到测试机就是一堆同名的二进制 `._*.py`（2026-09-27 实测混进了实时源码目录）。
+  # 被测树的 compose 另解一份到 deploy/src-<产品>/（run.sh 按产品用它）：两个产品挂两条分支时互不覆盖（12-03）。
+  local target_app; target_app=$(resolve_app "${1:-}")
+  # 临时包名带产品名：两个窗口同时给两个产品同步时不互相覆盖
+  local archive=pearnly-testenv-deploy-$target_app.tgz
   COPYFILE_DISABLE=1 tar -czf "/tmp/$archive" \
     -C "$root" infrastructure/testenv \
     -C "$src" infrastructure/production infrastructure/keycloak
   scp -q -o BatchMode=yes "/tmp/$archive" "$host:C:/Users/codexops/AppData/Local/Temp/$archive"
-  wsl mkdir -p "$remote_deploy"
+  wsl mkdir -p "$remote_deploy" "$remote_deploy/src-$target_app"
   wsl tar xzf "$win_temp/$archive" -C /opt/pearnly-testenv/deploy
+  wsl tar xzf "$win_temp/$archive" -C "$remote_deploy/src-$target_app" infrastructure/production infrastructure/keycloak
   echo "synced $(tar tzf /tmp/$archive | wc -l | tr -d ' ') entries to $remote_deploy"
   rm -f "/tmp/$archive"
 }
@@ -93,13 +98,13 @@ write_env() {
 urls() {
   cat <<EOF
 Mac 侧先开转发（另开一个窗口，保持不关）：
-  ssh -N -L 8181:127.0.0.1:8181 -L 8182:127.0.0.1:8182 -L 8183:127.0.0.1:8183 -L 8184:127.0.0.1:8184 -L 8180:127.0.0.1:8180 $host
+  ssh -N -L 8181:127.0.0.1:8181 -L 8182:127.0.0.1:8182 -L 8183:127.0.0.1:8183 -L 8184:127.0.0.1:8184 -L 8185:127.0.0.1:8185 -L 8180:127.0.0.1:8180 $host
 
 然后浏览器直接打开（*.localhost 由浏览器解析到本机回环，不需要改 hosts）：
   cowork  http://cowork.${PEARNLY_TESTENV_SITE_SUFFIX:-test.localhost}:8181
   erp     http://erp.${PEARNLY_TESTENV_SITE_SUFFIX:-test.localhost}:8182
   dms     http://dms.${PEARNLY_TESTENV_SITE_SUFFIX:-test.localhost}:8183
-  billing http://billing.internal:8184
+  billing http://billing.internal:8184（先起的那套；后起的那套账本在 8185）
   keycloak http://auth.${PEARNLY_TESTENV_SITE_SUFFIX:-test.localhost}:8180
 EOF
 }
@@ -160,16 +165,15 @@ keepalive() {
 }
 
 lab_start() {
-  # 一键开始测试（一个产品一套栈，一次只跑一个）。**默认复用**：栈、站点卷与导入过的租户
+  # 一键开始测试（一个产品一套栈；一条命令起一个产品，几个产品可以先后起、同时挂着）。**默认复用**：栈、站点卷与导入过的租户
   # 数据都留在测试机上，再跑只做「必要时拉镜像 → 起栈（自动升级库、清缓存）→ 切域名」。
   # 只有测试机上还没有这个租户，或显式 PEARNLY_TESTENV_REFRESH=1，才从线上重新导出导入。
   # `lab-start erp` 只动 ERP：ERP 域名切测试机，DMS 域名与线上都不碰。
   local apps; apps=$(lab_apps "$@" | paste -sd' ' -)
   local count; count=$(lab_apps "$@" | wc -l | tr -d ' ')
   (( count == 1 )) || {
-    echo '一次只跑一个产品：每个 app 一套独立栈（数据库/Redis/卷都分开），' >&2
-    echo '同时起两套会争用端口，也失去了「测一个不影响另一个」的意义。' >&2
-    echo "请分开跑，例如：lab-start dms" >&2
+    echo '一条命令只起一个产品（每个 app 一套独立栈，域名与调度各管各的）。' >&2
+    echo "要同时挂几个就分开跑，例如：lab-start erp，再 lab-start cowork" >&2
     exit 2
   }
   local first; first=$(lab_apps "$@" | head -1)
@@ -183,7 +187,7 @@ lab_start() {
   if has_image; then echo "· 已在测试机：$(image_from_env)"; else bash "$0" pull | tail -2; fi
 
   keepalive start
-  echo "== 2/4 起本栈（先停别的测试栈；自动升级站点库、清缓存、写运行配置）"
+  echo "== 2/4 起本栈（别的产品的测试栈照跑；自动升级站点库、清缓存、写运行配置）"
   bash "$0" up "$first" | tail -8
 
   if [[ "${PEARNLY_TESTENV_REFRESH:-0}" == 1 ]] || ! tenant_present "$first" "$site"; then
@@ -210,7 +214,7 @@ live() {
   # 表结构 / 补丁 / hooks 没变时只清缓存（十几秒）；变了才迁移。镜像不换，仍是 PEARNLY_TESTENV_IMAGE 那份。
   local target_app; target_app=$(resolve_app "${1:-}")
   local apps=(pearnly_core pearnly_cowork pearnly_dms pearnly_erp_portal pearnly_control)
-  local tarball=/tmp/pearnly-testenv-live.tgz list migrate_hash
+  local tarball=/tmp/pearnly-testenv-live-$target_app.tgz list migrate_hash
   list=$(cd "$src/apps" && git -c core.quotepath=off ls-files -co --exclude-standard -- "${apps[@]}" \
     | while IFS= read -r file; do [[ -f "$file" ]] && printf '%s\n' "$file"; done)
   [[ -n "$list" ]] || { echo "no product code under $src/apps" >&2; exit 2; }
@@ -229,14 +233,14 @@ live() {
   migrate_hash=$(cd "$src/apps" && printf '%s\n' "$list" \
     | grep -E '/doctype/.*\.json$|/patches\.txt$|/patches/.*\.py$|/hooks\.py$|/fixtures/' \
     | LC_ALL=C sort | while IFS= read -r file; do printf '%s\n' "$file"; cat "$file"; done | shasum -a 256 | cut -c1-16)
-  sync
-  scp -q -o BatchMode=yes "$tarball" "$host:C:/Users/codexops/AppData/Local/Temp/pearnly-testenv-live.tgz"
+  sync "$target_app"
+  scp -q -o BatchMode=yes "$tarball" "$host:C:/Users/codexops/AppData/Local/Temp/pearnly-testenv-live-$target_app.tgz"
   rm -f "$tarball"
   echo "源码：$(git -C "$src" rev-parse --short HEAD)$(git -C "$src" diff --quiet HEAD -- apps || echo ' + 未提交改动')（$src）"
   # 测试机上 `wsl --shutdown` 过（例如改网络模式）会带走保活进程，WSL 空闲关掉后隧道报 530（2026-10-07）：
   # 每次同步顺带补起，已在跑就什么都不做。
   keepalive start
-  bash_remote_app "$target_app" live "$win_temp/pearnly-testenv-live.tgz" "$migrate_hash"
+  bash_remote_app "$target_app" live "$win_temp/pearnly-testenv-live-$target_app.tgz" "$migrate_hash"
 }
 
 lab_refresh() {
@@ -296,7 +300,13 @@ lab_stop() {
   for one in $apps; do prod_scheduler resume "$one"; done
   for one in $apps; do python3 "$root/scripts/testenv_pointer.py" --record "$one" prod --src "$src" || true; done
   for one in $apps; do bash "$0" down "$one"; done
-  keepalive stop || true
+  # 保活进程是整个 WSL 共用的：还有别的产品的测试栈在跑就留着，否则 WSL 一空闲就把那套也带走（12-03）
+  local others; others=$(bash_remote_app "$(lab_apps "$@" | head -1)" others 2>/dev/null) || others=
+  if [[ -n "$others" ]]; then
+    echo "· 还在跑：$(printf '%s' "$others" | paste -sd' ' -)，保活进程留着"
+  else
+    keepalive stop || true
+  fi
   echo '本栈已停，数据卷保留；重新开始测试用 lab-start。'
 }
 
@@ -334,7 +344,7 @@ case "${1:-}" in
   env) sync; write_env ;;
   pull) sync; pull ;;
   config|ps|check|smoke|down|reset|base)
-    app=$(resolve_app "${2:-}"); sync; bash_remote_app "$app" "$1" ;;
+    app=$(resolve_app "${2:-}"); sync "$app"; bash_remote_app "$app" "$1" ;;
   tunnel) shift; sync; bash_remote tunnel "$@" ;;
   tunnel-named)
     cf=$HOME/.config/pearnly-testenv/tunnel.token
@@ -344,23 +354,23 @@ case "${1:-}" in
     wsl install -m 600 "$win_temp/pearnly-tunnel.token" /opt/pearnly-testenv/cloudflare-tunnel.token
     wsl_bash "$remote_deploy/infrastructure/testenv/tunnel-named.sh"
     ;;
-  up) app=$(resolve_app "${2:-}"); sync; write_env; bash_remote_app "$app" up ;;
-  finish) app=$(resolve_app "${2:-}"); sync; bash_remote_app "$app" finish ;;
+  up) app=$(resolve_app "${2:-}"); sync "$app"; write_env; bash_remote_app "$app" up ;;
+  finish) app=$(resolve_app "${2:-}"); sync "$app"; bash_remote_app "$app" finish ;;
   # logs / sh 后面还有自己的参数，app 只能从环境变量选：
   #   PEARNLY_TESTENV_APP=erp bash scripts/testenv.sh logs dms-web
   logs) shift; sync; bash_remote_app "$(resolve_app)" logs "$@" ;;
-  sites) app=$(resolve_app "${2:-}"); sync; bash_remote_app "$app" sites ;;
-  lab-init) app=$(resolve_app "${2:-cowork}"); sync; bash_remote_app "$app" lab-init ;;
+  sites) app=$(resolve_app "${2:-}"); sync "$app"; bash_remote_app "$app" sites ;;
+  lab-init) app=$(resolve_app "${2:-cowork}"); sync "$app"; bash_remote_app "$app" lab-init ;;
   import)
     group=${2:?group}; site=${3:?site}
     # 账本不是产品：它住在当前那套栈的 billing-web 里（app 用 PEARNLY_TESTENV_APP 选）。
     target=$group; [[ "$group" == billing ]] && target=$(resolve_app)
-    sync; publish_import "$group" "$site"; bash_remote_app "$target" import "$group" "$site"
+    sync "$target"; publish_import "$group" "$site"; bash_remote_app "$target" import "$group" "$site"
     ;;
   migrate)
     group=${2:?group}; site=${3:?site}
     target=$group; [[ "$group" == billing ]] && target=$(resolve_app)
-    sync; bash_remote_app "$target" migrate "$group" "$site"
+    sync "$target"; bash_remote_app "$target" migrate "$group" "$site"
     ;;
   ai-entry) sync; bash_remote_app "$(resolve_app)" ai-entry "${2:-testai.pearnly.com}" ;;
   sh) shift; bash_remote_app "$(resolve_app)" sh "$@" ;;
@@ -371,7 +381,7 @@ case "${1:-}" in
     python3 "$root/scripts/testenv_pointer.py"
     bash "$root/scripts/testenv-cloudflare.sh" status 2>/dev/null || echo "(没有 Cloudflare 令牌，只按解析判断)" ;;
   live) live "${2:-}" ;;
-  live-off) app=$(resolve_app "${2:-}"); sync; bash_remote_app "$app" live-off ;;
+  live-off) app=$(resolve_app "${2:-}"); sync "$app"; bash_remote_app "$app" live-off ;;
   lab-stop) shift; lab_stop "$@" ;;
   *)
     cat <<'EOF'

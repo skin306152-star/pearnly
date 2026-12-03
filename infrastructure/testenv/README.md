@@ -54,6 +54,6 @@ bash scripts/testenv.sh lab-stop cowork    # 域名切回线上 → 停栈，保
 bash scripts/testenv.sh reset              # 删卷重来（会连导入的测试租户数据一起清掉）
 ```
 
-产品为 `dms|erp|cowork`，一次只跑一个；`up` / `sites` / `down` 等单步命令见权威说明的「命令速查」。
+产品为 `dms|erp|cowork`，一条命令起一个，ERP 与 Cowork 可以先后起、同时挂着（12-03）；`up` / `sites` / `down` 等单步命令见权威说明的「命令速查」。
 
 详见 [验证矩阵](../../docs/development/verification.md) 与本任务的 `docs/work/` 记录。

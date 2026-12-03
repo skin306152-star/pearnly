@@ -5,14 +5,21 @@
 # **一个 app 一套栈**：`TESTENV_APP=dms` 时项目名是 `pearnly-testenv-dms`，它有自己的
 # MariaDB、Redis、站点卷、网络与容器；ERP / Cowork 同理。这样测一个产品不会碰到另一个
 # （改坏 DMS 不影响 ERP），也不会因为共用一套库互相拖累。
+# **几套可以同时跑**（12-03 真机拼车：ERP 与 Cowork 同时挂在测试机上，各挂各的被测源码）：前端端口本来就分开
+# （8183 / 8182 / 8181），唯一共用的宿主端口是账本 8184——先起的那套占 8184（也承接 testai），后起的用 8185；
+# 被测源码的 compose 解在 deploy/src-<产品>/，两条分支互不覆盖；`up` 不再停别的产品的栈。
+# 有别的测试栈在跑时，本栈自动收小（MariaDB 1G、Cowork 识别 / 长任务进程各 2 个），见 write_stack_files。
 #
 # 起栈会自动做三件以前要人工补的事（见 finish-start.py）：升级站点库、清 Frappe 缓存、
 # 写 OCR 容量与队列配置。缺前两件会表现为"新功能看不见 / 表不存在"。
 set -euo pipefail
 
-root=/opt/pearnly-testenv
+root=${TESTENV_ROOT:-/opt/pearnly-testenv}  # 离线测试换成临时目录（tests/test_testenv_dual.py）
 env_file=$root/env
 compose="$root/deploy/infrastructure/production/compose.yml"
+# 被测源码的 compose 按产品放（testenv.sh sync 解到 deploy/src-<产品>/）；没有就用旧的共用那份
+[[ -f "$root/deploy/src-${TESTENV_APP:-dms}/infrastructure/production/compose.yml" ]] \
+  && compose="$root/deploy/src-${TESTENV_APP:-dms}/infrastructure/production/compose.yml"
 override="$root/deploy/infrastructure/testenv/override.yml"
 site_suffix=${TESTENV_SITE_SUFFIX:-test.localhost}
 
@@ -31,11 +38,17 @@ export PEARNLY_DEPLOYMENT=testenv
 # 挂在镜像里的 App 目录上面。`live` 同步并挂上，`live-off` 摘掉回到纯镜像。见 docs/development/test-environment.md。
 live_dir=$root/live/$app
 live_override=$root/live-$app.yml
+# 本栈自己的端口与规模（up 时按「此刻还有没有别的测试栈」写，之后每次 dc 都带上，重建容器不会变回去）
+stack_override=$root/stack-$app.yml
+stack_env=$root/stack-$app.env
 LIVE_APPS=(pearnly_core pearnly_cowork pearnly_dms pearnly_erp_portal pearnly_control)
 dc() {
   local files=(-f "$compose" -f "$override")
   [[ -f "$live_override" ]] && files+=(-f "$live_override")
-  docker compose --project-name "$project" --env-file "$env_file" "${files[@]}" --profile "$app" "$@"
+  [[ -f "$stack_override" ]] && files+=(-f "$stack_override")
+  local envs=(--env-file "$env_file")
+  [[ -f "$stack_env" ]] && envs+=(--env-file "$stack_env")
+  docker compose --project-name "$project" "${envs[@]}" "${files[@]}" --profile "$app" "$@"
 }
 
 ensure_volumes() {
@@ -55,20 +68,55 @@ finish_start() {
     /home/frappe/frappe-bench/env/bin/python /workspace/testenv/finish-start.py
 }
 
+other_stacks() {
+  # 此刻在跑的别的产品测试栈（项目名 pearnly-testenv-<产品>）
+  docker ps --format '{{.Label "com.docker.compose.project"}}' | sort -u \
+    | grep -E '^pearnly-testenv-(dms|erp|cowork)$' | grep -vx "$project" || true
+}
+
 stop_other_stacks() {
-  # 端口是固定分配的（前端 8183/8182/8181、账本 8184），所以同一时间只能跑一套。
-  # 起本栈前把别的测试栈停掉：容器删掉、**卷保留**，数据不丢，下次 up 就回来。
+  # 只停旧的、不带产品名的单栈项目 pearnly-testenv（它的端口与各产品栈全撞）。各产品栈可以同时跑（12-03），不再互相停。
+  # 停的时候容器删掉、**卷保留**，数据不丢。
   local name
   for name in $(docker ps --format '{{.Label "com.docker.compose.project"}}' | sort -u); do
     [[ -z "$name" || "$name" == "$project" ]] && continue
     case "$name" in
-      pearnly-testenv|pearnly-testenv-*)
-        echo "· 先停另一套测试栈 $name（卷保留，数据不丢）"
+      pearnly-testenv)
+        echo "· 先停旧的单栈 $name（卷保留，数据不丢）"
         docker ps -aq --filter "label=com.docker.compose.project=$name" | xargs -r docker rm -f >/dev/null
         docker network rm "${name}_runtime" >/dev/null 2>&1 || true
         ;;
     esac
   done
+}
+
+write_stack_files() {
+  # 账本宿主端口：8184 没被别的测试栈占就用 8184（也承接 testai），占了用 8185。
+  # 规模：有别的测试栈在跑时收小，两套加起来放得进测试机（WSL 11G、整机空闲约 7G；评估 docs/work/2026-12-03-testenv-erp-cowork-dual-评估.md）；
+  # 显式设了 TESTENV_COWORK_PROCS / PEARNLY_MARIADB_MEM 的照设的来（压测时开回去）。
+  local port=8184 others
+  others=$(other_stacks)
+  if [[ -n "$others" ]] && docker ps --filter publish=8184 --format '{{.Label "com.docker.compose.project"}}' \
+      | grep -v '^$' | grep -qvx "$project"; then
+    port=8185
+  fi
+  {
+    echo "# 由 run.sh up 生成：本栈账本的宿主端口（几套测试栈同时跑时不撞）。"
+    echo "services:"
+    echo "  billing-web:"
+    echo "    ports: !override ['127.0.0.1:$port:8000']"
+  } > "$stack_override"
+  {
+    if [[ -n "$others" ]]; then
+      echo "TESTENV_COWORK_PROCS=${TESTENV_COWORK_PROCS:-2}"
+      echo "PEARNLY_MARIADB_MEM=${PEARNLY_MARIADB_MEM:-1g}"
+      echo "PEARNLY_MARIADB_BUFFER_POOL=${PEARNLY_MARIADB_BUFFER_POOL:-512M}"
+    else
+      echo "TESTENV_COWORK_PROCS=${TESTENV_COWORK_PROCS:-4}"
+      [[ -z "${PEARNLY_MARIADB_MEM:-}" ]] || echo "PEARNLY_MARIADB_MEM=$PEARNLY_MARIADB_MEM"
+    fi
+  } > "$stack_env"
+  echo "· 账本端口 $port$([[ $port == 8184 ]] && echo '（承接 testai）')；同时在跑的别的测试栈：${others:-无}"
 }
 
 wait_healthy() {
@@ -253,6 +301,7 @@ case "${1:-}" in
     ;;
   up)
     stop_other_stacks
+    write_stack_files
     ensure_volumes
     copies_scheduler
     # keycloak 在 keycloak profile 里，本命令不带它（测试租户的身份用线上 Keycloak）。
@@ -302,7 +351,8 @@ case "${1:-}" in
       erp) entries=("erp.${site_suffix}:8182" "testerp.pearnly.com:8182") ;;
       cowork) entries=("cowork.${site_suffix}:8181" "testcowork.pearnly.com:8181") ;;
     esac
-    for entry in "${entries[@]}" "billing.internal:8184"; do
+    billing_port=$(sed -n 's/.*127\.0\.0\.1:\([0-9]*\):8000.*/\1/p' "$stack_override" 2>/dev/null)
+    for entry in "${entries[@]}" "billing.internal:${billing_port:-8184}"; do
       host_name=${entry%%:*}; port=${entry##*:}
       echo "== $host_name:$port"
       for path in / /login /api/method/ping; do
@@ -320,7 +370,11 @@ case "${1:-}" in
     bash "$(dirname "$0")/tunnel.sh" "$@"
     ;;
   logs) shift; dc logs --tail "${TESTENV_LOG_LINES:-100}" "$@" ;;
-  down) dc down ;;
+  down) dc down; rm -f "$stack_override" "$stack_env" ;;
+  # 还有别的测试栈在跑吗（testenv.sh lab-stop 据此决定停不停保活进程）
+  others) other_stacks ;;
+  # 只算本栈的端口与规模（up 第一步就是它；单独可看会怎么分）
+  stack) write_stack_files; cat "$stack_override" "$stack_env" ;;
   reset)
     dc down --remove-orphans || true
     for v in sites-billing "sites-$app"; do
