@@ -252,7 +252,7 @@ Older data as of {time}; refresh manually if needed,{time} 時点の古いデー
 Older data: {0},古いデータ：{0}
 "Only one date at a time, e.g. 15/09/2569 (Buddhist year). A range cannot be searched.",日付は1日ずつ入力してください。例：15/09/2569（仏暦）。期間では検索できません。
 Open DMS,DMS を開く
-Open Pearnly DMS without typing your password again,パスワードを再入力せずに Pearnly DMS を開く
+Open DMS without typing your password again,パスワードを再入力せずに DMS を開く
 Original Excel,原本 Excel
 Original PDF,原本 PDF
 Other,その他
@@ -575,7 +575,7 @@ dms.card.TXT_MANUAL_SETUP,初回設定
 dms.card.TXT_MENU_BAR,メニュー
 dms.card.TXT_MENU_D1,身分証明書から新規顧客を作成、または既存顧客を更新
 dms.card.TXT_MENU_D2,車の予約を作成：車種と色を選んで保存
-dms.card.TXT_MENU_D3,パスワードを再入力せずに Pearnly DMS を開く
+dms.card.TXT_MENU_D3,パスワードを再入力せずに DMS を開く
 dms.card.TXT_MENU_D4,Pearnly に保存した DMS のユーザー名とパスワードを更新
 dms.card.TXT_MENU_D6,手順ごとの動画ガイドを見る
 dms.card.TXT_MENU_GREETING,"こんにちは 🙏

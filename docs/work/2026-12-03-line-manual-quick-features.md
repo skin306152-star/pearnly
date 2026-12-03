@@ -33,6 +33,19 @@ check-copy：新增 0 · 改动 0 · 删除 0 · 拦截 0（「使用手册」�
 2. dms.line.menu.manual（DMS-TEST）
    - 「คู่มือ」→ 照旧直接一条文字 + 3 个快捷按钮（1 首次设置 / 2 建立客户资料 / 3 新建订车单）→ 点一个核对视频。
 
+## 追加：DMS 菜单第 3 项小字去掉「Pearnly」（12-03）
+
+用户 12-03 13:xx 在主会话确认（主会话转达）：DMS LINE 菜单第 3 项「进入 DMS」点进去打开的是 MR.ERP 那边的 DMS，不是 Pearnly，小字四种语言都去掉「Pearnly」。词条 `apps/pearnly_dms/pearnly_dms/i18n/messages.tsv` 的 `dms.card.TXT_MENU_D3`（键不变，引用只有 `menu/menu_cards.py` 菜单卡第 3 行；翻译包里旧英文原文那一行同步删除，代码不按它取词）。
+
+| 语言 | 改前 | 改后 |
+|---|---|---|
+| 中文 | 无需重新输入密码，直接打开 Pearnly DMS | 无需重新输入密码，直接打开 DMS |
+| English | Open Pearnly DMS without typing your password again | Open DMS without typing your password again |
+| ไทย | เปิด Pearnly DMS ได้สะดวก โดยไม่ต้องพิมพ์รหัสผ่านอีกครั้ง | เปิด DMS ได้สะดวก โดยไม่ต้องพิมพ์รหัสผ่านอีกครั้ง |
+| 日本語 | パスワードを再入力せずに Pearnly DMS を開く | パスワードを再入力せずに DMS を開く |
+
+真机：DMS-TEST 菜单卡第 3 项小字（随批部署后看，DMS 不 lab-start）。
+
 ## 真机记录
 
 （待做）

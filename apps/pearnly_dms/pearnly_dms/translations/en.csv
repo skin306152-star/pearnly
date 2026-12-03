@@ -252,7 +252,7 @@ Older data as of {time}; refresh manually if needed,Older data as of {time}; ref
 Older data: {0},Older data: {0}
 "Only one date at a time, e.g. 15/09/2569 (Buddhist year). A range cannot be searched.","Only one date at a time, e.g. 15/09/2569 (Buddhist year). A range cannot be searched."
 Open DMS,Open DMS
-Open Pearnly DMS without typing your password again,Open Pearnly DMS without typing your password again
+Open DMS without typing your password again,Open DMS without typing your password again
 Original Excel,Original Excel
 Original PDF,Original PDF
 Other,Other
@@ -575,7 +575,7 @@ dms.card.TXT_MANUAL_SETUP,First-time setup
 dms.card.TXT_MENU_BAR,Menu
 dms.card.TXT_MENU_D1,"Create a new customer from an ID card, or update an existing customer"
 dms.card.TXT_MENU_D2,"Create a car booking: choose the model and colour, then save"
-dms.card.TXT_MENU_D3,Open Pearnly DMS without typing your password again
+dms.card.TXT_MENU_D3,Open DMS without typing your password again
 dms.card.TXT_MENU_D4,Update the DMS username and password saved in Pearnly
 dms.card.TXT_MENU_D6,Watch step-by-step video guides
 dms.card.TXT_MENU_GREETING,"Hello 🙏

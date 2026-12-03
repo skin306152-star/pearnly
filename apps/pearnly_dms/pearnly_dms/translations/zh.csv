@@ -252,7 +252,7 @@ Older data as of {time}; refresh manually if needed,当前为 {time} 的旧资�
 Older data: {0},旧资料：{0}
 "Only one date at a time, e.g. 15/09/2569 (Buddhist year). A range cannot be searched.",仅支持输入单个日期，例如 15/09/2569（佛历），不支持按日期范围查询。
 Open DMS,进入 DMS
-Open Pearnly DMS without typing your password again,无需重新输入密码，直接打开 Pearnly DMS
+Open DMS without typing your password again,无需重新输入密码，直接打开 DMS
 Original Excel,原件 Excel
 Original PDF,原件 PDF
 Other,其他
@@ -575,7 +575,7 @@ dms.card.TXT_MANUAL_SETUP,首次设置
 dms.card.TXT_MENU_BAR,菜单
 dms.card.TXT_MENU_D1,用身份证建立新客户，或更新已有客户的资料
 dms.card.TXT_MENU_D2,建立订车单：选择车型、颜色并保存
-dms.card.TXT_MENU_D3,无需重新输入密码，直接打开 Pearnly DMS
+dms.card.TXT_MENU_D3,无需重新输入密码，直接打开 DMS
 dms.card.TXT_MENU_D4,更新保存在 Pearnly 里的 DMS 用户名和密码
 dms.card.TXT_MENU_D6,观看分步骤的教程视频
 dms.card.TXT_MENU_GREETING,"你好 🙏

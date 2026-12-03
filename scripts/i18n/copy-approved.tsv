@@ -295,3 +295,4 @@ pearnly_erp_portal:Record purchases	zh	采购录入	2026-12-01	docs/work/2026-12
 pearnly_erp_portal:Record sales	zh	销售录入	2026-12-01	docs/work/2026-12-01-line-card-menu.md（同上，由「销售」改）
 pearnly_erp_portal:Record collections	zh	收款录入	2026-12-01	docs/work/2026-12-01-line-card-menu.md（同上，由「收款」改）
 pearnly_core:guide.reason.held	zh	待选择	2026-12-02	docs/work/2026-12-02-walkin-sales-choice-key.md（用户 12-02「文案同意」：ERP LINE 保存结果停在要人选时原因由「待处理」改为「待选择 · <题目> <项名>」，如「失败 · 待选择 · 物料 <项名>」；按钮仍是「编辑」，网页列表不动；词条本身不变）
+pearnly_dms:dms.card.TXT_MENU_D3	zh	无需重新输入密码，直接打开 DMS	2026-12-03	docs/work/2026-12-03-line-manual-quick-features.md（用户 12-03 在主会话确认：DMS 菜单第 3 项小字去掉 Pearnly，打开的是 MR.ERP 那边的 DMS）

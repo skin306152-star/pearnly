@@ -143,7 +143,7 @@ Take a photo of the customer's ID card to start a new customer record.	拍摄客
 Could not check the customer data. Please try again.	核对客户资料失败，请重试。	ตรวจสอบข้อมูลลูกค้าไม่สำเร็จ กรุณาลองใหม่	顧客データを確認できませんでした。もう一度お試しください。	dms.card.TXT_LOOKUP_FAIL
 Create a new customer from an ID card, or update an existing customer	用身份证建立新客户，或更新已有客户的资料	จัดทำข้อมูลลูกค้าใหม่จากบัตรประชาชน หรืออัปเดตข้อมูลลูกค้าเดิม	身分証明書から新規顧客を作成、または既存顧客を更新	dms.card.TXT_MENU_D1
 Create a car booking: choose the model and colour, then save	建立订车单：选择车型、颜色并保存	สร้างใบจองรถยนต์ เลือกรุ่น สี และบันทึกการจอง	車の予約を作成：車種と色を選んで保存	dms.card.TXT_MENU_D2
-Open Pearnly DMS without typing your password again	无需重新输入密码，直接打开 Pearnly DMS	เปิด Pearnly DMS ได้สะดวก โดยไม่ต้องพิมพ์รหัสผ่านอีกครั้ง	パスワードを再入力せずに Pearnly DMS を開く	dms.card.TXT_MENU_D3
+Open DMS without typing your password again	无需重新输入密码，直接打开 DMS	เปิด DMS ได้สะดวก โดยไม่ต้องพิมพ์รหัสผ่านอีกครั้ง	パスワードを再入力せずに DMS を開く	dms.card.TXT_MENU_D3
 Update the DMS username and password saved in Pearnly	更新保存在 Pearnly 里的 DMS 用户名和密码	อัปเดตชื่อผู้ใช้และรหัสผ่าน DMS ที่บันทึกไว้ใน Pearnly	Pearnly に保存した DMS のユーザー名とパスワードを更新	dms.card.TXT_MENU_D4
 Watch step-by-step video guides	观看分步骤的教程视频	ดูคลิปสอนการใช้งานทีละขั้นตอน	手順ごとの動画ガイドを見る	dms.card.TXT_MENU_D6
 Hello 🙏\nWelcome to Pearnly DMS\nPlease choose a menu below to get started	你好 🙏\n欢迎使用 Pearnly DMS\n请选择下方菜单开始使用	สวัสดี 🙏\nยินดีต้อนรับเข้าสู่ระบบ Pearnly DMS\nกรุณาเลือกเมนูด้านล่างเพื่อเริ่มต้นใช้งาน	こんにちは 🙏\nPearnly DMS へようこそ\n下のメニューから始めてください	dms.card.TXT_MENU_GREETING

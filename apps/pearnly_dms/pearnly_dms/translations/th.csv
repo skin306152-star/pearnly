@@ -252,7 +252,7 @@ Older data as of {time}; refresh manually if needed,ข้อมูลเดิ�
 Older data: {0},ข้อมูลเก่า ณ {0}
 "Only one date at a time, e.g. 15/09/2569 (Buddhist year). A range cannot be searched.",ระบุได้ครั้งละหนึ่งวันที่เท่านั้น เช่น 15/09/2569 (พ.ศ.) ไม่สามารถค้นหาเป็นช่วงวันที่ได้
 Open DMS,เข้าสู่ระบบ DMS
-Open Pearnly DMS without typing your password again,เปิด Pearnly DMS ได้สะดวก โดยไม่ต้องพิมพ์รหัสผ่านอีกครั้ง
+Open DMS without typing your password again,เปิด DMS ได้สะดวก โดยไม่ต้องพิมพ์รหัสผ่านอีกครั้ง
 Original Excel,ต้นฉบับ Excel
 Original PDF,ต้นฉบับ PDF
 Other,อื่นๆ
@@ -575,7 +575,7 @@ dms.card.TXT_MANUAL_SETUP,ตั้งค่าครั้งแรก
 dms.card.TXT_MENU_BAR,เมนู
 dms.card.TXT_MENU_D1,จัดทำข้อมูลลูกค้าใหม่จากบัตรประชาชน หรืออัปเดตข้อมูลลูกค้าเดิม
 dms.card.TXT_MENU_D2,สร้างใบจองรถยนต์ เลือกรุ่น สี และบันทึกการจอง
-dms.card.TXT_MENU_D3,เปิด Pearnly DMS ได้สะดวก โดยไม่ต้องพิมพ์รหัสผ่านอีกครั้ง
+dms.card.TXT_MENU_D3,เปิด DMS ได้สะดวก โดยไม่ต้องพิมพ์รหัสผ่านอีกครั้ง
 dms.card.TXT_MENU_D4,อัปเดตชื่อผู้ใช้และรหัสผ่าน DMS ที่บันทึกไว้ใน Pearnly
 dms.card.TXT_MENU_D6,ดูคลิปสอนการใช้งานทีละขั้นตอน
 dms.card.TXT_MENU_GREETING,"สวัสดี 🙏
