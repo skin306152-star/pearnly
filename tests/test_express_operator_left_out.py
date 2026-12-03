@@ -88,6 +88,8 @@ class LeftOutWaitingTests(unittest.TestCase):
         self.assertIn(f'"{self.api.LEFT_OUT}": ask(', stop_exits)
         words = (ROOT / "apps/pearnly_core/pearnly_core/i18n/messages.tsv").read_text(encoding="utf-8")
         self.assertIn(f"\tguide.reason.{self.api.LEFT_OUT}\n", words)
+        plan = (ROOT / "apps/pearnly_core/pearnly_core/assistant/write_plan.py").read_text(encoding="utf-8")
+        self.assertIn(f'SKIP_LEFT_OUT = "{self.api.LEFT_OUT}"', plan)  # 写入计划登记的跳过原因与这里同一个码
 
 
 if __name__ == "__main__":

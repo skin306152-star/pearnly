@@ -692,6 +692,7 @@ class TaskTests(unittest.TestCase):
 
         tools = self._tools([{"doc_id": "I:LI-1", "group": "purchase", "ref": "INV-1", "party": "Siam"},
                              {"doc_id": "I:LI-2", "group": "purchase", "ref": "INV-2"},
+                             {"doc_id": "I:LI-3", "group": "purchase", "ref": "SAME"}, {"doc_id": "I:LI-4", "group": "purchase", "ref": "SAME"},
                              {"doc_id": "P:PI-9", "group": "skip", "ref": "X"}])
         made = self.tasks.create("CO-1", "2026-10")
         name = made["name"]
@@ -699,15 +700,20 @@ class TaskTests(unittest.TestCase):
         self.assertEqual((out["status"], out["left_out"], out["not_waiting"]),
                          ("left_out", ["I:LI-1", "I:LI-2"], ["NOPE", "X"]))  # 票号、单号都认；不在待录清单的（含「不入账」组）照实回
         seen = json.loads(tools.status({"task": name}))
-        self.assertEqual((seen["waiting"], seen["waiting_total"]), ([], 1))  # 「不入账」组那张仍算在资料总数里（同原口径）
+        self.assertEqual([row["doc_id"] for row in seen["waiting"]], ["I:LI-3", "I:LI-4"])
+        self.assertEqual(seen["waiting_total"], 3)  # 「不入账」组那张仍算在资料总数里（同原口径）
         self.assertEqual([row["doc_id"] for row in seen["left_out"]], ["I:LI-1", "I:LI-2"])
         self.assertEqual(seen["left_out"][0]["ref"], "INV-1")
         self.assertIn("left_out", seen["next"])
         back = json.loads(tools.control({"task": name, "action": "retry", "documents": ["I:LI-2"]}))
         self.assertEqual((back["status"], back["left_out"]), ("put_back", ["I:LI-1"]))
-        self.assertEqual([row["doc_id"] for row in json.loads(tools.status({"task": name}))["waiting"]], ["I:LI-2"])
+        self.assertEqual([row["doc_id"] for row in json.loads(tools.status({"task": name}))["waiting"]], ["I:LI-2", "I:LI-3", "I:LI-4"])
+        again = json.loads(tools.control({"task": name, "action": "retry", "documents": ["I:LI-2"]}))
+        self.assertEqual((again["status"], again["not_waiting"]), ("not_waiting", ["I:LI-2"]))  # 没说过不录的：不算拿回
         none = json.loads(tools.control({"task": name, "action": "skip", "documents": ["ZZ"]}))
         self.assertEqual((none["status"], none["not_waiting"]), ("not_waiting", ["ZZ"]))  # 一张都认不出：不记、不抛
+        both = json.loads(tools.control({"task": name, "action": "skip", "documents": ["SAME"]}))
+        self.assertEqual((both["status"], both["several"]), ("not_waiting", {"SAME": ["I:LI-3", "I:LI-4"]}))  # 同号几张：不猜
         self.assertEqual(self.tasks.left_out(self.state["rows"][0]), ["I:LI-1"])
         with self.assertRaises(_Throw):
             tools.control({"task": name, "action": "delete", "documents": ["I:LI-1"]})

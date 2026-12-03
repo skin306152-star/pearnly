@@ -130,23 +130,35 @@ def _leave_out(view: dict, action: str, keys) -> dict:
     by_ref: dict = {}
     for row in rows:
         if row.get("ref"):
-            by_ref.setdefault(str(row["ref"]).strip(), str(row["doc_id"]))
+            by_ref.setdefault(str(row["ref"]).strip(), []).append(str(row["doc_id"]))
     known = set(_left_out(view["name"]))
-    wanted, unknown = [], []
+    wanted, unknown, several = [], [], {}
     for item in keys or []:
         key = str(item).strip()
-        doc_id = key if key in by_id or (action == "retry" and key in known) else by_ref.get(key)
-        (wanted if doc_id else unknown).append(doc_id or key)
-    out: dict = {"status": "not_waiting", "not_waiting": unknown} if not wanted else {
-        "status": "left_out" if action == "skip" else "put_back", **tasks.leave_out(view["name"], action, wanted),
-        **({"not_waiting": unknown} if unknown else {})}
+        found = [key] if key in by_id or key in known else by_ref.get(key) or []
+        if action == "retry":
+            found = [doc_id for doc_id in found if doc_id in known]  # 只拿回这次说过不录的
+        if len(found) > 1:
+            several[key] = found  # 同一票号好几张（不同对方）：不猜，交回让 CC 问是哪张
+        elif found:
+            wanted.append(found[0])
+        else:
+            unknown.append(key)
+    out: dict = {"status": "not_waiting"} if not wanted else {
+        "status": "left_out" if action == "skip" else "put_back", **tasks.leave_out(view["name"], action, wanted)}
+    if unknown:
+        out["not_waiting"] = unknown
+    if several:
+        out["several"] = several
     out["note"] = LEAVE_OUT_NOTE
     return out
 
 
 LEAVE_OUT_NOTE = ("The task has not started. left_out is every document the user said not to enter this time; the write plan "
                   "leaves them out (the documents themselves are unchanged and stay waiting for later). not_waiting lists "
-                  "what is not in this company's waiting list for the month: tell the user exactly which, do not guess. "
+                  "what is not in this company's waiting list for the month (for redo: not left out): tell the user exactly which, do "
+                  "not guess. several maps a document number shared by more than one document to their doc_id: ask the "
+                  "user which one, then call again with its doc_id. "
                   "If a write plan was already said back, make it again before starting.")
 
 
