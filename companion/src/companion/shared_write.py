@@ -169,7 +169,11 @@ def _text(name: str, kind: _Field, value: Value, right: bool = True, written: bo
         number = Decimal(str(value or 0))
         return format(number, "f")
     if kind.kind == "D":
-        return "" if value is None else value.strftime("%Y%m%d")
+        if value is None:
+            # 比对用的旧值（written=False）：空日期照 runner ``DToS`` 的样子写 8 个空格，否则空日期栏（STMAS.LASUPD、STLOC.TAKDAT）
+            # 一比就「被人改过」整单撤回（12-04 测试机2 真 runner）；要写的新值空串 = 空日期
+            return "" if written else " " * kind.length
+        return value.strftime("%Y%m%d")
     if kind.kind == "L":
         return "T" if value else "F"
     raise ValueError(f"field {name} type {kind.kind} is not written by shared write")

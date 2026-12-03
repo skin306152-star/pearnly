@@ -221,3 +221,11 @@ def test_an_appended_none_number_is_left_out_of_the_plan_so_the_new_row_stays_bl
     plan = W.plan_text(book, [W.Append("ARTRN", {"DOCNUM": "RE1", "AMOUNT": None})])
     fields = dict(part.split("=") for part in plan.splitlines()[0].split("|")[2].split(";"))
     assert "AMOUNT" not in fields and "DOCNUM" in fields
+
+
+def test_a_blank_date_compared_in_a_swap_is_eight_spaces_like_the_runners_dtos(book):
+    """runner 比对日期栏用 ``DToS(当前值)``，空日期是 8 个空格（12-04 测试机2：STMAS.LASUPD / STLOC.TAKDAT 是空日期时，旧值传空串一比就判
+    「被人改过」整单撤回）；比对用的空日期旧值写 8 个空格，要写的空日期新值仍是空串。"""
+    plan = W.plan_text(book, [W.Swap("ARTRN", 1, {"DOCDAT": (None, None)})])
+    old, new = plan.splitlines()[0].split("|")[3].split("=")[1].split(">")
+    assert bytes.fromhex(old) == b" " * 8 and new == ""
