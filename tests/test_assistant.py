@@ -899,6 +899,7 @@ class RelayTests(unittest.TestCase):
         sys.modules.setdefault("pearnly_core.desk", types.ModuleType("pearnly_core.desk"))
         heic = types.ModuleType("heic")
         heic.is_heic = lambda content: False
+        heic.needs_jpeg = lambda content: False
         sys.modules["pearnly_core.desk.heic"] = sys.modules["pearnly_core.desk"].heic = heic
         held, started = [], []
         operator_uploads = types.ModuleType("pearnly_core.express_operator.uploads")
@@ -1114,6 +1115,7 @@ class RelayTests(unittest.TestCase):
         sys.modules.setdefault("pearnly_core.desk", types.ModuleType("pearnly_core.desk"))
         heic = types.ModuleType("heic")
         heic.is_heic = lambda content: False
+        heic.needs_jpeg = lambda content: False
         sys.modules["pearnly_core.desk.heic"] = sys.modules["pearnly_core.desk"].heic = heic
         taken = []
         operator_uploads = types.ModuleType("pearnly_core.express_operator.uploads")
@@ -1225,6 +1227,7 @@ class RelayTests(unittest.TestCase):
         sys.modules.setdefault("pearnly_core.desk", types.ModuleType("pearnly_core.desk"))
         heic = types.ModuleType("heic")
         heic.is_heic = lambda content: content.startswith(b"HEIC")
+        heic.needs_jpeg = heic.is_heic
         heic.to_jpeg = lambda content: b"JPEG" + content[4:]
         heic.jpeg_name = lambda name: name.rsplit(".", 1)[0] + ".jpg"
         sys.modules["pearnly_core.desk.heic"] = sys.modules["pearnly_core.desk"].heic = heic

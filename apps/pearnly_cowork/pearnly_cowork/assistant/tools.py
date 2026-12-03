@@ -3881,6 +3881,7 @@ FOLDER_STILL_READING = ("Still reading on the computer. Call again with the same
 # 取进对话的文件类型（同对话附件那一组）：不靠系统的 mime 表（容器里可能没有 xlsx / docx）
 FOLDER_FILE_TYPES = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                      ".gif": "image/gif", ".webp": "image/webp", ".heic": "image/heic", ".heif": "image/heif",
+                     ".tif": "image/tiff", ".tiff": "image/tiff", ".bmp": "image/bmp",
                      ".xlsx": XLSX, ".xls": "application/vnd.ms-excel", ".csv": "text/csv",
                      ".tsv": "text/tab-separated-values", ".txt": "text/plain", ".md": "text/markdown",
                      ".json": "application/json",
