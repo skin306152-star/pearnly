@@ -6772,6 +6772,19 @@ class AskUserTests(unittest.TestCase):
             with self.subTest(tool_input=tool_input):
                 self.assertIsInstance(ask.problem(tool_input), str)
 
+    def test_an_other_option_written_by_cc_is_refused_because_the_card_adds_one(self):
+        """拼车 12-03（窗口 5）：空白页 PDF 后 CC 问「这个文件要怎么处理？」，选项里有它自己写的「其他」，卡片又自带一个，出两个。
+        出卡前拦下（四语、带括号说明的也算），让模型去掉重出；「其他费用」这类真选项照常。"""
+        ask = self.ask()
+        first = self.QUESTIONS["questions"][0]
+        for label in ("其他", "其它", "Other", "others", "อื่นๆ", "อื่น ๆ", "その他", "其他（请说明）", "Other (type it)", "其他…"):
+            with self.subTest(label=label):
+                bad = {"questions": [{**first, "options": [{"label": "Cash"}, {"label": label}]}]}
+                self.assertIn("Other", ask.problem(bad) or "")
+        for label in ("其他费用", "Other expenses", "ค่าใช้จ่ายอื่นๆ", "その他の費用"):
+            with self.subTest(label=label):
+                self.assertIsNone(ask.problem({"questions": [{**first, "options": [{"label": "Cash"}, {"label": label}]}]}))
+
     def test_answers_come_back_in_question_order(self):
         ask = self.ask()
         out = json.loads(ask.result(self.QUESTIONS, {"answers": [{"labels": ["Credit"]},

@@ -273,7 +273,7 @@ CORE_TOOLS = [
                     "retold in the user's language. Each question: "
                     "question (full sentence ending with ?), "
                     "header (at most 12 characters), multiSelect, options 2-4 each with label and description; the card "
-                    "adds Other by itself. For big lists set search {company, doc_id, kind: accounts|products|parties} so "
+                    "adds Other by itself, so never write an Other option. For big lists set search {company, doc_id, kind: accounts|products|parties} so "
                     "Other can search them. show_if {question, labels} asks a question only when an earlier question (its "
                     "number, from 1) got one of those labels; otherwise it is hidden and comes back as not_asked. The "
                     "result is {answers: [{header, question, labels, other?, skipped?, not_asked?}]} in "

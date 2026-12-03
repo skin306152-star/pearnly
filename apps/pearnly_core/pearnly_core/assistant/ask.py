@@ -24,6 +24,11 @@ HEADER_MAX = 12
 TEXT_MAX = 500
 OTHER_MAX = 500
 SEARCH_KINDS = ("accounts", "products", "products_all", "parties")  # products_all：没声明过账类型的行，库存品与非库存品都列
+# 卡片自带的「其他」（四语，页面 `ask.other`）：模型再写一个同义选项，卡片上就出两个「其他」（拼车 12-03 窗口 5，空白页 PDF 后
+# 「这个文件要怎么处理？」）。比对时去掉空白、标点与末尾括号里的说明，「其他费用」这类真选项不算。
+OTHER_WORDS = frozenset({"其他", "其它", "other", "others", "อื่น", "อื่นๆ", "その他"})
+_OTHER_NOTE = re.compile(r"[（(][^）)]*[）)]$")
+_OTHER_STRIP = re.compile(r"[\s.,:;!?…。，：；！？、\-—_/]+")
 
 
 class AnswerError(ValueError):
@@ -51,6 +56,9 @@ def problem(tool_input: Mapping[str, Any]) -> Optional[str]:
         labels = [_text(option.get("label"), 100) if isinstance(option, Mapping) else "" for option in options]
         if not all(labels) or len(set(labels)) != len(labels):
             return f"Question {index} needs distinct option labels."
+        if any(is_other(label) for label in labels):
+            return (f"Question {index}: remove the Other option; the card adds Other by itself, so the user would see it "
+                    "twice. Keep only the real choices (at least two).")
         condition = question.get("show_if")
         if condition is not None:
             earlier = condition.get("question") if isinstance(condition, Mapping) else None
@@ -67,6 +75,12 @@ def problem(tool_input: Mapping[str, Any]) -> Optional[str]:
                                    or not _text(search.get("company")) or not _text(search.get("doc_id"))):
             return f"Question {index}: search needs company, doc_id and kind ({' / '.join(SEARCH_KINDS)})."
     return None
+
+
+def is_other(label) -> bool:
+    """选项是不是卡片自带的「其他」（任一语言，可带括号说明，如「其他（请说明）」）。"""
+    text = _OTHER_NOTE.sub("", _text(label, 100)).strip()
+    return _OTHER_STRIP.sub("", text).lower() in OTHER_WORDS
 
 
 def result(tool_input: Mapping[str, Any], answers) -> str:
