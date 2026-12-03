@@ -228,7 +228,7 @@ def keep_web(*, direction, company, attachments, extras) -> list:
     user, out = frappe.session.user, []
     language = getattr(frappe.local, "lang", None) or channel_language()
     media_type = "pdf" if str(registered.filename(bills[0]) or "").lower().endswith(".pdf") else "image"
-    for extra in extras:
+    for extra in extras:  # series-ok: 一个文件里的几张票（同 LINE / CC 拆张），张数有界（最多 128 页），建完这一批识别任务随即提交
         if direction == "purchase":
             # 分类：同网页第一张（`purchasing.recognition.recognise`），按「供应商 + 品名」记住的预填到空着的行
             from pearnly_erp_portal.purchasing import category_memory

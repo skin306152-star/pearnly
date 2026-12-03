@@ -52,7 +52,7 @@ class UploadRefusals(unittest.TestCase):
         return caught.exception
 
     def test_each_refusal_carries_its_term(self):
-        self.assertEqual(self.refusal("photo.bmp", 10).key, "upload.typeUnsupported")
+        self.assertEqual(self.refusal("setup.exe", 10).key, "upload.typeUnsupported")
         self.assertEqual(self.refusal("noext", 10).key, "upload.typeUnsupported")
         self.assertEqual(self.refusal("empty.pdf", 0).key, "upload.fileEmpty")
         big = self.refusal("big.pdf", self.contracts.UPLOAD_MAX_BYTES + 1)
@@ -62,7 +62,7 @@ class UploadRefusals(unittest.TestCase):
         zh = {key: row["zh"] for key, row in _terms().items()}
         translate = lambda key: zh.get(key, key)  # noqa: E731 —— 同 frappe._ 在中文请求里
         text = lambda error: self.contracts.refusal_text(error, translate)  # noqa: E731
-        self.assertEqual(text(self.refusal("photo.bmp", 10)), "不支持此文件类型")
+        self.assertEqual(text(self.refusal("setup.exe", 10)), "不支持此文件类型")
         self.assertEqual(text(self.refusal("empty.pdf", 0)), "文件为空")
         self.assertEqual(text(self.refusal("big.pdf", self.contracts.UPLOAD_MAX_BYTES + 1)), "文件超过 40 MB")
         # 不是上传那几句的契约错误（编号格式不对这类，只有接口调用方碰得到）照旧原句
