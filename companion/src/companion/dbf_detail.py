@@ -23,6 +23,7 @@ from typing import Iterable, List, Optional, Tuple
 import dbf
 
 from . import account_rules
+from . import cdx_lookup
 from . import dbf_fields
 from . import dbf_schema as S
 from . import product_master
@@ -294,12 +295,16 @@ def verify_detail(
     allow_stock_impact: bool = False,
     since_recno: int = 0,
     stock_seqs: Optional[Iterable[int]] = None,
+    recnos: Optional[Iterable[int]] = None,
 ) -> Optional[str]:
     """读回明细:行数==detail_n、行合计≈税前额。非库存/直接科目行必须零库存影响
     (LOT/余额全 0);V2-b 卖库存品(allow_stock_impact=True)本就动库存,跳过该闸。
     不符 → raise DetailVerifyError(带结构化现场证据,供 ack meta.evidence);库存影响
     不符仍返错误描述(无证据场景)。
-    ``stock_seqs``:放行库存影响时,只放行这几个行号(库存行);混行单其余行照样必须零库存影响。不给 = 整张单都放行(以前的口径)。"""
+    ``stock_seqs``:放行库存影响时,只放行这几个行号(库存行);混行单其余行照样必须零库存影响。不给 = 整张单都放行(以前的口径)。
+    ``recnos``(照写):APPLY 回报的这次追加到 STCRD 的行号(1 起,``Applied.appended`` 里表名为 STCRD 的):只读这几行,不整表读
+    (第二轮读表提速);判据不变(未删、同单号、不早于 ``since_recno``)。不给照旧整表读(开发回落、旧写法,也是比对的标准答案)。
+    软删行数只在不符时才数(证据用,整表读一遍)。"""
     st = _open(account_dir, "STCRD", dbf.READ_ONLY)
     try:
         # 只数还算数的行:删单后旧明细软删仍在表里,连它一起数则行数与合计都翻倍,
@@ -308,15 +313,18 @@ def verify_detail(
         # since_recno:只看本次追加的行。销项凭证号就是票面发票号,账套里可能已有会计手录的同号单
         # (erpcowork 2026-09-30:IV69/08-001… 已在 Express 里),连它们一起数行数就翻倍、整单回滚。
         # 用户要推就推,不在这里拦(用户 2026-09-30)。
-        rows = [r for r in S.live_rows(st)
+        source = S.live_rows(st) if recnos is None else cdx_lookup.records(st, recnos)
+        rows = [r for r in source
                 if (r.DOCNUM or "").strip() == docnum and dbf.recno(r) >= since_recno]
-        # 同 DOCNUM 的软删行数(evidence 用)。live_rows 会把软删行藏起来,证据里数不到
-        # 它们 —— 这里按 DOCNUM 过滤一遍原始表,不多扫别的表。
-        deleted_count = sum(
-            1
-            for r in st
-            if dbf.is_deleted(r) and (r.DOCNUM or "").strip() == docnum
-        )
+        deleted_count = 0
+        if len(rows) != detail_n:
+            # 同 DOCNUM 的软删行数(evidence 用)。live_rows 会把软删行藏起来,证据里数不到
+            # 它们 —— 这里按 DOCNUM 过滤一遍原始表,不多扫别的表。只在不符时数(对的单不多读这一遍)。
+            deleted_count = sum(
+                1
+                for r in st
+                if dbf.is_deleted(r) and (r.DOCNUM or "").strip() == docnum
+            )
     finally:
         st.close()
     if len(rows) != detail_n:
