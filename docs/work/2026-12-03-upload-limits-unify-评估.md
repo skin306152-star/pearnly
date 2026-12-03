@@ -117,3 +117,9 @@ ERP 那句四语（同一意思）：
 - ja：このファイルには {0} 件の書類があります。下書きを {1} 件追加で作成しました。
 
 另建出错时不再兜底说「仅填入第一张」：整次识别撤回（识别费不记），页面说识别失败、可重试。
+
+### 实测计划与未测（主会话 12-03 排定）
+
+- testenv（testerp / testcowork）排队中，主会话通知后再起。识别费上限 3 美元，记进 round12/ocr-spend.md。
+- 60 页 PDF 只在 ERP 网页、Cowork 网页各一份（页数上限是共用的一处）；其余入口（ERP LINE、ERP / Cowork CC 附件）用小文件验 25MB、TIFF、一页多票。
+- **未测：CC 桌面版文件夹收 TIFF / WebP / BMP**——放到发正式版前，与 D、write-needs-ledger、precheck-vat-history 同一轮在测试机上测（装本分支打的包；验：新任务收 TIFF 走到识别结果；老任务文件夹里原有的 TIFF 不补传、之后放进来的照常收）。
