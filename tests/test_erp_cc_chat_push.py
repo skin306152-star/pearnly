@@ -885,7 +885,9 @@ class PushTests(unittest.TestCase):
         frappe.local.pearnly_assistant["may_wait"] = True
         STATE.db.on_rollback = lambda: STATE.db.table(SALES)["SD-5"].update(ledger_reason=E.OFFLINE)
         out = call(tools.push_documents, documents=["S:SD-5"])
-        self.assertEqual(out["results"], [{"document": "S:SD-5", "status": "queued", "cc_desktop_online": False}])
+        # 12-04 真机 6：排队中而电脑离线带上原因句（同单据页），并标 person（复核卡这一行不转圈）
+        self.assertEqual(out["results"], [{"document": "S:SD-5", "status": "queued", "cc_desktop_online": False,
+                                           "note": pending.reason_label(E.QUEUED, E.OFFLINE), "person": True}])
         self.assertEqual(STATE.db.rollbacks, 1)
 
     def test_rights_company_and_owner_are_checked_on_the_server(self):

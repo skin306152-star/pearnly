@@ -296,11 +296,18 @@ def result(ctx, doc_ids) -> dict:
 
         if lifecycle.result_unknown(row.last_push_status, row.last_push_reason):
             status = UNCONFIRMED
-        wait = wait or status == QUEUED
         out = {"doc_id": doc_id, "status": status, **({"doc_no": str(row.invoice_no)} if row.get("invoice_no") else {})}
         if status == ENTERED and numbers.get(row.last_push_record):
             out["docnum"] = str(numbers[row.last_push_record])
         reason = tools._reason(row.last_push_reason) if row.last_push_reason and status != ENTERED else ""
+        if status == QUEUED and not reason:
+            from pearnly_cowork.push.application import card_save
+
+            # 在等电脑写、能写的电脑都关着：说「电脑离线」、这一行不转圈、页面不为它重取（12-04 真机 6，同 LINE 保存）
+            reason = card_save._idle_reason(doc_id)  # loop-query: 只看在写的几张，一次引导最多 DOCS_MAX 张
+            if reason:
+                out["wait"] = False
+        wait = wait or (status == QUEUED and out.get("wait") is not False)
         if reason:
             out["reason_text"] = str(reason)
         rows.append(out)

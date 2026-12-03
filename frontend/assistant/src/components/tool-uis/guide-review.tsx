@@ -404,7 +404,8 @@ const DocResultRows: FC<{ result: GuideDocResult }> = ({ result }) => (
           {row.reason_text || row.reason_code
             ? <span className="block text-(--cc-ink-3)">{row.reason_text || markWord({ code: row.reason_code ?? "" })}</span> : null}
         </span>
-        {row.status === "queued" ? <Spinner /> : null}
+        {/* 排队中而要人处理才会写（电脑离线…，服务端带 wait: false）：只说原因、不转圈（12-04） */}
+        {row.status === "queued" && row.wait !== false ? <Spinner /> : null}
         <span>{STATUS_WORD[row.status]?.() ?? ""}</span>
         {row.docnum ? <span className="tabular-nums">{row.docnum}</span> : null}
       </div>

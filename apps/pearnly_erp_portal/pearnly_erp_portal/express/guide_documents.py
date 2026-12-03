@@ -436,10 +436,14 @@ def result(ctx, doc_ids) -> dict:
         outcome = cc_tools._outcome(cc_tools.KINDS[record.direction], document)  # loop-query: 逐张判写账状态，最多 DOCS_MAX 张
         status = {"entered": ENTERED, "queued": QUEUED, "unconfirmed": UNCONFIRMED}.get(
             outcome.get("status"), FAILED if outcome.get("status") == "failed" else HELD)
-        wait = wait or status == QUEUED
+        # 排队中而要人处理才会写（能写的电脑都关着…，`cc_tools._outcome` 的 ``person``）：这一行说原因、不转圈，页面不为它重取
+        # （12-04 真机 6，同复核卡等待的「会自己好 / 要人处理」）
+        person = status == QUEUED and bool(outcome.get("person"))
+        wait = wait or (status == QUEUED and not person)
+        text = outcome.get("reason") or (outcome.get("note") if person else "")
         rows.append({"doc_id": doc_id, "status": status, "document": document, "doctype": NUMBERED[record.direction][0],
                      **({"docnum": outcome["docnum"]} if outcome.get("docnum") else {}),
-                     **({"reason_text": outcome["reason"]} if outcome.get("reason") else {})})
+                     **({"reason_text": text} if text else {}), **({"wait": False} if person else {})})
     _numbers(rows)
     return {"rows": rows, "wait": wait}
 

@@ -248,6 +248,12 @@ def _outcome(kind, name) -> dict:
         if computer is not None:
             # 钉在一台此刻不在线的电脑上（领走后失联）：别的电脑不写，等那台开机；给模型那台的名称与单据页同一句
             out.update(cc_desktop_online=False, waiting_computer=computer, note=pending.reason_label(state, reason))
+        if contracts.waiting_on_person(state, reason) and "note" not in out:
+            # 能写的电脑都关着 / 没连 CC / 够不到账套（交进队列时记下的，`push.idle_note`）：说出原因（12-04 真机：复核卡写入后
+            # 只转圈「录入中」、不说电脑离线）
+            out.update(cc_desktop_online=False, note=pending.reason_label(state, reason))
+        if "note" in out:
+            out["person"] = True  # 要人处理才会写（开电脑…）：复核卡这一行不转圈、页面不为它重取
         waiting = _waiting([row.ledger_job]).get(row.ledger_job)
         if waiting:
             out["waiting"] = waiting  # 有人开着这本账套的 Express：关了自动写（11-12）

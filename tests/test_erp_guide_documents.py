@@ -283,6 +283,12 @@ class Result(Base):
         self.assertEqual((found["rows"][0]["status"], found["wait"]), ("queued", True))
         OUTCOMES["PO-7"] = {"status": "needs_choice", "reason": "写入前要选"}
         self.assertEqual(G.result(CTX, ["I:LI-1"])["rows"][0]["status"], "held")
+        # 12-04 真机 6：排队中而能写的电脑都关着（`cc_tools._outcome` 带 note / person）：这一行说原因、不转圈，页面不为它重取
+        OUTCOMES["PO-7"] = {"status": "queued", "cc_desktop_online": False, "note": "Computer offline", "person": True}
+        found = G.result(CTX, ["I:LI-1"])
+        row = found["rows"][0]
+        self.assertEqual((row["status"], row["reason_text"], row["wait"], found["wait"]),
+                         ("queued", "Computer offline", False, False))
 
     def test_a_company_without_any_ledger_is_done_once_the_ticket_is_in_erp(self):
         """主会话 11-24 定：没接任何账本的公司，直写对话里 CC 收单判可写（判定 `precheck.check`，test_operator_intake 守），确定后

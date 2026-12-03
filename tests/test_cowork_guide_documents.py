@@ -212,6 +212,24 @@ class Walk(Base):
         self.assertEqual(rows["H3"]["status"], "failed")
         self.assertFalse(found["wait"])
 
+    def test_a_push_waiting_for_computers_that_are_off_says_so_and_does_not_spin(self):
+        # 12-04 真机 6：推出去在等电脑、能写的电脑都关着：说「电脑离线」、这一行不转圈，页面不为它重取；电脑在线的照常转圈
+        import types
+        from unittest import mock
+
+        self.history["H5"] = Row(name="H5", last_push_status="pending", last_push_reason="", last_push_record="")
+        card_save = types.SimpleNamespace(_idle_reason=lambda name: "Computer offline")
+        stubs = {"pearnly_cowork.push.application": types.SimpleNamespace(card_save=card_save),
+                 "pearnly_cowork.push.application.card_save": card_save}
+        with mock.patch.dict(sys.modules, stubs):
+            found = G.result(CTX, ["H5"])
+            self.assertEqual((found["rows"][0]["reason_text"], found["rows"][0]["wait"], found["wait"]),
+                             ("Computer offline", False, False))
+            card_save._idle_reason = lambda name: ""
+            found = G.result(CTX, ["H5"])
+        self.assertNotIn("wait", found["rows"][0])
+        self.assertTrue(found["wait"])
+
     def test_a_result_unknown_push_is_its_own_kind_not_failed(self):
         # 结果不明（账本里可能有）单独一类：不算失败、也不算跳过（主会话 11-25，算失败会让人重录）
         rows = {row["doc_id"]: row for row in G.result(CTX, ["H4"])["rows"]}
