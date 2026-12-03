@@ -141,7 +141,7 @@ class CoworkFileGuard:
             return super().check_max_file_size()
         size = len(self.get("_content") or b"")
         if size > MAX_ORIGINAL_BYTES:
-            frappe.throw(_("The uploaded file exceeds the 100 MiB limit."), MaxFileSizeReachedError)
+            frappe.throw(_("upload.tooLarge").format(MAX_ORIGINAL_BYTES // (1024 * 1024)), MaxFileSizeReachedError)
         return size
 
     def write_file(self, *args, **kwargs):

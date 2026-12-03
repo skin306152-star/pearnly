@@ -140,7 +140,7 @@ class Direct(unittest.TestCase):
         for filename, size, key, message in (("a\nb.pdf", 10, "k", "Invalid original filename."),
                                              ("virus.exe", 10, "k", "This file type is not supported."),
                                              ("scan.pdf", 0, "k", "The uploaded file is empty."),
-                                             ("scan.pdf", service.MAX_BYTES + 1, "k", "The uploaded file exceeds the 100 MiB limit."),
+                                             ("scan.pdf", service.MAX_BYTES + 1, "k", "upload.tooLarge"),
                                              ("scan.pdf", 10, "", "A request key of 1 to 128 characters is required.")):
             with self.assertRaises(Thrown) as caught:
                 service.begin_direct("WS1", filename, size, key)

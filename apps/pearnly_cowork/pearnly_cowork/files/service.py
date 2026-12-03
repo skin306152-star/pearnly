@@ -25,7 +25,9 @@ MESSAGES = {
     "invalid_filename": lambda: _("Invalid original filename."),
     "unsupported_type": lambda: _("This file type is not supported."),
     "empty": lambda: _("The uploaded file is empty."),
-    "too_large": lambda: _("The uploaded file exceeds the 100 MiB limit."),
+    # 浏览器直传不经站点请求体（41MB），按原件存储上限 `MAX_FILE_BYTES` 收；经服务器的超限在请求体那层就是 413（页面说共用层
+    # `UPLOAD_MAX_BYTES`）。两处都用共用词条，数从共用层读、不写死（12-03 主会话定）
+    "too_large": lambda: _("upload.tooLarge").format(MAX_BYTES // (1024 * 1024)),
     "pdf_password": lambda: _("Password-protected PDF files cannot be read."),
     "pdf_unreadable": lambda: _("The PDF file cannot be read."),
     # 页数上限跟共用层 `originals.rules.MAX_PDF_PAGES`（12-03 由 50 放宽到 128）：用现成的「超过允许的页数」，不在句子里写死页数

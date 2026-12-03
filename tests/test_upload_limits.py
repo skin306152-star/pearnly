@@ -85,6 +85,12 @@ class SharedLimitTests(unittest.TestCase):
             text = (ROOT / "apps/pearnly_cowork/pearnly_cowork/public/desk" / name).read_text(encoding="utf-8")
             line = next(row for row in text.splitlines() if "=== 413" in row)
             self.assertIn('__("upload.tooLarge", [Math.floor(frappe.boot.pearnly_upload_max_bytes / (1024 * 1024))])', line, name)
+        # Cowork 网页直传（不经站点请求体、413 拦不到）：按原件存储上限收（12-03 主会话定维持 100 MiB），提示用同一词条、数从共用层读
+        for name in ("files/service.py", "files/guard.py"):
+            text = (ROOT / "apps/pearnly_cowork/pearnly_cowork" / name).read_text(encoding="utf-8")
+            self.assertIn("MAX_FILE_BYTES", text, name)
+            self.assertIn('_("upload.tooLarge").format(', text, name)
+            self.assertNotIn("100 MiB", text, name)
 
     def test_pdf_pages_are_read_to_the_last_segment(self):
         """页数上限 = 分段读一定读得完的页数（12-03：50 → 128，段数 16 → 24）。一页一票时每段从本段最后一张单重读，净推进

@@ -19,7 +19,7 @@
 		}
 		// 没有标准报错：按状态说现成的话（不把服务端异常原文 / 英文给人看，2026-10-09）。
 		// 413 是站点请求体上限（共用层 `UPLOAD_MAX_BYTES` + 表单外壳）挡下的：照实说那个数（12-03，原来写 100 MiB，实际 40MB 就挡）。
-		// 直传存储的原件上限 100 MiB 另有服务端那句。
+		// 浏览器直传不经请求体，按原件存储上限收，那句在服务端（files/service.py，同一词条、数从共用层读）。
 		if (Number(status) === 413) return __("upload.tooLarge", [Math.floor(frappe.boot.pearnly_upload_max_bytes / (1024 * 1024))]);
 		return Number(status) ? __("intake.error.http", [status]) : __("intake.error.poll_unreachable");
 	};
