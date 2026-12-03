@@ -1,6 +1,6 @@
 # 等待分「会自己好」与「要人处理」+ 出卡前主档在读补出题（3b + E11-B 通用）
 
-- 分支：`pearnly/guide-wait-reasons`（窗口 4）。基线 `99f967ca2`，是 cc3 本地的 3c 主体 `pearnly/guided-first` 头；3c 推送后再变基。
+- 分支：`pearnly/guide-wait-reasons`（窗口 4）。基线 `fe04355ee`（3c 主体 `origin/pearnly/guided-first` 推送头）。与 cc3 `guide-reject-not-entered` 交叠在 `integrations/intake.py`、Cowork `assistant/tools.py`、`guide/documents.py`、`guide-review.tsx`，都是函数级，谁先合另一方变基。
 - 口径：共享笔记《B下半截-等待分会自己好与要人处理-评估.md》§2、§14、§15，主会话 12-03 已审定；施工清单见共享笔记《窗口4-guide-wait-reasons-施工清单.md》，主会话已认可。
 - 主线总表：3b 行，以及「下一轮再评估」里「ERP LINE 出卡前判定是等电脑 / 读主档时整张跳过出题」那一条。
 
