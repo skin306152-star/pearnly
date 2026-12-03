@@ -91,7 +91,9 @@ def write(args, companion, folder: Path, payload_file: Path, *, runner: str, bre
         cmd += ["--runner", runner]
     if break_readback:
         cmd.append("--break-readback")
-    done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
+    # 子进程一律 UTF-8 输出：Windows 控制台默认 cp874，写路的中文 / 泰文报错原文会让 print 本身崩成 CRASH（12-04 测试机2）
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900, env=env)
     last = (done.stdout.strip().splitlines() or ["{}"])[-1]
     try:
         got = json.loads(last)
