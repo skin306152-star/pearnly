@@ -19,7 +19,7 @@ from pearnly_core.cc_desktop.wire import route_contracts
 
 REQUEST = documents.REQUEST
 LEASE_SCAN = 50
-FIELDS = ("name", "request_key", "kind", "actor", "book_key", "params", "status", "code", "requested_at",
+FIELDS = ("name", "request_key", "kind", "actor", "book_key", "target_device", "params", "status", "code", "requested_at",
           "lease_handle", "lease_device", "lease_expires_at", "received_bytes", "result_bytes", "result_sha256",
           "meta_json", "completed_at")
 
@@ -82,11 +82,23 @@ def waiting(kind, book_key, actor=None, params=None):
     return {"reason": "update_needed"}
 
 
-def create(kind, request_key, params, *, book_key, actor):
-    """建一件（同一请求号已经有了结的旧行就换掉）。回 ``{request, status}``。调用方先 :func:`find`、:func:`waiting`。"""
+def _kinds():
+    """本站点的电脑能做的种类：产品声明的，加上取日志（共用层自己的，不随产品，NLT #9）。"""
+    return [*products.kinds(), *contracts.LOG_KINDS]
+
+
+def create(kind, request_key, params, *, book_key="", actor, target_device=""):
+    """建一件（同一请求号已经有了结的旧行就换掉）。回 ``{request, status}``。调用方先 :func:`find`、:func:`waiting`。
+    定向给一台电脑的种类（``DEVICE_KINDS``，取日志）带 ``target_device``、不带账套键，只派给那台。"""
     kind = contracts.kind(kind)
-    if kind not in products.kinds():
+    if kind not in _kinds():
         frappe.throw(_("cc_desktop.request_invalid"))
+    if kind in contracts.LOG_KINDS:
+        target_device, book_key = contracts.target(kind, target_device, "")
+        if not target_device:
+            frappe.throw(_("cc_desktop.request_invalid"))
+    else:
+        target_device = ""  # 别的种类照旧按账套键分派（这条通道上没有定向的读文件夹）
     request_key = contracts.request_key(request_key)
     params = contracts.params(params)
     old = frappe.get_all(REQUEST, filters={"request_key": request_key}, pluck="name")
@@ -96,9 +108,13 @@ def create(kind, request_key, params, *, book_key, actor):
     _clean()
     name = secrets.token_hex(16)
     documents.new(REQUEST, name, {"request_key": request_key, "kind": kind, "actor": actor, "book_key": book_key,
+                                  "target_device": target_device,
                                   "params": json.dumps(params, ensure_ascii=False, sort_keys=True), "status": "requested",
                                   "requested_at": _now(), "received_bytes": 0})
-    request_wake.ring((books.reachers([book_key], writable_only=False) or {}).get(book_key) or ())
+    if target_device:
+        request_wake.ring([target_device])
+    else:
+        request_wake.ring((books.reachers([book_key], writable_only=False) or {}).get(book_key) or ())
     return {"request": name, "status": "requested"}
 
 
@@ -108,6 +124,11 @@ def _clean():
     for name in frappe.get_all(REQUEST, filters={"requested_at": ["<", edge]}, pluck="name", limit=200):
         store.drop(name)
         documents.remove(REQUEST, name)
+
+
+def record(name):
+    """一件请求的整行（发起人、种类、定向电脑……）；没有回 None。调用方自己核权限。"""
+    return _row(name)
 
 
 def status(name):
@@ -178,8 +199,14 @@ def lease_next(context, body):
     context = devices.revalidate(context)
     moment = _now()
     devices.touch(context)
-    kinds = [kind for kind in wanted["kinds"] if kind in products.kinds()]
+    kinds = [kind for kind in wanted["kinds"] if kind in _kinds()]
     _expire(moment)
+    if not kinds:
+        return {"request": None}
+    aimed = _lease_aimed(context, wanted, [kind for kind in kinds if kind in contracts.LOG_KINDS], moment)
+    if aimed:
+        return aimed
+    kinds = [kind for kind in kinds if kind not in contracts.LOG_KINDS]
     if not kinds:
         return {"request": None}
     reach = books.readable(context.device)
@@ -198,18 +225,41 @@ def lease_next(context, body):
         doc = frappe.get_doc(REQUEST, candidate.name, for_update=True)
         if doc.status != "requested":
             continue  # 别的电脑刚领走
-        handle = secrets.token_hex(16)
-        seconds = contracts.LEASE_SECONDS[doc.kind]
-        doc.update({"status": "leased", "lease_handle": handle, "lease_device": context.device, "leased_at": moment,
-                    "lease_expires_at": moment + timedelta(seconds=seconds), "companion_version": wanted["version"],
-                    "received_bytes": 0})
-        documents.persist(doc)
+        handle, seconds = _lease(doc, context, wanted, moment)
         spelling = reach[doc.book_key]
         params = contracts.localize(json.loads(doc.params or "{}"), spelling.path, spelling.root)
         return {"request": {"id": doc.name, "kind": doc.kind, "params": params, "handle": handle,
                             "lease_seconds": seconds, "chunk_bytes": contracts.CHUNK_BYTES,
                             "max_bytes": contracts.MAX_BYTES[doc.kind]}}
     return {"request": None}
+
+
+def _lease(doc, context, wanted, moment):
+    handle = secrets.token_hex(16)
+    seconds = contracts.LEASE_SECONDS[doc.kind]
+    doc.update({"status": "leased", "lease_handle": handle, "lease_device": context.device, "leased_at": moment,
+                "lease_expires_at": moment + timedelta(seconds=seconds), "companion_version": wanted["version"],
+                "received_bytes": 0})
+    documents.persist(doc)
+    return handle, seconds
+
+
+def _lease_aimed(context, wanted, kinds, moment):
+    """定向给这台电脑的请求（取日志）：不看账套、不看发起人在哪台登录过，只给 ``target_device`` 这台。"""
+    if not kinds:
+        return None
+    marks = ", ".join(["%s"] * len(kinds))
+    rows = frappe.db.sql(f"""SELECT name FROM `tab{REQUEST}` WHERE status = 'requested' AND kind IN ({marks})
+        AND target_device = %s ORDER BY requested_at, name LIMIT {LEASE_SCAN}""", (*kinds, context.device), as_dict=True)
+    for candidate in rows:
+        doc = frappe.get_doc(REQUEST, candidate.name, for_update=True)  # loop-query: 一般只有一件，最多 LEASE_SCAN
+        if doc.status != "requested":
+            continue
+        handle, seconds = _lease(doc, context, wanted, moment)
+        return {"request": {"id": doc.name, "kind": doc.kind, "params": json.loads(doc.params or "{}"), "handle": handle,
+                            "lease_seconds": seconds, "chunk_bytes": contracts.CHUNK_BYTES,
+                            "max_bytes": contracts.MAX_BYTES[doc.kind]}}
+    return None
 
 
 def _params_of(text):

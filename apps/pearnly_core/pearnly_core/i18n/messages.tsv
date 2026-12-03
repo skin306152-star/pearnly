@@ -921,6 +921,7 @@ Book Key	账套键	คีย์ชุดบัญชี	会計データキー
 Device Digest	电脑摘要	รหัสย่อเครื่อง	パソコンダイジェスト
 Express Document Number	Express 单号	เลขที่เอกสาร Express	Express 伝票番号
 Last Computer	最近的电脑	เครื่องล่าสุด	最後のパソコン
+Target Device	指定电脑	เครื่องที่กำหนด	指定パソコン
 Last Signed In User	最近登录的用户	ผู้ใช้ที่เข้าสู่ระบบล่าสุด	最後にログインしたユーザー
 Lease Expires At	租约到期时间	เวลาหมดสัญญาเช่า	リース期限
 Lease Handle	租约标识	รหัสสัญญาเช่า	リースハンドル

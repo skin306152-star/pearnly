@@ -62,7 +62,7 @@ class DB:
         return deepcopy(self.tables)
 
 
-STATE = types.SimpleNamespace(db=DB(), hooks={}, attrs={}, users={}, cache={})
+STATE = types.SimpleNamespace(db=DB(), hooks={}, attrs={}, users={}, cache={}, roles={})
 
 
 class _Cache:
@@ -295,6 +295,11 @@ class _DBApi:
             # 作废时按来源单据撤全部没写的件（`express.push._cancel_unwritten`，11-28 B ③）
             found = [row for row in rows if row.get("source_doctype") == values[0] and row.get("source_name") == values[1]
                      and row.get("status") in ("queued", "manual")]
+        elif "status = 'requested' AND kind IN" in text and "AND target_device = %s" in text:
+            # 定向给这台电脑的请求（取日志，NLT #9）
+            kinds, device = values[:-1], values[-1]
+            found = [row for row in rows if row.get("status") == "requested" and row.get("kind") in kinds
+                     and row.get("target_device") == device]
         elif "status = 'requested' AND kind IN" in text:
             kinds_count = text.count("%s", text.index("kind IN"), text.index(") AND book_key"))
             kinds, keys = values[:kinds_count], values[kinds_count:]
@@ -335,6 +340,7 @@ def install():
     frappe.session = types.SimpleNamespace(user="Guest")
     frappe.flags = _Flags()
     frappe.get_hooks = lambda name: deepcopy(STATE.hooks.get(name) or {})
+    frappe.get_roles = lambda user=None: list(STATE.roles.get(user or frappe.session.user, ()))
     frappe.get_attr = lambda path: STATE.attrs[path]
     frappe.conf = {}  # 站点配置（替写的切换时刻 `pearnly_writer_rule_since`；每个测试开头 :func:`reset` 清空）
     frappe.utils = types.SimpleNamespace(get_system_timezone=lambda: "Asia/Bangkok")
@@ -355,6 +361,7 @@ def install():
 def reset(site_dir):
     STATE.db = DB()
     STATE.hooks, STATE.attrs, STATE.users, STATE.cache = {}, {}, {}, {}
+    STATE.roles = {}  # {用户: [角色]}（取日志只给管理员，`cc_desktop.logs`）
     STATE.site_dir = str(site_dir)
     sys.modules["frappe"].conf.clear()
     from pearnly_core.cc_desktop import documents

@@ -112,7 +112,7 @@ def create(kind, connection, params, request_key, *, target_device="", account_k
     if not isinstance(connection, str) or not connection or len(connection) > 140:
         _error("companion.on_demand_invalid")
     doc = frappe.get_doc(CONNECTION, connection)
-    actor = connection_access.require_connection(doc)
+    actor = _log_actor() if kind in contracts.LOG_KINDS else connection_access.require_connection(doc)
     if kind not in contracts.ADAPTER_KINDS.get(doc.adapter, ()):
         _error("companion.on_demand_unsupported")
     now = _now()
@@ -372,8 +372,19 @@ def _expire(connection, now):
             _close(row, "expired", code, now)
 
 
+def _log_actor() -> str:
+    """取电脑日志（NLT #9）不看连接使用授权、只给管理员（`pearnly_core.cc_desktop.logs.require_admin`）。"""
+    from pearnly_core.cc_desktop import logs
+
+    return logs.require_admin()
+
+
 def _actor_ready(row) -> bool:
-    """发起人此刻仍能用这条连接（录入权限 + 连接使用授权，与网页同一判据）。"""
+    """发起人此刻仍能用这条连接（录入权限 + 连接使用授权，与网页同一判据）；取日志的发起人此刻仍是管理员。"""
+    if row.kind in contracts.LOG_KINDS:
+        from pearnly_core.cc_desktop import logs
+
+        return logs.is_admin(row.actor)
     try:
         connection_access.require_connection(frappe.get_doc(CONNECTION, row.connection), actor=row.actor)
         return True

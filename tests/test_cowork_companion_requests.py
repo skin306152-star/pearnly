@@ -754,7 +754,41 @@ class PoolRequestTests(unittest.TestCase):
         self.assertEqual(local, {"account_set": "S:\\A", "account_root": "S:\\", "period": "2026-09"})
         self.assertEqual(params["account_set"], "\\\\nas\\a")  # 原件不动
         self.assertEqual(contracts.localize(params, ""), params)  # 没有写法不编
-        self.assertEqual(set(contracts.ACCOUNT_KINDS) | set(contracts.FOLDER_KINDS), set(contracts.KINDS))
+        self.assertEqual(set(contracts.ACCOUNT_KINDS) | set(contracts.FOLDER_KINDS) | set(contracts.LOG_KINDS),
+                         set(contracts.KINDS))
+        # 取日志（NLT #9）只认电脑
+        self.assertEqual(contracts.target("companion_logs", "PC1", "K"), ("PC1", ""))
+
+    def _logs_module(self, admins):
+        logs = types.ModuleType("pearnly_core.cc_desktop.logs")
+        logs.require_admin = lambda: self.frappe.session.user if self.frappe.session.user in admins else (_ for _ in ()).throw(
+            PermissionError("Not Permitted"))
+        logs.is_admin = lambda user=None: (user or self.frappe.session.user) in admins
+        package = types.ModuleType("pearnly_core.cc_desktop")
+        package.logs = logs
+        modules = {"pearnly_core.cc_desktop.logs": logs, "pearnly_core.cc_desktop": package}
+        if "pearnly_core" not in sys.modules:
+            modules["pearnly_core"] = types.ModuleType("pearnly_core")
+        return mock.patch.dict(sys.modules, modules)
+
+    def test_a_logs_request_goes_only_to_the_named_computer_and_only_for_an_admin(self):
+        """取日志（NLT #9）：定向给那台电脑、不看连接使用授权而看是不是管理员；领的时候发起人已不是管理员就拒。"""
+        admin = self.frappe.session.user
+        with self._logs_module({admin}):
+            made = self.service.create("companion_logs", "C1", {"hours": 24}, "logs:k1", target_device="PC2")
+            self.assertEqual(self.db.rows[made["request"]].target_device, "PC2")
+            kinds = ("companion_logs",)
+            self.assertIsNone(self.lease("CRED-1", kinds)["request"])  # PC1 领不到
+            got = self.lease("CRED-2", kinds)["request"]
+            self.assertEqual((got["id"], got["kind"], got["params"]), (made["request"], "companion_logs", {"hours": 24}))
+        with self._logs_module(set()):
+            with self.assertRaises(PermissionError):
+                self.service.create("companion_logs", "C1", {"hours": 6}, "logs:k2", target_device="PC2")
+        with self._logs_module({admin}):
+            later = self.service.create("companion_logs", "C1", {"hours": 6}, "logs:k3", target_device="PC2")
+        with self._logs_module(set()):  # 建好之后被取消管理员：电脑来领时按无权关掉
+            self.assertIsNone(self.lease("CRED-2", ("companion_logs",))["request"])
+            self.assertEqual(self.db.rows[later["request"]].status, "failed")
 
     def test_a_folder_request_goes_only_to_the_computer_holding_the_root(self):
         made = self.service.create("folder_list", "C1", {"root_id": "r"}, "folder_list:k1", target_device="PC2")

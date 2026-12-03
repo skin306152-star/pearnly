@@ -1867,6 +1867,20 @@ parts = ["cc-assistant-settings"]
 tests = ["flow:cc.settings", "unit:tests/test_assistant_ui.py::test_settings_places_say_which_members_read_each_place"]
 group = "cc.action.settings"
 
+
+[[row]]
+id = "cowork.cc.action.computer-logs"
+product = "Cowork"
+channel = "cc-chat"
+ends = ["desktop", "mobile"]
+kind = "cc-action"
+anchor = "ccaction:cowork:computer-logs"
+where = "CC 设置 → 连接：电脑那一行「···」→「取日志 ›」最近 6 / 24 / 72 小时 → 行内「正在取日志…」→「下载日志」（zip）；只给管理员（服务端核发起、状态、下载），下载记审计，7 天后删（NLT #9）"
+parts = ["cc-assistant-settings"]
+device_only = "要真的 CC 桌面版（带取日志的新版）在线、交回本机日志：实验栈和 CI 没有 Windows 上的 CC 桌面版"
+device = "测试机装带本功能的 CC：管理员在网页 CC 设置 → 连接 → 那台电脑「···」→「取日志 › 最近 24 小时」→ 一分钟内出「下载日志」→ 下载的 zip 里有 companion.log / activity.log，时间都在 24 小时内，配对码、密码已抹成 ***；电脑上 activity.log 多一句「已上传最近 24 小时的日志。」；员工账号看不到这一项、直接调接口被拒；Activity Log 有一条下载记录"
+tests = ["unit:tests/test_cowork_companion_requests.py::PoolRequestTests", "unit:tests/test_companion_contract.py"]
+group = "cc.action.computer-logs"
 [[row]]
 id = "cowork.cc.action.sidebar-modes"
 product = "Cowork"

@@ -312,6 +312,8 @@ jobs:
         run: python3 scripts/production/test-requeue-erp-masters.py
       - name: Verify the read-only count of queued ERP write jobs whose owner has no computer
         run: python3 scripts/production/test-count-erp-queued-no-computer.py
+      - name: Verify our own fetch of a computer's CC logs goes through the product's admin-only calls
+        run: python3 scripts/production/test-cc-logs.py
       - name: Verify the cleanup of never-used auto-built companies only deletes with the confirmed plan
         run: python3 scripts/production/test-purge-unused-ledger-companies.py
       - name: Verify the daily offsite backup and restore drill contracts

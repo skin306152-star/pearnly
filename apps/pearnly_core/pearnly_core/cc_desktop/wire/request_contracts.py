@@ -43,8 +43,13 @@ from typing import Any, Dict, List, Optional, Tuple
 
 MIB = 1024 * 1024
 KINDS = ("express_read", "folder_list", "folder_fetch", "account_history", "express_masters", "express_marks",
-         "express_doc_check", "express_ar_open")
+         "express_doc_check", "express_ar_open", "companion_logs")
 FOLDER_KINDS = ("folder_list", "folder_fetch")
+# 这台电脑自己的 CC 桌面版日志（NLT #9，12-03）：管理员在网页「连接」里点一台电脑取，只派给那台（``target_device``），
+# 不读账套、不读文件夹；结果属于发起人，存 KEEP_SECONDS（7 天）后删
+LOG_KINDS = ("companion_logs",)
+# 定向给一台电脑的种类（领取时只给 ``target_device`` 那台）
+DEVICE_KINDS = FOLDER_KINDS + LOG_KINDS
 # 读一本账套的种类：按账套的规范键分派，参数里的位置换成领取电脑的写法
 ACCOUNT_KINDS = ("express_read", "account_history", "express_masters", "express_marks", "express_doc_check", "express_ar_open")
 # 参数里的通用位置键：账套文件夹、所在的 Express 根目录（`readback.contracts.read_params` / `history_rules.read_params`）
@@ -54,16 +59,17 @@ LOCATION_KEYS = ("account_set", "account_root")
 # express_ar_open：一本账套全部未收清的发票（收款单 RE 的快照，ERP 后台发起）
 SHARED_KINDS = ("account_history", "express_masters", "express_marks", "express_ar_open")
 # 哪种连接的电脑能做哪几种：Express 的电脑都能做；MR.ERP 的小助手成员只读文件夹。
-ADAPTER_KINDS = {"express": KINDS, "mrerp": FOLDER_KINDS}
+ADAPTER_KINDS = {"express": KINDS, "mrerp": FOLDER_KINDS + LOG_KINDS}
 STATUSES = ("requested", "leased", "done", "failed", "expired")
 OPEN = ("requested", "leased")
 CHUNK_BYTES = 4 * MIB
 # express_masters：gzip 后的大小（商品上万、STLOC 十几万行时实测远小于它）；超了 CC 回 too_large，不截断
 MAX_BYTES = {"express_read": 50 * MIB, "folder_list": 2 * MIB, "folder_fetch": 40 * MIB, "account_history": 5 * MIB,
              "express_masters": 16 * MIB, "express_marks": 64 * 1024, "express_doc_check": 256 * 1024,
-             "express_ar_open": 2 * MIB}
+             "express_ar_open": 2 * MIB, "companion_logs": 8 * MIB}
 LEASE_SECONDS = {"express_read": 900, "folder_list": 180, "folder_fetch": 600, "account_history": 900,
-                 "express_masters": 900, "express_marks": 120, "express_doc_check": 120, "express_ar_open": 180}
+                 "express_masters": 900, "express_marks": 120, "express_doc_check": 120, "express_ar_open": 180,
+                 "companion_logs": 300}
 # 这么久没有电脑来领就算过期（code not_claimed）；领了以后每交一块续一次租约。
 CLAIM_SECONDS = 600
 # 小助手空闲时每 POLL_SECONDS 来领一次：SEEN_SECONDS 之内来过才算此刻在线（漏一次也还在线：2 × POLL_SECONDS < SEEN_SECONDS）。
@@ -82,8 +88,9 @@ MIN_COMPANION = "1.5.0"
 # express_marks：一本账套主档几张表的大小与修改时间（只看文件属性），ERP 比一比变了才请整套读（1.12.0）
 # express_doc_check：录过的票先核账本里还在不在（只读单头，录过的票先核账本，11-10，1.12.20）
 # express_ar_open：未收清发票（收款单 RE，载荷 20 同一版 CC 起；发版时本值要与带它的那一版 VERSION 对齐）
+# companion_logs：取这台电脑的日志（NLT #9；发版时与带它的那一版 VERSION 对齐）
 KIND_MIN_COMPANION = {"express_masters": "1.10.0", "express_marks": "1.12.0", "express_doc_check": "1.12.20",
-                      "express_ar_open": "1.12.20"}
+                      "express_ar_open": "1.12.20", "companion_logs": "1.12.27"}
 # 后加的参数同理：带了它的请求只派给这一版起的 CC 桌面端（旧版对不认的参数回 ``params_invalid``）。
 # express_ar_open.docnums：按单号查这几张发票在账套里的状态（已收清 / 已作废 / 账套里没有，1.12.22）
 # express_ar_open.offsets：另列抵减单（减项 RECTYP 5、定金 RECTYP 0；退货 / 减项进收款，1.12.26；发版时与带它的那一版 VERSION 对齐）
@@ -223,11 +230,23 @@ def localize(params: Dict[str, Any], path: Any, root: Any = "") -> Dict[str, Any
 
 
 def target(kind_value: Any, device: Any = "", account_key: Any = "") -> Tuple[str, str]:
-    """请求交给谁：(定向的电脑, 账套规范键)。读文件夹只认电脑、读账套只认账套键，别的种类两样都不带。"""
+    """请求交给谁：(定向的电脑, 账套规范键)。读文件夹、取日志只认电脑，读账套只认账套键，别的种类两样都不带。"""
     device, account_key = str(device or "").strip(), str(account_key or "").strip()
     if len(device) > 140 or len(account_key) > 500:
         raise ContractError("companion.on_demand_invalid")
-    return (device if kind_value in FOLDER_KINDS else "", account_key if kind_value in ACCOUNT_KINDS else "")
+    return (device if kind_value in DEVICE_KINDS else "", account_key if kind_value in ACCOUNT_KINDS else "")
+
+
+LOG_HOURS = (6, 24, 72)
+
+
+def log_params(hours: Any) -> Dict[str, Any]:
+    """取日志的参数：最近几小时（``LOG_HOURS`` 之一）。"""
+    if type(hours) is str and hours.isdigit():
+        hours = int(hours)
+    if hours not in LOG_HOURS:
+        raise ContractError("companion.on_demand_invalid")
+    return {"hours": hours}
 
 
 def version_tuple(value: Any) -> tuple:

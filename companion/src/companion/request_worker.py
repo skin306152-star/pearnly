@@ -25,7 +25,7 @@ from typing import Callable, Iterable, Optional
 import httpx
 
 from . import (account_history, device_link, express_doc_check, express_masters, express_read, express_receivables, folder_fetch,
-               request_wake)
+               log_bundle, request_wake)
 from .config import member_active
 from .logger import get_logger
 from .queue_client import _device_name
@@ -46,6 +46,8 @@ HANDLERS: dict = {
     "express_doc_check": express_doc_check.check_docs,
     # 未收清的发票（收款单 RE 的快照，载荷 20 的前一步）
     "express_ar_open": express_receivables.read_ar_open,
+    # 这台电脑的日志（管理员在网页「连接」里取，NLT #9）
+    "companion_logs": log_bundle.read_logs,
 }
 # 交一块失败（网络断了一下）最多重试几次；续传（服务端说已收到多少）也算在内。
 RETRIES = 3

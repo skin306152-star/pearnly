@@ -347,6 +347,7 @@ _M = {
     ),
     # 活动记录(activity.log · 客户「打开日志」看的人话事件):
     "log_started": ("CC 已启动。", "CC เริ่มทำงานแล้ว", "CC started.", "CC を起動しました。"),
+    "log_uploaded": ("已上传最近 {hours} 小时的日志。", "อัปโหลดบันทึก {hours} ชั่วโมงล่าสุดแล้ว", "Uploaded the logs of the last {hours} hours.", "直近 {hours} 時間のログをアップロードしました。"),
     "log_connected": (
         "已连接 Pearnly，等待新发票。",
         "เชื่อมต่อ Pearnly แล้ว กำลังรอใบกำกับภาษีใหม่",

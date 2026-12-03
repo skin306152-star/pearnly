@@ -8,7 +8,7 @@
  "owner": "Administrator",
  "modified_by": "Administrator",
  "creation": "2026-10-13 12:00:00.000000",
- "modified": "2026-11-17 12:00:00.000000",
+ "modified": "2026-12-03 12:00:00.000000",
  "sort_field": "modified",
  "sort_order": "DESC",
  "actions": [],
@@ -72,7 +72,7 @@
    "label": "Kind",
    "fieldtype": "Select",
    "read_only": 1,
-   "options": "express_read\nfolder_list\nfolder_fetch\naccount_history\nexpress_masters\nexpress_marks\nexpress_doc_check\nexpress_ar_open",
+   "options": "express_read\nfolder_list\nfolder_fetch\naccount_history\nexpress_masters\nexpress_marks\nexpress_doc_check\nexpress_ar_open\ncompanion_logs",
    "reqd": 1
   },
   {

@@ -41,6 +41,7 @@ import {
 import { useInstallGuide } from "@/components/install-prompt";
 import { CloudExpressRow } from "@/components/cloud-express";
 import { MrerpRow } from "@/components/mrerp-connect";
+import { type LogState, LogsLine, LogsMenu, useComputerLogs } from "@/components/computer-logs";
 import { Shortcut } from "@/components/shortcut";
 import { type ChatFont, type ChatWidth, type Motion, pref, setPref, type Theme } from "@/lib/appearance";
 import { chooseLanguage, postMethod, shownError, siteFetch } from "@/lib/frappe";
@@ -805,6 +806,7 @@ export function PoolComputers({ inDesktop = false }: { inDesktop?: boolean }) {
   const [error, setError] = useState("");
   // 电脑列表的接口按产品声明（connect.computers：Cowork 是 folder_intake.api.computers，ERP 是 masters.cc_companies.computers）
   const computers = useProjects((s) => s.connect.computers ?? "");
+  const logs = useComputerLogs();
   const load = useCallback(() => void (computers ? getJson<Computer[]>(computers).then((r) => setRows(r ?? [])) : setRows([])), [computers]);
   useEffect(() => {
     load();
@@ -855,6 +857,9 @@ export function PoolComputers({ inDesktop = false }: { inDesktop?: boolean }) {
             row={row}
             busy={!!row.id && busy === row.id}
             onRemove={row.can_remove && row.id ? () => void remove(row) : undefined}
+            onLogs={logs.enabled && row.id ? (hours) => void logs.start(row, hours) : undefined}
+            logs={row.id ? logs.states[row.id] : undefined}
+            logsHref={logs.download}
           />
         ))
       )}
@@ -865,8 +870,12 @@ export function PoolComputers({ inDesktop = false }: { inDesktop?: boolean }) {
 }
 
 /** 一台电脑：名字、ERP、在不在线；自动更新被 Windows 拦下时多一句（版本 + 时刻）。文件夹按公司在主档页看，这里不列。
- *  能移除时行尾「···」→「移除」（同侧栏行菜单，不另加确认）。一台一行（.cc-settings-row），行间只有细线、不另加空。 */
-export function ComputerRow({ row, onRemove, busy = false }: { row: Computer; onRemove?: () => void; busy?: boolean }) {
+ *  能移除时行尾「···」→「移除」（同侧栏行菜单，不另加确认）。一台一行（.cc-settings-row），行间只有细线、不另加空。
+ *  管理员另有「···」→「取日志 ›」（`computer-logs`，NLT #9），取好后行内出「下载日志」。 */
+export function ComputerRow({ row, onRemove, onLogs, logs, logsHref, busy = false }: {
+  row: Computer; onRemove?: () => void; onLogs?: (hours: number) => void; logs?: LogState;
+  logsHref?: (request: string) => string; busy?: boolean;
+}) {
   const status = row.online ? "online" : "offline";
   return (
     <div data-marquee-host="" className="cc-settings-row">
@@ -878,12 +887,13 @@ export function ComputerRow({ row, onRemove, busy = false }: { row: Computer; on
         {row.update_blocked && (
           <div className="text-muted-foreground text-caption">{blockedLine(row.update_blocked.version, row.update_blocked.at)}</div>
         )}
+        {logsHref && <LogsLine state={logs} href={logsHref} />}
       </div>
       <span className="cc-status-line text-body" data-status={status}>
         <span className="cc-status-dot" />
         {st.status[status]}
       </span>
-      {onRemove && (
+      {(onRemove || onLogs) && (
         <DropdownMenu.Root>
           <DropdownMenu.Trigger
             disabled={busy}
@@ -895,9 +905,12 @@ export function ComputerRow({ row, onRemove, busy = false }: { row: Computer; on
           <DropdownMenu.Portal>
             {/* 同其他菜单（.cc-menu）；盖在设置弹窗（z 71）上面 */}
             <DropdownMenu.Content align="end" sideOffset={menuOffset()} className="cc-menu z-(--cc-z-confirm) min-w-(--cc-menu-w-md)">
-              <DropdownMenu.Item className="cc-menu-item" data-danger="" onSelect={onRemove}>
-                {st.remove}
-              </DropdownMenu.Item>
+              {onLogs && <LogsMenu onPick={onLogs} />}
+              {onRemove && (
+                <DropdownMenu.Item className="cc-menu-item" data-danger="" onSelect={onRemove}>
+                  {st.remove}
+                </DropdownMenu.Item>
+              )}
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
         </DropdownMenu.Root>

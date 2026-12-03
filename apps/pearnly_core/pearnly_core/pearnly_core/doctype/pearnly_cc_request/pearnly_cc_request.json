@@ -9,6 +9,7 @@
   "kind",
   "actor",
   "book_key",
+  "target_device",
   "params",
   "status",
   "code",
@@ -53,6 +54,14 @@
    "label": "Book Key",
    "read_only": 1,
    "length": 64
+  },
+  {
+   "fieldname": "target_device",
+   "fieldtype": "Data",
+   "label": "Target Device",
+   "read_only": 1,
+   "length": 140,
+   "search_index": 1
   },
   {
    "fieldname": "params",
@@ -150,7 +159,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-10-23 00:00:00.000000",
+ "modified": "2026-12-03 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Pearnly Core",
  "name": "Pearnly CC Request",

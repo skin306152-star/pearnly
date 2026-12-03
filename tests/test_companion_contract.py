@@ -512,8 +512,10 @@ class OnDemandRequests(unittest.TestCase):
         self.assertIn("return operation in FOLDER_ONLY_ALLOWED or (operator_contracts.MRERP_OPERATOR_ENABLED and operation in METHODS)",
                       auth)
         self.assertIn("FOLDER_ONLY_ALLOWED = {**FOLDER_METHODS, **REQUEST_METHODS, **DEVICE_METHODS, **LOGIN_METHODS}", auth)
-        server = number_constants(WIRE / "request_contracts.py", ("ADAPTER_KINDS", "FOLDER_KINDS", "KINDS"))
-        self.assertEqual(server["ADAPTER_KINDS"], {"express": server["KINDS"], "mrerp": server["FOLDER_KINDS"]})
+        server = number_constants(WIRE / "request_contracts.py", ("ADAPTER_KINDS", "FOLDER_KINDS", "LOG_KINDS", "KINDS"))
+        # MR.ERP 的成员只读文件夹；取这台电脑的日志（NLT #9）哪种连接的电脑都能做
+        self.assertEqual(server["ADAPTER_KINDS"], {"express": server["KINDS"],
+                                                   "mrerp": server["FOLDER_KINDS"] + server["LOG_KINDS"]})
         self.assertNotIn("express_read", server["FOLDER_KINDS"])
         self.assertIn("contracts.allowed_kinds(adapter", (SERVER / "request_service.py").read_text(encoding="utf-8"))
 
@@ -1490,11 +1492,12 @@ class PoolRequests(unittest.TestCase):
 
     def test_the_substituted_location_keys_are_what_both_reads_send_and_the_helper_reads(self):
         server = number_constants(WIRE / "request_contracts.py", ("LOCATION_KEYS", "ACCOUNT_KINDS", "FOLDER_KINDS",
-                                                                     "KINDS"))
+                                                                     "LOG_KINDS", "KINDS"))
         self.assertEqual(set(server["LOCATION_KEYS"]), {"account_set", "account_root"})
         self.assertEqual(set(server["ACCOUNT_KINDS"]), {"express_read", "account_history", "express_masters", "express_marks",
                                                        "express_doc_check", "express_ar_open"})
-        self.assertEqual(set(server["ACCOUNT_KINDS"]) | set(server["FOLDER_KINDS"]), set(server["KINDS"]))
+        self.assertEqual(set(server["ACCOUNT_KINDS"]) | set(server["FOLDER_KINDS"]) | set(server["LOG_KINDS"]),
+                         set(server["KINDS"]))
         for path, function in ((self.READBACK / "contracts.py", "read_params"),
                                (self.READBACK / "history_rules.py", "read_params")):
             self.assertTrue(set(server["LOCATION_KEYS"]) <= self.returned_keys(path, function), path)

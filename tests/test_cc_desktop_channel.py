@@ -881,6 +881,79 @@ class Requests(Base):
         self.assertFalse(operator_controls.send(office.device, "b-1", "PUR-1", "answer", "short", "แบบ ข"))
 
 
+class RemoteLogs(Base):
+    """取一台电脑的日志（NLT #9）：只给管理员；定向给那台电脑（不看账套、不看在哪台登录过）；只有发起人看状态、下载，
+    下载记审计；电脑没开 / 版本太旧不建请求。"""
+
+    def setUp(self):
+        super().setUp()
+        from pearnly_core.cc_desktop import logs
+
+        self.logs = logs
+        fake.STATE.roles = {"boss@x": ["ERP Admin"]}
+        made = self.register("staff@x", KEY_A)
+        self.office = self.context(made["device"], "staff@x")
+        other = self.register("other@x", KEY_B)
+        self.other = self.context(other["device"], "other@x")
+        for device in (self.office.device, self.other.device):
+            frappe.db.set_value(documents.DEVICE, device, "companion_version", "1.12.27")
+            frappe.db.set_value(documents.DEVICE, device, "last_seen_at", devices.now())
+        frappe.session.user = "boss@x"
+
+    def lease(self, context, version="1.12.27"):
+        return requests.lease_next(context, {"version": version, "kinds": ["express_masters", "companion_logs"],
+                                             "device": "PC"})["request"]
+
+    def test_only_the_named_computer_takes_it_and_only_the_asker_downloads_it(self):
+        made = self.logs.start(self.office.device, 24)
+        self.assertEqual(made["status"], "requested")
+        self.assertEqual(self.logs.start(self.office.device, "24"), self.logs.status(made["request"]) | {})  # 还在等：同一件
+        self.assertIsNone(self.lease(self.other))  # 另一台领不到（它也没有账套）
+        item = self.lease(self.office)
+        self.assertEqual((item["kind"], item["params"], item["max_bytes"]), ("companion_logs", {"hours": 24}, 8 * 1024 * 1024))
+        content = b"PK zip"
+        requests.complete(self.office, {"request": item["id"], "handle": item["handle"], "ok": True, "offset": 0,
+                                        "content": base64.b64encode(content).decode(), "final": True,
+                                        "size": len(content), "sha256": hashlib.sha256(content).hexdigest(),
+                                        "meta": {"hours": 24}})
+        self.assertEqual(self.logs.status(item["id"])["status"], "done")
+        frappe.local.response = types.SimpleNamespace()
+        with mock.patch.object(self.logs, "audit") as audit:
+            self.logs.download(item["id"])
+        audit.assert_called_once_with("boss@x", "OFFICE-PC", self.office.device, item["id"])
+        self.assertEqual((frappe.local.response.type, frappe.local.response.filecontent), ("download", content))
+        self.assertTrue(frappe.local.response.filename.startswith("cc-logs-OFFICE-PC-"))
+        self.assertEqual(requests.result(item["id"])[0], content)  # 下载不删：7 天内可再下
+        fake.STATE.roles["boss2@x"] = ["System Manager"]
+        frappe.session.user = "boss2@x"  # 另一个管理员也看不到别人发起的那份
+        with self.assertRaises(frappe.PermissionError):
+            self.logs.download(item["id"])
+
+    def test_staff_cannot_ask_look_or_download(self):
+        made = self.logs.start(self.office.device, 6)
+        frappe.session.user = "staff@x"
+        for call in (lambda: self.logs.start(self.office.device, 6), lambda: self.logs.status(made["request"]),
+                     lambda: self.logs.download(made["request"])):
+            with self.assertRaises(frappe.PermissionError):
+                call()
+
+    def test_an_offline_old_or_unknown_computer_or_odd_hours_makes_no_request(self):
+        frappe.db.set_value(documents.DEVICE, self.office.device, "last_seen_at", devices.now() - timedelta(hours=1))
+        self.assertEqual(self.logs.start(self.office.device, 24), {"reason": "offline"})
+        frappe.db.set_value(documents.DEVICE, self.other.device, "companion_version", "1.12.26")
+        self.assertEqual(self.logs.start(self.other.device, 24), {"reason": "update_needed"})
+        with self.assertRaises(frappe.PermissionError):
+            self.logs.start("nope", 24)
+        with self.assertRaises(frappe.ValidationError):
+            self.logs.start(self.other.device, 5)
+        self.assertFalse(frappe.get_all(documents.REQUEST))
+
+    def test_an_old_cc_that_does_not_declare_the_kind_never_gets_it(self):
+        self.logs.start(self.office.device, 24)
+        old = requests.lease_next(self.office, {"version": "1.12.26", "kinds": ["express_masters"], "device": "PC"})
+        self.assertIsNone(old["request"])
+
+
 class Machine(unittest.TestCase):
     def test_only_exact_pcc_requests_are_machine_requests(self):
         frappe.session.user = "Guest"
