@@ -1014,6 +1014,7 @@ def restore(name: str, version: int) -> Dict[str, Any]:
         # 撤回 = 这几张接着办：这段对话没有别的开着的卡，这张卡重新打开，回到出题 / 复核（主会话 12-03：卡片状态跟着变、刷新保持）；
         # 已有别的卡开着时不抢它，票回到待录、卡照旧结束
         doc.status, doc.ended_reason = ASKING, ""
+        _forget_busy(doc)   # 拒绝前等锁超时留着的同意键对应的是那一版卡，重新打开后不沿用
     doc.version = int(doc.version or 0) + 1
     _save(doc)
     _announce(doc)
