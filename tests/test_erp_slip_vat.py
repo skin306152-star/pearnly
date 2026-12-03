@@ -35,7 +35,7 @@ STATION = "0105500000999"  # 虚构的油站
 
 def slip(**overrides):
     """一张不含税价另加 VAT 的简易税票（识别出口的形状）。"""
-    result = {"supplier_name": "ปั๊ม ก", "supplier_tax_id": STATION, "document_type": "simplified_tax_invoice",
+    result = {"doc_no": "TI-0001", "supplier_name": "ปั๊ม ก", "supplier_tax_id": STATION, "document_type": "simplified_tax_invoice",
               "has_vat": True, "read_has_vat": True, "price_mode": "exclusive",
               "printed": {"subtotal": "940.65", "vat": "65.85", "total": "1006.50"},
               "lines": [{"item_type": "service", "description": "ดีเซล", "qty": 30, "unit_price": 31.355}]}
@@ -69,6 +69,10 @@ class Recognition(unittest.TestCase):
 
     def test_no_question_without_a_13_digit_seller_tax_printed_vat_or_on_a_full_tax_invoice(self):
         self.assertNotIn(recognition.SLIP_VAT, self.finished(supplier_tax_id="12345"))
+        # 没读出单号的不问（按税票记要有单号，选抵会提交失败），照不抵
+        unnumbered = self.finished(doc_no="")
+        self.assertNotIn(recognition.SLIP_VAT, unnumbered)
+        self.assertFalse(unnumbered["has_vat"])
         self.assertNotIn(recognition.SLIP_VAT, self.finished(printed={"total": "1006.50"}, has_vat=False,
                                                               read_has_vat=False))
         full = self.finished(document_type="tax_invoice", buyer_tax_id="0105500000123")
@@ -162,6 +166,9 @@ class WebSubmit(unittest.TestCase):
         self.assertEqual(saved[0][3], "expense")
         inclusive, _ = self.run_fit(self.payload(0, mode="inclusive"))
         self.assertEqual(len(inclusive["lines"]), 1)  # 含税价的明细本来就含 VAT
+        # 预选「抵」时含税 / 不含税认不出被当成含税，但明细合计 + 税额对上票面合计 → 取消勾选照样补回那一行
+        guessed, _ = self.run_fit({**self.payload(0, mode="inclusive"), "printed_total": 1006.50})
+        self.assertEqual(len(guessed["lines"]), 2)
 
     def test_line_and_cc_submissions_are_not_remembered_and_plain_payloads_untouched(self):
         for source in ("line", "cc"):
@@ -190,13 +197,18 @@ class WithoutExpress(unittest.TestCase):
                        '"value": recognition.VAT_EXPENSE', "card.RULE"):
             self.assertIn(needle, item)
         apply = source.split("def apply_intake_answers", 1)[1].split("\ndef ", 1)[0]
-        self.assertIn("choices.remember(company, choices.SLIP_VAT, slip, value", apply)
+        # 答案写在这条收单上（只管这一张的也照用），要记住的才按供应商记；按识别的卖方税号或选定档的归类键都认
+        self.assertIn("chosen[choices.SLIP_CHOICE] = value", apply)
+        self.assertIn('if answer.get("remember") is not False:', apply.split("chosen[choices.SLIP_CHOICE] = value", 1)[1])
+        self.assertIn('startswith("purchase|")', apply)
+        intake = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/intake.py").read_text()
+        self.assertIn("(chosen or {}).get(express_choices.SLIP_CHOICE) or express_choices.slip_answer", intake)
 
 
 class Intake(unittest.TestCase):
     def test_build_payload_carries_the_question_or_applies_the_answer(self):
         source = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/intake.py").read_text()
-        self.assertIn("recognition.with_vat_choice(result, express_choices.slip_answer(doc.company, result))", source)
+        self.assertIn("recognition.with_vat_choice(result, answer)", source)
         self.assertIn("payload[recognition.SLIP_VAT] = result[recognition.SLIP_VAT]", source)
         recognise = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/recognition.py").read_text()
         self.assertIn("_answered(doc, company, prefill)", recognise)  # 网页（prefill）才按 Express 历史预选

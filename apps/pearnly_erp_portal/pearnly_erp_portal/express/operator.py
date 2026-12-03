@@ -486,12 +486,15 @@ def intake_own_view(company, doc_id, row) -> dict:
 def _slip_item(company, doc, result) -> list:
     """没接 Express / 账本是 MR.ERP 的公司：小票 / 简易税票的税额抵不抵也在出卡前问（同一道题、同一份按供应商的记忆，用户 12-03；
     接了 Express 的由写账判定出这道题，`express.contracts.pages`）。没有 Express 历史可看，推荐记费用（按规则）。"""
+    import json
+
     from pearnly_core.write_precheck import contracts as card
     from pearnly_erp_portal.express import choices
     from pearnly_erp_portal.purchasing import recognition
 
+    chosen = json.loads(doc.line_choices or "null") or {}
     if doc.direction != "purchase" or not result.get(recognition.SLIP_VAT) or result.get(recognition.VAT_CHOICE) \
-            or choices.slip_answer(company, result):
+            or chosen.get(choices.SLIP_CHOICE) or choices.slip_answer(company, result):
         return []
     return [{"kind": choices.SLIP_VAT, "subject": choices.slip_subject(result), "direction": "purchase",
              "label": result.get("supplier_name") or result.get("doc_no") or doc.name, "value": recognition.VAT_EXPENSE,
@@ -730,15 +733,20 @@ def apply_intake_answers(company, name, answers) -> list:
     from pearnly_erp_portal.purchasing import recognition
 
     face = json.loads(doc.result or "{}")
-    slip = choices.slip_subject(face) if doc.direction == "purchase" and face.get(recognition.SLIP_VAT) else None
+    asks_slip = doc.direction == "purchase" and bool(face.get(recognition.SLIP_VAT))
     values, rest = {}, []
     for answer in answers or ():
-        if slip and isinstance(answer, dict) and answer.get("kind") == choices.SLIP_VAT and answer.get("subject") == slip:
-            # 小票税额抵不抵：按供应商记住（提交时 `intake.build_payload` 按它重算；同一道题、同一份记忆，用户 12-03）
+        if asks_slip and isinstance(answer, dict) and answer.get("kind") == choices.SLIP_VAT \
+                and str(answer.get("subject") or "").startswith("purchase|"):
+            # 小票税额抵不抵（用户 12-03，提交前问）：答案写在这条收单上（提交时 `intake.build_payload` 按它重算，题的归类键是按识别的
+            # 卖方税号还是选定的供应商档都认）；按供应商记住，写入计划交来的只管这一张（``remember`` 为假）不记
             value = str(answer.get("value") or "")
             if value not in (recognition.VAT_CLAIM, recognition.VAT_EXPENSE):
                 frappe.throw(_("Invalid request"))
-            choices.remember(company, choices.SLIP_VAT, slip, value, str(answer.get("label") or ""))  # loop-query: 一张收单只有这一题
+            chosen[choices.SLIP_CHOICE] = value
+            if answer.get("remember") is not False:
+                choices.remember(company, choices.SLIP_VAT, str(answer["subject"]), value,  # loop-query: 一张收单只有这一题
+                                 str(answer.get("label") or ""))
             continue
         if isinstance(answer, dict) and answer.get("kind") == "payment" and answer.get("subject") == pay:
             value = str(answer.get("value") or "")

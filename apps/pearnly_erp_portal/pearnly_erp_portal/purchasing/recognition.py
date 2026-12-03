@@ -308,8 +308,9 @@ def _finish(result):
     from pearnly_core.express_rules.push import choices as choice_rules
 
     printed_vat = (result.get("printed") or {}).get("vat")
-    asks = not treatment.claims_input_vat and choice_rules.slip_vat_question(
-        result.get("document_type"), printed_vat, result.get("supplier_tax_id"))
+    # 没读出单号的不问：按税票记要有单号（`entry._post`「Supplier Invoice No is required」），照不抵记
+    asks = not treatment.claims_input_vat and bool(str(result.get("doc_no") or "").strip()) and \
+        choice_rules.slip_vat_question(result.get("document_type"), printed_vat, result.get("supplier_tax_id"))
     if asks:
         result[SLIP_VAT] = {"document_type": result.get("document_type"), "vat": printed_vat}
     else:
@@ -349,7 +350,10 @@ def fit_slip(payload, company):
                 and price is not None and abs(price - vat) <= checks.TOLERANCE)
 
     lines = [row for row in payload["lines"] if not vat_line(row)]
-    if not claim and payload.get("price_mode") == "exclusive":
+    printed, net = checks.money(payload.get("printed_total")), _line_sum(lines)
+    exclusive = payload.get("price_mode") == "exclusive" or (
+        printed is not None and net is not None and abs(net + vat - printed) <= checks.TOLERANCE)
+    if not claim and exclusive:
         lines.append({"item_type": "service", "description": name, "qty": 1, "unit_price": float(vat), "vat_rate": 0})
     payload["lines"] = lines
     if company and payload.get("source") not in ("line", "cc"):

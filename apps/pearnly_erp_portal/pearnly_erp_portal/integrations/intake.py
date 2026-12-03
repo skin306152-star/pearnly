@@ -396,7 +396,8 @@ def build_payload(doc, result=None) -> dict:
 
         # 小票 / 简易税票的税额抵不抵（用户 12-03，提交前问）：出卡前 / 复核前答过（按供应商记住）就按答案重算，提交的单一开始就对；
         # 还没答的带着「要问」（``slip_vat``），提交前的写账判定据此出题
-        result = recognition.with_vat_choice(result, express_choices.slip_answer(doc.company, result))
+        answer = (chosen or {}).get(express_choices.SLIP_CHOICE) or express_choices.slip_answer(doc.company, result)
+        result = recognition.with_vat_choice(result, answer)
         payload = {key: result[key] for key in recognition.HEADER_FIELDS
                    if result.get(key) not in (None, "")}
         if result.get(recognition.SLIP_VAT) and not result.get(recognition.VAT_CHOICE):

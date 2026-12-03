@@ -104,6 +104,7 @@ PER_DOCUMENT, PER_DOCUMENT_DAYS = ("detail",), 90
 
 
 SLIP_VAT = "vat"  # 小票 / 简易税票抵不抵进项（共用写账规则 `choices.resolve` 的 ``vat`` 题，按供应商记）
+SLIP_CHOICE = "slip_vat_choice"  # 收单记录上记的这一张的答案（``line_choices`` 里，`integrations.intake.build_payload` 读）
 
 
 def slip_subject(result) -> str:
