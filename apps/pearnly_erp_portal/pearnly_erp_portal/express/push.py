@@ -1142,31 +1142,51 @@ def poll():
     # 交给代录、在任务里等电脑的单不按直写重试（归代录；原来会被这一轮当成直写写进去），由任务自己再交（11-10）
     hands_on = operator.waiting_targets()
     for doctype in DIRECTIONS:
-        rows = frappe.get_all(doctype, filters={"ledger_state": ["in", contracts.OPEN_STATES], "status": ready(doctype)},
-                              fields=["name", "owner", "ledger_state", "ledger_reason", "ledger_job", "ledger_book",
-                                      "ledger_target"],
-                              order_by="modified asc", limit_page_length=POLL_MAX)
-        for row in rows:
-            if row.ledger_target == mrerp_contracts.LEDGER_MRERP:
-                continue  # MR.ERP 的单由 `mrerp.push.poll` 看
-            if (doctype, row.name) in hands_on:
-                continue
-            frappe.db.commit()  # 前面几张记下的「为什么还没写」先落库：下面这张撞等锁回滚时不连带丢掉
-            try:
-                if _polled(row):
-                    send(doctype, row.name, poll=True)  # 锁内按现值再判一次（:func:`_send`）
-                elif row.ledger_job and row.ledger_state == contracts.QUEUED:
-                    note = _queued_note(doctype, row)
-                    if note != (row.ledger_reason or ""):
-                        _set(doctype, row.name, {"ledger_reason": note})
-            except Exception as error:
-                # 一张撞上等锁超时（1205，建单取号排在别人后面）或冲突：只回滚这一张，单子还停在原处，下一分钟这一轮再交；
-                # 不让整轮停掉、后面的单和代录叫醒、MR.ERP 巡检都跟着不跑（12-03 取号等锁 ⑥）。别的错误照旧抛
-                if not (conflicts.is_busy(error) or conflicts.is_conflict(error)):
-                    raise
-                frappe.db.rollback()
-                frappe.clear_messages()
-        frappe.db.commit()
+        _retry(doctype, {"ledger_state": ["in", contracts.OPEN_STATES], "status": ready(doctype)}, hands_on)
     hands_on_tasks.wake_waiting()  # 代录任务里等电脑的单：叫醒任务再按代录交一次（电脑没好就继续等）
     mrerp_push.poll()  # 功能关着时直接返回
     setattr(frappe.local, TASK_CACHE, None)
+
+
+def rejudge_no_book():
+    """账套名单有变化（电脑新报上 / 改了账套，`companies.announce`）：停在「没有账套」的单当场按此刻的名单再准备一次，不等每分钟那
+    一轮（12-04 testerp：准备时这家一本账套都没连，之后账套报上来了，单子却一直停着，待处理那句按此刻名单列期间、读起来自相矛盾；
+    测试环境调度停着时一直不好）。同每分钟那一轮：交给代录的不动、MR.ERP 的不看、每类最多 :data:`POLL_MAX` 张、一张撞等锁只回滚这一张。"""
+    from pearnly_erp_portal.express import operator
+
+    setattr(frappe.local, TASK_CACHE, {})
+    hands_on = operator.waiting_targets()
+    try:
+        for doctype in DIRECTIONS:
+            _retry(doctype, {"ledger_state": ["in", contracts.OPEN_STATES], "ledger_reason": contracts.NO_BOOK,
+                             "status": ready(doctype)}, hands_on)
+    finally:
+        setattr(frappe.local, TASK_CACHE, None)
+
+
+def _retry(doctype, filters, hands_on):
+    """每分钟那一轮与名单变化重判共用：按 ``filters`` 取这一类停着的单（最旧的先，最多 :data:`POLL_MAX` 张）逐张再看。"""
+    rows = frappe.get_all(doctype, filters=filters,
+                          fields=["name", "owner", "ledger_state", "ledger_reason", "ledger_job", "ledger_book", "ledger_target"],
+                          order_by="modified asc", limit_page_length=POLL_MAX)
+    for row in rows:
+        if row.ledger_target == mrerp_contracts.LEDGER_MRERP:
+            continue  # MR.ERP 的单由 `mrerp.push.poll` 看
+        if (doctype, row.name) in hands_on:
+            continue
+        frappe.db.commit()  # 前面几张记下的「为什么还没写」先落库：下面这张撞等锁回滚时不连带丢掉
+        try:
+            if _polled(row):
+                send(doctype, row.name, poll=True)  # 锁内按现值再判一次（:func:`_send`）
+            elif row.ledger_job and row.ledger_state == contracts.QUEUED:
+                note = _queued_note(doctype, row)
+                if note != (row.ledger_reason or ""):
+                    _set(doctype, row.name, {"ledger_reason": note})
+        except Exception as error:
+            # 一张撞上等锁超时（1205，建单取号排在别人后面）或冲突：只回滚这一张，单子还停在原处，下一分钟这一轮再交；
+            # 不让整轮停掉、后面的单和代录叫醒、MR.ERP 巡检都跟着不跑（12-03 取号等锁 ⑥）。别的错误照旧抛
+            if not (conflicts.is_busy(error) or conflicts.is_conflict(error)):
+                raise
+            frappe.db.rollback()
+            frappe.clear_messages()
+    frappe.db.commit()

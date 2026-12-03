@@ -1718,6 +1718,39 @@ class LinkStates(PushModule):
                 mock.patch.object(self.push, "send", broken), self.assertRaises(KeyError):
             self.push.poll()
 
+    def test_a_change_of_the_book_list_rejudges_only_documents_held_for_no_book(self):
+        """12-04 testerp：准备时这家一本账套都没连（停在「没有账套」），之后账套报上来了却一直停着（测试环境调度停、巡检不跑；生产也要
+        等下一分钟），待处理那句按此刻名单列期间、读起来自相矛盾。名单一变（`companies.announce`）就把停在「没有账套」的单当场再准备
+        一次；别的停下原因不碰；交给代录的不碰；一张撞等锁不连累别的。"""
+        F = ledger_columns()
+        self.company()
+        self.documents(self.AFTER)
+        for doctype, name, reason in (("Purchase Document", "PUR-1", E.NO_BOOK), ("ERP Sales Document", "SD-1", E.NO_BOOK),
+                                      ("ERP Stock Entry", "SE-1", "choice_needed:account")):
+            self.push.queue(doctype, name)
+            fake.STATE.db.table(doctype)[name].update({F["state"]: "held", F["reason"]: reason, F["job"]: None})
+        from pearnly_erp_portal.express import operator
+
+        timeout = type("QueryTimeoutError", (Exception,), {})
+        frappe.QueryTimeoutError = timeout
+        self.addCleanup(delattr, frappe, "QueryTimeoutError")
+        self.enterContext(mock.patch.object(frappe, "clear_messages", lambda: None, create=True))
+        sent = []
+
+        def send(doctype, name, operator=None, **kw):
+            sent.append(name)
+            if name == "SD-1":  # 先轮到的这一类里撞等锁：只回滚它，后面那类照常
+                raise timeout("Lock wait timeout exceeded")
+
+        with mock.patch.object(operator, "waiting_targets", lambda: set()), mock.patch.object(self.push, "send", send):
+            self.push.rejudge_no_book()
+        self.assertEqual(sorted(sent), ["PUR-1", "SD-1"])  # 只看「没有账套」的（SE-1 停在要人选，不碰）；撞等锁那张不连累别的
+        sent.clear()
+        with mock.patch.object(operator, "waiting_targets", lambda: {("ERP Sales Document", "SD-1")}), \
+                mock.patch.object(self.push, "send", lambda doctype, name, operator=None, **kw: sent.append(name)):
+            self.push.rejudge_no_book()
+        self.assertEqual(sent, ["PUR-1"])  # 交给代录、在任务里等电脑的不按直写推
+
     def test_the_minute_poll_still_sends_what_it_should(self):
         """同一道判断不挡巡检该交的：排队中没有件、停在会自己好的原因上的照常交。"""
         self.assertTrue(self.push._polled(Row(ledger_state="queued", ledger_reason="", ledger_job=None)))

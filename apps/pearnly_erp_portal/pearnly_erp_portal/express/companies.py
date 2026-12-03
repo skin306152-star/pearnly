@@ -8,6 +8,7 @@
   :data:`EVENT`，ERP 网页给能建公司的人弹「选择要用的公司」（`public/desk/company-connect.js`），勾谁建谁（`cc_service.create`）；
   不在线的人下次打开 ERP 时由启动数据带出（`masters.boot`）。
 - 已经接着 Express 的公司：电脑报上它的账套后马上排一次同步（不用人点「同步 Express」，也不等每 10 分钟看标记）。
+- 停在「没有账套」的单：名单一变就按新名单再准备一次（`push.rejudge_no_book`，12-04），不等每分钟那一轮。
 
 哪些账套报给这个 ERP：CC 里「Express 位置」勾给 ERP 的那些（同一台电脑也连着 Cowork 时默认不勾，要人勾；只连 ERP 的电脑全给），
 见 docs/work/2026-11-07-cc-shared-computer-isolation-评估.md。**只看还连着、按成员报账套的电脑**（CC 桌面版 :data:`SCOPED_FROM`
@@ -73,6 +74,8 @@ def announce():
     frappe.db.commit()
     if fresh:
         frappe.publish_realtime(EVENT, {"count": len(now)}, after_commit=True)
+    # 停在「没有账套」的单当场按新名单再准备一次（不等每分钟那一轮，`push.rejudge_no_book`）；放在最后：上面那些已提交
+    push.rejudge_no_book()
     return {"pending": len(now), "new": len(fresh), "queued": queued}
 
 
