@@ -102,6 +102,14 @@ class Source(unittest.TestCase):
         self.assertIn('[[ -n "$others" ]] || return 0', guard, "a lone stack never waits on memory")
         self.assertIn('sync "$app"; second_stack_guard "$app"; write_env; bash_remote_app "$app" up', text)
 
+    def test_write_env_keeps_keys_it_does_not_manage(self):
+        """12-03：起 ERP 栈重写了测试机的 env，把手工追加的 Claude 识别变量冲掉，两套栈识别都成了「繁忙」。"""
+        text = DRIVER.read_text()
+        body = text[text.index("write_env() {"):text.index("urls() {")]
+        self.assertIn("wsl cat /opt/pearnly-testenv/env", body)
+        self.assertIn('grep -vE "^($managed)="', body)
+        self.assertLess(body.index('cat "$state"'), body.index("wsl cat /opt/pearnly-testenv/env"))
+
     def test_cowork_worker_count_follows_the_stack(self):
         text = OVERRIDE.read_text()
         self.assertEqual(text.count("'${TESTENV_COWORK_PROCS:-4}'"), 2)

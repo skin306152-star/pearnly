@@ -84,3 +84,6 @@ testai：谁先起谁占 8184、谁就承接 testai，第二套用 8185，`lab-s
 - 再 `lab-start cowork`（源码 = Cowork 车 2208042cc）：ERP 在跑时起来，账本拿回空出来的 8184（承接 testai），识别 / 长任务进程各 2 个、MariaDB 1G；全部 healthy；testerp、testcowork 外网都 200，testai 首页 200。
 - 实测内存：两套同时空闲 WSL 已用约 3.2–3.5G（ERP 约 1.25G、Cowork 约 1.55G），Windows 剩余约 4.0–4.3G。
 - 没测到：两套同时压测（只测了空闲）。
+- **验收中发现（窗口 5 报）**：双栈后 testerp 识别弹「繁忙」。原因不在双栈：Claude 识别的 6 个变量按惯例手工追加在测试机 `/opt/pearnly-testenv/env`，
+  `write_env` 每次起栈整份重写把它们冲掉，之后重建的容器都没有识别配置（`oracle_not_configured`）。当场补回并对两条车各 `live` 一次恢复；
+  根治：`write_env` 保留测试机那份里本脚本不管的键（值不经本机打印），`tests/test_testenv_dual.py` 守住。要撤掉识别变量仍用 `ocr_env.sh remove`。

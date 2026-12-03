@@ -84,10 +84,14 @@ write_env() {
   grep -q '^COWORK_LAB_ADMIN_PASSWORD=' "$state" \
     || (umask 077; printf 'COWORK_LAB_ADMIN_PASSWORD=%s\n' "$(openssl rand -hex 12)" >> "$state")
   umask 077
+  # 测试机上那份里本脚本不管的键原样留着（12-03：Claude 识别的 6 个变量是按 ocr_env.sh 手工追加的，
+  # 以前每次起栈都被这里整份重写冲掉，两套栈的识别一起变成「繁忙」）。值不经本机打印。
+  local managed="PEARNLY_IMAGE|AUTH_HOST|$(cut -d= -f1 "$state" | paste -sd'|' -)"
   {
     printf 'PEARNLY_IMAGE=%s\n' "$image"
     cat "$state"
     printf 'AUTH_HOST=%s\n' "${PEARNLY_TESTENV_AUTH_HOST:-auth.test.localhost}"
+    wsl cat /opt/pearnly-testenv/env 2>/dev/null | tr -d '\r' | grep -E '^[A-Z_][A-Z0-9_]*=' | grep -vE "^($managed)=" || true
   } > /tmp/pearnly-testenv.env
   scp -q -o BatchMode=yes /tmp/pearnly-testenv.env "$host:C:/Users/codexops/AppData/Local/Temp/pearnly-testenv.env"
   wsl install -m 600 "$win_temp/pearnly-testenv.env" /opt/pearnly-testenv/env
