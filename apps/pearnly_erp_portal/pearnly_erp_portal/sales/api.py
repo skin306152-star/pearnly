@@ -55,7 +55,7 @@ def api_sales_defaults(doc_date=None):
 
     guard.require("sales.read")
     return {"system_no": numbering.preview(direction="sales", on=doc_date),
-            "is_paid": 1, "default_vat_rate": 7,
+            "is_paid": 1, "default_vat_rate": 7,  # CC 手工新建销售同一默认（`integrations.intake.SALES_DEFAULT_VAT_RATE`）
             "capabilities": {"ocr": bool(ocr.is_configured() and guard.has("sales.write"))}}
 
 

@@ -1042,6 +1042,9 @@ def _blank_record(company, direction, session_id, result, **values):
     }).insert(ignore_permissions=True)
 
 
+SALES_DEFAULT_VAT_RATE = 7  # 同 `sales.api.api_sales_defaults` 的 default_vat_rate（网页新建销售表单的默认税率）
+
+
 def receive_blank(*, company, direction, session_id="") -> dict:
     """手工新建：一张空白票（单据日期今天、销售单号先显示将分配的号，同网页新建表单），每行选择从空开始（复核卡加行时对齐，
     `line_items.relined`）。付款同网页新建默认「已付、现金」，判定卡上再定。"""
@@ -1056,6 +1059,9 @@ def receive_blank(*, company, direction, session_id="") -> dict:
 
         # 销售单号提交时才分配（`build_payload` 不带票面单号）：复核卡上显示将分配的那个号（同网页新建表单），不占号
         result["doc_no"] = numbering.preview("sales", on=result["doc_date"])
+        # 税同网页新建销售表单的默认（`sales-form.js`：含增值税、税率取 `sales.api.api_sales_defaults` 的 default_vat_rate、
+        # 价格不含税）；不带时销售按 0 税率算（12-04 真机：CC 新建的销售单 FLGVAT=0）。采购按采购设置的默认税率，本来就有
+        result.update(has_vat=1, vat_rate=SALES_DEFAULT_VAT_RATE, price_includes_vat=0)
     doc = _blank_record(company, direction, session_id, result, is_paid=1, payment_method="cash",
                         line_choices=json.dumps({"lines": [], "warehouse": None}))
     return {"name": doc.name, "status": READY}

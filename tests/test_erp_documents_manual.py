@@ -137,6 +137,9 @@ class New(Base):
         self.assertEqual(STATE["required"], ["purchase.write"])
         sales = self.record(intake.receive_blank(company="CO-1", direction="sales"))
         self.assertEqual(json.loads(sales.result)["doc_no"], "SI2611-0007")     # 同网页新建表单显示将分配的号
+        # 税同网页新建销售表单的默认：含增值税 7%、价格不含税（12-04 真机：不带时按 0 税率写进 Express）
+        self.assertEqual({key: json.loads(sales.result)[key] for key in ("has_vat", "vat_rate", "price_includes_vat")},
+                         {"has_vat": 1, "vat_rate": 7, "price_includes_vat": 0})
         self.assertRaises(ValueError, intake.receive_blank, company="CO-1", direction="stock")
 
     def test_a_blank_ticket_posts_without_attachments_or_recognition_marks(self):
