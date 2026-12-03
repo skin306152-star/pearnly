@@ -71,8 +71,8 @@ class DmsReadAccount(unittest.TestCase):
         body = function(DMS / "connections/api.py", "_set_read_account")
         lock = body.index('frappe.db.get_value(ENDPOINT, _endpoint_name(), "name", for_update=True)')
         self.assertLess(body.index("probe(url, username, password"), lock)  # 外部试号不攥着锁
-        reread = body.index('current = frappe.get_all(SYSTEM_ACCOUNT, filters={"purpose": "read"}', lock)
-        self.assertIn("for_update=True", body[reread:reread + 300])
+        reread = body.index('current = frappe.db.sql(f"""select name, username from `tab{SYSTEM_ACCOUNT}`', lock)
+        self.assertIn("where purpose = 'read' for update", body[reread:reread + 300])  # 锁定版 get_all 不收 for_update
         self.assertLess(reread, body.index("frappe.delete_doc(SYSTEM_ACCOUNT"))
 
 

@@ -323,3 +323,7 @@ reason = "Cowork 工作区主档导入接口：产品里没有调用方（产品
 [[file]]
 file = "apps/pearnly_dms/pearnly_dms/ocr/ocr_id_card.py"
 reason = "DMS 身份证识别：每次要真调付费识别模型（Claude / 谷歌），付费识别不进默认回归，回归实验室不跑；识别结果归一（门牌兜底、称谓、日期）由 tests/test_dms_card_address_line.py 与 tests/test_claude_ocr_products.py 离线守住"
+
+[[file]]
+file = "apps/pearnly_dms/pearnly_dms/connections/api.py"
+reason = "DMS 连接页（登记 / 更换读档账号、改写账号）：每次都要先拿账号真登录客户的 DMS 系统试号、数客户（外部系统），回归实验室没有 DMS 外部系统；离线由 tests/test_dms_account_check_background.py 候选检查与 tests/test_default_keys.py（换读档账号锁序，12-03 #11）守住"
