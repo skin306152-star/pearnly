@@ -104,9 +104,8 @@ def party_orgnum(account_dir: Path, table: str, codefield: str, code: str, rec=N
         return 0
     t = _open(account_dir, table, dbf.READ_ONLY)
     try:
-        for r in S.live_rows(t):
-            if (getattr(r, codefield) or "").strip() == code:
-                return int(S.orgnum_to_branch5(getattr(r, "ORGNUM", 0)))
+        for r in _live_by_code(account_dir, t, table, codefield, code):
+            return int(S.orgnum_to_branch5(getattr(r, "ORGNUM", 0)))
     finally:
         t.close()
     for row in _pending(rec, table):
@@ -365,12 +364,23 @@ def _ar_acc_from_lines(lines, fallback: str) -> str:
     return fallback
 
 
+def _live_by_code(account_dir, t, table: str, codefield: str, code: str):
+    """``t``（已打开的 ``table``）里这个码还算数的行，按行号升序 —— 按码的 CDX 索引只读这几行（第二轮读表提速）；用不了索引（没 runner、
+    没合适标签、出错）照旧整表逐行扫（``S.live_rows``，也是回归里比对的标准答案）。两条路都再按码比一遍，结果与整表扫完全相同。"""
+    from . import cdx_lookup
+
+    code = str(code or "").strip()
+    found = cdx_lookup.find(account_dir, table, codefield, code) if code else None
+    rows = S.live_rows(t) if found is None else cdx_lookup.records(t, found)
+    return (r for r in rows if (getattr(r, codefield, "") or "").strip() == code)
+
+
 def _code_exists(account_dir: Path, table: str, codefield: str, code: str, rec=None) -> bool:
     """这个码在这张表里还算数(只看未删的行:删掉的客户不能再用来挂新单;``rec``:本单待追加的也算)。"""
     rec = _active(rec)
     t = _open(account_dir, table, dbf.READ_ONLY)
     try:
-        if any((getattr(r, codefield) or "").strip() == code for r in S.live_rows(t)):
+        if any(True for _r in _live_by_code(account_dir, t, table, codefield, code)):
             return True
     finally:
         t.close()
@@ -403,17 +413,13 @@ def party_balance_ops(account_dir: Path, table: str, code: str, amount: Decimal)
     照样算进去）。老表没有 ``BALANCE`` 或找不到这个码回空清单。"""
     from . import shared_write as W
 
-    from . import cdx_lookup
-
     field = PARTY_CODE[table]
-    found = cdx_lookup.find(account_dir, table, field, code)   # 按对方码索引只读这一行；用不了索引照旧整表读
     t = _open(Path(account_dir), table, dbf.READ_ONLY)
     try:
         if "BALANCE" not in {name.upper() for name in t.field_names}:
             return []
-        for r in (S.live_rows(t) if found is None else cdx_lookup.records(t, found)):
-            if (getattr(r, field) or "").strip() == code:
-                return [W.Add(table, W.recno(r), {"BALANCE": Decimal(str(amount))})]
+        for r in _live_by_code(account_dir, t, table, field, code):
+            return [W.Add(table, W.recno(r), {"BALANCE": Decimal(str(amount))})]
         return []
     finally:
         t.close()
@@ -434,15 +440,10 @@ def _party_balance_ops(account_dir: Path, table: str, code: str, amount: Decimal
         if changes:
             rec.update(handle, changes)
         return True
-    from . import cdx_lookup
-
-    found = cdx_lookup.find(account_dir, table, field, code)   # 按对方码索引只读这一行；用不了索引照旧整表读（同 party_balance_ops）
     t = _open(account_dir, table, dbf.READ_ONLY)
     try:
         names = {name.upper() for name in t.field_names}
-        for r in (S.live_rows(t) if found is None else cdx_lookup.records(t, found)):
-            if (getattr(r, field) or "").strip() != code:
-                continue
+        for r in _live_by_code(account_dir, t, table, field, code):
             number = dbf.recno(r) + 1
             if "BALANCE" in names:
                 rec.add(table, number, {"BALANCE": amount})
@@ -587,13 +588,12 @@ def _verify_row(
     """
     t = _open(account_dir, table, dbf.READ_ONLY)
     try:
-        for r in S.live_rows(t):
-            if (getattr(r, codefield, "") or "").strip() == code:
-                want = (tax_id or "").strip()
-                got = (getattr(r, "TAXID", "") or "").strip()
-                if want and got != want:
-                    return f"{table} {code} TAXID readback mismatch ({got!r}!={want!r})"
-                return None
+        for r in _live_by_code(account_dir, t, table, codefield, code):
+            want = (tax_id or "").strip()
+            got = (getattr(r, "TAXID", "") or "").strip()
+            if want and got != want:
+                return f"{table} {code} TAXID readback mismatch ({got!r}!={want!r})"
+            return None
         return f"{table} row {code} not found after create"
     finally:
         t.close()
