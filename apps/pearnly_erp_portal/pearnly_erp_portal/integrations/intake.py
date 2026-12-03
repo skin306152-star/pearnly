@@ -253,6 +253,17 @@ def keep_web(*, direction, company, attachments, extras) -> list:
     return out
 
 
+def split_documents(direction, names) -> set:
+    """这几张单里哪些是网页上传一个文件拆出来的另几张（:func:`keep_web` 建的待提交记录提交成的单）：它们与第一张挂同一份原件，
+    按原件指纹查重时不算重复（12-03 拼车 E7 F4：草稿先提交，回到第一张表单提交被「单据已存在」拦下）。别的单照旧算。"""
+    names = [name for name in names or () if name]
+    if not names:
+        return set()
+    field = "purchase" if direction == "purchase" else "sales_document"
+    return set(frappe.get_all(DOCTYPE, filters={"source": SOURCE_WEB, "direction": direction, field: ["in", names]},
+                              pluck=field, limit_page_length=len(names)))
+
+
 def _web_files(doc) -> list:
     """网页多票另建的记录：除源文件外同一批上传的其余原件（:func:`keep_web`）。"""
     names = json.loads(doc.result or "{}").get("web_files") if doc.get("source") == SOURCE_WEB else None

@@ -262,8 +262,8 @@ def _post(payload, request_id, fingerprint, name, allow_duplicate=False):
         details = [_("erp.detail.zero_total") for reason in reasons if reason == "zero_amount"]
         frappe.throw(f"{_(BLOCKED)}: {'; '.join(details)}" if details else _(BLOCKED))
     if payload.get("image_sha256") and not allow_duplicate:
-        duplicates = frappe.get_all(DOCTYPE, filters={"image_sha256": payload["image_sha256"],
-            "status": ["!=", contracts.VOID]}, pluck="name")
+        duplicates = _not_split(frappe.get_all(DOCTYPE, filters={"image_sha256": payload["image_sha256"],
+            "status": ["!=", contracts.VOID]}, pluck="name"))
         if any(key != name for key in duplicates):
             frappe.throw(_("Document already exists"))
     # 单据开始时刻（草稿按建草稿，`push.started`）：随单建的客户归不归这家公司按它
@@ -319,14 +319,22 @@ def _post(payload, request_id, fingerprint, name, allow_duplicate=False):
     files.bind(doc, payload.get("attachments"))
     digest = files.evidence_hash(doc)
     if digest:
-        duplicates = frappe.get_all(DOCTYPE, filters={"image_sha256": digest,
-            "status": ["!=", contracts.VOID]}, pluck="name")
+        duplicates = _not_split(frappe.get_all(DOCTYPE, filters={"image_sha256": digest,
+            "status": ["!=", contracts.VOID]}, pluck="name"))
         if not allow_duplicate and any(key != doc.name for key in duplicates):
             frappe.throw(_("Document already exists"))
         doc.image_sha256 = digest
     doc.flags.sales_action = True
     doc.save()
     return {"name": doc.name, "status": doc.status, "system_no": doc.system_no}
+
+
+def _not_split(names):
+    """同一原件的单里去掉网页一个文件拆出来的另几张（`integrations.intake.split_documents`）：它们不算重复。"""
+    from pearnly_erp_portal.integrations import intake
+
+    split = intake.split_documents("sales", names)
+    return [name for name in names if name not in split]
 
 
 def _party_tax(customer, payload):

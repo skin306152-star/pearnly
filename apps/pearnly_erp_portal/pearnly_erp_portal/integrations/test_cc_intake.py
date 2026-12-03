@@ -407,6 +407,20 @@ class WebExtras(Base):
         self.assertEqual(self.filled.call_count, 2)  # 采购：分类按记忆预填，同网页第一张
         self.require.assert_any_call("purchase.write")
 
+    def test_the_split_ones_do_not_count_as_duplicates_of_the_first(self):
+        """12-03 拼车 E7 F4：拆出来的草稿先提交，回到第一张表单提交不该被同一原件的指纹当成重复（只认网页拆出来的那几张）。"""
+        with patch.object(frappe, "get_all", return_value=["SD-2"]) as found:
+            self.assertEqual(intake.split_documents("sales", ["SD-1", "SD-2"]), {"SD-2"})
+        self.assertEqual(found.call_args.kwargs["filters"],
+                         {"source": intake.SOURCE_WEB, "direction": "sales", "sales_document": ["in", ["SD-1", "SD-2"]]})
+        with patch.object(frappe, "get_all", return_value=[]) as found:
+            intake.split_documents("purchase", ["PD-1"])
+        self.assertEqual(found.call_args.kwargs["pluck"], "purchase")
+        self.assertEqual(intake.split_documents("sales", []), set())
+        for path in ("purchasing/entry.py", "sales/entry.py"):  # 两处按指纹查重都去掉拆出来的
+            text = (Path(intake.__file__).resolve().parents[1] / path).read_text(encoding="utf-8")
+            self.assertEqual(text.count("duplicates = _not_split(frappe.get_all("), 2, path)
+
     def test_nothing_extra_or_no_bill_makes_nothing(self):
         self.assertEqual(intake.keep_web(direction="sales", company="CO-1", attachments=[{"file": "F1"}], extras=[]), [])
         self.assertEqual(intake.keep_web(direction="sales", company="CO-1", attachments=[{"file": "N1", "kind": "other"}],

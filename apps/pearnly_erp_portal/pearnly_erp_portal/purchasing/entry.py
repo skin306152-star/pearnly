@@ -209,6 +209,14 @@ def post(payload, *, request_id, name=None, amended_from=None, finalize=None, al
             raise
 
 
+
+def _not_split(names):
+    """同一原件的单里去掉网页一个文件拆出来的另几张（`integrations.intake.split_documents`）：它们不算重复。"""
+    from pearnly_erp_portal.integrations import intake
+
+    split = intake.split_documents("purchase", names)
+    return [name for name in names if name not in split]
+
 def _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate=False):
     kind = contracts.landing_kind(payload.get("doc_kind")) or "purchase_invoice"
     if kind not in KINDS:
@@ -244,8 +252,8 @@ def _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate=
     if has_vat and not str(payload.get("doc_no") or "").strip():
         frappe.throw(_("Supplier Invoice No is required"))
     if payload.get("image_sha256") and not allow_duplicate:
-        duplicates = frappe.get_all("Purchase Document", filters={"image_sha256": payload["image_sha256"],
-            "status": ["!=", "void"]}, pluck="name")
+        duplicates = _not_split(frappe.get_all("Purchase Document", filters={"image_sha256": payload["image_sha256"],
+            "status": ["!=", "void"]}, pluck="name"))
         if any(key not in (name, amended_from) for key in duplicates):
             frappe.throw(_("Document already exists"))
     # 单据开始时刻（草稿按建草稿、「修改」按原单，`push.started`）：随单建的供应商归不归这家公司按它
@@ -334,8 +342,8 @@ def _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate=
         files.copy_evidence(original, doc)
     digest = files.evidence_hash(doc)
     if digest:
-        duplicates = frappe.get_all("Purchase Document", filters={"image_sha256": digest,
-            "status": ["!=", "void"]}, pluck="name")
+        duplicates = _not_split(frappe.get_all("Purchase Document", filters={"image_sha256": digest,
+            "status": ["!=", "void"]}, pluck="name"))
         if not allow_duplicate and any(key not in (doc.name, amended_from) for key in duplicates):
             frappe.throw(_("Document already exists"))
         doc.image_sha256 = digest
