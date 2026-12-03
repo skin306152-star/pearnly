@@ -100,6 +100,6 @@ def test_a_stock_entry_is_looked_up_by_the_express_detail_index(book, monkeypatc
     seen = []
     monkeypatch.setattr(cdx_reindex, "runner_available", lambda: True)
     monkeypatch.setattr(cdx_reindex, "reindex", lambda account_dir, tables: None)
-    monkeypatch.setattr(cdx_reindex, "verify_indexed", lambda account_dir, header, docnum: seen.append((header, docnum)))
+    monkeypatch.setattr(cdx_reindex, "verify_indexed", lambda account_dir, header, docnum, **_k: seen.append((header, docnum)))
     res = _write(book, _entry("OU", [_line("ICE01", 1)]))
     assert res.ok and seen == [(cdx_reindex.TAG_STCRD_DOC, res.docnum)]
