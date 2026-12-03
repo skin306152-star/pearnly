@@ -203,6 +203,15 @@ def item_group_accounts(account_dir, codes, slot: str) -> Dict[str, str]:
 _PARTY = {"APMAS": "SUPCOD", "ARMAS": "CUSCOD"}
 
 
+def _party_rows(account_dir, t, table: str, code: str):
+    """对方档里这个码的未删行（行号升序）：按 Express 的 SUPCOD / CUSCOD 索引只读这几行（``cdx_lookup``，12-04 第二轮读表提速）；
+    用不了索引照旧整表读。调用方照旧按码比对取第一行，两种读法结果相同。"""
+    from . import cdx_lookup
+
+    hits = cdx_lookup.find(account_dir, table, _PARTY[table], code)
+    return S.live_rows(t) if hits is None else cdx_lookup.records(t, hits)
+
+
 def _pending_party(opened, table: str, code: str):
     """记录式写入期间（``shared_write.recording``）本单随单新建、还在待追加的对方档行（只读，按属性读，同盘上的行）；没有回 None。
     旧写法新档已落盘、下面这几个读法读得到它，记录式写入要从记录器里看。``opened``：已打开的这张表（核对同一账套、补栏型默认值）。"""
@@ -231,7 +240,7 @@ def party_terms(account_dir, table: str, code: str) -> Tuple[str, int]:
     if t is None:
         return "", 0
     try:
-        for r in S.live_rows(t):
+        for r in _party_rows(account_dir, t, table, code):
             if str(_gv(r, _PARTY[table])) == code:
                 return _terms_of(r)
         pending = _pending_party(t, table, code)
@@ -264,7 +273,7 @@ def party_salesman(account_dir, code: str) -> str:
     try:
         if "SLMCOD" not in {name.upper() for name in t.field_names}:
             return ""
-        for r in S.live_rows(t):
+        for r in _party_rows(account_dir, t, "ARMAS", code):
             if str(_gv(r, _PARTY["ARMAS"])) == code:
                 return str(_gv(r, "SLMCOD"))
         pending = _pending_party(t, "ARMAS", code)  # 本单随单新建的客户（记录期间）
