@@ -602,6 +602,7 @@ assert.equal(optionLabel("item", { code: "@record", name: "只记账" }), "只�
 assert.equal(optionLabel("", { code: "@record", name: "只记账" }), "只记账");
 assert.equal(optionLabel("item", { code: "__new__", name: "Add and issue" }), op.option.newItem);
 assert.equal(optionLabel("item", { code: "P-1", name: "Rice" }), "P-1 Rice");
+assert.equal(optionLabel("item", { code: "@record", name: "" }), op.option.recordOnly);  // 没给名称也翻成人话
 // 标题不给内部编号（生产照片：任务卡列了 24 行 CWH-哈希）
 assert.equal(docTitle({}, "CWH-af181ee25a4fb64fbe6c26a506a97959df4eb66bc140b112"), op.untitled);
 assert.equal(docTitle({}, "P:PUR-0001"), op.untitled);

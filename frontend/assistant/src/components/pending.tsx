@@ -52,6 +52,7 @@ import { reportCaught, withReport } from "../lib/caught";
 import { AskCard } from "./tool-uis/ask-card";
 import { askActions, type AskItem, type AskResult, itemQuestions, itemsOfCheck, keyAnswers } from "./tool-uis/ask-shared";
 import { useAction } from "./tool-uis/operator-card";
+import { codeText } from "./tool-uis/operator-words";
 
 const FIXED: () => Record<string, string> = () => ({ cash: co.payCash, credit: co.payCredit, claim: co.vatClaim, expense: co.vatExpense });
 
@@ -285,7 +286,7 @@ const PendingRow: FC<{ item: PendingItem }> = ({ item }) =>
 export function proposalRows(view: ProposalView): Array<[string, string]> {
   const fixed = FIXED();
   const rows: Array<[string, string]> = [[co.proposal.accountSet, view.account_set.label || view.account_set.key]];
-  for (const one of view.items) rows.push([co.kind[one.kind] ?? one.label ?? one.kind, fixed[one.value] ?? (one.value_label || one.value)]);
+  for (const one of view.items) rows.push([co.kind[one.kind] ?? one.label ?? one.kind, fixed[one.value] ?? (one.value_label || codeText(one.value, one.kind))]);
   rows.push(
     [co.proposal.date, view.date],
     [co.proposal.docNo, view.ref_no],

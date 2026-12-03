@@ -14,6 +14,7 @@ import { QuestionnaireChoice, QuestionnaireChoiceDescription, QuestionnaireChoic
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Spinner } from "@/components/ui/spinner";
 import { co, guide, lang, t } from "@/i18n";
+import { codeText } from "./operator-words";
 import { reportCaught, withReport } from "@/lib/caught";
 import { shownError } from "@/lib/frappe";
 import { type GuideSub, guideFiles } from "@/lib/guide-run";
@@ -23,7 +24,8 @@ import {
   shownAmount, toMinor, toggleRow, typedAmount, valueOk,
 } from "@/lib/guide-inputs";
 
-const optionName = (option: AmountOption) => option.name || option.code;
+// 只有编码的选项（服务端给「新建」时名称是空的）按编码翻成人话（`codeText`），不露 `__new__`
+const optionName = (option: AmountOption) => option.name || codeText(option.code);
 
 /** 合计那一行（金额多选与分摊共用）：左边「合计」，右边数；分摊另带还差 / 多出多少。 */
 const TotalLine: FC<{ total: bigint; rest?: bigint }> = ({ total, rest }) => (
@@ -169,7 +171,7 @@ const ChoiceRows: FC<{
       <QuestionnaireChoice key={option.code} value={option.code} checked={picked.includes(option.code)} disabled={disabled}
         data-slot="cc-guide-option" data-code={option.code} data-file-name={files ? option.name : undefined} onChange={() => onToggle(option.code)}>
         <span className="flex flex-wrap items-center gap-(--cc-space-8)">
-          <span className="cc-askq-label">{option.name || option.code}</span>
+          <span className="cc-askq-label">{optionName(option)}</span>
           {!multi && recommended === option.code && <Badge variant="secondary">{guide.recommended}</Badge>}
         </span>
         {option.note && <QuestionnaireChoiceDescription className="cc-askq-desc">{option.note}</QuestionnaireChoiceDescription>}
@@ -363,7 +365,7 @@ const PlainChoices: FC<{
           <Item key={option.code} size="sm" asChild>
             <label>
               <RadioGroupItem value={option.code} />
-              <ItemContent><ItemTitle>{option.name || option.code}</ItemTitle></ItemContent>
+              <ItemContent><ItemTitle>{optionName(option)}</ItemTitle></ItemContent>
             </label>
           </Item>
         ))}
@@ -377,7 +379,7 @@ const PlainChoices: FC<{
           <ItemMedia>
             <Checkbox id={`${id}-${option.code}`} checked={picked.includes(option.code)} disabled={disabled} onCheckedChange={() => onToggle(option.code)} />
           </ItemMedia>
-          <ItemContent><ItemTitle><label htmlFor={`${id}-${option.code}`}>{option.name || option.code}</label></ItemTitle></ItemContent>
+          <ItemContent><ItemTitle><label htmlFor={`${id}-${option.code}`}>{optionName(option)}</label></ItemTitle></ItemContent>
         </Item>
       ))}
     </ItemGroup>

@@ -41,13 +41,22 @@ const card = {
 PURE = r"""
 import "cc-test-setup";
 import assert from "node:assert/strict";
-import { answersFrom, filesHanded, guideCardOf, nothingAsked, optionText, preselectOf } from "@/components/tool-uis/guide-card";
+import { answersFrom, decidedText, filesHanded, guideCardOf, nothingAsked, optionText, preselectOf } from "@/components/tool-uis/guide-card";
+import { op } from "@/i18n";
 """ + CARD + r"""
 // 调用的输入 → 卡；读不出回空卡
 assert.deepEqual(guideCardOf({ card }).questions.length, 2);
 assert.deepEqual(guideCardOf(null), { questions: [], decided: [] });
 assert.equal(optionText({ code: "X", name: "Name" }), "Name");
 assert.equal(optionText({ code: "X" }), "X");
+// 只有编码的选项与已定项不露内部码（12-03 窗口 9：物料调整卡「新建」显示成 __new__、销售卡「只记账」显示成 @record）
+assert.equal(optionText({ code: "__new__" }), op.option.new);
+assert.equal(optionText({ code: "__new__" }, "item"), op.option.newItem);
+assert.equal(optionText({ code: "@record" }), op.option.recordOnly);
+assert.equal(decidedText({ key: "k", kind: "account_set", value: "__new__" }), op.option.new);
+assert.equal(decidedText({ key: "k", kind: "item", value: "@record" }), op.option.recordOnly);
+assert.equal(decidedText({ key: "k", kind: "item", value: "P1", options: [{ code: "P1", name: "Rice" }] }), "Rice");
+assert.equal(decidedText({ key: "k", kind: "item", value: "P1", value_label: "Rice 5kg" }), "Rice 5kg");
 // 交回：答了的题；跳过的不交；没值的不交；已定项只交改过的
 assert.deepEqual(answersFrom(card, { "k-pay": "cash", "k-detail": "skip", "decided:k-loc": "01" }, new Set()),
   [{ key: "k-pay", value: "cash" }, { key: "k-detail", value: "skip" }]);

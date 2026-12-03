@@ -67,6 +67,7 @@ import { altMove, type MoveSpot, useSortableItem } from "@/components/ui/drag";
 import { Marquee } from "@/components/ui/marquee";
 import { Skeleton } from "@/components/ui/skeleton";
 import { reportCaught, withReport } from "../lib/caught";
+import { codeText } from "./tool-uis/operator-words";
 
 const NOTE_MAX = 500; // 同服务端：每条 ≤500 字
 
@@ -943,7 +944,7 @@ const MrErpChoiceSelect: FC<{ choice: Choice; label: string; busy: boolean; onSe
   }, [choice.mrerp]);
   if (error) return <p role="alert" className="cc-choice-error text-danger">{error}</p>;
   if (!options) return <LoaderIcon className="cc-spinner text-ink-3" />;
-  const listed = options.some((o) => o.value === choice.value) ? options : [{ value: choice.value, label: choice.value_label || choice.value }, ...options];
+  const listed = options.some((o) => o.value === choice.value) ? options : [{ value: choice.value, label: choice.value_label || codeText(choice.value) }, ...options];
   return (
     <select className="cc-input min-w-0 flex-1" aria-label={label} data-slot="cc-choice-mrerp" value={choice.value}
       onChange={(e) => !busy && e.target.value !== choice.value && onSet(e.target.value, listed.find((o) => o.value === e.target.value)?.label ?? "")}>

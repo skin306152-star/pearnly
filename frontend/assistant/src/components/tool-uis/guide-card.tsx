@@ -12,6 +12,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Item, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { guide, steps } from "@/i18n";
+import { codeText } from "./operator-words";
 import type { CardPart } from "@/lib/approval-card";
 import { reportCaught, withReport } from "@/lib/caught";
 import { fetchGuideCard } from "@/lib/guide";
@@ -53,7 +54,12 @@ export function guideCardOf(args: unknown): GuideCardData {
 }
 
 /** 选项上显示的字：服务端翻好的 label，主档选项是名称，都没有用编码。 */
-export const optionText = (option: GuideOption) => option.label || option.name || option.code;
+export const optionText = (option: GuideOption, kind = "") => option.label || option.name || codeText(option.code, kind);
+/** 已定项显示的值：服务端的说法，没有就取选项上的字，再没有按编码翻（`codeText`，不露 `__new__` / `@record`）。 */
+export const decidedText = (item: GuideDecided) => {
+  const found = item.options?.find((option) => option.code === item.value);
+  return item.value_label || (found ? optionText(found, item.kind) : codeText(item.value, item.kind));
+};
 
 /** 默认勾选哪个选项：只有「怎么录」的题、且是服务端给的预选值；「做不做」的题一个都不选。 */
 export const preselectOf = (question: GuideQuestion) =>
@@ -122,12 +128,12 @@ const Decided: FC<{ items: GuideDecided[]; disabled: boolean; open?: boolean; on
                   onChange={(event) => onChange?.(item.key, event.currentTarget.value)}>
                   {item.options.map((option) => (
                     <NativeSelectOption key={option.code} value={option.code}>
-                      {optionText(option)}
+                      {optionText(option, item.kind)}
                     </NativeSelectOption>
                   ))}
                 </NativeSelect>
               ) : (
-                <ItemDescription>{item.value_label || item.value}</ItemDescription>
+                <ItemDescription>{decidedText(item)}</ItemDescription>
               )}
               {item.source_label ? <ItemDescription>{item.source_label}</ItemDescription> : null}
             </ItemContent>

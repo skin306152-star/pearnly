@@ -70,12 +70,24 @@ const OPAQUE_CODES = new Set(["account_set", "current_book"]);
 /** 服务端给的固定选项用的标记码（ERP 收单记录的「只记账」`@record`、`__new__` 一类）：不是主档编码，只写名称（12-02 线上露出「@record 只记账」）。 */
 export const isMarkerCode = (code: string) => /^(@[a-z_]+|__[a-z_]+__)$/.test(code);
 
+/** ERP 收单记录这一行「只记账」（服务端 `express.operator.RECORD_ONLY`）。 */
+export const RECORD_CODE = "@record";
+
+/** 只有编码、没有名称时给人看的字（12-03 窗口 9 实测：引导卡「新建」显示成 `__new__`、「只记账」显示成 `@record`）：
+ *  新建（物料题写「库存（新建）」）、记费用、只记账翻成人话；别的编码原样。所有卡片的选项、已定项都经它，不各写一份。 */
+export function codeText(code: string, kind = ""): string {
+  if (code === NEW_CODE) return kind === "item" ? op.option.newItem! : op.option.new!;
+  if (code === EXPENSE_CODE) return op.option.expense!;
+  if (code === RECORD_CODE) return op.option.recordOnly!;
+  return code;
+}
+
 export function optionLabel(kind: string, option: ChoiceOption): string {
   if (OPAQUE_CODES.has(kind)) return (option.name ?? "").trim() || op.unknownReason;
   if (option.code === NEW_CODE) return kind === "item" ? op.option.newItem! : op.option.new!;
   if (option.code === EXPENSE_CODE) return op.option.expense!;
   const name = (option.name ?? "").trim();
-  if (name && isMarkerCode(option.code)) return name;
+  if (isMarkerCode(option.code)) return name || codeText(option.code, kind);
   if (!name && CODED_BY_KIND[kind]?.[option.code]) return CODED_BY_KIND[kind]![option.code]!();
   if (!name && CODED[option.code]) return CODED[option.code]!();
   return [option.code, name].filter(Boolean).join(" ") || op.unknownReason;

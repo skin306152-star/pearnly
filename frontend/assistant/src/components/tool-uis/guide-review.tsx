@@ -27,7 +27,7 @@ import {
 import { ChangeList } from "./approval-bar";
 import { CardFrame, type FrameButton } from "./card-frame";
 import { operatorTitle } from "./guide-operator";
-import { isInternalId } from "./operator-words";
+import { codeText, isInternalId } from "./operator-words";
 import { SubQuestionsField } from "./guide-inputs";
 
 /** 卡外框上给流程脚本认的属性（同运行卡）。 */
@@ -130,7 +130,7 @@ const EditableTable: FC<Props & { table: GuideReviewTable }> = ({ view, busy, ac
           <CollapsibleTrigger className="cc-guide-doc-head" data-slot="cc-guide-doc-head">
               <ChevronRightIcon />
               <span className="flex min-w-0 flex-1 flex-col items-start gap-(--cc-space-4)">
-                <span className="wrap-break-word text-start">{[row.name || row.code, row.note].filter(Boolean).join(" · ")}</span>
+                <span className="wrap-break-word text-start">{[row.name || codeText(row.code), row.note].filter(Boolean).join(" · ")}</span>
                 <span className="flex w-full flex-wrap items-center gap-(--cc-space-6)">
                   {(row.issues ?? []).length > 0 && <Badge variant="destructive">{row.issues!.length}</Badge>}
                   {row.amount ? <span className="ms-auto tabular-nums">{row.amount}</span> : null}
@@ -163,7 +163,7 @@ const FormReview: FC<Props & { review: FormReviewData; head?: ReactNode }> = (pr
       {view.consent === "allow" ? (
         // 允许式确定（删除 / 结束类）：照线上允许卡——标题栏 + 带框的内容块（ChangeList）+ 拒绝 / 允许
         <ChangeList preview={[...(review.lines ?? []).map((line) => ({ field: line.label, before: "", after: line.value })),
-          ...(review.tables ?? []).flatMap((table) => table.rows.map((row) => ({ field: row.name || row.code, before: "", after: row.amount ?? "" })))]} />
+          ...(review.tables ?? []).flatMap((table) => table.rows.map((row) => ({ field: row.name || codeText(row.code), before: "", after: row.amount ?? "" })))]} />
       ) : null}
       <div data-slot="cc-guide-review" data-source="form" className="cc-op-before-body" hidden={view.consent === "allow"}>
         {(review.lines ?? []).map((line) => (
@@ -175,7 +175,7 @@ const FormReview: FC<Props & { review: FormReviewData; head?: ReactNode }> = (pr
             <StepRow label={table.label} step={table.step} busy={busy} onBack={back} strong />
             {table.rows.map((row) => (
               <div key={row.code} data-code={row.code} className="cc-op-line">
-                <span className="min-w-0 flex-1">{[row.name || row.code, row.note].filter(Boolean).join(" · ")}</span>
+                <span className="min-w-0 flex-1">{[row.name || codeText(row.code), row.note].filter(Boolean).join(" · ")}</span>
                 <span className="tabular-nums">{row.amount}</span>
               </div>
             ))}
