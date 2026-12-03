@@ -18,6 +18,7 @@ from typing import Callable, Optional
 import dbf
 
 from . import dbf_schema as S
+from . import docno
 from .logger import get_logger
 
 log = get_logger(__name__)
@@ -87,7 +88,28 @@ def resolve(account_dir, *, stored: Callable[[], str] = _stored) -> str:
 
 def cc_vouchers(account_dir) -> set:
     """CC 写的单的凭证号：凭证头 ``GLJNL.CREBY`` 是机器标记（11-07 起单头录入人记 Express 账户名，只能这样认，``dbf_schema.is_pearnly``）。
-    表不在、读不了回空集合。"""
+    表不在、读不了回空集合。
+
+    走发号水位的新增段收集（``docno.collect``，12-04 方案 F）：认出的凭证号记在 ``PEARNLY.DOCNO``，之后只读上次之后新增的凭证头；
+    整表重播用下面的按字节快读（:func:`_scan_cc_vouchers`，标准答案）。集合只增不减：水位之前 CC 的凭证后来被删 / 改，仍算在里面。"""
+    path = Path(account_dir) / "GLJNL.DBF"
+    if path.is_file():
+        try:
+            return docno.collect(account_dir, "GLJNL", "cc", _cc_voucher_of, field="VOUCHER",
+                                 seed=lambda: _scan_cc_vouchers(account_dir))
+        except Exception as exc:  # noqa: BLE001 —— 栏位不全、读不了：照旧整表快读
+            log.info("[docno] cc vouchers by watermark failed, reading the whole GLJNL: %s", exc)
+    return _scan_cc_vouchers(account_dir)
+
+
+def _cc_voucher_of(record) -> list:
+    if dbf.is_deleted(record) or not S.is_pearnly(str(record["CREBY"] or "")):
+        return []
+    return [str(record["VOUCHER"] or "").strip()]
+
+
+def _scan_cc_vouchers(account_dir) -> set:
+    """整表按字节快读（标准答案）。"""
     for cand in ("GLJNL.DBF", "gljnl.dbf"):
         path = Path(account_dir) / cand
         if path.is_file():

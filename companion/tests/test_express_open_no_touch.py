@@ -48,7 +48,7 @@ def _held_by_express(*names):
 
 def _snapshot(account_dir) -> dict:
     return {path.name: path.read_bytes() for path in sorted(Path(account_dir).iterdir()) if path.is_file()
-            and path.name != "PEARNLY.LCK"}
+            and path.name not in ("PEARNLY.LCK", "PEARNLY.DOCNO")}   # CC 自己的旁路文件（写者锁、发号水位），不是账
 
 
 def _run(monkeypatch, account_dir, *, attended, direction="purchase"):
