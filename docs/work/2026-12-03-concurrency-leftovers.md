@@ -30,6 +30,13 @@
 - `check-unlocked-overwrite` 存量基线删掉这三行，写回那一行标 `overwrite-ok`（由唯一键 / 行锁兜住）。
 - 测试：`tests/test_default_keys.py`（列定义、控制器、保存点回退、DMS 锁序、补丁 plan：最早那条留键、多余的只取消标记、第二次不改）。
 
+## code-review（medium）处理
+
+- 撞唯一列时锁定版本 Frappe 抛 `UniqueValidationError`（先 msgprint）、`set_value` 抛数据库 1062，不是 `DuplicateEntryError`：改为 `masters.company.unique_clash` 统一认、清掉弹出的提示再回保存点。
+- 回退读按默认标记（公司改名后 `default_key` 里还是旧名，不按键找）。
+- 没有公司的旧收银台不写空串键、补丁不动它。
+- 不改（原有）：全新 DMS 站点第一次登记时还没有连接行可锁，两位管理员同一刻首次登记仍可能留两行；首次登记只在开通时一次，记在这里。
+
 ## 还没做
 
 - 实验栈并发实测（pearnly-lock 栈，10 线程首次开收银 / 首次取默认公司 / 两人同时换读档账号；真 RQ 造旧任务过期补排；收款同号 12000 行）。

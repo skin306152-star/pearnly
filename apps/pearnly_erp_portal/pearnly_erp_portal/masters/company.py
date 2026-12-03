@@ -89,9 +89,23 @@ def ensure_default() -> str:
         doc.insert(ignore_permissions=True)
         ensure_warehouse(doc.name)  # 开户自动建的公司同样「至少一个仓」（生产 gize 开户后 0 个仓，10-29）
         return doc.name
-    except frappe.DuplicateEntryError:
+    except Exception as error:
+        if not unique_clash(error):
+            raise
         frappe.db.rollback(save_point=DEFAULT_SAVEPOINT)
-        return frappe.db.get_value(DOCTYPE, {"default_key": DEFAULT_KEY}, "name", for_update=True)
+        frappe.clear_messages()  # Frappe 撞唯一列时先弹过「必须唯一」
+        return frappe.db.get_value(DOCTYPE, {"is_default": 1}, "name", for_update=True)
+
+
+def unique_clash(error) -> bool:
+    """撞了唯一索引（默认台 / 默认公司的 ``default_key``，12-03 #11）：锁定版本 Frappe 16.33 ``db_insert`` 对非主键的唯一列抛
+    ``UniqueValidationError``（先 msgprint），``frappe.db.set_value`` 原样抛数据库的 1062；主键撞了才是 ``DuplicateEntryError``。"""
+    if isinstance(error, (frappe.UniqueValidationError, frappe.DuplicateEntryError)):
+        return True
+    try:
+        return bool(frappe.db.is_unique_key_violation(error))
+    except Exception:  # noqa: BLE001 — 认不出就不当撞键
+        return False
 
 
 def ensure_warehouse(company) -> str | None:

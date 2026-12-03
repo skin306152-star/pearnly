@@ -16,6 +16,8 @@ def plan() -> dict:
     seen = set()
     for name, company, key in frappe.db.sql(f"""select name, company, default_key from `tab{TERMINAL}`
             where is_default = 1 order by company, creation, name"""):
+        if not company:
+            continue  # 没有公司的旧行：不填键（唯一索引只认非空），也不动它的默认标记
         wanted = None if company in seen else company
         seen.add(company)
         if wanted is None or key != wanted:  # 多余的默认（只查 is_default = 1 的行）一律取消标记

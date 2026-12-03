@@ -38,7 +38,7 @@ class UniqueColumns(unittest.TestCase):
 
     def test_controllers_keep_the_key_with_the_flag(self):
         terminal = function(ERP / "pearnly_erp_portal/doctype/erp_pos_terminal/erp_pos_terminal.py", "validate")
-        self.assertIn("self.default_key = self.company if self.is_default else None", terminal)
+        self.assertIn("self.default_key = (self.company or None) if self.is_default else None", terminal)  # 空公司不写空串
         self.assertIn('{"is_default": 0, "default_key": None}', terminal)
         company = function(ERP / "pearnly_erp_portal/doctype/erp_company/erp_company.py", "validate")
         self.assertIn("self.default_key = DEFAULT_KEY if self.is_default else None", company)
@@ -46,15 +46,24 @@ class UniqueColumns(unittest.TestCase):
         create = function(ERP / "cashier/terminals.py", "create_terminal")
         self.assertIn('{"is_default": 0, "default_key": None}', create)
 
-    def test_ensure_default_falls_back_to_the_first_one_on_a_duplicate_key(self):
-        for path, key in ((ERP / "cashier/terminals.py", '{"default_key": company}'),
-                          (ERP / "masters/company.py", '{"default_key": DEFAULT_KEY}')):
+    def test_ensure_default_falls_back_to_the_first_one_on_a_unique_clash(self):
+        for path, key in ((ERP / "cashier/terminals.py", '{"company": company, "is_default": 1}'),
+                          (ERP / "masters/company.py", '{"is_default": 1}')):
             body = function(path, "ensure_default")
             with self.subTest(path=path.name):
                 self.assertLess(body.index("frappe.db.savepoint(DEFAULT_SAVEPOINT)"), body.index("doc.insert("))
-                caught = body.split("except frappe.DuplicateEntryError:", 1)[1]
+                caught = body.split("except Exception as error:", 1)[1]
+                self.assertIn("unique_clash(error)", caught)
                 self.assertIn("frappe.db.rollback(save_point=DEFAULT_SAVEPOINT)", caught)
-                self.assertIn(key + ', "name", for_update=True)', caught)  # 加锁读看得到先到的、刚提交的行
+                self.assertIn("frappe.clear_messages()", caught)
+                # 按默认标记找（不按 default_key：公司改名后键里还是旧名），加锁读看得到先到的、刚提交的行
+                self.assertIn(key + ', "name", for_update=True)', caught)
+
+    def test_a_unique_clash_is_what_frappe_raises_for_a_unique_column(self):
+        """锁定版本 Frappe 16.33 ``db_insert``：非主键的唯一列撞了抛 ``UniqueValidationError``；``set_value`` 抛数据库 1062。"""
+        clash = function(ERP / "masters/company.py", "unique_clash")
+        self.assertIn("(frappe.UniqueValidationError, frappe.DuplicateEntryError)", clash)
+        self.assertIn("frappe.db.is_unique_key_violation(error)", clash)
 
 
 class DmsReadAccount(unittest.TestCase):
@@ -83,7 +92,8 @@ class Patch(unittest.TestCase):
 
     def test_the_earliest_default_keeps_the_key_and_extra_ones_only_lose_the_flag(self):
         # 已按 company, creation 排好（同补丁里的 order by）
-        self.terminals = [("T1", "CO-1", None), ("T2", "CO-1", None), ("T3", "CO-2", "CO-2"), ("T4", "CO-3", None)]
+        self.terminals = [("T0", "", None), ("T1", "CO-1", None), ("T2", "CO-1", None), ("T3", "CO-2", "CO-2"),
+                          ("T4", "CO-3", None)]  # T0：没有公司的旧行不动
         self.companies = [("C1", None), ("C2", None)]
         self.assertEqual(self.patch.plan(), {"terminals": [("T1", "CO-1"), ("T2", None), ("T4", "CO-3")],
                                              "companies": [("C1", "default"), ("C2", None)]})

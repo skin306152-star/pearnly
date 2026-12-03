@@ -20,7 +20,7 @@ class ERPPOSTerminal(Document):
 
                 frappe.throw(frappe._(warehouses.INACTIVE))
         # 默认台的唯一键（12-03 #11）：默认那台 = 公司名，其余空（唯一索引允许多个空）；两人同时给一家公司建默认台，后插的撞重复键
-        self.default_key = self.company if self.is_default else None
+        self.default_key = (self.company or None) if self.is_default else None
         if self.is_default:
             for other in frappe.get_all("ERP POS Terminal", filters={
                     "company": self.company, "is_default": 1,

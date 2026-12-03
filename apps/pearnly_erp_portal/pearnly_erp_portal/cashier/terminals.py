@@ -52,9 +52,12 @@ def ensure_default(company=None, warehouse=None) -> str:
                               "is_default": 1, "is_active": 1})
         doc.insert(ignore_permissions=True)
         return doc.name
-    except frappe.DuplicateEntryError:
+    except Exception as error:
+        if not companies.unique_clash(error):
+            raise
         frappe.db.rollback(save_point=DEFAULT_SAVEPOINT)
-        return frappe.db.get_value(DOCTYPE, {"default_key": company}, "name", for_update=True)
+        frappe.clear_messages()  # Frappe 撞唯一列时先弹过「必须唯一」
+        return frappe.db.get_value(DOCTYPE, {"company": company, "is_default": 1}, "name", for_update=True)
 
 
 def place_of(terminal_doc, *, company=None) -> str:
