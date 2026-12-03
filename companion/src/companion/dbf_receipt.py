@@ -42,6 +42,7 @@ RE2401052 多张发票）：
 
 from __future__ import annotations
 
+import contextlib
 import datetime as _dt
 import re
 import time
@@ -54,6 +55,7 @@ import dbf
 
 from . import account_lock
 from . import account_rules
+from . import cdx_lookup
 from . import cdx_reindex
 from . import dbf_schema as S
 from . import fiscal_period
@@ -351,16 +353,28 @@ def run_row(account_dir) -> Optional[Dict[str, str]]:
     return None
 
 
-def existing(account_dir, receipt: Receipt) -> Optional[str]:
-    """同客户、同 YOUREF、没作废的 RE 已写过 → 它的单号（幂等：换电脑重写、回执丢失后重发、重领任务都不写第二张）。"""
+@contextlib.contextmanager
+def _artrn(account_dir, field: str = "", values=(), *, live: bool = True):
+    """ARTRN 的行：给了 ``field`` 就按索引只取这个字段等于这些值的行（``cdx_lookup``，升序；用不了索引照旧整表读），没给整表读。
+    调用方的过滤条件不变，所以结论与整表读一致。``live``：跳过软删行。产出 ``(行, 表)``。"""
     table = _open(Path(account_dir), "ARTRN", dbf.READ_ONLY)
     try:
-        for r in S.live_rows(table):
+        found = cdx_lookup.find_many(account_dir, "ARTRN", field, values) if field else None
+        if found is None:
+            yield (S.live_rows(table) if live else iter(table)), table
+        else:
+            yield cdx_lookup.records(table, [n for numbers in found.values() for n in numbers], live=live), table
+    finally:
+        table.close()
+
+
+def existing(account_dir, receipt: Receipt) -> Optional[str]:
+    """同客户、同 YOUREF、没作废的 RE 已写过 → 它的单号（幂等：换电脑重写、回执丢失后重发、重领任务都不写第二张）。"""
+    with _artrn(account_dir, "CUSCOD", [receipt.customer]) as (rows, _table):
+        for r in rows:
             if (_str(r, "RECTYP") == RECTYP and _str(r, "CUSCOD") == receipt.customer and _str(r, "YOUREF") == receipt.ref_no
                     and _str(r, "DOCSTAT") != CANCELLED):
                 return _str(r, "DOCNUM")
-    finally:
-        table.close()
     return None
 
 
@@ -370,10 +384,9 @@ def invoice_state(account_dir, customer: str, docnums, rectyps=None) -> Dict[str
     rectyps = rectyps or {}
     wanted = set(docnums)
     out: Dict[str, dict] = {docnum: {"found": False, "rows": 0} for docnum in wanted}
-    table = _open(Path(account_dir), "ARTRN", dbf.READ_ONLY)
-    try:
+    with _artrn(account_dir, "DOCNUM", sorted(wanted)) as (rows, table):
         has_orgnum = "ORGNUM" in _fields(table)
-        for r in S.live_rows(table):
+        for r in rows:
             docnum = _str(r, "DOCNUM")
             if docnum not in wanted or _str(r, "RECTYP") != rectyps.get(docnum, INVOICE_RECTYP):
                 continue
@@ -389,8 +402,6 @@ def invoice_state(account_dir, customer: str, docnums, rectyps=None) -> Dict[str
                          slmcod=_str(r, "SLMCOD"), depcod=_str(r, "DEPCOD"))
             if mine:
                 state["mine"] = state.get("mine", 0) + 1
-    finally:
-        table.close()
     return out
 
 
@@ -507,20 +518,37 @@ def _next_docnum(account_dir, run: Dict[str, str]) -> Tuple[str, str]:
     if not prefix or not current.isdigit():
         raise Refused(ERR_BOOK, f"ISRUN RE row has no usable running number (prefix {prefix!r}, next {current!r})")
     width = len(current)
-    table = _open(Path(account_dir), "ARTRN", dbf.READ_ONLY)
-    try:
-        used = {_str(r, "DOCNUM") for r in table}
-    finally:
-        table.close()
     number = int(current)
-    for _ in range(10000):
-        docnum = f"{prefix}{str(number).zfill(width)}"
-        if _bytes(docnum) > _WIDTH["docnum"]:
+    used: Optional[set] = None   # 整表读的已用单号（用不了索引时才读，只读一次）
+    for _ in range(500):   # 一批 20 个候选号按索引查（含软删行），最多 10000 个
+        batch = []
+        for step in range(20):
+            docnum = f"{prefix}{str(number + step).zfill(width)}"
+            if _bytes(docnum) > _WIDTH["docnum"]:
+                break
+            batch.append(docnum)
+        if not batch:
             break
-        if docnum not in used:
-            return docnum, str(number + 1).zfill(width)
-        number += 1
+        taken = None if used is not None else _taken(account_dir, batch)
+        if taken is None:
+            if used is None:
+                with _artrn(account_dir, live=False) as (rows, _table):
+                    used = {_str(r, "DOCNUM") for r in rows}
+            taken = used
+        for offset, docnum in enumerate(batch):
+            if docnum not in taken:
+                return docnum, str(number + offset + 1).zfill(width)
+        number += len(batch)
     raise Refused(ERR_BOOK, f"no free RE number after {prefix}{current}")
+
+
+def _taken(account_dir, docnums) -> Optional[set]:
+    """这批候选号里账套已有的（含软删行，号用过就是用过了）；用不了索引回 ``None``。"""
+    found = cdx_lookup.find_many(account_dir, "ARTRN", "DOCNUM", docnums)
+    if found is None:
+        return None
+    with _artrn(account_dir) as (_rows, table):
+        return {_str(r, "DOCNUM") for r in cdx_lookup.records(table, [n for numbers in found.values() for n in numbers], live=False)}
 
 
 # ── 写 ──────────────────────────────────────────────────────────────────────────────────────────
@@ -627,7 +655,7 @@ def write_receipt(payload: Dict[str, Any], account_dir, *, userid: str = S.PEARN
     if written > W.SLOW_SECONDS:
         log.warning("[shared-write] slow: receipt %s probe-to-written %.2fs (limit %.0fs)", docnum, written, W.SLOW_SECONDS)
     try:
-        _verify(account_dir, docnum, plan, gl_rows, since)
+        _verify(account_dir, docnum, plan, gl_rows, since, _by_table(applied.appended))
         clock.lap("verify")
         _verify_index(account_dir, cdx_reindex.TAG_AR_DOCNUM, docnum, shared=True)
         clock.lap("index_check")
@@ -683,9 +711,8 @@ def _ops(account_dir: Path, plan: _Plan) -> Tuple[str, List[Tuple[str, str, str,
     }))
     # 被收的发票与被抵的单：余额减本次，收清的标完成（原生 CMPLAPP Y + CMPLDAT 收款日），没收清的不动这两栏
     amounts = {docno: (rectyp, amount) for docno, rectyp, amount in receipt.lines()}
-    head = _open(account_dir, "ARTRN", dbf.READ_ONLY)
-    try:
-        for rec in S.live_rows(head):
+    with _artrn(account_dir, "DOCNUM", sorted(amounts)) as (rows, _head):
+        for rec in rows:
             docno = _str(rec, "DOCNUM")
             if docno not in amounts or _str(rec, "RECTYP") != amounts[docno][0] or _str(rec, "CUSCOD") != receipt.customer \
                     or _str(rec, "DOCSTAT") == CANCELLED:
@@ -698,8 +725,6 @@ def _ops(account_dir: Path, plan: _Plan) -> Tuple[str, List[Tuple[str, str, str,
                 changes["CMPLAPP"] = (rec["CMPLAPP"], "Y")
                 changes["CMPLDAT"] = (rec["CMPLDAT"], docdat)
             ops.append(W.Swap("ARTRN", W.recno(rec), changes))
-    finally:
-        head.close()
     if amounts:
         raise _WriteError(f"invoices vanished while writing: {sorted(amounts)}", ERR_VERIFY,
                           {"kind": "receipt_invoices", "missing": sorted(amounts)})
@@ -820,7 +845,15 @@ def _table_sizes(account_dir: Path, names=_VERIFY_TABLES) -> Dict[str, int]:
     return sizes
 
 
-def _verify(account_dir: Path, docnum: str, plan: _Plan, gl_rows, since: Dict[str, int]) -> None:
+def _by_table(appended) -> Dict[str, List[int]]:
+    out: Dict[str, List[int]] = {}
+    for table, number in appended:
+        out.setdefault(table.upper(), []).append(number)
+    return out
+
+
+def _verify(account_dir: Path, docnum: str, plan: _Plan, gl_rows, since: Dict[str, int],
+            written: Optional[Dict[str, List[int]]] = None) -> None:
     """读回：单头一行（RECTYP 9、金额栏）、发票行与方式行与要写的一致、凭证与要写的一致且借贷平、发票余额扣对了。不符抛写盘错误（按撤销日志撤回）。"""
     receipt = plan.receipt
 
@@ -831,7 +864,9 @@ def _verify(account_dir: Path, docnum: str, plan: _Plan, gl_rows, since: Dict[st
     def appended(name, key):
         table = _open(account_dir, name, dbf.READ_ONLY)
         try:
-            return [{f: r[f] for f in table.field_names} for r in S.live_rows(table)
+            # 这次追加的行号（APPLY 回报）：只读这几行；没有就照旧从写前行数往后整表读
+            source = cdx_lookup.records(table, written[name]) if written and name in written else S.live_rows(table)
+            return [{f: r[f] for f in table.field_names} for r in source
                     if dbf.recno(r) >= since.get(name, 0) and str(r[key] or "").strip() == docnum]
         finally:
             table.close()

@@ -6,6 +6,8 @@
 1. **新旧写法逐字段比**：同一份载荷，一份副本用旧源码写（``--old``，整表备份 + 重建；用开发回落只改 DBF），一份用新源码 + 新 runner
    共享增量写（``--new`` + ``--runner``）。写到的各表（ISRUN ARTRN ARRCPIT ARRCPCQ GLJNL GLJNLIT ARBAL ARMAS GLBAL BKTRN）的未删行
    逐字段相同（录入时刻 CHGTIM 不比）；写入集合以外的文件逐字节不变。
+0. **按索引 / 整表读结论相同**（写前检查提速，``cdx_lookup``）：同一批载荷（能收的、发票不在、余额不够、别的客户、作废的、
+   写过一次再写）各按索引与整表读算一遍，检查结论（成功 / 拒写码与证据）与要交给 runner 的操作清单逐项相同。
 2. **索引与整表重建逐行一致**：新写法那份副本，每张写到的表按每个标签的索引顺序列出「行号 + 键值」（runner ``DUMP``，共享只读），
    再复制一份整表重建（``REINDEX``）后同样列出，两份逐行相同（含泰文名称键、带筛选条件的标签、软删行）；新单在单头 DOCNUM 标签里查得到。
 3. **撤回**：另一份副本用新写法写、读回时故意判不符 → 按撤销日志撤回；各表未删行与写前相同，索引同第 2 条一致。
@@ -89,6 +91,85 @@ def calsta_left(book: Path, docnum: str, unmarked: list) -> dict:
     return {"lines": len(lines), "cells": sum(len(v) for v in wanted.values()), "left": left, "unmarked": unmarked}
 
 
+def compare(args) -> int:
+    """子进程：同一批载荷按索引与整表读各算一遍检查与操作清单（不写盘：交给 runner 那一步换成记下清单就停）。"""
+    sys.path.insert(0, args.companion)
+    from companion import cdx_lookup, cdx_reindex
+
+    exe = Path(args.runner)
+    cdx_reindex.runner_path = lambda: exe
+    cdx_reindex.runner_available = lambda: True
+    from companion import dbf_receipt as R
+    from companion import shared_write as W
+
+    class Planned(Exception):
+        pass
+
+    def capture(account_dir, ops):
+        raise Planned(W.plan_text(account_dir, ops))
+
+    W.apply = capture
+    real_find = cdx_lookup.find_many
+    calls = {"indexed": 0}
+
+    def counted(*a, **k):
+        found = real_find(*a, **k)
+        calls["indexed"] += found is not None
+        return found
+
+    book = Path(args.book)
+    out = []
+    for payload in json.loads(Path(args.payload).read_text(encoding="utf-8")):
+        results = []
+        for mode in ("index", "scan"):
+            cdx_lookup.find_many = counted if mode == "index" else (lambda *a, **k: None)
+            try:
+                res = R.write_receipt(payload, book, allowed_sets=(book.name,), selected_dir=str(book))
+                results.append({"ok": res.ok, "docnum": res.docnum, "code": res.error_code, "error": res.error,
+                                "evidence": res.evidence, "skipped": getattr(res, "skipped", None)})
+            except Planned as planned:
+                results.append({"plan": str(planned)})
+        out.append({"ref": payload["ref_no"], "same": results[0] == results[1], "index": results[0], "scan": results[1]})
+    print(json.dumps({"cases": out, "indexed_calls": calls["indexed"]}, ensure_ascii=False, default=str))
+    return 0
+
+
+def variants(acct: Path, payload: dict) -> list:
+    """检查的各种结局：能收、发票不在、余额不够、别的客户、作废的发票（账里有才加）。"""
+    first = payload["invoices"][0]
+    out = [dict(payload)]
+    out.append({**payload, "ref_no": "REG-RE-NF", "invoices": [{"docnum": "ZZNOSUCH01", "amount": first["amount"]}]})
+    out.append({**payload, "ref_no": "REG-RE-SHORT", "invoices": [{"docnum": first["docnum"], "amount": "99999999.00"}],
+                "cash": "99999999.00"})
+    others = [text(r["CUSCOD"]) for r in rows(acct, "ARMAS") if text(r["CUSCOD"]) and text(r["CUSCOD"]) != payload["customer"]]
+    if others:
+        out.append({**payload, "ref_no": "REG-RE-OTHER", "customer": others[0]})
+    void = next((r for r in rows(acct, "ARTRN") if text(r["RECTYP"]) == "3" and text(r.get("DOCSTAT")) == "C"
+                 and text(r["CUSCOD"]) == payload["customer"]), None)
+    if void is not None:
+        out.append({**payload, "ref_no": "REG-RE-VOID", "invoices": [{"docnum": text(void["DOCNUM"]), "amount": "1.00"}],
+                    "cash": "1.00"})
+    return out
+
+
+def compare_checks(args, folder: Path, payloads: list, base: Path) -> list:
+    """按索引 / 整表读结论不同的条目（空 = 全相同）；一次都没走上索引也算问题（说明没测到索引那一路）。"""
+    file = base / f"cmp-{folder.parent.name}.json"
+    file.write_text(json.dumps(payloads, ensure_ascii=False), encoding="utf-8")
+    cmd = [sys.executable, "-I", str(Path(__file__).resolve()), "--one", "--compare", "--companion", args.new, "--book", str(folder),
+           "--payload", str(file), "--runner", args.runner]
+    done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
+    try:
+        got = json.loads((done.stdout.strip().splitlines() or ["{}"])[-1])
+    except ValueError:
+        return [f"compare crashed: {(done.stderr or done.stdout)[-300:]}"]
+    problems = [f"{case['ref']}: index {str(case['index'])[:160]} vs scan {str(case['scan'])[:160]}"
+                for case in got.get("cases", []) if not case["same"]]
+    if not got.get("indexed_calls"):
+        problems.append("no lookup went through the index")
+    return problems
+
+
 # ── 主程序 ──────────────────────────────────────────────────────────────────────────────────
 
 
@@ -99,6 +180,7 @@ def main(argv=None) -> int:
     parser.add_argument("--book", help=argparse.SUPPRESS)
     parser.add_argument("--payload", help=argparse.SUPPRESS)
     parser.add_argument("--break-readback", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--compare", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--source")
     parser.add_argument("--pattern", default="T*")
     parser.add_argument("--work")
@@ -109,7 +191,7 @@ def main(argv=None) -> int:
     parser.add_argument("--limit", type=int, default=0)
     args = parser.parse_args(argv)
     if args.one:
-        return one(args)
+        return compare(args) if args.compare else one(args)
     sys.path.insert(0, args.new)
     global dbf, S
     import dbf  # noqa: F401
@@ -159,6 +241,7 @@ def check(args, book: Path, base: Path) -> dict:
     payload_file.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     problems = []
 
+    problems += [f"checks: {text}" for text in compare_checks(args, new, variants(pristine, payload), base)]
     got_old = write(args, args.old, old, payload_file, runner="")
     got_new = write(args, args.new, new, payload_file, runner=args.runner)
     if not got_old["ok"] or not got_new["ok"]:
@@ -179,6 +262,7 @@ def check(args, book: Path, base: Path) -> dict:
         problems.append(f"files outside the write set changed: {sorted(k for k in outside_new if outside_new[k] != outside_pristine.get(k))}")
     del outside_old
     problems += index_problems(args, new, base / "rebuilt_new", got_new["docnum"])
+    problems += [f"checks after write: {text}" for text in compare_checks(args, new, [payload], base)]
 
     before = {table: live(undo, table) for table in TABLES}
     got_undo = write(args, args.new, undo, payload_file, runner=args.runner, break_readback=True)
