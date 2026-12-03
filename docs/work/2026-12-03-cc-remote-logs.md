@@ -49,5 +49,13 @@
 
 ## 真机（交窗口 5 拼车）
 
-真机记录 | erp.cc.action.computer-logs | 2026-12-03 | 待定 | 测试机1 | 没测到：等拼车装带本功能的 CC 测试版 | —
-真机记录 | cowork.cc.action.computer-logs | 2026-12-03 | 待定 | 测试机1 | 没测到：等拼车装带本功能的 CC 测试版 | —
+真机记录 | erp.cc.action.computer-logs | 2026-12-04 | df4ee3673 | 测试机1 + testerp 网页（ERP 车 9b83dac55，CC 1.12.27 测试包 9382b686c） | 通过 | 管理员取最近 24 小时 → 约 25 秒变「下载日志」；CC activity.log 记「已上传最近 24 小时的日志。」；非管理员调 start 被拒（PermissionError）；CC 离线时不建请求、行内显示原有状态「连接中断」；cc-logs.py list/start/status/fetch 全通、Activity Log 有下载记录
+真机记录 | cowork.cc.action.computer-logs | 2026-12-04 | df4ee3673 | 测试机1 + testcowork 网页（Cowork 车 04a480162，CC 1.12.27 测试包 9382b686c） | 通过 | Cowork 管理员取最近 24 小时 → 约 25 秒变「下载日志」，zip 可下载
+
+### 真机复测说明（窗口5 接手，2026-12-04）
+
+- 清单 #4 写的「已断开」是笔误：电脑离线时那一行显示的是原有状态「连接中断」，不建请求，行为符合设计。
+- #3 员工页面看不到入口这一点没测到；服务端拒绝已测。前端是否显示由产品声明 `connect.logs` 决定，只对管理员声明（离线测 `test_erp_cc_companies` / `test_cowork_companies` 覆盖）。
+- 脱敏没被真机触发：测试机1 的日志里本来就没有密钥类内容。规则由 `companion/tests/test_log_bundle.py` 覆盖。
+- 已知限制，按设计：请求只能由发起人本人下载（`_own`）。我们自己用 `cc-logs.py` 时要自己 `start` 一份，不能直接取客户网页上发起的那份。
+- 测试包分支 `pearnly/cc-remote-logs-pkg`（只改 VERSION）测完已删。正式发版时由发版那一步把 VERSION 改成 1.12.27。
