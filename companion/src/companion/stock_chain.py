@@ -326,7 +326,8 @@ def verify(account_dir, expected: Dict[Key, dict]) -> List[str]:
             else:
                 moved = str(have or "").rstrip() != str(value or "").rstrip()
             # 照写：本单比对后改写进去、之后又变了 = Express 放锁后又存了同一件品，不判失败（同 stock_location.verify）
-            if moved and W.moved_after_us(stock_location.TABLE, rows.get(key), name, value):
+            if moved and W.moved_after_us(stock_location.TABLE, rows.get(key), name, value) \
+                    and stock_location.explained_by_others(account_dir, key, name, value, have):
                 continue
             if isinstance(value, float):
                 if abs(_dec(have) - _dec(value)) > Decimal("0.000001"):

@@ -45,7 +45,8 @@ REQUEST DBFCDX
 STATIC s_nLog := -1
 STATIC s_nLockSecs := 10
 STATIC s_hLocked := { => }                      // PreLockAll 锁住、整批写完才放的行（表:行号）
-STATIC s_nHeld := 0                              // 整批锁全的时刻（毫秒），写完输出持锁时长 held_ms=
+STATIC s_nHeld := 0                              // 整批锁全的时刻（微秒，QpcUs），写完输出持锁时长 held_us=
+STATIC s_hHdr := { => }                         // 每张追加表：{行数, 追加最长 us, 追加合计 us, 提交最长 us, 提交合计 us}（表头锁在追加里）
 STATIC s_cDir := ""                              // 共享增量写的账套目录(BlankFields 按字节写空白要用)
 
 PROCEDURE Main(cAction, cDir, cTable, cTag, cKey, cLog)
@@ -224,6 +225,7 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
    Set(_SET_DBFLOCKSCHEME, 3)                    // VFP:与 Express 同位(11-12 实验 P0 / P1 / a0)
    s_hLocked := { => }
    s_nHeld := 0
+   s_hHdr := { => }
    IF cAction == "UNDO"
       aDone := ReadLines(cUndo)
       Out("undone=" + iif(Undo(cDir, aOps, aDone, hHeads), ".T.", ".F."))
@@ -279,9 +281,10 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
    FClose(nUndo)
    IF Empty(cFail)
       CLOSE DATABASES
-      IF s_nHeld > 0
-         Out("held_ms=" + LTrim(Str(hb_MilliSeconds() - s_nHeld)))
+      IF s_nHeld > 0                              // 第一把行锁拿到 → 最后一把放开（CLOSE DATABASES）
+         Out("held_us=" + LTrim(Str(Int(QpcUs() - s_nHeld))))
       ENDIF
+      HdrOut()
       PatchHeads(cDir, hHeads)
       FOR i := 1 TO Len(aDone)
          aParts := hb_ATokens(aDone[i], "|")
@@ -396,10 +399,12 @@ STATIC FUNCTION NumText(nF)
 
 STATIC FUNCTION DoAppend(cTable, aVals, nOp, nUndo, aDone)
    // 持着整批行锁时最多等表头 2 秒（Express 追加一行只持表头约 27 毫秒）；等不到就整批撤回、回「撞上了」由 CC 稍后重写，不与对方互等
-   LOCAL nEnd := hb_MilliSeconds() + iif(Empty(s_hLocked), s_nLockSecs, Min(s_nLockSecs, 2)) * 1000, i, nF, nRec
+   LOCAL nEnd := hb_MilliSeconds() + iif(Empty(s_hLocked), s_nLockSecs, Min(s_nLockSecs, 2)) * 1000, i, nF, nRec, nT, nC, aH
    DO WHILE .T.
-      dbAppend()                                // 共享方式:锁表头追加,新行保持锁定
+      nT := QpcUs()
+      dbAppend()                                // 共享方式:锁表头追加,新行保持锁定(表头锁只在这一步里)
       IF ! NetErr()
+         nT := QpcUs() - nT
          EXIT
       ENDIF
       IF hb_MilliSeconds() > nEnd
@@ -415,9 +420,23 @@ STATIC FUNCTION DoAppend(cTable, aVals, nOp, nUndo, aDone)
          FieldPut(nF, Typed(nF, aVals[ i ][ 2 ]))
       ENDIF
    NEXT
-   dbCommit()
+   nC := QpcUs()
+   dbCommit()                                   // 写行与索引键（索引文件锁在这一步里）
+   nC := QpcUs() - nC
+   aH := hb_HGetDef(s_hHdr, cTable, { 0, 0, 0, 0, 0 })
+   aH[1]++ ; aH[2] := Max(aH[2], nT) ; aH[3] += nT ; aH[4] := Max(aH[4], nC) ; aH[5] += nC
+   s_hHdr[ cTable ] := aH
    dbRUnlock(nRec)
    RETURN { .T., "" }
+
+STATIC PROCEDURE HdrOut()
+   // hdr=表:行数:追加最长us:追加合计us:提交最长us:提交合计us（两台实测量化表头 / 索引锁占用）
+   LOCAL cT
+   FOR EACH cT IN hb_HKeys(s_hHdr)
+      Out("hdr=" + cT + ":" + LTrim(Str(s_hHdr[cT][1])) + ":" + LTrim(Str(Int(s_hHdr[cT][2]))) + ":" + ;
+          LTrim(Str(Int(s_hHdr[cT][3]))) + ":" + LTrim(Str(Int(s_hHdr[cT][4]))) + ":" + LTrim(Str(Int(s_hHdr[cT][5]))))
+   NEXT
+   RETURN
 
 STATIC FUNCTION DoErase(cTable, nRec, nOp, nUndo, aDone)
    // 打删除标记(同 Express 作废留痕,12-04 照写全路径 A 层):锁行 → 记撤销(原来是否已删)→ 删 → 解锁
@@ -453,6 +472,7 @@ STATIC FUNCTION PreLockAll(cDir, aOps, hHeads, nUndo, aDone)
    DO WHILE .T.
       nTry++
       lAll := .T.
+      s_nHeld := QpcUs()                          // 这一轮第一把锁之前（成功的那一轮即持锁起点）
       FOR i := 1 TO Len(aRows)
          dbSelectArea(aRows[ i ][ 1 ])
          IF ! dbRLock(aRows[ i ][ 2 ])            // 试一次，不等
@@ -468,14 +488,13 @@ STATIC FUNCTION PreLockAll(cDir, aOps, hHeads, nUndo, aDone)
          EXIT
       ENDIF
       IF hb_MilliSeconds() > nEnd
-         Out("lock_tries=" + LTrim(Str(nTry)))
+         Out("lock_retries=" + LTrim(Str(nTry - 1)))
          RETURN { .F., "error=row lock timeout " + aRows[ i ][ 1 ] + ":" + LTrim(Str(aRows[ i ][ 2 ])) }
       ENDIF
       nBack := Min(0.05 * (2 ^ Min(nTry - 1, 4)), 0.8) + hb_Random() * 0.05
       hb_idleSleep(nBack)
    ENDDO
-   s_nHeld := hb_MilliSeconds()
-   Out("lock_tries=" + LTrim(Str(nTry)))
+   Out("lock_retries=" + LTrim(Str(nTry - 1)))
    FOR i := 1 TO Len(aRows)
       s_hLocked[ aRows[ i ][ 1 ] + ":" + LTrim(Str(aRows[ i ][ 2 ])) ] := .T.
    NEXT
@@ -704,3 +723,16 @@ STATIC PROCEDURE PatchHead(cFile, cHead0)
    hb_FUnlock(h, 0x7FFFFFFE, 1)
    FClose(h)
    RETURN
+
+#pragma BEGINDUMP
+#include <windows.h>
+#include "hbapi.h"
+/* 高精度时钟（微秒）：持锁时长、表头锁占用按微秒量（Express 自己持表头约 5.4ms，我们的要远低于它） */
+HB_FUNC( QPCUS )
+{
+   LARGE_INTEGER f, c;
+   QueryPerformanceFrequency( &f );
+   QueryPerformanceCounter( &c );
+   hb_retnd( ( double ) c.QuadPart * 1000000.0 / ( double ) f.QuadPart );
+}
+#pragma ENDDUMP
