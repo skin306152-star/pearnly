@@ -35,6 +35,14 @@ def run(kind, token, user, lang, arguments):
     recognise = frappe.get_attr(MODULES[kind] + ".recognise")
     try:
         result = policy.for_web(lambda: recognise(**arguments, progress=progress.reporter(token)))
+        extras = result.pop("additional", None) if isinstance(result, dict) else None
+        if extras:
+            # 同一批文件里第 2 张起各落一条待提交记录（12-03 用户批「每张都录」，同 LINE / CC）；页面列出来，点开用同一个编辑页提交。
+            # 另建出错跟识别出错一样整次撤回（识别费也不记），页面说识别失败、可以重试，不会只录了第一张
+            from pearnly_erp_portal.integrations import intake
+
+            result["additional_records"] = intake.keep_web(direction=kind, company=arguments.get("company"),
+                                                           attachments=arguments.get("attachments"), extras=extras)
     except frappe.ValidationError as error:  # 给人看的原因（不是发票、余额不足、忙、权限…）原样转给页面
         frappe.db.rollback()
         progress.finish(token, {"state": "failed", "message": str(error) or _("Recognition failed. Please try again.")})
@@ -44,20 +52,6 @@ def run(kind, token, user, lang, arguments):
         frappe.log_error(title=f"ERP {kind} recognition failed")
         progress.finish(token, {"state": "failed", "message": _("Recognition failed. Please try again.")})
         return
-    extras = result.pop("additional", None) if isinstance(result, dict) else None
-    if extras:
-        # 同一批文件里第 2 张起各落一条待提交记录（12-03 用户批「每张都录」，同 LINE / CC）；页面列出来，点开用同一个编辑页提交
-        from pearnly_erp_portal.integrations import intake
-
-        frappe.db.savepoint("erp_web_extras")
-        try:
-            result["additional_records"] = intake.keep_web(direction=kind, company=arguments.get("company"),
-                                                           attachments=arguments.get("attachments"), extras=extras)
-        except Exception:
-            # 另建出错不连累第一张（识别费已记在本事务里）：只撤另建这一段，页面照旧说「其余请分别上传」
-            frappe.db.rollback(save_point="erp_web_extras")
-            frappe.log_error(title=f"ERP {kind} web extra documents failed")
-            result["additional"] = extras
     frappe.db.commit()
     progress.finish(token, {"state": "done", "result": web_numbers(kind, result)})
 

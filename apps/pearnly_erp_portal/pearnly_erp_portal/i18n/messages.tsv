@@ -1296,7 +1296,7 @@ This document was issued by this company, not a purchase document	该文件由�
 Recognition is busy right now. Please try again in a minute.	识别服务繁忙，请一分钟后再试。	ระบบอ่านเอกสารไม่ว่างในขณะนี้ กรุณาลองใหม่อีกครั้งในอีกหนึ่งนาที	読み取りが混み合っています。1 分後にもう一度お試しください。
 The recognition service did not answer in time. Please try again.	识别服务响应超时，请重试。	ระบบอ่านเอกสารไม่ตอบสนองภายในเวลาที่กำหนด กรุณาลองอีกครั้ง	読み取りサービスが時間内に応答しませんでした。もう一度お試しください。
 This PDF has more than {0} pages	PDF 超过 {0} 页	PDF มีมากกว่า {0} หน้า	PDF が {0} ページを超えています
-This file holds {0} documents; only the first is filled in. Upload the others separately.	该文件包含 {0} 张单据，仅填入第一张，其余请分别上传。	ไฟล์นี้มีเอกสาร {0} ฉบับ ระบบกรอกให้เฉพาะฉบับแรก กรุณาอัปโหลดฉบับอื่นแยกกัน	このファイルには {0} 件の書類があります。最初の 1 件だけ入力しました。残りは別々にアップロードしてください。
+This file holds {0} documents; {1} more drafts created.	该文件包含 {0} 张单据，另建了 {1} 张草稿。	ไฟล์นี้มีเอกสาร {0} ฉบับ สร้างฉบับร่างเพิ่มอีก {1} ฉบับ	このファイルには {0} 件の書類があります。下書きを {1} 件追加で作成しました。
 Your balance is not enough for recognition. Please top up and send it again.	余额不足，无法识别。请充值后重新发送。	ยอดคงเหลือไม่เพียงพอสำหรับการอ่านเอกสาร กรุณาเติมเงินแล้วส่งใหม่อีกครั้ง	残高が不足しているため読み取りできません。チャージしてからもう一度送信してください。
 The balance could not be checked right now. Please try again in a minute.	暂时无法查询余额，请稍后重试。	ไม่สามารถตรวจสอบยอดคงเหลือได้ในขณะนี้ กรุณาลองอีกครั้งในภายหลัง	現在残高を確認できません。1 分後にもう一度お試しください。
 Recognition stopped before it finished. Please try again.	识别中断，请重试。	การอ่านเอกสารหยุดชะงัก กรุณาลองอีกครั้ง	読み取りが途中で止まりました。もう一度お試しください。
@@ -2449,4 +2449,3 @@ Skipped {0} row(s)	已跳过 {0} 行	ข้าม {0} แถว	{0}行をスキ�
 Already tracked by unit	已按台管理	ติดตามรายชิ้นอยู่แล้ว	個体管理済み	guide.products.already_tracked
 User manual	使用手册	คู่มือการใช้งาน	使い方マニュアル	
 Video guides	教程视频	วิดีโอสอนการใช้งาน	動画ガイド	
-{0} more drafts created	另建了 {0} 张草稿	สร้างฉบับร่างเพิ่มอีก {0} ฉบับ	下書きを {0} 件追加で作成しました	

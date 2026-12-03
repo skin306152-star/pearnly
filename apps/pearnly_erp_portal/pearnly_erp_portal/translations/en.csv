@@ -1780,6 +1780,7 @@ This document was changed in Express. Check it in Express,This document was chan
 This draft was already confirmed or discarded,This draft was already confirmed or discarded
 This entry changed underneath you; reload and try again,This entry changed underneath you; reload and try again
 This file holds {0} documents; only the first is filled in. Upload the others separately.,This file holds {0} documents; only the first is filled in. Upload the others separately.
+This file holds {0} documents; {1} more drafts created.,This file holds {0} documents; {1} more drafts created.
 This internal code already exists,This internal code already exists
 This invoice has no lines. Add them and submit again.,This invoice has no lines. Add them and submit again.
 This invoice is no longer open,This invoice is no longer open
@@ -3641,7 +3642,6 @@ void,void
 {0} completed {1},{0} completed {1}
 {0} is outside the periods of the connected account sets: {1},{0} is outside the periods of the connected account sets: {1}
 {0} mentioned you on {1},{0} mentioned you on {1}
-{0} more drafts created,{0} more drafts created
 {0} more items,{0} more items
 {0} moved {1} to {2},{0} moved {1} to {2}
 {0} of {1} units,{0} of {1} units

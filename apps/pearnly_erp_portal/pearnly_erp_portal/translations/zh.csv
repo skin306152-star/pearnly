@@ -1780,6 +1780,7 @@ This document was changed in Express. Check it in Express,此单在 Express 中�
 This draft was already confirmed or discarded,该草稿已确认或已作废
 This entry changed underneath you; reload and try again,该单据已被修改，请刷新后重试
 This file holds {0} documents; only the first is filled in. Upload the others separately.,该文件包含 {0} 张单据，仅填入第一张，其余请分别上传。
+This file holds {0} documents; {1} more drafts created.,该文件包含 {0} 张单据，另建了 {1} 张草稿。
 This internal code already exists,该内部编码已存在
 This invoice has no lines. Add them and submit again.,此发票没有明细，请补充后重新提交
 This invoice is no longer open,此发票已收清
@@ -3641,7 +3642,6 @@ void,已作废
 {0} completed {1},{0} 完成了卡片「{1}」
 {0} is outside the periods of the connected account sets: {1},{0} 不在已连接账套的期间内：{1}
 {0} mentioned you on {1},{0} 在卡片「{1}」中提及您
-{0} more drafts created,另建了 {0} 张草稿
 {0} more items,另有 {0} 项
 {0} moved {1} to {2},{0} 将卡片「{1}」移至 {2}
 {0} of {1} units,{0} / {1} 台

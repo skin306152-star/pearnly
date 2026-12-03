@@ -213,8 +213,7 @@
 					if (result.lines) await state.set_lines(result.lines);
 					state.ocr_complete = true;
 					// 同一文件里还有别的单据：这一页填第一张；其余几张服务端另建了待提交记录（同 LINE 各出一张卡）。
-					if (result.additional?.length) frappe.msgprint(__("This file holds {0} documents; only the first is filled in. Upload the others separately.", [result.additional.length + 1]));
-					// 第 2 张起服务端已各建一条待提交记录（另建出错时才回 `additional`，照上面那句说）
+					// 第 2 张起服务端已各建一条待提交记录：说一共几张、另建了几张，列出链接
 					p.trade.more_records("pearnly-sales", result.additional_records);
 					changes(); state.sync_entry();
 					layout.navigate("information");

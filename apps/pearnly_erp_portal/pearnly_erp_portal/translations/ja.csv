@@ -1780,6 +1780,7 @@ This document was changed in Express. Check it in Express,この伝票は Expres
 This draft was already confirmed or discarded,この下書きは確認済みか破棄済みです
 This entry changed underneath you; reload and try again,この明細は他で変更されました。再読み込みしてやり直してください
 This file holds {0} documents; only the first is filled in. Upload the others separately.,このファイルには {0} 件の書類があります。最初の 1 件だけ入力しました。残りは別々にアップロードしてください。
+This file holds {0} documents; {1} more drafts created.,このファイルには {0} 件の書類があります。下書きを {1} 件追加で作成しました。
 This internal code already exists,この社内コードは既に存在します
 This invoice has no lines. Add them and submit again.,この請求書には明細がありません。追加して再送信してください
 This invoice is no longer open,この請求書は入金済みです
@@ -3641,7 +3642,6 @@ void,取消済み
 {0} completed {1},{0} が「{1}」を完了しました
 {0} is outside the periods of the connected account sets: {1},{0} は接続済みの会計データの期間外です：{1}
 {0} mentioned you on {1},{0} が「{1}」であなたをメンションしました
-{0} more drafts created,下書きを {0} 件追加で作成しました
 {0} more items,ほか {0} 件
 {0} moved {1} to {2},{0} が「{1}」を{2}に移動しました
 {0} of {1} units,{0} / {1} 台

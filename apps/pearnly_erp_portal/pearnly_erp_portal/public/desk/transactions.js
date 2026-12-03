@@ -369,8 +369,9 @@
 				const label = [row.doc_no, row.party].filter(Boolean).join(" · ") || String(index + 2);
 				return `<li><a href="${p.subroute(root, "line", row.name)}" target="_blank" rel="noopener">${frappe.utils.escape_html(label)}</a></li>`;
 			}).join("");
-			const message = `<ul>${items}</ul>`; // 只有单号 / 对方（票面读出的，已转义），没有界面文案
-			frappe.msgprint({title: __("{0} more drafts created", [records.length]), message});
+			// 列表里只有单号 / 对方（票面读出的，已转义）；那句文案用户 12-03 确认
+			const message = `${__("This file holds {0} documents; {1} more drafts created.", [records.length + 1, records.length])}<ul>${items}</ul>`;
+			frappe.msgprint({message});
 		},
 		// 收银小票的只读查看器：销售记录里点到"来源=POS"的行，或收银页点小票，都开这一个。
 		// `actions` 由调用方给（收银页给「退货退款 / 作废」，销售记录只读打开时不给）。

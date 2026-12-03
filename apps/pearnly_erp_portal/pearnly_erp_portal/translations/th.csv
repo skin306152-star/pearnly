@@ -1780,6 +1780,7 @@ This document was changed in Express. Check it in Express,เอกสารน�
 This draft was already confirmed or discarded,แบบร่างนี้ถูกยืนยันหรือยกเลิกแล้ว
 This entry changed underneath you; reload and try again,เอกสารนี้ถูกแก้ไขแล้ว กรุณารีเฟรชแล้วลองอีกครั้ง
 This file holds {0} documents; only the first is filled in. Upload the others separately.,ไฟล์นี้มีเอกสาร {0} ฉบับ ระบบกรอกให้เฉพาะฉบับแรก กรุณาอัปโหลดฉบับอื่นแยกกัน
+This file holds {0} documents; {1} more drafts created.,ไฟล์นี้มีเอกสาร {0} ฉบับ สร้างฉบับร่างเพิ่มอีก {1} ฉบับ
 This internal code already exists,รหัสภายในนี้มีอยู่แล้ว
 This invoice has no lines. Add them and submit again.,เอกสารนี้ไม่มีรายการ กรุณาเพิ่มแล้วส่งใหม่
 This invoice is no longer open,ใบแจ้งหนี้นี้ชำระครบแล้ว
@@ -3641,7 +3642,6 @@ void,ยกเลิกแล้ว
 {0} completed {1},"{0} ทำการ์ด ""{1}"" เสร็จแล้ว"
 {0} is outside the periods of the connected account sets: {1},วันที่ {0} อยู่นอกงวดของชุดบัญชีที่เชื่อมต่อ: {1}
 {0} mentioned you on {1},"{0} กล่าวถึงคุณในการ์ด ""{1}"""
-{0} more drafts created,สร้างฉบับร่างเพิ่มอีก {0} ฉบับ
 {0} more items,และอีก {0} รายการ
 {0} moved {1} to {2},"{0} ย้ายการ์ด ""{1}"" ไปที่ {2}"
 {0} of {1} units,{0} / {1} รายการ
