@@ -1001,8 +1001,8 @@ def cancel(name: str, reject: bool = False) -> Dict[str, Any]:
 
 
 def restore(name: str, version: int) -> Dict[str, Any]:
-    """撤回拒绝：被拒绝结束的按单据的卡上那几张票回到待录（产品 ``restore``：不重识别、不扣费）。卡照旧是结束的；
-    没有可撤回的回 refused，版本对不上回 changed。"""
+    """撤回拒绝：被拒绝结束的按单据的卡上那几张票回到待录（产品 ``restore``：不重识别、不扣费），这段对话没有别的开着的卡时
+    这张卡重新打开、回到出题 / 复核。没有可撤回的回 refused，版本对不上回 changed。"""
     doc, guide, _now = _checked(name)
     if doc.status != CANCELLED or not _documents(guide) or not _docs().rejected(doc):
         return {**_shown(doc), "outcome": REFUSED, "refused": _refusal({"rejected": "not offered"})}
@@ -1010,6 +1010,10 @@ def restore(name: str, version: int) -> Dict[str, Any]:
         return {**_shown(doc), "outcome": CHANGED}
     _docs().restore(guide, doc, _ctx(doc, _answers(doc)))
     _acted(doc)
+    if not [other for other in _open_runs(doc.session_id) if other != doc.name]:
+        # 撤回 = 这几张接着办：这段对话没有别的开着的卡，这张卡重新打开，回到出题 / 复核（主会话 12-03：卡片状态跟着变、刷新保持）；
+        # 已有别的卡开着时不抢它，票回到待录、卡照旧结束
+        doc.status, doc.ended_reason = ASKING, ""
     doc.version = int(doc.version or 0) + 1
     _save(doc)
     _announce(doc)

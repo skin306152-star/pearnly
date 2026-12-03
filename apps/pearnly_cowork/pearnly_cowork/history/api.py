@@ -48,6 +48,15 @@ def detail(name):
 
 
 @frappe.whitelist(methods=["POST"])
+def restore_rejected(name):
+    """单据页提示区「撤回」：CC 引导卡上拒绝的这张回到等着录入（`rejection.mark`，不重识别、不扣费）。回改后的这张。"""
+    from pearnly_cowork.history import rejection
+
+    rejection.mark([name], False)
+    return detail(name)
+
+
+@frappe.whitelist(methods=["POST"])
 def save(name, pages, expected_version):
     return conflicts.attempt(storage.update_pages, name, pages, expected_version)  # 两种冲突都整笔重来，用尽回「请稍后重试」（B ①）
 

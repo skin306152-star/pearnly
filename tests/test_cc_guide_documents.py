@@ -870,7 +870,18 @@ class Reject(Base):
         found = run.restore(name, found["version"])
         self.assertEqual(self.restored_calls, [["I:1", "I:2"]])
         self.assertNotIn("rejected", found)
+        # 撤回后卡重新打开、回到复核（两张都能写），状态存在运行记录上，再取一次照旧（刷新保持）
+        self.assertEqual((found["status"], found["stage"]), ("asking", documents.REVIEW))
+        self.assertEqual(run.view(self.docs[name])["stage"], documents.REVIEW)
         self.assertEqual(run.restore(name, found["version"])["outcome"], run.REFUSED)   # 撤回过了，没有可撤回的
+
+    def test_restoring_while_another_card_is_open_keeps_this_one_ended(self):
+        name, _found = self.to_review()
+        found = run.cancel(name, reject=True)
+        other = run.start("S1", "purchase")["run"]
+        found = run.restore(name, found["version"])
+        self.assertEqual((found["status"], self.restored_calls), ("cancelled", [["I:1", "I:2"]]))
+        self.assertEqual(self.docs[other].status, "asking")
 
     def test_a_stale_restore_is_not_applied(self):
         name, _found = self.to_review()

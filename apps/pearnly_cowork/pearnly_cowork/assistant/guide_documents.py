@@ -243,24 +243,10 @@ def edit(ctx, doc_id, field, value) -> dict:
 
 
 def _mark(doc_ids, rejected: bool) -> dict:
-    """单据上的「已拒绝」标记（`history.push_state.REJECTED_FIELD`，不动识别字段）：锁住逐张改，只改本人看得到、能改、
-    还没推成也不在推的；回真的改了的。"""
-    from pearnly_cowork.assistant import tools
-    from pearnly_cowork.history import push_state, storage
+    """单据上的「已拒绝」标记（`history.rejection`，单据页撤回同一个函数）：回真的改了的。"""
+    from pearnly_cowork.history import rejection
 
-    done = []
-    for doc_id in _ids(doc_ids):
-        try:
-            doc = storage.read(doc_id, for_update=True)  # loop-query: 一张卡上的票，最多 DOCS_MAX 张
-            doc.check_permission("write")
-        except (frappe.DoesNotExistError, frappe.PermissionError):
-            frappe.clear_messages()
-            continue
-        if bool(doc.get(push_state.REJECTED_FIELD)) == rejected or str(doc.last_push_status or "") in tools.PUSHED_OR_ON_ITS_WAY:
-            continue
-        frappe.db.set_value(storage.DOCTYPE, doc_id, push_state.REJECTED_FIELD, int(rejected), update_modified=False)
-        done.append(doc_id)
-    return {"doc_ids": done}
+    return {"doc_ids": rejection.mark(_ids(doc_ids), rejected)}
 
 
 def reject(ctx, doc_ids) -> dict:

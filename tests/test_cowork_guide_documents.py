@@ -78,6 +78,14 @@ sys.modules["pearnly_cowork.history"].storage = storage
 sys.modules["pearnly_cowork.history"].push_state = push_state
 tools.PUSHED_OR_ON_ITS_WAY = ["pending", "success"]
 
+# 「已拒绝」标记是真模块（引导卡与单据页共用），只把它用到的 storage / push_state 换成上面的替身
+_rspec = importlib.util.spec_from_file_location(
+    "pearnly_cowork.history.rejection", ROOT / "apps/pearnly_cowork/pearnly_cowork/history/rejection.py")
+rejection = importlib.util.module_from_spec(_rspec)
+sys.modules["pearnly_cowork.history.rejection"] = rejection
+_rspec.loader.exec_module(rejection)
+sys.modules["pearnly_cowork.history"].rejection = rejection
+
 _spec = importlib.util.spec_from_file_location(
     "pearnly_cowork.assistant.guide_documents", ROOT / "apps/pearnly_cowork/pearnly_cowork/assistant/guide_documents.py")
 G = importlib.util.module_from_spec(_spec)

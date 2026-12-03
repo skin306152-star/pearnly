@@ -620,6 +620,13 @@
 			const many = book_many(record);
 			// 录入中、在等 Express 关闭：官方蓝色提示行（手机上没有悬浮，靠这一行）
 			const waiting = p.intake_push_waiting(record);
+			// CC 引导卡上拒绝的（这次不入账，等着录入 / 待处理都不列）：蓝条「已拒绝」，同一按钮区「撤回」回到等着录入（12-03）
+			if (record?.guide_rejected && !pushed) {
+				const row = $("<div class='form-message blue'>").appendTo(wrapper);
+				$("<span>").text(__("Rejected")).appendTo(row);
+				$("<button type='button' class='btn btn-xs btn-default ml-2'>").text(__("cowork.push.withdraw"))
+					.on("click", event => void restore_rejected(record, $(event.currentTarget))).appendTo(row);
+			}
 			// 已放行、还在排队：可以撤回（误操作要能撤回，用户口径；不另确认）。电脑正在写的由服务端拒并说明
 			if (pushed === "pending" && record?.last_push_record && !recognize_only) {
 				const row = $("<div class='form-message blue'>").appendTo(wrapper);
@@ -933,6 +940,18 @@
 			try {
 				await p.call(PUSH + "withdraw", {name: record.last_push_record}, "POST");
 				frappe.show_alert({message: __("push.withdrawn"), indicator: "green"});
+			} finally {
+				current = await detail(record.name);
+				fill(current);
+				sync_save();
+			}
+		};
+
+		/** 引导卡上拒绝的这张撤回：回到等着录入（服务端 `history.api.restore_rejected`，不重识别、不扣费），回来的那张照填。 */
+		const restore_rejected = async (record, button) => {
+			button.prop("disabled", true);
+			try {
+				await p.call(HISTORY + "restore_rejected", {name: record.name}, "POST");
 			} finally {
 				current = await detail(record.name);
 				fill(current);

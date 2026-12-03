@@ -4038,7 +4038,7 @@ covers = [
 
 [[flow]]
 id = "erp.cc.guide.reject"
-title = "ERP 版 CC 采购引导：复核卡点「拒绝」→ 收单记录 rejected、代录待录不列 → 结束的卡上「撤回」→ 回到 ready、识别结果原样、又列出（12-03 主会话：拒绝 = 这次不入账）"
+title = "ERP 版 CC 采购引导：复核卡点「拒绝」→ 收单记录 rejected、代录待录不列 → 结束的卡上「撤回」→ 卡回到复核、回到 ready、识别结果原样、又列出（12-03 主会话：拒绝 = 这次不入账）"
 module = "scripts/flows/erp_cc_guide_reject.py"
 product = "erp"
 start = "/assistant"
@@ -4055,7 +4055,7 @@ covers = [
 
 [[flow]]
 id = "cowork.cc.guide.reject"
-title = "Cowork 版 CC 采购引导：复核卡点「拒绝」→ 卡上「已拒绝 1」、单据拒绝标记 1、等着录入不列 → 点「撤回」→ 标记 0、又列出（12-03 主会话：拒绝 = 这次不入账）"
+title = "Cowork 版 CC 采购引导：复核卡点「拒绝」→ 卡上「已拒绝 1」、单据拒绝标记 1、等着录入不列 → 点「撤回」→ 卡回到复核、标记 0、又列出、刷新保持；单据页撤回接口同一标记（12-03 主会话：拒绝 = 这次不入账）"
 module = "scripts/flows/cowork_cc_guide_reject.py"
 product = "cowork"
 start = "/assistant"
@@ -4067,6 +4067,8 @@ covers = [
   "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
   "apps/pearnly_cowork/pearnly_cowork/assistant/guide_documents.py",
   "apps/pearnly_cowork/pearnly_cowork/assistant/tools.py",
+  "apps/pearnly_cowork/pearnly_cowork/history/rejection.py",
+  "apps/pearnly_cowork/pearnly_cowork/history/api.py",
   "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
 ]
