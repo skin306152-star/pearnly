@@ -1032,6 +1032,7 @@ What Was Recognised,识别留证
 Whether this LINE can sign in to this account; kept in step with the identity service.,该 LINE 账号能否免密登录此账号，与身份服务自动同步。
 Which connection it went to. Empty = it failed before a connection was chosen.,推送的目标连接。留空表示选定连接前已失败。
 "Windows app on the merchant's accounting PC: installer, pairing, outbound pull",安装在商家会计电脑上的 Windows 程序，提供安装、配对与任务拉取
+Withdrawing,撤回中
 Withholding Tax,预扣税
 Work,识别作业
 Work Month,工作月份

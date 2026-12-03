@@ -18,7 +18,7 @@ DOCTYPE = "ERP Collection"
 VIEW = "collection.view"
 FIELDS = ("name", "doc_date", "creation", "collector", "source", "customer", "customer_name", "invoice_summary",
           "method_summary", "cash", "transfer", "discount", "total", "voucher_count", "status", "docnum", "reason",
-          "confirmed_at", "written_at", "book_label", "job")
+          "confirmed_at", "written_at", "book_label", "job", "withdraw_requested")
 # 原生筛选里「等于 / 介于」以外的条件可用的字段（页面 collections.js 的 filter_fields）
 CONDITION_FIELDS = ("status", "source", "collector")
 SEARCH_FIELDS = ("name", "customer", "customer_name", "invoice_summary", "docnum")
@@ -63,6 +63,8 @@ def rows(params=None, *, start=0, limit=20, sort_by=None, sort_order=None):
     for row in found:
         row["express_wait"] = bool(row.job and row.job in waiting)
         row.pop("job", None)
+        # 正在写时点了撤回、还没了结：状态词「撤回中」（`contracts.status_word`，12-03 NLT #8）
+        row["withdrawing"] = bool(row.pop("withdraw_requested", 0)) and row.status in (contracts.QUEUED, contracts.WRITING)
     return found
 
 

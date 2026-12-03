@@ -1032,6 +1032,7 @@ What Was Recognised,หลักฐานการอ่านเอกสาร
 Whether this LINE can sign in to this account; kept in step with the identity service.,ระบุว่า LINE นี้เข้าสู่ระบบบัญชีนี้โดยไม่ต้องใช้รหัสผ่านได้หรือไม่ และซิงก์กับบริการยืนยันตัวตนโดยอัตโนมัติ
 Which connection it went to. Empty = it failed before a connection was chosen.,การเชื่อมต่อปลายทางของการส่ง เว้นว่างหมายถึงไม่สำเร็จก่อนเลือกการเชื่อมต่อ
 "Windows app on the merchant's accounting PC: installer, pairing, outbound pull",โปรแกรม Windows ที่ติดตั้งบนเครื่องคอมพิวเตอร์บัญชีของร้านค้า สำหรับติดตั้ง จับคู่ และดึงงาน
+Withdrawing,กำลังถอนรายการ
 Withholding Tax,ภาษีหัก ณ ที่จ่าย
 Work,งานอ่านเอกสาร
 Work Month,เดือนของงาน

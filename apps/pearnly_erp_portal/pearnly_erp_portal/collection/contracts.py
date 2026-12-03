@@ -88,15 +88,21 @@ def retryable(status, reason="") -> bool:
     return status == FAILED and str(reason or "") == EXPRESS_UNKNOWN
 
 
-def status_word(status, reason="") -> str:
-    """收款状态（与原因）→ 状态词词条（没在表里的原样）。"""
+WITHDRAWING = "Withdrawing"  # 正在写时点了撤回（12-03 NLT #8）：这一轮写完没写进去就撤掉，写成了照实记成功
+
+
+def status_word(status, reason="", withdrawing=False) -> str:
+    """收款状态（与原因）→ 状态词词条（没在表里的原样）。``withdrawing``：记录上要撤（``withdraw_requested``），还没了结时说「撤回中」。"""
+    if withdrawing and status in (QUEUED, WRITING):
+        return WITHDRAWING
     if result_unknown(status, reason):
         return RESULT_UNKNOWN
     return STATUS_WORDS.get(status or "", status or "")
 
 
 RESERVING = (QUEUED, WRITING)          # 占着发票余额的（已放行、还没写完）
-WITHDRAWABLE = (DRAFT, QUEUED, FAILED)  # 没被电脑领走前可撤回（领走的另由写账队列拒）
+# 可撤回：没被电脑领走的当场撤；电脑正在写的先记「要撤」，这一轮写完没写进去就撤掉（12-03 NLT #8，`cc_desktop.jobs.request_cancel`）
+WITHDRAWABLE = (DRAFT, QUEUED, WRITING, FAILED)
 SOURCES = ("line", "cc", "web")  # web：ERP 网页「新建」（11-14），提交即放行
 
 # 收款类型的结论

@@ -27,7 +27,8 @@ def _cell(row, key):
     value = row.get(key)
     if key == "status" and value:
         # 结果不明不写成「失败」（同收款页与 LINE，`contracts.result_unknown`）
-        value = _(contracts.RESULT_UNKNOWN) if contracts.result_unknown(value, row.get("reason")) else _(f"erp.collection.status.{value}")
+        value = (_(contracts.WITHDRAWING) if row.get("withdrawing") else _(contracts.RESULT_UNKNOWN)
+                 if contracts.result_unknown(value, row.get("reason")) else _(f"erp.collection.status.{value}"))
     elif key == "source" and value:
         value = _(f"erp.collection.source.{value}")
     elif key == "reason" and value:

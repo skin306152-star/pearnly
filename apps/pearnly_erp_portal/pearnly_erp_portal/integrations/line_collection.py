@@ -1233,7 +1233,7 @@ def _status_text(view) -> str:
         return f"{_(contracts.RESULT_UNKNOWN)} · {texts.reason(view.get('reason'))}"
     if status == contracts.FAILED:
         return _failed_text(view)
-    return f"{view.get('name') or ''} · {_(contracts.status_word(status))}"
+    return f"{view.get('name') or ''} · {_(contracts.status_word(status, withdrawing=view.get('withdrawing')))}"
 
 
 def _failed_text(view) -> str:
@@ -1271,10 +1271,11 @@ def _result_messages(view) -> list:
     # 还没写成：录入中（同网页的状态词）；没被电脑领走前可撤回。这本账套此刻在等 Express 关闭就带上现成那句（只在这条回复里，
     # 不另推送；当天第一笔放行时电脑还没去试，不知道）
     waiting = view.get("status") == contracts.QUEUED and _service().express_waiting(view["name"])
-    lines = [_("Entering"), *([_("express.error.ACCOUNT_BUSY_LOCKED")] if waiting else []), head]  # = status_word(QUEUED)
+    word = _(contracts.status_word(view.get("status"), withdrawing=view.get("withdrawing")))  # 录入中 / 撤回中
+    lines = [word, *([_("express.error.ACCOUNT_BUSY_LOCKED")] if waiting else []), head]
     items = [_button(_("View result"), _data("res", n=view["name"]))]
     token = _pending_of(view["name"])
-    if token and view.get("status") in contracts.WITHDRAWABLE:
+    if token and view.get("status") in contracts.WITHDRAWABLE and not view.get("withdrawing"):
         items.append(_button(_("Withdraw"), _data("wd", n=view["name"], p=1, k=token)))
     return [{"type": "text", "text": "\n".join(lines), "quickReply": {"items": items}}]
 

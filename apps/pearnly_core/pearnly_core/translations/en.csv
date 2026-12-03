@@ -1030,6 +1030,7 @@ What Was Recognised,What Was Recognised
 Whether this LINE can sign in to this account; kept in step with the identity service.,Whether this LINE can sign in to this account; kept in step with the identity service.
 Which connection it went to. Empty = it failed before a connection was chosen.,Which connection it went to. Empty = it failed before a connection was chosen.
 "Windows app on the merchant's accounting PC: installer, pairing, outbound pull","Windows app on the merchant's accounting PC: installer, pairing, outbound pull"
+Withdrawing,Withdrawing
 Withholding Tax,Withholding Tax
 Work,Work
 Work Month,Work Month

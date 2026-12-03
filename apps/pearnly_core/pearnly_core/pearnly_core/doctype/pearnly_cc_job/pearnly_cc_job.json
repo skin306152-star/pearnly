@@ -25,6 +25,7 @@
   "docnum",
   "stage",
   "reason",
+  "cancel_requested",
   "verify_state",
   "verify_json",
   "meta_json",
@@ -175,6 +176,13 @@
    "read_only": 1
   },
   {
+   "fieldname": "cancel_requested",
+   "fieldtype": "Data",
+   "label": "Withdrawing",
+   "length": 140,
+   "read_only": 1
+  },
+  {
    "fieldname": "verify_state",
    "fieldtype": "Data",
    "label": "Verify State",
@@ -209,7 +217,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-19 00:00:00.000000",
+ "modified": "2026-12-03 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Pearnly Core",
  "name": "Pearnly CC Job",

@@ -768,6 +768,14 @@ class FakeJobs:
         S.table(self.JOB)[name]["meta_json"] = json.dumps(meta or {})
         desktop.job_changed(self.view(name))
 
+    def request_cancel(self, name, reason="cancelled"):
+        # 同真的 `cc_desktop.jobs.request_cancel`：没领走的当场撤；正在写的记下要撤（回执到了再看）
+        if self.rows[name]["status"] in ("queued", "manual"):
+            return self.cancel(name, reason)
+        if self.rows[name]["status"] == "leased":
+            self.rows[name]["cancel_requested"] = reason
+        return self.view(name)
+
     def retry(self, name):
         # 同真的 `cc_desktop.jobs.retry`：转人工的再排，结果不明的钉回原电脑
         self.rows[name].update(status="queued", reason="", pinned=self.rows[name].get("reason") == C.EXPRESS_UNKNOWN)
@@ -1151,24 +1159,45 @@ class Withdraw(Base):
         self.assertEqual({(event, json.dumps(data), user) for event, data, user in sent},
                          {(push.LIVE_EVENT, json.dumps({"name": made["name"]}), "boss@example.com")})
 
-    def test_no_withdraw_while_writing_or_once_written(self):
+    def test_withdraw_while_writing_waits_for_this_round_and_written_stays_written(self):
+        """12-03 NLT #8：正在写的以前撤不了（退回排队歇 30 秒又被派出去）。现在记「撤回中」：这一轮写成照实记已写入、不能再撤；
+        没写进去（共用通道撤掉 / 写前拒转人工）就记已撤回；结果不明的照记失败、只能重试。"""
         made = self.draft("100")
         service.release(made["name"], 1, "line:evt-1")
         self.jobs.report("J-" + made["name"], "leased")
         self.assertEqual(frappe.db.get_value("ERP Collection", made["name"], "status"), C.WRITING)
-        with self.assertRaises(C.CollectionError) as caught:
-            service.withdraw(made["name"])
-        self.assertEqual(caught.exception.code, C.NOT_WITHDRAWABLE)
+        view = service.withdraw(made["name"])
+        self.assertEqual((view["status"], view["withdrawing"]), (C.WRITING, True))
+        self.assertEqual(self.jobs.rows["J-" + made["name"]]["cancel_requested"], "collection.withdrawn")
+        self.assertEqual(C.status_word(view["status"], withdrawing=view["withdrawing"]), C.WITHDRAWING)
+        self.assertEqual(service.withdraw(made["name"])["withdrawing"], True)  # 再点一次：照旧撤回中
         self.jobs.report("J-" + made["name"], "success", docnum="RE2403080")
+        written = frappe.get_doc("ERP Collection", made["name"])
+        self.assertEqual((written.status, written.docnum), (C.WRITTEN, "RE2403080"))  # 写成了：照实
         with self.assertRaises(C.CollectionError):
             service.withdraw(made["name"])
-        queued = self.draft("100")
-        service.release(queued["name"], 1, "line:evt-1")
-        frappe.db.set_value("ERP Collection", queued["name"], "status", C.QUEUED)
-        self.jobs.rows["J-" + queued["name"]]["status"] = "leased"  # 电脑刚领走、回执还没到
-        with self.assertRaises(C.CollectionError) as caught:
-            service.withdraw(queued["name"])
-        self.assertEqual(caught.exception.code, C.BUSY)
+        # 这一轮没写进去：共用通道撤掉 → 已撤回
+        cancelled = self.draft("100")
+        service.release(cancelled["name"], 1, "line:evt-1")
+        self.jobs.report("J-" + cancelled["name"], "leased")
+        service.withdraw(cancelled["name"])
+        self.jobs.report("J-" + cancelled["name"], "cancelled", reason="collection.withdrawn")
+        self.assertEqual(frappe.db.get_value("ERP Collection", cancelled["name"], "status"), C.WITHDRAWN)
+        # 转人工（写前拒、一行没写）→ 已撤回，那件一起撤
+        refused = self.draft("100")
+        service.release(refused["name"], 1, "line:evt-1")
+        self.jobs.report("J-" + refused["name"], "leased")
+        service.withdraw(refused["name"])
+        self.jobs.report("J-" + refused["name"], "manual", reason="[FIELD_TOO_LONG] too long")
+        self.assertEqual(frappe.db.get_value("ERP Collection", refused["name"], "status"), C.WITHDRAWN)
+        self.assertEqual(self.jobs.rows["J-" + refused["name"]]["status"], "cancelled")
+        # 结果不明（可能已写进去）：照记失败，只能重试
+        lost = self.draft("100")
+        service.release(lost["name"], 1, "line:evt-1")
+        self.jobs.report("J-" + lost["name"], "leased")
+        service.withdraw(lost["name"])
+        self.jobs.report("J-" + lost["name"], "manual", reason=C.EXPRESS_UNKNOWN)
+        self.assertEqual(frappe.db.get_value("ERP Collection", lost["name"], "status"), C.FAILED)
 
 
 class ResultUnknown(Base):
@@ -2204,7 +2233,7 @@ class ExpressWaiting(Base):
         page = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/collections.js").read_text(encoding="utf-8")
         self.assertIn('row?.status === "queued" && row?.express_wait ? __("express.error.ACCOUNT_BUSY_LOCKED") : ""', page)
         self.assertIn("title: (value, row) => waiting(row)", page)  # 列表悬浮说明
-        self.assertIn("[status_label(data.status, data.reason), waiting(data)]", page)  # 手机没有悬浮：点开后的内容里也有
+        self.assertIn("[status_label(data.status, data.reason, data.withdrawing), waiting(data)]", page)  # 手机没有悬浮：点开后的内容里也有
 
     def test_a_card_link_to_a_record_that_is_no_longer_a_draft_says_the_card_expired(self):
         # 卡片有效期 A6：LINE 卡【编辑】打开的那一笔已放行 / 撤回 / 被新卡作废：先说此卡片已失效（同 DMS 编辑页）；列表里点开的照旧只列状态

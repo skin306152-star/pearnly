@@ -761,6 +761,19 @@ class Release(Base):
         self.tap(withdraw)  # 同一个撤回号再点：不回话
         self.assertEqual(len(LINE.replies), before)
 
+    def test_withdraw_while_it_is_being_written_says_withdrawing(self):
+        # 12-03 NLT #8：写入中撤不了（退回排队 30 秒又被派出去）。现在点了记「撤回中」，这一轮没写进去就撤掉
+        name = self.card()
+        self.tap(self.card_button("Save")["data"])
+        self.timeout()
+        withdraw = self.buttons()[1]["data"]
+        self.jobs.report("J-" + name, "leased")  # 电脑领走、正在写
+        self.tap(withdraw, event="evt-w")
+        self.assertEqual(T.S.table("ERP Collection")[name]["status"], C.WRITING)
+        self.assertIn("Withdrawing", self.last_text())
+        self.jobs.report("J-" + name, "cancelled", reason="collection.withdrawn")  # 这一轮没写进去：通道撤掉
+        self.assertEqual(T.S.table("ERP Collection")[name]["status"], C.WITHDRAWN)
+
 
 class Rights(Base):
     def test_no_collector_post_gets_no_steps(self):

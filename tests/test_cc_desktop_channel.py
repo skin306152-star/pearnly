@@ -572,6 +572,47 @@ class Queue(Base):
         self.assertEqual((found["status"], found["reason"], found["route_device"]), ("manual", jobs.LOST, self.office.device))
         self.assertEqual(self.ack(self.office, job["job"])["status"], "success")  # 迟到的回执照收
 
+    def test_a_job_being_written_can_be_withdrawn_and_is_not_sent_again(self):
+        """12-03 NLT #8：正在写的撤不了，退回排队歇 30 秒又被派出去。要撤（`request_cancel`）：排队中的当场撤；正在写的记下，
+        这一轮没写进去（等账套 / 普通失败）就撤掉、不再派；写成的照实记成功。"""
+        queued = self.enqueue(name="SD-Q")
+        self.assertEqual(jobs.request_cancel(queued["job"], "collection.withdrawn")["status"], "cancelled")
+        busy = self.enqueue(name="SD-1")
+        self.assertEqual([j["log_id"] for j in self.lease(self.office)["jobs"]], [busy["job"]])
+        seen = jobs.request_cancel(busy["job"], "collection.withdrawn")
+        self.assertEqual((seen["status"], seen["cancel_requested"]), ("leased", "collection.withdrawn"))
+        self.ack(self.office, busy["job"], result="failed", express_docnum=None, outcome="waiting_lock",
+                 error="[ACCOUNT_BUSY_LOCKED] the account set is open in Express")
+        found = jobs.find_by_name(busy["job"])
+        self.assertEqual((found["status"], found["reason"]), ("cancelled", "collection.withdrawn"))
+        self.assertEqual(self.changes[-1]["status"], "cancelled")  # 产品收到撤掉
+        fake.STATE.db.table(documents.JOB)[busy["job"]]["lease_expires_at"] = devices.now() - timedelta(seconds=1)
+        self.assertEqual(self.lease(self.office)["jobs"], [])  # 不再派
+        # 写成了：照实记成功
+        written = self.enqueue(name="SD-2")
+        self.lease(self.office)
+        jobs.request_cancel(written["job"], "collection.withdrawn")
+        self.assertEqual(self.ack(self.office, written["job"])["status"], "success")
+        self.assertEqual(jobs.find_by_name(written["job"])["status"], "success")
+        # 转人工（写前就拒）照实记转人工，原因要人看见
+        refused = self.enqueue(name="SD-3")
+        self.lease(self.office)
+        jobs.request_cancel(refused["job"], "collection.withdrawn")
+        self.ack(self.office, refused["job"], result="failed", express_docnum=None, error="[FIELD_TOO_LONG] too long")
+        self.assertEqual(jobs.find_by_name(refused["job"])["status"], "manual")
+
+    def test_a_withdrawn_job_lost_in_the_computer_stays_result_unknown(self):
+        """要撤的一件领走后丢在电脑手里（CC 重启再来领）：不重发、不当撤了——可能已写进去，转人工、结果不明。"""
+        job = self.enqueue()
+        self.lease(self.office)
+        jobs.request_cancel(job["job"], "collection.withdrawn")
+        self.assertEqual(self.lease(self.office)["jobs"], [])
+        found = fake.STATE.db.table(documents.JOB)[job["job"]]
+        self.assertEqual((found["status"], found["reason"]), ("manual", jobs.LOST))
+        jobs.retry(job["job"])  # 人核对后要再写：要撤的作罢
+        self.assertEqual(fake.STATE.db.table(documents.JOB)[job["job"]]["cancel_requested"], "")
+        self.assertEqual([j["log_id"] for j in self.lease(self.office)["jobs"]], [job["job"]])
+
     def test_old_cc_desktop_does_not_take_a_newer_payload(self):
         self.report(self.office, payload_version=2)
         job = self.enqueue(payload_version=4)

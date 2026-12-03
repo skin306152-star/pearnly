@@ -97,6 +97,17 @@ def cancellable(job) -> bool:
     return found is None or found["status"] in ("queued", "manual", "cancelled")
 
 
+def writing(job) -> bool:
+    """这件写账此刻被电脑领走、正在写。"""
+    found = jobs.find_by_name(job) if job else None
+    return bool(found) and found["status"] == "leased"
+
+
+def request_withdraw(job):
+    """正在写时要撤（共用 `cc_desktop.jobs.request_cancel`）：这一轮没写进去就撤掉、不再派；回执照常经 :func:`job_changed` 记回。"""
+    return jobs.request_cancel(job, CANCELLED)
+
+
 def cancel(job):
     found = jobs.find_by_name(job)
     if found is not None and found["status"] in ("queued", "manual"):
@@ -143,13 +154,19 @@ def job_changed(view):
     if view.get("source_doctype") != DOCTYPE or not name or not frappe.db.exists(DOCTYPE, name):
         return
     doc = frappe.db.get_value(DOCTYPE, name, ["name", "status", "book_key", "company", "customer", "source", "job",
-                                              "draft_version", "attempt"], as_dict=True)
+                                              "draft_version", "attempt", "withdraw_requested"], as_dict=True)
     if doc.status == contracts.WITHDRAWN:
         _set(name, {"job": view.get("job")})
         return  # 撤回在先，撤掉作业的回执不改它
     if doc.status == contracts.DRAFT or (doc.job and view.get("job") and view.get("job") != doc.job):
         return  # 退回草稿之后、或换了新写账件之后，上一件的回执不改它（草稿没有在跑的写账件）
     state = state_of(view)
+    if int(doc.withdraw_requested or 0) and _withdrawn(view, state):
+        # 正在写时点了撤回（`service.withdraw`，12-03 NLT #8）、这一轮没写进去：撤掉（写成的照下面记已写入；结果不明的照记失败）
+        _set(name, {"status": contracts.WITHDRAWN, "job": view.get("job"), "reason": "", "withdrawn_at": now_datetime()})
+        if view.get("status") == "manual":
+            jobs.cancel(view["job"], CANCELLED)  # 转人工的那件一起撤（回执里这条记录已是已撤回，不再改）
+        return
     values = {"status": state, "job": view.get("job")}
     if state == contracts.WRITTEN:
         found = contracts.balances(_meta(view))
@@ -182,6 +199,14 @@ def job_changed(view):
     # 读的时候问共用通道（`service.express_waiting`，`cc_desktop.jobs.express_wait_many` / `book_express_wait`，11-12）
     values["reason"] = ""
     _set(name, values)
+
+
+def _withdrawn(view, state) -> bool:
+    """要撤的这件有了「没写进去」的结论：共用通道撤掉了它，或转人工但不是结果不明（结果不明可能已写进去，照记失败、只能重试）。"""
+    if view.get("status") == "cancelled":
+        return True
+    reason = str(view.get("reason") or "")
+    return state == contracts.FAILED and view.get("status") == "manual" and not contracts.retryable(contracts.FAILED, reason)
 
 
 def _tell(doc):

@@ -853,6 +853,8 @@ def _view(doc) -> dict:
             "total": contracts.text(doc.total or 0), "docnum": doc.docnum or "", "reason": doc.reason or "",
             "reason_text": texts.reason(doc.reason) if doc.reason else "",
             "result_unknown": contracts.result_unknown(doc.status, doc.reason),
+            # 正在写时点了撤回、还没了结（:func:`withdraw`）：状态词「撤回中」，不再给撤回
+            "withdrawing": bool(int(doc.get("withdraw_requested") or 0)) and doc.status in (contracts.QUEUED, contracts.WRITING),
             "retryable": contracts.retryable(doc.status, doc.reason) and not ledger.handles(doc.company),
             # 写进 MR.ERP 结果不明：人去 MR.ERP 核对后记下（「已在 MR.ERP 核对」，:func:`check_unknown`）
             "checkable": ledger.handles(doc.company) and ledger.unknown(doc),
@@ -1004,7 +1006,8 @@ def set_voucher_retried(name, version, prefix, voucher, busy_result=False) -> di
 
 
 def withdraw(name) -> dict:
-    """撤回（没被电脑领走前）：草稿、待写入、失败的可以；电脑正在写的回 ``busy``，已写入的不行（由财务在 Express 原生作废）。
+    """撤回：草稿、待写入、失败的当场撤；电脑正在写的（12-03 NLT #8：以前回 ``busy``，退回排队歇 30 秒又被派出去，实际撤不回）
+    记「撤回中」——这一轮写完没写进去就撤掉，写成了照实记已写入（`push.job_changed`）；已写入的不行（由财务在 Express 原生作废）。
     记录不删、凭证保留，标「已撤回」。"""
     doc = _own(name, for_update=True)
     if ledger.handles(doc.company) and ledger.withdraw(doc):
@@ -1015,7 +1018,13 @@ def withdraw(name) -> dict:
     from pearnly_erp_portal.collection import push
 
     if doc.job and not push.cancellable(doc.job):
-        raise contracts.CollectionError(contracts.BUSY)
+        if not push.writing(doc.job):
+            raise contracts.CollectionError(contracts.BUSY)
+        if not int(doc.get("withdraw_requested") or 0):
+            doc.update({"withdraw_requested": 1, "withdrawn_by": frappe.session.user})
+            doc.save(ignore_permissions=True)
+            push.request_withdraw(doc.job)
+        return _view(frappe.get_doc(DOCTYPE, name))
     doc.update({"status": contracts.WITHDRAWN, "withdrawn_by": frappe.session.user, "withdrawn_at": now_datetime()})
     doc.save(ignore_permissions=True)
     if doc.job:

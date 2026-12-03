@@ -35,7 +35,7 @@ HEAD_SCAN = 500
 FIELDS = ("name", "request_key", "source_doctype", "source_name", "label", "actor", "book_key", "payload_version",
           "status", "route_device", "attempt", "fence", "lease_device", "lease_expires_at", "last_device", "docnum",
           "stage", "reason", "verify_state", "verify_json", "written_by_device", "written_at", "meta_json", "writer", "creation",
-          "modified")
+          "modified", "cancel_requested")
 LOST = "cc_desktop.result_unknown"
 VOIDED = "voided"  # 产品说这件不要了（来源单据已作废，`products.still_wanted`），领单前撤掉；同产品作废时撤的原因
 OUTDATED = "payload_version_outdated"
@@ -69,7 +69,9 @@ def view(row) -> dict:
             "source_name": row.get("source_name"), "actor": row.get("actor"), "book_key": row.get("book_key"),
             "status": row.get("status"), "docnum": row.get("docnum") or "", "stage": row.get("stage") or "",
             "reason": row.get("reason") or "", "verify_state": row.get("verify_state") or "", "verify": verify,
-            "attempt": int(row.get("attempt") or 0), "device": row.get("written_by_device") or row.get("lease_device")
+            "attempt": int(row.get("attempt") or 0),
+            # 正在写时要撤（:func:`request_cancel`）：这一轮写完没写进去就撤掉，写成了照实记成功
+            "cancel_requested": row.get("cancel_requested") or "", "device": row.get("written_by_device") or row.get("lease_device")
             or row.get("route_device") or "", "written_at": row.get("written_at"),
             # 电脑写这张单实际用的客户 / 供应商码（新建的、复用的都报）：产品据此把单上的对方档挂上 Express 码
             "party_code": codes["party_code"],
@@ -183,13 +185,28 @@ def cancel(name, reason="cancelled") -> dict:
     return view(doc.as_dict())
 
 
+def request_cancel(name, reason="cancelled") -> dict:
+    """要撤这件（12-03 NLT #8：正在写入的撤不了，退回排队歇 30 秒又被派出去，人实际上撤不回）：还没领走的（排队中、转人工）当场
+    撤（同 :func:`cancel`）；电脑正在写的记下「要撤」——这一轮回执没写进去要再排（等账套、普通失败）就撤掉、不再派，写成了照实记成功，
+    转人工的照实记转人工（产品按自己的撤回规则收尾）；
+    领单时遇到要撤的直接撤（:func:`_claim`）。领走后没回执、结果不明的（租约过期 / 重发）照旧结果不明：可能已写进去，不能当撤了。
+    已了结的（成功、撤掉）原样回。"""
+    doc = frappe.get_doc(JOB, name, for_update=True)
+    if doc.status in ("queued", "manual"):
+        return cancel(name, reason)
+    if doc.status == "leased" and not doc.cancel_requested:
+        doc.cancel_requested = str(reason or "cancelled")[:140]
+        documents.persist(doc)
+    return view(doc.as_dict())
+
+
 def retry(name) -> dict:
-    """转人工的再排一次（人看过、处理好了）：从头计次数，结果不明的仍钉在原来那台电脑上。"""
+    """转人工的再排一次（人看过、处理好了）：从头计次数，结果不明的仍钉在原来那台电脑上。之前要撤的作罢（人要再写）。"""
     doc = frappe.get_doc(JOB, name, for_update=True)
     if doc.status != "manual":
         frappe.throw(_("cc_desktop.job_busy"))
     pinned = doc.route_device if doc.reason == LOST else None
-    doc.update({"status": "queued", "attempt": 0, "reason": "", "stage": "", "route_device": pinned})
+    doc.update({"status": "queued", "attempt": 0, "reason": "", "stage": "", "route_device": pinned, "cancel_requested": ""})
     documents.persist(doc)
     products.job_changed(view(doc.as_dict()))
     return view(doc.as_dict())
@@ -270,7 +287,8 @@ def _recover(moment, device):
         attempt = int(doc.attempt or 0) + 1
         values = {"lease_device": None, "lease_expires_at": None, "writing_key": None, "attempt": attempt,
                   "route_device": doc.lease_device, "reason": LOST}
-        values["status"] = "manual" if attempt >= ack_rules.MAX_ATTEMPTS else "queued"
+        # 写着时要撤的（:func:`request_cancel`）不再派：结果不明转人工（可能已写进去，不能当撤了，也不再写一次）
+        values["status"] = "manual" if attempt >= ack_rules.MAX_ATTEMPTS or doc.cancel_requested else "queued"
         doc.update(values)
         documents.persist(doc)
         products.job_changed(view(doc.as_dict()))
@@ -290,7 +308,7 @@ def _redeliver(context, moment):
         if doc.status != "leased" or doc.lease_device != context.device or doc.book_key not in reach:
             continue
         attempt = int(doc.attempt or 0) + 1
-        if attempt >= ack_rules.MAX_ATTEMPTS:
+        if attempt >= ack_rules.MAX_ATTEMPTS or doc.cancel_requested:  # 要撤的不重发：结果不明转人工（同 :func:`_recover`）
             doc.update({"status": "manual", "lease_device": None, "lease_expires_at": None, "writing_key": None,
                         "attempt": attempt, "route_device": context.device, "reason": LOST})
             documents.persist(doc)
@@ -415,9 +433,9 @@ def _claim(context, request, moment):
             documents.persist(doc)
             products.job_changed(view(doc.as_dict()))
             continue
-        if not products.still_wanted(view(doc.as_dict())):
-            # 领单前兜底（11-13）：来源单据排队后作废、撤写账件那一步没接上的路径，也不交给电脑写
-            doc.update({"status": "cancelled", "reason": VOIDED, "route_device": None})
+        if (doc.cancel_requested and doc.reason != LOST) or not products.still_wanted(view(doc.as_dict())):
+            # 领单前兜底（11-13）：来源单据排队后作废、撤写账件那一步没接上的路径，也不交给电脑写；写着时要撤的（:func:`request_cancel`）同
+            doc.update({"status": "cancelled", "reason": doc.cancel_requested or VOIDED, "route_device": None})
             documents.persist(doc)
             products.job_changed(view(doc.as_dict()))
             continue
@@ -501,8 +519,9 @@ def _verify(meta):
     return state, json.dumps(verify, ensure_ascii=False, sort_keys=True)[:10000]
 
 
-def _reply(doc, stage, replayed=False):
-    status = {"queued": "pending", "leased": "pending"}.get(doc.status, doc.status)
+def _reply(doc, stage, replayed=False, wire=None):
+    """``wire``：回给电脑的状态另给（要撤的件这边记撤掉，电脑照这一轮本来的结论收尾：`queue_contracts` 里没有撤掉这一种）。"""
+    status = wire or {"queued": "pending", "leased": "pending"}.get(doc.status, doc.status)
     return queue_contracts.ack_response({
         "response_body": {"meta": {"stage": stage}}, "status": status, "replayed": replayed,
         "external_docnum": doc.docnum or None, "wire_attempt": max(1, int(doc.attempt or 0)),
@@ -570,7 +589,13 @@ def acknowledge(context, body) -> dict:
     else:
         values.update(status="manual", attempt=transition.attempt, reason=transition.reason or transition.stage,
                       route_device=None)
+    wire = None
+    if doc.cancel_requested and values.get("status") == "queued":
+        wire = "pending"
+        # 写着时要撤（:func:`request_cancel`）、这一轮没写进去要再排（等账套、普通失败整单回滚）：撤掉，不再派（12-03 NLT #8）。
+        # 写成的照实记成功；转人工的照实记转人工（失败的原因要人看见，产品按自己的撤回规则处理）
+        values.update(status="cancelled", reason=doc.cancel_requested, route_device=None, lease_expires_at=None)
     doc.update(values)
     documents.persist(doc)
     products.job_changed(view(doc.as_dict()))
-    return _reply(doc, transition.stage)
+    return _reply(doc, transition.stage, wire=wire)

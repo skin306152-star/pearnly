@@ -834,6 +834,7 @@ Deleted {0}	已删除 {0} 条	ลบ {0} รายการแล้ว	{0} 件�
 Deleted {0}. {1} being pushed were not deleted	已删除 {0} 条，{1} 条正在推送，未删除	ลบ {0} รายการแล้ว {1} รายการกำลังส่ง ไม่ได้ลบ	{0} 件を削除しました。送信中の {1} 件は削除していません	intake.delete.partial
 None deleted: the {0} selected records are being pushed.	未删除任何记录：选中的 {0} 条记录正在推送。	ไม่ได้ลบรายการใด: {0} รายการที่เลือกกำลังส่ง	削除していません: 選んだ {0} 件は送信中です。	intake.delete.none
 Entering	录入中	กำลังบันทึก	入力中	intake.push.pending
+Withdrawing	撤回中	กำลังถอนรายการ	取り下げ中	
 Subscription and top-up	订阅与充值	สมัครแพ็กเกจและเติมเงิน	プランとチャージ	home.billing
 {0} seconds so far	已用 {0} 秒	ผ่านไป {0} วินาที	経過 {0} 秒	shell.wait.elapsed
 Recognized {0}/{1} pages · {2}%	已识别 {0}/{1} 页 · {2}%	อ่านแล้ว {0}/{1} หน้า · {2}%	{0}/{1} ページ読み取り済み · {2}%	shell.wait.pages

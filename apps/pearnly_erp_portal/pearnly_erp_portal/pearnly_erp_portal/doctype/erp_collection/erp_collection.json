@@ -38,7 +38,8 @@
   "job",
   "balances",
   "withdrawn_by",
-  "withdrawn_at"
+  "withdrawn_at",
+  "withdraw_requested"
  ],
  "fields": [
   {
@@ -282,11 +283,19 @@
    "label": "Modified On",
    "hidden": 1,
    "read_only": 1
+  },
+  {
+   "fieldname": "withdraw_requested",
+   "fieldtype": "Check",
+   "label": "Withdrawing",
+   "default": "0",
+   "hidden": 1,
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-28 13:30:00.000000",
+ "modified": "2026-12-03 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Pearnly ERP Portal",
  "name": "ERP Collection",

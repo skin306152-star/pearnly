@@ -1032,6 +1032,7 @@ What Was Recognised,認識の記録
 Whether this LINE can sign in to this account; kept in step with the identity service.,このLINEでこのアカウントにログインできるか。ID サービスと自動で同期します。
 Which connection it went to. Empty = it failed before a connection was chosen.,どの接続へ送ったか。空欄＝接続を選ぶ前に失敗。
 "Windows app on the merchant's accounting PC: installer, pairing, outbound pull",加盟店の経理パソコンに入れるWindowsアプリ。インストーラー、ペアリング、外向き取得
+Withdrawing,取り下げ中
 Withholding Tax,源泉税
 Work,読み取りジョブ
 Work Month,作業月
