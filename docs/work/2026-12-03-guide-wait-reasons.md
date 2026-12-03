@@ -70,3 +70,6 @@
 
 真机记录 | erp.line.intake.submit | 2026-12-04 | 8c63bf237 | 三星 ERP-TEST + 测试机1（CC 停 4–6 分钟） | 通过 | 拼车 7251415bf；电脑离线时出卡前先回「电脑离线」；保存后 8 秒内回「录入中 / 电脑离线」+查看结果；列表悬停同一句；开机后 written
 真机记录 | cowork.line.postback.precheck | 2026-12-04 | 8c63bf237 | 三星 Cowork-test + 测试机1（CC 停 8 分钟） | 通过 | 拼车 50497fe2b；电脑离线时保存当场回「录入中 / 电脑离线」+查看结果，开机后 push success
+真机记录 | erp.line.postback.precheck | 2026-12-04 | 8c63bf237 | 三星 ERP-TEST + 测试机1（CC 停 4–6 分钟） | 通过 | 拼车 7251415bf；接 Express 的测试公司、能写的电脑都关着时发票 → 出卡前先回「电脑离线」，卡上仍有「บันทึก」
+真机记录 | erp.line.postback.erp_save | 2026-12-04 | 8c63bf237 | 三星 ERP-TEST + 测试机1 | 通过 | 拼车 7251415bf；电脑关着时点「บันทึก」→ 8 秒内回「กำลังบันทึก / 电脑离线」+【ดูผลลัพธ์】（不再等约 50 秒）；PUR 排队中、原因 cc_desktop_offline；开机后 written
+真机记录 | erp.line.postback.erp_item | 2026-12-04 | 0563798c1 | 三星 ERP-TEST | 通过 | 第一轮（ERP 车 9b83dac55）：有新物料的票，物料 / 仓库题照常问完（本分支之后没改物料提问）
