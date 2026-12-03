@@ -202,7 +202,7 @@ def _await(doc, reply_token, created=""):
     key = pending.line_key(doctype, name)
     started = line_receipt.start(key, getattr(frappe.local, line_out.USER, None) or doc.line_user_id, reply_token,
                                  [line_cards.entering(doc)], resume="pearnly_erp_portal.integrations.line_cards.resume",
-                                 args={"intake": doc.name, "name": name})
+                                 owed="pearnly_erp_portal.integrations.line_cards.owed", args={"intake": doc.name, "name": name})
     if not started:
         line_out.reply(reply_token, [line_cards.entering(doc)])
         return
@@ -219,7 +219,16 @@ def _show_result(name, reply_token):
         return
     if not line_cards.recorded(doc)[1]:
         return _save_card(name, reply_token)
-    line_out.reply(reply_token, [line_cards.result(doc, final=True)])
+    message = line_cards.result(doc)  # 还在录入回 None
+    if message is None:
+        message = line_cards.result(doc, final=True)
+    else:
+        # 有了结论、这次回复告诉了：回过兜底的欠条销掉，不再推送（12-03 NLT #6）
+        from pearnly_core.line_ui import receipt as line_receipt
+        from pearnly_erp_portal.express import pending
+
+        line_receipt.drop_owed(pending.line_key(*line_cards.recorded(doc)))
+    line_out.reply(reply_token, [message])
 
 
 def handle(event: dict) -> bool:

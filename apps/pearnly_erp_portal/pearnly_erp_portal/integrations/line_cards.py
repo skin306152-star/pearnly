@@ -429,3 +429,24 @@ def resume(intake, name=""):
     doc = frappe.get_doc("ERP LINE Intake", intake)
     message = result(doc, name=name)
     return [message] if message else None
+
+
+def owed(intake, name=""):
+    """（`line_receipt.resume_owed` 的短任务）回过兜底「录入中」之后有了结论：没写成的（失败、停下要人处理、结果不明）回要推送的
+    结果（12-03 NLT #6）；写成的回 ``[]``（不推，点【查看结果】看得到）；还在录入回 None。"""
+    from pearnly_erp_portal.express import contracts as express_contracts
+
+    doc = frappe.get_doc("ERP LINE Intake", intake)
+    doctype, name = recorded(doc, name)
+    row = frappe.db.get_value(doctype, name, ["ledger_state", "ledger_reason"], as_dict=True) if name else None
+    if not row:
+        return None
+    state, reason = row.get("ledger_state") or "", row.get("ledger_reason") or ""
+    if not state:
+        return []  # 没接 Express：提交即成功
+    if not express_contracts.ledger_settled(state, reason):
+        return None
+    if express_contracts.ledger_word(state, reason) == express_contracts.SUCCEEDED:
+        return []
+    message = result(doc, name=name)
+    return [message] if message else None

@@ -846,25 +846,27 @@ class Results(Base):
         self.assertNotIn("RE2403082", self.last_text())
         self.assertEqual(LINE.pushes, [])
 
-    def test_a_failure_is_never_pushed_and_is_told_once(self):
-        # 用户 11-22：只回复不推送。等着的时候失败了用回复说；没人在等时，【查看结果】或下次进「收款」说一次
+    def test_a_failure_after_the_fallback_is_pushed_once_and_not_told_again(self):
+        # 12-03 NLT #6：回了兜底「录入中」之后失败了，收款员以为已入账——推送一次（只推失败 / 结果不明 / 退回，成功不推）；
+        # 推过的进「收款」不再列。原因按码给文案，不露 CC 的原文（#7）
         name = self.released()
         self.timeout()
         self.jobs.report("J-" + name, "manual", reason="[WRITE_FAILED] BB has no account")
         flow.notify(name)
         flow.notify(name)
-        self.assertEqual(LINE.pushes, [])
+        self.assertEqual(len(LINE.pushes), 1)
+        self.assertEqual(LINE.pushes[0][0], "U1")
+        self.assertIn("Failed · Could not record this collection", LINE.pushes[0][1][0]["text"])
+        self.assertNotIn("BB has no account", LINE.pushes[0][1][0]["text"])
         self.tap("a=col&s=start", event="evt-m1")
-        self.assertIn("Failed · BB has no account", self.last_text())
-        self.tap("a=col&s=start", event="evt-m2")
-        self.assertNotIn("BB has no account", self.last_text())  # 说过了：菜单不再列
+        self.assertNotIn("Failed · Could not record this collection", self.last_text())  # 推过了：菜单不再列
         other = Release.card(self)
         self.tap(self.card_button("Save")["data"], event="evt-c2")
         self.jobs.report("J-" + other, "manual", reason="[WRITE_FAILED] while waiting")
         flow.notify(other)  # 还在等：用放行那次的令牌回失败
         self.assertEqual(LINE.replies[-1][0], "r-evt-c2")
-        self.assertIn("Failed · while waiting", self.last_text())
-        self.assertEqual(LINE.pushes, [])
+        self.assertIn("Failed · Could not record this collection", self.last_text())
+        self.assertEqual(len(LINE.pushes), 1)  # 还在等的那笔用回复，不另推送
 
     def test_waiting_for_express_is_said_in_the_pending_reply_only(self):
         # 等 Express 关闭（约定：`cc_desktop.jobs.book_express_wait`，express-wait-display 11-12）：当场的回复（免费）带现成那句，
@@ -920,7 +922,7 @@ class Returned(Base):
     def test_a_returned_card_can_be_released_again_as_a_new_write(self):
         name = self.released()
         self.refuse(name, "[receipt_type_invalid] TR has no account")  # Express 里把方式设好了：原样再确认
-        self.assertIn("Failed · TR has no account", self.last_text())
+        self.assertIn("Failed · Could not record this collection", self.last_text())  # 原因按码给文案（替身没有译文：说通用那句），不露原文
         self.tap(self.card_button("Save")["data"], event="evt-new")
         self.assertEqual(T.S.table("ERP Collection")[name]["status"], C.QUEUED)
         self.assertEqual(self.jobs.rows["J-" + name + "-1"]["request_key"], "erp:receipt:" + name + ":1")
@@ -936,7 +938,11 @@ class Returned(Base):
         view_result = self.buttons()[0]["data"]
         replies = len(LINE.replies)
         self.refuse(name)
-        self.assertEqual((len(LINE.replies), LINE.pushes), (replies, []))  # 没人在等：不推送、不回话
+        # 没人在等、回过兜底：退回的卡推送一次（12-03 NLT #6），不回话
+        self.assertEqual((len(LINE.replies), len(LINE.pushes)), (replies, 1))
+        self.assertIn("Already collected. Current balance:", LINE.pushes[0][1][0]["text"])
+        flow.notify(name)
+        self.assertEqual(len(LINE.pushes), 1)  # 同一次退回只推一次
         self.tap(view_result, event="evt-r")
         self.assertEqual(LINE.replies[-1][0], "r-evt-r")
         self.assertIn("Already collected. Current balance:", self.last_text())
@@ -960,7 +966,7 @@ class Returned(Base):
         flow.notify(name)
         self.assertEqual(LINE.pushes, [])
         self.assertEqual(LINE.replies[-1][0], "r-evt-1")
-        self.assertIn("Failed · no cash account", self.last_text())
+        self.assertIn("Failed · Could not record this collection", self.last_text())
         self.assertEqual(self.step(), "card")
 
     def test_the_same_draft_is_seen_alike_in_line_the_web_list_and_cc(self):
@@ -982,7 +988,7 @@ class Returned(Base):
         self.jobs.report("J-" + name, "manual", reason="[WRITE_FAILED] BB has no account")
         flow.notify(name)
         self.assertEqual(LINE.pushes, [])
-        self.assertIn("Failed · BB has no account", self.last_text())
+        self.assertIn("Failed · Could not record this collection", self.last_text())  # 认不出的码不露原文（12-03 NLT #7）
 
     def test_cc_records_are_not_pushed_to_line(self):
         frappe.session.user = "a@x"

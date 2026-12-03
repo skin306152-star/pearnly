@@ -2,7 +2,7 @@
 
 保存之后（用户 11-22，`pearnly_core.line_ui.receipt`）：推出去了先显示 LINE 自带的三个点，推送回执落库（票上的推送状态变了，
 ``cowork_push_state_changed`` → :func:`pushed`）时用这次的回复令牌回「成功 · Express 单号」/「失败 · 原因」+【编辑】；等不到回
-「录入中」+【查看结果】。科目表还在读时同样先三个点，读好了（连接读完，`connections.refresh`）接着保存并回结果；等不到回原来那句
+「录入中」+【查看结果】，之后失败 / 结果不明的推送一次（:func:`owed`，12-03 NLT #6）。科目表还在读时同样先三个点，读好了（连接读完，`connections.refresh`）接着保存并回结果；等不到回原来那句
 +【编辑】【查看结果】（点了重试保存）。状态词同录入列表（录入中 / 成功 / 失败）。"""
 from urllib.parse import urlencode
 
@@ -141,7 +141,8 @@ def reply(name, reply_token, cancel=False):
     fallback = [message] if message is not None else [_entering(name)]
     topics = [f"cowork:refresh:{result['connection']}"] if result.get("wait") and result.get("connection") else []
     started = line_receipt.start(key(name), _line_user(), reply_token, fallback,
-                                 resume="pearnly_cowork.line.save.resume", args={"name": name}, topics=topics)
+                                 resume="pearnly_cowork.line.save.resume", owed="pearnly_cowork.line.save.owed",
+                                 args={"name": name}, topics=topics)
     if not started:
         line.reply(reply_token, fallback)
         return
@@ -170,6 +171,17 @@ def resume(name):
     return [message]
 
 
+def owed(name):
+    """（`line_receipt.resume_owed` 的短任务，按发单人的身份与语言）回过兜底「录入中」之后推送有了结论：失败、结果不明回要推送的
+    结果（12-03 NLT #6：只看到「录入中」以为已入账）；成功回 ``[]``（不推，点【查看结果】看得到）；还没结论回 None。"""
+    from pearnly_cowork.push.application import card_save
+
+    status = card_save.outcome(name)["status"]
+    if status in ("failed", "unknown"):
+        return [_outcome(name)]
+    return [] if status == "success" else None
+
+
 def pushed(history) -> None:
     """推送状态变了（``cowork_push_state_changed``，推送事务里）：LINE 上有人在等这张的结果就叫醒，提交后回结果。"""
     from pearnly_core.line_ui import receipt as line_receipt
@@ -187,4 +199,8 @@ def show(name, reply_token) -> None:
     now = _outcome(name)
     if now is False:
         return reply(name, reply_token)
+    if now:
+        from pearnly_core.line_ui import receipt as line_receipt
+
+        line_receipt.drop_owed(key(name))  # 有了结论、这次回复告诉了：不再推送（12-03 NLT #6）
     line.reply(reply_token, [now or _entering(name)])

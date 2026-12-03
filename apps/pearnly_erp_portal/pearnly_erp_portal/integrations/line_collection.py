@@ -1183,6 +1183,7 @@ def _release(line_user_id, name, version, reply_token, event_id):
     fallback = _result_messages(view)
     if not line_receipt.start(_receipt_key(name), line_user_id, reply_token, fallback,
                               resume="pearnly_erp_portal.integrations.line_collection.resume_release",
+                              owed="pearnly_erp_portal.integrations.line_collection.owed_release",
                               args={"name": name, "line_user_id": line_user_id}):
         _send(reply_token, fallback)
 
@@ -1320,6 +1321,24 @@ def resume_release(name, line_user_id):
     return _result_messages(view)
 
 
+def owed_release(name, line_user_id):
+    """（`line_receipt.resume_owed` 的短任务，按收款员的身份与语言）回过兜底「录入中」之后有了结论：失败、结果不明、写前被拒退回草稿
+    的回要推送的消息（记作告诉过）；写成、撤回的回 ``[]``（不推，下次进「收款」或点【查看结果】时告诉）；还没结论回 None。
+    已经用别的方式告诉过（点了【查看结果】）的不再推。"""
+    view = _read(name)
+    if not _settled(view):
+        return None
+    if not (view.get("returned") or view["status"] == contracts.FAILED):
+        return []
+    if not claim(name, view):
+        return []
+    if view.get("returned"):
+        with _captured() as messages:
+            _return_card(line_user_id, view)
+        return messages
+    return _result_messages(view)
+
+
 def _settled(view) -> bool:
     """有了结论：写成 / 失败 / 撤回，或写前被电脑拒、退回了草稿（:func:`_return_card`）。"""
     return view["status"] in FINAL or bool(view.get("returned"))
@@ -1345,9 +1364,14 @@ def _return_card(line_user_id, view, reply_token=""):
 
 def notify(name):
     """（回执提交之后的短任务，`collection.push._tell`）LINE 录的这笔有人在等结果（放行后三个点还在）：按收款员的身份与语言回结果
-    （:func:`resume_release`，`line_receipt.resume`）。没人在等就什么都不做：不推送，收款员点【查看结果】或下次进「收款」时用回复
-    告诉（:func:`_show_result`、:func:`_told_first`）。"""
-    line_receipt.resume(_receipt_key(name))
+    （:func:`resume_release`，`line_receipt.resume`）。已回过兜底「录入中」的：失败、结果不明、退回草稿**推送**一次（:func:`owed_release`，
+    12-03 NLT #6：收款员只看到「录入中」以为已入账）；写成的不推，点【查看结果】或下次进「收款」时用回复告诉（:func:`_show_result`、
+    :func:`_told_first`）。"""
+    key = _receipt_key(name)
+    if line_receipt.pending(key):
+        line_receipt.resume(key)
+    else:
+        line_receipt.resume_owed(key)
 
 
 def _show_result(name, reply_token, line_user_id=""):
@@ -1355,6 +1379,7 @@ def _show_result(name, reply_token, line_user_id=""):
     view = _service().status(name)
     if view["status"] in FINAL or view.get("returned"):
         claim(name, view)
+        line_receipt.drop_owed(_receipt_key(name))  # 这次回复告诉了：不再推送
     if view.get("returned") and line_user_id:
         return _return_card(line_user_id, view, reply_token)
     _send(reply_token, _result_messages(view))
@@ -1375,6 +1400,7 @@ def _unseen(user) -> list:
     for name in names:
         view = _service().status(name)
         if view["status"] in (contracts.WRITTEN, contracts.FAILED) and claim(name, view):
+            line_receipt.drop_owed(_receipt_key(name))  # loop-query: 最多 UNSEEN_MAX 笔；这次回复告诉了，不再推送
             out.append(_status_text(view) + "\n" + f"{view.get('customer_name') or ''} · {money(view.get('total'))}")  # loop-query: 最多 UNSEEN_MAX 笔
     return [{"type": "text", "text": "\n\n".join(out)[:4900]}] if out else []
 

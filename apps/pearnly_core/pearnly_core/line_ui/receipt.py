@@ -22,7 +22,13 @@
 结果仍在落库时回（令牌还有效时），否则人在网页 / 下次操作看到状态（评估第 8 栏，记录、不另补）。
 
 LINE 规则（官方文档）：回复令牌只能用一次（用过的会被拒），收到后约 1 分钟内有效；loading 只在一对一聊天里显示，新消息到达或到时
-就消失。这里只回复、不推送。
+就消失。
+
+兜底之后（12-03 NLT #6：收款写了 331 秒，兜底「录入中」之后失败了也没人知道，收款员以为已入账）：:func:`start` 带 ``owed``（产品的
+函数路径，参数同 ``resume``）的，回了兜底就记一张「欠条」（:data:`OWED_SECONDS`）。之后落库处 :func:`wake` 时没人在等、但欠着，
+就排 :func:`resume_owed`：按发起人的身份与语言调 ``owed``——回消息就**推送**一次（计费，只给失败 / 结果不明 / 退回这类要人知道的，
+由产品判；带按键算的 ``X-Line-Retry-Key`` 去重）并销账；回 ``[]`` 是有结论但不用推（如成功：下次进入或点【查看结果】时告诉），销账；
+回 None 是还没结论，欠条留着。欠条与「待回」各取各的（GETDEL），同一个结果不会既回复又推送。
 """
 import json
 import logging
@@ -40,6 +46,8 @@ LOADING_SECONDS = 60  # LINE loading 的上限（5–60、步长 5）
 LIFE_SECONDS = 70  # 「待回」在 Redis 里留多久：比令牌有效期略长，过了就当没在等
 _KEY = "pearnly:line:receipt:"
 _TOPIC = "pearnly:line:receipt-topic:"
+_OWED = "pearnly:line:receipt-owed:"
+OWED_SECONDS = 7 * 86400  # 欠着的结果最多等多久（同收款「上次之后的结果」只看 7 天）
 # 计时器可注入（离线测试换成不睡的假计时器）：签名同 ``threading.Timer(seconds, function)``，要有 ``daemon`` 与 ``start()``
 Timer = threading.Timer
 
@@ -66,11 +74,12 @@ def _decode(raw):
 
 
 def start(key, line_user_id, reply_token, fallback_messages, wait=None, *, resume="", args=None,
-          topics=(), user=None) -> bool:
+          topics=(), user=None, owed="") -> bool:
     """开始等这个动作的结果（见模块说明）。没有令牌或没有键回 False，什么都不做（调用方照旧当场回）。
 
     ``resume``：产品的函数路径（``fn(**args) -> list | None``，在发起人 ``user``（缺省当前会话用户）的身份与当前语言里跑），
-    结果落库时 :func:`wake` / :func:`wake_topic` 排它；``topics``：落库处按主题叫醒用的名字。"""
+    结果落库时 :func:`wake` / :func:`wake_topic` 排它；``topics``：落库处按主题叫醒用的名字；``owed``：回了兜底之后结论才到时
+    调的产品函数（同签名，回要推送的消息 / ``[]`` 不推 / None 还没结论，见模块说明）。"""
     if not key or not reply_token:
         return False
     wait = int(wait or WAIT_SECONDS)
@@ -82,10 +91,12 @@ def start(key, line_user_id, reply_token, fallback_messages, wait=None, *, resum
     try:
         client = _store()
         full = client.make_key(_KEY + key)
+        owed_full = client.make_key(_OWED + key)
         mark = secrets.token_hex(8)
+        client.delete(owed_full)  # 同一个动作重新开始：上一轮的欠条作废（这一轮自己回或自己欠）
         client.set(full, json.dumps({
             "token": reply_token, "to": line_user_id or "", "mark": mark, "resume": resume or "", "args": args or {},
-            "user": user or getattr(getattr(frappe, "session", None), "user", "") or "",
+            "user": user or getattr(getattr(frappe, "session", None), "user", "") or "", "owed": owed or "",
             "lang": getattr(frappe.local, "lang", None) or ""}, ensure_ascii=False, default=str), ex=LIFE_SECONDS)
         for topic in topics or ():
             name = client.make_key(_TOPIC + topic)
@@ -113,6 +124,12 @@ def start(key, line_user_id, reply_token, fallback_messages, wait=None, *, resum
             except Exception:  # noqa: BLE001
                 pass
             return
+        if owed:
+            # 回了兜底：记欠条（令牌去掉，之后只能推送），结论到了由 :func:`resume_owed` 推一次
+            try:
+                client.set(owed_full, json.dumps({**found, "token": ""}, ensure_ascii=False, default=str), ex=OWED_SECONDS)
+            except Exception:  # noqa: BLE001 —— 记不下就和以前一样：下次进入或点【查看结果】时告诉
+                logger.warning("[line receipt] could not note the owed result")
         send(messages)
 
     timer = Timer(wait, fire)
@@ -159,12 +176,83 @@ def forget(key) -> bool:
 
 
 def wake(key) -> bool:
-    """结果落库处叫（同一事务里即可）：这个动作有人在等、登记了 ``resume`` 就排一个提交后的短任务 :func:`resume`。"""
+    """结果落库处叫（同一事务里即可）：这个动作有人在等、登记了 ``resume`` 就排一个提交后的短任务 :func:`resume`；没人在等、
+    但回过兜底欠着结果（:func:`owes`）就排 :func:`resume_owed`。"""
     found = _peek(key) if key else None
     if not found or not found.get("resume"):
+        if key and owes(key):
+            frappe.enqueue("pearnly_core.line_ui.receipt.resume_owed", queue="short", enqueue_after_commit=True, key=key)
+            return True
         return False
     frappe.enqueue("pearnly_core.line_ui.receipt.resume", queue="short", enqueue_after_commit=True, key=key)
     return True
+
+
+def owes(key) -> bool:
+    """这个动作回过兜底、结论还没告诉（欠条在）。"""
+    try:
+        client = _store()
+        return bool(key) and bool(client.exists(client.make_key(_OWED + key)))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def drop_owed(key) -> bool:
+    """结论已经用别的方式告诉了本人（点了【查看结果】、进入时列了「上次之后的结果」）：销掉欠条，不再推送。"""
+    try:
+        client = _store()
+        return bool(key) and bool(client.delete(client.make_key(_OWED + key)))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def retry_key(key, messages) -> str:
+    """推送的去重键（LINE 要 UUID）：同一个动作、同样的消息只算一条（短任务重跑、回执重发）。"""
+    import uuid
+
+    body = json.dumps(list(messages or ()), ensure_ascii=False, sort_keys=True, default=str)
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"pearnly-line-owed:{key}:{body}"))
+
+
+def resume_owed(key):
+    """（短任务）回过兜底、欠着结果：原子取走欠条，按发起人的身份与语言调产品的 ``owed``——回消息就推送并销账，回 ``[]`` 销账，
+    回 None（还没结论）或出错把欠条放回去。"""
+    from pearnly_core.execution import language
+
+    if not key:
+        return
+    try:
+        client = _store()
+        full = client.make_key(_OWED + key)
+        raw = client.getdel(full)
+    except Exception:  # noqa: BLE001
+        logger.warning("[line receipt] could not take the owed result", exc_info=True)
+        return
+    found = _decode(raw)
+    if not found or not found.get("owed") or not found.get("to"):
+        return
+    previous = frappe.session.user
+    done = False
+    try:
+        if found.get("user"):
+            frappe.set_user(found["user"])
+        with language.use(found.get("lang") or ""):
+            messages = frappe.get_attr(found["owed"])(**(found.get("args") or {}))
+            if messages is None:
+                return
+            done = True
+            if messages:
+                _line().push(found["to"], list(messages)[:5], retry_key=retry_key(key, messages))
+    except Exception:  # noqa: BLE001 —— 拼不出就留着欠条，下次落库再试；记日志
+        frappe.db.rollback()
+        frappe.log_error(title="LINE owed result failed", message=frappe.get_traceback()[-1500:])
+    finally:
+        frappe.set_user(previous)
+        if not done:
+            try:
+                client.set(full, raw, ex=OWED_SECONDS, nx=True)
+            except Exception:  # noqa: BLE001
+                logger.warning("[line receipt] could not put the owed result back")
 
 
 def wake_topic(topic) -> int:
@@ -189,20 +277,25 @@ def resume(key):
 
     found = _peek(key)
     if not found or not found.get("resume"):
+        if owes(key):
+            resume_owed(key)  # 排队这会儿计时线程回了兜底、记了欠条：按欠条走
         return
     previous = frappe.session.user
+    late = False
     try:
         if found.get("user"):
             frappe.set_user(found["user"])
         with language.use(found.get("lang") or ""):
             messages = frappe.get_attr(found["resume"])(**(found.get("args") or {}))
             if messages:
-                settle(key, messages)
+                late = not settle(key, messages)  # 取不到「待回」：刚回过兜底
     except Exception:  # noqa: BLE001 —— 拼不出结果就等兜底；记日志
         frappe.db.rollback()
         frappe.log_error(title="LINE receipt resume failed", message=frappe.get_traceback()[-1500:])
     finally:
         frappe.set_user(previous)
+    if late and owes(key):
+        resume_owed(key)
 
 
 def after_commit(function) -> None:
@@ -214,5 +307,5 @@ def after_commit(function) -> None:
         function()
 
 
-__all__ = ["LIFE_SECONDS", "Timer", "WAIT_SECONDS", "LOADING_SECONDS", "after_commit", "forget", "pending", "resume", "settle",
-           "start", "wake", "wake_topic"]
+__all__ = ["LIFE_SECONDS", "OWED_SECONDS", "Timer", "WAIT_SECONDS", "LOADING_SECONDS", "after_commit", "drop_owed", "forget", "owes",
+           "pending", "resume", "resume_owed", "retry_key", "settle", "start", "wake", "wake_topic"]

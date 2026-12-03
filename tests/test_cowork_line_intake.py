@@ -903,6 +903,25 @@ class LineCardSaveTest(unittest.TestCase):
         self.assertEqual(unknown["text"], "Result unknown")
         self.assertEqual([item["action"]["type"] for item in unknown["quickReply"]["items"]], ["postback"])
 
+    def test_after_the_fallback_a_failure_is_pushed_and_a_success_is_not(self):
+        """12-03 NLT #6：回了兜底「录入中」之后推送有了结论：失败、结果不明推送一次（`line_receipt.resume_owed` 调 `owed`），成功不推。"""
+        start, _replies = self._waited()
+        self.assertEqual(start.call_args.kwargs["owed"], "pearnly_cowork.line.save.owed")
+
+        def owed(unknown=frozenset()):
+            with mock.patch.object(self.line_save, "_", side_effect=lambda text, *a, **k: text), \
+                    mock.patch("pearnly_core.account.line_login.entry_url", side_effect=lambda path: "https://t" + path), \
+                    mock.patch("pearnly_cowork.push.unknown.records", side_effect=lambda names: frozenset(unknown) & set(names)):
+                return self.line_save.owed("CWH-3")
+
+        self.assertIsNone(owed())  # 还在录入
+        self.after = {"last_push_status": "success", "last_push_reason": "", "last_push_record": "PR-1"}
+        self.assertEqual(owed(), [])
+        self.after = {"last_push_status": "manual", "last_push_reason": "push.disabled", "last_push_record": "PR-1"}
+        self.assertEqual(owed()[0]["text"], "Failed · T:push.disabled")
+        self.after = {"last_push_status": "manual", "last_push_reason": "ERR_TECHNICAL", "last_push_record": "PR-1"}
+        self.assertEqual(owed(unknown={"PR-1"})[0]["text"], "Result unknown")
+
     def test_a_receipt_already_there_is_the_answer_at_once(self):
         self.after = {"last_push_status": "success", "last_push_reason": "", "last_push_record": "PR-1"}
         start, replies = self._waited()

@@ -2863,6 +2863,28 @@ class CardSave(Web):
         self.express_row("held", "choice_needed:item", needed=[])
         self.assertEqual(resume()[0]["text"], "Failed · Pending")  # 读不到要选的项：照旧
 
+    def test_after_the_fallback_only_an_unwritten_result_is_pushed(self):
+        """12-03 NLT #6：回了兜底「录入中」之后才有结论：没写成的推送一次（`line_receipt.resume_owed` 调 `owed`），写成的不推。"""
+        from pearnly_core.line_ui import receipt as line_receipt
+        from pearnly_erp_portal.integrations import line_cards
+
+        self.linked.return_value = True
+        self.express_row("queued")
+        start = self.enterContext(patch.object(line_receipt, "start", return_value=True))
+        handlers._postback("U1", "buyer", "a=erp_save&n=LI-1", "tok")
+        self.assertEqual(start.call_args.kwargs["owed"], "pearnly_erp_portal.integrations.line_cards.owed")
+        owed = lambda: line_cards.owed("LI-1", "PD-1")  # noqa: E731
+        self.assertIsNone(owed())  # 还在排
+        self.express_row("held", "express.no_writer")
+        self.assertIsNone(owed())  # 每分钟自己再试：还算在录入
+        self.express_row("written", docnum="HP6911-0001")
+        self.assertEqual(owed(), [])  # 写成：不推
+        self.express_row("failed", "[WRITE_FAILED] 写入失败：索引重建超时")
+        pushed = owed()
+        self.assertEqual(len(pushed), 1)
+        self.assertTrue(pushed[0]["text"].startswith("Failed · "), pushed[0]["text"])
+        self.assertNotIn("索引", pushed[0]["text"])  # 不露 CC 的原文（#7）
+
     def test_view_result_answers_the_sender_with_the_current_state(self):
         self.doc.status, self.doc.purchase = "confirmed", "PD-1"
         self.express_row("queued")

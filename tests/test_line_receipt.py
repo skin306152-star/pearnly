@@ -55,6 +55,12 @@ class Redis:
     def expire(self, key, seconds):
         return True
 
+    def delete(self, key):
+        return 1 if self.values.pop(key, None) is not None else 0
+
+    def exists(self, key):
+        return int(key in self.values)
+
 
 REDIS = Redis()
 ENQUEUED, ERRORS = [], []
@@ -78,7 +84,11 @@ class Line(types.ModuleType):
         self.reset()
 
     def reset(self):
-        self.sent, self.loading, self.used = [], [], set()
+        self.sent, self.loading, self.used, self.pushed = [], [], set(), []
+
+    def push(self, to, messages, retry_key=""):
+        self.pushed.append((to, messages, retry_key))
+        return True
 
     def _send(self, token, messages):
         if token in self.used:
@@ -250,6 +260,75 @@ class LineReceiptTest(unittest.TestCase):
         self.timers.fire()
         self.assertEqual(LINE.sent, [("tok-1", FALLBACK)])
 
+    def test_after_the_fallback_a_failure_is_pushed_once_and_a_success_is_not(self):
+        # 12-03 NLT #6：兜底「录入中」之后失败了，收款员以为已入账。回过兜底的欠着结论：失败推送一次，成功不推
+        answers = {"RC-1": [None, RESULT], "RC-2": [[]]}
+        RESUMERS["product.owed"] = lambda name: answers[name].pop(0)
+        for key, name, token in (("k1", "RC-1", "tok-1"), ("k2", "RC-2", "tok-2")):
+            line_receipt.start(key, "U1", token, FALLBACK, resume="product.resume", owed="product.owed",
+                               args={"name": name})
+            self.timers.fire()
+        self.assertTrue(line_receipt.owes("k1") and line_receipt.owes("k2"))
+        found = json.loads(REDIS.values["site|pearnly:line:receipt-owed:k1"])
+        self.assertEqual((found["token"], found["to"]), ("", "U1"))  # 令牌不留：之后只能推送
+        self.assertTrue(line_receipt.wake("k1"))  # 没人在等、欠着：排推送的短任务
+        self.assertEqual(ENQUEUED[-1][0], "pearnly_core.line_ui.receipt.resume_owed")
+        line_receipt.resume_owed("k1")  # 还没结论：欠条留着
+        self.assertEqual(LINE.pushed, [])
+        self.assertTrue(line_receipt.owes("k1"))
+        line_receipt.resume_owed("k1")
+        self.assertEqual([(to, messages) for to, messages, _key in LINE.pushed], [("U1", RESULT)])
+        self.assertEqual(LINE.pushed[0][2], line_receipt.retry_key("k1", RESULT))  # 去重键：重跑也只算一条
+        self.assertFalse(line_receipt.owes("k1"))
+        line_receipt.resume_owed("k1")  # 销过账：不再推
+        line_receipt.resume_owed("k2")  # 成功：不推，销账
+        self.assertEqual(len(LINE.pushed), 1)
+        self.assertFalse(line_receipt.owes("k2"))
+        self.assertFalse(line_receipt.wake("k2"))
+
+    def test_no_debt_without_an_owed_function_or_when_the_result_came_in_time(self):
+        line_receipt.start("k", "U1", "tok-1", FALLBACK, resume="product.resume")
+        self.timers.fire()
+        self.assertFalse(line_receipt.owes("k"))  # 没登记 owed：和以前一样，下次进入时告诉
+        line_receipt.start("k2", "U1", "tok-2", FALLBACK, owed="product.owed")
+        line_receipt.settle("k2", RESULT)
+        self.timers.fire()
+        self.assertFalse(line_receipt.owes("k2"))  # 结论赶上了回复：不欠
+
+    def test_a_result_told_another_way_drops_the_debt(self):
+        RESUMERS["product.owed"] = lambda name: RESULT
+        line_receipt.start("k", "U1", "tok-1", FALLBACK, owed="product.owed", args={"name": "RC-1"})
+        self.timers.fire()
+        self.assertTrue(line_receipt.drop_owed("k"))  # 点了【查看结果】
+        line_receipt.resume_owed("k")
+        self.assertEqual(LINE.pushed, [])
+
+    def test_a_resume_that_loses_the_race_to_the_fallback_pushes_instead(self):
+        # 回执到时还在等、排的短任务跑起来前计时线程回了兜底：回复令牌已用过，结论改走欠条推送，不丢
+        RESUMERS["product.resume"] = lambda name: RESULT
+        RESUMERS["product.owed"] = lambda name: RESULT
+        line_receipt.start("k", "U1", "tok-1", FALLBACK, resume="product.resume", owed="product.owed",
+                           args={"name": "RC-1"})
+        self.assertTrue(line_receipt.wake("k"))
+        self.timers.fire()
+        line_receipt.resume("k")
+        self.assertEqual(LINE.sent, [("tok-1", FALLBACK)])
+        self.assertEqual([(to, messages) for to, messages, _key in LINE.pushed], [("U1", RESULT)])
+
+    def test_a_failing_owed_function_keeps_the_debt(self):
+        RESUMERS["product.owed"] = lambda name: 1 / 0
+        line_receipt.start("k", "U1", "tok-1", FALLBACK, owed="product.owed", args={"name": "RC-1"})
+        self.timers.fire()
+        line_receipt.resume_owed("k")
+        self.assertEqual(len(ERRORS), 1)
+        self.assertTrue(line_receipt.owes("k"))
+
+    def test_a_new_round_drops_the_old_debt(self):
+        line_receipt.start("k", "U1", "tok-1", FALLBACK, owed="product.owed")
+        self.timers.fire()
+        line_receipt.start("k", "U1", "tok-2", FALLBACK, owed="product.owed")
+        self.assertFalse(line_receipt.owes("k"))
+
     def test_the_wait_record_carries_the_language_and_the_sender(self):
         frappe.local.lang, frappe.session.user = "th", "b@x"
         line_receipt.start("k", "U1", "tok-1", FALLBACK, resume="product.resume")
@@ -271,7 +350,8 @@ BUILDERS = {ERP + "line_cards.py": {"entering"}, ERP + "line_collection.py": {"_
             COWORK + "save.py": {"_entering"}, COWORK + "flow.py": {"_wait_accounts"}}
 # 兜底函数（与「正在读取」那句的取法）只许这些函数用：把它交给 line_receipt.start 的，或【查看结果】答此刻状态的
 CALLERS = {"entering": {"result", "_await"},  # result：只在 final（再点保存 / 查看结果）时回录入中
-           "_result_messages": {"_release", "resume_release", "_show_result"},
+           # owed_release：回过兜底之后、只在已失败 / 退回时推结果（12-03 NLT #6），不会是「录入中」
+           "_result_messages": {"_release", "resume_release", "_show_result", "owed_release"},
            "_entering": {"reply", "show"}, "_wait_accounts": {"_ask_account"},
            "_wait_read": {"_pick_customer", "_answer_invoices_done"},
            "reading_text": {"_pick_customer"}}
