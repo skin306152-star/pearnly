@@ -38,6 +38,7 @@ from . import dbf_fields
 from . import dbf_detail
 from . import dbf_schema as S
 from . import product_master
+from . import shared_write as W
 from . import stock_location
 from . import stock_lookup
 from . import stock_units
@@ -81,7 +82,7 @@ def _gv(rec, field: str, default=""):
     return v.strip() if isinstance(v, str) else v
 
 
-def find_stock_item(account_dir: Path, name: str, code: str = "", rec=None) -> Optional[Dict]:
+def find_stock_item(account_dir: Path, name: str, code: str = "") -> Optional[Dict]:
     """按品名匹配客户既有库存商品(STKTYP=0)。返回 ``stock_lookup.balances`` 的结存(totbal / totval 总结存、mrembal / mremval 批次链)+ stkcod、acccod,或 None。
 
     **单次读取、返回真实结存**(不在此按 bal 过滤 —— 那会与建档侧的 find_stock_item_code 形成
@@ -91,9 +92,10 @@ def find_stock_item(account_dir: Path, name: str, code: str = "", rec=None) -> O
 
     扫描与比对键都走 stock_lookup:与建档侧共用一份口径,长名不会一边截一边不截。
 
-    ``rec``(记录式写入,``shared_write.Recorder``):结存叠加本单前面几行已记的增减,本单随单新建、还在待追加的库存品也算
+    记录式写入期间(``shared_write.recording``):结存叠加本单前面几行已记的增减,本单随单新建、还在待追加的库存品也算
     (同旧写法:前面的行已落盘,这里读到的就是写过之后的样子)。
     """
+    rec = W.current()
     if (code or "").strip():
         # 复核时选定了 Express 存货:只认这个码,码不在(被删 / 改成非库存)就停下交人重选,
         # 不回头按品名找、更不新建(2026-09-28 压测:按名找不到就建了重复存货)。
@@ -137,13 +139,22 @@ def _diag_no_positive(name: str, stmas: Path, matches: list) -> None:
         pass
 
 
+def _recorder(rec):
+    """写函数用的记录器:显式给的,没给取记录期间的当前记录器(``shared_write.recording``);都没有是调用方的错(旧的直写已删)。"""
+    rec = rec if rec is not None else W.current()
+    if rec is None:
+        raise RuntimeError("stock writes are recorded (shared_write.Recorder): no recorder given and none is recording")
+    return rec
+
+
 # ── 记录式写入（照写全路径，12-04）：本单记进 ``rec`` 的主档改动与待追加行，读的时候要看得到 ──────────────────
 
 _BALANCE_FIELDS = ("TOTBAL", "TOTVAL", "MREMBAL", "MREMVAL")
 
 
 def _pending_rows(rec, table: str) -> List[Tuple[int, Dict]]:
-    """本单待追加到 ``table`` 的行 → [(句柄, 值)]（键大写）；没有记录器回空。"""
+    """本单待追加到 ``table`` 的行 → [(句柄, 值)]（键大写）；``rec`` 没给取记录期间的当前记录器，都没有回空。"""
+    rec = rec if rec is not None else W.current()
     if rec is None:
         return []
     return [(handle, {str(k).upper(): v for k, v in values.items()}) for handle, values in rec.pending_items(table)]
@@ -188,7 +199,7 @@ def _recorded_rows(account_dir: Path, rec, *, code: str = "", name: str = "") ->
     return out
 
 
-def stock_accounts(account_dir: Path, acccod: str, rec=None) -> Tuple[str, str]:
+def stock_accounts(account_dir: Path, acccod: str) -> Tuple[str, str]:
     """ISACC[acccod] → (存货科目 ACCNUM01, COGS 科目 ACCNUM02)。缺一即抛(账套没配好)。
 
     采购入库侧(stock_purchase)只用得到存货科目,但同样要求 COGS 科目在位:少了它这批货
@@ -204,7 +215,7 @@ def stock_accounts(account_dir: Path, acccod: str, rec=None) -> Tuple[str, str]:
                 inv, cogs = _gv(r, "ACCNUM01"), _gv(r, "ACCNUM02")
                 if inv and cogs:
                     return inv, cogs
-        for _handle, row in _pending_rows(rec, "ISACC"):  # 本单随单新建的科目组（同旧写法：新行已落盘）
+        for _handle, row in _pending_rows(None, "ISACC"):  # 本单随单新建的科目组（同旧写法：新行已落盘）
             if str(row.get("ACCCOD") or "").strip() == acccod:
                 inv, cogs = str(row.get("ACCNUM01") or "").strip(), str(row.get("ACCNUM02") or "").strip()
                 if inv and cogs:
@@ -214,7 +225,7 @@ def stock_accounts(account_dir: Path, acccod: str, rec=None) -> Tuple[str, str]:
         t.close()
 
 
-def standard_cost(account_dir: Path, stkcod: str, rec=None) -> float:
+def standard_cost(account_dir: Path, stkcod: str) -> float:
     """STMAS.STNPR = 该品的标准成本。负库存出货就按它结转(真账 61EXP/61SKBAC 的负结存出货行
     XUNITPR 恰等于 STNPR,不是移动均价)。没配/为 0 → 返 0 = 没有成本基础,本行不结转。"""
     t = dbf.Table(str(Path(account_dir) / "STMAS.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
@@ -223,7 +234,7 @@ def standard_cost(account_dir: Path, stkcod: str, rec=None) -> float:
         for r in t:
             if not dbf.is_deleted(r) and _gv(r, "STKCOD") == stkcod:
                 return float(_gv(r, "STNPR") or 0)
-        for _handle, row in _pending_rows(rec, "STMAS"):  # 本单随单新建的品
+        for _handle, row in _pending_rows(None, "STMAS"):  # 本单随单新建的品（记录期间）
             if str(row.get("STKCOD") or "").strip() == stkcod:
                 return float(row.get("STNPR") or 0)
         return 0.0
@@ -271,7 +282,7 @@ def _sale_basis(
     """
     line = line or {}
     if item:
-        cost = standard_cost(account_dir, item["stkcod"], rec)
+        cost = standard_cost(account_dir, item["stkcod"])
         return _SaleBasis(
             stkcod=item["stkcod"],
             bal=item["mrembal"],
@@ -284,7 +295,7 @@ def _sale_basis(
     made = product_master.ensure_stock_item(
         account_dir, name, userid=userid, unit=unit, acccod=str(line.get("acccod") or acccod),
         stkgrp=str(line.get("stkgrp") or ""), negallow=str(line.get("negallow") or ""),
-        **({"rec": rec} if rec is not None else {}),
+        rec=rec,
     )
     return _SaleBasis(
         made.stkcod,
@@ -299,8 +310,9 @@ def _sale_basis(
     )
 
 
-def _acccod_of(account_dir: Path, stkcod: str, rec=None) -> str:
+def _acccod_of(account_dir: Path, stkcod: str) -> str:
     """这件库存品档上挂的科目组(刚随单新建的品:起点结存里没有它,按人填的成本结转时到档上取)。"""
+    rec = W.current()
     rows = (stock_lookup.find_rows_by_code(account_dir, stkcod, (stock_lookup.STOCK_TYPE,)) if rec is None
             else _recorded_rows(account_dir, rec, code=stkcod))
     return str(rows[0]["acccod"]) if rows else ""
@@ -340,10 +352,11 @@ def write_stock_lines(
     取价与批次栏照库存单同一套(``stock_costing``,K 系列 11-22):平均成本按主档批次链、先进先出按最早仍有剩余的批、分仓计价按这个仓的链;
     分仓计价出超的部分按 0(原生)。
 
-    ``rec``(记录式写入,``shared_write.Recorder``):明细行、主档增减、随单新建的存货都记进它,不落盘;None = 旧写法直写。
+    ``rec``(记录式写入,``shared_write.Recorder``;没给取记录期间的当前记录器):明细行、主档增减、随单新建的存货都记进它,不落盘。
     """
     from . import stock_costing
 
+    rec = _recorder(rec)
     costing = costing if costing is not None else {}
     book = costing.get("book")
     if book is None:
@@ -353,14 +366,11 @@ def write_stock_lines(
     line_modes: List[Dict] = []
     cogs_by_pair: Dict[Tuple[str, str], Decimal] = {}
     st = dbf.Table(str(Path(account_dir) / "STCRD.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
-    st.open(dbf.READ_WRITE if rec is None else dbf.READ_ONLY)
+    st.open(dbf.READ_ONLY)  # 只取栏位;明细行记进 ``rec``
     st_fields = {field.upper() for field in st.field_names}
 
     def append_line(row: Dict) -> None:
-        if rec is None:
-            S.append_stcrd(st, row)
-        else:
-            rec.append("STCRD", row, native=True)  # 同 ``append_stcrd``（= ``append_native``）
+        rec.append("STCRD", row, native=True)  # 行号类栏照原生右对齐(同以前的 ``append_stcrd``)
 
     try:
         for seq, it in zip(dbf_detail.line_numbers(items, seqs), items):
@@ -369,18 +379,18 @@ def write_stock_lines(
             unit_price = float(Decimal(str(it.get("unit_price") or "0")))
             amount = float(Decimal(str(it.get("amount") or "0")))
             unit = str(it.get("unit") or "")
-            item = find_stock_item(account_dir, name, str(it.get("code") or ""), rec=rec)
+            item = find_stock_item(account_dir, name, str(it.get("code") or ""))
             loc = stock_location.location_at(locations, seq - 1)
             if item:
                 book.extend([(item["stkcod"], loc or main)])
             if item and book.total_balance(item["stkcod"]) > 0:
                 # ① 复用(有正库存):真扣库存 + 照原生取价结转 COGS(``stock_costing``)
                 # 包装单位按 Express 主档系数换成库存单位动结存、算成本(stock_units;验收 10-25)
-                units = stock_units.resolve(account_dir, item["stkcod"], unit, qty, it.get("factor"), rec=rec)
+                units = stock_units.resolve(account_dir, item["stkcod"], unit, qty, it.get("factor"))
                 base = float(units.base_qty)
                 out = book.take(item["stkcod"], (item["stkcod"], loc or main), units.base_qty, posopr=S.STCRD_POSOPR, seq=seq)
                 cogs = float(out.value)
-                inv_acc, cogs_acc = stock_accounts(account_dir, item["acccod"], rec)
+                inv_acc, cogs_acc = stock_accounts(account_dir, item["acccod"])
                 row = account_rules.localize_stcrd(account_dir, S.stcrd_stock_out_row(
                         docnum,
                         seq,
@@ -397,7 +407,7 @@ def write_stock_lines(
                         rem_val=out.fields["MREMVAL"],
                         unit=units.unit,
                         depcod=depcod,
-                    ), units.unit, loc, rec=rec)
+                    ), units.unit, loc)
                 row.update(_chain_fields(out, st_fields))
                 append_line(S.with_salesman(stock_units.stamp(dbf_fields.priced_line(row, it, st_fields), units), slmcod,
                                                    st_fields))  # 明细行带单头销售员（照原生，11-12）
@@ -426,7 +436,7 @@ def write_stock_lines(
                     else:
                         cost = float(Decimal(str(it.get("cost") or "0")))
                         reason = REASON_COST_GIVEN if cost > 0 else reason
-                units = stock_units.resolve(account_dir, basis.stkcod, unit, qty, it.get("factor"), rec=rec)
+                units = stock_units.resolve(account_dir, basis.stkcod, unit, qty, it.get("factor"))
                 base = float(units.base_qty)
                 book.extend([(basis.stkcod, loc or main)])
                 out = book.take(basis.stkcod, (basis.stkcod, loc or main), units.base_qty, posopr=S.STCRD_POSOPR, seq=seq,
@@ -449,14 +459,14 @@ def write_stock_lines(
                         rem_val=out.fields["MREMVAL"],
                         unit=units.unit,
                         depcod=depcod,
-                    ), units.unit, loc, rec=rec)
+                    ), units.unit, loc)
                 row.update({name_: value for name_, value in _chain_fields(out, st_fields).items() if name_ != "XUNITPR"})
                 append_line(S.with_salesman(stock_units.stamp(dbf_fields.priced_line(row, it, st_fields), units), slmcod,
                                                    st_fields))  # 明细行带单头销售员（照原生，11-12）
                 if moves is not None:
                     moves.append(stock_location.move(row, stock_location.KIND_SALE))
                 if cogs:
-                    inv_acc, cogs_acc = stock_accounts(account_dir, basis.acccod or _acccod_of(account_dir, basis.stkcod, rec), rec)
+                    inv_acc, cogs_acc = stock_accounts(account_dir, basis.acccod or _acccod_of(account_dir, basis.stkcod))
                     key = (cogs_acc, inv_acc)
                     cogs_by_pair[key] = cogs_by_pair.get(key, Decimal("0")) + Decimal(
                         str(cogs)
@@ -513,29 +523,12 @@ def move_stmas(account_dir: Path, stkcod: str, qty, value, *, fields: Optional[D
     - ``fields``：同时要写的其他栏（盘点的 LASUPD / MLOTNUM）。
     只改还算数的行（软删的同码旧档不碰）；老表没有的栏不写。找不到这件品返回 False。
 
-    ``rec``（记录式写入，``shared_write.Recorder``）：不落盘。盘上的行整组记成一条比对后改（结存、批次链、单价与 ``fields`` 一起，旧值 = 读到的值；
+    ``rec``（记录式写入，``shared_write.Recorder``；没给取记录期间的当前记录器）：不落盘。盘上的行整组记成一条比对后改（结存、批次链、单价与 ``fields`` 一起，旧值 = 读到的值；
     单价是派生值，不能用按增量加——Express 同时改了这件品就冲突、整单撤回稍后重写）；同一张单同一件品多次改由记录器合并，每次在本单已记的
     新值上算（同旧写法每次重读刚写过的行）。本单随单新建、还在待追加的品，改那条待追加行的值。
     """
     qty, value = Decimal(str(qty)), Decimal(str(value))
-    if rec is not None:
-        return _record_stmas(account_dir, stkcod, qty, value, fields, lots, rec)
-    t = dbf.Table(str(Path(account_dir) / "STMAS.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
-    t.open(dbf.READ_WRITE)
-    try:
-        names = {name.upper() for name in t.field_names}
-        for r in S.live_rows(t):
-            if _gv(r, "STKCOD") != stkcod:
-                continue
-            with r as rec:
-                out = _stmas_moved(lambda field: _gv(rec, field), qty, value, fields, lots)
-                for key, val in out.items():
-                    if key in names:
-                        rec[key] = val
-            return True
-        return False
-    finally:
-        t.close()
+    return _record_stmas(account_dir, stkcod, qty, value, fields, lots, _recorder(rec))
 
 
 def _stmas_moved(read, qty: Decimal, value: Decimal, fields: Optional[Dict], lots) -> Dict:

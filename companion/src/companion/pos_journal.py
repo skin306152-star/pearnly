@@ -79,37 +79,21 @@ def journal_prefix(account_dir) -> Optional[str]:
     return found.pop() if len(found) == 1 else None
 
 
-def _bump_general_book(account_dir, prefix: str, rec=None) -> None:
+def _bump_general_book(account_dir, prefix: str, rec) -> None:
     """普通日记账单据簿(GL / 00 / 单别)的计数器 +1。只认这一行:通用的 ``_bump_isrun`` 按单别 + JNLTYP 找,
     这一行 JNLTYP 是空的,会找不到。计数器空着(真账套就是这样,Express 自己不往里记数)或不是数字就不动。
-    ``rec``(记录式写入):记成比对后改(旧值 = 读到的号;一张单几次 +1 由记录器合并),Express 同时取过号 → 冲突、整单撤回稍后再写。"""
-    if rec is not None:
-        t = _open(Path(account_dir), "ISRUN", dbf.READ_ONLY)
-        try:
-            for r in S.live_rows(t):
-                if _is_general_book(r) and (r.PREFIX or "").strip() == prefix:
-                    number = dbf.recno(r) + 1
-                    cur = str(rec.current("ISRUN", number, "DOCNUM", r["DOCNUM"]) or "").strip()
-                    try:
-                        nxt = int(cur) + 1
-                    except ValueError:
-                        return
-                    rec.swap("ISRUN", number, {"DOCNUM": (r["DOCNUM"], str(nxt).zfill(len(cur)))})
-                    return
-        finally:
-            t.close()
-        return
-    t = _open(Path(account_dir), "ISRUN", dbf.READ_WRITE)
+    记成比对后改(旧值 = 读到的号;一张单几次 +1 由记录器合并),Express 同时取过号 → 冲突、整单撤回稍后再写。"""
+    t = _open(Path(account_dir), "ISRUN", dbf.READ_ONLY)
     try:
         for r in S.live_rows(t):
             if _is_general_book(r) and (r.PREFIX or "").strip() == prefix:
-                cur = (r.DOCNUM or "").strip()
+                number = dbf.recno(r) + 1
+                cur = str(rec.current("ISRUN", number, "DOCNUM", r["DOCNUM"]) or "").strip()
                 try:
                     nxt = int(cur) + 1
                 except ValueError:
                     return
-                with r as rec:
-                    rec.DOCNUM = str(nxt).zfill(len(cur))
+                rec.swap("ISRUN", number, {"DOCNUM": (r["DOCNUM"], str(nxt).zfill(len(cur)))})
                 return
     finally:
         t.close()
@@ -162,26 +146,29 @@ def write(account_dir, prefix: str, *, docnum: str, docdat, docdate_be: str, cas
     """逐种付款方式记一张凭证「借 收款科目 / 贷 现金」(与销售单同一套开表、分录行与计数器写法);``reverse`` 退货单反过来记
     「借 现金 / 贷 收款科目」。返回 ``[{voucher, acc, amount}]``。
 
-    ``rec``(记录式写入,``shared_write.Recorder``):凭证头、分录、计数器都记进它,不落盘。科目余额标待重算(GLBAL)要整张单的分录一次算
-    (同一记录器里分两次算会互相看不见):给了 ``lines_out`` 就把分录行交给调用方汇总,没给才在这里 ``rec.extend(glbal_mark.ops(...))``。"""
+    ``rec``(记录式写入,``shared_write.Recorder``;没给取记录期间的当前记录器):凭证头、分录、计数器都记进它,不落盘。科目余额标待重算
+    (GLBAL)要整张单的分录一次算(同一记录器里分两次算会互相看不见):给了 ``lines_out`` 就把分录行交给调用方汇总,没给才在这里
+    ``rec.extend(glbal_mark.ops(...))``。"""
+    from . import shared_write as W
+
+    rec = rec if rec is not None else W.current()
+    if rec is None:
+        raise RuntimeError("POS vouchers are recorded (shared_write.Recorder): no recorder given and none is recording")
     written: List[Dict] = []
-    gj = _open(Path(account_dir), "GLJNL", dbf.READ_WRITE if rec is None else dbf.READ_ONLY)
+    gj = _open(Path(account_dir), "GLJNL", dbf.READ_ONLY)
     try:
         for row in transfers:
-            voucher = _next_voucher(gj, prefix, docdate_be, rec.pending("GLJNL") if rec is not None else ())
+            voucher = _next_voucher(gj, prefix, docdate_be, rec.pending("GLJNL"))
             descrp = fit(f"{row.get('label') or ''} {docnum}".strip(), _GL_DESCRP)
             head = S.journal_stamp(gj, {"JNLTYP": GENERAL_JOURNAL, "VOUDAT": docdat, "VOUCHER": voucher, "DESCRP": descrp,
                                         "TRNSTAT": "P", "DOCSTAT": "N", "CREBY": S.PEARNLY_USERID},  # 机器标记
                                    userid=userid)  # 稽核栏照原生（``dbf_schema.journal_stamp``）
-            if rec is None:
-                gj.append(head)
-            else:
-                rec.append("GLJNL", head, native=False)  # 同 ``table.append``
+            rec.append("GLJNL", head, native=False)  # 同 ``table.append``
             written.append({"voucher": voucher, "acc": str(row["acc"]), "amount": Decimal(str(row["amount"])),
                             "descrp": descrp})
     finally:
         gj.close()
-    gi = _open(Path(account_dir), "GLJNLIT", dbf.READ_WRITE if rec is None else dbf.READ_ONLY)
+    gi = _open(Path(account_dir), "GLJNLIT", dbf.READ_ONLY)
     lines = []
     for item in written:
         debit, credit = (cash_acc, item["acc"]) if reverse else (item["acc"], cash_acc)
@@ -191,15 +178,10 @@ def write(account_dir, prefix: str, *, docnum: str, docdat, docdate_be: str, cas
                               depcod, departmental))
     try:
         for line in lines:
-            if rec is None:
-                S.append_native(gi, S.journal_stamp(gi, line))
-            else:
-                rec.append("GLJNLIT", S.journal_stamp(gi, line), native=True)
+            rec.append("GLJNLIT", S.journal_stamp(gi, line), native=True)
     finally:
         gi.close()
-    if rec is None:
-        glbal_mark.mark(account_dir, lines)  # 科目余额对应格标待重算（照 Express 原生，11-12）
-    elif lines_out is not None:
+    if lines_out is not None:
         lines_out.extend(lines)
     else:
         rec.extend(glbal_mark.ops(account_dir, lines))
