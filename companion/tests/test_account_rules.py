@@ -155,3 +155,25 @@ def test_updating_a_row_keeps_its_undecodable_bytes(acct):
         t.close()
     data = (acct / "ARMAS.DBF").read_bytes()
     assert b"KE\x90\x99ME" in data and b"06" in data
+
+
+def test_party_terms_read_through_the_index_match_the_whole_table_read(acct, monkeypatch):
+    """第二轮读表提速（12-04）：对方档按 SUPCOD / CUSCOD 索引只读那几行（``cdx_lookup``）；这里用整表扫描实现的假索引
+    （同 runner 语义：未删行、行号升序）切到「按索引」分支，结果与整表读相同。"""
+    from companion import cdx_lookup
+
+    whole = (R.party_terms(acct, "APMAS", "S001"), R.party_terms(acct, "APMAS", "NOPE"))
+    asked = []
+
+    def by_index(account_dir, table, field, value, deleted=False):
+        asked.append((table, field, value))
+        t = dbf.Table(str(Path(account_dir) / f"{table}.DBF"), codepage=S.CODEPAGE)
+        t.open(dbf.READ_ONLY)
+        try:
+            return [i + 1 for i, r in enumerate(t) if str(r[field] or "").strip() == value and not dbf.is_deleted(r)]
+        finally:
+            t.close()
+
+    monkeypatch.setattr(cdx_lookup, "find", by_index)
+    assert (R.party_terms(acct, "APMAS", "S001"), R.party_terms(acct, "APMAS", "NOPE")) == whole
+    assert ("APMAS", "SUPCOD", "S001") in asked
