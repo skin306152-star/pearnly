@@ -779,6 +779,20 @@ class Runner(unittest.TestCase):
                 patch.object(prune, "delete", lambda ids: gone.extend(ids) or {"deleted": len(ids), "failed": {}}):
             prune.delete_unused("erp", object(), [f"m{i}" for i in range(100)])
         self.assertEqual(len(gone), prune.PER_RUN)
+        # 删完了、释放锁时出错：照样报删了几套（不能写成 0）
+        class Lost:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                raise RuntimeError("LockNotOwnedError: Cannot release a lock that's no longer owned")
+
+        with patch.object(prune, "_lock", lambda product: Lost()), \
+                patch.object(prune, "site_facts", lambda product, module: {"keep": set()}), \
+                patch.object(prune, "delete", lambda ids: {"deleted": len(ids), "failed": {}, "rate_limited": False}):
+            done = prune.delete_unused("erp", object(), ["a", "b"])
+        self.assertEqual(done["deleted"], 2)
+        self.assertIn("LockNotOwnedError", done["lock_error"])
 
     def test_the_delete_rereads_what_is_in_use_under_the_publish_lock(self):
         """计划与真删之间发布切了配置：此刻新引用的不删；锁与发布同一把。"""

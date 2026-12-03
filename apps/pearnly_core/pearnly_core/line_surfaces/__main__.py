@@ -203,6 +203,8 @@ def prune_channels(product, *, apply, only_sites=(), blocked=(), emit=None) -> d
                 if done["failed"]:
                     summary["failed"][label] = done["failed"]
                     rehearsal_failed |= rehearsal
+                if done.get("lock_error"):
+                    line_row["lock_error"] = done["lock_error"]
                 for site in row["sites"]:
                     # 删完逐站回读：现在该挂的每一套都还在
                     state = _in_site(site, lambda: line_surfaces.declared(product)[0].drift())  # loop-query: 同上，逐站

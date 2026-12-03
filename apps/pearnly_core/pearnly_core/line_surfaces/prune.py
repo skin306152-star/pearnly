@@ -104,9 +104,17 @@ PER_RUN = 35
 
 def delete_unused(product: str, module, menu_ids, limit=PER_RUN) -> dict:
     """拿着发布锁、按此刻重新读的保留集合再筛一遍，然后删前 ``limit`` 套（计划与真删之间若有发布切了配置，新引用的不会被删）。"""
-    with _lock(product):
-        keep = site_facts(product, module)["keep"]
-        return delete([menu_id for menu_id in menu_ids if menu_id not in keep][:limit])
+    result = None
+    try:
+        with _lock(product):
+            keep = site_facts(product, module)["keep"]
+            result = delete([menu_id for menu_id in menu_ids if menu_id not in keep][:limit])
+    except Exception as exc:
+        # 删完了、只是释放锁出错（12-03 窗口 5：LockNotOwnedError，汇总因此写成删了 0 套、实际删了 129 套）：如实报删了几套，并记下锁的问题
+        if result is None:
+            raise
+        result["lock_error"] = repr(exc)[:160]
+    return result
 
 
 def delete(menu_ids) -> dict:
