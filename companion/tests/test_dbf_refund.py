@@ -973,3 +973,27 @@ def test_the_duplicate_check_reads_only_rows_added_since_the_last_time(book, mon
     monkeypatch.setattr(dbf.Table, "__iter__", lambda t: scans.append("iter:" + Path(t.filename).stem.upper()) or real_iter(t))
     assert dbf_refund.existing(book, entry, day) is None
     assert not [name for name in scans if name.endswith("ARTRN")]
+
+
+def test_an_old_refund_moved_to_another_original_in_express_is_still_found_like_the_whole_table_read(book):
+    """水位之前的老退货单在 Express 里被原地改了原单号（SONUM）/ 日期：判重按行号读现值，与整表读逐项一致——改走的那张不再算原单的，
+    改成这张原单的照样认出（按参考号那一路找到它的行号）。"""
+    second_sale = _sale(qty=2)
+    second_sale.update(ref_no="SI2569-000002")
+    other = _write(book, second_sale)
+    assert other.ok
+    payload = _refund()
+    entry, day = _entry(payload), dt.date(2026, 10, 26)
+    written = _write(book, copy.deepcopy(payload))
+    assert written.ok
+    assert dbf_refund.existing(book, entry, day) == (written.docnum, CUSTOMER)   # 记进水位文件
+    moved = _refund(against=other.docnum)                                     # 同一参考号、挂另一张原单的退货
+    moved_entry = _entry(moved)
+    _edit_artrn(book, written.docnum, SONUM=other.docnum)                     # Express 里把老退货单改挂到另一张原单
+    for e in (entry, moved_entry):
+        assert dbf_refund.existing(book, e, day) == dbf_refund._existing_scan(book, e, day)
+    assert dbf_refund.existing(book, moved_entry, day) == (written.docnum, CUSTOMER)
+    assert dbf_refund.existing(book, entry, day) is None
+    _edit_artrn(book, written.docnum, DOCDAT=dt.date(2026, 10, 27))          # 改了日期：两种读法都不再算
+    for e in (entry, moved_entry):
+        assert dbf_refund.existing(book, e, day) == dbf_refund._existing_scan(book, e, day) is None
