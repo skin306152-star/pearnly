@@ -82,6 +82,18 @@ def test_item_missing_from_master():
     assert recs[0]["outcome"] == "blocked" and recs[0]["reason"] == "item_missing"
 
 
+def test_an_empty_header_written_before_the_item_was_found_is_voided_when_abandoned():
+    """12-03 MRERP03 实机：点进明细格时 Express 已占号写下 0 行表头（RR0000318），品码查不到、引擎放弃：取消后单号格就是它，
+    照「放弃即作废」作废（两道闸都过：这一张开录后才出现、批次放行），不留一张有效的空单。"""
+    d = Draft("X-RR", "RR", "2026-10-22", "P001", [Line("NOPE", "1", "10.00")], ref_no="Z1")
+    recs, sim, _, _ = run_docs([d], items=("501780",), inject={"prewrite_on_grid": True})
+    rec = recs[0]
+    assert rec["outcome"] == "blocked" and rec["reason"] == "item_missing"
+    assert rec["voided"] == ["RR0000001"] and "void_refused" not in rec
+    assert [r["DOCSTAT"] for r in sim.book["APTRN"] if r["DOCNUM"] == "RR0000001"] == ["C"]
+    assert sim.esc_pressed == 0 and not sim.editing
+
+
 def test_unknown_dialog_escalates_from_haiku_to_opus():
     d = samples()[0]
     recs, _, site, _ = run_docs([d], inject={"party:P001": {"text": "ข้อความใหม่ 9999"}},

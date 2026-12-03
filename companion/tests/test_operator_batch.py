@@ -198,6 +198,18 @@ def test_void_gate_only_allows_documents_new_in_this_batch_and_not_saved(tmp_pat
     assert all(r2.get("DOCSTAT") != "C" for r2 in r.book.sim.book["APTRN"] if r2["DOCNUM"] in saved + ["HP0000099"])
 
 
+def test_an_empty_header_left_by_an_abandoned_document_is_voided_by_the_batch_gate(tmp_path):
+    """12-03 MRERP03：点进明细格时 Express 已占号写下 0 行表头，品码查不到、引擎放弃。正式批次的第二道闸（本批次开录后新建、
+    不是本批已存好的）放行，这张空单照「放弃即作废」作废，不报成要人去作废的空单头（实验脚本的闸恒为否才留下了 RR0000318）。"""
+    drafts = [Draft("X", "RR", "2026-10-20", "P001", [Line("NOPE", "1", "1.00")], ref_no="Q")] + samples()[1:2]
+    r, sim, *_ = make(tmp_path, drafts, inject={"prewrite_on_grid": True})
+    state = r.run()
+    doc = state.doc("X")
+    assert doc.voided == ["RR0000001"] and doc.placeholders == []
+    assert [x["DOCSTAT"] for x in sim.book["APTRN"] if x["DOCNUM"] == "RR0000001"] == ["C"]
+    assert state.doc(drafts[1].doc_id).status == K.SAVED
+
+
 def test_a_held_document_handed_back_after_a_choice_is_entered_again(tmp_path):
     """10-30 实机：任务里选了选项，站点按原批次号把「等人」的这张交回，CC 原样回了上次的结果、没去录。改为换上新草稿重录。"""
     from dataclasses import replace

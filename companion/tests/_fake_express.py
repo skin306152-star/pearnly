@@ -606,6 +606,8 @@ class FakeExpress:
             if self.editing and not self.dialogs:
                 if not self.grid:
                     self.grid.append({})
+                if self.inject.get("prewrite_on_grid"):
+                    self._prewrite()  # 12-03 MRERP03 实机：点进明细格、还没认出品码，表头就已占号写入（RR0000318）
                 # 行号栏可编辑的账套：点品码栏，新行的焦点却停在最左的行号栏（11-19 测试机2 NLTTEST / TEST2 打开 INSERTIT 复现）
                 self._set_focus(("grid", 0, "no" if self.inject.get("line_no_column") else "item"))
             return {"xy": [210, 471]}
