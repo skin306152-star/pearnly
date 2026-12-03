@@ -382,7 +382,8 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null }> = ({ 
     const key = `${view.run}:${view.version}`;
     if (rerouted.current === key) return;
     rerouted.current = key;
-    void rerouteGuide(view.run).then(setView, (err) => reportCaught(err, "guide-reroute"));
+    // 没请成（网络一时不通）：下次取到卡再请；服务端在作答 / 确定前也会补改投
+    void rerouteGuide(view.run).then(setView, (err) => { rerouted.current = ""; reportCaught(err, "guide-reroute"); });
   }, [view, busy]);
   const frame = useRef<HTMLDivElement>(null);
   useRevealStep(frame, view, acted);

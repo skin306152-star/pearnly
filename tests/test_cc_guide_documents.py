@@ -302,6 +302,19 @@ class Walk(Base):
         [after] = [d for d in self.docs.values() if d.name != name]
         self.assertEqual((after.business, json.loads(after.documents)["doc_ids"]), ("sales", ["I:2"]))
 
+    def test_no_reroute_while_a_ticket_waits_for_the_chart_and_answering_reroutes_first(self):
+        # 审查 12-03：等读账套的票判定还没给方向，那时判会把销售票永远留在采购卡；页面那次没请成时作答前服务端补改投
+        self.directions = {"I:1": "purchase", "I:2": "sales"}
+        self.waiting = {"I:2": "reading chart"}
+        name = self._guessed_card()
+        self.assertNotIn("reroute", run.view(self.docs[name]))
+        self.assertNotIn("routed", json.loads(self.docs[name].documents))
+        self.waiting = {}
+        self.assertTrue(run.view(self.docs[name])["reroute"])
+        found = run.answer(name, {"answers": []}, run.view(self.docs[name])["version"])
+        self.assertEqual(found["outcome"], run.CHANGED)
+        self.assertEqual(json.loads(self.docs[name].documents)["only"], ["I:1"])
+
     def test_tickets_of_the_opened_direction_stay_and_a_card_with_a_chosen_business_is_never_rerouted(self):
         self.directions = {"I:1": "purchase", "I:2": "purchase"}
         name = self._guessed_card()

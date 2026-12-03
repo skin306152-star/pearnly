@@ -409,9 +409,15 @@ def route(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, 
     if not st.get("guessed") or st.get("routed") or not st["batches"]:
         return None
     now = stage(guide_decl, doc, ctx)
-    if now["stage"] == READING or not now["doc_ids"]:
+    if not _route_ready(now):
         return None
     return route_of(str(ctx.get("business") or ""), now.get("found") or {}, now["doc_ids"]) or {}
+
+
+def _route_ready(now: Mapping[str, Any]) -> bool:
+    """识别完、而且没有在等电脑读账套的票（等着的票判定还没给方向，现在判会把销售票留在采购卡、之后不再分）。"""
+    return now["stage"] != READING and bool(now["doc_ids"]) \
+        and not _fact_docs(now.get("found") or {}, card_contracts.WAITING)
 
 
 def routed(doc, found: Mapping[str, Any]) -> None:
@@ -484,7 +490,7 @@ def view(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, A
     now = stage(guide_decl, doc, ctx)
     out: Dict[str, Any] = {"stage": now["stage"]}
     st = state(doc)
-    if st.get("guessed") and not st.get("routed") and now["stage"] != READING and now["doc_ids"]:
+    if st.get("guessed") and not st.get("routed") and _route_ready(now):
         out["reroute"] = True   # 没点业务交的票识别完了：页面随即调一次 `guide_reroute` 按票面方向改投（GET 不写库）
     operator = state(doc).get("operator")
     if operator:

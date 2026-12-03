@@ -150,6 +150,9 @@ class ComposerTests(unittest.TestCase):
         busy = Engine([{"name": "GR-9", "business": "sales", "status": "reviewing", "documents": json.dumps({"batches": ["B1"]})}])
         self.assertEqual(self._plan(busy, Row(session_id="s1", business="")), {"busy": "sales", "files": ["file_1", "file_2"]})
         self.assertEqual(busy.started, [])   # 在办的卡不被新开的作废
+        taking = Engine([{"name": "GR-7", "business": "sales", "status": "asking", "documents": "{}"}])
+        self.assertEqual(self._plan(taking, Row(session_id="s1", business="")),   # 交进点了业务开的那张：按它的业务、不改投
+                         {"business": "sales", "run": "GR-7", "files": ["file_1", "file_2"]})
         engine = Engine()
         for row, text in ((Row(session_id="s1", business="collection"), "x /uploads/ y"),   # 表单业务：卡上自己交凭证
                           (Row(session_id="s1", business="stocktake"), "x /uploads/ y"),    # 没点名单据函数

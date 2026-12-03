@@ -98,11 +98,16 @@ def plan(row: Mapping[str, Any], text: str) -> Dict[str, Any]:
             busy = next((item for item, found in open_runs.items() if found is None), "")
             if busy:
                 return {"busy": busy, "files": ids}   # 有张单据卡还在办（已过交文件）：不另开（会把它作废）
-            name = next((found for found in open_runs.values() if found), "")
-            if not name:
-                from pearnly_core.assistant.guide import run
+            taking = next(((item, found) for item, found in open_runs.items() if found), None)
+            if taking:
+                # 交进开着、还在交文件的那张（点过业务开的就按它的业务，不改投；没点业务开的照旧按票面改投）
+                from pearnly_core.assistant.guide import documents, run
 
-                name = str(run.start(row.session_id, first, guessed=True).get("run") or "")
+                guessed = bool(documents.state(frappe.get_doc(run.DOCTYPE, taking[1])).get("guessed"))
+                return {"business": taking[0], "run": taking[1], "files": ids, **({"guessed": True} if guessed else {})}
+            from pearnly_core.assistant.guide import run
+
+            name = str(run.start(row.session_id, first, guessed=True).get("run") or "")
             return {"business": first, "run": name, "files": ids, "guessed": True} if name else {}
     except Exception:  # noqa: BLE001 — 接不住就照旧发消息（模型按说明处理），不让这句发不出
         frappe.db.rollback()

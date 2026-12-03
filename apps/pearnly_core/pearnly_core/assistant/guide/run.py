@@ -650,6 +650,8 @@ def answer(name: str, given: Mapping[str, Any], version: int | None = None) -> D
     if not isinstance(given, Mapping) or not given:
         frappe.throw(_("Invalid request"))
     if _documents(guide):
+        if _rerouted(guide, doc):
+            return {**_shown(doc), "outcome": CHANGED}   # 没点业务交的票此刻才改投（页面那次没请成）：卡变了，页面重取再答
         return _answer_documents(guide, doc, given)
     answers = _answers(doc)
     decided = _decided(guide, doc, answers)
@@ -850,6 +852,8 @@ def confirm(name: str, version: int, seen: str | None = None) -> Dict[str, Any]:
         return {**_shown(doc), "outcome": REFUSED}
     if int(version) != int(doc.version or 0):
         return {**_shown(doc), "outcome": CHANGED}
+    if _documents(guide) and _rerouted(guide, doc):
+        return {**_shown(doc), "outcome": CHANGED}
     if doc.business not in registry.offered().get(now["mode"], []):
         frappe.throw(_("Not permitted"), frappe.PermissionError)
     if _stopped_since(doc, now):
@@ -976,24 +980,36 @@ def reroute(name: str) -> Dict[str, Any]:
     """没点业务交的票识别完了（页面见到 ``reroute`` 随即调）：按票面方向改投——全是另一个方向就把这张卡改成那项业务；混批这张卡
     留下本方向的，另一个方向的排在这张办完（确定 / 取消）后接着开。已改投过、不是这类、已结束的原样回。"""
     doc, guide, _now = _checked(name)
-    if doc.status not in OPEN or not _documents(guide):
-        return _shown(doc)
+    if doc.status in OPEN and _documents(guide):
+        _rerouted(guide, doc)
+    return _shown(doc)
+
+
+def _can_open(business: str, session_id: str) -> bool:
+    """这段对话此刻能不能开这项按单据的业务（同 :func:`start` 的核法：声明、点名的产品函数、模式、账本种类）。"""
+    guide = registry.find(business)
+    mode = _conversation(session_id)["mode"]
+    return bool(guide and _documents(guide) and all(guide.get(key) for key in DOCUMENT_HOOKS)
+                and mode in guide["modes"] and business in registry.offered().get(mode, [])
+                and registry.fits_ledger(guide, registry.ledger_of(session_id)))
+
+
+def _rerouted(guide: Mapping[str, Any], doc) -> bool:
+    """没点业务交的票此刻该改投就改投、存下（锁着这一行调）；回有没有改。还在识别 / 等读账套、已改投过的不动。"""
     found = _docs().route(guide, doc, _ctx(doc, _answers(doc)))
     if found is None:
-        return _shown(doc)
+        return False
     if found.get("switch"):
-        target = registry.find(found["switch"])
-        mode = _conversation(doc.session_id)["mode"]
-        if target and _documents(target) and found["switch"] in registry.offered().get(mode, []):
+        if _can_open(found["switch"], doc.session_id):
             doc.business = found["switch"]
         found = {}
-    elif found.get("next") and found["next"]["business"] not in registry.offered().get(_conversation(doc.session_id)["mode"], []):
+    elif found.get("next") and not _can_open(found["next"]["business"], doc.session_id):
         found = {}   # 这个模式开不了另一项业务：都留在这张卡（写账照票面方向判）
     _docs().routed(doc, found)
     doc.version = int(doc.version or 0) + 1
     _save(doc)
     _announce(doc)
-    return _shown(doc)
+    return True
 
 
 def _open_next(doc) -> None:
