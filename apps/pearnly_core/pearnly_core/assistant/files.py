@@ -191,7 +191,7 @@ COMMIT_VIA = ("send", "guide")
 HANDED = "handed"  # 会话目录下记「已交出」的子目录（一份一个空标记文件，随删对话一起删）
 
 
-def commit(row, file_ids, via) -> list[str]:
+def commit(row, file_ids, via, guided=()) -> list[str]:
     """**唯一入口**：用户明确交出了输入框（或引导卡）里已上传的这几份（``via``：send = 输入框点发送，guide = 引导卡上提交）。
     两种会话都成立：只认这段对话里用户上传、本站留了一份的；给每份记「已交出」（之后 ``drop`` 不再删它）；回认下的文件编号，
     引导引擎按它把文件交给对应的业务函数。直写会话到此为止（不触发识别）；代录会话这一刻才进对话、提交后由后台存原件并交识别
@@ -208,7 +208,10 @@ def commit(row, file_ids, via) -> list[str]:
     if row.get("operator_task"):
         from pearnly_core.express_operator import uploads
 
-        _queue_start(row, uploads.commit(row.operator_task, ids))
+        # ``guided``：这几份已交给引导卡（`guide.composer`，输入框交票进引导），由引导交文件那一题交识别、记进任务，这里不再另排
+        # （两个后台任务同时按同一请求键交产品，ERP 收单按请求键查重不加锁，会各建一条）
+        skip = {str(item) for item in guided or ()}
+        _queue_start(row, [key for key in uploads.commit(row.operator_task, ids) if key not in skip])
     return ids
 
 

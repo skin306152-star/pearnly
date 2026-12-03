@@ -1130,8 +1130,9 @@ def send(session_id, text) -> dict:
         from pearnly_core.assistant import files as chat_files
 
         # 交出可重入（同几份再交不重记、不重复识别），撞冲突整笔重来是安全的
+        guided = list(planned.get("files") or ()) if planned.get("run") else []
         _mark_after_send("Assistant attachment hand-over failed",
-                         lambda: chat_files.commit(row, chat_files.ids_in(row, text), via="send"))
+                         lambda: chat_files.commit(row, chat_files.ids_in(row, text), via="send", guided=guided))
         waits.quietly("Assistant composer files queue failed", lambda: _composer().queue(planned))
     # 发出成功才算这段对话有了动静：最后活动时间记成现在（侧栏「上次更新」按它排；CC 回复时由 relay 再记）
     context.active(row.name)

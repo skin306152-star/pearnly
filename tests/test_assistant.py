@@ -1088,7 +1088,9 @@ class RelayTests(unittest.TestCase):
         send = (CORE / "assistant/sessions.py").read_text(encoding="utf-8").split("def send(", 1)[1].split("\ndef ", 1)[0]
         # 这条消息发出后才把它带着的那几份记进对话（上传卡片排在消息后面），提交后才交识别
         self.assertLess(send.index("api.post(remote, batch)"),
-                        send.index('chat_files.commit(row, chat_files.ids_in(row, text), via="send")'))
+                        send.index('chat_files.commit(row, chat_files.ids_in(row, text), via="send", guided=guided)'))
+        # 已交给引导卡的那几份（输入框交票进引导，含代录）只记交出、不另排识别：由引导交文件那一题交（12-03 3c）
+        self.assertIn("if key not in skip", (CORE / "assistant/files.py").read_text(encoding="utf-8"))
         queue = (CORE / "assistant/files.py").read_text(encoding="utf-8").split("def _queue_start(", 1)[1].split("\ndef ", 1)[0]
         self.assertIn("enqueue_after_commit=True", queue)
 
@@ -2773,7 +2775,7 @@ class NoticeTests(unittest.TestCase):
                                    get_value=lambda *a, **k: None, rollback=lambda: None)
         planned = {"business": "purchase", "run": "GR-1", "files": ["file_1"]}
         composer = types.SimpleNamespace(plan=mock.Mock(return_value=planned), queue=lambda found: queued.append(found))
-        files = types.SimpleNamespace(commit=lambda row, ids, via: ids, ids_in=lambda row, text: ["file_1"])
+        files = types.SimpleNamespace(commit=lambda row, ids, via, guided=(): ids, ids_in=lambda row, text: ["file_1"])
         note = "\n\n[Attached file, mounted read-only in the sandbox:\n- z1.png → /mnt/session/uploads/file_1/z1.png]"
         with mock.patch.object(sessions, "owned", return_value=row), \
                 mock.patch.object(sessions, "segment_for_turn", return_value="sesn_mine1"), \

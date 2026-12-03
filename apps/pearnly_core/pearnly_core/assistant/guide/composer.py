@@ -10,7 +10,8 @@
   交不成卡停在交文件那一题，用户在卡上再交。识别按对话文件编号去重（产品 ``intake`` 的请求键），模型再调识别工具也不会再扣一次。
 - 没选业务、这个产品这个模式有按单据的业务：不猜方向，告诉模型问一次是哪项业务，再用 ``pearnly_guide`` 带 ``business`` 与 ``files`` 开
   （:func:`open_with_files`，打字路径同一个入口）。
-- 代录会话：发出即由代录任务识别（``files.start_sent``），开始卡照旧，这里不接。
+- 代录会话同一套（12-03 用户：引导式为主，代录交票也出引导卡）：按代录模式能开的业务判；引导交文件那一题照旧经
+  ``files.commit(via="guide")`` 记进这次代录任务，识别请求键同一个文件编号，与发出时的 ``files.start_sent`` 不会重复识别、重复扣费。
 
 识别完照引导走题卡、复核、确定，确定前不写账（11-09「识别后必须复核再录」）。
 """
@@ -35,6 +36,10 @@ def documents_businesses(session_id: str, mode: str) -> List[str]:
     return [guide["id"] for guide in registry.declared()
             if guide["id"] in offered and guide.get("source") == d.DOCUMENTS
             and all(guide.get(key) for key in d.DOCUMENT_HOOKS)]
+
+
+def _mode(row: Mapping[str, Any]) -> str:
+    return "operator" if row.get("operator_task") else "chat"
 
 
 def _run_taking_files(session_id: str, business: str) -> str | None:
@@ -67,15 +72,13 @@ def plan(row: Mapping[str, Any], text: str) -> Dict[str, Any]:
     """发出前（`sessions.send`）：这句带着的本人上传文件怎么接。回 ``{"business", "run", "files"}``（交进这次引导，引导已开好）/
     ``{"ask": [业务…], "files"}``（没选业务，叫模型问一次）/ ``{"busy": 业务, "files"}``（同业务的卡还开着、已过交文件）/
     ``{}``（不接）。出错不挡发消息，只记日志。"""
-    if row.get("operator_task"):
-        return {}
     from pearnly_core.assistant import files
 
     ids = files.ids_in(row, text)[:FILES_MAX]
     if not ids:
         return {}
     try:
-        offered = documents_businesses(row.session_id, "chat")
+        offered = documents_businesses(row.session_id, _mode(row))
         business = str(row.get("business") or "")
         if business in offered:
             name = _run_taking_files(row.session_id, business)
@@ -132,11 +135,9 @@ def open_with_files(session_id: str, business: str, refs) -> Dict[str, Any]:
     from pearnly_core.assistant.guide import documents, run
 
     row = sessions.owned(session_id)
-    if row.get("operator_task"):
-        # 代录会话：发出即由代录任务识别（`files.start_sent`），不另开引导再识别一遍
-        return {"status": "refused", "reason": "operator_takes_files_on_send"}
-    if business not in documents_businesses(row.session_id, "chat"):
-        return {"status": "refused", "reason": "business_not_offered", "offered": documents_businesses(row.session_id, "chat")}
+    offered = documents_businesses(row.session_id, _mode(row))
+    if business not in offered:
+        return {"status": "refused", "reason": "business_not_offered", "offered": offered}
     given = [str(ref) for ref in refs or () if str(ref or "").strip()][:FILES_MAX]
     ids = list(dict.fromkeys(files.resolve(ref) for ref in given))  # loop-query: 模型给的文件，最多 FILES_MAX 份，逐份按本对话认编号
     if not ids:

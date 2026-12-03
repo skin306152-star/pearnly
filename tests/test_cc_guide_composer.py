@@ -147,12 +147,19 @@ class ComposerTests(unittest.TestCase):
                          {"ask": ["purchase", "sales"], "files": ["file_1", "file_2"]})
         for row, text in ((Row(session_id="s1", business="collection"), "x /uploads/ y"),   # 表单业务：卡上自己交凭证
                           (Row(session_id="s1", business="stocktake"), "x /uploads/ y"),    # 没点名单据函数
-                          (Row(session_id="s1", business="purchase", operator_task="T1"), "x /uploads/ y"),  # 代录：发出即识别
                           (Row(session_id="s1", business="purchase"), "只有字")):
             self.assertEqual(self._plan(engine, row, text), {}, (row, text))
         self.offered = {"chat": ["collection"], "operator": []}
         self.assertEqual(self._plan(engine, Row(session_id="s1", business="")), {})
         self.assertEqual(engine.started, [])
+
+    def test_an_operator_conversation_takes_the_files_into_its_guide_card_too(self):
+        # 12-03 用户：引导式为主，代录交票也出引导卡（按代录模式能开的业务；交文件仍经 files.commit(via="guide") 记进代录任务）
+        engine = Engine()
+        found = self._plan(engine, Row(session_id="s1", business="purchase", operator_task="T1"))
+        self.assertEqual(found, {"business": "purchase", "run": "GR-1", "files": ["file_1", "file_2"]})
+        self.offered = {"chat": ["purchase", "sales"], "operator": []}   # 代录模式没有这项业务：不接
+        self.assertEqual(self._plan(Engine(), Row(session_id="s1", business="purchase", operator_task="T1")), {})
 
     def test_a_failure_does_not_stop_the_message(self):
         engine = Engine()
@@ -191,8 +198,10 @@ class ComposerTests(unittest.TestCase):
             sessions = sys.modules["pearnly_core.assistant.sessions"]
             owned = sessions.owned
             sessions.owned = lambda session_id: Row(session_id=session_id, operator_task="T1")
-            self.assertEqual(composer.open_with_files("s1", "purchase", ["file_1"])["reason"], "operator_takes_files_on_send")
+            before, self.offered = self.offered, {**self.offered, "operator": ["sales"]}   # 代录按代录模式能开的业务判
+            self.assertEqual(composer.open_with_files("s1", "purchase", ["file_1"])["reason"], "business_not_offered")
             sessions.owned = owned
+            self.offered = before
             self.assertEqual(engine.started, [])
             refused = composer.open_with_files("s1", "collection", ["file_1"])
             self.assertEqual((refused["status"], refused["reason"], refused["offered"]),
