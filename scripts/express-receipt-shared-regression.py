@@ -456,8 +456,10 @@ def first_difference(a, b) -> str:
 
 
 def digests(acct: Path) -> dict:
+    """写集以外各文件的摘要。CC 自己放在账套目录的旁路文件（``PEARNLY.LCK`` 写锁、``PEARNLY.DOCNO`` 取号水位，12-04 方案 F）不算 Express 的文件，
+    不比。"""
     return {p.name.upper(): hashlib.sha256(p.read_bytes()).hexdigest() for p in acct.iterdir()
-            if p.is_file() and p.stem.upper() not in TABLES}
+            if p.is_file() and p.stem.upper() not in TABLES and p.stem.upper() != "PEARNLY"}
 
 
 def runner_text(args, action: str, folder: Path, table: str, tag="x", key="x") -> str:
