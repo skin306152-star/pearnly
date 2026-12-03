@@ -236,7 +236,13 @@ def _apply_with_runner(account_dir: Path, ops: Sequence[Op]) -> Applied:
             undone = _undo_with_runner(account_dir, plan, undo, folder)
             raise ApplyError(f"APPLY timed out after {APPLY_TIMEOUT_SECONDS}s", undone=undone, timeout=True) from None
         text = out.read_text(encoding="cp874", errors="replace") if out.exists() else ""
-        result = _result(text, ops)
+        try:
+            result = _result(text, ops)
+        except ApplyError as exc:
+            if exc.undone or "undone=" in text:
+                raise
+            # runner 没说撤没撤（崩溃、没跑完、版本不认这个动作）：照它留下的撤销日志撤一遍；日志是空的就是什么都没写
+            raise ApplyError(str(exc), undone=_undo_with_runner(account_dir, plan, undo, folder)) from None
         done = True
 
         def rollback() -> bool:

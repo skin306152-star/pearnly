@@ -204,3 +204,12 @@ def test_rollback_after_a_readback_mismatch_restores_every_live_value(book):
                              W.Add("ARTRN", 2, {"AMOUNT": Decimal("-50")})])
     assert applied.rollback() is True
     assert _rows(book) == before
+
+
+def test_a_runner_that_says_nothing_is_undone_from_its_log(book, runner):
+    # 崩溃 / 没跑完 / 版本不认这个动作：输出里没说撤没撤 → 照撤销日志撤一遍（这里日志记着一行，UNDO 回撤干净）
+    fake = runner(_FakeRunner(apply_text="unknown_action\n"))
+    with pytest.raises(W.ApplyError) as caught:
+        W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
+    assert caught.value.undone is True
+    assert [action for action, _plan in fake.calls] == ["APPLY", "UNDO"]
