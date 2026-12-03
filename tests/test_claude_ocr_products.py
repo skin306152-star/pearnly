@@ -334,7 +334,7 @@ class Erp(unittest.TestCase):
         self.assertIn("23", str(refused.exception))
 
     def test_google_route_page_limit_is_the_shared_upload_limit(self):
-        """谷歌路线拆页 / 文字层的页数上限就是三产品原件上传的共用上限（50），不再自己写 20（盘点 2026-11-08 P0-3）：
+        """谷歌路线拆页 / 文字层的页数上限就是三产品原件上传的共用上限（12-03 起 128，原 50），不再自己写 20（盘点 2026-11-08 P0-3）：
         30 页照常拆开读，超过上限照旧拒。"""
         import pypdf
 
@@ -359,13 +359,13 @@ class Erp(unittest.TestCase):
             writer.write(out)
             return out.getvalue()
 
-        self.assertEqual((inputs.MAX_PAGES, rules.MAX_PDF_PAGES), (50, 50))
+        self.assertEqual((inputs.MAX_PAGES, rules.MAX_PDF_PAGES), (128, 128))
         with patch.object(frappe, "throw", throw, create=True):
             self.assertEqual(len(inputs.pdf_pages(pdf(30))), 30)
             self.assertEqual(inputs.pdf_text(pdf(30))[0], 30)
             with self.assertRaises(Refused) as refused:
-                inputs.pdf_pages(pdf(51))
-        self.assertIn("50", str(refused.exception))
+                inputs.pdf_pages(pdf(129))
+        self.assertIn("128", str(refused.exception))
 
 
 class Cowork(unittest.TestCase):
