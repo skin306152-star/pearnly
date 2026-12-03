@@ -29,10 +29,10 @@
   "old_write": 3
  },
  "dbf_writer.py": {
-  "READ_WRITE": 7,
-  "append_native": 2,
-  "old_write": 6,
-  "reindex": 1
+  "READ_WRITE": 3,
+  "append_native": 1,
+  "reindex": 1,
+  "old_write": 4
  },
  "glbal_mark.py": {
   "READ_WRITE": 1,
@@ -53,9 +53,6 @@
   "READ_WRITE": 1
  },
  "stock_location.py": {
-  "READ_WRITE": 1
- },
- "stock_purchase.py": {
   "READ_WRITE": 1
  },
  "stock_sale.py": {
