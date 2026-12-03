@@ -9,6 +9,7 @@
     python -m pearnly_core.line_surfaces prune --product erp --apply    真删，删完逐站回读 drift() 必须仍一致
 
 上限保护：一个频道一次要删的超过「总数 − 正在用的」，或正在用的一套都读不到，就停下报错、这个频道不删。
+LINE 配额（每频道每小时建 + 删合计 100 次）：一次部署每个频道最多删 ``PER_RUN`` 套，碰到 429 就停，积压分几次部署删完。
 
 只删同时满足的：① 名字是本产品前缀（``pearnly-<产品>-``）——LINE 控制台手建的、别的产品的一律不碰；② 不在保留集合里。
 保留集合**按频道汇总**（两个站点可能共用一个 LINE 频道，例如 testalpha 与 testerp）：该频道所有站点的当前配置与上一版配置
@@ -96,20 +97,30 @@ def _lock(product: str):
     return store.lock(store.make_key(f"pearnly:{product}:publish-menu"), timeout=900, blocking_timeout=120)
 
 
-def delete_unused(product: str, module, menu_ids) -> dict:
-    """拿着发布锁、按此刻重新读的保留集合再筛一遍，然后删（计划与真删之间若有发布切了配置，新引用的不会被删）。"""
+# 一次部署每个频道最多删几套：LINE「建 / 删富菜单」每频道每小时合计 100 次，同一次部署里发布可能刚建了 60 套（ERP 一版），
+# 留出余量不让发布撞 429；积压的旧套分几次部署删完（12-03 窗口 5 实测：一口气删 149 套，几乎每次都 429）。
+PER_RUN = 35
+
+
+def delete_unused(product: str, module, menu_ids, limit=PER_RUN) -> dict:
+    """拿着发布锁、按此刻重新读的保留集合再筛一遍，然后删前 ``limit`` 套（计划与真删之间若有发布切了配置，新引用的不会被删）。"""
     with _lock(product):
         keep = site_facts(product, module)["keep"]
-        return delete([menu_id for menu_id in menu_ids if menu_id not in keep])
+        return delete([menu_id for menu_id in menu_ids if menu_id not in keep][:limit])
 
 
 def delete(menu_ids) -> dict:
-    """在当前站点（频道里任一站点）逐套删；失败只记数不中断。"""
-    done, failed = 0, {}
+    """在当前站点（频道里任一站点）逐套删；LINE 回 429（这一小时的配额用完）就停，剩下的留给下次，不算失败；别的失败只记数不中断。"""
+    done, failed, limited = 0, {}, False
     for menu_id in menu_ids:
         try:
-            rich_menu.call("DELETE", "richmenu/" + quote(menu_id, safe=""), missing_ok=True)
+            rich_menu.call("DELETE", "richmenu/" + quote(menu_id, safe=""), missing_ok=True, patient=False)
             done += 1
+        except rich_menu.RichMenuError as exc:
+            if exc.status == 429:
+                limited = True
+                break
+            failed[menu_id] = repr(exc)[:160]
         except Exception as exc:
             failed[menu_id] = repr(exc)[:160]
-    return {"deleted": done, "failed": failed}
+    return {"deleted": done, "failed": failed, "rate_limited": limited}

@@ -750,6 +750,36 @@ class Runner(unittest.TestCase):
         self.assertEqual(self.deleted, [("gize.pearnly.com", ["d"])])
         self.assertIn("not published yet", summary["pruned"]["skipped"]["C1"])
 
+    def test_prune_stops_at_line_quota_and_caps_each_run(self):
+        """LINE 建 / 删富菜单每频道每小时合计 100 次（12-03 窗口 5 实测一口气删 149 套几乎全 429）：
+        删除碰到 429 立即停（不等、不算失败），一次部署每个频道最多删 PER_RUN 套。"""
+        from pearnly_core.line_surfaces import prune, rich_menu
+
+        calls, slept = [], []
+        quota = Response({}, status=429)
+        quota.text = '{"message":"The API rate limit has been exceeded. Try again later."}'
+
+        def request(method, url, **kwargs):
+            calls.append(url.rsplit("/", 1)[-1])
+            return quota if len(calls) > 3 else Response({})
+
+        with patch.object(rich_menu.line, "can_send", lambda: True), patch.object(rich_menu.line, "request", request), \
+                patch("pearnly_core.line_surfaces.rich_menu.time.sleep", slept.append):
+            done = prune.delete(["m1", "m2", "m3", "m4", "m5"])
+            self.assertEqual((done["deleted"], done["failed"], done["rate_limited"]), (3, {}, True))
+            self.assertEqual((calls, slept), (["m1", "m2", "m3", "m4"], []), "stops at the first 429 without waiting")
+            # 发布这类必须做完的调用：429 按补令牌的速度等（约 36 秒一个），不是 2 / 5 / 15 秒
+            calls.extend(["busy"] * 5)  # 之后每次都 429
+            with self.assertRaises(rich_menu.RichMenuError):
+                rich_menu.call("POST", "richmenu", body={})
+            self.assertEqual(slept, list(rich_menu.RATE_DELAYS))
+        gone = []
+        with patch.object(prune, "_lock", lambda product: contextlib.nullcontext()), \
+                patch.object(prune, "site_facts", lambda product, module: {"keep": set()}), \
+                patch.object(prune, "delete", lambda ids: gone.extend(ids) or {"deleted": len(ids), "failed": {}}):
+            prune.delete_unused("erp", object(), [f"m{i}" for i in range(100)])
+        self.assertEqual(len(gone), prune.PER_RUN)
+
     def test_the_delete_rereads_what_is_in_use_under_the_publish_lock(self):
         """计划与真删之间发布切了配置：此刻新引用的不删；锁与发布同一把。"""
         from pearnly_core.line_surfaces import prune

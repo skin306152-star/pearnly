@@ -22,6 +22,9 @@ logger = logging.getLogger(__name__)
 
 # 第一次失败后依次等这么久再试；一次调用最多 1 + len(RETRY_DELAYS) 次，最坏多等约 22 秒
 RETRY_DELAYS = (2, 5, 15)
+# 429：LINE「建 / 删富菜单」每个频道每小时 100 次（两者合算，令牌桶约每 36 秒补 1 个；Messaging API reference 的 rate limits 表）。
+# 2/5/15 秒等不到补令牌，所以 429 另按补令牌的速度等。删旧套（prune）不等：碰到 429 就停，剩下的留给下次部署。
+RATE_DELAYS = (40, 60, 90)
 TIMEOUT = 20
 API = "https://api.line.me/v2/bot/"
 DATA_API = "https://api-data.line.me/v2/bot/"
@@ -53,10 +56,10 @@ def _retryable_error(exc) -> bool:
     return isinstance(exc, (requests.Timeout, requests.ConnectionError))
 
 
-def _send(method, path, *, body=None, image=None, session=None):
-    """发一次（含有限次重试），返回最后一次的响应；网络错误用尽后原样抛（已不带令牌）。"""
+def _send(method, path, *, body=None, image=None, session=None, patient=True):
+    """发一次（含有限次重试），返回最后一次的响应；网络错误用尽后原样抛（已不带令牌）。``patient=False``：429 立即返回不等。"""
     url = (DATA_API if image is not None or path.endswith("/content") else API) + path
-    for attempt, delay in enumerate(RETRY_DELAYS + (None,), 1):
+    for attempt, (delay, rate_delay) in enumerate(zip(RETRY_DELAYS + (None,), RATE_DELAYS + (None,)), 1):
         try:
             response = line.request(method, url, json=body, data=image, timeout=TIMEOUT,
                                     headers={"Content-Type": "image/png"} if image is not None else None, session=session)
@@ -68,16 +71,20 @@ def _send(method, path, *, body=None, image=None, session=None):
             continue
         if delay is None or not _retryable_status(response.status_code):
             return response
+        if response.status_code == 429:
+            if not patient:
+                return response
+            delay = rate_delay
         logger.warning("[line] rich menu %s %s HTTP %s, retry %d in %ss", method, path, response.status_code, attempt, delay)
         time.sleep(delay)
     raise AssertionError("unreachable")
 
 
-def call(method, path, *, body=None, image=None, missing_ok=False, session=None) -> dict:
+def call(method, path, *, body=None, image=None, missing_ok=False, session=None, patient=True) -> dict:
     """调一个富菜单接口（``path`` 是 ``/v2/bot/`` 之后那段），返回 JSON（没有正文时 ``{}``）。"""
     if not line.can_send():
         raise RuntimeError("LINE channel unavailable")
-    response = _send(method, path, body=body, image=image, session=session)
+    response = _send(method, path, body=body, image=image, session=session, patient=patient)
     status = response.status_code
     if status == 404 and missing_ok:
         return {}

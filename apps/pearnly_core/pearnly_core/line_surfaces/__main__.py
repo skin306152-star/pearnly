@@ -195,7 +195,10 @@ def prune_channels(product, *, apply, only_sites=(), blocked=(), emit=None) -> d
                 done = _in_site(row["sites"][0],
                                 lambda: prune.delete_unused(product, line_surfaces.declared(product)[0], ids))
                 line_row["after"] = _in_site(row["sites"][0], lambda: prune.count(product))
-                line_row.update(deleted=done["deleted"], failed=len(done["failed"]))
+                # left：这次没删、留给下次部署的（每次限额，或碰到 LINE 429 停下）
+                line_row.update(deleted=done["deleted"], failed=len(done["failed"]),
+                                left=len(row["deletable"]) - done["deleted"] - len(done["failed"]),
+                                rate_limited=done.get("rate_limited", False))
                 summary["deleted"] += done["deleted"]
                 if done["failed"]:
                     summary["failed"][label] = done["failed"]
