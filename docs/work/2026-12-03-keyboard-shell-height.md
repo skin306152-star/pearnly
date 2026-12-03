@@ -137,3 +137,9 @@
 | 系统键盘（English US）「物料」页签底部格，点「完成」 | 53.49 | `sy0 ih768 doc768/734 shell768 var768px hd0`，焦点 BODY | 完整 |
 
 键盘开着时外壳为框架原样 `shell768`；iOS 弹键盘时整页上推（如 `sy95`）是系统行为，收起即回顶。帧 `~/pearnly-devtools/handoff-1203/keyboard-shell/frames1801/`。
+
+## 12-03 三星 S3 复测（窗口 5，38636d58b）：通过
+
+- LINE：键盘开着 `ih420 vv421 doc420/420 shell421 hd0`，票面日期格在分区导航下方、键盘上方；收起 `ih731 shell731 var731 hd0`。
+- Chrome：键盘开着 `ih418 shell475`（框架 `100vh` 在 Chrome 按收起地址栏的大视口算，多 57 = 地址栏，与改之前一致），格子位置正确；收起 `ih729 shell729 var729 hd0`。
+- 截图 `~/pearnly-devtools/train-1203/cowork2/03、04、08、09`。
