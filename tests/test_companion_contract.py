@@ -2070,7 +2070,8 @@ class GuidedPayload(unittest.TestCase):
         self.assertEqual(self.common.sanitize_push_meta({"glbal_unmarked": "x"}), {})
         # 每条写分录的直写都调同一步；收款 12-03 起走共享增量写，同一规则算成操作清单并进同一次 APPLY（``glbal_mark.ops``）
         for name in ("dbf_writer.py", "dbf_sales.py", "dbf_refund.py", "pos_journal.py", "dbf_stock.py", "dbf_void.py"):
-            self.assertIn("glbal_mark.mark(account_dir,", (COMPANION / name).read_text(encoding="utf-8"), name)
+            text = (COMPANION / name).read_text(encoding="utf-8")   # 旧写法 mark、记录器写法 ops（照写全路径）都认
+            self.assertTrue("glbal_mark.mark(account_dir," in text or "glbal_mark.ops(account_dir," in text, name)
         self.assertIn("ops += glbal_mark.ops(account_dir, written)", (COMPANION / "dbf_receipt.py").read_text(encoding="utf-8"))
 
     def test_vouchers_express_saved_unbalanced_during_a_receipt_write_reach_the_server(self):

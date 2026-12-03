@@ -21,10 +21,10 @@
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import datetime as _dt
 import os
 import subprocess
-import threading
 import tempfile
 import time
 from dataclasses import dataclass, field
@@ -650,43 +650,45 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
     return applied
 
 
-# ── 记录期间让读函数看见本单待追加行（照写全路径，主会话 12-04 定：读函数不加参数） ─────────────────────────
+# ── 记录期间读函数显式取本单待追加行（照写全路径，主会话 12-04 更正：不隐式改 live_rows，读函数自己合并） ───────────
 
-_recording = threading.local()
+_current: contextvars.ContextVar[Optional["Recorder"]] = contextvars.ContextVar("shared_write_recorder", default=None)
 
 
 @contextlib.contextmanager
 def recording(rec: "Recorder"):
-    """``with W.recording(rec):`` 期间，``dbf_schema.live_rows(表)`` 在盘上活行之后再吐 ``rec`` 里同一账套、同一张表的本单待追加行
-    （:class:`PendingRow`）。只包「算清单」那一段；``commit`` 与读回不要包（读回要看真行号）。
-
-    约定：用了这个上下文，就别再对同一张表自己拼 ``rec.pending(...)``（会重复计数）；遍历整张表 ``t``（不走 ``live_rows``，例：发码
-    要连软删行一起看、按物理行序克隆模板）的地方不受影响，那里要看本单待追加行仍自己用 ``rec.pending``。"""
-    stack = getattr(_recording, "stack", None)
-    if stack is None:
-        stack = _recording.stack = []
-    stack.append(rec)
+    """``with W.recording(rec):`` 期间 :func:`current` 回 ``rec``、:func:`pending` 回它的本单待追加行。只包「算清单」那一段；
+    ``commit`` 与读回不包。读函数（按码读主档、发码、克隆模板……）自己显式合并 ``W.pending(表)``——盘上读不到时再看它，
+    要连软删行一起数的（发码）把它也数进去。不在记录期间两者都是空，读函数原样。"""
+    token = _current.set(rec)
     try:
         yield rec
     finally:
-        stack.pop()
+        _current.reset(token)
+
+
+def current() -> Optional["Recorder"]:
+    """正在记录的记录器；不在记录期间回 None。"""
+    return _current.get()
+
+
+def pending(table: str, opened=None) -> List["PendingRow"]:
+    """当前记录器里这张表的本单待追加行（按追加先后）；不在记录期间回空。``opened``：已打开的这张 dbf 表（给了就核对同一账套，
+    并按它的栏型给没给值的栏补默认：字符 ""、数字 0、逻辑 False、日期 None；不给则没给值的栏回 None）。"""
+    rec = _current.get()
+    if rec is None:
+        return []
+    fields: Dict[str, tuple] = {}
+    if opened is not None:
+        path = Path(str(getattr(opened, "filename", "") or ""))
+        if path.name and not _same_dir(path.parent, rec.account_dir):
+            return []
+        fields = {name.upper(): opened.field_info(name) for name in opened.field_names}
+    return [PendingRow(handle, values, fields) for handle, values in rec.pending_items(table)]
 
 
 def _same_dir(a, b) -> bool:
     return os.path.normcase(os.path.abspath(str(a))) == os.path.normcase(os.path.abspath(str(b)))
-
-
-def pending_rows(table) -> Iterable["PendingRow"]:
-    """``dbf_schema.live_rows`` 用：当前记录器里与这张已打开的表同账套、同表名的本单待追加行；不在记录期间回空。"""
-    stack = getattr(_recording, "stack", None)
-    if not stack:
-        return ()
-    rec = stack[-1]
-    path = Path(str(getattr(table, "filename", "") or ""))
-    if not path.name or not _same_dir(path.parent, rec.account_dir):
-        return ()
-    fields = {name.upper(): table.field_info(name) for name in table.field_names}
-    return [PendingRow(handle, values, fields) for handle, values in rec.pending_items(path.stem)]
 
 
 class PendingRow:
@@ -703,6 +705,8 @@ class PendingRow:
         if key in self._values:
             return self._values[key]
         if key not in self._fields:
+            if not self._fields:
+                return None   # 没给表结构（``W.pending(表)`` 没传 ``opened``）：没给值的栏回 None
             raise AttributeError(name)
         kind = chr(self._fields[key][0])
         return "" if kind in "CM" else 0 if kind in "NFBYI" else False if kind == "L" else None
