@@ -110,6 +110,53 @@ def check_ocr_replay(root):
     return errors
 
 
+# 直写 Express 只能经共享增量写（照写全路径，主会话 12-04）：CC 桌面版里除 ``shared_write.py`` 以外，凡是 dbf 库 READ_WRITE 打开、
+# ``append_native(`` 追加、``dbf.write(`` 改字段、调 runner 整表重建（``cdx_reindex.reindex(`` / ``"REINDEX"``）的地方都按文件计数，
+# 不得多于基线（scripts/express-direct-writes-baseline.json）；新文件出现即拦。各路径改到记录器后基线逐个降到 0。
+DIRECT_WRITE_ROOT = "companion/src/companion"
+DIRECT_WRITE_BASELINE = "scripts/express-direct-writes-baseline.json"
+DIRECT_WRITE_EXEMPT = {"shared_write.py"}
+DIRECT_WRITE_PATTERNS = {
+    "READ_WRITE": re.compile(r"\bdbf\.READ_WRITE\b"),
+    "append_native": re.compile(r"(?<!def )\bappend_native\("),
+    "dbf.write": re.compile(r"\bdbf\.write\("),
+    "reindex": re.compile(r"\bcdx_reindex\.reindex\(|[\"']REINDEX[\"']"),
+    "old_write": re.compile(r"(?<!def )\b_(?:backup|restore|reindex)\(|\bIndexBatch\b"),   # 旧写法：整表备份 / 拷回 / 重建、批末重建
+}
+
+
+def direct_writes(root):
+    base = root / DIRECT_WRITE_ROOT
+    found = {}
+    if not base.is_dir():
+        return found
+    for path in sorted(base.rglob("*.py")):
+        relative = path.relative_to(base).as_posix()
+        if relative in DIRECT_WRITE_EXEMPT or "__pycache__" in path.parts:
+            continue
+        text = path.read_text(encoding="utf-8")
+        counts = {name: len(pattern.findall(text)) for name, pattern in DIRECT_WRITE_PATTERNS.items()}
+        counts = {name: n for name, n in counts.items() if n}
+        if counts:
+            found[relative] = counts
+    return found
+
+
+def check_express_direct_writes(root):
+    errors = []
+    baseline_path = root / DIRECT_WRITE_BASELINE
+    if not (root / DIRECT_WRITE_ROOT).is_dir() or not baseline_path.is_file():
+        return errors
+    baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+    for relative, counts in direct_writes(root).items():
+        allowed = baseline.get(relative, {})
+        for name, n in counts.items():
+            if n > allowed.get(name, 0):
+                errors.append(f"{DIRECT_WRITE_ROOT}/{relative}: {n} × {name} (baseline {allowed.get(name, 0)}) — "
+                              "Express is written only through shared_write.Recorder / commit")
+    return errors
+
+
 # Cowork 识别的 Cloud Run 镜像只拷 Dockerfile 里列的那几个目录 / 文件（ADR-0015）：从服务入口出发，模块顶层导入
 # 用到的本仓模块都要在拷贝清单里，否则镜像构建时导入就失败（2026-10-07：识别结构引用了 contracts，到部署才发现）。
 CLOUD_RUN_DOCKERFILE = "infrastructure/cloud-run/cowork-ocr.Dockerfile"
@@ -354,6 +401,7 @@ def check(root=ROOT):
             errors.append(f"{path.relative_to(root)}: use native Desk controls and Grid/DataTable")
     errors.extend(check_product_declarations(root))
     errors.extend(check_ocr_replay(root))
+    errors.extend(check_express_direct_writes(root))
     errors.extend(check_site_config_keys(root, policy))
     errors.extend(check_cloud_run_image(root))
     errors.extend(check_artifact_retention(root))
