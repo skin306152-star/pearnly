@@ -164,6 +164,16 @@ def _open(account_dir: Path, name: str, mode):
     return t
 
 
+# 记录式写入（照写，12-03）：带 ``rec``（A 层记录器，一张单一个）时不落盘，追加 / 改记进 ``rec``，一次交 runner APPLY；
+# 查重、发新码同时看本单待追加的行；读回由调用方在 APPLY 后调 :func:`verify_created`。不带 ``rec`` 照旧写。
+
+
+def _pending(rec, table: str) -> List[dict]:
+    if rec is None:
+        return []
+    return [{str(k).upper(): v for k, v in row.items()} for row in rec.pending(table)]
+
+
 def _strip_prename(name: str) -> str:
     """去掉法人前缀,取核心名(SUPNAM/CUSNAM 存核心名,PRENAM 单列)。"""
     s = (name or "").strip()
@@ -194,7 +204,7 @@ def _next_code(existing: List[str], prefix: str) -> str:
     return f"{prefix}{n:03d}"
 
 
-def _all_codes(account_dir: Path, table: str, codefield: str) -> List[str]:
+def _all_codes(account_dir: Path, table: str, codefield: str, rec=None) -> List[str]:
     """已用过的码(**含软删行**)—— 只给 _next_code 发新码用。
 
     删掉的客户 ก001 在旧单据、旧对账单上仍是这个码;跳过软删行发号就会把它再发给别的客户,
@@ -203,13 +213,15 @@ def _all_codes(account_dir: Path, table: str, codefield: str) -> List[str]:
     """
     t = _open(account_dir, table, dbf.READ_ONLY)
     try:
-        return [
+        found = [
             (getattr(r, codefield) or "").strip()
             for r in t
             if (getattr(r, codefield) or "").strip()
         ]
     finally:
         t.close()
+    return found + [str(row.get(codefield) or "").strip() for row in _pending(rec, table)
+                    if str(row.get(codefield) or "").strip()]
 
 
 def _find_code(
@@ -220,6 +232,7 @@ def _find_code(
     tax_id: str,
     core_name: str,
     branch: str = "",
+    rec=None,
 ) -> Optional[str]:
     """幂等查重(级联):
     ① TAXID 唯一命中 → 复用;例外:载荷明确分店号且与该档 ORGNUM 不符 → 当未命中走建档。
@@ -238,24 +251,30 @@ def _find_code(
     tax = (tax_id or "").strip()
     name = _norm_space(core_name)
     want_branch = _branch_no(branch)
-    t = _open(account_dir, table, dbf.READ_ONLY)
-    try:
-        tax_hits: List[Tuple[str, str, str]] = []  # (code, 归一名, 分店号)
-        by_name = None
-        for r in S.live_rows(t):
-            code = (getattr(r, codefield) or "").strip()
+    tax_hits: List[Tuple[str, str, str]] = []  # (code, 归一名, 分店号)
+    by_name = None
+
+    def scan(rows, branch_of):
+        nonlocal by_name
+        for r in rows:
+            code = (r.get(codefield) or "").strip()
             if not code:
                 continue
-            if tax and (getattr(r, "TAXID", "") or "").strip() == tax:
-                row_name = _norm_space(getattr(r, namefield, "") or "")
-                tax_hits.append((code, row_name, _row_branch(r)))
+            if tax and (r.get("TAXID") or "").strip() == tax:
+                tax_hits.append((code, _norm_space(r.get(namefield) or ""), branch_of(r)))
                 continue
             # 名字归一逐行有真开销(泰文全表几千行 × 每单一次),只在还没有后备命中时算。
             if name and by_name is None:
-                if _norm_space(getattr(r, namefield, "") or "") == name:
+                if _norm_space(r.get(namefield) or "") == name:
                     by_name = code
+
+    t = _open(account_dir, table, dbf.READ_ONLY)
+    try:
+        scan((_Row(r) for r in S.live_rows(t)), lambda r: _row_branch(r.rec))
     finally:
         t.close()
+    # 本单待追加的对方档(同一张单里先建后查,例:代录同一批):排在盘上的行之后,同建档后的物理行序
+    scan(_pending(rec, table), lambda r: S.orgnum_to_branch5(r.get("ORGNUM") or 0))
     if not tax_hits:
         return by_name
     if len(tax_hits) == 1:
@@ -284,6 +303,18 @@ def _find_code(
     raise AmbiguousPartyMatch(table, tax, [c for c, _, _ in tax_hits])
 
 
+class _Row:
+    """dbf 行 → 与待追加行（dict）同样按 ``.get(栏)`` 取值。"""
+
+    __slots__ = ("rec",)
+
+    def __init__(self, rec):
+        self.rec = rec
+
+    def get(self, field):
+        return getattr(self.rec, field, "")
+
+
 def _ap_acc_from_lines(lines, fallback: str) -> str:
     """进项:供应商默认科目 = 贷方(应付)行 acc。"""
     for ln in lines or []:
@@ -304,19 +335,21 @@ def _ar_acc_from_lines(lines, fallback: str) -> str:
     return fallback
 
 
-def _code_exists(account_dir: Path, table: str, codefield: str, code: str) -> bool:
-    """这个码在这张表里还算数(只看未删的行:删掉的客户不能再用来挂新单)。"""
+def _code_exists(account_dir: Path, table: str, codefield: str, code: str, rec=None) -> bool:
+    """这个码在这张表里还算数(只看未删的行:删掉的客户不能再用来挂新单;``rec``:本单待追加的也算)。"""
     t = _open(account_dir, table, dbf.READ_ONLY)
     try:
-        return any((getattr(r, codefield) or "").strip() == code for r in S.live_rows(t))
+        if any((getattr(r, codefield) or "").strip() == code for r in S.live_rows(t)):
+            return True
     finally:
         t.close()
+    return any(str(row.get(codefield) or "").strip() == code for row in _pending(rec, table))
 
 
 PARTY_CODE = {"APMAS": "SUPCOD", "ARMAS": "CUSCOD"}
 
 
-def move_party_balance(account_dir: Path, table: str, code: str, amount: Decimal, *, received=None) -> bool:
+def move_party_balance(account_dir: Path, table: str, code: str, amount: Decimal, *, received=None, rec=None) -> bool:
     """对方档余额（``APMAS / ARMAS.BALANCE``）加 ``amount``（减就传负数），照 Express 原生（11-07 取证）：
 
     - 赊购 RR 加供应商余额、赊销 IV 加客户余额（TEST 实录 RR0000014 / 15 / 16、IV0000027 / 31 / 39）；现购 HP、现销 HS 不动（实录 HP0000006、
@@ -325,7 +358,12 @@ def move_party_balance(account_dir: Path, table: str, code: str, amount: Decimal
     - ``received``：赊购的单据日，``APMAS.LASRCV``（最后进货日）往后记（S 盘 75% 的供应商 LASRCV = 最晚一张赊购的日期）。
     以前 CC 只加月桶不加余额，原生作废 CC 写的单时余额被多减一次（TEST RR691107-001）。老表没有这一栏不写；只改未删的行。
     找不到这个码返回 False（调用方在写前备份里，已建好档，正常不会发生）。
+
+    带 ``rec``（照写）：余额记成「按增量加」（锁内重读再加，别人同时改的照样算进去）；最后进货日只往后记，记成「比对后改」
+    （旧值 = 现在读到的，别人刚改过就整单停下重来）；这个对方档是本单刚建、还没落盘的，直接并进那条待追加的值。
     """
+    if rec is not None:
+        return _party_balance_ops(Path(account_dir), table, code, Decimal(str(amount)), received, rec)
     t = _open(Path(account_dir), table, dbf.READ_WRITE)
     try:
         names = {name.upper() for name in t.field_names}
@@ -361,6 +399,53 @@ def party_balance_ops(account_dir: Path, table: str, code: str, amount: Decimal)
             if (getattr(r, field) or "").strip() == code:
                 return [W.Add(table, W.recno(r), {"BALANCE": Decimal(str(amount))})]
         return []
+    finally:
+        t.close()
+
+
+def _party_balance_ops(account_dir: Path, table: str, code: str, amount: Decimal, received, rec) -> bool:
+    field = PARTY_CODE[table]
+    for handle, row in _pending_handles(rec, table):
+        if str(row.get(field) or "").strip() != code:
+            continue
+        changes = {}
+        if "BALANCE" in _field_names(account_dir, table):
+            changes["BALANCE"] = float(Decimal(str(row.get("BALANCE") or 0)) + amount)
+        if received is not None and "LASRCV" in _field_names(account_dir, table) and (
+                row.get("LASRCV") is None or row.get("LASRCV") < received):
+            changes["LASRCV"] = received
+        if changes:
+            rec.update(handle, changes)
+        return True
+    from . import cdx_lookup
+
+    found = cdx_lookup.find(account_dir, table, field, code)   # 按对方码索引只读这一行；用不了索引照旧整表读（同 party_balance_ops）
+    t = _open(account_dir, table, dbf.READ_ONLY)
+    try:
+        names = {name.upper() for name in t.field_names}
+        for r in (S.live_rows(t) if found is None else cdx_lookup.records(t, found)):
+            if (getattr(r, field) or "").strip() != code:
+                continue
+            number = dbf.recno(r) + 1
+            if "BALANCE" in names:
+                rec.add(table, number, {"BALANCE": amount})
+            if received is not None and "LASRCV" in names and (r["LASRCV"] is None or r["LASRCV"] < received):
+                rec.swap(table, number, {"LASRCV": (r["LASRCV"], received)})
+            return True
+        return False
+    finally:
+        t.close()
+
+
+def _pending_handles(rec, table: str):
+    """本单待追加到 ``table`` 的 (句柄, 值) —— 句柄交 ``rec.update`` 改那条待追加的值。"""
+    return [(handle, {str(k).upper(): v for k, v in row.items()}) for handle, row in rec.pending_items(table)]
+
+
+def _field_names(account_dir: Path, table: str) -> set:
+    t = _open(account_dir, table, dbf.READ_ONLY)
+    try:
+        return {name.upper() for name in t.field_names}
     finally:
         t.close()
 
@@ -517,6 +602,29 @@ def verify_customer_row(
     return _verify_row(account_dir, "ARMAS", "CUSCOD", code, tax_id)
 
 
+def _put(table, name: str, rec, row: dict) -> None:
+    """新建对方档的一行:带记录器记进去(同 dbf 库原样写,``native=False``),不带照旧直接追加。"""
+    if rec is not None:
+        rec.append(name, row, native=False)
+    else:
+        table.append(row)
+
+
+def created_parties(rec) -> List[Tuple[str, str, str]]:
+    """本单记录器里新建的对方档:[(表, 码, 税号)],给 APPLY 后的 :func:`verify_created`。"""
+    return [(table, str(row.get(PARTY_CODE[table]) or "").strip(), str(row.get("TAXID") or "").strip())
+            for table in ("APMAS", "ARMAS") for row in _pending(rec, table)]
+
+
+def verify_created(account_dir: Path, parties) -> Optional[str]:
+    """APPLY 之后读回本单新建的对方档(码在 + 税号对得上,同不带记录器时建完即读回那道)。全对回 None。"""
+    for table, code, tax_id in parties:
+        err = _verify_row(account_dir, table, PARTY_CODE[table], code, tax_id)
+        if err:
+            return err
+    return None
+
+
 def _payterm(table, days) -> dict:
     """新建对方档的账期天数（载荷 21 的 ``payterm``）：给了才写 ``PAYTRM``；没给不写这一栏（Express 默认 0，同以前）。"""
     if days is None or "PAYTRM" not in {name.upper() for name in table.field_names}:
@@ -531,20 +639,21 @@ def ensure_supplier(
     created_date: _dt.date,
     userid: str = S.PEARNLY_USERID,
     ap_acc: str = "",
+    rec=None,
 ) -> str:
-    """find-or-create 供应商,返回 SUPCOD。已在备份-回滚事务内调用。"""
+    """find-or-create 供应商,返回 SUPCOD。不带 ``rec``:已在备份-回滚事务内调用;带 ``rec``:只记追加,读回见 :func:`verify_created`。"""
     if entry.supplier_code:
         return entry.supplier_code
     core = _strip_prename(entry.supplier_name)
     # entry 是 duck-typed 接口(测试桩/旧调用方可能没有 branch 字段),getattr 不是防御过度。
     branch = _branch_no(getattr(entry, "supplier_branch", ""))
     found = None if getattr(entry, "supplier_confirmed_new", False) else _find_code(
-        account_dir, "APMAS", "SUPCOD", "SUPNAM", entry.supplier_tax_id, core, branch
+        account_dir, "APMAS", "SUPCOD", "SUPNAM", entry.supplier_tax_id, core, branch, rec
     )
     if found:
         return found
 
-    codes = _all_codes(account_dir, "APMAS", "SUPCOD")
+    codes = _all_codes(account_dir, "APMAS", "SUPCOD", rec)
     code = _next_code(codes, _code_prefix(core))
     accnum = _ap_acc_from_lines(entry.lines, ap_acc or account_rules.default_account(account_dir, _DEFAULT_AP_SLOT))
     if not accnum:
@@ -555,9 +664,9 @@ def ensure_supplier(
                and Decimal(str(getattr(entry, "vat_amount", "0") or "0")) != 0)
     addr1, addr2, addr3 = _split_address(getattr(entry, "supplier_address", ""))
 
-    t = _open(account_dir, "APMAS", dbf.READ_WRITE)
+    t = _open(account_dir, "APMAS", dbf.READ_ONLY if rec is not None else dbf.READ_WRITE)
     try:
-        t.append(
+        _put(t, "APMAS", rec,
             {
                 "SUPCOD": code,
                 # 类型码照这套账现有供应商最常用的(「00」有的账套没有、有的是「应计费用」)
@@ -583,6 +692,8 @@ def ensure_supplier(
         )
     finally:
         t.close()
+    if rec is not None:
+        return code
     _reindex(account_dir, "APMAS")
     err = verify_supplier_row(account_dir, code, tax_id=entry.supplier_tax_id)
     if err:  # 建完读不回 → 抛错,由 writer 备份回滚
@@ -597,6 +708,7 @@ def ensure_customer(
     created_date: _dt.date,
     userid: str = S.PEARNLY_USERID,
     ar_acc: str = "",
+    rec=None,
 ) -> str:
     """find-or-create 客户,返回 CUSCOD。已在备份-回滚事务内调用。
 
@@ -604,7 +716,7 @@ def ensure_customer(
     再没有才建一个 เงินสด(以前直接写这个码,62 套里 56 套根本没有这个客户 → 单据挂在查无此人的客户上)。"""
     wanted = ""
     if entry.customer_code:
-        if entry.customer_code != CASH_CUSTOMER or _code_exists(account_dir, "ARMAS", "CUSCOD", CASH_CUSTOMER):
+        if entry.customer_code != CASH_CUSTOMER or _code_exists(account_dir, "ARMAS", "CUSCOD", CASH_CUSTOMER, rec):
             return entry.customer_code
         own = _cash_customer(account_dir)
         if own:
@@ -614,12 +726,12 @@ def ensure_customer(
     # 同 ensure_supplier:entry 是 duck-typed 接口,getattr 兼容无 branch 字段的调用方。
     branch = _branch_no(getattr(entry, "customer_branch", ""))
     found = None if (wanted or getattr(entry, "customer_confirmed_new", False)) else _find_code(
-        account_dir, "ARMAS", "CUSCOD", "CUSNAM", entry.customer_tax_id, core, branch
+        account_dir, "ARMAS", "CUSCOD", "CUSNAM", entry.customer_tax_id, core, branch, rec
     )
     if found:
         return found
 
-    codes = _all_codes(account_dir, "ARMAS", "CUSCOD")
+    codes = _all_codes(account_dir, "ARMAS", "CUSCOD", rec)
     # 现金客户码被删过(软删行还占着码):不复用这个码,另发一个,免得旧单据指向新档
     code = wanted if wanted and wanted not in codes else _next_code(codes, _code_prefix(core))
     # 现金客户 / 现销:分录借方是现金,不是应收 → 客户档科目取这套账的默认应收科目
@@ -629,9 +741,9 @@ def ensure_customer(
         raise ValueError("新客户没有可用的应收科目(分录与账套默认科目都没有)")
     addr1, addr2, addr3 = _split_address(getattr(entry, "customer_address", ""))
 
-    t = _open(account_dir, "ARMAS", dbf.READ_WRITE)
+    t = _open(account_dir, "ARMAS", dbf.READ_ONLY if rec is not None else dbf.READ_WRITE)
     try:
-        t.append(
+        _put(t, "ARMAS", rec,
             {
                 "CUSCOD": code,
                 # 类型码照这套账现有客户最常用的(「00」有的账套没有、有的是「国外应收」)
@@ -656,6 +768,8 @@ def ensure_customer(
         )
     finally:
         t.close()
+    if rec is not None:
+        return code
     _reindex(account_dir, "ARMAS")
     err = verify_customer_row(account_dir, code, tax_id=entry.customer_tax_id)
     if err:  # 建完读不回 → 抛错,由 writer 备份回滚(与 ensure_supplier 同口径)

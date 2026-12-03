@@ -75,15 +75,23 @@ def planned(pairs: Iterable[Tuple[object, object]]) -> List[Tuple[str, str]]:
     return out
 
 
-def append(account_dir, docnum: str, rows: Sequence[Tuple[str, str]]) -> int:
+def append(account_dir, docnum: str, rows: Sequence[Tuple[str, str]], rec=None) -> int:
     """追加这张单的行说明；回追加前的记录数（读回只看这之后的行：同号单早有说明时不混）。dbf 库写字符栏会去掉两头空格，
-    SEQNUM 追加后按字节补成原生写法。"""
+    SEQNUM 追加后按字节补成原生写法。
+
+    ``rec``（照写，A 层记录器）：只记进去，SEQNUM 按原样字节写（``verbatim``，不去空格、不按行号右对齐——行说明的行号是
+    「右对齐 3 位再补空格到 8 位」，不是整栏右对齐）；回记录时的记录数（APPLY 时别人追加的行号在它之后，读回按单号过滤，不混）。"""
     from dbf.constants import LENGTH, START
 
     table = dbf.Table(str(Path(account_dir) / f"{TABLE}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
-    table.open(dbf.READ_WRITE)
+    table.open(dbf.READ_ONLY if rec is not None else dbf.READ_WRITE)
     try:
         since = len(table)
+        if rec is not None:
+            for seqnum, text in rows:
+                rec.append(TABLE, {"DOCNUM": docnum, "SEQNUM": seqnum.ljust(8)[:8], "REMARK": text},
+                           native=False, verbatim=("SEQNUM",))
+            return since
         for seqnum, text in rows:
             table.append({"DOCNUM": docnum, "SEQNUM": seqnum.strip(), "REMARK": text})
             record = table[-1]
@@ -129,10 +137,11 @@ def verify(account_dir, docnum: str, rows: Sequence[Tuple[str, str]], since: int
 Written = Tuple[List[Tuple[str, str]], int]  # (写了哪些行, 追加前的记录数)
 
 
-def write(account_dir, docnum: str, pairs: Iterable[Tuple[object, object]]) -> Written:
-    """写入器写完明细后调：``pairs`` = ``[(这一项实际写的 STCRD 行号, 载荷明细行)]``。没有说明什么都不碰。"""
+def write(account_dir, docnum: str, pairs: Iterable[Tuple[object, object]], rec=None) -> Written:
+    """写入器写完明细后调：``pairs`` = ``[(这一项实际写的 STCRD 行号, 载荷明细行)]``。没有说明什么都不碰。
+    ``rec``：只记进记录器（见 :func:`append`），读回照旧在 APPLY 后调 :func:`check`。"""
     rows = planned(pairs)
-    return (rows, append(account_dir, docnum, rows)) if rows else (rows, 0)
+    return (rows, append(account_dir, docnum, rows, rec)) if rows else (rows, 0)
 
 
 def check(account_dir, docnum: str, written: Optional[Written]) -> None:
@@ -148,18 +157,22 @@ def has_line_remarks(account_dir, docnum: str) -> bool:
     return any(not deleted and not seqnum.strip().startswith("@") for seqnum, _text, deleted in _read(account_dir, docnum))
 
 
-def void(account_dir, docnum: str) -> int:
-    """作废：给这张单的行说明打删除标记（字段不改，整单说明「@n」不动），回打了几条。调拨 RL 原生保留说明，调用方不调。"""
+def void(account_dir, docnum: str, rec=None) -> int:
+    """作废：给这张单的行说明打删除标记（字段不改，整单说明「@n」不动），回打了几条。调拨 RL 原生保留说明，调用方不调。
+    ``rec``（照写）：记成「打删除标记」操作，不落盘。"""
     path = Path(account_dir) / f"{TABLE}.DBF"
     if not path.is_file():
         return 0
     table = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
-    table.open(dbf.READ_WRITE)
+    table.open(dbf.READ_ONLY if rec is not None else dbf.READ_WRITE)
     count = 0
     try:
         for record in S.live_rows(table):
             if (record.DOCNUM or "").strip() == docnum and not (record.SEQNUM or "").strip().startswith("@"):
-                dbf.delete(record)
+                if rec is not None:
+                    rec.delete(TABLE, dbf.recno(record) + 1)
+                else:
+                    dbf.delete(record)
                 count += 1
         return count
     finally:
