@@ -63,9 +63,13 @@ def max_used(account_dir, table: str, head: str, *, field: str = "DOCNUM", opene
              pending: Iterable[str] = ()) -> int:
     """``head``（「前缀+佛历日期-」）用过的最大序号，连软删行；``pending``：本单记在记录器里、还没落盘的号。结论与整表扫一致。"""
     with _table(account_dir, table, opened) as t:
+        if not _HEAD.match(head):   # 不是「…6 位日期-」的号文件里不记：整表扫（标准答案）
+            seq = scan_max(t, head, field)
+            return max([seq, *(_pending_seq(v, head) for v in pending)])
         rows = len(t)
         part = f"max:{field.upper()}"
-        entry = _trusted(account_dir, table, part, t, rows, field, "max")
+        data = _load(account_dir)
+        entry = _trusted(data, table, part, t, rows, field, "max")
         if entry is None:
             maxes = _fold({}, t, field)   # 播种：整表（连软删行）
         else:
@@ -75,15 +79,18 @@ def max_used(account_dir, table: str, head: str, *, field: str = "DOCNUM", opene
         live = cdx_lookup.find_prefix(account_dir, table, field, head, deleted=False)
         if live:
             seq = max(seq, scan_max(cdx_lookup.records(t, live, live=True), head, field))
-        _save(account_dir, table, part, {"rows": rows, "tail": _tail(t, rows, field), "max": maxes})
-    for value in pending:
-        value = str(value or "").strip()
-        if value.startswith(head):
-            try:
-                seq = max(seq, int(value[len(head):]))
-            except ValueError:
-                continue
-    return seq
+        _save(account_dir, data, table, part, {"rows": rows, "tail": _tail(t, rows, field), "max": maxes})
+    return max([seq, *(_pending_seq(v, head) for v in pending)])
+
+
+def _pending_seq(value, head: str) -> int:
+    value = str(value or "").strip()
+    if not value.startswith(head):
+        return 0
+    try:
+        return int(value[len(head):])
+    except ValueError:
+        return 0
 
 
 def next_number(account_dir, table: str, head: str, *, field: str = "DOCNUM", opened=None,
@@ -115,7 +122,8 @@ def counter_number(account_dir, table: str, prefix: str, current: str, *, field:
     key = f"run:{field.upper()}:{prefix}"
     with _table(account_dir, table, opened) as t:
         rows = len(t)
-        entry = _trusted(account_dir, table, key, t, rows, field, "run")
+        data = _load(account_dir)
+        entry = _trusted(data, table, key, t, rows, field, "run")
         if entry is None or entry[2] > number:   # 没有 / 坏 / PACK / 计数器被调回：整表重播
             source = t
             used: Set[str] = set()
@@ -128,7 +136,7 @@ def counter_number(account_dir, table: str, prefix: str, current: str, *, field:
             if _run_number(value, prefix) is not None:
                 used.add(value)
         used = {v for v in used if _run_number(v, prefix) is not None and _run_number(v, prefix) >= number}   # 低于计数器的号不会再是候选
-        _save(account_dir, table, key, {"rows": rows, "tail": _tail(t, rows, field), "floor": number, "items": sorted(used)})
+        _save(account_dir, data, table, key, {"rows": rows, "tail": _tail(t, rows, field), "floor": number, "items": sorted(used)})
         for _ in range(max(1, limit // batch)):
             candidates = []
             for step in range(batch):
@@ -161,7 +169,8 @@ def collect(account_dir, table: str, part: str, pick: Callable[[object], Iterabl
     with _table(account_dir, table, opened) as t:
         rows = len(t)
         key = f"set:{part}"
-        entry = _trusted(account_dir, table, key, t, rows, field, "items")
+        data = _load(account_dir)
+        entry = _trusted(data, table, key, t, rows, field, "items")
         if entry is None:
             items = set(seed()) if seed is not None else {v for r in t for v in pick(r)}
         else:
@@ -170,7 +179,7 @@ def collect(account_dir, table: str, part: str, pick: Callable[[object], Iterabl
             for i in range(mark, rows):
                 items.update(pick(t[i]))
         items = {str(v) for v in items}
-        _save(account_dir, table, key, {"rows": rows, "tail": _tail(t, rows, field), "items": sorted(items)})
+        _save(account_dir, data, table, key, {"rows": rows, "tail": _tail(t, rows, field), "items": sorted(items)})
     return items
 
 
@@ -213,9 +222,8 @@ def _load(account_dir) -> Optional[dict]:
     return data
 
 
-def _trusted(account_dir, table: str, key: str, opened, rows: int, field: str, kind: str):
-    """水位还可信 → (水位, 内容)；不可信 → ``None``（整表重播）。"""
-    data = _load(account_dir)
+def _trusted(data: Optional[dict], table: str, key: str, opened, rows: int, field: str, kind: str):
+    """水位还可信 → (水位, 内容)；不可信 → ``None``（整表重播）。``data``：:func:`_load` 读到的整份文件（每次调用只读一次）。"""
     entry = (data["tables"].get(table) or {}).get(key) if data else None
     if not isinstance(entry, dict):
         return None
@@ -238,9 +246,13 @@ def _trusted(account_dir, table: str, key: str, opened, rows: int, field: str, k
     return (mark, body, entry["floor"]) if kind == "run" else (mark, body)
 
 
-def _save(account_dir, table: str, key: str, entry: dict) -> None:
+def _save(account_dir, data: Optional[dict], table: str, key: str, entry: dict) -> None:
+    """把这个用途的新水位写回（``data``：这次调用开头读到的整份文件）；和文件里已有的一样就不写（读路径不白写账套目录）。"""
     folder = Path(account_dir)
-    data = _load(folder) or {"v": VERSION, "tables": {}}
+    if data is not None and (data["tables"].get(table) or {}).get(key) == entry:
+        return
+    # 用开头读到的那份（不再读一次）：没持锁的同时写最多盖掉别的用途刚推的水位，下次多读几行，不会发重号
+    data = data if data is not None else {"v": VERSION, "tables": {}}
     data["tables"].setdefault(table, {})[key] = entry
     try:
         fd, tmp = tempfile.mkstemp(prefix=".docno-", dir=str(folder))
