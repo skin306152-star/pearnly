@@ -45,7 +45,7 @@ def _line(code, qty, **extra):
 
 
 def _write(acct, payload, **kw):
-    return dbf_stock.write_stock_entry(payload, acct, selected_dir=str(acct), make_backup=kw.pop("make_backup", False),
+    return dbf_stock.write_stock_entry(payload, acct, selected_dir=str(acct),
                                        today=TODAY, **kw)
 
 
@@ -305,7 +305,7 @@ def test_a_failed_readback_rolls_everything_back(book):
     """照写（12-03）：读回不符按撤销日志撤回——还算数的行与写前相同（追加的行留删除标记，同 Express 作废）。"""
     before = _live(book)
     with mock.patch.object(dbf_stock, "_verify", side_effect=dbf_stock._WriteError("boom", "READBACK_VERIFY_FAILED")):
-        res = _write(book, _entry("OU", [_line("ICE01", 2)]), make_backup=True)
+        res = _write(book, _entry("OU", [_line("ICE01", 2)]))
     assert not res.ok and res.error_code == "READBACK_VERIFY_FAILED"
     assert _live(book) == before
 
@@ -363,7 +363,7 @@ def test_the_stock_group_for_a_new_item_follows_the_payload_and_an_unfit_group_a
 def test_a_failed_write_also_rolls_back_the_new_item(book):
     before = _live(book)
     with mock.patch.object(dbf_stock, "_verify", side_effect=dbf_stock._WriteError("boom", "READBACK_VERIFY_FAILED")):
-        res = _write(book, _entry("JU", [_new("ถ่านอัดแท่ง", 2, unit_cost="5")], payload_version=15), make_backup=True)
+        res = _write(book, _entry("JU", [_new("ถ่านอัดแท่ง", 2, unit_cost="5")], payload_version=15))
     assert not res.ok and res.error_code == "READBACK_VERIFY_FAILED"
     assert _live(book) == before
 

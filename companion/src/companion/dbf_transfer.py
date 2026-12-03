@@ -45,7 +45,7 @@ from . import stock_units
 from .consistency import account_company_matches
 from .dbf_stock import (ERR_BOOK, ERR_STOCK_ITEM, _creatable, _dec, _filtered, _fit, _next_docnum, _validate_common,
                         native_docnum, set_running,
-                        commit, create_new_items, new_item_shortages)
+                        _created, _verify_created, commit, create_new_items, new_item_shortages)
 from .dbf_writer import (
     ERR_ACCOUNT_DIR,
     ERR_COMPANY,
@@ -108,7 +108,6 @@ def write_transfer(
     account_dir: str | Path,
     *,
     userid: str = S.PEARNLY_USERID,
-    make_backup: bool = True,
     selected_dir: str = "",
     expected_company: str = "",
     today: Optional[_dt.date] = None,
@@ -170,22 +169,24 @@ def write_transfer(
     docnum = ""
     rec = W.Recorder(account_dir)  # 照写（12-03）：记进记录器，一次交 runner 共享写
     try:
-        today = today or _dt.date.today()
-        create_new_items(account_dir, items, found, userid=userid, acccod=str(payload.get("stock_acccod") or "").strip(),
-                         rec=rec)
-        docnum, following = native_docnum(account_dir, TRANSFER, TRANSFER)  # 原生流水号（用户 11-18 定 D5）
-        chain_out: dict = {}
-        docnum, lines, moves = _write(account_dir, docdate_be, docdat, remark, items, found, source, target,
-                                      userid=userid, today=today, docnum=docnum, chain_out=chain_out, rec=rec)
-        set_running(account_dir, TRANSFER, TRANSFER, following, rec)
-        try:
-            expected, notes = stock_location.apply(account_dir, moves, rec=rec)
-        except stock_location.LocationError as exc:
-            raise _WriteError(str(exc), ERR_LOCATION) from exc
-        chain_expected = stock_chain.write(account_dir, chain_out.get("after", {}), chain_out.get("values", {}), rec=rec)
-        # 按台号码：一对明细同一个行号，说明挂一次
-        remarks = dbf_remarks.write(account_dir, docnum, enumerate(items, start=1), rec=rec)
-        clock.lap("plan")
+        with W.recording(rec):  # 只包「算清单」：本单新建的存货经 W.pending 读得到
+            today = today or _dt.date.today()
+            create_new_items(account_dir, items, found, userid=userid, acccod=str(payload.get("stock_acccod") or "").strip(),
+                             rec=rec)
+            docnum, following = native_docnum(account_dir, TRANSFER, TRANSFER)  # 原生流水号（用户 11-18 定 D5）
+            chain_out: dict = {}
+            docnum, lines, moves = _write(account_dir, docdate_be, docdat, remark, items, found, source, target,
+                                          userid=userid, today=today, docnum=docnum, chain_out=chain_out, rec=rec)
+            set_running(account_dir, TRANSFER, TRANSFER, following, rec)
+            try:
+                expected, notes = stock_location.apply(account_dir, moves, rec=rec)
+            except stock_location.LocationError as exc:
+                raise _WriteError(str(exc), ERR_LOCATION) from exc
+            chain_expected = stock_chain.write(account_dir, chain_out.get("after", {}), chain_out.get("values", {}), rec=rec)
+            # 按台号码：一对明细同一个行号，说明挂一次
+            remarks = dbf_remarks.write(account_dir, docnum, enumerate(items, start=1), rec=rec)
+            created = _created(rec)
+            clock.lap("plan")
     except Exception as exc:  # 记录阶段失败：一个字节没写
         clock.lap("failed_step")
         clock.log(docnum, "not_written")
@@ -195,6 +196,7 @@ def write_transfer(
 
     def verify(applied) -> None:
         clock.lap("write")
+        _verify_created(account_dir, created)
         _verify(account_dir, docnum, found, source, target)
         check_remarks(account_dir, docnum, remarks)
         try:
@@ -208,11 +210,11 @@ def write_transfer(
         _verify_index(account_dir, cdx_reindex.TAG_STCRD_DOC, docnum, shared=True)
         clock.lap("index_check")
 
-    failed = commit(rec, verify, clock, docnum, "stock transfer")
+    failed, checked = commit(rec, verify, clock, docnum, "stock transfer")
     if failed is not None:
         return failed
     clock.log(docnum, "ok")
-    return DbfWriteResult(True, docnum=docnum, line_modes=lines, notes=notes)
+    return DbfWriteResult(True, docnum=docnum, line_modes=lines, notes={**(notes or {}), **checked} or None)
 
 
 def _write(account_dir, docdate_be, docdat, remark, items, found, source, target, *, userid, today, docnum="", chain_out=None,

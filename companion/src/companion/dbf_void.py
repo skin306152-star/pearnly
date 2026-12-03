@@ -175,7 +175,6 @@ def void_stock_entry(
     payload: Dict[str, Any],
     account_dir: str | Path,
     *,
-    make_backup: bool = True,
     selected_dir: str = "",
     expected_company: str = "",
     **_ignored,
@@ -222,25 +221,26 @@ def void_stock_entry(
     clock.lap("checks")
     recorder = W.Recorder(account_dir)
     try:
-        chains_before = _chains_now(account_dir, docnum, transfer)
-        moves, chain_rows = _void_lines(account_dir, docnum, kind, recorder)
-        if not transfer:  # 调拨不改全仓结存（STMAS 不动），也没有凭证
-            _restore_masters(account_dir, moves, recorder)
-        _void_head(account_dir, docnum, recorder)
-        if not transfer:
-            _void_journal(account_dir, docnum, recorder)
-        if remarks:
-            dbf_remarks.void(account_dir, docnum, rec=recorder)
-        expected = {}
-        if has_stloc and moves:
-            back = [_transfer_back(item) if transfer else stock_location.revert(item) for item in moves]
-            try:
-                expected, _notes = stock_location.apply(account_dir, back, rec=recorder)
-            except stock_location.LocationError as exc:
-                raise _WriteError(str(exc), ERR_LOCATION) from exc
-        voided = {row["RECNO"] for row in chain_rows} | _line_recnos(account_dir, docnum)
-        chain_expected = _rechain(account_dir, docnum, transfer, chain_rows, chains_before, recorder, voided)
-        clock.lap("plan")
+        with W.recording(recorder):
+            chains_before = _chains_now(account_dir, docnum, transfer)
+            moves, chain_rows = _void_lines(account_dir, docnum, kind, recorder)
+            if not transfer:  # 调拨不改全仓结存（STMAS 不动），也没有凭证
+                _restore_masters(account_dir, moves, recorder)
+            _void_head(account_dir, docnum, recorder)
+            if not transfer:
+                _void_journal(account_dir, docnum, recorder)
+            if remarks:
+                dbf_remarks.void(account_dir, docnum, rec=recorder)
+            expected = {}
+            if has_stloc and moves:
+                back = [_transfer_back(item) if transfer else stock_location.revert(item) for item in moves]
+                try:
+                    expected, _notes = stock_location.apply(account_dir, back, rec=recorder)
+                except stock_location.LocationError as exc:
+                    raise _WriteError(str(exc), ERR_LOCATION) from exc
+            voided = {row["RECNO"] for row in chain_rows} | _line_recnos(account_dir, docnum)
+            chain_expected = _rechain(account_dir, docnum, transfer, chain_rows, chains_before, recorder, voided)
+            clock.lap("plan")
     except Exception as exc:  # 记录阶段失败：一个字节没写
         clock.lap("failed_step")
         clock.log(docnum, "not_written")
@@ -264,11 +264,11 @@ def void_stock_entry(
                               {"kind": "readback_verify", "table": "STLOC", "docnum": docnum})
         clock.lap("verify")
 
-    failed = commit(recorder, verify, clock, docnum, "stock entry void")
+    failed, checked = commit(recorder, verify, clock, docnum, "stock entry void")
     if failed is not None:
         return failed
     clock.log(docnum, "voided")
-    return DbfWriteResult(True, docnum=docnum)
+    return DbfWriteResult(True, docnum=docnum, notes=checked or None)
 
 
 def _line_recnos(account_dir: Path, docnum: str) -> set:
