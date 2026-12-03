@@ -37,6 +37,11 @@ def _conflicts_modules(frappe):
 
 
 contracts = _load("folder_contracts", APP / "folder_intake/contracts.py")
+
+
+def _shared_rules():
+    """共用层识别规则（纯模块，按路径加载）。"""
+    return _load("folder_shared_rules", ROOT / "apps/pearnly_core/pearnly_core/originals/rules.py")
 identity = _load("folder_targets_identity", Path(__file__).resolve().parents[1] / "apps/pearnly_core/pearnly_core/express_rules/targets/identity.py")
 folder_plan = _load("companion_folder_plan", ROOT / "companion/src/companion/folder_plan.py")
 desktop_update = _load("connections_desktop_update", APP / "connections/desktop_update.py")
@@ -546,9 +551,14 @@ class PosExports(unittest.TestCase):
     def test_helper_extensions_match_the_server(self):
         self.assertEqual(folder_plan.EXTENSIONS, contracts.EXTENSIONS)
         self.assertEqual(folder_plan.TABLE_EXTENSIONS, contracts.TABLE_EXTENSIONS)
-        self.assertEqual(folder_plan.rule_extensions({}), folder_plan.EXTENSIONS)  # 旧云端不下发：只收票据
+        self.assertEqual(folder_plan.rule_extensions({}), folder_plan.LEGACY_EXTENSIONS)  # 旧云端不下发：只收原来那组票据
         self.assertEqual(folder_plan.rule_extensions({"extensions": [".PDF", ".csv", ".exe"]}), (".pdf", ".csv"))
-        self.assertEqual(folder_plan.rule_extensions({"extensions": "bad"}), folder_plan.EXTENSIONS)
+        self.assertEqual(folder_plan.rule_extensions({"extensions": "bad"}), folder_plan.LEGACY_EXTENSIONS)
+        # 12-03 起收 TIFF / WebP / BMP（识别不比引擎严）：都是共用层能交识别的图片，原来那组一个不少
+        shared = _shared_rules()
+        self.assertTrue(set(contracts.EXTENSIONS) - {".heic", ".heif"} <= set(shared.RECOGNITION_TYPES))
+        self.assertTrue({".tif", ".tiff", ".webp", ".bmp"} <= set(contracts.EXTENSIONS))
+        self.assertTrue(set(folder_plan.LEGACY_EXTENSIONS) < set(folder_plan.EXTENSIONS))
 
     def test_helper_scans_and_counts_by_each_tasks_extensions(self):
         import tempfile
@@ -573,12 +583,19 @@ class PosExports(unittest.TestCase):
 
     def test_old_tasks_take_new_extensions_only_after_baselining_them(self):
         sales = list(contracts.extensions_for("sales", "express"))
-        self.assertEqual(folder_plan.baselined_extensions({}), folder_plan.EXTENSIONS)  # 1.5 之前拍的底
-        self.assertEqual(folder_plan.taken_extensions({"extensions": sales}, {}), folder_plan.EXTENSIONS)
+        legacy = folder_plan.LEGACY_EXTENSIONS
+        self.assertEqual(folder_plan.baselined_extensions({}), legacy)  # 1.5 之前拍的底
+        self.assertEqual(folder_plan.taken_extensions({"extensions": sales}, {}), legacy)
+        # 12-03 新收的图片（TIFF / WebP / BMP）：底按原来那组拍过的老任务先补拍底，文件夹里原有的这几种不补传
+        old_six = [*legacy, *contracts.TABLE_EXTENSIONS]
+        self.assertEqual(folder_plan.taken_extensions({"extensions": sales}, {"baseline_exts": old_six}),
+                         tuple(ext for ext in folder_plan.rule_extensions({"extensions": sales}) if ext in old_six))
+        self.assertEqual(folder_plan.taken_extensions({"extensions": sales, "existing": 1}, {"seen_exts": old_six}),
+                         tuple(ext for ext in folder_plan.rule_extensions({"extensions": sales}) if ext in old_six))
         self.assertEqual(folder_plan.taken_extensions({"extensions": sales}, {"baseline_exts": sales}),
                          folder_plan.rule_extensions({"extensions": sales}))
         # 新任务：本机已经收着的（seen_exts）才扫；1.5 之前就见过的新任务那时只收 PDF / 图片，后来多收的先补拍底
-        self.assertEqual(folder_plan.taken_extensions({"extensions": sales, "existing": 1}, {}), folder_plan.EXTENSIONS)
+        self.assertEqual(folder_plan.taken_extensions({"extensions": sales, "existing": 1}, {}), legacy)
         self.assertEqual(folder_plan.taken_extensions({"extensions": sales, "existing": 1}, {"seen_exts": sales}),
                          folder_plan.rule_extensions({"extensions": sales}))
 

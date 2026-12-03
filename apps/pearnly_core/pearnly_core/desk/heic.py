@@ -14,12 +14,26 @@ from frappe import _
 # ISO BMFF 的主品牌：HEIC / HEIF 静态图与图片序列（不含 AVIF，那是另一种编码）
 BRANDS = frozenset({b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"mif1", b"msf1"})
 EXTENSIONS = (".heic", ".heif")
+# CC 对话附件也收 TIFF / BMP（12-03 用户批：识别限制不比引擎严）；对话模型只看 JPEG / PNG / GIF / WebP，收件时同样转 JPEG
+# （多帧 TIFF 取第一帧，同「图片算一页」）。按文件头认：TIFF「II*\0」/「MM\0*」，BMP「BM」。
+RASTER_EXTENSIONS = (".tif", ".tiff", ".bmp")
 QUALITY = 92
 
 
 def is_heic(content) -> bool:
     return isinstance(content, (bytes, bytearray)) and len(content) > 12 and content[4:8] == b"ftyp" \
         and bytes(content[8:12]) in BRANDS
+
+
+def is_raster(content) -> bool:
+    """TIFF / BMP（对话模型不收，收件时转 JPEG）。"""
+    head = bytes(content[:4]) if isinstance(content, (bytes, bytearray)) else b""
+    return head in (b"II*\x00", b"MM\x00*") or head[:2] == b"BM"
+
+
+def needs_jpeg(content) -> bool:
+    """收进 CC 对话前要转 JPEG 的（iPhone 照片、TIFF、BMP）：按文件头判断。"""
+    return is_heic(content) or is_raster(content)
 
 
 def _opener():
@@ -45,10 +59,10 @@ def to_jpeg(content: bytes) -> bytes:
 
 
 def jpeg_name(filename: str) -> str:
-    """``IMG_0001.HEIC`` → ``IMG_0001.jpg``；没有 HEIC 扩展名的加上 ``.jpg``。"""
+    """``IMG_0001.HEIC`` / ``scan.tif`` → ``IMG_0001.jpg`` / ``scan.jpg``；别的扩展名保留、后面加上 ``.jpg``。"""
     name = filename or "photo"
     stem, dot, suffix = name.rpartition(".")
-    if dot and ("." + suffix.lower()) in EXTENSIONS:
+    if dot and ("." + suffix.lower()) in EXTENSIONS + RASTER_EXTENSIONS:
         name = stem
     return name + ".jpg"
 

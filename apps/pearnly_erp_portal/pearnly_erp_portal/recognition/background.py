@@ -11,7 +11,7 @@ from frappe import _
 from pearnly_erp_portal.recognition import policy, progress
 
 MODULES = {"sales": "pearnly_erp_portal.sales.recognition", "purchase": "pearnly_erp_portal.purchasing.recognition"}
-JOB_TIMEOUT = 1800  # 20 页 × 每页最多几次调用；正常几十秒
+JOB_TIMEOUT = 3600  # 最多 128 页、24 段（`originals.rules.MAX_PDF_PAGES`，12-03 由 1800 放宽）；正常几十秒
 
 
 def start(kind, token, **arguments):
@@ -44,6 +44,20 @@ def run(kind, token, user, lang, arguments):
         frappe.log_error(title=f"ERP {kind} recognition failed")
         progress.finish(token, {"state": "failed", "message": _("Recognition failed. Please try again.")})
         return
+    extras = result.pop("additional", None) if isinstance(result, dict) else None
+    if extras:
+        # 同一批文件里第 2 张起各落一条待提交记录（12-03 用户批「每张都录」，同 LINE / CC）；页面列出来，点开用同一个编辑页提交
+        from pearnly_erp_portal.integrations import intake
+
+        frappe.db.savepoint("erp_web_extras")
+        try:
+            result["additional_records"] = intake.keep_web(direction=kind, company=arguments.get("company"),
+                                                           attachments=arguments.get("attachments"), extras=extras)
+        except Exception:
+            # 另建出错不连累第一张（识别费已记在本事务里）：只撤另建这一段，页面照旧说「其余请分别上传」
+            frappe.db.rollback(save_point="erp_web_extras")
+            frappe.log_error(title=f"ERP {kind} web extra documents failed")
+            result["additional"] = extras
     frappe.db.commit()
     progress.finish(token, {"state": "done", "result": web_numbers(kind, result)})
 

@@ -101,7 +101,7 @@
    "fieldname": "source",
    "fieldtype": "Select",
    "label": "Source",
-   "options": "line\ncc",
+   "options": "line\ncc\nweb",
    "default": "line",
    "read_only": 1
   },
@@ -249,7 +249,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-07 00:00:00.000000",
+ "modified": "2026-12-03 00:00:00.000000",
  "module": "Pearnly ERP Portal",
  "name": "ERP LINE Intake",
  "owner": "Administrator",

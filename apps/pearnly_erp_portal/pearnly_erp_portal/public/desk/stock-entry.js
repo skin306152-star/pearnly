@@ -184,7 +184,7 @@
 				const uploader = new frappe.ui.FileUploader({ allow_multiple: true, allow_web_link: false, allow_google_drive: false,
 					disable_file_browser: true, allow_take_photo: true, allow_toggle_private: false, make_attachments_public: false,
 					allow_toggle_optimize: false, on_success,
-					restrictions: { allowed_file_types: ["image/*", ".pdf"], max_file_size: 20 * 1024 * 1024 } });
+					restrictions: { allowed_file_types: ["image/*", ".pdf"], max_file_size: frappe.boot.pearnly_upload_max_bytes } });
 				p.erp_upload_with(uploader, `stock_${direction}`, on_success, async () => {
 					for (const item of uploader.uploader.files) {
 						if (!item.file_obj || item.shrunk) continue;

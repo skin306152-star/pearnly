@@ -12,7 +12,8 @@ import re
 
 from pearnly_core.claude_ocr import engine
 
-MAX_SEGMENTS = 16
+# 24 段：一页一票时每段净推进 7 页，读得完 `originals.rules.MAX_PDF_PAGES`（128 页，12-03 由 16 段放宽）
+MAX_SEGMENTS = 24
 _INDEX = re.compile(r"documents\[(\d+)\]")
 # 续页并入时一起取续页的金额（合计印在最后一页）：与 ``engine.AMOUNTS`` 同一组，明细另外接在后面。
 _AMOUNTS = tuple(field for field in engine.AMOUNTS if field != "lines")

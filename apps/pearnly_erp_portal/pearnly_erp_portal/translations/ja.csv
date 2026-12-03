@@ -3641,6 +3641,7 @@ void,取消済み
 {0} completed {1},{0} が「{1}」を完了しました
 {0} is outside the periods of the connected account sets: {1},{0} は接続済みの会計データの期間外です：{1}
 {0} mentioned you on {1},{0} が「{1}」であなたをメンションしました
+{0} more drafts created,下書きを {0} 件追加で作成しました
 {0} more items,ほか {0} 件
 {0} moved {1} to {2},{0} が「{1}」を{2}に移動しました
 {0} of {1} units,{0} / {1} 台

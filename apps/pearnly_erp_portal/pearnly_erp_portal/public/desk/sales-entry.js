@@ -88,7 +88,7 @@
 		const uploader = new frappe.ui.FileUploader({allow_multiple: true, allow_web_link: false, allow_google_drive: false,
 			disable_file_browser: true, allow_take_photo: true, allow_toggle_private: false,
 			make_attachments_public: false, allow_toggle_optimize: false,
-			restrictions: {allowed_file_types: ["image/*", ".pdf"], max_file_size: 20 * 1024 * 1024}, on_success,
+			restrictions: {allowed_file_types: ["image/*", ".pdf"], max_file_size: frappe.boot.pearnly_upload_max_bytes}, on_success,
 		});
 		// 原件按租户路线存原件层（ADR-024，`erp-originals.js`），不走原生 upload_file 存本机。
 		p.erp_upload_with(uploader, "sales", on_success, async () => {

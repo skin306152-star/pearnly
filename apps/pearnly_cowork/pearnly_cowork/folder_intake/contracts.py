@@ -29,7 +29,9 @@ RESULT_FOLDER = "_Pearnly结果"
 # 盘上已有的文件夹仍要认得。没记名字的旧规则沿用 RESULT_FOLDER。
 RESULT_FOLDERS = {"zh": RESULT_FOLDER, "th": "_ผลลัพธ์ Pearnly", "en": "_Pearnly Results", "ja": "_Pearnly結果"}
 _RESULT_NAMES = frozenset(name.casefold() for name in RESULT_FOLDERS.values())
-EXTENSIONS = (".pdf", ".jpg", ".jpeg", ".png", ".heic", ".heif")
+# 12-03 用户批加 TIFF / WebP / BMP（同识别共用层 `originals.rules.IMAGE_EXTENSIONS`，识别不比引擎严）；已有任务新收的扩展名先拍底，
+# 不补传文件夹里原有的这几种文件（小助手 `folder_plan.taken_extensions`）。两边同一组，测试锁住。
+EXTENSIONS = (".pdf", ".jpg", ".jpeg", ".png", ".heic", ".heif", ".tif", ".tiff", ".webp", ".bmp")
 # POS 导出（交接 L9）：推往 Express 的销售任务另收收银机导出的表格，到点与票据一起处理（`pos_import`，按天建票）。
 # 与小助手 `folder_plan.TABLE_EXTENSIONS` 同一组，同步按任务下发（`rules[].extensions`）。旧版 Excel（.xls）镜像里不读：
 # 照样登记，登记时就记失败、写明原因（`LEGACY_TABLE`，`pos.xls_not_supported`），不上传，结果与简报里看得到。
@@ -264,8 +266,8 @@ def pos_workbook_name(source: Any) -> str:
 
 # 能取进 CC 对话的类型：与对话附件同一份（共用层 `pearnly_core.assistant.contracts.UPLOAD_EXTENSIONS`；本模块要能按路径
 # 单独加载、不依赖共用层，所以照抄成字面值），也与小助手 `folder_fetch.FETCH_EXTENSIONS` 一致（两处都由测试锁住）。
-FETCH_EXTENSIONS = (".csv", ".docx", ".gif", ".heic", ".heif", ".jpeg", ".jpg", ".json", ".md", ".pdf", ".png",
-                    ".tsv", ".txt", ".webp", ".xls", ".xlsx")
+FETCH_EXTENSIONS = (".bmp", ".csv", ".docx", ".gif", ".heic", ".heif", ".jpeg", ".jpg", ".json", ".md", ".pdf", ".png",
+                    ".tif", ".tiff", ".tsv", ".txt", ".webp", ".xls", ".xlsx")
 # 小助手一次最多列这么多份（按修改时间新的在前）；再多就标 truncated，请用子文件夹、搜索词或类型缩小。
 FETCH_LIST_MAX = 5000
 FETCH_SEARCH_MAX = 100

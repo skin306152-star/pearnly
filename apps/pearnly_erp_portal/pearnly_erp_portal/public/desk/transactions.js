@@ -361,6 +361,17 @@
 				frappe.realtime?.off?.("pearnly_erp_recognise", heard);
 			}
 		},
+		// 网页上传识别一页多票（12-03 用户批「每张都录」）：第 2 张起服务端各建了一条待提交记录（`integrations.intake.keep_web`，
+		// 同 LINE 卡片）。列出来，在新标签页用同一个编辑页（`<root>/line/<记录>`）打开提交，不离开正在填的第一张。
+		more_records(root, records) {
+			if (!records?.length) return;
+			const items = records.map((row, index) => {
+				const label = [row.doc_no, row.party].filter(Boolean).join(" · ") || String(index + 2);
+				return `<li><a href="${p.subroute(root, "line", row.name)}" target="_blank" rel="noopener">${frappe.utils.escape_html(label)}</a></li>`;
+			}).join("");
+			const message = `<ul>${items}</ul>`; // 只有单号 / 对方（票面读出的，已转义），没有界面文案
+			frappe.msgprint({title: __("{0} more drafts created", [records.length]), message});
+		},
 		// 收银小票的只读查看器：销售记录里点到"来源=POS"的行，或收银页点小票，都开这一个。
 		// `actions` 由调用方给（收银页给「退货退款 / 作废」，销售记录只读打开时不给）。
 		async receipt_view(name, t, actions = {}) {

@@ -91,7 +91,7 @@ def _upload(row) -> dict:
     first = stream.read(16)
     stream.seek(0)
     content = stream
-    if heic.is_heic(first):  # iPhone 照片：整份读出来转 JPEG（照片小）
+    if heic.needs_jpeg(first):  # iPhone 照片、TIFF / BMP：整份读出来转 JPEG（对话模型不收这几种）
         content, name, mime = heic.to_jpeg(stream.read()), heic.jpeg_name(name), "image/jpeg"
     upload_id = _new_upload_id()
     content = _keep(row, upload_id, name, content)
@@ -405,7 +405,7 @@ def add_to_conversation(filename: str, content, mime: str, *, origin: str = "too
     """工具生成的文件（例如 Cowork 导出的复核工作簿）放进当前对话，返回智能体能读到的位置；它再放进结果目录给用户。
 
     同时在本站留一份（`origin`：tool = 工具生成，folder = 产品从已授权文件夹取来），之后的工具能像用户附件一样经
-    `attachment` 取用（对账、盘点……）。类型与大小同用户上传（`contracts.upload_name`），HEIC 照片同样先转 JPEG。"""
+    `attachment` 取用（对账、盘点……）。类型与大小同用户上传（`contracts.upload_name`），HEIC 照片、TIFF / BMP 同样先转 JPEG。"""
     if origin not in ORIGINS:
         raise ValueError("unknown origin")
     context = getattr(frappe.local, "pearnly_assistant", None) or {}
@@ -413,7 +413,7 @@ def add_to_conversation(filename: str, content, mime: str, *, origin: str = "too
 
     row = sessions.owned(context.get("session_id"))
     name = sessions._guard(contracts.upload_name, filename, len(content))
-    if heic.is_heic(local_file.head(content, 16)):  # 磁盘上的一份（文件夹取来的）先看文件头，是照片才整份读出来转
+    if heic.needs_jpeg(local_file.head(content, 16)):  # 磁盘上的一份（文件夹取来的）先看文件头，是照片 / TIFF / BMP 才整份读出来转
         content, name, mime = heic.to_jpeg(local_file.as_bytes(content)), heic.jpeg_name(name), "image/jpeg"
     api = engine.adapter()
     stored = api.attach(sessions.current(row), name, content, mime)

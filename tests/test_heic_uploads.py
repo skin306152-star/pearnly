@@ -43,6 +43,24 @@ class Heic(unittest.TestCase):
         self.assertEqual(heic.jpeg_name("scan.heif"), "scan.jpg")
         self.assertEqual(heic.jpeg_name("renamed"), "renamed.jpg")
 
+    def test_tiff_and_bmp_become_jpeg_for_the_conversation(self):
+        """12-03：CC 对话附件收 TIFF / BMP，收件时转 JPEG（对话模型不收这两种）；按文件头认，多帧 TIFF 取第一帧。"""
+        from PIL import Image
+
+        for fmt, head in (("TIFF", b"II*\x00"), ("BMP", b"BM")):
+            buffer = io.BytesIO()
+            Image.new("RGB", (40, 30), (200, 10, 10)).save(buffer, fmt)
+            data = buffer.getvalue()
+            self.assertTrue(data.startswith(head) or fmt == "TIFF" and data.startswith(b"MM\x00*"), fmt)
+            self.assertTrue(heic.needs_jpeg(data[:16]), fmt)
+            with Image.open(io.BytesIO(heic.to_jpeg(data))) as image:
+                self.assertEqual((image.format, image.size), ("JPEG", (40, 30)), fmt)
+        self.assertFalse(heic.needs_jpeg(b"\xff\xd8\xff\xe0" + b"\0" * 20))
+        self.assertFalse(heic.needs_jpeg(b"%PDF-1.7"))
+        self.assertEqual(heic.jpeg_name("scan.TIF"), "scan.jpg")
+        self.assertEqual(heic.jpeg_name("scan.tiff"), "scan.jpg")
+        self.assertEqual(heic.jpeg_name("old.bmp"), "old.jpg")
+
     @unittest.skipUnless(HAS_DECODER, "pi-heif 只在新镜像里有")
     def test_photo_becomes_a_jpeg_of_the_same_size(self):
         from PIL import Image

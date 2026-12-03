@@ -12,8 +12,17 @@ PDF_EXTENSIONS = frozenset({".pdf"})
 IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".tiff", ".tif", ".bmp", ".gif"})
 TABLE_EXTENSIONS = frozenset({".xlsx", ".xls", ".xlsm", ".csv", ".tsv", ".docx", ".doc", ".txt"})
 SUPPORTED_EXTENSIONS = PDF_EXTENSIONS | IMAGE_EXTENSIONS | TABLE_EXTENSIONS
+# 能交识别的文件 → 类型（按扩展名，不靠系统的 mimetypes 表：各系统对 .bmp / .heic 给的不一样）。ERP 网页 / LINE / CC 收单都读这一份
+# （12-03 统一：原来 ERP 另写一份、不收 TIFF / BMP / GIF）；送引擎前统一转 JPEG（`claude_ocr.pages`）。HEIC 收件时已转 JPEG，
+# 旧登记的照样认。
+RECOGNITION_TYPES = {".pdf": "application/pdf", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
+					 ".webp": "image/webp", ".gif": "image/gif", ".bmp": "image/bmp", ".tif": "image/tiff",
+					 ".tiff": "image/tiff", ".heic": "image/heic", ".heif": "image/heif"}
 MAX_FILE_BYTES = 100 * 1024 * 1024
-MAX_PDF_PAGES = 50
+# 一份 PDF 最多几页：识别分段读的上限（`claude_ocr.segments`：一段 `engine.PAGES_PER_CALL`=8 页、最多 `MAX_SEGMENTS` 段）。
+# 12-03 用户批：我们自己的限制不比引擎严（原 50 页）。一页一票时每段从本段最后一张单重读、净推进 7 页，段数 24 能读完 128 页；
+# tests/test_upload_limits.py 核对两边对得上。
+MAX_PDF_PAGES = 128
 # 人从页面 / CC 对话交来的一份文件最多这么大（CC 附件、代录资料区、ERP 对话收单同一个；50 页扫描 PDF 约 28MB，11-10 压测，
 # 主会话 11-10 定 40MB 给密扫描留余量）。再往上的硬限是甲骨文原件服务 60MB 的 JSON 请求体（base64 后约 4/3），文件约 44MB。
 # 请求体还多一层 multipart 外壳：Frappe（bench 配置 `max_file_size`，`upload_limits`）与租户站 nginx 按
@@ -32,6 +41,11 @@ class OcrInputError(ValueError):
 def file_extension(filename: str | None) -> str:
 	name = (filename or "").lower()
 	return "." + name.rsplit(".", 1)[-1] if "." in name else ""
+
+
+def recognition_type(filename: str | None) -> str | None:
+	"""这份文件能不能交识别：能就回类型（``RECOGNITION_TYPES``），不能回 ``None``。"""
+	return RECOGNITION_TYPES.get(file_extension(filename))
 
 
 def validate_input_metadata(filename, size_bytes, *, pdf_page_count=None,

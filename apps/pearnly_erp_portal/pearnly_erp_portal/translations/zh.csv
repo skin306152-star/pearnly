@@ -3641,6 +3641,7 @@ void,已作废
 {0} completed {1},{0} 完成了卡片「{1}」
 {0} is outside the periods of the connected account sets: {1},{0} 不在已连接账套的期间内：{1}
 {0} mentioned you on {1},{0} 在卡片「{1}」中提及您
+{0} more drafts created,另建了 {0} 张草稿
 {0} more items,另有 {0} 项
 {0} moved {1} to {2},{0} 将卡片「{1}」移至 {2}
 {0} of {1} units,{0} / {1} 台

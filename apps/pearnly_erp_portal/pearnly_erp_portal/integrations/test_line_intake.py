@@ -2017,7 +2017,7 @@ class Escalation(unittest.TestCase):
     def test_pdf_page_limit(self):
         from pearnly_erp_portal.recognition import inputs
 
-        # 上限是三产品原件上传的共用上限（50，盘点 2026-11-08 P0-3；旧线上 20）：50 页照常读，51 页拒
+        # 上限是三产品原件上传的共用上限（12-03 起 128，原 50；盘点 2026-11-08 P0-3；旧线上 20）：上限页数照常读，多一页拒
         from pearnly_core.originals import rules
 
         self.assertEqual(inputs.MAX_PAGES, rules.MAX_PDF_PAGES)

@@ -15,5 +15,9 @@ def boot_session(boot):
     # boot 失败会让整个 Desk 打不开：这里绝不往外抛（与站点货币那份同一口径）。
     try:
         boot.pearnly_shrink_photos = {"max_long_edge": MAX_LONG_EDGE, "quality": JPEG_QUALITY}
+        # 一份文件最多多大：页面上传框读共用层同一个数（`originals.rules.UPLOAD_MAX_BYTES`，12-03 统一，不再各写一份）
+        from pearnly_core.originals.rules import UPLOAD_MAX_BYTES
+
+        boot.pearnly_upload_max_bytes = UPLOAD_MAX_BYTES
     except Exception:
         frappe.log_error(title="pearnly_core.desk.upload.boot_session 失败")

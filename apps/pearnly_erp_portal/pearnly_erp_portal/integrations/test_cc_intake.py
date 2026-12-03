@@ -362,5 +362,65 @@ class Submit(Base):
             intake.submit_chat("LI-00001")
 
 
+class WebExtras(Base):
+    """网页上传识别一页多票（12-03 用户批「每张都录」）：第 2 张起各落一条待提交记录（来源 web，同 LINE / CC 每张一条），
+    原件复制登记、同批其余原件记在 ``web_files``，每行预选；提交照网页记「识别」来源。"""
+
+    def setUp(self):
+        super().setUp()
+        self.made = []
+
+        def get_doc(values):
+            self.made.append(dict(values))
+            return Doc(**values, name=f"LI-{len(self.made):05d}")
+
+        self.enterContext(patch.object(frappe, "get_doc", side_effect=get_doc))
+        copies = iter(range(1, 100))
+        self.enterContext(patch("pearnly_core.originals.registered.copy",
+                                side_effect=lambda name: SimpleNamespace(file_url=f"/private/files/{name}-c.pdf",
+                                                                         name=f"{name}-C{next(copies)}")))
+        self.enterContext(patch("pearnly_core.originals.registered.filename", side_effect=lambda file: f"{file.name}.pdf"))
+        self.prepared = self.enterContext(patch.object(intake.line_items, "prepare"))
+        self.filled = self.enterContext(patch("pearnly_erp_portal.purchasing.category_memory.fill"))
+        self.enterContext(patch("pearnly_erp_portal.purchasing.category_memory.matched_supplier", return_value="SUP-1"))
+
+    def test_each_extra_document_becomes_its_own_pending_record(self):
+        extras = [{"doc_no": "IV2", "supplier_name": "A", "lines": []}, {"doc_no": "IV3", "supplier_name": "B", "lines": []}]
+        attachments = [{"file": "F1", "kind": "bill"}, {"file": "F2", "kind": "bill"}, {"file": "N1", "kind": "other"}]
+        out = intake.keep_web(direction="purchase", company="CO-1", attachments=attachments, extras=extras)
+        self.assertEqual([row["doc_no"] for row in out], ["IV2", "IV3"])
+        self.assertEqual([row["party"] for row in out], ["A", "B"])
+        self.assertEqual({row["source"] for row in self.made}, {intake.SOURCE_WEB})
+        self.assertEqual({row["status"] for row in self.made}, {intake.READY})
+        self.assertEqual({(row["sent_by"], row["company"], row["direction"]) for row in self.made}, {("buyer@x", "CO-1", "purchase")})
+        # 每条各自一份复制登记：第一份当源文件，其余记在 web_files；不是票据的附件不带
+        self.assertTrue(self.made[0]["source_file_name"].startswith("F1-"))
+        first = json.loads(self.made[0]["result"])
+        self.assertEqual(len(first["web_files"]), 1)
+        self.assertTrue(first["web_files"][0].startswith("F2-"))
+        self.assertNotEqual(self.made[0]["source_file_name"], self.made[1]["source_file_name"])
+        self.assertEqual(self.prepared.call_count, 2)
+        self.assertEqual(self.filled.call_count, 2)  # 采购：分类按记忆预填，同网页第一张
+        self.require.assert_any_call("purchase.write")
+
+    def test_nothing_extra_or_no_bill_makes_nothing(self):
+        self.assertEqual(intake.keep_web(direction="sales", company="CO-1", attachments=[{"file": "F1"}], extras=[]), [])
+        self.assertEqual(intake.keep_web(direction="sales", company="CO-1", attachments=[{"file": "N1", "kind": "other"}],
+                                         extras=[{"doc_no": "IV2"}]), [])
+        self.assertEqual(self.made, [])
+
+    def test_a_web_record_is_submitted_as_recognised_on_the_web(self):
+        doc = Doc(name="LI-00009", status=intake.READY, source=intake.SOURCE_WEB, direction="purchase", sent_by="buyer@x",
+                  company="CO-1", purchase=None, sales_document=None, source_file_name="F1-C1", result="{}")
+        self.enterContext(patch.object(intake, "_owned", return_value=doc))
+        self.enterContext(patch("pearnly_erp_portal.purchasing.recognition.marks", return_value={"ocr_review": "[]"}))
+        post = self.enterContext(patch("pearnly_erp_portal.purchasing.entry.post", return_value={"name": "PO-9"}))
+        intake.submit("LI-00009", {"attachments": [{"file": "F2-C2", "kind": "bill"}]})
+        payload = post.call_args.args[0]
+        self.assertEqual(payload["source"], "ocr")
+        self.assertEqual([row["file"] for row in payload["attachments"]], ["F1-C1", "F2-C2"])
+        self.assertEqual(post.call_args.kwargs["request_id"], "line-intake:LI-00009")
+
+
 if __name__ == "__main__":
     unittest.main()

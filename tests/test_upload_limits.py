@@ -70,6 +70,47 @@ class SharedLimitTests(unittest.TestCase):
         self.assertIn("Number(window.pearnly_upload_max_bytes)", script)
         self.assertNotRegex(script, r"\b30 \* 1024 \* 1024\b", "前端不写死上限")
 
+    def test_web_upload_boxes_read_the_shared_limit(self):
+        """12-03 用户批：ERP 网页 20MB → 共用层同一个数（启动信息 `pearnly_upload_max_bytes`），不再各写一份。"""
+        boot = (CORE / "desk/upload.py").read_text(encoding="utf-8")
+        self.assertIn("boot.pearnly_upload_max_bytes = UPLOAD_MAX_BYTES", boot)
+        for name in ("purchase-entry.js", "sales-entry.js", "stock-entry.js"):
+            text = (ERP / "public/desk" / name).read_text(encoding="utf-8")
+            self.assertIn("max_file_size: frappe.boot.pearnly_upload_max_bytes", text, name)
+            self.assertNotRegex(text, r"20 \* 1024 \* 1024", name)
+        originals = (ERP / "recognition/originals.py").read_text(encoding="utf-8")
+        self.assertRegex(originals, r"(?m)^MAX_BYTES = UPLOAD_MAX_BYTES\b")
+        # Cowork：413 是站点请求体上限挡下的，照实说共用层的数（原来写 100 MiB，实际 40MB 就挡）
+        for name in ("post-file.js", "intake-upload.js"):
+            text = (ROOT / "apps/pearnly_cowork/pearnly_cowork/public/desk" / name).read_text(encoding="utf-8")
+            line = next(row for row in text.splitlines() if "=== 413" in row)
+            self.assertIn('__("upload.tooLarge", [Math.floor(frappe.boot.pearnly_upload_max_bytes / (1024 * 1024))])', line, name)
+
+    def test_pdf_pages_are_read_to_the_last_segment(self):
+        """页数上限 = 分段读一定读得完的页数（12-03：50 → 128，段数 16 → 24）。一页一票时每段从本段最后一张单重读，净推进
+        ``PAGES_PER_CALL - 1`` 页；上限的文件在最坏的这种排法下也读得完，不会读到一半整份拒收。"""
+        engine = (CORE / "claude_ocr/engine.py").read_text(encoding="utf-8")
+        segments = (CORE / "claude_ocr/segments.py").read_text(encoding="utf-8")
+        per_call = int(re.search(r"(?m)^PAGES_PER_CALL = (\d+)$", engine).group(1))
+        most = int(re.search(r"(?m)^MAX_SEGMENTS = (\d+)$", segments).group(1))
+        self.assertEqual(rules.MAX_PDF_PAGES, 128)
+        self.assertGreaterEqual(most * (per_call - 1) + 1, rules.MAX_PDF_PAGES)
+        background = (ERP / "recognition/background.py").read_text(encoding="utf-8")
+        self.assertRegex(background, r"(?m)^JOB_TIMEOUT = 3600\b")
+
+    def test_one_list_of_types_that_can_be_recognised(self):
+        """能交识别的类型共用层一份（`RECOGNITION_TYPES`）：ERP 采购 / 销售识别读它，收 TIFF / BMP / GIF；对话附件同样收。"""
+        for ext in (".tif", ".tiff", ".bmp", ".gif", ".webp", ".png", ".jpg", ".jpeg", ".pdf"):
+            self.assertTrue(rules.recognition_type("a" + ext.upper()), ext)
+        self.assertIsNone(rules.recognition_type("a.xlsx"))
+        self.assertTrue(set(rules.IMAGE_EXTENSIONS) <= set(rules.RECOGNITION_TYPES))
+        for name in ("purchasing/recognition.py", "sales/recognition.py"):
+            text = (ERP / name).read_text(encoding="utf-8")
+            self.assertIn("mime = recognition_type(registered.filename(file))", text, name)
+            self.assertNotIn("ALLOWED_TYPES", text, name)
+        contracts = _load("upload_limits_contracts_types", CORE / "assistant/contracts.py")
+        self.assertTrue({".tif", ".tiff", ".bmp"} <= contracts.UPLOAD_EXTENSIONS)
+
     def test_the_request_limit_leaves_room_for_the_multipart_envelope(self):
         # 最长的两种表单：对话附件（session_id + 文件）、代录资料区（公司 + 请求键 + 任务 + 文件）；文件名按 255 个泰文字算
         name = "ใ" * 251 + ".pdf"

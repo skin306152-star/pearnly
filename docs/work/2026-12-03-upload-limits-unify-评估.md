@@ -78,3 +78,36 @@ ERP 收款凭证（`collection/api` 已用 `originals.MAX_BYTES`，随之变 40M
 逐入口：ERP 网页采购 / 销售、ERP LINE、ERP CC 附件、Cowork 网页、Cowork CC 附件、CC 桌面版文件夹 × {25MB 文件、60 页 PDF、TIFF、一页多票}，
 走到识别结果并读回（ERP 读回草稿张数与金额；Cowork 读回识别行）。Cowork 41MB 以上文件读回提示为「超过 40 MB」。
 需借：testerp/testcowork（testenv live）、CC 桌面版测试机（发 staging 包），排队问主会话。
+
+## 12-03 主会话审定（按建议）与施工记录
+
+审定：页数 128、段数 16→24、ERP 网页后台识别超时 1800→3600 秒；网页一页多票第 2 张起各建一条待提交记录（同 LINE / CC）；
+文案改动由主会话转用户看，确认后再登记 `copy-approved`。上线同批更新甲骨文原件服务与 Cloud Run cowork-ocr（主会话排部署）；
+CC 桌面版文件夹扩展名随下一版正式版。
+
+### 改了什么（按入口）
+
+| 入口 | 改动 | 位置 |
+|---|---|---|
+| 共用层 | `MAX_PDF_PAGES` 50→128；新增 `RECOGNITION_TYPES` / `recognition_type()`（能交识别的类型一份） | `pearnly_core/originals/rules.py` |
+| 共用层 | 分段 `MAX_SEGMENTS` 16→24（一页一票净推进 7 页，24 段读得完 128 页） | `pearnly_core/claude_ocr/segments.py` |
+| 共用层 | 启动信息加 `pearnly_upload_max_bytes`（= `UPLOAD_MAX_BYTES`，页面读它） | `pearnly_core/desk/upload.py` |
+| ERP 网页 | 采购 / 销售 / 库存单附件上传框 20MB→读启动信息（40MB）；服务端 `recognition/originals.MAX_BYTES` 读共用值 | `public/desk/*-entry.js`、`recognition/originals.py` |
+| ERP 识别（网页 / LINE / CC 收单） | 收的类型改读 `recognition_type`：新收 TIFF / BMP / GIF（原来只 jpeg/png/webp/heic/pdf） | `purchasing/recognition.py`、`sales/recognition.py` |
+| ERP 网页 | 一页多票：第 2 张起各建一条待提交记录（`ERP LINE Intake`，来源新增 `web`），页面弹「另建了 N 张草稿」列链接，新标签页用 LINE 卡片同一个编辑页打开提交；提交来源记「识别」 | `integrations/intake.keep_web`、`recognition/background.run`、`transactions.js more_records`、DocType 来源选项 |
+| ERP 网页 | 后台识别超时 1800→3600 秒 | `recognition/background.py` |
+| CC 对话附件 | 收 .tif/.tiff/.bmp；收件时按文件头转 JPEG（同 HEIC；对话模型不收这两种，多帧 TIFF 取第一帧） | `assistant/contracts.py`、`assistant/files.py`、`desk/heic.needs_jpeg` |
+| CC 桌面版文件夹 | 收 .tif/.tiff/.webp/.bmp（云端契约与小助手同一组）；旧云端不下发 / 1.5 前没记扩展名的底按原来那组（`LEGACY_EXTENSIONS`），新收的几种走「先拍底」，文件夹里原有的不补传；文件夹取进对话也收这几种 | `folder_intake/contracts.py`、`companion/folder_plan.py`、`folder_fetch.py` |
+| Cowork 网页 | 413 提示照实说 40MB（共用词条 `upload.tooLarge`，原写 100 MiB）；超页数提示改用现成的「PDF 超过允许的页数上限」（原句写死「1–50 页」） | `public/desk/post-file.js`、`intake-upload.js`、`files/service.py` |
+
+不改：DMS 身份证；服务器 40MB；Cowork 直传存储原件 100 MiB（那句照旧，直传路径确实是 100 MiB）；Cowork 谷歌路线 `OCR_IMAGE_DIRECT_MAX_PAGES` 50（超过改走 Vision + 文字，不是拒收；生产全走 Claude）。
+
+### 文案变动清单（给用户看）
+
+| 位置 | 原来 | 现在 | 性质 |
+|---|---|---|---|
+| ERP 网页采购 / 销售识别完一页多票 | （仅弹）该文件包含 N 张单据，仅填入第一张，其余请分别上传。 | 另建了 {0} 张草稿（下面列出每张的单号 · 对方，点开在新标签页编辑提交） | 新增词条（四语）；旧句只在另建出错时兜底才出现 |
+| Cowork 网页上传超过请求上限（413） | 上传文件超过 100 MiB 上限。 | 文件超过 40 MB | 改用已有词条 `upload.tooLarge` |
+| Cowork 上传 PDF 超页数 | PDF 必须为 1 至 50 页。 | PDF 超过允许的页数上限。 | 改用已有词条（`ocr.too_many_pages` 那句） |
+
+新词条四语：zh 另建了 {0} 张草稿 · th สร้างฉบับร่างเพิ่มอีก {0} ฉบับ · ja 下書きを {0} 件追加で作成しました · en {0} more drafts created。

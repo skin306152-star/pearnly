@@ -1,6 +1,6 @@
 """识别输入：PDF 页数上限与文字层快路（照旧线上 `pearnly-app@ec2e5c95`）。
 
-- 页数：与三产品原件上传同一个上限（共用 `pearnly_core.originals.rules.MAX_PDF_PAGES`，50 页），这里超过就拒。旧线上直读是 20 页
+- 页数：与三产品原件上传同一个上限（共用 `pearnly_core.originals.rules.MAX_PDF_PAGES`，12-03 起 128 页，原 50），这里超过就拒。旧线上直读是 20 页
   （`direct_read.py:67-72`）；Claude 路线（生产全部租户）本来就按共用上限，谷歌路线 11-08 起跟上，不再各写一个数（盘点 2026-11-08 P0-3）。
 - 文字层：旧线上 `OCR_FAST_PATH_ENABLED=true`（运行配置取证见
   docs/work/cowork-backend/ocr-runtime-policy.md），PDF 平均每页至少 200 个字符就先用文字读，

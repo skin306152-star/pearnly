@@ -37,7 +37,11 @@ RESULT_FOLDER = "_Pearnly结果"
 # 云端随表格告诉用哪一个，扫描时这几个名字一律跳过。旧规则与旧云端用 RESULT_FOLDER。
 RESULT_FOLDERS = (RESULT_FOLDER, "_ผลลัพธ์ Pearnly", "_Pearnly Results", "_Pearnly結果")
 _RESULT_NAMES = frozenset(name.casefold() for name in RESULT_FOLDERS)
-EXTENSIONS = (".pdf", ".jpg", ".jpeg", ".png", ".heic", ".heif")
+# 12-03 用户批加 TIFF / WebP / BMP（同识别共用层 `originals.rules.IMAGE_EXTENSIONS`，识别不比引擎严）；已有任务新收的扩展名先拍底，
+# 不补传文件夹里原有的这几种文件（小助手 `folder_plan.taken_extensions`）。两边同一组，测试锁住。
+EXTENSIONS = (".pdf", ".jpg", ".jpeg", ".png", ".heic", ".heif", ".tif", ".tiff", ".webp", ".bmp")
+# 12-03 之前收的那一组：旧云端不下发、1.5 之前没记扩展名的底，都按这组认（新加的几种照「任务新收」先拍底）
+LEGACY_EXTENSIONS = (".pdf", ".jpg", ".jpeg", ".png", ".heic", ".heif")
 # POS 导出（2026-10-13）：与云端 folder_intake/contracts.TABLE_EXTENSIONS 同一组，只在云端给这条任务下发时收。
 TABLE_EXTENSIONS = (".xlsx", ".xlsm", ".csv", ".xls")
 KNOWN_EXTENSIONS = EXTENSIONS + TABLE_EXTENSIONS
@@ -95,19 +99,19 @@ def due(rule: dict, state: dict, now: float) -> Optional[Due]:
 
 
 def rule_extensions(rule: dict) -> tuple:
-    """这条任务收哪些扩展名：云端下发的（只认本机认得的）；没下发（旧云端）或不合形状就只收 PDF / 图片。"""
+    """这条任务收哪些扩展名：云端下发的（只认本机认得的）；没下发（旧云端）或不合形状就只收原来那组 PDF / 图片（`LEGACY_EXTENSIONS`）。"""
     sent = rule.get("extensions") if isinstance(rule, dict) else None
     if not isinstance(sent, (list, tuple)):
-        return EXTENSIONS
+        return LEGACY_EXTENSIONS
     wanted = {str(item).lower() for item in sent}
-    return tuple(ext for ext in KNOWN_EXTENSIONS if ext in wanted) or EXTENSIONS
+    return tuple(ext for ext in KNOWN_EXTENSIONS if ext in wanted) or LEGACY_EXTENSIONS
 
 
 def baselined_extensions(state: dict) -> tuple:
     """老任务的底按哪些扩展名拍过（``baseline_exts``）；1.5 之前拍的底没记，那时只收 PDF / 图片。"""
     sent = state.get("baseline_exts") if isinstance(state, dict) else None
     if not isinstance(sent, list):
-        return EXTENSIONS
+        return LEGACY_EXTENSIONS
     wanted = {str(item).lower() for item in sent}
     return tuple(ext for ext in KNOWN_EXTENSIONS if ext in wanted)
 
@@ -116,7 +120,7 @@ def seen_extensions(state: dict) -> tuple:
     """新任务在本机已经收着的扩展名（``seen_exts``）；1.5 之前就见过这条任务、没记的，那时只收 PDF / 图片。"""
     sent = state.get("seen_exts") if isinstance(state, dict) else None
     if not isinstance(sent, list):
-        return EXTENSIONS
+        return LEGACY_EXTENSIONS
     wanted = {str(item).lower() for item in sent}
     return tuple(ext for ext in KNOWN_EXTENSIONS if ext in wanted)
 

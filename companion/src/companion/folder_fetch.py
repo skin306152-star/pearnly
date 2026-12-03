@@ -27,8 +27,8 @@ from .folder_plan import _skipped_name, is_result_folder
 from .folder_store import connection_key, roots
 from .request_contract import MAX_BYTES, RequestFailed, Result
 
-FETCH_EXTENSIONS = (".csv", ".docx", ".gif", ".heic", ".heif", ".jpeg", ".jpg", ".json", ".md", ".pdf", ".png",
-                    ".tsv", ".txt", ".webp", ".xls", ".xlsx")
+FETCH_EXTENSIONS = (".bmp", ".csv", ".docx", ".gif", ".heic", ".heif", ".jpeg", ".jpg", ".json", ".md", ".pdf", ".png",
+                    ".tif", ".tiff", ".tsv", ".txt", ".webp", ".xls", ".xlsx")
 FILE_MAX_BYTES = MAX_BYTES["folder_fetch"]
 LIST_MAX = 5000
 SCAN_ENTRIES = 50_000

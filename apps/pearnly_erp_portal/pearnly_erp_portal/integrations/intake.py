@@ -208,6 +208,52 @@ def _sibling(doc, result):
                            "result": json.dumps(result, ensure_ascii=False, default=str)}).insert(ignore_permissions=True)
 
 
+def keep_web(*, direction, company, attachments, extras) -> list:
+    """网页上传识别，同一批文件里第 2 张起（一页多票 / 多页几张单）各落一条待提交记录（12-03 用户批「每张都录」，同 LINE 卡片、
+    CC 收单每张一条）：识别结果、每行预选同 LINE；网页按 ``<方向>/line/<记录>`` 用同一个编辑页打开、提交（:func:`open_for_edit` /
+    :func:`submit`）。原件复制登记（同 :func:`_sibling`，不再存一次）：第一份当这条的源文件，其余几份记在结果的 ``web_files``，
+    编辑页一并挂上。回 ``[{name, doc_no, party}]``。"""
+    if not extras:
+        return []
+    guard.require(DIRECTION_CAPABILITY[direction])
+    from pearnly_core.originals import registered
+
+    from pearnly_erp_portal.masters import company as companies
+
+    company = companies.document_company(company)
+    bills = [row.get("file") for row in attachments or [] if isinstance(row, dict) and row.get("kind", "bill") == "bill"
+             and row.get("file")]
+    if not bills:
+        return []
+    user, out = frappe.session.user, []
+    for extra in extras:
+        if direction == "purchase":
+            # 分类：同网页第一张（`purchasing.recognition.recognise`），按「供应商 + 品名」记住的预填到空着的行
+            from pearnly_erp_portal.purchasing import category_memory
+
+            category_memory.fill(category_memory.matched_supplier(extra), extra.get("lines"))
+        copies = [registered.copy(name) for name in bills]
+        source, rest = copies[0], copies[1:]
+        result = {**extra, "web_files": [file.name for file in rest]} if rest else dict(extra)
+        record = frappe.get_doc({
+            "doctype": DOCTYPE, "status": READY, "direction": direction, "owner": user, "sent_by": user,
+            "source": SOURCE_WEB, "language": getattr(frappe.local, "lang", None) or channel_language(),
+            "media_type": "pdf" if str(registered.filename(source) or "").lower().endswith(".pdf") else "image",
+            "source_file": source.file_url, "source_file_name": source.name, "received_at": now(), "company": company,
+            "party": line_flow.FROM_DOCUMENT, "is_paid": 1, "payment_method": "cash",  # 同网页新建的默认「已付、现金」
+            "result": json.dumps(result, ensure_ascii=False, default=str)}).insert(ignore_permissions=True)
+        line_items.prepare(record, result)  # 每行预选并存上（同 LINE / CC）
+        party = extra.get("supplier_name") if direction == "purchase" else extra.get("buyer_name")
+        out.append({"name": record.name, "doc_no": extra.get("doc_no") or "", "party": party or ""})
+    return out
+
+
+def _web_files(doc) -> list:
+    """网页多票另建的记录：除源文件外同一批上传的其余原件（:func:`keep_web`）。"""
+    names = json.loads(doc.result or "{}").get("web_files") if doc.get("source") == SOURCE_WEB else None
+    return [name for name in names or [] if isinstance(name, str)]
+
+
 def _file_name(doc):
     """这张单自己那份 File。按记录编号取，不按地址找：同一张照片再发一次时，Frappe 会让新旧
     两份 File 共用同一个文件地址，按地址找可能拿到另一张单的那份。"""
@@ -584,6 +630,13 @@ def open_for_edit(name) -> dict:
         file.file_name = registered.filename(file.name)  # 原件在原件层：给页面原文件名
     form["attachments"] = [{"file": file.name, "file_name": file.file_name, "file_url": file.file_url,
                             "kind": "bill", "intake": True}] if file else []
+    for name in _web_files(doc):  # 网页多票另建的：同一批上传的其余原件一并挂上（:func:`keep_web`）
+        other = frappe.db.get_value("File", name, ["name", "file_name", "file_url"], as_dict=True)
+        if other:
+            if registered.NAME.fullmatch(other.file_name or ""):
+                other.file_name = registered.filename(other.name)
+            form["attachments"].append({"file": other.name, "file_name": other.file_name, "file_url": other.file_url,
+                                        "kind": "bill", "intake": True})
     if doc.direction == "purchase" and form.get("supplier"):
         form["supplier_name"] = frappe.db.get_value("ERP Supplier", form["supplier"], "supplier_name")
     if doc.direction == "sales" and form.get("customer"):
@@ -605,7 +658,8 @@ def submit(name, payload) -> dict:
         frappe.throw(_("This document is no longer available"), frappe.DoesNotExistError)
     payload = dict(payload or {})
     payload["company"] = doc.company
-    payload["source"] = "line"
+    # 网页多票另建的照网页上传识别记「识别」（同网页新建，`contracts.SOURCE_OCR`）；LINE / CC 来的照旧记 line
+    payload["source"] = "ocr" if doc.get("source") == SOURCE_WEB else "line"
     # 识别标记按这张卡的识别结果补上（页面不带）；票面合计用页面上的（人可以改）
     payload["ocr_review"] = _recogniser(doc.direction).marks(json.loads(doc.result or "{}"))["ocr_review"]
     source = {"file": _file_name(doc), "kind": "bill"}
@@ -713,7 +767,7 @@ def cancel_card(name) -> dict:
 # （一个文件几张票各一条，同 LINE 卡片）→ 用户说「录入 / 入账 / 提交」才用网页同一个入账函数提交。只说「识别 / 发内容」时不提交。
 # 识别、计费、按行预选物料都是 LINE 那一份；不回 LINE、不推卡片。
 
-SOURCE_LINE, SOURCE_CC = "line", "cc"
+SOURCE_LINE, SOURCE_CC, SOURCE_WEB = "line", "cc", "web"  # web：网页上传一页多票另建的（:func:`keep_web`）
 CC_OCR_KIND = "erp.cc_intake"
 
 

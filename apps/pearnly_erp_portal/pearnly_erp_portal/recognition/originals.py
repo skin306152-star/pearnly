@@ -12,7 +12,7 @@ import re
 import frappe
 from frappe import _
 from pearnly_core.originals import registered, store
-from pearnly_core.originals.rules import IMAGE_EXTENSIONS, file_extension
+from pearnly_core.originals.rules import IMAGE_EXTENSIONS, UPLOAD_MAX_BYTES, file_extension
 
 from pearnly_erp_portal.access import guard
 
@@ -21,7 +21,7 @@ CAPABILITY = {"purchase": "purchase.write", "sales": "sales.write", "stock_in": 
               "stock_transfer": "stock.transfer", "stock_adjust": "stock.adjust",
               "stock_count": "count.write"}
 KINDS = {**{suffix: "image" for suffix in IMAGE_EXTENSIONS}, ".pdf": "pdf"}
-MAX_BYTES = 20 * 1024 * 1024  # 与页面上传框的上限一致
+MAX_BYTES = UPLOAD_MAX_BYTES  # 共用层同一个数（页面上传框经启动信息 `pearnly_upload_max_bytes` 读它；12-03 由 20MB 放宽）
 KEY = re.compile(r"[A-Za-z0-9-]{8,64}")
 HEIC = (".heic", ".heif")
 

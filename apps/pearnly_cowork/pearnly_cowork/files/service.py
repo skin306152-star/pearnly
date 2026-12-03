@@ -28,7 +28,8 @@ MESSAGES = {
     "too_large": lambda: _("The uploaded file exceeds the 100 MiB limit."),
     "pdf_password": lambda: _("Password-protected PDF files cannot be read."),
     "pdf_unreadable": lambda: _("The PDF file cannot be read."),
-    "pdf_pages": lambda: _("PDF files must contain between 1 and 50 pages."),
+    # 页数上限跟共用层 `originals.rules.MAX_PDF_PAGES`（12-03 由 50 放宽到 128）：用现成的「超过允许的页数」，不在句子里写死页数
+    "pdf_pages": lambda: _("The PDF exceeds the allowed page count."),
     "image_unreadable": lambda: _("The image file cannot be read."),
     "preview_too_large": lambda: _("This page is too large to preview safely."),
     "preview_unsupported": lambda: _("Page preview is available only for PDF and image originals."),
