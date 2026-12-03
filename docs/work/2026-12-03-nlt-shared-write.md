@@ -56,3 +56,12 @@
   撤回的已知差别：双精度栏（如 ARMAS.BALANCE）写回值与原值到分位相同，最后一位二进制可能不同（约 1e-10；Harbour `Str` / `Val` 不能逐位往返）。
 - [ ] 62 套 T 账套回放（只在测试机1 `C:\PearnlyExpress\70EXP`）
 - [ ] 测试机1 正版 Express 并发验收（第 5 节第 1 条）
+- [x] 100 套 T 账套回放（测试机2 只读副本 `books62`）：95 ok / 0 fail / 5 skip（跳过的 5 套没有可记账收入科目或客户）。
+- [x] 合同测试跟上新写法（12-03 窗口3 接手）：`tests/test_companion_contract.py` 两条按源码文字的断言原来锚旧写法的 `_backup(` 与
+  `glbal_mark.mark(`。先证实质再改锚点：
+  ① GLBAL 对应格照样标待重算——收款经 `glbal_mark.ops` 同一套规则（`_marked`：只把 `'1'` 改 `'0'`，没标上的记进 `collecting`）
+  并进同一次 APPLY；`companion/tests/test_glbal_mark_receipt.py` 走新写法真写一张逐位核对；回归脚本加「CALSTA 读回」：按新单的
+  GLJNLIT 行算出每个「科目 + 部门」这一期该标的位，写后 GLBAL 不得还是 `'1'`（没标上的必须随回执报出），本机反证（把格改回 `'1'`）能抓到。
+  ② 写前可恢复由撤销日志承担：探占用（`account_lock.busy_tables`）之后才 `W.apply`，runner APPLY 先记撤销日志再动手，读回不符
+  `applied.rollback()`、被打断按日志 UNDO；回归第 3 条（强制读回失败 → 撤回后各表与写前相同、索引一致）证明。
+  合同测试改为锚这两处（拒写码都在探占用之前回；`ops += glbal_mark.ops(account_dir, written)`），不删断言。

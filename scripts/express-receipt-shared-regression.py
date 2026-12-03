@@ -56,10 +56,37 @@ def one(args) -> int:
             raise _WriteError("regression: readback forced to fail", ERR_VERIFY)
 
         R._verify = broken
+    from companion import glbal_mark
+
     book = Path(args.book)
-    res = R.write_receipt(payload, book, allowed_sets=(book.name,), selected_dir=str(book))
-    print(json.dumps({"ok": res.ok, "docnum": res.docnum, "code": res.error_code, "error": res.error}, ensure_ascii=False))
+    with glbal_mark.collecting() as unmarked:
+        res = R.write_receipt(payload, book, allowed_sets=(book.name,), selected_dir=str(book))
+    out = {"ok": res.ok, "docnum": res.docnum, "code": res.error_code, "error": res.error}
+    if res.ok and not args.break_readback:
+        out["calsta"] = calsta_left(book, res.docnum, list(unmarked))
+    print(json.dumps(out, ensure_ascii=False))
     return 0
+
+
+def calsta_left(book: Path, docnum: str, unmarked: list) -> dict:
+    """科目余额标待重算的读回（11-12 修的缺陷：不标的话试算表不含这张单）：按新单的分录行（GLJNLIT VOUCHER = 单号）算出每个
+    「科目 + 部门」这一期该标的位，读写后的 GLBAL，这些位不得还是「已算好」``'1'``；没标上的格必须已随回执报出（``unmarked``）。"""
+    global dbf, S
+    import dbf  # noqa: F401
+    from companion import dbf_schema as S  # noqa: F401
+    from companion import glbal_mark as G
+
+    lines = [r for r in rows(book, "GLJNLIT") if text(r.get("VOUCHER")) == docnum]
+    wanted, _skipped = G._wanted(book, G._cells(book, lines))
+    state = {(text(r.get("ACCNUM")), text(r.get("DEPCOD"))): str(r.get(G.FIELD) or "") for r in rows(book, G.TABLE)}
+    reported = {item.split(":")[0] for item in unmarked}
+    left = []
+    for (acc, dep), spots in sorted(wanted.items()):
+        for index in sorted(spots):
+            value = state.get((acc, dep), "")
+            if len(value) >= index and value[index - 1] == G.DONE and f"{acc}|{dep}|{index}" not in reported:
+                left.append(f"{acc}|{dep}|{index}")
+    return {"lines": len(lines), "cells": sum(len(v) for v in wanted.values()), "left": left, "unmarked": unmarked}
 
 
 # ── 主程序 ──────────────────────────────────────────────────────────────────────────────────
@@ -136,6 +163,11 @@ def check(args, book: Path, base: Path) -> dict:
     got_new = write(args, args.new, new, payload_file, runner=args.runner)
     if not got_old["ok"] or not got_new["ok"]:
         return {"state": "fail", "why": f"old {got_old} new {got_new}"}
+    calsta = got_new.get("calsta") or {}
+    if not calsta.get("lines"):
+        problems.append(f"calsta: no journal lines read back for {got_new['docnum']}")
+    if calsta.get("left"):
+        problems.append(f"calsta: GLBAL cells still '1' after the write: {calsta['left'][:5]}")
     if got_old["docnum"] != got_new["docnum"]:
         problems.append(f"docnum old {got_old['docnum']} new {got_new['docnum']}")
     for table in TABLES:
@@ -158,7 +190,8 @@ def check(args, book: Path, base: Path) -> dict:
             problems.append(f"undo: {table} live rows not restored ({first_difference(before[table], after)})")
     problems += [f"undo: {text}" for text in index_problems(args, undo, base / "rebuilt_undo", "")]
     return {"state": "fail" if problems else "ok", "why": "; ".join(problems[:8]), "docnum": got_new["docnum"],
-            "invoice": payload["invoices"][0]["docnum"], "seeded": seeded}
+            "invoice": payload["invoices"][0]["docnum"], "seeded": seeded,
+            "calsta_cells": calsta.get("cells"), "calsta_unmarked": calsta.get("unmarked")}
 
 
 def write(args, companion, folder: Path, payload_file: Path, *, runner: str, break_readback=False) -> dict:
