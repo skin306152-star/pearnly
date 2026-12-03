@@ -117,6 +117,13 @@ def check(args, book: Path, base: Path) -> dict:
     pristine, old, new, undo = base / "pristine" / book.name, base / "old" / book.name, base / "new" / book.name, base / "undo" / book.name
     shutil.copytree(book, pristine)
     payload, why = plan(pristine)
+    seeded = False
+    if payload is None and why == "no open invoice":
+        failed = seed_invoice(args, pristine)
+        if failed:
+            return {"state": "skip", "why": f"no open invoice; {failed}"}
+        payload, why = plan(pristine)
+        seeded = payload is not None
     if payload is None:
         return {"state": "skip", "why": why}
     for folder in (old, new, undo):
@@ -151,7 +158,7 @@ def check(args, book: Path, base: Path) -> dict:
             problems.append(f"undo: {table} live rows not restored ({first_difference(before[table], after)})")
     problems += [f"undo: {text}" for text in index_problems(args, undo, base / "rebuilt_undo", "")]
     return {"state": "fail" if problems else "ok", "why": "; ".join(problems[:8]), "docnum": got_new["docnum"],
-            "invoice": payload["invoices"][0]["docnum"]}
+            "invoice": payload["invoices"][0]["docnum"], "seeded": seeded}
 
 
 def write(args, companion, folder: Path, payload_file: Path, *, runner: str, break_readback=False) -> dict:
@@ -217,6 +224,64 @@ def plan(acct: Path):
                     "salesman": "", "department": "", "invoices": [{"docnum": text(r["DOCNUM"]), "amount": format(amount, "f")}],
                     "cash": format(amount, "f"), "methods": [], "user": "REG"}, None
     return None, "no open invoice"
+
+
+# 清空过的测试账套（T 账套多数）没有发票可收：先在原始副本里用这份源码写一张赊销发票（开发回落只改 DBF），
+# 再用 runner 把写到的表整表重建索引，让新旧两份的起点索引一致
+SEEDED_TABLES = ("ARTRN", "ARTRNRM", "STCRD", "GLJNL", "GLJNLIT", "ISVAT", "ARBAL", "ARMAS", "ISRUN", "GLBAL", "STMAS", "STLOC")
+
+
+def seed_invoice(args, acct: Path) -> str:
+    """写一张赊销发票（100 + 税）；写不了回原因，写成回空串。"""
+    import datetime as dt
+
+    from companion import account_rules, cdx_reindex, fiscal_period
+    from companion import dbf_receipt as R
+    from companion import dbf_sales as WS
+
+    calendar = fiscal_period.load(acct)
+    if not calendar:
+        return "no ISPRD"
+    if not any(text(r["DOCTYP"]) == "IV" and text(r["PREFIX"]) for r in rows(acct, "ISRUN")):
+        return "no ISRUN book IV"
+    chart = [r for r in rows(acct, "GLACC") if text(r["ACCTYP"]) == "0"]
+    revenue = next((text(r["ACCNUM"]) for r in chart if text(r["ACCNUM"]).startswith("4")), "")
+    vat_acc = next((text(r["ACCNUM"]) for r in chart if "ภาษีขาย" in text(r["ACCNAM"])), "")
+    customer = next((text(r["CUSCOD"]) for r in rows(acct, "ARMAS") if text(r["CUSCOD"])), "")
+    if not revenue or not customer:
+        return "no revenue account or customer"
+    try:
+        receivable = R.receivable_account(acct, customer)
+    except R.Refused as exc:
+        return str(exc)
+    if not account_rules.postable_account(acct, receivable):
+        return f"receivable account {receivable} not postable"
+    first = calendar.periods[0]
+    day = first.beg + dt.timedelta(days=min(14, (first.end - first.beg).days - 1))
+    rate = 7 if vat_acc else 0
+    base = Decimal("100.00")
+    vat = (base * rate / 100).quantize(Decimal("0.01"))
+    lines = [{"acc": receivable, "side": "D", "amount": f"{base + vat:.2f}", "desc": customer},
+             {"acc": revenue, "side": "C", "amount": f"{base:.2f}", "desc": "รายได้จากการขาย"}]
+    if rate:
+        lines.append({"acc": vat_acc, "side": "C", "amount": f"{vat:.2f}", "desc": "ภาษีขาย"})
+    be = f"{(day.year + 543) % 100:02d}{day.month:02d}{day.day:02d}"
+    payload = {"payload_version": 4, "direction": "sales", "doctype": "IV", "account_set": acct.name, "docdate_be": be,
+               "vat_period_be": be[:4] + "01", "ref_no": "REG-IV-000001",
+               "customer": {"code": customer, "name": customer, "tax_id": "", "prename": "", "customer_new": False},
+               "vat_rate": float(rate), "base_amount": f"{base:.2f}", "vat_amount": f"{vat:.2f}", "total_amount": f"{base + vat:.2f}",
+               "lines": lines}
+    cdx_reindex.runner_available = lambda: False
+    os.environ[cdx_reindex.DBF_FALLBACK_ENV] = "1"
+    res = WS.write_sale(payload, acct, allowed_sets=(acct.name,), selected_dir=str(acct), make_backup=False)
+    if not res.ok:
+        return f"seed IV {res.error_code}: {res.error}"[:200]
+    for table in SEEDED_TABLES:
+        if (acct / f"{table}.CDX").is_file():
+            done = runner_text(args, "REINDEX", acct, table)
+            if "reindex_done=.T." not in done:
+                return f"seed reindex {table} failed {done.strip()[:120]}"
+    return ""
 
 
 # ── 核对 ────────────────────────────────────────────────────────────────────────────────────
