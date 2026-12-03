@@ -39,8 +39,9 @@
 
 ## 真机
 
-库存不足逐件明细、排队分批（4 张 +【继续】）还没测，排在 69EXP 写入项之后（窗口 5）。
+库存不足逐件明细 ERP 已真机通过（见下行）；Cowork 库存不足、排队分批（4 张 +【继续】）还没测（窗口 5）。
 
 真机记录 | erp.line.postback.erp_item | 2026-12-03 | c61f4b91c | 三星 SM-A146P + ERP-TEST 官方号（testerp 测试环境） | 通过 | 拼车 ERP 车 E9（窗口 5，20:14）：选公司打「5」、选供应商打「1」直接选中；一次发 5 张（LI-231206…231210）逐张「排队中」，「全部只记账」后依次出复核卡，没有一张停在待出卡；测完 5 张都取消，回读全部 cancelled、没建单。截图 ~/pearnly-devtools/train-1203/erp/141–168
 真机记录 | erp.line.postback.precheck | 2026-12-03 | c61f4b91c | 三星 SM-A146P + ERP-TEST 官方号（testerp 测试环境） | 通过 | 同上一轮 E9：排队中挂着的题按钮照样能点，答完逐张出卡
+真机记录 | erp.line.postback.erp_save | 2026-12-03 | cd88cb7d1 | 三星 SM-A146P + ERP-TEST 官方号（testerp 测试环境） | 通过 | 拼车 ERP 车（窗口 5，21:27），NLT / NLTTEST：LINE 销售票 11035×5000、11042×3000 保存，约 30 秒后回「失败 · Express 库存不足」，逐件列「11035 · 仓 01：需要 5000，现有 0」「11042 · 仓 01：需要 3000，现有 0」，带「编辑」按钮，没写进账套。截图 ~/pearnly-devtools/train-1203/erp/230–241
 真机记录 | cowork.line.postback.precheck | 2026-12-03 | fa866533c | 三星 SM-A146P + Cowork-test 官方号 | 没测到：Cowork 车这轮只测了同名账套与 K2，打序号选存货 / 仓没排到 | Cowork 新物料逐项选择 → 选已有存货 → 打名称 → 打「2」选中；多仓打序号选仓
