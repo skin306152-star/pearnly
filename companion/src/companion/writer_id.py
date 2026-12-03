@@ -13,12 +13,11 @@ from __future__ import annotations
 
 import struct
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Iterable, Optional, Set
 
 import dbf
 
 from . import dbf_schema as S
-from . import docno
 from .logger import get_logger
 
 log = get_logger(__name__)
@@ -87,25 +86,48 @@ def resolve(account_dir, *, stored: Callable[[], str] = _stored) -> str:
 
 
 def cc_vouchers(account_dir) -> set:
-    """CC 写的单的凭证号：凭证头 ``GLJNL.CREBY`` 是机器标记（11-07 起单头录入人记 Express 账户名，只能这样认，``dbf_schema.is_pearnly``）。
-    表不在、读不了回空集合。
-
-    走发号水位的新增段收集（``docno.collect``，12-04 方案 F）：认出的凭证号记在 ``PEARNLY.DOCNO``，之后只读上次之后新增的凭证头；
-    整表重播用下面的按字节快读（:func:`_scan_cc_vouchers`，标准答案）。集合只增不减：水位之前 CC 的凭证后来被删 / 改，仍算在里面。"""
-    path = Path(account_dir) / "GLJNL.DBF"
-    if path.is_file():
-        try:
-            return docno.collect(account_dir, "GLJNL", "cc", _cc_voucher_of, field="VOUCHER",
-                                 seed=lambda: _scan_cc_vouchers(account_dir))
-        except Exception as exc:  # noqa: BLE001 —— 栏位不全、读不了：照旧整表快读
-            log.info("[docno] cc vouchers by watermark failed, reading the whole GLJNL: %s", exc)
+    """CC 写的单的全部凭证号（整表按字节快读，:func:`_scan_cc_vouchers`）：凭证头 ``GLJNL.CREBY`` 是机器标记（11-07 起单头录入人记
+    Express 账户名，只能这样认，``dbf_schema.is_pearnly``）。表不在、读不了回空集合。要判断的只是某几张单时用 :func:`cc_written`。"""
     return _scan_cc_vouchers(account_dir)
 
 
-def _cc_voucher_of(record) -> list:
-    if dbf.is_deleted(record) or not S.is_pearnly(str(record["CREBY"] or "")):
-        return []
-    return [str(record["VOUCHER"] or "").strip()]
+# 候选凭证多过这个数就整表快读（反正要读的行比整表快读还慢）；判据不变，只换读法
+_INDEX_MAX = 500
+
+
+def cc_written(account_dir, vouchers: Iterable[str]) -> Set[str]:
+    """``vouchers`` 里哪些是 CC 写的（未删的凭证头 CREBY 是机器标记）：结论同 ``cc_vouchers(account_dir) & vouchers``。
+
+    按需查，不存全量集合（12-04 提速验收：存在 ``PEARNLY.DOCNO`` 里的全量集合随 CC 写的凭证一直涨，BIGB 12.5 MB 每次整份读写）：
+    按 ``GLJNL.VOUCHER`` 索引只读这几张凭证头；用不了索引、候选太多、读坏了 → 整表快读（标准答案）。"""
+    wanted = {str(v).strip() for v in vouchers if str(v or "").strip()}
+    if not wanted:
+        return set()
+    if len(wanted) <= _INDEX_MAX and (Path(account_dir) / "GLJNL.DBF").is_file():
+        try:
+            found = _cc_written_indexed(account_dir, wanted)
+        except Exception as exc:  # noqa: BLE001 —— 栏位不全、读不了：照旧整表快读
+            log.info("[cdx-lookup] cc vouchers by index failed, reading the whole GLJNL: %s", exc)
+            found = None
+        if found is not None:
+            return found
+    return _scan_cc_vouchers(account_dir) & wanted
+
+
+def _cc_written_indexed(account_dir, wanted: Set[str]) -> Optional[Set[str]]:
+    from . import cdx_lookup
+
+    hits = cdx_lookup.find_many(account_dir, "GLJNL", "VOUCHER", sorted(wanted))
+    if hits is None:
+        return None
+    t = dbf.Table(str(Path(account_dir) / "GLJNL.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_ONLY)
+    try:
+        rows = cdx_lookup.records(t, [n for numbers in hits.values() for n in numbers], live=True)
+        return {str(r["VOUCHER"] or "").strip() for r in rows
+                if S.is_pearnly(str(r["CREBY"] or "")) and str(r["VOUCHER"] or "").strip() in wanted}
+    finally:
+        t.close()
 
 
 def _scan_cc_vouchers(account_dir) -> set:

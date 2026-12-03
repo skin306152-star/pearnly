@@ -209,10 +209,10 @@ def test_numbers_and_a_collection_on_one_table_keep_their_own_marks(acct):
     _gl_both(acct, "JV690531-")
     _vouchers(acct, [{"VOUCHER": "JV690531-003", "CREBY": "PEARNLY"}])
     pick = _pick_cc
-    assert docno.collect(acct, "GLJNL", "cc", pick, field="VOUCHER") == _whole_cc(acct) == {"JV690531-001", "JV690531-003"}
+    assert docno.collect(acct, "GLJNL", "mine", pick, field="VOUCHER") == _whole_cc(acct) == {"JV690531-001", "JV690531-003"}
     assert _gl_both(acct, "JV690531-") == ("JV690531-004", "JV690531-004")   # 取号的水位没被收集推过去
     parts = _file(acct)["tables"]["GLJNL"]
-    assert parts["set:cc"]["rows"] == parts["max:VOUCHER"]["rows"] == 3
+    assert parts["set:mine"]["rows"] == parts["max:VOUCHER"]["rows"] == 3
 
 
 def _pick_cc(record):
@@ -230,12 +230,12 @@ def _whole_cc(folder: Path):
 
 def test_a_collection_reads_only_the_new_rows_and_reseeds_after_a_pack(acct):
     _vouchers(acct, [{"VOUCHER": "JV690531-001", "CREBY": "PEARNLY"}])
-    assert docno.collect(acct, "GLJNL", "cc", _pick_cc, field="VOUCHER") == {"JV690531-001"}
+    assert docno.collect(acct, "GLJNL", "mine", _pick_cc, field="VOUCHER") == {"JV690531-001"}
     data = _file(acct)
-    data["tables"]["GLJNL"]["set:cc"]["items"].append("FROM-THE-FILE")   # 证明水位之前不再读
+    data["tables"]["GLJNL"]["set:mine"]["items"].append("FROM-THE-FILE")   # 证明水位之前不再读
     (acct / docno.FILE).write_text(json.dumps(data), encoding="utf-8")
     _vouchers(acct, [{"VOUCHER": "JV690531-002", "CREBY": "PEARNLY"}, {"VOUCHER": "JV690531-003", "CREBY": "x"}])
-    assert docno.collect(acct, "GLJNL", "cc", _pick_cc, field="VOUCHER") == {"JV690531-001", "JV690531-002", "FROM-THE-FILE"}
+    assert docno.collect(acct, "GLJNL", "mine", _pick_cc, field="VOUCHER") == {"JV690531-001", "JV690531-002", "FROM-THE-FILE"}
     t = dbf.Table(str(acct / "GLJNL.DBF"), codepage=S.CODEPAGE)
     t.open(dbf.READ_WRITE)
     try:
@@ -243,7 +243,7 @@ def test_a_collection_reads_only_the_new_rows_and_reseeds_after_a_pack(acct):
         t.pack()
     finally:
         t.close()
-    assert docno.collect(acct, "GLJNL", "cc", _pick_cc, field="VOUCHER") == _whole_cc(acct) == {"JV690531-001", "JV690531-002"}
+    assert docno.collect(acct, "GLJNL", "mine", _pick_cc, field="VOUCHER") == _whole_cc(acct) == {"JV690531-001", "JV690531-002"}
 
 
 def test_a_collection_reseeds_with_the_callers_own_whole_read(acct):
@@ -254,9 +254,9 @@ def test_a_collection_reseeds_with_the_callers_own_whole_read(acct):
         seeded.append(1)
         return _whole_cc(acct)
 
-    assert docno.collect(acct, "GLJNL", "cc", _pick_cc, field="VOUCHER", seed=seed) == {"JV690531-001"}
+    assert docno.collect(acct, "GLJNL", "mine", _pick_cc, field="VOUCHER", seed=seed) == {"JV690531-001"}
     _vouchers(acct, [{"VOUCHER": "JV690531-002", "CREBY": "PEARNLY"}])
-    assert docno.collect(acct, "GLJNL", "cc", _pick_cc, field="VOUCHER", seed=seed) == {"JV690531-001", "JV690531-002"}
+    assert docno.collect(acct, "GLJNL", "mine", _pick_cc, field="VOUCHER", seed=seed) == {"JV690531-001", "JV690531-002"}
     assert seeded == [1]
 
 
@@ -353,17 +353,91 @@ def test_a_counter_number_counts_live_rows_the_index_finds(acct, monkeypatch):
     _run_same(acct, "RE", "00042", "RE00043")
 
 
-# ── writer_id.cc_vouchers 走新增段收集：与整表按字节快读比 ─────────────────────────────────────────────────────────
+# ── writer_id.cc_written 按需查凭证头（不再存全量集合）：与整表按字节快读逐项比 ─────────────────────────────────────
 
 
-def test_cc_vouchers_by_watermark_match_the_whole_scan(acct):
+def _cc_rows(acct):
+    _vouchers(acct, [{"VOUCHER": "RR690531-001", "CREBY": S.PEARNLY_USERID}, {"VOUCHER": "JV690531-001", "CREBY": "somchai"},
+                     {"VOUCHER": "RR690531-002", "CREBY": S.PEARNLY_USERID}, {"VOUCHER": "RR690531-003", "CREBY": S.PEARNLY_USERID}])
+    t = dbf.Table(str(acct / "GLJNL.DBF"), codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    try:
+        dbf.delete(t[-1])   # CC 写过、后来删了：不算
+    finally:
+        t.close()
+
+
+def _live_index(monkeypatch, asked):
+    def by_index(account_dir, table, field, values, deleted=False):
+        asked.append((table, field, tuple(values)))
+        t = dbf.Table(str(Path(account_dir) / f"{table}.DBF"), codepage=S.CODEPAGE)
+        t.open(dbf.READ_ONLY)
+        try:
+            return {v: [dbf.recno(r) + 1 for r in t if not dbf.is_deleted(r) and str(r[field]).strip() == v] for v in values}
+        finally:
+            t.close()
+
+    monkeypatch.setattr(cdx_lookup, "find_many", by_index)
+
+
+ASKED = ["RR690531-001", "JV690531-001", "RR690531-003", "RR690531-404", ""]
+
+
+@pytest.mark.parametrize("indexed", [True, False])
+def test_cc_written_matches_the_whole_scan_item_by_item(acct, monkeypatch, indexed):
     from companion import writer_id
 
-    _vouchers(acct, [{"VOUCHER": "RR690531-001", "CREBY": S.PEARNLY_USERID}, {"VOUCHER": "JV690531-001", "CREBY": "somchai"}])
-    assert writer_id.cc_vouchers(acct) == writer_id._scan_cc_vouchers(acct) == {"RR690531-001"}
-    _vouchers(acct, [{"VOUCHER": "RR690531-002", "CREBY": S.PEARNLY_USERID}])
-    assert writer_id.cc_vouchers(acct) == writer_id._scan_cc_vouchers(acct) == {"RR690531-001", "RR690531-002"}
-    assert _file(acct)["tables"]["GLJNL"]["set:cc"]["rows"] == 3
+    _cc_rows(acct)
+    asked = []
+    if indexed:
+        _live_index(monkeypatch, asked)
+    else:
+        monkeypatch.setattr(cdx_lookup, "find_many", lambda *a, **k: None)
+    whole = writer_id._scan_cc_vouchers(acct)
+    assert whole == writer_id.cc_vouchers(acct) == {"RR690531-001", "RR690531-002"}
+    for one in ASKED:
+        assert writer_id.cc_written(acct, [one]) == whole & {one}
+    assert writer_id.cc_written(acct, ASKED) == whole & set(ASKED) == {"RR690531-001"}
+    assert writer_id.cc_written(acct, []) == set()
+    assert bool(asked) is indexed
+    assert not (acct / docno.FILE).exists()   # 按需查不落文件
+
+
+def test_too_many_candidates_read_the_whole_table_instead_of_the_index(acct, monkeypatch):
+    from companion import writer_id
+
+    _cc_rows(acct)
+    monkeypatch.setattr(cdx_lookup, "find_many", lambda *a, **k: pytest.fail("index asked"))
+    many = [f"X{i:05d}" for i in range(writer_id._INDEX_MAX)] + ["RR690531-002"]
+    assert writer_id.cc_written(acct, many) == {"RR690531-002"}
+
+
+def test_an_old_file_drops_the_cc_set_on_the_next_write(acct):
+    _vouchers(acct, [{"VOUCHER": "JV690531-001"}])
+    assert _gl_both(acct, "JV690531-") == ("JV690531-002", "JV690531-002")
+    data = _file(acct)
+    data["tables"]["GLJNL"]["set:cc"] = {"rows": 1, "tail": "JV690531-001", "items": [f"RR{i:09d}" for i in range(5000)]}
+    (acct / docno.FILE).write_text(json.dumps(data), encoding="utf-8")
+    assert _gl_both(acct, "JV690531-") == ("JV690531-002", "JV690531-002")   # 本用途水位没变，也写回一次
+    assert "set:cc" not in _file(acct)["tables"]["GLJNL"]
+    assert (acct / docno.FILE).stat().st_size < 300
+
+
+def test_the_file_does_not_grow_with_cc_vouchers(acct):
+    from companion import service_vat, writer_id
+
+    def write_cc(first, n):
+        _vouchers(acct, [{"VOUCHER": f"JV690531-{i:03d}", "CREBY": S.PEARNLY_USERID} for i in range(first, first + n)])
+        assert _gl_both(acct, "JV690531-")[0] == f"JV690531-{first + n:03d}"
+        service_vat._cache.clear()
+        service_vat.history(acct)
+        writer_id.cc_written(acct, [f"JV690531-{first:03d}"])
+
+    write_cc(1, 20)
+    small = (acct / docno.FILE).stat().st_size
+    write_cc(21, 400)
+    assert (acct / docno.FILE).stat().st_size - small < 40   # 只有水位行号与那一行的号变长
+    assert "set:cc" not in json.dumps(_file(acct))
 
 
 def test_a_head_without_a_six_digit_date_scans_the_whole_table(acct):
@@ -413,3 +487,96 @@ def test_without_an_index_a_counter_candidate_renumbered_below_the_watermark_is_
     _run_same(acct, "RE", "00042", "RE00042")
     _rename(acct, 1, "RE00042")
     _run_same(acct, "RE", "00042", "RE00043")
+
+
+# ── 文件大小与历史长度无关、旧文件裁剪、并发写不丢段（12-04 提速验收） ─────────────────────────────────────────────
+
+import datetime as _dt  # noqa: E402
+import threading  # noqa: E402
+import time  # noqa: E402
+
+
+def _be(day: _dt.date) -> str:
+    return f"{(day.year + 543) % 100:02d}{day.month:02d}{day.day:02d}"
+
+
+def _history(days: int, per_day: int, prefixes=("RR", "HP", "JV")):
+    """今天往前 ``days`` 天、每天每个前缀 ``per_day`` 张的号（连软删行的整表，假表：dict 的列表）。"""
+    today = _dt.date.today()
+    return [{"DOCNUM": f"{p}{_be(today - _dt.timedelta(days=d))}-{n:03d}"}
+            for d in range(days) for p in prefixes for n in range(1, per_day + 1)]
+
+
+@pytest.fixture
+def no_live_index(monkeypatch):
+    monkeypatch.setattr(cdx_lookup, "find_prefix", lambda *a, **k: [])
+
+
+def test_a_hundred_thousand_documents_over_three_years_keep_the_file_bounded(tmp_path, no_live_index):
+    rows = _history(1100, 30)                     # 99,000 张，三年多
+    assert len(rows) >= 99000
+    today = _dt.date.today()
+    recent, old = f"RR{_be(today)}-", f"HP{_be(today - _dt.timedelta(days=1000))}-"
+    for head in (recent, old):
+        assert docno.max_used(tmp_path, "APTRN", head, opened=rows) == docno.scan_max(rows, head) == 30
+    size = (tmp_path / docno.FILE).stat().st_size
+    heads = _file(tmp_path)["tables"]["APTRN"]["max:DOCNUM"]["max"]
+    assert len(heads) <= 3 * (docno.WINDOW_DAYS + 1) and old not in heads
+    assert size < 100_000                         # 上限：MAX_HEADS 4000 个 × 约 22 字节
+    rows.append({"DOCNUM": f"{recent}031"})
+    began = time.perf_counter()
+    assert docno.max_used(tmp_path, "APTRN", recent, opened=rows) == 31
+    assert time.perf_counter() - began < 0.5      # 一次读 + 写回（只读新增的 1 行）
+    assert (tmp_path / docno.FILE).stat().st_size - size < 40
+    assert docno.max_used(tmp_path, "APTRN", old, opened=rows) == 30   # 窗口外：整表扫，不写回
+    assert old not in _file(tmp_path)["tables"]["APTRN"]["max:DOCNUM"]["max"]
+
+
+def test_too_many_heads_in_the_window_drop_whole_old_days(tmp_path, no_live_index, monkeypatch):
+    monkeypatch.setattr(docno, "MAX_HEADS", 100)
+    rows = _history(200, 2, prefixes=("RR", "HP", "JV", "SR"))
+    today = _dt.date.today()
+    for back in (0, 10, 24, 25, 150):
+        head = f"SR{_be(today - _dt.timedelta(days=back))}-"
+        assert docno.max_used(tmp_path, "APTRN", head, opened=rows) == docno.scan_max(rows, head) == 2
+        assert len(_file(tmp_path)["tables"]["APTRN"]["max:DOCNUM"]["max"]) <= 100
+
+
+def test_an_old_oversized_file_is_trimmed_on_read_without_errors(acct):
+    _add(acct, "RR690531-004")
+    today = _dt.date.today()
+    old = {f"RR{_be(today - _dt.timedelta(days=d))}-": 9 for d in range(3650)}
+    old["RR690531-"] = 4
+    t = _table(acct)
+    try:
+        rows = len(t)
+    finally:
+        t.close()
+    data = {"v": 1, "tables": {
+        "APTRN": {"max:DOCNUM": {"rows": rows, "tail": "RR690531-004", "max": old}},
+        "GLJNL": {"set:cc": {"rows": 0, "tail": "", "items": [f"RR{i:09d}" for i in range(5000)]}},
+        "ARTRN": {"run:DOCNUM:RE": {"rows": 0, "tail": "", "floor": 1, "items": [f"RE{i:05d}" for i in range(5000)]}}}}
+    (acct / docno.FILE).write_text(json.dumps(data), encoding="utf-8")
+    _same(acct, "RR690531-005")
+    after = _file(acct)["tables"]
+    assert "set:cc" not in after.get("GLJNL", {}) and "run:DOCNUM:RE" not in after.get("ARTRN", {})
+    kept = after["APTRN"]["max:DOCNUM"]
+    assert len(kept["max"]) <= docno.WINDOW_DAYS + 2 and isinstance(kept["since"], int)
+    assert (acct / docno.FILE).stat().st_size < 40_000
+
+
+def test_two_threads_writing_keep_each_others_parts(tmp_path):
+    from companion import account_write_lock
+
+    def write(table):
+        for i in range(60):
+            docno._save(tmp_path, docno._load(tmp_path), table, "use:t", {"rows": i, "tail": "", "n": i})
+
+    with account_write_lock.held(str(tmp_path)):   # 账套写者锁在别处持着：水位照样能写（锁的是另一个字节）
+        threads = [threading.Thread(target=write, args=(name,)) for name in ("APTRN", "ARTRN", "GLJNL")]
+        for th in threads:
+            th.start()
+        for th in threads:
+            th.join()
+    tables = _file(tmp_path)["tables"]
+    assert {name: tables[name]["use:t"]["n"] for name in ("APTRN", "ARTRN", "GLJNL")} == {"APTRN": 59, "ARTRN": 59, "GLJNL": 59}

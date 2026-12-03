@@ -111,11 +111,13 @@ def _layout(head: bytes, f) -> Tuple[tuple, int, int, int, dict]:
     return (hlen, rlen, tuple(sorted(fields.items()))), count, hlen, rlen, fields
 
 
-def _scan(f, start: int, count: int, hlen: int, rlen: int, fields: dict, found: Dict[str, set], ours=frozenset(),
+def _scan(f, start: int, count: int, hlen: int, rlen: int, fields: dict, found: Dict[str, set], ours=lambda _docnums: set(),
           party: str = "SUPCOD") -> None:
+    """把 ``start`` 之后的历史行并进 ``found``。``ours(单号集合)``：其中 CC 写的（11-07 起看凭证头的机器标记），只对读到的候选单问一次。"""
     if "SRV_VATTYP" not in fields or party not in fields:
         return
     chunk = 2000
+    pending = []
     for first in range(start, count, chunk):
         f.seek(hlen + first * rlen)
         data = f.read(rlen * min(chunk, count - first))
@@ -130,9 +132,13 @@ def _scan(f, start: int, count: int, hlen: int, rlen: int, fields: dict, found: 
 
             value = get("SRV_VATTYP")
             if (value not in VALUES or get("RECTYP") != _CREDIT or get("FLGVAT") not in ("1", "2")
-                    or get("DOCSTAT") == "C" or get("USERID").upper() == PEARNLY_USERID or get("DOCNUM") in ours):
+                    or get("DOCSTAT") == "C" or get("USERID").upper() == PEARNLY_USERID):
                 continue
-            found.setdefault(get(party), set()).add(value)
+            pending.append((get("DOCNUM"), get(party), value))
+    cc = ours({docnum for docnum, _code, _value in pending}) if pending else set()
+    for docnum, code, value in pending:
+        if docnum not in cc:
+            found.setdefault(code, set()).add(value)
 
 
 def history(account_dir, side: Tuple[str, str] = PURCHASE) -> Dict[str, str]:
@@ -153,9 +159,8 @@ def history(account_dir, side: Tuple[str, str] = PURCHASE) -> Dict[str, str]:
                 start, found = cached[1], {code: set(values) for code, values in cached[2].items()}
             else:
                 start, found = 0, {}
-            # CC 写的单不算历史：旧版单头录入人记 PEARNLY，11-07 起看凭证头的机器标记（只在有新行要读时扫凭证头）
-            _scan(f, start, count, hlen, rlen, fields, found, writer_id.cc_vouchers(account_dir) if start < count else frozenset(),
-                  party)
+            # CC 写的单不算历史：旧版单头录入人记 PEARNLY，11-07 起看凭证头的机器标记（只问新读到的候选单，``writer_id.cc_written``）
+            _scan(f, start, count, hlen, rlen, fields, found, lambda docnums: writer_id.cc_written(account_dir, docnums), party)
     except (OSError, struct.error, IndexError):
         return {}
     with _lock:
