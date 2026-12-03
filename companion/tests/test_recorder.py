@@ -98,3 +98,31 @@ def test_commit_reports_vouchers_someone_saved_unbalanced_while_it_wrote(tmp_pat
     rec.append("GLJNLIT", {"VOUCHER": "RE1", "TRNTYP": "0", "AMOUNT": 1})   # 我们自己的（单独看也不平）：不算
     applied = W.commit(rec)
     assert applied.notes == {W.NOTE_EXPRESS_UNBALANCED: ["RR9: Dr 42.80 Cr 0.00"]}
+
+
+def test_the_fallback_writes_verbatim_fields_byte_for_byte(book):
+    rec = W.Recorder(book)
+    rec.append("ARTRN", {"DOCNUM": "RE1", "SEQIT": "1 "}, verbatim=("SEQIT",))   # 原生「1 」后补空格到栏宽，不右对齐
+    W.commit(rec)
+    t = dbf.Table(str(book / "ARTRN.DBF"), codepage=S.CODEPAGE)
+    t.open(dbf.READ_ONLY)
+    try:
+        from dbf.constants import LENGTH, START
+
+        r = t[-1]
+        d = r._meta["SEQIT"]
+        assert bytes(r._data[d[START]:d[START] + d[LENGTH]]) == b"1  "
+    finally:
+        t.close()
+
+
+def test_a_failed_readback_says_whether_the_undo_finished(book):
+    rec = W.Recorder(book)
+    rec.append("ARTRN", {"DOCNUM": "RE1"})
+
+    def wrong(applied):
+        raise ValueError("readback")
+
+    with pytest.raises(ValueError) as caught:
+        W.commit(rec, verify=wrong)
+    assert caught.value.undone is True

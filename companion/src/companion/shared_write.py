@@ -364,6 +364,8 @@ def apply_with_dbf(account_dir: Path, ops: Sequence[Op]) -> Applied:
                     S.append_native(t, values)
                 else:
                     t.append(values)
+                if op.verbatim:
+                    _write_verbatim(t[-1], op)
                 number = recno(t[-1])
                 undo.append(("A", op.table, number))
                 appended.append((op.table.upper(), number))
@@ -406,6 +408,23 @@ def apply_with_dbf(account_dir: Path, ops: Sequence[Op]) -> Applied:
         return True
 
     return Applied(appended, _undo=rollback)
+
+
+def _write_verbatim(record, op: Append) -> None:
+    """开发回落里按原样字节写 ``Append.verbatim`` 的栏（同 runner 一侧 :func:`_raw_hex`、同旧 ``dbf_remarks.append``）。"""
+    from array import array
+
+    from dbf.constants import LENGTH, START
+
+    for name in op.verbatim:
+        key = next((k for k in op.values if k.upper() == name.upper()), None)
+        if key is None:
+            continue
+        fielddef = record._meta[name.upper()] if name.upper() in record._meta.fields else record._meta[name.lower()]
+        start, length = fielddef[START], fielddef[LENGTH]
+        raw = ("" if op.values[key] is None else str(op.values[key])).encode(S.CODEPAGE, errors=S.UNICODE_ERRORS)
+        record._data[start:start + length] = array("B", raw.ljust(length)[:length])
+    record._update_disk()
 
 
 def _undo_dbf(table, undo: List[tuple]) -> None:
@@ -610,9 +629,11 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
     if verify is not None:
         try:
             verify(applied)
-        except Exception:
-            if not applied.rollback():
+        except Exception as exc:
+            undone = applied.rollback()
+            if not undone:
                 log.error("[shared-write] readback failed and the undo did not finish")
+            exc.undone = undone   # 撤干净没有：调用方据此分 ERR_UNDO_INCOMPLETE（同收款）
             raise
     applied.close()
     if since is not None:
