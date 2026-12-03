@@ -111,6 +111,7 @@ def check(args, book: Path, base: Path, reg, kind) -> dict:
     payload_file = base / "payload.json"
     payload_file.write_text(json.dumps(payload, ensure_ascii=False, default=str), encoding="utf-8")
     problems = []
+    reg.TABLES = tuple(kind.TABLES)   # 写集以外文件的摘要、索引比对都按本类型的表（不是收款的）
     got_old = write(args, args.old, old, payload_file, runner="")
     got_new = write(args, args.new, new, payload_file, runner=args.runner)
     if not got_old["ok"] or not got_new["ok"]:
@@ -127,7 +128,6 @@ def check(args, book: Path, base: Path, reg, kind) -> dict:
     calsta = got_new.get("calsta") or {}
     if calsta.get("left"):
         problems.append(f"calsta: GLBAL cells still '1' after the write: {calsta['left'][:5]}")
-    reg.TABLES = tuple(kind.TABLES)
     problems += reg.index_problems(args, new, base / "rebuilt_new", "")
     before = {table: reg.live(undo, table) for table in kind.TABLES}
     got_undo = write(args, args.new, undo, payload_file, runner=args.runner, break_readback=True)
