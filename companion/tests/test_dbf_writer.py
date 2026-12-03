@@ -324,19 +324,18 @@ def test_same_invoice_pushed_again_is_written_again(datat):
 
 
 # ── 备份 + 回滚 ─────────────────────────────────────────────
-def test_backup_and_rollback_on_failure(datat, monkeypatch):
+def test_a_failed_readback_leaves_no_document(datat, monkeypatch):
     monkeypatch.setattr(
         W,
         "_verify",
         lambda *a, **k: (_ for _ in ()).throw(W._WriteError("boom", W.ERR_VERIFY)),
     )
-    res = W.write_purchase(_payload(), datat, allowed_sets=("DATAT",), selected_dir=str(datat), make_backup=True)
+    res = W.write_purchase(_payload(), datat, allowed_sets=("DATAT",), selected_dir=str(datat))
     assert not res.ok and res.error_code == W.ERR_VERIFY
-    assert res.backup_dir  # 回滚标记保留(供云端 rolled_back 元数据)
-    assert not Path(res.backup_dir).exists()  # 回滚后快照已删(磁盘不堆积)
-    # 回滚后账套无残留行
-    assert _rows(datat, "APTRN", DOCNUM="RR581231-001") == []
-    assert _rows(datat, "GLJNLIT", VOUCHER="RR581231-001") == []
+    assert res.backup_dir is None  # 记录式写入不整表备份
+    # 按撤销日志撤回后账套无还算数的残留行(追加过的行打了删除标记,同 Express 作废)
+    assert [r for r in _rows(datat, "APTRN", DOCNUM="RR581231-001") if not dbf.is_deleted(r)] == []
+    assert [r for r in _rows(datat, "GLJNLIT", VOUCHER="RR581231-001") if not dbf.is_deleted(r)] == []
 
 
 def test_backup_discarded_on_success(datat):
@@ -373,10 +372,10 @@ def test_backup_is_limited_to_the_side_the_invoice_writes(datat, caplog):
     import logging
 
     with caplog.at_level(logging.INFO):
-        res = W.write_purchase(_payload(), datat, allowed_sets=("DATAT",), selected_dir=str(datat), make_backup=True)
+        res = W.write_purchase(_payload(), datat, allowed_sets=("DATAT",), selected_dir=str(datat))
     assert res.ok, res.error
     timing = [r.getMessage() for r in caplog.records if r.getMessage().startswith("[timing] purchase")]
-    assert timing and "backup=" in timing[0] and "reindex=" in timing[0] and " ok " in timing[0]
+    assert timing and "record=" in timing[0] and "apply=" in timing[0] and " ok " in timing[0]
 
 
 def test_selective_backup_default_full_copy(datat):

@@ -27,6 +27,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from test_stock_purchase import _stock_in  # noqa: E402
 from companion import cdx_reindex  # noqa: E402
 from companion import dbf_meta  # noqa: E402
 from companion import dbf_sales as WS  # noqa: E402
@@ -108,7 +109,7 @@ def _longest_named_empty_item(acct):
 
 
 def _buy(acct, name, qty=100, amount="1000.00", docnum="RRREG-001", unit=_UNIT):
-    return SP.write_stock_in_lines(
+    return _stock_in(
         acct,
         docnum,
         _DATE,

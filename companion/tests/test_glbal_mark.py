@@ -17,7 +17,7 @@ from companion import dbf_schema as S
 from companion import glbal_mark
 from companion import worker
 from test_stock_location import (AP_ACC, PURCHASE_ACC, VAT_IN_ACC, _buy, _item, _no_runner, _purchase,  # noqa: F401
-                                 _rows, _sale, _sell, _state, acct)
+                                 _live_state, _rows, _sale, _sell, _state, acct)
 
 SPEC = "ACCNUM C(15); DEPCOD C(4); JOBCOD C(4); CALSTA C(24); BEGLY N(15,2); DEBIT1 N(15,2); CREDIT1 N(15,2)"
 DONE12 = "1" * 12
@@ -143,14 +143,9 @@ def test_a_cell_never_calculated_is_left_alone_without_a_report(acct):
 
 
 def test_a_missing_row_is_appended_the_way_express_does_and_indexed(acct, monkeypatch):
-    """用到 GLBAL 里没有的「科目 + 部门」：照 Express 原生追加一行（计算状态全空格、金额全 0），只为这种情形重建 GLBAL 的索引；
+    """用到 GLBAL 里没有的「科目 + 部门」：照 Express 原生追加一行（计算状态全空格、金额全 0；索引由 runner 随追加维护）；
     回执不再报「no GLBAL row」。"""
-    from companion import dbf_writer
-
     _native_glbal(acct, [(PURCHASE_ACC, DONE12), (VAT_IN_ACC, DONE12), ("11-04-02-00", DONE12)])
-    reindexed = []
-    real = dbf_writer._reindex
-    monkeypatch.setattr(dbf_writer, "_reindex", lambda d, tables=S.WRITE_TABLES: (reindexed.append(tuple(tables)), real(d, tables))[1])
     before = _raw(acct)
     with glbal_mark.collecting() as unmarked:
         res = _buy(acct, _purchase([_item("ICE01", 2, 20.0, "stock_item")]))
@@ -161,7 +156,6 @@ def test_a_missing_row_is_appended_the_way_express_does_and_indexed(acct, monkey
     assert AP_ACC in posted
     assert len(after) == len(before) + 1
     assert after[-1] == _express_new_row(AP_ACC)
-    assert (glbal_mark.TABLE,) in reindexed
     for acc, state in _calsta(acct).items():
         if acc != AP_ACC:
             assert state.rstrip() == ("0" + "1" * 11 if acc in posted else DONE12), acc
@@ -187,7 +181,7 @@ def test_a_book_without_glbal_is_written_as_before_and_says_so(acct):
 
 def test_a_failed_readback_rolls_the_whole_document_back(acct, monkeypatch):
     _glbal(acct, [(PURCHASE_ACC, DONE12), (VAT_IN_ACC, DONE12), (AP_ACC, DONE12), ("11-04-02-00", DONE12)])
-    before = _state(acct)
+    before = _live_state(acct)
 
     from companion import dbf_writer
 
@@ -195,9 +189,9 @@ def test_a_failed_readback_rolls_the_whole_document_back(acct, monkeypatch):
         raise dbf_writer._WriteError("readback", dbf_writer.ERR_VERIFY)
 
     monkeypatch.setattr(glbal_mark, "_verify", broken)
-    res = _buy(acct, _purchase([_item("ICE01", 2, 20.0, "stock_item")]), make_backup=True)
+    res = _buy(acct, _purchase([_item("ICE01", 2, 20.0, "stock_item")]))
     assert not res.ok and res.error_code == "READBACK_VERIFY_FAILED"
-    assert _state(acct) == before  # GLBAL 在写前备份里，整单还原
+    assert _live_state(acct) == before  # GLBAL 的计算状态与整张单一起按撤销日志撤回
 
 
 def test_the_receipt_carries_what_was_not_marked(acct, monkeypatch):

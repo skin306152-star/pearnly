@@ -29,6 +29,16 @@ import _synth_account  # noqa: E402
 from companion import dbf_schema as S  # noqa: E402
 from companion import stock_purchase as SP  # noqa: E402
 from companion import stock_sale as SS  # noqa: E402
+from companion import shared_write as SW  # noqa: E402
+
+
+def _stock_in(acct, *args, **kwargs):
+    """入库行单独测：记进一个记录器（记录期间读得到本单待追加的新品）→ 一次执行（开发回落），回 ``write_stock_in_lines`` 的结果。"""
+    rec = SW.Recorder(acct)
+    with SW.recording(rec):
+        out = SP.write_stock_in_lines(acct, *args, rec=rec, **kwargs)
+    SW.commit(rec)
+    return out
 
 
 def test_stock_in_row_carries_party_and_line_value():
@@ -122,7 +132,7 @@ def _item(name, qty, amount, unit_price=None, unit=""):
 
 def test_purchase_accumulates_into_existing_stock(acct):
     """复用既有库存品:结存/货值累加(1000+100=1100 · 20000+2500=22500),期初列不动。"""
-    modes, by_acc = SP.write_stock_in_lines(
+    modes, by_acc = _stock_in(
         acct,
         "RR690601-001",
         dt.date(2026, 6, 1),
@@ -153,7 +163,7 @@ def test_purchase_accumulates_into_existing_stock(acct):
 
 def test_purchase_creates_stock_item_when_absent(acct):
     """账里没这品 → 建 STKTYP=0 库存档(不是服务档)+ 真入库,不再只建空壳。"""
-    modes, by_acc = SP.write_stock_in_lines(
+    modes, by_acc = _stock_in(
         acct,
         "RR690601-002",
         dt.date(2026, 6, 1),
@@ -171,7 +181,7 @@ def test_purchase_creates_stock_item_when_absent(acct):
 
 def test_purchase_makes_item_sellable(acct):
     """闭环:进货后同品对销售侧即「有正库存」→ 走 stock_sale ① 移动均价 COGS(均价 4.5)。"""
-    SP.write_stock_in_lines(
+    _stock_in(
         acct,
         "RR690601-003",
         dt.date(2026, 6, 1),
@@ -186,7 +196,7 @@ def test_purchase_makes_item_sellable(acct):
 def test_two_receipts_roll_moving_average(acct):
     """两次进货(不同单价)滚动加权:1000@20 + 500@30 → 1500 件 / 35000 → 均价 23.33。"""
     for seq, (qty, amt) in enumerate(((1000, 20000), (500, 15000)), start=1):
-        SP.write_stock_in_lines(
+        _stock_in(
             acct,
             f"RR69060{seq}-009",
             dt.date(2026, 6, seq),
@@ -203,7 +213,7 @@ def test_two_receipts_roll_moving_average(acct):
 )
 def test_reject_illegal_qty_or_amount(acct, qty, amount):
     with pytest.raises(SP.StockPurchaseError):
-        SP.write_stock_in_lines(
+        _stock_in(
             acct,
             "RR690601-004",
             dt.date(2026, 6, 1),
@@ -220,7 +230,7 @@ def test_reject_when_account_set_has_no_stock_accounts(acct):
         dbf.delete(r)
     t.close()
     with pytest.raises(SS.StockItemNotFound):
-        SP.write_stock_in_lines(
+        _stock_in(
             acct,
             "RR690601-005",
             dt.date(2026, 6, 1),
@@ -232,7 +242,7 @@ def test_reject_when_account_set_has_no_stock_accounts(acct):
 # ── 复核时选定的 Express 存货(载荷 v2 · 明细 `code`)· 2026-09-28 压测 ──────────────
 def test_a_chosen_stock_code_is_used_even_when_the_printed_name_differs(acct):
     """票面叫法(供应商的品名)与会计的存货名不同:按选定的码落,不按名新建(压测建出 PN00003)。"""
-    modes, _ = SP.write_stock_in_lines(
+    modes, _ = _stock_in(
         acct,
         "RR690601-002",
         dt.date(2026, 6, 1),
@@ -248,7 +258,7 @@ def test_a_chosen_stock_code_that_no_longer_exists_stops_instead_of_creating(acc
     from companion import product_master
 
     with pytest.raises(product_master.StockCodeMissing):
-        SP.write_stock_in_lines(
+        _stock_in(
             acct, "RR690601-003", dt.date(2026, 6, 1), [{**_item("ดีเซล", 1, 25), "code": "GONE01"}], "S001"
         )
 

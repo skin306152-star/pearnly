@@ -83,7 +83,7 @@ def test_void_marks_line_remarks_deleted_and_keeps_header_ones(blank):
 from companion import dbf_void  # noqa: E402
 from test_dbf_stock import _entry, _line, _write as _stock_write, book  # noqa: E402,F401
 from test_dbf_transfer import _transfer, _line as _rl_line, _write as _rl_write, rl_book  # noqa: E402,F401
-from test_stock_location import _buy, _item, _purchase, _sale, _sell, _state  # noqa: E402,F401
+from test_stock_location import _buy, _item, _live_state, _purchase, _sale, _sell, _state  # noqa: E402,F401
 from test_stock_location import acct  # noqa: E402,F401
 
 CAR = ["เลขตัวถัง MP1TFR41JTG032993", "เลขเครื่อง FUK575 สี ELG"]
@@ -130,11 +130,11 @@ def test_more_than_ten_remarks_on_a_line_are_all_written(acct):
 
 
 def test_a_failed_remark_readback_rolls_the_whole_document_back(acct, monkeypatch):
-    before = _state(acct)
+    before = _live_state(acct)  # 记录式写入撤回：追加的行打删除标记，比未删行
     monkeypatch.setattr(R, "verify", lambda *a, **k: (_ for _ in ()).throw(R.RemarkError("boom")))
-    res = _buy(acct, _purchase([_item("ICE01", 1, 900.0, "stock_item", remarks=CAR)]), make_backup=True)
+    res = _buy(acct, _purchase([_item("ICE01", 1, 900.0, "stock_item", remarks=CAR)]))
     assert not res.ok and res.error_code == "READBACK_VERIFY_FAILED"
-    assert _state(acct) == before
+    assert _live_state(acct) == before
 
 
 def test_a_stock_entry_carries_them_and_its_void_deletes_them_like_express(book):
