@@ -29,7 +29,8 @@ export function operatorTitle(view: GuideView): string | null {
 /** 卡头下面那几行：Express 登录、没电脑那句、事实行（卡头本身由卡片骨架画，见 operatorTitle）。 */
 export const GuideOperatorHead: FC<{ view: GuideView; busy: boolean; act: Act }> = ({ view, busy, act }) => {
   const block = view.operator;
-  const facts = Object.values(view.card?.facts ?? {}).flat().filter(Boolean);
+  // 事实行只认文字（约定：服务端已翻好的一句）；旧服务端交来对象时跳过，不把整页渲染崩（12-04 拼车 O2）
+  const facts = Object.values(view.card?.facts ?? {}).flat().filter((fact): fact is string => typeof fact === "string" && !!fact);
   const [login, setLogin] = useState<Login>(null);
   const operator = !!block;
   useEffect(() => {

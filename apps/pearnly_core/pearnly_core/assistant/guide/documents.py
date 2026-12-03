@@ -565,7 +565,33 @@ def _held_reasons(found: Mapping[str, Any], held: List[str]) -> List[Dict[str, A
 
 
 def _facts(found: Mapping[str, Any]) -> Dict[str, Any]:
-    return {key: list(found.get(key) or ()) for key in (card_contracts.WAITING, card_contracts.NOT_WRITABLE) if found.get(key)}
+    return _fact_lines({key: list(found.get(key) or ()) for key in (card_contracts.WAITING, card_contracts.NOT_WRITABLE)
+                        if found.get(key)})
+
+
+# 事实类别 → 产品没给原因句时用的那句（共用原因表）
+FACT_CODES = {card_contracts.WAITING: "waiting_for_computer", card_contracts.NOT_WRITABLE: "not_writable",
+              card_contracts.UNKNOWN: "last_write_result_unknown"}
+
+
+def _fact_lines(facts: Mapping[str, Any]) -> Dict[str, List[str]]:
+    """给页面的事实行（``card.facts`` / ``review.facts``）：约定是「带原因的那句、已翻译」的文字（`lib/guide-run.ts`），产品判定给的是
+    ``{doc_id, reason, ref, party}`` 这样的事实——原样交出去，页面把对象当文字渲染、整页崩（12-04 拼车 O2：问账套那张卡上同时有一张
+    「没有账套」写不了的单）。这里拼成「单号 · 原因」一句；已经是文字的照用；空的不出。"""
+    out: Dict[str, List[str]] = {}
+    for key, items in (facts or {}).items():
+        lines: List[str] = []
+        for item in items or ():
+            if isinstance(item, Mapping):
+                reason = _fact_text(str(item.get("reason") or "")) or reason_text(FACT_CODES.get(key, "held"))
+                line = " · ".join(part for part in (str(item.get("ref") or item.get("doc_id") or ""), reason) if part)
+            else:
+                line = str(item or "").strip()
+            if line and line not in lines:
+                lines.append(line)
+        if lines:
+            out[key] = lines
+    return out
 
 
 def _with_reason(item: Mapping[str, Any]) -> Dict[str, Any]:
@@ -608,6 +634,8 @@ def view(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, A
     facts = _facts(now.get("found") or {})
     if now["stage"] == ASKING:
         out["card"] = {**now["card"], "version": 2, "source": "documents", "ready": False}
+        if now["card"].get("facts"):
+            out["card"]["facts"] = _fact_lines(now["card"]["facts"])  # 事实对象 → 一句话（见 :func:`_fact_lines`）
         return out
     rows = (_call(guide_decl["review"], ctx, now["review_docs"]) or {}).get("rows") or [] if now["review_docs"] else []
     _card, versions = _judge(ctx["company"], now["review_docs"])

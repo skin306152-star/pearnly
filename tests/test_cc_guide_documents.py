@@ -840,6 +840,34 @@ class ResultReasons(unittest.TestCase):
         self.assertEqual(out["reason_text"], "未找到")
 
 
+class FactLines(unittest.TestCase):
+    """12-04 拼车 O2：问账套那张卡上同时有一张「没有账套」写不了的单——服务端把判定的事实对象 {doc_id, reason, ref, party} 原样放进
+    card.facts，页面把对象当文字渲染、整页崩（React #31）。约定（`lib/guide-run.ts`）是「带原因的那句、已翻译」：拼成「单号 · 原因」。"""
+
+    def test_facts_go_to_the_page_as_one_translated_line_each(self):
+        words = {"guide.reason.account_set_missing": "没有账套", "guide.reason.waiting_for_computer": "等电脑"}
+        saved = frappe._
+        frappe._ = lambda text: words.get(text, text)
+        try:
+            lines = documents._fact_lines({
+                "not_writable": [{"doc_id": "P:PUR-1", "reason": "express.account_set_missing", "ref": "HP001", "party": "ABC"},
+                                 {"doc_id": "P:PUR-2", "reason": "ตัวอย่าง已翻好的一句", "ref": "", "party": ""},
+                                 {"doc_id": "P:PUR-1", "reason": "express.account_set_missing", "ref": "HP001", "party": "ABC"}],
+                "waiting": [{"doc_id": "S:SD-1", "reason": "", "ref": "IV9"}], "unknown": [], "odd": ["已经是文字"]})
+        finally:
+            frappe._ = saved
+        self.assertEqual(lines, {"not_writable": ["HP001 · 没有账套", "P:PUR-2 · ตัวอย่าง已翻好的一句"],
+                                 "waiting": ["IV9 · 等电脑"], "odd": ["已经是文字"]})
+        self.assertTrue(all(isinstance(line, str) for group in lines.values() for line in group))
+
+    def test_the_asking_card_and_the_review_hand_lines_not_objects(self):
+        import inspect
+
+        source = inspect.getsource(documents.view)
+        self.assertIn('out["card"]["facts"] = _fact_lines(now["card"]["facts"])', source)
+        self.assertIn("return _fact_lines(", inspect.getsource(documents._facts))
+
+
 class Declaration(unittest.TestCase):
     def test_a_documents_guide_names_all_six_product_functions_or_none(self):
         self.assertEqual(declaration.problems(PURCHASE), [])
