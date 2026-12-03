@@ -3,10 +3,15 @@
 挑法：原单客户在 ARMAS；那一行是库存品（STMAS STKTYP 0）、有税前额与数量（成本为 0 也行）、扣掉以前退货单（RDOCNUM 指向它）已退的还剩 ≥ 1；
 有现金（ISINFO.ACCNUM00）与一个可记账的 4 字头科目（记退货）；原单含销项税时还要有名称带 ภาษีขาย 的可记账科目。
 退款金额 = 这一行每个库存单位的税前额（NETVAL / XTRNQTY），税按原单税率算（这一行免税时不算税）。写在原单同一天（同一会计期）。
-没有合适原单的账套跳过并记原因。新旧两写都从同一份副本开始，结果逐字节比（见 ``express-shared-write-regression.py``）。
+没有现销单的账套（NLTTEST / BIGA 全是赊销 IV）先用新源码 + 真 runner 垫一张 HS（卖 2 个）再退；垫不了跳过并记原因。新旧两写都从同一份副本开始，结果逐字节比（见 ``express-shared-write-regression.py``）。
 """
 from __future__ import annotations
 
+import datetime as dt
+import json
+import os
+import subprocess
+import sys
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
@@ -77,7 +82,10 @@ def plan(acct: Path):
              if _text(r["RECTYP"]) == R.ORIGINAL_RECTYP and _text(r["DOCSTAT"]) != "C" and _text(r["CUSCOD"]) in customers
              and r["DOCDAT"] and len(_text(r["DOCNUM"])) <= 12]
     if not heads:
-        return None, "no cash sale (ARTRN RECTYP 1) with a customer in ARMAS"
+        seeded, why = _seed_sale(acct, cash, refund_acc, vat_acc, customers, stock)
+        if not seeded:
+            return None, f"no cash sale (ARTRN RECTYP 1) with a customer in ARMAS; {why}"
+        return plan(acct)
     detail, returned = {}, {}
     for r in _rows(acct, "STCRD", ("DOCNUM", "SEQNUM", "STKCOD", "LOCCOD", "XTRNQTY", "XTRNVAL", "NETVAL", "VATCOD", "POSOPR",
                                    "RDOCNUM")):
@@ -114,6 +122,71 @@ def plan(acct: Path):
             return _payload(acct, head, against, code, stock[code], _text(row["LOCCOD"]), base, vat, total, line_rate, exempt,
                             cash, refund_acc, vat_acc), ""
     return None, f"no cash sale with a returnable stock line ({seen})"
+
+
+def _argv(name: str) -> str:
+    """回归主进程的命令行参数（``--new`` 新源码、``--runner``）：垫单要用同一份新源码与 runner。"""
+    args = sys.argv
+    return args[args.index(name) + 1] if name in args and args.index(name) + 1 < len(args) else ""
+
+
+def _seed_sale(acct: Path, cash: str, revenue: str, vat_acc: str, customers, stock):
+    """账套里没有现销日汇总 HS（NLTTEST / BIGA 全是赊销 IV）：用新源码 + 真 runner 在这份副本里先写一张 HS（卖 2 个），回 (单号, "")；
+    垫不了回 ("", 原因)。只在回归主进程给了 ``--runner`` 时垫（开发回落写的不更新 CDX，会让「索引 = 重建」那条误报）。"""
+    from companion import account_rules, fiscal_period
+
+    runner = os.environ.get("PEARNLY_REGRESSION_RUNNER") or _argv("--runner")
+    companion = _argv("--new")
+    if not runner or not companion:
+        return "", "no runner to write a cash sale first"
+    calendar = fiscal_period.load(acct)
+    customer = next((code for code in sorted(customers) if code), "")
+    if not calendar or not customer:
+        return "", "no ISPRD or no customer to sell to"
+    main = account_rules.main_location(acct)
+    balances = {_text(r["STKCOD"]): _dec(r["MREMBAL"]) for r in _rows(acct, "STMAS", ("STKCOD", "MREMBAL"))}
+    located = {}
+    if (Path(acct) / "STLOC.DBF").is_file():
+        for r in _rows(acct, "STLOC", ("STKCOD", "LOCCOD", "LOCBAL")):
+            if _text(r["LOCCOD"]) == main:
+                located[_text(r["STKCOD"])] = _dec(r["LOCBAL"])
+    code = next((c for c in sorted(stock) if balances.get(c, 0) >= 2 and (not located or located.get(c, 0) >= 2)), "")
+    if not code:
+        return "", "no stock item with 2 on hand to sell"
+    first = calendar.periods[0]
+    day = first.beg + dt.timedelta(days=min(14, (first.end - first.beg).days - 1))
+    rate = Decimal(7) if vat_acc else Decimal(0)
+    base = Decimal("200.00")
+    vat = (base * rate / 100).quantize(_CENT, ROUND_HALF_UP)
+    total = base + vat
+    be, ref = _be(day), "REG-SI-SEED01"
+    lines = [{"acc": cash, "side": "D", "amount": format(total, "f"), "desc": customer},
+             {"acc": revenue, "side": "C", "amount": format(base, "f"), "desc": "รายได้จากการขาย"}]
+    if vat:
+        lines.append({"acc": vat_acc, "side": "C", "amount": format(vat, "f"), "desc": "ภาษีขาย"})
+    payload = {"payload_version": 4, "direction": "sales", "doctype": "HS", "account_set": Path(acct).name, "docdate_be": be,
+               "vat_period_be": be[:4] + "01", "ref_no": ref,
+               "customer": {"code": customer, "name": customer, "tax_id": "", "prename": "", "customer_new": False},
+               "vat_rate": float(rate), "base_amount": format(base, "f"), "vat_amount": format(vat, "f"),
+               "total_amount": format(total, "f"), "lines": lines,
+               "items": [{"name": _text(stock[code]["STKDES"]) or code, "code": code, "unit": _unit_name(acct, code), "qty": "2",
+                          "unit_price": "100.00", "amount": format(base, "f"), "item_mode": "stock_sale", "loccod": main}],
+               "items_status": "ok", "items_account": revenue,
+               "pos": {"first": ref, "last": ref, "count": 1, "docnum": "auto", "cash": format(total, "f"), "transfers": []}}
+    payload_file = Path(acct).parent / f"{Path(acct).name}__seed.json"
+    payload_file.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    harness = Path(__file__).resolve().parent.parent / "express-shared-write-regression.py"
+    done = subprocess.run([sys.executable, "-I", str(harness), "--one", "--type", "refund_seed_hs", "--companion", companion,
+                           "--book", str(acct), "--payload", str(payload_file), "--runner", runner],
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
+    last = (done.stdout.strip().splitlines() or ["{}"])[-1]
+    try:
+        got = json.loads(last)
+    except ValueError:
+        got = {}
+    if not got.get("ok"):
+        return "", f"writing a cash sale first failed: {got or (done.stderr or done.stdout)[-300:]}"
+    return got["docnum"], ""
 
 
 def _payload(acct, head, against, code, master, loccod, base, vat, total, rate, exempt, cash, refund_acc, vat_acc):
