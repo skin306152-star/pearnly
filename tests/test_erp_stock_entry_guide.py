@@ -736,7 +736,12 @@ class Actions(Base):
 
         def call(label):
             def run_it(*args, **kwargs):
+                from pearnly_erp_portal.express import conversation
+
                 STATE["calls"].append((label, args, kwargs))
+                STATE.setdefault("called_in", []).append(
+                    (str((getattr(frappe.local, "pearnly_assistant", None) or {}).get("session_id") or ""),
+                     conversation.carried()))
                 if STATE.get("refuse"):
                     raise ValueError(STATE["refuse"])
                 return {"ok": True}
@@ -790,6 +795,7 @@ class Actions(Base):
         self.assertEqual(STATE["preflights"][-1][1]["lines"], [{"product": "P1"}, {"product": "P2"}])   # 草稿上的明细
         run.confirm(name, found["version"])
         self.assertEqual(STATE["calls"], [("submit", (), {"name": "SE-ADJ-D"})])
+        self.assertEqual(STATE["called_in"], [(SESSION, SESSION)])   # 提交草稿也在本对话里（排直写记本对话账套）
 
     def test_deleting_a_draft_asks_allow_and_reports_one_deleted(self):
         name, found = self.walk("stock_entries", {"action": "delete_draft"}, {"direction": "adjust"}, {"item": "SE-ADJ-D"})
