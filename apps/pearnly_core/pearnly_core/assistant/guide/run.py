@@ -706,7 +706,10 @@ def _answer_documents(guide: Mapping[str, Any], doc, given: Mapping[str, Any]) -
         frappe.db.commit()
         return guide_start.start(operator.get("task") or "")
     if found.get("refused"):
-        return {**_shown(doc), "outcome": REFUSED, "refused": found["refused"],
+        # 拒收形状同表单与作答：{格: {code, text}}（原来交文件被拒只回码，卡上看不到为什么，例如对话还没选公司）
+        refused = {key: value for key, value in dict(found["refused"]).items() if not isinstance(value, str)}
+        refused.update(_refusal({key: value for key, value in dict(found["refused"]).items() if isinstance(value, str)}))
+        return {**_shown(doc), "outcome": REFUSED, "refused": refused,
                 **({"errors": found["errors"]} if found.get("errors") else {})}
     _acted(doc)
     doc.version = int(doc.version or 0) + 1

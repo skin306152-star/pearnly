@@ -220,6 +220,22 @@ class Walk(Base):
         again = run.answer(found["run"], {"documents": ["F3"]}, found["version"])  # 交过了不再交
         self.assertEqual(again["outcome"], run.REFUSED)
 
+    def test_a_conversation_without_a_company_does_not_send_files_to_be_read(self):
+        # 12-03 #2：从单据页返回后新对话丢了公司；原来产品按站点当前公司兜底，照常识别扣费、可能收进别的公司
+        self.now["company"] = ""
+        read = []
+        ATTRS["app.intake"] = lambda ctx, files: read.append(list(files)) or {"batches": ["B-x"]}
+        found = run.start("S1", "purchase")
+        self.assertEqual(found["refused"]["documents"]["code"], "company_needed")   # 卡上先说（输入框交的在后台被拒也看得到）
+        found = run.answer(found["run"], {"documents": ["F1"]}, found["version"])
+        self.assertEqual(found["outcome"], run.REFUSED)
+        self.assertEqual(found["refused"]["documents"]["code"], "company_needed")
+        self.assertEqual((read, COMMITTED), ([], []))   # 没交识别、文件也没记成已交
+        self.assertEqual(found["stage"], documents.FILES)
+        self.now["company"] = "CO1"                      # 公司定了照常交
+        found = run.answer(found["run"], {"documents": ["F1"]}, found["version"])
+        self.assertEqual((found["stage"], read), (documents.READING, [["F1"]]))
+
     def test_a_payment_of_one_party_on_two_tickets_is_one_question_and_answers_go_through_the_guided_record(self):
         name, found = self.to_card()
         self.assertEqual(found["stage"], documents.ASKING)

@@ -724,6 +724,9 @@ def receive_chat(*, company, direction, filename, content, request_key, session_
     guard.require(DIRECTION_CAPABILITY[direction])
     from pearnly_erp_portal.masters import company as companies
 
+    if not str(company or "").strip():
+        # 对话来的文件必须带对话的公司：不按站点当前公司兜底（12-03 #2：无公司对话照常识别扣费，还可能收进别的公司）
+        frappe.throw(_("Choose a company first"))
     company = companies.document_company(company)
     user = frappe.session.user
     key = str(request_key or "")[:140]

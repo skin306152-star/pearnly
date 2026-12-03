@@ -42,6 +42,7 @@ from pearnly_core.write_precheck import guide
 FILE_KEY = "documents"          # 声明里交文件那一步的 key（documents 声明只列这一步）
 FILES, READING, ASKING, REVIEW = "files", "reading", "asking", "review"
 LEDGER_PREFIX = "ledger|"
+COMPANY_NEEDED = "company_needed"   # 交文件时对话还没有公司（拒收码，`guide.refused.company_needed`）
 MISMATCH_PREFIX = "business|"
 FOLLOW, SKIP = "follow", "skip"
 BLOCKING = "blocking"           # 复核里有写不进账本的格（单号空、日期不是日期、金额不是数字）：这一张这次不写
@@ -423,6 +424,9 @@ def view(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, A
         out["card"] = {"version": 2, "source": "documents", "ready": False, "decided": [],
                        "questions": [{"key": FILE_KEY, "input": "file", "rule": "always", "tier": "how", "required": True,
                                       "title_key": guide_decl["opening_key"]}]}
+        if not str(ctx.get("company") or "").strip():
+            # 对话还没有公司：交了也不收（:func:`answer`），卡上先说出来（输入框交的票在后台被拒时，卡上原来什么都不说）
+            out["refused"] = {FILE_KEY: {"code": COMPANY_NEEDED, "text": _text("guide.refused." + COMPANY_NEEDED, {})}}
         return out
     if now.get("uploads"):
         out["uploads"] = {"files": list(now["uploads"].get("files") or ()), "wait": bool(now["uploads"].get("wait"))}
@@ -462,6 +466,10 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
         files = [str(item) for item in given.get(FILE_KEY) or () if item]
         if not files or st["batches"]:
             return {"refused": {FILE_KEY: "not offered"}}
+        if not str(ctx.get("company") or "").strip():
+            # 对话还没有公司（12-03 #2：从单据页返回后新对话丢了公司）：不交识别。原来产品按站点当前公司兜底，照常识别、照常扣费，
+            # 还可能把票收进别的公司
+            return {"refused": {FILE_KEY: COMPANY_NEEDED}}
         from pearnly_core.assistant import files as chat_files, sessions
 
         chat_files.commit(sessions.owned(ctx["session"]), files, via="guide")
@@ -604,6 +612,6 @@ def search(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], key: str, tx
     return found if isinstance(found, dict) else {"options": list(found or ())}
 
 
-__all__ = ["ASKING", "AnswerError", "FILES", "FILE_KEY", "FOLLOW", "LEDGER_PREFIX", "MISMATCH_PREFIX", "READING", "REVIEW",
+__all__ = ["ASKING", "AnswerError", "COMPANY_NEEDED", "FILES", "FILE_KEY", "FOLLOW", "LEDGER_PREFIX", "MISMATCH_PREFIX", "READING", "REVIEW",
            "SKIP", "answer", "card_for", "check_answers", "confirm", "edit", "held_on_card", "initial", "ledger_question",
            "mismatch_question", "needs_card", "record", "result", "search", "stage", "state", "view"]

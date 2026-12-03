@@ -77,6 +77,7 @@ class ComposerTests(unittest.TestCase):
     def _modules(self, engine):
         documents = types.ModuleType("pearnly_core.assistant.guide.documents")
         documents.FILE_KEY = "documents"
+        documents.COMPANY_NEEDED = "company_needed"
         documents.state = lambda doc: {"files": [], "batches": [], **json.loads(doc.documents or "{}")}
         files = types.ModuleType("pearnly_core.assistant.files")
         files.ids_in = lambda row, text: list(self.attached) if "/uploads/" in text else []
@@ -202,6 +203,10 @@ class ComposerTests(unittest.TestCase):
             self.assertEqual(engine.answered, [("GR-1", {"documents": ["file_9"]})])
             sys.modules["pearnly_core.assistant.guide.run"].answer = lambda name, given, version=None: {"outcome": "refused"}
             self.assertEqual(composer.open_with_files("s1", "purchase", ["file_1"])["reason"], "files_not_taken")
+            sys.modules["pearnly_core.assistant.guide.run"].answer = lambda name, given, version=None: {
+                "outcome": "refused", "refused": {"documents": {"code": "company_needed", "text": ""}}}
+            # 对话还没有公司：没交识别，模型照实说要先选公司（12-03 #2）
+            self.assertEqual(composer.open_with_files("s1", "purchase", ["file_1"])["reason"], "company_needed")
         finally:
             for patch in reversed(patches):
                 patch.stop()

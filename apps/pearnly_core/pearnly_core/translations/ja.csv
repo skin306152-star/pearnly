@@ -163,6 +163,7 @@ Company Profile,会社情報
 Company Tax ID,自社の税番号
 Company Title,会社名
 Company does not match the task,会社がタスクと一致しません
+Company not chosen,会社未選択
 Company rule,会社ルール
 Computer in use,パソコンは使用中です
 Computer locked,パソコンはロック中です
@@ -1261,6 +1262,7 @@ guide.reason.undecided_items,選択待ち
 guide.reason.unknown_document,見つかりません
 guide.reason.unsupported,対応していません
 guide.reason.waiting_for_computer,待機中
+guide.refused.company_needed,会社未選択
 guide.refused.not in this conversation,この会話のファイルではありません
 guide.refused.not offered,選択できなくなりました
 guide.refused.over max,上限を超えています

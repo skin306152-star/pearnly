@@ -163,6 +163,7 @@ Company Profile,ข้อมูลบริษัท
 Company Tax ID,เลขประจำตัวผู้เสียภาษีของบริษัท
 Company Title,ชื่อบริษัท
 Company does not match the task,บริษัทไม่ตรงกับงาน
+Company not chosen,ยังไม่เลือกบริษัท
 Company rule,กฎของบริษัท
 Computer in use,มีผู้ใช้คอมพิวเตอร์อยู่
 Computer locked,คอมพิวเตอร์ล็อกหน้าจอ
@@ -1261,6 +1262,7 @@ guide.reason.undecided_items,ต้องเลือก
 guide.reason.unknown_document,ไม่พบ
 guide.reason.unsupported,ไม่รองรับ
 guide.reason.waiting_for_computer,รอคิว
+guide.refused.company_needed,ยังไม่เลือกบริษัท
 guide.refused.not in this conversation,ไม่ใช่ไฟล์ในบทสนทนานี้
 guide.refused.not offered,ไม่มีให้เลือกแล้ว
 guide.refused.over max,เกินจำนวนที่กำหนด

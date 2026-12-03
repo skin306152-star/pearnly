@@ -153,7 +153,11 @@ def open_with_files(session_id: str, business: str, refs) -> Dict[str, Any]:
         name = str(run.start(row.session_id, business).get("run") or "")
     found = run.answer(name, {documents.FILE_KEY: ids})
     if found.get("outcome"):
-        return {"status": "refused", "reason": "files_not_taken", "run": name}
+        code = ((found.get("refused") or {}).get(documents.FILE_KEY) or {}).get("code") \
+            if isinstance((found.get("refused") or {}).get(documents.FILE_KEY), Mapping) else ""
+        # 对话还没有公司：没交识别（不扣费），模型照实说、请用户先选公司
+        reason = documents.COMPANY_NEEDED if code == documents.COMPANY_NEEDED else "files_not_taken"
+        return {"status": "refused", "reason": reason, "run": name}
     return {"status": "opened", "run": name, "files": ids}
 
 

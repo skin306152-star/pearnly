@@ -163,6 +163,7 @@ Company Profile,Company Profile
 Company Tax ID,Company Tax ID
 Company Title,Company Title
 Company does not match the task,Company does not match the task
+Company not chosen,Company not chosen
 Company rule,Company rule
 Computer in use,Computer in use
 Computer locked,Computer locked
@@ -1259,6 +1260,7 @@ guide.reason.undecided_items,Needs a choice
 guide.reason.unknown_document,Not found
 guide.reason.unsupported,Not supported
 guide.reason.waiting_for_computer,Waiting
+guide.refused.company_needed,Company not chosen
 guide.refused.not in this conversation,Not a file in this conversation
 guide.refused.not offered,No longer available
 guide.refused.over max,Over the limit

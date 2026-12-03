@@ -163,6 +163,7 @@ Company Profile,公司资料
 Company Tax ID,本方税号
 Company Title,公司名称
 Company does not match the task,公司与任务不符
+Company not chosen,未选公司
 Company rule,公司规则
 Computer in use,电脑正在使用
 Computer locked,电脑已锁屏
@@ -1261,6 +1262,7 @@ guide.reason.undecided_items,待选择
 guide.reason.unknown_document,未找到
 guide.reason.unsupported,不支持
 guide.reason.waiting_for_computer,等待
+guide.refused.company_needed,未选公司
 guide.refused.not in this conversation,不是本对话的文件
 guide.refused.not offered,已不可选
 guide.refused.over max,超出上限

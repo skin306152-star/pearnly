@@ -89,7 +89,7 @@ class Receive(Base):
         self.enterContext(patch.object(intake, "now", return_value="2026-11-08 15:00:00"))
 
     def receive(self, **overrides):
-        values = dict(company="", direction="purchase", filename="bill.pdf", content=b"%PDF", request_key="assistant:file_1",
+        values = dict(company="CO-1", direction="purchase", filename="bill.pdf", content=b"%PDF", request_key="assistant:file_1",
                       session_id="sesn_1")
         values.update(overrides)
         return intake.receive_chat(**values)
@@ -102,6 +102,13 @@ class Receive(Base):
         self.assertEqual((doc.party, doc.is_paid, doc.payment_method, doc.media_type), ("@doc", 1, "cash", "pdf"))
         self.require.assert_called_with("purchase.write")
         self.submit.assert_called_once_with("erp.cc_intake", "LI-00001", {"intake": "LI-00001"}, "buyer@x")
+
+    def test_a_file_without_the_conversation_company_is_not_read_or_charged(self):
+        # 12-03 #2：不按站点当前公司兜底（原来照常识别扣费，还可能收进别的公司）
+        with self.assertRaises(frappe.ValidationError):
+            self.receive(company="")
+        self.assertEqual(self.inserted, [])
+        self.submit.assert_not_called()
 
     def test_the_same_attachment_is_not_recognised_or_charged_twice(self):
         self.db.get_value.return_value = SimpleNamespace(name="LI-00007", status=intake.READY)
