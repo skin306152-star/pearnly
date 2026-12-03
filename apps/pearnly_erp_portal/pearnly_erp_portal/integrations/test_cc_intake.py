@@ -451,12 +451,21 @@ class StoreUnreadable(unittest.TestCase):
         return SimpleNamespace(insert=Mock(side_effect=exc))
 
     def test_an_unreadable_pdf_is_refused_and_other_errors_pass_through(self):
-        self.enterContext(patch.object(intake, "_", _same))   # 翻译要站点缓存，同本文件别的用例
+        # 翻译、拒收提示要站点上下文：同本文件别的用例换成替身（拒收照原样抛 ValidationError，带那句话）
+        self.enterContext(patch.object(intake, "_", _same))
+        thrown = []
+
+        def refuse(message, *args, **kwargs):
+            thrown.append(message)
+            raise frappe.ValidationError(message)
+
+        self.enterContext(patch.object(frappe, "throw", side_effect=refuse))
         broken = type("PdfStreamError", (Exception,), {"__module__": "pypdf.errors"})
         with patch("pearnly_core.originals.registered.put", return_value=None), \
                 patch.object(frappe, "get_doc", return_value=self._insert_raising(broken("Stream has ended unexpectedly"))):
             with self.assertRaises(frappe.ValidationError):
                 intake._store(b"%PDF-1.4 broken", "bad.pdf")
+        self.assertEqual(thrown, ["This file cannot be read"])
         with patch("pearnly_core.originals.registered.put", return_value=None), \
                 patch.object(frappe, "get_doc", return_value=self._insert_raising(RuntimeError("disk full"))):
             with self.assertRaises(RuntimeError):
