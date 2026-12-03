@@ -19,7 +19,7 @@ from test_stock_location import _state, acct  # noqa: F401
 def test_without_the_runner_and_without_the_dev_switch_nothing_is_written(book, monkeypatch):
     monkeypatch.delenv(cdx_reindex.DBF_FALLBACK_ENV, raising=False)
     before = _state(book)
-    res = _write(book, _entry("OU", [_line("ICE01", 1)]), make_backup=True)
+    res = _write(book, _entry("OU", [_line("ICE01", 1)]))
     assert not res.ok and res.error_code == W.ERR_REINDEX_UNAVAILABLE == "REINDEX_UNAVAILABLE"
     assert "cdx_reindex_runner missing" in res.error
     assert _state(book) == before

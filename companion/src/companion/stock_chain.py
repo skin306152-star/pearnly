@@ -247,15 +247,15 @@ def stored_head(chain: Chain) -> str:
     return mark(chain.head) if chain.marked or chain.bal < 0 else chain.head
 
 
-def write(account_dir, after: Dict[Key, Chain], value_moves: Dict[Key, Decimal], rec=None) -> Dict[Key, dict]:
-    """把写后的链记进 STLOC 这几行（行已由 ``stock_location.apply`` 建好 / 改好结存），``LOCVAL`` 加上本单货值 → 读回要核的值。
+def write(account_dir, after: Dict[Key, Chain], value_moves: Dict[Key, Decimal], *, rec) -> Dict[Key, dict]:
+    """把写后的链记进 STLOC 这几行（行已由 ``stock_location.apply`` 记好结存），``LOCVAL`` 加上本单货值 → 读回要核的值。
 
-    ``rec``（``shared_write.Recorder``，照写全路径 W4）：给了就不落盘——真表上的行记成比对后改（读本单已记的结存，同一行与
-    ``stock_location.apply`` 记的那条合并），本单新建、还待追加的行改那条追加的值。"""
+    记进记录器 ``rec``（照写全路径，12-04）、不落盘：真表上的行记成比对后改（读本单已记的结存，同一行与 ``stock_location.apply``
+    记的那条合并），本单新建、还待追加的行改那条追加的值。"""
     if not after:
         return {}
     expected: Dict[Key, dict] = {}
-    table = stock_location._open(account_dir, stock_location.TABLE, dbf.READ_WRITE if rec is None else dbf.READ_ONLY)
+    table = stock_location._open(account_dir, stock_location.TABLE, dbf.READ_ONLY)
     if table is None:
         return expected
     try:
