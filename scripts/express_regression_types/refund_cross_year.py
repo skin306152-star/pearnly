@@ -10,7 +10,11 @@ from __future__ import annotations
 
 import datetime as dt
 import importlib.util
+import json
+import os
 import shutil
+import subprocess
+import sys
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
@@ -54,16 +58,33 @@ def _last_year(acct: Path, sample: dict) -> Path:
                         fields[name] = _year_back(fields[name])
     finally:
         table.close()
+    values = {"CUSCOD": CUSTOMER, "CUSNAM": "REG CROSS YEAR", "ORGNUM": BRANCH, "BALANCE": 160.5}
+    runner = os.environ.get("PEARNLY_REGRESSION_RUNNER") or _BASE._argv("--runner")
+    companion = _BASE._argv("--new")
+    if runner and companion:
+        # 真 runner：用记录器写进原年度 ARMAS，索引随写随更（产品代码按 CUSCOD 索引找客户；dbf 库直接追加不更新 CDX 会找不到）
+        payload_file = folder.parent / f"{folder.name}.party.json"
+        payload_file.write_text(json.dumps({"from": str(acct), "values": values}, ensure_ascii=False), encoding="utf-8")
+        harness = Path(__file__).resolve().parent.parent / "express-shared-write-regression.py"
+        done = subprocess.run([sys.executable, "-I", str(harness), "--one", "--type", "refund_seed_party", "--companion", companion,
+                               "--book", str(folder), "--payload", str(payload_file), "--runner", runner],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
+        last = (done.stdout.strip().splitlines() or ["{}"])[-1]
+        try:
+            got = json.loads(last)
+        except ValueError:
+            got = {}
+        if got.get("code") != "SEEDED":
+            raise RuntimeError(f"writing the original-year customer failed: {got or (done.stderr or done.stdout)[-300:]}")
+        return folder
+    # 没有 runner（开发 / 合成表，没有 CDX）：dbf 库直接追加
     table = dbf.Table(str(folder / "ARMAS.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     table.open(dbf.READ_WRITE)
     try:
         names = {name.upper(): name for name in table.field_names}
         kinds = {name.upper(): chr(table.field_info(name)[0]) for name in table.field_names}
         row = {names[key]: value for key, value in sample.items() if key in names and kinds[key] in "CNFBYIDL"}
-        row.update({names["CUSCOD"]: CUSTOMER})
-        for key, value in (("CUSNAM", "REG CROSS YEAR"), ("ORGNUM", BRANCH), ("BALANCE", 160.5)):
-            if key in names:
-                row[names[key]] = value
+        row.update({names[key]: value for key, value in values.items() if key in names})
         table.append(row)
     finally:
         table.close()
