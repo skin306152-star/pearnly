@@ -71,6 +71,7 @@ ERR_VERIFY = "READBACK_VERIFY_FAILED"
 ERR_INDEX = "CDX_REINDEX_FAILED"  # CDX 重建/索引回查失败 → 回滚,Express 查不到
 ERR_REINDEX_UNAVAILABLE = "REINDEX_UNAVAILABLE"  # 正式包缺 cdx_reindex_runner → 不写、转人工(10-25)
 ERR_WAITING_LOCK = "ACCOUNT_BUSY_LOCKED"  # Express 占用账套 → 回滚,稍后自动重试(非失败)
+ERR_UNDO_INCOMPLETE = "WRITE_UNDO_INCOMPLETE"  # 共享增量写失败后按撤销日志没撤干净(shared_write) → 不再重试,转人工核对这张单
 ERR_SUPPLIER_DUP = "SUPPLIER_DUP_SUSPECTED"  # 疑似重复供应商 → 不建,转人工确认
 ERR_SUPPLIER_AMBIGUOUS = "SUPPLIER_BRANCH_AMBIGUOUS"  # 同税号多分店档定不出唯一 → 转人工
 ERR_DEFERRED_VAT = "ACCOUNT_NOT_POSTABLE"  # 口径 2 的「未到期进项税」科目(ISINFO.ACCNUM28)没设或不能记账 → 不写,转人工
@@ -880,13 +881,13 @@ def verify_locations(account_dir, expected) -> None:
         raise _WriteError(str(e), ERR_VERIFY, e.evidence) from e
 
 
-def _verify_index(account_dir: Path, header: tuple, docnum: str) -> None:
+def _verify_index(account_dir: Path, header: tuple, docnum: str, *, shared: bool = False) -> None:
     """V3 索引回查:按 Express 自己的 DOCNUM 索引确认单头可被查到。runner 不在则跳过
     (无法回查·已回落 PACK 路)。回查不中 → 抛 _WriteError 触发回滚。"""
     if not cdx_reindex.runner_available():
         return
     try:
-        cdx_reindex.verify_indexed(account_dir, header, docnum)
+        cdx_reindex.verify_indexed(account_dir, header, docnum, shared=shared)
     except cdx_reindex.CdxBusyError as e:
         raise _WriteError(str(e), ERR_WAITING_LOCK) from e
     except cdx_reindex.CdxReindexError as e:

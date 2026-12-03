@@ -1661,6 +1661,7 @@ The discount exceeds the line amount,割引が行の金額を超えています
 The discount exceeds the total,割引が合計を超えています
 The document date is invalid. Correct it and submit again.,書類の日付が無効です。修正して再送信してください
 The document number is longer than MR.ERP allows,伝票番号が MR.ERP の上限を超えています
+The entry could not be fully undone after a failed write. Check it in Express,書き込みに失敗し、元に戻しきれませんでした。Express で確認してください
 The entry does not balance. Check the amounts,仕訳の貸借が合いません。金額を確認してください
 The file could not be saved. Please try again shortly.,ファイルを保存できませんでした。しばらくしてからもう一度お試しください
 The file is larger than 25 MB,ファイルが 25 MB を超えています
@@ -1715,6 +1716,7 @@ The value is not a number,数値ではありません
 The value must be zero or more,0 以上で入力してください
 The warehouse differs from the warehouse of this document,この伝票の倉庫と一致しません
 The warehouse has no matching Express warehouse,この倉庫に対応する Express の倉庫がありません
+The write failed and could not be fully undone,書き込みに失敗し、元に戻しきれませんでした。Express で確認してください
 The เงินสด supplier in MR.ERP is not on a cash or bank account.,MR.ERP の仕入先「เงินสด」の勘定が現金・預金勘定ではありません。
 Then,実行
 There are no lines,明細がありません
@@ -2578,6 +2580,7 @@ express.error.UNIT_CHOICE,単位が未設定です
 express.error.UNIT_CODE_NOT_FOUND,Express にこの単位がありません
 express.error.VOID_DOCUMENT_CHANGED,この伝票は Express で変更されています。Express で確認してください
 express.error.VOID_DOCUMENT_NOT_FOUND,この伝票は Express にありません
+express.error.WRITE_UNDO_INCOMPLETE,書き込みに失敗し、元に戻しきれませんでした。Express で確認してください
 express.fail.amounts_not_consistent,金額が合いません
 express.fail.bad_or_missing_date,伝票日付がないか読み取れません
 express.fail.entry_not_balanced,仕訳の貸借が合いません

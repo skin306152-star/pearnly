@@ -26,7 +26,14 @@ Set-Location packaging\native
 ## 用法
 
 ```
-cdx_reindex_runner.exe <REINDEX|SEEK|TAGS> <账套目录> <表> [<标签> <KEY> <日志路径>]
+cdx_reindex_runner.exe <REINDEX|SEEK|SSEEK|TAGS> <账套目录> <表> [<标签> <KEY> <日志路径>]
+cdx_reindex_runner.exe <APPLY|UNDO> <账套目录> <清单文件> <撤销日志> <等锁秒数> <日志路径>
 ```
 
 可选参数可省略(NIL 防御);companion 走显式本地日志路径(不在共享账套留垃圾)。
+
+- `SSEEK`:同 `SEEK`,共享只读打开(共享增量写之后回查用)。
+- `APPLY` / `UNDO`:共享增量写(12-03 NLT,收款先用):共享打开表与 CDX、VFP 锁方案(与 Express 同位)、按清单追加 /
+  比对后改 / 按增量加,索引随写随更;失败按撤销日志倒序撤回。清单与日志格式见 `cdx_reindex_runner.prg` 文件头与
+  `companion/src/companion/shared_write.py`。写法来自 11-12 共享写入实验(`pearnly/shared-write-exp-f03e6a`,
+  `docs/work/2026-11-12-shared-write-experiment.md`)。

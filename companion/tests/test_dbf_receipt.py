@@ -108,8 +108,7 @@ def _payload(invoices=(("IVP42400239", "9972.00"),), cash="0.00", methods=(("BB"
 
 
 def _write(acct, payload, **kw):
-    return R.write_receipt(payload, acct, allowed_sets=("NLTTEST",), selected_dir=str(acct),
-                           make_backup=kw.pop("make_backup", True), **kw)
+    return R.write_receipt(payload, acct, allowed_sets=("NLTTEST",), selected_dir=str(acct), **kw)
 
 
 def _journal(acct, voucher):
@@ -435,18 +434,28 @@ def test_a_bank_type_on_a_book_without_bktrn_writes_nothing(acct):
     assert _write(acct, _payload()).ok  # 没有方式指到户头的照写
 
 
-def test_the_bank_table_is_backed_up_probed_and_reindexed_only_when_written(acct):
-    assert "BKTRN" in R.BACKUP_TABLES and "BKTRN" not in R.WRITE_TABLES
+def _live(folder: Path):
+    """各表还算数的行（软删行不算）：撤回之后应与写前相同（撤回留下的是带删除标记的行与用掉的单号，同 Express 作废）。"""
+    out = {}
+    for path in sorted(folder.iterdir()):
+        if path.is_file() and path.suffix.upper() == ".DBF":
+            out[path.stem] = _rows(folder, path.stem)
+    return out
+
+
+def test_the_bank_table_is_probed_only_when_written(acct, monkeypatch):
+    assert "BKTRN" in R.BACKUP_TABLES and "BKTRN" not in R.WRITE_TABLES   # 写前（worker）粗探照旧带上 BKTRN
     seen = []
-    with mock.patch.object(R, "_reindex_or_defer", lambda _dir, tables, *_a, **_k: seen.append(tuple(tables))):
-        assert _write(acct, _payload()).ok
-        assert _write(acct, _payload(ref_no="ERC-0002", invoices=(("IVPB2400376", "10002.24"),),
-                                     methods=(("TB", "10002.00"), ("DC", "0.24")))).ok
-    assert seen == [R.WRITE_TABLES, R.WRITE_TABLES + ("BKTRN",)]
+    monkeypatch.setattr(R.account_lock, "busy_tables", lambda _dir, tables: seen.append(tuple(tables)) or [])
+    assert _write(acct, _payload()).ok
+    assert _write(acct, _payload(ref_no="ERC-0002", invoices=(("IVPB2400376", "10002.24"),),
+                                 methods=(("TB", "10002.00"), ("DC", "0.24")))).ok
+    assert "BKTRN" not in seen[0] and "BKTRN" in seen[1]
+    assert {"ISRUN", "ARTRN", "ARRCPIT", "ARRCPCQ", "GLJNL", "GLJNLIT", "ARBAL", "ARMAS"} <= set(seen[0])
 
 
 def test_a_bank_line_readback_mismatch_rolls_everything_back(acct):
-    before = _state(acct)
+    before = _live(acct)
     real = R.bank_row
 
     def wrong(**kw):
@@ -457,29 +466,97 @@ def test_a_bank_line_readback_mismatch_rolls_everything_back(acct):
     with mock.patch.object(R, "bank_row", wrong):
         res = _write(acct, _payload(invoices=(("IVPB2400376", "10002.24"),), methods=(("TB", "10002.00"), ("DC", "0.24"))))
     assert not res.ok and res.error_code == "READBACK_VERIFY_FAILED" and "bank lines" in res.error
-    assert _state(acct) == before
+    assert _live(acct) == before
 
 
-def test_a_readback_mismatch_rolls_everything_back(acct):
-    before = _state(acct)
-    real = R._write_all
+def test_a_readback_mismatch_rolls_everything_back_and_the_next_one_takes_the_next_number(acct):
+    before = _live(acct)
+    real = R._gl_line
 
-    def broken(account_dir, plan):
-        docnum, gl_rows = real(account_dir, plan)
-        return docnum, gl_rows + [("2", "9999-99", "0", Decimal("1"))]
+    def broken(docnum, seqit, docdat, acc, descrp, side, amount, *rest):
+        return real(docnum, seqit, docdat, acc, descrp, side, amount + 1, *rest)
 
-    with mock.patch.object(R, "_write_all", broken):
+    with mock.patch.object(R, "_gl_line", broken):
         res = _write(acct, _payload())
     assert not res.ok and res.error_code == "READBACK_VERIFY_FAILED"
-    assert _state(acct) == before
+    assert _live(acct) == before
+    again = _write(acct, _payload())
+    assert again.ok and again.docnum == "RE2403081"   # RE2403080 留在被撤回的那行（带删除标记），同 Express 作废后不复用
 
 
 def test_a_failure_half_way_rolls_everything_back(acct):
-    before = _state(acct)
-    with mock.patch.object(R, "_bump_run", side_effect=OSError("disk gone")):
+    before = _live(acct)
+    real = S.append_native
+
+    def gone(table, row):
+        if Path(table.filename).stem.upper() == "GLJNLIT":
+            raise OSError("disk gone")
+        return real(table, row)
+
+    with mock.patch.object(S, "append_native", gone):
         res = _write(acct, _payload())
-    assert not res.ok and res.error_code == "DBF_WRITE_FAILED"
+    assert not res.ok and res.error_code == "DBF_WRITE_FAILED" and "disk gone" in res.error
+    assert _live(acct) == before
+
+
+def test_express_opening_the_tables_after_the_checks_leaves_everything_untouched(acct, monkeypatch):
+    before = _state(acct)
+    monkeypatch.setattr(R.account_lock, "busy_tables", lambda _dir, tables: ["ARTRN"])
+    res = _write(acct, _payload())
+    assert not res.ok and res.error_code == "ACCOUNT_BUSY_LOCKED" and "ARTRN" in res.error
     assert _state(acct) == before
+
+
+def test_a_number_taken_meanwhile_writes_nothing_and_waits(acct, monkeypatch):
+    before = _live(acct)
+    real = R._run_swap
+
+    def taken(account_dir, following):
+        op = real(account_dir, following)
+        rec = op.changes["DOCNUM"]
+        return op.__class__(op.table, op.recno, {"DOCNUM": ("9999999", rec[1])})   # 读到之后 Express 刚取过号
+
+    monkeypatch.setattr(R, "_run_swap", taken)
+    res = _write(acct, _payload())
+    assert not res.ok and res.error_code == "ACCOUNT_BUSY_LOCKED" and "changed while writing" in res.error
+    assert _live(acct) == before
+
+
+def test_an_unfinished_undo_goes_to_a_person(acct, monkeypatch):
+    from companion import shared_write as W
+
+    def failed(account_dir, ops):
+        raise W.ApplyError("network gone", undone=False)
+
+    monkeypatch.setattr(W, "apply", failed)
+    res = _write(acct, _payload())
+    assert not res.ok and res.error_code == "WRITE_UNDO_INCOMPLETE"
+
+
+def test_a_package_without_the_runner_refuses(acct, monkeypatch):
+    from companion import cdx_reindex
+
+    monkeypatch.delenv(cdx_reindex.DBF_FALLBACK_ENV)
+    before = _state(acct)
+    res = _write(acct, _payload())
+    assert not res.ok and res.error_code == "REINDEX_UNAVAILABLE"
+    assert _state(acct) == before
+
+
+def test_a_slow_write_is_logged(acct, monkeypatch, caplog):
+    import logging
+
+    calls = []
+    real = R.time.monotonic
+
+    def monotonic():   # 探占用那一刻读一次，写完再读一次：中间算成 7.5 秒
+        calls.append(1)
+        return real() + (7.5 if len(calls) > 1 else 0.0)
+
+    monkeypatch.setattr(R, "time", SimpleNamespace(monotonic=monotonic))
+    caplog.set_level(logging.WARNING)
+    assert _write(acct, _payload()).ok
+    assert "[shared-write] slow" in caplog.text
 
 
 def test_a_book_without_a_receipt_row_or_tables_is_refused(acct):
