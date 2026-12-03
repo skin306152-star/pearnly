@@ -451,6 +451,7 @@ class StoreUnreadable(unittest.TestCase):
         return SimpleNamespace(insert=Mock(side_effect=exc))
 
     def test_an_unreadable_pdf_is_refused_and_other_errors_pass_through(self):
+        self.enterContext(patch.object(intake, "_", _same))   # 翻译要站点缓存，同本文件别的用例
         broken = type("PdfStreamError", (Exception,), {"__module__": "pypdf.errors"})
         with patch("pearnly_core.originals.registered.put", return_value=None), \
                 patch.object(frappe, "get_doc", return_value=self._insert_raising(broken("Stream has ended unexpectedly"))):
