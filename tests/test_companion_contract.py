@@ -1428,18 +1428,14 @@ class WriteDispatch(unittest.TestCase):
         self.assertNotIn("task_key", queue_contracts.job("1b4e28ba-2fa1-11d2-883f-0016d3cca427",
                                                          {"history": "H", "frozen_payload": {}}))
 
-    def test_every_lease_request_carries_index_pending_within_the_server_limit(self):
+    def test_every_lease_request_carries_an_empty_index_pending(self):
+        # 12-03 照写起各写路写完即一致（不再把主档索引延到批末重建）：新版每次都报空列表 = 没有要黏住的账套；
+        # 服务端照旧认旧版报的真值（index_pending 仍是登记过的可选键）
         poll = method_source(COMPANION / "queue_client.py", "QueueClient", "poll")
         sent = next(node for node in ast.walk(ast.parse(poll)) if isinstance(node, ast.Dict)
                     and any(getattr(key, "value", None) == "max" for key in node.keys))
         self.assertEqual({key.value for key in sent.keys}, {"max", "agent_id", "index_pending"})
-        self.assertEqual(number_constants(COMPANION / "queue_client.py", ("MAX_INDEX_PENDING",)),
-                         number_constants(self.QUEUE, ("MAX_INDEX_PENDING",)))
-        # 报的是账套目录的文件号（与心跳账套行的 uid 同一个函数），全部成员合起来
-        scheduler = (COMPANION / "multi_profile_worker.py").read_text(encoding="utf-8")
-        self.assertIn("uid_of: Callable[[str], str] = device_facts.cached_uid", scheduler)
-        self.assertIn("qc.poll(index_pending=self.index_pending())", scheduler)
-        self.assertIn("value = file_uid(path, api)", method_source_of(COMPANION / "device_facts.py", "cached_uid"))
+        self.assertIn("'index_pending': []", poll)   # method_source 归一成单引号
 
     def test_the_uid_mismatch_code_is_named_once_and_acted_on(self):
         self.assertEqual(module_constants(self.QUEUE)["ERR_ACCOUNT_UID_MISMATCH"], "ERR_ACCOUNT_UID_MISMATCH")

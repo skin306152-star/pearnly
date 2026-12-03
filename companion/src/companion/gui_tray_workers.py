@@ -127,7 +127,7 @@ class PollWorker(QThread):
     def _stats(self, profile_id: str) -> dict:
         return self._batch_stats.setdefault(profile_id, {"ok": 0, "fail": 0, "invoice": "", "sessions": set()})
 
-    def handle_task(self, cfg, queue, task, index_batch, lang: str, write=None):
+    def handle_task(self, cfg, queue, task, lang: str, write=None):
         """取任务线程交来的一张单（``write`` = ``worker._handle_dbf_task``，测试换成假的）。"""
         if write is None:
             from .worker import _handle_dbf_task as write
@@ -141,9 +141,9 @@ class PollWorker(QThread):
             return "error"
         try:
             if _operator_task(task):
-                outcome = self._beating(lambda: write(cfg, queue, task, index_batch=index_batch))
+                outcome = self._beating(lambda: write(cfg, queue, task))
             else:
-                outcome = write(cfg, queue, task, index_batch=index_batch)
+                outcome = write(cfg, queue, task)
         except Exception:
             batch["fail"] += 1
             batch["sessions"].add(_session(task))
@@ -164,8 +164,8 @@ class PollWorker(QThread):
         lang = normalize(getattr(self.cfg, "ui_lang", "") or default_lang())
         stats = self._stats
 
-        def handle(cfg, queue, task, index_batch):
-            return self.handle_task(cfg, queue, task, index_batch, lang)
+        def handle(cfg, queue, task):
+            return self.handle_task(cfg, queue, task, lang)
 
         def batch_done(profile_id: str) -> None:
             batch = stats(profile_id)

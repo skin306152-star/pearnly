@@ -16,7 +16,7 @@ from typing import Callable, Optional
 
 from .config import CompanionConfig
 from .logger import activity, get_logger
-from . import account_lock, cdx_reindex, device_link, glbal_mark, projection_refresh, task_journal, writer_id
+from . import cdx_reindex, device_link, glbal_mark, projection_refresh, task_journal, writer_id
 from .queue_client import QueueClient, QueueClientConfig
 
 log = get_logger(__name__)
@@ -164,49 +164,12 @@ def _note_uid_mismatch(task_id: str, now: Optional[float] = None) -> bool:
     return repeat
 
 
-def _write_tables(direction: str, payload: dict) -> tuple:
-    """这张单写前备份、写入、重建索引会独占的表（与各写路 ``_backup`` 的表清单同一个来源，分派同下面 ``_handle_dbf_task`` 那段 if / elif）。
-    带不带仓库表：账套有 STLOC 时进货、销货、库存单、作废都维护它（文件不存在的不试，所以统一带上）；行说明 ARTRNRM 只在这张单带了说明时写。
-    作废要不要动 ARTRNRM 看原单有没有行说明（写路里读账套才知道）：这里照「可能动」带上，只多试一张表。"""
-    from . import dbf_remarks
-    from . import dbf_schema as S
-    from . import glbal_mark
-
-    items = [item for item in (payload or {}).get("items") or [] if isinstance(item, dict)]
-    remarks = dbf_remarks.tables(items)
-    doctype = str((payload or {}).get("doctype") or "").strip().upper()
-    if direction == "receipt":
-        from .dbf_receipt import BACKUP_TABLES
-
-        return tuple(BACKUP_TABLES)
-    if direction == "stock" and (payload or {}).get("action") == "void":
-        from .dbf_transfer import TRANSFER
-        from .dbf_void import TABLES
-
-        if doctype == TRANSFER:
-            return TABLES + S.LOCATION_TABLES  # 作废调拨：没有分录、不动行说明
-        return TABLES + (glbal_mark.TABLE,) + S.LOCATION_TABLES + (dbf_remarks.TABLE,)
-    if direction == "stock" and doctype == "RL":
-        from .dbf_transfer import TABLES
-
-        new = ("STMAS",) if any(item.get("new_ok") is True for item in items) else ()
-        return TABLES + new + remarks
-    if direction == "stock":
-        from .dbf_stock import TABLES
-
-        return TABLES + (glbal_mark.TABLE,) + S.LOCATION_TABLES + remarks
-    base = S.SALES_BACKUP_TABLES if direction == "sales" else S.PURCHASE_BACKUP_TABLES
-    return base + S.LOCATION_TABLES + remarks
-
-
-def _handle_dbf_task(
-    cfg: CompanionConfig, qc: QueueClient, task, index_batch=None
-) -> None:
+def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
     """DBF 直写一张票:先验 payload_version,再按 direction 路由进项/销项,成功回 DOCNUM,
     失败如实 ack。版本不支持 → 诚实失败,绝不落 DBF 一行(见 payload_contract)。
 
-    index_batch 非空 → 主档(STMAS/STCRD/ISACC/ARMAS/APMAS)索引延到队列空一次性重建
-    (逐票只重建交易表·见 cdx_reindex.IndexBatch);为空 → 逐票全量重建(旧行为·测试/headless)。
+    各写路都走共享增量写（``shared_write.commit``，12-03 照写）：Express 开着窗口也照写，不备份、不重建索引；
+    只有表被独占（Express 重算 / 期末 / 重建索引）时写路自己回「等账套」（``W.Busy``）。
     """
     from .dbf_writer import write_purchase
     from .dbf_sales import write_sale
@@ -309,31 +272,16 @@ def _handle_dbf_task(
         allowed_sets=allowed_account_sets(st.account_set),
         selected_dir=st.account_dir,
         expected_company=st.account_company,
-        index_batch=index_batch,
         # 录入人：这台电脑授权的 Express 账户名（取不到 / 不合格记 PEARNLY，``writer_id``）；凭证建立人仍记 PEARNLY 当机器标记
         userid=writer_id.resolve(st.account_dir),
     )
     # 同一份账套可能还有另一个站点的 CC 桌面版在写（Cowork 与 ERP 各派单，ADR-025）：写期间锁住账套目录里的锁文件，
     # 锁不到就按「等账套」回报（不算失败），过一会儿服务端再派
     from .account_write_lock import ERR_WRITER_BUSY, Busy, held
-    from .dbf_writer import ERR_WAITING_LOCK
 
     try:
         # 科目余额没标上的格（glbal_mark：行不存在、下一年度等没有证据的情形），写成后随回执 meta.glbal_unmarked 回云端
         with held(st.account_dir), glbal_mark.collecting() as glbal_unmarked:
-            # Express 开着本次要写的表（逐张独占试开 DBF 与 CDX，任一被拒，``account_lock.busy_tables``）：一个字节不动——不备份、
-            # 不写、不重建索引，按「等账套」回报。以前只有有人值守的单在弹询问框前探（``gui_tray_workers``）；没人在电脑前的单直接写，
-            # 到重建索引拿不到独占才发现，再用写前备份整表覆盖回去，这期间 Express 里刚存的单随之被抹掉（11-12）。只试 ISRUN 不够：
-            # 科目表窗口不开 ISRUN、却开着 ARTRNRM（正版 18 种窗口实测）。持着 ``PEARNLY.LCK`` 探：别的电脑的 CC 桌面版这时不会来写。
-            # 收款走共享增量写，写入前紧挨着自己探（``dbf_receipt.write_receipt``），这里不再先探一遍（网络盘上一遍约两秒）
-            held_tables = ([] if direction == "receipt"
-                           else account_lock.busy_tables(st.account_dir, _write_tables(direction, payload)))
-            if held_tables:
-                log.info(f"… dbf task {task.id} the account set is open in Express ({','.join(held_tables)}), "
-                         "nothing touched, retry later")
-                qc.ack_failure(task.id, "the account set is open in Express", error_code=ERR_WAITING_LOCK,
-                               outcome="waiting_lock")
-                return "waiting_lock"
             if direction == "sales":
                 res = write_sale(payload, st.account_dir, **common)
             elif direction == "stock" and payload.get("action") == "void":
@@ -442,9 +390,8 @@ def _handle_operator_task(cfg, qc, task, st):
     payload = task.payload or {}
     try:
         with held(st.account_dir):
-            # 开工前建主档（直写建档原样复用）：要建时先让宿主退出这一批开着的 Express（主档索引要独占重建）
-            ready = operator_masters.prepare(
-                payload, st, before_create=lambda: operator_host.host().close_express(payload))
+            # 开工前建主档（直写建档原样复用，共享增量写：Express 开着也照建，不再先退出）
+            ready = operator_masters.prepare(payload, st)
             if not ready.ok:
                 log.warning(f"✗ operator task {task.id} masters: {ready.error_code} · {ready.error}")
                 qc.ack_failure(task.id, ready.error, error_code=ready.error_code, outcome=ready.outcome)
@@ -770,10 +717,10 @@ def _push_meta(res, direction: str, account_dir: str, *, writer: str = "") -> di
     return m
 
 
-def route_task(cfg: CompanionConfig, qc: QueueClient, task, index_batch=None):
+def route_task(cfg: CompanionConfig, qc: QueueClient, task):
     """单票路由:全部走 DBF 直写(采购/销项按 direction 标签在 _handle_dbf_task 内分表)。
     返回 _handle_dbf_task 的 outcome(None=写成功 · 非空=失败/等待)。"""
-    return _handle_dbf_task(cfg, qc, task, index_batch=index_batch)
+    return _handle_dbf_task(cfg, qc, task)
 
 
 def _sync_account_set(cfg: CompanionConfig, hb: dict) -> None:

@@ -64,12 +64,12 @@ def test_a_line_receipt_while_express_has_the_book_open_waits_without_a_prompt_t
     before = _snapshot(acct)
     started = time.monotonic()
     for _ in range(3):   # 服务端歇一会儿又派来、人在 Express 里一直没关
-        assert pw.handle_task(_cfg("ERP"), server.queue_for("PC1"), server.lease(), None, "zh") == "waiting_lock"
+        assert pw.handle_task(_cfg("ERP"), server.queue_for("PC1"), server.lease(), "zh") == "waiting_lock"
     assert time.monotonic() - started < 10   # 取任务线程没在等人
     assert _snapshot(acct) == before and server.writes == []
     assert server.waits == [("PC1", "ACCOUNT_BUSY_LOCKED", "waiting_lock")] * 3
     monkeypatch.setattr(account_lock, "_shared_error", lambda path: 0, raising=False)   # 独占的维护做完了
-    assert pw.handle_task(_cfg("ERP"), server.queue_for("PC1"), server.lease(), None, "zh") is None
+    assert pw.handle_task(_cfg("ERP"), server.queue_for("PC1"), server.lease(), "zh") is None
     assert server.writes == [("PC1", "RE2403080")] and server.lease() is None
 
 
@@ -80,11 +80,11 @@ def test_two_computers_on_one_book_both_keep_going_and_write_it_once(acct, monke
     monkeypatch.setattr(account_lock, "_shared_error", _held_by_express("ISRUN"), raising=False)   # 独占打开（12-03 照写）
     for _ in range(2):
         for name, pw in (("PC1", first), ("PC2", second)):
-            assert pw.handle_task(_cfg("ERP"), server.queue_for(name), server.lease(), None, "zh") == "waiting_lock"
+            assert pw.handle_task(_cfg("ERP"), server.queue_for(name), server.lease(), "zh") == "waiting_lock"
     monkeypatch.setattr(account_lock, "_shared_error", lambda path: 0, raising=False)
     for name, pw in (("PC2", second), ("PC1", first)):
         task = server.lease()
         if task is not None:
-            pw.handle_task(_cfg("ERP"), server.queue_for(name), task, None, "zh")
+            pw.handle_task(_cfg("ERP"), server.queue_for(name), task, "zh")
     assert server.writes == [("PC2", "RE2403080")]
     assert len([w for w in server.waits if w[1] == "ACCOUNT_BUSY_LOCKED"]) == 4

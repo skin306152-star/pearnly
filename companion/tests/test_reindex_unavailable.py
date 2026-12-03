@@ -65,23 +65,6 @@ def test_the_probe_opens_a_real_table_and_needs_it_opened(monkeypatch):
     assert seen == [("TAGS", "PROBE", ["PROBE.DBF"])]
 
 
-def test_a_failed_batch_reindex_is_kept_for_the_next_batch(monkeypatch):
-    batch = cdx_reindex.IndexBatch()
-    batch.add(r"C:\A", ("STMAS", "STCRD"))
-    calls = []
-
-    def boom(folder, tables):
-        calls.append((str(folder), tables))
-        raise cdx_reindex.CdxReindexError("busy")
-
-    monkeypatch.setattr(cdx_reindex, "reindex", boom)
-    batch.flush()
-    assert batch.pending_dirs() == [r"C:\A"]
-    monkeypatch.setattr(cdx_reindex, "reindex", lambda folder, tables: calls.append(("ok", tables)))
-    batch.flush()
-    assert batch.pending_dirs() == [] and calls[-1] == ("ok", ("STCRD", "STMAS"))
-
-
 def test_tags_reads_the_record_count_and_tags(monkeypatch, tmp_path):
     out = ("action=TAGS table=STCRD tag=x\nused=.T. ordcount=2 records=17\n"
            "ord 1 name=STCRD1 key=STKCOD+DTOS(DOCDAT)\nord 2 name=STCRD3 key=DOCNUM+SEQNUM\n")

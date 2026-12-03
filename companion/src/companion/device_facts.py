@@ -264,33 +264,12 @@ def host_names(api: Optional[WinApi] = None, *, now: Optional[float] = None) -> 
     return names
 
 
-_uid_lock = threading.Lock()
-_uid_cache: dict = {}
-UID_SECONDS = 600.0
-
-
-def cached_uid(path: str, api: Optional[WinApi] = None, *, now: Optional[float] = None) -> str:
-    """领取请求的 ``index_pending`` 用：同一个目录十分钟内不重复打开。"""
-    key = ntpath.normcase(_windows_path(path))
-    moment = time.monotonic() if now is None else now
-    with _uid_lock:
-        cached = _uid_cache.get(key)
-        if cached and moment - cached[0] < UID_SECONDS:
-            return cached[1]
-    value = file_uid(path, api)
-    with _uid_lock:
-        _uid_cache[key] = (moment, value)
-    return value
-
-
 def _reset_for_tests() -> None:
     global _api, _api_tried
     with _api_lock:
         _api, _api_tried = None, False
     with _names_lock:
         _names_cache.clear()
-    with _uid_lock:
-        _uid_cache.clear()
 
 
 # ── Windows 接口（ctypes；结构体按 x64 布局，ULONG / DWORD 一律 32 位） ─────────────────
@@ -519,5 +498,5 @@ class _Win32:
         return names
 
 
-__all__ = ["Adapter", "Locator", "WinApi", "cached_uid", "default_api", "extended_path", "file_uid", "host_names",
+__all__ = ["Adapter", "Locator", "WinApi", "default_api", "extended_path", "file_uid", "host_names",
            "hostname", "parse_adapters", "pick_host_names", "share_of", "share_path", "uid_of"]

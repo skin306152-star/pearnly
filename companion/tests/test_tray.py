@@ -609,7 +609,7 @@ def test_a_batch_names_its_conversation_only_when_every_task_came_from_that_one(
     def run(sessions, fail=()):
         for index, session in enumerate(sessions):
             task = NS(id=f"T-{index}", invoice_no=f"INV{index}", payload={}, attended=True, session=session)
-            pw.handle_task(cfg, None, task, None, "zh", write=lambda *a, i=index, **k: "x" if i in fail else None)
+            pw.handle_task(cfg, None, task, "zh", write=lambda *a, i=index, **k: "x" if i in fail else None)
         batch = pw._stats("P1")
         session = batch_session(batch["sessions"])
         batch.update(ok=0, fail=0, invoice="", sessions=set())
