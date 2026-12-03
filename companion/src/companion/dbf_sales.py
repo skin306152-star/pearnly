@@ -38,6 +38,7 @@ from . import write_verify
 from . import stock_guard, stock_location
 from . import stock_sale
 from . import stock_template
+from . import cdx_lookup
 from . import cdx_reindex
 from .consistency import account_company_matches
 from .dbf_writer import (
@@ -183,26 +184,51 @@ def _sales_books(account_dir, doctype: str) -> List[Dict[str, str]]:
         table.close()
 
 
-def _native_running(artrn, book: Dict[str, str]) -> Optional[Tuple[str, str]]:
+def _native_running(artrn, book: Dict[str, str], account_dir=None) -> Optional[Tuple[str, str]]:
     """照 Express 原生留空单号时的编法：簿前缀 + 这本簿 ISRUN 的下一个号（IV0000277；带年份段的 2300002 照原样往后数）→
-    (本张单号, 写完后 ISRUN.DOCNUM 该记的下一个号)。账套里已有这个号（含软删行，号用过就是用过）就往后跳；这本簿没有能用的流水号 → None。"""
+    (本张单号, 写完后 ISRUN.DOCNUM 该记的下一个号)。账套里已有这个号（含软删行，号用过就是用过）就往后跳；这本簿没有能用的流水号 → None。
+
+    给了 ``account_dir``：候选号一批 20 个按 DOCNUM 索引查（含软删行，同收款 ``dbf_receipt._taken``）；索引不含软删行 / 没有 runner /
+    出错 → 整表读一遍已用单号（标准答案）。"""
     current = book.get("running", "")
     if not current.isdigit():
         return None
-    used = {(r.DOCNUM or "").strip() for r in artrn}
+    used: Optional[set] = None
     width, number = len(current), int(current)
-    for _ in range(10000):
-        docnum = f"{book['prefix']}{str(number).zfill(width)}"
-        if len(docnum.encode("cp874", "replace")) > _MAX_DOCNUM:
+    for _ in range(500):
+        batch = []
+        for step in range(20):
+            docnum = f"{book['prefix']}{str(number + step).zfill(width)}"
+            if len(docnum.encode("cp874", "replace")) > _MAX_DOCNUM:
+                break
+            batch.append(docnum)
+        if not batch:
             return None
-        if docnum not in used:
-            return docnum, str(number + 1).zfill(width)
-        number += 1
+        taken = None if used is not None or account_dir is None else _taken(account_dir, artrn, batch)
+        if taken is None:
+            if used is None:
+                used = {(r.DOCNUM or "").strip() for r in artrn}
+            taken = used
+        for offset, docnum in enumerate(batch):
+            if docnum not in taken:
+                return docnum, str(number + offset + 1).zfill(width)
+        if len(batch) < 20:
+            return None
+        number += len(batch)
     return None
 
 
+def _taken(account_dir, artrn, docnums) -> Optional[set]:
+    """这批候选号里 ARTRN 已有的（含软删行）：按 DOCNUM 索引只读这几行；用不了索引（Express 的标签不含软删行时也是）回 ``None``。"""
+    found = cdx_lookup.find_many(account_dir, "ARTRN", "DOCNUM", docnums, deleted=True)
+    if found is None:
+        return None
+    return {(r.DOCNUM or "").strip()
+            for r in cdx_lookup.records(artrn, [n for numbers in found.values() for n in numbers], live=False)}
+
+
 def _sales_docnum(artrn, books: List[Dict[str, str]], doctype: str, docdate_be: str,
-                  ref_no: str) -> Tuple[str, str, Optional[str]]:
+                  ref_no: str, account_dir=None) -> Tuple[str, str, Optional[str]]:
     """销项凭证号 → (单号, 用的那本簿的前缀, 写完后这本簿 ISRUN.DOCNUM 该记的号；None = 照旧加一)。
 
     照财务在 Express 里的做法（K2，用户 11-23「按建议改」；32 本真账统计 + 70EXP 原生实录）：
@@ -213,16 +239,20 @@ def _sales_docnum(artrn, books: List[Dict[str, str]], doctype: str, docdate_be: 
         原来直接用票面号：前两位不在 ISRUN 时 Express 重算同日单弹 Message 43「ISRUN(xx)」，财务当天的原生单存不下去（11-22 实录）；
       · 账套里已有同号的单照写，不查重（用户 2026-09-30）；ISRUN 没有这个单别的簿（合成账套）→ 照旧用票面号，
         簿没有能用的流水号 → 退回 前缀 + 佛历年月日 + 当日序号。
-    回退开关：PEARNLY_SALES_DOCNUM=seq → 整体退回旧的当日序号自编号。"""
+    回退开关：PEARNLY_SALES_DOCNUM=seq → 整体退回旧的当日序号自编号。
+    给了 ``account_dir`` 取号先按 DOCNUM 索引只读要看的行（含软删行；用不了索引照旧整表读）。"""
+    def seq_number(prefix: str) -> str:
+        return _next_docnum(artrn, prefix, docdate_be, account_dir=account_dir, name="ARTRN")
+
     if os.environ.get("PEARNLY_SALES_DOCNUM", "").strip().lower() == "seq":
-        return _next_docnum(artrn, doctype, docdate_be), doctype, None
+        return seq_number(doctype), doctype, None
     printed = (ref_no or "").strip()
     fits = bool(printed) and len(printed.encode("cp874", "replace")) <= _MAX_DOCNUM
     if not books:
         if fits:
             return printed, doctype, None
         log.warning("sales docnum: ref_no %r 超 DOCNUM C(%d) 或为空、账套没有 %s 簿 · 退回当日序号", printed, _MAX_DOCNUM, doctype)
-        return _next_docnum(artrn, doctype, docdate_be), doctype, None
+        return seq_number(doctype), doctype, None
     if fits:
         # Express 按单号前两位找 ISRUN（Message 43「ISRUN(K1)」）：只认两位前缀的簿；一位前缀的簿（T9WNF 的 S / R …）它怎么找没实证，
         # 票号首字母碰巧相同（SSIVA02001 对上 S 簿）也照原生由默认簿往下编，不冒这个险
@@ -230,11 +260,11 @@ def _sales_docnum(artrn, books: List[Dict[str, str]], doctype: str, docdate_be: 
         if matched:
             return printed, matched["prefix"], None
     book = next((b for b in books if b["prefix"] == doctype), books[0])
-    native = _native_running(artrn, book)
+    native = _native_running(artrn, book, account_dir)
     log.info("sales docnum: ref_no %r 不以 %s 簿前缀开头或不能当单号 · 照原生由 %s 簿往下编",
              printed, doctype, book["prefix"])
     if native is None:
-        return _next_docnum(artrn, book["prefix"], docdate_be), book["prefix"], None
+        return seq_number(book["prefix"]), book["prefix"], None
     return native[0], book["prefix"], native[1]
 
 
@@ -476,13 +506,15 @@ def _record_sale(account_dir, entry, payload, docdate_be, docdat, vatprd, base, 
 
     def readback(applied) -> None:
         clock.lap("apply")
+        written = _written(applied)
         _verify(account_dir, docnum, total, records_vat, base=base, detail_n=detail_n, has_stock=has_stock, since=since,
-                stock_seqs=dbf_detail.stock_line_numbers(line_modes))
+                stock_seqs=dbf_detail.stock_line_numbers(line_modes), written=written)
         verify_locations(account_dir, stloc_expected)
         verify_chains(account_dir, chain_expected)
         check_remarks(account_dir, docnum, remarks)
         if vouchers:
-            pos_differ.extend(pos_journal.verify(account_dir, vouchers, cash_acc, journal_since, docdat=docdat))
+            pos_differ.extend(pos_journal.verify(account_dir, vouchers, cash_acc, journal_since, docdat=docdat,
+                                                 rows=written))
         problem = master_create.verify_created(account_dir, parties) \
             or product_master.verify_created(account_dir, nonstock, stock, accounts)
         if problem:
@@ -568,7 +600,8 @@ def _write_all(
         books = _sales_books(account_dir, prefix)
         ar_read = _open(account_dir, "ARTRN", dbf.READ_ONLY)
         try:
-            docnum, book_prefix, following = _sales_docnum(ar_read, books, prefix, docdate_be, entry.ref_no)
+            docnum, book_prefix, following = _sales_docnum(ar_read, books, prefix, docdate_be, entry.ref_no,
+                                                              account_dir=account_dir)
         finally:
             ar_read.close()
     book = account_rules.book(account_dir, book_prefix)
@@ -611,7 +644,7 @@ def _write_all(
     try:
         # POS 日汇总票单号自编(HS + 佛历年月日 + 序号);票号起止写进销项税摘要与参考号
         if entry.is_pos:
-            docnum = _next_docnum(ar, prefix, docdate_be)
+            docnum = _next_docnum(ar, prefix, docdate_be, account_dir=account_dir, name="ARTRN")
         # 销项 ARTRN.VATPRD 真单恒空(税期记在 ISVAT);CSHRCV/IVCAMT 现销=含税·赊销=0。
         rec.append("ARTRN",
             {
@@ -887,7 +920,8 @@ def arbal_ops(account_dir: Path, cuscod: str, docdat, doctype: str, total: Decim
         return [], {"arbal_not_written": why}
     t = _open(account_dir, "ARBAL", dbf.READ_ONLY)
     try:
-        for r in S.live_rows(t):
+        # 按 CUSCOD 索引只读这位客户的行（``stock_location.rows_where``），用不了索引照旧整表读
+        for r in stock_location.rows_where(account_dir, t, "ARBAL", "CUSCOD", [cuscod]):
             if (r.CUSCOD or "").strip() == cuscod:
                 return [W.Add("ARBAL", W.recno(r), {field: Decimal(total)})], {}
     finally:
@@ -910,8 +944,19 @@ def _table_sizes(account_dir: Path) -> Dict[str, int]:
     return sizes
 
 
-def _appended(table, since: int):
-    return (r for r in S.live_rows(table) if dbf.recno(r) >= since)
+def _appended(table, since: int, numbers=None):
+    """本次追加的未删行。``numbers`` = APPLY 回报的这张表的行号：只读这几行（``cdx_lookup.records``，收款 12-03 的做法）；
+    没给（开发回落以外的旧调用、单测）照旧从写前行数往后整表读（标准答案）。"""
+    source = S.live_rows(table) if numbers is None else cdx_lookup.records(table, numbers)
+    return (r for r in source if dbf.recno(r) >= since)
+
+
+def _written(applied) -> Dict[str, List[int]]:
+    """APPLY 回报的追加行 → ``{表名: [行号]}``。"""
+    out: Dict[str, List[int]] = {}
+    for table, number in getattr(applied, "appended", None) or ():
+        out.setdefault(str(table).upper(), []).append(number)
+    return out
 
 
 def _verify(
@@ -925,15 +970,18 @@ def _verify(
     has_stock: bool = False,
     since: Optional[Dict[str, int]] = None,
     stock_seqs=None,
+    written: Optional[Dict[str, List[int]]] = None,
 ) -> None:
+    """``written``：APPLY 回报的追加行号（``_written``），给了就只读这几行，没给照旧整表读。"""
     since = since or {}
+    written = written or {}
     # 读回一律只看还算数的行。销项 DOCNUM 就是票面发票号,删单重推时新单与那条软删的旧单
     # 同号:连软删行一起读,ARTRN 会先命中旧行(拿旧 NETAMT/NXTSEQ 判新单),GLJNLIT 会把
     # 旧分录金额一起累加而判成借贷不平 —— 幂等闸放行之后,单据就改在这里被判失败回滚。
     ar = _open(account_dir, "ARTRN", dbf.READ_ONLY)
     try:
         hit = next(
-            (r for r in _appended(ar, since.get("ARTRN", 0))
+            (r for r in _appended(ar, since.get("ARTRN", 0), written.get("ARTRN"))
              if (r.DOCNUM or "").strip() == docnum), None
         )
         if hit is None or abs(Decimal(str(hit.NETAMT)) - total) > Decimal("0.02"):
@@ -970,7 +1018,7 @@ def _verify(
     try:
         dr = cr = asset_dr = Decimal("0")
         rows = 0
-        for r in _appended(gi, since.get("GLJNLIT", 0)):
+        for r in _appended(gi, since.get("GLJNLIT", 0), written.get("GLJNLIT")):
             if (r.VOUCHER or "").strip() == docnum:
                 rows += 1
                 amt = Decimal(str(r.AMOUNT))
@@ -1006,7 +1054,7 @@ def _verify(
             if not any(
                 (r.DOCNUM or "").strip() == docnum
                 and (r.VATREC or "").strip() == S.ISVAT_VATREC_OUTPUT
-                for r in _appended(iv, since.get("ISVAT", 0))
+                for r in _appended(iv, since.get("ISVAT", 0), written.get("ISVAT"))
             ):
                 raise _WriteError(
                     "ISVAT('S') row missing",
