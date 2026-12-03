@@ -77,8 +77,8 @@ def max_used(account_dir, table: str, head: str, *, field: str = "DOCNUM", opene
             maxes = _fold(maxes, (t[i] for i in range(mark, rows)), field)   # 只读水位之后新增的行
         seq = max(0, maxes.get(head, 0))
         live = cdx_lookup.find_prefix(account_dir, table, field, head, deleted=False)
-        if live:
-            seq = max(seq, scan_max(cdx_lookup.records(t, live, live=True), head, field))
+        # 水位之前被原地改成这个号的未删行：按索引找；用不了索引（没有 runner / 缺标签）整表未删行兜底
+        seq = max(seq, scan_max(S.live_rows(t) if live is None else cdx_lookup.records(t, live, live=True), head, field))
         _save(account_dir, data, table, part, {"rows": rows, "tail": _tail(t, rows, field), "max": maxes})
     return max([seq, *(_pending_seq(v, head) for v in pending)])
 
@@ -137,6 +137,7 @@ def counter_number(account_dir, table: str, prefix: str, current: str, *, field:
                 used.add(value)
         used = {v for v in used if _run_number(v, prefix) is not None and _run_number(v, prefix) >= number}   # 低于计数器的号不会再是候选
         _save(account_dir, data, table, key, {"rows": rows, "tail": _tail(t, rows, field), "floor": number, "items": sorted(used)})
+        live_all: Optional[Set[str]] = None
         for _ in range(max(1, limit // batch)):
             candidates = []
             for step in range(batch):
@@ -148,7 +149,11 @@ def counter_number(account_dir, table: str, prefix: str, current: str, *, field:
                 return None
             taken = used & set(candidates)
             live = cdx_lookup.find_many(account_dir, table, field, candidates, deleted=False)
-            if live:
+            if live is None:   # 用不了索引（没有 runner / 缺标签）：整表未删行兜底（只读一次）
+                if live_all is None:
+                    live_all = {_value(r, field) for r in S.live_rows(t)}
+                taken |= live_all & set(candidates)
+            else:
                 taken |= {_value(r, field) for r in cdx_lookup.records(t, [n for hits in live.values() for n in hits])}
             for offset, docnum in enumerate(candidates):
                 if docnum not in taken:
