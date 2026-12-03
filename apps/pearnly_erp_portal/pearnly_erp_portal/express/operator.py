@@ -415,7 +415,7 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
         state, reason = "check", ""
     shown = book_target(found["result"].get("book"))
     view = {**view, **({"target": shown} if shown else {})}
-    check = {**view, "state": state, **({"reason": reason} if reason else {}),
+    check = {**view, "state": state, **({"reason": reason} if reason else {}), **write_precheck.waited(state, reason),
              **({"items": [*asked, *found["items"]]} if state == "check" else {})}
     legacy = legacy_row(doc_id, found)
     if legacy["state"] == "ready" and own:
@@ -476,6 +476,7 @@ def intake_own_view(company, doc_id, row) -> dict:
     import json
 
     from pearnly_core.write_precheck import contracts as card
+    from pearnly_erp_portal.express import precheck as write_precheck
     from pearnly_erp_portal.integrations import intake as chat_intake
 
     if _submitted(row) or row.status != chat_intake.READY:
@@ -489,7 +490,7 @@ def intake_own_view(company, doc_id, row) -> dict:
             **({"party": party} if party else {})}
     waiting = line_items.refresh(doc)  # 同 :func:`_intake_precheck`：MR.ERP 主档整读还没做完时认不出的不当「没有」
     if waiting:
-        return {**head, "state": card.WAITING, "reason": waiting}
+        return {**head, "state": card.WAITING, "reason": waiting, **write_precheck.waited(card.WAITING, waiting)}
     return {**head, "state": card.CHECK, "items": [*intake_items(company, doc, result), *_slip_item(company, doc, result)]}
 
 
@@ -855,7 +856,7 @@ def legacy_row(doc_id, found) -> dict:
         kinds = ",".join(dict.fromkeys(item["kind"] for item in found["items"]))
         reason = contracts.CHOICE + ":" + kinds if kinds else hold
         return {"doc_id": doc_id, "state": "choose", "reason": reason, "needed": legacy_needed(found)}
-    if hold == contracts.READING:
+    if hold in contracts.MASTERS_WAITS:
         return {"doc_id": doc_id, "state": "waiting", "reason": hold, "message": _(hold)}
     if hold:
         return {"doc_id": doc_id, "state": "blocked", "reason": hold, "message": _(hold)}

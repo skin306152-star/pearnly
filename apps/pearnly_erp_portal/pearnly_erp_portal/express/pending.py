@@ -60,6 +60,8 @@ LIMIT_MAX = 200
 REASONS = {
     "express.company_tax_missing": "express.reason.taxMissing", "express.account_set_missing": "express.reason.noBook",
     "express.no_writer": "express.reason.noWriter", "express.masters_reading": "express.reason.reading",
+    "express.masters_offline": "express.reason.offline", "express.masters_update_needed": "CC Desktop needs an update",
+    "express.masters_failed": "company.syncExpress.failed",
     "cc_desktop.result_unknown": "express.reason.resultUnknown",
     "mrerp.confirmed_not_entered": "mrerp.reason.checkedNotEntered",
     "express.account_period_mismatch": "express.reason.periodOutside",
@@ -103,12 +105,13 @@ def line_key(doctype, name) -> str:
 
 
 def line_changed(doctype, name, values) -> None:
-    """账本栏刚写了新状态（`express.push._set` / `mrerp.push._set`）：有了结论（`contracts.ledger_settled`，或清空了状态）而 LINE
-    上有人在等这张的结果，就排提交后的短任务回结果（用户 11-22）。没人在等只读一次 Redis。"""
+    """账本栏刚写了新状态（`express.push._set` / `mrerp.push._set`）：有了结论（`contracts.ledger_settled`，或清空了状态）、或停在
+    要人处理的等待上（`contracts.waiting_on_person`，12-03）而 LINE 上有人在等这张的结果，就排提交后的短任务回结果（用户 11-22）。没人在等只读一次 Redis。"""
     if "ledger_state" not in values:
         return
     state = values["ledger_state"]
-    if state is not None and not contracts.ledger_settled(state, values.get("ledger_reason")):
+    reason = values.get("ledger_reason")
+    if state is not None and not contracts.ledger_settled(state, reason) and not contracts.waiting_on_person(state, reason):
         return
     from pearnly_core.line_ui import receipt as line_receipt
 

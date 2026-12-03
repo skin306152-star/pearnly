@@ -131,7 +131,7 @@ def _open(value) -> list:
 def refresh(doc) -> str:
     """开始写入前现算（写账前置判定 `express.operator` 调，评估 2026-11-30 C2）：这张还没提交的票上没人定过的行，按这张票写进的那本
     账套此刻已读回的主档再认一次，认出就写回（同识别时的预选，``decided``）。主档还不能当准（在读、读失败、没读过，`book_match.settle`）
-    时有认不出的行 → 回等待原因码（不当「账套里没有」、不提新建）；其余回空串。接 MR.ERP 的公司看主档整读做完没有。"""
+    时有认不出的行 → 回等待原因码（`book_match.masters_hold`；不当「账套里没有」、不提新建）；其余回空串。接 MR.ERP 的公司看主档整读做完没有。"""
     from pearnly_erp_portal.express import book_match
 
     value = choices_of(doc)
@@ -150,7 +150,8 @@ def refresh(doc) -> str:
         _store(doc.name, value)  # 加锁重读、只改仍没人定的行（人刚在卡上定的不盖）
         doc.line_choices = _stored(doc.name)
     if _open(value) and book_match.settle(doc.company, book, unresolved=True) != book_match.READY:
-        return book_match.READING  # 读回成功仍没有才交回「新建」
+        # 读回成功仍没有才交回「新建」；等的是什么分开报（在读 / 电脑没开 / 要更新 / 读失败，12-03 B 下半截）
+        return book_match.masters_hold(book)
     return ""
 
 

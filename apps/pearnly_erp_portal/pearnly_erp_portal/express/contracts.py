@@ -46,8 +46,16 @@ SEVERAL_BOOKS = "express.account_set_several"
 PERIOD_OUTSIDE = "express.account_period_mismatch"
 NO_WRITER = "express.no_writer"
 READING = "express.masters_reading"
+# 主档还没读到、而且此刻没有电脑在读（12-03 B 下半截，原来都并进 READING 一直「正在读取」）：够得到的电脑都关着 / 没有登录 CC 的
+# 电脑、够得到的都太旧、最近一次读失败（隔 `book_match.RETRY_AFTER_FAILURE` 再读）。每分钟照样再准备，电脑开了 / 更新了自己接着写；
+# 要人处理，进 ERP「待处理」。没有一台够得到这份账套的报 :data:`NO_WRITER`
+MASTERS_OFFLINE = "express.masters_offline"
+MASTERS_UPDATE = "express.masters_update_needed"
+MASTERS_FAILED = "express.masters_failed"
+MASTERS_WAITS = (READING, MASTERS_OFFLINE, MASTERS_UPDATE, MASTERS_FAILED)
 # 一本账套整套主档那件按需请求的请求号前缀（`masters._request_key`；LINE 等收款方式时按它叫醒，`collection.service.reading_topics`）
 MASTERS_REQUEST = "erp_masters:"
+MASTERS_KIND = "express_masters"  # 那件请求的种类（`masters.KIND`；判「此刻在等什么」时不必载入整个主档同步模块）
 NOT_CONNECTED = "express.cc_desktop_not_connected"
 OFFLINE = "express.cc_desktop_offline"
 # 排队中的单钉在一台此刻不在线的电脑上（`cc_desktop.jobs.waiting_computer`：领走后那台失联、收回时钉回它；定时任务钉在读文件夹
@@ -105,12 +113,19 @@ COMMENT_TWICE = "express.comment.writtenTwice"
 CHOICE = "choice_needed"
 # 过一会儿自己会好的（电脑开机、主档读完、有人在电脑上登录 CC、退货单的原 HS 写成了）：每分钟再试，判定 / 计划报「等电脑」；
 # 要人选的、单据本身不对的不自动重试
-RETRY_REASONS = (NO_WRITER, READING, REFUND_WAITING)
+# 会自己好的（电脑在读、退货原单还没写成）与要人处理的（开电脑、更新 CC 桌面版、读失败、没有能写的电脑）分开（12-03 B 下半截）：
+# 判定都报「等待」并带 :data:`WAIT_CODES` 的状态码；只有要人处理的进「待处理」（:func:`needs_person`）
+SELF_HEALING = (READING, REFUND_WAITING)
+NEEDS_PERSON_WAIT = (NO_WRITER, MASTERS_OFFLINE, MASTERS_UPDATE, MASTERS_FAILED)
+RETRY_REASONS = (*SELF_HEALING, *NEEDS_PERSON_WAIT)
+# 停下原因码 → 共用写账判定等待事实的 ``wait``（`pearnly_core.write_precheck.contracts.SELF_HEALING_WAITS`）
+WAIT_CODES = {READING: "reading", REFUND_WAITING: "refund_waiting", NO_WRITER: "no_writer", MASTERS_OFFLINE: "offline",
+              MASTERS_UPDATE: "update_needed", MASTERS_FAILED: "failed"}
 # 每分钟那一轮（`push.poll`）再准备的：上面几种，加「没有账套」——网页 / LINE 按单据日期选账套的单，电脑报了新年度账套就接着写。
 # 「没有账套」不算等电脑（A 线 11-12 A9：判定、计划、待处理、代录如实报「没有账套」，不再永远等电脑）
 POLL_REASONS = (NO_BOOK, *RETRY_REASONS)
-# 要人处理的单（ERP 版 CC 的「待处理」，2026-11-02）：停下等人（要人选一次、单据本身不对、电脑转了人工…；不含每分钟会自己
-# 再试的 `RETRY_REASONS`）、失败、写进去了但核对不上。只看单据上的状态与原因（`needs_person`）
+# 要人处理的单（ERP 版 CC 的「待处理」，2026-11-02）：停下等人（要人选一次、单据本身不对、电脑转了人工、电脑没开 / 要更新 /
+# 读失败 / 没有能写的电脑…；不含会自己好的 `SELF_HEALING`，12-03 起与 Cowork 一致）、失败、写进去了但核对不上。只看单据上的状态与原因（`needs_person`）
 ATTENTION_STATES = (HELD, FAILED, MISMATCH)
 
 
@@ -265,11 +280,17 @@ def ledger_settled(state, reason) -> bool:
     return bool(state) and ledger_word(state, reason) != ENTERING
 
 
+def waiting_on_person(state, reason) -> bool:
+    """停在要人处理的等待上（电脑没开 / 要更新 / 读失败 / 没有能写的电脑，:data:`NEEDS_PERSON_WAIT`）：状态词仍是「录入中」（每分钟
+    自己再试，好了接着写），但 LINE 上等结果的人当场就该知道要做什么，不干等到兜底（12-03 B 下半截）。"""
+    return state == HELD and str(reason or "") in NEEDS_PERSON_WAIT
+
+
 def needs_person(state, reason) -> bool:
     """这张单此刻要不要人处理（纯判断，`pending` 与页面同一口径）。"""
     if state in (FAILED, MISMATCH):
         return True
-    return state == HELD and str(reason or "") not in RETRY_REASONS
+    return state == HELD and str(reason or "") not in SELF_HEALING
 
 
 # 这几种采购单是真进货 / 费用，推进 Express（采购订单 10-28 已删，见 `purchasing.contracts.RETIRED_KINDS`）
@@ -577,7 +598,8 @@ def pages(doc: dict) -> list:
     return [page]
 
 
-__all__ = ["ATTENTION_STATES", "CONVERSATION_BOOK", "AUTO_RETRY_REASONS", "LOST", "MOVED_DURING_WRITE", "CHOICE", "ENTERING", "LEDGER_WORDS", "MISMATCH_REASON", "NOT_DONE", "RESULT_UNKNOWN", "SUCCEEDED", "UNKNOWN_REASONS", "FILTER_WORDS", "LEDGER_WORD_FIELD", "ledger_settled", "ledger_word", "ledger_word_filter", "with_ledger_words", "result_unknown", "shown_unknown", "DocumentError", "FAILED", "HELD", "MISMATCH", "NOT_CONNECTED", "NO_BOOK", "NO_TAX", "NO_WRITER", "PERIOD_OUTSIDE",
-           "OFFLINE", "WAITING_COMPUTER", "waiting_computer", "waiting_computer_of", "OPEN_STATES", "VOIDED_AFTER_WRITE", "PRINTED_TOTAL_MISMATCH", "PRINTED_TOTAL_MISSING", "printed_hold", "WAREHOUSE_UNMAPPED", "ITEM_UNMAPPED", "unmapped", "POLL_REASONS", "PURCHASE_KINDS", "QUEUED", "READING", "RETRY_REASONS", "SALES_KINDS", "needs_person",
+__all__ = ["ATTENTION_STATES", "CONVERSATION_BOOK", "AUTO_RETRY_REASONS", "LOST", "MOVED_DURING_WRITE", "CHOICE", "ENTERING", "LEDGER_WORDS", "MISMATCH_REASON", "NOT_DONE", "RESULT_UNKNOWN", "SUCCEEDED", "UNKNOWN_REASONS", "FILTER_WORDS", "LEDGER_WORD_FIELD", "ledger_settled", "waiting_on_person", "ledger_word", "ledger_word_filter", "with_ledger_words", "result_unknown", "shown_unknown", "DocumentError", "FAILED", "HELD", "MISMATCH", "NOT_CONNECTED", "NO_BOOK", "NO_TAX", "NO_WRITER", "PERIOD_OUTSIDE",
+           "OFFLINE", "WAITING_COMPUTER", "waiting_computer", "waiting_computer_of", "OPEN_STATES", "VOIDED_AFTER_WRITE", "PRINTED_TOTAL_MISMATCH", "PRINTED_TOTAL_MISSING", "printed_hold", "WAREHOUSE_UNMAPPED", "ITEM_UNMAPPED", "unmapped", "POLL_REASONS", "PURCHASE_KINDS", "QUEUED", "READING", "MASTERS_OFFLINE", "MASTERS_UPDATE", "MASTERS_FAILED", "MASTERS_WAITS",
+           "SELF_HEALING", "NEEDS_PERSON_WAIT", "WAIT_CODES", "RETRY_REASONS", "SALES_KINDS", "needs_person",
            "SEVERAL_BOOKS", "STATES", "VERSION", "WRITTEN", "branch5", "checked", "d", "document", "money", "pages",
            "party", "product", "spread", "state", "stock_targets", "rows", "tax13", "unit_names", "unit_remarks"]

@@ -495,7 +495,8 @@ class StatusWordTables(unittest.TestCase):
         web = re.findall(r'"([^"]+)"', page.split("const AUTO_RETRY = [", 1)[1].split("];", 1)[0])
         self.assertEqual(set(web), set(contracts.AUTO_RETRY_REASONS))
         self.assertEqual(set(contracts.AUTO_RETRY_REASONS), {contracts.NO_BOOK, contracts.NO_WRITER, contracts.READING,
-                                                             contracts.REFUND_WAITING})
+                                                             contracts.REFUND_WAITING, contracts.MASTERS_OFFLINE,
+                                                             contracts.MASTERS_UPDATE, contracts.MASTERS_FAILED})
         for reason in contracts.AUTO_RETRY_REASONS:
             with self.subTest(reason=reason):
                 self.assertEqual(contracts.ledger_word("held", reason), "Entering")

@@ -113,6 +113,30 @@ def settle(company, book, unresolved=False) -> str:
     return READY
 
 
+def masters_hold(book) -> str:
+    """这份账套的主档还没能当准时，此刻在等什么（`express.contracts` 的原因码；12-03 B 下半截，判法同公司页主档同步
+    `masters._request`）：有电脑在读、或马上会请电脑读 → :data:`READING`（会自己好）；没有一台够得到 → 没有能写的电脑；够得到的
+    都关着 / 没有登录 CC 的电脑 → 电脑离线；都太旧 → 要更新 CC 桌面版；最近一次读失败、还没到再读的时候 → 读失败。"""
+    from pearnly_core.cc_desktop import requests
+    from pearnly_erp_portal.express import contracts
+
+    if not book or not book.get("key"):
+        return READING
+    kind, key = contracts.MASTERS_KIND, contracts.MASTERS_REQUEST + book["key"]  # = `masters._request_key`
+    if requests.find(kind, key) is not None:
+        return READING
+    waiting = (requests.waiting(kind, book["key"]) or {}).get("reason")
+    if waiting == "unreachable":
+        return contracts.NO_WRITER
+    if waiting == "update_needed":
+        return contracts.MASTERS_UPDATE
+    if waiting:
+        return contracts.MASTERS_OFFLINE
+    if _recently(requests.latest(kind, key)):
+        return contracts.MASTERS_FAILED
+    return READING
+
+
 RETRY_AFTER_FAILURE = 10 * 60  # 读失败后多久再请电脑读（秒，同 Cowork `account_masters.RETRY_AFTER_FAILURE`）
 
 
@@ -294,5 +318,5 @@ def warehouse_code(warehouse, day=None) -> str:
     return code
 
 
-__all__ = ["FRESH", "MRERP_READING", "READING", "READY", "WAITING", "book_for", "data_of", "matcher", "mrerp_waiting",
+__all__ = ["FRESH", "MRERP_READING", "READING", "READY", "WAITING", "book_for", "data_of", "masters_hold", "matcher", "mrerp_waiting",
            "parties", "party", "product", "product_row", "settle", "warehouse_code"]

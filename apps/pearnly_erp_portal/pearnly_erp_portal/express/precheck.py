@@ -358,8 +358,23 @@ def _state(result):
     if hold == contracts.PERIOD_OUTSIDE:
         return card.NOT_WRITABLE, PERIOD_MISMATCH
     if hold and not hold.startswith(contracts.CHOICE):
-        return (card.WAITING if hold in contracts.RETRY_REASONS else card.NOT_WRITABLE), hold
+        from pearnly_erp_portal.express import book_match
+
+        # MR.ERP 主档整读还没做完（`line_items.refresh`）同样是在读（原来落成写不了，12-03 一并改）
+        waiting = hold in contracts.RETRY_REASONS or hold == book_match.MRERP_READING
+        return (card.WAITING if waiting else card.NOT_WRITABLE), hold
     return card.CHECK, ""
+
+
+def waited(state, reason) -> dict:
+    """等待单在等什么（共用判定等待事实的 ``wait``，12-03 B 下半截）：会自己好的（在读、退货原单）与要人处理的（电脑没开、要更新、
+    读失败、没有能写的电脑）分开；不是等待的回空。"""
+    if state != card.WAITING:
+        return {}
+    from pearnly_erp_portal.express import book_match
+
+    code = contracts.WAIT_CODES.get(str(reason or "")) or ("reading" if reason == book_match.MRERP_READING else "")
+    return {"wait": code} if code else {}
 
 
 def _head(doctype, name) -> dict:
@@ -397,7 +412,7 @@ def document_view(doc_id, doctype, name, found=None) -> dict:
     if shown:
         view["target"] = shown
     if state != card.CHECK:
-        return {**view, "state": state, "reason": reason}
+        return {**view, "state": state, "reason": reason, **waited(state, reason)}
     # 停在子菜单的只有代录交过、转了人工的采购 / 销售单（代录只录这两类）
     menu = menu_item(push.company_of(doctype, name), doctype, name) \
         if doctype in (push.PURCHASE, push.SALES) and job else None

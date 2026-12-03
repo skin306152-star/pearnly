@@ -152,12 +152,30 @@ class Prepare(Base):
         self.assertEqual(self.prepare(doc(vat="14.00", total="314.00", items=mixed))["payload"]["vat_rate"], 7.0)
 
     def test_holds_until_the_computer_has_read_the_masters(self):
+        from pearnly_core.cc_desktop import requests
+
         self.assertEqual(self.prepare(doc())["hold"], E.NO_BOOK)  # 本公司没有一份账套被 CC 报过
         key, = self.computer([book()])
-        self.assertEqual(self.prepare(doc())["hold"], E.READING)
+        with mock.patch.object(requests, "waiting", lambda kind, book_key, **kw: None):
+            self.assertEqual(self.prepare(doc())["hold"], E.READING)
         self.assertEqual(self.reads, [key])  # 请电脑读一次主档
         self.masters(key)
         self.assertIn("payload", self.prepare(doc()))
+
+    def test_masters_not_read_say_what_they_wait_for(self):
+        """主档没读到、此刻也没有电脑在读：电脑没开 / 要更新 / 没有一台够得到 / 刚读失败分开报（12-03 B 下半截）。"""
+        from pearnly_core.cc_desktop import requests
+
+        self.computer([book()])
+        for reason, hold in (("offline", E.MASTERS_OFFLINE), ("missing", E.MASTERS_OFFLINE),
+                             ("update_needed", E.MASTERS_UPDATE), ("unreachable", E.NO_WRITER)):
+            with mock.patch.object(requests, "waiting", lambda kind, book_key, **kw: {"reason": reason}):
+                self.assertEqual(self.prepare(doc())["hold"], hold, reason)
+        from pearnly_erp_portal.express import book_match
+
+        with mock.patch.object(requests, "waiting", lambda kind, book_key, **kw: None), \
+                mock.patch.object(book_match, "_recently", lambda last: True):
+            self.assertEqual(self.prepare(doc())["hold"], E.MASTERS_FAILED)
 
     def test_two_account_sets_for_the_same_year_are_chosen_once(self):
         first, second = self.computer([book(), book(path=r"C:\PearnlyExpress\70EXP\T9COPY", uid="vsn:1/9")])
@@ -3704,7 +3722,10 @@ class StockEntries(Base):
 
     def test_holds_until_the_masters_are_read_and_asks_once_between_two_books(self):
         key = self.computer([book()])[0]
-        result = self.stock.prepare(self.body(), COMPANY, lambda company, chosen: self.reads.append(chosen["key"]))
+        from pearnly_core.cc_desktop import requests
+
+        with mock.patch.object(requests, "waiting", lambda kind, book_key, **kw: None):
+            result = self.stock.prepare(self.body(), COMPANY, lambda company, chosen: self.reads.append(chosen["key"]))
         self.assertEqual(result["hold"], E.READING)
         self.assertEqual(self.reads, [key])
         self.computer([book(), book(path=r"S:\2569\EXP69\69NIEX12", uid="vsn:9/9")])

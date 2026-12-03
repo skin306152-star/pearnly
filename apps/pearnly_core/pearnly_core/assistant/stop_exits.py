@@ -103,6 +103,10 @@ EXITS: Dict[str, Dict[str, Any]] = {
     "express.account_period_mismatch": ask("ledger", SERVER, "p2"),
     "express.no_writer": wait("computer_online"),
     "express.masters_reading": wait("masters_read"),
+    # 主档没读到、此刻也没有电脑在读（12-03 B 下半截）：开电脑 / 更新 CC 桌面版；读失败的隔 10 分钟自己再读
+    "express.masters_offline": act("computer_online", "p2"),
+    "express.masters_update_needed": act("desktop_update", "p2"),
+    "express.masters_failed": wait("masters_read"),
     "express.pos_refund_waiting": wait("original_written"),
     "express.cc_desktop_not_connected": act("computer_online", "p2"),
     "express.cc_desktop_offline": act("computer_online", "p2"),

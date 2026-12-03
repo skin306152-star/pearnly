@@ -53,6 +53,21 @@ class Precheck(base.PushModule):
         return self.precheck.collect(self.push.PURCHASE, "CO-1", lambda: copy.deepcopy(body), given)
 
 
+class Waited(Precheck):
+    def test_waiting_documents_say_what_they_wait_for(self):
+        """12-03 B 下半截：停下原因码 → 共用判定等待事实的 ``wait``；会自己好的与要人处理的分开，不是等待的不带。"""
+        from pearnly_core.write_precheck import contracts as card
+
+        for hold, wait in ((E.READING, "reading"), (E.REFUND_WAITING, "refund_waiting"), (E.NO_WRITER, "no_writer"),
+                           (E.MASTERS_OFFLINE, "offline"), (E.MASTERS_UPDATE, "update_needed"),
+                           (E.MASTERS_FAILED, "failed"), ("collection.mrerp_reading", "reading")):
+            state, reason = self.precheck._state({"hold": hold})
+            self.assertEqual(state, card.WAITING, hold)
+            self.assertEqual(self.precheck.waited(state, reason), {"wait": wait}, hold)
+            self.assertEqual(card.waits_by_itself(wait), hold in E.SELF_HEALING or hold == "collection.mrerp_reading", hold)
+        self.assertEqual(self.precheck.waited(card.NOT_WRITABLE, E.NO_BOOK), {})
+
+
 class Collect(Precheck):
     def test_two_books_and_the_expense_account_come_in_one_pass_without_remembering(self):
         first, _second = self.two_books()

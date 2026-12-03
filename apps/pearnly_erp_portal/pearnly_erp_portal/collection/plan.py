@@ -97,7 +97,8 @@ def view(company, value) -> dict | None:
         return {**out, "state": NOT_WRITABLE, "reason": other}
     if not card.get("ready"):
         problem = card.get("problem") or contracts.CHANGED
-        return {**out, "state": WAITING if problem == express_contracts.READING else NOT_WRITABLE, "reason": problem}
+        waiting = problem == express_contracts.READING
+        return {**out, "state": WAITING if waiting else NOT_WRITABLE, "reason": problem, **({"wait": "reading"} if waiting else {})}
     return {**out, "state": CHECK, "items": [], "planned": _planned(card)}
 
 

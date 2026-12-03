@@ -328,7 +328,9 @@ def prepare(body, company_row, ensure_masters) -> dict:
         ensure_masters(company_row["name"], book)
         data = facts.load(book["key"])
         if data is None:
-            return {"hold": contracts.READING, "book": book}
+            from pearnly_erp_portal.express import book_match
+
+            return {"hold": book_match.masters_hold(book), "book": book}  # 同 `prepare.prepare`（12-03）
     stock_books = (data.get("facts") or {}).get("stock_books") if isinstance(data, dict) else None
     items = _item_choices(body, data, company_row["name"])
     if items is None and body.get("unmapped_items"):

@@ -2840,8 +2840,17 @@ class CardSave(Web):
         settle.assert_not_called()
         resume = lambda: line_cards.resume("LI-1", "PD-1")  # noqa: E731  回执叫醒的短任务（`line_receipt.resume` 按 args 调）
         self.assertIsNone(resume())  # 还在排：接着等
-        self.express_row("held", "express.no_writer")
-        self.assertIsNone(resume())  # 等电脑、每分钟自己再试：还算在录入
+        self.express_row("held", "express.masters_reading")
+        self.assertIsNone(resume())  # 主档在读、会自己好：还算在录入，接着等
+        # 12-03 B 下半截（有意的行为变化）：停在要人处理的等待上（没有能写的电脑 / 电脑没开 / 要更新 / 读失败）当场回
+        # 「录入中 · 原因」+【查看结果】，不干等 55 秒；状态词不变（每分钟自己再试）
+        for reason, why in (("express.no_writer", "express.reason.noWriter"), ("express.masters_offline", "express.reason.offline"),
+                            ("express.masters_update_needed", "CC Desktop needs an update"),
+                            ("express.masters_failed", "company.syncExpress.failed")):
+            self.express_row("held", reason)
+            told, = resume()
+            self.assertEqual(told["text"], "Entering\n" + why, reason)
+            self.assertEqual(told["quickReply"]["items"][0]["action"]["data"], "a=erp_result&n=LI-1")
         self.express_row("written", docnum="HP6911-0001")
         self.assertEqual(resume(), [{"type": "text", "text": "Succeeded · HP6911-0001"}])
         self.express_row("mismatch", docnum="HP6911-0001")

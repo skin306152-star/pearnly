@@ -376,6 +376,9 @@ def result(doc, created=None, *, final=False, name=""):
     if not state:
         return saved(doc, {"name": row.name, "system_no": row.system_no, **(created or {})})
     if not express_contracts.ledger_settled(state, reason):
+        if express_contracts.waiting_on_person(state, reason):
+            # 停在要人处理的等待上（电脑没开 / 要更新 / 读失败 / 没有能写的电脑）：当场回「录入中 · 原因」，不干等（12-03 B 下半截）
+            return entering(doc, pending.reason_label(state, reason))
         # 排队中钉在一台不在线的电脑上：原因行写「等待电脑 · 名称」（同单据页，`pending.reason_label`）
         why = pending.reason_label(state, reason) if express_contracts.waiting_computer_of(reason) is not None else ""
         return entering(doc, why) if final else None

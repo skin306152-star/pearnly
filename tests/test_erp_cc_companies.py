@@ -1077,7 +1077,7 @@ class PendingTests(unittest.TestCase):
     def setUp(self):
         reset()
         document(PURCHASE, "PUR-1", "CO-00001", E.HELD, "choice_needed:party", modified="2026-11-01 10:00:00")
-        document(PURCHASE, "PUR-2", "CO-00001", E.HELD, E.NO_WRITER)                    # 会自己再试：不算
+        document(PURCHASE, "PUR-2", "CO-00001", E.HELD, E.READING)                      # 会自己好：不算
         document(PURCHASE, "PUR-3", "CO-00001", E.FAILED, "[PERIOD_LOCKED] closed", owner="staff@x",
                  modified="2026-11-01 11:00:00")
         document(PURCHASE, "PUR-4", "CO-00001", E.WRITTEN)                              # 写成了：不算
@@ -1236,13 +1236,27 @@ class PendingTests(unittest.TestCase):
                 form = (desk / f"{kind}-form.js").read_text(encoding="utf-8")
                 self.assertLess(form.index("await p.place.titles(values);"), form.index("for (const row of values) await state.add_line"))
 
+    def test_line_is_told_at_once_when_the_document_waits_on_a_person(self):
+        """12-03 B 下半截：停在要人处理的等待上也叫醒 LINE 上等结果的人（当场回原因）；在读的接着等。"""
+        from unittest import mock
+        from pearnly_core.line_ui import receipt as line_receipt
+
+        with mock.patch.object(line_receipt, "wake") as wake:
+            pending.line_changed(PURCHASE, "PUR-9", {"ledger_state": E.HELD, "ledger_reason": E.READING})
+            wake.assert_not_called()
+            for reason in E.NEEDS_PERSON_WAIT:
+                pending.line_changed(PURCHASE, "PUR-9", {"ledger_state": E.HELD, "ledger_reason": reason})
+            self.assertEqual(wake.call_count, len(E.NEEDS_PERSON_WAIT))
+
     def test_needs_person_skips_states_that_retry_by_themselves(self):
         self.assertTrue(E.needs_person(E.HELD, "choice_needed:party"))
         self.assertTrue(E.needs_person(E.HELD, E.WAREHOUSE_UNMAPPED))
         self.assertTrue(E.needs_person(E.FAILED, ""))
         self.assertTrue(E.needs_person(E.MISMATCH, ""))
-        for reason in E.RETRY_REASONS:
+        for reason in E.SELF_HEALING:
             self.assertFalse(E.needs_person(E.HELD, reason), reason)
+        for reason in E.NEEDS_PERSON_WAIT:  # 电脑没开 / 要更新 / 读失败 / 没有能写的电脑：要人处理（12-03 B 下半截，同 Cowork）
+            self.assertTrue(E.needs_person(E.HELD, reason), reason)
         for state in (E.QUEUED, E.WRITTEN, E.HANDLED, E.DETACHED, None, ""):
             self.assertFalse(E.needs_person(state, "x"), state)
 

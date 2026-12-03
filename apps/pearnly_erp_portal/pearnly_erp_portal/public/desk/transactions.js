@@ -114,7 +114,8 @@
 	// 自己会再试的原因上；失败只给要人处理的。核对不一致（mismatch）算失败，原因栏写「核对不一致」
 	const LEDGER_WORDS = {queued: "Entering", written: "Succeeded", handled: "Succeeded", held: "Failed", failed: "Failed",
 		mismatch: "Failed", detached: "Failed"};
-	const AUTO_RETRY = ["express.account_set_missing", "express.no_writer", "express.masters_reading", "express.pos_refund_waiting"];
+	const AUTO_RETRY = ["express.account_set_missing", "express.masters_reading", "express.pos_refund_waiting", "express.no_writer",
+		"express.masters_offline", "express.masters_update_needed", "express.masters_failed"];
 	// 结果不明单列成状态（用户 11-28；同服务端 `express.contracts.shown_unknown` / `UNKNOWN_REASONS`，契约测试比对）：写没写进去
 	// 不知道的，加迟到写成（已写进 Express、需人工处理：说「失败」会让人重录、变两张，主会话 11-28）；原因栏各说各的
 	const UNKNOWN_REASONS = ["cc_desktop.result_unknown", "mrerp.result_unknown"];
@@ -124,6 +125,8 @@
 	const EXPRESS_REASONS = {
 		"express.company_tax_missing": "express.reason.taxMissing", "express.account_set_missing": "express.reason.noBook",
 		"express.no_writer": "express.reason.noWriter", "express.masters_reading": "express.reason.reading",
+		"express.masters_offline": "express.reason.offline", "express.masters_update_needed": "CC Desktop needs an update",
+		"express.masters_failed": "company.syncExpress.failed",
 		"cc_desktop.result_unknown": "express.reason.resultUnknown",
 		"express.account_period_mismatch": "express.reason.periodOutside",
 		"express.stock_book_missing": "express.reason.noStockBook", "express.pos_net_negative": "express.reason.posNetNegative",

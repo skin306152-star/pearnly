@@ -204,7 +204,9 @@ def prepare(doc, company_row, ensure_masters):
         ensure_masters(company_row["name"], book)  # 读好了的在这里落地，这一次就接着准备
         data = facts.load(book["key"])
     if data is None:
-        return {"hold": contracts.READING, "book": book}
+        from pearnly_erp_portal.express import book_match
+
+        return {"hold": book_match.masters_hold(book), "book": book}  # 在读 / 电脑没开 / 要更新 / 读失败分开报（12-03）
     config = _config(book, data, company_row["name"])
     pages = _current_codes(contracts.pages(doc), config)
     own = _own_accounts(pages, config)   # 销项的服务行同样按自己的收入科目记

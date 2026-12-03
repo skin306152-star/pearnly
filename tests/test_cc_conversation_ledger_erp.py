@@ -228,7 +228,9 @@ class R2_5ReplayTests(_Conversation):
         _utils(self)
         from pearnly_erp_portal.express import precheck, stock_entry
         body = {"date": "2026-06-15", "lines": [{"product": "P1"}]}
-        result = stock_entry.prepare(body, COMPANY, lambda company, chosen: self.reads.append(chosen["key"]))
+        from pearnly_core.cc_desktop import requests
+        with mock.patch.object(requests, "waiting", lambda kind, book_key, **kw: None):  # 有电脑能读（12-03 分码）
+            result = stock_entry.prepare(body, COMPANY, lambda company, chosen: self.reads.append(chosen["key"]))
         self.assertEqual(result.get("hold"), E.READING)
         self.assertEqual(self.reads, [self.t8])  # 读的是 T.8 的主档，不是停在「同期两份」
         fake.STATE.db.table("Purchase Document")["PUR-1"] = {"name": "PUR-1", "company": COMPANY["name"],
