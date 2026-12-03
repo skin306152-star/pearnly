@@ -99,9 +99,9 @@ def start(key, line_user_id, reply_token, fallback_messages, wait=None, *, resum
             "user": user or getattr(getattr(frappe, "session", None), "user", "") or "", "owed": owed or "",
             "lang": getattr(frappe.local, "lang", None) or ""}, ensure_ascii=False, default=str), ex=LIFE_SECONDS)
         for topic in topics or ():
-            name = client.make_key(_TOPIC + topic)
-            client.sadd(name, key)
-            client.expire(name, LIFE_SECONDS)
+            # sadd / smembers 由 RedisWrapper 自己加站点前缀（传未加前缀的名）；expire 是原生方法，要完整键
+            client.sadd(_TOPIC + topic, key)
+            client.expire(client.make_key(_TOPIC + topic), LIFE_SECONDS)
     except Exception:  # noqa: BLE001 —— 记不下就当场回兜底：不能让人什么都收不到
         logger.warning("[line receipt] could not note the wait", exc_info=True)
         return line.reply(reply_token, list(fallback_messages or ()))
@@ -273,7 +273,7 @@ def wake_topic(topic) -> int:
         return 0
     try:
         client = _store()
-        keys = client.smembers(client.make_key(_TOPIC + topic)) or ()
+        keys = client.smembers(_TOPIC + topic) or ()
     except Exception:  # noqa: BLE001 —— 叫不醒只是等到兜底，不影响落库本身
         logger.warning("[line receipt] could not read the topic", exc_info=True)
         return 0

@@ -26,3 +26,11 @@
 
 ## 证据
 （检查结果、SHA 见交付消息；真机结果窗口 5 交回后补在这里。）
+
+## 12-04 真机 #5 发现的缺陷与按类排查
+- 现象：兜底「录入中」之后单据失败，LINE 没有主动推送（窗口5 接手，车 9b83dac55）；Error Log、RQ 都没有 `resume_owed` 的痕迹。
+- 根因：`line_receipt.owes` 用 `RedisWrapper.exists(make_key(…))`，Frappe 的 `exists` 自己再加一次站点前缀，永远查不到 → `wake` 从不排 `resume_owed`。修：直接读键（7f1dd2345）。离线替身改成同 Frappe 的行为，旧写法下 5 项失败。
+- 按类排查（主会话 12-04）：Frappe 16 `RedisWrapper` 自己加前缀的方法有 exists / sadd / smembers / hset / hget / hgetall / lpush / set_value 等 30 个。全仓 AST 扫描找到另外 3 处：
+  - `line_receipt.start` / `wake_topic` 的主题集合：sadd / smembers 两边都双前缀（能用），但 `expire` 落在单前缀键上，集合永不过期。改为 sadd / smembers 传未加前缀的名、expire 传完整键；测试断言过期落在集合本身。
+  - `scripts/acceptance/site/cowork_line_save.py`：`hgetall(make_key(USAGE_HASH))` 读不到 `line._count` 写的用量（永远 0）；`exists(wait_key)` 永远假。改为 `execute_command("HGETALL", …)` 与 `get(...) is not None`。
+- 闸门：`scripts/check-redis-prefix.py`（+ `tests/test_check_redis_prefix.py`）接进 Development checks：已 make_key 的键（含同函数里由它赋值的变量）交给上面这类方法就拦；确需的行尾写 `# redis-prefix: <原因>`。

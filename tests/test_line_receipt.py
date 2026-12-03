@@ -27,7 +27,7 @@ class Redis:
     """不淘汰 Redis 的替身：set / get / getdel（原子取走）/ sadd / smembers / expire。"""
 
     def __init__(self):
-        self.values, self.sets, self.broken = {}, {}, False
+        self.values, self.sets, self.broken, self.expiry = {}, {}, False, {}
 
     def make_key(self, key):
         return "site|" + key
@@ -46,13 +46,15 @@ class Redis:
     def getdel(self, key):
         return self.values.pop(key, None)
 
+    # 同 Frappe ``RedisWrapper``：集合类方法自己 make_key（传未加前缀的名）；expire 是原生方法，按完整键
     def sadd(self, key, member):
-        self.sets.setdefault(key, set()).add(member)
+        self.sets.setdefault(self.make_key(key), set()).add(member)
 
     def smembers(self, key):
-        return set(self.sets.get(key, ()))
+        return set(self.sets.get(self.make_key(key), ()))
 
     def expire(self, key, seconds):
+        self.expiry[key] = seconds
         return True
 
     def delete(self, key):
@@ -151,6 +153,7 @@ class LineReceiptTest(unittest.TestCase):
         REDIS.values.clear()
         REDIS.sets.clear()
         REDIS.broken = False
+        REDIS.expiry.clear()
         LINE.reset()
         ENQUEUED.clear()
         ERRORS.clear()
@@ -230,6 +233,10 @@ class LineReceiptTest(unittest.TestCase):
                                      {"queue": "short", "enqueue_after_commit": True, "key": "k2"})])
         self.assertEqual(line_receipt.wake_topic("cc-request:erp_masters:B1"), 1)
         self.assertEqual(line_receipt.wake_topic("cc-request:other"), 0)
+        # 过期落在集合本身（12-04：之前 expire 落在另一个键上，主题集合永不过期）
+        topic = REDIS.make_key("pearnly:line:receipt-topic:cc-request:erp_masters:B1")
+        self.assertIn(topic, REDIS.sets)
+        self.assertEqual(REDIS.expiry.get(topic), line_receipt.LIFE_SECONDS)
 
     def test_resume_runs_as_the_sender_and_settles_only_when_there_is_an_answer(self):
         seen = []

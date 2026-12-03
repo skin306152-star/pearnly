@@ -55,7 +55,7 @@ def usage() -> dict:
 
     cache = frappe.cache()
     day = str(frappe.utils.now())[:10]
-    raw = cache.hgetall(cache.make_key(line.USAGE_HASH)) or {}
+    raw = cache.execute_command("HGETALL", cache.make_key(line.USAGE_HASH)) or {}  # 同 `line.usage`：hgetall 会再加一次前缀
     out = {}
     for key, value in raw.items():
         key = key.decode() if isinstance(key, bytes) else str(key)
@@ -138,12 +138,12 @@ try:
     with patch.object(line.requests, "post", captured.post):
         line_save.reply(name, token)
         frappe.db.commit()
-        noted = bool(execution_state.store().exists(wait_key))
+        noted = execution_state.store().get(wait_key) is not None  # exists 会再加一次前缀
         deadline = began + int(params.get("wait", 120))
         settled_at = None
         while time.monotonic() < deadline:
             frappe.db.rollback()
-            if settled_at is None and not execution_state.store().exists(wait_key):
+            if settled_at is None and execution_state.store().get(wait_key) is None:
                 settled_at = round(time.monotonic() - began, 1)
             status = frappe.db.get_value(HISTORY, name, "last_push_status")
             if settled_at is not None and status in ("success", "failed"):

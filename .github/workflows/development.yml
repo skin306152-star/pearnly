@@ -258,6 +258,8 @@ jobs:
         run: python3 scripts/check-line-labels.py && python3 tests/test_check_line_labels.py
       - name: Every error code CC Desktop reports has four-language copy in ERP and Cowork (pages show the code's copy, never CC's raw text, 12-03)
         run: python3 scripts/check-express-error-copy.py && python3 tests/test_check_express_error_copy.py
+      - name: Keys already passed through make_key never go to a RedisWrapper method that adds the site prefix again (the owed LINE result was never found, 12-04)
+        run: python3 scripts/check-redis-prefix.py && python3 tests/test_check_redis_prefix.py
       - name: Every function that writes to LINE, Keycloak or Cloudflare is registered with how it stays equal to the code, and rich menus are declared for deploy-time sync (ris's menu never followed a deploy after September, 11-26)
         run: python3 scripts/check-external-writes.py && python3 tests/test_check_external_writes.py
       - name: Verify MR.ERP master defaults are read from the company, never hard-coded
