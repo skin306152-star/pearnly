@@ -73,3 +73,28 @@ def test_none_numerics_are_blank_and_verbatim_fields_keep_their_bytes(book):
     fields = dict(part.split("=") for part in first.split("|")[2].split(";"))
     assert fields["AMOUNT"] == "" and bytes.fromhex(fields["SEQIT"]) == b" 1 "
     assert second == "X|ARTRN|2"
+
+
+def test_commit_reports_vouchers_someone_saved_unbalanced_while_it_wrote(tmp_path, monkeypatch):
+    folder = tmp_path / "BOOK"
+    folder.mkdir()
+    t = dbf.Table(str(folder / "GLJNLIT.DBF"), "VOUCHER C(12); TRNTYP C(1); AMOUNT N(14,2)", dbf_type="vfp", codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    t.append({"VOUCHER": "OLD1", "TRNTYP": "0", "AMOUNT": 5.0})   # 写之前就不平的：不算
+    t.close()
+    real = W.apply
+
+    def express_saves_meanwhile(account_dir, ops):
+        applied = real(account_dir, ops)
+        x = dbf.Table(str(folder / "GLJNLIT.DBF"), codepage=S.CODEPAGE)
+        x.open(dbf.READ_WRITE)
+        x.append({"VOUCHER": "RR9", "TRNTYP": "0", "AMOUNT": 42.8})
+        x.close()
+        return applied
+
+    monkeypatch.setattr(W, "apply", express_saves_meanwhile)
+    monkeypatch.setattr(W.time, "sleep", lambda s: None)
+    rec = W.Recorder(folder)
+    rec.append("GLJNLIT", {"VOUCHER": "RE1", "TRNTYP": "0", "AMOUNT": 1})   # 我们自己的（单独看也不平）：不算
+    applied = W.commit(rec)
+    assert applied.notes == {W.NOTE_EXPRESS_UNBALANCED: ["RR9: Dr 42.80 Cr 0.00"]}

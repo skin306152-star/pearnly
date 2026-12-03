@@ -100,6 +100,7 @@ class Applied:
     appended: List[Tuple[str, int]] = field(default_factory=list)
     seconds: float = 0.0
     _undo: Optional[object] = None
+    notes: Dict[str, List[str]] = field(default_factory=dict)   # :func:`commit` 写后核对的结果（例：``express_unbalanced``）
 
     def rollback(self) -> bool:
         """按撤销日志撤回这次写的全部内容；撤干净回 True。"""
@@ -537,6 +538,57 @@ class Recorder:
         return {i: next(numbers) for i, op in enumerate(self._ops) if isinstance(op, Append)}
 
 
+# 写入时段内别人（Express）新存的凭证借贷不平（12-03 照写）：随回执 ``notes.express_unbalanced = ["凭证号: Dr x Cr y", …]`` 回云端。
+# 我们这笔照常成功（已读回核对）；不平的单要人在 Express 里看，补救：Express 跑一次重算（X0b 实验：两台 Express 同时存单偶尔少加）。
+NOTE_EXPRESS_UNBALANCED = "express_unbalanced"
+RECHECK_SECONDS = 5.0   # Express 存一张单分几次锁追加分录：刚好读在半中间会暂时不平，等一下再读一次
+JOURNAL = "GLJNLIT"
+
+
+def row_count(account_dir, table: str) -> Optional[int]:
+    """表头里的行数（只读文件头 8 字节，不开表）；没有这张表回 None。"""
+    path = Path(account_dir) / f"{table.upper()}.DBF"
+    try:
+        with open(path, "rb") as handle:
+            head = handle.read(8)
+    except OSError:
+        return None
+    return int.from_bytes(head[4:8], "little") if len(head) == 8 else None
+
+
+def express_unbalanced(account_dir, since: int, ours, *, recheck: float = RECHECK_SECONDS, sleep=None) -> List[str]:
+    """GLJNLIT 第 ``since`` 行之后、不是我们追加的（``ours``：行号）未删行按凭证号分组，借（TRNTYP 0）贷（1）合计不等的凭证；
+    第一次有不平的，等 ``recheck`` 秒再读一次，仍不平才算。只按行号读这几行（不扫表、不进持锁窗口）；读不了表回空（不影响这笔）。"""
+    def scan() -> Dict[str, List[Decimal]]:
+        table = dbf.Table(str(Path(account_dir) / f"{JOURNAL}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+        table.open(dbf.READ_ONLY)
+        try:
+            sums: Dict[str, List[Decimal]] = {}
+            for index in range(since, len(table)):
+                if index + 1 in ours:
+                    continue
+                row = table[index]
+                if dbf.is_deleted(row):
+                    continue
+                side = str(row["TRNTYP"] or "").strip()
+                amount = Decimal(str(row["AMOUNT"] or 0)).quantize(Decimal("0.01"))
+                pair = sums.setdefault(str(row["VOUCHER"] or "").strip(), [Decimal(0), Decimal(0)])
+                pair[0 if side == "0" else 1] += amount
+            return {voucher: pair for voucher, pair in sums.items() if pair[0] != pair[1]}
+        finally:
+            table.close()
+
+    try:
+        bad = scan()
+        if bad and recheck:
+            (sleep or time.sleep)(recheck)
+            bad = scan()
+    except Exception:   # 核对本身出错：不影响这笔，记日志
+        log.exception("[shared-write] could not check vouchers saved meanwhile")
+        return []
+    return [f"{voucher}: Dr {dr:.2f} Cr {cr:.2f}" for voucher, (dr, cr) in sorted(bad.items())][:40]
+
+
 def commit(rec: Recorder, *, verify=None) -> Applied:
     """交一次记录器：探独占（:class:`Busy`）→ ``APPLY``（:class:`Conflict` / :class:`ApplyError` / :class:`RunnerMissing`，都已撤回）
     → ``verify(applied)`` 读回（抛任何异常 = 按撤销日志撤回后原样再抛）→ 成功丢掉撤销日志，回 :class:`Applied`。
@@ -546,10 +598,15 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
     ops = rec.ops
     if not ops:
         return Applied([])
+    started = time.monotonic()
     held = account_lock.exclusive_tables(rec.account_dir, tables(ops))
     if held:
         raise Busy(held)
+    since = row_count(rec.account_dir, JOURNAL) if JOURNAL in tables(ops) else None
     applied = apply(rec.account_dir, ops)
+    written = time.monotonic() - started
+    if written > SLOW_SECONDS:
+        log.warning("[shared-write] slow: probe-to-written %.2fs (limit %.0fs), tables %s", written, SLOW_SECONDS, ",".join(tables(ops)))
     if verify is not None:
         try:
             verify(applied)
@@ -558,4 +615,10 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
                 log.error("[shared-write] readback failed and the undo did not finish")
             raise
     applied.close()
+    if since is not None:
+        ours = {number for table, number in applied.appended if table.upper() == JOURNAL}
+        others = express_unbalanced(rec.account_dir, since, ours)
+        if others:
+            log.warning("[shared-write] vouchers saved meanwhile do not balance: %s", others)
+            applied.notes[NOTE_EXPRESS_UNBALANCED] = others
     return applied
