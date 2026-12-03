@@ -19,6 +19,7 @@ from companion import dbf_schema as S
 
 from tests import _synth_account
 from tests.test_master_record_ops import _cus_entry, _sup_entry
+from test_dbf_writer import datat  # noqa: F401  (fixture)
 
 DAY = dt.date(2026, 6, 25)
 
@@ -149,3 +150,89 @@ def test_detail_readback_only_reads_the_reported_rows(tmp_path, monkeypatch):
     # 回报的行号漏了一行 → 照样判不符（不会因为只读回报的行而放过）
     with pytest.raises(dbf_detail.DetailVerifyError):
         dbf_detail.verify_detail(folder, "RR0000001", Decimal("130"), 2, recnos=recnos[:1])
+
+
+# ── 存量补建（每本账套首单）：候选按 STCRD.STKCOD 索引找，单头按 DOCNUM 索引看，凭证标记只在要时读 ──
+
+def _seed_old_lines(folder, _append, _old_cc_document):
+    for acc, nam in (("53-01-00-00", "ค่าบริการ"), ("53-02-00-00", "ค่าเช่า"), ("53-03-00-00", "ค่าน้ำ"), ("53-04-00-00", "ค่าไฟ")):
+        _append(folder, "GLACC", {"ACCNUM": acc, "ACCNAM": nam})
+    _old_cc_document(folder, "RR0000001", "53-01-00-00")
+    _old_cc_document(folder, "RR0000002", "53-02-00-00", userid="ACC01")    # 会计录的：不碰
+    _old_cc_document(folder, "RR0000003", "53-03-00-00", userid="ACC01")    # 录入人是会计、凭证有 CC 标记：算 CC 写的
+    _old_cc_document(folder, "RR0000004", "53-01-00-00")                    # 同码第二张：取第一张的行
+    _old_cc_document(folder, "RR0000005", "53-04-00-00")
+    t = dbf.Table(str(folder / "STCRD.DBF"), codepage=S.CODEPAGE)        # RR0000005 的明细软删了：不补
+    t.open(dbf.READ_WRITE)
+    try:
+        dbf.delete(next(r for r in t if str(r["DOCNUM"]).strip() == "RR0000005"))
+    finally:
+        t.close()
+
+
+def _backfill(folder):
+    from companion import product_master as P
+
+    made = P.backfill_account_items(folder, created_date=DAY)
+    return made, (folder / "STMAS.DBF").read_bytes()
+
+
+def test_backfill_through_the_indexes_matches_the_whole_table_read(datat, tmp_path, monkeypatch):
+    import shutil
+
+    from companion import writer_id
+    from test_account_items import _append, _old_cc_document
+
+    _seed_old_lines(datat, _append, _old_cc_document)
+    other = tmp_path / "copy"
+    shutil.copytree(datat, other)
+    marks = []
+    monkeypatch.setattr(writer_id, "cc_vouchers", lambda d: marks.append(d) or {"RR0000003"})
+
+    _whole(monkeypatch)
+    want = _backfill(datat)
+    assert want[0] == ["53-01-00-00", "53-03-00-00"]
+    calls = []
+    _indexed(monkeypatch, calls)
+    marks.clear()
+    assert _backfill(other) == want
+    assert ("STCRD", "STKCOD") in calls and ("APTRN", "DOCNUM") in calls
+    assert len(marks) == 1                                   # RR0000002 / 3 的录入人不是 PEARNLY：才读凭证标记
+
+
+def test_backfill_with_no_candidate_lines_reads_no_heads_vouchers_or_details(datat, monkeypatch):
+    from companion import writer_id
+
+    monkeypatch.setattr(writer_id, "cc_vouchers", lambda d: pytest.fail("vouchers read"))
+    calls = []
+    _indexed(monkeypatch, calls)
+    assert _backfill(datat)[0] == []
+    assert all(table == "STCRD" for table, _f in calls)
+
+
+# ── 行说明：读回与作废按 DOCNUM 索引 ──
+
+def test_line_remarks_readback_and_void_through_the_index_match_the_whole_table(tmp_path, monkeypatch):
+    import shutil
+
+    from companion import dbf_remarks
+
+    folder = _synth_account.build(tmp_path / "book")
+    items = [{"remarks": ["เลขตัวถัง A1", "เลขเครื่อง B2"]}, {"name": "x"}, {"remarks": ["S/N 1"]}]
+    first = dbf_remarks.write(folder, "IV0000041", enumerate(items, start=1))
+    dbf_remarks.write(folder, "IV0000042", enumerate(items[:1], start=1))
+    dbf_remarks.void(folder, "IV0000042")                                   # 同号以外的软删行
+    other = tmp_path / "copy"
+    shutil.copytree(folder, other)
+
+    def run(book):
+        dbf_remarks.check(book, "IV0000041", first)
+        return (dbf_remarks.has_line_remarks(book, "IV0000041"), dbf_remarks.has_line_remarks(book, "IV0000042"),
+                dbf_remarks.void(book, "IV0000041"), (book / "ARTRNRM.DBF").read_bytes())
+
+    _whole(monkeypatch)
+    want = run(folder)
+    calls = []
+    _indexed(monkeypatch, calls)
+    assert run(other) == want and want[:3] == (True, False, 3)
+    assert ("ARTRNRM", "DOCNUM") in calls
