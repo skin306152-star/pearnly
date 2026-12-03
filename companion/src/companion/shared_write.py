@@ -383,10 +383,8 @@ def apply_with_dbf(account_dir: Path, ops: Sequence[Op]) -> Applied:
                 for name, (old, _new) in op.changes.items():
                     if not _same(rec[name], old):
                         raise Conflict(f"{op.table}:{op.recno}:{name}")
-                undo.append(("S", op.table, op.recno, {name: (new, old) for name, (old, new) in op.changes.items()}))
-                with rec as fields:
-                    for name, (_old, new) in op.changes.items():
-                        fields[name] = new
+                undo.append(("S", op.table, op.recno, bytes(rec._data)))   # 撤回按原字节写回（同 runner 撤销日志）
+                _assign(t, rec, {name: new for name, (_old, new) in op.changes.items()})
             else:
                 rec = t[op.recno - 1]
                 undo.append(("D", op.table, op.recno, dict(op.deltas)))
@@ -432,6 +430,35 @@ def _write_verbatim(record, op: Append) -> None:
     record._update_disk()
 
 
+def _assign(table, record, values: Dict[str, Value]) -> None:
+    """开发回落里 Swap 写新值，字节同 runner 一侧（:func:`plan_text`）：字符栏按 :func:`_text` 写（去两头空白、行号类右对齐，例
+    STTRN.NXTSEQ「  1」），其它栏照 dbf 库赋值。W4 报：以前字符栏经 dbf 库赋值成左对齐。撤回不经这里：按写前整行原字节写回。"""
+    from array import array
+
+    from dbf.constants import LENGTH, START
+
+    names = {name.upper(): name for name in table.field_names}
+    others = {}
+    for name, value in values.items():
+        actual = names.get(name.upper())
+        if actual is None:
+            continue
+        info = table.field_info(actual)
+        kind = _Field(chr(info[0]), int(info[1]), int(info[2]))
+        if kind.kind != "C":
+            others[actual] = value
+            continue
+        fielddef = record._meta[actual]
+        start, length = fielddef[START], fielddef[LENGTH]
+        raw = _text(name.upper(), kind, value).encode(S.CODEPAGE, errors=S.UNICODE_ERRORS)
+        record._data[start:start + length] = array("B", raw.ljust(length)[:length])
+    record._update_disk()
+    if others:
+        with record as fields:
+            for name, value in others.items():
+                fields[name] = value
+
+
 def _undo_dbf(table, undo: List[tuple]) -> None:
     for step in reversed(undo):
         t = table(step[1])
@@ -441,9 +468,10 @@ def _undo_dbf(table, undo: List[tuple]) -> None:
         elif step[0] == "X":
             dbf.undelete(rec)
         elif step[0] == "S":
-            with rec as fields:
-                for name, (_new, old) in step[3].items():
-                    fields[name] = old
+            from array import array
+
+            rec._data[:] = array("B", step[3])
+            rec._update_disk()
         else:
             with rec as fields:
                 for name, delta in step[3].items():

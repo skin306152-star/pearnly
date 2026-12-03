@@ -152,3 +152,36 @@ def test_while_recording_readers_take_the_documents_pending_rows_explicitly(book
         assert W.current() is None
     finally:
         t.close()
+
+
+def _raw(book, row: int, field: str) -> bytes:
+    from dbf.constants import LENGTH, START
+
+    t = dbf.Table(str(book / "ARTRN.DBF"), codepage=S.CODEPAGE)
+    t.open(dbf.READ_ONLY)
+    try:
+        r = t[row - 1]
+        d = r._meta[field]
+        return bytes(r._data[d[START]:d[START] + d[LENGTH]])
+    finally:
+        t.close()
+
+
+def test_the_fallback_swaps_a_line_number_field_right_aligned_and_undoes_to_the_original_bytes(book):
+    """W4 报（STTRN.NXTSEQ）：开发回落的 Swap 以前经 dbf 库赋值，行号类字符栏写成左对齐「1  」，与 runner / 旧写法「  1」不同；
+    撤回以前写读到的旧值（同样左对齐）。现在 Swap 新值同 runner 右对齐，撤回按写前整行原字节写回。"""
+    rec = W.Recorder(book)
+    rec.swap("ARTRN", 1, {"SEQIT": ("", "1"), "AMOUNT": (100.0, 90.0)})
+    W.commit(rec)
+    assert _raw(book, 1, "SEQIT") == b"  1"
+    before = _raw(book, 1, "SEQIT"), _rows(book)[0][1]["AMOUNT"]
+    rec = W.Recorder(book)
+    rec.swap("ARTRN", 1, {"SEQIT": ("  1", "2"), "AMOUNT": (90.0, 80.0)})   # 旧值照 dbf 库读到的原样
+
+    def wrong(applied):
+        assert _raw(book, 1, "SEQIT") == b"  2"
+        raise ValueError("readback")
+
+    with pytest.raises(ValueError):
+        W.commit(rec, verify=wrong)
+    assert (_raw(book, 1, "SEQIT"), _rows(book)[0][1]["AMOUNT"]) == before
