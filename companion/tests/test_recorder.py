@@ -277,14 +277,15 @@ def test_readback_knows_a_field_we_swapped_was_changed_after_us(book):
     seen = {}
 
     def readback(applied):
-        seen["ours"] = W.moved_after_us("STMAS", 1, "TOTBAL")
-        seen["other_field"] = W.moved_after_us("STMAS", 1, "TOTVAL")
-        seen["other_row"] = W.moved_after_us("STMAS", 2, "TOTBAL")
+        seen["ours"] = W.moved_after_us("STMAS", 1, "TOTBAL", 15.0)
+        seen["not_what_we_wrote"] = W.moved_after_us("STMAS", 1, "TOTBAL", 16.0)   # 自己算的与写的对不上：照样判失败
+        seen["other_field"] = W.moved_after_us("STMAS", 1, "TOTVAL", 100.0)
+        seen["other_row"] = W.moved_after_us("STMAS", 2, "TOTBAL", 15.0)
 
     applied = W.commit(rec, verify=readback)
-    assert seen == {"ours": True, "other_field": False, "other_row": False}
+    assert seen == {"ours": True, "not_what_we_wrote": False, "other_field": False, "other_row": False}
     assert applied.notes["moved_after_us"] == ["STMAS:1:TOTBAL"]
-    assert W.moved_after_us("STMAS", 1, "TOTBAL") is False   # 读回之外不认
+    assert W.moved_after_us("STMAS", 1, "TOTBAL", 15.0) is False   # 读回之外不认
 
 
 def test_readback_also_knows_a_row_we_appended_was_changed_after_us(book):
@@ -296,8 +297,8 @@ def test_readback_also_knows_a_row_we_appended_was_changed_after_us(book):
 
     def readback(applied):
         number = dict(rec.handles(applied))[h]
-        seen["appended"] = W.moved_after_us("ARTRN", number, "AMOUNT")
-        seen["not_written"] = W.moved_after_us("ARTRN", number, "NAME")
+        seen["appended"] = W.moved_after_us("ARTRN", number, "AMOUNT", 6)
+        seen["not_written"] = W.moved_after_us("ARTRN", number, "NAME", "")
 
     W.commit(rec, verify=readback)
     assert seen == {"appended": True, "not_written": False}
