@@ -1132,7 +1132,7 @@ class LineItems(Base):
         question, = sent[-1]
         self.assertEqual(self.labels(question)[0], "expense")
         self.press(question, 0)
-        self.assertEqual(self.replies[-1], [{"card": "LI-1"}])
+        self.assertEqual(sent[-1], [{"card": "LI-1"}])  # 答完出卡（`send` 在这条里换成了记录）
         # 同一张再判出在读（例如又读一次）：不再挂，照出卡
         self.judge.facts["I:LI-1"] = {"state": "waiting", "reason": "express.masters_reading", "wait": "reading"}
         payload = line_flow.choices("U1")
