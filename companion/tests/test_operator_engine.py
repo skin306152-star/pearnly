@@ -119,10 +119,26 @@ def test_a_record_lock_that_never_clears_hands_the_document_to_a_human(monkeypat
 
 def test_the_lock_dialog_is_recognized_from_any_fragment_it_shows():
     """锁重试框重画时引擎常只读到一段（12-03 X0：ยกเลิกการทำงาน / ไฟล์ APMAS / ข้อมูลมีผู้อื่นใช้งานอยู่ / เรคคอร์ด 10）：每段都认得是它。"""
-    for text in ("กำลังพยายามล็อค... 706", "ยกเลิกการทำงาน", "ไฟล์ APMAS", "ข้อมูลมีผู้อื่นใช้งานอยู่", "เรคคอร์ด 10",
+    for text in ("กำลังพยายามล็อค... 706", "ข้อมูลมีผู้อื่นใช้งานอยู่", "APMAS 706 1 ข้อมูลมีผู้อื่นใช้งานอยู่",
                  "ยกเลิกการทำงาน ไฟล์ กำลังพยายามล็อค... เรคคอร์ด APMAS 706 0 ข้อมูลมีผู้อื่นใช้งานอยู่"):
         rule = RECIPE.match_dialog(text)
         assert rule and rule["name"] == "record_lock" and rule["outcome"] == "wait", text
+    # 泛用片段（别的报错框也有）单独出现不算锁框（主会话 12-03：误认会白等 120 秒）
+    for text in ("ยกเลิกการทำงาน", "ไฟล์ APMAS", "เรคคอร์ด 10"):
+        assert (RECIPE.match_dialog(text) or {}).get("name") != "record_lock", text
+
+
+def test_a_box_with_only_a_generic_fragment_is_not_waited_out_as_a_lock(monkeypatch):
+    """只读到「ยกเลิกการทำงาน」的框（别的报错框也有这个钮）：短暂重读后仍认不出，照「认不出」处理，不按锁框等满上限。"""
+    from companion.express_operator import engine as E
+
+    monkeypatch.setattr(E, "LOCK_WAIT_S", 3600)
+    monkeypatch.setattr(E, "BLANK_DIALOG_S", 0.05)
+    d = samples()[0]
+    recs, _, _, _ = run_docs([d], with_ai=False, inject={"party:P001": {"text": "ยกเลิกการทำงาน"}})
+    rec = recs[0]
+    assert rec["outcome"] == "need_human" and rec["reason"] != "record_locked"
+    assert not any(e["kind"] == "lock_wait" and e["seconds"] > 1 for e in rec["events"])
 
 
 def test_unknown_dialog_escalates_from_haiku_to_opus():

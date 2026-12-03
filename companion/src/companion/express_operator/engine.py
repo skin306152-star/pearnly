@@ -38,7 +38,7 @@ SLOW_STEP_MS = 500
 SLOW_FORM_S = 60
 SLOW_SAVE_S = 60
 LOCK_WAIT_S = 120  # 另一台电脑存单持着行锁时，Express 的锁重试框最多等这么久（12-03 X0）
-BLANK_DIALOG_S = 5  # 新框读不出字时多等一会儿再认（锁重试框重画时常读到空串）
+BLANK_DIALOG_S = 5  # 新框读不出字 / 认不出时多重读一会儿再认（锁重试框重画时常读到空串或泛用片段）
 UNIT_WAIT_S = 10  # 录完数量回车后等单位框（或光标到单价格）
 SAVED_UNREAD = "?"  # 画面核对已存上、单号格读不到字：单号以读账套为准
 INPUT_OPS = {"keys", "key", "type", "paste", "click", "drag", "scroll", "grid_click", "command", "dialog_button", "menu",
@@ -308,25 +308,26 @@ class Engine:
     def _dialogs(self) -> List[Dict]:
         return [w for w in self.windows if w["hwnd"] not in self.baseline]
 
-    def _locked(self, w: Dict) -> bool:
-        """Express（VFP）的锁重试框，或一个还读不出字的新框（锁重试框重画时常读到空串，12-03 X0 实机 7 次）。"""
-        return not self._text(w) or (self._match(w) or {}).get("outcome") == "wait"
+    def _lock_box(self, w: Dict) -> bool:
+        """Express（VFP）的锁重试框：配方只认 พยายามล็อค / ข้อมูลมีผู้อื่นใช้งานอยู่（ยกเลิกการทำงาน、ไฟล์ … 别的框也有，不单凭它们认）。"""
+        return (self._match(w) or {}).get("outcome") == "wait"
 
     def _wait_locks(self) -> None:
         """另一台电脑正在存、持着要锁的行（12-03 X0：两台同时存同一对方的单，APMAS 第 706 行）：Express 自己在重试，框上只有
         「取消」。不点，等框自己消失（中途照常等人、照常可停）；读不出字的框只多等一会儿再认；锁框等满上限还在 → 这张转人工，
         原因 record_locked（按放弃收：Express 那边已取消不了就留给人，照放弃原有的两道保护）。"""
-        started, blank_until, rounds = time.monotonic(), time.monotonic() + BLANK_DIALOG_S, 0
+        started, reread_until, rounds = time.monotonic(), time.monotonic() + BLANK_DIALOG_S, 0
         while True:
-            waiting = [w for w in self._dialogs() if self._locked(w)]
-            if not waiting:
-                break
-            named = [w for w in waiting if self._text(w)]
+            dialogs = self._dialogs()
+            locks = [w for w in dialogs if self._lock_box(w)]
             now = time.monotonic()
-            if not named and now >= blank_until:
-                break  # 一直读不出字：不是锁框也说不准，交给下面照「认不出」处理
-            if now - started >= LOCK_WAIT_S:
-                raise Blocked("record_locked", self._text(named[0] if named else waiting[0])[:200])
+            # 读不出字、或认不出的框：锁框重画时常只读到一段（ยกเลิกการทำงาน / ไฟล์ APMAS / 空串，12-03 X0 实机），先短暂重读，
+            # 读到锁框的字才按锁框等；重读期满还认不出，交给下面照「认不出」处理（不凭泛用片段白等）
+            unread = [w for w in dialogs if not self._text(w) or self._match(w) is None]
+            if not locks and (not unread or now >= reread_until):
+                break
+            if locks and now - started >= LOCK_WAIT_S:
+                raise Blocked("record_locked", self._text(locks[0])[:200])
             self.act([{"do": "wait", "ms": SLOW_STEP_MS}])
             self._person()
             rounds += 1

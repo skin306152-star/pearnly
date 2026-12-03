@@ -55,7 +55,7 @@ EXPRESS_DIALOGS: List[Dict[str, Any]] = [
     {"name": "license", "cls": SESSION, "match": "-330\\b", "auto": True, "outcome": "blocked", "reason": "license",
      "verified": True},
     # 另一台电脑正在存、持着要锁的行（12-03 X0 实机）：Express 自己重试，不点，等框自己消失，等满上限才转人工（不是这张单的事）
-    {"name": "record_lock", "cls": SESSION, "match": "พยายามล็อค|ข้อมูลมีผู้อื่นใช้งานอยู่|ยกเลิกการทำงาน|ไฟล์ [A-Z]{3,}|เรคคอร์ด \\d", "auto": True,
+    {"name": "record_lock", "cls": SESSION, "match": "พยายามล็อค|ข้อมูลมีผู้อื่นใช้งานอยู่", "auto": True,
      "outcome": "wait", "reason": "record_locked", "verified": True},
     {"name": "network", "cls": SESSION, "match": "-70\\b|90621|Reading File", "auto": True, "outcome": "crash",
      "reason": "network_wait", "verified": True},
