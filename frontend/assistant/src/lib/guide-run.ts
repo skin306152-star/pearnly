@@ -87,7 +87,8 @@ export type GuideDocResult = {
   status: string; wait?: boolean; reason_text?: string;
   rows: { doc_id: string; status: "entered" | "queued" | "held" | "failed" | string; docnum?: string; reason?: string; reason_text?: string;
     /** 没有原因句时的码（如 POS 日汇总票还没推过：not_pushed），按月结台账的已有词条显示 */ reason_code?: string;
-    /** 待定：结果行要带单据自己的号（票面 doc_no），没带时显示 doc_id */ doc_no?: string }[];
+    /** 待定：结果行要带单据自己的号（票面 doc_no），没带时显示 doc_id */ doc_no?: string;
+    /** 排队中而要人处理才会写（电脑离线…）：服务端带 false，这一行不转圈（12-04） */ wait?: boolean }[];
 };
 export const isDocReview = (review: unknown): review is GuideDocReview => !!review && Array.isArray((review as GuideDocReview).rows);
 export const isDocResult = (result: unknown): result is GuideDocResult => !!result && Array.isArray((result as GuideDocResult).rows);

@@ -514,8 +514,10 @@ class RecordedBookTests(_Books):
         _utils(self)
         from pearnly_erp_portal.express import precheck, prepare, stock_entry
         body = {"date": self.DAY, "lines": [{"product": "P1"}], E.CONVERSATION_BOOK: self.t7}
-        self.assertEqual(stock_entry.prepare(body, COMPANY, lambda c, chosen: self.reads.append(chosen["key"])).get("hold"),
-                         E.READING)
+        from pearnly_core.cc_desktop import requests
+        with mock.patch.object(requests, "waiting", lambda kind, book_key, **kw: None):  # 有电脑能读（12-03 分码）
+            held = stock_entry.prepare(body, COMPANY, lambda c, chosen: self.reads.append(chosen["key"])).get("hold")
+        self.assertEqual(held, E.READING)
         self.assertEqual(self.reads, [self.t7])
         seen = []
         with mock.patch.object(prepare.target, "pick", lambda row, day, wanted=None: seen.append(wanted) or {"book": None}):
