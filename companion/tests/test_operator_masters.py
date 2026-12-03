@@ -74,10 +74,9 @@ class OperatorMastersTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.acct = _synth_account.build(self.tmp / "69EXP" / "test")
         self.settings = SimpleNamespace(account_dir=str(self.acct), account_set="DATAT", account_company="")
-        self.closed = []
 
     def _prepare(self, payload, settings=None):
-        return masters.prepare(payload, settings or self.settings, before_create=lambda: self.closed.append(1))
+        return masters.prepare(payload, settings or self.settings)
 
     def _per_item_vat(self):
         """开「按商品记增值税」（ISINFO.VAT_INITEM = Y）：夹具没有 ISINFO，只建这一栏。"""
@@ -108,7 +107,6 @@ class OperatorMastersTest(unittest.TestCase):
         self.assertEqual([r["SUPCOD"].strip() for r in _rows(self.acct, "APMAS")], [supplier])
         self.assertIn(item, [r["STKCOD"].strip() for r in _rows(self.acct, "STMAS")])
         self.assertEqual([c["kind"] for c in ready.created], ["party", "item"])
-        self.assertEqual(self.closed, [])  # 照写（12-03）：Express 开着也照建，不再让宿主先退出
         self.assertEqual(_digest(self.acct, TRANSACTION_TABLES), before)  # 交易表与 ISRUN 一字节不动
 
     def test_stock_line_gets_a_stock_item(self):
@@ -157,7 +155,6 @@ class OperatorMastersTest(unittest.TestCase):
             self.assertFalse(ready.ok)
             self.assertEqual((ready.error_code, ready.outcome), (code, "needs_review"))
         self.assertEqual(_digest(self.acct, ("STMAS", "APMAS", "ISACC")), before)
-        self.assertEqual(self.closed, [])  # 没去关 Express
 
     def test_an_expense_line_booked_to_an_account_gets_a_service_item_on_that_account(self):
         # 费用单的明细（直接记科目）：Express 界面录明细要商品码，照直写建非库存品的函数按这一行的科目建服务品
@@ -251,12 +248,10 @@ class OperatorMastersTest(unittest.TestCase):
     def test_existing_masters_are_found_without_touching_the_book(self):
         self._prepare(_purchase())
         before = _digest(self.acct, masters.MASTER_TABLES)
-        self.closed.clear()
         ready = self._prepare(_purchase(ref_no="INV-2"))
         self.assertTrue(ready.ok)
         self.assertEqual(ready.created, [])
         self.assertTrue(ready.payload["supplier"]["code"] and ready.payload["items"][0]["code"])
-        self.assertEqual(self.closed, [])  # 都有了：不退 Express
         self.assertEqual(_digest(self.acct, masters.MASTER_TABLES), before)
 
     def test_suspected_duplicate_is_not_created(self):
@@ -317,7 +312,6 @@ class OperatorMastersTest(unittest.TestCase):
         ready = self._prepare(_purchase(), wrong)
         self.assertEqual((ready.ok, ready.error_code), (False, W.ERR_COMPANY))
         self.assertEqual(_rows(self.acct, "APMAS"), [])
-        self.assertEqual(self.closed, [])
 
     def test_sales_customer_is_created(self):
         payload = {

@@ -10,8 +10,7 @@
   （APMAS / ARMAS / STMAS / ISACC），不碰交易表与 ISRUN；
 - 账套锁由写账线拿着（与直写同一把 PEARNLY.LCK）。
 
-以前主档索引要独占重建，建档前先让宿主退出这一批的 Express（``before_create``）；照写之后 Express 开着也照建，不再退出（参数保留，
-不调用）。建好的码写回载荷（``supplier`` / ``customer`` 的 ``code``、明细行的 ``code``），代录照码录。直接科目行（``direct_account``，费用单的明细）：直写按科目记、不建档；但 Express 界面里录明细
+照写之后 Express 开着也照建，不再先让宿主退出 Express。建好的码写回载荷（``supplier`` / ``customer`` 的 ``code``、明细行的 ``code``），代录照码录。直接科目行（``direct_account``，费用单的明细）：直写按科目记、不建档；但 Express 界面里录明细
 一定要商品码，会计手录费用单用的是挂在费用科目上的服务品——这里照直写建非库存品的同一个函数（``ensure_item``）按这一行的科目建
 （10-27 实机 PDM-INV-0926-018-OP 停在「Express 中没有此商品」）。
 用到我们以前建的、形状不全的服务品（单位空、换算系数 0，Express 进货单按码查不到）时，在同一笔事务里只补空字段
@@ -23,7 +22,7 @@ import copy
 import datetime as _dt
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
+from typing import Dict, List, Optional
 
 PURCHASE_TYPES = ("RR", "HP")
 SALES_TYPES = ("IV", "HS")
@@ -257,9 +256,9 @@ def written_codes(payload: Dict) -> Dict:
     return out
 
 
-def prepare(payload: Dict, settings, *, before_create: Callable[[], None] = lambda: None) -> Prepared:
-    """代录前把这张单要的主档备齐。``settings`` 是写账线选好的账套（目录、账套名、公司）。``before_create`` 已不调用（照写之后
-    Express 开着也照建，不再先退出；参数留给宿主现有调用方）。不认识的单种、什么都不用建：原样或只补上找到的码，不碰账套。"""
+def prepare(payload: Dict, settings) -> Prepared:
+    """代录前把这张单要的主档备齐。``settings`` 是写账线选好的账套（目录、账套名、公司）。照写之后 Express 开着也照建，
+    不再先让宿主退出 Express。不认识的单种、什么都不用建：原样或只补上找到的码，不碰账套。"""
     from .. import dbf_writer
     from .. import dbf_schema as S
     from .. import master_create
