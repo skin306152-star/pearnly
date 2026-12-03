@@ -26,6 +26,7 @@ import datetime as _dt
 import os
 import subprocess
 import tempfile
+import threading
 import time
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -103,6 +104,7 @@ class Applied:
     appended: List[Tuple[str, int]] = field(default_factory=list)
     seconds: float = 0.0
     _undo: Optional[object] = None
+    _cleanup: Optional[object] = None
     notes: Dict[str, List[str]] = field(default_factory=dict)   # :func:`commit` 写后核对的结果（例：``express_unbalanced``）
     swapped: Dict[Tuple[str, int], Dict[str, Value]] = field(default_factory=dict)   # 本批写过的 (表, 行号) → {栏: 写入的值}（比对后改 + 追加）
     since: Dict[str, int] = field(default_factory=dict)   # commit 动手前各追加表的行数：之后的新行里不是我们的 = 别人这段时间写的
@@ -113,7 +115,11 @@ class Applied:
         return undo() if undo is not None else True
 
     def close(self) -> None:
+        """读回无误：丢掉撤销日志（runner 的临时目录一并删掉，否则下次启动会被当成没做完的写入撤回）。"""
         self._undo = None
+        cleanup, self._cleanup = self._cleanup, None
+        if cleanup is not None:
+            cleanup()
 
 
 def recno(record) -> Optional[int]:
@@ -267,9 +273,10 @@ def apply(account_dir, ops: Sequence[Op]) -> Applied:
 
 
 def _apply_with_runner(account_dir: Path, ops: Sequence[Op]) -> Applied:
-    folder = Path(tempfile.mkdtemp(prefix="pearnly-apply-"))
+    folder = Path(tempfile.mkdtemp(prefix=LEFTOVER_PREFIX))
     plan, undo, out = folder / "plan.txt", folder / "undo.txt", folder / "out.log"
     plan.write_text(plan_text(account_dir, ops), encoding="ascii")
+    (folder / ACCOUNT_FILE).write_text(str(account_dir), encoding="utf-8")   # 崩溃后启动恢复（recover_leftovers）认账套
     done = False
     try:
         try:
@@ -297,10 +304,56 @@ def _apply_with_runner(account_dir: Path, ops: Sequence[Op]) -> Applied:
                 _remove(folder)
 
         result._undo = rollback
+        result._cleanup = lambda: _remove(folder)
         return result
     finally:
         if not done:
             _remove(folder)
+
+
+ACCOUNT_FILE = "account.txt"
+LEFTOVER_PREFIX = "pearnly-apply-"
+_recovered = threading.Lock()
+
+
+def recover_leftovers(*, min_age: float = 60.0) -> List[str]:
+    """CC 启动时：上次没走完的写入（runner 跑到一半机器断电 / 进程被杀 / 读回前崩溃，临时目录里还留着撤销日志）按撤销日志撤回。
+
+    这种单没回执，服务端会再派、重写一张；不撤就会在账套里留半张或多一张（主会话 12-04 第②条）。持账套写者锁做（锁不到 = 别的
+    电脑正写，留到下次启动），撤完删目录。读回无误的写入目录在 :meth:`Applied.close` 时已删，不会被误撤。回处理过的账套说明。"""
+    from .account_write_lock import Busy, held
+
+    if not _recovered.acquire(blocking=False):   # 一个进程只做一次（几条拉取循环同时启动时只第一条做）
+        return []
+    out = []
+    try:
+        root = Path(tempfile.gettempdir())
+        for folder in sorted(root.glob(LEFTOVER_PREFIX + "*")):
+            try:
+                if not folder.is_dir() or time.time() - folder.stat().st_mtime < min_age:
+                    continue
+                plan, undo, account = folder / "plan.txt", folder / "undo.txt", folder / ACCOUNT_FILE
+                if not account.is_file():   # 旧版本留下的，认不出账套：只记日志
+                    log.warning("[shared-write] leftover %s has no account folder, left alone", folder.name)
+                    continue
+                account_dir = Path(account.read_text(encoding="utf-8").strip())
+                if not undo.exists():
+                    _remove(folder)
+                    continue
+                try:
+                    with held(str(account_dir)):
+                        undone = _undo_with_runner(account_dir, plan, undo, folder)
+                except Busy:
+                    continue
+                log.warning("[shared-write] leftover write in %s undone=%s (%s)", account_dir, undone, folder.name)
+                out.append(f"{account_dir}: undone={undone}")
+                if undone:
+                    _remove(folder)
+            except Exception:   # 一个目录出错不影响别的、不影响启动
+                log.exception("[shared-write] could not recover %s", folder)
+    except Exception:
+        log.exception("[shared-write] leftover recovery failed")
+    return out
 
 
 def _remove(folder: Path) -> None:
@@ -361,7 +414,7 @@ def _result(text: str, ops: Sequence[Op]) -> Applied:
     applied = Applied(appended)
     # 整批持行锁时长（第一把锁拿到 → 最后一把放开，微秒）、试锁失败重试次数、各追加表的表头 / 索引锁占用
     # （hdr=表:行数:追加最长us:追加合计us:提交最长us:提交合计us）：两台实测对比 Express 自己存一张持锁约 5.4ms
-    for key in ("held_us", "lock_retries"):
+    for key in ("held_us", "lock_retries", "append_us", "half_us"):
         if key in values:
             applied.notes[key] = [values[key]]
     headers = [line[len("hdr="):] for line in text.splitlines() if line.startswith("hdr=")]
@@ -539,7 +592,7 @@ def _undo_dbf(table, undo: List[tuple]) -> None:
 
 
 __all__ = ["APPLY_TIMEOUT_SECONDS", "Add", "Append", "Applied", "ApplyError", "Conflict", "Op", "RunnerMissing", "SLOW_SECONDS",
-           "moved_after_us", "verifying",
+           "moved_after_us", "verifying", "recover_leftovers",
            "Swap", "apply", "apply_with_dbf", "plan_text", "recno", "tables"]
 
 
