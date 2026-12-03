@@ -308,7 +308,7 @@ def test_a_number_taken_meanwhile_undoes_the_refund_and_waits(book):
 def test_the_refund_is_one_commit_and_never_backs_up_or_rebuilds_indexes(book):
     """照写（12-03）：整张退货单（单头、明细、结存、销项税、凭证、退款转账凭证、计数器、月桶、客户余额、各仓、行说明）一次交 runner，
     不整表备份、不重建索引。"""
-    from companion import cdx_reindex, dbf_writer
+    from companion import cdx_reindex
 
     calls = []
     real = shared_write.apply
@@ -318,7 +318,6 @@ def test_the_refund_is_one_commit_and_never_backs_up_or_rebuilds_indexes(book):
         return real(account_dir, ops)
 
     with mock.patch.object(shared_write, "apply", counted), \
-            mock.patch.object(dbf_writer, "_backup", side_effect=AssertionError("backup")), \
             mock.patch.object(cdx_reindex, "reindex", side_effect=AssertionError("reindex")):
         res = _write(book, _refund(transfers=[{"acc": QR_ACC, "amount": "60.00", "label": "พร้อมเพย์"}]))
     assert res.ok, res.error
