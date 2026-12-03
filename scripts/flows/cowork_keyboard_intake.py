@@ -14,17 +14,20 @@ from keyboard_lib import PRELOAD, judge_probes, probe_steps  # noqa: E402,F401
 
 TITLE = "Cowork 录入复核：键盘弹出后正在填的格不被盖住"
 NAME = "复核页"
+TOP = "复核页上方日期格"  # 12-03 三星 LINE：票面日期在上方，键盘弹起后被摆到贴顶分区导航底下（外壳高锁住时）
 OPEN = ("await kbUntil(()=>document.querySelector('.frappe-control[data-fieldname=\"party_tax\"] input')); await kbSleep(1500);"
         "const page=[...document.querySelectorAll('.page-container')].find(e=>e.offsetParent)||document;"
         "const root=page.querySelector('.layout-main-section')||page;")
+OPEN_TOP = ("await kbUntil(()=>document.querySelector('.frappe-control[data-fieldname=\"date_raw\"] input')); await kbSleep(800);"
+            "const root=[...document.querySelectorAll('.frappe-control[data-fieldname=\"date_raw\"]')].find(e=>e.offsetParent);")
 
 
 def steps(params, camera_code=None):
-    return probe_steps(NAME, OPEN, ios=False)
+    return probe_steps(NAME, OPEN, ios=False) + probe_steps(TOP, OPEN_TOP, ios=False, count=1)
 
 
 def judge(params, results, camera_code=None):
-    return judge_probes(results, [NAME], ios=False)
+    return judge_probes(results, [NAME, TOP], ios=False)
 
 
 def verify(lab, manifest, params, camera_code=None):

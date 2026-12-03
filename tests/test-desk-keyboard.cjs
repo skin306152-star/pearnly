@@ -42,7 +42,7 @@ function page({ layout = 800, meta = 'width=device-width, initial-scale=1', coar
   };
   const body = element({ tagName: 'BODY' });
   const root = {
-    clientHeight: layout, clientWidth: 360, classList: { set: new Set(), toggle(name, on) { on ? this.set.add(name) : this.set.delete(name); }, add(name) { this.set.add(name); } },
+    clientHeight: layout, clientWidth: 360, classList: { set: new Set(), toggle(name, on) { on ? this.set.add(name) : this.set.delete(name); }, add(name) { this.set.add(name); }, remove(name) { this.set.delete(name); } },
     style: { vars: {}, setProperty(name, value) { this.vars[name] = value; }, removeProperty(name) { delete this.vars[name]; } },
   };
   const covers = [];  // 贴顶 / 贴底条：elementFromPoint 命中它们
@@ -420,11 +420,12 @@ test('replay 12-02 / 12-03 iPhone LINE: keyboard hidden with focus kept fits the
   p.state.innerHeight = 477;
   p.state.scrollY = 291;
   p.keyboard(334, 291);                 // 13.23 键盘弹起：vv334@291、sy291
-  assert.equal(p.root.style.vars['--pearnly-page-height'], '768px', 'not touched while the keyboard is up');
+  assert.ok(!p.root.classList.set.has('pearnly-page-fit'), 'the shell goes back to the framework height while the keyboard is up');
   p.state.innerHeight = 734;
   p.state.scrollY = 34;
   p.keyboard(734, 0);                   // 13.75 键盘收起、没有失焦：ih734 vv734@0 sy34
   assert.equal(p.root.style.vars['--pearnly-page-height'], '734px', 'the shell follows the 734 visible height');
+  assert.ok(p.root.classList.set.has('pearnly-page-fit'));
   assert.equal(p.state.scrollY, 0, 'pulled back with focus still on the field');
   p.blur();                              // 18.86 真失焦
   assert.equal(p.state.scrollY, 0);
@@ -476,4 +477,21 @@ test('pinch zoom does not refit the shell: innerHeight shrinks with the zoomed v
   p.state.innerHeight = 768;
   p.keyboard(768, 0);
   assert.equal(p.root.style.vars['--pearnly-page-height'], '768px');
+});
+
+// 12-03 三星 LINE：安卓 resizes-content 弹键盘时整页（innerHeight、100vh）缩到键盘上方。外壳若还锁着收键盘前的高（731），
+// 比可见区（421）高出一截，第 3 条按外壳摆格子会把日期格摆到贴顶分区导航底下。键盘开着时撤掉类、外壳回到 100vh（安卓跟着缩）
+test('Android resizes-content: the fitted shell height is dropped while the keyboard is up and comes back after', () => {
+  const p = page({ layout: 731 });
+  assert.ok(p.root.classList.set.has('pearnly-page-fit'));
+  const field = input(p, { top: 500 });
+  p.focus(field);
+  p.state.innerHeight = 420;
+  p.keyboard(421);                      // 键盘弹起：整页缩到 420
+  assert.ok(!p.root.classList.set.has('pearnly-page-fit'), 'framework 100vh, which shrinks with the page on Android');
+  p.listeners.focusout && p.blur();
+  p.state.innerHeight = 731;
+  p.keyboard(731);
+  assert.ok(p.root.classList.set.has('pearnly-page-fit'));
+  assert.equal(p.root.style.vars['--pearnly-page-height'], '731px');
 });

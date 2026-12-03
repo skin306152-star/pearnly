@@ -199,10 +199,13 @@
 	// 5. 手机外壳高跟着此刻的整页可见高（12-02 iPhone LINE 黄框读数：百度键盘用自己的「收起键盘」键收起、光标还留在格里时，iOS 给的
 	//    可见高是 734，整屏 768 少 34；框架外壳 `.main-section` 定死 `100vh`（768），文档就比可见区高 34、停在往上 34 处，页头被遮；
 	//    光标一离开可见高回到 768 才好）。键盘没弹起时把 `innerHeight` 写进 `--pearnly-page-height`，外壳按它（product.css），
-	//    文档始终等于可见区、没有多出来的一截可停；键盘弹起期间不动（那时由第 3 条把格子摆进可见区）。CC 对话页同理（`viewport.ts`）。
+	//    文档始终等于可见区、没有多出来的一截可停。键盘弹起期间撤掉这个类、外壳回到框架原样（`100vh`）：安卓 resizes-content 时
+	//    `100vh` 跟着缩到键盘上方（12-03 三星 LINE：外壳锁在 731、可见区只剩 421，日期格被摆到贴顶分区导航底下），iOS 不缩；
+	//    格子由第 3 条摆进可见区，与没有这一条时一样。CC 对话页同理（`viewport.ts`）。
 	const fit = () => {
 		// 双指放大时 iOS 的 innerHeight 跟着放大后的可见区变矮，不算整页变了（同第 1 条判键盘）
-		if (open || Math.abs(view.scale - 1) >= 0.01) return;
+		if (Math.abs(view.scale - 1) >= 0.01) return;
+		if (open) return root.classList.remove("pearnly-page-fit");
 		const height = Math.round(window.innerHeight || 0);
 		if (!height) return;
 		root.style.setProperty("--pearnly-page-height", `${height}px`);
