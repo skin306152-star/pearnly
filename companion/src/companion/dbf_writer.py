@@ -14,7 +14,6 @@ REFNUM+SUPCOD 幂等 · reindex 重建 CDX。金额用 decimal 算、写库转 d
 
 from __future__ import annotations
 
-import contextlib
 import os
 import shutil
 import tempfile
@@ -543,13 +542,6 @@ def _rec(rec) -> dict:
     return {} if rec is None else {"rec": rec}
 
 
-def _recording(rec):
-    """``shared_write.recording``:记录期间 ``dbf_schema.live_rows`` 在盘上活行之后再吐本单待追加的行(A 层实现;实现前是空上下文,
-    新路不开)。"""
-    recording = getattr(W, "recording", None)
-    return recording(rec) if recording is not None else contextlib.nullcontext()
-
-
 def _write_purchase_shared(account_dir, entry, payload, docdat, vatprd, base, vat, total, has_vat, prefix, userid, depcod, *,
                            srv, deferred_vat, records_vat, locations, existing_code, clock) -> DbfWriteResult:
     """记录式写入一张采购票(``shared_write``):与旧写法同一套行的算法记成操作清单 → ``W.commit``(探独占 → APPLY → 读回,
@@ -559,7 +551,7 @@ def _write_purchase_shared(account_dir, entry, payload, docdat, vatprd, base, va
     moves = [] if locations is not None else None
     costing: dict = {}
     try:
-        with _recording(rec):  # 记录期间按码读主档(新供应商的分店号、新品的单位)也看得见本单待追加的行
+        with W.recording(rec):  # 记录期间按码读主档(新供应商的分店号、新品的单位)也看得见本单待追加的行
             entry.supplier_code = master_create.ensure_supplier(account_dir, entry, created_date=docdat, userid=userid,
                                                                 rec=rec)
             created_supplier = bool(not existing_code)
