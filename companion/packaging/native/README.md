@@ -39,4 +39,4 @@ cdx_reindex_runner.exe <APPLY|UNDO> <账套目录> <清单文件> <撤销日志>
   `docs/work/2026-11-12-shared-write-experiment.md`)。
 - `ROWS`:共享只读,按清单里的「表 + 标签 + 键前缀」SEEK,回匹配行的行号(收款写前检查与读回按索引取行,`cdx_lookup.py`)。
   `cdx_reindex_runner.exe <ROWS> <账套目录> <清单文件> x x <输出路径>`。
-- 当前随包 exe:测试机2 用同一份 prg(sha256 前缀 `1149b32e979651ba`)编译,1,273,155 字节,sha256 前缀 `dad4d19a73ed81e9`(12-03)。
+- 当前随包 exe:测试机2 用同一份 prg(sha256 前缀 `de0113aa1f23e6ca`)编译,1,273,155 字节,sha256 前缀 `97365686456f042f`(12-03 晚:ROWS 也用 Express 自己带 FOR .NOT.DELETED() 的标签)。

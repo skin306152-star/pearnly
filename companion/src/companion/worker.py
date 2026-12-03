@@ -325,7 +325,9 @@ def _handle_dbf_task(
             # 不写、不重建索引，按「等账套」回报。以前只有有人值守的单在弹询问框前探（``gui_tray_workers``）；没人在电脑前的单直接写，
             # 到重建索引拿不到独占才发现，再用写前备份整表覆盖回去，这期间 Express 里刚存的单随之被抹掉（11-12）。只试 ISRUN 不够：
             # 科目表窗口不开 ISRUN、却开着 ARTRNRM（正版 18 种窗口实测）。持着 ``PEARNLY.LCK`` 探：别的电脑的 CC 桌面版这时不会来写。
-            held_tables = account_lock.busy_tables(st.account_dir, _write_tables(direction, payload))
+            # 收款走共享增量写，写入前紧挨着自己探（``dbf_receipt.write_receipt``），这里不再先探一遍（网络盘上一遍约两秒）
+            held_tables = ([] if direction == "receipt"
+                           else account_lock.busy_tables(st.account_dir, _write_tables(direction, payload)))
             if held_tables:
                 log.info(f"… dbf task {task.id} the account set is open in Express ({','.join(held_tables)}), "
                          "nothing touched, retry later")

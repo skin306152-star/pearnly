@@ -18,6 +18,7 @@ Express 用 FoxPro/DBF 多用户共享打开账套;而 companion 写完要重建
 from __future__ import annotations
 
 import ctypes
+import os
 import sys
 from ctypes import wintypes
 from pathlib import Path
@@ -59,6 +60,13 @@ def _exclusive_error(path) -> int:
     return 0
 
 
+def _files(folder: Path) -> dict:
+    """账套目录里的文件 → ``{大写文件名: 路径}``。一次列目录（``os.scandir`` 的属性随目录项一起回来，不逐个文件再问一次）：
+    网络盘上 NLT 那种五六百个文件的目录，逐个 ``is_file`` 要两秒（12-03 MRERP03 实测 562 次、2.0 秒）。"""
+    with os.scandir(folder) as entries:
+        return {entry.name.upper(): Path(entry.path) for entry in entries if entry.is_file()}
+
+
 def busy_tables(account_dir: str | Path, tables) -> list:
     """这几张表里有哪些现在拿不到独占（别处开着）：逐张试开 ``<表>.DBF`` 与 ``<表>.CDX``，文件不存在的不试；共享 / 锁冲突算占用，
     别的错误不算（交正常写盘路径如实暴露）。返回被占的表名（按传入顺序，去重）；都能开回空列表。只探测，不持有句柄。
@@ -69,7 +77,7 @@ def busy_tables(account_dir: str | Path, tables) -> list:
         return []
     folder = Path(account_dir)
     try:
-        present = {path.name.upper(): path for path in folder.iterdir() if path.is_file()}
+        present = _files(folder)
     except OSError:
         return []
     busy = []
