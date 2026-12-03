@@ -83,7 +83,7 @@ def read(account_dir, keys: Iterable[Key]) -> Dict[Key, Chain]:
     try:
         seen = set()
         stocked = set()
-        for rec in S.live_rows(table):
+        for rec in stock_location.rows_where(account_dir, table, stock_location.TABLE, "STKCOD", {key[0] for key in keys}):
             key = (stock_location._text(rec, "STKCOD"), stock_location._text(rec, "LOCCOD"))
             stocked.add(key[0])
             if key not in keys or key in seen:
@@ -111,7 +111,7 @@ def _master_held(account_dir, codes: set) -> set:
     if table is None:
         return set()
     try:
-        return {stock_location._text(rec, "STKCOD") for rec in S.live_rows(table)
+        return {stock_location._text(rec, "STKCOD") for rec in stock_location.rows_where(account_dir, table, "STMAS", "STKCOD", codes)
                 if stock_location._text(rec, "STKCOD") in codes and _dec(stock_location._value(rec, "TOTBAL")) != 0}
     finally:
         table.close()
@@ -128,7 +128,7 @@ def fifo_lots(account_dir, chains: Dict[Key, Chain], before=None) -> Dict[Key, L
     table = dbf.Table(str(_stcrd(account_dir)), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     table.open(dbf.READ_ONLY)
     try:
-        for rec in S.live_rows(table):
+        for rec in stock_location.rows_where(account_dir, table, "STCRD", "STKCOD", {key[0] for key in chains}):
             key = ((rec.STKCOD or "").strip(), (rec.LOCCOD or "").strip() or main)
             if key not in chains or (rec.POSOPR or "").strip() not in RECEIPT_POSOPR:
                 continue
@@ -183,7 +183,7 @@ def day_firsts(account_dir, keys: Iterable[Key], docdat) -> Dict[Key, DayFirst]:
     table = dbf.Table(str(_stcrd(account_dir)), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     table.open(dbf.READ_ONLY)
     try:
-        for rec in S.live_rows(table):
+        for rec in stock_location.rows_where(account_dir, table, "STCRD", "STKCOD", {key[0] for key in keys}):
             if rec.DOCDAT != docdat:
                 continue
             key = ((rec.STKCOD or "").strip(), (rec.LOCCOD or "").strip() or main)
@@ -205,7 +205,7 @@ def moved_that_day(account_dir, code: str, docdat, docnum: str = "") -> bool:
     table.open(dbf.READ_ONLY)
     try:
         return any(rec.DOCDAT == docdat and (rec.STKCOD or "").strip() == code and (rec.DOCNUM or "").strip() != docnum
-                   for rec in S.live_rows(table))
+                   for rec in stock_location.rows_where(account_dir, table, "STCRD", "STKCOD", {code}))
     finally:
         table.close()
 
@@ -272,7 +272,7 @@ def write(account_dir, after: Dict[Key, Chain], value_moves: Dict[Key, Decimal],
             return {name: value for name, value in values.items() if name in fields}
 
         seen = set()
-        for row in S.live_rows(table):
+        for row in stock_location.rows_where(account_dir, table, stock_location.TABLE, "STKCOD", {key[0] for key in after}):
             key = (stock_location._text(row, "STKCOD"), stock_location._text(row, "LOCCOD"))
             if key not in after or key in seen:
                 continue
@@ -305,7 +305,7 @@ def verify(account_dir, expected: Dict[Key, dict]) -> List[str]:
     table = stock_location._open(account_dir, stock_location.TABLE, dbf.READ_ONLY)
     try:
         found = {}
-        for rec in S.live_rows(table):
+        for rec in stock_location.rows_where(account_dir, table, stock_location.TABLE, "STKCOD", {key[0] for key in expected}):
             key = (stock_location._text(rec, "STKCOD"), stock_location._text(rec, "LOCCOD"))
             if key in expected and key not in found:
                 found[key] = {name: stock_location._value(rec, name) for name in expected[key]}

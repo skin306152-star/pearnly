@@ -338,7 +338,7 @@ def _verify(account_dir, docnum: str, found, source: str, target: str) -> None:
 
     head = _open(account_dir, "STTRN", dbf.READ_ONLY)
     try:
-        heads = [r for r in S.live_rows(head) if (r.DOCNUM or "").strip() == docnum]
+        heads = [r for r in stock_location.rows_where(account_dir, head, "STTRN", "DOCNUM", {docnum}) if (r.DOCNUM or "").strip() == docnum]
         if len(heads) != 1 or (heads[0].LOCCOD or "").strip() != source or (heads[0].PEOPLE or "").strip() != target:
             fail(f"{len(heads)} header rows or wrong locations", "STTRN")
     finally:
@@ -346,7 +346,7 @@ def _verify(account_dir, docnum: str, found, source: str, target: str) -> None:
     table = _open(account_dir, "STCRD", dbf.READ_ONLY)
     try:
         pairs: Dict[str, list] = {}
-        for r in S.live_rows(table):
+        for r in stock_location.rows_where(account_dir, table, "STCRD", "DOCNUM", {docnum}):
             if (r.DOCNUM or "").strip() == docnum:
                 pairs.setdefault(str(r.SEQNUM or "").strip(), []).append(
                     ((r.POSOPR or "").strip(), (r.LOCCOD or "").strip(), (r.STKCOD or "").strip(), _dec(r.XTRNQTY)))
@@ -363,7 +363,7 @@ def _verify(account_dir, docnum: str, found, source: str, target: str) -> None:
             fail(f"line {seq} is not a matching transfer pair: {rows}", "STCRD")
     journal = _open(account_dir, "GLJNL", dbf.READ_ONLY)
     try:
-        if any((r.VOUCHER or "").strip() == docnum for r in S.live_rows(journal)):
+        if any((r.VOUCHER or "").strip() == docnum for r in stock_location.rows_where(account_dir, journal, "GLJNL", "VOUCHER", {docnum})):
             fail("a journal voucher exists", "GLJNL")
     finally:
         journal.close()
