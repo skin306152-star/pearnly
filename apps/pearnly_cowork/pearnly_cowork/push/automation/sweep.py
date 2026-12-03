@@ -184,7 +184,7 @@ def run(now=None) -> dict:
             frappe.db.rollback()
             frappe.clear_messages()
             if _busy(error):
-                outcome = _later(row)
+                outcome = _later(row)  # loop-query: 只有这一轮撞上等锁的那几张才读一行（一轮最多 BATCH 张）
                 counts[outcome] = counts.get(outcome, 0) + 1
                 continue
             frappe.log_error(title="Cowork automatic push sweep failed", message=frappe.get_traceback()[-1500:])

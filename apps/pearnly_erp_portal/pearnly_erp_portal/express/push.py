@@ -432,7 +432,7 @@ def requeue(doctype, name) -> bool:
                                   for_update=True) or {}
         if row.get("ledger_state") not in contracts.OPEN_STATES or row.get("ledger_job") \
                 or row.get("ledger_target") == mrerp_contracts.LEDGER_MRERP:
-            frappe.db.rollback()
+            frappe.db.commit()  # 只做过加锁读：放掉行锁（调用方接着在对话里等别的单的结论）
             return False
         _set(doctype, name, {"ledger_state": contracts.QUEUED, "ledger_reason": ""})
         frappe.db.commit()
