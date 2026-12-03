@@ -44,6 +44,7 @@ REQUEST DBFCDX
 
 STATIC s_nLog := -1
 STATIC s_nLockSecs := 10
+STATIC s_hLocked := { => }                      // PreLock 锁住、整批写完才放的行（表:行号）
 STATIC s_cDir := ""                              // 共享增量写的账套目录(BlankFields 按字节写空白要用)
 
 PROCEDURE Main(cAction, cDir, cTable, cTag, cKey, cLog)
@@ -220,6 +221,7 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
    SET EXCLUSIVE OFF
    SET DELETED OFF
    Set(_SET_DBFLOCKSCHEME, 3)                    // VFP:与 Express 同位(11-12 实验 P0 / P1 / a0)
+   s_hLocked := { => }
    IF cAction == "UNDO"
       aDone := ReadLines(cUndo)
       Out("undone=" + iif(Undo(cDir, aOps, aDone, hHeads), ".T.", ".F."))
@@ -238,7 +240,21 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
       RETURN
    ENDIF
    BEGIN SEQUENCE WITH {| e | Break( e ) }
+      // 先锁住本批所有「比对后改」的行并逐栏比对（12-04 两台实测：Express 同时存同一件品，逐条做时先改了 STMAS、
+      // 到 STLOC 才撞上，撤回 STMAS 时它已被 Express 叠加过、撤不回）。全对上才动手，锁一直持到这批写完（CLOSE DATABASES）。
       FOR i := 1 TO Len(aOps)
+         aParts := hb_ATokens(aOps[i], "|")
+         IF aParts[1] == "S"
+            OpenTable(cDir, aParts[2], hHeads, nUndo, aDone)
+            aRes := PreLock(aParts[2], Val(aParts[3]), Pairs(aParts[4]))
+            IF ! aRes[1]
+               cFail := aRes[2]
+               lConflict := Left(cFail, 9) == "conflict="
+               EXIT
+            ENDIF
+         ENDIF
+      NEXT
+      FOR i := 1 TO iif(Empty(cFail), Len(aOps), 0)
          aParts := hb_ATokens(aOps[i], "|")
          cKind := aParts[1]
          cTable := aParts[2]
@@ -415,10 +431,11 @@ STATIC FUNCTION DoErase(cTable, nRec, nOp, nUndo, aDone)
       dbDelete()
       dbCommit()
    ENDIF
-   dbRUnlock(nRec)
+   Release(cTable, nRec)
    RETURN { .T., "" }
 
-STATIC FUNCTION DoSwap(cTable, nRec, aVals, nOp, nUndo, aDone)
+STATIC FUNCTION PreLock(cTable, nRec, aVals)
+   // 写任何字节之前：锁住这一行（不放，持到这批写完）并逐栏比对旧值
    LOCAL i, nF
    IF ! WaitLock(nRec)
       RETURN { .F., "error=row lock timeout " + cTable + ":" + LTrim(Str(nRec)) }
@@ -427,13 +444,27 @@ STATIC FUNCTION DoSwap(cTable, nRec, aVals, nOp, nUndo, aDone)
    FOR i := 1 TO Len(aVals)
       nF := FieldPos(aVals[ i ][ 1 ])
       IF nF == 0 .OR. ! Same(nF, aVals[ i ][ 2 ])
-         dbRUnlock(nRec)
+         RETURN { .F., "conflict=" + cTable + ":" + LTrim(Str(nRec)) + ":" + aVals[ i ][ 1 ] }
+      ENDIF
+   NEXT
+   s_hLocked[ cTable + ":" + LTrim(Str(nRec)) ] := .T.
+   RETURN { .T., "" }
+
+STATIC FUNCTION DoSwap(cTable, nRec, aVals, nOp, nUndo, aDone)
+   // 行已由 PreLock 锁住并比对过；这里锁内再核一次再写，写完不放锁（整批写完 CLOSE DATABASES 时一起放）
+   LOCAL i, nF
+   IF ! WaitLock(nRec)
+      RETURN { .F., "error=row lock timeout " + cTable + ":" + LTrim(Str(nRec)) }
+   ENDIF
+   dbGoto(nRec)
+   FOR i := 1 TO Len(aVals)
+      nF := FieldPos(aVals[ i ][ 1 ])
+      IF nF == 0 .OR. ! Same(nF, aVals[ i ][ 2 ])
          RETURN { .F., "conflict=" + cTable + ":" + LTrim(Str(nRec)) + ":" + aVals[ i ][ 1 ] }
       ENDIF
    NEXT
    Journal(nUndo, aDone, "S|" + cTable + "|" + LTrim(Str(nRec)) + "|" + LTrim(Str(nOp)))
    PutValues(nRec, aVals, 3)
-   dbRUnlock(nRec)
    RETURN { .T., "" }
 
 STATIC PROCEDURE PutValues(nRec, aVals, nCol)
@@ -494,8 +525,15 @@ STATIC FUNCTION DoAdd(cTable, nRec, aVals, nUndo, aDone)
       FieldPut(aNew[ i ][ 1 ], aNew[ i ][ 2 ])
    NEXT
    dbCommit()
-   dbRUnlock(nRec)
+   Release(cTable, nRec)
    RETURN { .T., "" }
+
+STATIC PROCEDURE Release(cTable, nRec)
+   // 放这一行的锁，PreLock 锁住的行除外（整批写完才放）
+   IF ! hb_HHasKey(s_hLocked, cTable + ":" + LTrim(Str(nRec)))
+      dbRUnlock(nRec)
+   ENDIF
+   RETURN
 
 STATIC FUNCTION Undo(cDir, aOps, aDone, hHeads)
    // 按撤销日志倒序撤回;每一步都锁行、锁内重读再改。撤不了的步骤记 undo_failed= 并回 .F.
@@ -545,8 +583,14 @@ STATIC FUNCTION Undo(cDir, aOps, aDone, hHeads)
                IF Same(nF, aVals[ j ][ 3 ])
                   AAdd(aBack, aVals[ j ])
                ELSEIF ! Same(nF, aVals[ j ][ 2 ])
-                  Out("undo_failed=" + aDone[ i ] + " changed " + aVals[ j ][ 1 ])
-                  lOk := .F.
+                  // 我们写完后又被别人改过（读回失败才撤、锁早已放开时 Express 同时存同一件品）：数字栏只减回我们那一份
+                  // （同 D 的撤回），其它栏留对方的新值
+                  IF dbStruct()[ nF ][ 2 ] $ "NFBYI"
+                     FieldPut(nF, FieldGet(nF) - (Val(aVals[ j ][ 3 ]) - Val(aVals[ j ][ 2 ])))
+                     Out("undo_merged=" + aDone[ i ] + " " + aVals[ j ][ 1 ])
+                  ELSE
+                     Out("undo_kept=" + aDone[ i ] + " " + aVals[ j ][ 1 ])
+                  ENDIF
                ENDIF
             NEXT
             PutValues(nRec, aBack, 2)                 // 写回旧值:旧值是空白的数字栏照样写回空白

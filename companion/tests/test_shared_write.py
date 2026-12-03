@@ -195,7 +195,7 @@ def test_a_changed_row_stops_the_whole_batch_and_keeps_nothing(book):
         W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"}), W.Add("ARTRN", 2, {"AMOUNT": Decimal("1")}),
                        W.Swap("ARTRN", 1, {"AMOUNT": (99.0, 90.0)})])   # 读到之后别人改成了 100
     assert _rows(book) == before
-    assert _rows(book, live=False)[-1][0] is True   # 追加的那行留着删除标记（同 Express 作废）
+    assert len(_rows(book, live=False)) == len(before)   # 比对在动手之前（12-04）：连追加都没做，不留删除标记的行
 
 
 def test_rollback_after_a_readback_mismatch_restores_every_live_value(book):
