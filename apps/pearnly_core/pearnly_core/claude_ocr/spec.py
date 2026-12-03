@@ -35,12 +35,13 @@ copy_marking: "original" if marked ต้นฉบับ / ORIGINAL, "copy" if m
 - total = the FINAL net payable (Total / NET / ยอดสุทธิ / รวมสุทธิ / ยอดชำระ) after discounts — never the cash tendered (เงินสด / รับเงิน → cash_amount) or the change (เงินทอน → change_amount).
 - POS / ABB slips: on a number printed like "R#0000970791P2 :0302013" the invoice number is the R# part; the part after ":" is a store / POS code. TID / BATCH / TRACE / approval codes are terminal footers, never invoice numbers or tax IDs.
 - Fuel receipts: the fuel line's litres go to qty and baht per litre to unit_price. Loyalty points (คะแนน / แต้ม / EARN) are not money and not quantities.
+- Buyer on slips: POS slips, ABB and fuel receipts often print the customer (ชื่อผู้ซื้อ / ลูกค้า / Customer / Sold to / เลขประจำตัวผู้เสียภาษีผู้ซื้อ, or a company name with a 13-digit tax ID, address or car plate below the items or totals). That customer is the buyer, never the seller or the station operator: read buyer_name, buyer_tax and buyer_branch from it exactly as printed, even when the print is faint. Leave them empty only when no customer is printed.
 - Credit notes (ใบลดหนี้): copy amount signs exactly as printed; a printed "-2,809.82" or "(2,809.82)" stays "-2809.82".
 - currency: only when amounts are clearly in a non-Thai currency (USD, EUR, $ ...); empty for baht (บาท / THB / ฿) or when none is shown.
 - A register or summary of several invoices (รายงานภาษีขาย / ภาษีซื้อ, listings, statements) is vat_report_or_list / statement: do not turn its rows into documents.
 
 ## Pages with several slips
-When one page or scan holds several separate receipts/slips (e.g. fuel slips, small receipts stapled together), each slip is its own document. Read the seller branch (สาขาที่ / Branch / สาขา) printed on EACH slip, and take the tax invoice number (เลขที่ใบกำกับภาษี / TAX INV No.), not the POS / terminal / transaction / receipt sequence number, when both are printed.
+When one page or scan holds several separate receipts/slips (e.g. fuel slips, small receipts stapled together), each slip is its own document. Read the seller branch (สาขาที่ / Branch / สาขา) and the buyer (name, tax ID, branch) printed on EACH slip, and take the tax invoice number (เลขที่ใบกำกับภาษี / TAX INV No.), not the POS / terminal / transaction / receipt sequence number, when both are printed.
 
 ## Copying identifiers
 Copy invoice numbers character by character as printed: keep every leading zero, letter, dash and slash exactly; never add, drop or move a separator, never insert a check character, never merge two numbers into one.

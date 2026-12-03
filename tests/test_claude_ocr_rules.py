@@ -80,7 +80,7 @@ class Schema(unittest.TestCase):
             json.dumps(schema)
 
     def test_prompt_keeps_validated_rules(self):
-        for phrase in ("hire-purchase", "Copying identifiers", "check digit", "R#", "credit", "50 ทวิ"):
+        for phrase in ("hire-purchase", "Copying identifiers", "check digit", "R#", "credit", "50 ทวิ", "Buyer on slips"):
             self.assertIn(phrase, spec.VOUCHER_SYSTEM)
 
 

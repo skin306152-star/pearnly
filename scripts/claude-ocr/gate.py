@@ -93,6 +93,15 @@ def _stub_frappe():
             pass
     sys.meta_path.insert(0, _Stubs())
     sys.modules["frappe"], sys.modules["frappe.utils"] = frappe, utils
+    try:
+        import werkzeug  # noqa: F401
+    except ModuleNotFoundError:  # gate 容器不装 werkzeug：ERP 采购顺带导入的原件登记只在网页请求里用它，闸门给两个空名字
+        werkzeug = types.ModuleType("werkzeug")
+        exceptions, wutils = types.ModuleType("werkzeug.exceptions"), types.ModuleType("werkzeug.utils")
+        exceptions.HTTPException = type("HTTPException", (Exception,), {})
+        wutils.redirect = lambda *a, **k: None
+        werkzeug.exceptions, werkzeug.utils, werkzeug.__path__ = exceptions, wutils, []
+        sys.modules.update({"werkzeug": werkzeug, "werkzeug.exceptions": exceptions, "werkzeug.utils": wutils})
     work = types.ModuleType("pearnly_core.execution.work")
     work.checkpoint = lambda key, state=None, body=None: None  # 闸门每次都真读，不取断点
     work.has_completed_call = lambda: False
@@ -116,8 +125,8 @@ def seen():
     return _local.items
 
 
-def _recording_read(kind, files, own_tax=None, text=None):
-    outcome = _real_read(kind, files, own_tax, text)
+def _recording_read(kind, files, own_tax=None, text=None, on_pages=None):
+    outcome = _real_read(kind, files, own_tax, text, on_pages)
     seen().append(outcome)
     return outcome
 
