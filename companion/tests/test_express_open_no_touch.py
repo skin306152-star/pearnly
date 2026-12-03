@@ -80,13 +80,28 @@ def test_a_write_never_touches_an_account_set_that_express_has_open(datat, monke
     assert _snapshot(datat) == before        # 账套一个字节没动（没写、没重建、没回滚）
 
 
-def test_without_the_probe_the_rollback_wipes_what_express_saved_meanwhile(datat, monkeypatch):
-    """记录风险本身（Express 在探测之后才打开时仍存在，留给「会话 + 差异回写」解决）：写前备份之后别人存的行，
-    整表回滚会抹掉。这条固定现状，改回滚方式时要跟着改。"""
-    monkeypatch.setattr(W, "_reindex", _express_saves_then_holds_the_tables)
-    res = W.write_purchase(_payload(), datat, allowed_sets=("DATAT",), selected_dir=str(datat), make_backup=True)
-    assert not res.ok and res.error_code == W.ERR_WAITING_LOCK
-    assert _rows(datat, "APTRN", DOCNUM=EXPRESS_DOC) == []
+def test_an_undo_keeps_what_express_saved_meanwhile(datat, monkeypatch):
+    """以前的风险（写前整表备份之后别人存的行，整表回滚会抹掉）随进货改记录式写入消失：写进去之后读回不符，按撤销日志只撤我们这一笔，
+    Express 里的人同时存的那张单留着。"""
+    from companion import shared_write as SW
+
+    real = SW.apply
+
+    def express_saves_first(account_dir, ops):
+        table = dbf.Table(str(Path(account_dir) / "APTRN.DBF"), codepage=S.CODEPAGE)
+        table.open(dbf.READ_WRITE)
+        try:
+            table.append({"DOCNUM": EXPRESS_DOC, "SUPCOD": "S001"})
+        finally:
+            table.close()
+        return real(account_dir, ops)
+
+    monkeypatch.setattr(SW, "apply", express_saves_first)
+    monkeypatch.setattr(W, "_verify", lambda *a, **k: (_ for _ in ()).throw(W._WriteError("readback", W.ERR_VERIFY)))
+    res = W.write_purchase(_payload(), datat, allowed_sets=("DATAT",), selected_dir=str(datat))
+    assert not res.ok and res.error_code == W.ERR_VERIFY
+    assert [r for r in _rows(datat, "APTRN", DOCNUM=EXPRESS_DOC) if not dbf.is_deleted(r)]
+    assert not [r for r in _rows(datat, "APTRN") if not dbf.is_deleted(r) and r.DOCNUM.strip() != EXPRESS_DOC]
 
 
 def test_a_free_account_set_is_written_as_before(datat, monkeypatch):
