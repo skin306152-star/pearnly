@@ -187,19 +187,25 @@ def prune_channels(product, *, apply, only_sites=(), blocked=(), emit=None) -> d
                 line_row["guard"] = summary["failed"][label]
                 emit("PRUNE " + json.dumps(line_row, ensure_ascii=False, sort_keys=True))
                 continue
-            done = _in_site(row["sites"][0], lambda: prune.delete([menu_id for menu_id, _ in row["deletable"]]))
-            line_row["after"] = _in_site(row["sites"][0], lambda: prune.count(product))
-            line_row.update(deleted=done["deleted"], failed=len(done["failed"]))
-            summary["deleted"] += done["deleted"]
-            if done["failed"]:
-                summary["failed"][label] = done["failed"]
-                rehearsal_failed |= rehearsal
-            for site in row["sites"]:
-                # 删完逐站回读：现在该挂的每一套都还在
-                state = _in_site(site, lambda: line_surfaces.declared(product)[0].drift())  # loop-query: 同上，逐站
-                if not line_surfaces.clean(state):
-                    summary["drift"].append(site)
+            try:
+                done = _in_site(row["sites"][0], lambda: prune.delete([menu_id for menu_id, _ in row["deletable"]]))
+                line_row["after"] = _in_site(row["sites"][0], lambda: prune.count(product))
+                line_row.update(deleted=done["deleted"], failed=len(done["failed"]))
+                summary["deleted"] += done["deleted"]
+                if done["failed"]:
+                    summary["failed"][label] = done["failed"]
                     rehearsal_failed |= rehearsal
+                for site in row["sites"]:
+                    # 删完逐站回读：现在该挂的每一套都还在
+                    state = _in_site(site, lambda: line_surfaces.declared(product)[0].drift())  # loop-query: 同上，逐站
+                    if not line_surfaces.clean(state):
+                        summary["drift"].append(site)
+                        rehearsal_failed |= rehearsal
+            except Exception as exc:
+                # 连不上站点、回读报错：记成这个频道失败，别的频道照常（演练频道失败则正式的不动）
+                summary["failed"][label] = repr(exc)[:200]
+                line_row["error"] = summary["failed"][label]
+                rehearsal_failed |= rehearsal
         summary["channels"][label] = line_row
         emit("PRUNE " + json.dumps(line_row, ensure_ascii=False, sort_keys=True))
     return summary
