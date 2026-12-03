@@ -38,11 +38,11 @@ from typing import Any, Dict, List, Optional, Tuple
 import dbf
 
 from . import account_rules
-from . import cdx_lookup
 from . import cdx_reindex
 from . import dbf_detail
 from . import dbf_remarks
 from . import dbf_writer
+from . import docno
 from . import dbf_schema as S
 from . import fiscal_period
 from . import glbal_mark
@@ -185,43 +185,11 @@ def native_docnum(account_dir, doctyp: str, prefix: str) -> Tuple[str, str]:
     current = current.pop() if len(current) == 1 else ""
     if not current.isdigit():
         raise _WriteError(f"ISRUN {doctyp}/{prefix} has no usable running number {current!r}", ERR_BOOK)
-    width, number = len(current), int(current)
-    used: Optional[set] = None   # 整表读的已用单号（用不了索引时才读，只读一次）
-    for _ in range(500):   # 一批 20 个候选号按索引查（含软删行），最多 10000 个（同收款）
-        batch = []
-        for step in range(20):
-            docnum = f"{prefix}{str(number + step).zfill(width)}"
-            if len(docnum) > 12:
-                break
-            batch.append(docnum)
-        if not batch:
-            break
-        taken = used if used is not None else _taken(account_dir, batch)
-        if taken is None:
-            head = _open(account_dir, "STTRN", dbf.READ_ONLY)
-            try:
-                used = {(r.DOCNUM or "").strip() for r in head}
-            finally:
-                head.close()
-            taken = used
-        for offset, docnum in enumerate(batch):
-            if docnum not in taken:
-                return docnum, str(number + offset + 1).zfill(width)
-        number += len(batch)
-    raise _WriteError(f"no free {prefix} number after {prefix}{current}", ERR_BOOK)
-
-
-def _taken(account_dir, docnums) -> Optional[set]:
-    """这批候选号里 STTRN 已有的（含软删行，号用过就是用过了）；用不了索引（Express 的标签不含软删行时也是）回 ``None``。"""
-    found = cdx_lookup.find_many(account_dir, "STTRN", "DOCNUM", docnums, deleted=True)
+    # 账套里已有的号（连软删行）往后跳：发号水位（docno.counter_number，12-04 方案 F）只读上次之后新增的行 + 索引里未删行，结论与整表读一致
+    found = docno.counter_number(account_dir, "STTRN", prefix, current, fits=lambda docnum: len(docnum) <= 12)
     if found is None:
-        return None
-    head = _open(account_dir, "STTRN", dbf.READ_ONLY)
-    try:
-        return {(r.DOCNUM or "").strip()
-                for r in cdx_lookup.records(head, [n for numbers in found.values() for n in numbers], live=False)}
-    finally:
-        head.close()
+        raise _WriteError(f"no free {prefix} number after {prefix}{current}", ERR_BOOK)
+    return found
 
 
 def set_running(account_dir, doctyp: str, prefix: str, following: str, rec: W.Recorder) -> None:
