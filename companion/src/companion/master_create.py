@@ -349,12 +349,15 @@ def party_balance_ops(account_dir: Path, table: str, code: str, amount: Decimal)
     照样算进去）。老表没有 ``BALANCE`` 或找不到这个码回空清单。"""
     from . import shared_write as W
 
+    from . import cdx_lookup
+
+    field = PARTY_CODE[table]
+    found = cdx_lookup.find(account_dir, table, field, code)   # 按对方码索引只读这一行；用不了索引照旧整表读
     t = _open(Path(account_dir), table, dbf.READ_ONLY)
     try:
         if "BALANCE" not in {name.upper() for name in t.field_names}:
             return []
-        field = PARTY_CODE[table]
-        for r in S.live_rows(t):
+        for r in (S.live_rows(t) if found is None else cdx_lookup.records(t, found)):
             if (getattr(r, field) or "").strip() == code:
                 return [W.Add(table, W.recno(r), {"BALANCE": Decimal(str(amount))})]
         return []
