@@ -1664,7 +1664,7 @@ export function getSessionController(sessionId: string) {
 }
 """,
     # 浮层里的提问卡（ask-card.tsx）一路引到 profile.ts，它用 Vite 的 import.meta.glob 取品牌图，这里用不到
-    "@/lib/profile": 'export const APP_NAME = "CC"; export const useProfile = () => undefined;',
+    "@/lib/profile": 'export const APP_NAME = "CC"; export const useProfile = () => undefined; export const loadProfile = async () => ({});',
 }
 
 

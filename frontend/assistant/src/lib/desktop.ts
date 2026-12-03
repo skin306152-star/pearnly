@@ -56,7 +56,7 @@ export function useHasConnections(): boolean {
 }
 
 /** 账户静音（User.mute_sounds）：系统通知照弹、不出声（C-7）；取不到当没静音。 */
-const muted = () => loadProfile().then((profile) => !!profile.mute_sounds, () => false);
+const muted = () => loadProfile().then((profile) => !!profile?.mute_sounds, () => false);
 
 /** 打开某段对话（target 是对话编号，空串 = 定时任务页，「/assistant?…」是深链接）；lib/nav.ts 的 useDeepLinks 听这个事件。 */
 export function openTarget(target: string) {
