@@ -72,6 +72,44 @@ def _open(account_dir: Path, name: str, mode):
     return t
 
 
+# ─── 记录式写入（照写，12-03）：带 ``rec``（A 层记录器，一张单一个）时不落盘，追加记进 ``rec``，一次交 runner APPLY ───────────
+# 查重、发新码同时看盘上的行与 ``rec`` 里本单待追加的行（同一张单两行同名品只建一次、PN / P 码不重发）；读回由调用方在 APPLY 后
+# 调 :func:`verify_created`。不带 ``rec`` 照旧写（开发回落与新旧逐字节比对）。
+
+
+def _pending(rec, table: str) -> List[Dict]:
+    """本单待追加到 ``table`` 的行（键大写）；没有记录器回空。"""
+    if rec is None:
+        return []
+    return [{str(k).upper(): v for k, v in row.items()} for row in rec.pending(table)]
+
+
+def _pending_code(rec, name: str, types, exempt: Optional[bool] = None, account_dir: Optional[Path] = None) -> Optional[str]:
+    """本单待追加的 STMAS 里同名（比对键同 ``stock_lookup``）、类型命中的品码。"""
+    target = stock_lookup.match_key(account_dir, name) if account_dir is not None else stock_lookup.norm(name)
+    for row in _pending(rec, "STMAS"):
+        if str(row.get("STKTYP")) not in tuple(str(t) for t in types):
+            continue
+        if stock_lookup.norm(str(row.get("STKDES") or "")) != target:
+            continue
+        if exempt is not None and (str(row.get("VATCOD") or "").strip() == EXEMPT_VATCOD) != exempt:
+            continue
+        return str(row.get("STKCOD") or "").strip() or None
+    return None
+
+
+def _append(account_dir: Path, table: str, row: Dict, rec) -> None:
+    """一行追加：带记录器记进去，不带照旧用 dbf 库直接追加。"""
+    if rec is not None:
+        rec.append(table, row, native=False)
+        return
+    t = _open(account_dir, table, dbf.READ_WRITE)
+    try:
+        t.append(row)
+    finally:
+        t.close()
+
+
 def _gv(rec, field, default=""):
     try:
         v = rec[field]
@@ -80,18 +118,20 @@ def _gv(rec, field, default=""):
     return v.strip() if isinstance(v, str) else v
 
 
-def find_item_code(account_dir: Path, name: str, *, exempt: Optional[bool] = None) -> Optional[str]:
+def find_item_code(account_dir: Path, name: str, *, exempt: Optional[bool] = None, rec=None) -> Optional[str]:
     """只读:同名非库存主档(STKTYP∈3/4/5)的 STKCOD,归一精确匹配。命中返其码。
 
     落档形与比对键都走 stock_lookup(列宽从表头现取),与库存侧共用同一口径 —— 建档侧和
     卖货侧曾各截各的,长名于是永远比不中,重复建档 + 销售死锁。
     ``exempt``:``True`` 只认免税的(VATCOD '0')、``False`` 只认不是免税的——开了「按商品记增值税」的账套,Express 的单据行
     按商品主档的税码记免税,免税行不能落到同名的应税品上,应税行也不能落到同名的免税品上(10-29 真实语料与 TEST2 实测
-    RR0000088)。不给(``None``)时照旧,不看税码。
+    RR0000088)。不给(``None``)时照旧,不看税码。``rec``:同时认本单待追加的(盘上的优先,同建档前的物理行序)。
     """
     if exempt is None:
-        return stock_lookup.first_code(account_dir, name, _NONSTOCK_TYPES)
-    return _first_by_vatcod(stock_lookup.find_rows(account_dir, name, _NONSTOCK_TYPES), exempt)
+        found = stock_lookup.first_code(account_dir, name, _NONSTOCK_TYPES)
+    else:
+        found = _first_by_vatcod(stock_lookup.find_rows(account_dir, name, _NONSTOCK_TYPES), exempt)
+    return found or (_pending_code(rec, name, _NONSTOCK_TYPES, exempt, account_dir) if rec is not None else None)
 
 
 def _first_by_vatcod(rows, exempt: bool) -> Optional[str]:
@@ -101,15 +141,15 @@ def _first_by_vatcod(rows, exempt: bool) -> Optional[str]:
 _NATIVE_ACCOUNT_ITEM_TYPES = ("4", "5")  # 会计自己建的科目码品（CC 建的一律 3 型）
 
 
-def _pick_account_template(account_dir: Path, account: str = "") -> Optional[Dict]:
+def _pick_account_template(account_dir: Path, account: str = "", rec=None) -> Optional[Dict]:
     """同账套里会计原生建的「编码 = 科目码」品（4 / 5 型、编码在科目表里）的形状字段（只读）；没有（或读不了）回 None。"""
     try:
-        return _first_account_template(account_dir, account)
+        return _first_account_template(account_dir, account, rec)
     except Exception:  # noqa: BLE001 — 读不了科目表 / 主档：照旧用随便一件非库存品
         return None
 
 
-def _first_account_template(account_dir: Path, account: str = "") -> Optional[Dict]:
+def _first_account_template(account_dir: Path, account: str = "", rec=None) -> Optional[Dict]:
     accounts = set()
     g = _open(account_dir, "GLACC", dbf.READ_ONLY)
     try:
@@ -126,25 +166,42 @@ def _first_account_template(account_dir: Path, account: str = "") -> Optional[Di
                 found.append((code, {f: _gv(r, f) for f in _CLONE_FIELDS}))
     finally:
         t.close()
+    # 本单待追加的（排在盘上的行之后，同旧写法建完即落盘的物理行序）；CC 建的一律 3 型，正常不会命中，照同一判据
+    for row in _pending(rec, "STMAS"):
+        code = str(row.get("STKCOD") or "").strip()
+        if str(row.get("STKTYP")) in _NATIVE_ACCOUNT_ITEM_TYPES and code in accounts:
+            found.append((code, {f: _pending_value(row, f) for f in _CLONE_FIELDS}))
     # 同一类科目（首位相同：5 费用、4 收入、1 资产…）的样本优先，费用品不照抄资产科目品的科目组
     same = [tpl for code, tpl in found if code[:1] == (account or "")[:1]]
     return (same or [tpl for _code, tpl in found] or [None])[0]
 
 
-def _pick_template(account_dir: Path) -> Optional[Dict]:
-    """取同账套一条真实非库存主档作克隆模板(只读)。无则 None(调用方兜底)。"""
+def _pick_template(account_dir: Path, rec=None) -> Optional[Dict]:
+    """取同账套一条真实非库存主档作克隆模板(只读)。无则 None(调用方兜底)。``rec``:盘上没有再取本单待追加的第一件
+    (旧写法建完即落盘,同一张单后建的品会抄先建的那件)。"""
     t = _open(account_dir, "STMAS", dbf.READ_ONLY)
     try:
         for r in t:
             if dbf.is_deleted(r) or str(_gv(r, "STKTYP")) not in _NONSTOCK_TYPES:
                 continue
             return {f: _gv(r, f) for f in _CLONE_FIELDS}
-        return None
     finally:
         t.close()
+    for row in _pending(rec, "STMAS"):
+        if str(row.get("STKTYP")) in _NONSTOCK_TYPES:
+            return {f: _pending_value(row, f) for f in _CLONE_FIELDS}
+    return None
 
 
-def _all_values(account_dir: Path, table: str, field: str) -> List[str]:
+def _pending_value(row: Dict, field: str):
+    """待追加行的一栏照「写进去再读出来」的样子给(同 ``_gv``:字符去两头空白;没给的栏按空)。"""
+    value = row.get(field)
+    if value is None:
+        return ""
+    return value.strip() if isinstance(value, str) else value
+
+
+def _all_values(account_dir: Path, table: str, field: str, rec=None) -> List[str]:
     """某列已用过的全部值(**含软删行**)—— 只给 _next_stkcod / _next_acccod 发新码用。
 
     删掉的商品 PN00007 在旧库存卡、旧单据明细上仍是这个码;跳过软删行发号就是把它再发一次。
@@ -152,25 +209,34 @@ def _all_values(account_dir: Path, table: str, field: str) -> List[str]:
     """
     t = _open(account_dir, table, dbf.READ_ONLY)
     try:
-        return [(_gv(r, field) or "") for r in t if _gv(r, field)]
+        found = [(_gv(r, field) or "") for r in t if _gv(r, field)]
     finally:
         t.close()
+    return found + [str(row.get(field) or "").strip() for row in _pending(rec, table) if str(row.get(field) or "").strip()]
 
 
-def _next_stkcod(account_dir: Path) -> str:
-    """生成不与现有 STKCOD 冲突的自动建档码(PN+5位序号·C(20) 容得下)。"""
-    seen = set(_all_values(account_dir, "STMAS", "STKCOD"))
+def _next_stkcod(account_dir: Path, rec=None) -> str:
+    """生成不与现有 STKCOD(含本单待追加的)冲突的自动建档码(PN+5位序号·C(20) 容得下)。"""
+    seen = set(_all_values(account_dir, "STMAS", "STKCOD", rec))
     n = 1
     while f"{_STKCOD_PREFIX}{n:05d}" in seen:
         n += 1
     return f"{_STKCOD_PREFIX}{n:05d}"
 
 
-def _find_acccod(account_dir: Path, target_account: str) -> Optional[str]:
-    """ISACC 里 ACCNUM01==目标点号账码 的 ACCCOD(主档科目联动键)。"""
+def _find_acccod(account_dir: Path, target_account: str, rec=None) -> Optional[str]:
+    """ISACC 里 ACCNUM01==目标点号账码 的 ACCCOD(主档科目联动键);``rec``:盘上没有再认本单待追加的。"""
     tgt = (target_account or "").strip()
     if not tgt:
         return None
+    found = _find_acccod_on_disk(account_dir, tgt)
+    if found or rec is None:
+        return found
+    return next((str(row.get("ACCCOD") or "").strip() for row in _pending(rec, "ISACC")
+                 if str(row.get("ACCNUM01") or "").strip() == tgt and str(row.get("ACCCOD") or "").strip()), None)
+
+
+def _find_acccod_on_disk(account_dir: Path, tgt: str) -> Optional[str]:
     t = _open(account_dir, "ISACC", dbf.READ_ONLY)
     try:
         for r in t:
@@ -190,9 +256,9 @@ def _fit_isacc(account_dir: Path, field: str, desc: str) -> str:
     return dbf_meta.fit(desc, dbf_meta.field_width(account_dir, "ISACC", field))
 
 
-def _next_acccod(account_dir: Path) -> str:
-    """生成不冲突的 ACCCOD(C(4))。Pxx 段·与现有 00NN/003X/STxx 不撞。"""
-    seen = set(_all_values(account_dir, "ISACC", "ACCCOD"))
+def _next_acccod(account_dir: Path, rec=None) -> str:
+    """生成不冲突的 ACCCOD(C(4))。Pxx 段·与现有 00NN/003X/STxx(及本单待追加的)不撞。"""
+    seen = set(_all_values(account_dir, "ISACC", "ACCCOD", rec))
     n = 1
     while f"P{n:03d}" in seen:
         n += 1
@@ -200,37 +266,36 @@ def _next_acccod(account_dir: Path) -> str:
 
 
 def _ensure_acccod(
-    account_dir: Path, target_account: str, desc: str, created: _dt.date, userid: str
+    account_dir: Path, target_account: str, desc: str, created: _dt.date, userid: str, rec=None
 ) -> str:
     """find-or-create 目标科目的 ACCCOD。无则建 ISACC 映射(METHOD='-' 简单型)。
     ACCNUM01=成本科目(บัญชีต้นทุน)、ACCNUM03=收入科目(บัญชีรายได้),均=目标账码——照搬
-    账套原生服务项的写法(两者同账码),否则商品主档"收入科目"列空白。reindex + 读回。"""
-    found = _find_acccod(account_dir, target_account)
+    账套原生服务项的写法(两者同账码),否则商品主档"收入科目"列空白。不带 ``rec``:reindex + 读回;带 ``rec``:只记追加。"""
+    found = _find_acccod(account_dir, target_account, rec)
     if found:
         return found
-    code = _next_acccod(account_dir)
-    acc = target_account.strip()
-    t = _open(account_dir, "ISACC", dbf.READ_WRITE)
-    try:
-        t.append(
-            {
-                "ACCTYP": "S",
-                "ACCCOD": code,
-                "ACCDES": _fit_isacc(account_dir, "ACCDES", desc),
-                "ACCDES2": _fit_isacc(account_dir, "ACCDES2", desc),
-                "METHOD": "-",
-                "ACCNUM01": acc,  # 成本科目
-                "ACCNUM03": acc,  # 收入科目(บัญชีรายได้)·缺它则主档收入科目列空
-                "USERID": userid,
-                "CHGDAT": created,
-            }
-        )
-    finally:
-        t.close()
+    code = _next_acccod(account_dir, rec)
+    _append(account_dir, "ISACC", _isacc_row(account_dir, code, target_account.strip(), desc, created, userid), rec)
+    if rec is not None:
+        return code
     _reindex(account_dir, "ISACC")
     if _find_acccod(account_dir, target_account) != code:
         raise ValueError(f"ISACC {code}→{target_account} readback failed")
     return code
+
+
+def _isacc_row(account_dir: Path, code: str, acc: str, desc: str, created: _dt.date, userid: str) -> Dict:
+    return {
+        "ACCTYP": "S",
+        "ACCCOD": code,
+        "ACCDES": _fit_isacc(account_dir, "ACCDES", desc),
+        "ACCDES2": _fit_isacc(account_dir, "ACCDES2", desc),
+        "METHOD": "-",
+        "ACCNUM01": acc,  # 成本科目
+        "ACCNUM03": acc,  # 收入科目(บัญชีรายได้)·缺它则主档收入科目列空
+        "USERID": userid,
+        "CHGDAT": created,
+    }
 
 
 def _reindex(account_dir: Path, table: str) -> None:
@@ -248,10 +313,10 @@ _SHAPE_UNITS = ("QUCOD", "CQUCOD", "PQUCOD", "SQUCOD")
 _SHAPE_FACTORS = ("PFACTOR", "SFACTOR")
 
 
-def _shape_defaults(account_dir: Path, unit: str = "") -> Dict:
+def _shape_defaults(account_dir: Path, unit: str = "", rec=None) -> Dict:
     """没有非库存品可抄时的结构字段:单位按票面(解析成本账套合法码),没有就取本账库存品的众数;商品组取本账库存品的
     众数(同库存品建档 `stock_defaults`);进货 / 销货换算系数 1。取不到的单位、商品组留空,不编。"""
-    defaults = stock_defaults.read(account_dir)
+    defaults = stock_defaults.read(account_dir, _pending(rec, "STMAS"))
     row: Dict = {f: 1.0 for f in _SHAPE_FACTORS}
     qucod = unit_code.resolve(account_dir, unit) or defaults.qucod
     if qucod:
@@ -275,25 +340,29 @@ def shape_gaps(account_dir: Path, stkcod: str) -> Dict:
     return _fill_shape(account_dir, have)
 
 
-def _fill_shape(account_dir: Path, row: Dict, unit: str = "") -> Dict:
+def _fill_shape(account_dir: Path, row: Dict, unit: str = "", rec=None) -> Dict:
     """``row`` 缺的形状字段(空 / 系数 0)→ 该补成什么。已有基本单位时其余单位列跟它走,不混进本账众数单位。"""
-    wanted = _shape_defaults(account_dir, unit)
+    wanted = _shape_defaults(account_dir, unit, rec)
     if row.get("QUCOD"):
         wanted.update({f: row["QUCOD"] for f in _SHAPE_UNITS})
     return {f: v for f, v in wanted.items() if not row.get(f)}
 
 
-def repair_shape(account_dir: Path, stkcod: str, gaps: Dict) -> None:
-    """只把 ``gaps``(`shape_gaps` 的结果)写进这一条主档。已在备份-回滚事务内调用;索引由调用方重建。"""
+def repair_shape(account_dir: Path, stkcod: str, gaps: Dict, rec=None) -> None:
+    """只把 ``gaps``(`shape_gaps` 的结果)写进这一条主档。不带 ``rec``:已在备份-回滚事务内调用,索引由调用方重建;
+    带 ``rec``:记成「比对后改」(旧值 = 现在读到的空 / 0,别人刚补过就整单停下)。"""
     if not gaps:
         return
-    t = _open(account_dir, "STMAS", dbf.READ_WRITE)
+    t = _open(account_dir, "STMAS", dbf.READ_ONLY if rec is not None else dbf.READ_WRITE)
     try:
         for r in S.live_rows(t):
             if (_gv(r, "STKCOD") or "").strip() == stkcod:
-                with r as rec:
+                if rec is not None:
+                    rec.swap("STMAS", dbf.recno(r) + 1, {field: (r[field], value) for field, value in gaps.items()})
+                    return
+                with r as row:
                     for field, value in gaps.items():
-                        rec[field] = value
+                        row[field] = value
                 return
     finally:
         t.close()
@@ -339,8 +408,9 @@ def ensure_item(
     unit: str = "",
     vatcod: str = "",
     exempt: Optional[bool] = None,
+    rec=None,
 ) -> str:
-    """find-or-create 非库存商品主档,返回 STKCOD。已在备份-回滚事务内调用。
+    """find-or-create 非库存商品主档,返回 STKCOD。不带 ``rec``:已在备份-回滚事务内调用;带 ``rec``:只记追加,读回见 :func:`verify_created`。
 
     禁硬编码:STKTYP/STKGRP/QUCOD/VATCOD… 从同账套模板克隆;仅覆写品名/编码/ACCCOD/审计。
     target_account=点号账码(销项→收入 / 采购→采购或费用·调用方按方向给)。
@@ -349,22 +419,22 @@ def ensure_item(
     if not nm:
         raise ValueError("ensure_item: 空品名")
 
-    found = find_item_code(account_dir, nm, exempt=exempt)
+    found = find_item_code(account_dir, nm, exempt=exempt, rec=rec)
     if found:
         return found
     if exempt:
         vatcod = EXEMPT_VATCOD  # 免税行要的服务品：建成免税的
 
-    tpl = _pick_template(account_dir)
-    acccod = _ensure_acccod(account_dir, target_account, nm, created_date, userid)
-    stkcod = _next_stkcod(account_dir)
+    tpl = _pick_template(account_dir, rec)
+    acccod = _ensure_acccod(account_dir, target_account, nm, created_date, userid, rec)
+    stkcod = _next_stkcod(account_dir, rec)
 
     # 克隆结构(禁硬编码)。只取非空值,空字段交 dbf 用列默认(避免把 "" 塞进数值列)。
     # 账里一个非库存品都没有可抄时补齐 Express 原生服务品必有的形状(_shape_defaults):10-27 实机试点账套
     # 只有库存品,建出的服务品单位空、换算系数 0,Express 进货单按码查不到它。
     # 抄来的模板自己也常缺商品组、换算系数为 0(10-28 百本回归):同样按原生形状只补空的,建出来就完整。
     row = {f: tpl[f] for f in _CLONE_FIELDS if tpl.get(f) not in ("", None)} if tpl else {}
-    row.update(_fill_shape(account_dir, row, unit))
+    row.update(_fill_shape(account_dir, row, unit, rec))
     row.update(
         {
             "STKCOD": stkcod,
@@ -389,11 +459,9 @@ def ensure_item(
     # 屏显示,4/5 型会"在库却隐身",0 型则是库存货品(会误启库存核算)。绝不默认建库存。
     row["STKTYP"] = _VISIBLE_NONSTOCK_TYPE
 
-    t = _open(account_dir, "STMAS", dbf.READ_WRITE)
-    try:
-        t.append(row)
-    finally:
-        t.close()
+    _append(account_dir, "STMAS", row, rec)
+    if rec is not None:
+        return stkcod
     _reindex(account_dir, "STMAS")
     err = verify_item_row(account_dir, stkcod)
     if err:  # 建完读不回 → 抛错,由 writer 备份回滚
@@ -430,16 +498,17 @@ def _account_name(account_dir: Path, account: str) -> str:
         t.close()
 
 
-def account_item_type(account_dir: Path, account: str) -> Optional[str]:
-    """编码 = ``account`` 的活商品的 STKTYP;没有回 None。只读。"""
+def account_item_type(account_dir: Path, account: str, rec=None) -> Optional[str]:
+    """编码 = ``account`` 的活商品的 STKTYP(``rec``:盘上没有再认本单待追加的);没有回 None。只读。"""
     t = _open(account_dir, "STMAS", dbf.READ_ONLY)
     try:
         for r in S.live_rows(t):
             if (_gv(r, "STKCOD") or "") == account:
                 return str(_gv(r, "STKTYP"))
-        return None
     finally:
         t.close()
+    return next((str(row.get("STKTYP")) for row in _pending(rec, "STMAS")
+                 if str(row.get("STKCOD") or "").strip() == account), None)
 
 
 def ensure_account_item(
@@ -450,6 +519,7 @@ def ensure_account_item(
     userid: str = S.PEARNLY_USERID,
     unit: str = "",
     name: str = "",
+    rec=None,
 ) -> Tuple[str, bool]:
     """直接记科目的明细行前,保证主档里有编码 = ``account`` 的非库存商品(照 Express 原生)。回 ``(编码, 是否本次新建)``。
 
@@ -459,7 +529,7 @@ def ensure_account_item(
     code = (account or "").strip()
     if not code:
         raise ValueError("ensure_account_item: 空科目码")
-    kind = account_item_type(account_dir, code)
+    kind = account_item_type(account_dir, code, rec)
     if kind is not None:
         if kind not in _NONSTOCK_TYPES:
             raise AccountItemIsStock(code)
@@ -467,10 +537,10 @@ def ensure_account_item(
     desc = _account_name(account_dir, code) or (name or "").strip() or code
     # 科目组、单位优先照抄这本账套原生的「编码 = 科目码」品（会计自己建的是 4 / 5 型、费用科目组，11-24 korn / 57ASCRD：
     # 类型 5、组 คช、单位 คง 或空）；没有这种样本才照抄随便一件非库存品（以前的做法，待评估）。类型仍按下面固定 3 型
-    tpl = _pick_account_template(account_dir, code) or _pick_template(account_dir)
-    acccod = _ensure_acccod(account_dir, code, desc, created_date, userid)
+    tpl = _pick_account_template(account_dir, code, rec) or _pick_template(account_dir, rec)
+    acccod = _ensure_acccod(account_dir, code, desc, created_date, userid, rec)
     row = {f: tpl[f] for f in _CLONE_FIELDS if tpl.get(f) not in ("", None)} if tpl else {}
-    row.update(_fill_shape(account_dir, row, unit))
+    row.update(_fill_shape(account_dir, row, unit, rec))
     row.update({
         "STKCOD": code,
         "STKDES": stock_lookup.storage_des(account_dir, desc),
@@ -484,11 +554,9 @@ def ensure_account_item(
     })
     _apply_unit(account_dir, row, unit)
     row["STKTYP"] = _VISIBLE_NONSTOCK_TYPE
-    t = _open(account_dir, "STMAS", dbf.READ_WRITE)
-    try:
-        t.append(row)
-    finally:
-        t.close()
+    _append(account_dir, "STMAS", row, rec)
+    if rec is not None:
+        return code, True
     _reindex(account_dir, "STMAS")
     err = verify_item_row(account_dir, code)
     if err:
@@ -530,7 +598,8 @@ def backfill_due(account_dir) -> bool:
     return int(_backfill_done().get(_backfill_key(account_dir)) or 0) < _BACKFILL_VERSION
 
 
-def backfill_account_items(account_dir: Path, *, created_date: _dt.date, userid: str = S.PEARNLY_USERID) -> List[str]:
+def backfill_account_items(account_dir: Path, *, created_date: _dt.date, userid: str = S.PEARNLY_USERID,
+                           rec=None) -> List[str]:
     """把 CC 写过的直接科目行(STKCOD 是科目表里的科目码、主档里没有这件商品)要的商品补建上,回补建的编码。
     同码已是库存品的跳过(不动人家的库存品,那几张旧单要人处理)。已在写前备份-回滚事务内调用;只读扫单头与明细。"""
     account_dir = Path(account_dir)
@@ -562,7 +631,7 @@ def backfill_account_items(account_dir: Path, *, created_date: _dt.date, userid:
     for code, r in sorted(wanted.items()):
         try:
             _code, created = ensure_account_item(account_dir, code, created_date=created_date, userid=userid,
-                                                 name=r["STKDES"])
+                                                 name=r["STKDES"], rec=rec)
         except AccountItemIsStock:
             log.warning("存量补建跳过 %s:同码已是库存品", code)
             continue
@@ -621,7 +690,7 @@ _NEG_ALLOW_FOLLOW_BOOK = ""
 _NEW_ITEM_FACTORS = {"CFACTOR": 1.0, "PFACTOR": 1.0, "SFACTOR": 1.0}
 
 
-def find_stock_item_code(account_dir: Path, name: str, *, exempt: Optional[bool] = None) -> Optional[str]:
+def find_stock_item_code(account_dir: Path, name: str, *, exempt: Optional[bool] = None, rec=None) -> Optional[str]:
     """只读:同名真库存主档(STKTYP=0·含 0 余额)的 STKCOD·归一精确。给新建前幂等查重。
 
     与 stock_sale.find_stock_item 的区别只在返回什么:那个还要结存和科目联动键来结转 COGS。
@@ -629,8 +698,10 @@ def find_stock_item_code(account_dir: Path, name: str, *, exempt: Optional[bool]
     ``exempt``:只认免税的(VATCOD '0'),同 :func:`find_item_code`(免税的库存品,如生鲜农产品)。
     """
     if exempt is None:
-        return stock_lookup.first_code(account_dir, name, (_STOCK_TYPE,))
-    return _first_by_vatcod(stock_lookup.find_rows(account_dir, name, (_STOCK_TYPE,)), exempt)
+        found = stock_lookup.first_code(account_dir, name, (_STOCK_TYPE,))
+    else:
+        found = _first_by_vatcod(stock_lookup.find_rows(account_dir, name, (_STOCK_TYPE,)), exempt)
+    return found or (_pending_code(rec, name, (_STOCK_TYPE,), exempt, account_dir) if rec is not None else None)
 
 
 def _verify_stock_item_row(account_dir: Path, stkcod: str) -> Optional[str]:
@@ -698,6 +769,7 @@ def ensure_stock_item(
     exempt: Optional[bool] = None,
     stkgrp: str = "",
     negallow: str = _NEG_ALLOW_FOLLOW_BOOK,
+    rec=None,
 ) -> StockItem:
     """find-or-create 真库存商品主档(STKTYP=0),返回 StockItem。已在备份-回滚事务内调用。
 
@@ -711,23 +783,25 @@ def ensure_stock_item(
     """
     if (code or "").strip():
         # 复核时选定了 Express 存货:只认这个码,不在就报错交人重选(不按名找、不新建)。
-        if stock_lookup.find_rows_by_code(account_dir, code, (stock_lookup.STOCK_TYPE,)):
+        if stock_lookup.find_rows_by_code(account_dir, code, (stock_lookup.STOCK_TYPE,)) or any(
+                str(row.get("STKCOD") or "").strip() == code.strip() and str(row.get("STKTYP")) == _STOCK_TYPE
+                for row in _pending(rec, "STMAS")):
             return StockItem(code.strip())
         raise StockCodeMissing(f"所选存货 {code} 在 Express 里已不存在或不是库存品,请重新选择")
     nm = (name or "").strip()
     if not nm:
         raise ValueError("ensure_stock_item: 空品名")
 
-    found = find_stock_item_code(account_dir, nm, exempt=exempt)
+    found = find_stock_item_code(account_dir, nm, exempt=exempt, rec=rec)
     if found:
         return StockItem(found)
 
     # 模板取「账套里用得最多的存货科目」那一类,且该科目须经 GLACC 判定确是存货科目;
     # 账里没库存品则抄服务品档 + 传入的存货科目组。判不出存货科目就抛,交会计 —— 见 stock_template。
-    tpl = stock_template.pick(account_dir, _STOCK_CLONE_FIELDS, acccod=acccod)
-    defaults = stock_defaults.read(account_dir)
+    tpl = stock_template.pick(account_dir, _STOCK_CLONE_FIELDS, acccod=acccod, pending=_pending(rec, "STMAS"))
+    defaults = stock_defaults.read(account_dir, _pending(rec, "STMAS"))
     qucod, guessed = _stock_unit(account_dir, unit, defaults.qucod)
-    stkcod = _next_stkcod(account_dir)
+    stkcod = _next_stkcod(account_dir, rec)
     # 主档审计列记**真实建档日**,不是发票日:这条档就是今天在这台机器上建出来的,写成发票日
     # (真机实测写成 2026-05-31,而档是 07-25 建的)等于伪造建档时间,查「谁什么时候建的」全乱。
     today = _dt.date.today()
@@ -765,13 +839,47 @@ def ensure_stock_item(
     elif exempt is False and row.get("VATCOD") == EXEMPT_VATCOD:
         row["VATCOD"] = NORMAL_VATCOD  # 应税行要的库存品，抄来的模板却是免税的：按正常税率建
 
-    t = _open(account_dir, "STMAS", dbf.READ_WRITE)
-    try:
-        t.append(row)
-    finally:
-        t.close()
+    _append(account_dir, "STMAS", row, rec)
+    made = StockItem(stkcod, True, guessed, qucod if guessed else "")
+    if rec is not None:
+        return made
     _reindex(account_dir, "STMAS")
     err = _verify_stock_item_row(account_dir, stkcod)
     if err:  # 建完读不回 → 抛错,由 writer 备份回滚
         raise ValueError(err)
-    return StockItem(stkcod, True, guessed, qucod if guessed else "")
+    return made
+
+
+# ─── 带记录器建的主档:APPLY 之后一次读回 ────────────────────────────────────────
+
+
+def created_codes(rec) -> Tuple[List[str], List[str]]:
+    """本单记录器里待追加 / 已追加的新主档:(非库存品码, 库存品码)。给 APPLY 后的 :func:`verify_created`。"""
+    nonstock, stock = [], []
+    for row in _pending(rec, "STMAS"):
+        code = str(row.get("STKCOD") or "").strip()
+        (stock if str(row.get("STKTYP")) == _STOCK_TYPE else nonstock).append(code)
+    return nonstock, stock
+
+
+def verify_created(account_dir: Path, nonstock: List[str] = (), stock: List[str] = (),
+                   accounts: Dict[str, str] = None) -> Optional[str]:
+    """APPLY 之后读回本单新建的主档(同不带记录器时每建一件就读回的那几道:码在、类型对、新库存品余额 0、ISACC 映射在)。
+    ``accounts`` = {ACCCOD: 科目码}。全对回 None,否则回第一条错误(调用方撤回整单)。"""
+    for code in nonstock:
+        err = verify_item_row(account_dir, code)
+        if err:
+            return err
+    for code in stock:
+        err = _verify_stock_item_row(account_dir, code)
+        if err:
+            return err
+    for acccod, account in (accounts or {}).items():
+        if _find_acccod(account_dir, account) != acccod:
+            return f"ISACC {acccod}→{account} readback failed"
+    return None
+
+
+def created_accounts(rec) -> Dict[str, str]:
+    """本单记录器里新建的 ISACC 映射:{ACCCOD: 科目码}。"""
+    return {str(row.get("ACCCOD") or "").strip(): str(row.get("ACCNUM01") or "").strip() for row in _pending(rec, "ISACC")}
