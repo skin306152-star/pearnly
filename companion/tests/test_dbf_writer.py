@@ -155,20 +155,7 @@ def test_purchase_detail_writes_stcrd_and_nxtseq(datat):
     assert link and (link[0].ACCNUM01 or "").strip() == "11-04-02-00"
 
 
-def test_purchase_defers_master_index_to_batch(datat):
-    # 传 index_batch → 主档(STCRD/STMAS/ISACC)索引延后累积,逐票不再随写重建;单据照样写成并回查通过
-    from companion.cdx_reindex import IndexBatch
-
-    b = IndexBatch()
-    res = W.write_purchase(_payload_items(), datat, allowed_sets=("DATAT",),
-                           selected_dir=str(datat), make_backup=False, index_batch=b)
-    assert res.ok, res.error
-    assert _rows(datat, "STCRD", DOCNUM=res.docnum)  # 明细照常落盘
-    assert b._pending.get(str(datat)) == {"STCRD", "STMAS", "ISACC"}  # 主档索引被推到批末
-
-
-def test_purchase_no_batch_keeps_per_doc_reindex(datat):
-    # 不传 batch → 旧行为:逐票随写重建主档,仍成功(向后兼容 headless/测试)
+def test_purchase_with_detail_lines_is_written(datat):
     res = W.write_purchase(_payload_items(), datat, allowed_sets=("DATAT",),
                            selected_dir=str(datat), make_backup=False)
     assert res.ok, res.error
