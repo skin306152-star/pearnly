@@ -573,31 +573,33 @@ def _write_sale_shared(account_dir, entry, payload, docdate_be, docdat, vatprd, 
         cash_missing = existing_code == master_create.CASH_CUSTOMER and not master_create._code_exists(
             account_dir, "ARMAS", "CUSCOD", master_create.CASH_CUSTOMER
         )
-        entry.customer_code = master_create.ensure_customer(account_dir, entry, created_date=docdat, userid=userid, rec=rec)
-        created_customer = bool(not existing_code) or (
-            cash_missing and entry.customer_code == master_create.CASH_CUSTOMER
-        )
-        gl_lines: list = []
-        docnum, line_modes, has_stock, notes, gl_rows = _write_all(
-            account_dir, entry, docdate_be, docdat, vatprd, base, vat, total, has_vat, userid, depcod,
-            **_located(locations, moves, costing), srv=srv, deferred_vat=deferred_vat, rec=rec, gl_lines=gl_lines,
-        )
-        stloc_expected, notes = record_locations(account_dir, moves, notes, rec=rec)
-        chain_expected = record_chains(account_dir, costing, rec=rec)
-        remarks = dbf_remarks.write(account_dir, docnum, enumerate(entry.items, start=1), rec=rec)
-        vouchers, cash_acc = [], ""
-        if journal:
-            cash_acc = next(str(ln.get("acc") or "") for ln in entry.lines
-                            if str(ln.get("side", "")).upper() == "D")
-            voucher_dep = depcod or account_rules.book(account_dir, journal).get("DEPCOD", "")
-            vouchers = pos_journal.write(
-                account_dir, journal, docnum=docnum, docdat=docdat, docdate_be=docdate_be, cash_acc=cash_acc,
-                transfers=entry.pos_transfers, userid=userid, depcod=voucher_dep,
-                departmental=_department_accounts(account_dir) if voucher_dep else frozenset(),
-                rec=rec, lines_out=gl_lines,
+        # 记录期间按码读主档(新客户的分店号 / 科目 / 账期、新品的单位)也看得见本单待追加的行(``shared_write.recording``)
+        with W.recording(rec):
+            entry.customer_code = master_create.ensure_customer(account_dir, entry, created_date=docdat, userid=userid, rec=rec)
+            created_customer = bool(not existing_code) or (
+                cash_missing and entry.customer_code == master_create.CASH_CUSTOMER
             )
-            notes = {**(notes or {}), "pos_vouchers": [item["voucher"] for item in vouchers]}
-        rec.extend(glbal_mark.ops(account_dir, gl_lines))  # 科目余额对应格标待重算（照 Express 原生，11-12）
+            gl_lines: list = []
+            docnum, line_modes, has_stock, notes, gl_rows = _write_all(
+                account_dir, entry, docdate_be, docdat, vatprd, base, vat, total, has_vat, userid, depcod,
+                **_located(locations, moves, costing), srv=srv, deferred_vat=deferred_vat, rec=rec, gl_lines=gl_lines,
+            )
+            stloc_expected, notes = record_locations(account_dir, moves, notes, rec=rec)
+            chain_expected = record_chains(account_dir, costing, rec=rec)
+            remarks = dbf_remarks.write(account_dir, docnum, enumerate(entry.items, start=1), rec=rec)
+            vouchers, cash_acc = [], ""
+            if journal:
+                cash_acc = next(str(ln.get("acc") or "") for ln in entry.lines
+                                if str(ln.get("side", "")).upper() == "D")
+                voucher_dep = depcod or account_rules.book(account_dir, journal).get("DEPCOD", "")
+                vouchers = pos_journal.write(
+                    account_dir, journal, docnum=docnum, docdat=docdat, docdate_be=docdate_be, cash_acc=cash_acc,
+                    transfers=entry.pos_transfers, userid=userid, depcod=voucher_dep,
+                    departmental=_department_accounts(account_dir) if voucher_dep else frozenset(),
+                    rec=rec, lines_out=gl_lines,
+                )
+                notes = {**(notes or {}), "pos_vouchers": [item["voucher"] for item in vouchers]}
+            rec.extend(glbal_mark.ops(account_dir, gl_lines))  # 科目余额对应格标待重算（照 Express 原生，11-12）
         parties = master_create.created_parties(rec)
         nonstock, stock = product_master.created_codes(rec)
         accounts = product_master.created_accounts(rec)
