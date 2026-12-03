@@ -285,3 +285,19 @@ def test_readback_knows_a_field_we_swapped_was_changed_after_us(book):
     assert seen == {"ours": True, "other_field": False, "other_row": False}
     assert applied.notes["moved_after_us"] == ["STMAS:1:TOTBAL"]
     assert W.moved_after_us("STMAS", 1, "TOTBAL") is False   # 读回之外不认
+
+
+def test_readback_also_knows_a_row_we_appended_was_changed_after_us(book):
+    """W4 12-04：本单新追加的行（新建库位）被 Express 紧接着改了，读回同样不判失败。"""
+    rec = W.Recorder(book)
+    h = rec.append("ARTRN", {"DOCNUM": "RR5", "AMOUNT": 5})
+    rec.update(h, {"AMOUNT": 6})
+    seen = {}
+
+    def readback(applied):
+        number = dict(rec.handles(applied))[h]
+        seen["appended"] = W.moved_after_us("ARTRN", number, "AMOUNT")
+        seen["not_written"] = W.moved_after_us("ARTRN", number, "NAME")
+
+    W.commit(rec, verify=readback)
+    assert seen == {"appended": True, "not_written": False}
