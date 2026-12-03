@@ -538,6 +538,19 @@ class ConversationBook(Base, T.TwoBooks):
         made = self.make("100")
         self.assertEqual(T.S.table("ERP Collection")[made["name"]]["book_key"], T.TEST26_COPY["key"])
 
+    def test_a_conversation_book_no_longer_connected_is_asked_not_swapped_for_the_other_one(self):
+        """12-04 拼车 O2（写错账套，直写同类）：对话选的 TEST25 此刻不在可选里（共用层回未定 + ``missing``，原来按默认换成剩下的
+        TEST）：收款三步都停下请人选账套，不写 TEST、也不改问收款日期。"""
+        self.books = [T.TEST26]
+        self.ledger[0] = {"status": "needed", "id": "", "label": "", "missing": T.TEST25["key"],
+                          "options": [{"id": T.TEST26["key"], "label": "TEST", "covers": True}]}
+        self.as_user("a@x")
+        refused = self.call(cc_tools.invoices, customer="2100883")
+        self.assertEqual((refused["status"], refused["reason"]), ("not_saved", "ledger_needed"))
+        self.assertEqual(self.call(cc_tools.methods)["reason"], "ledger_needed")
+        self.assertEqual(self.make("100")["reason"], "ledger_needed")
+        self.assertEqual(len(T.S.table("ERP Collection")), 0)
+
     def test_a_draft_in_another_book_than_the_conversations_is_not_written(self):
         self.books = [T.TEST26, T.TEST25]
         self.ledger[0] = self.ledger_of(T.TEST25, [T.TEST26, T.TEST25])

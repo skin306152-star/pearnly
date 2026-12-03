@@ -208,6 +208,19 @@ class R2_5ReplayTests(_Conversation):
         self.assertEqual((result.get("hold"), result["book"]["key"]), (E.PERIOD_OUTSIDE, self.t8))
         self.assertNotIn("payload", result)
 
+    def test_a_conversation_account_set_no_longer_connected_holds_and_never_writes_the_other_one(self):
+        """12-04 拼车 O2（写错账套）：对话建在 T.8，之后 T.8 不再连着（共用层回未定 + ``missing``）——原来按默认换成剩下的一本、
+        写了进去。现在仍按 T.8 交：不在名单里 → 停在「没有账套」，不写 T.9（同期、按日期本来会选的那本）。"""
+        self.masters(self.t9)
+        self.pin = {"status": "needed", "id": "", "label": "", "options": [{"id": self.t9, "label": "T.9"}],
+                    "missing": "gone-t8"}
+        self.assertEqual(conversation.wanted(COMPANY), "gone-t8")
+        pin = conversation.pinned(COMPANY)
+        self.assertEqual((pin["status"], pin["key"], pin["missing"]), ("set", "gone-t8", True))
+        result = self.prepare(base.doc(date="2026-06-15"))
+        self.assertEqual((result["hold"], result.get("book")), (E.NO_BOOK, None))
+        self.assertNotIn("payload", result)  # 不写 T.9
+
     def test_an_undecided_conversation_account_set_holds_on_ledger_needed(self):
         self.pin = {"status": "needed", "id": "", "label": "", "options": []}
         self.assertEqual(self.prepare(base.doc(date="2026-06-15"))["hold"], conversation.LEDGER_NEEDED)
@@ -619,6 +632,14 @@ class RecordedBookPushTests(base.PushModule):
     def test_a_document_built_in_a_conversation_records_its_account_set_when_queued(self):
         self.inside = True
         self.assertEqual(self.queue(), {"ledger_state": E.QUEUED, "ledger_book": "K-1", "ledger_book_from": "conversation"})
+
+    def test_a_conversation_account_set_no_longer_connected_is_still_the_one_recorded(self):
+        """12-04 O2：对话选的那本此刻没连上（`pinned` 的 ``missing``）：单上记的仍是它，不是剩下的那本；之后对话外的重试、名单变化
+        重判都只认它，停在「没有账套」、待处理说「对话中选定的账套未连接」（`pending._no_book_label` → `target.recorded_missing_text`）。"""
+        self.inside = True
+        self.pin = {"status": "set", "key": "K-GONE", "label": "", "options": [{"id": "K-2", "label": "B"}], "missing": True}
+        self.assertEqual(self.queue(), {"ledger_state": E.QUEUED, "ledger_book": "K-GONE", "ledger_book_from": "conversation"})
+        self.assertEqual(conversation.recorded(self.table["PUR-1"]), "K-GONE")
 
     def test_the_operator_hand_in_records_the_tasks_account_set(self):
         with conversation.for_task("TK1"), conversation.operator_handing_in():

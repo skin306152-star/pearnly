@@ -108,6 +108,12 @@ def pinned(company_row, task=None) -> dict | None:
         if frappe.db.get_value("ERP Company", company, "express_enabled"):
             return {"status": "needed", "key": "", "label": "", "options": []}
         return None
+    if found.get("missing"):
+        # 对话选定的那本此刻没连上（共用层 `ledger.resolved` 的 ``missing``，位置去掉、电脑不再报）：仍按它交给 `target.pick`，
+        # 不在名单里 → 停在「没有账套」、单上记这一本（`push.queue`），待处理照「对话中选定的账套未连接」说；之后对话外的重试、
+        # 名单变化重判也只认它，回来了就写进它——不换成剩下的那本（12-04 拼车 O2：写进了 B）
+        return {"status": "set", "key": str(found["missing"]), "label": "", "options": list(found.get("options") or ()),
+                "missing": True}
     key = str(found.get("id") or "") if found.get("status") == "set" else ""
     return {"status": "set" if key else "needed", "key": key, "label": str(found.get("label") or ""),
             "options": list(found.get("options") or ())}

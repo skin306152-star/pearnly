@@ -78,31 +78,34 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(self._ledger_writes(), [])
         self.assertEqual(self.provider.calls[-1], ("co_abc1", "2026-09", "00012", self.OWNER))
 
-    def test_a_stale_ledger_is_recomputed_and_stored_without_touching_the_activity_time(self):
-        self.row["project_ledger"] = "EXP1|gone"  # 账套从目录消失
+    def test_a_ledger_no_longer_offered_is_not_swapped_for_the_default_and_comes_back(self):
+        """12-04 拼车 O2（写错账套）：对话选的那本此刻不在可选里（位置去掉、电脑不再报）——原来按默认算、存下，名单只剩另一本时
+        对话账套就成了那一本、写进了它。现在：回未定 + ``missing``（存的那本），不存、不冲掉；它回来就又是它。没定过的照旧按默认。"""
+        self.row["project_ledger"] = "EXP1|gone"  # 选过的那本此刻不在可选里
         modified = str(self.row.modified)
         found = self.ledger.current(self.row)
-        self.assertEqual((found["status"], found["id"]), ("set", T8))
-        self.assertEqual(self._ledger_writes(), [("r2", T8, False)])
-        self.assertEqual(str(self.row.modified), modified)
-        # 没有默认（同期两本、没记住现用的）：未定，存的失效值清掉
-        self.row.update(period="2026-10", project_ledger="EXP1|gone")
+        self.assertEqual((found["status"], found["id"], found["missing"]), ("needed", "", "EXP1|gone"))
+        self.assertEqual([item["id"] for item in found["options"]], [T8, T9, T7])  # 照列可选，请人选
+        self.assertEqual(self._ledger_writes(), [])  # 不存：不把用户选的冲成空或别的一本
+        self.assertEqual((self.row["project_ledger"], str(self.row.modified)), ("EXP1|gone", modified))
+        self.assertIn("not connected right now", self.ledger.note(found))
+        self.assertIn("Do not write to any other account set", self.ledger.note(found))
+        # 它回来了（又在可选里）：就是它
+        self.row["project_ledger"] = T9
+        self.assertEqual((self.ledger.current(self.row)["status"], self.ledger.current(self.row)["id"]), ("set", T9))
+        # 没定过的（空）：照旧按默认算并存下
+        self.row["project_ledger"] = ""
         found = self.ledger.current(self.row)
-        self.assertEqual((found["status"], found["id"]), ("needed", ""))
-        self.assertEqual([item["id"] for item in found["options"]], [T8, T9, T7])
-        self.assertEqual(self._ledger_writes()[-1], ("r2", "", False))
-        # 只看不存（GET 接口）：不写
-        self.row["project_ledger"] = "EXP1|gone"
-        writes = len(self.db.writes)
-        self.assertEqual(self.ledger.current(self.row, store=False)["status"], "needed")
-        self.assertEqual(len(self.db.writes), writes)
+        self.assertEqual((found["status"], found["id"]), ("set", T8))
+        self.assertEqual(self._ledger_writes()[-1], ("r2", T8, False))
 
     def test_an_old_ledger_id_is_mapped_once_when_read_and_a_plan_with_it_is_not_changed(self):
         # 账套身份跨电脑（A 线 11-12）：Cowork 编号从「连接|键」改成与电脑无关的编号；11-12 以前存下的旧编号读时经 provider 的
         # canonical_ledger 映射成新编号并存下（只映射一次），写入计划里记着旧编号的不判 ledger_changed
         self.provider.canonical_ledger = lambda ref, value: {"OLD|t8": T8}.get(value, value)
         self.row["project_ledger"] = "OLD|t9-gone"
-        self.assertEqual(self.ledger.current(self.row)["id"], T8)  # 认不出：照失效按默认（同今天）
+        found = self.ledger.current(self.row)  # 映射不出：同失效，未定 + missing，不换成默认（12-04 O2）
+        self.assertEqual((found["status"], found["id"], found["missing"]), ("needed", "", "OLD|t9-gone"))
         self.row["project_ledger"] = "OLD|t8"
         self.row["period"] = "2026-10"  # 同期两本、没有默认：映射不出就会变成未定
         found = self.ledger.current(self.row)
@@ -360,10 +363,10 @@ class LedgerTests(unittest.TestCase):
         self.provider.canonical_ledger = lambda ref, value: {"OLD|t8": T8}.get(value, value)
         frappe.local.pearnly_assistant = {"session_id": "sesn_abc001"}
         try:
-            for stored in ("OLD|t8", "EXP1|gone", ""):
+            for stored, wanted in (("OLD|t8", T8), ("EXP1|gone", ""), ("", T8)):  # 失效的不换成默认（12-04 O2）
                 self.row["project_ledger"] = stored
                 writes = len(self.db.writes)
-                self.assertEqual(self.ledger.of_session()["id"], T8)
+                self.assertEqual(self.ledger.of_session()["id"], wanted)
                 self.assertEqual(len(self.db.writes), writes)
                 self.assertEqual(self.row["project_ledger"], stored)
         finally:

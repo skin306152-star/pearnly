@@ -110,6 +110,15 @@ class UndecidedTests(_Ledger):
             self.assertIn("pearnly_conversation_ledger", out["note"])
         self.assertEqual(self.submitted, [])
 
+    def test_a_chosen_account_set_no_longer_connected_asks_instead_of_writing_another(self):
+        """12-04 拼车 O2（写错账套，ERP 同类）：对话选的那本此刻不在可选里——共用层回未定 + ``missing``（原来按默认换成剩下的一本）。
+        Cowork 照未定停下问，不写别的哪一本，也不按模型给的另一本写。"""
+        self.ledger = {**UNDECIDED, "missing": "gone-identity"}
+        for given in ({}, {"account_set_key": T8}):
+            out = self._pushed(**given)
+            self.assertEqual((out["status"], out["reason"]), ("failed", write_scope.LEDGER_NEEDED))
+        self.assertEqual(self.submitted, [])
+
     def test_recognition_is_not_blocked_and_gets_no_target(self):
         admitted = []
         with mock.patch.object(tools, "_admit", lambda file_id, choices: admitted.append(dict(choices)) or {

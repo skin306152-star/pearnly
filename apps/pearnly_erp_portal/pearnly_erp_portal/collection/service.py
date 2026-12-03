@@ -140,8 +140,9 @@ def book_for(company_row, day):
     from pearnly_erp_portal.express import conversation
 
     picked = _picked(company_row, day)
-    if picked["reason"] == conversation.LEDGER_NEEDED:
-        pin = conversation.pinned(company_row) or {}
+    pin = conversation.pinned(company_row) or {}
+    if picked["reason"] == conversation.LEDGER_NEEDED or pin.get("missing"):
+        # 对话选定的那本此刻没连上（`conversation.pinned` 的 ``missing``）也停下请人选：不换成剩下的那本，也不改问收款日期（12-04 O2）
         raise contracts.CollectionError(LEDGER_NEEDED, {"options": [
             {"code": item["id"], "name": item.get("label") or ""} for item in pin.get("options") or ()]})
     if picked["reason"] == express_contracts.SEVERAL_BOOKS:

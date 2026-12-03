@@ -142,7 +142,7 @@ def _with_conversation_book(out, row) -> None:
     pin = conversation.pinned({"name": row.name})
     if not pin:
         return
-    if not pin["key"]:
+    if not pin["key"] or pin.get("missing"):  # 选定的那本此刻没连上：同未定，先问一次（不把它当写入目标列给 CC）
         out["conversation_account_set"] = {"status": "needed", "note": CONVERSATION_BOOK_NEEDED}
         return
     sets = out.get("account_sets") or []

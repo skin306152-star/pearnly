@@ -113,7 +113,11 @@ def _view(found, chosen) -> dict:
 
 def resolved(row) -> dict | None:
     """这段对话此刻的账套，只读不存（读接口用）：``{"status": "set" | "needed", "id", "label", "options"}``；产品没声明、
-    没挂公司回 None。存的失效（账套从目录消失、改了月份）按默认算。"""
+    没挂公司回 None。还没定过的按默认算。
+
+    存的那本此刻不在可选里（位置去掉、电脑不再报、目录里消失）：**不退回默认**，回「未定」并带 ``missing``（存的编号）——只写对话
+    选中的账套（用户口径；12-04 拼车 O2：A 的位置去掉后名单只剩 B，原来按默认把对话账套当成 B、写进了 B）。各产品照「未定」停下问，
+    或按 ``missing`` 停在「对话中选定的账套未连接」；A 回来就又是 A。用户主动改月份 / 分店另按 :func:`kept`。"""
     project = row.get("project") or ""
     found = options_of(project, row.get("period") or "", row.get("project_scope") or "",
                        row.get("user") or frappe.session.user)
@@ -123,16 +127,18 @@ def resolved(row) -> dict | None:
     ids = {item["id"] for item in found["options"]}
     if stored and stored not in ids:
         stored = canonical(project, stored)  # 旧编号读时映射一次（`current` 存下新编号）
-    chosen = stored if stored in ids else found["default"]
-    return _view(found, chosen)
+    if stored and stored not in ids:
+        return {**_view(found, ""), "missing": stored}
+    return _view(found, stored or found["default"])
 
 
 def current(row, store=True) -> dict | None:
-    """同 :func:`resolved`；``store`` 时把补算的结果存下（不改最后活动时间）。"""
+    """同 :func:`resolved`；``store`` 时把补算的结果存下（不改最后活动时间）。存的那本此刻不在可选里（``missing``）不存：
+    不把用户选的冲成空或别的一本，它回来就又是它。"""
     found = resolved(row)
     if found is None:
         return None
-    if store and found["id"] != str(row.get(FIELD) or "") and row.get("name"):
+    if store and not found.get("missing") and found["id"] != str(row.get(FIELD) or "") and row.get("name"):
         frappe.db.set_value(SESSION, row.get("name"), FIELD, found["id"], update_modified=False)
         row[FIELD] = found["id"]
     return found
@@ -284,6 +290,11 @@ NEEDED_NOTE = ("<conversation_account_set>This conversation's account set is not
                "Account sets: {options}</conversation_account_set>")
 NONE_NOTE = ("<conversation_account_set>This company has no account set this conversation can write to, so nothing "
              "can be written yet.</conversation_account_set>")
+# 存的那本此刻没连上（:func:`resolved` 的 ``missing``）：不许换一本写，等它回来或请用户在卡上重选（12-04 O2）
+MISSING_NOTE = ("<conversation_account_set>The account set chosen for this conversation is not connected right now. Do not "
+                "write to any other account set and do not suggest one by the document date. Tell the user the chosen "
+                "account set is not connected; writes resume into it once it is connected again, or the user chooses "
+                "another one on the pearnly_guide card. Account sets now connected: {options}</conversation_account_set>")
 
 
 def _listed(options) -> str:
@@ -299,6 +310,8 @@ def note(found) -> str:
         others = [item for item in found["options"] if item["id"] != found["id"]]
         return SET_NOTE.format(label=found["label"],
                                others=f" Other account sets: {_listed(others)}." if others else "")
+    if found.get("missing"):
+        return MISSING_NOTE.format(options=_listed(found["options"]) or "none")
     if not found["options"]:
         return NONE_NOTE
     return NEEDED_NOTE.format(options=_listed(found["options"]))
