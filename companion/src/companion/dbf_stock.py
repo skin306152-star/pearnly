@@ -547,7 +547,7 @@ def create_new_items(account_dir, items, found, *, userid, acccod="", rec: W.Rec
                                                         unit=str(item.get("unit") or ""), acccod=acccod, rec=rec)
             except stock_template.InventoryAccountUnfit as exc:
                 raise _WriteError(str(exc), stock_template.ERR_STOCK_GROUP) from exc
-            found[index] = stock_sale.find_stock_item(account_dir, "", made.stkcod, rec=rec)
+            found[index] = stock_sale.find_stock_item(account_dir, "", made.stkcod)
 
 
 def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, items, found, locations, moves, *,
@@ -599,7 +599,7 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
             stkcod = match["stkcod"]
             # 包装单位按 Express 主档系数换成库存单位动结存（stock_units；验收 10-25 实测「1 กล่อง = 25 เส้น」按 1 写）
             units = stock_units.resolve(account_dir, stkcod, str(item.get("unit") or ""), _dec(item.get("qty")),
-                                        item.get("factor"), rec=rec)
+                                        item.get("factor"))
             qty = units.base_qty
             signed = -qty if kind == ISSUE else qty
             place = places[seq - 1]
@@ -620,7 +620,7 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
                     float(_q2(unit_cost) if unit_cost else 0), val=float(value if kind == ISSUE else signed_value),
                     rem_bal=out.fields["MREMBAL"], rem_val=out.fields["MREMVAL"], posopr=line_posopr,
                     unit=unit, depcod=depcod, accnumdr=account if kind == ISSUE else "", accnumcr=account if kind != ISSUE else ""),
-                    unit, stock_location.location_at(locations, seq - 1), rec=rec)
+                    unit, stock_location.location_at(locations, seq - 1))
                 # 原生：明细的品名栏是单头备注（没写备注时原生写什么待实录，先照旧写品名），批次链指当前那一批、结存记写前；
                 # 增加的行成为新的一批（LOT*），NETVAL = 货值；减少的行 NETVAL 0；单价 0 的行 UNITPR / XUNITPR 空
                 row.update({"STKDES": remark or row["STKDES"], "NETVAL": float(value) if signed > 0 else 0.0, **out.fields})
@@ -650,7 +650,7 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
                     float(_q2(unit_cost) if unit_cost else 0), val=float(signed_value),
                     rem_bal=float(new_bal), rem_val=float(new_val), posopr=posopr,
                     unit=unit, depcod=depcod, accnumdr="", accnumcr=account),
-                    unit, stock_location.location_at(locations, seq - 1), rec=rec)
+                    unit, stock_location.location_at(locations, seq - 1))
                 stock_units.stamp(row, units)
                 if units.factor != 1:
                     row["UNITPR"] = float(_q2(unit_cost * units.factor))  # 交易单位（每包）的单价，同 Express 原生
