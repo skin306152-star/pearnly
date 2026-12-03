@@ -100,9 +100,7 @@ def start(key, line_user_id, reply_token, fallback_messages, wait=None, *, resum
             "user": user or getattr(getattr(frappe, "session", None), "user", "") or "", "owed": owed or "",
             "lang": getattr(frappe.local, "lang", None) or ""}, ensure_ascii=False, default=str), ex=LIFE_SECONDS)
         for topic in topics or ():
-            # sadd / smembers 由 RedisWrapper 自己加站点前缀（传未加前缀的名）；expire 是原生方法，要完整键
-            client.sadd(_TOPIC + topic, key)
-            client.expire(client.make_key(_TOPIC + topic), LIFE_SECONDS)
+            _join(client, _TOPIC + topic, key, LIFE_SECONDS)
     except Exception:  # noqa: BLE001 —— 记不下就当场回兜底：不能让人什么都收不到
         logger.warning("[line receipt] could not note the wait", exc_info=True)
         return line.reply(reply_token, list(fallback_messages or ()))
@@ -144,6 +142,17 @@ def start(key, line_user_id, reply_token, fallback_messages, wait=None, *, resum
     return True
 
 
+def _join(client, name, key, life) -> None:
+    """把这个动作挂到主题下：主题集合只延长、不缩短过期（同一主题上既有 10 分钟的 :func:`watch`，又有 70 秒的 :func:`start`，
+    后来的短的不能把前面长的挤掉，12-03 审查）。``name`` 未加前缀：``sadd`` 由 RedisWrapper 自己加站点前缀，``ttl`` / ``expire``
+    是原生方法、用完整键。"""
+    client.sadd(name, key)
+    full = client.make_key(name)
+    left = client.ttl(full)
+    if left is None or left < life:
+        client.expire(full, life)
+
+
 def watch(key, line_user_id, *, resume, args=None, topics=(), user=None, life=WATCH_SECONDS) -> bool:
     """不回复的等待（12-03 E11-B：识别完那一刻手里没有回复令牌）：记下 ``resume`` 与 ``topics``，落库处 :func:`wake` /
     :func:`wake_topic` 照样排 :func:`resume`；没有令牌，:func:`settle` 不回，产品的函数自己推送并 :func:`forget`、回 None。
@@ -157,9 +166,7 @@ def watch(key, line_user_id, *, resume, args=None, topics=(), user=None, life=WA
             "user": user or getattr(getattr(frappe, "session", None), "user", "") or "",
             "lang": getattr(frappe.local, "lang", None) or ""}, ensure_ascii=False, default=str), ex=int(life))
         for topic in topics or ():
-            name = client.make_key(_TOPIC + topic)
-            client.sadd(name, key)
-            client.expire(name, int(life))
+            _join(client, _TOPIC + topic, key, int(life))
     except Exception:  # noqa: BLE001
         logger.warning("[line receipt] could not note the watch", exc_info=True)
         return False

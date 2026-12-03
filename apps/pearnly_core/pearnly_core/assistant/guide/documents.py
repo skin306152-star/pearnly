@@ -415,9 +415,11 @@ def route(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, 
 
 
 def _route_ready(now: Mapping[str, Any]) -> bool:
-    """识别完、而且没有在等电脑读账套的票（等着的票判定还没给方向，现在判会把销售票留在采购卡、之后不再分）。"""
-    return now["stage"] != READING and bool(now["doc_ids"]) \
-        and not _fact_docs(now.get("found") or {}, card_contracts.WAITING)
+    """识别完、而且没有在等电脑读账套的票（等着的票判定还没给方向，现在判会把销售票留在采购卡、之后不再分）。只算会自己好的等待：
+    电脑没开、要更新这类要人处理的不再自己重取，等它会一直不分（12-03 审查）。"""
+    reading = [fact for fact in (now.get("found") or {}).get(card_contracts.WAITING) or ()
+               if isinstance(fact, Mapping) and card_contracts.waits_by_itself(fact.get("wait"))]
+    return now["stage"] != READING and bool(now["doc_ids"]) and not reading
 
 
 def routed(doc, found: Mapping[str, Any]) -> None:

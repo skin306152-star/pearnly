@@ -38,6 +38,7 @@ from pearnly_erp_portal.integrations import intake, line_cards, line_flow, line_
 WAITING = "intake_wait"   # 会话里排着、还没开始问的票（收单记录名）
 READING = "intake_reading"  # 等主档读完再问的票：``{收单记录名: {at, open}}``（每张只等一次）
 READ_FALLBACK = 90          # 等了这么久还没被叫醒：这个人下次有动作时放出来照出卡（秒）
+READ_KEPT = 30              # 会话里最多记几张等过的票（放出来的旧记号先删）
 # 会话里这几项是识别后的提问：答题中又点菜单重选「ซื้อ / ขาย」、取消重选时不丢（`line_flow.start` / `cancel`）
 KEPT = (line_items.ASKING, line_ask.KEY, WAITING, READING)
 # 出题器按钮的 postback 开头（= ``line_ask.ACTION``；字面量：产品地图按它认入口 line:erp:postback:precheck）
@@ -125,6 +126,8 @@ def _park(payload, doc) -> bool:
     seen = payload.setdefault(READING, {})
     if doc.name in seen:
         return False
+    for name in [name for name, row in seen.items() if not row.get("open")][:max(0, len(seen) - READ_KEPT)]:
+        seen.pop(name)  # 只留最近几张「等过一次」的记号，会话里不一直长（12-03 审查）
     try:
         topic = _read_topic(doc)
     except Exception:

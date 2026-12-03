@@ -27,7 +27,7 @@ class Redis:
     """不淘汰 Redis 的替身：set / get / getdel（原子取走）/ sadd / smembers / expire。"""
 
     def __init__(self):
-        self.values, self.sets, self.broken, self.expiry = {}, {}, False, {}
+        self.values, self.sets, self.broken, self.lives = {}, {}, False, {}
 
     def make_key(self, key):
         return "site|" + key
@@ -54,8 +54,11 @@ class Redis:
         return set(self.sets.get(self.make_key(key), ()))
 
     def expire(self, key, seconds):
-        self.expiry[key] = seconds
+        self.lives[key] = seconds
         return True
+
+    def ttl(self, key):
+        return self.lives.get(key, -1 if key in self.sets else -2)
 
     def delete(self, key):
         return 1 if self.values.pop(key, None) is not None else 0
@@ -152,8 +155,8 @@ class LineReceiptTest(unittest.TestCase):
     def setUp(self):
         REDIS.values.clear()
         REDIS.sets.clear()
+        REDIS.lives.clear()
         REDIS.broken = False
-        REDIS.expiry.clear()
         LINE.reset()
         ENQUEUED.clear()
         ERRORS.clear()
@@ -236,7 +239,7 @@ class LineReceiptTest(unittest.TestCase):
         # 过期落在集合本身（12-04：之前 expire 落在另一个键上，主题集合永不过期）
         topic = REDIS.make_key("pearnly:line:receipt-topic:cc-request:erp_masters:B1")
         self.assertIn(topic, REDIS.sets)
-        self.assertEqual(REDIS.expiry.get(topic), line_receipt.LIFE_SECONDS)
+        self.assertEqual(REDIS.lives.get(topic), line_receipt.LIFE_SECONDS)
 
     def test_resume_runs_as_the_sender_and_settles_only_when_there_is_an_answer(self):
         seen = []
@@ -272,6 +275,9 @@ class LineReceiptTest(unittest.TestCase):
         self.assertEqual(line_receipt.wake_topic("cc-request:erp_masters:B1"), 1)
         line_receipt.resume("erp:intake-read:LI-1")
         self.assertEqual((seen, LINE.sent), ([("LI-1", "a@x")], []))
+        # 同一主题上后来一个 70 秒的等待不把 10 分钟的挤短（12-03 审查）
+        line_receipt.start("k-save", "U1", "tok-9", FALLBACK, resume="product.resume", topics=["cc-request:erp_masters:B1"])
+        self.assertEqual(REDIS.ttl("site|" + line_receipt._TOPIC + "cc-request:erp_masters:B1"), line_receipt.WATCH_SECONDS)
         self.assertTrue(line_receipt.forget("erp:intake-read:LI-1"))
         self.assertFalse(line_receipt.watch("", "U1", resume="x"))
         self.assertFalse(line_receipt.watch("k", "U1", resume=""))
