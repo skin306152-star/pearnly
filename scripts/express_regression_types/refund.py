@@ -212,6 +212,20 @@ def _payload(acct, head, against, code, master, loccod, base, vat, total, rate, 
 
 
 def write(payload: dict, book: Path):
+    from types import SimpleNamespace
+
+    from companion import dbf_refund as R
     from companion import dbf_sales as WS
 
-    return WS.write_sale(payload, book, allowed_sets=(book.name,), selected_dir=str(book), make_backup=False)
+    res = WS.write_sale(payload, book, allowed_sets=(book.name,), selected_dir=str(book), make_backup=False)
+    if res.ok and hasattr(R, "_existing_scan"):
+        # 判重的两种读法在这本真账套上比一次（照写第二轮提速）：按发号水位只读挂原单的那几行 vs 整表读（标准答案），都要认出刚写的这张
+        from companion import dbf_schema as S
+        from companion.sales_adapter import build_sales_entry
+
+        entry, day = build_sales_entry(payload), S.be_yymmdd_to_greg(str(payload["docdate_be"]))
+        fast, full = R.existing(book, entry, day), R._existing_scan(book, entry, day)
+        if fast != full or not fast or fast[0] != res.docnum:
+            return SimpleNamespace(ok=False, docnum=res.docnum, error_code="DEDUPE_READ_MISMATCH",
+                                   error=f"duplicate check by mark {fast} vs whole table {full}, written {res.docnum}")
+    return res
