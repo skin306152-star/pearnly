@@ -28,12 +28,6 @@
   "READ_WRITE": 4,
   "old_write": 3
  },
- "dbf_writer.py": {
-  "READ_WRITE": 3,
-  "append_native": 1,
-  "reindex": 1,
-  "old_write": 4
- },
  "glbal_mark.py": {
   "READ_WRITE": 1,
   "append_native": 1,

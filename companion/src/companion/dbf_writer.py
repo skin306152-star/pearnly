@@ -15,9 +15,6 @@ double(VFP `B`)·日期存公历。
 
 from __future__ import annotations
 
-import os
-import shutil
-import tempfile
 import time
 from decimal import Decimal
 from pathlib import Path
@@ -169,16 +166,16 @@ def _next_docnum(aptrn, prefix: str, docdate_be: str) -> str:
 
 
 def _bump_isrun(
-    account_dir: Path, prefix: str, jnltyp: str = S.JNLTYP_PURCHASE, rec=None
+    account_dir: Path, prefix: str, jnltyp: str = S.JNLTYP_PURCHASE, *, rec: W.Recorder
 ) -> None:
     """该单别计数器 +1(Express 内部连号;DOCNUM 仍按当日序号生成)。无该行则跳过。
 
     软删的计数器行不是 Express 在用的那条,写它等于计数器白涨(且掩盖"这套账没有该单别"
     这个事实)。找不到活行就跳过 —— 与原行为一致,只是不再往幽灵行上写。
 
-    ``rec``(记录式写入):记成比对后改——锁内还是读到的那个号才换,Express 同时存了这个单别的单(改过计数器)→ 冲突整单撤回、稍后再写。
+    记进记录器 ``rec``,记成比对后改——锁内还是读到的那个号才换,Express 同时存了这个单别的单(改过计数器)→ 冲突整单撤回、稍后再写。
     """
-    t = _open(account_dir, "ISRUN", dbf.READ_ONLY if rec is not None else dbf.READ_WRITE)
+    t = _open(account_dir, "ISRUN", dbf.READ_ONLY)
     try:
         for r in S.live_rows(t):
             if (r.PREFIX or "").strip() == prefix and (
@@ -190,74 +187,10 @@ def _bump_isrun(
                     nxt = int(cur) + 1
                 except ValueError:
                     return
-                if rec is not None:
-                    rec.swap("ISRUN", W.recno(r), {"DOCNUM": (r["DOCNUM"], str(nxt).zfill(width))})
-                    return
-                with r as row:
-                    row.DOCNUM = str(nxt).zfill(width)
+                rec.swap("ISRUN", W.recno(r), {"DOCNUM": (r["DOCNUM"], str(nxt).zfill(width))})
                 return
     finally:
         t.close()
-
-
-# 选择性备份只复制这些扩展名(表数据 + 复合索引 + 备注),够 _restore 整表还原。
-_BACKUP_EXTS = (".DBF", ".CDX", ".FPT")
-
-
-# 选择性备份放本机(2026-09-28 实测:放在账套旁的共享盘上,一张单备份 5.6–7.4 秒、删快照 1.3 秒,
-# 占整张单 10–12 秒的大半;放本机只从共享盘读一遍,删快照也不走网络)。快照只在写盘事务窗口内有用,
-# 成功或回滚后即删;进程中途被杀留下的,下次备份时清掉 7 天前的。
-_LOCAL_BACKUP_KEEP_S = 7 * 24 * 3600
-
-
-def _local_backup_root() -> Path:
-    base = os.environ.get("PEARNLY_WRITE_BACKUP_DIR") or (
-        os.path.join(os.environ["LOCALAPPDATA"], "Pearnly", "write-backups")
-        if os.environ.get("LOCALAPPDATA")
-        else os.path.join(tempfile.gettempdir(), "pearnly-write-backups")
-    )
-    root = Path(base)
-    root.mkdir(parents=True, exist_ok=True)
-    cutoff = time.time() - _LOCAL_BACKUP_KEEP_S
-    for old in root.iterdir():
-        try:
-            if old.is_dir() and old.stat().st_mtime < cutoff:
-                shutil.rmtree(old, ignore_errors=True)
-        except OSError:
-            continue
-    return root
-
-
-def _backup(account_dir: Path, tables: Optional[tuple] = None) -> Path:
-    """写前备份。`tables` 非空 → 只复制这些表的数据/索引/备注文件到本机(选择性备份,远快于
-    整账套 copytree);为 None → 整目录复制到账套旁(向后兼容其它调用方)。
-    `_restore` 遍历备份目录里的文件还原,天然兼容选择性备份(只还原备过的表)。
-    """
-    parent = account_dir.parent if tables is None else _local_backup_root()
-    dest = parent / f"{account_dir.name}_pearnly_bak_{time.strftime('%Y%m%d-%H%M%S')}"
-    n = 0
-    while dest.exists():
-        n += 1
-        dest = parent / f"{account_dir.name}_pearnly_bak_{time.strftime('%Y%m%d-%H%M%S')}_{n}"
-    if tables is None:
-        shutil.copytree(account_dir, dest)
-        return dest
-    wanted = {t.upper() for t in tables}
-    dest.mkdir(parents=True)
-    for src in account_dir.iterdir():
-        if (
-            src.is_file()
-            and src.stem.upper() in wanted
-            and src.suffix.upper() in _BACKUP_EXTS
-        ):
-            shutil.copy2(src, dest / src.name)
-    return dest
-
-
-def _restore(account_dir: Path, backup_dir: Path) -> None:
-    for src in backup_dir.iterdir():
-        if src.is_file():
-            shutil.copy2(src, account_dir / src.name)
 
 
 class StepClock:
@@ -286,25 +219,16 @@ class StepClock:
         )
 
 
-def _discard_backup(backup_dir: Optional[Path]) -> None:
-    """事务收尾 → 删 per-write 快照。安全网只在写盘事务窗口内有用:校验通过(已提交)或
-    已 _restore(已回滚)后,快照即死重;不删则每张票在账套盘留一份,日积月累吃满磁盘。
-    账套级恢复另有夜间 PACK 快照(保留最近 K 份)兜底,与此无关。"""
-    if backup_dir:
-        shutil.rmtree(backup_dir, ignore_errors=True)
-
-
 def write_purchase(
     payload: Dict[str, Any],
     account_dir: str | Path,
     *,
     userid: str = S.PEARNLY_USERID,
     depcod: str = "",
-    make_backup: bool = True,
     allowed_sets: tuple = ALLOWED_ACCOUNT_SETS,
     selected_dir: str = "",
     expected_company: str = "",
-    index_batch=None,
+    **retired,
 ) -> DbfWriteResult:
     """把一张采购票直写进账套 DBF。失败整体回滚,绝不留半截单。
 
@@ -312,9 +236,13 @@ def write_purchase(
     selected_dir=写盘目录(C2)+ expected_company=目标 ISINFO 公司(防同尾目录串账套)。
 
     记录式写入(``shared_write``,Express 开着单据窗口也照写,12-03):写前检查与业务计算不变,要动的行记成操作清单,一次交 runner
-    共享加锁执行、索引随写随更;读回不符按撤销日志撤回。不整表备份、不整表重建、不整份拷回;``make_backup`` / ``index_batch``
-    不再用,留着与销货、退货、库存单同一个调用口。
+    共享加锁执行、索引随写随更;读回不符按撤销日志撤回。不整表备份、不整表重建、不整份拷回。
+
+    ``retired``:以前的 ``make_backup`` / ``index_batch``(整表备份、批末重建索引,都已删)——老调用方还在传,收下不用;别的键照常报错。
     """
+    unknown = set(retired) - {"make_backup", "index_batch"}
+    if unknown:
+        raise TypeError(f"write_purchase() got unexpected keyword arguments {sorted(unknown)}")
     clock = StepClock("purchase")
     v = validate_purchase_payload(payload, allowed=allowed_sets)
     if not v.ok:
@@ -436,11 +364,6 @@ def write_purchase(
         existing_code=existing_code, clock=clock)
 
 
-def _rec(rec) -> dict:
-    """传给下层写函数的记录器参数:没有记录器时一个参数都不多传(旧写法与下层签名一字不差)。"""
-    return {} if rec is None else {"rec": rec}
-
-
 def _write_purchase_shared(account_dir, entry, payload, docdat, vatprd, base, vat, total, has_vat, prefix, userid, depcod, *,
                            srv, deferred_vat, records_vat, locations, existing_code, clock) -> DbfWriteResult:
     """记录式写入一张采购票(``shared_write``):与旧写法同一套行的算法记成操作清单 → ``W.commit``(探独占 → APPLY → 读回,
@@ -552,19 +475,14 @@ def _error_code(e: Exception) -> str:
     return ERR_WRITE
 
 
-def _writable(account_dir, name: str, rec):
-    """要写的表:旧写法读写打开;记录式写入只读打开(取栏位、读现值),写的内容记进 ``rec``。"""
-    return _open(account_dir, name, dbf.READ_WRITE if rec is None else dbf.READ_ONLY)
+def _writable(account_dir, name: str, rec: W.Recorder):
+    """要写的表:只读打开(取栏位、读现值),写的内容记进记录器 ``rec``。"""
+    return _open(account_dir, name, dbf.READ_ONLY)
 
 
-def _append(table, name: str, rec, row: dict, *, native: bool) -> None:
-    """追加一行:``native`` 同 ``S.append_native``(行号类栏右对齐),否则同 ``table.append``。有 ``rec`` 只记不写。"""
-    if rec is not None:
-        rec.append(name, row, native=native)
-    elif native:
-        S.append_native(table, row)
-    else:
-        table.append(row)
+def _append(table, name: str, rec: W.Recorder, row: dict, *, native: bool) -> None:
+    """追加一行记进 ``rec``:``native`` 同 ``S.append_native``(行号类栏右对齐),否则同 ``table.append``。``table`` 留着与调用口一致。"""
+    rec.append(name, row, native=native)
 
 
 def _vat_branch(table, orgnum: int) -> dict:
@@ -789,49 +707,6 @@ def _update_apbal(
     finally:
         t.close()
     return {}
-
-
-def _reindex(account_dir: Path, tables=S.WRITE_TABLES) -> None:
-    """重建 CDX。优先后台 Harbour runner(真重建 Express CDX);runner 不在(未发版/
-    兼容机)→ 回落旧 dbf reindex(对 CDX 无效·靠夜间 PACK 兜)。runner 失败抛错触发回滚。"""
-    if cdx_reindex.runner_available():
-        try:
-            cdx_reindex.reindex(account_dir, tables)
-        except cdx_reindex.CdxBusyError as e:
-            raise _WriteError(str(e), ERR_WAITING_LOCK) from e
-        except cdx_reindex.CdxReindexError as e:
-            raise _WriteError(str(e), ERR_INDEX) from e
-        return
-    if not cdx_reindex.dbf_fallback_allowed():
-        # 正式包缺重建程序：不写（只改 DBF 不重建 CDX，Express 开单据报 -330 后退出，10-25），整单回滚、转人工
-        raise _WriteError(f"cdx_reindex_runner missing: {cdx_reindex.runner_path()}", ERR_REINDEX_UNAVAILABLE)
-    log.warning("cdx_reindex_runner 不在,回落 dbf reindex(仅开发 / 测试开关 %s=1)", cdx_reindex.DBF_FALLBACK_ENV)
-    for name in tables:
-        t = _open(account_dir, name, dbf.READ_WRITE)
-        try:
-            t.reindex()
-        finally:
-            t.close()
-
-
-def _reindex_or_defer(
-    account_dir, write_tables, detail_n, party_table, index_batch, more=()
-) -> None:
-    """逐票重建交易表;主档(明细/商品/科目 + 新建对手方)按是否批量决定逐票或批末重建。
-
-    index_batch 非空:逐票只重建交易表(够 _verify_index 回查 + ack),主档累积到队列空一次性
-    重建(消逐票 N 次主档重建的间隔卡顿·见 cdx_reindex.IndexBatch);为空:逐票全量重建。
-    party_table 为新建对手方主档(ARMAS/APMAS),无则空串。
-    """
-    extra = S.MASTER_EXTRA_TABLES if detail_n else ()
-    if party_table:
-        extra += (party_table,)
-    extra += tuple(more)  # 载荷 4 动过 STLOC(新建了品 × 仓的行要进 Express 的索引)
-    if index_batch is not None and extra:
-        _reindex(account_dir, write_tables)
-        index_batch.add(account_dir, extra)
-    else:
-        _reindex(account_dir, write_tables + extra)
 
 
 def _located(locations, moves=None, costing=None) -> dict:
