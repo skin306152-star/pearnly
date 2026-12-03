@@ -35,16 +35,17 @@ def _lines(doc, purchase):
     return out
 
 
-def to_raw(read, doc, label):
+def to_raw(read, doc, label, own_tax=None):
     """标准格式的一张单 → ERP 采购 / 销售提示词要的原始字段（字段名照各自 PROMPT）。"""
     purchase = label.startswith("purchase")
+    doc = claude_kinds.with_own_buyer(doc, own_tax)  # 票上印着本公司做买方：买方就是本公司（用户 12-03）
     printed = {"subtotal": _num(doc.get("subtotal")), "discount": _num(doc.get("discount")), "vat": _num(doc.get("vat")),
                "total": _num(doc.get("total"))}
     raw = {"doc_no": doc.get("invoice_number"), "doc_date": doc.get("date"), "doc_date_raw": doc.get("date_raw"),
            "buyer_tax_id": doc.get("buyer_tax"), "buyer_name": doc.get("buyer_name"), "discount_total": _num(doc.get("discount")),
            "printed": printed, "lines": _lines(doc, purchase), "is_document": True,
            # 票种换成全平台码（与 Cowork 的 Claude 路线同一张对照）：ERP 按它定抵不抵进项
-           "document_type": claude_kinds.document_type(read.get("doc_kind"), doc)}
+           "document_type": claude_kinds.document_type(read.get("doc_kind"), doc, own_tax)}
     vat = printed["vat"]
     has_vat = bool(vat and vat not in ("0", "0.00")) or doc.get("price_mode") == "inclusive"
     if purchase:
@@ -93,7 +94,7 @@ def read_all(images, *, structured, review, label, finish=None, progress=None, o
         return [({"not_document": True, "lines": []}, [], model)]
     found = []
     for doc in docs:
-        result = structured(to_raw(read, doc, label))
+        result = structured(to_raw(read, doc, label, own_tax))
         if result:
             result.pop("additional_documents", None)
             result["claude"] = {"escalated": outcome.get("escalated"), "usd": outcome.get("usd"), "where": outcome.get("where")}

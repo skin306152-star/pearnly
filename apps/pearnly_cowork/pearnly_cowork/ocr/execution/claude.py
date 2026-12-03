@@ -35,11 +35,13 @@ def _subtotal(doc):
     return _s(doc.get("subtotal"))
 
 
-def invoice(read, doc, copy):
+def invoice(read, doc, copy, own_tax=""):
+    """一张单 → Cowork 的发票字段。``own_tax`` 是本工作空间的税号：票上印着本公司做买方就补进买方税号（`claude_kinds.with_own_buyer`）。"""
     kind = read.get("doc_kind")
+    doc = claude_kinds.with_own_buyer(doc, own_tax)
     currency = _s(doc.get("currency")).strip()
     return {
-        "document_type": claude_kinds.document_type(kind, doc), "is_not_invoice": read.get("entry") != "enter" and kind not in POLICY_KINDS,
+        "document_type": claude_kinds.document_type(kind, doc, own_tax), "is_not_invoice": read.get("entry") != "enter" and kind not in POLICY_KINDS,
         "is_copy_or_duplicate": copy, "document_flag": "withholding_certificate" if kind == "withholding_certificate" else "",
         "doc_kind": _s(kind),
         "invoice_number": doc.get("invoice_number"), "date": doc.get("date"), "date_raw": _s(doc.get("date_raw")),
@@ -56,8 +58,8 @@ def invoice(read, doc, copy):
     }
 
 
-def to_pipeline(outcome, page_count, anchor_year):
-    """标准格式 → PipelineResult（每个实体页一条）。"""
+def to_pipeline(outcome, page_count, anchor_year, own_tax=""):
+    """标准格式 → PipelineResult（每个实体页一条）。``own_tax``：本工作空间税号（判买方，见 :func:`invoice`）。"""
     read = outcome.get("read") or {}
     copy = read.get("copy_marking") == "copy"
     unread = set(outcome.get("pages_unread") or ())
@@ -66,7 +68,7 @@ def to_pipeline(outcome, page_count, anchor_year):
     by_page = {}
     for doc in read.get("documents") or []:
         page = doc.get("page") if isinstance(doc.get("page"), int) and 1 <= doc["page"] <= page_count else 1
-        by_page.setdefault(page, []).append(invoice(read, doc, copy))
+        by_page.setdefault(page, []).append(invoice(read, doc, copy, own_tax))
     pages = []
     for number in range(1, page_count + 1):
         found = by_page.get(number) or []
@@ -112,7 +114,7 @@ def evidence(outcome):
     return rows
 
 
-def recognize(content, filename, page_count, anchor_year, on_pages=None):
+def recognize(content, filename, page_count, anchor_year, on_pages=None, own_tax=""):
     """返回 ``(pipeline_json, evidence)``（与 ``forward.recognize`` 同形）。读不出时抛 ``Deferred`` 交工作单重试。
     ``on_pages(已读完几页, 共几页)``：长文件分段读时每段读完报一次（``claude_ocr.segments``）。"""
     from pearnly_core.execution.errors import Deferred
@@ -126,10 +128,10 @@ def recognize(content, filename, page_count, anchor_year, on_pages=None):
     if not outcome.get("read"):
         raise Deferred("claude_no_result", delay=30)
     outcome.setdefault("seconds", round(time.monotonic() - started, 2))
-    return to_pipeline(outcome, page_count, anchor_year).model_dump_json(), evidence(outcome)
+    return to_pipeline(outcome, page_count, anchor_year, own_tax).model_dump_json(), evidence(outcome)
 
 
-def recognize_original(stored, filename, page_count, anchor_year, on_pages=None):
+def recognize_original(stored, filename, page_count, anchor_year, on_pages=None, own_tax=""):
     """原件存在甲骨文（ADR-023，``files.service.edge_original``）：只交 ``(对象名, sha256)``，甲骨文读文件、转正、渲染、交 Claude。
     返回同 :func:`recognize`。甲骨文连不上抛 ``Deferred``（原件就在那台上，等它回来再读）。"""
     from pearnly_core.execution.errors import Deferred
@@ -139,7 +141,7 @@ def recognize_original(stored, filename, page_count, anchor_year, on_pages=None)
     if not outcome.get("read"):
         raise Deferred("claude_no_result", delay=30)
     outcome.setdefault("seconds", round(time.monotonic() - started, 2))
-    return to_pipeline(outcome, page_count, anchor_year).model_dump_json(), evidence(outcome)
+    return to_pipeline(outcome, page_count, anchor_year, own_tax).model_dump_json(), evidence(outcome)
 
 
 def recognize_table(document, anchor_year):

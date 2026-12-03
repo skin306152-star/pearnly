@@ -116,6 +116,8 @@ def _recognize(doc, frozen, examples, source):
             # 分段读完一段报一次真实页数（与谷歌路线同一个缓存与推送；``pages_reached`` 记的是「到第 N 页时前 N−1 页读完」）
             store.pages_reached(doc.name, done + 1)
 
+        # 本工作空间税号：票上印着本公司做买方时判完整税票（`claude_kinds.with_own_buyer`，用户 12-03）
+        own_tax = frappe.db.get_value("Cowork Workspace", doc.workspace, "tax_id") or ""
         with core_work.step("claude"):
             if source.kind == "document":
                 document = extract_table(read_bytes(source), source.filename)
@@ -127,10 +129,10 @@ def _recognize(doc, frozen, examples, source):
             elif edge_original(source):
                 # 原件存在甲骨文（ADR-023）：只交对象名与 sha256，甲骨文自己读文件、渲染、交 Claude，原件字节不经过这台。
                 pipeline, evidence = claude.recognize_original(edge_original(source), source.filename,
-                                                               int(doc.page_count), year, on_pages=on_pages)
+                                                               int(doc.page_count), year, on_pages=on_pages, own_tax=own_tax)
             else:
                 pipeline, evidence = claude.recognize(read_bytes(source), source.filename, int(doc.page_count), year,
-                                                      on_pages=on_pages)
+                                                      on_pages=on_pages, own_tax=own_tax)
         with core_work.step("freeze"):
             return _freeze_result(doc, None, frozen, examples, remote=(pipeline, evidence))
     environment = frozen["environment"]

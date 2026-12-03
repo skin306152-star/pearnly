@@ -402,6 +402,61 @@ class Kinds(unittest.TestCase):
         self.assertNotIn("notes", noted)
 
 
+class OwnBuyer(unittest.TestCase):
+    """本公司税号判买方（`claude_kinds.own_buyer` / `with_own_buyer`，用户 12-03「点采购后，那买方肯定是当前账套」）。"""
+    OWN = "0105500000123"  # 虚构
+    STATION = "0105500000999"  # 虚构的油站
+
+    def kind(self, kind, own=OWN, **fields):
+        from pearnly_core.tax_documents import claude_kinds
+        return claude_kinds.document_type(kind, {"seller_tax": self.STATION, **fields}, own)
+
+    def test_own_tax_anywhere_but_the_seller_makes_a_full_tax_invoice(self):
+        from pearnly_core.tax_documents import codes
+        self.assertEqual(self.kind("fuel_receipt"), codes.SIMPLIFIED_TAX_INVOICE)  # 没印买方
+        self.assertEqual(self.kind("fuel_receipt", notes="operator 0105-5000-00123 plate 82-0727"), codes.TAX_INVOICE)
+        self.assertEqual(self.kind("fuel_receipt", buyer_name="บริษัท ก จำกัด 0105500000123"), codes.TAX_INVOICE)
+        self.assertEqual(self.kind("fuel_receipt", buyer_tax="0105500000128"), codes.TAX_INVOICE)  # 买方栏读错一位
+        self.assertEqual(self.kind("receipt_tax_invoice", price_mode="inclusive", notes=self.OWN), codes.TAX_INVOICE)
+
+    def test_no_upgrade_without_evidence_or_for_own_sales_or_plain_receipts(self):
+        from pearnly_core.tax_documents import claude_kinds, codes
+        self.assertEqual(self.kind("fuel_receipt", own="", notes=self.OWN), codes.SIMPLIFIED_TAX_INVOICE)  # 公司没有税号
+        self.assertEqual(self.kind("fuel_receipt", own="0" * 13, notes="0" * 13), codes.SIMPLIFIED_TAX_INVOICE)
+        # 交易号里嵌着本公司税号那几位数字，不是税号
+        self.assertEqual(self.kind("fuel_receipt", notes="Tran No F33SMP2026010550000012399"), codes.SIMPLIFIED_TAX_INVOICE)
+        # 销售：卖方就是本公司（热敏组 57 张自家简易税票），不当成印了买方
+        sale = claude_kinds.document_type("fuel_receipt", {"seller_tax": self.OWN, "notes": self.OWN}, self.OWN)
+        self.assertEqual(sale, codes.SIMPLIFIED_TAX_INVOICE)
+        # 印着另一家买方的不改；普通收据（没有税票标题）印了买方也不是税票
+        other = {"seller_tax": self.STATION, "buyer_tax": "0105500000777", "notes": self.OWN}
+        self.assertEqual(claude_kinds.with_own_buyer(other, self.OWN)["buyer_tax"], "0105500000777")
+        self.assertEqual(self.kind("receipt", notes=self.OWN), codes.RECEIPT)
+
+    def test_with_own_buyer_fills_the_buyer_tax_and_leaves_the_input_alone(self):
+        from pearnly_core.tax_documents import claude_kinds
+        doc = {"seller_tax": self.STATION, "buyer_tax": None, "notes": self.OWN}
+        filled = claude_kinds.with_own_buyer(doc, self.OWN)
+        self.assertEqual(filled["buyer_tax"], self.OWN)
+        self.assertIsNone(doc["buyer_tax"])
+        self.assertIs(claude_kinds.with_own_buyer(doc, ""), doc)
+
+    def test_erp_and_cowork_take_the_company_tax(self):
+        import types
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps/pearnly_erp_portal"))
+        sys.modules.setdefault("frappe", types.ModuleType("frappe"))
+        from pearnly_erp_portal.recognition import claude as erp_claude
+        from pearnly_core.tax_documents import codes
+        slip = {"seller_tax": self.STATION, "notes": self.OWN, "vat": "43.90", "total": "671.00", "lines": []}
+        raw = erp_claude.to_raw({"doc_kind": "fuel_receipt"}, slip, "purchase", self.OWN)
+        self.assertEqual((raw["document_type"], raw["buyer_tax_id"]), (codes.TAX_INVOICE, self.OWN))
+        self.assertEqual(erp_claude.to_raw({"doc_kind": "fuel_receipt"}, slip, "purchase")["document_type"],
+                         codes.SIMPLIFIED_TAX_INVOICE)
+        source = (ROOT / "apps/pearnly_cowork/pearnly_cowork/ocr/execution/workflow.py").read_text()
+        self.assertIn('frappe.db.get_value("Cowork Workspace", doc.workspace, "tax_id")', source)
+        self.assertEqual(source.count("own_tax=own_tax"), 2)  # 原件在甲骨文、原件在本站两条都带
+
+
 class EveryEntry(unittest.TestCase):
     def test_every_google_recognition_entry_checks_the_claude_route(self):
         """三个产品里调谷歌识别的每个入口都先看站点选的路线（ADR-022）；新加入口忘了接，这里就红。"""
