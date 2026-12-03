@@ -256,15 +256,41 @@ def device_records(text: str) -> dict[str, list[dict]]:
     return found
 
 
-def enforce_hits(product_map: pm.Map, hits: dict, flows, impact, changes: list, root=ROOT) -> list[str]:
+def added_lines(path: str, fork: str | None, root=ROOT) -> str:
+    """这次改动在记录文件里**新加**的行（相对分叉点的 diff 里 ``+`` 开头的行，含暂存与未提交；新文件就是整份）。
+    旧记录不算本次的（12-02 拼车窗口：改到的记录文件里原本就有的「通过」被当成本次的真机记录）。"""
+    def run(*args):
+        return subprocess.run(["git", "-c", "core.quotepath=off", *args], cwd=root, capture_output=True, text=True)
+    if not fork or run("cat-file", "-e", f"{fork}:{path}").returncode != 0:
+        return (root / path).read_text(encoding="utf-8", errors="ignore") if (root / path).is_file() else ""
+    diff = run("diff", "--unified=0", "--no-color", fork, "--", path).stdout
+    return "\n".join(line[1:] for line in diff.splitlines() if line.startswith("+") and not line.startswith("+++"))
+
+
+def last_touched(files: list, fork: str | None, root=ROOT) -> str:
+    """这一行的入口文件在本分支（分叉点之后）最后一次改动的作者日期 YYYY-MM-DD；没在提交里改过（只在工作树）回空串。
+    用作者日期：变基后提交号会变，作者日期不变。"""
+    if not fork or not files:
+        return ""
+    result = subprocess.run(["git", "-c", "core.quotepath=off", "log", "-1", "--format=%as", f"{fork}..HEAD", "--", *files],
+                            cwd=root, capture_output=True, text=True)
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def enforce_hits(product_map: pm.Map, hits: dict, flows, impact, changes: list, root=ROOT, added=None, touched=None) -> list[str]:
     """规则 6（主会话 11-04）：这次改动命中的「上线必验」行、带共用件（parts）的行或出过事（incidents）的行，某端是红 / 黄就失败——同一提交补上该端的绿测试。
     只能真机的行（device_only）要同一提交附真机记录：docs/work/ 下改到的 .md 里有这一行的固定格式条目（`device_records`）。
     要有一条结果是「通过」的条目才放行；「不通过」「没测到」都失败（主会话 11-14：只能真机的入口没测不进 main，这类改动进集成分支、
-    由拼车窗口安排真机，做完带着记录一起进）。存量不追溯，只管命中的。"""
+    由拼车窗口安排真机，做完带着记录一起进）。存量不追溯，只管命中的。
+
+    只认本次的记录（12-02 拼车窗口：改到的记录文件里原本就有的旧「通过」被当成了本次）：``added(path)`` 给这次新加的行
+    （:func:`added_lines`，不给就按整份文件）；``touched(row_id)`` 给这一行入口文件在本分支最后一次改动的日期
+    （:func:`last_touched`），记录日期早于它的不算——测完又改了代码，要重测。"""
     records = [path for path in changes if path.startswith("docs/work/") and path.endswith(".md") and (root / path).is_file()]
     entries: dict[str, list[dict]] = {}
     for path in records:
-        for row_id, items in device_records((root / path).read_text(encoding="utf-8", errors="ignore")).items():
+        text = added(path) if added else (root / path).read_text(encoding="utf-8", errors="ignore")
+        for row_id, items in device_records(text).items():
             entries.setdefault(row_id, []).extend({**item, "file": path} for item in items)
     errors = []
     for row_id in sorted(hits):
@@ -278,7 +304,13 @@ def enforce_hits(product_map: pm.Map, hits: dict, flows, impact, changes: list, 
             errors.append(f"命中要补测试：{row_id}（{why}；{row.where}）这次被改到（{'；'.join(hits[row_id])}），"
                           f"{'、'.join(gaps)} —— 同一提交给这一端补绿测试（流程 / 单测 / 业务冒烟）；确实只能真机的写 device_only 与 device")
         elif row.device_only:
-            mine = entries.get(row_id, [])
+            since = touched(row_id) if touched else ""
+            stale = [item for item in entries.get(row_id, []) if since and item["date"] < since]
+            mine = [item for item in entries.get(row_id, []) if item not in stale]
+            if stale and not mine:
+                errors.append(f"真机记录早于改动：{row_id}（{stale[-1]['file']}，记录 {stale[-1]['date']}，入口文件 {since} 又改过）"
+                              f"—— 改完要在真机上重测并补一条新的记录")
+                continue
             passed = [item for item in mine if item["result"] == "通过"]
             failed = [item for item in mine if item["result"] == "不通过"]
             way_out = "此改动需真机记录：进集成分支，由拼车窗口安排真机，做完带着记录一起进 main"
@@ -551,7 +583,12 @@ def main(argv=None) -> int:
     errors += pm.validate_e2e(pm.e2e_scenarios())
     errors += check_siblings(sibling_gaps(product_map, flows, impact), sibling_baseline())
     errors += check_cc(product_map, cc_baseline())
-    errors += enforce_hits(product_map, hits, flows, impact, changes)
+    fork = None if args.files is not None else merge_base(args.base)
+    entry_files = {row_id: found[product_map.rows[row_id].anchor].files for row_id in hits
+                   if product_map.rows[row_id].anchor in found}
+    errors += enforce_hits(product_map, hits, flows, impact, changes,
+                           added=(lambda path: added_lines(path, fork)) if fork else None,
+                           touched=(lambda row_id: last_touched(entry_files.get(row_id, []), fork)) if fork else None)
     report = render(product_map, hits, flows, impact, args.markdown)
     print(report)
     if args.out:

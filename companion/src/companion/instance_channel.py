@@ -72,6 +72,8 @@ def ask_running_to_show() -> bool:
     if not sock.waitForConnected(1500):
         return False
     sock.write(SHOW + b"\n")
-    ok = sock.waitForBytesWritten(1500)
+    # 写出去了就算交接成功：在跑的那个读到「show」会马上断开，Windows 命名管道上这时 waitForBytesWritten 可能回 False
+    # （数据其实已送到），以前就落到弹「已在运行」框、这个进程一直等人点（11-11 日志：窗口出来了、第二个进程 30 秒没退）
+    ok = sock.waitForBytesWritten(1500) or sock.bytesToWrite() == 0
     sock.disconnectFromServer()
     return ok

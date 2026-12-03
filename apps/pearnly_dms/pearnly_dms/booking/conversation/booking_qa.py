@@ -384,7 +384,8 @@ def _pick_car(tenant_id, line_user_id, qa, value, reply_token) -> None:
         _reask(tenant_id, line_user_id, qa, "", reply_token)
         return
     names = (qa.pop("car_search", None) or {}).get("names") or booking_qa_sync.car_names(qa)  # 选完即清命中集
-    qa["answers"]["car"] = {"id": str(row[0]), "label": car_label(row), "display": car_display(row, names)}
+    qa["answers"]["car"] = {"id": str(row[0]), "label": car_label(row), "display": car_display(row, names),
+                            "spec": booking_qa_sync.car_spec(qa, str(row[0]))}  # 预览卡摊开规格用（快照行只有前 3 列）
     qa["car_freebies"] = booking_qa_sync.car_freebies(qa, str(row[0]))
     qa["answers"].pop("paint", None)
     qa.pop("paint_snapshots", None)

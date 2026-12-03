@@ -76,6 +76,21 @@ def car_freebies(qa, car_id) -> Dict[str, Any]:
     return freebies.from_view(Directory(_endpoint(qa)), car_id)
 
 
+# 订车预览卡的车型规格读到第几列（`booking_car_details._FIELD_NAMES` 最大列号 16）
+CAR_SPEC_WIDTH = 17
+
+
+def car_spec(qa, car_id) -> List[str]:
+    """选中车型在本地完整主档里的那一行（前 `CAR_SPEC_WIDTH` 列，给预览卡摊开规格）。会话快照的车型行只留前 3 列
+    （`master_contract._compact`，够比对与按钮），规格列从这里取（11-23：预览卡的车型规格几行一直为空）。读不到回 []。"""
+    try:
+        rows = (get_masters(_endpoint(qa)) or {}).get("cars") or []
+    except MasterSyncError:
+        return []
+    row = next((row for row in rows if row and str(row[0]) == str(car_id)), None)
+    return [] if row is None else ["" if value is None else str(value) for value in list(row)[:CAR_SPEC_WIDTH]]
+
+
 def car_names(qa) -> Dict[str, str]:
     """车型 id → ชื่อรถ（快照里的车型主档表单）。读不到 → 空，显示回落 ชื่อรุ่นรถ。"""
     try:

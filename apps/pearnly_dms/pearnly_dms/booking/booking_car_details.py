@@ -32,9 +32,13 @@ _FIELD_NAMES: Tuple[Tuple[int, str], ...] = (
 
 def rows(qa: Dict[str, Any]) -> List[Dict[str, Any]]:
     """逐问状态 → 规格卡的行。**取不到的列直接不出**，不留空槽。"""
-    car_id = str(((qa.get("answers") or {}).get("car") or {}).get("id") or "")
-    cars = ((qa.get("master_snapshot") or {}).get("rows") or {}).get("cars") or []
-    car = next((row for row in cars if str(row[0]) == car_id), [])
+    chosen = (qa.get("answers") or {}).get("car") or {}
+    car_id = str(chosen.get("id") or "")
+    # 选车时从本地完整主档存下的那一行（`booking_qa_sync.car_spec`）；会话快照的车型行只留前 3 列，取不到规格列（11-23）
+    car = list(chosen.get("spec") or [])
+    if not car:
+        cars = ((qa.get("master_snapshot") or {}).get("rows") or {}).get("cars") or []
+        car = next((row for row in cars if str(row[0]) == car_id), [])
     return [
         _kv_row(_t(f"car.{name}"), str(car[index]))
         for index, name in _FIELD_NAMES

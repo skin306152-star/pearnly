@@ -1,5 +1,6 @@
 """产品地图闸门 scripts/check-product-map.py 的四条规则（评估与审定 docs/work/2026-11-04-product-map.md）。纯离线。
 真实地图与代码是否一致不在这里核：同一 CI 步骤紧接着跑闸门本身。"""
+import os
 import importlib.util
 import sys
 import unittest
@@ -227,6 +228,45 @@ class Rules(unittest.TestCase):
                           "真机记录 | erp.d | 2026-11-04 | 4ffe8aea6 | iPhone | 不通过：相机黑屏\n")
         self.assertIn("真机不通过：erp.d", found)                                                  # 有一条不通过就不放行
         self.assertEqual(gate.enforce_hits(product_map, {}, FLOWS, IMPACT, [], root), [])
+        # 只认本次的记录（12-02 拼车窗口：改到的记录文件里原本就有的「通过」被当成本次）：只看这次新加的行
+        record.write_text("真机记录 | erp.d | 2026-12-01 | 4b16a5f51 | 三星 | 通过\n另一段改动\n", encoding="utf-8")
+        found = "\n".join(gate.enforce_hits(product_map, hits, FLOWS, IMPACT, ["docs/work/device.md"], root,
+                                            added=lambda path: "另一段改动\n"))
+        self.assertIn("命中要附真机记录：erp.d", found)
+        # 记录早于这一行入口文件在本分支最后一次改动：测完又改了代码，不算
+        found = "\n".join(gate.enforce_hits(product_map, hits, FLOWS, IMPACT, ["docs/work/device.md"], root,
+                                            touched=lambda row_id: "2026-12-02" if row_id == "erp.d" else ""))
+        self.assertIn("真机记录早于改动：erp.d", found)
+        found = "\n".join(gate.enforce_hits(product_map, hits, FLOWS, IMPACT, ["docs/work/device.md"], root,
+                                            touched=lambda row_id: "2026-12-01"))
+        self.assertNotIn("erp.d", found)                                                           # 同一天改、同一天测：算
+
+    def test_fresh_records_come_from_the_lines_added_on_this_branch(self):
+        import subprocess
+        import tempfile
+        root = Path(tempfile.mkdtemp())
+
+        def git(*args):
+            return subprocess.run(["git", "-c", "core.quotepath=off", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=root, check=True,
+                                  capture_output=True, text=True, env={**os.environ, "GIT_AUTHOR_DATE": "2026-12-01T10:00:00",
+                                                                       "GIT_COMMITTER_DATE": "2026-12-01T10:00:00"}).stdout
+        git("init", "-q")
+        (root / "docs/work").mkdir(parents=True)
+        (root / "app.js").write_text("a\n", encoding="utf-8")
+        (root / "docs/work/r.md").write_text("真机记录 | erp.d | 2026-11-30 | 1111111 | 三星 | 通过\n", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-qm", "base")
+        fork = git("rev-parse", "HEAD").strip()
+        self.assertEqual(gate.last_touched(["app.js"], fork, root), "")       # 本分支还没改过
+        (root / "app.js").write_text("b\n", encoding="utf-8")
+        with open(root / "docs/work/r.md", "a", encoding="utf-8") as handle:
+            handle.write("真机记录 | erp.d | 2026-12-01 | 2222222 | 三星 | 通过\n")
+        git("add", "-A")
+        git("commit", "-qm", "change")
+        self.assertEqual(gate.added_lines("docs/work/r.md", fork, root).strip(), "真机记录 | erp.d | 2026-12-01 | 2222222 | 三星 | 通过")
+        self.assertEqual(gate.last_touched(["app.js"], fork, root), "2026-12-01")
+        (root / "docs/work/new.md").write_text("x\n", encoding="utf-8")       # 新文件（未跟踪）：整份都算新加的
+        self.assertEqual(gate.added_lines("docs/work/new.md", fork, root), "x\n")
 
     def test_rule_5_siblings_missing_or_weaker_and_their_baseline(self):
         rows = [row("nav:erp:a", group="g"), row("nav:cowork:a", id="cowork.a", product="Cowork", tests=["flow:f.desk"], group="g"),
