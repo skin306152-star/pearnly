@@ -56,16 +56,21 @@ def _run_taking_files(session_id: str, business: str) -> str | None:
     return ""
 
 
-def _run_holding(session_id: str, business: str, file_ids: List[str]) -> str:
-    """开着、同业务、交进去的文件已包含这几份的单据引导 → 运行号；没有回 ""。"""
+def _run_holding(session_id: str, file_ids: List[str]):
+    """这段对话里已拿着这几份文件的单据引导（不分业务：没点业务交的票改投后业务变了；开着的、办完的都算，取消 / 失效的不算，
+    新的在前）→ 那条记录；
+    没有回 None。12-04 B2：卡已改投成销售，模型按采购重交同几份，原来只按同业务找、找不到就开采购卡，把那张销售卡作废了。"""
     from pearnly_core.assistant.guide import documents, run
 
     wanted = set(file_ids)
-    for name in run._open_runs(session_id):
-        doc = frappe.get_doc(run.DOCTYPE, name)  # loop-query: 一段对话同一时刻最多一条开着的引导（_open_runs 有界）
-        if doc.business == business and wanted and wanted <= set(documents.state(doc).get("files") or ()):
-            return name
-    return ""
+    if not wanted:
+        return None
+    for name in run._recent_runs(session_id):
+        doc = frappe.get_doc(run.DOCTYPE, name)  # loop-query: 这段对话最近 20 条引导（_recent_runs 有界）
+        # 取消 / 失效的不算（拒绝、换了业务、放太久）：用户这时重交是要重来
+        if doc.status not in (run.CANCELLED, run.EXPIRED) and wanted <= set(documents.state(doc).get("files") or ()):
+            return doc
+    return None
 
 
 def plan(row: Mapping[str, Any], text: str) -> Dict[str, Any]:
@@ -159,14 +164,14 @@ def open_with_files(session_id: str, business: str, refs) -> Dict[str, Any]:
     ids = list(dict.fromkeys(files.resolve(ref) for ref in given))  # loop-query: 模型给的文件，最多 FILES_MAX 份，逐份按本对话认编号
     if not ids:
         return {"status": "refused", "reason": "no_files"}
+    held = _run_holding(row.session_id, ids)
+    if held is not None:
+        # 这几份已在一张卡上（输入框交的、改投过的、已办完的）：不另开、不重交、不作废它，回那张卡此刻的业务与状态，模型按卡说
+        # （11-30 testerp 副本：模型又调一次带同几份；12-04 B2：卡改投成销售后模型按采购重交，原来把销售卡作废了）
+        return {"status": "on_card", "run": held.name, "business": held.business, "state": held.status, "files": ids}
     name = _run_taking_files(row.session_id, business)
     if name is None:
-        # 同业务的卡已过交文件（11-30 testerp 副本：输入框发出时 composer 已开卡交了识别，模型又调一次带同几份）：不另开（会把那张
-        # 作废、重开一张），那张已拿着这几份就回它；拿的是别的票，叫用户先办完那张
-        held = _run_holding(row.session_id, business, ids)
-        if held:
-            return {"status": "opened", "run": held, "files": ids}
-        return {"status": "refused", "reason": "guide_busy"}
+        return {"status": "refused", "reason": "guide_busy"}   # 同业务的卡开着、拿的是别的票：叫用户先办完那张
     if not name:
         name = str(run.start(row.session_id, business).get("run") or "")
     found = run.answer(name, {documents.FILE_KEY: ids})

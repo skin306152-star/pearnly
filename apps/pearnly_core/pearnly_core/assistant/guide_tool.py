@@ -48,6 +48,10 @@ FOLLOW, SKIP = documents.FOLLOW, documents.SKIP
 FILES_OPENED = ("The guide card is open on the page with these files: it recognises them and the user answers, reviews and "
                 "confirms them on the card before anything is entered. Do not recognise or enter them yourself; say in one "
                 "short sentence that the card is reading them, then wait for the user.")
+FILES_ON_CARD = ("These files are already on a guide card in this conversation (business and state say which card and where it "
+                 "is: asking / reviewing = still on the card, confirmed / done = handed in or entered, failed = it did not go through). "
+                 "Do not hand them in again, do not ask which business they are, and do not say the card did not take them; "
+                 "tell the user in one short sentence where they are, following the card.")
 FILES_REFUSED = ("The guide card could not take these files (reason). Tell the user briefly in plain words; when the reason is "
                  "business_not_offered, offered lists what this conversation can do; guide_busy means a card of this "
                  "business is already open with other files, so ask the user to finish or cancel it first.")
@@ -62,7 +66,7 @@ def prepare(tool_input) -> Dict[str, Any]:
         from pearnly_core.assistant.guide import composer
 
         found = composer.open_with_files(session, str(tool_input.get("business") or ""), list(tool_input.get("files") or ()))
-        instruction = FILES_OPENED if found.get("status") == "opened" else FILES_REFUSED
+        instruction = {"opened": FILES_OPENED, "on_card": FILES_ON_CARD}.get(found.get("status"), FILES_REFUSED)
         return {"result": json.dumps({**found, "instruction": instruction}, ensure_ascii=False, default=str)}
     company, doc_ids = precheck_api._tool_ids(tool_input)
     found, card = documents.card_for(company, doc_ids, session, guided.business_of(session),

@@ -80,6 +80,12 @@ def _save(doc) -> None:
     doc.save(ignore_permissions=True)
 
 
+def _recent_runs(session_id: str, limit: int = 20) -> List[str]:
+    """本人这段对话最近的引导运行（开着的、办完的、结束的都算），新的在前。"""
+    return frappe.get_all(DOCTYPE, filters={"session_id": session_id, "user": frappe.session.user},
+                          pluck="name", order_by="creation desc", limit_page_length=limit)
+
+
 def _open_runs(session_id: str) -> List[str]:
     return frappe.get_all(DOCTYPE, filters={"session_id": session_id, "user": frappe.session.user, "status": ["in", OPEN]},
                           pluck="name", limit_page_length=20)

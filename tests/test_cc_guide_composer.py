@@ -56,6 +56,9 @@ class Engine:
     def _open_runs(self, session_id):
         return [name for name, run in self.runs.items() if run["status"] in ("asking", "reviewing")]
 
+    def _recent_runs(self, session_id, limit=20):
+        return list(reversed(list(self.runs)))[:limit]
+
     def start(self, session_id, business, guessed=False):
         name = f"GR-{len(self.runs) + 1}"
         self.runs[name] = {"name": name, "business": business, "status": "asking", "documents": "{}"}
@@ -87,8 +90,9 @@ class ComposerTests(unittest.TestCase):
         sessions = types.ModuleType("pearnly_core.assistant.sessions")
         sessions.owned = lambda session_id: Row(session_id=session_id, operator_task="")
         run = types.ModuleType("pearnly_core.assistant.guide.run")
-        for key in ("_open_runs", "start", "answer", "DOCTYPE"):
+        for key in ("_open_runs", "_recent_runs", "start", "answer", "DOCTYPE"):
             setattr(run, key, getattr(engine, key))
+        run.CANCELLED, run.EXPIRED = "cancelled", "expired"
         frappe.get_doc = lambda doctype, name: Row(engine.runs[name])
         package = sys.modules["pearnly_core.assistant.guide"]
         assistant = sys.modules["pearnly_core.assistant"]
@@ -235,7 +239,8 @@ class ComposerTests(unittest.TestCase):
         handed = {"name": "GR-1", "business": "purchase", "status": "asking",
                   "documents": json.dumps({"files": ["file_1"], "batches": ["B1"]})}
         for business, refs, want in (("purchase", ["/mnt/session/uploads/file_1/a.png"],
-                                      {"status": "opened", "run": "GR-1", "files": ["file_1"]}),
+                                      {"status": "on_card", "run": "GR-1", "business": "purchase", "state": "asking",
+                                       "files": ["file_1"]}),
                                      ("purchase", ["file_2"], {"status": "refused", "reason": "guide_busy"})):
             engine = Engine([dict(handed)])
             patches = self._modules(engine)
@@ -248,8 +253,22 @@ class ComposerTests(unittest.TestCase):
             finally:
                 for patch in reversed(patches):
                     patch.stop()
-        # 同一段对话开着的是销售那张（已过交文件），模型要开采购：照旧开采购（run.start 取消销售那张）
-        engine = Engine([{**handed, "business": "sales"}])
+        # 12-04 B2：没点业务交的票，卡已改投成销售（甚至已写入），模型按采购重交同一份：回那张销售卡，不开采购卡、不作废它、不重交
+        for status in ("reviewing", "done"):
+            engine = Engine([{**handed, "business": "sales", "status": status}])
+            patches = self._modules(engine)
+            for patch in patches:
+                patch.start()
+            try:
+                found = composer.open_with_files("s1", "purchase", ["file_1"])
+                self.assertEqual((found["status"], found["run"], found["business"], found["state"]),
+                                 ("on_card", "GR-1", "sales", status))
+                self.assertEqual((engine.started, engine.answered), ([], []))
+            finally:
+                for patch in reversed(patches):
+                    patch.stop()
+        # 那张卡已被拒绝 / 取消：用户重交是要重来，照常开采购卡交进去
+        engine = Engine([{**handed, "business": "sales", "status": "cancelled"}])
         patches = self._modules(engine)
         for patch in patches:
             patch.start()
