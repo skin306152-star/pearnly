@@ -123,3 +123,8 @@ ERP 那句四语（同一意思）：
 - testenv（testerp / testcowork）排队中，主会话通知后再起。识别费上限 3 美元，记进 round12/ocr-spend.md。
 - 60 页 PDF 只在 ERP 网页、Cowork 网页各一份（页数上限是共用的一处）；其余入口（ERP LINE、ERP / Cowork CC 附件）用小文件验 25MB、TIFF、一页多票。
 - **未测：CC 桌面版文件夹收 TIFF / WebP / BMP**——放到发正式版前，与 D、write-needs-ledger、precheck-vat-history 同一轮在测试机上测（装本分支打的包；验：新任务收 TIFF 走到识别结果；老任务文件夹里原有的 TIFF 不补传、之后放进来的照常收）。
+
+### 代码审查（code-review medium，12-03）
+
+- 已修：BM 开头的文本附件（如 BMW 开头的 CSV）会被当成 BMP 转 JPEG 而被拒 → BMP 再核文件头保留字段（2e4b973b8）。
+- 已知、不改：谷歌路线（Document AI 逐页读）放到 128 页后，LINE / CC 收单的识别任务可能超出执行器 600 秒时限、靠检查点续读。生产全部租户走 Claude（分段有检查点），不受影响；只有仍在谷歌路线的租户可能遇到。
