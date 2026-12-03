@@ -113,7 +113,7 @@ def read_done(line_user_id, name):
             return None
         messages = _run(payload, []) if not state.get("current") else []
         _merged(line_user_id, payload, seen, messages)  # 同 arrive：写回前并上别人刚排进来的票
-        flow.keep(line_user_id, payload)
+        flow.keep(line_user_id, payload)  # overwrite-ok: 本人的串行块里（line_session.serialized）读会话再写回，同 arrive
     send(line_user_id, messages)
     return None
 
@@ -233,7 +233,7 @@ def _settle(payload, outcome, messages) -> bool:
                 {"label": " · ".join(part for part in (answer.get("title"), answer.get("label")) if part),
                  "value": answer.get("value_label") or answer.get("value")}
                 for answer in row.get("answers") or ())
-            if not (row.get("waiting") and _park(payload, ticket, row["waiting"], messages)):
+            if not (row.get("waiting") and _park(payload, ticket, row["waiting"], messages)):  # loop-query: 只认当前这一张，最多一张
                 messages.extend(_card(ticket))  # loop-query: 只认 ref 对上的当前这一张，每次最多一张
             state["current"] = ticket = None
     for row in outcome.get("cancelled") or ():

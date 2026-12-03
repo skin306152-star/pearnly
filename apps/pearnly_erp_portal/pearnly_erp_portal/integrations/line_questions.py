@@ -172,7 +172,7 @@ def read_done(line_user_id, name):
         if not payload or not _release(payload, [name]):
             return None
         messages = _drive(payload)
-        line_flow.keep(line_user_id, payload)
+        line_flow.keep(line_user_id, payload)  # overwrite-ok: 本人的串行块里（line_session.serialized）读会话再写回，同 begin
     send(line_user_id, messages)
     return None
 
