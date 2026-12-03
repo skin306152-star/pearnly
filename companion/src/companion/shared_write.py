@@ -202,6 +202,12 @@ def _pairs(account_dir: Path, structures: Dict[str, Dict[str, _Field]], table: s
     return out
 
 
+# 派生栏：由同一行别的栏算出来的数（STMAS.UNITPR = TOTVAL / TOTBAL；STCRD.LUNITPR 同理）。撤回时这一栏在我们写完后又被别人改过，
+# 不能像数量、金额、余额那样「减回差额」——留对方写的值（对方是按含我们在内的合计算的，撤回后合计已准，平均单价由 Express 下一笔
+# 或重算再算；runner 里照 Express 的舍入重算容易算错），并记进 notes（``undo_kept``）。清单里栏名后加 ``~`` 标出（runner 认）。
+DERIVED_FIELDS = frozenset({"UNITPR", "LUNITPR"})
+
+
 def plan_text(account_dir: Path, ops: Sequence[Op]) -> str:
     """操作清单 → runner 的清单文件（一行一个操作，``|`` 分隔，值都是十六进制）：
 
@@ -221,7 +227,8 @@ def plan_text(account_dir: Path, ops: Sequence[Op]) -> str:
         elif isinstance(op, Swap):
             pairs = _pairs(account_dir, structures, op.table, {k: v for k, v in op.changes.items()})
             # 比对用的旧值照读到的原样（开头的空格是数据，例：GLBAL 计算状态栏没算过的位）；要写的新值同 dbf 库去两头空白
-            parts = [f"{key}={_hex(key, kind, old, written=False)}>{_hex(key, kind, new)}" for key, kind, (old, new) in pairs]
+            parts = [f"{key}{'~' if key in DERIVED_FIELDS else ''}={_hex(key, kind, old, written=False)}>{_hex(key, kind, new)}"
+                     for key, kind, (old, new) in pairs]
             lines.append(f"S|{op.table.upper()}|{op.recno}|{';'.join(parts)}")
         else:
             pairs = _pairs(account_dir, structures, op.table, dict(op.deltas))
@@ -315,6 +322,10 @@ def _undo_with_runner(account_dir: Path, plan: Path, undo: Path, folder: Path) -
         out.unlink()
     except OSError:
         pass
+    later = [line for line in text.splitlines() if line.startswith(("undo_merged=", "undo_kept="))]
+    if later:
+        # 撤回时这几栏在我们写完后又被别人改过：数字栏减回了我们那一份，派生栏 / 文字 / 日期栏留了对方的值
+        log.warning("[shared-write] undo met rows changed after us: %s", "; ".join(later)[:600])
     return "undone=.T." in text
 
 
@@ -339,7 +350,14 @@ def _result(text: str, ops: Sequence[Op]) -> Applied:
         raise ApplyError(f"runner did not finish: {text.strip()[:200]}", undone=undone)
     if len(appended) != sum(1 for op in ops if isinstance(op, Append)):
         raise ApplyError(f"runner reported {len(appended)} appended rows", undone=False)
-    return Applied(appended)
+    applied = Applied(appended)
+    # 整批持锁时长（锁全那一刻到写完）与试锁轮数：两台实测对比 Express 自己存一张持锁约 5.4ms
+    for key in ("held_ms", "lock_tries"):
+        if key in values:
+            applied.notes[key] = [values[key]]
+    if values.get("held_ms"):
+        log.info("[shared-write] rows held %sms, lock tries %s", values["held_ms"], values.get("lock_tries", "?"))
+    return applied
 
 
 # ── 同一套语义的 Python 执行（开发 / 测试；不碰索引） ─────────────────────────────────────────────────
@@ -496,6 +514,8 @@ def _undo_dbf(table, undo: List[tuple]) -> None:
             for name, (old, new) in changes.items():
                 if name not in later:
                     back[name] = old
+                elif name.upper() in DERIVED_FIELDS:
+                    log.warning("[shared-write] undo keeps %s.%s changed after us", step[1], name)   # 同 runner undo_kept
                 elif isinstance(later[name], (int, float, Decimal)) and not isinstance(later[name], bool):
                     back[name] = float(Decimal(str(later[name])) - (Decimal(str(new or 0)) - Decimal(str(old or 0))))
             _assign(t, rec, back)
