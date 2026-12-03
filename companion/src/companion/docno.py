@@ -6,6 +6,9 @@
 
 - :func:`next_number` —— 「前缀+佛历日期-序号」取下一个号（ARTRN / APTRN / STTRN 的 DOCNUM、GLJNL 的 VOUCHER）：水位之前的最大号
   从文件取，水位之后的新增行（连软删行）现读并进去，再与索引里未删行的最大号（``cdx_lookup.find_prefix``）取大 +1。
+- :func:`counter_number` —— Express 计数器出号（ISRUN 的下一个号，收款 RE、库存单 / 调拨原生流水号 OU0000002 这类）判占用：候选号只会
+  ≥ 当前计数器，文件只记「编号 ≥ 记录时计数器」的号（连软删行，通常很少）；占用 = 文件里的 ∪ 水位后新增段 ∪ 索引里未删行命中。
+  计数器比上次记录时小（有人手工调回）→ 不信文件、整表重播。
 - :func:`collect` —— 通用的「从水位之后的新增段收集」：调用方给一个从行里认值的函数（例：``writer_id.cc_vouchers`` 认 CREBY 是机器
   标记的凭证号），文件里存认出的值集合，之后只读新增段。
 
@@ -89,6 +92,63 @@ def next_number(account_dir, table: str, head: str, *, field: str = "DOCNUM", op
     return f"{head}{max_used(account_dir, table, head, field=field, opened=opened, pending=pending) + 1:0{width}d}"
 
 
+# ── 计数器出号判占用 ─────────────────────────────────────────────────────────────────────────────────
+
+
+def _run_number(value: str, prefix: str) -> Optional[int]:
+    """``prefix`` + 一段数字 → 那段数字的值；不是这种号回 ``None``。"""
+    if not value.startswith(prefix):
+        return None
+    rest = value[len(prefix):]
+    return int(rest) if rest.isascii() and rest.isdigit() else None
+
+
+def counter_number(account_dir, table: str, prefix: str, current: str, *, field: str = "DOCNUM", opened=None,
+                   fits: Callable[[str], bool] = lambda _number: True, batch: int = 20, limit: int = 10000):
+    """计数器出号：从 ``prefix + current`` 起往后找第一个账套里没用过的号（连软删行，号用过就是用过了）→ (本张单号, 写完后计数器该记的
+    下一个号)；``limit`` 个都用过了或号放不下（``fits`` 不认）回 ``None``（调用方按自己的错误码拒写）。结论与整表读一致。
+
+    ``current``：计数器（ISRUN.DOCNUM）现值，全是数字，宽度照它补零。占用 = 文件里记的「编号 ≥ 记录时计数器」的号 ∪ 水位之后新增行里
+    这个前缀的号（连软删行）∪ 索引里未删行命中（``cdx_lookup.find_many``，兜住 Express 原地改号）。我们撤回留下的删除行在新增段里；
+    Express 作废的低号永远低于计数器，不影响候选号。"""
+    width, number = len(current), int(current)
+    key = f"run:{field.upper()}:{prefix}"
+    with _table(account_dir, table, opened) as t:
+        rows = len(t)
+        entry = _trusted(account_dir, table, key, t, rows, field, "run")
+        if entry is None or entry[2] > number:   # 没有 / 坏 / PACK / 计数器被调回：整表重播
+            source = t
+            used: Set[str] = set()
+        else:
+            mark, items, _floor = entry
+            source = (t[i] for i in range(mark, rows))
+            used = set(items)
+        for r in source:
+            value = _value(r, field)
+            if _run_number(value, prefix) is not None:
+                used.add(value)
+        used = {v for v in used if _run_number(v, prefix) is not None and _run_number(v, prefix) >= number}   # 低于计数器的号不会再是候选
+        _save(account_dir, table, key, {"rows": rows, "tail": _tail(t, rows, field), "floor": number, "items": sorted(used)})
+        for _ in range(max(1, limit // batch)):
+            candidates = []
+            for step in range(batch):
+                docnum = f"{prefix}{str(number + step).zfill(width)}"
+                if not fits(docnum):
+                    break
+                candidates.append(docnum)
+            if not candidates:
+                return None
+            taken = used & set(candidates)
+            live = cdx_lookup.find_many(account_dir, table, field, candidates, deleted=False)
+            if live:
+                taken |= {_value(r, field) for r in cdx_lookup.records(t, [n for hits in live.values() for n in hits])}
+            for offset, docnum in enumerate(candidates):
+                if docnum not in taken:
+                    return docnum, str(number + offset + 1).zfill(width)
+            number += len(candidates)
+    return None
+
+
 # ── 新增段收集 ──────────────────────────────────────────────────────────────────────────────────────
 
 
@@ -159,7 +219,7 @@ def _trusted(account_dir, table: str, key: str, opened, rows: int, field: str, k
     entry = (data["tables"].get(table) or {}).get(key) if data else None
     if not isinstance(entry, dict):
         return None
-    mark, tail, body = entry.get("rows"), entry.get("tail"), entry.get(kind)
+    mark, tail, body = entry.get("rows"), entry.get("tail"), entry.get("items" if kind == "run" else kind)
     if not isinstance(mark, int) or isinstance(mark, bool) or not isinstance(tail, str) or not 0 <= mark <= rows:
         return None
     if kind == "max":
@@ -169,9 +229,13 @@ def _trusted(account_dir, table: str, key: str, opened, rows: int, field: str, k
         body = dict(body)
     elif not isinstance(body, list) or not all(isinstance(v, str) for v in body):
         return None
+    if kind == "run":
+        floor = entry.get("floor")
+        if not isinstance(floor, int) or isinstance(floor, bool):
+            return None
     if _tail(opened, mark, field) != tail:   # PACK 后又追加：行数没少，但水位那一行换了
         return None
-    return mark, body
+    return (mark, body, entry["floor"]) if kind == "run" else (mark, body)
 
 
 def _save(account_dir, table: str, key: str, entry: dict) -> None:
@@ -214,4 +278,4 @@ class _table:
         return False
 
 
-__all__ = ["FILE", "collect", "max_used", "next_number", "scan_max"]
+__all__ = ["FILE", "collect", "counter_number", "max_used", "next_number", "scan_max"]
