@@ -44,13 +44,16 @@ _YES = "Y"
 _ITEM_UNKNOWN = "A"
 
 
-def _table_rows(account_dir, name: str, fields: Tuple[str, ...]) -> List[dict]:
+def _table_rows(account_dir, name: str, fields: Tuple[str, ...], codes=None) -> List[dict]:
+    """表 ``name`` 的未删行取这几栏；给了 ``codes`` 只要 STKCOD 是这些码的行（按 Express 的 STKCOD 索引只读这几行，用不了索引照旧
+    整表读，``stock_location.rows_where``；调用方照旧按码过滤）。"""
     table = stock_location._open(account_dir, name, dbf.READ_ONLY)
     if table is None:
         return []
     try:
         out = []
-        for rec in S.live_rows(table):
+        source = S.live_rows(table) if codes is None else stock_location.rows_where(account_dir, table, name, "STKCOD", codes)
+        for rec in source:
             out.append({field: stock_location._text(rec, field) if field not in ("LOCBAL", "TOTBAL")
                         else stock_location._dec(stock_location._value(rec, field)) for field in fields})
         return out
@@ -160,7 +163,7 @@ def short_of(account_dir, need: Dict[Tuple[str, str], Decimal], located_lines: b
         return []
     book_checks = not negative_allowed(account_dir)
     codes = {key[0] for key in need}
-    masters = {row["STKCOD"]: row for row in _table_rows(account_dir, "STMAS", ("STKCOD", "NEGALLOW", "TOTBAL"))
+    masters = {row["STKCOD"]: row for row in _table_rows(account_dir, "STMAS", ("STKCOD", "NEGALLOW", "TOTBAL"), codes)
                if row["STKCOD"] in codes}
     flags = {code: (masters.get(code) or {}).get("NEGALLOW", "").upper() for code in codes}
     # 商品级「ส/คติดลบได้?」盖过账套设置（服务器测试账套 1-戊、第 6 条）：Y 不核；N 当作账套不许负库存（按 CHKNEGLEV 按仓 / 全仓）；空 / A 跟账套
@@ -173,7 +176,8 @@ def short_of(account_dir, need: Dict[Tuple[str, str], Decimal], located_lines: b
     located: Dict[Tuple[str, str], Decimal] = {}
     if has_stloc:
         located = {(row["STKCOD"], row["LOCCOD"]): row["LOCBAL"]
-                   for row in _table_rows(account_dir, "STLOC", ("STKCOD", "LOCCOD", "LOCBAL")) if row["STKCOD"] in checked}
+                   for row in _table_rows(account_dir, "STLOC", ("STKCOD", "LOCCOD", "LOCBAL"), checked)
+                   if row["STKCOD"] in checked}
     main = account_rules.main_location(account_dir) if has_stloc else ""
     wanted: Dict[Tuple[str, str], Decimal] = {}
     have: Dict[Tuple[str, str], Decimal] = {}

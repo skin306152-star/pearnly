@@ -55,6 +55,12 @@ def _open(account_dir, name: str, mode):
     return table
 
 
+def _by_code(account_dir, table, name: str, codes):
+    """已打开的 ``name`` 表里 STKCOD 是这些码的行：按 Express 的 STKCOD 索引只读这几行（``stock_location.rows_where``），
+    用不了索引照旧整表读（标准答案）。调用方的过滤条件不变。"""
+    return stock_location.rows_where(account_dir, table, name, "STKCOD", codes)
+
+
 def is_fifo(account_dir) -> bool:
     """成本法先进先出（ISINFO.COSMTD = F）。"""
     return str((account_rules._first(account_dir, "ISINFO") or {}).get("COSMTD") or "").strip().upper() == "F"
@@ -63,7 +69,7 @@ def is_fifo(account_dir) -> bool:
 def standard_cost(account_dir, stkcod: str) -> Decimal:
     table = _open(account_dir, "STMAS", dbf.READ_ONLY)
     try:
-        for rec in S.live_rows(table):
+        for rec in _by_code(account_dir, table, "STMAS", [stkcod]):
             if (rec.STKCOD or "").strip() == stkcod:
                 return _dec(rec.STNPR)
         return Decimal(0)
@@ -101,7 +107,7 @@ def fifo_prices(account_dir, codes) -> Dict[str, List[Tuple[Decimal, Decimal]]]:
     received: Dict[str, List[Tuple[Any, str, str, Decimal, Decimal]]] = {}
     table = _open(account_dir, "STCRD", dbf.READ_ONLY)
     try:
-        for rec in S.live_rows(table):
+        for rec in _by_code(account_dir, table, "STCRD", codes):
             code = (rec.STKCOD or "").strip()
             if code not in codes or (rec.POSOPR or "").strip() not in RECEIPT_POSOPR:
                 continue
@@ -114,7 +120,7 @@ def fifo_prices(account_dir, codes) -> Dict[str, List[Tuple[Decimal, Decimal]]]:
     totals = {}
     master = _open(account_dir, "STMAS", dbf.READ_ONLY)
     try:
-        for rec in S.live_rows(master):
+        for rec in _by_code(account_dir, master, "STMAS", codes):
             code = (rec.STKCOD or "").strip()
             if code in codes:
                 totals[code] = _dec(rec.TOTBAL)
@@ -170,7 +176,7 @@ def lot_heads(account_dir, codes, marked=None) -> Dict[str, str]:
     table = _open(account_dir, "STMAS", dbf.READ_ONLY)
     try:
         has = "MLOTNUM" in table.field_names
-        for rec in S.live_rows(table):
+        for rec in (_by_code(account_dir, table, "STMAS", codes) if has else ()):
             code = (rec.STKCOD or "").strip()
             if code in codes and has:
                 raw, was_marked = stock_chain.unmark(str(rec.MLOTNUM or ""))
@@ -196,7 +202,7 @@ def _read_masters(account_dir, codes) -> Dict[str, Dict[str, Any]]:
     table = _open(account_dir, "STMAS", dbf.READ_ONLY)
     try:
         seen = set()
-        for rec in S.live_rows(table):
+        for rec in _by_code(account_dir, table, "STMAS", out):
             code = (rec.STKCOD or "").strip()
             if code in out and code not in seen:
                 seen.add(code)

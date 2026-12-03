@@ -54,6 +54,13 @@ def _text(rec, name: str) -> str:
         return ""
 
 
+def _by_code(account_dir, table, stkcod: str):
+    """STMAS 里这个码的行：按 Express 的 STKCOD 索引只读这几行，用不了索引照旧整表读（``stock_location.rows_where``）。"""
+    from . import stock_location
+
+    return stock_location.rows_where(account_dir, table, "STMAS", "STKCOD", [stkcod])
+
+
 def _master(account_dir, stkcod: str) -> Optional[dict]:
     """这件存货主档上的库存单位与包装单位 / 系数。记录式写入期间（``shared_write.recording``）盘上没有时看本单待追加的新品
     （旧写法新行已落盘，读得到）。"""
@@ -66,7 +73,7 @@ def _master(account_dir, stkcod: str) -> Optional[dict]:
     table.open(dbf.READ_ONLY)
     try:
         names = {name.upper() for name in table.field_names}
-        for rec in S.live_rows(table):
+        for rec in _by_code(account_dir, table, stkcod):
             if _text(rec, "STKCOD") == stkcod:
                 return {name: (rec[name] if name in names else None)
                         for name in ("QUCOD", *(field for pair in _PACKS for field in pair))}
@@ -129,7 +136,7 @@ def _master_lot(account_dir, stkcod: str) -> str:
     try:
         if "MLOTNUM" not in {name.upper() for name in table.field_names}:
             return ""
-        for rec in S.live_rows(table):
+        for rec in _by_code(account_dir, table, stkcod):
             if _text(rec, "STKCOD") == stkcod:
                 return str(rec["MLOTNUM"] or "")
     finally:
