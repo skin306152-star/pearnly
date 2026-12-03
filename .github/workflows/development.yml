@@ -162,6 +162,8 @@ jobs:
         run: python3 tests/test_erp_line_item_choice.py
       - name: ERP recognised numbers are tidied at every entry
         run: python3 tests/test_erp_recognised_numbers.py
+      - name: ERP slip VAT is asked before submitting (recognition recomputes by the answer, intake carries the question, the precheck asks the shared one)
+        run: python3 tests/test_erp_slip_vat.py
       - name: Scanned GS1 codes and GTIN lengths meet product barcodes (Data Matrix, DataBar, GS1-128, UPC and EAN forms)
         run: python3 tests/test_products_gs1.py
       - name: ERP task management (boards copied from Cowork) keeps Cowork's board rights, refuses people without it and shows only their boards

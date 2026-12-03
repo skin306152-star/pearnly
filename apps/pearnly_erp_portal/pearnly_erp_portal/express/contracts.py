@@ -365,7 +365,7 @@ def unit_remarks(units: list, kind: str) -> list:
 
 
 def document(*, ref: str, direction: str, doc_date: str, number: str, company: dict, party: dict, paid: bool,
-             has_vat: bool, total, vat, lines: list, currency: str = "THB") -> dict:
+             has_vat: bool, total, vat, lines: list, currency: str = "THB", slip=None) -> dict:
     """一张已提交的 ERP 单 → 交给网关的单据。
 
     ``lines``：``[{name, code, unit, qty, amount（行金额，ERP 原样）, loccod, stock}]``。税前额 = 含税总额 − 税额，
@@ -398,7 +398,10 @@ def document(*, ref: str, direction: str, doc_date: str, number: str, company: d
                       "tax_id": tax13(party.get("tax_id")), "branch": branch5(party.get("branch"))},
             "paid": bool(paid), "has_vat": bool(has_vat) and vat > 0,
             "currency": (str(currency or "THB").strip().upper() or "THB")[:3],
-            "subtotal": money(base), "vat": money(vat), "total": money(total), "items": items}
+            "subtotal": money(base), "vat": money(vat), "total": money(total), "items": items,
+            # 还没答「抵不抵」的小票 / 简易税票（提交前的写账判定，用户 12-03）：票种与票面税额交给 :func:`pages` 出那道题
+            **({"slip": {"document_type": str(slip.get("document_type") or ""), "vat": money(d(slip.get("vat")))}}
+               if isinstance(slip, dict) and not has_vat and d(slip.get("vat")) > 0 else {})}
 
 
 # ── Express 主档 → ERP 主档 ──────────────────────────────────────────────────────
@@ -548,6 +551,13 @@ def pages(doc: dict) -> list:
                    "posting_kind": "stock" if item["stock"] else "service"}
                   for item in doc["items"]],
     }
+    slip = doc.get("slip")
+    if isinstance(slip, dict) and not doc["has_vat"]:
+        # 还没答「抵不抵」的小票 / 简易税票：按票面的票种与税额出共用那道题（`choices.slip_vat_question`），税前 = 合计 − 税额
+        # （选抵按它记，选记费用写账规则按合计记），明细是含税合计，两种答案写账规则都对得上
+        vat = d(slip.get("vat"))
+        fields.update(document_type=slip.get("document_type") or "receipt", vat=money(vat),
+                      subtotal=money(d(doc["total"]) - vat))
     page = {"page_index": 1, "fields": fields}
     pos = doc.get("pos")
     if isinstance(pos, dict):

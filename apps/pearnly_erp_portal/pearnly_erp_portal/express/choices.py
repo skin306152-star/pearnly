@@ -103,6 +103,43 @@ def remember(company, kind, subject, value, label=""):
 PER_DOCUMENT, PER_DOCUMENT_DAYS = ("detail",), 90
 
 
+SLIP_VAT = "vat"  # 小票 / 简易税票抵不抵进项（共用写账规则 `choices.resolve` 的 ``vat`` 题，按供应商记）
+
+
+def slip_subject(result) -> str:
+    """一张采购识别结果的「抵不抵」记忆键（同共用写账规则 `supplier_subject`：卖方税号 13 位才问）。"""
+    from pearnly_core.express_rules.push import choices as choice_rules
+
+    return choice_rules.supplier_subject("purchase", result.get("supplier_tax_id"), result.get("supplier_name"))
+
+
+def slip_answer(company, result) -> str:
+    """这家公司对这家供应商的小票税额选过「抵 / 记费用」：回 ``claim`` / ``expense``；没选过、不用问回空串。"""
+    if not company or not (result or {}).get("slip_vat"):
+        return ""
+    return chosen(company, SLIP_VAT, slip_subject(result))
+
+
+def slip_suggestion(company, result) -> str:
+    """网页预选：这家供应商在这张单要写进的那本 Express 账套里，有税额的单一贯一种（CC 桌面版上报的口径串，
+    `express_rules.push.input_vat`）就回那一种；读不到、没有历史、两种都有回空串（照不抵）。"""
+    from pearnly_core.express_rules.push import choices as choice_rules, input_vat
+    from pearnly_core.write_precheck import preselect
+    from pearnly_erp_portal.express import book_match, facts
+
+    book = book_match.book_for(company, result.get("doc_date"))
+    data = facts.load(book["key"]) if book else None
+    rows = (facts.reported(data).get("reported_suppliers") or []) if data else []
+    tax = choice_rules.digits(result.get("supplier_tax_id"))
+    branch = result.get("supplier_branch_no") or ("00000" if result.get("supplier_branch_type") == "head_office" else "")
+    same = [row for row in rows if choice_rules.digits(row.get("tax_id")) == tax and input_vat.KEY in row]
+    exact = [row for row in same if choice_rules.branch5(row.get("branch")) == choice_rules.branch5(branch)]
+    if not (len(exact) == 1 or (len(same) == 1 and not exact)):
+        return ""
+    value, from_history = preselect.vat_from_history((exact or same)[0].get(input_vat.KEY))
+    return value if from_history else ""
+
+
 def _prune_per_document(company, kind) -> None:
     from frappe.utils import add_days, now_datetime
 

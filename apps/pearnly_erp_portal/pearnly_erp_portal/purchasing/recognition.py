@@ -85,6 +85,12 @@ def _discount(value, base):
 
 
 NON_CLAIMABLE_VAT = "non_claimable_vat"
+# 小票 / 简易税票的税额抵不抵进项（共用题 `express_rules.push.choices.slip_vat_question`，用户 12-03 挪到提交前问）：
+# ``slip_vat`` = 这张要问（``{document_type, vat}``，提交前的写账判定据此出题）；``vat_choice`` = 已定的答案（``claim`` / ``expense``），
+# 抵就按税票记（不补「不可抵扣的增值税」行），ERP 单、库存成本、Express 一开始就按答案记。
+SLIP_VAT = "slip_vat"
+VAT_CHOICE = "vat_choice"
+VAT_CLAIM, VAT_EXPENSE = "claim", "expense"
 
 
 def clean_result(raw):
@@ -199,6 +205,10 @@ def recognise(attachments, document_name=None, billing_reference=None, company=N
         # 本系统没有采购退货 / 贷项单据：按普通采购入账会把钱的方向记反（语料实测贷项通知单全是负数）。
         frappe.throw(_("This is a credit note. Credit notes cannot be recorded as a purchase yet."),
                      policy.UnsupportedDocument)
+    # 小票 / 简易税票的税额抵不抵（用户 12-03 挪到提交前问）：这家选过就照选的重算；网页还没选过的按 Express 历史推荐预选
+    # （勾选框照它带出，人可以改）；LINE / CC 没选过的带着「要问」（``slip_vat``）去出卡 / 复核前的题。
+    documents = [(_answered(doc, company, prefill), codes, used) for doc, codes, used in documents]
+    result = documents[0][0]
     # 识别成功才报账（同一 reference 只扣一次）；网页每次识别都是一次付费调用，各用一个编号。
     billing.charge(units, billing_reference or f"erp.purchase:{frappe.generate_hash(length=20)}",
                    "ERP purchase recognition")
@@ -294,11 +304,50 @@ def _finish(result):
     treatment = tax_rules.purchase_treatment(
         result.get("document_type"), vat=(result.get("printed") or {}).get("vat"),
         buyer_tax_id=result.get("buyer_tax_id"), buyer_name=result.get("buyer_name"))
-    if not treatment.claims_input_vat:
+    from pearnly_core.express_rules.push import choices as choice_rules
+
+    printed_vat = (result.get("printed") or {}).get("vat")
+    asks = not treatment.claims_input_vat and choice_rules.slip_vat_question(
+        result.get("document_type"), printed_vat, result.get("supplier_tax_id"))
+    if asks:
+        result[SLIP_VAT] = {"document_type": result.get("document_type"), "vat": printed_vat}
+    else:
+        result.pop(SLIP_VAT, None)
+    claimed = asks and result.get(VAT_CHOICE) == VAT_CLAIM
+    if claimed:
+        result["has_vat"] = True  # 选了抵：按印的税额记进项（同 Cowork 选抵）
+        if not mode:
+            # 明细认不出含税 / 不含税时，简易税票依法是含税价（ม.86/6，`tax_rules.INCLUDED_VAT_TYPES`）
+            result["price_mode"] = result.get("price_mode") or "inclusive"
+    elif not treatment.claims_input_vat:
         result["has_vat"] = False
     result["tax_review"] = list(treatment.review)
     _non_claimable_vat(result)
     _withholding(result)
+
+
+def _answered(result, company, suggest):
+    """按这家公司选过的「抵不抵」重算；没选过而 ``suggest``（网页预选）时按这家在 Express 里的历史推荐（`express.choices.slip_suggestion`）。"""
+    if not company or not result.get(SLIP_VAT):
+        return result
+    from pearnly_erp_portal.express import choices as express_choices
+
+    answer = express_choices.slip_answer(company, result)
+    if not answer and suggest:
+        answer = express_choices.slip_suggestion(company, result)
+    return with_vat_choice(result, answer) if answer else result
+
+
+def with_vat_choice(result, choice):
+    """按「抵不抵」的答案重算一张识别结果（副本）：``claim`` 按税票记、``expense`` 照不抵；这张不用问或答案不认得原样回。"""
+    if not result.get(SLIP_VAT) or choice not in (VAT_CLAIM, VAT_EXPENSE) or result.get(VAT_CHOICE) == choice:
+        return result
+    from copy import deepcopy
+
+    out = deepcopy(result)
+    out[VAT_CHOICE] = choice
+    _finish(out)
+    return out
 
 
 def _withholding(result):

@@ -283,7 +283,7 @@ def form_document(doctype, payload, company) -> dict:
                               frappe.utils.nowdate()), number=number, company=company_row, party=party, paid=paid,
                               has_vat=str(payload.get("has_vat", 1)) not in ("0", "False", "false", ""),
                               total=totals.get("grand_total"), vat=totals.get("vat_amount"), lines=out,
-                              currency=currency)
+                              currency=currency, slip=payload.get("slip_vat") if doctype == PURCHASE else None)
 
 
 def _matched_product(line, company):

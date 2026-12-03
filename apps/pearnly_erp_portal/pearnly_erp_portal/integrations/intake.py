@@ -391,10 +391,16 @@ def build_payload(doc, result=None) -> dict:
     party = doc.party if doc.party not in ("", None, line_flow.FROM_DOCUMENT, line_flow.FALLBACK) else None
     fallback = doc.party == line_flow.FALLBACK
     if doc.direction == "purchase":
+        from pearnly_erp_portal.express import choices as express_choices
         from pearnly_erp_portal.purchasing import recognition
 
+        # 小票 / 简易税票的税额抵不抵（用户 12-03，提交前问）：出卡前 / 复核前答过（按供应商记住）就按答案重算，提交的单一开始就对；
+        # 还没答的带着「要问」（``slip_vat``），提交前的写账判定据此出题
+        result = recognition.with_vat_choice(result, express_choices.slip_answer(doc.company, result))
         payload = {key: result[key] for key in recognition.HEADER_FIELDS
                    if result.get(key) not in (None, "")}
+        if result.get(recognition.SLIP_VAT) and not result.get(recognition.VAT_CHOICE):
+            payload[recognition.SLIP_VAT] = result[recognition.SLIP_VAT]
         if payload.get("due_date"):
             # 修正前识别的卡片，到期日可能还是票面原样（「19/05/69」），网页日期框会报格式错误。
             from pearnly_erp_portal.recognition import dates

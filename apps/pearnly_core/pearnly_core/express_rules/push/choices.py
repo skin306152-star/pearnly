@@ -177,9 +177,15 @@ def _detail_status(fields) -> str:
     return str(common.extract_line_items(dict(fields), base, total=total).get("status") or "")
 
 
+def slip_vat_question(document_type, vat, seller_tax) -> bool:
+    """要不要问「这家小票 / 简易税票的税额抵不抵进项」：票种是收据 / 简易税票、票面印了税额、卖方税号 13 位。
+    Cowork 推送前与 ERP 提交前（`purchasing.recognition`，用户 12-03 挪到提交前问）同一个判据。"""
+    return (str(document_type or "") in _EXPENSE_DOC_TYPES and (_money(vat) or Decimal(0)) > 0
+            and len(digits(seller_tax)) == 13)
+
+
 def _expense_receipt(fields) -> bool:
-    return (str(fields.get("document_type") or "") in _EXPENSE_DOC_TYPES
-            and (_money(fields.get("vat")) or Decimal(0)) > 0 and len(digits(fields.get("seller_tax"))) == 13)
+    return slip_vat_question(fields.get("document_type"), fields.get("vat"), fields.get("seller_tax"))
 
 
 def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional[str],
