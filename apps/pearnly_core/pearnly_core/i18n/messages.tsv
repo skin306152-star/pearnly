@@ -1014,6 +1014,7 @@ CC restarted	CC 桌面版已重启	CC รีสตาร์ตแล้ว	CC �
 Document partly saved in Express	Express 里有一张未存完的单	มีเอกสารบันทึกไม่ครบใน Express	Express に保存が完了していない伝票があります	operator.report.reason.partial_saved
 Unsaved document open in Express	Express 里有一张未保存的单开着	มีเอกสารที่ยังไม่บันทึกเปิดค้างใน Express	Express に未保存の伝票が開いたままです	operator.report.reason.left_open
 Data error	数据有误	ข้อมูลไม่ถูกต้อง	データに誤りがあります	operator.report.reason.read_failed
+Data in use by another user	数据正被他人使用	ข้อมูลมีผู้อื่นใช้งานอยู่	データは他のユーザーが使用中です	operator.report.reason.record_locked
 Express is waiting for a choice	Express 有提示框待选择	Express รอการเลือก	Express が選択を待っています	operator.report.reason.dialog_choice
 Express was used during entry	Express 被人操作过	มีการใช้งาน Express ระหว่างบันทึก	入力中に Express が操作されました	operator.report.reason.interrupted
 Blank document left to void	Express 留有空单待作废	มีเอกสารว่างรอยกเลิก	取消待ちの空伝票があります	operator.report.reason.placeholder_left

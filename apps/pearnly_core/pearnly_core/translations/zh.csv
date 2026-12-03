@@ -264,6 +264,7 @@ DMS usage and balance,DMS 用量与余额
 DMS username,DMS 用户名
 Data,数据
 Data error,数据有误
+Data in use by another user,数据正被他人使用
 Date,日期
 Date as printed,票面日期
 Date outside the account set period,日期不在账套期间内
@@ -1560,6 +1561,7 @@ operator.report.reason.placeholder_left,Express 留有空单待作废
 operator.report.reason.read_failed,数据有误
 operator.report.reason.readback_mismatch,金额和税不一致
 operator.report.reason.recipe_mismatch,此类单据暂不支持
+operator.report.reason.record_locked,数据正被他人使用
 operator.report.reason.result_unknown,结果不明
 operator.report.reason.screen_locked,电脑已锁屏
 operator.report.reason.tax_setting_mismatch,对方税务设置与票面不符

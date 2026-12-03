@@ -48,6 +48,7 @@ export const REASONS = {
   dialog_choice: "human",
   interrupted: "human",
   placeholder_left: "human",
+  record_locked: "human",
   network_down: "human",
   budget: "human",
   // 自动后报告

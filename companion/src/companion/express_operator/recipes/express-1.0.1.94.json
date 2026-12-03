@@ -17,6 +17,7 @@
     {"name": "negative_stock", "match": "\\b4224\\b|\\b4091\\b", "auto": true, "outcome": "blocked", "reason": "negative_stock"},
     {"name": "period_outside", "match": "Message#\\.\\s*70\\b", "auto": true, "outcome": "blocked", "reason": "period_outside"},
     {"name": "license", "match": "-330\\b", "auto": true, "outcome": "blocked", "reason": "license"},
+    {"name": "record_lock", "match": "พยายามล็อค|ข้อมูลมีผู้อื่นใช้งานอยู่|ยกเลิกการทำงาน|ไฟล์ [A-Z]{3,}|เรคคอร์ด \\d", "auto": true, "outcome": "wait", "reason": "record_locked", "_说明": "12-03 X0 实机：两台同时存同一对方的单，后到的那台 Express（VFP）弹锁重试框（ไฟล์ APMAS / กำลังพยายามล็อค... เรคคอร์ด 706 / ข้อมูลมีผู้อื่นใช้งานอยู่，只有「ยกเลิกการทำงาน」钮）。框在重试时文字一直变、常只读到一段：任一段都认；不点，等它自己消失，超时才转人工"},
     {"name": "network", "match": "-70\\b|90621|Reading File", "auto": true, "outcome": "crash", "reason": "network_wait"}
   ],
   "session": {

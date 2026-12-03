@@ -406,6 +406,11 @@ class FakeExpress:
             self.head[self.docnum_label()] = self.form if self.form in ("IV", "HS") else f"{self.form}**NEW**"
             self.head[PRICE] = PRICE_TEXT["1"] if self.form == "HS" else PRICE_TEXT["2"]
             self._set_focus(("head", self.labels()[0]))
+        elif cmd == SAVE and self.editing and self.inject.get("lock_on_save") and not getattr(self, "lock_left", 0):
+            # 12-03 X0 实机：另一台电脑正存同一对方的单、持着 APMAS 的行锁，Express（VFP）弹锁重试框、自己一直重试，
+            # 对方存完框自己消失、接着存。只有「ยกเลิกการทำงาน」钮
+            self.lock_left = int(self.inject.pop("lock_on_save"))
+            self.dialog("lock", "", "ไฟล์ APMAS กำลังพยายามล็อค... เรคคอร์ด 706 ข้อมูลมีผู้อื่นใช้งานอยู่", buttons=("ยกเลิกการทำงาน",))
         elif cmd == SAVE and self.editing:
             self.save_delay = int(self.inject.pop("slow_save", 0))
             if not self.save_delay:
@@ -419,6 +424,8 @@ class FakeExpress:
             self.dialog("void", "ExpressI", "กรุณาเลือกตกลง เพื่อยืนยันให้ยกเลิกเอกสาร", buttons=("ตกลง", "ยกเลิก"))
 
     def _save(self) -> None:
+        if any(d["name"] == "lock" for d in self.dialogs):
+            return  # 锁框是模态的：开着时什么键都存不了
         party = self.head.get(PARTY[self.form], "").strip()
         if any(r.get("item") and not r["item"].strip() for r in self.grid):
             # 有一行的品码格是一串空格（打开了却没录）：Express 存档时拿它去查，弹品码选择框（11-20 测试机2 item_missing 的真因）
@@ -508,6 +515,11 @@ class FakeExpress:
             if self.save_delay:
                 self.save_delay -= 1
                 if not self.save_delay:
+                    self._save()
+            if getattr(self, "lock_left", 0) > 0:
+                self.lock_left -= 1
+                if not self.lock_left:  # 另一台存完：锁框自己消失，这边接着存
+                    self.dialogs = [d for d in self.dialogs if d["name"] != "lock"]
                     self._save()
             if getattr(self, "unit_delay", 0):
                 self.unit_delay -= 1

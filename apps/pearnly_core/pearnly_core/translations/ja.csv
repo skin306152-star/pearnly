@@ -264,6 +264,7 @@ DMS usage and balance,DMS側の利用量と残高
 DMS username,DMSユーザー名
 Data,データ
 Data error,データに誤りがあります
+Data in use by another user,データは他のユーザーが使用中です
 Date,日付
 Date as printed,伝票の日付
 Date outside the account set period,日付が会計データの期間外です
@@ -1560,6 +1561,7 @@ operator.report.reason.placeholder_left,取消待ちの空伝票があります
 operator.report.reason.read_failed,データに誤りがあります
 operator.report.reason.readback_mismatch,金額と税が不一致
 operator.report.reason.recipe_mismatch,この種類の伝票はまだ対応していません
+operator.report.reason.record_locked,データは他のユーザーが使用中です
 operator.report.reason.result_unknown,結果不明
 operator.report.reason.screen_locked,パソコンはロック中です
 operator.report.reason.tax_setting_mismatch,取引先の税設定が請求書と異なります

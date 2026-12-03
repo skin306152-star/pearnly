@@ -264,6 +264,7 @@ DMS usage and balance,DMS usage and balance
 DMS username,DMS username
 Data,Data
 Data error,Data error
+Data in use by another user,Data in use by another user
 Date,Date
 Date as printed,Date as printed
 Date outside the account set period,Date outside the account set period
@@ -1558,6 +1559,7 @@ operator.report.reason.placeholder_left,Blank document left to void
 operator.report.reason.read_failed,Data error
 operator.report.reason.readback_mismatch,Amount and VAT differ
 operator.report.reason.recipe_mismatch,Document type not supported yet
+operator.report.reason.record_locked,Data in use by another user
 operator.report.reason.result_unknown,Result unknown
 operator.report.reason.screen_locked,Computer locked
 operator.report.reason.tax_setting_mismatch,Party VAT setting differs from the invoice

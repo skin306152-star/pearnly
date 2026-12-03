@@ -43,6 +43,7 @@ REASONS = {
     "interrupted": HUMAN,  # 有人在本批的 Express 里点过 / 打过字、画面对不上或一直在点（CC 桌面版 1.12.23）：结果 meta.operator.interrupt 带停在哪
     "dialog_choice": HUMAN,  # 中途配方外的业务选择框（CC 桌面版 1.12.23）：Express 留着，结果 meta.operator.dialog 带原文、按钮与指纹，对话里出卡
     "placeholder_left": HUMAN,
+    "record_locked": HUMAN,  # 另一台电脑正在存、持着要锁的行：Express 的锁重试框等满上限还在（12-03 X0）
     "network_down": HUMAN,
     "budget": HUMAN,
     "duplicate_ref": AUTO_REPORTED,

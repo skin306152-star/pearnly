@@ -94,6 +94,37 @@ def test_an_empty_header_written_before_the_item_was_found_is_voided_when_abando
     assert sim.esc_pressed == 0 and not sim.editing
 
 
+def test_a_record_lock_from_another_computer_saving_is_waited_out_not_clicked():
+    """12-03 X0 实机：两台同时存同一对方的单，后到的 Express 弹锁重试框（ยกเลิกการทำงาน / กำลังพยายามล็อค... 706），引擎当成
+    认不出的框、整张转人工。改为不点、等框自己消失再接着存完。"""
+    recs, sim, site, _ = run_docs([samples()[0]], inject={"lock_on_save": 3})
+    rec = recs[0]
+    assert rec["outcome"] == "saved" and rec["readback"]["ok"]
+    assert any(e["kind"] == "lock_wait" for e in rec["events"])
+    assert "ยกเลิกการทำงาน" not in " ".join(sim.log) and site.calls == []  # 没点取消、没叫 AI
+
+
+def test_a_record_lock_that_never_clears_hands_the_document_to_a_human(monkeypatch):
+    from companion.express_operator import engine as E
+
+    monkeypatch.setattr(E, "LOCK_WAIT_S", 0.05)
+    recs, sim, site, _ = run_docs([samples()[0]], inject={"lock_on_save": 10 ** 9})
+    rec = recs[0]
+    # 保存键已按下、锁一直不放：不点锁框的「取消」，Express 原样留着交人（锁放开后它自己接着存完），再交来先读账套
+    assert rec["outcome"] == "need_human" and rec["held"] and rec["recheck"]
+    assert rec["reason"] in ("record_locked", "partial_saved") and "เรคคอร์ด 706" in rec["detail"]
+    assert [d["name"] for d in sim.dialogs] == ["lock"]  # 锁框还在，没被点掉
+    assert site.calls == [] and sim.esc_pressed == 0
+
+
+def test_the_lock_dialog_is_recognized_from_any_fragment_it_shows():
+    """锁重试框重画时引擎常只读到一段（12-03 X0：ยกเลิกการทำงาน / ไฟล์ APMAS / ข้อมูลมีผู้อื่นใช้งานอยู่ / เรคคอร์ด 10）：每段都认得是它。"""
+    for text in ("กำลังพยายามล็อค... 706", "ยกเลิกการทำงาน", "ไฟล์ APMAS", "ข้อมูลมีผู้อื่นใช้งานอยู่", "เรคคอร์ด 10",
+                 "ยกเลิกการทำงาน ไฟล์ กำลังพยายามล็อค... เรคคอร์ด APMAS 706 0 ข้อมูลมีผู้อื่นใช้งานอยู่"):
+        rule = RECIPE.match_dialog(text)
+        assert rule and rule["name"] == "record_lock" and rule["outcome"] == "wait", text
+
+
 def test_unknown_dialog_escalates_from_haiku_to_opus():
     d = samples()[0]
     recs, _, site, _ = run_docs([d], inject={"party:P001": {"text": "ข้อความใหม่ 9999"}},

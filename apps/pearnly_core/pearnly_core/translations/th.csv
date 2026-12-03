@@ -264,6 +264,7 @@ DMS usage and balance,การใช้งานและยอดคงเห�
 DMS username,ชื่อผู้ใช้ DMS
 Data,ข้อมูล
 Data error,ข้อมูลไม่ถูกต้อง
+Data in use by another user,ข้อมูลมีผู้อื่นใช้งานอยู่
 Date,วันที่
 Date as printed,วันที่ตามใบกำกับภาษี
 Date outside the account set period,วันที่อยู่นอกงวดของชุดบัญชี
@@ -1560,6 +1561,7 @@ operator.report.reason.placeholder_left,มีเอกสารว่างร�
 operator.report.reason.read_failed,ข้อมูลไม่ถูกต้อง
 operator.report.reason.readback_mismatch,ยอดเงินและภาษีไม่ตรงกัน
 operator.report.reason.recipe_mismatch,ยังไม่รองรับเอกสารประเภทนี้
+operator.report.reason.record_locked,ข้อมูลมีผู้อื่นใช้งานอยู่
 operator.report.reason.result_unknown,ไม่ทราบผล
 operator.report.reason.screen_locked,คอมพิวเตอร์ล็อกหน้าจอ
 operator.report.reason.tax_setting_mismatch,การตั้งค่าภาษีของคู่ค้าไม่ตรงกับใบกำกับ
