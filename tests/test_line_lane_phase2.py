@@ -121,7 +121,8 @@ class ErpBeginSerialized(unittest.TestCase):
                 patch.object(line_questions, "_drive", side_effect=lambda payload, messages=(): ["card"]), \
                 patch.object(line_questions.line_flow, "keep", side_effect=lambda user, payload: events.append("write")):
             self.assertEqual(line_questions.begin(USER, ["LI-1"]), ["card"])
-        self.assertEqual(events, [("enter", USER), "read", "write", ("exit", USER)])
+        # 写回前再读一次、并上别人刚排进来的票（`line_questions._keep`，12-03 拼车 E9）：两次读与写回都在块里
+        self.assertEqual(events, [("enter", USER), "read", "read", "write", ("exit", USER)])
 
 
 class RecognitionDoneVersusLineEvent(unittest.TestCase):

@@ -203,7 +203,7 @@ def more(line_user_id, reply_token):
         else:
             seen = set(payload[WAITING])
             # 读与写都在这个人的串行块里（同 `begin`）；写回前再并上别人刚排进来的（:func:`_keep`）
-            messages = _keep(line_user_id, payload, seen, _drive(payload))
+            messages = _keep(line_user_id, payload, seen, _drive(payload))  # overwrite-ok: 本人串行块内加锁读，_keep 写回前重读并上别人新排的票
     send(line_user_id, messages, reply_token)
 
 
@@ -244,7 +244,7 @@ def _keep(line_user_id, payload, seen, messages=()) -> list:
         payload[WAITING] = mine + extra
         if not _busy(payload):
             messages = _drive(payload, messages)
-    line_flow.keep(line_user_id, payload)
+    line_flow.keep(line_user_id, payload)  # overwrite-ok: 调用方都在本人串行块内；刚重读并上了别人新排的票，其余键以本次为准
     return messages
 
 
