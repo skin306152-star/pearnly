@@ -150,3 +150,25 @@ def test_a_number_used_by_a_deleted_header_is_skipped_with_an_index_that_keeps_d
     res = _stock(book, _entry("OU", [_line("ICE01", 1)]))
     assert res.ok and res.docnum == "OU0000002"
     assert ("STTRN", "DOCNUM", True) in calls
+
+
+def test_with_express_tags_a_number_used_by_a_deleted_header_is_skipped_through_the_watermark(book, monkeypatch):
+    """Express 的标签不含软删行：原生流水号的占用 = 索引里的未删行 + 发号水位收集的用过的号（连软删行）；水位之后新增的软删行也算。"""
+    def delete_header(docnum):
+        t = dbf.Table(str(book / "STTRN.DBF"), codepage=S.CODEPAGE)
+        t.open(dbf.READ_WRITE)
+        try:
+            t.append({"DOCNUM": docnum})
+            dbf.delete(t[-1])
+        finally:
+            t.close()
+
+    delete_header("OU0000001")
+    calls = []
+    monkeypatch.setattr(cdx_lookup, "find_many", _live_only(calls))
+    first = _stock(book, _entry("OU", [_line("ICE01", 1)]))
+    assert first.ok and first.docnum == "OU0000002"
+    assert ("STTRN", "DOCNUM", True) in calls and (book / "PEARNLY.DOCNO").is_file()
+    delete_header("OU0000003")   # 水位之后新增的软删行
+    second = _stock(book, _entry("OU", [_line("ICE01", 1)]))
+    assert second.ok and second.docnum == "OU0000004"
