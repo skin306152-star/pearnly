@@ -4,16 +4,10 @@
   "old_write": 1,
   "reindex": 1
  },
- "dbf_detail.py": {
-  "READ_WRITE": 1
- },
  "dbf_refund.py": {
   "READ_WRITE": 6,
   "append_native": 2,
   "old_write": 2
- },
- "dbf_remarks.py": {
-  "READ_WRITE": 2
  },
  "dbf_sales.py": {
   "READ_WRITE": 6,
@@ -45,20 +39,12 @@
   "append_native": 1,
   "old_write": 1
  },
- "master_create.py": {
-  "READ_WRITE": 4,
-  "old_write": 2
- },
  "multi_profile_worker.py": {
   "old_write": 2
  },
  "pos_journal.py": {
   "READ_WRITE": 3,
   "append_native": 1
- },
- "product_master.py": {
-  "READ_WRITE": 3,
-  "old_write": 4
  },
  "queue_client.py": {
   "old_write": 1
