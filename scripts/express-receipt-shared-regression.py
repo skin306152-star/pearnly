@@ -129,9 +129,20 @@ def compare(args) -> int:
                                 "evidence": res.evidence, "skipped": getattr(res, "skipped", None)})
             except Planned as planned:
                 results.append({"plan": str(planned)})
-        out.append({"ref": payload["ref_no"], "same": results[0] == results[1], "index": results[0], "scan": results[1]})
+        out.append({"ref": payload["ref_no"], "same": _stampless(results[0]) == _stampless(results[1]), "index": results[0],
+                    "scan": results[1]})
     print(json.dumps({"cases": out, "indexed_calls": calls["indexed"]}, ensure_ascii=False, default=str))
     return 0
+
+
+def _stampless(result: dict) -> dict:
+    """录入时刻（GLJNLIT ``CHGTIM`` 精确到分、``CHGDAT`` / ``CREDAT`` 到天）按生成清单那一刻取：按索引与整表读两次生成之间跨过整分
+    就不同（12-03 100 套里 T7NATP、T8POLYM 各一次），比对时抹掉，同逐字段比对不比 ``CHGTIM``。"""
+    import re
+
+    if "plan" not in result:
+        return result
+    return {**result, "plan": re.sub(r"\b(CHGTIM|CHGDAT|CREDAT)=[0-9A-Fa-f]*", r"\1=*", result["plan"])}
 
 
 def variants(acct: Path, payload: dict) -> list:
