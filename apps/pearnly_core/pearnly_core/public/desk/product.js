@@ -711,6 +711,8 @@ frappe.provide("frappe.pearnly");
 	};
 	// 各张带选列的表此刻每列画多宽（手机上冻结列收窄后的宽度），选列对话框按它算冻结合计
 	const rendered = new Map();
+	// 各张带选列的表上次是按手机还是电脑画的：换宽度跨过手机线就重画（12-02：公司页「库存差异」表转屏后排法与冻结停在原宽度）
+	const drawn_phone = new Map();
 	p.table = async (parent, columns, data, options = {}) => {
 		await frappe.require("report.bundle.js");
 		// 刚建的弹窗 `show()` 之后要过一会儿才挂进页面：表格组件建表时要往页面里插样式表（没挂上报 insertRule、表格空着），
@@ -751,7 +753,10 @@ frappe.provide("frappe.pearnly");
 			const value = row[index];
 			return spec.format ? spec.format(value, row, spec, data) : (value == null ? "" : String(value));  // 同下面建行
 		}))) : null;
-		if (pick && p.table_columns) rendered.set(pick.scope, Object.fromEntries(specs.map(spec => [String(spec.key), spec.width])));
+		if (pick && p.table_columns) {
+			rendered.set(pick.scope, Object.fromEntries(specs.map(spec => [String(spec.key), spec.width])));
+			drawn_phone.set(pick.scope, phone);  // 跨手机 / 电脑宽度时重画（`p.table_pick` 的宽度监听）
+		}
 		const rows = data.map((row) => specs.map((spec, index) => {
 			const value = row[index];
 			const html = spec.format ? spec.format(value, row, spec, data) : (value == null ? "" : String(value));
@@ -826,6 +831,16 @@ frappe.provide("frappe.pearnly");
 		// 原生按文字去重时不返回元素，用页面上记住的那一项（菜单被 `p.clear_page` 清过再加时换成新的）
 		const item = page.add_menu_item(__("Select Columns"), () => page.pearnly_pick_columns?.());
 		if (item) page.pearnly_pick_item = item;
+		// 换宽度跨过手机线（转屏、拖窗口）：手机上的列宽、折行与冻结合计按宽度定，照新宽度重画这张表（设置不变）。
+		// 每张表一个监听（按 scope 命名，重建时换成新的）；页面不在前台、表还没画过、没跨线都不动（盘点页自己的监听先画了也不重复）
+		const resize = `resize.pearnlyTablePick${String(pick.scope).replace(/[^\w-]/g, "_")}`;
+		$(window).off(resize).on(resize, frappe.utils.debounce(() => {
+			const phone = Boolean(frappe.is_mobile?.());
+			if (!drawn_phone.has(pick.scope) || drawn_phone.get(pick.scope) === phone) return;
+			if (page.wrapper && !$(page.wrapper).is(":visible")) return;
+			drawn_phone.set(pick.scope, phone);
+			void current.redraw();
+		}, 250));
 		return page.pearnly_pick_item;
 	};
 	// 列头菜单只留排序三项。官方 datatable 默认还挂"移除栏"和"冻结/解冻"，本项目表格是
