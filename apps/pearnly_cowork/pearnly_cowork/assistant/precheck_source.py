@@ -26,7 +26,7 @@ from pearnly_core.transaction import snapshot
 from frappe import _
 
 from pearnly_core.assistant import guided as assistant_guided
-from pearnly_core.express_rules.push import posting_profile, stock_acc_group
+from pearnly_core.express_rules.push import stock_acc_group
 
 from pearnly_core.write_precheck import contracts as card
 from pearnly_core.write_precheck import preselect
@@ -400,10 +400,9 @@ def _goods_item(doc, loaded, found, decision, kind, posting_from, today):
 
     config = found["selected"]["config"]
     # A4（引导式录入第 1 期，覆盖表 G-A4）：CC 对话里（引导模式）这本账套还没报记账画像时，有商品行的单不再静默按非库存——同样问一次，
-    # 预选「记费用」（就是原来的默认，点了才算）。其余入口照旧
-    unknown = (assistant_guided.active() and not kind and found["direction"] != "sales"
-               and posting_profile.profile_from_config(config).inventory_usage == "unknown"
-               and any(isinstance(item, dict) for item in found["fields"].get("items") or []))
+    # 预选「记费用」（就是原来的默认，点了才算）。其余入口照旧。答过的推送服务按同一判据读出来（``kind`` 有值，这里不再问，11-30）
+    unknown = (assistant_guided.active() and not kind
+               and goods_posting.unreported(found["fields"], direction=found["direction"], config=config, posting_kind=None))
     if not unknown and (kind or not goods_posting.blocked(found["fields"], direction=found["direction"], config=config,
                                                           posting_kind=None, today=today,
                                                           vat_choice=(decision.get("applied") or {}).get("vat"))):

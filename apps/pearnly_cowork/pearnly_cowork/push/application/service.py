@@ -350,15 +350,19 @@ def _goods_posting(doc, connection, account_row, posting_kind, flat, direction, 
     """这次用的入账类型与来源（`push.express.goods_posting.resolve`）：本票 / 本批声明的照用；永续 / 混合库存账套里没声明的
     商品单，这家公司（按推往账套的目录行认，同 `companies.identity`）选过「走库存 / 记费用」就用选的；都没有回 (None, "")。
     ``account_row`` 可以是取那一行的函数：只有这张单会因没声明交人时才取目录行、读这个工作空间记的选择。``vat_choice``：
-    这家选过的小票 / 简易税票抵不抵进项（映射器按它定车道，`field_rules.lane_verdict`）。"""
+    这家选过的小票 / 简易税票抵不抵进项（映射器按它定车道，`field_rules.lane_verdict`）。CC 对话里（引导模式）账套还没报记账画像、
+    带明细的进项（`goods_posting.unreported`，判定卡也问这一题）同样读这家选的（11-30：答了不认，再判仍是预选、写不了）。"""
     fields, declared = flat.get("fields") or {}, resolve_posting_kind(posting_kind, flat)
+    guided = assistant_guided.active()
     chosen = None
-    if not declared and goods_posting.blocked(fields, direction=direction, config=config, posting_kind=None,
-                                              today=today, vat_choice=vat_choice):
+    if not declared and (goods_posting.blocked(fields, direction=direction, config=config, posting_kind=None,
+                                               today=today, vat_choice=vat_choice)
+                         or guided and goods_posting.unreported(fields, direction=direction, config=config,
+                                                                posting_kind=None)):
         company = goods_posting.company_key(connection, account_row() if callable(account_row) else account_row)
         chosen = policy_rules.goods_posting(document_policy.read(doc.workspace), company) if company else None
     return goods_posting.resolve(fields, direction=direction, config=config, posting_kind=declared, chosen=chosen,
-                                 today=today, vat_choice=vat_choice)
+                                 today=today, vat_choice=vat_choice, guided=guided)
 
 
 def _posting_decision(doc, connection, account_row, posting_kind, flat, direction, config, today, decide):

@@ -26,6 +26,25 @@ sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
 
 from pearnly_core.write_precheck import contracts as card  # noqa: E402
 
+
+def _real_goods_posting():
+    """入账方式的纯规则（`push.express.goods_posting`）用真的：判定源按它认「画像未知、带明细」（G-A4）。"""
+    contracts_spec = importlib.util.spec_from_file_location(
+        "document_policy_for_precheck", ROOT / "apps/pearnly_cowork/pearnly_cowork/contracts/document_policy.py")
+    contracts = importlib.util.module_from_spec(contracts_spec)
+    contracts_spec.loader.exec_module(contracts)
+    with mock.patch.dict(sys.modules, {"pearnly_cowork": types.ModuleType("pearnly_cowork"),
+                                       "pearnly_cowork.contracts": types.SimpleNamespace(document_policy=contracts),
+                                       "pearnly_cowork.contracts.document_policy": contracts}):
+        spec = importlib.util.spec_from_file_location(
+            "goods_posting_for_precheck", ROOT / "apps/pearnly_cowork/pearnly_cowork/push/express/goods_posting.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    return module
+
+
+GOODS_POSTING = _real_goods_posting()
+
 ns = types.SimpleNamespace
 PATH = ROOT / "apps/pearnly_cowork/pearnly_cowork/assistant/precheck_source.py"
 BOOK = "P:\\69EXP\\TEST"
@@ -65,11 +84,13 @@ def document(**extra):
 
 def load(doc=None, *, block=None, needed=(), decided=None, goods=False, stop_book=None, direction="purchase",
          mismatch=None, config=None, accounts=None, planned=None, hinted=None,
-         menu_memory=None, record_book=("C9", "K9"), menu=None, stock_needed=None, stock_group=None, company="CO1", catalog=None):
+         menu_memory=None, record_book=("C9", "K9"), menu=None, stock_needed=None, stock_group=None, company="CO1", catalog=None,
+         posting=None):
     """真加载判定模块；``needed``：写账规则要选的项；``block``：录不录的原因码；``goods``：商品单要选入账方式；``planned``：
     没有要选的项时推送服务给的「会怎么写」；``hinted``：带了用户说的费用类别时科目建议换成的顺序（同 `service._suggest`）；
     ``stock_group``：推送试算判出新建库存品的存货科目组还没定时选择项视图里的 ``stock_group``（`service._choices`）；``company``：这张票归的公司（`pending.company_for`，
-    可传函数按单据算）；``catalog``：推送去向连接 C1 的账套目录（行带 ``co`` = 公司身份，``ok`` 为假 = 不能建主档）。"""
+    可传函数按单据算）；``catalog``：推送去向连接 C1 的账套目录（行带 ``co`` = 公司身份，``ok`` 为假 = 不能建主档）；
+    ``posting``：推送服务判出的入账类型与来源（`service._choices` 第三项，如这家选过的 ``("service", "company_choice")``）。"""
     calls = []
     doc = doc or document()
     fields = json.loads(doc.pages)[0]["fields"]
@@ -94,7 +115,7 @@ def load(doc=None, *, block=None, needed=(), decided=None, goods=False, stop_boo
         if planned_now and not view["needed"]:
             view["planned"] = dict(planned_now)
         return view, {"needed": view["needed"], "applied": dict((decided or {}).get("applied") or {}),
-                      "decided_by": dict((decided or {}).get("decided_by") or {})}, (None, "", None)
+                      "decided_by": dict((decided or {}).get("decided_by") or {})}, (*(posting or (None, "")), None)
 
     def matching(*a):
         if mismatch:
@@ -110,7 +131,8 @@ def load(doc=None, *, block=None, needed=(), decided=None, goods=False, stop_boo
             "saved": len(json.loads(args[3]))})
     policy = ns(SKIPPED_PREFIX="document_policy_skip_", VALUES=("enter", "skip"),
                 document_class=lambda fields: "payment_evidence" if block else "")
-    goods_posting = ns(blocked=lambda *a, **k: goods, company_key=lambda *a: "tax:0105555000099")
+    goods_posting = ns(blocked=lambda *a, **k: goods, company_key=lambda *a: "tax:0105555000099",
+                       unreported=GOODS_POSTING.unreported)
     pending = ns(account_set_stop=lambda row: bool(stop_book),
                  account_set_options=lambda row: stop_book or {"account_sets": [], "current": ""},
                  account_set_pick=lambda row, key: {"key": key} if key in ("K1", "K2") else None,
@@ -594,6 +616,20 @@ class BigLists(unittest.TestCase):
         module.assistant_guided.active = lambda: True
         found = next(i for i in module.document("h1")["items"] if i["kind"] == "goods_posting")
         self.assertEqual((found["value"], found["source"]), ("service", card.RULE))
+
+    def test_guided_unknown_book_answered_is_not_asked_again(self):
+        """11-30 缺陷（单据往来 P3）：G-A4 那一题答了「记费用」，再判仍是规则预选、没点，票进「已跳过」写不了。推送服务在 CC 对话里
+        读出这家答的入账方式（``company_choice``，`service._goods_posting` 与 `goods_posting.unreported` 同一判据）后，判定不再出这一题
+        （服务端读答案那一步的复现在 `test_cowork_goods_posting.py` `UnreportedBookInTheConversation`）。"""
+        lines = document(pages=json.dumps([{"fields": {"direction": "purchase", "seller_name": "ร้าน A", "seller_tax": "0105555000011",
+                                                        "seller_branch": "00000", "document_type": "tax_invoice",
+                                                        "items": [{"name": "Box", "qty": "1", "subtotal": "100"}]}}]))
+        for answer in ("service", "stock"):
+            module, _calls, patcher = load(lines, goods=False, posting=(answer, "company_choice"))
+            self.addCleanup(patcher.stop)
+            module.assistant_guided.active = lambda: True
+            found = module.document("h1")
+            self.assertNotIn("goods_posting", [i["kind"] for i in found["items"]], answer)
 
     def test_per_line_questions_replace_the_whole_document_stock_or_expense_question(self):
         """按行问了存货对照（没声明过账类型的行，11-06）就不再整张问「走库存 / 记费用」；没有按行问的照旧问。"""

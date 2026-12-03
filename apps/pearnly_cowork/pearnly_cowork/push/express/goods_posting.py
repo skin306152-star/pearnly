@@ -11,6 +11,7 @@
 - `blocked`：这张单推往这份账套时会不会因为「永续 / 混合库存、没声明」交人 —— 与 `mapper.build_express_payload` /
   `sales_mapper.build_express_sales_payload` 的判据逐条一致（进项只看商品车道：费用单不动库存，不受此闸约束；车道用映射器
   同一个 `field_rules.lane_verdict`，含这家选过的「小票 / 简易税票抵不抵进项」）；
+- `unreported`：账套还没报记账画像、带明细的进项（覆盖表 G-A4：映射器不拦，只在 CC 对话里问这一题）；
 - `resolve`：这次实际用的入账类型与来源（``declared`` 本票 / 本批声明的、``company_choice`` 这家公司选过的、空 = 没有）；
 - `company_key`：账套目录一行 → 公司身份（同 `companies.identity.company_identity` 的 ``key``；push 域不导入 companies）。
 """
@@ -67,18 +68,31 @@ def blocked(fields: Mapping[str, Any], *, direction: str, config: Mapping[str, A
     return not is_expense
 
 
+def unreported(fields: Mapping[str, Any], *, direction: str, config: Mapping[str, Any], posting_kind: Any) -> bool:
+    """覆盖表 G-A4（引导式录入第 1 期）：这本账套还没报记账画像（指纹没报，``inventory_usage == "unknown"``）、没声明入账类型的
+    进项带明细行。映射器不拦（按非库存写）；CC 对话里（引导模式）照样问「走库存 / 记费用」，答了按 :func:`resolve` 照用。"""
+    fields = fields if isinstance(fields, Mapping) else {}
+    if direction == "sales" or normalize_posting_kind(posting_kind) or item_posting_kinds(fields.get("items")) is not None:
+        return False
+    config = config if isinstance(config, Mapping) else {}
+    return (profile_from_config(dict(config)).inventory_usage == "unknown"
+            and any(isinstance(item, Mapping) for item in fields.get("items") or ()))
+
+
 def resolve(fields: Mapping[str, Any], *, direction: str, config: Mapping[str, Any], posting_kind: Any,
-            chosen: Any, today: dt.date, vat_choice: Any = None) -> Tuple[Optional[str], str]:
+            chosen: Any, today: dt.date, vat_choice: Any = None, guided: bool = False) -> Tuple[Optional[str], str]:
     """这次用的入账类型与来源：声明了的照声明（``declared``）；会交人、而这家公司选过的用选的值（``company_choice``）；
-    其余 ``(None, "")``（照旧：不拦的按画像，拦的交人）。``vat_choice`` 同 `blocked`。"""
+    其余 ``(None, "")``（照旧：不拦的按画像，拦的交人）。``vat_choice`` 同 `blocked`。``guided``：CC 对话里（引导模式），
+    画像未知、带明细的进项（:func:`unreported`，那里也问这一题）这家选过的同样照用（11-30：答了不认，再判仍是预选、写不了）。"""
     explicit = normalize_posting_kind(posting_kind)
     if explicit:
         return explicit, DECLARED
     value = str(chosen or "").strip()
-    if value in GOODS_POSTING_VALUES and blocked(fields, direction=direction, config=config, posting_kind=None,
-                                                 today=today, vat_choice=vat_choice):
+    if value in GOODS_POSTING_VALUES and (
+            blocked(fields, direction=direction, config=config, posting_kind=None, today=today, vat_choice=vat_choice)
+            or (guided and unreported(fields, direction=direction, config=config, posting_kind=None))):
         return value, COMPANY_CHOICE
     return None, ""
 
 
-__all__ = ["COMPANY_CHOICE", "DECLARED", "NEEDED_PREFIX", "blocked", "company_key", "resolve"]
+__all__ = ["COMPANY_CHOICE", "DECLARED", "NEEDED_PREFIX", "blocked", "company_key", "resolve", "unreported"]

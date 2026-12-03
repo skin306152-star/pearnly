@@ -245,6 +245,77 @@ class Resolve(unittest.TestCase):
         self.assertFalse(str(result.reason or "").startswith(ESCALATE_REASON_PREFIX), result.reason)
 
 
+class UnreportedBookInTheConversation(unittest.TestCase):
+    """覆盖表 G-A4（引导式录入第 1 期）：账套还没报记账画像（指纹没报 → ``inventory_usage == "unknown"``）时映射器不拦、按非库存写；
+    CC 对话里带明细的进项照样问「走库存 / 记费用」。11-30 缺陷：答了之后再判仍是预选、写入也不照答案（`resolve` 只认会交人的单）。
+    修后：CC 对话里（``guided``）这类单这家选过的照用（来源 ``company_choice``），其余入口照旧按画像。"""
+
+    LINES = [{"name": "Box", "qty": "1", "unit_price": "1000", "amount": "1000"}]
+
+    def resolve(self, chosen, *, guided=True, fields=None, direction="purchase", cfg=None, posting_kind=None):
+        return goods_posting.resolve(fields or goods(items=self.LINES), direction=direction,
+                                     config=cfg or config(fingerprint={}), posting_kind=posting_kind, chosen=chosen,
+                                     today=TODAY, guided=guided)
+
+    def test_what_counts_as_an_unreported_book(self):
+        def unreported(fields=None, *, direction="purchase", cfg=None, posting_kind=None):
+            return goods_posting.unreported(fields or goods(items=self.LINES), direction=direction,
+                                            config=cfg or config(fingerprint={}), posting_kind=posting_kind)
+
+        self.assertTrue(unreported())
+        self.assertFalse(unreported(goods()))                                          # 没有明细行
+        self.assertFalse(unreported(cfg=config()))                                     # 画像报了（永续，另一条路）
+        self.assertFalse(unreported(cfg=config(NONE)))                                 # 画像报了：不管库存
+        self.assertFalse(unreported(direction="sales"))                                # 销项不问
+        self.assertFalse(unreported(posting_kind="stock"))                             # 本票 / 本批声明了
+        self.assertFalse(unreported(goods(items=[{"name": "A", "posting_kind": "stock"}])))  # 明细行逐行声明
+
+    def test_the_answer_is_used_in_the_conversation(self):
+        self.assertEqual(self.resolve("service"), ("service", goods_posting.COMPANY_CHOICE))
+        self.assertEqual(self.resolve("stock"), ("stock", goods_posting.COMPANY_CHOICE))
+        self.assertEqual(self.resolve(None), (None, ""))                                # 没答：照旧按画像（预选记费用）
+        self.assertEqual(self.resolve("bogus"), (None, ""))
+        self.assertEqual(self.resolve("stock", posting_kind="service"), ("service", goods_posting.DECLARED))
+
+    def test_other_entries_keep_writing_by_the_profile(self):
+        self.assertEqual(self.resolve("stock", guided=False), (None, ""))               # 网页、定时、自动推照旧
+        self.assertEqual(self.resolve("stock", fields=goods()), (None, ""))             # 没有明细行：不问也不套用
+        self.assertEqual(self.resolve("stock", cfg=config(NONE)), (None, ""))           # 画像报了「不管库存」
+
+    def test_a_stock_answer_writes_stock_lines(self):
+        """答「走库存」写进去就是库存行：不照答案时画像未知按非库存写（答了也白答）。"""
+        fields, cfg = goods(items=self.LINES), config(fingerprint={})
+        silent = build_express_payload({"fields": fields}, config=cfg, today=TODAY, posting_kind=None)
+        self.assertEqual([row["item_mode"] for row in silent.payload["items"]], ["non_stock_item"])
+        kind, _source = self.resolve("stock")
+        written = build_express_payload({"fields": fields}, config=cfg, today=TODAY, posting_kind=kind)
+        self.assertEqual([row["item_mode"] for row in written.payload["items"]], ["stock_item"])
+
+    def test_the_push_service_reads_the_answer_only_in_the_conversation(self):
+        """推送服务（判定与写入同一处 `service._goods_posting`）：CC 对话里画像未知、带明细的进项读这家记下的答案；不在对话里不读、照旧。
+        判定卡据此不再出这一题（已定），写入按答的入账类型写。"""
+        sys.path.insert(0, str(ROOT / "tests"))
+        from test_cowork_push_fixed import _service
+        from pearnly_core.express_rules.contracts.push import resolve_posting_kind
+
+        service, _frappe, _calls = _service()
+        stored = {policy.goods_posting_key("tax:" + OWN): "stock"}
+        reads = []
+        service.goods_posting, service.policy_rules, service.resolve_posting_kind = goods_posting, policy, resolve_posting_kind
+        service.document_policy = types.SimpleNamespace(read=lambda workspace: reads.append(workspace) or dict(stored))
+        doc = types.SimpleNamespace(name="H1", workspace="W1")
+        flat, cfg = {"fields": goods(items=self.LINES)}, config(fingerprint={})
+
+        def posting(active):
+            service.assistant_guided = types.SimpleNamespace(active=lambda: active)
+            return service._goods_posting(doc, "C1", row, None, flat, "purchase", cfg, TODAY)
+
+        self.assertEqual(posting(True), ("stock", goods_posting.COMPANY_CHOICE))
+        self.assertEqual(reads, ["W1"])
+        reads.clear()
+        self.assertEqual((posting(False), reads), ((None, ""), []))
+
+
 class CompanyKey(unittest.TestCase):
     def test_the_same_identity_as_the_company_master(self):
         for item in (row(), row(branch="00012"), row(tax=""), row(tax="0994000333448"), row(tax="", company="")):
