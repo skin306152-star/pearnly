@@ -348,6 +348,8 @@ def _failure_code(exc: Exception) -> str:
         return dbf_writer.ERR_REINDEX_UNAVAILABLE
     if isinstance(exc, W.ApplyError):
         return dbf_writer.ERR_WRITE if exc.undone else dbf_writer.ERR_UNDO_INCOMPLETE
+    if getattr(exc, "undone", True) is False:
+        return dbf_writer.ERR_UNDO_INCOMPLETE   # 读回不符、按撤销日志没撤干净（``commit`` 标在原异常上）：不再重试，转人工核对
     if isinstance(exc, stock_template.InventoryAccountUnfit):
         return stock_template.ERR_STOCK_GROUP
     return dbf_writer._error_code(exc)
