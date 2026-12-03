@@ -59,6 +59,7 @@ KIND_HEAL = "heal"  # STLOC 缺行的存货补主仓那一行（``_heal``）：�
 KIND_RETURN = "return"  # 收银退货单 SR 货回仓（dbf_refund）：增，只记 LMOVDAT（实录 SR0000001 与原单同一天，LSELDAT 动没动看不出，不碰）
 _DATE_FIELD = {KIND_PURCHASE: "LPURDAT", KIND_SALE: "LSELDAT"}
 _TOLERANCE = Decimal("0.000001")
+SIGNED_POSOPR = (":", "8")   # 盘点 TK、不走原生簿的调整 JU：明细数量 XTRNQTY 自带正负（盘亏 / 减少为负）
 
 
 class LocationError(Exception):
@@ -355,7 +356,7 @@ def verify(account_dir, expected: Dict[tuple, dict]) -> None:
 
 def others_after_us(account_dir, key: tuple) -> Optional[Tuple[int, Decimal]]:
     """读回期间：本次 commit 动手之后、别人（不是本批追加的）新存的这一品 × 仓的未删 STCRD 行 → (行数, 带符号数量合计：入库类
-    POSOPR 为正、其余为负，同 ``stock_chain.RECEIPT_POSOPR``)。不在读回期间 / 没记下写前行数回 None。按 STKCOD 索引只读这一品的行。"""
+    POSOPR 为正、其余为负，同 ``stock_chain.RECEIPT_POSOPR``；盘点 / 调整行 XTRNQTY 自带正负)。不在读回期间 / 没记下写前行数回 None。按 STKCOD 索引只读这一品的行。"""
     from . import shared_write as W
     from . import stock_chain
 
@@ -373,9 +374,12 @@ def others_after_us(account_dir, key: tuple) -> Optional[Tuple[int, Decimal]]:
             number = dbf.recno(rec) + 1
             if number <= start or number in ours or _text(rec, "STKCOD") != key[0] or _text(rec, "LOCCOD") != key[1]:
                 continue
-            base = abs(_dec(_value(rec, "XTRNQTY")))
             count += 1
-            qty += base if _text(rec, "POSOPR") in stock_chain.RECEIPT_POSOPR else -base
+            raw, posopr = _dec(_value(rec, "XTRNQTY")), _text(rec, "POSOPR")
+            if posopr in SIGNED_POSOPR:   # 盘点 TK（:）、调整 JU（8）：XTRNQTY 本身带正负（W4 12-04，同 dbf_stock 写法）
+                qty += raw
+            else:
+                qty += abs(raw) if posopr in stock_chain.RECEIPT_POSOPR else -abs(raw)
     finally:
         table.close()
     return count, qty

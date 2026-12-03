@@ -379,3 +379,18 @@ def test_a_balance_that_changed_without_anyones_detail_still_fails_the_readback(
     assert not res.ok and res.error_code == W.ERR_VERIFY
     after = _live_state(acct)
     assert {k: v for k, v in after.items() if k != "STLOC.DBF"} == {k: v for k, v in before.items() if k != "STLOC.DBF"}
+
+
+def test_others_count_an_adjustment_or_count_line_by_its_own_sign(acct, monkeypatch):
+    """W4 12-04：Express 同时存的盘点（POSOPR ':'，盘亏 XTRNQTY 为负）、调整（'8'，带正负）按明细自带的正负算，不取绝对值。"""
+    from companion import shared_write as SW
+
+    applied = SW.Applied([], since={"STCRD": len(_rows(acct, "STCRD"))})
+    _append(acct / "STCRD.DBF", [{"STKCOD": "ICE01", "LOCCOD": "01", "DOCNUM": "TK9", "POSOPR": ":", "XTRNQTY": -3.0},
+                                 {"STKCOD": "ICE01", "LOCCOD": "01", "DOCNUM": "JU9", "POSOPR": "8", "XTRNQTY": 2.0},
+                                 {"STKCOD": "ICE01", "LOCCOD": "01", "DOCNUM": "IV9", "POSOPR": "9", "XTRNQTY": 1.0}])
+    token = SW._verifying.set(applied)
+    try:
+        assert stock_location.others_after_us(acct, ("ICE01", "01")) == (3, -2)
+    finally:
+        SW._verifying.reset(token)
