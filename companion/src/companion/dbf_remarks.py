@@ -122,13 +122,25 @@ def _read(account_dir, docnum: str, since: int = 0) -> List[Tuple[str, str, bool
     table.open(dbf.READ_ONLY)
     try:
         out = []
-        for record in table:
+        for record in _by_docnum(account_dir, table, docnum, everything=True):
             if dbf.recno(record) < since or (record.DOCNUM or "").strip() != docnum:
                 continue
             out.append((_raw_seqnum(record), (record.REMARK or "").rstrip(), dbf.is_deleted(record)))
         return out
     finally:
         table.close()
+
+
+def _by_docnum(account_dir, table, docnum: str, *, everything: bool = False):
+    """``table``（已打开的行说明表）里这张单的行，按行号升序：按 DOCNUM+SEQNUM 索引只读这几行（第二轮读表提速，只有未删的——调用方本就
+    只认未删的）；用不了索引照旧整表（``everything``：连软删行一起给，调用方自己滤；否则 ``S.live_rows``），也是比对的标准答案。
+    调用方照旧再按单号比一遍。"""
+    from . import cdx_lookup
+
+    found = cdx_lookup.find(account_dir, TABLE, "DOCNUM", docnum)
+    if found is not None:
+        return cdx_lookup.records(table, found)
+    return table if everything else S.live_rows(table)
 
 
 def _raw_seqnum(record) -> str:
@@ -183,7 +195,7 @@ def void(account_dir, docnum: str, rec=None) -> int:
     table.open(dbf.READ_ONLY)
     count = 0
     try:
-        for record in S.live_rows(table):
+        for record in _by_docnum(account_dir, table, docnum):
             if (record.DOCNUM or "").strip() == docnum and not (record.SEQNUM or "").strip().startswith("@"):
                 rec.delete(TABLE, dbf.recno(record) + 1)
                 count += 1
