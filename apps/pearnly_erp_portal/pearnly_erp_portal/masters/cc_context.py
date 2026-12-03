@@ -42,9 +42,19 @@ def _set_line(item: Mapping[str, Any], covering: set, ledger: str) -> str:
     return f'- "{safe(item.get("label"))}" — account_set_key "{safe(item.get("key"))}"{span}{covers}{synced}'
 
 
+def _mrerp_line(item: Mapping[str, Any], covering: set) -> str:
+    """MR.ERP 账套一行：名称、期间、覆盖这个月的标出；不给账套键（MR.ERP 没有本对话账套，写进哪本按单据日期选）。"""
+    span = ""
+    if item.get("period_start") and item.get("period_end"):
+        span = f", {safe(item['period_start'])}..{safe(item.get('next_end') or item['period_end'])}"
+    covers = " ← covers the work month" if item.get("key") in covering else ""
+    return f'- "{safe(item.get("label"))}"{span}{covers}'
+
+
 def company_note(data: Mapping[str, Any]) -> str:
-    """`data`：`{id, title, short_name, tax_id, branch, vat, express, ledger, account_sets, covering, synced_on, sync_failed,
-    period, notes}`。`account_sets` 已按新年度在前排好；`covering` 是覆盖这个月的账套键；`ledger` 是主档同步读的那份账套键；
+    """`data`：`{id, title, short_name, tax_id, branch, vat, express, mrerp, ledger, account_sets, covering, synced_on,
+    sync_failed, period, notes}`。``mrerp``：账本是 MR.ERP（`mrerp.push.handles`），``account_sets`` 是它的 MR.ERP 账套。
+    `account_sets` 已按新年度在前排好；`covering` 是覆盖这个月的账套键；`ledger` 是主档同步读的那份账套键；
     `synced_on` 是最近一次同步落库的日子（YYYY-MM-DD，没有为空）；`conversation_ledger`：对话有本对话账套（共用层在说明后接它
     那一段，A 线 11-12）：账套只列出、不标「覆盖这个月」。"""
     period = str(data.get("period") or "")
@@ -86,6 +96,18 @@ def company_note(data: Mapping[str, Any]) -> str:
         if data.get("synced_on"):
             result = "failed" if data.get("sync_failed") else "done"
             lines.append(f"Last Express masters sync: {safe(data['synced_on'])} ({result}).")
+    elif data.get("mrerp"):
+        # 账本是 MR.ERP：说 MR.ERP、不说 Express（11-23 testerp：说明写「没接会计程序」、系统提示写死 Express，开场白说「录入 Express」）
+        lines.append("Books: kept in MR.ERP; ERP purchase and sales documents are written into the MR.ERP account set "
+                     "that covers each document's date.")
+        covering = set(data.get("covering") or ())
+        if sets:
+            lines.append("MR.ERP account sets (newest first):")
+            lines += [_mrerp_line(item, covering) for item in sets[:SETS_MAX]]
+            if len(sets) > SETS_MAX:
+                lines.append(f"{len(sets) - SETS_MAX} older account sets: call erp_company_profile.")
+        else:
+            lines.append("No MR.ERP account set of this company is in the catalog now.")
     else:
         lines.append("Books: not connected to an accounting program; documents stay in this ERP.")
     notes = list(data.get("notes") or [])

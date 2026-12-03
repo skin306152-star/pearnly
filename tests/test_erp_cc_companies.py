@@ -437,6 +437,34 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(cc_projects.context("CO-00002", "", "", "staff@x"), "")
         self.assertIn("ERP company context failed", STATE.logged)
 
+    def test_context_names_mrerp_as_the_books_of_an_mrerp_company(self):
+        # 11-23 testerp：公司账本是 MR.ERP（express_enabled=0），说明却写「没接会计程序」，系统提示又写死「叫它 Express」，
+        # CC 开场白说「การลงบัญชีเข้า Express」。账本按 `mrerp.push.handles` 判，说明写 MR.ERP 与它的账套，整段不出现 Express
+        mrerp = importlib.import_module("pearnly_erp_portal.mrerp")
+        catalog = importlib.import_module("pearnly_erp_portal.mrerp.catalog")
+        STATE.db.table("ERP Company")["CO-00002"].update(mrerp_enabled=1, mrerp_connection="MC1", mrerp_account_set="6:1")
+        books_ = [{"key": "6:1", "label": "Test Co 2026", "connection": "MC1", "period_start": "2026-01-01",
+                   "period_end": "2026-12-31", "next_end": None, "comidyear": "1"},
+                  {"key": "6:0", "label": "Test Co 2025", "connection": "MC1", "period_start": "2025-01-01",
+                   "period_end": "2025-12-31", "next_end": None, "comidyear": "0"}]
+        with mock.patch.object(mrerp, "MRERP_LEDGER_ENABLED", True), \
+                mock.patch.object(catalog, "books_of", lambda company: list(reversed(books_))):
+            text = cc_projects.context("CO-00002", "2026-10", "", "boss@x")
+        self.assertIn("Books: kept in MR.ERP", text)
+        self.assertNotIn("not connected to an accounting program", text)
+        self.assertNotIn("Express", text)
+        self.assertLess(text.index('"Test Co 2026"'), text.index('"Test Co 2025"'))   # 新年度在前
+        self.assertIn('- "Test Co 2026", 2026-01-01..2026-12-31 ← covers the work month', text)
+        self.assertNotIn("account_set_key", text)   # MR.ERP 没有本对话账套，按单据日期选，不给键
+        # 开关关着：照旧「没接会计程序」，不查 MR.ERP 目录
+        with mock.patch.object(mrerp, "MRERP_LEDGER_ENABLED", False), \
+                mock.patch.object(catalog, "books_of", side_effect=AssertionError("read")):
+            self.assertIn("not connected to an accounting program", cc_projects.context("CO-00002", "", "", "boss@x"))
+        # 账本说明给模型时按公司说哪个程序；共用说明里不再写死「叫它 Express」（ERP 产品说明，`express.cc_tools.GUIDANCE`）
+        source = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/express/cc_tools.py").read_text(encoding="utf-8")
+        self.assertNotIn("Call the accounting program by its name, Express.", source)
+        self.assertIn("Books line of the <company> note", source)
+
     def test_context_stays_the_same_while_the_sync_state_moves_through_its_steps(self):
         BOOKS[(TAX_A, "00000")] = [book("K69", "Siam 69", "2026-01-01", "2026-12-31")]
         before = cc_projects.context("CO-00001", "2026-10", "", "boss@x")

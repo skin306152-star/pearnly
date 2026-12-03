@@ -757,14 +757,21 @@ def _made(name) -> dict:
 
 def context_text(company, period="", user=None) -> str:
     """给 CC 的公司说明（`cc_context.company_note`）。接 Express 的公司有本对话账套（共用层在说明后接它那一段，A 线 11-12）：
-    账套只列出、不标「覆盖这个月」，写进哪本由那一段定。"""
+    账套只列出、不标「覆盖这个月」，写进哪本由那一段定。账本是 MR.ERP 的（`mrerp.push.handles`，同引导菜单 `conversation.guide_ledger`）
+    列 MR.ERP 账套（`mrerp.catalog.books_of`）、说 MR.ERP（11-23 testerp）。"""
+    from pearnly_erp_portal.mrerp import catalog as mrerp_catalog, push as mrerp_push
+
     row = get(company, user)
-    sets = account_sets(row)
+    mrerp = mrerp_push.handles(row.name)
+    if mrerp:
+        sets = sorted(mrerp_catalog.books_of(row.name), key=lambda item: str(item.get("period_start") or ""), reverse=True)
+    else:
+        sets = account_sets(row)
     synced = str(row.express_synced_at or "")[:10]
     return cc_context.company_note({
         "id": row.name, "title": row.company_name or row.name, "short_name": row.short_name or "",
         "tax_id": row.tax_id or "", "branch": row.branch or "", "vat": row.vat_registered or "",
-        "express": bool(row.express_enabled), "ledger": row.express_book or "", "account_sets": sets,
+        "express": bool(row.express_enabled), "mrerp": mrerp, "ledger": row.express_book or "", "account_sets": sets,
         "covering": [item["key"] for item in covering(sets, period)], "synced_on": synced,
         "sync_failed": row.express_sync_state == "failed", "period": period, "notes": company_notes.listing(row.name),
         "conversation_ledger": bool(row.express_enabled)})

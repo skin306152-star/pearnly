@@ -878,10 +878,12 @@ GUIDANCE = [
     # 用户按单号、对方、金额、日期说是哪几张（与 Cowork 同一句，盘点 2026-11-08 P1-3）：ERP 列单的搜索认单号、对方、税号、Express 单号
     direct_push.guidance_find_documents("erp_list_documents"),
     direct_push.cc_desktop("writes ERP documents into Express"),
-    "Call the accounting program by its name, Express. A document already entered into Express is done: CC cannot "
-    "change it (its account, cash or credit, amounts or anything else); say so plainly with its number in Express "
-    "(docnum), and never suggest changing or checking it in Express or anywhere else, not even as a condition or a "
-    "closing sentence, in any language.",
+    # 11-23 testerp：账本是 MR.ERP 的公司，这里写死「叫它 Express」，CC 开场白说「录入 Express」。按 <company> 说明的 Books 一行叫
+    ("Call the accounting program by the name in the Books line of the <company> note (" + PROGRAM + "); never call "
+     "one by the other's name, and never name a program for a company whose books are not connected. A document already "
+     "entered into it is done: CC cannot change it (its account, cash or credit, amounts or anything else); say so "
+     "plainly with its number there (docnum), and never suggest changing or checking it there or anywhere else, not "
+     "even as a condition or a closing sentence, in any language."),
     direct_push.guidance_troubleshooting("erp_pending"),
 ]
 

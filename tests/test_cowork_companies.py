@@ -697,6 +697,16 @@ class ContextTests(unittest.TestCase):
         self.assertIn("- [n1] ค่าเช่าจ่ายให้นาย ก หัก 5%", text)
         self.assertNotIn("Branches", text)  # 只有一个分店不提
 
+    def test_the_note_names_the_accounting_program_of_the_company(self):
+        # 11-23 ERP 同类（MR.ERP 公司开场白说「录入 Express」）：Cowork 的说明叫 CC 用「账套用的那个」程序名，说明里却没写是哪个
+        self.assertIn("Books: kept in Express.", context.company_note(note_data(adapter="express")))
+        mrerp = context.company_note(note_data(adapter="mrerp", account_sets=[], branches=[]))
+        self.assertIn("Books: kept in MR.ERP.", mrerp)
+        self.assertNotIn("Express", mrerp)
+        self.assertNotIn("Books:", context.company_note(note_data(adapter="")))
+        source = (ROOT / "apps/pearnly_cowork/pearnly_cowork/companies/service.py").read_text(encoding="utf-8")
+        self.assertIn('"adapter": row.adapter', source[source.index("def context_text"):])
+
     def test_no_month_no_folder_ties_and_missing_month_folder(self):
         text = context.company_note(note_data(period="", folders=[]))
         self.assertNotIn("Work month", text)

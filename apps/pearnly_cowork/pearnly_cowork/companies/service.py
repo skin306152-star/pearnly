@@ -674,7 +674,7 @@ def context_text(company, period="", work_scope="", ledger=False) -> str:
                         "month_candidates": picked["candidates"]})
     covering = {(item["connection"], item["key"]) for item in _covering(sets, period)}
     return context.company_note({
-        "id": row.name, "title": row.title, "legal_name": row.legal_name, "tax_id": row.tax_id,
+        "id": row.name, "title": row.title, "legal_name": row.legal_name, "tax_id": row.tax_id, "adapter": row.adapter,
         "combined_vat": bool(row.get("combined_vat")), "period": period, "scope": work_scope,
         "account_sets": sets, "branches": identity.branches(sets), "covering": covering, "folders": folders,
         "notes": notes.listing(row.name), "rules": rules.context_rows(row.name), "ledger": bool(ledger)})

@@ -27,6 +27,7 @@ RULE_VALUES = {("payment", "cash"): "cash", ("payment", "credit"): "credit", ("v
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
           "November", "December")
 HEAD_OFFICE = "00000"
+PROGRAMS = {"express": "Express", "mrerp": "MR.ERP"}  # 主档 adapter → 账本程序名（给模型）
 
 
 safe = team_notes.safe
@@ -149,6 +150,9 @@ def company_note(data: Mapping[str, Any]) -> str:
                      "conversation.")
     if data.get("combined_vat"):
         lines.append("Combined VAT filing approved: one VAT return (PP30) for all branches.")
+    # 这家的账本程序（主档 adapter）：工具说明叫 CC 用账套用的那个名字，说明里写明是哪个（11-23 ERP 同类：MR.ERP 公司被说成 Express）
+    if PROGRAMS.get(str(data.get("adapter") or "")):
+        lines.append(f"Books: kept in {PROGRAMS[str(data['adapter'])]}.")
     sets = list(data.get("account_sets") or [])
     if scope:
         sets = [item for item in sets if item.get("branch") == scope] or sets
