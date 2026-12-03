@@ -567,8 +567,9 @@ def _record_stmas(account_dir: Path, stkcod: str, qty: Decimal, value: Decimal, 
     t.open(dbf.READ_ONLY)
     try:
         info = {name.upper(): t.field_info(name) for name in t.field_names}
-        for r in S.live_rows(t):
-            if _gv(r, "STKCOD") != stkcod:
+        # 只看盘上的活行（不走 ``live_rows``：记录期间它会接上本单待追加行，那些没有行号，下面单独按句柄改）
+        for r in t:
+            if dbf.is_deleted(r) or _gv(r, "STKCOD") != stkcod:
                 continue
             number = dbf.recno(r) + 1
 
