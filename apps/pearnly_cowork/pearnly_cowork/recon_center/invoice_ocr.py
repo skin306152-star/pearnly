@@ -30,9 +30,9 @@ from pearnly_cowork.ocr.engine.contracts import ProviderFailure
 from pearnly_cowork.ocr.engine.errors import EngineError
 from pearnly_cowork.ocr.execution import service as intake, settings as ocr_settings, work_guard
 from pearnly_cowork.ocr.execution.access import WORK
-from pearnly_cowork.ocr.grouping import group_invoices
 from pearnly_cowork.ocr.inputs_runtime.source import PageSource
-from pearnly_cowork.ocr.pages import all_pages_not_invoice, assess_confidence, flatten_pipeline_pages
+from pearnly_cowork.ocr.pages import all_pages_not_invoice, flatten_pipeline_pages
+from pearnly_cowork.ocr.results import group_entries
 from pearnly_cowork.ocr.policy import invoice_policy
 from pearnly_cowork.ocr.providers.core import build_client
 from pearnly_cowork.recon_center import admission, waiting
@@ -85,12 +85,14 @@ def record(fields, filename):
             "vat_amount": _money(fields.get("vat")), "total_amount": _money(fields.get("total_amount"))}
 
 
-def records(pages, filename):
-    """引擎结果的各页 → 发票记录；整份都不是发票就是空。"""
+def records(pages, filename, claude=False):
+    """引擎结果的各页 → 发票记录；整份都不是发票就是空。``claude``：Claude 路线一条就是一张票，不按单号归组（同录入
+    `ocr.results.prepare_history_batch`，主会话 12-03：同号的几张小票不能并成一张）。"""
     raw = flatten_pipeline_pages(pages)
     if not raw or all_pages_not_invoice(raw):
         return []
-    return [record(group["invoice_fields"], filename) for group in group_invoices(assess_confidence(raw)["pages"])]
+    entries = [page for page in raw if not all_pages_not_invoice([page])] if claude else raw
+    return [record(group["invoice_fields"], filename) for group in group_entries(entries, claude=claude)[1]]
 
 
 # ── 发起：每份文件一个持久识别任务 ─────────────────────────────────────────
@@ -233,7 +235,8 @@ def _recognize(content, filename, pages, frozen, recon_job=None, file=None, stor
                                else claude.recognize(content, filename, int(pages), anchor.year))
         if recon_job and document_ocr._recon_closed(recon_job, file):
             raise document_ocr.ReconClosed()
-        return records(PipelineResult.model_validate_json(pipeline, context={"anchor_year": anchor.year}).pages, filename)
+        return records(PipelineResult.model_validate_json(pipeline, context={"anchor_year": anchor.year}).pages, filename,
+                       claude=True)
     if forward.settings():
         # 在 Cloud Run 上读（ADR-015）：同一个引擎、同一份核查包装（recon_center.reading）；发出前、收到后各看一次核查是否已结束。
         if recon_job and document_ocr._recon_closed(recon_job, file):

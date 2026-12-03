@@ -38,6 +38,18 @@ _L2_REVIEW_FALLBACKS = frozenset({
 CLAUDE_ENGINES = ("claude_v1",)
 
 
+def group_entries(pages, *, claude) -> tuple:
+    """展开后的票（`flatten_pipeline_pages`）→ ``(assess_confidence 的结果, 分组)``。Claude 路线：模型已把跨页的票、原件与副本合成
+    一条（提示词规定），出几条就存几张，不按单号并、不标重复（主会话 12-03：同一页 3 张油票的单号读成同一个机打码，按单号并成一张、
+    丢了 2 张；用户口径推送不查重、不拦）。其他路线照旧按单号归组。录入（:func:`prepare_history_batch`）与对账中心的发票核查
+    （`recon_center.invoice_ocr.records`）同一条。"""
+    if claude:
+        assessed = assess_confidence(pages, mark_duplicates=False)
+        return assessed, [group for page in assessed["pages"] for group in group_invoices([page])]
+    assessed = assess_confidence(pages)
+    return assessed, group_invoices(assessed["pages"])
+
+
 def _has_retained_result(invoice):
     # The source persistence cache calls number / amount / seller a usable
     # recognition. An explicit noninvoice classification is also a result.
@@ -177,14 +189,7 @@ def prepare_history_batch(result: PipelineResult, *, expected_page_count: int, w
     invoices = [page for page in raw_read if not all_pages_not_invoice([page])]
     if not invoices:
         invoices, evidence = raw_read, []
-    if result.engine in CLAUDE_ENGINES:
-        # Claude 路线：模型已把跨页的票、原件与副本合成一条（提示词规定），出几条就存几张 —— 这一层不按单号并、不标重复
-        # （12-03 评测：同一页 3 张油票的单号都读成同一个机打码，按单号并成一张、丢了 2 张；用户口径推送不查重、不拦）
-        assessed = assess_confidence(invoices, mark_duplicates=False)
-        grouped = [group for page in assessed["pages"] for group in group_invoices([page])]
-    else:
-        assessed = assess_confidence(invoices)
-        grouped = group_invoices(assessed["pages"])
+    assessed, grouped = group_entries(invoices, claude=result.engine in CLAUDE_ENGINES)
     groups = _attach_unread(_attach_unread(grouped, evidence, flag=False), unread)
     prepared = []
     declared_direction = normalize_direction(direction)

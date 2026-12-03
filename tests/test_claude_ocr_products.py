@@ -408,6 +408,18 @@ class Cowork(unittest.TestCase):
         spanning = self.plan(self.pipeline(voucher(doc(page=1)), 2), 2)
         self.assertEqual((spanning["invoice_count"], spanning["groups"][0]["source_page_indices"]), (1, [1, 2]))
 
+    def test_the_vat_check_keeps_every_claude_entry_too(self):
+        # 对账中心的发票核查同一条（`recon_center.invoice_ocr.records`）：Claude 路线一条一张，其他路线照旧按单号归组
+        from pearnly_cowork.ocr.pages import flatten_pipeline_pages
+        from pearnly_cowork.ocr.results import group_entries
+        case = json.loads((ROOT / "tests/fixtures/claude-ocr/same-number-slips.json").read_text(encoding="utf-8"))
+        raw = flatten_pipeline_pages(self.pipeline(case["read"], case["pages"]).pages)
+        self.assertEqual(len(group_entries(raw, claude=True)[1]), 3)
+        self.assertEqual(len(group_entries(raw, claude=False)[1]), 1)
+        source = (ROOT / "apps/pearnly_cowork/pearnly_cowork/recon_center/invoice_ocr.py").read_text(encoding="utf-8")
+        self.assertIn("filename,\n                       claude=True)", source)
+        self.assertIn("group_entries(entries, claude=claude)", source)
+
     def test_the_google_route_still_groups_by_number(self):
         from pearnly_cowork.ocr import results
         result = self.pipeline(voucher(doc(), doc(total="214.00", subtotal="200.00", vat="14.00")), 1)
