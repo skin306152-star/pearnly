@@ -98,7 +98,7 @@ def _head(account_dir: Path, docnum: str):
     table = _open(account_dir, "STTRN", dbf.READ_ONLY)
     try:
         rows = [{"DOCSTAT": _text(r, "DOCSTAT"), "DOCDAT": r["DOCDAT"], "POSOPR": _text(r, "POSOPR")}
-                for r in S.live_rows(table) if _text(r, "DOCNUM") == docnum]
+                for r in stock_location.rows_where(account_dir, table, "STTRN", "DOCNUM", {docnum}) if _text(r, "DOCNUM") == docnum]
     finally:
         table.close()
     return rows
@@ -109,7 +109,7 @@ def _lines(account_dir: Path, docnum: str) -> List[dict]:
     try:
         rows = [{"SEQNUM": _text(r, "SEQNUM"), "STKCOD": _text(r, "STKCOD"), "LOCCOD": _text(r, "LOCCOD"),
                  "POSOPR": _text(r, "POSOPR"), "TRNQTY": _dec(r["TRNQTY"]), "XTRNQTY": _dec(r["XTRNQTY"])}
-                for r in S.live_rows(table) if _text(r, "DOCNUM") == docnum]
+                for r in stock_location.rows_where(account_dir, table, "STCRD", "DOCNUM", {docnum}) if _text(r, "DOCNUM") == docnum]
     finally:
         table.close()
     return sorted(rows, key=lambda row: int(row["SEQNUM"]) if row["SEQNUM"].isdigit() else 0)
@@ -275,7 +275,7 @@ def _line_recnos(account_dir: Path, docnum: str) -> set:
     """这张单还算数的明细行号（0 起，同 ``dbf.recno``）：作废记进记录器后盘上仍是活行，读剩余链时要当作已删。"""
     table = _open(account_dir, "STCRD", dbf.READ_ONLY)
     try:
-        return {dbf.recno(r) for r in S.live_rows(table) if _text(r, "DOCNUM") == docnum}
+        return {dbf.recno(r) for r in stock_location.rows_where(account_dir, table, "STCRD", "DOCNUM", {docnum}) if _text(r, "DOCNUM") == docnum}
     finally:
         table.close()
 
@@ -295,7 +295,7 @@ def _void_lines(account_dir: Path, docnum: str, kind: str, recorder: W.Recorder)
     table = _open(account_dir, "STCRD", dbf.READ_ONLY)
     try:
         fields_present = {name.upper() for name in table.field_names}
-        for rec in S.live_rows(table):
+        for rec in stock_location.rows_where(account_dir, table, "STCRD", "DOCNUM", {docnum}):
             if _text(rec, "DOCNUM") != docnum:
                 continue
             row = {name: rec[name] for name in ("STKCOD", "LOCCOD", "XTRNQTY", "XTRNVAL", "TRNVAL", "DOCDAT")}
@@ -358,7 +358,7 @@ def _chains_now(account_dir: Path, docnum: str, transfer: bool) -> Dict:
     rows = []
     table = _open(account_dir, "STCRD", dbf.READ_ONLY)
     try:
-        rows = [{"STKCOD": _text(r, "STKCOD"), "LOCCOD": _text(r, "LOCCOD")} for r in S.live_rows(table) if _text(r, "DOCNUM") == docnum]
+        rows = [{"STKCOD": _text(r, "STKCOD"), "LOCCOD": _text(r, "LOCCOD")} for r in stock_location.rows_where(account_dir, table, "STCRD", "DOCNUM", {docnum}) if _text(r, "DOCNUM") == docnum]
     finally:
         table.close()
     keys = _chain_keys(account_dir, transfer, rows)
@@ -370,7 +370,7 @@ def _chains_now(account_dir: Path, docnum: str, transfer: bool) -> Dict:
         try:
             if not {"MLOTNUM", "MREMBAL", "MREMVAL"} <= {name.upper() for name in master.field_names}:
                 codes = set()  # 老表没有批次栏：不回链（照旧只回结存）
-            for rec in S.live_rows(master):
+            for rec in stock_location.rows_where(account_dir, master, "STMAS", "STKCOD", codes):
                 code = _text(rec, "STKCOD")
                 if code in codes and (code, None) not in out:
                     head, marked = stock_chain.unmark(str(rec["MLOTNUM"] or ""))
@@ -389,7 +389,7 @@ def _chain_rows(account_dir: Path, keys, voided=frozenset()) -> Dict:
     table = _open(account_dir, "STCRD", dbf.READ_ONLY)
     try:
         fields_present = {name.upper() for name in table.field_names}
-        for rec in S.live_rows(table):
+        for rec in stock_location.rows_where(account_dir, table, "STCRD", "STKCOD", codes):
             code = _text(rec, "STKCOD")
             if code not in codes or not rec["DOCDAT"] or dbf.recno(rec) in voided:
                 continue
@@ -521,7 +521,7 @@ def _restore_masters(account_dir: Path, moves: List[stock_location.Move], record
 def _void_head(account_dir: Path, docnum: str, recorder: W.Recorder) -> None:
     table = _open(account_dir, "STTRN", dbf.READ_ONLY)
     try:
-        for rec in S.live_rows(table):
+        for rec in stock_location.rows_where(account_dir, table, "STTRN", "DOCNUM", {docnum}):
             if _text(rec, "DOCNUM") == docnum:
                 recorder.swap("STTRN", W.recno(rec), {"DOCSTAT": (rec["DOCSTAT"], VOIDED), "TRNVAL": (rec["TRNVAL"], 0.0),
                                                       "NXTSEQ": (rec["NXTSEQ"], "")})
@@ -533,7 +533,7 @@ def _void_journal(account_dir: Path, docnum: str, recorder: W.Recorder) -> None:
     """凭证头标 C、分录金额改成空（零金额 / 定期盘存账套没有凭证，什么都不动）。"""
     journal = _open(account_dir, "GLJNL", dbf.READ_ONLY)
     try:
-        for rec in S.live_rows(journal):
+        for rec in stock_location.rows_where(account_dir, journal, "GLJNL", "VOUCHER", {docnum}):
             if _text(rec, "VOUCHER") == docnum:
                 recorder.swap("GLJNL", W.recno(rec), {"DOCSTAT": (rec["DOCSTAT"], VOIDED)})
     finally:
@@ -541,7 +541,7 @@ def _void_journal(account_dir: Path, docnum: str, recorder: W.Recorder) -> None:
     entries = _open(account_dir, "GLJNLIT", dbf.READ_ONLY)
     written = []  # 作废改的是原单的分录行（金额清空）：这几行的科目余额同样要重算
     try:
-        for rec in S.live_rows(entries):
+        for rec in stock_location.rows_where(account_dir, entries, "GLJNLIT", "VOUCHER", {docnum}):
             if _text(rec, "VOUCHER") == docnum:
                 written.append({"ACCNUM": _text(rec, "ACCNUM"), "DEPCOD": _text(rec, "DEPCOD"), "VOUDAT": rec["VOUDAT"]})
                 recorder.swap("GLJNLIT", W.recno(rec), {"AMOUNT": (rec["AMOUNT"], None)})  # 空值（不是 0），同原生
@@ -561,13 +561,13 @@ def _verify(account_dir: Path, docnum: str) -> None:
         fail("detail rows still live", "STCRD")
     journal = _open(account_dir, "GLJNL", dbf.READ_ONLY)
     try:
-        if any(_text(r, "DOCSTAT") != VOIDED for r in S.live_rows(journal) if _text(r, "VOUCHER") == docnum):
+        if any(_text(r, "DOCSTAT") != VOIDED for r in stock_location.rows_where(account_dir, journal, "GLJNL", "VOUCHER", {docnum}) if _text(r, "VOUCHER") == docnum):
             fail("journal not voided", "GLJNL")
     finally:
         journal.close()
     entries = _open(account_dir, "GLJNLIT", dbf.READ_ONLY)
     try:
-        if any(r["AMOUNT"] not in (None, 0) for r in S.live_rows(entries) if _text(r, "VOUCHER") == docnum):
+        if any(r["AMOUNT"] not in (None, 0) for r in stock_location.rows_where(account_dir, entries, "GLJNLIT", "VOUCHER", {docnum}) if _text(r, "VOUCHER") == docnum):
             fail("journal amounts left", "GLJNLIT")
     finally:
         entries.close()

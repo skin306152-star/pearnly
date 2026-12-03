@@ -35,6 +35,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 import dbf
 
 from . import account_rules
+from . import cdx_lookup
 from . import dbf_schema as S
 from . import fiscal_period
 from .logger import get_logger
@@ -211,11 +212,10 @@ def apply(account_dir, moves: Iterable[Move], *, rec) -> Tuple[Dict[tuple, dict]
     try:
         fields = {name.upper() for name in table.field_names}
         seen = set()
-        stocked = set()  # STLOC 有行（任何仓）的存货
-        for row in S.live_rows(table):
-            stocked.add(_text(row, "STKCOD"))
+        rows = list(rows_where(account_dir, table, TABLE, "STKCOD", {key[0] for key in totals}))
+        stocked = {_text(row, "STKCOD") for row in rows}  # STLOC 有行（任何仓）的存货（只看本单的品）
         _heal(account_dir, totals, stocked, rec)
-        for row in S.live_rows(table):
+        for row in rows:
             key = (_text(row, "STKCOD"), _text(row, "LOCCOD"))
             if key not in totals or key in seen:
                 continue
@@ -255,7 +255,7 @@ def _heal(account_dir, totals: Dict[tuple, dict], stocked: set, rec) -> None:
         return
     try:
         balances = {}
-        for row in S.live_rows(table):
+        for row in rows_where(account_dir, table, "STMAS", "STKCOD", missing):
             code = _text(row, "STKCOD")
             if code in missing and code not in balances and _text(row, "STKTYP") in ("", "0"):
                 # 带记录器时本单对主档的改动还没落盘：取记录之后的值（同「先改主档、再记 STLOC」）
@@ -324,7 +324,7 @@ def verify(account_dir, expected: Dict[tuple, dict]) -> None:
         raise LocationVerifyError("STLOC missing after write", {"kind": "readback_verify", "table": TABLE})
     try:
         found = {}
-        for rec in S.live_rows(table):
+        for rec in rows_where(account_dir, table, TABLE, "STKCOD", {key[0] for key in expected}):
             key = (_text(rec, "STKCOD"), _text(rec, "LOCCOD"))
             if key in expected and key not in found:
                 found[key] = {name: _value(rec, name) for name in expected[key]}
@@ -363,6 +363,22 @@ def _open(account_dir, name: str, mode):
     return table
 
 
+def rows_where(account_dir, table, name: str, field: str, values, *, live: bool = True):
+    """已打开的 ``table``（账套表 ``name``）里 ``field`` 等于这些值之一的行，按行号升序（同整表读的次序）。
+
+    走 Express 自己的 CDX 索引只读这几行（``cdx_lookup``，收款 12-03 的做法：runner ``ROWS`` 回行号，``dbf`` 库按行号取那一行）；
+    用不了索引（没有 runner、开发 / 测试的合成表没有 CDX、没有合适的标签、runner 出错）照旧整表读。调用方自己的过滤条件一字不改，
+    所以两种读法结论相同（整表读留作标准答案，回归逐项比）。``live=False`` 连软删行一起看：Express 的标签不含软删行，这时整表读。
+    没有要找的值 → 空（调用方本来也只要这些值的行）。"""
+    values = {str(value) for value in values if str(value or "").strip()}
+    if not values:
+        return iter(())
+    found = cdx_lookup.find_many(account_dir, name, field, values, deleted=not live)
+    if found is None:
+        return S.live_rows(table) if live else iter(table)
+    return iter(cdx_lookup.records(table, [n for numbers in found.values() for n in numbers], live=live))
+
+
 def _stock_classes(account_dir, codes: set, rec) -> Dict[str, str]:
     """新建 STLOC 行要抄的商品主档 STKCLASS（真账 STLOC.STKCLASS 与主档 100% 一致）；本单新建、还在记录器里待追加的存货同样抄。"""
     table = _open(account_dir, "STMAS", dbf.READ_ONLY)
@@ -370,7 +386,7 @@ def _stock_classes(account_dir, codes: set, rec) -> Dict[str, str]:
         return {}
     try:
         out = {}
-        for row in S.live_rows(table):
+        for row in rows_where(account_dir, table, "STMAS", "STKCOD", codes):
             code = _text(row, "STKCOD")
             if code in codes and code not in out:
                 out[code] = _text(row, "STKCLASS")
