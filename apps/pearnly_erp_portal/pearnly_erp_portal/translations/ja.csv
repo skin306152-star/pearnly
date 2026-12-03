@@ -3673,3 +3673,5 @@ void,取消済み
 {who} restored this card,{who} がこのカードを復元しました
 {who} set the due date to {0},{who} が期日を {0} に設定しました
 {who}'s automation: {0} {1},自動化（{who}）：{0} {1}
+"Express kept this account set open, so it was not written",Express でこの会計データが開かれたままのため、書き込めませんでした
+express.error.ACCOUNT_BUSY_TOO_LONG,Express でこの会計データが開かれたままのため、書き込めませんでした

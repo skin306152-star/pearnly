@@ -4186,3 +4186,5 @@ workspace.tax_id_duplicate,This tax ID is already used by another company.
 {who} set the due date to {0},{who} set the due date to {0}
 {who}'s automation: {0} {1},{who}'s automation: {0} {1}
 «{0}» starts {1} ({2}). Put the documents in {3} and make sure they are complete.,«{0}» starts {1} ({2}). Put the documents in {3} and make sure they are complete.
+"Express kept this account set open, so it was not written","Express kept this account set open, so it was not written"
+intake.error.ACCOUNT_BUSY_TOO_LONG,"Express kept this account set open, so it was not written"
