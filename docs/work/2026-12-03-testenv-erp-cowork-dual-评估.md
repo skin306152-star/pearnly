@@ -70,5 +70,9 @@ testai：谁先起谁占 8184、谁就承接 testai，第二套用 8185，`lab-s
 | 2 | testai 由先起的那套承接 | 同意，lab-start 时打印出来 |
 | 3 | 上机验收约 40 分钟，测试机1 什么时候能用 | 等通知 |
 
+## 6a. 主会话审定（12-03）
+1、2 同意。另加：同时跑时盯 Windows 剩余内存，低于 2G 不让第二套起来并讲清原因 → `testenv.sh` 的 `second_stack_guard`
+（`up` 之前，已有别的测试栈在跑才查；下限 `PEARNLY_TESTENV_MIN_FREE_MB`，默认 2048）。
+
 ## 7. 工作量
 改 run.sh、testenv.sh，加离线测试，约 1.5 小时；上机验收约 40 分钟。

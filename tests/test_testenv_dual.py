@@ -94,6 +94,14 @@ class Source(unittest.TestCase):
         self.assertLess(stop.index('" others '), stop.index("keepalive stop"))
         self.assertNotIn('sync\n', text[text.index("live() {"):text.index("lab_refresh() {")])
 
+    def test_second_stack_waits_for_free_memory_on_the_test_pc(self):
+        text = DRIVER.read_text()
+        guard = text[text.index("second_stack_guard() {"):text.index("lab_start() {")]
+        self.assertIn("FreePhysicalMemory", guard)
+        self.assertIn("PEARNLY_TESTENV_MIN_FREE_MB:-2048", guard)
+        self.assertIn('[[ -n "$others" ]] || return 0', guard, "a lone stack never waits on memory")
+        self.assertIn('sync "$app"; second_stack_guard "$app"; write_env; bash_remote_app "$app" up', text)
+
     def test_cowork_worker_count_follows_the_stack(self):
         text = OVERRIDE.read_text()
         self.assertEqual(text.count("'${TESTENV_COWORK_PROCS:-4}'"), 2)

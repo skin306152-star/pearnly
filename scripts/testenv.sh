@@ -164,6 +164,26 @@ keepalive() {
   ssh -o BatchMode=yes "$host" "powershell -NoProfile -EncodedCommand $(printf '%s' "$script" | iconv -f UTF-8 -t UTF-16LE | base64 | tr -d '\n')"
 }
 
+# 第二套栈的内存闸（主会话 12-03 审定）：测试机1 整机只有 16G，已有别的产品测试栈在跑时，Windows 剩余内存
+# 低于 PEARNLY_TESTENV_MIN_FREE_MB（默认 2048）就不让这一套起来，免得把整机挤到卡死（12-03 本机就因负载过重死机过一次）。
+second_stack_guard() {
+  local target_app=$1 others free_mb
+  others=$(bash_remote_app "$target_app" others 2>/dev/null) || others=
+  [[ -n "$others" ]] || return 0
+  free_mb=$(ssh -o BatchMode=yes "$host" "powershell -NoProfile -c \"[int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1KB)\"" \
+    | tr -dc '0-9')
+  local floor=${PEARNLY_TESTENV_MIN_FREE_MB:-2048}
+  if [[ -z "$free_mb" ]]; then
+    echo "读不到测试机的剩余内存，不起第二套栈（已在跑：$(printf '%s' "$others" | paste -sd' ' -)）" >&2; exit 3
+  fi
+  if (( free_mb < floor )); then
+    echo "测试机 Windows 剩余内存 ${free_mb}MB，低于 ${floor}MB，不起 $target_app：已有 $(printf '%s' "$others" | paste -sd' ' -) 在跑，" >&2
+    echo "再起一套会把整机内存挤满。先 lab-stop 一个产品，或关掉测试机上占内存的程序再试。" >&2
+    exit 3
+  fi
+  echo "· 已有 $(printf '%s' "$others" | paste -sd' ' -) 在跑；测试机 Windows 剩余 ${free_mb}MB（下限 ${floor}MB），可以再起 $target_app"
+}
+
 lab_start() {
   # 一键开始测试（一个产品一套栈；一条命令起一个产品，几个产品可以先后起、同时挂着）。**默认复用**：栈、站点卷与导入过的租户
   # 数据都留在测试机上，再跑只做「必要时拉镜像 → 起栈（自动升级库、清缓存）→ 切域名」。
@@ -354,7 +374,7 @@ case "${1:-}" in
     wsl install -m 600 "$win_temp/pearnly-tunnel.token" /opt/pearnly-testenv/cloudflare-tunnel.token
     wsl_bash "$remote_deploy/infrastructure/testenv/tunnel-named.sh"
     ;;
-  up) app=$(resolve_app "${2:-}"); sync "$app"; write_env; bash_remote_app "$app" up ;;
+  up) app=$(resolve_app "${2:-}"); sync "$app"; second_stack_guard "$app"; write_env; bash_remote_app "$app" up ;;
   finish) app=$(resolve_app "${2:-}"); sync "$app"; bash_remote_app "$app" finish ;;
   # logs / sh 后面还有自己的参数，app 只能从环境变量选：
   #   PEARNLY_TESTENV_APP=erp bash scripts/testenv.sh logs dms-web
