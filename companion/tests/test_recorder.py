@@ -266,3 +266,22 @@ def test_the_plan_marks_derived_fields_and_the_runner_reports_how_long_it_held_t
     assert "|TOTBAL=" in text and ";UNITPR~=" in text
     applied = W._result("lock_tries=1\nheld_ms=3\napplied=.T.\n", [])
     assert applied.notes["held_ms"] == ["3"] and applied.notes["lock_tries"] == ["1"]
+
+
+def test_readback_knows_a_field_we_swapped_was_changed_after_us(book):
+    """12-04 两台实测：Express 在我们放锁后又存了同一件品，读回按绝对值比 STLOC.LOCBAL 会误判、把写对的单撤掉。
+    读回期间 ``moved_after_us`` 认出「这一栏是本批比对后改写进去的」，调用方不判失败；不是本批改的栏、读回之外都回 False。"""
+    _second_table(book)
+    rec = W.Recorder(book)
+    rec.swap("STMAS", 1, {"TOTBAL": (10.0, 15.0)})
+    seen = {}
+
+    def readback(applied):
+        seen["ours"] = W.moved_after_us("STMAS", 1, "TOTBAL")
+        seen["other_field"] = W.moved_after_us("STMAS", 1, "TOTVAL")
+        seen["other_row"] = W.moved_after_us("STMAS", 2, "TOTBAL")
+
+    applied = W.commit(rec, verify=readback)
+    assert seen == {"ours": True, "other_field": False, "other_row": False}
+    assert applied.notes["moved_after_us"] == ["STMAS:1:TOTBAL"]
+    assert W.moved_after_us("STMAS", 1, "TOTBAL") is False   # 读回之外不认
