@@ -97,9 +97,14 @@ def test_tags_reads_the_record_count_and_tags(monkeypatch, tmp_path):
 
 
 def test_a_stock_entry_is_looked_up_by_the_express_detail_index(book, monkeypatch):
+    """照写（12-03）：库存单交 runner 共享写后，按 Express 的明细索引（共享只读）查得到这张单。runner 换成同语义的开发执行器。"""
+    from companion import account_lock, shared_write
+
     seen = []
     monkeypatch.setattr(cdx_reindex, "runner_available", lambda: True)
     monkeypatch.setattr(cdx_reindex, "reindex", lambda account_dir, tables: None)
+    monkeypatch.setattr(shared_write, "_apply_with_runner", shared_write.apply_with_dbf)
+    monkeypatch.setattr(account_lock, "exclusive_tables", lambda account_dir, tables: [])
     monkeypatch.setattr(cdx_reindex, "verify_indexed", lambda account_dir, header, docnum, **_k: seen.append((header, docnum)))
     res = _write(book, _entry("OU", [_line("ICE01", 1)]))
     assert res.ok and seen == [(cdx_reindex.TAG_STCRD_DOC, res.docnum)]
