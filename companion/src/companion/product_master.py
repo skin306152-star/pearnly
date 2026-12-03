@@ -719,7 +719,7 @@ def _backfill_wanted_indexed(account_dir: Path, live) -> Optional[Dict[str, Dict
     ours = {r["DOCNUM"] for r in heads if S.is_pearnly(r["USERID"])}
     rest = {r["DOCNUM"] for r in heads} - ours
     if rest:
-        ours |= rest & set(writer_id.cc_vouchers(account_dir))
+        ours |= writer_id.cc_written(account_dir, rest)
     wanted: Dict[str, Dict] = {}
     for r in lines:
         code = r["STKCOD"]
