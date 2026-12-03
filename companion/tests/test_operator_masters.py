@@ -108,7 +108,7 @@ class OperatorMastersTest(unittest.TestCase):
         self.assertEqual([r["SUPCOD"].strip() for r in _rows(self.acct, "APMAS")], [supplier])
         self.assertIn(item, [r["STKCOD"].strip() for r in _rows(self.acct, "STMAS")])
         self.assertEqual([c["kind"] for c in ready.created], ["party", "item"])
-        self.assertEqual(self.closed, [1])  # 真要建才让宿主退 Express
+        self.assertEqual(self.closed, [])  # 照写（12-03）：Express 开着也照建，不再让宿主先退出
         self.assertEqual(_digest(self.acct, TRANSACTION_TABLES), before)  # 交易表与 ISRUN 一字节不动
 
     def test_stock_line_gets_a_stock_item(self):
@@ -288,11 +288,26 @@ class OperatorMastersTest(unittest.TestCase):
         self.assertEqual(ready.payload["supplier"]["code"], "")
 
     def test_book_in_use_waits_like_direct_write(self):
+        # 只有被独占打开（Express 重算 / 期末结账 / 重建索引）才等；一个字节不动
+        from companion import account_lock
+
         before = _digest(self.acct, masters.MASTER_TABLES)
-        with mock.patch.object(W, "_reindex", side_effect=W._WriteError("busy", W.ERR_WAITING_LOCK)):
+        with mock.patch.object(account_lock, "exclusive_tables", return_value=("APMAS",)):
             ready = self._prepare(_purchase())
         self.assertEqual((ready.ok, ready.error_code, ready.outcome), (False, W.ERR_WAITING_LOCK, "waiting_lock"))
         self.assertEqual(_digest(self.acct, masters.MASTER_TABLES), before)
+
+    def test_a_code_express_created_at_the_same_moment_is_undone_and_waits(self):
+        # 新码写进去时 Express 同一刻也建了同一个码（码索引同码两条）：撤回，按「等账套」稍后重写（重写时另发码）
+        from companion import master_create
+
+        taken = master_create.CodeTakenMeanwhile("APMAS", "ป001", [3, 4])
+        with mock.patch.object(master_create, "indexed_once", side_effect=taken):
+            ready = self._prepare(_purchase())
+        self.assertEqual((ready.ok, ready.error_code, ready.outcome), (False, W.ERR_WAITING_LOCK, "waiting_lock"))
+        # 撤回 = 追加的行打删除标记（同 Express 作废留痕），活行里没有它
+        self.assertEqual(_rows(self.acct, "APMAS"), [])
+        self.assertEqual(ready.payload["supplier"]["code"], "")
 
     def test_other_account_set_or_company_is_refused(self):
         other = SimpleNamespace(account_dir=str(self.acct), account_set="OTHER", account_company="")

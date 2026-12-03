@@ -617,11 +617,50 @@ def created_parties(rec) -> List[Tuple[str, str, str]]:
 
 
 def verify_created(account_dir: Path, parties) -> Optional[str]:
-    """APPLY 之后读回本单新建的对方档(码在 + 税号对得上,同不带记录器时建完即读回那道)。全对回 None。"""
+    """APPLY 之后读回本单新建的对方档(码在 + 税号对得上,同不带记录器时建完即读回那道),再按 Express 的码索引查一次:查不到 = 索引没跟上
+    (回错误);同码不止一条 = Express 同一刻也建了这个码,抛 :class:`CodeTakenMeanwhile`(调用方撤回,按「等账套」稍后重写,重写时另发码)。
+    全对回 None。"""
     for table, code, tax_id in parties:
         err = _verify_row(account_dir, table, PARTY_CODE[table], code, tax_id)
         if err:
             return err
+    for table in ("APMAS", "ARMAS"):
+        err = indexed_once(account_dir, table, PARTY_CODE[table], [code for t, code, _tax in parties if t == table])
+        if err:
+            return err
+    return None
+
+
+ERR_CODE_TAKEN = "ACCOUNT_BUSY_LOCKED"  # 同 dbf_writer.ERR_WAITING_LOCK:撤回后稍后重写(不 import dbf_writer,免得循环)
+
+
+class CodeTakenMeanwhile(Exception):
+    """新建主档的码在写入的同一刻也被 Express 建了(码索引里同码不止一条):调用方撤回整单,按「等账套」稍后重写(重写时另发码)。"""
+
+    code = ERR_CODE_TAKEN
+
+    def __init__(self, table: str, code: str, rows):
+        super().__init__(f"{table} code {code} was created meanwhile by someone else (rows {list(rows)})")
+        self.table = table
+
+
+def indexed_once(account_dir: Path, table: str, field: str, codes) -> Optional[str]:
+    """APPLY 之后按 Express 的码索引查本单新建的码:每个恰好一条才对。用不了索引(开发回落 / 合成表 / 老账套没这个标签)不查,回 None。
+    查不到回错误描述(Express 按码找不到它);不止一条抛 :class:`CodeTakenMeanwhile`。"""
+    from . import cdx_lookup
+
+    codes = [c for c in dict.fromkeys(codes) if c]
+    if not codes:
+        return None
+    found = cdx_lookup.find_many(account_dir, table, field, codes)
+    if found is None:
+        return None
+    for code in codes:
+        rows = found.get(code) or []
+        if not rows:
+            return f"{table} index lookup missed {code}"
+        if len(rows) > 1:
+            raise CodeTakenMeanwhile(table, code, rows)
     return None
 
 
