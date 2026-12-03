@@ -114,11 +114,10 @@ def _save(name, cancel=False):
     if result.get("cancelled"):
         return result, {"type": "text", "text": _("Cancelled")}
     if cancel and result.get("kept"):
-        # 取消时这张已推出去 / 结果不明：回它此刻的结果（成功 · 单号 / 录入中 / 结果不明），不说「已保存」；已完成（仅识别）的照旧
+        # 取消时这张已推出去 / 结果不明：回它此刻的结果（成功 · 单号 / 结果不明），不说「已保存」；还在录入的同「保存」等回执
+        # （回 None：`reply` 先三个点、回执到了回结果，等不到才回「录入中」）。已完成（仅识别）的照旧「已保存」
         now = _outcome(name)
-        if now is None:
-            return result, _entering(name)
-        if now:
+        if now is None or now:
             return result, now
     if result.get("saved") or result.get("kept"):
         return result, {"type": "text", "text": _("Saved")}

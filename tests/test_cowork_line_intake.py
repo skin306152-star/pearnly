@@ -817,7 +817,7 @@ class LineCardSaveTest(unittest.TestCase):
             self.after = {"last_push_status": "success", "last_push_reason": "", "last_push_record": "PR-1"}
             self.assertEqual(self.line_save._save("CWH-3", cancel=True)[1]["text"], "Succeeded · EX-1")
             self.after = {"last_push_status": "pending", "last_push_reason": "", "last_push_record": "PR-1"}
-            self.assertEqual(self.line_save._save("CWH-3", cancel=True)[1]["text"], "Entering")
+            self.assertIsNone(self.line_save._save("CWH-3", cancel=True)[1])  # 同「保存」等回执：三个点，等不到才回录入中
             self.values.update(staged=0)
             self.after = {"last_push_status": "", "last_push_reason": "", "last_push_record": ""}
             self.assertEqual(self.line_save._save("CWH-3", cancel=True)[1]["text"], "Saved")
