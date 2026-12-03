@@ -4035,3 +4035,38 @@ covers = [
   "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
 ]
+
+[[flow]]
+id = "erp.cc.guide.reject"
+title = "ERP 版 CC 采购引导：复核卡点「拒绝」→ 收单记录 rejected、代录待录不列 → 结束的卡上「撤回」→ 回到 ready、识别结果原样、又列出（12-03 主会话：拒绝 = 这次不入账）"
+module = "scripts/flows/erp_cc_guide_reject.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_core/pearnly_core/assistant/guide/run.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "apps/pearnly_core/pearnly_core/assistant/api.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/intake.py",
+]
+
+[[flow]]
+id = "cowork.cc.guide.reject"
+title = "Cowork 版 CC 采购引导：复核卡点「拒绝」→ 卡上「已拒绝 1」、单据拒绝标记 1、等着录入不列 → 点「撤回」→ 标记 0、又列出（12-03 主会话：拒绝 = 这次不入账）"
+module = "scripts/flows/cowork_cc_guide_reject.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_core/pearnly_core/assistant/guide/run.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guide_documents.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/tools.py",
+  "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
+  "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+]
