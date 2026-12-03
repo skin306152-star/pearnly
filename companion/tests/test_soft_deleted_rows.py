@@ -401,7 +401,11 @@ def test_stock_master_write_lands_on_the_live_row(datat):
     _seed(datat, "STMAS", {"STKCOD": "PN00001", "MREMBAL": 999.0}, deleted=True)
     _seed(datat, "STMAS", {"STKCOD": "PN00001", "MREMBAL": 10.0})
 
-    assert SS.move_stmas(datat, "PN00001", -5, 0)
+    from companion import shared_write as W
+
+    rec = W.Recorder(datat)  # 主档增减只有记录式写入（12-04）：记成比对后改，交执行器写
+    assert SS.move_stmas(datat, "PN00001", -5, 0, rec=rec)
+    W.commit(rec)
 
     assert [r["MREMBAL"] for r in _live(datat, "STMAS", STKCOD="PN00001")] == [5.0]
     t = dbf.Table(str(datat / "STMAS.DBF"), codepage=S.CODEPAGE)

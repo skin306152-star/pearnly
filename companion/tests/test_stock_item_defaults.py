@@ -264,13 +264,18 @@ def test_purchase_line_modes_carry_the_guess(acct):
 
 
 def test_sale_line_modes_carry_the_guess(acct):
-    modes, _ = SS.write_stock_lines(
-        acct,
-        "IV-001",
-        _DOCDAT,
-        [{"name": _NEW, "qty": "2", "unit_price": "50", "amount": "100", "unit": ""}],
-        "CUS",
-    )
+    from companion import shared_write as W
+
+    rec = W.Recorder(acct)  # 销货库存行只有记录式写入（12-04）：行与新建的存货记进记录器
+    with W.recording(rec):
+        modes, _ = SS.write_stock_lines(
+            acct,
+            "IV-001",
+            _DOCDAT,
+            [{"name": _NEW, "qty": "2", "unit_price": "50", "amount": "100", "unit": ""}],
+            "CUS",
+            rec=rec,
+        )
     assert modes[0]["reason"] == SS.REASON_NEW_ITEM
     assert modes[0]["unit_guessed"] is True
     assert modes[0]["unit_code"] == "ลต"
