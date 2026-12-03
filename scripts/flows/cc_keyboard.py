@@ -14,7 +14,7 @@ import uuid
 TITLE = "CC 手机键盘：新对话首页与已有对话里，键盘弹出（可见区变矮）后输入框整块露在键盘上方"
 READY = "document.readyState === 'complete' && !!document.querySelector('textarea[aria-label]')"
 VISIBLE = 330
-WIDE, WIDE_H, WIDE_KB = 800, 360, 150  # 手机横屏（三星约 800 × 360，宽 ≥ 768 走电脑布局）与键盘弹出后剩的可见高（12-03 并入）
+WIDE, WIDE_H, WIDE_KB = 800, 360, 100  # 手机横屏（三星约 800 × 360，宽 ≥ 768 走电脑布局）与键盘弹出后剩的可见高（12-03 三星 Chrome 实测约 100）
 LOW = 250  # 最矮一档（主会话 12-02）：第三方高键盘加自动填充条、小屏手机时可见区可能只剩这么多；底栏放不下时输入框优先
 
 LIB = (
@@ -78,7 +78,8 @@ def judge(params, results, camera_code=None):
         {"case": f"手机横屏（{WIDE} 宽走电脑布局）：键盘弹出（可见区 {WIDE_KB}）后首页与对话里输入框整块露在键盘上方、点得到、聚焦着；收起后仍在屏内",
          "seen": {k: by.get(k) for k in ("横屏首页键盘弹出", "横屏首页键盘收起", "横屏对话键盘弹出", "横屏对话键盘收起")},
          "ok": all((by.get(k) or {}).get("clear") and (by.get(k) or {}).get("focused") for k in ("横屏首页键盘弹出", "横屏对话键盘弹出"))
-         and all((by.get(k) or {}).get("clear") for k in ("横屏首页键盘收起", "横屏对话键盘收起"))},
+         and all((by.get(k) or {}).get("clear") for k in ("横屏首页键盘收起", "横屏对话键盘收起"))
+         and bool((by.get("横屏首页键盘收起") or {}).get("menu"))},
         {"case": "键盘收起后输入框仍在屏内",
          "seen": {k: by.get(k) for k in ("首页键盘收起", "对话键盘收起")},
          "ok": all((by.get(k) or {}).get("clear") for k in ("首页键盘收起", "对话键盘收起"))},

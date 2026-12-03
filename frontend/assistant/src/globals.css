@@ -2820,6 +2820,12 @@ html[data-text-size="large"] [data-slot="aui_message-group"] { zoom: 1.12; }
 :root[data-cc-keyboard] .cc-mmain .aui-thread-viewport-footer { padding-bottom: var(--cc-keyboard-gap); }
 /* 键盘弹出后可见区很矮（lib/viewport.ts 的 data-cc-keyboard-short，界限 --cc-keyboard-short-h）：收起快捷项，输入框整块露在键盘上方；键盘收起即回来 */
 :root[data-cc-keyboard-short] .cc-mmain [data-slot="cc-business-menu"] { display: none; }
+/* 手机横屏（宽 ≥ 768 走电脑布局）键盘弹出：新对话首页底栏原本与问候一起居中、不贴底，可见区只剩约 100 时输入框被推到顶上裁掉一截
+   （12-03 三星 Chrome 横屏）。键盘开着时底栏也贴底、只留一小截；可见区很矮时快捷项与下巴（公司、月份、分店）先收起，输入框优先，键盘收起即回来 */
+@media (width >= 768px) {
+  :root[data-cc-keyboard] .aui-thread-viewport-footer { position: sticky; bottom: 0; margin-top: auto; padding-bottom: var(--cc-keyboard-gap); }
+  :root[data-cc-keyboard-short] :is([data-slot="cc-business-menu"], .cc-composer-chin) { display: none; }
+}
 /* 键盘弹出、输入框展开时离屏边 8（照 Claude 手机 1.webp；内容区离屏边是 16 加页面卡片的细线，向外各借 8 加这条细线）；
    收成一行胶囊时仍是 16（按钮排查 M9；第 11 轮复量只借 8 时是 9） */
 :root[data-cc-keyboard] .cc-mmain .cc-composer:not([data-collapsed]) {
