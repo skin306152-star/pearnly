@@ -46,6 +46,7 @@ STATIC s_nLog := -1
 STATIC s_nLockSecs := 10
 STATIC s_hLocked := { => }                      // PreLockAll 锁住、整批写完才放的行（表:行号）
 STATIC s_nHeld := 0                              // 整批锁全的时刻（微秒，QpcUs），写完输出持锁时长 held_us=
+STATIC s_nHalf := 0                             // 第一行新行写下的时刻（微秒）：到②写完 = Express 可能看到半张单的时长 half_us=
 STATIC s_hHdr := { => }                         // 每张追加表：{行数, 追加最长 us, 追加合计 us, 提交最长 us, 提交合计 us}（表头锁在追加里）
 STATIC s_cDir := ""                              // 共享增量写的账套目录(BlankFields 按字节写空白要用)
 
@@ -215,7 +216,7 @@ STATIC PROCEDURE Out(cLine)
 
 STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
    LOCAL aOps := ReadLines(cPlan), aDone := {}, hHeads := { => }, nUndo, i, oErr, cFail := "", lConflict := .F.
-   LOCAL aParts, cKind, cTable, aRes
+   LOCAL aParts, cKind, cTable, aRes, nA0
    IF nLockSecs > 0
       s_nLockSecs := nLockSecs
    ENDIF
@@ -225,6 +226,7 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
    Set(_SET_DBFLOCKSCHEME, 3)                    // VFP:与 Express 同位(11-12 实验 P0 / P1 / a0)
    s_hLocked := { => }
    s_nHeld := 0
+   s_nHalf := 0
    s_hHdr := { => }
    IF cAction == "UNDO"
       aDone := ReadLines(cUndo)
@@ -250,9 +252,13 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
       //    任一行锁不到就全部放开、退避后整批重试（不持一个等一个，不与 Express 互等）；锁全后逐栏比对，全对上才写，写完即放。
       //    以前整批（含追加）都持着行锁，跨网络一笔进货持锁 3.4 秒，另一台 / Express 锁不到；先锁后写也避免了先改 STMAS 到 STLOC
       //    才撞上、撤不回。②里撞上或锁不到：撤回①追加的行（只有我们自己的行，撤得干净），回 conflict= 由 CC 稍后重写。
+      nA0 := QpcUs()
       FOR i := 1 TO Len(aOps)
          aParts := hb_ATokens(aOps[i], "|")
          IF aParts[1] == "A"
+            IF s_nHalf == 0
+               s_nHalf := QpcUs()                    // 第一行新行写下去之前：Express 从这一刻起可能看到半张单
+            ENDIF
             OpenTable(cDir, aParts[2], hHeads, nUndo, aDone)
             aRes := DoAppend(aParts[2], Pairs(aParts[3]), i, nUndo, aDone)
             IF ! aRes[1]
@@ -262,6 +268,11 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
             ENDIF
          ENDIF
       NEXT
+      Out("append_us=" + LTrim(Str(Int(QpcUs() - nA0))))
+      IF Empty(cFail) .AND. ! Empty(GetEnv("PEARNLY_RUNNER_PAUSE_MS"))
+         // 只给两台实测用：①②之间停这么久（量 / 演示 Express 看到半张单、①后崩溃靠撤销日志撤回），产品不设这个变量
+         hb_idleSleep(Val(GetEnv("PEARNLY_RUNNER_PAUSE_MS")) / 1000)
+      ENDIF
       IF Empty(cFail)
          aRes := PreLockAll(cDir, aOps, hHeads, nUndo, aDone)
          IF ! aRes[1]
@@ -301,8 +312,11 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
    FClose(nUndo)
    IF Empty(cFail)
       CLOSE DATABASES
-      IF s_nHeld > 0                              // 第一把行锁拿到 → 最后一把放开（CLOSE DATABASES）
+      IF s_nHeld > 0                              // ②临界区：第一把行锁拿到 → 最后一把放开（CLOSE DATABASES）
          Out("held_us=" + LTrim(Str(Int(QpcUs() - s_nHeld))))
+      ENDIF
+      IF s_nHalf > 0                              // 半张单可见：第一行新行写下 → ②写完放锁
+         Out("half_us=" + LTrim(Str(Int(QpcUs() - s_nHalf))))
       ENDIF
       HdrOut()
       PatchHeads(cDir, hHeads)

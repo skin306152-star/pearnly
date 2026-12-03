@@ -1260,6 +1260,13 @@ def run_poll_loop(
     with QueueClient(qc_cfg) as qc:
         if on_connect:
             on_connect(qc)
+        try:   # 上次没走完的直写（断电 / 被杀在 runner 两段之间）按撤销日志撤回，再开始领单（照写，12-04）
+            from . import cdx_reindex, shared_write
+
+            if cdx_reindex.runner_available():
+                shared_write.recover_leftovers()
+        except Exception:
+            log.exception("leftover write recovery failed")
         while not should_stop():
             if on_tick:
                 on_tick()  # 盖存活时标(在本拍任何阻塞调用之前)→ 看门狗据此判卡死
