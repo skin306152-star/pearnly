@@ -144,14 +144,14 @@ def _primary(doc):
     return (tools._primary(pages), pages) if pages else (None, pages)
 
 
-def _direction(doc, fields, business: str = "") -> str:
+def _direction(doc, fields, business: str = "", anchors=None) -> str:
     """这张票是采购还是销售：同列表、资料区、写账判定一个判据（`tools.judged_direction`：票上声明的优先，再按本公司税号 / 账套税号
     比买卖双方）；判不出按这次引导的业务，再不出当采购。12-03 测试机 C2：交识别时 ``direction`` 空，销售票一律当采购，
     复核卡「对方」显示成本公司（卖方）。"""
     from pearnly_cowork.assistant import tools
 
     found = tools.judged_direction(fields, doc.get("workspace"), doc.get("push_connection"), doc.get("push_account_set"),
-                                   tools.direction_anchors())
+                                   anchors or tools.direction_anchors())
     if found in PARTY:
         return found
     return "sales" if business == "sales" else "purchase"
@@ -168,10 +168,10 @@ def _face(fields, direction: str) -> dict:
     return out
 
 
-def _row(doc_id, doc, business: str = "") -> dict:
+def _row(doc_id, doc, business: str = "", anchors=None) -> dict:
     index, pages = _primary(doc)
     fields = (pages[index].get("fields") or {}) if index is not None else {}
-    direction = _direction(doc, fields, business)
+    direction = _direction(doc, fields, business, anchors)
     face = card.face(_face(fields, direction))
     marks = card.check(face)
     editable = [*card.EDITABLE, *(f"lines.{index}.{column}" for index in range(len(face["lines"])) for column in card.LINE_FIELDS)]
@@ -181,11 +181,13 @@ def _row(doc_id, doc, business: str = "") -> dict:
 
 def review(ctx, doc_ids) -> dict:
     """复核卡：每张一行票面与标记（标记不拦；``blocking`` 那几格写不进账本、这一张这次不写）。读不到的不列。"""
-    rows = []
+    from pearnly_cowork.assistant import tools
+
+    rows, anchors = [], tools.direction_anchors()   # 判方向的本方税号一批内按工作空间 / 账套缓存
     for doc_id in _ids(doc_ids):
         doc = _read(doc_id)  # loop-query: 单据带各页字段，按存储同一个读法逐张读（同复核页），一次引导最多 DOCS_MAX 张
         if doc and doc.get("pages"):
-            rows.append(_row(doc_id, doc, str(ctx.get("business") or "")))
+            rows.append(_row(doc_id, doc, str(ctx.get("business") or ""), anchors))  # loop-query: 最多 DOCS_MAX 张，税号一批内缓存
     return {"rows": rows}
 
 
