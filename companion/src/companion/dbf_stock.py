@@ -43,6 +43,7 @@ from . import cdx_reindex
 from . import dbf_detail
 from . import dbf_remarks
 from . import dbf_writer
+from . import docno
 from . import dbf_schema as S
 from . import fiscal_period
 from . import glbal_mark
@@ -187,7 +188,8 @@ def native_docnum(account_dir, doctyp: str, prefix: str) -> Tuple[str, str]:
         raise _WriteError(f"ISRUN {doctyp}/{prefix} has no usable running number {current!r}", ERR_BOOK)
     width, number = len(current), int(current)
     used: Optional[set] = None   # 整表读的已用单号（用不了索引时才读，只读一次）
-    for _ in range(500):   # 一批 20 个候选号按索引查（含软删行），最多 10000 个（同收款）
+    written: Optional[set] = None   # 发号水位收集的这一簿用过的号（连软删行；用到才取，只取一次）
+    for _ in range(500):   # 一批 20 个候选号，最多 10000 个（同收款）
         batch = []
         for step in range(20):
             docnum = f"{prefix}{str(number + step).zfill(width)}"
@@ -196,7 +198,13 @@ def native_docnum(account_dir, doctyp: str, prefix: str) -> Tuple[str, str]:
             batch.append(docnum)
         if not batch:
             break
-        taken = used if used is not None else _taken(account_dir, batch)
+        taken = used if used is not None else _taken(account_dir, batch, deleted=True)
+        if taken is None:
+            live = _taken(account_dir, batch, deleted=False)
+            if live is not None:
+                if written is None:
+                    written = _written_numbers(account_dir, prefix)
+                taken = live | (written & set(batch))
         if taken is None:
             head = _open(account_dir, "STTRN", dbf.READ_ONLY)
             try:
@@ -211,17 +219,27 @@ def native_docnum(account_dir, doctyp: str, prefix: str) -> Tuple[str, str]:
     raise _WriteError(f"no free {prefix} number after {prefix}{current}", ERR_BOOK)
 
 
-def _taken(account_dir, docnums) -> Optional[set]:
-    """这批候选号里 STTRN 已有的（含软删行，号用过就是用过了）；用不了索引（Express 的标签不含软删行时也是）回 ``None``。"""
-    found = cdx_lookup.find_many(account_dir, "STTRN", "DOCNUM", docnums, deleted=True)
+def _taken(account_dir, docnums, *, deleted: bool) -> Optional[set]:
+    """这批候选号里 STTRN 已有的（``deleted``：连软删行）；用不了索引（要软删行而 Express 的标签不含软删行时也是）回 ``None``。"""
+    found = cdx_lookup.find_many(account_dir, "STTRN", "DOCNUM", docnums, deleted=deleted)
     if found is None:
         return None
     head = _open(account_dir, "STTRN", dbf.READ_ONLY)
     try:
         return {(r.DOCNUM or "").strip()
-                for r in cdx_lookup.records(head, [n for numbers in found.values() for n in numbers], live=False)}
+                for r in cdx_lookup.records(head, [n for numbers in found.values() for n in numbers], live=not deleted)}
     finally:
         head.close()
+
+
+def _written_numbers(account_dir, prefix: str) -> set:
+    """STTRN 里这一簿原生格式（前缀 + 纯数字）用过的号，连软删行（号用过就是用过了）：发号水位（``docno.collect``，12-04 方案 F），
+    只读上次之后新增的行。未删行另由索引兜住（Express 原地改号只发生在未删行上），两者合起来与整表读结论相同。"""
+    def pick(row):
+        value = (row.DOCNUM or "").strip()
+        return [value] if value.startswith(prefix) and value[len(prefix):].isdigit() else []
+
+    return docno.collect(account_dir, "STTRN", f"native:{prefix}", pick, field="DOCNUM")
 
 
 def set_running(account_dir, doctyp: str, prefix: str, following: str, rec: W.Recorder) -> None:
