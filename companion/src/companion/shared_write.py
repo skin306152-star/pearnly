@@ -105,6 +105,7 @@ class Applied:
     _undo: Optional[object] = None
     notes: Dict[str, List[str]] = field(default_factory=dict)   # :func:`commit` 写后核对的结果（例：``express_unbalanced``）
     swapped: Dict[Tuple[str, int], Dict[str, Value]] = field(default_factory=dict)   # 本批写过的 (表, 行号) → {栏: 写入的值}（比对后改 + 追加）
+    since: Dict[str, int] = field(default_factory=dict)   # commit 动手前各追加表的行数：之后的新行里不是我们的 = 别人这段时间写的
 
     def rollback(self) -> bool:
         """按撤销日志撤回这次写的全部内容；撤干净回 True。"""
@@ -358,12 +359,17 @@ def _result(text: str, ops: Sequence[Op]) -> Applied:
     if len(appended) != sum(1 for op in ops if isinstance(op, Append)):
         raise ApplyError(f"runner reported {len(appended)} appended rows", undone=False)
     applied = Applied(appended)
-    # 整批持锁时长（锁全那一刻到写完）与试锁轮数：两台实测对比 Express 自己存一张持锁约 5.4ms
-    for key in ("held_ms", "lock_tries"):
+    # 整批持行锁时长（第一把锁拿到 → 最后一把放开，微秒）、试锁失败重试次数、各追加表的表头 / 索引锁占用
+    # （hdr=表:行数:追加最长us:追加合计us:提交最长us:提交合计us）：两台实测对比 Express 自己存一张持锁约 5.4ms
+    for key in ("held_us", "lock_retries"):
         if key in values:
             applied.notes[key] = [values[key]]
-    if values.get("held_ms"):
-        log.info("[shared-write] rows held %sms, lock tries %s", values["held_ms"], values.get("lock_tries", "?"))
+    headers = [line[len("hdr="):] for line in text.splitlines() if line.startswith("hdr=")]
+    if headers:
+        applied.notes["hdr"] = headers
+    if values.get("held_us"):
+        log.info("[shared-write] rows held %sus, lock retries %s, headers %s", values["held_us"], values.get("lock_retries", "?"),
+                 ";".join(headers))
     return applied
 
 
@@ -533,7 +539,7 @@ def _undo_dbf(table, undo: List[tuple]) -> None:
 
 
 __all__ = ["APPLY_TIMEOUT_SECONDS", "Add", "Append", "Applied", "ApplyError", "Conflict", "Op", "RunnerMissing", "SLOW_SECONDS",
-           "moved_after_us",
+           "moved_after_us", "verifying",
            "Swap", "apply", "apply_with_dbf", "plan_text", "recno", "tables"]
 
 
@@ -710,7 +716,9 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
     if held:
         raise Busy(held)
     since = row_count(rec.account_dir, JOURNAL) if JOURNAL in tables(ops) else None
+    before = {table: row_count(rec.account_dir, table) for table in {op.table.upper() for op in ops if isinstance(op, Append)}}
     applied = apply(rec.account_dir, ops)
+    applied.since = {table: number for table, number in before.items() if number is not None}
     written = time.monotonic() - started
     if written > SLOW_SECONDS:
         log.warning("[shared-write] slow: probe-to-written %.2fs (limit %.0fs), tables %s", written, SLOW_SECONDS, ",".join(tables(ops)))
@@ -740,6 +748,11 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
 
 _current: contextvars.ContextVar[Optional["Recorder"]] = contextvars.ContextVar("shared_write_recorder", default=None)
 _verifying: contextvars.ContextVar[Optional[Applied]] = contextvars.ContextVar("shared_write_verifying", default=None)
+
+
+def verifying() -> Optional[Applied]:
+    """读回期间回这次 :func:`commit` 的 :class:`Applied`（读回要核「之后别人写的」时用它的 ``since`` / ``appended``），否则 None。"""
+    return _verifying.get()
 
 
 def moved_after_us(table: str, recno: Optional[int], name: str, want: Value) -> bool:

@@ -330,3 +330,52 @@ def test_the_plan_reads_only_the_warehouse_segment(acct):
     with pytest.raises(stock_location.LocationError):
         stock_location.plan(acct, {"loccod": "02"})
     assert stock_location.plan(acct, {"items": [{}]}) is None  # 没有 STLOC、也没带仓库码：不维护
+
+
+def _express_saves_meanwhile(acct, monkeypatch, *, loccod, qty, with_detail):
+    """读回之前插一笔「Express 在我们放锁后存了同一件品」：卖出 ``qty``（有明细 = 追加一条 STCRD 销货行），再改 STLOC 结存。"""
+    real = stock_location.verify
+
+    def express_then_verify(account_dir, expected):
+        if with_detail:
+            _append(acct / "STCRD.DBF", [{"STKCOD": "ICE01", "LOCCOD": loccod, "DOCNUM": "IV9999", "POSOPR": "9",
+                                          "TRNQTY": float(qty), "XTRNQTY": float(qty)}])
+        table = dbf.Table(str(acct / "STLOC.DBF"), codepage=S.CODEPAGE)
+        table.open(dbf.READ_WRITE)
+        try:
+            for row in table:
+                if str(row["STKCOD"]).strip() == "ICE01" and str(row["LOCCOD"]).strip() == loccod:
+                    with row as fields:
+                        fields.LOCBAL = fields.LOCBAL - qty
+        finally:
+            table.close()
+        return real(account_dir, expected)
+
+    monkeypatch.setattr(stock_location, "verify", express_then_verify)
+
+
+def test_express_selling_the_item_after_we_released_the_locks_does_not_fail_the_readback(acct, monkeypatch):
+    """主会话 12-04：现值能用「本单写的值 + 别人之后新存的明细」解释（Express 放锁后卖出 1 件）→ 写成；仓 01 是已有行（比对后改）。"""
+    _express_saves_meanwhile(acct, monkeypatch, loccod="01", qty=1, with_detail=True)
+    res = _buy(acct, _purchase([_item("ICE01", 10, 100.0, "stock_item")], loccod="01"))
+    assert res.ok, res.error
+    assert _rows(acct, "STLOC", STKCOD="ICE01", LOCCOD="01")[0]["LOCBAL"] == 14.0   # 5 + 10 - 1
+
+
+def test_a_new_location_row_changed_by_express_right_after_does_not_fail_the_readback(acct, monkeypatch):
+    """W4：本单新加的库位行（仓 02 原来没有，追加 + 改链栏 / 盘点日）被 Express 紧接着存同一件品，同样能解释 → 写成。"""
+    _express_saves_meanwhile(acct, monkeypatch, loccod="02", qty=2, with_detail=True)
+    res = _buy(acct, _purchase([_item("ICE01", 10, 100.0, "stock_item")], loccod="02"))
+    assert res.ok, res.error
+    assert _rows(acct, "STLOC", STKCOD="ICE01", LOCCOD="02")[0]["LOCBAL"] == 8.0
+
+
+def test_a_balance_that_changed_without_anyones_detail_still_fails_the_readback(acct, monkeypatch):
+    """现值解释不了（结存变了却没有任何别人的新明细）→ 照样判读回失败、整单撤回。"""
+    monkeypatch.setattr(stock_location.explained_by_others, "__defaults__", (0.0, None))   # 不等 2 秒
+    _express_saves_meanwhile(acct, monkeypatch, loccod="01", qty=1, with_detail=False)
+    before = _live_state(acct)
+    res = _buy(acct, _purchase([_item("ICE01", 10, 100.0, "stock_item")], loccod="01"))
+    assert not res.ok and res.error_code == W.ERR_VERIFY
+    after = _live_state(acct)
+    assert {k: v for k, v in after.items() if k != "STLOC.DBF"} == {k: v for k, v in before.items() if k != "STLOC.DBF"}

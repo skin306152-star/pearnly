@@ -339,8 +339,10 @@ def verify(account_dir, expected: Dict[tuple, dict]) -> None:
             have = None if got is None else got.get(name)
             same = have == want if not isinstance(want, float) else (
                 have is not None and abs(_dec(have) - _dec(want)) <= _TOLERANCE)
-            # 照写：这一栏是本单比对后改写进去的、之后又变了 = Express 在我们放锁后又存了同一件品（不是我们没写对），不判失败
-            if not same and got is not None and W.moved_after_us(TABLE, rows.get(key), name, want):
+            # 照写：这一栏是本单写进去的、之后又变了——只有能用「别人在本单写入之后新存的库存明细」解释时才放过（Express 放锁后
+            # 又存了同一件品）：LOCBAL 现值 = 本单写的值 + 别人新明细的带符号数量；其它栏要有别人的新明细为证。解释不了照样判失败。
+            if not same and got is not None and W.moved_after_us(TABLE, rows.get(key), name, want) \
+                    and explained_by_others(account_dir, key, name, want, have):
                 continue
             if not same:
                 raise LocationVerifyError(
@@ -349,6 +351,69 @@ def verify(account_dir, expected: Dict[tuple, dict]) -> None:
 
 
 # ── 读表小工具 ──────────────────────────────────────────────────────────────
+
+
+def others_after_us(account_dir, key: tuple) -> Optional[Tuple[int, Decimal]]:
+    """读回期间：本次 commit 动手之后、别人（不是本批追加的）新存的这一品 × 仓的未删 STCRD 行 → (行数, 带符号数量合计：入库类
+    POSOPR 为正、其余为负，同 ``stock_chain.RECEIPT_POSOPR``)。不在读回期间 / 没记下写前行数回 None。按 STKCOD 索引只读这一品的行。"""
+    from . import shared_write as W
+    from . import stock_chain
+
+    applied = W.verifying()
+    if applied is None or "STCRD" not in applied.since:
+        return None
+    start = applied.since["STCRD"]
+    ours = {number for table, number in applied.appended if str(table).upper() == "STCRD"}
+    table = _open(account_dir, "STCRD", dbf.READ_ONLY)
+    if table is None:
+        return None
+    count, qty = 0, Decimal(0)
+    try:
+        for rec in rows_where(account_dir, table, "STCRD", "STKCOD", {key[0]}):
+            number = dbf.recno(rec) + 1
+            if number <= start or number in ours or _text(rec, "STKCOD") != key[0] or _text(rec, "LOCCOD") != key[1]:
+                continue
+            base = abs(_dec(_value(rec, "XTRNQTY")))
+            count += 1
+            qty += base if _text(rec, "POSOPR") in stock_chain.RECEIPT_POSOPR else -base
+    finally:
+        table.close()
+    return count, qty
+
+
+def explained_by_others(account_dir, key: tuple, name: str, want, have, *, wait: float = 2.0, sleep=None) -> bool:
+    """本单写的 ``want`` 之后变成 ``have``，能不能用别人新存的库存明细解释（:func:`others_after_us`）。LOCBAL 要逐数对上
+    （``have = want + 别人带符号数量``）；其它栏（期桶、日期、链栏）要有别人的新明细为证。Express 存单时结存与明细不是同一刻落盘，
+    第一次对不上等 ``wait`` 秒再读一次。"""
+    import time
+
+    for attempt in range(2):
+        found = others_after_us(account_dir, key)
+        if found is None:
+            return False
+        count, qty = found
+        if count and (name != "LOCBAL" or (have is not None and abs(_dec(have) - (_dec(want) + qty)) <= _TOLERANCE)):
+            log.info("STLOC %s@%s %s：本单写 %r，现为 %r，别人之后新存 %d 行明细（%s）", key[0], key[1], name, want, have, count, qty)
+            return True
+        if attempt == 0 and wait:
+            (sleep or time.sleep)(wait)
+            if name == "LOCBAL":
+                have = _reread(account_dir, key, name)
+    log.warning("STLOC %s@%s %s %r 与本单写的 %r 不同，且不能由别人新存的库存明细解释", key[0], key[1], name, have, want)
+    return False
+
+
+def _reread(account_dir, key: tuple, name: str):
+    table = _open(account_dir, TABLE, dbf.READ_ONLY)
+    if table is None:
+        return None
+    try:
+        for rec in rows_where(account_dir, table, TABLE, "STKCOD", {key[0]}):
+            if _text(rec, "STKCOD") == key[0] and _text(rec, "LOCCOD") == key[1]:
+                return _value(rec, name)
+    finally:
+        table.close()
+    return None
 
 
 def _file(account_dir, name: str) -> Optional[Path]:
