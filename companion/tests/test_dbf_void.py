@@ -14,7 +14,7 @@ import dbf
 from companion import dbf_schema as S
 from companion import dbf_void, payload_contract, worker
 from test_dbf_stock import _entry, _line, _write, book  # noqa: F401
-from test_stock_location import _rows, _state, _stloc, acct  # noqa: F401
+from test_stock_location import _live, _rows, _state, _stloc, acct  # noqa: F401
 
 
 def _void(acct, docnum, doctype, items, **extra):
@@ -106,8 +106,9 @@ def test_payload_eight_is_supported():
 
 
 def test_a_failure_after_writing_restores_every_table(book, monkeypatch):
+    """照写（12-03）：读回失败按撤销日志撤回——改过的栏写回旧值、删除标记取消，还算数的行与作废前相同。"""
     res = _write(book, _entry("OU", [_line("ICE01", 2)]))
-    before = _state(book)
+    before = _live(book)
 
     def boom(*a, **k):
         raise RuntimeError("disk")
@@ -115,7 +116,7 @@ def test_a_failure_after_writing_restores_every_table(book, monkeypatch):
     monkeypatch.setattr(dbf_void, "_verify", boom)
     out = _void(book, res.docnum, "OU", [{"code": "ICE01", "qty": "2"}], make_backup=True)
     assert not out.ok
-    assert _state(book) == before
+    assert _live(book) == before
 
 
 def test_amounts_are_compared_to_the_written_quantity_sign(book):

@@ -203,7 +203,7 @@ def apply(account_dir, moves: Iterable[Move], rec=None) -> Tuple[Dict[tuple, dic
         for field in stamped:
             if field and item.docdat and (slot["dates"].get(field) is None or item.docdat > slot["dates"][field]):
                 slot["dates"][field] = item.docdat
-    classes = _stock_classes(account_dir, {key[0] for key in totals})
+    classes = _stock_classes(account_dir, {key[0] for key in totals}, rec)
     expected: Dict[tuple, dict] = {}
     table = _open(account_dir, TABLE, dbf.READ_WRITE if rec is None else dbf.READ_ONLY)
     if table is None:
@@ -376,20 +376,24 @@ def _open(account_dir, name: str, mode):
     return table
 
 
-def _stock_classes(account_dir, codes: set) -> Dict[str, str]:
-    """新建 STLOC 行要抄的商品主档 STKCLASS（真账 STLOC.STKCLASS 与主档 100% 一致）。"""
+def _stock_classes(account_dir, codes: set, rec=None) -> Dict[str, str]:
+    """新建 STLOC 行要抄的商品主档 STKCLASS（真账 STLOC.STKCLASS 与主档 100% 一致）；本单新建、还在记录器里待追加的存货同样抄。"""
     table = _open(account_dir, "STMAS", dbf.READ_ONLY)
     if table is None:
         return {}
     try:
         out = {}
-        for rec in S.live_rows(table):
-            code = _text(rec, "STKCOD")
+        for row in S.live_rows(table):
+            code = _text(row, "STKCOD")
             if code in codes and code not in out:
-                out[code] = _text(rec, "STKCLASS")
-        return out
+                out[code] = _text(row, "STKCLASS")
     finally:
         table.close()
+    for values in (rec.pending("STMAS") if rec is not None else ()):
+        code = str(values.get("STKCOD") or "").strip()
+        if code in codes and code not in out:
+            out[code] = str(values.get("STKCLASS") or "").strip()
+    return out
 
 
 def _value(rec, name: str):

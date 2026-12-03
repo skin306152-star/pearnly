@@ -17,7 +17,7 @@ from account_rules_fixture import seed
 from companion import dbf_schema as S
 from companion import dbf_transfer, dbf_void, payload_contract, stock_guard
 from test_dbf_stock import book  # noqa: F401
-from test_stock_location import _rows, _state, _stloc, acct  # noqa: F401
+from test_stock_location import _live, _rows, _state, _stloc, acct  # noqa: F401
 
 TODAY = dt.date(2026, 10, 30)
 
@@ -151,11 +151,11 @@ def test_an_item_marked_new_is_created_before_the_transfer(rl_book):
     """多仓闭环 P3x：Express 里没有、人选了新建的行（``new_ok``，载荷 15）：主档也进写前备份，建 0 余额存货后照常调；逐行回报建出的码。
     写失败时新档一起回滚。"""
     item = {"code": "", "name": "ถ่านอัดแท่ง", "qty": "2", "unit": "ถัง", "loccod": "01", "new_ok": True}
-    before = _state(rl_book)
+    before = _live(rl_book)
     from unittest import mock
     with mock.patch.object(dbf_transfer, "_verify", side_effect=dbf_transfer._WriteError("boom", "READBACK_VERIFY_FAILED")):
         res = _write(rl_book, _transfer([item], payload_version=15), make_backup=True)
-    assert not res.ok and _state(rl_book) == before
+    assert not res.ok and _live(rl_book) == before
     res = _write(rl_book, _transfer([item], payload_version=15))
     assert res.ok, res.error
     made = [row for row in _rows(rl_book, "STMAS") if row["STKDES"].strip() == "ถ่านอัดแท่ง"]

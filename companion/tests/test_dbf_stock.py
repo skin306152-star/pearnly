@@ -19,7 +19,7 @@ from account_rules_fixture import glacc, isinfo, seed
 from companion import dbf_stock
 from companion import payload_contract
 from companion import stock_guard
-from test_stock_location import INVENTORY_ACC, _no_runner, _rows, _state, _stloc, acct  # noqa: F401
+from test_stock_location import INVENTORY_ACC, _live, _no_runner, _rows, _state, _stloc, acct  # noqa: F401
 
 ISSUE_ACC, OFFSET_ACC = "53-01-00-00", "51-05-00-00"
 TODAY = dt.date(2026, 10, 25)
@@ -302,11 +302,12 @@ def test_what_cannot_be_written_writes_nothing(book, change, payload, code):
 
 
 def test_a_failed_readback_rolls_everything_back(book):
-    before = _state(book)
+    """照写（12-03）：读回不符按撤销日志撤回——还算数的行与写前相同（追加的行留删除标记，同 Express 作废）。"""
+    before = _live(book)
     with mock.patch.object(dbf_stock, "_verify", side_effect=dbf_stock._WriteError("boom", "READBACK_VERIFY_FAILED")):
         res = _write(book, _entry("OU", [_line("ICE01", 2)]), make_backup=True)
     assert not res.ok and res.error_code == "READBACK_VERIFY_FAILED"
-    assert _state(book) == before
+    assert _live(book) == before
 
 
 def _new(name, qty, **extra):
@@ -360,11 +361,11 @@ def test_the_stock_group_for_a_new_item_follows_the_payload_and_an_unfit_group_a
 
 
 def test_a_failed_write_also_rolls_back_the_new_item(book):
-    before = _state(book)
+    before = _live(book)
     with mock.patch.object(dbf_stock, "_verify", side_effect=dbf_stock._WriteError("boom", "READBACK_VERIFY_FAILED")):
         res = _write(book, _entry("JU", [_new("ถ่านอัดแท่ง", 2, unit_cost="5")], payload_version=15), make_backup=True)
     assert not res.ok and res.error_code == "READBACK_VERIFY_FAILED"
-    assert _state(book) == before
+    assert _live(book) == before
 
 
 def test_payload_six_is_supported_and_older_cc_desktops_refuse_it():
