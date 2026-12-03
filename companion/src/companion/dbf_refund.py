@@ -587,7 +587,8 @@ def _write_all(rec, account_dir, entry, cuscod: str, lines: List[_Line], docdate
 
     head = _readonly(account_dir, "ARTRN")
     try:
-        docnum = _next_docnum(head, PREFIX, docdate_be)   # 连软删行一起扫（写前读）；同号读回再核（:func:`_verify`）
+        # 发号水位（``PEARNLY.DOCNO``，方案 F）：只读上次取号之后新增的行，连软删行；同号读回再核（:func:`_verify`）
+        docnum = _next_docnum(head, PREFIX, docdate_be, account_dir=account_dir, name="ARTRN")
         fields = _fields(head)
     finally:
         head.close()

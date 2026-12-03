@@ -28,7 +28,13 @@ from companion import dbf_schema as S
 from companion import dbf_sales as WS
 from companion import fiscal_period
 from companion import payload_contract
-from test_stock_location import COGS_ACC, INVENTORY_ACC, _no_runner, _rows, _state, _stloc, acct  # noqa: F401
+from test_stock_location import COGS_ACC, INVENTORY_ACC, _no_runner, _rows, _stloc, acct  # noqa: F401
+from test_stock_location import _state as _all_files
+
+
+def _state(folder: Path):
+    """账套目录各文件摘要；不含发号水位 ``PEARNLY.DOCNO``（取号读过账套就会更新它，只记盘上已有行的事实，不是写进账套的数据）。"""
+    return {name: digest for name, digest in _all_files(folder).items() if name.upper() != "PEARNLY.DOCNO"}
 
 CASH, QR_ACC, REFUND_ACC, REVENUE, OUTPUT_VAT = "11-01-01-00", "11-02-01-01", "41-02-00-00", "41-01-00-00", "11-05-04-02"
 SERVICE_ACC = "41-03-00-00"  # Express 服务类物料（编码就是科目，ERP 前台按行带 account）
@@ -896,3 +902,11 @@ def test_the_reads_before_writing_use_the_index_and_never_the_whole_table(book, 
     assert dbf_refund._returned(book, "HS691025-001", origins) == {}
     assert ("ARTRN", "DOCNUM") in asked and ("STCRD", "DOCNUM") in asked and ("STCRD", "STKCOD") in asked
     assert "ARTRN" not in scans and "STCRD" not in scans
+
+
+def test_the_refund_number_comes_from_the_numbering_mark_like_the_other_documents(book):
+    """退货 SR 取号同进货 / 销货 / 库存单走发号水位（方案 F，``PEARNLY.DOCNO``）：写过一张后水位文件在，再写一张号接着往后。"""
+    first = _write(book, _refund())
+    assert first.ok and (book / "PEARNLY.DOCNO").is_file()
+    second = _write(book, _refund(ref_no="SI2569-000010"))
+    assert second.ok and second.docnum == "SR691026-002"
