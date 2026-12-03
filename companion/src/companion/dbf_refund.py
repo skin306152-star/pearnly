@@ -538,7 +538,9 @@ _ENCODABLE = set("CNFBYIDL")  # runner 清单能写的栏位类型（``shared_wr
 
 
 def _encodable(account_dir, name: str, row: Dict[str, Any]) -> Dict[str, Any]:
-    """整行复制（跨年客户档）只留这本账套这张表有、runner 能写的栏：备注 / 通用类栏（M / G / P）跳过并记日志，不让整单写不进去。"""
+    """整行复制（跨年客户档）只留这本账套这张表有、runner 能写的栏：备注 / 通用类栏（M / G / P）跳过并记日志，不让整单写不进去。
+    值为空（``None``，原档那一栏是全空白）的栏也不传：追加的新行本来就是全空白，旧写法（dbf 库写 None）同样留空白；传给 runner 的
+    空数字栏会被写成 0（测试机2 真 runner 回归 12-04：ARMAS.TAXRAT 原档空白、新写法写成「0.00」）。"""
     table = _readonly(account_dir, name)
     try:
         kinds = {field.upper(): chr(table.field_info(field)[0]) for field in table.field_names}
@@ -547,7 +549,7 @@ def _encodable(account_dir, name: str, row: Dict[str, Any]) -> Dict[str, Any]:
     dropped = [key for key in row if key.upper() in kinds and kinds[key.upper()] not in _ENCODABLE]
     if dropped:
         log.warning("copying %s row: fields %s are not copied (memo / general)", name, dropped)
-    return {key: value for key, value in row.items() if kinds.get(key.upper()) in _ENCODABLE}
+    return {key: value for key, value in row.items() if kinds.get(key.upper()) in _ENCODABLE and value is not None}
 
 
 def _appended(applied) -> Dict[str, List[int]]:
