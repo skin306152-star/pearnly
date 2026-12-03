@@ -7,11 +7,6 @@
  "dbf_detail.py": {
   "READ_WRITE": 1
  },
- "dbf_refund.py": {
-  "READ_WRITE": 6,
-  "append_native": 2,
-  "old_write": 2
- },
  "dbf_remarks.py": {
   "READ_WRITE": 2
  },
