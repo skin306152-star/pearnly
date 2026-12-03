@@ -41,7 +41,7 @@ import {
 import { useInstallGuide } from "@/components/install-prompt";
 import { CloudExpressRow } from "@/components/cloud-express";
 import { MrerpRow } from "@/components/mrerp-connect";
-import { type LogState, LogsLine, LogsMenu, useComputerLogs } from "@/components/computer-logs";
+import { type LogState, LogsLine, LogsMenu, logsKey, useComputerLogs } from "@/components/computer-logs";
 import { Shortcut } from "@/components/shortcut";
 import { type ChatFont, type ChatWidth, type Motion, pref, setPref, type Theme } from "@/lib/appearance";
 import { chooseLanguage, postMethod, shownError, siteFetch } from "@/lib/frappe";
@@ -858,7 +858,7 @@ export function PoolComputers({ inDesktop = false }: { inDesktop?: boolean }) {
             busy={!!row.id && busy === row.id}
             onRemove={row.can_remove && row.id ? () => void remove(row) : undefined}
             onLogs={logs.enabled && row.id ? (hours) => void logs.start(row, hours) : undefined}
-            logs={row.id ? logs.states[row.id] : undefined}
+            logs={row.id ? logs.states[logsKey(row)] : undefined}
             logsHref={logs.download}
           />
         ))

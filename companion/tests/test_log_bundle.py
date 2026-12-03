@@ -21,7 +21,8 @@ def _files(tmp_path):
     (tmp_path / "companion.log").write_text(
         "2026-12-03 17:59:00,001 [INFO] pearnly_companion :: paired pcc_AbCdEf123456@erp.example.test\n"
         "2026-12-03 17:59:01,001 [INFO] pearnly_companion :: Authorization: Bearer abcdefghijklmnop password=hunter2\n"
-        "2026-12-03 17:59:02,001 [INFO] pearnly_companion :: key sk-ant-api03-xxxxxxxxxxxx {\"token\": \"t0ps3cret\"}\n",
+        "2026-12-03 17:59:02,001 [INFO] pearnly_companion :: key sk-ant-api03-xxxxxxxxxxxx {\"token\": \"t0ps3cret\"}\n"
+        "2026-12-03 17:59:03,001 [INFO] pearnly_companion :: device_secret=dEv1ceS {\"bearer_token\": \"exp_C1_b3arer\"} x_api_key: k3yv4l\n",
         encoding="utf-8")
     (tmp_path / "activity.log").write_text("2026-12-02 08:00  old\n2026-12-03 17:00  CC started.\n", encoding="utf-8")
     (tmp_path / "other.log").write_text("2026-12-03 17:00:00 not ours\n", encoding="utf-8")
@@ -49,7 +50,8 @@ def test_only_recent_lines_of_our_own_logs_with_their_stack_lines(tmp_path):
 def test_secrets_are_wiped_on_this_computer(tmp_path):
     _files(tmp_path)
     text = _read(log_bundle.bundle(tmp_path, 6, now=NOW)[0])["companion.log"]
-    for secret in ("AbCdEf123456", "abcdefghijklmnop", "hunter2", "sk-ant-api03-xxxxxxxxxxxx", "t0ps3cret"):
+    for secret in ("AbCdEf123456", "abcdefghijklmnop", "hunter2", "sk-ant-api03-xxxxxxxxxxxx", "t0ps3cret", "dEv1ceS",
+                   "exp_C1_b3arer", "k3yv4l"):
         assert secret not in text
     assert "pcc_***@erp.example.test" in text  # 看得出连的是哪个站点
 

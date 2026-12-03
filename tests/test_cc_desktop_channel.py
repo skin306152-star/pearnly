@@ -948,6 +948,18 @@ class RemoteLogs(Base):
             self.logs.start(self.other.device, 5)
         self.assertFalse(frappe.get_all(documents.REQUEST))
 
+    def test_an_asker_no_longer_admin_gets_nothing_and_old_logs_are_swept_daily(self):
+        made = self.logs.start(self.office.device, 24)
+        fake.STATE.roles["boss@x"] = []  # 建好之后被取消管理员
+        self.assertIsNone(self.lease(self.office))
+        self.assertEqual(requests.record(made["request"]).status, "failed")
+        fake.STATE.roles["boss@x"] = ["ERP Admin"]
+        fresh = self.logs.start(self.other.device, 6)
+        frappe.db.set_value(documents.REQUEST, made["request"], "requested_at", devices.now() - timedelta(days=8))
+        self.logs.sweep()
+        self.assertIsNone(requests.record(made["request"]))  # 一周前的删掉
+        self.assertIsNotNone(requests.record(fresh["request"]))  # 新的留着
+
     def test_an_old_cc_that_does_not_declare_the_kind_never_gets_it(self):
         self.logs.start(self.office.device, 24)
         old = requests.lease_next(self.office, {"version": "1.12.26", "kinds": ["express_masters"], "device": "PC"})

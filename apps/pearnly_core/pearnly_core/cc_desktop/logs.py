@@ -11,6 +11,7 @@
 权限、文件名、审计、下载响应都用这里同一份。
 """
 import hashlib
+from datetime import timedelta
 import re
 
 import frappe
@@ -123,6 +124,15 @@ def taken(name):
 def download(name) -> None:
     content, name_on_disk = taken(name)
     serve(content, name_on_disk)
+
+
+def sweep():
+    """（每天）共用机器通道上取来的日志 7 天后连同文件删掉，不靠下一次有人建请求时顺手删。"""
+    edge = devices.now() - timedelta(seconds=contracts.KEEP_SECONDS)
+    for name in frappe.get_all(documents.REQUEST, filters={"kind": KIND, "requested_at": ["<", edge]}, pluck="name",
+                               limit=500):
+        requests.drop(name)
+    frappe.db.commit()
 
 
 def computers() -> list:

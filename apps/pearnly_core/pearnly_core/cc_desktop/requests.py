@@ -244,6 +244,12 @@ def _lease(doc, context, wanted, moment):
     return handle, seconds
 
 
+def _admin(user) -> bool:
+    from pearnly_core.cc_desktop import logs  # logs 依赖本模块，这里按需导入
+
+    return logs.is_admin(user)
+
+
 def _lease_aimed(context, wanted, kinds, moment):
     """定向给这台电脑的请求（取日志）：不看账套、不看发起人在哪台登录过，只给 ``target_device`` 这台。"""
     if not kinds:
@@ -254,6 +260,9 @@ def _lease_aimed(context, wanted, kinds, moment):
     for candidate in rows:
         doc = frappe.get_doc(REQUEST, candidate.name, for_update=True)  # loop-query: 一般只有一件，最多 LEASE_SCAN
         if doc.status != "requested":
+            continue
+        if not _admin(doc.actor):  # 建好之后发起人被取消管理员：不交（同 Cowork 那条通道）
+            _close(doc, "failed", "actor_not_allowed", moment)
             continue
         handle, seconds = _lease(doc, context, wanted, moment)
         return {"request": {"id": doc.name, "kind": doc.kind, "params": json.loads(doc.params or "{}"), "handle": handle,

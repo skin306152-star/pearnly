@@ -600,7 +600,8 @@ scheduler_events = {"cron": {"*/5 * * * *": ["pearnly_cowork.push.mrerp.runner.s
                                  # 文件夹自动录入的后台推进（folder_intake/schedule.py）
                                  "pearnly_cowork.folder_intake.schedule.tick"]},
                     # 对账预设问题留着的原文件：过期没人答的删掉（recon_center/rerun.py）。
-                    "daily": ["pearnly_cowork.recon_center.rerun.expire"]}
+                    # 取来的电脑日志 7 天后删（folder_intake/logs_api.py）
+                    "daily": ["pearnly_cowork.recon_center.rerun.expire", "pearnly_cowork.folder_intake.logs_api.sweep"]}
 
 # 后台 worker 父进程预先导入的模块（`pearnly_core/execution/worker.py`）：对账长任务与每分钟的定时任务。
 # 任务照旧每次 fork，只是不再每个任务重新导入；导入不能开连接、不能依赖 Site。

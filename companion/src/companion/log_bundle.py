@@ -33,9 +33,9 @@ _SECRETS = (
     (re.compile(r"\bsk-[A-Za-z0-9_\-]{10,}"), "sk-***"),
     # Authorization: Bearer xxx / token xxx
     (re.compile(r"(?i)\b(bearer|token)(\s+)[A-Za-z0-9._\-+/=:]{8,}"), r"\1\2***"),
-    # 键 = 值、"键": "值"
-    (re.compile(r"(?i)\b(password|passwd|pwd|secret|client_secret|api_?key|device_key|signing_key|access_token|"
-                r"refresh_token|token|authorization|cookie|sid)(\s*[=:]\s*|['\"]\s*:\s*['\"]?)([^\s,;&'\"}]+)"),
+    # 键 = 值、"键": "值"；键名带前缀的也算（device_secret、bearer_token、x_api_key、signing_key…）
+    (re.compile(r"(?i)\b(\w*?(?:password|passwd|pwd|secret|api_?key|device_key|signing_key|token|authorization|cookie)"
+                r"|sid)(\s*[=:]\s*|['\"]\s*:\s*['\"]?)([^\s,;&'\"}]+)"),
      r"\1\2***"),
 )
 

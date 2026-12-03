@@ -191,6 +191,16 @@ def _sweep(connection, now):
         _remove(name)
 
 
+def sweep_kind(kind) -> int:
+    """（定时）这一种请求里一周前的连同没取走的结果删掉，不论连接（取电脑日志 7 天后删，NLT #9）。回删了几件。"""
+    cutoff = _now() - timedelta(seconds=contracts.KEEP_SECONDS)
+    names = frappe.get_all(REQUEST, filters={"kind": contracts.kind(kind), "requested_at": ["<", cutoff]}, pluck="name",
+                           limit=500)
+    for name in names:
+        _remove(name)
+    return len(names)
+
+
 def _own(name):
     if not isinstance(name, str) or not _NAME.fullmatch(name) or not frappe.db.exists(REQUEST, name):
         frappe.throw(_("companion.on_demand_missing"), frappe.DoesNotExistError)

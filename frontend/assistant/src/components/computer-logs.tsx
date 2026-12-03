@@ -16,6 +16,9 @@ type Reply = { request?: string; status?: string; code?: string; reason?: string
 export type LogState = { phase: "waiting" | "done" | "failed"; request?: string; note?: string };
 type Target = { id?: string; connection?: string };
 
+/** 一行的状态键：Cowork 同一台电脑在两条连接上各一行，按连接分开。 */
+export const logsKey = (row: Target) => `${row.connection ?? ""}:${row.id ?? ""}`;
+
 function noteOf(reply: Reply): string {
   if (reply.reason === "offline") return st.status.offline;
   if (reply.reason === "update_needed") return st.needsUpdate;
@@ -49,7 +52,7 @@ export function useComputerLogs() {
   const start = useCallback(
     async (row: Target, hours: number) => {
       if (!api || !row.id) return;
-      const key = row.id;
+      const key = logsKey(row);
       window.clearTimeout(timers.current[key]);
       set(key, { phase: "waiting" });
       try {

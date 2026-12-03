@@ -83,6 +83,12 @@ def taken(request):
     return content, logs.filename(label, now_datetime())
 
 
+def sweep():
+    """（每天）取来的日志 7 天后连同文件删掉，不靠下一次有人在同一条连接上建请求。"""
+    request_service.sweep_kind(KIND)
+    frappe.db.commit()
+
+
 @frappe.whitelist(methods=["GET"])
 def download(request=None):
     logs.serve(*taken(request))
