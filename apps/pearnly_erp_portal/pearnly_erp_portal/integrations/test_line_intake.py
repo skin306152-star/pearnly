@@ -696,6 +696,9 @@ class LineItems(Base):
         # 出卡时核「写不了、又没得选」的那句原因（`intake.stopped_reason`）用同一份替身判定
         self.enterContext(patch("pearnly_core.write_precheck.api.card", side_effect=self.judge.card))
         self.enterContext(patch.object(line_items, "_prefill", return_value=None))
+        # 出卡前「能写的电脑都关着」那句只对接 Express 的公司判（`intake.writer_reason`）：这组默认没接，要测的那条自己打开
+        from pearnly_erp_portal.express import push as express_push
+        self.enterContext(patch.object(express_push, "linked", return_value=False))
         self.enterContext(patch.object(line_items, "_warehouses", return_value=[("WH-1", "Main"), ("WH-2", "Shop")]))
         self.enterContext(patch.object(line_items, "_usable_warehouse", return_value=True))
         # 仓建了仓位清单也不问仓位（11-19 只问仓库）：清单在这里照样给，追问不该去读它

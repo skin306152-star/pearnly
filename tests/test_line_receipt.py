@@ -415,7 +415,9 @@ CALLERS = {"entering": {"result", "_await"},  # result：只在 final（再点�
            # resume_withdraw / owed_withdraw：撤回中之后有了结论才回（已撤回 / 成功 / 失败，12-04）
            "_result_messages": {"_release", "resume_release", "_show_result", "owed_release", "resume_withdraw",
                                 "owed_withdraw"},
-           "_entering": {"reply", "show"}, "_wait_accounts": {"_ask_account"},
+           # _outcome：推出去在等电脑、能写的电脑都关着时当场回「录入中 · 电脑离线」——这是要人处理的结论，不是过程（12-03 B 下半截，
+           # 同 ERP result 对要人处理的等待当场回）
+           "_entering": {"reply", "show", "_outcome"}, "_wait_accounts": {"_ask_account"},
            "_wait_read": {"_pick_customer", "_answer_invoices_done"},
            "reading_text": {"_pick_customer"}}
 # 这些函数必须真的交给 line_receipt.start（兜底只在等不到时发）
