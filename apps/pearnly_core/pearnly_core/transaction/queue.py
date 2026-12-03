@@ -14,9 +14,11 @@ import frappe
 
 def enqueue_once(method, *, job_id, **kwargs):
     """同 ``frappe.enqueue(method, job_id=job_id, deduplicate=True, **kwargs)``；撞上旧任务刚过期（见模块说明）就不带去重补排一次。"""
-    from rq.exceptions import InvalidJobOperation
-
     try:
         return frappe.enqueue(method, job_id=job_id, deduplicate=True, **kwargs)
-    except InvalidJobOperation:
-        return frappe.enqueue(method, job_id=job_id, **kwargs)
+    except Exception as error:
+        from rq.exceptions import InvalidJobOperation  # 只在出错时才要（队列客户端随 Frappe 装着）
+
+        if not isinstance(error, InvalidJobOperation):
+            raise
+    return frappe.enqueue(method, job_id=job_id, **kwargs)

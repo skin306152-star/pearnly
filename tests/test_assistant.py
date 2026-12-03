@@ -768,6 +768,9 @@ class RelayTests(unittest.TestCase):
         adapter = types.SimpleNamespace(wake=lambda event: event["data"]["id"])
         with mock.patch.object(webhook, "frappe", fake), mock.patch.object(webhook.engine, "adapter", return_value=adapter), \
                 mock.patch.object(webhook.usage, "frappe", fake), \
+                mock.patch.dict(sys.modules, {"pearnly_core.transaction.queue": _load(  # 去重排队（12-03 #9）
+                    "shared_queue", CORE / "transaction/queue.py")}), \
+                mock.patch.object(sys.modules["shared_queue"], "frappe", fake), \
                 mock.patch.object(webhook.config, "engine_code", return_value="anthropic-managed-agents"):
             self.assertEqual(webhook.receive(), {"status": "queued"})
             self.assertEqual(webhook.receive(), {"status": "duplicate"})  # 引擎重送同一事件

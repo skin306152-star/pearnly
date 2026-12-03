@@ -245,7 +245,8 @@ def _env(test, tasks_path=CORE / "express_operator/tasks.py"):
              "pearnly_core.assistant.contracts", "pearnly_core.assistant.guided", "pearnly_core.assistant.sessions",
              "pearnly_core.express_operator.contracts",
              "pearnly_core.express_operator.products", "pearnly_core.express_operator.shapes",
-             "pearnly_core.express_operator.tasks", "pearnly_core.express_operator.feed")
+             "pearnly_core.express_operator.tasks", "pearnly_core.express_operator.feed",
+             "pearnly_core.transaction", "pearnly_core.transaction.queue")
     saved = {k: sys.modules.get(k) for k in names}
 
     def restore():
@@ -268,6 +269,9 @@ def _env(test, tasks_path=CORE / "express_operator/tasks.py"):
     package.contracts = _load("pearnly_core.express_operator.contracts", CORE / "express_operator/contracts.py")
     package.shapes = _load("pearnly_core.express_operator.shapes", CORE / "express_operator/shapes.py")
     package.tasks = _load("pearnly_core.express_operator.tasks", tasks_path)
+    transaction = types.ModuleType("pearnly_core.transaction")
+    sys.modules["pearnly_core.transaction"] = transaction
+    transaction.queue = _load("pearnly_core.transaction.queue", CORE / "transaction/queue.py")  # 去重排队（12-03 #9）
     package.feed = _load("pearnly_core.express_operator.feed", CORE / "express_operator/feed.py")
     state["frappe"] = frappe
     return package.tasks, package.feed, state
@@ -743,8 +747,8 @@ class LifecycleTests(unittest.TestCase):
         self.tasks.settle(done)
         self.feed.receipt("H-1")
         self.feed.receipt(["H-9", "nope"])
-        self.assertEqual([(m, kw["task"], kw["enqueue_after_commit"]) for m, kw in self.state["enqueued"]],
-                         [(self.feed.RECEIPT_JOB, name, True)])
+        self.assertEqual([(m, kw["task"], kw["enqueue_after_commit"], kw["deduplicate"]) for m, kw in self.state["enqueued"]],
+                         [(self.feed.RECEIPT_JOB, name, True, True)])  # 经共用 enqueue_once 去重排
         # 后台以任务主人身份收尾（同页面的 task_settle）
         self.state["frappe"].session.user = "Administrator"
         self.state["statuses"] = {"H-1": {"state": "saved"}}
