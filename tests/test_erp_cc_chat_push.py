@@ -824,6 +824,18 @@ class PushTests(unittest.TestCase):
         pushed = next(t for t in tools.TOOLS if t["name"] == "erp_push_documents")["description"]
         self.assertIn("with needs_person it was written after the document changed", pushed)
 
+    def test_only_waits_that_heal_by_themselves_are_waiting_for_cc_the_others_say_why(self):
+        # 12-03 B 下半截：主档在读、退货原单是「等电脑」；电脑没开 / 要更新 / 读失败 / 没有能写的电脑回 failed 带原因句（同 Cowork），
+        # CC 说出要做什么，不说「稍后再推」
+        doc(SALES, "SD-9")
+        for reason, status in ((E.READING, "waiting_for_cc"), (E.MASTERS_OFFLINE, "failed"), (E.MASTERS_UPDATE, "failed"),
+                               (E.MASTERS_FAILED, "failed"), (E.NO_WRITER, "failed")):
+            STATE.db.table(SALES)["SD-9"].update(ledger_state="held", ledger_reason=reason)
+            with translated():
+                out = tools._outcome(tools.KINDS["sales"], "SD-9")
+            self.assertEqual((out["status"], out["reason_code"]), (status, reason), reason)
+            self.assertEqual(out["reason"], pending.reason_label(E.HELD, reason), reason)
+
     def test_a_queued_job_waiting_for_a_computer_that_is_off_names_that_computer(self):
         # 11-25 两台电脑实测：钉在关着的原电脑上时页面只写「录入中」。CC 对话里的推送结论照单据页同一句说出在等哪台
         doc(SALES, "SD-7", state="queued", ledger_job="J7")

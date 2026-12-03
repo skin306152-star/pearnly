@@ -271,8 +271,10 @@ def _outcome(kind, name) -> dict:
             return {"status": direct_push.UNCONFIRMED, **_reason(state, reason)}
         if api._view(kind.doctype, row).get("needed"):
             return {"status": direct_push.NEEDS_CHOICE, **_reason(state, reason)}
-        if reason in contracts.RETRY_REASONS:
+        if reason in contracts.SELF_HEALING:
             return {"status": direct_push.WAITING_FOR_CC, **_reason(state, reason)}
+        # 要人处理的等待（电脑没开 / 要更新 CC 桌面版 / 读失败 / 没有能写的电脑）：不说「稍后再推」，回原因让 CC 说出要做什么
+        # （12-03 B 下半截，同 Cowork `assistant.tools._push_one`）；单据照样每分钟自己再试
     if not state:
         return {"status": direct_push.FAILED, "reason_code": "not_for_express"}
     return {"status": direct_push.FAILED, **_reason(state, reason)}
