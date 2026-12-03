@@ -414,9 +414,12 @@ def _result(text: str, ops: Sequence[Op]) -> Applied:
     applied = Applied(appended)
     # 整批持行锁时长（第一把锁拿到 → 最后一把放开，微秒）、试锁失败重试次数、各追加表的表头 / 索引锁占用
     # （hdr=表:行数:追加最长us:追加合计us:提交最长us:提交合计us）：两台实测对比 Express 自己存一张持锁约 5.4ms
-    for key in ("held_us", "lock_retries", "append_us", "half_us"):
+    for key in ("held_us", "append_us", "half_us"):
         if key in values:
             applied.notes[key] = [values[key]]
+    retries = [line[len("lock_retries="):] for line in text.splitlines() if line.startswith("lock_retries=")]
+    if retries:   # ⓪预检与②临界区各一个
+        applied.notes["lock_retries"] = retries
     headers = [line[len("hdr="):] for line in text.splitlines() if line.startswith("hdr=")]
     if headers:
         applied.notes["hdr"] = headers
