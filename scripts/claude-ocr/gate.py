@@ -126,6 +126,9 @@ def seen():
 
 
 def _recording_read(kind, files, own_tax=None, text=None, on_pages=None):
+    handed = getattr(_local, "hand_back", None)
+    if handed is not None:  # ERP 那半：交回这一线程刚读到的结果，不再付费（见 ``erp_read``）
+        return handed
     outcome = _real_read(kind, files, own_tax, text, on_pages)
     seen().append(outcome)
     return outcome
@@ -261,17 +264,18 @@ def cowork_read(content, filename, pages, year):
 
 
 def erp_read(outcome, content, filename):
-    """同一次读法原样交 ERP 采购的 ``read_all``（``client.read`` 换成交回这次结果，不再付费）。"""
+    """同一次读法原样交 ERP 采购的 ``read_all``（``client.read`` 在本线程交回这次结果，不再付费）。"""
     from pearnly_erp_portal.purchasing import recognition as purchasing
     from pearnly_erp_portal.recognition import claude as erp_claude
 
-    original = erp_claude.client.read
-    erp_claude.client.read = lambda *a, **k: outcome
+    # 按线程交回（``_recording_read`` 先看 ``_local.hand_back``）：不能临时换掉共用模块的 ``client.read`` —— 几路并发时
+    # 两路交叉换回会把它永久换成某一份的结果，之后每份都拿到那份读法（12-03 Express 组回放 246 份串成同一张票）。
+    _local.hand_back = outcome
     try:
         found = erp_claude.read_all([(content, "application/pdf" if filename.lower().endswith(".pdf") else "image/jpeg")],
                                     structured=purchasing._structured, review=purchasing.review, label="purchase")
     finally:
-        erp_claude.client.read = original
+        _local.hand_back = None
     invoices = []
     for result, _issues, _model in found:
         if result.get("not_document"):
