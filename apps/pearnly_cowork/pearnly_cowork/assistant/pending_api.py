@@ -301,7 +301,8 @@ def _continue_group(found, chosen) -> list:
 
     rows = frappe.get_all(HISTORY, filters={"workspace": found["workspace"], "push_connection": ["is", "set"],
                                             "invoice_date": ["is", "set"],
-                                            "last_push_status": ["not in", list(pending.SETTLED)]},
+                                            "last_push_status": ["not in", list(pending.SETTLED)],
+                                            "guide_rejected": 0},   # 引导卡上拒绝的单不算
                           or_filters=[["last_push_reason", "=", ACCOUNT_SET_AMBIGUOUS],
                                       ["auto_reasons", "like", f"%{pending.BOOK_MANY}%"]],
                           fields=GROUP_FIELDS, order_by="invoice_date asc", limit_page_length=GROUP_SCAN)

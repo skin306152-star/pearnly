@@ -3607,7 +3607,7 @@ class WaitingDocumentTests(unittest.TestCase):
 
     def test_the_old_waiting_review_flag_from_open_chats_means_the_same(self):
         tools.list_documents({"waiting_review": True})
-        self.assertEqual(frappe.calls[-1]["filters"], {"last_push_status": ["not in", ["pending", "success"]]})
+        self.assertEqual(frappe.calls[-1]["filters"], {"last_push_status": ["not in", ["pending", "success"]], "guide_rejected": 0})
         tools.list_documents({"waiting_review": False})
         self.assertEqual(frappe.calls[-1]["filters"], {})  # 旧的「已完成（非草稿）」没有对应的意思：不再按草稿筛
 
@@ -4695,6 +4695,8 @@ def _matches(row, filters, or_filters) -> bool:
     """替身库的筛选（只认工具用到的几种写法）：等值（不分大小写）、in、not in、between、>=、is set / not set、like。"""
     def holds(field, condition):
         value = row.get(field)
+        if condition == 0 and value is None:
+            return True   # 勾选字段（例：引导卡上拒绝的标记）库里默认 0，替身行没写就是 0
         if not isinstance(condition, list):
             return str(value or "").casefold() == str(condition).casefold()
         op, arg = condition

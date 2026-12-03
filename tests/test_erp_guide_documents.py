@@ -64,7 +64,7 @@ RECEIVED, SUBMITTED, SESSIONS = [], [], []
 _module("pearnly_erp_portal")
 _module("pearnly_erp_portal.express")
 _module("pearnly_erp_portal.integrations")
-intake = _module("pearnly_erp_portal.integrations.intake", DOCTYPE="ERP LINE Intake", READY="ready", CONFIRMED="confirmed",
+intake = _module("pearnly_erp_portal.integrations.intake", DOCTYPE="ERP LINE Intake", READY="ready", CONFIRMED="confirmed", REJECTED="rejected",
                  FAILED="failed", SOURCE_CC="cc", DIRECTION_CAPABILITY={"purchase": "purchase.write", "sales": "sales.write"})
 _module("pearnly_erp_portal.access")
 CAPABLE = {"purchase.write", "sales.write"}
@@ -223,6 +223,27 @@ class Review(Base):
         self.records["LI-1"].status = "confirmed"
         self.assertEqual(G.edit(CTX, "I:LI-1", "doc_no", "x"), {"refused": G.NOT_AVAILABLE})
         self.assertRaises(PermissionError, G.edit, CTX, "I:NOPE", "doc_no", "x")
+
+
+class RejectRestore(Base):
+    """引导卡「拒绝」：还等着提交的收单记录标 rejected（不删源文件），撤回回 ready（识别结果都在，不重识别）；已提交的、别人的不动。"""
+
+    def setUp(self):
+        super().setUp()
+        operator._submitted = lambda row: ("Purchase", row.purchase) if row.purchase else None
+        self.records["LI-2"] = Record(self.records["LI-1"], name="LI-2", purchase="PO-1", status="ready")
+
+    def test_ready_records_are_rejected_and_restored_and_submitted_ones_are_left(self):
+        self.assertEqual(G.reject(CTX, ["I:LI-1", "I:LI-2", "I:NOPE", "D:X"]), {"doc_ids": ["I:LI-1"]})
+        self.assertEqual((self.records["LI-1"].status, self.records["LI-2"].status), ("rejected", "ready"))
+        self.assertEqual(G.reject(CTX, ["I:LI-1"]), {"doc_ids": []})   # 已拒绝的不再算一次
+        self.assertEqual(G.restore(CTX, ["I:LI-1"]), {"doc_ids": ["I:LI-1"]})
+        self.assertEqual(self.records["LI-1"].status, "ready")
+        self.assertEqual(json.loads(self.records["LI-1"].result), RESULT)   # 识别结果原样
+
+    def test_another_companys_record_is_not_touched(self):
+        self.assertEqual(G.reject({**CTX, "company": "CO-2"}, ["I:LI-1"]), {"doc_ids": []})
+        self.assertEqual(self.records["LI-1"].status, "ready")
 
 
 class Confirm(Base):

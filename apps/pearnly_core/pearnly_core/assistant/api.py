@@ -150,10 +150,19 @@ def guide_edit(run_name, doc_id, field, value="", version=0):
 
 
 @frappe.whitelist(methods=["POST"])
-def guide_cancel(run_name):
+def guide_cancel(run_name, reject=0):
+    """结束引导卡；``reject``：卡上点「拒绝」（按单据的卡上的票这次不入账，`guide.run.cancel`）。"""
     from pearnly_core.assistant.guide import run
 
-    return run.cancel(str(run_name or ""))
+    return run.cancel(str(run_name or ""), bool(frappe.utils.cint(reject)))
+
+
+@frappe.whitelist(methods=["POST"])
+def guide_restore(run_name, version):
+    """被拒绝结束的卡上点「撤回」：那几张票回到待录（`guide.run.restore`）。"""
+    from pearnly_core.assistant.guide import run
+
+    return run.restore(str(run_name or ""), frappe.utils.cint(version))
 
 
 @frappe.whitelist(methods=["POST"])

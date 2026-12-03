@@ -58,7 +58,8 @@ tools = _module("pearnly_cowork.assistant.tools", _primary=lambda pages: 0, _rea
                     "sales" if page.get("seller_tax") == OWN_TAX else "purchase" if page.get("buyer_tax") == OWN_TAX else ""))
 document_checks = _module("pearnly_cowork.assistant.document_checks",
                           record=lambda *a, **kw: CALLS["record"].append((a, kw)))
-storage = _module("pearnly_cowork.history.storage")
+storage = _module("pearnly_cowork.history.storage", DOCTYPE="Cowork OCR History")
+push_state = _module("pearnly_cowork.history.push_state", REJECTED_FIELD="guide_rejected")
 _module("pearnly_core.assistant.files", attachment=lambda file_id: (f"{file_id}.pdf", b"%PDF"))
 TASKS = {}  # 会话 → 挂着的代录任务（代录对话）
 UPLOADED = []
@@ -74,6 +75,8 @@ sys.modules["pearnly_cowork.assistant"].operator_source = operator_source
 sys.modules["pearnly_cowork.assistant"].tools = tools
 sys.modules["pearnly_cowork.assistant"].document_checks = document_checks
 sys.modules["pearnly_cowork.history"].storage = storage
+sys.modules["pearnly_cowork.history"].push_state = push_state
+tools.PUSHED_OR_ON_ITS_WAY = ["pending", "success"]
 
 _spec = importlib.util.spec_from_file_location(
     "pearnly_cowork.assistant.guide_documents", ROOT / "apps/pearnly_cowork/pearnly_cowork/assistant/guide_documents.py")
@@ -205,6 +208,32 @@ class Walk(Base):
         # 结果不明（账本里可能有）单独一类：不算失败、也不算跳过（主会话 11-25，算失败会让人重录）
         rows = {row["doc_id"]: row for row in G.result(CTX, ["H4"])["rows"]}
         self.assertEqual(rows["H4"]["status"], "unconfirmed")
+
+
+class Rejected(Base):
+    """引导卡「拒绝」：单据上单独的「已拒绝」标记（不动识别字段），撤回清掉；推成 / 在推的、看不到的不动。"""
+
+    class Doc(dict):
+        __getattr__ = dict.get
+
+        def check_permission(self, ptype):
+            if self.get("locked"):
+                raise PermissionError(ptype)
+
+    def setUp(self):
+        super().setUp()
+        self.marks = []
+        self.docs = {"H2": self.Doc(name="H2", last_push_status="failed"), "H1": self.Doc(name="H1", last_push_status="success"),
+                     "H3": self.Doc(name="H3", locked=True)}
+        frappe.db.set_value = lambda doctype, name, field, value: (self.marks.append((name, field, value)),
+                                                                     self.docs[name].__setitem__(field, value))
+
+    def test_only_waiting_documents_are_marked_and_restore_clears_the_mark(self):
+        self.assertEqual(G.reject(CTX, ["H2", "H1", "H3", "NOPE"]), {"doc_ids": ["H2"]})
+        self.assertEqual(self.marks, [("H2", "guide_rejected", 1)])
+        self.assertEqual(G.reject(CTX, ["H2"]), {"doc_ids": []})   # 已标过的不再记一次
+        self.assertEqual(G.restore(CTX, ["H2", "H1"]), {"doc_ids": ["H2"]})
+        self.assertEqual(self.docs["H2"]["guide_rejected"], 0)
 
 
 if __name__ == "__main__":

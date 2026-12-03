@@ -49,6 +49,7 @@ def candidates(now=None) -> list:
         "intake_target": "express", "push_connection": ["is", "set"], "push_account_set": ["is", "set"],
         "last_push_status": ["is", "not set"], "last_push_record": ["is", "not set"],
         "last_push_reason": ["is", "not set"], "auto_checked_at": ["is", "not set"],
+        "guide_rejected": 0,   # 引导卡上拒绝的单这次不入账，不自动推（`history.push_state.REJECTED_FIELD`）
         "creation": ["between", [now - timedelta(days=WINDOW_DAYS), now - timedelta(minutes=SETTLE_MINUTES)]]},
         fields=FIELDS, order_by="creation asc, name asc", limit_page_length=SCAN)
     rows = [row for row in rows if not int(row.edit_count or 0)]

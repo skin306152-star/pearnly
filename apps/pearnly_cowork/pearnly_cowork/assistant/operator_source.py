@@ -171,7 +171,8 @@ def _other_month(company, first, last, seen) -> list:
     if not names:
         return []
     rows = frappe.get_all("Cowork OCR History", filters={"name": ["in", names],
-                                                         "last_push_status": ["not in", tools.PUSHED_OR_ON_ITS_WAY]},
+                                                         "last_push_status": ["not in", tools.PUSHED_OR_ON_ITS_WAY],
+                                                         "guide_rejected": 0},   # 引导卡上拒绝的单不列
                           fields=["name", "posting_kind", "invoice_date", "invoice_no", "seller_name", "buyer_name",
                                   "total_amount", "last_push_reason"], limit_page_length=len(names))
     return [dict(row) for row in rows if row.get("invoice_date") and not (first <= str(row.get("invoice_date")) <= last)]
@@ -461,7 +462,7 @@ def uploads(company, period, batches) -> dict:
     names = [name for found in records.values() for name in found]
     rows = {row.name: row for row in frappe.db.get_all(
         "Cowork OCR History", filters={"name": ["in", names]},
-        fields=["name", "invoice_no", "invoice_date", "seller_name", "buyer_name", "last_push_status"],
+        fields=["name", "invoice_no", "invoice_date", "seller_name", "buyer_name", "last_push_status", "guide_rejected"],
         limit_page_length=len(names))} if names else {}
     directions = _directions(names)
     for batch, found in records.items():
@@ -473,7 +474,8 @@ def uploads(company, period, batches) -> dict:
             sales = directions.get(name) == "sales"
             documents.append({"doc_id": name, "ref": row.invoice_no or "", "date": str(row.invoice_date or ""),
                               "party": (row.buyer_name if sales else row.seller_name) or "",
-                              "waiting": str(row.last_push_status or "") not in tools.PUSHED_OR_ON_ITS_WAY})
+                              "waiting": str(row.last_push_status or "") not in tools.PUSHED_OR_ON_ITS_WAY
+                              and not row.guide_rejected})
         out[batch]["documents"] = documents
     return out
 

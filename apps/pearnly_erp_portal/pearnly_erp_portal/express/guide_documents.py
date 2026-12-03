@@ -284,6 +284,42 @@ def edit(ctx, doc_id, field, value) -> dict:
     return _row(str(doc_id), doc)
 
 
+# ── 拒绝与撤回 ──────────────────────────────────────────────────────────────
+
+
+def _flip(ctx, doc_ids, before, after) -> dict:
+    """本人、这家公司、对话来的、还没提交的收单记录从 ``before`` 改成 ``after``（锁住逐行改）；回真的改了的。别的单据不动。"""
+    from pearnly_erp_portal.express import operator
+    from pearnly_erp_portal.integrations import intake as chat_intake
+
+    done = []
+    for doc_id in _ids(doc_ids):
+        row = _record(ctx, doc_id)  # loop-query: 一张卡上的票，最多 DOCS_MAX 张
+        if row is None or row.status != before or operator._submitted(row):
+            continue
+        doc = chat_intake._owned(row.name, lock=True)
+        if doc.status != before:
+            continue
+        doc.status = after
+        doc.save(ignore_permissions=True)
+        done.append(doc_id)
+    return {"doc_ids": done}
+
+
+def reject(ctx, doc_ids) -> dict:
+    """卡上点「拒绝」：卡上还等着提交的收单记录标「已拒绝」（不删源文件），代录待录、资料区都不再列（只列 ready）。"""
+    from pearnly_erp_portal.integrations import intake as chat_intake
+
+    return _flip(ctx, doc_ids, chat_intake.READY, chat_intake.REJECTED)
+
+
+def restore(ctx, doc_ids) -> dict:
+    """撤回拒绝：回到 ready，识别结果都在，不重识别、不扣费。"""
+    from pearnly_erp_portal.integrations import intake as chat_intake
+
+    return _flip(ctx, doc_ids, chat_intake.REJECTED, chat_intake.READY)
+
+
 # ── 确定（直写）与结果 ────────────────────────────────────────────────────────
 
 

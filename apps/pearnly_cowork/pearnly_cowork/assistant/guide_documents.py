@@ -239,6 +239,40 @@ def edit(ctx, doc_id, field, value) -> dict:
 # ── 确定（直写）与结果 ────────────────────────────────────────────────────────
 
 
+# ── 拒绝与撤回 ──────────────────────────────────────────────────────────────
+
+
+def _mark(doc_ids, rejected: bool) -> dict:
+    """单据上的「已拒绝」标记（`history.push_state.REJECTED_FIELD`，不动识别字段）：锁住逐张改，只改本人看得到、能改、
+    还没推成也不在推的；回真的改了的。"""
+    from pearnly_cowork.assistant import tools
+    from pearnly_cowork.history import push_state, storage
+
+    done = []
+    for doc_id in _ids(doc_ids):
+        try:
+            doc = storage.read(doc_id, for_update=True)  # loop-query: 一张卡上的票，最多 DOCS_MAX 张
+            doc.check_permission("write")
+        except (frappe.DoesNotExistError, frappe.PermissionError):
+            frappe.clear_messages()
+            continue
+        if bool(doc.get(push_state.REJECTED_FIELD)) == rejected or str(doc.last_push_status or "") in tools.PUSHED_OR_ON_ITS_WAY:
+            continue
+        frappe.db.set_value(storage.DOCTYPE, doc_id, push_state.REJECTED_FIELD, int(rejected))
+        done.append(doc_id)
+    return {"doc_ids": done}
+
+
+def reject(ctx, doc_ids) -> dict:
+    """卡上点「拒绝」：这几张这次不入账（等着录入、待处理、自动推都不再捞），单据页照样看得到。"""
+    return _mark(doc_ids, True)
+
+
+def restore(ctx, doc_ids) -> dict:
+    """撤回拒绝：清掉标记，回到原来的组，不重识别、不扣费。"""
+    return _mark(doc_ids, False)
+
+
 def confirm(ctx, doc_ids, consent) -> dict:
     """直写：CC 推送工具同一个服务函数（只推写入计划已开始的单）。``consent`` 由引擎存档（计划上也记了）。"""
     from pearnly_cowork.assistant import tools

@@ -7,7 +7,7 @@
  "owner": "Administrator",
  "modified_by": "Administrator",
  "creation": "2026-09-20 00:00:00.000000",
- "modified": "2026-10-23 12:00:00.000000",
+ "modified": "2026-12-03 22:00:00.000000",
  "sort_field": "modified",
  "sort_order": "DESC",
  "actions": [],
@@ -50,6 +50,7 @@
   "last_pushed_at",
   "last_push_record",
   "last_push_reason",
+  "guide_rejected",
   "push_connection",
   "push_account_set",
   "intake_target",
@@ -340,6 +341,14 @@
    "fieldname": "last_push_reason",
    "fieldtype": "Small Text",
    "label": "Last Push Reason",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "guide_rejected",
+   "fieldtype": "Check",
+   "label": "Rejected",
+   "default": "0",
    "read_only": 1,
    "hidden": 1
   },

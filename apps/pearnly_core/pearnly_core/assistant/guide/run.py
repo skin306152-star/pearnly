@@ -415,7 +415,9 @@ def view(doc) -> Dict[str, Any]:
            # 用户最后一次动它的时刻（同事件的 acted_at）：页面拿卡片取到的新一版跟上它在对话里的位置
            "acted_at": _iso(acted) if acted else ""}
     if doc.status in (CANCELLED, EXPIRED):
-        return {**out, "reason": doc.ended_reason or ""}
+        # 按单据的卡被拒绝：标了「已拒绝」、还没撤回的票（页面在结束的卡上给「撤回」）
+        held_back = _docs().rejected(doc) if doc.status == CANCELLED and doc.get("documents") else []
+        return {**out, "reason": doc.ended_reason or "", **({"rejected": held_back} if held_back else {})}
     guide = registry.find(doc.business)
     if not guide:
         return out
@@ -976,14 +978,34 @@ def reopen(name: str, key: str, version: int) -> Dict[str, Any]:
     return _shown(doc)
 
 
-def cancel(name: str) -> Dict[str, Any]:
-    doc, _guide_found, _now = _checked(name)
+def cancel(name: str, reject: bool = False) -> Dict[str, Any]:
+    """结束这张卡。``reject``：卡上点的「拒绝」（不是业务胶囊上取消选择业务）。"""
+    doc, guide, _now = _checked(name)
     if doc.status in OPEN:
         _acted(doc)
+        if reject and _documents(guide):
+            # 按单据的卡点「拒绝」：卡上此刻的票这次不入账（产品标「已拒绝」，待录 / 待处理都不再捞；结束的卡上可撤回）
+            _docs().reject(guide, doc, _ctx(doc, _answers(doc)))
         _end(doc, CANCELLED, "user")
         shown = _shown(doc)
         _open_next(doc)
         return shown
+    return _shown(doc)
+
+
+def restore(name: str, version: int) -> Dict[str, Any]:
+    """撤回拒绝：被拒绝结束的按单据的卡上那几张票回到待录（产品 ``restore``：不重识别、不扣费）。卡照旧是结束的；
+    没有可撤回的回 refused，版本对不上回 changed。"""
+    doc, guide, _now = _checked(name)
+    if doc.status != CANCELLED or not _documents(guide) or not _docs().rejected(doc):
+        return {**_shown(doc), "outcome": REFUSED, "refused": _refusal({"rejected": "not offered"})}
+    if int(version) != int(doc.version or 0):
+        return {**_shown(doc), "outcome": CHANGED}
+    _docs().restore(guide, doc, _ctx(doc, _answers(doc)))
+    _acted(doc)
+    doc.version = int(doc.version or 0) + 1
+    _save(doc)
+    _announce(doc)
     return _shown(doc)
 
 

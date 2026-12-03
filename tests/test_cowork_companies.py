@@ -61,7 +61,7 @@ def _match(row, filters):
             if op == "like" and not (arg.strip("%") in str(value or "") if arg.startswith("%")
                                      else str(value or "").startswith(arg.rstrip("%"))):
                 return False
-        elif value != wanted:
+        elif value != wanted and not (wanted == 0 and value is None):   # 勾选字段库里默认 0（引导卡上拒绝的标记）
             return False
     return True
 

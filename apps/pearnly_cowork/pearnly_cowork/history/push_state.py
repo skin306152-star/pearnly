@@ -18,6 +18,10 @@ FILTERS = 'cowork_history_push_filters'  # 列表「推送状态」筛选里要�
 # 票上记的推送原因最多多长：同写账回执规则 `ack_rules.OPERATOR_REASON_MAX`（代录回执带 AI 接手的完整结论，
 # 测试守住两边一致）；history 域不导入回执规则
 REASON_MAX = 2100
+# CC 引导卡上点了「拒绝」的单（`assistant.guide_documents.reject`，12-03 主会话）：这次不入账，「等着录入」、待处理、自动推都不再捞；
+# 撤回清掉。单独一个标记，不动识别字段 is_not_invoice（撤回能精确还原）
+REJECTED_FIELD = "guide_rejected"
+NOT_REJECTED = {REJECTED_FIELD: 0}
 
 
 def _changed(history, *users):

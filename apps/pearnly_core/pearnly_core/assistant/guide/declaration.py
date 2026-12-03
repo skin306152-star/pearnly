@@ -36,7 +36,7 @@ ICONS = frozenset({"shopping-cart", "tag", "wallet", "landmark", "scale", "store
                    "building-2", "truck", "users", "package"})
 
 GUIDE_KEYS = frozenset({"id", "label_key", "icon", "order", "modes", "ledgers", "allowed", "opening_key", "source", "steps", "writes",
-                        "draft", "review", "confirm", "result", "tool", "expires", "judge", "consent", "follow", "intake", "uploads", "edit", "note"})
+                        "draft", "review", "confirm", "result", "tool", "expires", "judge", "consent", "follow", "intake", "uploads", "edit", "note", "reject", "restore"})
 # ``consent: "allow"``：确定画成允许卡（只有「拒绝 / 允许」；删除、结束这类，要 ``writes: True``）。没写 = 「确定」。
 # 也可以写成与 ``when`` 同形的字典（``{"key": 前面某一步, 一个测试}``）：那一步此刻的值让条件成立时用允许卡，否则「确定」
 # （一张卡里「做什么」既有新建 / 记数又有结束 / 删除，guided-cowork-2 11-16 约定）
@@ -48,7 +48,11 @@ CONSENTS = ("allow",)
 # 按单据办、会写账本的业务要点名的产品函数（documents 出题源，约定「引导式-documents源-约定-11-16」）：交识别、识别到哪、复核、
 # 复核里改一格、直写的确定、结果。还没点名的声明照旧只有菜单（页面上开不了这一格的引导）
 DOCUMENT_HOOKS = ("intake", "uploads", "review", "edit", "confirm", "result")
-PATH_KEYS = ("allowed", "draft", "review", "confirm", "result", "follow", "intake", "uploads", "edit", "note")
+# 可选的一对（按单据的业务）：``reject(ctx, doc_ids) -> {"doc_ids": [真的标了的]}``——卡上点「拒绝」时这张卡此刻的票这次不入账
+# （标「已拒绝」，任何待录 / 待处理都不再捞）；``restore(ctx, doc_ids) -> {"doc_ids": [...]}``——撤回，回到待录（不重识别、不扣费）。
+# 没点名的产品拒绝照旧只结束卡（12-03 主会话定口径）
+REJECT_HOOKS = ("reject", "restore")
+PATH_KEYS = ("allowed", "draft", "review", "confirm", "result", "follow", "intake", "uploads", "edit", "note", "reject", "restore")
 STEP_KEYS = frozenset({"key", "input", "rule", "tier", "options", "search", "default", "after", "when", "remember", "required",
                        "check", "apply", "facts", "zero"})
 # ``check(ctx, value) -> 原因码 | ""``：作答时服务端再核一遍（选项里有、形状对之外的业务规则：金额合计、日期在期间里）；
@@ -155,6 +159,9 @@ def problems(guide: Any) -> List[str]:
     named = [key for key in DOCUMENT_HOOKS if key in guide]
     if source == DOCUMENTS and named and len(named) != len(DOCUMENT_HOOKS):
         out.append(f"a documents guide names all of {DOCUMENT_HOOKS} or none")
+    rejects = [key for key in REJECT_HOOKS if key in guide]
+    if rejects and (source != DOCUMENTS or len(rejects) != len(REJECT_HOOKS)):
+        out.append(f"{REJECT_HOOKS} are named together and only on a documents guide")
     if "tool" in guide and not (isinstance(guide["tool"], str) and _ID.match(guide["tool"])):
         out.append("tool is a tool name")
     if not isinstance(guide.get("writes"), bool):

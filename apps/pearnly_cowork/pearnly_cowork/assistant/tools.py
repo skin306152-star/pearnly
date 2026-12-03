@@ -54,6 +54,9 @@ SUMMED = ("subtotal", "vat", "total_amount")
 # 「等着录入」（push_state waiting）：还没进 ERP、也不在路上 —— 没推过，或推送失败 / 停下等人选。推送成功（success）与
 # 在途（pending）的不算；同网页状态列、文件夹任务结果（`folder_intake.contracts.ticket_state`）同一口径。
 PUSHED_OR_ON_ITS_WAY = ["pending", "success"]
+# CC 引导卡上点了「拒绝」的单这次不入账：「等着录入」不再捞（同 `history.push_state.NOT_REJECTED`；这里写字面量，测试常把
+# push_state 整个换成替身）
+NOT_REJECTED = {"guide_rejected": 0}
 
 # ---------------- 给模型的时间 ----------------
 
@@ -599,10 +602,11 @@ def list_documents(tool_input) -> str:
     # waiting_review 是旧版工具说明的参数（按「草稿」筛，推送成功的也算在内）：已开着的对话仍按旧说明调，true 按「等着录入」办
     state = tool_input.get("push_state") or ("waiting" if tool_input.get("waiting_review") else None)
     if state == "not_pushed":
-        filters.update(last_push_status=["is", "not set"], last_push_reason=["is", "not set"])
+        filters.update(last_push_status=["is", "not set"], last_push_reason=["is", "not set"], **NOT_REJECTED)
     elif state == "waiting":
         # 空的推送状态也算（框架给 not in 套 IFNULL）
         filters["last_push_status"] = ["not in", PUSHED_OR_ON_ITS_WAY]
+        filters.update(NOT_REJECTED)
     elif state == "failed":
         or_filters = [["last_push_status", "=", "manual"], ["last_push_reason", "is", "set"]]
     elif state in ("pending", "success"):

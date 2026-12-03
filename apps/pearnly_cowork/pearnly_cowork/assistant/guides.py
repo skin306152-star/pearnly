@@ -17,6 +17,8 @@ GUIDES = [
      "edit": "pearnly_cowork.assistant.guide_documents.edit",
      "confirm": "pearnly_cowork.assistant.guide_documents.confirm",
      "result": "pearnly_cowork.assistant.guide_documents.result",
+     "reject": "pearnly_cowork.assistant.guide_documents.reject",
+     "restore": "pearnly_cowork.assistant.guide_documents.restore",
      "tool": "cowork_push_documents", "expires": ["ledger", "company", "period", "master"]},
     {"id": "sales", "label_key": "guide.business.sales", "icon": "tag", "order": 30,
      "modes": ["chat", "operator"], "ledgers": ["express_local", "express_cloud", "mrerp"],
@@ -28,5 +30,7 @@ GUIDES = [
      "edit": "pearnly_cowork.assistant.guide_documents.edit",
      "confirm": "pearnly_cowork.assistant.guide_documents.confirm",
      "result": "pearnly_cowork.assistant.guide_documents.result",
+     "reject": "pearnly_cowork.assistant.guide_documents.reject",
+     "restore": "pearnly_cowork.assistant.guide_documents.restore",
      "tool": "cowork_push_documents", "expires": ["ledger", "company", "period", "master"]},
 ]

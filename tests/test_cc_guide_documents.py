@@ -851,5 +851,54 @@ class SameConversation(Base):
         self.assertEqual(set(judged), {"S1"})
 
 
+class Reject(Base):
+    """引导卡点「拒绝」（12-03 主会话）：卡上此刻的票交产品标「已拒绝」，结束的卡上可撤回；业务胶囊上取消选择不算拒绝。"""
+
+    def setUp(self):
+        super().setUp()
+        self.rejected_calls, self.restored_calls = [], []
+        ATTRS["app.GUIDES"] = [{**PURCHASE, "reject": "app.reject", "restore": "app.restore"}]
+        ATTRS["app.reject"] = lambda ctx, ids: self.rejected_calls.append(list(ids)) or {"doc_ids": [d for d in ids if d != "I:9"]}
+        ATTRS["app.restore"] = lambda ctx, ids: self.restored_calls.append(list(ids)) or {"doc_ids": list(ids)}
+
+    def test_rejecting_the_card_marks_its_tickets_and_they_can_be_restored(self):
+        name, found = self.to_review()
+        found = run.cancel(name, reject=True)
+        self.assertEqual((found["status"], self.rejected_calls), ("cancelled", [["I:1", "I:2"]]))
+        self.assertEqual(found["rejected"], ["I:1", "I:2"])
+        found = run.restore(name, found["version"])
+        self.assertEqual(self.restored_calls, [["I:1", "I:2"]])
+        self.assertNotIn("rejected", found)
+        self.assertEqual(run.restore(name, found["version"])["outcome"], run.REFUSED)   # 撤回过了，没有可撤回的
+
+    def test_a_stale_restore_is_not_applied(self):
+        name, _found = self.to_review()
+        found = run.cancel(name, reject=True)
+        self.assertEqual(run.restore(name, found["version"] - 1)["outcome"], run.CHANGED)
+        self.assertEqual(self.restored_calls, [])
+
+    def test_clearing_the_business_is_not_a_rejection(self):
+        name, _found = self.to_review()
+        found = run.cancel(name)
+        self.assertEqual((found["status"], self.rejected_calls), ("cancelled", []))
+        self.assertNotIn("rejected", found)
+
+    def test_a_card_still_waiting_for_files_rejects_nothing(self):
+        name = run.start("S1", "purchase")["run"]
+        found = run.cancel(name, reject=True)
+        self.assertEqual((found["status"], self.rejected_calls), ("cancelled", []))
+
+    def test_a_product_without_the_hooks_only_ends_the_card(self):
+        ATTRS["app.GUIDES"] = [PURCHASE]
+        name, _found = self.to_review()
+        found = run.cancel(name, reject=True)
+        self.assertEqual((found["status"], self.rejected_calls), ("cancelled", []))
+        self.assertEqual(run.restore(name, found["version"])["outcome"], run.REFUSED)
+
+    def test_the_hooks_come_as_a_pair_on_a_documents_guide(self):
+        self.assertEqual(declaration.problems({**PURCHASE, "reject": "app.reject", "restore": "app.restore"}), [])
+        self.assertTrue(any("named together" in text for text in declaration.problems({**PURCHASE, "reject": "app.reject"})))
+
+
 if __name__ == "__main__":
     unittest.main()

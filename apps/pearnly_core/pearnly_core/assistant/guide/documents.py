@@ -452,6 +452,38 @@ def reask_held(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> bool:
     return True
 
 
+@in_conversation
+def reject(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> List[str]:
+    """卡上点「拒绝」：这张卡此刻的票（混批只这张卡留下的）交产品标「已拒绝」，这次不入账、待录 / 待处理都不再捞。
+    记下真的标了的（撤回用），回它们。产品没点名 ``reject``、还没有票（交文件、识别中）的回空（照旧只结束卡）。"""
+    if not guide_decl.get("reject"):
+        return []
+    ids = list(stage(guide_decl, doc, ctx).get("doc_ids") or ())
+    if not ids:
+        return []
+    made = _call(guide_decl["reject"], ctx, ids) or {}
+    done = [str(doc_id) for doc_id in made.get("doc_ids") or () if str(doc_id) in set(ids)]
+    _save_state(doc, {**state(doc), "rejected": done})
+    return done
+
+
+def rejected(doc) -> List[str]:
+    """这张卡拒绝时标了「已拒绝」、还没撤回的票。"""
+    return [str(doc_id) for doc_id in state(doc).get("rejected") or ()]
+
+
+@in_conversation
+def restore(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> List[str]:
+    """撤回拒绝：这张卡标过「已拒绝」的票交产品回到待录（不重识别、不扣费）；产品回撤回了的，清掉记录。没有可撤回的回空。"""
+    ids = rejected(doc)
+    if not ids or not guide_decl.get("restore"):
+        return []
+    made = _call(guide_decl["restore"], ctx, ids) or {}
+    done = [str(doc_id) for doc_id in made.get("doc_ids") or ()]
+    _save_state(doc, {**state(doc), "rejected": [doc_id for doc_id in ids if doc_id not in set(done)]})
+    return done
+
+
 def _fact_docs(found: Mapping[str, Any], key: str) -> List[str]:
     return [str(fact.get("doc_id")) for fact in (found or {}).get(key) or () if isinstance(fact, Mapping) and fact.get("doc_id")]
 
@@ -716,6 +748,6 @@ def search(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], key: str, tx
     return found if isinstance(found, dict) else {"options": list(found or ())}
 
 
-__all__ = ["ASKING", "AnswerError", "COMPANY_NEEDED", "reask_held", "route", "route_of", "routed", "FILES", "FILE_KEY", "FOLLOW", "LEDGER_PREFIX", "MISMATCH_PREFIX", "READING", "REVIEW",
+__all__ = ["ASKING", "AnswerError", "COMPANY_NEEDED", "reask_held", "reject", "rejected", "restore", "route", "route_of", "routed", "FILES", "FILE_KEY", "FOLLOW", "LEDGER_PREFIX", "MISMATCH_PREFIX", "READING", "REVIEW",
            "SKIP", "answer", "card_for", "check_answers", "confirm", "edit", "held_on_card", "initial", "ledger_question",
            "mismatch_question", "needs_card", "record", "result", "search", "stage", "state", "view"]

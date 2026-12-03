@@ -476,7 +476,8 @@ def _candidates(*, permitted=True, limit=PENDING_MAX, search="") -> list:
     `search`：只取这几列含这个词的，不是在最近 N 张里找。框架一次查询只有一组 `or_filters`（16.33 的 `get_list` 不认过滤条件里
     的嵌套 OR 组，验收 10-25 实测 500），所以先按搜索列取命中的单号，再与上面的条件一起取。"""
     getter = frappe.get_list if permitted else frappe.get_all
-    filters = {"last_push_status": ["not in", list(SETTLED)]}
+    # 引导卡上拒绝的单（`history.push_state.REJECTED_FIELD`）不算待处理
+    filters = {"last_push_status": ["not in", list(SETTLED)], "guide_rejected": 0}
     text = str(search or "").strip()[:140]
     if text:
         hits = getter(HISTORY, filters=filters,  # bounded: 最多 limit 张

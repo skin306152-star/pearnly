@@ -29,6 +29,9 @@ from pearnly_erp_portal.integrations import line_cards, line_flow, line_items, l
 DOCTYPE = "ERP LINE Intake"
 QUEUED, READY, FAILED, CONFIRMED = "queued", "ready", "failed", "confirmed"
 CANCELLED = "cancelled"  # LINE 卡片「取消」（用户 11-19）：这一张什么都不做，记录作废、源文件删掉
+# CC 引导卡点「拒绝」（12-03 主会话）：这一张这次不入账，待录 / 待处理都不再捞；源文件留着，可撤回回 ready（不重识别、不扣费）。
+# 同一份文件再交（同请求键）不复用这条，同失败一样重来
+REJECTED = "rejected"
 OCR_KIND = "erp.line_intake"
 MEDIA_TYPES = {"image": "image", "file": "pdf"}
 DIRECTION_CAPABILITY = {"purchase": "purchase.write", "sales": "sales.write"}
@@ -816,7 +819,7 @@ def receive_chat(*, company, direction, filename, content, request_key, session_
     key = str(request_key or "")[:140]
     found = frappe.db.get_value(DOCTYPE, {"source": SOURCE_CC, "sent_by": user, "request_key": key},
                                 ["name", "status"], as_dict=True, order_by="creation desc") if key else None
-    if found and found.status != FAILED:
+    if found and found.status not in (FAILED, REJECTED):
         return {"name": found.name, "status": found.status, "reused": True}
     file = _store(content, filename)
     doc = frappe.get_doc({

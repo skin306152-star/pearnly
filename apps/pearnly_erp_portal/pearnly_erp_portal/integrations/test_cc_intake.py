@@ -117,6 +117,8 @@ class Receive(Base):
         self.submit.assert_not_called()
         self.db.get_value.return_value = SimpleNamespace(name="LI-00007", status=intake.FAILED)
         self.assertEqual(self.receive()["status"], intake.QUEUED)  # 上次失败的才重来
+        self.db.get_value.return_value = SimpleNamespace(name="LI-00007", status=intake.REJECTED)
+        self.assertEqual(self.receive()["status"], intake.QUEUED)  # 卡上拒绝过的同一份再交：照常识别（同失败）
 
     def test_no_direction_reads_as_purchase_first_and_a_full_queue_fails_the_record(self):
         self.receive(direction="")
