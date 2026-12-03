@@ -19,6 +19,7 @@
 *   TAGS    —— 枚举标签(诊断用)
 *   DUMP    —— 共享只读打开,按每个标签的索引顺序列出「标签|行号|键值十六进制」(诊断 / 回归用:增量维护的索引与整表重建逐行比)
 *   ROWS    —— cdx_reindex_runner.exe ROWS <DIR> <查询文件> x x <LOG>:共享只读,按索引找行号(写前检查只读要的几行,12-03 NLT)。
+*              用的是 FOR .NOT.DELETED() 的标签时多回 live|<序号>(这个查询的结果不含软删行)。
 *              查询一行一个:K|编号|表|字段|键值十六进制(已按字段宽度补空格);挑一个键表达式就是这个字段、或以「字段+」开头、
 *              没有筛选条件的标签,SEEK 到第一条、往后取到键前缀不再相同;输出 hit|编号|行号(含软删行),找不到合适标签输出
 *              notag|编号;最后 rows_done=.T.。
@@ -145,7 +146,7 @@ PROCEDURE Main(cAction, cDir, cTable, cTag, cKey, cLog)
 * ── 按索引找行号 ────────────────────────────────────────────────────────────────────────────
 
 STATIC PROCEDURE Rows(cDir, cQueries)
-   LOCAL aParts, cLine, cTable, cField, cKey, nTag, i, cExpr, oErr
+   LOCAL aParts, cLine, cTable, cField, cKey, nTag, i, cExpr, oErr, nLive, cFor
    SET EXCLUSIVE OFF
    SET DELETED OFF
    Set(_SET_DBFLOCKSCHEME, 3)
@@ -163,14 +164,26 @@ STATIC PROCEDURE Rows(cDir, cQueries)
          ELSE
             USE (cDir + "\" + cTable) ALIAS (cTable) NEW SHARED READONLY VIA "DBFCDX"
          ENDIF
+         // 挑键表达式就是这个字段（或以「字段+」开头）的标签：没有筛选条件的优先；Express 自己的标签都带 FOR .NOT.DELETED()
+         // （12-03 MRERP03 实测真账套），这种也用，并回 live|序号 告诉调用方这个索引不含软删行
          nTag := 0
+         nLive := 0
          FOR i := 1 TO OrdCount()
             cExpr := Upper(StrTran(OrdKey(i), " ", ""))
-            IF Empty(OrdFor(i)) .AND. (cExpr == cField .OR. Left(cExpr, Len(cField) + 1) == cField + "+")
-               nTag := i
-               EXIT
+            IF cExpr == cField .OR. Left(cExpr, Len(cField) + 1) == cField + "+"
+               cFor := Upper(StrTran(OrdFor(i), " ", ""))
+               IF Empty(cFor)
+                  nTag := i
+                  EXIT
+               ELSEIF nLive == 0 .AND. (cFor == ".NOT.DELETED()" .OR. cFor == "!DELETED()" .OR. cFor == "NOTDELETED()")
+                  nLive := i
+               ENDIF
             ENDIF
          NEXT
+         IF nTag == 0 .AND. nLive > 0
+            nTag := nLive
+            Out("live|" + aParts[ 2 ])
+         ENDIF
          IF nTag == 0
             Out("notag|" + aParts[ 2 ])
          ELSE

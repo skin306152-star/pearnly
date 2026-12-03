@@ -18,7 +18,12 @@ from test_dbf_receipt import _payload, _write, acct  # noqa: F401  (fixture)
 
 def test_parse_groups_hits_per_query_in_order():
     text = "hit|1|9\nhit|0|5\nhit|0|3\nhit|0|5\nrows_done=.T.\n"
-    assert cdx_lookup.parse(text, 3) == [[3, 5], [9], []]
+    assert cdx_lookup.parse(text, 3) == ([[3, 5], [9], []], False)
+
+
+def test_express_tags_leave_out_deleted_rows_and_say_so():
+    """Express 自己的标签都带 FOR .NOT.DELETED()（12-03 真账套实测）：runner 照用、回 live|序号。"""
+    assert cdx_lookup.parse("live|0\nhit|0|4\nrows_done=.T.\n", 1) == ([[4]], True)
 
 
 def test_a_query_without_a_plain_index_means_read_the_whole_table():
@@ -52,7 +57,7 @@ def _state(folder: Path):
 def indexed(monkeypatch):
     calls = []
 
-    def fake(account_dir, table, field, values):
+    def fake(account_dir, table, field, values, deleted=False):
         calls.append((table, field))
         return _scan(account_dir, table, field, values)
 
@@ -119,3 +124,34 @@ def _open(acct, mode=dbf.READ_ONLY):
     t = dbf.Table(str(acct / "ARTRN.DBF"), codepage=S.CODEPAGE)
     t.open(mode)
     return t
+
+
+@pytest.mark.parametrize("over", PAYLOADS)
+def test_express_style_indexes_without_deleted_rows_write_the_same_bytes(acct, tmp_path, monkeypatch, over):
+    """真账套的标签不含软删行：只看未删行的查找照用索引，要连软删行一起看的（单号占没占过）退回整表读；写出的字节与整表读相同。"""
+    import shutil
+
+    twin = tmp_path / "twin" / acct.name
+    shutil.copytree(acct, twin)
+    asked = []
+
+    def live_only(account_dir, table, field, values, deleted=False):
+        asked.append(deleted)
+        if deleted:
+            return None
+        t = dbf.Table(str(Path(account_dir) / f"{table}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+        t.open(dbf.READ_ONLY)
+        try:
+            return {str(v): [dbf.recno(r) + 1 for r in t if not dbf.is_deleted(r) and str(r[field] or "").strip() == str(v)]
+                    for v in values}
+        finally:
+            t.close()
+
+    monkeypatch.setattr(cdx_lookup, "find_many", live_only)
+    res = _write(acct, _payload(**over))
+    assert res.ok, res.error
+    assert True in asked and False in asked
+    monkeypatch.setattr(cdx_lookup, "find_many", lambda *a, **k: None)
+    again = _write(twin, _payload(**over))
+    assert again.ok and again.docnum == res.docnum
+    assert _state(acct) == _state(twin)

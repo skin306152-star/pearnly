@@ -359,7 +359,7 @@ def _artrn(account_dir, field: str = "", values=(), *, live: bool = True):
     调用方的过滤条件不变，所以结论与整表读一致。``live``：跳过软删行。产出 ``(行, 表)``。"""
     table = _open(Path(account_dir), "ARTRN", dbf.READ_ONLY)
     try:
-        found = cdx_lookup.find_many(account_dir, "ARTRN", field, values) if field else None
+        found = cdx_lookup.find_many(account_dir, "ARTRN", field, values, deleted=not live) if field else None
         if found is None:
             yield (S.live_rows(table) if live else iter(table)), table
         else:
@@ -544,7 +544,7 @@ def _next_docnum(account_dir, run: Dict[str, str]) -> Tuple[str, str]:
 
 def _taken(account_dir, docnums) -> Optional[set]:
     """这批候选号里账套已有的（含软删行，号用过就是用过了）；用不了索引回 ``None``。"""
-    found = cdx_lookup.find_many(account_dir, "ARTRN", "DOCNUM", docnums)
+    found = cdx_lookup.find_many(account_dir, "ARTRN", "DOCNUM", docnums, deleted=True)   # 软删行的单号也算占过
     if found is None:
         return None
     with _artrn(account_dir) as (_rows, table):
