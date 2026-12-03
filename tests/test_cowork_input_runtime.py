@@ -6,7 +6,7 @@ from unittest.mock import patch
 from PIL import Image
 import pymupdf
 
-from pearnly_core.originals.rules import OcrInputError
+from pearnly_core.originals.rules import MAX_PDF_PAGES, OcrInputError
 from pearnly_cowork.ocr.inputs_runtime import InputRuntimeError, PageSource
 from pearnly_cowork.ocr.inputs_runtime.source import downscale_image_bytes
 
@@ -144,7 +144,7 @@ class RuntimeInputs(unittest.TestCase):
             with self.assertRaises(InputRuntimeError):
                 PageSource(pdf(), "bad.pdf", expected_page_count=count)
         with self.assertRaises(OcrInputError) as caught:
-            PageSource(pdf(tuple("" for _ in range(51))), "long.pdf", expected_page_count=50)
+            PageSource(pdf(tuple("" for _ in range(MAX_PDF_PAGES + 1))), "long.pdf", expected_page_count=MAX_PDF_PAGES)
         self.assertEqual(caught.exception.code, "ocr.too_many_pages")
 
     def test_page_reference_and_render_allocation_limit_fail_before_allocation(self):

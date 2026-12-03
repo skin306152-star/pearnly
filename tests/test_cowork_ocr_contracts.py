@@ -44,11 +44,12 @@ class InputContract(unittest.TestCase):
 					"billing_kind": "excel" if family == "table" else "pdf"})
 
 	def test_inclusive_limits_and_errors_preserve_front_gate_order(self):
-		self.assertEqual(inputs.validate_input_metadata("x.pdf", 104857600, pdf_page_count=50)["page_count"], 50)
+		most = inputs.MAX_PDF_PAGES  # 共用上限（12-03 由 50 放宽到 128，分段读读得完的页数）
+		self.assertEqual(inputs.validate_input_metadata("x.pdf", 104857600, pdf_page_count=most)["page_count"], most)
 		for name, size, count, expected in (
 			("x.exe", 0, 0, "ocr.unsupported_format"), ("x.pdf", 0, 0, "ocr.empty_file"),
 			("x.pdf", 104857601, 0, "ocr.file_too_large"), ("x.pdf", 100, 0, "ocr.invalid_pdf"),
-			("x.pdf", 100, None, "ocr.invalid_pdf"), ("x.pdf", 100, 51, "ocr.too_many_pages"),
+			("x.pdf", 100, None, "ocr.invalid_pdf"), ("x.pdf", 100, most + 1, "ocr.too_many_pages"),
 		):
 			with self.subTest(name=name, size=size, count=count), self.assertRaises(inputs.OcrInputError) as error:
 				inputs.validate_input_metadata(name, size, pdf_page_count=count)
