@@ -14,6 +14,7 @@ import uuid
 TITLE = "CC 手机键盘：新对话首页与已有对话里，键盘弹出（可见区变矮）后输入框整块露在键盘上方"
 READY = "document.readyState === 'complete' && !!document.querySelector('textarea[aria-label]')"
 VISIBLE = 330
+WIDE, WIDE_H, WIDE_KB = 800, 360, 150  # 手机横屏（三星约 800 × 360，宽 ≥ 768 走电脑布局）与键盘弹出后剩的可见高（12-03 并入）
 LOW = 250  # 最矮一档（主会话 12-02）：第三方高键盘加自动填充条、小屏手机时可见区可能只剩这么多；底栏放不下时输入框优先
 
 LIB = (
@@ -45,11 +46,18 @@ def steps(params, camera_code=None):
         {"name": "首页键盘弹出", "height": VISIBLE, "shot": True, "file": "1-welcome-keyboard", "js": LIB + "return await focusIn();"},
         {"name": "首页矮键盘", "height": LOW, "shot": True, "file": "1b-welcome-low", "js": LIB + "return await focusIn();"},
         {"name": "首页键盘收起", "height": 0, "js": LIB + "ta().blur(); await sleep(800); return measure();"},
+        # 手机横屏：宽 ≥ 768 走电脑布局（问候与输入框一起居中）；键盘弹出后可见区只剩一百多像素
+        {"name": "横屏首页", "width": WIDE, "height": WIDE_H, "js": LIB + "await sleep(800); return measure();"},
+        {"name": "横屏首页键盘弹出", "height": WIDE_KB, "shot": True, "file": "3-wide-welcome-keyboard", "js": LIB + "return await focusIn();"},
+        {"name": "横屏首页键盘收起", "height": WIDE_H, "js": LIB + "ta().blur(); await sleep(800); return measure();"},
+        {"name": "竖屏回来", "width": 390, "height": 0, "js": LIB + "await sleep(800); return measure();"},
         {"name": "发一句", "js": LIB + f"await say({text}); await until(()=>!!document.querySelector('[data-role=\"user\"]'),80);"
          "await until(()=>!document.querySelector('button[aria-label=\"停止\"]'),120); await sleep(800); return measure();"},
         {"name": "对话键盘弹出", "height": VISIBLE, "shot": True, "file": "2-thread-keyboard", "js": LIB + "return await focusIn();"},
         {"name": "对话矮键盘", "height": LOW, "shot": True, "file": "2b-thread-low", "js": LIB + "return await focusIn();"},
         {"name": "对话键盘收起", "height": 0, "js": LIB + "ta().blur(); await sleep(800); return measure();"},
+        {"name": "横屏对话键盘弹出", "width": WIDE, "height": WIDE_KB, "shot": True, "file": "4-wide-thread-keyboard", "js": LIB + "return await focusIn();"},
+        {"name": "横屏对话键盘收起", "height": WIDE_H, "js": LIB + "ta().blur(); await sleep(800); return measure();"},
     ]
 
 
@@ -67,6 +75,10 @@ def judge(params, results, camera_code=None):
         {"case": "可见区 330 时快捷项照常在；最矮一档收起快捷项（输入框优先）；键盘收起后快捷项回来",
          "seen": {k: (by.get(k) or {}).get("menu") for k in ("新对话首页", "首页键盘弹出", "首页矮键盘", "首页键盘收起")},
          "ok": all((by.get(k) or {}).get("menu") for k in ("新对话首页", "首页键盘弹出", "首页键盘收起")) and (by.get("首页矮键盘") or {}).get("menu") is False},
+        {"case": f"手机横屏（{WIDE} 宽走电脑布局）：键盘弹出（可见区 {WIDE_KB}）后首页与对话里输入框整块露在键盘上方、点得到、聚焦着；收起后仍在屏内",
+         "seen": {k: by.get(k) for k in ("横屏首页键盘弹出", "横屏首页键盘收起", "横屏对话键盘弹出", "横屏对话键盘收起")},
+         "ok": all((by.get(k) or {}).get("clear") and (by.get(k) or {}).get("focused") for k in ("横屏首页键盘弹出", "横屏对话键盘弹出"))
+         and all((by.get(k) or {}).get("clear") for k in ("横屏首页键盘收起", "横屏对话键盘收起"))},
         {"case": "键盘收起后输入框仍在屏内",
          "seen": {k: by.get(k) for k in ("首页键盘收起", "对话键盘收起")},
          "ok": all((by.get(k) or {}).get("clear") for k in ("首页键盘收起", "对话键盘收起"))},
