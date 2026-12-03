@@ -137,7 +137,7 @@ def test_a_running_number_used_by_a_deleted_sale_is_skipped_with_an_index_that_k
 
 
 def test_a_pos_voucher_number_used_by_a_deleted_voucher_is_skipped(datat, monkeypatch):
-    """POS 转账凭证号按前缀索引取（含软删行）：软删的当日凭证号也算用过。"""
+    """POS 转账凭证号走发号水位（``docno``）：软删的当日凭证号也算用过，第二次只读水位之后的新增行。"""
     _pos(datat)
     first = _write(datat, POS._pos_sale())
     assert first.ok, first.error
@@ -159,4 +159,4 @@ def test_a_pos_voucher_number_used_by_a_deleted_voucher_is_skipped(datat, monkey
     res = _write(datat, second)
     assert res.ok, res.error
     assert not set(res.notes["pos_vouchers"]) & set(vouchers)
-    assert ("prefix", "GLJNL", "VOUCHER", True) in calls
+    assert ("prefix", "GLJNL", "VOUCHER", False) in calls   # 水位 + 索引里未删行的最大号
