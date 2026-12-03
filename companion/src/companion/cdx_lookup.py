@@ -70,6 +70,36 @@ def find_many(account_dir, table: str, field: str, values: Iterable[str], *,
     return {value: hits[i] for i, value in enumerate(values)}
 
 
+def find_prefix(account_dir, table: str, field: str, prefix: str, *, deleted: bool = False) -> Optional[List[int]]:
+    """``field`` 以 ``prefix`` 开头的行 → 行号（1 起，升序）；用不了索引回 ``None``（调用方整表读）。
+
+    与 :func:`find_many` 同一个 runner 动作（``ROWS`` 按键值前缀比对），只是键不补空格到栏宽。``deleted=True``（例：按「前缀+日期」定新单号，
+    用过的号连软删行都不能再用，12-04 主会话方案 D）只认**不带筛选条件**的标签；账套里只有 ``FOR .NOT.DELETED()`` 的标签时回 ``None``。"""
+    prefix = str(prefix)
+    if not prefix or not cdx_reindex.runner_available():
+        return None
+    account_dir = Path(account_dir)
+    if not (account_dir / f"{table}.CDX").is_file():
+        return None
+    try:
+        width = _widths(account_dir, table).get(field.upper())
+        if width is None:
+            return None
+        raw = prefix.encode(S.CODEPAGE, errors=S.UNICODE_ERRORS)[:width].hex().upper()
+        found = _run(account_dir, [(table.upper(), field.upper(), raw)])
+    except Exception as exc:  # noqa: BLE001 —— 任何问题都退回整表读，只记日志
+        log.warning("[cdx-lookup] %s.%s prefix by index failed, reading the whole table: %s", table, field, exc)
+        return None
+    if found is None:
+        log.info("[cdx-lookup] %s has no index on %s, reading the whole table", table, field)
+        return None
+    hits, live_only = found
+    if deleted and live_only:
+        log.info("[cdx-lookup] %s index on %s leaves out deleted rows, reading the whole table", table, field)
+        return None
+    return hits[0]
+
+
 def find(account_dir, table: str, field: str, value: str, *, deleted: bool = False) -> Optional[List[int]]:
     found = find_many(account_dir, table, field, [value], deleted=deleted)
     return None if found is None else found[str(value)]
@@ -124,4 +154,4 @@ def records(table, recnos: Iterable[int], *, live: bool = True) -> list:
     return out
 
 
-__all__ = ["find", "find_many", "parse", "records"]
+__all__ = ["find", "find_many", "find_prefix", "parse", "records"]
