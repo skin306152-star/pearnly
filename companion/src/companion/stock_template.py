@@ -114,16 +114,24 @@ def _service_fields(account_dir, clone_fields: Iterable[str], pending: Iterable[
     fields = tuple(clone_fields)
     t = _open(account_dir, "STMAS")
     try:
-        rows = [(str(_gv(r, "STKTYP")), {f: _gv(r, f) for f in fields}) for r in t if not dbf.is_deleted(r)]
+        fallback: Dict = {}
+        for r in t:
+            if dbf.is_deleted(r):
+                continue
+            typ = str(_gv(r, "STKTYP"))
+            if typ == _SERVICE_TYPE:
+                return {f: _gv(r, f) for f in fields}
+            if typ in stock_lookup.NONSTOCK_TYPES and not fallback:
+                fallback = {f: _gv(r, f) for f in fields}
     finally:
         t.close()
-    rows += [(str(row.get("STKTYP")), {f: _pending_value(row, f) for f in fields}) for row in pending]
-    fallback: Dict = {}
-    for typ, values in rows:
+    # 盘上没有服务型:再看本单待追加的(排在盘上的行之后,同旧写法建完即落盘的物理行序)
+    for row in pending:
+        typ = str(row.get("STKTYP"))
         if typ == _SERVICE_TYPE:
-            return values
+            return {f: _pending_value(row, f) for f in fields}
         if typ in stock_lookup.NONSTOCK_TYPES and not fallback:
-            fallback = values
+            fallback = {f: _pending_value(row, f) for f in fields}
     return fallback
 
 

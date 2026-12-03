@@ -408,10 +408,11 @@ def _party_balance_ops(account_dir: Path, table: str, code: str, amount: Decimal
     for handle, row in _pending_handles(rec, table):
         if str(row.get(field) or "").strip() != code:
             continue
+        names = _field_names(account_dir, table)
         changes = {}
-        if "BALANCE" in _field_names(account_dir, table):
+        if "BALANCE" in names:
             changes["BALANCE"] = float(Decimal(str(row.get("BALANCE") or 0)) + amount)
-        if received is not None and "LASRCV" in _field_names(account_dir, table) and (
+        if received is not None and "LASRCV" in names and (
                 row.get("LASRCV") is None or row.get("LASRCV") < received):
             changes["LASRCV"] = received
         if changes:
