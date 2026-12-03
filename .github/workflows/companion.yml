@@ -12,6 +12,12 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # 同一分支新提交取消旧的那次（账号同时最多 20 台机器，变基重推的旧提交会把各窗口挤去排队）；
+  # 按事件分组，pull_request 与 push 不互相取消；main 不在触发范围内，万一触发也不取消
+  group: companion-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   companion-tests:
     # 仓库变量 COMPANION_RUNS_ON 指向测试机的 runner 标签时在测试机上跑；删掉变量回到 GitHub 的机器
