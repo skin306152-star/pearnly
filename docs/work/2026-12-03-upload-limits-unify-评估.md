@@ -1,0 +1,80 @@
+# 需求影响评估：识别上传限制统一放宽（主线总表第 17 条）
+
+基线：origin/main 8cc7980d0；分支 pearnly/determined-mcnulty-7ea5e4（窗口 8）。
+
+## 0. 需求原文与理解
+
+- 用户 12-03 批（「好，就按这个做」）：我们自己加的识别限制不得无故比引擎严；各入口大小 / 页数 / 格式读共用层同一份定义。
+  五项：① ERP 网页一页多票每张都录；② ERP 网页 20MB→40MB；③ ERP 识别与 CC 附件收 TIFF/BMP，CC 桌面版文件夹收 TIFF/WebP；
+  ④ PDF 50 页→分段上限；⑤ Cowork 413 提示写 100MiB、实际 41MB。底稿：共享笔记 `Claude引擎官方限制-1203.md`。
+- 不在范围：DMS 身份证 15MB / 只读首页（保留）；服务器 40MB 与排队上限（保护用，保留）；送引擎前缩到长边 2000（另评测）；
+  Cowork 远程识别请求内联 20MiB（`ocr/remote/contract.MAX_CONTENT_BYTES`，大的走原件桶引用，不是用户可见限制）。
+
+## 1. 现有同类与复用（盘点结果）
+
+| 项 | 现在写在哪 | 改法 |
+|---|---|---|
+| 一份最大 40MB | `pearnly_core/originals/rules.UPLOAD_MAX_BYTES`（已是共用；CC 附件、代录资料区、ERP LINE/CC 收单都读它） | ERP 网页 3 个上传框（purchase/sales/stock-entry.js 写死 20MB）与 `recognition/originals.MAX_BYTES`（20MB）改读共用值；页面值由服务端写进 boot（同 CC 的 `upload_max_bytes`） |
+| 识别收哪些图片 | `rules.IMAGE_EXTENSIONS` 已含 tif/tiff/bmp/webp/gif；但 CC 附件 `assistant/contracts.UPLOAD_EXTENSIONS`、Cowork 文件夹 `folder_intake/contracts.EXTENSIONS`、CC 桌面版 `folder_plan.EXTENSIONS`、`folder_fetch.FETCH_EXTENSIONS` 各写一份且没有 tif/bmp | 共用层加一份「识别收的格式」，CC 附件读它；零依赖的两处（folder_intake 契约、companion）照抄字面值，由测试锁成相等 |
+| ERP 网页格式 | 上传框 `image/*`（浏览器层面收 tif/bmp）；服务端 `recognition/originals.KINDS` 用 `IMAGE_EXTENSIONS` 已收 | 服务端已收；`claude_ocr/pages.jpeg` 送引擎前统一转 JPEG，不用改，实测走通即可 |
+| PDF 页数 | `rules.MAX_PDF_PAGES = 50`，原件检查 `checks.inspect`、ERP `recognition/inputs`、Cowork 提示「1–50 页」都读它 | 改成分段上限，见第 10 栏问题 1 |
+| Cowork 413 | `post-file.js`、`intake-upload.js` 413 时写死「100 MiB」；实际卡在请求体 41MB | 413 改用共用词条 `upload.tooLarge`（已有、已批、带 MB 数，ERP/CC 在用），不新增文案 |
+| ERP 网页一页多票 | `purchasing/recognition.py`、`sales/recognition.py` 把其余单放进 `additional`；网页只填第一张并弹「其余请分别上传」；LINE 每张出一张卡 | 见第 10 栏问题 2 |
+
+结论：全部扩展现有；不新建模块。
+
+## 2. Frappe 原生能力
+
+上传框继续用原生 `FileUploader` 的 `restrictions.max_file_size`，只是数值来自服务端；提示用原生 msgprint。不涉及自定义 UI。
+
+## 3. 按类通用
+
+类别：「所有交识别的文件入口」。覆盖 ERP 网页（采购 / 销售 / 库存单附件 / 盘点照片共用 `recognition/originals`）、ERP LINE、ERP/Cowork CC 附件、
+Cowork 网页上传、CC 桌面版文件夹。不覆盖：DMS（身份证口径保留）、POS 导出表格、付款凭证（`payments/proof` 10MB，非识别）、
+ERP 收款凭证（`collection/api` 已用 `originals.MAX_BYTES`，随之变 40MB）。
+
+## 4. 上下游数据
+
+- ERP 单据流：多票另建的单都是草稿（见问题 2），不写账、不动库存，人确认后照常入账。
+- Express：不涉及（只改收件口径）。
+- CC 桌面版：文件夹扩展名由云端按任务下发（`rules[].extensions`），本机只认 `KNOWN_EXTENSIONS` 里的——所以 companion 必须加 tif/tiff/webp/bmp 并发正式版，
+  否则云端下发了本机也不认。新加的扩展名走已有「新收扩展名先拍底」机制（`taken_extensions`），不会把文件夹里旧的 TIFF 补传。载荷形状不变，不升载荷版本。
+- Cowork / DMS：Cowork 同受益；DMS 不动。
+
+## 5. 隔离与权限
+
+不涉及新权限；另建草稿用发起人身份、同一公司、同一开单能力（服务端 `guard.require`），与本单一致。
+
+## 6. 入口
+
+网页（桌面 / 窄屏同一上传框）、LINE、CC 对话附件、CC 桌面版文件夹逐个实测（任务书：25MB、60 页 PDF、一张 TIFF、一页多票，各走到识别结果）。拍照不涉及。
+
+## 7. 共用件与连带回归
+
+改到 `originals/rules.py`（`checks.py` 读它，原件服务、Cloud Run 核对共用）、`claude_ocr/segments.py`（若段数改）。施工时贴 `check-impact.py` 输出并逐入口实测。
+**部署注意**：`checks.inspect` 也跑在甲骨文原件服务和 Cloud Run 上——只换生产镜像，浏览器直传的 60 页 PDF 仍会被甲骨文 / Cloud Run 按 50 页拒。上线要同批更新甲骨文 claude-ocr / 原件服务（deploy.sh）和 Cloud Run cowork-ocr（按修订版名切流量）。
+
+## 8. 存储与成本
+
+无新增固定月费。单份最大仍 40MB；页数上限提高后单份最多扣 128 页识别费（按页计费，用户上传多少扣多少，口径不变）。
+时间：128 页约 16–19 段，每段几十秒到一分多钟，ERP 网页后台任务 `JOB_TIMEOUT = 1800` 秒可能不够，见问题 1。
+
+## 9. 删除、作废、追溯
+
+另建的草稿与手工新建草稿相同：可删、可作废；共用同一原件登记 File（多张单挂同一原件，删一张不删原件）。
+
+## 10. 要主会话定的事
+
+1. **页数上限取多少**：分段读每段不是净推进 8 页（下一段从本段最后一张单的起始页重读）。一页一票时净推进 7 页，16 段只保证读完 113 页；
+   超出的页 ERP 整份拒收、Cowork 标「读不出」。建议：`MAX_PDF_PAGES = 128`，`MAX_SEGMENTS` 16→24（净推进 ≥6 页都能读完），
+   ERP 网页任务超时 1800→3600 秒。备选：不动段数，页数上限写 112。
+2. **ERP 网页一页多票怎么「每张都录」**：建议服务端在识别完成时把第 2 张起各建一张**草稿**（同公司、同原件附件、识别结果预填、来源 OCR），
+   当前页照旧填第一张；页面提示改成「另建了 N 张草稿」并列出链接（新文案，四语）。旧词条「仅填入第一张，其余请分别上传」删除（改已有文案，按规矩登记 copy-approved）。
+   备选：不另建，只提示——不满足用户口径，不建议。
+3. （无需定，告知）TIFF/BMP 送 Claude 前本来就统一转 JPEG（`claude_ocr/pages.jpeg`）；多帧 TIFF 只读第一帧，与现在「图片算一页」口径一致，不另做多帧拆页。
+
+## 11. 验收
+
+逐入口：ERP 网页采购 / 销售、ERP LINE、ERP CC 附件、Cowork 网页、Cowork CC 附件、CC 桌面版文件夹 × {25MB 文件、60 页 PDF、TIFF、一页多票}，
+走到识别结果并读回（ERP 读回草稿张数与金额；Cowork 读回识别行）。Cowork 41MB 以上文件读回提示为「超过 40 MB」。
+需借：testerp/testcowork（testenv live）、CC 桌面版测试机（发 staging 包），排队问主会话。
