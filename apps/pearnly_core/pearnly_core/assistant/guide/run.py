@@ -344,7 +344,7 @@ def _question(guide: Mapping[str, Any], step: Mapping[str, Any], ctx: Dict[str, 
         if step.get("zero"):
             out["zero"] = True   # 金额多选的行上可以是 0（盘点数到 0），页面据此收 0
         if step["input"] == "split":
-            total = found.get("total") or _split_total(guide, step, answers)
+            total = found.get("total") or _split_total(guide, step, answers, ctx)
             if total is not None:
                 out["total"] = total
         facts.extend(found.get("facts") or ())
@@ -364,9 +364,11 @@ def _question(guide: Mapping[str, Any], step: Mapping[str, Any], ctx: Dict[str, 
     return out
 
 
-def _split_total(guide: Mapping[str, Any], step: Mapping[str, Any], answers: Mapping[str, Any]) -> str | None:
-    """分摊题要分摊的合计：声明里它前面最近一道金额多选题此刻答的各行之和（收款：各张发票收多少 → 收款方式要分摊的数）。
-    那一道还没答回 None（页面不显示「应分」）。两位小数的字符串，同金额的写法。"""
+def _split_total(guide: Mapping[str, Any], step: Mapping[str, Any], answers: Mapping[str, Any],
+                 ctx: Dict[str, Any]) -> str | None:
+    """分摊题要分摊的合计：声明里它前面最近一道金额多选题此刻答的各行之和，带正负号——那一题的选项标了 ``negative`` 的行
+    从合计里扣（收款：发票 − 抵减单，同页面 `guide-inputs.ts` 的 signedSumMinor）。那一道还没答回 None（页面不显示「应分」）。
+    两位小数的字符串，同金额的写法；可以是负数（抵过头，差额退）。"""
     keys = [item["key"] for item in guide["steps"]]
     before = [item for item in guide["steps"][:keys.index(step["key"])] if item["input"] == "amounts"]
     rows = answers.get(before[-1]["key"]) if before else None
@@ -375,7 +377,10 @@ def _split_total(guide: Mapping[str, Any], step: Mapping[str, Any], answers: Map
     found = [steps.amount(row.get("amount")) if isinstance(row, Mapping) else None for row in rows]
     if any(value is None for value in found):
         return None
-    return f"{sum(found):.2f}"
+    wanted = [str(row.get("code")) for row in rows]
+    minus = {str(row["code"]) for row in _options(before[-1], ctx, codes=wanted, page_length=len(wanted))["options"]
+             if row.get("negative")}
+    return f"{sum(-value if code in minus else value for code, value in zip(wanted, found)):.2f}"
 
 
 def _recommended_first(step: Mapping[str, Any], ctx: Dict[str, Any], rows: List[Dict[str, Any]], hint: Any,

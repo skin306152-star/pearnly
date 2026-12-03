@@ -59,6 +59,15 @@ const split = q("split", { options: [{ code: "cash" }, { code: "transfer:KB" }] 
 const all = [inv, split];
 assert.equal(splitTotal(split, all, { amounts: [{ code: "IV1", amount: "600" }] }), "600.00");
 assert.equal(splitTotal({ ...split, total: "50.00" }, all, {}), "50.00");
+// 没带合计时带正负号：勾了的抵减单（选项 negative）从合计里扣，不是加上（12-03，原来 600 + 100 = 700）
+const credit = q("amounts", { options: [{ code: "IV1", max: "1000.00" }, { code: "SR1", max: "300.00", negative: true }] });
+const picked = { amounts: [{ code: "IV1", amount: "600" }, { code: "SR1", amount: "100" }] };
+assert.equal(splitTotal(split, [credit, split], picked), "500.00");
+// 抵过头：合计是负数（差额退给客户）
+assert.equal(splitTotal(split, [credit, split], { amounts: [{ code: "IV1", amount: "100" }, { code: "SR1", amount: "300" }] }), "-200.00");
+// 已答的那一题（本卡值里没有、只在答案里）：按键找到同名题的选项照样带符号；本卡没有那一题时只能各行相加
+assert.equal(splitTotal(split, [{ ...credit, key: "invoices" }, split], { invoices: picked.amounts }), "500.00");
+assert.equal(splitTotal(split, [split], { invoices: picked.amounts }), "700.00");
 assert.equal(answeredOk(split, [{ code: "cash", amount: "100" }, { code: "transfer:KB", amount: "500" }], "600.00"), true);
 assert.equal(answeredOk(split, [{ code: "cash", amount: "100" }], "600.00"), false);
 // 一格输入

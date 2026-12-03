@@ -599,6 +599,8 @@ jobs:
         run: node --test tests/test-intake-push-waiting.cjs
       - name: Verify the ERP lists and the Express dialog say when a queued document waits for Express to close
         run: node --test tests/test-erp-express-waiting.cjs
+      - name: Verify the ERP collection dialogs send signed invoice rows and refund transfers
+        run: node --test tests/test-erp-collection-sign.cjs
       - name: Verify the push choice dialog puts suggested accounts first and saves only on Save
         run: node --test tests/test-push-choice-suggest.cjs
       - name: Verify Desk retry actions

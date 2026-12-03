@@ -181,17 +181,17 @@
 			];
 			const dialog = new frappe.ui.Dialog({title: card.name, fields, primary_action_label: __("Save"),
 				primary_action: values => void settle((async () => {
-					// 抵减单那一行填负数或正数都按扣这么多（交正数）；发票行照旧只收正数
-					const invoices = card.invoices.map((row, index) => ({docnum: row.docnum,
-						amount: row.offset ? Math.abs(amount(values[`invoice_${index}`])) : (values[`invoice_${index}`] || 0)}))
-						.filter(row => amount(row.amount) > 0);
+					// 同新建弹窗（`p.collection_invoices`）：抵减单填负数或正数都按扣这么多（交正数）；发票行打负数照交、服务端拒并说出那句，不静默丢
+					const invoices = p.collection_invoices(card.invoices.map((row, index) => ({docnum: row.docnum,
+						amount: values[`invoice_${index}`], offset: row.offset})));
 					const single = methods.single ? values.single_method || "" : "";
-					const chosen = (methods.single ? [
+					// 方式同新建弹窗：MR.ERP 单格只交正数；多种方式照填的交（抵减大于发票时转账可填负数退给客户，原生 RE0000035）
+					const chosen = methods.single ? [
 						...(single && single !== "cash" ? [{prefix: single, amount: values.single_amount || 0,
 							voucher: current[single]?.voucher || paid_row?.voucher || ""}] : []),
 						...(methods.discount ? [{prefix: methods.discount.prefix, amount: values.discount || 0}] : []),
-					] : kinds.map((row, index) => ({prefix: row.prefix, amount: values[`method_${index}`] || 0,
-						voucher: current[row.prefix]?.voucher || ""}))).filter(row => amount(row.amount) > 0);
+					].filter(row => amount(row.amount) > 0) : p.collection_methods(kinds.map((row, index) => ({prefix: row.prefix,
+						amount: values[`method_${index}`] || 0, voucher: current[row.prefix]?.voucher || ""})));
 					const cash = methods.single ? (single === "cash" ? (values.single_amount || 0) : 0) : (values.cash || 0);
 					dialog.disable_primary_action();
 					try {

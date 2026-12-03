@@ -4,7 +4,7 @@
 // 传输可换（setGuideTransport）：页面走真接口，展示页（kit/guide-run.tsx）走替身，同一套组件。
 import { get, post } from "@/lib/frappe";
 import { listSessionFiles, uploadFile } from "@/lib/managed-agents/api";
-import { type AmountRow, amountsProblem, rowsToSend, splitProblem, sumMinor, fromMinor, valueOk } from "@/lib/guide-inputs";
+import { type AmountRow, amountsProblem, rowsToSend, signedSumMinor, splitProblem, fromMinor, valueOk } from "@/lib/guide-inputs";
 
 export type GuideOption = { code: string; name?: string; note?: string; amount?: string; max?: string; kind?: string; free?: boolean };
 /** 子题（N1a 输入 questions、N1b 结果里的追问）：输入只在 SUB_INPUTS 里；title 服务端已翻好。 */
@@ -231,13 +231,16 @@ export function subsAnswered(subs: readonly GuideSub[], value: unknown): boolean
   return subs.every((sub) => (given[sub.key] === undefined || given[sub.key] === "" ? !sub.required : SUB_OK(sub, given[sub.key])));
 }
 
-/** 分摊的总额：题目带了用题目的；没带用本卡（或已答）里金额多选那一步的合计。 */
+/** 分摊的总额：题目带了用题目的；没带用本卡（或已答）里金额多选那一步的合计，带正负号（选项标了 negative 的行从合计里扣，
+ *  收款：发票 − 抵减单；同服务端 run._split_total）。已答的那一题不在本卡上、拿不到选项时只能各行相加（服务端此时会带 total）。 */
 export function splitTotal(question: GuideQuestion, all: readonly GuideQuestion[], values: Record<string, unknown>): string {
   if (question.total) return question.total;
   const source = all.find((q) => q.input === "amounts" && Array.isArray(values[q.key]));
-  if (source) return fromMinor(sumMinor(values[source.key] as AmountRow[]));
-  const answered = Object.values(values).find((v) => Array.isArray(v) && v.length && typeof v[0] === "object" && "amount" in (v[0] as object));
-  return answered ? fromMinor(sumMinor(answered as AmountRow[])) : "";
+  if (source) return fromMinor(signedSumMinor(source.options ?? [], values[source.key] as AmountRow[]));
+  const answered = Object.entries(values).find(([, v]) => Array.isArray(v) && v.length && typeof v[0] === "object" && "amount" in (v[0] as object));
+  if (!answered) return "";
+  const options = all.find((q) => q.key === answered[0])?.options ?? [];
+  return fromMinor(signedSumMinor(options, answered[1] as AmountRow[]));
 }
 
 /** 这一题此刻的值能不能交（required 的没答不能交；可选的没答可以跳过）。 */

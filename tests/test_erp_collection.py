@@ -1058,6 +1058,24 @@ class WebCreate(Base):
             self.submit("600", cash=0, methods=json.dumps([{"prefix": "BB", "amount": "600"}]))
         self.assertIn("Send a photo of the transfer slip", str(caught.exception))
 
+    def test_a_negative_invoice_row_is_refused_with_the_sentence_and_nothing_changes(self):
+        """12-03：网页两个弹窗把发票行（不是抵减单）打的负数照交（原来草稿编辑按 `> 0` 静默丢、新建弹窗悄悄取绝对值）。原生 RE 的
+        发票行没有负数（减项 / 定金是 RECTYP 5 / 0 的抵减行，RCVAMT 记正数），服务端照码拒、弹出「请输入有效金额」，草稿与余额不动。"""
+        from pearnly_erp_portal.collection import api
+
+        made = self.draft("600")
+        for invoices, cash in (([{"docnum": "IV1", "amount": -200}], 0),
+                               ([{"docnum": "IV1", "amount": 600}, {"docnum": "IV2", "amount": -100}], 500)):
+            with self.subTest(invoices=invoices), self.assertRaises(frappe.ValidationError) as caught:
+                api.api_collection_save(made["name"], 1, json.dumps(invoices), cash=cash)
+            self.assertEqual(str(caught.exception), "Enter a valid amount")
+        self.assertEqual(service.card(made["name"])["version"], 1)
+        self.assertEqual([(row["docnum"], row["amount"]) for row in service.card(made["name"])["invoices"]], [("IV1", "600.00")])
+        with self.assertRaises(frappe.ValidationError) as caught:
+            self.submit("-600", cash=0)
+        self.assertEqual(str(caught.exception), "Enter a valid amount")
+        self.assertEqual(len(S.table("ERP Collection")), 1)  # 新建弹窗什么都不留
+
     def test_only_people_with_the_collection_permission_can_submit(self):
         for user in ("nobody@x", "sales@x"):
             self.as_user(user)
@@ -2162,12 +2180,13 @@ class ExpressWaiting(Base):
         desk = ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk"
         page = (desk / "collections.js").read_text(encoding="utf-8")
         self.assertIn("default: row.offset ? (-amount(row.amount) || 0) : amount(row.amount),", page)  # 草稿编辑弹窗：金额框负数
-        self.assertIn("amount: row.offset ? Math.abs(amount(values[`invoice_${index}`])) : (values[`invoice_${index}`] || 0)}))", page)
+        # 交回走新建弹窗同一个口径（`p.collection_invoices`：抵减单按正数、发票行照填，行为见 tests/test-erp-collection-sign.cjs）
+        self.assertIn("const invoices = p.collection_invoices(card.invoices.map((row, index) => ({docnum: row.docnum,", page)
         self.assertIn('[(row.offset ? "-" : "") + money(data.available?.[row.docnum] ?? row.remaining)]', page)  # 未收
         self.assertIn("? {...row, remaining: -amount(row.remaining), amount: -amount(row.amount)} : row)", page)  # 明细
         new = (desk / "collection-new.js").read_text(encoding="utf-8")
         self.assertIn("available: row.offset ? -amount(row.available) : amount(row.available), amount: 0}));", new)
-        self.assertIn(".map(row => ({docnum: row.docnum, amount: Math.abs(amount(row.amount))}));", new)
+        self.assertIn("amount: row.offset ? Math.abs(amount(row.amount)) : amount(row.amount)})).filter(row => row.amount !== 0);", new)
         line = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_collection_cards.py").read_text(encoding="utf-8")
         self.assertIn('_("Due {0}").format("-" + due if kind else due)', line)  # LINE 选发票卡
         self.assertIn('_kv(row["docnum"], ("-" if row.get("offset") else "") + _money(row["amount"]))', line)  # LINE 确认卡

@@ -944,6 +944,20 @@ class PageFieldTests(Base):
         self.assertEqual(method["total"], "700.00")
         self.assertNotIn("zero", method)
 
+    def test_the_total_takes_off_rows_whose_option_is_negative(self):
+        """12-03：选项函数没给合计时，前一道金额多选里标了 ``negative`` 的行（收款的抵减单）从合计里扣，不是加上。"""
+        ATTRS["app.invoices"] = lambda ctx, txt="", start=0, page_length=20, codes=None: {"options": [
+            {"code": c, "name": c, **({"negative": True} if c == "IV002" else {})}
+            for c in INVOICES.get(ctx["answers"].get("customer"), []) if codes is None or c in codes], "more": False}
+        name = run.start("S1", "collection")["run"]
+        run.answer(name, {"customer": "C001"})
+        found = run.answer(name, {"invoices": [{"code": "IV001", "amount": "600.5"}, {"code": "IV002", "amount": "99.50"}]})
+        self.assertEqual(next(q for q in found["card"]["questions"] if q["key"] == "method")["total"], "501.00")
+        name = run.start("S1", "collection")["run"]
+        run.answer(name, {"customer": "C001"})
+        found = run.answer(name, {"invoices": [{"code": "IV001", "amount": "100"}, {"code": "IV002", "amount": "300"}]})
+        self.assertEqual(next(q for q in found["card"]["questions"] if q["key"] == "method")["total"], "-200.00")
+
     def test_a_zero_step_says_so_and_others_do_not(self):
         counted = {**GUIDE, "steps": [dict(GUIDE["steps"][0]), {**GUIDE["steps"][1], "zero": True}, *GUIDE["steps"][2:]]}
         ATTRS["app.GUIDES"] = [counted]

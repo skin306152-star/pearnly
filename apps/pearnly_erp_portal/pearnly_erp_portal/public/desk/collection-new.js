@@ -5,6 +5,13 @@
 (() => {
 	const p = frappe.pearnly;
 	const amount = value => Number(value || 0);
+	// 交回服务端的发票行（新建弹窗、草稿编辑弹窗 `collections.js` 同一口径）：抵减单（减项 / 定金）填正数或负数都按正数交（服务端按类型扣）；
+	// 发票行照填的交，负数也交——原生 RE 的发票行没有负数，服务端照码拒并说出那句（`collection.contracts.money`），不在这里改号或丢掉；
+	// 空着 / 0 的行不交（没收这一张）
+	p.collection_invoices = rows => rows.map(row => ({docnum: row.docnum,
+		amount: row.offset ? Math.abs(amount(row.amount)) : amount(row.amount)})).filter(row => row.amount !== 0);
+	// 交回服务端的方式（转账、折扣）：照填的交、空着 / 0 的不交；抵减大于发票时转账可填负数（退给客户，原生 RE0000035），别的负数由服务端拒
+	p.collection_methods = rows => rows.filter(row => amount(row.amount) !== 0);
 	// 服务端拒了（超收、缺凭证、没权限…）框架已经弹出那句话、弹窗不关；这里只接住，不让它变成页面上没接住的错误
 	const settle = promise => promise.catch(window.pearnlyReported(null, "collection-new"));
 	const new_request = () => (crypto?.randomUUID ? crypto.randomUUID()
@@ -220,18 +227,19 @@
 		async function submit(values) {
 			fill_checked();
 			// 读表格自己的行（在格子里改的「本次收」在这里），不读打开时塞进去的那份
-			const invoices = (dialog.fields_dict.invoices.grid.get_data() || [])
-				.filter(row => Math.abs(amount(row.amount)) > 0).map(row => ({docnum: row.docnum, amount: Math.abs(amount(row.amount))}));
+			const offsets = new Set(open.filter(row => row.offset).map(row => row.docnum));
+			const invoices = p.collection_invoices((dialog.fields_dict.invoices.grid.get_data() || [])
+				.map(row => ({docnum: row.docnum, amount: row.amount, offset: offsets.has(row.docnum)})));
 			const single = methods?.single ? extra.single_method?.get_value() || "" : "";
 			const paid = methods?.single ? extra.single_amount?.get_value() || 0 : 0;
 			const chosen = methods?.single ? [
 				...(single && single !== "cash" ? [{prefix: single, amount: paid, voucher: vouchers[single] || ""}] : []),
 				...(methods.discount ? [{prefix: methods.discount.prefix, amount: extra.discount?.get_value() || 0}] : []),
-			].filter(row => amount(row.amount) > 0) : [
+			].filter(row => amount(row.amount) > 0) : p.collection_methods([
 				...(methods?.transfers || []).map((row, index) => ({prefix: row.prefix,
 					amount: extra[`transfer_${index}`]?.get_value() || 0, voucher: vouchers[row.prefix] || ""})),
 				...(methods?.discount ? [{prefix: methods.discount.prefix, amount: extra.discount?.get_value() || 0}] : []),
-			].filter(row => amount(row.amount) !== 0);  // 抵减大于发票时转账可填负数（退给客户，原生 RE0000035）
+			]);
 			dialog.disable_primary_action();
 			try {
 				await p.call("pearnly_erp_portal.collection.api.api_collection_submit", {company: values.company, customer: values.customer,
