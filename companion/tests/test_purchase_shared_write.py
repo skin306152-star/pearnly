@@ -137,3 +137,76 @@ def test_a_service_line_takes_the_unit_of_the_item_created_with_it(acct):
     assert res.ok, res.error
     lines = [row for row in _live(acct, "STCRD") if row["DOCNUM"].strip() == res.docnum]
     assert len(lines) == 1 and lines[0]["TQUCOD"].strip()
+
+
+# ── 发号按索引只读这个前缀的行（12-04 主会话方案 D；用不了索引照旧整表扫） ─────────────────────────────────────────
+
+
+def _heads(folder: Path, numbers, deleted=()):
+    _append(folder / "APTRN.DBF", [{"RECTYP": "1", "DOCNUM": number} for number in numbers])
+    if deleted:
+        table = dbf.Table(str(folder / "APTRN.DBF"), codepage=S.CODEPAGE)
+        table.open(dbf.READ_WRITE)
+        try:
+            for record in table:
+                if record["DOCNUM"].strip() in deleted:
+                    dbf.delete(record)
+        finally:
+            table.close()
+
+
+def _recnos(folder: Path, numbers):
+    table = dbf.Table(str(folder / "APTRN.DBF"), codepage=S.CODEPAGE)
+    table.open(dbf.READ_ONLY)
+    try:
+        return [dbf.recno(record) + 1 for record in table if record["DOCNUM"].strip() in numbers]
+    finally:
+        table.close()
+
+
+def _number(folder: Path):
+    table = dbf.Table(str(folder / "APTRN.DBF"), codepage=S.CODEPAGE)
+    table.open(dbf.READ_ONLY)
+    try:
+        return W._next_docnum(table, "RR", "690531", account_dir=folder)
+    finally:
+        table.close()
+
+
+def test_numbering_reads_only_the_rows_the_prefix_index_gives_deleted_ones_included(acct, monkeypatch):
+    from companion import cdx_lookup
+
+    _heads(acct, ["RR690531-001", "RR690531-002", "RR690531-007", "RR690601-009"], deleted={"RR690531-002"})
+    asked = []
+
+    def by_index(account_dir, table, field, prefix, *, deleted=False):
+        asked.append((table, field, prefix, deleted))
+        return _recnos(acct, {"RR690531-001", "RR690531-002"})   # 索引给的行（软删的 -002 也在）；-007 不在 → 证明只读这几行
+
+    monkeypatch.setattr(cdx_lookup, "find_prefix", by_index)
+    assert _number(acct) == "RR690531-003"
+    assert asked == [("APTRN", "DOCNUM", "RR690531-", True)]
+
+
+def test_numbering_without_a_usable_index_scans_the_whole_table_deleted_rows_included(acct, monkeypatch):
+    from companion import cdx_lookup
+
+    _heads(acct, ["RR690531-001", "RR690531-004", "RR690601-009"], deleted={"RR690531-004"})
+    monkeypatch.setattr(cdx_lookup, "find_prefix", lambda *a, **k: None)
+    assert _number(acct) == "RR690531-005"
+
+
+def test_a_purchase_numbers_through_the_prefix_index(acct, monkeypatch):
+    from companion import cdx_lookup
+
+    asked = []
+
+    def none(account_dir, table, field, prefix, *, deleted=False):
+        asked.append((table, field, prefix, deleted))
+        return None
+
+    monkeypatch.setattr(cdx_lookup, "find_prefix", none)
+    payload = _purchase([_service("ค่าขนส่ง", 100.0)])
+    res = _write(_without_stloc(acct), payload)
+    assert res.ok, res.error
+    assert ("APTRN", "DOCNUM", f"RR{payload['docdate_be']}-", True) in asked
