@@ -1846,7 +1846,7 @@ class ReceiptContract(unittest.TestCase):
 
     def test_codes_the_server_acts_on_are_the_ones_cc_refuses_with_before_writing(self):
         """收款写前被拒退回草稿（主会话 11-14）：服务端认的码与 CC 回的码逐字相同（11-14 前服务端写成大写、从没对上过），
-        而且每一个都在动账套之前就定了：拒绝发生在写前探占用（``account_lock.busy_tables``）之前的检查里，生成操作清单时（``_ops``
+        而且每一个都在动账套之前就定了：拒绝发生在写前探占用（``account_lock.exclusive_tables``，12-03 照写：只拦独占打开）之前的检查里，生成操作清单时（``_ops``
         里取单号）抛的拒绝走写入失败的码（``_error_code`` 只认 ``_WriteError``），不会被当成「写前就拒」。
         「写前可恢复」12-03 起由撤销日志承担（共享增量写，不再整表备份）：探占用之后才 ``W.apply``，读回不符按撤销日志
         ``applied.rollback()``；``shared_write._apply_with_runner`` 把撤销日志文件交给 runner 的 APPLY，被打断时按同一份日志 UNDO。"""
@@ -1858,7 +1858,7 @@ class ReceiptContract(unittest.TestCase):
         self.assertEqual(set(erp["RETURNABLE"]), cc_codes)
         self.assertLessEqual(set(erp["UNCOLLECTABLE"]), cc_codes)
         write = method_source_of(COMPANION / "dbf_receipt.py", "write_receipt")
-        backup = write.index("account_lock.busy_tables(")
+        backup = write.index("account_lock.exclusive_tables(")
         self.assertLess(backup, write.index("W.apply("))
         self.assertIn("applied.rollback()", write[write.index("W.apply("):])
         apply = method_source_of(COMPANION / "shared_write.py", "_apply_with_runner")
@@ -2072,6 +2072,17 @@ class GuidedPayload(unittest.TestCase):
         for name in ("dbf_writer.py", "dbf_sales.py", "dbf_refund.py", "pos_journal.py", "dbf_stock.py", "dbf_void.py"):
             self.assertIn("glbal_mark.mark(account_dir,", (COMPANION / name).read_text(encoding="utf-8"), name)
         self.assertIn("ops += glbal_mark.ops(account_dir, written)", (COMPANION / "dbf_receipt.py").read_text(encoding="utf-8"))
+
+    def test_vouchers_express_saved_unbalanced_during_a_receipt_write_reach_the_server(self):
+        """收款照写（12-03）：写入时段内 Express 新存的凭证借贷不平，CC 回执 notes.express_unbalanced，服务端净化后留作
+        meta.express_unbalanced；两端同名。"""
+        self.assertEqual(module_constants(COMPANION / "dbf_receipt.py")["NOTE_EXPRESS_UNBALANCED"],
+                         self.common.EXPRESS_UNBALANCED_META)
+        cells = ["RR0000999: Dr 42.80 Cr 0.00"]
+        self.assertEqual(self.common.sanitize_push_meta({"notes": {"express_unbalanced": cells}}), {"express_unbalanced": cells})
+        self.assertEqual(self.common.sanitize_push_meta({"notes": {"express_unbalanced": "x"}}), {})
+        self.assertIn("notes = {**(notes or {}), NOTE_EXPRESS_UNBALANCED: others}",
+                      (COMPANION / "dbf_receipt.py").read_text(encoding="utf-8"))
         marked = method_source_of(COMPANION / "glbal_mark.py", "ops")
         self.assertIn("_marked(state, spots, key)", marked)
         self.assertIn("_note(text)", marked)

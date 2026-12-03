@@ -198,3 +198,36 @@ def test_each_direction_probes_the_tables_it_backs_up(direction, payload, own):
 
 def test_voiding_a_transfer_never_probes_the_line_remarks_table():
     assert "ARTRNRM" not in worker._write_tables("stock", {"doctype": "RL", "action": "void"})
+
+
+# ---------------- 收款照写（12-03）：只在表被独占打开时等 ----------------
+
+
+def test_exclusive_tables_names_only_tables_that_cannot_be_opened_shared(tmp_path, monkeypatch):
+    """以共享增量写自己的方式（读写 + 共享读写）试开：Express 单据窗口共享打开着的表开得了（不报），独占打开的报。"""
+    for name in ("ISRUN.DBF", "ISRUN.CDX", "ARTRN.DBF", "ARTRN.CDX", "GLJNLIT.DBF"):
+        (tmp_path / name).write_bytes(b"x")
+    monkeypatch.setattr(account_lock, "_shared_error", lambda path: {"ARTRN.CDX": 32, "GLJNLIT.DBF": 33}.get(Path(path).name, 0))
+    monkeypatch.setattr(account_lock, "_exclusive_error", lambda path: 32)   # 共享打开着：旧探法全判占用
+    assert account_lock.busy_tables(tmp_path, ("ISRUN", "ARTRN", "GLJNLIT")) == ["ISRUN", "ARTRN", "GLJNLIT"]
+    assert account_lock.exclusive_tables(tmp_path, ("ISRUN", "ARTRN", "GLJNLIT", "ARRCPIT")) == ["ARTRN", "GLJNLIT"]
+    monkeypatch.setattr(account_lock, "_shared_error", lambda path: 2)       # 别的错误（找不到等）不算
+    assert account_lock.exclusive_tables(tmp_path, ("ISRUN", "ARTRN")) == []
+    assert account_lock.exclusive_tables("", ("ISRUN",)) == []
+
+
+@pytest.mark.parametrize("exclusive, outcome", [([], None), (["ARTRN"], "waiting_lock")])
+def test_a_receipt_is_written_while_express_has_the_tables_open_shared(datat, monkeypatch, exclusive, outcome):
+    """收款：Express 开着单据窗口（旧探法判占用）照写；只有独占打开才按「等账套」回报。别的单据仍按旧探法等。"""
+    from companion import dbf_receipt
+
+    monkeypatch.setattr(account_lock, "busy_tables", lambda account_dir, tables: ["ARTRN"])
+    monkeypatch.setattr(account_lock, "exclusive_tables", lambda account_dir, tables: list(exclusive))
+    written = []
+    monkeypatch.setattr(dbf_receipt, "write_receipt", lambda payload, account_dir, **k: written.append(payload) or
+                        W.DbfWriteResult(True, docnum="RE0000001"))
+    got, acks = _run(monkeypatch, datat, attended=False, direction="purchase")   # 先跑：同一任务号写成后会被认作已写过
+    assert got == "waiting_lock" and acks[-1]["error_code"] == W.ERR_WAITING_LOCK
+    got, acks = _run(monkeypatch, datat, attended=False, direction="receipt")
+    assert got == outcome
+    assert (len(written), acks[-1]["ok"]) == ((1, True) if not exclusive else (0, False))

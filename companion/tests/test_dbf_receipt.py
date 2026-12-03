@@ -24,6 +24,7 @@ import _synth_account
 from account_rules_fixture import isinfo, seed
 from companion import dbf_receipt as R
 from companion import dbf_schema as S
+from companion import shared_write as SW
 from companion import fiscal_period, payload_contract, payment_methods
 
 CASH, BBL_SA, BBL_CA, DISCOUNT, AR, FEE = "1111-00", "1113-01", "1112-01", "4100-04", "1130-01", "5390-01"
@@ -446,7 +447,7 @@ def _live(folder: Path):
 def test_the_bank_table_is_probed_only_when_written(acct, monkeypatch):
     assert "BKTRN" in R.BACKUP_TABLES and "BKTRN" not in R.WRITE_TABLES   # 写前（worker）粗探照旧带上 BKTRN
     seen = []
-    monkeypatch.setattr(R.account_lock, "busy_tables", lambda _dir, tables: seen.append(tuple(tables)) or [])
+    monkeypatch.setattr(R.account_lock, "exclusive_tables", lambda _dir, tables: seen.append(tuple(tables)) or [])
     assert _write(acct, _payload()).ok
     assert _write(acct, _payload(ref_no="ERC-0002", invoices=(("IVPB2400376", "10002.24"),),
                                  methods=(("TB", "10002.00"), ("DC", "0.24")))).ok
@@ -499,9 +500,9 @@ def test_a_failure_half_way_rolls_everything_back(acct):
     assert _live(acct) == before
 
 
-def test_express_opening_the_tables_after_the_checks_leaves_everything_untouched(acct, monkeypatch):
+def test_express_holding_the_tables_exclusively_after_the_checks_leaves_everything_untouched(acct, monkeypatch):
     before = _state(acct)
-    monkeypatch.setattr(R.account_lock, "busy_tables", lambda _dir, tables: ["ARTRN"])
+    monkeypatch.setattr(R.account_lock, "exclusive_tables", lambda _dir, tables: ["ARTRN"])
     res = _write(acct, _payload())
     assert not res.ok and res.error_code == "ACCOUNT_BUSY_LOCKED" and "ARTRN" in res.error
     assert _state(acct) == before
@@ -678,3 +679,63 @@ def test_the_receipt_journal_carries_who_and_when_like_a_native_voucher(acct):
         (S.PEARNLY_USERID, _head(acct, "RE2403080")["USERID"].strip(), today, today)
     lines = _rows(acct, "GLJNLIT", VOUCHER="RE2403080")
     assert lines and all(r["CHGDAT"] == today and len(r["CHGTIM"].strip()) == 4 for r in lines)
+
+
+# ---------------- 照写（12-03）：写入时段内 Express 新存的凭证借贷不平 → 回执 notes ----------------
+
+
+def _foreign_voucher(acct, voucher, lines):
+    """替 Express 往 GLJNLIT 追加一张凭证的分录 [(科目, TRNTYP, 金额)]。"""
+    table = dbf.Table(str(acct / "GLJNLIT.DBF"), codepage=S.CODEPAGE)
+    table.open(dbf.READ_WRITE)
+    try:
+        for seq, (acc, side, amount) in enumerate(lines, 1):
+            table.append({"VOUCHER": voucher, "SEQIT": S.seqnum_text(seq), "ACCNUM": acc, "TRNTYP": side, "AMOUNT": float(amount)})
+    finally:
+        table.close()
+
+
+@pytest.mark.parametrize("lines, flagged", [
+    ([("11-04-02-00", "0", "40.00"), ("11-05-04-01", "0", "2.80")], ["RR0000999: Dr 42.80 Cr 0.00"]),   # 少存一行（11-12 实验现象）
+    ([("11-04-02-00", "0", "40.00"), ("11-05-04-01", "0", "2.80"), ("21-02-01-00", "1", "42.80")], []),
+])
+def test_a_voucher_express_saved_during_the_write_is_checked(acct, monkeypatch, lines, flagged):
+    real = SW.apply
+
+    def express_saves_meanwhile(account_dir, ops):
+        applied = real(account_dir, ops)
+        _foreign_voucher(acct, "RR0000999", lines)
+        return applied
+
+    monkeypatch.setattr(SW, "apply", express_saves_meanwhile)
+    monkeypatch.setattr(R.time, "sleep", lambda s: None)
+    res = _write(acct, _payload())
+    assert res.ok, res.error
+    assert (res.notes or {}).get(R.NOTE_EXPRESS_UNBALANCED, []) == flagged
+    assert sum(1 for side in _journal(acct, res.docnum)) >= 2   # 我们自己的凭证照常（不算进别人的）
+
+
+def test_a_voucher_caught_half_saved_is_not_flagged_once_express_finishes(acct, monkeypatch):
+    real = SW.apply
+
+    def express_saves_meanwhile(account_dir, ops):
+        applied = real(account_dir, ops)
+        _foreign_voucher(acct, "RR0000998", [("11-04-02-00", "0", "40.00")])
+        return applied
+
+    monkeypatch.setattr(SW, "apply", express_saves_meanwhile)
+    waited = []
+
+    def express_finishes(seconds):
+        waited.append(seconds)
+        table = dbf.Table(str(acct / "GLJNLIT.DBF"), codepage=S.CODEPAGE)
+        table.open(dbf.READ_WRITE)
+        try:
+            table.append({"VOUCHER": "RR0000998", "SEQIT": S.seqnum_text(2), "ACCNUM": "21-02-01-00", "TRNTYP": "1", "AMOUNT": 40.0})
+        finally:
+            table.close()
+
+    monkeypatch.setattr(R.time, "sleep", express_finishes)
+    res = _write(acct, _payload())
+    assert res.ok and waited == [R._RECHECK_SECONDS]
+    assert not (res.notes or {}).get(R.NOTE_EXPRESS_UNBALANCED)
