@@ -216,18 +216,16 @@ def test_exclusive_tables_names_only_tables_that_cannot_be_opened_shared(tmp_pat
     assert account_lock.exclusive_tables("", ("ISRUN",)) == []
 
 
-@pytest.mark.parametrize("exclusive, outcome", [([], None), (["ARTRN"], "waiting_lock")])
-def test_a_receipt_is_written_while_express_has_the_tables_open_shared(datat, monkeypatch, exclusive, outcome):
-    """收款：Express 开着单据窗口（旧探法判占用）照写；只有独占打开才按「等账套」回报。别的单据仍按旧探法等。"""
+def test_a_receipt_is_written_while_express_has_the_tables_open_shared(datat, monkeypatch):
+    """收款：worker 不再先探（收款写入紧挨着写前自己只探独占，``dbf_receipt.write_receipt``）——Express 开着单据窗口（旧探法判占用）
+    照样交给收款写入；别的单据仍按旧探法等。"""
     from companion import dbf_receipt
 
     monkeypatch.setattr(account_lock, "busy_tables", lambda account_dir, tables: ["ARTRN"])
-    monkeypatch.setattr(account_lock, "exclusive_tables", lambda account_dir, tables: list(exclusive))
     written = []
     monkeypatch.setattr(dbf_receipt, "write_receipt", lambda payload, account_dir, **k: written.append(payload) or
                         W.DbfWriteResult(True, docnum="RE0000001"))
     got, acks = _run(monkeypatch, datat, attended=False, direction="purchase")   # 先跑：同一任务号写成后会被认作已写过
     assert got == "waiting_lock" and acks[-1]["error_code"] == W.ERR_WAITING_LOCK
     got, acks = _run(monkeypatch, datat, attended=False, direction="receipt")
-    assert got == outcome
-    assert (len(written), acks[-1]["ok"]) == ((1, True) if not exclusive else (0, False))
+    assert got is None and len(written) == 1 and acks[-1]["ok"] is True
