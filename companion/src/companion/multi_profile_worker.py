@@ -15,7 +15,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Iterable, List, Optional
 
-from . import device_facts, projection_refresh, request_wake
+from . import projection_refresh, request_wake
 from .config import CompanionConfig, member_active
 from .logger import get_logger
 from .queue_client import QueueClient, QueueClientConfig
@@ -36,7 +36,7 @@ QueueFactory = Callable[[QueueClientConfig], QueueClient]
 PeriodicRunner = Callable[
     [CompanionConfig, QueueClient, dict, Optional[Callable]], None
 ]
-TaskHandler = Callable[[CompanionConfig, QueueClient, object, object], object]
+TaskHandler = Callable[[CompanionConfig, QueueClient, object], object]
 StatusCallback = Callable[[str, str, str], None]
 BatchCallback = Callable[[str], None]
 UpdateCallback = Callable[[str, dict], None]
@@ -54,16 +54,8 @@ def _profile_id(cfg: CompanionConfig, position: int) -> str:
     return value or f"legacy-{position + 1}"
 
 
-def _default_index_batch():
-    from .cdx_reindex import IndexBatch
-
-    return IndexBatch()
-
-
-def _default_handle(
-    cfg: CompanionConfig, qc: QueueClient, task: object, index_batch: object
-) -> object:
-    return route_task(cfg, qc, task, index_batch=index_batch)
+def _default_handle(cfg: CompanionConfig, qc: QueueClient, task: object) -> object:
+    return route_task(cfg, qc, task)
 
 
 @dataclass
@@ -79,7 +71,6 @@ class ProfileRuntimeState:
     last_error: str = ""
     last_exception: Optional[Exception] = None
     processed_in_batch: int = 0
-    index_batch: object = None
     auth_streak: int = 0          # 连续几次取任务回 401
     net_streak: int = 0           # 连续几次连不上 / 5xx
     retry_at: float = 0.0         # 退避到这个时刻（clock）之前不再领
@@ -107,20 +98,17 @@ class MultiProfileWorker:
         queue_factory: QueueFactory = QueueClient,
         periodic_runner: PeriodicRunner = _run_periodic,
         task_handler: TaskHandler = _default_handle,
-        index_batch_factory: Callable[[], object] = _default_index_batch,
         on_status: Optional[StatusCallback] = None,
         on_batch_done: Optional[BatchCallback] = None,
         on_update_available: Optional[UpdateCallback] = None,
         sleeper: Callable[[float], None] = time.sleep,
         announce: Optional[Callable[[CompanionConfig], object]] = None,
-        uid_of: Callable[[str], str] = device_facts.cached_uid,
         clock: Callable[[], float] = time.monotonic,
         rejections=None,
         jitter: Callable[[], float] = random.random,
     ) -> None:
-        # announce(cfg)：每轮先给这个成员认一次电脑（device_link.Announcer，到时候才真发）；uid_of：账套目录 → 文件号
+        # announce(cfg)：每轮先给这个成员认一次电脑（device_link.Announcer，到时候才真发）
         self._announce = announce
-        self._uid_of = uid_of
         self._clock = clock
         # 连续 401 记到 device_link.REJECTIONS（够条件就把这把密钥标成不能再用，等对话页重新登记）；测试换成假的
         self._rejections = rejections
@@ -146,7 +134,6 @@ class MultiProfileWorker:
                     profile_id=pid,
                     cfg=cfg,
                     status=("starting" if member_active(cfg) else "paused"),
-                    index_batch=index_batch_factory(),
                 )
             )
         self._states = states
@@ -257,15 +244,9 @@ class MultiProfileWorker:
         if recovered:
             self._emit_status(state, "idle")
 
-    def _flush_batch(self, state: ProfileRuntimeState) -> None:
+    def _finish_batch(self, state: ProfileRuntimeState) -> None:
         if not state.processed_in_batch:
             return
-        try:
-            state.index_batch.flush()
-        except Exception:
-            log.exception(
-                "profile index batch flush failed · profile=%s", state.profile_id
-            )
         state.processed_in_batch = 0
         if self._on_batch_done is not None:
             try:
@@ -274,20 +255,6 @@ class MultiProfileWorker:
                 log.exception(
                     "profile batch callback failed · profile=%s", state.profile_id
                 )
-
-    def index_pending(self) -> list:
-        """这台电脑写过、主档索引还没重建的账套文件号（全部成员合起来：服务端记在电脑上，不分连接）。"""
-        uids = set()
-        for state in self._states:
-            pending = getattr(state.index_batch, "pending_dirs", None)
-            for account_dir in (pending() if callable(pending) else ()):
-                try:
-                    uid = self._uid_of(account_dir)
-                except Exception:
-                    uid = ""
-                if uid:
-                    uids.add(uid)
-        return sorted(uids)
 
     def _skip(self, state: ProfileRuntimeState) -> bool:
         if not state.paused:
@@ -333,7 +300,7 @@ class MultiProfileWorker:
                     state.periodic,
                     update_callback,
                 )
-                task = qc.poll(index_pending=self.index_pending())
+                task = qc.poll()
                 from .worker import operator_controls
 
                 operator_controls(qc)  # 对话里对留着等人的代录单做的选择：在这条线程里点（与录单不并发）
@@ -350,7 +317,7 @@ class MultiProfileWorker:
 
             self._mark_poll_ok(state)
             if task is None:
-                self._flush_batch(state)
+                self._finish_batch(state)
                 self._emit_status(state, "idle")
                 from .worker import operator_idle
 
@@ -362,7 +329,7 @@ class MultiProfileWorker:
             )
             try:
                 with request_wake.writing():   # 做单期间领单停着、叫醒到不了：按需请求线程回到 15 秒一问
-                    outcome = self._task_handler(state.cfg, qc, task, state.index_batch)
+                    outcome = self._task_handler(state.cfg, qc, task)
             except Exception as exc:
                 failed += 1
                 state.last_error = str(exc)
@@ -403,7 +370,7 @@ class MultiProfileWorker:
         if self._closed:
             return
         for state in self._states:
-            self._flush_batch(state)
+            self._finish_batch(state)
             client = state.client
             if client is None:
                 continue

@@ -29,7 +29,6 @@ _METHOD = "/api/method/pearnly_cowork.companion."
 _HEARTBEAT = _METHOD + "heartbeat.report"
 _LEASE = _METHOD + "queue_api.lease"
 _ACK = _METHOD + "queue_api.acknowledge"
-MAX_INDEX_PENDING = 500  # 与服务端 queue_contracts.MAX_INDEX_PENDING 相同（多了服务端当没报）
 MAX_OPERATOR_CONTROLS = 20  # 一次领单回复最多执行几条代录指令（多的下一拍再领）
 SESSION_MAX = 140  # 单上的对话编号最长几个字（同服务端 queue_contracts.SESSION_MAX）
 _NOT_SENT = object()  # health() 的 update_blocked 没传：不带这个键（None 是「没被拦」，要照发）
@@ -214,15 +213,13 @@ class QueueClient:
         r.raise_for_status()
         return unwrap(r)
 
-    def poll(self, index_pending: Optional[list] = None) -> Optional[IncomingTask]:
+    def poll(self) -> Optional[IncomingTask]:
         """领取首个待录入发票(max=1)。空队列返回 None。
 
-        index_pending(1.7.0 起每次都带,没有就是空列表):这台电脑写过、主档索引还没重建的账套文件号
-        (cdx_reindex.IndexBatch 里还没重建的账套)。服务端据此把这些账套的下一张交回这台(按账套黏住,
-        别的电脑写会查不到刚建的主档);报空列表表示都重建了。旧服务端忽略。"""
-        pending = sorted({str(uid) for uid in (index_pending or ()) if str(uid or "").strip()})[:MAX_INDEX_PENDING]
+        ``index_pending`` 恒报空列表(12-03 照写起不再把主档索引延到批末重建,写完即一致):服务端据此不把账套黏在这台电脑上。
+        1.7.0–照写前的旧版报的是真还没重建的账套文件号,服务端照旧认;旧服务端忽略这一键。"""
         r = self._client.post(
-            self._paths["lease"], json={"max": 1, "agent_id": self.cfg.companion_id, "index_pending": pending}
+            self._paths["lease"], json={"max": 1, "agent_id": self.cfg.companion_id, "index_pending": []}
         )
         r.raise_for_status()
         response = unwrap(r)
