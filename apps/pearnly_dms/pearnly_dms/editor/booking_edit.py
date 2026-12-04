@@ -45,7 +45,7 @@ from pearnly_dms.masters.company_banks import (
 from pearnly_dms.editor.edit_snapshot import read_edit_snapshot
 from pearnly_dms.contracts.id_validate import is_valid_thai_id, normalize_thai_id
 from pearnly_dms.contracts.client_base import parse_be_date
-from pearnly_dms.contracts.customer_merge import same
+from pearnly_dms.contracts.customer_merge import edited
 from pearnly_dms.intake.service import geo_options as _geo_options
 from pearnly_dms.masters.master_contract import MasterSyncError, build_paint_snapshot, build_snapshot
 from pearnly_dms.ocr.ocr_service import resolve_dms_endpoint
@@ -417,10 +417,8 @@ def save(line_user_id: str, nonce: str, submitted: dict, deliver=None) -> str:
     # 主档、银行和颜色复用完整业务快照；四级地址使用每日目录，均不现场登录。
     snapshot = _snapshot(endpoint, car_ids=(car_id,), customer=customer)
     masters = _masters(snapshot)
-    customer_changed = any(
-        not same(field, customer.get(field), original_customer.get(field))
-        for field in CUSTOMER_DIRTY_FIELDS
-    )
+    edits = edited(customer, original_customer, CUSTOMER_DIRTY_FIELDS)
+    customer_changed = bool(edits)
     labels = _customer_master_labels(snapshot, customer)
     if labels is None:
         raise DmsBookingEditError("dms_booking.invalid_master")
@@ -448,8 +446,6 @@ def save(line_user_id: str, nonce: str, submitted: dict, deliver=None) -> str:
     # 网页端改过客户资料 → 记一条，后续"资料有差异"的分支按它走。
     qa["customer_dirty"] = bool(qa.get("customer_dirty")) or customer_changed
     from pearnly_dms.contracts.customer_merge import flatten
-    edits = {key: customer[key] for key in CUSTOMER_DIRTY_FIELDS
-             if not same(key, customer.get(key), original_customer.get(key))}
     qa["customer_changes"] = {**qa.get("customer_changes", {}), **flatten(edits)}
     # Freeze the original server-owned view; never accept a baseline from submitted JSON.
     # A pre-upgrade draft without a baseline will fail closed at the live write.

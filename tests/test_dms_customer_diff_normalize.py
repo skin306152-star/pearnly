@@ -28,6 +28,7 @@ SAME_PAIRS = (
     ("moo", "๑", "1"),
     ("phone", "038-955633", "038955633"),
     ("phone", "081 234 5678", "081-234-5678"),
+    ("tel_work", "038-955633", "038955633"),
     ("people_id", "0-1055-49056-36-3", "0105549056363"),
 )
 REAL_CHANGES = (
@@ -111,6 +112,24 @@ class ExistingCustomerCard(Isolated):
         self.assertEqual(updated["field_diffs"],
                          [{"field": "name", "old": "บริษัท ทดสอบ", "new": "บริษัท ทดสอบ (ไทยแลนด์) จำกัด"}])
         self.assertTrue(card.get("diff"))
+
+
+class BookingEditor(Isolated):
+    """订车编辑页保存：表单提交会 strip，DMS 原值带空格不能算客户资料被改（否则白写一次客户档）。"""
+
+    KEYS = ("people_id", "name", "phone", "house_no", "moo")
+
+    def test_untouched_form_against_hand_typed_dms_values_is_not_an_edit(self):
+        original = {"people_id": "0105549056363", "name": "บริษัท  ทดสอบ", "phone": "038-955633",
+                    "house_no": "300/26 ", "moo": "๑"}
+        submitted = {"people_id": "0105549056363", "name": "บริษัท ทดสอบ", "phone": "038-955633",
+                     "house_no": "300/26", "moo": "1"}
+        self.assertEqual(self.merge.edited(submitted, original, self.KEYS), {})
+
+    def test_a_real_edit_is_kept_with_the_submitted_value(self):
+        original = {"house_no": "300/26 ", "moo": "1"}
+        submitted = {"house_no": "300/27", "moo": "1"}
+        self.assertEqual(self.merge.edited(submitted, original, ("house_no", "moo")), {"house_no": "300/27"})
 
 
 class ClaimCard(Isolated):

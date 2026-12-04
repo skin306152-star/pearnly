@@ -20,7 +20,7 @@ def value(value):
 
 
 #: Compared by digits alone: DMS keeps hand-typed phones with or without dashes and spaces.
-PHONE_FIELDS = ("phone",)
+PHONE_FIELDS = ("phone", "tel_work", "tel_home")
 
 
 def comparable(key, item):
@@ -38,6 +38,12 @@ def comparable(key, item):
 def same(key, a, b):
     """Whether two values of customer field ``key`` are the same once normalized (``comparable``)."""
     return comparable(key, a) == comparable(key, b)
+
+
+def edited(submitted, original, keys):
+    """The fields among ``keys`` that ``submitted`` really changes against ``original`` (``same``),
+    with the submitted values. An empty result means the customer was not edited."""
+    return {key: submitted[key] for key in keys if not same(key, submitted.get(key), original.get(key))}
 
 
 def flatten(fields, addresses=None, *, derive_tax=True):
