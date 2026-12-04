@@ -340,7 +340,7 @@ def _apply_with_runner(account_dir: Path, ops: Sequence[Op]) -> Applied:
     done = False
     try:
         late = _run_runner([str(cdx_reindex.runner_path()), "APPLY", str(account_dir), str(plan), str(undo),
-                            str(ROW_LOCK_SECONDS), str(out)], "APPLY")
+                            str(ROW_LOCK_SECONDS), str(out)], "APPLY", folder)
         text = out.read_text(encoding="cp874", errors="replace") if out.exists() else ""
         try:
             result = _result(text, ops)
@@ -368,8 +368,44 @@ def _apply_with_runner(account_dir: Path, ops: Sequence[Op]) -> Applied:
 
 
 ACCOUNT_FILE = "account.txt"
+RUNNER_PID_FILE = "runner.pid"   # 正在跑的 runner 进程号（APPLY / UNDO 各写一次，后写的盖前的）
 LEFTOVER_PREFIX = "pearnly-apply-"
 _recovered = threading.Lock()
+
+
+def _runner_alive(folder: Path) -> bool:
+    """这个临时目录记下的 runner 进程还在跑没有（CC 被杀后 runner 子进程照样跑到结束）。进程号被别的程序复用时按名字认：
+    名字不是 runner 的不算。没记、读不出、查不了都当不在。"""
+    try:
+        pid = int((folder / RUNNER_PID_FILE).read_text(encoding="ascii").strip())
+    except (OSError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    try:
+        if os.name != "nt":
+            os.kill(pid, 0)
+            return True
+        import ctypes
+        from ctypes import wintypes
+
+        kernel = ctypes.windll.kernel32
+        handle = kernel.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        try:
+            code = wintypes.DWORD()
+            if not kernel.GetExitCodeProcess(handle, ctypes.byref(code)) or code.value != 259:   # STILL_ACTIVE
+                return False
+            size = wintypes.DWORD(1024)
+            name = ctypes.create_unicode_buffer(size.value)
+            if not kernel.QueryFullProcessImageNameW(handle, 0, name, ctypes.byref(size)):
+                return False
+            return os.path.basename(name.value).lower() == os.path.basename(str(cdx_reindex.runner_path())).lower()
+        finally:
+            kernel.CloseHandle(handle)
+    except Exception:
+        return False
 
 
 def recover_leftovers(*, min_age: float = 60.0) -> List[str]:
@@ -391,6 +427,9 @@ def recover_leftovers(*, min_age: float = 60.0) -> List[str]:
                 plan, undo, account = folder / "plan.txt", folder / "undo.txt", folder / ACCOUNT_FILE
                 if not account.is_file():   # 旧版本留下的，认不出账套：只记日志
                     log.warning("[shared-write] leftover %s has no account folder, left alone", folder.name)
+                    continue
+                if _runner_alive(folder):   # 上次的 runner 还在跑（CC 被杀、子进程接着跑）：它自己会写完或撤回，留到下次启动再看
+                    log.warning("[shared-write] leftover %s: its runner is still running, left for the next start", folder.name)
                     continue
                 account_dir = Path(account.read_text(encoding="utf-8").strip())
                 if not undo.exists():
@@ -429,7 +468,7 @@ def _undo_with_runner(account_dir: Path, plan: Path, undo: Path, folder: Path) -
         return True   # 一步都还没开始
     out = folder / "undo-out.log"
     _run_runner([str(cdx_reindex.runner_path()), "UNDO", str(account_dir), str(plan), str(undo),
-                 str(ROW_LOCK_SECONDS), str(out)], "UNDO")
+                 str(ROW_LOCK_SECONDS), str(out)], "UNDO", folder)
     text = out.read_text(encoding="cp874", errors="replace") if out.exists() else ""
     try:
         out.unlink()
@@ -442,12 +481,20 @@ def _undo_with_runner(account_dir: Path, plan: Path, undo: Path, folder: Path) -
     return "undone=.T." in text
 
 
-def _run_runner(cmd: List[str], action: str) -> bool:
+def _run_runner(cmd: List[str], action: str, folder: Optional[Path] = None) -> bool:
     """跑 runner 到它自己结束，回是否超过了 :data:`APPLY_TIMEOUT_SECONDS`。
 
     超时不结束进程：Harbour 写行 / 改索引页面时被结束会留半页（12-04 主会话）。超过时限记「结果待定」接着等，
-    结果照常按它的输出与读回定；runner 自己的等锁有累计上限，不会无限挂着。"""
+    结果照常按它的输出与读回定；runner 自己的等锁有累计上限，不会无限挂着。
+
+    ``folder``：这次写入的临时目录，记下 runner 的进程号（:data:`RUNNER_PID_FILE`）——CC 被杀后 runner 子进程还会接着跑完，
+    启动恢复看到它还活着就不动这个目录（code review 1204 第 1 条）。"""
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=cdx_reindex._NO_WINDOW)
+    if folder is not None:
+        try:
+            (Path(folder) / RUNNER_PID_FILE).write_text(str(proc.pid), encoding="ascii")
+        except OSError:
+            log.warning("[shared-write] could not note the runner pid in %s", folder)
     try:
         proc.wait(timeout=APPLY_TIMEOUT_SECONDS)
         return False

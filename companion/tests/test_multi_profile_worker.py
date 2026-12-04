@@ -453,3 +453,27 @@ def test_tasks_run_inside_the_write_window_the_on_demand_thread_watches():
     )
     worker.run_round()
     assert seen == [True] and not request_wake._WRITING.is_set()
+
+
+def test_run_forever_does_the_startup_recovery_once_before_taking_tasks(monkeypatch):
+    """code review 1204 第 1 条：托盘与 --headless 都走 run_forever；开始领单前做一次启动恢复（撤回没走完的直写、续排补齐），
+    不是每轮都做。"""
+    from src.companion import worker as worker_module
+
+    calls = []
+    monkeypatch.setattr(worker_module, "startup_recovery", lambda: calls.append("recovery"))
+    rounds = {"n": 0}
+    worker = MultiProfileWorker(
+        [_cfg("A")],
+        queue_factory=_factory({"A": [_task("A", 1)]}, {}),
+        periodic_runner=_no_periodic,
+        task_handler=lambda cfg, client, task: calls.append("task"),
+        sleeper=lambda _s: None,
+    )
+
+    def stop():
+        rounds["n"] += 1
+        return rounds["n"] > 3
+
+    worker.run_forever(stop)
+    assert calls[0] == "recovery" and calls.count("recovery") == 1 and "task" in calls

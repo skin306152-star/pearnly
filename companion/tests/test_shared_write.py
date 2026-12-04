@@ -116,7 +116,7 @@ class _FakeRunner:
     def __init__(self, apply_text="applied=.T.\n", late=False, undo_text="undone=.T.\n"):
         self.apply_text, self.late, self.undo_text, self.calls = apply_text, late, undo_text, []
 
-    def __call__(self, cmd, action):
+    def __call__(self, cmd, action, folder=None):
         plan, undo, out = Path(cmd[3]), Path(cmd[4]), Path(cmd[6])
         assert cmd[1] == action
         self.calls.append((action, plan.read_text(encoding="ascii")))
