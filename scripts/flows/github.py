@@ -69,6 +69,17 @@ def on_main(sha):
     return subprocess.run(["git", "-c", "core.quotepath=off", "merge-base", "--is-ancestor", sha, "origin/main"], cwd=ROOT).returncode == 0
 
 
+def previous_head(sha, limit=300):
+    """被测提交之前最近的、跑过 Flows 的提交（上一次合入时 main 的头，它当时作为某个分支的头推过、有 Flows 运行记录）；找不到回空串。
+    main 是快进合入，沿第一父链往前找即可。"""
+    out = subprocess.run(["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/workflows/flows.yml/runs?per_page=100",
+                          "--jq", ".workflow_runs[].head_sha"], capture_output=True, text=True)
+    tested = set(out.stdout.split()) if out.returncode == 0 else set()
+    history = subprocess.run(["git", "-c", "core.quotepath=off", "rev-list", "--first-parent", f"--max-count={limit}", f"{sha}^"],
+                             cwd=ROOT, capture_output=True, text=True).stdout.split()
+    return next((commit for commit in history if commit in tested), "")
+
+
 def calibration(message):
     """提交说明里的 `[flows-on-github: 流程1,流程2]`（只跑这几条、不回写，同手动 scope=flows）或 `[flows-on-github: all]`（全套）：校准用。"""
     found = re.search(r"\[flows-on-github:([^\]]+)\]", message or "")
@@ -84,15 +95,19 @@ def decide():
         if wanted:  # `all` = 全套（在工作流还没进 main、手动触发用不了时校准墙钟）
             event, scope, flows = ("workflow_dispatch", "all", "") if wanted == "all" else ("workflow_dispatch", "flows", wanted)
     args, post = pinned(scope_args(event, scope, flows))
-    plan = json.loads(subprocess.run(RUN + args + ["--plan"], cwd=ROOT, capture_output=True, text=True, check=True).stdout)
     skip = ""
-    if event == "push" and post:
-        if on_main(sha):
-            skip = "commit already on origin/main (main does not run the whole suite by itself)"
+    if event == "push" and post and on_main(sha):
+        # 推上来时 main 已含这个提交（变基后的新提交先快进进了 main）：按「上一次 main 头..本提交」照跑，不跳过（12-04 普查：4 次合入因此没跑）
+        before = previous_head(sha)
+        if before:
+            args = ["--changed", "--base", before]
         else:
-            status = existing_status(sha)
-            if covered(status, plan["scope"]):
-                skip = f"already {status[0]}: {status[1]}"
+            skip = "commit already on origin/main and no earlier tested head found in its history"
+    plan = json.loads(subprocess.run(RUN + args + ["--plan"], cwd=ROOT, capture_output=True, text=True, check=True).stdout)
+    if event == "push" and post and not skip:
+        status = existing_status(sha)
+        if covered(status, plan["scope"]):
+            skip = f"already {status[0]}: {status[1]}"
     print(json.dumps(plan, ensure_ascii=False, indent=1))
     print("skip: " + skip if skip else f"run: {' '.join(args)}; post status: {post}")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:

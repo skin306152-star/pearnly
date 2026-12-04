@@ -142,6 +142,29 @@ class Decide(unittest.TestCase):
         self.assertIn("ARGS: ${{ needs.plan.outputs.args }}", workflow)  # 各份与汇总用 decide 定下的那一份参数
         self.assertIn("args, post = pinned(scope_args(event, scope, flows))", (github.ROOT / "scripts/flows/github.py").read_text(encoding="utf-8"))
 
+    def test_a_commit_already_on_main_runs_from_the_previous_tested_head(self):
+        # 12-04 普查：变基后的新提交先快进进了 main，分支推上来时 decide 判「已在 main」整次跳过（620def5ad 等 4 次没跑）；
+        # 现在沿第一父链找上一个跑过 Flows 的提交（上一次合入时 main 的头），按它..本提交照跑
+        from types import SimpleNamespace
+        from unittest import mock
+
+        def fake(cmd, **_):
+            if cmd[0] == "gh":
+                return SimpleNamespace(returncode=0, stdout="c3\nzz\nc1\n")
+            return SimpleNamespace(returncode=0, stdout="c4\nc3\nc2\nc1\n")   # 本提交之前的第一父链，新的在前
+
+        with mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}), mock.patch.object(github.subprocess, "run", side_effect=fake):
+            self.assertEqual(github.previous_head("c5"), "c3")
+
+        def none(cmd, **_):
+            return SimpleNamespace(returncode=0, stdout="" if cmd[0] == "gh" else "c4\n")
+
+        with mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}), mock.patch.object(github.subprocess, "run", side_effect=none):
+            self.assertEqual(github.previous_head("c5"), "")
+        source = (github.ROOT / "scripts/flows/github.py").read_text(encoding="utf-8")
+        self.assertIn('args = ["--changed", "--base", before]', source)
+        self.assertNotIn('skip = "commit already on origin/main (main does not run the whole suite by itself)"', source)
+
     def test_calibration_marker_picks_flows(self):
         self.assertEqual(github.calibration("ci: x\n\n[flows-on-github: a.b,c.d]"), "a.b,c.d")
         self.assertEqual(github.calibration("ci: x [flows-on-github]"), "")
