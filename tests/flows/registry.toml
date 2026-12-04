@@ -2071,6 +2071,7 @@ covers = [
   "frontend/assistant/src/components/delete-chats.tsx",
   "frontend/assistant/src/lib/managed-agents/attachments.ts",
   "apps/pearnly_core/pearnly_core/assistant/files.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/composer.py",
 ]
 
 [[flow]]
@@ -2087,6 +2088,7 @@ covers = [
   "frontend/assistant/src/components/delete-chats.tsx",
   "frontend/assistant/src/lib/managed-agents/attachments.ts",
   "apps/pearnly_core/pearnly_core/assistant/files.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/composer.py",
 ]
 
 [[flow]]

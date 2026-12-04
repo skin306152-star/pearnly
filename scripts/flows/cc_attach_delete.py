@@ -1,9 +1,10 @@
 """流程用例：CC 对话页「添加文件」与「删除对话」（ERP、Cowork 各一条，同一模块；清存量基线 11-08）。
 
 模型换成实验室的假智能体服务（`lab_agents.py`，同 `cc.chat`），不调付费模型。管理员在 CC 新建页：
-- 输入框左下「添加文件」→ 选一份小文本（页面的文件选择框替身给它）→ 附件传完 → 发一句带标记的话 → 收到回复；
+- 输入框左下「添加文件」→ 选一份小文本（页面的文件选择框替身给它）→ 附件传完 → 发一句带标记的话 → 没点业务带着文件，开出引导卡、
+  不交模型（12-03 用户「直接传文件也进引导式」，12-04 `f09e06559` 起这条不再交模型：对话里没有假智能体的回复，用户这条照样在）；
   本会话的文件列表（`assistant.api.session_files`）里有这份，下载回来的内容就是传上去的；
-- 对话标题栏「对话选项」→「删除」→ 确认框「删除」→ 侧栏接口里没有这段对话；库里这段会话没了、留存的附件目录也没了。
+- 对话标题栏「对话选项」→「删除」→ 确认框「删除」→ 侧栏接口里没有这段对话；库里这段会话没了、它开出的引导卡记录也没了。
 """
 from __future__ import annotations
 
@@ -49,13 +50,17 @@ const shown=await until(()=>document.body.innerText.includes({name}),80);
 await until(()=>{{const b=q('button.aui-composer-send'); return b&&!b.disabled;}},120);
 await sleep(1000); clearInterval(watch);
 const sent=await say({tag}+' 看一下附件'); if(!sent) return {{error:'could not send', shown}};
-const got=await until(()=>qa('[data-role="assistant"]').some(e=>e.innerText.includes({json.dumps(REPLY)})),240);
+// 带文件、没点业务：开出引导卡（composer.plan），这条不交模型——等卡出来，再等一会儿确认假智能体没有回复
+const card=await until(()=>q('[data-slot="cc-guide-run"]'),240);
+await sleep(5000);
+const mine=qa('[data-role="user"]').some(e=>(e.innerText||'').includes({tag}));
+const agent=qa('[data-role="assistant"]').filter(e=>e.innerText.includes({json.dumps(REPLY)})).length;
 const row=(await listed('chat')).find(s=>(s.title||'').includes({tag}));
 let files=[], body='';
 if(row){{ files=(await call('pearnly_core.assistant.api.session_files',{{session_id: row.id}}))||[];
   const hit=files.find(f=>(f.filename||f.name||'')==={name});
   if(hit){{ const r=await fetch('/api/method/pearnly_core.assistant.api.download?'+new URLSearchParams({{session_id: row.id, file_id: hit.id}})); body=await r.text(); }} }}
-return {{shown, got, loading, session: row&&row.id, files: files.map(f=>f.filename||f.name), body: body.slice(0,200)}};"""},
+return {{shown, card: !!card, mine, agent, loading, session: row&&row.id, files: files.map(f=>f.filename||f.name), body: body.slice(0,200)}};"""},
         {"name": "删除对话", "js": JS + f"""
 const menu=qa('button[aria-label="对话选项"]').find(seen); if(!menu) return {{error:'no conversation menu'}};
 press(menu); await until(()=>qa('[role="menuitem"]').some(e=>seen(e)&&e.innerText.trim()==='删除'),20);
@@ -72,8 +77,9 @@ def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
     att, drop = by.get("添加文件并发出", {}), by.get("删除对话", {})
     return [
-        {"case": "the attached file shows in the composer, the message goes out and gets a reply", "seen": {k: att.get(k) for k in ("shown", "got")},
-         "ok": att.get("shown") is True and att.get("got") is True},
+        {"case": "the attached file shows in the composer, the message goes out and opens a guide card instead of going to the model",
+         "seen": {k: att.get(k) for k in ("shown", "card", "mine", "agent")},
+         "ok": att.get("shown") is True and att.get("card") is True and att.get("mine") is True and att.get("agent") == 0},
         {"case": "attaching the file to a new chat never flips it to Loading messages", "seen": {"loading": att.get("loading")},
          "ok": att.get("loading") is False},
         {"case": "the session's file list holds the file and its download is what was sent", "seen": {k: att.get(k) for k in ("files", "body")},
@@ -86,6 +92,12 @@ def judge(params, results, camera_code=None):
 def verify(lab, manifest, params, camera_code=None):
     got = lab.python(manifest["site"], f"""
 rows = frappe.get_all("Pearnly Assistant Session", filters={{"user": {params['admin']!r}, "title": ["like", "%{params['tag']}%"]}}, pluck="name")
-print(json.dumps({{"rows": rows}}))
+# 带文件的这条开过引导卡（`guide.composer`）：删对话时引导记录一起删（`sessions.delete` → `guide.run.forget`），不留没有对话的引导卡
+live = set(frappe.get_all("Pearnly Assistant Session", filters={{"user": {params['admin']!r}}}, pluck="session_id"))
+runs = frappe.get_all("Pearnly Assistant Guide Run", filters={{"owner": {params['admin']!r}}}, fields=["name", "session_id"], limit_page_length=200)
+left = [run.name for run in runs if run.session_id not in live]
+print(json.dumps({{"rows": rows, "left_runs": left}}))
 """)
-    return [{"case": "the deleted conversation is gone from the books", "saved": got["rows"], "ok": got["rows"] == []}]
+    return [{"case": "the deleted conversation is gone from the books", "saved": got["rows"], "ok": got["rows"] == []},
+            {"case": "the guide card the attachment opened is deleted with the conversation", "saved": got["left_runs"],
+             "ok": got["left_runs"] == []}]
