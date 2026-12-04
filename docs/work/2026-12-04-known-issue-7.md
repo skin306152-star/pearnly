@@ -56,3 +56,65 @@
 | erp.exports、shared.exports、cowork.exports、control.topup-proof | 没测到：导出只改为走共用 `language.settle`（同一函数 ERP / Cowork LINE 已过），部署后线上走查补 |
 
 旁记：ERP 收款旧卡上点「取消」静默无回复——按 0fcd47e56 设计「取消只认最新那条消息」，有意，不改。
+
+## 同类核对：所有排后台任务的入口（12-04 按类根治）
+
+病根：锁定版 Frappe 16.33.0 后台任务里第一次 `_()` 按排任务的用户重设语言（`frappe/utils/translations.py:19-21`）。改法：pearnly_core 注册 `before_job` 钩子 `execution.language.before_job`（Frappe `background_jobs.py:269` 在 set_user 之后、执行任务之前调用，三产品站点都装 pearnly_core），任务一开始就按排任务的用户定下语言并标「已定」——结果与 Frappe 懒定相同，之后产品设的语言（直接赋值或 settle）都不再被冲掉。单测 `pearnly_core.execution.test_job_language.EveryJob`（直接赋值也保住、不设语言的任务照旧是排任务用户的语言、钩子已注册）。
+
+下表是全部排后台任务的代码位置（`frappe.enqueue` / `enqueue_doc` / 队列 `.enqueue`），一律经钩子覆盖；带 * 的另有原先的入口 settle（保留、无害）。
+
+| 文件 | 覆盖方式 |
+|---|---|
+| `pearnly_core/pearnly_core/account/line_login.py` | before_job 钩子 |
+| `pearnly_core/pearnly_core/ai_usage/ledger.py` | before_job 钩子 |
+| `pearnly_core/pearnly_core/assistant/engine.py` | before_job 钩子 |
+| `pearnly_core/pearnly_core/assistant/files.py` | before_job 钩子 |
+| `pearnly_core/pearnly_core/assistant/guide/composer.py` * | before_job 钩子 |
+| `pearnly_core/pearnly_core/assistant/notices.py` | before_job 钩子 |
+| `pearnly_core/pearnly_core/assistant/titles.py` | before_job 钩子 |
+| `pearnly_core/pearnly_core/assistant/waits.py` | before_job 钩子 |
+| `pearnly_core/pearnly_core/assistant/webhook.py` | before_job 钩子 |
+| `pearnly_core/pearnly_core/execution/work.py` * | before_job 钩子 |
+| `pearnly_core/pearnly_core/exports/service.py` * | before_job 钩子 |
+| `pearnly_core/pearnly_core/express_operator/tasks.py` | before_job 钩子 |
+| `pearnly_core/pearnly_core/line_lane/lane.py` * | before_job 钩子 |
+| `pearnly_core/pearnly_core/line_ui/receipt.py` * | before_job 钩子 |
+| `pearnly_core/pearnly_core/originals/registered.py` | before_job 钩子 |
+| `pearnly_core/pearnly_core/transaction/queue.py` | before_job 钩子 |
+| `pearnly_cowork/pearnly_cowork/connections/mrerp_collector.py` | before_job 钩子 |
+| `pearnly_cowork/pearnly_cowork/files/service.py` | before_job 钩子 |
+| `pearnly_cowork/pearnly_cowork/folder_intake/events.py` | before_job 钩子 |
+| `pearnly_cowork/pearnly_cowork/folder_intake/pump.py` * | before_job 钩子 |
+| `pearnly_cowork/pearnly_cowork/line/ask.py` | before_job 钩子 |
+| `pearnly_cowork/pearnly_cowork/line/intake.py` * | before_job 钩子 |
+| `pearnly_cowork/pearnly_cowork/line/menu.py` | before_job 钩子 |
+| `pearnly_cowork/pearnly_cowork/push/mrerp/runner.py` | before_job 钩子 |
+| `pearnly_cowork/pearnly_cowork/recon_center/jobs.py` * | before_job 钩子 |
+| `pearnly_cowork/pearnly_cowork/recon_center/presets.py` | before_job 钩子 |
+| `pearnly_cowork/pearnly_cowork/recon_center/view_store.py` | before_job 钩子 |
+| `pearnly_dms/pearnly_dms/adapter/live_sync.py` | before_job 钩子 |
+| `pearnly_dms/pearnly_dms/adapter/nightly_refresh.py` | before_job 钩子 |
+| `pearnly_dms/pearnly_dms/booking/conversation/review_fix.py` | before_job 钩子 |
+| `pearnly_dms/pearnly_dms/booking/delivery.py` | before_job 钩子 |
+| `pearnly_dms/pearnly_dms/booking/recovery.py` | before_job 钩子 |
+| `pearnly_dms/pearnly_dms/connections/background.py` * | before_job 钩子 |
+| `pearnly_dms/pearnly_dms/connections/snapshots.py` | before_job 钩子 |
+| `pearnly_dms/pearnly_dms/intake/flow.py` | before_job 钩子 |
+| `pearnly_dms/pearnly_dms/line/out.py` | before_job 钩子 |
+| `pearnly_dms/pearnly_dms/menu/rich_menu.py` | before_job 钩子 |
+| `pearnly_dms/pearnly_dms/query/stock_flow.py` | before_job 钩子 |
+| `pearnly_dms/pearnly_dms/snapshots/manual.py` | before_job 钩子 |
+| `pearnly_erp_portal/pearnly_erp_portal/collection/mrerp.py` | before_job 钩子 |
+| `pearnly_erp_portal/pearnly_erp_portal/collection/push.py` | before_job 钩子 |
+| `pearnly_erp_portal/pearnly_erp_portal/express/companies.py` | before_job 钩子 |
+| `pearnly_erp_portal/pearnly_erp_portal/express/masters.py` | before_job 钩子 |
+| `pearnly_erp_portal/pearnly_erp_portal/express/push.py` | before_job 钩子 |
+| `pearnly_erp_portal/pearnly_erp_portal/integrations/line_collection.py` * | before_job 钩子 |
+| `pearnly_erp_portal/pearnly_erp_portal/integrations/line_menu.py` | before_job 钩子 |
+| `pearnly_erp_portal/pearnly_erp_portal/integrations/line_questions.py` | before_job 钩子 |
+| `pearnly_erp_portal/pearnly_erp_portal/mrerp/masters.py` | before_job 钩子 |
+| `pearnly_erp_portal/pearnly_erp_portal/mrerp/push.py` | before_job 钩子 |
+| `pearnly_erp_portal/pearnly_erp_portal/recognition/background.py` * | before_job 钩子 |
+
+被排任务里设语言的入口（line_lane、exports、Cowork 收单、对账、DMS 后台、ERP 识别、work.job_language 等）原先各自 settle，照留。以前漏掉的（ERP express/push、collection/push、mrerp push、Cowork MR.ERP runner、line_ui receipt、line_ask / Cowork ask、DMS line out / text_router 等）现在都经钩子免疫。
+定时任务（各 hooks 的 scheduler_events）同样经 Frappe execute_job，一并覆盖。

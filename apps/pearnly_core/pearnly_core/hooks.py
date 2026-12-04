@@ -413,7 +413,8 @@ after_request = ["pearnly_core.exports.service.protect_response", "pearnly_core.
                  "pearnly_core.cc_desktop.http_auth.after_request"]
 
 # 后台任务里出 PDF 同样先把样式解析改成出错不抛（同 before_request 第一个）
-before_job = ["pearnly_core.desk.print_css.lenient_css_parsing"]
+# 后台任务一开始就按排任务的用户定下语言并标「已定」（`execution.language.before_job`）：产品之后设的语言不再被首次 _() 冲掉（12-04）
+before_job = ["pearnly_core.desk.print_css.lenient_css_parsing", "pearnly_core.execution.language.before_job"]
 
 # LINE 绑定即登录：绑定变化 → 作废失效的 LINE 会话、同步身份服务里的关联（多产品共用）。
 pearnly_line_binding_changed = ["pearnly_core.account.line_login.binding_changed"]

@@ -100,3 +100,32 @@ class SharedLanguage(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EveryJob(unittest.TestCase):
+    """12-04 按类根治：``before_job`` 钩子让任何后台任务（不管产品记不记得调 settle）里设的语言都不被首次 ``_()`` 冲掉。"""
+
+    def setUp(self):
+        frappe.local.lang = "th"
+        frappe.local.job = SimpleNamespace(user="Guest", lang_resolved=False)
+        self.addCleanup(JobLanguage.forget)
+
+    def test_a_language_set_by_plain_assignment_survives_the_first_translation(self):
+        with patch("frappe.translate.get_user_lang", return_value="th"), \
+                patch("frappe.translate.get_all_translations", return_value={}):
+            language.before_job(method="any.job", kwargs={}, transaction_type="job")
+            frappe.local.lang = "zh"  # 产品没经 settle、直接改语言
+            translations._("Review document")
+            self.assertEqual(frappe.local.lang, "zh")
+
+    def test_a_job_that_sets_no_language_keeps_the_queueing_users_language(self):
+        with patch("frappe.translate.get_user_lang", side_effect=lambda user: {"Guest": "en"}.get(user, "th")), \
+                patch("frappe.translate.get_all_translations", return_value={}):
+            language.before_job()
+            translations._("Review document")
+            self.assertEqual(frappe.local.lang, "en")  # 同 Frappe 自己懒定的结果
+
+    def test_the_hook_is_registered_once_in_the_shared_app(self):
+        from pearnly_core import hooks
+
+        self.assertIn("pearnly_core.execution.language.before_job", hooks.before_job)

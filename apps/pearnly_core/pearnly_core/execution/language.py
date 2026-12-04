@@ -6,6 +6,7 @@
 9-30 对账失败提示变泰文、11-13 收款凭证后那张卡变泰文，都是这一个原因。
 
 设语言一律走这里：同时告诉 Frappe「这一任务的语言已定」（``job.lang_resolved``），不在任务里就只设语言。
+12-04 起任务开头由 :func:`before_job` 钩子统一先定（所有后台任务一次免疫），各入口原有的 settle 照留、无害。
 """
 from contextlib import contextmanager
 
@@ -19,6 +20,20 @@ def settle(language) -> None:
     job = getattr(frappe.local, "job", None)
     if job is not None:
         job.lang_resolved = True
+
+
+def before_job(**_kwargs) -> None:
+    """``before_job`` 钩子（pearnly_core 注册一次，三个产品所有后台任务都经过，12-04 按类根治）：任务一开始就照 Frappe 自己会做的
+    那样按排任务的用户定下语言（``set_user_lang(job.user)``，结果与 Frappe 首次 ``_()`` 时懒定的一样）并标「已定」——之后产品
+    怎么设语言（直接改 ``frappe.local.lang`` 也好、经 :func:`settle` 也好）都不会再被首次 ``_()`` 冲掉；没设语言的任务照旧是排任务
+    用户的语言。以后新加的后台任务不必各自记得调 :func:`settle`。"""
+    job = getattr(frappe.local, "job", None)
+    if job is None or getattr(job, "lang_resolved", False):
+        return
+    from frappe.utils.translations import set_user_lang
+
+    set_user_lang(job.user)
+    job.lang_resolved = True
 
 
 @contextmanager
