@@ -702,7 +702,10 @@ def intake_items(company, doc, result) -> list:
         fixed = [{"code": card_new(), "name": _new_label(doc.direction)}, {"code": RECORD_ONLY, "name": _("Record only")}]
         items.append({**item, "value": value, "value_label": name, "source": source,
                       "options": [{**row, "note": _(note)} if note and row["code"] == value else row for row in fixed]})
-    moving = any(line and line.get("item_type", "goods") == "goods" for line in chosen.get("lines") or [])
+    # 仓库只问确定要动库存的：物料题还没定的行这一轮先不问仓（答完重判再问），定成「只记账」的行不问；同 Cowork 共用规则
+    # `express_rules.push.choices._locations`「还在问存货对照的行这一轮不问仓」（12-05 主会话：服务销售先问了仓库）
+    moving = not open_lines and any(line and line.get("decided") and line.get("item_type", "goods") == "goods"
+                                    for line in chosen.get("lines") or [])
     if moving and not chosen.get("warehouse"):
         from pearnly_core.write_precheck import preselect
 
