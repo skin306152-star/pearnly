@@ -39,6 +39,21 @@
 - Cowork 真机没测到（桌面版切 testcowork 需另一账号，拼车不代输密码），服务端同一 `attention.heartbeat_reply` + 单测覆盖；主会话 12-04 定按共用代码 + 单测放行，部署后线上测试租户走查补测。
 - 主会话 12-04 定：点通知不进对话、最小化后 23–67 秒才弹，都不挡本分支合入，本批部署前由本窗口在合入后接着修（目标回复完成 5 秒内弹，不加空闲轮询）。
 
+## 真机第二轮（7cbfa3304 即时弹 + 点击日志，拼车第 6 任，12-04 20:55–21:04）
+
+ERP：两站挂本分支 + 本分支前端，测试机1 skin3 装测试包 run 47328392009（1.12.26），CC ERP 已登录。日志 ~/pearnly-devtools/away-instant-e6cefabab/logs/c6-2104-*.log。
+
+| 格 | 结果 |
+|---|---|
+| 2a 慢回复发完 0.7 秒最小化 → 5 秒内弹 | 通过：服务端 20:55:49 记 away，同秒托盘「页面转来回复完成 → 应用通知已发（可点）」；通知不带静音（未用耳朵核声音） |
+| 2b 点通知 → 还原并打开对话 | 没测到：测试机上计划任务注入的点击与 UI 自动化够不到系统通知浮层（UIA 命中桌面 FolderView），每条约 6.5 秒「应用通知关闭（2）」超时；需人在测试机前真鼠标点一次 |
+| 2c 快回复 0.5 秒内最小化 → 5 秒内弹 | 通过：20:57:38 记 away，同秒到达 |
+| 2d 看着回完再最小化 → 不弹 | 通过：服务端没记 away，无新通知 |
+
+Cowork 网页（testcowork、本分支前端、e2ecowork 注入）：1 看着不弹 通过；3 切到别的对话原对话回完即弹 通过（silent=false）；4 账户静音只弹不响 通过（silent=true，已改回）；桌面版 2a–2d 没测到（不能代输线上 Keycloak 密码，部署后线上补）。
+
+结论：页面经桥交托盘即时弹生效，交接里的「每 2 秒本地查 busy」兜底不需要做。
+
 ## 验证
 - 单测：`tests/test_cc_attention.py`（ReplyDoneTests）、`tests/test_assistant.py`（转发线程只在空闲时交）、`tests/test_assistant_ui.py`、
   `companion/tests/test_away.py`、`companion/tests/test_mrerp_member_channel.py`。
