@@ -3,7 +3,8 @@
 
 直写的建档原样复用、一行不改，这里只是多一个调用方：
 - 查找、疑似重复、建档、读回都是直写那几个函数（``master_create`` 的对方档、``product_master`` 的库存品 / 非库存品），
-  口径一致：先按税号 / 名称找，找到就用；疑似重复不建、交人；人在预检里选了「新建」（``confirmed_new``）才跳过找；
+  口径一致：先按税号 / 名称找，找到就用；疑似重复不建、交人；人在预检里选了「新建」（``confirmed_new``）不走级联找档、不判疑似重复，
+  只认「要建的这一条已经在了」（同税号同分店 / 无税号同名，``master_create.find_confirmed_new_*``，12-04）；
 - 写前同直写三道闸（账套名、写盘目录、账套公司）；建档照直写的记录式写入（``shared_write``，12-03 照写）：要建的行先记成操作清单，
   一次交 runner 共享打开、按 Express 的锁规则追加 / 改行，索引随写随更；读回（码在、类型 / 税号对、按码索引恰好一条）不符按撤销日志
   撤回。表被独占（Express 重算、期末结账、重建索引）或写的同时别人刚改过这一行 / 也建了同一个码，按「等账套」回报；只碰主档表
@@ -88,12 +89,14 @@ def _plan(payload: Dict, account_dir: Path, side: str) -> _Plan:
         code, name, tax, branch = entry.supplier_code, entry.supplier_name, entry.supplier_tax_id, entry.supplier_branch
         confirmed, find, dup = (entry.supplier_confirmed_new, master_create.find_supplier_code,
                                 master_create.suspected_supplier_dup)
+        confirmed_find = master_create.find_confirmed_new_supplier_code
     else:
         entry = build_sales_entry(payload)
         table, column = "ARMAS", "CUSCOD"
         code, name, tax, branch = entry.customer_code, entry.customer_name, entry.customer_tax_id, entry.customer_branch
         confirmed, find, dup = (entry.customer_confirmed_new, master_create.find_customer_code,
                                 master_create.suspected_customer_dup)
+        confirmed_find = master_create.find_confirmed_new_customer_code
     plan = _Plan(side, entry)
     if code:
         plan.party_code = code
@@ -101,7 +104,9 @@ def _plan(payload: Dict, account_dir: Path, side: str) -> _Plan:
         plan.party_create = (side == "sales" and code == master_create.CASH_CUSTOMER
                              and not master_create._code_exists(account_dir, table, column, code))
     elif name:
-        found = "" if confirmed else (find(account_dir, tax, name, branch=branch) or "")
+        # 人已确认新建（confirmed_new）：只认「要建的这一条已经在了」（同一对方连着两张都带 confirmed_new，第二张用第一张建的，
+        # 12-04）；没有才建。worker 持着账套写者锁（PEARNLY.LCK）调 prepare，找与建之间别的电脑写不进来
+        found = (confirmed_find if confirmed else find)(account_dir, tax, name, branch=branch) or ""
         if found:
             plan.party_code = found
         elif not confirmed and dup(account_dir, entry):

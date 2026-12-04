@@ -392,15 +392,15 @@ def write_sale(
 
     # 不查重:账套里已有同号 / 同票的单照写(用户 2026-09-30、2026-10-08:Express 手工录入也不拦重复)。
     try:
-        existing_code = entry.customer_code or (
-            ""
-            if entry.customer_confirmed_new
-            else master_create.find_customer_code(
-                account_dir,
-                entry.customer_tax_id,
-                entry.customer_name,
-                branch=entry.customer_branch,
-            )
+        # 人已确认新建(confirmed_new):不走级联找档,只认「要建的这一条已经在了」(同一对方连着两张都带 confirmed_new,
+        # 第二张复用第一张建的档,12-04)。worker 持着账套写者锁(PEARNLY.LCK)调到这里,找与建之间别的电脑写不进来
+        find = (master_create.find_confirmed_new_customer_code if entry.customer_confirmed_new
+                else master_create.find_customer_code)
+        existing_code = entry.customer_code or find(
+            account_dir,
+            entry.customer_tax_id,
+            entry.customer_name,
+            branch=entry.customer_branch,
         )
     except master_create.AmbiguousPartyMatch as exc:
         # 连锁同税号多档且分店号/名字定不出唯一 → 转人工,绝不静默记到总店头上。

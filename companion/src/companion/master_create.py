@@ -344,6 +344,66 @@ class _Row:
         return getattr(self.rec, field, "")
 
 
+def _find_confirmed_new(
+    account_dir: Path,
+    table: str,
+    codefield: str,
+    namefield: str,
+    tax_id: str,
+    core_name: str,
+    branch: str = "",
+    rec=None,
+) -> Optional[str]:
+    """人已确认「新建对方档」（载荷 ``confirmed_new``）时，建之前只找「要建的这一条已经在了」（12-04）。
+
+    同一对方连着交两张、都带 ``confirmed_new``：第一张建好后第二张若照旧跳过找档，账套里就多出一个重复档。这里只认
+    与这次要建的档身份完全相同的现有档，不走 :func:`_find_code` 的级联、也不做疑似重复（人已确认新建）：
+    - 有税号：同税号 + 同分店（分店照建档同一口径规整：载荷 ``_branch_no``，没给 = 总店 ``00000``；档上 ``ORGNUM``）。
+      同税号同分店多档 → 核心名精确取唯一，仍多 → ``AmbiguousPartyMatch`` 转人工；不同分店照建。
+    - 没税号：核心名精确（去法人前缀、空白归一，同 :func:`_find_code` 的名字判据），取第一条。名字相近但不同照建。
+    只认还算数的档（``S.live_rows``）。照写：盘上的行之后再看本单待追加的行（``rec`` 或当前记录器，同 :func:`_find_code`；同一个
+    记录器里先建的那条，后一张同一对方照样认到、不重复建）。调用方持着账套写者锁（``PEARNLY.LCK``，worker 写账线），找与建之间
+    别的电脑写不进来。
+    """
+    rec = _active(rec)
+    tax = (tax_id or "").strip()
+    name = _norm_space(core_name)
+    want_branch = _branch_no(branch) or "00000"
+    hits: List[Tuple[str, str]] = []  # (code, 归一名)
+    by_name = None
+
+    def scan(rows, branch_of):
+        nonlocal by_name
+        for r in rows:
+            code = (r.get(codefield) or "").strip()
+            if not code:
+                continue
+            row_name = _norm_space(r.get(namefield) or "")
+            if tax:
+                if (r.get("TAXID") or "").strip() == tax and branch_of(r) == want_branch:
+                    hits.append((code, row_name))
+            elif name and by_name is None and row_name == name:
+                by_name = code
+
+    t = _open(account_dir, table, dbf.READ_ONLY)
+    try:
+        scan((_Row(r) for r in S.live_rows(t)), lambda r: _row_branch(r.rec))
+    finally:
+        t.close()
+    # 本单待追加的对方档（同一个记录器里先建的）：排在盘上的行之后，同建档后的物理行序
+    scan(_pending(rec, table), lambda r: S.orgnum_to_branch5(r.get("ORGNUM") or 0))
+    if not tax:
+        return by_name
+    if not hits:
+        return None
+    if len(hits) == 1:
+        return hits[0][0]
+    named = [c for c, n in hits if name and n == name]
+    if len(named) == 1:
+        return named[0]
+    raise AmbiguousPartyMatch(table, tax, [c for c, _ in hits])
+
+
 def _ap_acc_from_lines(lines, fallback: str) -> str:
     """进项:供应商默认科目 = 贷方(应付)行 acc。"""
     for ln in lines or []:
@@ -498,6 +558,24 @@ def find_customer_code(
 ) -> Optional[str]:
     """只读查已有客户码。同税号多档定不出唯一时 raise AmbiguousPartyMatch。"""
     return _find_code(
+        account_dir, "ARMAS", "CUSCOD", "CUSNAM", tax_id, _strip_prename(name), branch
+    )
+
+
+def find_confirmed_new_supplier_code(
+    account_dir: Path, tax_id: str, name: str, branch: str = ""
+) -> Optional[str]:
+    """人已确认新建供应商时，要建的这一条是否已在（见 :func:`_find_confirmed_new`）。"""
+    return _find_confirmed_new(
+        account_dir, "APMAS", "SUPCOD", "SUPNAM", tax_id, _strip_prename(name), branch
+    )
+
+
+def find_confirmed_new_customer_code(
+    account_dir: Path, tax_id: str, name: str, branch: str = ""
+) -> Optional[str]:
+    """人已确认新建客户时，要建的这一条是否已在（见 :func:`_find_confirmed_new`）。"""
+    return _find_confirmed_new(
         account_dir, "ARMAS", "CUSCOD", "CUSNAM", tax_id, _strip_prename(name), branch
     )
 
@@ -695,9 +773,10 @@ def ensure_supplier(
     core = _strip_prename(entry.supplier_name)
     # entry 是 duck-typed 接口(测试桩/旧调用方可能没有 branch 字段),getattr 不是防御过度。
     branch = _branch_no(getattr(entry, "supplier_branch", ""))
-    found = None if getattr(entry, "supplier_confirmed_new", False) else _find_code(
-        account_dir, "APMAS", "SUPCOD", "SUPNAM", entry.supplier_tax_id, core, branch, rec
-    )
+    # 人已确认新建（confirmed_new）：不走级联找档、不判疑似重复，只认「要建的这一条已经在了」（同一对方连着两张都带
+    # confirmed_new 时第二张复用第一张建的，12-04；同一个记录器里先建的也认）
+    find = _find_confirmed_new if getattr(entry, "supplier_confirmed_new", False) else _find_code
+    found = find(account_dir, "APMAS", "SUPCOD", "SUPNAM", entry.supplier_tax_id, core, branch, rec)
     if found:
         return found
 
@@ -769,9 +848,9 @@ def ensure_customer(
     core = _strip_prename(entry.customer_name) or (CASH_CUSTOMER if wanted else "")
     # 同 ensure_supplier:entry 是 duck-typed 接口,getattr 兼容无 branch 字段的调用方。
     branch = _branch_no(getattr(entry, "customer_branch", ""))
-    found = None if (wanted or getattr(entry, "customer_confirmed_new", False)) else _find_code(
-        account_dir, "ARMAS", "CUSCOD", "CUSNAM", entry.customer_tax_id, core, branch, rec
-    )
+    # 人已确认新建（confirmed_new）：只认「要建的这一条已经在了」，同 ensure_supplier（12-04）
+    find = _find_confirmed_new if getattr(entry, "customer_confirmed_new", False) else _find_code
+    found = None if wanted else find(account_dir, "ARMAS", "CUSCOD", "CUSNAM", entry.customer_tax_id, core, branch, rec)
     if found:
         return found
 
