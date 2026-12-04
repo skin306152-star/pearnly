@@ -22,7 +22,7 @@ Windows 上的实现是 ``win32_desk.WindowsDesk``；测试里用假 Express（�
 """
 from __future__ import annotations
 
-from typing import Dict, List, Protocol
+from typing import Dict, List, Optional, Protocol
 
 
 # CC 自己用 SendInput 发的每个键盘、鼠标事件都在 dwExtraInfo 打这个签名；「有人在用」的键鼠钩子只忽略带它的（主会话 10-30）
@@ -58,7 +58,14 @@ class Refused(Exception):
 
 class Hung(Refused):
     """Express 无响应（界面线程不处理消息：``IsHungAppWindow``、空消息 / 读字 / 发字超时）：这一个动作**没有发出去**，
-    后面的动作也不做。引擎据此进「等待」（``engine._wait_blocked``），恢复后从这一个动作接着做；不当成前台被抢、不交 AI。"""
+    后面的动作也不做。引擎据此进「等待」（``engine._wait_blocked``），恢复后从这一个动作接着做；不当成前台被抢、不交 AI。
+
+    ``partial``：打字打到一半没送到（前面的字已落进格子：引擎恢复后先全选再重打，不在半截后面接着打）；``rest``：一串键
+    （``{ENTER 6}`` 这种）发到一半，还没发的那部分（引擎恢复后只补这部分，不多按）。"""
+
+    def __init__(self, message: str = "", *, partial: bool = False, rest: Optional[str] = None):
+        super().__init__(message)
+        self.partial, self.rest = partial, rest
 
 
 class MenuAmbiguous(Exception):
@@ -87,8 +94,11 @@ def run(do, actions: List[Dict]) -> List[Dict]:
             results.append({"ok": True, **(do(action) or {})})
         except Refused as error:
             failed = True
-            results.append({"ok": False, "error": str(error), "refused": True,
-                            **({"hung": True} if isinstance(error, Hung) else {})})
+            extra: Dict = {}
+            if isinstance(error, Hung):
+                extra = {"hung": True, **({"partial": True} if error.partial else {}),
+                         **({"rest": error.rest} if error.rest is not None else {})}
+            results.append({"ok": False, "error": str(error), "refused": True, **extra})
         except MenuAmbiguous as error:  # 带着候选回给引擎（引擎据此抛同一个异常）
             failed = True
             results.append({"ok": False, "error": str(error), "ambiguous": error.options, "path": error.path})

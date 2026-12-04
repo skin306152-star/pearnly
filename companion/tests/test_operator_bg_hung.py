@@ -203,3 +203,46 @@ def test_shape_recognizes_the_lock_box_when_not_a_word_can_be_read():
     assert recipe.match_shape(dict(box, title="Message#. 1029")) is None  # 有标题栏的提示框不算
     assert recipe.match_shape(dict(box, kids=box["kids"][:2])) is None  # 没有编辑格不算
     assert recipe.match_shape(dict(box, rect=[0, 0, 1900, 1000])) is None  # 太大不算
+
+
+def test_a_key_run_cut_off_by_a_hang_reports_the_keys_still_to_send(u):
+    """``{ENTER 6}`` 投递了 2 下 Express 就无响应：抛 Hung 带上还没发的 ``{ENTER 4}``（引擎恢复后只补这部分，不多按）。"""
+    desk = Desk()
+    posted = []
+    real = u.PostMessageW
+
+    def post(hwnd, msg, wparam, lparam):
+        real(hwnd, msg, wparam, lparam)
+        if msg == bg_desk.WM_KEYDOWN:
+            posted.append(wparam)
+            u.hung = len(posted) >= 2
+
+    u.PostMessageW = post
+    with pytest.raises(Hung) as hung:
+        desk.sendkeys("{ENTER 6}")
+    assert len(posted) == 2 and hung.value.rest == "{ENTER 4}"
+    assert run(lambda a: desk.sendkeys(a["text"]), [{"text": "{ENTER}"}])[0]["rest"] == "{ENTER}"
+
+
+def test_a_half_typed_value_is_marked_partial(u):
+    desk = Desk()
+    calls = []
+
+    def send(hwnd, msg, wparam, lparam, flags, timeout, result):
+        calls.append(wparam)
+        return 1 if len(calls) < 3 else 0
+
+    u.SendMessageTimeoutA = send
+    with pytest.raises(Hung) as hung:
+        desk.type_any("P002")
+    assert hung.value.partial and len(calls) == 3
+
+
+def test_the_status_bar_is_read_even_after_the_text_budget_is_spent_and_marked_partial_when_hung(u, monkeypatch):
+    """状态栏（核公司用）不受读字总预算限制（审查第 7 条：预算用完跳过它，开 Express 时会误报公司不对）；无响应读不了时标 partial。"""
+    monkeypatch.setattr(win32_desk, "READ_BUDGET_S", -1)
+    main = [w for w in Desk().windows() if w["hwnd"] == MAIN][0]
+    assert main["texts"][0] == "บริษัท ทดสอบ"
+    u.hung = True
+    main = [w for w in Desk().windows() if w["hwnd"] == MAIN][0]
+    assert main["partial"] is True and not main["texts"]

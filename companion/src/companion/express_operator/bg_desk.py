@@ -187,16 +187,19 @@ class BackgroundDesk(WindowsDesk):
         text.encode("cp874", "strict")  # 泰文以外的字 Express 存不下：照旧拒绝
         # 每个字都看回没回：Express 无响应时字会超时丢掉，原来不看返回值、静默丢字，读回空串又被当成「读不到」放过（12-04 706）。
         # 没送到就停下抛 Hung：引擎等 Express 恢复后整格重来（先全选再打），不接着打半截
+        done = 0
         if any(ord(c) > 126 for c in text) and self._thai_input(focus):
             for ch in text:
                 if not _send(focus, WM_CHAR, ord(ch), 1):
-                    raise Hung("express not responding (typing)")
+                    raise Hung("express not responding (typing)", partial=done > 0)
                 self.sent += 1
+                done += 1
             return
         for byte in text.encode("cp874", "strict"):
             if not _send(focus, WM_CHAR, byte, 1, ansi=True):
-                raise Hung("express not responding (typing)")
+                raise Hung("express not responding (typing)", partial=done > 0)
             self.sent += 1
+            done += 1
 
     def _thai_input(self, focus, wait_s: float = 1.0) -> bool:
         """Express 的界面线程当前是不是泰文输入法；不是就请它切过去（只换 Express 自己这条线程，不动别的程序），等它切好。"""
@@ -232,10 +235,18 @@ class BackgroundDesk(WindowsDesk):
                     raise Refused("Esc is not allowed")  # 已有明细时 Esc 会直接存档
                 if name not in VK:
                     raise Refused(f"unknown key {name}")
-                for _ in range(times):
-                    self._press(VK[name])
+                for k in range(times):
+                    try:
+                        self._press(VK[name])
+                    except Hung as hung:  # 发到一半：带上还没发的（引擎恢复后只补这部分，不多按）
+                        left = times - k
+                        rest = ("{%s %d}" % (name, left) if left > 1 else "{%s}" % name) + spec[i:]
+                        raise Hung(str(hung), rest=rest) from None
             else:
-                self.type_any(ch)
+                try:
+                    self.type_any(ch)
+                except Hung as hung:
+                    raise Hung(str(hung), rest=spec[i:]) from None
                 i += 1
 
     def key_combo(self, text: str, repeat: int = 1) -> None:
@@ -247,8 +258,9 @@ class BackgroundDesk(WindowsDesk):
             return
         if "+" in name:
             raise Refused("background mode has no modifier keys")
-        for _ in range(max(1, min(int(repeat), 100))):
-            self.sendkeys("{" + name.upper() + "}" if len(name) > 1 else name)
+        times = max(1, min(int(repeat), 100))
+        # 一次发完（``{NAME n}``）：中途 Express 无响应时 ``sendkeys`` 带回还没发的那几下（``Hung.rest``）
+        self.sendkeys("{%s %d}" % (name.upper(), times) if len(name) > 1 else name * times)
 
     # ── 菜单与单据窗口 ────────────────────────────────────────────────────
     def menu(self, path: List[str], name: str = "") -> Dict:

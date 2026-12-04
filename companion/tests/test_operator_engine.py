@@ -576,3 +576,89 @@ def test_the_lock_wait_seconds_land_in_the_batch_file(tmp_path):
     assert saved.status == "saved"
     [issue] = [i for i in saved.issues if i["kind"] == "lock_wait"]
     assert issue["how"] == "recovered" and issue["seconds"] >= 9
+
+
+# ── 12-04 审查（medium）：拆开「不再等」与「原因不改写」、结构认框要求无响应、单张总上限、补全选 / 只补剩余的键 ──────────
+def test_after_a_lock_timeout_the_cleanup_still_waits_for_a_busy_express_once_the_lock_is_gone(monkeypatch):
+    """存单前锁超时停下后，锁放开了；关 Express 前收尾时 Express 忙几秒（取消 / 存档）：照等、照重读，把编辑中的单取消干净，
+    不把读超时误读成「不在编辑中」留下半截单。原因仍是 record_locked。"""
+    from companion.express_operator import engine as E
+
+    monkeypatch.setattr(E, "LOCK_WAIT_S", 30)
+    sim = FakeExpress(RECIPE.data, inject={"hung_lock_at:party": 10 ** 6})
+    engine = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None)
+    rec = engine.run(samples()[1])
+    assert rec["reason"] == "record_locked" and rec["held"] and sim.editing
+    sim.hung_left, sim.after_hung = 1, None  # 另一台存完：锁放开
+    sim.do({"do": "wait", "ms": 500})
+    assert not sim.dialogs and sim.editing
+    sim._go_hung(6)  # 收尾时 Express 又忙了几秒
+    engine.settle_open()
+    assert not sim.editing and not engine.rec.get("held")  # 等过去、取消干净
+    assert engine.rec["reason"] == "record_locked"
+
+
+def test_the_lock_box_structure_counts_only_while_express_is_not_responding():
+    sim = FakeExpress(RECIPE.data)
+    engine = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None)
+    kids = [["Button", 0, 0, 1, 1], ["Static", 0, 0, 1, 1], ["Edit", 0, 0, 1, 1], ["Edit", 0, 0, 1, 1],
+            ["Edit", 0, 0, 1, 1], ["Button", 0, 0, 1, 1]]
+    box = {"hwnd": 9, "title": "", "owned": True, "rect": [420, 690, 880, 955], "kids": kids,
+           "texts": ["ยกเลิกการทำงาน"], "buttons": ["ยกเลิกการทำงาน"]}
+    assert engine._lock_box(box, hung=True)  # 无响应时只读到按钮字也按结构认（审查第 5 条）
+    assert engine._lock_box(dict(box, hung=True))
+    assert not engine._lock_box(box)  # 有响应：同样形状的框（查找框等）不按结构认
+
+
+def test_waits_in_one_document_have_a_total_limit(monkeypatch):
+    """各次等待加起来有上限（WAIT_TOTAL_ROUNDS × LOCK_WAIT_S）：前面已经等过的不再给，满了照规则交人。"""
+    from companion.express_operator import engine as E
+
+    monkeypatch.setattr(E, "LOCK_WAIT_S", 100)
+    monkeypatch.setattr(E, "WAIT_TOTAL_ROUNDS", 0.1)  # 总共 10 秒
+    recs, sim, site, _ = run_docs([samples()[0]], inject={"hung_no_box:party": 40})  # 一次就卡 20 秒
+    rec = recs[0]
+    assert (rec["outcome"], rec["reason"]) == ("need_human", "unknown_screen") and site.calls == []
+    assert [i["how"] for i in _issues(rec)] == ["timeout"] and _issues(rec)[0]["seconds"] < 15
+
+
+def test_a_half_typed_value_without_a_select_all_in_its_batch_is_retyped_whole_not_appended():
+    """AI 打字、下拉框表头这种 [type, wait] 批没有全选：打到一半无响应，重来前先补全选，不会变成 AB + ABC。"""
+    from _fake_express import PARTY
+
+    sim = FakeExpress(RECIPE.data, inject={"hung_on_type:P002": 6})
+    engine = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None)
+    engine.begin(samples()[1])
+    engine.ensure_form("HP")
+    engine.command("new")
+    sim._set_focus(("head", PARTY["HP"]))
+    reply = engine.act([{"do": "type", "text": "P002"}, {"do": "wait", "ms": 200}])
+    assert sim.head[PARTY["HP"]] == "P002" and sim.lost_chars == list("002")
+    assert len(reply["results"]) == 2 and all(r["ok"] for r in reply["results"])
+
+
+def test_a_key_run_cut_off_by_a_hang_sends_only_the_keys_that_did_not_go():
+    """``{ENTER 6}`` 发了 2 下 Express 无响应：恢复后只补 4 下（desk 回 ``rest``），不整串重发、不多按。"""
+    sent = []
+
+    class Desk:
+        def __init__(self):
+            self.calls = 0
+
+        def act(self, actions, windows=True):
+            sent.append([a.get("text", a["do"]) for a in actions])
+            main = {"hwnd": 1, "title": "Express", "owned": False, "texts": ["x"], "rect": [0, 0, 10, 10]}
+            if actions[0]["do"] == "responsive":
+                return {"results": [{"ok": True, "hung": False}], "windows": [main]}
+            self.calls += 1
+            if self.calls == 1:
+                return {"results": [{"ok": False, "refused": True, "hung": True, "rest": "{ENTER 4}"},
+                                    {"ok": False, "skipped": True}], "windows": [main]}
+            return {"results": [{"ok": True} for _ in actions], "windows": [main]}
+
+    engine = Engine(Desk(), RECIPE, None, sleep=lambda _s: None, clock=lambda: 0.0)
+    engine.begin(None, "HP")
+    engine.baseline = {1}
+    reply = engine.act([{"do": "keys", "text": "{ENTER 6}"}, {"do": "wait", "ms": 300}])
+    assert sent[0] == ["{ENTER 6}", "wait"] and sent[-1] == ["{ENTER 4}", "wait"]
+    assert len(reply["results"]) == 2 and all(r["ok"] for r in reply["results"])

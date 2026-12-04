@@ -259,9 +259,10 @@ class Session:
         return bool(mains) and not any(w.get("texts") for w in mains)
 
     def _main_hung(self) -> bool:
-        """Express 主窗口无响应（``desk.windows`` 的 ``hung``：``IsHungAppWindow``）：这时读不到状态栏，核不了公司。"""
+        """Express 主窗口无响应（``desk.windows`` 的 ``hung``：``IsHungAppWindow``），或这一轮没读全（``partial``：状态栏没读）：
+        这时核不了公司。"""
         main = self._main()
-        return bool(main and main.get("hung"))
+        return bool(main and (main.get("hung") or main.get("partial")))
 
     def _start_express(self) -> None:
         login = self.recipe.login

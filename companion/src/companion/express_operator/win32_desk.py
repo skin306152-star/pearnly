@@ -378,8 +378,11 @@ class WindowsDesk:
                     left, top = info["rect"][0], info["rect"][1]
                     kids.append([cls, r[0] - left, r[1] - top, r[2] - r[0], r[3] - r[1]])
                 if cls.startswith("msctls_statusbar"):
-                    # 状态栏写着「公司名 (账套路径) by 用户」，核对公司用；放最前，不受 40 个上限影响（无响应时读不了）
-                    if not hung and time.monotonic() < deadline:
+                    # 状态栏写着「公司名 (账套路径) by 用户」，核对公司用；放最前，不受 40 个上限、也不受读字总预算影响
+                    #（预算用完跳过它，开 Express 时就会误报「开着别的公司」）。无响应时读不了：标 partial，核公司的一方接着等
+                    if hung:
+                        partial = True
+                    else:
                         text = self.status_text(ch).strip()
                         if text:
                             status.append(text[:300])

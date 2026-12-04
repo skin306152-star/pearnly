@@ -13,7 +13,7 @@
 - 已有明细时按 Esc 或「取消」会直接存档（陷阱）；保存后单号变正式号；作废要确认框按「ตกลง」；
 - 弹窗：单位框、4079 / 4108（提醒）、1029（对方单号已存在）、陌生弹窗、4224（负库存拦）、-70（崩）；
 - Express 无响应（12-04 706 定因）：inject「hung_lock_at:party」= 供应商 / 客户回车后弹锁重试框、Express 无响应这么多次等待
-  （框没有标题、一个字都读不到，只有结构 ``kids``；回复带 ``hung``；发键 / 发字被拒 ``Hung``；读格子回空）；
+  （框没有标题、只读到按钮字「ยกเลิกการทำงาน」，其余靠结构 ``kids``；回复带 ``hung``；发键 / 发字被拒 ``Hung``；读格子回空）；
   「hung_no_box:party」= 同样无响应但没有新框；「hung_on_type:<值>」= 打这个值打到一半 Express 无响应（只落下第一个字）；
   「box_on_open」/「box_after_new」= 开单据窗口 / 新建之后弹 -330 授权框。无响应期间被要截图记一次 ``shots_while_hung``；
 - 时钟：``clock()`` 随假等待前进（引擎的等待时限按它算，测试不真等）。
@@ -179,8 +179,10 @@ class FakeExpress:
                 kids = [["Button", 20, 60, 420, 70], ["Static", 40, 85, 40, 20], ["Edit", 85, 75, 120, 36],
                         ["Static", 240, 85, 70, 20], ["Edit", 320, 75, 110, 36], ["Static", 80, 150, 140, 20],
                         ["Edit", 245, 145, 95, 36], ["Button", 155, 205, 145, 40], ["Static", 150, 25, 160, 20]]
+                # 无响应时不发消息的读法（InternalGetWindowText）只读到按钮字，标签与格子里的字都读不到（审查第 5 条）
                 out.append({"hwnd": d["hwnd"], "title": "", "cls": "#32770", "rect": [420, 690, 880, 955], "owned": True,
-                            "texts": [], "buttons": [], "kids": kids, "hung": True, "read": "none"})
+                            "texts": ["ยกเลิกการทำงาน"], "buttons": ["ยกเลิกการทำงาน"], "kids": kids, "hung": True,
+                            "read": "itext"})
                 continue
             out.append({"hwnd": d["hwnd"], "title": d["title"], "cls": "#32770", "rect": [700, 400, 1200, 560],
                         "owned": True, "texts": [d["text"]] + ["&" + b for b in d["buttons"]],
@@ -652,7 +654,7 @@ class FakeExpress:
                 self._type(a["text"][:1])
                 self.lost_chars += list(a["text"][1:])
                 self._go_hung(waits)
-                raise Hung("express not responding (typing)")
+                raise Hung("express not responding (typing)", partial=True)
             self._type(a["text"])
             return {}
         if op == "command":
