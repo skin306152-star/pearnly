@@ -128,6 +128,12 @@ class _FakeRunner:
         return False
 
 
+@pytest.fixture(autouse=True)
+def _temp_here(monkeypatch, tmp_path):
+    """runner 的临时目录（没撤干净时会留着给下次启动）建在本测试的目录里，不落到本机真的临时目录。"""
+    monkeypatch.setattr(W.tempfile, "tempdir", str(tmp_path))
+
+
 @pytest.fixture
 def runner(monkeypatch, tmp_path):
     exe = tmp_path / "cdx_reindex_runner.exe"
@@ -518,3 +524,68 @@ def test_a_committed_write_whose_folder_cannot_be_removed_is_never_undone_at_sta
     monkeypatch.setattr(W, "_undo_with_runner", lambda *a: calls.append(a) or True)
     monkeypatch.setattr(W, "_recovered", __import__("threading").Lock())
     assert W.recover_leftovers(min_age=0) == [] and calls == [] and not left.exists()
+
+
+# ---------------- 撤不干净时撤销日志留着（code review 1204 第 5 条） ----------------
+
+_JOURNAL = ["H|ARTRN|" + "00" * 32, "A|ARTRN|3|1", "D|ARTRN|2|AMOUNT=" + b"50".hex().upper() + ">" + b"55".hex().upper()]
+
+
+class _Journal(_FakeRunner):
+    """APPLY 写一份三行的撤销日志；UNDO 按给定文字回。"""
+
+    def __call__(self, cmd, action, folder=None):
+        result = super().__call__(cmd, action, folder)
+        if action == "APPLY":
+            Path(cmd[4]).write_text("\r\n".join(_JOURNAL) + "\r\n", encoding="ascii")
+        return result
+
+
+def _folders(tmp_path):
+    return list(tmp_path.glob(W.LEFTOVER_PREFIX + "*"))
+
+
+def test_an_unfinished_undo_keeps_only_the_failed_steps_for_the_next_start(book, runner, tmp_path, monkeypatch):
+    runner(_Journal("appended=ARTRN:3\napplied=.T.\n", undo_text=f"undo_failed={_JOURNAL[2]} lock\nundone=.F.\n"))
+    applied = W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
+    assert applied.rollback() is False
+    [left] = _folders(tmp_path)
+    # 已撤成的追加行不再撤第二次；没撤成的增量与写前表头留着
+    assert (left / "undo.txt").read_text().split() == [_JOURNAL[0], _JOURNAL[2]]
+    assert (left / W.ACCOUNT_FILE).exists() and not (left / W.MANUAL_FILE).exists()
+    # 本进程内不再撤第二次；下次启动（新进程）照留下的日志重撤
+    calls = []
+    monkeypatch.setattr(W, "_undo_with_runner", lambda *a: calls.append(a) or True)
+    monkeypatch.setattr(W, "_recovered", __import__("threading").Lock())
+    assert W.recover_leftovers(min_age=0) == [] and calls == []
+    monkeypatch.setattr(W, "_kept", set())
+    monkeypatch.setattr(W, "_recovered", __import__("threading").Lock())
+    assert len(W.recover_leftovers(min_age=0)) == 1 and len(calls) == 1 and not left.exists()
+
+
+def test_an_undo_that_stops_without_saying_which_steps_failed_is_left_for_a_person(book, runner, tmp_path, monkeypatch):
+    runner(_Journal("appended=ARTRN:3\napplied=.T.\n", undo_text=""))
+    applied = W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
+    assert applied.rollback() is False
+    [left] = _folders(tmp_path)
+    assert (left / W.MANUAL_FILE).exists() and len((left / "undo.txt").read_text().split()) == 3
+    calls = []
+    monkeypatch.setattr(W, "_undo_with_runner", lambda *a: calls.append(a) or True)
+    monkeypatch.setattr(W, "_kept", set())
+    monkeypatch.setattr(W, "_recovered", __import__("threading").Lock())
+    assert W.recover_leftovers(min_age=0) == [] and calls == [] and left.exists()
+
+
+def test_an_apply_the_runner_could_not_fully_undo_keeps_its_folder(book, runner, tmp_path):
+    runner(_Journal(f"conflict=index busy ARTRN\nundo_failed={_JOURNAL[1]} lock\nundone=.F.\n"))
+    with pytest.raises(W.ApplyError) as caught:
+        W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
+    assert caught.value.undone is False
+    [left] = _folders(tmp_path)
+    assert (left / "undo.txt").read_text().split() == [_JOURNAL[0], _JOURNAL[1]]
+
+
+def test_an_undone_write_leaves_no_folder(book, runner, tmp_path):
+    runner(_Journal("appended=ARTRN:3\napplied=.T.\n"))
+    applied = W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
+    assert applied.rollback() is True and _folders(tmp_path) == []

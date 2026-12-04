@@ -354,6 +354,8 @@ def _apply_with_runner(account_dir: Path, ops: Sequence[Op]) -> Applied:
         except ApplyError as exc:
             exc.timeout = late
             if exc.undone or "undone=" in text:
+                if not exc.undone:   # runner 自己撤了没撤干净：日志只留没撤成的步骤，目录留给下次启动重撤（第 5 条）
+                    _narrow_undo_log(undo, folder, text)
                 raise
             # runner 没说撤没撤（崩溃、没跑完、版本不认这个动作）：照它留下的撤销日志撤一遍；日志是空的就是什么都没写
             raise ApplyError(str(exc), undone=_undo_with_runner(account_dir, plan, undo, folder), timeout=late) from None
@@ -361,24 +363,59 @@ def _apply_with_runner(account_dir: Path, ops: Sequence[Op]) -> Applied:
         done = True
 
         def rollback() -> bool:
+            undone = False
             try:
-                return _undo_with_runner(account_dir, plan, undo, folder)
+                undone = _undo_with_runner(account_dir, plan, undo, folder)
+                return undone
             finally:
-                _remove(folder)
+                if undone:
+                    _remove(folder)
+                else:   # 没撤干净：撤销日志留着，下次启动按它重撤或转人工（code review 1204 第 5 条）
+                    _keep(folder)
 
         result._undo = rollback
         result._cleanup = lambda: _commit_folder(folder)
         return result
+    except ApplyError as exc:
+        if not exc.undone:
+            _keep(folder)
+            done = True
+        raise
     finally:
         if not done:
             _remove(folder)
 
 
 ACCOUNT_FILE = "account.txt"
+MANUAL_FILE = "manual"           # 撤回中途 runner 没说撤没撤（崩溃）：不知道哪步已撤，启动恢复不自动重撤，留给人核对
 COMMITTED_FILE = "committed"     # 读回无误的提交标记：目录没删干净时，启动恢复看到它只清目录、不撤回（code review 1204 第 4 条）
 RUNNER_PID_FILE = "runner.pid"   # 正在跑的 runner 进程号（APPLY / UNDO 各写一次，后写的盖前的）
 LEFTOVER_PREFIX = "pearnly-apply-"
 _recovered = threading.Lock()
+_kept: set = set()   # 本进程里没撤干净、留给下次启动的目录：本进程内不再撤第二次
+
+
+def _keep(folder: Path) -> None:
+    _kept.add(str(folder))
+    log.error("[shared-write] the undo did not finish; undo log kept in %s for the next start", folder.name)
+
+
+def _narrow_undo_log(undo: Path, folder: Path, text: str) -> None:
+    """没撤干净之后：撤销日志只留没撤成的步骤（``undo_failed=`` 报的那几行）和写前表头（``H``），下次启动只重撤这些——已撤成的
+    步骤撤第二次会出错（按增量加的栏会把之后别人加进去的数也减掉）。runner 没说哪几步没撤成（中途崩溃）：不知道哪步已撤，
+    标转人工（:data:`MANUAL_FILE`），启动恢复不自动重撤。"""
+    failed = {line[len("undo_failed="):].split(" ", 1)[0] for line in text.splitlines() if line.startswith("undo_failed=")}
+    try:
+        if "undone=.F." not in text or not failed or not undo.exists():
+            (folder / MANUAL_FILE).write_bytes(b"")
+            log.error("[shared-write] the undo in %s stopped without saying which steps failed; left for manual check",
+                      folder.name)
+            return
+        lines = [line.rstrip("\r") for line in undo.read_text(encoding="ascii", errors="replace").split("\n") if line.strip()]
+        keep = [line for line in lines if line.startswith("H|") or line in failed]
+        undo.write_text("".join(line + "\r\n" for line in keep), encoding="ascii")
+    except OSError:
+        log.exception("[shared-write] could not narrow the undo log in %s", folder.name)
 
 
 def _runner_alive(folder: Path) -> bool:
@@ -433,6 +470,11 @@ def recover_leftovers(*, min_age: float = 60.0) -> List[str]:
                 if not folder.is_dir() or time.time() - folder.stat().st_mtime < min_age:
                     continue
                 plan, undo, account = folder / "plan.txt", folder / "undo.txt", folder / ACCOUNT_FILE
+                if str(folder) in _kept:   # 本进程里刚没撤干净的：不再撤第二次
+                    continue
+                if (folder / MANUAL_FILE).exists():
+                    log.error("[shared-write] leftover %s needs a manual check (an undo stopped midway), left alone", folder.name)
+                    continue
                 if (folder / COMMITTED_FILE).exists():   # 写成、读回无误，只是上次删目录没删掉（文件正被杀毒 / 备份软件打开）
                     log.info("[shared-write] leftover %s was committed; folder removed, nothing undone", folder.name)
                     _remove(folder)
@@ -503,11 +545,16 @@ def _undo_with_runner(account_dir: Path, plan: Path, undo: Path, folder: Path) -
     try:
         _run_runner([str(cdx_reindex.runner_path()), "UNDO", str(account_dir), str(plan), str(undo),
                      str(ROW_LOCK_SECONDS), str(out)], "UNDO", folder)
-        text = out.read_text(encoding="cp874", errors="replace") if out.exists() else ""
     except Exception:
-        # runner 起不来（杀毒软件隔离 / 拦了没签名的 exe、权限）或输出读不到：一行都没撤，按没撤干净报（code review 1204 第 2 条）
+        # runner 起不来（杀毒软件隔离 / 拦了没签名的 exe、权限）：一行都没撤，按没撤干净报（code review 1204 第 2 条）；
+        # 撤销日志原样留着，下次启动整份重撤
         log.exception("[shared-write] undo runner failed to run; nothing undone")
         return False
+    try:
+        text = out.read_text(encoding="cp874", errors="replace") if out.exists() else ""
+    except OSError:
+        log.exception("[shared-write] could not read the undo runner output")
+        text = ""   # 跑了但不知道结果：按没撤干净、转人工（_narrow_undo_log）
     try:
         out.unlink()
     except OSError:
@@ -516,7 +563,10 @@ def _undo_with_runner(account_dir: Path, plan: Path, undo: Path, folder: Path) -
     if later:
         # 撤回时这几栏在我们写完后又被别人改过：数字栏减回了我们那一份，派生栏 / 文字 / 日期栏留了对方的值
         log.warning("[shared-write] undo met rows changed after us: %s", "; ".join(later)[:600])
-    return "undone=.T." in text
+    if "undone=.T." in text:
+        return True
+    _narrow_undo_log(undo, folder, text)
+    return False
 
 
 def _run_runner(cmd: List[str], action: str, folder: Optional[Path] = None) -> bool:
