@@ -100,7 +100,7 @@ def _options(connection, account_set_key=None):
     STATE["options_for"].append((connection, account_set_key))
     express = connection == "CONN-EX"
     return {"readers": [{"reader": f"PC1|{connection}", "label": "Office PC", "fresh": True,
-                         "roots": [{"id": "R1", "label": "S:\\Docs", "folders": ["2026\\buy", "2026\\sell"]}]},
+                         "roots": [{"id": "R1", "label": "S:\\Docs", "folders": STATE.get("folders", ["2026\\buy", "2026\\sell"])}]},
                         {"reader": f"PC2|{connection}", "label": "Laptop", "fresh": False, "roots": []}],
             "accounts": (None if STATE["reading"] else ACCOUNTS) if express else None,
             "departments": [{"code": "D1", "name": "Head office"}] if express else None}
@@ -252,7 +252,7 @@ class New(Base):
         found = run.answer(name, {"root": "R1", "target": "purchase:service"})
         self.assertEqual(sorted(set(self.asked(found)) & {"payment", "vat", "account", "department", "item"}),
                          ["account", "department", "payment", "vat"])
-        self.assertFalse(self.question(found, "folder")["required"])
+        self.assertTrue(self.question(found, "folder")["required"])   # 根目录答了接着问文件夹（要答）
         _name, found = self.walk(*NEW_EXPRESS)
         self.assertEqual(found["status"], "reviewing")
         lines = {line["key"]: line["value"] for line in found["review"]["lines"]}
@@ -273,14 +273,50 @@ class New(Base):
         run.confirm(_name, found["version"])
         self.assertEqual(len(self.calls("save_folder_task")), 1)   # 同一确定不存第二次
 
-    def test_folder_can_be_left_for_the_root_itself(self):
+    def test_folder_is_asked_after_the_root_even_when_the_rest_is_answered(self):
+        """12-05 真机：根目录与其余各题同一张卡答完，文件夹（原先可不答）没出就进了复核，存成根目录本身。"""
+        name, found = self.walk({"action": "new"},
+                                {"reader": "PC1|CONN-EX", "target": "purchase:service", "run_day": "5", "remind": "off",
+                                 "title": "Bills"},
+                                {"root": "R1", "run_time": "09:00"})
+        self.assertEqual(found["status"], "asking")
+        folder = self.question(found, "folder")
+        self.assertTrue(folder["required"])
+        self.assertEqual([(row["code"], row["name"]) for row in folder["options"]],
+                         [(".", "cowork.folder.rootItself"), ("2026\\buy", "2026\\buy"), ("2026\\sell", "2026\\sell")])
+        self.assertNotIn("preselected", folder)   # 根目录下有文件夹：不推荐
+        self.assertEqual(STATE["options_for"][-1], ("CONN-EX", "C:\\EX\\A"))   # 任务表单同一个 `rules.options`
+        self.assertEqual(_codes(run.answer(name, {"folder": "2026\\other"})), {"folder": "not offered"})
+        found = run.answer(name, {"folder": "2026\\sell"})
+        self.assertEqual(found["status"], "reviewing")
+        self.assertEqual({line["key"]: line["value"] for line in found["review"]["lines"]}["folder"], "2026\\sell")
+        run.confirm(name, found["version"])
+        self.assertEqual(self.calls("save_folder_task")[0]["folder"], "2026\\sell")
+
+    def test_folder_search_pages_on_the_server(self):
+        name, found = self.walk({"action": "new"}, {"reader": "PC1|CONN-EX"}, {"root": "R1"})
+        self.assertEqual([row["code"] for row in guide.folder_options(
+            {"session": SESSION, "answers": {"action": "new", "reader": "PC1|CONN-EX", "root": "R1"}}, txt="sell")["options"]],
+            ["2026\\sell"])
+        page = guide.folder_options({"session": SESSION, "answers": {"action": "new", "reader": "PC1|CONN-EX", "root": "R1"}},
+                                    start=1, page_length=1)
+        self.assertEqual(([row["code"] for row in page["options"]], page["more"]), (["2026\\buy"], True))
+
+    def test_folder_can_be_the_root_itself(self):
         answers = [dict(given) for given in NEW_EXPRESS]
-        answers[3].pop("folder")
+        answers[3]["folder"] = "."
         name, found = self.walk(*answers)
         self.assertEqual({line["key"]: line["value"] for line in found["review"]["lines"]}["folder"],
                          "cowork.folder.rootItself")
         run.confirm(name, found["version"])
         self.assertEqual(self.calls("save_folder_task")[0]["folder"], "")
+
+    def test_a_root_without_folders_still_asks_and_suggests_the_root_itself(self):
+        STATE["folders"] = []
+        name, found = self.walk({"action": "new"}, {"reader": "PC1|CONN-EX"}, {"root": "R1"})
+        folder = self.question(found, "folder")
+        self.assertEqual(([row["code"] for row in folder["options"]], folder.get("preselected")), (["."], "."))
+        self.assertNotIn("folder", run.view(self.docs[name])["card"]["answers"])   # 推荐不当答案，点了才算
 
     def test_stock_sales_asks_income_account_department_and_item(self):
         name, found = self.walk({"action": "new"}, {"reader": "PC1|CONN-EX"}, {"root": "R1", "target": "sales:stock"})
@@ -301,7 +337,7 @@ class New(Base):
         self.assertEqual([row["code"] for row in self.question(found, "target")["options"]],
                          ["purchase:cash", "purchase:credit", "sales:cash", "sales:credit"])
         name, found = self.walk({"action": "new"}, {"reader": "PC1|CONN-MR"},
-                                {"root": "R1", "target": "purchase:credit", "run_day": "3"},
+                                {"root": "R1", "target": "purchase:credit", "run_day": "3"}, {"folder": "."},
                                 {"run_time": "10:00", "remind": "off", "title": "MR"})
         self.assertEqual(found["status"], "reviewing")
         run.confirm(name, found["version"])

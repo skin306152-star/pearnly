@@ -2,7 +2,8 @@
 
 ``GUIDES`` 是纯字面量（闸门按源码读）。第一题「做什么」，各分支用 ``when`` 分开：
 
-- 新建 / 修改：账套（本对话账套，没定才问；修改用任务原来的）→ 电脑 → 根目录 → 文件夹（可不选 = 根目录本身）→ 去向（方向与入账
+- 新建 / 修改：账套（本对话账套，没定才问；修改用任务原来的）→ 电脑 → 根目录 → 文件夹（要答：「根目录本身」或其下文件夹，同任务
+  表单那个必填下拉）→ 去向（方向与入账
   类型，MR.ERP 是现赊）→ 默认处理（各项可不选 = 遇到时停下问一次，同网页）→ 每月运行日 → 运行时间 → 提醒（开时问提醒时刻）
   → 名称 → 复核 → 确定。修改时各步推荐任务现值（点了才算）。
 - 启用 / 停用 / 提醒：任务 →（提醒：开关与提醒时刻）→ 确定。
@@ -40,6 +41,8 @@ REMIND_SLOTS, REMIND_DAYS = 3, 7                           # 同任务服务 `co
 RUN_STATUSES = {ENABLE: (0,), DISABLE: (1,), RUN: (1,)}   # 启用只列停用的；停用、立即运行只列启用中的
 DRAFT_SEP = "@"
 NEW_TASK = "__new__"   # 新建时「任务」一步的值
+# 「文件夹」一步选根目录本身的码：任务服务存空串（`contracts.folder`），引擎把空串当没答；「.」不会是文件夹名（`contracts.folder` 拒收）
+ROOT_ITSELF = "."
 
 
 @contextlib.contextmanager
@@ -298,16 +301,32 @@ def root_default(ctx):
     return _suggest(_current(ctx).get("root_id"))
 
 
-def folder_options(ctx, txt="", start=0, page_length=20, codes=None):
-    """根目录下的文件夹（电脑报上来的那份，有上限，内存里搜索分页）；不选 = 根目录本身。"""
+def _folders(ctx) -> list:
+    """选中根目录下的文件夹（任务表单同一份 `rules.options`：电脑报上来的那份，有上限）。"""
     wanted = str(_answer(ctx, "root"))
     root = next((root for root in _roots(ctx) if str(root["id"]) == wanted), {})
-    rows = [{"code": str(folder), "name": str(folder)} for folder in root.get("folders") or () if str(folder or "")]
+    return [str(folder) for folder in root.get("folders") or () if str(folder or "")]
+
+
+def folder_options(ctx, txt="", start=0, page_length=20, codes=None):
+    """文件夹（同任务表单那个必填下拉）：「根目录本身」+ 其下各文件夹；内存里搜索分页。"""
+    rows = [{"code": ROOT_ITSELF, "name": _("cowork.folder.rootItself")},
+            *({"code": folder, "name": folder} for folder in _folders(ctx))]
     return _only(rows, codes) if codes is not None else _page(rows, txt, start, page_length)
 
 
 def folder_default(ctx):
-    return _suggest(_current(ctx).get("folder"))
+    """修改：任务原来的文件夹（根目录没换时）；新建：根目录下没有文件夹时推荐「根目录本身」（同表单只有一项时选上），其余不推荐。"""
+    current = _current(ctx)
+    if current:
+        same = str(current.get("root_id") or "") == str(_answer(ctx, "root"))
+        return _suggest((current.get("folder") or ROOT_ITSELF) if same else None)
+    return None if _folders(ctx) else _suggest(ROOT_ITSELF)
+
+
+def _folder(value) -> str:
+    """任务服务存的文件夹：根目录本身存空串。"""
+    return "" if value in (None, "", ROOT_ITSELF) else str(value)
 
 
 # ── 去向与默认处理 ──────────────────────────────────────────────────────────────
@@ -522,7 +541,7 @@ def _payload(ctx, values) -> dict:
     direction, second = _target(ctx)
     express = _adapter(ctx) == EXPRESS
     out = {"title": values["title"], "connection": connection, "account_set_key": key, "direction": direction,
-           "reader": values["reader"], "root_id": values["root"], "folder": values.get("folder") or "",
+           "reader": values["reader"], "root_id": values["root"], "folder": _folder(values.get("folder")),
            "run_day": int(values["run_day"]), "run_time": values["run_time"], "remind": values.get("remind") == ON,
            ("posting_kind" if express else "payment"): second}
     if values.get("task") and values["task"] != NEW_TASK:
@@ -552,7 +571,7 @@ def review(ctx, draft) -> dict:
             _line("book", key + "book", _name_of(ctx, book_options, _book(ctx)), "book" if action == NEW else None),
             _line("reader", key + "reader", _name_of(ctx, reader_options, values.get("reader")), "reader"),
             _line("root", key + "root", _name_of(ctx, root_options, values.get("root")), "root"),
-            _line("folder", key + "folder", values.get("folder") or _("cowork.folder.rootItself"), "folder"),
+            _line("folder", key + "folder", _folder(values.get("folder")) or _("cowork.folder.rootItself"), "folder"),
             _line("target", key + "target", _name_of(ctx, target_options, values.get("target")), "target")]
         out["lines"] += [_line(kind, key + kind, _name_of(ctx, options, values[kind]), kind)
                          for kind, options in DEFAULT_OPTIONS if values.get(kind)]
@@ -648,7 +667,7 @@ GUIDES = [
           "when": {"key": "action", "in": ["new", "update"]},
           "options": "pearnly_cowork.assistant.guided.folder_task.root_options",
           "default": "pearnly_cowork.assistant.guided.folder_task.root_default"},
-         {"key": "folder", "input": "choice", "rule": "always", "search": True, "required": False, "after": ["root"],
+         {"key": "folder", "input": "choice", "rule": "always", "search": True, "after": ["root"],
           "when": {"key": "action", "in": ["new", "update"]},
           "options": "pearnly_cowork.assistant.guided.folder_task.folder_options",
           "default": "pearnly_cowork.assistant.guided.folder_task.folder_default"},
