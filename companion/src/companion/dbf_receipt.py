@@ -57,6 +57,7 @@ from . import account_lock
 from . import account_rules
 from . import cdx_lookup
 from . import docno
+from . import express_repair
 from . import cdx_reindex
 from . import dbf_schema as S
 from . import fiscal_period
@@ -605,6 +606,7 @@ def write_receipt(payload: Dict[str, Any], account_dir, *, userid: str = S.PEARN
         return DbfWriteResult(False, error_code=_error_code(exc), error=str(exc), evidence=exc.evidence)
     since = _table_sizes(account_dir, _VERIFY_TABLES + ((BANK_TABLE,) if plan.bank else ()))
     missing_since = W.heads_since(account_dir)
+    repair_since = express_repair.window(account_dir)   # Express 丢行自动补齐的起点（写后排一次）
     clock.lap("plan")
     # 探占用紧挨着写（12-03 NLT）。Express 开着单据窗口（共享打开这些表）照写：共享增量写与 Express 同一套锁（VFP 锁方案，锁表头追加、
     # 锁行改），写完再核写入时段内别人新存的凭证（:func:`express_unbalanced`）。只有被独占打开（重算、期末结账、重建索引、PACK 这类
@@ -658,8 +660,9 @@ def write_receipt(payload: Dict[str, Any], account_dir, *, userid: str = S.PEARN
     if others:
         log.warning("[shared-write] vouchers saved meanwhile do not balance: %s", others)
         notes = {**(notes or {}), NOTE_EXPRESS_UNBALANCED: others}
-    missing = W.express_missing(account_dir, missing_since,
-                                {table.upper(): set(numbers) for table, numbers in _by_table(applied.appended).items()})
+    mine = {table.upper(): set(numbers) for table, numbers in _by_table(applied.appended).items()}
+    missing = W.express_missing(account_dir, missing_since, mine)
+    express_repair.schedule(account_dir, repair_since, mine)
     if missing:   # 写入时段内别人新存的单分录整张缺了（Express 抢索引 / 表头锁只试一次）：只报，不动它的单
         log.warning("[shared-write] documents saved meanwhile have no journal lines: %s", missing)
         notes = {**(notes or {}), W.NOTE_EXPRESS_NO_LINES: missing}
