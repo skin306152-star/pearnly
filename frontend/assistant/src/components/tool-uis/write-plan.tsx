@@ -8,8 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Marquee } from "@/components/ui/marquee";
 import { co, op } from "@/i18n";
 import { formatAmount } from "@/lib/companies";
-import { parseResult } from "@/lib/step-subject";
-import { docTitle, reasonText } from "./operator-shared";
+import { docTitle, reasonText, resultOf } from "./operator-shared";
 import { StepRow } from "./steps";
 
 export const WRITE_PLAN = "pearnly_write_plan";
@@ -20,12 +19,10 @@ export type SkippedDoc = {
   doc_id: string; reason?: string; reason_text?: string; ref?: string; party?: string; date?: string; total?: number | string;
 };
 
-/** 计划结果里跳过的单与总张数（读不出回空）。对话里的工具结果是 ``{text, isError}``（reducer 的 ToolResultPayload，JSON 在 text 里，
- *  12-04 真机：只认字串 / 对象时一张都读不出、卡不出）；也认 JSON 字串与已解析的对象。 */
+/** 计划结果里跳过的单与总张数（读不出回空）。取值走代录卡片共用的 ``resultOf``：对话里的工具结果是 ``{text, isError}``
+ *  （JSON 在 text 里；12-04 真机：这里另写一套只认字串 / 对象，一张都读不出、卡不出），也认 JSON 字串。 */
 export function skippedOf(result: unknown): { docs: SkippedDoc[]; count: number } {
-  const payload = result && typeof result === "object" && typeof (result as { text?: unknown }).text === "string"
-    && !("skipped" in (result as object)) ? (result as { text: string }).text : result;
-  const found = typeof payload === "string" ? parseResult(payload) : payload;
+  const found = resultOf<{ skipped: unknown; skipped_count: unknown }>(result);
   if (!found || typeof found !== "object") return { docs: [], count: 0 };
   const raw = (found as { skipped?: unknown }).skipped;
   const docs = Array.isArray(raw)

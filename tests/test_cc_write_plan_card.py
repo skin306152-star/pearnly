@@ -34,11 +34,10 @@ const result = JSON.stringify({
   ],
 });
 
-// 读结果：字串或对象都认；总张数按 skipped_count（不少于列出的张数）
+// 读结果（走共用的 resultOf）：JSON 字串与对话里的 {text, isError}；总张数按 skipped_count（不少于列出的张数）
 const found = skippedOf(result);
 assert.equal(found.docs.length, 7);
 assert.equal(found.count, 7);
-assert.equal(skippedOf(JSON.parse(result)).docs.length, 7);
 // 对话里真实的形状：{text, isError}（JSON 在 text 里；12-04 真机只认字串时卡不出）
 assert.equal(skippedOf({ text: result, isError: false }).count, 7);
 assert.equal(writePlanCard({ toolName: "pearnly_write_plan", result: { text: result, isError: false } }), true);
