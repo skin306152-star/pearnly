@@ -346,6 +346,17 @@ def test_an_unbalanced_express_voucher_is_reported_once(tmp_path, monkeypatch):
     assert W.NOTE_EXPRESS_UNBALANCED not in _write_one(folder, "RR2").notes
 
 
+def test_a_voucher_our_write_completes_is_not_reported(tmp_path, monkeypatch):
+    """自动补齐补上 Express 丢的那一行（本批追加的就是那张凭证的行）：补平了，写后核对不该报它不平（code review 12-04）。"""
+    folder = _journal(tmp_path)
+    monkeypatch.setattr(W.time, "sleep", lambda s: None)
+    assert W.NOTE_EXPRESS_UNBALANCED not in _write_one(folder, "RR1").notes
+    _express_saves(folder, "IV160", 10.7)   # Express 存的 IV160 只有借方（贷方那行丢了）
+    rec = W.Recorder(folder)
+    rec.append("GLJNLIT", {"VOUCHER": "IV160", "TRNTYP": "1", "AMOUNT": 10.7})   # 补上丢的贷方
+    assert W.NOTE_EXPRESS_UNBALANCED not in W.commit(rec).notes
+
+
 def test_a_voucher_express_saved_after_our_check_is_reported_by_the_next_write(tmp_path, monkeypatch):
     """核对窗口之后 Express 才存的不平凭证：下一张 CC 单从上次读到的行接着看，报出来。"""
     folder = _journal(tmp_path)

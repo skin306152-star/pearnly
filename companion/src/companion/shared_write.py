@@ -972,11 +972,18 @@ def express_unbalanced(account_dir, since: int, ours, *, recheck: float = RECHEC
         return out
 
     def scan(table, start: int, reported: set) -> Dict[str, List[Decimal]]:
-        rows = [table[index] for index in range(start, len(table)) if index + 1 not in ours]
+        # 挑嫌疑只看别人的行（本批追加的不算「别人新存」）；整张重算时本批的行照算——补齐（express_repair）补上的那一行就是本批追加的，
+        # 不算进去会把刚补平的凭证报成不平（code review 12-04）
+        window = list(range(start, len(table)))
+        rows = [table[index] for index in window if index + 1 not in ours]
         bad = {v: pair for v, pair in sums_of(table, rows).items() if pair[0] != pair[1] and v not in reported}
+        if bad:
+            mine = [table[index] for index in window if index + 1 in ours and str(table[index]["VOUCHER"] or "").strip() in bad]
+            rows = rows + mine
+            bad = {v: pair for v, pair in sums_of(table, rows).items() if v in bad and pair[0] != pair[1]}
         if bad:   # 起点前回看一段（按行号直读，不经索引），把跨过起点的凭证的全部未删行算进来重算
             back = [table[index] for index in range(max(0, start - VOUCHER_BACK), start)
-                    if index + 1 not in ours and str(table[index]["VOUCHER"] or "").strip() in bad]
+                    if str(table[index]["VOUCHER"] or "").strip() in bad]
             whole = sums_of(table, back + rows)
             for voucher in list(bad):
                 pair = whole.get(voucher)
@@ -987,8 +994,7 @@ def express_unbalanced(account_dir, since: int, ours, *, recheck: float = RECHEC
         if bad:   # 仍不平（少见）：Express 改旧单时把分录追加在远处（真账套 TEST RR0000110 隔 745 行）→ 按索引取全再裁定一次
             found = cdx_lookup.find_many(account_dir, JOURNAL, "VOUCHER", sorted(bad))
             if found is not None:
-                whole = sums_of(table, [r for r in cdx_lookup.records(table, [n for hits in found.values() for n in hits])
-                                        if recno(r) not in ours])
+                whole = sums_of(table, list(cdx_lookup.records(table, [n for hits in found.values() for n in hits])))
                 for voucher in list(bad):
                     pair = whole.get(voucher)
                     if pair is None or pair[0] == pair[1]:
