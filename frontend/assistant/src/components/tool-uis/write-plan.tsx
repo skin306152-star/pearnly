@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Marquee } from "@/components/ui/marquee";
 import { co, op } from "@/i18n";
 import { formatAmount } from "@/lib/companies";
-import { docTitle, reasonText, resultOf } from "./operator-shared";
+import { docTitle, goneLabel, reasonText, resultOf } from "./operator-shared";
 import { StepRow } from "./steps";
 
 export const WRITE_PLAN = "pearnly_write_plan";
@@ -17,7 +17,11 @@ export const SKIPPED_ROWS = 5;
 
 export type SkippedDoc = {
   doc_id: string; reason?: string; reason_text?: string; ref?: string; party?: string; date?: string; total?: number | string;
+  state?: string; docnum?: string;
 };
+
+/** 写入计划跳过原因：代录列出过、已不在待录清单里（服务端 write_plan.SKIP_LEFT，带 state / docnum）。 */
+const GONE = "no_longer_waiting";
 
 /** 计划结果里跳过的单与总张数（读不出回空）。取值走代录卡片共用的 ``resultOf``：对话里的工具结果是 ``{text, isError}``
  *  （JSON 在 text 里；12-04 真机：这里另写一套只认字串 / 对象，一张都读不出、卡不出），也认 JSON 字串。 */
@@ -43,7 +47,8 @@ export function skippedLine(doc: SkippedDoc): { title: string; detail: string; r
   return {
     title: docTitle(doc, doc.doc_id),
     detail: [doc.date ?? "", total].filter(Boolean).join(" · "),
-    reason: (doc.reason_text ?? "").trim() || reasonText(doc.reason),
+    // 列出过、已不在待录清单里的：按它此刻的样子说（已入账带 Express 单号 / 等待 / 失败……，同代录资料步骤的 goneLabel）
+    reason: (doc.reason_text ?? "").trim() || (doc.reason === GONE ? goneLabel(doc) : reasonText(doc.reason)),
   };
 }
 

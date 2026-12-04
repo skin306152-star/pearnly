@@ -59,6 +59,11 @@ const bare = skippedLine(found.docs[1]);
 assert.ok(!bare.title.includes("I:LI"), bare.title);
 assert.ok(bare.reason.length > 0);
 
+// 列出过、已不在待录清单里的（no_longer_waiting）：按此刻的样子说（已入账带 Express 单号），不是「需要处理」（12-04 真机）
+const gone = skippedLine({ doc_id: "I:LI-231302", reason: "no_longer_waiting", state: "saved", docnum: "HP0000099", ref: "W5NEW", party: "ACME" });
+assert.equal(gone.title, "W5NEW · ACME");
+assert.ok(gone.reason.includes("HP0000099"), gone.reason);
+
 // 单独成卡：只认写入计划、只在这次有跳过时
 assert.equal(writePlanCard({ toolName: "pearnly_write_plan", result }), true);
 assert.equal(writePlanCard({ toolName: "pearnly_write_plan", result: JSON.stringify({ skipped: [], skipped_count: 0 }) }), false);

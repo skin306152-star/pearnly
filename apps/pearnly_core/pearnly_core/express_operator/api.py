@@ -220,8 +220,9 @@ def waiting(company, period, again, task="", details=None) -> tuple[list, dict, 
         # 这次代录列出过、之后被直写写进账本的：照「同一张票已写进账本」跳过，带单号（不凭空消失，主会话 11-24）
         snapshot = listed.remember(str(task), company, rows)
         for row in listed.gone(company, snapshot, [row["doc_id"] for row in rows]):
-            skipped.append({"doc_id": row["doc_id"], "reason": listed.ENTERED, "docnum": row["docnum"]} if row["state"] == "saved"
-                           else {"doc_id": row["doc_id"], "reason": listed.LEFT, "state": row["state"]})
+            seen = {key: row[key] for key in ("ref", "party") if row.get(key)}  # 计划卡逐张列：单号与对方（快照里记的）
+            skipped.append({"doc_id": row["doc_id"], "reason": listed.ENTERED, "docnum": row["docnum"], **seen} if row["state"] == "saved"
+                           else {"doc_id": row["doc_id"], "reason": listed.LEFT, "state": row["state"], **seen})
         # 记账到此为止，提交后再判（11-25 回归，main 4eb0b2499：Cowork 代录确定「未完成」）。上面这段会写：快照第一次记进某张单
         # （`listed.remember`）、读不到现状时记一条错误日志（`listed.gone`）；下面的判定是只读的，Cowork 判定开头要结束读快照
         # （`precheck_source.document` → `transaction.snapshot.require_clean`），见到没提交的写就拒（PendingWrites）。
@@ -291,10 +292,13 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
             outside = [doc_id for doc_id in doc_ids if doc_id not in known]
             fresh, fresh_groups = [], {}
             if outside:
-                # 不带 task：带 task 时 waiting 会记快照并提交，放掉上面锁住的任务行（两路同时交单只交出一路的保护就没了）；
-                # 这次不录、列出后被写掉的过滤写入计划已按任务做过，这里只认此刻仍在待录清单里
-                waiting_ids, fresh_groups, _held = waiting(company, found["period"], [str(d) for d in again])
-                fresh = [doc_id for doc_id in outside if doc_id in set(waiting_ids)]
+                # 只认此刻仍在这家这个月的待录清单里（资料行，不判写账前置）：能不能写、这次不录、列出后被写掉的，写入计划已按
+                # 任务判过。不走 waiting：它要记快照并提交（会放掉上面锁住的任务行），还会预检整份待录清单——清单里别的单读坏了
+                # 会让这一张也开始不了（12-04 真机：另一张数量是 abc 的销售单，补录的那张「工具执行失败」）
+                rows = {str(row["doc_id"]): row for row in source_rows(company, found["period"]) if row.get("group") != "skip"}
+                fresh = [doc_id for doc_id in outside if doc_id in rows]
+                fresh_groups = {doc_id: str(rows[doc_id].get("group") or rows[doc_id].get("kind") or "") for doc_id in fresh
+                                if rows[doc_id].get("group") or rows[doc_id].get("kind")}
             results, skipped = tasks.rehand(locked, doc_ids, answers, again, fresh=fresh, groups=fresh_groups)
             return {"batch": locked.name, "results": results, "skipped": skipped,
                     **({} if results else {"status": NOTHING_HANDED_IN})}

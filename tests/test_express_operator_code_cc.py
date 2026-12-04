@@ -1072,7 +1072,8 @@ class ListedDocumentsStayListedTests(Base):
         self.written_directly("D2", "RR0000101")
         planned, _groups, skipped = api.waiting("CO-1", "2026-10", [], task=self.task)
         self.assertEqual(planned, ["D1", "D3"])
-        self.assertEqual(skipped, [{"doc_id": "D2", "reason": "already_entered", "docnum": "RR0000101"}])
+        # 另带单号与对方（快照里记的）：写入计划卡逐张列（12-04）
+        self.assertEqual(skipped, [{"doc_id": "D2", "reason": "already_entered", "docnum": "RR0000101", "ref": "PO-D2", "party": "T001"}])
         page = api.documents("CO-1", "2026-10", task=self.task)
         self.assertEqual([row["doc_id"] for row in page["documents"]], ["D1", "D3"])
         self.assertEqual(page["gone"], [{"doc_id": "D2", "group": "purchase", "ref": "PO-D2", "party": "T001",

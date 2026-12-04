@@ -87,6 +87,36 @@ class LeftOutWaitingTests(unittest.TestCase):
         self.assertEqual(details["I:LI-2"], {"ref": "W9LO-02", "party": "ACME", "date": "2026-10-03", "total": 214})
         self.assertEqual(set(details), {"I:LI-1", "I:LI-2", "P:PI-9"})
 
+    def test_handing_in_a_document_outside_a_started_task_does_not_precheck_the_whole_waiting_list(self):
+        # 12-04 真机（op_mr51nmtuln）：任务录 A 时说「B 也录」，交单时为认 B 还在不在待录去预检了整份清单，清单里另一张读坏的
+        # 销售单（数量 abc）抛错，B「工具执行失败」——只认资料行，不预检；B 作为新行交进同一任务，分组照资料行
+        frappe = sys.modules["frappe"]
+        frappe.PermissionError = PermissionError
+        self.api.products.enabled = lambda: True
+        self.api.products.allowed = lambda user, company: True
+
+        def precheck(company, ids):
+            raise ValueError("a broken document in the waiting list")
+
+        self.api.products.precheck = precheck
+        locked = types.SimpleNamespace(name="t1", company="CO-1", status="queued", get=lambda key, default=None: [])
+        frappe.get_doc = lambda *a, **k: locked
+        tasks = self.api.tasks
+        tasks._own_name = lambda name, for_update=False: name
+        tasks.view = lambda doc: {"period": "2026-10"}
+        tasks.expired = lambda doc: False
+        handed = {}
+
+        def rehand(doc, doc_ids, answers=None, again=(), fresh=(), groups=None):
+            handed.update(doc_ids=list(doc_ids), fresh=list(fresh), groups=dict(groups or {}))
+            return [{"doc_id": d, "status": "queued"} for d in fresh], []
+
+        tasks.rehand = rehand
+        out = self.api.start("CO-1", ["I:LI-2", "I:LI-404"], task="t1")
+        self.assertEqual(handed["fresh"], ["I:LI-2"])          # 还在待录的交进任务；不在清单里的不交
+        self.assertEqual(handed["groups"], {"I:LI-2": "purchase"})
+        self.assertEqual(out["results"], [{"doc_id": "I:LI-2", "status": "queued"}])
+
     def test_only_this_task_counts_and_without_a_task_nothing_is_left_out(self):
         self.assertEqual(self.api.waiting("CO-1", "2026-10", [])[0], ["I:LI-1", "I:LI-2"])            # 没有任务（直写）不读
         self.assertEqual(self.api.waiting("CO-1", "2026-10", [], task="t2")[0], ["I:LI-1", "I:LI-2"])  # 别人的任务不算
