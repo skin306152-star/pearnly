@@ -128,3 +128,24 @@
 - **取任务线程串行**：一张代录单在等（最长 120 秒 + 收尾）时，同一台电脑别的成员的心跳照旧要等它（现有设计，主会话 C4 选了小改）。
 - `InternalGetWindowText` 对编辑格只能拿到建窗口时的字：锁框里的文件名 / 行号在无响应时读不到，只有标签。
 - 前台做法（非后台）截图走屏幕 DC，不受 Express 卡住影响，没有加线程限时。
+
+## code-review（medium，12-04）结论与处理
+
+分支已由主会话变基到 origin/main 并推送为 `f400560ba`（新单测里的真实服务器名 / 电脑名被公开扫描拦，已改成占位
+`\\server\ACCOUNT\TEST`、`USER`；以后测试数据一律用占位值）。审查各条处理如下（都在本分支后续提交里）：
+
+| # | 问题 | 处理 |
+|---|---|---|
+| 1 | 批次暂停循环、断线等待只 sleep 不刷新进展时标，约 150 秒被判卡死重启取任务线程 | 已修：`Runner` 的 sleep 包一层，每次等之前按这一下的时长 `mark(hold_s=秒数+30)`、等完再 `mark()`，暂停、断线、等开始时刻都覆盖。单测 `test_watchdog.py` |
+| 2 | MR.ERP 代录不刷新进展时标，被 `_beating` 包住，一张超约 150 秒没调 AI 就会被重启 | 已修（首选做法）：`ProcessDesk.call` / `LocalDesk.call` 每次调用前按 `timeout+40` 预留、回来再刷新；MR.ERP 等人循环每轮刷新。CC 窗口取实时画面 / 「查看」（带 `wait`）不刷新，不替卡住的录单报活。单测 `test_watchdog.py` |
+| 3 | `_gave_up` 收尾时不清零：锁超时后收尾 / 关 Express 时 Express 忙几秒，读超时被误读成「不在编辑中」，可能截半截单或漏作废 | 已修：拆成 `_no_wait`（不再等）与 `_keep_reason`（原因不改写）。`abandon` 确认 Express 不再挡着（问一声有响应、没有锁框）就清 `_no_wait`，`settle_open` 开头也清；`_leave` 仍按 `_keep_reason` 跳过 `unsaved_open`。单测：锁超时停下、锁放开后收尾时 Express 又忙几秒，照等照重读、取消干净，原因仍 `record_locked` |
+| 4 | 没有全选的打字批（AI 打字、下拉框表头 `[type, wait]`）打到一半整批重来会重复半截（AB+ABC→ABABC）；`{KEY n}` 中途无响应会多按 | 已修：desk 的 `Hung` 带 `partial`（打字已落下几个字）和 `rest`（一串键还没发的部分）；引擎恢复后：打字半截先补一次全选（后台做法的全选是发消息，下拉框也安全）再从这个动作重打，补的全选结果不回给调用方；一串键只补 `rest`（`{ENTER 6}` 发了 2 下只补 `{ENTER 4}`）。后台 `key_combo` 的重复改成一次 `{NAME n}`。单测：引擎与 desk 两层 |
+| 5 | 只在「一个字都读不到」时按结构认锁框，但无响应时 `InternalGetWindowText` 读得到按钮字 ยกเลิกการทำงาน，于是认不出、满 120 秒报 `unknown_screen` | 已修：按结构认只看「Express 无响应」（等待里问到的结果，或这个窗口 `IsHungAppWindow`），不看有没有字；Express 有响应时一律不按结构认（不把同样形状的查找框误认成锁框）。假 Express 的锁框改成只读到按钮字，原有的锁超时用例照样报 `record_locked`；另有单测核「有响应不按结构认」 |
+| 6 | `answer_held` 回 `busy` 时答案丢 | 已做（简单）：批次把答案留在本机，下一次「留着等人」检查（`still_held`）再点，点前照样核框没变、按钮还在；点上了就清掉。单测 `test_operator_batch.py` |
+| 7 | 读字总预算用完会跳过状态栏且不标 partial，开 Express 时可能报 `company_mismatch` | 已修：状态栏不受读字总预算限制（总是读），无响应读不了时标 `partial`；session 遇主窗口 `hung` 或 `partial` 不下「开着别的公司」的结论、接着等。单测 `test_operator_bg_hung.py` |
+| 8 | 开单据窗口时一闪而过的临时框会被提前当弹框查 | 不修，列入遗留：复测时对照 `operator wait start` / 窗口清单核实是否真有这种临时框 |
+| 9 | 120 秒按每次等待分别计时，`_desk_act`「等到恢复后重试」无总上限 | 已修：每张单各次等待累计（`_waited_total`），上限 `WAIT_TOTAL_ROUNDS`（3）× `LOCK_WAIT_S`；前几次用掉的不再给，满了照同样规则交人（锁框 `record_locked`，否则 `unknown_screen`）。读超时假象另有连续 3 次照原样回的保护。单测 |
+
+审查后的遗留补充：
+- 第 8 条：开单据窗口时的临时框（复测核对窗口清单）。
+- `settle_open` 清了「不再等」后，关 Express 前若 Express 仍挡着，会在这张单剩下的总等待额度内再等（最多到总上限），比不等多花时间，换的是不留半截单。
