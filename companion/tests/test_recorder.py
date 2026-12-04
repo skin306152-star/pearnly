@@ -575,3 +575,29 @@ def test_lines_whose_head_is_far_back_are_settled_by_the_head_index(tmp_path, mo
     monkeypatch.setattr(W, "apply", express_adds_lines_to_an_old_voucher)
     assert W.NOTE_EXPRESS_NO_LINES not in _write_one(folder, "RR2").notes
 
+
+
+def test_a_written_document_stands_when_scheduling_the_repair_fails(book, monkeypatch):
+    """code review 1204 第 9 条：写成、丢掉撤销日志之后排补齐出错（落盘清单坏了 / 起不了线程）只记日志，不把写成的单报成失败。"""
+    from companion import express_repair
+
+    def broken(*_a, **_k):
+        raise ValueError("pending file")
+
+    monkeypatch.setattr(express_repair, "schedule", broken)
+    monkeypatch.setattr(W, "express_missing", broken)
+    rec = W.Recorder(book)
+    rec.append("ARTRN", {"DOCNUM": "RE1"})
+    applied = W.commit(rec)
+    assert applied.appended and [row["DOCNUM"].strip() for _d, row in _rows(book)][-1] == "RE1"
+
+
+def test_a_repair_window_that_cannot_be_read_does_not_stop_the_write(book, monkeypatch):
+    from companion import express_repair
+
+    calls = []
+    monkeypatch.setattr(express_repair, "window", lambda account_dir: 1 / 0)
+    monkeypatch.setattr(express_repair, "schedule", lambda *a, **k: calls.append(a))
+    rec = W.Recorder(book)
+    rec.append("ARTRN", {"DOCNUM": "RE2"})
+    assert W.commit(rec).appended and calls and calls[0][1] == {}
