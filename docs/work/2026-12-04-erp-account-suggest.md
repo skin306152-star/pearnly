@@ -6,9 +6,9 @@ ERP 服务端 `express.precheck._preselect` 对进项费用科目（kind account
 
 ## 改法
 - `account_suggest`（纯计算、无依赖）从 Cowork `push/express` 移到共用层 `pearnly_core/write_precheck/account_suggest.py`，Cowork 改从共用层导入，行为逐字不变（`tests/test_cowork_account_suggest.py` 原样通过）。
-- ERP `_preselect`：进项 account 用它按这份账套科目表 + 票面品名 / 卖方名给建议，第一个作推荐（来源 suggested、依据「科目名称对得上」，沿用已有词条）。ERP 没有供应商 Express 科目历史，只按名称与大类，不新增读账本。销项收入科目不变。
+- ERP `_preselect`：进项 account 用它按这份账套科目表 + 票面品名 / 卖方名给建议，第一个作推荐（来源 suggested、依据「科目名称对得上」，沿用已有词条）。ERP 没有供应商 Express 科目历史，只按名称与大类，不新增读账本。销项收入科目不变。（第二批起：历史改用 ERP 自己写成的单、收入科目也预选，见下文第二节）
 - 显示：卡上标推荐、不预先勾选（同引导卡）。
-- 与 Cowork 的差异（本分支不改 Cowork）：Cowork 网页复核 / 待处理页（`public/desk/targets.js`）把第一个建议设成默认值。
+- 与 Cowork 的差异（本节当时不改 Cowork）：Cowork 网页复核 / 待处理页（`public/desk/targets.js`）把第一个建议设成默认值。第二批已统一，见第二节。
 
 ## 共用件连带回归（`python3 scripts/check-impact.py`：write-precheck 10 个入口）
 
@@ -19,3 +19,105 @@ ERP 服务端 `express.precheck._preselect` 对进项费用科目（kind account
 | erp.cc.pos-day、erp.cc.companies | 没测到：收银日汇总、公司页不出进项费用科目题 |
 
 ## 真机
+
+## 二、两产品预选统一成一个分派（12-04 主会话审定，第二批）
+
+基线 `28b17ca84`（上一节）。依据：同类核对表（主会话侧笔记 `ERP-Cowork-题型推荐-同类核对表-1204.md`，29 行）。
+
+### 改法
+
+- **唯一分派**：共用层 `write_precheck/preselect.py` 新增 `propose(item, **data) -> (值, 来源, 依据词条)`（纯函数，不连库）。题目是共用写账规则
+  `choices.resolve` 出的 `{kind, subject, label, current, options, history}`，产品把自己的数据按同一组关键字交进来（科目表 `accounts`、
+  费用科目建议 `suggested`、票面 `fields` / `direction`、对方分店 `branch`、次数 `counts` / 合格组 `allowed`、可写账套 `writable`、登记户
+  `tax_id` / `taxed_sales`、记账画像 `unreported`）。分派认的 15 类见 `preselect.KINDS`。
+- **薄适配**：ERP `express.precheck._preselect` 只按 ERP 取法组数据再调 `propose`；Cowork 一处适配 `push/express/decide.proposal`，判定卡
+  （`assistant.precheck_source._preselect`）、复核页默认值（`service._choices` 给每题带的 `preselect`）、存货科目组推荐（`_choices` 的
+  `stock_group.recommended`）都经它；录不录、入账方式两题也经 `propose`。`stock_acc_group.most_used_group` 删除（只留一份）。
+- **依据词条**：11 条 `express.precheck.note.*` 从 ERP 术语表原样移到共用层术语表（四语一字未改）；科目建议的依据按建议来源取词条
+  （名称 / 会计说的类别 →「科目名称对得上」，历史 →「按 Express 历史单据」`guide.why.history`），默认收入科目用「账套设置」
+  `guide.why.book_setting`。Cowork 卡上不再放 `account_suggest` 的英文原句（`reason` 仍留在建议里给模型）。没有新增文案。
+- **本批补齐**（核对表 #4 #7 #8 #11 #12）：
+  - #4 销项收入科目：两边预选账套默认收入科目（`current` 在科目表里，来源规则）；Cowork `_suggest` 不再给收入题挂费用科目建议，
+    `_settled_account` 只看进项那题。
+  - #7 存货科目组：两边同一函数（`preselect.most_used`）、同一来源（按使用次数 HISTORY）；平手取编码小的，都没挂过不推荐（Cowork 原来取
+    列表第一个、来源规则）。
+  - #8 默认仓：ERP 也预选主仓（规则）。
+  - #11 / #12 服务口径：共用写账规则出题时把本账套口径串并集带在题上（`history`：进项取供应商档、销项取客户档），两边按它预选；修正 ERP
+    销项拿了供应商口径。ERP 电脑拦下后补问的那一题没带历史，按归类键方向用同一函数 `preselect.service_vat_history` 取。
+- **① ERP 进项费用科目历史**：`express.precheck._account_history` 读 ERP 自己存的写账件载荷——这家供应商（13 位税号，没有按名称）近 12 个月
+  写成的采购单（单据 `written`、写账件 `success`）记的 `items_account`，按次数排成 `[{code, docs, last}]` 交 `account_suggest`；账套默认兜底
+  （`config_default`）、按行自带（`item`）的不算。最多看最近 100 张，不请电脑读账本。ERP 单据与行上本身没有存科目的字段，只有写账件载荷里有。
+  仍没有 Cowork 的「≥3 张同科目直接已定」（那是 Cowork 的 Express 历史读回 + 公司规则，有意不同 #3）。
+- **⑥ hint**：共用层 `products.check` 只给声明了 `hint` 参数的产品传会计在 CC 对话里说的费用类别；ERP `precheck.check(company, doc_ids,
+  hint=None)` 接上，判定期间经 `frappe.local` 交给科目建议。网页提交前弹窗、单据页、代录预检、LINE 不经 `check`，拿不到、不传。
+- **③ 网页入口统一到判定卡预选**：ERP 单据页（转人工后）「选一次」经 `precheck.recommended` 取同一份预选作默认值、推荐项排第一；Cowork 复核页
+  `targets.js` 默认值改为服务端每题给的 `preselect`（原来只有科目取第一条建议的特例），没有再用写账规则的 `current`。
+- **④ ERP「已定」区对齐 Cowork**：ERP 写账准备记下 `resolve(trace=…)` 用了哪个记住的归类键，卡上把记住的费用科目、小票税额列进「已定」
+  （来源 remembered，只认库里真记着、与这次用的值相同的），改了照记；现 / 赊不列（ERP 单据自带 paid / unpaid）。
+
+### ② 四个「不点也照预选写」的出口
+
+| 出口 | 改前（确认前卡上） | 本批 |
+|---|---|---|
+| 写入计划卡（`assistant/write_plan.make` + `tool-uis/write-plan.tsx`） | 只有公司、账套、张数、跳过清单；预选一项都不列 | 计划回 `proposed`（照写单里预选、没人点的项：题目、预选值、依据，按本轮语言，同引导卡翻法 `guide.documents.proposals`），计划卡在步骤行下单独列出（标题沿用「推荐」，同跳过清单版式）；给模型的说明要求逐项复述 |
+| 代录 `agreed_answers`（`write_plan.start` → `hand_in`） | 开始卡上推荐项有值与名称、没有依据；计划卡不列 | 同意的就是上面那张计划卡：照交的预选逐项连依据列出 |
+| LINE「ยืนยัน」 | 代码里没有一键照预选确认：LINE 逐题问，记答 `guided=True`，没点的预选不生效（ERP `integrations/intake` 也按未定）；ERP 收款的 ยืนยัน 与写账前置判定无关 | 不是「照预选写」的出口，不改；逐题按钮推荐项排第一、带名称，没有依据（如要加：`line_ask._render` 正文加一行，未做） |
+| 网页待处理（共用卡 `pending.tsx` → `write_precheck.api.answer`，`guided=False` 旧口径） | 推荐项有值、名称、「推荐」，没有依据 | 判定卡每个预选项带 `why`（选项 note，否则 `guide.why.<类>.<来源>` → `guide.why.<来源>`），通用提问卡把它放在推荐项下面的说明行 |
+
+Cowork 复核页 `targets.js` 要点「保存」才交，不是照预选写的出口；默认值已统一（③）。
+
+### 同类核对栏（照核对表逐行）
+
+| # | 题型 | 结论 |
+|---|---|---|
+| 1 | party 对方档 | 已一致（改经 `propose`；依据词条 Cowork 也带上） |
+| 2 | item 存货对照 | 已一致（经 `propose`） |
+| 3 | account 进项费用科目 | 本批补（已做）：同一分派、同一依据词条、ERP 接历史（自己的写账件）与 hint；有意不同：Cowork 的「Express 历史 ≥3 张直接已定」与公司规则 ERP 没有 |
+| 4 | account 销项收入科目 | 本批补（已做） |
+| 5 | account 出入库单科目 | 有意不同（Cowork 没有出入库单；ERP 不预选） |
+| 6 | stock_book 领用簿 | 有意不同（同上） |
+| 7 | stock_group 存货科目组 | 本批补（已做） |
+| 8 | location 默认仓 | 本批补（已做，预选）；入口差异（ERP 只在引导模式问）有意不同 |
+| 9 | payment 现 / 赊 | 有意不同（ERP 单据自带；Cowork 经 `propose`） |
+| 10 | vat 小票税额 | 已一致（经 `propose`）；ERP 已定区本批也列（④） |
+| 11 | service_vat 进项 | 本批补（已做） |
+| 12 | service_vat 销项 | 本批补（已做） |
+| 13 | receipt 收款科目 | 已一致（经 `propose`） |
+| 14 | refund 退货科目 | 有意不同（只 ERP，经 `propose`） |
+| 15 | vat_registered | 有意不同（只 ERP，经 `propose`） |
+| 16 | exempt_mode | 有意不同（只 ERP，经 `propose`） |
+| 17 | department | 已一致（两边不出题） |
+| 18 | detail 明细对不上 | 已一致（不预选） |
+| 19 | account_set | 有意不同（ERP 经 `propose`；Cowork LINE 票是「做不做」类不预选） |
+| 20 | current_book | 有意不同（只 Cowork，记住的） |
+| 21 | direction | 有意不同（只 Cowork，不预选） |
+| 22 | document_policy | 有意不同（只 Cowork，经 `propose`） |
+| 23 | goods_posting | 有意不同（只 Cowork，经 `propose`） |
+| 24 | operator_form | 已一致（记住的） |
+| 25 | operator_dialog | 已一致（记住的） |
+| 26 | mrerp_menu | 已一致（不预选） |
+| 27 | mrerp_default | 已一致（不预选） |
+| 28 | unit / negative_stock / cost_basis / cash_account | 已一致（两边都未接） |
+| 29 | new_party / new_item / posting_kind | 已一致（两边都未接） |
+
+网页入口：ERP 单据页「选一次」、Cowork 复核页本批统一到判定卡预选（③）。
+
+### 守护
+
+- `tests/test_preselect_parity.py`（工作流已登记）：同一张票、同一份账套资料、同一道题，ERP `_preselect` 与 Cowork `decide.proposal` 的
+  `(值, 来源, 依据)` 相同（party / item / account 进项、带 hint、带历史、收入科目 / vat / service_vat 进销项 / receipt / location /
+  stock_group）；只一边有的类列白名单（ERP：account_set、refund、vat_registered、exempt_mode、出入库单科目；Cowork：payment、
+  document_policy、goods_posting），分派认的每一类不是对拍过就在白名单里；四个产品文件里不得直接调单项预选规则或 `most_used_group`。
+- 其余：`test_erp_write_precheck`（ERP 已定项、历史替身）、`test_cowork_write_precheck`（依据词条、存货科目组来源改为按次数）、
+  `test_cowork_express_preflight`（推荐改由分派给）、`test_write_plan`（计划带 `proposed`）、`test_cc_guide_documents`（`proposals` 与
+  卡上 `why`）、`test_write_precheck`（边界清单补 `re`，上一提交起的存量失败）。复核页契约样本 `tests/fixtures/cc-pending-contract.json`
+  的科目题多了 `preselect`（建议本身不变）。
+
+### 共用件连带回归（`check-impact.py`：express-rules 21 个、write-precheck 10 个入口）
+
+离线单测全过（见提交）；真机全部没测到，进集成分支由拼车窗口安排。产品地图命中只能真机的一行，待补：
+
+真机记录 | cowork.line.postback.precheck | 2026-12-04 | a0bdd22f4 | 未上真机 | 没测到：本窗口不碰测试站，待拼车窗口安排真机后补这一行 |
+
+另需真机看的（不在产品地图只能真机行里）：ERP / Cowork 写入计划卡的「推荐」清单、待处理卡推荐项下的依据、ERP 单据页「选一次」默认值、
+Cowork 复核页默认值、ERP 卡上「已定」项改值。
