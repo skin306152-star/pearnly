@@ -19,14 +19,41 @@ READBACK = _S.READBACK
 write = _S.write
 
 
+def usable_group(acct: Path):
+    """新品的存货科目组：现场由服务端问会计、选好的组随行键 ``acccod`` 下发（账套众数组的存货科目判不出是存货时 CC 按设计拒建、
+    要人选，12-04 TEST 系列账套的 ST01 即如此）。回归里照这个口径替会计选：账套里第一个能过建档检查的组（同一判据
+    ``stock_template.assert_usable_group``）；一个都没有回 None（跳过，不算通过）。新旧两写拿到同一个组。"""
+    import dbf
+    from companion import dbf_schema as S, stock_template
+
+    t = dbf.Table(str(Path(acct) / "ISACC.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_ONLY)
+    try:
+        codes = [str(r["ACCCOD"] or "").strip() for r in t if not dbf.is_deleted(r)]
+    finally:
+        t.close()
+    for code in codes:
+        if not code:
+            continue
+        try:
+            stock_template.assert_usable_group(acct, code)
+        except Exception:   # noqa: BLE001 — 不合格就看下一个组
+            continue
+        return code
+    return None
+
+
 def plan(acct: Path):
     got, why = _S.basics(acct)
     if got is None:
         return None, why
     day, accounts, cash, _customer = got
     service = _S.line("ค่าบริการทดสอบ W2", "", 1, "50.00", "direct_account")
-    items = [_S.line("น้ำแข็งทดสอบ W2 ใหม่", "", 2, "40.00", "stock_sale"),
-             _S.line("น้ำแข็งทดสอบ W2 ใหม่", "", 1, "20.00", "stock_sale"), service]
+    group = usable_group(acct)
+    if group is None:
+        return None, "no stock account group passes the inventory check (the server would ask the accountant)"
+    items = [_S.line("น้ำแข็งทดสอบ W2 ใหม่", "", 2, "40.00", "stock_sale", acccod=group),
+             _S.line("น้ำแข็งทดสอบ W2 ใหม่", "", 1, "20.00", "stock_sale", acccod=group), service]
     customer = {"code": "", "name": "ร้านทดสอบ W2 ใหม่", "tax_id": "0105599000019", "prename": "ร้าน",
                 "customer_new": True, "branch": "00002"}
     out = _S.payload(acct, "HS", day, accounts, cash, customer, items, ref="REG-W2N")
