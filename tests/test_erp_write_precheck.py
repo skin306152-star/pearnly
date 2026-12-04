@@ -280,6 +280,21 @@ class AccountHistory(Precheck):
         self.assertEqual([(row["code"], row["docs"]) for row in found], [("5330-01", 2), ("5310-01", 1)])
 
 
+class NewPartyWritten(Precheck):
+    def test_a_written_new_party_replaces_the_remembered_new_with_the_receipt_code(self):
+        """12-04 审查（窗口期）：收写成回执时，这家公司记成「新建」的同一对方改记成回执带回的码（共用 `choices.written_new_party`）。"""
+        tax = "0105555000011"
+        key = C.party_subject("purchase", tax, "00000", "ร้าน A")
+        choices.remember("CO-1", "party", key, C.NEW)
+        payload = {"direction": "purchase", "supplier": {"code": "", "confirmed_new": True, "name": "ร้าน A", "tax_id": tax,
+                                                         "branch": "00000"}}
+        fake.STATE.db.table("Pearnly CC Job")["J9"] = {"name": "J9", "payload": json.dumps(payload)}
+        self.push.written_new_party("CO-1", {"job": "J9", "party_code": "S77"})
+        self.assertEqual(choices.chosen("CO-1", "party", key), "S77")
+        self.push.written_new_party("CO-1", {"job": "J9", "party_code": ""})  # 回执没带码：照旧
+        self.assertEqual(choices.chosen("CO-1", "party", key), "S77")
+
+
 class PosDay(Precheck):
     """收银日汇总：写入那条准备先停「是不是增值税登记户」，再停「免税商品怎么写」，最后才到收款科目。判定一遍列出。"""
 

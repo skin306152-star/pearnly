@@ -20,8 +20,24 @@ def created_stock_count(branch, modes):
                and mode.get('mode') in common.STOCK_ITEM_MODES and mode.get('created')) if branch == 'legacy' else 0
 
 
+def _written_new_party(row, response):
+    """按「新建」写成的对方：这份账套记忆里同一对方记成「新建」的改记成回执带回的码（共用 `choices.written_new_party`，ERP 收回执同调），
+    主档读回之前的下一张不再带 confirmed_new 又建一个重复档（12-04 审查）。"""
+    from pearnly_core.express_rules.push import choices as choice_rules
+    from pearnly_cowork.push import choices as choice_store
+
+    code = common.written_codes(response.get('meta'))['party_code']
+    payload = json.loads(row.payload_json or '{}')
+    if not code or not row.account_key:
+        return
+    remembered = choice_store.remembered(row.connection, row.account_key).get('party') or {}
+    for subject, value in choice_rules.written_new_party(remembered, payload, code):
+        choice_store.record(row.connection, row.account_key, 'party', subject, value)  # loop-query: 同一对方记过的几条（一般一条）
+
+
 def success(row, timestamp):
     response = json.loads(row.response_json)
+    _written_new_party(row, response)
     stock = stock_effects.apply(row.connection, json.loads(row.target_json),
         created_stock_count(row.branch, response.get('line_modes')))
     history = frappe.get_doc('Cowork OCR History', row.history, for_update=True)

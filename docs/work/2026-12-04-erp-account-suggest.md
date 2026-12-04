@@ -269,3 +269,20 @@ Cowork 复核页默认值、ERP 卡上「已定」项改值。
 | 7 | 主仓推荐与「不要默认仓」冲突 | 主会话定 B：ERP 多仓不推荐默认仓（收单仓库题、写账前置判定 #8 都是），单仓照旧预选；对拍测试里 location 列为有意不同 |
 
 **已知**：Cowork（Express 多仓账套预选主仓）与 ERP（多仓不推荐）默认仓口径不同，待用户定是否统一。
+
+### 对方「新建」的窗口期（12-04，第二轮审查第 2 条的剩余部分）
+
+**评估**：CC 桌面版写成回执本来就带回这张实际用的对方码（直写回执顶层 `party_code`，代录回执 `meta.operator.masters` 由
+`common.sanitize_push_meta` 补成同一个键，`common.written_codes` 两产品同用）——不用改 CC 桌面版、不用发新版，本批做了。
+
+**改法**
+- 共用层 `choices.written_new_party(记忆, 载荷, 回执码)`：载荷对方块带 `confirmed_new`、回执带回码时，记忆里同一对方（13 位税号 + 分店，
+  或名称，同 `party_subject` 的键）记成「新建」的那几项 → 改记成这个码。两产品收写成回执时都调：ERP `push.job_changed` →
+  `written_new_party`（按公司记忆）、Cowork `push.native.completion.success` → `_written_new_party`（按连接 + 账套记忆）。
+- 共用 `resolve`：记过「新建」、这张单的对方档已挂上码（ERP 收回执时 `link_party` 挂到 ERP 供应商 / 客户上）时按这个码写，不带 `confirmed_new`。
+- Cowork：记忆改成码后，主档读回前这个码还不在目录里，`resolve` 不套用、也不再带 `confirmed_new`，CC 桌面版写的时候按税号 / 同名查到
+  第一张刚建的档（桌面版直接读账套表），不再建重复档；主档读回后按码用。
+
+**仍有的窗口**：第一张还没写成（排队中、电脑在写）时第二张已经交出去的，两张都带 `confirmed_new`——写成之前服务端不知道码。要彻底
+消除得让桌面版在 `confirmed_new` 时先按税号 + 分店查一次刚建的档（改 `companion/src/companion/dbf_writer.py` 建档前的查找、发 CC 桌面版
+新版，约 1 小时 + 发版），记进下一批。

@@ -35,5 +35,36 @@ class CreatedStockCount(unittest.TestCase):
         self.assertEqual(_count()("managed", [{"mode": "stock_sale", "created": True}]), 0)
 
 
+class WrittenNewParty(unittest.TestCase):
+    """12-04 审查（窗口期）：按「新建」写成的对方，收写成回执时把这份账套记成「新建」的同一对方改记成回执带回的码
+    （`completion._written_new_party` → 共用 `choices.written_new_party`，ERP 收回执同调），主档读回前的下一张不再新建。"""
+
+    def test_the_remembered_new_is_rewritten_with_the_receipt_code(self):
+        import json
+        import types
+        from unittest import mock
+
+        from pearnly_core.express_rules.push import choices as rules
+
+        node = next(n for n in ast.parse(SOURCE.read_text(encoding="utf-8")).body
+                    if isinstance(n, ast.FunctionDef) and n.name == "_written_new_party")
+        key = rules.party_subject("purchase", "0105555000011", "00000", "ร้าน A")
+        recorded = []
+        store = types.SimpleNamespace(remembered=lambda connection, account_set: {"party": {key: rules.NEW}},
+                                      record=lambda *args: recorded.append(args))
+        package = types.ModuleType("pearnly_cowork.push")
+        package.choices = store
+        space = {"common": common, "json": json}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), "exec"), space)
+        payload = {"direction": "purchase", "supplier": {"code": "", "confirmed_new": True, "name": "ร้าน A",
+                                                         "tax_id": "0105555000011", "branch": "00000"}}
+        row = types.SimpleNamespace(connection="C1", account_key="K1", payload_json=json.dumps(payload))
+        with mock.patch.dict(sys.modules, {"pearnly_cowork": types.ModuleType("pearnly_cowork"),
+                                           "pearnly_cowork.push": package, "pearnly_cowork.push.choices": store}):
+            space["_written_new_party"](row, {"meta": {"party_code": "S77"}})
+            space["_written_new_party"](row, {"meta": {}})  # 回执没带码：照旧
+        self.assertEqual(recorded, [("C1", "K1", "party", key, "S77")])
+
+
 if __name__ == "__main__":
     unittest.main()

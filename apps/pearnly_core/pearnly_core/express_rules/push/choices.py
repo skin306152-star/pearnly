@@ -257,6 +257,10 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
     if pinned and (not rows or pinned in _codes(rows)):
         # 来源已给出 Express 的对方档编码（ERP 前台从 Express 回读的主档里选的，ADR-025）：照码，不问、不记
         applied["party"] = pinned
+    elif value == NEW and pinned:
+        # 记过「新建」、这张单的对方档已挂上电脑写成时回的码（ERP 收回执时 `push.link_party` 挂上，主档还没读回）：按这个码，不再新建
+        applied["party"] = pinned
+        used("party", subject)
     elif value == NEW and _existing_party(rows, tax, branch, name):
         # 记过「新建」、账套里现在已有这一档（第一张单建出来、主档已读回）：按档用，不再带 confirmed_new（带了 CC 桌面版跳过查重、
         # 每张都建一个重复档，12-04 审查）
@@ -643,6 +647,25 @@ def _norm_space(text) -> str:
 
 def _norm_match(name) -> str:
     return "".join(ch for ch in _strip_prename(name).lower() if ch.isalnum())
+
+
+def written_new_party(remembered_party, payload, party_code) -> list:
+    """CC 桌面版按「新建」写成了一张（载荷对方块带 ``confirmed_new``、回执带回实际用的码 ``party_code``）：这本账套记忆里同一对方
+    记成「新建」的那几项 → ``[(归类键, 码)]``，调用方改记成这个码（两产品收写成回执时同调这里，12-04）。不改的话主档读回之前，
+    同一对方的下一张仍带 ``confirmed_new``，桌面版跳过查重又建一个重复档。同一对方按税号 + 分店（13 位税号）或名称认，同 `resolve`
+    记对方档的键（`party_subject`）；不是按「新建」写的、回执没带码的回空。"""
+    payload = payload if isinstance(payload, Mapping) else {}
+    side = "customer" if payload.get("direction") == "sales" else "supplier"
+    block = payload.get(side) if isinstance(payload.get(side), Mapping) else {}
+    code = str(party_code or "").strip()
+    if not code or code == NEW or not block.get("confirmed_new"):
+        return []
+    direction = "sales" if side == "customer" else "purchase"
+    tax = digits(block.get("tax_id"))
+    prefix = (f"{direction}|{tax}|{branch5(block.get('branch'))}|" if len(tax) == 13
+              else f"{direction}|name:{norm_name(block.get('name'))}|")
+    return [(key, code) for key, value in (remembered_party or {}).items()
+            if str(value or "").strip() == NEW and str(key).startswith(prefix)]
 
 
 def _existing_party(rows, tax, branch, name) -> str:

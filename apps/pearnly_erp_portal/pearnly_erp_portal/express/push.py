@@ -22,6 +22,7 @@ from pearnly_core.cc_desktop import books, devices, jobs
 from pearnly_core.cc_desktop.wire import ack_rules
 from pearnly_core.transaction import conflicts
 from pearnly_core.express_rules.contracts import pos as pos_contract
+from pearnly_core.express_rules.push import choices as choice_rules
 
 from pearnly_erp_portal.express import book_match, choices, contracts, conversation, pos_day, prepare, printed, stock_entry
 from pearnly_erp_portal.masters import company as companies
@@ -953,6 +954,7 @@ def job_changed(view):
         from pearnly_erp_portal.express import masters
 
         link_party(doctype, name, before.company, view.get("party_code"))
+        written_new_party(before.company, view)
         link_products(doctype, name, before.company, view.get("line_codes"))
         masters.forget(view.get("book_key"))
         masters.queue(before.company)
@@ -974,6 +976,22 @@ def _needs_choice(reason):
 
 
 PARTIES = {SALES: ("ERP Customer", "customer"), PURCHASE: ("ERP Supplier", "supplier")}
+
+
+def written_new_party(company, view):
+    """按「新建」写成的对方：这家公司记忆里同一对方记成「新建」的改记成回执带回的码（共用 `choices.written_new_party`，Cowork 收回执
+    同调），主档读回之前的下一张不再带 confirmed_new 又建一个重复档（12-04 审查）。"""
+    code = str(view.get("party_code") or "").strip()
+    payload = frappe.db.get_value(jobs.JOB, view.get("job"), "payload") if code and view.get("job") else None
+    if not payload:
+        return
+    try:
+        payload = json.loads(payload)
+    except ValueError:
+        return
+    remembered = choices.remembered(company).get("party") or {}
+    for subject, value in choice_rules.written_new_party(remembered, payload, code):
+        choices.remember(company, "party", subject, value)  # loop-query: 同一对方记过的几条（一般一条）
 
 
 def link_party(doctype, name, company, code):

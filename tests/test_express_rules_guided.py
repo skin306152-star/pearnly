@@ -176,6 +176,37 @@ class RememberedNewParty(unittest.TestCase):
         self.assertNotIn("confirmed_new", payload["supplier"])
 
 
+class NewPartyWritten(unittest.TestCase):
+    """12-04 审查（窗口期）：第一张按「新建」写成、主档还没读回时，同一对方的第二张不能再带 confirmed_new 新建。写成回执带回的码
+    经共用 `written_new_party` 改写记忆（两产品收回执都调）；ERP 单上的对方档已挂上那个码时按码写。"""
+
+    def setUp(self):
+        self.key = choices.party_subject("purchase", TAX, "00000", NAME)
+        self.fields = purchase(seller_branch="00000")
+        first = resolve(self.fields, config={"reported_suppliers": []}, remembered={"party": {self.key: choices.NEW}})
+        self.payload = {"direction": "purchase", "supplier": {"code": "", "name": NAME, "tax_id": TAX, "branch": "00000"}}
+        choices.apply_to_payload(self.payload, first["applied"])
+
+    def test_the_receipt_code_replaces_the_remembered_new_and_the_next_payload_does_not_create_again(self):
+        self.assertTrue(self.payload["supplier"]["confirmed_new"])
+        rewritten = choices.written_new_party({self.key: choices.NEW, "purchase|0105550000999|00000|x": choices.NEW},
+                                              self.payload, "S77")
+        self.assertEqual(rewritten, [(self.key, "S77")])  # 只改同一对方的
+        memory = {"party": dict(rewritten)}
+        second = resolve(self.fields, config={"reported_suppliers": []}, remembered=memory)  # 主档还没读回
+        payload = {"direction": "purchase", "supplier": {"code": "", "name": NAME, "tax_id": TAX, "branch": "00000"}}
+        choices.apply_to_payload(payload, second["applied"])
+        self.assertNotIn("confirmed_new", payload["supplier"])  # 桌面版照税号找到刚建的那一档
+        pinned = resolve({**self.fields, "party_code": "S77"}, config={"reported_suppliers": []},
+                         remembered={"party": {self.key: choices.NEW}})
+        self.assertEqual(pinned["applied"]["party"], "S77")  # ERP：单上的对方档已挂码
+
+    def test_nothing_changes_without_a_code_or_when_the_party_was_not_new(self):
+        self.assertEqual(choices.written_new_party({self.key: choices.NEW}, self.payload, ""), [])
+        plain = {"direction": "purchase", "supplier": {"code": "S1", "name": NAME, "tax_id": TAX, "branch": "00000"}}
+        self.assertEqual(choices.written_new_party({self.key: choices.NEW}, plain, "S1"), [])
+
+
 class A12SalesPayment(unittest.TestCase):
     def test_no_signal_is_asked_when_guided(self):
         self.assertNotIn("payment", kinds(resolve(sales(), "sales")))   # 以前：默认赊销 IV
