@@ -676,7 +676,8 @@ def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None):
     if fixed:
         result["fixed"] = dict(fixed)  # 这张票已定的（定时任务默认处理），不再问
     if not trial.get("stock_group") and _refused(doc) == "STOCK_ACC_GROUP_UNFIT" \
-            and not stock_acc_group.remembered_group(config) and stock_acc_group.fit_stock_acc_groups(config):
+            and stock_acc_group.fit_stock_acc_groups(config):
+        # 记住的组也照样再问：服务端名单还当它合格、电脑却判不合格时（目录过时），不问就会照记住的再交、再被拒（代码审查 12-05）
         # 上次 CC 桌面版以存货科目组不合格拒写（服务端证明得了挂得最多的组合格、交给电脑，电脑照抄的组却不合格）：这一轮照样出存货
         # 科目组那一题，人当场选一次（12-05，同 ERP `prepare.group_needed`）
         trial["stock_group"] = stock_acc_group.REASON_ACC_GROUP_REQUIRED

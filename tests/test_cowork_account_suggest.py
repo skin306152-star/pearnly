@@ -635,6 +635,10 @@ class PushService(unittest.TestCase):
         view = service.choices_view("H1", "C1", self.book, None)
         self.assertEqual(view["stock_group"]["reason"], "stock_acc_group_required")
         self.assertEqual([row["acccod"] for row in view["stock_group"]["groups"]], ["DM"])
+        # 记住的组（服务端名单还当它合格）电脑却拒了：同样再问，不照记住的再交（代码审查 12-05）
+        service.stock_acc_group.remembered_group = lambda config: "DM"
+        view = service.choices_view("H1", "C1", self.book, None)
+        self.assertEqual(view["stock_group"]["reason"], "stock_acc_group_required")
 
     def test_history_still_being_read_is_reported_and_nothing_is_committed_without_a_change(self):
         service = self._service({"state": "reading", "accounts": [], "changed": False})
