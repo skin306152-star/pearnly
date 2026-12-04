@@ -342,14 +342,16 @@ def _failure_code(exc: Exception) -> str:
     from .. import dbf_writer, master_create, stock_template
     from .. import shared_write as W
 
+    if getattr(exc, "undone", True) is False:
+        # 按撤销日志没撤干净（``commit`` 标在原异常上，含读回里发现同码）：不再重试，转人工核对（code review 1204 第 2 条：
+        # 以前同码先判「等账套」，半张留在账套里还会被重写一张）
+        return dbf_writer.ERR_UNDO_INCOMPLETE
     if isinstance(exc, (W.Busy, W.Conflict, master_create.CodeTakenMeanwhile)):
         return dbf_writer.ERR_WAITING_LOCK
     if isinstance(exc, W.RunnerMissing):
         return dbf_writer.ERR_REINDEX_UNAVAILABLE
     if isinstance(exc, W.ApplyError):
-        return dbf_writer.ERR_WRITE if exc.undone else dbf_writer.ERR_UNDO_INCOMPLETE
-    if getattr(exc, "undone", True) is False:
-        return dbf_writer.ERR_UNDO_INCOMPLETE   # 读回不符、按撤销日志没撤干净（``commit`` 标在原异常上）：不再重试，转人工核对
+        return dbf_writer.ERR_WRITE
     if isinstance(exc, stock_template.InventoryAccountUnfit):
         return stock_template.ERR_STOCK_GROUP
     return dbf_writer._error_code(exc)
