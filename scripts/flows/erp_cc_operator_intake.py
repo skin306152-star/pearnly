@@ -35,10 +35,11 @@ OTHER_USER = "flow.other.person@erp.regression"
 
 
 def prepare(lab, manifest, direction=None, no_computer=False, new_item=False, mode="operator", company_name=None,
-            book_item=False, one_group=False):
+            book_item=False, one_group=False, leave_out=False):
     """``mode``：会话模式（代录 ``operator`` 建任务；直写 ``chat`` 不建任务，`erp_cc_guide_direct_lib`）；``company_name``：换一家公司（MR.ERP 那遍）；
     ``book_item``：行物料 ERP 里没有、本单账套已读回的存货表里有（同名、编码 ``BK-<tag>``），开始前现算认出，不出物料题（11-30）；
-    ``one_group``：只放一个合格的存货科目组（不用人选，只剩预选，同 11-30 云端真机那张票：行物料「新建」、付款「现金」都是预选）。"""
+    ``one_group``：只放一个合格的存货科目组（不用人选，只剩预选，同 11-30 云端真机那张票：行物料「新建」、付款「现金」都是预选）；
+    ``leave_out``：作答后先让 CC 跳过这张（开始前，12-03 拼车 O2「请求无效」），写入计划不含它、原因 left_out，再拿回照常写。"""
     new_item = new_item or book_item
     direction = direction or DIRECTION
     co, tag = company_name or company(manifest), "opi" + uuid.uuid4().hex[:6]
@@ -135,7 +136,7 @@ print(json.dumps({{"session": made["id"], "task": made.get("task") or "", "intak
                   "facts_before": before if patched else None}}, ensure_ascii=False))
 """)
     return {**out, "company": co, "tag": tag, "direction": direction, "doc_id": "I:" + out["intake"], "no_computer": no_computer,
-            "new_item": new_item and not book_item, "book_item": book_item, "cases": []}
+            "new_item": new_item and not book_item, "book_item": book_item, "leave_out": leave_out, "cases": []}
 
 
 def cleanup(lab, manifest, params):
@@ -181,6 +182,32 @@ print("{{}}")
 """)
 
 
+def _leave_out_steps(params):
+    """开始前让 CC 跳过这张、建计划看它被跳过（原因 left_out）、再让 CC 拿回（假智能体照真实引擎调工具）。"""
+    tag, task, doc_id = params["tag"], params["task"], params["doc_id"]
+
+    def control(action):
+        return tag + " [lab-tool]" + json.dumps({"name": "express_operator_control",
+                                                 "input": {"task": task, "action": action, "documents": [doc_id]}}) + "[/lab-tool]"
+
+    plan_line = tag + " 先看看计划 [lab-tool]" + json.dumps({"name": "pearnly_write_plan", "input": {}}) + "[/lab-tool]"
+    read = ("await until(()=>!!toolResult('express_operator_control'),240); const r=toolResult('express_operator_control')||{}; "
+            "await until(()=>!!q('button.aui-composer-send'),80); ")
+    return [
+        {"name": "跳过这张", "js": JS + f"const sent=await say({json.dumps(control('skip'))}); " + read +
+         "return {sent, status: r.status||'', left_out: r.left_out||[], not_waiting: r.not_waiting||[]};"},
+        {"name": "跳过后的计划", "js": JS + f"const sent=await say({json.dumps(plan_line)}); "
+         "await until(()=>!!toolResult('pearnly_write_plan'),240); const r=toolResult('pearnly_write_plan')||{}; "
+         "await until(()=>!!q('button.aui-composer-send'),80); "
+         "return {sent, status: r.status||'', documents: r.documents||[], skipped: (r.skipped||[]).map(x=>({doc_id:x.doc_id, reason:x.reason}))};"},
+        # 拿回：之后建计划的步骤找的是最新一条工具结果（`toolResult` 从后往前找）
+        {"name": "拿回这张", "js": JS + f"const sent=await say({json.dumps(control('retry'))}); " +
+         "await until(()=>(toolResult('express_operator_control')||{}).status==='put_back',240); "
+         "const r=toolResult('express_operator_control')||{}; await until(()=>!!q('button.aui-composer-send'),80); "
+         "return {sent, status: r.status||'', left_out: r.left_out||[]};"},
+    ]
+
+
 def steps(params, camera_code=None):
     tag = params["tag"]
     plan_line = tag + " 写入 [lab-tool]" + json.dumps({"name": "pearnly_write_plan", "input": {}}) + "[/lab-tool]"
@@ -224,8 +251,11 @@ def steps(params, camera_code=None):
          "let chosen={}; try{ chosen=JSON.parse(got.line_choices||'{}')||{}; }catch(x){} "
          "const stored={is_paid: got.is_paid, payment_method: got.payment_method||'', payment_decided: !!chosen.payment_decided}; "
          "return {asked, answer, failure, cleared, stored};"},
-        {"name": "建写入计划", "js": JS + f"const sent=await say({json.dumps(plan_line)}); "
-         "await until(()=>!!toolResult('pearnly_write_plan'),240); const r=toolResult('pearnly_write_plan')||{}; "
+    ] + (_leave_out_steps(params) if params.get("leave_out") else []) + [
+        # 等这一句的计划结果（前面「跳过后的计划」已有一条：按条数等新的一条，不读到旧的）
+        {"name": "建写入计划", "js": JS + "const plans=()=>qa('[data-role=\"assistant\"]').filter(e=>e.innerText.includes('pearnly_write_plan {')).length; "
+         f"const before=plans(); const sent=await say({json.dumps(plan_line)}); "
+         "await until(()=>plans()>before&&!!toolResult('pearnly_write_plan'),240); const r=toolResult('pearnly_write_plan')||{}; "
          "await until(()=>!!q('button.aui-composer-send'),80); "
          "return {sent, status: r.status||'', plan: r.plan||'', count: r.count||0, documents: r.documents||[], skipped: r.skipped||[], "
          "account_sets: (r.account_sets||[]).map(a=>a.account_set||''), "
@@ -260,6 +290,7 @@ def _payment_read_back(answered) -> bool:
 def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
     card, answered, planned, started = (by.get(k) or {} for k in ("开始前卡片", "作答发送", "建写入计划", "开始"))
+    skipped, without, back = (by.get(k) or {} for k in ("跳过这张", "跳过后的计划", "拿回这张"))
     doc_id = params["doc_id"]
     handed = {row.get("doc_id"): row for row in started.get("handed") or []}
     return [
@@ -292,7 +323,16 @@ def judge(params, results, camera_code=None):
         {"case": "a line the account set already has is not asked as a new item", "seen": answered.get("asked"),
          "ok": not any("ของใหม่" in (a.get("q") or "") or any("新建" in o for o in a.get("options") or [])
                        for a in answered.get("asked") or [] if isinstance(a, dict))},
-    ] if params.get("book_item") else [])
+    ] if params.get("book_item") else []) + ([
+        # 12-03 拼车 O2：代录开始前让 CC 跳过待录的票，两次「请求无效」、写入计划卡住
+        {"case": "before the start CC can skip the ticket (no Invalid request)", "seen": skipped,
+         "ok": skipped.get("status") == "left_out" and doc_id in (skipped.get("left_out") or []) and not skipped.get("not_waiting")},
+        {"case": "the write plan leaves the skipped ticket out with reason left_out", "seen": without,
+         "ok": doc_id not in (without.get("documents") or [])
+         and {"doc_id": doc_id, "reason": "left_out"} in (without.get("skipped") or [])},
+        {"case": "redo puts the ticket back and the next plan writes it", "seen": back,
+         "ok": back.get("status") == "put_back" and doc_id not in (back.get("left_out") or [])},
+    ] if params.get("leave_out") else [])
 
 
 def verify(lab, manifest, params, camera_code=None):

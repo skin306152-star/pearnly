@@ -2670,6 +2670,21 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.cc.operator.left-out"
+title = "ERP CC 代录开始前跳过一张：不报请求无效、写入计划不含它（left_out）、拿回后照常写入（12-03 拼车 O2）"
+module = "scripts/flows/erp_cc_operator_intake_left_out.py"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/api.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tools.py",
+  "apps/pearnly_core/pearnly_core/assistant/write_plan.py",
+]
+
+[[flow]]
 id = "erp.express.send-concurrency"
 title = "ERP 写账准备并发（11-16 管钱缺陷）：poll 与答题同时以答案为准、不丢账套与要问的项；两次交单交错只排一件写账件（两条线程各自连库）"
 module = "scripts/flows/erp_express_send_concurrency.py"
