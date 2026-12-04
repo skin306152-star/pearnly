@@ -27,6 +27,8 @@
 from __future__ import annotations
 
 import datetime as _dt
+import json
+import os
 import re
 import threading
 import time
@@ -864,7 +866,12 @@ def run(account_dir, since: Dict[str, int], mine: Dict[str, set], *, sleep: Call
 
 
 def schedule(account_dir, since: Dict[str, int], mine: Dict[str, set], *, delay: float = SETTLE_SECONDS) -> None:
-    """照写之后排一次补齐（本机后台，过 ``delay`` 秒在账套写者锁里做）。同一账套已排着的合并起点（取早的）。"""
+    """照写之后排一次补齐（本机后台，过 ``delay`` 秒在账套写者锁里做）。同一账套已排着的合并起点（取早的）。
+    排着的同时记进本机文件（:data:`PENDING_FILE`）：CC 中途退出，下次启动（:func:`resume`）或下一次照写再排时接着补，不漏。"""
+    _schedule(account_dir, since, mine, delay=delay)
+
+
+def _schedule(account_dir, since: Dict[str, int], mine: Dict[str, set], *, delay: float = SETTLE_SECONDS) -> None:
     if not since:
         return
     key = str(Path(account_dir))
@@ -877,35 +884,126 @@ def schedule(account_dir, since: Dict[str, int], mine: Dict[str, set], *, delay:
                 merged_mine.setdefault(t, set(n))
             pending.cancel()
             since, mine = merged_since, merged_mine
+        seq = _remember(key, since, mine)
+        since, mine = _pending_of(key, since, mine)
         timer = threading.Timer(delay, _fire, args=(account_dir, since, mine, 0))
         timer.daemon = True
-        timer.since, timer.mine = since, mine
+        timer.since, timer.mine, timer.seq = since, mine, seq
         _timers[key] = timer
         timer.start()
 
 
-def _fire(account_dir, since, mine, attempt: int) -> None:
+# ── 排着的补齐落盘（主会话 12-04：CC 退出不能永久漏补） ───────────────────────────────────────────────
+
+PENDING_FILE = None       # 测试可换；None = %APPDATA%\Pearnly\express_repair_pending.json
+PENDING_DAYS = 30         # 落盘条目放这么久还补不成（账套一直打不开）就丢掉并记日志
+_pending_lock = threading.Lock()
+
+
+def _pending_path() -> Path:
+    if PENDING_FILE is not None:
+        return Path(PENDING_FILE)
+    from .config import APPDATA_DIR
+
+    return Path(APPDATA_DIR) / "express_repair_pending.json"
+
+
+def _pending_load() -> dict:
+    try:
+        with open(_pending_path(), encoding="utf-8") as handle:
+            value = json.load(handle)
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _pending_save(data: dict) -> None:
+    path = _pending_path()
+    temporary = path.with_suffix(".part")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(temporary, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, ensure_ascii=False)
+        os.replace(temporary, path)
+    except OSError as exc:
+        log.warning("[express-repair] could not record pending repairs: %s", exc)
+
+
+def _remember(key: str, since: Dict[str, int], mine: Dict[str, set]) -> int:
+    """记下（并入文件里同一账套已有的：起点取早的、本批行号取并集），回这条的序号（:func:`_forget` 只删同一序号的）。"""
+    with _pending_lock:
+        data = _pending_load()
+        old = data.get(key) or {}
+        merged_since = {t: min(int(n), int((old.get("since") or {}).get(t, n))) for t, n in since.items()}
+        for t, n in (old.get("since") or {}).items():
+            merged_since.setdefault(t, int(n))
+        merged_mine = {t: sorted({int(x) for x in set(n) | set((old.get("mine") or {}).get(t, []))}) for t, n in mine.items()}
+        for t, n in (old.get("mine") or {}).items():
+            merged_mine.setdefault(t, sorted(int(x) for x in n))
+        seq = int(old.get("seq") or 0) + 1
+        data[key] = {"since": merged_since, "mine": merged_mine, "seq": seq, "at": old.get("at") or time.time()}
+        _pending_save(data)
+        return seq
+
+
+def _pending_of(key: str, since, mine):
+    """文件里这个账套的起点与本批行号（并过的）；读不到就用给的。"""
+    entry = _pending_load().get(key) or {}
+    if not entry.get("since"):
+        return since, mine
+    return ({t: int(n) for t, n in entry["since"].items()},
+            {t: {int(x) for x in n} for t, n in (entry.get("mine") or {}).items()})
+
+
+def _forget(key: str, seq: Optional[int]) -> None:
+    """这一轮扫完（补了或判定不补）：删掉文件里这条——之后又有照写并进来（序号变了）就留着给那一轮。"""
+    with _pending_lock:
+        data = _pending_load()
+        entry = data.get(key)
+        if entry is None or (seq is not None and int(entry.get("seq") or 0) != seq):
+            return
+        data.pop(key, None)
+        _pending_save(data)
+
+
+def resume(*, delay: float = SETTLE_SECONDS) -> List[str]:
+    """CC 启动时：上次退出前还排着没补完的账套，照文件里的起点重新排一轮。回排上的账套。"""
+    out = []
+    for key, entry in list(_pending_load().items()):
+        if time.time() - float(entry.get("at") or 0) > PENDING_DAYS * 86400:
+            log.warning("[express-repair] %s: pending for over %d days, dropped", key, PENDING_DAYS)
+            _forget(key, None)
+            continue
+        since = {t: int(n) for t, n in (entry.get("since") or {}).items()}
+        if not since:
+            _forget(key, None)
+            continue
+        _schedule(key, since, {t: {int(x) for x in n} for t, n in (entry.get("mine") or {}).items()}, delay=delay)
+        out.append(key)
+    if out:
+        log.info("[express-repair] resumed pending repairs: %s", out)
+    return out
+
+
+def _fire(account_dir, since, mine, attempt: int, seq: Optional[int] = None) -> None:
     from . import shared_write as W
     from .account_write_lock import Busy as WriterBusy
 
     key = str(Path(account_dir))
     with _timers_lock:
-        if _timers.get(key) is not None and _timers[key].since is since:
+        current = _timers.get(key)
+        if current is not None and current.since is since:
+            seq = getattr(current, "seq", seq)
             _timers.pop(key, None)
     try:
         done = run(account_dir, since, mine)   # 扫描在锁外，只在补写那一段持账套写者锁
         if done:
             log.warning("[express-repair] %s: %s", key, done)
+        _forget(key, seq)   # 补了或判定不补：这一轮做完
     except (WriterBusy, W.Busy, Later):
         if attempt + 1 < RETRIES:
-            timer = threading.Timer(SETTLE_SECONDS * 2, _fire, args=(account_dir, since, mine, attempt + 1))
+            timer = threading.Timer(SETTLE_SECONDS * 2, _fire, args=(account_dir, since, mine, attempt + 1, seq))
             timer.daemon = True
             timer.start()
-        else:
-            log.warning("[express-repair] %s: account busy %d times, gave up this round", key, RETRIES)
-    except Exception:
-        log.exception("[express-repair] %s: check failed, nothing written", key)
-
-
-__all__ = ["Later", "Missing", "find", "plan", "row_locked", "run", "schedule", "window", "write", "certify_and_build",
-           "head_values", "vat_values"]
+        else:   # 落盘条目留着：下次照写 / CC 启动再补
+            log.warning("[express-repair] %s: account busy %d times, left for the next round", key, RETRIES)
