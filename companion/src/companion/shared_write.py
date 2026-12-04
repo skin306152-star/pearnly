@@ -740,11 +740,12 @@ def express_unbalanced(account_dir, since: int, ours, *, recheck: float = RECHEC
     - 看的范围：从「上次核对读到的行」（``PEARNLY.DOCNO`` 用途 unbalanced，最多回看 :data:`UNBALANCED_LOOKBACK` 行）与 ``since``
       （本次 commit 动手前的行数）较早的那个起，到现在的尾部；不是我们追加的（``ours``：行号）未删行。上次核对时 Express 还没存完、
       窗口外才落最后一行的凭证，这次照样看得到（主会话 12-04）。
-    - 看起来不平的凭证在起点前回看 :data:`VOUCHER_BACK` 行（按 DBF 顺序，不经索引：Express 抢 GLJNLIT 索引锁只试一次、撞上就丢
-      整张单的分录，12-04 两台实测）取它的全部未删行重算（跨过起点的凭证不误报）；第一次有不平的等 ``recheck`` 秒再看一次。
+    - 看起来不平的凭证先在起点前按行号回看 :data:`VOUCHER_BACK` 行重算（不经索引）；仍不平的（少见：Express 改旧单把分录追加在远处）
+      再按 VOUCHER 索引取全裁定一次——这一步在写完之后、不在任何持锁窗口里，runner 对这张表只加一次读锁（毫秒级），只有嫌疑时才发生；
+      第一次有不平的等 ``recheck`` 秒再看一次。
     - 同一张凭证只报一次：报过的记进 ``PEARNLY.DOCNO``，之后不再报。
     只读尾部、不扫整表、不进持锁窗口；读不了表回空（不影响这笔）。"""
-    from . import docno
+    from . import cdx_lookup, docno
 
     path = Path(account_dir) / f"{JOURNAL}.DBF"
 
@@ -772,6 +773,17 @@ def express_unbalanced(account_dir, since: int, ours, *, recheck: float = RECHEC
                     bad.pop(voucher)
                 else:
                     bad[voucher] = pair
+        if bad:   # 仍不平（少见）：Express 改旧单时把分录追加在远处（真账套 TEST RR0000110 隔 745 行）→ 按索引取全再裁定一次
+            found = cdx_lookup.find_many(account_dir, JOURNAL, "VOUCHER", sorted(bad))
+            if found is not None:
+                whole = sums_of(table, [r for r in cdx_lookup.records(table, [n for hits in found.values() for n in hits])
+                                        if recno(r) not in ours])
+                for voucher in list(bad):
+                    pair = whole.get(voucher)
+                    if pair is None or pair[0] == pair[1]:
+                        bad.pop(voucher)
+                    else:
+                        bad[voucher] = pair
         return bad
 
     try:
@@ -807,22 +819,22 @@ def express_unbalanced(account_dir, since: int, ours, *, recheck: float = RECHEC
     return [f"{voucher}: Dr {dr:.2f} Cr {cr:.2f}" for voucher, (dr, cr) in sorted(bad.items())][:40]
 
 
-# 写入时段内别人（Express）新存、但分录整张缺了的单（12-04 两台实测：Express 抢 GLJNLIT 索引 / 表头锁只试一次，撞上就静默丢掉整张单
-# 的分录、不报错；抢 STCRD 索引锁撞上报 -120，留下只有单头的半张单）：随回执 ``notes.express_no_lines = ["单号: 说明", …]`` 回云端，
-# 服务端与借贷不平同一句展示（窗口4 ba40eb090）。
+# 写入时段内别人（Express）新存、但分录或凭证头整张缺了的凭证（12-04 两台实测：Express 抢 GLJNLIT 索引 / 表头锁只试一次，撞上就
+# 静默丢掉整张单的分录、不报错，HS0000065 / 066；抢 GLJNL 表头锁撞上丢凭证头，HS0000075）：随回执
+# ``notes.express_no_lines = ["凭证号: no lines" / "凭证号: no head", …]`` 回云端，服务端与借贷不平同一句展示（窗口4 ba40eb090）。
+# 只认凭证头与分录互相对不上这种确定的缺失；「业务单无凭证」「有税额无税行」靠推断（Express 允许暂不过账、收款凭证号不一定等于单号、
+# POS 不一定有税行），4 本真账套上大量误报，不做（ISVAT 丢税行 HS0000073 / 076 因此不在检出范围，见结论页已知限制）。
 NOTE_EXPRESS_NO_LINES = "express_no_lines"
 HEAD_TABLE = "GLJNL"                         # 凭证头
-DOC_TABLES = ("ARTRN", "APTRN", "STTRN")     # 会过账的业务单：Express 自动过账的凭证号 = 单号
-VAT_TABLE = "ISVAT"                          # 销项 / 进项税：ARTRN / APTRN 有税额（VATAMT）的单在这里有同号行
-MISSING_BACK = 20                            # 业务单起点前再看几行：Express 可能在我们记下行数之前就追加了单头
-HEAD_BACK = 300                              # 凭证头近这么多行：判单号前缀会不会过账、业务单有没有凭证头（约 55 KB）
-MISSING_REMEMBER = 200                       # 已报过的单号记这么多个（同一张只报一次）
+HEAD_BACK = 300                              # 分录找不到头时先在凭证头尾部看这么多行
+HEAD_DEEP = 20000                            # 用不了索引时往前找凭证头的上限行数（约 3.7 MB，只在有嫌疑时读）
+MISSING_REMEMBER = 200                       # 已报过的凭证号记这么多个（同一张只报一次）
 
 
 def heads_since(account_dir) -> Dict[str, int]:
-    """commit 动手前凭证头与业务单表的行数（只读表头 8 字节）：写后核「有单头 / 凭证头而无分录」的起点。"""
+    """commit 动手前凭证头与分录表的行数（只读表头 8 字节）：写后核「有头无分录 / 有分录无头」的起点。"""
     out = {}
-    for table in (HEAD_TABLE,) + DOC_TABLES + (JOURNAL, VAT_TABLE):
+    for table in (HEAD_TABLE, JOURNAL):
         number = row_count(account_dir, table)
         if number is not None:
             out[table] = number
@@ -831,19 +843,14 @@ def heads_since(account_dir) -> Dict[str, int]:
 
 def express_missing(account_dir, since: Dict[str, int], ours: Dict[str, set], *, recheck: float = RECHECK_SECONDS,
                     sleep=None) -> List[str]:
-    """写入时段内别人新存的单里分录整张缺了的 → ["凭证号: no lines" / "单号: no voucher", …]（各 ≤80 字，最多 40 条）。
+    """写入时段内别人新存的凭证里头与分录对不上的 → ["凭证号: no lines" / "凭证号: no head", …]（各 ≤80 字，最多 40 条）。
 
-    - 有凭证头无分录：``GLJNL`` 起点（``since``）之后别人新存的未删凭证头，``GLJNLIT`` 同一段（起点前回看 :data:`VOUCHER_BACK` 行）
-      里没有它的未删分录。起点之前的凭证头不看（它的分录可能远在回看段之外，提速验收 12-04 在复制出的大账套上误报过）。
-    - 有业务单无凭证：``ARTRN`` / ``APTRN`` / ``STTRN`` 起点之后别人新存的未删单，``GLJNL`` 里没有同号的未删凭证头；只看这个单号前缀
-      （字母部分）在 GLJNL 近 :data:`HEAD_BACK` 行里出现过的（这类单在这本账套里会过账；不过账的单不误报）。
-      （HS0000075：锁 GLJNL 表头时 Express 存的单，分录在、凭证头丢了。）
-    - 有税额无税行：``ARTRN`` / ``APTRN`` 那些新单里 VATAMT 不为 0 的，``ISVAT`` 同一段（起点前回看 :data:`MISSING_BACK` 行）没有同号未删行
-      → "单号: no vat"（HS0000073 / 76：锁 ISVAT 表头 / 索引时 Express 存的单，税行丢了）。
-    这段时间别人一行都没新存（各表表头行数 = 起点 + 本批追加）就什么都不读，直接回空。
-    全按 DBF 顺序读尾部、不经索引、不进持锁窗口；有缺的等 ``recheck`` 秒再看一次（Express 可能正存到一半）；同一张只报一次
-    （``PEARNLY.DOCNO`` 用途 missing）。读不了表回空（不影响这笔）。"""
-    from . import docno
+    - 有头无分录：``GLJNL`` 起点（``since``）之后别人新加的未删凭证头，``GLJNLIT`` 起点前回看 :data:`VOUCHER_BACK` 行到尾部没有它的未删分录。
+      起点之前的凭证头不看（它的分录可能远在回看段之外，提速验收 12-04 在复制出的大账套上误报过）。
+    - 有分录无头：``GLJNLIT`` 起点之后别人新加的未删分录，凭证号在 ``GLJNL`` 尾部（有嫌疑时往前最多 :data:`HEAD_DEEP` 行）找不到未删头。
+    这段时间别人一行都没新加（两张表表头行数 = 起点 + 本批追加）就什么都不读，直接回空。全按 DBF 顺序读尾部、不经索引、不进持锁窗口；
+    有缺的等 ``recheck`` 秒再看一次（Express 可能正存到一半）；同一张只报一次（``PEARNLY.DOCNO`` 用途 missing）。读不了表回空。"""
+    from . import cdx_lookup, docno
 
     def opened(table: str):
         path = Path(account_dir) / f"{table}.DBF"
@@ -856,82 +863,60 @@ def express_missing(account_dir, since: Dict[str, int], ours: Dict[str, set], *,
     def text(row, field: str) -> str:
         return str(row[field] or "").strip()
 
-    def prefix(number: str) -> str:
-        return "".join(ch for ch in number[:4] if ch.isalpha())
-
-    def tail(t, table: str, back: int) -> list:
-        start = max(0, min(since.get(table, len(t)), len(t)) - back)
+    def fresh(t, table: str) -> list:
         mine = ours.get(table) or set()
-        return [t[index] for index in range(start, len(t)) if index + 1 not in mine and not dbf.is_deleted(t[index])]
+        return [t[i] for i in range(min(since[table], len(t)), len(t)) if i + 1 not in mine and not dbf.is_deleted(t[i])]
 
     def scan(reported: set) -> List[str]:
-        found: List[str] = []
-        heads = opened(HEAD_TABLE)
-        if heads is None:
-            return found
+        heads, lines = opened(HEAD_TABLE), opened(JOURNAL)
+        if heads is None or lines is None:
+            for t in (heads, lines):
+                if t is not None:
+                    t.close()
+            return []
         try:
-            new_heads = {text(r, "VOUCHER") for r in tail(heads, HEAD_TABLE, 0)} - {""}
-            first = max(0, len(heads) - HEAD_BACK)
-            live_heads = set()
-            posting = set()
-            for index in range(first, len(heads)):
-                row = heads[index]
-                voucher = text(row, "VOUCHER")
-                posting.add(prefix(voucher))
-                if not dbf.is_deleted(row):
-                    live_heads.add(voucher)
+            new_heads = {text(r, "VOUCHER") for r in fresh(heads, HEAD_TABLE)} - {""}
+            new_lines = {text(r, "VOUCHER") for r in fresh(lines, JOURNAL)} - {""}
+            start = max(0, min(since[JOURNAL], len(lines)) - VOUCHER_BACK)
+            have_lines = {text(lines[i], "VOUCHER") for i in range(start, len(lines)) if not dbf.is_deleted(lines[i])}
+            no_lines = {v for v in new_heads - have_lines if v not in reported}
+            if no_lines:   # 有嫌疑（少见）：按 GLJNLIT 的 VOUCHER 索引裁定（写完之后、只加一次读锁）
+                found = cdx_lookup.find_many(account_dir, JOURNAL, "VOUCHER", sorted(no_lines))
+                if found is not None:
+                    live = {text(r, "VOUCHER") for r in cdx_lookup.records(lines, [n for hits in found.values() for n in hits])}
+                    no_lines -= live
+            orphan = {v for v in set(new_lines) - new_heads if v not in reported}
+            if orphan:   # 分录的头不在新加的头里：先看尾部，再按 GLJNL 的 VOUCHER 索引裁定（GLJNL 索引被占 Express 会等，无害）
+                for i in range(len(heads) - 1, max(0, len(heads) - HEAD_BACK) - 1, -1):
+                    if not dbf.is_deleted(heads[i]):
+                        orphan.discard(text(heads[i], "VOUCHER"))
+                if orphan:
+                    found = cdx_lookup.find_many(account_dir, HEAD_TABLE, "VOUCHER", sorted(orphan))
+                    if found is not None:
+                        orphan -= {text(r, "VOUCHER") for r in cdx_lookup.records(heads, [n for hits in found.values() for n in hits])}
+                    else:
+                        for i in range(len(heads) - 1, max(0, len(heads) - HEAD_DEEP) - 1, -1):
+                            if not orphan:
+                                break
+                            if not dbf.is_deleted(heads[i]):
+                                orphan.discard(text(heads[i], "VOUCHER"))
+            no_head = sorted(orphan)
         finally:
             heads.close()
-        if new_heads and JOURNAL in since:
-            lines = opened(JOURNAL)
-            if lines is not None:
-                try:
-                    start = max(0, min(since[JOURNAL], len(lines)) - VOUCHER_BACK)
-                    have = {text(lines[i], "VOUCHER") for i in range(start, len(lines)) if not dbf.is_deleted(lines[i])}
-                finally:
-                    lines.close()
-                found += [f"{v}: no lines" for v in sorted(new_heads - have) if v not in reported]
-        for table in DOC_TABLES:
-            if table not in since:
-                continue
-            docs = opened(table)
-            if docs is None:
-                continue
-            try:
-                rows = tail(docs, table, MISSING_BACK)
-                numbers = {text(r, "DOCNUM") for r in rows} - {""}
-                taxed = set()
-                if table != "STTRN" and "VATAMT" in [name.upper() for name in docs.field_names]:
-                    taxed = {text(r, "DOCNUM") for r in rows if Decimal(str(r["VATAMT"] or 0)) != 0} - {""}
-            finally:
-                docs.close()
-            found += [f"{n}: no voucher" for n in sorted(numbers - live_heads)
-                      if prefix(n) and prefix(n) in posting and n not in reported]
-            if taxed and VAT_TABLE in since:
-                vat = opened(VAT_TABLE)
-                if vat is not None:
-                    try:
-                        has = {text(r, "DOCNUM") for r in tail(vat, VAT_TABLE, MISSING_BACK)}
-                    finally:
-                        vat.close()
-                    found += [f"{n}: no vat" for n in sorted(taxed - has) if n not in reported]
-        return found
+            lines.close()
+        return [f"{v}: no lines" for v in sorted(no_lines)] + [f"{v}: no head" for v in no_head]
 
     def others_saved() -> bool:
         for table, start in since.items():
-            if table == JOURNAL:
-                continue
             now = row_count(account_dir, table)
             if now is not None and now > start + len(ours.get(table) or ()):
                 return True
         return False
 
     try:
-        if not others_saved():
+        if HEAD_TABLE not in since or JOURNAL not in since or not others_saved():
             return []
         heads = opened(HEAD_TABLE)
-        if heads is None:
-            return []
         try:
             state = docno.mark(account_dir, HEAD_TABLE, "missing", heads, "VOUCHER") or {}
         finally:
@@ -949,7 +934,7 @@ def express_missing(account_dir, since: Dict[str, int], ours: Dict[str, set], *,
             finally:
                 heads.close()
     except Exception:   # 核对本身出错：不影响这笔，记日志
-        log.exception("[shared-write] could not check documents saved meanwhile for missing journal lines")
+        log.exception("[shared-write] could not check vouchers saved meanwhile for missing heads or lines")
         return []
     return [item[:80] for item in found][:40]
 

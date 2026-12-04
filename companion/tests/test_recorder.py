@@ -387,7 +387,7 @@ def _add(folder, name, row, deleted=False):
     t.close()
 
 
-def test_a_voucher_head_without_lines_and_a_document_without_voucher_are_reported_once(tmp_path, monkeypatch):
+def test_a_voucher_head_without_lines_and_lines_without_head_are_reported_once(tmp_path, monkeypatch):
     folder = _heads_book(tmp_path)
     monkeypatch.setattr(W.time, "sleep", lambda s: None)
     real = W.apply
@@ -416,8 +416,8 @@ def test_a_voucher_head_without_lines_and_a_document_without_voucher_are_reporte
 
     monkeypatch.setattr(W, "apply", express_saves_meanwhile)
     applied = _write_one(folder, "RR1")
-    assert applied.notes.get(W.NOTE_EXPRESS_NO_LINES) == ["HS0000065: no lines", "HS0000069: no voucher",
-                                                          "HS0000075: no voucher", "HS0000076: no vat"]
+    # HS0000069（只剩 ARTRN 单头）、SO（不过账）、HS0000076（只丢税行）不是头与分录对不上，不报：推断类在真账套上误报
+    assert applied.notes.get(W.NOTE_EXPRESS_NO_LINES) == ["HS0000065: no lines", "HS0000075: no head"]
     assert W.NOTE_EXPRESS_UNBALANCED not in applied.notes
     monkeypatch.setattr(W, "apply", real)
     assert W.NOTE_EXPRESS_NO_LINES not in _write_one(folder, "RR2").notes   # 同一张只报一次
@@ -501,7 +501,9 @@ def test_old_voucher_heads_before_the_window_are_not_reported_and_a_quiet_book_r
 
     def express_saves_meanwhile(account_dir, ops):
         applied = real(account_dir, ops)
-        _add(folder, "ARTRN", {"DOCNUM": "SO0000009", "NETAMT": 5})   # 有人存了一张不过账的单：要读，但旧凭证头不报
+        _add(folder, "GLJNL", {"VOUCHER": "HS0000090", "CREBY": "BIT9"})   # 有人存了一张完整的：要读，但旧凭证头不报
+        _add(folder, "GLJNLIT", {"VOUCHER": "HS0000090", "TRNTYP": "0", "AMOUNT": 1})
+        _add(folder, "GLJNLIT", {"VOUCHER": "HS0000090", "TRNTYP": "1", "AMOUNT": 1})
         return applied
 
     monkeypatch.setattr(W, "apply", express_saves_meanwhile)
