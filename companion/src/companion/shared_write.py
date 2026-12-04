@@ -44,10 +44,9 @@ log = get_logger(__name__)
 # 探占用到写完的上限（秒）：低于 Express 开窗口到第一次加锁最快的约 6 秒（11-12 实验 e1），超过记告警（主会话 12-03）
 SLOW_SECONDS = 5.0
 # runner 一次 APPLY 的总时限：跨网络实测一张单 2–7 秒（12-04 办公时段最慢一笔约 6 秒）；网络盘断开时单个动作最长约 18–19 秒才报错
-# （11-12 d2）。180 → 60 秒（12-04 主会话：绝不长时间持着 Express 也要的锁；单步卡住由 runner 自己的看门狗 12 秒先结束）
+# （11-12 d2）。180 → 60 秒（12-04 主会话：绝不长时间持着 Express 也要的锁；runner 拿表头 / 索引锁前先探、最多探 ROW_LOCK_SECONDS 秒，
+# 一直被占就回「撞上」，不进 Harbour 的无限等待）
 APPLY_TIMEOUT_SECONDS = 60
-# runner 看门狗：某一步卡在 Harbour 内部等表头 / 索引锁超过期限就结束自己，用这个退出码（系统随进程放掉全部锁）
-RUNNER_WATCHDOG_EXIT = 75
 # runner 等一行的锁最多多久（秒）：Express 录单时会锁住对方主档那一行到保存（11-12 P0），探过占用后正常拿得到
 ROW_LOCK_SECONDS = 10
 
@@ -283,20 +282,14 @@ def _apply_with_runner(account_dir: Path, ops: Sequence[Op]) -> Applied:
     done = False
     try:
         try:
-            proc = subprocess.run([str(cdx_reindex.runner_path()), "APPLY", str(account_dir), str(plan), str(undo),
-                                   str(ROW_LOCK_SECONDS), str(out)],
-                                  timeout=APPLY_TIMEOUT_SECONDS, capture_output=True, creationflags=cdx_reindex._NO_WINDOW)
+            subprocess.run([str(cdx_reindex.runner_path()), "APPLY", str(account_dir), str(plan), str(undo),
+                            str(ROW_LOCK_SECONDS), str(out)],
+                           timeout=APPLY_TIMEOUT_SECONDS, capture_output=True, creationflags=cdx_reindex._NO_WINDOW)
         except subprocess.TimeoutExpired:
             # runner 被杀在半中间：按它留下的撤销日志再撤一遍（UNDO 只认日志里记过的步骤）
             undone = _undo_with_runner(account_dir, plan, undo, folder)
             raise ApplyError(f"APPLY timed out after {APPLY_TIMEOUT_SECONDS}s", undone=undone, timeout=True) from None
         text = out.read_text(encoding="cp874", errors="replace") if out.exists() else ""
-        if getattr(proc, "returncode", 0) == RUNNER_WATCHDOG_EXIT and "applied=.T." not in text:
-            # runner 等 Express 占着的表头 / 索引锁太久，看门狗结束了它（锁已随进程放掉）：撤回我们追加的，撤干净 = 稍后重写
-            undone = _undo_with_runner(account_dir, plan, undo, folder)
-            if undone:
-                raise Conflict("runner waited too long for a lock Express held (watchdog), undone")
-            raise ApplyError("runner waited too long for a lock Express held (watchdog), undo incomplete", undone=False)
         try:
             result = _result(text, ops)
         except ApplyError as exc:

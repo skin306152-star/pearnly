@@ -41,10 +41,10 @@
 #include "fileio.ch"
 #include "dbinfo.ch"
 
-// 看门狗（12-04 主会话定：绝不长时间持着 Express 也要的锁）：每一步动作开始时设期限，某一步卡在 Harbour 内部等表头 / 索引锁
-// （Harbour 这类等待不限时，源码 LOCKHANDLER 是 TODO）超过期限，就直接结束本进程，退出码 WD_EXIT：系统随进程放掉全部锁，
-// companion 按撤销日志撤回、回「稍后重写」。行锁自己最多等 s_nLockSecs 秒、先到，走正常的「撞上 → 撤回」
-#define WD_EXIT  75
+// 拿锁前先探（12-04 主会话定：绝不长时间持着 Express 也要的锁）：Harbour 拿表头 / 索引锁是阻塞等待、不限时（源码 LOCKHANDLER 是
+// TODO），被 Express 占着就一直等——等表头时可能还持着别的锁。所以每次要拿这两把锁之前，先用独立句柄「立即失败」探一下
+// （LockFree：拿到马上放），最多探 s_nLockSecs 秒；一直被占就回「撞上」，按撤销日志撤回、稍后重写，不进 Harbour 的无限等待。
+// 不结束进程（结束可能落在写页面的半中间），外层总时限由 companion 管
 
 REQUEST DBFCDX
 
@@ -181,7 +181,6 @@ STATIC PROCEDURE Rows(cDir, cQueries)
       cTable := aParts[ 3 ]
       cField := Upper(aParts[ 4 ])
       cKey := hb_HexToStr(aParts[ 5 ])
-      WDKICK(s_nLockSecs + 2)
       BEGIN SEQUENCE WITH {| e | Break( e ) }
          IF ! Upper(cTable) == s_cIdx
             IdxRelease()
@@ -235,7 +234,6 @@ STATIC PROCEDURE Rows(cDir, cQueries)
    NEXT
    IdxRelease()
    CLOSE DATABASES
-   WDOFF()
    Out("idx_count=" + LTrim(Str(s_nIdxN)))
    Out("rows_done=.T.")
    RETURN
@@ -252,7 +250,6 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
    IF nLockSecs > 0
       s_nLockSecs := nLockSecs
    ENDIF
-   WDKICK(s_nLockSecs + 2)
    s_cDir := cDir
    SET EXCLUSIVE OFF
    SET DELETED OFF
@@ -304,7 +301,6 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
             IF s_nHalf == 0
                s_nHalf := QpcUs()                    // 第一行新行写下去之前：Express 从这一刻起可能看到半张单
             ENDIF
-            WDKICK(s_nLockSecs + 2)
             OpenTable(cDir, aParts[2], hHeads, nUndo, aDone)
             aRes := DoAppend(aParts[2], Pairs(aParts[3]), i, nUndo, aDone)
             IF ! aRes[1]
@@ -337,7 +333,6 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
          ENDIF
          cKind := aParts[1]
          cTable := aParts[2]
-         WDKICK(s_nLockSecs + 2)
          OpenTable(cDir, cTable, hHeads, nUndo, aDone)
          DO CASE
          CASE cKind == "A"
@@ -367,7 +362,6 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
          Out("held_us=" + LTrim(Str(Int(QpcUs() - s_nHeld))))
          s_nHeld := 0
       ENDIF
-      WDKICK(s_nLockSecs + 2)
       CLOSE DATABASES
       IF s_nHeld > 0                              // ②临界区：第一把行锁拿到 → 最后一把放开（CLOSE DATABASES）
          Out("held_us=" + LTrim(Str(Int(QpcUs() - s_nHeld))))
@@ -384,13 +378,11 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
             Out("appended=" + aParts[2] + ":" + aParts[3])
          ENDIF
       NEXT
-      WDOFF()
       Out("applied=.T.")
       RETURN
    ENDIF
    Out(iif(lConflict .OR. Left(cFail, 6) == "error=", cFail, "error=" + cFail))
    Out("undone=" + iif(Undo(cDir, aOps, aDone, hHeads), ".T.", ".F."))
-   WDOFF()
    RETURN
 
 STATIC FUNCTION ReadLines(cFile)
@@ -494,6 +486,9 @@ STATIC FUNCTION NumText(nF)
 STATIC FUNCTION DoAppend(cTable, aVals, nOp, nUndo, aDone)
    // 追加时不持任何已有行的锁（两段做的第①段）；表头等不到就整批撤回、回「撞上了」由 CC 稍后重写
    LOCAL nEnd := hb_MilliSeconds() + s_nLockSecs * 1000, i, nF, nRec, nT, nC, aH
+   IF ! LockFree(s_cDir + "\" + cTable + ".DBF", s_nLockSecs * 1000) .OR. ! LockFree(s_cDir + "\" + cTable + ".CDX", s_nLockSecs * 1000)
+      RETURN { .F., "conflict=header or index busy " + cTable }   // Express 一直占着表头 / 索引：一个字节没写，稍后重写
+   ENDIF
    DO WHILE .T.
       nT := QpcUs()
       dbAppend()                                // 共享方式:锁表头追加,新行保持锁定(表头锁只在这一步里)
@@ -514,6 +509,9 @@ STATIC FUNCTION DoAppend(cTable, aVals, nOp, nUndo, aDone)
          FieldPut(nF, Typed(nF, aVals[ i ][ 2 ]))
       ENDIF
    NEXT
+   IF ! LockFree(s_cDir + "\" + cTable + ".CDX", s_nLockSecs * 1000)
+      RETURN { .F., "conflict=index busy " + cTable }             // 这一行已记进撤销日志：撤回时补值后删除
+   ENDIF
    nC := QpcUs()
    dbGoto(nRec)                                 // 写行与索引键（移指针触发写回，索引锁只在这一步里；不落盘，落盘在关表时）
    nC := QpcUs() - nC
@@ -542,6 +540,9 @@ STATIC FUNCTION DoErase(cTable, nRec, nOp, nUndo, aDone)
    lWas := Deleted()
    Journal(nUndo, aDone, "X|" + cTable + "|" + LTrim(Str(nRec)) + "|" + LTrim(Str(nOp)) + "|" + iif(lWas, "1", "0"))
    IF ! lWas
+      IF ! LockFree(s_cDir + "\" + cTable + ".CDX", s_nLockSecs * 1000)
+         RETURN { .F., "conflict=index busy " + cTable }
+      ENDIF
       dbDelete()
       dbGoto(nRec)
    ENDIF
@@ -607,11 +608,9 @@ STATIC FUNCTION PreLockAll(cDir, aOps, hHeads, nUndo, aDone)
       RETURN { .T., "" }
    ENDIF
    ASort(aRows,,, {| a, b | a[1] + Str(a[2], 12) < b[1] + Str(b[2], 12) })
-   WDKICK(s_nLockSecs + 2)
    FOR i := 1 TO Len(aRows)
       OpenTable(cDir, aRows[ i ][ 1 ], hHeads, nUndo, aDone)
    NEXT
-   WDKICK(s_nLockSecs + 2)
    DO WHILE .T.
       nTry++
       lAll := .T.
@@ -760,7 +759,6 @@ STATIC FUNCTION Undo(cDir, aOps, aDone, hHeads)
       ENDIF
       cTable := aParts[ 2 ]
       nRec := Val(aParts[ 3 ])
-      WDKICK(s_nLockSecs + 2)
       BEGIN SEQUENCE WITH {| e | Break( e ) }
          OpenTable(cDir, cTable, hHeads, -1, {})
          IF ! WaitLock(nRec)
@@ -824,7 +822,6 @@ STATIC FUNCTION Undo(cDir, aOps, aDone, hHeads)
          lOk := .F.
       END SEQUENCE
    NEXT
-   WDKICK(s_nLockSecs + 2)
    CLOSE DATABASES
    PatchHeads(cDir, hHeads)
    RETURN lOk
@@ -873,42 +870,36 @@ STATIC PROCEDURE PatchHead(cFile, cHead0)
 #include <windows.h>
 #include "hbapi.h"
 
-/* 看门狗：期限（QPC 毫秒）到了还没被 WDKICK 续期 / WDOFF 关掉，就结束本进程（退出码 75 = WD_EXIT），系统放掉全部文件锁 */
-static volatile LONGLONG s_wdDeadline = 0;
-static volatile LONG s_wdStarted = 0;
-
-static LONGLONG wd_now_ms( void )
+/* LOCKFREE(路径, 毫秒)：另开一个句柄，在 VFP 方案的表头 / 索引锁位置（0x7FFFFFFE，长 1）「立即失败」地试独占锁，拿到马上放，
+   直到拿得到（回 .T.）或超时（回 .F.）；打不开文件回 .T.（不挡，交给 Harbour 照常报错） */
+HB_FUNC( LOCKFREE )
 {
-   LARGE_INTEGER f, c;
-   QueryPerformanceFrequency( &f );
-   QueryPerformanceCounter( &c );
-   return ( LONGLONG ) ( c.QuadPart * 1000 / f.QuadPart );
-}
-
-static DWORD WINAPI wd_thread( LPVOID p )
-{
-   ( void ) p;
+   HANDLE h = CreateFileA( hb_parc( 1 ), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL );
+   DWORD end = GetTickCount() + ( DWORD ) hb_parni( 2 );
+   HB_BOOL ok = HB_FALSE;
+   if( h == INVALID_HANDLE_VALUE )
+   {
+      hb_retl( HB_TRUE );
+      return;
+   }
    for( ;; )
    {
-      LONGLONG d;
-      Sleep( 200 );
-      d = s_wdDeadline;
-      if( d > 0 && wd_now_ms() > d )
-         TerminateProcess( GetCurrentProcess(), 75 );
+      OVERLAPPED ov;
+      memset( &ov, 0, sizeof( ov ) );
+      ov.Offset = 0x7FFFFFFE;
+      if( LockFileEx( h, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov ) )
+      {
+         UnlockFileEx( h, 0, 1, 0, &ov );
+         ok = HB_TRUE;
+         break;
+      }
+      if( ( LONG ) ( GetTickCount() - end ) >= 0 )
+         break;
+      Sleep( 30 + ( GetTickCount() % 40 ) );
    }
-   return 0;
-}
-
-HB_FUNC( WDKICK )
-{
-   if( InterlockedExchange( &s_wdStarted, 1 ) == 0 )
-      CloseHandle( CreateThread( NULL, 0, wd_thread, NULL, 0, NULL ) );
-   s_wdDeadline = wd_now_ms() + ( LONGLONG ) hb_parni( 1 ) * 1000;
-}
-
-HB_FUNC( WDOFF )
-{
-   s_wdDeadline = 0;
+   CloseHandle( h );
+   hb_retl( ok );
 }
 /* 高精度时钟（微秒）：持锁时长、表头锁占用按微秒量（Express 自己持表头约 5.4ms，我们的要远低于它） */
 HB_FUNC( QPCUS )
