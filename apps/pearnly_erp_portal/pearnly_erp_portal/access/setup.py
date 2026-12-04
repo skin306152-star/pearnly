@@ -11,13 +11,14 @@ def sync_roles():
     dependencies = ("ERP Product", "ERP Product Category", "ERP Company", "ERP Warehouse", "ERP POS Terminal")
     # Costs for employees are projected by live entitlement-aware product services.
     # A static field grant would survive a feature being turned off.
+    # 收回权限不看 If Owner（12-04）：岗位那行被勾成「只看自己的」也一并收回，不留下自己录的那部分
     frappe.db.delete("Custom DocPerm", {"parent": "ERP Product", "permlevel": 1,
-        "role": ["in", ["ERP Stock", *menu.roles()]], "if_owner": 0})
+        "role": ["in", ["ERP Stock", *menu.roles()]]})
     # Updating the catalog alone leaves old Custom DocPerm rows effective on existing Sites.
     for doctype, key in (("ERP Stock Balance", "inventory"), ("ERP Stock Movement", "stock-card")):
         stale_roles = [role for role in menu.roles() if role != menu.role(key)]
         frappe.db.delete("Custom DocPerm", {"parent": doctype, "role": ["in", stale_roles],
-                                            "permlevel": 0, "if_owner": 0})
+                                            "permlevel": 0})
     for key, (_feature, _legacy, _caps, writable, readable) in menu.CATALOG.items():
         role = menu.role(key)
         _ensure_role(role)
@@ -51,7 +52,7 @@ def sync_roles():
     if frappe.db.exists("DocType", "ERP Collection"):
         # 用户 11-14：只有「收款」权限（收款岗位、管理员）看得到收款；11-11 发给销售岗位的读权限收回（行仍按 `collection.access` 过滤）
         frappe.db.delete("Custom DocPerm", {"parent": "ERP Collection", "role": ["in", ["ERP Sales", menu.role("sales")]],
-                                            "permlevel": 0, "if_owner": 0})
+                                            "permlevel": 0})
         for role in (rules.COLLECTOR_ROLE, rules.ADMIN_ROLE):
             if frappe.db.exists("Role", role):
                 _grant("ERP Collection", role, {**read, "report": 1, "export": 1})

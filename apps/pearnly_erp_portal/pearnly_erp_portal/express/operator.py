@@ -282,9 +282,9 @@ def _target(company, doc_id):
     doctype, capability = KINDS[prefix]
     if not guard.has(capability) or push.company_of(doctype, name) != company:
         return None
-    owner = guard.scope_filters(doctype).get("owner")
-    if owner and frappe.db.get_value(doctype, name, "owner") != owner:
-        return None  # 岗位勾了只看自己的：只动本人录入的单（同单据页的记录范围）
+    (field, person), = guard.scope_filters(doctype).items() or ((None, None),)
+    if field and frappe.db.get_value(doctype, name, field) != person:
+        return None  # 岗位勾了只看自己的：只动本人的单（同单据页的记录范围，列按 `guard.SCOPE_FIELDS`）
     return doctype, name
 
 

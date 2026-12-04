@@ -175,6 +175,12 @@ class OneJudgmentInTheSource(unittest.TestCase):
         self.assertNotIn("actor=%s", body)
         self.assertNotIn("row.actor", body)
 
+    def test_revoking_a_grant_also_removes_a_row_ticked_if_owner(self):
+        # 收回某岗位对一张表的权限时不看 If Owner：勾成只看自己的那行也要收回（review 12-04）
+        text = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/access/setup.py").read_text(encoding="utf-8")
+        body = text[text.index("def sync_roles"):text.index("def _grant_admin_opened")]
+        self.assertNotIn('"if_owner": 0', body)
+
 
 if __name__ == "__main__":
     unittest.main()
