@@ -370,6 +370,32 @@ def _hinted(hint):
         setattr(frappe.local, HINT_KEY, previous)
 
 
+def decided_items(company, result, data, direction="", label="") -> list:
+    """按这家公司记住的值定下的费用科目、小票税额（写账准备回的 ``decided``，`prepare._decided`）→ 卡片「已定」项，可改（同 Cowork
+    `precheck_source.decided_items`，12-04 对齐）。只认库里真记着、与这次用的值相同的（判定时临时当作选过的预选、人刚答的不算）。"""
+    out = []
+    decided = (result or {}).get("decided") or {}
+    book = (result or {}).get("book") or {}
+    if decided and data is None and book.get("key"):
+        data = facts.load(book["key"])  # 准备走完（没有要选的）时收齐那一遍没载账套资料
+    for kind, found in decided.items():
+        subject, value = str(found.get("subject") or ""), str(found.get("value") or "")
+        if not subject or not value or choices.answered(company, kind, subject)[0] != value:  # loop-query: 最多两项（科目、税额）
+            continue
+        rows = full_options({"kind": kind, "subject": subject}, data)
+        item = {"kind": kind, "subject": subject, "label": label, "value": value, "source": card.REMEMBERED,
+                "direction": direction}
+        chosen = next((row for row in rows if row["code"] == value), None)
+        if chosen and chosen.get("name"):
+            item["value_label"] = chosen["name"]
+        if kind in SEARCH and len(rows) > SMALL:
+            item["search"] = SEARCH[kind]
+        else:
+            item["options"] = [_option(row) for row in rows]
+        out.append(item)
+    return out
+
+
 def recommended(doctype, name, company, needed, data) -> list:
     """单据页（转人工后）「选一次」各题的预选（同判定卡 :func:`_preselect`，12-04 统一网页入口）：``current`` 换成预选值（没有预选
     照旧用写账规则给的），推荐的选项排第一。``needed`` 每项已带 ``options``（`api._options`）。单据此刻读不出（停在单据本身）的照原样回。"""
@@ -475,7 +501,9 @@ def document_view(doc_id, doctype, name, found=None) -> dict:
         if doctype in (push.PURCHASE, push.SALES) and job else None
     dialog = dialog_item(push.company_of(doctype, name), doctype, name) \
         if doctype in (push.PURCHASE, push.SALES) and job else None
-    items = [*found["items"], *[{**extra, "direction": view["direction"]} for extra in (menu, dialog) if extra]]
+    shown = decided_items(push.company_of(doctype, name), found["result"], found.get("data"), view["direction"],
+                          head["party"])
+    items = [*found["items"], *shown, *[{**extra, "direction": view["direction"]} for extra in (menu, dialog) if extra]]
     return {**view, "state": card.CHECK, "items": items}
 
 
@@ -812,7 +840,8 @@ def save(company, found, answers, seen=None) -> int:
     （前一张已记下的跳过）。这张单此刻不再问的项（出题与记答案不同口径，或卡片过期：换了账套后不再问）整批拒、回「没记下」哪几题，
     不静默跳过（11-17 回归 erp.cc.operator.intake.sales）。回记了几项。"""
     seen = seen if seen is not None else set()
-    asked = {(item["kind"], item["subject"]): item for item in found["items"]}
+    shown = decided_items(company, found.get("result"), found.get("data"))  # 卡上「已定」项改了值也照记（12-04）
+    asked = {(item["kind"], item["subject"]): item for item in [*shown, *found["items"]]}
     checked, missed = [], []
     for answer in answers or ():  # 先全部核完再记：有一项不对，一项都不记
         if not isinstance(answer, dict):

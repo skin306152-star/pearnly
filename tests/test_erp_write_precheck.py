@@ -129,6 +129,28 @@ class Collect(Precheck):
         self.assertIn("Revenue", str(caught.exception))
         self.assertEqual(choices.remembered("CO-1"), {})
 
+    def test_a_remembered_expense_account_is_listed_as_decided_and_can_be_changed(self):
+        """12-04 对齐 Cowork（`precheck_source.decided_items`）：按公司记住的费用科目照写，卡上列进「已定」（来源记住的），改了照记。"""
+        key, = self.computer([base.book()])
+        self.masters(key)
+        body = base.doc(items=SERVICE)
+        found = self.collect(body)
+        [account] = [item for item in found["items"] if item["kind"] == "account"]
+        choices.remember("CO-1", "account", account["subject"], "52-08-00-00")
+        found = self.collect(body)
+        self.assertEqual(found["items"], [])  # 记住的不再出题
+        [shown] = self.precheck.decided_items("CO-1", found["result"], found["data"], "purchase", "ร้าน")
+        self.assertEqual((shown["kind"], shown["subject"], shown["value"], shown["source"]),
+                         ("account", account["subject"], "52-08-00-00", card.REMEMBERED))
+        self.assertEqual(card.state_of(card.normalize_item(shown)), card.DECIDED)
+        other = next(row["code"] for row in shown["options"] if row["code"] != "52-08-00-00")
+        self.assertEqual(self.precheck.save("CO-1", found, [{"kind": "account", "subject": account["subject"], "value": other}]), 1)
+        self.assertEqual(choices.chosen("CO-1", "account", account["subject"]), other)
+        # 判定时临时当作选过的值（预选、人刚答的）不算已定
+        fake.STATE.db.table(choices.CHOICE).clear()
+        assumed = self.collect(body, {"account": {account["subject"]: other}})
+        self.assertEqual(self.precheck.decided_items("CO-1", assumed["result"], assumed["data"]), [])
+
     def test_a_record_already_remembered_is_not_asked_and_a_ready_document_has_no_items(self):
         key, = self.computer([base.book()])
         self.masters(key)

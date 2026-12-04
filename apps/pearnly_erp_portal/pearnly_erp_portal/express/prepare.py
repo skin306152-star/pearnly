@@ -185,6 +185,20 @@ def _receipts(doc):
             if not pos_contract.is_cash(label)]
 
 
+DECIDED_KINDS = ("account", "vat")  # 写入前确认卡上列进「已定」、可改的类（同 Cowork `precheck_source.SHOWN_DECIDED`；现 / 赊 ERP 单据自带）
+
+
+def _decided(applied, trace) -> dict:
+    """这次照记住的值定下的项 ``{"decided": {kind: {subject, value}}}``（写账规则 ``trace`` 记下用了哪个归类键；任务默认定的不算）；
+    没有回空 dict。写入前确认卡把它们列进「已定」（`precheck.decided_items`，再按库里真记着的核一遍）。"""
+    found = {}
+    for kind in DECIDED_KINDS:
+        subjects = [subject for subject in (trace or {}).get(kind) or () if subject]
+        if applied.get(kind) and subjects:
+            found[kind] = {"subject": subjects[0], "value": str(applied[kind])}
+    return {"decided": found} if found else {}
+
+
 def prepare(doc, company_row, ensure_masters):
     """``doc``：`push.document` 出的单；``company_row``：ERP 公司（name、tax_id、branch、company_name）；
     ``ensure_masters(company, book)``：这份账套还没读过主档时请电脑读（`masters.ensure`）。"""
@@ -210,15 +224,18 @@ def prepare(doc, company_row, ensure_masters):
     config = _config(book, data, company_row["name"])
     pages = _current_codes(contracts.pages(doc), config)
     own = _own_accounts(pages, config)   # 销项的服务行同样按自己的收入科目记
+    trace = {}
     decision = choice_rules.resolve(pages[0]["fields"], direction=doc["direction"], posting_kind=None, config=config,
                                     remembered=choices.remembered(company_row["name"]),
                                     account_resolved=own and doc["direction"] == "purchase", receipts=_receipts(doc),
                                     refund=bool(doc.get("refund")),  # 收银退货单 SR：退货科目问一次、按公司记住
                                     book=book["key"], ask_service_vat=True,  # 服务品进项税口径：按这本账套 × 这家供应商问、记
-                                    guided=assistant_guided.active())  # CC 对话里判定与写入都按引导卡口径（引导式录入第 1 期）
+                                    guided=assistant_guided.active(),  # CC 对话里判定与写入都按引导卡口径（引导式录入第 1 期）
+                                    trace=trace)
+    decided = _decided(decision["applied"], trace)
     if decision["needed"]:
         kinds = ",".join(dict.fromkeys(item["kind"] for item in decision["needed"]))
-        return {"hold": contracts.CHOICE + ":" + kinds, "needed": decision["needed"], "book": book}
+        return {"hold": contracts.CHOICE + ":" + kinds, "needed": decision["needed"], "book": book, **decided}
     config["choices"] = decision["applied"]
     history = {"id": doc["ref"], "source": SOURCE, "direction": doc["direction"], "pages": pages}
     today = datetime.now(ZoneInfo("Asia/Bangkok")).date()
@@ -234,7 +251,7 @@ def prepare(doc, company_row, ensure_masters):
         payload = {**prepared.payload, "stock_acccod": group} if group else prepared.payload
         # 单据日期所在的会计期在 Express 里已关账（上一年度账套常全年锁）：CC 桌面版不写、回 PERIOD_LOCKED，单据上显示原因
         # （用户 10-23）。Cowork 的推送不带这个标记，照旧。
-        return {"payload": {**master_party(payload, data), "respect_period_lock": True}, "book": book}
+        return {"payload": {**master_party(payload, data), "respect_period_lock": True}, "book": book, **decided}
     if prepared.reason == stock_acc_group.REASON_ACC_GROUP_REQUIRED:
         return {"hold": contracts.CHOICE + ":" + choices.STOCK_GROUP, "needed": _needed_group(config, book),
                 "book": book}
