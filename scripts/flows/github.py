@@ -36,6 +36,19 @@ def scope_args(event, scope, flows):
     return ["--changed", "--base", "origin/main"], True
 
 
+def pinned(scoped):
+    """``--base origin/main`` 换成此刻的分叉点 SHA：各份与汇总都按这一个算范围。12-04：分支检查跑到一半 main 快进到被测提交本身，
+    晚起步的几份重新按 origin/main 算出空范围（「--shard 4/11 对不上：这个范围切成 0 份」）、汇总又按新的 main 判基线不一致，整次变红。"""
+    args, post = scoped
+    if "--base" in args:
+        at = args.index("--base") + 1
+        found = subprocess.run(["git", "-c", "core.quotepath=off", "merge-base", args[at], "HEAD"], cwd=ROOT,
+                               capture_output=True, text=True).stdout.strip()
+        if found:
+            args = [*args[:at], found, *args[at + 1:]]
+    return args, post
+
+
 def existing_status(sha):
     """这个提交现有的 `pearnly/flows`：(state, description) 或 None（同部署闸：合并状态里这个名字最新的一条）。"""
     out = subprocess.run(["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/commits/{sha}/status", "--jq",
@@ -70,7 +83,7 @@ def decide():
         wanted = calibration(message)
         if wanted:  # `all` = 全套（在工作流还没进 main、手动触发用不了时校准墙钟）
             event, scope, flows = ("workflow_dispatch", "all", "") if wanted == "all" else ("workflow_dispatch", "flows", wanted)
-    args, post = scope_args(event, scope, flows)
+    args, post = pinned(scope_args(event, scope, flows))
     plan = json.loads(subprocess.run(RUN + args + ["--plan"], cwd=ROOT, capture_output=True, text=True, check=True).stdout)
     skip = ""
     if event == "push" and post:

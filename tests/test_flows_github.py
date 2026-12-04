@@ -128,6 +128,20 @@ class Decide(unittest.TestCase):
         with self.assertRaises(SystemExit):
             github.scope_args("workflow_dispatch", "flows", " ")
 
+    def test_the_base_is_pinned_to_the_fork_point_for_every_shard(self):
+        # 12-04 3fe351615：分片起步前 main 已快进到被测提交，按 origin/main 重算是空范围；decide 一次算好分叉点 SHA 交给各份与汇总
+        fork = subprocess.run(["git", "-c", "core.quotepath=off", "merge-base", "origin/main", "HEAD"], cwd=github.ROOT, capture_output=True, text=True).stdout.strip()
+        if not fork:
+            self.skipTest("没有 origin/main")
+        args, post = github.pinned(github.scope_args("push", "", ""))
+        self.assertEqual(args, ["--changed", "--base", fork])
+        self.assertTrue(post)
+        self.assertEqual(github.pinned((["--all"], True)), (["--all"], True))
+        self.assertEqual(github.pinned((["--flow", "a.b"], False)), (["--flow", "a.b"], False))
+        workflow = (github.ROOT / ".github/workflows/flows.yml").read_text(encoding="utf-8")
+        self.assertIn("ARGS: ${{ needs.plan.outputs.args }}", workflow)  # 各份与汇总用 decide 定下的那一份参数
+        self.assertIn("args, post = pinned(scope_args(event, scope, flows))", (github.ROOT / "scripts/flows/github.py").read_text(encoding="utf-8"))
+
     def test_calibration_marker_picks_flows(self):
         self.assertEqual(github.calibration("ci: x\n\n[flows-on-github: a.b,c.d]"), "a.b,c.d")
         self.assertEqual(github.calibration("ci: x [flows-on-github]"), "")
