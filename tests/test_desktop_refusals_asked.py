@@ -69,8 +69,9 @@ class OneAnswerRefusalsAreAskedWithoutGuided(unittest.TestCase):
         sale = {"buyer_name": NAME, "buyer_tax": TAX, "buyer_branch": "00000", "vat": "0", "items": []}
         self.assertIn(ONE_ANSWER["CUSTOMER_BRANCH_AMBIGUOUS"], kinds(sale, {"reported_customers": rows}, "sales"))
 
-    def test_same_name_suspected_duplicate(self):
-        rows = [{"code": "S9", "name": NAME, "tax_id": "", "branch": ""}]
+    def test_near_name_suspected_duplicate(self):
+        # 名称相近（写法不同）才是疑似重复；完全同名桌面版直接用那个档（逐例见 test_companion_contract）
+        rows = [{"code": "S9", "name": "BANGCHAK GREENNET CO LTD", "tax_id": "", "branch": ""}]
         self.assertIn(ONE_ANSWER["SUPPLIER_DUP_SUSPECTED"], kinds(purchase(seller_tax=""), {"reported_suppliers": rows}))
         sale = {"buyer_name": NAME, "buyer_tax": "", "vat": "0", "items": []}
         self.assertIn(ONE_ANSWER["CUSTOMER_DUP_SUSPECTED"], kinds(sale, {"reported_customers": rows}, "sales"))

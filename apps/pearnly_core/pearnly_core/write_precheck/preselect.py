@@ -250,8 +250,8 @@ def _line(item, data):
     """一行明细记成什么（ERP 收单的「ERP 物料」题、Cowork 没声明过账类型的行的存货对照题；没给 ``line`` 的是 Express 存货对照，
     照旧预选「新建」）。``data``：``line``（这一行的品名）、``fields``（卖方名）、``accounts``（科目表）、``expense``（「只记账 / 记费用」那个
     选项的编码，没有这个选项给空）、``line_history``（这家这件以前记成什么 ``{kind: goods / service, product}``）、``matched``（识别时
-    已对上的物料）、``service``（识别出是服务行）。顺序：历史 → 已对上的物料 → 品名与卖方名配得上费用科目（同 `account_suggest`，不另立
-    关键词表；配上的那个科目也是后面费用科目题的第一条建议）→ 识别出的服务行 → 新建。"""
+    已对上的物料）、``service``（识别出是服务行）。顺序：历史 → 已对上的物料 → 这一行的品名配得上费用科目（同 `account_suggest`，不另立
+    关键词表、不用卖方名）→ 识别出的服务行 → 新建。"""
     if data.get("line") is None:
         return NEW, card.RULE, NOTE_NOT_IN_BOOK
     expense = str(data.get("expense") or "")
@@ -263,10 +263,9 @@ def _line(item, data):
     if data.get("matched"):
         return str(data["matched"]), card.RULE, ""
     if expense:
-        fields = data.get("fields") or {}
-        side = "buyer" if data.get("direction") == "sales" else "seller"
-        found = account_suggest.suggest({"items": [{"name": str(data.get("line") or "")}],
-                                         "seller_name": fields.get(f"{side}_name")}, accounts=data.get("accounts") or ())
+        # 只用这一行的品名配费用科目，不用卖方名：卖方名命中（例如加油站）会让整张单的商品行都推荐「只记账」，一键确认 / 同意计划 /
+        # 复核页默认照推荐交单就把商品记成费用、不入库（12-04 审查）。费用科目题自己的建议仍用卖方名（那是另一题）
+        found = account_suggest.suggest({"items": [{"name": str(data.get("line") or "")}]}, accounts=data.get("accounts") or ())
         if found:
             return expense, card.SUGGESTED, NOTE_ACCOUNT_NAME
         if data.get("service"):

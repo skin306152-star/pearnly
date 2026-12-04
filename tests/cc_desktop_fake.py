@@ -317,7 +317,7 @@ class _DBApi:
                         and job and job.get("status") == "success" and str(job.get("written_at") or "") >= since):
                     continue
                 payload = json.loads(job.get("payload") or "{}")
-                code = str(payload.get("items_account") or "")
+                code = str(payload.get("items_account") or "").strip()  # 同 SQL 的 TRIM
                 if not code or str(payload.get("account_source") or "") in skipped:
                     continue
                 entry = counted.setdefault(code, {"code": code, "docs": 0, "at": ""})

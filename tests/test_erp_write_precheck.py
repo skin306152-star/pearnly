@@ -266,7 +266,8 @@ class AccountHistory(Precheck):
     def test_only_written_jobs_of_this_supplier_count_and_default_or_line_accounts_do_not(self):
         db = fake.STATE.db
         written = {"status": "success", "written_at": "2099-01-01 10:00:00"}
-        rows = [("J1", "5330-01", "remembered"), ("J2", "5330-01", "chosen"), ("J3", "5320-01", "config_default"),
+        # 「5330-01 」带尾空格的同一科目（载荷里的码先去空格再分组，审查 12-04）
+        rows = [("J1", "5330-01", "remembered"), ("J2", "5330-01 ", "chosen"), ("J3", "5320-01", "config_default"),
                 ("J4", "5310-01", "item"), ("J5", "5310-01", "remembered")]
         for job, code, source in rows:
             db.table("Pearnly CC Job")[job] = {"name": job, **written,

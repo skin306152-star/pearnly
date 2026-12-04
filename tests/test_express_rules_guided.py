@@ -141,16 +141,39 @@ class A7AmountOnlyInThePayload(unittest.TestCase):
 
 
 class A9SameName(unittest.TestCase):
+    """A9 疑似重复（12-04 改成同 CC 桌面版的判法，`choices.suspected_duplicates`）：完全同名桌面版直接用那个档、不问；名称相近
+    （写法不同）桌面版拒写疑似重复，所有入口都问选已有档还是新建。"""
     CONFIG = {"reported_suppliers": [{"code": "S001", "name": NAME, "tax_id": "", "branch": ""}]}
+    NEAR = {"reported_suppliers": [{"code": "S001", "name": NAME + " Co.", "tax_id": "", "branch": ""}]}  # 相似度 ≥ 0.9
 
-    def test_same_name_without_tax_match_is_asked(self):
-        fields = purchase(seller_tax="")
-        # 12-04：不问的话 CC 桌面版按疑似重复拒写（SUPPLIER_DUP_SUSPECTED，问一次就能写）：不分入口都问
-        self.assertIn("party", kinds(resolve(fields, config=self.CONFIG)))
-        result = resolve(fields, config=self.CONFIG, guided=True)
+    def test_exact_name_is_used_by_the_desktop_and_not_asked(self):
+        self.assertNotIn("party", kinds(resolve(purchase(seller_tax=""), config=self.CONFIG)))
+        self.assertNotIn("party", kinds(resolve(purchase(seller_tax=""), config=self.CONFIG, guided=True)))
+
+    def test_a_near_name_is_asked_without_guided(self):
+        result = resolve(purchase(seller_tax=""), config=self.NEAR)
         item = next(item for item in result["needed"] if item["kind"] == "party")
         self.assertIn("S001", [o["code"] for o in item["options"]])
         self.assertIn(choices.NEW, [o["code"] for o in item["options"]])
+
+
+class RememberedNewParty(unittest.TestCase):
+    """12-04 审查：对方档答了「新建」按对方记住，以后每张都带 confirmed_new（CC 桌面版跳过查重）建一个重复档。账套里已经有这一档时
+    按档用、不再新建；还没有（主档还没读回）才照「新建」。"""
+
+    def test_a_remembered_new_uses_the_record_once_it_exists(self):
+        key = choices.party_subject("purchase", TAX, "00000", NAME)
+        remembered = {"party": {key: choices.NEW}}
+        fields = purchase(seller_branch="00000")
+        first = resolve(fields, config={"reported_suppliers": []}, remembered=remembered)
+        self.assertEqual(first["applied"]["party"], choices.NEW)
+        made = {"reported_suppliers": [{"code": "S77", "name": NAME, "tax_id": TAX, "branch": "00000"}]}
+        second = resolve(fields, config=made, remembered=remembered)
+        self.assertEqual(second["applied"]["party"], "S77")
+        payload = {"direction": "purchase", "supplier": {"code": "", "name": NAME}}
+        choices.apply_to_payload(payload, second["applied"])
+        self.assertEqual(payload["supplier"]["code"], "S77")
+        self.assertNotIn("confirmed_new", payload["supplier"])
 
 
 class A12SalesPayment(unittest.TestCase):

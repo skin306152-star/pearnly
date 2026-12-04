@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
@@ -256,6 +257,11 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
     if pinned and (not rows or pinned in _codes(rows)):
         # 来源已给出 Express 的对方档编码（ERP 前台从 Express 回读的主档里选的，ADR-025）：照码，不问、不记
         applied["party"] = pinned
+    elif value == NEW and _existing_party(rows, tax, branch, name):
+        # 记过「新建」、账套里现在已有这一档（第一张单建出来、主档已读回）：按档用，不再带 confirmed_new（带了 CC 桌面版跳过查重、
+        # 每张都建一个重复档，12-04 审查）
+        applied["party"] = _existing_party(rows, tax, branch, name)
+        used("party", subject)
     elif value and (value == NEW or not rows or value in _codes(rows)):
         applied["party"] = value
         used("party", subject)
@@ -267,15 +273,15 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
                            "options": [{"code": row["code"], "name": row.get("name") or "",
                                         "branch": branch5(row.get("branch"))} for row in same_tax[:50]],
                            "current": value or ""})
-    if "party" not in applied and not any(item["kind"] == "party" for item in needed) and norm_name(name):
-        # A9：没有同税号档、但 Express 里有同名档（疑似重复）：问一次选已有档还是新建，不交电脑端转人工。不问的话 CC 桌面版按疑似
-        # 重复拒写（SUPPLIER_DUP_SUSPECTED / CUSTOMER_DUP_SUSPECTED，问一次就能写）：12-04 起所有入口都问，不只引导模式
-        same_name = [row for row in rows if norm_name(row.get("name")) == norm_name(name)
-                     and not (len(digits(tax)) == 13 and digits(row.get("tax_id")) == digits(tax))]
-        if same_name:
+    if "party" not in applied and not any(item["kind"] == "party" for item in needed):
+        # A9：没有同税号档、名称也不完全相同，但 Express 里有名称相近的档（疑似重复）：CC 桌面版写的时候会拒写
+        # SUPPLIER_DUP_SUSPECTED / CUSTOMER_DUP_SUSPECTED（问一次就能写）——所有入口都问选已有档还是新建（12-04）。判法同桌面版
+        # （`suspected_duplicates`）：完全同名桌面版直接用那个档，不问
+        similar = suspected_duplicates(rows, tax, name)
+        if similar:
             needed.append({"kind": "party", "subject": subject, "label": name,
                            "options": [{"code": row["code"], "name": row.get("name") or "",
-                                        "branch": branch5(row.get("branch"))} for row in same_name[:50]]
+                                        "branch": branch5(row.get("branch"))} for row in similar[:50]]
                            + [{"code": NEW}], "current": value or ""})
 
     # ── 部门（整份账套一个）──
@@ -321,8 +327,6 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
                     question["history"] = history  # 这家在 Express 里的抵扣口径串（推荐用，`input_vat`）
                 needed.append(question)
 
-        # ── 服务品进项税口径：赊购单有服务品、这本账套的历史定不了才问 ──
-        _service_vat(fields, posting_kind, config, applied, needed, chosen, used, explicit, book, name, tax, branch)
 
     else:
         # A12：销项没有付款信号（人定的 / 票面写明的）时，这家记过的现销 / 赊销**所有口径都用**（主会话 11-17 定 C）；没记过：
@@ -464,6 +468,12 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
         elif guided:
             needed.append({"kind": "detail", "subject": subject, "label": name, "current": "",
                            "options": [{"code": code} for code in DETAIL_VALUES]})
+
+    # ── 服务品进项税口径：赊购单有服务品、这本账套的历史定不了才问。放在存货对照、明细对不上之后：判「有没有服务品」要用这两处
+    # 已定的行类型与明细写法（同 CC 桌面版按载荷判，12-04 审查）──
+    if direction == "purchase":
+        _service_vat(fields, posting_kind, config, applied, needed, chosen, used, explicit, book, name, tax, branch,
+                     items_status)
 
     # ── POS 日汇总：非现金付款方式的收款科目 ──
     accounts = _rows(config.get("reported_accounts"))
@@ -614,41 +624,106 @@ def _input_vat_history(config, fields, applied, tax, branch) -> str:
     return ""
 
 
-def purchase_basis_inputs(fields, posting_kind, config, applied, explicit) -> tuple:
+# CC 桌面版建对方档前的查重（`companion/master_create.py` 的 ``_PRENAMES`` / ``_DUP_RATIO``，tests/test_companion_contract.py 核两边一致）
+PRENAMES = ("บริษัทจำกัด", "บริษัท", "ห้างหุ้นส่วนจำกัด", "ห้างหุ้นส่วนสามัญ", "หจก.", "หจก", "หสน.", "ร้าน")
+DUP_RATIO = 0.90
+
+
+def _strip_prename(name) -> str:
+    text = str(name or "").strip()
+    for prefix in PRENAMES:
+        if text.startswith(prefix):
+            return text[len(prefix):].strip()
+    return text
+
+
+def _norm_space(text) -> str:
+    return " ".join(str(text or "").replace("\xa0", " ").split())
+
+
+def _norm_match(name) -> str:
+    return "".join(ch for ch in _strip_prename(name).lower() if ch.isalnum())
+
+
+def _existing_party(rows, tax, branch, name) -> str:
+    """账套里已经认得出的这一档（同 CC 桌面版写单时的查找：同税号唯一 / 同税号同分店唯一；没有同税号时完全同名）；没有回空串。"""
+    rows = [row for row in rows or () if isinstance(row, Mapping) and str(row.get("code") or "").strip()]
+    wanted = digits(tax)
+    same_tax = [row for row in rows if wanted and digits(row.get("tax_id")) == wanted]
+    if same_tax:
+        exact = [row for row in same_tax if branch5(row.get("branch")) == branch5(branch)]
+        found = exact if len(exact) == 1 else same_tax if len(same_tax) == 1 and not str(branch or "").strip() else []
+        return str(found[0]["code"]).strip() if len(found) == 1 else ""
+    core = _norm_space(_strip_prename(name))
+    named = [row for row in rows if core and _norm_space(row.get("name")) == core]
+    return str(named[0]["code"]).strip() if named else ""
+
+
+def suspected_duplicates(rows, tax, name) -> list:
+    """CC 桌面版会按「疑似重复」拒写的情况下，账套里那几个名称相近的档（没有就回空，不问）。判法同桌面版写单时：
+    ① 有同税号的档：桌面版按税号认（同税号几个档、分店对不上另有对方档那一题），不查疑似重复；
+    ② 没有同税号的档、有完全同名的档（去法人前缀后空白归一相同）：桌面版直接用它；
+    ③ 否则名称归一（去法人前缀、只留字母数字）相同、或相似度 ≥ :data:`DUP_RATIO` 的别的档（税号不同或缺）就是疑似重复。
+    核心名太短（< 3 个字）桌面版不比。"""
+    import difflib
+
+    wanted_tax = digits(tax)
+    rows = [row for row in rows or () if isinstance(row, Mapping) and str(row.get("code") or "").strip()]
+    if wanted_tax and any(digits(row.get("tax_id")) == wanted_tax for row in rows):
+        return []
+    core = _norm_space(_strip_prename(name))
+    if core and any(_norm_space(row.get("name")) == core for row in rows):
+        return []
+    target = _norm_match(name)
+    if len(target) < 3:
+        return []
+    found = []
+    for row in rows:
+        other = digits(row.get("tax_id"))
+        if wanted_tax and other and other == wanted_tax:
+            continue
+        cand = _norm_match(row.get("name"))
+        if cand and (cand == target or difflib.SequenceMatcher(None, target, cand).ratio() >= DUP_RATIO):
+            found.append(row)
+    return found
+
+
+def purchase_basis_inputs(fields, posting_kind, config, applied, explicit, items_status="") -> tuple:
     """服务品进项税口径的三个判据 ``(有税, 现购, 有服务品)``，对齐 CC 桌面版写进货单时的判法（`companion/dbf_writer.py` 调
-    ``service_vat.for_purchase``：有税 = 税额 > 0；现购 = 单别 HP；有服务品 = 明细没写进去（对账状态不是 ok 或没有明细）或有不是库存品的行），
+    ``service_vat.for_purchase``：有税 = 载荷税额 > 0；现购 = 单别 HP；有服务品 = 明细没写进去（对账状态不是 ok 或没有明细）或有不是库存品的行），
     tests/test_companion_contract.py 逐例核。服务端在映射前判，按映射器的同一套来源推：
+    - 有税：票面税额（缺了按「合计 − 税前额」，同映射器的金额取法）> 0 或有免税行，且映射器不走费用车道（`field_rules.lane_verdict`）；
     - 现购：人定的 / 选过的现购、付款判定漏斗判已付；漏斗判不出时账套默认单别是 HP（映射器的兜底）；
-    - 有服务品：没有明细、明细对账状态不是 ok（桌面版不写明细，`_detail_status`；A7 选了「只记金额」的同样不写明细）、有没声明成库存的行。
-    ``vat_exempt`` 行（免税商品）也算有税的单（价格类型 1 / 2，同映射器）。判不准时宁可多问（问一次就记住），不让桌面版拒写。"""
+    - 有服务品：没有明细、明细对账状态不是 ok（桌面版不写明细，A7 选了「只记金额」的同样不写）、有没定成库存的行（行上声明的与存货
+      对照已定的 ``applied["kinds"]``，同映射器 `with_line_kinds`）。
+    判不准时宁可多问（问一次就记住），不让桌面版拒写。"""
     items = [item for item in fields.get("items") or [] if isinstance(item, Mapping)]
-    # 有税：映射器走费用车道（税额不抵进项、计入成本）时载荷税额是 0，桌面版当作没税、不问口径
-    has_vat = ((_money(fields.get("vat")) or Decimal(0)) > 0 or any(item.get("vat_exempt") for item in items)) \
-        and not _expense_lane(fields, applied)
+    vat = _money(fields.get("vat"))
+    if vat is None:
+        total, base = _money(fields.get("total_amount") or fields.get("total")), _money(fields.get("subtotal"))
+        vat = total - base if total is not None and base is not None else None
+    has_vat = ((vat or Decimal(0)) > 0 or any(item.get("vat_exempt") for item in items)) and not _expense_lane(fields, applied)
     verdict = payment_verdict(fields)[0]
     chosen_pay = explicit if explicit in PAYMENT_VALUES else str(applied.get("payment") or "")
     default_hp = str((config or {}).get("default_doctype") or "RR").upper() == "HP"
     paid = chosen_pay == "cash" or (not chosen_pay and (verdict is True or (verdict is None and default_hp)))
     # 票面没有税前额时同映射器按「合计 − 税额」算（`_detail_status` 只认票面的税前额）；还判不了当作不写明细，宁可多问
-    status = DETAIL_AMOUNT_ONLY if applied.get(DETAIL) == DETAIL_AMOUNT_ONLY else _detail_status(_with_base(fields))
-    service = not items or status != "ok" or len(_stock_lines(fields, posting_kind)) < len(items)
+    status = DETAIL_AMOUNT_ONLY if applied.get(DETAIL) == DETAIL_AMOUNT_ONLY \
+        else (str(items_status or "") or _detail_status(_with_base(fields)))
+    service = not items or status != "ok" or len(_stock_lines(fields, posting_kind, applied.get("kinds"))) < len(items)
     return has_vat, paid, service
 
 
-def _expense_lane(fields, applied) -> bool:
-    """进项映射器走不走费用车道（`field_rules.lane_verdict` 的同一判据：这家选过的小票抵不抵 → 人工钉的货 / 费 → 票种决策表
-    `tax_documents.rules.purchase_treatment` 能不能抵进项）。日期规整与车道无关，不在这里做。"""
-    from pearnly_core.tax_documents import rules as tax_rules
+# 进项车道只看票种、税额、买方（`field_rules.judge_direction`），与日期无关；票面规整要一个「今天」只为日期，给固定的一天
+_LANE_TODAY = date(2099, 12, 31)
 
-    choice = str(applied.get("vat") or "")
-    if choice in VAT_VALUES:
-        return choice == VAT_VALUES[1]  # 「不抵（记费用）」
-    manual = str(fields.get("posting_item_type_manual") or "").strip().lower()
-    if manual in ("expense", "goods"):
-        return manual == "expense"
-    treatment = tax_rules.purchase_treatment(fields.get("document_type"), vat=_money(fields.get("vat")),
-                                             buyer_tax_id=fields.get("buyer_tax"), buyer_name=fields.get("buyer_name"))
-    return not treatment.claims_input_vat
+
+def _expense_lane(fields, applied) -> bool:
+    """进项映射器走不走费用车道：与映射器同一个函数 `field_rules.lane_verdict`（这家选过的小票抵不抵 → 人工钉的货 / 费 → 先规整
+    票面、再按票种决策表能不能抵进项）。"""
+    from pearnly_core.express_rules.push.field_rules import lane_verdict
+
+    return lane_verdict(dict(fields), today=_LANE_TODAY, vat_choice=applied.get("vat"))[0]
 
 
 def _with_base(fields):
@@ -659,10 +734,11 @@ def _with_base(fields):
     return {**fields, "subtotal": str(total - vat)} if total is not None else fields
 
 
-def _service_vat(fields, posting_kind, config, applied, needed, chosen, used, explicit, book, name, tax, branch):
+def _service_vat(fields, posting_kind, config, applied, needed, chosen, used, explicit, book, name, tax, branch,
+                 items_status=""):
     """赊购单服务品的进项税口径（`push/service_vat.py`）：记过的照用（写进载荷 ``srv_vattyp``）；没记过、这本账套历史定不了的问一次。
     主档没带口径串（旧版 CC 桌面版）的不问，交 CC 写时按账套历史定。现购单、只有库存品、没有税的不问。"""
-    has_vat, paid, service = purchase_basis_inputs(fields, posting_kind, config, applied, explicit)
+    has_vat, paid, service = purchase_basis_inputs(fields, posting_kind, config, applied, explicit, items_status)
     if not has_vat or paid or not service:
         return
     subject = service_vat_subject("purchase", tax, name, book)

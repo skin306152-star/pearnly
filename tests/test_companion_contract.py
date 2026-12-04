@@ -2448,8 +2448,6 @@ class IdleTraffic(unittest.TestCase):
         self.assertGreater(values["NET_BACKOFF_JITTER"], 0)
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class ServiceVatAskedWhereTheDesktopRefuses(unittest.TestCase):
@@ -2482,20 +2480,27 @@ class ServiceVatAskedWhereTheDesktopRefuses(unittest.TestCase):
         tax, name = "0107561000013", "บริษัท ซัพพลาย จำกัด"
         service_line = {"name": "ค่าบริการ", "qty": "1", "price": "1000.00", "subtotal": "1000.00", "posting_kind": "service"}
         stock_line = {**service_line, "name": "ผงชูรส", "posting_kind": "stock"}
+        # 没声明过账类型、存货对照记过（记成账套里的库存品）：映射器按已定的行类型写成库存行（审查 12-04：服务端原来不看已定的）
+        known_line = {key: value for key, value in stock_line.items() if key != "posting_kind"}
+        item_key = rules.item_subject("purchase", tax, name, known_line["name"])
         compared = 0
         buyers = ({"buyer_tax": "0105561000017", "buyer_name": "บริษัท ผู้ซื้อ จำกัด"}, {})  # 写明买方的完整税票才抵进项
         asked_any = 0
         for status, doc_type, default, items, subtotal, vat, buyer in itertools.product(
                 ("paid", "unpaid", ""), ("tax_invoice", "receipt", ""), ("RR", "HP"),
-                ([service_line], [stock_line], []), ("1000.00", "900.00"), ("70.00", "0"), buyers):
+                ([service_line], [stock_line], [known_line], []), ("1000.00", "900.00"), ("70.00", "0", ""), buyers):
+            # 税额 "" = 票面没读出税额：映射器按「合计 − 税前额」算（审查 12-04）
             fields = {**buyer, "seller_name": name, "seller_tax": tax, "seller_branch": "00000", "document_type": doc_type,
-                      "payment_status": status, "subtotal": subtotal, "vat": vat, "invoice_number": "IV1",
-                      "total_amount": str(Decimal(subtotal) + Decimal(vat)), "items": [dict(row) for row in items]}
+                      "payment_status": status, "subtotal": subtotal, "invoice_number": "IV1",
+                      "total_amount": str(Decimal(subtotal) + Decimal(vat or "70.00")), "items": [dict(row) for row in items],
+                      **({"vat": vat} if vat else {})}
             config = {"account_set": "K1", "fallback_acc": "51-03-00-00", "vat_input_acc": "11-05-04-01",
                       "ap_acc": "21-02-01-00", "default_doctype": default,
-                      "reported_suppliers": [{"code": "S1", "name": name, "tax_id": tax, "branch": "00000", "srv": "12"}]}
-            decided = rules.resolve(fields, direction="purchase", posting_kind=None, config=config, remembered={},
-                                    account_resolved=True)
+                      "reported_suppliers": [{"code": "S1", "name": name, "tax_id": tax, "branch": "00000", "srv": "12"}],
+                      "reported_products": [{"code": "P001", "name": "ผงชูรส", "kind": "stock"}]}
+            decided = rules.resolve(fields, direction="purchase", posting_kind=None, config=config,
+                                    remembered={"item": {item_key: "P001"}}, account_resolved=True)
+            config = {**config, "choices": decided["applied"]}  # 映射器照判定定下的写（同推送准备）
             asked = any(item["kind"] == "service_vat" for item in decided["needed"])
             mapped = build_express_payload({"id": "h1", "invoice_date": "2026-01-15", "invoice_no": "IV1",
                                             "total_amount": fields["total_amount"], "fields": fields},
@@ -2509,10 +2514,91 @@ class ServiceVatAskedWhereTheDesktopRefuses(unittest.TestCase):
                                               for row in payload.get("items") or [])
             refused = copy["basis"](has_vat=has_vat, cash=payload.get("doctype") == "HP", service=service,
                                     supplier="12", book="12", chosen="") is None
-            with self.subTest(status=status, doc_type=doc_type, default=default, items=len(items) and items[0]["posting_kind"],
+            with self.subTest(status=status, doc_type=doc_type, default=default,
+                              items=len(items) and items[0].get("posting_kind", "known"),
                               subtotal=subtotal, vat=vat, buyer=bool(buyer)):
                 self.assertEqual(asked, refused)
             compared += 1
             asked_any += asked
         self.assertGreater(compared, 100)
         self.assertGreater(asked_any, 5)  # 真的比到了要问 / 会拒写的那几类
+
+
+class PartyDuplicateAskedWhereTheDesktopRefuses(unittest.TestCase):
+    """12-04 第二轮审查：同名档 A9 的判法与 CC 桌面版一致——服务端「出不出疑似重复那一题」= 桌面版写单时「没认出已有档、又按疑似
+    重复拒写」。直接跑桌面版 `master_create._find_code` / `_find_suspected_dup`（从源码取出函数本身，读表换成替身行），与共用写账
+    规则 `resolve`（不传 guided）逐例比；两边的法人前缀表与相似度阈值一致。"""
+
+    NAMES = ("_norm_space", "_norm_match", "_strip_prename", "_branch_no", "_row_branch", "_find_code", "_find_suspected_dup")
+
+    def desktop(self, rows):
+        import difflib
+        import types
+
+        tree = ast.parse((COMPANION / "master_create.py").read_text(encoding="utf-8"))
+        keep = [node for node in tree.body if (isinstance(node, ast.FunctionDef) and node.name in self.NAMES)
+                or (isinstance(node, ast.ClassDef) and node.name == "AmbiguousPartyMatch")
+                or (isinstance(node, ast.Assign) and any(getattr(t, "id", "") in ("_PRENAMES", "_DUP_RATIO")
+                                                         for t in node.targets))]
+        table = types.SimpleNamespace(rows=[types.SimpleNamespace(SUPCOD=row["code"], SUPNAM=row["name"],
+                                                                  TAXID=row.get("tax_id") or "", ORGNUM=0) for row in rows],
+                                      close=lambda: None)
+        from typing import List, Optional, Tuple
+        namespace = {"List": List, "Optional": Optional, "Tuple": Tuple, "Path": Path, "difflib": difflib,
+                     "dbf": types.SimpleNamespace(READ_ONLY=0), "_open": lambda account_dir, name, mode: table,
+                     "S": types.SimpleNamespace(live_rows=lambda t: t.rows, orgnum_to_branch5=lambda value: "00000")}
+        exec(compile(ast.Module(body=keep, type_ignores=[]), str(COMPANION / "master_create.py"), "exec"), namespace)
+        return namespace
+
+    def test_prenames_and_ratio_agree(self):
+        sys.path[:0] = [str(ROOT / "apps/pearnly_core")]
+        from pearnly_core.express_rules.push import choices as rules
+
+        desk = self.desktop([])
+        self.assertEqual(tuple(desk["_PRENAMES"]), rules.PRENAMES)
+        self.assertEqual(desk["_DUP_RATIO"], rules.DUP_RATIO)
+
+    def test_asked_exactly_when_the_desktop_would_refuse(self):
+        sys.path[:0] = [str(ROOT / "apps/pearnly_core")]
+        from pearnly_core.express_rules.push import choices as rules
+
+        tax = "0105561000017"
+        catalogs = (
+            [{"code": "S1", "name": "ซัพพลาย", "tax_id": ""}],                       # 完全同名（核心名）
+            [{"code": "S1", "name": "ซัพพลาย จำกัด", "tax_id": "0105500000000"}],   # 名称相近、税号不同
+            [{"code": "S1", "name": "ซัพพลายย", "tax_id": ""}],                      # 差一个字
+            [{"code": "S1", "name": "อื่นๆ ทั้งหมด", "tax_id": ""}],                  # 不相干
+            [{"code": "S1", "name": "ซัพพลาย", "tax_id": tax}],                      # 同税号
+            [{"code": "S1", "name": "Synthetic Supplier Co.", "tax_id": ""}, {"code": "S2", "name": "ซัพพลาย", "tax_id": ""}],
+            [{"code": "S1", "name": "Synthetic  Supplier", "tax_id": ""}],           # 空白不同（归一后同名）
+            [{"code": "S1", "name": "AB", "tax_id": ""}],
+        )
+        names = ("บริษัท ซัพพลาย จำกัด", "ซัพพลาย", "ร้าน ซัพพลาย", "Synthetic Supplier", "AB")
+        compared = asked_any = 0
+        for rows in catalogs:
+            desk = self.desktop(rows)
+            for name in names:
+                for with_tax in (True, False):
+                    wanted = tax if with_tax else ""
+                    try:
+                        code = desk["_find_code"](None, "APMAS", "SUPCOD", "SUPNAM", wanted, desk["_strip_prename"](name))
+                    except desk["AmbiguousPartyMatch"]:
+                        continue  # 同税号几个档：另有对方档那一题
+                    refused = code is None and desk["_find_suspected_dup"](None, "APMAS", "SUPCOD", "SUPNAM", wanted,
+                                                                          name) is not None
+                    fields = {"seller_name": name, "seller_tax": wanted, "seller_branch": "", "vat": "0", "items": []}
+                    found = rules.resolve(fields, direction="purchase", posting_kind=None,
+                                          config={"reported_suppliers": [{**row, "branch": ""} for row in rows]},
+                                          remembered={}, account_resolved=True)
+                    asked = any(item["kind"] == "party" and any(o["code"] == rules.NEW for o in item.get("options") or ())
+                                for item in found["needed"])
+                    with self.subTest(rows=[row["name"] for row in rows], name=name, tax=with_tax):
+                        self.assertEqual(asked, refused)
+                    compared += 1
+                    asked_any += asked
+        self.assertGreater(compared, 60)
+        self.assertGreater(asked_any, 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

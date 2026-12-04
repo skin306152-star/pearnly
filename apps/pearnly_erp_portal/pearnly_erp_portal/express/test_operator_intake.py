@@ -158,7 +158,7 @@ class Precheck(Base):
     def test_lines_and_the_warehouse_are_preselected_by_the_shared_dispatch(self):
         """12-04 真机（运输费票「ค่าขนส่งสินค้า」）：ERP 物料题只有「新建并入库 · 推荐」和「其他」，没有「只记账」；两个仓都不推荐。
         改经共用分派 `preselect.propose`（同 Cowork 存货对照题）：品名配得上费用科目推荐「只记账」、带依据；这家以前记过的按历史；
-        仓库推荐主仓（同 Express 多仓那一题）。只标推荐、不勾选。"""
+        仓库：多仓不推荐（用户 09-24「不要默认仓」）。只标推荐、不勾选。"""
         doc = self.doc(lines=[{"decided": False, "item_type": "goods", "product": None}])
         result = {**json.loads(doc.result), "lines": [{"description": "ค่าขนส่งสินค้า"}]}
         chart = [{"code": "5340-01", "name": "ค่าขนส่ง", "type": "5"}, {"code": "1110-01", "name": "เงินสด", "type": "1"}]
@@ -169,7 +169,8 @@ class Precheck(Base):
             self.assertEqual((line["value"], line["source"]), (operator.RECORD_ONLY, "suggested"))
             self.assertEqual(line["options"][1], {"code": operator.RECORD_ONLY, "name": "Record only",
                                                   "note": "express.precheck.note.accountName"})
-            self.assertEqual((place["value"], place["source"]), ("WH-1", "rule"))
+            # 多仓不推荐默认仓（用户 09-24「不要默认仓」，主会话 12-04 定 B）；只有一个仓时预选它
+            self.assertEqual((place["value"], place["source"]), ("", ""))
             with patch.object(operator, "_line_history", return_value={"ค่าขนส่งสินค้า": {"kind": "goods", "product": "P-9"}}):
                 _payment, line, _place = operator.intake_items("CO-1", doc, result)
             self.assertEqual((line["value"], line["source"]), ("P-9", "history"))  # 历史优先于名称

@@ -694,7 +694,7 @@ def intake_items(company, doc, result) -> list:
         description = str((lines[index] if index < len(lines) else {}).get("description") or "")
         item = {"kind": "item", "subject": f"{subject}:{index}", "direction": doc.direction, "title_key": ERP_ITEM_TITLE,
                 "label": description, "search": "own_products"}
-        value, source, note = line_proposal(item, doc.direction, result, accounts, history.get(description), line)
+        value, source, note = line_proposal(item, doc.direction, result, accounts, history.get(line_key(description)), line)
         name = (_new_label(doc.direction) if value == card_new() else _("Record only") if value == RECORD_ONLY
                 else frappe.db.get_value("ERP Product", value, "product_name") or value)  # loop-query: 一张收单的几行，只读推荐的那件物料名
         # 「新建并入库 / 只记账」是固定可点的选项（同 LINE 按行问的按钮，12-04 真机：卡上只有「新建并入库 · 推荐」和「其他」）；
@@ -709,9 +709,10 @@ def intake_items(company, doc, result) -> list:
         places = warehouses.names_of(company, include_inactive=False)
         options = [{"code": place, "name": frappe.db.get_value("ERP Warehouse", place, "warehouse_name") or place}  # loop-query: 这家公司的几个仓
                    for place in places]
-        # 默认仓：主仓（这家最先建的仓，`warehouses.main_warehouse`），同 Express 多仓账套那一题的同一个分派（核对表 #8）
-        main, source, _note = preselect.propose({"kind": "location", "subject": "*",
-                                                 "current": warehouses.main_warehouse(company) or "", "options": options})
+        # 只有一个仓时预选它；多仓不推荐默认仓（用户 09-24「不要默认仓」，见 `inventory/warehouses.py` 开头；一键确认 / 同意写入计划
+        # 会照推荐写，等于变相的默认仓。主会话 12-04 定 B）。经共用分派的默认仓规则（与 Cowork 多仓预选主仓有意不同）
+        only = options[0]["code"] if len(options) == 1 else ""
+        main, source, _note = preselect.propose({"kind": "location", "subject": "*", "current": only, "options": options})
         items.append({"kind": "location", "subject": f"{subject}:warehouse", "label": _("Warehouse"), "value": main,
                       "source": source, "direction": doc.direction, "options": options})
     return items
@@ -743,38 +744,52 @@ def _intake_accounts(company, result) -> list:
 LINE_HISTORY_ROWS = 200  # 这家供应商同名行的历史最多看最近这么多行（有界）
 
 
+def line_key(description) -> str:
+    """行历史按品名归键：空白归一、不分大小写（同数据库比较的规整：大小写不敏感、尾空格不计）。"""
+    return " ".join(str(description or "").split()).casefold()
+
+
 def _line_history(company, direction, result, descriptions) -> dict:
-    """这家对方这几个品名以前在 ERP 单据上记成什么（最近一次）：``{品名: {kind: goods / service, product}}``。一次查询、不看作废的。
-    采购看这家供应商的采购单行（对方按单头税号，13 位；没有按名称）；销售看这家客户的销售单行（销售单头不存税号：按挂的客户档的
-    税号，没有按单头买方名称）。"""
+    """这家对方这几个品名以前在 ERP 单据上记成什么（最近一次）：``{品名键: {kind: goods / service, product}}``（键 :func:`line_key`）。
+    一次查询；只算已提交的单（草稿、作废的不算）；推荐的物料已停用的不推荐那件。采购看这家供应商的采购单行（对方按单头税号，13 位；
+    没有按名称）；销售看这家客户的销售单行（销售单头不存税号：按挂的客户档的税号，没有按单头买方名称）。"""
     import re
 
-    names = sorted({name for name in descriptions if name})
+    names = sorted({" ".join(str(name).split()) for name in descriptions if str(name or "").strip()})
     side = "supplier" if direction == "purchase" else "buyer"
     tax = re.sub(r"\D", "", str(result.get(f"{side}_tax_id") or ""))
     party = " ".join(str(result.get(f"{side}_name") or "").split())
     if not names or not (len(tax) == 13 or party):
         return {}
     marks = ", ".join(["%s"] * len(names))
+    product = """LEFT JOIN `tabERP Product` pr ON pr.name = l.product"""
     if direction == "purchase":
         match, value = ("p.supplier_tax_id = %s", tax) if len(tax) == 13 else ("p.supplier_name = %s", party)
-        query = f"""SELECT l.description AS description, l.item_type AS item_type, l.product AS product
+        query = f"""SELECT l.description AS description, l.item_type AS item_type, l.product AS product,
+                pr.is_active AS product_active
             FROM `tabPurchase Line` l JOIN `tabPurchase Document` p ON p.name = l.parent AND l.parenttype = 'Purchase Document'
-            WHERE p.company = %s AND {match} AND p.status != 'void' AND l.description IN ({marks})
+            {product}
+            WHERE p.company = %s AND {match} AND p.status = 'submitted' AND l.description IN ({marks})
             ORDER BY p.creation DESC LIMIT {LINE_HISTORY_ROWS}"""
     else:
         match, value = ("c.tax_id = %s", tax) if len(tax) == 13 else ("s.buyer_name = %s", party)
-        query = f"""SELECT l.description AS description, l.item_type AS item_type, l.product AS product
+        query = f"""SELECT l.description AS description, l.item_type AS item_type, l.product AS product,
+                pr.is_active AS product_active
             FROM `tabERP Sales Document Line` l JOIN `tabERP Sales Document` s ON s.name = l.parent
                 AND l.parenttype = 'ERP Sales Document'
             LEFT JOIN `tabERP Customer` c ON c.name = s.customer
-            WHERE s.company = %s AND {match} AND s.status != 'void' AND l.description IN ({marks})
+            {product}
+            WHERE s.company = %s AND {match} AND s.status = 'submitted' AND l.description IN ({marks})
             ORDER BY s.creation DESC LIMIT {LINE_HISTORY_ROWS}"""
     rows = frappe.db.sql(query, (company, value, *names), as_dict=True)
     found = {}
     for row in rows:
+        key = line_key(row.description)
+        if key in found:
+            continue  # 最近一次为准
         kind = "service" if row.item_type == "service" else "goods"
-        found.setdefault(row.description, {"kind": kind, "product": row.product if kind == "goods" else ""})
+        usable = kind == "goods" and row.product and bool(row.product_active)
+        found[key] = {"kind": kind, "product": row.product if usable else ""}
     return found
 
 
@@ -786,7 +801,7 @@ def line_choice(company, direction, result, rows) -> dict:
     accounts = _intake_accounts(company, result)
     history = _line_history(company, direction, result, [name for _index, name, _line in rows])
     return {index: line_proposal({"kind": "item", "subject": str(index), "label": name}, direction, result, accounts,
-                                 history.get(name), line) for index, name, line in rows}
+                                 history.get(line_key(name)), line) for index, name, line in rows}
 
 
 # 付款这一项按「方向 + 对方」归类（同一对方的几张票合成一题、答一次按对方记住），不按每条记录（11-08：24 张同一买方会问 24 遍）。
