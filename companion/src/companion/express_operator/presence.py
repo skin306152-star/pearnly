@@ -313,7 +313,10 @@ class Presence:
         self.evidence.append(found)
         self.on_pause(found["reason"])
         self._resume_now = False
+        from .. import watchdog
+
         while True:
+            watchdog.OPERATOR.mark()  # 等人也是在干活：看门狗的旁路照常替代录报活
             if self.stop_requested():
                 raise Stopped()
             express = self._express_tick() if found["reason"] == "user_active" else None

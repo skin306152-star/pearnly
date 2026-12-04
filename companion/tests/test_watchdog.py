@@ -60,3 +60,37 @@ def test_heal_backoff_recovers_after_window():
     assert not bo.allowed()
     clk.advance(301)  # 旧事件滑出窗口 → 重新允许自愈
     assert bo.allowed()
+
+
+def test_operator_progress_stays_fresh_only_while_marked():
+    """代录进展时标（12-04 706）：引擎每次动作 / 等待一拍就 mark；一段时间不 mark（卡在某个调用里不回）就过期。
+    要做一件本身有时限、但久一点的事（一轮 AI 请求）前按那件事的时限 mark。"""
+    clock = _FakeClock()
+    progress = watchdog.Progress(fresh_s=60.0, clock=clock)
+    assert progress.fresh()
+    clock.advance(59)
+    assert progress.fresh()
+    clock.advance(2)
+    assert not progress.fresh()
+    progress.mark()
+    clock.advance(30)
+    assert progress.fresh()
+    progress.mark(hold_s=200)
+    clock.advance(150)
+    assert progress.fresh()
+    clock.advance(60)
+    assert not progress.fresh()
+
+
+def test_the_operator_side_beat_stops_when_the_engine_makes_no_progress(monkeypatch):
+    """录单期间旁路每秒替取任务线程报活，只在引擎真有进展时报：卡死时看门狗看得见（原来无条件报活，12-04 一张单卡了约
+    4 分钟，所有成员心跳停了，看门狗却没看见）。"""
+    import time
+
+    from companion.gui_tray_workers import PollWorker
+
+    for fresh_s, stalled in ((0.0, True), (60.0, False)):
+        monkeypatch.setattr(watchdog, "OPERATOR", watchdog.Progress(fresh_s=fresh_s))
+        pw = PollWorker([])
+        pw._beating(lambda: time.sleep(1.3))
+        assert (pw.stall_seconds() >= 1.2) is stalled, fresh_s

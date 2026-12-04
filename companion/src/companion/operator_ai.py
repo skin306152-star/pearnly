@@ -35,8 +35,9 @@ def transport_for(settings, batch_id: str) -> Optional[Callable[[str, Dict], Dic
     def transport(kind: str, request: Dict) -> Dict:
         import httpx  # 用到时才加载：代录真碰到认不出的画面才连站点
 
-        from . import http_tls, net
+        from . import http_tls, net, watchdog
 
+        watchdog.OPERATOR.mark(hold_s=TIMEOUT_S + 30)  # 这一轮请求本身有时限：这段时间看门狗的旁路照常替代录报活
         try:
             with net.client(base_url=base, headers={"Authorization": f"Bearer {token}"}, verify=http_tls.context(), limits=http_tls.limits(),
                             timeout=httpx.Timeout(TIMEOUT_S, connect=10.0)) as client:

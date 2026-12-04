@@ -113,18 +113,25 @@ class PollWorker(QThread):
         except Exception:
             return ""
 
-    def _beating(self, run, limit: Optional[float] = None, name: str = "operator-liveness"):
+    def _beating(self, run, limit: Optional[float] = None, name: str = "operator-liveness", progress: bool = True):
         """代录一张要几十秒到几分钟（等人停手、Express 慢时等画面）：这段时间旁路每秒盖一次存活时标，看门狗不把取任务线程
         当卡死重启（11-01 录制机：暂停等人时判卡死 184 秒、重启取任务线程，新线程接着领后面的单，和还在录的那张撞在一起，
         后面每张都「命令被禁用」）。代录自己有时限（画面宽限、服务器断线等待），真卡住由它转人工。
-        ``limit``：最多盖这么多秒，之后不再盖，真卡住（网络盘读写僵死）看门狗照样看得到；None 一直盖到做完。"""
+        ``limit``：最多盖这么多秒，之后不再盖，真卡住（网络盘读写僵死）看门狗照样看得到；None 一直盖到做完。
+        ``progress``（代录用，默认）：只在引擎真有进展时替它报（``watchdog.OPERATOR``：每次 desk 动作、每一拍等待、等人每一轮
+        都会刷新）——12-04 706 一张单卡在不带时限的截图里约 4 分钟，原来旁路照样每秒报活，看门狗看不见；现在时标过期就不再报，
+        看门狗照常判卡死。直写（``progress=False``）按 ``limit`` 放手。线程在 ``run`` 结束时随 ``done`` 退出，不常驻。"""
         done = threading.Event()
         until = None if limit is None else time.monotonic() + limit
+        if progress:
+            watchdog.OPERATOR.mark()
 
         def beat():
             while not done.wait(1.0):
                 if until is not None and time.monotonic() > until:
                     return
+                if progress and not watchdog.OPERATOR.fresh():
+                    continue
                 self._live.tick()
 
         threading.Thread(target=beat, name=name, daemon=True).start()
@@ -154,7 +161,8 @@ class PollWorker(QThread):
             else:
                 # 直写一张在大账套上可能要几十秒（12-03 NLT 旧写法一笔 331 秒）：写的时候照样盖存活时标，看门狗不在正常的长写入
                 # 中途判卡死、重启取任务线程（5 分钟 3 次后停手不再领单）；超过上限才放手交给看门狗（12-04 照写后留着防极端情况）
-                outcome = self._beating(lambda: write(cfg, queue, task), limit=DIRECT_WRITE_BEAT_SECONDS, name="write-liveness")
+                outcome = self._beating(lambda: write(cfg, queue, task), limit=DIRECT_WRITE_BEAT_SECONDS, name="write-liveness",
+                                        progress=False)
         except Exception:
             batch["fail"] += 1
             batch["sessions"].add(_session(task))

@@ -39,6 +39,28 @@ class Liveness:
         return max(0.0, self._clock() - self._last)
 
 
+class Progress:
+    """代录引擎的「真有进展」时标（12-04 706：一张代录单卡在不带时限的调用里约 4 分钟，取任务线程上所有成员的心跳都停了，
+    看门狗却没看见——录单期间旁路线程每秒无条件替它报活）。引擎每做完一次 desk 动作 / 等待循环的一拍、等人每一轮就
+    ``mark()``；要做一件本身有时限、但会久一点的事（如一轮 AI 请求）前 ``mark(hold_s=那件事的时限)``。旁路报活只在
+    ``fresh()`` 时替它报：真卡在某个调用里不回，时标过期，看门狗照常判卡死。"""
+
+    def __init__(self, fresh_s: float = 60.0, clock: Callable[[], float] = time.monotonic) -> None:
+        self.fresh_s = fresh_s
+        self._clock = clock
+        self._until = clock() + fresh_s
+
+    def mark(self, hold_s: float = 0.0) -> None:
+        self._until = self._clock() + max(self.fresh_s, float(hold_s or 0))
+
+    def fresh(self) -> bool:
+        return self._clock() < self._until
+
+
+# 全进程一份（代录在取任务线程上串行，一次只录一张）
+OPERATOR = Progress()
+
+
 class HealBackoff:
     """自愈退避:滑动窗口 window_s 内最多 max_heals 次;超限 allowed() 返 False(停手改报错)。"""
 
