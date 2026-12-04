@@ -398,7 +398,8 @@ def confirm(ctx, doc_ids, consent) -> dict:
             problem = _not_ready(row)  # loop-query: 付款按对方记住的要查记忆（每张一次），一次引导最多 DOCS_MAX 张
             if problem:
                 frappe.db.commit()  # 记住的付款写回了记录也留着
-                docs.append({"doc_id": doc_id, "status": HELD, "reason": problem, "reason_text": _held_text(row)})
+                docs.append({"doc_id": doc_id, "status": HELD, "reason": problem,
+                             "reason_text": _held_text(row)})  # loop-query: 留下的那张查一次这家的仓数，最多 DOCS_MAX 张
                 continue
             try:
                 # 逐张用网页同一个入账函数提交、一张一事务（同代录开录 `operator._submit_intake`）
@@ -480,7 +481,7 @@ def result(ctx, doc_ids) -> dict:
             continue
         document = record.purchase if record.direction == "purchase" else record.sales_document
         if record.status != chat_intake.CONFIRMED or not document:
-            text = _held_text(record) if record.status == chat_intake.READY else ""
+            text = _held_text(record) if record.status == chat_intake.READY else ""  # loop-query: 留下的那张查一次这家的仓数，最多 DOCS_MAX 张
             rows.append({"doc_id": doc_id, "status": HELD, **({"reason_text": text} if text else {})})
             continue
         bare = prefix not in DOCUMENT_PREFIXES and _ledgerless(record.company, ledgerless)  # loop-query: 按公司只判一次
