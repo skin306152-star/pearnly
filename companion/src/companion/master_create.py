@@ -448,7 +448,8 @@ def _party_balance_ops(account_dir: Path, table: str, code: str, amount: Decimal
             if "BALANCE" in names:
                 rec.add(table, number, {"BALANCE": amount})
             if received is not None and "LASRCV" in names and (r["LASRCV"] is None or r["LASRCV"] < received):
-                rec.swap(table, number, {"LASRCV": (r["LASRCV"], received)})
+                # 取较晚（同 STLOC 日期栏）：Express 同时存了这个供应商一张更晚的赊购单就留它的日期，不整单撤回（code review 1204 第 11 条）
+                rec.latest(table, number, {"LASRCV": received})
             return True
         return False
     finally:

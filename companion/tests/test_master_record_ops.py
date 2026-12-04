@@ -139,12 +139,12 @@ def test_a_new_supplier_gets_its_balance_on_the_pending_row_and_an_existing_one_
     _same(old, new, "APMAS", "ARMAS")
     assert master_create.verify_created(new, parties) is None
 
-    # 第二张单：档已在盘上 → 余额按增量加、最后进货日比对后改（只往后记）
+    # 第二张单：档已在盘上 → 余额按增量加、最后进货日取较晚（只往后记）
     later = DAY + dt.timedelta(days=3)
     master_create.move_party_balance(old, "APMAS", want[0], Decimal("-70"), received=later)
     rec = Recorder(new)
     master_create.move_party_balance(new, "APMAS", want[0], Decimal("-70"), received=later, rec=rec)
-    assert _kinds(rec) == ["Add", "Swap"] and rec.ops[1].changes["LASRCV"] == (DAY, later)
+    assert _kinds(rec) == ["Add", "Latest"] and rec.ops[1].dates == {"LASRCV": later}
     _apply(rec)
     _same(old, new, "APMAS")
     rec = Recorder(new)
@@ -269,3 +269,29 @@ def test_without_a_recorder_argument_the_recording_one_is_used_and_pending_rows_
     assert len(rec.pending("ARMAS")) == 1 and len(rec.pending("STMAS")) == 1
     assert [op.table for op in rec.ops].count("ARTRNRM") == 1
     assert master_create.party_orgnum(new, "ARMAS", "CUSCOD", code) == 0        # 记录结束：盘上还没有
+
+
+def test_a_later_last_received_date_saved_by_express_meanwhile_is_kept_not_a_conflict(books):
+    """code review 1204 第 11 条：CC 写这个供应商的赊购单时 Express 同时存了一张更晚的（改了 LASRCV）：取较晚，留对方的日期，
+    不再整单 ``conflict=APMAS:n:LASRCV`` 撤回。"""
+    _old, new = books
+    code = master_create.ensure_supplier(new, _sup_entry(), created_date=DAY)
+    rec = Recorder(new)
+    later, latest = DAY + dt.timedelta(days=3), DAY + dt.timedelta(days=9)
+    master_create.move_party_balance(new, "APMAS", code, Decimal("10"), received=later, rec=rec)
+    t = dbf.Table(str(new / "APMAS.DBF"), codepage=S.CODEPAGE)   # 记录之后、写之前 Express 存了更晚的一张
+    t.open(dbf.READ_WRITE)
+    try:
+        for row in t:
+            if row["SUPCOD"].strip() == code:
+                with row:
+                    row["LASRCV"] = latest
+    finally:
+        t.close()
+    _apply(rec)
+    t = dbf.Table(str(new / "APMAS.DBF"), codepage=S.CODEPAGE)
+    t.open(dbf.READ_ONLY)
+    try:
+        assert [row["LASRCV"] for row in t if row["SUPCOD"].strip() == code] == [latest]
+    finally:
+        t.close()
