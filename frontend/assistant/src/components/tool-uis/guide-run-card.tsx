@@ -36,6 +36,7 @@ import {
 } from "./guide-inputs";
 import { CardFoot, CardFrame, CardLine, QuestionFrame } from "./card-frame";
 import { GuideCardBody, guideCardOf } from "./guide-card";
+import { type DraftRegister, GuideDrafts } from "./guide-drafts";
 import { GuideOperatorHead, operatorTitle } from "./guide-operator";
 import { GuideReady, GuideResultCard, GuideReview, GuideUploadsLine, runAttrs } from "./guide-review";
 import { PlainText, shownText } from "@/components/plain-text";
@@ -413,12 +414,16 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null }> = ({ 
     // 没请成（网络一时不通）：下次取到卡再请；服务端在作答 / 确定前也会补改投
     void rerouteGuide(view.run).then(setView, (err) => { rerouted.current = ""; reportCaught(err, "guide-reroute"); });
   }, [view, busy]);
+  // 复核卡上改了没提交的格子登记到这里，「确定 / 写入」前先提交（guide-drafts.ts）
+  const drafts: DraftRegister = useCallback((key, flush) => acts.current?.draft(key, flush), []);
   const frame = useRef<HTMLDivElement>(null);
   useRevealStep(frame, view, acted);
   if (!view) return null;
   return (
     <div ref={frame} data-slot="cc-guide-run-step" className="empty:hidden">
-      <GuideRunView view={view} sessionId={sessionId} busy={busy} failure={failure} act={act} polling={isWaiting(view) && !gaveUp} />
+      <GuideDrafts.Provider value={drafts}>
+        <GuideRunView view={view} sessionId={sessionId} busy={busy} failure={failure} act={act} polling={isWaiting(view) && !gaveUp} />
+      </GuideDrafts.Provider>
     </div>
   );
 };

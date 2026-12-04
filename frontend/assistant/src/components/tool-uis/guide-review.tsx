@@ -30,6 +30,7 @@ import { ChangeList } from "./approval-bar";
 import { CardFrame, type FrameButton } from "./card-frame";
 import { operatorTitle } from "./guide-operator";
 import { codeText, isInternalId } from "./operator-words";
+import { usePendingCell } from "./guide-drafts";
 import { SubQuestionsField } from "./guide-inputs";
 
 /** 卡外框上给流程脚本认的属性（同运行卡）。 */
@@ -87,10 +88,13 @@ const TableCell: FC<{
   const shown = row.cells?.[column.key] ?? "";
   const edit = row.editable?.[column.key];
   const [draft, setDraft] = useState<string | null>(null);
-  const commit = (value: string) => {
+  const send = (value: string) => {
+    forget();
     if (value !== shown) onCommit(column.key, value);
     setDraft(null);
   };
+  const forget = usePendingCell(`${row.code}:${column.key}`, draft, shown, send);
+  const commit = send;
   let body;
   if (!edit) {
     body = <span data-slot="cc-guide-cell" data-field={column.key} data-readonly>{shown}</span>;
@@ -244,9 +248,15 @@ const Cell: FC<{ row: DocRow; field: string; label: string; disabled: boolean; o
   const [draft, setDraft] = useState<string | null>(null);
   const column = field.split(".").pop() ?? field;
   const wrong = !!row.cells[field] || row.blocking.includes(field);
-  const commit = () => {
-    if (draft !== null && draft !== shown) onCommit(field, draft);
+  const send = (value: string) => {
+    forget();
+    if (value !== shown) onCommit(field, value);
     setDraft(null);
+  };
+  // 改了没提交：「确定 / 写入」前由提交层先交（不靠失焦，手机点按钮不一定失焦；12-04 真机 C2）
+  const forget = usePendingCell(`${row.doc_id}:${field}`, draft, shown, send);
+  const commit = () => {
+    if (draft !== null) send(draft);
   };
   if (!canEdit(row, field)) {
     return (

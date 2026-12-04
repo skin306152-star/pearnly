@@ -406,8 +406,8 @@ entries = ["cc.assistant", "cc.operator.page"]
 [[part]]
 id = "cc-guide-acts"
 name = "CC 引导卡的提交与取卡（作答、改格、确定、取消、回到某步、代录卡头：一个接一个发、发时取卡上那一版、只认不比卡上旧的回包；所有引导卡共用）"
-paths = ["frontend/assistant/src/lib/guide-act.ts"]
-markers = ["@/lib/guide-act\""]
+paths = ["frontend/assistant/src/lib/guide-act.ts", "frontend/assistant/src/components/tool-uis/guide-drafts.ts"]
+markers = ["@/lib/guide-act\"", "./guide-drafts\""]
 search = ["frontend/assistant/src/**"]
 entries = ["cc.guide.card"]
 

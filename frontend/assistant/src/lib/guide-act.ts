@@ -6,6 +6,8 @@
  * - 只认版本不比卡上旧的回包：取卡（事件到了、等待中再取）与提交的回包谁先到都行，旧的一份不会把新票面盖回去。
  * - 前一次没收下（拒收、票在别处改过、已停、等锁超时）或出错：排在后面的不再发，卡停在服务端给的那一版。
  * - 改格（`quiet`）不把整张卡置忙：格子失焦提交时「确定」照旧能点，点了排在后面。
+ * - 改了没提交的格子（`draft` 登记，`components/tool-uis/guide-drafts.ts`）：非改格的提交（确定、写入、回到某步……）排队前先把它们提交掉，
+ *   不靠输入框失焦（手机触屏点按钮不一定失焦；12-04 真机 C2「最后一改没进写入」）。
  */
 import { reportCaught } from "./caught";
 import type { GuideView } from "./guide-run";
@@ -34,6 +36,8 @@ export type GuideActs = {
   /** 排一次提交；回的 Promise 在这次落定（发完或不发）后 resolve，不会 reject */
   act: (call: GuideCall, quiet?: boolean) => Promise<void>;
   current: () => GuideView | null;
+  /** 登记 / 撤销一格「改了没提交」：``flush`` 把它提交掉（同改格，quiet）；``null`` 撤销 */
+  draft: (key: string, flush: (() => void) | null) => void;
 };
 
 export function createGuideActs(hooks: GuideActHooks): GuideActs {
@@ -41,6 +45,7 @@ export function createGuideActs(hooks: GuideActHooks): GuideActs {
   let tail: Promise<void> = Promise.resolve();
   let loud = 0;
   let epoch = 0;
+  const drafts = new Map<string, () => void>();
   const accept = (view: GuideView): boolean => {
     if (shown && view.version < shown.version) return false;
     shown = view;
@@ -48,6 +53,12 @@ export function createGuideActs(hooks: GuideActHooks): GuideActs {
     return true;
   };
   const act = (call: GuideCall, quiet = false): Promise<void> => {
+    if (!quiet && drafts.size) {
+      // 先提交改了没提交的格子（它们各自排成改格），这次提交排在它们后面、用改完的那一版
+      const flushes = [...drafts.values()];
+      drafts.clear();
+      for (const flush of flushes) flush();
+    }
     const at = epoch;
     if (!quiet && ++loud === 1) hooks.busy(true);
     const step = async () => {
@@ -68,5 +79,9 @@ export function createGuideActs(hooks: GuideActHooks): GuideActs {
     tail = tail.then(step);
     return tail;
   };
-  return { accept, act, current: () => shown };
+  const draft = (key: string, flush: (() => void) | null) => {
+    if (flush) drafts.set(key, flush);
+    else drafts.delete(key);
+  };
+  return { accept, act, current: () => shown, draft };
 }

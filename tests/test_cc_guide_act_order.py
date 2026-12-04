@@ -91,6 +91,27 @@ assert.deepEqual(busy, [true, false]);
 console.log("HARNESS OK");
 """)
 
+    def test_confirm_first_sends_cells_changed_but_not_yet_sent(self):
+        # 12-04 真机 C2：手机触屏点「写入」不一定让输入框失焦，最后一改没交；确定前提交层先把登记的格子交掉、再用改完的版本确认
+        run_ts(HARNESS_HEAD + r"""
+acts.accept(v(3, { review: { seen: "s3" } }));
+const sent: string[] = [];
+const edit = (field: string) => () => { void acts.act(async (now) => { sent.push(`${field}@${now.version}`); return v(now.version + 1, { review: { seen: `s${now.version + 1}` } }); }, true); };
+acts.draft("D1:lines.0.description", edit("description"));
+acts.draft("D1:lines.0.qty", edit("qty"));
+acts.draft("D1:lines.0.qty", null);   // 这一格自己交了（失焦 / 回车）：撤销登记，不会再交一次
+await acts.act(async (now) => { sent.push(`confirm@${now.version}:${now.review.seen}`); return v(now.version + 1); });
+assert.deepEqual(sent, ["description@3", "confirm@4:s4"]);
+// 交过就清掉：下一次确定不再交
+await acts.act(async (now) => { sent.push(`again@${now.version}`); return v(now.version + 1); });
+assert.deepEqual(sent.slice(2), ["again@5"]);
+// 改格（quiet）本身不触发别的格先交
+acts.draft("D1:doc_no", edit("doc_no"));
+await acts.act(async (now) => { sent.push(`cell@${now.version}`); return v(now.version + 1); }, true);
+assert.deepEqual(sent.slice(3), ["cell@6"]);
+console.log("HARNESS OK");
+""")
+
     def test_a_refused_or_failed_call_drops_what_was_queued_behind_it(self):
         run_ts(HARNESS_HEAD + r"""
 acts.accept(v(1));
@@ -132,6 +153,10 @@ class GuideActWiringTests(unittest.TestCase):
         self.assertEqual(review.count("editGuide(now.run, "), 2)
         self.assertEqual(review.count("now.version), { quiet: true });"), 2)
         self.assertIn("confirmGuide(now.run, now.version, seen === undefined ? undefined : docSeen(now) ?? seen)", review)
+        # 改了没提交的格子登记到提交层（两种格子都登记），卡片外面挂上登记入口
+        self.assertEqual(review.count("usePendingCell("), 2)
+        self.assertIn("<GuideDrafts.Provider value={drafts}>", card)
+        self.assertIn("acts.current?.draft(key, flush)", card)
 
 
 if __name__ == "__main__":
