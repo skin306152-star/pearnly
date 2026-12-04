@@ -21,7 +21,14 @@ def rows(acct: Path, name: str):
     table.open(dbf.READ_ONLY)
     try:
         names = list(table.field_names)
-        return [{n.upper(): r[n] for n in names} for r in S.live_rows(table)]
+
+        def value(r, n):
+            try:
+                return r[n]
+            except ValueError:   # 真账套偶有半空的日期栏（TEST70 STCRD）：dbf 库读不出，当空值（新旧写法同样处理）
+                return None
+
+        return [{n.upper(): value(r, n) for n in names} for r in S.live_rows(table)]
     finally:
         table.close()
 

@@ -145,6 +145,11 @@ def check(args, book: Path, base: Path, reg, kind) -> dict:
 
 
 def main(argv=None) -> int:
+    # Windows 控制台是 cp874：泰文能写、中文报错原文写不出会让本脚本自己崩（12-04 sales_new 新旧同崩）。写不出的字转成 \\u 转义
+    try:
+        sys.stdout.reconfigure(errors="backslashreplace")
+    except (AttributeError, ValueError):
+        pass
     parser = argparse.ArgumentParser()
     parser.add_argument("--one", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--companion", help=argparse.SUPPRESS)
