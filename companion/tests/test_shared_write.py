@@ -436,3 +436,57 @@ def _raw(book):
         return [bytes(r._data) for r in t]
     finally:
         t.close()
+
+
+# ---------------- 撤回本身出错（code review 1204 第 2 条） ----------------
+
+
+class _UndoCannotRun(_FakeRunner):
+    """APPLY 照常，UNDO 时 runner 起不来（杀毒软件隔离了没签名的 exe）。"""
+
+    def __call__(self, cmd, action, folder=None):
+        if action == "UNDO":
+            self.calls.append((action, ""))
+            raise FileNotFoundError(cmd[0])
+        return super().__call__(cmd, action, folder)
+
+
+def test_an_undo_whose_runner_cannot_start_is_not_undone(book, runner):
+    runner(_UndoCannotRun("appended=ARTRN:3\napplied=.T.\n"))
+    applied = W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
+    assert applied.rollback() is False
+
+
+def test_an_apply_that_says_nothing_and_cannot_be_undone_is_reported_not_undone(book, runner):
+    runner(_UndoCannotRun(apply_text="unknown_action\n"))
+    with pytest.raises(W.ApplyError) as caught:
+        W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
+    assert caught.value.undone is False
+
+
+def test_a_failed_readback_whose_undo_raises_is_marked_not_undone(book, runner, monkeypatch):
+    runner(_UndoCannotRun("appended=ARTRN:3\napplied=.T.\n"))
+    monkeypatch.setattr(W, "check_unique", lambda *a, **k: None)
+    rec = W.Recorder(book)
+    rec.append("ARTRN", {"DOCNUM": "RE1"})
+
+    def wrong(_applied):
+        raise ValueError("readback")
+
+    with pytest.raises(ValueError) as caught:
+        W.commit(rec, verify=wrong)
+    assert caught.value.undone is False
+
+
+def test_a_master_whose_undo_did_not_finish_is_never_retried_as_waiting():
+    """建档读回发现同码（Express 同一刻也建了）、撤回又没撤干净：转人工，不按「等账套」重写一张。"""
+    from companion import dbf_writer, master_create
+    from companion.express_operator import masters
+
+    exc = master_create.CodeTakenMeanwhile("ARMAS", "C1", [1, 2])
+    exc.undone = False
+    assert masters._failure_code(exc) == dbf_writer.ERR_UNDO_INCOMPLETE
+    exc.undone = True
+    assert masters._failure_code(exc) == dbf_writer.ERR_WAITING_LOCK
+    assert masters._failure_code(W.ApplyError("x", undone=False)) == dbf_writer.ERR_UNDO_INCOMPLETE
+    assert masters._failure_code(W.ApplyError("x", undone=True)) == dbf_writer.ERR_WRITE

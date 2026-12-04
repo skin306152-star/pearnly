@@ -149,9 +149,16 @@ class Applied:
     late: bool = False   # runner 超过时限才自己结束（记过「结果待定」）；结果仍按输出与读回定
 
     def rollback(self) -> bool:
-        """按撤销日志撤回这次写的全部内容；撤干净回 True。"""
+        """按撤销日志撤回这次写的全部内容；撤干净回 True。撤回本身出错（runner 起不来、输出读不到……）回 False：没撤干净，
+        调用方按 ``ERR_UNDO_INCOMPLETE`` 转人工，不能当撤干净了稍后重写（code review 1204 第 2 条）。"""
         undo, self._undo = self._undo, None
-        return undo() if undo is not None else True
+        if undo is None:
+            return True
+        try:
+            return bool(undo())
+        except Exception:
+            log.exception("[shared-write] the undo itself failed; treated as not undone")
+            return False
 
     def close(self) -> None:
         """读回无误：丢掉撤销日志（runner 的临时目录一并删掉，否则下次启动会被当成没做完的写入撤回）。"""
@@ -467,9 +474,14 @@ def _undo_with_runner(account_dir: Path, plan: Path, undo: Path, folder: Path) -
     if not undo.exists():
         return True   # 一步都还没开始
     out = folder / "undo-out.log"
-    _run_runner([str(cdx_reindex.runner_path()), "UNDO", str(account_dir), str(plan), str(undo),
-                 str(ROW_LOCK_SECONDS), str(out)], "UNDO", folder)
-    text = out.read_text(encoding="cp874", errors="replace") if out.exists() else ""
+    try:
+        _run_runner([str(cdx_reindex.runner_path()), "UNDO", str(account_dir), str(plan), str(undo),
+                     str(ROW_LOCK_SECONDS), str(out)], "UNDO", folder)
+        text = out.read_text(encoding="cp874", errors="replace") if out.exists() else ""
+    except Exception:
+        # runner 起不来（杀毒软件隔离 / 拦了没签名的 exe、权限）或输出读不到：一行都没撤，按没撤干净报（code review 1204 第 2 条）
+        log.exception("[shared-write] undo runner failed to run; nothing undone")
+        return False
     try:
         out.unlink()
     except OSError:
