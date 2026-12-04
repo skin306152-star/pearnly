@@ -140,7 +140,10 @@ class WritePlanTests(unittest.TestCase):
         operator_api = types.ModuleType("pearnly_core.express_operator.api")
         # 完整待录清单（不看页面加载了几页）：D007 移到不入账，D010 已写进 Express；D061 起不在这家这个月
         self.waited = []
-        operator_api.waiting = lambda company, period, again, task="": self.waited.append(task) or (
+        # 待录清单那一处给每张单的单号、对方、日期、金额（`details`，写入计划按它给所有跳过的单补全）
+        self.described = {}
+        operator_api.waiting = lambda company, period, again, task="", details=None: self.waited.append(task) or (
+            details.update(self.described) if details is not None else None) or (
             [d for d in self.docs if d not in ("D007", "D010") or d in again], {},
             [{"doc_id": "D007", "reason": "moved_to_not_entered"}]
             + ([] if "D010" in again else [{"doc_id": "D010", "reason": "already_entered"}]))
@@ -224,7 +227,7 @@ class WritePlanTests(unittest.TestCase):
     def test_documents_left_out_this_time_stay_listed_when_the_plan_is_limited(self):
         # 12-04 真机：开始前说 11 张这次不录，建计划时模型带了 documents，复述成「没有跳过的单据」：说过不录的照列、带原因
         operator_api = sys.modules["pearnly_core.express_operator.api"]
-        operator_api.waiting = lambda company, period, again, task="": (
+        operator_api.waiting = lambda company, period, again, task="", details=None: (
             ["D001", "D003"], {}, [{"doc_id": "D002", "reason": "left_out"}, {"doc_id": "D007", "reason": "moved_to_not_entered"}])
         out = self.plan(documents=["D001"])
         self.assertEqual((out["status"], out["documents"]), ("ready", ["D001"]))
@@ -371,6 +374,18 @@ class WritePlanTests(unittest.TestCase):
         self.assertEqual(out["status"], "nothing_to_write")
         row = next(item for item in out["skipped"] if item["doc_id"] == "D001")
         self.assertEqual((row["reason"], row["ref"], row["party"]), ("ledger_needed", "W5NEW-1204-01", "ACME"))
+
+    def test_every_skipped_document_carries_number_party_date_and_amount_whatever_the_reason(self):
+        # 12-04 真机第 5 任：本次不录的带全了，未选账套（计划自己判定跳过）那张只有 doc_id——不管跳过原因，都从待录清单那一处补全四项
+        self.docs = {"D001": {"state": "not_writable", "reason": "ledger_needed", "ref": "PRE-1", "party": "PRE-PARTY"},
+                     "D002": {"state": "check", "items": []}}
+        self.described = {"D001": {"ref": "W5NEW-1204-01", "party": "ACME", "date": "2026-12-04", "total": 214},
+                          "D007": {"ref": "R-7", "party": "P-7", "date": "2026-12-01", "total": 100}}
+        out = self.plan()
+        rows = {item["doc_id"]: item for item in out["skipped"]}
+        for doc_id, reason in (("D001", "ledger_needed"), ("D007", "moved_to_not_entered")):
+            self.assertEqual(rows[doc_id]["reason"], reason)
+            self.assertEqual({key: rows[doc_id][key] for key in ("ref", "party", "date", "total")}, self.described[doc_id])
 
     def test_an_empty_operator_month_says_how_many_other_months_have(self):
         """11-13 测试机1：6 月的单放在 10 月的代录对话里，计划只回「0 张」不说原因。这个月没有可录的、别的月份有：带上服务端数的

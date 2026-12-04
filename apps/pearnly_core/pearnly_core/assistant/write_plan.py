@@ -214,6 +214,14 @@ def _targets(card: dict, write: list) -> list:
              if target.get(key) not in (None, "")} for target in card.get("targets") or ()] if write else []
 
 
+def _known(card: dict, details: dict) -> dict:
+    """每张单给人看的单号、对方、日期、金额：代录按待录清单（四项齐），产品判定里带的单号、对方补没有的（直写只有这两项）。"""
+    known = {doc_id: dict(found) for doc_id, found in (card.get("described") or {}).items()}
+    for doc_id, found in (details or {}).items():
+        known[doc_id] = {**known.get(doc_id, {}), **found}
+    return known
+
+
 def _shown(skipped, described=None) -> list:
     """回给 CC 与页面的跳过清单（前 ``SKIPPED_SHOWN`` 张）：每张带按本轮语言的原因句 ``reason_text``（共用原因表
     `guide.reasons`，表里没有的留空、页面按码出字）。计划卡据此逐张列出跳过的单号与原因，不靠模型复述（12-04 真机）。"""
@@ -221,7 +229,7 @@ def _shown(skipped, described=None) -> list:
 
     shown = []
     for item in skipped[:SKIPPED_SHOWN]:
-        # 没带单号的（计划自己判定跳过的：未选账套、等电脑、写不了……）按产品判定补上单号与对方，同待录清单那几种
+        # 不管跳过原因（本次不录、未选账套、等电脑、写不了……）都从同一份补全单号、对方、日期、金额（`_known`）
         item = {**(described or {}).get(str(item.get("doc_id")), {}), **item}
         said = item.get("reason_text") or reasons.text(str(item.get("reason") or ""))
         shown.append({**item, "reason_text": said} if said else item)
@@ -239,11 +247,12 @@ def make(tool_input) -> dict:
     if not precheck_products.allowed(frappe.session.user, company):
         frappe.throw(_("Not permitted"), frappe.PermissionError)
     skipped_first, again = [], []
+    details = {}  # 代录：每张单的单号、对方、日期、金额（待录清单那一处出），所有跳过的单按它补全
     if mode == "operator":
         from pearnly_core.express_operator import api as operator_api
 
         again = [str(doc_id) for doc_id in tool_input.get("again") or () if doc_id]
-        doc_ids, _groups, held = operator_api.waiting(company, period, again, task=task)
+        doc_ids, _groups, held = operator_api.waiting(company, period, again, task=task, details=details)
         only = {str(doc_id) for doc_id in tool_input.get("documents") or () if doc_id}
         if only:
             # 只写这几张（12-03：任务开始后用户说「那张也录」，CC 问过、用户同意现在录，只录那几张；清单外的照旧不写）
@@ -264,7 +273,7 @@ def make(tool_input) -> dict:
     if not write:
         # 做不了：不存计划（没有可开始的，页面不出「录吧」），旧的没开始的已作废
         out = {"plan": "", "company": company, "company_title": str(card.get("company_title") or ""), "account_sets": [],
-               "count": 0, "documents": [], "skipped_count": len(skipped), "skipped": _shown(skipped, card.get("described")),
+               "count": 0, "documents": [], "skipped_count": len(skipped), "skipped": _shown(skipped, _known(card, details)),
                "status": "nothing_to_write", "note": NOTHING_NOTE}
         if mode == "operator":
             from pearnly_core.express_operator import products
@@ -284,7 +293,7 @@ def make(tool_input) -> dict:
     _announce(doc)
     out = {"plan": doc.name, "company": company, "company_title": str(card.get("company_title") or ""),
            "account_sets": _targets(card, write), "count": len(write), "documents": write,
-           "skipped_count": len(skipped), "skipped": _shown(skipped, card.get("described"))}
+           "skipped_count": len(skipped), "skipped": _shown(skipped, _known(card, details))}
     moved = [item for item in card.get("retargeted") or () if item.get("document") in write]
     if moved:
         out["retargeted"] = moved[:SKIPPED_SHOWN]

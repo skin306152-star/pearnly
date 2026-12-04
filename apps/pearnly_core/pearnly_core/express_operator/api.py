@@ -203,10 +203,11 @@ def source_rows(company, period) -> list:
     return list({str(row["doc_id"]): row for row in rows}.values())
 
 
-def waiting(company, period, again, task="") -> tuple[list, dict, list]:
+def waiting(company, period, again, task="", details=None) -> tuple[list, dict, list]:
     """这家公司这个月此刻该交的全部单（按产品的资料顺序）、各自的分组、去掉的单 ``[{doc_id, reason}]``：资料分页取全，去掉人移到
     「不入账」（skip）的、用户在这段代录对话里说这次不录的（``task`` 的 ``left_out``）、结果不明还没标的、同一张票已写进 Express 的
-    （``again`` 里用户说了「再录一次」的照交）。不看页面加载了几页（第 4 项）。写入计划（`assistant.write_plan`）按它定代录这次写哪几张。"""
+    （``again`` 里用户说了「再录一次」的照交）。不看页面加载了几页（第 4 项）。写入计划（`assistant.write_plan`）按它定代录这次写哪几张。
+    ``details``：给一个字典时填进每张单的单号、对方、日期、金额（`described`），写入计划给它自己判定跳过的单补全用。"""
     rows = source_rows(company, period)
     candidates = [str(row["doc_id"]) for row in rows if row.get("group") != "skip"]
     skipped = [{"doc_id": str(row["doc_id"]), "reason": "moved_to_not_entered"} for row in rows if row.get("group") == "skip"]
@@ -242,11 +243,22 @@ def waiting(company, period, again, task="") -> tuple[list, dict, list]:
     doc_ids = [doc_id for doc_id in candidates if doc_id not in held]
     groups = {str(row["doc_id"]): str(row.get("group") or row.get("kind") or "") for row in rows
               if str(row["doc_id"]) in doc_ids and (row.get("group") or row.get("kind"))}
-    # 跳过的带上单号、对方、日期、金额（同待录清单），写入计划复述时说得出是哪几张（12-04 真机：只有 doc_id，CC 只说「其余 12 张跳过」）
-    known = {str(row["doc_id"]): row for row in rows}
-    skipped = [{**item, **{key: known[item["doc_id"]][key] for key in ("ref", "party", "date", "total")
-                           if known.get(item["doc_id"], {}).get(key) and key not in item}} for item in skipped]
+    # 每张单的单号、对方、日期、金额（待录清单这一处出）：交给调用方（写入计划按它给所有跳过的单补全，不管跳过原因，12-04 真机），
+    # 这里去掉的单也照它带上
+    known = described(rows)
+    if details is not None:
+        details.update(known)
+    skipped = [{**known.get(item["doc_id"], {}), **item} for item in skipped]
     return doc_ids, groups, skipped
+
+
+DESCRIBED = ("ref", "party", "date", "total")
+
+
+def described(rows) -> dict:
+    """待录资料行 → ``{doc_id: {ref, party, date, total}}``（有值的才带）：写入计划卡与复述逐张列跳过的单用的同一份。"""
+    return {str(row["doc_id"]): {key: row[key] for key in DESCRIBED if row.get(key) not in (None, "")}
+            for row in rows if row.get("doc_id")}
 
 
 def start(company, doc_ids, computer="", start_at=0, answers=None, task="", groups=None, again=None):

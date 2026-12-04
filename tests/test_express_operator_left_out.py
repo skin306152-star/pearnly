@@ -80,6 +80,13 @@ class LeftOutWaitingTests(unittest.TestCase):
                        "date": "2026-10-03", "total": 214}, skipped)
         self.assertIn({"doc_id": "P:PI-9", "reason": "moved_to_not_entered"}, skipped)
 
+    def test_details_carry_number_party_date_and_amount_of_every_document(self):
+        # 写入计划给所有跳过的单补全用的同一份（不管跳过原因，12-04 真机第 5 任）
+        details = {}
+        self.api.waiting("CO-1", "2026-10", [], task="t1", details=details)
+        self.assertEqual(details["I:LI-2"], {"ref": "W9LO-02", "party": "ACME", "date": "2026-10-03", "total": 214})
+        self.assertEqual(set(details), {"I:LI-1", "I:LI-2", "P:PI-9"})
+
     def test_only_this_task_counts_and_without_a_task_nothing_is_left_out(self):
         self.assertEqual(self.api.waiting("CO-1", "2026-10", [])[0], ["I:LI-1", "I:LI-2"])            # 没有任务（直写）不读
         self.assertEqual(self.api.waiting("CO-1", "2026-10", [], task="t2")[0], ["I:LI-1", "I:LI-2"])  # 别人的任务不算

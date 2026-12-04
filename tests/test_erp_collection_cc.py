@@ -376,8 +376,10 @@ class Flow(Base):
         made = self.make("600")
         service.update_draft(made["name"], 1, [{"docnum": "IV1", "amount": "700"}], cash="700")
         planned = self.plan_of(made["document"])
-        self.assertEqual((planned["status"], planned["skipped"]),
+        # 跳过的单另带单号、对方（计划卡逐张列，12-04）：这里只比原因
+        self.assertEqual((planned["status"], [{key: item[key] for key in ("doc_id", "reason")} for item in planned["skipped"]]),
                          ("nothing_to_write", [{"doc_id": made["document"], "reason": "collection.changed"}]))
+        self.assertTrue(planned["skipped"][0].get("ref"))
 
     def test_a_stop_after_the_plan_keeps_it_from_starting(self):
         made = self.make("600")
