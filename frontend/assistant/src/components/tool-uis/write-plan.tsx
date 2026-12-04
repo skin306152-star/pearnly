@@ -4,6 +4,7 @@
 
 import type { ToolCallMessagePartComponent } from "@assistant-ui/react";
 import { type FC, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Marquee } from "@/components/ui/marquee";
 import { co, op } from "@/i18n";
 import { formatAmount } from "@/lib/companies";
@@ -79,9 +80,9 @@ const SkippedList: FC<{ docs: SkippedDoc[]; count: number }> = ({ docs, count })
         );
       })}
       {!all && docs.length > SKIPPED_ROWS && (
-        <button type="button" className="cc-show-more" onClick={() => setAll(true)}>
+        <Button type="button" variant="link" className="self-start" data-slot="cc-plan-skipped-more" onClick={() => setAll(true)}>
           {co.showMore}
-        </button>
+        </Button>
       )}
     </div>
   );

@@ -2682,6 +2682,7 @@ covers = [
   "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
   "apps/pearnly_core/pearnly_core/express_operator/tools.py",
   "apps/pearnly_core/pearnly_core/assistant/write_plan.py",
+  "frontend/assistant/src/components/tool-uis/write-plan.tsx",
 ]
 
 [[flow]]

@@ -199,7 +199,12 @@ def _leave_out_steps(params):
         {"name": "跳过后的计划", "js": JS + f"const sent=await say({json.dumps(plan_line)}); "
          "await until(()=>!!toolResult('pearnly_write_plan'),240); const r=toolResult('pearnly_write_plan')||{}; "
          "await until(()=>!!q('button.aui-composer-send'),80); "
-         "return {sent, status: r.status||'', documents: r.documents||[], skipped: (r.skipped||[]).map(x=>({doc_id:x.doc_id, reason:x.reason}))};"},
+         # 页面自己逐张列出跳过的单（计划卡，write-plan.tsx），不靠 CC 复述（12-04 真机）
+         "await until(()=>!!q('[data-slot=\"cc-plan-skipped-doc\"]'),80); "
+         "const card=qa('[data-slot=\"cc-plan-skipped-doc\"]').map(e=>({text:e.innerText.trim(), "
+         "reason:(e.querySelector('[data-slot=\"cc-plan-skipped-reason\"]')?.innerText||'').trim()})); "
+         "return {sent, status: r.status||'', documents: r.documents||[], card, "
+         "skipped: (r.skipped||[]).map(x=>({doc_id:x.doc_id, reason:x.reason}))};"},
         # 拿回：之后建计划的步骤找的是最新一条工具结果（`toolResult` 从后往前找）
         {"name": "拿回这张", "js": JS + f"const sent=await say({json.dumps(control('retry'))}); " +
          "await until(()=>(toolResult('express_operator_control')||{}).status==='put_back',240); "
@@ -330,6 +335,10 @@ def judge(params, results, camera_code=None):
         {"case": "the write plan leaves the skipped ticket out with reason left_out", "seen": without,
          "ok": doc_id not in (without.get("documents") or [])
          and {"doc_id": doc_id, "reason": "left_out"} in (without.get("skipped") or [])},
+        # 页面逐张列出：卡上有这张票的单号，带原因（12-04 真机：CC 只说「其余 11 张已跳过」）
+        {"case": "the plan card lists the skipped ticket by its number with a reason", "seen": without.get("card"),
+         "ok": any(params["tag"].upper() in (line.get("text") or "") and (line.get("reason") or "")
+                   for line in without.get("card") or [] if isinstance(line, dict))},
         {"case": "redo puts the ticket back and the next plan writes it", "seen": back,
          "ok": back.get("status") == "put_back" and doc_id not in (back.get("left_out") or [])},
     ] if params.get("leave_out") else [])

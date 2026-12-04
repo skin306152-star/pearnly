@@ -826,8 +826,9 @@ function useGroupByWithVisibleGates(): typeof groupByBase {
   const labels = useToolLabels();
   return useMemo<typeof groupByBase>(
     () => (part, context) =>
-      part.type === "tool-call" && (CARD_TOOLS.has(part.toolName) || writePlanCard(part) || approvalCard(part as unknown as CardPart, labels))
-        ? [] : groupByBase(part, context),
+      // 写入计划这次有跳过的单：单独一张、逐张列出（write-plan.tsx）
+      part.type === "tool-call" && writePlanCard(part) ? []
+        : part.type === "tool-call" && (CARD_TOOLS.has(part.toolName) || approvalCard(part as unknown as CardPart, labels)) ? [] : groupByBase(part, context),
     [labels],
   );
 }
