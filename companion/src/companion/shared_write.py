@@ -43,9 +43,10 @@ log = get_logger(__name__)
 
 # 探占用到写完的上限（秒）：低于 Express 开窗口到第一次加锁最快的约 6 秒（11-12 实验 e1），超过记告警（主会话 12-03）
 SLOW_SECONDS = 5.0
-# runner 一次 APPLY 的总时限：跨网络实测一张单 2–7 秒（12-04 办公时段最慢一笔约 6 秒）；网络盘断开时单个动作最长约 18–19 秒才报错
-# （11-12 d2）。180 → 60 秒（12-04 主会话：绝不长时间持着 Express 也要的锁；runner 拿表头 / 索引锁前先探、最多探 ROW_LOCK_SECONDS 秒，
-# 一直被占就回「撞上」，不进 Harbour 的无限等待）
+# runner 一次 APPLY 的时限：跨网络实测一张单 2–7 秒（12-04 办公时段最慢一笔约 6 秒）；网络盘断开时单个动作最长约 18–19 秒才报错
+# （11-12 d2）。到时限**不结束 runner**（结束可能落在写页面的半中间，留半页索引），只记「结果待定」，等它自己结束后照常按输出与读回
+# 定结果（12-04 主会话）。runner 保证自己会结束：拿表头 / 索引锁前先探、不进 Harbour 的无限等待，一次 APPLY 累计等锁最多 30 秒
+# （额度用完回「撞上」撤回），撤回另有 30 秒
 APPLY_TIMEOUT_SECONDS = 60
 # runner 等一行的锁最多多久（秒）：Express 录单时会锁住对方主档那一行到保存（11-12 P0），探过占用后正常拿得到
 ROW_LOCK_SECONDS = 10
@@ -90,7 +91,8 @@ class Conflict(Exception):
 
 
 class ApplyError(Exception):
-    """执行失败（打不开表、锁等不到、写不进去、runner 超时 / 不在）。``undone`` = 已按撤销日志撤干净。"""
+    """执行失败（打不开表、锁等不到、写不进去、runner 不在）。``undone`` = 已按撤销日志撤干净；``timeout`` = runner 超过时限
+    才自己结束（没被结束，结果按它的输出定）。"""
 
     def __init__(self, message: str, *, undone: bool, timeout: bool = False):
         super().__init__(message)
@@ -110,6 +112,7 @@ class Applied:
     notes: Dict[str, List[str]] = field(default_factory=dict)   # :func:`commit` 写后核对的结果（例：``express_unbalanced``）
     swapped: Dict[Tuple[str, int], Dict[str, Value]] = field(default_factory=dict)   # 本批写过的 (表, 行号) → {栏: 写入的值}（比对后改 + 追加）
     since: Dict[str, int] = field(default_factory=dict)   # commit 动手前各追加表的行数：之后的新行里不是我们的 = 别人这段时间写的
+    late: bool = False   # runner 超过时限才自己结束（记过「结果待定」）；结果仍按输出与读回定
 
     def rollback(self) -> bool:
         """按撤销日志撤回这次写的全部内容；撤干净回 True。"""
@@ -281,22 +284,18 @@ def _apply_with_runner(account_dir: Path, ops: Sequence[Op]) -> Applied:
     (folder / ACCOUNT_FILE).write_text(str(account_dir), encoding="utf-8")   # 崩溃后启动恢复（recover_leftovers）认账套
     done = False
     try:
-        try:
-            subprocess.run([str(cdx_reindex.runner_path()), "APPLY", str(account_dir), str(plan), str(undo),
-                            str(ROW_LOCK_SECONDS), str(out)],
-                           timeout=APPLY_TIMEOUT_SECONDS, capture_output=True, creationflags=cdx_reindex._NO_WINDOW)
-        except subprocess.TimeoutExpired:
-            # runner 被杀在半中间：按它留下的撤销日志再撤一遍（UNDO 只认日志里记过的步骤）
-            undone = _undo_with_runner(account_dir, plan, undo, folder)
-            raise ApplyError(f"APPLY timed out after {APPLY_TIMEOUT_SECONDS}s", undone=undone, timeout=True) from None
+        late = _run_runner([str(cdx_reindex.runner_path()), "APPLY", str(account_dir), str(plan), str(undo),
+                            str(ROW_LOCK_SECONDS), str(out)], "APPLY")
         text = out.read_text(encoding="cp874", errors="replace") if out.exists() else ""
         try:
             result = _result(text, ops)
         except ApplyError as exc:
+            exc.timeout = late
             if exc.undone or "undone=" in text:
                 raise
             # runner 没说撤没撤（崩溃、没跑完、版本不认这个动作）：照它留下的撤销日志撤一遍；日志是空的就是什么都没写
-            raise ApplyError(str(exc), undone=_undo_with_runner(account_dir, plan, undo, folder)) from None
+            raise ApplyError(str(exc), undone=_undo_with_runner(account_dir, plan, undo, folder), timeout=late) from None
+        result.late = late
         done = True
 
         def rollback() -> bool:
@@ -374,12 +373,8 @@ def _undo_with_runner(account_dir: Path, plan: Path, undo: Path, folder: Path) -
     if not undo.exists():
         return True   # 一步都还没开始
     out = folder / "undo-out.log"
-    try:
-        subprocess.run([str(cdx_reindex.runner_path()), "UNDO", str(account_dir), str(plan), str(undo),
-                        str(ROW_LOCK_SECONDS), str(out)],
-                       timeout=APPLY_TIMEOUT_SECONDS, capture_output=True, creationflags=cdx_reindex._NO_WINDOW)
-    except subprocess.TimeoutExpired:
-        return False
+    _run_runner([str(cdx_reindex.runner_path()), "UNDO", str(account_dir), str(plan), str(undo),
+                 str(ROW_LOCK_SECONDS), str(out)], "UNDO")
     text = out.read_text(encoding="cp874", errors="replace") if out.exists() else ""
     try:
         out.unlink()
@@ -390,6 +385,25 @@ def _undo_with_runner(account_dir: Path, plan: Path, undo: Path, folder: Path) -
         # 撤回时这几栏在我们写完后又被别人改过：数字栏减回了我们那一份，派生栏 / 文字 / 日期栏留了对方的值
         log.warning("[shared-write] undo met rows changed after us: %s", "; ".join(later)[:600])
     return "undone=.T." in text
+
+
+def _run_runner(cmd: List[str], action: str) -> bool:
+    """跑 runner 到它自己结束，回是否超过了 :data:`APPLY_TIMEOUT_SECONDS`。
+
+    超时不结束进程：Harbour 写行 / 改索引页面时被结束会留半页（12-04 主会话）。超过时限记「结果待定」接着等，
+    结果照常按它的输出与读回定；runner 自己的等锁有累计上限，不会无限挂着。"""
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=cdx_reindex._NO_WINDOW)
+    try:
+        proc.wait(timeout=APPLY_TIMEOUT_SECONDS)
+        return False
+    except subprocess.TimeoutExpired:
+        log.warning("[shared-write] runner %s still running after %ss: result pending, waiting for it to finish", action,
+                    APPLY_TIMEOUT_SECONDS)
+    started = time.monotonic()
+    proc.wait()
+    log.warning("[shared-write] runner %s finished %.1fs after the time limit (exit %s); result from its output and read-back",
+                action, time.monotonic() - started, proc.returncode)
+    return True
 
 
 def _result(text: str, ops: Sequence[Op]) -> Applied:

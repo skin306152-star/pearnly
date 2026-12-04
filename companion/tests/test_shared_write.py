@@ -111,21 +111,21 @@ def test_a_conflict_that_could_not_be_undone_is_not_a_plain_conflict():
 
 
 class _FakeRunner:
-    """假 runner：APPLY 按给定文字写输出（或超时），UNDO 写 undone。记下每次调用的动作。"""
+    """假 runner：APPLY 按给定文字写输出，UNDO 写 undone。``late`` = 超过时限才自己结束（照样写完输出）。记下每次调用的动作。"""
 
-    def __init__(self, apply_text="applied=.T.\n", timeout=False, undo_text="undone=.T.\n"):
-        self.apply_text, self.timeout, self.undo_text, self.calls = apply_text, timeout, undo_text, []
+    def __init__(self, apply_text="applied=.T.\n", late=False, undo_text="undone=.T.\n"):
+        self.apply_text, self.late, self.undo_text, self.calls = apply_text, late, undo_text, []
 
-    def __call__(self, cmd, timeout=None, **_kw):
-        action, plan, undo, out = cmd[1], Path(cmd[3]), Path(cmd[4]), Path(cmd[6])
+    def __call__(self, cmd, action):
+        plan, undo, out = Path(cmd[3]), Path(cmd[4]), Path(cmd[6])
+        assert cmd[1] == action
         self.calls.append((action, plan.read_text(encoding="ascii")))
         if action == "APPLY":
             undo.write_text("A|ARTRN|61\n", encoding="ascii")
-            if self.timeout:
-                raise subprocess.TimeoutExpired(cmd, timeout)
             out.write_text(self.apply_text, encoding="ascii")
-        else:
-            out.write_text(self.undo_text, encoding="ascii")
+            return self.late
+        out.write_text(self.undo_text, encoding="ascii")
+        return False
 
 
 @pytest.fixture
@@ -136,7 +136,7 @@ def runner(monkeypatch, tmp_path):
     monkeypatch.setattr(cdx_reindex, "runner_available", lambda: True)
 
     def install(fake):
-        monkeypatch.setattr(W.subprocess, "run", fake)
+        monkeypatch.setattr(W, "_run_runner", fake)
         return fake
 
     return install
@@ -152,19 +152,63 @@ def test_the_runner_gets_the_plan_and_a_rollback_undoes_with_the_same_files(book
     assert applied.rollback() is True and len(fake.calls) == 2   # 只撤一次
 
 
-def test_a_runner_killed_by_the_timeout_is_undone_from_its_log(book, runner):
-    fake = runner(_FakeRunner(timeout=True))
+def test_a_runner_past_the_time_limit_is_not_ended_and_its_own_result_stands(book, runner):
+    # 12-04 主会话：到时限不结束 runner（可能落在写页面的半中间），记「结果待定」等它自己结束，按输出定结果
+    fake = runner(_FakeRunner("appended=ARTRN:3\napplied=.T.\n", late=True))
+    applied = W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
+    assert applied.late is True and applied.appended == [("ARTRN", 3)]
+    assert [action for action, _plan in fake.calls] == ["APPLY"]   # 没有因超时另撤一遍
+
+
+def test_a_late_runner_that_met_a_conflict_is_a_plain_conflict(book, runner):
+    fake = runner(_FakeRunner("conflict=header or index busy GLJNLIT\nundone=.T.\n", late=True))
+    with pytest.raises(W.Conflict):
+        W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
+    assert [action for action, _plan in fake.calls] == ["APPLY"]
+
+
+def test_a_late_runner_that_said_nothing_is_undone_from_its_log(book, runner):
+    fake = runner(_FakeRunner("", late=True))
     with pytest.raises(W.ApplyError) as caught:
         W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
     assert caught.value.timeout and caught.value.undone
     assert [action for action, _plan in fake.calls] == ["APPLY", "UNDO"]
 
 
-def test_a_timeout_whose_undo_fails_says_so(book, runner):
-    runner(_FakeRunner(timeout=True, undo_text="error=Open error\n"))
+def test_a_late_runner_whose_undo_fails_says_so(book, runner):
+    runner(_FakeRunner("", late=True, undo_text="error=Open error\n"))
     with pytest.raises(W.ApplyError) as caught:
         W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
     assert caught.value.undone is False
+
+
+def test_the_runner_is_waited_for_past_the_limit_and_never_ended(monkeypatch):
+    events = []
+
+    class _Proc:
+        returncode = 0
+
+        def wait(self, timeout=None):
+            events.append(timeout)
+            if timeout is not None:
+                raise W.subprocess.TimeoutExpired("runner", timeout)
+
+        def kill(self):   # pragma: no cover - 不该被调用
+            events.append("kill")
+
+        terminate = kill
+
+    monkeypatch.setattr(W.subprocess, "Popen", lambda *a, **k: _Proc())
+    assert W._run_runner(["runner", "APPLY"], "APPLY") is True
+    assert events == [W.APPLY_TIMEOUT_SECONDS, None]
+
+
+def test_the_runner_caps_its_total_lock_wait():
+    # runner 一次 APPLY 累计等锁有上限、撤回另给一份（保证 runner 自己会结束；外层到时限不结束它）
+    text = (Path(__file__).resolve().parents[1] / "packaging" / "native" / "cdx_reindex_runner.prg").read_text(encoding="utf-8")
+    assert "STATIC s_nBudgetSecs := 30" in text
+    assert text.count("s_nBudgetEnd := hb_MilliSeconds() + s_nBudgetSecs * 1000") == 2   # APPLY 开始、撤回开始
+    assert "s_nLockSecs * 1000)" not in text.replace("Min(s_nLockSecs * 1000,", "")   # 每处等锁都走 WaitMs()
 
 
 def test_no_runner_and_no_development_switch_refuses(book, monkeypatch):
