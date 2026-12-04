@@ -175,8 +175,10 @@ def move(row: dict, kind: str) -> Move:
 def apply(account_dir, moves: Iterable[Move], *, rec) -> Tuple[Dict[tuple, dict], dict]:
     """把这张单的库存变动记进 STLOC → (读回要核的各行终值, 回执 notes)。
 
-    记进记录器 ``rec``（``shared_write.Recorder``，照写全路径，12-04）、不落盘：已有的行记成一条比对后改（整组：结存、期桶、日期
-    一起按读到的值算好，Express 同时改了这一行即整单撤回、等账套），新行记成追加。无并发时与以前的直写逐字节相同。"""
+    记进记录器 ``rec``（``shared_write.Recorder``，照写全路径，12-04）、不落盘：已有的行结存 LOCBAL 与期桶记成按增量加、日期栏记成
+    取较晚（:func:`record_moves`；Express 同时存同一件品时两边的数都算进去，不再整单撤回重写——12-04 真机 13 次撞在 LOCBAL），
+    新行记成追加。无并发时与以前的直写逐字节相同（增量带读到的旧值与算好的新值，runner 锁内仍是旧值就照写新值）。
+    回的终值是按读到的值算的；读回时增量 / 取较晚的栏以 runner 回报的锁内结果为准（``shared_write.reported``）。"""
     moves = list(moves)
     if not moves:
         return {}, {}
@@ -222,7 +224,7 @@ def apply(account_dir, moves: Iterable[Move], *, rec) -> Tuple[Dict[tuple, dict]
                 continue
             seen.add(key)
             values = _updated(_Current(row, rec), totals[key], fields)
-            set_fields(rec, row, values)
+            record_moves(rec, row, values, totals[key])
             expected[key] = values
         for key in [key for key in totals if key not in seen]:
             values = _updated(None, totals[key], fields)
@@ -298,6 +300,25 @@ class _Current:
         return self.rec.current(self.table, W.recno(self.row), name, self.row[name])
 
 
+def record_moves(rec, row, values: dict, total: dict) -> None:
+    """已有的 STLOC 行记本单的变动：LOCBAL 与期桶（纯累加栏）按增量加，带读到的旧值与 :func:`_updated` 算好的新值（无并发时 runner
+    照写这个新值，字节同以前的比对后改）；LPURDAT / LSELDAT / LMOVDAT 取较晚。别的栏不经这里。"""
+    from . import shared_write as W
+
+    number = W.recno(row)
+    deltas, expect, dates = {}, {}, {}
+    for name, value in values.items():
+        if name in total["dates"]:
+            dates[name] = total["dates"][name]
+            continue
+        deltas[name] = total["qty"] if name == "LOCBAL" else total["buckets"][name]
+        expect[name] = (_value(row, name), value)
+    if deltas:
+        rec.add(TABLE, number, deltas, expect)
+    if dates:
+        rec.latest(TABLE, number, dates)
+
+
 def set_fields(rec, row, values: dict, table: str = TABLE) -> None:
     """改一行真表记录的几栏：记一条比对后改（旧值 = 读到的值；同一行同一单里改几次由记录器合并）。"""
     if not values:
@@ -337,6 +358,8 @@ def verify(account_dir, expected: Dict[tuple, dict]) -> None:
     for key, values in expected.items():
         got = found.get(key)
         for name, want in values.items():
+            # 按增量加 / 取较晚的栏：期望值取 runner 锁内写下的值（含 Express 在我们读之后、加锁之前同时存进去的那一份）
+            want = W.reported(TABLE, rows.get(key), name, want)
             have = None if got is None else got.get(name)
             same = have == want if not isinstance(want, float) else (
                 have is not None and abs(_dec(have) - _dec(want)) <= _TOLERANCE)

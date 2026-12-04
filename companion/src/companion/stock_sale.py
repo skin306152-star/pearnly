@@ -530,9 +530,10 @@ def move_stmas(account_dir: Path, stkcod: str, qty, value, *, fields: Optional[D
     - ``fields``：同时要写的其他栏（盘点的 LASUPD / MLOTNUM）。
     只改还算数的行（软删的同码旧档不碰）；老表没有的栏不写。找不到这件品返回 False。
 
-    ``rec``（记录式写入，``shared_write.Recorder``；没给取记录期间的当前记录器）：不落盘。盘上的行整组记成一条比对后改（结存、批次链、单价与 ``fields`` 一起，旧值 = 读到的值；
-    单价是派生值，不能用按增量加——Express 同时改了这件品就冲突、整单撤回稍后重写）；同一张单同一件品多次改由记录器合并，每次在本单已记的
-    新值上算（同旧写法每次重读刚写过的行）。本单随单新建、还在待追加的品，改那条待追加行的值。
+    ``rec``（记录式写入，``shared_write.Recorder``；没给取记录期间的当前记录器）：不落盘。盘上的行：总结存 ``TOTBAL / TOTVAL`` 记成按增量加
+    （12-04 照写），批次链、单价与 ``fields`` 记成一条比对后改（旧值 = 读到的值；单价是派生值、批次链与次序有关，不能用按增量加——Express
+    同时改了这件品就冲突、整单撤回稍后重写）；同一张单同一件品多次改由记录器合并，每次在本单已记的新值上算（同旧写法每次重读刚写过的行）。
+    本单随单新建、还在待追加的品，改那条待追加行的值。
     """
     qty, value = Decimal(str(qty)), Decimal(str(value))
     return _record_stmas(account_dir, stkcod, qty, value, fields, lots, _recorder(rec))
@@ -579,9 +580,18 @@ def _record_stmas(account_dir: Path, stkcod: str, qty: Decimal, value: Decimal, 
                 current = rec.current("STMAS", number, field, r[field])
                 return current.strip() if isinstance(current, str) else current
 
-            out = _stmas_moved(read, qty, value, fields, lots)
-            rec.swap("STMAS", number, {key: (rec.current("STMAS", number, key, r[key]), _as_stored(info[key], val))
-                                       for key, val in out.items() if key in info})
+            out = {key: _as_stored(info[key], val) for key, val in _stmas_moved(read, qty, value, fields, lots).items()
+                   if key in info}
+            # 总结存 TOTBAL / TOTVAL 是纯累加栏：按增量加（带读到的旧值与算好的新值，无并发时 runner 照写新值、字节同以前；Express 同时
+            # 存同一件品时两边都算进去，12-04 真机撞过 2 次）。增量为 0 的照样记（runner 照旧把算好的值写一遍，字节同以前）。
+            # 单价（派生）与批次链（次序相关）照旧比对后改
+            moved = {"TOTBAL": qty, "TOTVAL": value}
+            deltas = {key: delta for key, delta in moved.items() if key in out}
+            if deltas:
+                rec.add("STMAS", number, deltas, {key: (rec.current("STMAS", number, key, r[key]), out[key]) for key in deltas})
+            swaps = {key: (rec.current("STMAS", number, key, r[key]), val) for key, val in out.items() if key not in moved}
+            if swaps:
+                rec.swap("STMAS", number, swaps)
             return True
     finally:
         t.close()

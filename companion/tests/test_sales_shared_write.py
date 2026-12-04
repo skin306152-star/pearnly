@@ -184,26 +184,44 @@ def test_express_taking_a_journal_number_meanwhile_leaves_nothing_and_waits(data
     assert {name: _live(datat, name) for name in before} == before
 
 
-def test_express_changing_a_stock_balance_meanwhile_leaves_nothing_and_waits(acct, monkeypatch):
-    _without_stloc(acct)
-    before = {name: _live(acct, name) for name in ("ARTRN", "GLJNL", "GLJNLIT", "ISVAT", "STCRD", "ARBAL")}
+def _express_sells_one_first(monkeypatch, *, chain: bool):
+    """Express 在我们读之后、加锁之前卖掉一件 ICE01：总结存 5 → 4（``chain``：批次链 MREMBAL / MREMVAL 也跟着动，同原生）。"""
     real = SW.apply
 
     def express_sold_first(account_dir, ops):
         table = dbf.Table(str(Path(account_dir) / "STMAS.DBF"), codepage=S.CODEPAGE)
         table.open(dbf.READ_WRITE)
         try:
-            with table[0] as row:  # ICE01：Express 同时卖掉一件
+            with table[0] as row:
                 row.TOTBAL, row.TOTVAL = 4.0, 40.0
+                if chain:
+                    row.MREMBAL, row.MREMVAL = 4.0, 40.0
         finally:
             table.close()
         return real(account_dir, ops)
 
     monkeypatch.setattr(SW, "apply", express_sold_first)
+
+
+def test_express_changing_the_lot_chain_meanwhile_leaves_nothing_and_waits(acct, monkeypatch):
+    """批次链（次序相关）照旧比对后改：Express 同时动了它 → 整单撤回、等账套。"""
+    _without_stloc(acct)
+    before = {name: _live(acct, name) for name in ("ARTRN", "GLJNL", "GLJNLIT", "ISVAT", "STCRD", "ARBAL")}
+    _express_sells_one_first(monkeypatch, chain=True)
     res = _write(acct, _sale([_stock("น้ำแข็งหลอด", 2, 30.0)]))
     assert not res.ok and res.error_code == W.ERR_WAITING_LOCK
     assert {name: _live(acct, name) for name in before} == before
     assert [(r["TOTBAL"], r["TOTVAL"]) for r in _live(acct, "STMAS") if r["STKCOD"].strip() == "ICE01"] == [(4.0, 40.0)]
+
+
+def test_express_changing_only_the_total_balance_meanwhile_is_added_on_top(acct, monkeypatch):
+    """12-04 照写：总结存 TOTBAL / TOTVAL 是纯累加栏，按增量加——Express 同时减的那一件照样算进去，不再整单撤回重写。"""
+    _without_stloc(acct)
+    _express_sells_one_first(monkeypatch, chain=False)
+    res = _write(acct, _sale([_stock("น้ำแข็งหลอด", 2, 30.0)]))
+    assert res.ok, res.error
+    [ice01] = [r for r in _live(acct, "STMAS") if r["STKCOD"].strip() == "ICE01"]
+    assert (ice01["TOTBAL"], ice01["TOTVAL"]) == (2.0, 20.0)   # 5 − 1（Express）− 2（本单，均价 10）
 
 
 def test_an_exclusive_open_writes_nothing(acct, monkeypatch):
@@ -254,3 +272,23 @@ def test_a_refusal_while_recording_writes_nothing(acct, monkeypatch):
     res = _write(acct, _sale([_stock("น้ำแข็งหลอด", 2, 30.0)]))
     assert not res.ok and res.error_code == WS.ERR_STOCK_NOT_FOUND
     assert _bytes(acct) == before
+
+
+def test_the_master_total_is_an_add_while_the_unit_price_and_lot_chain_stay_compared(acct):
+    """STMAS：TOTBAL / TOTVAL 按增量加（带读到的旧值与算好的新值，无并发时字节同以前）；UNITPR（派生）、MREMBAL / MREMVAL（批次链）、
+    LASUPD（单据日，不是取较晚）照旧比对后改。"""
+    from decimal import Decimal
+
+    from companion import stock_sale
+
+    rec = SW.Recorder(acct)
+    assert stock_sale.move_stmas(acct, "ICE01", -2, -20, fields={"LASUPD": dt.date(2026, 3, 20)}, rec=rec)
+    [add] = [op for op in rec.ops if isinstance(op, SW.Add)]
+    [swap] = [op for op in rec.ops if isinstance(op, SW.Swap)]
+    assert add.table == "STMAS" and add.deltas == {"TOTBAL": Decimal(-2), "TOTVAL": Decimal(-20)}
+    assert add.expect == {"TOTBAL": (5.0, 3.0), "TOTVAL": (50.0, 30.0)}
+    assert set(swap.changes) == {"UNITPR", "MREMBAL", "MREMVAL", "LASUPD"}
+    assert rec.current("STMAS", add.recno, "TOTBAL", 5.0) == 3.0
+    stock_sale.move_stmas(acct, "ICE01", 0, 0, fields={"MLOTNUM": "X"}, rec=rec)   # 增量 0：照样记（字节同以前），合并进同一条
+    [merged] = [op for op in rec.ops if isinstance(op, SW.Add)]
+    assert merged.deltas == add.deltas and merged.expect == add.expect

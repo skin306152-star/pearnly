@@ -250,8 +250,10 @@ def stored_head(chain: Chain) -> str:
 def write(account_dir, after: Dict[Key, Chain], value_moves: Dict[Key, Decimal], *, rec) -> Dict[Key, dict]:
     """把写后的链记进 STLOC 这几行（行已由 ``stock_location.apply`` 记好结存），``LOCVAL`` 加上本单货值 → 读回要核的值。
 
-    记进记录器 ``rec``（照写全路径，12-04）、不落盘：真表上的行记成比对后改（读本单已记的结存，同一行与 ``stock_location.apply``
-    记的那条合并），本单新建、还待追加的行改那条追加的值。"""
+    记进记录器 ``rec``（照写全路径，12-04）、不落盘：真表上的行 LOCVAL 按增量加，批次链栏与 UNITPR 记成比对后改（读本单已记的结存，
+    同一行与 ``stock_location.apply`` 记的那条合并），本单新建、还待追加的行改那条追加的值。"""
+    from . import shared_write as W
+
     if not after:
         return {}
     expected: Dict[Key, dict] = {}
@@ -278,7 +280,11 @@ def write(account_dir, after: Dict[Key, Chain], value_moves: Dict[Key, Decimal],
                 continue
             seen.add(key)
             values = chained(key, stock_location._Current(row, rec))
-            stock_location.set_fields(rec, row, values)
+            # LOCVAL 是纯累加栏：按增量加（带读到的旧值与算好的新值，无并发时字节同以前）；批次链与 UNITPR 次序相关 / 派生，照旧比对后改
+            if "LOCVAL" in values:
+                rec.add(stock_location.TABLE, W.recno(row), {"LOCVAL": value_moves.get(key, Decimal(0))},
+                        {"LOCVAL": (stock_location._value(row, "LOCVAL"), values["LOCVAL"])})
+            stock_location.set_fields(rec, row, {name: value for name, value in values.items() if name != "LOCVAL"})
             expected[key] = values
         for key, handle in stock_location.pending_rows(rec, set(after) - seen).items():
             values = chained(key, _pending_values(rec, handle))
@@ -320,6 +326,7 @@ def verify(account_dir, expected: Dict[Key, dict]) -> List[str]:
             problems.append(f"STLOC {key} missing")
             continue
         for name, value in values.items():
+            value = W.reported(stock_location.TABLE, rows.get(key), name, value)   # 按增量加的 LOCVAL：期望值取 runner 锁内写下的值
             have = got.get(name)
             if isinstance(value, float):
                 moved = abs(_dec(have) - _dec(value)) > Decimal("0.000001")
