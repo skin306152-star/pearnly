@@ -65,19 +65,20 @@ def for_histories(histories):
     docs = {doc.name: doc for doc in histories}
     # Select the newest successful receipt independently of History's latest
     # selected push state. An unauthorized latest success must not reveal an
-    # older receipt instead. Actor scope matches the deployed export query.
+    # older receipt instead. 不分谁推的（主会话 12-04，功能内看全部）：单据本身全部导出，回执也全部填；
+    # 看不看得到这条连接的推送记录仍按下面的 `connections.read_for_log`（连接使用名单 + 推送记录权限）。
     candidates = frappe.db.sql('''SELECT name, history, connection, workspace, client FROM (
         SELECT name, history, connection, workspace, client,
             ROW_NUMBER() OVER (PARTITION BY history ORDER BY created_at DESC, name DESC) AS position
-        FROM `tabCowork Push Record` WHERE actor=%s AND history IN %s AND status='success'
+        FROM `tabCowork Push Record` WHERE history IN %s AND status='success'
         ) ranked WHERE position=1 ORDER BY connection, history''',
-        (frappe.session.user, tuple(docs)), as_dict=True)
+        (tuple(docs),), as_dict=True)
     successes = {row.name for row in candidates}
     selected = tuple(doc.last_push_record for doc in histories if doc.last_push_record)
     if selected:
         candidates += frappe.db.sql('''SELECT name, history, connection, workspace, client
-            FROM `tabCowork Push Record` WHERE actor=%s AND history IN %s AND name IN %s''',
-            (frappe.session.user, tuple(docs), selected), as_dict=True)
+            FROM `tabCowork Push Record` WHERE history IN %s AND name IN %s''',
+            (tuple(docs), selected), as_dict=True)
     candidates = sorted({row.name: row for row in candidates}.values(),
                         key=lambda row: (row.connection, row.history, row.name))
     result = {}
@@ -92,9 +93,8 @@ def for_histories(histories):
             # the additional ERP facts are omitted, never the invoice itself.
             continue
         row = frappe.get_doc('Cowork Push Record', candidate.name, for_update=True)
-        if (row.actor != frappe.session.user
-                or (row.history, row.connection, row.workspace, row.client or '') !=
-                   (doc.name, candidate.connection, doc.workspace, doc.client or '')):
+        if ((row.history, row.connection, row.workspace, row.client or '') !=
+                (doc.name, candidate.connection, doc.workspace, doc.client or '')):
             continue
         if row.name == doc.last_push_record and doc.last_push_status:
             result.setdefault(doc.name, {})['state'] = {'status': doc.last_push_status, 'reason': reason_text(row.reason)}

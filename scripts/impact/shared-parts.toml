@@ -2202,7 +2202,7 @@ id = "erp.cc.chat-push"
 product = "ERP"
 where = "ERP 版 CC 对话里直写（按公司列单、要选的项、记选择、交直写、推送结果、结果不明核对）"
 steps = "ERP 账号在 CC 对话里：列这家公司的单 / 推送结果、看一张停下的单要选的项、记选择、让 CC 交直写、核对结果不明的单；员工账号、别家公司、只读账号各试一次"
-expect = "只见本人可见公司、本人录入（员工）的单；交直写落到单据页「再写一次」/ 提交时排直写同一函数；代录中的单不接；没有电脑时停在等电脑"
+expect = "只见本人可见公司里有功能的单，不分谁录的（岗位勾了 If Owner 才只见本人录入的）；交直写落到单据页「再写一次」/ 提交时排直写同一函数；代录中的单不接；没有电脑时停在等电脑"
 check = "offline"
 files = ["apps/pearnly_erp_portal/pearnly_erp_portal/express/cc_tools.py", "apps/pearnly_erp_portal/pearnly_erp_portal/hooks.py", "apps/pearnly_core/pearnly_core/assistant/direct_push.py"]
 

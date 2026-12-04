@@ -2,7 +2,7 @@
 import frappe
 from frappe import _
 
-from pearnly_erp_portal.access import guard, rules
+from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.masters import access as scope, company
 
 
@@ -25,8 +25,7 @@ def record_permission(doc, ptype="read", user=None, **kwargs):
             return False
         if frappe.db.get_value("ERP Warehouse", doc.warehouse, "company") != name:
             return False
-    return bool(rules.record_scope(guard.current_roles(user)) == rules.ALL_RECORDS
-                or doc.cashier == (user or frappe.session.user))
+    return bool(not guard.own_only(doc.doctype, user) or doc.cashier == (user or frappe.session.user))
 
 
 def require_record(doc):
@@ -44,7 +43,7 @@ def record_query(user=None, doctype=None):
                  + scope.company_query("ERP Company", user).replace("`tabERP Company`", "c") + ")")
     if doctype == "ERP Sale":
         condition += " and " + scope.warehouse_query(doctype, user)
-    if rules.record_scope(guard.current_roles(user)) != rules.ALL_RECORDS:
+    if guard.own_only(doctype, user):
         condition += f" and `tab{doctype}`.`cashier` = " + frappe.db.escape(user or frappe.session.user)
     return condition
 

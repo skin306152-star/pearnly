@@ -1,0 +1,167 @@
+"""ERP 看谁的记录：功能 × 公司两层，范围内看本公司该功能的全部，不分谁录的（用户 11-14 / 12-04）。
+
+「只看自己的」只在 Frappe 原生角色权限里给某岗位勾 If Owner 时生效（`access.guard.own_only`）。这里用真的 guard 与
+采购 / 销售 / 收银的原生权限钩子，替身只换框架（权限表、角色、会话）与公司（原生 User Permission 那一层）。
+"""
+import pathlib
+import sys
+import types
+import unittest
+from unittest import mock
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "apps" / "pearnly_erp_portal"))
+sys.path.insert(0, str(ROOT / "apps" / "pearnly_core"))
+
+PERMS = {}  # 表 → [原生权限行]
+ROLES = {}  # 人 → 角色
+COMPANIES = {}  # 人 → 授权公司（原生 User Permission）
+CAPS = {}  # 人 → 勾了的功能
+
+
+def perm(role, if_owner=0, permlevel=0, read=1):
+    return types.SimpleNamespace(role=role, if_owner=if_owner, permlevel=permlevel, read=read)
+
+
+class PermissionError(Exception):
+    pass
+
+
+def _install():
+    frappe = types.ModuleType("frappe")
+    frappe._ = lambda text: text
+    frappe.session = types.SimpleNamespace(user="a@x")
+    frappe.PermissionError = PermissionError
+    frappe.get_meta = lambda doctype: types.SimpleNamespace(permissions=PERMS.get(doctype, []))
+    frappe.get_roles = lambda user=None: list(ROLES.get(user or frappe.session.user, ()))
+    frappe.db = types.SimpleNamespace(escape=lambda value: "'" + str(value) + "'")
+    frappe.throw = lambda message, exc=Exception: (_ for _ in ()).throw(exc(message))
+    sys.modules["frappe"] = frappe
+    return frappe
+
+
+frappe = _install()
+from pearnly_erp_portal.access import guard, rules  # noqa: E402
+
+companies = types.ModuleType("pearnly_erp_portal.masters.company")
+companies.allowed_companies = lambda user=None: list(COMPANIES.get(user or frappe.session.user, ()))
+companies.active_company = lambda user=None: (COMPANIES.get(user or frappe.session.user) or [""])[0]
+sys.modules["pearnly_erp_portal.masters.company"] = companies
+import pearnly_erp_portal.masters as masters  # noqa: E402
+
+masters.company = companies
+from pearnly_erp_portal.purchasing import access as purchase_access  # noqa: E402
+from pearnly_erp_portal.sales import access as sales_access  # noqa: E402
+
+PURCHASE, SALES = "Purchase Document", "ERP Sales Document"
+
+
+def doc(doctype, owner, company="CO-1", **extra):
+    return types.SimpleNamespace(doctype=doctype, owner=owner, company=company,
+                                 get=lambda key, _d=None: {"company": company, **extra}.get(key), **extra)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        for table in (PERMS, ROLES, COMPANIES, CAPS):
+            table.clear()
+        frappe.session.user = "a@x"
+        for doctype, role in ((PURCHASE, "ERP Purchase"), (SALES, "ERP Sales")):
+            PERMS[doctype] = [perm(rules.ADMIN_ROLE), perm(role)]
+        ROLES.update({"a@x": {"ERP Purchase", "ERP Sales"}, "b@x": {"ERP Purchase", "ERP Sales"},
+                      "boss@x": {rules.ADMIN_ROLE}, "nobody@x": set()})
+        COMPANIES.update({"a@x": ["CO-1"], "b@x": ["CO-1"], "boss@x": ["CO-1", "CO-2"], "nobody@x": ["CO-1"]})
+        CAPS.update({"a@x": {"purchase.read", "purchase.write", "sales.read", "sales.write"},
+                     "b@x": {"purchase.read", "purchase.write", "sales.read", "sales.write"},
+                     "boss@x": {"purchase.read", "purchase.write", "sales.read", "sales.write"}, "nobody@x": set()})
+        patcher = mock.patch.object(guard, "has", lambda capability, user=None:
+                                    capability in CAPS.get(user or frappe.session.user, set()))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+
+class OwnOnlyFollowsNativeIfOwner(Base):
+    def test_default_is_the_whole_company(self):
+        self.assertFalse(guard.own_only(PURCHASE, "a@x"))
+        self.assertEqual(guard.scope_filters(PURCHASE, "a@x"), {})
+
+    def test_a_role_ticked_if_owner_sees_only_own(self):
+        PERMS[PURCHASE] = [perm(rules.ADMIN_ROLE), perm("ERP Purchase", if_owner=1)]
+        self.assertTrue(guard.own_only(PURCHASE, "a@x"))
+        self.assertEqual(guard.scope_filters(PURCHASE, "a@x"), {"owner": "a@x"})
+        self.assertEqual(guard.scope_filters(PURCHASE, "a@x", field="cashier"), {"cashier": "a@x"})
+        self.assertFalse(guard.own_only(SALES, "a@x"), "只勾采购那张表，销售不受影响")
+
+    def test_another_role_without_if_owner_still_opens_everything(self):
+        PERMS[PURCHASE] = [perm("ERP Purchase", if_owner=1), perm("ERP Sales")]
+        self.assertFalse(guard.own_only(PURCHASE, "a@x"))
+
+    def test_admins_and_superuser_always_see_everything(self):
+        PERMS[PURCHASE] = [perm(rules.ADMIN_ROLE, if_owner=1)]
+        self.assertFalse(guard.own_only(PURCHASE, "boss@x"))
+        self.assertFalse(guard.own_only(PURCHASE, "Administrator"))
+
+    def test_higher_permlevels_do_not_count(self):
+        PERMS[PURCHASE] = [perm("ERP Purchase", if_owner=1), perm("ERP Purchase", permlevel=1)]
+        self.assertTrue(guard.own_only(PURCHASE, "a@x"))
+
+
+class ThreeKindsOnTheNativeHooks(Base):
+    """采购、销售的原生钩子（网页单张、打印、附件、`get_list`）：同事录的看得到 / 未授权公司看不到 / 没勾功能看不到。"""
+
+    def test_a_colleagues_document_is_visible(self):
+        for access, doctype in ((purchase_access, PURCHASE), (sales_access, SALES)):
+            self.assertTrue(access.document_permission(doc(doctype, "b@x"), "read", "a@x"))
+            self.assertTrue(access.document_permission(doc(doctype, "b@x"), "write", "a@x"))
+            self.assertNotIn("owner", access.query_conditions("a@x"))
+
+    def test_an_unauthorized_company_is_not(self):
+        for access, doctype in ((purchase_access, PURCHASE), (sales_access, SALES)):
+            self.assertFalse(access.document_permission(doc(doctype, "a@x", company="CO-2"), "read", "a@x"))
+            self.assertTrue(access.document_permission(doc(doctype, "b@x", company="CO-2"), "read", "boss@x"))
+
+    def test_without_the_feature_nothing_is(self):
+        for access, doctype in ((purchase_access, PURCHASE), (sales_access, SALES)):
+            self.assertFalse(access.document_permission(doc(doctype, "b@x"), "read", "nobody@x"))
+            self.assertFalse(access.document_permission(doc(doctype, "nobody@x"), "read", "nobody@x"))
+
+    def test_if_owner_narrows_the_hooks_to_own(self):
+        PERMS[PURCHASE] = [perm(rules.ADMIN_ROLE), perm("ERP Purchase", if_owner=1)]
+        self.assertFalse(purchase_access.document_permission(doc(PURCHASE, "b@x"), "read", "a@x"))
+        self.assertTrue(purchase_access.document_permission(doc(PURCHASE, "a@x"), "read", "a@x"))
+        self.assertIn("`owner` = 'a@x'", purchase_access.query_conditions("a@x"))
+        self.assertTrue(purchase_access.document_permission(doc(PURCHASE, "b@x"), "read", "boss@x"))
+
+
+class OneJudgmentInTheSource(unittest.TestCase):
+    """看谁的只在 `guard.own_only` 一处判：各域不再自己按角色写死本人（owner / cashier）。"""
+
+    def test_no_domain_hardcodes_whose_records(self):
+        app = ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal"
+        for path in app.rglob("*.py"):
+            if path.name.startswith("test_"):
+                continue
+            text = path.read_text(encoding="utf-8")
+            for word in ("record_scope", "ALL_RECORDS", "scope_filters()", "scope_filters(user)"):
+                self.assertNotIn(word, text, f"{path.relative_to(ROOT)}: {word}")
+
+    def test_cashier_operations_stay_with_the_drawer_owner(self):
+        # 结班、往班里收款：谁的钱箱谁动（加管理员），主会话 12-04；看班次走 `own_only`
+        text = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/cashier/shifts.py").read_text(encoding="utf-8")
+        self.assertIn("rules.ADMIN_ROLES", text)
+        self.assertIn("def _visible_shift", text)
+
+    def test_migrations_keep_a_ticked_if_owner(self):
+        text = (ROOT / "apps/pearnly_core/pearnly_core/provisioning.py").read_text(encoding="utf-8")
+        grant = text[text.index("def _grant("):text.index("def ensure_product_workspace")]
+        self.assertNotIn('"if_owner": 0', grant)
+
+    def test_cowork_export_receipts_are_not_limited_to_the_pusher(self):
+        text = (ROOT / "apps/pearnly_cowork/pearnly_cowork/push/export_facts.py").read_text(encoding="utf-8")
+        body = text[text.index("def for_histories"):]
+        self.assertNotIn("actor=%s", body)
+        self.assertNotIn("row.actor", body)
+
+
+if __name__ == "__main__":
+    unittest.main()

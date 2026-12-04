@@ -89,17 +89,13 @@ LINE_CAPABILITIES = ("integration.read", "integration.manage")
 # 参考成本/均价，其余岗位取到的成本字段一律为空，不靠前端隐藏。
 COST_ROLES = (ADMIN_ROLE, FEATURE_ROLES["warehouses"])
 
-# 能看全部记录的角色：产品管理员与平台管理员。
-# 其余（也就是被授予功能角色的员工）只看本人录入的记录 —— 这是旧线上团队成员的
-# 既有口径（`erp-team-copy.ts`：成员只看到自己录入的记录，数据仍落老板的账套）。
-ALL_RECORDS_ROLES = (ADMIN_ROLE, SYSTEM_ADMIN_ROLE)
+# 管理员（产品管理员与平台管理员）：只用来判「是不是管理员」（团队管理、角色迁移），不管能看谁的记录。
+# 看谁的记录见 `guard.own_only`：勾了功能、授权了公司就看本公司该功能的全部（用户 11-14 / 12-04），
+# 「只看自己的」只在原生角色权限里给某岗位勾 If Owner 时才生效。
+ADMIN_ROLES = (ADMIN_ROLE, SYSTEM_ADMIN_ROLE)
 
 # 公司资料的写入方：产品管理员。这不是"功能角色"，所以不放进 FEATURE_ROLES。
 COMPANY_MANAGE_ROLES = (ADMIN_ROLE,)
-
-ALL_RECORDS = "all"
-OWN_RECORDS = "own"
-
 
 def required_roles(capability: str) -> tuple[str, ...]:
     """某能力需要的角色。未知能力返回空元组，调用方据此一律拒绝（fail-closed）。"""
@@ -138,11 +134,6 @@ def can(roles, capability: str) -> bool:
     from pearnly_erp_portal.access import menu
 
     return capability in menu.capabilities(roles) or bool(set(required_roles(capability)) & set(roles))
-
-
-def record_scope(roles) -> str:
-    """返回 `all` 或 `own`，决定列表与汇总能看到谁的记录。"""
-    return ALL_RECORDS if set(ALL_RECORDS_ROLES) & set(roles) else OWN_RECORDS
 
 
 def cost_visible(roles) -> bool:

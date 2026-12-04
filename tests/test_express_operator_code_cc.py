@@ -811,7 +811,7 @@ class PrecheckTargetTests(Base):
             "pearnly_erp_portal.masters.company", "pearnly_core.cc_desktop", "pearnly_core.cc_desktop.jobs")}
         guard = stubs["pearnly_erp_portal.access.guard"]
         guard.has = lambda capability, user=None: True
-        guard.scope_filters = lambda: {}
+        guard.scope_filters = lambda *args, **kwargs: {}
         stubs["pearnly_erp_portal.access"].guard = guard
         contracts = stubs["pearnly_erp_portal.express.contracts"]
         contracts.CHOICE, contracts.READING = "choice_needed", "reading"

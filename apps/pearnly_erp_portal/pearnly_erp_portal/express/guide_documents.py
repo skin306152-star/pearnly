@@ -120,7 +120,7 @@ def direction_of(doc_id) -> str | None:
 
 
 def _document_row(doc_id):
-    """``P:`` / ``S:`` → (种类, 单据)：单据页同一判据（`cc_tools._row`：查看权 / 公司可见 / 员工只看本人录入的）；看不到回 None。"""
+    """``P:`` / ``S:`` → (种类, 单据)：单据页同一判据（`cc_tools._row`：查看权 / 公司可见 / 岗位勾了只看自己的才只看本人录入的）；看不到回 None。"""
     from pearnly_erp_portal.express import cc_tools
 
     kind, name = cc_tools._parse(doc_id)

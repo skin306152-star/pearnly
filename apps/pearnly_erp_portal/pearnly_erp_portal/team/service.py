@@ -215,7 +215,7 @@ def _member_roles():
 
 def _tenant_admin():
     return frappe.session.user == "Administrator" or bool(
-        set(rules.ALL_RECORDS_ROLES) & guard.current_roles())
+        set(rules.ADMIN_ROLES) & guard.current_roles())
 
 
 def _within_management_scope(user):
@@ -228,7 +228,7 @@ def _in_scope(name, held, target_companies, allowed=None) -> bool:
 
     if name in ("Administrator", "Guest") or not held.intersection(_member_roles()):
         return False
-    if held.intersection(rules.ALL_RECORDS_ROLES):
+    if held.intersection(rules.ADMIN_ROLES):
         return False
     if _tenant_admin():
         return True
@@ -308,7 +308,7 @@ def list_members() -> list[dict]:
             # 一租户多公司：这个账号被指到哪几家（官方的 User Permission，没指就是全部）。
             "companies": companies,
             "last_login": user.last_login,
-            "is_admin": bool(set(rules.ALL_RECORDS_ROLES) & role_set),
+            "is_admin": bool(set(rules.ADMIN_ROLES) & role_set),
             # 管理员本人那一行：本来就拥有全部功能与全部公司，服务端也不许在这里改
             # （`_employee` 拒绝）。页面据此把勾选全部画成已勾、灰色不可点（用户 2026-09-25）。
             "locked": not within,

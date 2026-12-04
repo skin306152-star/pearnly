@@ -109,14 +109,22 @@ def _get(name):
 
 
 def _own_shift(name, *, allow_admin=True):
-    """取出本人（或管理员）可操作的班次。别人的班一律当作不存在，不泄露存在性。"""
+    """取出本人（或管理员）可**操作**的班次（结班、往班里收款：谁的钱箱谁动，主会话 12-04）。别人的班一律当作不存在。"""
     doc = _get(name)
     user = frappe.session.user
     if doc.cashier == user:
         return doc
-    if allow_admin and rules.record_scope(guard.current_roles()) == rules.ALL_RECORDS:
+    if allow_admin and (user == "Administrator" or set(rules.ADMIN_ROLES) & guard.current_roles()):
         return doc
     frappe.throw(_(NOT_YOURS), frappe.PermissionError)
+
+
+def _visible_shift(name):
+    """取出本人能**看**的班次：有收银功能、本公司的全部（`guard.own_only`）；岗位勾了只看自己的才只看本人的班。"""
+    doc = _get(name)
+    if doc.cashier != frappe.session.user and guard.own_only(DT):
+        frappe.throw(_(NOT_YOURS), frappe.PermissionError)
+    return doc
 
 
 def _next_seq() -> int:
@@ -168,7 +176,7 @@ def current_shift(*, terminal=None) -> dict | None:
 def summary(name, *, own_only=True) -> dict:
     """当班汇总：笔数、毛额、各支付方式净额、找零合计。"""
     guard.require("cashier.read" if guard.has("cashier.read") else "shifts.read")
-    doc = _own_shift(name) if own_only else _get(name)
+    doc = _visible_shift(name) if own_only else _get(name)
     # 一次取出当班已完成单据，再按父单取付款：退款按负号回冲，抽屉与报表才对得上。
     rows = frappe.get_all(
         SALE, filters={"shift": doc.name, "status": "completed"},
@@ -284,7 +292,7 @@ def count_shifts(*, terminal=None, cashier=None, status=None, date_from=None, da
 def _shift_filters(terminal, cashier, status, date_from, date_to, names) -> dict:
     # 一租户多公司：只看当前公司那几台收银台上的班次（班次表本身没有仓库列）。
     filters: dict = dict(terminals.scope_filter())
-    if not rules.record_scope(guard.current_roles()) == rules.ALL_RECORDS:
+    if guard.own_only(DT):
         filters["cashier"] = frappe.session.user
     elif cashier:
         filters["cashier"] = cashier

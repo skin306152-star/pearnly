@@ -29,12 +29,12 @@ USERNAME_REQUIRED = "Enter the user name"
 USERNAME_CHARSET = "Username can only have letters and numbers"
 USERNAME_TAKEN = "Username {0} already exists"
 USERNAME_RE = re.compile(r"^[A-Za-z0-9]+$")
-ALL_RECORDS_ROLES = (menu.ADMIN_ROLE, "System Manager")
+ADMIN_ROLES = (menu.ADMIN_ROLE, "System Manager")
 
 
 def _is_admin(user=None) -> bool:
     user = user or frappe.session.user
-    return user == "Administrator" or bool(set(ALL_RECORDS_ROLES) & set(frappe.get_roles(user)))
+    return user == "Administrator" or bool(set(ADMIN_ROLES) & set(frappe.get_roles(user)))
 
 
 def require_admin():
@@ -144,7 +144,7 @@ def _manageable(user) -> bool:
 
 def _manageable_by(name, held) -> bool:
     return (name not in ("Administrator", "Guest") and bool(held & set(menu.roles()))
-            and not held & set(ALL_RECORDS_ROLES))
+            and not held & set(ADMIN_ROLES))
 
 
 def _member(email: str):
@@ -184,7 +184,7 @@ def list_members() -> list:
             frappe.get_doc("User", email)  # 原先逐个 get_doc：账号不存在照旧报同样的错
         user = users[email]
         held = roles.get(email, set())
-        admin = bool(held & set(ALL_RECORDS_ROLES))
+        admin = bool(held & set(ADMIN_ROLES))
         members.append({
             # `name` 是列表框架的行标识（`uniqBy(d => d.name)`），缺了整页会并成一行。
             "name": email,

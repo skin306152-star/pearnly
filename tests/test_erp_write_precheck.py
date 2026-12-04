@@ -166,7 +166,7 @@ class Collect(Precheck):
         fake.STATE.db.table(self.push.PURCHASE)["PI-1"] = {"name": "PI-1", "company": "CO-1", "owner": "staff@x",
                                                            "doc_date": "2026-10-20", "ledger_book": None}
         with mock.patch.object(self.precheck.guard, "has", lambda capability, user=None: True), \
-                mock.patch.object(self.precheck.guard, "scope_filters", lambda user=None: {}), \
+                mock.patch.object(self.precheck.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {}), \
                 mock.patch.object(self.precheck.companies, "allowed_companies", lambda user=None: ["CO-1"]):
             first = self.precheck.search("CO-1", "P:PI-1", "products", "", 0, 10)
             self.assertEqual([row["code"] for row in first["options"]][:2], [C.NEW, "P000"])
@@ -261,7 +261,7 @@ class Access(Precheck):
         self.rows()
         seen = []
         with mock.patch.object(self.precheck.guard, "has", lambda capability, user=None: capability == "purchase.write"), \
-                mock.patch.object(self.precheck.guard, "scope_filters", lambda user=None: {"owner": "staff@x"}), \
+                mock.patch.object(self.precheck.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {"owner": "staff@x"}), \
                 mock.patch.object(self.precheck.companies, "allowed_companies", lambda user=None: ["CO-1"]), \
                 mock.patch.object(self.precheck, "document_view",
                                   lambda doc_id, doctype, name, found=None: seen.append(doc_id) or {"doc_id": doc_id}), \
@@ -285,7 +285,7 @@ class Access(Precheck):
         row = types.SimpleNamespace(name="LI-1")
         remembered = []
         with mock.patch.object(self.precheck.guard, "has", lambda capability, user=None: True), \
-                mock.patch.object(self.precheck.guard, "scope_filters", lambda user=None: {}), \
+                mock.patch.object(self.precheck.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {}), \
                 mock.patch.object(self.precheck.companies, "allowed_companies", lambda user=None: ["CO-1"]), \
                 mock.patch.object(self.push, "enabled", lambda company: True), \
                 mock.patch.object(operator, "_intake", lambda company, doc_id: row if doc_id == "I:LI-1" else None), \
@@ -344,7 +344,7 @@ class Access(Precheck):
         self.rows()
         seen = []
         with mock.patch.object(self.precheck.guard, "has", lambda capability, user=None: True), \
-                mock.patch.object(self.precheck.guard, "scope_filters", lambda user=None: {}), \
+                mock.patch.object(self.precheck.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {}), \
                 mock.patch.object(self.precheck.companies, "allowed_companies", lambda user=None: ["CO-1"]), \
                 mock.patch.object(plan, "check", lambda company, ids: seen.append((company, ids)) or {
                     "documents": [{"doc_id": ids[0], "state": "check", "items": []}]}), \
@@ -362,7 +362,7 @@ class Access(Precheck):
         self.rows()
         fake.STATE.db.table("ERP Company")["CO-1"]["express_enabled"] = 0
         with mock.patch.object(self.precheck.guard, "has", lambda capability, user=None: True), \
-                mock.patch.object(self.precheck.guard, "scope_filters", lambda user=None: {}), \
+                mock.patch.object(self.precheck.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {}), \
                 mock.patch.object(self.precheck.companies, "allowed_companies", lambda user=None: ["CO-1"]):
             out = self.precheck.check("CO-1", ["P:PI-1"])
         self.assertEqual(out["documents"], [{"doc_id": "P:PI-1", "state": card.NOT_WRITABLE, "reason": E.DISCONNECTED}])
@@ -393,7 +393,7 @@ class Access(Precheck):
                         "ledger_reason": "choice_needed:party", "ledger_job": "J5"}
         sent = []
         with mock.patch.object(self.precheck.guard, "has", lambda capability, user=None: True), \
-                mock.patch.object(self.precheck.guard, "scope_filters", lambda user=None: {}), \
+                mock.patch.object(self.precheck.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {}), \
                 mock.patch.object(self.precheck.companies, "allowed_companies", lambda user=None: ["CO-1"]), \
                 mock.patch.object(self.push, "operator_owned", lambda doctype, name: False), \
                 mock.patch.object(self.push, "_set", lambda doctype, name, values: docs[name].update(values)), \
@@ -640,7 +640,7 @@ class MrErp(Precheck):
                                   lambda company, kind, subject, value, label="":
                                   self.remembered.append((company, kind, subject, value))),
                 mock.patch.object(self.precheck.guard, "has", lambda capability, user=None: True),
-                mock.patch.object(self.precheck.guard, "scope_filters", lambda user=None: {}),
+                mock.patch.object(self.precheck.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {}),
                 mock.patch.object(self.precheck.companies, "allowed_companies", lambda user=None: ["CO-1"]),
                 mock.patch.object(self.push, "operator_owned", lambda doctype, name: False),
                 mock.patch.object(self.precheck.mrerp_choices, "views",

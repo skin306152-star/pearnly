@@ -314,7 +314,7 @@ def document_company(value=None, user=None) -> str:
 
 
 def scope(user=None) -> dict:
-    """列表/汇总的默认过滤：只看当前公司。与 `guard.scope_filters()`（本人/全部）叠着用。"""
+    """列表/汇总的默认过滤：只看当前公司。与 `guard.scope_filters(单据类型)`（默认全部，岗位勾了只看自己的才只看本人）叠着用。"""
     return {"company": active_company(user)}
 
 

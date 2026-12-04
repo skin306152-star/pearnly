@@ -17,7 +17,7 @@ from frappe import _
 from frappe.utils import now, nowdate
 
 from pearnly_core.desk import list_filters
-from pearnly_erp_portal.access import guard, listing, rules
+from pearnly_erp_portal.access import guard, listing
 from pearnly_erp_portal.cashier import contracts, shifts, terminals, vat
 from pearnly_erp_portal.inventory import positions, serials, stock, warehouses
 from pearnly_erp_portal.masters import company as companies
@@ -285,7 +285,7 @@ def _sale_query(*, shift=None, cashier=None, date_from=None, date_to=None, sale_
         guard.require("receipts.read")
     # 一租户多公司：只看当前公司那几个仓库的小票。
     filters: dict = dict(warehouses.scope_filter())
-    if rules.record_scope(guard.current_roles()) != rules.ALL_RECORDS:
+    if guard.own_only(DT):
         filters["cashier"] = frappe.session.user
     elif cashier:
         filters["cashier"] = cashier
@@ -356,7 +356,7 @@ def list_sales(*, shift=None, cashier=None, date_from=None, date_to=None, sale_t
 def get_sale(name) -> dict:
     guard.require("cashier.read" if guard.has("cashier.read") else "receipts.read")
     doc = _get(name)
-    if (rules.record_scope(guard.current_roles()) != rules.ALL_RECORDS
+    if (guard.own_only(DT)
             and doc.cashier != frappe.session.user):
         frappe.throw(_(NOT_FOUND), frappe.DoesNotExistError)
     data = {field: doc.get(field) for field in LIST_FIELDS}
@@ -390,7 +390,7 @@ def refund(name, *, lines=None, payments=None, reason=None, client_uuid=None) ->
             _get(existing)
             return {"name": existing, "deduped": True}
     original = _get(name)
-    if (rules.record_scope(guard.current_roles()) != rules.ALL_RECORDS
+    if (guard.own_only(DT)
             and original.cashier != frappe.session.user):
         frappe.throw(_(NOT_FOUND), frappe.DoesNotExistError)
     if original.status != "completed":
@@ -487,7 +487,7 @@ def void_sale(name, *, reason=None) -> dict:
     guard.require("cashier.write" if guard.has("cashier.write") else "receipts.write")
     frappe.db.sql("select name from `tabERP Sale` where name=%s for update", (name,))
     doc = _get(name)
-    if (rules.record_scope(guard.current_roles()) != rules.ALL_RECORDS
+    if (guard.own_only(DT)
             and doc.cashier != frappe.session.user):
         frappe.throw(_(NOT_FOUND), frappe.DoesNotExistError)
     if doc.status != "completed":

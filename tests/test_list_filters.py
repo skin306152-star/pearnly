@@ -88,7 +88,7 @@ class SalesRecords(unittest.TestCase):
         sys.modules["frappe"] = frappe
         portal = types.ModuleType("pearnly_erp_portal")
         access = types.ModuleType("pearnly_erp_portal.access")
-        access.guard = types.SimpleNamespace(scope_filters=lambda: {})
+        access.guard = types.SimpleNamespace(scope_filters=lambda *args, **kwargs: {})
         access.listing = types.SimpleNamespace()
         access.rules = types.SimpleNamespace()
         inventory = types.ModuleType("pearnly_erp_portal.inventory")

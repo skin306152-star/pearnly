@@ -9,7 +9,7 @@ save_push_choices / push_documents / push_results / resolve_push_result），两
 - **按公司的账本目标自动走对应那条**：现在 ERP 公司的账本只有 Express（`ERP Company.express_enabled`）。MR.ERP 接进来后
   （评估第 6 步）只在 `_route` 加一个分支，工具形状与说法不变。
 - **权限全在服务端**，与 ERP 单据页同一判据：公司在本人可见公司里（`masters.company.allowed_companies`）；看要这类单据的查看权、
-  推 / 选 / 核对要开单权（`api.CAPABILITIES`，`access.guard`）；员工只看、只推本人录入的（`guard.scope_filters`）。缺省的公司取本对话
+  推 / 选 / 核对要开单权（`api.CAPABILITIES`，`access.guard`）；看本人可见公司里这类单据的全部（岗位勾了只看自己的才只看本人录入的，`guard.scope_filters`）。缺省的公司取本对话
   挂的那家（`masters.cc_tools.filed`）；写到别家的单要显式给 ``company``（同样过权限）。
 - **已交给代录、还没录成的单直写不接**（`push.operator_owned`，同单据页），结果如实写 ``with_operator``。
 - 单据种类：采购、销售（与代录的 sources 一致），以及同样写 Express 的出入库 / 调拨、收银日汇总、盘点。五种都列、都看结果；
@@ -102,7 +102,7 @@ def _doc_id(kind, name) -> str:
 
 
 def _row(kind, name, write=False):
-    """单据页同一判据读一张（`api._document`：这类单据的查看权 / 开单权、公司在本人可见公司里）＋员工只看本人录入的。
+    """单据页同一判据读一张（`api._document`：这类单据的查看权 / 开单权、公司在本人可见公司里）＋`guard.scope_filters`（岗位勾了只看自己的才只看本人录入的）。
     看不到回 None；看得到但没有开单权回 ``NOT_PERMITTED``；收银单在收银没开的公司（`guard` 收银入口那一关拒的）回 ``POS_OFF``
     （12-04 真机：CC 把它说成「没找到 / 明细不完整」）。"""
     try:
@@ -110,7 +110,7 @@ def _row(kind, name, write=False):
     except (frappe.PermissionError, frappe.DoesNotExistError):
         frappe.clear_messages()
         return POS_OFF if _pos_off(kind, name) else None
-    owner = guard.scope_filters().get("owner")
+    owner = guard.scope_filters(kind.doctype).get("owner")
     if owner and frappe.db.get_value(kind.doctype, name, "owner") != owner:
         return None
     if write and not guard.has(api.CAPABILITIES[kind.doctype][1]):
@@ -585,7 +585,7 @@ def _filters(kind, companies, tool_input, only=None) -> tuple:
         filters["ledger_state"] = ["is", "set"]
     if only is not None:
         filters["name"] = ["in", only[kind.doctype]]
-    filters.update(guard.scope_filters())
+    filters.update(guard.scope_filters(kind.doctype))
     since, until = tool_input.get("date_from"), tool_input.get("date_to")
     if since or until:
         filters[kind.date] = ["between", [since or "1900-01-01", (until or "2999-12-31")

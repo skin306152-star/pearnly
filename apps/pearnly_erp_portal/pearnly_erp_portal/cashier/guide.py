@@ -5,7 +5,7 @@
 当前班次 `shifts.current_shift`（收银台 `api_current_shift`）、班次汇总 `shifts.summary`（交班记录页 `api_shift_summary`）、
 班次记录 `shifts.list_shifts` + 导出 `output.workbook`（交班记录页按筛选出的行导出，`api_shifts_export`）、
 收银记录 `sales.count_sales`（收银记录页 `api_sale_total`，同一份条件）。权限（cashier.read / shifts.read / receipts.read）、
-公司收银开关、员工只看本人的单 / 班都由这些函数自己判；在本对话公司下执行（`masters.company.acting`）。
+公司收银开关、看谁的单 / 班（默认本公司全部，`guard.own_only`）都由这些函数自己判；在本对话公司下执行（`masters.company.acting`）。
 退款、作废、开关班、柜台收款不进 CC（主会话 11-30 ②；地图 cc_na）。
 """
 from __future__ import annotations
@@ -84,7 +84,7 @@ def _shift_row(row) -> dict:
 
 
 def shift_options(ctx, txt="", start=0, page_length=20, codes=None):
-    """交班记录页同一个列表（`shifts.list_shifts`：本公司的收银台、员工只看自己的班，服务端翻页、开班时间新的在前）；
+    """交班记录页同一个列表（`shifts.list_shifts`：本公司的收银台、默认全部班次（岗位勾了只看自己的才只看本人的），服务端翻页、开班时间新的在前）；
     ``codes`` 给了只核这几个（同一道权限，越权的取不到）。"""
     from pearnly_erp_portal.cashier import shifts
 

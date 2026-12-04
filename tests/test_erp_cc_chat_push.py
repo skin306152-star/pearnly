@@ -175,7 +175,7 @@ def _require(capability, user=None):
 guard = _module("pearnly_erp_portal.access.guard",
                 has=lambda capability, user=None: capability in CAPS.get(user or frappe.session.user, set()),
                 require=_require,
-                scope_filters=lambda user=None: {"owner": user or frappe.session.user}
+                scope_filters=lambda doctype=None, user=None, field="owner": {"owner": user or frappe.session.user}
                 if (user or frappe.session.user) in STAFF else {})
 importlib.import_module("pearnly_erp_portal.access").guard = guard
 sys.modules["pearnly_erp_portal.access.guard"] = guard

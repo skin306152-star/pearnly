@@ -25,8 +25,7 @@ def document_permission(doc, ptype="read", user=None, **kwargs):
         return False
     if doc.get("company") and doc.company not in companies.allowed_companies(user):
         return False
-    scope = guard.scope_filters(user)
-    if scope and doc.owner != user:
+    if guard.own_only("Purchase Document", user) and doc.owner != user:
         return False
     return True
 
@@ -34,6 +33,6 @@ def document_permission(doc, ptype="read", user=None, **kwargs):
 def query_conditions(user=None):
     user = user or frappe.session.user
     conditions = ["`tabPurchase Document`.`company` = " + frappe.db.escape(companies.active_company(user))]
-    if guard.scope_filters(user):
+    if guard.own_only("Purchase Document", user):
         conditions.append("`tabPurchase Document`.`owner` = " + frappe.db.escape(user))
     return " and ".join(conditions)

@@ -246,10 +246,11 @@ CAPS = {"boss@x": {"company.read", "company.manage", "purchase.read", "purchase.
         "clerk@x": {"company.read", "sales.read", "sales.write"},  # 开单员、没被限定公司（11-07 定案 #1 能选中即建）
         "viewer@x": {"company.read"},
         "nobody@x": set()}
+# 岗位勾了「只看自己的」（原生 If Owner，`guard.own_only`）的人；默认看本公司全部（用户 12-04），见 tests/test_erp_record_scope.py
 STAFF = {"staff@x"}
 guard = types.ModuleType("pearnly_erp_portal.access.guard")
 guard.has = lambda capability, user=None: capability in CAPS.get(user or frappe.session.user, set())
-guard.scope_filters = lambda user=None: {"owner": user or frappe.session.user} \
+guard.scope_filters = lambda doctype=None, user=None, field="owner": {"owner": user or frappe.session.user} \
     if (user or frappe.session.user) in STAFF else {}
 sys.modules["pearnly_erp_portal.access.guard"] = guard
 import pearnly_erp_portal.access as erp_access  # noqa: E402
@@ -1304,7 +1305,7 @@ class PendingLedgerKinds(unittest.TestCase):
         patcher = mock.patch.dict(CAPS, caps)
         patcher.start()
         self.addCleanup(patcher.stop)
-        patcher = mock.patch.object(guard, "scope_filters", lambda user=None: {"owner": user or frappe.session.user}
+        patcher = mock.patch.object(guard, "scope_filters", lambda doctype=None, user=None, field="owner": {"owner": user or frappe.session.user}
                                     if (user or frappe.session.user) in STAFF | {"clerk@x"} else {})
         patcher.start()
         self.addCleanup(patcher.stop)

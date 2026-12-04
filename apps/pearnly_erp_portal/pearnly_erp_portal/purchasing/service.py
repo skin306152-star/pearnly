@@ -1,7 +1,7 @@
 """采购单据的生命周期：建单、列表、取数、提交、作废、付款。
 
 权限：能力判据在 `access.guard`；取数一律 `frappe.get_list`，并按岗位收窄到本人
-（老板看全店、员工只看自己录入的）。
+（勾了采购、授权了公司就看本公司全部；岗位勾了只看自己的才只看本人录入的，`guard.own_only`）。
 
 旧版单据沿用原金额合同；新版直接过账的单据由 purchasing.entry 承接付款与作废。
 """
@@ -165,7 +165,7 @@ def _purchase_query(*, supplier=None, supplier_name=None, status=None, kind=None
                     unpaid=False, q=None, date_from=None, date_to=None):
     """筛选条件只写一处：列表、合计、导出都从这里来，免得三处各写一套。"""
     # 一租户多公司：采购记录默认只看**当前公司**（切换公司那颗按钮改的是用户默认值）。
-    filters: dict = dict(guard.scope_filters())
+    filters: dict = dict(guard.scope_filters("Purchase Document"))
     filters["company"] = companies.active_company()
     if supplier:
         filters["supplier"] = supplier
@@ -466,7 +466,7 @@ def set_payment_status(name, status):
 def summary(*, date_from=None, date_to=None):
     """期间汇总。金额求和用 Decimal，避免浮点误差累积。"""
     guard.require("purchase.read")
-    filters: dict = {"status": ["!=", contracts.VOID], **guard.scope_filters(),
+    filters: dict = {"status": ["!=", contracts.VOID], **guard.scope_filters("Purchase Document"),
                      "company": companies.active_company()}
     if date_from and date_to:
         filters["doc_date"] = ["between", [date_from, date_to]]

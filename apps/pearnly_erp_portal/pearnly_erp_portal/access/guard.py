@@ -79,8 +79,23 @@ def _require_pos_for_cashier(capability: str, user=None) -> None:
     companies.require_pos(user=user)
 
 
-def scope_filters(user=None) -> dict:
-    """列表与汇总的取数范围：管理员看全部，员工只看本人录入。"""
-    if _is_superuser(user) or rules.record_scope(current_roles(user)) == rules.ALL_RECORDS:
-        return {}
-    return {"owner": user or frappe.session.user}
+def own_only(doctype, user=None) -> bool:
+    """「只看自己的」：本人角色在这张表上的读权限（Frappe 原生 DocPerm / Custom DocPerm，层级 0）**全部**勾了 If Owner 才是。
+
+    默认都不勾：勾了功能、授权了公司（`masters.company.allowed_companies`，原生 User Permission），就看本公司该功能的全部单据，
+    不分谁录的（用户 11-14 / 12-04）。真有岗位要只看自己的，在原生「角色权限管理」给那个角色勾 If Owner 即生效，不改代码。
+    管理员永远看全部。"""
+    if not doctype or _is_superuser(user):
+        return False
+    roles = current_roles(user)
+    if set(rules.ADMIN_ROLES) & roles:
+        return False
+    rows = [perm for perm in frappe.get_meta(doctype).permissions
+            if perm.role in roles and not int(perm.permlevel or 0) and perm.read]
+    return bool(rows) and all(int(perm.if_owner or 0) for perm in rows)
+
+
+def scope_filters(doctype, user=None, field="owner") -> dict:
+    """列表、汇总、单张的「看谁的」条件：默认 ``{}``（全部）；这张表对本人只看自己的（:func:`own_only`）时 ``{field: 本人}``。
+    收银两表按收银员（``field="cashier"``），其余按录入人。"""
+    return {field: user or frappe.session.user} if own_only(doctype, user) else {}

@@ -17,7 +17,7 @@
 import frappe
 
 from pearnly_core.desk import list_filters
-from pearnly_erp_portal.access import guard, listing, rules
+from pearnly_erp_portal.access import guard, listing
 from pearnly_erp_portal.express import contracts as express_contracts
 from pearnly_erp_portal.inventory import warehouses
 from pearnly_erp_portal.masters import company as companies
@@ -52,7 +52,7 @@ SEARCH_FIELDS = ("buyer_name", "system_no", "summary", "note")
 def query(params=None):
     """列表、合计与导出共用的一份条件。"""
     params = params or {}
-    filters = [[key, "=", value] for key, value in guard.scope_filters().items()]
+    filters = [[key, "=", value] for key, value in guard.scope_filters("ERP Sales Document").items()]
     # 一租户多公司：销售记录只看**当前公司**（切换公司改的是用户默认值里的 company）。
     filters.append(["company", "=", companies.active_company()])
     for key in ("doc_kind", "payment_status", "source"):
@@ -107,11 +107,9 @@ def wanted_sources(params=None):
 
 
 def _pos_scope():
-    """收银小票的取数范围：老板看全店，收银员只看自己的单（与收银页同一条规矩）。"""
+    """收银小票的取数范围：本公司的仓全部（与收银页同一条规矩，`guard.own_only`）。"""
     scope = [["warehouse", "in", warehouses.names_of() or [""]]]
-    if rules.record_scope(guard.current_roles()) == rules.ALL_RECORDS:
-        return scope
-    return scope + [["cashier", "=", frappe.session.user]]
+    return scope + [[key, "=", value] for key, value in guard.scope_filters("ERP Sale", field="cashier").items()]
 
 
 def _pos_applies(params) -> bool:

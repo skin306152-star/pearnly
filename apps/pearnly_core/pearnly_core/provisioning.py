@@ -333,10 +333,13 @@ def _grant(doctype: str, role: str, perms: dict, *, permlevel: int = 0) -> None:
     setup_custom_perms(doctype)
 
     wanted = {key: (1 if perms.get(key) else 0) for key in PERM_FIELDS}
+    # 按（表, 角色, 层级）找已有行，不看也不改 If Owner：有人在原生「角色权限管理」给某岗位勾了只看自己的（用户 12-04），
+    # 迁移再跑这里也不能另插一条不带 If Owner 的行把它悄悄放开。
     existing = frappe.db.get_value(
         "Custom DocPerm",
-        {"parent": doctype, "role": role, "permlevel": permlevel, "if_owner": 0},
+        {"parent": doctype, "role": role, "permlevel": permlevel},
         "name",
+        order_by="if_owner asc",
     )
     if existing:
         doc = frappe.get_doc("Custom DocPerm", existing)

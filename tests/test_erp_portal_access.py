@@ -82,13 +82,15 @@ class Capabilities(unittest.TestCase):
 
 
 class RecordScope(unittest.TestCase):
-    def test_admins_see_all_records(self):
-        self.assertEqual(rules.record_scope({rules.ADMIN_ROLE}), rules.ALL_RECORDS)
-        self.assertEqual(rules.record_scope({rules.SYSTEM_ADMIN_ROLE}), rules.ALL_RECORDS)
+    """看谁的记录不再按角色写死（用户 11-14 / 12-04）：管理员判据只剩「是不是管理员」，可见范围在 `guard.own_only`
+    （原生 If Owner，`tests/test_erp_record_scope.py`）。"""
 
-    def test_employee_role_sees_own_records_only(self):
-        self.assertEqual(rules.record_scope({"ERP Purchase"}), rules.OWN_RECORDS)
-        self.assertEqual(rules.record_scope(set()), rules.OWN_RECORDS)
+    def test_admin_roles_only_say_who_is_admin(self):
+        self.assertEqual(rules.ADMIN_ROLES, (rules.ADMIN_ROLE, rules.SYSTEM_ADMIN_ROLE))
+
+    def test_no_role_table_decides_whose_records_are_seen(self):
+        for name in ("record_scope", "ALL_RECORDS", "OWN_RECORDS", "ALL_RECORDS_ROLES"):
+            self.assertFalse(hasattr(rules, name), name)
 
 
 class TeamRoles(unittest.TestCase):

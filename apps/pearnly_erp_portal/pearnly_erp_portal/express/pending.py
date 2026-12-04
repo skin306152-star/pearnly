@@ -8,7 +8,7 @@
   选一次、再写一次、标记已处理都在单据页的 Express 弹窗上）：采购 / 销售 / 盘点是单据页，出入库是对应的入库 / 出库 / 调拨页并打开
   这张单，收银日汇总是收银记录页并打开这张日汇总的 Express 弹窗。归哪家公司：单据上的公司；出入库与盘点按仓库的公司。
 - 权限：公司在本人可见公司里（`masters.company.allowed_companies`），有这类单据的读权限（与单据上 Express 弹窗同一判据
-  `express.api.CAPABILITIES`；出入库另要这个方向的权限，同出入库单的读权限），员工只看本人录入的（`guard.scope_filters`），
+  `express.api.CAPABILITIES`；出入库另要这个方向的权限，同出入库单的读权限），看这类单据的全部（岗位勾了只看自己的才只看本人录入的，`guard.scope_filters`），
   同单据列表。收银日汇总是每晚系统合的，员工看不到（同收银记录只给管理员看日汇总）。
 - **读账本状态的地方只有 `_ledger_rows` 一个函数**（单据上的通用账本栏 ``ledger_state`` / ``ledger_reason``，评估 2026-11-02
   §12 第 6 条）。
@@ -230,7 +230,7 @@ def _directions(user=None) -> list:
 def _ledger_rows(doctype, *, companies=None, names=None, attention=True, user=None) -> list:
     """**账本状态只在这里读**（单据上的通用账本栏 ``ledger_state`` / ``ledger_reason``），回的行统一成同名的键。
 
-    - ``attention``（默认）：这几家公司（``companies``）里「写账本没成、要人处理」的单，可以写了的、员工只看本人录入的，
+    - ``attention``（默认）：这几家公司（``companies``）里「写账本没成、要人处理」的单，可以写了的、按 `guard.scope_filters` 看（默认全部），
       新 → 旧，最多 `PENDING_MAX` 张；出入库只看本人能看的方向；
     - ``attention=False`` + ``names``：这几张单此刻的账本状态（状态变了时比对进出「待处理」用，不按人筛）。"""
     kind = KINDS[doctype]
@@ -258,7 +258,7 @@ def _ledger_rows(doctype, *, companies=None, names=None, attention=True, user=No
                 return []
             mine["direction"] = ["in", directions]
         filters = {**mine, "status": kind.ready, "ledger_state": ["in", list(contracts.ATTENTION_STATES)],
-                   **guard.scope_filters(user)}
+                   **guard.scope_filters(doctype, user)}
     else:
         if not names:
             return []

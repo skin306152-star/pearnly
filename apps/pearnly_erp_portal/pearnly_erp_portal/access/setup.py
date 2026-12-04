@@ -102,7 +102,7 @@ def migrate_members():
     for name in users:
         user = frappe.get_doc("User", name)
         held = {row.role for row in user.roles}
-        if name == "Administrator" or held.intersection(rules.ALL_RECORDS_ROLES):
+        if name == "Administrator" or held.intersection(rules.ADMIN_ROLES):
             continue
         wanted = {menu.role(key) for key, spec in menu.CATALOG.items() if spec[1] in held and (not spec[0] or spec[0] in features)}
         wanted.update((menu.role("home"), menu.role("profile")))

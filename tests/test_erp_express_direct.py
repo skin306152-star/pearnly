@@ -3000,7 +3000,7 @@ class OperatorPrecheck(PushModule):
         for name in results:
             docs[name] = {"name": name, "ledger_job": job}
         with mock.patch.object(self.operator.guard, "has", lambda capability, user=None: True), \
-                mock.patch.object(self.operator.guard, "scope_filters", lambda user=None: {}), \
+                mock.patch.object(self.operator.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {}), \
                 mock.patch.object(self.push, "company_of", lambda doctype, name: "CO-1"), \
                 self.prepared(lambda doctype, name: results[name]), \
                 mock.patch.object(api, "_options", lambda item, data: [{"code": "B9", "name": "LED"}]), \
@@ -3034,7 +3034,7 @@ class OperatorPrecheck(PushModule):
                                create=True), \
                 mock.patch.object(self.operator, "_company_ok", lambda user, company: company == "CO-9"), \
                 mock.patch.object(self.operator.guard, "has", lambda capability, user=None: capability == "purchase.write"), \
-                mock.patch.object(self.operator.guard, "scope_filters", lambda user=None: {"owner": "a@x"}), \
+                mock.patch.object(self.operator.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {"owner": "a@x"}), \
                 mock.patch.object(frappe, "get_all", lambda doctype, **kw: [] if doctype == "ERP LINE Intake"  # 代录放文件的待提交记录（A 批 1）：这里没有
                                   else (seen.append(kw["filters"]) or rows), create=True), \
                 mock.patch.object(frappe, "get_list", side_effect=AssertionError("must not use the list permission"),
@@ -3070,7 +3070,7 @@ class OperatorPrecheck(PushModule):
                                create=True), \
                 mock.patch.object(self.operator, "_company_ok", lambda user, company: company == "CO-9"), \
                 mock.patch.object(self.operator.guard, "has", lambda capability, user=None: capability == "purchase.write"), \
-                mock.patch.object(self.operator.guard, "scope_filters", lambda user=None: {"owner": "a@x"}), \
+                mock.patch.object(self.operator.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {"owner": "a@x"}), \
                 mock.patch.object(frappe, "get_all", get_all, create=True), \
                 mock.patch.object(frappe, "session", types.SimpleNamespace(user="a@x"), create=True):
             self.assertEqual(self.operator.elsewhere("CO-9", "2026-10"),
@@ -3090,7 +3090,7 @@ class OperatorPrecheck(PushModule):
         calls = []
         needed = {"hold": E.CHOICE + ":item", "needed": [{"kind": "item", "subject": "x|bulb", "label": "LED 9W"}], "book": {}}
         with mock.patch.object(self.operator.guard, "has", lambda capability, user=None: True), \
-                mock.patch.object(self.operator.guard, "scope_filters", lambda user=None: {}), \
+                mock.patch.object(self.operator.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {}), \
                 mock.patch.object(self.push, "company_of", lambda doctype, name: "CO-1"), \
                 self.prepared(lambda doctype, name: needed), \
                 mock.patch.object(api, "_options", lambda item, data: [{"code": C.NEW, "name": ""}]), \
@@ -3105,7 +3105,7 @@ class OperatorPrecheck(PushModule):
         self.assertEqual([c[0] for c in calls], ["remember", "release", "send"])
         self.assertEqual(calls[0][1:4], ("CO-1", "item", "x|bulb"))
         with mock.patch.object(self.operator.guard, "has", lambda capability, user=None: True), \
-                mock.patch.object(self.operator.guard, "scope_filters", lambda user=None: {}), \
+                mock.patch.object(self.operator.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {}), \
                 mock.patch.object(self.push, "company_of", lambda doctype, name: "CO-1"), \
                 self.prepared(lambda doctype, name: needed), \
                 mock.patch.object(api, "_options", lambda item, data: [{"code": "B9", "name": ""}]):
@@ -3122,7 +3122,7 @@ class OperatorPrecheck(PushModule):
         held = iter([{"status": "held", "reason": E.READING}, {"status": "held", "reason": E.NO_BOOK},
                      {"status": "held", "reason": E.WAREHOUSE_UNMAPPED}])
         with mock.patch.object(self.operator.guard, "has", lambda capability, user=None: True), \
-                mock.patch.object(self.operator.guard, "scope_filters", lambda user=None: {}), \
+                mock.patch.object(self.operator.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {}), \
                 mock.patch.object(self.push, "company_of", lambda doctype, name: "CO-1"), \
                 mock.patch.object(self.push, "release_operator", lambda doctype, name: None), \
                 mock.patch.object(self.push, "send", lambda doctype, name, operator=None, **kw: next(held)):
@@ -3172,7 +3172,7 @@ class OperatorPrecheck(PushModule):
 
         answer = [{"kind": "account_set", "subject": "year:2026-01-01", "value": "BK1"}]
         with mock.patch.object(self.operator.guard, "has", lambda capability, user=None: True), \
-                mock.patch.object(self.operator.guard, "scope_filters", lambda user=None: {}), \
+                mock.patch.object(self.operator.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {}), \
                 mock.patch.object(self.push, "company_of", lambda doctype, name: "CO-1"), \
                 self.prepared(prepare), \
                 mock.patch.object(api, "_options", lambda item, data: [{"code": "BK1", "name": "TEST"}]), \
@@ -3204,7 +3204,7 @@ class OperatorPrecheck(PushModule):
                          "ledger_job": None},
                 "PI-4": {"ledger_state": None, "ledger_docnum": "", "ledger_reason": "", "ledger_job": None}}
         with mock.patch.object(self.operator.guard, "has", lambda capability, user=None: True), \
-                mock.patch.object(self.operator.guard, "scope_filters", lambda user=None: {}), \
+                mock.patch.object(self.operator.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {}), \
                 mock.patch.object(self.push, "company_of", lambda doctype, name: "CO-2" if name == "PI-5" else "CO-1"), \
                 mock.patch.object(frappe.db, "get_value", lambda doctype, name, fields, as_dict=False:
                                   types.SimpleNamespace(**rows[name]), create=True):

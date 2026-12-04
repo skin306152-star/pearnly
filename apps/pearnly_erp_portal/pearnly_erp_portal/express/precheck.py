@@ -12,7 +12,7 @@
   由共用层按预选值标）；科目表、存货、整张对方表不给选项，只给预选值、``value_label`` 与搜索类型（:func:`search` 服务端分页）。
   预选只是预选：要人在卡片上答了才记住（主会话 11-04 Q2）。
 - **单号**：``P:`` 采购、``S:`` 销售（同代录）、``D:`` 收银日汇总 / 退货单、``T:`` 出入库单、``C:`` 盘点。
-- **权限**：这家公司在本人可见公司里、有这类单据的开单权（同单据页「选一次」`api.answer`），员工只看本人录入的；别人的单不回、
+- **权限**：这家公司在本人可见公司里、有这类单据的开单权（同单据页「选一次」`api.answer`），岗位勾了只看自己的才只看本人录入的；看不到的单不回、
   不报存在与否。记下的值按单据页同一套核对（只认这一项能选的值）。
 - **代录停在定制菜单的子菜单**（原因 menu_choice；这张单当前那件代录写账件转了人工，回执 ``meta.operator`` 带单种与候选，评估
   2026-11-05 修法 D）：判定里多一项 ``operator_form``（归类键 = 单据种类，选项 = 候选菜单文字，:func:`menu_item`），代录预检原来的
@@ -132,12 +132,12 @@ def _unknown(company, doc_id) -> None:
 
 
 def resolve_target(company, doc_id):
-    """``P:<名>`` 等 → ``(doctype, 名)``；不是这家公司的、本人没有这类单据开单权的、员工不是本人录入的回 None。"""
+    """``P:<名>`` 等 → ``(doctype, 名)``；不是这家公司的、本人没有这类单据开单权的、岗位只看自己的而不是本人录入的回 None。"""
     prefix, _sep, name = str(doc_id or "").partition(":")
     doctype = PREFIXES.get(prefix)
     if not doctype or not name or not guard.has(WRITE[doctype]) or push.company_of(doctype, name) != company:
         return None
-    owner = guard.scope_filters().get("owner")
+    owner = guard.scope_filters(doctype).get("owner")
     if owner and frappe.db.get_value(doctype, name, "owner") != owner:
         return None
     return doctype, name

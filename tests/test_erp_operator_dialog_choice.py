@@ -29,7 +29,7 @@ class Case(pre.Precheck):
     def setUp(self):
         super().setUp()
         for patch in (mock.patch.object(self.precheck.guard, "has", lambda capability, user=None: True),
-                      mock.patch.object(self.precheck.guard, "scope_filters", lambda user=None: {}),
+                      mock.patch.object(self.precheck.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {}),
                       mock.patch.object(self.precheck.companies, "allowed_companies", lambda user=None: ["CO-1"])):
             patch.start()
             self.addCleanup(patch.stop)
