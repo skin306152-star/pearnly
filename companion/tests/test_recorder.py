@@ -353,3 +353,122 @@ def test_a_voucher_express_saved_after_our_check_is_reported_by_the_next_write(t
     assert W.NOTE_EXPRESS_UNBALANCED not in _write_one(folder, "RR1").notes
     _express_saves(folder, "HP190", 10.7)   # 两张 CC 单之间
     assert _write_one(folder, "RR2").notes.get(W.NOTE_EXPRESS_UNBALANCED) == ["HP190: Dr 10.70 Cr 0.00"]
+
+
+# ── 写入时段内别人存的单分录整张缺了（12-04 两台实测：HS0000065 / 66 锁 GLJNLIT 索引 / 表头时 Express 静默丢整张单的分录；
+#    HS0000069 / 74 锁 STCRD 索引时 Express 报 -120，只留 ARTRN 单头）──────────────────────────────────────────────
+
+
+def _heads_book(tmp_path):
+    folder = _journal(tmp_path)
+    for name, spec, rows in (
+            ("GLJNL", "VOUCHER C(12); CREBY C(8)", [{"VOUCHER": "HS0000063", "CREBY": "BIT9"}]),
+            ("ARTRN", "DOCNUM C(12); NETAMT N(14,2)", [{"DOCNUM": "HS0000063", "NETAMT": 10.7}])):
+        t = dbf.Table(str(folder / f"{name}.DBF"), spec, dbf_type="vfp", codepage=S.CODEPAGE)
+        t.open(dbf.READ_WRITE)
+        for row in rows:
+            t.append(row)
+        t.close()
+    x = dbf.Table(str(folder / "GLJNLIT.DBF"), codepage=S.CODEPAGE)
+    x.open(dbf.READ_WRITE)
+    x.append({"VOUCHER": "HS0000063", "TRNTYP": "0", "AMOUNT": 10.7})
+    x.append({"VOUCHER": "HS0000063", "TRNTYP": "1", "AMOUNT": 10.7})
+    x.close()
+    return folder
+
+
+def _add(folder, name, row, deleted=False):
+    t = dbf.Table(str(folder / f"{name}.DBF"), codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    t.append(row)
+    if deleted:
+        dbf.delete(t[-1])
+    t.close()
+
+
+def test_a_voucher_head_without_lines_and_a_document_without_voucher_are_reported_once(tmp_path, monkeypatch):
+    folder = _heads_book(tmp_path)
+    monkeypatch.setattr(W.time, "sleep", lambda s: None)
+    real = W.apply
+
+    def express_saves_meanwhile(account_dir, ops):
+        applied = real(account_dir, ops)
+        _add(folder, "ARTRN", {"DOCNUM": "HS0000065", "NETAMT": 10.7})     # 锁 GLJNLIT 索引时存的：头写两次删一次、分录全丢
+        _add(folder, "GLJNL", {"VOUCHER": "HS0000065", "CREBY": "BIT9"}, deleted=True)
+        _add(folder, "GLJNL", {"VOUCHER": "HS0000065", "CREBY": "BIT9"})
+        _add(folder, "ARTRN", {"DOCNUM": "HS0000069", "NETAMT": 0})        # -120 留下的半张单：只有单头
+        _add(folder, "ARTRN", {"DOCNUM": "SO0000001", "NETAMT": 5})        # 这本账套不过账的单（GLJNL 里没有 SO 凭证）：不报
+        _add(folder, "GLJNL", {"VOUCHER": "HS0000067", "CREBY": "BIT9"})   # 完整的一张：不报
+        _add(folder, "ARTRN", {"DOCNUM": "HS0000067", "NETAMT": 10.7})
+        _add(folder, "GLJNLIT", {"VOUCHER": "HS0000067", "TRNTYP": "0", "AMOUNT": 10.7})
+        _add(folder, "GLJNLIT", {"VOUCHER": "HS0000067", "TRNTYP": "1", "AMOUNT": 10.7})
+        return applied
+
+    monkeypatch.setattr(W, "apply", express_saves_meanwhile)
+    applied = _write_one(folder, "RR1")
+    assert applied.notes.get(W.NOTE_EXPRESS_NO_LINES) == ["HS0000065: no lines", "HS0000069: no voucher"]
+    assert W.NOTE_EXPRESS_UNBALANCED not in applied.notes
+    monkeypatch.setattr(W, "apply", real)
+    assert W.NOTE_EXPRESS_NO_LINES not in _write_one(folder, "RR2").notes   # 同一张只报一次
+
+
+def test_express_saving_its_lines_a_moment_later_is_not_reported(tmp_path, monkeypatch):
+    """读在 Express 存到一半：先有凭证头、分录还没落；等一下再看一次就齐了，不报。"""
+    folder = _heads_book(tmp_path)
+    real = W.apply
+
+    def express_saves_head(account_dir, ops):
+        applied = real(account_dir, ops)
+        _add(folder, "GLJNL", {"VOUCHER": "HS0000070", "CREBY": "BIT9"})
+        _add(folder, "ARTRN", {"DOCNUM": "HS0000070", "NETAMT": 10.7})
+        return applied
+
+    def lines_land(seconds):
+        _add(folder, "GLJNLIT", {"VOUCHER": "HS0000070", "TRNTYP": "0", "AMOUNT": 10.7})
+        _add(folder, "GLJNLIT", {"VOUCHER": "HS0000070", "TRNTYP": "1", "AMOUNT": 10.7})
+
+    monkeypatch.setattr(W, "apply", express_saves_head)
+    monkeypatch.setattr(W.time, "sleep", lines_land)
+    assert W.NOTE_EXPRESS_NO_LINES not in _write_one(folder, "RR1").notes
+
+
+def test_a_voucher_across_the_window_start_is_completed_by_row_number(tmp_path, monkeypatch):
+    """凭证跨过起点：起点前的分录按行号回看取全（不经索引），平的不报。"""
+    folder = _journal(tmp_path)
+    monkeypatch.setattr(W.time, "sleep", lambda s: None)
+    _add(folder, "GLJNLIT", {"VOUCHER": "HP191", "TRNTYP": "0", "AMOUNT": 10.7})   # 起点之前落的借方
+    real = W.apply
+
+    def credit_lands_meanwhile(account_dir, ops):
+        applied = real(account_dir, ops)
+        _add(folder, "GLJNLIT", {"VOUCHER": "HP191", "TRNTYP": "1", "AMOUNT": 10.7})
+        return applied
+
+    monkeypatch.setattr(W, "apply", credit_lands_meanwhile)
+    assert W.NOTE_EXPRESS_UNBALANCED not in _write_one(folder, "RR1").notes
+
+
+def test_own_and_tail_reads_only_rows_appended_since_the_write_began(tmp_path):
+    folder = _journal(tmp_path)
+    _add(folder, "GLJNLIT", {"VOUCHER": "RR1", "TRNTYP": "0", "AMOUNT": 3})   # 动手前就有的同号行：不读（写前判重管）
+    seen = {}
+
+    def verify(applied):
+        t = dbf.Table(str(folder / "GLJNLIT.DBF"), codepage=S.CODEPAGE)
+        t.open(dbf.READ_ONLY)
+        try:
+            seen["rows"] = [(r.VOUCHER.strip(), r.TRNTYP.strip()) for r in W.own_and_tail(t, "GLJNLIT", "VOUCHER", "RR1")]
+        finally:
+            t.close()
+
+    rec = W.Recorder(folder)
+    rec.append("GLJNLIT", {"VOUCHER": "RR1", "TRNTYP": "0", "AMOUNT": 1})
+    rec.append("GLJNLIT", {"VOUCHER": "RR1", "TRNTYP": "1", "AMOUNT": 1})
+    W.commit(rec, verify=verify)
+    assert seen["rows"] == [("RR1", "0"), ("RR1", "1")]
+    t = dbf.Table(str(folder / "GLJNLIT.DBF"), codepage=S.CODEPAGE)
+    t.open(dbf.READ_ONLY)
+    try:
+        assert W.own_and_tail(t, "GLJNLIT", "VOUCHER", "RR1") is None   # 不在读回期间
+    finally:
+        t.close()
