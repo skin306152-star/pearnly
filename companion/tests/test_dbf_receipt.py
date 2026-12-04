@@ -765,3 +765,20 @@ def test_a_voucher_caught_half_saved_is_not_flagged_once_express_finishes(acct, 
     res = _write(acct, _payload())
     assert res.ok and waited == [R._RECHECK_SECONDS]
     assert not (res.notes or {}).get(R.NOTE_EXPRESS_UNBALANCED)
+
+
+def test_a_receipt_that_collided_and_was_undone_still_schedules_a_repair(acct, monkeypatch):
+    """A层接手6（同 shared_write.commit）：收款写路撞上 / 读回撞号、已撤干净，也按写前起点排一轮 Express 丢行补齐。"""
+    from companion import express_repair
+
+    calls = []
+    monkeypatch.setattr(express_repair, "window", lambda account_dir: {"GLJNLIT": 7})
+    monkeypatch.setattr(express_repair, "schedule", lambda *a, **k: calls.append(a))
+
+    def collide(account_dir, ops):
+        raise SW.Conflict("ARTRN:3:REMAMT")
+
+    monkeypatch.setattr(SW, "apply", collide)
+    res = _write(acct, _payload())
+    assert not res.ok and res.error_code == R.ERR_WAITING_LOCK
+    assert calls == [(acct, {"GLJNLIT": 7}, {})]

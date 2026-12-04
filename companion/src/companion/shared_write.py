@@ -1560,7 +1560,12 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
     missing_since = heads_since(rec.account_dir)
     repair_since = repair_window(rec.account_dir)   # Express 丢行自动补齐的起点（写后排一次，见 express_repair）
     before = {table: row_count(rec.account_dir, table) for table in {op.table.upper() for op in ops if isinstance(op, Append)}}
-    applied = apply(rec.account_dir, ops)
+    try:
+        applied = apply(rec.account_dir, ops)
+    except (Conflict, ApplyError) as exc:
+        if not isinstance(exc, RunnerMissing) and getattr(exc, "undone", True):
+            repair_after_undo(rec.account_dir, repair_since)
+        raise
     applied.since = {table: number for table, number in before.items() if number is not None}
     written = time.monotonic() - started
     if written > SLOW_SECONDS:
@@ -1574,6 +1579,8 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
         undone = applied.rollback()
         if not undone:
             log.error("[shared-write] readback failed and the undo did not finish")
+        else:
+            repair_after_undo(rec.account_dir, repair_since)
         exc.undone = undone   # 撤干净没有：调用方据此分 ERR_UNDO_INCOMPLETE（同收款）
         if isinstance(exc, Conflict) and not undone:   # 撞号撤不干净：不能按「稍后重写」报
             raise ApplyError(f"{exc}, undo failed", undone=False) from exc
@@ -1611,6 +1618,16 @@ def repair_window(account_dir) -> Dict[str, int]:
     except Exception:
         log.exception("[shared-write] could not read the repair window; no repair scheduled for this write")
         return {}
+
+
+def repair_after_undo(account_dir, since: Dict[str, int]) -> None:
+    """写入撞上 / 读回不符、已撤干净：这次尝试照样在写入时段里（②段追加后才撞上的已追加过行、占过 Express 也要的索引锁），
+    按写前起点照常排一轮补齐（A层接手6 碰撞 D5：两台的第一张都在反复撞上重写、11 分钟没写成，这段时间 Express 丢的两张没人看）。
+    我们的行已撤（补齐不碰有删除行的凭证）；没撤干净不排——自己留下的半张不能当成别人丢的行去补。出错只记日志、不改变写入结果。"""
+    try:
+        schedule_repair(account_dir, since, {})
+    except Exception:
+        log.exception("[shared-write] could not schedule the repair after an undone write")
 
 
 def schedule_repair(account_dir, since: Dict[str, int], mine: Dict[str, set]) -> None:

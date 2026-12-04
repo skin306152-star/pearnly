@@ -620,6 +620,7 @@ def write_receipt(payload: Dict[str, Any], account_dir, *, userid: str = S.PEARN
         applied = W.apply(account_dir, ops)
     except W.Conflict as exc:   # 写的同时别人刚改了单号 / 这张发票：已撤回，稍后再写
         clock.log(docnum, "changed_meanwhile")
+        W.repair_after_undo(account_dir, repair_since)
         return DbfWriteResult(False, error_code=ERR_WAITING_LOCK,
                               error=f"the account set changed while writing ({exc}), nothing kept")
     except W.RunnerMissing as exc:
@@ -627,6 +628,8 @@ def write_receipt(payload: Dict[str, Any], account_dir, *, userid: str = S.PEARN
     except W.ApplyError as exc:
         clock.log(docnum, "rolled_back" if exc.undone else "undo_incomplete")
         log.error("receipt write failed (%s): %s", "undone" if exc.undone else "UNDO INCOMPLETE", exc)
+        if exc.undone:
+            W.repair_after_undo(account_dir, repair_since)
         return DbfWriteResult(False, error_code=ERR_WRITE if exc.undone else ERR_UNDO_INCOMPLETE, error=str(exc))
     written = time.monotonic() - started
     clock.lap("write")
@@ -644,6 +647,7 @@ def write_receipt(payload: Dict[str, Any], account_dir, *, userid: str = S.PEARN
         if not undone:
             log.error("receipt %s: number taken meanwhile and the undo did not finish", docnum)
             return DbfWriteResult(False, error_code=ERR_UNDO_INCOMPLETE, error=f"{exc}, undo failed")
+        W.repair_after_undo(account_dir, repair_since)
         return DbfWriteResult(False, error_code=ERR_WAITING_LOCK,
                               error=f"the receipt number was used by another writer meanwhile ({exc}), nothing kept")
     except Exception as exc:  # 读回不符 / 索引查不到：按撤销日志撤回（不整表覆盖）
@@ -651,6 +655,8 @@ def write_receipt(payload: Dict[str, Any], account_dir, *, userid: str = S.PEARN
         undone = applied.rollback()
         clock.log(docnum, "rolled_back" if undone else "undo_incomplete")
         log.exception("receipt readback failed, %s", "undone" if undone else "UNDO INCOMPLETE")
+        if undone:
+            W.repair_after_undo(account_dir, repair_since)
         return DbfWriteResult(False, error_code=_error_code(exc) if undone else ERR_UNDO_INCOMPLETE, error=str(exc),
                               evidence=exc.evidence if isinstance(exc, _WriteError) else None)
     applied.close()

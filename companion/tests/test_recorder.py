@@ -601,3 +601,59 @@ def test_a_repair_window_that_cannot_be_read_does_not_stop_the_write(book, monke
     rec = W.Recorder(book)
     rec.append("ARTRN", {"DOCNUM": "RE2"})
     assert W.commit(rec).appended and calls and calls[0][1] == {}
+
+
+# ---------------- A层接手6：撞上 / 读回不符且已撤干净，也排补齐 ----------------
+
+def _schedule_spy(monkeypatch):
+    from companion import express_repair
+
+    calls = []
+    monkeypatch.setattr(express_repair, "window", lambda account_dir: {"GLJNLIT": 5})
+    monkeypatch.setattr(express_repair, "schedule", lambda *a, **k: calls.append(a))
+    return calls
+
+
+def test_a_write_that_collided_and_was_undone_still_schedules_a_repair(book, monkeypatch):
+    """碰撞 D5：两台的第一张反复撞上、11 分钟没写成，这段时间 Express 丢的行没人看。撤干净的尝试也按写前起点排一轮（我们的行已删）。"""
+    calls = _schedule_spy(monkeypatch)
+
+    def collide(account_dir, ops):
+        raise W.Conflict("STMAS:1:MREMBAL")
+
+    monkeypatch.setattr(W, "apply", collide)
+    rec = W.Recorder(book)
+    rec.append("ARTRN", {"DOCNUM": "RE3"})
+    with pytest.raises(W.Conflict):
+        W.commit(rec)
+    assert calls == [(book, {"GLJNLIT": 5}, {})]
+
+
+def test_a_write_whose_undo_did_not_finish_schedules_no_repair(book, monkeypatch):
+    """没撤干净：自己留下的半张不能当成别人丢的行去补。"""
+    calls = _schedule_spy(monkeypatch)
+
+    def half(account_dir, ops):
+        raise W.ApplyError("conflict index busy GLJNLIT, undo failed", undone=False)
+
+    monkeypatch.setattr(W, "apply", half)
+    rec = W.Recorder(book)
+    rec.append("ARTRN", {"DOCNUM": "RE4"})
+    with pytest.raises(W.ApplyError):
+        W.commit(rec)
+    assert calls == []
+
+
+@pytest.mark.parametrize("undone", [True, False])
+def test_a_readback_failure_schedules_a_repair_only_when_undone(book, monkeypatch, undone):
+    calls = _schedule_spy(monkeypatch)
+    monkeypatch.setattr(W.Applied, "rollback", lambda self: undone)
+    rec = W.Recorder(book)
+    rec.append("ARTRN", {"DOCNUM": "RE5"})
+
+    def readback(applied):
+        raise ValueError("readback mismatch")
+
+    with pytest.raises(ValueError):
+        W.commit(rec, verify=readback)
+    assert calls == ([(book, {"GLJNLIT": 5}, {})] if undone else [])
