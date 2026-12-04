@@ -141,7 +141,7 @@ def uploads(company, period, batches) -> dict:
         if out[batch]["state"] == "done":
             out[batch]["documents"] = [_intake_row(row)["document"]
                                        for row in by_file.get(mine.get("file_hash") or batch, [])
-                                       if row["status"] in (chat_intake.READY, chat_intake.CONFIRMED)]
+                                       if row["status"] in (chat_intake.READY, chat_intake.CONFIRMED, chat_intake.REJECTED)]
     return out
 
 
@@ -187,7 +187,9 @@ def target(company) -> str:
 
 def _intake_row(row) -> dict:
     document = {"doc_id": f"{INTAKE}:{row['record']}", "ref": row.get("doc_no") or "", "date": str(row.get("doc_date") or ""),
-                "party": row.get("party") or "", "waiting": row["status"] != "confirmed"}
+                "party": row.get("party") or "", "waiting": row["status"] == "ready",
+                # 引导卡上拒绝了的：不在等着录，照实标已拒绝（同 Cowork 的 guide_rejected，12-04 拼车）
+                **({"rejected": True} if row["status"] == "rejected" else {})}
     return {"document": document, "kind": row.get("direction") or "purchase"}
 
 

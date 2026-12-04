@@ -76,6 +76,38 @@ class Intake(Base):
         self.assertEqual(found["LI-1"]["state"], "done")
         self.assertEqual([d["doc_id"] for d in found["LI-1"]["documents"]], ["I:LI-1", "I:LI-2"])
 
+    def test_uploads_tell_reading_ready_confirmed_rejected_and_failed_apart(self):
+        """12-04 拼车：引导卡上拒绝了的收单（rejected）原来落成「排队中」，CC 说「还在排队识别」。识别中 / 排队中照实说；识别完的
+        这张文件里：等着录的（ready）、已提交的（confirmed，不在等）、拒绝了的（不在等、标已拒绝）；失败照旧带原因。同 Cowork。"""
+        records = [{"record": "LI-1", "status": "ready", "company": "CO-1", "file_hash": "h", "direction": "purchase",
+                    "doc_no": "IV1", "doc_date": "2026-12-03", "party": "A"},
+                   {"record": "LI-2", "status": "confirmed", "company": "CO-1", "file_hash": "h", "direction": "purchase",
+                    "doc_no": "IV2", "doc_date": "2026-12-03", "party": "A"},
+                   {"record": "LI-3", "status": "rejected", "company": "CO-1", "file_hash": "h", "direction": "purchase",
+                    "doc_no": "IV3", "doc_date": "2026-12-03", "party": "A"},
+                   {"record": "LI-6", "status": "queued", "company": "CO-1", "file_hash": "r"},
+                   {"record": "LI-7", "status": "queued", "company": "CO-1", "file_hash": "q"},
+                   {"record": "LI-8", "status": "failed", "company": "CO-1", "file_hash": "f", "reason": "Not a document"},
+                   {"record": "LI-9", "status": "rejected", "company": "CO-1", "file_hash": "j", "direction": "purchase",
+                    "doc_no": "IV9", "doc_date": "2026-12-04", "party": "B"}]
+        works = {"LI-6": "running", "LI-7": "queued"}
+
+        def get_value(doctype, filters, fields=None, as_dict=False, **kwargs):
+            if doctype == "Pearnly OCR Work":
+                return {"status": works.get(filters["reference"], "succeeded"), "last_code": ""}
+            return None
+
+        self.db.get_value.side_effect = get_value
+        with patch.object(intake, "chat_records", return_value=records):
+            found = operator.uploads("CO-1", "2026-12", ["LI-1", "LI-6", "LI-7", "LI-8", "LI-9"])
+        self.assertEqual({batch: found[batch]["state"] for batch in found},
+                         {"LI-1": "done", "LI-6": "reading", "LI-7": "queued", "LI-8": "failed", "LI-9": "done"})
+        self.assertEqual(found["LI-8"]["message"], "Not a document")
+        self.assertEqual([(d["doc_id"], d["waiting"], d.get("rejected", False)) for d in found["LI-1"]["documents"]],
+                         [("I:LI-1", True, False), ("I:LI-2", False, False), ("I:LI-3", False, True)])
+        self.assertEqual([(d["doc_id"], d["waiting"], d.get("rejected")) for d in found["LI-9"]["documents"]],
+                         [("I:LI-9", False, True)])
+
     def test_sources_list_every_pending_record_put_in_and_mark_other_months(self):
         # 11-10 线上压测 S5b：11 月的代录放了 25 页 8 月的票，资料只列单据日期在本月的，25 张都没出现，CC 让用户「放进系统再说」。
         # 放进来的照样列出，不是本月的带 other_month（票是几月的），由 CC 在对话里说清再问（主会话 11-10）

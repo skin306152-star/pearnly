@@ -475,7 +475,7 @@ def uploads(company, period, batches) -> dict:
             documents.append({"doc_id": name, "ref": row.invoice_no or "", "date": str(row.invoice_date or ""),
                               "party": (row.buyer_name if sales else row.seller_name) or "",
                               "waiting": str(row.last_push_status or "") not in tools.PUSHED_OR_ON_ITS_WAY
-                              and not row.guide_rejected})
+                              and not row.guide_rejected, **({"rejected": True} if row.guide_rejected else {})})
         out[batch]["documents"] = documents
     return out
 

@@ -571,8 +571,10 @@ class CoworkUploadStateTests(unittest.TestCase):
                          "provider_failed")
 
     def test_uploads_reads_each_batch_and_the_recognized_documents(self):
-        projects = {"B1": {"state": "saved", "page_count": 2, "history_records": ["h1", "h2"]},
-                    "B2": {"state": "queued", "page_count": 3, "reading": False}}
+        projects = {"B1": {"state": "saved", "page_count": 3, "history_records": ["h1", "h2", "h3"]},
+                    "B2": {"state": "queued", "page_count": 3, "reading": False},
+                    "B3": {"state": "running", "page_count": 3, "pages_done": 1, "reading": True},
+                    "B4": {"state": "failed", "page_count": 1, "last_code": "provider_failed"}}
 
         def detail(name):
             if name == "gone":
@@ -594,7 +596,9 @@ class CoworkUploadStateTests(unittest.TestCase):
             Row(name="h1", invoice_no="IV-1", invoice_date=datetime.date(2026, 10, 3), seller_name="Makro",
                 buyer_name="Us", last_push_status=None, pages=[{"fields": {"direction": "purchase"}}]),
             Row(name="h2", invoice_no="IV-2", invoice_date=datetime.date(2026, 10, 4), seller_name="Us",
-                buyer_name="Shop", last_push_status="success", pages=[{"fields": {"direction": "sales"}}])]}
+                buyer_name="Shop", last_push_status="success", pages=[{"fields": {"direction": "sales"}}]),
+            Row(name="h3", invoice_no="IV-3", invoice_date=datetime.date(2026, 10, 5), seller_name="Makro",
+                buyer_name="Us", last_push_status=None, guide_rejected=1, pages=[{"fields": {"direction": "purchase"}}])]}
         parents = {name: types.ModuleType(name) for name in (
             "pearnly_cowork", "pearnly_cowork.assistant", "pearnly_cowork.ocr", "pearnly_cowork.ocr.execution",
             "pearnly_core.express_rules", "pearnly_core.express_rules.contracts")}
@@ -604,12 +608,15 @@ class CoworkUploadStateTests(unittest.TestCase):
         with mock.patch.dict(sys.modules, {**parents, "pearnly_cowork.ocr.execution.service": ocr,
                                            "pearnly_cowork.assistant.tools": tools,
                                            "pearnly_core.express_rules.contracts.history": history}):
-            out = self.source.uploads("CO-1", "2026-10", ["B1", "B2", "gone", "theirs", "B1"])
-        self.assertEqual(set(out), {"B1", "B2"})  # 读不到的不回
-        self.assertEqual(out["B2"]["state"], "queued")
+            out = self.source.uploads("CO-1", "2026-10", ["B1", "B2", "B3", "B4", "gone", "theirs", "B1"])
+        self.assertEqual(set(out), {"B1", "B2", "B3", "B4"})  # 读不到的不回
+        # 五种情形（12-04 拼车）：排队中、识别中照实说；识别完的单：等着录的、已推的（不在等）、引导卡上拒绝的（不在等、标已拒绝）；失败照旧
+        self.assertEqual((out["B2"]["state"], out["B3"]["state"], out["B4"]["state"], out["B4"]["code"]),
+                         ("queued", "reading", "failed", "provider_failed"))
         self.assertEqual(out["B1"]["documents"], [
             {"doc_id": "h1", "ref": "IV-1", "date": "2026-10-03", "party": "Makro", "waiting": True},
-            {"doc_id": "h2", "ref": "IV-2", "date": "2026-10-04", "party": "Shop", "waiting": False}])
+            {"doc_id": "h2", "ref": "IV-2", "date": "2026-10-04", "party": "Shop", "waiting": False},
+            {"doc_id": "h3", "ref": "IV-3", "date": "2026-10-05", "party": "Makro", "waiting": False, "rejected": True}])
 
 
 class CoworkElsewhereTests(unittest.TestCase):
@@ -664,6 +671,14 @@ class SharedUploadStateTests(unittest.TestCase):
         self.assertEqual(work("queued", "running")["state"], "reading")
         self.assertEqual(work("ready", "succeeded")["state"], "done")
         self.assertEqual(work("confirmed", "succeeded")["state"], "done")
+        # 12-04 拼车：引导卡上拒绝了的收单（rejected）是识别完了的，不落成「排队中」（CC 原来说「还在排队识别」）
+        self.assertEqual(work("rejected", "succeeded")["state"], "done")
+        self.assertEqual(work("rejected", "")["state"], "done")
+        view = self.shapes.document_view
+        self.assertEqual(view({"doc_id": "I:1", "date": "2026-12-01", "waiting": False, "rejected": True}, "2026-12"),
+                         {"doc_id": "I:1", "ref": "", "date": "2026-12-01", "party": "", "in_period": True, "listed": False,
+                          "rejected": True})
+        self.assertNotIn("rejected", view({"doc_id": "I:2", "date": "2026-12-01", "waiting": True}, "2026-12"))
         self.assertEqual(work("failed", "succeeded", "This is not a purchase or sales document"),
                          {"state": "failed", "pages_done": 0, "page_count": 0, "code": "This is not a purchase or sales document"})
         for failed in ("failed", "uncertain", "cancelled"):

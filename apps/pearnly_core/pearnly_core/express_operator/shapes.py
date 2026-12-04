@@ -34,7 +34,9 @@ def document_view(row, period: str) -> dict:
     date = _text(row.get("date"), 10)
     in_period = bool(date) and bool(period) and date[:7] == str(period)
     return {"doc_id": _text(row.get("doc_id")), "ref": _text(row.get("ref")), "date": date, "party": _text(row.get("party")),
-            "in_period": in_period, "listed": in_period and bool(row.get("waiting"))}
+            "in_period": in_period, "listed": in_period and bool(row.get("waiting")),
+            # 引导卡上拒绝了的（这次不录）：照实说已拒绝，不当排队 / 还在等着录（12-04 拼车）
+            **({"rejected": True} if row.get("rejected") else {})}
 
 
 def upload_view(row, found, period: str) -> dict:
@@ -89,9 +91,11 @@ def upload_state(*, done: bool, failed: bool, reading: bool, pages_done=0, page_
 
 
 def work_state(record_status: str, work_status: str, code: str = "") -> dict:
-    """产品的识别记录状态 + 共用识别队列那件的状态 → 上传卡片状态（ERP 收单记录：queued / ready / confirmed / failed）。纯函数。"""
+    """产品的识别记录状态 + 共用识别队列那件的状态 → 上传卡片状态（ERP 收单记录：queued / ready / confirmed / rejected / failed）。
+    引导卡上拒绝了的（rejected）也是识别完了的：卡片照「已识别」，那张单在产品回的单据里标已拒绝（12-04 拼车：原来落成「排队中」，
+    CC 说「还在排队识别」）。纯函数。"""
     record_status, work_status = str(record_status or ""), str(work_status or "")
-    return upload_state(done=record_status in ("ready", "confirmed"),
+    return upload_state(done=record_status in ("ready", "confirmed", "rejected"),
                         failed=record_status == "failed" or work_status in FAILED_WORK,
                         reading=work_status == "running", code=code or (work_status if work_status in FAILED_WORK else ""))
 
