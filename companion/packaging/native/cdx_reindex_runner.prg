@@ -282,9 +282,9 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
       ENDIF
       s_nHeld := 0
       nA0 := QpcUs()
-      // 12-04 照写锁窗口：同一张表连着的追加包在一次索引写锁里（DBOI_WRITELOCK，Harbour 的写锁计数可重入）：
-      // 每行追加 / 提交不再各加放一次索引独占锁、各读写一遍页面，改完的页面在放锁时一次写回。Express 抢索引锁只试一次、
-      // 撞上就丢整张单的分录（GLJNLIT）或报 -120（STCRD），所以把我们在索引上的独占压成每张表一段、尽量短。
+      // 12-04 照写锁窗口：追加时索引锁照 Harbour 原生逐行加放——每次只包住改索引那一下（跨网络约 1 ms）。试过按表一把
+      // DBOI_WRITELOCK 包住全部追加：跨网络时把表头锁、写行的往返也包了进去，GLJNLIT 独占 217–389 ms、STCRD 580–700 ms，反而更长，
+      // 已退回。写行只写回不落盘（dbGoto），落盘在关表时、不持任何锁。
       FOR i := 1 TO iif(Empty(cFail), Len(aOps), 0)
          aParts := hb_ATokens(aOps[i], "|")
          IF aParts[1] == "A"
@@ -292,10 +292,6 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
                s_nHalf := QpcUs()                    // 第一行新行写下去之前：Express 从这一刻起可能看到半张单
             ENDIF
             OpenTable(cDir, aParts[2], hHeads, nUndo, aDone)
-            IF ! Upper(aParts[2]) == s_cIdx
-               IdxRelease()
-               IdxHold(aParts[2], .T.)
-            ENDIF
             aRes := DoAppend(aParts[2], Pairs(aParts[3]), i, nUndo, aDone)
             IF ! aRes[1]
                cFail := aRes[2]
@@ -353,6 +349,11 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
    IdxRelease()                                  // 出错跳出时也先放索引锁（撤回前、关表前）
    FClose(nUndo)
    IF Empty(cFail)
+      UnlockAll()                                 // 先放②的行锁（行已写回服务器），再关表落盘：落盘不在持锁段里
+      IF s_nHeld > 0
+         Out("held_us=" + LTrim(Str(Int(QpcUs() - s_nHeld))))
+         s_nHeld := 0
+      ENDIF
       CLOSE DATABASES
       IF s_nHeld > 0                              // ②临界区：第一把行锁拿到 → 最后一把放开（CLOSE DATABASES）
          Out("held_us=" + LTrim(Str(Int(QpcUs() - s_nHeld))))
@@ -498,7 +499,7 @@ STATIC FUNCTION DoAppend(cTable, aVals, nOp, nUndo, aDone)
       ENDIF
    NEXT
    nC := QpcUs()
-   dbCommit()                                   // 写行与索引键（索引文件锁在这一步里）
+   dbGoto(nRec)                                 // 写行与索引键（移指针触发写回，索引锁只在这一步里；不落盘，落盘在关表时）
    nC := QpcUs() - nC
    aH := hb_HGetDef(s_hHdr, cTable, { 0, 0, 0, 0, 0 })
    aH[1]++ ; aH[2] := Max(aH[2], nT) ; aH[3] += nT ; aH[4] := Max(aH[4], nC) ; aH[5] += nC
@@ -526,7 +527,7 @@ STATIC FUNCTION DoErase(cTable, nRec, nOp, nUndo, aDone)
    Journal(nUndo, aDone, "X|" + cTable + "|" + LTrim(Str(nRec)) + "|" + LTrim(Str(nOp)) + "|" + iif(lWas, "1", "0"))
    IF ! lWas
       dbDelete()
-      dbCommit()
+      dbGoto(nRec)
    ENDIF
    Release(cTable, nRec)
    RETURN { .T., "" }
@@ -674,7 +675,7 @@ STATIC PROCEDURE PutValues(nRec, aVals, nCol)
          ENDIF
       ENDIF
    NEXT
-   dbCommit()
+   dbGoto(nRec)                                  // 写回不落盘（硬提交的 FlushFileBuffers 跨网络每次 70–300 ms，不放进持锁段）
    IF ! Empty(aBlank)
       BlankFields(nRec, aBlank)
    ENDIF
@@ -717,7 +718,7 @@ STATIC FUNCTION DoAdd(cTable, nRec, aVals, nUndo, aDone)
    FOR i := 1 TO Len(aNew)
       FieldPut(aNew[ i ][ 1 ], aNew[ i ][ 2 ])
    NEXT
-   dbCommit()
+   dbGoto(nRec)
    Release(cTable, nRec)
    RETURN { .T., "" }
 
