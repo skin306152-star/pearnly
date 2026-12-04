@@ -143,3 +143,22 @@ Express 的行在 ARTRN 里在前；CC 对 ISRUN:25:DOCNUM 的比对后改却通
 - 已知问题（下一批）：崩溃恢复核行只核追加行；撤回时「关表落盘」等锁仍走 Harbour 不限时；原有问题 A（写成后记本地日志前崩溃重写一张）；
   前导空格码的 STCRD 明细写成去空格的码（新旧相同）。
 
+### 共用件连带回归 cc-dbf-write 9 个入口（A层接手7，12-05 03:1x–04:0x，CC 测试包 59554ce91 = companion-build 47412079509，exe 845295D7）
+
+环境：testerp / testcowork 挂本工作树源码（testenv live，不带 LOCAL_SPA：本批前端只动智能体页 desktop.ts，与这 9 个入口无关）；测试机1 skin3 装上述测试包，
+位置与配置不改（ERP、Cowork 两档本来都连 办公室服务器 70EXP\TEST，在允许写的测试账套内）。脚本同 `scripts/smoke/express_flow.py`、
+`cowork_express_flow.py` 与收银 / 作废 / 调拨小脚本，副本只放行 70EXP\TEST（不进仓库）。测完测试机1 装回 74b5efffc（exe 65BEB83F、配置哈希与备份一致、
+testerp 账套表 2 行），收银开关、收银台、公司接上时间脚本结束还原并回读。
+
+| 入口 | 结果 | 证据 |
+|---|---|---|
+| `cc.desktop.write` | 通过 | ERP 推 PUR-2026-232919 → HP691205-010；Cowork 推 SMOKE-1796415288 → HP691205-011，均 CC 读回 ok |
+| `erp.cc.write` | 通过 | 采购 PUR-2026-232919 → HP691205-010；销售 SD-232921 → HS0000056，读回 ok |
+| `erp.cc.stock-entry` | 通过 | 入库 STE-2026-232923 → PI0000002；出库 STE-2026-232925 → OU0000002 |
+| `erp.cc.stock-void` | 通过 | 出库 STE-2026-232927 → OU0000003 写成，作废 voided、原生作废件 success |
+| `erp.cc.stock-transfer` | 通过 | 调拨 01→02 STE-2026-232930 → RL0000004 写成，作废 voided |
+| `erp.cc.pos-day` | 通过 | 两张小票（现金 + PromptPay）→ PDS-2026-232944 → HS691202-001 读回 ok；PromptPay 收款科目按弹窗接口答一次（11-01-01-00，公司记住） |
+| `erp.cc.pos-refund` | 通过 | 次日退一件 → PDS-2026-232947 → SR691203-001 写成 |
+| `cowork.cc.channel` | 通过（部分） | 推送回执、读回见上；文件夹录入、心跳版本提示没测到（本批未改这两处） |
+| `cc.desktop.operator` | 通过（离线 + 建主档回归） | companion 全量 2945 过；测试机2 新头 small 回归 operator_masters 3/3（及其余 15 类全过）；Express 界面代录实机没测到（本批只改建主档的撞上重试，回归覆盖） |
+
