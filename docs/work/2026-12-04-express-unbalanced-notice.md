@@ -38,7 +38,13 @@ A 层接手 3 定稿（集成头 093b7a2ce）：`notes.express_no_lines` 条目�
 - 离线：`tests/test_express_unbalanced_notice.py`（净化、取号、句子、ERP 时间线只记一次、写账件取句、Cowork 记录取句与标记、各入口接线）；
   受影响的 test_companion_contract、test_assistant、test_cowork_assistant_tools、test_cowork_guide_documents、test_erp_stock_entry_guide、
   test_erp_express_direct、test_line_receipt、test_erp_collection_line 等照过。
-- 真机：ERP LINE 卡片「บันทึก」/「ยกเลิก」被改到（结果消息多一行），等测试站让出后交窗口5 接手 3；可用 CC 测试包造一个不平回执。
+- 真机：ERP LINE 卡片「บันทึก」/「ยกเลิก」被改到（结果消息多一行），窗口5 接手 3 单独挂 testerp 测（测试机1 CC 1.12.27 D 测试包，三星 LINE ERP-TEST，中文）。
+  没测到：ERP 单据时间线评论（不平记录是写成后补进回执的，`_note_unbalanced` 只在写成那一刻触发）、Cowork 复核黄条、CC 引导卡结果行——由离线单测覆盖。
+
+## 真机记录
+
+真机记录 | erp.line.postback.erp_save | 2026-12-04 | ba40eb090 | 三星 LINE ERP-TEST + 测试机1 CC | 通过 | ① 普通回执：W4SAV-1204-01 保存 →「成功 · HP691204-006」只有一行；② 不平回执：W4UNB-1204-01 写成 HP691204-007 后在写账件回执 meta_json 补 notes.express_unbalanced（模拟 CC 回执）→ 查看结果 → 两行：「成功 · HP691204-007」+「Express 单 JV0000099 分录缺失或借贷不平，请在 Express 打开该单重新保存。」
+真机记录 | erp.line.postback.erp_cancel | 2026-12-04 | ba40eb090 | 三星 LINE ERP-TEST | 通过 | W4CAN-1204-01 出卡 → 取消回「已取消」→ 再点保存只回「已取消」，不提交
 
 ## 限制
 
