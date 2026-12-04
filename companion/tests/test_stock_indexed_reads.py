@@ -34,7 +34,7 @@ def _state(folder: Path):
 
 
 def _live_only(calls):
-    def find_many(account_dir, table, field, values, deleted=False):
+    def find_many(account_dir, table, field, values, deleted=False, **_kw):
         calls.append((table, field, deleted))
         if deleted:
             return None   # Express 的标签带 FOR .NOT.DELETED()：要看软删行的照旧整表读
@@ -136,7 +136,7 @@ def test_a_number_used_by_a_deleted_header_is_skipped_with_an_index_that_keeps_d
         t.close()
     calls = []
 
-    def with_deleted(account_dir, table, field, values, deleted=False):
+    def with_deleted(account_dir, table, field, values, deleted=False, **_kw):
         calls.append((table, field, deleted))
         tab = dbf.Table(str(Path(account_dir) / f"{table}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
         tab.open(dbf.READ_ONLY)

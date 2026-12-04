@@ -40,7 +40,7 @@ def _scan(table, field, keep):
 def _fakes(calls, *, keeps_deleted=False):
     """假的 ``find_many`` / ``find_prefix``：``keeps_deleted`` = 标签不带筛选条件（软删行也在）；否则同 Express（不含软删行）。"""
 
-    def find_many(account_dir, table, field, values, deleted=False):
+    def find_many(account_dir, table, field, values, deleted=False, **_kw):
         calls.append(("many", table, field, deleted))
         if deleted and not keeps_deleted:
             return None

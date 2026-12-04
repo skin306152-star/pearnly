@@ -312,7 +312,7 @@ def _absent(account_dir, table: str, name: str, value: str, *, deleted: bool = F
     """整张表里确实没有 ``name = value`` 的行（``deleted``：连删掉的也没有）。用不了索引就整表按行读（只在有嫌疑时）。"""
     from . import cdx_lookup
 
-    found = cdx_lookup.find_many(account_dir, table, name, [value], deleted=deleted)
+    found = cdx_lookup.find_many(account_dir, table, name, [value], deleted=deleted, whole_on_miss=False)
     if found is not None:
         return not found.get(value)
     t = _open(account_dir, table)
@@ -666,7 +666,7 @@ def _live_count(account_dir, table: str, name: str, value: str) -> Optional[int]
     """整张表里 ``name = value`` 的未删行数（按索引；用不了整表按行数）。表不在回 None。"""
     from . import cdx_lookup
 
-    found = cdx_lookup.find_many(account_dir, table, name, [value])
+    found = cdx_lookup.find_many(account_dir, table, name, [value], whole_on_miss=False)
     if found is not None:
         return len(found.get(value) or [])
     t = _open(account_dir, table)

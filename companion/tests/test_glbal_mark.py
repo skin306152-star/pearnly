@@ -217,7 +217,7 @@ def test_marking_reads_only_the_journal_accounts_through_the_index_and_plans_the
     whole = glbal_mark.ops(acct, entries)
     asked = []
 
-    def by_index(account_dir, table, field, values, deleted=False):
+    def by_index(account_dir, table, field, values, deleted=False, **_kw):
         asked.append((table, field, sorted(values)))
         t = dbf.Table(str(acct / f"{table}.DBF"), codepage=S.CODEPAGE)
         t.open(dbf.READ_ONLY)

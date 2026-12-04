@@ -40,7 +40,7 @@ def _scan(path: Path, field: str, value: str):
 
 
 def _indexed(monkeypatch, calls):
-    def find_many(account_dir, table, field, values, deleted=False):
+    def find_many(account_dir, table, field, values, deleted=False, **_kw):
         calls.append((table, field))
         if deleted:
             return None

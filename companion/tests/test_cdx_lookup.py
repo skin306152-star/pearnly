@@ -57,7 +57,7 @@ def _state(folder: Path):
 def indexed(monkeypatch):
     calls = []
 
-    def fake(account_dir, table, field, values, deleted=False):
+    def fake(account_dir, table, field, values, deleted=False, **_kw):
         calls.append((table, field))
         return _scan(account_dir, table, field, values)
 
@@ -136,7 +136,7 @@ def test_express_style_indexes_without_deleted_rows_write_the_same_bytes(acct, t
     shutil.copytree(acct, twin)
     asked = []
 
-    def live_only(account_dir, table, field, values, deleted=False):
+    def live_only(account_dir, table, field, values, deleted=False, **_kw):
         asked.append(deleted)
         if deleted:
             return None
@@ -178,3 +178,19 @@ def test_a_prefix_lookup_sends_the_unpadded_prefix_and_needs_a_plain_tag_for_del
     assert cdx_lookup.find_prefix(acct, "ARTRN", "DOCNUM", "SR691204-") == [7]
     outcome = None
     assert cdx_lookup.find_prefix(acct, "ARTRN", "DOCNUM", "SR691204-", deleted=True) is None
+
+
+def test_a_value_with_no_index_hit_reads_the_whole_table_unless_a_miss_is_normal(acct, monkeypatch):
+    """索引按键原样比、调用方整表读按去两头空白比：账套里的码带前导空格（A层接手7 b62 回归 T8MRR「 00139」）时索引查不到、整表读查得到。
+    有值一行都没命中就回 None（整表读）；发号查重 / 补齐查漏（查不到是常态）传 ``whole_on_miss=False``，照旧回空。"""
+    (Path(acct) / "ARTRN.CDX").write_bytes(b"x")
+    monkeypatch.setattr(cdx_lookup.cdx_reindex, "runner_available", lambda: True)
+    outcome = ([[4], []], True)
+    monkeypatch.setattr(cdx_lookup, "_run", lambda account_dir, queries: outcome)
+    assert cdx_lookup.find_many(acct, "ARTRN", "DOCNUM", ["IV1", "IV2"]) is None
+    assert cdx_lookup.find_many(acct, "ARTRN", "DOCNUM", ["IV1", "IV2"], whole_on_miss=False) == {"IV1": [4], "IV2": []}
+    outcome = ([[]], True)
+    assert cdx_lookup.find(acct, "ARTRN", "DOCNUM", "IV9") is None
+    assert cdx_lookup.find(acct, "ARTRN", "DOCNUM", "IV9", whole_on_miss=False) == []
+    outcome = ([[4], [5, 6]], True)
+    assert cdx_lookup.find_many(acct, "ARTRN", "DOCNUM", ["IV1", "IV2"]) == {"IV1": [4], "IV2": [5, 6]}

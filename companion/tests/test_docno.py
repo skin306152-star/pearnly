@@ -346,7 +346,7 @@ def test_a_counter_number_counts_live_rows_the_index_finds(acct, monkeypatch):
     finally:
         t.close()
 
-    def by_index(account_dir, table, field, values, *, deleted=False):
+    def by_index(account_dir, table, field, values, *, deleted=False, **_kw):
         return {v: ([2] if v == "RE00042" else []) for v in values}
 
     monkeypatch.setattr(cdx_lookup, "find_many", by_index)
@@ -368,7 +368,7 @@ def _cc_rows(acct):
 
 
 def _live_index(monkeypatch, asked):
-    def by_index(account_dir, table, field, values, deleted=False):
+    def by_index(account_dir, table, field, values, deleted=False, **_kw):
         asked.append((table, field, tuple(values)))
         t = dbf.Table(str(Path(account_dir) / f"{table}.DBF"), codepage=S.CODEPAGE)
         t.open(dbf.READ_ONLY)

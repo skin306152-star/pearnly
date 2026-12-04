@@ -199,7 +199,7 @@ def _counter_number(account_dir, table: str, prefix: str, current: str, *, field
             if not candidates:
                 return None
             taken = used & set(candidates)
-            live = cdx_lookup.find_many(account_dir, table, field, candidates, deleted=False)
+            live = cdx_lookup.find_many(account_dir, table, field, candidates, deleted=False, whole_on_miss=False)
             if live is None:   # 用不了索引（没有 runner / 缺标签）：整表未删行兜底（只读一次）
                 if live_all is None:
                     live_all = {_value(r, field) for r in S.live_rows(t)}

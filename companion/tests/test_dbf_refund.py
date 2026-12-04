@@ -44,7 +44,7 @@ CUSTOMER = "เงินสด"
 _TAGGED = {("ARTRN", "DOCNUM"), ("STCRD", "DOCNUM"), ("STCRD", "STKCOD"), ("ARMAS", "CUSCOD")}  # 真账套有的标签（SONUM、RDOCNUM 没有）
 
 
-def _fake_index(account_dir, table, field, values, *, deleted=False):
+def _fake_index(account_dir, table, field, values, *, deleted=False, **_kw):
     """模拟 Express 的 CDX 标签（都带 FOR .NOT.DELETED()）：有标签的字段按值找未删行的行号；要连软删行一起看、或没有标签 → None（整表读）。"""
     if deleted or (table.upper(), field.upper()) not in _TAGGED:
         return None

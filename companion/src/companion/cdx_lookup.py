@@ -41,8 +41,12 @@ def _key(value: str, width: int) -> str:
 
 
 def find_many(account_dir, table: str, field: str, values: Iterable[str], *,
-              deleted: bool = False) -> Optional[Dict[str, List[int]]]:
+              deleted: bool = False, whole_on_miss: bool = True) -> Optional[Dict[str, List[int]]]:
     """``field`` 等于每个值的行 → ``{值: [行号（1 起，升序）]}``；用不了索引回 ``None``（调用方整表读）。
+
+    ``whole_on_miss``（默认）：有值一行都没命中也回 ``None``（整表读）。索引按键原样比，调用方整表读按去两头空白比：账套里的码 / 单号
+    带前导空格时（Express 允许，A层接手7 b62 回归 T8MRR 的存货码「 00139」）索引查不到、整表读查得到，盘点 / 调整的结存与仓行就会
+    记错（新建一行仓、主档结存不加）。命中了的照旧只读命中的行。查不到是常态的调用方（发号查重、补齐查漏）传 ``False``，查不到即没有。
 
     Express 自己的标签都带 ``FOR .NOT.DELETED()``（12-03 真账套实测），不含软删行：调用方要连软删行一起看（``deleted=True``，例：判单号
     占没占过）而只有这种标签时回 ``None``，照旧整表读；只看未删行的调用方照用。"""
@@ -66,6 +70,9 @@ def find_many(account_dir, table: str, field: str, values: Iterable[str], *,
     hits, live_only = found
     if deleted and live_only:
         log.info("[cdx-lookup] %s index on %s leaves out deleted rows, reading the whole table", table, field)
+        return None
+    if whole_on_miss and any(not hits[i] for i in range(len(values))):
+        log.info("[cdx-lookup] %s.%s: a value has no index hit, reading the whole table (keys may carry leading spaces)", table, field)
         return None
     return {value: hits[i] for i, value in enumerate(values)}
 
@@ -100,8 +107,9 @@ def find_prefix(account_dir, table: str, field: str, prefix: str, *, deleted: bo
     return hits[0]
 
 
-def find(account_dir, table: str, field: str, value: str, *, deleted: bool = False) -> Optional[List[int]]:
-    found = find_many(account_dir, table, field, [value], deleted=deleted)
+def find(account_dir, table: str, field: str, value: str, *, deleted: bool = False,
+         whole_on_miss: bool = True) -> Optional[List[int]]:
+    found = find_many(account_dir, table, field, [value], deleted=deleted, whole_on_miss=whole_on_miss)
     return None if found is None else found[str(value)]
 
 
