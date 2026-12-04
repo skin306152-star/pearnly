@@ -145,7 +145,7 @@ def verify_balance_chain(root, namespace):
 	spec_rng = random.Random(20260924)
 	counts = {"balance_batches": 0, "summary_rows_filtered": 0, "direction_corrections": 0,
 		"amount_repairs": 0, "audit_issues": 0}
-	for _ in range(1500):
+	for batch in range(1500):
 		opening = spec_rng.choice([0.0, 1000.0, 100000.0])
 		running = opening if opening else 1000.0
 		specs = []

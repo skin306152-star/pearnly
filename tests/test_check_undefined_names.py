@@ -33,6 +33,11 @@ class UndefinedNames(unittest.TestCase):
                   "class C:\n    pass\nprint(C, f)\n")
         self.assertEqual(found(source), [])
 
+    def test_a_name_left_in_all_after_its_function_was_deleted_is_caught(self):
+        # 12-04：companies.ledger 的 proposals 10-19 已删，__all__ 里还列着
+        self.assertEqual(found('def month():\n    pass\n__all__ = ["month", "proposals"]\n'), ["proposals"])
+        self.assertEqual(found('X = 1\n__all__ = ("X",)\n__all__ += ["X"]\n'), [])
+
     def test_star_imports_and_syntax_errors_are_left_to_other_checks(self):
         self.assertEqual(found("from x import *\nprint(anything)\n"), [])
         self.assertEqual(found("def broken(:\n"), [])

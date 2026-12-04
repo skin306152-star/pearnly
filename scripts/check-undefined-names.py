@@ -54,8 +54,21 @@ def undefined(path: pathlib.Path) -> list:
     if "*" in known:
         return []  # import * 引进的名字静态看不全
     known |= set(dir(builtins)) | INJECTED
-    return sorted({(node.lineno, node.id) for node in ast.walk(tree)
-                   if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id not in known})
+    loaded = {(node.lineno, node.id) for node in ast.walk(tree)
+              if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id not in known}
+    return sorted(loaded | {(line, name) for line, name in exported(tree) if name not in known})
+
+
+def exported(tree) -> list:
+    """模块顶层 ``__all__`` 里写的名字（同 pyflakes「undefined name in __all__」）：删了函数却留在 ``__all__`` 里，
+    ``import *`` 会报 AttributeError（12-04：companies.ledger 的 proposals 10-19 已删仍列着）。"""
+    names = []
+    for node in tree.body:
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AugAssign) else []
+        if any(isinstance(t, ast.Name) and t.id == "__all__" for t in targets) and isinstance(node.value, (ast.List, ast.Tuple)):
+            names += [(item.lineno, item.value) for item in node.value.elts
+                      if isinstance(item, ast.Constant) and isinstance(item.value, str)]
+    return names
 
 
 def files(args):

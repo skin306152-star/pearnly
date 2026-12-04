@@ -428,4 +428,4 @@ def _automation(row):
     return {key: found[key] for key in ("tier", "since", "reason")}
 
 
-__all__ = ["LEDGER_MAX", "bounds", "month", "proposals"]
+__all__ = ["LEDGER_MAX", "bounds", "month"]
