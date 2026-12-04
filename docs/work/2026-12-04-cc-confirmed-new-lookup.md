@@ -14,10 +14,10 @@
 `find_confirmed_new_supplier_code` / `find_confirmed_new_customer_code`）：
 
 - 有税号：同税号 + 同分店。分店照建档同一口径规整（载荷经 `_branch_no` 成 5 位，没给 = 总店 `00000`；档上 `ORGNUM`
-  经 `orgnum_to_branch5`）。同税号同分店多档 → 核心名精确取唯一，仍多 → `AmbiguousPartyMatch` 转人工（同现有口径）。
+  经 `orgnum_to_branch5`）。同税号同分店多档 → 核心名精确取唯一，仍多 → ~~`AmbiguousPartyMatch` 转人工~~ 照建（12-05 改，见第三部分）。
   不同分店照建。
-- 没税号：核心名精确（去法人前缀 `_strip_prename`、空白归一 `_norm_space`，与 `_find_code` 的名字判据同一个），取第一条。
-  名字相近但不同照建（人已确认新建，不判疑似重复）。
+- 没税号：核心名精确（去法人前缀 `_strip_prename`、空白归一 `_norm_space`，与 `_find_code` 的名字判据同一个），~~取第一条~~
+  只认税号也为空、且唯一的那条（12-05 改，见第三部分）。名字相近但不同照建（人已确认新建，不判疑似重复）。
 - 只认还算数的档（`S.live_rows`）。
 
 有就用那个编码、不新建；回执里照常带回实际用的 `party_code`（直写 `DbfWriteResult.party_code`，代录 `written_codes`）。
@@ -144,3 +144,96 @@ MR.ERP 代录不碰 Express 主档。科目组 ISACC（`_ensure_acccod`）不在
   `cowork.express.push` 等）都是「没测到（本任务不连测试机、不部署）」，随同一次 CC 桌面版发版前在测试机实测。
 - 时序上的残留：ERP 写成后本来就丢掉写单前发起的读取（`masters.forget`）；Cowork 若有一次在写单之前读、写单之后才到的心跳目录，
   会把并进的行盖掉，到再下一次读回才回来（窗口回到改前那样，不会错判成别的档）。
+
+## 第三部分：code-review（medium）五条修复（12-05）
+
+### 1. 人否掉的同名旧档不再被复用（`rejected_codes` + 最低限度规则）
+
+问题：无税号时按规整名称精确比对、不看那条档有没有税号——人选「新建」（意即不是这家）时反而复用被否掉的同名旧档，记错对方。
+
+服务端（共用写账规则，ERP 与 Cowork 同一份映射器，两边一起带）：
+
+- `express_rules/push/choices.py` 新 `rejected_parties(rows, tax, name)`：人选「新建」时账套里已有的同一身份候选——票面 13 位税号
+  → 同税号各分店的档；没税号 → 规范名（`norm_name`）相同的档（比桌面版的精确同名宽，只多不少），最多 `MAX_REJECTED = 500` 条。
+- `apply_to_payload(payload, applied, parties=None)`：选了「新建」（`confirmed_new`）且有候选时在对方块加 `rejected_codes`；没有候选
+  不加这一键（载荷与以前逐字相同）。`mapper.py` 传 `config["reported_suppliers"]`、`sales_mapper.py` 传 `config["reported_customers"]`。
+- 账套记忆只存「新建」这个值、不存当时看到的候选，所以候选按备载荷时的目录重算。为了不把「人选新建之后才建出来的那一条」（同一对方
+  第二张要认的）也算成否掉的：回执并进目录的行带标 `written: "1"`（`choices.WRITTEN_ROW`，`report_rules.merge_new_rows` 打上；ERP
+  `facts.reported` 换成 `reported_*` 时、Cowork 池并进时都经它），`rejected_parties` 不算带标的行；下一次定时读回整张换掉，标随之消失。
+
+桌面版（`master_create._find_confirmed_new`，两者都做；旧服务端不带 `rejected_codes` 时只剩最低限度规则）：
+
+- 载荷 `rejected_codes` 里的编码一律不认（`purchase_adapter.rejected_codes` 解析，进项 `supplier_rejected_codes`、销项
+  `customer_rejected_codes`，最多 500 条）。
+- 无税号只认 TAXID 也为空的档；同名多条当没找到、照建。
+- 名称超 60 字：比对前两边都截到 `_MAX_NAME`（建出的档名就是截过的），税号截到 `_MAX_TAXID`。
+
+### 2. 同税号同分店多档定不出唯一：照建，不抛 `AmbiguousPartyMatch`
+
+原来抛错 → ERP `prepare.party_needed` 出题 → 人选「新建」再带 `confirmed_new` → 又抛同错，死循环。改成返回 None 照建。
+
+### 3. 闸门
+
+- `check-impact`：`companion/src/companion/new_masters.py` 登记进共用件 cc-dbf-write 的 `not_entries`（写账线记新建行的小模块，只借
+  `dbf_schema.orgnum_to_branch5`，不读写账套；入口已在本共用件）；第 4、5 条新引入的 `pearnly_core.transaction.conflicts` 调用方
+  （Cowork `push/native/service.py`、ERP `express/desktop.py`）登记进共用件 transaction 的 `not_entries`。
+- 测试覆盖：`tests/test_cc_new_masters.py` 接进 `.github/workflows/development.yml`（紧跟 `test_cowork_push_ack_created_masters.py` 那一步）。
+
+### 4. `new_masters` 限量、回执 meta 不被撑爆
+
+- 桌面版 `new_masters.MAX_ROWS = 500`（每张表；已记的码重来不算新行），契约测试锁住 = `report_rules.MAX_NEW_MASTERS`。
+- ERP `cc_desktop/jobs._meta_json`：存回执 meta 前先净化 `new_masters`（限量、只留目录键）；整份仍超 `META_JSON_LIMIT`（20 万字）就先去掉
+  `new_masters` 再存，其余 meta 不丢（原来是直接截断成坏 JSON，整份 meta 读不出）。
+- Cowork `push/native/service._response`：带上 `new_masters` 后 `contracts.encode` 拒收（超 8 MB）就先去掉它，回执照收（原来整份回执被拒）。
+
+### 5. 并目录出错不挡回执
+
+- ERP `express/desktop.job_changed`：`facts.add_new_masters` 改捕获全部异常、`frappe.log_error` 记日志，单据状态 / 单号 / 记忆照常写回；
+  数据库冲突（`conflicts.is_conflict`）照常往外交给整笔重来。
+- Cowork `push/native/service._merge_new_masters`（`ack` 调）：同样兜底，另加保存点——`pool.add_new_masters` 会加锁写账套资料行，出错先
+  回到保存点再记日志，回执本身照收；冲突照常往外。
+
+### 同类核对
+
+| 产品 | 写法 | 单据 | 带 rejected 排除 | 新建行限量 / 超长兜底 |
+| --- | --- | --- | --- | --- |
+| ERP / Cowork | 直写 | 采购（`dbf_writer.write_purchase` → `ensure_supplier`） | 是（`supplier_rejected_codes`） | 是 |
+| ERP / Cowork | 直写 | 销售（`dbf_sales.write_sale` → `ensure_customer`） | 是（`customer_rejected_codes`） | 是 |
+| ERP / Cowork | 代录 | 采购 / 销售（`express_operator.masters._plan` → 同上建档） | 是（同一个 entry 字段） | 是 |
+| ERP | 直写 | 出入库、调拨（`dbf_stock`） | 不涉及：只建物料、不建对方档，没有 `confirmed_new` | 是（物料行同样限量） |
+| ERP | 直写 | 收银跨年退货复制客户档（`dbf_refund`） | 不涉及：按原单客户码从上一年度复制，不找同名、没有 `confirmed_new` | 是 |
+| ERP / Cowork | 服务端 | 备载荷（共用 `mapper` / `sales_mapper` → `apply_to_payload`） | 两边同一份，ERP `prepare` 与 Cowork 推送准备的 config 都带 `reported_*` | ERP `jobs._meta_json`、Cowork `_response` |
+| ERP / Cowork | 服务端 | 收回执并目录 | 带标的行不算否掉（`merge_new_rows`） | ERP `desktop.job_changed`、Cowork `_merge_new_masters` 出错只记日志 |
+
+`confirmed_new` 只在 `choices.apply_to_payload` 一处生成（grep 核过），所以 rejected 也只在这一处加。
+
+### 新的 check-impact 入口清单（36 个）
+
+命中 cc-desktop（15）、express-rules（21，本次新命中：改了 `choices.py` / `mapper.py` / `sales_mapper.py`）、cc-dbf-write（9），去重后：
+`erp.cc.connect`、`erp.cc.write`、`erp.cc.masters`、`erp.cc.stock-void`、`cowork.cc.channel`、`cc.operator.page`、`erp.cc.companies`、
+`erp.cc.chat-push`、`cc.mrerp-login`、`erp.mrerp.direct`、`cc.desktop.bridge`、`cowork.cc-chat.push`、`erp.collection.server`、
+`erp.line.collection`、`cc.desktop.cloud-express`、`erp.cc.stock-entry`、`erp.cc.pos-day`、`erp.cc.pos-refund`、`cowork.express.push`、
+`cowork.mrerp.push`、`cowork.companies`、`cowork.connections`、`cowork.history`、`cowork.cc.troubleshooting`、`cowork.line.item-questions`、
+`erp.trade.line-stock`、`erp.cc.collection`、`erp.page.collections`、`erp.place.header`、`erp.mrerp.masters`、`cc.operator.start-card`、
+`erp.ocr`、`cc.desktop.write`、`cc.desktop.operator`、`erp.cc.stock-transfer`、`cc.desktop.places`。
+全部「没测到（本任务不连测试机、不部署）」，随同一次 CC 桌面版发版前在测试机实测。
+
+### 单测（12-05 补）
+
+- `companion/tests/test_master_create.py`：否掉的码不认、之后建出的同一身份照认；无税号不认有税号的同名档；无税号同名多条照建；超长名称截后比对；同税号同分店多档定不出唯一照建。
+- `companion/tests/test_dbf_writer.py`：带 `rejected_codes` 的同名旧档不复用、第二张认第一张建的；同税号同分店多档定不出唯一照建不回 AMBIGUOUS。
+- `companion/tests/test_dbf_writer_sales.py`、`test_operator_masters.py`：销项直写、代录同样不认否掉的码。
+- `companion/tests/test_new_masters.py`：每张表最多 500 行。
+- `tests/test_cc_new_masters.py`：`rejected_parties` 候选范围、带标的行不算、`apply_to_payload` 只在新建且有候选时带、进销两个映射器都按目录带；
+  ERP 并目录出任何错只记日志、冲突照常往外；`_meta_json` 超长先去 `new_masters`、其余不丢。
+- `tests/test_cowork_push_ack_created_masters.py`：`_response` 超长去掉 `new_masters` 其余照留；`_merge_new_masters` 出错回保存点记日志、冲突往外。
+- `tests/test_companion_contract.py` `ConfirmedNewSkipsRejectedParties`：键名、上限、标记两边一致，三处写路都传。
+
+### 残留与没做到的
+
+- 只靠目录重算候选：同一对方第一张建出的档在**下一次定时读回之后**就不再带标，若此时账套记忆仍是「新建」（服务端分支
+  `pearnly/erp-account-suggest` 的 `written_new_party` 没合入时），第二张会把它算成否掉的、照建一个重复档——方向是「多建一个档」，
+  不会记错对方；与 main 现状（`confirmed_new` 一律新建）相同。`written_new_party` 合入后记忆改成那个码，不再走这条路。
+- 人在另一张单的题里看到并否掉的恰好是回执并进来的（带标）同名档、而记忆还是「新建」：理论上存在，实际要同一归类键先记过「新建」又出题，
+  当前出题条件下碰不到。
+- 实机、测试机、Frappe 站点安装未做。
