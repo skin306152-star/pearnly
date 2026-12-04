@@ -15,4 +15,14 @@
 ## 真机（窗口5 接手 2，12-04，ERP 车 38fb1f07a 含本分支 05c3ad38a..0a7c2bed3）
 - 第 0 步：测试机1 `C:\PearnlyExpress\68EXP\TEST` = 办公室账套服务器上 69EXP 测试套 只读副本，ISPRD 前移一年（2025–2026），SCCOMP 只留 TEST；服务端认成同公司 2025 年度本。
 - 第 1 步 通过：原年度小票 SALE-2026-231319（sold_at 2025-12-20）→ 日汇总 PDS-2026-231320（HS）按日期选中 2025 那本，CC 写成 written。
-- 第 2、3 步（新年度退货：对话内 / 对话外核 `refund.cross_year`、`against_book` = 68EXP 路径、客户档从原年度复制）未做：测试机1 04:30–10:00 归 A 层实测，之后再排。68EXP 副本留在测试机1 C 盘（复测时把它加回 CC 位置）。
+- 第 2、3 步（窗口5 接手 3，12-04，同一 ERP 车，测试机1 CC 1.12.27）：
+  - 原年度 HS 重开：小票 SALE-2026-231323（2025-12-21，PN00055 一件 99.00）→ PDS-2026-231324 写进 68EXP\TEST HS681221-001。
+    （第 1 步那张 SALE-2026-231319 的物料没有 Express 码，退货报 pos_refund_items_invalid，是测试数据问题，弃用。）
+  - 第 3 步（对话外）通过：退货小票 SALE-2026-231325（2026-12-04，退 SALE-2026-231323）→ PDS-2026-231326；载荷 `refund.cross_year = true`、
+    `against_book` = 原年度 68EXP\TEST（单上记的本对话账套是新年度那本，仍指原年度）；写入读回新年度那本 SR691204-001：RECTYP 5、
+    SONUM HS681221-001、金额 99；STCRD PN00055、RDOCNUM AVGPR、LOCCOD 01、RETSTK Y、数量 1。
+  - 客户档从原年度复制这一支没测到：现金客户新年度本来就有（该支由照写回归插件 `refund_cross_year` 覆盖）。
+  - 第 2 步（对话内）没走通，卡在对话推送工具，不在本分支改动：
+    a) `erp_push_documents` → `api._document` → `company.require_pos` 在公司没开收银时抛错，CC 对用户说成「没找到 / 明细不完整」；
+    b) 开了收银后在对话里重推一张停在「要选择」的收银日汇总，回 `choice_needed:refund`，不认已存的选项；对话外 `push.send` 同一张直接写成。
+    两条另行登记，不挡本分支合入。
