@@ -29,6 +29,19 @@
 | 9、10 | DMS | 没测到：测试机 DMS 栈没排上；后台兜底是共用改动（`line_lane.lane.run`），ERP / Cowork 已真机通过 |
 | — | 导出 | 没测到：只改为走共用 `language.settle`，由单测守住；部署后线上走查补 |
 
+## 产品地图真机记录（被测 77b0ef47f 与本分支 LINE 改动内容相同）
+
+真机记录 | erp.line.menu.manual | 2026-12-04 | 77b0ef47f | 三星 SM-A146P（LINE 中文）+ testerp / testcowork 实时源码 | 通过 | 富菜单「使用手册」→ 选项中文（上表 1）
+真机记录 | erp.line.postback.erp_item | 2026-12-04 | 77b0ef47f | 三星 SM-A146P（LINE 中文）+ testerp / testcowork 实时源码 | 通过 | 新物料题 → 逐项选择 → 选已有物料 → 更新复核卡全中文；取消回「已取消」（上表 3）
+真机记录 | erp.line.postback.precheck | 2026-12-04 | 77b0ef47f | 三星 SM-A146P（LINE 中文）+ testerp / testcowork 实时源码 | 通过 | 一次 3 张 → 物料题 / 排队中；答题中再发 → 排队中；取消一张接下一张的题，全中文（上表 4）
+真机记录 | erp.line.postback.erp_save | 2026-12-04 | 77b0ef47f | 三星 SM-A146P（LINE 中文）+ testerp / testcowork 实时源码 | 没测到：没在卡上点保存（不留单）；本改动只在 LINE 道开头定站点语言，不碰保存逻辑
+真机记录 | erp.line.postback.erp_cancel | 2026-12-04 | 77b0ef47f | 三星 SM-A146P（LINE 中文）+ testerp / testcowork 实时源码 | 没测到：没点卡片最下面的取消；本改动只在 LINE 道开头定站点语言，不碰取消逻辑
+真机记录 | cowork.line.postback.cowork_cancel | 2026-12-04 | 77b0ef47f | 三星 SM-A146P（LINE 中文）+ testerp / testcowork 实时源码 | 通过 | 一次 3 张复核卡逐张取消，回复中文（上表 8）
+真机记录 | cowork.line.postback.cowork_save | 2026-12-04 | 77b0ef47f | 三星 SM-A146P（LINE 中文）+ testerp / testcowork 实时源码 | 没测到：没在卡上点保存（不推送）；本改动只在 LINE 道开头定站点语言
+真机记录 | cowork.line.postback.precheck | 2026-12-04 | 77b0ef47f | 三星 SM-A146P（LINE 中文）+ testerp / testcowork 实时源码 | 没测到：一次 3 张直接出复核卡、没出题（上表 8）
+真机记录 | dms.line.menu.manual | 2026-12-04 | 77b0ef47f | 三星 SM-A146P（LINE 中文）+ testerp / testcowork 实时源码 | 没测到：测试机 DMS 栈没排上；后台兜底是共用改动，ERP / Cowork 已过
+真机记录 | dms.line.stock-report | 2026-12-04 | 77b0ef47f | 三星 SM-A146P（LINE 中文）+ testerp / testcowork 实时源码 | 没测到：测试机 DMS 栈没排上；后台兜底是共用改动，ERP / Cowork 已过
+
 ## 共用件连带回归（12-04 CC 修复收尾，`python3 scripts/check-impact.py`：line 18 个入口、exports 5 个入口）
 
 | 入口 | 结果 |
