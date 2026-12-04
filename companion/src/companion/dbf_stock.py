@@ -742,9 +742,12 @@ def _verify(account_dir, docnum: str, line_count: int, total: Decimal, posted: L
         head.close()
     if len(heads) != 1:
         fail(f"{len(heads)} header rows", "STTRN")
+    # STCRD / GLJNLIT 只按行号读 commit 动手之后追加的尾部（本批的 + 别人同时新存的同号行），不经索引：Express 抢这两张表的
+    # 索引锁只试一次，撞上 STCRD 报 -120、撞上 GLJNLIT 静默丢整张单的分录（12-04 两台实测）。不在读回期间才照旧按索引读
     table = _open(account_dir, "STCRD", dbf.READ_ONLY)
     try:
-        rows = [r for r in stock_location.rows_where(account_dir, table, "STCRD", "DOCNUM", {docnum})
+        tail = W.own_and_tail(table, "STCRD", "DOCNUM", docnum)
+        rows = [r for r in (stock_location.rows_where(account_dir, table, "STCRD", "DOCNUM", {docnum}) if tail is None else tail)
                 if (r.DOCNUM or "").strip() == docnum]
         signed = sum((_dec(r.XTRNVAL) * (-1 if (r.POSOPR or "").strip() == S.STCRD_POSOPR_ISSUE else 1) for r in rows),
                      Decimal(0))
@@ -754,8 +757,10 @@ def _verify(account_dir, docnum: str, line_count: int, total: Decimal, posted: L
         fail(f"{len(rows)} detail rows worth {signed}, expected {line_count} worth {total}", "STCRD")
     entries = _open(account_dir, "GLJNLIT", dbf.READ_ONLY)
     try:
+        tail = W.own_and_tail(entries, "GLJNLIT", "VOUCHER", docnum)
         got = sorted(((r.TRNTYP or "").strip(), (r.ACCNUM or "").strip(), _q2(r.AMOUNT))
-                     for r in stock_location.rows_where(account_dir, entries, "GLJNLIT", "VOUCHER", {docnum})
+                     for r in (stock_location.rows_where(account_dir, entries, "GLJNLIT", "VOUCHER", {docnum})
+                               if tail is None else tail)
                      if (r.VOUCHER or "").strip() == docnum)
     finally:
         entries.close()

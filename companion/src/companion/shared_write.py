@@ -423,9 +423,13 @@ def _result(text: str, ops: Sequence[Op]) -> Applied:
     headers = [line[len("hdr="):] for line in text.splitlines() if line.startswith("hdr=")]
     if headers:
         applied.notes["hdr"] = headers
+    # 每张追加表一段索引写锁（idx=表:W:持锁us，含放锁时写回页面；12-04 照写锁窗口）：Express 抢索引锁只试一次，这段越短越好
+    indexes = [line[len("idx="):] for line in text.splitlines() if line.startswith("idx=")]
+    if indexes:
+        applied.notes["idx"] = indexes
     if values.get("held_us"):
-        log.info("[shared-write] rows held %sus, lock retries %s, headers %s", values["held_us"], values.get("lock_retries", "?"),
-                 ";".join(headers))
+        log.info("[shared-write] rows held %sus, lock retries %s, headers %s, index locks %s", values["held_us"],
+                 values.get("lock_retries", "?"), ";".join(headers), ";".join(indexes))
     return applied
 
 
@@ -727,6 +731,7 @@ def row_count(account_dir, table: str) -> Optional[int]:
 
 UNBALANCED_LOOKBACK = 2000   # 上次核对之后最多回看这么多行（隔太久没写的账套，第一次只看最近的）
 UNBALANCED_REMEMBER = 500    # 已报过的凭证号记这么多个（同一张只报一次）
+VOUCHER_BACK = 300           # 不平的凭证在起点前按行号回看这么多行取全（Express 一张凭证的分录连着追加，远小于此）
 
 
 def express_unbalanced(account_dir, since: int, ours, *, recheck: float = RECHECK_SECONDS, sleep=None) -> List[str]:
@@ -735,10 +740,11 @@ def express_unbalanced(account_dir, since: int, ours, *, recheck: float = RECHEC
     - 看的范围：从「上次核对读到的行」（``PEARNLY.DOCNO`` 用途 unbalanced，最多回看 :data:`UNBALANCED_LOOKBACK` 行）与 ``since``
       （本次 commit 动手前的行数）较早的那个起，到现在的尾部；不是我们追加的（``ours``：行号）未删行。上次核对时 Express 还没存完、
       窗口外才落最后一行的凭证，这次照样看得到（主会话 12-04）。
-    - 看起来不平的凭证按 VOUCHER 索引取它的全部行重算（跨过起点的凭证不误报）；第一次有不平的等 ``recheck`` 秒再看一次。
+    - 看起来不平的凭证在起点前回看 :data:`VOUCHER_BACK` 行（按 DBF 顺序，不经索引：Express 抢 GLJNLIT 索引锁只试一次、撞上就丢
+      整张单的分录，12-04 两台实测）取它的全部未删行重算（跨过起点的凭证不误报）；第一次有不平的等 ``recheck`` 秒再看一次。
     - 同一张凭证只报一次：报过的记进 ``PEARNLY.DOCNO``，之后不再报。
     只读尾部、不扫整表、不进持锁窗口；读不了表回空（不影响这笔）。"""
-    from . import cdx_lookup, docno
+    from . import docno
 
     path = Path(account_dir) / f"{JOURNAL}.DBF"
 
@@ -756,10 +762,11 @@ def express_unbalanced(account_dir, since: int, ours, *, recheck: float = RECHEC
     def scan(table, start: int, reported: set) -> Dict[str, List[Decimal]]:
         rows = [table[index] for index in range(start, len(table)) if index + 1 not in ours]
         bad = {v: pair for v, pair in sums_of(table, rows).items() if pair[0] != pair[1] and v not in reported}
-        for voucher in list(bad):
-            found = cdx_lookup.find(account_dir, JOURNAL, "VOUCHER", voucher)
-            if found is not None:   # 按索引取这张凭证的全部未删行重算（起点之前的行也算进来）
-                whole = sums_of(table, [r for r in cdx_lookup.records(table, found) if recno(r) not in ours])
+        if bad:   # 起点前回看一段（按行号直读，不经索引），把跨过起点的凭证的全部未删行算进来重算
+            back = [table[index] for index in range(max(0, start - VOUCHER_BACK), start)
+                    if index + 1 not in ours and str(table[index]["VOUCHER"] or "").strip() in bad]
+            whole = sums_of(table, back + rows)
+            for voucher in list(bad):
                 pair = whole.get(voucher)
                 if pair is None or pair[0] == pair[1]:
                     bad.pop(voucher)
@@ -800,6 +807,140 @@ def express_unbalanced(account_dir, since: int, ours, *, recheck: float = RECHEC
     return [f"{voucher}: Dr {dr:.2f} Cr {cr:.2f}" for voucher, (dr, cr) in sorted(bad.items())][:40]
 
 
+# 写入时段内别人（Express）新存、但分录整张缺了的单（12-04 两台实测：Express 抢 GLJNLIT 索引 / 表头锁只试一次，撞上就静默丢掉整张单
+# 的分录、不报错；抢 STCRD 索引锁撞上报 -120，留下只有单头的半张单）：随回执 ``notes.express_no_lines = ["单号: 说明", …]`` 回云端，
+# 服务端与借贷不平同一句展示（窗口4 ba40eb090）。
+NOTE_EXPRESS_NO_LINES = "express_no_lines"
+HEAD_TABLE = "GLJNL"                         # 凭证头
+DOC_TABLES = ("ARTRN", "APTRN", "STTRN")     # 会过账的业务单：Express 自动过账的凭证号 = 单号
+MISSING_BACK = 20                            # 起点前再看几行：Express 可能在我们记下行数之前就追加了单头
+MISSING_REMEMBER = 200                       # 已报过的单号记这么多个（同一张只报一次）
+
+
+def heads_since(account_dir) -> Dict[str, int]:
+    """commit 动手前凭证头与业务单表的行数（只读表头 8 字节）：写后核「有单头 / 凭证头而无分录」的起点。"""
+    out = {}
+    for table in (HEAD_TABLE,) + DOC_TABLES + (JOURNAL,):
+        number = row_count(account_dir, table)
+        if number is not None:
+            out[table] = number
+    return out
+
+
+def express_missing(account_dir, since: Dict[str, int], ours: Dict[str, set], *, recheck: float = RECHECK_SECONDS,
+                    sleep=None) -> List[str]:
+    """写入时段内别人新存的单里分录整张缺了的 → ["凭证号: no lines" / "单号: no voucher", …]（各 ≤80 字，最多 40 条）。
+
+    - 有凭证头无分录：``GLJNL`` 起点（``since``，再往前 :data:`MISSING_BACK` 行）之后别人新存的未删凭证头，``GLJNLIT`` 同一段
+      （起点前回看 :data:`VOUCHER_BACK` 行）里没有它的未删分录。
+    - 有业务单无凭证：``ARTRN`` / ``APTRN`` / ``STTRN`` 起点之后别人新存的未删单，``GLJNL`` 里没有同号的未删凭证头；只看这个单号前缀
+      （字母部分）在 GLJNL 近 :data:`UNBALANCED_LOOKBACK` 行里出现过的（这类单在这本账套里会过账；不过账的单不误报）。
+    全按 DBF 顺序读尾部、不经索引、不进持锁窗口；有缺的等 ``recheck`` 秒再看一次（Express 可能正存到一半）；同一张只报一次
+    （``PEARNLY.DOCNO`` 用途 missing）。读不了表回空（不影响这笔）。"""
+    from . import docno
+
+    def opened(table: str):
+        path = Path(account_dir) / f"{table}.DBF"
+        if not path.is_file():
+            return None
+        t = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+        t.open(dbf.READ_ONLY)
+        return t
+
+    def text(row, field: str) -> str:
+        return str(row[field] or "").strip()
+
+    def prefix(number: str) -> str:
+        return "".join(ch for ch in number[:4] if ch.isalpha())
+
+    def tail(t, table: str, back: int) -> list:
+        start = max(0, min(since.get(table, len(t)), len(t)) - back)
+        mine = ours.get(table) or set()
+        return [t[index] for index in range(start, len(t)) if index + 1 not in mine and not dbf.is_deleted(t[index])]
+
+    def scan(reported: set) -> List[str]:
+        found: List[str] = []
+        heads = opened(HEAD_TABLE)
+        if heads is None:
+            return found
+        try:
+            new_heads = {text(r, "VOUCHER") for r in tail(heads, HEAD_TABLE, MISSING_BACK)} - {""}
+            first = max(0, len(heads) - UNBALANCED_LOOKBACK)
+            live_heads = set()
+            posting = set()
+            for index in range(first, len(heads)):
+                row = heads[index]
+                voucher = text(row, "VOUCHER")
+                posting.add(prefix(voucher))
+                if not dbf.is_deleted(row):
+                    live_heads.add(voucher)
+        finally:
+            heads.close()
+        if new_heads and JOURNAL in since:
+            lines = opened(JOURNAL)
+            if lines is not None:
+                try:
+                    start = max(0, min(since[JOURNAL], len(lines)) - VOUCHER_BACK)
+                    have = {text(lines[i], "VOUCHER") for i in range(start, len(lines)) if not dbf.is_deleted(lines[i])}
+                finally:
+                    lines.close()
+                found += [f"{v}: no lines" for v in sorted(new_heads - have) if v not in reported]
+        for table in DOC_TABLES:
+            if table not in since:
+                continue
+            docs = opened(table)
+            if docs is None:
+                continue
+            try:
+                numbers = {text(r, "DOCNUM") for r in tail(docs, table, MISSING_BACK)} - {""}
+            finally:
+                docs.close()
+            found += [f"{n}: no voucher" for n in sorted(numbers - live_heads)
+                      if prefix(n) and prefix(n) in posting and n not in reported]
+        return found
+
+    try:
+        heads = opened(HEAD_TABLE)
+        if heads is None:
+            return []
+        try:
+            state = docno.mark(account_dir, HEAD_TABLE, "missing", heads, "VOUCHER") or {}
+        finally:
+            heads.close()
+        reported = set(state.get("reported") or [])
+        found = scan(reported)
+        if found and recheck:
+            (sleep or time.sleep)(recheck)
+            found = scan(reported)
+        if found:
+            heads = opened(HEAD_TABLE)
+            try:
+                remembered = (sorted(reported) + sorted(item.split(":")[0] for item in found))[-MISSING_REMEMBER:]
+                docno.keep(account_dir, HEAD_TABLE, "missing", heads, "VOUCHER", len(heads), reported=remembered)
+            finally:
+                heads.close()
+    except Exception:   # 核对本身出错：不影响这笔，记日志
+        log.exception("[shared-write] could not check documents saved meanwhile for missing journal lines")
+        return []
+    return [item[:80] for item in found][:40]
+
+
+def own_and_tail(table, name: str, field: str, value: str) -> Optional[list]:
+    """读回期间：已打开的 ``table``（账套表 ``name``）里 commit 动手之后追加的行（本批的 + 别人同时新存的）中 ``field`` 等于
+    ``value`` 的未删行，按行号升序。不经索引、只按行号读尾部（12-04 照写锁窗口：GLJNLIT / STCRD 的索引锁 Express 只试一次）；
+    动手前就有的同号行由写前检查（单号判重）管。不在读回期间 / 这张表没记下写前行数回 None（调用方照旧读）。"""
+    applied = _verifying.get()
+    if applied is None or name.upper() not in applied.since:
+        return None
+    start = min(applied.since[name.upper()], len(table))
+    out = []
+    for index in range(start, len(table)):
+        row = table[index]
+        if not dbf.is_deleted(row) and str(row[field] or "").strip() == value:
+            out.append(row)
+    return out
+
+
 def commit(rec: Recorder, *, verify=None) -> Applied:
     """交一次记录器：探独占（:class:`Busy`）→ ``APPLY``（:class:`Conflict` / :class:`ApplyError` / :class:`RunnerMissing`，都已撤回）
     → ``verify(applied)`` 读回（抛任何异常 = 按撤销日志撤回后原样再抛）→ 成功丢掉撤销日志，回 :class:`Applied`。
@@ -814,6 +955,7 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
     if held:
         raise Busy(held)
     since = row_count(rec.account_dir, JOURNAL) if JOURNAL in tables(ops) else None
+    missing_since = heads_since(rec.account_dir)
     before = {table: row_count(rec.account_dir, table) for table in {op.table.upper() for op in ops if isinstance(op, Append)}}
     applied = apply(rec.account_dir, ops)
     applied.since = {table: number for table, number in before.items() if number is not None}
@@ -839,6 +981,13 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
         if others:
             log.warning("[shared-write] vouchers saved meanwhile do not balance: %s", others)
             applied.notes[NOTE_EXPRESS_UNBALANCED] = others
+    mine: Dict[str, set] = {}
+    for table, number in applied.appended:
+        mine.setdefault(table.upper(), set()).add(number)
+    missing = express_missing(rec.account_dir, missing_since, mine)
+    if missing:
+        log.warning("[shared-write] documents saved meanwhile have no journal lines: %s", missing)
+        applied.notes[NOTE_EXPRESS_NO_LINES] = missing
     return applied
 
 
