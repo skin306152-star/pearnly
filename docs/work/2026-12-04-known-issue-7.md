@@ -29,4 +29,17 @@
 | 9、10 | DMS | 没测到：测试机 DMS 栈没排上；后台兜底是共用改动（`line_lane.lane.run`），ERP / Cowork 已真机通过 |
 | — | 导出 | 没测到：只改为走共用 `language.settle`，由单测守住；部署后线上走查补 |
 
+## 共用件连带回归（12-04 CC 修复收尾，`python3 scripts/check-impact.py`：line 18 个入口、exports 5 个入口）
+
+| 入口 | 结果 |
+|---|---|
+| erp / cowork / dms.line.webhook-sim（auto） | 由 Flows 跑，结果以本分支 Flows 为准 |
+| erp.line.chat、erp.line.collection、erp.line.item-questions、erp.line.precheck-questions、cowork.line.chat | 通过（上表 1–4、6） |
+| erp.line.stocktake | 部分通过（上表 5，扫码没测到：本改动只动语言） |
+| cowork.line.item-questions、cowork.line.precheck-questions | 没触发 / 部分（上表 7、8），语言中文 |
+| dms.line.chat、dms.line.scheduled、dms.roster.line-oa | 没测到：测试机 DMS 栈没排上；改动只在 `lane.run` 开头定站点语言，ERP / Cowork 已过 |
+| erp.line.stocktake.liff-camera、cowork.line.stocktake.liff-camera、shared.desk.liff-boot | 没测到：不经 LINE 道的语言路径，本改动不碰相机与 LIFF |
+| control.line.channel、erp.collection.server（offline） | 离线用例随闸门跑 |
+| erp.exports、shared.exports、cowork.exports、control.topup-proof | 没测到：导出只改为走共用 `language.settle`（同一函数 ERP / Cowork LINE 已过），部署后线上走查补 |
+
 旁记：ERP 收款旧卡上点「取消」静默无回复——按 0fcd47e56 设计「取消只认最新那条消息」，有意，不改。
