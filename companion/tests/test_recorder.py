@@ -483,3 +483,27 @@ def test_own_and_tail_reads_only_rows_appended_since_the_write_began(tmp_path):
         assert W.own_and_tail(t, "GLJNLIT", "VOUCHER", "RR1") is None   # 不在读回期间
     finally:
         t.close()
+
+
+def test_old_voucher_heads_before_the_window_are_not_reported_and_a_quiet_book_reads_nothing(tmp_path, monkeypatch):
+    """提速验收 12-04：复制出的大账套尾部是旧凭证头、分录远在回看段外，不能报「no lines」；别人这段时间没存任何行就不读表。"""
+    folder = _heads_book(tmp_path)
+    _add(folder, "GLJNL", {"VOUCHER": "Z00000481700", "CREBY": "OLD"})   # 起点之前就有、分录不在 GLJNLIT 尾部
+    monkeypatch.setattr(W.time, "sleep", lambda s: pytest.fail("no recheck expected"))
+    from companion import docno
+
+    real_mark = docno.mark
+    marked = []
+    monkeypatch.setattr(docno, "mark", lambda *a, **k: marked.append(a[2]) or real_mark(*a, **k))
+    applied = _write_one(folder, "RR1")   # 别人这段时间没存任何行：缺分录检查不开表
+    assert W.NOTE_EXPRESS_NO_LINES not in applied.notes and "missing" not in marked
+    real = W.apply
+
+    def express_saves_meanwhile(account_dir, ops):
+        applied = real(account_dir, ops)
+        _add(folder, "ARTRN", {"DOCNUM": "SO0000009", "NETAMT": 5})   # 有人存了一张不过账的单：要读，但旧凭证头不报
+        return applied
+
+    monkeypatch.setattr(W, "apply", express_saves_meanwhile)
+    applied = _write_one(folder, "RR2")
+    assert W.NOTE_EXPRESS_NO_LINES not in applied.notes and "missing" in marked
