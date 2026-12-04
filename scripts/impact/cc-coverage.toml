@@ -30,6 +30,10 @@ erp_direct = "closed:11-24 真机首测端到端没通：云端那份 CC 没有�
 erp_operator = "closed:11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口在正式部署不显示（cloud_entry）"
 
 # 引导相关、但不对应某一格的流程 / 真机记录 / 验收场景（写为什么）
+[unlinked.flows]
+"cc.attach-delete" = "验的是对话页添加文件、删除对话；没选业务带文件时开出的引导卡只核对开出、不交模型、随对话删除，不走哪项业务从题到结果"
+"cowork.cc.attach-delete" = "同 cc.attach-delete（Cowork）：验添加文件与删除对话，引导卡只核对开出、不交模型、随对话删除"
+
 [unlinked.records]
 "guided-core.erp-cc" = "只验接线后新对话照常回复、控制台 0 报错（本分支不加界面），不是哪项业务的引导"
 
