@@ -269,6 +269,21 @@ class Locations(unittest.TestCase):
         own = {"direction": "purchase", "items": [{"name": "ของอื่น", "item_mode": "stock_item", "loccod": "30"}]}
         C.apply_to_payload(own, applied)                                                       # 行上自带仓：照写
 
+    def test_the_guard_matches_long_names_and_covers_lines_the_rule_did_not_see(self):
+        # 代码审查 12-05：长品名按前 50 字对上已定的仓；规则一行库存行都没认出来时，多仓照样核载荷里的库存行
+        long = "น้ำแข็ง" * 12
+        applied = {"multi_warehouse": True, "location_settled": {C.norm_name(long[:50]): "30"},
+                   "locations": {C.norm_name(long[:50]): "30"}}
+        payload = {"direction": "purchase", "items": [{"name": long, "item_mode": "stock_item"}]}
+        C.apply_to_payload(payload, applied)
+        self.assertEqual(payload["items"][0]["loccod"], "30")
+        result = C.resolve(purchase(posting_payment_manual="credit", items=[]), direction="purchase", posting_kind=None,
+                           config={**CONFIG, "reported_warehouses": WAREHOUSES}, remembered={}, account_resolved=True)
+        self.assertTrue(result["applied"].get("multi_warehouse"))
+        with self.assertRaises(C.LocationUndecided):
+            C.apply_to_payload({"direction": "purchase", "items": [{"name": "X", "item_mode": "stock_item"}]},
+                               result["applied"])
+
     def test_an_open_item_question_is_answered_before_its_warehouse_is_asked(self):
         # 存货对照还在问（行没声明、名字对不上）：答了才知道是不是库存行，这一轮不问仓；答成存货重判再按行问（12-05 起按行问）
         items = [{"name": "ของใหม่", "qty": "1", "price": "5", "subtotal": "5"}]

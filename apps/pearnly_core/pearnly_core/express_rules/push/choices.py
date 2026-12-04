@@ -522,7 +522,12 @@ def _locations(config, lines, direction, tax, name, remembered, chosen, used, ap
     多仓时把每一行定下的仓（含主仓）记进 ``applied["location_settled"]``、标 ``applied["multi_warehouse"]``，交单前
     `apply_to_payload` 据此兜底：有库存行没定仓就拒绝出载荷，任何入口漏问都不会按主仓写。"""
     rows = warehouses_in_use(config.get("reported_warehouses"))
-    if not rows or not lines:
+    if not rows:
+        return
+    # 多仓就标上（哪怕规则这边一行库存行都没认出来）：交单前兜底按载荷本身逐行核，映射器认成库存的行没定仓一样拒（代码审查 12-05）
+    applied["multi_warehouse"] = True
+    applied["location_settled"] = {}
+    if not lines:
         return
     codes = _codes(rows)
     main = main_warehouse(config.get("reported_warehouses"))
@@ -550,7 +555,6 @@ def _locations(config, lines, direction, tax, name, remembered, chosen, used, ap
         settled[norm] = value
         if value != main:
             picked[norm] = value
-    applied["multi_warehouse"] = True
     applied["location_settled"] = settled
     if picked:
         applied["locations"] = picked
@@ -817,6 +821,11 @@ def _service_vat(fields, posting_kind, config, applied, needed, chosen, used, ex
                        "options": [{"code": code} for code in service_vat.OPTIONS], "current": ""})
 
 
+def _line_key(name) -> str:
+    """载荷行 → `_locations` 记仓用的键（同那里的取法：去空白、前 50 字、规整；长品名两边才对得上，代码审查 12-05）。"""
+    return norm_name(str(name or "").strip()[:50])
+
+
 class LocationUndecided(ValueError):
     """多仓账套里有库存行没定仓（`apply_to_payload` 交单前兜底）：调用方当「要人选」停下，不写。"""
 
@@ -862,13 +871,13 @@ def apply_to_payload(payload: Dict[str, Any], applied: Mapping[str, Any]) -> Dic
         settled = applied.get("location_settled") or {}
         for item in payload.get("items") or []:
             if str(item.get("item_mode") or "") in common.STOCK_ITEM_MODES and not item.get("loccod") \
-                    and norm_name(item.get("name")) not in settled:
+                    and _line_key(item.get("name")) not in settled:
                 raise LocationUndecided(str(item.get("name") or ""))
     locations = applied.get("locations") or {}
     if locations:
         # 多仓账套选定的仓（只放了非主仓）：写在库存行上，`finalize_payload` 见行上 ``loccod`` 盖载荷 4（CC 校验在仓库代码表里）
         for item in payload.get("items") or []:
-            code = locations.get(norm_name(item.get("name")))
+            code = locations.get(_line_key(item.get("name")))
             if code and not item.get("loccod") and str(item.get("item_mode") or "") in common.STOCK_ITEM_MODES:
                 item["loccod"] = str(code)[:4]
     value = service_vat.chosen_value(applied.get(service_vat.KIND))
