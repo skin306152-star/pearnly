@@ -217,6 +217,15 @@ class WritePlanTests(unittest.TestCase):
         self.assertEqual((out["status"], out["documents"]), ("ready", ["D003"]))
         self.assertEqual([item["doc_id"] for item in out["skipped"]], ["D007"])
 
+    def test_documents_left_out_this_time_stay_listed_when_the_plan_is_limited(self):
+        # 12-04 真机：开始前说 11 张这次不录，建计划时模型带了 documents，复述成「没有跳过的单据」：说过不录的照列、带原因
+        operator_api = sys.modules["pearnly_core.express_operator.api"]
+        operator_api.waiting = lambda company, period, again, task="": (
+            ["D001", "D003"], {}, [{"doc_id": "D002", "reason": "left_out"}, {"doc_id": "D007", "reason": "moved_to_not_entered"}])
+        out = self.plan(documents=["D001"])
+        self.assertEqual((out["status"], out["documents"]), ("ready", ["D001"]))
+        self.assertEqual([(item["doc_id"], item["reason"]) for item in out["skipped"]], [("D002", "left_out")])
+
     def test_an_operator_plan_takes_the_whole_waiting_list_not_only_a_loaded_page(self):
         # 第 4 项同一个口子：代录的单由服务端按完整待录清单定，51 张起也在；跳过的列原因
         out = self.plan()

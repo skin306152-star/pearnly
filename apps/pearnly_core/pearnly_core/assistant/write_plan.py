@@ -227,7 +227,9 @@ def make(tool_input) -> dict:
         if only:
             # 只写这几张（12-03：任务开始后用户说「那张也录」，CC 问过、用户同意现在录，只录那几张；清单外的照旧不写）
             doc_ids = [doc_id for doc_id in doc_ids if doc_id in only]
-            held = [item for item in held if str(item.get("doc_id")) in only]
+            # 用户说过这次不录的（left_out）照列、带原因：模型建计划时带了 documents 也不能让它们从复述里消失（12-04 真机：
+            # 跳过 11 张后建计划，复述成「没有跳过的单据」）
+            held = [item for item in held if str(item.get("doc_id")) in only or item.get("reason") == SKIP_LEFT_OUT]
         again = [doc_id for doc_id in again if doc_id in doc_ids]
         skipped_first = held
     else:

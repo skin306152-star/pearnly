@@ -199,8 +199,8 @@ CORE_TOOLS = [
                     "this conversation's account set is not decided yet, not writable), and into which company and "
                     "account set(s). In an operator "
                     "conversation it takes this task's whole waiting list (give again for documents already "
-                    "entered that the user explicitly wants entered again; give documents only to enter just those, "
-                    "e.g. the not_in_task ones the user agreed to enter now); in a direct-write conversation give "
+                    "entered that the user explicitly wants entered again; leave documents out, except after the task has "
+                    "started to enter just the not_in_task ones the user agreed to enter now); in a direct-write conversation give "
                     "documents, the ones the user wants written. Settle the questions first with pearnly_guide. Then say the plan back in one sentence and wait for the user's reply; "
                     "writing starts only with pearnly_write_start after the user answers. A new plan replaces the one "
                     "not yet started.",
