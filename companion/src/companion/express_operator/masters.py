@@ -89,14 +89,14 @@ def _plan(payload: Dict, account_dir: Path, side: str) -> _Plan:
         code, name, tax, branch = entry.supplier_code, entry.supplier_name, entry.supplier_tax_id, entry.supplier_branch
         confirmed, find, dup = (entry.supplier_confirmed_new, master_create.find_supplier_code,
                                 master_create.suspected_supplier_dup)
-        confirmed_find = master_create.find_confirmed_new_supplier_code
+        confirmed_find, rejected = master_create.find_confirmed_new_supplier_code, entry.supplier_rejected_codes
     else:
         entry = build_sales_entry(payload)
         table, column = "ARMAS", "CUSCOD"
         code, name, tax, branch = entry.customer_code, entry.customer_name, entry.customer_tax_id, entry.customer_branch
         confirmed, find, dup = (entry.customer_confirmed_new, master_create.find_customer_code,
                                 master_create.suspected_customer_dup)
-        confirmed_find = master_create.find_confirmed_new_customer_code
+        confirmed_find, rejected = master_create.find_confirmed_new_customer_code, entry.customer_rejected_codes
     plan = _Plan(side, entry)
     if code:
         plan.party_code = code
@@ -106,7 +106,9 @@ def _plan(payload: Dict, account_dir: Path, side: str) -> _Plan:
     elif name:
         # 人已确认新建（confirmed_new）：只认「要建的这一条已经在了」（同一对方连着两张都带 confirmed_new，第二张用第一张建的，
         # 12-04）；没有才建。worker 持着账套写者锁（PEARNLY.LCK）调 prepare，找与建之间别的电脑写不进来
-        found = (confirmed_find if confirmed else find)(account_dir, tax, name, branch=branch) or ""
+        # 人选新建时账套里已有的同一身份候选（载荷 rejected_codes，12-05）一律不认；同一身份定不出唯一照建
+        found = ((confirmed_find(account_dir, tax, name, branch=branch, rejected=rejected) if confirmed
+                  else find(account_dir, tax, name, branch=branch)) or "")
         if found:
             plan.party_code = found
         elif not confirmed and dup(account_dir, entry):

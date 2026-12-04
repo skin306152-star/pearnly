@@ -394,14 +394,24 @@ def write_sale(
     try:
         # 人已确认新建(confirmed_new):不走级联找档,只认「要建的这一条已经在了」(同一对方连着两张都带 confirmed_new,
         # 第二张复用第一张建的档,12-04)。worker 持着账套写者锁(PEARNLY.LCK)调到这里,找与建之间别的电脑写不进来
-        find = (master_create.find_confirmed_new_customer_code if entry.customer_confirmed_new
-                else master_create.find_customer_code)
-        existing_code = entry.customer_code or find(
-            account_dir,
-            entry.customer_tax_id,
-            entry.customer_name,
-            branch=entry.customer_branch,
-        )
+        # 人选新建时账套里已有的同一身份候选(载荷 rejected_codes,12-05)一律不认;同一身份定不出唯一照建,不转人工
+        if entry.customer_code:
+            existing_code = entry.customer_code
+        elif entry.customer_confirmed_new:
+            existing_code = master_create.find_confirmed_new_customer_code(
+                account_dir,
+                entry.customer_tax_id,
+                entry.customer_name,
+                branch=entry.customer_branch,
+                rejected=entry.customer_rejected_codes,
+            )
+        else:
+            existing_code = master_create.find_customer_code(
+                account_dir,
+                entry.customer_tax_id,
+                entry.customer_name,
+                branch=entry.customer_branch,
+            )
     except master_create.AmbiguousPartyMatch as exc:
         # 连锁同税号多档且分店号/名字定不出唯一 → 转人工,绝不静默记到总店头上。
         return DbfWriteResult(False, error_code=ERR_CUSTOMER_AMBIGUOUS, error=str(exc))

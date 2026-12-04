@@ -899,3 +899,16 @@ def test_confirmed_new_customer_twice_creates_one_record(datat):
     assert r1.created_party and not r2.created_party
     assert r2.party_code == r1.party_code
     assert len(_rows(datat, "ARMAS", TAXID="0105500099988")) == 1
+
+
+def test_confirmed_new_customer_skips_rejected_codes(datat):
+    """人否掉的客户档（载荷 rejected_codes，12-05）不复用，照建；第二张认第一张建的。"""
+    cus = {"code": "", "name": "บริษัท ยืนยันใหม่ จำกัด", "tax_id": "0105500099988", "prename": "บริษัท",
+           "customer_new": True, "confirmed_new": True}
+    r1 = WS.write_sale(_sale(ref_no="RJ-1", customer=cus), datat, allowed_sets=("DATAT",), selected_dir=str(datat),
+                       make_backup=False)
+    assert r1.ok, r1.error
+    r2 = WS.write_sale(_sale(ref_no="RJ-2", customer={**cus, "rejected_codes": [r1.party_code]}), datat,
+                       allowed_sets=("DATAT",), selected_dir=str(datat), make_backup=False)
+    assert r2.ok, r2.error
+    assert r2.created_party and r2.party_code != r1.party_code

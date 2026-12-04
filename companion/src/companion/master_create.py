@@ -24,7 +24,7 @@ import datetime as _dt
 import difflib
 from decimal import Decimal
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Iterable, List, Optional, Tuple
 
 import dbf
 
@@ -352,38 +352,43 @@ def _find_confirmed_new(
     tax_id: str,
     core_name: str,
     branch: str = "",
+    rejected: Iterable[str] = (),
     rec=None,
 ) -> Optional[str]:
     """人已确认「新建对方档」（载荷 ``confirmed_new``）时，建之前只找「要建的这一条已经在了」（12-04）。
 
     同一对方连着交两张、都带 ``confirmed_new``：第一张建好后第二张若照旧跳过找档，账套里就多出一个重复档。这里只认
     与这次要建的档身份完全相同的现有档，不走 :func:`_find_code` 的级联、也不做疑似重复（人已确认新建）：
+    - ``rejected``：服务端随对方块下发的、人选「新建」时账套里已有的同一身份候选（载荷 ``rejected_codes``，12-05）——人选新建
+      就是说「不是这几家」，一律不认。旧服务端不带就是空，靠下面两条最低限度规则。
     - 有税号：同税号 + 同分店（分店照建档同一口径规整：载荷 ``_branch_no``，没给 = 总店 ``00000``；档上 ``ORGNUM``）。
-      同税号同分店多档 → 核心名精确取唯一，仍多 → ``AmbiguousPartyMatch`` 转人工；不同分店照建。
-    - 没税号：核心名精确（去法人前缀、空白归一，同 :func:`_find_code` 的名字判据），取第一条。名字相近但不同照建。
-    只认还算数的档（``S.live_rows``）。照写：盘上的行之后再看本单待追加的行（``rec`` 或当前记录器，同 :func:`_find_code`；同一个
-    记录器里先建的那条，后一张同一对方照样认到、不重复建）。调用方持着账套写者锁（``PEARNLY.LCK``，worker 写账线），找与建之间
-    别的电脑写不进来。
+      同税号同分店多档 → 核心名精确取唯一；仍定不出唯一就照建（不转人工：人已确认新建，转人工再选「新建」会原样再来一遍）。
+      不同分店照建。
+    - 没税号：只认税号也为空、核心名精确（去法人前缀、空白归一，同 :func:`_find_code` 的名字判据）的档，且只有一条才认；
+      同名多条照建（定不出是哪一条）。名字相近但不同照建。
+    名称比对前两边都截到建档时的长度（``_MAX_NAME``，建出的档名就是截过的）。只认还算数的档（``S.live_rows``）。
+    照写：盘上的行之后再看本单待追加的行（``rec`` 或当前记录器，同 :func:`_find_code`）——同一个记录器里先建的那条，后一张同一对方
+    照样认到、不重复建。调用方持着账套写者锁（``PEARNLY.LCK``，worker 写账线），找与建之间别的电脑写不进来。
     """
     rec = _active(rec)
-    tax = (tax_id or "").strip()
-    name = _norm_space(core_name)
+    tax = (tax_id or "").strip()[:_MAX_TAXID]
+    name = _norm_space((core_name or "")[:_MAX_NAME])
     want_branch = _branch_no(branch) or "00000"
+    skip = {str(code or "").strip() for code in rejected or ()} - {""}
     hits: List[Tuple[str, str]] = []  # (code, 归一名)
-    by_name = None
 
     def scan(rows, branch_of):
-        nonlocal by_name
         for r in rows:
             code = (r.get(codefield) or "").strip()
-            if not code:
+            if not code or code in skip:
                 continue
-            row_name = _norm_space(r.get(namefield) or "")
+            row_name = _norm_space((r.get(namefield) or "")[:_MAX_NAME])
+            row_tax = (r.get("TAXID") or "").strip()
             if tax:
-                if (r.get("TAXID") or "").strip() == tax and branch_of(r) == want_branch:
+                if row_tax == tax and branch_of(r) == want_branch:
                     hits.append((code, row_name))
-            elif name and by_name is None and row_name == name:
-                by_name = code
+            elif name and not row_tax and row_name == name:
+                hits.append((code, row_name))
 
     t = _open(account_dir, table, dbf.READ_ONLY)
     try:
@@ -392,16 +397,10 @@ def _find_confirmed_new(
         t.close()
     # 本单待追加的对方档（同一个记录器里先建的）：排在盘上的行之后，同建档后的物理行序
     scan(_pending(rec, table), lambda r: S.orgnum_to_branch5(r.get("ORGNUM") or 0))
-    if not tax:
-        return by_name
-    if not hits:
-        return None
     if len(hits) == 1:
         return hits[0][0]
-    named = [c for c, n in hits if name and n == name]
-    if len(named) == 1:
-        return named[0]
-    raise AmbiguousPartyMatch(table, tax, [c for c, _ in hits])
+    named = [c for c, n in hits if tax and name and n == name]
+    return named[0] if len(named) == 1 else None
 
 
 def _ap_acc_from_lines(lines, fallback: str) -> str:
@@ -563,20 +562,20 @@ def find_customer_code(
 
 
 def find_confirmed_new_supplier_code(
-    account_dir: Path, tax_id: str, name: str, branch: str = ""
+    account_dir: Path, tax_id: str, name: str, branch: str = "", rejected: Iterable[str] = ()
 ) -> Optional[str]:
-    """人已确认新建供应商时，要建的这一条是否已在（见 :func:`_find_confirmed_new`）。"""
+    """人已确认新建供应商时，要建的这一条是否已在（见 :func:`_find_confirmed_new`；``rejected`` = 载荷 ``rejected_codes``）。"""
     return _find_confirmed_new(
-        account_dir, "APMAS", "SUPCOD", "SUPNAM", tax_id, _strip_prename(name), branch
+        account_dir, "APMAS", "SUPCOD", "SUPNAM", tax_id, _strip_prename(name), branch, rejected
     )
 
 
 def find_confirmed_new_customer_code(
-    account_dir: Path, tax_id: str, name: str, branch: str = ""
+    account_dir: Path, tax_id: str, name: str, branch: str = "", rejected: Iterable[str] = ()
 ) -> Optional[str]:
-    """人已确认新建客户时，要建的这一条是否已在（见 :func:`_find_confirmed_new`）。"""
+    """人已确认新建客户时，要建的这一条是否已在（见 :func:`_find_confirmed_new`；``rejected`` = 载荷 ``rejected_codes``）。"""
     return _find_confirmed_new(
-        account_dir, "ARMAS", "CUSCOD", "CUSNAM", tax_id, _strip_prename(name), branch
+        account_dir, "ARMAS", "CUSCOD", "CUSNAM", tax_id, _strip_prename(name), branch, rejected
     )
 
 
@@ -775,8 +774,11 @@ def ensure_supplier(
     branch = _branch_no(getattr(entry, "supplier_branch", ""))
     # 人已确认新建（confirmed_new）：不走级联找档、不判疑似重复，只认「要建的这一条已经在了」（同一对方连着两张都带
     # confirmed_new 时第二张复用第一张建的，12-04；同一个记录器里先建的也认）
-    find = _find_confirmed_new if getattr(entry, "supplier_confirmed_new", False) else _find_code
-    found = find(account_dir, "APMAS", "SUPCOD", "SUPNAM", entry.supplier_tax_id, core, branch, rec)
+    if getattr(entry, "supplier_confirmed_new", False):
+        found = _find_confirmed_new(account_dir, "APMAS", "SUPCOD", "SUPNAM", entry.supplier_tax_id, core, branch,
+                                    rejected=getattr(entry, "supplier_rejected_codes", ()), rec=rec)
+    else:
+        found = _find_code(account_dir, "APMAS", "SUPCOD", "SUPNAM", entry.supplier_tax_id, core, branch, rec)
     if found:
         return found
 
@@ -849,8 +851,13 @@ def ensure_customer(
     # 同 ensure_supplier:entry 是 duck-typed 接口,getattr 兼容无 branch 字段的调用方。
     branch = _branch_no(getattr(entry, "customer_branch", ""))
     # 人已确认新建（confirmed_new）：只认「要建的这一条已经在了」，同 ensure_supplier（12-04）
-    find = _find_confirmed_new if getattr(entry, "customer_confirmed_new", False) else _find_code
-    found = None if wanted else find(account_dir, "ARMAS", "CUSCOD", "CUSNAM", entry.customer_tax_id, core, branch, rec)
+    if wanted:
+        found = None
+    elif getattr(entry, "customer_confirmed_new", False):
+        found = _find_confirmed_new(account_dir, "ARMAS", "CUSCOD", "CUSNAM", entry.customer_tax_id, core, branch,
+                                    rejected=getattr(entry, "customer_rejected_codes", ()), rec=rec)
+    else:
+        found = _find_code(account_dir, "ARMAS", "CUSCOD", "CUSNAM", entry.customer_tax_id, core, branch, rec)
     if found:
         return found
 

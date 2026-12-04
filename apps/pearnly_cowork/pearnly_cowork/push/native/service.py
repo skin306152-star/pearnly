@@ -31,6 +31,7 @@ from pearnly_core.express_rules.push import written_check
 from pearnly_core.cc_desktop.wire.ack_rules import acknowledgement, LEASE_SECONDS, MAX_ATTEMPTS, NEEDS_PERSON_CODES
 from pearnly_core.cc_desktop.wire.ack_rules import error_code as _error_code
 from pearnly_core.cc_desktop.wire import report_rules
+from pearnly_core.transaction import conflicts
 from pearnly_core.express_rules.push.referenced import used_facts
 from pearnly_cowork.push.native.contracts import (
     ACTIVE_STATUSES, LOCK_SCHEME, PushLedgerError, ReservationContext, business_identity, digest, document_identity,
@@ -883,7 +884,28 @@ def _response(branch, stage, docnum, line_modes, meta, adapter='express'):
     if masters:
         clean[report_rules.NEW_MASTERS_META] = masters
     body['meta'] = clean
+    if masters:
+        try:
+            encode(body)
+        except PushLedgerError:
+            # 加上新建主档行整份回执超过存储上限（`contracts.encode` 会拒收整份回执）：先去掉它再存，其余 meta 不丢；
+            # 目录等下一次定时读回（12-05）
+            clean.pop(report_rules.NEW_MASTERS_META)
     return body
+
+
+def _merge_new_masters(row, target, masters):
+    """回执里新建的主档行并进账套资料（`completion.new_masters`）：只是让判定早一点看见刚建的档，下一次定时读回本来就会带上，出错
+    不挡这件回执本身——回到保存点、记日志，回执照常收。数据库冲突照常往外交给整笔重来（`conflicts.is_conflict`）。"""
+    point = 'cowork_new_masters_' + uuid4().hex
+    frappe.db.savepoint(point)
+    try:
+        completion.new_masters(row, target, masters)
+    except Exception as error:
+        if conflicts.is_conflict(error):
+            raise
+        frappe.db.rollback(save_point=point)
+        frappe.log_error(title='Cowork CC receipt new masters merge failed', message=frappe.get_traceback()[-3000:])
 
 
 def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
@@ -932,7 +954,7 @@ def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
         # 录没录成都留在账套里，转人工的回执也带
         masters = (response.get('meta') or {}).get(report_rules.NEW_MASTERS_META)
         if masters:
-            completion.new_masters(row, target, masters)
+            _merge_new_masters(row, target, masters)
         if transition.status == 'success':
             completion.success(row, timestamp)
             checked = _written_check(row, target, response)

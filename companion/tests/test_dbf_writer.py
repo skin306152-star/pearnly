@@ -632,3 +632,25 @@ def test_unconfirmed_similar_name_still_goes_to_manual(datat):
     sup = {**_confirmed("ABC Tradng", tax="2222222222222"), "confirmed_new": False}
     res = _write(datat, "U-2", sup)
     assert not res.ok and res.error_code == W.ERR_SUPPLIER_DUP
+
+
+def test_confirmed_new_supplier_skips_the_rejected_same_name_record(datat):
+    """人看过同名档 S900 选了「新建」（服务端随对方块带 rejected_codes）：不复用 S900，照建（12-05）。"""
+    _seed_supplier(datat, "S900", "ชื่อซ้ำ", "", 0)
+    from companion import master_create as M
+    assert M.find_confirmed_new_supplier_code(datat, "", "ร้านชื่อซ้ำ") == "S900"   # 不带 rejected_codes 会认它
+    res = _write(datat, "RJ-1", _confirmed("ร้านชื่อซ้ำ", rejected_codes=["S900"]))
+    assert res.ok, res.error
+    assert res.created_party and res.party_code != "S900"
+    # 同一对方第二张（服务端照样带人否掉的 S900）：认第一张建的，不再建
+    again = _write(datat, "RJ-2", _confirmed("ร้านชื่อซ้ำ", rejected_codes=["S900"]))
+    assert again.ok and not again.created_party and again.party_code == res.party_code
+
+
+def test_confirmed_new_supplier_same_tax_branch_undecided_creates_instead_of_manual(datat):
+    """同税号同分店多档、名字定不出唯一：确认新建照建，不回 AMBIGUOUS（否则人再选新建又转人工，死循环）。"""
+    _seed_supplier(datat, "M001", "หนึ่ง", "0109999000011", 0)
+    _seed_supplier(datat, "M002", "สอง", "0109999000011", 0)
+    res = _write(datat, "AM-1", _confirmed("ร้านสาม", tax="0109999000011"))
+    assert res.ok, res.error
+    assert res.created_party and res.party_code not in ("M001", "M002")

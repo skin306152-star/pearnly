@@ -113,11 +113,26 @@ class PurchaseEntry:
     # 会计在复核时选了「新建供应商档」(载荷 supplier.confirmed_new):不再按税号 / 名称找旧档、
     # 不按「疑似重复」拦,照票面新建(同税号几个档里没有这一家时由人拍板 · 2026-09-28 压测)。
     supplier_confirmed_new: bool = False
+    # 人选「新建」时账套里已有的同一身份候选（载荷 supplier.rejected_codes，服务端 12-05 起带）：确认新建找「已建的这一条」时
+    # 一律不认（人选新建就是说「不是这几家」，``master_create._find_confirmed_new``）；旧服务端不带是空
+    supplier_rejected_codes: tuple = ()
     # 载荷 21（引导录入，``guided``）：赊购的到期日（佛历 YYMMDD）、现购贷的现金科目、新建供应商档的类型码与账期天数；没带都是空
     due_date_be: str = ""
     cash_account: str = ""
     supplier_type: str = ""
     supplier_payterm: Optional[int] = None
+
+
+# 载荷对方块 ``rejected_codes`` 最多认几条（同服务端 ``choices.MAX_REJECTED``）
+MAX_REJECTED_CODES = 500
+
+
+def rejected_codes(block: Dict[str, Any]) -> tuple:
+    """对方块的 ``rejected_codes``（服务端 12-05 起随 ``confirmed_new`` 带）→ 编码元组；不是列表、旧服务端不带都是空。"""
+    raw = block.get("rejected_codes") if isinstance(block, dict) else None
+    if not isinstance(raw, list):
+        return ()
+    return tuple(code for code in (str(v or "").strip() for v in raw[:MAX_REJECTED_CODES]) if code)
 
 
 def _d(v: Any) -> Optional[Decimal]:
@@ -313,6 +328,7 @@ def build_purchase_entry(payload: Dict[str, Any]) -> PurchaseEntry:
         supplier_address=str(supplier.get("address") or "").strip(),
         supplier_branch=str(supplier.get("branch") or "").strip(),
         supplier_confirmed_new=supplier.get("confirmed_new") is True,
+        supplier_rejected_codes=rejected_codes(supplier),
         ref_no=fit_ref_no(payload.get("ref_no")),
         doc_date=be_date_to_express(payload.get("docdate_be")),
         vat_period=be_period_to_express(payload.get("vat_period_be")),

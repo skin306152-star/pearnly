@@ -385,8 +385,9 @@ def build_express_payload(
             # 选定了费用科目:照会计的记法写直接科目行(STKCOD=科目),不按行建服务存货
             # (2026-09-28 压测:85 张服务票按行建出 44 个服务存货、全落兜底科目)。
             item["item_mode"] = ITEM_MODE_DIRECT
+    # 选了「新建」对方时带上人否掉的候选（rejected_codes，12-05）：按这份账套已上报的对方档目录算
     try:
-        apply_to_payload(payload, choices)
+        apply_to_payload(payload, choices, config.get("reported_suppliers"))
     except LocationUndecided:
         return fail("location_not_chosen")  # 多仓有库存行没定仓：不出载荷、不按主仓写（12-05 交单前兜底）
     return ExpressMapResult(

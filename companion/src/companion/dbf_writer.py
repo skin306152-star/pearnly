@@ -319,14 +319,24 @@ def write_purchase(
     try:
         # 人已确认新建(confirmed_new):不走级联找档,只认「要建的这一条已经在了」(同一对方连着两张都带 confirmed_new,
         # 第二张复用第一张建的档,12-04)。worker 持着账套写者锁(PEARNLY.LCK)调到这里,找与建之间别的电脑写不进来
-        find = (master_create.find_confirmed_new_supplier_code if entry.supplier_confirmed_new
-                else master_create.find_supplier_code)
-        existing_code = entry.supplier_code or find(
-            account_dir,
-            entry.supplier_tax_id,
-            entry.supplier_name,
-            branch=entry.supplier_branch,
-        )
+        # 人选新建时账套里已有的同一身份候选(载荷 rejected_codes,12-05)一律不认;同一身份定不出唯一照建,不转人工
+        if entry.supplier_code:
+            existing_code = entry.supplier_code
+        elif entry.supplier_confirmed_new:
+            existing_code = master_create.find_confirmed_new_supplier_code(
+                account_dir,
+                entry.supplier_tax_id,
+                entry.supplier_name,
+                branch=entry.supplier_branch,
+                rejected=entry.supplier_rejected_codes,
+            )
+        else:
+            existing_code = master_create.find_supplier_code(
+                account_dir,
+                entry.supplier_tax_id,
+                entry.supplier_name,
+                branch=entry.supplier_branch,
+            )
     except master_create.AmbiguousPartyMatch as exc:
         # 连锁同税号多档且分店号/名字定不出唯一 → 转人工,绝不静默挂错分店。
         return DbfWriteResult(False, error_code=ERR_SUPPLIER_AMBIGUOUS, error=str(exc))

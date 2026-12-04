@@ -385,3 +385,14 @@ class ConfirmedNewLookupTest(unittest.TestCase):
         self.assertEqual([c for c in second.created if c["kind"] == "party"], [])
         self.assertEqual(len([r for r in _rows(self.acct, "APMAS") if r["TAXID"].strip() == "0105555000037"]), 1)
         self.assertEqual(masters.written_codes(second.payload)["party_code"], code)
+
+    def test_chosen_new_skips_rejected_codes(self):
+        """人否掉的那条（载荷 rejected_codes，12-05）不复用：代录照建一个新的。"""
+        sup = {"code": "", "name": "บริษัท ยืนยัน จำกัด", "tax_id": "0105555000037", "prename": "บริษัท",
+               "supplier_new": True, "confirmed_new": True}
+        first = self._prepare(_purchase(supplier=dict(sup)))
+        code = first.payload["supplier"]["code"]
+        second = self._prepare(_purchase(supplier={**sup, "rejected_codes": [code]}, ref_no="INV-2"))
+        self.assertTrue(first.ok and second.ok, (first.error, second.error))
+        self.assertNotEqual(second.payload["supplier"]["code"], code)
+        self.assertEqual(len([c for c in second.created if c["kind"] == "party"]), 1)

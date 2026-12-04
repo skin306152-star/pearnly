@@ -27,6 +27,7 @@ from .purchase_adapter import (
     _validate_vat_fields,
     _vat_rate_str,
     be_date_to_express,
+    rejected_codes,
     be_period_to_express,
 )
 
@@ -90,6 +91,8 @@ class SalesEntry:
     # 会计在复核时选了「新建客户档」(载荷 customer.confirmed_new):不再按税号 / 名称找旧档、
     # 不按「疑似重复」拦,照票面新建(同税号几个档里没有这一家时由人拍板 · 2026-09-28 压测)。
     customer_confirmed_new: bool = False
+    # 人选「新建」时账套里已有的同一身份候选（载荷 customer.rejected_codes，同进项 ``supplier_rejected_codes``）
+    customer_rejected_codes: tuple = ()
     # POS 导出的日汇总票(载荷 3):现销 HS 单号自编、票号起止写进销项税摘要;每种非现金付款方式另记一张
     # 日记账凭证「借 收款科目 / 贷 现金」,与本单同一次写入(见 pos_journal)。
     is_pos: bool = False
@@ -328,6 +331,7 @@ def build_sales_entry(payload: Dict[str, Any]) -> SalesEntry:
         customer_address=str(cust.get("address") or "").strip(),
         customer_branch=str(cust.get("branch") or "").strip(),
         customer_confirmed_new=cust.get("confirmed_new") is True,
+        customer_rejected_codes=rejected_codes(cust),
         ref_no=str(payload.get("ref_no") or "").strip(),
         doc_date=be_date_to_express(payload.get("docdate_be")),
         vat_period=be_period_to_express(payload.get("vat_period_be")),

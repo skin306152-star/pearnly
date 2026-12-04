@@ -431,8 +431,9 @@ def build_express_sales_payload(
             "filename": history.get("filename"),
         },
     }
+    # 选了「新建」对方时带上人否掉的候选（rejected_codes，12-05）：按这份账套已上报的对方档目录算
     try:
-        apply_to_payload(payload, choices)
+        apply_to_payload(payload, choices, config.get("reported_customers"))
     except LocationUndecided:
         return fail("location_not_chosen")  # 多仓有库存行没定仓：不出载荷、不按主仓写（12-05 交单前兜底）
     if pos is not None:

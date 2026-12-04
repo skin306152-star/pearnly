@@ -30,6 +30,9 @@ SUPPLIERS = "suppliers"
 CUSTOMERS = "customers"
 PRODUCTS = "products"
 SIDES = (SUPPLIERS, CUSTOMERS, PRODUCTS)
+# 每张表最多报几行（同服务端 ``report_rules.MAX_NEW_MASTERS``，服务端也只收这么多）：一件写账建得再多，回执 meta 也不被撑大到
+# 存不下（ERP 回执 meta 超长截断会丢掉整份 meta）；多出的等定时读回
+MAX_ROWS = 500
 
 _local = threading.local()
 
@@ -42,8 +45,9 @@ class Recorder:
 
     def add(self, side: str, row: dict) -> None:
         code = str(row.get("code") or "").strip()
-        if side in self._rows and code:
-            self._rows[side].setdefault(code, row)
+        rows = self._rows.get(side)
+        if rows is not None and code and (code in rows or len(rows) < MAX_ROWS):
+            rows.setdefault(code, row)
 
     def payload(self) -> dict:
         """回执里的 ``new_masters``：只带有行的种类；什么都没建是空字典（调用方不放这个键）。"""

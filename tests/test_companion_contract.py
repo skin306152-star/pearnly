@@ -46,6 +46,12 @@ def module_constants(path):
     return values
 
 
+def _int_constant(path, name):
+    """模块顶层的整数常量（`module_constants` 只收字符串一类）。"""
+    found = re.search(rf"^{name} = (\d+)\s*(#.*)?$", path.read_text(encoding="utf-8"), re.M)
+    return int(found.group(1)) if found else None
+
+
 def helper_function(path, name, needs):
     """只抽出小助手里的一个函数（连同它用到的常量）来执行——CI 的 Python 没装小助手的依赖。"""
     tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -945,9 +951,48 @@ class NewMastersReachTheCatalog(unittest.TestCase):
         cowork = (ROOT / "apps" / "pearnly_cowork" / "pearnly_cowork" / "push" / "native" / "service.py").read_text(encoding="utf-8")
         self.assertIn("clean[report_rules.NEW_MASTERS_META] = masters", cowork)
         self.assertIn("completion.new_masters(row, target, masters)", cowork)
+        self.assertIn("_merge_new_masters(row, target, masters)", cowork)
         done = (ROOT / "apps" / "pearnly_cowork" / "pearnly_cowork" / "push" / "native" / "completion.py").read_text(encoding="utf-8")
         self.assertIn("stock_effects.add_new_masters(row.connection, target, rows)", done)
 
+
+    def test_both_sides_cap_the_rows_alike(self):
+        """CC 桌面版每张表最多报几行 = 服务端最多收几行（回执 meta 不被撑大，12-05）。"""
+        sys.path.insert(0, str(ROOT / "apps" / "pearnly_core"))
+        from pearnly_core.cc_desktop.wire import report_rules
+
+        self.assertEqual(_int_constant(COMPANION / "new_masters.py", "MAX_ROWS"), report_rules.MAX_NEW_MASTERS)
+
+
+class ConfirmedNewSkipsRejectedParties(unittest.TestCase):
+    """人选「新建」对方时，服务端随对方块下发人否掉的候选 ``rejected_codes``（12-05，共用映射器经 `choices.apply_to_payload`，ERP 与
+    Cowork 两边一起带）；CC 桌面版确认新建找「已建的这一条」时一律不认（`master_create._find_confirmed_new`）。键名、上限两边对上，
+    回执并进目录的行带的标两边是同一个（否则同一对方第二张会把第一张建的当成否掉的）。"""
+
+    def test_the_key_and_the_cap_match(self):
+        sys.path.insert(0, str(ROOT / "apps" / "pearnly_core"))
+        from pearnly_core.cc_desktop.wire import report_rules
+        from pearnly_core.express_rules.push import choices
+
+        adapter = (COMPANION / "purchase_adapter.py").read_text(encoding="utf-8")
+        self.assertIn('block.get("rejected_codes")', adapter)
+        self.assertEqual(_int_constant(COMPANION / "purchase_adapter.py", "MAX_REJECTED_CODES"), choices.MAX_REJECTED)
+        self.assertIn("customer_rejected_codes=rejected_codes(cust)", (COMPANION / "sales_adapter.py").read_text(encoding="utf-8"))
+        rules = (ROOT / "apps" / "pearnly_core" / "pearnly_core" / "express_rules" / "push" / "choices.py").read_text(encoding="utf-8")
+        self.assertIn('block["rejected_codes"] = rejected', rules)
+        self.assertEqual(report_rules.WRITTEN_ROW, choices.WRITTEN_ROW)
+        self.assertEqual(report_rules.merge_new_rows([], [{"code": "X"}]), [{"code": "X", choices.WRITTEN_ROW: "1"}])
+        for name, side in (("mapper.py", "reported_suppliers"), ("sales_mapper.py", "reported_customers")):
+            text = (ROOT / "apps" / "pearnly_core" / "pearnly_core" / "express_rules" / "push" / name).read_text(encoding="utf-8")
+            self.assertIn(f'apply_to_payload(payload, choices, config.get("{side}"))', text)
+
+    def test_every_confirmed_lookup_passes_them(self):
+        create = (COMPANION / "master_create.py").read_text(encoding="utf-8")
+        self.assertIn('getattr(entry, "supplier_rejected_codes", ())', create)
+        self.assertIn('getattr(entry, "customer_rejected_codes", ())', create)
+        self.assertIn("rejected=entry.supplier_rejected_codes", (COMPANION / "dbf_writer.py").read_text(encoding="utf-8"))
+        self.assertIn("rejected=entry.customer_rejected_codes", (COMPANION / "dbf_sales.py").read_text(encoding="utf-8"))
+        self.assertIn("rejected=rejected", (COMPANION / "express_operator" / "masters.py").read_text(encoding="utf-8"))
 
 class StockGroupDecidedByTheServer(unittest.TestCase):
     """新建库存品挂哪个存货科目组（11-16 真机 H5）：账套已有库存品、证明不了挂得最多的组合格时，服务端按合格名单定

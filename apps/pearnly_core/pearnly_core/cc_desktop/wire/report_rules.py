@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Iterable, List, Mapping
 
+from pearnly_core.express_rules.push.choices import WRITTEN_ROW
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
 
 
@@ -141,7 +142,8 @@ def sanitize_new_masters(raw: Any) -> Dict[str, List[Dict[str, Any]]]:
 def merge_new_rows(current: Any, rows: Iterable[Mapping[str, Any]]) -> List[Dict[str, Any]] | None:
     """已上报的一张目录加上回执新建的行：按编码，目录里已有的码不动（读回的那一行为准，它还带着 ``srv`` / ``ivt`` 等读回才有的键），
     只追加没有的；同一批里重复的码只加一次。这张目录从没读过（不是列表）不建：只有几条新行的目录会被当成「整份目录就这几条」。
-    没有要加的回 None（调用方据此不写）。纯函数，重复同一份回执幂等。"""
+    追加的行带 ``WRITTEN_ROW`` 标（`express_rules.push.choices`）：人选「新建」时算否掉的候选不算它（它是选了之后才建的）；下一次
+    读回整张换掉，标随之消失。没有要加的回 None（调用方据此不写）。纯函数，重复同一份回执幂等。"""
     if not isinstance(current, list):
         return None
     codes = {str(row.get("code") or "").strip() for row in current if isinstance(row, Mapping)}
@@ -150,7 +152,7 @@ def merge_new_rows(current: Any, rows: Iterable[Mapping[str, Any]]) -> List[Dict
         code = str(row.get("code") or "").strip()
         if code and code not in codes:
             codes.add(code)
-            added.append(dict(row))
+            added.append({**row, WRITTEN_ROW: "1"})
     if not added or len(current) + len(added) > MAX_CATALOG:
         return None
     return list(current) + added

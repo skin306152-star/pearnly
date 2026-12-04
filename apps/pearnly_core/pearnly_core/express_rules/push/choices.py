@@ -40,6 +40,11 @@ from pearnly_core.express_rules.push import service_vat
 from pearnly_core.express_rules.push.payment import payment_verdict, payment_written
 
 NEW = "__new__"
+# 回执并进目录的新建行带的标（CC 桌面版写成回执 ``meta.new_masters``，`cc_desktop.wire.report_rules.merge_new_rows` 打上，12-05）：这一行是
+# 写账时才建出来的，下一次定时读回整张换掉时标随之消失。人选「新建」对方时账套里已有的候选（:func:`rejected_parties`）不算它
+WRITTEN_ROW = "written"
+# 对方块 ``rejected_codes`` 最多带几条（同 CC 桌面版 ``purchase_adapter.MAX_REJECTED_CODES``）
+MAX_REJECTED = 500
 # 存货对照的一个值：这一行不建存货、写成费用 / 服务行（不动库存；11-06 按行选）
 EXPENSE = "__expense__"
 KINDS = ("party", "item", "account", "payment", "vat", "department", "receipt", "service_vat",  # 第 8 项 = service_vat.KIND
@@ -830,17 +835,40 @@ class LocationUndecided(ValueError):
     """多仓账套里有库存行没定仓（`apply_to_payload` 交单前兜底）：调用方当「要人选」停下，不写。"""
 
 
-def apply_to_payload(payload: Dict[str, Any], applied: Mapping[str, Any]) -> Dict[str, Any]:
+def rejected_parties(rows, tax, name) -> List[str]:
+    """人选「新建」对方时，账套里已有的同一身份候选的编码（随对方块下发为 ``rejected_codes``，12-05）：人选新建就是说「不是这几家」，
+    CC 桌面版确认新建前找「已建的这一条」时一律不认（``master_create._find_confirmed_new``）。
+
+    同一身份 = CC 桌面版会认的范围：票面 13 位税号 → 同税号的档（各分店都算，电脑再按分店筛）；没有税号 → 规范名相同的档（比电脑的
+    精确同名宽，只多不少）。只算定时读回的行：回执并进来的（带 :data:`WRITTEN_ROW`）是人选新建之后才建出来的，正是同一对方第二张要认的
+    那一条，不算否掉的。目录没读过（不是列表）回空，电脑按它自己的最低限度规则找。最多 :data:`MAX_REJECTED` 条。"""
+    rows = [row for row in _rows(rows) if not row.get(WRITTEN_ROW)]
+    tax, wanted = digits(tax), norm_name(name)
+    if len(tax) == 13:
+        found = [row for row in rows if digits(row.get("tax_id")) == tax]
+    elif wanted:
+        found = [row for row in rows if norm_name(row.get("name")) == wanted]
+    else:
+        found = []
+    return list(dict.fromkeys(str(row["code"]).strip() for row in found))[:MAX_REJECTED]
+
+
+def apply_to_payload(payload: Dict[str, Any], applied: Mapping[str, Any], parties: Any = None) -> Dict[str, Any]:
     """把选定的对方档 / 存货编码 / 部门码写进载荷（映射器出载荷之后、盖版本号之前）。
 
     带了存货编码或部门码 → 载荷版本 2：旧版小助手会静默忽略这两个键（按名新建存货、部门留空），
-    所以用版本号让它诚实拒收（见 `preflight` 版本协商）。"""
+    所以用版本号让它诚实拒收（见 `preflight` 版本协商）。
+    ``parties``：这份账套已上报的对方档目录（进项 ``reported_suppliers`` / 销项 ``reported_customers``）；选了「新建」时据此带上
+    人否掉的候选 ``rejected_codes``（:func:`rejected_parties`；没有候选不带这一键，旧版 CC 桌面版不认这一键、照旧）。"""
     party = str(applied.get("party") or "")
     side = "customer" if payload.get("direction") == "sales" else "supplier"
     block = payload.get(side) if isinstance(payload.get(side), dict) else None
     if block is not None and party:
         if party == NEW:
             block.update(code="", confirmed_new=True, **{f"{side}_new": True})
+            rejected = rejected_parties(parties, block.get("tax_id"), block.get("name"))
+            if rejected:
+                block["rejected_codes"] = rejected
         else:
             block.update(code=party, **{f"{side}_new": False})
     from pearnly_core.express_rules.push import common
@@ -906,5 +934,5 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
             mine[subject] = value
 
 
-__all__ = ["EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "NEW", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "item_subject", "norm_name",
+__all__ = ["EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "item_subject", "norm_name",
            "line_kinds", "party_subject", "resolve", "service_vat_subject", "supplier_subject", "with_line_kinds"]

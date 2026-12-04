@@ -42,12 +42,18 @@ def job_changed(view):
     if view.get("new_masters") and view.get("book_key"):
         # 电脑这一件新建的主档行（写成回执 meta.new_masters，12-05）：先并进这份账套的资料，同名 / 相似判定不等定时读回。直写只在写成时
         # 报；代录开工前建的档录没录成都留在账套里，转人工的回执也带
+        from pearnly_core.transaction import conflicts
         from pearnly_erp_portal.express import facts
 
         try:
             facts.add_new_masters(view["book_key"], view["new_masters"])
-        except ValueError:
-            pass  # 账套键不是这一种（不是 ERP 的账套资料）：没有可并的
+        except Exception as error:
+            # 并目录只是让判定早一点看见刚建的档，下一次定时读回本来就会带上：出什么错都只记日志，不挡这件回执本身（单据状态、单号、
+            # 账套记忆照常写回）。数据库冲突照常往外交给整笔重来（`conflicts`，并目录本身不碰数据库，只防万一）
+            if conflicts.is_conflict(error):
+                raise
+            frappe.log_error(title="ERP CC receipt new masters merge failed",
+                             message=frappe.get_traceback()[-3000:])
     if view.get("source_doctype") == "ERP Collection":
         from pearnly_erp_portal.collection import push as collection_push
 

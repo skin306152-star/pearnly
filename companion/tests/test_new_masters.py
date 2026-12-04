@@ -95,6 +95,20 @@ def test_one_item_on_two_lines_is_reported_once():
                               "products": [{"code": "P1", "name": "ก", "kind": "non_stock"}]}
 
 
+
+def test_each_list_reports_at_most_the_server_limit():
+    """一件写账建得再多，每张表也只报 MAX_ROWS 行（同服务端 report_rules.MAX_NEW_MASTERS），回执 meta 不被撑大；已记的码重来不算新行。"""
+    with new_masters.recording() as made:
+        for n in range(new_masters.MAX_ROWS + 20):
+            new_masters.note_product({"STKCOD": f"P{n}", "STKDES": "ก", "STKTYP": "3"})
+        new_masters.note_product({"STKCOD": "P0", "STKDES": "ข", "STKTYP": "3"})
+        new_masters.note_party("APMAS", "S1", "ผู้ขาย", "", 0)
+    payload = made.payload()
+    assert new_masters.MAX_ROWS == 500
+    assert len(payload["products"]) == new_masters.MAX_ROWS
+    assert payload["products"][0] == {"code": "P0", "name": "ก", "kind": "non_stock"}
+    assert payload["suppliers"] == [{"code": "S1", "name": "ผู้ขาย", "tax_id": "", "branch": "00000"}]
+
 class _Queue:
     def __init__(self):
         self.acks = []

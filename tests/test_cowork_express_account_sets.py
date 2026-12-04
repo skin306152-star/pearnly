@@ -492,9 +492,10 @@ class Facts(Base):
         result = stock_effects.add_new_masters("CONN", target, new)
         self.assertEqual(result, {"state": "applied", "added": {"customers": 1, "products": 1}})
         facts = pool.facts("CONN", key)
+        # 并进的行带「回执并进」的标（人选新建时算否掉的候选不算它，12-05）；读回的 P1 不动
         self.assertEqual(facts["reported_products"], [{"code": "P1", "name": "a", "kind": "stock"},
-                                                      {"code": "P2", "name": "b", "kind": "non_stock"}])
-        self.assertEqual(facts["reported_customers"], [{"code": "C1", "name": "c", "branch": "00000"}])
+                                                      {"code": "P2", "name": "b", "kind": "non_stock", "written": "1"}])
+        self.assertEqual(facts["reported_customers"], [{"code": "C1", "name": "c", "branch": "00000", "written": "1"}])
         self.assertNotIn("reported_suppliers", facts)  # 这次读回没报供应商：不建只有一条的目录
         self.assertEqual(stock_effects.add_new_masters("CONN", target, new)["state"], "unchanged")  # 回执重发
         self.assertEqual(stock_effects.add_new_masters("CONN", target, None)["state"], "not_applicable")

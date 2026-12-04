@@ -525,11 +525,45 @@ def test_confirmed_new_lookup_same_tax_branch_several_records(datat):
     _seed_full(datat, "ARMAS", "CUSCOD", "CUSNAM", "D001", "หนึ่ง", "6666666666666")
     _seed_full(datat, "ARMAS", "CUSCOD", "CUSNAM", "D002", "สอง", "6666666666666")
     assert M.find_confirmed_new_customer_code(datat, "6666666666666", "ร้านสอง") == "D002"
-    with pytest.raises(M.AmbiguousPartyMatch):
-        M.find_confirmed_new_customer_code(datat, "6666666666666", "ร้านอื่น")
+    # 定不出唯一照建（12-05）：转人工后人再选「新建」会原样再来一遍，成死循环
+    assert M.find_confirmed_new_customer_code(datat, "6666666666666", "ร้านอื่น") is None
 
 
 def test_confirmed_new_lookup_without_tax_exact_name_only(datat):
     _seed_full(datat, "APMAS", "SUPCOD", "SUPNAM", "E001", "ไม่มีเลข  ภาษี", "")
     assert M.find_confirmed_new_supplier_code(datat, "", "ร้าน ไม่มีเลข\xa0ภาษี") == "E001"
     assert M.find_confirmed_new_supplier_code(datat, "", "ไม่มีเลขภาษ") is None
+
+
+# ── 确认新建的查找不认人否掉的候选、无税号只认无税号的唯一同名档（12-05）──────
+def test_confirmed_new_lookup_skips_rejected_codes(datat):
+    _seed_full(datat, "ARMAS", "CUSCOD", "CUSNAM", "R001", "ร้านเดิม", "7777777777777")
+    assert M.find_confirmed_new_customer_code(datat, "7777777777777", "ร้านเดิม") == "R001"
+    assert M.find_confirmed_new_customer_code(datat, "7777777777777", "ร้านเดิม", rejected=["R001"]) is None
+    # 人否掉的之外、之后建出来的同一身份照认
+    _seed_full(datat, "ARMAS", "CUSCOD", "CUSNAM", "R002", "ร้านเดิม", "7777777777777")
+    assert M.find_confirmed_new_customer_code(datat, "7777777777777", "ร้านเดิม", rejected=("R001", " ")) == "R002"
+    _seed_full(datat, "APMAS", "SUPCOD", "SUPNAM", "N001", "ชื่อเดียวกัน", "")
+    assert M.find_confirmed_new_supplier_code(datat, "", "ชื่อเดียวกัน", rejected=["N001"]) is None
+
+
+def test_confirmed_new_lookup_without_tax_ignores_records_with_tax(datat):
+    """没税号的票只认税号也为空的同名档：同名但有税号的是另一家（人选新建就是说不是它）。"""
+    _seed_full(datat, "APMAS", "SUPCOD", "SUPNAM", "T001", "มีเลขภาษีแล้ว", "8888888888888")
+    assert M.find_confirmed_new_supplier_code(datat, "", "มีเลขภาษีแล้ว") is None
+    _seed_full(datat, "APMAS", "SUPCOD", "SUPNAM", "T002", "มีเลขภาษีแล้ว", "")
+    assert M.find_confirmed_new_supplier_code(datat, "", "มีเลขภาษีแล้ว") == "T002"
+
+
+def test_confirmed_new_lookup_without_tax_several_same_name_creates(datat):
+    _seed_full(datat, "APMAS", "SUPCOD", "SUPNAM", "W001", "ซ้ำกัน", "")
+    assert M.find_confirmed_new_supplier_code(datat, "", "ซ้ำกัน") == "W001"
+    _seed_full(datat, "APMAS", "SUPCOD", "SUPNAM", "W002", "ซ้ำกัน", "")
+    assert M.find_confirmed_new_supplier_code(datat, "", "ซ้ำกัน") is None
+
+
+def test_confirmed_new_lookup_compares_names_cut_like_the_record(datat):
+    """票面名称超过建档长度：建出的档名是截过的，比对前两边一样截，第二张认得出第一张建的。"""
+    long_name = "ก" * 70
+    _seed_full(datat, "APMAS", "SUPCOD", "SUPNAM", "L001", long_name[:60], "")
+    assert M.find_confirmed_new_supplier_code(datat, "", long_name) == "L001"

@@ -543,6 +543,27 @@ def _stored_meta(request):
     return meta
 
 
+# 回执 meta 存进写账件的上限（字符）：超了截断会成坏 JSON、整份 meta 都读不出来
+META_JSON_LIMIT = 200000
+
+
+def _meta_json(meta) -> str:
+    """回执 meta → 存进写账件的 JSON。这一件新建的主档行（``new_masters``，12-05）先净化（每张表限量）；整份仍超长时先去掉它再存
+    ——它只是让目录早一点看见刚建的档，下一次定时读回本来就会带上；其余 meta（单号核对、逐行存货码、收款结果等）不丢。"""
+    meta = dict(meta or {})
+    if report_rules.NEW_MASTERS_META in meta:
+        clean = report_rules.sanitize_new_masters(meta[report_rules.NEW_MASTERS_META])
+        if clean:
+            meta[report_rules.NEW_MASTERS_META] = clean
+        else:
+            meta.pop(report_rules.NEW_MASTERS_META)
+    text = json.dumps(meta, ensure_ascii=False, sort_keys=True)
+    if len(text) > META_JSON_LIMIT and report_rules.NEW_MASTERS_META in meta:
+        meta.pop(report_rules.NEW_MASTERS_META)
+        text = json.dumps(meta, ensure_ascii=False, sort_keys=True)
+    return text[:META_JSON_LIMIT]
+
+
 def _late_partial(doc, request, success) -> bool:
     """代录 held（11-14）：这件按「未完成 + 半截单号」收过回执，人在 Express 里答完框、单存完后，同一台电脑用同一件补报「已写入
     + 那个单号」。只收这一种（``common.late_partial_success``）。"""
@@ -577,7 +598,7 @@ def acknowledge(context, body) -> dict:
     transition = ack_rules.acknowledgement(branch="legacy", attempt=int(doc.attempt or 0), success=success,
                                            outcome=request["outcome"], error=request["error"])
     values = {"lease_device": None, "lease_expires_at": None, "writing_key": None, "stage": transition.stage,
-              "meta_json": json.dumps(_stored_meta(request), ensure_ascii=False, sort_keys=True)[:200000]}
+              "meta_json": _meta_json(_stored_meta(request))}
     if transition.status == "success":
         state, verify = _verify(request["meta"])
         values.update(status="success", docnum=str(request["express_docnum"] or "")[:40], reason="",
