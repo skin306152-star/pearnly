@@ -124,8 +124,10 @@ def test_direct_writes_are_handled_with_the_beat(monkeypatch):
     poll._stop = False
     poll._batch_stats = {}
     used = []
-    monkeypatch.setattr(poll, "_beating", lambda run, limit=None, name="": used.append(limit) or run(), raising=False)
+    monkeypatch.setattr(poll, "_beating", lambda run, limit=None, name="", progress=True: used.append(limit)
+                        or used.append(progress) or run(), raising=False)
     cfg = SimpleNamespace(profile_id="P1")
     task = SimpleNamespace(id="T1", payload={"direction": "receipt"}, invoice_no="RE1")
     poll.handle_task(cfg, None, task, "en", write=lambda *a, **k: None)
-    assert used == [gui_tray_workers.DIRECT_WRITE_BEAT_SECONDS]
+    # 直写按时限报活、不看代录进展（12-05 变基合并：代录按进展，直写 progress=False）
+    assert used == [gui_tray_workers.DIRECT_WRITE_BEAT_SECONDS, False]
