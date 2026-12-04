@@ -300,7 +300,8 @@ def test_a_closed_write_leaves_no_folder_and_a_leftover_is_undone_at_start(book,
     assert not list(tmp_path.glob("pearnly-apply-*"))
 
     left = _mk(tmp_path / "pearnly-apply-2")
-    (left / "plan.txt").write_text("A|ARTRN|\n")
+    _append_rows(book, {"DOCNUM": "RE1"})   # 上次追加到一半的那一行（第 3 行）
+    (left / "plan.txt").write_text(W.plan_text(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})]))
     (left / "undo.txt").write_text("A|ARTRN|3|1\n")
     (left / W.ACCOUNT_FILE).write_text(str(book))
     calls = []
@@ -589,3 +590,75 @@ def test_an_undone_write_leaves_no_folder(book, runner, tmp_path):
     runner(_Journal("appended=ARTRN:3\napplied=.T.\n"))
     applied = W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
     assert applied.rollback() is True and _folders(tmp_path) == []
+
+
+# ---------------- 崩溃恢复撤回前核行（code review 1204 第 3 条） ----------------
+
+
+def _leftover(tmp_path, book, undo_lines, plan_lines):
+    left = _mk(tmp_path / "pearnly-apply-9")
+    (left / "plan.txt").write_text("\n".join(plan_lines) + "\n")
+    (left / "undo.txt").write_text("\r\n".join(undo_lines) + "\r\n")
+    (left / W.ACCOUNT_FILE).write_text(str(book))
+    return left
+
+
+def _append_rows(book, *rows):
+    t = dbf.Table(str(book / "ARTRN.DBF"), codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    for row in rows:
+        t.append(row)
+    t.close()
+
+
+def _recover(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(W.tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(W, "_undo_with_runner", lambda *a: calls.append(a) or True)
+    monkeypatch.setattr(W, "_recovered", __import__("threading").Lock())
+    return W.recover_leftovers(min_age=0), calls
+
+
+def _head(book) -> str:
+    return (book / "ARTRN.DBF").read_bytes()[:32].hex().upper()
+
+
+@pytest.mark.parametrize("row3", [{"DOCNUM": "RE1", "AMOUNT": 5}, {}])   # 我们写的那一行 / 被打断的空白追加
+def test_a_leftover_whose_rows_are_still_ours_is_undone(book, tmp_path, monkeypatch, row3):
+    head = _head(book)   # 写前 2 行
+    _append_rows(book, row3, {"DOCNUM": "IV7"})   # 我们的第 3 行，之后 Express 又存了一行
+    plan = W.plan_text(book, [W.Append("ARTRN", {"DOCNUM": "RE1", "AMOUNT": 5})]).splitlines()
+    left = _leftover(tmp_path, book, [f"H|ARTRN|{head}", "A|ARTRN|3|1", "S|ARTRN|2|1"], plan)
+    out, calls = _recover(monkeypatch, tmp_path)
+    assert out == [f"{book}: undone=True"] and len(calls) == 1 and not left.exists()
+
+
+def test_a_leftover_whose_row_now_belongs_to_someone_else_is_left_for_a_person(book, tmp_path, monkeypatch):
+    """期间 PACK 过：第 3 行已是别人的单。按旧行号撤会盖掉再删掉它，整目录不撤、转人工。"""
+    head = _head(book)
+    _append_rows(book, {"DOCNUM": "IV8"})
+    plan = W.plan_text(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})]).splitlines()
+    left = _leftover(tmp_path, book, [f"H|ARTRN|{head}", "A|ARTRN|3|1"], plan)
+    out, calls = _recover(monkeypatch, tmp_path)
+    assert out == [f"{book}: manual"] and calls == [] and (left / W.MANUAL_FILE).exists()
+    assert "DOCNUM" in (left / W.MANUAL_FILE).read_text()
+    out, calls = _recover(monkeypatch, tmp_path)   # 下次启动也不动
+    assert out == [] and calls == [] and left.exists()
+
+
+@pytest.mark.parametrize("undo_line", ["S|ARTRN|5|1", "D|ARTRN|4|AMOUNT=31>32", "X|ARTRN|9|1|0"])
+def test_a_leftover_naming_a_row_past_the_end_is_not_undone(book, tmp_path, monkeypatch, undo_line):
+    _append_rows(book, {"DOCNUM": "RE1"})
+    plan = W.plan_text(book, [W.Swap("ARTRN", 1, {"AMOUNT": (100.0, 90.0)})]).splitlines()
+    left = _leftover(tmp_path, book, [undo_line], plan)
+    out, calls = _recover(monkeypatch, tmp_path)
+    assert out == [f"{book}: manual"] and calls == [] and left.exists()
+
+
+def test_a_leftover_whose_table_shrank_since_the_write_is_not_undone(book, tmp_path, monkeypatch):
+    head = bytearray((book / "ARTRN.DBF").read_bytes()[:32])
+    head[4:8] = (5).to_bytes(4, "little")   # 写前 5 行，现在只剩 2 行：PACK 过
+    plan = W.plan_text(book, [W.Swap("ARTRN", 1, {"AMOUNT": (100.0, 90.0)})]).splitlines()
+    left = _leftover(tmp_path, book, [f"H|ARTRN|{bytes(head).hex().upper()}", "S|ARTRN|1|1"], plan)
+    out, calls = _recover(monkeypatch, tmp_path)
+    assert out == [f"{book}: manual"] and calls == [] and left.exists()
