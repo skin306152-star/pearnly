@@ -17,7 +17,7 @@ ris 12-04 16:06：销售新建客户时 DMS 已有同税号客户 16105（DMS �
 | `editor/booking_edit.py` `save()` 两处 | 订车编辑页判断客户资料改没改、改了哪些（编辑页提交会 strip，DMS 原值带空格就被当成改了） |
 | `booking/service.py` 订车写客户前 | 没有 `customer_changes` 时按基线挑要写的字段 |
 
-归一函数只留一份：`contracts/customer_merge.comparable()` / `same()` / `edited()`（纯函数，复用 `id_validate` 的泰文数字表；证号去分隔符，phone / tel_work / tel_home 按数字）。订车编辑页的「改没改、改了哪些」改为调用 `edited()`。`customer_diff` 改为调用它，`review.changed_fields()` 供撞档卡与认领卡共用。
+归一函数只留一份：`contracts/customer_merge.comparable()` / `same()` / `edited()`（纯函数，复用 `id_validate` 的泰文数字表；证号去分隔符，phone / tel_work / tel_home 按数字）。`customer_diff` 改为调用 `comparable()`，`review.changed_fields()` 供撞档卡与认领卡共用，订车编辑页的「改没改、改了哪些」调用 `edited()`。
 只改比较，不改写入值；差异卡上仍按原样显示新旧值。
 
 **没改**：`contracts/customer_merge.merge()`（写入层三方合并，决定写什么和冲突），改它会改写入语义，不在本次范围。
