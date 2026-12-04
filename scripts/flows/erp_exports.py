@@ -105,6 +105,7 @@ def judge(params, results, camera_code=None):
 # 采购 / 销售导出里账本那几列（评估 2026-11-02 §12 第 6 条：列名改成通用的 ledger_*，表头标签与改列前相同，账本标记不导出）
 LEDGER_COLUMNS = [["ledger_state", "Express Status"], ["ledger_docnum", "Express No."], ["ledger_reason", "Express Note"],
                   ["ledger_sent_at", "Express Sent At"], ["ledger_job", "Express Job"], ["ledger_book", "Express Account Set"],
+                  ["ledger_book_from", "Express Account Set Source"], ["ledger_task", "Express Proxy Entry Task"],
                   ["ledger_needed", "Express Choices Needed"]]
 
 
