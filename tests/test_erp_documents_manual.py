@@ -56,6 +56,8 @@ _module("frappe.utils", add_to_date=None, now=lambda: "2026-11-30 10:00:00", now
 _module("pearnly_core")
 _module("pearnly_core.line")
 _module("pearnly_core.line_binding")
+_module("pearnly_core.line_ui")
+_module("pearnly_core.line_ui.labels", typed_number=lambda text, count: None)   # line_items 只在 LINE 打字选项时用
 _module("pearnly_core.originals")
 _module("pearnly_core.originals.rules", UPLOAD_MAX_BYTES=1)
 for name in ("pearnly_erp_portal", "pearnly_erp_portal.integrations", "pearnly_erp_portal.products", "pearnly_erp_portal.purchasing",
