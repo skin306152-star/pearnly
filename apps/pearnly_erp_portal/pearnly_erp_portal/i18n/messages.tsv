@@ -2256,6 +2256,8 @@ Service or stock not chosen	未选择服务或存货	ยังไม่ได้
 A required account is not set	缺少所需科目	ยังไม่ได้ตั้งรหัสบัญชีที่ต้องใช้	必要な勘定科目が設定されていません	express.fail.no_ap_account
 A required account is not set	缺少所需科目	ยังไม่ได้ตั้งรหัสบัญชีที่ต้องใช้	必要な勘定科目が設定されていません	express.fail.no_ar_account
 A required account is not set	缺少所需科目	ยังไม่ได้ตั้งรหัสบัญชีที่ต้องใช้	必要な勘定科目が設定されていません	express.fail.no_input_vat_account
+Only invoices in Thai baht can be sent to Express	仅泰铢发票可推送至 Express	ส่งเข้า Express ได้เฉพาะเอกสารสกุลเงินบาท	Express に送れるのはタイバーツの伝票だけです	express.fail.currency_not_thb
+Credit notes need a person to post them in Express	贷项通知单需在 Express 中人工处理	ใบลดหนี้ต้องบันทึกใน Express ด้วยตนเอง	返品・値引伝票は Express で手動で処理してください	express.fail.credit_note
 A required account is not set	缺少所需科目	ยังไม่ได้ตั้งรหัสบัญชีที่ต้องใช้	必要な勘定科目が設定されていません	express.fail.no_output_vat_account
 A required account is not set	缺少所需科目	ยังไม่ได้ตั้งรหัสบัญชีที่ต้องใช้	必要な勘定科目が設定されていません	express.fail.no_purchase_account
 A required account is not set	缺少所需科目	ยังไม่ได้ตั้งรหัสบัญชีที่ต้องใช้	必要な勘定科目が設定されていません	express.fail.no_revenue_account

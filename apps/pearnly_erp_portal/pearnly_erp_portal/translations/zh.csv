@@ -465,6 +465,7 @@ Creation,创建日期
 Credit,赊账
 Credit Note,贷项通知单
 Credit notes exceed the invoices,减项超过发票金额
+Credit notes need a person to post them in Express,贷项通知单需在 Express 中人工处理
 Credit notes need a person to post them in MR.ERP,贷项通知单需在 MR.ERP 中人工处理
 Credit sales,赊销
 Currency,货币
@@ -1065,6 +1066,7 @@ Only a submitted document can be voided,仅可作废已提交的单据
 Only an active count can be deleted,仅可删除进行中的盘点
 Only an image or a PDF can be recognised,仅支持识别图片或 PDF
 Only board admins can do this,仅看板管理员可执行此操作
+Only invoices in Thai baht can be sent to Express,仅泰铢发票可推送至 Express
 Only invoices in Thai baht can be sent to MR.ERP,仅泰铢发票可推送至 MR.ERP
 Only low or out of stock,只看低库存或缺货
 Only one with this tax number,此税号仅此一家
@@ -2604,6 +2606,8 @@ express.error.receipt_type_invalid,此收款方式在 Express 中没有可用科
 express.error.WRITE_UNDO_INCOMPLETE,写入失败，未能完全撤回
 express.fail.amounts_not_consistent,金额合计不一致
 express.fail.bad_or_missing_date,单据日期缺失或无法识别
+express.fail.credit_note,贷项通知单需在 Express 中人工处理
+express.fail.currency_not_thb,仅泰铢发票可推送至 Express
 express.fail.entry_not_balanced,分录借贷不平
 express.fail.low_confidence,部分字段无法确认
 express.fail.no_account_set,未选择账套

@@ -590,7 +590,9 @@ def _fact_text(reason: str) -> str:
     表里没有回空（调用方退回这一组的那句），不把码给人看。"""
     if not reason or not _REASON_CODE.match(reason):
         return reason
-    return reason_text(reason) or reason_text(reason.rsplit(".", 1)[-1])
+    code = reason.rsplit(".", 1)[-1]
+    # 带细节的码（``currency_not_thb:usd``，`doc_sanity`）：按冒号前的码查（12-05 同类核对）
+    return reason_text(reason) or reason_text(code) or reason_text(code.partition(":")[0])
 
 
 def _code_of(reason: str) -> str:

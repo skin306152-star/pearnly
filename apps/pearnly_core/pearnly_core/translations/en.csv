@@ -228,6 +228,7 @@ Created At,Created At
 Created: {0},Created: {0}
 Credit,Credit
 Credit notes need a person to post them in Express,Credit notes need a person to post them in Express
+Credit notes need a person to post them in MR.ERP,Credit notes need a person to post them in MR.ERP
 Credited,Credited
 Currency,Currency
 Current Password,Current Password
@@ -582,6 +583,8 @@ Only a company admin can view top-up records,Only a company admin can view top-u
 Only an admin can configure DMS connections,Only an admin can configure DMS connections
 Only an admin can manage the operator roster,Only an admin can manage the operator roster
 Only confirmed documents can be queued for push,Only confirmed documents can be queued for push
+Only invoices in Thai baht can be sent to Express,Only invoices in Thai baht can be sent to Express
+Only invoices in Thai baht can be sent to MR.ERP,Only invoices in Thai baht can be sent to MR.ERP
 Only the configuration was checked; the connection was not tested,Only the configuration was checked; the connection was not tested
 Only the owner can manage it,Only the owner can manage it
 Open View,Open View
@@ -1251,6 +1254,7 @@ guide.reason.already_queued,Queued
 guide.reason.already_written,Posted
 guide.reason.blocking,"Number, date or amount is invalid"
 guide.reason.credit_note,Credit notes need a person to post them in Express
+guide.reason.currency_not_thb,Only invoices in Thai baht can be sent to Express
 guide.reason.date_future,The invoice date is in the future. Correct it and submit again
 guide.reason.date_implausible,The invoice date looks wrong. Correct it and submit again
 guide.reason.failed,Processing error
@@ -1259,6 +1263,8 @@ guide.reason.last_write_result_unknown,Result unknown
 guide.reason.ledger_needed,Account set not chosen
 guide.reason.left_out,Skip
 guide.reason.moved_to_not_entered,Skip
+guide.reason.mrerp_credit_note,Credit notes need a person to post them in MR.ERP
+guide.reason.mrerp_currency_not_thb,Only invoices in Thai baht can be sent to MR.ERP
 guide.reason.no_account_set,No account set
 guide.reason.not_available,Not available
 guide.reason.not_found,Not found

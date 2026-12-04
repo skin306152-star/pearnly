@@ -465,6 +465,7 @@ Creation,วันที่สร้าง
 Credit,เงินเชื่อ
 Credit Note,ใบลดหนี้
 Credit notes exceed the invoices,ยอดลดหนี้เกินยอดใบแจ้งหนี้
+Credit notes need a person to post them in Express,ใบลดหนี้ต้องบันทึกใน Express ด้วยตนเอง
 Credit notes need a person to post them in MR.ERP,ใบลดหนี้ต้องบันทึกใน MR.ERP ด้วยตนเอง
 Credit sales,ขายเชื่อ
 Currency,สกุลเงิน
@@ -1065,6 +1066,7 @@ Only a submitted document can be voided,ยกเลิกได้เฉพา�
 Only an active count can be deleted,ลบได้เฉพาะงานตรวจนับที่กำลังทำอยู่
 Only an image or a PDF can be recognised,รองรับการอ่านเฉพาะรูปภาพหรือ PDF
 Only board admins can do this,เฉพาะผู้ดูแลบอร์ดเท่านั้นที่ดำเนินการนี้ได้
+Only invoices in Thai baht can be sent to Express,ส่งเข้า Express ได้เฉพาะเอกสารสกุลเงินบาท
 Only invoices in Thai baht can be sent to MR.ERP,ส่งเข้า MR.ERP ได้เฉพาะเอกสารสกุลเงินบาท
 Only low or out of stock,เฉพาะใกล้หมดหรือหมด
 Only one with this tax number,เลขผู้เสียภาษีนี้มีเพียงรายเดียว
@@ -2604,6 +2606,8 @@ express.error.receipt_type_invalid,ประเภทการรับชำร
 express.error.WRITE_UNDO_INCOMPLETE,บันทึกไม่สำเร็จและยกเลิกได้ไม่ครบ
 express.fail.amounts_not_consistent,ยอดรวมไม่ตรงกัน
 express.fail.bad_or_missing_date,ไม่มีวันที่เอกสารหรืออ่านไม่ได้
+express.fail.credit_note,ใบลดหนี้ต้องบันทึกใน Express ด้วยตนเอง
+express.fail.currency_not_thb,ส่งเข้า Express ได้เฉพาะเอกสารสกุลเงินบาท
 express.fail.entry_not_balanced,ยอดเดบิตและเครดิตไม่เท่ากัน
 express.fail.low_confidence,ข้อมูลบางช่องยังยืนยันไม่ได้
 express.fail.no_account_set,ยังไม่ได้เลือกชุดบัญชี

@@ -465,6 +465,7 @@ Creation,Creation
 Credit,Credit
 Credit Note,Credit Note
 Credit notes exceed the invoices,Credit notes exceed the invoices
+Credit notes need a person to post them in Express,Credit notes need a person to post them in Express
 Credit notes need a person to post them in MR.ERP,Credit notes need a person to post them in MR.ERP
 Credit sales,Credit sales
 Currency,Currency
@@ -1065,6 +1066,7 @@ Only a submitted document can be voided,Only a submitted document can be voided
 Only an active count can be deleted,Only an active count can be deleted
 Only an image or a PDF can be recognised,Only an image or a PDF can be recognised
 Only board admins can do this,Only board admins can do this
+Only invoices in Thai baht can be sent to Express,Only invoices in Thai baht can be sent to Express
 Only invoices in Thai baht can be sent to MR.ERP,Only invoices in Thai baht can be sent to MR.ERP
 Only low or out of stock,Only low or out of stock
 Only one with this tax number,Only one with this tax number
@@ -2604,6 +2606,8 @@ express.error.receipt_type_invalid,This receipt type has no usable account in Ex
 express.error.WRITE_UNDO_INCOMPLETE,The write failed and could not be fully undone
 express.fail.amounts_not_consistent,Amounts do not add up
 express.fail.bad_or_missing_date,Document date missing or unreadable
+express.fail.credit_note,Credit notes need a person to post them in Express
+express.fail.currency_not_thb,Only invoices in Thai baht can be sent to Express
 express.fail.entry_not_balanced,Entry does not balance
 express.fail.low_confidence,Some fields are uncertain
 express.fail.no_account_set,No account set chosen

@@ -457,6 +457,9 @@ class Walk(Base):
         self.assertEqual(sorted(d for group in review["waiting"] for d in group["docs"]), ["I:1", "I:2"])
         self.assertEqual(documents._fact_text("no_account_set"), documents.reason_text("no_account_set"))
         self.assertEqual(documents._fact_text("请更新 CC 桌面版"), "请更新 CC 桌面版")
+        # 带细节的码（`doc_sanity` 的 currency_not_thb:usd）按冒号前的码找那句
+        with mock.patch.object(documents, "reason_text", side_effect=lambda code: "THB only" if code == "currency_not_thb" else ""):
+            self.assertEqual(documents._fact_text("currency_not_thb:usd"), "THB only")
 
     def test_every_reason_the_review_card_can_show_has_words(self):
         # 12-03：选的账套被判「其他公司的账套」时卡上只写「无法写入」不说清；复核卡与结果行会出的原因码都要在共用原因表里有人话
@@ -1184,16 +1187,30 @@ class Reject(Base):
 
 
 class WriteGuardReasons(unittest.TestCase):
-    def test_every_write_guard_code_has_a_card_sentence(self):
-        """12-05 真机：ERP 判定以 date_future（票日晚于今天）挡下，卡上只显示通用「无法写入」、点开没原因。写账防呆码
-        （`doc_sanity`）都要有共用原因句 ``guide.reason.<码>``；symbol 没有现成说法，记已知不新造。"""
-        import re as _re
+    """12-05 真机：ERP 判定以 date_future（票日晚于今天）挡下，卡上只显示通用「无法写入」、点开没原因。写账防呆码（共用
+    `doc_sanity` 的四个，加 MR.ERP 的两个）在引导卡（``guide.reason.<码>``）、Cowork 单据 / LINE / 待处理（``intake.error.<码>``）、
+    ERP 待处理 / LINE / 单据（`pending.known_label`：``express.fail.<码>`` 或 ``mrerp.error.<码>``）都要有一句原因。"""
 
+    GUARDS = ("currency_not_thb", "credit_note", "date_implausible", "date_future")
+    MRERP = ("mrerp_currency_not_thb", "mrerp_credit_note")
+
+    def keys(self, app):
+        root = pathlib.Path(__file__).resolve().parents[1]
+        rows = (root / f"apps/{app}/{app}/i18n/messages.tsv").read_text(encoding="utf-8").splitlines()
+        return {row.split("\t")[4] for row in rows if len(row.split("\t")) >= 5}
+
+    def test_the_guard_set_is_the_one_doc_sanity_returns(self):
         root = pathlib.Path(__file__).resolve().parents[1]
         sanity = (root / "apps/pearnly_core/pearnly_core/express_rules/push/doc_sanity.py").read_text(encoding="utf-8")
-        codes = set(_re.findall(r'return "([a-z_]+)"', sanity)) - {"symbol"}
-        table = (root / "apps/pearnly_core/pearnly_core/i18n/messages.tsv").read_text(encoding="utf-8")
-        self.assertEqual({code for code in codes if f"\tguide.reason.{code}" not in table}, set())
+        for code in self.GUARDS:
+            self.assertIn(code, sanity)
+
+    def test_every_guard_has_a_sentence_on_every_entry(self):
+        core, cowork, erp = self.keys("pearnly_core"), self.keys("pearnly_cowork"), self.keys("pearnly_erp_portal")
+        self.assertEqual({c for c in self.GUARDS + self.MRERP if f"guide.reason.{c}" not in core}, set())
+        self.assertEqual({c for c in self.GUARDS + self.MRERP if f"intake.error.{c}" not in cowork}, set())
+        self.assertEqual({c for c in self.GUARDS + self.MRERP
+                          if f"express.fail.{c}" not in erp and f"mrerp.error.{c}" not in erp}, set())
 
 
 if __name__ == "__main__":

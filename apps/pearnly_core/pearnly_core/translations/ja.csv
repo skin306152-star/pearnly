@@ -228,6 +228,7 @@ Created At,作成日時
 Created: {0},登録しました：{0}
 Credit,掛け
 Credit notes need a person to post them in Express,返品・値引伝票は Express で手動で処理してください
+Credit notes need a person to post them in MR.ERP,返品・値引伝票は MR.ERP で手動で処理してください
 Credited,入金済み
 Currency,通貨
 Current Password,現在のパスワード
@@ -584,6 +585,8 @@ Only a company admin can view top-up records,チャージ記録は会社管理�
 Only an admin can configure DMS connections,DMS接続を設定できるのは管理者だけです
 Only an admin can manage the operator roster,オペレーター名簿を管理できるのは管理者だけです
 Only confirmed documents can be queued for push,確定済みの伝票だけが送信キューに入れられます
+Only invoices in Thai baht can be sent to Express,Express に送れるのはタイバーツの伝票だけです
+Only invoices in Thai baht can be sent to MR.ERP,MR.ERP に送れるのはタイバーツの伝票だけです
 Only the configuration was checked; the connection was not tested,設定のみ確認しました。接続はテストしていません
 Only the owner can manage it,責任者のみ管理可能
 Open View,開く画面
@@ -1253,6 +1256,7 @@ guide.reason.already_queued,登録待ち
 guide.reason.already_written,記帳済み
 guide.reason.blocking,番号・日付・金額に誤り
 guide.reason.credit_note,返品・値引伝票は Express で手動で処理してください
+guide.reason.currency_not_thb,Express に送れるのはタイバーツの伝票だけです
 guide.reason.date_future,伝票日付が未来です。直して再送信してください
 guide.reason.date_implausible,伝票日付がおかしいようです。確認して再送信してください
 guide.reason.failed,処理エラー
@@ -1261,6 +1265,8 @@ guide.reason.last_write_result_unknown,結果不明
 guide.reason.ledger_needed,帳簿未選択
 guide.reason.left_out,記帳しない
 guide.reason.moved_to_not_entered,記帳しない
+guide.reason.mrerp_credit_note,返品・値引伝票は MR.ERP で手動で処理してください
+guide.reason.mrerp_currency_not_thb,MR.ERP に送れるのはタイバーツの伝票だけです
 guide.reason.no_account_set,帳簿がありません
 guide.reason.not_available,利用できません
 guide.reason.not_found,見つかりません

@@ -228,6 +228,7 @@ Created At,创建时间
 Created: {0},已录入：{0}
 Credit,赊账
 Credit notes need a person to post them in Express,贷项通知单需在 Express 中人工处理
+Credit notes need a person to post them in MR.ERP,贷项通知单需在 MR.ERP 中人工处理
 Credited,已到账
 Currency,币种
 Current Password,当前密码
@@ -584,6 +585,8 @@ Only a company admin can view top-up records,仅公司管理员可查看充值�
 Only an admin can configure DMS connections,只有管理员能配置 DMS 连接
 Only an admin can manage the operator roster,仅管理员可管理操作员名单
 Only confirmed documents can be queued for push,只有已确认的单据才能排队推送
+Only invoices in Thai baht can be sent to Express,仅泰铢发票可推送至 Express
+Only invoices in Thai baht can be sent to MR.ERP,仅泰铢发票可推送至 MR.ERP
 Only the configuration was checked; the connection was not tested,仅检查了配置，未测试实际连通性
 Only the owner can manage it,仅责任人可管理
 Open View,打开视图
@@ -1253,6 +1256,7 @@ guide.reason.already_queued,已排队
 guide.reason.already_written,已入账
 guide.reason.blocking,单号、日期或金额有误
 guide.reason.credit_note,贷项通知单需在 Express 中人工处理
+guide.reason.currency_not_thb,仅泰铢发票可推送至 Express
 guide.reason.date_future,票面日期晚于当前日期，请更正后重新提交
 guide.reason.date_implausible,票面日期可能有误，请核对后重新提交
 guide.reason.failed,处理出错
@@ -1261,6 +1265,8 @@ guide.reason.last_write_result_unknown,结果不明
 guide.reason.ledger_needed,未选账套
 guide.reason.left_out,不入账
 guide.reason.moved_to_not_entered,不入账
+guide.reason.mrerp_credit_note,贷项通知单需在 MR.ERP 中人工处理
+guide.reason.mrerp_currency_not_thb,仅泰铢发票可推送至 MR.ERP
 guide.reason.no_account_set,没有账套
 guide.reason.not_available,不可用
 guide.reason.not_found,未找到

@@ -228,6 +228,7 @@ Created At,สร้างเมื่อ
 Created: {0},บันทึกแล้ว: {0}
 Credit,เงินเชื่อ
 Credit notes need a person to post them in Express,ใบลดหนี้ต้องบันทึกใน Express ด้วยตนเอง
+Credit notes need a person to post them in MR.ERP,ใบลดหนี้ต้องบันทึกใน MR.ERP ด้วยตนเอง
 Credited,เข้าบัญชีแล้ว
 Currency,สกุลเงิน
 Current Password,รหัสผ่านปัจจุบัน
@@ -584,6 +585,8 @@ Only a company admin can view top-up records,บันทึกการเต�
 Only an admin can configure DMS connections,เฉพาะผู้ดูแลระบบเท่านั้นที่สามารถตั้งค่าการเชื่อมต่อ DMS ได้
 Only an admin can manage the operator roster,เฉพาะผู้ดูแลระบบเท่านั้นที่สามารถจัดการรายชื่อพนักงานได้
 Only confirmed documents can be queued for push,เฉพาะเอกสารที่ยืนยันแล้วเท่านั้นที่เข้าคิวส่งได้
+Only invoices in Thai baht can be sent to Express,ส่งเข้า Express ได้เฉพาะเอกสารสกุลเงินบาท
+Only invoices in Thai baht can be sent to MR.ERP,ส่งเข้า MR.ERP ได้เฉพาะเอกสารสกุลเงินบาท
 Only the configuration was checked; the connection was not tested,ตรวจสอบเฉพาะการตั้งค่า ยังไม่ได้ทดสอบการเชื่อมต่อจริง
 Only the owner can manage it,เฉพาะผู้รับผิดชอบเท่านั้นที่จัดการได้
 Open View,มุมมองที่เปิด
@@ -1253,6 +1256,7 @@ guide.reason.already_queued,อยู่ในคิวแล้ว
 guide.reason.already_written,บันทึกบัญชีแล้ว
 guide.reason.blocking,เลขที่ วันที่ หรือจำนวนเงินไม่ถูกต้อง
 guide.reason.credit_note,ใบลดหนี้ต้องบันทึกใน Express ด้วยตนเอง
+guide.reason.currency_not_thb,ส่งเข้า Express ได้เฉพาะเอกสารสกุลเงินบาท
 guide.reason.date_future,วันที่เอกสารเป็นวันในอนาคต กรุณาแก้แล้วส่งใหม่
 guide.reason.date_implausible,วันที่เอกสารอาจไม่ถูกต้อง กรุณาตรวจสอบแล้วส่งใหม่
 guide.reason.failed,เกิดข้อผิดพลาด
@@ -1261,6 +1265,8 @@ guide.reason.last_write_result_unknown,ไม่ทราบผล
 guide.reason.ledger_needed,ยังไม่เลือกชุดบัญชี
 guide.reason.left_out,ไม่บันทึกบัญชี
 guide.reason.moved_to_not_entered,ไม่บันทึกบัญชี
+guide.reason.mrerp_credit_note,ใบลดหนี้ต้องบันทึกใน MR.ERP ด้วยตนเอง
+guide.reason.mrerp_currency_not_thb,ส่งเข้า MR.ERP ได้เฉพาะเอกสารสกุลเงินบาท
 guide.reason.no_account_set,ไม่มีชุดบัญชี
 guide.reason.not_available,ใช้ไม่ได้
 guide.reason.not_found,ไม่พบ

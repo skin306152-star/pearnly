@@ -465,6 +465,7 @@ Creation,作成日時
 Credit,掛け
 Credit Note,返品・値引伝票
 Credit notes exceed the invoices,値引額が請求額を超えています
+Credit notes need a person to post them in Express,返品・値引伝票は Express で手動で処理してください
 Credit notes need a person to post them in MR.ERP,返品・値引伝票は MR.ERP で手動で処理してください
 Credit sales,掛売上
 Currency,通貨
@@ -1065,6 +1066,7 @@ Only a submitted document can be voided,確定済みの伝票のみ取消でき�
 Only an active count can be deleted,進行中の棚卸のみ削除できます
 Only an image or a PDF can be recognised,画像または PDF のみ認識できます
 Only board admins can do this,ボード管理者のみ実行できます
+Only invoices in Thai baht can be sent to Express,Express に送れるのはタイバーツの伝票だけです
 Only invoices in Thai baht can be sent to MR.ERP,MR.ERP に送れるのはタイバーツの伝票だけです
 Only low or out of stock,在庫少・在庫切れのみ
 Only one with this tax number,この税番号はこの1件のみ
@@ -2604,6 +2606,8 @@ express.error.receipt_type_invalid,この入金方法には Express で使える
 express.error.WRITE_UNDO_INCOMPLETE,書き込みに失敗し、元に戻しきれませんでした。Express で確認してください
 express.fail.amounts_not_consistent,金額が合いません
 express.fail.bad_or_missing_date,伝票日付がないか読み取れません
+express.fail.credit_note,返品・値引伝票は Express で手動で処理してください
+express.fail.currency_not_thb,Express に送れるのはタイバーツの伝票だけです
 express.fail.entry_not_balanced,仕訳の貸借が合いません
 express.fail.low_confidence,不確かな項目があります
 express.fail.no_account_set,会計データが選ばれていません
