@@ -186,6 +186,8 @@ export type AskItem = {
   /** 预选值（没有 = 未定）。 */
   value?: string;
   value_label?: string;
+  /** 预选值的依据（服务端按本轮语言给，`write_precheck.api._with_reasons`）：显示在推荐项下面（12-04 ②）。 */
+  why?: string;
   options?: ChoiceOption[];
   search?: string;
   docs: string[];
@@ -231,7 +233,7 @@ export function itemQuestion(item: AskItem, company: string): AskQuestion {
   if (codes.length < 2 && !codes.includes(NEW) && item.search) codes.push(NEW);
   const options = codes.map((code, i) => ({
     label: i === 0 && item.value ? ask.recommended(name(code)) : name(code),
-    description: "",
+    description: i === 0 && item.value ? item.why ?? "" : "",
   }));
   const kind = kindName(item);
   // 说明就是类名本身的（仓库题的说明是「仓库」）不再写第二遍：11-20 线上题目显示「仓库 · 仓库」
@@ -313,6 +315,7 @@ export function itemsOfCheck(reply: unknown): AskItem[] {
     .map((i) => ({
       key: String(i.key), kind: String(i.kind ?? ""), subject: String(i.subject ?? ""), label: String(i.label ?? ""),
       value: i.state === "proposed" ? String(i.value ?? "") : "", value_label: String(i.value_label ?? ""),
+      ...(i.state === "proposed" && typeof i.why === "string" && i.why ? { why: i.why } : {}),
       options: Array.isArray(i.options) ? (i.options as ChoiceOption[]) : [], ...(i.search ? { search: String(i.search) } : {}),
       docs: Array.isArray(i.docs) ? (i.docs as unknown[]).map(String) : [],
       ...(Array.isArray(i.refs) && i.refs.length ? { refs: (i.refs as unknown[]).map(String).filter(Boolean) } : {}),

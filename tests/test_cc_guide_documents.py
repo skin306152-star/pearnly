@@ -587,6 +587,39 @@ class Walk(Base):
         self.assertEqual(self.recorded, [])
 
 
+class Proposals(unittest.TestCase):
+    """照预选写的项（写入计划卡确认前逐项列出，12-04 ②）：只列预选（已定、未定、「做不做」类不列），带预选值的说法与依据；
+    大列表题的推荐用 ``value_label``；不在这几张单里的不列。"""
+
+    def test_only_proposed_values_of_the_written_documents_are_listed_with_their_reason(self):
+        pay = {"kind": "payment", "subject": "purchase|0105", "label": "ISUZU", "value": "cash", "source": c.RULE,
+               "options": [{"code": "cash", "name": "Cash", "note": "By rule"}, {"code": "credit", "name": "Credit"}]}
+        account = {"kind": "account", "subject": "purchase|0105", "label": "ISUZU", "value": "5370-01", "source": c.SUGGESTED,
+                   "value_label": "ค่าน้ำมัน", "search": "accounts"}
+        decided = {"kind": "vat", "subject": "purchase|0105", "label": "ISUZU", "value": "claim", "source": c.REMEMBERED,
+                   "options": [{"code": "claim"}, {"code": "expense"}]}
+        open_item = {"kind": "party", "subject": "purchase|0999|00000|x", "label": "X", "value": "", "source": "",
+                     "options": [{"code": "S1"}, {"code": "S2"}]}
+        card = c.merge([{"doc_id": "I:1", "state": c.CHECK, "items": [pay, account, decided], "direction": "purchase"},
+                        {"doc_id": "I:2", "state": c.CHECK, "items": [open_item], "direction": "purchase"}])
+        found = documents.proposals(card, ["I:1"])
+        self.assertEqual([(row["value"], row["label"], row["why"]) for row in found],
+                         [("5370-01", "ค่าน้ำมัน", ""), ("cash", "Cash", "By rule")])
+        self.assertTrue(all(row["title"] for row in found))  # 没有译文时题目用题上的名字
+        self.assertEqual(documents.proposals(card, ["I:2"]), [])
+
+    def test_the_card_carries_the_reason_of_each_proposed_value_for_the_pending_card(self):
+        # 网页待处理照共用契约「预选没答照写」：卡上每个预选项带依据 ``why``（选项 note；没有译文的词条不出），已定、未定不带
+        pay = {"kind": "payment", "subject": "purchase|0105", "label": "ISUZU", "value": "cash", "source": c.RULE,
+               "options": [{"code": "cash", "note": "By rule"}, {"code": "credit"}]}
+        other = {"kind": "vat", "subject": "purchase|0105", "label": "ISUZU", "value": "claim", "source": c.RULE,
+                 "options": [{"code": "claim"}, {"code": "expense"}]}
+        card = c.merge([{"doc_id": "I:1", "state": c.CHECK, "items": [pay, other], "direction": "purchase"}])
+        precheck_api._with_reasons(card)
+        found = {item["kind"]: item.get("why") for item in c.items_of(card)}
+        self.assertEqual(found, {"payment": "By rule", "vat": None})
+
+
 class Entries(unittest.TestCase):
     """选项带 entry（A3：单位题「填换算」、成本题「填单位成本」）：答案「码:数」，数要合 entry 的下限。"""
 

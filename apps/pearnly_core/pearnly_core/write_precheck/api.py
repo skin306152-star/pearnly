@@ -44,6 +44,7 @@ def card(company, doc_ids, hint="") -> dict:
     found = products.check(company, doc_ids, hint)
     documents = found.get("documents") or []
     merged = contracts.merge(documents)
+    _with_reasons(merged)
     out = {"company": company, "company_title": str(found.get("company_title") or company or ""), **merged,
            "needs_card": contracts.needs_card(merged)}
     # 每张单判出的方向（采购 / 费用 / 销售）：引导卡按会话业务比对（选了采购却传了销售票，`assistant.guide_tool`）
@@ -56,6 +57,23 @@ def card(company, doc_ids, hint="") -> dict:
     if planned:
         out["planned"] = planned
     return out
+
+
+def _with_reasons(merged) -> None:
+    """每个预选项带 ``why``：预选值的依据，按本轮语言（产品给了选项 ``note`` 用它，否则 ``guide.why.<类>.<来源>`` →
+    ``guide.why.<来源>``，同引导卡）。网页待处理等照共用契约「预选没答照写」的出口，确认前卡上把它显示在推荐项下（12-04 ②）。"""
+    for item in contracts.items_of(merged):
+        if item.get("state") != contracts.PROPOSED or not item.get("value"):
+            continue
+        option = next((row for row in item.get("options") or () if str(row.get("code") or "") == str(item["value"])), {})
+        why = str(option.get("note") or "")
+        for key in ([] if why else [f"guide.why.{item.get('kind')}.{item.get('source')}", f"guide.why.{item.get('source')}"]):
+            text = _(key)
+            if text and text != key:
+                why = text
+                break
+        if why:
+            item["why"] = why
 
 
 @frappe.whitelist(methods=["POST"])

@@ -52,7 +52,9 @@ SKIP_READ_FAILED = "read_failed"          # 这张单的数据读坏（`express_
 PLAN_NOTE = ("Before writing, say back to the user in one sentence the company, the account set(s) and how many documents "
              "will be written. If any are skipped, then list every one of them (skipped, skipped_count) one per line: its "
              "ref (with party, date or total when they tell documents apart) and its reason in plain words; never only "
-             "count them or say they stay waiting without naming them. Name the company and each account "
+             "count them or say they stay waiting without naming them. If proposed is given, these preselected values "
+             "will be written as they are when the user agrees: say each back (title, label) with its reason (why). "
+             "Name the company and each account "
              "set exactly as company_title and account_set_title give them, adding nothing to the names (no words from "
              "these notes, no explanation in brackets). Then ask whether to go ahead and "
              "wait for the user's reply. Only after the user answers in a new message call pearnly_write_start with this "
@@ -246,6 +248,14 @@ def _shown(skipped, described=None) -> list:
     return shown
 
 
+def _proposed(card: dict, write: list) -> list:
+    """照写的单里预选、没人点的项（同意计划 = 照这些预选写，直写照共用契约放行、代录经 :func:`agreed_answers` 交下去）：
+    题目、预选值与依据（按本轮语言，`guide.documents.proposals`），计划卡逐项列出，不靠模型复述（12-04 ②）。"""
+    from pearnly_core.assistant.guide import documents
+
+    return documents.proposals(card, write)[:SKIPPED_SHOWN] if card and write else []
+
+
 def make(tool_input) -> dict:
     """建一份计划（同一对话里没开始的旧计划作废），回给 CC 的内容见 `PLAN_NOTE`。"""
     tool_input = tool_input or {}
@@ -308,6 +318,9 @@ def make(tool_input) -> dict:
     out = {"plan": doc.name, "company": company, "company_title": str(card.get("company_title") or ""),
            "account_sets": _targets(card, write), "count": len(write), "documents": write,
            "skipped_count": len(skipped), "skipped": _shown(skipped, _known(card, details))}
+    proposed = _proposed(card, write)
+    if proposed:
+        out["proposed"] = proposed
     moved = [item for item in card.get("retargeted") or () if item.get("document") in write]
     if moved:
         out["retargeted"] = moved[:SKIPPED_SHOWN]

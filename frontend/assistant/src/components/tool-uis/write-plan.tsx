@@ -1,12 +1,13 @@
 // 写入计划（工具 pearnly_write_plan，共用层 assistant/write_plan.py）：平常是步骤组里的一行；这次有跳过的单时单独一张，
 // 逐张列出跳过的单（单号 · 对方、日期 · 金额、原因），不靠 CC 复述（12-04 真机：跳过 11 张，CC 只说「其余 11 张已跳过」）。
 // 原因句由服务端按本轮语言给（reason_text，共用原因表 guide.reasons）；没有时按码出已有的字。先列 ROWS_SHOWN 张，其余点「显示更多」。
+// 照预选写的项（proposed：预选、没人点，同意计划就照它写）也单独成卡逐项列出：题目、预选值、依据（服务端按本轮语言给，12-04 ②）。
 
 import type { ToolCallMessagePartComponent } from "@assistant-ui/react";
 import { type FC, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Marquee } from "@/components/ui/marquee";
-import { co, op } from "@/i18n";
+import { co, guide, op } from "@/i18n";
 import { formatAmount } from "@/lib/companies";
 import { docTitle, goneLabel, reasonText, resultOf } from "./operator-shared";
 import { StepRow } from "./steps";
@@ -36,9 +37,21 @@ export function skippedOf(result: unknown): { docs: SkippedDoc[]; count: number 
   return { docs, count: Number.isFinite(count) && count > docs.length ? count : docs.length };
 }
 
-/** 这一步要不要单独成卡（不收进步骤组）：写入计划、这次有跳过的单。 */
+export type ProposedItem = { key: string; title?: string; value: string; label?: string; why?: string };
+
+/** 计划结果里照预选写的项（读不出回空）。 */
+export function proposedOf(result: unknown): ProposedItem[] {
+  const found = resultOf<{ proposed: unknown }>(result);
+  const raw = found && typeof found === "object" ? (found as { proposed?: unknown }).proposed : undefined;
+  return Array.isArray(raw)
+    ? raw.filter((row): row is ProposedItem => !!row && typeof row === "object" && typeof (row as ProposedItem).key === "string"
+        && typeof (row as ProposedItem).value === "string")
+    : [];
+}
+
+/** 这一步要不要单独成卡（不收进步骤组）：写入计划、这次有跳过的单或照预选写的项。 */
 export function writePlanCard(part: { toolName?: string; result?: unknown }): boolean {
-  return part.toolName === WRITE_PLAN && skippedOf(part.result).count > 0;
+  return part.toolName === WRITE_PLAN && (skippedOf(part.result).count > 0 || proposedOf(part.result).length > 0);
 }
 
 /** 一张跳过的单在卡上的样子：标题（单号 · 对方，没有时不露内部编号）、日期 · 金额、原因。 */
@@ -54,14 +67,35 @@ export function skippedLine(doc: SkippedDoc): { title: string; detail: string; r
 
 export const WritePlanStep: ToolCallMessagePartComponent = (props) => {
   const { docs, count } = skippedOf(props.result);
-  if (!count) return <StepRow {...props} />;
+  const proposed = proposedOf(props.result);
+  if (!count && !proposed.length) return <StepRow {...props} />;
   return (
     <div className="flex flex-col gap-(--cc-space-8)">
       <StepRow {...props} />
-      <SkippedList docs={docs} count={count} />
+      {proposed.length > 0 && <ProposedList items={proposed} />}
+      {count > 0 && <SkippedList docs={docs} count={count} />}
     </div>
   );
 };
+
+/** 照预选写的项：每项一行（题目 · 预选值），下面一行依据；同跳过清单的版式。 */
+const ProposedList: FC<{ items: ProposedItem[] }> = ({ items }) => (
+  <div className="cc-op-group" data-slot="cc-plan-proposed">
+    <div className="cc-op-group-head">
+      <Marquee className="min-w-0 flex-1 truncate">{guide.recommended}</Marquee>
+      <span className="cc-op-count">{items.length}</span>
+    </div>
+    {items.map((item) => (
+      <div key={item.key} className="cc-op-doc" data-slot="cc-plan-proposed-item">
+        <span className="cc-op-doc-handle">
+          <Marquee className="min-w-0 flex-1 truncate">{item.title || item.key}</Marquee>
+          <span className="cc-op-count">{item.label || item.value}</span>
+        </span>
+        {item.why && <span className="text-caption text-ink-3" data-slot="cc-plan-proposed-why">{item.why}</span>}
+      </div>
+    ))}
+  </div>
+);
 
 const SkippedList: FC<{ docs: SkippedDoc[]; count: number }> = ({ docs, count }) => {
   const [all, setAll] = useState(false);

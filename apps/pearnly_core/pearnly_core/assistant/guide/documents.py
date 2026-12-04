@@ -201,6 +201,24 @@ def _show_recommended(found: Mapping[str, Any], built: Dict[str, Any]) -> None:
         question["options"] = [shown, *(question.get("options") or ())]
 
 
+def proposals(found: Mapping[str, Any], docs: List[str]) -> List[Dict[str, str]]:
+    """这几张单照预选写的项（预选、没人点；共用契约 `contracts.held_back` 的旧口径照预选判可写：写入计划、代录交单的
+    ``agreed_answers``、网页待处理）：``[{key, title, value, label, why}]``，题目、预选值的说法与依据都按本轮语言（同引导卡的
+    翻法：推荐项的依据是选项的 ``note``，没有时 ``guide.why.<类>.<来源>`` → ``guide.why.<来源>``）。确认前卡上逐项列出（12-04 ②）。"""
+    keep = set(docs or ())
+    built = guide.build(found)
+    _show_recommended(found, built)
+    out = []
+    for question in _translate(built)["questions"]:
+        value = str(question.get("preselected") or "")
+        if question.get("tier") != guide.HOW or not value or not keep & set(question.get("docs") or ()):
+            continue
+        option = next((row for row in question.get("options") or () if str(row.get("code") or "") == value), {})
+        out.append({"key": question["key"], "title": question.get("title") or "", "value": value,
+                    "label": str(option.get("label") or value), "why": str(option.get("note") or "")})
+    return out
+
+
 def needs_card(built: Mapping[str, Any]) -> bool:
     return guide.needs_card(built)
 

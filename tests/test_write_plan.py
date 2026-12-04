@@ -187,6 +187,15 @@ class WritePlanTests(unittest.TestCase):
         # 共用原因表（`assistant.guide.reasons`）：按码出本轮语言的一句，测试里用可辨认的假句子
         guide = types.ModuleType("pearnly_core.assistant.guide")
         guide.reasons = types.SimpleNamespace(text=lambda code: {"left_out": "SKIP-TEXT"}.get(code, ""))
+
+        def proposals(card, docs):
+            # 照预选写的项（真实现 `guide.documents.proposals` 另在 test_cc_guide_documents 核翻法），这里只认卡上预选、单在照写里的
+            items = sys.modules["pearnly_core.write_precheck"].contracts.items_of(card)
+            return [{"key": item["key"], "title": item.get("label") or "", "value": item["value"],
+                     "label": item.get("value_label") or item["value"], "why": "WHY-" + item["source"]}
+                    for item in items if item["state"] == "proposed" and set(item["docs"]) & set(docs)]
+
+        guide.documents = types.SimpleNamespace(proposals=proposals)
         modules = {"frappe": _frappe(), "pearnly_core": types.ModuleType("pearnly_core"), "pearnly_core.assistant": assistant,
                    "pearnly_core.assistant.sessions": sessions, "pearnly_core.assistant.contracts": assistant.contracts,
                    "pearnly_core.write_precheck": write_precheck, "pearnly_core.write_precheck.products": products,
@@ -194,7 +203,8 @@ class WritePlanTests(unittest.TestCase):
                    "pearnly_core.express_operator.tasks": tasks,
                    "pearnly_core.express_operator.products": operator_products,
                    "pearnly_core.express_operator.isolate": isolate,
-                   "pearnly_core.assistant.guide": guide, "pearnly_core.assistant.guide.reasons": guide.reasons}
+                   "pearnly_core.assistant.guide": guide, "pearnly_core.assistant.guide.reasons": guide.reasons,
+                   "pearnly_core.assistant.guide.documents": guide.documents}
         patcher = mock.patch.dict(sys.modules, modules)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -332,6 +342,9 @@ class WritePlanTests(unittest.TestCase):
                      "I:LI-2": {"state": "check", "items": [decided]}}
         out = self.plan()
         self.assertEqual(sorted(out["documents"]), ["I:LI-1", "I:LI-2"])  # 预选照共用契约判可写，进计划复述
+        # 确认前计划卡逐项列出照预选写的项：值与依据（12-04 ②）；已定的不列
+        self.assertEqual([(row["value"], row["label"], row["why"]) for row in out["proposed"]],
+                         [("@new", "New", "WHY-rule"), ("stock", "stock", "WHY-rule"), ("cash", "cash", "WHY-rule")])
         self.turn[0] += 1
         self.assertEqual(self.start(out["plan"])["status"], "started")
         answers = self.handed_answers[-1]
