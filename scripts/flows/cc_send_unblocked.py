@@ -3,7 +3,8 @@
 每一步都在页面上点（共享笔记「已知问题与结论」：界面类验收必须在界面上点）：
 
 1. 永远传不上的文件（超限、空文件、不收的类型）选中那一刻就拒收：不进输入框、没有附件卡，输入框上方那一行说「文件超过 40 MB」；同一次选的另一份没超限的照常
-   加入并传上。接着打一句发送，发得出去、带着那份没超限的。以前超限的留一张失败卡，发送时重传必败、整条发不出，不删卡就永远发不出。
+   加入并传上。接着打一句发送，发得出去、带着那份没超限的：没点业务带着文件，开出引导卡、不交模型（12-03「直接传文件也进引导式」，
+   12-04 `f09e06559` 起；同 `cc.attach-delete`）。以前超限的留一张失败卡，发送时重传必败、整条发不出，不删卡就永远发不出。
    空文件同样拒收。
 2. 提问卡 ask_user 浮在输入框上方等作答时在输入框里打字发送（照 Claude，审计 11-09 第六节，主会话 11-19）：这句就是当前这题的
    「其他」，后面没答的题跳过，当场交卡（不排队），对话里不另出这句的气泡；CC 收到的是作答结果，卡片收成只读摘要。以前这句排着
@@ -83,8 +84,10 @@ def steps(params, camera_code=None):
         {"name": "带着没超限的发出", "shot": True, "file": "2-sent-with-the-good-file", "js": head +
          f"const clicked=await type({json.dumps(words['file'])}); "
          f"const bubble=await until(()=>has(state().users,{json.dumps(words['file'])}),80); "
-         f"const replied=await until(()=>has(state().replies,{reply(words['file'])}),240); "
-         "return {clicked, bubble, replied, after: state(), file: qa('[data-role=\"user\"]').some(e=>e.innerText.includes('ok.txt'))||!!q('[data-role=\"user\"] .cc-file-card, .aui-user-message-attachments-end')};"},
+         # 带文件、没点业务：开出引导卡、这条不交模型——等卡出来，再等一会儿确认假智能体没有回这一句（同 cc_attach_delete.py）
+         "const card=!!(await until(()=>q('[data-slot=\"cc-guide-run\"]'),240)); await sleep(5000); "
+         f"const replied=has(state().replies,{reply(words['file'])}); "
+         "return {clicked, bubble, card, replied, after: state(), file: qa('[data-role=\"user\"]').some(e=>e.innerText.includes('ok.txt'))||!!q('[data-role=\"user\"] .cc-file-card, .aui-user-message-attachments-end')};"},
         open_new,
         {"name": "提问卡挂着时打字发送", "shot": True, "file": "3-typed-while-question-card-waits", "js": head +
          f"const asked=await say({json.dumps(params['ask'])}); const card=await until(()=>q('[data-slot=\"cc-ask-float\"] [data-slot=\"cc-askq-next\"]'),200); await sleep(800); "
@@ -153,8 +156,8 @@ def judge(params, results, camera_code=None):
         {"case": "一次选两份、其中一份超限：超限的不进输入框，没超限的照常加入并传上，上方说「文件超过 N MB」", "seen": mixed,
          "ok": bool(picked.get("uploaded")) and mixed.get("cards") == 1 and mixed.get("failed") == 0
          and limit != "0" and limit in (mixed.get("alert") or "")},
-        {"case": "接着打一句点发送：发得出去（气泡在、CC 回了这一句），输入框清空、上方那一行收起", "seen": sent,
-         "ok": bool(sent.get("clicked")) and bool(sent.get("bubble")) and bool(sent.get("replied"))
+        {"case": "接着打一句点发送：发得出去（气泡在、带着文件开出引导卡、不交模型），输入框清空、上方那一行收起", "seen": sent,
+         "ok": bool(sent.get("clicked")) and bool(sent.get("bubble")) and sent.get("card") is True and sent.get("replied") is False
          and (sent.get("after") or {}).get("text") == "" and (sent.get("after") or {}).get("alert") == ""
          and (sent.get("after") or {}).get("cards") == 0},
         {"case": "提问卡浮着时打字点发送 = 作答当前这题：当场交卡、不排队，对话里不另出这句的气泡，卡片摘要里是这句",
