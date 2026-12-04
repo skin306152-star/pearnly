@@ -158,7 +158,8 @@ class WritePlanTests(unittest.TestCase):
         operator_api.hand_in = hand_in
         operator_api.NOTHING_HANDED_IN = "nothing_handed_in"  # 同 `express_operator.api`
         tasks = types.ModuleType("pearnly_core.express_operator.tasks")
-        tasks.read = lambda name: {"company": "CO-1", "period": "2026-10"}
+        self.task_documents = []  # 任务开始后这个任务里已有的单（`tasks.read` 的 documents）
+        tasks.read = lambda name: {"company": "CO-1", "period": "2026-10", "documents": [{"doc_id": d} for d in self.task_documents]}
         assistant = types.ModuleType("pearnly_core.assistant")
         assistant.sessions = sessions
         # 本对话账套（`assistant.ledger`）：``self.book`` 是此刻的（None = 产品没有）
@@ -229,6 +230,14 @@ class WritePlanTests(unittest.TestCase):
         self.assertEqual(out["skipped_count"], 59)
         self.assertEqual(len(out["skipped"]), self.plan_module.SKIPPED_SHOWN)
         self.assertTrue(all(reason == "left_out" for doc_id, reason in reasons.items() if doc_id not in ("D007", "D010")))
+
+    def test_after_the_start_documents_already_in_the_task_are_not_listed_as_left_out(self):
+        # 审查：任务在录 D002–D005 时用户说「那张也录」（documents=[D001]）：在录的不显示成「本次不录」，别的待录照列
+        self.docs = {f"D{n:03d}": {"state": "check", "items": []} for n in range(1, 9)}
+        self.task_documents = ["D002", "D003", "D004", "D005"]
+        out = self.plan(documents=["D001"])
+        left = {item["doc_id"] for item in out["skipped"] if item["reason"] == "left_out"}
+        self.assertEqual(left, {"D006", "D008"})  # D007 替身里本来就移到不入账
 
     def test_a_plan_for_some_documents_lists_every_other_waiting_one_as_left_out(self):
         # 12-04 真机第 5 任：「只录 W5NEW，其余这次不录」CC 没调「本次不录」、直接带 documents 建计划，卡上只出「已跳过 1」、嘴上说 11 张

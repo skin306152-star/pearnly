@@ -258,7 +258,11 @@ def make(tool_input) -> dict:
             # 只写这几张（12-03：任务开始后用户说「那张也录」，CC 问过、用户同意现在录，只录那几张；清单外的照旧不写）。
             # 其余还在待录的照「本次不录」列进跳过（同用户说不录，主会话 12-04 定），本来就跳过的照各自原因留着：卡与实际一致，
             # 这次不写的一张都不悄悄消失（12-04 真机：只带一张建计划，卡上「已跳过 1」、CC 嘴上说 11 张不录）
-            held += [{"doc_id": doc_id, "reason": SKIP_LEFT_OUT} for doc_id in doc_ids if doc_id not in only]
+            # 任务开始后才有的情形：已在这个任务里的单由任务自己在录，不算「本次不录」、不列（审查：否则在录的单显示成不入账）
+            from pearnly_core.express_operator import tasks as operator_tasks
+
+            in_task = {str(row.get("doc_id")) for row in operator_tasks.read(task).get("documents") or [] if row.get("doc_id")}
+            held += [{"doc_id": doc_id, "reason": SKIP_LEFT_OUT} for doc_id in doc_ids if doc_id not in only and doc_id not in in_task]
             doc_ids = [doc_id for doc_id in doc_ids if doc_id in only]
         again = [doc_id for doc_id in again if doc_id in doc_ids]
         skipped_first = held
