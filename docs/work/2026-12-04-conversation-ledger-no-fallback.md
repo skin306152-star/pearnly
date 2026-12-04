@@ -92,3 +92,15 @@
   主档工具已按 missing 改「未定」，没有把空名称给人看的地方。
 - 本地闸门（71c903d74）拦两处，已补：`tests/test_cc_allow_card_note.py` 比对手机允许卡事实行的那句改成新写法（位置断言不变）；两个新文件
   `components/plain-text.tsx`、`lib/plain-text.ts` 登记进覆盖允许卡 / 提问卡的三条流程 covers。这两步重跑通过，其余闸门项同代码已过。
+
+## 真机第二轮（700c52418，窗口5 接手3，测试机1 CC 1.12.27 + testerp）
+
+真机记录 | erp.cc.chat-push | 2026-12-04 | 700c52418 | testerp 单独挂 700c52418（带本地前端构建）+ 测试机1 CC 1.12.27 | 通过（两处出入，见下） | CO-00120 分店 00012，A = 70EXP 下 2026 年度、B = 69EXP 下 2025 年度副本；A 下建对话 → 去掉 A → 同一对话交 W11O2-1204-01：页面不崩、不写 B、服务端不建单；A 加回、刷新后按 A 出题 → 写入 PUR-2026-231355（ledger_book = A，ledger_book_from = conversation）
+
+- 出入 ①：卡上事实行写「没有账套」，没说「对话中选定的账套未连接」。原因：写账判定（`precheck._state`）把 NO_BOOK 一律报成 `no_account_set`，
+  没区分「对话选定的那本不在名单里」。改：`target.pick` 在本对话账套不在名单里时多带 ``missing``，写账准备（`prepare` / `stock_entry.prepare`）
+  原样带出，判定遇到它报已翻好的那句（`target.recorded_missing_text`，词条现有，文案新增 0）。按日期选、一本都不覆盖的照旧「没有账套」。
+  MR.ERP（`catalog.pick`）的 wanted 也可能是单上按日期记的那本，不能一律说「对话中选定」，不在本次改。
+- 出入 ②：B（2025 年度）在账套题里标「覆盖本月」（2026-12）——不改：B 的次年段到 2026-12-31，Express 允许在次年段录单（`account_match.for_month`
+  按 period_start / period_end / next_end，同 `target.pick` 的「本年、次年段都写进这本」），按现有口径它确实覆盖本月。
+- 另：A 加回后卡不自己刷新、要刷新页面才按 A 重出题——现状如此（卡片随对话刷新取判定），不在本分支范围；允许卡本轮没触发到（服务端拒收与转文字有单测）。

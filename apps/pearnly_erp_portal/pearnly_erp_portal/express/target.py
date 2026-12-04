@@ -56,7 +56,8 @@ def pick(company_row, day, wanted=None) -> dict:
             return {"book": None, "reason": conversation.LEDGER_NEEDED, "options": []}
         book = named(company_row, wanted)
         if book is None:
-            return {"book": None, "reason": contracts.NO_BOOK, "options": []}
+            # 本对话账套不在名单里（没连接）：停下不另挑；``missing`` 让写账判定照实说那本没连接（`recorded_missing_text`）
+            return {"book": None, "reason": contracts.NO_BOOK, "options": [], "missing": True}
         if account_match.conflict("express", {"attributes": book}, fields={"date": day}):
             return {"book": book, "reason": contracts.PERIOD_OUTSIDE, "options": []}
         return {"book": book, "reason": "" if book["writers"] else contracts.NO_WRITER, "options": []}

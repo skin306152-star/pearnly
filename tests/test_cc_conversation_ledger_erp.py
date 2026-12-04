@@ -81,7 +81,9 @@ class PickTests(_Books):
 
     def test_a_wanted_book_not_of_this_company_is_no_book_and_undecided_is_ledger_needed(self):
         picked = target.pick(COMPANY, "2026-06-15", "not-a-book-of-this-company")
-        self.assertEqual((picked["book"], picked["reason"]), (None, E.NO_BOOK))
+        self.assertEqual((picked["book"], picked["reason"], picked.get("missing")), (None, E.NO_BOOK, True))
+        # 按日期选、一本都不覆盖的「没有账套」不带 ``missing``（判定照旧说「没有账套」）
+        self.assertNotIn("missing", target.pick(COMPANY, "2031-06-15"))
         picked = target.pick(COMPANY, "2026-06-15", "")
         self.assertEqual((picked["book"], picked["reason"]), (None, conversation.LEDGER_NEEDED))
 
@@ -271,6 +273,9 @@ class NoBookTests(unittest.TestCase):
         from pearnly_erp_portal.express import precheck
         self.assertEqual(precheck._state({"hold": E.NO_BOOK}), (card.NOT_WRITABLE, precheck.NO_ACCOUNT_SET))
         self.assertEqual(precheck.NO_ACCOUNT_SET, "no_account_set")
+        # 12-04 O2 第二轮：对话选定的那本没连接（`target.pick` 的 ``missing``）→ 卡上说那本没连接，不说笼统的「没有账套」
+        self.assertEqual(precheck._state({"hold": E.NO_BOOK, "missing": True}),
+                         (card.NOT_WRITABLE, target.recorded_missing_text()))
         self.assertEqual(precheck._state({"hold": conversation.LEDGER_NEEDED}),
                          (card.NOT_WRITABLE, conversation.LEDGER_NEEDED))
         self.assertEqual(precheck._state({"hold": E.NO_WRITER}), (card.WAITING, E.NO_WRITER))

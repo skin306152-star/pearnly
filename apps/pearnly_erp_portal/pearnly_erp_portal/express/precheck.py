@@ -354,7 +354,8 @@ def _state(result):
     if "failed" in result:
         return card.NOT_WRITABLE, str(result["failed"])
     if hold == contracts.NO_BOOK:
-        return card.NOT_WRITABLE, NO_ACCOUNT_SET
+        # 本对话选定的那本没连接（`target.pick` 的 ``missing``）：照实说那本没连接（已翻好的一句），不笼统说「没有账套」（12-04 O2）
+        return card.NOT_WRITABLE, (target.recorded_missing_text() if result.get("missing") else NO_ACCOUNT_SET)
     if hold == contracts.PERIOD_OUTSIDE:
         return card.NOT_WRITABLE, PERIOD_MISMATCH
     if hold and not hold.startswith(contracts.CHOICE):

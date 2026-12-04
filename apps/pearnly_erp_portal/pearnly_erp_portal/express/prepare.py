@@ -197,7 +197,7 @@ def prepare(doc, company_row, ensure_masters):
     if picked["reason"] == contracts.SEVERAL_BOOKS:
         return {"hold": contracts.CHOICE + ":" + choices.ACCOUNT_SET, "needed": _needed_book(picked, company_name)}
     if picked["reason"]:
-        return {"hold": picked["reason"], "book": picked.get("book")}
+        return {"hold": picked["reason"], "book": picked.get("book"), **({"missing": True} if picked.get("missing") else {})}
     book = picked["book"]
     data = facts.load(book["key"])
     if data is None:
