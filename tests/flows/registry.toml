@@ -2964,6 +2964,7 @@ covers = [
   "frontend/assistant/src/lib/guide-act.ts",
   "frontend/assistant/src/components/tool-uis/guide-drafts.ts",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+  "frontend/assistant/src/components/connect-button.tsx",
 ]
 
 [[flow]]
@@ -3012,6 +3013,7 @@ covers = [
   "frontend/assistant/src/lib/guide-act.ts",
   "frontend/assistant/src/components/tool-uis/guide-drafts.ts",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+  "frontend/assistant/src/components/connect-button.tsx",
   # 交单 / 写入计划按完整待录清单定、列出快照（`api.waiting` / `listed.remember`，11-25 回归：改它们时 GitHub 没选上这条）
   "apps/pearnly_core/pearnly_core/express_operator/api.py",
   "apps/pearnly_core/pearnly_core/express_operator/listed.py",
@@ -3034,6 +3036,7 @@ covers = [
   "frontend/assistant/src/lib/guide-act.ts",
   "frontend/assistant/src/components/tool-uis/guide-drafts.ts",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+  "frontend/assistant/src/components/connect-button.tsx",
   # 交单 / 写入计划按完整待录清单定、列出快照（`api.waiting` / `listed.remember`，11-25 回归：改它们时 GitHub 没选上这条）
   "apps/pearnly_core/pearnly_core/express_operator/api.py",
   "apps/pearnly_core/pearnly_core/express_operator/listed.py",
@@ -3056,6 +3059,7 @@ covers = [
   "apps/pearnly_cowork/pearnly_cowork/assistant/operator_source.py",
   "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+  "frontend/assistant/src/components/connect-button.tsx",
 ]
 
 [[flow]]
@@ -3086,6 +3090,7 @@ covers = [
   "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
   "frontend/assistant/src/components/tool-uis/guide-operator.tsx",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+  "frontend/assistant/src/components/connect-button.tsx",
   # 交单 / 写入计划按完整待录清单定、列出快照（`api.waiting` / `listed.remember`，11-25 回归：改它们时 GitHub 没选上这条）
   "apps/pearnly_core/pearnly_core/express_operator/api.py",
   "apps/pearnly_core/pearnly_core/express_operator/listed.py",
@@ -3106,6 +3111,7 @@ covers = [
   "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
   "frontend/assistant/src/components/tool-uis/guide-operator.tsx",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+  "frontend/assistant/src/components/connect-button.tsx",
   # 交单 / 写入计划按完整待录清单定、列出快照（`api.waiting` / `listed.remember`，11-25 回归：改它们时 GitHub 没选上这条）
   "apps/pearnly_core/pearnly_core/express_operator/api.py",
   "apps/pearnly_core/pearnly_core/express_operator/listed.py",
@@ -3126,6 +3132,7 @@ covers = [
   "frontend/assistant/src/lib/guide-act.ts",
   "frontend/assistant/src/components/tool-uis/guide-drafts.ts",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+  "frontend/assistant/src/components/connect-button.tsx",
 ]
 
 [[flow]]
@@ -3142,6 +3149,7 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py",
   "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+  "frontend/assistant/src/components/connect-button.tsx",
 ]
 
 [[flow]]
@@ -3158,6 +3166,7 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py",
   "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+  "frontend/assistant/src/components/connect-button.tsx",
 ]
 
 [[flow]]
@@ -3218,6 +3227,7 @@ viewports = ["desktop", "mobile"]
 covers = [
   "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+  "frontend/assistant/src/components/connect-button.tsx",
   "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
   "frontend/assistant/src/lib/guide-act.ts",
   "frontend/assistant/src/components/tool-uis/guide-drafts.ts",
@@ -3240,6 +3250,7 @@ covers = [
   "frontend/assistant/src/lib/guide-act.ts",
   "frontend/assistant/src/components/tool-uis/guide-drafts.ts",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+  "frontend/assistant/src/components/connect-button.tsx",
 ]
 
 [[flow]]
@@ -3254,6 +3265,7 @@ viewports = ["desktop", "mobile"]
 covers = [
   "apps/pearnly_cowork/pearnly_cowork/assistant/guided/vat.py",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+  "frontend/assistant/src/components/connect-button.tsx",
   "frontend/assistant/src/lib/guide-run.ts",
 ]
 
@@ -3269,6 +3281,7 @@ viewports = ["desktop", "mobile"]
 covers = [
   "apps/pearnly_cowork/pearnly_cowork/assistant/guided/pos.py",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+  "frontend/assistant/src/components/connect-button.tsx",
   "frontend/assistant/src/lib/guide-run.ts",
 ]
 
@@ -3284,6 +3297,7 @@ viewports = ["desktop", "mobile"]
 covers = [
   "apps/pearnly_cowork/pearnly_cowork/assistant/guided/wht.py",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+  "frontend/assistant/src/components/connect-button.tsx",
   "frontend/assistant/src/lib/guide-run.ts",
 ]
 
@@ -4079,6 +4093,7 @@ covers = [
   "apps/pearnly_core/pearnly_core/assistant/guide/run.py",
   "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+  "frontend/assistant/src/components/connect-button.tsx",
 ]
 
 [[flow]]
@@ -4116,6 +4131,7 @@ covers = [
   "apps/pearnly_cowork/pearnly_cowork/history/api.py",
   "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+  "frontend/assistant/src/components/connect-button.tsx",
 ]
 
 [[flow]]
@@ -4153,6 +4169,7 @@ covers = [
   "apps/pearnly_core/pearnly_core/assistant/guide/run.py",
   "apps/pearnly_core/pearnly_core/write_precheck/review.py",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+  "frontend/assistant/src/components/connect-button.tsx",
 ]
 
 [[flow]]
@@ -4184,4 +4201,5 @@ covers = [
   "apps/pearnly_cowork/pearnly_cowork/assistant/guide_documents.py",
   "apps/pearnly_core/pearnly_core/write_precheck/review.py",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+  "frontend/assistant/src/components/connect-button.tsx",
 ]

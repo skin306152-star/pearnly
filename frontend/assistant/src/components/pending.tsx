@@ -280,14 +280,13 @@ const Summary: FC<{ item: PendingItem }> = ({ item }) => (
   </span>
 );
 
-const PendingRow: FC<{ item: PendingItem; onGuide?: (item: PendingItem) => void }> = ({ item, onGuide }) =>
-  onGuide && guidable(item) ? (
-    <button type="button" className="cc-list-item items-center text-start" data-slot="cc-pending-row" data-act="guide" onClick={() => onGuide(item)}>
-      <Summary item={item} />
-    </button>
-  ) : item.url ? (
-    <button type="button" className="cc-list-item items-center text-start" data-slot="cc-pending-row" title={t("openInBrowser")}
-      onClick={() => openSitePage(item.url ?? "")}>
+const PendingRow: FC<{ item: PendingItem; onGuide?: (item: PendingItem) => void }> = ({ item, onGuide }) => {
+  // 在本对话出卡（停在未选账套的行）与在浏览器打开单据页共用同一个行按钮
+  const guide = !!onGuide && guidable(item);
+  return guide || item.url ? (
+    <button type="button" className="cc-list-item items-center text-start" data-slot="cc-pending-row"
+      data-act={guide ? "guide" : undefined} title={guide ? undefined : t("openInBrowser")}
+      onClick={() => (guide ? onGuide?.(item) : openSitePage(item.url ?? ""))}>
       <Summary item={item} />
     </button>
   ) : (
@@ -295,6 +294,7 @@ const PendingRow: FC<{ item: PendingItem; onGuide?: (item: PendingItem) => void 
       <Summary item={item} />
     </div>
   );
+};
 
 /** 提议展开后的只读内容（一行一项：左类别名、右值）：推往的账套、CC 备好的每一项做法、日期、单号、对方、税前 / 税额 / 合计；
  *  没有值的不列。做法的值同当场选的标签规则（optionsOf）：现 / 赊、抵 / 记费用用页面的词，其余是服务端按主档写的「码 名称」。 */
