@@ -74,6 +74,8 @@ reported_products`）才看得到。这段窗口里同名 / 相似判定（`expr
 **CC 桌面版**（`companion/src/companion/new_masters.py`，新）：所有真正往主档表追加一行的地方建成后记下那一行，写账线套一层记录，
 写成后放进回执 `meta.new_masters`。
 
+> 12-05 变基到照写后 main：建档点不再自己记，改在 `shared_write.commit` 交成之后按真正追加的主档行记，见第四部分。下表仍是「哪些追加点会被报」的清单。
+
 | 建档点（追加一行的地方） | 文件:函数 | 覆盖的写路 |
 | --- | --- | --- |
 | 供应商 APMAS | `master_create.py:ensure_supplier` | 直写进货、代录随单建主档 |
@@ -237,3 +239,71 @@ MR.ERP 代录不碰 Express 主档。科目组 ISACC（`_ensure_acccod`）不在
 - 人在另一张单的题里看到并否掉的恰好是回执并进来的（带标）同名档、而记忆还是「新建」：理论上存在，实际要同一归类键先记过「新建」又出题，
   当前出题条件下碰不到。
 - 实机、测试机、Frappe 站点安装未做。
+
+## 第四部分：变基到照写后 main（12-05）
+
+原分支 `pearnly/cc-confirmed-new-lookup`（旧头 `4b3c838e4`，基线 `59f085de7`）原地 `git rebase origin/main`（`e010a378c`，已含「照写」：
+companion 建档改成记录式写入 `shared_write`、`master_create._find_code` 多了参数 `rec`）。9 个提交逐个解冲突，冲突一律以 main 为准，
+本分支的意图移植到照写后的结构上；另补一个提交（契约、单测、本节）。
+
+### 冲突点与解法
+
+| 提交 | 冲突文件 | 解法 |
+| --- | --- | --- |
+| 确认新建找已建的 | `master_create.py` | 保留 main 的 `_Row` 与 `_find_code(..., rec)`；`_find_confirmed_new` 改成同 `_find_code` 的写法：盘上的行（`_Row` 包 `S.live_rows`）之后再扫本单待追加的行（`_pending(rec, 表)`，分店按待追加行的 `ORGNUM` 归一），`rec` 不给就取正在记录的（`_active`）；`ensure_supplier / ensure_customer` 两种找法都传 `rec` |
+| 同上 | `express_operator/masters.py` | 文件头说明取 main 的照写描述，只换掉 `confirmed_new` 那一句 |
+| 写成回执报新建主档 | `master_create.py`、`product_master.py`、`dbf_refund.py` | 三处一律取 main（建档点只把行记进记录器、不再自己落盘读回），**去掉**本分支在建档点加的 `new_masters.note_*`（见下「上报来源」） |
+| 同上 | `worker.py` | 取 main 的 `write_once` + `_quick_retry` 结构与导入（`account_lock.busy_tables` 那段 main 已删）；只在 `held(...)` 旁加 `new_masters.recording()`（直写、代录各一处），放进回执的两处照旧 |
+| 否掉的码 / 最低限度规则 | `master_create.py` | `_find_confirmed_new` 最终签名 `(…, branch, rejected=(), rec=None)`：`rejected` 排除、税号与名称截到建档长度、无税号只认 TAXID 空且唯一、同税号同分店多档按名定不出唯一照建（回 None），盘上与待追加行同一套判据 |
+| 同上 | `scripts/impact/shared-parts.toml` | 取 main 的 `not_entries`（含 `docno.py`），追加 `new_masters.py` 一条（说明改成「`shared_write.commit` 交成之后记」） |
+
+### `rec` 待追加行的处理
+
+- `_find_confirmed_new` 看本单待追加的对方档（同 `_find_code`）：同一个记录器里两次都带 `confirmed_new` 的同一对方，第二次认第一次刚加的
+  那行、不重复建；`rejected_codes` 在待追加的行里同样不认；不同分店照建。
+- 实际写路里一张单一个记录器、对方档只建一次（直写 `_write_purchase_shared / _write_sale_shared`；代录 `prepare` 每张单一个记录器，
+  交成后下一张才开始），所以「同一批两张」在今天的写路上是第二张读到盘上第一张已落盘的那行；待追加行这一支是给同一记录器里多次建档
+  的调用方（与 `_find_code` 同口径），由 `companion/tests/test_master_record_ops.py` 新加的两条守住。
+- 直写写前的只读找档（`find_confirmed_new_*_code`，在开记录器之前）不传 `rec`；在 `W.recording(rec)` 里调时取当前记录器。
+
+### 上报来源（`new_masters`）：从「建档点」改到「交成之后」
+
+照写之后建档点只是把行记进记录器，没交 runner；记录器可能整份不交（读回不符按撤销日志撤回）、可能被快速重试（`write_retry.quick_retry`，
+撞在单号 / 比对后改上本机立即重新计划，**前几轮发过的新码作废、下一轮另发码**）。在建档点记会把没落盘、后来作废的码报进目录。所以改成：
+
+- `shared_write.commit` 在读回通过、`applied.close()` 丢掉撤销日志之后调 `new_masters.note_appended(...)`，按这次真正追加的
+  `Append` 里 `APMAS / ARMAS / STMAS` 的行记（供应商 / 客户按 `SUPCOD/CUSCOD`、`SUPNAM/CUSNAM`、`TAXID`、`ORGNUM`；物料同
+  `product_row`）；别的表不管；出错只记日志，不改变写入结果（与其后的写后核对同一层兜底）。
+- 只在写账线套着 `new_masters.recording()` 时记；建档点不再调 `note_*`（契约测试钉住：三个建档文件里没有 `new_masters.note_`，
+  三处主档追加都是记进记录器、没有直接 dbf 追加；`commit` 里恰有一处且在 `applied.close()` 之后）。
+
+### 各写路 `new_masters` 来源核对
+
+| 写路 | 建档 / 追加处（照写后） | 交 runner 处 | 结论 |
+| --- | --- | --- | --- |
+| 直写进货 | `master_create.ensure_supplier`（`_put` APMAS）、`product_master.ensure_item / ensure_account_item / ensure_stock_item`（`_append` STMAS），都记进 `_write_purchase_shared` 的 `rec` | `dbf_writer.py` `W.commit(rec, verify=readback)` | 交成后记，写成才放回执（`res.ok`） |
+| 直写销售 | `ensure_customer`（含现金客户兜底新建）+ 同上物料 | `dbf_sales.py` `W.commit` | 同上 |
+| 出入库（领用 / 调整 / 盘点） | `dbf_stock.create_new_items` → `ensure_stock_item(rec=rec)` | `dbf_stock.commit` → `W.commit` | 同上 |
+| 调拨 RL | `dbf_transfer` 调同一个 `create_new_items` | `dbf_stock.commit` → `W.commit` | 同上 |
+| 科目物料（直接科目行、无明细补行、存量补建） | `ensure_account_item`（`dbf_detail` 内，同一张单的 `rec`） | 随该单 `W.commit` | 同上（`backfill_committed` 只记补建标记，不另写） |
+| 跨年退货客户副本 | `dbf_refund` `rec.append("ARMAS", …)` | `dbf_refund.py` `W.commit` | 同上（以前在建档点 `note_party`，现由交成后统一记） |
+| 代录开工前建档 | `express_operator.masters._create`（同一组建档函数，`rec`） | `masters.prepare` `W.commit` | 交成后记；不随单回滚，成败都报（`_ack_operator`） |
+| 不带记录器单独调建档函数 | `product_master.recorder_for` / `master_create._records` 自己开记录器 | 外壳里 `W.commit` | 套着 `recording()` 才记 |
+| 收款 RE、作废、Express 丢行补齐 | 不建主档（收款用 `W.apply`；补齐只补交易行） | — | 无主档追加，不涉及 |
+
+快速重试：撞上的那几轮 `commit` 抛 `Conflict` / 撤回，没走到 `note_appended`，只有最后交成的那一轮记——单测
+`test_new_master_rows_are_noted_only_when_a_commit_goes_through` 守住（撤回的一次不记、交成的一次只记主档表）。
+
+### 验证（变基后头）
+
+- companion 全量 `pytest -q tests`：2978 passed, 62 skipped（198.58s）。
+- `tests/test_companion_contract.py`（152 通过，`NewMastersReachTheCatalog` 改钉 commit 处）、`tests/test_cc_new_masters.py`（12）、
+  `tests/test_cowork_express_account_sets.py`（81）、`tests/test_cowork_push_ack_created_masters.py`（8）全过。
+- `check-architecture` 0 违规；`check-impact` 登记表完整，命中 cc-desktop 15 / express-rules 21 / cc-dbf-write 9，去重 36 个入口，同第三部分清单，
+  全部「没测到（本任务不连测试机、不部署）」；`check-test-coverage` 通过。
+- 没跑：全闸门（主会话跑）、Frappe 单测（本次变基没改 ERP / Cowork app 代码的意图，服务端文件无冲突原样应用）、测试机实测。
+
+### 远端
+
+`origin/pearnly/cc-confirmed-new-lookup` 上有变基前的前 6 个提交（`543e49745`…`75cfad9a4`）。变基后的分支与它分叉，没推送；要推需覆盖
+远端任务分支（由主会话定）。

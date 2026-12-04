@@ -295,3 +295,62 @@ def test_a_later_last_received_date_saved_by_express_meanwhile_is_kept_not_a_con
         assert [row["LASRCV"] for row in t if row["SUPCOD"].strip() == code] == [latest]
     finally:
         t.close()
+
+
+# ── 人已确认新建（confirmed_new）与照写（12-05 变基到 main）：同一个记录器里先建的那条，后一张同一对方照样认到 ──────────
+
+
+def test_a_confirmed_new_party_recorded_earlier_in_the_same_recorder_is_reused_not_created_twice(books):
+    _old, new = books
+    rec = Recorder(new)
+    supplier = _sup_entry()
+    supplier.supplier_confirmed_new = True
+    customer = _cus_entry()
+    customer.customer_confirmed_new = True
+    customer.customer_tax_id = ""          # 没税号：只认同名、税号也为空的那一条（本单待追加的也算）
+    customer.customer_name = "ร้าน ใหม่\xa0ไม่มีเลข"
+    first = master_create.ensure_supplier(new, supplier, created_date=DAY, rec=rec)
+    assert master_create.ensure_supplier(new, supplier, created_date=DAY, rec=rec) == first
+    with W.recording(rec):   # 不传 rec：取正在记录的那一个（同 _find_code）
+        assert master_create.find_confirmed_new_supplier_code(new, supplier.supplier_tax_id, supplier.supplier_name) == first
+        made = master_create.ensure_customer(new, customer, created_date=DAY)
+        assert master_create.ensure_customer(new, customer, created_date=DAY) == made
+    assert len(rec.pending("APMAS")) == 1 and len(rec.pending("ARMAS")) == 1
+    # 人否掉的码（rejected_codes）在本单待追加的行里同样不认：照建一条新的
+    supplier.supplier_rejected_codes = (first,)
+    again = master_create.ensure_supplier(new, supplier, created_date=DAY, rec=rec)
+    assert again != first and len(rec.pending("APMAS")) == 2
+    # 别的分店照建（同税号不同分店不是同一条）
+    other = _sup_entry()
+    other.supplier_confirmed_new, other.supplier_branch = True, "00007"
+    assert master_create.ensure_supplier(new, other, created_date=DAY, rec=rec) not in (first, again)
+    _apply(rec)
+
+
+def test_new_master_rows_are_noted_only_when_a_commit_goes_through(books):
+    """``new_masters`` 在 ``shared_write.commit`` 交成之后按真正追加的主档行记：读回不符撤回的那一次一行不记（快速重试的前几轮同理），
+    交成的那一次才记；别的表（凭证、备注）不记。"""
+    from companion import new_masters
+
+    _old, new = books
+    entry = _sup_entry()
+    with new_masters.recording() as made:
+        rec = Recorder(new)
+        master_create.ensure_supplier(new, entry, created_date=DAY, rec=rec)
+        PM.ensure_item(new, "ค่าบริการ", "41-01-00-00", created_date=DAY, rec=rec)
+
+        def refuse(_applied):
+            raise ValueError("readback")
+
+        with pytest.raises(ValueError):
+            W.commit(rec, verify=refuse)
+        assert made.payload() == {}
+        rec = Recorder(new)
+        code = master_create.ensure_supplier(new, entry, created_date=DAY, rec=rec)
+        item = PM.ensure_item(new, "ค่าบริการ", "41-01-00-00", created_date=DAY, rec=rec)
+        dbf_remarks.write(new, "RR1", [(1, {"remarks": ["x"]})], rec=rec)
+        _apply(rec)
+    assert [row["code"] for row in made.payload()["suppliers"]] == [code]
+    assert made.payload()["suppliers"][0]["tax_id"] == entry.supplier_tax_id
+    assert [row["code"] for row in made.payload()["products"]] == [item]
+    assert set(made.payload()) == {"suppliers", "products"}
