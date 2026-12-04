@@ -127,7 +127,7 @@ def _document_row(doc_id):
     if kind is None or kind.code not in DOCUMENT_PREFIXES.values():
         return None
     row = cc_tools._row(kind, name)
-    return (kind, frappe.get_doc(kind.doctype, name)) if row not in (None, cc_tools.NOT_PERMITTED) else None
+    return (kind, frappe.get_doc(kind.doctype, name)) if row not in (None, cc_tools.NOT_PERMITTED, cc_tools.POS_OFF) else None
 
 
 def _document_review(doc_id, kind, doc) -> dict:

@@ -78,6 +78,9 @@ class Db:
     def table(self, doctype):
         return self.tables.setdefault(doctype, {})
 
+    def exists(self, doctype, name):
+        return name in self.table(doctype)
+
     def get_value(self, doctype, name, fields=None, as_dict=False):
         row = self.table(doctype).get(name)
         if row is None:
@@ -237,7 +240,8 @@ def _requeue(doctype, name):
 push = _module("pearnly_erp_portal.express.push", requeue=_requeue, PURCHASE=PURCHASE, SALES=SALES, STOCK=STOCK, POS_DAY=POS_DAY,
                COUNT=COUNT, ready=lambda doctype: "Posted" if doctype == COUNT else "submitted",
                enabled=lambda company: ENABLED.get(company, False), company_of=_company_of,
-               operator_owned=lambda doctype, name: name in OPERATOR, send=_send)
+               operator_owned=lambda doctype, name: name in OPERATOR, send=_send,
+               document=lambda doctype, name: {"name": name})
 
 CAPABILITIES = {PURCHASE: ("purchase.read", "purchase.write"), SALES: ("sales.read", "sales.write"),
                 STOCK: ("stock.read", "stock.write"), POS_DAY: ("cashier.read", "cashier.write"),
@@ -792,9 +796,15 @@ class PushTests(unittest.TestCase):
             sent.append((doctype, name, manual))
             return {"status": "sent"}
 
+        prepared = {"hold": tools.mrerp_contracts.CHOICE}
         doc(PURCHASE, "PUR-M", reason=tools.mrerp_contracts.CHOICE)
         with mock.patch.object(tools.mrerp_push, "handles", lambda company: company == "CO-1"), \
-                mock.patch.object(tools.mrerp_push, "send", mrerp_send):
+                mock.patch.object(tools.mrerp_push, "send", mrerp_send), \
+                mock.patch.object(tools.mrerp_push, "prepare", lambda doctype, name, document: dict(prepared)):
+            # 还没答：照实要人选，不交（交了会先标成排队中，对话里就成了「录入中」）
+            self.assertEqual(call(tools.push_documents, documents=["P:PUR-M"])["results"][0]["status"], "needs_choice")
+            self.assertEqual(sent, [])
+            prepared.clear()  # 答过了：按记住的选择准备得出载荷，交 MR.ERP
             call(tools.push_documents, documents=["P:PUR-M"])
         self.assertEqual(sent, [(PURCHASE, "PUR-M", True)])
 
@@ -810,6 +820,7 @@ class PushTests(unittest.TestCase):
         doc(POS_DAY, "PDS-3", reason=E.NO_BOOK)
         companies = types.ModuleType("pearnly_erp_portal.masters.company")
         companies.pos_enabled = lambda company=None, user=None: False
+        companies.allowed_companies = lambda user=None: list(ALLOWED.get(user or frappe.session.user, []))
 
         def refuse(doctype, name, write=False):
             raise PermissionError_("The cashier is not enabled for this company")
@@ -821,6 +832,10 @@ class PushTests(unittest.TestCase):
                              ("failed", "The cashier is not enabled for this company", "pos_disabled"))
             confirm = call(tools.resolve_push_result, document="D:PDS-3")
             self.assertEqual((confirm["status"], confirm["reason"]), ("not_saved", "The cashier is not enabled for this company"))
+            # 单号写错 / 别家看不到的照旧没找到，不说没开收银
+            self.assertEqual(call(tools.push_documents, documents=["D:NOPE"])["results"][0]["status"], "not_found")
+            doc(POS_DAY, "PDS-9", company="CO-9", reason=E.NO_BOOK)
+            self.assertEqual(call(tools.push_documents, documents=["D:PDS-9"])["results"][0]["status"], "not_found")
             companies.pos_enabled = lambda company=None, user=None: True  # 开着收银、真没找到的照旧
             self.assertEqual(call(tools.push_documents, documents=["D:PDS-3"])["results"][0]["status"], "not_found")
         self.assertEqual(CALLS, [])

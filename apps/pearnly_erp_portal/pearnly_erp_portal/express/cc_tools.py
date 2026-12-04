@@ -109,7 +109,7 @@ def _row(kind, name, write=False):
         row = api._document(kind.doctype, name)
     except (frappe.PermissionError, frappe.DoesNotExistError):
         frappe.clear_messages()
-        return POS_OFF if _pos_off(kind) else None
+        return POS_OFF if _pos_off(kind, name) else None
     owner = guard.scope_filters().get("owner")
     if owner and frappe.db.get_value(kind.doctype, name, "owner") != owner:
         return None
@@ -118,13 +118,15 @@ def _row(kind, name, write=False):
     return row
 
 
-def _pos_off(kind) -> bool:
-    """被拒是因为收银没开：收银类单据、本人有这类单据的查看权，判据同 `guard.require` 收银入口那一关（`masters.company.pos_enabled`）。"""
+def _pos_off(kind, name) -> bool:
+    """被拒是因为收银没开：收银类单据、本人有这类单据的查看权、单据在且是本人可见的公司（单号写错的照旧没找到），判据同
+    `guard.require` 收银入口那一关（`masters.company.pos_enabled`）。"""
     if kind.doctype != push.POS_DAY or not guard.has(api.CAPABILITIES[kind.doctype][0]):
         return False
     from pearnly_erp_portal.masters import company as companies
 
-    return not companies.pos_enabled()
+    company = push.company_of(kind.doctype, name) if frappe.db.exists(kind.doctype, name) else None
+    return bool(company) and company in companies.allowed_companies() and not companies.pos_enabled()
 
 
 def _pos_off_result(document) -> dict:
@@ -326,8 +328,12 @@ def _route(kind, name, row) -> str:
     退货科目，重推仍回 choice_needed:refund，对话外 push.send 同一张直接写成）。电脑转人工拦下要选的（有写账件）照旧按
     `api._view` 的未答项判（`api._unanswered`）。"""
     if mrerp_push.handles(row.company):
-        # 用户在对话里叫推的（人点的入口）：MR.ERP 账号被踢过的标记这次清掉、照常登录（11-09 风险 7）；停在要人选的
-        # 也交它重新准备（`mrerp_push.prepare` 按记住的选择出要问的项）
+        # 停在要人选的：先按此刻记住的选择准备一次（只读，`mrerp_push.prepare`），仍要选就照实回要人选——交了 send 会先标成排队中、
+        # 后台才再停下，对话里就成了「录入中」；答齐了才交
+        if row.ledger_state == contracts.HELD and row.ledger_reason == mrerp_contracts.CHOICE \
+                and mrerp_push.prepare(kind.doctype, name, push.document).get("hold") == mrerp_contracts.CHOICE:
+            return ""
+        # 用户在对话里叫推的（人点的入口）：MR.ERP 账号被踢过的标记这次清掉、照常登录（11-09 风险 7）
         return "sent" if mrerp_push.send(kind.doctype, name, manual=True).get("status") == "sent" else ""
     view = api._view(kind.doctype, row)
     if view.get("needed") and row.ledger_job:
@@ -336,8 +342,9 @@ def _route(kind, name, row) -> str:
         api.retry(kind.doctype, name)  # 单据上的「再写一次」
         return "sent"
     if row.ledger_state in contracts.OPEN_STATES and not row.ledger_job:
-        push.send(kind.doctype, name)  # 提交时排直写的同一个函数（停在会自己好的原因上时每分钟也是它）
-        return "sent"
+        # 提交时排直写的同一个函数（停在会自己好的原因上时每分钟也是它）；重新准备后仍停下（还要人选…）的不算发出，直接给结论
+        result = push.send(kind.doctype, name) or {}
+        return "" if result.get("status") == "held" else "sent"
     return ""
 
 
