@@ -37,7 +37,7 @@ def app_id() -> str:
     return package_identity.app_user_model_id() or AUMID
 
 
-def show(title: str, body: str, tag: str = "", on_click=None) -> bool:
+def show(title: str, body: str, tag: str = "", on_click=None, silent: bool = False) -> bool:
     """发一条 Windows 应用通知，发出去了返回 True；同一 tag 的新通知替换旧的。从不抛异常。
 
     on_click 在系统线程上被调用，必须线程安全（只发信号 / 排队），不能直接碰界面。"""
@@ -53,6 +53,8 @@ def show(title: str, body: str, tag: str = "", on_click=None) -> bool:
         clean = _tag(tag)
         if clean:
             toast.tag = clean  # 不给就是库自带的随机 tag，每条都留着
+        if silent:
+            toast.audio = windows_toasts.ToastAudio(silent=True)   # 账户静音：弹但不响（同页面通知的 silent）
         if on_click is not None:
             toast.on_activated = lambda _args, hook=on_click: _run(hook)
         _get_toaster(windows_toasts).show_toast(toast)

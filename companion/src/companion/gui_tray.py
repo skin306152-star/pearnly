@@ -24,7 +24,7 @@ from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
-from . import toast, watchdog
+from . import away, toast, watchdog
 from .gui_icon import asset_path, pearnly_icon, pearnly_pixmap as _pearnly_pixmap  # noqa: F401  （asset_path 旧入口）
 from .config import CompanionConfig, member_active
 from .auto_update import AutoUpdate
@@ -115,6 +115,7 @@ MENU_TEXT_MAX = 48
 # 弹过的对话提醒记多少条（按 notice:<编号> 去重：页面实时收到与文件夹同步带来的是同一条）
 NOTICE_MEMORY = 500
 NOTICE_TAG = "notice:"
+REPLY_TAG = "reply:"   # 回复完成（服务端 attention.reply_done 的编号）：页面弹过、心跳又带来，托盘只弹一次
 # 刚弹出、还没点的带点击动作的通知（对话提醒等）这么久之内，「有新版本」不另弹通知——托盘点击只记得住最后一条的动作，
 # 新版提示会把它冲掉；托盘菜单里照样有「更新到最新版」。
 NOTICE_HOLD_SECONDS = 120
@@ -155,6 +156,7 @@ class TrayApp(QObject):
     folder_status = Signal(str, str)  # MR.ERP 的小助手成员（只读文件夹）：文件夹线程每次同步后报 idle / offline / auth（401）
     folder_notices = Signal(str, object)  # 文件夹同步带来的对话提醒：(站点, [提醒…])
     folder_update = Signal(str, str)  # 文件夹同步带来的新版本（只读文件夹的成员没有心跳）：(版本, 地址)
+    away_arrived = Signal(str, object, bool)  # 心跳带回的回复完成：(站点, [条目…], 账户静音)，工作线程发、界面线程弹（away.py）
     folder_roots = Signal()  # 文件夹线程自动收回了经公司添加、没人用的根目录：设置页重取本机状态
     device_result = Signal(str, str)  # 认电脑说这把密钥不能再用（成员, superseded / claimed_elsewhere，device_link）
 
@@ -233,6 +235,9 @@ class TrayApp(QObject):
         self.folder_status.connect(self._on_folder_status)
         self.folder_notices.connect(self._on_folder_notices)
         self.folder_update.connect(self._on_update_available)
+        # 回复完成（12-04 E12）：心跳在工作线程里收到，排回界面线程弹
+        self.away_arrived.connect(self._on_away, Qt.QueuedConnection)
+        away.connect(self.away_arrived.emit)
         self.folder_roots.connect(self._on_folder_roots)
         self._folders = FolderIntake(lambda: self.configs, lang=lambda: self.lang,
                                      on_status=lambda profile_id, key: self.folder_status.emit(profile_id, key),
@@ -677,9 +682,33 @@ class TrayApp(QObject):
         except Exception:
             log.exception("对话提醒通知失败")
 
+    def _on_away(self, site: str, items, muted: bool) -> None:
+        """（界面线程）心跳带回的回复完成（`away`，12-04 E12：页面被暂停时页面弹不出）：同一条按编号只弹一次（页面没暂停时
+        页面也弹过），人正看着那段不弹；一批只弹最新一条（同对话提醒）。账户静音记下，之后托盘弹的都不响。"""
+        self._muted = bool(muted)
+        fresh = []
+        for item in items or []:
+            try:
+                tag = str(item.get("id") or "")
+                if tag.startswith(REPLY_TAG) and self._first_time(tag) and not self._watching(str(item.get("session") or "")):
+                    fresh.append(item)
+            except Exception:
+                log.exception("回复完成通知失败")
+        if not fresh:
+            return
+        try:
+            newest = max(fresh, key=lambda item: float(item.get("at") or 0))
+            title = str(newest.get("title") or "CC")
+            if len(fresh) > 1:
+                title = f"({len(fresh)}) {title}"
+            self._show(title, str(newest.get("text") or ""),
+                       lambda s=site, c=str(newest.get("session") or ""): self.open_conversation(s, c), tag=str(newest["id"]))
+        except Exception:
+            log.exception("回复完成通知失败")
+
     def _notify(self, title: str, body: str, on_click=None, tag: str = "") -> None:
-        # 对话提醒按编号只弹一次（页面实时收到、文件夹同步又带来）
-        if str(tag or "").startswith(NOTICE_TAG) and not self._first_time(tag):
+        # 对话提醒、回复完成按编号只弹一次（页面实时收到、文件夹同步 / 心跳又带来）
+        if str(tag or "").startswith((NOTICE_TAG, REPLY_TAG)) and not self._first_time(tag):
             return
         self._show(title, body, on_click, tag=tag)
 
@@ -709,7 +738,8 @@ class TrayApp(QObject):
             if relay is None:   # 测试里 TrayApp 不走 __init__：在这里（界面线程）现建
                 relay = self._toast_relay = _ClickRelay(self._on_toast_clicked)
             hook = lambda emit=relay.clicked.emit, action=on_click: emit(action)  # noqa: E731
-        if toast.show(title, body, tag, hook):
+        # 账户静音（心跳带回的 mute_sounds）：应用通知不响；托盘气泡本来无声
+        if toast.show(title, body, tag, hook, silent=getattr(self, "_muted", False)):
             return
         self.tray.showMessage(title, body, pearnly_icon(), msecs)
 

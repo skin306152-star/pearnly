@@ -355,7 +355,7 @@ def test_notifications_fall_back_to_the_tray_balloon_when_windows_notifications_
 
     QApplication.instance() or QApplication([])
     tried, shown, opened = [], [], []
-    monkeypatch.setattr(gui_tray.toast, "show", lambda *args: tried.append(args) or False)
+    monkeypatch.setattr(gui_tray.toast, "show", lambda *args, **kwargs: tried.append(args) or False)
     app = TrayApp.__new__(TrayApp)
     app.tray = SimpleNamespace(showMessage=lambda *args: shown.append(args[:2]))
     app.open_conversation = lambda site, session, view="": opened.append((site, session))
@@ -381,7 +381,7 @@ def test_windows_notifications_replace_the_balloon_and_their_clicks_run_on_the_u
 
     QApplication.instance() or QApplication([])
     toasts, shown, opened = [], [], []
-    monkeypatch.setattr(gui_tray.toast, "show", lambda *args: toasts.append(args) or True)
+    monkeypatch.setattr(gui_tray.toast, "show", lambda *args, **kwargs: toasts.append(args) or True)
     monkeypatch.setattr(gui_tray, "activity", lambda *args, **kwargs: None)
     monkeypatch.setattr(gui_tray, "QTimer", SimpleNamespace(singleShot=lambda *args: None))
     app = TrayApp.__new__(TrayApp)
@@ -444,7 +444,7 @@ def _blocked_tray(monkeypatch, tmp_path):
 
     QApplication.instance() or QApplication([])
     seen = {"toasts": [], "opened": [], "logged": [], "installs": []}
-    monkeypatch.setattr(gui_tray.toast, "show", lambda *args: seen["toasts"].append(args) or True)
+    monkeypatch.setattr(gui_tray.toast, "show", lambda *args, **kwargs: seen["toasts"].append(args) or True)
     monkeypatch.setattr(gui_tray, "activity", lambda key, **kw: seen["logged"].append((key, kw.get("ver"))))
     monkeypatch.setattr(gui_tray.QDesktopServices, "openUrl", lambda url: seen["opened"].append(url.toString()))
     app = TrayApp.__new__(TrayApp)

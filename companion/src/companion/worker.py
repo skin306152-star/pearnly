@@ -16,7 +16,7 @@ from typing import Callable, Optional
 
 from .config import CompanionConfig
 from .logger import activity, get_logger
-from . import account_lock, cdx_reindex, device_link, glbal_mark, projection_refresh, task_journal, writer_id
+from . import account_lock, away, cdx_reindex, device_link, glbal_mark, projection_refresh, task_journal, writer_id
 from .queue_client import QueueClient, QueueClientConfig
 
 log = get_logger(__name__)
@@ -919,6 +919,11 @@ def _drop_gone_roots(cfg: CompanionConfig) -> None:
         log.exception("[heartbeat] 去掉已经不在的数据根失败（忽略，下一次完整扫描再试）")
 
 
+def _member_key(cfg: CompanionConfig) -> str:
+    """回复完成按成员记收到哪一刻（`away`）：成员编号，没有用站点地址。"""
+    return str(getattr(cfg, "profile_id", "") or "") or str(getattr(cfg, "backend_url", "") or "")
+
+
 def _offer_update(hb, on_update_available) -> None:
     """服务端随心跳回复带来我们最新发布的版本（`companion_latest`）：比本机新就交给托盘提示并更新。
 
@@ -995,8 +1000,10 @@ def _operator_heartbeat(cfg: CompanionConfig, qc, state: dict, on_update_availab
             operator_targets=list(operator_targets()),
             mrerp_logins=_mrerp_logins(cfg),
             mrerp_users=_mrerp_users(cfg),
+            **away.fields(_member_key(cfg)),
         )
         _offer_update(hb, on_update_available)
+        away.receive(_member_key(cfg), str(cfg.backend_url or ""), hb)
         log.info("[heartbeat] MR.ERP 成员报到")
         device_link.REJECTIONS.ok(cfg)
     except Exception as e:
@@ -1191,6 +1198,7 @@ def _run_periodic(
                 # 自动更新被 Windows 拦下（版本 + 时刻）；没被拦报 None，云端据此清掉旧值（update_block.py）
                 update_blocked=update_block.reported(),
                 ledger_changes=changes or None,
+                **away.fields(_member_key(cfg)),   # 回复完成（12-04 E12）：页面被暂停时由托盘弹
                 **refresh_fields,
             )
             watcher.done(True)
@@ -1206,6 +1214,7 @@ def _run_periodic(
             _sync_account_set(cfg, hb)
             _sync_connection_identity(cfg, hb)
             _offer_update(hb, on_update_available)
+            away.receive(_member_key(cfg), str(cfg.backend_url or ""), hb)
             next_refresh = hb.get("master_refresh") if isinstance(hb, dict) else None
             command_kept = projection_refresh.remember(state, next_refresh)
             if not command_kept and acknowledged_refresh:

@@ -204,7 +204,7 @@ def _run(site, sites_path, conversation, remote, user, key, token, ready):
                         usage.request(conversation, remote, user)  # 这一轮的用量记账（只排任务）
                         _turn_ended(conversation)
                         if event.get("type") == "session.status_idle":
-                            _reply_done(conversation, user, name, said)
+                            _reply_done(conversation, user, name, said)  # loop-query: 一轮结束只走一次（随后收线）
                         return
                     if time.monotonic() > deadline:
                         return

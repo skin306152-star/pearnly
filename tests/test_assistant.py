@@ -4702,7 +4702,7 @@ class ControlPlaneSettingsTests(unittest.TestCase):
         self.assertLess(relay_src.index("if finished(event):"), relay_src.index("usage.request(conversation, remote, user)"))
         self.assertLess(relay_src.index("usage.request(conversation, remote, user)"), relay_src.index("_turn_ended(conversation)\n                        if event.get(\"type\") == \"session.status_idle\":"))
         # 12-04 E12：正常回完（空闲）才交回复完成（没人看着才叫，attention.reply_done）；停下等工具、终止都不交
-        self.assertIn("if event.get(\"type\") == \"session.status_idle\":\n                            _reply_done(conversation, user, name, said)\n                        return", relay_src)
+        self.assertIn("if event.get(\"type\") == \"session.status_idle\":\n                            _reply_done(conversation, user, name, said)  # loop-query: 一轮结束只走一次（随后收线）\n                        return", relay_src)
         self.assertIn("said = _said(event) or said", relay_src)
         sessions_src = (CORE / "assistant/sessions.py").read_text(encoding="utf-8")
         self.assertIn("stopped.feed(row.session_id, since=since)", sessions_src)

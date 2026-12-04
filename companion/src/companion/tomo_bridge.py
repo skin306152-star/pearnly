@@ -190,6 +190,11 @@ class TomoBridge(QObject):
         if method == "attention_seen":
             # 页面切换对话、可见性 / 焦点变化时各报一次（不轮询）：session 是当前对话编号（没开对话为空），visible 是看得见且有焦点
             self._on_attention(str(args.get("session") or "")[:200], args.get("visible") is True)
+            # 页面的设备编号（12-04 起页面才带）：心跳带上，服务端只给这个用户最后在用的那台电脑带回复完成（away）
+            if args.get("device"):
+                from . import away
+
+                away.set_device(str(args.get("device")))
             return {"ok": True}
         if method == "lang":
             if lang in LANGS:

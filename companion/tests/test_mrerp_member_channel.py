@@ -57,6 +57,9 @@ def test_an_mrerp_member_reports_only_its_computer_and_never_scans_express():
         worker._run_periodic(_member("folder"), qc, state)  # 没到点：不再报
     from companion.version import VERSION
 
+    # 回复完成（12-04 E12）：报到也带「上次收到哪一刻为止」与本机页面设备编号，服务端回 away / mute_sounds
+    for body in qc.bodies:
+        assert isinstance(body.pop("away_after"), float) and body.pop("attention_device") == ""
     assert qc.bodies == [{"companion_version": VERSION, "max_payload_version": max(payload_contract.SUPPORTED_PAYLOAD_VERSIONS),
                           "operator_targets": list(payload_contract.OPERATOR_TARGETS), "mrerp_logins": ["CWEC-1"],
                           "mrerp_users": {"CWEC-1": "test01"}}]

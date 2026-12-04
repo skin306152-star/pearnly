@@ -131,6 +131,8 @@ class QueueClient:
         mrerp_logins: Optional[list] = None,
         mrerp_users: Optional[dict] = None,
         ledger_changes: Optional[list] = None,
+        away_after: Optional[float] = None,
+        attention_device: Optional[str] = None,
     ) -> dict:
         """心跳 · 上报探测到的账套列表 + 科目表 + 录入方式 + **客户所选账套**(供 FE 选/镜像)· 返回连接状态。
 
@@ -186,6 +188,10 @@ class QueueClient:
             body["mrerp_users"] = {str(connection): str(user) for connection, user in mrerp_users.items()}
         if ledger_changes:
             body["ledger_changes"] = [dict(item) for item in ledger_changes]
+        if away_after is not None:
+            # 回复完成（12-04 E12）：上次收到哪一刻为止、本机 CC 页面设备编号；服务端回 away / mute_sounds（旧服务端不认，忽略）
+            body["away_after"] = float(away_after)
+            body["attention_device"] = str(attention_device or "")
         if master_refresh_request_id:
             body["master_refresh_request_id"] = str(master_refresh_request_id)
         if master_refresh_scope:
