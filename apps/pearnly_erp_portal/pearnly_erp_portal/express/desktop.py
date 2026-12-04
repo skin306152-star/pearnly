@@ -39,6 +39,15 @@ def stand_in(user, view) -> bool:
 
 
 def job_changed(view):
+    if view.get("new_masters") and view.get("book_key"):
+        # 电脑这一件新建的主档行（写成回执 meta.new_masters，12-05）：先并进这份账套的资料，同名 / 相似判定不等定时读回。直写只在写成时
+        # 报；代录开工前建的档录没录成都留在账套里，转人工的回执也带
+        from pearnly_erp_portal.express import facts
+
+        try:
+            facts.add_new_masters(view["book_key"], view["new_masters"])
+        except ValueError:
+            pass  # 账套键不是这一种（不是 ERP 的账套资料）：没有可并的
     if view.get("source_doctype") == "ERP Collection":
         from pearnly_erp_portal.collection import push as collection_push
 

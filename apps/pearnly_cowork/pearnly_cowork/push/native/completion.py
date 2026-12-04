@@ -37,6 +37,12 @@ def _written_new_party(row, response):
                             only_if=choice_rules.NEW)
 
 
+def new_masters(row, target, rows):
+    """回执里这一件新建的主档行（CC 桌面版 meta.new_masters，`service._response` 已净化，12-05）并进这份账套资料的目录：同名 / 相似
+    判定不等定时读回。成败都叫：直写只在写成时报，代录开工前建的档录没录成都留在账套里。没有行什么都不做。"""
+    return stock_effects.add_new_masters(row.connection, target, rows) if rows else None
+
+
 def success(row, timestamp):
     response = json.loads(row.response_json)
     _written_new_party(row, response)

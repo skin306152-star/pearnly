@@ -877,6 +877,78 @@ class OperatorMastersReachTheProduct(unittest.TestCase):
         self.assertIn("codes = written_codes(meta)", channel)
 
 
+class NewMastersReachTheCatalog(unittest.TestCase):
+    """写成回执带回这一件新建的主档行（12-05）：CC 桌面版放在 ``meta.new_masters``（``{suppliers / customers / products: [行]}``，
+    行形状同心跳目录 ``catalog``），服务端净化（`report_rules.sanitize_new_masters`）后并进这份账套已上报的目录（ERP 账套资料、
+    Cowork 池），同名 / 相似判定不等定时读回。两边的键名、三张表名、行里的键对上，并进去的才是判定读的那几张。"""
+
+    def test_the_key_and_the_three_lists_are_the_same_on_both_sides(self):
+        mine = module_constants(COMPANION / "new_masters.py")
+        sys.path.insert(0, str(ROOT / "apps" / "pearnly_core"))
+        from pearnly_core.cc_desktop.wire import report_rules
+
+        self.assertEqual(mine["META_KEY"], report_rules.NEW_MASTERS_META)
+        self.assertEqual((mine["SUPPLIERS"], mine["CUSTOMERS"], mine["PRODUCTS"]),
+                         tuple(side for side, _keys in report_rules.NEW_MASTER_LISTS))
+        # 心跳目录也是这三个名字（`connections.reports.plan_report` 认的 catalog 键）
+        reports = (ROOT / "apps" / "pearnly_cowork" / "pearnly_cowork" / "connections" / "reports.py").read_text(encoding="utf-8")
+        for found in ('catalog.get("products")', 'catalog.get("customers")', '(("suppliers", _SUPPLIER_KEYS)'):
+            self.assertIn(found, reports)
+
+    def test_the_rows_carry_the_keys_the_server_keeps(self):
+        sys.path.insert(0, str(ROOT / "apps" / "pearnly_core"))
+        from pearnly_core.cc_desktop.wire import report_rules
+
+        source = (COMPANION / "new_masters.py").read_text(encoding="utf-8")
+        party = re.search(r'def party_row.*?return (\{.*?\})\n', source, re.S).group(1)
+        product = re.search(r'def product_row.*?return (\{.*?\})\n', source, re.S).group(1)
+        party_keys = set(re.findall(r'"(\w+)":', party))
+        product_keys = set(re.findall(r'"(\w+)":', product)) - {"STKCOD", "STKDES", "STKTYP"}
+        self.assertEqual(party_keys, {"code", "name", "tax_id", "branch"})
+        self.assertLessEqual(party_keys, set(report_rules.SUPPLIER_KEYS) & set(report_rules.CUSTOMER_KEYS))
+        self.assertEqual(product_keys, set(report_rules.PRODUCT_KEYS))
+        # 与定时读回的同一种行：分店同一个归一函数，物料库存 / 非库存同一个判据
+        probe = (COMPANION / "catalog_probe.py").read_text(encoding="utf-8")
+        self.assertIn('S.orgnum_to_branch5(_gv(r, "ORGNUM"))', probe)
+        self.assertIn('S.orgnum_to_branch5(orgnum)', source)
+        self.assertIn('"stock" if is_stock else "non_stock"', probe)
+        self.assertIn('"stock" if _text(row.get("STKTYP")) == "0" else "non_stock"', source)
+
+    def test_every_master_append_notes_its_row_and_both_write_lines_send_it(self):
+        # 照写之后（12-05 变基到 main）：主档行都经记录器追加、一次交 runner，在 ``shared_write.commit`` 交成之后按这次真正追加的行记下，
+        # 建档点自己不记（没交成的那几轮——撞上重试、读回撤回——一行不记）
+        shared = (COMPANION / "shared_write.py").read_text(encoding="utf-8")
+        commit = re.search(r"\ndef commit\(.*?\n(?=def )", shared, re.S).group(0)
+        self.assertEqual(shared.count("new_masters.note_appended("), 1)
+        self.assertIn("new_masters.note_appended((op.table, op.values) for op in ops if isinstance(op, Append))", commit)
+        self.assertLess(commit.index("applied.close()"), commit.index("new_masters.note_appended("))  # 读回通过、丢掉撤销日志之后
+        masters = (COMPANION / "new_masters.py").read_text(encoding="utf-8")
+        self.assertIn('_PARTY_FIELDS = {"APMAS": ("SUPCOD", "SUPNAM"), "ARMAS": ("CUSCOD", "CUSNAM")}', masters)
+        self.assertIn('elif table == "STMAS":', masters)
+        for name in ("master_create.py", "product_master.py", "dbf_refund.py"):
+            self.assertNotIn("new_masters.note_", (COMPANION / name).read_text(encoding="utf-8"), name)
+        # 往主档表追加一行的地方就这几处，都是记进记录器（APMAS / ARMAS / STMAS 不直接 dbf 追加）：新加一处也要走记录器
+        appends = {name: len(re.findall(pattern, (COMPANION / name).read_text(encoding="utf-8")))
+                   for name, pattern in (("master_create.py", r'_put\(t, "(?:APMAS|ARMAS)", rec'),
+                                         ("product_master.py", r'_append\(account_dir, "STMAS", row, rec\)'),
+                                         ("dbf_refund.py", r'rec\.append\("ARMAS"'))}
+        self.assertEqual(appends, {"master_create.py": 2, "product_master.py": 3, "dbf_refund.py": 1})
+        for name in ("master_create.py", "product_master.py", "dbf_refund.py"):
+            self.assertNotRegex((COMPANION / name).read_text(encoding="utf-8"), r"\b(?:t|customers)\.append\(", name)
+        worker = (COMPANION / "worker.py").read_text(encoding="utf-8")
+        self.assertEqual(worker.count("new_masters.recording() as created_masters"), 2)  # 直写、代录
+        self.assertEqual(worker.count("meta[new_masters.META_KEY] = created_masters.payload()"), 2)
+        channel = (ROOT / "apps" / "pearnly_core" / "pearnly_core" / "cc_desktop" / "jobs.py").read_text(encoding="utf-8")
+        self.assertIn("report_rules.sanitize_new_masters(meta.get(report_rules.NEW_MASTERS_META)", channel)
+        erp = (ROOT / "apps" / "pearnly_erp_portal" / "pearnly_erp_portal" / "express" / "desktop.py").read_text(encoding="utf-8")
+        self.assertIn('facts.add_new_masters(view["book_key"], view["new_masters"])', erp)
+        cowork = (ROOT / "apps" / "pearnly_cowork" / "pearnly_cowork" / "push" / "native" / "service.py").read_text(encoding="utf-8")
+        self.assertIn("clean[report_rules.NEW_MASTERS_META] = masters", cowork)
+        self.assertIn("completion.new_masters(row, target, masters)", cowork)
+        done = (ROOT / "apps" / "pearnly_cowork" / "pearnly_cowork" / "push" / "native" / "completion.py").read_text(encoding="utf-8")
+        self.assertIn("stock_effects.add_new_masters(row.connection, target, rows)", done)
+
+
 class StockGroupDecidedByTheServer(unittest.TestCase):
     """新建库存品挂哪个存货科目组（11-16 真机 H5）：账套已有库存品、证明不了挂得最多的组合格时，服务端按合格名单定
     （`stock_acc_group.new_item_group`，ERP、Cowork 同用，11-19），定下的组随载荷 ``stock_acccod`` 交给 CC 桌面版；各版 CC 都先用它、

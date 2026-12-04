@@ -24,7 +24,7 @@ import frappe
 from frappe import _
 
 from pearnly_core.cc_desktop import books, contracts, devices, documents, products, writer_rule
-from pearnly_core.cc_desktop.wire import ack_rules, queue_contracts, route_contracts
+from pearnly_core.cc_desktop.wire import ack_rules, queue_contracts, report_rules, route_contracts
 from pearnly_core.express_rules.push import wire_location
 
 JOB = documents.JOB
@@ -78,7 +78,11 @@ def view(row) -> dict:
             # 逐行实际用的存货码（直写 {seq, name, code}；代录 {name, code}，按品名对行）：产品据此把随单新建的本地商品挂上 Express 码
             "line_codes": codes["line_codes"],
             # 收款单 RE（载荷 20）：电脑回报的单号与每张发票写后余额 {docnum, invoices: [{docnum, remaining_after}]}，原样带出；别的单为空
-            "receipt": _receipt(meta)}
+            "receipt": _receipt(meta),
+            # 这一件新建的主档行（CC 桌面版回执 meta.new_masters，12-05；净化后的 {suppliers / customers / products: [行]}）：产品据此不等
+            # 定时读回就并进这份账套的目录（ERP `express.facts.add_new_masters`）；旧版不报是空字典
+            "new_masters": report_rules.sanitize_new_masters(meta.get(report_rules.NEW_MASTERS_META)
+                                                             if isinstance(meta, dict) else None)}
 
 
 def _receipt(meta) -> dict:

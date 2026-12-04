@@ -5,10 +5,12 @@
 （共用的 `cc_desktop.wire.report_rules`）：CC 桌面版 1.11.0 起结果里带 ``facts``（与心跳上报同形状的目录、科目表、默认科目）；
 旧版只有主档，就从主档里取对方档、存货、部门，没有科目表时写账规则不核科目（同 Cowork 对旧版小助手的口径）。
 """
+import fcntl
 import gzip
 import json
 import os
 import re
+from contextlib import contextmanager
 
 import frappe
 
@@ -19,6 +21,10 @@ FOLDER = "erp_express_facts"
 # 读回那一刻的附带信息（CC 桌面版 meta：读的哪个文件夹、各表读了几行、各键条数），`masters._land` 存进资料里这一键
 READ_META = "read_meta"
 META_KEYS = ("folder", "rows", "counts", "bad_rows")
+# 写成回执带回的新建主档行（CC 桌面版 ``meta.new_masters``，12-05，:func:`add_new_masters`）：与读回的整套主档分开存在这一键，只在
+# 换成写账规则认的 ``reported_*`` 时并进去（:func:`reported`）；落进 ERP 主档（`masters.apply`）只用读回的那几张。下一次读回整份
+# 存下（:func:`save`）时这一键随旧资料一起换掉，读回为准、不重复
+WRITTEN = "written_masters"
 _KEY = re.compile(r"^[0-9a-f]{40}$")
 
 
@@ -28,7 +34,25 @@ def _path(key):
     return frappe.get_site_path("private", FOLDER, key + ".json.gz")
 
 
+@contextmanager
+def _locked(key):
+    """同一份账套资料的读改写排队（读回整份存下与回执并进新建行可能同时来，在不同的进程里）：账套资料旁的锁文件，独占。"""
+    path = _path(key) + ".lock"
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
 def save(key, data):
+    with _locked(key):
+        _write(key, data)
+
+
+def _write(key, data):
     path = _path(key)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     temporary = path + ".part"
@@ -44,6 +68,36 @@ def load(key):
             return json.loads(gzip.decompress(handle.read()))
     except (OSError, ValueError):
         return None
+
+
+def add_new_masters(key, new) -> int:
+    """写成回执带回的新建主档行（``new_masters``，共用层净化）并进这份账套的资料：同名 / 相似判定（`express_rules.push.choices`）
+    不等下一次定时读回就看得到刚建的档（12-04 真机：网页刚推两家相近的新供应商，几秒后 LINE 再推一家，出卡前判不出相似，到电脑写时
+    才拒写）。按编码，读回目录里已有的、之前回执已记过的都不加（同一份回执再来幂等）；这份账套没读过、或那张目录读回里没有（旧版
+    CC 不报供应商）不加——只有几条的目录会被当成整份。回加了几行。"""
+    rows = report_rules.sanitize_new_masters(new)
+    if not rows:
+        return 0
+    added = 0
+    with _locked(key):
+        data = load(key)
+        if not isinstance(data, dict):
+            return 0
+        kept = data.get(WRITTEN) if isinstance(data.get(WRITTEN), dict) else {}
+        for side, _keys in report_rules.NEW_MASTER_LISTS:
+            read = data.get(side)
+            if not isinstance(read, list) or not rows.get(side):
+                continue
+            noted = [row for row in kept.get(side) or [] if isinstance(row, dict)]
+            merged = report_rules.merge_new_rows(read + noted, rows[side])
+            if merged:
+                fresh = merged[len(read) + len(noted):]
+                kept[side] = noted + fresh
+                added += len(fresh)
+        if added:
+            data[WRITTEN] = kept
+            _write(key, data)
+    return added
 
 
 def saved_at(key):
@@ -74,6 +128,12 @@ def reported(data) -> dict:
         out["catalog_fingerprint"] = fingerprint
     if catalog.get("isacc_candidates") is not None:
         out["reported_stock_acc_groups"] = report_rules.sanitize_stock_acc_groups(catalog["isacc_candidates"])
+    # 读回之后写成回执带回的新建主档行（:func:`add_new_masters`）：读回目录里没有的码追加在后面
+    written = report_rules.sanitize_new_masters(data.get(WRITTEN))
+    for side, _keys in report_rules.NEW_MASTER_LISTS:
+        merged = report_rules.merge_new_rows(out["reported_" + side], written.get(side) or [])
+        if merged:
+            out["reported_" + side] = merged
     return out
 
 

@@ -23,7 +23,7 @@ from frappe import _
 
 from pearnly_core.express_rules.targets import identity as rules
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key as identity
-from pearnly_core.cc_desktop.wire import route_contracts
+from pearnly_core.cc_desktop.wire import report_rules, route_contracts
 from pearnly_core.cc_desktop.wire.route_contracts import serves
 from pearnly_cowork.targets.projection import MAX_ACCOUNT_SETS
 from . import access, model, state
@@ -879,6 +879,37 @@ def add_stock_masters(connection, account_key, count, root=None):
     return {"count": count, "state": "applied", "before": before, "after": before + count}
 
 
+def add_new_masters(connection, account_key, new, root=None):
+    """写成回执带回的新建主档行（CC 桌面版 ``meta.new_masters``，12-05，共用层净化）并进这份账套资料的对方档 / 物料目录：同名 / 相似
+    判定（`express_rules.push.choices`）不等下一次定时读回就看得到刚建的档。按编码，已有的码不动（读回为准）、只追加没有的，同一份
+    回执再来幂等；那张目录没读过（旧版没报供应商、这份账套没有资料）不加，只有几条的目录会被当成整份。下一次读回整张换掉，不重复。
+    推导出来的资料更新，不是一次新的读取：不改读到的时间与来源。登记的规范根与推送时冻结的不同如实回状态，不编。"""
+    rows = report_rules.sanitize_new_masters(new)
+    if not rows:
+        return {"state": "not_applicable"}
+    key = identity(account_key)
+    found = registration(connection, key)
+    wanted = identity(root)
+    if found is None or (found.root_key and wanted and found.root_key != wanted):
+        return {"state": "target_changed"}
+    name = facts_name(connection, key)
+    if not frappe.db.get_value(FACTS, name, "name", for_update=True):
+        return {"state": "unavailable"}
+    record = frappe.get_doc(FACTS, name, for_update=True)
+    body = model.parse(record.body, {}) or {}
+    added = {}
+    for side, _keys in report_rules.NEW_MASTER_LISTS:
+        merged = report_rules.merge_new_rows(body.get("reported_" + side), rows.get(side) or [])
+        if merged:
+            added[side] = len(merged) - len(body["reported_" + side])
+            body["reported_" + side] = merged
+    if not added:
+        return {"state": "unchanged"}
+    record.body = model.dumps(body)
+    access.write(record)
+    return {"state": "applied", "added": added}
+
+
 # ── 老客户迁移（补丁 `v0_0_20_express_account_sets`，方案 4.1 第 2–3 步）─────────────────────────
 
 
@@ -994,7 +1025,7 @@ def seed_legacy(connection, *, device, referenced=None, now, protected=None):
 
 
 __all__ = ["ACCOUNT_SET", "FACTS", "FACTS_PER_CONNECTION", "FACT_KEYS", "OK", "PENDING_IDENTITY", "REACH", "STALE",
-           "add_stock_masters", "any_reach", "apply_report", "ensure_registered", "seed_legacy", "canonical", "catalog", "devices", "facts",
+           "add_new_masters", "add_stock_masters", "any_reach", "apply_report", "ensure_registered", "seed_legacy", "canonical", "catalog", "devices", "facts",
            "facts_name", "forget_device", "has_pending", "listing", "local_keys", "local_paths", "mark_stale", "masters",
            "move_device", "note_written", "owned", "presence", "put_facts", "readable_reach", "writable_reach", "writer_devices",
            "reach_name", "reachers", "reachers_of", "reaches", "reconsider", "registration", "registration_name",

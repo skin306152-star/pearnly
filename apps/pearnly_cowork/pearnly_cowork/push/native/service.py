@@ -30,6 +30,7 @@ from pearnly_core.express_rules.push import common
 from pearnly_core.express_rules.push import written_check
 from pearnly_core.cc_desktop.wire.ack_rules import acknowledgement, LEASE_SECONDS, MAX_ATTEMPTS, NEEDS_PERSON_CODES
 from pearnly_core.cc_desktop.wire.ack_rules import error_code as _error_code
+from pearnly_core.cc_desktop.wire import report_rules
 from pearnly_core.express_rules.push.referenced import used_facts
 from pearnly_cowork.push.native.contracts import (
     ACTIVE_STATUSES, LOCK_SCHEME, PushLedgerError, ReservationContext, business_identity, digest, document_identity,
@@ -876,6 +877,11 @@ def _response(branch, stage, docnum, line_modes, meta, adapter='express'):
     created = [m['stkcod'] for m in modes or () if m.get('stkcod') and m.get('created') is True]
     if branch == 'legacy' and created and 'created_masters' not in clean:
         clean['created_masters'] = created
+    # 这一件新建的主档行（CC 桌面版 meta.new_masters，12-05）：留下净化后的那份，收回执时并进账套资料（:func:`ack`）
+    masters = report_rules.sanitize_new_masters((meta or {}).get(report_rules.NEW_MASTERS_META)
+                                                if isinstance(meta, dict) else None)
+    if masters:
+        clean[report_rules.NEW_MASTERS_META] = masters
     body['meta'] = clean
     return body
 
@@ -922,6 +928,11 @@ def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
         row.external_docnum = docnum if transition.status == 'success' else None
         row.completed_at = timestamp if transition.status in {'success', 'manual'} else None
         checked = None
+        # 电脑这一件新建的主档行先并进这份账套资料的目录（同名 / 相似判定不等定时读回，12-05）。直写只在写成时报；代录开工前建的档
+        # 录没录成都留在账套里，转人工的回执也带
+        masters = (response.get('meta') or {}).get(report_rules.NEW_MASTERS_META)
+        if masters:
+            completion.new_masters(row, target, masters)
         if transition.status == 'success':
             completion.success(row, timestamp)
             checked = _written_check(row, target, response)

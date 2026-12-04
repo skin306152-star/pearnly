@@ -480,6 +480,32 @@ class Facts(Base):
         self.assertEqual(stock_effects.apply("CONN", {"account_set": r"S:\NONE", "root_key": ""}, 1)["state"],
                          "target_changed")
 
+    def test_new_master_rows_from_a_receipt_join_the_account_sets_catalog(self):
+        """写成回执带回的新建主档行（CC 桌面版 meta.new_masters，12-05）并进这份账套资料的目录：同名 / 相似判定不等定时读回；
+        已有的码不动、重发幂等、没读过的目录不建、下一次读回整张换掉不重复、冻结的根不同如实回状态。"""
+        self.a.report(body(row(r"S:\X\B", r"S:\X", uid="u1"), selected=r"S:\X\B",
+                           catalog={"products": [{"code": "P1", "name": "a", "kind": "stock"}], "customers": []}), NOW)
+        key, target = r"\\acc-01\s$\x\b", {"account_set": r"\\acc-01\s$\x\b", "root_key": r"\\acc-01\s$\x"}
+        new = {"products": [{"code": "P1", "name": "renamed", "kind": "stock"}, {"code": "P2", "name": "b", "kind": "non_stock"}],
+               "customers": [{"code": "C1", "name": "c", "tax_id": "", "branch": "00000"}],
+               "suppliers": [{"code": "S1", "name": "s", "tax_id": "0105555000011", "branch": "00000"}]}
+        result = stock_effects.add_new_masters("CONN", target, new)
+        self.assertEqual(result, {"state": "applied", "added": {"customers": 1, "products": 1}})
+        facts = pool.facts("CONN", key)
+        self.assertEqual(facts["reported_products"], [{"code": "P1", "name": "a", "kind": "stock"},
+                                                      {"code": "P2", "name": "b", "kind": "non_stock"}])
+        self.assertEqual(facts["reported_customers"], [{"code": "C1", "name": "c", "branch": "00000"}])
+        self.assertNotIn("reported_suppliers", facts)  # 这次读回没报供应商：不建只有一条的目录
+        self.assertEqual(stock_effects.add_new_masters("CONN", target, new)["state"], "unchanged")  # 回执重发
+        self.assertEqual(stock_effects.add_new_masters("CONN", target, None)["state"], "not_applicable")
+        self.assertEqual(stock_effects.add_new_masters("CONN", {**target, "root_key": r"D:\OTHER"}, new)["state"],
+                         "target_changed")
+        self.a.report(body(row(r"S:\X\B", r"S:\X", uid="u1"), selected=r"S:\X\B",
+                           catalog={"products": [{"code": "P1", "name": "a", "kind": "stock"},
+                                                 {"code": "P2", "name": "b", "kind": "non_stock"}], "customers": []}),
+                      NOW + timedelta(minutes=20))
+        self.assertEqual([r["code"] for r in pool.facts("CONN", key)["reported_products"]], ["P1", "P2"])  # 读回为准、不重复
+
     def test_preparation_evidence_v2_names_the_account_set_not_a_computer(self):
         """证据 v2（第 3 批）：不绑任何电脑或密钥，只认（连接，规范键）；主档取这份账套自己的资料（哪台读的都一样），
         不含版本号（载荷版本在领取时按领取的电脑判）。电脑来领时只核登记仍在与本单用到的那几行。"""

@@ -116,6 +116,46 @@ def sanitize_catalog(raw: Any, keys: tuple) -> List[Dict[str, Any]]:
             out.append(clean)
     return out
 
+# 写成回执里这一件新建的主档行（CC 桌面版 ``meta.new_masters``，12-05）：与心跳目录 ``catalog`` 同名的三张表、同一种行形状。
+# 服务端收到就并进这份账套已上报的目录（ERP 账套资料 `express.facts`、Cowork 池里的账套资料 `connections.pool`），同名 / 相似判定
+# （`express_rules.push.choices`）不等下一次定时读回就看得到刚建的档。
+NEW_MASTERS_META = "new_masters"
+NEW_MASTER_LISTS = (("suppliers", SUPPLIER_KEYS), ("customers", CUSTOMER_KEYS), ("products", PRODUCT_KEYS))
+MAX_NEW_MASTERS = 500
+
+
+def sanitize_new_masters(raw: Any) -> Dict[str, List[Dict[str, Any]]]:
+    """回执的 ``new_masters`` → ``{suppliers / customers / products: [行]}``：同目录净化，只留带编码的行、限量；没有回空字典。"""
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    if not isinstance(raw, Mapping):
+        return out
+    for side, keys in NEW_MASTER_LISTS:
+        rows = raw.get(side)
+        rows = [row for row in sanitize_catalog(rows[:MAX_NEW_MASTERS] if isinstance(rows, list) else [], keys)
+                if row.get("code")]
+        if rows:
+            out[side] = rows
+    return out
+
+
+def merge_new_rows(current: Any, rows: Iterable[Mapping[str, Any]]) -> List[Dict[str, Any]] | None:
+    """已上报的一张目录加上回执新建的行：按编码，目录里已有的码不动（读回的那一行为准，它还带着 ``srv`` / ``ivt`` 等读回才有的键），
+    只追加没有的；同一批里重复的码只加一次。这张目录从没读过（不是列表）不建：只有几条新行的目录会被当成「整份目录就这几条」。
+    没有要加的回 None（调用方据此不写）。纯函数，重复同一份回执幂等。"""
+    if not isinstance(current, list):
+        return None
+    codes = {str(row.get("code") or "").strip() for row in current if isinstance(row, Mapping)}
+    added = []
+    for row in rows or ():
+        code = str(row.get("code") or "").strip()
+        if code and code not in codes:
+            codes.add(code)
+            added.append(dict(row))
+    if not added or len(current) + len(added) > MAX_CATALOG:
+        return None
+    return list(current) + added
+
+
 def sanitize_fingerprint(raw: Any) -> Dict[str, int]:
     """净化记账指纹:只留三个计数键、归一非负整数(喂 posting_profile 推库存模式)。"""
     if not isinstance(raw, dict):
