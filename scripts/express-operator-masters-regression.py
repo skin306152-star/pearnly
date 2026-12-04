@@ -172,9 +172,9 @@ def check(acct: Path) -> dict:
     }
     files_before = digests(acct)
     index_before = cdx_check.snapshot(cdx_reindex, acct, MASTERS) if with_runner else {}
-    problems, results, closed = [], {}, []
+    problems, results = [], {}
     for label, doc in docs.items():
-        ready = masters.prepare(doc, settings, before_create=lambda: closed.append(label))
+        ready = masters.prepare(doc, settings)   # 照写后 Express 开着也照建，不再先让宿主退出 Express
         if not ready.ok:
             if label == "stock_purchase" and ready.error_code == "STOCK_ACC_GROUP_UNFIT":
                 results[label] = "stock_group"  # 同直写：账里没有库存品可抄结构，要人选一次存货科目组
@@ -192,11 +192,9 @@ def check(acct: Path) -> dict:
         if with_runner:
             problems.extend(f"{label}: {miss}" for miss in index_misses(acct, ready.created, side_table))
         snapshot = digests(acct)
-        again = masters.prepare(doc, settings, before_create=lambda: closed.append(label + ":again"))
+        again = masters.prepare(doc, settings)
         if not again.ok or again.created or digests(acct) != snapshot:
             problems.append(f"{label}: second run created again or changed the book ({again.error_code} {again.created})")
-    if closed and any(label.endswith(":again") for label in closed):
-        problems.append(f"Express closed although nothing was built: {closed}")
     files_after = digests(acct)
     written = {name + ext for name in MASTERS for ext in (".DBF", ".FPT")}
     outside = [name for name in files_before if name not in written and files_after.get(name) != files_before[name]]
