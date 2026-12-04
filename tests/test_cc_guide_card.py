@@ -57,6 +57,20 @@ assert.equal(decidedText({ key: "k", kind: "account_set", value: "__new__" }), o
 assert.equal(decidedText({ key: "k", kind: "item", value: "@record" }), op.option.recordOnly);
 assert.equal(decidedText({ key: "k", kind: "item", value: "P1", options: [{ code: "P1", name: "Rice" }] }), "Rice");
 assert.equal(decidedText({ key: "k", kind: "item", value: "P1", value_label: "Rice 5kg" }), "Rice 5kg");
+// 服务端只给编码的固定选项（12-04 真机：代录开始卡「明细」一问显示 amount_only / skip）：按类给文字，选项与已定项同一份
+assert.equal(optionText({ code: "amount_only" }, "detail"), op.option.amountOnly);
+assert.equal(optionText({ code: "skip" }, "detail"), op.option.notEntered);
+assert.equal(optionText({ code: "enter" }, "document_policy"), op.option.enter);
+assert.equal(optionText({ code: "cash_basis" }, "service_vat"), op.option.cashBasis);
+assert.equal(optionText({ code: "sales" }, "direction"), op.option.sales);
+assert.equal(decidedText({ key: "k", kind: "detail", value: "amount_only" }), op.option.amountOnly);
+assert.equal(optionText({ code: "skip" }), "skip");  // 不分类不套（可能是真主档编码）
+{
+  const { optionLabel } = await import("@/components/tool-uis/operator-words");
+  assert.equal(optionLabel("detail", { code: "amount_only", name: "" }), op.option.amountOnly);
+  assert.equal(optionLabel("detail", { code: "skip", name: "" }), op.option.notEntered);
+  assert.equal(optionLabel("direction", { code: "expense", name: "" }), op.option.expenseDoc);
+}
 // 交回：答了的题；跳过的不交；没值的不交；已定项只交改过的
 assert.deepEqual(answersFrom(card, { "k-pay": "cash", "k-detail": "skip", "decided:k-loc": "01" }, new Set()),
   [{ key: "k-pay", value: "cash" }, { key: "k-detail", value: "skip" }]);

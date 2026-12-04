@@ -1171,6 +1171,7 @@ const OPERATOR = {
     } as Record<string, string>,
     option: {
       newItem: "New stock item", new: "New", expense: "Expense", stock: "Stock", recordOnly: "Record only",
+      amountOnly: "Amount only", notEntered: "Skip", enter: "Post", accrual: "Accrual basis", cashBasis: "Cash basis", purchase: "Purchase", expenseDoc: "Expense", sales: "Sales",
     } as Record<string, string>,
     precheck: {
       kind: {
@@ -1249,6 +1250,7 @@ const OPERATOR = {
     } as Record<string, string>,
     option: {
       newItem: "库存（新建）", new: "新建", expense: "记费用", stock: "走库存", recordOnly: "只记账",
+      amountOnly: "只记金额", notEntered: "不入账", enter: "入账", accrual: "权责发生制", cashBasis: "收付实现制", purchase: "采购", expenseDoc: "费用", sales: "销售",
     } as Record<string, string>,
     precheck: {
       kind: {
@@ -1327,6 +1329,7 @@ const OPERATOR = {
     } as Record<string, string>,
     option: {
       newItem: "สินค้าคงคลัง (สร้างใหม่)", new: "สร้างใหม่", expense: "บันทึกเป็นค่าใช้จ่าย", stock: "ลงสินค้าคงคลัง", recordOnly: "ลงบัญชีอย่างเดียว",
+      amountOnly: "บันทึกเฉพาะยอดเงิน", notEntered: "ไม่บันทึกบัญชี", enter: "บันทึกบัญชี", accrual: "เกณฑ์สิทธิ", cashBasis: "เกณฑ์เงินสด", purchase: "ซื้อ", expenseDoc: "ค่าใช้จ่าย", sales: "ขาย",
     } as Record<string, string>,
     precheck: {
       kind: {
@@ -1405,6 +1408,7 @@ const OPERATOR = {
     } as Record<string, string>,
     option: {
       newItem: "在庫（新規作成）", new: "新規作成", expense: "費用に計上", stock: "在庫に計上", recordOnly: "記帳のみ",
+      amountOnly: "金額のみ", notEntered: "記帳しない", enter: "記帳する", accrual: "発生主義", cashBasis: "現金主義", purchase: "仕入", expenseDoc: "経費", sales: "売上",
     } as Record<string, string>,
     precheck: {
       kind: {

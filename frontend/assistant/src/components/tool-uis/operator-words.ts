@@ -62,6 +62,11 @@ const CODED: Record<string, () => string> = {
 const CODED_BY_KIND: Record<string, Record<string, () => string>> = {
   goods_posting: { stock: () => op.option.stock!, service: () => op.option.expense! },
   posting_kind: { stock: () => op.option.stock!, service: () => op.option.expense! },
+  // 服务端只给编码的固定选项（12-04 真机：代录开始卡「明细」一问显示 amount_only / skip）：同引导卡的 guide.option.<类>.<码>
+  detail: { amount_only: () => op.option.amountOnly!, skip: () => op.option.notEntered! },
+  document_policy: { enter: () => op.option.enter!, skip: () => op.option.notEntered! },
+  service_vat: { accrual: () => op.option.accrual!, cash_basis: () => op.option.cashBasis! },
+  direction: { purchase: () => op.option.purchase!, expense: () => op.option.expenseDoc!, sales: () => op.option.sales! },
 };
 
 /** 一个选项的说法：新建（商品写「库存（新建）」）、记费用、现购 / 赊购、抵进项 / 记费用；已有的写编码与名称。 */
@@ -79,7 +84,8 @@ export function codeText(code: string, kind = ""): string {
   if (code === NEW_CODE) return kind === "item" ? op.option.newItem! : op.option.new!;
   if (code === EXPENSE_CODE) return op.option.expense!;
   if (code === RECORD_CODE) return op.option.recordOnly!;
-  return code;
+  const coded = CODED_BY_KIND[kind]?.[code];  // 只按类：不分类的码（cash 等）可能是真主档编码
+  return coded ? coded() : code;
 }
 
 export function optionLabel(kind: string, option: ChoiceOption): string {
