@@ -7,6 +7,7 @@
 - 权限：别家公司、没有开单权、员工不是本人录入的单不回；记别人的单拒；待处理里要人选的行带判定单号。
 """
 import copy
+import json
 import sys
 import types
 import unittest
@@ -245,6 +246,39 @@ class AccountSuggest(Precheck):
             self.assertEqual(self.precheck._preselect({**raw, "subject": "revenue"}, chart, data, self.row, sales), ("", "", ""))
 
 
+class AccountHistory(Precheck):
+    def test_the_history_is_read_once_per_supplier_in_one_judgment_and_counted_in_the_database(self):
+        """code-review（12-04）：一批几张同一家供应商只查一次（:func:`_memo`，只在一次判定里有效）；按科目聚合在库里做。"""
+        party = {"name": "ร้าน A", "tax_id": "0105555000011"}
+        reads = []
+        with mock.patch.object(self.precheck, "_read_history", lambda *a: reads.append(a) or [{"code": "5330-01", "docs": 3,
+                                                                                               "last": ""}]):
+            with self.precheck._hinted("ค่าเครื่องเขียน"):
+                first = self.precheck._account_history("CO-1", party)
+                second = self.precheck._account_history("CO-1", party)
+                self.precheck._account_history("CO-1", {"name": "ร้าน B", "tax_id": ""})
+                self.assertEqual(self.precheck._hint(), "ค่าเครื่องเขียน")
+            self.assertEqual(first, second)
+            self.assertEqual(len(reads), 2)  # 同一家一次，另一家一次
+            self.precheck._account_history("CO-1", party)  # 判定之外不留缓存
+            self.assertEqual((len(reads), self.precheck._hint()), (3, ""))
+
+    def test_only_written_jobs_of_this_supplier_count_and_default_or_line_accounts_do_not(self):
+        db = fake.STATE.db
+        written = {"status": "success", "written_at": "2099-01-01 10:00:00"}
+        rows = [("J1", "5330-01", "remembered"), ("J2", "5330-01", "chosen"), ("J3", "5320-01", "config_default"),
+                ("J4", "5310-01", "item"), ("J5", "5310-01", "remembered")]
+        for job, code, source in rows:
+            db.table("Pearnly CC Job")[job] = {"name": job, **written,
+                                              "payload": json.dumps({"items_account": code, "account_source": source})}
+            db.table("Purchase Document")["P" + job] = {"name": "P" + job, "company": "CO-1", "supplier_tax_id": "0105555000011",
+                                                        "ledger_state": E.WRITTEN, "ledger_job": job}
+        db.table("Purchase Document")["PX"] = {"name": "PX", "company": "CO-1", "supplier_tax_id": "0105555000099",
+                                               "ledger_state": E.WRITTEN, "ledger_job": "J1"}
+        found = self.precheck._account_history("CO-1", {"name": "ร้าน A", "tax_id": "0105555000011"})
+        self.assertEqual([(row["code"], row["docs"]) for row in found], [("5330-01", 2), ("5310-01", 1)])
+
+
 class PosDay(Precheck):
     """收银日汇总：写入那条准备先停「是不是增值税登记户」，再停「免税商品怎么写」，最后才到收款科目。判定一遍列出。"""
 
@@ -310,7 +344,7 @@ class Access(Precheck):
                 mock.patch.object(self.precheck.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {"owner": "staff@x"}), \
                 mock.patch.object(self.precheck.companies, "allowed_companies", lambda user=None: ["CO-1"]), \
                 mock.patch.object(self.precheck, "document_view",
-                                  lambda doc_id, doctype, name, found=None: seen.append(doc_id) or {"doc_id": doc_id}), \
+                                  lambda doc_id, doctype, name, found=None, stored=None: seen.append(doc_id) or {"doc_id": doc_id}), \
                 mock.patch.object(frappe, "log_error", lambda title=None, message=None, **kw: None, create=True):
             out = self.precheck.check("CO-1", ["P:PI-1", "P:PI-2", "P:PI-3", "S:SI-1", "X:1"])
             self.assertEqual(out["company_title"], "นิภา")
@@ -340,7 +374,7 @@ class Access(Precheck):
                 mock.patch.object(operator, "remember_intake", lambda company, found, given, seen=None:
                                   remembered.append((company, found.name, given)) or 1), \
                 mock.patch.object(self.precheck, "document_view",
-                                  lambda doc_id, doctype, name, found=None: {"doc_id": doc_id}):
+                                  lambda doc_id, doctype, name, found=None, stored=None: {"doc_id": doc_id}):
             out = self.precheck.check("CO-1", ["I:LI-1", "I:LI-2", "P:PI-1"])
             self.assertEqual([doc["doc_id"] for doc in out["documents"]], ["I:LI-1", "P:PI-1"])  # 别人的记录不回
             self.assertEqual(out["documents"][0]["direction"], "purchase")
@@ -395,7 +429,7 @@ class Access(Precheck):
                 mock.patch.object(plan, "check", lambda company, ids: seen.append((company, ids)) or {
                     "documents": [{"doc_id": ids[0], "state": "check", "items": []}]}), \
                 mock.patch.object(self.precheck, "document_view",
-                                  lambda doc_id, doctype, name, found=None: {"doc_id": doc_id}):
+                                  lambda doc_id, doctype, name, found=None, stored=None: {"doc_id": doc_id}):
             out = self.precheck.check("CO-1", ["R:COL261111-AB12@2", "P:PI-1"])
         self.assertEqual(seen, [("CO-1", ["R:COL261111-AB12@2"])])
         self.assertEqual([doc["doc_id"] for doc in out["documents"]], ["R:COL261111-AB12@2", "P:PI-1"])

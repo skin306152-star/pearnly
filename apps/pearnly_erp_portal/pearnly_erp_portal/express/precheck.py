@@ -68,7 +68,7 @@ NOTE_ACCOUNT_NAME, NOTE_MOST_USED, NOTE_BOOK_BASIS = (preselect.NOTE_ACCOUNT_NAM
                                                       preselect.NOTE_BOOK_BASIS)
 NOTE_VAT_SALES, NOTE_SPLIT = preselect.NOTE_VAT_SALES, preselect.NOTE_SPLIT
 HISTORY_DAYS = 365   # 进项费用科目建议的历史：这家供应商近 12 个月写进 Express 的单（同 Cowork `readback.history`）
-HISTORY_ROWS = 100   # 最多看最近这么多张（有界）
+HISTORY_ROWS = 20    # 最多取这么多个科目（按次数，有界）
 
 
 # ---------------- 单号与权限 ----------------
@@ -327,32 +327,32 @@ def _account_history(company, party) -> list:
     """这家供应商近 12 个月 ERP 已写进 Express 的采购单记的费用科目 ``[{code, docs, last}]``（次数多的在前，形状同 Cowork
     `readback.history` 交给 `account_suggest` 的）：读 ERP 自己存的写账件载荷（``items_account``，写账规则定的单据费用科目），
     不另请电脑读账本。只认写成的（单据 ``written``、写账件 ``success``）；科目是账套默认兜底的（``config_default``）、按行自带的
-    （``item``）不算这家的习惯。对方按税号（13 位）认，没有税号按名称。读不到回空。"""
+    （``item``）不算这家的习惯。对方按税号（13 位）认，没有税号按名称。读不到回空。
+    数据库里按科目聚合（取载荷里的两个键，不把整份载荷取回逐条解析）；一次判定（:func:`check`）里同一家供应商只查一次（:func:`_memo`）。"""
     tax = choice_rules.digits(party.get("tax_id"))
     name = str(party.get("name") or "").strip()
     if not company or not (len(tax) == 13 or name):
         return []
     match, value = ("p.supplier_tax_id = %s", tax) if len(tax) == 13 else ("p.supplier_name = %s", name)
+    return _memo(("history", company, match, value), lambda: _read_history(company, match, value))
+
+
+def _read_history(company, match, value) -> list:
     since = (datetime.now(ZoneInfo("Asia/Bangkok")) - timedelta(days=HISTORY_DAYS)).strftime("%Y-%m-%d")
-    rows = frappe.db.sql(f"""SELECT j.payload AS payload, j.written_at AS at
+    rows = frappe.db.sql(f"""SELECT JSON_VALUE(j.payload, '$.items_account') AS code, COUNT(*) AS docs,
+            MAX(j.written_at) AS at
         FROM `tabPurchase Document` p JOIN `tab{jobs.JOB}` j ON j.name = p.ledger_job
         WHERE p.company = %s AND {match} AND p.ledger_state = %s AND j.status = 'success' AND j.written_at >= %s
-        ORDER BY j.written_at DESC LIMIT {HISTORY_ROWS}""", (company, value, contracts.WRITTEN, since), as_dict=True)
-    found = {}
-    for row in rows:
-        try:
-            payload = json.loads(getattr(row, "payload", None) or "{}")
-        except ValueError:
-            continue
-        code = str(payload.get("items_account") or "").strip() if isinstance(payload, dict) else ""
-        if not code or str(payload.get("account_source") or "") in (receipt_rules.SRC_DEFAULT, "item"):
-            continue
-        entry = found.setdefault(code, {"code": code, "docs": 0, "last": str(getattr(row, "at", "") or "")})
-        entry["docs"] += 1
-    return sorted(found.values(), key=lambda entry: (-entry["docs"], entry["code"]))
+            AND COALESCE(JSON_VALUE(j.payload, '$.account_source'), '') NOT IN (%s, %s)
+        GROUP BY code HAVING code IS NOT NULL AND code != ''
+        ORDER BY docs DESC, code LIMIT {HISTORY_ROWS}""",
+        (company, value, contracts.WRITTEN, since, receipt_rules.SRC_DEFAULT, "item"), as_dict=True)
+    return [{"code": str(row.code).strip(), "docs": int(row.docs or 0), "last": str(row.at or "")}
+            for row in rows if str(row.code or "").strip()]
 
 
 HINT_KEY = "pearnly_erp_precheck_hint"
+MEMO_KEY = "pearnly_erp_precheck_memo"
 
 
 def _hint() -> str:
@@ -360,17 +360,30 @@ def _hint() -> str:
     return str(getattr(frappe.local, HINT_KEY, "") or "")
 
 
+def _memo(key, read):
+    """一次判定（:func:`check`，一批单）里同一份只读数据只取一次（一批几张同一家供应商的科目历史）；不在判定里照常每次取。"""
+    found = getattr(frappe.local, MEMO_KEY, None)
+    if found is None:
+        return read()
+    if key not in found:
+        found[key] = read()
+    return found[key]
+
+
 @contextmanager
 def _hinted(hint):
-    previous = getattr(frappe.local, HINT_KEY, "")
+    """:func:`check` 这一次判定：带上会计说的类别，并开一份只在这次判定里有效的缓存（:func:`_memo`）。"""
+    previous = (getattr(frappe.local, HINT_KEY, ""), getattr(frappe.local, MEMO_KEY, None))
     setattr(frappe.local, HINT_KEY, str(hint or "").strip())
+    setattr(frappe.local, MEMO_KEY, {})
     try:
         yield
     finally:
-        setattr(frappe.local, HINT_KEY, previous)
+        setattr(frappe.local, HINT_KEY, previous[0])
+        setattr(frappe.local, MEMO_KEY, previous[1])
 
 
-def decided_items(company, result, data, direction="", label="") -> list:
+def decided_items(company, result, data, direction="", label="", stored=None) -> list:
     """按这家公司记住的值定下的费用科目、小票税额（写账准备回的 ``decided``，`prepare._decided`）→ 卡片「已定」项，可改（同 Cowork
     `precheck_source.decided_items`，12-04 对齐）。只认库里真记着、与这次用的值相同的（判定时临时当作选过的预选、人刚答的不算）。"""
     out = []
@@ -380,7 +393,10 @@ def decided_items(company, result, data, direction="", label="") -> list:
         data = facts.load(book["key"])  # 准备走完（没有要选的）时收齐那一遍没载账套资料
     for kind, found in decided.items():
         subject, value = str(found.get("subject") or ""), str(found.get("value") or "")
-        if not subject or not value or choices.answered(company, kind, subject)[0] != value:  # loop-query: 最多两项（科目、税额）
+        # 库里真记着的值：一批单时调用方循环外一次取回（``stored`` = `choices.remembered`），否则逐项读（最多两项：科目、税额）
+        kept = (stored.get(kind) or {}).get(subject, "") if stored is not None \
+            else choices.answered(company, kind, subject)[0]  # loop-query: 最多两项（科目、税额）
+        if not subject or not value or kept != value:
             continue
         rows = full_options({"kind": kind, "subject": subject}, data)
         item = {"kind": kind, "subject": subject, "label": label, "value": value, "source": card.REMEMBERED,
@@ -408,14 +424,21 @@ def recommended(doctype, name, company, needed, data) -> list:
         return needed
     company_row = push._company(company)
     out = []
-    for item in needed:
-        rows = item.get("options") or []
-        value, _source, _note = _preselect(item, rows, data, company_row, body, doctype, name)
-        chosen = next((row for row in rows if row.get("code") == value), None) if value else None
-        if chosen:
-            item = {**item, "current": value, "options": [chosen, *[row for row in rows if row is not chosen]]}
-        out.append(item)
+    with _hinted(""):
+        for item in needed:
+            # 一张单停下要人选的那几项（转人工后列在单据页，一般一两项）；科目历史同一家只查一次（:func:`_memo`）
+            out.append(_recommend(item, data, company_row, body, doctype, name))  # loop-query: 一张单停下的几项，有界
     return out
+
+
+def _recommend(item, data, company_row, body, doctype, name) -> dict:
+    """:func:`recommended` 的一项：``current`` 换成预选值、推荐的选项排第一；没有预选照原样。"""
+    rows = item.get("options") or []
+    value, _source, _note = _preselect(item, rows, data, company_row, body, doctype, name)
+    chosen = next((row for row in rows if row.get("code") == value), None) if value else None
+    if not chosen:
+        return item
+    return {**item, "current": value, "options": [chosen, *[row for row in rows if row is not chosen]]}
 
 
 def _taxed_sales(name) -> bool:
@@ -470,7 +493,7 @@ def _head(doctype, name) -> dict:
             "ledger_reason": row.get("ledger_reason") or ""}
 
 
-def document_view(doc_id, doctype, name, found=None) -> dict:
+def document_view(doc_id, doctype, name, found=None, stored=None) -> dict:
     """卡片的一张单（`write_precheck.contracts.merge` 的输入）。已写进去的、已在别的写账件里的不再判；上次结果不明的要人核对。"""
     head = _head(doctype, name)
     view = {"doc_id": doc_id, "ref": head["ref"], "direction": "sales" if push.DIRECTIONS[doctype] == "sales" else "purchase"}
@@ -502,7 +525,7 @@ def document_view(doc_id, doctype, name, found=None) -> dict:
     dialog = dialog_item(push.company_of(doctype, name), doctype, name) \
         if doctype in (push.PURCHASE, push.SALES) and job else None
     shown = decided_items(push.company_of(doctype, name), found["result"], found.get("data"), view["direction"],
-                          head["party"])
+                          head["party"], stored)
     items = [*found["items"], *shown, *[{**extra, "direction": view["direction"]} for extra in (menu, dialog) if extra]]
     return {**view, "state": card.CHECK, "items": items}
 
@@ -783,6 +806,8 @@ def _check(company, doc_ids) -> dict:
     linked, ledger_mrerp = push.enabled(company), mrerp_push.handles(company)  # MR.ERP 总开关关着时 handles 回假
     collections = _collection()
     documents = collections.check(company, [doc_id for doc_id in doc_ids if collections.mine(doc_id)])["documents"]
+    # 「已定」项核对库里记着的值（:func:`decided_items`）：一批一次取回，不逐张查
+    stored = choices.remembered(company) if linked and not ledger_mrerp else None
     for doc_id in doc_ids:
         kind, found = target_of(company, doc_id)
         if kind in (COLLECTION, MISSING):
@@ -818,7 +843,7 @@ def _check(company, doc_ids) -> dict:
         if not linked:
             documents.append({"doc_id": doc_id, "state": card.NOT_WRITABLE, "reason": contracts.DISCONNECTED})
             continue
-        documents.append(document_view(doc_id, *found))
+        documents.append(document_view(doc_id, *found, stored=stored))
     return {"company_title": title, "documents": documents}
 
 

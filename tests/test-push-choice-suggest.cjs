@@ -69,3 +69,20 @@ test('a value chosen before stays chosen and no suggestion means no preselection
   dialogs[0].onhide();  // 关掉弹窗：这张票这次先不推
   assert.equal(await ready, false);
 });
+
+test('without a current value each question defaults to the server preselect, the same one as the precheck card (12-04)', async () => {
+  const view = {needed: [
+    {kind: 'party', subject: 'purchase|0105556012345|00000|x', label: 'X', current: '',
+      options: [{code: 'S1', name: 'A'}, {code: 'S2', name: 'B'}], preselect: {value: 'S2', source: 'rule'}},
+    {kind: 'account', subject: 'purchase|0105556012345', label: 'X', suggested: SUGGESTED,
+      preselect: {value: '5320-01', source: 'suggested'}},
+    {kind: 'account', subject: 'S', label: 'A', current: '5310-01', suggested: SUGGESTED,
+      preselect: {value: '5320-01', source: 'suggested'}}], options: {accounts: ACCOUNTS}};
+  const {targets, dialogs} = load(view);
+  targets.express_choices_ready({name: 'C1'}, 'K', 'H1');
+  await new Promise(resolve => setImmediate(resolve));
+  const [party, account, chosen] = dialogs[0].fields;
+  assert.equal(party.default, 'S2');
+  assert.equal(account.default, '5320-01');  // 费用科目的预选就是第一条建议
+  assert.equal(chosen.default, '5310-01');   // 写账规则给的当前值照旧优先
+});

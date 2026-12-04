@@ -369,8 +369,9 @@
 
 	function choice_field(item, index, view) {
 		const label = [__(`cowork.choice.${item.kind}`), item.label].filter(Boolean).join(" · ");
-		// 默认值 = 写账前置判定卡同一份预选（服务端共用分派 `preselect.propose` 给每题的 ``preselect``，12-04）；没有再用写账规则给的当前值
-		const base = {fieldname: `c${index}`, label, reqd: 1, default: item.preselect?.value || item.current || undefined};
+		// 默认值：写账规则给的当前值优先（同以前）；没有时用写账前置判定卡同一份预选（服务端共用分派 `preselect.propose` 给每题的
+		// ``preselect``，12-04：对方档、默认仓、收入科目等也有默认值）；费用科目的预选就是第一条建议（下面另有兜底）
+		const base = {fieldname: `c${index}`, label, reqd: 1, default: item.current || item.preselect?.value || undefined};
 		if (item.kind === "party") {
 			return {...base, fieldtype: "Select", options: [...(item.options || []).map(row => ({value: row.code,
 				label: [row.code, row.name, row.branch && row.branch !== "00000" ? row.branch : ""].filter(Boolean).join(" · ")})),
@@ -385,13 +386,14 @@
 				label: __(`cowork.choice.${value}`)}))};
 		}
 		const rows = item.kind === "item" ? (item.expense ? view.options?.products_all : view.options?.products) : view.options?.accounts;
-		// 费用科目的建议（服务端 `pearnly_core.write_precheck.account_suggest`）排在清单最前；仍要点「保存」才算选定。
+		// 费用科目的建议（服务端 `pearnly_core.write_precheck.account_suggest`）排在清单最前、预选第一项；仍要点「保存」才算选定。
 		const suggested = (item.suggested || []).filter(row => row?.code);
 		const first = new Set(suggested.map(row => row.code));
 		const ordered = [...suggested, ...(rows || []).filter(row => !first.has(row.code))];
 		const options = ordered.map(row => ({value: row.code, label: [row.code, row.name].filter(Boolean).join(" · ")}));
 		if (item.kind === "item") options.push({value: NEW_CHOICE, label: __("cowork.choice.new")});
 		if (item.kind === "item" && item.expense) options.push({value: EXPENSE_CHOICE, label: __("cowork.choice.expenseLine")});
+		if (!base.default && suggested.length) base.default = suggested[0].code;  // 服务端没给预选（旧回包）：照旧预选第一条建议
 		// 主档没报上来（科目表空）时只能手填科目码，服务端照样核。
 		return {...base, fieldtype: options.length ? "Autocomplete" : "Data", options};
 	}

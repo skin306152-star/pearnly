@@ -51,7 +51,7 @@ ERP 服务端 `express.precheck._preselect` 对进项费用科目（kind account
 - **⑥ hint**：共用层 `products.check` 只给声明了 `hint` 参数的产品传会计在 CC 对话里说的费用类别；ERP `precheck.check(company, doc_ids,
   hint=None)` 接上，判定期间经 `frappe.local` 交给科目建议。网页提交前弹窗、单据页、代录预检、LINE 不经 `check`，拿不到、不传。
 - **③ 网页入口统一到判定卡预选**：ERP 单据页（转人工后）「选一次」经 `precheck.recommended` 取同一份预选作默认值、推荐项排第一；Cowork 复核页
-  `targets.js` 默认值改为服务端每题给的 `preselect`（原来只有科目取第一条建议的特例），没有再用写账规则的 `current`。
+  `targets.js` 没有当前值的题用服务端每题给的 `preselect` 作默认值（写账规则的 `current` 仍优先；费用科目仍是第一条建议，见文末修复）。
 - **④ ERP「已定」区对齐 Cowork**：ERP 写账准备记下 `resolve(trace=…)` 用了哪个记住的归类键，卡上把记住的费用科目、小票税额列进「已定」
   （来源 remembered，只认库里真记着、与这次用的值相同的），改了照记；现 / 赊不列（ERP 单据自带 paid / unpaid）。
 
@@ -121,3 +121,20 @@ Cowork 复核页 `targets.js` 要点「保存」才交，不是照预选写的�
 
 另需真机看的（不在产品地图只能真机行里）：ERP / Cowork 写入计划卡的「推荐」清单、待处理卡推荐项下的依据、ERP 单据页「选一次」默认值、
 Cowork 复核页默认值、ERP 卡上「已定」项改值。
+
+### 本机全闸门 4 项红的修复（基于 891a32a67）
+
+- **循环里查库**（`check-loop-queries`，precheck.py 21→22）：新增的是单据页「选一次」`recommended` 逐项调 `_preselect`。改法：
+  - 科目历史在库里按科目聚合（只取载荷里 `items_account` / `account_source` 两个键，`JSON_VALUE` + `GROUP BY`，最多 20 个科目），不再把整份
+    载荷取回逐条解析（code-review 第 3 条）；
+  - 一次判定（`check` / 单据页 `recommended`）里同一家供应商只查一次（`_memo`，只在这次判定里有效，判定外不留缓存）；
+  - 「已定」项核对库里记着的值改成一批一次取回（`_check` 循环外 `choices.remembered`，经 `document_view(..., stored=)` 交下去），不再逐张查；
+  - `recommended` 的循环是一张单停下要人选的那几项，有界，那一行标 `loop-query`。现在 883 处，未超基线。
+- **push 纯规则**（`test_cowork_push_purity`）：`decide.py` 只导入 `pearnly_core.write_precheck.preselect`（纯函数，Boundary 测试核对不导入
+  Frappe），白名单只加这一个模块并写明依据；同包的 api / products 是接口层，不放。
+- **复核页默认值**（`node --test tests/test-push-choice-suggest.cjs`）：这条测试的场景是**进项费用科目题**，不属于核对表的有意修正，
+  原来第一条建议就该是默认值——是统一时带坏的。已修代码、不改原测试：默认值顺序恢复为「写账规则给的当前值 → 服务端预选 → 第一条建议」
+  （服务端进项费用科目的预选本来就是第一条建议，旧回包没有 `preselect` 时照旧兜底）。**Cowork 复核页行为变化只有**：当前值为空的题
+  （对方档、收入科目、默认仓等）现在有默认值，取判定卡同一份预选；费用科目题默认仍是第一条建议，有当前值的照旧用当前值。新增一条前端
+  测试锁住这三种情况。
+- 产品地图 `cowork.line.postback.precheck` 的「没测到」留着，等真机补。

@@ -16,7 +16,7 @@ from __future__ import annotations
 from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Tuple
 
 from pearnly_core.express_rules.push import choices as choice_rules
-from pearnly_core.write_precheck import preselect
+from pearnly_core.write_precheck.preselect import propose
 from pearnly_cowork.push.express import company_choices
 
 
@@ -74,7 +74,7 @@ def proposal(item: Mapping[str, Any], *, fields: Optional[Mapping[str, Any]] = N
     side = "buyer" if direction == "sales" else "seller"
     codes = [str(row.get("acccod") or "").strip() for row in groups or () if isinstance(row, Mapping)]
     counts = {str(row.get("acccod") or "").strip(): row.get("used_by") or 0 for row in groups or () if isinstance(row, Mapping)}
-    return preselect.propose(item, accounts=list(accounts or ()), suggested=item.get("suggested") or (), fields=fields,
+    return propose(item, accounts=list(accounts or ()), suggested=item.get("suggested") or (), fields=fields,
                              direction=direction or "purchase", branch=fields.get(f"{side}_branch"), counts=counts,
                              allowed=codes)
 

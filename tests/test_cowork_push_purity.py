@@ -55,7 +55,11 @@ class PurePushBoundary(unittest.TestCase):
                         "pearnly_core.express_rules", "pearnly_core.cc_desktop.wire.ack_rules",
                         "pearnly_core.mrerp.push.duplicates", "pearnly_core.mrerp.push.user_data",
                         # 全平台共用的票种决策表（ADR-0012），本身只依赖标准库（tests/test_tax_documents.py 核对）。
-                        "pearnly_core.tax_documents")),
+                        "pearnly_core.tax_documents",
+                        # 写账前置判定的预选分派（12-04，`decide.proposal` 把 Cowork 的数据交给它）：纯函数，只依赖标准库、
+                        # express_rules 与同包的纯契约 contracts，不导入 Frappe（tests/test_write_precheck.py 的 Boundary 核对）。
+                        # 只放这一个模块：同包的 api / products 是接口层（导入 Frappe），不在此列。
+                        "pearnly_core.write_precheck.preselect")),
                         f"{path.relative_to(root)}:{node.lineno}: non-pure dependency {name}")
 
     def test_preparation_never_reads_io_or_wall_clock(self):
