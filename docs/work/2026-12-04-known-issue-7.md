@@ -26,7 +26,7 @@
 | 6 | cowork.line.chat：连发 4 条 → 菜单卡与第一条回复中文 | 通过 |
 | 7 | cowork.line.item-questions：发新物料票，Cowork 没出物料题、直接出「复核单据 · 进项」卡，卡上全中文 | 没触发（语言中文） |
 | 8 | cowork.line.precheck-questions：一次 3 张直接回 3 张复核卡（没出题、没排队中），全中文；逐张取消中文 | 部分（语言中文） |
-| 9、10 | DMS | 没测到：测试机 DMS 栈没排上；后台兜底是共用改动（`line_lane.lane.run`），ERP / Cowork 已真机通过 |
+| 9、10 | DMS | 通过：使用手册、库存停放报表（见产品地图真机记录） |
 | — | 导出 | 没测到：只改为走共用 `language.settle`，由单测守住；部署后线上走查补 |
 
 ## 产品地图真机记录（被测 77b0ef47f 与本分支 LINE 改动内容相同）
@@ -34,13 +34,13 @@
 真机记录 | erp.line.menu.manual | 2026-12-04 | 77b0ef47f | 三星 SM-A146P（LINE 中文）+ testerp / testcowork 实时源码 | 通过 | 富菜单「使用手册」→ 选项中文（上表 1）
 真机记录 | erp.line.postback.erp_item | 2026-12-04 | 77b0ef47f | 三星 SM-A146P（LINE 中文）+ testerp / testcowork 实时源码 | 通过 | 新物料题 → 逐项选择 → 选已有物料 → 更新复核卡全中文；取消回「已取消」（上表 3）
 真机记录 | erp.line.postback.precheck | 2026-12-04 | 77b0ef47f | 三星 SM-A146P（LINE 中文）+ testerp / testcowork 实时源码 | 通过 | 一次 3 张 → 物料题 / 排队中；答题中再发 → 排队中；取消一张接下一张的题，全中文（上表 4）
-真机记录 | erp.line.postback.erp_save | 2026-12-04 | 77b0ef47f | 三星 SM-A146P（LINE 中文）+ testerp / testcowork 实时源码 | 没测到：没在卡上点保存（不留单）；本改动只在 LINE 道开头定站点语言，不碰保存逻辑
-真机记录 | erp.line.postback.erp_cancel | 2026-12-04 | 77b0ef47f | 三星 SM-A146P（LINE 中文）+ testerp / testcowork 实时源码 | 没测到：没点卡片最下面的取消；本改动只在 LINE 道开头定站点语言，不碰取消逻辑
+真机记录 | erp.line.postback.erp_save | 2026-12-04 | b6bec5841 | 三星 SM-A146P（LINE 中文）+ ERP-TEST 官方号 + testerp 实时源码 | 通过 | 发 R6LN-1204-E1 → 采购录入 → 上传识别 → 公司 11 มานะชัยบริการ → 按票面识别 → 已付款 → 现金 → 新物料「全部只记账」→ 科目 52-07-00-00 → 复核卡全中文 → 点「保存」→ 回「成功 · HP691204-005」；PUR-2026-232834 状态为 written（70EXP\TEST）
+真机记录 | erp.line.postback.erp_cancel | 2026-12-04 | b6bec5841 | 三星 SM-A146P（LINE 中文）+ ERP-TEST 官方号 + testerp 实时源码 | 通过 | 发 R6LN-1204-E2 → 新物料「全部只记账」→ 复核卡全中文 → 点卡片最下面「取消」→ 回「已取消」；收单 LI-232835 为 cancelled，没建采购单
 真机记录 | cowork.line.postback.cowork_cancel | 2026-12-04 | 77b0ef47f | 三星 SM-A146P（LINE 中文）+ testerp / testcowork 实时源码 | 通过 | 一次 3 张复核卡逐张取消，回复中文（上表 8）
-真机记录 | cowork.line.postback.cowork_save | 2026-12-04 | 77b0ef47f | 三星 SM-A146P（LINE 中文）+ testerp / testcowork 实时源码 | 没测到：没在卡上点保存（不推送）；本改动只在 LINE 道开头定站点语言
-真机记录 | cowork.line.postback.precheck | 2026-12-04 | 77b0ef47f | 三星 SM-A146P（LINE 中文）+ testerp / testcowork 实时源码 | 没测到：一次 3 张直接出复核卡、没出题（上表 8）
-真机记录 | dms.line.menu.manual | 2026-12-04 | 77b0ef47f | 三星 SM-A146P（LINE 中文）+ testerp / testcowork 实时源码 | 没测到：测试机 DMS 栈没排上；后台兜底是共用改动，ERP / Cowork 已过
-真机记录 | dms.line.stock-report | 2026-12-04 | 77b0ef47f | 三星 SM-A146P（LINE 中文）+ testerp / testcowork 实时源码 | 没测到：测试机 DMS 栈没排上；后台兜底是共用改动，ERP / Cowork 已过
+真机记录 | cowork.line.postback.cowork_save | 2026-12-04 | b6bec5841 | 三星 SM-A146P（LINE 中文）+ Cowork-test 官方号 + testcowork 实时源码 | 通过 | 同一张 R6LN-1204-C2 复核卡点「保存」→ 回「成功 · HP691204-006」（70EXP\TEST）
+真机记录 | cowork.line.postback.precheck | 2026-12-04 | b6bec5841 | 三星 SM-A146P（LINE 中文）+ Cowork-test 官方号 + testcowork 实时源码 | 通过 | 富菜单「采购销售录入」→ 选 Express → 公司 2（70EXP · 9 มานะชัยบริการ）→ 进项 → 发 R6LN-1204-C2（新卖方，税号 0105566012346）→ 题 1「科目」（中文，带单号 · 对方）选 วัสดุสิ้นเปลือง → 题 2「付款方式」（中文）选现金 → 出「复核单据 · 进项」卡，全中文
+真机记录 | dms.line.menu.manual | 2026-12-04 | b6bec5841 | 三星 SM-A146P（LINE 中文）+ testdms 实时源码 | 通过 | 菜单卡「6 使用手册」→ 22:15 回中文「选择一个主题播放教程视频」+ 三个中文快捷按钮 → 点「1 首次设置」打开 YouTube 教程
+真机记录 | dms.line.stock-report | 2026-12-04 | b6bec5841 | 三星 SM-A146P（LINE 中文）+ testdms 实时源码 | 通过 | 菜单卡「5 报表查询」→ 中文「请选择报表」→ 1 库存停放报表 → 中文「请选择范围」→ 全部 → 22:17 回中文「没有可显示的车辆。」；worker 日志 query.stock_flow.run 走后台 Job OK，后台通道回复也是中文（副本无在库车辆，有数据时的报表格式没测到）
 
 ## 共用件连带回归（12-04 CC 修复收尾，`python3 scripts/check-impact.py`：line 18 个入口、exports 5 个入口）
 
@@ -50,7 +50,7 @@
 | erp.line.chat、erp.line.collection、erp.line.item-questions、erp.line.precheck-questions、cowork.line.chat | 通过（上表 1–4、6） |
 | erp.line.stocktake | 部分通过（上表 5，扫码没测到：本改动只动语言） |
 | cowork.line.item-questions、cowork.line.precheck-questions | 没触发 / 部分（上表 7、8），语言中文 |
-| dms.line.chat、dms.line.scheduled、dms.roster.line-oa | 没测到：测试机 DMS 栈没排上；改动只在 `lane.run` 开头定站点语言，ERP / Cowork 已过 |
+| dms.line.chat、dms.line.scheduled、dms.roster.line-oa | 菜单使用手册与库存报表两格真机通过（见上，后台通道回复中文）；其余没逐项点：改动只在 `lane.run` 开头定站点语言 |
 | erp.line.stocktake.liff-camera、cowork.line.stocktake.liff-camera、shared.desk.liff-boot | 没测到：不经 LINE 道的语言路径，本改动不碰相机与 LIFF |
 | control.line.channel、erp.collection.server（offline） | 离线用例随闸门跑 |
 | erp.exports、shared.exports、cowork.exports、control.topup-proof | 没测到：导出只改为走共用 `language.settle`（同一函数 ERP / Cowork LINE 已过），部署后线上走查补 |
