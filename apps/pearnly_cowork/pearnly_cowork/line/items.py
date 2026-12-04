@@ -69,14 +69,31 @@ def _items(rows) -> list:
     return [row for row in rows if row.get("kind", "item") == "item"]
 
 
+# 行推荐（推送侧经共用分派 `preselect.propose` 给的，同卡片存货对照题）→ 这里的按钮值
+BUTTON_OF = {"__new__": "new", "__expense__": "expense"}
+
+
+def _first(buttons, value) -> list:
+    """推荐的那个按钮排第一（按 postback 里的 ``v``）；没有推荐照原顺序。"""
+    if not value:
+        return buttons
+    wanted = [button for button in buttons if parse_qs(button["action"]["data"]).get("v") == [value]]
+    return wanted + [button for button in buttons if button not in wanted]
+
+
 def first_question(history, rows) -> dict:
     """整张的提问：新物料列全（文字没有按钮个数的限制），按钮固定四个。"""
     lines = [_title(history), _("cowork.line.items.new")] + [f"{index}. {row['label']}"
                                                              for index, row in enumerate(_items(rows), 1)]
-    return _message("\n".join(part for part in lines if part), [
+    # 推荐排第一个按钮（同 `write_precheck.line_ask`：只是推荐，点了才算）：每行推荐一样标那个「全部…」，不一样推荐「逐项选择」
+    from pearnly_core.write_precheck import preselect
+
+    each = preselect.common(BUTTON_OF.get(row.get("preselect") or "", "") for row in _items(rows))
+    first = {"new": "all_new", "expense": "all_expense", preselect.MIXED: "each"}.get(each, "")
+    return _message("\n".join(part for part in lines if part), _first([
         _button(_("cowork.line.items.allNew"), v="all_new"),
         _button(_("cowork.line.items.allExpense"), v="all_expense"),
-        _button(_("cowork.line.items.each"), v="each")])
+        _button(_("cowork.line.items.each"), v="each")], first))
 
 
 def _row_question(asking) -> dict:
@@ -84,9 +101,10 @@ def _row_question(asking) -> dict:
     if row.get("kind") == "location":
         return _location_question(asking)
     head = f"{asking['i'] + 1}/{len(_items(asking['rows']))} · {row['label']}"
-    return _message(head, [_button(_("cowork.line.items.newOne"), v="new", i=asking["i"]),
-                           _button(_("cowork.choice.expenseLine"), v="expense", i=asking["i"]),
-                           _button(_("cowork.line.items.pick"), v="pick", i=asking["i"])])
+    return _message(head, _first([_button(_("cowork.line.items.newOne"), v="new", i=asking["i"]),
+                                  _button(_("cowork.choice.expenseLine"), v="expense", i=asking["i"]),
+                                  _button(_("cowork.line.items.pick"), v="pick", i=asking["i"])],
+                                 BUTTON_OF.get(row.get("preselect") or "", "")))
 
 
 def _option_label(option) -> str:

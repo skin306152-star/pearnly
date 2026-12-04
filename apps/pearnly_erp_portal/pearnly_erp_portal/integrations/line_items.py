@@ -267,6 +267,29 @@ def _moved(direction, new=False) -> str:
     return _("erp.line.items.allNewOut") if new == "all" else _("erp.line.items.newOut")
 
 
+# 行推荐（共用分派 `preselect.propose`，同卡片「ERP 物料」题）→ 这里的按钮值
+BUTTON_OF = {"__new__": "new", "@record": "none"}
+
+
+def _recommended(doc, result, value, indexes) -> dict:
+    """这几行的推荐按钮值 ``{序号: new / none / pick}``（推荐已有物料的按「选已有物料」）。"""
+    from pearnly_erp_portal.express import operator
+
+    lines = result.get("lines") or []
+    rows = [(index, str((lines[index] if index < len(lines) else {}).get("description") or ""), value["lines"][index] or {})
+            for index in indexes]
+    found = operator.line_choice(doc.company, doc.direction, result, rows)
+    return {index: BUTTON_OF.get(proposal[0], "pick") for index, proposal in found.items() if proposal[0]}
+
+
+def _first(buttons, value) -> list:
+    """推荐的那个按钮排第一（按 postback 里的 ``v``）；没有推荐照原顺序。"""
+    if not value:
+        return buttons
+    wanted = [button for button in buttons if parse_qs(button["action"]["data"]).get("v") == [value]]
+    return wanted + [button for button in buttons if button not in wanted]
+
+
 def _question(doc, asking) -> dict | None:
     """这张票当前这一步的提问（没什么要问回 None）。"""
     value, result = choices_of(doc) or {"lines": []}, _result(doc)
@@ -276,15 +299,22 @@ def _question(doc, asking) -> dict | None:
         rows = _undecided(value)
         text = "\n".join(part for part in [_title(doc, result), _("erp.line.items.new")]
                          + [f"{index + 1}. {_label(result, index)}" for index in rows] if part)
-        return _message(text, [_button(_moved(doc.direction, "all"), v="all_new", n=name),
-                               _button(_("erp.line.items.allNone"), v="all_none", n=name),
-                               _button(_("erp.line.items.each"), v="each", n=name)], name)
+        # 推荐排第一个按钮（同 `write_precheck.line_ask`：只是推荐，点了才算）：每行推荐一样标那个「全部…」，不一样推荐「逐项选择」
+        from pearnly_core.write_precheck import preselect
+
+        found = _recommended(doc, result, value, rows)
+        each = preselect.common(found.get(index, "") for index in rows)
+        first = {"new": "all_new", "none": "all_none", preselect.MIXED: "each"}.get(each, "")
+        return _message(text, _first([_button(_moved(doc.direction, "all"), v="all_new", n=name),
+                                      _button(_("erp.line.items.allNone"), v="all_none", n=name),
+                                      _button(_("erp.line.items.each"), v="each", n=name)], first), name)
     if step == "row":
         index = asking["i"]
-        return _message(f"{_title(doc, result)}\n{index + 1}. {_label(result, index)}", [
+        first = _recommended(doc, result, value, [index]).get(index, "")
+        return _message(f"{_title(doc, result)}\n{index + 1}. {_label(result, index)}", _first([
             _button(_moved(doc.direction), v="new", n=name, i=index),
             _button(_("erp.line.tag.none"), v="none", n=name, i=index),
-            _button(_("erp.line.items.pick"), v="pick", n=name, i=index)], name)
+            _button(_("erp.line.items.pick"), v="pick", n=name, i=index)], first), name)
     if step == "pick":
         return _message(_("erp.line.items.type"), [], name)
     if step == "warehouse":

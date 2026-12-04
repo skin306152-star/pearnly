@@ -744,26 +744,49 @@ LINE_HISTORY_ROWS = 200  # 这家供应商同名行的历史最多看最近这�
 
 
 def _line_history(company, direction, result, descriptions) -> dict:
-    """这家供应商这几个品名以前在 ERP 采购单上记成什么（最近一次）：``{品名: {kind: goods / service, product}}``。一次查询；
-    只看采购（销售单行没有「只记账」之分）、不看作废的。对方按税号（13 位），没有按名称。"""
+    """这家对方这几个品名以前在 ERP 单据上记成什么（最近一次）：``{品名: {kind: goods / service, product}}``。一次查询、不看作废的。
+    采购看这家供应商的采购单行（对方按单头税号，13 位；没有按名称）；销售看这家客户的销售单行（销售单头不存税号：按挂的客户档的
+    税号，没有按单头买方名称）。"""
     import re
 
     names = sorted({name for name in descriptions if name})
-    tax = re.sub(r"\D", "", str(result.get("supplier_tax_id") or ""))
-    supplier = " ".join(str(result.get("supplier_name") or "").split())
-    if direction != "purchase" or not names or not (len(tax) == 13 or supplier):
+    side = "supplier" if direction == "purchase" else "buyer"
+    tax = re.sub(r"\D", "", str(result.get(f"{side}_tax_id") or ""))
+    party = " ".join(str(result.get(f"{side}_name") or "").split())
+    if not names or not (len(tax) == 13 or party):
         return {}
-    match, value = ("p.supplier_tax_id = %s", tax) if len(tax) == 13 else ("p.supplier_name = %s", supplier)
     marks = ", ".join(["%s"] * len(names))
-    rows = frappe.db.sql(f"""SELECT l.description AS description, l.item_type AS item_type, l.product AS product
-        FROM `tabPurchase Line` l JOIN `tabPurchase Document` p ON p.name = l.parent AND l.parenttype = 'Purchase Document'
-        WHERE p.company = %s AND {match} AND p.status != 'void' AND l.description IN ({marks})
-        ORDER BY p.creation DESC LIMIT {LINE_HISTORY_ROWS}""", (company, value, *names), as_dict=True)
+    if direction == "purchase":
+        match, value = ("p.supplier_tax_id = %s", tax) if len(tax) == 13 else ("p.supplier_name = %s", party)
+        query = f"""SELECT l.description AS description, l.item_type AS item_type, l.product AS product
+            FROM `tabPurchase Line` l JOIN `tabPurchase Document` p ON p.name = l.parent AND l.parenttype = 'Purchase Document'
+            WHERE p.company = %s AND {match} AND p.status != 'void' AND l.description IN ({marks})
+            ORDER BY p.creation DESC LIMIT {LINE_HISTORY_ROWS}"""
+    else:
+        match, value = ("c.tax_id = %s", tax) if len(tax) == 13 else ("s.buyer_name = %s", party)
+        query = f"""SELECT l.description AS description, l.item_type AS item_type, l.product AS product
+            FROM `tabERP Sales Document Line` l JOIN `tabERP Sales Document` s ON s.name = l.parent
+                AND l.parenttype = 'ERP Sales Document'
+            LEFT JOIN `tabERP Customer` c ON c.name = s.customer
+            WHERE s.company = %s AND {match} AND s.status != 'void' AND l.description IN ({marks})
+            ORDER BY s.creation DESC LIMIT {LINE_HISTORY_ROWS}"""
+    rows = frappe.db.sql(query, (company, value, *names), as_dict=True)
     found = {}
     for row in rows:
         kind = "service" if row.item_type == "service" else "goods"
         found.setdefault(row.description, {"kind": kind, "product": row.product if kind == "goods" else ""})
     return found
+
+
+def line_choice(company, direction, result, rows) -> dict:
+    """LINE 按行追问各行的推荐（同卡片「ERP 物料」题，`line_proposal`）：``rows`` = ``[(序号, 品名, 这一行此刻的选择)]`` →
+    ``{序号: (值, 来源, 依据词条)}``。科目表、行历史循环外一次取回。"""
+    if not rows:
+        return {}
+    accounts = _intake_accounts(company, result)
+    history = _line_history(company, direction, result, [name for _index, name, _line in rows])
+    return {index: line_proposal({"kind": "item", "subject": str(index), "label": name}, direction, result, accounts,
+                                 history.get(name), line) for index, name, line in rows}
 
 
 # 付款这一项按「方向 + 对方」归类（同一对方的几张票合成一题、答一次按对方记住），不按每条记录（11-08：24 张同一买方会问 24 遍）。

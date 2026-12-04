@@ -50,8 +50,9 @@ class LineItemsTest(unittest.TestCase):
         products = [{"code": "ICE01", "name": "Ice cube"}, {"code": "FRT01", "name": "Freight"}]
         # 推送侧（钩子 ``cowork_line_items`` → `push.application.line_items`）的替身
         side = types.SimpleNamespace(
-            rows=lambda history: [{"subject": row["subject"], "label": row["label"]} for row in self.needed[history]
-                                  if row["kind"] == "item" and row.get("expense")]
+            rows=lambda history: [{"subject": row["subject"], "label": row["label"],
+                                   **({"preselect": row["preselect"]} if row.get("preselect") else {})}
+                                  for row in self.needed[history] if row["kind"] == "item" and row.get("expense")]
             + [row for row in self.needed[history] if row["kind"] == "location"],
             title=lambda history: "Shop · IV" + history,
             save=lambda history, items: self.saved.append((history, items)),
@@ -114,6 +115,24 @@ class LineItemsTest(unittest.TestCase):
         self.tap(nxt, "allNew")
         self.assertEqual(self.saved[-1], ("H2", [{"kind": "item", "subject": "purchase|t|cup", "value": "__new__", "label": "Cup"}]))
         self.assertEqual(self.replies, [])  # 回话都由 line.ask 发
+
+    def test_the_recommended_button_comes_first_and_is_not_chosen(self):
+        """12-04：按行推荐（推送侧经共用分派给的 ``preselect``，同卡片存货对照题）的按钮排第一，只是推荐、点了才算。每行推荐一样时
+        排那个「全部…」，不一样时排「逐项选择」，有的行没推荐不改顺序（同 `write_precheck.line_ask` 的推荐标法：排第一，不另加字）。"""
+        self.needed["H5"] = [{"kind": "item", "subject": "purchase|t|fee", "label": "ค่าขนส่ง", "expense": True,
+                              "preselect": "__expense__"},
+                             {"kind": "item", "subject": "purchase|t|oil", "label": "ดีเซล", "expense": True,
+                              "preselect": "__expense__"}]
+        first = self.items.start(self.payload, "H5")
+        self.assertEqual(self.labels(first), ["allExpense", "allNew", "each", "Cancel"])
+        self.assertEqual(self.saved, [])  # 没点：什么都不记
+        _status, row = self.tap(first, "each")
+        self.assertEqual(self.labels(row), ["expenseLine", "newOne", "pick", "Cancel"])
+        self.items.finish(self.payload)
+        self.needed["H6"] = [dict(self.needed["H5"][0]), {**self.needed["H5"][1], "preselect": "__new__"}]
+        self.assertEqual(self.labels(self.items.start({}, "H6")), ["each", "allNew", "allExpense", "Cancel"])
+        self.needed["H7"] = [dict(self.needed["H5"][0]), {**self.needed["H5"][1], "preselect": ""}]
+        self.assertEqual(self.labels(self.items.start({}, "H7")), ["allNew", "allExpense", "each", "Cancel"])
 
     def test_one_by_one_with_a_typed_search_and_stale_buttons(self):
         first = self.items.start(self.payload, "H1")

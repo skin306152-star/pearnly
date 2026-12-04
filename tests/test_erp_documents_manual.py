@@ -247,3 +247,41 @@ class Amend(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LineRecommendation(unittest.TestCase):
+    """12-04：LINE 按行追问（`integrations/line_items._question`）按共用分派的行推荐把推荐按钮排第一（同卡片「ERP 物料」题，
+    `express.operator.line_choice`）；每行一样排那个「全部…」，不一样排「逐项选择」，有的行没推荐不改顺序。分派与「一批推荐」的
+    判法本身在 tests/test_preselect_parity.py / test_write_precheck.py 核；这里换成按行给定的推荐。"""
+
+    def setUp(self):
+        self.recs = {}
+        operator = _module("pearnly_erp_portal.express.operator",
+                           line_choice=lambda company, direction, result, rows: {index: (self.recs.get(index, ""), "", "")
+                                                                                for index, _name, _line in rows})
+        sys.modules["pearnly_erp_portal.express"].operator = operator
+        seen = lambda values: (lambda found: "" if not found or "" in found else found[0] if len(set(found)) == 1 else "*")(
+            [str(value or "") for value in values])
+        _module("pearnly_core.write_precheck").__path__ = []
+        _module("pearnly_core.write_precheck.preselect", common=seen, MIXED="*")
+        self.doc = types.SimpleNamespace(name="LI-1", company="CO-1", direction="purchase", party="", line_choices=json.dumps(
+            {"lines": [{"item_type": "goods", "product": None, "decided": False},
+                       {"item_type": "goods", "product": None, "decided": False}], "warehouse": None}),
+            result=json.dumps({"doc_no": "IV1", "supplier_name": "ACME",
+                               "lines": [{"description": "ค่าขนส่ง"}, {"description": "ค่าขนส่ง 2"}]}))
+
+    def values(self, message):
+        from urllib.parse import parse_qs
+
+        return [parse_qs(row["action"]["data"]).get("v", [""])[0] for row in message["quickReply"]["items"]]
+
+    def test_recommended_buttons_come_first(self):
+        self.recs = {0: "@record", 1: "@record"}
+        self.assertEqual(self.values(line_items._question(self.doc, {"step": "rows"})), ["all_none", "all_new", "each", "cancel"])
+        self.assertEqual(self.values(line_items._question(self.doc, {"step": "row", "i": 1})), ["none", "new", "pick", "cancel"])
+        self.recs = {0: "@record", 1: "__new__"}
+        self.assertEqual(self.values(line_items._question(self.doc, {"step": "rows"})), ["each", "all_new", "all_none", "cancel"])
+        self.recs = {0: "@record"}
+        self.assertEqual(self.values(line_items._question(self.doc, {"step": "rows"})), ["all_new", "all_none", "each", "cancel"])
+        self.recs = {0: "P-9", 1: "P-9"}  # 推荐已有物料：排「选已有物料」
+        self.assertEqual(self.values(line_items._question(self.doc, {"step": "row", "i": 0}))[0], "pick")

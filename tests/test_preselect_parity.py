@@ -205,6 +205,21 @@ class LineParity(base.PushModule):
         self.assertEqual(self.cowork.proposal({"kind": "payment", "subject": "s"}, fields={}, direction="purchase"), ("", "", ""))
 
 
+class BatchRecommendation(unittest.TestCase):
+    """LINE 按行追问「全部…」按钮的推荐（两产品同用 `preselect.common`，12-04）。"""
+
+    def test_one_value_mixed_or_missing(self):
+        self.assertEqual(preselect.common(["none", "none"]), "none")
+        self.assertEqual(preselect.common(["none", "new"]), preselect.MIXED)
+        self.assertEqual(preselect.common(["none", ""]), "")
+        self.assertEqual(preselect.common([]), "")
+
+    def test_both_line_flows_use_it(self):
+        for path in ("apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_items.py",
+                     "apps/pearnly_cowork/pearnly_cowork/line/items.py"):
+            self.assertIn("preselect.common(", (ROOT / path).read_text(encoding="utf-8"), path)
+
+
 class OnlyThroughTheDispatch(unittest.TestCase):
     """产品代码里预选只经 `preselect.propose`（Cowork 经它的薄适配 `decide.proposal`）。"""
     RULES = {"party", "most_used", "vat", "vat_from_history", "payment", "refund_account", "vat_registered",

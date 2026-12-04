@@ -20,7 +20,7 @@ from pearnly_cowork.push.application import service
 
 
 def rows(history) -> list:
-    """``[{kind, subject, label}]``（仓库那一项另带 ``options`` ``[{code, name}]``，主仓在前）；不是 Express 去向、账套主档还没读到、
+    """``[{kind, subject, label, preselect}]``（``preselect``：这一行的推荐 ``__new__`` / ``__expense__`` / 空；仓库那一项另带 ``options`` ``[{code, name}]``，主仓在前）；不是 Express 去向、账套主档还没读到、
     判不了的回空（不问，照推送时的规则走）。"""
     doc = storage.read(history)
     if (doc.get("intake_target") or "") != "express" or not doc.get("push_connection"):
@@ -35,7 +35,9 @@ def rows(history) -> list:
     if not isinstance(view, dict) or view.get("wait"):
         return []
     needed = view.get("needed") or []
-    found = [{"kind": "item", "subject": item["subject"], "label": str(item.get("label") or "")[:50]}
+    # 每行带推荐（``preselect``：`service._choices` 经共用分派给的，同卡片存货对照题；LINE 把推荐按钮排第一，12-04）
+    found = [{"kind": "item", "subject": item["subject"], "label": str(item.get("label") or "")[:50],
+              "preselect": str((item.get("preselect") or {}).get("value") or "")}
              for item in needed if item.get("kind") == "item" and item.get("expense")]
     location = next((item for item in needed if item.get("kind") == "location"), None)
     if found and location:

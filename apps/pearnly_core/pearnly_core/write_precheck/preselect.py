@@ -274,6 +274,18 @@ def _line(item, data):
     return NEW, card.RULE, NOTE_NOT_IN_BOOK
 
 
+MIXED = "*"  # 一批行的推荐各不相同（:func:`common`）
+
+
+def common(values: Iterable[Any]) -> str:
+    """一批行的推荐（LINE 按行追问的「全部…」按钮）：每行推荐都一样就是它；每行都有推荐但不一样回 :data:`MIXED`（调用方推荐
+    「逐项选择」）；有的行没有推荐、或一行都没有回空串（不标推荐、照原顺序）。"""
+    seen = [str(value or "") for value in values]
+    if not seen or "" in seen:
+        return ""
+    return seen[0] if len(set(seen)) == 1 else MIXED
+
+
 def _payment(item, data):
     """现 / 赊（付款方式）：共用付款判定漏斗（人工、票面付款字段、票种）；判不出时票面到期日晚于单据日期 → 赊；再不出用产品给的
     ``payment_default``（ERP 采购单 = 已付 + 到货的口径给「现金」，Cowork 不给）。"""
@@ -336,6 +348,6 @@ def propose(item: Mapping[str, Any], **data: Any) -> tuple:
 __all__ = ["CASH", "CLAIM", "CREDIT", "EXEMPT_SPLIT", "EXPENSE", "KINDS", "NOTE_ACCOUNT_NAME", "NOTE_BOOK_BASIS",
            "NOTE_BOOK_SETTING", "NOTE_HISTORY", "NOTE_MOST_USED", "NOTE_NOT_IN_BOOK", "NOTE_ONLY_RECORD", "NOTE_RULE", "NOTE_SAME_BRANCH",
            "NOTE_SPLIT", "NOTE_VAT_EXPENSE", "NOTE_VAT_HISTORY", "NOTE_VAT_SALES", "NOTE_WRITABLE", "PLATFORMS",
-           "REFUND_WORDS", "REVENUE_SUBJECT", "SKIP", "SUGGEST_NOTES", "VAT_YES", "document_policy", "location", "most_used",
+           "REFUND_WORDS", "REVENUE_SUBJECT", "MIXED", "SKIP", "common", "SUGGEST_NOTES", "VAT_YES", "document_policy", "location", "most_used",
            "party", "payment", "posting_kind", "propose", "receipt_account", "refund_account", "revenue_account",
            "service_vat", "service_vat_history", "vat", "vat_registered"]
