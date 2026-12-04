@@ -251,7 +251,7 @@ def test_the_runner_prefetches_index_pages_before_it_appends():
     body = text[text.index("STATIC FUNCTION DoAppend("):]
     assert body.index("Prefetch(cTable, aVals)") < body.index("dbAppend()")
     pre = text[text.index("STATIC PROCEDURE Prefetch("):text.index("STATIC FUNCTION DoAppend(")]
-    assert pre.index("LockFree(") < pre.index("IdxHold(cTable, .F.)") and "RECOVER" in pre and "IdxRelease()" in pre
+    assert pre.index("ProbeLock(") < pre.index("IdxHold(cTable, .F.)") and "RECOVER" in pre and "IdxRelease()" in pre
 
 
 def test_no_runner_and_no_development_switch_refuses(book, monkeypatch):
