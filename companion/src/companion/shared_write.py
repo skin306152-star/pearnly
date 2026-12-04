@@ -399,7 +399,7 @@ def _apply_with_runner(account_dir: Path, ops: Sequence[Op]) -> Applied:
                 return undone
             finally:
                 if undone:
-                    _remove(folder)
+                    _mark_and_remove(folder, UNDONE_FILE)
                 else:   # 没撤干净：撤销日志留着，下次启动按它重撤或转人工（code review 1204 第 5 条）
                     _keep(folder)
 
@@ -419,6 +419,8 @@ def _apply_with_runner(account_dir: Path, ops: Sequence[Op]) -> Applied:
 ACCOUNT_FILE = "account.txt"
 MANUAL_FILE = "manual"           # 撤回中途 runner 没说撤没撤（崩溃）：不知道哪步已撤，启动恢复不自动重撤，留给人核对
 COMMITTED_FILE = "committed"     # 读回无误的提交标记：目录没删干净时，启动恢复看到它只清目录、不撤回（code review 1204 第 4 条）
+UNDONE_FILE = "undone"           # 已撤干净的标记：目录没删干净时，启动恢复看到它只清目录、不再撤第二遍（按增量的步骤撤两遍会多减）
+_MARKERS = (COMMITTED_FILE, UNDONE_FILE)
 RUNNER_PID_FILE = "runner.pid"   # 正在跑的 runner 进程号（APPLY / UNDO 各写一次，后写的盖前的）
 LEFTOVER_PREFIX = "pearnly-apply-"
 _recovered = threading.Lock()
@@ -519,6 +521,7 @@ def recover_leftovers(*, min_age: float = 60.0) -> List[str]:
     out = []
     try:
         root = Path(tempfile.gettempdir())
+        _wait_young(sorted(root.glob(LEFTOVER_PREFIX + "*")), min_age)
         for folder in sorted(root.glob(LEFTOVER_PREFIX + "*")):
             try:
                 # min_age=0：不看年龄（Windows 上目录修改时间可能比 time.time() 晚几毫秒，「< 0」也会把刚建的目录当太新跳过）
@@ -530,8 +533,9 @@ def recover_leftovers(*, min_age: float = 60.0) -> List[str]:
                 if (folder / MANUAL_FILE).exists():
                     log.error("[shared-write] leftover %s needs a manual check (an undo stopped midway), left alone", folder.name)
                     continue
-                if (folder / COMMITTED_FILE).exists():   # 写成、读回无误，只是上次删目录没删掉（文件正被杀毒 / 备份软件打开）
-                    log.info("[shared-write] leftover %s was committed; folder removed, nothing undone", folder.name)
+                if any((folder / name).exists() for name in _MARKERS):   # 写成读回无误 / 已撤干净，只是上次删目录没删掉
+                    log.info("[shared-write] leftover %s was committed or already undone; folder removed, nothing undone",
+                             folder.name)
                     _remove(folder)
                     continue
                 if not account.is_file():   # 旧版本留下的，认不出账套：只记日志
@@ -547,7 +551,7 @@ def recover_leftovers(*, min_age: float = 60.0) -> List[str]:
                 if _last_word(folder, undo):   # 上次的 runner（CC 没等到它结束）自己已撤干净：只清目录
                     log.warning("[shared-write] leftover %s in %s was already undone by its runner", folder.name, account_dir)
                     out.append(f"{account_dir}: undone=True")
-                    _remove(folder)
+                    _mark_and_remove(folder, UNDONE_FILE)
                     continue
                 if (folder / MANUAL_FILE).exists():
                     log.error("[shared-write] leftover %s needs a manual check, left alone", folder.name)
@@ -567,12 +571,31 @@ def recover_leftovers(*, min_age: float = 60.0) -> List[str]:
                 log.warning("[shared-write] leftover write in %s undone=%s (%s)", account_dir, undone, folder.name)
                 out.append(f"{account_dir}: undone={undone}")
                 if undone:
-                    _remove(folder)
+                    _mark_and_remove(folder, UNDONE_FILE)
             except Exception:   # 一个目录出错不影响别的、不影响启动
                 log.exception("[shared-write] could not recover %s", folder)
     except Exception:
         log.exception("[shared-write] leftover recovery failed")
     return out
+
+
+def _wait_young(found: List[Path], min_age: float) -> None:
+    """有不满 ``min_age`` 秒的遗留目录（CC 被杀后马上重启）：等到它满了再处理，不留到下次启动——这期间服务端没收到回执会重派、
+    再写一张（code review A层接手6）。最多等 ``min_age`` 秒，只在有这种目录时等。"""
+    if min_age <= 0:
+        return
+    ages = []
+    for folder in found:
+        try:
+            if folder.is_dir() and (folder / ACCOUNT_FILE).is_file():
+                ages.append(time.time() - folder.stat().st_mtime)
+        except OSError:
+            continue
+    young = [age for age in ages if age < min_age]
+    if young:
+        pause = min(min_age, min_age - min(young)) + 1
+        log.warning("[shared-write] a leftover is %.0fs old; waiting %.0fs before recovering it", min(young), pause)
+        time.sleep(pause)
 
 
 # 认追加行用的栏（按先后挑清单里有值的第一栏；都没有再取清单里第一个有值的字符栏）
@@ -658,18 +681,23 @@ def _not_our_row(record, op: str) -> Optional[str]:
 def _commit_folder(folder: Path) -> None:
     """读回无误：先在目录里新建提交标记（新建文件不受别人正打开着撤销日志影响），再删目录。删不干净时下次启动看到标记只清目录、
     不按撤销日志把这张已写成、已回执的单撤掉（code review 1204 第 4 条）。"""
+    _mark_and_remove(folder, COMMITTED_FILE)
+
+
+def _mark_and_remove(folder: Path, marker: str) -> None:
+    """先新建标记（:data:`COMMITTED_FILE` 写成 / :data:`UNDONE_FILE` 撤干净），再删目录；删不干净时标记留着，下次启动只清目录。"""
     try:
-        (folder / COMMITTED_FILE).write_bytes(b"")
+        (folder / marker).write_bytes(b"")
     except OSError:
-        log.warning("[shared-write] could not mark %s committed", folder.name)
+        log.warning("[shared-write] could not mark %s %s", folder.name, marker)
     _remove(folder)
 
 
 def _remove(folder: Path) -> None:
-    """删临时目录。提交标记最后删、且只在别的文件都删掉之后删：撤销日志删不掉时标记留着（见 :func:`_commit_folder`）。"""
+    """删临时目录。标记（提交 / 撤干净）最后删、且只在别的文件都删掉之后删：撤销日志删不掉时标记留着（见 :func:`_mark_and_remove`）。"""
     left = False
     for path in folder.iterdir() if folder.exists() else ():
-        if path.name == COMMITTED_FILE:
+        if path.name in _MARKERS:
             continue
         try:
             path.unlink()
@@ -678,10 +706,11 @@ def _remove(folder: Path) -> None:
     if left:
         log.warning("[shared-write] could not remove every file in %s", folder.name)
         return
-    try:
-        (folder / COMMITTED_FILE).unlink()
-    except OSError:
-        pass
+    for name in _MARKERS:
+        try:
+            (folder / name).unlink()
+        except OSError:
+            pass
     try:
         folder.rmdir()
     except OSError:

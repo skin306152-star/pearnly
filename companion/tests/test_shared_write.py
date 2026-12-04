@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import subprocess
+import time
 from decimal import Decimal
 from pathlib import Path
 
@@ -771,3 +772,47 @@ def test_the_runner_probes_before_every_undo_step_that_touches_an_index():
     assert "IF HeadFree(cT) .AND. IdxFree(cT)" in undo and "IF ! IdxFree(cTable)" in undo
     assert "IF HB_ISOBJECT(oErr)" in undo                      # 锁不到时 BREAK 不带错误对象，不再崩
     assert text.count("   UndoClose(cDir, hHeads)\n") == 2       # UNDO 与 APPLY 失败撤回都在输出结果之后关表
+
+
+# ---------------- A层接手6 code review：撤干净的标记、刚留下的遗留目录 ----------------
+
+def test_a_leftover_already_undone_whose_folder_was_not_removed_is_not_undone_twice(book, tmp_path, monkeypatch):
+    """撤干净后删目录没删干净（撤销日志被杀毒软件占着）：下次启动看到「撤干净」标记只清目录，不按日志再撤一遍（按增量的步骤会多减）。"""
+    left = _leftover(tmp_path, book, _JOURNAL, ["A|ARTRN|"])
+    (left / W.UNDONE_FILE).write_bytes(b"")
+    out, calls = _recover_now(monkeypatch, tmp_path)
+    assert out == [] and calls == [] and not left.exists()
+
+
+def test_a_successful_rollback_marks_the_folder_undone_before_removing_it(book, runner, tmp_path, monkeypatch):
+    runner(_Journal("appended=ARTRN:3\napplied=.T.\n", undo_text="undone=.T.\n"))
+    applied = W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
+    marked = []
+    real = W._remove
+    monkeypatch.setattr(W, "_remove", lambda folder: marked.append((folder / W.UNDONE_FILE).exists()) or real(folder))
+    assert applied.rollback() is True
+    assert marked == [True] and _folders(tmp_path) == []
+
+
+def test_a_leftover_younger_than_min_age_is_waited_for_not_left_for_the_next_start(book, tmp_path, monkeypatch):
+    """CC 被杀后马上重启：遗留目录还不满 min_age，等它满了当场撤，不留到下次启动（服务端会重派、再写一张）。"""
+    import os
+
+    left = _leftover(tmp_path, book, _JOURNAL, ["A|ARTRN|"])
+    slept = []
+
+    def sleep(seconds):   # 「等过去」：把目录时间往前拨
+        slept.append(seconds)
+        old = time.time() - 120
+        os.utime(left, (old, old))
+
+    monkeypatch.setattr(W.time, "sleep", sleep)
+    monkeypatch.setattr(W.tempfile, "gettempdir", lambda: str(tmp_path))
+    calls = []
+    monkeypatch.setattr(W, "_undo_with_runner", lambda *a: calls.append(a) or True)
+    monkeypatch.setattr(W, "_rows_moved", lambda *a: None)
+    monkeypatch.setattr(W, "_kept", set())
+    monkeypatch.setattr(W, "_recovered", __import__("threading").Lock())
+    out = W.recover_leftovers(min_age=60)
+    assert len(slept) == 1 and 55 < slept[0] <= 61
+    assert out == [f"{book}: undone=True"] and len(calls) == 1 and not left.exists()
