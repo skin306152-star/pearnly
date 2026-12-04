@@ -771,3 +771,24 @@ def test_background_way_ignores_another_express_than_the_one_this_batch_uses():
     sig.last, sig.now = 50_000, 50_100
     p()
     assert events == [] and p.evidence == []
+
+
+def _hung_session(sim):
+    return Session(sim, RECIPE, express_exe="", account_dir=r"\\server\ACCOUNT\TEST", company_name="บริษัท Pearnly จำกัด",
+                   credential_target="t", account_open=lambda _d: False, sleep=lambda _s: None)
+
+
+def test_session_does_not_call_a_hung_express_another_company():
+    """开 Express 时它无响应（12-04 706：锁重试中不处理消息），状态栏读不了：不报「开着别的公司」，接着等；恢复了照常核对进去，
+    一直不恢复报认不出的画面。"""
+    sim = FakeExpress(RECIPE.data, company=r"บริษัท Pearnly จำกัด (\\server\ACCOUNT\TEST) by USER")
+    sim.hung_left = 5
+    s = _hung_session(sim)
+    s.sleep = lambda _s: setattr(sim, "hung_left", max(0, sim.hung_left - 1))
+    s.ensure_open()
+    assert s.attached
+    stuck = FakeExpress(RECIPE.data, company=r"บริษัท Pearnly จำกัด (\\server\ACCOUNT\TEST) by USER")
+    stuck.hung_left = 10 ** 6
+    with pytest.raises(NeedHuman) as e:
+        _hung_session(stuck).ensure_open()
+    assert e.value.reason == "unknown_screen"

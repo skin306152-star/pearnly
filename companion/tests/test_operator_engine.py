@@ -445,3 +445,134 @@ def test_a_book_with_an_editable_line_number_column_still_enters_the_item_code_i
     assert [r["outcome"] for r in recs] == ["saved"] * 4
     assert all(r["readback"]["ok"] for r in recs)
     assert site.calls == [] and all(not r["fallbacks"] for r in recs)
+
+
+# ── Express 无响应（12-04 706 定因：锁重试中 Express 不处理消息，读字全回空、截图卡住、打字丢字）───────────────────────
+def _issues(rec, how=None):
+    return [i for i in rec.get("issues", []) if i["kind"] == "lock_wait" and (how is None or i["how"] == how)]
+
+
+def test_a_hung_lock_box_with_no_readable_text_is_waited_out_and_the_document_is_saved():
+    """供应商回车后 Express 查对方主档要加锁、另一台电脑持着：锁框一个字都读不到（无响应）。原来重读 5 秒就当认不出的框交 AI、
+    先截图（卡到锁放开）；现在进等待，不截图、不叫 AI，锁放开后接着录完；等了多久记进这张的 issues（随批次落盘）。"""
+    recs, sim, site, _ = run_docs([samples()[1]], inject={"hung_lock_at:party": 40})
+    rec = recs[0]
+    assert rec["outcome"] == "saved" and rec["readback"]["ok"] and not rec["fallbacks"]
+    assert site.calls == [] and sim.shots_while_hung == 0
+    [issue] = _issues(rec)
+    assert issue["how"] == "recovered" and issue["box"] == "lock" and issue["stage"] == "header"
+    assert 15 <= issue["seconds"] <= 25  # 40 次假等待 × 0.5 秒，按时钟计
+    assert any(e["kind"] == "lock_wait" and e.get("how") == "recovered" for e in rec["events"])
+
+
+def test_a_hung_lock_that_never_clears_before_save_hands_over_once_as_record_locked(monkeypatch):
+    """存单前锁一直不放：满 LOCK_WAIT_S 停下，原因 record_locked（结构认出的锁框），不改写成 left_open；放弃时不再等第二轮、
+    不点锁框，Express 原样留着交人；全程不叫 AI。"""
+    from companion.express_operator import engine as E
+
+    monkeypatch.setattr(E, "LOCK_WAIT_S", 30)
+    recs, sim, site, _ = run_docs([samples()[1]], inject={"hung_lock_at:party": 10 ** 6})
+    rec = recs[0]
+    assert rec["reason"] == "record_locked" and rec["held"] and rec["outcome"] == "blocked"
+    assert site.calls == [] and sim.esc_pressed == 0
+    assert [d["name"] for d in sim.dialogs] == ["hlock"]  # 锁框还在，没被点掉
+    assert [i["how"] for i in _issues(rec)] == ["timeout"] and _issues(rec)[0]["hung"] is True
+    assert 30 <= sim.now < 60  # 只等了一轮（原来放弃时还要再等 120 秒）
+    assert not rec["voided"]
+
+
+def test_express_hung_with_no_new_window_waits_then_continues():
+    recs, sim, site, _ = run_docs([samples()[0]], inject={"hung_no_box:party": 30})
+    rec = recs[0]
+    assert rec["outcome"] == "saved" and rec["readback"]["ok"] and site.calls == []
+    [issue] = _issues(rec)
+    assert issue["how"] == "recovered" and issue["box"] == "none" and issue["hung"] is True
+
+
+def test_express_hung_for_good_with_no_lock_box_is_unknown_screen_not_record_locked(monkeypatch):
+    from companion.express_operator import engine as E
+
+    monkeypatch.setattr(E, "LOCK_WAIT_S", 20)
+    recs, sim, site, shots = run_docs([samples()[0]], inject={"hung_no_box:party": 10 ** 6})
+    rec = recs[0]
+    assert (rec["outcome"], rec["reason"]) == ("need_human", "unknown_screen") and rec["held"]
+    assert "express not responding" in rec["detail"] and site.calls == []
+    assert [i["how"] for i in _issues(rec)] == ["timeout"] and _issues(rec)[0]["box"] == "none"
+    assert 20 <= sim.now < 40 and not rec.get("evidence")  # 无响应不截图（desk 直接拒绝），只等一轮
+
+
+def test_typing_while_express_hangs_is_not_silently_lost():
+    """打对方码打到一半 Express 无响应：后面的字没送到。原来不看返回值、读回空串当「读不到」放过；现在等它恢复，整格重来
+    （先全选再打），读回核对，不叫 AI。"""
+    recs, sim, site, _ = run_docs([samples()[1]], inject={"hung_on_type:P002": 12})
+    rec = recs[0]
+    assert sim.lost_chars == list("002")  # 确实丢过字
+    assert rec["outcome"] == "saved" and rec["readback"]["ok"] and site.calls == [] and not rec["fallbacks"]
+    assert _issues(rec, "recovered")
+
+
+def test_wait_limits_go_by_the_clock_not_by_how_many_waits():
+    """Express 慢时一次读窗口就要几秒：等待时限按时钟算。每次等待实际走了 10 秒，60 秒的宽限只等 6 次左右，不是 120 次。"""
+    sim = FakeExpress(RECIPE.data)
+    real_do = sim.do
+
+    def slow(a):
+        if a.get("do") == "wait" and a.get("ms"):
+            sim.now += 9.5
+        return real_do(a)
+
+    sim.do = slow
+    engine = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None)
+    engine.begin(samples()[0])
+    calls = []
+    assert not engine._wait_for(lambda: calls.append(1), 60)
+    assert 6 <= len(calls) <= 8
+
+
+def test_a_license_box_right_after_the_form_opens_is_handled_there_not_sent_to_ai():
+    """开单据窗口就弹 -330 授权框（B1 E2）：原来不查框、前台标题不是单据窗口，等满 60 秒再截图交 AI；现在当场按配方拦单。"""
+    recs, sim, site, _ = run_docs([samples()[0]], inject={"box_on_open": True})
+    rec = recs[0]
+    assert (rec["outcome"], rec["reason"]) == ("blocked", "license") and site.calls == []
+    assert rec["checkpoints"] == 0 and not rec["fallbacks"]
+    assert sim.now < 30  # 没等满开窗宽限
+
+
+def test_a_license_box_right_after_new_is_handled_there():
+    recs, sim, site, _ = run_docs([samples()[0]], inject={"box_after_new": True})
+    rec = recs[0]
+    assert (rec["outcome"], rec["reason"]) == ("blocked", "license") and site.calls == [] and rec["checkpoints"] == 0
+
+
+def test_a_box_unreadable_while_express_responds_is_still_reread_briefly_then_handed_over(monkeypatch):
+    """读不出字、Express 却有响应的框：只短暂重读，不按 120 秒等（防止所有认不出的框都去白等）。"""
+    from companion.express_operator import engine as E
+
+    monkeypatch.setattr(E, "LOCK_WAIT_S", 3600)
+    recs, sim, _, _ = run_docs([samples()[0]], with_ai=False, inject={"party:P001": {"text": "ข้อความใหม่"}})
+    rec = recs[0]
+    assert rec["outcome"] == "need_human" and rec["reason"] in ("unknown_screen", "left_open")
+    assert sim.now < 60 and not _issues(rec, "timeout")
+
+
+def test_the_lock_wait_seconds_land_in_the_batch_file(tmp_path):
+    from companion.express_operator.batch import BatchState, BatchStore, Runner, no_lock
+
+    sim = FakeExpress(RECIPE.data, inject={"hung_lock_at:party": 20})
+    book = FakeBook(sim)
+    engine = Engine(sim, RECIPE, book, sleep=lambda _s: None)
+    state = BatchState.new("บริษัท ทดสอบ จำกัด", "TEST", str(tmp_path / "book"), [samples()[1]])
+    store = BatchStore(tmp_path / "batches")
+
+    class Session:
+        def ensure_open(self):
+            sim.alive = True
+
+        def close(self):
+            sim.alive = False
+
+    Runner(state, store, engine, Session(), book, lock=no_lock, on_change=lambda _s: None, sleep=lambda _s: None).run()
+    saved = store.load(state.id).docs[0]
+    assert saved.status == "saved"
+    [issue] = [i for i in saved.issues if i["kind"] == "lock_wait"]
+    assert issue["how"] == "recovered" and issue["seconds"] >= 9

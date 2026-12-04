@@ -228,8 +228,10 @@ class Session:
                 if self.company_ok():
                     self.attached = True
                     return
-                if self._starting():
-                    # 刚启动：主框架先出来、还没有状态栏字，登录窗约 1 秒后才弹（10-27 实机）——不是开着别的公司，接着等
+                if self._starting() or self._main_hung():
+                    # 刚启动：主框架先出来、还没有状态栏字，登录窗约 1 秒后才弹（10-27 实机）——不是开着别的公司，接着等。
+                    # Express 无响应（12-04 706：锁重试中不处理消息）时状态栏读不了，同样不下「开着别的公司」的结论：接着等，
+                    # 等满总时限照下面报认不出的画面
                     self.sleep(1)
                     waited += 1
                     continue
@@ -255,6 +257,11 @@ class Session:
         """Express 还在启动：主框架是空的（没有状态栏、没有任何控件字；登录窗弹没弹都算）。开着某家公司时状态栏一定有字。"""
         mains = [w for w in self._windows() if not w.get("owned")]  # 只读一次：登录窗随时会弹出来
         return bool(mains) and not any(w.get("texts") for w in mains)
+
+    def _main_hung(self) -> bool:
+        """Express 主窗口无响应（``desk.windows`` 的 ``hung``：``IsHungAppWindow``）：这时读不到状态栏，核不了公司。"""
+        main = self._main()
+        return bool(main and main.get("hung"))
 
     def _start_express(self) -> None:
         login = self.recipe.login

@@ -11,7 +11,12 @@
   价格类型跟对方主档变（inject「incl_party:X」= 这家默认含税）；
 - 明细表格回车进不去，要 grid_click；单位框里回车是跳到「倍数」格，要按「ตกลง」；
 - 已有明细时按 Esc 或「取消」会直接存档（陷阱）；保存后单号变正式号；作废要确认框按「ตกลง」；
-- 弹窗：单位框、4079 / 4108（提醒）、1029（对方单号已存在）、陌生弹窗、4224（负库存拦）、-70（崩）。
+- 弹窗：单位框、4079 / 4108（提醒）、1029（对方单号已存在）、陌生弹窗、4224（负库存拦）、-70（崩）；
+- Express 无响应（12-04 706 定因）：inject「hung_lock_at:party」= 供应商 / 客户回车后弹锁重试框、Express 无响应这么多次等待
+  （框没有标题、一个字都读不到，只有结构 ``kids``；回复带 ``hung``；发键 / 发字被拒 ``Hung``；读格子回空）；
+  「hung_no_box:party」= 同样无响应但没有新框；「hung_on_type:<值>」= 打这个值打到一半 Express 无响应（只落下第一个字）；
+  「box_on_open」/「box_after_new」= 开单据窗口 / 新建之后弹 -330 授权框。无响应期间被要截图记一次 ``shots_while_hung``；
+- 时钟：``clock()`` 随假等待前进（引擎的等待时限按它算，测试不真等）。
 """
 from __future__ import annotations
 
@@ -25,7 +30,7 @@ from decimal import Decimal
 from typing import Dict, List, Optional
 
 from companion.express_operator import menu as M
-from companion.express_operator.desk import Refused, run
+from companion.express_operator.desk import Hung, Refused, run
 from companion.express_operator.draft import Draft, Line, money
 from companion.secret_store import ExpressSettings
 
@@ -127,6 +132,22 @@ class FakeExpress:
         # = 还要等几次（engine 的 wait）表单标题才出来 / 存档才落下
         self.form_delay = 0
         self.save_delay = 0
+        self.now = 0.0  # 假时钟（秒）：只有等待让它前进
+        self.hung_left = 0  # 还要无响应几次等待
+        self.after_hung = None  # 恢复响应时接着做的事（锁放开后 Express 接着处理回车）
+        self.shots_while_hung = 0
+        self.lost_chars: List[str] = []  # 无响应时没送到的字
+
+    def clock(self) -> float:
+        return self.now
+
+    def hung(self) -> bool:
+        return self.hung_left > 0
+
+    def _go_hung(self, waits: int, after=None, box: bool = False) -> None:
+        self.hung_left, self.after_hung = int(waits), after
+        if box:  # 锁重试框：没有标题栏，字一个都读不到（Express 不处理消息），只有结构
+            self.dialog("hlock", "", "", buttons=())
 
     # ── 画面 ───────────────────────────────────────────────────────────────
     def labels(self) -> List[str]:
@@ -152,10 +173,18 @@ class FakeExpress:
         if not self.alive:
             return []
         out = [{"hwnd": 100, "title": "Express Accounting", "cls": "Afx:400000:8", "rect": [0, 0, 1920, 1040],
-                "owned": False, "texts": [self.company]}]
-        out += [{"hwnd": d["hwnd"], "title": d["title"], "cls": "#32770", "rect": [700, 400, 1200, 560],
-                 "owned": True, "texts": [d["text"]] + ["&" + b for b in d["buttons"]], "buttons": ["&" + b for b in d["buttons"]]}
-                for d in self.dialogs]
+                "owned": False, "texts": [] if self.hung() else [self.company], "hung": self.hung()}]
+        for d in self.dialogs:
+            if d["name"] == "hlock":  # 12-04 c6_lc7 截图的锁框：分组框 + 取消钮、三个编辑格、四个标签，约 460×265
+                kids = [["Button", 20, 60, 420, 70], ["Static", 40, 85, 40, 20], ["Edit", 85, 75, 120, 36],
+                        ["Static", 240, 85, 70, 20], ["Edit", 320, 75, 110, 36], ["Static", 80, 150, 140, 20],
+                        ["Edit", 245, 145, 95, 36], ["Button", 155, 205, 145, 40], ["Static", 150, 25, 160, 20]]
+                out.append({"hwnd": d["hwnd"], "title": "", "cls": "#32770", "rect": [420, 690, 880, 955], "owned": True,
+                            "texts": [], "buttons": [], "kids": kids, "hung": True, "read": "none"})
+                continue
+            out.append({"hwnd": d["hwnd"], "title": d["title"], "cls": "#32770", "rect": [700, 400, 1200, 560],
+                        "owned": True, "texts": [d["text"]] + ["&" + b for b in d["buttons"]],
+                        "buttons": ["&" + b for b in d["buttons"]]})
         if self.exe:
             for w in out:
                 w["exe"] = self.exe
@@ -256,6 +285,10 @@ class FakeExpress:
             order = self.labels()
             if label == PARTY[self.form]:
                 code = self.head.get(label, "").strip()
+                for key, box in (("hung_lock_at:party", True), ("hung_no_box:party", False)):
+                    if key in self.inject:  # 回车后 Express 查对方主档要加锁、无响应；锁放开后接着处理这一下回车
+                        self._go_hung(self.inject.pop(key), after=self._enter, box=box)
+                        return
                 if f"party:{code}" in self.inject:
                     self.dialog("unknown", "ExpressI", self.inject.pop(f"party:{code}")["text"])
                 if code not in self.parties:
@@ -376,6 +409,8 @@ class FakeExpress:
                 if self.menu == [str(k) for k in spec["menu"]]:
                     self.form, self.editing, self.menu_active, self.menu = doc_type, False, False, []
                     self.head, self.grid, self.focus = {}, [], None
+                    if self.inject.pop("box_on_open", None):  # 开单据窗口就弹授权框（-330）
+                        self.dialog("330", "Message#. -330", "ไม่สามารถใช้งานได้ -330")
             return
         if token.startswith("%") and len(token) == 2:
             if self.form:
@@ -406,6 +441,8 @@ class FakeExpress:
             self.head[self.docnum_label()] = self.form if self.form in ("IV", "HS") else f"{self.form}**NEW**"
             self.head[PRICE] = PRICE_TEXT["1"] if self.form == "HS" else PRICE_TEXT["2"]
             self._set_focus(("head", self.labels()[0]))
+            if self.inject.pop("box_after_new", None):  # 新建就弹授权框（-330）
+                self.dialog("330", "Message#. -330", "ไม่สามารถใช้งานได้ -330")
         elif cmd == SAVE and self.editing and self.inject.get("lock_on_save") and not getattr(self, "lock_left", 0):
             # 12-03 X0 实机：另一台电脑正存同一对方的单、持着 APMAS 的行锁，Express（VFP）弹锁重试框、自己一直重试，
             # 对方存完框自己消失、接着存。只有「ยกเลิกการทำงาน」钮
@@ -507,9 +544,20 @@ class FakeExpress:
             return {"windows": self.windows()}
         if not self.alive:
             raise RuntimeError("Express not running")
+        if op == "responsive":
+            return {"hung": self.hung()}
         if op == "wait":
             if not a.get("ms"):
                 return {}  # 只刷新、不等：时间没走
+            self.now += int(a["ms"]) / 1000
+            if self.hung_left:
+                self.hung_left -= 1
+                if not self.hung_left:  # 恢复响应：锁框消失，接着处理挂起的那一下
+                    self.dialogs = [d for d in self.dialogs if d["name"] != "hlock"]
+                    after, self.after_hung = self.after_hung, None
+                    if after:
+                        after()
+                return {}
             if self.form_delay:
                 self.form_delay -= 1
             if self.save_delay:
@@ -526,6 +574,14 @@ class FakeExpress:
                 if not self.unit_delay:
                     self.pending_unit()
             return {}
+        if self.hung():
+            # 真 desk：发键 / 发命令前先问 Express（``WindowsDesk._gate``），无响应不发；截图先判无响应、不截
+            if op in ("keys", "key", "type", "paste", "command", "dialog_button", "menu", "close_form", "grid_click",
+                      "click"):
+                raise Hung("express not responding")
+            if op in ("screenshot", "zoom"):
+                self.shots_while_hung += 1
+                raise Hung("express not responding, screenshot skipped")
         if op in ("us_layout", "maximize_main", "move", "mouse", "scroll", "drag"):
             return {}
         if op == "fit":
@@ -591,6 +647,12 @@ class FakeExpress:
             return {}
         if op in ("type", "paste"):
             self.log.append(f"type {a['text']}")
+            if self.inject.get(f"hung_on_type:{a['text']}"):  # 打到一半 Express 无响应：第一个字落下，后面的没送到
+                waits = self.inject.pop(f"hung_on_type:{a['text']}")
+                self._type(a["text"][:1])
+                self.lost_chars += list(a["text"][1:])
+                self._go_hung(waits)
+                raise Hung("express not responding (typing)")
             self._type(a["text"])
             return {}
         if op == "command":
@@ -603,7 +665,7 @@ class FakeExpress:
             return {"buttons": [{"cmd": int(c), "enabled": int(c) in on} for c in a.get("cmds", [])]}
         if op == "fields":
             out = self.fields()
-            if self.readable == "none":
+            if self.readable == "none" or self.hung():
                 out = [dict(f, text="") for f in out]
             elif self.inject.get("blank_docnum") and self.form and not self.editing:
                 # 存好以后单号格一时读不出字（11-01 录制机，存对的单被当成画面不对）
@@ -611,7 +673,7 @@ class FakeExpress:
             return {"fields": out}
         if op == "state":
             f = self.focus_info()
-            if self.readable != "win32":
+            if self.readable != "win32" or self.hung():  # 无响应：读字超时、回空
                 f = dict(f, text="")
             return {"fg": {"title": self.title(), "exe": "ExpressI.exe"}, "windows": self.windows(), "focus": f}
         if op == "grid_click":
@@ -648,6 +710,8 @@ class FakeExpress:
         if windows:
             out["windows"] = self.windows()
             out["fg"] = {"title": self.title(), "exe": "ExpressI.exe"}
+        if self.hung():
+            out["hung"] = True
         return out
 
 

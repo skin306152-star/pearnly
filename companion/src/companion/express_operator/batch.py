@@ -718,6 +718,9 @@ class Runner:
                 return False
             d.seconds = round(d.seconds + rec.get("seconds", 0.0), 1)
             d.reports += rec.get("reports", [])
+            # 内部记录（不进回执、不进界面）：等锁 / Express 无响应等了多久、怎么结束的（12-04 706：等锁秒数原来不落盘，
+            # 从批次文件判断不了那次有没有正常等过）
+            d.issues += rec.get("issues", [])
             d.voided += rec.get("voided", [])
             d.placeholders += rec.get("placeholders", [])
             if rec.get("recheck"):  # 保存键按下之后出的事：再交来时先读账套判断存没存，不从头重录（11-12）

@@ -17,6 +17,7 @@ import time
 from decimal import Decimal
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from .. import watchdog
 from ..logger import get_logger
 from . import book as B
 from . import contract as K
@@ -37,9 +38,15 @@ MENU_VERIFY_S = 10  # AI 用菜单开了窗口后，等单据窗口标题出来�
 SLOW_STEP_MS = 500
 SLOW_FORM_S = 60
 SLOW_SAVE_S = 60
-LOCK_WAIT_S = 120  # 另一台电脑存单持着行锁时，Express 的锁重试框最多等这么久（12-03 X0）
-BLANK_DIALOG_S = 5  # 新框读不出字 / 认不出时多重读一会儿再认（锁重试框重画时常读到空串或泛用片段）
+# 另一台电脑存单持着行锁时，Express 的锁重试框最多等这么久（12-03 X0）；Express 无响应（锁重试中不处理消息，12-04 706）
+# 也按它算：从首次发现起按时钟计，中途恢复就照常接着做，满了停下交人（认得出锁框 record_locked，认不出 unknown_screen）
+LOCK_WAIT_S = 120
+BLANK_DIALOG_S = 5  # 新框读不出字 / 认不出、Express 却有响应时多重读一会儿再认（锁重试框重画时常读到空串或泛用片段）
 UNIT_WAIT_S = 10  # 录完数量回车后等单位框（或光标到单价格）
+SLOW_ACTION_S = 10  # 一次 desk 动作超过这么久写一行日志（排查哪个调用慢）
+# 只读的动作：Express 无响应时读到的不可信，等它恢复后整批重读
+READ_OPS = frozenset({"state", "fields", "toolbar", "windows", "wait", "responsive", "screenshot", "zoom", "cursor",
+                      "menu_tree", "fit"})
 SAVED_UNREAD = "?"  # 画面核对已存上、单号格读不到字：单号以读账套为准
 INPUT_OPS = {"keys", "key", "type", "paste", "click", "drag", "scroll", "grid_click", "command", "dialog_button", "menu",
              "close_form",
@@ -151,6 +158,14 @@ class Unexpected(Exception):
     """固定流程这一步之后状态不对：交给 AI 接手。"""
 
 
+class ExpressHung(NeedHuman):
+    """Express 无响应满 ``LOCK_WAIT_S`` 还没恢复、又认不出是锁框：这张转人工（原因 ``unknown_screen``，不新增原因码），
+    Express 原样留着。AI 接手途中撞上也直接往外抛（``helper.RAISE_THROUGH``），不交给模型。"""
+
+    def __init__(self, detail: str):
+        super().__init__("unknown_screen", detail)
+
+
 def _norm(text: str) -> str:
     # Express 把码里的不换行空格显示成「•」（试点实测客户码），核对时当成同一个字符
     return re.sub(r"[\s,• ]", "", str(text or "")).upper()
@@ -169,8 +184,13 @@ class Engine:
     def __init__(self, desk, recipe: Recipe, book: B.Book, *, helper=None,
                  presence: Optional[Callable[[], None]] = None, evidence: Optional[Callable[[str, str], None]] = None,
                  log: Callable[[str], None] = lambda _m: None, sleep: Callable[[float], None] = time.sleep,
-                 may_void: Callable[[str], bool] = lambda _docnum: True, menus=None):
+                 may_void: Callable[[str], bool] = lambda _docnum: True, menus=None,
+                 clock: Optional[Callable[[], float]] = None):
         self.desk, self.recipe, self.book = desk, recipe, book
+        # 等待的时限按这个钟算（默认 monotonic；假 Express 带自己的钟，随假等待前进）
+        self.clock: Callable[[], float] = clock or getattr(desk, "clock", None) or time.monotonic
+        self._gave_up = False  # 这一张已经等满 LOCK_WAIT_S 停下：收尾（放弃、读状态）不再等第二轮
+        self._shot_s: Optional[float] = None  # 最近一次截图用了几秒（诊断日志）
         self.helper = helper or NoHelper()
         self.presence = presence  # 发键前、读画面判对错前调用：锁屏 / 有人在用就在里面等（等过回真），人点停止就抛 Stopped
         self.evidence = evidence  # (doc_id, png_b64) → 存档截图（只存本机）
@@ -238,28 +258,64 @@ class Engine:
     def _wait_for(self, check: Callable[[], Any], seconds: float) -> Any:
         """限时一次次读（``check`` 回真值即成）：Express 慢时多等一会儿，不只读一次就判画面不对。中途有人在本批的 Express
         里动过（点了、打了字）：等人停手后重新计时再读，人碰过的那一下不算画面不对（用户 10-30：被打断先停、再从断点接着）。
-        回 ``check`` 最后一次的结果。"""
-        tries = left = max(1, int(seconds * 1000 / SLOW_STEP_MS))
+        回 ``check`` 最后一次的结果。时限按时钟算（``self.clock``），不按等了几次（Express 慢时一次读要好几秒）。"""
+        deadline = self.clock() + seconds
         while True:
             found = check()
             if found:
                 return found
             if self._person():
-                left = tries
+                deadline = self.clock() + seconds
                 continue
-            if left <= 0:
+            if self.clock() >= deadline:
                 return found
-            left -= 1
             self.act([{"do": "wait", "ms": SLOW_STEP_MS}], windows=False)
 
     def _fg_title(self) -> str:
         return (self.act([{"do": "wait", "ms": 0}]).get("fg") or {}).get("title", "")
 
+    def _desk_act(self, actions: List[Dict], windows: bool) -> Dict:
+        """交给 desk 做一批动作。Express 无响应（12-04 706）时统一进「等待」（``_wait_blocked``）：
+        - 某个动作因无响应没发出去（结果带 ``hung``）：等它恢复，从那一个动作接着做（前面做成的不重做）；
+        - 只读的一批读的时候 Express 无响应（回复带 ``hung``）：读到的不可信（空串不是「格子是空的」），等它恢复后整批重读；
+        - 动过手的一批做完时 Express 无响应：不重做（键已经发了），等它恢复、刷新窗口清单再往下。
+        这一张已经等满停下（``_gave_up``）就不再等，原样回。"""
+        done: List[Dict] = []
+        todo = list(actions)
+        spurious = 0  # 回复说读字超时、一问 Express 却有响应：连着几次就照原样回（不在假象上空转）
+        while True:
+            started = time.monotonic()
+            reply = self.desk.act(todo, windows)
+            watchdog.OPERATOR.mark()
+            took = time.monotonic() - started
+            if took > SLOW_ACTION_S:
+                log.warning(f"operator slow action · batch={self.batch_id or '-'} · doc={(self.rec or {}).get('doc_id') or '-'}"
+                            f" · {','.join(a['do'] for a in todo)[:80]} · {took:.1f}s · hung={bool(reply.get('hung'))}")
+            results = list(reply.get("results") or [])
+            at = next((i for i, r in enumerate(results) if r.get("hung")), None)
+            reread = at is None and reply.get("hung") and all(a["do"] in READ_OPS for a in todo)
+            if self._gave_up or spurious >= 3 or (at is None and not reread):
+                if at is None and reply.get("hung") and not self._gave_up and spurious < 3:
+                    self._wait_blocked(hung=True)
+                    fresh = self.desk.act([{"do": "wait", "ms": 0}], True)
+                    if windows:
+                        reply["windows"], reply["fg"] = fresh.get("windows", []), fresh.get("fg", reply.get("fg"))
+                reply["results"] = done + results
+                return reply
+            if not self._wait_blocked(hung=True):
+                spurious += 1
+            at = at or 0
+            if todo[at]["do"] in ("type", "paste"):
+                # 打字打到一半没送到：前面落下的字留在格子里。整批从头再来（录单的打字批前面是全选），不在半截后面接着打
+                at = 0
+            done += results[:at]
+            todo = todo[at:]
+
     def act(self, actions: List[Dict], windows: bool = True) -> Dict:
         if any(a["do"] in INPUT_OPS for a in actions):
             self._person()
         started = time.monotonic()
-        reply = self.desk.act(actions, windows)
+        reply = self._desk_act(actions, windows)
         for action, result in zip(actions, reply.get("results") or []):
             if action.get("do") == "grid_click" and isinstance(result, dict) and result.get("xy"):
                 self._grid_xy = result["xy"]  # 点进明细的屏幕坐标（`_onto_item_column` 用；中途读状态不覆盖它）
@@ -309,37 +365,121 @@ class Engine:
         return [w for w in self.windows if w["hwnd"] not in self.baseline]
 
     def _lock_box(self, w: Dict) -> bool:
-        """Express（VFP）的锁重试框：配方只认 พยายามล็อค / ข้อมูลมีผู้อื่นใช้งานอยู่（ยกเลิกการทำงาน、ไฟล์ … 别的框也有，不单凭它们认）。"""
-        return (self._match(w) or {}).get("outcome") == "wait"
+        """Express（VFP）的锁重试框：配方只认 พยายามล็อค / ข้อมูลมีผู้อื่นใช้งานอยู่（ยกเลิกการทำงาน、ไฟล์ … 别的框也有，不单凭它们认）。
+        一个字都读不到时（Express 无响应，12-04 706）按配方写的结构认（``Recipe.match_shape``：没有标题栏、几个按钮几个编辑格、
+        大小范围）。"""
+        if (self._match(w) or {}).get("outcome") == "wait":
+            return True
+        return not self._text(w) and (self.recipe.match_shape(w) or {}).get("outcome") == "wait"
 
-    def _wait_locks(self) -> None:
-        """另一台电脑正在存、持着要锁的行（12-03 X0：两台同时存同一对方的单，APMAS 第 706 行）：Express 自己在重试，框上只有
-        「取消」。不点，等框自己消失（中途照常等人、照常可停）；读不出字的框只多等一会儿再认；锁框等满上限还在 → 这张转人工，
-        原因 record_locked（按放弃收：Express 那边已取消不了就留给人，照放弃原有的两道保护）。"""
-        started, reread_until, rounds = time.monotonic(), time.monotonic() + BLANK_DIALOG_S, 0
+    def _probe(self) -> bool:
+        """问一声 Express 有没有响应（不读字、不发键），顺带刷新窗口清单。回是否无响应。"""
+        reply = self.desk.act([{"do": "responsive"}], True)
+        watchdog.OPERATOR.mark()
+        if reply.get("windows") is not None:
+            self.windows = reply["windows"]
+        first = (reply.get("results") or [{}])[0]
+        self._probe_why = str(first.get("why") or first.get("error") or "")
+        # 只认这一问的结果（IsHungAppWindow / 空消息超时），不认读窗口清单时某个控件读字超时（窗口刚关、别的线程的控件）
+        return any(r.get("hung") for r in reply.get("results") or [])
+
+    def _wait_blocked(self, hung: bool = False) -> bool:
+        """等 Express 自己过去的状态，统一一处（12-04 706 定因）：
+        - 另一台电脑正在存、持着要锁的行（12-03 X0：两台同时存同一对方的单，APMAS 第 706 行）：Express 自己在重试，框上只有
+          「取消」。不点，等框自己消失；
+        - Express 无响应（``hung``：动作没发出去、读字超时、``IsHungAppWindow``），不管有没有新框：不截图、不交 AI、不发键，等。
+        两种从**首次发现**起按时钟（``self.clock``）共用 ``LOCK_WAIT_S``；中途恢复、框消失就照常往下（中途照常等人、照常可停）。
+        满了还没过去 → 这张停下交人：认得出锁框（字或结构）抛 ``Blocked("record_locked")``，认不出抛 ``ExpressHung``
+        （``unknown_screen``）；之后这一张的收尾不再等第二轮（``_gave_up``）。Express 有响应、新框只是读不出字 / 认不出：只多重读
+        ``BLANK_DIALOG_S``，再认不出交给调用方照「认不出」处理（不凭泛用片段白等）。
+
+        等过的秒数写进这张的记录（``timing`` / ``events`` / ``issues``，``issues`` 随批次文件落盘）；进出等待各写一行 CC 日志
+        （框的类名、标题、位置、子控件类名、是否无响应、字读没读到），实机复测靠它坐实认框的结构。"""
+        if self._gave_up:
+            return False
+        if hung:
+            hung = self._probe()  # 回复里的 hung 可能只是窗口刚关、读字时句柄没了：先确认一次
+        since: Optional[float] = None
+        reread_until: Optional[float] = None
+        started, rounds, blocked_seen = self.clock(), 0, False
+        seen = {"hung": False, "box": "none"}  # 这一轮等待里见过的（记录与日志用）
         while True:
             dialogs = self._dialogs()
             locks = [w for w in dialogs if self._lock_box(w)]
-            now = time.monotonic()
-            # 读不出字、或认不出的框：锁框重画时常只读到一段（ยกเลิกการทำงาน / ไฟล์ APMAS / 空串，12-03 X0 实机），先短暂重读，
-            # 读到锁框的字才按锁框等；重读期满还认不出，交给下面照「认不出」处理（不凭泛用片段白等）
             unread = [w for w in dialogs if not self._text(w) or self._match(w) is None]
-            if not locks and (not unread or now >= reread_until):
-                break
-            if locks and now - started >= LOCK_WAIT_S:
-                raise Blocked("record_locked", self._text(locks[0])[:200])
-            self.act([{"do": "wait", "ms": SLOW_STEP_MS}])
+            now = self.clock()
+            seen["hung"] = seen["hung"] or hung
+            if locks:
+                seen["box"] = "lock"
+            elif dialogs and seen["box"] == "none":
+                seen["box"] = "unknown"
+            if not hung and not locks:
+                if not unread:
+                    break
+                reread_until = now + BLANK_DIALOG_S if reread_until is None else reread_until
+                if now >= reread_until:
+                    break
+            elif since is None:
+                since, blocked_seen = now, True
+                self._wait_note("start", hung=hung, dialogs=dialogs, locks=locks)
+            if since is not None and (hung or locks) and now - since >= LOCK_WAIT_S:
+                self._gave_up = True
+                self._wait_record(now - since, "timeout", seen)
+                if locks:
+                    raise Blocked("record_locked", (self._text(locks[0]) or self._shape_note(locks[0]))[:200])
+                raise ExpressHung(f"express not responding for {LOCK_WAIT_S}s · {self._stage or '-'} · "
+                                  f"{'; '.join(self._shape_note(w) for w in dialogs[:2]) or 'no new window'}"[:K.DETAIL_MAX])
+            t0 = time.monotonic()
+            reply = self.desk.act([{"do": "wait", "ms": SLOW_STEP_MS}, {"do": "responsive"}], True)
+            watchdog.OPERATOR.mark()
+            self.windows = reply.get("windows", self.windows)
+            self._health()
+            hung = any(r.get("hung") for r in reply.get("results") or [])  # 只认「问一声」的结果（同 ``_probe``）
+            spent = time.monotonic() - t0
+            if spent < SLOW_STEP_MS / 1000:  # Express 无响应时后台做法的等待立刻就回：别空转
+                self.sleep(SLOW_STEP_MS / 1000 - spent)
             self._person()
             rounds += 1
-        if rounds:
-            waited = time.monotonic() - started
+        if blocked_seen:
+            self._wait_record(self.clock() - since, "recovered", seen)
+        elif rounds:
+            waited = self.clock() - started
             self._time("lock_wait", waited)
             self._event("lock_wait", seconds=round(waited, 1))
+        return blocked_seen
+
+    _wait_locks = _wait_blocked  # 旧名（放弃流程、测试里用过）
+
+    @staticmethod
+    def _shape_note(w: Dict) -> str:
+        """一个框不靠字的样子（诊断与说明用，不含账套业务数据）：类名、标题、位置、相对主窗口位置、子控件类名。"""
+        kids = ",".join(str(k[0]) for k in (w.get("kids") or [])[:12])
+        return (f"cls={w.get('cls', '')} title={str(w.get('title') or '')[:40]!r} rect={w.get('rect')} rel={w.get('rel')} "
+                f"kids=[{kids}] hung={w.get('hung')} read={w.get('read', '?')} text_empty={not Engine._text(w)}")
+
+    def _wait_note(self, phase: str, *, hung: bool, dialogs: List[Dict], locks: List[Dict]) -> None:
+        head = (f"operator wait {phase} · batch={self.batch_id or '-'} · doc={(self.rec or {}).get('doc_id') or '-'}"
+                f" · stage={self._stage or '-'} · hung={hung} ({getattr(self, '_probe_why', '') or '-'})"
+                f" · lock_box={bool(locks)}"
+                f" · first_seen={time.strftime('%H:%M:%S')}")
+        boxes = " | ".join(self._shape_note(w) for w in dialogs[:3]) or "no new window"
+        log.info(f"{head} · {boxes}")
+
+    def _wait_record(self, seconds: float, how: str, seen: Dict) -> None:
+        seconds = round(max(0.0, seconds), 1)
+        self._time("lock_wait", seconds)
+        self._event("lock_wait", seconds=seconds, how=how)
+        hung, box = bool(seen.get("hung")), str(seen.get("box") or "none")
+        self.rec.setdefault("issues", []).append({"kind": "lock_wait", "seconds": seconds, "how": how, "hung": hung,
+                                                  "box": box, "stage": self._stage or ""})
+        shot = f"{self._shot_s:.1f}s" if self._shot_s is not None else "none"
+        log.info(f"operator wait end · batch={self.batch_id or '-'} · doc={(self.rec or {}).get('doc_id') or '-'}"
+                 f" · {how} · waited={seconds}s · hung={hung} · box={box} · last_shot={shot}")
 
     def _auto_dialogs(self) -> None:
         """认得出的弹窗按配方规则处理；拦单的抛 Blocked；认不出的交给 AI。另一台在存的锁重试框先等它自己消失（``_wait_locks``）。"""
         for _ in range(4):
-            self._wait_locks()
+            self._wait_blocked()
             pending = []
             for w in self._dialogs():
                 rule = self._match(w)
@@ -364,11 +504,18 @@ class Engine:
         不依赖这一张的记录（探路、开 Express 时出的意外也能截）。"""
         if not self.evidence:
             return ""
+        started = time.monotonic()
         try:
+            # 截图本身在 desk 里先判 Express 有没有响应、限时（后台做法 PrintWindow 会跟着 Express 卡住，12-04 706）：
+            # 无响应就不截，回空串，照样转人工
             res = self.desk.act([{"do": "screenshot", "size": [1280, 720]}], False)["results"][0]
             return str(self.evidence(f"{doc_id}-need-human", res["png"]) or "") if res.get("png") else ""
         except Exception:  # noqa: BLE001
             return ""
+        finally:
+            self._shot_s = time.monotonic() - started
+            if self._shot_s > 2 or self._gave_up:
+                log.info(f"operator evidence shot · doc={doc_id} · {self._shot_s:.1f}s")
 
     def _need_human_shot(self, doc_id: str) -> None:
         """转人工的单留一张当时的截图（本机证据目录，同存成的单；不上传），路径附在说明后面，随任务回到待处理。截不到不影响转人工。"""
@@ -379,7 +526,10 @@ class Engine:
         self.rec["evidence"] = str(path)  # 路径只走结果 meta.evidence，不进说明（1.12.15：说明留给 AI 结论原文）
 
     def screenshot(self, purpose: str) -> str:
+        # Express 无响应时 desk 不截（``Hung``），这里先等它恢复再截（``act``），不跟着卡住、不拿过期画面交 AI（12-04 706）
+        started = time.monotonic()
         res = self.act([{"do": "screenshot", "size": [1280, 720]}], windows=False)["results"][0]
+        self._shot_s = time.monotonic() - started
         screen = res.get("screen") or [1920, 1080]
         self.scale = screen[0] / 1280
         self.rec["shots_ai" if purpose != "saved" else "shots_evidence"] += 1
@@ -391,6 +541,7 @@ class Engine:
         if reverify is not None and self._person() and reverify():
             self._event("check", where=where, problem="", after_pause=True)  # 人碰过 Express：等人停手后重读就对了
             return True
+        self.act([{"do": "responsive"}])  # 交 AI 看画面前先看 Express 有没有响应：无响应先等（``_desk_act``）
         png = self.screenshot(where)
         failed = ""
         try:
@@ -443,6 +594,8 @@ class Engine:
         return ""
 
     def _recover(self, where: str, problem: str, expect_text: str, expect: Dict, reverify=None) -> None:
+        # 交 AI 之前先看 Express 有没有响应：无响应先等（满了按锁 / 无响应交人），不截卡住的画面、不让 AI 看已过期的框
+        self.act([{"do": "responsive"}])
         self.rec["fallbacks"].append({"where": where, "problem": problem[:200]})
         if getattr(self, "_touched", False):  # 人在 Express 里动过、等人停手后画面对不上：如实交人，不让 AI 改人的操作
             self._event("interrupted", where=where, problem=problem[:200])
@@ -652,6 +805,8 @@ class Engine:
         按钮还在，都对才点。回 ``{"state": pressed}``；框已不在回 ``gone``；Express 上是别的框回 ``changed`` 带新框的样子；
         按钮不在回 ``no_button``。只点这一下，不碰别的（保存途中的那张由空闲时的「留着等人」检查读账套、补报原回执号）。"""
         try:
+            if self._probe():  # Express 无响应：这时点不了也读不准，不在这里等（空闲检查）；对话里的答案留着下次再点
+                return {"state": "busy"}
             self.act([{"do": "wait", "ms": 0}])
         except Crash:
             return {"state": "gone"}
@@ -670,8 +825,11 @@ class Engine:
         return {"state": "changed", "dialog": dialog_info(boxes[0], doc_type, stage)}
 
     def open_unknown(self) -> Optional[List[Dict]]:
-        """这时 Express 上开着的、配方认不出的框（只读，不点）。Express 已经没了回 None。"""
+        """这时 Express 上开着的、配方认不出的框（只读，不点）。Express 已经没了回 None。Express 无响应时不在这里等（空闲检查），
+        当还开着、不放手。"""
         try:
+            if self._probe():
+                return [{"title": "?", "texts": [], "hung": True}]
             self.act([{"do": "wait", "ms": 0}])
         except Crash:
             return None
@@ -767,6 +925,19 @@ class Engine:
             fg = (self.act([{"do": "wait", "ms": 100}]).get("fg") or {}).get("title", "")
         self.form_open, self._form_choice = None, ""
         opened = lambda: self._is_form(form, self._fg_title())  # noqa: E731
+        before = {w["hwnd"] for w in self.windows}  # 发菜单前就有的窗口
+        boxed: List[bool] = []
+
+        def opened_or_box() -> bool:
+            # 开窗时弹了框（-330 授权、锁框、无响应时的空白框……）：前台标题是框不是单据窗口。不等满 60 秒、不截图交 AI，
+            # 先停下来按框处理（B1 E2）
+            if opened():
+                return True
+            if any(w.get("owned") and w["hwnd"] not in before for w in self.windows):
+                boxed.append(True)
+                return True
+            return False
+
         # 菜单路径（数字）：真键盘做法是先单独按 Alt 再按数字；后台做法按菜单项文字找到命令号直接发（desk 决定）。
         # 找不到、改了名、灰掉（文字对不上）→ 进检查点交 AI 接手；子菜单里几个命令 → 按载荷的选择定，定不下来停这一张
         remembered = self.menus.get(doc_type) if self.menus else None
@@ -776,14 +947,32 @@ class Engine:
         except Unexpected as error:
             title, choice = self._menu_takeover(form, str(error), opened)
         self._event("form_open", doc_type=doc_type, **({"choice": choice} if choice else {}))
-        if self._is_form(form, title) or self._wait_for(opened, SLOW_FORM_S):
+        ok = self._is_form(form, title) or self._wait_for(opened_or_box, SLOW_FORM_S)
+        # 基准窗口：Express 本身的窗口（不是别的窗口所属的），加上发菜单前就开着、又不像弹框的所属窗口。原来把开窗那一刻的
+        # 所有窗口都算进基准，开窗时已经弹着的框（-330 授权、锁框……）之后永远看不见（B1 E3）
+        self.baseline = {w["hwnd"] for w in self.windows
+                         if not w.get("owned") or (w["hwnd"] in before and not (
+                             w.get("cls") == "#32770" or self._match(w) or self._lock_box(w)))}
+        self.labels = {}
+        expect_text = f"已打开「{form.title}」单据窗口，处于浏览状态，没有弹窗。"
+        # 开单据窗口之后当场查弹框（B1 E2：原来要到表头第一拍才查，-330 授权这类框先被截图交 AI）
+        self._dialogs_after("form_open", expect_text, {"form": doc_type})
+        if boxed:  # 框处理掉了：再等单据窗口出来
+            ok = bool(self._wait_for(opened, SLOW_FORM_S))
+        if ok:
             self._layer("win32")
         else:
-            self.checkpoint("form_open", f"已打开「{form.title}」单据窗口，处于浏览状态，没有弹窗。", {"form": doc_type},
-                            reverify=opened)
+            self.checkpoint("form_open", expect_text, {"form": doc_type}, reverify=opened)
         self.form_open, self._form_choice = doc_type, choice
-        self.baseline = {w["hwnd"] for w in self.windows}
-        self.labels = {}
+
+    def _dialogs_after(self, where: str, expect_text: str, expect: Dict) -> None:
+        """一个动作做完、下一个动作之前查一次模态框（同 ``step``）：认得出的按配方处理、拦单抛 ``Blocked``、锁框 / 无响应等，
+        认不出的交接手。"""
+        try:
+            self.act([{"do": "wait", "ms": 0}])
+            self._auto_dialogs()
+        except Unexpected as e:
+            self._recover(where, str(e), expect_text, expect)
 
     def _send_menu(self, form: Form, path: List[str]) -> str:
         reply = self.act([{"do": "menu", "path": path, "name": form.name}, {"do": "wait", "ms": self.recipe.form_open_ms}])
@@ -913,7 +1102,8 @@ class Engine:
         Express 慢时框会晚弹（11-01 录制机）：等到框弹出来，或光标已走到右边的单价格（这件商品不弹），最多 ``UNIT_WAIT_S``；
         不等就会把单价打进晚弹的单位框，整行错位。"""
         name = self.form.spec["unit_dialog"]
-        for _ in range(max(1, int(UNIT_WAIT_S * 1000 / SLOW_STEP_MS))):
+        deadline = self.clock() + UNIT_WAIT_S  # 按时钟算（Express 慢时一次读窗口就要好几秒）
+        while True:
             hit = [w for w in self.windows if name in self._text(w)] or \
                   [w for w in self.state().get("windows", []) if name in self._text(w)]
             if hit:
@@ -924,6 +1114,8 @@ class Engine:
             rect = self._cell().get("rect") or [0, 0, 0, 0]
             if qty_x is None or rect[0] > qty_x + 8:
                 return  # 光标已到单价格：这件商品不弹单位框
+            if self.clock() >= deadline:
+                return
             self.act([{"do": "wait", "ms": SLOW_STEP_MS}], windows=False)
 
     def enter_lines(self) -> None:
@@ -1010,6 +1202,7 @@ class Engine:
                        + (f"、对方单号 {d.ref_no}" if d.ref_no else "") + "，没有弹窗。")
         self.command("new")
         self.act([{"do": "wait", "ms": 1200}])
+        self._dialogs_after("new", header_text, {"stage": "header"})  # 新建之后当场查弹框（B1 E4：-330 授权等）
         # Express 慢、或人刚好在这时点了 Express（11-01 录制机：「新建」晚了一会儿才生效，只读一次就判成画面不对）：限时再读
         if self.in_edit() or self._wait_for(self.in_edit, SLOW_FORM_S):
             self._layer("win32")
@@ -1075,9 +1268,12 @@ class Engine:
         voided: List[str] = []
         settling, self._settling = self._settling, True
         try:
+            if self._gave_up and self._still_blocked():
+                # 这张就是因为等满了才停下（锁框 / Express 无响应）：不再等第二轮 120 秒，Express 原样留给人（12-04 706）
+                raise Unexpected("express still blocked (lock box or not responding)")
             try:
-                self._wait_locks()  # 锁重试框不点「取消」：等另一台存完、框自己消失再收（超时就留给人，见下面的 except）
-            except Blocked as locked:
+                self._wait_blocked()  # 锁重试框不点「取消」：等另一台存完、框自己消失再收（超时就留给人，见下面的 except）
+            except (Blocked, ExpressHung) as locked:
                 raise Unexpected(f"record still locked: {locked.detail}") from locked
             for w in self._dialogs():
                 rule = self._match(w)
@@ -1126,6 +1322,13 @@ class Engine:
             self._settling = settling
         return voided
 
+    def _still_blocked(self) -> bool:
+        """等满停下之后，Express 还挡着吗（无响应，或锁框还在）。读不了当还挡着。"""
+        try:
+            return self._probe() or any(self._lock_box(w) for w in self._dialogs())
+        except Exception:  # noqa: BLE001
+            return True
+
     def unsaved_open(self) -> bool:
         """单据窗口还停在编辑中吗（只读，批次关 Express 前问）。没开过单据窗口、Express 已经没了当没有；别的读不到当还开着
         （宁可不关、留给人，也不冒险把半张单关进账）。"""
@@ -1134,9 +1337,12 @@ class Engine:
         try:
             # 先看窗口（只读，不改引擎记着的窗口清单）：Express 没了、服务器读写错（-70）的框开着 = Express 已经坏了，
             # 点什么都没用，照原设计关掉重开、再交先读账套
-            seen = self.desk.act([{"do": "wait", "ms": 0}], True).get("windows") or []
+            reply = self.desk.act([{"do": "wait", "ms": 0}, {"do": "responsive"}], True)
+            seen = reply.get("windows") or []
             if not seen or any((self._match(w) or {}).get("outcome") == "crash" for w in seen):
                 return False
+            if reply.get("hung") or any(r.get("hung") for r in reply.get("results") or []):
+                return True  # Express 无响应：读不准在不在编辑中，当还开着（不关，关了可能把半张单关进账）
             return self.in_edit()
         except Crash:
             return False
@@ -1193,6 +1399,8 @@ class Engine:
         self.draft = draft
         self._save_pressed = False
         self._touched = False
+        self._gave_up = False
+        self._shot_s = None
         doc_type = draft.doc_type if draft else doc_type
         self.form = self.recipe.form(doc_type) if doc_type else None
         self._t0 = time.monotonic()
@@ -1201,7 +1409,7 @@ class Engine:
         self.rec = {"doc_id": draft.doc_id if draft else "", "doc_type": doc_type, "events": [], "reports": [],
                     "layers": {}, "checkpoints": 0, "fallbacks": [], "shots_ai": 0, "shots_evidence": 0, "voided": [],
                     "outcome": "", "reason": "", "detail": "", "docnum": "", "readback": None,
-                    "placeholders": []}
+                    "placeholders": [], "issues": []}
 
     def _leave(self, draft: Draft, e: Exception) -> str:
         """一张单中途停下的**唯一收尾入口**（11-24 主会话定）：不管什么原因——转人工、Express 拦单、人点了停止、AI 预算用完、
@@ -1241,7 +1449,9 @@ class Engine:
         if self.rec["outcome"] != STOPPED:
             self._need_human_shot(draft.doc_id)  # 作废前截下停下那一刻的画面（2026-11-03：原来只截存成的单）
         self.rec["voided"] = self.abandon()
-        if self.rec.get("held") and not isinstance(e, DialogHeld) and self.unsaved_open():
+        # 等满停下的（锁框 / Express 无响应）原因照旧（record_locked / unknown_screen），不改写成 left_open，也不再去读还挡着的
+        # Express（12-04 706：存单前锁超时原来再等 120 秒、原因变成 left_open）
+        if self.rec.get("held") and not isinstance(e, DialogHeld) and not self._gave_up and self.unsaved_open():
             # 收不干净：如实说 Express 里有一张没保存的单开着（原来的原因留在说明里）
             first = self.rec["reason"]
             self.rec.update(outcome="need_human", reason=LEFT_OPEN,
