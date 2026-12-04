@@ -79,6 +79,18 @@ class Merge(unittest.TestCase):
         self.assertEqual(built["questions"][0]["count"], 5)
         self.assertEqual(built["questions"][0]["title_params"], {"label": "ABC", "count": 5})
 
+    def test_the_title_names_the_documents_a_question_is_about(self):
+        """12-04 真机：代录开始卡「明细 · 对方」看不出问的是哪张旧单——题目说明前面带单号（最多三张，再多写「…」），
+        只拼现有字段；``label`` 本身不动（答案照它记）。没有单号的单照旧只写说明。"""
+        built = g.build(card(doc("d1", dict(DETAIL), ref="W5C6-1203-05")))
+        self.assertEqual(built["questions"][0]["title_params"]["label"], "W5C6-1203-05 · ABC")
+        merged = card(*(doc(f"d{i}", dict(PAY), ref=f"IV-{i}") for i in range(5)))
+        item = c.items_of(merged)[0]
+        self.assertEqual((item["label"], item["refs"]), ("ABC", [f"IV-{i}" for i in range(5)]))
+        self.assertEqual(g.build(merged)["questions"][0]["title_params"]["label"], "IV-0, IV-1, IV-2… · ABC")
+        self.assertEqual(g.build(card(doc("d1", dict(POLICY), ref="IV-7")))["questions"][0]["title_params"]["label"], "IV-7")
+        self.assertEqual(g.build(card(doc("d1", dict(PAY))))["questions"][0]["title_params"]["label"], "ABC")
+
     def test_title_key_per_kind(self):
         built = g.build(card(doc("d1", dict(PAY))))
         self.assertEqual(built["questions"][0]["title_key"], "guide.q.payment")

@@ -106,7 +106,7 @@ import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server.browser";
 import { GuideCardBody, askQuestionsOf, guideAnswersOf } from "@/components/tool-uis/guide-card";
-import { ask, guide, steps } from "@/i18n";
+import { ask, guide, op, steps } from "@/i18n";
 """ + CARD + r"""
 const html = (extra: any = {}) =>
   renderToStaticMarkup(createElement(GuideCardBody, { card, phase: "ask", busy: false, onSubmit: () => {}, ...extra }));
@@ -154,6 +154,14 @@ assert.equal(askQuestionsOf(big, "C1")[0].noOther, undefined);
 assert.equal(askQuestionsOf(big)[0].noOther, true);
 assert.deepEqual(guideAnswersOf(big, { answers: [{ header: "", question: "", labels: [], other: "5100 Sales", code: "5100" }] }),
   [{ key: "k-pay", value: "5100" }]);
+// 12-04 真机：只有编码的固定选项按题型给文字（代录开始卡「明细」显示 amount_only / skip），选中后按同一份文字换回编码
+const detail = { ...card, questions: [{ key: "k-detail", kind: "detail", tier: "whether", title: "Line items",
+  title_params: { label: "W5C6-1203-05 · Shop D" }, count: 1, options: [{ code: "amount_only" }, { code: "skip" }] }] };
+const dq = askQuestionsOf(detail as any);
+assert.deepEqual(dq[0].options.map((o: any) => o.label), [op.option.amountOnly, op.option.notEntered]);
+assert.equal(dq[0].subtitle, "W5C6-1203-05 · Shop D");
+assert.deepEqual(guideAnswersOf(detail as any, { answers: [{ header: "", question: "", labels: [op.option.amountOnly!] }] }),
+  [{ key: "k-detail", value: "amount_only" }]);
 // 答完 / 没答就没了
 assert.ok(html({ phase: "answered", answered: 2 }).includes(guide.answered(2)));
 assert.ok(html({ phase: "cancelled" }).includes(steps.cancelled));

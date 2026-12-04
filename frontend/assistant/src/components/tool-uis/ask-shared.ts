@@ -189,6 +189,8 @@ export type AskItem = {
   options?: ChoiceOption[];
   search?: string;
   docs: string[];
+  /** 这一项涉及的单号（共用判定 `write_precheck.merge` 的 refs）：题目上写，看得出问的是哪张（12-04 真机） */
+  refs?: string[];
   /** 只在 key 那一项最后选成 value 时才成立（共用判定的 when）。 */
   when?: { key: string; value: string };
   /** 共用判定给的分组（科目题按它叫费用科目 / 收入科目 / 存货科目，`write_precheck.contracts.group_of`）。 */
@@ -208,6 +210,12 @@ export function kindName(item: { kind: string; subject?: string; group?: string 
     return side === "sales" ? op.precheck.kind.customer! : side === "purchase" ? op.precheck.kind.supplier! : op.kind.party!;
   }
   return op.precheck.kind[item.kind] ?? op.kind.other!;
+}
+/** 题目上的单号：最多 3 张，再多的写「…」（同服务端 `write_precheck.contracts.shown_label`）。 */
+export const REFS_SHOWN = 3;
+export function refsText(refs: readonly string[] | undefined): string {
+  const list = (refs ?? []).filter(Boolean);
+  return list.slice(0, REFS_SHOWN).join(", ") + (list.length > REFS_SHOWN ? "…" : "");
 }
 /** 选项按钮上的字：预选值排第一、带「(推荐)」；再列别的几个（最多 4 个），其余进「其他」。 */
 export function itemQuestion(item: AskItem, company: string): AskQuestion {
@@ -229,7 +237,7 @@ export function itemQuestion(item: AskItem, company: string): AskQuestion {
   // 说明就是类名本身的（仓库题的说明是「仓库」）不再写第二遍：11-20 线上题目显示「仓库 · 仓库」
   const own = item.label && item.label.trim().toLocaleLowerCase() !== kind.trim().toLocaleLowerCase() ? item.label : "";
   return {
-    question: own ? `${kind} · ${own}` : kind,
+    question: [kind, refsText(item.refs), own].filter(Boolean).join(" · "),
     header: kind.slice(0, 12),
     multiSelect: false,
     options,
@@ -307,6 +315,7 @@ export function itemsOfCheck(reply: unknown): AskItem[] {
       value: i.state === "proposed" ? String(i.value ?? "") : "", value_label: String(i.value_label ?? ""),
       options: Array.isArray(i.options) ? (i.options as ChoiceOption[]) : [], ...(i.search ? { search: String(i.search) } : {}),
       docs: Array.isArray(i.docs) ? (i.docs as unknown[]).map(String) : [],
+      ...(Array.isArray(i.refs) && i.refs.length ? { refs: (i.refs as unknown[]).map(String).filter(Boolean) } : {}),
       ...(i.group ? { group: String(i.group) } : {}),
       ...whenOf(i.when),
     }))
@@ -329,7 +338,8 @@ function afterWhatTheyNeed(out: AskItem[], item: AskItem, _i: number, all: reado
 
 /** 代录 precheck 一张单要选的（needed：同一类同一对象只问一次）。预选（current）排第一、带「推荐」，只能搜的项带 search：11-20 线上
  *  代录 H3，丢了这两样的物料题只剩「其他」打字，交回的字服务端不认（417）。 */
-export function itemsOfNeeded(docs: ReadonlyArray<{ doc_id: string; state: string; needed?: PrecheckNeed[] }>): AskItem[] {
+export function itemsOfNeeded(docs: ReadonlyArray<{ doc_id: string; state: string; needed?: PrecheckNeed[] }>,
+  refOf: (docId: string) => string = () => ""): AskItem[] {
   const map = new Map<string, AskItem>();
   for (const doc of docs) {
     if (doc.state !== "choose") continue;
@@ -337,11 +347,16 @@ export function itemsOfNeeded(docs: ReadonlyArray<{ doc_id: string; state: strin
       const key = `${need.kind}\n${need.subject}`;
       const found = map.get(key);
       if (found) {
-        if (!found.docs.includes(doc.doc_id)) found.docs.push(doc.doc_id);
+        if (!found.docs.includes(doc.doc_id)) {
+          found.docs.push(doc.doc_id);
+          const ref = refOf(doc.doc_id);
+          if (ref && !found.refs?.includes(ref)) (found.refs ??= []).push(ref);
+        }
         continue;
       }
       map.set(key, {
         key, kind: need.kind, subject: need.subject, label: need.label || need.subject, options: need.options ?? [], docs: [doc.doc_id],
+        ...(refOf(doc.doc_id) ? { refs: [refOf(doc.doc_id)] } : {}),
         ...(need.current ? { value: String(need.current), ...(need.value_label ? { value_label: String(need.value_label) } : {}) } : {}),
         ...(need.search ? { search: String(need.search) } : {}),
       });
@@ -382,7 +397,8 @@ export const askActions = {
 /** 代录中途那一张的题：前面带单据标题（单号 · 对方）；题目自己的说明就是那个对方名时不再写第二遍（欠账 B70：选项卡一行里
  *  供应商名连写两遍）。 */
 export function docItemQuestion(item: AskItem, company: string, title: string): AskQuestion {
-  const q = itemQuestion(item, company);
+  // 前面的单据标题已带单号：题目里不再写一遍
+  const q = itemQuestion(title ? { ...item, refs: [] } : item, company);
   if (!title) return q;
   const repeated = !!item.label && title.split(" · ").includes(item.label);
   return { ...q, question: `${title} · ${repeated ? kindName(item) : q.question}` };

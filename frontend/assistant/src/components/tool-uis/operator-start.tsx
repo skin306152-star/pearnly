@@ -148,7 +148,8 @@ export const OperatorStartCard: ToolCallMessagePartComponent = (props) => {
   const result = resultOf<StartResult>(props.result);
   // 还没定的项（11-08 生产事故：CC 没先问就点了开始，同一客户在 24 张上各停一次、问 24 遍）：开始前在这张卡里一次问完，
   // 几张单的同一题（同一类、同一对象）只问一次（`itemsOfNeeded`），答案随「开始」交给站点记住，后面的单不再问
-  const items = useMemo(() => itemsOfNeeded(prechecks), [prechecks]);
+  const docs = prep?.docs;
+  const items = useMemo(() => itemsOfNeeded(prechecks, (id) => docs?.find((d) => d.doc_id === id)?.ref ?? ""), [prechecks, docs]);
   const questions = useMemo(() => items.map((item) => itemQuestion(item, input.company)), [items, input.company]);
   const [sent, setSent] = useState<AskResult | null>(null);
   // 同一张票已写进 Express 的（默认跳过）：人点了「再录一次」的放进 again

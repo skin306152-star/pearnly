@@ -632,7 +632,8 @@ class OperatorTests(unittest.TestCase):
         # 开始卡有没定的项就在卡里一次问完、答案记下（不靠 CC 先问；11-08 生产：没问就开始，24 张各停一次）；
         # 11-11 一句话下令：卡里答完只记下，不开始写，卡上没有「开始」
         start = read("components/tool-uis/operator-start.tsx")
-        self.assertIn("const items = useMemo(() => itemsOfNeeded(prechecks), [prechecks]);", start)
+        # 12-04 真机：题目带单号（按资料里的单号补）
+        self.assertIn("const items = useMemo(() => itemsOfNeeded(prechecks, (id) => docs?.find((d) => d.doc_id === id)?.ref ?? \"\"), [prechecks, docs]);", start)
         self.assertIn("if (asking && questions.length && !result) {", start)
         self.assertIn("remember(docAnswers(items, questions, answered), () => setSent(answered))", start)
         self.assertNotIn("cc-op-start", start)

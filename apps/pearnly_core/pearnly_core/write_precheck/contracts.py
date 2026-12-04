@@ -343,11 +343,13 @@ def merge(docs: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     facts: Dict[str, List[Dict[str, Any]]] = {UNKNOWN: [], NOT_WRITABLE: [], WAITING: []}
     checked: List[str] = []
     targets: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    refs: Dict[str, str] = {}
     for doc in docs:
         doc_id = _doc_id(doc)
         if doc_id in seen:
             raise PrecheckError(f"duplicate document: {doc_id}")
         seen.add(doc_id)
+        refs[doc_id] = str(doc.get("ref") or "").strip()
         state = str(doc.get("state") or CHECK)
         if state not in DOC_STATES:
             raise PrecheckError(f"unknown document state: {state!r}")
@@ -377,6 +379,8 @@ def merge(docs: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
             if candidate["doc_id"] not in docs_of:
                 docs_of.append(candidate["doc_id"])
         chosen["docs"] = docs_of
+        # 这一项涉及的单号（题目上写，看得出问的是哪张：12-04 真机代录开始卡「明细 · 对方」看不出是哪张旧单）
+        chosen["refs"] = [refs[doc_id] for doc_id in docs_of if refs.get(doc_id)]
         chosen.setdefault("label", "")
         if not chosen["label"]:
             chosen["label"] = next((c["label"] for c in candidates if c["label"]), "")
@@ -397,6 +401,17 @@ def merge(docs: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     return {"groups": groups, "unknown": facts[UNKNOWN], "not_writable": facts[NOT_WRITABLE],
             "waiting": facts[WAITING], "ready": [doc_id for doc_id in checked if doc_id not in pending_docs],
             "targets": list(targets.values()), "counts": {state: counts.get(state, 0) for state in STATES}}
+
+
+REFS_SHOWN = 3  # 题目上最多写几张单号（再多的写「…」）
+
+
+def shown_label(item: Mapping[str, Any]) -> str:
+    """题目上的说明：这一项涉及的单号（最多 :data:`REFS_SHOWN` 张）· 原来的说明（对方名等）。只拼现有字段；``label`` 本身不改
+    （答案照它记）。"""
+    refs = [str(ref) for ref in item.get("refs") or () if ref]
+    shown = ", ".join(refs[:REFS_SHOWN]) + ("…" if len(refs) > REFS_SHOWN else "")
+    return " · ".join(part for part in (shown, str(item.get("label") or "")) if part)
 
 
 def items_of(card: Mapping[str, Any]) -> List[Dict[str, Any]]:
@@ -508,7 +523,7 @@ def preview(card: Mapping[str, Any], limit: int = 4) -> Dict[str, Any]:
     return {"rows": shown, "more": max(0, len(rows) - len(shown))}
 
 
-__all__ = ["BOOK", "BOOK_SETTING", "CC", "CHECK", "COMPANY_RULE", "DECIDED", "DECIDED_SOURCES", "DOCUMENT", "DOCUMENT_ANSWER_KINDS", "DOC_STATES",
+__all__ = ["REFS_SHOWN", "shown_label", "BOOK", "BOOK_SETTING", "CC", "CHECK", "COMPANY_RULE", "DECIDED", "DECIDED_SOURCES", "DOCUMENT", "DOCUMENT_ANSWER_KINDS", "DOC_STATES",
            "ERR_DUPLICATE_KEY", "ERR_EMPTY_VALUE", "ERR_NOT_OFFERED", "ERR_NOT_PER_DOCUMENT", "ERR_TOO_MANY", "ERR_UNKNOWN_KEY",
            "EXPRESS_HISTORY", "FACE", "FREE_KINDS", "GROUPS", "HISTORY", "KINDS", "KIND_GROUPS", "MAX_ANSWERS", "MAX_DOCUMENTS",
            "KEPT_PER_DOCUMENT_KINDS", "NOT_WRITABLE", "OPEN", "PAYMENT", "PER_DOCUMENT_KINDS", "PINNED", "PROPOSED", "PROPOSED_SOURCES",

@@ -131,6 +131,22 @@ const g = globalThis as any;
   assert.equal(docItemQuestion(party, "CO-1", "IV-009 · Shop C").question, "IV-009 · Shop C · " + itemQuestion(party, "CO-1").header);
   assert.equal(docItemQuestion(needed[0]!, "CO-1", "IV-009 · Shop C").question, "IV-009 · Shop C · " + nq[0]!.question);
   assert.equal(docItemQuestion(party, "CO-1", "").question, itemQuestion(party, "CO-1").question);
+  // 12-04 真机：按单问的题带单号（共用判定的 refs；开始卡用页面的单号补），看得出问的是哪张；中途那张前面已有单据标题，不再写一遍
+  const withRefs = itemsOfCheck({ groups: [{ group: "book", items: [
+    { key: "d", kind: "detail", subject: "detail|x", label: "Shop D", state: "open", docs: ["D1"], refs: ["W5C6-1203-05"], options: [{ code: "amount_only" }, { code: "skip" }] },
+    { key: "p", kind: "payment", subject: "purchase|T", label: "Shop E", state: "open", docs: ["D1", "D2", "D3", "D4"], refs: ["A1", "A2", "A3", "A4"], options: [{ code: "cash" }, { code: "credit" }] },
+  ] }] });
+  const rq = withRefs.map((i) => itemQuestion(i, "CO-1"));
+  assert.equal(rq[0]!.question, `${op.precheck.kind.detail} · W5C6-1203-05 · Shop D`);
+  assert.deepEqual(rq[0]!.options.map((o) => o.label), [op.option.amountOnly, op.option.notEntered]);
+  assert.equal(rq[1]!.question, `${op.precheck.kind.payment} · A1, A2, A3… · Shop E`);
+  assert.equal(docItemQuestion(withRefs[0]!, "CO-1", "W5C6-1203-05 · Shop D").question, `W5C6-1203-05 · Shop D · ${op.precheck.kind.detail}`);
+  const startItems = itemsOfNeeded([
+    { doc_id: "A", state: "choose", needed: [{ kind: "detail", subject: "S9", label: "Shop F", options: [{ code: "amount_only" }, { code: "skip" }] }] },
+    { doc_id: "B", state: "choose", needed: [{ kind: "detail", subject: "S9", label: "Shop F", options: [] }] },
+  ] as any, (id) => ({ A: "R-1", B: "R-2" } as Record<string, string>)[id] ?? "");
+  assert.deepEqual(startItems[0]!.refs, ["R-1", "R-2"]);
+  assert.equal(itemQuestion(startItems[0]!, "CO-1").question, `${op.precheck.kind.detail} · R-1, R-2 · Shop F`);
   // 11-20 线上代录 H3：只能搜的物料题（没有选项）带预选 current 与 search，题里有「新建」（推荐）且「其他」接服务端搜索；
   // 「其他」只打字、没从列表点一条不算答了（服务端只认编码，打字会 417）
   const h3 = itemsOfNeeded([{ doc_id: "I:LI-1", state: "choose", needed: [

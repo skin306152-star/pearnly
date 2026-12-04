@@ -151,7 +151,7 @@ export function askQuestionsOf(card: GuideCardData, company = ""): AskQuestion[]
     const label = question.title_params?.label ?? "";
     const preselect = preselectOf(question);
     const options = (question.options ?? []).map((option) => ({
-      label: optionText(option),
+      label: optionText(option, question.kind),
       value: option.code,
       ...(option.note ? { description: option.note } : {}),
       ...(option.code === preselect ? { recommended: true } : {}),
@@ -179,10 +179,10 @@ export function guideAnswersOf(card: GuideCardData, result: AskResult): GuideAns
   card.questions.forEach((question, index) => {
     const answer = result.answers[index];
     if (!answer || answer.skipped || answer.not_asked) return;
-    const picked = (question.options ?? []).find((option) => answer.labels.includes(optionText(option)));
+    const picked = (question.options ?? []).find((option) => answer.labels.includes(optionText(option, question.kind)));
     // 大列表题在「其他」里从服务端搜出来选的交编码；允许自己填的题交填的字
     // 带 entry 的选项交「码:数」（光交码服务端拒）
-    const entered = picked?.entry ? answer.entries?.[optionText(picked)] : undefined;
+    const entered = picked?.entry ? answer.entries?.[optionText(picked, question.kind)] : undefined;
     const value = picked ? (picked.entry ? (entered ? `${picked.code}:${entered}` : "") : picked.code)
       : (question.search && answer.code ? answer.code : question.free ? (answer.other ?? "").trim() : "");
     if (value) out.push({ key: question.key, value });

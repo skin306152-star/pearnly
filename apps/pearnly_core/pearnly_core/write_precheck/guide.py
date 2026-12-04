@@ -70,7 +70,7 @@ def _question(item: Mapping[str, Any]) -> Dict[str, Any]:
         order = {str(option.get("code") or ""): index for index, option in enumerate(item.get("options") or ())}
         options.sort(key=lambda option: order.get(option["code"], 0))
     question = {"key": item["key"], "kind": item["kind"], "group": item["group"], "tier": tier,
-                "title_key": item.get("title_key") or f"guide.q.{item['kind']}", "title_params": {"label": item.get("label") or "",
+                "title_key": item.get("title_key") or f"guide.q.{item['kind']}", "title_params": {"label": c.shown_label(item),
                                                                        "count": len(item.get("docs") or ())},
                 "docs": list(item.get("docs") or ()), "count": len(item.get("docs") or ()),
                 "options": options, "preselected": item.get("value") or "" if recommend else "",
