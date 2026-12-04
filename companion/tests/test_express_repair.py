@@ -76,7 +76,8 @@ def book(tmp_path):
     return folder
 
 
-def _sale(folder, number, *, head=True, lines=True, vat=True, user="BIT9", srv="1", status="N", item="A1", cost=50):
+def _sale(folder, number, *, head=True, lines=True, vat=True, user="BIT9", srv="1", status="N", item="A1", cost=50,
+          revenue="41-01-00-00"):
     """Express 原样存一张现销 HS：单据、库存卡、凭证头、5 行分录（成本 8/9 在前）、税行。"""
     descr = f"ขายสดให้ ลูกค้า จำกัด"
     _add(folder, "ARTRN", {"RECTYP": "1", "DOCNUM": number, "DOCDAT": DAY, "CUSCOD": "C01", "NETAMT": 107, "NETVAL": 100,
@@ -84,7 +85,7 @@ def _sale(folder, number, *, head=True, lines=True, vat=True, user="BIT9", srv="
     _add(folder, "STCRD", {"DOCNUM": number, "STKCOD": item, "XTRNVAL": -cost})
     if lines:
         for seq, acc, side, amt in (("8", "51-01-00-00", "0", cost), ("9", "14-01-03-00", "1", cost),
-                                    ("2", "11-01-01-00", "0", 107), ("5", "41-01-00-00", "1", 100),
+                                    ("2", "11-01-01-00", "0", 107), ("5", revenue, "1", 100),
                                     ("6", "21-03-03-00" if srv != "2" else "11-05-04-03", "1", 7)):
             _add(folder, "GLJNLIT", {"VOUCHER": number, "SEQIT": seq, "VOUDAT": DAY, "ACCNUM": acc, "DESCRP": descr,
                                      "TRNTYP": side, "AMOUNT": amt, "CHGDAT": DAY, "CHGTIM": "1001"})
@@ -179,8 +180,7 @@ def test_lost_lines_are_written_from_the_books_own_history_once_the_prefix_is_pr
 def test_a_prefix_with_one_wrong_answer_in_its_history_is_not_proven(book, monkeypatch):
     for i in range(1, R.CERTIFY + 3):
         _sale(book, f"HS00001{i:02d}")
-    _sale(book, "HS0000150", cost=0)                # 同对方同物料，但这张 Express 记的科目换了 → 回放会答错
-    _add(book, "GLJNLIT", {"VOUCHER": "HS0000150", "SEQIT": "2", "ACCNUM": "11-01-02-00", "TRNTYP": "0", "AMOUNT": 1})
+    _sale(book, "HS0000150", revenue="41-02-00-00")   # 同对方同物料、借贷平，但这张 Express 记的收入科目换了 → 回放会答错
     since = _window(book)
     _sale(book, "HS0000200", lines=False)
     assert _run(book, since, monkeypatch) == []
@@ -294,4 +294,32 @@ def test_an_unbalanced_voucher_that_is_not_one_line_short_is_left_alone(book, mo
     _drop_line(book, "HS0000201", "6")              # 丢了两行：不补
     _sale(book, "HS0000202")
     _add(book, "GLJNLIT", {"VOUCHER": "HS0000202", "SEQIT": "2", "ACCNUM": "11-01-01-00", "TRNTYP": "0", "AMOUNT": 3})   # 多一行人手记的：不补
+    assert _run(book, since, monkeypatch) == []
+
+
+def test_a_voucher_express_rolled_back_is_written_back_from_its_deleted_head_and_the_proven_lines(book, monkeypatch):
+    for i in range(1, R.CERTIFY + 3):
+        _sale(book, f"HS00001{i:02d}")
+    since = _window(book)
+    _sale(book, "HS0000300", head=False, lines=False)   # 12-04 晚 RR0000529：头写了又删、分录没有，单据 / 库存卡 / 税行都在
+    _add(book, "GLJNL", {"JNLTYP": "03", "VOUDAT": DAY, "VOUCHER": "HS0000300", "DESCRP": "ขายสดให้ ลูกค้า จำกัด", "TRNSTAT": "P",
+                         "DOCSTAT": "N", "CREBY": "BIT9", "CREDAT": DAY, "USERID": "BIT9", "CHGDAT": DAY}, deleted=True)
+    assert _run(book, since, monkeypatch) == ["HS0000300: voucher"]
+    heads = [v for d, v in _all(book, "GLJNL") if v["VOUCHER"].strip() == "HS0000300" and not d]
+    assert len(heads) == 1 and heads[0]["DESCRP"].strip() == "ขายสดให้ ลูกค้า จำกัด"
+    assert len([1 for d, v in _all(book, "GLJNLIT") if v["VOUCHER"].strip() == "HS0000300" and not d]) == 5
+
+
+def test_a_rolled_back_voucher_whose_stock_card_is_gone_too_is_a_half_document_and_left_alone(book, monkeypatch):
+    for i in range(1, R.CERTIFY + 3):
+        _sale(book, f"HS00001{i:02d}")
+    since = _window(book)
+    _sale(book, "HS0000301", head=False, lines=False)
+    _add(book, "GLJNL", {"VOUCHER": "HS0000301", "CREBY": "BIT9", "DOCSTAT": "N"}, deleted=True)
+    t = dbf.Table(str(book / "STCRD.DBF"), codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    for r in t:
+        if r["DOCNUM"].strip() == "HS0000301":
+            dbf.delete(r)
+    t.close()
     assert _run(book, since, monkeypatch) == []
