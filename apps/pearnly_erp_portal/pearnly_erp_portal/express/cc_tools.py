@@ -549,15 +549,14 @@ def _unsubmitted_rows(names, search="") -> list:
 
 
 def _unsubmitted_search(companies, search) -> list:
-    """按票号 / 对方查：这几家公司还等着提交的收单记录（代录待录清单里的那种）。看谁的与查已提交单据同一规则
-    （`guard.scope_filters`：管理员看全公司，员工看本人放进来的，主会话 12-04 定 A）。
-    12-04 真机：单子在代录待录清单里，CC 按单号只查已提交的单据，回「没有找到」——查单这一步自己带上它们，第一次就答对。"""
+    """按票号 / 对方查：本人放进这几家公司、还等着提交的收单记录（代录待录清单里的那种，`express.operator._intake_rows`）。
+    识别好还没确认的是本人草稿，一律只查本人的（管理员也一样；同代录 ``I:`` 只认本人，主会话 12-04 定 A）；确认后成了单据
+    （``P:`` / ``S:``）才按单据的范围看全公司。12-04 真机：单子在代录待录清单里，CC 按单号只查已提交的单据，回「没有找到」——
+    查单这一步自己带上它们，第一次就答对。"""
     from pearnly_erp_portal.integrations import intake
 
-    filters = {"source": intake.SOURCE_CC, "status": intake.READY, "company": ["in", list(companies) or [""]]}
-    owner = guard.scope_filters().get("owner")
-    if owner:
-        filters["sent_by"] = owner
+    filters = {"source": intake.SOURCE_CC, "status": intake.READY, "company": ["in", list(companies) or [""]],
+               "sent_by": frappe.session.user}
     names = frappe.get_all(intake.DOCTYPE, filters=filters, pluck="name", order_by="creation desc",
                            limit_page_length=SEARCH_INTAKE_MAX)
     return _unsubmitted_rows(names, search)

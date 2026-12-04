@@ -672,11 +672,12 @@ class ListTests(unittest.TestCase):
 
     def test_a_search_by_number_also_finds_recognized_files_still_waiting_to_be_entered(self):
         # 12-04 真机第 5 任（op_81difm6tlg）：W5NEW-1204-01 在代录待录清单里（收单记录，还没提交），CC 按单号只查已提交的单据，
-        # 回「没有找到」——按单号查也带上还等着提交的收单记录。看谁的与查已提交单据同一规则（`guard.scope_filters`，主会话
-        # 12-04 定 A）：管理员看全公司（同事放进来的也查得到），员工只看本人的；已提交的、对不上的不带
+        # 回「没有找到」——按单号查也带上还等着提交的收单记录。识别好还没确认的是本人草稿，一律只查本人的
+        # （管理员也一样，同代录 I: 只认本人，主会话 12-04 定 A）；已提交的、对不上的不带
         STATE.db.table("ERP LINE Intake").update({
             "LI-7": {"name": "LI-7", "source": "cc", "session_id": "s9", "sent_by": "staff@x", "status": "ready", "company": "CO-1"},
             "LI-8": {"name": "LI-8", "source": "cc", "session_id": "s9", "sent_by": "other@x", "status": "ready", "company": "CO-1"},
+            "LI-10": {"name": "LI-10", "source": "cc", "session_id": "s9", "sent_by": "boss@x", "status": "ready", "company": "CO-1"},
             "LI-9": {"name": "LI-9", "source": "cc", "session_id": "s9", "sent_by": "staff@x", "status": "confirmed", "company": "CO-1"}})
         stub = types.ModuleType("pearnly_erp_portal.integrations.intake")
         stub.DOCTYPE, stub.SOURCE_CC, stub.READY = "ERP LINE Intake", "cc", "ready"
@@ -686,16 +687,16 @@ class ListTests(unittest.TestCase):
         patcher = mock.patch.dict(sys.modules, {"pearnly_erp_portal.integrations.intake": stub})
         patcher.start()
         self.addCleanup(patcher.stop)
-        # 管理员（boss@x）：同事放进来的也查得到
+        # 管理员（boss@x）：也只查得到本人放进来的，同事还没确认的不出现
         out = call(tools.list_documents, search="w5new-1204-01")
         self.assertEqual(out["documents"], [])
-        self.assertEqual(sorted(row["doc_id"] for row in out["recognized_not_submitted"]), ["I:LI-7", "I:LI-8"])
+        self.assertEqual(sorted(row["doc_id"] for row in out["recognized_not_submitted"]), ["I:LI-10"])
         self.assertEqual(out["recognized_not_submitted"][0] | {"doc_id": "I:LI-7"},
                          {"doc_id": "I:LI-7", "kind": "purchase", "company": "CO-1", "invoice_no": "W5NEW-1204-01",
                           "date": "2026-12-04", "party": "Supplier W", "total": "321.00"})
         self.assertNotIn("recognized_not_submitted", call(tools.list_documents, search="NOPE-1"))  # 对不上的不带
-        self.assertEqual(len(call(tools.list_documents, search="Supplier W")["recognized_not_submitted"]), 2)  # 按对方也认
-        # 员工（staff@x）：只看本人放进来的，同事的查不到
+        self.assertEqual(len(call(tools.list_documents, search="Supplier W")["recognized_not_submitted"]), 1)  # 按对方也认
+        # 员工（staff@x）：同样只看本人放进来的，同事的查不到
         frappe.session.user = "staff@x"
         found = call(tools.list_documents, search="W5NEW-1204-01", company="CO-1")["recognized_not_submitted"]
         self.assertEqual([row["doc_id"] for row in found], ["I:LI-7"])
