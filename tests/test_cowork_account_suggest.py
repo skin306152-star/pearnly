@@ -1,6 +1,6 @@
 """科目建议 B + C（用户 2026-10-13 批准，10-15 施工）：要人选费用科目时先给最多 2 个建议，仍要会计员确认一次。
 
-- 纯匹配（`push/express/account_suggest.py`）：只挑这套账科目表里的费用类科目（两种真实编号形状 ``5320-01`` 与
+- 纯匹配（`pearnly_core/write_precheck/account_suggest.py`）：只挑这套账科目表里的费用类科目（两种真实编号形状 ``5320-01`` 与
   ``53-20-01-00``，没报类型的按编号大类）；会计员在对话里说的类别排第一，其次这家供应商近 12 个月常用的，再次名称与大类；
 - 历史汇总的校验与按卖方取（`readback/history_rules.py`）；
 - 历史的读取与存放（`readback/history.py`）：按需请求、按连接 + 账套存、一天内不重读、电脑离线 / 旧版安静降级、读失败
@@ -27,7 +27,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 for _name in [n for n in sys.modules if n.split(".")[0] == "pearnly_cowork"]:
     del sys.modules[_name]
 
-from pearnly_cowork.push.express import account_suggest as S  # noqa: E402
+from pearnly_core.write_precheck import account_suggest as S  # noqa: E402
 from pearnly_core.express_rules.push import choices as choice_rules  # noqa: E402
 from pearnly_cowork.readback import contracts as readback_contracts  # noqa: E402
 from pearnly_cowork.readback import history_rules as R  # noqa: E402

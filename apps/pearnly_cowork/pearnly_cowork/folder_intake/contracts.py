@@ -194,7 +194,7 @@ def applicable(direction: str, posting_kind: str) -> List[str]:
 
 def income_account(row: Any) -> bool:
     """科目表里能作收入科目的一行：有 Express 科目类型（GROUP）按类型 4，没报类型的按编号首位 4（同费用类按 5 的认法，
-    `push.express.account_suggest.expense`）。"""
+    共用 `write_precheck/account_suggest` 的 expense）。"""
     if not isinstance(row, Mapping):
         return False
     code = str(row.get("code") or "").strip()

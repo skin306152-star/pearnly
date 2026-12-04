@@ -199,6 +199,24 @@ class VatHistory(Precheck):
             self.assertEqual(self.precheck._preselect(question, [], {}, self.row, {}), expected)
 
 
+class AccountSuggest(Precheck):
+    def test_the_purchase_expense_account_is_suggested_from_the_document_like_cowork(self):
+        """12-04 拼车：写入计划前的题卡问科目只出「其他」——ERP 对进项费用科目没有任何预选。改用共用 `account_suggest`
+        （同 Cowork）：票面品名 / 卖方名对得上的费用科目作推荐（来源 suggested，卡上标推荐、不勾选）；对不上、销项收入科目照旧不给。"""
+        raw = {"kind": "account", "subject": "purchase|0105555000011", "options": [], "label": "ร้าน A"}
+        chart = [{"code": "5320-01", "name": "ค่าน้ำมันเชื้อเพลิง", "type": "5"}, {"code": "5330-01", "name": "ค่าเครื่องเขียน", "type": "5"},
+                 {"code": "1110-01", "name": "เงินสด", "type": "1"}]
+        data = {"reported_accounts": chart}
+        body = {"direction": "purchase", "party": {"name": "ปตท. สาขา 1"}, "items": [{"name": "ดีเซล"}]}
+        with mock.patch.object(self.precheck.facts, "reported", lambda d: d or {}):
+            self.assertEqual(self.precheck._preselect(raw, chart, data, self.row, body),
+                             ("5320-01", card.SUGGESTED, self.precheck.NOTE_ACCOUNT_NAME))
+            plain = {**body, "party": {"name": "ร้าน B"}, "items": [{"name": "ABC"}]}
+            self.assertEqual(self.precheck._preselect(raw, chart, data, self.row, plain), ("", "", ""))
+            sales = {**body, "direction": "sales"}
+            self.assertEqual(self.precheck._preselect({**raw, "subject": "revenue"}, chart, data, self.row, sales), ("", "", ""))
+
+
 class PosDay(Precheck):
     """收银日汇总：写入那条准备先停「是不是增值税登记户」，再停「免税商品怎么写」，最后才到收款科目。判定一遍列出。"""
 

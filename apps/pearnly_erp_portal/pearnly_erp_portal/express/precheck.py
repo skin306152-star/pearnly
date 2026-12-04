@@ -35,6 +35,7 @@ from pearnly_core.express_rules.push import common as receipt_rules
 from pearnly_core.express_rules.push import choices as choice_rules
 from pearnly_core.express_rules.push import service_vat as service_vat_rules
 from pearnly_core.express_rules.targets import account_match
+from pearnly_core.write_precheck import account_suggest
 from pearnly_core.write_precheck import contracts as card
 from pearnly_core.write_precheck import preselect
 
@@ -314,6 +315,12 @@ def _preselect(raw, rows, data, company_row, body, doctype="", name=""):
     if kind == "vat":
         value, from_history = preselect.vat_from_history(raw.get("history"))
         return (value, card.HISTORY, NOTE_VAT_HISTORY) if from_history else (value, card.RULE, NOTE_VAT_EXPENSE)
+    if kind == "account" and body.get("direction") == "purchase":
+        # 进项费用科目：同 Cowork（`account_suggest`，票面品名、卖方名与科目名、常见费用类确定性匹配）给建议，第一个作推荐；
+        # ERP 没有这家供应商的 Express 科目历史可用，只按名称与大类（12-04 拼车：写入计划前的题卡只出「其他」）
+        found = account_suggest.suggest({"items": body.get("items") or [], "seller_name": (body.get("party") or {}).get("name")},
+                                        accounts=_accounts(data))
+        return (found[0]["code"], card.SUGGESTED, NOTE_ACCOUNT_NAME) if found else ("", "", "")
     if kind == "receipt":
         value = preselect.receipt_account(raw.get("label"), _accounts(data))
         return (value, card.RULE, NOTE_ACCOUNT_NAME) if value else ("", "", "")

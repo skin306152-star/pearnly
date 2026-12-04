@@ -25,7 +25,7 @@ from pearnly_cowork.push import choices as choice_store
 from pearnly_cowork.push.application.provenance import original_history
 from pearnly_cowork.push.automation import rules as automation_rules
 from pearnly_cowork.push.automation import service as automation_service
-from pearnly_cowork.push.express import account_suggest
+from pearnly_core.write_precheck import account_suggest
 from pearnly_core.express_rules.push import choices as choice_rules
 from pearnly_cowork.push.express import decide as decide_rules
 from pearnly_cowork.push.express import goods_posting
@@ -714,7 +714,7 @@ def _planned(doc, loaded, found, posting_kind, decision, today, trial=None):
 
 
 def _suggest(needed, connection, account_set, fields, config, *, hint=None, refresh=False):
-    """要人选费用科目的项带上 ``suggested`` ``[{code, name, source, reason}]``（`push.express.account_suggest`：会计员说的
+    """要人选费用科目的项带上 ``suggested`` ``[{code, name, source, reason}]``（`pearnly_core.write_precheck.account_suggest`：会计员说的
     类别、这家供应商近 12 个月的常用科目、名称与大类，确定性匹配）。回 (历史的状况, 要不要提交)。
 
     历史经钩子 ``cowork_push_account_history`` 取（`readback.history.for_push`；push 域不导入它，同 `_fixed`）：

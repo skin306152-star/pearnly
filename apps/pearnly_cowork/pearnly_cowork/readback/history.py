@@ -1,5 +1,5 @@
 """科目建议 B（2026-10，用户 10-13 批准）：一本 Express 账套近 12 个月「供应商 → 常用科目」的次数，给推送时要人选的
-费用科目排建议（`push.express.account_suggest`）。
+费用科目排建议（共用 `write_precheck/account_suggest`）。
 
 - 推送服务经钩子 ``cowork_push_account_history`` 取（:func:`for_push`）；push 域不导入本域（readback 依赖 push），
   与 `cowork_push_fixed_choices` 同一做法。

@@ -384,7 +384,7 @@
 				label: __(`cowork.choice.${value}`)}))};
 		}
 		const rows = item.kind === "item" ? (item.expense ? view.options?.products_all : view.options?.products) : view.options?.accounts;
-		// 费用科目的建议（服务端 `push.express.account_suggest`）排在清单最前、预选第一项；仍要点「保存」才算选定。
+		// 费用科目的建议（服务端 `pearnly_core.write_precheck.account_suggest`）排在清单最前、预选第一项；仍要点「保存」才算选定。
 		const suggested = (item.suggested || []).filter(row => row?.code);
 		const first = new Set(suggested.map(row => row.code));
 		const ordered = [...suggested, ...(rows || []).filter(row => !first.has(row.code))];
