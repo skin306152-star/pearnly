@@ -1282,6 +1282,13 @@ def run_poll_loop(
                 shared_write.recover_leftovers()
         except Exception:
             log.exception("leftover write recovery failed")
+        try:   # 上次退出前还排着的 Express 丢行补齐（落盘清单）：照记下的起点重新排一轮
+            from . import cdx_reindex, express_repair
+
+            if cdx_reindex.runner_available():
+                express_repair.resume()
+        except Exception:
+            log.exception("pending express repair resume failed")
         while not should_stop():
             if on_tick:
                 on_tick()  # 盖存活时标(在本拍任何阻塞调用之前)→ 看门狗据此判卡死

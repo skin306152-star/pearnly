@@ -342,3 +342,71 @@ def test_two_documents_with_the_same_number_are_left_alone(book, monkeypatch):
     _add(book, "ARTRN", {"RECTYP": "1", "DOCNUM": "HS0000220", "DOCDAT": DAY, "CUSCOD": "C01", "NETAMT": 107, "NETVAL": 100,
                          "VATAMT": 7, "DOCSTAT": "N", "VATDAT": DAY, "SRV_VATTYP": "1", "USERID": "PEARNLY", "CHGDAT": DAY})
     assert _run(book, since, monkeypatch) == []       # 撞号：两张的凭证混在一起，不判
+
+
+# ── 排着的补齐落盘（主会话 12-04：CC 中途退出不能永久漏补） ───────────────────────────────────────────────
+
+
+class _Timer:
+    made: list = []
+
+    def __init__(self, delay, fn, args=()):
+        self.delay, self.fn, self.args, self.daemon = delay, fn, args, False
+        _Timer.made.append(self)
+
+    def start(self):
+        pass
+
+    def cancel(self):
+        pass
+
+    def fire(self):
+        self.fn(*self.args)
+
+
+@pytest.fixture
+def pending(tmp_path, monkeypatch):
+    monkeypatch.setattr(R, "PENDING_FILE", tmp_path / "express_repair_pending.json")
+    monkeypatch.setattr(R.threading, "Timer", _Timer)
+    monkeypatch.setattr(R, "_timers", {})
+    _Timer.made = []
+    return tmp_path / "express_repair_pending.json"
+
+
+def test_a_repair_still_waiting_when_cc_exits_is_done_after_the_restart_and_only_once(book, pending, monkeypatch):
+    scans = []
+    monkeypatch.setattr(R, "run", lambda account_dir, since, mine, **k: scans.append((since, mine)) or ["IV0000162: lines"])
+    R._schedule(book, {"GLJNL": 40, "GLJNLIT": 200}, {"GLJNLIT": {201, 202}})
+    assert R._pending_load()[str(book)]["since"] == {"GLJNL": 40, "GLJNLIT": 200}
+    R._timers.clear()                       # CC 退出：排着的计时器没了，文件还在
+    _Timer.made = []
+    assert R.resume(delay=0) == [str(book)]
+    _Timer.made[-1].fire()
+    assert scans == [({"GLJNL": 40, "GLJNLIT": 200}, {"GLJNLIT": {201, 202}})]
+    assert R._pending_load() == {}          # 补完删条目
+    _Timer.made = []
+    assert R.resume(delay=0) == [] and _Timer.made == []   # 再启动不重复
+
+
+def test_the_next_write_merges_with_what_was_left_on_disk(book, pending, monkeypatch):
+    R._schedule(book, {"GLJNL": 40}, {"GLJNL": {41}})
+    R._timers.clear()                       # 退出没补
+    R._schedule(book, {"GLJNL": 90}, {"GLJNL": {91}})   # 重启后下一次照写
+    timer = _Timer.made[-1]
+    assert timer.args[1] == {"GLJNL": 40} and timer.args[2] == {"GLJNL": {41, 91}}
+
+
+def test_a_round_that_gives_up_or_was_overtaken_keeps_the_entry(book, pending, monkeypatch):
+    def busy(*a, **k):
+        raise R.Later(["IV1: lines"])
+
+    monkeypatch.setattr(R, "run", busy)
+    R._schedule(book, {"GLJNL": 40}, {})
+    R._fire(book, {"GLJNL": 40}, {}, R.RETRIES - 1, 1)   # 最后一次也被人占着：留给下一轮
+    assert str(book) in R._pending_load()
+    monkeypatch.setattr(R, "run", lambda *a, **k: [])
+    R._schedule(book, {"GLJNL": 50}, {})                  # 又有照写并进来（序号变了）
+    R._fire(book, {"GLJNL": 40}, {}, 0, 1)               # 旧的那一轮做完：不删新并进来的
+    assert R._pending_load()[str(book)]["seq"] == 2
+    _Timer.made[-1].fire()
+    assert R._pending_load() == {}
