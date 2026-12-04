@@ -8,7 +8,8 @@ Cowork 改识别结果同样能用）真页面：题卡逐题点 → 复核卡�
 from __future__ import annotations
 
 import cowork_cc_guide_docs_lib as lib
-from cc_guide_review_lines_lib import answer_questions, edit_review, press_confirm
+from cc_guide_review_lines_lib import answer_questions, edit_review, edit_then_press, press_confirm
+from cc_lib import placed_case
 
 TITLE = "Cowork 版 CC 采购引导复核卡：加一行填好、再加一行删掉 → 确定 → 新行的题 → 回到复核；单据主页明细是留下的那一行"
 BUSINESS = "purchase"
@@ -24,7 +25,9 @@ def steps(params, camera_code=None):
                                    ["fill", "lines.0.unit_price", "100"], ["fill", "lines.0.amount", "100"], ["add"], ["remove", 1]],
                         shot="1-lines")
     # 加删行之后先填票面（引擎转成 at=fill，主按钮「确定」）：确定后新行的题（入不入账）在判定卡上问，再回复核「立即录入」
-    return [*base[:2], lines, press_confirm("加完确定"), answer_questions()]
+    # 回到复核后改说明、不失焦直接点「写入」（手机触屏同样）：最后这一改要先交、再写入（12-04 真机 C2）
+    return [*base[:2], lines, press_confirm("加完确定"), answer_questions(),
+            edit_then_press("改完马上写入", "lines.0.description", " C2", shot="2-written")]
 
 
 def judge(params, results, camera_code=None):
@@ -37,7 +40,9 @@ def judge(params, results, camera_code=None):
         {"case": "加完点「确定」不写：新行的题在判定卡上问，答完回到复核", "seen": {"next": by.get("加完确定"), "asked": by.get("判定卡")},
          "ok": not (by.get("加完确定") or {}).get("result") and bool((by.get("判定卡") or {}).get("review"))
          and not (by.get("判定卡") or {}).get("stuck")},
-        *lib.judge(params, results, camera_code)[:1],
+        {"case": "改说明后不失焦当场点「写入」：先交这一格、再写入成功（手机点按钮不一定失焦）", "seen": by.get("改完马上写入"),
+         "ok": (by.get("改完马上写入") or {}).get("typed") == "flow extra C2" and (by.get("改完马上写入") or {}).get("status") == "done"},
+        placed_case("写入", by.get("改完马上写入") or {}),
     ]
 
 
@@ -50,8 +55,8 @@ fields = (pages[0].get("fields") or {{}}) if pages else {{}}
 print(json.dumps({{"items": [{{k: row.get(k) for k in ("name", "qty", "price", "subtotal")}} for row in fields.get("items") or []]}}, default=str))
 """)
     return [
-        {"case": "单据主页上的明细就是卡上留下的那一行（加的写回主页，删掉的那行不在）", "seen": items,
-         "ok": items.get("items") == [{"name": "flow extra", "qty": "1", "price": "100", "subtotal": "100"}]},
+        {"case": "单据主页上的明细就是卡上留下的那一行（加的写回主页，删掉的那行不在，写入前最后那一改也在）", "seen": items,
+         "ok": items.get("items") == [{"name": "flow extra C2", "qty": "1", "price": "100", "subtotal": "100"}]},
     ]
 
 

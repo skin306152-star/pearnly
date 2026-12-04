@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import erp_cc_guide_documents_lib as documents_lib
 import erp_cc_guide_documents_manual_lib as lib
-from cc_guide_review_lines_lib import answer_questions, edit_review, press_confirm
+from cc_guide_review_lines_lib import answer_questions, edit_review, press_confirm, try_refused
 
 TITLE = "ERP 版 CC「单据」手工新建采购：空白票在复核卡上填（加行 / 删行）→ 确定 → 判定卡 → 写入；网页列表里已提交、行一致、可作废"
 SUPPLIER, TAX = "flow manual supplier", "9999999999994"
@@ -26,6 +26,7 @@ def steps(params, camera_code=None):
                               ["add"], ["fill", "lines.0.description", "flow pen"], ["fill", "lines.0.qty", "3"],
                               ["fill", "lines.0.unit_price", "20"], ["add"], ["fill", "lines.1.description", "flow drop"],
                               ["remove", 1]], shot="1-filled"),
+        try_refused("数量填字母", "lines.0.qty", "abc"),
         press_confirm("填完确定"),
         answer_questions(),
         press_confirm("写入", wait_for="result", shot="2-result"),
@@ -43,6 +44,10 @@ def judge(params, results, camera_code=None):
         {"case": "复核卡上填好单号、供应商、税号，加一行填说明 / 数量 / 单价，再加一行删掉：最后一行、不挡写入", "seen": filled,
          "ok": bool(filled.get("ok")) and filled.get("lines") == 1 and bool(filled.get("enabled"))
          and not any(d.get("blocking") for d in filled.get("docs") or [])},
+        {"case": "数量填字母：服务端拒收，卡上说「单号、日期或金额有误」，格子回到原来的数，不出「处理出错」（12-04 真机 E9）",
+         "seen": by.get("数量填字母"),
+         "ok": (by.get("数量填字母") or {}).get("said") == "单号、日期或金额有误" and (by.get("数量填字母") or {}).get("after") == "3"
+         and not (by.get("数量填字母") or {}).get("errors")},
         {"case": "填完点「确定」不写：接着出判定卡（或没有题直接到复核）", "seen": nexted,
          "ok": bool(nexted.get("clicked")) and nexted.get("status") not in ("done", "failed") and not nexted.get("result")},
         {"case": "判定卡逐题点完回到复核卡，主按钮是「写入」", "seen": asked,

@@ -69,6 +69,30 @@ def press_confirm(name: str, wait_for: str = "card", shot: str = ""):
     return {**step, "shot": True, "file": shot} if shot else step
 
 
+def try_refused(name: str, field: str, value: str):
+    """在一格里填一个写不进账本的值、回车：服务端拒收，卡上说原因，格子回到原来的值（12-04 真机 E9：数量填 abc 被收下、后面全出错）。"""
+    return {"name": name, "js": JS + HELP +
+            "await until(()=>card()?.querySelector('[data-slot=\"cc-guide-review\"][data-source=\"documents\"]')&&idle(),200); await sleep(300); "
+            f"const e=cell({json.dumps(field)}); if(!e||e.tagName!=='INPUT') return {{error:'no input'}}; const before=e.value; "
+            f"e.focus(); setVal(e,{json.dumps(value)}); await sleep(150); e.dispatchEvent(new KeyboardEvent('keydown',{{key:'Enter',bubbles:true}})); "
+            "const fail=()=>card()?.querySelector('[data-slot=\"cc-ask-failure\"]')?.innerText.trim()||''; await until(fail,80); await until(()=>idle(),80); await sleep(300); const said=fail(); "
+            f"return {{before, after: cell({json.dumps(field)})?.value, said: said||'', errors: (card()?.innerText||'').includes('处理出错')}};"}
+
+
+def edit_then_press(name: str, field: str, append: str, shot: str = ""):
+    """改一格后不失焦、不回车，当场点主按钮（同手机触屏点「写入」：点按钮不一定让输入框失焦；12-04 真机 C2「最后一改没进写入」）。
+    页面应先把这一格交掉、再用改完的那一版写入；回点之前格里的值、结果卡与卡片位置。"""
+    step = {"name": name, "js": JS + HELP +
+            "await until(()=>card()?.querySelector('[data-slot=\"cc-guide-review\"][data-source=\"documents\"]')&&idle(),200); await sleep(500); "
+            f"const e=cell({json.dumps(field)}); if(!e||e.tagName!=='INPUT') return {{error:'no input'}}; "
+            f"e.focus(); setVal(e, e.value+{json.dumps(append)}); const typed=e.value; "
+            "const b=card()?.querySelector('[data-slot=\"cc-guide-confirm\"]'); const label=b?b.innerText.trim():''; b?.click(); "
+            "await until(()=>card()?.querySelector('[data-slot=\"cc-guide-result\"]'),240); await sleep(1200); "
+            "const res=card()?.querySelector('[data-slot=\"cc-guide-result\"]'); "
+            "return {typed, label, clicked: !!b, status: card()?.dataset.status||'', result: res?.dataset.result||'', text: res?.innerText||'', place: placed(card())};"}
+    return {**step, "shot": True, "file": shot} if shot else step
+
+
 def answer_questions(name: str = "判定卡"):
     """判定卡（第 1 期那张卡）一页一题：有推荐点推荐，没有点第一项，点「下一步 / 提交」，直到卡不再是问题卡（没有题直接回）。"""
     return {"name": name, "js": JS + HELP +
