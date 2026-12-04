@@ -512,6 +512,9 @@ def _conversation_documents() -> dict:
             push.SALES: sorted({row.sales_document for row in rows if row.get("sales_document")})}
 
 
+SEARCH_INTAKE_MAX = 200  # 按单号查时看的收单记录上限（同 `express.operator.INTAKE_MAX`）
+
+
 def _conversation_unsubmitted(companies) -> list:
     """本对话附件识别出、还没提交成单据的收单记录（``erp_list_documents`` 的 ``recognized_not_submitted``）：11-20 线上代录 H3，
     开始前卡片已列出这张票，CC 只查已提交的单据，两次说「还没识别成单据」。``doc_id`` 是代录用的 ``I:<记录>``。"""
@@ -524,15 +527,36 @@ def _conversation_unsubmitted(companies) -> list:
                                                     "sent_by": frappe.session.user, "status": intake.READY,
                                                     "company": ["in", list(companies) or [""]]},
                            pluck="name", order_by="creation desc", limit_page_length=CONVERSATION_DOCUMENTS_MAX)
+    return _unsubmitted_rows(names)
+
+
+def _unsubmitted_rows(names, search="") -> list:
+    """收单记录 → ``recognized_not_submitted`` 的行（还等着提交、没写进 Express）；``search`` 按票号或对方筛。"""
+    from pearnly_erp_portal.integrations import intake
+
+    wanted = str(search or "").strip().casefold()
     out = []
     for row in intake.chat_records(names) if names else []:
         if row["status"] != intake.READY or row["record"] not in names:
+            continue
+        if wanted and not any(wanted in str(row.get(key) or "").casefold() for key in ("doc_no", "party")):
             continue
         out.append({"doc_id": f"{INTAKE_DOC}:{row['record']}", "kind": row.get("direction") or "purchase",
                     "company": row.get("company") or "", "invoice_no": row.get("doc_no") or "",
                     "date": str(row.get("doc_date") or ""), "party": row.get("party") or "",
                     "total": str((row.get("totals") or {}).get("grand_total") or "")})
     return out
+
+
+def _unsubmitted_search(companies, search) -> list:
+    """按票号 / 对方查：本人放进这几家公司、还等着提交的收单记录（同代录待录清单那一处，`express.operator._intake_rows`）。
+    12-04 真机：单子在代录待录清单里，CC 按单号只查已提交的单据，回「没有找到」——查单这一步自己带上它们，第一次就答对。"""
+    from pearnly_erp_portal.integrations import intake
+
+    names = frappe.get_all(intake.DOCTYPE, filters={"source": intake.SOURCE_CC, "sent_by": frappe.session.user,
+                                                    "status": intake.READY, "company": ["in", list(companies) or [""]]},
+                           pluck="name", order_by="creation desc", limit_page_length=SEARCH_INTAKE_MAX)
+    return _unsubmitted_rows(names, search)
 
 
 def _filters(kind, companies, tool_input, only=None) -> tuple:
@@ -610,6 +634,9 @@ def list_documents(tool_input) -> str:
     total = max(total, offset + len(page))
     next_offset = offset + len(page)
     unsubmitted = _conversation_unsubmitted(companies) if only is not None and not offset else []
+    search = str(tool_input.get("search") or "").strip()
+    if search and only is None and not offset:
+        unsubmitted = _unsubmitted_search(companies, search)  # 按单号查也带上还没提交的收单记录（12-04 真机：回「没找到」）
     return direct_push.dumps({"documents": documents, "count": len(documents), "total": total, "offset": offset,
                               "next_offset": next_offset if next_offset < total else None, "scope": scope,
                               **({"recognized_not_submitted": unsubmitted} if unsubmitted else {})})
@@ -940,7 +967,9 @@ TOOLS = [
                     "conversation is about, say so in one sentence (which months) and ask the user how to handle them. "
                     "recognized_not_submitted lists the files of this conversation that are recognized but not "
                     "submitted as ERP documents yet (doc_id I:…; in operator mode they are the ones on the before-start "
-                    "card): they are recognized, so never say they are not. "
+                    "card): they are recognized, so never say they are not. A search also returns there the recognized "
+                    "files matching it that wait to be submitted and entered (not in Express yet): never say such a "
+                    "document was not found. "
                     + ROW_NOTE,
      "input_schema": {"type": "object", "properties": {
          "search": {"type": "string"}, "push_state": {"type": "string", "enum": list(PUSH_STATES)},

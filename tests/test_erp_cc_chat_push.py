@@ -626,6 +626,13 @@ class PartyAccountToolTests(unittest.TestCase):
 class ListTests(unittest.TestCase):
     def setUp(self):
         reset()
+        # 按单号查也看还等着提交的收单记录（`_unsubmitted_search`）：默认没有，要用的测试自己换
+        stub = types.ModuleType("pearnly_erp_portal.integrations.intake")
+        stub.DOCTYPE, stub.SOURCE_CC, stub.READY = "ERP LINE Intake", "cc", "ready"
+        stub.chat_records = lambda names: []
+        patcher = mock.patch.dict(sys.modules, {"pearnly_erp_portal.integrations.intake": stub})
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_this_conversation_lists_the_documents_recognized_from_its_files_whatever_their_date(self):
         # 11-10 线上压测 S1（同 Cowork）：本对话附件识别出的单不按工作月份筛、还没推过的也列；别的对话、别人传的不列
@@ -662,6 +669,30 @@ class ListTests(unittest.TestCase):
                                                         push_state="success")["documents"]], ["S:SAL-1"])
         intake.clear()
         self.assertEqual(call(tools.list_documents, this_conversation=True)["documents"], [])
+
+    def test_a_search_by_number_also_finds_recognized_files_still_waiting_to_be_entered(self):
+        # 12-04 真机第 5 任（op_81difm6tlg）：W5NEW-1204-01 在代录待录清单里（收单记录，还没提交），CC 按单号只查已提交的单据，
+        # 回「没有找到」——按单号查也带上本人还等着提交的收单记录（同待录清单那一处），别人的、已提交的、对不上的不带
+        STATE.db.table("ERP LINE Intake").update({
+            "LI-7": {"name": "LI-7", "source": "cc", "session_id": "s9", "sent_by": "boss@x", "status": "ready", "company": "CO-1"},
+            "LI-8": {"name": "LI-8", "source": "cc", "session_id": "s9", "sent_by": "other@x", "status": "ready", "company": "CO-1"},
+            "LI-9": {"name": "LI-9", "source": "cc", "session_id": "s9", "sent_by": "boss@x", "status": "confirmed", "company": "CO-1"}})
+        numbers = {"LI-7": "W5NEW-1204-01", "LI-8": "W5NEW-1204-01", "LI-9": "W5NEW-1204-01"}
+        stub = types.ModuleType("pearnly_erp_portal.integrations.intake")
+        stub.DOCTYPE, stub.SOURCE_CC, stub.READY = "ERP LINE Intake", "cc", "ready"
+        stub.chat_records = lambda names: [{"record": name, "status": "ready", "direction": "purchase", "company": "CO-1",
+                                            "doc_no": numbers[name], "doc_date": "2026-12-04", "party": "Supplier W",
+                                            "totals": {"grand_total": "321.00"}} for name in names]
+        patcher = mock.patch.dict(sys.modules, {"pearnly_erp_portal.integrations.intake": stub})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        out = call(tools.list_documents, search="w5new-1204-01")
+        self.assertEqual(out["documents"], [])
+        self.assertEqual(out["recognized_not_submitted"], [{"doc_id": "I:LI-7", "kind": "purchase", "company": "CO-1",
+                                                            "invoice_no": "W5NEW-1204-01", "date": "2026-12-04",
+                                                            "party": "Supplier W", "total": "321.00"}])
+        self.assertNotIn("recognized_not_submitted", call(tools.list_documents, search="NOPE-1"))  # 对不上的不带
+        self.assertEqual(len(call(tools.list_documents, search="Supplier W")["recognized_not_submitted"]), 1)  # 按对方也认
         listed = next(t for t in tools.TOOLS if t["name"] == "erp_list_documents")
         self.assertIn("this_conversation", listed["input_schema"]["properties"])
 
