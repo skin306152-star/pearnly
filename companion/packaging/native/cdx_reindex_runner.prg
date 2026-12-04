@@ -275,6 +275,7 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
    IF cAction == "UNDO"
       aDone := ReadLines(cUndo)
       Out("undone=" + iif(Undo(cDir, aOps, aDone, hHeads), ".T.", ".F."))
+      UndoClose(cDir, hHeads)
       RETURN
    ENDIF
    Out("ops=" + LTrim(Str(Len(aOps))))
@@ -409,6 +410,7 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
    ENDIF
    Out(iif(lConflict .OR. Left(cFail, 6) == "error=", cFail, "error=" + cFail))
    Out("undone=" + iif(Undo(cDir, aOps, aDone, hHeads), ".T.", ".F."))
+   UndoClose(cDir, hHeads)
    RETURN
 
 STATIC FUNCTION ReadLines(cFile)
@@ -984,10 +986,24 @@ STATIC PROCEDURE Release(cTable, nRec)
 
 STATIC FUNCTION Undo(cDir, aOps, aDone, hHeads)
    // 按撤销日志倒序撤回;每一步都锁行、锁内重读再改。撤不了的步骤记 undo_failed= 并回 .F.
-   LOCAL lOk := .T., i, j, aParts, cTable, nRec, aVals, nF, oErr, aOp, aBack
+   // 会改索引的每一步（关表落盘、打 / 取消删除标记、写回值）之前先「立即失败」地探表头 / 索引锁（用撤回那份额度），等不到就放弃
+   // 这一步、记 undo_failed=…index busy，不进 Harbour 不限时的锁等待（code review 1204 第 6 条：另一台 Express 卡着 CDX 锁时
+   // runner 会一直不结束，CC 取任务线程跟着卡住）。没撤干净的由 CC 留着撤销日志、下次启动只重撤这几步。
+   // 关表与表头写回不在这里：调用方先输出 undone=，再 UndoClose（等不到锁的表关表时仍可能要等，结果已先报出去）
+   LOCAL lOk := .T., i, j, aParts, cTable, nRec, aVals, nF, oErr, aOp, aBack, hStuck := { => }, cT
    s_cDir := cDir
    s_nBudgetEnd := hb_MilliSeconds() + s_nBudgetSecs * 1000   // 撤回另给一份额度：APPLY 因额度用完撞上时也要撤得完
-   CLOSE DATABASES
+   FOR EACH cT IN hb_HKeys(hHeads)               // APPLY 里撤回：先把开着的表关掉落盘（被打断的追加行写回、插索引键）
+      IF Select(cT) > 0
+         IF HeadFree(cT) .AND. IdxFree(cT)
+            dbSelectArea(cT)
+            dbCloseArea()
+         ELSE
+            hStuck[ Upper(cT) ] := .T.          // 等不到：这张表不关、不碰，它的各步都记没撤成（关表留到报完结果之后）
+            Out("undo_stuck=" + cT)
+         ENDIF
+      ENDIF
+   NEXT
    FOR i := 1 TO Len(aDone)                      // 先取写前表头(日志里最早记的那份),撤完照它写回
       aParts := hb_ATokens(aDone[ i ], "|")
       IF aParts[ 1 ] == "H" .AND. ! hb_HHasKey(hHeads, aParts[ 2 ])
@@ -1001,10 +1017,21 @@ STATIC FUNCTION Undo(cDir, aOps, aDone, hHeads)
       ENDIF
       cTable := aParts[ 2 ]
       nRec := Val(aParts[ 3 ])
+      IF hb_HHasKey(hStuck, Upper(cTable))
+         Out("undo_failed=" + aDone[ i ] + " index busy")
+         lOk := .F.
+         LOOP
+      ENDIF
       BEGIN SEQUENCE WITH {| e | Break( e ) }
          OpenTable(cDir, cTable, hHeads, -1, {})
          IF ! WaitLock(nRec)
             Out("undo_failed=" + aDone[ i ] + " lock")
+            lOk := .F.
+            BREAK
+         ENDIF
+         IF ! IdxFree(cTable)                     // 改这一行要动索引：先探，等不到就不动这一步
+            dbRUnlock(nRec)
+            Out("undo_failed=" + aDone[ i ] + " index busy")
             lOk := .F.
             BREAK
          ENDIF
@@ -1073,13 +1100,26 @@ STATIC FUNCTION Undo(cDir, aOps, aDone, hHeads)
          dbCommit()
          dbRUnlock(nRec)
       RECOVER USING oErr
-         Out("undo_failed=" + aDone[ i ] + " " + oErr:Description)
+         IF HB_ISOBJECT(oErr)                     // 锁不到时 BREAK 不带错误对象（已记过 undo_failed=），以前这里取 :Description 会让 runner 崩掉
+            Out("undo_failed=" + aDone[ i ] + " " + oErr:Description)
+         ENDIF
          lOk := .F.
       END SEQUENCE
    NEXT
+   RETURN lOk
+
+STATIC PROCEDURE UndoClose(cDir, hHeads)
+   // 撤回之后（undone= 已输出）关表落盘、表头写回（表头锁有时限）
    CLOSE DATABASES
    PatchHeads(cDir, hHeads)
-   RETURN lOk
+   RETURN
+
+STATIC FUNCTION IdxFree(cTable)
+   // 这张表的结构化索引锁此刻拿得到（探过就放，最多等 WaitMs）；没有 CDX 时 LockFree 打不开文件回 .T.
+   RETURN LockFree(s_cDir + "\" + cTable + ".CDX", WaitMs())
+
+STATIC FUNCTION HeadFree(cTable)
+   RETURN LockFree(s_cDir + "\" + cTable + ".DBF", WaitMs())
 
 STATIC PROCEDURE PatchHeads(cDir, hHeads)
    LOCAL cTable

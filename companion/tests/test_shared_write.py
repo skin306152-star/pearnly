@@ -196,7 +196,7 @@ def test_the_runner_is_waited_for_past_the_limit_and_never_ended(monkeypatch):
 
         def wait(self, timeout=None):
             events.append(timeout)
-            if timeout is not None:
+            if timeout == W.APPLY_TIMEOUT_SECONDS:
                 raise W.subprocess.TimeoutExpired("runner", timeout)
 
         def kill(self):   # pragma: no cover - 不该被调用
@@ -206,7 +206,30 @@ def test_the_runner_is_waited_for_past_the_limit_and_never_ended(monkeypatch):
 
     monkeypatch.setattr(W.subprocess, "Popen", lambda *a, **k: _Proc())
     assert W._run_runner(["runner", "APPLY"], "APPLY") is True
-    assert events == [W.APPLY_TIMEOUT_SECONDS, None]
+    assert events == [W.APPLY_TIMEOUT_SECONDS, W.RUNNER_GIVE_UP_SECONDS - W.APPLY_TIMEOUT_SECONDS]
+
+
+def test_a_runner_still_running_past_the_give_up_limit_is_no_longer_waited_for_and_never_ended(monkeypatch):
+    """code review 1204 第 6 条：Python 一侧也不无限等（以前第二次 proc.wait() 不限时，取任务线程跟着卡住、还持着 PEARNLY.LCK）；
+    到上限仍不结束 runner。"""
+    events = []
+
+    class _Proc:
+        pid = 4321
+
+        def wait(self, timeout=None):
+            events.append(timeout)
+            raise W.subprocess.TimeoutExpired("runner", timeout)
+
+        def kill(self):   # pragma: no cover - 不该被调用
+            events.append("kill")
+
+        terminate = kill
+
+    monkeypatch.setattr(W.subprocess, "Popen", lambda *a, **k: _Proc())
+    with pytest.raises(W.RunnerAbandoned):
+        W._run_runner(["runner", "APPLY"], "APPLY")
+    assert "kill" not in events and None not in events
 
 
 def test_the_runner_caps_its_total_lock_wait():
@@ -662,3 +685,84 @@ def test_a_leftover_whose_table_shrank_since_the_write_is_not_undone(book, tmp_p
     left = _leftover(tmp_path, book, [f"H|ARTRN|{bytes(head).hex().upper()}", "S|ARTRN|1|1"], plan)
     out, calls = _recover(monkeypatch, tmp_path)
     assert out == [f"{book}: manual"] and calls == [] and left.exists()
+
+
+# ---------------- CC 不再等的 runner（code review 1204 第 6 条） ----------------
+
+
+class _Abandoned(_FakeRunner):
+    """APPLY / UNDO 一直不结束：CC 过了上限不再等。"""
+
+    def __init__(self, abandon=("APPLY",), **kw):
+        super().__init__(**kw)
+        self.abandon = abandon
+
+    def __call__(self, cmd, action, folder=None):
+        if action in self.abandon:
+            self.calls.append((action, ""))
+            if action == "APPLY":
+                Path(cmd[4]).write_text("A|ARTRN|3|1\r\n", encoding="ascii")
+            raise W.RunnerAbandoned(f"runner {action} still running")
+        return super().__call__(cmd, action, folder)
+
+
+def test_an_apply_no_longer_waited_for_is_not_undone_meanwhile_and_its_folder_is_kept(book, runner, tmp_path):
+    fake = runner(_Abandoned())
+    with pytest.raises(W.ApplyError) as caught:
+        W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
+    assert caught.value.undone is False and caught.value.timeout is True
+    assert [action for action, _plan in fake.calls] == ["APPLY"]   # APPLY 还在跑：不另起 UNDO
+    assert len(_folders(tmp_path)) == 1
+
+
+def test_an_undo_no_longer_waited_for_is_not_undone(book, runner, tmp_path):
+    runner(_Abandoned(abandon=("UNDO",), apply_text="appended=ARTRN:3\napplied=.T.\n"))
+    applied = W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
+    assert applied.rollback() is False and len(_folders(tmp_path)) == 1
+
+
+def _recover_now(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(W.tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(W, "_undo_with_runner", lambda *a: calls.append(a) or True)
+    monkeypatch.setattr(W, "_rows_moved", lambda *a: None)
+    monkeypatch.setattr(W, "_kept", set())
+    monkeypatch.setattr(W, "_recovered", __import__("threading").Lock())
+    return W.recover_leftovers(min_age=0), calls
+
+
+def test_a_leftover_whose_runner_finished_its_own_undo_is_only_cleared(book, tmp_path, monkeypatch):
+    left = _leftover(tmp_path, book, _JOURNAL, ["A|ARTRN|"])
+    (left / "undo-out.log").write_text("undone=.T.\n")
+    out, calls = _recover_now(monkeypatch, tmp_path)
+    assert out == [f"{book}: undone=True"] and calls == [] and not left.exists()
+
+
+def test_a_leftover_whose_apply_undid_all_but_one_step_redoes_only_that_step(book, tmp_path, monkeypatch):
+    left = _leftover(tmp_path, book, _JOURNAL, ["A|ARTRN|"])
+    (left / "out.log").write_text(f"conflict=index busy ARTRN\nundo_failed={_JOURNAL[2]} index busy\nundone=.F.\n")
+    seen = []
+    monkeypatch.setattr(W.tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(W, "_rows_moved", lambda *a: None)
+    monkeypatch.setattr(W, "_kept", set())
+    monkeypatch.setattr(W, "_recovered", __import__("threading").Lock())
+    monkeypatch.setattr(W, "_undo_with_runner", lambda account_dir, plan, undo, folder: seen.append(undo.read_text().split()) or True)
+    assert W.recover_leftovers(min_age=0) == [f"{book}: undone=True"]
+    assert seen == [[_JOURNAL[0], _JOURNAL[2]]]
+
+
+def test_a_leftover_whose_apply_says_it_wrote_is_undone_in_full(book, tmp_path, monkeypatch):
+    """APPLY 写完了、CC 没等到 / 没来得及读回：没有回执，照撤销日志整份撤。"""
+    left = _leftover(tmp_path, book, _JOURNAL, ["A|ARTRN|"])
+    (left / "out.log").write_text("appended=ARTRN:3\napplied=.T.\n")
+    out, calls = _recover_now(monkeypatch, tmp_path)
+    assert out == [f"{book}: undone=True"] and len(calls) == 1
+
+
+def test_the_runner_probes_before_every_undo_step_that_touches_an_index():
+    text = (Path(__file__).resolve().parents[1] / "packaging" / "native" / "cdx_reindex_runner.prg").read_text(encoding="utf-8")
+    undo = text.split("STATIC FUNCTION Undo(", 1)[1].split("STATIC PROCEDURE UndoClose", 1)[0]
+    assert "CLOSE DATABASES" not in undo                       # 关表落盘挪到 undone= 输出之后（UndoClose）
+    assert "IF HeadFree(cT) .AND. IdxFree(cT)" in undo and "IF ! IdxFree(cTable)" in undo
+    assert "IF HB_ISOBJECT(oErr)" in undo                      # 锁不到时 BREAK 不带错误对象，不再崩
+    assert text.count("   UndoClose(cDir, hHeads)\n") == 2       # UNDO 与 APPLY 失败撤回都在输出结果之后关表
