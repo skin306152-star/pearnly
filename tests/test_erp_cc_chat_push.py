@@ -208,8 +208,18 @@ def _company_of(doctype, name):
     return WAREHOUSES.get(row.get("warehouse")) if doctype in (STOCK, COUNT) else row.get("company")
 
 
+# 记进公司的选择（卡片上答过的 ``(kind, subject)``）：`push.send` 重新准备时按它出要问的项，还有没答的照旧停在要人选
+ANSWERED = set()
+
+
 def _send(doctype, name, operator=None):
     CALLS.append(("send", doctype, name))
+    row = STATE.db.table(doctype)[name]
+    left = [item for item in row.get("needed") or [] if (item["kind"], item["subject"]) not in ANSWERED]
+    if row.get("needed") and left:
+        row.update(ledger_state="held", needed=left)
+        return {"status": "held", "reason": row.get("ledger_reason") or ""}
+    row.update(needed=None)
     STATE.db.table(doctype)[name].update(ledger_state="queued", ledger_job="J-" + name, ledger_reason="")
     JOBS["J-" + name] = {"job": "J-" + name, "status": "queued", "request_key": "erp:x:" + name, "reason": ""}
     return {"status": "sent"}
@@ -337,6 +347,7 @@ def reset():
     WAITING.clear()
     WAIT_CALLS.clear()
     OPERATOR.clear()
+    ANSWERED.clear()
     ENABLED.update({"CO-1": True, "CO-2": True})
     FILED["company"] = "CO-1"
     frappe.session.user = "boss@x"
@@ -756,8 +767,63 @@ class PushTests(unittest.TestCase):
         self.assertEqual(by["P:PUR-9"]["status"], "unconfirmed")
         self.assertEqual(by["P:NOPE"]["status"], "not_found")
         self.assertIn("erp_collection_guide", by["R:COL261111-AB12@1"]["note"])  # 收款只在收款卡上录
-        self.assertEqual(CALLS, [("retry", PURCHASE, "PUR-4"), ("send", SALES, "SD-5")])
+        # 停在要人选的 PUR-3 也按此刻记住的选择重新准备一次（同对话外 push.send）：还没答，照旧要人选
+        self.assertEqual(CALLS, [("send", PURCHASE, "PUR-3"), ("retry", PURCHASE, "PUR-4"), ("send", SALES, "SD-5")])
         self.assertIn("erp_push_results", out["note"])
+
+    def test_a_choice_answered_in_the_conversation_is_used_when_pushed_again(self):
+        """收银退货日汇总停在要人选（准备时停下、没交写账件）：对话里卡片答过退货科目（记进公司的选择），重推按此刻记住的选择
+        重新准备、照常交写账（12-04 真机：答过仍回 choice_needed:refund，对话外 push.send 同一张直接写成）。没答的照旧要人选。"""
+        asked = [{"kind": "refund", "subject": "pos_refund", "options": [{"code": "41-02-00-00", "name": "Returns"}]}]
+        doc(POS_DAY, "PDS-1", reason="choice_needed:refund", needed=asked)
+        ANSWERED.add(("refund", "pos_refund"))
+        item = call(tools.push_documents, documents=["D:PDS-1"])["results"][0]
+        self.assertEqual(item["status"], "queued")
+        self.assertEqual(CALLS, [("send", POS_DAY, "PDS-1")])
+        CALLS.clear()
+        ANSWERED.clear()
+        doc(POS_DAY, "PDS-2", reason="choice_needed:refund", needed=asked)
+        self.assertEqual(call(tools.push_documents, documents=["D:PDS-2"])["results"][0]["status"], "needs_choice")
+        self.assertEqual(CALLS, [("send", POS_DAY, "PDS-2")])
+        # 账本是 MR.ERP 的停在要人选：同样交 MR.ERP 重新准备（`mrerp_push.send` 按记住的选择出要问的项），不按单据上那一问拦
+        sent = []
+
+        def mrerp_send(doctype, name, manual=False):
+            sent.append((doctype, name, manual))
+            return {"status": "sent"}
+
+        doc(PURCHASE, "PUR-M", reason=tools.mrerp_contracts.CHOICE)
+        with mock.patch.object(tools.mrerp_push, "handles", lambda company: company == "CO-1"), \
+                mock.patch.object(tools.mrerp_push, "send", mrerp_send):
+            call(tools.push_documents, documents=["P:PUR-M"])
+        self.assertEqual(sent, [(PURCHASE, "PUR-M", True)])
+
+    def test_a_stop_by_the_computer_still_asks_until_answered(self):
+        """电脑转人工拦下要选的（有写账件）：照单据页的未答项判，没答不再交（`api._unanswered` 管答过之后放行）。"""
+        doc(PURCHASE, "PUR-8", reason="choice_needed:party", ledger_job="J8", needed=NEEDED)
+        JOBS["J8"] = {"job": "J8", "status": "manual", "request_key": "erp:purchase:PUR-8", "reason": "[PARTY_DUPLICATE]"}
+        self.assertEqual(call(tools.push_documents, documents=["P:PUR-8"])["results"][0]["status"], "needs_choice")
+        self.assertEqual(CALLS, [])
+
+    def test_a_cashier_document_of_a_company_without_the_cashier_says_so(self):
+        """收银没开的公司（`guard` 收银入口那一关拒）：照实说没开收银（现有词条），不说成没找到（12-04 真机）。"""
+        doc(POS_DAY, "PDS-3", reason=E.NO_BOOK)
+        companies = types.ModuleType("pearnly_erp_portal.masters.company")
+        companies.pos_enabled = lambda company=None, user=None: False
+
+        def refuse(doctype, name, write=False):
+            raise PermissionError_("The cashier is not enabled for this company")
+
+        with mock.patch.dict(sys.modules, {"pearnly_erp_portal.masters.company": companies}), \
+                mock.patch.object(tools.api, "_document", refuse):
+            item = call(tools.push_documents, documents=["D:PDS-3"])["results"][0]
+            self.assertEqual((item["status"], item["reason"], item["reason_code"]),
+                             ("failed", "The cashier is not enabled for this company", "pos_disabled"))
+            confirm = call(tools.resolve_push_result, document="D:PDS-3")
+            self.assertEqual((confirm["status"], confirm["reason"]), ("not_saved", "The cashier is not enabled for this company"))
+            companies.pos_enabled = lambda company=None, user=None: True  # 开着收银、真没找到的照旧
+            self.assertEqual(call(tools.push_documents, documents=["D:PDS-3"])["results"][0]["status"], "not_found")
+        self.assertEqual(CALLS, [])
 
     def test_a_lock_wait_timeout_leaves_the_document_queued_for_the_next_round(self):
         """12-02 取号等锁：交直写撞上等锁超时（整笔回滚、什么都没写）：还停在可交的状态就标回「排队中、还没交进队列」，每分钟巡检
@@ -973,13 +1039,15 @@ class LedgerGateTests(unittest.TestCase):
                   "options": [{"code": "BK8", "name": "T.8"}, {"code": "BK9", "name": "T.9"}]}]
         doc(PURCHASE, "PUR-3", reason="choice_needed:account_set", needed=asked)
         self.pin = {"status": "set", "key": "BK8", "label": "T.8", "options": []}
+        ANSWERED.add(("account_set", "year:2025-01-01"))  # 本对话账套定了：按它重新准备，不再问选哪本
         self.assertEqual(call(tools.push_documents, documents=["P:PUR-3"])["results"][0]["status"], "queued")
         self.assertEqual(CALLS, [("send", PURCHASE, "PUR-3")])
         CALLS.clear()
+        ANSWERED.clear()
         doc(PURCHASE, "PUR-3", reason="choice_needed:account_set", needed=asked)
         self.pin = None
         self.assertEqual(call(tools.push_documents, documents=["P:PUR-3"])["results"][0]["status"], "needs_choice")
-        self.assertEqual(CALLS, [])
+        self.assertEqual(CALLS, [("send", PURCHASE, "PUR-3")])  # 同对话外 push.send 重新准备，那一问还没答，照实再停下
 
     ASKED = [{"kind": "account_set", "subject": "year:2025-01-01",
               "options": [{"code": "BK8", "name": "T.8"}, {"code": "BK9", "name": "T.9"}]}]
@@ -1037,13 +1105,15 @@ class LedgerGateTests(unittest.TestCase):
         self.assertEqual(tools.reason_words(""), "")
 
     def test_a_real_question_prepared_in_the_conversation_book_still_asks(self):
-        """在本对话账套里准备过、真要人选（如费用科目）的单（``ledger_book`` 就是本对话账套）：照实回 needs_choice、不重推；原因给话。
-        网页按另一本准备的那一问（``ledger_book`` 不是这本）才重新准备。"""
+        """在本对话账套里准备过、真要人选（如费用科目）的单（``ledger_book`` 就是本对话账套）：按此刻记住的选择重新准备一次（同对话外
+        push.send，12-04），还没答照实回 needs_choice；原因给话。网页按另一本准备的那一问（``ledger_book`` 不是这本）重新准备后照常交。"""
         doc(PURCHASE, "PUR-4", reason="choice_needed:account", needed=NEEDED, ledger_book="BK8")
         self.pin = {"status": "set", "key": "BK8", "label": "T.8", "options": []}
         item = call(tools.push_documents, documents=["P:PUR-4"])["results"][0]
         self.assertEqual((item["status"], item["reason"]), ("needs_choice", "express.reason.choiceNeeded"))
-        self.assertEqual(CALLS, [])
+        self.assertEqual(CALLS, [("send", PURCHASE, "PUR-4")])
+        CALLS.clear()
+        ANSWERED.add(("account", "Fuel"))  # 按本对话账套重新准备时不再问这一项
         doc(PURCHASE, "PUR-4", reason="choice_needed:account", needed=NEEDED, ledger_book="BK9")
         self.assertEqual(call(tools.push_documents, documents=["P:PUR-4"])["results"][0]["status"], "queued")
         self.assertEqual(CALLS, [("send", PURCHASE, "PUR-4")])

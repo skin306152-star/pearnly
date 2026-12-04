@@ -49,6 +49,8 @@ LIST_MAX = direct_push.LIST_MAX
 PUSH_MAX = direct_push.PUSH_MAX
 WITH_OPERATOR = "with_operator"  # 交给代录、还没录成：直写不接
 NOT_PERMITTED = "not_permitted"
+POS_OFF = "pos_disabled"  # 收银日汇总 / 退货单：这家公司没开收银（`guard` 收银入口那一关），照实说，不说成没找到
+POS_OFF_WORDS = "The cashier is not enabled for this company"  # 同 `masters.company.require_pos` 那句（现有词条）
 OTHER_COMPANY = "other_company"
 NO_COMPANY = "no_company"
 # 单据上的 Express 状态 → 推送状态（Cowork 的 last_push_status 同一组词）
@@ -101,18 +103,32 @@ def _doc_id(kind, name) -> str:
 
 def _row(kind, name, write=False):
     """单据页同一判据读一张（`api._document`：这类单据的查看权 / 开单权、公司在本人可见公司里）＋员工只看本人录入的。
-    看不到回 None；看得到但没有开单权回 ``NOT_PERMITTED``。"""
+    看不到回 None；看得到但没有开单权回 ``NOT_PERMITTED``；收银单在收银没开的公司（`guard` 收银入口那一关拒的）回 ``POS_OFF``
+    （12-04 真机：CC 把它说成「没找到 / 明细不完整」）。"""
     try:
         row = api._document(kind.doctype, name)
     except (frappe.PermissionError, frappe.DoesNotExistError):
         frappe.clear_messages()
-        return None
+        return POS_OFF if _pos_off(kind) else None
     owner = guard.scope_filters().get("owner")
     if owner and frappe.db.get_value(kind.doctype, name, "owner") != owner:
         return None
     if write and not guard.has(api.CAPABILITIES[kind.doctype][1]):
         return NOT_PERMITTED
     return row
+
+
+def _pos_off(kind) -> bool:
+    """被拒是因为收银没开：收银类单据、本人有这类单据的查看权，判据同 `guard.require` 收银入口那一关（`masters.company.pos_enabled`）。"""
+    if kind.doctype != push.POS_DAY or not guard.has(api.CAPABILITIES[kind.doctype][0]):
+        return False
+    from pearnly_erp_portal.masters import company as companies
+
+    return not companies.pos_enabled()
+
+
+def _pos_off_result(document) -> dict:
+    return {"document": document, "status": direct_push.FAILED, "reason": _(POS_OFF_WORDS), "reason_code": POS_OFF}
 
 
 def _other_company(row, tool_input) -> str:
@@ -303,15 +319,19 @@ def prepared_elsewhere(row) -> bool:
 
 def _route(kind, name, row) -> str:
     """按这家公司的账本目标交直写：MR.ERP（`mrerp.push`，功能开着、公司选了 MR.ERP 账套）走导入直写，其余 Express。
-    回 ``sent`` 或交不了的结论码。"""
+    回 ``sent`` 或交不了的结论码。
+
+    停在「要人选」、还没交写账件的（准备时停下）：照对话外 `push.send` 同一条路按此刻记住的选择重新准备——卡片上答过的
+    （记进公司的选择）这次就用上，还没答的准备时照旧停下、结论仍是要人选。不按单据上存的那份旧问题拦（12-04 真机：对话里答过
+    退货科目，重推仍回 choice_needed:refund，对话外 push.send 同一张直接写成）。电脑转人工拦下要选的（有写账件）照旧按
+    `api._view` 的未答项判（`api._unanswered`）。"""
     if mrerp_push.handles(row.company):
-        if row.ledger_state == contracts.HELD and row.ledger_reason == mrerp_contracts.CHOICE:
-            return ""  # 要人选一次：先选（pearnly_precheck_answer 带 resume 选完当场再交）
-        # 用户在对话里叫推的（人点的入口）：MR.ERP 账号被踢过的标记这次清掉、照常登录（11-09 风险 7）
+        # 用户在对话里叫推的（人点的入口）：MR.ERP 账号被踢过的标记这次清掉、照常登录（11-09 风险 7）；停在要人选的
+        # 也交它重新准备（`mrerp_push.prepare` 按记住的选择出要问的项）
         return "sent" if mrerp_push.send(kind.doctype, name, manual=True).get("status") == "sent" else ""
     view = api._view(kind.doctype, row)
-    if view.get("needed") and not prepared_elsewhere(row):
-        return ""  # 要人选一次：先选（pearnly_precheck_answer 带 resume 选完当场再交）
+    if view.get("needed") and row.ledger_job:
+        return ""  # 电脑拦下、还要人选的那一项：先选（pearnly_precheck_answer 选完再交）
     if view.get("can_retry"):
         api.retry(kind.doctype, name)  # 单据上的「再写一次」
         return "sent"
@@ -340,6 +360,8 @@ def _push_one(document, tool_input) -> dict:
     row = _row(kind, name, write=True) if kind else None
     if row is None:
         return direct_push.not_found(document)
+    if row == POS_OFF:
+        return _pos_off_result(document)
     if row == NOT_PERMITTED:
         return {"document": document, "status": direct_push.FAILED, "reason_code": NOT_PERMITTED}
     refused = _other_company(row, tool_input)
@@ -613,7 +635,7 @@ def _readable(tool_input, write=False, load=True):
         return None, None, {"status": direct_push.FAILED, "reason": "not_found: pass a P: or S: document from erp_pending "
                                                                     "or erp_list_documents"}
     row = _row(kind, name, write=write)
-    if row is None or row == NOT_PERMITTED:
+    if row is None or row in (NOT_PERMITTED, POS_OFF):
         return None, None, {"document": tool_input.get("document"), "status": direct_push.FAILED,
                             "reason": NOT_PERMITTED if row == NOT_PERMITTED else "not_found"}
     return kind, name, frappe.get_doc(kind.doctype, name) if load else None
@@ -806,6 +828,8 @@ def resolve_push_result(tool_input) -> str:
     row = _row(kind, name, write=True) if kind else None
     if row is None:
         return direct_push.dumps(direct_push.not_found(document))
+    if row == POS_OFF:
+        return direct_push.dumps(direct_push.not_saved(document, _(POS_OFF_WORDS)))
     if row == NOT_PERMITTED:
         return direct_push.dumps(direct_push.not_saved(document, NOT_PERMITTED))
     refused = _other_company(row, tool_input)
