@@ -1212,7 +1212,7 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
     """交一次记录器：探独占（:class:`Busy`）→ ``APPLY``（:class:`Conflict` / :class:`ApplyError` / :class:`RunnerMissing`，都已撤回）
     → ``verify(applied)`` 读回（抛任何异常 = 按撤销日志撤回后原样再抛）→ 成功丢掉撤销日志，回 :class:`Applied`。
     写后核 Express 同时新存的凭证借贷（``express_unbalanced``）在 A 层下一步并进来。"""
-    from . import account_lock
+    from . import account_lock, express_repair
 
     ops = rec.ops
     if not ops:
@@ -1223,6 +1223,7 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
         raise Busy(held)
     since = row_count(rec.account_dir, JOURNAL) if JOURNAL in tables(ops) else None
     missing_since = heads_since(rec.account_dir)
+    repair_since = express_repair.window(rec.account_dir)   # Express 丢行自动补齐的起点（写后排一次，见 express_repair）
     before = {table: row_count(rec.account_dir, table) for table in {op.table.upper() for op in ops if isinstance(op, Append)}}
     applied = apply(rec.account_dir, ops)
     applied.since = {table: number for table, number in before.items() if number is not None}
@@ -1255,6 +1256,7 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
     for table, number in applied.appended:
         mine.setdefault(table.upper(), set()).add(number)
     missing = express_missing(rec.account_dir, missing_since, mine)
+    express_repair.schedule(rec.account_dir, repair_since, mine)
     if missing:
         log.warning("[shared-write] documents saved meanwhile have no journal lines: %s", missing)
         applied.notes[NOTE_EXPRESS_NO_LINES] = missing

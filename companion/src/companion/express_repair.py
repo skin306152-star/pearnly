@@ -1,0 +1,792 @@
+# -*- coding: utf-8 -*-
+"""Express 自己存单时被别人占锁而静默丢掉的派生行，CC 自动补齐（12-04，评估 docs/work/2026-12-04-express-autorepair-评估.md）。
+
+两台实测（共享笔记「照写-两台实测结论-1204.md」）：Express 存单时抢 GLJNLIT / GLJNL / ISVAT 的索引或表头锁「只试一次」，抢不到就
+静默丢掉整张单的分录（有头无分录）、凭证头（有分录无头）或税行，单据本表不丢。CC 照写时也会撞上（与多一个同事同一量级）。
+用户口径：不提醒人，从根上补齐，零误修；补不了的只记内部日志，不给用户任何提示（主会话 12-04 审定）。
+
+只补三类、判据都是「4 本真账套 0 例自然出现」的确定缺失（books_real 只读核：凭证 882 张、税行判据前提 813 张）：
+
+- **head**：分录在、凭证头没有，且有同号的 ARTRN / APTRN 单据。头的每一栏都由单据、分录、ISRUN / ISINFO 定（882 张留一法 20 栏全对；
+  打印次数 PRNCNT 各版本 Express 写法不同（空 / 0），照同前缀上一张 Express 凭证的样子写；单据没有修改日期时修改人留空）。
+- **vat**：单据未作废、不是「服务税未到期」（``SRV_VATTYP='2'``），分录里有一行记在当期税科目（ISINFO ACCNUM06 / 09 / 10，不是
+  未到期科目 27 / 28），却没有 ISVAT 行（也没有被删掉的 ISVAT 行）。24 栏由单据与往来户主档定（779 行逐栏全对）。
+- **lines**：有头、分录一行都没有。科目按**本账套自己的历史**学：同前缀、同对方、同物料最近两张 Express 凭证科目一致才套用，金额按
+  单据合计分到各角色（SEQIT）；每本账套每个前缀先回放该前缀最近的 Express 凭证，至少 :data:`CERTIFY` 张作答全部逐栏一致、且回放段内
+  一张不错，才放开这个前缀（books_real 回放 506 张作答 0 错）。没放开就只记日志。
+
+不补：Express 半张单（-120 / -930 只剩单头，明细已丢，Express 当场报错）、「业务单无凭证」（Express 允许不过账，判不准）。
+
+时机：每次照写 ``commit`` 之后排一次（:func:`schedule`），等 :data:`SETTLE_SECONDS` 让 Express 把手上那张存完（Procmon ec2 / ec3：
+单头先写、分录与凭证头随后、税行最后，前后可隔十几秒），锁外扫两遍（隔 :data:`STABLE_SECONDS`）都缺、且相关行没变，锁外算好要补的行；只在补写那一段持本机账套写者锁，
+锁内再读一遍尾部仍一样、单据与凭证头行此刻没被人锁着（Express 正打开在改）才写，锁着的下一轮再看（主会话 12-04）。
+只读水位附近的尾部（按行号，不经索引、不加任何锁）；补写走 ``shared_write.commit``（探锁、短锁、读回、撤回）。不常驻、不轮询：
+没有照写就不会排。同一张只补一次（``PEARNLY.DOCNO`` 用途 ``repaired``）。补写本身在下一次核对里是「我们的行」，不会被当别人的单。
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import re
+import threading
+import time
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from decimal import Decimal
+from pathlib import Path
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+
+import dbf
+
+from . import dbf_schema as S
+from .logger import get_logger
+
+log = get_logger(__name__)
+
+SETTLE_SECONDS = 30.0   # 照写之后等这么久再看：Express 手上那张存完（实测一张从单头到最后一笔 12–15 秒，含 Procmon）
+STABLE_SECONDS = 10.0   # 两遍之间隔这么久：两遍都缺、相关行没变才补
+BACK = 300              # 水位前回看这么多行（Express 先写单头、隔几秒才写分录 / 税行，单头可能在水位之前）
+HISTORY_DOCS = 5000     # 学科目时往回看这么多张单
+HISTORY_ROWS = 60000    # 学科目时分录 / 库存卡 / 凭证头往回看这么多行（按行号，不经索引）
+CERTIFY = 20            # 放开一个前缀至少要回放对这么多张
+REMEMBER = 400          # 已补过的记这么多个
+RETRIES = 3             # 账套被独占 / 撞上时隔一阵再试几次
+DOC_TABLES = ("ARTRN", "APTRN")
+VAT_ROLE_ACCOUNTS = ("ACCNUM06", "ACCNUM09", "ACCNUM10")   # ISINFO 的当期进项 / 销项税科目
+# 单据（表、RECTYP）→ ISINFO 里的日记账栏（ISRUN 这一本没写 JNLTYP 时用）
+JOURNAL_FIELD = {
+    ("ARTRN", "1"): "CSHSALJNL", ("ARTRN", "3"): "CRESALJNL", ("ARTRN", "5"): "SALRETJNL", ("ARTRN", "9"): "ARRCPJNL",
+    ("APTRN", "1"): "CSHPURJNL", ("APTRN", "3"): "CREPURJNL", ("APTRN", "5"): "PURRETJNL", ("APTRN", "9"): "APRCPJNL",
+}
+# 分录角色（SEQIT, 借贷）→ 金额取单据哪一项；只做现销 / 赊销（RECTYP 1 / 3）
+SALES_ROLES = {("2", "0"): "NETAMT", ("5", "1"): "NETVAL", ("6", "1"): "VATAMT", ("8", "0"): "COST", ("9", "1"): "COST"}
+PURCHASE_ROLES = {("0", "0"): "NETVAL", ("3", "0"): "VATAMT", ("6", "1"): "NETAMT"}
+CARD_FIELDS = ("DOCNUM", "STKCOD", "XTRNVAL")
+LINE_FIELDS = ("SEQIT", "ACCNUM", "DEPCOD", "JOBCOD", "PHASE", "COSCOD", "DESCRP", "TRNTYP", "AMOUNT", "VOUDAT")
+
+_timers: Dict[str, threading.Timer] = {}
+_timers_lock = threading.Lock()
+
+
+# ── 读 ───────────────────────────────────────────────────────────────────────────────────────
+
+
+def _open(account_dir, table: str):
+    path = Path(account_dir) / f"{table}.DBF"
+    if not path.is_file():
+        return None
+    t = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_ONLY)
+    return t
+
+
+def _s(row, name: str) -> str:
+    try:
+        return str(row[name] or "").strip()
+    except Exception:
+        return ""
+
+
+def _n(row, name: str) -> Decimal:
+    try:
+        value = row[name]
+    except Exception:
+        return Decimal(0)
+    return Decimal(str(round(float(value or 0), 2)))
+
+
+def _prefix(number: str) -> str:
+    return re.match(r"[^\d]*", number).group(0)
+
+
+@dataclass
+class _Row:
+    recno: int        # 1 起
+    deleted: bool
+    values: dict
+
+
+def _rows(t, start: int, *, fields: Optional[Sequence[str]] = None) -> List[_Row]:
+    names = [n.upper() for n in (fields or t.field_names) if n.upper() in {f.upper() for f in t.field_names}]
+    out = []
+    for i in range(max(0, start), len(t)):
+        r = t[i]
+        out.append(_Row(i + 1, dbf.is_deleted(r), {n: r[n] for n in names}))
+    return out
+
+
+@dataclass
+class _Book:
+    """一次扫描读到的尾部（只读、按行号）。"""
+    heads: List[_Row] = field(default_factory=list)
+    lines: List[_Row] = field(default_factory=list)
+    vats: List[_Row] = field(default_factory=list)
+    docs: Dict[str, Tuple[str, _Row]] = field(default_factory=dict)      # 单号 → (表, 行)
+    head_start: int = 0
+    line_start: int = 0
+
+
+def _tail(account_dir, since: Dict[str, int], back: int = BACK) -> Optional[_Book]:
+    book = _Book()
+    opened = {}
+    try:
+        for name in ("GLJNL", "GLJNLIT", "ISVAT") + DOC_TABLES:
+            opened[name] = _open(account_dir, name)
+        if opened["GLJNL"] is None or opened["GLJNLIT"] is None:
+            return None
+        book.head_start = max(0, min(since.get("GLJNL", len(opened["GLJNL"])), len(opened["GLJNL"])) - back)
+        book.line_start = max(0, min(since.get("GLJNLIT", len(opened["GLJNLIT"])), len(opened["GLJNLIT"])) - back)
+        book.heads = _rows(opened["GLJNL"], book.head_start)
+        book.lines = _rows(opened["GLJNLIT"], book.line_start)
+        if opened["ISVAT"] is not None:
+            book.vats = _rows(opened["ISVAT"], len(opened["ISVAT"]) - back - _grown(opened["ISVAT"], since, "ISVAT"))
+        for name in DOC_TABLES:
+            t = opened[name]
+            if t is None:
+                continue
+            for row in _rows(t, len(t) - back - _grown(t, since, name)):
+                if not row.deleted:
+                    book.docs[_s(row.values, "DOCNUM")] = (name, row)
+        return book
+    finally:
+        for t in opened.values():
+            if t is not None:
+                t.close()
+
+
+def _grown(t, since: Dict[str, int], name: str) -> int:
+    start = since.get(name)
+    return max(0, len(t) - start) if isinstance(start, int) else 0
+
+
+# ── 判 ───────────────────────────────────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Missing:
+    kind: str          # head / vat / lines
+    number: str        # 凭证号 = 单号
+    table: str         # ARTRN / APTRN
+    fingerprint: tuple # 相关行（行号、删除标记）：两遍一致才算稳定
+
+
+def find(account_dir, since: Dict[str, int], mine: Dict[str, set], *, book: Optional[_Book] = None,
+         info: Optional[dict] = None) -> List[Missing]:
+    """水位附近别人新存的单里，确定是 Express 丢了的（三类判据见模块说明）。我们本批追加的行（``mine``：表 → 行号）不看。"""
+    book = book if book is not None else _tail(account_dir, since)
+    if book is None:
+        return []
+    info = info if info is not None else _info(account_dir)
+    mine_lines = mine.get("GLJNLIT") or set()
+    mine_heads = mine.get("GLJNL") or set()
+    heads, dead_heads = defaultdict(list), set()
+    for r in book.heads:
+        v = _s(r.values, "VOUCHER")
+        (dead_heads.add(v) if r.deleted else heads[v].append(r))
+    lines, dead_lines = defaultdict(list), set()
+    for r in book.lines:
+        v = _s(r.values, "VOUCHER")
+        (dead_lines.add(v) if r.deleted else lines[v].append(r))
+    vats, dead_vats = defaultdict(list), set()
+    for r in book.vats:
+        d = _s(r.values, "DOCNUM")
+        (dead_vats.add(d) if r.deleted else vats[d].append(r))
+    found: List[Missing] = []
+
+    def doc_of(number):
+        return book.docs.get(number)
+
+    def recent(doc, *groups) -> bool:
+        """这张单在写入时段内有动静（单据、凭证头或分录有一行在水位之后）：只看这些，水位前回看段只用来取全。"""
+        table, row = doc
+        if row.recno > since.get(table, row.recno):
+            return True
+        for name, rows in groups:
+            if any(r.recno > since.get(name, r.recno) for r in rows):
+                return True
+        return False
+
+    # 有分录无头：写入时段内有动静的单，分录在（别人的）、整张表里没有头
+    for v, rows in lines.items():
+        if not v or all(r.recno in mine_lines for r in rows):
+            continue
+        doc = doc_of(v)
+        if doc is None or heads.get(v) or S.is_pearnly(doc[1].values.get("USERID")) or not recent(doc, ("GLJNLIT", rows)):
+            continue
+        if not _head_far_back(account_dir, v, book.head_start):
+            continue
+        found.append(Missing("head", v, doc[0], tuple((r.recno, False) for r in rows)))
+    # 有头无分录：写入时段内有动静的单，头在、整张表里没有分录（回看段里也没有被删的分录：有删的多半是正在改单）
+    for v, rows in heads.items():
+        if not v or all(r.recno in mine_heads for r in rows):
+            continue
+        doc = doc_of(v)
+        if doc is None or lines.get(v) or v in dead_lines or S.is_pearnly(doc[1].values.get("USERID")) \
+                or not recent(doc, ("GLJNL", rows)):
+            continue
+        if any(S.is_pearnly(r.values.get("CREBY")) for r in rows) or not _lines_far_back(account_dir, v, book.line_start):
+            continue
+        found.append(Missing("lines", v, doc[0], tuple((r.recno, r.deleted) for r in rows)))
+    # 缺税行：分录有当期税科目，单据未作废、不是服务税未到期，没有（也没删过）ISVAT 行
+    vat_accounts = {str(info.get(n) or "").strip() for n in VAT_ROLE_ACCOUNTS} - {""}
+    for v, rows in lines.items():
+        doc = doc_of(v)
+        if doc is None or not vat_accounts or vats.get(v) or v in dead_vats:
+            continue
+        table, row = doc
+        values = row.values
+        if _s(values, "DOCSTAT") != "N" or _s(values, "SRV_VATTYP") == "2" or S.is_pearnly(values.get("USERID")):
+            continue
+        if _n(values, "VATAMT") <= 0:
+            continue
+        if not any(_s(r.values, "ACCNUM") in vat_accounts and _n(r.values, "AMOUNT") > 0 for r in rows):
+            continue
+        if all(r.recno in mine_lines for r in rows) or not recent(doc, ("GLJNLIT", rows)):
+            continue
+        if not _vat_far_back(account_dir, v):
+            continue
+        found.append(Missing("vat", v, table, (row.recno,) + tuple(r.recno for r in rows)))
+    return found
+
+
+def _head_far_back(account_dir, voucher: str, start: int) -> bool:
+    """回看段之前有没有这张凭证的头：按 GLJNL 的 VOUCHER 索引裁定（只在有嫌疑时、补写前查一次）。查不了 = 不补。"""
+    return _absent(account_dir, "GLJNL", "VOUCHER", voucher)
+
+
+def _lines_far_back(account_dir, voucher: str, start: int) -> bool:
+    return _absent(account_dir, "GLJNLIT", "VOUCHER", voucher)
+
+
+def _vat_far_back(account_dir, docnum: str) -> bool:
+    return _absent(account_dir, "ISVAT", "DOCNUM", docnum, deleted=True)
+
+
+def _absent(account_dir, table: str, name: str, value: str, *, deleted: bool = False) -> bool:
+    """整张表里确实没有 ``name = value`` 的行（``deleted``：连删掉的也没有）。用不了索引就整表按行读（只在有嫌疑时）。"""
+    from . import cdx_lookup
+
+    found = cdx_lookup.find_many(account_dir, table, name, [value], deleted=deleted)
+    if found is not None:
+        return not found.get(value)
+    t = _open(account_dir, table)
+    if t is None:
+        return False
+    try:
+        for r in t:
+            if (deleted or not dbf.is_deleted(r)) and _s(r, name) == value:
+                return False
+        return True
+    finally:
+        t.close()
+
+
+# ── 补：凭证头 ───────────────────────────────────────────────────────────────────────────────
+
+
+def _info(account_dir) -> dict:
+    t = _open(account_dir, "ISINFO")
+    if t is None or not len(t):
+        if t is not None:
+            t.close()
+        return {}
+    try:
+        return {n.upper(): t[0][n] for n in t.field_names}
+    finally:
+        t.close()
+
+
+def _journal_type(account_dir, table: str, doc: dict, number: str, info: dict) -> Optional[str]:
+    """这张单的日记账：ISRUN 里前缀最长匹配的那几本写的 JNLTYP（唯一才用）；都没写照 ISINFO 按单据类型。定不了回 None。"""
+    t = _open(account_dir, "ISRUN")
+    books = []
+    if t is not None:
+        try:
+            books = [(_s(r, "PREFIX"), _s(r, "JNLTYP")) for r in t if not dbf.is_deleted(r) and _s(r, "PREFIX")]
+        finally:
+            t.close()
+    matched = [(p, j) for p, j in books if number.startswith(p)]
+    if matched:
+        longest = max(len(p) for p, _j in matched)
+        kinds = {j for p, j in matched if len(p) == longest} - {""}
+        if len(kinds) == 1:
+            return kinds.pop()
+        if len(kinds) > 1:
+            return None
+    name = JOURNAL_FIELD.get((table, _s(doc, "RECTYP")))
+    value = str(info.get(name) or "").strip() if name else ""
+    return value or None
+
+
+def head_values(account_dir, missing: Missing, book: _Book, info: dict) -> Optional[dict]:
+    table, row = book.docs[missing.number]
+    doc = row.values
+    lines = sorted((r for r in book.lines if not r.deleted and _s(r.values, "VOUCHER") == missing.number), key=lambda r: r.recno)
+    if not lines:
+        return None
+    jnltyp = _journal_type(account_dir, table, doc, missing.number, info)
+    if jnltyp is None:
+        log.info("[express-repair] %s: journal type not settled, head not written", missing.number)
+        return None
+    prefix = _prefix(missing.number)
+    sibling = next((r.values for r in reversed(book.heads)
+                    if not r.deleted and _prefix(_s(r.values, "VOUCHER")) == prefix and not S.is_pearnly(r.values.get("CREBY"))),
+                   None)
+    status = _s(doc, "DOCSTAT")
+    userid = _s(doc, "USERID")
+    days = [r.values.get("CHGDAT") for r in lines if r.values.get("CHGDAT")]
+    values = {
+        "JNLTYP": jnltyp, "VOUDAT": doc.get("DOCDAT"), "VOUCHER": missing.number, "DESCRP": lines[0].values.get("DESCRP"),
+        "TRNSTAT": "P", "DOCSTAT": "N" if status == "M" else status,
+        "CREBY": userid, "CREDAT": min(days) if days else doc.get("CHGDAT"),
+        # 单据没有修改日期（老版本 / 导入的单）时 Express 的凭证头修改人也空（TEST70 54 张）
+        "USERID": userid if doc.get("CHGDAT") else "", "CHGDAT": doc.get("CHGDAT"),
+    }
+    if sibling is not None and "PRNCNT" in sibling:
+        values["PRNCNT"] = sibling.get("PRNCNT")
+    return values
+
+
+# ── 补：税行 ─────────────────────────────────────────────────────────────────────────────────
+
+
+def _party(account_dir, table: str, code: str) -> Optional[dict]:
+    master, key = ("ARMAS", "CUSCOD") if table == "ARTRN" else ("APMAS", "SUPCOD")
+    t = _open(account_dir, master)
+    if t is None:
+        return None
+    try:
+        names = [n.upper() for n in t.field_names]
+        for r in t:
+            if not dbf.is_deleted(r) and _s(r, key) == code:
+                return {n: r[n] for n in names}
+        return None
+    finally:
+        t.close()
+
+
+def vat_values(account_dir, missing: Missing, book: _Book) -> Optional[dict]:
+    table, row = book.docs[missing.number]
+    doc = row.values
+    sales = table == "ARTRN"
+    party = _party(account_dir, table, _s(doc, "CUSCOD" if sales else "SUPCOD"))
+    vatdat = doc.get("VATDAT")
+    if party is None or not vatdat:
+        log.info("[express-repair] %s: party or VAT date missing, VAT row not written", missing.number)
+        return None
+    vatprd = vatdat.replace(day=1) if sales else doc.get("VATPRD")
+    if not vatprd:
+        return None
+    base = _n(doc, "NETAMT") - _n(doc, "VATAMT") - _n(doc, "AMTRAT0")
+    orgnum = doc.get("ORGNUM") or party.get("ORGNUM") or 0
+    return {
+        "VATREC": S.ISVAT_VATREC_OUTPUT if sales else S.ISVAT_VATREC_INPUT, "RECTYP": _s(doc, "RECTYP"),
+        "VATPRD": vatprd, "VATDAT": vatdat, "DOCDAT": doc.get("DOCDAT"), "DOCNUM": missing.number,
+        "REFNUM": missing.number if sales else doc.get("REFNUM"), "DEPCOD": doc.get("DEPCOD"),
+        "DESCRP": party.get("CUSNAM" if sales else "SUPNAM"),
+        "AMT01": base, "VAT01": _n(doc, "VATAMT"), "AMT02": Decimal(0), "VAT02": Decimal(0), "AMTRAT0": _n(doc, "AMTRAT0"),
+        "SELF_ADDED": "N", "HAD_MODIFY": "N", "DOCSTAT": _s(doc, "DOCSTAT"),
+        "TAXID": party.get("TAXID"), "ORGNUM": orgnum, "PRENAM": party.get("PRENAM"),
+    }
+
+
+# ── 补：分录（按本账套历史学科目，前缀自证后才放开） ─────────────────────────────────────────
+
+
+@dataclass
+class _History:
+    """往回看的单据与它们的凭证、库存卡（按行号读尾部）。"""
+    docs: List[Tuple[str, dict]]                    # (表, 单据) 按凭证头行号升序
+    heads: Dict[str, dict]
+    lines: Dict[str, List[dict]]
+    cards: Dict[str, List[dict]]
+
+
+def _history(account_dir, table: str, prefix: str) -> Optional[_History]:
+    opened = {name: _open(account_dir, name) for name in (table, "GLJNL", "GLJNLIT", "STCRD")}
+    try:
+        if any(t is None for name, t in opened.items() if name != "STCRD"):
+            return None
+        heads = {}
+        for r in _rows(opened["GLJNL"], len(opened["GLJNL"]) - HISTORY_ROWS, fields=("VOUCHER", "CREBY", "DESCRP")):
+            v = _s(r.values, "VOUCHER")
+            if not r.deleted and _prefix(v) == prefix:
+                heads[v] = {**r.values, "_recno": r.recno}
+        lines = defaultdict(list)
+        for r in _rows(opened["GLJNLIT"], len(opened["GLJNLIT"]) - HISTORY_ROWS, fields=("VOUCHER",) + LINE_FIELDS):
+            v = _s(r.values, "VOUCHER")
+            if not r.deleted and v in heads:
+                lines[v].append({**r.values, "_recno": r.recno})
+        cards = defaultdict(list)
+        if opened["STCRD"] is not None:
+            for r in _rows(opened["STCRD"], len(opened["STCRD"]) - HISTORY_ROWS, fields=CARD_FIELDS):
+                d = _s(r.values, "DOCNUM")
+                if not r.deleted and _prefix(d) == prefix:
+                    cards[d].append(r.values)
+        docs = []
+        for r in _rows(opened[table], len(opened[table]) - HISTORY_DOCS):
+            d = _s(r.values, "DOCNUM")
+            if not r.deleted and d in heads:
+                docs.append((table, r.values))
+        docs.sort(key=lambda x: heads[_s(x[1], "DOCNUM")]["_recno"])
+        return _History(docs, heads, dict(lines), dict(cards))
+    finally:
+        for t in opened.values():
+            if t is not None:
+                t.close()
+
+
+def _roles(table: str, doc: dict, cards: List[dict]) -> Optional[Dict[Tuple[str, str], Decimal]]:
+    if _s(doc, "RECTYP") not in ("1", "3"):
+        return None
+    spec = SALES_ROLES if table == "ARTRN" else PURCHASE_ROLES
+    cost = sum((abs(_n(c, "XTRNVAL")) for c in cards), Decimal(0))
+    return {role: (cost if name == "COST" else _n(doc, name)) for role, name in spec.items()}
+
+
+def _who(table: str, doc: dict) -> str:
+    return _s(doc, "CUSCOD" if table == "ARTRN" else "SUPCOD")
+
+
+def _items(cards: List[dict]) -> tuple:
+    return tuple(sorted({_s(c, "STKCOD") for c in cards}))
+
+
+def _signature(lines: List[dict]) -> list:
+    return [(_s(l, "SEQIT"), _s(l, "TRNTYP"), _s(l, "ACCNUM"), _s(l, "DEPCOD"), _s(l, "JOBCOD"), _s(l, "PHASE"), _s(l, "COSCOD"))
+            for l in sorted(lines, key=lambda l: l["_recno"])]
+
+
+def _build_lines(table: str, doc: dict, head: dict, cards: List[dict], learned: Dict[tuple, list]) -> Tuple[Optional[list], str]:
+    """按学到的科目与单据金额算出这张凭证的分录（不含时间栏）；定不了回 (None, 原因)。"""
+    roles = _roles(table, doc, cards)
+    if roles is None:
+        return None, "type"
+    seen = learned.get((_who(table, doc), _items(cards))) or []
+    if len(seen) < 2:
+        return None, "no-history"
+    if _signature(seen[-1]) != _signature(seen[-2]):
+        return None, "history-varies"
+    out, used = [], set()
+    for line in sorted(seen[-1], key=lambda l: l["_recno"]):
+        role = (_s(line, "SEQIT"), _s(line, "TRNTYP"))
+        if role in used or role not in roles:
+            return None, "role"
+        used.add(role)
+        if roles[role] == 0:
+            continue   # Express 不写金额 0 的行（TEST70 HS0000042 成本 0 没有 8 / 9 两行）
+        out.append({"SEQIT": line.get("SEQIT"), "ACCNUM": line.get("ACCNUM"), "DEPCOD": line.get("DEPCOD"),
+                    "JOBCOD": line.get("JOBCOD"), "PHASE": line.get("PHASE"), "COSCOD": line.get("COSCOD"),
+                    "DESCRP": head.get("DESCRP"), "TRNTYP": line.get("TRNTYP"), "AMOUNT": roles[role],
+                    "VOUDAT": doc.get("DOCDAT")})
+    if any(amount != 0 and role not in used for role, amount in roles.items()):
+        return None, "role-missing"
+    return out, "ok"
+
+
+def _same_lines(built: list, actual: List[dict]) -> bool:
+    def key(line):
+        return tuple(_n(line, "AMOUNT") if f == "AMOUNT" else (line.get(f) if f == "VOUDAT" else _s(line, f)) for f in LINE_FIELDS)
+    return sorted(map(key, built), key=str) == sorted(map(key, actual), key=str)
+
+
+def certify_and_build(table: str, prefix: str, history: _History, target: Optional[Tuple[dict, dict, List[dict]]] = None):
+    """回放 ``history`` 里这个前缀的 Express 凭证（每张只用它之前的历史作答）：作答至少 :data:`CERTIFY` 张、全部逐栏一致才放开，
+    放开后给 ``target``（单据, 凭证头, 库存卡）算分录。回 (放开否, 分录或 None, 计数)。"""
+    learned: Dict[tuple, list] = defaultdict(list)
+    tally = Counter()
+    answered_ok = 0
+    for t, doc in history.docs:
+        number = _s(doc, "DOCNUM")
+        head = history.heads[number]
+        express = not S.is_pearnly(head.get("CREBY")) and not S.is_pearnly(doc.get("USERID")) and _s(doc, "DOCSTAT") == "N"
+        if not express:
+            continue
+        cards = history.cards.get(number, [])
+        actual = history.lines.get(number, [])
+        built, why = _build_lines(t, doc, head, cards, learned)
+        if built is not None:
+            if _same_lines(built, actual):
+                tally["match"] += 1
+                answered_ok += 1
+            else:
+                tally["mismatch"] += 1
+        else:
+            tally[why] += 1
+        if actual:
+            learned[(_who(t, doc), _items(cards))].append(actual)
+    certified = tally["mismatch"] == 0 and answered_ok >= CERTIFY
+    if not certified or target is None:
+        return certified, None, tally
+    doc, head, cards = target
+    built, why = _build_lines(table, doc, head, cards, learned)
+    if built is None:
+        tally["target:" + why] += 1
+    return certified, built, tally
+
+
+def _target_cards(account_dir, number: str) -> List[dict]:
+    t = _open(account_dir, "STCRD")
+    if t is None:
+        return []
+    try:
+        return [r.values for r in _rows(t, len(t) - HISTORY_ROWS, fields=CARD_FIELDS)
+                if not r.deleted and _s(r.values, "DOCNUM") == number]
+    finally:
+        t.close()
+
+
+def line_values(account_dir, missing: Missing, book: _Book) -> Optional[list]:
+    table, row = book.docs[missing.number]
+    head = next((r.values for r in book.heads if not r.deleted and _s(r.values, "VOUCHER") == missing.number), None)
+    if head is None:
+        return None
+    prefix = _prefix(missing.number)
+    history = _history(account_dir, table, prefix)
+    if history is None:
+        return None
+    history.docs = [(t, d) for t, d in history.docs if _s(d, "DOCNUM") != missing.number]
+    certified, built, tally = certify_and_build(table, prefix, history,
+                                                (row.values, head, _target_cards(account_dir, missing.number)))
+    if not certified or built is None:
+        log.info("[express-repair] %s: lines not written (prefix %s certified=%s, %s)", missing.number, prefix, certified, dict(tally))
+        return None
+    return built
+
+
+# ── 写 ───────────────────────────────────────────────────────────────────────────────────────
+
+
+@dataclass
+class _Plan:
+    """一张要补的：在锁外算好的追加行（锁内只复核、探行锁、写）。"""
+    item: Missing
+    table: str                     # GLJNL / ISVAT / GLJNLIT
+    rows: List[dict]
+    native: bool
+    lock_rows: Tuple[Tuple[str, int], ...]   # 补之前要确认没被人锁着的行（单据、凭证头）
+
+
+def plan(account_dir, item: Missing, book: _Book, info: dict) -> Optional[_Plan]:
+    """在锁外把这张要补的行算好（读主档、学历史都在这里）；定不了回 None（只记日志）。"""
+    doc_table, doc_row = book.docs[item.number]
+    lock_rows = [(doc_table, doc_row.recno)]
+    lock_rows += [("GLJNL", r.recno) for r in book.heads if not r.deleted and _s(r.values, "VOUCHER") == item.number]
+    if item.kind == "head":
+        values = head_values(account_dir, item, book, info)
+        return None if values is None else _Plan(item, "GLJNL", [values], False, tuple(lock_rows))
+    if item.kind == "vat":
+        values = vat_values(account_dir, item, book)
+        return None if values is None else _Plan(item, "ISVAT", [values], False, tuple(lock_rows))
+    built = line_values(account_dir, item, book)
+    if not built:
+        return None
+    return _Plan(item, "GLJNLIT", [{"VOUCHER": item.number, **line} for line in built], True, tuple(lock_rows))
+
+
+def row_locked(account_dir, table: str, recno: int) -> bool:
+    """这一行此刻是不是被别人（Express 正打开这张单在改）锁着：照 VFP 行锁位置（文件偏移 0x7FFFFFFE − 行号，1 字节）立即失败地
+    试一下，拿到就马上放开。只在 Windows 上有意义；别的系统、打不开文件都当作没锁（之后照常走 shared_write 的探锁与比对）。"""
+    import os
+
+    if os.name != "nt":
+        return False
+    import msvcrt
+
+    try:
+        fd = os.open(str(Path(account_dir) / f"{table}.DBF"), os.O_RDWR | getattr(os, "O_BINARY", 0))
+    except OSError:
+        return False
+    try:
+        os.lseek(fd, 0x7FFFFFFE - int(recno), os.SEEK_SET)
+        try:
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        except OSError:
+            return True
+        os.lseek(fd, 0x7FFFFFFE - int(recno), os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        return False
+    finally:
+        os.close(fd)
+
+
+def write(account_dir, plans: List[_Plan]) -> List[str]:
+    """把算好的补上（每张一次 ``shared_write.commit``，读回不符即撤回）；回 ["单号: head|vat|lines", …]。调用方持账套写者锁。"""
+    from . import glbal_mark, shared_write as W
+
+    done = []
+    for p in plans:
+        item = p.item
+        try:
+            rec = W.Recorder(account_dir)
+            if p.table == "GLJNLIT":
+                gi = _open(account_dir, "GLJNLIT")
+                try:
+                    rows = [S.journal_stamp(gi, row) for row in p.rows]   # 时间栏 = 补写那一刻（主会话 12-04 同意）
+                finally:
+                    gi.close()
+                rec.extend(glbal_mark.ops(account_dir, rows))   # 科目余额对应格标待重算（照 Express 原生，幂等）
+            else:
+                rows = p.rows
+            for row in rows:
+                rec.append(p.table, row, native=p.native)
+            key = "DOCNUM" if p.table == "ISVAT" else "VOUCHER"
+            expect = [(p.table, key, item.number)] * len(rows)
+            W.commit(rec, verify=lambda applied, expect=expect: _verify(account_dir, applied, expect))
+            done.append(f"{item.number}: {item.kind}")
+            log.warning("[express-repair] repaired %s of %s (%s)", item.kind, item.number, item.table)
+        except W.Busy:
+            raise   # 账套被独占（重算 / 期末 / 重建索引）：整轮稍后再试
+        except Exception:
+            log.exception("[express-repair] could not repair %s of %s; left as it is", item.kind, item.number)
+    return done
+
+
+def _verify(account_dir, applied, expect: List[Tuple[str, str, str]]) -> None:
+    by_table = defaultdict(list)
+    for table, number in applied.appended:
+        by_table[table.upper()].append(number)
+    for table in {t for t, _f, _v in expect}:
+        wanted = [(f, v) for t, f, v in expect if t == table]
+        rows = by_table.get(table, [])
+        if len(rows) != len(wanted):
+            raise RuntimeError(f"{table}: {len(rows)} rows appended, expected {len(wanted)}")
+        t = _open(account_dir, table)
+        try:
+            for recno, (name, value) in zip(rows, wanted):
+                if _s(t[recno - 1], name) != value:
+                    raise RuntimeError(f"{table} row {recno}: {name} is not {value}")
+        finally:
+            t.close()
+
+
+# ── 时机 ─────────────────────────────────────────────────────────────────────────────────────
+
+
+def window(account_dir) -> Dict[str, int]:
+    """照写动手前各表的行数（只读表头 8 字节）：之后从这里往回看 :data:`BACK` 行。"""
+    from . import shared_write as W
+
+    out = {}
+    for table in ("GLJNL", "GLJNLIT", "ISVAT") + DOC_TABLES:
+        number = W.row_count(account_dir, table)
+        if number is not None:
+            out[table] = number
+    return out
+
+
+class Later(Exception):
+    """有要补的单此刻被人锁着（Express 正打开在改）：别的照补，这几张下一轮再看。"""
+
+
+def run(account_dir, since: Dict[str, int], mine: Dict[str, set], *, sleep: Callable[[float], None] = time.sleep,
+        stable: float = STABLE_SECONDS, lock: Optional[Callable] = None) -> List[str]:
+    """扫两遍（隔 ``stable`` 秒，锁外、只读）都缺、相关行没变的，锁外算好要补的行；然后只在补写这一段持账套写者锁
+    （``lock``，缺省 ``account_write_lock.held``）：锁内再读一遍尾部仍一样、单据与凭证头行没被人锁着才写。已补过的不再补。
+    回补了的 ["单号: 类别", …]；有被人锁着而留到下一轮的，写完别的后抛 :class:`Later`。"""
+    from . import docno
+    from .account_write_lock import held
+
+    info = _info(account_dir)
+    first = {(m.kind, m.number): m for m in find(account_dir, since, mine, info=info)}
+    if not first:
+        return []
+    sleep(stable)
+    book = _tail(account_dir, since)
+    if book is None:
+        return []
+    second = [m for m in find(account_dir, since, mine, book=book, info=info) if first.get((m.kind, m.number)) == m]
+    if not second:
+        return []
+    heads = _open(account_dir, "GLJNL")
+    try:
+        state = docno.mark(account_dir, "GLJNL", "repaired", heads, "VOUCHER") or {}
+    finally:
+        heads.close()
+    done_before = set(state.get("done") or [])
+    todo = [m for m in second if f"{m.number}: {m.kind}" not in done_before]
+    skipped = [m for m in second if f"{m.number}: {m.kind}" in done_before]
+    if skipped:
+        log.info("[express-repair] already repaired once, not again: %s", [f"{m.number}: {m.kind}" for m in skipped])
+    # 先补头和分录、再补税行（税行判据看分录）；每张各自一次写
+    todo.sort(key=lambda m: {"head": 0, "lines": 1, "vat": 2}[m.kind])
+    plans = [p for p in (plan(account_dir, m, book, info) for m in todo) if p is not None]
+    left = [f"{m.number}: {m.kind}" for m in todo if all(p.item != m for p in plans)]
+    if left:
+        log.warning("[express-repair] found but not repaired (internal only): %s", left)
+    if not plans:
+        return []
+    later = []
+    with (lock or held)(account_dir):
+        third = _tail(account_dir, since)
+        now = {(m.kind, m.number): m for m in find(account_dir, since, mine, book=third, info=info)} if third else {}
+        ready = []
+        for p in plans:
+            if now.get((p.item.kind, p.item.number)) != p.item:
+                continue   # 锁外算好之后又变了（Express 刚补上 / 人在改）：不补
+            if any(row_locked(account_dir, t, n) for t, n in p.lock_rows):
+                later.append(f"{p.item.number}: {p.item.kind}")
+                continue
+            ready.append(p)
+        done = write(account_dir, ready)
+        if done:
+            # 水位记 0：已补清单不随 PACK / 删行失效（失效会把人后来删掉的再补回去）；写回前重读一次并入别处刚记的（W1 12-04）
+            heads = _open(account_dir, "GLJNL")
+            try:
+                latest = (docno.mark(account_dir, "GLJNL", "repaired", heads, "VOUCHER") or {}).get("done") or []
+                merged = list(dict.fromkeys([*latest, *sorted(done_before), *done]))[-REMEMBER:]
+                docno.keep(account_dir, "GLJNL", "repaired", heads, "VOUCHER", 0, done=merged)
+            finally:
+                heads.close()
+    if later:
+        log.info("[express-repair] held by someone right now, next round: %s", later)
+        raise Later(later)
+    return done
+
+
+def schedule(account_dir, since: Dict[str, int], mine: Dict[str, set], *, delay: float = SETTLE_SECONDS) -> None:
+    """照写之后排一次补齐（本机后台，过 ``delay`` 秒在账套写者锁里做）。同一账套已排着的合并起点（取早的）。"""
+    if not since:
+        return
+    key = str(Path(account_dir))
+    with _timers_lock:
+        pending = _timers.get(key)
+        if pending is not None:
+            merged_since = {t: min(n, pending.since.get(t, n)) for t, n in since.items()}
+            merged_mine = {t: set(pending.mine.get(t, set())) | set(n) for t, n in mine.items()}
+            for t, n in pending.mine.items():
+                merged_mine.setdefault(t, set(n))
+            pending.cancel()
+            since, mine = merged_since, merged_mine
+        timer = threading.Timer(delay, _fire, args=(account_dir, since, mine, 0))
+        timer.daemon = True
+        timer.since, timer.mine = since, mine
+        _timers[key] = timer
+        timer.start()
+
+
+def _fire(account_dir, since, mine, attempt: int) -> None:
+    from . import shared_write as W
+    from .account_write_lock import Busy as WriterBusy
+
+    key = str(Path(account_dir))
+    with _timers_lock:
+        if _timers.get(key) is not None and _timers[key].since is since:
+            _timers.pop(key, None)
+    try:
+        done = run(account_dir, since, mine)   # 扫描在锁外，只在补写那一段持账套写者锁
+        if done:
+            log.warning("[express-repair] %s: %s", key, done)
+    except (WriterBusy, W.Busy, Later):
+        if attempt + 1 < RETRIES:
+            timer = threading.Timer(SETTLE_SECONDS * 2, _fire, args=(account_dir, since, mine, attempt + 1))
+            timer.daemon = True
+            timer.start()
+        else:
+            log.warning("[express-repair] %s: account busy %d times, gave up this round", key, RETRIES)
+    except Exception:
+        log.exception("[express-repair] %s: check failed, nothing written", key)
+
+
+__all__ = ["Later", "Missing", "find", "plan", "row_locked", "run", "schedule", "window", "write", "certify_and_build",
+           "head_values", "vat_values"]

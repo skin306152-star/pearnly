@@ -1,0 +1,261 @@
+# -*- coding: utf-8 -*-
+"""Express 丢行自动补齐（express_repair，12-04）：三类确定缺失判出并按 Express 规则补上；正常单（服务税未到期、作废、不过账、
+CC 自己写的）不动；存到一半不补；同一张只补一次；分录前缀没自证不补。写入走 shared_write 开发回落（同一套语义）。"""
+
+from __future__ import annotations
+
+import datetime as dt
+from decimal import Decimal
+
+import dbf
+import pytest
+
+from companion import account_lock, dbf_schema as S, express_repair as R
+
+DAY = dt.date(2026, 12, 4)
+
+SPECS = {
+    "GLJNL": "JNLTYP C(2); VOUDAT D; VOUCHER C(12); DESCRP C(50); TRNSTAT C(1); DOCSTAT C(1); CREBY C(8); CREDAT D; USERID C(8); "
+             "CHGDAT D; PRNCNT N(2,0)",
+    "GLJNLIT": "VOUCHER C(12); SEQIT C(2); VOUDAT D; ACCNUM C(15); DEPCOD C(4); JOBCOD C(6); PHASE C(4); COSCOD C(4); DESCRP C(50); "
+               "TRNTYP C(1); AMOUNT N(13,2); CHGDAT D; CHGTIM C(4)",
+    "ISVAT": "VATREC C(1); RECTYP C(1); VATPRD D; VATDAT D; DOCDAT D; DOCNUM C(12); REFNUM C(15); DEPCOD C(4); DESCRP C(60); "
+             "AMT01 N(14,2); VAT01 N(14,2); AMT02 N(14,2); VAT02 N(14,2); AMTRAT0 N(14,2); SELF_ADDED C(1); HAD_MODIFY C(1); "
+             "DOCSTAT C(1); TAXID C(15); ORGNUM N(5,0); PRENAM C(15)",
+    "ARTRN": "RECTYP C(1); DOCNUM C(12); DOCDAT D; CUSCOD C(10); DEPCOD C(4); NETAMT N(14,2); NETVAL N(14,2); VATAMT N(14,2); "
+             "AMTRAT0 N(14,2); DOCSTAT C(1); VATDAT D; SRV_VATTYP C(1); USERID C(8); CHGDAT D; ORGNUM N(5,0)",
+    "APTRN": "RECTYP C(1); DOCNUM C(12); DOCDAT D; SUPCOD C(10); REFNUM C(15); DEPCOD C(4); NETAMT N(14,2); NETVAL N(14,2); "
+             "VATAMT N(14,2); AMTRAT0 N(14,2); DOCSTAT C(1); VATDAT D; VATPRD D; SRV_VATTYP C(1); USERID C(8); CHGDAT D; ORGNUM N(5,0)",
+    "ISINFO": "ACCNUM06 C(15); ACCNUM09 C(15); ACCNUM10 C(15); ACCNUM27 C(15); ACCNUM28 C(15); CSHSALJNL C(2); CRESALJNL C(2); "
+              "CSHPURJNL C(2); CREPURJNL C(2)",
+    "ISRUN": "PREFIX C(2); JNLTYP C(2)",
+    "ARMAS": "CUSCOD C(10); PRENAM C(15); CUSNAM C(60); TAXID C(15); ORGNUM N(5,0)",
+    "APMAS": "SUPCOD C(10); PRENAM C(15); SUPNAM C(60); TAXID C(15); ORGNUM N(5,0)",
+    "STCRD": "DOCNUM C(12); STKCOD C(20); XTRNVAL N(14,2)",
+}
+
+
+@pytest.fixture(autouse=True)
+def no_exclusive(monkeypatch):
+    monkeypatch.setattr(account_lock, "exclusive_tables", lambda account_dir, tables: [])
+
+
+def _add(folder, name, row, deleted=False):
+    t = dbf.Table(str(folder / f"{name}.DBF"), codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    t.append(row)
+    if deleted:
+        dbf.delete(t[-1])
+    t.close()
+
+
+def _all(folder, name):
+    t = dbf.Table(str(folder / f"{name}.DBF"), codepage=S.CODEPAGE)
+    t.open(dbf.READ_ONLY)
+    try:
+        return [(dbf.is_deleted(r), {n.upper(): r[n] for n in t.field_names}) for r in t]
+    finally:
+        t.close()
+
+
+@pytest.fixture
+def book(tmp_path):
+    folder = tmp_path / "BOOK"
+    folder.mkdir()
+    for name, spec in SPECS.items():
+        t = dbf.Table(str(folder / f"{name}.DBF"), spec, dbf_type="vfp", codepage=S.CODEPAGE)
+        t.open(dbf.READ_WRITE)
+        t.close()
+    _add(folder, "ISINFO", {"ACCNUM06": "11-05-04-01", "ACCNUM09": "21-03-03-00", "ACCNUM10": "11-05-04-02",
+                            "ACCNUM27": "11-05-04-03", "ACCNUM28": "11-05-04-04",
+                            "CSHSALJNL": "03", "CRESALJNL": "03", "CSHPURJNL": "04", "CREPURJNL": "04"})
+    _add(folder, "ISRUN", {"PREFIX": "HS", "JNLTYP": "03"})
+    _add(folder, "ISRUN", {"PREFIX": "RR", "JNLTYP": "04"})
+    _add(folder, "ARMAS", {"CUSCOD": "C01", "PRENAM": "บริษัท", "CUSNAM": "ลูกค้า จำกัด", "TAXID": "0105500000001", "ORGNUM": 0})
+    _add(folder, "APMAS", {"SUPCOD": "S01", "PRENAM": "บริษัท", "SUPNAM": "ผู้ขาย จำกัด", "TAXID": "0105500000002", "ORGNUM": 1})
+    return folder
+
+
+def _sale(folder, number, *, head=True, lines=True, vat=True, user="BIT9", srv="1", status="N", item="A1", cost=50):
+    """Express 原样存一张现销 HS：单据、库存卡、凭证头、5 行分录（成本 8/9 在前）、税行。"""
+    descr = f"ขายสดให้ ลูกค้า จำกัด"
+    _add(folder, "ARTRN", {"RECTYP": "1", "DOCNUM": number, "DOCDAT": DAY, "CUSCOD": "C01", "NETAMT": 107, "NETVAL": 100,
+                           "VATAMT": 7, "DOCSTAT": status, "VATDAT": DAY, "SRV_VATTYP": srv, "USERID": user, "CHGDAT": DAY})
+    _add(folder, "STCRD", {"DOCNUM": number, "STKCOD": item, "XTRNVAL": -cost})
+    if lines:
+        for seq, acc, side, amt in (("8", "51-01-00-00", "0", cost), ("9", "14-01-03-00", "1", cost),
+                                    ("2", "11-01-01-00", "0", 107), ("5", "41-01-00-00", "1", 100),
+                                    ("6", "21-03-03-00" if srv != "2" else "11-05-04-03", "1", 7)):
+            _add(folder, "GLJNLIT", {"VOUCHER": number, "SEQIT": seq, "VOUDAT": DAY, "ACCNUM": acc, "DESCRP": descr,
+                                     "TRNTYP": side, "AMOUNT": amt, "CHGDAT": DAY, "CHGTIM": "1001"})
+    if head:
+        _add(folder, "GLJNL", {"JNLTYP": "03", "VOUDAT": DAY, "VOUCHER": number, "DESCRP": descr, "TRNSTAT": "P",
+                               "DOCSTAT": status, "CREBY": user, "CREDAT": DAY, "USERID": user, "CHGDAT": DAY})
+    if vat:
+        _add(folder, "ISVAT", {"VATREC": "S", "RECTYP": "1", "VATPRD": DAY.replace(day=1), "VATDAT": DAY, "DOCDAT": DAY,
+                               "DOCNUM": number, "REFNUM": number, "DESCRP": "ลูกค้า จำกัด", "AMT01": 100, "VAT01": 7,
+                               "SELF_ADDED": "N", "HAD_MODIFY": "N", "DOCSTAT": status, "TAXID": "0105500000001",
+                               "PRENAM": "บริษัท", "ORGNUM": 0})
+
+
+def _window(folder):
+    return R.window(folder)
+
+
+def _run(folder, since, monkeypatch, *, between=None):
+    monkeypatch.setattr(R, "_absent", lambda *a, **k: True)   # 合成表没有 CDX：回看段之外当作没有
+    return R.run(folder, since, {}, sleep=lambda s: between() if between else None)
+
+
+def test_a_lost_voucher_head_is_written_back_as_express_writes_it(book, monkeypatch):
+    _sale(book, "HS0000001")
+    since = _window(book)
+    _sale(book, "HS0000002", head=False)          # 锁 GLJNL 表头时存的：分录在、头丢
+    assert _run(book, since, monkeypatch) == ["HS0000002: head"]
+    heads = [v for d, v in _all(book, "GLJNL") if v["VOUCHER"].strip() == "HS0000002"]
+    assert len(heads) == 1
+    h = heads[0]
+    assert (h["JNLTYP"], h["VOUDAT"], h["TRNSTAT"], h["DOCSTAT"], h["CREBY"].strip(), h["USERID"].strip(), h["CREDAT"]) == \
+           ("03", DAY, "P", "N", "BIT9", "BIT9", DAY)
+    assert h["DESCRP"].strip() == "ขายสดให้ ลูกค้า จำกัด"
+    assert _run(book, since, monkeypatch) == []    # 同一张只补一次（补完也不再缺）
+
+
+def test_a_lost_vat_row_is_written_back_from_the_document_and_the_party(book, monkeypatch):
+    since = _window(book)
+    _sale(book, "HS0000003", vat=False)           # 锁 ISVAT 索引：税行丢
+    assert _run(book, since, monkeypatch) == ["HS0000003: vat"]
+    rows = [v for d, v in _all(book, "ISVAT") if v["DOCNUM"].strip() == "HS0000003"]
+    assert len(rows) == 1
+    v = rows[0]
+    assert (v["VATREC"], v["RECTYP"], v["VATPRD"], v["REFNUM"].strip(), v["DESCRP"].strip(), v["TAXID"].strip()) == \
+           ("S", "1", DAY.replace(day=1), "HS0000003", "ลูกค้า จำกัด", "0105500000001")
+    assert (Decimal(str(v["AMT01"])), Decimal(str(v["VAT01"])), v["SELF_ADDED"], v["DOCSTAT"]) == (Decimal(100), Decimal(7), "N", "N")
+
+
+def test_ordinary_documents_without_a_vat_row_are_left_alone(book, monkeypatch):
+    since = _window(book)
+    _sale(book, "HS0000004", vat=False, srv="2")              # 服务税未到期：税记在未到期科目，本来就没有税行
+    _sale(book, "HS0000005", vat=False, status="C")           # 作废
+    _sale(book, "HS0000006", vat=False, head=False, lines=False)   # 不过账的单（或 -120 半张单）：判不准，不动
+    _sale(book, "HS0000007", vat=False, user="PEARNLY")       # CC 自己写的
+    _sale(book, "HS0000008", vat=False)
+    _add(book, "ISVAT", {"DOCNUM": "HS0000008", "VATREC": "S"}, deleted=True)   # 有人删过它的税行：不替人补回
+    assert _run(book, since, monkeypatch) == []
+
+
+def test_a_document_express_is_still_saving_is_not_touched(book, monkeypatch):
+    since = _window(book)
+    _sale(book, "HS0000009", head=False, vat=False)            # 第一遍：分录在、头和税行还没落
+    finish = lambda: (_add(book, "GLJNL", {"JNLTYP": "03", "VOUDAT": DAY, "VOUCHER": "HS0000009", "TRNSTAT": "P", "DOCSTAT": "N",
+                                           "CREBY": "BIT9"}),
+                      _add(book, "ISVAT", {"DOCNUM": "HS0000009", "VATREC": "S"}))
+    assert _run(book, since, monkeypatch, between=finish) == []
+    assert len([1 for d, v in _all(book, "GLJNL") if v["VOUCHER"].strip() == "HS0000009"]) == 1
+
+
+def test_lost_lines_are_left_alone_until_the_prefix_proves_itself(book, monkeypatch):
+    for i in range(1, 4):
+        _sale(book, f"HS00001{i:02d}")
+    since = _window(book)
+    _sale(book, "HS0000200", lines=False)           # 锁 GLJNLIT：分录整张丢
+    assert _run(book, since, monkeypatch) == []     # 只有 3 张历史，不够自证：只记日志、不提示、不写
+    assert not [1 for d, v in _all(book, "GLJNLIT") if v["VOUCHER"].strip() == "HS0000200"]
+
+
+def test_lost_lines_are_written_from_the_books_own_history_once_the_prefix_is_proven(book, monkeypatch):
+    for i in range(1, R.CERTIFY + 3):
+        _sale(book, f"HS00001{i:02d}")
+    since = _window(book)
+    _sale(book, "HS0000200", lines=False)
+    assert _run(book, since, monkeypatch) == ["HS0000200: lines"]
+    got = sorted((v["SEQIT"].strip(), v["ACCNUM"].strip(), v["TRNTYP"], Decimal(str(v["AMOUNT"])))
+                 for d, v in _all(book, "GLJNLIT") if v["VOUCHER"].strip() == "HS0000200")
+    assert got == sorted([("8", "51-01-00-00", "0", Decimal(50)), ("9", "14-01-03-00", "1", Decimal(50)),
+                          ("2", "11-01-01-00", "0", Decimal(107)), ("5", "41-01-00-00", "1", Decimal(100)),
+                          ("6", "21-03-03-00", "1", Decimal(7))])
+
+
+def test_a_prefix_with_one_wrong_answer_in_its_history_is_not_proven(book, monkeypatch):
+    for i in range(1, R.CERTIFY + 3):
+        _sale(book, f"HS00001{i:02d}")
+    _sale(book, "HS0000150", cost=0)                # 同对方同物料，但这张 Express 记的科目换了 → 回放会答错
+    _add(book, "GLJNLIT", {"VOUCHER": "HS0000150", "SEQIT": "2", "ACCNUM": "11-01-02-00", "TRNTYP": "0", "AMOUNT": 1})
+    since = _window(book)
+    _sale(book, "HS0000200", lines=False)
+    assert _run(book, since, monkeypatch) == []
+
+
+def test_no_lines_are_rebuilt_for_a_party_and_items_never_booked_twice(book, monkeypatch):
+    for i in range(1, R.CERTIFY + 3):
+        _sale(book, f"HS00001{i:02d}", item=f"X{i}")   # 每张物料不同：没有「同对方同物料」的两张一致历史
+    since = _window(book)
+    _sale(book, "HS0000200", lines=False, item="NEW")
+    assert _run(book, since, monkeypatch) == []
+
+
+def test_the_background_round_runs_under_the_account_writer_lock_and_retries_when_busy(book, monkeypatch):
+    from companion import account_write_lock
+
+    seen = []
+
+    def fake_run(account_dir, since, mine):
+        seen.append((str(account_dir), since))
+        if len(seen) == 1:
+            raise account_write_lock.Busy("other computer")
+        return []
+
+    monkeypatch.setattr(R, "run", fake_run)
+    timers = []
+
+    class Now:
+        def __init__(self, delay, fn, args):
+            timers.append(delay)
+            self.fn, self.args, self.daemon = fn, args, True
+
+        def start(self):
+            self.fn(*self.args)
+
+    monkeypatch.setattr(R.threading, "Timer", Now)
+    R._fire(book, {"GLJNL": 0}, {}, 0)
+    assert len(seen) == 2 and timers == [R.SETTLE_SECONDS * 2]
+
+
+def test_a_document_someone_holds_open_is_left_for_the_next_round_and_the_lock_is_taken_only_to_write(book, monkeypatch):
+    import contextlib
+
+    since = _window(book)
+    _sale(book, "HS0000301", head=False)
+    _sale(book, "HS0000302", vat=False)
+    monkeypatch.setattr(R, "_absent", lambda *a, **k: True)
+    monkeypatch.setattr(R, "row_locked", lambda account_dir, table, recno: table == "ARTRN" and recno == 1)   # 第一张单被锁着
+    events = []
+
+    @contextlib.contextmanager
+    def lock(account_dir):
+        events.append("lock")
+        yield
+        events.append("unlock")
+
+    with pytest.raises(R.Later) as later:
+        R.run(book, since, {}, sleep=lambda s: events.append("wait"), lock=lock)
+    assert later.value.args[0] == ["HS0000301: head"]
+    assert events == ["wait", "lock", "unlock"]              # 扫描与等待都在锁外
+    assert [v["DOCNUM"].strip() for d, v in _all(book, "ISVAT")] == ["HS0000301", "HS0000302"]   # 另一张的税行照补
+    assert not [1 for d, v in _all(book, "GLJNL") if v["VOUCHER"].strip() == "HS0000301"]
+
+
+def test_nothing_is_written_when_the_document_changed_between_planning_and_the_lock(book, monkeypatch):
+    import contextlib
+
+    since = _window(book)
+    _sale(book, "HS0000303", head=False)
+    monkeypatch.setattr(R, "_absent", lambda *a, **k: True)
+
+    @contextlib.contextmanager
+    def lock(account_dir):   # 拿锁之前 Express 把头补上了
+        _add(book, "GLJNL", {"JNLTYP": "03", "VOUDAT": DAY, "VOUCHER": "HS0000303", "TRNSTAT": "P", "DOCSTAT": "N", "CREBY": "BIT9"})
+        yield
+
+    assert R.run(book, since, {}, sleep=lambda s: None, lock=lock) == []
+    assert len([1 for d, v in _all(book, "GLJNL") if v["VOUCHER"].strip() == "HS0000303"]) == 1
