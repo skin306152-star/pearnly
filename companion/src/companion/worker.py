@@ -16,7 +16,7 @@ from typing import Callable, Optional
 
 from .config import CompanionConfig
 from .logger import activity, get_logger
-from . import away, cdx_reindex, device_link, glbal_mark, projection_refresh, task_journal, writer_id
+from . import away, cdx_reindex, device_link, glbal_mark, new_masters, projection_refresh, task_journal, writer_id
 from .write_retry import quick_retry as _quick_retry
 from .queue_client import QueueClient, QueueClientConfig
 
@@ -344,7 +344,9 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
     try:
         # 科目余额没标上的格（glbal_mark：行不存在、下一年度等没有证据的情形），写成后随回执 meta.glbal_unmarked 回云端；
         # 撞在单号计数器 / 单号被占 / 任一栏比对后改上（撞上时一个字节没留）：持着本机写者锁立即重新计划重试（:func:`_quick_retry`），每次各自收集
-        with held(st.account_dir):
+        # 这一件新建的主档行（``new_masters``，交成之后才记：撞上重试的前几轮没交成、一行不记）：写成后随回执 meta.new_masters 回云端，
+        # 服务端不等定时读回就并进目录（12-05）
+        with held(st.account_dir), new_masters.recording() as created_masters:
             res, glbal_unmarked = _quick_retry(write_once, task.id)
     except Busy:
         log.info(f"… dbf task {task.id} another computer is writing this account set, retry later")
@@ -358,6 +360,9 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
     meta = _push_meta(res, direction, st.account_dir, writer=common["userid"])
     if res.ok and glbal_unmarked:
         meta["glbal_unmarked"] = list(glbal_unmarked)[:40]  # 这张单有几格科目余额没标待重算：要人在 Express 里跑一次重算
+    if res.ok and created_masters.payload():
+        # 只在写成时报：没写成整单回滚，建的档也一起撤了（同一任务重发走上面 task_journal，照上次的回执原样带回）
+        meta[new_masters.META_KEY] = created_masters.payload()
     if res.ok:
         _busy_waits.pop(str(task.id), None)
         log.info(f"✓ dbf task {task.id} → {res.docnum}")
@@ -438,7 +443,8 @@ def _handle_operator_task(cfg, qc, task, st):
 
     payload = task.payload or {}
     try:
-        with held(st.account_dir):
+        # 开工前建的主档单独提交、不随单回滚（录没录成都留在账套里）：建了就随回执 meta.new_masters 带回，成败都报（12-05）
+        with held(st.account_dir), new_masters.recording() as created_masters:
             # 开工前建主档（直写建档原样复用，共享增量写：Express 开着也照建，不再先退出）；撞上（比对后改 / 取号）同直写本机立即重新计划
             ready, _unmarked = _quick_retry(lambda: operator_masters.prepare(payload, st), task.id)
             if not ready.ok:
@@ -463,6 +469,8 @@ def _handle_operator_task(cfg, qc, task, st):
         return "needs_review"
     meta = {"operator": {**(result.get("meta") or {}), **({"masters": ready.created} if ready.created else {})},
             **operator_masters.written_codes(ready.payload)}  # 顶层同直写：实际用的对方码与逐行存货码（1.12.23）
+    if created_masters.payload():
+        meta[new_masters.META_KEY] = created_masters.payload()
     return _ack_operator(cfg, qc, task, result, meta)
 
 

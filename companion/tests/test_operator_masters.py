@@ -272,6 +272,23 @@ class OperatorMastersTest(unittest.TestCase):
         self.assertTrue(ready.ok, ready.error)
         self.assertEqual(len(_rows(self.acct, "APMAS")), 2)
 
+    def test_masters_built_before_entry_are_recorded_for_the_receipt(self):
+        """开工前建的主档按定时读回同一种行形状记下，写账线随回执 ``meta.new_masters`` 带回（12-05）；复用的不记。"""
+        from companion import catalog_probe, new_masters
+
+        with new_masters.recording() as made:
+            ready = self._prepare(_purchase())
+        self.assertTrue(ready.ok, ready.error)
+        code = ready.payload["supplier"]["code"]
+        sent = made.payload()
+        probed = next(row for row in catalog_probe.probe_suppliers(self.acct) if row["code"] == code)
+        self.assertEqual(sent["suppliers"], [{key: probed[key] for key in ("code", "name", "tax_id", "branch")}])
+        item = next(row for row in ready.created if row["kind"] == "item")["code"]
+        self.assertEqual([row["code"] for row in sent["products"]], [item])
+        with new_masters.recording() as again:
+            self.assertTrue(self._prepare(_purchase(ref_no="INV-2")).ok)
+        self.assertEqual(again.payload(), {})
+
     def test_failure_restores_every_master_table(self):
         before = _digest(self.acct, masters.MASTER_TABLES)
         with mock.patch.object(product_master, "ensure_item", side_effect=ValueError("boom")):

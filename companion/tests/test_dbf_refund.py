@@ -670,9 +670,14 @@ def test_a_cross_year_refund_copies_the_cash_customer_from_the_original_year(boo
     refund["refund"]["against_book"] = str(other)
     assert _write(book, copy.deepcopy(refund)).error_code == dbf_refund.ERR_CUSTOMER_NOT_COPIED and _state(book) == before
     refund["refund"]["against_book"] = str(last_year)
-    res = _write(book, refund)
+    from companion import new_masters
+
+    with new_masters.recording() as made:
+        res = _write(book, refund)
     assert res.ok, res.error
     copied = _rows(book, "ARMAS", CUSCOD=CUSTOMER)
+    # 复制过来的客户档同新建的一样随写成回执带回（``new_masters``，12-05）
+    assert [row["code"] for row in made.payload()["customers"]] == [CUSTOMER]
     patcher.stop()
     assert res.created_party is True and len(copied) == 1
     # 不是更早年度的（同一年度的另一本）不复制
