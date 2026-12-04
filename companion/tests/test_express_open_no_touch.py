@@ -144,3 +144,67 @@ def test_an_undo_keeps_what_express_saved_meanwhile(datat, monkeypatch):
     assert not res.ok and res.error_code == W.ERR_VERIFY
     assert [r for r in _rows(datat, "APTRN", DOCNUM=EXPRESS_DOC) if not dbf.is_deleted(r)]
     assert not [r for r in _rows(datat, "APTRN") if not dbf.is_deleted(r) and r.DOCNUM.strip() != EXPRESS_DOC]
+
+
+# ---------------- 撞在单号上：本机立即重新计划重试（12-04 自动补齐连录：一张最多撞 10 轮约 5 分钟） ----------------
+
+
+def _number_taken(text="the account set changed while writing (ISRUN:25:DOCNUM)"):
+    return W.DbfWriteResult(False, error=text, error_code=W.ERR_WAITING_LOCK)
+
+
+@pytest.mark.parametrize("text", [
+    "ISRUN:25:DOCNUM",                                                    # 计数器比对后改撞上
+    "the account set changed while writing (ARTRN:812:DOCNUM taken), nothing kept",   # 取号之后别人用了同号
+    "ARTRN:813:DOCNUM pending",                                           # 别人正在存（空白行）
+    "the receipt number was used by another writer meanwhile (ARTRN:9:DOCNUM taken RE0000072), nothing kept",
+    "GLJNL:40:VOUCHER taken",                                             # POS 凭证号
+])
+def test_a_number_taken_meanwhile_is_replanned_here_at_once(datat, monkeypatch, text):
+    calls, pauses = [], []
+    results = iter([_number_taken(text), _number_taken(text), W.DbfWriteResult(True, docnum="IV0000135")])
+    monkeypatch.setattr(W, "write_purchase", lambda payload, account_dir, **k: calls.append(1) or next(results))
+    monkeypatch.setattr(worker.time, "sleep", pauses.append)
+    outcome, acks = _run(monkeypatch, datat, attended=False)
+    assert outcome is None and acks == [{"ok": True, "docnum": "IV0000135"}]   # 一次回执，不回服务端歇 30 秒
+    assert len(calls) == 3 and len(pauses) == 2 and all(1.0 <= p <= 3.0 for p in pauses)
+
+
+def test_quick_retries_stop_after_three_and_then_wait_for_the_server(datat, monkeypatch):
+    calls = []
+    monkeypatch.setattr(W, "write_purchase", lambda payload, account_dir, **k: calls.append(1) or _number_taken())
+    monkeypatch.setattr(worker.time, "sleep", lambda s: None)
+    outcome, acks = _run(monkeypatch, datat, attended=False)
+    assert len(calls) == 1 + worker.QUICK_RETRIES
+    assert outcome == "waiting_lock" and acks[-1]["error_code"] == W.ERR_WAITING_LOCK
+
+
+@pytest.mark.parametrize("text", [
+    "the account set is held exclusively in Express (ARTRN), nothing touched",   # 被独占：等 Express 做完，本机重试无用
+    "STLOC:1:LOCBAL",                                                           # 结存 / 余额被改：照旧回服务端
+])
+def test_other_waits_are_not_retried_here(datat, monkeypatch, text):
+    calls = []
+    monkeypatch.setattr(W, "write_purchase", lambda payload, account_dir, **k: calls.append(1) or _number_taken(text))
+    monkeypatch.setattr(worker.time, "sleep", lambda s: pytest.fail("must not wait here"))
+    outcome, _acks = _run(monkeypatch, datat, attended=False)
+    assert len(calls) == 1 and outcome == "waiting_lock"
+
+
+def test_only_the_last_attempts_unmarked_balances_go_back(datat, monkeypatch):
+    from companion import glbal_mark
+
+    results = iter([_number_taken(), W.DbfWriteResult(True, docnum="RR0000001")])
+
+    def write(payload, account_dir, **k):
+        res = next(results)
+        glbal_mark._note("1111|A|1: attempt " + ("ok" if res.ok else "taken"))
+        return res
+
+    monkeypatch.setattr(W, "write_purchase", write)
+    monkeypatch.setattr(worker.time, "sleep", lambda s: None)
+    seen = {}
+    real = worker._push_meta
+    monkeypatch.setattr(worker, "_push_meta", lambda res, *a, **k: seen.setdefault("meta", real(res, *a, **k)))
+    _run(monkeypatch, datat, attended=False)
+    assert seen["meta"].get("glbal_unmarked") == ["1111|A|1: attempt ok"]
