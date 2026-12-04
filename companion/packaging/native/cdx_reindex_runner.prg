@@ -289,6 +289,10 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
             lConflict := Left(cFail, 9) == "conflict="
          ENDIF
       ENDIF
+      IF Empty(cFail) .AND. ! Empty(GetEnv("PEARNLY_RUNNER_HOLD_MS"))
+         // 只给两台实测用：②锁全之后、写之前持着锁停这么久（制造必然碰撞，看 Express 遇到我们的行锁怎么做），产品不设这个变量
+         hb_idleSleep(Val(GetEnv("PEARNLY_RUNNER_HOLD_MS")) / 1000)
+      ENDIF
       FOR i := 1 TO iif(Empty(cFail), Len(aOps), 0)
          aParts := hb_ATokens(aOps[i], "|")
          IF aParts[1] == "A"
