@@ -236,7 +236,12 @@ def test_the_runner_caps_its_total_lock_wait():
     # runner 一次 APPLY 累计等锁有上限、撤回另给一份（保证 runner 自己会结束；外层到时限不结束它）
     text = (Path(__file__).resolve().parents[1] / "packaging" / "native" / "cdx_reindex_runner.prg").read_text(encoding="utf-8")
     assert "STATIC s_nBudgetSecs := 30" in text
-    assert text.count("s_nBudgetEnd := hb_MilliSeconds() + s_nBudgetSecs * 1000") == 2   # APPLY 开始、撤回开始
+    assert text.count("   NewBudget()") == 2   # APPLY 开始、撤回开始各一份
+    # code review 1204 第 8 条：额度按真正花在等锁上的时间累加，不再是从 APPLY 开始算的墙钟期限
+    assert "s_nBudgetEnd" not in text and "RETURN Max(0, Min(s_nLockSecs * 1000, s_nBudgetMs - s_nUsedMs))" in text
+    body = lambda name: text.split(f"STATIC FUNCTION {name}(", 1)[1].split("\nSTATIC ", 1)[0]
+    assert body("WaitLock").count("Spent(nT0)") == 2 and body("PreLockAll").count("Spent(nT0)") == 2
+    assert body("DoAppend").count("Spent(nW)") == 2 and "LockFree(s_cDir" not in text   # 每次探锁都经 ProbeLock 记账
     assert "s_nLockSecs * 1000)" not in text.replace("Min(s_nLockSecs * 1000,", "")   # 每处等锁都走 WaitMs()
 
 
