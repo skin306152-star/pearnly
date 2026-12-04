@@ -67,10 +67,12 @@ class A1PurchasePayment(unittest.TestCase):
 
 
 class A3ServiceVat(unittest.TestCase):
-    def test_guided_turns_on_the_service_vat_question(self):
+    def test_the_service_vat_question_is_asked_with_or_without_guided(self):
+        # 12-04：桌面版会拒写的口径题不分入口都问（原来只有 ``ask_service_vat or guided``）
         import inspect
         source = inspect.getsource(choices.resolve)
-        self.assertIn("ask_service_vat or guided", source)
+        self.assertNotIn("ask_service_vat", source)
+        self.assertIn("_service_vat(fields, posting_kind, config, applied, needed,", source)
 
 
 class A6Location(unittest.TestCase):
@@ -143,7 +145,8 @@ class A9SameName(unittest.TestCase):
 
     def test_same_name_without_tax_match_is_asked(self):
         fields = purchase(seller_tax="")
-        self.assertNotIn("party", kinds(resolve(fields, config=self.CONFIG)))
+        # 12-04：不问的话 CC 桌面版按疑似重复拒写（SUPPLIER_DUP_SUSPECTED，问一次就能写）：不分入口都问
+        self.assertIn("party", kinds(resolve(fields, config=self.CONFIG)))
         result = resolve(fields, config=self.CONFIG, guided=True)
         item = next(item for item in result["needed"] if item["kind"] == "party")
         self.assertIn("S001", [o["code"] for o in item["options"]])

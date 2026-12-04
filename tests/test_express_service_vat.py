@@ -22,8 +22,9 @@ def config(*rows):
 
 
 def purchase(**fields):
+    # 写明买方的完整税票（可抵进项）：映射器走进项车道、载荷带税额，桌面版才按口径写
     return {"seller_name": NAME, "seller_tax": TAX, "seller_branch": "00000", "document_type": "tax_invoice",
-            "vat": "20.48", "total_amount": "313.00", "payment_status": "unpaid",
+            "buyer_tax": "0105561000017", "buyer_name": "บริษัท ผู้ซื้อ จำกัด", "vat": "20.48", "total_amount": "313.00", "payment_status": "unpaid",
             "items": [{"name": "ค่าบริการ", "qty": "1", "price": "292.52", "subtotal": "292.52",
                        "posting_kind": "service"}], **fields}
 
@@ -34,7 +35,7 @@ def needed(result):
 
 def resolve(fields, conf, remembered=None, **kwargs):
     return C.resolve(fields, direction="purchase", posting_kind=None, config=conf, remembered=remembered or {},
-                     account_resolved=True, **{"ask_service_vat": True, **kwargs})
+                     account_resolved=True, **kwargs)
 
 
 class Rule(unittest.TestCase):
@@ -90,13 +91,23 @@ class AskOnlyWhenHistoryCannotDecide(unittest.TestCase):
                         book="BOOK-B")
         self.assertEqual(len(needed(other)), 1)
 
-    def test_without_asking_a_remembered_choice_is_still_applied(self):
-        """Cowork 的选择卡还没有这一项：不问（定不了由 CC 拒写转人工），记过的照用。"""
+    def test_every_entry_asks_and_a_remembered_choice_is_applied(self):
+        """12-04（真机：Cowork LINE 赊购文具票保存后在电脑上拒写 SERVICE_VAT_BASIS_CHOICE）：原来只有 ERP（``ask_service_vat``）和
+        CC 对话（引导模式）问，现在不分入口都问（参数已删）；记过的照用。"""
         [item] = needed(resolve(purchase(), config(supplier("12"))))
-        self.assertEqual(needed(resolve(purchase(), config(supplier("12")), ask_service_vat=False)), [])
-        quiet = resolve(purchase(), config(supplier("12")), remembered={V.KIND: {item["subject"]: "accrual"}},
-                        ask_service_vat=False)
-        self.assertEqual(quiet["applied"][V.KIND], "accrual")
+        self.assertEqual(len(needed(resolve(purchase(), config(supplier("12")), guided=False))), 1)
+        quiet = resolve(purchase(), config(supplier("12")), remembered={V.KIND: {item["subject"]: "accrual"}})
+        self.assertEqual((needed(quiet), quiet["applied"][V.KIND]), ([], "accrual"))
+
+    def test_the_three_inputs_follow_the_desktop(self):
+        """判据对齐 CC 桌面版（逐例见 tests/test_companion_contract.py）：明细对不上（不写明细）= 有服务品（库存行也问）；走费用车道 = 没税。"""
+        mixed = config(supplier("12"))
+        stock = [{"name": "น้ำมัน", "qty": "1", "price": "292.52", "subtotal": "292.52", "posting_kind": "stock"}]
+        self.assertEqual(needed(resolve(purchase(items=stock, subtotal="292.52"), mixed)), [])
+        self.assertEqual(len(needed(resolve(purchase(items=stock, subtotal="100.00"), mixed))), 1)  # 对不上：桌面版不写明细
+        # 走费用车道的票（没写买方、简易税票、小票选了不抵）：载荷税额是 0，桌面版不按口径写，不问
+        self.assertEqual(needed(resolve(purchase(buyer_tax="", buyer_name=""), mixed)), [])
+        self.assertEqual(needed(resolve(purchase(document_type="receipt"), mixed)), [])
 
     def test_sales_payloads_carry_it_only_when_chosen(self):
         """有意变化（主会话 11-12，引导式第 1 期）：以前销项载荷从不带口径（CC 桌面版写死 1）；现在销项也按账套历史定 / 人选一次，

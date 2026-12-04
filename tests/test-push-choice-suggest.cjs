@@ -86,3 +86,16 @@ test('without a current value each question defaults to the server preselect, th
   assert.equal(account.default, '5320-01');  // 费用科目的预选就是第一条建议
   assert.equal(chosen.default, '5310-01');   // 写账规则给的当前值照旧优先
 });
+
+test('the service input VAT basis is asked with its two fixed choices, not the chart (12-04)', async () => {
+  const view = {needed: [{kind: 'service_vat', subject: 'purchase|0105556012345', label: 'X',
+    options: [{code: 'accrual'}, {code: 'cash_basis'}], current: '', preselect: {value: 'accrual', source: 'rule'}}],
+  options: {accounts: ACCOUNTS}};
+  const {targets, dialogs} = load(view);
+  targets.express_choices_ready({name: 'C1'}, 'K', 'H1');
+  await new Promise(resolve => setImmediate(resolve));
+  const [field] = dialogs[0].fields;
+  same(field.options.map(row => row.value), ['accrual', 'cash_basis']);
+  assert.equal(field.options[1].label, 'cowork.choice.cash_basis');
+  assert.equal(field.default, 'accrual');
+});

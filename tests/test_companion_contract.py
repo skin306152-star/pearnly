@@ -2450,3 +2450,69 @@ class IdleTraffic(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ServiceVatAskedWhereTheDesktopRefuses(unittest.TestCase):
+    """12-04（真机：Cowork LINE 赊购文具票存下去在电脑上拒写 SERVICE_VAT_BASIS_CHOICE）：服务端「要不要问服务品进项税口径」与
+    CC 桌面版写这张进货单时「定不了、拒写」逐例一致。桌面版的判据在 `dbf_writer` 里从载荷算（有税、单别 HP、明细写不写 / 有没有
+    非库存行），服务端在映射前从票面算（`choices.purchase_basis_inputs`）：用共用映射器把同一张票出成载荷，按桌面版那几行算出判据，
+    交桌面版的规则副本 `basis` 判拒不拒写，与服务端 `resolve`（不分入口、不传 guided）出不出这一题比。"""
+
+    DESKTOP_LINES = ('has_vat = vat > 0 or bool(entry.vat_fields)',
+                     'write_detail = entry.items_status == "ok" and bool(entry.items)',
+                     'account_dir, has_vat=has_vat, cash=prefix == "HP",',
+                     'service=not write_detail or any(str(it.get("item_mode") or "").strip() != dbf_detail.ITEM_MODE_STOCK'
+                     ' for it in entry.items),')
+
+    def test_the_desktop_still_judges_from_these_lines(self):
+        source = (COMPANION / "dbf_writer.py").read_text(encoding="utf-8")
+        for line in self.DESKTOP_LINES:
+            self.assertIn(line, source)
+
+    def test_asked_exactly_when_the_desktop_would_refuse(self):
+        import itertools
+        from datetime import date
+        from decimal import Decimal
+
+        sys.path[:0] = [str(ROOT / "apps/pearnly_core")]
+        from pearnly_core.express_rules.push import choices as rules
+        from pearnly_core.express_rules.push.mapper import build_express_payload
+
+        copy = ServiceVatBasis()._rules(COMPANION / "service_vat.py")
+        tax, name = "0107561000013", "บริษัท ซัพพลาย จำกัด"
+        service_line = {"name": "ค่าบริการ", "qty": "1", "price": "1000.00", "subtotal": "1000.00", "posting_kind": "service"}
+        stock_line = {**service_line, "name": "ผงชูรส", "posting_kind": "stock"}
+        compared = 0
+        buyers = ({"buyer_tax": "0105561000017", "buyer_name": "บริษัท ผู้ซื้อ จำกัด"}, {})  # 写明买方的完整税票才抵进项
+        asked_any = 0
+        for status, doc_type, default, items, subtotal, vat, buyer in itertools.product(
+                ("paid", "unpaid", ""), ("tax_invoice", "receipt", ""), ("RR", "HP"),
+                ([service_line], [stock_line], []), ("1000.00", "900.00"), ("70.00", "0"), buyers):
+            fields = {**buyer, "seller_name": name, "seller_tax": tax, "seller_branch": "00000", "document_type": doc_type,
+                      "payment_status": status, "subtotal": subtotal, "vat": vat, "invoice_number": "IV1",
+                      "total_amount": str(Decimal(subtotal) + Decimal(vat)), "items": [dict(row) for row in items]}
+            config = {"account_set": "K1", "fallback_acc": "51-03-00-00", "vat_input_acc": "11-05-04-01",
+                      "ap_acc": "21-02-01-00", "default_doctype": default,
+                      "reported_suppliers": [{"code": "S1", "name": name, "tax_id": tax, "branch": "00000", "srv": "12"}]}
+            decided = rules.resolve(fields, direction="purchase", posting_kind=None, config=config, remembered={},
+                                    account_resolved=True)
+            asked = any(item["kind"] == "service_vat" for item in decided["needed"])
+            mapped = build_express_payload({"id": "h1", "invoice_date": "2026-01-15", "invoice_no": "IV1",
+                                            "total_amount": fields["total_amount"], "fields": fields},
+                                           config=config, today=date(2026, 1, 20))
+            if not mapped.ok:
+                continue  # 出不了载荷的票到不了桌面版
+            payload = mapped.payload
+            has_vat = Decimal(str(payload.get("vat_amount") or "0")) > 0 or bool(payload.get("vat_fields"))
+            write_detail = payload.get("items_status") == "ok" and bool(payload.get("items"))
+            service = not write_detail or any(str(row.get("item_mode") or "").strip() != "stock_item"
+                                              for row in payload.get("items") or [])
+            refused = copy["basis"](has_vat=has_vat, cash=payload.get("doctype") == "HP", service=service,
+                                    supplier="12", book="12", chosen="") is None
+            with self.subTest(status=status, doc_type=doc_type, default=default, items=len(items) and items[0]["posting_kind"],
+                              subtotal=subtotal, vat=vat, buyer=bool(buyer)):
+                self.assertEqual(asked, refused)
+            compared += 1
+            asked_any += asked
+        self.assertGreater(compared, 100)
+        self.assertGreater(asked_any, 5)  # 真的比到了要问 / 会拒写的那几类

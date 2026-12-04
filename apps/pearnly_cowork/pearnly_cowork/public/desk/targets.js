@@ -365,7 +365,8 @@
 	const PUSH_API = "pearnly_cowork.push.application.api.";
 	const NEW_CHOICE = "__new__";
 	const EXPENSE_CHOICE = "__expense__";  // 存货对照的「记费用」：这一行不建存货、写成费用行（11-06 按行选）
-	const CHOICE_VALUES = {payment: ["cash", "credit"], vat: ["claim", "expense"]};
+	// 服务品进项税口径（12-04 起复核页也问：不问 CC 桌面版写赊购单时拒写 SERVICE_VAT_BASIS_CHOICE）
+	const CHOICE_VALUES = {payment: ["cash", "credit"], vat: ["claim", "expense"], service_vat: ["accrual", "cash_basis"]};
 
 	function choice_field(item, index, view) {
 		const label = [__(`cowork.choice.${item.kind}`), item.label].filter(Boolean).join(" · ");

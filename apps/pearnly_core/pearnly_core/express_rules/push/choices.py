@@ -192,7 +192,7 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
             config: Mapping[str, Any], remembered: Mapping[str, Mapping[str, str]],
             account_resolved: bool = False, fixed: Optional[Mapping[str, str]] = None,
             receipts: Iterable = (), trace: Optional[Dict[str, List[Optional[str]]]] = None,
-            refund: bool = False, book: str = "", ask_service_vat: bool = False,
+            refund: bool = False, book: str = "",
             undeclared_lines: bool = False, ask_location: bool = False, guided: bool = False,
             items_status: str = "") -> Dict[str, Any]:
     """这张票在这份账套里的决定 → `{"applied": {...}, "needed": [...]}`。
@@ -208,8 +208,9 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
     `refund`：这是收银退货单 SR（销项，`contracts.pos` 的 ``refund`` 块）：要一个退货科目，记过的（且在科目表里）放进
     `applied["refund"]`，没有的要人选（整家公司一个）。不给（默认）与以前完全一样。
     `book`：服务品进项税口径按「这本账套 × 这家供应商」记；账套记忆本来就按账套分的（Cowork）不给，按公司记的（ERP）给账套键。
-    `ask_service_vat`：账套历史定不了时要不要问服务品进项税口径（ERP 单据上问；Cowork 的两处选择卡还没有这一项，先不问，
-    记过的照用，定不了由 CC 桌面版拒写转人工）。
+    服务品进项税口径：账套历史定不了的**所有入口都问**（12-04 主会话：凡 CC 桌面版会拒写、问一次就能写的都出题；判法对齐桌面版
+    ``service_vat.for_purchase``，见 :func:`_service_vat`；原来只有 ERP 与 CC 对话问，Cowork LINE / 网页存下去才在电脑上拒写
+    SERVICE_VAT_BASIS_CHOICE）。无人在场的入口（定时任务、自动推）因此停在「要人选」，比推到电脑才失败早一步。
     `undeclared_lines`：没声明过账类型的行要不要按行问（11-06）：调用方在这张单推往这份账套「没声明就会交人」时给（永续 / 混合库存账套的
     商品单，Cowork `goods_posting.blocked`）；不给（默认）没声明的行照旧不问，交映射器按记账画像定。记过的、Express 同名的照样定下。
     `ask_location`：多仓账套（在用的仓 ≥ 2）的库存行定不了仓时要不要问一次默认仓（人在场的入口给：复核页、CC 卡片、人点的推送）；
@@ -217,7 +218,8 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
     （只放非主仓）；行上人选的、与这一行记过的不同的放进 ``applied["remember_locations"]`` ``{归类键: {value, label}}``，由调用方记下。
     `guided`：人在 CC 对话里过引导卡（引导式录入第 1 期，覆盖表 docs/work/2026-11-12-cc-guided-entry-express-coverage.md 第 5 节 A 类）：
     判不出的不再静默默认，一律出题——A1 进项付款状态是别的值、A3 服务品进项税口径、A6 多仓的仓、A7 明细对不上（``items_status``
-    是 mismatch / incomplete）、A9 没有同税号档但有同名档、A12 销项没有付款信号、A14 销项收入科目没记过（连接默认只作预选）。
+    是 mismatch / incomplete）、A12 销项没有付款信号、A14 销项收入科目没记过（连接默认只作预选）。这几题不问时照默认写、CC 桌面版
+    不拒写，所以只在引导模式问。A3、A9（没有同税号档但有同名档：桌面版按疑似重复拒写 *_DUP_SUSPECTED）12-04 起所有入口都问。
     不给（默认）与以前完全一样。
     `trace`：给了就就地记下「每一类用了哪几个归类键」`{kind: [subject | None]}`（None = 任务默认定的），
     `company_choices.decided_by` 据此说清按什么定的（第 2 期公司规则）；不给不记，结果不变。
@@ -265,8 +267,9 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
                            "options": [{"code": row["code"], "name": row.get("name") or "",
                                         "branch": branch5(row.get("branch"))} for row in same_tax[:50]],
                            "current": value or ""})
-    if guided and "party" not in applied and not any(item["kind"] == "party" for item in needed) and norm_name(name):
-        # A9：没有同税号档、但 Express 里有同名档（疑似重复）：问一次选已有档还是新建，不交电脑端转人工
+    if "party" not in applied and not any(item["kind"] == "party" for item in needed) and norm_name(name):
+        # A9：没有同税号档、但 Express 里有同名档（疑似重复）：问一次选已有档还是新建，不交电脑端转人工。不问的话 CC 桌面版按疑似
+        # 重复拒写（SUPPLIER_DUP_SUSPECTED / CUSTOMER_DUP_SUSPECTED，问一次就能写）：12-04 起所有入口都问，不只引导模式
         same_name = [row for row in rows if norm_name(row.get("name")) == norm_name(name)
                      and not (len(digits(tax)) == 13 and digits(row.get("tax_id")) == digits(tax))]
         if same_name:
@@ -319,9 +322,7 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
                 needed.append(question)
 
         # ── 服务品进项税口径：赊购单有服务品、这本账套的历史定不了才问 ──
-        _service_vat(fields, posting_kind, config, applied, needed if (ask_service_vat or guided) else [], chosen, used,
-                     explicit, book,
-                     name, tax, branch)
+        _service_vat(fields, posting_kind, config, applied, needed, chosen, used, explicit, book, name, tax, branch)
 
     else:
         # A12：销项没有付款信号（人定的 / 票面写明的）时，这家记过的现销 / 赊销**所有口径都用**（主会话 11-17 定 C）；没记过：
@@ -613,13 +614,55 @@ def _input_vat_history(config, fields, applied, tax, branch) -> str:
     return ""
 
 
+def purchase_basis_inputs(fields, posting_kind, config, applied, explicit) -> tuple:
+    """服务品进项税口径的三个判据 ``(有税, 现购, 有服务品)``，对齐 CC 桌面版写进货单时的判法（`companion/dbf_writer.py` 调
+    ``service_vat.for_purchase``：有税 = 税额 > 0；现购 = 单别 HP；有服务品 = 明细没写进去（对账状态不是 ok 或没有明细）或有不是库存品的行），
+    tests/test_companion_contract.py 逐例核。服务端在映射前判，按映射器的同一套来源推：
+    - 现购：人定的 / 选过的现购、付款判定漏斗判已付；漏斗判不出时账套默认单别是 HP（映射器的兜底）；
+    - 有服务品：没有明细、明细对账状态不是 ok（桌面版不写明细，`_detail_status`；A7 选了「只记金额」的同样不写明细）、有没声明成库存的行。
+    ``vat_exempt`` 行（免税商品）也算有税的单（价格类型 1 / 2，同映射器）。判不准时宁可多问（问一次就记住），不让桌面版拒写。"""
+    items = [item for item in fields.get("items") or [] if isinstance(item, Mapping)]
+    # 有税：映射器走费用车道（税额不抵进项、计入成本）时载荷税额是 0，桌面版当作没税、不问口径
+    has_vat = ((_money(fields.get("vat")) or Decimal(0)) > 0 or any(item.get("vat_exempt") for item in items)) \
+        and not _expense_lane(fields, applied)
+    verdict = payment_verdict(fields)[0]
+    chosen_pay = explicit if explicit in PAYMENT_VALUES else str(applied.get("payment") or "")
+    default_hp = str((config or {}).get("default_doctype") or "RR").upper() == "HP"
+    paid = chosen_pay == "cash" or (not chosen_pay and (verdict is True or (verdict is None and default_hp)))
+    # 票面没有税前额时同映射器按「合计 − 税额」算（`_detail_status` 只认票面的税前额）；还判不了当作不写明细，宁可多问
+    status = DETAIL_AMOUNT_ONLY if applied.get(DETAIL) == DETAIL_AMOUNT_ONLY else _detail_status(_with_base(fields))
+    service = not items or status != "ok" or len(_stock_lines(fields, posting_kind)) < len(items)
+    return has_vat, paid, service
+
+
+def _expense_lane(fields, applied) -> bool:
+    """进项映射器走不走费用车道（`field_rules.lane_verdict` 的同一判据：这家选过的小票抵不抵 → 人工钉的货 / 费 → 票种决策表
+    `tax_documents.rules.purchase_treatment` 能不能抵进项）。日期规整与车道无关，不在这里做。"""
+    from pearnly_core.tax_documents import rules as tax_rules
+
+    choice = str(applied.get("vat") or "")
+    if choice in VAT_VALUES:
+        return choice == VAT_VALUES[1]  # 「不抵（记费用）」
+    manual = str(fields.get("posting_item_type_manual") or "").strip().lower()
+    if manual in ("expense", "goods"):
+        return manual == "expense"
+    treatment = tax_rules.purchase_treatment(fields.get("document_type"), vat=_money(fields.get("vat")),
+                                             buyer_tax_id=fields.get("buyer_tax"), buyer_name=fields.get("buyer_name"))
+    return not treatment.claims_input_vat
+
+
+def _with_base(fields):
+    """票面没写税前额时补上「合计 − 税额」（同映射器的金额取法），给明细对账状态用；有的原样回。"""
+    if _money(fields.get("subtotal")) is not None:
+        return fields
+    total, vat = _money(fields.get("total_amount") or fields.get("total")), _money(fields.get("vat")) or Decimal(0)
+    return {**fields, "subtotal": str(total - vat)} if total is not None else fields
+
+
 def _service_vat(fields, posting_kind, config, applied, needed, chosen, used, explicit, book, name, tax, branch):
     """赊购单服务品的进项税口径（`push/service_vat.py`）：记过的照用（写进载荷 ``srv_vattyp``）；没记过、这本账套历史定不了的问一次。
     主档没带口径串（旧版 CC 桌面版）的不问，交 CC 写时按账套历史定。现购单、只有库存品、没有税的不问。"""
-    items = [item for item in fields.get("items") or [] if isinstance(item, Mapping)]
-    has_vat = (_money(fields.get("vat")) or Decimal(0)) > 0 or any(item.get("vat_exempt") for item in items)
-    paid = explicit == "cash" or applied.get("payment") == "cash" or payment_verdict(fields)[0] is True
-    service = not items or len(_stock_lines(fields, posting_kind)) < len(items)
+    has_vat, paid, service = purchase_basis_inputs(fields, posting_kind, config, applied, explicit)
     if not has_vat or paid or not service:
         return
     subject = service_vat_subject("purchase", tax, name, book)

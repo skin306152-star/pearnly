@@ -203,3 +203,55 @@ Cowork 复核页默认值、ERP 卡上「已定」项改值。
 | Cowork | 逐项 | 固定「新建存货 / 记费用 / 选已有存货」→ 推荐的排第一 |
 
 真机记录 | erp.line.postback.erp_item | 2026-12-04 | 8ea11b66e | 未上真机 | 没测到：待拼车，本窗口不碰测试站 |
+
+### 第五批：桌面版会拒写、问一次就能写的题，所有人在场的入口都问（12-04）
+
+**定因**（真机：Cowork LINE 进项文具票，新卖方、赊账，只问了科目、付款，保存回「失败 · 服务品进项税口径未定」）：共用写账规则出服务品
+进项税口径题的门槛是 `ask_service_vat or guided`——只有 ERP 写死 `ask_service_vat=True`，Cowork 只在 CC 对话（引导模式）问；LINE、网页
+复核、人点的推送都不问，CC 桌面版写赊购单按历史判不出就拒写 `SERVICE_VAT_BASIS_CHOICE`（`companion/dbf_writer.py` →
+`service_vat.for_purchase`）。main 同样。
+
+**改法**
+- `choices.resolve`：`ask_service_vat` 参数删除（ERP `prepare` 跟着简化），服务品进项税口径不分入口都问。判据抽成
+  `choices.purchase_basis_inputs`，对齐桌面版：
+  - 有税：票面税额 > 0（或有免税行），**且映射器不走费用车道**（`_expense_lane`：选过的小票抵不抵 → 人工钉的货 / 费 → 票种决策表
+    `purchase_treatment`；走费用车道载荷税额是 0，桌面版不按口径写）；
+  - 现购：人定 / 选过的现购、付款判定漏斗判已付；漏斗判不出时账套默认单别 HP（同映射器）；
+  - 有服务品：没有明细、明细对账状态不是 ok（桌面版不写明细；票面没有税前额时按「合计 − 税额」算，同映射器）、有没声明成库存的行。
+  - 主档没报口径串 `srv` 的旧版 CC 桌面版照旧不问、交桌面版按历史定（服务端拿不到历史）。
+- 销项服务品税口径（`_sales_service_vat`）不动：桌面版 `for_sale` 不拒写（没选就写 1）。
+- A9 同名档（没有同税号档、但有同名档）去掉引导门槛：不问的话桌面版按疑似重复拒写 `*_DUP_SUSPECTED`。
+- Cowork 复核页 `targets.js`：服务品口径题按「权责制 / 收付实现制」两个固定选项出（已有词条 `cowork.choice.accrual` /
+  `cowork.choice.cash_basis`；原来会落到科目表下拉）。服务端记答案本来就认（`service.save_choices`）。
+
+**`choices.py` 里只在引导模式问的题清点**
+
+| 位置 | 题 | 结论 | 原因 |
+|---|---|---|---|
+| A9 同名档 | 对方档：没有同税号档、有同名档 | 去门槛（已做） | 不问桌面版拒写 SUPPLIER_DUP_SUSPECTED / CUSTOMER_DUP_SUSPECTED |
+| A1 进项付款 | 付款状态是别的值也问 | 保留 | 不问照映射器默认 RR 写，桌面版不拒写 |
+| A3 进项服务口径 | 服务品进项税口径 | 去门槛（已做） | 不问桌面版拒写 SERVICE_VAT_BASIS_CHOICE |
+| A12 销项付款 | 销项没有付款信号 | 保留 | 不问照票面 / 默认 IV 写，不拒写 |
+| 销项服务口径 | 销项服务品税口径 | 保留 | 桌面版 `for_sale` 不拒写 |
+| A6 多仓 | 默认仓（`ask_location or guided`） | 保留 | 不问照写主仓，不拒写；人在场的入口本来就传 `ask_location` |
+| A14 收入科目 | 销项收入科目 | 保留 | 不问照连接默认收入科目写，不拒写 |
+| A7 明细对不上 | 怎么录 | 保留 | 不问时服务端准备那一步停下交人（不是桌面版拒写） |
+
+**桌面版「要人处理」拒写码归类**（`tests/test_desktop_refusals_asked.py`，新码不归类就红）：问一次就能写的——对方档分店不明 / 疑似重复
+（party）、服务品口径（service_vat）、存货科目组不合格（`stock_acc_group.new_item_group` 停在要人选）——在不传 `guided` 时都出题；其余
+标明是「要在单据 / Express 里改」「收款单」或「只在引导式载荷 21 里出现（引导卡按回执出题）」。服务品口径另有逐例契约测试
+（`tests/test_companion_contract.py::ServiceVatAskedWhereTheDesktopRefuses`）：432 例票面 × 映射器出的载荷，服务端出不出题 = 桌面版拒不拒写，
+其中 20 例要问。
+
+**行为变化**
+
+| 入口 | 旧 → 新 |
+|---|---|
+| Cowork LINE / 网页复核 / 人点的推送 | 赊购、有服务品、这本账套历史定不了口径的进项票：不问、存下去在电脑上拒写 → 出题问一次（按「这本账套 × 这家供应商」记住） |
+| Cowork 定时任务 / 自动推（无人在场） | 同样的票：推到电脑才失败 → 准备时就停在「要人选」（`choice_needed`），结果相同、提前停 |
+| Cowork / ERP 全部入口 | 没有同税号档、有同名档：只有 CC 对话问、其余推到电脑拒写疑似重复 → 都出题 |
+| ERP | 服务品口径：原来就问；判据更准（走费用车道的、账套默认单别 HP 且票面判不出现 / 赊的不问；明细对不上的库存行单要问） |
+
+真机记录 | cowork.line.postback.precheck | 2026-12-04 | 406cdcce9 | 未上真机 | 没测到：待拼车（Cowork LINE 赊购服务票出口径题） |
+真机记录 | cowork.page.intake | 2026-12-04 | 406cdcce9 | 未上真机 | 没测到：待拼车（Cowork 网页复核页口径题两个选项） |
+真机记录 | erp.cc.write | 2026-12-04 | 406cdcce9 | 未上真机 | 没测到：待拼车（ERP 回归：赊购服务票照旧问口径，走费用车道的不再问） |

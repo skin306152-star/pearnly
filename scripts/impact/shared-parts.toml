@@ -521,7 +521,7 @@ paths = ["apps/pearnly_core/pearnly_core/tax_documents/**"]
 markers = ["pearnly_core.tax_documents", "pearnly_core import tax_documents"]
 search = ["apps/**/*.py", "apps/**/*.html", "infrastructure/**/*.py", "infrastructure/**/*.yml", "frontend/**/*.ts", "frontend/**/*.tsx", "frontend/**/*.vue", "apps/**/*.js"]
 entries = ["shared.tax-documents", "cowork.tax-documents", "erp.tax-documents", "erp.cc.write", "cowork.express.push", "shared.claude-ocr.self-check", "shared.claude-ocr.line-fill", "erp.cc.troubleshooting", "erp.line.intake.submit", "erp.ocr", "cowork.mrerp.push", "erp.mrerp.direct"]
-not_entries = { "apps/pearnly_core/pearnly_core/write_precheck/review.py" = "复核卡校验（第 2 批，纯契约）照它算税号校验位与金额；复核卡接口与产品声明接入时随写账前置判定的入口一起登记（A 线 11-11）", "apps/pearnly_core/pearnly_core/write_precheck/contracts.py" = "共用记答（纯契约）只用 money 规整「码:数」里填的数（填换算、填单位成本，entry_number）；它的入口登记在共用件 write-precheck，由 test_write_precheck 守住" }
+not_entries = { "apps/pearnly_core/pearnly_core/express_rules/push/choices.py" = "共用写账规则判服务品进项税口径时照票种决策表 purchase_treatment 判进项是不是走费用车道（同映射器 field_rules.lane_verdict，12-04）；入口已登记 cowork.express.push、erp.cc.write，由 test_companion_contract 的 ServiceVatAskedWhereTheDesktopRefuses 守住", "apps/pearnly_core/pearnly_core/write_precheck/review.py" = "复核卡校验（第 2 批，纯契约）照它算税号校验位与金额；复核卡接口与产品声明接入时随写账前置判定的入口一起登记（A 线 11-11）", "apps/pearnly_core/pearnly_core/write_precheck/contracts.py" = "共用记答（纯契约）只用 money 规整「码:数」里填的数（填换算、填单位成本，entry_number）；它的入口登记在共用件 write-precheck，由 test_write_precheck 守住" }
 
 [[part]]
 id = "transaction"
