@@ -65,4 +65,5 @@ def test_a_leftover_whose_runner_is_still_running_is_left_alone(monkeypatch, tmp
     (left / shared_write.RUNNER_PID_FILE).write_text("999999999")   # 不在了：照撤
     monkeypatch.setattr(shared_write, "_recovered", threading.Lock())
     monkeypatch.setattr(shared_write, "_runner_alive", lambda folder: False)
+    monkeypatch.setattr(shared_write, "_rows_moved", lambda *a: None)   # 行核对另有单测
     assert len(shared_write.recover_leftovers(min_age=0)) == 1 and len(calls) == 1

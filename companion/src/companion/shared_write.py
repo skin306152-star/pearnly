@@ -491,6 +491,13 @@ def recover_leftovers(*, min_age: float = 60.0) -> List[str]:
                     continue
                 try:
                     with held(str(account_dir), wait=0):   # 启动恢复：别的电脑正写就下次再撤，不等
+                        reason = _rows_moved(account_dir, plan, undo)
+                        if reason:   # 行号已不指向我们写的行（期间 PACK / 重建过）：按旧行号撤会改坏别人的行，整目录转人工
+                            log.error("[shared-write] leftover %s in %s not undone, rows moved since: %s", folder.name,
+                                      account_dir, reason)
+                            (folder / MANUAL_FILE).write_text(reason, encoding="utf-8")
+                            out.append(f"{account_dir}: manual")
+                            continue
                         undone = _undo_with_runner(account_dir, plan, undo, folder)
                 except Busy:
                     continue
@@ -503,6 +510,86 @@ def recover_leftovers(*, min_age: float = 60.0) -> List[str]:
     except Exception:
         log.exception("[shared-write] leftover recovery failed")
     return out
+
+
+# 认追加行用的栏（按先后挑清单里有值的第一栏；都没有再取清单里第一个有值的字符栏）
+_KEY_FIELDS = ("DOCNUM", "VOUCHER", "STKCOD", "CUSCOD", "SUPCOD", "ACCNUM", "LOCCOD", "DEPCOD")
+
+
+def _rows_moved(account_dir: Path, plan: Path, undo: Path) -> Optional[str]:
+    """崩溃恢复撤回前核行（code review 1204 第 3 条）：撤销日志按行号记，期间 Express PACK / 重建过，同一个行号就是别人的行。
+    逐条核：各表现有行数不少于写前（``H`` 记的表头行数）、不少于日志里的行号；追加行（``A``）那一行是空白行（被打断的追加）、
+    已删除（runner 不动它），或认行的栏等于清单里要写的值。都对得上回 None，否则回原因。"""
+    ops = [line.strip() for line in plan.read_text(encoding="ascii", errors="replace").splitlines() if line.strip()]
+    before: Dict[str, int] = {}
+    need: Dict[str, int] = {}
+    appended: Dict[str, List[Tuple[int, int]]] = {}
+    for line in undo.read_text(encoding="ascii", errors="replace").splitlines():
+        parts = line.strip().split("|")
+        if len(parts) < 3:
+            continue
+        kind, table = parts[0], parts[1].upper()
+        if kind == "H":
+            head = bytes.fromhex(parts[2]) if parts[2] else b""
+            if len(head) >= 8 and table not in before:
+                before[table] = int.from_bytes(head[4:8], "little")
+            continue
+        number = int(parts[2])
+        need[table] = max(need.get(table, 0), number)
+        if kind == "A" and len(parts) >= 4:
+            appended.setdefault(table, []).append((number, int(parts[3])))
+    for table in sorted(set(before) | set(need)):
+        t = dbf.Table(str(Path(account_dir) / f"{table}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+        t.open(dbf.READ_ONLY)
+        try:
+            rows = len(t)
+            if rows < before.get(table, 0):
+                return f"{table} has {rows} rows, {before[table]} before the write"
+            if rows < need.get(table, 0):
+                return f"{table} has {rows} rows, the undo log names row {need[table]}"
+            for number, index in appended.get(table, ()):
+                if not 1 <= index <= len(ops):
+                    return f"{table}:{number} has no step {index} in the plan"
+                why = _not_our_row(t[number - 1], ops[index - 1])
+                if why:
+                    return f"{table}:{number} {why}"
+        finally:
+            t.close()
+    return None
+
+
+def _not_our_row(record, op: str) -> Optional[str]:
+    """追加行核对：空白 / 已删 / 认行的栏等于清单值 → None；否则回原因。"""
+    if dbf.is_deleted(record):
+        return None
+    data = bytes(record._data)
+    parts = op.split("|")
+    values = {}
+    for pair in (parts[2].split(";") if len(parts) > 2 and parts[2] else ()):
+        name, _sep, value = pair.partition("=")
+        values[name.upper()] = value
+    meta = record._meta
+    names = {name.upper(): name for name in meta.fields}
+    from dbf.constants import LENGTH, START, TYPE
+
+    def raw(name):
+        fielddef = meta[names[name]]
+        return fielddef, data[fielddef[START]:fielddef[START] + fielddef[LENGTH]]
+
+    def is_char(name):
+        kind = meta[names[name]][TYPE]
+        return (chr(kind) if isinstance(kind, int) else str(kind)) == "C"
+
+    chars = [name for name in names if is_char(name)]
+    if all(not raw(name)[1].strip(b" \x00") for name in chars):
+        return None   # 被打断的追加（还没填值：字符栏全空）
+    keys = [name for name in _KEY_FIELDS if values.get(name) and name in names]
+    keys += [name for name in values if values[name] and name in names and name not in keys and is_char(name)]
+    for name in keys[:1]:
+        fielddef, have = raw(name)
+        want = bytes.fromhex(values[name])[:fielddef[LENGTH]].ljust(fielddef[LENGTH], b" ")
+        return None if have == want else f"{name} is {have.decode(S.CODEPAGE, errors='replace').strip()!r}, not ours"
+    return "has values and no field to recognise it by"
 
 
 def _commit_folder(folder: Path) -> None:
