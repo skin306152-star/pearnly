@@ -2529,7 +2529,8 @@ class PartyDuplicateAskedWhereTheDesktopRefuses(unittest.TestCase):
     重复拒写」。直接跑桌面版 `master_create._find_code` / `_find_suspected_dup`（从源码取出函数本身，读表换成替身行），与共用写账
     规则 `resolve`（不传 guided）逐例比；两边的法人前缀表与相似度阈值一致。"""
 
-    NAMES = ("_norm_space", "_norm_match", "_strip_prename", "_branch_no", "_row_branch", "_find_code", "_find_suspected_dup")
+    NAMES = ("_norm_space", "_norm_match", "_strip_prename", "_branch_no", "_row_branch", "_find_code", "_find_suspected_dup",
+             "_pending")  # 照写（12-05 变基到 main）：找档也看本单待追加的行，取 ``_pending`` / ``_Row``，记录器用替身（不开）
 
     def desktop(self, rows):
         import difflib
@@ -2537,7 +2538,7 @@ class PartyDuplicateAskedWhereTheDesktopRefuses(unittest.TestCase):
 
         tree = ast.parse((COMPANION / "master_create.py").read_text(encoding="utf-8"))
         keep = [node for node in tree.body if (isinstance(node, ast.FunctionDef) and node.name in self.NAMES)
-                or (isinstance(node, ast.ClassDef) and node.name == "AmbiguousPartyMatch")
+                or (isinstance(node, ast.ClassDef) and node.name in ("AmbiguousPartyMatch", "_Row"))
                 or (isinstance(node, ast.Assign) and any(getattr(t, "id", "") in ("_PRENAMES", "_DUP_RATIO")
                                                          for t in node.targets))]
         table = types.SimpleNamespace(rows=[types.SimpleNamespace(SUPCOD=row["code"], SUPNAM=row["name"],
@@ -2546,7 +2547,8 @@ class PartyDuplicateAskedWhereTheDesktopRefuses(unittest.TestCase):
         from typing import List, Optional, Tuple
         namespace = {"List": List, "Optional": Optional, "Tuple": Tuple, "Path": Path, "difflib": difflib,
                      "dbf": types.SimpleNamespace(READ_ONLY=0), "_open": lambda account_dir, name, mode: table,
-                     "S": types.SimpleNamespace(live_rows=lambda t: t.rows, orgnum_to_branch5=lambda value: "00000")}
+                     "S": types.SimpleNamespace(live_rows=lambda t: t.rows, orgnum_to_branch5=lambda value: "00000"),
+                     "_active": lambda rec: rec}
         exec(compile(ast.Module(body=keep, type_ignores=[]), str(COMPANION / "master_create.py"), "exec"), namespace)
         return namespace
 
