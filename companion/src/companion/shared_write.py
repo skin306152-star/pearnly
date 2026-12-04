@@ -521,7 +521,8 @@ def recover_leftovers(*, min_age: float = 60.0) -> List[str]:
         root = Path(tempfile.gettempdir())
         for folder in sorted(root.glob(LEFTOVER_PREFIX + "*")):
             try:
-                if not folder.is_dir() or time.time() - folder.stat().st_mtime < min_age:
+                # min_age=0：不看年龄（Windows 上目录修改时间可能比 time.time() 晚几毫秒，「< 0」也会把刚建的目录当太新跳过）
+                if not folder.is_dir() or (min_age > 0 and time.time() - folder.stat().st_mtime < min_age):
                     continue
                 plan, undo, account = folder / "plan.txt", folder / "undo.txt", folder / ACCOUNT_FILE
                 if str(folder) in _kept:   # 本进程里刚没撤干净的：不再撤第二次
