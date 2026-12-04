@@ -88,6 +88,17 @@ def test_stock_items_whose_group_has_a_revenue_account_credit_it(book):
     assert _balanced(book, res.docnum)
 
 
+def test_a_stock_item_created_on_the_same_sale_credits_its_groups_revenue_account(book):
+    # 照写记录期间新品还在记录器里没落盘：照样按它科目组的收入科目记（A层接手7 b62 回归 sales_new 4 本：记成了载荷科目）
+    _set_group(book, "ST01", ACCNUM03=ICE_REV)
+    new = {"name": "น้ำแข็งบดใหม่", "code": "", "qty": "1", "unit_price": "20", "amount": "20.00", "unit": "ถัง",
+           "item_mode": "stock_sale", "acccod": "ST01"}
+    res = _sell(book, _sale([new, _service()], payload_version=19))
+    assert res.ok, res.error
+    assert _credits(book, res.docnum) == [(ICE_REV, 20.0), (SERVICE_REV, 300.0)]
+    assert _balanced(book, res.docnum)
+
+
 def test_stock_items_without_a_group_revenue_account_keep_the_payload_account(book):
     res = _sell(book, _sale([_item("ICE01", 2, 40.0, "stock_sale")]))
     assert res.ok, res.error

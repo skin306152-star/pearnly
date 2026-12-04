@@ -175,6 +175,8 @@ def account_group(account_dir, acc: str) -> str:
 def item_group_accounts(account_dir, codes, slot: str) -> Dict[str, str]:
     """物料码 → 它科目组（``STMAS.ACCCOD → ISACC``）的 ``slot`` 科目（ACCNUM01 存货 / 02 购货·成本 / 03 收入）。
     没有这件物料、科目组没配这一栏的码不在结果里；读档失败回空字典（调用方照载荷）。"""
+    from . import shared_write as W
+
     wanted = {str(code or "").strip() for code in codes} - {""}
     if not wanted:
         return {}
@@ -184,6 +186,12 @@ def item_group_accounts(account_dir, codes, slot: str) -> Dict[str, str]:
             return {}
         try:
             groups = {str(_gv(r, "STKCOD")): str(_gv(r, "ACCCOD")) for r in S.live_rows(items) if str(_gv(r, "STKCOD")) in wanted}
+            # 记录式写入期间本单随单新建的物料还在记录器里（旧写法已落盘读得到）：一并看，否则新品的收入不按科目组改记
+            #（A层接手7 b62 回归：sales_new 新品 ST01 组 4100-02 记成了载荷的 4100-01）
+            for r in W.pending("STMAS", items):
+                code = str(_gv(r, "STKCOD"))
+                if code in wanted:
+                    groups.setdefault(code, str(_gv(r, "ACCCOD")))
         finally:
             items.close()
         table = _open(account_dir, "ISACC")
@@ -191,6 +199,8 @@ def item_group_accounts(account_dir, codes, slot: str) -> Dict[str, str]:
             return {}
         try:
             accounts = {str(_gv(r, "ACCCOD")): str(_gv(r, slot)) for r in S.live_rows(table)}
+            for r in W.pending("ISACC", table):
+                accounts.setdefault(str(_gv(r, "ACCCOD")), str(_gv(r, slot)))
         finally:
             table.close()
     except Exception:  # noqa: BLE001 — 读不到：照载荷
