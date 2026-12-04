@@ -40,11 +40,13 @@ class ArchitectureGuard(unittest.TestCase):
         module = self.package / "contracts/reads.py"
         for line in ('x = frappe.db.get_value("T", {"a": 1}, "min(creation)")\n',
                      'x = frappe.get_all("T", fields=["count(name) as n"], limit_page_length=1)\n',
-                     'x = frappe.get_all("T", pluck="MAX(modified)", limit_page_length=1)\n'):
+                     'x = frappe.get_all("T", pluck="MAX(modified)", limit_page_length=1)\n',
+                     'x = frappe.db.get_value("T", {"a": 1}, ["name", "sum(qty)"])\n'):
             module.write_text(line)
             self.assertTrue(any("string SQL function" in error for error in guard.check(self.root)), line)
         module.write_text('x = frappe.get_all("T", pluck="creation", order_by="creation asc", limit_page_length=1)\n'
-                          'y = frappe.db.get_value("T", "a", "minimum")\n')
+                          'y = frappe.db.get_value("T", "a", "minimum")\n'
+                          'z = frappe.get_all("T", {"note": "date(x)"}, limit_page_length=1)\n')  # 过滤值不当字段扫
         self.assertEqual(guard.check(self.root), [])
 
     def test_custom_ui_is_rejected(self):

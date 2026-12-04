@@ -248,12 +248,14 @@ _SQL_FUNCTION = re.compile(r"^\s*(?:min|max|count|sum|avg|distinct|ifnull|coales
 def sql_function_fields(tree):
     """ORM 读取（``frappe.db.get_value`` / ``frappe.get_all`` 等）的字段、取值、排序里写成字符串的 SQL 函数（``"min(creation)"``）：
     锁定的 Frappe 拒收、整次调用抛错（2026-12-04 ``local_messages.mark_carried`` 代录对话页报错）。要聚合就按排序取一条或用
-    ``frappe.qb``。"""
+    ``frappe.qb``。只拦写在调用里的字面量（字段放在变量里传进来的扫不到）。"""
     found = []
     for node in ast.walk(tree):
         if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ORM_READS):
             continue
-        values = list(node.args[1:]) + [k.value for k in node.keywords if k.arg in ("fieldname", "fields", "pluck", "order_by")]
+        # 位置参数只看字段那一位（get_single_value 第 2 位，其余第 3 位）：第 2 位是过滤条件 / 单号，不当字段扫
+        at = 1 if node.func.attr == "get_single_value" else 2
+        values = list(node.args[at:at + 1]) + [k.value for k in node.keywords if k.arg in ("fieldname", "fields", "pluck", "order_by")]
         for value in values:
             for sub in ast.walk(value):
                 if isinstance(sub, ast.Constant) and isinstance(sub.value, str) and _SQL_FUNCTION.match(sub.value):
