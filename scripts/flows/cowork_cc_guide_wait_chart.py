@@ -3,7 +3,7 @@
 卡片自己转成题卡（问收入科目 / 付款）。卡始终在对话最下面、看得见。
 
 造数据同 `cowork_cc_guide_docs_lib`（销售票、本对话账套 T.8），只是把 T.8 的科目表删掉（同电脑还没读过这份账套）；
-页面打开以后约 40 秒，由跑流程这边（不是页面）把科目表记回去（同电脑读到主档那一处 `pool.put_facts`），看卡片自己转出题。
+页面打开以后约 75 秒，由跑流程这边（不是页面）把科目表记回去（同电脑读到主档那一处 `pool.put_facts`），看卡片自己转出题。
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from cc_lib import JS, placed_case
 
 TITLE = "Cowork 版 CC 销售引导：科目表没读到时复核卡列等待原因、不算跳过；读到后卡片自己转出题卡，卡在最下面"
 BUSINESS = "sales"
-CHART_BACK_AFTER = 40  # 秒：prepare 之后多久把科目表记回去（页面打开约 6 秒，先看到等待那一行）
+CHART_BACK_AFTER = 75  # 秒：prepare 之后多久把科目表记回去（页面打开约 6 秒，先看到等待那一行；GitHub 机器上第一格冷启动慢，40 秒时看等待那一刻科目表已经回来）
 
 
 def prepare(lab, manifest):
