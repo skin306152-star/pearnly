@@ -209,6 +209,18 @@ def _targets(card: dict, write: list) -> list:
              if target.get(key) not in (None, "")} for target in card.get("targets") or ()] if write else []
 
 
+def _shown(skipped) -> list:
+    """回给 CC 与页面的跳过清单（前 ``SKIPPED_SHOWN`` 张）：每张带按本轮语言的原因句 ``reason_text``（共用原因表
+    `guide.reasons`，表里没有的留空、页面按码出字）。计划卡据此逐张列出跳过的单号与原因，不靠模型复述（12-04 真机）。"""
+    from pearnly_core.assistant.guide import reasons
+
+    shown = []
+    for item in skipped[:SKIPPED_SHOWN]:
+        said = item.get("reason_text") or reasons.text(str(item.get("reason") or ""))
+        shown.append({**item, "reason_text": said} if said else item)
+    return shown
+
+
 def make(tool_input) -> dict:
     """建一份计划（同一对话里没开始的旧计划作废），回给 CC 的内容见 `PLAN_NOTE`。"""
     tool_input = tool_input or {}
@@ -245,7 +257,7 @@ def make(tool_input) -> dict:
     if not write:
         # 做不了：不存计划（没有可开始的，页面不出「录吧」），旧的没开始的已作废
         out = {"plan": "", "company": company, "company_title": str(card.get("company_title") or ""), "account_sets": [],
-               "count": 0, "documents": [], "skipped_count": len(skipped), "skipped": skipped[:SKIPPED_SHOWN],
+               "count": 0, "documents": [], "skipped_count": len(skipped), "skipped": _shown(skipped),
                "status": "nothing_to_write", "note": NOTHING_NOTE}
         if mode == "operator":
             from pearnly_core.express_operator import products
@@ -265,7 +277,7 @@ def make(tool_input) -> dict:
     _announce(doc)
     out = {"plan": doc.name, "company": company, "company_title": str(card.get("company_title") or ""),
            "account_sets": _targets(card, write), "count": len(write), "documents": write,
-           "skipped_count": len(skipped), "skipped": skipped[:SKIPPED_SHOWN]}
+           "skipped_count": len(skipped), "skipped": _shown(skipped)}
     moved = [item for item in card.get("retargeted") or () if item.get("document") in write]
     if moved:
         out["retargeted"] = moved[:SKIPPED_SHOWN]

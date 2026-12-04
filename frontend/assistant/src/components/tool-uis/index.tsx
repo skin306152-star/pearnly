@@ -4,6 +4,7 @@
 // 代录（方案 cc-unified-plan 14.1，代录事件源投影进同一段对话的工具）：资料、上传、每张单是步骤组里的一行（operator-steps.tsx）；
 // 开始前、中途选、继续是卡片（operator-*.tsx，样子同「允许」卡片），不进折叠的步骤组（OPERATOR_CARDS，thread.tsx 的 groupBy）。
 // 通用提问卡片 ask_user（ask-card.tsx，照 Claude Code 的提问卡片，内容由 CC 定）同样单独一张。
+// 写入计划 pearnly_write_plan（write-plan.tsx）：这次有跳过的单时单独一张、逐张列出（thread.tsx 的 groupBy 按结果判）。
 
 import { defineToolkit, Tools, useAui } from "@assistant-ui/react";
 import { AskUserCard } from "./ask-card";
@@ -13,6 +14,7 @@ import { OperatorResumeCard } from "./operator-resume";
 import { OperatorStartCard } from "./operator-start";
 import { OperatorDocumentStep, OperatorSourcesStep, OperatorUploadStep } from "./operator-steps";
 import { StepRow } from "./steps";
+import { WRITE_PLAN, WritePlanStep } from "./write-plan";
 
 /** 代录的卡片：单独一张，不收进步骤组。 */
 export const OPERATOR_CARDS: ReadonlySet<string> = new Set(["operator_start", "operator_choose", "operator_resume"]);
@@ -37,6 +39,7 @@ export const toolkit = defineToolkit({
   operator_upload: { type: "backend", render: OperatorUploadStep },
   operator_document: { type: "backend", render: OperatorDocumentStep },
   operator_sources: { type: "backend", render: OperatorSourcesStep },
+  [WRITE_PLAN]: { type: "backend", render: WritePlanStep },
 });
 
 /** Register the toolkit with the runtime. Call once inside the provider. */

@@ -9,6 +9,7 @@ import { MarkdownText } from "@/components/assistant-ui/markdown-text";
 import { FileTypeIcon, fileTypeLabel, useResults } from "@/components/results-panel";
 import { LoneStep, runningStepLabel, StepRow, StepsGroup } from "@/components/tool-uis/steps";
 import { CARD_TOOLS } from "@/components/tool-uis";
+import { writePlanCard } from "@/components/tool-uis/write-plan";
 import { liveProgress, progressText } from "@/lib/managed-agents/progress";
 import { ApprovalSheet } from "@/components/tool-uis/approval-sheet";
 import { useFloatingAskId } from "@/components/tool-uis/ask-card";
@@ -825,7 +826,8 @@ function useGroupByWithVisibleGates(): typeof groupByBase {
   const labels = useToolLabels();
   return useMemo<typeof groupByBase>(
     () => (part, context) =>
-      part.type === "tool-call" && (CARD_TOOLS.has(part.toolName) || approvalCard(part as unknown as CardPart, labels)) ? [] : groupByBase(part, context),
+      part.type === "tool-call" && (CARD_TOOLS.has(part.toolName) || writePlanCard(part) || approvalCard(part as unknown as CardPart, labels))
+        ? [] : groupByBase(part, context),
     [labels],
   );
 }

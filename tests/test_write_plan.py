@@ -176,12 +176,16 @@ class WritePlanTests(unittest.TestCase):
         express_operator.products = operator_products
         write_precheck = types.ModuleType("pearnly_core.write_precheck")
         write_precheck.products = products
+        # 共用原因表（`assistant.guide.reasons`）：按码出本轮语言的一句，测试里用可辨认的假句子
+        guide = types.ModuleType("pearnly_core.assistant.guide")
+        guide.reasons = types.SimpleNamespace(text=lambda code: {"left_out": "SKIP-TEXT"}.get(code, ""))
         modules = {"frappe": _frappe(), "pearnly_core": types.ModuleType("pearnly_core"), "pearnly_core.assistant": assistant,
                    "pearnly_core.assistant.sessions": sessions, "pearnly_core.assistant.contracts": assistant.contracts,
                    "pearnly_core.write_precheck": write_precheck, "pearnly_core.write_precheck.products": products,
                    "pearnly_core.express_operator": express_operator, "pearnly_core.express_operator.api": operator_api,
                    "pearnly_core.express_operator.tasks": tasks,
-                   "pearnly_core.express_operator.products": operator_products}
+                   "pearnly_core.express_operator.products": operator_products,
+                   "pearnly_core.assistant.guide": guide, "pearnly_core.assistant.guide.reasons": guide.reasons}
         patcher = mock.patch.dict(sys.modules, modules)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -225,6 +229,8 @@ class WritePlanTests(unittest.TestCase):
         out = self.plan(documents=["D001"])
         self.assertEqual((out["status"], out["documents"]), ("ready", ["D001"]))
         self.assertEqual([(item["doc_id"], item["reason"]) for item in out["skipped"]], [("D002", "left_out")])
+        # 计划卡逐张列：每张带本轮语言的原因句（共用原因表），不靠模型复述
+        self.assertEqual(out["skipped"][0]["reason_text"], "SKIP-TEXT")
 
     def test_an_operator_plan_takes_the_whole_waiting_list_not_only_a_loaded_page(self):
         # 第 4 项同一个口子：代录的单由服务端按完整待录清单定，51 张起也在；跳过的列原因
