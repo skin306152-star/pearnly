@@ -762,7 +762,7 @@ class RecognitionWaitTests(unittest.TestCase):
                                  ("running", ""), ("queued", "")):
                 tools.recognition_finished("W1", "cowork.invoice", status, code)
         self.assertEqual(seen, ["ocr:cowork.invoice:B7"] * 5)
-        hooks = (_COWORK_DIR / "hooks.py").read_text(encoding="utf-8") if "_COWORK_DIR" in globals() else \
+        hooks = (globals()["_COWORK_DIR"] / "hooks.py").read_text(encoding="utf-8") if "_COWORK_DIR" in globals() else \
             Path(__file__).resolve().parents[1].joinpath("apps/pearnly_cowork/pearnly_cowork/hooks.py").read_text("utf-8")
         handlers = hooks.split("pearnly_ocr_finished_handlers", 1)[1].split("\n# ", 1)[0]
         self.assertIn("pearnly_cowork.assistant.tools.recognition_finished", handlers)

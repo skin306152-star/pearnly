@@ -30,6 +30,8 @@ jobs:
           fetch-depth: 0
       - name: Test the architecture guard
         run: python3 tests/test_architecture_guard.py
+      - name: No Python file reads a name it never defines (a deleted constant still read fails here instead of raising NameError on a live endpoint)
+        run: python3 scripts/check-undefined-names.py apps scripts tests companion && python3 tests/test_check_undefined_names.py
       - name: Verify native Desk contracts
         run: python3 tests/test_native_desk_contract.py
       - name: Every whitelisted endpoint reaches a guard or is registered as own data or public
@@ -376,6 +378,8 @@ jobs:
         run: python3 tests/test_erp_cc_companies.py
       - name: ERP records are seen by feature and company, not by who entered them (native If Owner narrows a role to its own; admins see everything; cashier shift close stays with the drawer owner)
         run: python3 tests/test_erp_record_scope.py
+      - name: ERP purchase list and single document endpoints answer with their columns (LIST_FIELDS and the five error constants deleted on 10-09 are back)
+        run: python3 tests/test_erp_purchase_api.py
       - name: User defaults (current company and other per-user settings) are cleared again after commit so a concurrent read cannot leave the old value cached
         run: python3 tests/test_user_defaults_cache.py
       - name: ERP CC pushes from the chat by company through the document page's own Express path, with the same rights as the page

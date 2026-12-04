@@ -52,7 +52,7 @@ def verify(lab, manifest, params, camera_code=None):
     got = lab.python(manifest["site"], f"""
 doc = frappe.get_doc("User", {USER!r})
 seen = {{"full_name": doc.full_name}}
-doc.first_name, doc.last_name = {params['before'].get('first_name') or doc.username or 'admin'!r}, {params['before'].get('last_name') or ''!r}
+doc.first_name, doc.last_name = {params['before'].get('first_name')!r} or doc.username or 'admin', {params['before'].get('last_name') or ''!r}
 doc.save(ignore_permissions=True)  # 还原
 frappe.db.commit()
 print(json.dumps(seen))

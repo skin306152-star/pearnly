@@ -22,6 +22,21 @@ LINE_DOCTYPE = "Purchase Line"
 
 NOT_FOUND = "Purchase document not found"
 INVALID = "Invalid value"
+# 下面五句与 LIST_FIELDS 在 10-09 46fe0003c 改报错翻译时一起被误删：查重、改已提交 / 已作废的单、改状态、没有明细
+# 这几条路径从那以后报 NameError 而不是这几句话（12-04 真机拼车第 6 任发现、`scripts/check-undefined-names.py` 扫出）。
+# 按删前原样补回，词条一直都在。
+DUPLICATE = "This document is already recorded: {0}"
+LOCKED = "A submitted document cannot be changed"
+VOIDED = "This document is void"
+BAD_TRANSITION = "This status change is not allowed"
+LINES_REQUIRED = "Provide at least one line item"
+
+# 采购列表 / 单张接口（`api_list_purchases` / `api_get_purchase`）回的列，同上按删前原样补回，列都还在 Purchase Document 上。
+LIST_FIELDS = (
+    "name", "company", "doc_kind", "supplier", "supplier_name", "doc_no", "system_no", "doc_date", "due_date",
+    "status", "approval_status", "source", "currency", "grand_total", "net_payable",
+    "paid_amount", "payment_status",
+)
 
 
 
