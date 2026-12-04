@@ -352,6 +352,10 @@ class MultiProfileWorker:
         on_tick: Optional[Callable[[], None]] = None,
     ) -> None:
         """Drain busy rounds immediately; sleep once after a fully idle round."""
+        # 开始领单前一次：上次没走完的直写按撤销日志撤回、排着的 Express 丢行补齐续排（code review 1204 第 1 条）
+        from .worker import startup_recovery
+
+        startup_recovery()
         while not should_stop():
             if on_tick is not None:
                 on_tick()

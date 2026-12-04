@@ -1231,6 +1231,42 @@ def _run_periodic(
 OFFLINE_AFTER_FAILS = 3
 
 
+_startup_done = False
+
+
+def startup_recovery() -> None:
+    """CC 启动、开始领单之前做一次（托盘与 --headless 走 ``MultiProfileWorker.run_forever``，测试 / 旧入口走 :func:`run_poll_loop`，
+    两处开头都调；一个进程只做第一次）：
+
+    - 上次没走完的直写（断电 / 被杀在 runner 两段之间）按撤销日志撤回（``shared_write.recover_leftovers``，照写 12-04）；
+    - 上次退出前还排着的 Express 丢行补齐（落盘清单）照记下的起点重新排一轮（``express_repair.resume``）。
+
+    两步各自出错只记日志、不影响启动；runner 不在（开发机 / 缺包）两步都跳过（code review 1204 第 1 条：以前只写在
+    ``run_poll_loop`` 里，正式入口从不调用）。"""
+    global _startup_done
+    if _startup_done:
+        return
+    _startup_done = True
+    try:
+        if not cdx_reindex.runner_available():
+            return
+    except Exception:
+        log.exception("startup recovery: runner check failed")
+        return
+    try:
+        from . import shared_write
+
+        shared_write.recover_leftovers()
+    except Exception:
+        log.exception("leftover write recovery failed")
+    try:
+        from . import express_repair
+
+        express_repair.resume()
+    except Exception:
+        log.exception("pending express repair resume failed")
+
+
 def run_poll_loop(
     cfg: CompanionConfig,
     *,
@@ -1266,20 +1302,7 @@ def run_poll_loop(
     with QueueClient(qc_cfg) as qc:
         if on_connect:
             on_connect(qc)
-        try:   # 上次没走完的直写（断电 / 被杀在 runner 两段之间）按撤销日志撤回，再开始领单（照写，12-04）
-            from . import cdx_reindex, shared_write
-
-            if cdx_reindex.runner_available():
-                shared_write.recover_leftovers()
-        except Exception:
-            log.exception("leftover write recovery failed")
-        try:   # 上次退出前还排着的 Express 丢行补齐（落盘清单）：照记下的起点重新排一轮
-            from . import cdx_reindex, express_repair
-
-            if cdx_reindex.runner_available():
-                express_repair.resume()
-        except Exception:
-            log.exception("pending express repair resume failed")
+        startup_recovery()
         while not should_stop():
             if on_tick:
                 on_tick()  # 盖存活时标(在本拍任何阻塞调用之前)→ 看门狗据此判卡死
