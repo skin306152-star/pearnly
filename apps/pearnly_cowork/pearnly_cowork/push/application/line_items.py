@@ -20,7 +20,7 @@ from pearnly_cowork.push.application import service
 
 
 def rows(history) -> list:
-    """``[{kind, subject, label, preselect}]``（``preselect``：这一行的推荐 ``__new__`` / ``__expense__`` / 空；仓库那一项另带 ``options`` ``[{code, name}]``，主仓在前）；不是 Express 去向、账套主档还没读到、
+    """``[{kind, subject, label, preselect}]``（``preselect``：这一行的推荐 ``__new__`` / ``__expense__`` / 空；仓库那一项另带 ``options`` ``[{code, name}]``，照账套顺序、不推荐）；不是 Express 去向、账套主档还没读到、
     判不了的回空（不问，照推送时的规则走）。"""
     doc = storage.read(history)
     if (doc.get("intake_target") or "") != "express" or not doc.get("push_connection"):
@@ -41,8 +41,8 @@ def rows(history) -> list:
              for item in needed if item.get("kind") == "item" and item.get("expense")]
     location = next((item for item in needed if item.get("kind") == "location"), None)
     if found and location:
-        main = str(location.get("current") or "")
-        options = sorted(location.get("options") or [], key=lambda row: row.get("code") != main)
+        # 多仓不推荐默认仓（用户 12-04「都不推荐默认仓」）：照账套里的顺序列，不把主仓排第一
+        options = location.get("options") or []
         found.append({"kind": "location", "subject": location["subject"], "label": "",
                       "options": [{"code": str(row.get("code") or ""), "name": str(row.get("name") or "")}
                                   for row in options if row.get("code")]})

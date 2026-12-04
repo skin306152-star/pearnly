@@ -696,14 +696,15 @@ class BigLists(unittest.TestCase):
         self.assertEqual((found["item"].get("when"), found["location"].get("when")), (expected, expected))
         self.assertNotIn("when", found["party"])
 
-    def test_a_multi_warehouse_book_asks_its_default_warehouse_preselecting_the_main_one(self):
-        """多仓账套还没记过默认仓（11-08）：卡片在物料组里列「仓库」，预选主仓，点「开始」即记住（同其他写账规则的类）。"""
+    def test_a_multi_warehouse_book_asks_its_default_warehouse_without_a_recommendation(self):
+        """多仓账套还没记过默认仓（11-08）：卡片在物料组里列「仓库」，点了即记住（同其他写账规则的类）。不预选、不推荐主仓（用户
+        12-04「都不推荐默认仓」，同 ERP；原来预选主仓）。"""
         location = {"kind": "location", "subject": "*", "label": "", "current": "01",
                     "options": [{"code": "01", "name": "Main"}, {"code": "30", "name": "Branch"}]}
         module, _calls, patcher = load(needed=(ITEM, location))
         self.addCleanup(patcher.stop)
         entry = {i["kind"]: i for i in module.document("h1")["items"]}["location"]
-        self.assertEqual((entry["value"], entry["source"]), ("01", card.RULE))
+        self.assertEqual((entry["value"], entry["source"]), ("", ""))
         self.assertEqual([row["code"] for row in entry["options"]], ["01", "30"])
         self.assertEqual(card.KIND_GROUPS["location"], card.STOCK)
         self.assertIn("location", module.CHOICE_KINDS)

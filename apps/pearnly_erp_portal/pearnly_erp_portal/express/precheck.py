@@ -313,10 +313,6 @@ def _preselect(raw, rows, data, company_row, body, doctype="", name=""):
     elif kind == service_vat_rules.KIND and not item.get("history"):
         # 电脑拦下后补问的那一题（`prepare.service_vat_needed`）没带历史：按归类键的方向取同一份口径串
         item["history"] = preselect.service_vat_history(subject, facts.reported(data))
-    elif kind == "location" and len(rows) > 1:
-        # 多仓不推荐默认仓（用户 09-24「不要默认仓」，`inventory/warehouses.py` 开头；一键确认 / 同意写入计划会照推荐写，等于变相的
-        # 默认仓。主会话 12-04 定 B）：与 Cowork「Express 多仓账套预选主仓」有意不同（核对表 #8）
-        item["current"] = ""
     elif kind == choices.STOCK_GROUP:
         groups = facts.reported(data).get("reported_stock_acc_groups") or []
         data_in["counts"] = {str(row.get("acccod") or "").strip(): row.get("used_by") or 0 for row in groups

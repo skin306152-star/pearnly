@@ -7,7 +7,7 @@
   供应商 · 单号 / 新物料：1. … 2. …   [全部新建存货] [全部记费用] [逐项选择] [取消]
 
 「逐项选择」一项一问：[新建存货] [记费用] [选已有存货] [取消]；「选已有存货」请打名称或编码，在这份账套的存货（库存品与非库存品）里找，
-列序号按钮。多仓账套（在用的仓 ≥ 2）还没记过默认仓时，这些行问完（或点了「全部…」）接着问一次仓：快捷回复列在用的仓（主仓在前），
+列序号按钮。多仓账套（在用的仓 ≥ 2）还没记过默认仓时，这些行问完（或点了「全部…」）接着问一次仓：快捷回复列在用的仓（照账套顺序，多仓不推荐，用户 12-04），
 答案记成这份账套的默认仓（11-08，评估 docs/work/2026-11-07-cowork-express-warehouse-评估.md；一张票一个仓，不逐行问，要分仓去网页复核页改）。
 没有要问的行就不单为仓问。答案经推送服务 `save_choices` 记进账套记忆（同复核页、CC 卡片；推送侧经钩子 ``cowork_line_items``），之后推送照它走。
 这几题与写账前置判定的存货对照、仓是同一份 ``needed``（`assistant.precheck_source.choice_items`）；留在这里先问，是因为它有「全部新建 /
@@ -112,7 +112,7 @@ def _option_label(option) -> str:
 
 
 def _location_question(asking) -> dict:
-    """问仓：列在用的仓（主仓在前），点一个记成这份账套的默认仓。"""
+    """问仓：列在用的仓（照账套顺序、不推荐），点一个记成这份账套的默认仓。"""
     options = asking["rows"][asking["i"]].get("options") or []
     lines = [_("Warehouse")] + [f"{index}. {_option_label(row)}" for index, row in enumerate(options, 1)]
     return _message("\n".join(lines), [_button(_option_label(row), v="loc", i=asking["i"], k=index)

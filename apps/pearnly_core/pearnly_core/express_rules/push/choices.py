@@ -552,7 +552,9 @@ def _locations(config, lines, direction, tax, name, remembered, chosen, used, ap
     if remember:
         applied["remember_locations"] = remember
     if unsettled and ask:
-        needed.append({"kind": LOCATION, "subject": LOCATION_DEFAULT, "label": "", "current": main if main in codes else "",
+        # 多仓不推荐默认仓（用户 12-04「都不推荐默认仓」，ERP 原来就这样）：题上不带主仓当预选。不问时的写入兜底不在这里——没定仓的行
+        # 不带仓码（``picked`` 只放非主仓），CC 桌面版照写主仓 ISINFO.MAINLOC，这一点不变
+        needed.append({"kind": LOCATION, "subject": LOCATION_DEFAULT, "label": "", "current": "",
                        "options": [{"code": row["code"], "name": row.get("name") or ""} for row in rows]})
 
 

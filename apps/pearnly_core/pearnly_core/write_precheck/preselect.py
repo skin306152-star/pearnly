@@ -17,7 +17,7 @@
 | :func:`service_vat` | 服务品进项税口径 | 这本账套各家口径的并集一贯一种就它，否则 เกณฑ์สิทธิ（语料里多数） |
 | :func:`posting_kind` | 部分行没声明服务 / 存货 | 没声明的行按识别的品类，全部一致才给 |
 | :func:`revenue_account` | 销项收入科目 | 账套默认收入科目（写账规则给的 ``current``），在科目表里才给 |
-| :func:`location` | 多仓账套的默认仓 | 主仓（写账规则给的 ``current``），在可选仓里才给 |
+| :func:`location` | 仓库 | 只有一个可选仓时就是它；多仓不推荐（用户 12-04） |
 | :func:`service_vat_history` | 服务品税口径的历史 | 进项取供应商档、销项取客户档的口径串并集（写账规则出题时带在 ``history`` 上） |
 
 **唯一的分派入口** :func:`propose`（12-04，主会话审定）：两个产品（ERP `express.precheck._preselect`、Cowork 推送服务
@@ -197,9 +197,12 @@ def revenue_account(current: Any, accounts: Iterable[Mapping[str, Any]] = ()) ->
 
 
 def location(current: Any, options: Iterable[Mapping[str, Any]] = ()) -> str:
-    """多仓账套的默认仓：主仓（写账规则给的 ``current``），可选仓给了就要在里面；没有回空串。"""
+    """仓库：只有一个可选仓时就是它；多仓**不推荐、不预选**（用户 12-04「都不推荐默认仓」，ERP 与 Cowork 同一个；一键确认 / 同意写入
+    计划会照推荐写，等于变相的默认仓）。不问时写入照主仓的兜底不在这里（没定仓的行不带仓码，桌面版写主仓）。"""
     value = str(current or "").strip()
     codes = {_code(row) for row in options or () if _code(row)}
+    if len(codes) > 1:
+        return ""
     return value if value and (not codes or value in codes) else ""
 
 

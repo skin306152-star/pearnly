@@ -221,10 +221,10 @@ class Locations(unittest.TestCase):
             self.assertNotIn("location", kinds(result))
             self.assertNotIn("locations", result["applied"])
 
-    def test_an_unset_default_is_asked_once_preselecting_the_main_warehouse(self):
-        # 第 4 条：问一次默认仓，预选主仓，只列在用的仓
+    def test_an_unset_default_is_asked_once_without_recommending_a_warehouse(self):
+        # 第 4 条：问一次默认仓，只列在用的仓；不预选主仓（用户 12-04「都不推荐默认仓」，原来预选主仓）
         item = next(item for item in self.resolve()["needed"] if item["kind"] == "location")
-        self.assertEqual((item["subject"], item["current"]), ("*", "01"))
+        self.assertEqual((item["subject"], item["current"]), ("*", ""))
         self.assertEqual([row["code"] for row in item["options"]], ["01", "30"])
 
     def test_unattended_pushes_go_to_the_main_warehouse_without_asking(self):

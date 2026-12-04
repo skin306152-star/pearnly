@@ -709,8 +709,7 @@ def intake_items(company, doc, result) -> list:
         places = warehouses.names_of(company, include_inactive=False)
         options = [{"code": place, "name": frappe.db.get_value("ERP Warehouse", place, "warehouse_name") or place}  # loop-query: 这家公司的几个仓
                    for place in places]
-        # 只有一个仓时预选它；多仓不推荐默认仓（用户 09-24「不要默认仓」，见 `inventory/warehouses.py` 开头；一键确认 / 同意写入计划
-        # 会照推荐写，等于变相的默认仓。主会话 12-04 定 B）。经共用分派的默认仓规则（与 Cowork 多仓预选主仓有意不同）
+        # 只有一个仓时预选它；多仓不推荐（用户 09-24「不要默认仓」、12-04「都不推荐默认仓」）。共用分派的仓库规则，Cowork 同一个
         only = options[0]["code"] if len(options) == 1 else ""
         main, source, _note = preselect.propose({"kind": "location", "subject": "*", "current": only, "options": options})
         items.append({"kind": "location", "subject": f"{subject}:warehouse", "label": _("Warehouse"), "value": main,

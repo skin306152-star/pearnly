@@ -32,9 +32,6 @@ GROUPS = [{"acccod": "ST10", "used_by": 4}, {"acccod": "DM", "used_by": 17}, {"a
 # 只一边有的题型（有意不同）：ERP 单据自带付款状态、没有录不录与整张入账方式；Cowork 没有同期账套挑一本、收银三题、出入库单
 ERP_ONLY = {"account_set", "refund", "vat_registered", "exempt_mode", "account:stock"}
 COWORK_ONLY = {"payment", "document_policy", "goods_posting"}
-# 两边都有、口径有意不同：多仓默认仓 ERP 不推荐（用户 09-24「不要默认仓」；一键确认 / 同意计划会照推荐写，等于变相默认仓，主会话
-# 12-04 定 B），Cowork「Express 多仓账套预选主仓」这次不动（待用户定是否统一）
-DIFFERENT = {"location"}
 
 
 def _load(relative, name):
@@ -120,6 +117,12 @@ class Parity(base.PushModule):
                                  direction="sales")],
             "receipt": [dict(item={"kind": "receipt", "subject": "promptpay", "label": "PromptPay"}, fields=sales,
                              direction="sales")],
+            # 仓库：多仓两边都不推荐（用户 12-04「都不推荐默认仓」）；只有一个仓时就是它
+            "location": [dict(item={"kind": "location", "subject": "*", "current": "01",
+                                    "options": [{"code": "01", "name": "Main"}, {"code": "30", "name": "B"}]},
+                              fields=self.FIELDS),
+                         dict(item={"kind": "location", "subject": "*", "current": "01",
+                                    "options": [{"code": "01", "name": "Main"}]}, fields=self.FIELDS)],
             "stock_group": [dict(item={"kind": "stock_group", "subject": "K1",
                                        "options": [{"code": row["acccod"]} for row in GROUPS]},
                                  fields=self.FIELDS, data={"reported_stock_acc_groups": GROUPS})],
@@ -139,6 +142,8 @@ class Parity(base.PushModule):
         self.assertEqual(self.both(**cases["account"][3])[0], ("4100-01", card.RULE, preselect.NOTE_BOOK_SETTING))  # #4
         self.assertEqual(self.both(**cases["account"][4])[0], ("", "", ""))  # 默认收入科目不在科目表里不预选
         self.assertEqual(self.both(**cases["stock_group"][0])[0], ("AA", card.HISTORY, preselect.NOTE_MOST_USED))  # #7 平手取小
+        self.assertEqual(self.both(**cases["location"][0])[0], ("", "", ""))  # #8 多仓不推荐（用户 12-04）
+        self.assertEqual(self.both(**cases["location"][1])[0], ("01", card.RULE, ""))  # 只有一个仓
         self.assertEqual(self.both(**cases["service_vat"][0])[0], ("cash_basis", card.RULE, preselect.NOTE_BOOK_BASIS))  # #11
         self.assertEqual(self.both(**cases["service_vat"][1])[0], ("accrual", card.RULE, preselect.NOTE_BOOK_BASIS))  # #12
         self.assertEqual(self.both(**cases["account"][1])[0][0], "5330-01")  # ⑥ 会计说的类别排第一（ERP 也接）
@@ -147,7 +152,7 @@ class Parity(base.PushModule):
     def test_every_kind_is_either_compared_or_listed_as_intentionally_one_sided(self):
         compared = set(self.cases())
         one_sided = {kind.split(":")[0] for kind in ERP_ONLY | COWORK_ONLY}
-        self.assertEqual(preselect.KINDS - compared - one_sided - DIFFERENT, set())
+        self.assertEqual(preselect.KINDS - compared - one_sided, set())
         self.assertEqual(compared & (ERP_ONLY | COWORK_ONLY), set())
 
 
@@ -212,16 +217,6 @@ class LineParity(base.PushModule):
                                                                                        "due_date": "2026-11-01"}, direction="purchase")
         self.assertEqual(cowork_due, ("credit", card.RULE, preselect.NOTE_RULE))
         self.assertEqual(self.cowork.proposal({"kind": "payment", "subject": "s"}, fields={}, direction="purchase"), ("", "", ""))
-
-
-class WarehouseDifference(Parity):
-    def test_erp_does_not_recommend_a_warehouse_when_there_are_several_and_cowork_keeps_the_main_one(self):
-        item = {"kind": "location", "subject": "*", "current": "01",
-                "options": [{"code": "01", "name": "Main"}, {"code": "30", "name": "B"}]}
-        erp, theirs = self.both(item, fields=self.FIELDS)
-        self.assertEqual((erp, theirs), (("", "", ""), ("01", card.RULE, "")))
-        single = {**item, "options": item["options"][:1]}
-        self.assertEqual(self.both(single, fields=self.FIELDS)[0], ("01", card.RULE, ""))
 
 
 class BatchRecommendation(unittest.TestCase):
