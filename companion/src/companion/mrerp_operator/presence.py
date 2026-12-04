@@ -55,6 +55,9 @@ class WebPresence:
         while True:
             if self.stop_requested():
                 raise Stopped()
+            from .. import watchdog
+
+            watchdog.OPERATOR.mark()  # 等人也是在干活：看门狗的旁路照常替代录报活
             state = self._read()
             idle = state.get("human_idle_ms")
             if self._resume_now or idle is None or int(idle) >= self.idle_ms:

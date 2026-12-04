@@ -27,6 +27,7 @@ from . import contract as K
 from .draft import Draft
 from .engine import LEFT_OPEN, STOPPED, Crash, NeedHuman, Stopped
 from .helper import BudgetStop
+from .. import watchdog
 from ..logger import get_logger
 
 log = get_logger(__name__)
@@ -192,7 +193,16 @@ class Runner:
         self.state, self.store, self.engine, self.session, self.book = state, store, engine, session, book
         self.draft_type, self.before, self.find_saved = draft_type, before, find_saved
         self.probe, self.lock, self.reachable = probe, lock, reachable
-        self.on_change, self.sleep, self.clock = on_change, sleep, clock
+        self.on_change, self.clock = on_change, clock
+
+        def marked_sleep(seconds: float) -> None:
+            # 批次自己的等待（暂停、等服务器恢复、等开始时刻）也是在干活：刷新代录进展时标，看门狗的旁路照常替它报活
+            #（不刷新时暂停 / 断线等满约 150 秒就被判卡死、重启取任务线程，同 11-01 录制机事故）。等之前按这一下的时长预留
+            watchdog.OPERATOR.mark(hold_s=float(seconds or 0) + 30)
+            sleep(seconds)
+            watchdog.OPERATOR.mark()
+
+        self.sleep = marked_sleep
         self.housekeeping, self.evidence_state = housekeeping, evidence_state  # 截图到期清理（开始前、结束后各一次）
         self.pauses = pauses  # 每次「有人在用电脑」暂停的证据（presence.evidence），汇报里列出
         self.net_wait_s, self.net_poll_s = net_wait_s, net_poll_s
@@ -492,6 +502,11 @@ class Runner:
         if d is None or d.status != K.WAITING or not hasattr(self.engine, "answer_held"):
             return {"state": "not_held"}
         result = self.engine.answer_held(d.doc_type, digest, button)
+        if result.get("state") == "busy":
+            # Express 这时无响应、点不了：答案留在本机，空闲时「留着等人」检查（``still_held``）再点（点前照样核框没变）
+            self._pending_answer = (doc_id, digest, button)
+            return result
+        self._pending_answer = None
         if result.get("state") == "pressed" and (d.dialog or {}).get("stage") == "editing" and hasattr(self.engine, "abandon"):
             # 录入中途的框：点完后单据还在编辑中、没存。按放弃收拾这张（作废两道闸照旧），放手；站点带着记住的答案再交，
             # 重录时遇到同一个框照点（``dialog_answers``）。不在半截的编辑状态上接着录（画面状态读不全，宁可重录）
@@ -514,6 +529,10 @@ class Runner:
         s = self.state
         if not s.held:
             return False
+        pending = getattr(self, "_pending_answer", None)
+        if pending and pending[0] == s.held:  # Express 无响应时没点成的答案：现在再点一次
+            if self.answer(*pending).get("state") == "pressed":
+                return bool(self.state.held)  # 点上了：还留着就下一次检查再看存完没有（录入中途的框点完已按放弃收拾、放手）
         d = s.doc(s.held)
         opened = self.engine.open_unknown() if hasattr(self.engine, "open_unknown") else None
         if opened and d is not None and d.status == K.WAITING:

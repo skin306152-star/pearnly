@@ -99,6 +99,18 @@ class ProcessDesk:
         """``wait``：最多等前一个动作多久（CC 窗口来要实时画面时只等一会儿，等不到回 ``busy``，不卡窗口）。"""
         if not self.alive:
             raise DeskGone("MR.ERP desk is not running")
+        if wait is not None:  # CC 窗口来要实时画面 / 「查看」：不是录单在动，不刷新进展时标（不替卡住的录单报活）
+            return self._call(op, timeout, wait, args)
+        from .. import watchdog
+
+        # 代录进展时标（看门狗的旁路只在它新鲜时替取任务线程报活）：这一问最多等 timeout + 10 秒，按它预留；回来再刷新
+        watchdog.OPERATOR.mark(hold_s=float(timeout) + 40)
+        try:
+            return self._call(op, timeout, wait, args)
+        finally:
+            watchdog.OPERATOR.mark()
+
+    def _call(self, op: str, timeout: float, wait: Optional[float], args: Dict) -> Dict:
         if not self._lock.acquire(timeout=-1 if wait is None else wait):
             return {"ok": False, "error": "busy"}
         try:

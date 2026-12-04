@@ -338,7 +338,15 @@ class LocalDesk:
         return None
 
     def call(self, op: str, timeout: float = 30.0, *, wait: Optional[float] = None, **args) -> Dict:
-        return self.ui.call(op, args, timeout)
+        if wait is not None:
+            return self.ui.call(op, args, timeout)
+        from .. import watchdog
+
+        watchdog.OPERATOR.mark(hold_s=float(timeout) + 40)  # 同 ``ProcessDesk.call``：刷新代录进展时标
+        try:
+            return self.ui.call(op, args, timeout)
+        finally:
+            watchdog.OPERATOR.mark()
 
     def close(self) -> None:
         self.ui.call("close", {}, 10)

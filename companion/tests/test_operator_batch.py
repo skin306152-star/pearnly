@@ -248,3 +248,29 @@ def test_an_unexpected_error_marks_that_document_and_stops_instead_of_cascading(
     assert state.docs[0].status == K.SAVED
     assert all(d.status in (K.PENDING, K.SKIPPED) for d in state.docs[2:])  # 后面的不再撞上去；写账线交来时记「已跳过」
     assert not any(d.status == K.ENTERING for d in state.docs)
+
+
+def test_an_answer_that_could_not_be_pressed_while_express_hung_is_pressed_at_the_next_held_check(tmp_path):
+    """对话里答了留着的框，Express 这时无响应（answer_held 回 busy）：答案留在本机，下一次「留着等人」检查再点（审查第 6 条）。"""
+    r, *_ = make(tmp_path)
+    d = r.state.docs[0]
+    d.status, d.dialog = K.WAITING, {"stage": "saving"}
+    r.state.held = d.doc_id
+    answers = []
+
+    class Engine:
+        busy = True
+
+        def answer_held(self, doc_type, digest, button):
+            answers.append((digest, button, self.busy))
+            return {"state": "busy"} if self.busy else {"state": "pressed"}
+
+        def open_unknown(self):
+            return [{"title": "?"}]
+
+    r.engine = Engine()
+    assert r.answer(d.doc_id, "abc", "แบบ ก")["state"] == "busy"
+    r.engine.busy = False
+    assert r.still_held() is True
+    assert answers == [("abc", "แบบ ก", True), ("abc", "แบบ ก", False)]
+    assert r.still_held() is True and len(answers) == 2  # 点上了就不再重点

@@ -94,3 +94,43 @@ def test_the_operator_side_beat_stops_when_the_engine_makes_no_progress(monkeypa
         pw = PollWorker([])
         pw._beating(lambda: time.sleep(1.3))
         assert (pw.stall_seconds() >= 1.2) is stalled, fresh_s
+
+
+def test_the_batch_runners_own_waits_keep_the_operator_progress_fresh(monkeypatch):
+    """批次自己的等待（暂停、等服务器恢复）也刷新代录进展时标（审查第 1 条：只 sleep 不刷新，约 150 秒被判卡死重启）。"""
+    from companion.express_operator.batch import BatchState, BatchStore, Runner
+
+    clock = _FakeClock()
+    monkeypatch.setattr(watchdog, "OPERATOR", watchdog.Progress(fresh_s=60.0, clock=clock))
+    seen = []
+
+    def sleep(seconds):
+        clock.advance(seconds)
+        seen.append(watchdog.OPERATOR.fresh())
+
+    state = BatchState.new("x", "TEST", "/tmp/book", [])
+    r = Runner(state, BatchStore(__import__("pathlib").Path("/nonexistent")), None, None, None, sleep=sleep)
+    clock.advance(500)
+    r.sleep(300)  # 等服务器恢复的一拍（net_poll_s 可能很长）
+    assert seen == [True] and watchdog.OPERATOR.fresh()
+
+
+def test_mrerp_desk_calls_keep_the_operator_progress_fresh_but_window_peeks_do_not(monkeypatch):
+    """MR.ERP 代录每次 desk 调用都刷新进展时标（审查第 2 条）；CC 窗口来要实时画面（带 ``wait``）不算录单在动。"""
+    from companion.mrerp_operator.web_desk import ProcessDesk
+
+    clock = _FakeClock()
+    monkeypatch.setattr(watchdog, "OPERATOR", watchdog.Progress(fresh_s=60.0, clock=clock))
+
+    class Desk(ProcessDesk):
+        alive = True
+
+        def _call(self, op, timeout, wait, args):
+            clock.advance(timeout)  # 一问用了这么久
+            return {"ok": True, "fresh": watchdog.OPERATOR.fresh()}
+
+    desk = Desk(command=["x"], cwd=".")
+    clock.advance(500)
+    assert desk.call("state", timeout=100)["fresh"] is True and watchdog.OPERATOR.fresh()
+    clock.advance(500)
+    assert desk.call("shot", timeout=1, wait=0.5)["fresh"] is False and not watchdog.OPERATOR.fresh()
