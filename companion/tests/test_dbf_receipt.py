@@ -359,6 +359,25 @@ def test_a_number_already_used_is_skipped(acct):
     assert _rows(acct, "ISRUN", DOCTYP="RE")[0]["DOCNUM"].strip() == "2403082"
 
 
+def test_express_using_our_number_while_we_write_undoes_and_the_retry_takes_the_next(acct, monkeypatch):
+    """12-04 撞号：取号之后 Express 存了同号的单（它的号存单前就定了）→ 整单撤回、等账套；重写时重新取号，不沿用。"""
+    monkeypatch.setattr(SW, "UNIQUE_RECHECK_SECONDS", 0.0)
+    real = SW.apply
+
+    def express_saved_right_after(account_dir, ops):
+        applied = real(account_dir, ops)
+        seed(Path(account_dir), "ARTRN", [{"RECTYP": "9", "DOCNUM": "RE2403080", "CUSCOD": "C2", "DOCSTAT": "M"}])
+        return applied
+
+    monkeypatch.setattr(SW, "apply", express_saved_right_after)
+    res = _write(acct, _payload())
+    assert not res.ok and res.error_code == R.ERR_WAITING_LOCK
+    assert [r["CUSCOD"].strip() for r in _rows(acct, "ARTRN", DOCNUM="RE2403080")] == ["C2"]   # 只剩 Express 那张
+    monkeypatch.setattr(SW, "apply", real)
+    res = _write(acct, _payload())
+    assert res.ok and res.docnum == "RE2403081"
+
+
 def test_the_journal_balances_for_every_combination(acct):
     res = _write(acct, _payload(invoices=(("IVP42400239", "9972.00"), ("IVP42400241", "1000.00")), cash="10.00",
                                 methods=(("TB", "10950.00"), ("TF", "5.00"), ("DC", "7.00"))))

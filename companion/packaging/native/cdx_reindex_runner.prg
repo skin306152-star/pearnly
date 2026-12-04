@@ -34,6 +34,8 @@
 *     D|表|行号|字段=增量[@旧>新];…  按增量加:锁行、锁内重读、加上去。带「@旧>新」(CC 按读到的值算好的)时锁内当前值仍等于旧值
 *                                  就照写那个新值(无并发时与比对后改逐字节相同),不等(别人刚加过)才当前值 + 增量(12-04 照写)
 *     M|表|行号|字段=日期;…      取较晚(日期栏):锁行、锁内重读,当前为空或早于给定日期才写(12-04 照写)
+*     U|表|取号时行数|字段=号     本单号唯一(12-04 撞号):⓪与②持锁段里核取号之后别人新追加的行(不含本批的),同号(含软删)或
+*                                  这一栏空白(别人正在存)就 conflict=,不写任何东西
 *   成功时逐栏回报 D / M 锁内写下(或留下)的值:set=表:行号:字段:值十六进制(数字 / YYYYMMDD,空日期是 8 个空格),CC 读回按它核
 *   撤销日志(每一步动手前先写一行):H|表|写前表头32字节 / A|表|行号|第几个操作 / S|表|行号|第几个操作 / D|表|行号|字段=旧>新;… / X|表|行号|第几个操作|原来已删 1/0
 *                / M|表|行号|字段=旧>新;…(只记真写了的栏;撤销 = 当前仍是我们写的才写回旧值,被人又改过留对方的,undo_kept=)
@@ -296,6 +298,9 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
       // ⓪ 追加之前先试一遍：要改的已有行锁得到、旧值都对得上才往下（立刻放开）；锁不到 / 对不上就什么都不写、回 conflict=
       //    （12-04 实测：Express 卡在报错框一直占着行，CC 每次重试都先追加再撤回，白用掉 46 个单号）。只是预检，②照旧锁内再比一次。
       aRes := PreLockAll(cDir, aOps, hHeads, nUndo, aDone)
+      IF aRes[1]
+         aRes := CheckUnique(cDir, aOps, hHeads, nUndo, aDone)   // 本单号唯一：⓪也核一次，取号后别人已存同号就一个字节不写
+      ENDIF
       UnlockAll()
       IF ! aRes[1]
          cFail := aRes[2]
@@ -328,6 +333,10 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
       ENDIF
       IF Empty(cFail)
          aRes := PreLockAll(cDir, aOps, hHeads, nUndo, aDone)
+         IF aRes[1]
+            // 本单号唯一（12-04 撞号）：②最终持锁段里（计数器那一行已锁住）核取号之后别人新追加的行，同号或空白（正在存）就撞上
+            aRes := CheckUnique(cDir, aOps, hHeads, nUndo, aDone)
+         ENDIF
          IF ! aRes[1]
             cFail := aRes[2]
             lConflict := Left(cFail, 9) == "conflict="
@@ -339,7 +348,7 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
       ENDIF
       FOR i := 1 TO iif(Empty(cFail), Len(aOps), 0)
          aParts := hb_ATokens(aOps[i], "|")
-         IF aParts[1] == "A"
+         IF aParts[1] == "A" .OR. aParts[1] == "U"
             LOOP
          ENDIF
          cKind := aParts[1]
@@ -751,6 +760,41 @@ STATIC FUNCTION PreLockAll(cDir, aOps, hHeads, nUndo, aDone)
          nF := FieldPos(aVals[ j ][ 1 ])
          IF nF == 0 .OR. ! Same(nF, aVals[ j ][ 2 ])
             RETURN { .F., "conflict=" + aRows[ i ][ 1 ] + ":" + LTrim(Str(aRows[ i ][ 2 ])) + ":" + aVals[ j ][ 1 ] }
+         ENDIF
+      NEXT
+   NEXT
+   RETURN { .T., "" }
+
+STATIC FUNCTION CheckUnique(cDir, aOps, hHeads, nUndo, aDone)
+   // U|表|取号时行数|字段=号（12-04 撞号）：取号之后新追加的行里（跳过本批追加的），这一栏等于本单号（含软删）或还是空白
+   // （别人正在存单：Express 先追加空白行、再取号填号）→ 撞上，撤回、稍后重写（重写时 CC 重新取号）。只读，不加锁。
+   LOCAL hOurs := { => }, i, aParts, aVals, nF, n, cHave, cWant
+   FOR i := 1 TO Len(aDone)
+      aParts := hb_ATokens(aDone[ i ], "|")
+      IF aParts[ 1 ] == "A"
+         hOurs[ aParts[ 2 ] + ":" + aParts[ 3 ] ] := .T.
+      ENDIF
+   NEXT
+   FOR i := 1 TO Len(aOps)
+      aParts := hb_ATokens(aOps[ i ], "|")
+      IF aParts[ 1 ] != "U"
+         LOOP
+      ENDIF
+      OpenTable(cDir, aParts[ 2 ], hHeads, nUndo, aDone)
+      aVals := Pairs(aParts[ 4 ])
+      nF := iif(Empty(aVals), 0, FieldPos(aVals[ 1 ][ 1 ]))
+      IF nF == 0
+         RETURN { .F., "error=unique field missing " + aParts[ 2 ] }
+      ENDIF
+      cWant := AllTrim(aVals[ 1 ][ 2 ])
+      FOR n := Val(aParts[ 3 ]) + 1 TO LastRec()
+         IF hb_HHasKey(hOurs, aParts[ 2 ] + ":" + LTrim(Str(n)))
+            LOOP
+         ENDIF
+         dbGoto(n)
+         cHave := AllTrim(FieldGet(nF))
+         IF Empty(cHave) .OR. cHave == cWant
+            RETURN { .F., "conflict=" + aParts[ 2 ] + ":" + LTrim(Str(n)) + ":" + aVals[ 1 ][ 1 ] + iif(Empty(cHave), " pending", " taken") }
          ENDIF
       NEXT
    NEXT

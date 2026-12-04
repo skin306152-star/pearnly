@@ -80,3 +80,23 @@ CO-140489 บริษัท Pearnly，只连这一本）、C:\PearnlyExpress\70
 届时 express-rules 不再命中。能测的已测：`cowork.express.push` 通过（上）、`erp.cc.write` 通过（上）、`erp.page.collections` 自动冒烟通过（1.9 秒）。
 其余 18 个（Cowork 公司 / 连接 / 识别记录 / CC 对话推送 / 排障 / LINE 按行追问 / MR.ERP 推送、ERP 按行入库 / 收款 CC / 行仓 / MR.ERP 主档 /
 识别、代录页与开始卡）没测到：原因同上（只命中一处净化键，变基后零改动，按窗口4 的清单测）。
+
+## 撞号修复（A层接手5，12-04 晚）
+
+现象：碰撞统计 C1/C2（17:10–17:50，69EXP\TEST）CC 销货 SWI2C1000 → IV0000133、SWI2C1001 → IV0000141，与 Express 同时段存的两张同号。
+对时间线（录单器日志 oC2 + 驱动 runs）：Express 存 IV0000133 约 17:39:22，CC 那次写入 17:39:30–35；CC 的号是动手前取的（ISRUN 133），
+Express 的行在 ARTRN 里在前；CC 对 ISRUN:25:DOCNUM 的比对后改却通过了——说明 Express 推进计数器晚于它追加并填号，比对计数器拦不住。
+代码里不存在跨尝试沿用预留号：每次重写都重新取号；漏洞在「取号之后、写成之前别人新存的同号单」没人核（commit 的读回起点是动手时的行数，
+不是取号时的行数）。
+
+改法（按主会话原则：每一次尝试在最终持锁段复核、取到的号只作提示）：
+
+- 新操作 `U|表|取号时行数|字段=号`（`shared_write.Unique`）：`docno.next_number` / `counter_number` 在记录期间取到号就记一条（收款自己拼清单，
+  `dbf_receipt._ops` 显式加）。runner 在⓪预检与②最终持锁段（计数器那一行已锁住）核「取号之后别人新追加的行（不含本批的）里这一栏
+  等于本单号（含软删）或还是空白（别人正在存：Express 先追加空白行再填号）」，有就 conflict= 撤回、稍后重写，重写时重新取号。
+- 写完读回再核一次（`shared_write.check_unique`）：兜住 Express 查重在我们写之前、追加与填号在我们放锁之后那一种；尾部有空白行等 1 秒再看、
+  最多 3 次。撞上抛 `NumberTaken`（Conflict 子类）→ 撤回、等账套；撤不干净转 `ApplyError(undone=False)`。
+- 覆盖（单测探针逐条核过）：销货 IV/HS 计数器号与日期序号、进货 RR/HP、收款 RE、退货 SR、POS 凭证号 JV、库存单 OU/PI/JU/TK、调拨 RL。
+  不核：票面号直接当单号的（用户 2026-09-30 定照写不查重）、凭证号就是单号的（单号已核）。
+- 单测：`tests/test_docno_unique.py`（取号登记、取号后写前被占→⓪不写且重写换号、写后才出现→读回撤回且重写换号、空白行等、别的号不挡、
+  读回等空白行填号）、`test_dbf_receipt.py` 收款同类一条。
