@@ -30,6 +30,8 @@ AWAY_KEEP = 12 * 3600       # 回复完成留多久（同对话提醒带给桌�
 AWAY_MAX = 20               # 一个人最多留几条（同对话提醒一次最多带 20 条）
 REPLY_DONE = "pearnly.reply_done"
 START_GRACE = 120           # 桌面版刚启动（还没收过）往前取多久：启动前刚完成、还没弹过的也弹，再早的不补
+HELD = "pearnly_assistant:attention_held:"   # 回完时有人看着、挂几秒看那台是不是随即切走（_hold / _late）
+LATE_GRACE = 3.0            # 回完后几秒内那台报「看不见了」算没看到（发完马上最小化）；再晚算看过了
 AWAY_OVERLAP = 5            # 下次从「此刻减几秒」取：同一秒正在写的那条不漏
 DEVICES_MAX = 20            # 一个人同时记几台设备（多了丢最旧的）
 _DEVICE = re.compile(r"^[A-Za-z0-9_\-]{1,64}$")
@@ -56,6 +58,7 @@ def seen(session_id: str, visible: bool, device: str, user: str | None = None, n
     now = time.time() if now is None else now
     devices = {name: item for name, item in _devices(user).items()
                if isinstance(item, dict) and now - float(item.get("at") or 0) <= FRESH_SECONDS}
+    was = str((devices.get(device) or {}).get("session") or "")
     if visible and session_id:
         devices[device] = {"session": str(session_id), "at": now}
         _remember_device(user, device)
@@ -64,6 +67,11 @@ def seen(session_id: str, visible: bool, device: str, user: str | None = None, n
     if len(devices) > DEVICES_MAX:
         devices = dict(sorted(devices.items(), key=lambda pair: pair[1]["at"])[-DEVICES_MAX:])
     frappe.cache.set_value(_key(user), devices, expires_in_sec=FRESH_SECONDS)
+    if was and not visible:
+        try:
+            _late(user, was, now)
+        except Exception:  # noqa: BLE001 — 补叫是附带的：不影响报「在看」
+            pass
     return {"watching": [item["session"] for item in devices.values()]}
 
 
@@ -114,9 +122,12 @@ def _away(user: str) -> list:
 def reply_done(user: str, session_id: str, title: str = "", text: str = "", now: float | None = None) -> dict | None:
     """一轮回复结束（转发线程调）：这个人此刻没在看这段对话就叫——实时推 :data:`REPLY_DONE` 给开着的页面，再记下供桌面版心跳取。
     正看着回 None。``title`` 是对话标题、``text`` 是这轮回复的开头（弹窗正文，同页面原来那条）。"""
-    if not user or user == "Guest" or not session_id or watching(user, session_id, now):
+    if not user or user == "Guest" or not session_id:
         return None
     now = time.time() if now is None else now
+    if watching(user, session_id, now):
+        _hold(user, session_id, title, text, now)
+        return None
     # 目标设备记在完成这一刻（这个人最后在用的那台）：页面和心跳都只在那台弹；之后换到别的电脑不补弹这些（review）
     item = {"id": f"reply:{session_id}:{int(now * 1000)}", "session": str(session_id), "title": str(title or "")[:140],
             "text": str(text or "")[:200], "at": now, "device": last_device(user)}
@@ -131,6 +142,39 @@ def reply_done(user: str, session_id: str, title: str = "", text: str = "", now:
         "type": REPLY_DONE, "id": item["id"], "title": item["title"], "text": item["text"], "device": item["device"]}},
         user=user)
     return item
+
+
+def _hold(user: str, session_id: str, title: str, text: str, now: float) -> None:
+    """回完时有人看着：先挂 :data:`LATE_GRACE` 秒。那台页面随即报「看不见了」（发完马上最小化、页面 300 毫秒后才报，12-04 真机：
+    很快回完的不弹）就补叫一次（:func:`_late`）。"""
+    try:
+        held = [item for item in _held(user) if now - float(item.get("at") or 0) <= LATE_GRACE and item.get("session") != str(session_id)]
+        held.append({"session": str(session_id), "title": str(title or ""), "text": str(text or ""), "at": now})
+        frappe.cache.set_value(HELD + user, held[-AWAY_MAX:], expires_in_sec=int(LATE_GRACE) + 5)
+    except Exception:  # noqa: BLE001 — 挂不上只是这条快回复不补弹
+        return
+
+
+def _held(user: str) -> list:
+    try:
+        found = frappe.cache.get_value(HELD + str(user or ""))
+    except Exception:  # noqa: BLE001
+        return []
+    return [item for item in found if isinstance(item, dict)] if isinstance(found, list) else []
+
+
+def _late(user: str, session_id: str, now: float) -> None:
+    """这台刚报「看不见了」：这段对话 :data:`LATE_GRACE` 秒内回完时因有人看着没叫的，此刻没人看着就补叫（只叫一次）。"""
+    held = _held(user)
+    due = [item for item in held if item.get("session") == session_id and now - float(item.get("at") or 0) <= LATE_GRACE]
+    if not due or watching(user, session_id, now):
+        return
+    try:
+        frappe.cache.set_value(HELD + user, [item for item in held if item.get("session") != session_id],
+                               expires_in_sec=int(LATE_GRACE) + 5)
+    except Exception:  # noqa: BLE001
+        return
+    reply_done(user, session_id, title=due[-1].get("title") or "", text=due[-1].get("text") or "", now=now)
 
 
 def away_since(user: str, after: float, device: str = "", now: float | None = None) -> list:

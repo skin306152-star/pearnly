@@ -136,6 +136,28 @@ class ReplyDoneTests(unittest.TestCase):
         attention.seen("S2", True, "dev-a", now=1040.0)
         self.assertEqual(attention.away_since(USER, 0, "dev-a", now=1041.0), [])
 
+    def test_a_reply_finishing_just_before_the_page_reports_hidden_still_calls(self):
+        # 12-04 真机：发完马上最小化、很快回完——回完那一刻页面还没报「看不见」（300 毫秒后才报），服务端当时算有人看着
+        attention.seen("S1", True, "dev-a", now=1000.0)
+        self.assertIsNone(attention.reply_done(USER, "S1", title="T", text="5", now=1001.0))
+        self.assertEqual(PUBLISHED, [])
+        attention.seen("S1", False, "dev-a", now=1001.5)        # 随即报看不见：补叫一次
+        [(event, message, user)] = PUBLISHED
+        self.assertEqual((message["event"]["title"], message["event"]["text"], message["event"]["device"]), ("T", "5", "dev-a"))
+        self.assertEqual(len(attention.away_since(USER, 0, "dev-a", now=1002.0)), 1)
+        attention.seen("S1", False, "dev-a", now=1002.0)        # 只叫一次
+        self.assertEqual(len(PUBLISHED), 1)
+
+    def test_switching_away_later_or_to_another_conversation_does_not_call(self):
+        attention.seen("S1", True, "dev-a", now=1000.0)
+        attention.reply_done(USER, "S1", now=1001.0)
+        attention.seen("S2", True, "dev-a", now=1001.5)         # 看着时切到别的对话：看过了，不补叫
+        attention.seen("S2", False, "dev-a", now=1002.0)
+        attention.seen("S1", True, "dev-a", now=1010.0)
+        attention.reply_done(USER, "S1", now=1011.0)
+        attention.seen("S1", False, "dev-a", now=1011.0 + attention.LATE_GRACE + 1)   # 回完好几秒后才切走：看过了
+        self.assertEqual(PUBLISHED, [])
+
     def test_never_seen_any_device_gives_it_to_every_computer(self):
         attention.reply_done(USER, "S1", now=1000.0)
         self.assertEqual(len(attention.away_since(USER, 0, "dev-a", now=1001.0)), 1)
