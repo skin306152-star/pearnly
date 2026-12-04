@@ -1,7 +1,9 @@
 # 「未选账套」卡上没有入口：候选为空单列、有候选未答一律重问（12-05）
 
 - 分支 `pearnly/ledger-needed-entry`，工作树 `.claude/worktrees/ledger-entry`，基线 `origin/main` 59f085de7。
-- 状态：本地实现与离线检查完成，**未推送、未合并、未部署、未上测试站**；真机三格待拼车。
+- 状态：本地实现与离线检查完成，**未推送、未合并、未部署、未上测试站**；真机六格待拼车（前一批三格 + 第二批三格）。
+- 第二批（右栏没有账套一行、打字卡「连接」、对话末尾框里停在未选账套的行出卡）见文末「第二批」；下面同类核对表第 3、7、11 行
+  是第一批时的状态，以第二批那张表为准。
 - 定因（只读，主会话审定）：side-session-notes `未选账套无入口-定因与同类核对-1205.md`。
 
 ## 现象
@@ -121,10 +123,97 @@ missing」说，剩 0 本也不改说成没有账套。
 | 真机记录 | erp-guide-ledger-unanswered | ERP / Cowork 直写引导卡，有两本可选、第一轮不选账套：卡仍问账套；复核「待选择」点了重出账套题，选后接着写、不再问 | 没测到：待拼车 |
 | 真机记录 | erp-pending-ledger-needed | ERP 待处理里停在「未选账套」的单：对话尾部 / 待处理引导点它出卡、问账套 | 没测到：待拼车 |
 
+## 第二批：补三处入口（12-05，前一批「没做到」里的三项）
+
+### 1. 右栏账套行：没有账套时显示一行
+
+- 服务端 `pearnly_core/assistant/ledger.py` `view()`：`status = none` 时另带 `text`（按本轮语言的「没有账套」，就是共用原因表
+  `guide.reason.no_account_set` 那一句，同引导卡；翻不出回空）。两产品同走这里。
+- 前端 `lib/managed-agents/api.ts`（`LedgerView` 加 `status` / `text`）、`lib/conversation-ledger.ts`（读到 `none` 时记下这两项）、
+  `components/session-panel.tsx` `LedgerMenu`：`status none` 且有 `text` 时画一行不能点的 `cc-panel-row`（`aria-disabled`、
+  `data-state="none"`）：图标 +「账套」+ 服务端那句 + 行尾「连接」；旧服务端没给 `text` 照旧不出这一行（不造字）。
+- 「连接」按钮挪到共用的 `components/connect-button.tsx`（`ConnectButton`，同一枚：引导运行卡 `guide-operator` / `guide-review`、
+  打字卡 `guide-card`、右栏）；没有「连接」这一栏的地方（`useHasConnections` 为假）不出。
+
+### 2. 打字开的卡也带「连接」
+
+- 差异：引导运行的卡在 `documents.view()` 里另判 `_connect` 加 `card.act`；打字路径 `guide_tool.prepare` 直接用 `card_for` 的卡，
+  没有这一步，`nothing_to_ask`（只剩没有账套）时页面整张不画。
+- 改法：判定移到出卡那一处 `documents.card_for`（两条路径同用）：写不了、`stop_exits` 归 `company_link` 的原因按原因分组
+  （`connect_reasons`，同复核卡留下那几行 `{reason, text, docs, act}`），卡上带 `act: connect` 与 `act_reasons`；`view()` 不再
+  单独判。`guide_tool.prepare` 不用问时把这两项带进结果。
+- 前端 `components/tool-uis/guide-card.tsx`：要问的卡在已定项下面画那几行（`ConnectReasons`：原因 · 张数 ·「连接」）；
+  `nothing_to_ask` 只在有要连接的组时画一张卡头「账套」的小卡（`GuideConnectCard`），其余照旧不画。
+- 按类：ERP、Cowork 的 `pearnly_guide` 都是共用 `guide_tool` + `documents.card_for`，一处改两产品生效。
+
+### 3. 网页待处理：停在未选账套的行出卡
+
+- ERP `express/pending.py` `_item`：`HELD + ledger_needed` 的行（前一批已是 `choice_needed` + `doc_id`）另带 `guide`
+  （按 `P:` / `S:` 前缀定的采购 / 销售，不读库）；`action: open` 与 `url` 照旧。
+- 共用接口 `pearnly_core/assistant/api.py` `guide_start` 可带 `doc_ids`（JSON 数组，`documents.handed_ids` 核形状），交
+  `run.start(doc_ids, at="asking")`，同待处理引导交单；本人能不能写、张数上限照旧由 `documents.initial` / `check_handed` 核。
+- 前端 `components/pending.tsx`：对话末尾「需要处理」框里，带 `guide` 与 `doc_id` 的行（`guidable`）是按钮，点了在这段对话开
+  单据引导（同一业务的这几张一起交），卡上最前面是共用账套题，答一次经 `ledger.choose` 记在会话上，选完接着判、写；开不成显示
+  服务端那句。对话外（会话栏「其余月份」待处理卡、还没存到服务端的新对话）照旧打开单据页；其余原因的行照旧打开单据页。
+  `lib/guide-run.ts` `startGuide` 加可选 `docIds`。
+- 「与 choice_needed 行同样」的说明：ERP 网页待处理里普通 `choice_needed` 行此前也是打开单据页（单据页对话外按日期选、问一次
+  记住，见同类核对第 8 行），没有现成的对话内卡；本批只把对话里停在未选账套的行改成出卡，普通 `choice_needed` 行不动。
+- Cowork 网页待处理：没有同类行。Cowork 的 `ledger_needed` 只是写入闸的拒绝（`write_scope`，什么都没写、不记在单上），
+  不会成为待处理行；Cowork 待处理里的 `account_set`（定时任务跟随公司当年账套停在待选账套）是另一件事，照旧。
+- 月结台账卡（`month-ledger.tsx`）不在本批范围：它的数据源是月结异常（Cowork 用），不是 ERP 待处理行。
+
+### 同类核对（ERP / Cowork × 直写 / 代录 × 入口，本批之后）
+
+| 入口 | ERP 直写 | ERP 代录 | Cowork 直写 | Cowork 代录 |
+|---|---|---|---|---|
+| 引导卡（菜单 / 上传开） | 没有账套：事实行 +「连接」（前一批）；未选：出账套题 | 同左（`stage` 共用） | 同 ERP | 同 ERP |
+| 打字开的卡（`pearnly_guide`） | 本批：要问的卡下面一行行 +「连接」；不用问时画「账套」小卡 +「连接」 | 代录对话里同一工具，同左 | 同 ERP（共用 `guide_tool`） | 同左 |
+| 待处理（对话末尾框） | 本批：停在未选账套的行点了在本对话开单据引导、问账套；其余行打开单据页 | 同左（框同一个；对话模式不提供采购 / 销售引导时开不成，显示服务端那句，见下） | 没有同类行（见上） | 没有同类行 |
+| 待处理（会话栏其余月份、新建页） | 打开单据页（照旧） | 同左 | 不涉及 | 不涉及 |
+| 右栏账套行 | 本批：没有账套一行 +「连接」；有候选照旧下拉 | 同左（右栏同一个） | 同 ERP | 同 ERP |
+
+代录对话：`run.start` 只开本对话模式提供的业务（`registry.offered`）；ERP 采购 / 销售单据引导在代录模式提供时照常开（同代录
+对话里按菜单交票），不提供时服务端拒、框下显示原因。没有实测这一格，见「真机待补」。
+
+### 文案
+
+没有新增、改动文案：右栏那一行用服务端已有词条「没有账套」（`guide.reason.no_account_set`）与「账套」（`co.accountSets`），
+按钮用现成「连接」（`st.connect`）；打字卡的小卡卡头同用「账套」。`python3 scripts/check-copy.py --report`：
+
+```
+界面文案闸门：基线 59f085de → 8aa5e3c3（工作树，含未提交）
+  新增 0 · 改动 0 · 删除 0 · 译文改动 0 · 移动 0 · 代码引用新增 0 · 拦截 0 · 标黄 0 · 豁免 24
+## 界面文案清单 基线 59f085de → 8aa5e3c3（工作树，含未提交）
+新增 0 · 改动 0（已登记 0 / 未登记 0）· 删除 0 · 译文改动 0 · 移动 0 · 拦截 0 · 标黄 0 · 豁免 24（本次 +0，失效 0）
+1 改动已有文案：无 · 2 新增文案：无 · 3 删除文案：无 · 4 译文改动：无 · 5 登记与豁免变动：无
+```
+
+### 验证（本批）
+
+| 层 | 内容 | 结果 |
+|---|---|---|
+| 单测 | `test_cc_conversation_ledger`：`none` 时读接口带 `text`（翻好的「没有账套」），`needed` 不带 | 通过 |
+| 单测 | `test_cc_guide_tool` `ConnectEntry`：不用问 + 没有账套 → 结果带 `act` / `act_reasons`；要问的卡同带；`ledger_needed` 不带 | 通过 |
+| 单测 | `test_cc_guide_documents`：引导运行卡与 `card_for`（打字路径）同一份 `act_reasons`；`handed_ids` 形状核对 | 通过 |
+| 单测 | `test_erp_write_precheck`：停在未选账套的行带 `guide`（采购 / 销售）、`url` 照旧；别的原因、失败态不带 | 通过 |
+| 前端 | `test_cc_session_panel`：右栏 `none` 一行（状态、不能点、旧服务端不出）；框里带 `guide` 的行是开引导按钮、别处打开单据页；源码断言 `startGuide(sessionId, item.guide, docs)` | 通过 |
+| 前端 | `test_cc_guide_card`：卡数据带连接组、`nothing_to_ask` 只在有连接组时画小卡；`test_cc_guide_run_card`：`guide_start` 收 `doc_ids` | 通过 |
+| 回归 | `test_assistant_ui`、`test_cc_guide_menu`、`test_cc_operator`、`test_cc_allow_card_note`、`test_cc_ask`、`test_assistant`、`test_cc_guide_act_order`、`test_erp_collection_cc`、`test_erp_collection_guide`、`test_cowork_readback_guide`、`test_stop_exits`、`test_cc_company_menu`、`test_cc_conversation_ledger_erp`、`test_cc_conversation_ledger_cowork`、`test_erp_cc_chat_push` | 全部通过（本次借用的前端依赖完整，前一批记的 5 个基线失败这次都过了） |
+| 前端 | `npx tsc --noEmit` | 0 错 |
+| 闸门 | check-architecture（0 violations）、check-copy（新增 0 改动 0）、check-product-map（一致）、check-unbounded-queries、check-loop-queries（883，低于基线；`_item` 不读库）、check-stop-exits、check-undefined-names | 通过 |
+| 闸门 | check-impact：登记表完整（64 共用件 / 226 入口），命中 `assistant` 那组入口同前一批（21 个，含 `cc.guide.card`、`erp.cc.companies`、`erp.cc.chat-push`、`cowork.cc-chat.push`），全部只做了离线 | 没测到实机：本窗口不碰测试站 |
+
+### 真机待补（本批）
+
+| 真机记录 | 行 id | 场景 | 结果 |
+|---|---|---|---|
+| 真机记录 | cc-panel-ledger-none | ERP / Cowork 右栏，这家这个月没有可写的账套：「账套 · 没有账套 ·［连接］」不能点，「连接」打开设置 → 连接 | 没测到：待拼车 |
+| 真机记录 | cc-typed-guide-connect | ERP / Cowork 打字让 CC 处理一张没有账套的单：对话里「账套」小卡 +「连接」；有别的题时卡下面那一行 +「连接」 | 没测到：待拼车 |
+| 真机记录 | erp-pending-ledger-needed-chat | ERP 「公司 · 月份」对话末尾框里停在未选账套的单：点了开采购 / 销售引导、卡上问账套，选后写进、框里这张消失；代录对话同一格 | 没测到：待拼车 |
+
 ## 没做到 / 待定
 
-- 右栏账套行在 `none` 时显示「没有账套」一行（定因 D，可选）：没做，`ledger.view` 已带 `status`，前端未接。
-- 已有对话的公司胶囊点了不弹窗：不同源（设计如此），待主会话定。
-- 打字路径 `pearnly_guide` 的卡没有「连接」按钮（只在引导运行卡上加）；模型说明已一致。
-- 网页待处理行点击仍打开单据页（单据页对话外按日期选）；对话里的入口是待处理引导与对话尾部卡片。
+- 已有对话的公司胶囊点了不弹窗：不同源（设计如此），待主会话定（本批不做）。
+- ERP 普通 `choice_needed` 行（对话外停在要人选的）在网页待处理里仍打开单据页；要不要也改成在对话里开单据引导，待主会话定。
+- 月结台账卡、会话栏「其余月份」待处理卡里停在未选账套的行仍打开单据页（不在本对话月份，不在本对话账套里写）。
 - 未推送、未合并、未部署；`code-review`（medium）未跑，合入前要跑。
