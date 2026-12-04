@@ -363,7 +363,8 @@ def _heads_book(tmp_path):
     folder = _journal(tmp_path)
     for name, spec, rows in (
             ("GLJNL", "VOUCHER C(12); CREBY C(8)", [{"VOUCHER": "HS0000063", "CREBY": "BIT9"}]),
-            ("ARTRN", "DOCNUM C(12); NETAMT N(14,2)", [{"DOCNUM": "HS0000063", "NETAMT": 10.7}])):
+            ("ARTRN", "DOCNUM C(12); NETAMT N(14,2); VATAMT N(14,2)", [{"DOCNUM": "HS0000063", "NETAMT": 10.7, "VATAMT": 0.7}]),
+            ("ISVAT", "DOCNUM C(12); VAT01 N(14,2)", [{"DOCNUM": "HS0000063", "VAT01": 0.7}])):
         t = dbf.Table(str(folder / f"{name}.DBF"), spec, dbf_type="vfp", codepage=S.CODEPAGE)
         t.open(dbf.READ_WRITE)
         for row in rows:
@@ -402,11 +403,21 @@ def test_a_voucher_head_without_lines_and_a_document_without_voucher_are_reporte
         _add(folder, "ARTRN", {"DOCNUM": "HS0000067", "NETAMT": 10.7})
         _add(folder, "GLJNLIT", {"VOUCHER": "HS0000067", "TRNTYP": "0", "AMOUNT": 10.7})
         _add(folder, "GLJNLIT", {"VOUCHER": "HS0000067", "TRNTYP": "1", "AMOUNT": 10.7})
+        _add(folder, "ISVAT", {"DOCNUM": "HS0000067", "VAT01": 0.7})
+        _add(folder, "ARTRN", {"DOCNUM": "HS0000075", "NETAMT": 10.7, "VATAMT": 0.7})   # 锁 GLJNL 表头：分录在、凭证头丢
+        _add(folder, "GLJNLIT", {"VOUCHER": "HS0000075", "TRNTYP": "0", "AMOUNT": 10.7})
+        _add(folder, "GLJNLIT", {"VOUCHER": "HS0000075", "TRNTYP": "1", "AMOUNT": 10.7})
+        _add(folder, "ISVAT", {"DOCNUM": "HS0000075", "VAT01": 0.7})
+        _add(folder, "GLJNL", {"VOUCHER": "HS0000076", "CREBY": "BIT9"})   # 锁 ISVAT 索引：税行丢
+        _add(folder, "ARTRN", {"DOCNUM": "HS0000076", "NETAMT": 10.7, "VATAMT": 0.7})
+        _add(folder, "GLJNLIT", {"VOUCHER": "HS0000076", "TRNTYP": "0", "AMOUNT": 10.7})
+        _add(folder, "GLJNLIT", {"VOUCHER": "HS0000076", "TRNTYP": "1", "AMOUNT": 10.7})
         return applied
 
     monkeypatch.setattr(W, "apply", express_saves_meanwhile)
     applied = _write_one(folder, "RR1")
-    assert applied.notes.get(W.NOTE_EXPRESS_NO_LINES) == ["HS0000065: no lines", "HS0000069: no voucher"]
+    assert applied.notes.get(W.NOTE_EXPRESS_NO_LINES) == ["HS0000065: no lines", "HS0000069: no voucher",
+                                                          "HS0000075: no voucher", "HS0000076: no vat"]
     assert W.NOTE_EXPRESS_UNBALANCED not in applied.notes
     monkeypatch.setattr(W, "apply", real)
     assert W.NOTE_EXPRESS_NO_LINES not in _write_one(folder, "RR2").notes   # 同一张只报一次
