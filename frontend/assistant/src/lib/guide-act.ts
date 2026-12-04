@@ -7,6 +7,7 @@
  * - 前一次没收下（拒收、票在别处改过、已停、等锁超时）或出错：排在后面的不再发，卡停在服务端给的那一版。
  * - 改格（`quiet`）不把整张卡置忙：格子失焦提交时「确定」照旧能点，点了排在后面。
  */
+import { reportCaught } from "./caught";
 import type { GuideView } from "./guide-run";
 
 export type GuideCall = (now: GuideView) => Promise<GuideView>;
@@ -23,6 +24,7 @@ export type GuideActHooks = {
   busy: (busy: boolean) => void;
   /** 一次提交有了回包（卡上换没换成它都算） */
   settled: (next: GuideView) => void;
+  /** 出错（已回传）：卡上显示原因 */
   failed: (error: unknown) => void;
 };
 
@@ -57,6 +59,7 @@ export function createGuideActs(hooks: GuideActHooks): GuideActs {
         hooks.settled(next);
       } catch (error) {
         epoch += 1;
+        reportCaught(error, "guide-act");
         hooks.failed(error);
       } finally {
         if (!quiet && --loud === 0) hooks.busy(false);

@@ -378,7 +378,7 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null }> = ({ 
       // 确定撞上等锁超时（服务端已自己重来过）：卡回到确定前、照旧可点「确定」，卡上显示服务端给的现成「请稍后重试」（12-02）
       if (next.outcome === "busy") { acted.current = false; setFailure(next.reason_text ?? ""); }
     },
-    failed: (err) => { acted.current = false; reportCaught(err, "guide-act"); setFailure(shownError(err)); },
+    failed: (err) => { acted.current = false; setFailure(shownError(err)); },
   });
   const load = useCallback(() => {
     void viewGuide(run.run).then((next) => { acts.current?.accept(next); }, (err) => reportCaught(err, "guide-view"));

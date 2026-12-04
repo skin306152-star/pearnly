@@ -2382,6 +2382,7 @@ datasets = ["new"]
 viewports = ["desktop", "mobile"]
 covers = [
   "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
+  "frontend/assistant/src/lib/guide-act.ts",
   "frontend/assistant/src/components/tool-uis/card-frame.tsx",
   "frontend/assistant/src/components/business-icon.tsx",
   "frontend/assistant/src/lib/guide-run.ts",
@@ -2421,6 +2422,7 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/collection/cc_tools.py",
   "apps/pearnly_core/pearnly_core/assistant/guide/run.py",
   "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
+  "frontend/assistant/src/lib/guide-act.ts",
 ]
 
 [[flow]]
@@ -2434,6 +2436,7 @@ datasets = ["new"]
 viewports = ["desktop", "mobile"]
 covers = [
   "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
+  "frontend/assistant/src/lib/guide-act.ts",
   "frontend/assistant/src/lib/guide-run.ts",
   "frontend/assistant/src/components/tool-uis/guide-inputs.tsx",
   "frontend/assistant/src/lib/guide-inputs.ts",
@@ -2938,6 +2941,7 @@ covers = [
   "apps/pearnly_cowork/pearnly_cowork/assistant/guide_documents.py",
   "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
   "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
+  "frontend/assistant/src/lib/guide-act.ts",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
 ]
 
@@ -2984,6 +2988,7 @@ covers = [
   "apps/pearnly_cowork/pearnly_cowork/assistant/guide_documents.py",
   "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
   "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
+  "frontend/assistant/src/lib/guide-act.ts",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
   # 交单 / 写入计划按完整待录清单定、列出快照（`api.waiting` / `listed.remember`，11-25 回归：改它们时 GitHub 没选上这条）
   "apps/pearnly_core/pearnly_core/express_operator/api.py",
@@ -3004,6 +3009,7 @@ covers = [
   "apps/pearnly_cowork/pearnly_cowork/assistant/guide_documents.py",
   "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
   "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
+  "frontend/assistant/src/lib/guide-act.ts",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
   # 交单 / 写入计划按完整待录清单定、列出快照（`api.waiting` / `listed.remember`，11-25 回归：改它们时 GitHub 没选上这条）
   "apps/pearnly_core/pearnly_core/express_operator/api.py",
@@ -3094,6 +3100,7 @@ viewports = ["desktop", "mobile"]
 covers = [
   "apps/pearnly_cowork/pearnly_cowork/assistant/guided/readback.py",
   "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
+  "frontend/assistant/src/lib/guide-act.ts",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
 ]
 
@@ -3171,6 +3178,7 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_pending.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py",
   "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
+  "frontend/assistant/src/lib/guide-act.ts",
 ]
 
 [[flow]]
@@ -3186,6 +3194,7 @@ covers = [
   "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
   "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
+  "frontend/assistant/src/lib/guide-act.ts",
 ]
 
 [[flow]]
@@ -3202,6 +3211,7 @@ covers = [
   "apps/pearnly_cowork/pearnly_cowork/assistant/guide_documents.py",
   "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
   "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
+  "frontend/assistant/src/lib/guide-act.ts",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
 ]
 
