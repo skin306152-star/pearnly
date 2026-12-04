@@ -367,7 +367,7 @@ def _apply_with_runner(account_dir: Path, ops: Sequence[Op]) -> Applied:
                 _remove(folder)
 
         result._undo = rollback
-        result._cleanup = lambda: _remove(folder)
+        result._cleanup = lambda: _commit_folder(folder)
         return result
     finally:
         if not done:
@@ -375,6 +375,7 @@ def _apply_with_runner(account_dir: Path, ops: Sequence[Op]) -> Applied:
 
 
 ACCOUNT_FILE = "account.txt"
+COMMITTED_FILE = "committed"     # 读回无误的提交标记：目录没删干净时，启动恢复看到它只清目录、不撤回（code review 1204 第 4 条）
 RUNNER_PID_FILE = "runner.pid"   # 正在跑的 runner 进程号（APPLY / UNDO 各写一次，后写的盖前的）
 LEFTOVER_PREFIX = "pearnly-apply-"
 _recovered = threading.Lock()
@@ -432,6 +433,10 @@ def recover_leftovers(*, min_age: float = 60.0) -> List[str]:
                 if not folder.is_dir() or time.time() - folder.stat().st_mtime < min_age:
                     continue
                 plan, undo, account = folder / "plan.txt", folder / "undo.txt", folder / ACCOUNT_FILE
+                if (folder / COMMITTED_FILE).exists():   # 写成、读回无误，只是上次删目录没删掉（文件正被杀毒 / 备份软件打开）
+                    log.info("[shared-write] leftover %s was committed; folder removed, nothing undone", folder.name)
+                    _remove(folder)
+                    continue
                 if not account.is_file():   # 旧版本留下的，认不出账套：只记日志
                     log.warning("[shared-write] leftover %s has no account folder, left alone", folder.name)
                     continue
@@ -458,12 +463,33 @@ def recover_leftovers(*, min_age: float = 60.0) -> List[str]:
     return out
 
 
+def _commit_folder(folder: Path) -> None:
+    """读回无误：先在目录里新建提交标记（新建文件不受别人正打开着撤销日志影响），再删目录。删不干净时下次启动看到标记只清目录、
+    不按撤销日志把这张已写成、已回执的单撤掉（code review 1204 第 4 条）。"""
+    try:
+        (folder / COMMITTED_FILE).write_bytes(b"")
+    except OSError:
+        log.warning("[shared-write] could not mark %s committed", folder.name)
+    _remove(folder)
+
+
 def _remove(folder: Path) -> None:
+    """删临时目录。提交标记最后删、且只在别的文件都删掉之后删：撤销日志删不掉时标记留着（见 :func:`_commit_folder`）。"""
+    left = False
     for path in folder.iterdir() if folder.exists() else ():
+        if path.name == COMMITTED_FILE:
+            continue
         try:
             path.unlink()
         except OSError:
-            pass
+            left = True
+    if left:
+        log.warning("[shared-write] could not remove every file in %s", folder.name)
+        return
+    try:
+        (folder / COMMITTED_FILE).unlink()
+    except OSError:
+        pass
     try:
         folder.rmdir()
     except OSError:

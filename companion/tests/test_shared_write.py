@@ -490,3 +490,31 @@ def test_a_master_whose_undo_did_not_finish_is_never_retried_as_waiting():
     assert masters._failure_code(exc) == dbf_writer.ERR_WAITING_LOCK
     assert masters._failure_code(W.ApplyError("x", undone=False)) == dbf_writer.ERR_UNDO_INCOMPLETE
     assert masters._failure_code(W.ApplyError("x", undone=True)) == dbf_writer.ERR_WRITE
+
+
+# ---------------- 写成后删目录失败（code review 1204 第 4 条） ----------------
+
+
+def test_a_committed_write_whose_folder_cannot_be_removed_is_never_undone_at_start(book, runner, tmp_path, monkeypatch):
+    """读回无误后删撤销日志失败（文件正被杀毒 / 备份软件打开）：目录里留着提交标记，下次启动只清目录、不撤回已写成的单。"""
+    monkeypatch.setattr(W.tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(W.tempfile, "mkdtemp", lambda prefix: str(_mk(tmp_path / f"{prefix}1")))
+    runner(_FakeRunner("appended=ARTRN:3\napplied=.T.\n"))
+    applied = W.apply(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
+    real_unlink = Path.unlink
+
+    def held_open(self, *a, **k):
+        if self.name == "undo.txt":
+            raise PermissionError(self)
+        return real_unlink(self, *a, **k)
+
+    monkeypatch.setattr(Path, "unlink", held_open)
+    applied.close()
+    left = tmp_path / "pearnly-apply-1"
+    assert (left / "undo.txt").exists() and (left / W.COMMITTED_FILE).exists()
+
+    monkeypatch.setattr(Path, "unlink", real_unlink)   # 下次启动：文件不再被占着
+    calls = []
+    monkeypatch.setattr(W, "_undo_with_runner", lambda *a: calls.append(a) or True)
+    monkeypatch.setattr(W, "_recovered", __import__("threading").Lock())
+    assert W.recover_leftovers(min_age=0) == [] and calls == [] and not left.exists()
