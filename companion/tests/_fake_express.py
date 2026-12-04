@@ -175,10 +175,8 @@ class FakeExpress:
         out = [{"hwnd": 100, "title": "Express Accounting", "cls": "Afx:400000:8", "rect": [0, 0, 1920, 1040],
                 "owned": False, "texts": [] if self.hung() else [self.company], "hung": self.hung()}]
         for d in self.dialogs:
-            if d["name"] == "hlock":  # 12-04 c6_lc7 截图的锁框：分组框 + 取消钮、三个编辑格、四个标签，约 460×265
-                kids = [["Button", 20, 60, 420, 70], ["Static", 40, 85, 40, 20], ["Edit", 85, 75, 120, 36],
-                        ["Static", 240, 85, 70, 20], ["Edit", 320, 75, 110, 36], ["Static", 80, 150, 140, 20],
-                        ["Edit", 245, 145, 95, 36], ["Button", 155, 205, 145, 40], ["Static", 150, 25, 160, 20]]
+            if d["name"] == "hlock":  # 12-05 真机 706 复测实抓：#32770、约 464×270、一个取消钮 + 11 个 Static
+                kids = [["Button", 155, 205, 145, 40]] + [["Static", 20 + 30 * i, 25 + 15 * i, 100, 20] for i in range(11)]
                 # 无响应时不发消息的读法（InternalGetWindowText）只读到按钮字，标签与格子里的字都读不到（审查第 5 条）
                 out.append({"hwnd": d["hwnd"], "title": "", "cls": "#32770", "rect": [420, 690, 880, 955], "owned": True,
                             "texts": ["ยกเลิกการทำงาน"], "buttons": ["ยกเลิกการทำงาน"], "kids": kids, "hung": True,
@@ -291,6 +289,11 @@ class FakeExpress:
                     if key in self.inject:  # 回车后 Express 查对方主档要加锁、无响应；锁放开后接着处理这一下回车
                         self._go_hung(self.inject.pop(key), after=self._enter, box=box)
                         return
+                if "lock_at:party" in self.inject:  # 12-05 真机 706 复测：锁框读得到字、Express 有响应；放开后接着处理回车
+                    self.lock_left, self.after_lock = int(self.inject.pop("lock_at:party")), self._enter
+                    self.dialog("lock", "", "ไฟล์ APMAS กำลังพยายามล็อค... เรคคอร์ด 706 ข้อมูลมีผู้อื่นใช้งานอยู่",
+                                buttons=("ยกเลิกการทำงาน",))
+                    return
                 if f"party:{code}" in self.inject:
                     self.dialog("unknown", "ExpressI", self.inject.pop(f"party:{code}")["text"])
                 if code not in self.parties:
@@ -454,6 +457,9 @@ class FakeExpress:
             self.save_delay = int(self.inject.pop("slow_save", 0))
             if not self.save_delay:
                 self._save()
+        elif cmd == CANCEL and self.editing and self.inject.get("hung_on_cancel"):
+            # 取消让 Express 忙几秒（无响应）、忙完才弹 1312（关 Express 前收尾时的样子）
+            self._go_hung(self.inject.pop("hung_on_cancel"), after=lambda: self._command(CANCEL))
         elif cmd == CANCEL and self.editing:
             if self.complete_rows():
                 self._trap_save()
@@ -568,9 +574,10 @@ class FakeExpress:
                     self._save()
             if getattr(self, "lock_left", 0) > 0:
                 self.lock_left -= 1
-                if not self.lock_left:  # 另一台存完：锁框自己消失，这边接着存
+                if not self.lock_left:  # 另一台存完：锁框自己消失，这边接着存（或接着处理挂起的那一下回车）
                     self.dialogs = [d for d in self.dialogs if d["name"] != "lock"]
-                    self._save()
+                    after, self.after_lock = getattr(self, "after_lock", None), None
+                    (after or self._save)()
             if getattr(self, "unit_delay", 0):
                 self.unit_delay -= 1
                 if not self.unit_delay:

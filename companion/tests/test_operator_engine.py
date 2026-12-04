@@ -592,17 +592,31 @@ def test_after_a_lock_timeout_the_cleanup_still_waits_for_a_busy_express_once_th
     sim.hung_left, sim.after_hung = 1, None  # 另一台存完：锁放开
     sim.do({"do": "wait", "ms": 500})
     assert not sim.dialogs and sim.editing
-    sim._go_hung(6)  # 收尾时 Express 又忙了几秒
+    sim.inject["hung_on_cancel"] = 6  # 收尾时按「取消」Express 忙了几秒
     engine.settle_open()
     assert not sim.editing and not engine.rec.get("held")  # 等过去、取消干净
     assert engine.rec["reason"] == "record_locked"
 
 
+def test_the_cleanup_does_not_wait_another_round_while_the_lock_is_still_there(monkeypatch):
+    """12-05 真机 706 复测：交人后锁还在，关 Express 前的收尾不再等一轮（原来 settle_open 清掉「不再等」，又等锁 120 秒）。"""
+    from companion.express_operator import engine as E
+
+    monkeypatch.setattr(E, "LOCK_WAIT_S", 30)
+    sim = FakeExpress(RECIPE.data, inject={"lock_at:party": 10 ** 6})
+    engine = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None)
+    rec = engine.run(samples()[1])
+    assert rec["reason"] == "record_locked" and rec["held"]
+    now = sim.now
+    engine.settle_open()
+    assert engine.rec["held"] and sim.now - now < 5 and [d["name"] for d in sim.dialogs] == ["lock"]
+    assert len(_issues(engine.rec)) == 1  # 只等过那一轮
+
+
 def test_the_lock_box_structure_counts_only_while_express_is_not_responding():
     sim = FakeExpress(RECIPE.data)
     engine = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None)
-    kids = [["Button", 0, 0, 1, 1], ["Static", 0, 0, 1, 1], ["Edit", 0, 0, 1, 1], ["Edit", 0, 0, 1, 1],
-            ["Edit", 0, 0, 1, 1], ["Button", 0, 0, 1, 1]]
+    kids = [["Button", 0, 0, 1, 1]] + [["Static", 0, 0, 1, 1]] * 11
     box = {"hwnd": 9, "title": "", "owned": True, "rect": [420, 690, 880, 955], "kids": kids,
            "texts": ["ยกเลิกการทำงาน"], "buttons": ["ยกเลิกการทำงาน"]}
     assert engine._lock_box(box, hung=True)  # 无响应时只读到按钮字也按结构认（审查第 5 条）

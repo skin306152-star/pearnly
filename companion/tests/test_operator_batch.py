@@ -274,3 +274,34 @@ def test_an_answer_that_could_not_be_pressed_while_express_hung_is_pressed_at_th
     assert r.still_held() is True
     assert answers == [("abc", "แบบ ก", True), ("abc", "แบบ ก", False)]
     assert r.still_held() is True and len(answers) == 2  # 点上了就不再重点
+
+
+def test_a_document_handed_over_on_a_lock_is_not_picked_up_again_by_the_held_check(tmp_path, monkeypatch, caplog):
+    """12-05 真机 706 复测：锁 7 分钟，第一轮等满交人（record_locked）后，「留着等人」检查只看认不出的框、锁框还在就放手，
+    关 Express 前的收尾又去等锁，同一张等了三轮。现在锁框还在就一直留着、不放手、不再等；锁放开后收尾把编辑中的单取消干净，
+    这张仍等人（用户点重试 / 服务端重派才再录），批次自己不重录。"""
+    import logging
+
+    from companion.express_operator import engine as E
+
+    monkeypatch.setattr(E, "LOCK_WAIT_S", 30)
+    caplog.set_level(logging.INFO)
+    r, sim, session, store, _ = make(tmp_path, [samples()[1]], inject={"lock_at:party": 10 ** 6})
+    state = r.run()
+    r.finish()  # 批次收尾（宿主照常调）：留着等人，不退出 Express
+    d = state.docs[0]
+    assert d.status == K.WAITING and d.reason == "record_locked" and state.held == d.doc_id
+    assert state.status == K.BATCH_FINISHED
+    runs = []
+    real_run = r.engine.run
+    r.engine.run = lambda draft: runs.append(draft) or real_run(draft)
+    for _ in range(3):  # 锁一直在：一直留着，不放手、不再等
+        assert r.still_held() is True
+    starts = [m for m in caplog.messages if m.startswith("operator wait start")]
+    assert len(starts) == 1 and [x["name"] for x in sim.dialogs] == ["lock"] and session.closed == 0
+    sim.lock_left = 1  # 另一台存完：锁放开
+    sim.do({"do": "wait", "ms": 500})
+    assert r.still_held() is False  # 放手：关 Express 前把编辑中的单取消干净
+    assert not sim.editing and session.closed == 1
+    assert len([m for m in caplog.messages if m.startswith("operator wait start")]) == 1
+    assert runs == [] and state.doc(d.doc_id).status == K.WAITING  # 不自己重录，等用户重试 / 服务端重派

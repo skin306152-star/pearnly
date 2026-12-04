@@ -844,8 +844,10 @@ class Engine:
         return {"state": "changed", "dialog": dialog_info(boxes[0], doc_type, stage)}
 
     def open_unknown(self) -> Optional[List[Dict]]:
-        """这时 Express 上开着的、配方认不出的框（只读，不点）。Express 已经没了回 None。Express 无响应时不在这里等（空闲检查），
-        当还开着、不放手。"""
+        """这时 Express 上还挡着的框（只读，不点）：配方认不出的框，加上锁重试框（字认得出、或无响应时按结构认出）——锁框
+        配方认得，但它在就说明另一台还持着锁，那张交了人的单不能放手（12-05 真机 706 复测：只看「认不出的框」，锁框还在就
+        放手、关 Express 前的收尾又去等锁，同一张被等了三轮，第三轮把取任务线程拖过看门狗）。Express 已经没了回 None。
+        Express 无响应时不在这里等（空闲检查），当还开着、不放手。"""
         try:
             if self._probe():
                 return [{"title": "?", "texts": [], "hung": True}]
@@ -864,7 +866,7 @@ class Engine:
             log.warning("operator held check: reading Express failed, treated as still open · %s: %s", type(error).__name__,
                         str(error)[:200])
             return [{"title": "?", "texts": []}]
-        return [w for w in self.windows if w.get("owned") and self._match(w) is None]
+        return [w for w in self.windows if w.get("owned") and (self._match(w) is None or self._lock_box(w))]
 
     # ── 读状态 ──────────────────────────────────────────────────────────────
     def step(self, where: str, actions: List[Dict], expect_text: str, expect: Dict) -> None:
@@ -1381,9 +1383,8 @@ class Engine:
             self.begin(self.draft, self.form.doc_type if self.form else "")
         self.rec["held"] = False
         self.rec.pop("void_refused", None)
-        # 关 Express 前这一下收尾是单独的一步：上一张等满停下时记的「不再等」不带过来（Express 忙着取消、存档时照等、照重读，
-        # 不把读超时当成「不在编辑中」）；各次等待加起来的上限照旧算
-        self._no_wait = False
+        # 上一张等满停下时记的「不再等」照旧带着：Express 还挡着（锁框还在 / 无响应）就原样留给人、不再等一轮（12-05 真机：
+        # 原来这里清掉，空闲检查放手后关 Express 前的收尾又等锁 120 秒）；已经不挡着了由 ``abandon`` 清掉、照常收尾
         if not self.baseline:
             # 接管来的 Express（CC 重启后收拾上次留下的）：单据窗口不是这个引擎开的、没记基准窗口。顶层窗口里不是别的窗口
             # 所属的（主窗口）当基准，所属的才算弹窗——不然主窗口也被当成认不出的框，收不了

@@ -196,12 +196,12 @@ def test_shape_recognizes_the_lock_box_when_not_a_word_can_be_read():
     from companion.express_operator import recipe as R
 
     recipe = R.load()
-    box = {"title": "", "owned": True, "rect": [420, 690, 880, 955],
-           "kids": [["Button", 0, 0, 1, 1], ["Static", 0, 0, 1, 1], ["Edit", 0, 0, 1, 1], ["Edit", 0, 0, 1, 1],
-                    ["Edit", 0, 0, 1, 1], ["Button", 0, 0, 1, 1]]}
+    box = {"title": "", "owned": True, "rect": [420, 687, 884, 957],  # 12-05 真机实抓：Button + 11 个 Static
+           "kids": [["Button", 0, 0, 1, 1]] + [["Static", 0, 0, 1, 1]] * 11}
     assert recipe.match_shape(box)["name"] == "record_lock"
     assert recipe.match_shape(dict(box, title="Message#. 1029")) is None  # 有标题栏的提示框不算
-    assert recipe.match_shape(dict(box, kids=box["kids"][:2])) is None  # 没有编辑格不算
+    assert recipe.match_shape(dict(box, kids=box["kids"][:2])) is None  # 标签太少不算
+    assert recipe.match_shape(dict(box, kids=[["Static", 0, 0, 1, 1]] * 12)) is None  # 没有按钮不算
     assert recipe.match_shape(dict(box, rect=[0, 0, 1900, 1000])) is None  # 太大不算
 
 
