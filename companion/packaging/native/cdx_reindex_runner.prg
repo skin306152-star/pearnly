@@ -35,7 +35,8 @@
 *                                  就照写那个新值(无并发时与比对后改逐字节相同),不等(别人刚加过)才当前值 + 增量(12-04 照写)
 *     M|表|行号|字段=日期;…      取较晚(日期栏):锁行、锁内重读,当前为空或早于给定日期才写(12-04 照写)
 *     U|表|取号时行数|字段=号     本单号唯一(12-04 撞号):⓪与②持锁段里核取号之后别人新追加的行(不含本批的),同号(含软删)或
-*                                  这一栏空白(别人正在存)就 conflict=,不写任何东西
+*                                  这一栏空白(别人正在存)就 conflict=,不写任何东西。多栏键「字段=值;字段=值…」(首建 STLOC / GLBAL
+*                                  行):未删行每一栏都相同才算撞上(conflict=表:行号:栏1+栏2 taken),不认空白行
 *   成功时逐栏回报 D / M 锁内写下(或留下)的值:set=表:行号:字段:值十六进制(数字 / YYYYMMDD,空日期是 8 个空格),CC 读回按它核
 *   撤销日志(每一步动手前先写一行):H|表|写前表头32字节 / A|表|行号|第几个操作 / S|表|行号|第几个操作 / D|表|行号|字段=旧>新;… / X|表|行号|第几个操作|原来已删 1/0
 *                / M|表|行号|字段=旧>新;…(只记真写了的栏;撤销 = 当前仍是我们写的才写回旧值,被人又改过留对方的,undo_kept=)
@@ -768,7 +769,9 @@ STATIC FUNCTION PreLockAll(cDir, aOps, hHeads, nUndo, aDone)
 STATIC FUNCTION CheckUnique(cDir, aOps, hHeads, nUndo, aDone)
    // U|表|取号时行数|字段=号（12-04 撞号）：取号之后新追加的行里（跳过本批追加的），这一栏等于本单号（含软删）或还是空白
    // （别人正在存单：Express 先追加空白行、再取号填号）→ 撞上，撤回、稍后重写（重写时 CC 重新取号）。只读，不加锁。
-   LOCAL hOurs := { => }, i, aParts, aVals, nF, n, cHave, cWant
+   // 多栏键 U|表|行数|栏1=值;栏2=值…（code review 1204 第 7 条：首建 STLOC 品×仓 / GLBAL 科目×部门）：新追加的未删行里每一栏都
+   // 等于本单的值才算撞上，报 conflict=表:行号:栏1+栏2 taken；空白行判据只对单栏单号
+   LOCAL hOurs := { => }, i, j, aParts, aVals, nF, n, cHave, cWant, aF, cLabel, lAll
    FOR i := 1 TO Len(aDone)
       aParts := hb_ATokens(aDone[ i ], "|")
       IF aParts[ 1 ] == "A"
@@ -782,19 +785,41 @@ STATIC FUNCTION CheckUnique(cDir, aOps, hHeads, nUndo, aDone)
       ENDIF
       OpenTable(cDir, aParts[ 2 ], hHeads, nUndo, aDone)
       aVals := Pairs(aParts[ 4 ])
-      nF := iif(Empty(aVals), 0, FieldPos(aVals[ 1 ][ 1 ]))
-      IF nF == 0
+      IF Empty(aVals)
          RETURN { .F., "error=unique field missing " + aParts[ 2 ] }
       ENDIF
-      cWant := AllTrim(aVals[ 1 ][ 2 ])
+      aF := {}
+      cLabel := ""
+      FOR j := 1 TO Len(aVals)
+         nF := FieldPos(aVals[ j ][ 1 ])
+         IF nF == 0
+            RETURN { .F., "error=unique field missing " + aParts[ 2 ] + ":" + aVals[ j ][ 1 ] }
+         ENDIF
+         AAdd(aF, { nF, AllTrim(aVals[ j ][ 2 ]) })
+         cLabel += iif(j == 1, "", "+") + aVals[ j ][ 1 ]
+      NEXT
       FOR n := Val(aParts[ 3 ]) + 1 TO LastRec()
          IF hb_HHasKey(hOurs, aParts[ 2 ] + ":" + LTrim(Str(n)))
             LOOP
          ENDIF
          dbGoto(n)
-         cHave := AllTrim(FieldGet(nF))
-         IF Empty(cHave) .OR. cHave == cWant
-            RETURN { .F., "conflict=" + aParts[ 2 ] + ":" + LTrim(Str(n)) + ":" + aVals[ 1 ][ 1 ] + iif(Empty(cHave), " pending", " taken") }
+         IF Len(aF) == 1
+            cHave := AllTrim(FieldGet(aF[ 1 ][ 1 ]))
+            cWant := aF[ 1 ][ 2 ]
+            IF Empty(cHave) .OR. cHave == cWant
+               RETURN { .F., "conflict=" + aParts[ 2 ] + ":" + LTrim(Str(n)) + ":" + cLabel + iif(Empty(cHave), " pending", " taken") }
+            ENDIF
+         ELSEIF ! Deleted()
+            lAll := .T.
+            FOR j := 1 TO Len(aF)
+               IF ! AllTrim(FieldGet(aF[ j ][ 1 ])) == aF[ j ][ 2 ]
+                  lAll := .F.
+                  EXIT
+               ENDIF
+            NEXT
+            IF lAll
+               RETURN { .F., "conflict=" + aParts[ 2 ] + ":" + LTrim(Str(n)) + ":" + cLabel + " taken" }
+            ENDIF
          ENDIF
       NEXT
    NEXT

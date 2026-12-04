@@ -176,7 +176,14 @@ def ops(account_dir, entries: Iterable) -> list:
             skipped += odd
             if touched:
                 out.append(W.Swap(TABLE, W.recno(rec), {FIELD: (state, text)}))
-        out += [W.Append(TABLE, {"ACCNUM": acc, "DEPCOD": dep}) for acc, dep in wanted if (acc, dep) not in found]
+        rows = len(table)
+        for acc, dep in wanted:
+            if (acc, dep) in found:
+                continue
+            out.append(W.Append(TABLE, {"ACCNUM": acc, "DEPCOD": dep}))
+            # 科目×部门唯一：读表之后 Express 也首次往这个组合过账、先追加了这一行就撞上，撤回后重写时读到对方那一行
+            # （code review 1204 第 7 条：以前没有读回核，两行会一直留着，余额被拆成两半）
+            out.append(W.Unique(TABLE, "ACCNUM", acc, rows, (("DEPCOD", dep),)))
     finally:
         table.close()
     for text in skipped:

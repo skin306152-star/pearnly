@@ -232,6 +232,9 @@ def apply(account_dir, moves: Iterable[Move], *, rec) -> Tuple[Dict[tuple, dict]
             new_row = {"STKCOD": key[0], "LOCCOD": key[1], "STATUS": "A",
                        **({} if transfer_only else {"STKCLASS": classes.get(key[0], "")}), **values}
             rec.append(TABLE, {name: value for name, value in new_row.items() if name.upper() in fields}, native=False)
+            # 品×仓唯一：读表之后 Express 也首建了同一品×仓（同一件品第一次进同一个仓、两边同时存单）就撞上，撤回后重写时读到对方
+            # 那一行改走按增量加（code review 1204 第 7 条）
+            rec.unique(TABLE, "STKCOD", key[0], len(table), more=(("LOCCOD", key[1]),))
             expected[key] = values
     finally:
         table.close()
