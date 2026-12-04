@@ -35,3 +35,48 @@
 - 分支一真机（测试机1，12-04 01:07，窗口5 接手 2）：脚本模拟占 69EXP\TEST，第 20 次转人工 `ACCOUNT_BUSY_TOO_LONG`，没有写出 RE；
   原因正式句因 ERP 车没有该分支服务端词条未验（本集成已带词条）。
 - 两台同时存（测试机1 + 测试机2）、Express 重算期间写：见交付说明。
+
+## 外层超时改法（A 层接手 4，12-04，74b5efffc，runner a2fa80a2）
+
+- companion：APPLY / UNDO 到 60 秒不再结束 runner（结束可能落在写页面中途），记「结果待定」等它自己结束，结果照常按输出与读回定
+  （`shared_write._run_runner`，`Applied.late`）。
+- runner：一次 APPLY 里所有等锁（探表头 / 索引、等行锁、整批试锁、表头写回）累计最多 30 秒（`WaitMs()`），额度用完每把锁只试一次、
+  拿不到回「撞上」撤回、稍后重写；撤回另给 30 秒，保证撤得完。最坏情况 runner 约 60 多秒自己结束。
+- 单测：test_shared_write 26 过（超时不结束、超时后按输出定结果 / 撞上 / 没输出照日志撤、runner 等锁上限静态核），companion 全量 2819 过。
+- 真机（测试机1 锁、测试机2 写 69EXP\TEST，Express 开着）：
+  - L1 锁 GLJNLIT 表头 45 秒：第一次 10 秒探锁失败 → `header or index busy GLJNLIT`、撤回；放锁后重写成 RR690115-121。
+  - L2 runner 在追加与改已有行之间停 70 秒（只供实测的 PEARNLY_RUNNER_PAUSE_MS）：60 秒记「结果待定」、未结束 runner，
+    runner 过时限 15.3 秒自己结束，读回一致写成 RR690115-122（额度已用完时改已有行一次试锁即成）。
+  - 之后 TEST 逐表「增量索引 = 整表重建」0 处不一致（vL12）。
+
+## 共用件连带回归（A 层接手 4，12-04 13:05–13:22，CC 测试包 74b5efffc = companion-build 47277076323，runner a2fa80a2）
+
+环境：testerp / testcowork 挂集成工作树源码（服务端与 74b5efffc 相同）；测试机1 skin3 装上述测试包（companion.exe 65BEB83F…）。
+测试机1 CC 原来只报办公室服务器 70EXP 两本（testerp 没有对应公司），为实测临时加两个只选一本的位置：69EXP\TEST 只给 ERP（testerp
+CO-140489 บริษัท Pearnly，只连这一本）、C:\PearnlyExpress\70EXP\T9NIEXCP 只给 Cowork；用完还原（备份 companion-before-A4.json）。
+建单用 `scripts/smoke/express_flow.py` 的同法脚本（只认 69EXP\TEST）与收银 / 作废 / 调拨小脚本（测试用，不进仓库）。
+
+### cc-dbf-write（9 个）
+
+| 入口 | 结果 | 证据 |
+|---|---|---|
+| `cc.desktop.write` | 通过 | ERP 推 PUR-2026-231362 → HP691204-008（69EXP\TEST，读回 ok）；Cowork 推 SMOKE-1796365260 → HP691204-001（C:\PearnlyExpress\70EXP\T9NIEXCP，读回 ok） |
+| `erp.cc.write` | 通过 | 采购 PUR-2026-231362 → HP691204-008；销售 SD-231364 → HS0000090，均读回 ok |
+| `erp.cc.stock-entry` | 通过 | 入库 STE-2026-231370 → PI0000004；出库 STE-2026-231372 → OU0000003（物料 PN00047；默认第一个物料 11-04-02-00 不是库存品，按设计停在 STOCK_ITEM_NOT_FOUND） |
+| `erp.cc.stock-void` | 通过 | 出库 STE-2026-231374 → OU0000004 写成，作废后原生作废件 success、单据 voided |
+| `erp.cc.stock-transfer` | 通过 | 调拨 01→02 STE-2026-231377 → RL0000003 写成，作废 success、voided |
+| `erp.cc.pos-day` | 通过 | 12-02 两张小票（现金 + PromptPay）→ PDS-2026-231392 → HS691202-001 读回 ok；第一次停在收款科目选择（choice_needed:receipt，按弹窗接口答一次后记住），另一张 PDS-2026-231387 重发 → HS691202-002 读回 ok |
+| `erp.cc.pos-refund` | 通过 | 12-03 退 SALE-2026-231388 的一件 → PDS-2026-231395 → SR691203-001 写成 |
+| `cowork.cc.channel` | 通过（部分） | 推送回执、心跳、账套上报（只报所选一本）见上；文件夹录入、心跳版本提示没测到（本分支未改这两处） |
+| `cc.desktop.operator` | 通过（离线 + 建主档回归） | companion 全量 2819 过；`express-operator-masters-regression.py --runner` 测试机1 C 盘 T9[A-G]* 9 本全过（脚本已跟上 prepare 去掉 before_create，0c7251b71）；Express 界面代录实机没测到（本分支未改代录录入，只改建主档写法，已由回归覆盖） |
+| `cc.desktop.places`（只改到调用方） | 通过 | 位置选一本账套：ERP 只报 69EXP\TEST、Cowork 只报 T9NIEXCP，各自只领本成员的单 |
+
+收银：CO-140489 的收银与收银台 TERM-231216 平时关着，脚本里临时打开、跑完还原（pos_enabled=0、is_active=0 已回读）。
+
+### express-rules（21 个）
+
+本分支对 `express_rules` 只在 `push/common.py` 加一个回执净化键（`express_unbalanced`，8 行）；窗口4 express-unbalanced-notice
+改同一段且是超集（`express_unbalanced` + `express_no_lines`）。主会话定窗口4 先进，本分支变基后以 main 为准、此处零改动，
+届时 express-rules 不再命中。能测的已测：`cowork.express.push` 通过（上）、`erp.cc.write` 通过（上）、`erp.page.collections` 自动冒烟通过（1.9 秒）。
+其余 18 个（Cowork 公司 / 连接 / 识别记录 / CC 对话推送 / 排障 / LINE 按行追问 / MR.ERP 推送、ERP 按行入库 / 收款 CC / 行仓 / MR.ERP 主档 /
+识别、代录页与开始卡）没测到：原因同上（只命中一处净化键，变基后零改动，按窗口4 的清单测）。
