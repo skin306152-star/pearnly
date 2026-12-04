@@ -563,6 +563,11 @@ STATIC PROCEDURE IdxRelease()
       dbOrderInfo(iif(s_lIdxW, DBOI_WRITELOCK, DBOI_READLOCK), , 1, .F.)
    ENDIF
    Out("idx=" + cTable + ":" + iif(s_lIdxW, "W", "R") + ":" + LTrim(Str(Int(QpcUs() - s_nIdxT))))
+   IF s_lIdxW .AND. Select(cTable) > 0
+      // 放写锁时 Harbour 只给索引文件记「待落盘」（硬提交），真正落盘在这张表下一次提交里；不在这里做就会落到②已有行持锁段里
+      // （提速验收 12-04：已有行持锁因此多约 5 ms）。这时不持任何锁，现在就落盘
+      dbCommit()
+   ENDIF
    RETURN
 
 STATIC PROCEDURE UnlockAll()
