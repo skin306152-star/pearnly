@@ -495,9 +495,86 @@ STATIC FUNCTION NumText(nF)
    ENDIF
    RETURN ""
 
+STATIC PROCEDURE Prefetch(cTable, aVals)
+   // 锁外预读（12-04 主会话：把锁内时间压到最小）：追加新行之前，按这一行的新值逐标签求键（含 FOR 条件），在一次读锁里
+   // 按键 SEEK，把新键要插入的那条路径上的索引页读进本工作区的页缓存。随后改索引时 Harbour 加写锁、核对索引版本：
+   // 没人改过就直接用缓存页、锁内只剩写回；有人改过就丢掉缓存、照现在的读法——只影响快慢，不影响写出的内容。
+   // 求键在一个空工作区里做：字段名临时作 PRIVATE 变量（值 = 新行的值，没给的栏是空白），宏求值时按变量取。
+   // 任何一步出错就放弃预读（不影响写入）。PEARNLY_RUNNER_NOPREFETCH=1 关掉（只供实测对照）。
+   LOCAL aStru, aName := {}, aVal := {}, i, nF, aTag := {}, nTags, xKey, lFor, oErr, nT, nSeek := 0
+   IF GetEnv("PEARNLY_RUNNER_NOPREFETCH") == "1"
+      RETURN
+   ENDIF
+   nT := QpcUs()
+   BEGIN SEQUENCE WITH {| e | Break( e ) }
+      dbSelectArea(cTable)
+      nTags := OrdCount()
+      IF nTags == 0
+         BREAK
+      ENDIF
+      aStru := dbStruct()
+      FOR i := 1 TO Len(aStru)
+         AAdd(aName, aStru[ i ][ 1 ])
+         DO CASE
+         CASE aStru[ i ][ 2 ] $ "NFBYI"
+            AAdd(aVal, 0)
+         CASE aStru[ i ][ 2 ] == "D"
+            AAdd(aVal, hb_SToD(""))
+         CASE aStru[ i ][ 2 ] == "L"
+            AAdd(aVal, .F.)
+         CASE aStru[ i ][ 2 ] == "C"
+            AAdd(aVal, Space(aStru[ i ][ 3 ]))
+         OTHERWISE
+            AAdd(aVal, "")
+         ENDCASE
+      NEXT
+      FOR i := 1 TO Len(aVals)
+         nF := FieldPos(aVals[ i ][ 1 ])
+         IF nF > 0
+            aVal[ nF ] := Typed(nF, aVals[ i ][ 2 ])
+            IF aStru[ nF ][ 2 ] == "C"
+               aVal[ nF ] := PadR(aVal[ nF ], aStru[ nF ][ 3 ])
+            ENDIF
+         ENDIF
+      NEXT
+      FOR i := 1 TO nTags
+         AAdd(aTag, { OrdKey(i), OrdFor(i) })
+      NEXT
+      FOR i := 1 TO Len(aName)
+         __mvPrivate(aName[ i ])
+         __mvPut(aName[ i ], aVal[ i ])
+      NEXT
+      dbSelectArea(0)                                  // 空工作区：宏里的字段名取上面的变量
+      FOR i := 1 TO nTags
+         lFor := Empty(aTag[ i ][ 2 ]) .OR. &(aTag[ i ][ 2 ])
+         aTag[ i ] := iif(lFor, { &(aTag[ i ][ 1 ]) }, NIL)
+      NEXT
+      dbSelectArea(cTable)
+      IF ! LockFree(s_cDir + "\" + cTable + ".CDX", Min(WaitMs(), 2000))   // 读锁同样是 Harbour 的无限等：先探，占着就不预读
+         BREAK
+      ENDIF
+      IdxHold(cTable, .F.)
+      FOR i := 1 TO nTags
+         IF aTag[ i ] != NIL
+            OrdSetFocus(i)
+            dbSeek(aTag[ i ][ 1 ], .T.)
+            nSeek++
+         ENDIF
+      NEXT
+      IdxRelease()
+      OrdSetFocus(0)
+   RECOVER USING oErr
+      IdxRelease()
+      Out("prefetch_skip=" + cTable + ":" + iif(HB_ISOBJECT(oErr), oErr:description + " " + oErr:operation, "?"))
+   END SEQUENCE
+   dbSelectArea(cTable)
+   Out("prefetch=" + cTable + ":" + LTrim(Str(nSeek)) + ":" + LTrim(Str(Int(QpcUs() - nT))))
+   RETURN
+
 STATIC FUNCTION DoAppend(cTable, aVals, nOp, nUndo, aDone)
    // 追加时不持任何已有行的锁（两段做的第①段）；表头等不到就整批撤回、回「撞上了」由 CC 稍后重写
    LOCAL nEnd := hb_MilliSeconds() + WaitMs(), i, nF, nRec, nT, nC, aH
+   Prefetch(cTable, aVals)
    IF ! LockFree(s_cDir + "\" + cTable + ".DBF", WaitMs()) .OR. ! LockFree(s_cDir + "\" + cTable + ".CDX", WaitMs())
       RETURN { .F., "conflict=header or index busy " + cTable }   // Express 一直占着表头 / 索引：一个字节没写，稍后重写
    ENDIF

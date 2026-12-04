@@ -211,6 +211,15 @@ def test_the_runner_caps_its_total_lock_wait():
     assert "s_nLockSecs * 1000)" not in text.replace("Min(s_nLockSecs * 1000,", "")   # 每处等锁都走 WaitMs()
 
 
+def test_the_runner_prefetches_index_pages_before_it_appends():
+    # 锁外预读（12-04）：追加前按新值逐标签 SEEK 把路径页读进缓存，锁内只剩写回；读锁前先探，失败就跳过预读、不影响写入
+    text = (Path(__file__).resolve().parents[1] / "packaging" / "native" / "cdx_reindex_runner.prg").read_text(encoding="utf-8")
+    body = text[text.index("STATIC FUNCTION DoAppend("):]
+    assert body.index("Prefetch(cTable, aVals)") < body.index("dbAppend()")
+    pre = text[text.index("STATIC PROCEDURE Prefetch("):text.index("STATIC FUNCTION DoAppend(")]
+    assert pre.index("LockFree(") < pre.index("IdxHold(cTable, .F.)") and "RECOVER" in pre and "IdxRelease()" in pre
+
+
 def test_no_runner_and_no_development_switch_refuses(book, monkeypatch):
     monkeypatch.setattr(cdx_reindex, "runner_available", lambda: False)
     monkeypatch.delenv(cdx_reindex.DBF_FALLBACK_ENV)
