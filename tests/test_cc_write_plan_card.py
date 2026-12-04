@@ -39,6 +39,12 @@ const found = skippedOf(result);
 assert.equal(found.docs.length, 7);
 assert.equal(found.count, 7);
 assert.equal(skippedOf(JSON.parse(result)).docs.length, 7);
+// 对话里真实的形状：{text, isError}（JSON 在 text 里；12-04 真机只认字串时卡不出）
+assert.equal(skippedOf({ text: result, isError: false }).count, 7);
+assert.equal(writePlanCard({ toolName: "pearnly_write_plan", result: { text: result, isError: false } }), true);
+// 做不了（nothing_to_write）也列跳过的单
+const nothing = JSON.stringify({ status: "nothing_to_write", count: 0, skipped_count: 2, skipped: [{ doc_id: "I:LI-9", reason: "left_out", ref: "R-9" }, { doc_id: "I:LI-10", reason: "waiting_for_computer" }] });
+assert.equal(writePlanCard({ toolName: "pearnly_write_plan", result: { text: nothing, isError: false } }), true);
 assert.equal(skippedOf(JSON.stringify({ skipped: [{ doc_id: "A" }], skipped_count: 60 })).count, 60);
 assert.deepEqual(skippedOf("not json"), { docs: [], count: 0 });
 assert.deepEqual(skippedOf(undefined), { docs: [], count: 0 });

@@ -20,9 +20,12 @@ export type SkippedDoc = {
   doc_id: string; reason?: string; reason_text?: string; ref?: string; party?: string; date?: string; total?: number | string;
 };
 
-/** 计划结果里跳过的单与总张数（结果是 JSON 字串或对象；读不出回空）。 */
+/** 计划结果里跳过的单与总张数（读不出回空）。对话里的工具结果是 ``{text, isError}``（reducer 的 ToolResultPayload，JSON 在 text 里，
+ *  12-04 真机：只认字串 / 对象时一张都读不出、卡不出）；也认 JSON 字串与已解析的对象。 */
 export function skippedOf(result: unknown): { docs: SkippedDoc[]; count: number } {
-  const found = typeof result === "string" ? parseResult(result) : result;
+  const payload = result && typeof result === "object" && typeof (result as { text?: unknown }).text === "string"
+    && !("skipped" in (result as object)) ? (result as { text: string }).text : result;
+  const found = typeof payload === "string" ? parseResult(payload) : payload;
   if (!found || typeof found !== "object") return { docs: [], count: 0 };
   const raw = (found as { skipped?: unknown }).skipped;
   const docs = Array.isArray(raw)
