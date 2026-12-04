@@ -242,6 +242,10 @@ def waiting(company, period, again, task="") -> tuple[list, dict, list]:
     doc_ids = [doc_id for doc_id in candidates if doc_id not in held]
     groups = {str(row["doc_id"]): str(row.get("group") or row.get("kind") or "") for row in rows
               if str(row["doc_id"]) in doc_ids and (row.get("group") or row.get("kind"))}
+    # 跳过的带上单号、对方、日期、金额（同待录清单），写入计划复述时说得出是哪几张（12-04 真机：只有 doc_id，CC 只说「其余 12 张跳过」）
+    known = {str(row["doc_id"]): row for row in rows}
+    skipped = [{**item, **{key: known[item["doc_id"]][key] for key in ("ref", "party", "date", "total")
+                           if known.get(item["doc_id"], {}).get(key) and key not in item}} for item in skipped]
     return doc_ids, groups, skipped
 
 

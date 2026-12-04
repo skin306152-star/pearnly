@@ -35,7 +35,7 @@ class LeftOutWaitingTests(unittest.TestCase):
         frappe.throw = throw
         frappe.parse_json = lambda text: json.loads(text) if isinstance(text, str) else text
         frappe.db = types.SimpleNamespace(get_value=get_value, commit=lambda: None)
-        sources = [{"doc_id": "I:LI-1", "group": "purchase"}, {"doc_id": "I:LI-2", "group": "purchase"},
+        sources = [{"doc_id": "I:LI-1", "group": "purchase"}, {"doc_id": "I:LI-2", "group": "purchase", "ref": "W9LO-02", "party": "ACME", "date": "2026-10-03", "total": 214},
                    {"doc_id": "P:PI-9", "group": "skip"}]
         products = types.SimpleNamespace(
             sources=lambda company, period, offset, limit: {"documents": [dict(r) for r in sources], "next_offset": None},
@@ -75,7 +75,9 @@ class LeftOutWaitingTests(unittest.TestCase):
     def test_documents_left_out_of_the_task_are_skipped_with_their_own_reason(self):
         doc_ids, _groups, skipped = self.api.waiting("CO-1", "2026-10", [], task="t1")
         self.assertEqual(doc_ids, ["I:LI-1"])
-        self.assertIn({"doc_id": "I:LI-2", "reason": self.api.LEFT_OUT}, skipped)
+        # 带单号、对方、日期、金额（同待录清单），写入计划复述时说得出是哪张（12-04 真机：只有 doc_id，CC 说不出单号）
+        self.assertIn({"doc_id": "I:LI-2", "reason": self.api.LEFT_OUT, "ref": "W9LO-02", "party": "ACME",
+                       "date": "2026-10-03", "total": 214}, skipped)
         self.assertIn({"doc_id": "P:PI-9", "reason": "moved_to_not_entered"}, skipped)
 
     def test_only_this_task_counts_and_without_a_task_nothing_is_left_out(self):
