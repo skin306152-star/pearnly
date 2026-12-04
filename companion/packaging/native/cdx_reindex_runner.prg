@@ -379,7 +379,12 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
          ENDIF
       NEXT
    RECOVER USING oErr
-      cFail := "error=" + oErr:Description + " op=" + oErr:Operation + " oscode=" + LTrim(Str(oErr:OsCode))
+      IF HB_ISSTRING(oErr:Cargo) .AND. oErr:Cargo == "busy"   // 打开表时索引被别人长占（OpenTable 探锁）：撞上，稍后重写
+         cFail := "conflict=index busy " + oErr:Operation
+         lConflict := .T.
+      ELSE
+         cFail := "error=" + oErr:Description + " op=" + oErr:Operation + " oscode=" + LTrim(Str(oErr:OsCode))
+      ENDIF
    END SEQUENCE
    FClose(nUndo)
    IF Empty(cFail)
@@ -451,10 +456,20 @@ STATIC FUNCTION Pairs(cText)
    RETURN aOut
 
 STATIC PROCEDURE OpenTable(cDir, cTable, hHeads, nUndo, aDone)
-   LOCAL cHead
+   LOCAL cHead, oErr
    IF Select(cTable) > 0
       dbSelectArea(cTable)
       RETURN
+   ENDIF
+   // 打开带结构化索引的表时 Harbour 先加一把不限时的共享读锁读索引头（12-04 A层接手6 Procmon：别人长占 CDX 锁时 runner 卡在
+   // USE 里等到对方放锁，APPLY 50 秒、撤回 75 秒，额度管不住）。先「立即失败」地探（计入额度），等不到就当索引忙：
+   // APPLY 回 conflict=index busy（CC 稍后重写），撤回记 undo_failed=…index busy（CC 留撤销日志、下次启动重撤）
+   IF ! ProbeLock(cDir + "\" + cTable + ".CDX", WaitMs())
+      oErr := ErrorNew()
+      oErr:Description := "index busy"
+      oErr:Operation := cTable
+      oErr:Cargo := "busy"
+      Break(oErr)
    ENDIF
    IF ! hb_HHasKey(hHeads, cTable)
       cHead := ReadHead(cDir + "\" + cTable + ".DBF")

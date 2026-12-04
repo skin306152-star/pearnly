@@ -816,3 +816,17 @@ def test_a_leftover_younger_than_min_age_is_waited_for_not_left_for_the_next_sta
     out = W.recover_leftovers(min_age=60)
     assert len(slept) == 1 and 55 < slept[0] <= 61
     assert out == [f"{book}: undone=True"] and len(calls) == 1 and not left.exists()
+
+
+def test_the_runner_probes_the_index_lock_before_opening_a_table():
+    """打开带 CDX 的表时 Harbour 先加不限时的共享读锁读索引头（12-04 A层接手6 Procmon：别人长占时 APPLY 等 50 秒、撤回等 75 秒）：
+    OpenTable 在 USE 之前先探 CDX 锁（计入额度），等不到抛「索引忙」——APPLY 回 conflict=，撤回记 undo_failed=…index busy。"""
+    text = (Path(__file__).resolve().parents[1] / "packaging" / "native" / "cdx_reindex_runner.prg").read_text(encoding="utf-8")
+    opener = text.split("STATIC PROCEDURE OpenTable(", 1)[1].split("STATIC FUNCTION WaitMs(", 1)[0]
+    assert opener.index('ProbeLock(cDir + "\\" + cTable + ".CDX", WaitMs())') < opener.index("USE (cDir")
+    assert 'oErr:Cargo := "busy"' in opener and 'oErr:Description := "index busy"' in opener
+    apply_ = text.split("STATIC PROCEDURE SharedWrite(", 1)[1].split("STATIC FUNCTION ReadLines(", 1)[0]
+    assert 'cFail := "conflict=index busy " + oErr:Operation' in apply_
+    # 撤回各步都在 BEGIN SEQUENCE 里调 OpenTable，抛出的「索引忙」按 RECOVER 记 undo_failed=<步骤> index busy
+    undo = text.split("STATIC FUNCTION Undo(", 1)[1].split("STATIC PROCEDURE UndoClose", 1)[0]
+    assert 'Out("undo_failed=" + aDone[ i ] + " " + oErr:Description)' in undo
