@@ -813,6 +813,7 @@ def express_unbalanced(account_dir, since: int, ours, *, recheck: float = RECHEC
 NOTE_EXPRESS_NO_LINES = "express_no_lines"
 HEAD_TABLE = "GLJNL"                         # 凭证头
 DOC_TABLES = ("ARTRN", "APTRN", "STTRN")     # 会过账的业务单：Express 自动过账的凭证号 = 单号
+VAT_TABLE = "ISVAT"                          # 销项 / 进项税：ARTRN / APTRN 有税额（VATAMT）的单在这里有同号行
 MISSING_BACK = 20                            # 起点前再看几行：Express 可能在我们记下行数之前就追加了单头
 MISSING_REMEMBER = 200                       # 已报过的单号记这么多个（同一张只报一次）
 
@@ -820,7 +821,7 @@ MISSING_REMEMBER = 200                       # 已报过的单号记这么多个
 def heads_since(account_dir) -> Dict[str, int]:
     """commit 动手前凭证头与业务单表的行数（只读表头 8 字节）：写后核「有单头 / 凭证头而无分录」的起点。"""
     out = {}
-    for table in (HEAD_TABLE,) + DOC_TABLES + (JOURNAL,):
+    for table in (HEAD_TABLE,) + DOC_TABLES + (JOURNAL, VAT_TABLE):
         number = row_count(account_dir, table)
         if number is not None:
             out[table] = number
@@ -835,6 +836,9 @@ def express_missing(account_dir, since: Dict[str, int], ours: Dict[str, set], *,
       （起点前回看 :data:`VOUCHER_BACK` 行）里没有它的未删分录。
     - 有业务单无凭证：``ARTRN`` / ``APTRN`` / ``STTRN`` 起点之后别人新存的未删单，``GLJNL`` 里没有同号的未删凭证头；只看这个单号前缀
       （字母部分）在 GLJNL 近 :data:`UNBALANCED_LOOKBACK` 行里出现过的（这类单在这本账套里会过账；不过账的单不误报）。
+      （HS0000075：锁 GLJNL 表头时 Express 存的单，分录在、凭证头丢了。）
+    - 有税额无税行：``ARTRN`` / ``APTRN`` 那些新单里 VATAMT 不为 0 的，``ISVAT`` 同一段（起点前回看 :data:`MISSING_BACK` 行）没有同号未删行
+      → "单号: no vat"（HS0000073 / 76：锁 ISVAT 表头 / 索引时 Express 存的单，税行丢了）。
     全按 DBF 顺序读尾部、不经索引、不进持锁窗口；有缺的等 ``recheck`` 秒再看一次（Express 可能正存到一半）；同一张只报一次
     （``PEARNLY.DOCNO`` 用途 missing）。读不了表回空（不影响这笔）。"""
     from . import docno
@@ -892,11 +896,23 @@ def express_missing(account_dir, since: Dict[str, int], ours: Dict[str, set], *,
             if docs is None:
                 continue
             try:
-                numbers = {text(r, "DOCNUM") for r in tail(docs, table, MISSING_BACK)} - {""}
+                rows = tail(docs, table, MISSING_BACK)
+                numbers = {text(r, "DOCNUM") for r in rows} - {""}
+                taxed = set()
+                if table != "STTRN" and "VATAMT" in [name.upper() for name in docs.field_names]:
+                    taxed = {text(r, "DOCNUM") for r in rows if Decimal(str(r["VATAMT"] or 0)) != 0} - {""}
             finally:
                 docs.close()
             found += [f"{n}: no voucher" for n in sorted(numbers - live_heads)
                       if prefix(n) and prefix(n) in posting and n not in reported]
+            if taxed and VAT_TABLE in since:
+                vat = opened(VAT_TABLE)
+                if vat is not None:
+                    try:
+                        has = {text(r, "DOCNUM") for r in tail(vat, VAT_TABLE, MISSING_BACK)}
+                    finally:
+                        vat.close()
+                    found += [f"{n}: no vat" for n in sorted(taxed - has) if n not in reported]
         return found
 
     try:
