@@ -7,9 +7,9 @@ LINE、直接调接口都不经页面。上传又改成边收边写盘（ADR-028
 1. CC 附件接口（`pearnly_core.assistant.api.upload`）：
    - 请求体超过 Frappe 上限（文件比 40MB 大 2MB）：413，站点没收这份；
    - 文件比 40MB 大一点、请求体还在 Frappe 上限内：服务端自己的上限照样拒收，回「文件超过 40 MB」；
-   - 空文件、不收的类型（.bmp）：服务端回各自的原因；
+   - 空文件、不收的类型（.exe；12-03 起 BMP / TIFF 是收的，主线总表第 17 条）：服务端回各自的原因；
    - 之后这段对话的留存目录里一份也没有，也没有因此去引擎开远端会话（`remote_ids` 仍是空的）。
-2. Cowork 录入接口（`pearnly_cowork.files.api.upload`，只在 Cowork 跑）：超限 413；不收的类型（.bmp）在文件已经按块落到临时文件之后
+2. Cowork 录入接口（`pearnly_cowork.files.api.upload`，只在 Cowork 跑）：超限 413；不收的类型（.exe）在文件已经按块落到临时文件之后
    才被原件检查拒收——响应发出后那份临时文件（`pearnly-upload-*`）必须已经删掉；没有建出原件记录。
 3. 两边：本流程开始后建的 `pearnly-upload-*` 临时文件，响应发完后一个不剩（站点进程的临时目录）。
 
@@ -53,37 +53,37 @@ def steps(params, camera_code=None):
          f"const over=await post({json.dumps(cc)},{{session_id:sid}},'big.pdf',-1,'application/pdf'); "
          f"const near=await post({json.dumps(cc)},{{session_id:sid}},'near.pdf',-2,'application/pdf'); "
          f"const empty=await post({json.dumps(cc)},{{session_id:sid}},'empty.pdf',0,'application/pdf'); "
-         f"const bmp=await post({json.dumps(cc)},{{session_id:sid}},'photo.bmp',2*MB,'image/bmp'); "
+         f"const exe=await post({json.dumps(cc)},{{session_id:sid}},'tool.exe',2*MB,'application/x-msdownload'); "
          "const files=((await call('pearnly_core.assistant.api.session_files',{session_id:sid}))||{}); "
-         "return {sid, over, near, empty, bmp, files};"},
+         "return {sid, over, near, empty, exe, files};"},
     ]
     if params["product"] == "cowork":
         intake = "pearnly_cowork.files.api.upload"
         out.append({"name": "Cowork 录入直接打接口", "js": JS + POST +
                     f"const over=await post({json.dumps(intake)},{{request_key:{json.dumps(params['tag'] + '-over')}}},'big.pdf',-1,'application/pdf'); "
-                    f"const bmp=await post({json.dumps(intake)},{{request_key:{json.dumps(params['tag'] + '-bmp')}}},'photo.bmp',2*MB,'image/bmp'); "
-                    "return {over, bmp};"})
+                    f"const exe=await post({json.dumps(intake)},{{request_key:{json.dumps(params['tag'] + '-exe')}}},'tool.exe',2*MB,'application/x-msdownload'); "
+                    "return {over, exe};"})
     return out
 
 
 def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
     cc = by.get("CC 附件直接打接口") or {}
-    over, near, empty, bmp = (cc.get(k) or {} for k in ("over", "near", "empty", "bmp"))
+    over, near, empty, exe = (cc.get(k) or {} for k in ("over", "near", "empty", "exe"))
     refused = lambda case: case.get("status") in (400, 403, 417) and bool(case.get("said"))  # noqa: E731 —— frappe.throw 的拒收
     cases = [
         {"case": "CC 附件：请求体超过 Frappe 上限直接 413", "seen": over, "ok": bool(cc.get("sid")) and over.get("status") == 413},
         {"case": "CC 附件：比 40MB 大一点（请求体没超）由服务端自己的上限拒收，回「文件超过 40 MB」", "seen": near,
          "ok": refused(near) and "40 MB" in near.get("said", "")},
         # 原因按请求语言回词条（实验账号是中文；同页面选文件时拒收的那两句，`upload.fileEmpty` / `upload.typeUnsupported`）
-        {"case": "CC 附件：空文件、不收的类型由服务端拒收，按请求语言说原因（文件为空 / 不支持此文件类型）", "seen": {"empty": empty, "bmp": bmp},
-         "ok": refused(empty) and refused(bmp) and empty.get("said") == "文件为空" and bmp.get("said") == "不支持此文件类型"},
+        {"case": "CC 附件：空文件、不收的类型由服务端拒收，按请求语言说原因（文件为空 / 不支持此文件类型）", "seen": {"empty": empty, "exe": exe},
+         "ok": refused(empty) and refused(exe) and empty.get("said") == "文件为空" and exe.get("said") == "不支持此文件类型"},
     ]
     if params["product"] == "cowork":
         intake = by.get("Cowork 录入直接打接口") or {}
         cases += [
             {"case": "Cowork 录入：超限 413；不收的类型（文件已落到临时文件后）由原件检查拒收", "seen": intake,
-             "ok": (intake.get("over") or {}).get("status") == 413 and refused(intake.get("bmp") or {})},
+             "ok": (intake.get("over") or {}).get("status") == 413 and refused(intake.get("exe") or {})},
         ]
     return cases
 
@@ -107,7 +107,7 @@ seen = lambda: {{p for p in glob.glob(os.path.join(tempfile.gettempdir(), "pearn
 first = seen()
 time.sleep(15 if first else 0)
 left = sorted(first & seen())
-sources = frappe.db.count("Cowork Source File", {{"creation": [">=", {params['start']!r}], "filename": ["in", ["photo.bmp", "big.pdf"]]}}) \
+sources = frappe.db.count("Cowork Source File", {{"creation": [">=", {params['start']!r}], "filename": ["in", ["tool.exe", "big.pdf"]]}}) \
     if frappe.db.exists("DocType", "Cowork Source File") else 0
 for row in rows:
     frappe.delete_doc("Pearnly Assistant Session", row.name, ignore_permissions=True, force=True)
