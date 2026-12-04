@@ -9,6 +9,11 @@
 - :func:`call`：叫人的唯一入口。正看着 → 什么都不发；不在 → 记一条挂在这段对话上的提醒（`notices.post`，提交后推送）。
 - 推送发出前再判一次（`push.send_notice`）：提醒记下到推送发出之间人回到了那段对话，就不推（iPhone 的后台脚本收到就必须弹，
   不能收到后再判）。
+- 回复完成（:func:`reply_done`，12-04 E12 真机：切走 / 最小化后回复完成不弹）：转发线程在一轮结束时调；没人看着这段才叫——
+  实时推一条 :data:`REPLY_DONE` 事件给开着的页面（页面按它弹，不再自己只盯当前对话），并记在缓存里供 CC 桌面版心跳取
+  （:func:`away_since`；页面被桌面版暂停时由托盘弹）。不记提醒表：不进对话卡片、不推手机（主会话 12-04 定）。
+- 正在用的那台（:func:`last_device`）：页面每次报「看得见」都记下这台设备，留 :data:`AWAY_KEEP` 秒；多台电脑登录同一用户时，
+  桌面版心跳只给最后在用的那台带回复完成，别的电脑不弹。
 """
 from __future__ import annotations
 
@@ -19,6 +24,11 @@ import frappe
 
 FRESH_SECONDS = 75          # 页面可见期间每 30 秒续一次；两次没续上就算不在
 KEY = "pearnly_assistant:attention:"
+LAST = "pearnly_assistant:attention_last:"   # 这个人最后在用的设备（页面最后一次报「看得见」的那台）
+AWAY = "pearnly_assistant:away:"             # 没人看着时完成的回复，供桌面版心跳取
+AWAY_KEEP = 12 * 3600       # 回复完成留多久（同对话提醒带给桌面版的 12 小时）
+AWAY_MAX = 20               # 一个人最多留几条（同对话提醒一次最多带 20 条）
+REPLY_DONE = "pearnly.reply_done"
 DEVICES_MAX = 20            # 一个人同时记几台设备（多了丢最旧的）
 _DEVICE = re.compile(r"^[A-Za-z0-9_\-]{1,64}$")
 
@@ -46,6 +56,7 @@ def seen(session_id: str, visible: bool, device: str, user: str | None = None, n
                if isinstance(item, dict) and now - float(item.get("at") or 0) <= FRESH_SECONDS}
     if visible and session_id:
         devices[device] = {"session": str(session_id), "at": now}
+        _remember_device(user, device)
     else:
         devices.pop(device, None)
     if len(devices) > DEVICES_MAX:
@@ -74,4 +85,80 @@ def call(user: str, session_id: str, kind: str, text: str, dedup_key: str, title
     return {"called": bool(posted.get("created")), "notice": posted.get("name") or ""}
 
 
-__all__ = ["FRESH_SECONDS", "call", "seen", "watching"]
+def _remember_device(user: str, device: str) -> None:
+    try:
+        frappe.cache.set_value(LAST + user, device, expires_in_sec=AWAY_KEEP)
+    except Exception:  # noqa: BLE001 — 记不上只是多台电脑时可能都弹，不影响报「在看」
+        return
+
+
+def last_device(user: str) -> str:
+    """这个人最后在用的设备（页面最后报「看得见」的那台）；没记过、过期或读不出回空串。"""
+    try:
+        found = frappe.cache.get_value(LAST + str(user or ""))
+    except Exception:  # noqa: BLE001
+        return ""
+    return found if isinstance(found, str) and _DEVICE.match(found) else ""
+
+
+def _away(user: str) -> list:
+    try:
+        found = frappe.cache.get_value(AWAY + str(user or ""))
+    except Exception:  # noqa: BLE001
+        return []
+    return [item for item in found if isinstance(item, dict)] if isinstance(found, list) else []
+
+
+def reply_done(user: str, session_id: str, title: str = "", text: str = "", now: float | None = None) -> dict | None:
+    """一轮回复结束（转发线程调）：这个人此刻没在看这段对话就叫——实时推 :data:`REPLY_DONE` 给开着的页面，再记下供桌面版心跳取。
+    正看着回 None。``title`` 是对话标题、``text`` 是这轮回复的开头（弹窗正文，同页面原来那条）。"""
+    if not user or user == "Guest" or not session_id or watching(user, session_id, now):
+        return None
+    now = time.time() if now is None else now
+    item = {"id": f"reply:{session_id}:{int(now * 1000)}", "session": str(session_id), "title": str(title or "")[:140],
+            "text": str(text or "")[:200], "at": now}
+    kept = [old for old in _away(user) if now - float(old.get("at") or 0) <= AWAY_KEEP][-(AWAY_MAX - 1):]
+    try:
+        frappe.cache.set_value(AWAY + user, [*kept, item], expires_in_sec=AWAY_KEEP)
+    except Exception:  # noqa: BLE001 — 记不上：桌面版暂停时这一条不弹，页面开着照弹
+        pass
+    from pearnly_core.assistant import contracts
+
+    frappe.publish_realtime(contracts.REALTIME_EVENT, {"session_id": str(session_id), "event": {
+        "type": REPLY_DONE, "id": item["id"], "title": item["title"], "text": item["text"]}}, user=user)
+    return item
+
+
+def away_since(user: str, after: float, device: str = "", now: float | None = None) -> list:
+    """桌面版心跳取：``after`` 之后没人看着时完成的回复（旧 → 新，最多 :data:`AWAY_MAX` 条）。``device`` 是这台电脑上 CC 页面的
+    设备编号：这个人最后在用的不是这台就不给（多台电脑登录同一用户只在正在用的那台弹）；还没记过在用哪台就给。"""
+    if not user or user == "Guest":
+        return []
+    last = last_device(user)
+    if last and str(device or "") != last:
+        return []
+    now = time.time() if now is None else now
+    try:
+        after = float(after or 0)
+    except (TypeError, ValueError):
+        after = 0.0
+    return [item for item in _away(user) if float(item.get("at") or 0) > after
+            and now - float(item.get("at") or 0) <= AWAY_KEEP][-AWAY_MAX:]
+
+
+def heartbeat_reply(user: str, body) -> dict:
+    """CC 桌面版心跳（ERP `cc_desktop.machine`、Cowork `companion.heartbeat` 同一份）带了 ``away_after`` 才回：没人看着时完成的
+    回复（:func:`away_since`，只给这个人最后在用的那台电脑：``attention_device`` 是那台 CC 页面的设备编号）与账户静音
+    （托盘弹窗照它不响，同页面）。旧版不带 ``away_after``，回复里不多这两项。读不出不拖垮心跳。"""
+    if not isinstance(body, dict) or "away_after" not in body:
+        return {}
+    try:
+        away = away_since(user, body.get("away_after"), str(body.get("attention_device") or ""))
+        muted = bool(frappe.db.get_value("User", user, "mute_sounds")) if user and user != "Guest" else False
+    except Exception:  # noqa: BLE001 — 心跳的本职是报到：这两项取不出就这次不带
+        return {}
+    return {"away": away, "mute_sounds": muted}
+
+
+__all__ = ["AWAY_KEEP", "AWAY_MAX", "FRESH_SECONDS", "REPLY_DONE", "away_since", "call", "heartbeat_reply", "last_device", "reply_done", "seen",
+           "watching"]

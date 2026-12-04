@@ -36,6 +36,10 @@ def _receive_operator(context, doc, body):
     latest = release.latest()
     if latest:
         reply['companion_latest'] = latest
+    # 没人看着时完成的回复与账户静音（CC 桌面版页面被暂停时由托盘弹；12-04 E12，同 ERP 机器通道）：带了 away_after 才回
+    from pearnly_core.assistant import attention
+
+    reply.update(attention.heartbeat_reply(context.issuer, body))
     return reply
 
 
@@ -80,6 +84,10 @@ def _receive(context, body):
     latest = release.latest()
     if latest:
         reply['companion_latest'] = latest
+    # 没人看着时完成的回复与账户静音（同上 `_receive_operator`）
+    from pearnly_core.assistant import attention
+
+    reply.update(attention.heartbeat_reply(context.issuer, body))
     return reply
 
 

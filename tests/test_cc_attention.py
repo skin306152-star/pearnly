@@ -41,6 +41,8 @@ def _throw(message, exc=ValueError):
 
 
 frappe.throw = _throw
+PUBLISHED = []
+frappe.publish_realtime = lambda event, message, user=None, **extra: PUBLISHED.append((event, message, user))
 sys.modules["frappe"] = frappe
 notices = types.ModuleType("pearnly_core.assistant.notices")
 notices.post = lambda user, kind, text, dedup_key, **extra: (
@@ -97,6 +99,46 @@ class AttentionTests(unittest.TestCase):
         frappe.cache.broken = True
         self.assertFalse(attention.watching(USER, "S1"))
         self.assertTrue(attention.call(USER, "S1", "guide", "Waiting", "k")["called"])
+
+
+class ReplyDoneTests(unittest.TestCase):
+    """12-04 E12 真机：切走 / 最小化后回复完成不弹。服务端在一轮结束时判，没人看着才叫：推给页面、记下供桌面版心跳取。"""
+
+    def setUp(self):
+        CACHE.clear(), POSTED.clear(), PUBLISHED.clear()
+        frappe.cache.broken = False
+
+    def test_nobody_looking_pushes_and_keeps_it_for_the_desktop(self):
+        item = attention.reply_done(USER, "S1", title="对话甲", text="2 + 3 = 5", now=1000.0)
+        self.assertEqual((item["session"], item["title"], item["text"]), ("S1", "对话甲", "2 + 3 = 5"))
+        [(event, message, user)] = PUBLISHED
+        self.assertEqual((message["session_id"], message["event"]["type"], user), ("S1", attention.REPLY_DONE, USER))
+        self.assertEqual(attention.away_since(USER, 0, now=1001.0), [item])
+        self.assertEqual(attention.away_since(USER, 1000.0, now=1001.0), [])       # 取过的之后不再给
+        self.assertEqual(POSTED, [])                                                # 不记提醒表：不进对话卡片、不推手机
+
+    def test_someone_looking_is_not_called(self):
+        attention.seen("S1", True, "dev-a", now=1000.0)
+        self.assertIsNone(attention.reply_done(USER, "S1", now=1001.0))
+        self.assertEqual((PUBLISHED, attention.away_since(USER, 0, "dev-a", now=1001.0)), ([], []))
+
+    def test_only_the_device_last_in_use_gets_it(self):
+        attention.seen("S1", True, "dev-a", now=1000.0)
+        attention.seen("S1", True, "dev-b", now=1010.0)      # 最后在用的是 b
+        attention.seen("S1", False, "dev-b", now=1020.0)     # 都切走了
+        attention.seen("S1", False, "dev-a", now=1020.0)
+        attention.reply_done(USER, "S1", now=1030.0)
+        self.assertEqual(len(attention.away_since(USER, 0, "dev-b", now=1031.0)), 1)
+        self.assertEqual(attention.away_since(USER, 0, "dev-a", now=1031.0), [])
+        CACHE.pop(attention.LAST + USER)                     # 还没记过在用哪台：给
+        self.assertEqual(len(attention.away_since(USER, 0, "dev-a", now=1031.0)), 1)
+
+    def test_old_ones_drop_and_at_most_twenty_are_kept(self):
+        for k in range(25):
+            attention.reply_done(USER, f"S{k}", now=1000.0 + k)
+        kept = attention.away_since(USER, 0, now=1100.0)
+        self.assertEqual((len(kept), kept[0]["session"], kept[-1]["session"]), (attention.AWAY_MAX, "S5", "S24"))
+        self.assertEqual(attention.away_since(USER, 0, now=1024.0 + attention.AWAY_KEEP + 1), [])
 
 
 class PushDecidesBeforeSending(unittest.TestCase):

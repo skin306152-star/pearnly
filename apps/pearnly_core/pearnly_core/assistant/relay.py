@@ -13,7 +13,8 @@
 - 顺手记下每次模型请求的输入量（`context.note`），供计价分档的接续判断；CC 每回一段话（`agent.message`）把对话的最后活动
   时间记成现在（`context.active`，侧栏「上次更新」按它排）。
 - 智能体停下来等 Pearnly 工具结果时，直接在服务端以会话主人的身份执行（`toolrun`），不靠页面开着。
-- 一轮结束时告诉 `titles`：还挂着临时标题的对话这时排概括（同 Claude 在第一轮之后起标题）；并排一次用量记账（`usage`）。
+- 一轮结束时告诉 `titles`：还挂着临时标题的对话这时排概括（同 Claude 在第一轮之后起标题）；并排一次用量记账（`usage`）；
+  正常回完（空闲）时交 `attention.reply_done`：没人看着这段就叫人（页面弹、桌面版心跳取，12-04 E12）。
 - 记输入量、最后活动时间、执行工具都是附带的，出错只记类型、不打断转发；每次写库前先结束这条线程的旧读快照
   （`_fresh`）。第 11 轮重测 A 段：线程一开头读会话行就有了快照，用户发消息的请求随后改了同一行（最后活动时间）并提交；
   智能体一上来就调工具（前面没有回复正文）时，第一次写库是记输入量，按旧快照改这一行撞 1020（MariaDB 11.8 快照隔离，
@@ -97,6 +98,24 @@ def _turn_ended(conversation):
         print(f"assistant relay {conversation}: title {type(err).__name__}", flush=True)
 
 
+def _said(event) -> str:
+    """一段回复（``agent.message``）里的文字，连起来、压成一行。"""
+    parts = [str(block.get("text") or "") for block in event.get("content") or () if isinstance(block, dict)
+             and block.get("type") == "text"]
+    return " ".join(" ".join(parts).split())
+
+
+def _reply_done(conversation, user, name, said):
+    """正常回完：交 `attention.reply_done`（没人看着这段才叫）。附带的：出错不影响收线。"""
+    try:
+        from pearnly_core.assistant import attention
+
+        title = frappe.db.get_value(context.SESSION, name, "title") if name else ""
+        attention.reply_done(user, conversation, title=str(title or ""), text=said)
+    except Exception as err:
+        print(f"assistant relay {conversation}: reply done {type(err).__name__}", flush=True)
+
+
 def _keep_stopped(conversation, user, previews):
     """这一轮被停了：没有正式回复的那几段逐字记下来（`stopped.record`，只插入），推给开着的页面。附带的：出错不影响收线。"""
     try:
@@ -162,6 +181,7 @@ def _run(site, sites_path, conversation, remote, user, key, token, ready):
         deadline = time.monotonic() + MAX_SECONDS
         calls = {}
         previews = stopped.Previews()  # 这一轮的逐字（只在内存），停了又没有正式回复的那段在结束时记一次（批 A ④）
+        said = ""  # 这一轮最后一段回复的开头（回复完成弹窗的正文）
         for _attempt in range(RECONNECTS + 1):
             try:
                 for event in api.stream(remote, ready.set):
@@ -173,6 +193,7 @@ def _run(site, sites_path, conversation, remote, user, key, token, ready):
                         _note(conversation, event)
                     if event.get("type") == "agent.message":
                         _active(conversation, name)
+                        said = _said(event) or said
                     if event.get("type") == "agent.custom_tool_use":
                         calls[event.get("id")] = event
                     for use_id in pending_tools(event):
@@ -182,6 +203,8 @@ def _run(site, sites_path, conversation, remote, user, key, token, ready):
                         _keep_stopped(conversation, user, previews)
                         usage.request(conversation, remote, user)  # 这一轮的用量记账（只排任务）
                         _turn_ended(conversation)
+                        if event.get("type") == "session.status_idle":
+                            _reply_done(conversation, user, name, said)
                         return
                     if time.monotonic() > deadline:
                         return

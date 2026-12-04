@@ -107,6 +107,10 @@ def _heartbeat(context, body):
     watch = _watch_reply(context.device)
     if watch:
         reply[WATCH] = watch
+    # 没人看着时完成的回复与账户静音（CC 桌面版页面被暂停时由托盘弹；12-04 E12）：带了 away_after 才回
+    from pearnly_core.assistant import attention
+
+    reply.update(attention.heartbeat_reply(context.issuer, body))
     return reply
 
 
