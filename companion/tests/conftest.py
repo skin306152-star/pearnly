@@ -189,3 +189,13 @@ def _account_items_marker_in_tmp(tmp_path, monkeypatch):
             continue
         monkeypatch.setattr(module, "BACKFILL_FILE", tmp_path / "account_items.json")
         monkeypatch.setattr(module, "_backfill_pending", set())
+
+
+@pytest.fixture(autouse=True)
+def _writer_lock_no_wait(monkeypatch):
+    """账套写者锁的公平等待（本机随机退避最多 30 秒、刚写完让出 0.3–1.5 秒）在测试里关掉；公平行为本身由 test_account_write_lock 测。"""
+    from companion import account_write_lock
+
+    monkeypatch.setattr(account_write_lock, "WAIT_SECONDS", 0.0)
+    monkeypatch.setattr(account_write_lock, "YIELD_SECONDS", (0.0, 0.0))
+    monkeypatch.setattr(account_write_lock, "_released", {})
