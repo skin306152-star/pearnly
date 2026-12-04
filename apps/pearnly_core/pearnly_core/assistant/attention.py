@@ -29,6 +29,8 @@ AWAY = "pearnly_assistant:away:"             # 没人看着时完成的回复，
 AWAY_KEEP = 12 * 3600       # 回复完成留多久（同对话提醒带给桌面版的 12 小时）
 AWAY_MAX = 20               # 一个人最多留几条（同对话提醒一次最多带 20 条）
 REPLY_DONE = "pearnly.reply_done"
+START_GRACE = 120           # 桌面版刚启动（还没收过）往前取多久：启动前刚完成、还没弹过的也弹，再早的不补
+AWAY_OVERLAP = 5            # 下次从「此刻减几秒」取：同一秒正在写的那条不漏
 DEVICES_MAX = 20            # 一个人同时记几台设备（多了丢最旧的）
 _DEVICE = re.compile(r"^[A-Za-z0-9_\-]{1,64}$")
 
@@ -115,8 +117,9 @@ def reply_done(user: str, session_id: str, title: str = "", text: str = "", now:
     if not user or user == "Guest" or not session_id or watching(user, session_id, now):
         return None
     now = time.time() if now is None else now
+    # 目标设备记在完成这一刻（这个人最后在用的那台）：页面和心跳都只在那台弹；之后换到别的电脑不补弹这些（review）
     item = {"id": f"reply:{session_id}:{int(now * 1000)}", "session": str(session_id), "title": str(title or "")[:140],
-            "text": str(text or "")[:200], "at": now}
+            "text": str(text or "")[:200], "at": now, "device": last_device(user)}
     kept = [old for old in _away(user) if now - float(old.get("at") or 0) <= AWAY_KEEP][-(AWAY_MAX - 1):]
     try:
         frappe.cache.set_value(AWAY + user, [*kept, item], expires_in_sec=AWAY_KEEP)
@@ -125,25 +128,27 @@ def reply_done(user: str, session_id: str, title: str = "", text: str = "", now:
     from pearnly_core.assistant import contracts
 
     frappe.publish_realtime(contracts.REALTIME_EVENT, {"session_id": str(session_id), "event": {
-        "type": REPLY_DONE, "id": item["id"], "title": item["title"], "text": item["text"]}}, user=user)
+        "type": REPLY_DONE, "id": item["id"], "title": item["title"], "text": item["text"], "device": item["device"]}},
+        user=user)
     return item
 
 
 def away_since(user: str, after: float, device: str = "", now: float | None = None) -> list:
     """桌面版心跳取：``after`` 之后没人看着时完成的回复（旧 → 新，最多 :data:`AWAY_MAX` 条）。``device`` 是这台电脑上 CC 页面的
-    设备编号：这个人最后在用的不是这台就不给（多台电脑登录同一用户只在正在用的那台弹）；还没记过在用哪台就给。"""
+    设备编号：只给完成那一刻这个人最后在用的是这台的（多台电脑登录同一用户只在正在用的那台弹）；完成时还没记过在用哪台就给。
+    ``after`` 为负（桌面版刚启动、还没收过）按服务端时钟取最近 :data:`START_GRACE` 秒（不比两边时钟）。"""
     if not user or user == "Guest":
-        return []
-    last = last_device(user)
-    if last and str(device or "") != last:
         return []
     now = time.time() if now is None else now
     try:
         after = float(after or 0)
     except (TypeError, ValueError):
         after = 0.0
+    if after < 0:
+        after = now - START_GRACE
+    device = str(device or "")
     return [item for item in _away(user) if float(item.get("at") or 0) > after
-            and now - float(item.get("at") or 0) <= AWAY_KEEP][-AWAY_MAX:]
+            and now - float(item.get("at") or 0) <= AWAY_KEEP and item.get("device", "") in ("", device)][-AWAY_MAX:]
 
 
 def heartbeat_reply(user: str, body) -> dict:
@@ -153,12 +158,14 @@ def heartbeat_reply(user: str, body) -> dict:
     if not isinstance(body, dict) or "away_after" not in body:
         return {}
     try:
-        away = away_since(user, body.get("away_after"), str(body.get("attention_device") or ""))
+        now = time.time()
+        away = away_since(user, body.get("away_after"), str(body.get("attention_device") or ""), now)
         muted = bool(frappe.db.get_value("User", user, "mute_sounds")) if user and user != "Guest" else False
     except Exception:  # noqa: BLE001 — 心跳的本职是报到：这两项取不出就这次不带
         return {}
-    return {"away": away, "mute_sounds": muted}
+    # away_now：桌面版下次从这一刻往后取（服务端时钟；往前留几秒防正在写的那条漏掉，重复的托盘按编号去重）
+    return {"away": away, "mute_sounds": muted, "away_now": now - AWAY_OVERLAP}
 
 
-__all__ = ["AWAY_KEEP", "AWAY_MAX", "FRESH_SECONDS", "REPLY_DONE", "away_since", "call", "heartbeat_reply", "last_device", "reply_done", "seen",
+__all__ = ["AWAY_KEEP", "AWAY_MAX", "FRESH_SECONDS", "REPLY_DONE", "START_GRACE", "away_since", "call", "heartbeat_reply", "last_device", "reply_done", "seen",
            "watching"]

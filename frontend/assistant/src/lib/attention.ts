@@ -8,7 +8,7 @@
 // 各报各的：共用一个编号时，切标签页那一下后台页报的「不在」会抹掉前台页刚报的「在看」）。
 
 import { attentionSeen } from "./managed-agents/api";
-import { lookingHere, onViewChange, openSession } from "./managed-agents/activity";
+import { lookingHere, onViewChange, openSession, setReportingDevice } from "./managed-agents/activity";
 import { desktop } from "./desktop";
 import { reportCaught, withReport } from "./caught";
 
@@ -52,6 +52,7 @@ export function currentLook(): { session: string; visible: boolean } {
 export function watchAttention(): () => void {
   if (typeof document === "undefined") return () => undefined;
   const device = pageDeviceId();
+  setReportingDevice(device);   // 回复完成只在完成时最后在用的那页弹（12-04 E12）
   let last = "";
   let settle = 0;
   let renew = 0;

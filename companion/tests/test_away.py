@@ -11,14 +11,11 @@ def _reset():
     away.connect(None)
 
 
-def test_heartbeat_fields_start_a_little_before_now_and_carry_the_page_device():
+def test_first_heartbeat_asks_the_server_for_its_last_minutes_and_carries_the_page_device():
     _reset()
     away.set_device("dev-1-page")
     fields = away.fields("m1")
-    assert fields["attention_device"] == "dev-1-page"
-    import time
-
-    assert time.time() - away.START_GRACE_S - 5 < fields["away_after"] <= time.time()
+    assert fields == {"away_after": away.FIRST, "attention_device": "dev-1-page"}   # 负数：服务端按自己的时钟取，不比两边时钟
 
 
 def test_received_items_move_the_mark_and_reach_the_tray():
@@ -30,8 +27,10 @@ def test_received_items_move_the_mark_and_reach_the_tray():
     assert got == [("https://acme", ["reply:s1:1"], True)]
     assert away.fields("m1")["away_after"] == 100.0
     away.receive("m1", "https://acme", {"account_sets_unchanged_ok": True})   # 旧服务端：不带 away，什么都不做
-    away.receive("m1", "https://acme", {"away": []})                          # 没有新的：不叫托盘
+    away.receive("m1", "https://acme", {"away": [], "away_now": 150.0})       # 没有新的：不叫托盘，下次从服务端这一刻取
     assert len(got) == 1
+    assert away.fields("m1")["away_after"] == 150.0
+    assert away.fields("m2")["away_after"] == away.FIRST                       # 按成员分开记
 
 
 def test_the_tray_pops_once_skips_the_conversation_being_watched_and_follows_the_mute(monkeypatch):

@@ -7,11 +7,10 @@
 from __future__ import annotations
 
 import threading
-import time
 from typing import Callable, Optional
 
-# 刚启动时往前看多久（启动前刚完成、还没弹过的那几条也弹；再早的不补）
-START_GRACE_S = 120.0
+# 刚启动、还没收过：带这个负数，服务端按它自己的时钟取最近 120 秒（不比本机与服务端两边的时钟，review）
+FIRST = -1.0
 
 _lock = threading.Lock()
 _device = ""
@@ -34,9 +33,9 @@ def connect(sink: Optional[Callable[[str, list, bool], None]]) -> None:
 
 
 def fields(member: str) -> dict:
-    """这次心跳要带的两项：上次收到的最后一条的时刻（第一次按启动前 :data:`START_GRACE_S` 秒）、本机页面设备编号。"""
+    """这次心跳要带的两项：从哪一刻往后取（服务端上次回的 ``away_now``；第一次 :data:`FIRST`）、本机页面设备编号。"""
     with _lock:
-        after = _after.setdefault(str(member or ""), time.time() - START_GRACE_S)
+        after = _after.get(str(member or ""), FIRST)
         return {"away_after": after, "attention_device": _device}
 
 
@@ -47,9 +46,10 @@ def receive(member: str, site: str, reply) -> None:
     items = [item for item in reply.get("away") or () if isinstance(item, dict) and item.get("id") and item.get("session")]
     with _lock:
         key = str(member or "")
-        for item in items:
+        marks = [reply.get("away_now")] + [item.get("at") for item in items]
+        for mark in marks:
             try:
-                _after[key] = max(_after.get(key, 0.0), float(item.get("at") or 0))
+                _after[key] = max(_after.get(key, FIRST), float(mark))
             except (TypeError, ValueError):
                 continue
         sink = _sink

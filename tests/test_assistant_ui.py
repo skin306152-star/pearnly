@@ -12136,7 +12136,10 @@ assert.match(pageDeviceId("x".repeat(64)), /^[A-Za-z0-9_-]{1,64}$/);
         attention = read("lib/attention.ts")
         self.assertIn('api?.call("attention_seen", { ...look, device })', attention)   # CC 桌面版桥：{session, visible, device}（device 12-04 起）
         events = read("lib/managed-agents/events.ts")
-        self.assertIn('export type ReplyDoneEvent = { type: "pearnly.reply_done"; id: string; title: string; text: string };', events)
+        self.assertIn('export type ReplyDoneEvent = { type: "pearnly.reply_done"; id: string; title: string; text: string; device?: string };', events)
+        # 多台电脑 / 多个标签页只在完成时最后在用的那页弹（review）：服务端带 device，页面比自己报「在看」的编号
+        self.assertIn("if (done.device && done.device !== reportingDevice()) return;", desktop)
+        self.assertIn("setReportingDevice(device);", attention)
         self.assertIn("if (isReplyDone(event)) {", read("lib/managed-agents/activity.ts"))
         self.assertIn("return { session: openSession(), visible: lookingHere() };", attention)
         self.assertIn("useEffect(() => watchAttention(), []);", read("assistant.tsx"))

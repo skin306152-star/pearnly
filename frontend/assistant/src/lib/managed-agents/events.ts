@@ -148,7 +148,7 @@ export function isLocalEvent(event: FeedEvent): boolean {
 }
 
 /** 回复完成（服务端 `attention.reply_done`，12-04 E12）：一轮回完、此刻没人看着那段对话时推来，只用来弹系统通知（不进对话、不留）。 */
-export type ReplyDoneEvent = { type: "pearnly.reply_done"; id: string; title: string; text: string };
+export type ReplyDoneEvent = { type: "pearnly.reply_done"; id: string; title: string; text: string; device?: string };
 
 export function isReplyDone(event: FeedEvent): event is ReplyDoneEvent {
   return event.type === "pearnly.reply_done";

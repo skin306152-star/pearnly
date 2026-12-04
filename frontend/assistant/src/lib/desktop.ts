@@ -15,7 +15,7 @@
 import { useAui } from "@assistant-ui/react";
 import { useEffect, useRef, useState } from "react";
 import { lang } from "@/i18n";
-import { isViewing, onNotice, onReplyDone } from "@/lib/managed-agents/activity";
+import { isViewing, onNotice, onReplyDone, reportingDevice } from "@/lib/managed-agents/activity";
 import { setDraft, useProjects } from "@/lib/managed-agents/projects";
 import { deepLink, showNote } from "@/lib/notify";
 import { APP_NAME, loadProfile, useProfile } from "@/lib/profile";
@@ -121,6 +121,8 @@ export function useDesktopBridge(
     () =>
       onReplyDone((session, done) => {
         if (session && isViewing(session)) return;
+        // 多台电脑 / 多个标签页：只在完成那一刻这个人最后在用的那页弹（服务端带 device；没记过在用哪台为空，都弹）
+        if (done.device && done.device !== reportingDevice()) return;
         // 浏览器：页面在前台不弹（侧栏有圆点）；回复完成不推手机 / 浏览器推送，所以开没开推送都由这里弹
         if (!isDesktopApp() && document.hasFocus()) return;
         void muted().then((silent) =>

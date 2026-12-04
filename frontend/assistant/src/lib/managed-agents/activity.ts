@@ -283,7 +283,17 @@ export function useBumps(): ReadonlyMap<string, number> {
   );
 }
 
-/** 每条推来的提醒（含没挂对话的）；返回取消订阅。 */
+let reporting = "";
+
+/** 本页报「在看」用的编号（attention.ts 挂上时设；还没报为空）：回复完成只在完成时最后在用的那页弹（服务端事件带 device）。 */
+export function setReportingDevice(device: string): void {
+  reporting = device;
+}
+
+export function reportingDevice(): string {
+  return reporting;
+}
+
 /** 服务端推来的「回复完成」（没人看着那段对话时）；返回取消订阅。 */
 export function onReplyDone(listener: (sessionId: string, done: ReplyDoneEvent) => void): () => void {
   replyListeners.add(listener);
@@ -292,6 +302,7 @@ export function onReplyDone(listener: (sessionId: string, done: ReplyDoneEvent) 
   };
 }
 
+/** 每条推来的提醒（含没挂对话的）；返回取消订阅。 */
 export function onNotice(listener: (notice: NoticeEvent) => void): () => void {
   noticeListeners.add(listener);
   return () => {

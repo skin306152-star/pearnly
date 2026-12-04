@@ -127,11 +127,32 @@ class ReplyDoneTests(unittest.TestCase):
         attention.seen("S1", True, "dev-b", now=1010.0)      # 最后在用的是 b
         attention.seen("S1", False, "dev-b", now=1020.0)     # 都切走了
         attention.seen("S1", False, "dev-a", now=1020.0)
-        attention.reply_done(USER, "S1", now=1030.0)
+        item = attention.reply_done(USER, "S1", now=1030.0)
+        self.assertEqual(item["device"], "dev-b")
+        self.assertEqual(PUBLISHED[-1][1]["event"]["device"], "dev-b")   # 页面按它判：不是这页就不弹
         self.assertEqual(len(attention.away_since(USER, 0, "dev-b", now=1031.0)), 1)
         self.assertEqual(attention.away_since(USER, 0, "dev-a", now=1031.0), [])
-        CACHE.pop(attention.LAST + USER)                     # 还没记过在用哪台：给
-        self.assertEqual(len(attention.away_since(USER, 0, "dev-a", now=1031.0)), 1)
+        # 之后换到 a 用：完成时目标是 b 的那条不补给 a（review：换电脑不成批补弹别处早已弹过的）
+        attention.seen("S2", True, "dev-a", now=1040.0)
+        self.assertEqual(attention.away_since(USER, 0, "dev-a", now=1041.0), [])
+
+    def test_never_seen_any_device_gives_it_to_every_computer(self):
+        attention.reply_done(USER, "S1", now=1000.0)
+        self.assertEqual(len(attention.away_since(USER, 0, "dev-a", now=1001.0)), 1)
+        self.assertEqual(len(attention.away_since(USER, 0, "", now=1001.0)), 1)
+
+    def test_first_heartbeat_takes_the_last_two_minutes_by_the_server_clock(self):
+        attention.reply_done(USER, "S-old", now=1000.0)
+        attention.reply_done(USER, "S-new", now=1200.0)
+        got = attention.away_since(USER, -1, now=1250.0)    # 桌面版刚启动：不比两边时钟，按服务端取最近 START_GRACE 秒
+        self.assertEqual([item["session"] for item in got], ["S-new"])
+
+    def test_heartbeat_reply_returns_the_server_mark(self):
+        frappe.db = types.SimpleNamespace(get_value=lambda *args, **kwargs: 1)
+        self.assertEqual(attention.heartbeat_reply(USER, {"kind": "old"}), {})       # 旧版不带 away_after：不多回
+        reply = attention.heartbeat_reply(USER, {"away_after": -1, "attention_device": "dev-a"})
+        self.assertEqual((reply["away"], reply["mute_sounds"]), ([], True))
+        self.assertLess(abs(reply["away_now"] - (attention.time.time() - attention.AWAY_OVERLAP)), 5)
 
     def test_old_ones_drop_and_at_most_twenty_are_kept(self):
         for k in range(25):
