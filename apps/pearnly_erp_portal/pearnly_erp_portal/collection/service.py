@@ -864,7 +864,18 @@ def _view(doc) -> dict:
             "returned": doc.status == contracts.DRAFT and bool(int(doc.get("attempt") or 0)) and bool(doc.reason),
             # 已写进 MR.ERP 后在 ERP 撤回（转人工）：在 MR.ERP 里作废要的事实（单号、收款菜单、冲过的发票与金额）
             **({"mrerp_voided": ledger.voided_facts(doc)} if ledger.voided(doc) else {}),
-            **({"ledger": "mrerp"} if ledger.handles(doc.company) else {})}
+            **({"ledger": "mrerp"} if ledger.handles(doc.company) else {}),
+            **_unbalanced(doc)}
+
+
+def _unbalanced(doc) -> dict:
+    """写成了、写入时段内 Express 有别人的单存成借贷不平（`express.desktop.unbalanced_note`）：``express_unbalanced`` 是那一句。"""
+    if doc.status != contracts.WRITTEN or not doc.get("job"):
+        return {}
+    from pearnly_erp_portal.express import desktop
+
+    note = desktop.unbalanced_note(doc.job)
+    return {"express_unbalanced": note} if note else {}
 
 
 def _draft_of(doc):

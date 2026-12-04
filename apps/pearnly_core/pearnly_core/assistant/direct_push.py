@@ -76,6 +76,20 @@ def filled(values: dict) -> dict:
     return {key: value for key, value in values.items() if value not in (None, "", [], {})}
 
 
+# ---------------- 写入时段内别人存的单分录缺失或借贷不平 ----------------
+# CC 桌面版写完一张单后核对写入时段内 Express 新存的凭证：借贷不平的（Express 同时保存时抢表头锁被拒、跳过一行分录）、分录整张
+# 丢掉的（抢不到分录表锁，有凭证头没有分录行，12-04 实测）随回执带回（`common.unbalanced_vouchers`）。两产品所有展示写入结果的地方（对话回执、引导卡结果、网页、LINE）都说同一句事实。
+UNBALANCED_TEXT = "Express voucher {0} has missing or unbalanced journal lines. Open it in Express and save it again."
+
+
+def unbalanced_note(numbers) -> str:
+    """几张不平的凭证号 → 一句（翻成当前语言）；没有回空。"""
+    from frappe import _
+
+    numbers = [str(number) for number in (numbers or []) if str(number or "").strip()]
+    return _(UNBALANCED_TEXT).format(", ".join(numbers)) if numbers else ""
+
+
 # ---------------- 结果不明的核对 ----------------
 
 NO_PUSH_TO_CONFIRM = "This document has no push to confirm."
@@ -194,6 +208,10 @@ GUIDANCE_TABLE_ROWS = ("When you list documents in a table or a list, build each
 
 # 线上 11-10（testcowork 代录 t4n5b25940）：识别存好、还没写进 Express，CC 说「ระบบบันทึกเป็นเอกสารซื้อของบริษัท … แล้ว」（已登记为采购单），
 # 用户会以为已经录了。识别存好与写进账本分开说：只有工具结果给了写入回执（单号）才说已录
+# 给模型的一句（不是界面文案）：结果里带 ``express_unbalanced``（写入时段内 Express 有别人的单借贷不平）时照原句告诉人
+GUIDANCE_UNBALANCED = (
+    "When a result carries express_unbalanced, another voucher saved in Express during that write has missing or "
+    "unbalanced journal lines: tell the user that sentence as it is, alongside the result; it is not about this document and is not a failure.")
 GUIDANCE_ENTERED_ONLY_BY_RECEIPT = (
     "Keep 'recognized and saved' apart from 'entered': a document is entered into Express or MR.ERP only when a tool "
     "result says it was written and gives its number there (docnum). Until then, say it was recognized and saved, or "

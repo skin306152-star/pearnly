@@ -358,6 +358,7 @@ Express prompt,Express 提示框
 Express reopened,Express 已重新打开
 Express sign-in failed,Express 登录失败
 Express sign-in not set,Express 登录未设置
+Express voucher {0} has missing or unbalanced journal lines. Open it in Express and save it again.,Express 单 {0} 分录缺失或借贷不平，请在 Express 打开该单重新保存。
 Express was used during entry,Express 被人操作过
 External Doc No,外部单据号
 External ERP Push,对外 ERP 推送

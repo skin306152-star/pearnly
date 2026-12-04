@@ -73,7 +73,9 @@ def _outcome(name):
 
     found = card_save.outcome(name)
     if found["status"] == "success":
-        return {"type": "text", "text": " · ".join(part for part in (_("Succeeded"), found["docnum"]) if part)}
+        # 写入时段内 Express 有别人的单存成借贷不平（`push.unbalanced`）：另起一行照实说
+        return {"type": "text", "text": "\n".join(part for part in (
+            " · ".join(part for part in (_("Succeeded"), found["docnum"]) if part), found.get("unbalanced") or "") if part)}
     if found["status"] == "failed":
         return _stopped(name, " · ".join(part for part in (_("Failed"), found["reason"]) if part))
     if found["status"] == "unknown":

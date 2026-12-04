@@ -1257,7 +1257,9 @@ def _status_text(view) -> str:
     """一笔此刻的状态（状态词同网页「收款」页，`contracts.status_word`，用户 11-22）：成功 · RE 号、失败 · 原因，其余「记录号 · 状态」。"""
     status = view.get("status") or ""
     if status == contracts.WRITTEN:
-        return f"{_(contracts.status_word(status))} · {view.get('docnum') or ''}"
+        # 写入时段内 Express 有别人的单存成借贷不平（`service._unbalanced`）：另起一行照实说
+        return "\n".join(part for part in (f"{_(contracts.status_word(status))} · {view.get('docnum') or ''}",
+                                            view.get("express_unbalanced") or "") if part)
     if contracts.result_unknown(status, view.get("reason")):
         # 结果不明（写没写进去不知道）：不说失败，原因是先去账本核对那句（同网页「收款」页，主会话 11-25）
         from pearnly_erp_portal.collection import texts

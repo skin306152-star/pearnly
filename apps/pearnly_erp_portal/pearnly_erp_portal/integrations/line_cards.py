@@ -365,11 +365,11 @@ def result_unknown(doc, why="") -> dict:
 def result(doc, created=None, *, final=False, name=""):
     """这张此刻的结果（状态词与网页同一张表，`express.contracts.ledger_word`）：没接 Express 的「成功 · 单号」；写进去了
     「成功 · Express 单号」；没写成「失败 · 原因」+【编辑】。还在录入回 None（``final`` 时回「录入中」+【查看结果】）。"""
-    from pearnly_erp_portal.express import contracts as express_contracts, pending
+    from pearnly_erp_portal.express import contracts as express_contracts, desktop, pending
 
     doctype, name = recorded(doc, name or (created or {}).get("name") or "")
     row = frappe.db.get_value(doctype, name, ["name", "system_no", "ledger_state", "ledger_reason", "ledger_docnum",
-                                              "ledger_needed"], as_dict=True) if name else None
+                                              "ledger_needed", "ledger_job"], as_dict=True) if name else None
     if not row:
         return saved(doc, created) if created else entering(doc) if final else None
     state, reason = row.get("ledger_state") or "", row.get("ledger_reason") or ""
@@ -391,13 +391,16 @@ def result(doc, created=None, *, final=False, name=""):
             why = f"{why} · {row.ledger_docnum}"
         return result_unknown(doc, why)
     word = express_contracts.ledger_word(state, reason)
+    # 写入时段内 Express 有别人的单存成借贷不平（`express.desktop.unbalanced_note`）：另起一行照实说
+    unbalanced = desktop.unbalanced_note(row.get("ledger_job")) if state in (
+        express_contracts.WRITTEN, express_contracts.MISMATCH) else ""
     if word == express_contracts.SUCCEEDED:
         number = row.get("ledger_docnum") or row.get("system_no") or row.name
-        return {"type": "text", "text": f"{_(word)} · {number}"}
+        return {"type": "text", "text": "\n".join(part for part in (f"{_(word)} · {number}", unbalanced) if part)}
     why = _(express_contracts.MISMATCH_REASON) if state == express_contracts.MISMATCH else pending.reason_label(state, reason)
     if state == express_contracts.HELD and reason.startswith(express_contracts.CHOICE):
         why = choice_reason(row.get("ledger_needed")) or why
-    return stopped(doc, " · ".join(part for part in (_(word), why) if part))
+    return stopped(doc, "\n".join(part for part in (" · ".join(part for part in (_(word), why) if part), unbalanced) if part))
 
 
 CHOICE_LABELS_MAX = 3  # 原因行最多列几个要选的项名，其余省略

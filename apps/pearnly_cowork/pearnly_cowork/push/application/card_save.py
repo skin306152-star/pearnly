@@ -114,7 +114,10 @@ def outcome(name) -> dict:
     if status == "success":
         docnum = frappe.db.get_value("Cowork Push Record", row.get("last_push_record"), "external_docnum") \
             if row.get("last_push_record") else ""
-        return {"status": "success", "docnum": docnum or "", "reason": ""}
+        from pearnly_cowork.push import unbalanced
+
+        note = unbalanced.notes([row.get("last_push_record")]).get(row.get("last_push_record"), "")
+        return {"status": "success", "docnum": docnum or "", "reason": "", **({"unbalanced": note} if note else {})}
     if status == "pending":
         return {"status": "pending", "docnum": "", "reason": _idle_reason(name)}
     from pearnly_cowork.push import unknown

@@ -93,9 +93,9 @@ class Workbench(unittest.TestCase):
     def test_the_mark_is_registered_to_the_push_ledger_query(self):
         hooks = (ROOT / "apps/pearnly_cowork/pearnly_cowork/hooks.py").read_text(encoding="utf-8")
         # 两个只读标记：在等 Express 关闭、结果不明（11-25，`push.unknown.mark`）；筛选另登记一项
-        # 撤回中（12-03 NLT #8，`push.withdrawing.mark`）
+        # 撤回中（12-03 NLT #8，`push.withdrawing.mark`）；分录缺失 / 借贷不平（12-04，`push.unbalanced.mark`）
         self.assertIn('cowork_history_push_marks = ["pearnly_cowork.push.express_wait.mark", "pearnly_cowork.push.unknown.mark",\n'
-                      '                             "pearnly_cowork.push.withdrawing.mark"]', hooks)
+                      '                             "pearnly_cowork.push.withdrawing.mark", "pearnly_cowork.push.unbalanced.mark"]', hooks)
         self.assertIn('cowork_history_push_filters = ["pearnly_cowork.push.unknown.list_filters"]', hooks)
 
 

@@ -358,6 +358,7 @@ Express prompt,ข้อความถามของ Express
 Express reopened,เปิด Express ใหม่แล้ว
 Express sign-in failed,เข้าสู่ระบบ Express ไม่สำเร็จ
 Express sign-in not set,ยังไม่ได้ตั้งค่าการเข้าสู่ระบบ Express
+Express voucher {0} has missing or unbalanced journal lines. Open it in Express and save it again.,เอกสาร Express {0} รายการบัญชีหายหรือเดบิตเครดิตไม่สมดุล กรุณาเปิดเอกสารนี้ใน Express แล้วบันทึกใหม่
 Express was used during entry,มีการใช้งาน Express ระหว่างบันทึก
 External Doc No,เลขเอกสารภายนอก
 External ERP Push,ส่งข้อมูลเข้า ERP ภายนอก

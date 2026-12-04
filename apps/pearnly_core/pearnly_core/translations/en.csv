@@ -358,6 +358,7 @@ Express prompt,Express prompt
 Express reopened,Express reopened
 Express sign-in failed,Express sign-in failed
 Express sign-in not set,Express sign-in not set
+Express voucher {0} has missing or unbalanced journal lines. Open it in Express and save it again.,Express voucher {0} has missing or unbalanced journal lines. Open it in Express and save it again.
 Express was used during entry,Express was used during entry
 External Doc No,External Doc No
 External ERP Push,External ERP Push

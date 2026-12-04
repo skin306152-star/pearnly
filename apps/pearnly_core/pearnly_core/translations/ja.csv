@@ -358,6 +358,7 @@ Express prompt,Express の確認画面
 Express reopened,Express を再度開きました
 Express sign-in failed,Express のログインに失敗しました
 Express sign-in not set,Express のログインが未設定です
+Express voucher {0} has missing or unbalanced journal lines. Open it in Express and save it again.,Express の伝票 {0} は仕訳明細が欠けているか貸借が一致しません。Express で伝票を開いて保存し直してください。
 Express was used during entry,入力中に Express が操作されました
 External Doc No,外部伝票番号
 External ERP Push,外部ERP連携

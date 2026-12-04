@@ -945,7 +945,8 @@ def result(ctx, draft) -> dict | None:
     name = done.get("name") if isinstance(done, dict) else None
     if not name:
         return None
-    row = frappe.db.get_value(DOCTYPE, name, ["doc_no", "status", "ledger_state", "ledger_docnum", "ledger_reason"], as_dict=True)
+    row = frappe.db.get_value(DOCTYPE, name, ["doc_no", "status", "ledger_state", "ledger_docnum", "ledger_reason", "ledger_job"],
+                              as_dict=True)
     if not row:
         return None
     from pearnly_erp_portal.express import contracts as ledger, pending
@@ -967,4 +968,10 @@ def result(ctx, draft) -> dict | None:
     if row.get("ledger_reason") and status in ("failed", "queued") and state:
         # 原因码 → 网页单据页同一张词条表（`express.pending.reason_label`），不直接出码
         out["reason_text"] = pending.reason_label(state, row["ledger_reason"])
+    if state in (ledger.WRITTEN, ledger.MISMATCH):
+        from pearnly_erp_portal.express import desktop
+
+        unbalanced = desktop.unbalanced_note(row.get("ledger_job"))
+        if unbalanced:
+            out["reason_text"] = unbalanced  # 写入时段内 Express 有别人的单借贷不平：照实说
     return out

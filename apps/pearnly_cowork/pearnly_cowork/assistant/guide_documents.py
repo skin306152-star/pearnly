@@ -281,9 +281,11 @@ def result(ctx, doc_ids) -> dict:
         fields=["name", "invoice_no", "last_push_status", "last_push_reason", "last_push_record"],
         limit_page_length=len(names) or 1)}
     pushed = [row.last_push_record for row in found.values() if row.last_push_status == "success" and row.last_push_record]
-    numbers = {row.name: row.external_docnum for row in frappe.get_all(
-        "Cowork Push Record", filters={"name": ["in", pushed]}, fields=["name", "external_docnum"],
-        limit_page_length=len(pushed))} if pushed else {}
+    records = frappe.get_all("Cowork Push Record", filters={"name": ["in", pushed]},
+                             fields=["name", "external_docnum", "response_json"], limit_page_length=len(pushed)) if pushed else []
+    numbers = {row.name: row.external_docnum for row in records}
+    # 写入时段内 Express 有别人的单借贷不平（`push.unbalanced.note_of`，同一份回执）：结果行照实说
+    unbalanced_notes = {row.name: _unbalanced(row.get("response_json")) for row in records}
     rows, wait = [], False
     for doc_id in names:
         row = found.get(doc_id)
@@ -299,7 +301,8 @@ def result(ctx, doc_ids) -> dict:
         out = {"doc_id": doc_id, "status": status, **({"doc_no": str(row.invoice_no)} if row.get("invoice_no") else {})}
         if status == ENTERED and numbers.get(row.last_push_record):
             out["docnum"] = str(numbers[row.last_push_record])
-        reason = tools._reason(row.last_push_reason) if row.last_push_reason and status != ENTERED else ""
+        reason = tools._reason(row.last_push_reason) if row.last_push_reason and status != ENTERED else \
+            unbalanced_notes.get(row.last_push_record, "") if status == ENTERED else ""
         if status == QUEUED and not reason:
             from pearnly_cowork.push.application import card_save
 
@@ -312,6 +315,24 @@ def result(ctx, doc_ids) -> dict:
             out["reason_text"] = str(reason)
         rows.append(out)
     return {"rows": rows, "wait": wait}
+
+
+def _unbalanced(response) -> str:
+    """推送记录回执原文 → 写入时段内借贷不平的别人的单那一句（同 `push.unbalanced.note_of`）；没有回空。"""
+    import json
+
+    from pearnly_core.express_rules.push.common import unbalanced_vouchers
+
+    try:
+        body = json.loads(response) if isinstance(response, str) and response else {}
+    except ValueError:
+        return ""
+    numbers = unbalanced_vouchers(body.get("meta") if isinstance(body, dict) else None)
+    if not numbers:
+        return ""
+    from pearnly_core.assistant import direct_push
+
+    return direct_push.unbalanced_note(numbers)
 
 
 __all__ = ["direction_of", "ENTERED", "FAILED", "HELD", "QUEUED", "confirm", "edit", "intake", "result", "review", "uploads"]

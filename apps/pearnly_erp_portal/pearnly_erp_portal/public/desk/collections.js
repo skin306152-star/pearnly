@@ -80,7 +80,9 @@
 				shown("docnum", data.ledger === "mrerp" ? __("MR.ERP No.") : __("Express No."), data.docnum),
 				shown("book", __("Account Set"), data.book),
 				shown("total", __("Total"), money(data.total)),
-				...(data.reason_text || voided?.text ? [shown("reason", __("Reason"), voided?.text || data.reason_text, "Small Text")] : []),
+				// 写入时段内 Express 有别人的单分录缺失 / 借贷不平（`collection.service._unbalanced`，已翻好的一句）：已写入的单没有原因，放在同一格
+				...(data.reason_text || voided?.text ? [shown("reason", __("Reason"), voided?.text || data.reason_text, "Small Text")]
+					: data.express_unbalanced ? [shown("reason", __("Note"), data.express_unbalanced, "Small Text")] : []),
 				{fieldtype: "Section Break"},
 				{fieldtype: "Table", fieldname: "invoices", label: __("Invoices"), cannot_add_rows: true,
 					cannot_delete_rows: true, in_place_edit: false, read_only: 1,

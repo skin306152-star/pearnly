@@ -446,6 +446,8 @@ def push(tool_input) -> str:
     out = {"document": document, "status": result, "collection": view}
     if result == ENTERED:
         out["docnum"] = view["docnum"]
+        if view.get("express_unbalanced"):
+            out["express_unbalanced"] = view["express_unbalanced"]  # 写入时段内 Express 有别人的单借贷不平：照这句告诉人
     elif result in (FAILED, direct_push.UNCONFIRMED):
         out["reason"] = view["reason"]
         if result == direct_push.UNCONFIRMED:

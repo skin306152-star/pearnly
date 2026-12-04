@@ -443,7 +443,8 @@ def result(ctx, doc_ids) -> dict:
         text = outcome.get("reason") or (outcome.get("note") if person else "")
         rows.append({"doc_id": doc_id, "status": status, "document": document, "doctype": NUMBERED[record.direction][0],
                      **({"docnum": outcome["docnum"]} if outcome.get("docnum") else {}),
-                     **({"reason_text": text} if text else {}), **({"wait": False} if person else {})})
+                     **({"reason_text": text or outcome.get("express_unbalanced")}
+                        if text or outcome.get("express_unbalanced") else {}), **({"wait": False} if person else {})})
     _numbers(rows)
     return {"rows": rows, "wait": wait}
 

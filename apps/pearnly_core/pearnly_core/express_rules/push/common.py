@@ -531,6 +531,13 @@ APPROVAL_META = "approval"
 # 写成了、但有几格科目余额没标「待重算」（CC 桌面版 ``glbal_mark``：GLBAL 行不存在、下一年度、这一期还没算过等没有证据的情形）：
 # ``meta.glbal_unmarked = ["科目|部门|期: 原因", …]``。这张单的金额要在 Express 里跑一次重算才进科目余额与试算表。
 GLBAL_UNMARKED_META = "glbal_unmarked"
+# 收款共享增量写（CC 桌面版 ``dbf_receipt``，12-03 照写）：写入时段内 Express 新存的凭证借贷不平，回执 ``notes.express_unbalanced =
+# ["凭证号: Dr x Cr y", …]``，留作 ``meta.express_unbalanced``。我们这张单已读回核对；不平的单要人在 Express 里看。
+EXPRESS_UNBALANCED_META = "express_unbalanced"
+# 写入时段内 Express 抢不到分录表锁、整张单的分录静默丢掉（GLJNL 有凭证头、GLJNLIT 一行没有，12-04 照写实测）：
+# ``notes.express_no_lines = ["凭证号", …]``（也可带「: 说明」）。与借贷不平同一处展示、同一句。
+EXPRESS_NO_LINES_META = "express_no_lines"
+EXPRESS_VOUCHER_NOTES = (EXPRESS_UNBALANCED_META, EXPRESS_NO_LINES_META)
 _CHOICE_TEXT = {"name": 200, "stkcod": 40, "balance": 30}
 _CHOICE_UNIT_TABLE_MAX = 400
 OPERATOR_DOC_TYPE_MAX = 10
@@ -792,11 +799,35 @@ def sanitize_push_meta(raw: Any) -> Dict[str, Any]:
         out[SHORTAGES_META] = shortages
     if raw.get(APPROVAL_META) is True:
         out[APPROVAL_META] = True
+    for key in EXPRESS_VOUCHER_NOTES:
+        vouchers = notes.get(key) if isinstance(notes, dict) else None
+        if isinstance(vouchers, list):
+            kept = [str(x).strip()[:80] for x in vouchers[:_META_MAX_LIST] if isinstance(x, str) and x.strip()]
+            if kept:
+                out[key] = kept
     unmarked = raw.get(GLBAL_UNMARKED_META)
     if isinstance(unmarked, list):
         kept = [str(x).strip()[:80] for x in unmarked[:_META_MAX_LIST] if isinstance(x, str) and x.strip()]
         if kept:
             out[GLBAL_UNMARKED_META] = kept
+    return out
+
+
+def unbalanced_vouchers(meta: Any) -> List[str]:
+    """回执里写入时段内 Express 存坏了的他人凭证号（借贷不平 ``express_unbalanced`` + 分录缺失 ``express_no_lines``，合并、去重、
+    保序）：净化后的顶层，或原样回执的 ``notes`` 里（ERP 写账件存原样回执）。每条 ``"凭证号: …"`` 取冒号前；认不出回空列表。"""
+    if not isinstance(meta, dict):
+        return []
+    notes = meta.get("notes") if isinstance(meta.get("notes"), dict) else {}
+    out: List[str] = []
+    for key in EXPRESS_VOUCHER_NOTES:
+        found = meta.get(key)
+        if not isinstance(found, list):
+            found = notes.get(key)
+        for item in (found if isinstance(found, list) else [])[:_META_MAX_LIST]:
+            number = item.split(":", 1)[0].strip()[:40] if isinstance(item, str) else ""
+            if number and number not in out:
+                out.append(number)
     return out
 
 

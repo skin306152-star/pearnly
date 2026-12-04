@@ -646,6 +646,10 @@
 				$("<button type='button' class='btn btn-xs btn-default ml-2'>").text(__("cowork.push.withdraw"))
 					.on("click", event => void withdraw(record, $(event.currentTarget))).appendTo(row);
 			} else if (waiting) $("<div class='form-message blue'>").text(waiting).appendTo(wrapper);
+			// 写入时段内 Express 有别人的单存成借贷不平（服务端 `push.unbalanced.mark` 已翻好的一句）：黄条照实说
+			if (pushed === "success" && record?.push_unbalanced) {
+				$("<div class='form-message yellow'>").text(record.push_unbalanced).appendTo(wrapper);
+			}
 			if ((record?.last_push_reason && (pushed === "manual" || !pushed)) || many) {
 				const reason = String(record.last_push_reason || ACCOUNT_SET_AMBIGUOUS);
 				// 结果不明（服务端按推送记录判的 `push_unknown`，同录入列表；旧码照旧认）：黄条、先写「结果不明」，给「核对」（11-25）

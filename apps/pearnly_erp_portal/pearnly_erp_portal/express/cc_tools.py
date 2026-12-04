@@ -239,6 +239,11 @@ def _outcome(kind, name) -> dict:
             out["mismatch"] = True  # 写进去了，但电脑读回核对不上
         if state == contracts.HANDLED:
             out["handled"] = True  # 人在 Express 里手工处理的
+        from pearnly_erp_portal.express import desktop
+
+        unbalanced = desktop.unbalanced_note(row.ledger_job)
+        if unbalanced:
+            out["express_unbalanced"] = unbalanced  # 写入时段内 Express 有别人的单存成借贷不平：照这句告诉人
         return out
     if state == contracts.QUEUED:
         out = {"status": direct_push.QUEUED}
@@ -883,6 +888,7 @@ GUIDANCE = [
     direct_push.GUIDANCE_BAHT,
     direct_push.GUIDANCE_TABLE_ROWS,
     direct_push.GUIDANCE_ENTERED_ONLY_BY_RECEIPT,
+    direct_push.GUIDANCE_UNBALANCED,
     # 用户按单号、对方、金额、日期说是哪几张（与 Cowork 同一句，盘点 2026-11-08 P1-3）：ERP 列单的搜索认单号、对方、税号、Express 单号
     direct_push.guidance_find_documents("erp_list_documents"),
     direct_push.cc_desktop("writes ERP documents into Express"),

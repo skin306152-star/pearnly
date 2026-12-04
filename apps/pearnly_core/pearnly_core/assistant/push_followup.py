@@ -80,9 +80,10 @@ def _in_lang(user):
         frappe.local.lang = previous
 
 
-def tell(product, record, entered: bool, ledger: str, docnum="", reason="", explain=None) -> bool:
+def tell(product, record, entered: bool, ledger: str, docnum="", reason="", explain=None, unbalanced=()) -> bool:
     """这张的结论到了：记过的就在那段对话里补一句（同一张只补一次），回是否发了。没记过（不是在对话里推的、
-    工具里已经等到结论、缓存过期）不发。``explain``：产品把存的原因写成一句话的函数，按收件人的语言调用。"""
+    工具里已经等到结论、缓存过期）不发。``explain``：产品把存的原因写成一句话的函数，按收件人的语言调用。
+    ``unbalanced``：写入时段内 Express 存成借贷不平的别人的凭证号（`common.unbalanced_vouchers`），写进去了时另起一行照实说。"""
     key, cache = _key(product, record), _cache()
     found = cache.get_value(key) if cache is not None else None
     if not isinstance(found, dict) or not found.get("user") or not found.get("session"):
@@ -97,6 +98,10 @@ def tell(product, record, entered: bool, ledger: str, docnum="", reason="", expl
         if entered:
             text = _("{0} is entered in {1}: {2}").format(label, ledger, docnum) if docnum else \
                 _("{0} is entered in {1}").format(label, ledger)
+            if unbalanced:
+                from pearnly_core.assistant import direct_push
+
+                text = "\n".join(part for part in (text, direct_push.unbalanced_note(unbalanced)) if part)
         else:
             text = _("{0} is not entered in {1}: {2}").format(label, ledger, reason) if reason else \
                 _("{0} is not entered in {1}").format(label, ledger)

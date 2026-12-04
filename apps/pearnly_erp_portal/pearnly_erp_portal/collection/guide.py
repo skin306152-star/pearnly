@@ -501,6 +501,8 @@ def result(ctx, draft) -> dict:
         out.update(wait=True, express_wait=bool(waiting))
     if status in ("failed", "unconfirmed"):
         out["reason_text"] = view.get("reason_text") or ""
+    if view["status"] == contracts.WRITTEN and view.get("express_unbalanced"):
+        out["reason_text"] = view["express_unbalanced"]  # 写入时段内 Express 有别人的单借贷不平：照实说
     if view.get("mrerp_voided"):
         # 已写进 MR.ERP 后撤回：单号、在哪个菜单作废、冲过的发票，与要不要重录那一问（同收款页、CC 收款工具）
         out.update(docnum=view["mrerp_voided"]["docnum"], reason_text=view["mrerp_voided"]["text"],

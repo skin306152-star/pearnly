@@ -411,15 +411,17 @@ def acknowledge(context, body):
         return _value(queue_contracts.ack_response, result)
 
 
-def _follow_up(row, result):
+def _follow_up(row, result, meta=None):
     """对话里推的这张到点没等到结论（推送工具记下了）：结论到了在那段对话里补一句（11-08 生产第 9 条，``push_followup``）。"""
     try:  # 只是补一句：出错只记日志，不影响这次回执
         from pearnly_core.assistant import push_followup
         from pearnly_cowork.push import export_facts
 
+        from pearnly_core.express_rules.push.common import unbalanced_vouchers
+
         push_followup.tell('cowork', row.name, result.get('status') == 'success', 'Express',
                            docnum=result.get('external_docnum') or '', reason=result.get('reason') or '',
-                           explain=export_facts.reason_text)
+                           explain=export_facts.reason_text, unbalanced=unbalanced_vouchers(meta))
     except Exception:
         frappe.log_error(title='Push follow-up failed')
 
@@ -432,7 +434,7 @@ def _after_ack(row, delivery, request, result):
       stale、要它整份重报，单子已回到排队，下次交给别的电脑。"""
     device = credentials.device_of(delivery.credential_id) or delivery.credential_id
     if result.get('status') in ('success', 'manual'):
-        _follow_up(row, result)
+        _follow_up(row, result, request.get('meta'))
     if mrerp_jobs.is_job(row):
         # MR.ERP 代录单（不论经 Express 密钥还是它自己那条 MR.ERP 连接的密钥领的）：这批再没有排着 / 领着的单就放开账号
         # （ADR-026 第 8 条）；没有 Express 账套登记要记。Express 记录从来不是 MR.ERP 代录单，走下面原来那条

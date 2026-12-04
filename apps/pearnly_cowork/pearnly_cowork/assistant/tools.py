@@ -176,6 +176,7 @@ GUIDANCE = [
     # 残行，还把 RR690903-001（赊购）照自己先前的说法写成 HP690903-001 现购。表格、清单里的每一格都从这一轮工具结果里这张单的那一项抄
     direct_push.GUIDANCE_TABLE_ROWS,
     direct_push.GUIDANCE_ENTERED_ONLY_BY_RECEIPT,
+    direct_push.GUIDANCE_UNBALANCED,
     CC_DESKTOP,
     MRERP_GUIDANCE,
     direct_push.guidance_troubleshooting("cowork_pending"),
@@ -1178,6 +1179,9 @@ def _concluded(item, outcome) -> bool:
             item["docnum"] = outcome["docnum"]
         if outcome.get("written"):
             item["written"] = outcome["written"]  # 现购 / 赊购、哪层定的、记的科目（验收 F19）
+            if outcome["written"].get("express_unbalanced"):
+                # 写入时段内 Express 有别人的单借贷不平：照这句告诉人（`push.unbalanced`）
+                item["express_unbalanced"] = outcome["written"]["express_unbalanced"]
     elif status == "manual" and str(outcome.get("reason") or "").startswith(MRERP_AMOUNT_MISMATCH + ":"):
         # 写进了 MR.ERP、金额与单据不符（`push.mrerp.runner`）：单号照给，告诉用户去 MR.ERP 改那一张，别再录
         item.update(status="entered_amount_differs", reason=_reason(outcome.get("reason")),

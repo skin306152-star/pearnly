@@ -43,7 +43,46 @@ def job_changed(view):
         from pearnly_erp_portal.collection import push as collection_push
 
         collection_push.job_changed(view)  # 收款（RE）：记回收款记录
-        return
-    from pearnly_erp_portal.express import push
+    else:
+        from pearnly_erp_portal.express import push
 
-    push.job_changed(view)
+        push.job_changed(view)
+    _note_unbalanced(view)
+
+
+def _note_unbalanced(view) -> None:
+    """写成了、写入时段内 Express 有别人的单存成借贷不平（`jobs.view` 的 ``unbalanced``）：在来源单据时间线上记一句原生评论
+    （网页单据页由时间线带出，同「已在 Express 手工处理」那条）。同一句已记过的不再记（回执重放、结论重记）。"""
+    from pearnly_core.assistant import direct_push
+
+    doctype, name = view.get("source_doctype"), view.get("source_name")
+    text = direct_push.unbalanced_note(view.get("unbalanced")) if view.get("status") == "success" else ""
+    if not text or not doctype or not name or not frappe.db.exists(doctype, name):
+        return
+    if frappe.db.exists("Comment", {"reference_doctype": doctype, "reference_name": name, "comment_type": "Comment",
+                                    "content": text}):
+        return
+    frappe.get_doc(doctype, name).add_comment("Comment", text)
+
+
+JOB = "Pearnly CC Job"  # = `pearnly_core.cc_desktop.documents.JOB`（不导入：那个模块带框架模型）
+
+
+def unbalanced_note(job) -> str:
+    """这件写账回执里写入时段内借贷不平的别人的单 → 一句（对话回执、引导卡结果、LINE 用）；没有回空。"""
+    import json
+
+    from pearnly_core.express_rules.push.common import unbalanced_vouchers
+
+    row = frappe.db.get_value(JOB, job, ["status", "meta_json"], as_dict=True) if isinstance(job, str) and job else None
+    if not isinstance(row, dict) or row.get("status") != "success" or not isinstance(row.get("meta_json"), str):
+        return ""
+    try:
+        numbers = unbalanced_vouchers(json.loads(row["meta_json"] or "{}"))
+    except ValueError:
+        return ""
+    if not numbers:
+        return ""
+    from pearnly_core.assistant import direct_push
+
+    return direct_push.unbalanced_note(numbers)

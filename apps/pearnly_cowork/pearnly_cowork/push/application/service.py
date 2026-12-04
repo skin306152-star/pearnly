@@ -1172,6 +1172,14 @@ def _entered(row, rules_now=None):
     automation = target.get("automation") if isinstance(target, dict) else None
     if isinstance(automation, dict):
         item["automation"] = {key: automation.get(key) for key in ("class", "tier", "trigger", "reasons")}
+    # 写入时段内 Express 有别人的单存成借贷不平（`push.unbalanced`）：给 CC 那一句，照实告诉人去 Express 重新保存
+    from pearnly_core.express_rules.push.common import unbalanced_vouchers
+
+    numbers = unbalanced_vouchers(response.get("meta") if isinstance(response, dict) else None)
+    if numbers:
+        from pearnly_core.assistant import direct_push
+
+        item["express_unbalanced"] = direct_push.unbalanced_note(numbers)
     state = str(getattr(row, "verify_state", None) or "")
     if state:
         checked = _loads(getattr(row, "verify_json", None))
