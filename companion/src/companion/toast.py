@@ -56,8 +56,12 @@ def show(title: str, body: str, tag: str = "", on_click=None, silent: bool = Fal
         if silent:
             toast.audio = windows_toasts.ToastAudio(silent=True)   # 账户静音：弹但不响（同页面通知的 silent）
         if on_click is not None:
-            toast.on_activated = lambda _args, hook=on_click: _run(hook)
+            toast.on_activated = lambda _args, hook=on_click, name=clean: _clicked(name, hook)
+        # 点了却没进 on_activated 时（系统不认这个应用编号会改报「已关闭」），日志里看得出是哪一种
+        toast.on_dismissed = lambda args, name=clean: log.info("应用通知关闭（%s）：%s", _reason(args), name)
+        toast.on_failed = lambda args, name=clean: log.info("应用通知失败：%s %s", name, args)
         _get_toaster(windows_toasts).show_toast(toast)
+        log.info("应用通知已发：%s（%s）", clean or "-", "可点" if on_click is not None else "不可点")
         return True
     except Exception as exc:
         log.info("Windows 应用通知发送失败，改用托盘气泡：%s", exc)
@@ -70,6 +74,18 @@ def _tag(tag) -> str:
     if len(value) <= TAG_MAX:
         return value
     return "h:" + hashlib.sha256(value.encode("utf-8")).hexdigest()[:40]
+
+
+def _clicked(name: str, hook) -> None:
+    log.info("应用通知被点：%s", name or "-")
+    _run(hook)
+
+
+def _reason(args) -> str:
+    try:
+        return str(getattr(args, "reason", args))
+    except Exception:  # noqa: BLE001
+        return "?"
 
 
 def _run(hook) -> None:

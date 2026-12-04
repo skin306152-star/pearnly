@@ -12127,8 +12127,11 @@ assert.match(pageDeviceId("x".repeat(64)), /^[A-Za-z0-9_-]{1,64}$/);
         # 回复完成改由服务端判（12-04 E12：切走 / 最小化不弹）：页面不再自己只盯当前对话，收到 pearnly.reply_done 才弹，正看着那段不弹
         self.assertNotIn("wasRunning", desktop)
         self.assertIn("onReplyDone((session, done) => {\n        if (session && isViewing(session)) return;", desktop)
-        self.assertIn("if (!isDesktopApp() && document.hasFocus()) return;", desktop)
+        self.assertIn("if (document.hasFocus()) return;\n        void muted().then(show);", desktop)   # 浏览器：前台不弹
         self.assertIn("showNote(done.title || APP_NAME, done.text, done.id,", desktop)
+        # CC 桌面版：经桥交托盘弹（窗口最小化时网页通知弹不出，12-04 真机）；旧版桌面端不认就退回网页通知
+        self.assertIn('api?.call("reply_done", { reply: done.id, session, title: done.title, text: done.text, silent })', desktop)
+        self.assertIn(".then((result) => (result?.ok ? undefined : show(silent)))", desktop)
         self.assertIn("if (notice.session && isViewing(notice.session)) return;", desktop)
         activity = read("lib/managed-agents/activity.ts")
         self.assertIn("return !!sessionId && sessionId === active && chatView && lookingHere();", activity)

@@ -130,3 +130,20 @@ def test_the_page_tells_which_conversation_is_open_and_whether_it_is_seen():
     assert json.loads(bridge.call("attention_seen", json.dumps({"session": "s-1", "visible": True}))) == {"ok": True}
     bridge.call("attention_seen", json.dumps({"session": "", "visible": "yes"}))  # 不是真布尔的当看不见
     assert seen == [("s-1", True), ("", False)]
+
+
+def test_the_page_hands_reply_done_to_the_tray():
+    # 12-04 E12 真机：窗口最小化时网页通知弹不出、只等心跳（23–67 秒）。页面收到服务端的回复完成就经桥交托盘弹
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    got = []
+    bridge = TomoBridge(_Settings(), allowed=lambda: True, window=lambda: None, set_lang=lambda _l: None,
+                        on_reply_done=lambda item, silent: got.append((item, silent)))
+    reply = {"reply": "reply:s1:1", "session": "s1", "title": "T", "text": "done", "silent": True}
+    assert json.loads(bridge.call("reply_done", json.dumps(reply))) == {"ok": True}
+    assert got == [({"id": "reply:s1:1", "session": "s1", "title": "T", "text": "done"}, True)]
+    # 不是回复完成的编号、没有对话：不交（页面退回网页通知）
+    assert json.loads(bridge.call("reply_done", json.dumps({**reply, "reply": "notice:1"}))) == {"ok": False}
+    assert json.loads(bridge.call("reply_done", json.dumps({**reply, "session": ""}))) == {"ok": False}
+    assert len(got) == 1

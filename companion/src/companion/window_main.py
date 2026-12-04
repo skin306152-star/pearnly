@@ -163,6 +163,7 @@ class WindowController(QObject):
         elif op == "ask":
             window.ask(str(message.get("text") or ""))
         elif op == "open_conversation":
+            log.info("托盘要打开对话")
             window.open_conversation(str(message.get("url") or ""), str(message.get("session") or ""))
         elif op == "open_settings":
             window.open_settings(str(message.get("section") or ""))

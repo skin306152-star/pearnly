@@ -20,6 +20,8 @@ import time
 from collections import OrderedDict
 from pathlib import Path
 
+from urllib.parse import urlsplit
+
 from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
@@ -651,6 +653,7 @@ class TrayApp(QObject):
         from . import tomo_links
 
         url = tomo_links.conversation_url(site, session, view)
+        log.info("点开对话：%s", "有地址" if url else "没有地址，只打开窗口")
         if not url:
             self.open_tomo()
             return
@@ -694,6 +697,7 @@ class TrayApp(QObject):
                     fresh.append(item)
             except Exception:
                 log.exception("回复完成通知失败")
+        log.info("回复完成：收到 %d 条，弹 %d 条", len(items or []), len(fresh))
         if not fresh:
             return
         try:
@@ -745,6 +749,7 @@ class TrayApp(QObject):
 
     def _on_toast_clicked(self, action) -> None:
         """点了 Windows 应用通知（已回到界面线程）：和点托盘气泡一样执行它的动作。"""
+        log.info("点了通知：执行它的动作")
         if getattr(self, "_message_action", None) is action:
             self._message_action = None   # 点过了：「有新版本」不再为它压着
         try:
@@ -776,6 +781,7 @@ class TrayApp(QObject):
 
     def _on_window_notify(self, message: dict) -> None:
         """窗口里要弹的系统通知：在这里弹（按 notice:<编号> 去重同前）；点了「在文件夹中显示」这里自己做，其余转回窗口。"""
+        log.info("窗口转来通知：%s", str(message.get("tag") or "")[:80])
         path = str(message.get("reveal") or "")
         click = str(message.get("click") or "")
         if path:
@@ -818,11 +824,17 @@ class TrayApp(QObject):
             allowed=lambda: host.connected and tomo_links.is_chat(self._page_url()),
             window=lambda: None, set_lang=self._set_lang, page_url=self._page_url, pick=host.pick,
             # 要人输账号密码的原生小窗也请窗口进程弹（以 CC 窗口为父、置前；托盘弹的会落在 CC 后面，11-23 用户）
-            ask_login=host.login, on_attention=self._attention_seen)
+            ask_login=host.login, on_attention=self._attention_seen, on_reply_done=self._reply_from_page)
         # 桥的两个信号交给窗口进程里的页面（窗口没开就不发）
         self._bridge.changed.connect(lambda: host.send("changed"))
         self._bridge.done.connect(lambda job, result: host.send("done", job=job, result=result))
         return self._bridge
+
+    def _reply_from_page(self, item: dict, silent: bool) -> None:
+        """对话页经桥转来的回复完成（12-04 E12：窗口最小化时页面被暂停，网页通知弹不出、原来要等心跳）：同心跳带回的一样弹。"""
+        parts = urlsplit(self._page_url() or "")
+        site = f"{parts.scheme}://{parts.netloc}" if parts.scheme and parts.netloc else ""
+        self.away_arrived.emit(site, [item], bool(silent))
 
     def _attention_seen(self, session: str, visible: bool) -> None:
         """对话页报来的「开着哪段对话、看不看得见」（1.12.23 ⑨）。"""

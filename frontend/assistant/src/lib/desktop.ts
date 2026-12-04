@@ -115,18 +115,28 @@ export function useDesktopBridge(
   }, [aui]);
 
   // 回复完成：服务端在一轮结束时判有没有人看着那段对话（任一设备），没人看才推来（attention.reply_done，12-04 E12）。
-  // 不再只盯当前对话：切到别的对话、标签页藏起来都照弹；本页正看着那段（刚切回来）不弹。CC 桌面版页面被暂停时由托盘按心跳弹，
-  // 同一条按 reply:编号 去重。
+  // 不再只盯当前对话：切到别的对话、标签页藏起来都照弹；本页正看着那段（刚切回来）不弹。
+  // CC 桌面版：经桥交托盘弹（reply_done，同心跳带回的那条按 reply:编号 去重）——窗口最小化时页面被暂停，网页通知弹不出、
+  // 原来只能等下一次心跳（12-04 真机 23–67 秒）；旧版桌面端不认这个方法时照旧弹网页通知。
   useEffect(
     () =>
       onReplyDone((session, done) => {
         if (session && isViewing(session)) return;
         // 多台电脑 / 多个标签页：只在完成那一刻这个人最后在用的那页弹（服务端带 device；没记过在用哪台为空，都弹）
         if (done.device && done.device !== reportingDevice()) return;
+        const show = (silent: boolean) =>
+          showNote(done.title || APP_NAME, done.text, done.id, session ? deepLink(session) : "/assistant", undefined, silent);
+        if (isDesktopApp()) {
+          void muted().then((silent) =>
+            desktop()
+              .then((api) => api?.call("reply_done", { reply: done.id, session, title: done.title, text: done.text, silent }))
+              .then((result) => (result?.ok ? undefined : show(silent)))
+              .catch(withReport(() => show(silent), "desktop")));
+          return;
+        }
         // 浏览器：页面在前台不弹（侧栏有圆点）；回复完成不推手机 / 浏览器推送，所以开没开推送都由这里弹
-        if (!isDesktopApp() && document.hasFocus()) return;
-        void muted().then((silent) =>
-          showNote(done.title || APP_NAME, done.text, done.id, session ? deepLink(session) : "/assistant", undefined, silent));
+        if (document.hasFocus()) return;
+        void muted().then(show);
       }),
     [],
   );

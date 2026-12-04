@@ -510,6 +510,7 @@ class TomoWindow(QMainWindow):
             n.click()
 
         # 带上网页通知的 tag：对话提醒（notice:<编号>）页面实时收到一次、文件夹同步又带来一次，托盘只弹一次
+        log.info("网页通知：%s", str(notification.tag() or "")[:80])
         self._notify(notification.title() or "CC", notification.message(), clicked, tag=notification.tag())
 
     def _download(self, request: QWebEngineDownloadRequest) -> None:

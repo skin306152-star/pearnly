@@ -109,6 +109,7 @@ class TomoBridge(QObject):
                  set_lang: Callable[[str], None], page_url: Callable[[], str] = lambda: "",
                  pick: Optional[Callable[[str, str], str]] = None,
                  on_attention: Callable[[str, bool], None] = lambda _session, _visible: None,
+                 on_reply_done: Callable[[dict, bool], None] = lambda _item, _silent: None,
                  cloud_links: Optional[Callable[[], object]] = None,
                  cloud_new: Optional[Callable[[], object]] = None,
                  session_rdp: Optional[Callable[[], object]] = None,
@@ -133,6 +134,8 @@ class TomoBridge(QObject):
         self._probes = Probes()
         # 对话页报「现在开着哪段对话、看不看得见」（1.12.23 ⑨）：托盘据此判这条对话提醒要不要弹
         self._on_attention = on_attention
+        # 页面收到的「回复完成」（12-04 E12）：交托盘弹（窗口最小化时网页通知弹不出）
+        self._on_reply_done = on_reply_done
         # 本机的云端连接（cloud_link.link_store.LinkStore，没有云端连接回 None）；测试注入
         self._cloud_links = cloud_links or _cloud_store
         # 还没有云端连接时新建一份（不建文件，存的时候才写）、本机 TSplus 的 Session.rdp；测试注入
@@ -195,6 +198,15 @@ class TomoBridge(QObject):
                 from . import away
 
                 away.set_device(str(args.get("device")))
+            return {"ok": True}
+        if method == "reply_done":
+            # 页面收到服务端推来的回复完成（编号 reply:…）：交托盘弹——同心跳带回的那条按编号只弹一次、正看着那段不弹、静音不响
+            item = {"id": str(args.get("reply") or "")[:200], "session": str(args.get("session") or "")[:200],
+                    "title": str(args.get("title") or "")[:140], "text": str(args.get("text") or "")[:200]}
+            if not item["id"].startswith("reply:") or not item["session"]:
+                return {"ok": False}
+            log.info("页面转来回复完成：%s", item["id"])
+            self._on_reply_done(item, args.get("silent") is True)
             return {"ok": True}
         if method == "lang":
             if lang in LANGS:

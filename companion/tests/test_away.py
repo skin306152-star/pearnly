@@ -66,3 +66,20 @@ def test_the_page_device_comes_through_the_bridge():
 
     bridge = (Path(__file__).resolve().parents[1] / "src/companion/tomo_bridge.py").read_text(encoding="utf-8")
     assert 'away.set_device(str(args.get("device")))' in bridge
+
+
+def test_a_reply_from_the_page_pops_through_the_same_tray_path(monkeypatch):
+    # 页面经桥转来的回复完成：站点取页面地址，交 away_arrived（界面线程弹，与心跳带回的同一条按编号去重）
+    from PySide6.QtWidgets import QApplication
+
+    from src.companion.gui_tray import TrayApp
+
+    QApplication.instance() or QApplication([])
+    app = TrayApp.__new__(TrayApp)
+    QObjectInit = __import__("PySide6.QtCore", fromlist=["QObject"]).QObject.__init__
+    QObjectInit(app)
+    got = []
+    app.away_arrived.connect(lambda site, items, muted: got.append((site, items, muted)))
+    app._page_url = lambda: "https://acme.example/assistant?session=s1"
+    app._reply_from_page({"id": "reply:s1:1", "session": "s1"}, True)
+    assert got == [("https://acme.example", [{"id": "reply:s1:1", "session": "s1"}], True)]
