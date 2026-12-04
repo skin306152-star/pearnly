@@ -509,3 +509,57 @@ def test_old_voucher_heads_before_the_window_are_not_reported_and_a_quiet_book_r
     monkeypatch.setattr(W, "apply", express_saves_meanwhile)
     applied = _write_one(folder, "RR2")
     assert W.NOTE_EXPRESS_NO_LINES not in applied.notes and "missing" in marked
+
+
+def test_an_old_document_express_edited_is_settled_by_the_index_not_reported(tmp_path, monkeypatch):
+    """真账套 TEST RR0000110：Express 改旧单把一行分录追加在 745 行之后；回看 300 行取不全，按索引裁定后是平的，不报。"""
+    from companion import cdx_lookup
+
+    folder = _journal(tmp_path)
+    _add(folder, "GLJNLIT", {"VOUCHER": "RR110", "TRNTYP": "0", "AMOUNT": 40})
+    _add(folder, "GLJNLIT", {"VOUCHER": "RR110", "TRNTYP": "1", "AMOUNT": 42.8})
+    for i in range(W.VOUCHER_BACK + 5):
+        _add(folder, "GLJNLIT", {"VOUCHER": f"F{i}", "TRNTYP": "0" if i % 2 else "1", "AMOUNT": 1})
+        _add(folder, "GLJNLIT", {"VOUCHER": f"F{i}", "TRNTYP": "1" if i % 2 else "0", "AMOUNT": 1})
+    monkeypatch.setattr(W.time, "sleep", lambda s: None)
+    asked = []
+
+    def find_many(account_dir, table, field, values, **kw):
+        asked.append((table, tuple(values)))
+        return {v: [2, 3, W.row_count(folder, "GLJNLIT")] for v in values}   # 2、3 行在回看段外，最后一行是新追加的税行
+
+    monkeypatch.setattr(cdx_lookup, "find_many", find_many)
+    real = W.apply
+
+    def express_edits_meanwhile(account_dir, ops):
+        applied = real(account_dir, ops)
+        _add(folder, "GLJNLIT", {"VOUCHER": "RR110", "TRNTYP": "0", "AMOUNT": 2.8})
+        return applied
+
+    monkeypatch.setattr(W, "apply", express_edits_meanwhile)
+    applied = _write_one(folder, "RR1")
+    assert W.NOTE_EXPRESS_UNBALANCED not in applied.notes and ("GLJNLIT", ("RR110",)) in asked
+
+
+def test_lines_whose_head_is_far_back_are_settled_by_the_head_index(tmp_path, monkeypatch):
+    from companion import cdx_lookup
+
+    folder = _heads_book(tmp_path)
+    for i in range(W.HEAD_BACK + 5):
+        _add(folder, "GLJNL", {"VOUCHER": f"H{i}", "CREBY": "X"})
+    monkeypatch.setattr(W.time, "sleep", lambda s: None)
+    monkeypatch.setattr(cdx_lookup, "find_many", lambda account_dir, table, field, values, **kw: {v: [1] for v in values}
+                        if table == "GLJNL" else None)   # 第 1 行就是 HS0000063 的头
+    real = W.apply
+
+    def express_adds_lines_to_an_old_voucher(account_dir, ops):
+        applied = real(account_dir, ops)
+        _add(folder, "GLJNLIT", {"VOUCHER": "HS0000063", "TRNTYP": "0", "AMOUNT": 1})
+        _add(folder, "GLJNLIT", {"VOUCHER": "HS0000063", "TRNTYP": "1", "AMOUNT": 1})
+        return applied
+
+    monkeypatch.setattr(W, "apply", express_adds_lines_to_an_old_voucher)
+    assert W.NOTE_EXPRESS_NO_LINES not in _write_one(folder, "RR1").notes
+    monkeypatch.setattr(cdx_lookup, "find_many", lambda *a, **k: None)   # 用不了索引：往前读到 HEAD_DEEP 行，照样找到头
+    monkeypatch.setattr(W, "apply", express_adds_lines_to_an_old_voucher)
+    assert W.NOTE_EXPRESS_NO_LINES not in _write_one(folder, "RR2").notes

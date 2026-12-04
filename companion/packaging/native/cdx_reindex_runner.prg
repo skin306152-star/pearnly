@@ -220,6 +220,11 @@ STATIC PROCEDURE Rows(cDir, cQueries)
          ENDIF
       RECOVER USING oErr
          Out("notag|" + aParts[ 2 ] + "|" + oErr:Description)
+         IdxRelease()                              // 查询半中出错：先放这张表的读锁（下一条查询再加），并关掉它丢掉半截的锁计数
+         IF Select(cTable) > 0
+            dbSelectArea(cTable)
+            dbCloseArea()
+         ENDIF
       END SEQUENCE
    NEXT
    IdxRelease()
@@ -300,7 +305,6 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
             ENDIF
          ENDIF
       NEXT
-      IdxRelease()
       Out("append_us=" + LTrim(Str(Int(QpcUs() - nA0))))
       IF Empty(cFail) .AND. ! Empty(GetEnv("PEARNLY_RUNNER_PAUSE_MS"))
          // 只给两台实测用：①②之间停这么久（量 / 演示 Express 看到半张单、①后崩溃靠撤销日志撤回），产品不设这个变量
@@ -346,7 +350,6 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
    RECOVER USING oErr
       cFail := "error=" + oErr:Description + " op=" + oErr:Operation + " oscode=" + LTrim(Str(oErr:OsCode))
    END SEQUENCE
-   IdxRelease()                                  // 出错跳出时也先放索引锁（撤回前、关表前）
    FClose(nUndo)
    IF Empty(cFail)
       UnlockAll()                                 // 先放②的行锁（行已写回服务器），再关表落盘：落盘不在持锁段里
@@ -533,9 +536,9 @@ STATIC FUNCTION DoErase(cTable, nRec, nOp, nUndo, aDone)
    RETURN { .T., "" }
 
 STATIC PROCEDURE IdxHold(cTable, lWrite)
-   // 这张表的结构化索引（一个 CDX 文件，全部标签共用一把锁）加一次读 / 写锁，到 IdxRelease 才放。
-   // 走 Harbour 自己的 DBOI_READLOCK / DBOI_WRITELOCK：锁偏移同 VFP 方案（与 Express 同位）、加锁后照常核对索引版本、
-   // 别人改过就丢掉缓存；锁内的 SEEK / SKIP / 追加 / 提交只加计数、不再各自加放锁；写锁放开时把改过的页面写回并更新版本号。
+   // 这张表的结构化索引（一个 CDX 文件，全部标签共用一把锁）加一次读锁，到 IdxRelease 才放（只给 ROWS 用；写入照原生逐行加放）。
+   // 走 Harbour 自己的 DBOI_READLOCK：锁偏移同 VFP 方案（与 Express 同位）、加锁后照常核对索引版本、别人改过就丢掉缓存；
+   // 锁内的 SEEK / SKIP 只加计数、不再各自加放锁。
    LOCAL nT
    s_cIdx := ""
    dbSelectArea(cTable)
@@ -564,11 +567,6 @@ STATIC PROCEDURE IdxRelease()
       dbOrderInfo(iif(s_lIdxW, DBOI_WRITELOCK, DBOI_READLOCK), , 1, .F.)
    ENDIF
    Out("idx=" + cTable + ":" + iif(s_lIdxW, "W", "R") + ":" + LTrim(Str(Int(QpcUs() - s_nIdxT))))
-   IF s_lIdxW .AND. Select(cTable) > 0
-      // 放写锁时 Harbour 只给索引文件记「待落盘」（硬提交），真正落盘在这张表下一次提交里；不在这里做就会落到②已有行持锁段里
-      // （提速验收 12-04：已有行持锁因此多约 5 ms）。这时不持任何锁，现在就落盘
-      dbCommit()
-   ENDIF
    RETURN
 
 STATIC PROCEDURE UnlockAll()

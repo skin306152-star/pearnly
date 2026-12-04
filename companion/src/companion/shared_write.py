@@ -423,13 +423,9 @@ def _result(text: str, ops: Sequence[Op]) -> Applied:
     headers = [line[len("hdr="):] for line in text.splitlines() if line.startswith("hdr=")]
     if headers:
         applied.notes["hdr"] = headers
-    # 每张追加表一段索引写锁（idx=表:W:持锁us，含放锁时写回页面；12-04 照写锁窗口）：Express 抢索引锁只试一次，这段越短越好
-    indexes = [line[len("idx="):] for line in text.splitlines() if line.startswith("idx=")]
-    if indexes:
-        applied.notes["idx"] = indexes
     if values.get("held_us"):
-        log.info("[shared-write] rows held %sus, lock retries %s, headers %s, index locks %s", values["held_us"],
-                 values.get("lock_retries", "?"), ";".join(headers), ";".join(indexes))
+        log.info("[shared-write] rows held %sus, lock retries %s, headers %s", values["held_us"], values.get("lock_retries", "?"),
+                 ";".join(headers))
     return applied
 
 
