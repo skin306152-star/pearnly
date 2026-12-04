@@ -44,12 +44,16 @@
 // 拿锁前先探（12-04 主会话定：绝不长时间持着 Express 也要的锁）：Harbour 拿表头 / 索引锁是阻塞等待、不限时（源码 LOCKHANDLER 是
 // TODO），被 Express 占着就一直等——等表头时可能还持着别的锁。所以每次要拿这两把锁之前，先用独立句柄「立即失败」探一下
 // （LockFree：拿到马上放），最多探 s_nLockSecs 秒；一直被占就回「撞上」，按撤销日志撤回、稍后重写，不进 Harbour 的无限等待。
-// 不结束进程（结束可能落在写页面的半中间），外层总时限由 companion 管
+// 不结束进程（结束可能落在写页面的半中间）。一次 APPLY 里所有等锁（探表头 / 索引、等行锁、整批试锁、表头写回）累计最多
+// s_nBudgetSecs 秒（12-04 主会话：保证 runner 自己会结束）；额度用完时剩下的每次只试一次，拿不到就回「撞上」撤回、稍后重写。
+// 撤回另给一份同样的额度（撤回必须走完）。companion 到时限不结束 runner，只记「结果待定」，等它自己结束后按输出与读回定结果
 
 REQUEST DBFCDX
 
 STATIC s_nLog := -1
 STATIC s_nLockSecs := 10
+STATIC s_nBudgetSecs := 30                       // 一次 APPLY（或一次撤回）累计等锁上限（秒）
+STATIC s_nBudgetEnd := 0                         // 这份额度用完的时刻（hb_MilliSeconds）；0 = 不限（ROWS 等只读动作）
 STATIC s_hLocked := { => }                      // PreLockAll 锁住、整批写完才放的行（表:行号）
 STATIC s_nHeld := 0                              // 整批锁全的时刻（微秒，QpcUs），写完输出持锁时长 held_us=
 STATIC s_nHalf := 0                             // 第一行新行写下的时刻（微秒）：到②写完 = Express 可能看到半张单的时长 half_us=
@@ -258,6 +262,7 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
    s_nHeld := 0
    s_nHalf := 0
    s_hHdr := { => }
+   s_nBudgetEnd := hb_MilliSeconds() + s_nBudgetSecs * 1000
    IF cAction == "UNDO"
       aDone := ReadLines(cUndo)
       Out("undone=" + iif(Undo(cDir, aOps, aDone, hHeads), ".T.", ".F."))
@@ -437,8 +442,15 @@ STATIC PROCEDURE OpenTable(cDir, cTable, hHeads, nUndo, aDone)
    ENDIF
    RETURN
 
+STATIC FUNCTION WaitMs()
+   // 这一次等锁最多等多久（毫秒）：单次不超过 s_nLockSecs，也不超过本次额度剩下的；额度用完回 0（只试一次）
+   IF s_nBudgetEnd == 0
+      RETURN s_nLockSecs * 1000
+   ENDIF
+   RETURN Max(0, Min(s_nLockSecs * 1000, s_nBudgetEnd - hb_MilliSeconds()))
+
 STATIC FUNCTION WaitLock(nRec)
-   LOCAL nEnd := hb_MilliSeconds() + s_nLockSecs * 1000
+   LOCAL nEnd := hb_MilliSeconds() + WaitMs()
    DO WHILE .T.
       IF dbRLock(nRec)
          RETURN .T.
@@ -485,8 +497,8 @@ STATIC FUNCTION NumText(nF)
 
 STATIC FUNCTION DoAppend(cTable, aVals, nOp, nUndo, aDone)
    // 追加时不持任何已有行的锁（两段做的第①段）；表头等不到就整批撤回、回「撞上了」由 CC 稍后重写
-   LOCAL nEnd := hb_MilliSeconds() + s_nLockSecs * 1000, i, nF, nRec, nT, nC, aH
-   IF ! LockFree(s_cDir + "\" + cTable + ".DBF", s_nLockSecs * 1000) .OR. ! LockFree(s_cDir + "\" + cTable + ".CDX", s_nLockSecs * 1000)
+   LOCAL nEnd := hb_MilliSeconds() + WaitMs(), i, nF, nRec, nT, nC, aH
+   IF ! LockFree(s_cDir + "\" + cTable + ".DBF", WaitMs()) .OR. ! LockFree(s_cDir + "\" + cTable + ".CDX", WaitMs())
       RETURN { .F., "conflict=header or index busy " + cTable }   // Express 一直占着表头 / 索引：一个字节没写，稍后重写
    ENDIF
    DO WHILE .T.
@@ -509,7 +521,7 @@ STATIC FUNCTION DoAppend(cTable, aVals, nOp, nUndo, aDone)
          FieldPut(nF, Typed(nF, aVals[ i ][ 2 ]))
       ENDIF
    NEXT
-   IF ! LockFree(s_cDir + "\" + cTable + ".CDX", s_nLockSecs * 1000)
+   IF ! LockFree(s_cDir + "\" + cTable + ".CDX", WaitMs())
       RETURN { .F., "conflict=index busy " + cTable }             // 这一行已记进撤销日志：撤回时补值后删除
    ENDIF
    nC := QpcUs()
@@ -540,7 +552,7 @@ STATIC FUNCTION DoErase(cTable, nRec, nOp, nUndo, aDone)
    lWas := Deleted()
    Journal(nUndo, aDone, "X|" + cTable + "|" + LTrim(Str(nRec)) + "|" + LTrim(Str(nOp)) + "|" + iif(lWas, "1", "0"))
    IF ! lWas
-      IF ! LockFree(s_cDir + "\" + cTable + ".CDX", s_nLockSecs * 1000)
+      IF ! LockFree(s_cDir + "\" + cTable + ".CDX", WaitMs())
          RETURN { .F., "conflict=index busy " + cTable }
       ENDIF
       dbDelete()
@@ -597,7 +609,7 @@ STATIC PROCEDURE UnlockAll()
    RETURN
 
 STATIC FUNCTION PreLockAll(cDir, aOps, hHeads, nUndo, aDone)
-   LOCAL aRows := {}, aParts, i, j, nEnd := hb_MilliSeconds() + s_nLockSecs * 1000, nTry := 0, lAll, aVals, nF, nBack
+   LOCAL aRows := {}, aParts, i, j, nEnd := hb_MilliSeconds() + WaitMs(), nTry := 0, lAll, aVals, nF, nBack
    FOR i := 1 TO Len(aOps)
       aParts := hb_ATokens(aOps[i], "|")
       IF aParts[1] $ "SDX"
@@ -745,6 +757,7 @@ STATIC FUNCTION Undo(cDir, aOps, aDone, hHeads)
    // 按撤销日志倒序撤回;每一步都锁行、锁内重读再改。撤不了的步骤记 undo_failed= 并回 .F.
    LOCAL lOk := .T., i, j, aParts, cTable, nRec, aVals, nF, oErr, aOp, aBack
    s_cDir := cDir
+   s_nBudgetEnd := hb_MilliSeconds() + s_nBudgetSecs * 1000   // 撤回另给一份额度：APPLY 因额度用完撞上时也要撤得完
    CLOSE DATABASES
    FOR i := 1 TO Len(aDone)                      // 先取写前表头(日志里最早记的那份),撤完照它写回
       aParts := hb_ATokens(aDone[ i ], "|")
@@ -842,7 +855,7 @@ STATIC FUNCTION ReadHead(cFile)
 
 STATIC PROCEDURE PatchHead(cFile, cHead0)
    // 在表头锁(VFP:0x7FFFFFFE 长 1)内把第 2 字节(年)与第 29 字节(表标志)写回写前的值;行数、月日不动(实验 a0)
-   LOCAL h, nEnd := hb_MilliSeconds() + s_nLockSecs * 1000, c := Space(32)
+   LOCAL h, nEnd := hb_MilliSeconds() + WaitMs(), c := Space(32)
    IF Len(cHead0) != 32 ; RETURN ; ENDIF
    h := FOpen(cFile, FO_READWRITE + FO_SHARED)
    IF h < 0 ; RETURN ; ENDIF
