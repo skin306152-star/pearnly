@@ -142,7 +142,9 @@ class Base(unittest.TestCase):
         if self.second_round and any(i["kind"] == "payment" and i.get("source") == c.REMEMBERED for i in self.items["I:1"]) \
                 and not any(i["kind"] == "account" for i in self.items["I:1"]):
             self.items["I:1"].append(dict(ACCOUNT))  # 付款定了以后账本那边才判得出科目（ERP 收单记录的第二轮）
-        docs = [{"doc_id": d, "direction": self.directions[d], "items": [dict(i) for i in self.items[d]]}
+        stopped = getattr(self, "not_writable", {})   # 单 → 写不了的原因码（没有账套 / 未选账套…）
+        docs = [{"doc_id": d, "state": c.NOT_WRITABLE, "reason": stopped[d], "ref": f"IV{d[-1]}"} if d in stopped
+                else {"doc_id": d, "direction": self.directions[d], "items": [dict(i) for i in self.items[d]]}
                 if d not in self.waiting else {"doc_id": d, "state": c.WAITING, **self._waited(self.waiting[d])}
                 for d in doc_ids if d in self.items]  # 产品只回本人能写、这家公司的单；等电脑读账套的回 waiting 与原因
         return {**c.merge(docs), "company": company, "company_title": "Co",
@@ -160,7 +162,7 @@ class Base(unittest.TestCase):
         held = []
         for doc_id in doc_ids:
             open_items = [i for i in self.items[doc_id] if c.item_key(i["kind"], i["subject"]) not in answered]
-            if open_items:
+            if open_items or doc_id in getattr(self, "not_writable", {}):
                 held.append(doc_id)
             # 点过的记住了：下次判定算已定
             self.items[doc_id] = [{**i, "source": c.REMEMBERED, "value": next(
@@ -631,6 +633,90 @@ class HandOver(Base):
         self.assertRaises(ValueError, run.start, "S1", "purchase", doc_ids=[f"I:{n}" for n in range(201)])
         self.assertRaises(PermissionError, run.start, "S1", "purchase", doc_ids=["I:1", "I:9"])  # 不是本人能写的
         self.assertEqual(self.docs[first].status, "asking")  # 核不过不作废开着的那次
+
+
+class LedgerEntry(Base):
+    """12-05 testerp（ERP 网页 CC 直写收单卡「已识别 1 张 · 未选账套 1 · 写入灰」、点哪都没反应）两个缺口：
+    ① 这家这个月一本可选的账套都没有（共用层 ``none``）：卡上报「没有账套」并给连接入口（``act: connect``），不再只有灰按钮；
+    ② 有可选、问过没答 / 没存上：账套题一直挂着；复核里「未选账套」的单进「待选择」组，点了重新出账套题，选一次记住后接着写。"""
+
+    def setUp(self):
+        super().setUp()
+        self.saved_ledger = (LEDGER["view"], sys.modules["pearnly_core.assistant.ledger"].choose)
+        self.chosen = []
+
+        def choose(session, ledger_id, by="page"):
+            self.chosen.append(ledger_id)
+            LEDGER["view"] = {**LEDGER["view"], "current": ledger_id, "status": "set"}
+            self.not_writable = {}   # 定了账套，判定不再报「未选账套」
+            return {"status": "set"}
+
+        sys.modules["pearnly_core.assistant.ledger"].choose = choose
+
+    def tearDown(self):
+        LEDGER["view"], sys.modules["pearnly_core.assistant.ledger"].choose = self.saved_ledger
+        super().tearDown()
+
+    def test_no_account_set_says_so_with_a_connect_entry_instead_of_a_grey_button(self):
+        LEDGER["view"] = {"current": "", "options": [], "status": "none"}
+        self.not_writable = {"I:1": "no_account_set", "I:2": "no_account_set"}
+        name, found = self.to_card()
+        self.assertEqual(found["stage"], documents.REVIEW)   # 没得选：不出账套题
+        self.assertEqual(found["review"]["rows"], [])
+        self.assertFalse(found["review"]["ready"])
+        [group] = found["review"]["held_reasons"]
+        self.assertEqual((group["reason"], group["docs"], group["act"]), ("not_writable", ["I:1", "I:2"], documents.CONNECT))
+        self.assertEqual(self.chosen, [])
+
+    def test_the_asking_card_carries_the_connect_entry_under_its_facts(self):
+        LEDGER["view"] = {"current": "", "options": [], "status": "none"}
+        self.not_writable = {"I:2": "no_account_set"}
+        name, found = self.to_card()
+        self.assertEqual(found["stage"], documents.ASKING)
+        self.assertEqual(found["card"]["act"], documents.CONNECT)
+        self.assertEqual(len(found["card"]["facts"]["not_writable"]), 1)
+        self.assertEqual(documents.act_of("express.account_set_missing"), documents.CONNECT)
+        self.assertEqual(documents.act_of("ledger_needed"), "")
+
+    def test_an_account_set_asked_and_not_answered_is_asked_again_until_chosen(self):
+        LEDGER["view"] = {"current": "", "options": [{"id": "B1", "label": "T.8"}, {"id": "B2", "label": "T.9"}],
+                          "status": "needed"}
+        self.not_writable = {"I:1": "ledger_needed", "I:2": "ledger_needed"}
+        self.items = {"I:1": [dict(PAY)], "I:2": [dict(PAY)]}
+        name, found = self.to_card()
+        book = found["card"]["questions"][0]
+        self.assertTrue(book["key"].startswith(documents.LEDGER_PREFIX))
+        self.assertNotIn("not_writable", found["card"].get("facts") or {})   # 同一件事卡上只说一次：就是这道题
+        # 只答了别的、没选账套：卡仍停在出题、账套题还在（原来问过就不再出，复核只剩「未选账套」、没有入口）
+        found = self.answer_card(name, [])
+        self.assertEqual(found["stage"], documents.ASKING)
+        self.assertEqual(found["card"]["questions"][0]["key"], book["key"])
+        found = self.answer_card(name, [{"key": book["key"], "value": "B2"}])
+        self.assertEqual(self.chosen, ["B2"])
+        # 账套定了：判定接着出这几张自己的题（付款），答了进复核、可写
+        self.assertEqual(found["stage"], documents.ASKING)
+        self.assertNotIn(book["key"], [q["key"] for q in found["card"]["questions"]])
+        pay = found["card"]["questions"][0]
+        found = self.answer_card(name, [{"key": pay["key"], "value": "cash"}])
+        self.assertEqual(found["stage"], documents.REVIEW)
+        self.assertEqual([row["doc_id"] for row in found["review"]["rows"]], ["I:1", "I:2"])
+
+    def test_a_review_holding_tickets_for_the_account_set_can_ask_it_again(self):
+        LEDGER["view"] = {"current": "", "options": [{"id": "B1", "label": "T.8"}], "status": "needed"}
+        self.not_writable = {"I:1": "ledger_needed"}
+        self.items["I:2"] = [dict(PAY, source=c.REMEMBERED)]
+        found = run.start("S1", "purchase", doc_ids=["I:1", "I:2"], at="review")
+        self.assertEqual(found["stage"], documents.REVIEW)
+        # 「未选账套」的那张进「待选择」组（可点），不进写不了的组
+        self.assertEqual([(g["reason"], g["docs"]) for g in found["review"]["held_reasons"]], [("held", ["I:1"])])
+        found = run.reopen(found["run"], run.HELD_KEY, found["version"])
+        self.assertEqual(found["stage"], documents.ASKING)
+        self.assertTrue(found["card"]["questions"][0]["key"].startswith(documents.LEDGER_PREFIX))
+        found = self.answer_card(found["run"], [{"key": found["card"]["questions"][0]["key"], "value": "B1"}])
+        self.assertEqual(self.chosen, ["B1"])   # 选一次记进会话（`ledger.choose`），之后不再出账套题
+        questions = (found.get("card") or {}).get("questions") or []
+        self.assertFalse([q for q in questions if q["key"].startswith(documents.LEDGER_PREFIX)])
+        self.assertNotIn("not_writable", [g["reason"] for g in (found.get("review") or {}).get("held_reasons") or ()])
 
 
 class Fill(Base):

@@ -28,7 +28,7 @@ import {
 } from "@/lib/guide-run";
 import { ChangeList } from "./approval-bar";
 import { CardFrame, type FrameButton } from "./card-frame";
-import { operatorTitle } from "./guide-operator";
+import { ConnectButton, operatorTitle } from "./guide-operator";
 import { codeText, isInternalId } from "./operator-words";
 import { usePendingCell } from "./guide-drafts";
 import { SubQuestionsField } from "./guide-inputs";
@@ -373,9 +373,12 @@ const DocReview: FC<Props & { review: GuideDocReview; head?: ReactNode }> = (pro
                 <ChevronRightIcon />
               </Button>
             ) : (
-              <div key={`held:${group.reason}:${group.text}`} className="cc-op-line" data-slot="cc-guide-held" data-reason={group.reason}>
+              <div key={`held:${group.reason}:${group.text}:${group.act ?? ""}`} className="cc-op-line" data-slot="cc-guide-held"
+                data-reason={group.reason} data-act={group.act}>
                 <span className="min-w-0 flex-1">{group.text || op.doc.skipped}</span>
                 <span className="tabular-nums">{group.docs.length}</span>
+                {/* 没有账套这类：给设置里的「连接」（12-05：原来只有这一行和灰着的「写入」，没有去处） */}
+                {group.act === "connect" ? <ConnectButton busy={busy} /> : null}
               </div>
             ))
           : review.held.length > 0 && (

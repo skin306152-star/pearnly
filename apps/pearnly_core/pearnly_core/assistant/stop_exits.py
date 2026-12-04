@@ -35,8 +35,8 @@ def wait(until: str) -> Dict[str, Any]:
     return {"next": WAIT, "until": until, "live": True}
 
 
-def act(name: str, phase: str) -> Dict[str, Any]:
-    return {"next": ACT, "tell": f"stop.act.{name}", "phase": phase}
+def act(name: str, phase: str = "", live: bool = False) -> Dict[str, Any]:
+    return {"next": ACT, "tell": f"stop.act.{name}", **({"live": True} if live else {"phase": phase})}
 
 
 EXITS: Dict[str, Dict[str, Any]] = {
@@ -134,7 +134,7 @@ EXITS: Dict[str, Dict[str, Any]] = {
     "last_write_result_unknown": ask("fixed", SERVER, live=True),       # 没有入账 / 已入账
     "undecided_items": ask("precheck:any", SERVER, live=True),
     "waiting_for_computer": wait("computer_online"),
-    "no_account_set": act("company_link", "p2"),
+    "no_account_set": act("company_link", live=True),                 # 引导卡给设置里的「连接」入口（guide.documents.act_of，12-05）
     "account_period_mismatch": ask("ledger", SERVER, "p2"),
     "ledger_needed": ask("ledger", SERVER, live=True),
     # ── S3（11-16）：原先只在基线里的 41 个码，逐个归类、基线清零（代录停下出口 H5 方案第 ② 节的五类）──────────────────

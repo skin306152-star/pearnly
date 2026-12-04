@@ -122,8 +122,9 @@ def line_changed(doctype, name, values) -> None:
 
 
 def reason_code(state, reason) -> str:
-    """粗分（同 Cowork `PendingItem.reason_code` 的取值）：要人选 / 失败 / 其余停下。"""
-    if str(reason or "").startswith(contracts.CHOICE):
+    """粗分（同 Cowork `PendingItem.reason_code` 的取值）：要人选 / 失败 / 其余停下。对话里停在「未选账套」的（``ledger_needed``）
+    也是要人选：在对话里出卡问一次本对话账套（12-05：原来只能打开单据页、按日期选，对话账套没有入口）。"""
+    if str(reason or "").startswith(contracts.CHOICE) or (state == contracts.HELD and reason == conversation.LEDGER_NEEDED):
         return "choice_needed"
     return "failed" if state == contracts.FAILED else "manual"
 
@@ -316,7 +317,8 @@ def _item(row, no_book=None) -> dict:
             "invoice_no": row["number"], "counterparty": row["party"], "amount": _amount(row["total"]),
             "date": row["date"], "filename": "", "month": row["date"][:7], "action": "open", "url": _url(row)}
     if item["reason_code"] == "choice_needed":
-        # 要人选的单：带写账前置判定的单号（`express.precheck`），对话尾部的确认卡片按它判、答（单据页照旧能打开）
+        # 要人选的单（含对话里停在未选账套的）：带写账前置判定的单号（`express.precheck`），对话尾部的确认卡片、待处理引导交给单据
+        # 引导时按它判、答——对话里的卡最前面问本对话账套（`guide.documents.ledger_question`）；单据页照旧能打开
         item["doc_id"] = precheck_id(row["doctype"], row["name"])
     return item
 

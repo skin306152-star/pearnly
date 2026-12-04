@@ -415,6 +415,10 @@ class Access(Precheck):
         self.assertEqual(pending._item(row)["action"], "open")
         self.assertNotIn("doc_id", pending._item({**row, "ledger_reason": E.NO_WRITER}))
         self.assertEqual(self.precheck.doc_id_of(self.push.POS_DAY, "D1"), "D:D1")
+        # 12-05：对话里停在「未选账套」的单也是要人选——带单号，对话里交给单据引导时卡上问本对话账套（原来只能开单据页）
+        held = pending._item({**row, "ledger_reason": "ledger_needed"})
+        self.assertEqual((held["reason_code"], held["doc_id"]), ("choice_needed", "P:PI-1"))
+        self.assertEqual(pending.reason_code(E.FAILED, "ledger_needed"), "failed")
 
 
 class DroppedTicket(Precheck):

@@ -49,6 +49,8 @@ COMPANY_NEEDED = "company_needed"   # 交文件时对话还没有公司（拒收
 MISMATCH_PREFIX = "business|"
 FOLLOW, SKIP = "follow", "skip"
 BLOCKING = "blocking"           # 复核里有写不进账本的格（单号空、日期不是日期、金额不是数字）：这一张这次不写
+LEDGER_NEEDED = "ledger_needed"  # 产品判「本对话账套未定」的原因码（ERP `express.conversation`、Cowork `write_scope`）：卡上问账套题
+CONNECT = "connect"             # 原因要人去连接 / 授权账套（`stop_exits` 归为 company_link 的码，例如没有账套）：页面给连接入口
 
 
 def in_conversation(fn):
@@ -169,6 +171,11 @@ def card_for(company: str, doc_ids: List[str], session: str, business: str, hint
     if book:
         built["questions"].insert(0, book)
         built["counts"]["questions"] += 1
+        # 「未选账套」写不了的事实就是这道题：同一件事卡上只说一次（12-05）
+        facts = built.get("facts") or {}
+        if facts.get(card_contracts.NOT_WRITABLE):
+            facts[card_contracts.NOT_WRITABLE] = [fact for fact in facts[card_contracts.NOT_WRITABLE]
+                                                  if not _ledger_needed(fact)]
     _show_recommended(found, built)
     for question in built["questions"]:
         question.setdefault("input", "choice")
@@ -384,7 +391,10 @@ def stage(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, 
         held = list(dict.fromkeys([*held, *(d for q in own for d in q["docs"])]))
     # 还有没问过的题就接着问：记录自己的题（付款、行、仓）定了以后账本那边的题（科目、对方……）才判得出来，会是第二轮新题；
     # 问过、这次没点的题不再追问（第 1 期口径：没点过的那几张这次留下）
-    fresh = [q for q in built["questions"] if q["key"] not in set(st["asked"])]
+    # 本对话账套题例外：账套没定什么都写不了，问过没答 / 没存上也一直挂着，直到选定（12-05：原来问过一次就不再出，卡停在
+    # 「未选账套」、没有入口）
+    fresh = [q for q in built["questions"]
+             if q["key"] not in set(st["asked"]) or str(q.get("key") or "").startswith(LEDGER_PREFIX)]
     if fresh and (needs_card(built) or built["questions"]) and st.get("at") != REVIEW:
         return {"stage": ASKING, "uploads": uploads, "doc_ids": doc_ids, "card": built, "found": found, "held": held}
     writable = [doc_id for doc_id in guide.writable(found, []) if doc_id in doc_ids and doc_id not in held] if found else []
@@ -540,7 +550,9 @@ def _reasons(found: Mapping[str, Any], doc_ids: List[str], key: str, code: str) 
             continue
         text = _fact_text(str(fact.get("reason") or "")) or reason_text(code)
         if key != card_contracts.WAITING:
-            out.setdefault(text, {"reason": code, "text": text, "docs": []})["docs"].append(doc_id)
+            act = act_of(str(fact.get("reason") or "")) if key == card_contracts.NOT_WRITABLE else ""
+            group = out.setdefault((text, act), {"reason": code, "text": text, "docs": [], **({"act": act} if act else {})})
+            group["docs"].append(doc_id)
             continue
         wait = str(fact.get("wait") or "")
         by_itself = card_contracts.waits_by_itself(wait)
@@ -562,10 +574,39 @@ def _fact_text(reason: str) -> str:
     return reason_text(reason) or reason_text(reason.rsplit(".", 1)[-1])
 
 
+def _code_of(reason: str) -> str:
+    """产品给的原因码（带产品前缀的取最后一段）；已翻好的句子回空。"""
+    reason = str(reason or "")
+    return reason.rsplit(".", 1)[-1] if reason and _REASON_CODE.match(reason) else ""
+
+
+def _ledger_needed(fact) -> bool:
+    return isinstance(fact, Mapping) and _code_of(str(fact.get("reason") or "")) == LEDGER_NEEDED
+
+
+def act_of(reason: str) -> str:
+    """原因要人去做的那一件有没有现成入口：没有账套、账套属于别家 / 断开这类（`stop_exits` 归为 ``company_link``）→
+    :data:`CONNECT`（页面给设置里的「连接」）；其余回空。"""
+    from pearnly_core.assistant import stop_exits
+
+    reason = str(reason or "")
+    found = stop_exits.of(reason) or (stop_exits.of(_code_of(reason)) if _code_of(reason) else None) or {}
+    return CONNECT if found.get("tell") == "stop.act.company_link" else ""
+
+
+def _connect(found: Mapping[str, Any], doc_ids: List[str]) -> bool:
+    """这几张里有写不了、要人去连接账套的（:func:`act_of`）。"""
+    return any(isinstance(fact, Mapping) and str(fact.get("doc_id") or "") in doc_ids and act_of(str(fact.get("reason") or ""))
+               for fact in (found or {}).get(card_contracts.NOT_WRITABLE) or ())
+
+
 def _held_reasons(found: Mapping[str, Any], held: List[str]) -> List[Dict[str, Any]]:
-    """复核卡上留下的单为什么留下（按原因分组，页面一行一个原因带张数）：Express 也写不了、上次结果不明，其余是这次没答的题。"""
-    groups = [*_reasons(found, held, card_contracts.NOT_WRITABLE, "not_writable"),
-              *_reasons(found, held, card_contracts.UNKNOWN, "last_write_result_unknown")]
+    """复核卡上留下的单为什么留下（按原因分组，页面一行一个原因带张数）：Express 也写不了、上次结果不明，其余是这次没答的题。
+    「未选账套」写不了的归进没答的题（「待选择」，点了重新出账套题，12-05）；要人去连接账套的组带 ``act``（:data:`CONNECT`）。"""
+    asking = {str(fact.get("doc_id")) for fact in (found or {}).get(card_contracts.NOT_WRITABLE) or () if _ledger_needed(fact)}
+    told_here = [doc_id for doc_id in held if doc_id not in asking]
+    groups = [*_reasons(found, told_here, card_contracts.NOT_WRITABLE, "not_writable"),
+              *_reasons(found, told_here, card_contracts.UNKNOWN, "last_write_result_unknown")]
     told = {doc_id for group in groups for doc_id in group["docs"]}
     rest = [doc_id for doc_id in held if doc_id not in told]
     if rest:
@@ -645,6 +686,8 @@ def view(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, A
         out["card"] = {**now["card"], "version": 2, "source": "documents", "ready": False}
         if now["card"].get("facts"):
             out["card"]["facts"] = _fact_lines(now["card"]["facts"])  # 事实对象 → 一句话（见 :func:`_fact_lines`）
+            if _connect(now.get("found") or {}, now["doc_ids"]):
+                out["card"]["act"] = CONNECT  # 卡上有没有账套这类写不了的：页面在事实行下给「连接」入口（12-05）
         return out
     rows = (_call(guide_decl["review"], ctx, now["review_docs"]) or {}).get("rows") or [] if now["review_docs"] else []
     _card, versions = _judge(ctx["company"], now["review_docs"]) if not now.get("fill") else ({}, {})

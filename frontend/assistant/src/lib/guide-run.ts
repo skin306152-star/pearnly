@@ -75,7 +75,8 @@ export type DocRow = {
 };
 /** 一组留下 / 等待的单（服务端 documents.view：同一原因一组）：reason 原因码，text 已按本页语言翻好的那句，docs 单号。 */
 /** 等待的组另带 `wait`（只有会自己好的为真：转圈、过一会儿再取）与 `state`（产品给的等待状态码），12-03 B 下半截 */
-export type DocReason = { reason: string; text: string; docs: string[]; wait?: boolean; state?: string };
+/** `act`：这组要人去做的那件有现成入口（connect = 设置里的「连接」：没有账套、账套属于别家 / 断开，12-05） */
+export type DocReason = { reason: string; text: string; docs: string[]; wait?: boolean; state?: string; act?: "connect" };
 export type GuideDocReview = {
   rows: DocRow[]; held: string[]; seen: string; ready: boolean; facts?: Record<string, string[]>;
   /** 留下的单按原因分组（12-03 起；旧服务端没有时只显示「已跳过 N」） */
@@ -117,7 +118,8 @@ export type GuideView = {
   /** 不收的原因：引擎回 {键: {code, text}}（text 已翻译，11-16 定）；documents 的 guide_edit 回 {格: 码} + refused_text {格: 已翻译} */
   refused?: Record<string, string | { code: string; text?: string }>; refused_text?: Record<string, string>;
   card?: GuideCard & { source?: "documents"; wait?: boolean;
-    /** documents：停下 / 等待的单（带原因的那句，已翻译），事实行不是题（A4 约定） */ facts?: Record<string, string[]> };
+    /** documents：停下 / 等待的单（带原因的那句，已翻译），事实行不是题（A4 约定） */ facts?: Record<string, string[]>;
+    /** 事实行里有要人去连接账套的（没有账套这类，12-05）：事实行下给「连接」入口 */ act?: "connect" };
   /** 代录开始前（A4，共享笔记「A4-代录开始前题卡-约定」）：卡头写进哪 · 没电脑能写时那句。Express 登录不在这里（服务端拿不到，
    *  页面照旧问本机 CC 桌面版，operator-shared.loginHere；ERP 直写窗口 11-16 更正） */
   operator?: { targets: { account_set?: string; account_set_title?: string; account_set_path?: string; connection_title?: string; computer?: string; count?: number }[];
