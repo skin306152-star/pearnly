@@ -21,6 +21,7 @@ import { useAuiState } from "@assistant-ui/react";
 import { BookOpenIcon, Building2Icon, CalendarIcon, ChevronDownIcon, MoreHorizontalIcon, StoreIcon, XIcon } from "lucide-react";
 import { Fragment, type FC, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { InlineRename } from "@/components/assistant-ui/thread-list";
+import { ConnectButton } from "@/components/connect-button";
 import { CompanyMenuItems, saveCompanyName, useCompanyMenu, useRenameAfterMenu } from "@/components/company-menu";
 import { DropdownMenu, menuOffset } from "@/components/ui/menu";
 import {
@@ -251,7 +252,8 @@ const InfoRow: FC<{ icon: ReactNode; label: string; value: string }> = ({ icon, 
 
 /** 「ชุดบัญชี」一行：本对话账套（服务端定的写入目标，lib/conversation-ledger；A 线 11-12 R2-5：原先页面按日期现算，
  *  与服务端写入的不是同一本）。点开是这家这个月可选的几本（同月份胶囊的下拉），选了就 move 带 ledger；只有一本也照样能点开。
- *  未定时值空着；这家没有本对话账套（产品没有、ERP 不接 Express 的公司）时不出这一行。 */
+ *  未定时值空着；这家没有本对话账套（产品没有、ERP 不接 Express 的公司）时不出这一行。这家有本对话账套、这个月一本可选的都
+ *  没有（服务端 status none，12-05）：一行不能点的状态，值是服务端翻好的「没有账套」，行尾「连接」（同引导卡那枚）。 */
 // map: ledger-picker
 export const LedgerRow: FC<{ session: string; filing: Filing }> = ({ session, filing }) => {
   const entry = useConversationLedger(session, filing);
@@ -262,6 +264,16 @@ export const LedgerRow: FC<{ session: string; filing: Filing }> = ({ session, fi
 
 /** 那一行本身（当前值与可选项都是服务端给的 LedgerRow 传进来）。 */
 export const LedgerMenu: FC<{ entry: LedgerView | null; onChoose: (id: string) => void }> = ({ entry, onChoose }) => {
+  if (entry?.status === "none" && entry.text) {
+    return (
+      <div className="cc-panel-row" data-slot="cc-company-ledger" data-state="none" aria-disabled="true" title={entry.text}>
+        <BookOpenIcon />
+        <Marquee className="min-w-0 flex-1 truncate">{co.accountSets}</Marquee>
+        <Marquee className="cc-panel-extra">{entry.text}</Marquee>
+        <ConnectButton />
+      </div>
+    );
+  }
   if (!entry?.options.length) return null;
   const label = ledgerLabel(entry);
   return (

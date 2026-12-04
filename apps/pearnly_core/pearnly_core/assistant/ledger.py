@@ -32,6 +32,7 @@ FIELD = "project_ledger"
 ID_MAX = 400  # 会话表字段长度（Cowork 是「连接|账套键」，账套键是 Express 的路径）
 OPTIONS_MAX = 50
 SET, NEEDED = "set", "needed"
+NO_ACCOUNT_SET_KEY = "guide.reason.no_account_set"  # 「没有账套」那一句（共用原因表 `guide.reasons` 的同一词条，引导卡上也是它）
 NONE = "none"  # 这家这个月一本可选的都没有（候选为空）：不是「没选」，是「没有」——各产品报没有账套，不出账套题（12-05）
 # 设不上的原因（只给模型）
 NOT_AVAILABLE = "not_available"      # 这个产品没有本对话账套 / 对话没挂公司
@@ -228,14 +229,20 @@ def of_task(task) -> dict | None:
 
 def view(session_id) -> dict:
     """右栏下拉要的（`api.ledgers`，GET，只读不存）：``{"current": 编号或空, "options": [...], "status"}``；没有本对话账套时
-    options 为空、``status`` 空串；这家有本对话账套却一本可选的都没有时 ``status`` 是 ``none``（卡上报没有账套，12-05）。"""
+    options 为空、``status`` 空串；这家有本对话账套却一本可选的都没有时 ``status`` 是 ``none``（卡上报没有账套，12-05），另带
+    ``text``：按本轮语言的「没有账套」（:data:`NO_ACCOUNT_SET_KEY`，同引导卡；右栏那一行照它显示，不另造字；翻不出回空）。"""
     row = _row(session_id)
     if not row:
         frappe.throw(_("Conversation not found"), frappe.DoesNotExistError)
     found = resolved(row)
     if not found:
         return {"current": "", "options": [], "status": ""}
-    return {"current": found["id"], "options": found["options"], "status": found["status"]}
+    out = {"current": found["id"], "options": found["options"], "status": found["status"]}
+    if found["status"] == NONE:
+        key = NO_ACCOUNT_SET_KEY
+        text = frappe._(key)
+        out["text"] = "" if text == key else str(text)
+    return out
 
 
 def announce(row, ledger) -> None:

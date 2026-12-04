@@ -675,8 +675,21 @@ class LedgerEntry(Base):
         self.assertEqual(found["stage"], documents.ASKING)
         self.assertEqual(found["card"]["act"], documents.CONNECT)
         self.assertEqual(len(found["card"]["facts"]["not_writable"]), 1)
+        # 连接入口由出卡那一处（card_for）定，打字开的卡（guide_tool）同一份：按原因一组，带张数
+        self.assertEqual([(g["docs"], g["act"]) for g in found["card"]["act_reasons"]], [(["I:2"], documents.CONNECT)])
+        _found, typed = documents.card_for("C1", ["I:1", "I:2"], "S1", "purchase")
+        self.assertEqual((typed["act"], typed["act_reasons"][0]["docs"]), (documents.CONNECT, ["I:2"]))
         self.assertEqual(documents.act_of("express.account_set_missing"), documents.CONNECT)
         self.assertEqual(documents.act_of("ledger_needed"), "")
+
+    def test_the_page_hands_existing_documents_as_a_json_list(self):
+        # 对话末尾「需要处理」框里停在未选账套的单交进单据引导（`api.guide_start` 的 doc_ids）：没给照旧开空的；形状不对拒
+        self.assertIsNone(documents.handed_ids(None))
+        self.assertIsNone(documents.handed_ids(""))
+        self.assertEqual(documents.handed_ids('["P:PI-1", " P:PI-2 "]'), ["P:PI-1", "P:PI-2"])
+        for bad in ("[]", "{}", "nope", '[1]', '[""]', '"P:PI-1"'):
+            with self.assertRaises(Exception):
+                documents.handed_ids(bad)
 
     def test_an_account_set_asked_and_not_answered_is_asked_again_until_chosen(self):
         LEDGER["view"] = {"current": "", "options": [{"id": "B1", "label": "T.8"}, {"id": "B2", "label": "T.9"}],

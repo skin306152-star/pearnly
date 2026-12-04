@@ -320,6 +320,16 @@ def _item(row, no_book=None) -> dict:
         # 要人选的单（含对话里停在未选账套的）：带写账前置判定的单号（`express.precheck`），对话尾部的确认卡片、待处理引导交给单据
         # 引导时按它判、答——对话里的卡最前面问本对话账套（`guide.documents.ledger_question`）；单据页照旧能打开
         item["doc_id"] = precheck_id(row["doctype"], row["name"])
+        if row["ledger_state"] == contracts.HELD and row["ledger_reason"] == conversation.LEDGER_NEEDED and item["doc_id"]:
+            # 对话里停在未选账套的：带上业务（采购 / 销售），对话里点这一行在这段对话开单据引导、出共用账套题，答一次记在会话上
+            # （`ledger.choose`），选完接着判、写（12-05：原来点了只打开单据页，单据页在对话外按日期选，对话账套没有入口）。
+            # ``url`` 照旧留着：对话外（没有会话）仍打开单据页
+            from pearnly_erp_portal.express import guide_documents
+
+            # 前缀定业务（P: / S:，同 `guide_documents.direction_of` 的那一支；不读库，列表逐行不查）
+            business = guide_documents.DOCUMENT_PREFIXES.get(item["doc_id"].partition(":")[0])
+            if business:
+                item["guide"] = business
     return item
 
 

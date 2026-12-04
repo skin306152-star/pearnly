@@ -11,15 +11,17 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Item, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { guide, steps } from "@/i18n";
+import { ConnectReasons } from "@/components/connect-button";
+import { co, guide, steps } from "@/i18n";
 import { codeText } from "./operator-words";
 import type { CardPart } from "@/lib/approval-card";
 import { reportCaught, withReport } from "@/lib/caught";
 import { fetchGuideCard } from "@/lib/guide";
+import type { DocReason } from "@/lib/guide-run";
 import { getSessionController } from "@/lib/managed-agents/session-controller";
 import { useToolLabels } from "@/lib/tool-labels";
 import { AskCard, askPhase } from "./ask-card";
-import { CardLine } from "./card-frame";
+import { CardFrame, CardLine } from "./card-frame";
 import type { AskQuestion, AskResult } from "./ask-shared";
 import { useSessionId } from "./operator-card";
 
@@ -44,13 +46,21 @@ export type GuideQuestion = {
   search?: string;
 };
 export type GuideDecided = { key: string; kind: string; title?: string; label?: string; value: string; value_label?: string; source_label?: string; options?: GuideOption[] };
-export type GuideCardData = { questions: GuideQuestion[]; decided: GuideDecided[] };
+/** act / act_reasons：写不了、要人去连接账套的（没有账套这类，服务端 guide.documents.card_for 定，同引导运行的卡）：卡上那几行带「连接」 */
+export type GuideCardData = { questions: GuideQuestion[]; decided: GuideDecided[]; act?: "connect"; act_reasons?: DocReason[] };
 export type GuideAnswer = { key: string; value: string };
 
 /** 调用的输入 → 卡（读不出回空卡）。 */
 export function guideCardOf(args: unknown): GuideCardData {
   const card = (args as { card?: Partial<GuideCardData> } | null)?.card;
-  return { questions: Array.isArray(card?.questions) ? card.questions : [], decided: Array.isArray(card?.decided) ? card.decided : [] };
+  return { questions: Array.isArray(card?.questions) ? card.questions : [], decided: Array.isArray(card?.decided) ? card.decided : [],
+    ...connectOf(card) };
+}
+
+/** 卡上 / 不用问的结果里要人去连接账套的那几组（只认 act connect 且有组的）。 */
+function connectOf(found: Partial<Pick<GuideCardData, "act" | "act_reasons">> | null | undefined): Pick<GuideCardData, "act" | "act_reasons"> {
+  const reasons = found?.act === "connect" && Array.isArray(found.act_reasons) ? found.act_reasons.filter((r) => r && Array.isArray(r.docs)) : [];
+  return reasons.length ? { act: "connect", act_reasons: reasons } : {};
 }
 
 /** 选项上显示的字：服务端翻好的 label，主档选项是名称，都没有用编码。 */
@@ -77,23 +87,31 @@ export function answersFrom(card: GuideCardData, values: Record<string, string>,
   return [...asked, ...changed];
 }
 
-/** 工具结果正文里答了几项（读不出回 null）。 */
-function answeredCount(result: unknown): { status: string; answered: number } | null {
+/** 工具结果正文里答了几项（读不出回 null）；不用问的结果另带要人去连接账套的那几组（connectOf）。 */
+function answeredCount(result: unknown): ({ status: string; answered: number } & Pick<GuideCardData, "act" | "act_reasons">) | null {
   if (result === undefined || result === null) return null;
   const text = typeof result === "object" && "text" in (result as object) ? String((result as { text: unknown }).text) : String(result);
   // 结果还没到全（补拉时先给空正文）：当作还没有，不解析、不报错（11-16 实验栈：手机格偶发 Unexpected end of JSON input）
   if (!text.trim()) return null;
   try {
-    const parsed = JSON.parse(text) as { status?: string; answered?: number };
-    return { status: String(parsed.status ?? ""), answered: Number(parsed.answered ?? 0) };
+    const parsed = JSON.parse(text) as { status?: string; answered?: number } & Partial<Pick<GuideCardData, "act" | "act_reasons">>;
+    return { status: String(parsed.status ?? ""), answered: Number(parsed.answered ?? 0), ...connectOf(parsed) };
   } catch (caughtError) {
     reportCaught(caughtError, "guide-result");
     return null;
   }
 }
 
-/** 服务端没出卡（不用问，``nothing_to_ask``）：对话里不画这张卡。 */
+/** 服务端没出卡（不用问，``nothing_to_ask``）：对话里不画这张卡；只有要人去连接账套的（没有账套这类）画那几行与「连接」
+ *  （GuideConnectCard，同引导运行的卡，12-05）。 */
 export const nothingAsked = (result: unknown) => answeredCount(result)?.status === "nothing_to_ask";
+
+/** 不用问、但有要人去连接账套的：卡头「账套」，下面一组一行（原因 · 张数 ·「连接」）。 */
+export const GuideConnectCard: FC<{ reasons: readonly DocReason[] }> = ({ reasons }) => (
+  <CardFrame title={co.accountSets} slot="cc-guide-card" attrs={{ "data-phase": "connect" }}>
+    <ConnectReasons reasons={reasons} />
+  </CardFrame>
+);
 
 /** 带 ``files`` 的调用（用户上传的票据，服务端开这项业务的单据引导并当场交识别，回 opened / refused）：这次调用本身没有卡，
  *  题卡、复核都在对话里的引导卡上，这里不画（11-30 testerp 副本：画成一行空的「已答 0 项」）。 */
@@ -236,7 +254,12 @@ export const GuideCardBody: FC<{
         onSubmit={submit}
         status={false}
         startAt={startAt}
-        extra={<Decided items={card.decided} disabled={!!busy} open={decidedOpen} onChange={(key, value) => (changed.current[key] = value)} />}
+        extra={
+          <>
+            <Decided items={card.decided} disabled={!!busy} open={decidedOpen} onChange={(key, value) => (changed.current[key] = value)} />
+            <ConnectReasons reasons={card.act_reasons} busy={!!busy} />
+          </>
+        }
       />
     </div>
   );
@@ -288,7 +311,8 @@ export const GuideCard: ToolCallMessagePartComponent = (props) => {
     getSessionController(sessionId).respondToApproval(part.approval.id, true, undefined, answers);
   };
   const result = answeredCount(props.result);
-  if (result?.status === "nothing_to_ask" || filesHanded(props.args)) return null;
+  if (filesHanded(props.args)) return null;
+  if (result?.status === "nothing_to_ask") return result.act_reasons?.length ? <GuideConnectCard reasons={result.act_reasons} /> : null;
   return (
     <GuideCardBody
       card={card}

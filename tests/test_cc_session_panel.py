@@ -202,6 +202,10 @@ class PanelStylesSourceTests(unittest.TestCase):
         self.assertIn("void chooseLedger(session, filing, id)", row)
         row = panel.split("export const LedgerMenu: FC", 1)[1].split("\n};", 1)[0]
         self.assertIn("if (!entry?.options.length) return null;", row)
+        # 12-05：这家这个月没有账套（status none）一行不能点的状态，值用服务端翻好的那句，不加新文案；行尾「连接」同引导卡那枚
+        self.assertIn('if (entry?.status === "none" && entry.text) {', row)
+        self.assertIn('<div className="cc-panel-row" data-slot="cc-company-ledger" data-state="none" aria-disabled="true" title={entry.text}>', row)
+        self.assertIn("<ConnectButton />", row)
         self.assertIn('<DropdownMenu.Trigger className="cc-panel-row" data-slot="cc-company-ledger" title={label}>', row)
         self.assertIn("<Marquee className=\"min-w-0 flex-1 truncate\">{co.accountSets}</Marquee>", row)   # 沿用已有词条，不加新文案
         self.assertIn("onSelect={() => item.id !== entry.current && onChoose(item.id)}", row)
@@ -242,6 +246,18 @@ class PanelStylesSourceTests(unittest.TestCase):
         self.assertIn("otherMonths(state.items, period)", card)
         self.assertIn("if (!items?.length && !state.error) return null;", card)
         self.assertIn("summary={items?.length ? co.card.docs(items.length) : undefined}", card)
+
+    def test_the_chat_box_opens_the_document_guide_for_rows_held_on_the_conversation_account_set(self):
+        # 12-05：ERP 对话里停在未选账套的单原来在框里点了只打开单据页（对话外按日期选），本对话账套没有入口；现在在这段对话开
+        # 单据引导（guide_start 带单据，同待处理引导交单），卡上最前面是共用账套题，答一次记在会话上；同一业务的几张一起交
+        box = read("components/pending.tsx").split("const ChatPendingBox: FC", 1)[1].split("\n};\n", 1)[0]
+        self.assertIn("const docs = items.filter((row) => guidable(row) && row.guide === item.guide).map((row) => row.doc_id ?? \"\");", box)
+        self.assertIn("void startGuide(sessionId, item.guide, docs)", box)
+        self.assertIn("noteStartedRun(sessionId,", box)
+        self.assertIn("<PendingItems {...state} items={rows} company={company} embedded ask={ask} guide={guide} />", box)
+        self.assertIn('{failure && <p role="alert" className="text-danger text-body">{failure}</p>}', box)
+        run = read("lib/guide-run.ts")
+        self.assertIn('...(docIds?.length ? { doc_ids: JSON.stringify(docIds) } : {})', run)
 
 @NEEDS_NODE
 class PanelLogicTests(unittest.TestCase):
@@ -322,6 +338,18 @@ assert.deepEqual(shown(row()), ["Account sets"]);
 assert.ok(row().includes('data-slot="cc-company-ledger"'));
 // 这家没有本对话账套（ERP 不接 Express 的公司等）：不出这一行
 served = { current: "", options: [] };
+resetLedgers();
+await loadLedgers("sesn_1", filing);
+assert.equal(row(), "");
+// 这家有本对话账套、这个月一本可选的都没有（服务端 status none，12-05）：一行不能点的状态，值是服务端翻好的那句，行尾「连接」
+served = { current: "", options: [], status: "none", text: "No account set" };
+resetLedgers();
+await loadLedgers("sesn_1", filing);
+assert.deepEqual(shown(row()), ["Account sets", "No account set"]);
+assert.ok(row().includes('data-state="none"') && row().includes('aria-disabled="true"'));
+assert.ok(!row().includes("<button"));   // 没有「连接」这一栏的地方（不是桌面版、产品没声明电脑）不出按钮（有的地方同引导卡那枚，见源码断言）
+// 旧服务端没给 text：照旧不出这一行（不造字）
+served = { current: "", options: [], status: "none" };
 resetLedgers();
 await loadLedgers("sesn_1", filing);
 assert.equal(row(), "");
@@ -979,6 +1007,7 @@ import { refreshProjects, resetProjects, useProjects } from "@/lib/managed-agent
 import { createCompany, deleteNote, listChoices, listCompanies, loadDetail, loadPending, refreshPendingCounts, saveNote, usePendingCounts } from "@/lib/companies";
 import { declaredCards } from "@/components/session-panel";
 import { PendingItems } from "@/components/pending";
+import { t } from "@/i18n";
 const g = globalThis as any;
 const ok = (message: any) => ({ ok: true, status: 200, json: async () => ({ message }) });
 const ERP = "pearnly_erp_portal.masters.cc_companies.";
@@ -1037,6 +1066,20 @@ const cowork = { ...erpItem, url: undefined, document: "CWH-1" };
 const old = renderToStaticMarkup(createElement(PendingItems, { items: [cowork], error: "", done: noop, changed: noop, company: "C1" }));
 assert.match(old, /<div[^>]*data-slot="cc-pending-row"/);
 assert.ok(old.includes('data-slot="cc-hand-to-cc"'));
+// ERP 对话里停在未选账套的单（服务端带 guide 业务与 doc_id，12-05）：对话末尾的框给了 guide 就是开引导的那一行（不打开单据页）；
+// 别处（没给 guide：会话栏其余月份、还没存的新对话）照旧打开单据页
+const held = { ...erpItem, reason_code: "choice_needed", doc_id: "P:PUR-1", guide: "purchase" };
+const guided: string[] = [];
+const inChat = renderToStaticMarkup(createElement(PendingItems, { items: [held], error: "", done: noop, changed: noop, company: "CO-00001",
+  guide: (item: any) => guided.push(item.doc_id) }));
+assert.match(inChat, /<button[^>]*data-slot="cc-pending-row"[^>]*data-act="guide"/);
+assert.ok(!inChat.includes(t("openInBrowser")));
+const elsewhere = renderToStaticMarkup(createElement(PendingItems, { items: [held], error: "", done: noop, changed: noop, company: "CO-00001" }));
+assert.ok(!elsewhere.includes('data-act="guide"') && elsewhere.includes(t("openInBrowser")));
+const { guidable } = await import("@/components/pending");
+assert.equal(guidable(held), true);
+assert.equal(guidable({ ...held, guide: undefined }), false);
+assert.equal(guidable({ ...held, doc_id: "" }), false);
 """)
 
     def test_cowork_declaration_keeps_todays_methods(self):

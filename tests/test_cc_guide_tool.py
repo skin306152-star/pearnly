@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
 
 TEXTS = {"guide.q.payment": "付款方式", "guide.option.payment.cash": "现金", "guide.option.payment.credit": "赊账",
-         "guide.source.remembered": "记住的"}
+         "guide.source.remembered": "记住的", "guide.reason.no_account_set": "没有账套"}
 EXISTS = {"value": False}
 SESSION = {"business": ""}
 
@@ -103,6 +103,32 @@ class Prepare(Fakes):
         self.assertEqual((result["status"], result["writable"]), ("nothing_to_ask", []))
         self.assertEqual(result["instruction"], guide_tool.NOTHING_WRITABLE)
         self.assertNotIn("pearnly_write_plan) next", result["instruction"])
+
+
+class ConnectEntry(Fakes):
+    """12-05：打字开的卡（pearnly_guide）遇到「没有账套」也带「连接」入口，与引导运行的卡同一处定（`documents.card_for`）。"""
+
+    def test_nothing_to_ask_with_no_account_set_carries_the_connect_entry(self):
+        self.card_value = {"ready": [], "items": [], "waiting": [],
+                           "not_writable": [{"doc_id": "d1", "reason": "no_account_set"}, {"doc_id": "d2", "reason": "no_account_set"}]}
+        result = json.loads(guide_tool.prepare({"company": "C1", "doc_ids": ["d1", "d2"]})["result"])
+        self.assertEqual((result["status"], result["instruction"]), ("nothing_to_ask", guide_tool.NOTHING_WRITABLE))
+        self.assertEqual(result["act"], "connect")
+        [group] = result["act_reasons"]
+        self.assertEqual((group["text"], group["docs"], group["act"]), ("没有账套", ["d1", "d2"], "connect"))
+
+    def test_a_card_with_questions_carries_the_connect_entry_too(self):
+        self.card_value = {**merged(dict(PAY)), "not_writable": [{"doc_id": "d2", "reason": "no_account_set"}]}
+        card = guide_tool.prepare({"company": "C1", "doc_ids": ["d1", "d2"]})["input"]["card"]
+        self.assertEqual(card["act"], "connect")
+        self.assertEqual([(g["text"], g["docs"]) for g in card["act_reasons"]], [("没有账套", ["d2"])])
+
+    def test_other_reasons_carry_no_connect_entry(self):
+        self.card_value = {"ready": [], "items": [], "waiting": [], "not_writable": [{"doc_id": "d1", "reason": "ledger_needed"}]}
+        result = json.loads(guide_tool.prepare({"company": "C1", "doc_ids": ["d1"]})["result"])
+        self.assertNotIn("act", result)
+        card = guide_tool.prepare({"company": "C1", "doc_ids": ["d1"]})
+        self.assertNotIn("input", card)
 
 
 class Answers(Fakes):

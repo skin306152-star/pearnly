@@ -47,6 +47,13 @@ import { op } from "@/i18n";
 // 调用的输入 → 卡；读不出回空卡
 assert.deepEqual(guideCardOf({ card }).questions.length, 2);
 assert.deepEqual(guideCardOf(null), { questions: [], decided: [] });
+// 要人去连接账套的组（12-05，服务端 documents.card_for 定）随卡带过来；act 不是 connect 或没有组的不带
+{
+  const held = { reason: "not_writable", text: "NO-BOOK", docs: ["d2"], act: "connect" };
+  assert.deepEqual(guideCardOf({ card: { ...card, act: "connect", act_reasons: [held] } }).act_reasons, [held]);
+  assert.equal(guideCardOf({ card: { ...card, act: "connect", act_reasons: [] } }).act, undefined);
+  assert.equal(guideCardOf({ card: { ...card, act: "other", act_reasons: [held] } }).act_reasons, undefined);
+}
 assert.equal(optionText({ code: "X", name: "Name" }), "Name");
 assert.equal(optionText({ code: "X" }), "X");
 // 只有编码的选项与已定项不露内部码（12-03 窗口 9：物料调整卡「新建」显示成 __new__、销售卡「只记账」显示成 @record）
@@ -228,7 +235,23 @@ class GuideCardTests(unittest.TestCase):
     def test_a_call_with_files_draws_no_card(self):
         """带 files 的调用回 opened / refused、没有卡：组件在拿到结果前后都不画（不出骨架、不写「已答 0 项」）。"""
         source = read("components/tool-uis/guide-card.tsx")
-        self.assertIn('if (result?.status === "nothing_to_ask" || filesHanded(props.args)) return null;', source)
+        self.assertIn("if (filesHanded(props.args)) return null;", source)
+
+    def test_typed_cards_carry_the_connect_entry_like_the_guide_run_card(self):
+        """12-05：打字开的卡（pearnly_guide）遇到「没有账套」带「连接」，同引导运行的卡（服务端 documents.card_for 同一处定 act /
+        act_reasons）：要问的卡在已定项下面一行行画；不用问（nothing_to_ask）只在有要连接的组时画一张「账套」小卡，其余照旧不画。"""
+        source = read("components/tool-uis/guide-card.tsx")
+        self.assertIn('if (result?.status === "nothing_to_ask") return result.act_reasons?.length ? <GuideConnectCard reasons={result.act_reasons} /> : null;', source)
+        self.assertIn("<ConnectReasons reasons={card.act_reasons} busy={!!busy} />", source)
+        self.assertIn('<CardFrame title={co.accountSets} slot="cc-guide-card" attrs={{ "data-phase": "connect" }}>', source)   # 沿用已有词条
+        self.assertIn('found?.act === "connect" && Array.isArray(found.act_reasons)', source)
+        shared = read("components/connect-button.tsx")
+        self.assertIn('onClick={() => openSettings("connections")}', shared)
+        self.assertIn("{st.connect}", shared)   # 沿用已有词条「连接」
+        self.assertIn('data-slot="cc-guide-held" data-reason={group.reason} data-act="connect"', shared)
+        # 引导运行的卡与右栏用同一枚
+        for rel in ("components/tool-uis/guide-operator.tsx", "components/tool-uis/guide-review.tsx", "components/session-panel.tsx"):
+            self.assertIn('import { ConnectButton } from "@/components/connect-button";', read(rel), rel)
 
 
 

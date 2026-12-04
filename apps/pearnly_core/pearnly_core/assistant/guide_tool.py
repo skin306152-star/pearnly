@@ -73,9 +73,13 @@ def prepare(tool_input) -> Dict[str, Any]:
                                      str((tool_input or {}).get("hint") or ""))
     if not documents.needs_card(card):
         writable = guide.writable(found, [])
+        # 写不了、要人去连接账套的（没有账套这类）：同引导运行的卡带「连接」入口（``act`` / ``act_reasons``，`documents.card_for`
+        # 定的同一份），页面在这次调用的位置画那几行与「连接」（12-05：原来打字开的卡没有）
+        act = {"act": card["act"], "act_reasons": card.get("act_reasons") or []} if card.get("act") else {}
         return {"result": json.dumps({"status": "nothing_to_ask", "writable": writable,
                                       "not_writable": card["facts"]["not_writable"],
                                       "waiting": card["facts"]["waiting"], "planned": found.get("planned") or {},
+                                      **act,
                                       "instruction": NOTHING_TO_ASK if writable else NOTHING_WRITABLE},
                                      ensure_ascii=False, default=str)}
     return {"input": {"company": company, "company_title": found.get("company_title") or "", "doc_ids": doc_ids,

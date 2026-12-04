@@ -179,6 +179,11 @@ def card_for(company: str, doc_ids: List[str], session: str, business: str, hint
     _show_recommended(found, built)
     for question in built["questions"]:
         question.setdefault("input", "choice")
+    # 写不了、要人去连接账套的（没有账套这类）：卡上给「连接」入口——打字开的卡（`guide_tool`）与引导运行的卡（:func:`view`）
+    # 同在这里定，不各判一次（12-05：原来只在引导运行的卡上加，打字开的卡没有）
+    connect = connect_reasons(found, doc_ids)
+    if connect:
+        built["act"], built["act_reasons"] = CONNECT, connect
     return found, _translate(built)
 
 
@@ -301,6 +306,20 @@ def initial(doc_ids=None, at: str = ASKING, operator: Mapping[str, Any] | None =
         # 输入框交票、没点业务（`guide.composer`）：先按这项业务开、交识别不定方向，识别完按票面方向改投（:func:`route`）
         found["guessed"] = True
     return json.dumps(found)
+
+
+def handed_ids(value) -> List[str] | None:
+    """页面交来的已有单据编号（`api.guide_start` 的 ``doc_ids``，JSON 数组，12-05 对话末尾「需要处理」框）：没给回 None；不是
+    非空的字符串数组按请求错误拒。张数上限、本人能不能写由 :func:`initial` / :func:`check_handed` 核。"""
+    if value is None or value == "":
+        return None
+    try:
+        found = json.loads(value) if isinstance(value, str) else value
+    except ValueError:
+        found = None
+    if not isinstance(found, list) or not found or not all(isinstance(item, str) and item.strip() for item in found):
+        frappe.throw(_("Invalid request"))
+    return [item.strip() for item in found]
 
 
 def check_handed(company: str, doc_ids: List[str], session: str = "") -> None:
@@ -594,10 +613,11 @@ def act_of(reason: str) -> str:
     return CONNECT if found.get("tell") == "stop.act.company_link" else ""
 
 
-def _connect(found: Mapping[str, Any], doc_ids: List[str]) -> bool:
-    """这几张里有写不了、要人去连接账套的（:func:`act_of`）。"""
-    return any(isinstance(fact, Mapping) and str(fact.get("doc_id") or "") in doc_ids and act_of(str(fact.get("reason") or ""))
-               for fact in (found or {}).get(card_contracts.NOT_WRITABLE) or ())
+def connect_reasons(found: Mapping[str, Any], doc_ids: List[str]) -> List[Dict[str, Any]]:
+    """这几张里写不了、要人去连接账套的（:func:`act_of`），按原因分组（同复核卡 ``held_reasons`` 那几行：``{reason, text, docs,
+    act}``，``text`` 已按本轮语言翻好）；没有回 []。"""
+    return [group for group in _reasons(found or {}, list(doc_ids or ()), card_contracts.NOT_WRITABLE, "not_writable")
+            if group.get("act") == CONNECT]
 
 
 def _held_reasons(found: Mapping[str, Any], held: List[str]) -> List[Dict[str, Any]]:
@@ -686,8 +706,7 @@ def view(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, A
         out["card"] = {**now["card"], "version": 2, "source": "documents", "ready": False}
         if now["card"].get("facts"):
             out["card"]["facts"] = _fact_lines(now["card"]["facts"])  # 事实对象 → 一句话（见 :func:`_fact_lines`）
-            if _connect(now.get("found") or {}, now["doc_ids"]):
-                out["card"]["act"] = CONNECT  # 卡上有没有账套这类写不了的：页面在事实行下给「连接」入口（12-05）
+        # 卡上有没有账套这类写不了的：``act``（页面在事实行下给「连接」入口）由出卡那一处（:func:`card_for`）定，打字开的卡同一份
         return out
     rows = (_call(guide_decl["review"], ctx, now["review_docs"]) or {}).get("rows") or [] if now["review_docs"] else []
     _card, versions = _judge(ctx["company"], now["review_docs"]) if not now.get("fill") else ({}, {})

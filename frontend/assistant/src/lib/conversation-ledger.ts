@@ -2,7 +2,8 @@
 // CC 的识别、推送、代录都只写它。右栏公司卡「ชุดบัญชี」一行显示它、点开改（components/session-panel.tsx 的 LedgerRow）。
 // 页面不按日期现算（R2-5：右栏按日期现算的那本与服务端写入的不是同一本），当前值与可选项都读服务端。
 //
-//   读   GET ledgers(session_id) → {current, options}，按「公司|月份|分店」记；月份、分店改了（本页改的或推来的 move）重取
+//   读   GET ledgers(session_id) → {current, options, status?, text?}（status none：这家这个月没有账套，text 是服务端翻好的那句，
+//        右栏照它显示一行），按「公司|月份|分店」记；月份、分店改了（本页改的或推来的 move）重取
 //        ——服务端按新月份保留选过的那本或重算
 //   改   move(..., ledger)：先按本页显示，没收下就撤回
 //   推   服务端设了账套（右栏、CC 工具 pearnly_conversation_ledger）推 pearnly.project move 带 ledger：认得的就地换，
@@ -46,7 +47,8 @@ export function loadLedgers(sessionId: string, filing: Filing): Promise<void> {
   const run = getLedgers(sessionId)
     .then((out) => {
       if (turnOf(sessionId) !== turn) return;
-      put(sessionId, { current: out?.current ?? "", options: out?.options ?? [], key });
+      put(sessionId, { current: out?.current ?? "", options: out?.options ?? [], key,
+        ...(out?.status === "none" ? { status: "none" as const, text: out.text ?? "" } : {}) });
     })
     .finally(() => inflight.delete(id));
   inflight.set(id, run);

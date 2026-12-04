@@ -419,6 +419,14 @@ class Access(Precheck):
         held = pending._item({**row, "ledger_reason": "ledger_needed"})
         self.assertEqual((held["reason_code"], held["doc_id"]), ("choice_needed", "P:PI-1"))
         self.assertEqual(pending.reason_code(E.FAILED, "ledger_needed"), "failed")
+        # 带单据引导的业务：对话末尾的框里点它在这段对话开单据引导、出共用账套题；单据页地址照旧（对话外仍打开单据页）
+        self.assertEqual((held["guide"], held["action"]), ("purchase", "open"))
+        self.assertTrue(held["url"])
+        sale = pending._item({**row, "name": "SI-1", "doctype": self.push.SALES, "ledger_reason": "ledger_needed"})
+        self.assertEqual((sale["doc_id"], sale["guide"]), ("S:SI-1", "sales"))
+        # 别的「要人选」（对话外按日期选、单据页处理）不带
+        self.assertNotIn("guide", pending._item(row))
+        self.assertNotIn("guide", pending._item({**row, "ledger_state": E.FAILED, "ledger_reason": "ledger_needed"}))
 
 
 class DroppedTicket(Precheck):

@@ -85,6 +85,10 @@ class GuideRunCardTests(unittest.TestCase):
         self.assertIn('"labels": labels, "icons": {guide["id"]: guide["icon"] for guide in declared}', api)
         for name in ("guide_view", "guide_search"):
             self.assertIn(f'@frappe.whitelist(methods=["GET"])\ndef {name}(', api)
+        # 12-05：开单据引导可带已有单据（对话末尾框里停在未选账套的单），同待处理引导交单从判定卡接着走；本人能写由 check_handed 核
+        start = api.split("def guide_start(", 1)[1].split("\n@frappe.whitelist", 1)[0]
+        self.assertIn("docs = documents.handed_ids(doc_ids)", start)
+        self.assertIn("run.start(str(session_id or \"\"), str(business or \"\"), doc_ids=docs, at=documents.ASKING)", start)
 
 
     def test_only_the_cards_reject_marks_tickets_and_the_ended_card_offers_withdraw(self):

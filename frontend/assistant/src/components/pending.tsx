@@ -16,7 +16,9 @@
 //   推送 / 作答回包停在要人选时不报错、直接重取；其余失败显示服务端给人看的话，没有就写通用的「推送失败」，不显示原因码。
 //   其余一组一行「交给 CC」：在这家公司下开新对话（月份取单据月份），输入框预填「处理这几张：…」并带上单据编号，不自动发送。
 //   带 url 的（ERP：写账本没成的采购 / 销售单，服务端 express/pending.py，action 只有 open）：点那一行在新窗口打开单据页，
-//   在那里选一次、再写一次；不进「交给 CC」。这家的待处理变了服务端推 pearnly.project（part pending），同样重取。
+//   在那里选一次、再写一次；不进「交给 CC」。例外（12-05）：对话里停在未选账套的单（服务端带 guide 业务与 doc_id）在对话末尾
+//   的框里点了在这段对话开单据引导（guide_start 带单据，同待处理引导交单），卡上最前面是共用账套题，答一次记在会话上、选完接着
+//   判、写；同一业务的这几张一起交。对话外（会话栏其余月份、还没存的新对话）照旧打开单据页。这家的待处理变了服务端推 pearnly.project（part pending），同样重取。
 //   处理完实时消失：推送状态的站点事件（cowork_intake_changed）来了重取，回到前台重取（lib/live.ts）。
 //   金额是服务端的十进制字符串，只插千分位。样式只用 globals.css 的 .cc-* 与变量。
 
@@ -44,6 +46,8 @@ import {
   refreshPendingCounts,
   usePendingCounts,
 } from "@/lib/companies";
+import { noteStartedRun } from "@/lib/business";
+import { startGuide } from "@/lib/guide-run";
 import { useLiveRefresh } from "@/lib/live";
 import { filingOf, hintTitle, useProjects, useSection } from "@/lib/managed-agents/projects";
 import { shownError } from "@/lib/frappe";
@@ -75,6 +79,9 @@ export function mrerpChoosable(item: PendingItem): boolean {
 export function accountSetChoosable(item: PendingItem): boolean {
   return item.action === "account_set" && !!item.choice?.connection;
 }
+
+/** ERP 对话里停在未选账套的单（服务端带 guide 业务与 doc_id）：对话末尾的框里点了开单据引导、出共用账套题（12-05）。 */
+export const guidable = (item: PendingItem) => !!item.guide && !!item.doc_id;
 
 /** 停在要人定的前置条件、页面当场出提问卡的那几类：当场选（choose）、待选账套（account_set）、MR.ERP 导入菜单 / 默认值（mrerp）。 */
 export const asksFirst = (item: PendingItem) => choosable(item) || accountSetChoosable(item) || mrerpChoosable(item);
@@ -175,7 +182,10 @@ export const PendingList: FC<{ company?: string; embedded?: boolean }> = ({ comp
 
 /** 列表本身（数据由 usePendingItems 给；会话栏卡、对话末尾的框先按月份筛过再交进来）。ask：「交给 CC」换成调用方的做法
  *  （对话末尾的框：在这段对话的输入框里预填）。 */
-export const PendingItems: FC<PendingState & { company: string; embedded?: boolean; ask?: (items: readonly PendingItem[]) => void }> = ({
+export const PendingItems: FC<PendingState & {
+  company: string; embedded?: boolean; ask?: (items: readonly PendingItem[]) => void;
+  /** 对话末尾的框：停在未选账套的单（guidable）点了在这段对话开单据引导；不给时照旧打开单据页 */ guide?: (item: PendingItem) => void;
+}> = ({
   items,
   error,
   done,
@@ -183,6 +193,7 @@ export const PendingItems: FC<PendingState & { company: string; embedded?: boole
   company,
   embedded = false,
   ask,
+  guide,
 }) => {
   const groups = useMemo(() => {
     const map = new Map<string, PendingItem[]>();
@@ -211,7 +222,7 @@ export const PendingItems: FC<PendingState & { company: string; embedded?: boole
         <div className="cc-empty-line">{t("noResults")}</div>
       ) : (
         groups.map(([id, rows]) => (
-          <PendingGroup key={id || "none"} company={id} title={company ? "" : id ? (titles[id] ?? "") : co.other} items={rows} onDone={done} onChanged={changed} ask={ask} />
+          <PendingGroup key={id || "none"} company={id} title={company ? "" : id ? (titles[id] ?? "") : co.other} items={rows} onDone={done} onChanged={changed} ask={ask} guide={guide} />
         ))
       )}
     </div>
@@ -220,8 +231,8 @@ export const PendingItems: FC<PendingState & { company: string; embedded?: boole
 
 const PendingGroup: FC<{
   company: string; title: string; items: PendingItem[]; onDone: (document: string) => void; onChanged: () => void;
-  ask?: (items: readonly PendingItem[]) => void;
-}> = ({ company, title, items, onDone, onChanged, ask: askHere }) => {
+  ask?: (items: readonly PendingItem[]) => void; guide?: (item: PendingItem) => void;
+}> = ({ company, title, items, onDone, onChanged, ask: askHere, guide }) => {
   const askNew = useAskCC(company, title);
   const ask = askHere ?? askNew;
   // 归不上公司的没法判定：照旧一行一行、交给 CC
@@ -237,7 +248,7 @@ const PendingGroup: FC<{
         proposal(item) ? (
           <ProposalRow key={item.document} item={item} onDone={onDone} onChanged={onChanged} />
         ) : (
-          <PendingRow key={item.document} item={item} />
+          <PendingRow key={item.document} item={item} onGuide={guide} />
         ),
       )}
       {hand.length > 0 && (
@@ -269,8 +280,12 @@ const Summary: FC<{ item: PendingItem }> = ({ item }) => (
   </span>
 );
 
-const PendingRow: FC<{ item: PendingItem }> = ({ item }) =>
-  item.url ? (
+const PendingRow: FC<{ item: PendingItem; onGuide?: (item: PendingItem) => void }> = ({ item, onGuide }) =>
+  onGuide && guidable(item) ? (
+    <button type="button" className="cc-list-item items-center text-start" data-slot="cc-pending-row" data-act="guide" onClick={() => onGuide(item)}>
+      <Summary item={item} />
+    </button>
+  ) : item.url ? (
     <button type="button" className="cc-list-item items-center text-start" data-slot="cc-pending-row" title={t("openInBrowser")}
       onClick={() => openSitePage(item.url ?? "")}>
       <Summary item={item} />
@@ -521,7 +536,25 @@ const ChatPendingBox: FC<{ company: string; month: string }> = ({ company, month
   const aui = useAui();
   const state = usePendingItems(company);
   const items = useMemo(() => (state.items === null ? null : state.items.filter((item) => pendingMonth(item) === month)), [state.items, month]);
+  const sessionId = useAuiState((s) => s.threadListItem.remoteId) ?? "";
+  const [guiding, setGuiding] = useState(false);
+  const [failure, setFailure] = useState("");
   if (!items || !items.length) return null;
+  // 停在未选账套的单：在这段对话开单据引导（同一业务的这几张一起交），卡上最前面问本对话账套；还没存的新对话照旧打开单据页
+  const guide = sessionId ? (item: PendingItem) => {
+    if (guiding || !item.guide) return;
+    const docs = items.filter((row) => guidable(row) && row.guide === item.guide).map((row) => row.doc_id ?? "");
+    setGuiding(true);
+    setFailure("");
+    void startGuide(sessionId, item.guide, docs)
+      .then((view) => noteStartedRun(sessionId, { run: view.run, business: view.business, status: view.status, version: view.version,
+        startedAt: new Date().toISOString(), actedAt: view.acted_at }))
+      .catch((caughtError: unknown) => {
+        reportCaught(caughtError, "pending-guide");
+        setFailure(shownError(caughtError));
+      })
+      .finally(() => setGuiding(false));
+  } : undefined;
   // 「交给 CC」：在这段对话的输入框里预填，不另开对话、不自动发送
   const ask = (rows: readonly PendingItem[]) => {
     aui.thread().composer().setText(handText(rows));
@@ -539,8 +572,9 @@ const ChatPendingBox: FC<{ company: string; month: string }> = ({ company, month
         <section className="cc-steps-card cc-ask" data-phase="ask" data-slot="cc-pending-in-chat" aria-label={co.pendingDocs(rows.length)}>
           <div className="cc-ask-q">{co.pendingDocs(rows.length)}</div>
           <div className="cc-pending-in-chat">
-            <PendingItems {...state} items={rows} company={company} embedded ask={ask} />
+            <PendingItems {...state} items={rows} company={company} embedded ask={ask} guide={guide} />
           </div>
+          {failure && <p role="alert" className="text-danger text-body">{failure}</p>}
         </section>
       )}
     </>

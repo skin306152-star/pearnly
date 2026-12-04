@@ -134,7 +134,8 @@ export type GuideView = {
 export type GuidePage = { options: GuideOption[]; more: boolean };
 
 export type GuideTransport = {
-  start: (sessionId: string, business: string) => Promise<GuideView>;
+  /** docIds：已有单据交进按单据的引导、从判定卡接着走（对话末尾「需要处理」框里停在未选账套的单，12-05） */
+  start: (sessionId: string, business: string, docIds?: readonly string[]) => Promise<GuideView>;
   view: (run: string) => Promise<GuideView>;
   answer: (run: string, answers: Record<string, unknown>, version?: number) => Promise<GuideView>;
   confirm: (run: string, version: number, seen?: string) => Promise<GuideView>;
@@ -161,7 +162,8 @@ export type GuideFiles = {
 export const SEARCH_PAGE = 20;
 
 const real: GuideTransport = {
-  start: (sessionId, business) => post<GuideView>("guide_start", { session_id: sessionId, business }),
+  start: (sessionId, business, docIds) =>
+    post<GuideView>("guide_start", { session_id: sessionId, business, ...(docIds?.length ? { doc_ids: JSON.stringify(docIds) } : {}) }),
   view: (run) => get<GuideView>("guide_view", { run_name: run }),
   answer: (run, answers, version) =>
     post<GuideView>("guide_answer", { run_name: run, answers: JSON.stringify(answers), ...(version === undefined ? {} : { version }) }),
@@ -184,7 +186,7 @@ let transport: GuideTransport = real;
 /** 展示页换成替身（只在 kit 里调）。 */
 export const setGuideTransport = (next: GuideTransport) => { transport = next; };
 
-export const startGuide = (sessionId: string, business: string) => transport.start(sessionId, business);
+export const startGuide = (sessionId: string, business: string, docIds?: readonly string[]) => transport.start(sessionId, business, docIds);
 export const viewGuide = (run: string) => transport.view(run);
 export const answerGuide = (run: string, answers: Record<string, unknown>, version?: number) => transport.answer(run, answers, version);
 export const confirmGuide = (run: string, version: number, seen?: string) => transport.confirm(run, version, seen);

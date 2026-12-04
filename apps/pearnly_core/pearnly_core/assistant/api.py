@@ -93,10 +93,15 @@ def _keep_reads():
 # 按表单的引导（引导式 P0 接线，`guide.run`）：点菜单上的业务开一次、页面按 run 取卡、作答、确定、取消、搜索选项。
 # 只认本人（`run` 里核会话主人、行锁抢占、版本、幂等）；读用 GET，写只收 POST
 @frappe.whitelist(methods=["POST"])
-def guide_start(session_id, business):
-    from pearnly_core.assistant.guide import run
+def guide_start(session_id, business, doc_ids=None):
+    """``doc_ids``（JSON 数组，可选）：把已有单据交进按单据的引导、从判定卡接着走（对话末尾「需要处理」框里停在未选账套的单，
+    12-05；同待处理引导交单 `run.start(doc_ids, at="asking")`）。单据要本人能写、这家公司的（`documents.check_handed`）。"""
+    from pearnly_core.assistant.guide import documents, run
 
-    return run.start(str(session_id or ""), str(business or ""))
+    docs = documents.handed_ids(doc_ids)
+    if docs is None:
+        return run.start(str(session_id or ""), str(business or ""))
+    return run.start(str(session_id or ""), str(business or ""), doc_ids=docs, at=documents.ASKING)
 
 
 @frappe.whitelist(methods=["GET"])

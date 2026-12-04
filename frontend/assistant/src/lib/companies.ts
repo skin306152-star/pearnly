@@ -110,6 +110,10 @@ export type PendingItem = {
   choice?: PendingChoice | null;
   /** 这张单在站点里的页面（ERP：点开去单据页处理；Cowork 没有，交给 CC）。 */
   url?: string;
+  /** 写账前置判定的单号（ERP 要人选的单，express/pending.py）。 */
+  doc_id?: string;
+  /** ERP 对话里停在未选账套的单：采购 / 销售（单据引导的业务）；对话末尾的框里点它在这段对话开单据引导、出共用账套题（12-05）。 */
+  guide?: string;
 };
 
 /** 推送提议的结果（assistant/pending_api.answer）：sent = 已交出去（Express 由 CC 桌面版写入）；already_* = 早推过了；

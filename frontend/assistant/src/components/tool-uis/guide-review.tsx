@@ -28,7 +28,8 @@ import {
 } from "@/lib/guide-run";
 import { ChangeList } from "./approval-bar";
 import { CardFrame, type FrameButton } from "./card-frame";
-import { ConnectButton, operatorTitle } from "./guide-operator";
+import { operatorTitle } from "./guide-operator";
+import { ConnectButton } from "@/components/connect-button";
 import { codeText, isInternalId } from "./operator-words";
 import { usePendingCell } from "./guide-drafts";
 import { SubQuestionsField } from "./guide-inputs";

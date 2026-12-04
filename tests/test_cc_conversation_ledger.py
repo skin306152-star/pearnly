@@ -320,7 +320,9 @@ class LedgerTests(unittest.TestCase):
         found = self.ledger.current(self.row)
         self.assertEqual((found["status"], found["id"], found["options"]), (self.ledger.NONE, "", []))
         self.assertEqual(self._ledger_writes(), [])
-        self.assertEqual(self.ledger.view("sesn_abc001"), {"current": "", "options": [], "status": "none"})
+        # 右栏那一行照服务端翻好的「没有账套」显示（共用原因表那一句，同引导卡，不另造字）
+        with mock.patch.object(frappe, "_", side_effect=lambda text, *a, **k: "没有账套" if text == "guide.reason.no_account_set" else text):
+            self.assertEqual(self.ledger.view("sesn_abc001"), {"current": "", "options": [], "status": "none", "text": "没有账套"})
         note = self.ledger.note(found)
         self.assertIn("no account set", note)
         self.assertIn("Do not ask which account set", note)
@@ -329,6 +331,7 @@ class LedgerTests(unittest.TestCase):
         self.row["period"] = "2026-10"
         self.assertEqual(self.ledger.current(self.row)["status"], self.ledger.NEEDED)
         self.assertEqual(self.ledger.view("sesn_abc001")["status"], "needed")
+        self.assertNotIn("text", self.ledger.view("sesn_abc001"))
 
     def test_a_chosen_ledger_gone_with_nothing_left_stays_undecided_with_missing(self):
         """选定的那本没连上、此刻一本都不剩：仍按「选定的未连接」说（``missing``），不改说成没有账套。"""

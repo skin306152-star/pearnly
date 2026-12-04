@@ -7,9 +7,8 @@
 import { type FC, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Marquee } from "@/components/ui/marquee";
-import { op, st } from "@/i18n";
+import { op } from "@/i18n";
 import { reportCaught } from "@/lib/caught";
-import { openSettings, useHasConnections } from "@/lib/desktop";
 import type { GuideAct } from "@/lib/guide-act";
 import { type GuideView, viewGuide } from "@/lib/guide-run";
 import { authorizeHere, loginHere } from "./operator-shared";
@@ -20,6 +19,7 @@ let askLogin: () => Promise<Login> = loginHere;
 export const setGuideLogin = (next: () => Promise<Login>) => { askLogin = next; };
 import { writeLine } from "./operator-start";
 import { PlainText, shownText } from "@/components/plain-text";
+import { ConnectButton } from "@/components/connect-button";
 
 type Act = GuideAct;
 
@@ -28,18 +28,6 @@ export function operatorTitle(view: GuideView): string | null {
   const block = view.operator;
   return block ? writeLine({ company: view.company ?? "", company_title: block.targets[0]?.connection_title }, block.targets) : null;
 }
-
-/** 「连接」入口（12-05：没有账套这类写不了的，原来卡上只有灰按钮、没有去处）：打开设置里的「连接」（同选公司弹窗一家都没有时那枚，
- *  company-picker.tsx）；没有这一栏的地方不出。 */
-export const ConnectButton: FC<{ busy?: boolean }> = ({ busy }) => {
-  const has = useHasConnections();
-  if (!has) return null;
-  return (
-    <Button type="button" variant="secondary" size="xs" data-slot="cc-guide-connect" disabled={busy} onClick={() => openSettings("connections")}>
-      {st.connect}
-    </Button>
-  );
-};
 
 /** 卡头下面那几行：Express 登录、没电脑那句、事实行（卡头本身由卡片骨架画，见 operatorTitle）。 */
 export const GuideOperatorHead: FC<{ view: GuideView; busy: boolean; act: Act }> = ({ view, busy, act }) => {

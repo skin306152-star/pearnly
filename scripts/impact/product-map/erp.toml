@@ -1931,7 +1931,7 @@ channel = "cc-chat"
 ends = ["desktop", "mobile"]
 kind = "cc-action"
 anchor = "ccaction:erp:ledger-picker"
-where = "CC 对话右侧栏公司卡「ชุดบัญชี」一行：显示本对话账套（服务端定的写入目标），点开选这家这个月可选的另一本（move 带 ledger）；未定时值空着，这家没有本对话账套时不出"
+where = "CC 对话右侧栏公司卡「ชุดบัญชี」一行：显示本对话账套（服务端定的写入目标），点开选这家这个月可选的另一本（move 带 ledger）；未定时值空着，这家没有本对话账套时不出；这家有本对话账套、这个月一本可选的都没有时一行不能点的「没有账套」+「连接」（打开设置里的连接）"
 tests = ["flow:erp.cc.conversation-ledger", "unit:tests/test_cc_session_panel.py::test_the_panel_shows_and_changes_the_conversations_account_set", "unit:tests/test_cc_conversation_ledger.py::test_moving_the_month_keeps_the_chosen_ledger_while_offered_else_recomputes", "unit:tests/test_cc_conversation_ledger.py::test_the_page_reads_the_options_without_writing"]
 group = "cc.action.ledger-picker"
 incidents = ["2026-11-11 R2-5 右栏按日期现算显示 T.8，CC 按票据日期写进同期另一本"]
@@ -2031,9 +2031,9 @@ channel = "cc-chat"
 ends = ["desktop", "mobile"]
 kind = "cc-action"
 anchor = "ccaction:erp:pending-in-chat"
-where = "CC 待处理并进对话（「公司 · 月份」对话末尾的「需要处理」框；还没有对话的月份在侧栏一行占位，同对话行归组：进那家公司的组、归不上公司的进「最近」，标题按单据对方起）"
+where = "CC 待处理并进对话（「公司 · 月份」对话末尾的「需要处理」框；还没有对话的月份在侧栏一行占位，同对话行归组：进那家公司的组、归不上公司的进「最近」，标题按单据对方起）；框里对话中停在未选账套的单点了在这段对话开单据引导、卡上问本对话账套，其余单打开单据页"
 parts = ["cc-sidebar-list"]
-tests = ["unit:tests/test_assistant_ui.py::test_pending_folds_into_the_conversation", "unit:tests/test_assistant_ui.py::test_placeholders_sit_in_the_same_groups_and_rows_as_conversations", "unit:tests/test_cc_ask.py::test_card_renders_like_the_code_question_card", "flow:cowork.pending.operator"]
+tests = ["unit:tests/test_assistant_ui.py::test_pending_folds_into_the_conversation", "unit:tests/test_cc_session_panel.py::test_the_chat_box_opens_the_document_guide_for_rows_held_on_the_conversation_account_set", "unit:tests/test_erp_write_precheck.py::test_a_pending_row_that_waits_for_a_choice_carries_its_precheck_id", "unit:tests/test_assistant_ui.py::test_placeholders_sit_in_the_same_groups_and_rows_as_conversations", "unit:tests/test_cc_ask.py::test_card_renders_like_the_code_question_card", "flow:cowork.pending.operator"]
 group = "cc.action.pending-in-chat"
 
 [[row]]
