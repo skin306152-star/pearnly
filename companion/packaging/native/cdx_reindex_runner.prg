@@ -41,6 +41,11 @@
 #include "fileio.ch"
 #include "dbinfo.ch"
 
+// 看门狗（12-04 主会话定：绝不长时间持着 Express 也要的锁）：每一步动作开始时设期限，某一步卡在 Harbour 内部等表头 / 索引锁
+// （Harbour 这类等待不限时，源码 LOCKHANDLER 是 TODO）超过期限，就直接结束本进程，退出码 WD_EXIT：系统随进程放掉全部锁，
+// companion 按撤销日志撤回、回「稍后重写」。行锁自己最多等 s_nLockSecs 秒、先到，走正常的「撞上 → 撤回」
+#define WD_EXIT  75
+
 REQUEST DBFCDX
 
 STATIC s_nLog := -1
@@ -176,6 +181,7 @@ STATIC PROCEDURE Rows(cDir, cQueries)
       cTable := aParts[ 3 ]
       cField := Upper(aParts[ 4 ])
       cKey := hb_HexToStr(aParts[ 5 ])
+      WDKICK(s_nLockSecs + 2)
       BEGIN SEQUENCE WITH {| e | Break( e ) }
          IF ! Upper(cTable) == s_cIdx
             IdxRelease()
@@ -229,6 +235,7 @@ STATIC PROCEDURE Rows(cDir, cQueries)
    NEXT
    IdxRelease()
    CLOSE DATABASES
+   WDOFF()
    Out("idx_count=" + LTrim(Str(s_nIdxN)))
    Out("rows_done=.T.")
    RETURN
@@ -245,6 +252,7 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
    IF nLockSecs > 0
       s_nLockSecs := nLockSecs
    ENDIF
+   WDKICK(s_nLockSecs + 2)
    s_cDir := cDir
    SET EXCLUSIVE OFF
    SET DELETED OFF
@@ -296,6 +304,7 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
             IF s_nHalf == 0
                s_nHalf := QpcUs()                    // 第一行新行写下去之前：Express 从这一刻起可能看到半张单
             ENDIF
+            WDKICK(s_nLockSecs + 2)
             OpenTable(cDir, aParts[2], hHeads, nUndo, aDone)
             aRes := DoAppend(aParts[2], Pairs(aParts[3]), i, nUndo, aDone)
             IF ! aRes[1]
@@ -328,6 +337,7 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
          ENDIF
          cKind := aParts[1]
          cTable := aParts[2]
+         WDKICK(s_nLockSecs + 2)
          OpenTable(cDir, cTable, hHeads, nUndo, aDone)
          DO CASE
          CASE cKind == "A"
@@ -357,6 +367,7 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
          Out("held_us=" + LTrim(Str(Int(QpcUs() - s_nHeld))))
          s_nHeld := 0
       ENDIF
+      WDKICK(s_nLockSecs + 2)
       CLOSE DATABASES
       IF s_nHeld > 0                              // ②临界区：第一把行锁拿到 → 最后一把放开（CLOSE DATABASES）
          Out("held_us=" + LTrim(Str(Int(QpcUs() - s_nHeld))))
@@ -373,11 +384,13 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
             Out("appended=" + aParts[2] + ":" + aParts[3])
          ENDIF
       NEXT
+      WDOFF()
       Out("applied=.T.")
       RETURN
    ENDIF
    Out(iif(lConflict .OR. Left(cFail, 6) == "error=", cFail, "error=" + cFail))
    Out("undone=" + iif(Undo(cDir, aOps, aDone, hHeads), ".T.", ".F."))
+   WDOFF()
    RETURN
 
 STATIC FUNCTION ReadLines(cFile)
@@ -594,9 +607,11 @@ STATIC FUNCTION PreLockAll(cDir, aOps, hHeads, nUndo, aDone)
       RETURN { .T., "" }
    ENDIF
    ASort(aRows,,, {| a, b | a[1] + Str(a[2], 12) < b[1] + Str(b[2], 12) })
+   WDKICK(s_nLockSecs + 2)
    FOR i := 1 TO Len(aRows)
       OpenTable(cDir, aRows[ i ][ 1 ], hHeads, nUndo, aDone)
    NEXT
+   WDKICK(s_nLockSecs + 2)
    DO WHILE .T.
       nTry++
       lAll := .T.
@@ -745,6 +760,7 @@ STATIC FUNCTION Undo(cDir, aOps, aDone, hHeads)
       ENDIF
       cTable := aParts[ 2 ]
       nRec := Val(aParts[ 3 ])
+      WDKICK(s_nLockSecs + 2)
       BEGIN SEQUENCE WITH {| e | Break( e ) }
          OpenTable(cDir, cTable, hHeads, -1, {})
          IF ! WaitLock(nRec)
@@ -808,6 +824,7 @@ STATIC FUNCTION Undo(cDir, aOps, aDone, hHeads)
          lOk := .F.
       END SEQUENCE
    NEXT
+   WDKICK(s_nLockSecs + 2)
    CLOSE DATABASES
    PatchHeads(cDir, hHeads)
    RETURN lOk
@@ -855,6 +872,44 @@ STATIC PROCEDURE PatchHead(cFile, cHead0)
 #pragma BEGINDUMP
 #include <windows.h>
 #include "hbapi.h"
+
+/* 看门狗：期限（QPC 毫秒）到了还没被 WDKICK 续期 / WDOFF 关掉，就结束本进程（退出码 75 = WD_EXIT），系统放掉全部文件锁 */
+static volatile LONGLONG s_wdDeadline = 0;
+static volatile LONG s_wdStarted = 0;
+
+static LONGLONG wd_now_ms( void )
+{
+   LARGE_INTEGER f, c;
+   QueryPerformanceFrequency( &f );
+   QueryPerformanceCounter( &c );
+   return ( LONGLONG ) ( c.QuadPart * 1000 / f.QuadPart );
+}
+
+static DWORD WINAPI wd_thread( LPVOID p )
+{
+   ( void ) p;
+   for( ;; )
+   {
+      LONGLONG d;
+      Sleep( 200 );
+      d = s_wdDeadline;
+      if( d > 0 && wd_now_ms() > d )
+         TerminateProcess( GetCurrentProcess(), 75 );
+   }
+   return 0;
+}
+
+HB_FUNC( WDKICK )
+{
+   if( InterlockedExchange( &s_wdStarted, 1 ) == 0 )
+      CloseHandle( CreateThread( NULL, 0, wd_thread, NULL, 0, NULL ) );
+   s_wdDeadline = wd_now_ms() + ( LONGLONG ) hb_parni( 1 ) * 1000;
+}
+
+HB_FUNC( WDOFF )
+{
+   s_wdDeadline = 0;
+}
 /* 高精度时钟（微秒）：持锁时长、表头锁占用按微秒量（Express 自己持表头约 5.4ms，我们的要远低于它） */
 HB_FUNC( QPCUS )
 {

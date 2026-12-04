@@ -563,3 +563,24 @@ def test_lines_whose_head_is_far_back_are_settled_by_the_head_index(tmp_path, mo
     monkeypatch.setattr(cdx_lookup, "find_many", lambda *a, **k: None)   # 用不了索引：往前读到 HEAD_DEEP 行，照样找到头
     monkeypatch.setattr(W, "apply", express_adds_lines_to_an_old_voucher)
     assert W.NOTE_EXPRESS_NO_LINES not in _write_one(folder, "RR2").notes
+
+
+def test_a_runner_ended_by_its_watchdog_is_undone_and_written_later(book, monkeypatch):
+    """runner 卡在 Harbour 里等 Express 占着的表头 / 索引锁，看门狗结束它（退出码 75，锁随进程放掉）：撤回后按「稍后重写」。"""
+    import subprocess as sp
+
+    calls = []
+
+    def fake_run(args, **kw):
+        calls.append(args[1])
+        return sp.CompletedProcess(args, W.RUNNER_WATCHDOG_EXIT, b"", b"")
+
+    monkeypatch.setattr(W.subprocess, "run", fake_run)
+    monkeypatch.setattr(W, "_undo_with_runner", lambda *a: calls.append("UNDO") or True)
+    with pytest.raises(W.Conflict):
+        W._apply_with_runner(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
+    assert calls == ["APPLY", "UNDO"]
+    monkeypatch.setattr(W, "_undo_with_runner", lambda *a: False)
+    with pytest.raises(W.ApplyError) as caught:
+        W._apply_with_runner(book, [W.Append("ARTRN", {"DOCNUM": "RE1"})])
+    assert caught.value.undone is False
