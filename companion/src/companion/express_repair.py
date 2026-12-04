@@ -47,7 +47,8 @@ SETTLE_SECONDS = 30.0   # 照写之后等这么久再看：Express 手上那张�
 STABLE_SECONDS = 10.0   # 两遍之间隔这么久：两遍都缺、相关行没变才补
 BACK = 300              # 水位前回看这么多行（Express 先写单头、隔几秒才写分录 / 税行，单头可能在水位之前）
 HISTORY_DOCS = 5000     # 学科目时往回看这么多张单
-HISTORY_ROWS = 60000    # 学科目时分录 / 库存卡 / 凭证头往回看这么多行（按行号，不经索引）
+HISTORY_ROWS = 60000    # 学科目时凭证头 / 库存卡往回看这么多行（按行号，不经索引）
+HISTORY_LINE_ROWS = HISTORY_ROWS * 6   # 分录往回看的行数：一张凭证约 5 行，按比例放大，免得凭证头在范围内、分录只读到一半
 CERTIFY = 20            # 放开一个前缀至少要回放对这么多张
 REMEMBER = 400          # 已补过的记这么多个
 RETRIES = 3             # 账套被独占 / 撞上时隔一阵再试几次
@@ -123,11 +124,13 @@ class _Book:
     vats: List[_Row] = field(default_factory=list)
     docs: Dict[str, Tuple[str, _Row]] = field(default_factory=dict)      # 单号 → (表, 行)
     cards: List[_Row] = field(default_factory=list)                      # 库存卡尾部（只读 CARD_FIELDS）
+    twins: set = field(default_factory=set)                              # 回看段里有两张未删单据的单号（撞号）：不判不补
     head_start: int = 0
     line_start: int = 0
 
 
-def _tail(account_dir, since: Dict[str, int], back: int = BACK) -> Optional[_Book]:
+def _tail(account_dir, since: Dict[str, int], back: Optional[int] = None) -> Optional[_Book]:
+    back = BACK if back is None else back
     book = _Book()
     opened = {}
     try:
@@ -149,7 +152,10 @@ def _tail(account_dir, since: Dict[str, int], back: int = BACK) -> Optional[_Boo
                 continue
             for row in _rows(t, len(t) - back - _grown(t, since, name)):
                 if not row.deleted:
-                    book.docs[_s(row.values, "DOCNUM")] = (name, row)
+                    number = _s(row.values, "DOCNUM")
+                    if number in book.docs:
+                        book.twins.add(number)
+                    book.docs[number] = (name, row)
         return book
     finally:
         for t in opened.values():
@@ -174,8 +180,9 @@ class Missing:
 
 
 def find(account_dir, since: Dict[str, int], mine: Dict[str, set], *, book: Optional[_Book] = None,
-         info: Optional[dict] = None) -> List[Missing]:
-    """水位附近别人新存的单里，确定是 Express 丢了的（三类判据见模块说明）。我们本批追加的行（``mine``：表 → 行号）不看。"""
+         info: Optional[dict] = None, far: bool = True) -> List[Missing]:
+    """水位附近别人新存的单里，确定是 Express 丢了的（判据见模块说明）。我们本批追加的行（``mine``：表 → 行号）不看。
+    ``far=False``：不做整表查找（锁内复核用：锁外两遍已查过，之后再出现的只会在尾部），持锁时间只花在读尾部。"""
     book = book if book is not None else _tail(account_dir, since)
     if book is None:
         return []
@@ -197,7 +204,8 @@ def find(account_dir, since: Dict[str, int], mine: Dict[str, set], *, book: Opti
     found: List[Missing] = []
 
     def doc_of(number):
-        return book.docs.get(number)
+        """单号对应的单据；同号有两张（撞号，12-04 碰撞统计 IV0000133 / 141）时两张的凭证会混在一起，不判。"""
+        return None if number in book.twins else book.docs.get(number)
 
     def recent(doc, *groups) -> bool:
         """这张单在写入时段内有动静（单据、凭证头或分录有一行在水位之后）：只看这些，水位前回看段只用来取全。"""
@@ -216,7 +224,7 @@ def find(account_dir, since: Dict[str, int], mine: Dict[str, set], *, book: Opti
         doc = doc_of(v)
         if doc is None or heads.get(v) or S.is_pearnly(doc[1].values.get("USERID")) or not recent(doc, ("GLJNLIT", rows)):
             continue
-        if not _head_far_back(account_dir, v, book.head_start):
+        if not (not far or _head_far_back(account_dir, v, book.head_start)):
             continue
         found.append(Missing("head", v, doc[0], tuple((r.recno, False) for r in rows)))
     # 有头无分录：写入时段内有动静的单，头在、整张表里没有分录（回看段里也没有被删的分录：有删的多半是正在改单）
@@ -227,7 +235,7 @@ def find(account_dir, since: Dict[str, int], mine: Dict[str, set], *, book: Opti
         if doc is None or lines.get(v) or v in dead_lines or S.is_pearnly(doc[1].values.get("USERID")) \
                 or not recent(doc, ("GLJNL", rows)):
             continue
-        if any(S.is_pearnly(r.values.get("CREBY")) for r in rows) or not _lines_far_back(account_dir, v, book.line_start):
+        if any(S.is_pearnly(r.values.get("CREBY")) for r in rows) or not (not far or _lines_far_back(account_dir, v, book.line_start)):
             continue
         found.append(Missing("lines", v, doc[0], tuple((r.recno, r.deleted) for r in rows)))
     # 整张凭证被回滚（12-04 晚真机 RR0000529：锁 GLJNLIT 索引时 Express 写了凭证头、分录写不进去又把头删了，单据、库存卡、税行都在）：
@@ -244,7 +252,7 @@ def find(account_dir, since: Dict[str, int], mine: Dict[str, set], *, book: Opti
         if _s(doc[1].values, "DOCSTAT") != "N" or S.is_pearnly(doc[1].values.get("USERID")) \
                 or any(S.is_pearnly(r.values.get("CREBY")) for r in rows) or not recent(doc, ("GLJNL", rows)):
             continue
-        if not _head_far_back(account_dir, v, book.head_start) or not _lines_far_back(account_dir, v, book.line_start):
+        if not (not far or _head_far_back(account_dir, v, book.head_start)) or not (not far or _lines_far_back(account_dir, v, book.line_start)):
             continue
         found.append(Missing("voucher", v, doc[0], tuple((r.recno, True) for r in rows)))
     # 部分丢行（碰撞统计 12-04 IV0000108：Express 逐行抢 GLJNLIT 索引锁，丢了其中一行，凭证不平）：头在、分录有但借贷不平
@@ -276,14 +284,14 @@ def find(account_dir, since: Dict[str, int], mine: Dict[str, set], *, book: Opti
             continue
         if all(r.recno in mine_lines for r in rows) or not recent(doc, ("GLJNLIT", rows)):
             continue
-        if not _vat_far_back(account_dir, v):
+        if far and not _vat_far_back(account_dir, v):
             continue
         found.append(Missing("vat", v, table, (row.recno,) + tuple(r.recno for r in rows)))
     return found
 
 
 def _head_far_back(account_dir, voucher: str, start: int) -> bool:
-    """回看段之前有没有这张凭证的头：按 GLJNL 的 VOUCHER 索引裁定（只在有嫌疑时、补写前查一次）。查不了 = 不补。"""
+    """回看段之前也没有这张凭证的头：按 GLJNL 的 VOUCHER 索引裁定（只在有嫌疑时）；用不了索引整表按行读，表不在 = 不补。"""
     return _absent(account_dir, "GLJNL", "VOUCHER", voucher)
 
 
@@ -292,7 +300,9 @@ def _lines_far_back(account_dir, voucher: str, start: int) -> bool:
 
 
 def _vat_far_back(account_dir, docnum: str) -> bool:
-    return _absent(account_dir, "ISVAT", "DOCNUM", docnum, deleted=True)
+    """整张表没有这张单的未删税行（按索引；Express 的标签只含未删行）。删掉的税行在回看段里查（这张单在写入时段内有动静，
+    人删它的税行也只会在尾部），不为它整表读 ISVAT（大账套几十 MB）。"""
+    return _absent(account_dir, "ISVAT", "DOCNUM", docnum)
 
 
 def _absent(account_dir, table: str, name: str, value: str, *, deleted: bool = False) -> bool:
@@ -446,7 +456,7 @@ def _history(account_dir, table: str, prefix: str) -> Optional[_History]:
             if not r.deleted and _prefix(v) == prefix:
                 heads[v] = {**r.values, "_recno": r.recno}
         lines = defaultdict(list)
-        for r in _rows(opened["GLJNLIT"], len(opened["GLJNLIT"]) - HISTORY_ROWS, fields=("VOUCHER",) + LINE_FIELDS):
+        for r in _rows(opened["GLJNLIT"], len(opened["GLJNLIT"]) - HISTORY_LINE_ROWS, fields=("VOUCHER",) + LINE_FIELDS):
             v = _s(r.values, "VOUCHER")
             if not r.deleted and v in heads:
                 lines[v].append({**r.values, "_recno": r.recno})
@@ -627,7 +637,7 @@ def plan(account_dir, item: Missing, book: _Book, info: dict) -> Optional[_Plan]
     if not built:
         return None
     if item.kind == "line":
-        built = _the_lost_line(item, built, book)
+        built = _the_lost_line(account_dir, item, built, book)
         if built is None:
             return None
     return _Plan(item, "GLJNLIT", [{"VOUCHER": item.number, **line} for line in built], True, tuple(lock_rows))
@@ -649,9 +659,28 @@ def _line_key(line) -> tuple:
     return (_s(line, "SEQIT"), _s(line, "TRNTYP"), _s(line, "ACCNUM"), _s(line, "DEPCOD"), _n(line, "AMOUNT"))
 
 
-def _the_lost_line(item: Missing, built: list, book: _Book) -> Optional[list]:
+def _live_count(account_dir, table: str, name: str, value: str) -> Optional[int]:
+    """整张表里 ``name = value`` 的未删行数（按索引；用不了整表按行数）。表不在回 None。"""
+    from . import cdx_lookup
+
+    found = cdx_lookup.find_many(account_dir, table, name, [value])
+    if found is not None:
+        return len(found.get(value) or [])
+    t = _open(account_dir, table)
+    if t is None:
+        return None
+    try:
+        return sum(1 for r in t if not dbf.is_deleted(r) and _s(r, name) == value)
+    finally:
+        t.close()
+
+
+def _the_lost_line(account_dir, item: Missing, built: list, book: _Book) -> Optional[list]:
     """部分丢行：按单据与本账套历史算出的整张分录，减去现有的行正好剩一行、现有的行全在里面、补上这一行借贷正好平，才回这一行。"""
     present = [r.values for r in book.lines if not r.deleted and _s(r.values, "VOUCHER") == item.number]
+    if _live_count(account_dir, "GLJNLIT", "VOUCHER", item.number) != len(present):
+        log.info("[express-repair] %s: some lines lie before the window read, nothing written", item.number)
+        return None
     left = list(built)
     for line in present:
         match = next((b for b in left if _line_key(b) == _line_key(line)), None)
@@ -809,7 +838,7 @@ def run(account_dir, since: Dict[str, int], mine: Dict[str, set], *, sleep: Call
     later = []
     with (lock or held)(account_dir):
         third = _tail(account_dir, since)
-        now = {(m.kind, m.number): m for m in find(account_dir, since, mine, book=third, info=info)} if third else {}
+        now = {(m.kind, m.number): m for m in find(account_dir, since, mine, book=third, info=info, far=False)} if third else {}
         ready = []
         for p in plans:
             if now.get((p.item.kind, p.item.number)) != p.item:

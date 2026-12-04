@@ -323,3 +323,22 @@ def test_a_rolled_back_voucher_whose_stock_card_is_gone_too_is_a_half_document_a
             dbf.delete(r)
     t.close()
     assert _run(book, since, monkeypatch) == []
+
+
+def test_a_balanced_voucher_whose_first_line_lies_before_the_window_is_not_one_line_short(book, monkeypatch):
+    for i in range(1, R.CERTIFY + 3):
+        _sale(book, f"HS00001{i:02d}")
+    since = _window(book)
+    _sale(book, "HS0000210")
+    since["GLJNLIT"] += 1                             # 这张的第一行（借 成本）在水位之前，回看 0 行：尾部只见到其余 4 行、借贷不平
+    monkeypatch.setattr(R, "BACK", 0)
+    assert _run(book, since, monkeypatch) == []       # 修之前会把那一行再补一遍
+    assert len([1 for d, v in _all(book, "GLJNLIT") if v["VOUCHER"].strip() == "HS0000210" and not d]) == 5
+
+
+def test_two_documents_with_the_same_number_are_left_alone(book, monkeypatch):
+    since = _window(book)
+    _sale(book, "HS0000220", vat=False)
+    _add(book, "ARTRN", {"RECTYP": "1", "DOCNUM": "HS0000220", "DOCDAT": DAY, "CUSCOD": "C01", "NETAMT": 107, "NETVAL": 100,
+                         "VATAMT": 7, "DOCSTAT": "N", "VATDAT": DAY, "SRV_VATTYP": "1", "USERID": "PEARNLY", "CHGDAT": DAY})
+    assert _run(book, since, monkeypatch) == []       # 撞号：两张的凭证混在一起，不判
