@@ -255,6 +255,19 @@ class Collect(unittest.TestCase):
     def by_kind(self, found):
         return {item["kind"]: item for item in found["items"]}
 
+    def test_new_is_offered_once_when_the_rule_already_ends_with_it(self):
+        # 12-05 真机：疑似重复的对方档题规则已带「新建」（已有档在前、末尾新建），Cowork 又在最前面插一个，LINE 出了两个「新建」
+        _found, _calls, module = self.run_document(needed=(PARTY,))
+        from pearnly_core.express_rules.push.choices import EXPENSE, NEW
+
+        rows = module._with_new({"kind": "party"}, [{"code": "S1", "name": "A"}, {"code": NEW}])
+        self.assertEqual([row["code"] for row in rows], ["S1", NEW])
+        rows = module._with_new({"kind": "party"}, [{"code": "S1", "name": "A"}])
+        self.assertEqual([row["code"] for row in rows], [NEW, "S1"])
+        rows = module._with_new({"kind": "item", "expense": True}, [{"code": "P1"}])
+        self.assertEqual([row["code"] for row in rows], [NEW, EXPENSE, "P1"])
+        self.assertEqual(module._with_new({"kind": "account"}, [{"code": "5"}]), [{"code": "5"}])
+
     def test_everything_to_decide_comes_at_once(self):
         found, calls, _m = self.run_document(block="document_policy_needed_payment_evidence", goods=True,
                                              needed=(PARTY, ITEM, ACCOUNT, PAYMENT, VAT))

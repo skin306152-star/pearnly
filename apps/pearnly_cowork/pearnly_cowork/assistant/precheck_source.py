@@ -361,13 +361,26 @@ def _legacy(view, target) -> dict:
         return {"state": "ready", "target": target}
     needed = []
     for item in view["needed"]:
-        rows = _options(item, view.get("options") or {})
-        if item.get("kind") in ("item", "party"):
-            rows.insert(0, {"code": NEW, "name": ""})  # 在 Express 新建（按直写现有建档、带查重，主会话 10-27）
-        if item.get("kind") == "item" and item.get("expense"):
-            rows.insert(1, {"code": EXPENSE, "name": ""})  # 这一行记费用（11-06 按行选）
+        rows = _with_new(item, _options(item, view.get("options") or {}))  # 在 Express 新建（主会话 10-27）、记费用（11-06）
         needed.append({**item, "options": rows})
     return {"state": "choose", "needed": needed, "target": target}
+
+
+def _with_new(item, rows) -> list:
+    """对方 / 物料题的选项加上「新建」（物料题带记费用的再加「记费用」，紧跟在「新建」后）。规则那边已经带了「新建」的
+    （疑似重复的对方档题：已有档在前、末尾新建，`choices.resolve`）不再加第二个（12-05 真机：LINE 出了两个「新建」）。"""
+    from pearnly_core.express_rules.push.choices import EXPENSE, NEW
+
+    rows = list(rows)
+    if item.get("kind") not in ("item", "party"):
+        return rows
+    codes = [str(row.get("code") or "") for row in rows]
+    if NEW not in codes:
+        rows.insert(0, {"code": NEW, "name": ""})
+        codes.insert(0, NEW)
+    if item.get("kind") == "item" and item.get("expense") and EXPENSE not in codes:
+        rows.insert(codes.index(NEW) + 1, {"code": EXPENSE, "name": ""})
+    return rows
 
 
 def _options(item, shared) -> list:
@@ -462,11 +475,7 @@ def choice_items(view, fields, direction) -> list:
     shared = view.get("options") or {}
     out = []
     for item in view.get("needed") or ():
-        rows = _options(item, shared)
-        if item.get("kind") in ("item", "party"):
-            rows.insert(0, {"code": NEW, "name": ""})
-        if item.get("kind") == "item" and item.get("expense"):
-            rows.insert(1, {"code": EXPENSE, "name": ""})
+        rows = _with_new(item, _options(item, shared))
         value, source, note = _preselect(item, rows, fields, direction, shared)
         # 选项下面那行依据：科目建议按建议的来源、其余预选按分派给的依据，都是共用层四语词条（同 ERP；原来放的是建议的英文原句）
         notes = {str(row.get("code") or ""): str(_(preselect.SUGGEST_NOTES.get(str(row.get("source") or ""),
