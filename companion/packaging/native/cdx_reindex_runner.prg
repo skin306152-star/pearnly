@@ -53,14 +53,16 @@
 // （LockFree：拿到马上放），最多探 s_nLockSecs 秒；一直被占就回「撞上」，按撤销日志撤回、稍后重写，不进 Harbour 的无限等待。
 // 不结束进程（结束可能落在写页面的半中间）。一次 APPLY 里所有等锁（探表头 / 索引、等行锁、整批试锁、表头写回）累计最多
 // s_nBudgetSecs 秒（12-04 主会话：保证 runner 自己会结束）；额度用完时剩下的每次只试一次，拿不到就回「撞上」撤回、稍后重写。
-// 撤回另给一份同样的额度（撤回必须走完）。companion 到时限不结束 runner，只记「结果待定」，等它自己结束后按输出与读回定结果
+// 额度按真正花在等锁上的时间累加（每次等锁前后计时，code review 1204 第 8 条）：以前是从 APPLY 开始算的墙钟期限，大单在慢网络上
+// 光追加就超过 30 秒，之后每把锁只试一次、一碰就撤回。撤回另给一份同样的额度（撤回必须走完）。companion 到时限不结束 runner，只记「结果待定」，等它自己结束后按输出与读回定结果
 
 REQUEST DBFCDX
 
 STATIC s_nLog := -1
 STATIC s_nLockSecs := 10
 STATIC s_nBudgetSecs := 30                       // 一次 APPLY（或一次撤回）累计等锁上限（秒）
-STATIC s_nBudgetEnd := 0                         // 这份额度用完的时刻（hb_MilliSeconds）；0 = 不限（ROWS 等只读动作）
+STATIC s_nBudgetMs := 0                          // 这份等锁额度（毫秒）；0 = 不限（ROWS 等只读动作）
+STATIC s_nUsedMs := 0                            // 这份额度里已经花在等锁上的时间（毫秒，Spent 累加）
 STATIC s_hLocked := { => }                      // PreLockAll 锁住、整批写完才放的行（表:行号）
 STATIC s_nHeld := 0                              // 整批锁全的时刻（微秒，QpcUs），写完输出持锁时长 held_us=
 STATIC s_nHalf := 0                             // 第一行新行写下的时刻（微秒）：到②写完 = Express 可能看到半张单的时长 half_us=
@@ -271,7 +273,7 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
    s_nHalf := 0
    s_hHdr := { => }
    s_aSet := {}
-   s_nBudgetEnd := hb_MilliSeconds() + s_nBudgetSecs * 1000
+   NewBudget()
    IF cAction == "UNDO"
       aDone := ReadLines(cUndo)
       Out("undone=" + iif(Undo(cDir, aOps, aDone, hHeads), ".T.", ".F."))
@@ -467,18 +469,37 @@ STATIC PROCEDURE OpenTable(cDir, cTable, hHeads, nUndo, aDone)
 
 STATIC FUNCTION WaitMs()
    // 这一次等锁最多等多久（毫秒）：单次不超过 s_nLockSecs，也不超过本次额度剩下的；额度用完回 0（只试一次）
-   IF s_nBudgetEnd == 0
+   IF s_nBudgetMs == 0
       RETURN s_nLockSecs * 1000
    ENDIF
-   RETURN Max(0, Min(s_nLockSecs * 1000, s_nBudgetEnd - hb_MilliSeconds()))
+   RETURN Max(0, Min(s_nLockSecs * 1000, s_nBudgetMs - s_nUsedMs))
+
+STATIC PROCEDURE NewBudget()
+   // 开一份新的等锁额度（APPLY 开始、撤回开始各一份）
+   s_nBudgetMs := s_nBudgetSecs * 1000
+   s_nUsedMs := 0
+   RETURN
+
+STATIC PROCEDURE Spent(nT0)
+   // 这次等锁（从 nT0 起，hb_MilliSeconds）花的时间记进额度
+   s_nUsedMs += Max(0, hb_MilliSeconds() - nT0)
+   RETURN
+
+STATIC FUNCTION ProbeLock(cFile, nMs)
+   // LockFree 外加记账：探锁等了多久算进额度
+   LOCAL nT0 := hb_MilliSeconds(), lFree := LockFree(cFile, nMs)
+   Spent(nT0)
+   RETURN lFree
 
 STATIC FUNCTION WaitLock(nRec)
-   LOCAL nEnd := hb_MilliSeconds() + WaitMs()
+   LOCAL nT0 := hb_MilliSeconds(), nEnd := nT0 + WaitMs()
    DO WHILE .T.
       IF dbRLock(nRec)
+         Spent(nT0)
          RETURN .T.
       ENDIF
       IF hb_MilliSeconds() > nEnd
+         Spent(nT0)
          RETURN .F.
       ENDIF
       hb_idleSleep(0.1)
@@ -573,7 +594,7 @@ STATIC PROCEDURE Prefetch(cTable, aVals)
          aTag[ i ] := iif(lFor, { &(aTag[ i ][ 1 ]) }, NIL)
       NEXT
       dbSelectArea(cTable)
-      IF ! LockFree(s_cDir + "\" + cTable + ".CDX", Min(WaitMs(), 2000))   // 读锁同样是 Harbour 的无限等：先探，占着就不预读
+      IF ! ProbeLock(s_cDir + "\" + cTable + ".CDX", Min(WaitMs(), 2000))   // 读锁同样是 Harbour 的无限等：先探，占着就不预读
          BREAK
       ENDIF
       IdxHold(cTable, .F.)
@@ -596,11 +617,13 @@ STATIC PROCEDURE Prefetch(cTable, aVals)
 
 STATIC FUNCTION DoAppend(cTable, aVals, nOp, nUndo, aDone)
    // 追加时不持任何已有行的锁（两段做的第①段）；表头等不到就整批撤回、回「撞上了」由 CC 稍后重写
-   LOCAL nEnd := hb_MilliSeconds() + WaitMs(), i, nF, nRec, nT, nC, aH
+   LOCAL nEnd, i, nF, nRec, nT, nC, aH, nW
    Prefetch(cTable, aVals)
-   IF ! LockFree(s_cDir + "\" + cTable + ".DBF", WaitMs()) .OR. ! LockFree(s_cDir + "\" + cTable + ".CDX", WaitMs())
+   IF ! ProbeLock(s_cDir + "\" + cTable + ".DBF", WaitMs()) .OR. ! ProbeLock(s_cDir + "\" + cTable + ".CDX", WaitMs())
       RETURN { .F., "conflict=header or index busy " + cTable }   // Express 一直占着表头 / 索引：一个字节没写，稍后重写
    ENDIF
+   nEnd := hb_MilliSeconds() + WaitMs()
+   nW := hb_MilliSeconds()
    DO WHILE .T.
       nT := QpcUs()
       dbAppend()                                // 共享方式:锁表头追加,新行保持锁定(表头锁只在这一步里)
@@ -609,10 +632,12 @@ STATIC FUNCTION DoAppend(cTable, aVals, nOp, nUndo, aDone)
          EXIT
       ENDIF
       IF hb_MilliSeconds() > nEnd
+         Spent(nW)
          RETURN { .F., "conflict=append lock " + cTable }   // 表头一直被占：稍后重写
       ENDIF
       hb_idleSleep(0.1)
    ENDDO
+   Spent(nW)
    nRec := RecNo()
    Journal(nUndo, aDone, "A|" + cTable + "|" + LTrim(Str(nRec)) + "|" + LTrim(Str(nOp)))
    FOR i := 1 TO Len(aVals)
@@ -621,7 +646,7 @@ STATIC FUNCTION DoAppend(cTable, aVals, nOp, nUndo, aDone)
          FieldPut(nF, Typed(nF, aVals[ i ][ 2 ]))
       ENDIF
    NEXT
-   IF ! LockFree(s_cDir + "\" + cTable + ".CDX", WaitMs())
+   IF ! ProbeLock(s_cDir + "\" + cTable + ".CDX", WaitMs())
       RETURN { .F., "conflict=index busy " + cTable }             // 这一行已记进撤销日志：撤回时补值后删除
    ENDIF
    nC := QpcUs()
@@ -652,7 +677,7 @@ STATIC FUNCTION DoErase(cTable, nRec, nOp, nUndo, aDone)
    lWas := Deleted()
    Journal(nUndo, aDone, "X|" + cTable + "|" + LTrim(Str(nRec)) + "|" + LTrim(Str(nOp)) + "|" + iif(lWas, "1", "0"))
    IF ! lWas
-      IF ! LockFree(s_cDir + "\" + cTable + ".CDX", WaitMs())
+      IF ! ProbeLock(s_cDir + "\" + cTable + ".CDX", WaitMs())
          RETURN { .F., "conflict=index busy " + cTable }
       ENDIF
       dbDelete()
@@ -709,7 +734,7 @@ STATIC PROCEDURE UnlockAll()
    RETURN
 
 STATIC FUNCTION PreLockAll(cDir, aOps, hHeads, nUndo, aDone)
-   LOCAL aRows := {}, aParts, i, j, nEnd := hb_MilliSeconds() + WaitMs(), nTry := 0, lAll, aVals, nF, nBack
+   LOCAL aRows := {}, aParts, i, j, nEnd, nTry := 0, lAll, aVals, nF, nBack, nT0
    FOR i := 1 TO Len(aOps)
       aParts := hb_ATokens(aOps[i], "|")
       IF aParts[1] $ "SDXM"
@@ -723,6 +748,8 @@ STATIC FUNCTION PreLockAll(cDir, aOps, hHeads, nUndo, aDone)
    FOR i := 1 TO Len(aRows)
       OpenTable(cDir, aRows[ i ][ 1 ], hHeads, nUndo, aDone)
    NEXT
+   nT0 := hb_MilliSeconds()
+   nEnd := nT0 + WaitMs()
    DO WHILE .T.
       nTry++
       lAll := .T.
@@ -742,12 +769,14 @@ STATIC FUNCTION PreLockAll(cDir, aOps, hHeads, nUndo, aDone)
          EXIT
       ENDIF
       IF hb_MilliSeconds() > nEnd
+         Spent(nT0)
          Out("lock_retries=" + LTrim(Str(nTry - 1)))
          RETURN { .F., "conflict=row busy " + aRows[ i ][ 1 ] + ":" + LTrim(Str(aRows[ i ][ 2 ])) }   // 锁不到 = 有人正在改：稍后重写
       ENDIF
       nBack := Min(0.05 * (2 ^ Min(nTry - 1, 4)), 0.8) + hb_Random() * 0.05
       hb_idleSleep(nBack)
    ENDDO
+   Spent(nT0)
    Out("lock_retries=" + LTrim(Str(nTry - 1)))
    FOR i := 1 TO Len(aRows)
       s_hLocked[ aRows[ i ][ 1 ] + ":" + LTrim(Str(aRows[ i ][ 2 ])) ] := .T.
@@ -992,7 +1021,7 @@ STATIC FUNCTION Undo(cDir, aOps, aDone, hHeads)
    // 关表与表头写回不在这里：调用方先输出 undone=，再 UndoClose（等不到锁的表关表时仍可能要等，结果已先报出去）
    LOCAL lOk := .T., i, j, aParts, cTable, nRec, aVals, nF, oErr, aOp, aBack, hStuck := { => }, cT
    s_cDir := cDir
-   s_nBudgetEnd := hb_MilliSeconds() + s_nBudgetSecs * 1000   // 撤回另给一份额度：APPLY 因额度用完撞上时也要撤得完
+   NewBudget()                                   // 撤回另给一份额度：APPLY 因额度用完撞上时也要撤得完
    FOR EACH cT IN hb_HKeys(hHeads)               // APPLY 里撤回：先把开着的表关掉落盘（被打断的追加行写回、插索引键）
       IF Select(cT) > 0
          IF HeadFree(cT) .AND. IdxFree(cT)
@@ -1116,10 +1145,10 @@ STATIC PROCEDURE UndoClose(cDir, hHeads)
 
 STATIC FUNCTION IdxFree(cTable)
    // 这张表的结构化索引锁此刻拿得到（探过就放，最多等 WaitMs）；没有 CDX 时 LockFree 打不开文件回 .T.
-   RETURN LockFree(s_cDir + "\" + cTable + ".CDX", WaitMs())
+   RETURN ProbeLock(s_cDir + "\" + cTable + ".CDX", WaitMs())
 
 STATIC FUNCTION HeadFree(cTable)
-   RETURN LockFree(s_cDir + "\" + cTable + ".DBF", WaitMs())
+   RETURN ProbeLock(s_cDir + "\" + cTable + ".DBF", WaitMs())
 
 STATIC PROCEDURE PatchHeads(cDir, hHeads)
    LOCAL cTable
@@ -1137,18 +1166,20 @@ STATIC FUNCTION ReadHead(cFile)
 
 STATIC PROCEDURE PatchHead(cFile, cHead0)
    // 在表头锁(VFP:0x7FFFFFFE 长 1)内把第 2 字节(年)与第 29 字节(表标志)写回写前的值;行数、月日不动(实验 a0)
-   LOCAL h, nEnd := hb_MilliSeconds() + WaitMs(), c := Space(32)
+   LOCAL h, nT0 := hb_MilliSeconds(), nEnd := nT0 + WaitMs(), c := Space(32)
    IF Len(cHead0) != 32 ; RETURN ; ENDIF
    h := FOpen(cFile, FO_READWRITE + FO_SHARED)
    IF h < 0 ; RETURN ; ENDIF
    DO WHILE ! hb_FLock(h, 0x7FFFFFFE, 1)
       IF hb_MilliSeconds() > nEnd
+         Spent(nT0)
          FClose(h)
          Out("head_patch=lock_timeout " + cFile)
          RETURN
       ENDIF
       hb_idleSleep(0.1)
    ENDDO
+   Spent(nT0)
    FSeek(h, 0, FS_SET)
    FRead(h, @c, 32)
    IF SubStr(c, 2, 1) != SubStr(cHead0, 2, 1)
