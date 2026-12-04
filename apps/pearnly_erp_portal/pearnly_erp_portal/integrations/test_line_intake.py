@@ -766,6 +766,21 @@ class LineItems(Base):
         self.assertEqual(self.labels(question), [key[:20] for key in ("erp.line.items.allNewIn", "erp.line.items.allNone",
                                                                       "erp.line.items.each", "Cancel")])
 
+    def test_a_multi_warehouse_company_is_not_prefilled_from_the_person_s_last_warehouse(self):
+        # 12-05 主会话：多仓只认这一批 LINE 里人选过的仓；「本人上次 / 卖货仓」不作数，留空照出仓题。单仓照旧填那一个
+        doc = self.add("LI-1", [self.row(True, product="P1")])
+        with patch.object(self.items, "_prefill", return_value="WH-2"), \
+                patch.object(self.items, "_usable_warehouse", side_effect=lambda name, company: bool(name)):
+            value = {"lines": [self.row(True, product="P1")], "warehouse": None}
+            self.items._place(doc, value, {})
+            self.assertIsNone(value["warehouse"])                                   # 两个仓：不按本人上次填
+            self.items._place(doc, value, {"batch_warehouse": "WH-1"})
+            self.assertEqual(value["warehouse"], "WH-1")                            # 这一批人选过的照用
+            with patch.object(self.items, "_warehouses", return_value=[("WH-2", "Shop")]):
+                value = {"lines": [self.row(True, product="P1")], "warehouse": None}
+                self.items._place(doc, value, {})
+                self.assertEqual(value["warehouse"], "WH-2")                        # 单仓照旧
+
     def test_a_line_recognised_as_a_service_is_still_asked_with_record_only_first(self):
         # 12-05 真机第 5 格：运输票的服务行识别时就成了「只记账」、不问。现在识别给的只是推荐：仍问，「全部只记账」排第一
         self.add("LI-1", [self.row(item_type="service")], warehouse="WH-1")

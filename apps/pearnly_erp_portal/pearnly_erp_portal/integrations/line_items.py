@@ -198,11 +198,15 @@ def _store(name, value):
 
 
 def _place(doc, value, payload):
-    """有入库行、还没定仓：这一批 LINE 里选过的 → 本人上次 → 卖货仓 → 唯一仓（同网页 `warehouses.prefill`）。
+    """有入库行、还没定仓：这一批 LINE 里人选过的照用；没有时单仓公司填那一个仓。多仓公司不再按「本人上次 / 卖货仓」这类
+    不针对这件东西的推断预填（12-05 主会话：记住过的、单据自带的照用，其余多仓不替人定）——留空，卡上 / LINE 照出仓题、无预选。
     一张票问一次仓，各行同仓（11-19 只问仓库、不问仓位；要逐行不同仓在「编辑」里改）。"""
     if _goods(value) and not value.get("warehouse"):
         batch = (payload or {}).get("batch_warehouse")
-        value["warehouse"] = batch if _usable_warehouse(batch, doc.company) else _prefill(doc)
+        if _usable_warehouse(batch, doc.company):
+            value["warehouse"] = batch
+        elif len(_warehouses(doc.company)) <= 1:
+            value["warehouse"] = _prefill(doc)
 
 
 def _prefill(doc):
