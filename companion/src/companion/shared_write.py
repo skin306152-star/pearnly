@@ -814,7 +814,8 @@ NOTE_EXPRESS_NO_LINES = "express_no_lines"
 HEAD_TABLE = "GLJNL"                         # 凭证头
 DOC_TABLES = ("ARTRN", "APTRN", "STTRN")     # 会过账的业务单：Express 自动过账的凭证号 = 单号
 VAT_TABLE = "ISVAT"                          # 销项 / 进项税：ARTRN / APTRN 有税额（VATAMT）的单在这里有同号行
-MISSING_BACK = 20                            # 起点前再看几行：Express 可能在我们记下行数之前就追加了单头
+MISSING_BACK = 20                            # 业务单起点前再看几行：Express 可能在我们记下行数之前就追加了单头
+HEAD_BACK = 300                              # 凭证头近这么多行：判单号前缀会不会过账、业务单有没有凭证头（约 55 KB）
 MISSING_REMEMBER = 200                       # 已报过的单号记这么多个（同一张只报一次）
 
 
@@ -832,13 +833,14 @@ def express_missing(account_dir, since: Dict[str, int], ours: Dict[str, set], *,
                     sleep=None) -> List[str]:
     """写入时段内别人新存的单里分录整张缺了的 → ["凭证号: no lines" / "单号: no voucher", …]（各 ≤80 字，最多 40 条）。
 
-    - 有凭证头无分录：``GLJNL`` 起点（``since``，再往前 :data:`MISSING_BACK` 行）之后别人新存的未删凭证头，``GLJNLIT`` 同一段
-      （起点前回看 :data:`VOUCHER_BACK` 行）里没有它的未删分录。
+    - 有凭证头无分录：``GLJNL`` 起点（``since``）之后别人新存的未删凭证头，``GLJNLIT`` 同一段（起点前回看 :data:`VOUCHER_BACK` 行）
+      里没有它的未删分录。起点之前的凭证头不看（它的分录可能远在回看段之外，提速验收 12-04 在复制出的大账套上误报过）。
     - 有业务单无凭证：``ARTRN`` / ``APTRN`` / ``STTRN`` 起点之后别人新存的未删单，``GLJNL`` 里没有同号的未删凭证头；只看这个单号前缀
-      （字母部分）在 GLJNL 近 :data:`UNBALANCED_LOOKBACK` 行里出现过的（这类单在这本账套里会过账；不过账的单不误报）。
+      （字母部分）在 GLJNL 近 :data:`HEAD_BACK` 行里出现过的（这类单在这本账套里会过账；不过账的单不误报）。
       （HS0000075：锁 GLJNL 表头时 Express 存的单，分录在、凭证头丢了。）
     - 有税额无税行：``ARTRN`` / ``APTRN`` 那些新单里 VATAMT 不为 0 的，``ISVAT`` 同一段（起点前回看 :data:`MISSING_BACK` 行）没有同号未删行
       → "单号: no vat"（HS0000073 / 76：锁 ISVAT 表头 / 索引时 Express 存的单，税行丢了）。
+    这段时间别人一行都没新存（各表表头行数 = 起点 + 本批追加）就什么都不读，直接回空。
     全按 DBF 顺序读尾部、不经索引、不进持锁窗口；有缺的等 ``recheck`` 秒再看一次（Express 可能正存到一半）；同一张只报一次
     （``PEARNLY.DOCNO`` 用途 missing）。读不了表回空（不影响这笔）。"""
     from . import docno
@@ -868,8 +870,8 @@ def express_missing(account_dir, since: Dict[str, int], ours: Dict[str, set], *,
         if heads is None:
             return found
         try:
-            new_heads = {text(r, "VOUCHER") for r in tail(heads, HEAD_TABLE, MISSING_BACK)} - {""}
-            first = max(0, len(heads) - UNBALANCED_LOOKBACK)
+            new_heads = {text(r, "VOUCHER") for r in tail(heads, HEAD_TABLE, 0)} - {""}
+            first = max(0, len(heads) - HEAD_BACK)
             live_heads = set()
             posting = set()
             for index in range(first, len(heads)):
@@ -915,7 +917,18 @@ def express_missing(account_dir, since: Dict[str, int], ours: Dict[str, set], *,
                     found += [f"{n}: no vat" for n in sorted(taxed - has) if n not in reported]
         return found
 
+    def others_saved() -> bool:
+        for table, start in since.items():
+            if table == JOURNAL:
+                continue
+            now = row_count(account_dir, table)
+            if now is not None and now > start + len(ours.get(table) or ()):
+                return True
+        return False
+
     try:
+        if not others_saved():
+            return []
         heads = opened(HEAD_TABLE)
         if heads is None:
             return []
