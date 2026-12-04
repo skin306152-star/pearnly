@@ -17,7 +17,9 @@ log = get_logger(__name__)
 # 重试只持本机写者锁 PEARNLY.LCK（Express 不用它），等待期间不持任何 Express 也要的锁。别的原因（被独占、结存 / 余额被改）照旧回服务端。
 QUICK_RETRIES = 3
 QUICK_RETRY_SECONDS = (1.0, 3.0)
-_NUMBER_CONFLICT = re.compile(r"ISRUN:\d+:DOCNUM|:(?:DOCNUM|VOUCHER) (?:taken|pending)")
+# 多栏键（``STKCOD+LOCCOD`` / ``ACCNUM+DEPCOD``）：首建 STLOC / GLBAL 行时 Express 同时首建了同键（code review 1204 第 7 条），重新计划时
+# 读到对方那一行、改走按增量加 / 比对后改
+_NUMBER_CONFLICT = re.compile(r"ISRUN:\d+:DOCNUM|:(?:DOCNUM|VOUCHER) (?:taken|pending)|:[A-Z0-9_]+(?:\+[A-Z0-9_]+)+ taken")
 
 
 def number_conflict(res) -> bool:

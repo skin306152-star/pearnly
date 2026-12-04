@@ -104,11 +104,32 @@ class Unique:
     """本单号唯一（12-04 撞号）：``table`` 的 ``field`` 栏取号时表里有 ``since`` 行；之后别人新追加的行（不是本批追加的）里出现
     同一个号（含软删行），或这一栏还是空白（别人正在存单：Express 先追加空白行、再取号填号），就是撞上——整批撤回、稍后重写，
     重写时重新取号。runner 在⓪预检和②最终持锁段（计数器那一行已锁住）各核一次；写完读回再核一次（:func:`check_unique`）。
-    不写任何东西。"""
+    不写任何东西。
+
+    ``more``：多栏键的其余几栏（code review 1204 第 7 条：首建 STLOC 品×仓、GLBAL 科目×部门时 Express 同时首建同键会留两行）——
+    之后别人新追加的未删行里**每一栏**都等于本单的值才算撞上（软删行不算；「空白 = 别人正在存」只对单栏单号）。"""
     table: str
     field: str
     value: str
     since: int
+    more: Tuple[Tuple[str, str], ...] = ()
+
+    def pairs(self) -> Tuple[Tuple[str, str], ...]:
+        return ((self.field, self.value),) + tuple(self.more)
+
+    def label(self) -> str:
+        """撞上时报的栏名：单栏 ``DOCNUM``，多栏 ``STKCOD+LOCCOD``（runner 输出同样写法，快速重试按它认）。"""
+        return "+".join(name.upper() for name, _value in self.pairs())
+
+    def hit(self, row) -> Optional[str]:
+        """新追加的一行（不是本批的）撞上没有：``taken`` / ``pending``（单栏空白，别人正在存）/ None。"""
+        if not self.more:
+            have = str(row[self.field] or "").strip()
+            return "pending" if not have else "taken" if have == str(self.value).strip() else None
+        if dbf.is_deleted(row):
+            return None
+        same = all(str(row[name] or "").strip() == str(value or "").strip() for name, value in self.pairs())
+        return "taken" if same else None
 
 
 Op = Union[Append, Swap, Add, Latest, Delete, Unique]
@@ -280,11 +301,12 @@ def plan_text(account_dir: Path, ops: Sequence[Op]) -> str:
         elif isinstance(op, Delete):
             lines.append(f"X|{op.table.upper()}|{op.recno}")
         elif isinstance(op, Unique):
-            pairs = _pairs(account_dir, structures, op.table, {op.field: op.value})
-            if not pairs:
-                raise ValueError(f"unique check: {op.table} has no field {op.field}")
-            key, kind, value = pairs[0]
-            lines.append(f"U|{op.table.upper()}|{int(op.since)}|{key}={_hex(key, kind, value, right=False)}")
+            wanted = op.pairs()
+            pairs = _pairs(account_dir, structures, op.table, dict(wanted))
+            if len(pairs) != len(wanted):
+                raise ValueError(f"unique check: {op.table} has no field {op.label()}")
+            parts = [f"{key}={_hex(key, kind, value, right=False)}" for key, kind, value in pairs]
+            lines.append(f"U|{op.table.upper()}|{int(op.since)}|{';'.join(parts)}")
         elif isinstance(op, Swap):
             pairs = _pairs(account_dir, structures, op.table, {k: v for k, v in op.changes.items()})
             # 比对用的旧值照读到的原样（开头的空格是数据，例：GLBAL 计算状态栏没算过的位）；要写的新值同 dbf 库去两头空白
@@ -784,7 +806,8 @@ def apply_with_dbf(account_dir: Path, ops: Sequence[Op]) -> Applied:
         return opened[key]
 
     def unique_ok() -> None:
-        # 同 runner U：取号之后别人新追加的行（不是本批的）里同号（含软删）或这一栏空白（别人正在存）→ 撞上
+        # 同 runner U：取号之后别人新追加的行（不是本批的）里同号（含软删）或这一栏空白（别人正在存）→ 撞上；
+        # 多栏键：未删行每栏都相同才算（Unique.hit）
         ours = set(appended)
         for op in ops:
             if isinstance(op, Unique):
@@ -792,9 +815,9 @@ def apply_with_dbf(account_dir: Path, ops: Sequence[Op]) -> Applied:
                 for index in range(int(op.since), len(t)):
                     if (op.table.upper(), index + 1) in ours:
                         continue
-                    have = str(t[index][op.field] or "").strip()
-                    if not have or have == str(op.value).strip():
-                        raise Conflict(f"{op.table.upper()}:{index + 1}:{op.field.upper()} {'pending' if not have else 'taken'}")
+                    hit = op.hit(t[index])
+                    if hit:
+                        raise Conflict(f"{op.table.upper()}:{index + 1}:{op.label()} {hit}")
 
     try:
         # 同 runner：先把本批所有比对后改的行逐栏比对，全对上才动手（不留撤不回的半截；12-04 两台实测）
@@ -1080,15 +1103,16 @@ class Recorder:
     def delete(self, table: str, recno_: int) -> None:
         self._ops.append(Delete(table.upper(), int(recno_)))
 
-    def unique(self, table: str, field: str, value: str, since: int) -> None:
-        """本单号唯一（:class:`Unique`）：同一 (表, 栏, 号) 只记一次，``since`` 取较早的（多核几行无妨）。"""
-        key = (table.upper(), field.upper(), str(value).strip())
+    def unique(self, table: str, field: str, value: str, since: int, more: Iterable[Tuple[str, str]] = ()) -> None:
+        """本单号唯一（:class:`Unique`）：同一 (表, 键) 只记一次，``since`` 取较早的（多核几行无妨）。``more``：多栏键的其余几栏。"""
+        more = tuple((str(name).upper(), str(v).strip()) for name, v in more)
+        key = (table.upper(), field.upper(), str(value).strip(), more)
         for i, op in enumerate(self._ops):
-            if isinstance(op, Unique) and (op.table, op.field, op.value) == key:
+            if isinstance(op, Unique) and (op.table, op.field, op.value, op.more) == key:
                 if since < op.since:
-                    self._ops[i] = Unique(op.table, op.field, op.value, int(since))
+                    self._ops[i] = Unique(op.table, op.field, op.value, int(since), op.more)
                 return
-        self._ops.append(Unique(key[0], key[1], key[2], int(since)))
+        self._ops.append(Unique(key[0], key[1], key[2], int(since), more))
 
     def extend(self, ops: Iterable[Op]) -> None:
         """接现成的操作清单（例：``glbal_mark.ops``）：逐条按上面的规则记（Swap / Add 照样合并）。"""
@@ -1102,7 +1126,7 @@ class Recorder:
             elif isinstance(op, Latest):
                 self.latest(op.table, op.recno, op.dates)
             elif isinstance(op, Unique):
-                self.unique(op.table, op.field, op.value, op.since)
+                self.unique(op.table, op.field, op.value, op.since, op.more)
             else:
                 self.delete(op.table, op.recno)
 
@@ -1404,12 +1428,13 @@ def check_unique(account_dir, ops: Sequence[Op], applied: "Applied", *, sleep=No
                 for index in range(int(op.since), len(table)):
                     if (op.table.upper(), index + 1) in ours:
                         continue
-                    have = str(table[index][op.field] or "").strip()
-                    if have == op.value:
+                    hit = op.hit(table[index])   # 多栏键（首建 STLOC / GLBAL 行）：未删行每栏都相同才算
+                    if hit == "taken":
+                        value = "/".join(str(v).strip() for _name, v in op.pairs())
                         log.warning("[shared-write] %s %s %s was also used by another writer (row %s) while we wrote",
-                                    op.table, op.field, op.value, index + 1)
-                        raise NumberTaken(f"{op.table.upper()}:{index + 1}:{op.field.upper()} taken {op.value}")
-                    if not have:
+                                    op.table, op.label(), value, index + 1)
+                        raise NumberTaken(f"{op.table.upper()}:{index + 1}:{op.label()} taken {value}")
+                    if hit == "pending":
                         blank.append(f"{op.table.upper()}:{index + 1}")
             finally:
                 table.close()
