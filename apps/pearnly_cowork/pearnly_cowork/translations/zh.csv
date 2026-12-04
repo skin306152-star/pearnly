@@ -382,6 +382,7 @@ Choose the sales returns account,请选择销货退回科目
 Choose the service input VAT for this supplier and submit again,请为此供应商选择服务品进项税后重新提交
 Choose the sheet to import,请先选择要导入的表格
 Choose the tax month.,选择税务月份。
+Choose the warehouse,请选择仓库
 Choose the year,选择年度
 Choose the year and account set first,请先选年度和账套
 Choose the year and account set first.,请先选择年度和账套。
@@ -2058,6 +2059,7 @@ This POS export has a status value that is not chosen yet,此 POS 导出有尚�
 This account cannot send documents,此账号无权发送单据
 This account code is already a stock item code in Express,此科目码已是 Express 库存品的编码
 This account set has no general journal book for the transfer vouchers. Add one in Express and submit again,此账套没有可用于转账凭证的普通日记账单据簿，请在 Express 中设置后重新提交
+This account set has no inventory account group,此账套没有存货科目组
 This account set is not in the catalog,账套目录中没有此账套
 This account set is not in the connection's list. Reload the list in New Intake.,此账套不在该连接的账套列表中，请在新建录入中重新读取。
 This account set is not on the computer's list of account sets.,电脑上报的账套中没有这本账套。
@@ -3788,6 +3790,7 @@ intake.error.entry_not_balanced,分录借贷不平，请核对金额
 intake.error.invoice_not_found,Express 中没有此发票
 intake.error.items_incomplete,部分明细缺少品名或金额，请补全后重新提交
 intake.error.items_mismatch,明细合计与票面金额不一致，请修改明细后重新提交
+intake.error.location_not_chosen,请选择仓库
 intake.error.low_confidence,部分字段无法确认，请对照原件核对后重新提交
 intake.error.mrerp_credit_note,贷项通知单需在 MR.ERP 中人工处理
 intake.error.mrerp_currency_not_thb,仅泰铢发票可推送至 MR.ERP
@@ -3809,6 +3812,8 @@ intake.error.posting_kind_needed,请为此发票选择服务或存货后重新�
 intake.error.posting_needs_review,本公司这类单据走库存还是记费用？
 intake.error.receipt_type_invalid,此收款方式在 Express 中没有可用科目
 intake.error.stockShort,{0} · 仓 {1}：需要 {2}，现有 {3}
+intake.error.stock_acc_group_missing,此账套没有存货科目组
+intake.error.stock_acc_group_required,请先为此账套选择存货科目组。
 intake.mrerpDefault.ap_account,应付科目
 intake.mrerpDefault.ar_account,应收科目
 intake.mrerpDefault.area,销售区域

@@ -1559,6 +1559,7 @@ Stock item,在庫品
 Stock leaves this warehouse (must belong to the same company). Blank means the only warehouse of this company,在庫はこの倉庫から出ます（同じ会社の倉庫であること）。空欄はその会社の唯一の倉庫
 Stock ledger,在庫の受け払いを開く
 Stock of {0} is now {1},{0} の在庫は {1} になりました
+Stock or expense for this company's documents like this?,この会社のこの種類の伝票は在庫と費用のどちらに計上しますか
 Stock quantity not enough for Item Code: {0} under warehouse {1}. Available quantity {2} {3}.,商品 {0} は倉庫 {1} の在庫が足りません。利用可能 {2} {3}
 Stop watching,ウォッチをやめる
 Stored here for now; document numbers still come from the numbering rules,いまは記録のみ。書類番号は採番ルールで発行します
@@ -1747,6 +1748,7 @@ This account cannot record collections,このアカウントは入金を記録�
 This account cannot send documents,このアカウントは書類を送信できません
 This account code is already a stock item code in Express,この勘定コードは Express の在庫品コードです
 This account set has no book for this kind of document. Set it up in Express,この会計データにはこの種類の伝票帳がありません。Express で設定してください
+This account set has no inventory account group,この帳簿セットには在庫勘定グループがありません
 This barcode already exists,このバーコードは既に存在します
 This board no longer exists,このボードはもう存在しません
 This browser cannot scan with the camera,このブラウザーはカメラでスキャンできません
@@ -2621,6 +2623,9 @@ express.fail.no_output_vat_account,必要な勘定科目が設定されていま
 express.fail.no_purchase_account,必要な勘定科目が設定されていません
 express.fail.no_revenue_account,必要な勘定科目が設定されていません
 express.fail.posting_kind_needed,サービスか在庫かが選ばれていません
+express.fail.posting_needs_review,この会社のこの種類の伝票は在庫と費用のどちらに計上しますか
+express.fail.stock_acc_group_missing,この帳簿セットには在庫勘定グループがありません
+express.fail.stock_acc_group_required,先にこの会計データの在庫勘定グループを選んでください。
 express.kind.account,費用勘定
 express.kind.exemptMode,免税品の記帳
 express.kind.receipt,入金勘定

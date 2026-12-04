@@ -382,6 +382,7 @@ Choose the sales returns account,Choose the sales returns account
 Choose the service input VAT for this supplier and submit again,Choose the service input VAT for this supplier and submit again
 Choose the sheet to import,Choose the sheet to import
 Choose the tax month.,Choose the tax month.
+Choose the warehouse,Choose the warehouse
 Choose the year,Choose the year
 Choose the year and account set first,Choose the year and account set first
 Choose the year and account set first.,Choose the year and account set first.
@@ -2058,6 +2059,7 @@ This POS export has a status value that is not chosen yet,This POS export has a 
 This account cannot send documents,This account cannot send documents
 This account code is already a stock item code in Express,This account code is already a stock item code in Express
 This account set has no general journal book for the transfer vouchers. Add one in Express and submit again,This account set has no general journal book for the transfer vouchers. Add one in Express and submit again
+This account set has no inventory account group,This account set has no inventory account group
 This account set is not in the catalog,This account set is not in the catalog
 This account set is not in the connection's list. Reload the list in New Intake.,This account set is not in the connection's list. Reload the list in New Intake.
 This account set is not on the computer's list of account sets.,This account set is not on the computer's list of account sets.
@@ -3788,6 +3790,7 @@ intake.error.entry_not_balanced,The entry does not balance. Check the amounts
 intake.error.invoice_not_found,The invoice is not in Express
 intake.error.items_incomplete,Some line items have no name or amount. Fix the lines and submit again
 intake.error.items_mismatch,The line items do not add up to the invoice amount. Fix the lines and submit again
+intake.error.location_not_chosen,Choose the warehouse
 intake.error.low_confidence,Some fields are uncertain. Check them against the original and submit again
 intake.error.mrerp_credit_note,Credit notes need a person to post them in MR.ERP
 intake.error.mrerp_currency_not_thb,Only invoices in Thai baht can be sent to MR.ERP
@@ -3809,6 +3812,8 @@ intake.error.posting_kind_needed,Choose service or stock for this invoice and su
 intake.error.posting_needs_review,Stock or expense for this company's documents like this?
 intake.error.receipt_type_invalid,This receipt type has no usable account in Express
 intake.error.stockShort,"{0} · Warehouse {1}: need {2}, have {3}"
+intake.error.stock_acc_group_missing,This account set has no inventory account group
+intake.error.stock_acc_group_required,Choose the inventory account group for this account set first.
 intake.mrerpDefault.ap_account,Payable account
 intake.mrerpDefault.ar_account,Receivable account
 intake.mrerpDefault.area,Sales area

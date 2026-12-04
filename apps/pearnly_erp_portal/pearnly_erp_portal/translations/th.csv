@@ -1559,6 +1559,7 @@ Stock item,สินค้าคงคลัง
 Stock leaves this warehouse (must belong to the same company). Blank means the only warehouse of this company,คลังสินค้าที่จ่ายออก (ต้องเป็นของบริษัทเดียวกัน) หากเว้นว่างไว้ จะใช้คลังสินค้าเพียงแห่งเดียวของบริษัทนี้
 Stock ledger,ดูบัญชีสต็อก
 Stock of {0} is now {1},สต๊อก {0} คงเหลือ {1}
+Stock or expense for this company's documents like this?,บริษัทนี้บันทึกเอกสารประเภทนี้เข้าสินค้าคงเหลือหรือเป็นค่าใช้จ่าย
 Stock quantity not enough for Item Code: {0} under warehouse {1}. Available quantity {2} {3}.,สินค้า {0} ในคลังสินค้า {1} มีไม่เพียงพอ ใช้ได้ {2} {3}
 Stop watching,เลิกติดตาม
 Stored here for now; document numbers still come from the numbering rules,บันทึกไว้ก่อน เลขที่เอกสารยังออกตามกติกาการออกเลข
@@ -1747,6 +1748,7 @@ This account cannot record collections,บัญชีนี้บันทึ�
 This account cannot send documents,บัญชีนี้ไม่มีสิทธิ์ส่งเอกสาร
 This account code is already a stock item code in Express,รหัสบัญชีนี้เป็นรหัสสินค้าคงคลังใน Express แล้ว
 This account set has no book for this kind of document. Set it up in Express,ชุดบัญชีนี้ไม่มีสมุดสำหรับเอกสารประเภทนี้ กรุณาตั้งค่าใน Express
+This account set has no inventory account group,ชุดบัญชีนี้ไม่มีกลุ่มบัญชีสินค้าคงเหลือ
 This barcode already exists,บาร์โค้ดนี้มีอยู่แล้ว
 This board no longer exists,ไม่พบบอร์ดนี้
 This browser cannot scan with the camera,เบราว์เซอร์นี้ไม่รองรับการสแกนด้วยกล้อง
@@ -2621,6 +2623,9 @@ express.fail.no_output_vat_account,ยังไม่ได้ตั้งรห
 express.fail.no_purchase_account,ยังไม่ได้ตั้งรหัสบัญชีที่ต้องใช้
 express.fail.no_revenue_account,ยังไม่ได้ตั้งรหัสบัญชีที่ต้องใช้
 express.fail.posting_kind_needed,ยังไม่ได้เลือกบริการหรือสินค้าคงเหลือ
+express.fail.posting_needs_review,บริษัทนี้บันทึกเอกสารประเภทนี้เข้าสินค้าคงเหลือหรือเป็นค่าใช้จ่าย
+express.fail.stock_acc_group_missing,ชุดบัญชีนี้ไม่มีกลุ่มบัญชีสินค้าคงเหลือ
+express.fail.stock_acc_group_required,กรุณาเลือกกลุ่มบัญชีสินค้าคงเหลือสำหรับชุดบัญชีนี้ก่อน
 express.kind.account,บัญชีค่าใช้จ่าย
 express.kind.exemptMode,สินค้ายกเว้นภาษี
 express.kind.receipt,บัญชีรับเงิน

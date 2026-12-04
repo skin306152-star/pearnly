@@ -1559,6 +1559,7 @@ Stock item,Stock item
 Stock leaves this warehouse (must belong to the same company). Blank means the only warehouse of this company,Stock leaves this warehouse (must belong to the same company). Blank means the only warehouse of this company
 Stock ledger,Stock ledger
 Stock of {0} is now {1},Stock of {0} is now {1}
+Stock or expense for this company's documents like this?,Stock or expense for this company's documents like this?
 Stock quantity not enough for Item Code: {0} under warehouse {1}. Available quantity {2} {3}.,Stock quantity not enough for Item Code: {0} under warehouse {1}. Available quantity {2} {3}.
 Stop watching,Stop watching
 Stored here for now; document numbers still come from the numbering rules,Stored here for now; document numbers still come from the numbering rules
@@ -1747,6 +1748,7 @@ This account cannot record collections,This account cannot record collections
 This account cannot send documents,This account cannot send documents
 This account code is already a stock item code in Express,This account code is already a stock item code in Express
 This account set has no book for this kind of document. Set it up in Express,This account set has no book for this kind of document. Set it up in Express
+This account set has no inventory account group,This account set has no inventory account group
 This barcode already exists,This barcode already exists
 This board no longer exists,This board no longer exists
 This browser cannot scan with the camera,This browser cannot scan with the camera
@@ -2621,6 +2623,9 @@ express.fail.no_output_vat_account,A required account is not set
 express.fail.no_purchase_account,A required account is not set
 express.fail.no_revenue_account,A required account is not set
 express.fail.posting_kind_needed,Service or stock not chosen
+express.fail.posting_needs_review,Stock or expense for this company's documents like this?
+express.fail.stock_acc_group_missing,This account set has no inventory account group
+express.fail.stock_acc_group_required,Choose the inventory account group for this account set first.
 express.kind.account,Expense Account
 express.kind.exemptMode,Exempt items
 express.kind.receipt,Receiving Account

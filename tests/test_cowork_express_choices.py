@@ -330,5 +330,30 @@ class NonStockSameName(unittest.TestCase):
         self.assertIn("item", kinds(result))
 
 
+class MapperFailWords(unittest.TestCase):
+    """12-05 主会话：共用映射器的每个失败码（``fail("…")``、存货科目组两个、记账画像要复核）在两产品都有一句话：Cowork 网页列表 /
+    结果表 / LINE 用 ``intake.error.<码>``，ERP 待处理 / LINE / 单据用 ``express.fail.<码>``。缺了会把原码给人看。"""
+
+    def test_every_mapper_fail_code_has_words_in_both_products(self):
+        import pathlib
+        import re as _re
+
+        root = pathlib.Path(__file__).resolve().parents[1]
+        push = root / "apps/pearnly_core/pearnly_core/express_rules/push"
+        codes = set()
+        for name in ("mapper.py", "sales_mapper.py"):
+            codes |= set(_re.findall(r'fail\("([a-z_]+)"', (push / name).read_text(encoding="utf-8")))
+        codes |= {"stock_acc_group_missing", "stock_acc_group_required", "posting_needs_review"}
+
+        def keys(app):
+            rows = (root / f"apps/{app}/{app}/i18n/messages.tsv").read_text(encoding="utf-8").splitlines()
+            return {row.split("\t")[4] for row in rows if len(row.split("\t")) >= 5}
+
+        cowork, erp = keys("pearnly_cowork"), keys("pearnly_erp_portal")
+        self.assertIn("location_not_chosen", codes)
+        self.assertEqual({c for c in codes if f"intake.error.{c}" not in cowork}, set())
+        self.assertEqual({c for c in codes if f"express.fail.{c}" not in erp}, set())
+
+
 if __name__ == "__main__":
     unittest.main()

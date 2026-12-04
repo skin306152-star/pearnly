@@ -1559,6 +1559,7 @@ Stock item,库存商品
 Stock leaves this warehouse (must belong to the same company). Blank means the only warehouse of this company,出库仓库（须属于同一公司）。留空则使用该公司唯一的仓库。
 Stock ledger,查看流水
 Stock of {0} is now {1},{0} 的库存现为 {1}
+Stock or expense for this company's documents like this?,本公司这类单据走库存还是记费用？
 Stock quantity not enough for Item Code: {0} under warehouse {1}. Available quantity {2} {3}.,物料 {0} 在仓库 {1} 库存不足，可用 {2} {3}
 Stop watching,取消关注
 Stored here for now; document numbers still come from the numbering rules,先存着：单号仍按编号定义自动发
@@ -1747,6 +1748,7 @@ This account cannot record collections,此账号不能录收款
 This account cannot send documents,此账号无权发送单据
 This account code is already a stock item code in Express,此科目码已是 Express 库存品的编码
 This account set has no book for this kind of document. Set it up in Express,此账套没有这种单据的单据簿，请在 Express 中设置
+This account set has no inventory account group,此账套没有存货科目组
 This barcode already exists,该条码已存在
 This board no longer exists,该看板不存在
 This browser cannot scan with the camera,当前浏览器不支持摄像头扫码
@@ -2621,6 +2623,9 @@ express.fail.no_output_vat_account,缺少所需科目
 express.fail.no_purchase_account,缺少所需科目
 express.fail.no_revenue_account,缺少所需科目
 express.fail.posting_kind_needed,未选择服务或存货
+express.fail.posting_needs_review,本公司这类单据走库存还是记费用？
+express.fail.stock_acc_group_missing,此账套没有存货科目组
+express.fail.stock_acc_group_required,请先为此账套选择存货科目组。
 express.kind.account,费用科目
 express.kind.exemptMode,免税商品写法
 express.kind.receipt,收款科目

@@ -382,6 +382,7 @@ Choose the sales returns account,売上返品勘定を選んでください
 Choose the service input VAT for this supplier and submit again,この仕入先のサービスの仮払付加価値税を選んで再送信してください
 Choose the sheet to import,取り込むシートを選択してください
 Choose the tax month.,課税月を選択してください。
+Choose the warehouse,倉庫を選んでください
 Choose the year,年度を選択
 Choose the year and account set first,先に年度と会計データを選んでください
 Choose the year and account set first.,先に年度と会計データを選択してください。
@@ -2058,6 +2059,7 @@ This POS export has a status value that is not chosen yet,この POS エクス�
 This account cannot send documents,このアカウントは書類を送信できません
 This account code is already a stock item code in Express,この勘定コードは Express の在庫品コードです
 This account set has no general journal book for the transfer vouchers. Add one in Express and submit again,この会計データには振替伝票用の一般仕訳帳がありません。Express で設定してから再送信してください
+This account set has no inventory account group,この帳簿セットには在庫勘定グループがありません
 This account set is not in the catalog,この会計データは一覧にありません
 This account set is not in the connection's list. Reload the list in New Intake.,この会計データは一覧にありません。新規取込で再読み込みしてください。
 This account set is not on the computer's list of account sets.,パソコンの会計データ一覧にこの会計データがありません。
@@ -3788,6 +3790,7 @@ intake.error.entry_not_balanced,仕訳の貸借が合いません。金額を確
 intake.error.invoice_not_found,この請求書は Express にありません
 intake.error.items_incomplete,品名または金額のない明細があります。直して再送信してください
 intake.error.items_mismatch,明細の合計が伝票の金額と合いません。明細を直して再送信してください
+intake.error.location_not_chosen,倉庫を選んでください
 intake.error.low_confidence,不確かな項目があります。原本と照合して再送信してください
 intake.error.mrerp_credit_note,返品・値引伝票は MR.ERP で手動で処理してください
 intake.error.mrerp_currency_not_thb,MR.ERP に送れるのはタイバーツの伝票だけです
@@ -3809,6 +3812,8 @@ intake.error.posting_kind_needed,この伝票がサービスか在庫かを選�
 intake.error.posting_needs_review,この会社のこの種類の伝票は在庫と費用のどちらに計上しますか
 intake.error.receipt_type_invalid,この入金方法には Express で使える勘定科目がありません
 intake.error.stockShort,{0} · 倉庫 {1}：必要 {2}、在庫 {3}
+intake.error.stock_acc_group_missing,この帳簿セットには在庫勘定グループがありません
+intake.error.stock_acc_group_required,先にこの会計データの在庫勘定グループを選んでください。
 intake.mrerpDefault.ap_account,買掛金勘定
 intake.mrerpDefault.ar_account,売掛金勘定
 intake.mrerpDefault.area,販売地域

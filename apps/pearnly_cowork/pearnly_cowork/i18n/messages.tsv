@@ -1531,6 +1531,9 @@ Choose purchase or sales for this invoice and submit again	请选择此发票为
 CC Desktop is out of date. Update CC Desktop and submit again	CC 桌面版版本过旧，请更新后重新提交	CC เดสก์ท็อปเป็นรุ่นเก่า กรุณาอัปเดตแล้วส่งใหม่	CC デスクトップが古いバージョンです。更新して再送信してください	intake.error.payload_version_outdated
 CC Desktop has not been given this account set. Check the account sets in CC Desktop	CC 桌面版未获授权使用此账套，请检查 CC 桌面版的账套设置	CC เดสก์ท็อปยังไม่ได้รับสิทธิ์ชุดบัญชีนี้ กรุณาตรวจสอบชุดบัญชีใน CC เดสก์ท็อป	CC デスクトップにこの会計データが許可されていません。CC デスクトップの会計データを確認してください	intake.error.account_set_not_allowed
 An account needed for this invoice is not set. Check the account settings	缺少此发票所需的科目，请检查科目设置	ยังไม่ได้ตั้งรหัสบัญชีที่ต้องใช้กับเอกสารนี้ กรุณาตรวจการตั้งค่าบัญชี	この伝票に必要な勘定科目が設定されていません。科目設定を確認してください	intake.error.no_ap_account
+Choose the warehouse	请选择仓库	กรุณาเลือกคลังสินค้า	倉庫を選んでください	intake.error.location_not_chosen
+Choose the inventory account group for this account set first.	请先为此账套选择存货科目组。	กรุณาเลือกกลุ่มบัญชีสินค้าคงเหลือสำหรับชุดบัญชีนี้ก่อน	先にこの会計データの在庫勘定グループを選んでください。	intake.error.stock_acc_group_required
+This account set has no inventory account group	此账套没有存货科目组	ชุดบัญชีนี้ไม่มีกลุ่มบัญชีสินค้าคงเหลือ	この帳簿セットには在庫勘定グループがありません	intake.error.stock_acc_group_missing
 An account needed for this invoice is not set. Check the account settings	缺少此发票所需的科目，请检查科目设置	ยังไม่ได้ตั้งรหัสบัญชีที่ต้องใช้กับเอกสารนี้ กรุณาตรวจการตั้งค่าบัญชี	この伝票に必要な勘定科目が設定されていません。科目設定を確認してください	intake.error.no_ar_account
 An account needed for this invoice is not set. Check the account settings	缺少此发票所需的科目，请检查科目设置	ยังไม่ได้ตั้งรหัสบัญชีที่ต้องใช้กับเอกสารนี้ กรุณาตรวจการตั้งค่าบัญชี	この伝票に必要な勘定科目が設定されていません。科目設定を確認してください	intake.error.no_input_vat_account
 An account needed for this invoice is not set. Check the account settings	缺少此发票所需的科目，请检查科目设置	ยังไม่ได้ตั้งรหัสบัญชีที่ต้องใช้กับเอกสารนี้ กรุณาตรวจการตั้งค่าบัญชี	この伝票に必要な勘定科目が設定されていません。科目設定を確認してください	intake.error.no_output_vat_account

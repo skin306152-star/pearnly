@@ -382,6 +382,7 @@ Choose the sales returns account,กรุณาเลือกบัญชี�
 Choose the service input VAT for this supplier and submit again,กรุณาเลือกภาษีซื้อของสินค้าบริการสำหรับผู้จำหน่ายรายนี้แล้วส่งใหม่
 Choose the sheet to import,กรุณาเลือกไฟล์ที่ต้องการนำเข้า
 Choose the tax month.,เลือกเดือนภาษี
+Choose the warehouse,กรุณาเลือกคลังสินค้า
 Choose the year,เลือกปี
 Choose the year and account set first,กรุณาเลือกปีและชุดบัญชีก่อน
 Choose the year and account set first.,กรุณาเลือกปีบัญชีและชุดบัญชีก่อน
@@ -2058,6 +2059,7 @@ This POS export has a status value that is not chosen yet,ไฟล์ส่ง�
 This account cannot send documents,บัญชีนี้ไม่มีสิทธิ์ส่งเอกสาร
 This account code is already a stock item code in Express,รหัสบัญชีนี้เป็นรหัสสินค้าคงคลังใน Express แล้ว
 This account set has no general journal book for the transfer vouchers. Add one in Express and submit again,ชุดบัญชีนี้ไม่มีสมุดรายวันทั่วไปสำหรับใบสำคัญโอน กรุณาตั้งค่าใน Express แล้วส่งใหม่
+This account set has no inventory account group,ชุดบัญชีนี้ไม่มีกลุ่มบัญชีสินค้าคงเหลือ
 This account set is not in the catalog,ไม่พบชุดบัญชีนี้ในรายการ
 This account set is not in the connection's list. Reload the list in New Intake.,ชุดบัญชีนี้ไม่อยู่ในรายการชุดบัญชีของการเชื่อมต่อนี้ กรุณาโหลดรายการใหม่ในหน้าบันทึกใหม่
 This account set is not on the computer's list of account sets.,ไม่พบชุดบัญชีนี้ในรายการชุดบัญชีของคอมพิวเตอร์
@@ -3788,6 +3790,7 @@ intake.error.entry_not_balanced,ยอดเดบิตและเครดิ
 intake.error.invoice_not_found,ไม่พบใบกำกับนี้ใน Express
 intake.error.items_incomplete,บางรายการไม่มีชื่อหรือจำนวนเงิน กรุณาแก้ไขแล้วส่งใหม่
 intake.error.items_mismatch,ยอดรวมรายการไม่ตรงกับยอดในเอกสาร กรุณาแก้รายการแล้วส่งใหม่
+intake.error.location_not_chosen,กรุณาเลือกคลังสินค้า
 intake.error.low_confidence,ข้อมูลบางช่องยังยืนยันไม่ได้ กรุณาตรวจสอบกับต้นฉบับแล้วส่งใหม่
 intake.error.mrerp_credit_note,ใบลดหนี้ต้องบันทึกใน MR.ERP ด้วยตนเอง
 intake.error.mrerp_currency_not_thb,ส่งเข้า MR.ERP ได้เฉพาะเอกสารสกุลเงินบาท
@@ -3809,6 +3812,8 @@ intake.error.posting_kind_needed,กรุณาเลือกว่าเอ�
 intake.error.posting_needs_review,บริษัทนี้บันทึกเอกสารประเภทนี้เข้าสินค้าคงเหลือหรือเป็นค่าใช้จ่าย
 intake.error.receipt_type_invalid,ประเภทการรับชำระนี้ไม่มีบัญชีที่ใช้ได้ใน Express
 intake.error.stockShort,{0} · คลัง {1}: ต้องการ {2} มี {3}
+intake.error.stock_acc_group_missing,ชุดบัญชีนี้ไม่มีกลุ่มบัญชีสินค้าคงเหลือ
+intake.error.stock_acc_group_required,กรุณาเลือกกลุ่มบัญชีสินค้าคงเหลือสำหรับชุดบัญชีนี้ก่อน
 intake.mrerpDefault.ap_account,บัญชีเจ้าหนี้
 intake.mrerpDefault.ar_account,บัญชีลูกหนี้
 intake.mrerpDefault.area,พื้นที่การขาย
