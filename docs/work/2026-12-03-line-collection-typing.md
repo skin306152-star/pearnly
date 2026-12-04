@@ -49,9 +49,9 @@
 
 ## 真机记录（窗口 5 拼车，三星；测后改成实测）
 
-真机记录 | erp.line.postback.precheck | 2026-12-03 | efcbb8544（含 34429e6ad） | 三星 R92W60HEQPF + ERP-TEST | 通过 | 选供应商打 0105 → 「找到 133 个」列前 12 + 末行 → 打 5 选中，下一问首行为供应商名
-真机记录 | erp.line.postback.erp_item | 2026-12-03 | efcbb8544（含 34429e6ad） | 三星 R92W60HEQPF + ERP-TEST | 通过 | 选已有物料打 00 → 「找到 12+ 个」→ 打 4 / 点按钮 4 各一张，均选中 38100019（服务端 line_choices 读回）；c61f4b91c 那轮的不通过已修（12f2087f3）
-真机记录 | cowork.line.postback.precheck | 2026-12-03 | 6b4bbf893（含 34429e6ad） | 三星 Cowork-test | 通过 | 存货题打 PN000 → 列前 12 + 末行「结果太多」，打 2 直接选中 PN00002；21:00 fa866533c 那轮科目题打序号也通过。账套只有 6 本、超过 12 份那处只有离线测试
+真机记录 | erp.line.postback.precheck | 2026-12-03 | efcbb8544 | 三星 R92W60HEQPF + ERP-TEST | 通过 | 被测分支含 34429e6ad；选供应商打 0105 → 「找到 133 个」列前 12 + 末行 → 打 5 选中，下一问首行为供应商名
+真机记录 | erp.line.postback.erp_item | 2026-12-03 | efcbb8544 | 三星 R92W60HEQPF + ERP-TEST | 通过 | 被测分支含 34429e6ad；选已有物料打 00 → 「找到 12+ 个」→ 打 4 / 点按钮 4 各一张，均选中 38100019（服务端 line_choices 读回）；c61f4b91c 那轮的不通过已修（12f2087f3）
+真机记录 | cowork.line.postback.precheck | 2026-12-03 | 6b4bbf893 | 三星 Cowork-test | 通过 | 被测分支含 34429e6ad；存货题打 PN000 → 列前 12 + 末行「结果太多」，打 2 直接选中 PN00002；21:00 fa866533c 那轮科目题打序号也通过。账套只有 6 本、超过 12 份那处只有离线测试
 
 ## 拼车真机第一轮（窗口 5，12-03 20:5x，ERP 车 c61f4b91c，三星 ERP-TEST）后修
 
