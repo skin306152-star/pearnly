@@ -222,7 +222,26 @@ class WritePlanTests(unittest.TestCase):
         # 12-03 拼车：任务开始后用户说「那张也录」、CC 问过、用户同意现在录：计划只列那几张，清单外的、跳过的照旧不写
         out = self.plan(documents=["D003", "D007", "D999"])
         self.assertEqual((out["status"], out["documents"]), ("ready", ["D003"]))
-        self.assertEqual([item["doc_id"] for item in out["skipped"]], ["D007"])
+        # D007 照原因（移到不入账）；其余还在待录的照「本次不录」列进跳过，不悄悄消失（主会话 12-04 定）
+        reasons = {item["doc_id"]: item["reason"] for item in out["skipped"]}
+        self.assertEqual((reasons["D007"], reasons["D010"]), ("moved_to_not_entered", "already_entered"))
+        # 共 59 张跳过（60 张去掉要写的 D003）；回给页面的清单最多列 SKIPPED_SHOWN 张，张数报实数
+        self.assertEqual(out["skipped_count"], 59)
+        self.assertEqual(len(out["skipped"]), self.plan_module.SKIPPED_SHOWN)
+        self.assertTrue(all(reason == "left_out" for doc_id, reason in reasons.items() if doc_id not in ("D007", "D010")))
+
+    def test_a_plan_for_some_documents_lists_every_other_waiting_one_as_left_out(self):
+        # 12-04 真机第 5 任：「只录 W5NEW，其余这次不录」CC 没调「本次不录」、直接带 documents 建计划，卡上只出「已跳过 1」、嘴上说 11 张
+        # 不录：给了 documents 时，清单外还在待录的都列成跳过（本次不录，同用户自己说不录），张数 = 其余张数，四项带全
+        self.docs = {f"D{n:03d}": {"state": "check", "items": []} for n in range(1, 13)}
+        self.described = {f"D{n:03d}": {"ref": f"R-{n}", "party": "ACME", "date": "2026-12-04", "total": n} for n in range(1, 13)}
+        out = self.plan(documents=["D001"])
+        self.assertEqual((out["status"], out["documents"]), ("ready", ["D001"]))
+        # 其余 11 张都在跳过里：本来就跳过的照各自原因（替身里 D007 移到不入账、D010 已入账），别的是本次不录
+        self.assertEqual(out["skipped_count"], 11)
+        self.assertEqual({item["doc_id"] for item in out["skipped"]}, {f"D{n:03d}" for n in range(2, 13)})
+        self.assertEqual(len([item for item in out["skipped"] if item["reason"] == "left_out"]), 9)
+        self.assertTrue(all(item.get("ref") and item.get("date") and "total" in item for item in out["skipped"]))
 
     def test_documents_left_out_this_time_stay_listed_when_the_plan_is_limited(self):
         # 12-04 真机：开始前说 11 张这次不录，建计划时模型带了 documents，复述成「没有跳过的单据」：说过不录的照列、带原因
@@ -231,7 +250,9 @@ class WritePlanTests(unittest.TestCase):
             ["D001", "D003"], {}, [{"doc_id": "D002", "reason": "left_out"}, {"doc_id": "D007", "reason": "moved_to_not_entered"}])
         out = self.plan(documents=["D001"])
         self.assertEqual((out["status"], out["documents"]), ("ready", ["D001"]))
-        self.assertEqual([(item["doc_id"], item["reason"]) for item in out["skipped"]], [("D002", "left_out")])
+        # 说过不录的 D002 照列；D003 不在 documents 里也列成本次不录，本来就跳过的 D007 照原因（不悄悄消失）
+        self.assertEqual(sorted((item["doc_id"], item["reason"]) for item in out["skipped"]),
+                         [("D002", "left_out"), ("D003", "left_out"), ("D007", "moved_to_not_entered")])
         # 计划卡逐张列：每张带本轮语言的原因句（共用原因表），不靠模型复述
         self.assertEqual(out["skipped"][0]["reason_text"], "SKIP-TEXT")
 

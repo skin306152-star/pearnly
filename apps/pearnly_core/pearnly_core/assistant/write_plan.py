@@ -255,11 +255,11 @@ def make(tool_input) -> dict:
         doc_ids, _groups, held = operator_api.waiting(company, period, again, task=task, details=details)
         only = {str(doc_id) for doc_id in tool_input.get("documents") or () if doc_id}
         if only:
-            # 只写这几张（12-03：任务开始后用户说「那张也录」，CC 问过、用户同意现在录，只录那几张；清单外的照旧不写）
+            # 只写这几张（12-03：任务开始后用户说「那张也录」，CC 问过、用户同意现在录，只录那几张；清单外的照旧不写）。
+            # 其余还在待录的照「本次不录」列进跳过（同用户说不录，主会话 12-04 定），本来就跳过的照各自原因留着：卡与实际一致，
+            # 这次不写的一张都不悄悄消失（12-04 真机：只带一张建计划，卡上「已跳过 1」、CC 嘴上说 11 张不录）
+            held += [{"doc_id": doc_id, "reason": SKIP_LEFT_OUT} for doc_id in doc_ids if doc_id not in only]
             doc_ids = [doc_id for doc_id in doc_ids if doc_id in only]
-            # 用户说过这次不录的（left_out）照列、带原因：模型建计划时带了 documents 也不能让它们从复述里消失（12-04 真机：
-            # 跳过 11 张后建计划，复述成「没有跳过的单据」）
-            held = [item for item in held if str(item.get("doc_id")) in only or item.get("reason") == SKIP_LEFT_OUT]
         again = [doc_id for doc_id in again if doc_id in doc_ids]
         skipped_first = held
     else:
