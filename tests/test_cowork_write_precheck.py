@@ -82,6 +82,15 @@ def document(**extra):
     return Doc(**values)
 
 
+def _real(relative):
+    """真载 Cowork 的一个纯模块（替身已装好时）。"""
+    spec = importlib.util.spec_from_file_location("cowork_real_" + relative.replace("/", "_")[:-3],
+                                                  ROOT / "apps/pearnly_cowork/pearnly_cowork" / relative)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def load(doc=None, *, block=None, needed=(), decided=None, goods=False, stop_book=None, direction="purchase",
          mismatch=None, config=None, accounts=None, planned=None, hinted=None,
          menu_memory=None, record_book=("C9", "K9"), menu=None, stock_needed=None, stock_group=None, company="CO1", catalog=None,
@@ -176,6 +185,7 @@ def load(doc=None, *, block=None, needed=(), decided=None, goods=False, stop_boo
         "pearnly_cowork.push.application.provenance": ns(original_history=lambda d: None),
         "pearnly_cowork.push.express": ns(goods_posting=goods_posting),
         "pearnly_cowork.push.express.goods_posting": goods_posting,
+        "pearnly_cowork.push.express.decide": None,  # 真模块（预选的薄适配 `decide.proposal`），装好替身后再载
         "pearnly_cowork.history": ns(storage=storage, document_policy=ns(
             choose=lambda name, value: calls.append(("policy", name, value))),
             push_state=ns(retarget=lambda *a: calls.append(("retarget",) + a))),
@@ -200,6 +210,9 @@ def load(doc=None, *, block=None, needed=(), decided=None, goods=False, stop_boo
     modules["pearnly_cowork.assistant.pending_api"] = modules["pearnly_cowork.assistant"].pending_api
     patcher = mock.patch.dict(sys.modules, modules)
     patcher.start()
+    express = modules["pearnly_cowork.push.express"]
+    express.company_choices = sys.modules["pearnly_cowork.push.express.company_choices"] = _real("push/express/company_choices.py")
+    express.decide = sys.modules["pearnly_cowork.push.express.decide"] = _real("push/express/decide.py")
     meta = {"stage": "needs_review", **({"operator": menu} if menu else {})}
     book = {"connection": record_book[0], "account_key": record_book[1],
             "response_json": json.dumps({"ok": False, "meta": meta}, ensure_ascii=False)} if record_book else None
@@ -377,7 +390,7 @@ class StockGroupAndLine(unittest.TestCase):
         found = module.document("h1")
         item = {i["kind"]: i for i in found["items"]}["stock_group"]
         self.assertEqual((item["subject"], item["value"], item["source"], item["label"]),
-                         (BOOK, "2", card.RULE, "Inventory account group"))
+                         (BOOK, "2", card.HISTORY, "Inventory account group"))  # 按使用次数（同 ERP，12-04）
         self.assertEqual(item["options"], [{"code": "1", "name": "1 · 1141 · สินค้า"}, {"code": "2", "name": "2 · 1142 · วัตถุดิบ"}])
         self.assertNotIn("planned", found)
         self.assertEqual(card.state_of(card.normalize_item(item)), card.PROPOSED)  # 推荐，点了才算
@@ -577,12 +590,14 @@ class BigLists(unittest.TestCase):
         self.assertEqual((item["value"], item["value_label"], item["search"]), ("__new__", "guide.option.new", "products"))
 
     def test_a_small_list_puts_the_recommended_option_first_with_its_note(self):
-        suggested = dict(ACCOUNT, suggested=[{"code": "6002", "name": "บัญชี 2", "reason": "history"}])
+        # 依据是共用层四语词条（按建议的来源，12-04），不再是建议的英文原句
+        suggested = dict(ACCOUNT, suggested=[{"code": "6002", "name": "บัญชี 2", "source": "history",
+                                              "reason": "Used on 4 of this supplier's documents in the last 12 months"}])
         module, _calls, patcher = load(needed=(suggested,), accounts=self.CHART[:5])
         self.addCleanup(patcher.stop)
         merged = card.merge([module.document("h1")])
         options = card.items_of(merged)[0]["options"]
-        self.assertEqual(options[0], {"code": "6002", "name": "บัญชี 2", "note": "history", "recommended": True})
+        self.assertEqual(options[0], {"code": "6002", "name": "บัญชี 2", "note": "guide.why.history", "recommended": True})
         self.assertEqual(len(options), 5)
 
     def test_search_pages_the_chart_of_the_document_account_set(self):

@@ -13,7 +13,8 @@ from pearnly_core.express_rules.push.prepare import prepare_express
 from pearnly_core.express_rules.push.prior_doc import prior_history_id
 from pearnly_core.express_rules.push.common import amounts
 from pearnly_core.express_rules.push.account_rules import account_set_allowed, stock_lane_enabled
-from pearnly_core.express_rules.push.stock_acc_group import most_used_group, new_item_group, resolve_stock_acc_group
+from pearnly_core.express_rules.push.stock_acc_group import fit_stock_acc_groups, new_item_group, resolve_stock_acc_group
+from pearnly_core.write_precheck.preselect import propose
 
 
 class PreflightTests(unittest.TestCase):
@@ -281,8 +282,14 @@ class NewItemGroupTests(unittest.TestCase):
         self.assertEqual(self.verdict(self.NEW, self.config([("DM", 17)])), ("DM", ""))  # 没报总数：不赌众数
 
     def test_the_recommendation_is_the_most_used_fit_group(self):
-        self.assertEqual(most_used_group(self.config([("ST10", 1), ("DM", 17)])), "DM")
-        self.assertEqual(most_used_group(self.config([])), "")
+        # 推荐只有一份：共用分派 `preselect.propose`（ERP、Cowork 同用，12-04 起 `most_used_group` 删除）
+        def recommended(config):
+            groups = fit_stock_acc_groups(config)
+            return propose({"kind": "stock_group"}, counts={row["acccod"]: row.get("used_by") or 0 for row in groups},
+                           allowed=[row["acccod"] for row in groups])[0]
+
+        self.assertEqual(recommended(self.config([("ST10", 1), ("DM", 17)])), "DM")
+        self.assertEqual(recommended(self.config([])), "")
 
 
 if __name__ == '__main__':

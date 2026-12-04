@@ -1176,6 +1176,17 @@ Create it in Express	在 Express 新建	สร้างใหม่ใน Expres
 Post as on the document	按票面入账	บันทึกบัญชีตามเอกสาร	書類どおりに記帳	guide.option.business.follow
 Skip	不入账	ไม่บันทึกบัญชี	記帳しない	guide.option.business.skip
 Covers this month	覆盖本月	ครอบคลุมเดือนนี้	今月を含む	guide.why.covers
+Tax number and branch match	税号和分店都对得上	เลขผู้เสียภาษีและสาขาตรงกัน	税番号と支店が一致	express.precheck.note.sameBranch
+Only one with this tax number	此税号仅此一家	เลขผู้เสียภาษีนี้มีเพียงรายเดียว	この税番号はこの1件のみ	express.precheck.note.onlyRecord
+Not in the account set yet	账套中未建	ยังไม่มีในชุดบัญชี	会計データにまだありません	express.precheck.note.notInBook
+Receipts and simplified tax invoices are usually not claimed	小票、简易税票的税额一般不抵进项	ใบเสร็จและใบกำกับภาษีอย่างย่อโดยทั่วไปไม่ขอคืนภาษีซื้อ	レシートと簡易税票は通常控除しません	express.precheck.note.vatExpense
+From Express history	按 Express 历史单据	ตามเอกสารเดิมใน Express	Express の過去伝票から	express.precheck.note.vatHistory
+A computer can write it	有电脑能写入	มีเครื่องที่บันทึกได้	書き込めるパソコンがあります	express.precheck.note.writable
+Account name matches	科目名称对得上	ชื่อบัญชีตรงกัน	勘定科目名が一致	express.precheck.note.accountName
+Most used fitting group in the account set	账套里用得最多的合格组	กลุ่มที่ใช้มากที่สุดในชุดบัญชี	会計データで最も使われている適合グループ	express.precheck.note.mostUsedGroup
+Basis used in this account set	此账套的口径	เกณฑ์ที่ชุดบัญชีนี้ใช้	この会計データの基準	express.precheck.note.bookBasis
+Has taxed sales	有含税销售	มียอดขายที่มีภาษี	課税売上あり	express.precheck.note.vatSales
+Exempt items without VAT per line	免税商品按行不计税	สินค้ายกเว้นภาษีไม่คิด VAT รายบรรทัด	免税商品は行ごとに非課税	express.precheck.note.splitExempt
 Type a name or code to find it	输入名称或编码查找	พิมพ์ชื่อหรือรหัสเพื่อค้นหา	名前またはコードを入力して検索	guide.line.search
 Type a number	输入数字	พิมพ์ตัวเลข	数値を入力	guide.line.number
 Type a number greater than {0}	输入大于 {0} 的数字	พิมพ์ตัวเลขที่มากกว่า {0}	{0} より大きい数値を入力	guide.line.numberAbove

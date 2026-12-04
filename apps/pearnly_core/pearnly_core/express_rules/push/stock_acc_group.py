@@ -81,14 +81,6 @@ def stock_master_count(config: Optional[Dict[str, Any]]) -> Optional[int]:
         return None
 
 
-def most_used_group(config: Optional[Dict[str, Any]]) -> str:
-    """合格组里挂得最多的那个组码(推荐值,点了才算);没有合格组回空。"""
-    groups = fit_stock_acc_groups(config)
-    if not groups:
-        return ""
-    return str(max(groups, key=lambda group: int(group.get("used_by") or 0))["acccod"]).strip()
-
-
 def new_item_group(payload: Optional[Dict[str, Any]], config: Optional[Dict[str, Any]]) -> StockAccGroupChoice:
     """这张要在 Express 里新建库存品(进货或销售的库存行没有存货码;销售「全部新建并出库」同样建档,12-01)、账套又没选过存货科目组时,新品挂哪个组(ERP、Cowork 同用,11-19)。
 

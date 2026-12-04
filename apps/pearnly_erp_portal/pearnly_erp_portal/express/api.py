@@ -231,6 +231,11 @@ def _view(doctype, row):
     blocked = _party_blocked(doctype, row, job)
     needed = [{**item, "options": _options(item, data)} for item in (blocked or _needed(row))] \
         if row.ledger_state == contracts.HELD else []
+    if needed:
+        # 「选一次」的默认值与推荐排序同判定卡的预选（`precheck.recommended`，12-04；原来只有写账规则原样的 ``current``）
+        from pearnly_erp_portal.express import precheck as write_precheck
+
+        needed = write_precheck.recommended(doctype, row.name, row.company, needed, data)
     if row.get("ledger_void_state"):
         # 已写进 Express、又在 ERP 作废的：看作废那一件（转人工的能重试，电脑重核原单再作废）
         void_job = jobs.find_by_name(row.ledger_void_job) if row.ledger_void_job else None

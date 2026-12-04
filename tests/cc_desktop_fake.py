@@ -305,6 +305,19 @@ class _DBApi:
             kinds, keys = values[:kinds_count], values[kinds_count:]
             found = [row for row in rows if row.get("status") == "requested" and row.get("kind") in kinds
                      and row.get("book_key") in keys]
+        elif "JOIN `tabPearnly CC Job` j ON j.name = p.ledger_job" in text:
+            # ERP 进项费用科目建议的历史（`express.precheck._account_history`）：这家供应商写成的采购单的写账件载荷
+            company, party, state, since = values
+            field = "supplier_tax_id" if "p.supplier_tax_id = %s" in text else "supplier_name"
+            job_rows = STATE.db.table("Pearnly CC Job")
+            out = []
+            for doc in rows:
+                job = job_rows.get(doc.get("ledger_job") or "")
+                if doc.get("company") == company and doc.get(field) == party and doc.get("ledger_state") == state \
+                        and job and job.get("status") == "success" and str(job.get("written_at") or "") >= since:
+                    out.append(_Row({"payload": job.get("payload"), "at": job.get("written_at")}))
+            out.sort(key=lambda row: str(row["at"]), reverse=True)
+            return out if as_dict else [tuple(row.values()) for row in out]
         else:
             raise AssertionError("query not faked: " + text)
         columns = re.match(r"SELECT (?:DISTINCT )?(.+?) FROM", text).group(1).split(", ")

@@ -16,6 +16,15 @@
 | :func:`document_policy` | 转账凭条、预扣税凭证录不录 | 「不录」（与 ERP 的口径一致，Q5） |
 | :func:`service_vat` | 服务品进项税口径 | 这本账套各家口径的并集一贯一种就它，否则 เกณฑ์สิทธิ（语料里多数） |
 | :func:`posting_kind` | 部分行没声明服务 / 存货 | 没声明的行按识别的品类，全部一致才给 |
+| :func:`revenue_account` | 销项收入科目 | 账套默认收入科目（写账规则给的 ``current``），在科目表里才给 |
+| :func:`location` | 多仓账套的默认仓 | 主仓（写账规则给的 ``current``），在可选仓里才给 |
+| :func:`service_vat_history` | 服务品税口径的历史 | 进项取供应商档、销项取客户档的口径串并集（写账规则出题时带在 ``history`` 上） |
+
+**唯一的分派入口** :func:`propose`（12-04，主会话审定）：两个产品（ERP `express.precheck._preselect`、Cowork 推送服务
+`push.application.service._choices` 与判定 `assistant.precheck_source._preselect`）对每一道题只调它，各自把取到的数据按同一形状交进来
+（题目本身是共用写账规则 `express_rules.push.choices.resolve` 出的 ``{kind, subject, label, current, options, history}``，另加科目表、
+建议、票面、次数等关键字参数），回 ``(值, 来源, 依据词条)``。同一份输入两边结果必须相同（`tests/test_preselect_parity.py`）；只一边有的
+题型也在这里分派，另一边没有这题自然不调用。依据词条在共用层术语表（四语），产品按本轮语言翻好放进选项的 ``note``。
 """
 from __future__ import annotations
 
@@ -24,8 +33,9 @@ from typing import Any, Iterable, Mapping, Optional
 
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push import service_vat as service_vat_rules
-from pearnly_core.express_rules.push.choices import NEW, PAYMENT_VALUES, VAT_VALUES, branch5, digits
+from pearnly_core.express_rules.push.choices import NEW, PAYMENT_VALUES, REVENUE_SUBJECT, VAT_VALUES, branch5, digits
 from pearnly_core.express_rules.push.payment import payment_verdict
+from pearnly_core.write_precheck import contracts as card
 
 CLAIM, EXPENSE = VAT_VALUES  # 小票税额：抵进项 / 记费用
 CASH, CREDIT = PAYMENT_VALUES
@@ -41,6 +51,24 @@ RECEIPT_CLASSES = (
 PLATFORMS = ("grab", "lineman", "line man", "foodpanda", "shopee", "robinhood", "lazada")
 GOODS, SERVICE_TYPE = "goods", "service"  # 识别的品类（明细行 ``item_type``）
 POSTING_BY_TYPE = {GOODS: "stock", SERVICE_TYPE: "service"}  # → 入账类型（`contracts.push.VALID_POSTING_KINDS`）
+EXEMPT_SPLIT = "split"  # 收银免税商品写法：按行拆开（ERP `express.pos_day.EXEMPT_SPLIT` 的值）
+
+# 依据（卡上推荐项下面那行灰字）：共用层术语表的键，产品按本轮语言翻
+NOTE_SAME_BRANCH = "express.precheck.note.sameBranch"    # 同税号、同分店的档
+NOTE_ONLY_RECORD = "express.precheck.note.onlyRecord"    # 这个税号只有这一个档
+NOTE_NOT_IN_BOOK = "express.precheck.note.notInBook"     # 账套里还没有
+NOTE_VAT_EXPENSE = "express.precheck.note.vatExpense"    # 小票、简易税票的税额一般不抵进项
+NOTE_VAT_HISTORY = "express.precheck.note.vatHistory"    # 这家在 Express 里有税额的单一贯这么记（`input_vat`，12-03）
+NOTE_WRITABLE = "express.precheck.note.writable"         # 有电脑能写的那份
+NOTE_ACCOUNT_NAME = "express.precheck.note.accountName"  # 科目名称对得上（票面的品名 / 卖方名，或会计员说的类别）
+NOTE_MOST_USED = "express.precheck.note.mostUsedGroup"   # 账套里挂得最多的合格组
+NOTE_BOOK_BASIS = "express.precheck.note.bookBasis"      # 这本账套的口径
+NOTE_VAT_SALES = "express.precheck.note.vatSales"        # 税号 13 位，卖过带税的商品
+NOTE_SPLIT = "express.precheck.note.splitExempt"         # 免税商品按行不计税
+NOTE_HISTORY = "guide.why.history"                       # 这家以往的单据常记这个（科目建议的历史一条）
+NOTE_BOOK_SETTING = "guide.why.book_setting"             # 账套设置（默认收入科目）
+# 科目建议的来源（`account_suggest` 的 ``source``）→ 依据
+SUGGEST_NOTES = {"hint": NOTE_ACCOUNT_NAME, "history": NOTE_HISTORY, "name": NOTE_ACCOUNT_NAME}
 
 
 def _norm(value) -> str:
@@ -159,6 +187,109 @@ def posting_kind(lines: Iterable[Mapping[str, Any]]) -> str:
     return kinds.pop() if len(kinds) == 1 and "" not in kinds else ""
 
 
-__all__ = ["CASH", "CLAIM", "CREDIT", "EXPENSE", "PLATFORMS", "REFUND_WORDS", "SKIP", "VAT_YES", "document_policy",
-           "most_used", "party", "payment", "posting_kind", "receipt_account", "refund_account", "service_vat", "vat",
-           "vat_registered"]
+def revenue_account(current: Any, accounts: Iterable[Mapping[str, Any]] = ()) -> str:
+    """销项收入科目：账套默认收入科目（写账规则给的 ``current``），科目表给了就要在里面；没有回空串。"""
+    value = str(current or "").strip()
+    codes = {_code(row) for row in accounts or () if _code(row)}
+    return value if value and (not codes or value in codes) else ""
+
+
+def location(current: Any, options: Iterable[Mapping[str, Any]] = ()) -> str:
+    """多仓账套的默认仓：主仓（写账规则给的 ``current``），可选仓给了就要在里面；没有回空串。"""
+    value = str(current or "").strip()
+    codes = {_code(row) for row in options or () if _code(row)}
+    return value if value and (not codes or value in codes) else ""
+
+
+def service_vat_history(subject: Any, config: Optional[Mapping[str, Any]]) -> str:
+    """服务品税口径那一题的历史：这本账套各家的口径串并集。销项（归类键 ``sales|`` 开头，`choices.sales_service_vat_subject`）取
+    客户档，进项取供应商档（同 `choices._sales_service_vat` / `_service_vat` 的取法）；没报口径串回空串。"""
+    key = "reported_customers" if str(subject or "").startswith("sales|") else "reported_suppliers"
+    rows = [row for row in (config or {}).get(key) or () if isinstance(row, Mapping) and "srv" in row]
+    return service_vat_rules.book_verdict(row.get("srv") for row in rows)
+
+
+def _party(item, data):
+    rows = [row for row in item.get("options") or () if _code(row) and _code(row) != NEW]
+    branch = data.get("branch")
+    value = party(rows, data.get("counts"), branch)
+    if value == NEW:
+        return value, card.RULE, NOTE_NOT_IN_BOOK
+    if not value:
+        return "", "", ""
+    exact = [row for row in rows if branch5(row.get("branch")) == branch5(branch)]
+    return value, card.RULE, NOTE_SAME_BRANCH if len(exact) == 1 else NOTE_ONLY_RECORD
+
+
+def _account(item, data):
+    subject = str(item.get("subject") or "")
+    if subject == REVENUE_SUBJECT:
+        value = revenue_account(item.get("current"), data.get("accounts") or ())
+        return (value, card.RULE, NOTE_BOOK_SETTING) if value else ("", "", "")
+    if subject.startswith(card.STOCK_ACCOUNT_PREFIX):
+        return "", "", ""  # 出入库单科目：按单别记，没有可依的规则
+    first = next((row for row in data.get("suggested") or () if isinstance(row, Mapping) and _code(row)), None)
+    if not first:
+        return "", "", ""
+    return _code(first), card.SUGGESTED, SUGGEST_NOTES.get(str(first.get("source") or ""), NOTE_ACCOUNT_NAME)
+
+
+def _vat(item, data):
+    value, from_history = vat_from_history(item.get("history"))
+    return (value, card.HISTORY, NOTE_VAT_HISTORY) if from_history else (value, card.RULE, NOTE_VAT_EXPENSE)
+
+
+def _stock_group(item, data):
+    value = most_used(data.get("counts"), data.get("allowed"))
+    return (value, card.HISTORY, NOTE_MOST_USED) if value else ("", "", "")
+
+
+def _ruled(value, note=""):
+    return (value, card.RULE, note) if value else ("", "", "")
+
+
+_DISPATCH = {
+    "account_set": lambda item, data: _ruled(str(data.get("writable") or ""), NOTE_WRITABLE),
+    "party": _party,
+    "item": lambda item, data: (NEW, card.RULE, NOTE_NOT_IN_BOOK),
+    "account": _account,
+    "payment": lambda item, data: _ruled(payment(data.get("fields") or {}, data.get("direction") or "purchase")),
+    "vat": _vat,
+    service_vat_rules.KIND: lambda item, data: _ruled(service_vat([item.get("history") or ""]), NOTE_BOOK_BASIS),
+    pos_contract.RECEIPT_KIND: lambda item, data: _ruled(receipt_account(item.get("label"), data.get("accounts") or ()),
+                                                        NOTE_ACCOUNT_NAME),
+    pos_contract.REFUND_KIND: lambda item, data: _ruled(refund_account(data.get("accounts") or ()), NOTE_ACCOUNT_NAME),
+    "location": lambda item, data: _ruled(location(item.get("current"), item.get("options") or ())),
+    "stock_group": _stock_group,
+    "vat_registered": lambda item, data: _ruled(vat_registered(data.get("tax_id"), bool(data.get("taxed_sales"))),
+                                                NOTE_VAT_SALES),
+    "exempt_mode": lambda item, data: (EXEMPT_SPLIT, card.RULE, NOTE_SPLIT),
+    "document_policy": lambda item, data: (document_policy(str(item.get("subject") or "")), card.RULE, ""),
+    "goods_posting": lambda item, data: ("service" if data.get("unreported") else "stock", card.RULE, ""),
+}
+KINDS = frozenset(_DISPATCH)
+
+
+def propose(item: Mapping[str, Any], **data: Any) -> tuple:
+    """一道题没有记忆时的预选 → ``(值, 来源, 依据词条)``；没把握、这类不预选回 ``("", "", "")``。两个产品只经这里预选。
+
+    ``item``：共用写账规则出的题 ``{kind, subject, label?, current?, options?, history?}``（产品自己出的题同形状）。``data``（各题用到的才给）：
+
+    - ``accounts``：这本账套的科目表 ``[{code, name, type?}]``（收入科目、收款 / 退货科目）；
+    - ``suggested``：费用科目建议（`account_suggest.suggest` 的结果，第一个作推荐）；
+    - ``branch`` / ``counts``：对方档的票面分店、各档用过几次；``counts`` / ``allowed`` 也给存货科目组（挂了几件、合格的组）；
+    - ``fields`` / ``direction``：票面与方向（现 / 赊）；``writable``：按日期选出、有电脑能写的那本账套键；
+    - ``tax_id`` / ``taxed_sales``：增值税登记户；``unreported``：商品单入账方式（引导模式下这本账套还没报记账画像）。
+    """
+    if not isinstance(item, Mapping):
+        return "", "", ""
+    rule = _DISPATCH.get(str(item.get("kind") or ""))
+    return rule(item, data) if rule else ("", "", "")
+
+
+__all__ = ["CASH", "CLAIM", "CREDIT", "EXEMPT_SPLIT", "EXPENSE", "KINDS", "NOTE_ACCOUNT_NAME", "NOTE_BOOK_BASIS",
+           "NOTE_BOOK_SETTING", "NOTE_HISTORY", "NOTE_MOST_USED", "NOTE_NOT_IN_BOOK", "NOTE_ONLY_RECORD", "NOTE_SAME_BRANCH",
+           "NOTE_SPLIT", "NOTE_VAT_EXPENSE", "NOTE_VAT_HISTORY", "NOTE_VAT_SALES", "NOTE_WRITABLE", "PLATFORMS",
+           "REFUND_WORDS", "REVENUE_SUBJECT", "SKIP", "SUGGEST_NOTES", "VAT_YES", "document_policy", "location", "most_used",
+           "party", "payment", "posting_kind", "propose", "receipt_account", "refund_account", "revenue_account",
+           "service_vat", "service_vat_history", "vat", "vat_registered"]

@@ -382,8 +382,9 @@ def _options(item, shared) -> list:
 def _policy_item(kind) -> dict:
     from pearnly_cowork.contracts import document_policy as policy_rules
 
-    return {"kind": DOCUMENT_POLICY, "subject": kind, "label": kind, "value": preselect.document_policy(kind),
-            "source": card.RULE, "options": [{"code": code} for code in policy_rules.VALUES]}
+    value, source, _note = preselect.propose({"kind": DOCUMENT_POLICY, "subject": kind})
+    return {"kind": DOCUMENT_POLICY, "subject": kind, "label": kind, "value": value,
+            "source": source, "options": [{"code": code} for code in policy_rules.VALUES]}
 
 
 def _book_item(found) -> dict:
@@ -416,7 +417,8 @@ def _goods_item(doc, loaded, found, decision, kind, posting_from, today):
     company = goods_posting.company_key(loaded.doc.name, service._account_row(loaded, found["target"]))
     if not company:
         return None
-    return {"kind": GOODS_POSTING, "subject": company, "value": "service" if unknown else "stock", "source": card.RULE,
+    value, source, _note = preselect.propose({"kind": GOODS_POSTING, "subject": company}, unreported=unknown)
+    return {"kind": GOODS_POSTING, "subject": company, "value": value, "source": source,
             "options": [{"code": "stock"}, {"code": "service"}]}
 
 
@@ -427,10 +429,13 @@ def _stock_group_item(view, doc):
     found = view.get("stock_group") or {}
     if found.get("reason") != stock_acc_group.REASON_ACC_GROUP_REQUIRED or not found.get("groups"):
         return None
+    value = str(found.get("recommended") or "")
+    note = str(found.get("note") or "") if value else ""
     return {"kind": STOCK_GROUP, "subject": str(view.get("account_set") or doc.push_account_set or "")[:card.SUBJECT_MAX],
-            "label": str(_("Inventory account group")), "value": str(found.get("recommended") or ""),
-            "source": card.RULE if found.get("recommended") else "",
-            "options": [{"code": row["acccod"], "name": row.get("label") or row["acccod"]} for row in found["groups"]]}
+            "label": str(_("Inventory account group")), "value": value,
+            "source": str(found.get("source") or card.HISTORY) if value else "",
+            "options": [{"code": row["acccod"], "name": row.get("label") or row["acccod"],
+                         **({"note": str(_(note))} if note and row["acccod"] == value else {})} for row in found["groups"]]}
 
 
 def _lines_settled(fields, kinds) -> bool:
@@ -442,35 +447,11 @@ def _lines_settled(fields, kinds) -> bool:
 
 
 def _preselect(item, rows, fields, direction, shared):
-    """没有记忆时的预选 → (值, 来源)；没把握回 ("", "")。"""
-    from pearnly_core.express_rules.contracts import pos as pos_contract
-    from pearnly_core.express_rules.push.choices import NEW
+    """没有记忆时的预选 → (值, 来源, 依据词条)；没把握回 ("", "", "")。薄适配：同复核页（`service._choices` 给每题的 ``preselect``）
+    经推送域的 `decide.proposal` 交给共用层唯一的分派 `write_precheck.preselect.propose`（ERP 同一个函数）。"""
+    from pearnly_cowork.push.express import decide
 
-    kind = item.get("kind")
-    side = "buyer" if direction == "sales" else "seller"
-    if kind == "party":
-        value = preselect.party(item.get("options") or (), branch=fields.get(f"{side}_branch"))
-    elif kind == "item":
-        value = NEW
-    elif kind == "account":
-        suggested = item.get("suggested") or []
-        value = str(suggested[0].get("code") or "") if suggested and isinstance(suggested[0], dict) else ""
-        return (value, card.SUGGESTED) if value else ("", "")
-    elif kind == "payment":
-        value = preselect.payment(fields, direction=direction)
-    elif kind == "vat":
-        # 这家在 Express 里有税额的单一贯一种 → 照它、依据「按 Express 历史」；否则记费用（按规则，`preselect.vat_from_history`）
-        value, from_history = preselect.vat_from_history(item.get("history"))
-        return value, (card.HISTORY if from_history else card.RULE)
-    elif kind == pos_contract.RECEIPT_KIND:
-        value = preselect.receipt_account(item.get("label"), shared.get("accounts") or rows)
-    elif kind == pos_contract.REFUND_KIND:
-        value = preselect.refund_account(shared.get("accounts") or rows)
-    elif kind == "location":
-        value = str(item.get("current") or "")  # 多仓账套的默认仓：预选主仓（`choices.resolve`）
-    else:
-        value = ""
-    return (value, card.RULE) if value else ("", "")
+    return decide.proposal(item, fields=fields, direction=direction, accounts=shared.get("accounts") or rows)
 
 
 def choice_items(view, fields, direction) -> list:
@@ -486,9 +467,13 @@ def choice_items(view, fields, direction) -> list:
             rows.insert(0, {"code": NEW, "name": ""})
         if item.get("kind") == "item" and item.get("expense"):
             rows.insert(1, {"code": EXPENSE, "name": ""})
-        value, source = _preselect(item, rows, fields, direction, shared)
-        notes = {str(row.get("code") or ""): str(row.get("reason") or "") for row in item.get("suggested") or ()
-                 if isinstance(row, dict) and row.get("reason")}
+        value, source, note = _preselect(item, rows, fields, direction, shared)
+        # 选项下面那行依据：科目建议按建议的来源、其余预选按分派给的依据，都是共用层四语词条（同 ERP；原来放的是建议的英文原句）
+        notes = {str(row.get("code") or ""): str(_(preselect.SUGGEST_NOTES.get(str(row.get("source") or ""),
+                                                                               preselect.NOTE_ACCOUNT_NAME)))
+                 for row in item.get("suggested") or () if isinstance(row, dict) and row.get("code")}
+        if value and note and value not in notes:
+            notes[value] = str(_(note))
         entry = {"kind": item["kind"], "subject": item["subject"], "label": str(item.get("label") or ""),
                  "value": value, "source": source, "direction": direction}
         if len(rows) > card.SMALL_LIST and item["kind"] in SEARCH_OF:

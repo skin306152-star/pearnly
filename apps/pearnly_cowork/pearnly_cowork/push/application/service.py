@@ -547,7 +547,8 @@ def _settled_account(needed, connection, account_set, fields, config, fixed):
     合并各分店，近 12 个月 ≥3 次且全记同一个科目，就直接用、不再问）；否则 None（仍作建议、问一次）。
 
     历史经钩子 ``cowork_push_account_history`` 只读存着的（不请电脑、不写库）；科目须还在这份账套的科目表里。"""
-    wanted = [item for item in needed or () if item.get("kind") == "account"]
+    # 只看进项费用科目那一题（销项收入科目那题有自己的预选，`preselect.revenue_account`；不拿卖方 = 本公司的历史去定它）
+    wanted = [item for item in needed or () if item.get("kind") == "account" and item.get("subject") != choice_rules.REVENUE_SUBJECT]
     if not wanted or wanted[0].get("current") or str((fixed or {}).get("account") or "").strip():
         return None
     seller = {"tax": fields.get("seller_tax") or fields.get("seller_tax_id") or "", "name": fields.get("seller_name") or ""}
@@ -642,6 +643,12 @@ def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None, ask_loc
                               refresh=True)
     if changed:
         frappe.db.commit()  # 建了 / 了结了读历史的请求（网页取「要选的项」是 GET，不提交就被回滚掉）
+    for item in decision["needed"]:
+        # 每题的预选（共用分派，同写账前置判定卡）：复核页照它给默认值（原来只有费用科目取第一条建议，12-04 统一）
+        value, source, note = decide_rules.proposal(item, fields=fields, direction=direction,
+                                                    accounts=config.get("reported_accounts") or ())
+        if value:
+            item["preselect"] = {"value": value, "source": source, "note": note}
     result = {"needed": decision["needed"], "options": options, "account_set": target.account_set,
               "masters": masters}
     if state == "reading":
@@ -655,7 +662,9 @@ def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None, ask_loc
     if trial.get("stock_group"):
         # 新建库存品挂哪个存货科目组还没定（`stock_acc_group.new_item_group` / 零主档那一档）：写账前置判定出题、LINE 保存兜底照它
         groups = stock_acc_group.fit_stock_acc_groups(config)
-        result["stock_group"] = {"reason": trial["stock_group"], "recommended": stock_acc_group.most_used_group(config),
+        # 推荐挂得最多的合格组：共用分派（同 ERP，来源按使用次数；平手取编码小的，都没挂过不推荐）
+        recommended, source, note = decide_rules.proposal({"kind": "stock_group"}, groups=groups)
+        result["stock_group"] = {"reason": trial["stock_group"], "recommended": recommended, "source": source, "note": note,
                                  "groups": [{"acccod": str(row["acccod"]).strip(), "label": stock_groups.label(row),
                                              "used_by": int(row.get("used_by") or 0)} for row in groups]}
     elif planned:
@@ -719,7 +728,8 @@ def _suggest(needed, connection, account_set, fields, config, *, hint=None, refr
 
     历史经钩子 ``cowork_push_account_history`` 取（`readback.history.for_push`；push 域不导入它，同 `_fixed`）：
     ``refresh`` 时缺了 / 旧了会请电脑读（建请求，调用方提交），否则只看存着的。没有提供者、取不到就只按名称与大类建议。"""
-    wanted = [item for item in needed or () if item.get("kind") == "account"]
+    # 只给进项费用科目：建议只出第 5 大类费用科目，销项收入科目那题不挂（12-04，原来会把费用科目建议挂到收入题上）
+    wanted = [item for item in needed or () if item.get("kind") == "account" and item.get("subject") != choice_rules.REVENUE_SUBJECT]
     if not wanted:
         return None, False
     seller = {"tax": fields.get("seller_tax") or fields.get("seller_tax_id") or "", "name": fields.get("seller_name") or ""}

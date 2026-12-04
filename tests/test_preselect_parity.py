@@ -1,0 +1,177 @@
+"""两个产品的写账前置判定预选同一份（12-04 主会话审定：共用层唯一的分派 `write_precheck.preselect.propose`）。
+
+- ERP（`express.precheck._preselect`）与 Cowork（`push.express.decide.proposal`，复核页默认值与判定卡同经它）对同一张票、同一份账套
+  资料、同一道题，预选的 ``(值, 来源, 依据)`` 必须相同；
+- 只一边有的题型列在白名单里（有意不同，依据见 `docs/work/2026-12-04-erp-account-suggest.md` 同类核对栏）；分派认得的每一类不是
+  两边对拍过，就在白名单里；
+- 两个产品的预选只经分派：产品代码里不再直接调共用层的单项预选规则（`preselect.party` / `most_used` …）或旧的
+  `stock_acc_group.most_used_group`。
+"""
+import ast
+import copy
+import importlib.util
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import test_erp_express_direct as base  # noqa: E402  装好 frappe 替身与路径
+
+from pearnly_core.write_precheck import account_suggest, preselect  # noqa: E402
+from pearnly_core.write_precheck import contracts as card  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+COWORK = ROOT / "apps/pearnly_cowork/pearnly_cowork"
+TAX = "0105555000011"
+CHART = [{"code": "4100-01", "name": "รายได้จากการขาย", "type": "4"},
+         {"code": "5320-01", "name": "ค่าน้ำมันเชื้อเพลิง", "type": "5"},
+         {"code": "5330-01", "name": "ค่าเครื่องเขียน", "type": "5"},
+         {"code": "1120-01", "name": "เงินฝากธนาคาร กสิกร", "type": "1"},
+         {"code": "1110-01", "name": "เงินสด", "type": "1"}]
+GROUPS = [{"acccod": "ST10", "used_by": 4}, {"acccod": "DM", "used_by": 17}, {"acccod": "AA", "used_by": 17}]
+# 只一边有的题型（有意不同）：ERP 单据自带付款状态、没有录不录与整张入账方式；Cowork 没有同期账套挑一本、收银三题、出入库单
+ERP_ONLY = {"account_set", "refund", "vat_registered", "exempt_mode", "account:stock"}
+COWORK_ONLY = {"payment", "document_policy", "goods_posting"}
+
+
+def _load(relative, name):
+    spec = importlib.util.spec_from_file_location(name, COWORK / relative)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def cowork():
+    """Cowork 的预选适配（纯模块，只依赖共用层与 Cowork 的公司规则）。"""
+    express = type(sys)("pearnly_cowork.push.express")
+    with mock.patch.dict(sys.modules, {"pearnly_cowork": type(sys)("pearnly_cowork"),
+                                       "pearnly_cowork.push": type(sys)("pearnly_cowork.push"),
+                                       "pearnly_cowork.push.express": express}):
+        express.company_choices = sys.modules["pearnly_cowork.push.express.company_choices"] = \
+            _load("push/express/company_choices.py", "parity_company_choices")
+        return _load("push/express/decide.py", "parity_decide")
+
+
+class Parity(base.PushModule):
+    FIELDS = {"direction": "purchase", "seller_name": "ปตท. สาขา 1", "seller_tax": TAX, "seller_branch": "00000",
+              "items": [{"name": "ดีเซล"}]}
+
+    def setUp(self):
+        super().setUp()
+        sys.modules.pop("pearnly_erp_portal.express.precheck", None)
+        self.addCleanup(sys.modules.pop, "pearnly_erp_portal.express.precheck", None)
+        from pearnly_erp_portal.express import precheck
+        self.erp = precheck
+        self.cowork = cowork()
+        self.row = {"name": "CO-1", "company_name": "นิภา", "tax_id": base.OWN, "branch": "00000"}
+        patch = mock.patch.object(precheck.facts, "reported", lambda data: data or {})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def both(self, item, *, fields, direction="purchase", data=None, history=(), hint=""):
+        """同一道题、同一份账套资料（``data``，同 CC 桌面版报上来的 config）→ (ERP 的预选, Cowork 的预选)。"""
+        data = {"reported_accounts": CHART, **(data or {})}
+        rows = list(item.get("options") or []) or [{"code": row["code"], "name": row["name"]} for row in CHART]
+        side = "buyer" if direction == "sales" else "seller"
+        body = {"direction": direction, "items": fields.get("items") or [],
+                "party": {"name": fields.get(f"{side}_name"), "tax_id": fields.get(f"{side}_tax"),
+                          "branch": fields.get(f"{side}_branch")}}
+        with mock.patch.object(self.erp, "_account_history", lambda company, party: list(history)), \
+                mock.patch.object(self.erp, "_hint", lambda: hint):
+            erp = self.erp._preselect(copy.deepcopy(item), rows, data, self.row, body)
+        mine = copy.deepcopy(item)
+        if item["kind"] == "account" and item["subject"] != preselect.REVENUE_SUBJECT:
+            # Cowork 推送服务给费用科目题带上的建议（`service._suggest`，同一个 `account_suggest`）
+            mine["suggested"] = account_suggest.suggest(fields, accounts=data["reported_accounts"], history=history, hint=hint)
+        groups = (data.get("reported_stock_acc_groups") or ()) if item["kind"] == "stock_group" else ()
+        theirs = self.cowork.proposal(mine, fields=fields, direction=direction, accounts=data["reported_accounts"],
+                                      groups=groups)
+        return erp, theirs
+
+    def cases(self):
+        options = [{"code": "S1", "name": "ร้าน A", "branch": "00000"}, {"code": "S2", "name": "ร้าน A 2", "branch": "00002"},
+                   {"code": "__new__"}]
+        sales = {"direction": "sales", "buyer_name": "ลูกค้า", "buyer_tax": "", "buyer_branch": "", "items": []}
+        return {
+            "party": [dict(item={"kind": "party", "subject": f"purchase|{TAX}|00000|ร้าน a", "options": options},
+                           fields=self.FIELDS),
+                      dict(item={"kind": "party", "subject": f"purchase|{TAX}|00009|ร้าน a", "options": options[:1]},
+                           fields={**self.FIELDS, "seller_branch": "00009"}),
+                      dict(item={"kind": "party", "subject": f"purchase|{TAX}|00000|ร้าน a",
+                                 "options": [{"code": "__new__"}]}, fields=self.FIELDS)],
+            "item": [dict(item={"kind": "item", "subject": f"{TAX}|ดีเซล"}, fields=self.FIELDS)],
+            "account": [dict(item={"kind": "account", "subject": f"purchase|{TAX}", "current": ""}, fields=self.FIELDS),
+                        dict(item={"kind": "account", "subject": f"purchase|{TAX}", "current": ""}, fields=self.FIELDS,
+                             hint="ค่าเครื่องเขียน"),
+                        dict(item={"kind": "account", "subject": f"purchase|{TAX}", "current": ""}, fields=self.FIELDS,
+                             history=[{"code": "5330-01", "docs": 4, "last": "2026-11-01"}]),
+                        dict(item={"kind": "account", "subject": "revenue", "current": "4100-01"}, fields=sales,
+                             direction="sales"),
+                        dict(item={"kind": "account", "subject": "revenue", "current": "9999"}, fields=sales,
+                             direction="sales")],
+            "vat": [dict(item={"kind": "vat", "subject": f"purchase|{TAX}", "history": history}, fields=self.FIELDS)
+                    for history in ("Y", "NY", "")],
+            "service_vat": [dict(item={"kind": "service_vat", "subject": f"purchase|{TAX}", "history": "2"},
+                                 fields=self.FIELDS),
+                            dict(item={"kind": "service_vat", "subject": "sales|*|K1", "history": "12"}, fields=sales,
+                                 direction="sales")],
+            "receipt": [dict(item={"kind": "receipt", "subject": "promptpay", "label": "PromptPay"}, fields=sales,
+                             direction="sales")],
+            "location": [dict(item={"kind": "location", "subject": "*", "current": "01",
+                                    "options": [{"code": "01", "name": "Main"}, {"code": "30", "name": "B"}]},
+                              fields=self.FIELDS)],
+            "stock_group": [dict(item={"kind": "stock_group", "subject": "K1",
+                                       "options": [{"code": row["acccod"]} for row in GROUPS]},
+                                 fields=self.FIELDS, data={"reported_stock_acc_groups": GROUPS})],
+        }
+
+    def test_both_products_preselect_the_same_for_the_same_input(self):
+        for kind, cases in self.cases().items():
+            for case in cases:
+                with self.subTest(kind=kind, subject=case["item"]["subject"], hint=case.get("hint"),
+                                  history=case.get("history") or case["item"].get("history")):
+                    erp, theirs = self.both(**case)
+                    self.assertEqual(erp, theirs)
+
+    def test_the_batch_fixes_pick_the_expected_values(self):
+        """本批补的几题（核对表 #4 #7 #8 #11 #12、① ⑥）：两边相同之外，值本身也对。"""
+        cases = self.cases()
+        self.assertEqual(self.both(**cases["account"][3])[0], ("4100-01", card.RULE, preselect.NOTE_BOOK_SETTING))  # #4
+        self.assertEqual(self.both(**cases["account"][4])[0], ("", "", ""))  # 默认收入科目不在科目表里不预选
+        self.assertEqual(self.both(**cases["stock_group"][0])[0], ("AA", card.HISTORY, preselect.NOTE_MOST_USED))  # #7 平手取小
+        self.assertEqual(self.both(**cases["location"][0])[0], ("01", card.RULE, ""))  # #8 主仓
+        self.assertEqual(self.both(**cases["service_vat"][0])[0], ("cash_basis", card.RULE, preselect.NOTE_BOOK_BASIS))  # #11
+        self.assertEqual(self.both(**cases["service_vat"][1])[0], ("accrual", card.RULE, preselect.NOTE_BOOK_BASIS))  # #12
+        self.assertEqual(self.both(**cases["account"][1])[0][0], "5330-01")  # ⑥ 会计说的类别排第一（ERP 也接）
+        self.assertEqual(self.both(**cases["account"][2])[0], ("5330-01", card.SUGGESTED, preselect.NOTE_HISTORY))  # ① 历史
+
+    def test_every_kind_is_either_compared_or_listed_as_intentionally_one_sided(self):
+        compared = set(self.cases())
+        one_sided = {kind.split(":")[0] for kind in ERP_ONLY | COWORK_ONLY}
+        self.assertEqual(preselect.KINDS - compared - one_sided, set())
+        self.assertEqual(compared & (ERP_ONLY | COWORK_ONLY), set())
+
+
+class OnlyThroughTheDispatch(unittest.TestCase):
+    """产品代码里预选只经 `preselect.propose`（Cowork 经它的薄适配 `decide.proposal`）。"""
+    RULES = {"party", "most_used", "vat", "vat_from_history", "payment", "refund_account", "vat_registered",
+             "receipt_account", "document_policy", "service_vat", "posting_kind", "revenue_account", "location"}
+    FILES = ("apps/pearnly_erp_portal/pearnly_erp_portal/express/precheck.py",
+             "apps/pearnly_cowork/pearnly_cowork/assistant/precheck_source.py",
+             "apps/pearnly_cowork/pearnly_cowork/push/application/service.py",
+             "apps/pearnly_cowork/pearnly_cowork/push/express/decide.py")
+
+    def test_products_call_no_single_preselect_rule_directly(self):
+        for path in self.FILES:
+            tree = ast.parse((ROOT / path).read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Attribute):
+                    continue
+                with self.subTest(path=path, name=node.attr):
+                    self.assertNotEqual(node.attr, "most_used_group")
+                    if isinstance(node.value, ast.Name) and node.value.id == "preselect":
+                        self.assertNotIn(node.attr, self.RULES)
+
+
+if __name__ == "__main__":
+    unittest.main()

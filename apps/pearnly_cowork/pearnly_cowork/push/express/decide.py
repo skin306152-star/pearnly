@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Tuple
 
 from pearnly_core.express_rules.push import choices as choice_rules
+from pearnly_core.write_precheck import preselect
 from pearnly_cowork.push.express import company_choices
 
 
@@ -62,4 +63,20 @@ def decide(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional[
     return decision, sources
 
 
-__all__ = ["decide"]
+def proposal(item: Mapping[str, Any], *, fields: Optional[Mapping[str, Any]] = None, direction: str = "",
+             accounts: Iterable[Mapping[str, Any]] = (), groups: Iterable[Mapping[str, Any]] = ()) -> tuple:
+    """一道要人选的题没有记忆时的预选 → ``(值, 来源, 依据词条)``：薄适配，按 Cowork 的取法把数据交给共用层唯一的分派
+    `write_precheck.preselect.propose`（ERP `express.precheck._preselect` 同一个函数，`tests/test_preselect_parity.py` 守住两边同输入
+    同结果）。复核页的默认值（`service._choices` 给每题带的 ``preselect``）与写账前置判定卡（`assistant.precheck_source`）都经这里。
+    ``accounts``：这份账套的科目表；费用科目的建议是题上已带的 ``suggested``（`service._suggest`）；``groups``：存货科目组那一题的
+    合格组（`stock_acc_group.fit_stock_acc_groups`，带各组挂了几件 ``used_by``）。"""
+    fields = fields or {}
+    side = "buyer" if direction == "sales" else "seller"
+    codes = [str(row.get("acccod") or "").strip() for row in groups or () if isinstance(row, Mapping)]
+    counts = {str(row.get("acccod") or "").strip(): row.get("used_by") or 0 for row in groups or () if isinstance(row, Mapping)}
+    return preselect.propose(item, accounts=list(accounts or ()), suggested=item.get("suggested") or (), fields=fields,
+                             direction=direction or "purchase", branch=fields.get(f"{side}_branch"), counts=counts,
+                             allowed=codes)
+
+
+__all__ = ["decide", "proposal"]

@@ -55,7 +55,12 @@
       "source": "name",
       "reason": "Account name matches \"เครื่องเขียน\" on the document"
      }
-    ]
+    ],
+    "preselect": {
+     "value": "5390-99",
+     "source": "suggested",
+     "note": "guide.why.history"
+    }
    }
   ],
   "options": {

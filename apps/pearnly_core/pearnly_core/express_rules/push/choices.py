@@ -570,9 +570,10 @@ def _sales_service_vat(fields, posting_kind, config, applied, needed, chosen, us
     rows = [row for row in _rows(config.get("reported_customers")) if "srv" in row]
     if not rows:
         return
-    if service_vat.basis(has_vat=True, cash=False, service=True,
-                         book=service_vat.book_verdict(row.get("srv") for row in rows)) is None:
-        needed.append({"kind": service_vat.KIND, "subject": subject, "label": "",
+    book_verdict = service_vat.book_verdict(row.get("srv") for row in rows)
+    if service_vat.basis(has_vat=True, cash=False, service=True, book=book_verdict) is None:
+        # ``history``：这本账套客户档的口径串并集（写账前置判定按它预选，`write_precheck.preselect.propose`）
+        needed.append({"kind": service_vat.KIND, "subject": subject, "label": "", "history": book_verdict,
                        "options": [{"code": code} for code in service_vat.OPTIONS], "current": ""})
 
 
@@ -635,7 +636,8 @@ def _service_vat(fields, posting_kind, config, applied, needed, chosen, used, ex
         return
     book_verdict = service_vat.book_verdict(row.get("srv") for row in rows)
     if service_vat.basis(has_vat=True, cash=False, service=True, supplier=supplier, book=book_verdict) is None:
-        needed.append({"kind": service_vat.KIND, "subject": subject, "label": name,
+        # ``history``：这本账套供应商档的口径串并集（写账前置判定按它预选，`write_precheck.preselect.propose`）
+        needed.append({"kind": service_vat.KIND, "subject": subject, "label": name, "history": book_verdict,
                        "options": [{"code": code} for code in service_vat.OPTIONS], "current": ""})
 
 

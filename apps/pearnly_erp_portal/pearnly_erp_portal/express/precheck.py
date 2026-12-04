@@ -21,7 +21,8 @@
 """
 import copy
 import json
-from datetime import datetime
+from contextlib import contextmanager
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import frappe
@@ -59,17 +60,15 @@ NO_ACCOUNT_SET = "no_account_set"  # 这家没有能写这张单的账套（`con
 # 单据日期不在本对话账套的会计期间里（`contracts.PERIOD_OUTSIDE`，Express 会拒）：如实报，码同 Cowork 推送
 PERIOD_MISMATCH = account_match.PERIOD_MISMATCH
 
-NOTE_SAME_BRANCH = "express.precheck.note.sameBranch"    # 同税号、同分店的档
-NOTE_ONLY_RECORD = "express.precheck.note.onlyRecord"    # 这个税号只有这一个档
-NOTE_NOT_IN_BOOK = "express.precheck.note.notInBook"     # 账套里还没有
-NOTE_VAT_EXPENSE = "express.precheck.note.vatExpense"    # 小票、简易税票的税额一般不抵进项
-NOTE_VAT_HISTORY = "express.precheck.note.vatHistory"    # 这家在 Express 里有税额的单一贯这么记（`input_vat`，12-03）
-NOTE_WRITABLE = "express.precheck.note.writable"         # 有电脑能写的那份
-NOTE_ACCOUNT_NAME = "express.precheck.note.accountName"  # 科目名称对得上
-NOTE_MOST_USED = "express.precheck.note.mostUsedGroup"   # 账套里挂得最多的合格组
-NOTE_BOOK_BASIS = "express.precheck.note.bookBasis"      # 这本账套各家供应商的口径
-NOTE_VAT_SALES = "express.precheck.note.vatSales"        # 税号 13 位，卖过带税的商品
-NOTE_SPLIT = "express.precheck.note.splitExempt"         # 免税商品按行不计税
+# 依据词条在共用层（`write_precheck.preselect`，两产品同一份；这里留名字给本产品的调用方与测试）
+NOTE_SAME_BRANCH, NOTE_ONLY_RECORD, NOTE_NOT_IN_BOOK = (preselect.NOTE_SAME_BRANCH, preselect.NOTE_ONLY_RECORD,
+                                                        preselect.NOTE_NOT_IN_BOOK)
+NOTE_VAT_EXPENSE, NOTE_VAT_HISTORY, NOTE_WRITABLE = preselect.NOTE_VAT_EXPENSE, preselect.NOTE_VAT_HISTORY, preselect.NOTE_WRITABLE
+NOTE_ACCOUNT_NAME, NOTE_MOST_USED, NOTE_BOOK_BASIS = (preselect.NOTE_ACCOUNT_NAME, preselect.NOTE_MOST_USED,
+                                                      preselect.NOTE_BOOK_BASIS)
+NOTE_VAT_SALES, NOTE_SPLIT = preselect.NOTE_VAT_SALES, preselect.NOTE_SPLIT
+HISTORY_DAYS = 365   # 进项费用科目建议的历史：这家供应商近 12 个月写进 Express 的单（同 Cowork `readback.history`）
+HISTORY_ROWS = 100   # 最多看最近这么多张（有界）
 
 
 # ---------------- 单号与权限 ----------------
@@ -292,55 +291,105 @@ def _accounts(data) -> list:
 
 
 def _preselect(raw, rows, data, company_row, body, doctype="", name=""):
-    """没有记忆时的预选 → ``(值, 来源, 依据词条)``；没把握回空。规则在共用层（`write_precheck.preselect`）。"""
-    kind, subject = raw["kind"], raw["subject"]
+    """没有记忆时的预选 → ``(值, 来源, 依据词条)``；没把握回空。薄适配：按 ERP 的取法把数据交给共用层唯一的分派
+    `write_precheck.preselect.propose`（Cowork 同一个函数，`tests/test_preselect_parity.py` 守住两边同输入同结果）。"""
+    kind, subject = raw["kind"], str(raw["subject"] or "")
+    item, data_in = dict(raw), {"accounts": _accounts(data)}
     if kind == choices.ACCOUNT_SET:
         found = target.current(company_row, body.get("date") or "",
                                conversation.wanted_for(company_row, body.get(contracts.CONVERSATION_BOOK))) \
             if body.get("date") else None
         codes = {row["code"] for row in rows}
-        if found and found.get("key") in codes and found.get("writable"):
-            return found["key"], card.RULE, NOTE_WRITABLE
-        return "", "", ""
-    if kind == "party":
-        branch = (str(subject).split("|") + ["", "", ""])[2]
-        same = [row for row in raw.get("options") or () if row.get("code")]
-        value = preselect.party(same, None, branch)
-        if value == choice_rules.NEW:
-            return value, card.RULE, NOTE_NOT_IN_BOOK
-        exact = [row for row in same if choice_rules.branch5(row.get("branch")) == choice_rules.branch5(branch)]
-        return (value, card.RULE, NOTE_SAME_BRANCH if len(exact) == 1 else NOTE_ONLY_RECORD) if value else ("", "", "")
-    if kind == "item":
-        return choice_rules.NEW, card.RULE, NOTE_NOT_IN_BOOK
-    if kind == "vat":
-        value, from_history = preselect.vat_from_history(raw.get("history"))
-        return (value, card.HISTORY, NOTE_VAT_HISTORY) if from_history else (value, card.RULE, NOTE_VAT_EXPENSE)
-    if kind == "account" and body.get("direction") == "purchase":
-        # 进项费用科目：同 Cowork（`account_suggest`，票面品名、卖方名与科目名、常见费用类确定性匹配）给建议，第一个作推荐；
-        # ERP 没有这家供应商的 Express 科目历史可用，只按名称与大类（12-04 拼车：写入计划前的题卡只出「其他」）
-        found = account_suggest.suggest({"items": body.get("items") or [], "seller_name": (body.get("party") or {}).get("name")},
-                                        accounts=_accounts(data))
-        return (found[0]["code"], card.SUGGESTED, NOTE_ACCOUNT_NAME) if found else ("", "", "")
-    if kind == "receipt":
-        value = preselect.receipt_account(raw.get("label"), _accounts(data))
-        return (value, card.RULE, NOTE_ACCOUNT_NAME) if value else ("", "", "")
-    if kind == pos_contract.REFUND_KIND:
-        value = preselect.refund_account(_accounts(data))
-        return (value, card.RULE, NOTE_ACCOUNT_NAME) if value else ("", "", "")
-    if kind == service_vat_rules.KIND:
-        suppliers = facts.reported(data).get("reported_suppliers") or []
-        return preselect.service_vat(row.get("srv") for row in suppliers if row.get("srv")), card.RULE, NOTE_BOOK_BASIS
-    if kind == choices.STOCK_GROUP:
+        data_in["writable"] = found["key"] if found and found.get("key") in codes and found.get("writable") else ""
+    elif kind == "party":
+        data_in["branch"] = (subject.split("|") + ["", "", ""])[2]
+    elif kind == "account" and subject != choice_rules.REVENUE_SUBJECT and not subject.startswith(card.STOCK_ACCOUNT_PREFIX):
+        # 进项费用科目：同 Cowork（`account_suggest`：会计员在对话里说的类别、这家供应商近 12 个月写进 Express 的单记的科目、票面
+        # 品名 / 卖方名与科目名对得上），第一个作推荐
+        party = body.get("party") or {}
+        data_in["suggested"] = account_suggest.suggest(
+            {"items": body.get("items") or [], "seller_name": party.get("name")}, accounts=data_in["accounts"],
+            history=_account_history(company_row.get("name"), party), hint=_hint())
+    elif kind == service_vat_rules.KIND and not item.get("history"):
+        # 电脑拦下后补问的那一题（`prepare.service_vat_needed`）没带历史：按归类键的方向取同一份口径串
+        item["history"] = preselect.service_vat_history(subject, facts.reported(data))
+    elif kind == choices.STOCK_GROUP:
         groups = facts.reported(data).get("reported_stock_acc_groups") or []
-        counts = {str(row.get("acccod") or "").strip(): row.get("used_by") or 0 for row in groups if isinstance(row, dict)}
-        value = preselect.most_used(counts, [row["code"] for row in rows])
-        return (value, card.HISTORY, NOTE_MOST_USED) if value else ("", "", "")
-    if kind == pos_day.VAT_REGISTERED:
-        value = preselect.vat_registered(company_row.get("tax_id"), doctype == push.POS_DAY and _taxed_sales(name))
-        return (value, card.RULE, NOTE_VAT_SALES) if value else ("", "", "")
-    if kind == pos_day.EXEMPT_MODE:
-        return pos_day.EXEMPT_SPLIT, card.RULE, NOTE_SPLIT
-    return "", "", ""
+        data_in["counts"] = {str(row.get("acccod") or "").strip(): row.get("used_by") or 0 for row in groups
+                             if isinstance(row, dict)}
+        data_in["allowed"] = [row["code"] for row in rows]
+    elif kind == pos_day.VAT_REGISTERED:
+        data_in.update(tax_id=company_row.get("tax_id"), taxed_sales=doctype == push.POS_DAY and _taxed_sales(name))
+    return preselect.propose(item, **data_in)
+
+
+def _account_history(company, party) -> list:
+    """这家供应商近 12 个月 ERP 已写进 Express 的采购单记的费用科目 ``[{code, docs, last}]``（次数多的在前，形状同 Cowork
+    `readback.history` 交给 `account_suggest` 的）：读 ERP 自己存的写账件载荷（``items_account``，写账规则定的单据费用科目），
+    不另请电脑读账本。只认写成的（单据 ``written``、写账件 ``success``）；科目是账套默认兜底的（``config_default``）、按行自带的
+    （``item``）不算这家的习惯。对方按税号（13 位）认，没有税号按名称。读不到回空。"""
+    tax = choice_rules.digits(party.get("tax_id"))
+    name = str(party.get("name") or "").strip()
+    if not company or not (len(tax) == 13 or name):
+        return []
+    match, value = ("p.supplier_tax_id = %s", tax) if len(tax) == 13 else ("p.supplier_name = %s", name)
+    since = (datetime.now(ZoneInfo("Asia/Bangkok")) - timedelta(days=HISTORY_DAYS)).strftime("%Y-%m-%d")
+    rows = frappe.db.sql(f"""SELECT j.payload AS payload, j.written_at AS at
+        FROM `tabPurchase Document` p JOIN `tab{jobs.JOB}` j ON j.name = p.ledger_job
+        WHERE p.company = %s AND {match} AND p.ledger_state = %s AND j.status = 'success' AND j.written_at >= %s
+        ORDER BY j.written_at DESC LIMIT {HISTORY_ROWS}""", (company, value, contracts.WRITTEN, since), as_dict=True)
+    found = {}
+    for row in rows:
+        try:
+            payload = json.loads(getattr(row, "payload", None) or "{}")
+        except ValueError:
+            continue
+        code = str(payload.get("items_account") or "").strip() if isinstance(payload, dict) else ""
+        if not code or str(payload.get("account_source") or "") in (receipt_rules.SRC_DEFAULT, "item"):
+            continue
+        entry = found.setdefault(code, {"code": code, "docs": 0, "last": str(getattr(row, "at", "") or "")})
+        entry["docs"] += 1
+    return sorted(found.values(), key=lambda entry: (-entry["docs"], entry["code"]))
+
+
+HINT_KEY = "pearnly_erp_precheck_hint"
+
+
+def _hint() -> str:
+    """CC 对话里会计员说的费用类别（共用层 ``api.card(hint)`` 交给 :func:`check`，只影响科目建议）；别的入口没有。"""
+    return str(getattr(frappe.local, HINT_KEY, "") or "")
+
+
+@contextmanager
+def _hinted(hint):
+    previous = getattr(frappe.local, HINT_KEY, "")
+    setattr(frappe.local, HINT_KEY, str(hint or "").strip())
+    try:
+        yield
+    finally:
+        setattr(frappe.local, HINT_KEY, previous)
+
+
+def recommended(doctype, name, company, needed, data) -> list:
+    """单据页（转人工后）「选一次」各题的预选（同判定卡 :func:`_preselect`，12-04 统一网页入口）：``current`` 换成预选值（没有预选
+    照旧用写账规则给的），推荐的选项排第一。``needed`` 每项已带 ``options``（`api._options`）。单据此刻读不出（停在单据本身）的照原样回。"""
+    if not needed:
+        return needed
+    try:
+        body = push.document(doctype, name)
+    except frappe.ValidationError:
+        frappe.clear_messages()
+        return needed
+    company_row = push._company(company)
+    out = []
+    for item in needed:
+        rows = item.get("options") or []
+        value, _source, _note = _preselect(item, rows, data, company_row, body, doctype, name)
+        chosen = next((row for row in rows if row.get("code") == value), None) if value else None
+        if chosen:
+            item = {**item, "current": value, "options": [chosen, *[row for row in rows if row is not chosen]]}
+        out.append(item)
+    return out
 
 
 def _taxed_sales(name) -> bool:
@@ -692,9 +741,14 @@ def _operator_conversation(record=None) -> bool:
     return bool(session) and bool(frappe.db.get_value("Pearnly Assistant Session", {"session_id": session}, "operator_task"))
 
 
-def check(company, doc_ids) -> dict:
+def check(company, doc_ids, hint=None) -> dict:
     """共用层 ``write_precheck.api.check`` 调的钩子：这家公司这批单的判定。本人不能写的单不回、也不报存在与否；这家公司断开了
-    Express 的，每张都写不了。"""
+    Express 的，每张都写不了。``hint``：用户在 CC 对话里说的费用类别（同 Cowork，只影响进项费用科目的建议，:func:`_hint`）。"""
+    with _hinted(hint):
+        return _check(company, doc_ids)
+
+
+def _check(company, doc_ids) -> dict:
     if not _company_ok(company):
         return {"company_title": "", "documents": []}
     title = frappe.db.get_value(push.COMPANY, company, "company_name") or company
