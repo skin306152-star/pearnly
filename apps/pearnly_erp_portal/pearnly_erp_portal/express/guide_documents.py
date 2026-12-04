@@ -38,6 +38,7 @@ FACE_KEYS = {
 LINE_KEYS = ("description", "qty", "unit_price")   # 明细里能改的列（金额 = 数量 × 单价，网页同算）
 # 改不了的格（原因码给页面，页面按码出四语）
 COMPUTED = "computed"
+BLOCKING = "blocking"          # 数量 / 单价不是数字（词条 guide.reason.blocking「单号、日期或金额有误」）
 NOT_AVAILABLE = "not_available"
 # 结果行状态（引擎约定 entered / queued / held / failed）
 ENTERED, QUEUED, HELD, FAILED = "entered", "queued", "held", "failed"
@@ -298,6 +299,9 @@ def edit(ctx, doc_id, field, value) -> dict:
             frappe.throw(_("Invalid request"))
         if column not in LINE_KEYS:
             return {"refused": COMPUTED}
+        if column != "description" and card.amount(value) is card.NOT_A_NUMBER:
+            # 数量 / 单价不是数字：不存（收单记录按网页同一算法算合计，存进去取卡、确定都会出错；12-04 真机 E9 填 abc）
+            return {"refused": BLOCKING}
         lines[int(index)][column] = card._text(value)
         if column == "description":
             _relined(doc, result, "named", int(index))

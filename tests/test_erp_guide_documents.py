@@ -235,6 +235,13 @@ class Review(Base):
         self.assertEqual((STATE["saved"][-1]["doc_no"], STATE["saved"][-1]["lines"][0]["qty"]), ("IV-9", "3"))
         self.assertEqual(G.edit(CTX, "I:LI-1", "total", "1"), {"refused": G.COMPUTED})
         self.assertEqual(G.edit(CTX, "I:LI-1", "lines.0.amount", "1"), {"refused": G.COMPUTED})
+        # 12-04 真机 E9：数量 / 单价不是数字不存、回「单号、日期或金额有误」（存进去取卡和确定都会出错）；说明照存
+        saved = len(STATE["saved"])
+        self.assertEqual(G.edit(CTX, "I:LI-1", "lines.0.qty", "abc"), {"refused": G.BLOCKING})
+        self.assertEqual(G.edit(CTX, "I:LI-1", "lines.0.unit_price", "1,2x"), {"refused": G.BLOCKING})
+        self.assertEqual(len(STATE["saved"]), saved)
+        G.edit(CTX, "I:LI-1", "lines.0.qty", "2.5")
+        self.assertEqual(STATE["saved"][-1]["lines"][0]["qty"], "2.5")
         self.records["LI-1"].status = "confirmed"
         self.assertEqual(G.edit(CTX, "I:LI-1", "doc_no", "x"), {"refused": G.NOT_AVAILABLE})
         self.assertRaises(PermissionError, G.edit, CTX, "I:NOPE", "doc_no", "x")

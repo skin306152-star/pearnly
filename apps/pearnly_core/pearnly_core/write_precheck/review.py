@@ -121,6 +121,10 @@ def check(row: Mapping[str, Any]) -> Dict[str, Any]:
     lines_ok = bool(row.get("lines"))
     for index, line in enumerate(row.get("lines") or ()):
         qty, price, line_amount = (amount(line.get(key)) for key in ("qty", "unit_price", "amount"))
+        for key, value in (("qty", qty), ("unit_price", price), ("amount", line_amount)):
+            if value is NOT_A_NUMBER:   # 明细里不是数字的格写不进账本：标出来、这一张这次不写（同表头金额）
+                cells[f"lines.{index}.{key}"] = AMOUNT
+                blocking.append(f"lines.{index}.{key}")
         if not all(isinstance(value, Decimal) for value in (qty, price, line_amount)):
             lines_ok = False
             continue
@@ -181,5 +185,5 @@ def still_confirmed(confirmed_version, current_version) -> bool:
 # 给模型的说法（不经 _()）：写不进 Express 的那几格
 BLOCKING_NOTE = "blocking cells cannot go into Express (no number, not a date, not a number): that document is not written this time"
 
-__all__ = ["ADD_LINE", "AMOUNT", "BLOCKING_NOTE", "DATE", "DUPLICATE", "EDITABLE", "FIELDS", "LINE_FIELDS", "MARKS", "NUMBER", "REMOVE",
+__all__ = ["ADD_LINE", "AMOUNT", "BLOCKING_NOTE", "DATE", "DUPLICATE", "EDITABLE", "FIELDS", "LINE_FIELDS", "MARKS", "NOT_A_NUMBER", "NUMBER", "REMOVE",
            "ReviewError", "TAX_ID", "amount", "check", "day", "edit", "face", "line_op", "still_confirmed"]

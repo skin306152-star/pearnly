@@ -67,6 +67,11 @@ class MarkTests(unittest.TestCase):
         self.assertEqual(sorted(out["blocking"]), ["date", "doc_no", "total"])
         self.assertEqual(out["marks"], ["number", "amount", "date"])  # 按 MARKS 顺序
         self.assertEqual(self.marks(date="2026-02-30")["blocking"], ["date"])
+        # 明细里不是数字的格同样写不进账本（12-04 真机 E9：数量填 abc）
+        out = self.marks(lines=[{"description": "x", "qty": "abc", "unit_price": "67.00", "amount": "268.00"}])
+        self.assertEqual(out["blocking"], ["lines.0.qty"])
+        self.assertEqual(out["cells"]["lines.0.qty"], "amount")
+        self.assertEqual(self.marks(lines=[{"description": "x", "qty": "", "unit_price": "", "amount": ""}])["blocking"], [])   # 空着不算
 
 
 class EditTests(unittest.TestCase):
