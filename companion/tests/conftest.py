@@ -199,3 +199,12 @@ def _writer_lock_no_wait(monkeypatch):
     monkeypatch.setattr(account_write_lock, "WAIT_SECONDS", 0.0)
     monkeypatch.setattr(account_write_lock, "YIELD_SECONDS", (0.0, 0.0))
     monkeypatch.setattr(account_write_lock, "_released", {})
+
+
+@pytest.fixture(autouse=True)
+def _no_background_express_repair(monkeypatch):
+    """照写 commit 之后会排一次「Express 丢行自动补齐」（express_repair.schedule，30 秒后台计时）：测试里默认不排，
+    专测补齐的用例直接调 express_repair.run / find。"""
+    from companion import express_repair
+
+    monkeypatch.setattr(express_repair, "schedule", lambda *a, **k: None)
