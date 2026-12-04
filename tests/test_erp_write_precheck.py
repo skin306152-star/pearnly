@@ -293,6 +293,9 @@ class NewPartyWritten(Precheck):
         self.assertEqual(choices.chosen("CO-1", "party", key), "S77")
         self.push.written_new_party("CO-1", {"job": "J9", "party_code": ""})  # 回执没带码：照旧
         self.assertEqual(choices.chosen("CO-1", "party", key), "S77")
+        choices.remember("CO-1", "party", key, "S01")  # 期间有人改选了别的档：回执不覆盖（只改仍是「新建」的）
+        self.push.written_new_party("CO-1", {"job": "J9", "party_code": "S88"})
+        self.assertEqual(choices.chosen("CO-1", "party", key), "S01")
 
 
 class PosDay(Precheck):

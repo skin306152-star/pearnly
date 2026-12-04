@@ -32,7 +32,9 @@ def _written_new_party(row, response):
         return
     remembered = choice_store.remembered(row.connection, row.account_key).get('party') or {}
     for subject, value in choice_rules.written_new_party(remembered, payload, code):
-        choice_store.record(row.connection, row.account_key, 'party', subject, value)  # loop-query: 同一对方记过的几条（一般一条）
+        # 只在这一项此刻仍是「新建」时改（加锁读出再比，同时来的回执、期间有人改过都不覆盖）
+        choice_store.record(row.connection, row.account_key, 'party', subject, value,  # loop-query: 同一对方记过的几条（一般一条）
+                            only_if=choice_rules.NEW)
 
 
 def success(row, timestamp):

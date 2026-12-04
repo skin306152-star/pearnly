@@ -989,9 +989,11 @@ def written_new_party(company, view):
         payload = json.loads(payload)
     except ValueError:
         return
-    remembered = choices.remembered(company).get("party") or {}
+    # 记成「新建」的对方加锁读出（同时来的回执、有人正改着的排队），只改此刻仍是「新建」的
+    remembered = choices.locked_values(company, "party", choice_rules.NEW)
     for subject, value in choice_rules.written_new_party(remembered, payload, code):
-        choices.remember(company, "party", subject, value)  # loop-query: 同一对方记过的几条（一般一条）
+        # 只在这一项此刻仍是「新建」时改（`choices.replace` 加锁读出再比）
+        choices.replace(company, "party", subject, choice_rules.NEW, value)  # loop-query: 同一对方记过的几条（一般一条）
 
 
 def link_party(doctype, name, company, code):

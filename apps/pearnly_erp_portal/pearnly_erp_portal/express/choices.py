@@ -98,6 +98,24 @@ def remember(company, kind, subject, value, label=""):
         _prune_per_document(company, kind)
 
 
+def locked_values(company, kind, value) -> dict:
+    """这家公司这一类记成 ``value`` 的几项 ``{subject: value}``，加锁读出（之后按它改写，`push.written_new_party`）。"""
+    rows = frappe.db.sql(f"""SELECT subject, value FROM `tab{CHOICE}` WHERE company = %s AND kind = %s AND value = %s
+        LIMIT 200 FOR UPDATE""", (company, kind, value), as_dict=True)
+    return {row.subject or "": row.value or "" for row in rows}
+
+
+def replace(company, kind, subject, expected, value) -> bool:
+    """这一项此刻（加锁读出）仍是 ``expected`` 才改成 ``value``（收写成回执时把记成「新建」的对方改成回执带回的码，`push.written_new_party`：
+    同时来的回执、期间有人改过都不覆盖）。回改了没有。"""
+    name = _name(company, kind, subject)
+    current = frappe.db.get_value(CHOICE, name, "value", for_update=True)
+    if current is None or str(current or "").strip() != str(expected):
+        return False
+    frappe.db.set_value(CHOICE, name, "value", str(value or "")[:200])
+    return True
+
+
 # 只管一张单的答案（A7 明细对不上，键带票号）：存着供再准备时用；记一条新的时顺手删掉这家公司 90 天前的同类，不越积越多
 # （不开定时任务；还没写的旧单到时重问一次）
 PER_DOCUMENT, PER_DOCUMENT_DAYS = ("detail",), 90

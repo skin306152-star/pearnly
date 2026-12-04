@@ -731,7 +731,8 @@ def purchase_basis_inputs(fields, posting_kind, config, applied, explicit, items
     has_vat = ((vat or Decimal(0)) > 0 or any(item.get("vat_exempt") for item in items)) and not _expense_lane(fields, applied)
     verdict = payment_verdict(fields)[0]
     chosen_pay = explicit if explicit in PAYMENT_VALUES else str(applied.get("payment") or "")
-    default_hp = str((config or {}).get("default_doctype") or "RR").upper() == "HP"
+    # 账套设的默认单别是 HP（映射器判不出现 / 赊时按它定单别）；没设不算现购。这里只判，不往载荷里填默认值
+    default_hp = str((config or {}).get("default_doctype") or "").strip().upper() == "HP"
     paid = chosen_pay == "cash" or (not chosen_pay and (verdict is True or (verdict is None and default_hp)))
     # 票面没有税前额时同映射器按「合计 − 税额」算（`_detail_status` 只认票面的税前额）；还判不了当作不写明细，宁可多问
     status = DETAIL_AMOUNT_ONLY if applied.get(DETAIL) == DETAIL_AMOUNT_ONLY \

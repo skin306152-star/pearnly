@@ -51,7 +51,7 @@ class WrittenNewParty(unittest.TestCase):
         key = rules.party_subject("purchase", "0105555000011", "00000", "ร้าน A")
         recorded = []
         store = types.SimpleNamespace(remembered=lambda connection, account_set: {"party": {key: rules.NEW}},
-                                      record=lambda *args: recorded.append(args))
+                                      record=lambda *args, only_if=None: recorded.append((*args, only_if)))
         package = types.ModuleType("pearnly_cowork.push")
         package.choices = store
         space = {"common": common, "json": json}
@@ -63,7 +63,8 @@ class WrittenNewParty(unittest.TestCase):
                                            "pearnly_cowork.push": package, "pearnly_cowork.push.choices": store}):
             space["_written_new_party"](row, {"meta": {"party_code": "S77"}})
             space["_written_new_party"](row, {"meta": {}})  # 回执没带码：照旧
-        self.assertEqual(recorded, [("C1", "K1", "party", key, "S77")])
+        # 只在这一项此刻仍是「新建」时改（`push.choices.record` 加锁读出再比，同时来的回执、期间有人改过都不覆盖）
+        self.assertEqual(recorded, [("C1", "K1", "party", key, "S77", rules.NEW)])
 
 
 if __name__ == "__main__":

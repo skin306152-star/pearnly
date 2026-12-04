@@ -305,6 +305,12 @@ class _DBApi:
             kinds, keys = values[:kinds_count], values[kinds_count:]
             found = [row for row in rows if row.get("status") == "requested" and row.get("kind") in kinds
                      and row.get("book_key") in keys]
+        elif text.startswith("SELECT subject, value FROM `tabERP Express Choice` WHERE company = %s AND kind = %s AND value = %s"):
+            # 记成某个值的选择，加锁读出（`express.choices.locked_values`）
+            company, kind, value = values
+            out = [_Row({"subject": row.get("subject"), "value": row.get("value")}) for row in rows
+                   if row.get("company") == company and row.get("kind") == kind and row.get("value") == value]
+            return out if as_dict else [tuple(row.values()) for row in out]
         elif "JOIN `tabPearnly CC Job` j ON j.name = p.ledger_job" in text:
             # ERP 进项费用科目建议的历史（`express.precheck._read_history`）：这家供应商写成的采购单的写账件载荷，按科目聚合
             company, party, state, since, *skipped = values

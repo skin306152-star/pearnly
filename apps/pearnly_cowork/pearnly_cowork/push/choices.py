@@ -123,8 +123,9 @@ def latest(connection, account_sets, kind, subjects) -> dict:
     return found
 
 
-def record(connection, account_set, kind, subject, value, label=""):
-    """记一个选择（同键覆盖）；返回是否有变化。"""
+def record(connection, account_set, kind, subject, value, label="", only_if=None):
+    """记一个选择（同键覆盖）；返回是否有变化。``only_if``：给了就只在这一项此刻（加锁读出）仍是这个值时才改（收写成回执时把记成
+    「新建」的对方改成回执带回的码：期间有人改过就不覆盖，`push.native.completion`）。"""
     if kind in KINDS and (not isinstance(subject, str) or not subject.strip()):
         frappe.throw(_("cowork.choice.subject_missing"))
     if kind not in KINDS or len(subject) > 1000:
@@ -138,6 +139,8 @@ def record(connection, account_set, kind, subject, value, label=""):
     doc = frappe.get_doc(DOCTYPE, name, for_update=True) if existing else frappe.get_doc({
         "doctype": DOCTYPE, "input_key": name, "connection": connection, "account_set": account_set,
         "kind": kind, "subject": subject, "record_revision": 0})
+    if only_if is not None and (not existing or str(doc.value or "").strip() != str(only_if)):
+        return False
     if existing and (doc.value or "") == value:
         return False
     before = str(doc.value or "").strip() if existing else ""
