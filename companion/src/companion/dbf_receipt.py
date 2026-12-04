@@ -636,6 +636,15 @@ def write_receipt(payload: Dict[str, Any], account_dir, *, userid: str = S.PEARN
         clock.lap("verify")
         _verify_index(account_dir, cdx_reindex.TAG_AR_DOCNUM, docnum, shared=True)
         clock.lap("index_check")
+        W.check_unique(account_dir, ops, applied)
+    except W.NumberTaken as exc:   # 写的同时别人用了同一个单号：撤回，稍后重写时重新取号
+        undone = applied.rollback()
+        clock.log(docnum, "number_taken" if undone else "undo_incomplete")
+        if not undone:
+            log.error("receipt %s: number taken meanwhile and the undo did not finish", docnum)
+            return DbfWriteResult(False, error_code=ERR_UNDO_INCOMPLETE, error=f"{exc}, undo failed")
+        return DbfWriteResult(False, error_code=ERR_WAITING_LOCK,
+                              error=f"the receipt number was used by another writer meanwhile ({exc}), nothing kept")
     except Exception as exc:  # 读回不符 / 索引查不到：按撤销日志撤回（不整表覆盖）
         clock.lap("failed_step")
         undone = applied.rollback()
@@ -695,10 +704,13 @@ def _ops(account_dir: Path, plan: _Plan) -> Tuple[str, List[Tuple[str, str, str,
 
     receipt, run = plan.receipt, plan.run
     docdat = receipt.doc_date
+    since = W.row_count(account_dir, "ARTRN")
     docnum, following = _next_docnum(account_dir, run)
     received = sum((method.amount for method, _acc in plan.methods), Decimal(0))
     first = plan.states[receipt.invoices[0][0]]
     ops: list = [_run_swap(account_dir, following)]
+    if since is not None:   # 本单号唯一（12-04 撞号）：取号之后别人新存的同号单在持锁段、读回各核一次，撞上撤回、重写时重新取号
+        ops.append(W.Unique("ARTRN", "DOCNUM", docnum, since))
     ops.append(W.Append("ARTRN", {
         "RECTYP": RECTYP, "DOCNUM": docnum, "DOCDAT": docdat, "DEPCOD": plan.department, "SLMCOD": plan.salesman,
         "CUSCOD": receipt.customer, "YOUREF": receipt.ref_no, "DUEDAT": docdat, "BILNUM": BILNUM,

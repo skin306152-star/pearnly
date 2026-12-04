@@ -99,11 +99,27 @@ class Delete:
     recno: int
 
 
-Op = Union[Append, Swap, Add, Latest, Delete]
+@dataclass(frozen=True)
+class Unique:
+    """本单号唯一（12-04 撞号）：``table`` 的 ``field`` 栏取号时表里有 ``since`` 行；之后别人新追加的行（不是本批追加的）里出现
+    同一个号（含软删行），或这一栏还是空白（别人正在存单：Express 先追加空白行、再取号填号），就是撞上——整批撤回、稍后重写，
+    重写时重新取号。runner 在⓪预检和②最终持锁段（计数器那一行已锁住）各核一次；写完读回再核一次（:func:`check_unique`）。
+    不写任何东西。"""
+    table: str
+    field: str
+    value: str
+    since: int
+
+
+Op = Union[Append, Swap, Add, Latest, Delete, Unique]
 
 
 class Conflict(Exception):
     """比对后改时当前值不是预期的旧值（别人刚改过）：已撤销，什么都没留下。调用方按「等账套」稍后再试。"""
+
+
+class NumberTaken(Conflict):
+    """写完读回时发现本单号在我们取号之后被别人也用了（Express 在我们写的同时存了同号的单）：已撤回，稍后重写时重新取号。"""
 
 
 class ApplyError(Exception):
@@ -242,7 +258,8 @@ DERIVED_FIELDS = frozenset({"UNITPR", "LUNITPR"})
 def plan_text(account_dir: Path, ops: Sequence[Op]) -> str:
     """操作清单 → runner 的清单文件（一行一个操作，``|`` 分隔，值都是十六进制）：
 
-    ``A|表|字段=值;…``、``S|表|行号|字段=旧值>新值;…``、``D|表|行号|字段=增量[@旧值>新值];…``、``M|表|行号|字段=日期;…``。"""
+    ``A|表|字段=值;…``、``S|表|行号|字段=旧值>新值;…``、``D|表|行号|字段=增量[@旧值>新值];…``、``M|表|行号|字段=日期;…``、
+    ``U|表|取号时行数|字段=值``（本单号唯一，:class:`Unique`）。"""
     structures: Dict[str, Dict[str, _Field]] = {}
     lines = []
     for op in ops:
@@ -255,6 +272,12 @@ def plan_text(account_dir: Path, ops: Sequence[Op]) -> str:
             lines.append(f"A|{op.table.upper()}|{';'.join(parts)}")
         elif isinstance(op, Delete):
             lines.append(f"X|{op.table.upper()}|{op.recno}")
+        elif isinstance(op, Unique):
+            pairs = _pairs(account_dir, structures, op.table, {op.field: op.value})
+            if not pairs:
+                raise ValueError(f"unique check: {op.table} has no field {op.field}")
+            key, kind, value = pairs[0]
+            lines.append(f"U|{op.table.upper()}|{int(op.since)}|{key}={_hex(key, kind, value, right=False)}")
         elif isinstance(op, Swap):
             pairs = _pairs(account_dir, structures, op.table, {k: v for k, v in op.changes.items()})
             # 比对用的旧值照读到的原样（开头的空格是数据，例：GLBAL 计算状态栏没算过的位）；要写的新值同 dbf 库去两头空白
@@ -538,6 +561,19 @@ def apply_with_dbf(account_dir: Path, ops: Sequence[Op]) -> Applied:
             opened[key] = t
         return opened[key]
 
+    def unique_ok() -> None:
+        # 同 runner U：取号之后别人新追加的行（不是本批的）里同号（含软删）或这一栏空白（别人正在存）→ 撞上
+        ours = set(appended)
+        for op in ops:
+            if isinstance(op, Unique):
+                t = table(op.table)
+                for index in range(int(op.since), len(t)):
+                    if (op.table.upper(), index + 1) in ours:
+                        continue
+                    have = str(t[index][op.field] or "").strip()
+                    if not have or have == str(op.value).strip():
+                        raise Conflict(f"{op.table.upper()}:{index + 1}:{op.field.upper()} {'pending' if not have else 'taken'}")
+
     try:
         # 同 runner：先把本批所有比对后改的行逐栏比对，全对上才动手（不留撤不回的半截；12-04 两台实测）
         for op in ops:
@@ -546,7 +582,10 @@ def apply_with_dbf(account_dir: Path, ops: Sequence[Op]) -> Applied:
                 for name, (old, _new) in op.changes.items():
                     if not _same(rec[name], old):
                         raise Conflict(f"{op.table}:{op.recno}:{name}")
+        unique_ok()
         for op in ops:
+            if isinstance(op, Unique):
+                continue
             t = table(op.table)
             if isinstance(op, Append):
                 values = {k: v for k, v in op.values.items() if k.upper() in {f.upper() for f in t.field_names}}
@@ -601,6 +640,7 @@ def apply_with_dbf(account_dir: Path, ops: Sequence[Op]) -> Applied:
                 undo.append(("D", op.table, op.recno, dict(op.deltas), raw, written))
                 reported.setdefault((op.table.upper(), op.recno), {}).update(
                     {name.upper(): float(Decimal(str(value or 0))) for name, value in written.items()})
+        unique_ok()   # 同 runner ②：全部做完、放手之前再核一次
     except Exception as exc:
         _undo_dbf(table, undo)
         if isinstance(exc, Conflict):
@@ -818,6 +858,16 @@ class Recorder:
     def delete(self, table: str, recno_: int) -> None:
         self._ops.append(Delete(table.upper(), int(recno_)))
 
+    def unique(self, table: str, field: str, value: str, since: int) -> None:
+        """本单号唯一（:class:`Unique`）：同一 (表, 栏, 号) 只记一次，``since`` 取较早的（多核几行无妨）。"""
+        key = (table.upper(), field.upper(), str(value).strip())
+        for i, op in enumerate(self._ops):
+            if isinstance(op, Unique) and (op.table, op.field, op.value) == key:
+                if since < op.since:
+                    self._ops[i] = Unique(op.table, op.field, op.value, int(since))
+                return
+        self._ops.append(Unique(key[0], key[1], key[2], int(since)))
+
     def extend(self, ops: Iterable[Op]) -> None:
         """接现成的操作清单（例：``glbal_mark.ops``）：逐条按上面的规则记（Swap / Add 照样合并）。"""
         for op in ops:
@@ -829,6 +879,8 @@ class Recorder:
                 self.add(op.table, op.recno, op.deltas, op.expect)
             elif isinstance(op, Latest):
                 self.latest(op.table, op.recno, op.dates)
+            elif isinstance(op, Unique):
+                self.unique(op.table, op.field, op.value, op.since)
             else:
                 self.delete(op.table, op.recno)
 
@@ -1098,6 +1150,48 @@ def express_missing(account_dir, since: Dict[str, int], ours: Dict[str, set], *,
     return [item[:80] for item in found][:40]
 
 
+UNIQUE_RECHECKS = 3            # 读回核本单号时尾部有空白行（别人正在存单）：等一下再看，最多这么多次
+UNIQUE_RECHECK_SECONDS = 1.0   # Express 追加空白行之后约 1 秒内取号填号（12-04 Procmon ec3）
+
+
+def check_unique(account_dir, ops: Sequence[Op], applied: "Applied", *, sleep=None) -> None:
+    """写完读回：本单号（:class:`Unique`）在取号之后别人新追加的行（不是本批的）里出现了 → :class:`NumberTaken`（调用方撤回、
+    稍后重写，重写时重新取号）。补 runner 持锁段核不到的那一种：Express 取号查重在我们写之前、追加与填号在我们写之后
+    （12-04 碰撞统计 IV0000133 / 141：Express 的行在前、号是它开单时定的）。软删行同样算用过。
+
+    尾部有这一栏空白的行（别人追加了还没填号）：等 :data:`UNIQUE_RECHECK_SECONDS` 秒再看，最多 :data:`UNIQUE_RECHECKS` 次；仍空白
+    照过（记日志：可能是对方存单出错留下的空行）。只按行号读尾部、不经索引、不加锁。"""
+    checks = [op for op in ops if isinstance(op, Unique)]
+    if not checks:
+        return
+    ours = {(str(table).upper(), int(number)) for table, number in applied.appended}
+    blank: List[str] = []
+    for attempt in range(UNIQUE_RECHECKS + 1):
+        blank = []
+        for op in checks:
+            table = dbf.Table(str(Path(account_dir) / f"{op.table.upper()}.DBF"), codepage=S.CODEPAGE,
+                              unicode_errors=S.UNICODE_ERRORS)
+            table.open(dbf.READ_ONLY)
+            try:
+                for index in range(int(op.since), len(table)):
+                    if (op.table.upper(), index + 1) in ours:
+                        continue
+                    have = str(table[index][op.field] or "").strip()
+                    if have == op.value:
+                        log.warning("[shared-write] %s %s %s was also used by another writer (row %s) while we wrote",
+                                    op.table, op.field, op.value, index + 1)
+                        raise NumberTaken(f"{op.table.upper()}:{index + 1}:{op.field.upper()} taken {op.value}")
+                    if not have:
+                        blank.append(f"{op.table.upper()}:{index + 1}")
+            finally:
+                table.close()
+        if not blank:
+            return
+        if attempt < UNIQUE_RECHECKS:
+            (sleep or time.sleep)(UNIQUE_RECHECK_SECONDS)
+    log.info("[shared-write] rows still blank after our write (another writer's unfinished save?): %s", ",".join(blank))
+
+
 def own_and_tail(table, name: str, field: str, value: str) -> Optional[list]:
     """读回期间：已打开的 ``table``（账套表 ``name``）里 commit 动手之后追加的行（本批的 + 别人同时新存的）中 ``field`` 等于
     ``value`` 的未删行，按行号升序。不经索引、只按行号读尾部（12-04 照写锁窗口：GLJNLIT / STCRD 的索引锁 Express 只试一次）；
@@ -1135,18 +1229,21 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
     written = time.monotonic() - started
     if written > SLOW_SECONDS:
         log.warning("[shared-write] slow: probe-to-written %.2fs (limit %.0fs), tables %s", written, SLOW_SECONDS, ",".join(tables(ops)))
-    if verify is not None:
-        token = _verifying.set(applied)
-        try:
+    token = _verifying.set(applied)
+    try:
+        if verify is not None:
             verify(applied)
-        except Exception as exc:
-            undone = applied.rollback()
-            if not undone:
-                log.error("[shared-write] readback failed and the undo did not finish")
-            exc.undone = undone   # 撤干净没有：调用方据此分 ERR_UNDO_INCOMPLETE（同收款）
-            raise
-        finally:
-            _verifying.reset(token)
+        check_unique(rec.account_dir, ops, applied)
+    except Exception as exc:
+        undone = applied.rollback()
+        if not undone:
+            log.error("[shared-write] readback failed and the undo did not finish")
+        exc.undone = undone   # 撤干净没有：调用方据此分 ERR_UNDO_INCOMPLETE（同收款）
+        if isinstance(exc, Conflict) and not undone:   # 撞号撤不干净：不能按「稍后重写」报
+            raise ApplyError(f"{exc}, undo failed", undone=False) from exc
+        raise
+    finally:
+        _verifying.reset(token)
     applied.close()
     if since is not None:
         ours = {number for table, number in applied.appended if table.upper() == JOURNAL}

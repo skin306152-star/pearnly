@@ -113,8 +113,33 @@ def _pending_seq(value, head: str) -> int:
 
 def next_number(account_dir, table: str, head: str, *, field: str = "DOCNUM", opened=None,
                 pending: Iterable[str] = (), width: int = 3) -> str:
-    """下一个号 = ``head`` + (:func:`max_used` + 1，补零到 ``width`` 位)。``opened``：调用方已打开的这张表（只读即可），没给自己开。"""
-    return f"{head}{max_used(account_dir, table, head, field=field, opened=opened, pending=pending) + 1:0{width}d}"
+    """下一个号 = ``head`` + (:func:`max_used` + 1，补零到 ``width`` 位)。``opened``：调用方已打开的这张表（只读即可），没给自己开。
+    正在记录（``shared_write.recording``）时把这个号记成「本单号唯一」（:func:`_claim`）。"""
+    since = _since(account_dir, table, opened)
+    number = f"{head}{max_used(account_dir, table, head, field=field, opened=opened, pending=pending) + 1:0{width}d}"
+    _claim(account_dir, table, field, number, since)
+    return number
+
+
+def _since(account_dir, table: str, opened) -> Optional[int]:
+    """取号前这张表的行数（只读表头；调用方给的已打开表按它看到的行数，取较小的）：之后新追加的行由「本单号唯一」核。"""
+    from . import shared_write
+
+    counts = [n for n in (shared_write.row_count(account_dir, table), len(opened) if opened is not None else None)
+              if n is not None]
+    return min(counts) if counts else None
+
+
+def _claim(account_dir, table: str, field: str, number: str, since: Optional[int]) -> None:
+    """取到的号记进正在记录的写入（``shared_write.Unique``，12-04 撞号）：runner 在最终持锁段、写完读回各核一次取号之后别人新追加的
+    行里没有同号，有就撤回、稍后重写时重新取号——取到的号只是这一次尝试的提示，不跨尝试沿用。不在记录期间（收款自己拼清单）
+    由调用方自己加。"""
+    from . import shared_write
+
+    rec = shared_write.current()
+    if rec is None or since is None or not shared_write._same_dir(rec.account_dir, account_dir):
+        return
+    rec.unique(table, field, number, since)
 
 
 # ── 计数器出号判占用 ─────────────────────────────────────────────────────────────────────────────────
@@ -136,6 +161,13 @@ def counter_number(account_dir, table: str, prefix: str, current: str, *, field:
     ``current``：计数器（ISRUN.DOCNUM）现值，全是数字，宽度照它补零。占用 = 文件里记的「编号 ≥ 记录时计数器」的号 ∪ 水位之后新增行里
     这个前缀的号（连软删行）∪ 索引里未删行命中（``cdx_lookup.find_many``，兜住 Express 原地改号）。我们撤回留下的删除行在新增段里；
     Express 作废的低号永远低于计数器，不影响候选号。"""
+    found = _counter_number(account_dir, table, prefix, current, field=field, opened=opened, fits=fits, batch=batch,
+                            limit=limit, since=_since(account_dir, table, opened))
+    return found
+
+
+def _counter_number(account_dir, table: str, prefix: str, current: str, *, field: str, opened, fits, batch: int,
+                    limit: int, since: Optional[int]):
     width, number = len(current), int(current)
     key = f"run:{field.upper()}:{prefix}"
     with _table(account_dir, table, opened) as t:
@@ -176,6 +208,7 @@ def counter_number(account_dir, table: str, prefix: str, current: str, *, field:
                 taken |= {_value(r, field) for r in cdx_lookup.records(t, [n for hits in live.values() for n in hits])}
             for offset, docnum in enumerate(candidates):
                 if docnum not in taken:
+                    _claim(account_dir, table, field, docnum, since)
                     return docnum, str(number + offset + 1).zfill(width)
             number += len(candidates)
     return None
