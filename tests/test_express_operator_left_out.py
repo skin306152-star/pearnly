@@ -47,6 +47,12 @@ class LeftOutWaitingTests(unittest.TestCase):
                                        ENTERED="already_entered", LEFT="no_longer_waiting")
         package = types.ModuleType("pearnly_core.express_operator")
         package.listed, package.products, package.tasks = listed, products, tasks
+        # 一张坏单只坏它自己（真实现，只依赖 frappe）
+        sys.modules["frappe"] = frappe
+        spec_isolate = importlib.util.spec_from_file_location(
+            "lo_isolate", ROOT / "apps/pearnly_core/pearnly_core/express_operator/isolate.py")
+        package.isolate = importlib.util.module_from_spec(spec_isolate)
+        spec_isolate.loader.exec_module(package.isolate)
         package.shapes = types.SimpleNamespace(GROUPS=("purchase", "sales", "skip"))
         package.uploads = types.SimpleNamespace()
         originals = types.ModuleType("pearnly_core.originals")
@@ -116,6 +122,25 @@ class LeftOutWaitingTests(unittest.TestCase):
         self.assertEqual(handed["fresh"], ["I:LI-2"])          # 还在待录的交进任务；不在清单里的不交
         self.assertEqual(handed["groups"], {"I:LI-2": "purchase"})
         self.assertEqual(out["results"], [{"doc_id": "I:LI-2", "status": "queued"}])
+
+    def test_a_waiting_document_with_broken_data_is_skipped_alone_with_read_failed(self):
+        # 12-04 真机：待录里一张数量是 abc 的旧坏单让整批预检抛错——逐张重读，坏的那张跳过（read_failed）、带单号四项，别的照列
+        import decimal
+        frappe = sys.modules["frappe"]
+        frappe.log_error = lambda **kw: None
+        frappe.get_traceback = lambda *a, **k: "tb"
+        frappe.clear_messages = lambda: None
+
+        def precheck(company, ids):
+            for doc_id in ids:
+                if doc_id == "I:LI-1":
+                    decimal.Decimal("abc")
+            return {"documents": [{"doc_id": i, "state": "ready"} for i in ids]}
+
+        self.api.products.precheck = precheck
+        doc_ids, _groups, skipped = self.api.waiting("CO-1", "2026-10", [])
+        self.assertEqual(doc_ids, ["I:LI-2"])
+        self.assertIn({"doc_id": "I:LI-1", "reason": "read_failed"}, skipped)
 
     def test_only_this_task_counts_and_without_a_task_nothing_is_left_out(self):
         self.assertEqual(self.api.waiting("CO-1", "2026-10", [])[0], ["I:LI-1", "I:LI-2"])            # 没有任务（直写）不读

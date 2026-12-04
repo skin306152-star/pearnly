@@ -261,6 +261,7 @@ DMS refused the sign-in: {0},DMS refused the sign-in: {0}
 DMS usage and balance,DMS usage and balance
 DMS username,DMS username
 Data,Data
+Data error,Data error
 Date,Date
 Date as printed,Date as printed
 Date outside the account set period,Date outside the account set period
@@ -1260,6 +1261,7 @@ guide.reason.not_this_company_book,Account set of another company
 guide.reason.not_this_conversation_book,Not this conversation's account set
 guide.reason.not_writable,Cannot be written
 guide.reason.operator_mrerp,Proxy entry is not yet available for MR.ERP account sets
+guide.reason.read_failed,Data error
 guide.reason.undecided_items,Needs a choice
 guide.reason.unknown_document,Not found
 guide.reason.unsupported,Not supported
@@ -1541,6 +1543,7 @@ operator.report.reason.party_missing,Party not in Express
 operator.report.reason.period_locked,Period closed
 operator.report.reason.period_outside,Date outside the account set period
 operator.report.reason.placeholder_left,Blank document left to void
+operator.report.reason.read_failed,Data error
 operator.report.reason.readback_mismatch,Amount and VAT differ
 operator.report.reason.recipe_mismatch,Document type not supported yet
 operator.report.reason.result_unknown,Result unknown

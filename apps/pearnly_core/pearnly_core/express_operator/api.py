@@ -19,7 +19,7 @@ import frappe
 from frappe import _
 
 from pearnly_core.execution.errors import Deferred
-from pearnly_core.express_operator import listed, products, shapes, tasks, uploads
+from pearnly_core.express_operator import isolate, listed, products, shapes, tasks, uploads
 from pearnly_core.originals import local_file, upload_limits
 from pearnly_core.originals.rules import UPLOAD_MAX_BYTES
 
@@ -232,7 +232,13 @@ def waiting(company, period, again, task="", details=None) -> tuple[list, dict, 
         frappe.db.commit()
     held = set()
     for start_at in range(0, len(candidates), BATCH_MAX):
-        for doc in products.precheck(company, candidates[start_at:start_at + BATCH_MAX]).get("documents") or []:
+        # 一张单数据读坏只跳过它自己（`isolate`，12-04 真机：一张数量是 abc 的旧单让整批预检失败），原因 read_failed
+        found, broken = isolate.each(lambda ids: products.precheck(company, ids).get("documents") or [],
+                                     candidates[start_at:start_at + BATCH_MAX], "operator.precheck")
+        for doc_id in broken:
+            held.add(doc_id)
+            skipped.append({"doc_id": doc_id, "reason": isolate.READ_FAILED})
+        for doc in found:
             if not isinstance(doc, dict):
                 continue
             unknown = doc.get("state") == "blocked" and doc.get("reason") == tasks.RESULT_UNKNOWN

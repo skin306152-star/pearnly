@@ -47,6 +47,7 @@ SKIP_NO_BOOK = "no_account_set"
 SKIP_PERIOD_MISMATCH = "account_period_mismatch"  # 单据日期不在那本账套的会计期间里（Express 会拒；Cowork、ERP 同一个码）
 SKIP_LEDGER_NEEDED = "ledger_needed"
 SKIP_NOT_FOUND = "not_found"              # 不是本人能写的单 / 找不到
+SKIP_READ_FAILED = "read_failed"          # 这张单的数据读坏（`express_operator.isolate`）：只跳过它自己，别的照写
 
 PLAN_NOTE = ("Before writing, say back to the user in one sentence the company, the account set(s) and how many documents "
              "will be written. If any are skipped, then list every one of them (skipped, skipped_count) one per line: its "
@@ -158,13 +159,20 @@ def _version(doc) -> str:
 
 def _judge(company: str, doc_ids: list) -> tuple[dict, dict]:
     """这批单的写账前置判定：(合并后的卡片, ``{doc_id: 版本}``)。产品只回本人能写的单。"""
+    from pearnly_core.express_operator import isolate
+
     precheck, precheck_products = _precheck()
-    documents = []
+    documents, broken = [], []
     for start in range(0, len(doc_ids), CHECK_MAX):
-        documents += [doc for doc in precheck_products.check(company, doc_ids[start:start + CHECK_MAX]).get("documents") or []
-                      if isinstance(doc, dict) and doc.get("doc_id")]
+        # 一张单数据读坏只跳过它自己（`isolate`，12-04 真机：一张数量是 abc 的旧单让整份计划建不出来），原因 read_failed
+        found, bad = isolate.each(lambda ids: precheck_products.check(company, ids).get("documents") or [],
+                                  doc_ids[start:start + CHECK_MAX], "write_plan.check")
+        documents += [doc for doc in found if isinstance(doc, dict) and doc.get("doc_id")]
+        broken += bad
     versions = {str(doc["doc_id"]): _version(doc) for doc in documents}
     card = precheck.merge(documents)
+    if broken:
+        card = {**card, "read_failed": broken}
     # 每张单的单号与对方（产品判定里带的）：跳过的单在计划卡上按它列出（12-04 真机：未选账套那张只显示「单据」）
     described = {str(doc["doc_id"]): {key: str(doc[key]) for key in ("ref", "party") if doc.get(key)} for doc in documents}
     described = {doc_id: found for doc_id, found in described.items() if found}
@@ -188,6 +196,8 @@ def _sorted_out(card: dict, doc_ids: list, versions: dict) -> tuple[list, list]:
         reasons[str(fact.get("doc_id"))] = {"reason": str(fact.get("reason") or "not_writable")}
     for doc_id in precheck.held_back(card):
         reasons.setdefault(str(doc_id), {"reason": SKIP_UNDECIDED})
+    for doc_id in card.get("read_failed") or ():
+        reasons[str(doc_id)] = {"reason": SKIP_READ_FAILED}
     write, skip = [], []
     for doc_id in doc_ids:
         if doc_id in writable:

@@ -856,6 +856,35 @@ class MenuChoice(unittest.TestCase):
         self.assertEqual([c for c in calls if c[0] == "record"],
                          [("record", "C9", "K9", "operator_form", "HP", MENU_OPTIONS[1], "HP")])
 
+    def test_a_document_with_broken_data_fails_alone_and_the_others_are_still_handed_in(self):
+        """12-04 真机（同 ERP）：一张旧坏单在交单时算数抛错，整次开始失败、同批好单也交不出去。逐张隔离：坏的那张回滚、记错误
+        日志、原因 read_failed，前后的好单照交。"""
+        import decimal
+
+        docs = {"h1": document(name="h1"), "h2": document(name="h2"), "h3": document(name="h3")}
+        module, calls, patcher = load(docs["h1"], menu=MENU)
+        self.addCleanup(patcher.stop)
+        sys.modules["pearnly_cowork.history.storage"].read = lambda name: docs[name]
+        operator_source = load_operator(module)
+
+        def push_one(name, **kwargs):
+            if name == "h2":
+                decimal.Decimal("abc")
+            return {"status": "sent"}
+
+        sys.modules["pearnly_cowork.assistant"].tools = ns(_push_one=push_one)
+        frappe = sys.modules["frappe"]
+        logged = []
+        with mock.patch.object(operator_source, "_settle", lambda name, memory: None), \
+                mock.patch.object(frappe, "log_error", lambda **kw: logged.append(kw.get("title")), create=True), \
+                mock.patch.object(frappe, "get_traceback", lambda *a, **k: "tb", create=True), \
+                mock.patch.object(frappe, "clear_messages", lambda: None, create=True), \
+                mock.patch.object(frappe.db, "rollback", lambda *a, **k: None, create=True):
+            out = operator_source.submit("CO1", ["h1", "h2", "h3"], {"id": "b1", "total": 3}, "PC-1", {})
+        self.assertEqual([(item["doc_id"], item["status"], item["reason"]) for item in out],
+                         [("h1", "sent", ""), ("h2", "failed", "read_failed"), ("h3", "sent", "")])
+        self.assertEqual(len(logged), 1)
+
     def test_two_documents_stopped_at_different_doc_types_each_keep_their_own(self):
         """W3 审看：一批两张分别停在 RR、HS，旧前端把同一份答案（RR、HS 两项）带给每一张：单种不是这张的跳过、不拒，两张各记一次；
         单种对上、值不在候选里照旧拒。"""

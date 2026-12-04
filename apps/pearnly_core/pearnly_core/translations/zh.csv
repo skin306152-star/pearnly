@@ -261,6 +261,7 @@ DMS refused the sign-in: {0},DMS 拒绝登录：{0}
 DMS usage and balance,DMS 用量与余额
 DMS username,DMS 用户名
 Data,数据
+Data error,数据有误
 Date,日期
 Date as printed,票面日期
 Date outside the account set period,日期不在账套期间内
@@ -1262,6 +1263,7 @@ guide.reason.not_this_company_book,其他公司的账套
 guide.reason.not_this_conversation_book,非本对话账套
 guide.reason.not_writable,无法写入
 guide.reason.operator_mrerp,MR.ERP 账套暂不支持代录
+guide.reason.read_failed,数据有误
 guide.reason.undecided_items,待选择
 guide.reason.unknown_document,未找到
 guide.reason.unsupported,不支持
@@ -1543,6 +1545,7 @@ operator.report.reason.party_missing,Express 中没有此对方
 operator.report.reason.period_locked,期间已关账
 operator.report.reason.period_outside,日期不在账套期间内
 operator.report.reason.placeholder_left,Express 留有空单待作废
+operator.report.reason.read_failed,数据有误
 operator.report.reason.readback_mismatch,金额和税不一致
 operator.report.reason.recipe_mismatch,此类单据暂不支持
 operator.report.reason.result_unknown,结果不明

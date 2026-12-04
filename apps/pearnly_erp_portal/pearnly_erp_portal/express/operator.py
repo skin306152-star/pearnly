@@ -17,6 +17,7 @@ from frappe import _
 
 from pearnly_erp_portal.access import guard
 from pearnly_core.cc_desktop import jobs
+from pearnly_core.express_operator import isolate
 from pearnly_erp_portal.express import contracts, push
 from pearnly_erp_portal.masters import company as companies
 
@@ -951,25 +952,26 @@ def _waiting() -> str:
 def submit(company, doc_ids, batch, computer, answers=None) -> list:
     results = []
     again = set((batch or {}).get("again") or ())
-    for index, doc_id in enumerate(doc_ids, start=1):
+
+    def one(index, doc_id):
         given = (answers or {}).get(doc_id)
         if str(doc_id).startswith(INTAKE + ":"):
             twin = _intake_twin(company, doc_id) if doc_id not in again else {}
             if twin:
                 # 同一张票已写进 Express：默认跳过（用户 11-09），原因带那张的单号；人在开始前卡片上点了「再录一次」的照交
                 results.append({"doc_id": doc_id, "status": "written", "reason": twin["docnum"]})
-                continue
+                return results[-1]
             target = _submit_intake(company, doc_id, given, task=(batch or {}).get("task"))
             if isinstance(target, dict):
                 results.append(target)
-                continue
+                return results[-1]
             if target:
                 target, given = target[:2], target[2]  # 收单记录那几项已写回记录；Express 的项记到提交出的单据上
         else:
             target = _target(company, doc_id)
         if target is None:
             results.append({"doc_id": doc_id, "status": "not_permitted", "reason": ""})
-            continue
+            return results[-1]
         doctype, name = target
         if given:
             _remember(company, doctype, name, given)
@@ -986,7 +988,7 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
             frappe.db.rollback()
             frappe.clear_messages()
             results.append({"doc_id": doc_id, "status": _waiting(), "reason": ""})
-            continue
+            return results[-1]
         status, reason = result.get("status") or "", result.get("reason") or ""
         if status == "held" and reason in contracts.RETRY_REASONS:
             # 电脑还没报这家的账套 / 主档还在读 / 没有电脑能写：任务排着等电脑（共用层 WAITING_FOR_CC），电脑那边好了再交（11-10）
@@ -994,6 +996,13 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
 
             status = WAITING_FOR_CC
         results.append({"doc_id": doc_id, "status": status, "reason": reason})
+        return results[-1]
+
+    for index, doc_id in enumerate(doc_ids, start=1):
+        # 一张单数据读坏只坏它自己（`express_operator.isolate`，12-04 真机：一张数量是 abc 的旧单让整次开始失败）：
+        # 回滚这一张、原因 read_failed，后面几张照交
+        if isolate.one(doc_id, lambda: one(index, doc_id), "erp.operator.submit") is None:
+            results.append(isolate.failed(doc_id))
     return results
 
 

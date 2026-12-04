@@ -177,6 +177,10 @@ class WritePlanTests(unittest.TestCase):
         operator_products.elsewhere = lambda company, period: self.elsewhere_calls.append((company, period)) or self.elsewhere
         express_operator = types.ModuleType("pearnly_core.express_operator")
         express_operator.api, express_operator.tasks = operator_api, tasks
+        # 一张坏单只坏它自己（`express_operator.isolate`，真实现，只依赖 frappe）
+        isolate = types.ModuleType("pearnly_core.express_operator.isolate")
+        isolate.__dict__.update({"__file__": str(CORE / "express_operator/isolate.py")})
+        express_operator.isolate = isolate
         express_operator.products = operator_products
         write_precheck = types.ModuleType("pearnly_core.write_precheck")
         write_precheck.products = products
@@ -189,10 +193,13 @@ class WritePlanTests(unittest.TestCase):
                    "pearnly_core.express_operator": express_operator, "pearnly_core.express_operator.api": operator_api,
                    "pearnly_core.express_operator.tasks": tasks,
                    "pearnly_core.express_operator.products": operator_products,
+                   "pearnly_core.express_operator.isolate": isolate,
                    "pearnly_core.assistant.guide": guide, "pearnly_core.assistant.guide.reasons": guide.reasons}
         patcher = mock.patch.dict(sys.modules, modules)
         patcher.start()
         self.addCleanup(patcher.stop)
+        exec(compile((CORE / "express_operator/isolate.py").read_text(encoding="utf-8"), str(CORE / "express_operator/isolate.py"),
+                     "exec"), isolate.__dict__)
         # 预选卡契约用共用的编码换回原样（纯契约，真实现）
         for name in ("pearnly_core.express_rules", "pearnly_core.express_rules.contracts"):
             patcher_pkg = mock.patch.dict(sys.modules, {name: types.ModuleType(name)})
@@ -416,6 +423,32 @@ class WritePlanTests(unittest.TestCase):
         for doc_id, reason in (("D001", "ledger_needed"), ("D007", "moved_to_not_entered")):
             self.assertEqual(rows[doc_id]["reason"], reason)
             self.assertEqual({key: rows[doc_id][key] for key in ("ref", "party", "date", "total")}, self.described[doc_id])
+
+    def test_a_document_with_broken_data_is_skipped_alone_and_the_plan_writes_the_rest(self):
+        # 12-04 真机：一张数量是 abc 的旧坏单让判定抛错、整份计划建不出来——逐张重判，坏的那张跳过（read_failed），别的照写
+        import decimal
+        self.docs = {"D001": {"state": "check", "items": []}, "D002": {"state": "check", "items": []}}
+        products = sys.modules["pearnly_core.write_precheck.products"]
+        check = products.check
+
+        def broken(company, ids, *rest):
+            if "D002" in ids:
+                decimal.Decimal("abc")
+            return check(company, ids, *rest)
+
+        products.check = broken
+        self.addCleanup(setattr, products, "check", check)
+        frappe = sys.modules["frappe"]
+        logged = []
+        for name, value in (("log_error", lambda **kw: logged.append(kw.get("title"))), ("get_traceback", lambda *a, **k: "tb"),
+                            ("clear_messages", lambda: None)):
+            patcher = mock.patch.object(frappe, name, value, create=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        out = self.plan()
+        self.assertEqual((out["status"], out["documents"]), ("ready", ["D001"]))
+        self.assertIn("read_failed", {item["reason"] for item in out["skipped"] if item["doc_id"] == "D002"})
+        self.assertEqual(len(logged), 1)  # 坏的那张记一条错误日志
 
     def test_an_empty_operator_month_says_how_many_other_months_have(self):
         """11-13 测试机1：6 月的单放在 10 月的代录对话里，计划只回「0 张」不说原因。这个月没有可录的、别的月份有：带上服务端数的

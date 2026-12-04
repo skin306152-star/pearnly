@@ -528,12 +528,13 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
     again = set((batch or {}).get("again") or ())
     if target(company) == "mrerp":
         _release_kick(doc_ids)
-    for index, name in enumerate(doc_ids, start=1):
+    from pearnly_core.express_operator import isolate
+
+    def one(index, name):
         twin = written_twin(name) if name not in again else {}
         if twin:
             # 同一张票已写进 Express：默认跳过（用户 11-09），原因带那张的单号；人在开始前卡片上点了「再录一次」的照交
-            results.append({"doc_id": name, "status": "written", "reason": twin["docnum"]})
-            continue
+            return {"doc_id": name, "status": "written", "reason": twin["docnum"]}
         given = (answers or {}).get(name)
         if given:
             checking.remember(company, {name: given})
@@ -541,7 +542,12 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
         # 入账类型明传：单据列（识别那一批选的）在推送里比页面字段优先，拖动 / 记住的分组写在页面上，不明传就不生效
         posting = _settle(name, memory) or None
         result = tools._push_one(name, posting_kind=posting, route_device=computer, operator={**batch, "index": index, "doc": name, "company": company})
-        results.append({"doc_id": name, "status": result.get("status") or "", "reason": str(result.get("reason") or "")})
+        return {"doc_id": name, "status": result.get("status") or "", "reason": str(result.get("reason") or "")}
+
+    for index, name in enumerate(doc_ids, start=1):
+        # 一张单数据读坏只坏它自己（`express_operator.isolate`，12-04 真机：一张旧坏单让整次开始失败）：回滚这一张、原因
+        # read_failed，后面几张照交
+        results.append(isolate.one(name, lambda: one(index, name), "cowork.operator.submit") or isolate.failed(name))
     return results
 
 

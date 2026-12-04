@@ -261,6 +261,7 @@ DMS refused the sign-in: {0},DMSがログインを拒否しました: {0}
 DMS usage and balance,DMS側の利用量と残高
 DMS username,DMSユーザー名
 Data,データ
+Data error,データに誤りがあります
 Date,日付
 Date as printed,伝票の日付
 Date outside the account set period,日付が会計データの期間外です
@@ -1262,6 +1263,7 @@ guide.reason.not_this_company_book,別会社の帳簿
 guide.reason.not_this_conversation_book,この会話の帳簿ではありません
 guide.reason.not_writable,書き込めません
 guide.reason.operator_mrerp,MR.ERP の帳簿は代行入力に未対応
+guide.reason.read_failed,データに誤りがあります
 guide.reason.undecided_items,選択待ち
 guide.reason.unknown_document,見つかりません
 guide.reason.unsupported,対応していません
@@ -1543,6 +1545,7 @@ operator.report.reason.party_missing,Express に取引先がありません
 operator.report.reason.period_locked,期間は締め済みです
 operator.report.reason.period_outside,日付が会計データの期間外です
 operator.report.reason.placeholder_left,取消待ちの空伝票があります
+operator.report.reason.read_failed,データに誤りがあります
 operator.report.reason.readback_mismatch,金額と税が不一致
 operator.report.reason.recipe_mismatch,この種類の伝票はまだ対応していません
 operator.report.reason.result_unknown,結果不明

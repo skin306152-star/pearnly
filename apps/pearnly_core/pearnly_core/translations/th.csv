@@ -261,6 +261,7 @@ DMS refused the sign-in: {0},DMS ปฏิเสธการเข้าสู�
 DMS usage and balance,การใช้งานและยอดคงเหลือ DMS
 DMS username,ชื่อผู้ใช้ DMS
 Data,ข้อมูล
+Data error,ข้อมูลไม่ถูกต้อง
 Date,วันที่
 Date as printed,วันที่ตามใบกำกับภาษี
 Date outside the account set period,วันที่อยู่นอกงวดของชุดบัญชี
@@ -1262,6 +1263,7 @@ guide.reason.not_this_company_book,ชุดบัญชีของบริษ
 guide.reason.not_this_conversation_book,ไม่ใช่ชุดบัญชีของบทสนทนานี้
 guide.reason.not_writable,เขียนไม่ได้
 guide.reason.operator_mrerp,ชุดบัญชี MR.ERP ยังไม่รองรับการบันทึกแทน
+guide.reason.read_failed,ข้อมูลไม่ถูกต้อง
 guide.reason.undecided_items,ต้องเลือก
 guide.reason.unknown_document,ไม่พบ
 guide.reason.unsupported,ไม่รองรับ
@@ -1543,6 +1545,7 @@ operator.report.reason.party_missing,ไม่มีคู่ค้านี้�
 operator.report.reason.period_locked,งวดปิดบัญชีแล้ว
 operator.report.reason.period_outside,วันที่อยู่นอกงวดของชุดบัญชี
 operator.report.reason.placeholder_left,มีเอกสารว่างรอยกเลิก
+operator.report.reason.read_failed,ข้อมูลไม่ถูกต้อง
 operator.report.reason.readback_mismatch,ยอดเงินและภาษีไม่ตรงกัน
 operator.report.reason.recipe_mismatch,ยังไม่รองรับเอกสารประเภทนี้
 operator.report.reason.result_unknown,ไม่ทราบผล

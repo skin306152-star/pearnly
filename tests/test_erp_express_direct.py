@@ -3130,6 +3130,34 @@ class OperatorPrecheck(PushModule):
         self.assertEqual([(row["status"], row["reason"]) for row in out],
                          [("waiting_for_cc", E.READING), ("held", E.NO_BOOK), ("held", E.WAREHOUSE_UNMAPPED)])
 
+    def test_a_document_with_broken_data_fails_alone_and_the_others_are_still_handed_in(self):
+        """12-04 真机：待录里一张 E9 修复前留下的旧坏单（数量存成 abc）算合计时抛 InvalidOperation，整次开始失败、同批的好单也
+        交不出去。逐张隔离：坏的那张回滚、记错误日志、原因 read_failed，前后的好单照交。"""
+        import decimal
+        from unittest import mock
+
+        def send(doctype, name, operator=None, **kw):
+            if name == "PI-2":
+                decimal.Decimal("abc")  # 同真机：数量 abc 算合计
+            return {"status": "sent"}
+
+        logged, rolled = [], []
+        with mock.patch.object(self.operator.guard, "has", lambda capability, user=None: True), \
+                mock.patch.object(self.operator.guard, "scope_filters", lambda user=None: {}), \
+                mock.patch.object(self.push, "company_of", lambda doctype, name: "CO-1"), \
+                mock.patch.object(self.push, "release_operator", lambda doctype, name: None), \
+                mock.patch.object(self.push, "send", send), \
+                mock.patch.object(frappe, "log_error", lambda **kw: logged.append(kw.get("title")), create=True), \
+                mock.patch.object(frappe, "get_traceback", lambda *a, **k: "tb", create=True), \
+                mock.patch.object(frappe, "clear_messages", lambda: None, create=True), \
+                mock.patch.object(frappe.db, "rollback", lambda *a, **k: rolled.append(1), create=True):
+            out = self.operator.submit("CO-1", ["P:PI-1", "P:PI-2", "P:PI-3"], {"id": "b1", "total": 3}, "", {})
+        self.assertEqual([(row["doc_id"], row["status"], row["reason"]) for row in out],
+                         [("P:PI-1", "sent", ""), ("P:PI-2", "failed", "read_failed"), ("P:PI-3", "sent", "")])
+        self.assertEqual(len(logged), 1)
+        self.assertIn("P:PI-2", logged[0])
+        self.assertEqual(rolled, [1])
+
     def test_a_question_shared_by_several_documents_is_remembered_once_and_all_are_sent(self):
         """10-30 实机：三张同问「这家公司这一年用哪套账」，前端每张都带同一个答案；记下第一张后后面两张不再问，原来整批报
         「请求无效」，而第一张已经交出去了。改为不再问的项跳过，三张都交。"""
