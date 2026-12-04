@@ -84,8 +84,8 @@ class Server(unittest.TestCase):
                                                      "notes": {"express_no_lines": ["HS0000065", "JV6912-0007: no lines"]}}),
                          ["JV6912-0007", "RE6912-0003", "HS0000065"])
         self.assertEqual(common.unbalanced_vouchers({"notes": {"express_no_lines": ["HS0000066: no lines"]}}), ["HS0000066"])
-        # A 层的三种（12-04）：整张分录 / 凭证头 / 税行丢了；净化都留下原文，取号去重，同一句
-        three = ["HS0000066: no lines", "RR690115-006: no voucher", "HS0000067: no vat", "HS0000066: no vat"]
+        # A 层的两种（12-04 定稿）：凭证头没有分录 / 分录没有凭证头；服务端不看冒号后的字样，净化留原文，取号去重，同一句
+        three = ["HS0000066: no lines", "RR690115-006: no head", "HS0000067: no lines", "HS0000066: no head"]
         kept = common.sanitize_push_meta({"notes": {"express_no_lines": three}})
         self.assertEqual(kept, {"express_no_lines": three})
         self.assertEqual(common.unbalanced_vouchers(kept), ["HS0000066", "RR690115-006", "HS0000067"])

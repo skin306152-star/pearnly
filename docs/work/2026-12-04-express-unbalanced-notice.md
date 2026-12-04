@@ -13,7 +13,7 @@ CC 桌面版每写一张单，核对写入时段内 GLJNLIT 尾部别人的凭�
 GLJNLIT 一行没有，借贷都是 0，会被当成「平」，HS0000065 / 066）。A 层接手 2 补报这一类；接口已发给它：
 `notes.express_no_lines = ["凭证号", …]`（可带「: 说明」），或放进 `express_unbalanced` 写成 `"凭证号: no lines"`，服务端两种都认。
 两类合并去重，展示同一句。
-A 层接手 3 定稿（473f02b47 / ffb8b5eb6）：`notes.express_no_lines` 条目三种——`单号: no lines`（整张分录）、`单号: no voucher`（ARTRN / APTRN / STTRN 有单、GLJNL 无凭证头）、`单号: no vat`（税行），各 ≤80 字、≤40 条；服务端原文保留，取冒号前单号去重，同一句。
+A 层接手 3 定稿（集成头 093b7a2ce）：`notes.express_no_lines` 条目两种——`凭证号: no lines`（别人新加的凭证头没有分录）、`凭证号: no head`（别人新加的分录找不到凭证头，HS0000075 型）；先前的 no voucher / no vat 因真账套误报已删。服务端不按冒号后的字样判断，原文保留，取冒号前凭证号去重，同一句。
 
 ## 改动
 
