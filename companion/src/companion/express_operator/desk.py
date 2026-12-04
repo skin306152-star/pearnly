@@ -15,7 +15,10 @@ Windows 上的实现是 ``win32_desk.WindowsDesk``；测试里用假 Express（�
 - 画面：``screenshot``（缩到给定大小的 PNG，base64）、``zoom``；
 - 菜单：``menu``（``path`` 每项是编号或菜单文字，``name`` 是单据名，找法见 ``menu.resolve``）、``menu_tree``（只读，各层文字 /
   命令号 / 是否子菜单 / 是否灰，深度 3）；
-- 其他：``wait``、``close_express``。
+- 其他：``wait``、``close_express``、``responsive``（只读：Express 是不是无响应，``{"hung": bool}``）。
+
+回复另带 ``hung``（真）：这一批里 Express 无响应过（``IsHungAppWindow``，或读字 / 读工具栏的消息超时），读到的字不可信；
+某个动作因 Express 无响应没发出去时，那一项结果带 ``hung``（:class:`Hung`）。
 """
 from __future__ import annotations
 
@@ -53,6 +56,11 @@ class Refused(Exception):
     """守卫拒绝：前台不是 Express、落点不在 Express、命令是灰的、弹窗里没有那个按钮等。"""
 
 
+class Hung(Refused):
+    """Express 无响应（界面线程不处理消息：``IsHungAppWindow``、空消息 / 读字 / 发字超时）：这一个动作**没有发出去**，
+    后面的动作也不做。引擎据此进「等待」（``engine._wait_blocked``），恢复后从这一个动作接着做；不当成前台被抢、不交 AI。"""
+
+
 class MenuAmbiguous(Exception):
     """菜单路径落到子菜单，里面有不止一个可用命令（同一种单分几套单号，11-05 测试机）：不猜，带上候选文字（去掉编号）
     与走到这个子菜单的路径，由引擎按载荷的选择定一项。"""
@@ -79,7 +87,8 @@ def run(do, actions: List[Dict]) -> List[Dict]:
             results.append({"ok": True, **(do(action) or {})})
         except Refused as error:
             failed = True
-            results.append({"ok": False, "error": str(error), "refused": True})
+            results.append({"ok": False, "error": str(error), "refused": True,
+                            **({"hung": True} if isinstance(error, Hung) else {})})
         except MenuAmbiguous as error:  # 带着候选回给引擎（引擎据此抛同一个异常）
             failed = True
             results.append({"ok": False, "error": str(error), "ambiguous": error.options, "path": error.path})

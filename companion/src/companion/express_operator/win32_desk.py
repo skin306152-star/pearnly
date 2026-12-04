@@ -20,7 +20,7 @@ import time
 import zlib
 from typing import Dict, List, Optional, Sequence
 
-from .desk import CC_INPUT_MARK, Refused, run
+from .desk import CC_INPUT_MARK, Hung, Refused, run
 
 PROCESS = "expressi.exe"
 IS_WIN = sys.platform == "win32"
@@ -117,6 +117,10 @@ if IS_WIN:
     user32.GetMenuState.argtypes = [W.HMENU, W.UINT, W.UINT]
     user32.GetMenuState.restype = W.UINT
     user32.GetMenuStringW.argtypes = [W.HMENU, W.UINT, W.LPWSTR, ctypes.c_int, W.UINT]
+    # 不发消息就能拿到的信息（Express 无响应时认框用，12-04 706 定因）：是否无响应、窗口自己存着的字、窗口还在不在
+    user32.IsHungAppWindow.argtypes = [HWND]
+    user32.InternalGetWindowText.argtypes = [HWND, W.LPWSTR, ctypes.c_int]
+    user32.IsWindow.argtypes = [HWND]
 
     ULONG_PTR = ctypes.c_size_t
 
@@ -165,6 +169,11 @@ SB_GETTEXTA, SB_GETTEXTLENGTHW = 0x0402, 0x040C
 SHOT_SIZE = (1280, 720)
 MF_BYPOSITION, MF_GRAYED, MF_DISABLED, MF_SEPARATOR = 0x0400, 0x0001, 0x0002, 0x0800
 MENU_DEPTH = 3
+WM_NULL = 0x0000
+# Express 无响应时的读法（12-04 706 定因：锁重试中 Express 不处理消息，读字全回空、PrintWindow 卡到锁放开）
+READ_BUDGET_S = 1.5  # 一次读窗口清单里发消息读字最多花这么久；超了余下的只用不发消息的字（``partial``）
+KIDS_MAX = 24  # 每个窗口记下前这么多个子控件的类名和相对位置（认框的结构 + 诊断日志）
+GATE_MS = 1000  # 发键 / 命令前先发一个空消息问 Express：这么久不回就当无响应，不发（不让按键排进队列、锁放开后补发）
 
 
 def button_command(button) -> tuple:
@@ -194,6 +203,7 @@ class WindowsDesk:
         self.pid: Optional[int] = None  # 绑定的那一个 ExpressI 进程（多个代录会话并行时各管各的，§15.1）；None = 认任何一个
         self._hkl: Dict[str, int] = {}
         self.last_input_tick = 0  # 最后一次本程序发出的按键 / 鼠标（presence 据此分辨「是不是有人在动」）
+        self._read_failed = False  # 这一批动作里有读字 / 读工具栏的消息超时（Express 没回）：回复带 hung，引擎先等再重读
 
     # ── 窗口 ────────────────────────────────────────────────────────────────
     @staticmethod
@@ -228,11 +238,28 @@ class WindowsDesk:
         user32.GetWindowRect(hwnd, ctypes.byref(r))
         return [r.left, r.top, r.right, r.bottom]
 
-    @staticmethod
-    def _send_message(hwnd, msg: int, wparam: int = 0, lparam: int = 0, timeout_ms: int = 200) -> int:
+    def _send_message(self, hwnd, msg: int, wparam: int = 0, lparam: int = 0, timeout_ms: int = 200,
+                      track: bool = True) -> int:
+        """读用的同步消息（有时限，SMTO_ABORTIFHUNG）。没在时限内回、窗口又还在 = Express 没处理：记下（``_read_failed``），
+        这一批的回复带 ``hung``，读回的空串不当成「格子是空的」（12-04 706：锁重试时读字全部回空，被当成读不到放过）。"""
         res = ctypes.c_size_t()
-        user32.SendMessageTimeoutW(hwnd, msg, wparam, lparam, 0x2, timeout_ms, ctypes.byref(res))  # SMTO_ABORTIFHUNG
+        ok = user32.SendMessageTimeoutW(hwnd, msg, wparam, lparam, 0x2, timeout_ms, ctypes.byref(res))
+        if not ok and track and user32.IsWindow(hwnd):
+            self._read_failed = True
         return res.value
+
+    @staticmethod
+    def _itext(hwnd) -> str:
+        """窗口自己存着的字（``InternalGetWindowText``，不给 Express 发消息，它无响应时也读得到；标签、按钮这类标准控件就是
+        它显示的字，编辑格只有建窗口时的字）。"""
+        buf = ctypes.create_unicode_buffer(256)
+        user32.InternalGetWindowText(hwnd, buf, 256)
+        return buf.value
+
+    @staticmethod
+    def _hung(hwnd) -> bool:
+        """系统判定这个窗口无响应（约 5 秒没取消息）。不发消息。"""
+        return bool(hwnd) and bool(user32.IsHungAppWindow(hwnd))
 
     def _gettext(self, hwnd) -> str:
         """跨进程读控件文字要用 WM_GETTEXT（GetWindowText 读不到别的进程的子控件）。"""
@@ -304,36 +331,79 @@ class WindowsDesk:
                 found[w["pid"]] = dict(w, area=area)
         return list(found.values())
 
-    def windows(self, any_instance: bool = False) -> List[Dict]:
-        """ExpressI 的全部可见顶层窗口（标题、类名、位置、子控件文字前 40 个）：弹窗认不认得出就看这里有没有字。
-        绑定了进程就只看那一个 Express 的（``any_instance`` 看全部，只给认实例用）。"""
-        out: List[Dict] = []
+    def _tops(self, any_instance: bool = False) -> List:
+        """ExpressI 的可见顶层窗口句柄（只枚举，不给 Express 发任何消息）。"""
+        found: List = []
 
         def top(hwnd, _):
             if user32.IsWindowVisible(hwnd) and self.is_express(hwnd, any_instance):
-                texts, status, buttons = [], [], []
-                for ch in self._children(hwnd):
-                    if not user32.IsWindowVisible(ch):
-                        continue
-                    if self._cls(ch).startswith("msctls_statusbar"):
-                        # 状态栏写着「公司名 (账套路径) by 用户」，核对公司用；放最前，不受 40 条上限影响
-                        text = self.status_text(ch).strip()
-                        if text:
-                            status.append(text[:300])
-                    elif len(texts) < 40:
-                        text = self._gettext(ch).strip()
-                        if text:
-                            texts.append(text[:200])
-                            if self._cls(ch) == "Button" and len(buttons) < 12:
-                                buttons.append(text[:60])  # 按钮单列：认「业务选择框」（engine.is_choice）
-                texts = status + texts
-                out.append({"hwnd": int(hwnd), "pid": self._pid_of(hwnd), "exe": self._exe_of(hwnd),
-                            "title": self._title(hwnd), "cls": self._cls(hwnd),
-                            "rect": self._rect(hwnd), "owned": bool(user32.GetWindow(hwnd, 4)), "texts": texts,
-                            "buttons": buttons})
+                found.append(hwnd)
             return True
 
         user32.EnumWindows(EnumProc(top), 0)
+        return found
+
+    def _light(self, hwnd) -> Dict:
+        """一个顶层窗口不发消息就能拿到的样子：标题（别的进程的顶层窗口 ``GetWindowText`` 不发消息）、类名、位置、所属窗口。"""
+        owner = user32.GetWindow(hwnd, 4)  # GW_OWNER
+        return {"hwnd": int(hwnd), "pid": self._pid_of(hwnd), "exe": self._exe_of(hwnd), "title": self._title(hwnd),
+                "cls": self._cls(hwnd), "rect": self._rect(hwnd), "owned": bool(owner), "owner": int(owner or 0)}
+
+    def windows(self, any_instance: bool = False) -> List[Dict]:
+        """ExpressI 的全部可见顶层窗口（标题、类名、位置、子控件文字）：弹窗认不认得出就看这里有没有字。
+        绑定了进程就只看那一个 Express 的（``any_instance`` 看全部，只给认实例用）。
+
+        Express 无响应时不靠发消息读字（12-04 706 定因：锁重试中读字全回空）：每个窗口另带 ``hung``（``IsHungAppWindow``）、
+        ``kids``（前 ``KIDS_MAX`` 个子控件的类名与相对窗口的位置）、``rel``（相对 Express 主窗口的位置）、``read``（字从哪来：
+        ``msg`` 发消息读到 / ``itext`` 只有不发消息的字 / ``none`` 一个字都没有）。窗口无响应时完全不发读字消息，子控件的字
+        只用 ``InternalGetWindowText``；发消息读到空串的子控件也补上它。整轮读字有总预算（``READ_BUDGET_S``），超了余下的
+        只用不发消息的字、标 ``partial``。"""
+        out: List[Dict] = []
+        deadline = time.monotonic() + READ_BUDGET_S
+        tops = self._tops(any_instance)
+        lights = [self._light(h) for h in tops]
+        mains = [w for w in lights if not w["owned"]]
+        main = max(mains, key=lambda w: (w["rect"][2] - w["rect"][0]) * (w["rect"][3] - w["rect"][1])) if mains else None
+        for hwnd, info in zip(tops, lights):
+            hung = self._hung(hwnd)
+            texts, status, buttons, kids = [], [], [], []
+            by_msg = partial = False
+            read = 0
+            for ch in self._children(hwnd):
+                if not user32.IsWindowVisible(ch):
+                    continue
+                cls = self._cls(ch)
+                if len(kids) < KIDS_MAX:
+                    r = self._rect(ch)
+                    left, top = info["rect"][0], info["rect"][1]
+                    kids.append([cls, r[0] - left, r[1] - top, r[2] - r[0], r[3] - r[1]])
+                if cls.startswith("msctls_statusbar"):
+                    # 状态栏写着「公司名 (账套路径) by 用户」，核对公司用；放最前，不受 40 个上限影响（无响应时读不了）
+                    if not hung and time.monotonic() < deadline:
+                        text = self.status_text(ch).strip()
+                        if text:
+                            status.append(text[:300])
+                    continue
+                if read >= 40:  # 读过 40 个子控件就停（原来要凑满 40 条非空，读不到字时每个都读一遍）
+                    continue
+                read += 1
+                text = ""
+                if not hung and time.monotonic() < deadline:
+                    text = self._gettext(ch).strip()
+                    by_msg = by_msg or bool(text)
+                elif not hung:
+                    partial = True
+                if not text:
+                    text = self._itext(ch).strip()
+                if text:
+                    texts.append(text[:200])
+                    if cls == "Button" and len(buttons) < 12:
+                        buttons.append(text[:60])  # 按钮单列：认「业务选择框」（engine.is_choice）
+            texts = status + texts
+            rel = [info["rect"][i] - main["rect"][i % 2] for i in range(4)] if main else list(info["rect"])
+            out.append(dict(info, texts=texts, buttons=buttons, kids=kids, rel=rel, hung=hung,
+                            read="msg" if by_msg or status else ("itext" if texts else "none"),
+                            **({"partial": True} if partial else {})))
         return out
 
     def foreground(self) -> Dict:
@@ -363,8 +433,9 @@ class WindowsDesk:
                 "text": self._gettext(focus) if focus else "", "rect": self._rect(focus) if focus else None}
 
     def main_window(self) -> Optional[Dict]:
+        """Express 主窗口（不是别的窗口所属的、面积最大的那个）：只枚举、不读字（不给 Express 发消息）。"""
         best, area = None, -1
-        for w in self.windows():
+        for w in (self._light(h) for h in self._tops()):
             left, top, right, bottom = w["rect"]
             size = (right - left) * (bottom - top)
             if not w["owned"] and size > area:
@@ -622,9 +693,11 @@ class WindowsDesk:
         return max(bars, key=lambda b: self._send_message(b, TB_BUTTONCOUNT))
 
     def toolbar(self, cmds: Sequence[int]) -> Dict:
+        bars = self._toolbars()  # 一次调用只枚举一次（原来每个命令各找一遍主窗口和工具栏）
         out = []
         for cmd in cmds:
-            bar = self._bar_for(int(cmd))
+            have = [b for b in bars if ctypes.c_ssize_t(self._send_message(b, TB_COMMANDTOINDEX, int(cmd))).value >= 0]
+            bar = max(have, key=lambda b: self._send_message(b, TB_BUTTONCOUNT)) if have else None
             out.append({"cmd": int(cmd), "enabled": bool(bar and self._send_message(bar, TB_ISBUTTONENABLED, int(cmd)))})
         return {"buttons": out}
 
@@ -879,7 +952,7 @@ class WindowsDesk:
 
         main = self.main_window()
         moved = []
-        for w in self.windows():
+        for w in (self._light(h) for h in self._tops()):  # 只要位置和标题：不读字
             hwnd = HWND(w["hwnd"])
             # 能拉大小的主窗口才铺满工作区；登录窗这种固定大小的（Express 还没进公司时它就是唯一的窗口）只挪不拉
             is_main = bool(main) and w["hwnd"] == main["hwnd"] and bool(user32.GetWindowLongW(hwnd, -16) & 0x00040000)
@@ -904,8 +977,43 @@ class WindowsDesk:
         user32.PostMessageW(HWND(main["hwnd"]), WM_CLOSE, 0, 0)
         return {"sent": "WM_CLOSE"}
 
+    # ── Express 有没有响应 ──────────────────────────────────────────────────
+    def responsive(self, timeout_ms: int = GATE_MS) -> Dict:
+        """Express 主窗口是不是无响应：``IsHungAppWindow``（不发消息），或给它发空消息（WM_NULL，有时限、ABORTIFHUNG）
+        ``timeout_ms`` 内没回。两个调用都不会被 Express 挂住。没有 Express 窗口回 ``{"hung": False, "gone": True}``。"""
+        main = self.main_window()
+        if not main:
+            return {"hung": False, "gone": True}
+        hwnd = HWND(main["hwnd"])
+        if self._hung(hwnd):
+            return {"hung": True, "why": "IsHungAppWindow"}
+        res = ctypes.c_size_t()
+        started = time.monotonic()
+        ok = user32.SendMessageTimeoutW(hwnd, WM_NULL, 0, 0, 0x2, int(timeout_ms), ctypes.byref(res))
+        if not ok:
+            return {"hung": True, "why": f"WM_NULL {int((time.monotonic() - started) * 1000)}ms"}
+        return {"hung": False}
+
+    def _gate(self) -> None:
+        """发键 / 命令 / 按钮前先问一声 Express 有没有响应：没有就不发（抛 :class:`Hung`）。投递的键（回车）会排进它的消息
+        队列，锁放开后补发出去；同步发的字会超时丢掉（12-04 706 定因）。"""
+        state = self.responsive()
+        if state.get("hung"):
+            raise Hung(f"express not responding ({state.get('why', '')})")
+
+    GATED = frozenset({"keys", "key", "type", "paste", "command", "dialog_button", "menu", "close_form", "grid_click",
+                       "click", "drag", "scroll", "mouse"})
+
     # ── 动作分发 ────────────────────────────────────────────────────────────
     def do(self, a: Dict) -> Dict:
+        op = a.get("do")
+        if op in self.GATED:
+            self._gate()
+        if op == "responsive":
+            return self.responsive()
+        return self._do(a)
+
+    def _do(self, a: Dict) -> Dict:
         op = a.get("do")
         simple = {"windows": lambda: {"windows": self.windows()},
                   "state": lambda: {"fg": self.foreground(), "windows": self.windows(), "focus": self.focus_info()},
@@ -990,8 +1098,15 @@ class WindowsDesk:
         raise Refused(f"unknown action {op}")
 
     def act(self, actions: List[Dict], windows: bool = True) -> Dict:
+        from .. import watchdog
+
+        watchdog.OPERATOR.mark()  # 引擎在动：看门狗的旁路报活据此判断（卡在哪个调用里不回，就不再替它报活）
+        self._read_failed = False
         out = {"results": run(self.do, actions)}
         if windows:
             out["windows"] = self.windows()
             out["fg"] = self.foreground()
+        main = self.main_window()
+        out["hung"] = bool(self._read_failed or (main and self._hung(HWND(main["hwnd"]))))
+        watchdog.OPERATOR.mark()
         return out

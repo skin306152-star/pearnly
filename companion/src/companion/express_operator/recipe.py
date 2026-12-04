@@ -111,6 +111,38 @@ class Recipe:
                 return rule
         return None
 
+    def match_shape(self, w: Dict) -> Optional[Dict]:
+        """读不到字的框按结构认（12-04 706：Express 无响应时锁重试框一个字都读不到）：规则的 ``shape`` 写着标题（空 = 没有
+        标题栏）、是否属于别的窗口、各类子控件个数范围、子控件总数范围、大小范围；窗口清单（``desk.windows``）带
+        ``kids``（[类名, 相对 x, 相对 y, 宽, 高]）。全部对上才算；没写 ``shape`` 的规则不按结构认。"""
+        kids = w.get("kids")
+        rect = w.get("rect") or []
+        if not isinstance(kids, list) or len(rect) < 4:
+            return None
+        counts: Dict[str, int] = {}
+        for kid in kids:
+            if kid:
+                counts[str(kid[0])] = counts.get(str(kid[0]), 0) + 1
+        width, height = rect[2] - rect[0], rect[3] - rect[1]
+        for rule in self.dialogs:
+            shape = rule.get("shape")
+            if not shape:
+                continue
+            if "title" in shape and str(w.get("title") or "").strip() != shape["title"]:
+                continue
+            if "owned" in shape and bool(w.get("owned")) != bool(shape["owned"]):
+                continue
+            total = shape.get("kids_total")
+            if total and not total[0] <= len(kids) <= total[1]:
+                continue
+            if any(not low <= counts.get(cls, 0) <= high for cls, (low, high) in (shape.get("kids") or {}).items()):
+                continue
+            size = shape.get("size")
+            if size and not (size[0][0] <= width <= size[1][0] and size[0][1] <= height <= size[1][1]):
+                continue
+            return rule
+        return None
+
 
 def load(version: str = DEFAULT_VERSION) -> Recipe:
     path = RECIPES / f"express-{version}.json"

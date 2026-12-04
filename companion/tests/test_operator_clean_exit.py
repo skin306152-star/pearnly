@@ -148,8 +148,8 @@ def test_express_is_only_closed_in_one_place():
     """``session.close()`` 只在 ``Runner._close`` 里；``close_express`` 动作只在 ``Session`` 的两处（正常退出、收拾还没进公司的）。
     新加的关法不经 ``_close`` 就红：关之前要先看单据是不是还在编辑。"""
     allowed_close = {("batch.py", "_close")}
-    allowed_action = {("session.py", "close"), ("session.py", "leave_unopened"), ("win32_desk.py", "do"),
-                      ("win32_desk.py", "close_express"), ("bg_desk.py", "do")}
+    allowed_action = {("session.py", "close"), ("session.py", "leave_unopened"), ("win32_desk.py", "_do"),
+                      ("win32_desk.py", "close_express"), ("bg_desk.py", "_do")}  # 动作分发 12-04 起叫 _do（do 先问 Express 有没有响应）
     found_close, found_action = set(), set()
     for path in OPERATOR.glob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))

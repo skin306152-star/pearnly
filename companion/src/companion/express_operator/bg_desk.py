@@ -10,17 +10,20 @@ Express 不用在最前面，人照常用这台电脑；锁屏也不影响（发
 - 明细表格：给表格控件投递鼠标按下 / 抬起（表格里的坐标），不动真鼠标；
 - 焦点和「前台」都按 Express 自己的界面线程读（``GetGUIThreadInfo``），不看整台电脑的前台；别的程序抢了前台后 Express
   线程没有焦点格（10-30 实机），给它最后激活的顶层窗口发 ``WM_ACTIVATE``，让它自己放回焦点（不把 Express 拉到前面）；
-- 截图：``PrintWindow`` 只画 Express 主窗口，被挡住也能截，不截别的窗口。
+- 截图：``PrintWindow`` 只画 Express 主窗口，被挡住也能截，不截别的窗口。它要等 Express 自己画完才返回、没有时限
+  （12-04 706：锁重试时卡了约 4 分钟）：先问 Express 有没有响应，无响应不截；截图放在线程里做，超时就放弃这一张；
+- Express 无响应时不发键、不发字（``Hung``）：同步发的字会超时丢掉、投递的回车会排队补发（12-04 706 定因）。
 哪一步在真 Express 上不认后台消息，由实机实验记下来，只在那一步另想办法。
 """
 from __future__ import annotations
 
 import base64
 import ctypes
+import threading
 import time
 from typing import Dict, List, Optional
 
-from .desk import Refused
+from .desk import Hung, Refused
 from .win32_desk import IS_WIN, SHOT_SIZE, TH_LAYOUT, VK, WindowsDesk, button_command, png
 
 if IS_WIN:
@@ -64,6 +67,7 @@ def _key_lparam(vk: int, up: bool) -> int:
 
 
 SEND_TIMEOUT_MS = 2000  # 同步发给 Express 的消息最多等这么久
+SHOT_TIMEOUT_S = 8.0  # PrintWindow 最多等这么久（Express 画不出来就放弃这一张，不跟着卡住）
 
 
 def _send(hwnd, msg: int, wparam: int, lparam: int, *, ansi: bool = False) -> bool:
@@ -80,6 +84,7 @@ class BackgroundDesk(WindowsDesk):
         super().__init__(express_exe)
         self.sent = 0  # 发出的消息数（汇报里看速度用）
         self._last_focus = 0  # 上一次读到的当前格（排查用）
+        self._shot_thread: Optional[threading.Thread] = None  # 超时放弃的截图线程（还卡着时不再另开一条）
 
     # ── Express 自己的界面线程 ──────────────────────────────────────────────
     def _main_hwnd(self):
@@ -138,7 +143,8 @@ class BackgroundDesk(WindowsDesk):
         if not user32.IsWindowEnabled(target):
             return None
         if not _send(target, WM_ACTIVATE, WA_ACTIVE, 0):
-            return None  # Express 没在时限内处理（停在模态框里）：不再等，照旧转人工、由引擎看弹窗
+            self._read_failed = True  # Express 没在时限内处理：回复带 hung，引擎先等它恢复再读，不当成焦点不在格子上
+            return None
         self.sent += 1
         again = self._thread_info().hwndFocus
         if not again or int(again) == int(getattr(main, "value", main) or 0):
@@ -158,6 +164,8 @@ class BackgroundDesk(WindowsDesk):
         self.sent += 1
 
     def _press(self, vk: int) -> None:
+        if self._hung(self._main_hwnd()):  # 一串键中途 Express 无响应：余下的不投递（投递的会排队、恢复后补发）
+            raise Hung("express not responding (IsHungAppWindow)")
         focus = self._focus()
         self._post(focus, WM_KEYDOWN, vk, _key_lparam(vk, False))
         self._post(focus, WM_KEYUP, vk, _key_lparam(vk, True))
@@ -165,10 +173,9 @@ class BackgroundDesk(WindowsDesk):
 
     def _select_all(self) -> None:
         focus = self._focus()
-        if self._cls(focus) == "ComboBox":
-            _send(focus, CB_SETEDITSEL, 0, 0xFFFF0000)
-        else:
-            _send(focus, EM_SETSEL, 0, -1)
+        sel = (CB_SETEDITSEL, 0, 0xFFFF0000) if self._cls(focus) == "ComboBox" else (EM_SETSEL, 0, -1)
+        if not _send(focus, *sel):
+            raise Hung("express not responding (select all)")
         self.sent += 1
 
     def type_any(self, text: str) -> None:
@@ -178,13 +185,17 @@ class BackgroundDesk(WindowsDesk):
         切不过去才照旧发 cp874 字节（单字节输入法下来回原样）。"""
         focus = self._focus()
         text.encode("cp874", "strict")  # 泰文以外的字 Express 存不下：照旧拒绝
+        # 每个字都看回没回：Express 无响应时字会超时丢掉，原来不看返回值、静默丢字，读回空串又被当成「读不到」放过（12-04 706）。
+        # 没送到就停下抛 Hung：引擎等 Express 恢复后整格重来（先全选再打），不接着打半截
         if any(ord(c) > 126 for c in text) and self._thai_input(focus):
             for ch in text:
-                _send(focus, WM_CHAR, ord(ch), 1)
+                if not _send(focus, WM_CHAR, ord(ch), 1):
+                    raise Hung("express not responding (typing)")
                 self.sent += 1
             return
         for byte in text.encode("cp874", "strict"):
-            _send(focus, WM_CHAR, byte, 1, ansi=True)
+            if not _send(focus, WM_CHAR, byte, 1, ansi=True):
+                raise Hung("express not responding (typing)")
             self.sent += 1
 
     def _thai_input(self, focus, wait_s: float = 1.0) -> bool:
@@ -287,7 +298,35 @@ class BackgroundDesk(WindowsDesk):
 
     # ── 截图：只画 Express 主窗口 ──────────────────────────────────────────
     def screenshot(self, size=SHOT_SIZE) -> Dict:
+        """先问 Express 有没有响应，无响应不截（抛 ``Hung``，引擎去等）；``PrintWindow`` 放在线程里做，``SHOT_TIMEOUT_S`` 内
+        没画完就放弃这一张（线程自己画完后收拾 GDI 对象）；上一条超时的还卡着时不再另开（抛 ``Refused``）。回复带耗时
+        ``seconds``（诊断日志用）。"""
+        if self._shot_thread is not None and self._shot_thread.is_alive():
+            raise Refused("an earlier screenshot is still blocked in PrintWindow")
+        state = self.responsive()
+        if state.get("hung"):
+            raise Hung(f"express not responding ({state.get('why', '')}), screenshot skipped")
         main = self._main_hwnd()
+        box: Dict = {}
+
+        def work():
+            try:
+                box["shot"] = self._print_window(main, size)
+            except Exception as error:  # noqa: BLE001 — 交回调用线程
+                box["error"] = error
+
+        started = time.monotonic()
+        thread = threading.Thread(target=work, name="operator-printwindow", daemon=True)
+        self._shot_thread = thread
+        thread.start()
+        thread.join(SHOT_TIMEOUT_S)
+        if thread.is_alive():
+            raise Hung(f"PrintWindow did not return within {SHOT_TIMEOUT_S:.0f}s")
+        if "error" in box:
+            raise box["error"]
+        return dict(box["shot"], seconds=round(time.monotonic() - started, 2))
+
+    def _print_window(self, main, size) -> Dict:
         left, top, right, bottom = self._rect(main)
         w, h = right - left, bottom - top
         src = user32.GetDC(None)
@@ -340,10 +379,10 @@ class BackgroundDesk(WindowsDesk):
         while time.monotonic() < deadline:
             left = max(1, int((deadline - time.monotonic()) * 1000))
             t0 = time.monotonic()
-            self._send_message(main, 0x0000, 0, 0, left)  # WM_NULL：Express 忙完才回
+            self._send_message(main, 0x0000, 0, 0, left, track=False)  # WM_NULL：Express 忙完才回
             busy = time.monotonic() - t0 > 0.02
             info = self._thread_info()
-            now = (int(info.hwndFocus or 0), int(info.hwndActive or 0), len(self.windows()))
+            now = (int(info.hwndFocus or 0), int(info.hwndActive or 0), len(self._tops()))  # 只数窗口、不读字
             quiet = quiet + 1 if (now == last and not busy) else 0
             if quiet >= 2:
                 break
@@ -351,7 +390,7 @@ class BackgroundDesk(WindowsDesk):
             time.sleep(0.03)
         return time.monotonic() - started
 
-    def do(self, a: Dict) -> Dict:
+    def _do(self, a: Dict) -> Dict:
         op = a.get("do")
         if op == "wait":
             return {"waited": round(self.settle(min(int(a.get("ms", 500)), 30000)), 3)}
@@ -362,7 +401,7 @@ class BackgroundDesk(WindowsDesk):
             return {}
         if op in ("click", "drag", "scroll", "move", "mouse"):
             raise Refused("background mode does not move the real mouse")
-        return super().do(a)
+        return super()._do(a)
 
 
 def make(express_exe: str = "", background: bool = True) -> Optional[WindowsDesk]:
