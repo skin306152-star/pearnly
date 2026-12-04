@@ -36,7 +36,7 @@ from typing import Any, Dict, List, Optional
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.contracts.history import primary_page
 from pearnly_core.express_rules.push.prior_doc import attach_prior_docnum
-from pearnly_core.express_rules.push.choices import apply_to_payload, with_line_kinds
+from pearnly_core.express_rules.push.choices import LocationUndecided, apply_to_payload, with_line_kinds
 from datetime import date
 from pearnly_core.express_rules.push.posting_kind import (
     POSTING_KIND_SERVICE,
@@ -431,7 +431,10 @@ def build_express_sales_payload(
             "filename": history.get("filename"),
         },
     }
-    apply_to_payload(payload, choices)
+    try:
+        apply_to_payload(payload, choices)
+    except LocationUndecided:
+        return fail("location_not_chosen")  # 多仓有库存行没定仓：不出载荷、不按主仓写（12-05 交单前兜底）
     if pos is not None:
         payload["pos"] = pos
         payload["payload_version"] = max(pos_contract.PAYLOAD_VERSION, int(payload.get("payload_version") or 1))

@@ -236,9 +236,10 @@ class Locations(unittest.TestCase):
         answered = self.resolve(remembered={"location": {self.subject(): "30"}})  # 待处理里当场选了、按这件东西记住
         self.assertEqual((kinds(answered), answered["applied"]["locations"]), ([], {C.norm_name(ICE): "30"}))
 
-    def test_order_is_line_pick_then_line_memory_then_default(self):
+    def test_order_is_line_pick_then_line_memory_and_the_old_book_default_no_longer_decides(self):
+        # 12-05 用户定 A：整本账套的旧默认仓（``*``）不再用来定仓，只认行上自带的与按这件东西记住的；没有就问
         line_memory = {"location": {self.subject(): "30", "*": "01"}}
-        self.assertEqual(self.resolve(remembered={"location": {"*": "30"}})["applied"]["locations"], {C.norm_name(ICE): "30"})
+        self.assertIn("location", kinds(self.resolve(remembered={"location": {"*": "30"}})))
         self.assertEqual(self.resolve(remembered=line_memory)["applied"]["locations"], {C.norm_name(ICE): "30"})
         picked = self.resolve(remembered={"location": {"*": "30"}}, location="01")
         # 人在这一行选了主仓：不带仓码（载荷同以前），并按这一行记下
@@ -247,15 +248,26 @@ class Locations(unittest.TestCase):
         self.assertEqual(picked["needed"], [])
 
     def test_a_remembered_warehouse_that_left_express_is_asked_again(self):
-        result = self.resolve(remembered={"location": {"*": "99"}})
+        result = self.resolve(remembered={"location": {self.subject(): "99"}})
         self.assertIn("location", kinds(result))
 
     def test_the_payload_carries_the_code_on_stock_lines_only(self):
-        applied = self.resolve(remembered={"location": {"*": "30"}})["applied"]
+        applied = self.resolve(remembered={"location": {self.subject(): "30"}})["applied"]
         payload = {"direction": "purchase", "supplier": {"code": "B004"}, "payload_version": 1,
                    "items": [{"name": ICE, "item_mode": "stock_item"}, {"name": ICE, "item_mode": "expense"}]}
         C.apply_to_payload(payload, applied)
         self.assertEqual([item.get("loccod") for item in payload["items"]], ["30", None])
+
+    def test_a_stock_line_with_no_settled_warehouse_never_becomes_a_payload(self):
+        # 交单前兜底（12-05 真机 HP691205-015）：多仓里有库存行没定仓，不出载荷（不按主仓写），任何入口漏问都兜得住
+        applied = self.resolve(remembered={"location": {self.subject(): "30"}})["applied"]
+        payload = {"direction": "purchase", "items": [{"name": "ของอื่น", "item_mode": "stock_item"}]}
+        with self.assertRaises(C.LocationUndecided):
+            C.apply_to_payload(payload, applied)
+        main = self.resolve(remembered={"location": {"*": "30"}}, location="01")["applied"]   # 人选了主仓：定了，照写
+        C.apply_to_payload({"direction": "purchase", "items": [{"name": ICE, "item_mode": "stock_item"}]}, main)
+        own = {"direction": "purchase", "items": [{"name": "ของอื่น", "item_mode": "stock_item", "loccod": "30"}]}
+        C.apply_to_payload(own, applied)                                                       # 行上自带仓：照写
 
     def test_an_open_item_question_is_answered_before_its_warehouse_is_asked(self):
         # 存货对照还在问（行没声明、名字对不上）：答了才知道是不是库存行，这一轮不问仓；答成存货重判再按行问（12-05 起按行问）

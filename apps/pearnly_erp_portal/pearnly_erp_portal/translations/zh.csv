@@ -2611,6 +2611,7 @@ express.fail.bad_or_missing_date,单据日期缺失或无法识别
 express.fail.credit_note,贷项通知单需在 Express 中人工处理
 express.fail.currency_not_thb,仅泰铢发票可推送至 Express
 express.fail.entry_not_balanced,分录借贷不平
+express.fail.location_not_chosen,请选择仓库
 express.fail.low_confidence,部分字段无法确认
 express.fail.no_account_set,未选择账套
 express.fail.no_ap_account,缺少所需科目

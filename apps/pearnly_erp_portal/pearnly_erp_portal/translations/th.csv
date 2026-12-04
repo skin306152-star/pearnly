@@ -2611,6 +2611,7 @@ express.fail.bad_or_missing_date,ไม่มีวันที่เอกส�
 express.fail.credit_note,ใบลดหนี้ต้องบันทึกใน Express ด้วยตนเอง
 express.fail.currency_not_thb,ส่งเข้า Express ได้เฉพาะเอกสารสกุลเงินบาท
 express.fail.entry_not_balanced,ยอดเดบิตและเครดิตไม่เท่ากัน
+express.fail.location_not_chosen,กรุณาเลือกคลังสินค้า
 express.fail.low_confidence,ข้อมูลบางช่องยังยืนยันไม่ได้
 express.fail.no_account_set,ยังไม่ได้เลือกชุดบัญชี
 express.fail.no_ap_account,ยังไม่ได้ตั้งรหัสบัญชีที่ต้องใช้

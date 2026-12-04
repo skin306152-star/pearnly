@@ -517,15 +517,17 @@ def _locations(config, lines, direction, tax, name, remembered, chosen, used, ap
     （归类键同存货对照 `item_subject`，答了按这件东西记住），不预选、不推荐（用户 12-04「都不推荐默认仓」）；不出题的入口（自动推、
     定时任务、文件夹收单）因此停在「要人选」进待处理，不再悄悄写主仓（用户 12-05「a吧，进待处理就好了」；11-08「不问就写主仓」作废）。
     还在问存货对照的行（答了才知道是不是库存行）这一轮不问仓，答完重判再问。单仓照旧直接写主仓。
-    旧的「这本账套的默认仓」记忆（``*``，12-05 以前答的）照旧认；不再出这种题。"""
+    旧的「这本账套的默认仓」记忆（``*``，12-05 以前答的）**不再用来定仓**（12-05 用户定 A：多仓只认按这件东西记住的、单据 / 行上
+    自带的；整本账套的默认仓就是用户说不要的默认仓），数据留着不删。
+    多仓时把每一行定下的仓（含主仓）记进 ``applied["location_settled"]``、标 ``applied["multi_warehouse"]``，交单前
+    `apply_to_payload` 据此兜底：有库存行没定仓就拒绝出载荷，任何入口漏问都不会按主仓写。"""
     rows = warehouses_in_use(config.get("reported_warehouses"))
     if not rows or not lines:
         return
     codes = _codes(rows)
     main = main_warehouse(config.get("reported_warehouses"))
-    default = chosen(LOCATION, LOCATION_DEFAULT)
-    default = default if default in codes else ""
     picked: Dict[str, str] = {}
+    settled: Dict[str, str] = {}
     remember: Dict[str, Dict[str, str]] = {}
     open_lines: Dict[str, str] = {}
     for line in lines:
@@ -542,14 +544,14 @@ def _locations(config, lines, direction, tax, name, remembered, chosen, used, ap
         elif line_value in codes:
             value = line_value
             used(LOCATION, key)
-        elif default:
-            value = default
-            used(LOCATION, LOCATION_DEFAULT)
         else:
             open_lines.setdefault(key, label)
             continue
+        settled[norm] = value
         if value != main:
             picked[norm] = value
+    applied["multi_warehouse"] = True
+    applied["location_settled"] = settled
     if picked:
         applied["locations"] = picked
     if remember:
@@ -815,6 +817,10 @@ def _service_vat(fields, posting_kind, config, applied, needed, chosen, used, ex
                        "options": [{"code": code} for code in service_vat.OPTIONS], "current": ""})
 
 
+class LocationUndecided(ValueError):
+    """多仓账套里有库存行没定仓（`apply_to_payload` 交单前兜底）：调用方当「要人选」停下，不写。"""
+
+
 def apply_to_payload(payload: Dict[str, Any], applied: Mapping[str, Any]) -> Dict[str, Any]:
     """把选定的对方档 / 存货编码 / 部门码写进载荷（映射器出载荷之后、盖版本号之前）。
 
@@ -850,6 +856,14 @@ def apply_to_payload(payload: Dict[str, Any], applied: Mapping[str, Any]) -> Dic
     if applied.get("department"):
         payload["depcod"] = str(applied["department"])[:4]
         version = 2
+    if applied.get("multi_warehouse"):
+        # 交单前兜底（12-05 真机 HP691205-015：多仓无仓的库存行被按主仓写了）：多仓账套里每一条库存行都得有定下的仓（行上自带的
+        # ``loccod``，或 `_locations` 定下的），否则不出载荷——宁可停下要人选，也不按主仓写
+        settled = applied.get("location_settled") or {}
+        for item in payload.get("items") or []:
+            if str(item.get("item_mode") or "") in common.STOCK_ITEM_MODES and not item.get("loccod") \
+                    and norm_name(item.get("name")) not in settled:
+                raise LocationUndecided(str(item.get("name") or ""))
     locations = applied.get("locations") or {}
     if locations:
         # 多仓账套选定的仓（只放了非主仓）：写在库存行上，`finalize_payload` 见行上 ``loccod`` 盖载荷 4（CC 校验在仓库代码表里）
@@ -883,5 +897,5 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
             mine[subject] = value
 
 
-__all__ = ["EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "NEW", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "item_subject", "norm_name",
+__all__ = ["EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "NEW", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "item_subject", "norm_name",
            "line_kinds", "party_subject", "resolve", "service_vat_subject", "supplier_subject", "with_line_kinds"]

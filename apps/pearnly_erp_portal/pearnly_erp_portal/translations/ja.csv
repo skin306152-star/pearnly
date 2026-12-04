@@ -2611,6 +2611,7 @@ express.fail.bad_or_missing_date,伝票日付がないか読み取れません
 express.fail.credit_note,返品・値引伝票は Express で手動で処理してください
 express.fail.currency_not_thb,Express に送れるのはタイバーツの伝票だけです
 express.fail.entry_not_balanced,仕訳の貸借が合いません
+express.fail.location_not_chosen,倉庫を選んでください
 express.fail.low_confidence,不確かな項目があります
 express.fail.no_account_set,会計データが選ばれていません
 express.fail.no_ap_account,必要な勘定科目が設定されていません

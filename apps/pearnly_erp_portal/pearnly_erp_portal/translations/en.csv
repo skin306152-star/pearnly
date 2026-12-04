@@ -2611,6 +2611,7 @@ express.fail.bad_or_missing_date,Document date missing or unreadable
 express.fail.credit_note,Credit notes need a person to post them in Express
 express.fail.currency_not_thb,Only invoices in Thai baht can be sent to Express
 express.fail.entry_not_balanced,Entry does not balance
+express.fail.location_not_chosen,Choose the warehouse
 express.fail.low_confidence,Some fields are uncertain
 express.fail.no_account_set,No account set chosen
 express.fail.no_ap_account,A required account is not set

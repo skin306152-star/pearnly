@@ -374,7 +374,8 @@
 		// ``preselect``，12-04：对方档、默认仓、收入科目等也有默认值）；费用科目的预选就是第一条建议（下面另有兜底）
 		const base = {fieldname: `c${index}`, label, reqd: 1, default: item.current || item.preselect?.value || undefined};
 		if (item.kind === "party") {
-			return {...base, fieldtype: "Select", options: [...(item.options || []).map(row => ({value: row.code,
+			// 规则已带「新建」的（疑似重复的对方档题：已有档在前、末尾新建）不再加第二个（12-05 真机 LINE / 复核页两个「新建」）
+			return {...base, fieldtype: "Select", options: [...(item.options || []).filter(row => row.code !== NEW_CHOICE).map(row => ({value: row.code,
 				label: [row.code, row.name, row.branch && row.branch !== "00000" ? row.branch : ""].filter(Boolean).join(" · ")})),
 				{value: NEW_CHOICE, label: __("cowork.choice.new")}]};
 		}
