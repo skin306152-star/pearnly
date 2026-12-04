@@ -364,6 +364,14 @@ class WritePlanTests(unittest.TestCase):
         self.assertEqual((out["plan"], FAKE.db.rows), ("", {}))  # 不存计划：页面不出「录吧」
         self.assertEqual(FAKE.published, [])
 
+    def test_a_document_the_plan_itself_skips_carries_its_number_and_party(self):
+        # 12-04 真机：未选账套（ledger_needed）那张在计划卡上只显示「单据」——计划自己判定跳过的单按产品判定补单号与对方
+        self.docs = {"D001": {"state": "not_writable", "reason": "ledger_needed", "ref": "W5NEW-1204-01", "party": "ACME"}}
+        out = self.plan()
+        self.assertEqual(out["status"], "nothing_to_write")
+        row = next(item for item in out["skipped"] if item["doc_id"] == "D001")
+        self.assertEqual((row["reason"], row["ref"], row["party"]), ("ledger_needed", "W5NEW-1204-01", "ACME"))
+
     def test_an_empty_operator_month_says_how_many_other_months_have(self):
         """11-13 测试机1：6 月的单放在 10 月的代录对话里，计划只回「0 张」不说原因。这个月没有可录的、别的月份有：带上服务端数的
         各月张数，叫 CC 说清再用提问卡问要不要改月份（A 线 11-15）。"""

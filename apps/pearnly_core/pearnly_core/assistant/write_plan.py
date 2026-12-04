@@ -165,6 +165,11 @@ def _judge(company: str, doc_ids: list) -> tuple[dict, dict]:
                       if isinstance(doc, dict) and doc.get("doc_id")]
     versions = {str(doc["doc_id"]): _version(doc) for doc in documents}
     card = precheck.merge(documents)
+    # 每张单的单号与对方（产品判定里带的）：跳过的单在计划卡上按它列出（12-04 真机：未选账套那张只显示「单据」）
+    described = {str(doc["doc_id"]): {key: str(doc[key]) for key in ("ref", "party") if doc.get(key)} for doc in documents}
+    described = {doc_id: found for doc_id, found in described.items() if found}
+    if described:
+        card = {**card, "described": described}
     # 改投（A 线 11-12）：产品按「目标 = 本对话账套」判，原来指着同公司另一本的单逐张带 {from, to}（票上原目标不动）
     moved = [{"document": str(doc["doc_id"]), "from": doc["retargeted"].get("from"), "to": doc["retargeted"].get("to")}
              for doc in documents if isinstance(doc.get("retargeted"), dict)]
@@ -209,13 +214,15 @@ def _targets(card: dict, write: list) -> list:
              if target.get(key) not in (None, "")} for target in card.get("targets") or ()] if write else []
 
 
-def _shown(skipped) -> list:
+def _shown(skipped, described=None) -> list:
     """回给 CC 与页面的跳过清单（前 ``SKIPPED_SHOWN`` 张）：每张带按本轮语言的原因句 ``reason_text``（共用原因表
     `guide.reasons`，表里没有的留空、页面按码出字）。计划卡据此逐张列出跳过的单号与原因，不靠模型复述（12-04 真机）。"""
     from pearnly_core.assistant.guide import reasons
 
     shown = []
     for item in skipped[:SKIPPED_SHOWN]:
+        # 没带单号的（计划自己判定跳过的：未选账套、等电脑、写不了……）按产品判定补上单号与对方，同待录清单那几种
+        item = {**(described or {}).get(str(item.get("doc_id")), {}), **item}
         said = item.get("reason_text") or reasons.text(str(item.get("reason") or ""))
         shown.append({**item, "reason_text": said} if said else item)
     return shown
@@ -257,7 +264,7 @@ def make(tool_input) -> dict:
     if not write:
         # 做不了：不存计划（没有可开始的，页面不出「录吧」），旧的没开始的已作废
         out = {"plan": "", "company": company, "company_title": str(card.get("company_title") or ""), "account_sets": [],
-               "count": 0, "documents": [], "skipped_count": len(skipped), "skipped": _shown(skipped),
+               "count": 0, "documents": [], "skipped_count": len(skipped), "skipped": _shown(skipped, card.get("described")),
                "status": "nothing_to_write", "note": NOTHING_NOTE}
         if mode == "operator":
             from pearnly_core.express_operator import products
@@ -277,7 +284,7 @@ def make(tool_input) -> dict:
     _announce(doc)
     out = {"plan": doc.name, "company": company, "company_title": str(card.get("company_title") or ""),
            "account_sets": _targets(card, write), "count": len(write), "documents": write,
-           "skipped_count": len(skipped), "skipped": _shown(skipped)}
+           "skipped_count": len(skipped), "skipped": _shown(skipped, card.get("described"))}
     moved = [item for item in card.get("retargeted") or () if item.get("document") in write]
     if moved:
         out["retargeted"] = moved[:SKIPPED_SHOWN]
