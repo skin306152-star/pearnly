@@ -125,6 +125,7 @@ def slip_suggestion(company, result) -> str:
     """网页预选：这家供应商在这张单要写进的那本 Express 账套里，有税额的单一贯一种（CC 桌面版上报的口径串，
     `express_rules.push.input_vat`）就回那一种；读不到、没有历史、两种都有回空串（照不抵）。"""
     from pearnly_core.express_rules.push import choices as choice_rules, input_vat
+    from pearnly_core.write_precheck import contracts as card
     from pearnly_core.write_precheck import preselect
     from pearnly_erp_portal.express import book_match, facts
 
@@ -137,8 +138,9 @@ def slip_suggestion(company, result) -> str:
     exact = [row for row in same if choice_rules.branch5(row.get("branch")) == choice_rules.branch5(branch)]
     if not (len(exact) == 1 or (len(same) == 1 and not exact)):
         return ""
-    value, from_history = preselect.vat_from_history((exact or same)[0].get(input_vat.KEY))
-    return value if from_history else ""
+    # 同 Express 那道小票税额题、Cowork 同一个分派（`preselect.propose`，12-04）：只有按历史定下的才预选
+    value, source, _note = preselect.propose({"kind": "vat", "subject": "slip", "history": (exact or same)[0].get(input_vat.KEY)})
+    return value if source == card.HISTORY else ""
 
 
 def _prune_per_document(company, kind) -> None:

@@ -35,6 +35,7 @@ from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push import service_vat as service_vat_rules
 from pearnly_core.express_rules.push.choices import NEW, PAYMENT_VALUES, REVENUE_SUBJECT, VAT_VALUES, branch5, digits
 from pearnly_core.express_rules.push.payment import payment_verdict
+from pearnly_core.write_precheck import account_suggest
 from pearnly_core.write_precheck import contracts as card
 
 CLAIM, EXPENSE = VAT_VALUES  # 小票税额：抵进项 / 记费用
@@ -67,6 +68,7 @@ NOTE_VAT_SALES = "express.precheck.note.vatSales"        # 税号 13 位，卖�
 NOTE_SPLIT = "express.precheck.note.splitExempt"         # 免税商品按行不计税
 NOTE_HISTORY = "guide.why.history"                       # 这家以往的单据常记这个（科目建议的历史一条）
 NOTE_BOOK_SETTING = "guide.why.book_setting"             # 账套设置（默认收入科目）
+NOTE_RULE = "guide.why.rule"                             # 按规则判断（付款按到期日 / 产品口径的兜底）
 # 科目建议的来源（`account_suggest` 的 ``source``）→ 依据
 SUGGEST_NOTES = {"hint": NOTE_ACCOUNT_NAME, "history": NOTE_HISTORY, "name": NOTE_ACCOUNT_NAME}
 
@@ -244,6 +246,48 @@ def _stock_group(item, data):
     return (value, card.HISTORY, NOTE_MOST_USED) if value else ("", "", "")
 
 
+def _line(item, data):
+    """一行明细记成什么（ERP 收单的「ERP 物料」题、Cowork 没声明过账类型的行的存货对照题；没给 ``line`` 的是 Express 存货对照，
+    照旧预选「新建」）。``data``：``line``（这一行的品名）、``fields``（卖方名）、``accounts``（科目表）、``expense``（「只记账 / 记费用」那个
+    选项的编码，没有这个选项给空）、``line_history``（这家这件以前记成什么 ``{kind: goods / service, product}``）、``matched``（识别时
+    已对上的物料）、``service``（识别出是服务行）。顺序：历史 → 已对上的物料 → 品名与卖方名配得上费用科目（同 `account_suggest`，不另立
+    关键词表；配上的那个科目也是后面费用科目题的第一条建议）→ 识别出的服务行 → 新建。"""
+    if data.get("line") is None:
+        return NEW, card.RULE, NOTE_NOT_IN_BOOK
+    expense = str(data.get("expense") or "")
+    history = data.get("line_history") or {}
+    if history.get("kind") == "service" and expense:
+        return expense, card.HISTORY, NOTE_HISTORY
+    if history.get("product"):
+        return str(history["product"]), card.HISTORY, NOTE_HISTORY
+    if data.get("matched"):
+        return str(data["matched"]), card.RULE, ""
+    if expense:
+        fields = data.get("fields") or {}
+        side = "buyer" if data.get("direction") == "sales" else "seller"
+        found = account_suggest.suggest({"items": [{"name": str(data.get("line") or "")}],
+                                         "seller_name": fields.get(f"{side}_name")}, accounts=data.get("accounts") or ())
+        if found:
+            return expense, card.SUGGESTED, NOTE_ACCOUNT_NAME
+        if data.get("service"):
+            return expense, card.RULE, ""
+    return NEW, card.RULE, NOTE_NOT_IN_BOOK
+
+
+def _payment(item, data):
+    """现 / 赊（付款方式）：共用付款判定漏斗（人工、票面付款字段、票种）；判不出时票面到期日晚于单据日期 → 赊；再不出用产品给的
+    ``payment_default``（ERP 采购单 = 已付 + 到货的口径给「现金」，Cowork 不给）。"""
+    fields = data.get("fields") or {}
+    value = payment(fields, data.get("direction") or "purchase")
+    if value:
+        return value, card.RULE, ""
+    due, day = str(fields.get("due_date") or ""), str(fields.get("date") or fields.get("doc_date") or "")
+    if due and day and due > day:
+        return CREDIT, card.RULE, NOTE_RULE
+    fallback = str(data.get("payment_default") or "")
+    return (fallback, card.RULE, NOTE_RULE) if fallback else ("", "", "")
+
+
 def _ruled(value, note=""):
     return (value, card.RULE, note) if value else ("", "", "")
 
@@ -251,9 +295,9 @@ def _ruled(value, note=""):
 _DISPATCH = {
     "account_set": lambda item, data: _ruled(str(data.get("writable") or ""), NOTE_WRITABLE),
     "party": _party,
-    "item": lambda item, data: (NEW, card.RULE, NOTE_NOT_IN_BOOK),
+    "item": _line,
     "account": _account,
-    "payment": lambda item, data: _ruled(payment(data.get("fields") or {}, data.get("direction") or "purchase")),
+    "payment": _payment,
     "vat": _vat,
     service_vat_rules.KIND: lambda item, data: _ruled(service_vat([item.get("history") or ""]), NOTE_BOOK_BASIS),
     pos_contract.RECEIPT_KIND: lambda item, data: _ruled(receipt_account(item.get("label"), data.get("accounts") or ()),
@@ -279,7 +323,9 @@ def propose(item: Mapping[str, Any], **data: Any) -> tuple:
     - ``suggested``：费用科目建议（`account_suggest.suggest` 的结果，第一个作推荐）；
     - ``branch`` / ``counts``：对方档的票面分店、各档用过几次；``counts`` / ``allowed`` 也给存货科目组（挂了几件、合格的组）；
     - ``fields`` / ``direction``：票面与方向（现 / 赊）；``writable``：按日期选出、有电脑能写的那本账套键；
-    - ``tax_id`` / ``taxed_sales``：增值税登记户；``unreported``：商品单入账方式（引导模式下这本账套还没报记账画像）。
+    - ``tax_id`` / ``taxed_sales``：增值税登记户；``unreported``：商品单入账方式（引导模式下这本账套还没报记账画像）；
+    - ``line`` / ``expense`` / ``line_history`` / ``matched`` / ``service``：按行的物料题（:func:`_line`）；``payment_default``：付款判不出时
+      产品口径的兜底（:func:`_payment`）。
     """
     if not isinstance(item, Mapping):
         return "", "", ""
@@ -288,7 +334,7 @@ def propose(item: Mapping[str, Any], **data: Any) -> tuple:
 
 
 __all__ = ["CASH", "CLAIM", "CREDIT", "EXEMPT_SPLIT", "EXPENSE", "KINDS", "NOTE_ACCOUNT_NAME", "NOTE_BOOK_BASIS",
-           "NOTE_BOOK_SETTING", "NOTE_HISTORY", "NOTE_MOST_USED", "NOTE_NOT_IN_BOOK", "NOTE_ONLY_RECORD", "NOTE_SAME_BRANCH",
+           "NOTE_BOOK_SETTING", "NOTE_HISTORY", "NOTE_MOST_USED", "NOTE_NOT_IN_BOOK", "NOTE_ONLY_RECORD", "NOTE_RULE", "NOTE_SAME_BRANCH",
            "NOTE_SPLIT", "NOTE_VAT_EXPENSE", "NOTE_VAT_HISTORY", "NOTE_VAT_SALES", "NOTE_WRITABLE", "PLATFORMS",
            "REFUND_WORDS", "REVENUE_SUBJECT", "SKIP", "SUGGEST_NOTES", "VAT_YES", "document_policy", "location", "most_used",
            "party", "payment", "posting_kind", "propose", "receipt_account", "refund_account", "revenue_account",

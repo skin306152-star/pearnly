@@ -675,30 +675,95 @@ def intake_items(company, doc, result) -> list:
     if chosen.get("payment_decided") or getattr(doc, "source", "") == SOURCE_LINE:
         # LINE 收单：付款在上传前已选（`line_flow` 的已付 / 未付、付款方式），是已定的
         value, kept = (UNPAID if not doc.is_paid else str(doc.payment_method or "")), True
+    # 预选的依据（推荐项下面那行，同 Express 那些题）：只给按票面判出的预选，已定的不用
+    why = payment_proposal(doc.direction, result)[2] if value and not kept else ""
+    methods = [{"code": code, "name": _(METHOD_LABELS[code])} for code in _methods(doc.direction)] \
+        + [{"code": UNPAID, "name": _("Unpaid")}]
     items = [{"kind": "payment", "subject": payment_subject(doc.direction, result), "label": label, "value": value,
               "source": card.REMEMBERED if kept else card.RULE if value else "", "direction": doc.direction,
-              "options": [{"code": code, "name": _(METHOD_LABELS[code])} for code in _methods(doc.direction)]
-              + [{"code": UNPAID, "name": _("Unpaid")}]}]
+              "options": [{**row, "note": _(why)} if why and row["code"] == value else row for row in methods]}]
     lines = result.get("lines") or []
-    for index, line in enumerate(chosen.get("lines") or []):
-        if not line or line.get("decided"):
-            continue
-        current = line.get("product") or (RECORD_ONLY if line.get("item_type") == "service" else card_new())
-        name = (_new_label(doc.direction) if current == card_new() else _("Record only") if current == RECORD_ONLY
-                else frappe.db.get_value("ERP Product", current, "product_name") or current)
-        # 标题「ERP 物料」：同一张卡上账本那边还会问这一行对应哪个 Express 物料（也是 ``item``，标题「物料」），两题要分得清（12-04）
-        items.append({"kind": "item", "subject": f"{subject}:{index}", "direction": doc.direction, "title_key": ERP_ITEM_TITLE,
-                      "label": str((lines[index] if index < len(lines) else {}).get("description") or ""),
-                      "value": current, "value_label": name, "source": card.RULE, "search": "own_products"})
+    open_lines = [(index, line) for index, line in enumerate(chosen.get("lines") or []) if line and not line.get("decided")]
+    if open_lines:
+        # 行推荐与 Cowork 存货对照题同一个分派（`preselect.propose` 的按行物料，12-04）：科目表、这家的行历史循环外一次取回
+        accounts = _intake_accounts(company, result)
+        history = _line_history(company, doc.direction, result,
+                                [str((lines[index] if index < len(lines) else {}).get("description") or "")
+                                 for index, _line in open_lines])
+    for index, line in open_lines:
+        description = str((lines[index] if index < len(lines) else {}).get("description") or "")
+        item = {"kind": "item", "subject": f"{subject}:{index}", "direction": doc.direction, "title_key": ERP_ITEM_TITLE,
+                "label": description, "search": "own_products"}
+        value, source, note = line_proposal(item, doc.direction, result, accounts, history.get(description), line)
+        name = (_new_label(doc.direction) if value == card_new() else _("Record only") if value == RECORD_ONLY
+                else frappe.db.get_value("ERP Product", value, "product_name") or value)  # loop-query: 一张收单的几行，只读推荐的那件物料名
+        # 「新建并入库 / 只记账」是固定可点的选项（同 LINE 按行问的按钮，12-04 真机：卡上只有「新建并入库 · 推荐」和「其他」）；
+        # 「选已有」走搜索。标题「ERP 物料」：同一张卡上账本那边还会问这一行对应哪个 Express 物料（也是 ``item``，标题「物料」）
+        fixed = [{"code": card_new(), "name": _new_label(doc.direction)}, {"code": RECORD_ONLY, "name": _("Record only")}]
+        items.append({**item, "value": value, "value_label": name, "source": source,
+                      "options": [{**row, "note": _(note)} if note and row["code"] == value else row for row in fixed]})
     moving = any(line and line.get("item_type", "goods") == "goods" for line in chosen.get("lines") or [])
     if moving and not chosen.get("warehouse"):
+        from pearnly_core.write_precheck import preselect
+
         places = warehouses.names_of(company, include_inactive=False)
-        options = [{"code": place, "name": frappe.db.get_value("ERP Warehouse", place, "warehouse_name") or place}
+        options = [{"code": place, "name": frappe.db.get_value("ERP Warehouse", place, "warehouse_name") or place}  # loop-query: 这家公司的几个仓
                    for place in places]
-        only = options[0]["code"] if len(options) == 1 else ""
-        items.append({"kind": "location", "subject": f"{subject}:warehouse", "label": _("Warehouse"), "value": only,
-                      "source": card.RULE if only else "", "direction": doc.direction, "options": options})
+        # 默认仓：主仓（这家最先建的仓，`warehouses.main_warehouse`），同 Express 多仓账套那一题的同一个分派（核对表 #8）
+        main, source, _note = preselect.propose({"kind": "location", "subject": "*",
+                                                 "current": warehouses.main_warehouse(company) or "", "options": options})
+        items.append({"kind": "location", "subject": f"{subject}:warehouse", "label": _("Warehouse"), "value": main,
+                      "source": source, "direction": doc.direction, "options": options})
     return items
+
+
+def line_proposal(item, direction, result, accounts, history=None, line=None) -> tuple:
+    """收单记录一行的推荐（「ERP 物料」题）→ ``(值, 来源, 依据词条)``：薄适配，按 ERP 的取法交给共用分派 `preselect.propose`
+    （Cowork 存货对照题同一个函数，`tests/test_preselect_parity.py`）。「只记账」= :data:`RECORD_ONLY`；识别时已对上的物料、识别出的
+    服务行一并交进去。"""
+    from pearnly_core.write_precheck import preselect
+
+    line = line or {}
+    side = "supplier" if direction == "purchase" else "buyer"
+    fields = {"seller_name" if direction == "purchase" else "buyer_name": result.get(f"{side}_name")}
+    return preselect.propose(item, line=str(item.get("label") or ""), fields=fields, direction=direction,
+                             accounts=accounts or (), expense=RECORD_ONLY, line_history=history or {},
+                             matched=line.get("product") or "", service=line.get("item_type") == "service")
+
+
+def _intake_accounts(company, result) -> list:
+    """这张票按日期写进的那本 Express 账套的科目表（按名称配费用科目用）；不接 Express 的公司、选不出账套回空。"""
+    from pearnly_erp_portal.express import book_match, facts
+
+    book = book_match.book_for(company, result.get("doc_date"))
+    data = facts.load(book["key"]) if book else None
+    return (facts.reported(data).get("reported_accounts") or []) if data else []
+
+
+LINE_HISTORY_ROWS = 200  # 这家供应商同名行的历史最多看最近这么多行（有界）
+
+
+def _line_history(company, direction, result, descriptions) -> dict:
+    """这家供应商这几个品名以前在 ERP 采购单上记成什么（最近一次）：``{品名: {kind: goods / service, product}}``。一次查询；
+    只看采购（销售单行没有「只记账」之分）、不看作废的。对方按税号（13 位），没有按名称。"""
+    import re
+
+    names = sorted({name for name in descriptions if name})
+    tax = re.sub(r"\D", "", str(result.get("supplier_tax_id") or ""))
+    supplier = " ".join(str(result.get("supplier_name") or "").split())
+    if direction != "purchase" or not names or not (len(tax) == 13 or supplier):
+        return {}
+    match, value = ("p.supplier_tax_id = %s", tax) if len(tax) == 13 else ("p.supplier_name = %s", supplier)
+    marks = ", ".join(["%s"] * len(names))
+    rows = frappe.db.sql(f"""SELECT l.description AS description, l.item_type AS item_type, l.product AS product
+        FROM `tabPurchase Line` l JOIN `tabPurchase Document` p ON p.name = l.parent AND l.parenttype = 'Purchase Document'
+        WHERE p.company = %s AND {match} AND p.status != 'void' AND l.description IN ({marks})
+        ORDER BY p.creation DESC LIMIT {LINE_HISTORY_ROWS}""", (company, value, *names), as_dict=True)
+    found = {}
+    for row in rows:
+        kind = "service" if row.item_type == "service" else "goods"
+        found.setdefault(row.description, {"kind": kind, "product": row.product if kind == "goods" else ""})
+    return found
 
 
 # 付款这一项按「方向 + 对方」归类（同一对方的几张票合成一题、答一次按对方记住），不按每条记录（11-08：24 张同一买方会问 24 遍）。
@@ -725,10 +790,19 @@ def payment_default(company, direction, result) -> str:
     remembered = choices.chosen(company, PAYMENT_KIND, payment_subject(direction, result))
     if remembered == UNPAID or remembered in _methods(direction):
         return remembered
-    if direction != "purchase":
-        return ""
-    due, day = str(result.get("due_date") or ""), str(result.get("doc_date") or "")
-    return UNPAID if due and day and due > day else "cash"
+    return payment_proposal(direction, result)[0]
+
+
+def payment_proposal(direction, result) -> tuple:
+    """没记住时的付款预选 → ``(值, 来源, 依据词条)``：共用分派 `preselect.propose` 的付款（Cowork 同一个函数）。ERP 交票面到期日与
+    单据日期（晚于单据日期 = 未付），采购的兜底按 ERP 采购单 = 已付 + 到货的口径给「现金」（用户 10-28）；销售没有兜底、要人定。
+    票种（收据 = 已付、只有税票 = 赊）不交：ERP 采购单的口径是已付（与 Cowork 有意不同，任务记录同类核对栏）。"""
+    from pearnly_core.write_precheck import preselect
+
+    fields = {"due_date": result.get("due_date"), "date": result.get("doc_date")}
+    value, source, note = preselect.propose({"kind": "payment", "subject": direction}, fields=fields, direction=direction,
+                                            payment_default="cash" if direction == "purchase" else "")
+    return (value, source, note) if value == UNPAID or value in _methods(direction) else ("", "", "")
 
 
 def settle_payment(company, name, record=None) -> bool:

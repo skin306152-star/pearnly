@@ -480,6 +480,10 @@ def choice_items(view, fields, direction) -> list:
             # 大列表（科目表、存货）：只给预选值与名称，其余经 `search` 服务端分页取
             entry["search"] = SEARCH_OF[item["kind"]] + ("_all" if item["kind"] == "item" and item.get("expense") else "")
             entry["value_label"] = next((row["name"] for row in rows if row["code"] == value), "") or _special_label(value)
+            if item["kind"] == "item":
+                # 「新建存货」「记费用」是固定可点的选项（同 LINE 按行追问的按钮，12-04）：大存货表也直接列出，「选已有」走搜索
+                fixed = list({row["code"]: row for row in rows if row["code"] in (NEW, EXPENSE)}.values())
+                entry["options"] = [{**row, "note": notes[row["code"]]} if notes.get(row["code"]) else row for row in fixed]
         else:
             entry["options"] = [{**row, "note": notes[row["code"]]} if notes.get(row["code"]) else row for row in rows]
         out.append(entry)

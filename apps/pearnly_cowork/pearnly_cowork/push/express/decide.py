@@ -74,9 +74,13 @@ def proposal(item: Mapping[str, Any], *, fields: Optional[Mapping[str, Any]] = N
     side = "buyer" if direction == "sales" else "seller"
     codes = [str(row.get("acccod") or "").strip() for row in groups or () if isinstance(row, Mapping)]
     counts = {str(row.get("acccod") or "").strip(): row.get("used_by") or 0 for row in groups or () if isinstance(row, Mapping)}
+    # 存货对照题按行推荐（同 ERP 收单的「ERP 物料」题）：这一行的品名；没声明过账类型的行才有「记费用」这个选项。
+    # Cowork 记住过的对照是已定、不出题，所以不给历史
+    line = str(item.get("label") or "") if item.get("kind") == "item" else None
+    expense = choice_rules.EXPENSE if item.get("kind") == "item" and item.get("expense") else ""
     return propose(item, accounts=list(accounts or ()), suggested=item.get("suggested") or (), fields=fields,
-                             direction=direction or "purchase", branch=fields.get(f"{side}_branch"), counts=counts,
-                             allowed=codes)
+                   direction=direction or "purchase", branch=fields.get(f"{side}_branch"), counts=counts,
+                   allowed=codes, line=line, expense=expense)
 
 
 __all__ = ["decide", "proposal"]

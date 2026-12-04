@@ -588,6 +588,20 @@ class BigLists(unittest.TestCase):
         with mock.patch.object(module, "_options", return_value=products):
             item = {i["kind"]: i for i in module.document("h1")["items"]}["item"]
         self.assertEqual((item["value"], item["value_label"], item["search"]), ("__new__", "guide.option.new", "products"))
+        self.assertEqual([row["code"] for row in item["options"]], ["__new__"])  # 「新建存货」固定可点（12-04），「选已有」走搜索
+
+    def test_a_big_list_line_without_a_posting_kind_offers_new_and_expense_as_options_and_recommends_by_name(self):
+        """12-04（同 ERP 收单的「ERP 物料」题）：大存货表的按行题也直接列「新建存货」「记费用」；品名配得上费用科目推荐「记费用」。"""
+        products = [{"code": f"P{n:03d}", "name": f"สินค้า {n}"} for n in range(30)]
+        line = {"kind": "item", "subject": "purchase|0105555000011|freight", "label": "ค่าขนส่งสินค้า", "current": "",
+                "expense": True}
+        module, _calls, patcher = load(needed=(line,), config={},
+                                       accounts=[{"code": "5340-01", "name": "ค่าขนส่ง", "type": "5"}])
+        self.addCleanup(patcher.stop)
+        with mock.patch.object(module, "_options", return_value=products):
+            item = {i["kind"]: i for i in module.document("h1")["items"]}["item"]
+        self.assertEqual([row["code"] for row in item["options"]], ["__new__", "__expense__"])
+        self.assertEqual((item["value"], item["source"]), ("__expense__", card.SUGGESTED))
 
     def test_a_small_list_puts_the_recommended_option_first_with_its_note(self):
         # 依据是共用层四语词条（按建议的来源，12-04），不再是建议的英文原句

@@ -46,6 +46,8 @@ class Base(unittest.TestCase):
         self.enterContext(patch.object(frappe, "get_all", create=True, side_effect=lambda doctype, **kw: list(self.written)))
         self.enterContext(patch.object(frappe, "throw", side_effect=lambda message, exc=frappe.ValidationError, **kw: (_ for _ in ()).throw(exc(message))))
         self.enterContext(patch("requests.sessions.Session.request", side_effect=AssertionError("External network forbidden")))
+        # 收单行推荐取的这家供应商行历史（一次 SQL，`operator._line_history`）：默认没有历史
+        self.enterContext(patch.object(operator, "_line_history", return_value={}))
 
     def get_value(self, doctype, name, fields=None, as_dict=False, **kwargs):
         if doctype == intake.DOCTYPE:
@@ -153,6 +155,25 @@ class Precheck(Base):
         with patch("pearnly_erp_portal.express.choices.chosen", return_value="transfer"):
             self.assertEqual(operator.intake_items("CO-1", decided, face)[0]["value"], "transfer")  # 这个对方记住的优先
 
+    def test_lines_and_the_warehouse_are_preselected_by_the_shared_dispatch(self):
+        """12-04 真机（运输费票「ค่าขนส่งสินค้า」）：ERP 物料题只有「新建并入库 · 推荐」和「其他」，没有「只记账」；两个仓都不推荐。
+        改经共用分派 `preselect.propose`（同 Cowork 存货对照题）：品名配得上费用科目推荐「只记账」、带依据；这家以前记过的按历史；
+        仓库推荐主仓（同 Express 多仓那一题）。只标推荐、不勾选。"""
+        doc = self.doc(lines=[{"decided": False, "item_type": "goods", "product": None}])
+        result = {**json.loads(doc.result), "lines": [{"description": "ค่าขนส่งสินค้า"}]}
+        chart = [{"code": "5340-01", "name": "ค่าขนส่ง", "type": "5"}, {"code": "1110-01", "name": "เงินสด", "type": "1"}]
+        with patch("pearnly_erp_portal.inventory.warehouses.names_of", return_value=["WH-1", "WH-2"]), \
+                patch("pearnly_erp_portal.inventory.warehouses.main_warehouse", return_value="WH-1"), \
+                patch.object(operator, "_intake_accounts", return_value=chart):
+            _payment, line, place = operator.intake_items("CO-1", doc, result)
+            self.assertEqual((line["value"], line["source"]), (operator.RECORD_ONLY, "suggested"))
+            self.assertEqual(line["options"][1], {"code": operator.RECORD_ONLY, "name": "Record only",
+                                                  "note": "express.precheck.note.accountName"})
+            self.assertEqual((place["value"], place["source"]), ("WH-1", "rule"))
+            with patch.object(operator, "_line_history", return_value={"ค่าขนส่งสินค้า": {"kind": "goods", "product": "P-9"}}):
+                _payment, line, _place = operator.intake_items("CO-1", doc, result)
+            self.assertEqual((line["value"], line["source"]), ("P-9", "history"))  # 历史优先于名称
+
     def test_a_search_only_item_question_keeps_its_search_and_preselect_for_the_before_start_card(self):
         """11-20 线上代录 H3：卡里有新物料行时，物料题（只能搜，没有选项）交给开始前卡片的 needed 丢了 search 与预选，
         前端只剩「其他」打字，交回的字服务端不认（417「请求无效」）。needed 带上 search、current 与预选的说法。"""
@@ -163,7 +184,9 @@ class Precheck(Base):
                 patch("pearnly_erp_portal.express.precheck.collect_form", side_effect=frappe.ValidationError("x")):
             row = operator._intake_precheck("CO-1", "I:LI-1")
         item = next(n for n in row["needed"] if n["kind"] == "item")
-        self.assertEqual((item["search"], item["current"], item["options"]), ("own_products", operator.card_new(), []))
+        self.assertEqual((item["search"], item["current"]), ("own_products", operator.card_new()))
+        # 「新建并入库」「只记账」是固定可点的选项（同 LINE 按行问的按钮，12-04 真机），「选已有」照旧走搜索
+        self.assertEqual([option["code"] for option in item["options"]], [operator.card_new(), operator.RECORD_ONLY])
         self.assertTrue(item["value_label"])
         self.assertNotIn("search", next(n for n in row["needed"] if n["kind"] == "location"))
         from pearnly_erp_portal.express import cc_tools

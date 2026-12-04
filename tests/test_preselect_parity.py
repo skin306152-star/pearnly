@@ -152,6 +152,59 @@ class Parity(base.PushModule):
         self.assertEqual(compared & (ERP_ONLY | COWORK_ONLY), set())
 
 
+class LineParity(base.PushModule):
+    """按行物料题（12-04 真机：运输费票卡上没有「只记账」）：ERP 收单的「ERP 物料」题（`operator.line_proposal`）与 Cowork 没声明过账
+    类型的行的存货对照题（`decide.proposal`）同一个分派。两边「只记账 / 记费用」的编码不同（ERP ``@record``、Cowork ``__expense__``），
+    比对时换成同一个记号。ERP 另有历史（这家这件以前记成什么）与识别出的服务行，Cowork 记过的是已定、不出题（有意不同）。"""
+    CHART = CHART + [{"code": "5340-01", "name": "ค่าขนส่ง", "type": "5"}]
+
+    def setUp(self):
+        super().setUp()
+        from pearnly_erp_portal.express import operator
+        self.operator = operator
+        self.cowork = cowork()
+
+    def both(self, description, seller):
+        erp = self.operator.line_proposal({"kind": "item", "subject": "erp-intake:LI-1:0", "label": description}, "purchase",
+                                          {"supplier_name": seller}, self.CHART)
+        theirs = self.cowork.proposal({"kind": "item", "subject": f"purchase|{TAX}|x", "label": description, "expense": True},
+                                      fields={"seller_name": seller}, direction="purchase", accounts=self.CHART)
+        same = lambda found: (("EXPENSE" if found[0] in (self.operator.RECORD_ONLY, "__expense__") else found[0]),) + found[1:]
+        return same(erp), same(theirs)
+
+    def test_the_line_recommendation_is_the_same_on_both_products(self):
+        for description, seller, expected in (("ค่าขนส่งสินค้า", "บริษัท ก", ("EXPENSE", card.SUGGESTED, preselect.NOTE_ACCOUNT_NAME)),
+                                              ("สินค้า X100", "ร้าน ข", ("__new__", card.RULE, preselect.NOTE_NOT_IN_BOOK)),
+                                              ("ดีเซล", "ปตท.", ("EXPENSE", card.SUGGESTED, preselect.NOTE_ACCOUNT_NAME))):
+            with self.subTest(description=description):
+                erp, theirs = self.both(description, seller)
+                self.assertEqual(erp, theirs)
+                self.assertEqual(erp, expected)
+
+    def test_history_comes_before_the_name_and_a_declared_stock_line_stays_new(self):
+        found = preselect.propose({"kind": "item", "subject": "s", "label": "ค่าขนส่งสินค้า"}, line="ค่าขนส่งสินค้า",
+                                  accounts=self.CHART, expense="@record", line_history={"kind": "goods", "product": "P-9"})
+        self.assertEqual(found, ("P-9", card.HISTORY, preselect.NOTE_HISTORY))
+        declared = self.cowork.proposal({"kind": "item", "subject": "s", "label": "ค่าขนส่งสินค้า"}, fields={},
+                                        direction="purchase", accounts=self.CHART)
+        self.assertEqual(declared[0], "__new__")  # 声明了走库存的行没有「记费用」这个选项：照旧新建
+
+    def test_payment_falls_back_to_the_due_date_then_the_product_default(self):
+        """付款同一个分派：票面信号 → 到期日晚于单据日期 = 赊 → 产品口径兜底（ERP 采购 = 现金，Cowork 不给）。"""
+        methods = mock.patch.object(self.operator, "_methods", lambda direction: ("cash", "transfer"))  # LINE 付款方式表（要 requests）
+        methods.start()
+        self.addCleanup(methods.stop)
+        self.assertEqual(self.operator.payment_proposal("purchase", {"doc_date": "2026-10-02", "due_date": "2026-11-01"})[0],
+                         "credit")
+        self.assertEqual(self.operator.payment_proposal("purchase", {"doc_date": "2026-10-02"}), ("cash", card.RULE,
+                                                                                                    preselect.NOTE_RULE))
+        self.assertEqual(self.operator.payment_proposal("sales", {"doc_date": "2026-10-02"}), ("", "", ""))
+        cowork_due = self.cowork.proposal({"kind": "payment", "subject": "s"}, fields={"date": "2026-10-02",
+                                                                                       "due_date": "2026-11-01"}, direction="purchase")
+        self.assertEqual(cowork_due, ("credit", card.RULE, preselect.NOTE_RULE))
+        self.assertEqual(self.cowork.proposal({"kind": "payment", "subject": "s"}, fields={}, direction="purchase"), ("", "", ""))
+
+
 class OnlyThroughTheDispatch(unittest.TestCase):
     """产品代码里预选只经 `preselect.propose`（Cowork 经它的薄适配 `decide.proposal`）。"""
     RULES = {"party", "most_used", "vat", "vat_from_history", "payment", "refund_account", "vat_registered",
@@ -159,7 +212,8 @@ class OnlyThroughTheDispatch(unittest.TestCase):
     FILES = ("apps/pearnly_erp_portal/pearnly_erp_portal/express/precheck.py",
              "apps/pearnly_cowork/pearnly_cowork/assistant/precheck_source.py",
              "apps/pearnly_cowork/pearnly_cowork/push/application/service.py",
-             "apps/pearnly_cowork/pearnly_cowork/push/express/decide.py")
+             "apps/pearnly_cowork/pearnly_cowork/push/express/decide.py",
+             "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py")
 
     def test_products_call_no_single_preselect_rule_directly(self):
         for path in self.FILES:
