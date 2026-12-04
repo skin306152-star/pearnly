@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import dbf
 import pytest
 
-from companion import account_lock, dbf_schema as S, dbf_writer as W, worker
+from companion import account_lock, dbf_schema as S, dbf_writer as W, worker, write_retry
 from test_dbf_writer import _payload, _rows, datat  # noqa: F401  合成账套夹具与载荷
 
 EXPRESS_DOC = "RR581231-777"   # Express 里的人在我们写的同时保存的那张单
@@ -164,7 +164,7 @@ def test_a_number_taken_meanwhile_is_replanned_here_at_once(datat, monkeypatch, 
     calls, pauses = [], []
     results = iter([_number_taken(text), _number_taken(text), W.DbfWriteResult(True, docnum="IV0000135")])
     monkeypatch.setattr(W, "write_purchase", lambda payload, account_dir, **k: calls.append(1) or next(results))
-    monkeypatch.setattr(worker.time, "sleep", pauses.append)
+    monkeypatch.setattr(write_retry.time, "sleep", pauses.append)
     outcome, acks = _run(monkeypatch, datat, attended=False)
     assert outcome is None and acks == [{"ok": True, "docnum": "IV0000135"}]   # 一次回执，不回服务端歇 30 秒
     assert len(calls) == 3 and len(pauses) == 2 and all(1.0 <= p <= 3.0 for p in pauses)
@@ -173,9 +173,9 @@ def test_a_number_taken_meanwhile_is_replanned_here_at_once(datat, monkeypatch, 
 def test_quick_retries_stop_after_three_and_then_wait_for_the_server(datat, monkeypatch):
     calls = []
     monkeypatch.setattr(W, "write_purchase", lambda payload, account_dir, **k: calls.append(1) or _number_taken())
-    monkeypatch.setattr(worker.time, "sleep", lambda s: None)
+    monkeypatch.setattr(write_retry.time, "sleep", lambda s: None)
     outcome, acks = _run(monkeypatch, datat, attended=False)
-    assert len(calls) == 1 + worker.QUICK_RETRIES
+    assert len(calls) == 1 + write_retry.QUICK_RETRIES
     assert outcome == "waiting_lock" and acks[-1]["error_code"] == W.ERR_WAITING_LOCK
 
 
@@ -186,7 +186,7 @@ def test_quick_retries_stop_after_three_and_then_wait_for_the_server(datat, monk
 def test_other_waits_are_not_retried_here(datat, monkeypatch, text):
     calls = []
     monkeypatch.setattr(W, "write_purchase", lambda payload, account_dir, **k: calls.append(1) or _number_taken(text))
-    monkeypatch.setattr(worker.time, "sleep", lambda s: pytest.fail("must not wait here"))
+    monkeypatch.setattr(write_retry.time, "sleep", lambda s: pytest.fail("must not wait here"))
     outcome, _acks = _run(monkeypatch, datat, attended=False)
     assert len(calls) == 1 and outcome == "waiting_lock"
 
@@ -202,7 +202,7 @@ def test_only_the_last_attempts_unmarked_balances_go_back(datat, monkeypatch):
         return res
 
     monkeypatch.setattr(W, "write_purchase", write)
-    monkeypatch.setattr(worker.time, "sleep", lambda s: None)
+    monkeypatch.setattr(write_retry.time, "sleep", lambda s: None)
     seen = {}
     real = worker._push_meta
     monkeypatch.setattr(worker, "_push_meta", lambda res, *a, **k: seen.setdefault("meta", real(res, *a, **k)))
