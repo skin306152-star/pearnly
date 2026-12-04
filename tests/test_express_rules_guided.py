@@ -208,6 +208,31 @@ class NewPartyWritten(unittest.TestCase):
         self.assertEqual(choices.written_new_party({self.key: choices.NEW}, plain, "S1"), [])
 
 
+class RefusedPartyQuestion(unittest.TestCase):
+    """12-05：CC 桌面版按疑似重复拒写（服务端目录还没读回电脑那边刚建的相近档，写账规则判不出要问），这张单在所有人在场的入口都能当场
+    选「已有档 / 确认新建」：共用 `refused_party_question` 补出对方档题；选了按既有口径记住，重推的载荷照选的写。"""
+
+    def test_refused_dup_gets_the_party_question_and_answers_drive_the_next_payload(self):
+        fields = purchase(seller_tax="", seller_branch="00000")
+        config = {"reported_suppliers": [{"code": "S9", "name": NAME + " Group", "tax_id": "", "branch": ""},
+                                         {"code": "X1", "name": "Other", "tax_id": "", "branch": ""}]}
+        decided = resolve(fields, config=config)
+        self.assertNotIn("party", kinds(decided))  # 写账规则自己不问（不算疑似重复）
+        question = choices.refused_party_question(fields, "purchase", config, decided["applied"], decided["needed"])
+        self.assertEqual([o["code"] for o in question["options"]], ["S9", choices.NEW])  # 名称包含的在前，末尾新建
+        for answer, expected in (("S9", ("S9", None)), (choices.NEW, ("", True))):
+            again = resolve(fields, config=config, remembered={"party": {question["subject"]: answer}})
+            payload = {"direction": "purchase", "supplier": {"code": "", "name": NAME}}
+            choices.apply_to_payload(payload, again["applied"])
+            self.assertEqual((payload["supplier"]["code"], payload["supplier"].get("confirmed_new")), expected)
+            self.assertIsNone(choices.refused_party_question(fields, "purchase", config, again["applied"], again["needed"]))
+
+    def test_only_refusals_one_party_answer_fixes_are_listed(self):
+        from pearnly_core.cc_desktop.wire import ack_rules
+
+        self.assertTrue(choices.PARTY_REFUSALS <= ack_rules.NEEDS_PERSON_CODES)
+
+
 class A12SalesPayment(unittest.TestCase):
     def test_no_signal_is_asked_when_guided(self):
         self.assertNotIn("payment", kinds(resolve(sales(), "sales")))   # 以前：默认赊销 IV

@@ -1221,6 +1221,7 @@ def _assess(*, site_ok=True, capable=True, tier=None, text=True, needed=(), read
             "account_row": account, "invoice_date": dt.date.fromisoformat(fields["date"])},
         _document_block=lambda doc: None, _fixed=lambda *a: None,
         _company_rules=lambda *a: (None, True), _same_company=lambda *a: [], _apply_stock_group=lambda *a: None,
+        _refused=lambda doc: "",  # 上次拒写的码（12-05，对方档 / 存货科目组拒写后补题）
         _account_tax=lambda row: OWN, _loads=json.loads,
         _posting_decision=lambda doc, connection, row, kind, flat, direction, config, today, decide: (
             seen.setdefault("posting", (doc, connection, row, kind)) and (*posting, decide(posting[0]))),

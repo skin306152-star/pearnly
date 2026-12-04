@@ -332,3 +332,38 @@ Cowork 复核页默认值、ERP 卡上「已定」项改值。
 **闸门修复（12-05）**：回执改写「新建」对方的记忆改成加锁比对：ERP 加锁读出记成「新建」的那几项（`choices.locked_values`，`SELECT … FOR UPDATE`），
 只改此刻仍是「新建」的（`choices.replace`）；Cowork `push.choices.record` 新增 ``only_if``，加锁读出后仍是「新建」才改。同时来的回执、期间
 有人改选过的都不覆盖。口径判据「账套默认单别 HP 算现购」只判、不往载荷填默认值（不再写 ``or "RR"``）。
+
+### 真机（12-05，拼车窗口回报）
+
+真机记录 | cowork.line.postback.precheck | 2026-12-05 | fb63dcd5c | 三星 SM-A146P（LINE 中文）| 通过 | Cowork-test → 采购销售录入 → Express → 70EXP · 9.ข้อมูลทดสอบ → 进项 → 新卖方文具票 R7U-1204-01（1,500 + 105）→ 科目题第一个按钮推荐 วัสดุสิ้นเปลือง → 服务税口径题（权责 / 收付实现）选权责 → 付款赊账 → 中文复核卡保存 →「成功 · RR691204-004」→ Express 读回 70EXP\TEST APTRN RR691204-004 供应商 ว012 参考号 R7U-1204-01
+真机记录 | cowork.page.intake | 2026-12-05 | fb63dcd5c | 本机浏览器（Cowork-test 网页）| 通过 | 录入复核 R7T-1204-04 选择框三题：付款赊、科目 52-07-00-00、服务品口径权责 → 推送成功 ฿1,605
+
+ERP 多仓仓库题无推荐：通过（12-05，fb63dcd5c，มานะชัยบริการ 两仓，题上无推荐）。行 id 未指定，先记在这里，不算作某一行的真机记录。
+
+### 拒写后当场答的闭环（12-05，主会话定本批修）
+
+**现象**：CC 桌面版按「相似供应商」拒写（SUPPLIER_DUP_SUSPECTED）后，Cowork LINE 卡「编辑」进 LIFF 编辑页只有红字原因、没有选
+「该供应商 / 确认新供应商」的控件；网页录入工作台点 ยืนยัน 也不出选择框。原因：服务端目录还没读回电脑那边刚建的相近档，写账规则判不出要问，
+判定没有这一题，各入口也就没得选。
+
+**改法**
+- 共用 `choices.refused_party_question` + ``PARTY_REFUSALS``（疑似重复、同税号分店认不准，四个码）：上次以对方档拒写、这一轮写账规则没问
+  对方档时，补出对方档题——同税号的档 → 疑似重复判法 → 名称包含 → 都没有给整张对方表（大列表走搜索），末尾「新建」。归类键同 `resolve`，
+  答了按既有口径记住（选已有照档写；「新建」带 confirmed_new，账套里有了这一档后按档用、写成回执改记成码）。
+- Cowork `push.application.service._decisions(refused=)`：票上记的拒写码（`_refused`：最近一次没推出去时 ``[CODE] …``）交进来；准备推送、
+  复核页 / 录入工作台选择框（`choices_view`）、CC 卡 / LINE 出题 / 待处理（`precheck_source` 经 `_choices`）、自动推判定（`assess`）都经它，
+  所以这些入口都出这一题、自动推也停在「要人选」。
+- 同类：存货科目组不合格（STOCK_ACC_GROUP_UNFIT）拒写后，Cowork `_choices` 照样出存货科目组那一题（账套没记过组时），同 ERP。
+- ERP 原来就有（`api.blocked_needed` → `prepare.party_needed` / `group_needed` / `service_vat_needed`，单据页「选一次」、判定卡同一出口）。
+
+**桌面版「问一次就能写」的拒写码，拒写后能不能当场答**
+
+| 拒写码 | Cowork | ERP |
+|---|---|---|
+| SUPPLIER / CUSTOMER_DUP_SUSPECTED | 本批补（已做）：补出对方档题 | 已有（`party_needed`） |
+| SUPPLIER / CUSTOMER_BRANCH_AMBIGUOUS | 本批补（已做）：同上（同税号的档列出） | 已有 |
+| SERVICE_VAT_BASIS_CHOICE | 已有：12-04 起写账规则不分入口都问（服务端有口径串时）；主档没报口径串的旧版 CC 桌面版拒写后仍出不了题（服务端拿不到历史） | 已有（`service_vat_needed`） |
+| STOCK_ACC_GROUP_UNFIT | 本批补（已做）：照样出存货科目组题 | 已有（`group_needed`） |
+
+**没做到**：Cowork LINE 卡「编辑」进的 LIFF 编辑页本身仍不渲染选择题（那一页只改票面）；LINE 上当场答走「保存」→ 停在「要人选」→ 卡片
+出题（`line.ask` 同一份判定），或在网页待处理 / 复核页答。若要 LIFF 页里直接出选择框，要在 LIFF 编辑页接判定卡（另排）。

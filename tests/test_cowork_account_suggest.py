@@ -592,8 +592,8 @@ class PushService(unittest.TestCase):
         service.account_suggest = S
         return service
 
-    def _wired(self, service, needed):
-        doc = types.SimpleNamespace(name="H1", workspace="W1", client="")
+    def _wired(self, service, needed, **doc_extra):
+        doc = types.SimpleNamespace(name="H1", workspace="W1", client="", **doc_extra)
         loaded = types.SimpleNamespace(endpoint={"adapter": "express"}, doc=types.SimpleNamespace(name="C1"))
         fields = {"seller_name": "ศรีกรุง เครื่องเขียน", "seller_tax": "0105556012345"}
         facts = (types.SimpleNamespace(account_set=self.book), {}, fields, "purchase", {},
@@ -623,6 +623,18 @@ class PushService(unittest.TestCase):
                                           True)])
         self.assertEqual(self.commits, [1])  # 建了 / 了结了读历史的请求：当场提交（网页是 GET）
         self.assertNotIn("history", view)
+
+    def test_a_stock_group_refused_by_the_desktop_is_asked_again(self):
+        """12-05：上次 CC 桌面版以存货科目组不合格拒写（STOCK_ACC_GROUP_UNFIT），账套也没记过组：这一轮照样出存货科目组那一题（同 ERP）。"""
+        service = self._service({"state": "ready", "accounts": [], "changed": False})
+        self._wired(service, [], last_push_status="failed", last_push_reason="[STOCK_ACC_GROUP_UNFIT] unfit")
+        service.stock_acc_group = types.SimpleNamespace(
+            remembered_group=lambda config: "", fit_stock_acc_groups=lambda config: [{"acccod": "DM", "used_by": 3}],
+            REASON_ACC_GROUP_REQUIRED="stock_acc_group_required")
+        service.stock_groups = types.SimpleNamespace(label=lambda row: row["acccod"])
+        view = service.choices_view("H1", "C1", self.book, None)
+        self.assertEqual(view["stock_group"]["reason"], "stock_acc_group_required")
+        self.assertEqual([row["acccod"] for row in view["stock_group"]["groups"]], ["DM"])
 
     def test_history_still_being_read_is_reported_and_nothing_is_committed_without_a_change(self):
         service = self._service({"state": "reading", "accounts": [], "changed": False})
@@ -669,7 +681,7 @@ class PushDecisions(unittest.TestCase):
     FIELDS = {"seller_name": "ศรีกรุง เครื่องเขียน", "seller_tax": "0105556012345", "payment_status": "paid"}
 
     def decide(self, settled, remembered=None, fixed=None, chart=BLANK, accounts=None, since=None, chosen_at=None,
-               fields=None):
+               fields=None, refused=""):
         from test_cowork_push_fixed import _service, BOOK
 
         service, frappe_module, _calls = _service()
@@ -690,9 +702,19 @@ class PushDecisions(unittest.TestCase):
                                                      record=lambda *a: True,
                                                      chosen_at=lambda *a: self.chosen_asked.append(a) or chosen_at)
         return service._decisions("C1", BOOK, {}, dict(fields or self.FIELDS), "purchase", "service",
-                                  {"reported_accounts": chart}, {"mappings": {}}, fixed, since=since)
+                                  {"reported_accounts": chart}, {"mappings": {}}, fixed, since=since, refused=refused)
 
     SUBJECT = "purchase|0105556012345"
+
+    def test_a_party_refused_by_the_desktop_is_asked_again(self):
+        """12-05：上次 CC 桌面版按疑似重复拒写（SUPPLIER_DUP_SUSPECTED）：这一轮没问对方档时补出对方档题（选已有 / 确认新建），
+        复核页、录入工作台「ยืนยัน」、CC 卡、LINE 出题、待处理都按这份判定出题；别的拒写原因不补。"""
+        settled = {"code": "5320-01", "docs": 4, "last": "2026-10-02"}
+        asked = self.decide(settled, refused="SUPPLIER_DUP_SUSPECTED")
+        party = [item for item in asked["needed"] if item["kind"] == "party"]
+        self.assertEqual(len(party), 1)
+        self.assertEqual(party[0]["options"][-1], {"code": choice_rules.NEW})
+        self.assertNotIn("party", [item["kind"] for item in self.decide(settled, refused="PERIOD_LOCKED")["needed"]])
 
     def test_a_settled_account_is_used_without_asking(self):
         decision = self.decide({"code": "5320-01", "docs": 4, "last": "2026-10-02"})

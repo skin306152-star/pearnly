@@ -221,7 +221,7 @@ def prepare(history, connection, request_key, expected_history_version, expected
                                        selected['config'], preparation, fixed, **more,
                                        siblings=lambda: _same_company(loaded, target.account_set),
                                        account_row=lambda: _account_row(loaded, target),
-                                       since=getattr(doc, "creation", None)))
+                                       since=getattr(doc, "creation", None), refused=_refused(doc)))
     if decision["needed"]:
         masters = connections.ensure_account_masters(loaded.doc.name, target.account_set)
         wait = masters_wait(masters, decision["needed"])
@@ -474,7 +474,7 @@ def _company_rules(connection, account_set, account_row):
 
 
 def _decisions(connection, account_set, flat, fields, direction, posting_kind, config, preparation, fixed=None,
-               siblings=None, account_row=None, *, since=None, undeclared_lines=False):
+               siblings=None, account_row=None, *, since=None, undeclared_lines=False, refused=""):
     """这张票在这份账套里的选择（规则见 `push/express/choices.py`）：记过的套用，缺的列出来要人选。
 
     票上会计明确改过的付款方式按对方记下（「按对方记住会计第一次的选择」，用户 2026-09-28）。
@@ -500,6 +500,11 @@ def _decisions(connection, account_set, flat, fields, direction, posting_kind, c
         borrow=lambda remembered, receipts: _borrow_receipts(remembered, connection, siblings, receipts, config),
         settle=lambda needed: _settled_account(needed, connection, account_set, fields, config, fixed))
     applied = decision["applied"]
+    if refused in choice_rules.PARTY_REFUSALS:
+        # 上次 CC 桌面版以对方档拒写（疑似重复 / 分店认不准）：这一轮没问对方档就补出这一题，人当场选已有档或确认新建（12-05）
+        question = choice_rules.refused_party_question(fields, direction, config, applied, decision["needed"])
+        if question:
+            decision["needed"].append(question)
     if applied.get("account"):
         applied["account_from"] = _account_from(decision, connection, account_set, fields, direction, since, sources)
     remember = applied.pop("remember_payment", None)
@@ -513,6 +518,17 @@ def _decisions(connection, account_set, flat, fields, direction, posting_kind, c
         # 复核页这一行人选的仓：按这一行（同存货对照的键）记下，同一家同一样东西下回照它；整笔回滚的「只看」不落
         choice_store.record(connection, account_set, choice_rules.LOCATION, subject, picked["value"], picked["label"])
     return decision
+
+
+def _refused(doc) -> str:
+    """这张票上次写的时候 CC 桌面版拒写的码（票上记的原因 ``[CODE] …``）；已推出去 / 在途的不算。"""
+    import re
+
+    if str(getattr(doc, "last_push_status", "") or "") in ("success", "pending"):
+        return ""
+    # CC 桌面版回报的原因写成 ``[CODE] 原文``（同 `export_facts.reason_code` 认的第一种写法）
+    found = re.match(r"^\[([A-Za-z0-9_]+)\]", str(getattr(doc, "last_push_reason", "") or "").strip())
+    return found.group(1) if found else ""
 
 
 def _moment(value):
@@ -621,7 +637,7 @@ def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None):
         today,
         lambda kind, **more: _decisions(loaded.doc.name, target.account_set, flat, fields, direction, kind, config,
                                 preparation, fixed, **more, siblings=lambda: _same_company(loaded, target.account_set),
-                                account_row=lambda: _account_row(loaded, target)))
+                                account_row=lambda: _account_row(loaded, target), refused=_refused(doc)))
     trial = {}
     planned = None if decision["needed"] else _planned(doc, loaded, found, posting_kind, decision, today, trial=trial)
     frappe.db.rollback()  # 只是看：记付款方式的那一笔不在这里落
@@ -659,6 +675,11 @@ def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None):
         result["wait"] = wait
     if fixed:
         result["fixed"] = dict(fixed)  # 这张票已定的（定时任务默认处理），不再问
+    if not trial.get("stock_group") and _refused(doc) == "STOCK_ACC_GROUP_UNFIT" \
+            and not stock_acc_group.remembered_group(config) and stock_acc_group.fit_stock_acc_groups(config):
+        # 上次 CC 桌面版以存货科目组不合格拒写（服务端证明得了挂得最多的组合格、交给电脑，电脑照抄的组却不合格）：这一轮照样出存货
+        # 科目组那一题，人当场选一次（12-05，同 ERP `prepare.group_needed`）
+        trial["stock_group"] = stock_acc_group.REASON_ACC_GROUP_REQUIRED
     if trial.get("stock_group"):
         # 新建库存品挂哪个存货科目组还没定（`stock_acc_group.new_item_group` / 零主档那一档）：写账前置判定出题、LINE 保存兜底照它
         groups = stock_acc_group.fit_stock_acc_groups(config)

@@ -652,6 +652,34 @@ def _norm_match(name) -> str:
     return "".join(ch for ch in _strip_prename(name).lower() if ch.isalnum())
 
 
+# CC 桌面版写单时以对方档为由拒写、选一次对方档就能写的码（`cc_desktop.wire.ack_rules.NEEDS_PERSON_CODES` 里的那几个）
+PARTY_REFUSALS = frozenset({"SUPPLIER_DUP_SUSPECTED", "CUSTOMER_DUP_SUSPECTED", "SUPPLIER_BRANCH_AMBIGUOUS",
+                            "CUSTOMER_BRANCH_AMBIGUOUS"})
+
+
+def refused_party_question(fields, direction, config, applied, needed) -> Optional[Dict[str, Any]]:
+    """上次写这张单 CC 桌面版以对方档拒写了（:data:`PARTY_REFUSALS`：疑似重复、同税号分店认不准），这一轮写账规则却没问对方档
+    （服务端目录还没读回电脑那边刚建的相近档等）：补出对方档这一题——选已有档或确认新建（12-05，拒写后当场答的闭环）。选项：同税号的档，
+    没有按疑似重复的判法（`suspected_duplicates`），再没有按名称包含，都没有就整张对方表（大列表页面走搜索）；末尾「新建」。归类键同
+    `resolve` 记对方档的键，答了按既有口径记住（「新建」只到账套里有这一档为止，`_existing_party` / `written_new_party`）。
+    这一题已经在问、或对方档已定（记过的、来源单带码）回 None。"""
+    if "party" in (applied or {}) or any(item.get("kind") == "party" for item in needed or ()):
+        return None
+    name, tax, branch = _party(fields or {}, direction)
+    rows = [row for row in _rows((config or {}).get("reported_customers" if direction == "sales" else "reported_suppliers"))
+            if str(row.get("code") or "").strip()]
+    wanted = digits(tax)
+    similar = [row for row in rows if len(wanted) == 13 and digits(row.get("tax_id")) == wanted] \
+        or suspected_duplicates(rows, tax, name)
+    if not similar and norm_name(name):
+        similar = [row for row in rows if norm_name(name) in norm_name(row.get("name"))
+                   or (norm_name(row.get("name")) or "\0") in norm_name(name)]
+    options = [{"code": row["code"], "name": row.get("name") or "", "branch": branch5(row.get("branch"))}
+               for row in (similar or rows)[:2000]]
+    return {"kind": "party", "subject": party_subject(direction, tax, branch, name), "label": name,
+            "options": options + [{"code": NEW}], "current": ""}
+
+
 def written_new_party(remembered_party, payload, party_code) -> list:
     """CC 桌面版按「新建」写成了一张（载荷对方块带 ``confirmed_new``、回执带回实际用的码 ``party_code``）：这本账套记忆里同一对方
     记成「新建」的那几项 → ``[(归类键, 码)]``，调用方改记成这个码（两产品收写成回执时同调这里，12-04）。不改的话主档读回之前，
