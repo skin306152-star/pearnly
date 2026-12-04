@@ -702,7 +702,10 @@ def intake_items(company, doc, result) -> list:
         fixed = [{"code": card_new(), "name": _new_label(doc.direction)}, {"code": RECORD_ONLY, "name": _("Record only")}]
         items.append({**item, "value": value, "value_label": name, "source": source,
                       "options": [{**row, "note": _(note)} if note and row["code"] == value else row for row in fixed]})
-    moving = any(line and line.get("item_type", "goods") == "goods" for line in chosen.get("lines") or [])
+    # 没定的行（推荐只记账的也算）人可能选「新建并入库」，卡片不会为仓库再出一轮：同一轮就问仓（12-05 真机 R8T-1205-08：推荐只记账
+    # 的行改选新建并入库，没问仓、写进主仓）。定成只记账的行不问
+    moving = any(line and (not line.get("decided") or line.get("item_type", "goods") == "goods")
+                 for line in chosen.get("lines") or [])
     if moving and not chosen.get("warehouse"):
         from pearnly_core.write_precheck import preselect
 
@@ -809,6 +812,18 @@ def line_choice(company, direction, result, rows) -> dict:
 INTAKE_PAY = "erp-intake-pay:"
 PAYMENT_KIND = "intake_payment"
 NO_PAYMENT_TEXT = "Payment not chosen yet"
+NO_WAREHOUSE_TEXT = "Choose the warehouse"
+
+
+def _warehouse_missing(company, chosen) -> bool:
+    """有入库 / 出库行、这家公司有两个以上仓、记录上又没定仓：不交单（不让后面按主仓悄悄写，12-05 真机 HP691205-009），
+    留下等人选仓。单仓公司照旧（识别准备时已预填那一个仓）。"""
+    if chosen.get("warehouse") or not any(line and line.get("item_type", "goods") == "goods"
+                                          for line in chosen.get("lines") or []):
+        return False
+    from pearnly_erp_portal.inventory import warehouses
+
+    return len(warehouses.names_of(company, include_inactive=False)) >= 2
 
 
 def payment_subject(direction, result) -> str:
@@ -1173,6 +1188,9 @@ def _submit_intake(company, doc_id, answers=None, task=""):
             if any(line and not line.get("decided") for line in chosen.get("lines") or []):
                 frappe.db.commit()
                 return {"doc_id": doc_id, "status": "failed", "reason": _(UNDECIDED_LINES_TEXT)}
+            if _warehouse_missing(company, chosen):
+                frappe.db.commit()
+                return {"doc_id": doc_id, "status": "failed", "reason": _(NO_WAREHOUSE_TEXT)}
             if not settle_payment(company, row.name, record):
                 frappe.db.commit()
                 return {"doc_id": doc_id, "status": "failed", "reason": _(NO_PAYMENT_TEXT)}

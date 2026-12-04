@@ -428,6 +428,7 @@ def _push_document(ctx, doc_id) -> dict:
 
 UNDECIDED_LINES = "undecided_lines"
 PAYMENT_UNDECIDED = "payment_undecided"
+WAREHOUSE_UNDECIDED = "warehouse_undecided"
 
 
 def _choices(row) -> dict:
@@ -445,6 +446,8 @@ def _not_ready(row) -> str:
 
     if _lines_open(row):
         return UNDECIDED_LINES
+    if operator._warehouse_missing(row.company, _choices(row)):
+        return WAREHOUSE_UNDECIDED  # 多仓、有入库行、没定仓：不交，免得按主仓悄悄写（12-05 真机 HP691205-009）
     return "" if operator.settle_payment(row.company, row.name, row) else PAYMENT_UNDECIDED
 
 
@@ -454,6 +457,8 @@ def _held_text(row) -> str:
 
     if _lines_open(row):
         return _(operator.UNDECIDED_LINES_TEXT)
+    if operator._warehouse_missing(row.company, _choices(row)):
+        return _(operator.NO_WAREHOUSE_TEXT)
     return "" if _choices(row).get("payment_decided") else _(operator.NO_PAYMENT_TEXT)
 
 

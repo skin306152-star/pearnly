@@ -653,6 +653,33 @@ class AgreedPlanSettlesTheRecord(Base):
         self.assertTrue(chosen["payment_decided"])
         self.assertEqual(chosen["warehouse"], "WH-1")
 
+    def test_a_stock_line_without_a_warehouse_on_a_multi_warehouse_company_is_held(self):
+        # 12-05 真机 HP691205-009：多仓公司新物料选「新建并入库」、卡上没问仓，交单后按主仓写了。没仓不交，留下等人选仓
+        from pearnly_core.write_precheck import contracts as card_contracts
+
+        items = operator.intake_items("CO-1", self.record_doc, json.loads(self.record_doc.result))
+        card = card_contracts.merge([{"doc_id": "I:LI-1", "state": "check", "items": items}])
+        expanded, _errors = card_contracts.expand(card, card_contracts.defaults(card))
+        given = [{**row, "remember": False} for row in expanded["I:LI-1"] if row["kind"] != "location"]
+        with patch("pearnly_erp_portal.inventory.warehouses.names_of", return_value=["WH-1", "WH-2"]), \
+                patch.object(intake, "submit_chat") as chat:
+            results = operator.submit("CO-1", ["I:LI-1"], {"task": "T1"}, "PC-1", {"I:LI-1": given})
+        self.assertEqual(results, [{"doc_id": "I:LI-1", "status": "failed", "reason": operator.NO_WAREHOUSE_TEXT}])
+        chat.assert_not_called()
+
+    def test_an_undecided_line_recommended_record_only_still_brings_the_warehouse(self):
+        # 12-05 真机 R8T-1205-08：推荐只记账的未定行（行上类型记成服务）人可改选新建并入库，卡片不会为仓再出一轮：同一轮问仓
+        self.record_doc.line_choices = json.dumps({"lines": [{"item_type": "service", "product": None, "decided": False,
+                                                              "new": False}], "warehouse": None})
+        with patch("pearnly_erp_portal.inventory.warehouses.names_of", return_value=["WH-1", "WH-2"]):
+            items = operator.intake_items("CO-1", self.record_doc, json.loads(self.record_doc.result))
+        self.assertIn("location", [item["kind"] for item in items])
+        self.record_doc.line_choices = json.dumps({"lines": [{"item_type": "service", "product": None, "decided": True,
+                                                              "new": False}], "warehouse": None})
+        with patch("pearnly_erp_portal.inventory.warehouses.names_of", return_value=["WH-1", "WH-2"]):
+            items = operator.intake_items("CO-1", self.record_doc, json.loads(self.record_doc.result))
+        self.assertNotIn("location", [item["kind"] for item in items])  # 定成只记账的不问仓
+
     def test_without_the_agreed_proposals_the_record_is_still_held(self):
         # 没有写入计划同意过（不交预选）：照旧「行没定」留下，不悄悄按预选提交（主会话 11-16「点了才算」）
         with patch.object(intake, "submit_chat") as chat:

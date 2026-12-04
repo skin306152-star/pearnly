@@ -70,7 +70,7 @@ _module("pearnly_erp_portal.access")
 CAPABLE = {"purchase.write", "sales.write"}
 sys.modules["pearnly_erp_portal.access"].guard = _module("pearnly_erp_portal.access.guard", has=lambda capability: capability in CAPABLE)
 operator = _module("pearnly_erp_portal.express.operator", UNDECIDED_LINES_TEXT="Some lines have no product yet",
-                   NO_PAYMENT_TEXT="Payment not chosen yet")
+                   NO_PAYMENT_TEXT="Payment not chosen yet", NO_WAREHOUSE_TEXT="Choose the warehouse")
 _module("pearnly_core.assistant.files", attachment=lambda file_id: (f"{file_id}.pdf", b"%PDF"))
 import pearnly_core.assistant as _assistant  # noqa: E402
 _assistant.files = sys.modules["pearnly_core.assistant.files"]
@@ -144,6 +144,8 @@ class Base(unittest.TestCase):
         intake.submit_chat = self.submit
         operator._intake = lambda company, doc_id: self.records.get(doc_id.partition(":")[2]) if company == "CO-1" else None
         operator.settle_payment = lambda company, name, record=None: self.settled
+        self.no_warehouse = False
+        operator._warehouse_missing = lambda company, chosen: self.no_warehouse
         operator.uploads = lambda company, period, batches: {
             "LI-1": {"state": "done", "code": "", "documents": [{"doc_id": "I:LI-1"}, {"doc_id": "I:LI-2"}]},
             "LI-3": {"state": "reading", "code": ""}}
@@ -313,6 +315,14 @@ class Confirm(Base):
         self.assertEqual(SUBMITTED, [])
         [row] = G.result(CTX, ["I:LI-1"])["rows"]
         self.assertEqual((row["status"], row["reason_text"]), ("held", "未选付款方式"))  # 结果行可见
+
+    def test_a_stock_line_with_no_warehouse_is_held_not_written_to_the_main_one(self):
+        # 12-05 真机 HP691205-009：多仓公司新物料、卡上没问仓，提交后按主仓写了。没仓留下等人选
+        self.no_warehouse = True
+        self.records["LI-1"].line_choices = json.dumps({"lines": [{"decided": True, "item_type": "goods"}]})
+        [row] = G.confirm(CTX, ["I:LI-1"], "guide:RUN1:5")["docs"]
+        self.assertEqual((row["status"], row["reason"]), ("held", G.WAREHOUSE_UNDECIDED))
+        self.assertEqual(SUBMITTED, [])
 
     def test_an_undecided_line_and_a_refused_submission_hold_only_that_ticket(self):
         self.records["LI-2"] = Record({**self.records["LI-1"], "name": "LI-2",
