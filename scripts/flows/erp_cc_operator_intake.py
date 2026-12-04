@@ -202,6 +202,8 @@ def steps(params, camera_code=None):
          " failure=c.querySelector('[data-slot=\"cc-ask-failure\"]')?.innerText.trim()||''; if(answer||failure) break; "
          " const qn=c.querySelector('[data-slot=\"cc-askq-question\"]')?.innerText.trim()||''; "
          " const opts=[...c.querySelectorAll('[data-slot=\"cc-askq-option\"]')]; "
+         # 答的是哪一项在点之前记下（单选点了会换题 / 重绘，点后再找选中项找不到，12-04 main Flows）
+         " const pick=opts.find(o=>o.getAttribute('aria-checked')==='true')||opts[0]; const code=(pick?.innerText.trim()||'').split(/\\s/)[0]; "
          " if(opts.length&&!opts.some(o=>o.getAttribute('aria-checked')==='true')) opts[0].click(); "
          # 大列表（物料）只有「其他」搜索框：输入（空白）出候选，点第一条（不带搜索词时第一条是「新建」）
          " if(!opts.length){ const other=c.querySelector('[data-slot=\"cc-askq-other-option\"]'); if(other){ other.click(); await sleep(200); "
@@ -209,8 +211,8 @@ def steps(params, camera_code=None):
          "   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(box,' '); "
          "   box.dispatchEvent(new Event('input',{bubbles:true})); } "
          "   await until(()=>qa('[data-slot=\"cc-askq-choice\"]').length>0,80); qa('[data-slot=\"cc-askq-choice\"]')[0]?.click(); } } "
-         " await sleep(300); const on=opts.find(o=>o.getAttribute('aria-checked')==='true'); "
-         " asked.push({q: qn, options: opts.map(o=>o.innerText.trim()), picked: (on?.innerText.trim()||'').split(/\\s/)[0]}); const n=c.querySelector('[data-slot=\"cc-askq-next\"]'); if(!n||n.disabled) break; n.click(); "
+         " await sleep(300); "
+         " asked.push({q: qn, options: opts.map(o=>o.innerText.trim()), picked: code}); const n=c.querySelector('[data-slot=\"cc-askq-next\"]'); if(!n||n.disabled) break; n.click(); "
          " await until(()=>{const d=" + card + "; return !d || d.querySelector('[data-slot=\"cc-ask-answer\"],[data-slot=\"cc-ask-failure\"]') "
          "  || (d.querySelector('[data-slot=\"cc-askq-question\"]')?.innerText.trim()||'')!==qn;},80); await sleep(500); } "
          # 题全答完、票已就绪（12-03 operator-remembered-payment：答过 / 记住的付款不再问）：问答卡收起、换回开始前卡；
