@@ -146,6 +146,12 @@ class Collect(Precheck):
         other = next(row["code"] for row in shown["options"] if row["code"] != "52-08-00-00")
         self.assertEqual(self.precheck.save("CO-1", found, [{"kind": "account", "subject": account["subject"], "value": other}]), 1)
         self.assertEqual(choices.chosen("CO-1", "account", account["subject"]), other)
+        # 科目表多（「已定」项只给搜索、不带选项）且一遍就准备完（收齐没载账套资料）时改值也照记，不报请求无效（code-review 12-04）
+        found = self.collect(body)
+        with mock.patch.object(self.precheck, "SMALL", 1):
+            self.assertEqual(self.precheck.save("CO-1", found, [{"kind": "account", "subject": account["subject"],
+                                                                 "value": "52-08-00-00"}]), 1)
+        self.assertEqual(choices.chosen("CO-1", "account", account["subject"]), "52-08-00-00")
         # 判定时临时当作选过的值（预选、人刚答的）不算已定
         fake.STATE.db.table(choices.CHOICE).clear()
         assumed = self.collect(body, {"account": {account["subject"]: other}})

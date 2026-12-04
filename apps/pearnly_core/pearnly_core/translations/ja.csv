@@ -5,6 +5,7 @@
 A DMS customer reference is required before confirming or pushing,DMS顧客参照は確定または送信の前に必要です
 A DMS customer reference is required; otherwise this link means nothing,DMS顧客参照が必要です。なければこの紐付けは意味を持ちません
 A board instance is created only when this is on,有効にした時だけボードを作成します
+A computer can write it,書き込めるパソコンがあります
 A conversation cannot be moved to another company.,会話を別の会社に移すことはできません。
 A disabled operator cannot issue a bind code; enable them first,無効化中のオペレーターは連携コードを発行できません。先に有効化してください
 "A human-readable name, e.g. MR.ERP DMS",人が読むための名前（例: MR.ERP DMS）
@@ -18,6 +19,7 @@ Account With Write Access,書き込み権限のあるアカウント
 Account balance,口座残高
 Account created for this operator on this site. LINE only; not used for web sign-in and needs no password.,このサイトでこのオペレーター用に作成したアカウント。LINE専用で、Webログインには使わず、パスワード不要です。
 Account name,口座名義
+Account name matches,勘定科目名が一致
 Account number,口座番号
 Account set,帳簿
 Account set in use,会計データは使用中です
@@ -72,6 +74,7 @@ Back to home,ホームに戻る
 Balance,残高
 Balance after,変動後の残高
 Bank,銀行
+Basis used in this account set,この会計データの基準
 Batches and results of every recognition run,各認識バッチの記録と結果
 Begin typing for results.,入力すると結果が表示されます
 Billing,課金
@@ -343,6 +346,7 @@ Entering,入力中
 Error Message,エラーメッセージ
 Event ID,イベントID
 Exempt items,免税品の記帳
+Exempt items without VAT per line,免税商品は行ごとに非課税
 Expense,経費
 Expense / Item Category,費用・商品カテゴリ
 Expired,期限切れ
@@ -406,6 +410,7 @@ Grand Total,税込合計
 Guests are not allowed to upload files for {0} Doctype,ゲストは {0} にファイルをアップロードできません
 Guide,使い方
 HTTP Status,HTTPステータス
+Has taxed sales,課税売上あり
 Head Office,本店
 "Header and journal only, no stock",見出しと仕訳のみ、在庫に入れない
 Home,ホーム
@@ -511,6 +516,7 @@ Max Payload Version,最大ペイロードバージョン
 Max Retries,最大再試行
 Missing code or state,code または state がありません
 Month,月
+Most used fitting group in the account set,会計データで最も使われている適合グループ
 My Profile,個人プロフィール
 Name,名称
 Namespace is not allowed: {0},名前空間は許可されていません: {0}
@@ -564,6 +570,7 @@ Not connected,未接続
 Not done,未完了
 Not enough stock,在庫が足りません
 Not found,見つかりません
+Not in the account set yet,会計データにまだありません
 Not linked,未連携
 Not permitted,権限がありません
 Not posted,記帳されていません
@@ -588,6 +595,7 @@ Only an admin can manage the operator roster,オペレーター名簿を管理�
 Only confirmed documents can be queued for push,確定済みの伝票だけが送信キューに入れられます
 Only invoices in Thai baht can be sent to Express,Express に送れるのはタイバーツの伝票だけです
 Only invoices in Thai baht can be sent to MR.ERP,MR.ERP に送れるのはタイバーツの伝票だけです
+Only one with this tax number,この税番号はこの1件のみ
 Only the configuration was checked; the connection was not tested,設定のみ確認しました。接続はテストしていません
 Only the owner can manage it,責任者のみ管理可能
 Open View,開く画面
@@ -696,6 +704,7 @@ Reading companies and years from {0}…,{0} から会社と年度を読み込み
 Reading companies and years took too long. Please try again.,会社と年度の読み込みに時間がかかりすぎました。もう一度お試しください。
 Reason,理由
 Receipt Meta,受領メタ
+Receipts and simplified tax invoices are usually not claimed,レシートと簡易税票は通常控除しません
 Received,受領額
 Receiving account,入金勘定
 Recognition Raw,認識の生データ
@@ -852,6 +861,7 @@ Target ERP,連携先 ERP
 Task cost limit reached,このタスクの費用上限に達しました
 Task default,タスクの既定値
 Tax Return Drafts,税務申告の下書き
+Tax number and branch match,税番号と支店が一致
 Team,チーム
 Tenant boot data,このサイトの起動データ
 Test connection,接続テスト
@@ -1175,6 +1185,17 @@ connect.state.notConnected,未接続
 connect.title,DMSに接続
 connect.yes,はい
 e.g. Ming (sales),例：ミン（営業）
+express.precheck.note.accountName,勘定科目名が一致
+express.precheck.note.bookBasis,この会計データの基準
+express.precheck.note.mostUsedGroup,会計データで最も使われている適合グループ
+express.precheck.note.notInBook,会計データにまだありません
+express.precheck.note.onlyRecord,この税番号はこの1件のみ
+express.precheck.note.sameBranch,税番号と支店が一致
+express.precheck.note.splitExempt,免税商品は行ごとに非課税
+express.precheck.note.vatExpense,レシートと簡易税票は通常控除しません
+express.precheck.note.vatHistory,Express の過去伝票から
+express.precheck.note.vatSales,課税売上あり
+express.precheck.note.writable,書き込めるパソコンがあります
 google-auth is missing (the image should have it): {0},google-auth がありません（イメージには入っているはず）: {0}
 guide.business.collection,入金
 guide.business.purchase,仕入

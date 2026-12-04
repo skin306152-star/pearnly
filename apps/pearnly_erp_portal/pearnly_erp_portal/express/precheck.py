@@ -840,7 +840,11 @@ def save(company, found, answers, seen=None) -> int:
     （前一张已记下的跳过）。这张单此刻不再问的项（出题与记答案不同口径，或卡片过期：换了账套后不再问）整批拒、回「没记下」哪几题，
     不静默跳过（11-17 回归 erp.cc.operator.intake.sales）。回记了几项。"""
     seen = seen if seen is not None else set()
-    shown = decided_items(company, found.get("result"), found.get("data"))  # 卡上「已定」项改了值也照记（12-04）
+    data = found.get("data")
+    book = (found.get("result") or {}).get("book") or {}
+    if data is None and book.get("key"):
+        data = facts.load(book["key"])  # 一遍就准备完（全都记住了）时收齐没载账套资料：「已定」项改值要按科目表核（code-review 12-04）
+    shown = decided_items(company, found.get("result"), data)  # 卡上「已定」项改了值也照记（12-04）
     asked = {(item["kind"], item["subject"]): item for item in [*shown, *found["items"]]}
     checked, missed = [], []
     for answer in answers or ():  # 先全部核完再记：有一项不对，一项都不记
@@ -857,7 +861,7 @@ def save(company, found, answers, seen=None) -> int:
             if str(remembered or "") != str(answer.get("value") or ""):
                 missed.append(str(answer.get("label") or answer.get("subject") or answer.get("kind") or ""))
             continue
-        options = {row["code"]: row.get("name") or "" for row in full_options(item, found["data"])}
+        options = {row["code"]: row.get("name") or "" for row in full_options(item, data)}
         value = code_rules.choose(answer.get("value"), options)  # 复述时空白变了的编码换回主档原样
         if value not in options:
             frappe.throw(_("Invalid request"))

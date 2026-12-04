@@ -815,6 +815,7 @@ Express Root Key,คีย์โฟลเดอร์โปรแกรม Expre
 Express document,เลขที่เอกสาร Express
 Express has this account set open. It is sent automatically once Express is closed,Express กำลังเปิดชุดบัญชีนี้อยู่ ระบบจะส่งให้อัตโนมัติเมื่อปิด Express
 Express has this account set open. It is written automatically once Express is closed,Express กำลังเปิดชุดบัญชีนี้อยู่ ระบบจะบันทึกให้อัตโนมัติเมื่อปิด Express
+"Express kept this account set open, so it was not written",Express เปิดชุดบัญชีนี้ค้างไว้ จึงไม่ได้บันทึก
 Express record,ข้อมูลคู่ค้าใน Express
 External Docnum,เลขที่เอกสาร ERP
 Factor to Base,อัตราแปลงเป็นหน่วยฐาน
@@ -3654,6 +3655,7 @@ intake.agent.state.noWriter,ไม่มีคอมพิวเตอร์ท�
 intake.agent.state.offline,คอมพิวเตอร์ออฟไลน์
 intake.catalog.reload,อ่านใหม่
 intake.error.ACCOUNT_BUSY_LOCKED,Express กำลังเปิดชุดบัญชีนี้อยู่ ระบบจะบันทึกให้อัตโนมัติเมื่อปิด Express
+intake.error.ACCOUNT_BUSY_TOO_LONG,Express เปิดชุดบัญชีนี้ค้างไว้ จึงไม่ได้บันทึก
 intake.error.ACCOUNT_CODE_IS_STOCK_ITEM,รหัสบัญชีนี้เป็นรหัสสินค้าคงคลังใน Express แล้ว
 intake.error.ACCOUNT_COMPANY_MISMATCH,ชุดบัญชีที่เลือกเป็นของบริษัทอื่น กรุณาตรวจสอบชุดบัญชี
 intake.error.ACCOUNT_DIR_NOT_ALLOWED,CC เดสก์ท็อปไม่มีสิทธิ์บันทึกข้อมูลลงชุดบัญชีนี้ กรุณาตรวจสอบชุดบัญชีที่เลือกใน CC เดสก์ท็อป
@@ -4188,5 +4190,3 @@ workspace.tax_id_duplicate,เลขประจำตัวผู้เสี�
 {who} set the due date to {0},{who} ตั้งวันครบกำหนดเป็น {0}
 {who}'s automation: {0} {1},ระบบอัตโนมัติ ({who}): {0} {1}
 «{0}» starts {1} ({2}). Put the documents in {3} and make sure they are complete.,«{0}» จะเริ่ม{1} ({2}) กรุณาวางเอกสารไว้ใน {3} และตรวจสอบให้ครบถ้วน
-"Express kept this account set open, so it was not written",Express เปิดชุดบัญชีนี้ค้างไว้ จึงไม่ได้บันทึก
-intake.error.ACCOUNT_BUSY_TOO_LONG,Express เปิดชุดบัญชีนี้ค้างไว้ จึงไม่ได้บันทึก

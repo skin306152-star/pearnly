@@ -703,6 +703,7 @@ Express code,Express code
 "Express did not read back what was written, so it was undone. It is retried automatically","Express did not read back what was written, so it was undone. It is retried automatically"
 Express has this account set open. It is sent automatically once Express is closed,Express has this account set open. It is sent automatically once Express is closed
 Express has this account set open. It is written automatically once Express is closed,Express has this account set open. It is written automatically once Express is closed
+"Express kept this account set open, so it was not written","Express kept this account set open, so it was not written"
 External System Reference,External System Reference
 Factor to Base Unit,Factor to Base Unit
 Failed,Failed
@@ -2536,6 +2537,7 @@ express.comment.writtenAfterChange,Written to Express after the document changed
 express.comment.writtenEarlier,Written to Express by an earlier entry: {0}
 express.comment.writtenTwice,"Written to Express twice: earlier {0}, current {1}"
 express.error.ACCOUNT_BUSY_LOCKED,Express has this account set open. It is written automatically once Express is closed
+express.error.ACCOUNT_BUSY_TOO_LONG,"Express kept this account set open, so it was not written"
 express.error.ACCOUNT_CODE_IS_STOCK_ITEM,This account code is already a stock item code in Express
 express.error.ACCOUNT_COMPANY_MISMATCH,The chosen account set belongs to another company. Check the account set
 express.error.ACCOUNT_DIR_NOT_ALLOWED,CC Desktop is not allowed to write to this account set. Check the account set chosen in CC Desktop
@@ -2598,12 +2600,12 @@ express.error.UNIT_CHOICE,Unit not set
 express.error.UNIT_CODE_NOT_FOUND,Unit not found in Express
 express.error.VOID_DOCUMENT_CHANGED,This document was changed in Express. Check it in Express
 express.error.VOID_DOCUMENT_NOT_FOUND,This document is not in Express
+express.error.WRITE_UNDO_INCOMPLETE,The write failed and could not be fully undone
 express.error.already_collected,The invoice balance is less than the amount received
 express.error.cash_account_missing,No cash account is set in Express
 express.error.deposit_account_missing,Deposit is not set up for this account set
 express.error.invoice_not_found,The invoice is not in Express
 express.error.receipt_type_invalid,This receipt type has no usable account in Express
-express.error.WRITE_UNDO_INCOMPLETE,The write failed and could not be fully undone
 express.fail.amounts_not_consistent,Amounts do not add up
 express.fail.bad_or_missing_date,Document date missing or unreadable
 express.fail.credit_note,Credit notes need a person to post them in Express
@@ -3692,5 +3694,3 @@ void,void
 {who} restored this card,{who} restored this card
 {who} set the due date to {0},{who} set the due date to {0}
 {who}'s automation: {0} {1},{who}'s automation: {0} {1}
-"Express kept this account set open, so it was not written","Express kept this account set open, so it was not written"
-express.error.ACCOUNT_BUSY_TOO_LONG,"Express kept this account set open, so it was not written"

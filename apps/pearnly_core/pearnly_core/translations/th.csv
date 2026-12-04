@@ -5,6 +5,7 @@
 A DMS customer reference is required before confirming or pushing,ต้องมีรหัสอ้างอิงลูกค้า DMS ก่อนยืนยันหรือส่ง
 A DMS customer reference is required; otherwise this link means nothing,ต้องระบุรหัสอ้างอิงลูกค้า DMS
 A board instance is created only when this is on,สร้างกระดานเมื่อเปิดใช้งานเท่านั้น
+A computer can write it,มีเครื่องที่บันทึกได้
 A conversation cannot be moved to another company.,ไม่สามารถย้ายการสนทนาไปยังบริษัทอื่นได้
 A disabled operator cannot issue a bind code; enable them first,พนักงานที่ปิดใช้งานแล้วไม่สามารถสร้างรหัสผูกได้ กรุณาเปิดใช้งานก่อน
 "A human-readable name, e.g. MR.ERP DMS",ชื่อที่แสดง เช่น MR.ERP DMS
@@ -18,6 +19,7 @@ Account With Write Access,บัญชีที่มีสิทธิ์แก
 Account balance,ยอดคงเหลือในบัญชี
 Account created for this operator on this site. LINE only; not used for web sign-in and needs no password.,บัญชีที่สร้างให้พนักงานรายนี้บนเว็บไซต์นี้ ใช้เฉพาะกับ LINE ไม่ใช้เข้าสู่ระบบผ่านเว็บและไม่ต้องใช้รหัสผ่าน
 Account name,ชื่อบัญชี
+Account name matches,ชื่อบัญชีตรงกัน
 Account number,เลขที่บัญชี
 Account set,ชุดบัญชี
 Account set in use,ชุดบัญชีกำลังถูกใช้งาน
@@ -72,6 +74,7 @@ Back to home,กลับหน้าหลัก
 Balance,ยอดคงเหลือ
 Balance after,ยอดคงเหลือหลังเปลี่ยนแปลง
 Bank,ธนาคาร
+Basis used in this account set,เกณฑ์ที่ชุดบัญชีนี้ใช้
 Batches and results of every recognition run,บันทึกและผลลัพธ์ของการอ่านเอกสารแต่ละชุด
 Begin typing for results.,พิมพ์เพื่อแสดงผลลัพธ์
 Billing,การคิดค่าบริการ
@@ -343,6 +346,7 @@ Entering,กำลังบันทึก
 Error Message,ข้อความข้อผิดพลาด
 Event ID,Event ID
 Exempt items,สินค้ายกเว้นภาษี
+Exempt items without VAT per line,สินค้ายกเว้นภาษีไม่คิด VAT รายบรรทัด
 Expense,ค่าใช้จ่าย
 Expense / Item Category,หมวดค่าใช้จ่าย/สินค้า
 Expired,หมดอายุ
@@ -406,6 +410,7 @@ Grand Total,ยอดรวมทั้งสิ้น
 Guests are not allowed to upload files for {0} Doctype,ผู้เยี่ยมชมไม่สามารถอัปโหลดไฟล์ให้ {0} ได้
 Guide,คู่มือใช้งาน
 HTTP Status,สถานะ HTTP
+Has taxed sales,มียอดขายที่มีภาษี
 Head Office,สำนักงานใหญ่
 "Header and journal only, no stock",บันทึกหัวเอกสารและบัญชี ไม่เข้าสต็อก
 Home,หน้าหลัก
@@ -511,6 +516,7 @@ Max Payload Version,เวอร์ชันข้อมูลสูงสุด
 Max Retries,จำนวนครั้งลองใหม่สูงสุด
 Missing code or state,ขาด code หรือ state
 Month,เดือน
+Most used fitting group in the account set,กลุ่มที่ใช้มากที่สุดในชุดบัญชี
 My Profile,ข้อมูลส่วนตัว
 Name,ชื่อ
 Namespace is not allowed: {0},เนมสเปซที่ไม่อนุญาต: {0}
@@ -564,6 +570,7 @@ Not connected,ยังไม่เชื่อมต่อ
 Not done,ยังไม่เสร็จ
 Not enough stock,สต็อกไม่พอ
 Not found,ไม่พบ
+Not in the account set yet,ยังไม่มีในชุดบัญชี
 Not linked,ยังไม่ผูก
 Not permitted,ไม่ได้รับอนุญาต
 Not posted,ยังไม่บันทึกบัญชี
@@ -588,6 +595,7 @@ Only an admin can manage the operator roster,เฉพาะผู้ดูแ�
 Only confirmed documents can be queued for push,เฉพาะเอกสารที่ยืนยันแล้วเท่านั้นที่เข้าคิวส่งได้
 Only invoices in Thai baht can be sent to Express,ส่งเข้า Express ได้เฉพาะเอกสารสกุลเงินบาท
 Only invoices in Thai baht can be sent to MR.ERP,ส่งเข้า MR.ERP ได้เฉพาะเอกสารสกุลเงินบาท
+Only one with this tax number,เลขผู้เสียภาษีนี้มีเพียงรายเดียว
 Only the configuration was checked; the connection was not tested,ตรวจสอบเฉพาะการตั้งค่า ยังไม่ได้ทดสอบการเชื่อมต่อจริง
 Only the owner can manage it,เฉพาะผู้รับผิดชอบเท่านั้นที่จัดการได้
 Open View,มุมมองที่เปิด
@@ -696,6 +704,7 @@ Reading companies and years from {0}…,กำลังอ่านบริษ�
 Reading companies and years took too long. Please try again.,อ่านข้อมูลบริษัทและปีบัญชีหมดเวลา กรุณาลองใหม่
 Reason,สาเหตุ
 Receipt Meta,ข้อมูลผลตอบกลับ
+Receipts and simplified tax invoices are usually not claimed,ใบเสร็จและใบกำกับภาษีอย่างย่อโดยทั่วไปไม่ขอคืนภาษีซื้อ
 Received,จำนวนเงินที่ได้รับจริง
 Receiving account,บัญชีรับเงิน
 Recognition Raw,ผลลัพธ์ดิบจากการอ่านเอกสาร
@@ -852,6 +861,7 @@ Target ERP,ERP ปลายทาง
 Task cost limit reached,ถึงวงเงินค่าใช้จ่ายของงานแล้ว
 Task default,ค่าเริ่มต้นของงาน
 Tax Return Drafts,ร่างแบบยื่นภาษี
+Tax number and branch match,เลขผู้เสียภาษีและสาขาตรงกัน
 Team,จัดการทีมงาน
 Tenant boot data,ข้อมูลเริ่มต้นของเว็บไซต์นี้
 Test connection,ทดสอบการเชื่อมต่อ
@@ -1175,6 +1185,17 @@ connect.state.notConnected,ยังไม่เชื่อมต่อ
 connect.title,เชื่อมต่อ DMS
 connect.yes,ใช่
 e.g. Ming (sales),เช่น สมชาย (ฝ่ายขาย)
+express.precheck.note.accountName,ชื่อบัญชีตรงกัน
+express.precheck.note.bookBasis,เกณฑ์ที่ชุดบัญชีนี้ใช้
+express.precheck.note.mostUsedGroup,กลุ่มที่ใช้มากที่สุดในชุดบัญชี
+express.precheck.note.notInBook,ยังไม่มีในชุดบัญชี
+express.precheck.note.onlyRecord,เลขผู้เสียภาษีนี้มีเพียงรายเดียว
+express.precheck.note.sameBranch,เลขผู้เสียภาษีและสาขาตรงกัน
+express.precheck.note.splitExempt,สินค้ายกเว้นภาษีไม่คิด VAT รายบรรทัด
+express.precheck.note.vatExpense,ใบเสร็จและใบกำกับภาษีอย่างย่อโดยทั่วไปไม่ขอคืนภาษีซื้อ
+express.precheck.note.vatHistory,ตามเอกสารเดิมใน Express
+express.precheck.note.vatSales,มียอดขายที่มีภาษี
+express.precheck.note.writable,มีเครื่องที่บันทึกได้
 google-auth is missing (the image should have it): {0},ขาด google-auth (อิมเมจควรมีให้แล้ว): {0}
 guide.business.collection,รับชำระ
 guide.business.purchase,ซื้อ

@@ -5,6 +5,7 @@
 A DMS customer reference is required before confirming or pushing,确认或推送前必须有 DMS 客户引用
 A DMS customer reference is required; otherwise this link means nothing,DMS 客户引用不能为空
 A board instance is created only when this is on,启用后创建看板实例
+A computer can write it,有电脑能写入
 A conversation cannot be moved to another company.,对话不能移到其他公司。
 A disabled operator cannot issue a bind code; enable them first,已停用的操作员无法生成绑定码，请先启用
 "A human-readable name, e.g. MR.ERP DMS",显示名称，例如：MR.ERP DMS
@@ -18,6 +19,7 @@ Account With Write Access,有修改权限的账号
 Account balance,账户余额
 Account created for this operator on this site. LINE only; not used for web sign-in and needs no password.,本站点为该操作员创建的账号。仅用于 LINE，不用于网页登录，无需密码。
 Account name,收款户名
+Account name matches,科目名称对得上
 Account number,收款账号
 Account set,账套
 Account set in use,账套正在使用
@@ -72,6 +74,7 @@ Back to home,返回首页
 Balance,余额
 Balance after,变动后余额
 Bank,收款银行
+Basis used in this account set,此账套的口径
 Batches and results of every recognition run,每次识别批次的记录与结果
 Begin typing for results.,输入内容以显示结果
 Billing,计费
@@ -343,6 +346,7 @@ Entering,录入中
 Error Message,错误信息
 Event ID,事件 ID
 Exempt items,免税商品写法
+Exempt items without VAT per line,免税商品按行不计税
 Expense,费用
 Expense / Item Category,费用/物料类别
 Expired,已过期
@@ -406,6 +410,7 @@ Grand Total,价税合计
 Guests are not allowed to upload files for {0} Doctype,访客不能为 {0} 上传文件
 Guide,使用教程
 HTTP Status,HTTP 状态
+Has taxed sales,有含税销售
 Head Office,总部
 "Header and journal only, no stock",只记表头与分录，不入库
 Home,首页
@@ -511,6 +516,7 @@ Max Payload Version,最高载荷版本
 Max Retries,最大重试次数
 Missing code or state,缺少 code 或 state
 Month,月份
+Most used fitting group in the account set,账套里用得最多的合格组
 My Profile,个人信息
 Name,名称
 Namespace is not allowed: {0},不允许的命名空间：{0}
@@ -564,6 +570,7 @@ Not connected,未连接
 Not done,未完成
 Not enough stock,库存不够
 Not found,未找到
+Not in the account set yet,账套中未建
 Not linked,未绑定
 Not permitted,没有权限
 Not posted,没有入账
@@ -588,6 +595,7 @@ Only an admin can manage the operator roster,仅管理员可管理操作员名�
 Only confirmed documents can be queued for push,只有已确认的单据才能排队推送
 Only invoices in Thai baht can be sent to Express,仅泰铢发票可推送至 Express
 Only invoices in Thai baht can be sent to MR.ERP,仅泰铢发票可推送至 MR.ERP
+Only one with this tax number,此税号仅此一家
 Only the configuration was checked; the connection was not tested,仅检查了配置，未测试实际连通性
 Only the owner can manage it,仅责任人可管理
 Open View,打开视图
@@ -696,6 +704,7 @@ Reading companies and years from {0}…,正在从 {0} 读取公司和年度…
 Reading companies and years took too long. Please try again.,读取公司和年度超时，请重试。
 Reason,原因
 Receipt Meta,回执信息
+Receipts and simplified tax invoices are usually not claimed,小票、简易税票的税额一般不抵进项
 Received,实收金额
 Receiving account,收款科目
 Recognition Raw,识别原始输出
@@ -852,6 +861,7 @@ Target ERP,目标 ERP
 Task cost limit reached,已达本任务费用上限
 Task default,任务默认
 Tax Return Drafts,报税草稿
+Tax number and branch match,税号和分店都对得上
 Team,团队管理
 Tenant boot data,本站点启动数据
 Test connection,测试连接
@@ -1175,6 +1185,17 @@ connect.state.notConnected,未连接
 connect.title,连接 DMS
 connect.yes,是
 e.g. Ming (sales),如：阿明（销售）
+express.precheck.note.accountName,科目名称对得上
+express.precheck.note.bookBasis,此账套的口径
+express.precheck.note.mostUsedGroup,账套里用得最多的合格组
+express.precheck.note.notInBook,账套中未建
+express.precheck.note.onlyRecord,此税号仅此一家
+express.precheck.note.sameBranch,税号和分店都对得上
+express.precheck.note.splitExempt,免税商品按行不计税
+express.precheck.note.vatExpense,小票、简易税票的税额一般不抵进项
+express.precheck.note.vatHistory,按 Express 历史单据
+express.precheck.note.vatSales,有含税销售
+express.precheck.note.writable,有电脑能写入
 google-auth is missing (the image should have it): {0},缺少 google-auth（镜像里应已安装）：{0}
 guide.business.collection,收款
 guide.business.purchase,采购

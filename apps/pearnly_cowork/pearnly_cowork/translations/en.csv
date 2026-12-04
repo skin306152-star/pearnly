@@ -815,6 +815,7 @@ Express Root Key,Express Root Key
 Express document,Express document
 Express has this account set open. It is sent automatically once Express is closed,Express has this account set open. It is sent automatically once Express is closed
 Express has this account set open. It is written automatically once Express is closed,Express has this account set open. It is written automatically once Express is closed
+"Express kept this account set open, so it was not written","Express kept this account set open, so it was not written"
 Express record,Express record
 External Docnum,External Docnum
 Factor to Base,Factor to Base
@@ -3654,6 +3655,7 @@ intake.agent.state.noWriter,No computer can write
 intake.agent.state.offline,Computer offline
 intake.catalog.reload,Read again
 intake.error.ACCOUNT_BUSY_LOCKED,Express has this account set open. It is written automatically once Express is closed
+intake.error.ACCOUNT_BUSY_TOO_LONG,"Express kept this account set open, so it was not written"
 intake.error.ACCOUNT_CODE_IS_STOCK_ITEM,This account code is already a stock item code in Express
 intake.error.ACCOUNT_COMPANY_MISMATCH,The chosen account set belongs to another company. Check the account set
 intake.error.ACCOUNT_DIR_NOT_ALLOWED,CC Desktop is not allowed to write to this account set. Check the account set chosen in CC Desktop
@@ -4188,5 +4190,3 @@ workspace.tax_id_duplicate,This tax ID is already used by another company.
 {who} set the due date to {0},{who} set the due date to {0}
 {who}'s automation: {0} {1},{who}'s automation: {0} {1}
 «{0}» starts {1} ({2}). Put the documents in {3} and make sure they are complete.,«{0}» starts {1} ({2}). Put the documents in {3} and make sure they are complete.
-"Express kept this account set open, so it was not written","Express kept this account set open, so it was not written"
-intake.error.ACCOUNT_BUSY_TOO_LONG,"Express kept this account set open, so it was not written"

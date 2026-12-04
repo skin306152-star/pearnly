@@ -5,6 +5,7 @@
 A DMS customer reference is required before confirming or pushing,A DMS customer reference is required before confirming or pushing
 A DMS customer reference is required; otherwise this link means nothing,A DMS customer reference is required; otherwise this link means nothing
 A board instance is created only when this is on,A board instance is created only when this is on
+A computer can write it,A computer can write it
 A conversation cannot be moved to another company.,A conversation cannot be moved to another company.
 A disabled operator cannot issue a bind code; enable them first,A disabled operator cannot issue a bind code; enable them first
 "A human-readable name, e.g. MR.ERP DMS","A human-readable name, e.g. MR.ERP DMS"
@@ -18,6 +19,7 @@ Account With Write Access,Account With Write Access
 Account balance,Account balance
 Account created for this operator on this site. LINE only; not used for web sign-in and needs no password.,Account created for this operator on this site. LINE only; not used for web sign-in and needs no password.
 Account name,Account name
+Account name matches,Account name matches
 Account number,Account number
 Account set,Account set
 Account set in use,Account set in use
@@ -72,6 +74,7 @@ Back to home,Back to home
 Balance,Balance
 Balance after,Balance after
 Bank,Bank
+Basis used in this account set,Basis used in this account set
 Batches and results of every recognition run,Batches and results of every recognition run
 Begin typing for results.,Begin typing for results.
 Billing,Billing
@@ -343,6 +346,7 @@ Entering,Entering
 Error Message,Error Message
 Event ID,Event ID
 Exempt items,Exempt items
+Exempt items without VAT per line,Exempt items without VAT per line
 Expense,Expense
 Expense / Item Category,Expense / Item Category
 Expired,Expired
@@ -405,6 +409,7 @@ Grand Total,Grand Total
 Guests are not allowed to upload files for {0} Doctype,Guests are not allowed to upload files for {0} Doctype
 Guide,Guide
 HTTP Status,HTTP Status
+Has taxed sales,Has taxed sales
 Head Office,Head Office
 "Header and journal only, no stock","Header and journal only, no stock"
 Home,Home
@@ -510,6 +515,7 @@ Max Payload Version,Max Payload Version
 Max Retries,Max Retries
 Missing code or state,Missing code or state
 Month,Month
+Most used fitting group in the account set,Most used fitting group in the account set
 My Profile,My Profile
 Name,Name
 Namespace is not allowed: {0},Namespace is not allowed: {0}
@@ -563,6 +569,7 @@ Not connected,Not connected
 Not done,Not done
 Not enough stock,Not enough stock
 Not found,Not found
+Not in the account set yet,Not in the account set yet
 Not linked,Not linked
 Not permitted,Not permitted
 Not posted,Not posted
@@ -586,6 +593,7 @@ Only an admin can manage the operator roster,Only an admin can manage the operat
 Only confirmed documents can be queued for push,Only confirmed documents can be queued for push
 Only invoices in Thai baht can be sent to Express,Only invoices in Thai baht can be sent to Express
 Only invoices in Thai baht can be sent to MR.ERP,Only invoices in Thai baht can be sent to MR.ERP
+Only one with this tax number,Only one with this tax number
 Only the configuration was checked; the connection was not tested,Only the configuration was checked; the connection was not tested
 Only the owner can manage it,Only the owner can manage it
 Open View,Open View
@@ -694,6 +702,7 @@ Reading companies and years from {0}…,Reading companies and years from {0}…
 Reading companies and years took too long. Please try again.,Reading companies and years took too long. Please try again.
 Reason,Reason
 Receipt Meta,Receipt Meta
+Receipts and simplified tax invoices are usually not claimed,Receipts and simplified tax invoices are usually not claimed
 Received,Received
 Receiving account,Receiving account
 Recognition Raw,Recognition Raw
@@ -850,6 +859,7 @@ Target ERP,Target ERP
 Task cost limit reached,Task cost limit reached
 Task default,Task default
 Tax Return Drafts,Tax Return Drafts
+Tax number and branch match,Tax number and branch match
 Team,Team
 Tenant boot data,Tenant boot data
 Test connection,Test connection
@@ -1173,6 +1183,17 @@ connect.state.notConnected,Not connected
 connect.title,Connect DMS
 connect.yes,Yes
 e.g. Ming (sales),e.g. Ming (sales)
+express.precheck.note.accountName,Account name matches
+express.precheck.note.bookBasis,Basis used in this account set
+express.precheck.note.mostUsedGroup,Most used fitting group in the account set
+express.precheck.note.notInBook,Not in the account set yet
+express.precheck.note.onlyRecord,Only one with this tax number
+express.precheck.note.sameBranch,Tax number and branch match
+express.precheck.note.splitExempt,Exempt items without VAT per line
+express.precheck.note.vatExpense,Receipts and simplified tax invoices are usually not claimed
+express.precheck.note.vatHistory,From Express history
+express.precheck.note.vatSales,Has taxed sales
+express.precheck.note.writable,A computer can write it
 google-auth is missing (the image should have it): {0},google-auth is missing (the image should have it): {0}
 guide.business.collection,Collection
 guide.business.purchase,Purchases

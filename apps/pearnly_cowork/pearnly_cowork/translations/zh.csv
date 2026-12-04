@@ -815,6 +815,7 @@ Express Root Key,Express 程序目录键
 Express document,Express 单号
 Express has this account set open. It is sent automatically once Express is closed,Express 正在使用此账套，关闭后将自动推送
 Express has this account set open. It is written automatically once Express is closed,Express 正在使用此账套，关闭后将自动写入
+"Express kept this account set open, so it was not written",Express 一直开着此账套，未写入
 Express record,Express 对应档案
 External Docnum,ERP 凭证号
 Factor to Base,换算系数
@@ -3654,6 +3655,7 @@ intake.agent.state.noWriter,没有能写的电脑
 intake.agent.state.offline,电脑离线
 intake.catalog.reload,重新读取
 intake.error.ACCOUNT_BUSY_LOCKED,Express 正在使用此账套，关闭后将自动写入
+intake.error.ACCOUNT_BUSY_TOO_LONG,Express 一直开着此账套，未写入
 intake.error.ACCOUNT_CODE_IS_STOCK_ITEM,此科目码已是 Express 库存品的编码
 intake.error.ACCOUNT_COMPANY_MISMATCH,所选账套属于其他公司，请核对账套
 intake.error.ACCOUNT_DIR_NOT_ALLOWED,CC 桌面版没有此账套的写入权限，请检查 CC 桌面版所选账套
@@ -4188,5 +4190,3 @@ workspace.tax_id_duplicate,该税号已被其他公司使用。
 {who} set the due date to {0},{who} 将到期日设为 {0}
 {who}'s automation: {0} {1},自动化（{who}）：{0} {1}
 «{0}» starts {1} ({2}). Put the documents in {3} and make sure they are complete.,「{0}」{1} 开始（{2}）。请将资料放入 {3}，确保资料齐全。
-"Express kept this account set open, so it was not written",Express 一直开着此账套，未写入
-intake.error.ACCOUNT_BUSY_TOO_LONG,Express 一直开着此账套，未写入

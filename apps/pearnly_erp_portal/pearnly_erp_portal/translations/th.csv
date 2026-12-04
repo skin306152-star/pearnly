@@ -703,6 +703,7 @@ Express code,รหัส Express
 "Express did not read back what was written, so it was undone. It is retried automatically",ข้อมูลที่ตรวจสอบหลังบันทึกไม่ตรงกัน ระบบยกเลิกรายการแล้วและจะลองใหม่อัตโนมัติ
 Express has this account set open. It is sent automatically once Express is closed,Express กำลังเปิดชุดบัญชีนี้อยู่ ระบบจะส่งให้อัตโนมัติเมื่อปิด Express
 Express has this account set open. It is written automatically once Express is closed,Express กำลังเปิดชุดบัญชีนี้อยู่ ระบบจะบันทึกให้อัตโนมัติเมื่อปิด Express
+"Express kept this account set open, so it was not written",Express เปิดชุดบัญชีนี้ค้างไว้ จึงไม่ได้บันทึก
 External System Reference,รหัสอ้างอิงระบบภายนอก
 Factor to Base Unit,ตัวคูณแปลงเป็นหน่วยฐาน
 Failed,ไม่สำเร็จ
@@ -2536,6 +2537,7 @@ express.comment.writtenAfterChange,บันทึกเข้า Express หล
 express.comment.writtenEarlier,รายการก่อนหน้าบันทึกเข้า Express แล้ว: {0}
 express.comment.writtenTwice,บันทึกเข้า Express สองครั้ง: ก่อนหน้า {0} ปัจจุบัน {1}
 express.error.ACCOUNT_BUSY_LOCKED,Express กำลังเปิดชุดบัญชีนี้อยู่ ระบบจะบันทึกให้อัตโนมัติเมื่อปิด Express
+express.error.ACCOUNT_BUSY_TOO_LONG,Express เปิดชุดบัญชีนี้ค้างไว้ จึงไม่ได้บันทึก
 express.error.ACCOUNT_CODE_IS_STOCK_ITEM,รหัสบัญชีนี้เป็นรหัสสินค้าคงคลังใน Express แล้ว
 express.error.ACCOUNT_COMPANY_MISMATCH,ชุดบัญชีที่เลือกเป็นของบริษัทอื่น กรุณาตรวจสอบชุดบัญชี
 express.error.ACCOUNT_DIR_NOT_ALLOWED,CC เดสก์ท็อปไม่มีสิทธิ์บันทึกข้อมูลลงชุดบัญชีนี้ กรุณาตรวจสอบชุดบัญชีที่เลือกใน CC เดสก์ท็อป
@@ -2598,12 +2600,12 @@ express.error.UNIT_CHOICE,ยังไม่ได้กำหนดหน่ว
 express.error.UNIT_CODE_NOT_FOUND,ไม่พบหน่วยนับนี้ใน Express
 express.error.VOID_DOCUMENT_CHANGED,เอกสารนี้ถูกแก้ไขใน Express แล้ว กรุณาตรวจสอบใน Express
 express.error.VOID_DOCUMENT_NOT_FOUND,ไม่พบเอกสารนี้ใน Express
+express.error.WRITE_UNDO_INCOMPLETE,บันทึกไม่สำเร็จและยกเลิกได้ไม่ครบ
 express.error.already_collected,ยอดคงค้างของใบกำกับน้อยกว่ายอดรับชำระ
 express.error.cash_account_missing,ยังไม่ได้ตั้งบัญชีเงินสดใน Express
 express.error.deposit_account_missing,ชุดบัญชีนี้ยังไม่ได้ตั้งบัญชีเงินมัดจำ
 express.error.invoice_not_found,ไม่พบใบกำกับนี้ใน Express
 express.error.receipt_type_invalid,ประเภทการรับชำระนี้ไม่มีบัญชีที่ใช้ได้ใน Express
-express.error.WRITE_UNDO_INCOMPLETE,บันทึกไม่สำเร็จและยกเลิกได้ไม่ครบ
 express.fail.amounts_not_consistent,ยอดรวมไม่ตรงกัน
 express.fail.bad_or_missing_date,ไม่มีวันที่เอกสารหรืออ่านไม่ได้
 express.fail.credit_note,ใบลดหนี้ต้องบันทึกใน Express ด้วยตนเอง
@@ -3692,5 +3694,3 @@ void,ยกเลิกแล้ว
 {who} restored this card,{who} กู้คืนการ์ดนี้
 {who} set the due date to {0},{who} ตั้งวันครบกำหนดเป็น {0}
 {who}'s automation: {0} {1},ระบบอัตโนมัติ ({who}): {0} {1}
-"Express kept this account set open, so it was not written",Express เปิดชุดบัญชีนี้ค้างไว้ จึงไม่ได้บันทึก
-express.error.ACCOUNT_BUSY_TOO_LONG,Express เปิดชุดบัญชีนี้ค้างไว้ จึงไม่ได้บันทึก

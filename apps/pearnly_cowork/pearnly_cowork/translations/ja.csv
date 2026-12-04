@@ -815,6 +815,7 @@ Express Root Key,Express プログラムフォルダーキー
 Express document,Express 伝票番号
 Express has this account set open. It is sent automatically once Express is closed,Express でこの会計データが開かれています。Express を閉じると自動で送信されます
 Express has this account set open. It is written automatically once Express is closed,Express でこの会計データが開かれています。Express を閉じると自動で書き込まれます
+"Express kept this account set open, so it was not written",Express でこの会計データが開かれたままのため、書き込めませんでした
 Express record,Express の取引先
 External Docnum,ERP伝票番号
 Factor to Base,基準単位換算係数
@@ -3654,6 +3655,7 @@ intake.agent.state.noWriter,書き込めるパソコンがありません
 intake.agent.state.offline,パソコンがオフライン
 intake.catalog.reload,再読み込み
 intake.error.ACCOUNT_BUSY_LOCKED,Express でこの会計データが開かれています。Express を閉じると自動で書き込まれます
+intake.error.ACCOUNT_BUSY_TOO_LONG,Express でこの会計データが開かれたままのため、書き込めませんでした
 intake.error.ACCOUNT_CODE_IS_STOCK_ITEM,この勘定コードは Express の在庫品コードです
 intake.error.ACCOUNT_COMPANY_MISMATCH,選んだ会計データは別の会社のものです。会計データを確認してください
 intake.error.ACCOUNT_DIR_NOT_ALLOWED,CC デスクトップはこの会計データに書き込めません。CC デスクトップの会計データ設定を確認してください
@@ -4188,5 +4190,3 @@ workspace.tax_id_duplicate,この納税者番号は既に別の会社で使用�
 {who} set the due date to {0},{who} が期日を {0} に設定しました
 {who}'s automation: {0} {1},自動化（{who}）：{0} {1}
 «{0}» starts {1} ({2}). Put the documents in {3} and make sure they are complete.,「{0}」は{1}に開始します（{2}）。{3} に書類を入れ、漏れがないか確認してください。
-"Express kept this account set open, so it was not written",Express でこの会計データが開かれたままのため、書き込めませんでした
-intake.error.ACCOUNT_BUSY_TOO_LONG,Express でこの会計データが開かれたままのため、書き込めませんでした

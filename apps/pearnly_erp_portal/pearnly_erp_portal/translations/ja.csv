@@ -703,6 +703,7 @@ Express code,Express コード
 "Express did not read back what was written, so it was undone. It is retried automatically",書き込み後の確認が合わず元に戻しました。自動で再試行します
 Express has this account set open. It is sent automatically once Express is closed,Express でこの会計データが開かれています。Express を閉じると自動で送信されます
 Express has this account set open. It is written automatically once Express is closed,Express でこの会計データが開かれています。Express を閉じると自動で書き込まれます
+"Express kept this account set open, so it was not written",Express でこの会計データが開かれたままのため、書き込めませんでした
 External System Reference,外部システム参照
 Factor to Base Unit,基準単位への換算係数
 Failed,失敗
@@ -2536,6 +2537,7 @@ express.comment.writtenAfterChange,書類の変更後に Express に書き込ま
 express.comment.writtenEarlier,以前の書き込みが Express に記録されました：{0}
 express.comment.writtenTwice,Express に2回書き込まれました：以前 {0}、現在 {1}
 express.error.ACCOUNT_BUSY_LOCKED,Express でこの会計データが開かれています。Express を閉じると自動で書き込まれます
+express.error.ACCOUNT_BUSY_TOO_LONG,Express でこの会計データが開かれたままのため、書き込めませんでした
 express.error.ACCOUNT_CODE_IS_STOCK_ITEM,この勘定コードは Express の在庫品コードです
 express.error.ACCOUNT_COMPANY_MISMATCH,選んだ会計データは別の会社のものです。会計データを確認してください
 express.error.ACCOUNT_DIR_NOT_ALLOWED,CC デスクトップはこの会計データに書き込めません。CC デスクトップの会計データ設定を確認してください
@@ -2598,12 +2600,12 @@ express.error.UNIT_CHOICE,単位が未設定です
 express.error.UNIT_CODE_NOT_FOUND,Express にこの単位がありません
 express.error.VOID_DOCUMENT_CHANGED,この伝票は Express で変更されています。Express で確認してください
 express.error.VOID_DOCUMENT_NOT_FOUND,この伝票は Express にありません
+express.error.WRITE_UNDO_INCOMPLETE,書き込みに失敗し、元に戻しきれませんでした。Express で確認してください
 express.error.already_collected,請求書の残高が入金額より少ないです
 express.error.cash_account_missing,Express に現金勘定が設定されていません
 express.error.deposit_account_missing,この帳簿には手付金科目がありません
 express.error.invoice_not_found,この請求書は Express にありません
 express.error.receipt_type_invalid,この入金方法には Express で使える勘定科目がありません
-express.error.WRITE_UNDO_INCOMPLETE,書き込みに失敗し、元に戻しきれませんでした。Express で確認してください
 express.fail.amounts_not_consistent,金額が合いません
 express.fail.bad_or_missing_date,伝票日付がないか読み取れません
 express.fail.credit_note,返品・値引伝票は Express で手動で処理してください
@@ -3692,5 +3694,3 @@ void,取消済み
 {who} restored this card,{who} がこのカードを復元しました
 {who} set the due date to {0},{who} が期日を {0} に設定しました
 {who}'s automation: {0} {1},自動化（{who}）：{0} {1}
-"Express kept this account set open, so it was not written",Express でこの会計データが開かれたままのため、書き込めませんでした
-express.error.ACCOUNT_BUSY_TOO_LONG,Express でこの会計データが開かれたままのため、書き込めませんでした

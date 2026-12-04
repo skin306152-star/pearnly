@@ -703,6 +703,7 @@ Express code,Express 编码
 "Express did not read back what was written, so it was undone. It is retried automatically",写入后校验不一致，已撤回，将自动重试
 Express has this account set open. It is sent automatically once Express is closed,Express 正在使用此账套，关闭后将自动推送
 Express has this account set open. It is written automatically once Express is closed,Express 正在使用此账套，关闭后将自动写入
+"Express kept this account set open, so it was not written",Express 一直开着此账套，未写入
 External System Reference,外部系统引用
 Factor to Base Unit,换算到库存单位的系数
 Failed,失败
@@ -2536,6 +2537,7 @@ express.comment.writtenAfterChange,单据变更后写进了 Express：{0}
 express.comment.writtenEarlier,之前的写入已写进 Express：{0}
 express.comment.writtenTwice,两次写进了 Express：之前 {0}，当前 {1}
 express.error.ACCOUNT_BUSY_LOCKED,Express 正在使用此账套，关闭后将自动写入
+express.error.ACCOUNT_BUSY_TOO_LONG,Express 一直开着此账套，未写入
 express.error.ACCOUNT_CODE_IS_STOCK_ITEM,此科目码已是 Express 库存品的编码
 express.error.ACCOUNT_COMPANY_MISMATCH,所选账套属于其他公司，请核对账套
 express.error.ACCOUNT_DIR_NOT_ALLOWED,CC 桌面版没有此账套的写入权限，请检查 CC 桌面版所选账套
@@ -2598,12 +2600,12 @@ express.error.UNIT_CHOICE,单位未定
 express.error.UNIT_CODE_NOT_FOUND,Express 中没有此单位
 express.error.VOID_DOCUMENT_CHANGED,此单在 Express 中已被修改，请在 Express 中核对
 express.error.VOID_DOCUMENT_NOT_FOUND,Express 中找不到此单
+express.error.WRITE_UNDO_INCOMPLETE,写入失败，未能完全撤回
 express.error.already_collected,发票余额少于本次收款
 express.error.cash_account_missing,Express 未设置现金科目
 express.error.deposit_account_missing,此账套未设置定金科目
 express.error.invoice_not_found,Express 中没有此发票
 express.error.receipt_type_invalid,此收款方式在 Express 中没有可用科目
-express.error.WRITE_UNDO_INCOMPLETE,写入失败，未能完全撤回
 express.fail.amounts_not_consistent,金额合计不一致
 express.fail.bad_or_missing_date,单据日期缺失或无法识别
 express.fail.credit_note,贷项通知单需在 Express 中人工处理
@@ -3692,5 +3694,3 @@ void,已作废
 {who} restored this card,{who} 恢复了此卡片
 {who} set the due date to {0},{who} 将到期日设为 {0}
 {who}'s automation: {0} {1},自动化（{who}）：{0} {1}
-"Express kept this account set open, so it was not written",Express 一直开着此账套，未写入
-express.error.ACCOUNT_BUSY_TOO_LONG,Express 一直开着此账套，未写入
