@@ -410,3 +410,22 @@ def test_a_round_that_gives_up_or_was_overtaken_keeps_the_entry(book, pending, m
     assert R._pending_load()[str(book)]["seq"] == 2
     _Timer.made[-1].fire()
     assert R._pending_load() == {}
+
+
+def test_back_to_back_schedules_never_push_the_repair_past_the_cap(book, pending, monkeypatch):
+    # 持续碰撞：每次撞上撤回都并进来重排（以前每次重新等 30 秒，碰撞不停补齐就一直不跑；code review 1205）
+    clock = [1000.0]
+    monkeypatch.setattr(R.time, "monotonic", lambda: clock[0])
+    R._schedule(book, {"GLJNL": 40}, {})
+    assert _Timer.made[-1].delay == R.SETTLE_SECONDS
+    for _ in range(int(R.MAX_DEFER_SECONDS // 5) + 3):
+        clock[0] += 5
+        R._schedule(book, {"GLJNL": 50}, {})
+    timer = _Timer.made[-1]
+    assert timer.delay == 0.0 and timer.args[1] == {"GLJNL": 40}   # 到上限：马上跑，起点取最早
+    fired_at = clock[0] + timer.delay
+    assert fired_at - 1000.0 <= R.MAX_DEFER_SECONDS + 15
+    R._timers.clear()                                  # 这一轮跑过：下一串重新从 delay 起算
+    clock[0] += 1
+    R._schedule(book, {"GLJNL": 60}, {})
+    assert _Timer.made[-1].delay == R.SETTLE_SECONDS

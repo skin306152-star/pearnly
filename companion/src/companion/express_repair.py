@@ -47,6 +47,7 @@ log = get_logger(__name__)
 
 SETTLE_SECONDS = 30.0   # 照写之后等这么久再看：Express 手上那张存完（实测一张从单头到最后一笔 12–15 秒，含 Procmon）
 STABLE_SECONDS = 10.0   # 两遍之间隔这么久：两遍都缺、相关行没变才补
+MAX_DEFER_SECONDS = 120.0   # 同一账套连着并进来的照写 / 撞上撤回最多把补齐往后推这么久（持续碰撞时每次撞上都重排，以前会一直推到碰撞停）
 BACK = 300              # 水位前回看这么多行（Express 先写单头、隔几秒才写分录 / 税行，单头可能在水位之前）
 HISTORY_DOCS = 5000     # 学科目时往回看这么多张单
 HISTORY_ROWS = 60000    # 学科目时凭证头 / 库存卡往回看这么多行（按行号，不经索引）
@@ -877,6 +878,8 @@ def _schedule(account_dir, since: Dict[str, int], mine: Dict[str, set], *, delay
     key = str(Path(account_dir))
     with _timers_lock:
         pending = _timers.get(key)
+        now = time.monotonic()
+        first = now
         if pending is not None:
             merged_since = {t: min(n, pending.since.get(t, n)) for t, n in since.items()}
             merged_mine = {t: set(pending.mine.get(t, set())) | set(n) for t, n in mine.items()}
@@ -884,11 +887,14 @@ def _schedule(account_dir, since: Dict[str, int], mine: Dict[str, set], *, delay
                 merged_mine.setdefault(t, set(n))
             pending.cancel()
             since, mine = merged_since, merged_mine
+            # 并进来的每次都重新等 delay，但从这一串第一次排起最多推 MAX_DEFER_SECONDS：持续碰撞（本机重试 1–3 秒一次）时补齐照样会跑
+            first = getattr(pending, "first", now)
+            delay = max(0.0, min(delay, first + MAX_DEFER_SECONDS - now))
         seq = _remember(key, since, mine)
         since, mine = _pending_of(key, since, mine)
         timer = threading.Timer(delay, _fire, args=(account_dir, since, mine, 0))
         timer.daemon = True
-        timer.since, timer.mine, timer.seq = since, mine, seq
+        timer.since, timer.mine, timer.seq, timer.first = since, mine, seq, first
         _timers[key] = timer
         timer.start()
 
