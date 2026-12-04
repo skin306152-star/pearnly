@@ -477,3 +477,22 @@ def test_run_forever_does_the_startup_recovery_once_before_taking_tasks(monkeypa
 
     worker.run_forever(stop)
     assert calls[0] == "recovery" and calls.count("recovery") == 1 and "task" in calls
+
+
+def test_operator_idle_work_on_the_poll_thread_is_wrapped_for_the_watchdog(monkeypatch):
+    """12-05 真机 706 复测：空闲时的代录工作（「留着等人」检查、关 Express 前收尾、对话里的答框）也在取任务线程上，原来没有
+    旁路报活，收尾等锁两分多钟被看门狗判卡死重启。现在两处都经 ``operator_beat`` 包一层（托盘里是 ``PollWorker._beating``）。"""
+    from src.companion import worker as W
+
+    ran, wrapped = [], []
+    monkeypatch.setattr(W, "operator_idle", lambda cfg=None, qc=None: ran.append("idle"))
+    monkeypatch.setattr(W, "operator_controls", lambda qc: ran.append("controls") or [])
+
+    def beat(run):
+        wrapped.append(len(ran))
+        return run()
+
+    worker = MultiProfileWorker([_cfg("A")], queue_factory=_factory({"A": []}, {}), periodic_runner=_no_periodic,
+                                task_handler=lambda *a: None, operator_beat=beat)
+    worker.run_round()
+    assert ran == ["controls", "idle"] and wrapped == [0, 1]

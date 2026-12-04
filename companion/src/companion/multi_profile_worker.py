@@ -106,7 +106,11 @@ class MultiProfileWorker:
         clock: Callable[[], float] = time.monotonic,
         rejections=None,
         jitter: Callable[[], float] = random.random,
+        operator_beat: Callable[[Callable[[], object]], object] = lambda run: run(),
     ) -> None:
+        # operator_beat(run)：代录在这条线程上做的事（对话里的答框、空闲时「留着等人」检查与收尾）包一层，期间按代录进展
+        # 替取任务循环报活（同录单时的 ``PollWorker._beating``；12-05 真机：空闲检查里的收尾等锁两分多钟，看门狗判卡死重启）
+        self._operator_beat = operator_beat
         # announce(cfg)：每轮先给这个成员认一次电脑（device_link.Announcer，到时候才真发）
         self._announce = announce
         self._clock = clock
@@ -303,7 +307,8 @@ class MultiProfileWorker:
                 task = qc.poll()
                 from .worker import operator_controls
 
-                operator_controls(qc)  # 对话里对留着等人的代录单做的选择：在这条线程里点（与录单不并发）
+                # 对话里对留着等人的代录单做的选择：在这条线程里点（与录单不并发）
+                self._operator_beat(lambda: operator_controls(qc))
                 take_refresh = getattr(qc, "take_master_refresh", None)
                 refresh_command = take_refresh() if callable(take_refresh) else None
                 if projection_refresh.remember(state.periodic, refresh_command):
@@ -321,7 +326,8 @@ class MultiProfileWorker:
                 self._emit_status(state, "idle")
                 from .worker import operator_idle
 
-                operator_idle(state.cfg, qc)  # 代录过的话：剩下的单迟迟不来就退出 Express；留着等人的单存完了补报
+                # 代录过的话：剩下的单迟迟不来就退出 Express；留着等人的单存完了补报
+                self._operator_beat(lambda: operator_idle(state.cfg, qc))
                 continue
 
             self._emit_status(

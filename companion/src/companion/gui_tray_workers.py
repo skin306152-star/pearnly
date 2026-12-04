@@ -140,6 +140,15 @@ class PollWorker(QThread):
         finally:
             done.set()
 
+    def _operator_beat(self, run):
+        """取任务线程上的代录空闲工作（答框、「留着等人」检查、关 Express 前收尾）：代录宿主起过才包 ``_beating``（没代录过的
+        电脑每轮空闲不多开线程）。"""
+        import sys
+
+        if sys.modules.get(__name__.rsplit(".", 1)[0] + ".express_operator.host") is None:
+            return run()
+        return self._beating(run)
+
     def _stats(self, profile_id: str) -> dict:
         return self._batch_stats.setdefault(profile_id, {"ok": 0, "fail": 0, "invoice": "", "sessions": set()})
 
@@ -209,6 +218,7 @@ class PollWorker(QThread):
                 update["version"], update["url"]
             ),
             announce=self._announce,
+            operator_beat=self._operator_beat,
         )
         self._scheduler = scheduler
         try:
