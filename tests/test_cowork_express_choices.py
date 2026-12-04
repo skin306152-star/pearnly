@@ -205,11 +205,11 @@ ICE = "น้ำแข็งแพ็ค"
 class Locations(unittest.TestCase):
     """多仓账套的库存行进哪个仓（11-08，评估 docs/work/2026-11-07-cowork-express-warehouse-评估.md 第 6 节 0–4 条）。"""
 
-    def resolve(self, config_extra=None, remembered=None, ask=True, location="", **fields):
+    def resolve(self, config_extra=None, remembered=None, location="", **fields):
         config = {**CONFIG, "reported_warehouses": WAREHOUSES, **(config_extra or {})}
         items = [{"name": ICE, "qty": "2", "price": "10", "subtotal": "20", **({"location": location} if location else {})}]
         return C.resolve(purchase(posting_payment_manual="credit", items=items, **fields), direction="purchase",
-                         posting_kind="stock", config=config, remembered=remembered or {}, ask_location=ask)
+                         posting_kind="stock", config=config, remembered=remembered or {})
 
     def subject(self):
         return C.item_subject("purchase", SUPPLIER, "BANGCHAK GREENNET CO.,LTD.", ICE)
@@ -221,16 +221,20 @@ class Locations(unittest.TestCase):
             self.assertNotIn("location", kinds(result))
             self.assertNotIn("locations", result["applied"])
 
-    def test_an_unset_default_is_asked_once_without_recommending_a_warehouse(self):
-        # 第 4 条：问一次默认仓，只列在用的仓；不预选主仓（用户 12-04「都不推荐默认仓」，原来预选主仓）
+    def test_an_unsettled_line_is_asked_by_line_without_recommending_a_warehouse(self):
+        # 按这一行问（归类键同存货对照，答了按这件东西记住），只列在用的仓；不预选主仓（用户 12-04「都不推荐默认仓」）。
+        # 原来问一次整本账套的默认仓（``*``）、预选主仓
         item = next(item for item in self.resolve()["needed"] if item["kind"] == "location")
-        self.assertEqual((item["subject"], item["current"]), ("*", ""))
+        self.assertEqual((item["subject"], item["label"], item["current"]), (self.subject(), ICE, ""))
         self.assertEqual([row["code"] for row in item["options"]], ["01", "30"])
 
-    def test_unattended_pushes_go_to_the_main_warehouse_without_asking(self):
-        # 自动推 / 定时任务（不给 ask_location）：照写主仓、不拦
-        result = self.resolve(ask=False)
-        self.assertEqual((kinds(result), result["applied"].get("locations")), ([], None))
+    def test_every_entry_asks_so_unattended_pushes_stop_instead_of_writing_the_main_warehouse(self):
+        # 用户 12-05「a吧，进待处理就好了」：自动推 / 定时任务 / 文件夹收单不再悄悄写主仓，停在「要人选」进待处理
+        # （11-08「不问就照写主仓」作废；参数 ask_location 已删）
+        result = self.resolve()
+        self.assertEqual((kinds(result), result["applied"].get("locations")), (["location"], None))
+        answered = self.resolve(remembered={"location": {self.subject(): "30"}})  # 待处理里当场选了、按这件东西记住
+        self.assertEqual((kinds(answered), answered["applied"]["locations"]), ([], {C.norm_name(ICE): "30"}))
 
     def test_order_is_line_pick_then_line_memory_then_default(self):
         line_memory = {"location": {self.subject(): "30", "*": "01"}}
@@ -253,13 +257,18 @@ class Locations(unittest.TestCase):
         C.apply_to_payload(payload, applied)
         self.assertEqual([item.get("loccod") for item in payload["items"]], ["30", None])
 
-    def test_the_default_question_rides_with_an_open_item_question(self):
-        # 存货对照还在问（行没声明、名字对不上）：默认仓并进同一问，不等答完再另问一轮
+    def test_an_open_item_question_is_answered_before_its_warehouse_is_asked(self):
+        # 存货对照还在问（行没声明、名字对不上）：答了才知道是不是库存行，这一轮不问仓；答成存货重判再按行问（12-05 起按行问）
         items = [{"name": "ของใหม่", "qty": "1", "price": "5", "subtotal": "5"}]
         result = C.resolve(purchase(posting_payment_manual="credit", items=items), direction="purchase", posting_kind=None,
                            config={**CONFIG, "reported_warehouses": WAREHOUSES}, remembered={}, account_resolved=True,
-                           undeclared_lines=True, ask_location=True)
-        self.assertEqual(kinds(result), ["item", "location"])
+                           undeclared_lines=True)
+        self.assertEqual(kinds(result), ["item"])
+        key = C.item_subject("purchase", SUPPLIER, "BANGCHAK GREENNET CO.,LTD.", "ของใหม่")
+        again = C.resolve(purchase(posting_payment_manual="credit", items=items), direction="purchase", posting_kind=None,
+                          config={**CONFIG, "reported_warehouses": WAREHOUSES}, remembered={"item": {key: C.NEW}},
+                          account_resolved=True, undeclared_lines=True)
+        self.assertEqual(kinds(again), ["location"])
 
 
 class NonStockSameName(unittest.TestCase):
@@ -274,7 +283,7 @@ class NonStockSameName(unittest.TestCase):
         items = [{"name": "ค่าบริการหน้าร้าน 7-11", "qty": "1", "price": "5000", "subtotal": "5000"}]
         config = {**CONFIG, "reported_products": self.CATALOG, "reported_warehouses": self.WAREHOUSES}
         return C.resolve(sale(items=items), direction="sales", posting_kind=posting_kind, config=config,
-                         remembered={"party": {}}, ask_location=True, **more)
+                         remembered={"party": {}}, **more)
 
     def test_a_preselected_stock_batch_does_not_ask_for_a_non_stock_item_express_already_has(self):
         result = self.resolve("stock")

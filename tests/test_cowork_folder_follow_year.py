@@ -97,10 +97,10 @@ class Push:
         self.submitted, self.failures, self.retargeted, self.views = [], [], [], []
         self.writer_state = "ready"
 
-    def choices_view(self, history, connection, account_set, posting_kind, fixed=None, ask_location=True):
-        assert ask_location is False  # 定时任务推之前不为仓库停下（多仓账套照写主仓，11-08）
+    def choices_view(self, history, connection, account_set, posting_kind, fixed=None):
+        # 12-05 起多仓账套没记过仓的行定时任务也停下进待处理（用户「a吧，进待处理就好了」），不再传 ask_location=False
         self.views.append(account_set)
-        return {"needed": [], "account_set": account_set}
+        return {"needed": list(getattr(self, "needed", {}).get(history, [])), "account_set": account_set}
 
     def assess(self, history, connection, account_set, posting_kind, **kwargs):
         """推 Express 之前的判定（第 3 期）：这里只看换账套，票都判成 A 类、照推。"""
@@ -183,6 +183,21 @@ class Base(unittest.TestCase):
         env.fresh_request()
         entry = entry or types.SimpleNamespace(name="E1", filename="bill.pdf")
         return self.push.push_one(entry, rule, history, 0, final=final)
+
+
+class WarehouseStopTests(Base):
+    def test_a_multi_warehouse_line_never_remembered_stops_into_pending_and_the_rest_of_the_batch_goes_on(self):
+        """用户 12-05「a吧，进待处理就好了」：定时任务遇到多仓账套里这一行没记过仓的票，停在「要人选」（choice_needed:location）进待处理，
+        不再悄悄写主仓；同批别的票照推。待处理里当场选了按这件东西记住（`choices._locations`，tests/test_cowork_express_choices.py）。"""
+        rule = self.rule()
+        held, other = self.ticket("H1", date(2025, 12, 20)), self.ticket("H2", date(2025, 12, 21))
+        self.fake.needed = {held: [{"kind": "location", "subject": "purchase|0105555000011|ice", "label": "Ice",
+                                    "current": "", "options": [{"code": "01"}, {"code": "30"}]}]}
+        first, second = self.send(rule, held), self.send(rule, other)
+        self.assertEqual([item[0] for item in self.fake.submitted], [other])
+        self.assertEqual([(item[0], item[1]) for item in self.fake.failures], [(held, "choice_needed:location")])
+        self.assertEqual(second["status"], "sent")
+        self.assertNotEqual(first["status"], "sent")
 
 
 class CompanyOfTests(Base):

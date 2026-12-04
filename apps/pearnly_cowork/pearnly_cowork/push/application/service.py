@@ -218,7 +218,7 @@ def prepare(history, connection, request_key, expected_history_version, expected
     posting_kind, _posting_from, decision = _posting_decision(
         doc, loaded.doc.name, lambda: _account_row(loaded, target), posting_kind, flat, direction, selected['config'],
         today, lambda kind, **more: _decisions(loaded.doc.name, target.account_set, flat, fields, direction, kind,
-                                       selected['config'], preparation, fixed, **more, ask_location=not automation,
+                                       selected['config'], preparation, fixed, **more,
                                        siblings=lambda: _same_company(loaded, target.account_set),
                                        account_row=lambda: _account_row(loaded, target),
                                        since=getattr(doc, "creation", None)))
@@ -474,7 +474,7 @@ def _company_rules(connection, account_set, account_row):
 
 
 def _decisions(connection, account_set, flat, fields, direction, posting_kind, config, preparation, fixed=None,
-               siblings=None, account_row=None, *, since=None, undeclared_lines=False, ask_location=False):
+               siblings=None, account_row=None, *, since=None, undeclared_lines=False):
     """这张票在这份账套里的选择（规则见 `push/express/choices.py`）：记过的套用，缺的列出来要人选。
 
     票上会计明确改过的付款方式按对方记下（「按对方记住会计第一次的选择」，用户 2026-09-28）。
@@ -485,8 +485,8 @@ def _decisions(connection, account_set, flat, fields, direction, posting_kind, c
     `push.express.company_choices.overlay`），再往下才是 Express 历史已定；取不到规则（钩子出错）这一张不用历史已定；
     公司规则因这份账套科目表没读到先没用的那一项也不用历史已定（等电脑读到科目表再按规则定）。
     结果带 ``decided_by`` ``{kind: source}`` 与用上的公司规则 ``company_rules``（准备推送时冻结进目标，CC 据此说清按什么定的、
-    按哪一条）。``ask_location``：多仓账套定不了仓时问一次默认仓（人在场的入口给，自动推不给、照写主仓，11-08）；
-    行上人选的仓按这一行记下（同付款方式，`remember_locations`）。"""
+    按哪一条）。多仓账套定不了仓的行每个入口都按行问（自动推也停在「要人选」进待处理，不再照写主仓：用户 12-05「a吧，进待处理就好了」，
+    11-08 的定法作废）；行上人选的仓按这一行记下（同付款方式，`remember_locations`）。"""
     category = str(flat.get("category") or (flat.get("fields") or {}).get("category") or "").strip()
     _, source = resolve_account_sourced((preparation.get("mappings") or {}).get("accounts") or [], category, None)
     company, rules_read = _company_rules(connection, account_set, account_row)
@@ -495,7 +495,7 @@ def _decisions(connection, account_set, flat, fields, direction, posting_kind, c
         fields, direction=direction, posting_kind=resolve_posting_kind(posting_kind, flat), config=config,
         remembered=choice_store.remembered(connection, account_set), rules=(company or {}).get("rules") or (),
         branch=(company or {}).get("branch") or "", rules_read=rules_read, account_resolved=source == SRC_CATEGORY,
-        fixed=fixed, receipts=_pos_receipts(flat), undeclared_lines=undeclared_lines, ask_location=ask_location,
+        fixed=fixed, receipts=_pos_receipts(flat), undeclared_lines=undeclared_lines,
         guided=assistant_guided.active(),  # CC 对话里判定与写入都按引导卡口径（引导式录入第 1 期）
         borrow=lambda remembered, receipts: _borrow_receipts(remembered, connection, siblings, receipts, config),
         settle=lambda needed: _settled_account(needed, connection, account_set, fields, config, fixed))
@@ -592,12 +592,12 @@ def _borrow_receipts(remembered, connection, siblings, receipts, config):
     choice_rules.borrow_receipts(remembered, receipts, borrowed, config.get("reported_accounts"))
 
 
-def choices_view(history, connection, account_set_key=None, posting_kind=None, *, fixed=None, hint=None, ask_location=True):
+def choices_view(history, connection, account_set_key=None, posting_kind=None, *, fixed=None, hint=None):
     """复核页提交前 / 退回后要人选的项与可选值（与准备同一套判定，不建推送记录）。
 
     要人选费用科目时那一项带 ``suggested``（最多 2 个，见 `_suggest`）；``hint`` 是会计员在对话里明说的费用类别（CC 传），
     命中的科目排第一。这本账套近 12 个月的常用科目正在由电脑读时回 ``history: "reading"``。
-    ``ask_location``：多仓账套没记过默认仓时列不列「仓库」（人看的入口列；定时任务推之前的判定不列，照写主仓不停，11-08）。"""
+    多仓账套定不了仓的行都列「仓库」（按行问，每个入口都一样；用户 12-05）。"""
     scope.require("intake")
     doc = storage.read(history)
     loaded = connections.read_for_push(connection, doc.workspace, doc.client, lock=True)
@@ -606,10 +606,10 @@ def choices_view(history, connection, account_set_key=None, posting_kind=None, *
         return {"needed": [], "options": {}}
     found = _express_context(doc, loaded, account_set_key)
     fixed = _fixed(doc.name, loaded.doc.name, found["target"].account_set, fixed)
-    return _choices(doc, loaded, found, posting_kind, fixed=fixed, hint=hint, ask_location=ask_location)[0]
+    return _choices(doc, loaded, found, posting_kind, fixed=fixed, hint=hint)[0]
 
 
-def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None, ask_location=True):
+def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None):
     """`choices_view` 取完数之后的那一段（写账前置判定 `assistant.precheck_source.document` 同一段）→
     (回包, 判定, (入账类型, 来源, 今天))。``fixed`` 是调用方已按 `_fixed` 取好的这张票已定的选择。"""
     target, flat, fields, direction, preparation = (found["target"], found["flat"], found["fields"],
@@ -620,7 +620,7 @@ def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None, ask_loc
         doc, loaded.doc.name, lambda: _account_row(loaded, target), posting_kind, flat, direction, config,
         today,
         lambda kind, **more: _decisions(loaded.doc.name, target.account_set, flat, fields, direction, kind, config,
-                                preparation, fixed, **more, ask_location=ask_location, siblings=lambda: _same_company(loaded, target.account_set),
+                                preparation, fixed, **more, siblings=lambda: _same_company(loaded, target.account_set),
                                 account_row=lambda: _account_row(loaded, target)))
     trial = {}
     planned = None if decision["needed"] else _planned(doc, loaded, found, posting_kind, decision, today, trial=trial)

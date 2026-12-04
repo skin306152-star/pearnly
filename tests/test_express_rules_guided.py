@@ -79,9 +79,10 @@ class A6Location(unittest.TestCase):
     CONFIG = {"reported_warehouses": [{"code": "01", "main": "1", "used": "1"}, {"code": "02", "used": "1"}],
               "reported_products": [{"code": "ICE01", "name": "Ice", "kind": "stock"}]}
 
-    def test_multi_warehouse_line_is_asked_when_guided(self):
+    def test_multi_warehouse_line_is_asked_on_every_entry(self):
+        # 12-05 用户「a吧，进待处理就好了」：不只引导模式，所有入口都按行问（不出题的入口停在待处理，不再写主仓）
         fields = purchase(items=[{"name": "Ice", "qty": "1", "subtotal": "10"}])
-        self.assertNotIn("location", kinds(resolve(fields, config=self.CONFIG, posting_kind="stock")))
+        self.assertIn("location", kinds(resolve(fields, config=self.CONFIG, posting_kind="stock")))
         self.assertIn("location", kinds(resolve(fields, config=self.CONFIG, posting_kind="stock", guided=True)))
 
 

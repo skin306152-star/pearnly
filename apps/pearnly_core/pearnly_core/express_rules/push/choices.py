@@ -18,8 +18,9 @@
   （`push/service_vat.py`，CC 桌面版随供应商主档报上来每家的口径串 ``srv``），定不了才问一次。
 - `location`：库存行进 Express 哪个仓（11-08，评估 docs/work/2026-11-07-cowork-express-warehouse-评估.md）。只在这份账套「在用的仓」
   （CC 桌面版 1.12.18 起随目录报 ``reported_warehouses``：代码表全部仓，本账 STCRD 动库存的进货 / 销货行用过的仓与主仓标 ``used``）有两个以上时才定；
-  逐行：行上人选的（复核页 ``location``）> 这一行记过的（归类键同存货对照 `item_subject`）> 这份账套的默认仓（``subject = "*"``）>
-  主仓。都没有时 ``ask_location`` 才问一次默认仓（预选主仓）；不问的入口（自动推 / 定时任务）照写主仓、不拦。主仓不写仓码（载荷同以前）。
+  逐行：行上人选的（复核页 ``location``）> 这一行记过的（归类键同存货对照 `item_subject`）> 这份账套旧的默认仓记忆（``subject = "*"``，
+  12-05 起不再出这种题）。都没有时按这一行出题（每个入口都问，不预选，用户 12-04 / 12-05；不出题的入口停在「要人选」进待处理，不再悄悄
+  写主仓）。单仓直接写主仓。主仓不写仓码（载荷同以前）。
 - `refund`：收银退货单 SR 的退货科目（借方，税前；ERP B3b）。Express 实录 SR0000001 记在 41-02 一类「รับคืน / ลดหนี้」科目，
   账套里查不到原生的取法（ISRUN / ISINFO 都没有这一栏），所以按公司问一次、记住（整家公司一个，归类键 ``pos_refund``）。
 
@@ -194,7 +195,7 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
             account_resolved: bool = False, fixed: Optional[Mapping[str, str]] = None,
             receipts: Iterable = (), trace: Optional[Dict[str, List[Optional[str]]]] = None,
             refund: bool = False, book: str = "",
-            undeclared_lines: bool = False, ask_location: bool = False, guided: bool = False,
+            undeclared_lines: bool = False, guided: bool = False,
             items_status: str = "") -> Dict[str, Any]:
     """这张票在这份账套里的决定 → `{"applied": {...}, "needed": [...]}`。
 
@@ -214,9 +215,6 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
     SERVICE_VAT_BASIS_CHOICE）。无人在场的入口（定时任务、自动推）因此停在「要人选」，比推到电脑才失败早一步。
     `undeclared_lines`：没声明过账类型的行要不要按行问（11-06）：调用方在这张单推往这份账套「没声明就会交人」时给（永续 / 混合库存账套的
     商品单，Cowork `goods_posting.blocked`）；不给（默认）没声明的行照旧不问，交映射器按记账画像定。记过的、Express 同名的照样定下。
-    `ask_location`：多仓账套（在用的仓 ≥ 2）的库存行定不了仓时要不要问一次默认仓（人在场的入口给：复核页、CC 卡片、人点的推送）；
-    不给（默认）照写主仓，不问（自动推 / 定时任务，评估第 12 节 #4）。选定的仓放进 ``applied["locations"]`` ``{规范品名: 仓码}``
-    （只放非主仓）；行上人选的、与这一行记过的不同的放进 ``applied["remember_locations"]`` ``{归类键: {value, label}}``，由调用方记下。
     `guided`：人在 CC 对话里过引导卡（引导式录入第 1 期，覆盖表 docs/work/2026-11-12-cc-guided-entry-express-coverage.md 第 5 节 A 类）：
     判不出的不再静默默认，一律出题——A1 进项付款状态是别的值、A3 服务品进项税口径、A6 多仓的仓、A7 明细对不上（``items_status``
     是 mismatch / incomplete）、A12 销项没有付款信号、A14 销项收入科目没记过（连接默认只作预选）。这几题不问时照默认写、CC 桌面版
@@ -417,7 +415,7 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
     lines = _stock_lines(fields, posting_kind, kinds)
 
     # ── 仓库：多仓账套的库存行进哪个仓 ──
-    _locations(config, lines, direction, tax, name, remembered, chosen, used, applied, needed, ask_location or guided)
+    _locations(config, lines, direction, tax, name, remembered, chosen, used, applied, needed)
 
     # ── 服务类进项的费用科目：没有库存行的单；有库存行时只要有一行定为费用 / 服务（混行单，11-06）也问 ──
     effective = line_kinds(rows_all, posting_kind, kinds)
@@ -512,12 +510,16 @@ def main_warehouse(rows) -> str:
     return next((str(row["code"]).strip() for row in _rows(rows) if str(row.get("main") or "") == "1"), "")
 
 
-def _locations(config, lines, direction, tax, name, remembered, chosen, used, applied, needed, ask) -> None:
-    """库存行各进哪个仓（见文件头 `location`）。只放非主仓：主仓不带仓码，CC 桌面版照旧写 ISINFO.MAINLOC。"""
+def _locations(config, lines, direction, tax, name, remembered, chosen, used, applied, needed) -> None:
+    """库存行各进哪个仓（见文件头 `location`）。只放非主仓：主仓不带仓码，CC 桌面版写 ISINFO.MAINLOC。
+
+    多仓账套（在用的仓 ≥ 2）里一行定不了仓（行上没带、这件东西没记过、账套也没有旧的默认仓记忆）：**每个入口都出题、按这一行问**
+    （归类键同存货对照 `item_subject`，答了按这件东西记住），不预选、不推荐（用户 12-04「都不推荐默认仓」）；不出题的入口（自动推、
+    定时任务、文件夹收单）因此停在「要人选」进待处理，不再悄悄写主仓（用户 12-05「a吧，进待处理就好了」；11-08「不问就写主仓」作废）。
+    还在问存货对照的行（答了才知道是不是库存行）这一轮不问仓，答完重判再问。单仓照旧直接写主仓。
+    旧的「这本账套的默认仓」记忆（``*``，12-05 以前答的）照旧认；不再出这种题。"""
     rows = warehouses_in_use(config.get("reported_warehouses"))
-    # 这一张还在问存货对照的行（答了可能成库存行）：默认仓并进同一问，不等答完再另问一轮（评估第 12 节 #7）
-    pending = any(item.get("kind") == "item" for item in needed)
-    if not rows or not (lines or pending):
+    if not rows or not lines:
         return
     codes = _codes(rows)
     main = main_warehouse(config.get("reported_warehouses"))
@@ -525,11 +527,12 @@ def _locations(config, lines, direction, tax, name, remembered, chosen, used, ap
     default = default if default in codes else ""
     picked: Dict[str, str] = {}
     remember: Dict[str, Dict[str, str]] = {}
-    unsettled = pending and not default
+    open_lines: Dict[str, str] = {}
     for line in lines:
         label = str(line.get("name") or "").strip()[:50]
         norm = norm_name(label)
-        own = str(line.get("location") or "").strip()
+        # 行上带的仓：Cowork 复核页逐行选的 ``location``；ERP 单据每行自带的仓（``loccod``，ERP 仓映射到的 Express 仓码）
+        own = str(line.get("location") or line.get("loccod") or "").strip()
         key = item_subject(direction, tax, name, label)
         line_value = str((remembered.get(LOCATION) or {}).get(key) or "").strip()
         if own in codes:
@@ -543,7 +546,7 @@ def _locations(config, lines, direction, tax, name, remembered, chosen, used, ap
             value = default
             used(LOCATION, LOCATION_DEFAULT)
         else:
-            unsettled = True
+            open_lines.setdefault(key, label)
             continue
         if value != main:
             picked[norm] = value
@@ -551,11 +554,9 @@ def _locations(config, lines, direction, tax, name, remembered, chosen, used, ap
         applied["locations"] = picked
     if remember:
         applied["remember_locations"] = remember
-    if unsettled and ask:
-        # 多仓不推荐默认仓（用户 12-04「都不推荐默认仓」，ERP 原来就这样）：题上不带主仓当预选。不问时的写入兜底不在这里——没定仓的行
-        # 不带仓码（``picked`` 只放非主仓），CC 桌面版照写主仓 ISINFO.MAINLOC，这一点不变
-        needed.append({"kind": LOCATION, "subject": LOCATION_DEFAULT, "label": "", "current": "",
-                       "options": [{"code": row["code"], "name": row.get("name") or ""} for row in rows]})
+    options = [{"code": row["code"], "name": row.get("name") or ""} for row in rows]
+    for key, label in open_lines.items():
+        needed.append({"kind": LOCATION, "subject": key, "label": label, "current": "", "options": [dict(row) for row in options]})
 
 
 def service_vat_subject(direction, tax, name, book: str = "") -> str:
