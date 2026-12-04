@@ -149,3 +149,47 @@
 审查后的遗留补充：
 - 第 8 条：开单据窗口时的临时框（复测核对窗口清单）。
 - `settle_open` 清了「不再等」后，关 Express 前若 Express 仍挡着，会在这张单剩下的总等待额度内再等（最多到总上限），比不等多花时间，换的是不留半截单。
+
+## 真机 706 复测（12-05，253fbbc11）与第二轮修复
+
+证据：`~/pearnly-devtools/capslock-706-253fbbc11/logs/`（`c7-companion.log`、`c7-window.log`、`c7-batch-a/b.json`、
+`c7-winlist-purchase.txt`、`c7-winlist-sales.txt`）。
+
+- a 锁 50 秒：通过（`operator wait start` lock_box=True cls=#32770 rect=[420,687,884,957] kids=Button+11 Static hung=False →
+  recovered 38.4s → 存成；lock_wait 进了批次 issues）。
+- b 锁 7 分钟：第一轮正确（00:12:22 → 00:14:23 timeout 121.4s → human / record_locked），之后同一张又等了两轮：
+  00:15:37 留着等人检查放手 → 00:15:39 第二次 wait start → 00:17:41 timeout → `operator close … left for a person` →
+  00:17:47 又放手 → 00:17:49 第三次 wait start → 00:18:46 看门狗「poll loop 卡死 194s → 自愈重启」→ 00:19:08 锁放开 recovered。
+- d 看门狗：第一轮（录单中）没重启；第三轮（空闲检查里）被重启。
+
+### 定因（行号是修复前 253fbbc11）
+
+1. **放手条件只看「认不出的框」**：`engine.py:867` `open_unknown` 只回 `_match(w) is None` 的框；锁框配方认得（`record_lock`），
+   所以锁还在时 `batch.py:537` 的「留着等人」检查判「没有认不出的框」→ `batch.py:556` 放手。
+2. **放手后关 Express 的收尾又去等锁**：批次已收尾（finished），放手后 `batch.py:560` `_close` → `_leave_clean` →
+   `engine.settle_open` → `engine.py:1386` 把「不再等」清掉 → `abandon` → `_wait_blocked` 再等锁 120 秒（00:15:39 那一轮，
+   `stage=header` 是这张上次留下的阶段，不是重新录单）。等满 → 收尾收不干净 → `_leave_clean` 记回 held（00:17:41
+   `operator close`）→ 下一次检查又放手（00:17:47）→ 第三轮。引擎 / 批次没有重新录这张（`run_one` 对 WAITING 的单直接返回），
+   是「交人后的收尾」在重复等锁。
+3. **空闲时的代录工作没有旁路报活**：「留着等人」检查与收尾在取任务线程的空闲分支里跑（`multi_profile_worker.py:357`
+   `operator_idle`、`:339` `operator_controls`），不在 `PollWorker._beating` 里；收尾等锁期间取任务循环不打时标，
+   00:15:37 起两轮等待累计约 194 秒，看门狗判卡死重启。
+
+### 修法
+
+| # | 做法 | 位置 |
+|---|---|---|
+| 1 | 「留着等人」检查把锁框（字认得出，或 Express 无响应时按结构认出）当成还挡着；Express 无响应本来就当还开着。锁框在就一直留着：不放手、不关 Express、不收尾、不再等。锁放开后才放手，关 Express 前的收尾按 `abandon` 原规则（确认不挡着才清「不再等」）把编辑中的单取消干净；这张保持 human / record_locked 等人，用户点重试或服务端重派才再录 | `engine.open_unknown` |
+| 1 | `settle_open` 不再清「不再等」：Express 还挡着就原样留给人，已经不挡着由 `abandon` 清 | `engine.settle_open` |
+| 2 | 空闲时的代录工作（`operator_controls`、`operator_idle`）经 `MultiProfileWorker(operator_beat=…)` 包一层；托盘里是 `PollWorker._operator_beat`（代录宿主起过才包 `_beating`，没代录过的电脑不多开线程） | `multi_profile_worker.py`、`gui_tray_workers.py` |
+| 附 | 配方锁框结构按真机实抓改：Button 1–3 个、Static 6 个以上、子控件共 7–24 个、没有 Edit（原来按截图推的「2–4 个 Edit」不对，Express 无响应时会认不出、报成 unknown_screen） | `recipes/express-1.0.1.94.json` |
+
+单测：`test_operator_batch.py`（锁一直在：交人后检查三次都留着、只有一次 wait start、不关 Express；锁放开后放手、收尾取消干净、
+不自己重录）；`test_operator_engine.py`（锁还在时收尾不再等一轮；锁放开后收尾时 Express 忙几秒照等、取消干净）；
+`test_multi_profile_worker.py`（空闲的代录工作经 `operator_beat`）；结构用例改成实抓的样子。
+
+### 已知（本批不修）：开单据窗口时一闪而过的框
+
+复测窗口清单（`c7-winlist-purchase.txt`、`c7-winlist-sales.txt`）：采购、销售开单据窗口时都闪过带标题的 `#32770`（约 0.24 秒）、
+`Message#. 4079`（约 0.23 秒），主窗口还短暂无响应 10.1 秒；这些都没有被误认、没有交人（引擎的等待与重读把它们等过去了）。
+审查第 8 条（开窗时临时框被提前当弹框查）本批不修，以后真机出现误认再处理。
