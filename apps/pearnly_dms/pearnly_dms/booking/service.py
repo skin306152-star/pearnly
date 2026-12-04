@@ -254,7 +254,7 @@ def book_in_session(
             baseline = qa.get("customer_baseline")
             fields = {key: value for key, value in draft.items()
                       if key in customer_merge.IDENTITY + customer_merge.ADDRESS
-                      and (baseline is None or str(value or "") != str(baseline.get(key) or ""))}
+                      and (baseline is None or not customer_merge.same(key, value, baseline.get(key)))}
             fields, addresses = customer_merge.split(qa.get("customer_changes",
                                                      customer_merge.flatten(fields)))
             marker = Attempt(endpoint, "booking-customer:" + str(payload.get("nonce") or ""),

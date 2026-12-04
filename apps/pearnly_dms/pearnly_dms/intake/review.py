@@ -2,7 +2,7 @@
 import secrets
 
 from pearnly_core import line_session as store
-from pearnly_dms.contracts.customer_merge import secondary_addresses, split
+from pearnly_dms.contracts.customer_merge import same, secondary_addresses, split
 from pearnly_dms.intake.customer_diff import master_name_if_close
 from pearnly_dms.intake import draft
 from pearnly_dms.line import cards, out
@@ -18,6 +18,15 @@ def diff_card(user_id, display, has_admin, nonce, summary):
     这里就是原来实际走的那一支。判据在 `draft.may_update_customer`（订车补空项用同一个）。"""
     primary = "update" if draft.may_update_customer(user_id, has_admin) else "none"
     return cards.diff_card(display, nonce, primary=primary, summary=summary)
+
+
+def changed_fields(current, values, *, skip=()):
+    """``values`` 里与 DMS 现值真不同的项 ``[{"field", "old", "new"}]``（卡上照原样显示）。
+
+    比较按 `customer_merge.same` 归一：DMS 里手打的「300/26 」与「300/26」、电话带不带连字符、
+    泰文数字都不算差异（12-04 ris 撞档卡报过「300/26 → 300/26」）。"""
+    return [{"field": key, "old": str(current.get(key) or ""), "new": str(value)}
+            for key, value in values.items() if key not in skip and not same(key, current.get(key), value)]
 
 
 def conflict_notice(conflict):
@@ -36,8 +45,7 @@ def build(user_id, payload, conflict, *, has_admin, existing=False):
     desired = secondary_addresses(conflict["desired"], current)
     if existing and "name" in desired:
         desired["name"] = master_name_if_close(current.get("name"), desired["name"])
-    diffs = [{"field": key, "old": str(current.get(key) or ""), "new": str(value)}
-             for key, value in desired.items() if str(current.get(key) or "") != str(value)]
+    diffs = changed_fields(current, desired)
     fields, addresses = split(desired)
     customer = {**current, **desired}
     _, summary = draft.master_snapshot(customer)

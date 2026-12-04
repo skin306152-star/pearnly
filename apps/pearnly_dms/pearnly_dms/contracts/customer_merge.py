@@ -5,7 +5,7 @@ remain independent. An upstream field changed to the same desired value is
 already satisfied, not a conflict. No upstream version/CAS is available.
 """
 from pearnly_dms.contracts.client_base import DmsClientError
-from pearnly_dms.contracts.id_validate import normalize_thai_id
+from pearnly_dms.contracts.id_validate import _THAI_DIGITS, normalize_thai_id
 
 IDENTITY = ("prefix_id", "name", "people_id", "tax_id", "birthday_be", "phone",
             "tel_work", "tel_home", "email", "line_id", "facebook", "credit_day")
@@ -17,6 +17,27 @@ WRITABLE = IDENTITY + tuple(key + suffix for suffix in SUFFIXES for key in ADDRE
 
 def value(value):
     return str(value if value is not None else "")
+
+
+#: Compared by digits alone: DMS keeps hand-typed phones with or without dashes and spaces.
+PHONE_FIELDS = ("phone",)
+
+
+def comparable(key, item):
+    """A customer field value as it is compared for "did it change": Thai digits as ASCII,
+    surrounding and repeated whitespace dropped, identity numbers without separators, phones as
+    digits. DMS keeps hand-typed values such as ``"300/26 "``; those are not a change."""
+    text = " ".join(value(item).translate(_THAI_DIGITS).split())
+    if key in ("people_id", "tax_id"):
+        return normalize_thai_id(text)
+    if key in PHONE_FIELDS:
+        return "".join(ch for ch in text if ch.isdigit()) or text
+    return text
+
+
+def same(key, a, b):
+    """Whether two values of customer field ``key`` are the same once normalized (``comparable``)."""
+    return comparable(key, a) == comparable(key, b)
 
 
 def flatten(fields, addresses=None, *, derive_tax=True):

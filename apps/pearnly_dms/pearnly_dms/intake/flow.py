@@ -598,10 +598,10 @@ def _publish_review(binding: dict, line_user_id: str, sess: Optional[dict], res:
             # 称谓 / 户籍地址（与写入层 `draft.update_fields` 同一份 `master_gaps`）。
             listed = {d["field"] for d in field_diffs}
             current = payload["customer_baseline"]
-            field_diffs = field_diffs + [
-                {"field": key, "old": str(current.get(key) or ""), "new": value}
-                for key, value in draft.master_gaps(current, draft_vals)[0].items()
-                if key not in listed and str(current.get(key) or "") != value]
+            from pearnly_dms.intake import review as dms_review
+
+            field_diffs = field_diffs + dms_review.changed_fields(
+                current, draft.master_gaps(current, draft_vals)[0], skip=listed)
         if field_diffs:
             master_draft, master_summary = draft.master_snapshot(
                 (res.get("match") or {}).get("current_fields") or {}
