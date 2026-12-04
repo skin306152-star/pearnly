@@ -236,6 +236,9 @@ class WritePlanTests(unittest.TestCase):
                          {"D007": "moved_to_not_entered", "D010": "already_entered"})
         self.assertEqual(out["account_sets"], [{"account_set": "K1", "account_set_title": "Acme 2026", "count": 58}])
         self.assertIn("say back to the user in one sentence", out["note"])
+        # 跳过的逐张点名（单号 + 原因），不只报张数（12-04 真机：一句话复述把 11 张压成「其余 11 张已跳过」）
+        self.assertIn("list every one of them", out["note"])
+        self.assertIn("never only count them", out["note"])
         self.assertEqual(FAKE.published[-1]["status"], "awaiting")  # 页面据此出「录吧」
         self.assertTrue(self.waited[-1])  # 按这次代录任务取：列出过、之后被直写的单照「已入账」跳过（主会话 11-24）
 
