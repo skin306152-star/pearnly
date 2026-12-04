@@ -1440,7 +1440,7 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
     """交一次记录器：探独占（:class:`Busy`）→ ``APPLY``（:class:`Conflict` / :class:`ApplyError` / :class:`RunnerMissing`，都已撤回）
     → ``verify(applied)`` 读回（抛任何异常 = 按撤销日志撤回后原样再抛）→ 成功丢掉撤销日志，回 :class:`Applied`。
     写后核 Express 同时新存的凭证借贷（``express_unbalanced``）在 A 层下一步并进来。"""
-    from . import account_lock, express_repair
+    from . import account_lock
 
     ops = rec.ops
     if not ops:
@@ -1451,7 +1451,7 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
         raise Busy(held)
     since = row_count(rec.account_dir, JOURNAL) if JOURNAL in tables(ops) else None
     missing_since = heads_since(rec.account_dir)
-    repair_since = express_repair.window(rec.account_dir)   # Express 丢行自动补齐的起点（写后排一次，见 express_repair）
+    repair_since = repair_window(rec.account_dir)   # Express 丢行自动补齐的起点（写后排一次，见 express_repair）
     before = {table: row_count(rec.account_dir, table) for table in {op.table.upper() for op in ops if isinstance(op, Append)}}
     applied = apply(rec.account_dir, ops)
     applied.since = {table: number for table, number in before.items() if number is not None}
@@ -1474,21 +1474,46 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
     finally:
         _verifying.reset(token)
     applied.close()
-    if since is not None:
-        ours = {number for table, number in applied.appended if table.upper() == JOURNAL}
-        others = express_unbalanced(rec.account_dir, since, ours)
-        if others:
-            log.warning("[shared-write] vouchers saved meanwhile do not balance: %s", others)
-            applied.notes[NOTE_EXPRESS_UNBALANCED] = others
-    mine: Dict[str, set] = {}
-    for table, number in applied.appended:
-        mine.setdefault(table.upper(), set()).add(number)
-    missing = express_missing(rec.account_dir, missing_since, mine)
-    express_repair.schedule(rec.account_dir, repair_since, mine)
-    if missing:
-        log.warning("[shared-write] documents saved meanwhile have no journal lines: %s", missing)
-        applied.notes[NOTE_EXPRESS_NO_LINES] = missing
+    # 以下都在写成、丢掉撤销日志之后：出任何错只记日志，不能让已写成的单被报成失败、重派再写一张（code review 1204 第 9 条）
+    try:
+        if since is not None:
+            ours = {number for table, number in applied.appended if table.upper() == JOURNAL}
+            others = express_unbalanced(rec.account_dir, since, ours)
+            if others:
+                log.warning("[shared-write] vouchers saved meanwhile do not balance: %s", others)
+                applied.notes[NOTE_EXPRESS_UNBALANCED] = others
+        mine: Dict[str, set] = {}
+        for table, number in applied.appended:
+            mine.setdefault(table.upper(), set()).add(number)
+        missing = express_missing(rec.account_dir, missing_since, mine)
+        schedule_repair(rec.account_dir, repair_since, mine)
+        if missing:
+            log.warning("[shared-write] documents saved meanwhile have no journal lines: %s", missing)
+            applied.notes[NOTE_EXPRESS_NO_LINES] = missing
+    except Exception:
+        log.exception("[shared-write] after-write checks failed; the write itself stands")
     return applied
+
+
+def repair_window(account_dir) -> Dict[str, int]:
+    """Express 丢行补齐的起点（``express_repair.window``）；读不出回空（这次不排补齐），不挡写入。"""
+    from . import express_repair
+
+    try:
+        return express_repair.window(account_dir)
+    except Exception:
+        log.exception("[shared-write] could not read the repair window; no repair scheduled for this write")
+        return {}
+
+
+def schedule_repair(account_dir, since: Dict[str, int], mine: Dict[str, set]) -> None:
+    """写成之后排 Express 丢行补齐（``express_repair.schedule``）；排不上（落盘清单坏了、起不了线程）只记日志——单已写成。"""
+    from . import express_repair
+
+    try:
+        express_repair.schedule(account_dir, since, mine)
+    except Exception:
+        log.exception("[shared-write] could not schedule the express repair; the write itself stands")
 
 
 # ── 记录期间读函数显式取本单待追加行（照写全路径，主会话 12-04 更正：不隐式改 live_rows，读函数自己合并） ───────────
