@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Marquee } from "@/components/ui/marquee";
 import { op } from "@/i18n";
 import { reportCaught } from "@/lib/caught";
+import type { GuideAct } from "@/lib/guide-act";
 import { type GuideView, viewGuide } from "@/lib/guide-run";
 import { authorizeHere, loginHere } from "./operator-shared";
 
@@ -19,7 +20,7 @@ export const setGuideLogin = (next: () => Promise<Login>) => { askLogin = next; 
 import { writeLine } from "./operator-start";
 import { PlainText, shownText } from "@/components/plain-text";
 
-type Act = (call: () => Promise<GuideView>) => void;
+type Act = GuideAct;
 
 /** 代录卡的卡头（卡片骨架的头一行）：写入 公司 · 账套 · 电脑；不是代录回 null（用业务名）。 */
 export function operatorTitle(view: GuideView): string | null {

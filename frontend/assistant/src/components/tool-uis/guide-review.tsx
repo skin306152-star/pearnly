@@ -19,6 +19,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Spinner } from "@/components/ui/spinner";
 import { ask, co, guide, op, run as runWords, t } from "@/i18n";
 import { businessName } from "@/lib/business";
+import type { GuideAct } from "@/lib/guide-act";
 import { fileUrl } from "@/lib/managed-agents/api";
 import {
   canEdit, cancelGuide, cellValue, confirmGuide, type DocMark, type DocRow, editGuide, followGuide, type GuideDocResult, type GuideDocReview,
@@ -34,15 +35,19 @@ import { SubQuestionsField } from "./guide-inputs";
 /** 卡外框上给流程脚本认的属性（同运行卡）。 */
 export const runAttrs = (view: GuideView) => ({ "data-run": view.run, "data-status": view.status, "data-business": view.business });
 
-type Act = (call: () => Promise<GuideView>) => void;
+type Act = GuideAct;
 type Props = { view: GuideView; sessionId: string | null; busy: boolean; failure: string; act: Act;
   /** 卡片还在过一会儿再取（复核里等电脑读账套那一行转圈；取的次数用完就不转，原因句照旧） */ polling?: boolean };
 
 /** 脚上的按钮（卡片骨架 card-frame.tsx）：次按钮照线上允许卡叫「拒绝」（灰底，在主按钮左边；= 取消这次引导），主按钮确定是「写入」、
  *  允许卡式确定（N5）是「允许」（主会话 11-16 定）。 */
+/** 单据复核卡上的复核指纹 */
+const docSeen = (now: GuideView): string | undefined => (now.review && isDocReview(now.review) ? now.review.seen : undefined);
+
 function decideButtons({ view, act }: Props, ready: boolean, seen?: string, label?: string): FrameButton[] {
-  const confirm = () => act(() => confirmGuide(view.run, view.version, seen));
-  const cancel = () => act(() => cancelGuide(view.run, true));   // 卡上点「拒绝」：这几张这次不入账（可在结束的卡上撤回）
+  // 发的时候拿卡上那一版（排在刚失焦的改格后面时，版本与复核指纹都是改完的；lib/guide-act.ts）
+  const confirm = () => act((now) => confirmGuide(now.run, now.version, seen === undefined ? undefined : docSeen(now) ?? seen));
+  const cancel = () => act((now) => cancelGuide(now.run, true));   // 卡上点「拒绝」：这几张这次不入账（可在结束的卡上撤回）
   const allow = view.consent === "allow";
   return [
     { slot: "cc-guide-cancel", label: t("deny"), onClick: cancel },
@@ -121,7 +126,7 @@ const EditableTable: FC<Props & { table: GuideReviewTable }> = ({ view, busy, ac
   const columns = table.columns ?? [];
   const edit = (code: string, field: string, value: string) => {
     setLast({ code, field });
-    act(() => editGuide(view.run, code, field, value, view.version));
+    act((now) => editGuide(now.run, code, field, value, now.version), { quiet: true });
   };
   return (
     <ItemGroup data-key={table.key} data-slot="cc-guide-table">
@@ -155,7 +160,7 @@ const EditableTable: FC<Props & { table: GuideReviewTable }> = ({ view, busy, ac
 
 const FormReview: FC<Props & { review: FormReviewData; head?: ReactNode }> = (props) => {
   const { view, busy, act, review, head } = props;
-  const back = (step: string) => act(() => reopenGuide(view.run, step, view.version));
+  const back = (step: string) => act((now) => reopenGuide(now.run, step, now.version));
   return (
     <CardFrame title={view.consent_title || businessName(view.business)} note={view.consent_note} slot="cc-guide-run" attrs={runAttrs(view)}
       buttons={decideButtons(props, review.ready)}
@@ -201,7 +206,7 @@ const FormReview: FC<Props & { review: FormReviewData; head?: ReactNode }> = (pr
 export const GuideReady: FC<Props> = (props) => {
   const { view, busy, act } = props;
   const card = view.card!;
-  const back = (step: string) => act(() => reopenGuide(view.run, step, view.version));
+  const back = (step: string) => act((now) => reopenGuide(now.run, step, now.version));
   return (
     <CardFrame title={businessName(view.business)} slot="cc-guide-run" attrs={{ ...runAttrs(view), "data-stage": "ready" }}
       buttons={decideButtons(props, card.ready, undefined, t("confirm"))} failure={props.failure} busy={busy}>
@@ -327,7 +332,7 @@ const DocBlock: FC<{ row: DocRow; open: boolean; disabled: boolean; onCommit: (d
 
 const DocReview: FC<Props & { review: GuideDocReview; head?: ReactNode }> = (props) => {
   const { view, busy, act, review, head } = props;
-  const edit = (docId: string, field: string, value: string) => act(() => editGuide(view.run, docId, field, value, view.version));
+  const edit = (docId: string, field: string, value: string) => act((now) => editGuide(now.run, docId, field, value, now.version), { quiet: true });
   return (
     <CardFrame title={view.consent_title || operatorTitle(view) || businessName(view.business)} slot="cc-guide-run" attrs={runAttrs(view)}
       buttons={decideButtons(props, review.ready, review.seen, review.fill ? t("confirm") : undefined)} failure={refusedText(view) || props.failure} busy={busy}>
@@ -352,7 +357,7 @@ const DocReview: FC<Props & { review: GuideDocReview; head?: ReactNode }> = (pro
               // 这次没答的题留下的（「待选择」）：点一下这几张重新出题（12-03 窗口 5：原来没有再答的入口，只能拒绝重来）
               <Button key={`held:${group.reason}:${group.text}`} type="button" variant="ghost" size="sm" className="w-full justify-start"
                 data-slot="cc-guide-held" data-reason={group.reason} disabled={busy}
-                onClick={() => act(() => reopenGuide(view.run, "held", view.version))}>
+                onClick={() => act((now) => reopenGuide(now.run, "held", now.version))}>
                 <span className="min-w-0 flex-1 text-start">{group.text || op.doc.skipped}</span>
                 <span className="tabular-nums">{group.docs.length}</span>
                 <ChevronRightIcon />
@@ -450,7 +455,7 @@ export const GuideResultCard: FC<Props & { head?: ReactNode }> = (props) => {
   const subs = form.questions ?? [];
   const buttons: FrameButton[] = subs.length
     ? [{ slot: "cc-guide-follow-submit", label: ask.submit, primary: true, disabled: !subsAnswered(subs, answers),
-      onClick: () => act(() => followGuide(view.run, answers, view.version)) }]
+      onClick: () => act((now) => followGuide(now.run, answers, now.version)) }]
     : [];
   return (
     <CardFrame title={title} slot="cc-guide-run" attrs={runAttrs(view)} phase={subs.length ? "ask" : "answered"} buttons={buttons}

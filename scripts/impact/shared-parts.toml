@@ -404,6 +404,14 @@ search = ["frontend/assistant/src/**"]
 entries = ["cc.assistant", "cc.operator.page"]
 
 [[part]]
+id = "cc-guide-acts"
+name = "CC 引导卡的提交与取卡（作答、改格、确定、取消、回到某步、代录卡头：一个接一个发、发时取卡上那一版、只认不比卡上旧的回包；所有引导卡共用）"
+paths = ["frontend/assistant/src/lib/guide-act.ts"]
+markers = ["@/lib/guide-act\""]
+search = ["frontend/assistant/src/**"]
+entries = ["cc.guide.card"]
+
+[[part]]
 id = "cc-company-picker"
 name = "CC 选择公司弹窗（新对话下巴、手机问候行、代录新建页、定时任务「＋」先选公司；直写与代录、Cowork 与 ERP 同一个）"
 paths = ["frontend/assistant/src/components/company-picker.tsx"]
@@ -2780,3 +2788,12 @@ steps = "离线：tests/test_erp_collection_cc.py（打字开卡：只开收款�
 expect = "工具只调 collection.service；放行只认已开始计划里的那张、按单号里的版本、同意 = 用户消息序号；写成回 RE 号，没写成回 queued"
 check = "offline"
 files = ["apps/pearnly_erp_portal/pearnly_erp_portal/collection/service.py", "apps/pearnly_erp_portal/pearnly_erp_portal/collection/contracts.py", "apps/pearnly_erp_portal/pearnly_erp_portal/collection/cc_tools.py", "apps/pearnly_erp_portal/pearnly_erp_portal/collection/plan.py", "apps/pearnly_erp_portal/pearnly_erp_portal/express/precheck.py", "apps/pearnly_erp_portal/pearnly_erp_portal/hooks.py"]
+
+[[entry]]
+id = "cc.guide.card"
+product = "CC"
+where = "CC 对话里的引导卡（ERP、Cowork 同一套：菜单开的表单业务如收款、采购 / 销售 / 单据的复核卡与先填票面、就地改格与加删行、「确定 / 写入」、取消、回到某一步、代录卡头的授权；components/tool-uis/guide-run-card.tsx、guide-review.tsx、guide-operator.tsx 经 lib/guide-act.ts 提交与取卡）"
+steps = "离线：tests/test_cc_guide_act_order.py（乱序回包不盖新票面、确定排在失焦改格后并用改完的版本与复核指纹、拒收 / 改过 / 已停 / 等锁超时 / 出错后排着的不再发）；实机：网页 CC 直写，单据卡新建一张，填完最后一格不点别处直接点「确定」，看明细与合计保留、进答题；另开一张别的复核卡（采购或收款）改一格后写入"
+expect = "第一次点「确定」就进下一步，刚填的明细与合计不丢；改格时「确定」可点；拒收的格显示原因，后面排着的「确定」不发"
+check = "manual"
+files = ["frontend/assistant/src/components/tool-uis/guide-run-card.tsx", "frontend/assistant/src/components/tool-uis/guide-review.tsx", "frontend/assistant/src/components/tool-uis/guide-operator.tsx"]

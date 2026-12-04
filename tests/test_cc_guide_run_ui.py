@@ -465,7 +465,7 @@ class GuideRunSourceTests(unittest.TestCase):
         # 写账的值只来自卡片上的选择与填写：交回走 toSend（码、文件 id、卡上填的数），不拼显示的字
         card = read("components/tool-uis/guide-run-card.tsx")
         self.assertIn("given[question.key] = toSend(question, values[question.key])", card)
-        self.assertIn("answerGuide(view.run, given, view.version)", card)
+        self.assertIn("answerGuide(now.run, given, now.version)", card)  # 发的那一刻卡上的版本（lib/guide-act.ts，12-04）
         inputs = read("components/tool-uis/guide-inputs.tsx")
         self.assertIn("onChange(code)", inputs)                         # 单选交码
         self.assertIn("guideFiles(sessionId)", inputs)                  # 文件 id 来自本对话的文件

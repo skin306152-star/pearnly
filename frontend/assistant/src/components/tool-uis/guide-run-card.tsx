@@ -29,6 +29,7 @@ import {
   answerGuide, answeredOk, cancelGuide, rerouteGuide, refusedText, restoreGuide, firstPosition, type GuideDecided, type GuideOption, type GuideQuestion, type GuideView, initialValue, isClosed, isEmpty,
   isDocReview, isWaiting, READING_TRIES, searchGuide, splitTotal, toSend, viewGuide, WAIT_TRIES, waitDelay,
 } from "@/lib/guide-run";
+import { createGuideActs, type GuideAct, type GuideActs } from "@/lib/guide-act";
 import type { GuideRun } from "@/lib/managed-agents/reducer";
 import {
   AmountsField, ChoiceField, FileField, SearchAmountsField, SplitField, SubQuestionsField, ValueField,
@@ -47,7 +48,7 @@ const GuideSkeleton: FC = () => (
     <Skeleton /><Skeleton /><Skeleton className="w-1/2" />
   </div>
 );
-type Act = (call: () => Promise<GuideView>) => void;
+type Act = GuideAct;
 
 /** 一题的输入（按 input 选组件）。 */
 const QuestionBody: FC<{
@@ -179,7 +180,7 @@ const Asking: FC<{ view: GuideView; sessionId: string | null; busy: boolean; fai
       const changed = decidedValues[item.key];
       if (!isEmpty(changed) && changed !== item.value) given[item.key] = changed;
     }
-    act(() => answerGuide(view.run, given, view.version));
+    act((now) => answerGuide(now.run, given, now.version));
   };
   const primary = () => {
     if (q && loading(q)) return;
@@ -277,7 +278,7 @@ export const GuideClosed: FC<{ view: GuideView; busy?: boolean; act?: Act }> = (
     <span className="flex min-w-0 items-center gap-(--cc-space-8)">
       <span className="min-w-0 flex-1">{guide.rejected(held.length)}</span>
       <Button type="button" variant="secondary" size="xs" data-slot="cc-guide-restore" disabled={busy}
-        onClick={() => act(() => restoreGuide(view.run, view.version))}>
+        onClick={() => act((now) => restoreGuide(now.run, now.version))}>
         {guide.withdraw}
       </Button>
     </span>
@@ -296,7 +297,7 @@ const DocumentsCard: FC<{ view: GuideView; busy: boolean; failure: string; act: 
   const title = operatorTitle(view);
   const body = (
     <GuideCardBody card={guideCardOf({ card: view.card })} company={view.company} phase="ask" busy={busy} framed={!title}
-      onSubmit={(answers) => act(() => answerGuide(view.run, { answers }, view.version))} />
+      onSubmit={(answers) => act((now) => answerGuide(now.run, { answers }, now.version))} />
   );
   if (title) {
     return (
@@ -364,8 +365,23 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null }> = ({ 
   const tries = useRef(0);
   // 等待的取数次数用完了（电脑没开、读失败这类不会自己好的，原因句写着）：不再转圈
   const [gaveUp, setGaveUp] = useState(false);
+  // 刚在这张卡上点过（作答、确定、改格……）：下一步出来时不管在不在底部都滚到它（用户就在看这张卡）
+  const acted = useRef(false);
+  // 提交排队、只认不比卡上旧的一版（lib/guide-act.ts；12-04 真机：先填票面第一次点确定明细清空）
+  const acts = useRef<GuideActs | null>(null);
+  acts.current ??= createGuideActs({
+    show: setView,
+    busy: setBusy,
+    settled: (next) => {
+      // 没收下（拒收）：这张卡还停在这一步，不留「刚点过」——之后后台换步时用户可能已经在翻历史
+      if (next.outcome === "refused" || next.outcome === "stopped") acted.current = false;
+      // 确定撞上等锁超时（服务端已自己重来过）：卡回到确定前、照旧可点「确定」，卡上显示服务端给的现成「请稍后重试」（12-02）
+      if (next.outcome === "busy") { acted.current = false; setFailure(next.reason_text ?? ""); }
+    },
+    failed: (err) => { acted.current = false; reportCaught(err, "guide-act"); setFailure(shownError(err)); },
+  });
   const load = useCallback(() => {
-    void viewGuide(run.run).then(setView, (err) => reportCaught(err, "guide-view"));
+    void viewGuide(run.run).then((next) => { acts.current?.accept(next); }, (err) => reportCaught(err, "guide-view"));
   }, [run.run]);
   useEffect(load, [load, run.version]);
   useEffect(() => {
@@ -382,21 +398,10 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null }> = ({ 
   useEffect(() => { tries.current = 0; setGaveUp(false); }, [view?.version, view?.status]);
   // 本页记的运行状态跟上（菜单在引导开着时不出，推送断开时也按卡上这一版判）
   useEffect(() => { if (view && sessionId) noteRunView(sessionId, view); }, [view, sessionId]);
-  // 刚在这张卡上点过（作答、确定、改格……）：下一步出来时不管在不在底部都滚到它（用户就在看这张卡）
-  const acted = useRef(false);
-  const act: Act = useMemo(() => (call) => {
+  const act: Act = useMemo(() => (call, options) => {
     acted.current = true;
-    setBusy(true);
     setFailure("");
-    void call()
-      .then((next) => {
-        // 没收下（拒收）：这张卡还停在这一步，不留「刚点过」——之后后台换步时用户可能已经在翻历史
-        if (next.outcome === "refused" || next.outcome === "stopped") acted.current = false;
-        setView(next);
-        // 确定撞上等锁超时（服务端已自己重来过）：卡回到确定前、照旧可点「确定」，卡上显示服务端给的现成「请稍后重试」（12-02）
-        if (next.outcome === "busy") { acted.current = false; setFailure(next.reason_text ?? ""); }
-      }, (err) => { acted.current = false; reportCaught(err, "guide-act"); setFailure(shownError(err)); })
-      .finally(() => setBusy(false));
+    void acts.current?.act(call, options?.quiet);
   }, []);
   // 没点业务交的票识别完了（view.reroute）：随即请服务端按票面方向改投一次（取卡是 GET 不写库）；同一版只请一次
   const rerouted = useRef("");

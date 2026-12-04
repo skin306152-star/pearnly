@@ -63,8 +63,8 @@ class GuideRunCardTests(unittest.TestCase):
         lib = read("lib/guide-run.ts")
         # 金额行按 rowsToSend 交（lib/guide-run.ts 的 toSend，A2 线 11-16 把一题的值的规则收进纯函数）
         self.assertIn('if (question.input === "amounts" || question.input === "split") return rowsToSend((value ?? []) as AmountRow[]);', lib)  # 没填过的分摊交空（应分 0 时）
-        self.assertIn("answerGuide(view.run, given, view.version)", card)
-        self.assertIn("confirmGuide(view.run, view.version, seen)", read("components/tool-uis/guide-review.tsx"))  # 单据复核另带复核指纹（documents 源）
+        self.assertIn("answerGuide(now.run, given, now.version)", card)  # 发的那一刻卡上的版本（lib/guide-act.ts，12-04）
+        self.assertIn("confirmGuide(now.run, now.version, seen === undefined ? undefined : docSeen(now) ?? seen)", read("components/tool-uis/guide-review.tsx"))  # 单据复核另带复核指纹（documents 源）
         review = read("components/tool-uis/guide-review.tsx")
         self.assertIn('label: label ?? (allow ? t("allow") : t("recordNow"))', review)  # 复核卡沿用已上线的词
         # 没有复核的表单答完了（11-23）：出确定卡，同一组按钮交 guide_confirm，不写账的叫「确定」
