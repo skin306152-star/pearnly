@@ -348,3 +348,23 @@ class OperatorMastersTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConfirmedNewLookupTest(unittest.TestCase):
+    """代录建主档:同一对方连着两张都带 confirmed_new(12-04),第二张用第一张建的码,不再建。"""
+
+    setUp = OperatorMastersTest.setUp
+    _prepare = OperatorMastersTest._prepare
+
+    def test_chosen_new_twice_creates_one_supplier(self):
+        sup = {"code": "", "name": "บริษัท ยืนยัน จำกัด", "tax_id": "0105555000037", "prename": "บริษัท",
+               "supplier_new": True, "confirmed_new": True}
+        first = self._prepare(_purchase(supplier=dict(sup)))
+        second = self._prepare(_purchase(supplier=dict(sup), ref_no="INV-2"))
+        self.assertTrue(first.ok and second.ok, (first.error, second.error))
+        code = first.payload["supplier"]["code"]
+        self.assertTrue(code)
+        self.assertEqual(second.payload["supplier"]["code"], code)
+        self.assertEqual([c for c in second.created if c["kind"] == "party"], [])
+        self.assertEqual(len([r for r in _rows(self.acct, "APMAS") if r["TAXID"].strip() == "0105555000037"]), 1)
+        self.assertEqual(masters.written_codes(second.payload)["party_code"], code)

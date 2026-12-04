@@ -885,3 +885,17 @@ def test_the_sale_journal_carries_who_and_when_like_a_native_voucher(datat):
     assert (head.CREBY.strip(), head.USERID.strip(), head.CREDAT, head.CHGDAT) == (S.PEARNLY_USERID, "KIK", today, today)
     lines = _rows(datat, "GLJNLIT", VOUCHER=res.docnum)
     assert lines and all(r.CHGDAT == today and len(r.CHGTIM.strip()) == 4 and r.CHGTIM.strip().isdigit() for r in lines)
+
+
+def test_confirmed_new_customer_twice_creates_one_record(datat):
+    """同一客户连着两张都带 confirmed_new(12-04):只建一个档,第二张用第一张建的码。"""
+    cus = {"code": "", "name": "บริษัท ยืนยันใหม่ จำกัด", "tax_id": "0105500099988", "prename": "บริษัท",
+           "customer_new": True, "confirmed_new": True}
+    r1 = WS.write_sale(_sale(ref_no="CN-1", customer=cus), datat, allowed_sets=("DATAT",), selected_dir=str(datat),
+                       make_backup=False)
+    r2 = WS.write_sale(_sale(ref_no="CN-2", customer=cus), datat, allowed_sets=("DATAT",), selected_dir=str(datat),
+                       make_backup=False)
+    assert r1.ok and r2.ok, (r1.error, r2.error)
+    assert r1.created_party and not r2.created_party
+    assert r2.party_code == r1.party_code
+    assert len(_rows(datat, "ARMAS", TAXID="0105500099988")) == 1

@@ -574,3 +574,61 @@ def test_the_journal_carries_who_and_when_like_a_native_voucher(datat):
     assert lines and all(r.CHGDAT == today and len(r.CHGTIM.strip()) == 4 and r.CHGTIM.strip().isdigit() for r in lines)
     aptrn, = _rows(datat, "APTRN", DOCNUM="RR581231-001")
     assert aptrn.USERID.strip() == head.USERID.strip()  # 同一个录入人口径，不另造
+
+
+# ── 人已确认新建(confirmed_new)仍先认「要建的这一条已经在了」(12-04)─────────
+def _confirmed(name, tax="", branch="", **extra):
+    return {"code": "", "name": name, "tax_id": tax, "prename": "ร้าน", "supplier_new": True,
+            "confirmed_new": True, "branch": branch, **extra}
+
+
+def _write(d, ref, supplier):
+    return W.write_purchase(_payload(ref_no=ref, supplier=supplier), d, allowed_sets=("DATAT",),
+                            selected_dir=str(d), make_backup=False)
+
+
+def test_confirmed_new_supplier_twice_creates_one_record(datat):
+    """同一对方连着两张都带 confirmed_new:只建一个档,第二张用第一张建的码(回执照常带 party_code)。"""
+    sup = _confirmed("ร้านยืนยันใหม่", tax="0111222333555")
+    r1, r2 = _write(datat, "CN-1", sup), _write(datat, "CN-2", sup)
+    assert r1.ok and r2.ok, (r1.error, r2.error)
+    assert r1.created_party and not r2.created_party
+    assert r1.party_code and r2.party_code == r1.party_code
+    assert len(_rows(datat, "APMAS", TAXID="0111222333555")) == 1
+    assert (_rows(datat, "APTRN", DOCNUM=r2.docnum)[0].SUPCOD or "").strip() == r1.party_code
+
+
+def test_confirmed_new_supplier_other_branch_is_created(datat):
+    _seed_supplier(datat, "S000", "บิ๊กซี", "0107536000633", 0)
+    res = _write(datat, "CN-54", _confirmed("บิ๊กซี", tax="0107536000633", branch="00054"))
+    assert res.ok, res.error
+    assert res.created_party and res.party_code != "S000"
+    assert int(_rows(datat, "APMAS", SUPCOD=res.party_code)[0].ORGNUM) == 54
+    # 没给分店 = 总店:与总店档身份相同 → 复用,不再建
+    head = _write(datat, "CN-HQ", _confirmed("บิ๊กซี", tax="0107536000633"))
+    assert head.ok and not head.created_party and head.party_code == "S000"
+
+
+def test_confirmed_new_supplier_without_tax_same_name_is_reused(datat):
+    r1 = _write(datat, "CN-N1", _confirmed("ร้านไม่มีเลขภาษี"))
+    # 空白不同(不换行空格、多空格)同名判据照 _find_code:去法人前缀、空白归一
+    r2 = _write(datat, "CN-N2", _confirmed("ร้าน  ไม่มีเลขภาษี".replace("ร้าน  ", "ร้าน\xa0")))
+    assert r1.ok and r2.ok, (r1.error, r2.error)
+    assert r1.created_party and not r2.created_party and r2.party_code == r1.party_code
+    assert len(_rows(datat, "APMAS", SUPNAM="ไม่มีเลขภาษี")) == 1
+
+
+def test_confirmed_new_supplier_without_tax_similar_name_is_created(datat):
+    """名字相近但不同:confirmed_new = 人已确认新建,照建(不判疑似重复)。"""
+    r1 = _write(datat, "CN-S1", _confirmed("ABC Trading"))
+    r2 = _write(datat, "CN-S2", _confirmed("ABC Tradng"))
+    assert r1.ok and r2.ok, (r1.error, r2.error)
+    assert r1.created_party and r2.created_party and r1.party_code != r2.party_code
+
+
+def test_unconfirmed_similar_name_still_goes_to_manual(datat):
+    """没带 confirmed_new 的现有判定照旧:名字相近、税号不同 → 疑似重复转人工。"""
+    assert _write(datat, "U-1", _confirmed("ABC Trading", tax="1111111111111")).ok
+    sup = {**_confirmed("ABC Tradng", tax="2222222222222"), "confirmed_new": False}
+    res = _write(datat, "U-2", sup)
+    assert not res.ok and res.error_code == W.ERR_SUPPLIER_DUP

@@ -505,3 +505,31 @@ def test_single_hit_branch_mismatch_creates_new(datat):
     assert M.find_customer_code(datat, _BIGC_TAX, "บิ๊กซี สนญ", branch="18") is None
     assert M.find_customer_code(datat, _BIGC_TAX, "บิ๊กซี สนญ", branch="00000") == "B001"
     assert M.find_customer_code(datat, _BIGC_TAX, "ชื่ออื่น") == "B001"
+
+
+# ── 人已确认新建(confirmed_new):只认「要建的这一条已经在了」(12-04)────────────
+def test_confirmed_new_lookup_by_tax_and_branch(datat):
+    _seed_bigc(datat)
+    assert M.find_confirmed_new_customer_code(datat, _BIGC_TAX, "อะไรก็ได้", branch="18") == "BIGC-001"
+    assert M.find_confirmed_new_customer_code(datat, _BIGC_TAX, "อะไรก็ได้") == "BIGC"  # 没给分店 = 总店
+    assert M.find_confirmed_new_customer_code(datat, _BIGC_TAX, "บิ๊กซี", branch="99") is None
+
+
+def test_confirmed_new_lookup_tax_given_ignores_name_only_hits(datat):
+    # 有税号只认同税号:别的税号的同名档不算(人已确认新建)
+    _seed_full(datat, "ARMAS", "CUSCOD", "CUSNAM", "C010", "ร้านซ้ำชื่อ", "4444444444444")
+    assert M.find_confirmed_new_customer_code(datat, "5555555555555", "ร้านซ้ำชื่อ") is None
+
+
+def test_confirmed_new_lookup_same_tax_branch_several_records(datat):
+    _seed_full(datat, "ARMAS", "CUSCOD", "CUSNAM", "D001", "หนึ่ง", "6666666666666")
+    _seed_full(datat, "ARMAS", "CUSCOD", "CUSNAM", "D002", "สอง", "6666666666666")
+    assert M.find_confirmed_new_customer_code(datat, "6666666666666", "ร้านสอง") == "D002"
+    with pytest.raises(M.AmbiguousPartyMatch):
+        M.find_confirmed_new_customer_code(datat, "6666666666666", "ร้านอื่น")
+
+
+def test_confirmed_new_lookup_without_tax_exact_name_only(datat):
+    _seed_full(datat, "APMAS", "SUPCOD", "SUPNAM", "E001", "ไม่มีเลข  ภาษี", "")
+    assert M.find_confirmed_new_supplier_code(datat, "", "ร้าน ไม่มีเลข\xa0ภาษี") == "E001"
+    assert M.find_confirmed_new_supplier_code(datat, "", "ไม่มีเลขภาษ") is None
