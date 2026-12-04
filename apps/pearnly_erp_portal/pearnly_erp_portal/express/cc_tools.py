@@ -152,10 +152,16 @@ LEDGER_NEEDED_NOTE = ("ledger_needed: this conversation's account set is not dec
                       "label), then make the write plan again; do not ask again after that.")
 
 
+NO_ACCOUNT_SET = "no_account_set"  # 同 `express.precheck.NO_ACCOUNT_SET` 与写入计划的跳过原因
+NO_ACCOUNT_SET_NOTE = ("no_account_set: this company has no account set this conversation can write to (none is connected for "
+                       "this month), so nothing was written. Tell the user there is no account set; do not ask which account "
+                       "set to write to and do not offer any. It is connected on the Connections page of Settings.")
+
+
 def _ledger_refusal(document, row) -> dict | None:
     """本对话账套（A 线 11-12）：这家公司在本对话里写进哪本由服务端定（`express.conversation`，写账准备经 `target.pick(wanted)`
-    只写它）；本对话账套未定（0 本 / 多本）回 ``ledger_needed``（形状同 Cowork `write_scope.needed`：reason、note、可选的几本），
-    不写。账本是 MR.ERP 的公司、不在对话里、对话挂的不是这家回 None。"""
+    只写它）；本对话账套未定（有可选的、没定）回 ``ledger_needed``（形状同 Cowork `write_scope.needed`：reason、note、可选的几本），
+    一本可选的都没有回 ``no_account_set``（12-05），都不写。账本是 MR.ERP 的公司、不在对话里、对话挂的不是这家回 None。"""
     from pearnly_erp_portal.express import conversation
 
     if mrerp_push.handles(row.company):
@@ -163,6 +169,10 @@ def _ledger_refusal(document, row) -> dict | None:
     pin = conversation.pinned({"name": row.company})
     if not pin or pin["key"]:
         return None
+    if conversation.none(pin):
+        # 这家这个月一本可选的都没有（12-05）：如实报没有账套，与给 CC 的公司说明（`ledger.NONE_NOTE`）同一口径——不回空名单叫它问
+        return {"document": document, "status": direct_push.FAILED, "reason": NO_ACCOUNT_SET, "reason_code": NO_ACCOUNT_SET,
+                "note": NO_ACCOUNT_SET_NOTE, "company": row.company, "allowed_account_sets": []}
     return {"document": document, "status": direct_push.FAILED, "reason": LEDGER_NEEDED, "reason_code": LEDGER_NEEDED,
             "note": LEDGER_NEEDED_NOTE, "company": row.company,
             "allowed_account_sets": [{"label": item.get("label") or "",

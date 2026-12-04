@@ -10,7 +10,8 @@
 - **判定**：草稿、版本对得上、确认卡规则全过（凭证齐、发票余额此刻还够）→ 照写（没有要人定的项，``planned`` 带确认卡内容，内容
   一变摘要就变）；主档还在读 → 等电脑；其余 → 写不了并给原因码（`contracts` / `service` 的码）。
 - **本对话账套**（A 线 11-12）：在 CC 对话里判时，草稿冻结的账套要就是本对话账套；之后在右栏换了账套（或这笔是 LINE 录在别的账套里的），
-  写不了（``collection.book_not_conversation``）。账套里的发票各本各的，不改投。本对话账套未定回 ``ledger_needed``。
+  写不了（``collection.book_not_conversation``）。账套里的发票各本各的，不改投。本对话账套未定回 ``ledger_needed``，一本可选的
+  都没有回 ``no_account_set``。
 - **权限**：本人能用的公司里的收款，不分谁录的（用户 11-14；别家公司的不回、不报存在与否，同单据）；要 ``collection.write``。
 """
 import frappe
@@ -26,6 +27,7 @@ CHECK = "check"
 NOT_WRITABLE = "not_writable"
 WAITING = "waiting"  # 同共用层 `write_precheck.contracts` 的单据状态（这里不导入共用层的判定契约）
 CONNECTION = "express"
+NO_ACCOUNT_SET = "no_account_set"  # 同 `express.precheck.NO_ACCOUNT_SET`（写入计划的跳过原因、卡上「没有账套」）
 
 
 def doc_id(name, version) -> str:
@@ -66,6 +68,8 @@ def _other_book(company, book_key) -> str:
     pin = conversation.pinned({"name": company})
     if not pin:
         return ""
+    if conversation.none(pin):
+        return NO_ACCOUNT_SET  # 一本可选的都没有（12-05）：没有账套，不是未选
     if not pin["key"]:
         return service.LEDGER_NEEDED
     return "" if pin["key"] == book_key else service.BOOK_NOT_CONVERSATION

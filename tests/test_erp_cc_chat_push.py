@@ -1074,6 +1074,16 @@ class LedgerGateTests(unittest.TestCase):
         self.assertIn("pearnly_conversation_ledger", item["note"])
         self.assertEqual(CALLS, [])
 
+    def test_no_account_set_to_choose_says_so_and_offers_nothing_to_ask(self):
+        """12-05：这家这个月一本可选的都没有——原来照样回 ledger_needed、空名单叫 CC 问，与公司说明「没有账套」矛盾。"""
+        self.pin = {"status": "none", "key": "", "label": "", "options": []}
+        item = call(tools.push_documents, documents=["S:SD-5"])["results"][0]
+        self.assertEqual((item["status"], item["reason"], item["reason_code"]), ("failed", "no_account_set", "no_account_set"))
+        self.assertEqual(item["allowed_account_sets"], [])
+        self.assertIn("no account set", item["note"])
+        self.assertNotIn("pearnly_conversation_ledger", item["note"])
+        self.assertEqual(CALLS, [])
+
     def test_a_decided_one_or_none_goes_the_usual_way(self):
         for pin in ({"status": "set", "key": "BK8", "label": "T.8", "options": []}, None):
             CALLS.clear()

@@ -119,6 +119,21 @@ class UndecidedTests(_Ledger):
             self.assertEqual((out["status"], out["reason"]), ("failed", write_scope.LEDGER_NEEDED))
         self.assertEqual(self.submitted, [])
 
+    def test_no_account_set_to_choose_says_so_instead_of_asking_from_an_empty_list(self):
+        """12-05：本对话公司这个月一本可选的都没有（共用层 ``none``）——原来回 ledger_needed + 空名单，叫模型从空名单里问。
+        现在回 no_account_set（同写入计划的跳过原因），不写；判定（`precheck_source._aimed`）照这个原因列写不了。"""
+        self.ledger = {"status": "none", "id": "", "label": "", "options": []}
+        for given in ({}, {"account_set_key": T8}):
+            out = self._pushed(**given)
+            self.assertEqual((out["status"], out["reason"]), ("failed", write_scope.NO_ACCOUNT_SET))
+            self.assertEqual(out["allowed_account_sets"], [])
+            self.assertNotIn("pearnly_conversation_ledger", out["note"])
+        self.assertEqual(self.submitted, [])
+        self.assertEqual(write_scope.NO_ACCOUNT_SET, "no_account_set")
+        self.assertEqual(write_scope.pinned()["status"], "none")
+        refused = write_scope.aim(None, None)
+        self.assertEqual(refused["reason"], write_scope.NO_ACCOUNT_SET)
+
     def test_recognition_is_not_blocked_and_gets_no_target(self):
         admitted = []
         with mock.patch.object(tools, "_admit", lambda file_id, choices: admitted.append(dict(choices)) or {

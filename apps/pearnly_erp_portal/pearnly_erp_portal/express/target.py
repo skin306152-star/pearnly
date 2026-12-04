@@ -9,7 +9,8 @@
 - 选出的那份没有一台电脑能写：停下（``express.no_writer``），每分钟再看。
 
 CC 对话 / 代录任务里（A 线 11-12）：调用方经 `conversation.wanted` 传 ``wanted``（本对话账套的账套键）：就用这家名单里的那一本，
-不按单据日期另判、不另选别的账套；不在这家名单里 → 没有账套；空串（本对话账套未定）→ ``ledger_needed``。单据日期落在这本的整个
+不按单据日期另判、不另选别的账套；不在这家名单里 → 没有账套；空串（本对话账套未定）→ ``ledger_needed``；
+``conversation.NO_LEDGER``（这家这个月一本可选的都没有，12-05）→ 没有账套（不带 ``missing``：不是选定的那本没连上）。单据日期落在这本的整个
 会计期间（本年起 ~ 次年止）之外 → 期间不符（``express.account_period_mismatch``，不写）：Express 原生录单同样拒（Message#70），
 判据同 Cowork 推送（`account_match.conflict`）；账套没报期间的不拦。
 """
@@ -54,6 +55,8 @@ def pick(company_row, day, wanted=None) -> dict:
     if wanted is not None:
         if not wanted:
             return {"book": None, "reason": conversation.LEDGER_NEEDED, "options": []}
+        if wanted == conversation.NO_LEDGER:
+            return {"book": None, "reason": contracts.NO_BOOK, "options": []}
         book = named(company_row, wanted)
         if book is None:
             # 本对话账套不在名单里（没连接）：停下不另挑；``missing`` 让写账判定照实说那本没连接（`recorded_missing_text`）

@@ -79,7 +79,7 @@ def _view(session_id):
     return {"current": STATE["current"], "options": [{"id": EXPRESS_ID, "label": "ABC 2026"}, {"id": MRERP_ID, "label": "ABC MR"}]}
 
 
-_module("pearnly_core.assistant.ledger", view=_view, choose=lambda *args, **kwargs: {"status": "set"})
+_module("pearnly_core.assistant.ledger", NONE="none", view=_view, choose=lambda *args, **kwargs: {"status": "set"})
 
 
 def _attachment(file_id):

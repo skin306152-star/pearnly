@@ -312,6 +312,32 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual([(item["id"], item["covers"]) for item in out["options"]], [(T8, True), (T9, True), (T7, False)])
         self.assertEqual(len(self.db.writes), writes)
 
+    def test_no_account_set_to_choose_is_none_not_undecided(self):
+        """12-05 testerp：这家这个月一本可选的都没有（候选为空）——原来同「有候选没定」一样回 needed，写入侧报「未选账套」、卡上
+        却不出题（没得选），卡停在灰按钮。现在单独一种 ``none``：右栏读接口带上、给 CC 的说明说没有账套、不叫它问。"""
+        self.provider.books[("co_abc1", "2026-12")] = ([], "")
+        self.row.update(period="2026-12", project_ledger="", engine_code=base.CLAUDE)
+        found = self.ledger.current(self.row)
+        self.assertEqual((found["status"], found["id"], found["options"]), (self.ledger.NONE, "", []))
+        self.assertEqual(self._ledger_writes(), [])
+        self.assertEqual(self.ledger.view("sesn_abc001"), {"current": "", "options": [], "status": "none"})
+        note = self.ledger.note(found)
+        self.assertIn("no account set", note)
+        self.assertIn("Do not ask which account set", note)
+        self.assertNotIn("pearnly_guide", note)
+        # 有可选、没定的照旧是 needed（卡上问账套题）
+        self.row["period"] = "2026-10"
+        self.assertEqual(self.ledger.current(self.row)["status"], self.ledger.NEEDED)
+        self.assertEqual(self.ledger.view("sesn_abc001")["status"], "needed")
+
+    def test_a_chosen_ledger_gone_with_nothing_left_stays_undecided_with_missing(self):
+        """选定的那本没连上、此刻一本都不剩：仍按「选定的未连接」说（``missing``），不改说成没有账套。"""
+        self.provider.books[("co_abc1", "2026-12")] = ([], "")
+        self.row.update(period="2026-12", project_ledger="EXP1|gone")
+        found = self.ledger.current(self.row)
+        self.assertEqual((found["status"], found["missing"]), (self.ledger.NEEDED, "EXP1|gone"))
+        self.assertIn("not connected right now", self.ledger.note(found))
+
     # ── CC 设账套 ──────────────────────────────────────────────────────────────
     def _tool(self, ledger, answers):
         frappe.local.pearnly_assistant = {"session_id": "sesn_abc001"}

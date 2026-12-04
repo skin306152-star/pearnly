@@ -163,7 +163,7 @@ def _books(ctx) -> dict:
 
     with _conversation(ctx):
         view = ledger.view(str(ctx.get("session") or ""))
-    return {"current": view.get("current") or "",
+    return {"current": view.get("current") or "", "none": view.get("status") == ledger.NONE,
             "options": [{"code": item["id"], "name": item["label"]} for item in view.get("options") or ()]}
 
 
@@ -193,7 +193,13 @@ def book_options(ctx, txt="", start=0, page_length=20, codes=None):
         found = _task_book(ctx)
         rows = [found] if found else []
     else:
-        rows = _books(ctx)["options"]
+        found = _books(ctx)
+        rows = found["options"]
+        if not rows and found["none"] and codes is None:
+            from pearnly_core.assistant.guide import reasons
+
+            # 这家这个月一本可选的都没有（12-05）：这一步说没有账套，不出空的选择
+            return {"options": [], "more": False, "facts": [reasons.text("no_account_set")]}
     return _only(rows, codes) if codes is not None else _page(rows, txt, start, page_length)
 
 

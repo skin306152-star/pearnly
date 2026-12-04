@@ -134,6 +134,11 @@ CONVERSATION_BOOK_NEEDED = ("conversation_account_set is not decided yet: before
                             "ask_user which of account_sets to write to and set it with pearnly_conversation_ledger.")
 
 
+CONVERSATION_BOOK_NONE = ("conversation_account_set: this company has no account set this conversation can write to (none "
+                          "is connected for this month). Do not ask which account set to write to; tell the user there is "
+                          "no account set (it is connected on the Connections page of Settings).")
+
+
 def _with_conversation_book(out, row) -> None:
     """本对话公司的资料（A 线 11-12 A8，同 Cowork `company_tools._with_conversation_book`）：已定本对话账套时账套只给它、明说它是
     写入目标（这个月的那一份也换成它）；未定时照列，另说先问一次。"""
@@ -141,6 +146,9 @@ def _with_conversation_book(out, row) -> None:
 
     pin = conversation.pinned({"name": row.name})
     if not pin:
+        return
+    if conversation.none(pin):  # 一本可选的都没有（12-05）：说没有账套，不叫它问（同 `ledger.NONE_NOTE`）
+        out["conversation_account_set"] = {"status": conversation.NONE, "note": CONVERSATION_BOOK_NONE}
         return
     if not pin["key"] or pin.get("missing"):  # 选定的那本此刻没连上：同未定，先问一次（不把它当写入目标列给 CC）
         out["conversation_account_set"] = {"status": "needed", "note": CONVERSATION_BOOK_NEEDED}

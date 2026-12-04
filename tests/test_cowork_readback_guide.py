@@ -21,6 +21,7 @@ import importlib
 import sys
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -76,7 +77,8 @@ STATE = {}
 
 
 def _view(session_id):
-    return {"current": STATE["current"], "options": [{"id": i, "label": label} for i, label in STATE["books"]]}
+    return {"current": STATE["current"], "options": [{"id": i, "label": label} for i, label in STATE["books"]],
+            "status": "set" if STATE["current"] else "needed" if STATE["books"] else "none"}
 
 
 def _choose(session_id, ledger_id, by="page"):
@@ -87,7 +89,7 @@ def _choose(session_id, ledger_id, by="page"):
     return {"status": "set", "ledger": ledger_id}
 
 
-_module("pearnly_core.assistant.ledger", view=_view, choose=_choose)
+_module("pearnly_core.assistant.ledger", NONE="none", view=_view, choose=_choose)
 
 
 def _add(filename, content, mime, origin="tool"):
@@ -263,6 +265,16 @@ class Book(Base):
         self.now["ledger"] = ""
         question = self.questions(run.start(SESSION, "readback"))["book"]
         self.assertEqual((question["options"], question["facts"]), ([], ["Only Express account sets can be read back."]))
+
+
+    def test_a_company_with_no_account_set_this_month_says_there_is_none(self):
+        """12-05：本对话这家这个月一本可选的都没有（共用层 ``none``）：说没有账套，不说「只能回读 Express」。"""
+        STATE.update(current="", books=[], sets=[])
+        self.now["ledger"] = ""
+        from pearnly_core.assistant.guide import reasons
+        with mock.patch.object(reasons, "text", lambda code: {"no_account_set": "No account set"}.get(code, "")):
+            question = self.questions(run.start(SESSION, "readback"))["book"]
+        self.assertEqual((question["options"], question["facts"]), ([], ["No account set"]))
 
 
 class Month(Base):

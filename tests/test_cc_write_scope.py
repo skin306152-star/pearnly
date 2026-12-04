@@ -75,7 +75,7 @@ class _Conversation(unittest.TestCase):
         # ``self.task_ledgers`` 是各代录任务会话的；编号的拆法用 Cowork provider 的真函数
         self.ledger, self.task_ledgers = None, {}
         ledger = types.ModuleType("pearnly_core.assistant.ledger")
-        ledger.SET, ledger.NEEDED = "set", "needed"
+        ledger.SET, ledger.NEEDED, ledger.NONE = "set", "needed", "none"
         ledger.of_session = lambda session=None: self.ledger
         ledger.of_task = lambda task: self.task_ledgers.get(task)
         real = _provider()

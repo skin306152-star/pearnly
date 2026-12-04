@@ -827,7 +827,7 @@ def _book_of(doctype, name, company):
     # 本对话账套 → 单上记的本对话账套（同写账准备 `conversation.wanted_for`）
     wanted = conversation.wanted_for(company_row, conversation.recorded(row)) if company_row else None
     if wanted is not None:
-        return wanted
+        return "" if wanted == conversation.NO_LEDGER else wanted
     if row.get("ledger_book"):  # 准备停下时记的那本（按日期选出、要问的项按它出）
         return row["ledger_book"]
     day = str(row.get(DATES[doctype]) or "")[:10] or datetime.now(ZoneInfo("Asia/Bangkok")).date().isoformat()

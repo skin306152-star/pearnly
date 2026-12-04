@@ -465,6 +465,16 @@ class MrErpLedger(Base):
         self.assertEqual((books, chosen), ([T.BOOK["key"]], ["171"]))
         self.assertIsNotNone(guide.book_default(ctx))  # 不用选菜单时照旧按本对话账套定
 
+    def test_no_book_to_choose_gives_the_book_step_a_fact_not_an_empty_list(self):
+        """12-05：本对话这家这个月一本可选的都没有（``none``）：账套那一步说没有账套（原来空的选项、没有事实，卡停住）。"""
+        self.ledger[0] = {"status": "none", "id": "", "label": "", "options": []}
+        ctx = {"answers": {"company": "CO-1"}, "session": SESSION}
+        self.assertIsNone(guide.book_default(ctx))
+        found = guide.book_options(ctx)
+        self.assertEqual(found["options"], [])
+        self.assertEqual(len(found["facts"]), 1)
+        self.assertTrue(found["facts"][0])
+
     def test_reading_is_said_for_the_ledger(self):
         from pearnly_erp_portal.collection import mrerp as ledger
 

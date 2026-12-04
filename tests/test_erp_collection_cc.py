@@ -553,6 +553,20 @@ class ConversationBook(Base, T.TwoBooks):
         self.assertEqual(self.make("100")["reason"], "ledger_needed")
         self.assertEqual(len(T.S.table("ERP Collection")), 0)
 
+    def test_no_book_to_choose_says_there_is_no_account_set_and_offers_no_choice(self):
+        """12-05：这家这个月一本可选的都没有（共用层 ``none``）——原来回 ledger_needed + 空名单（账套那一步没有选项、也没有事实）。
+        现在三步都回没有账套（带那句事实），不建草稿、不改问收款日期。"""
+        self.books = [T.TEST26]
+        self.ledger[0] = {"status": "none", "id": "", "label": "", "options": []}
+        self.as_user("a@x")
+        refused = self.call(cc_tools.invoices, customer="2100883")
+        self.assertEqual((refused["status"], refused["reason"]), ("not_saved", "express.account_set_missing"))
+        self.assertTrue(refused["message"])
+        self.assertNotIn("allowed_account_sets", refused)
+        self.assertEqual(self.call(cc_tools.methods)["reason"], "express.account_set_missing")
+        self.assertEqual(self.make("100")["reason"], "express.account_set_missing")
+        self.assertEqual(len(T.S.table("ERP Collection")), 0)
+
     def test_a_draft_in_another_book_than_the_conversations_is_not_written(self):
         self.books = [T.TEST26, T.TEST25]
         self.ledger[0] = self.ledger_of(T.TEST25, [T.TEST26, T.TEST25])

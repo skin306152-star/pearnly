@@ -227,6 +227,27 @@ class R2_5ReplayTests(_Conversation):
         self.pin = {"status": "needed", "id": "", "label": "", "options": []}
         self.assertEqual(self.prepare(base.doc(date="2026-06-15"))["hold"], conversation.LEDGER_NEEDED)
 
+    def test_no_account_set_to_choose_holds_on_no_book_not_on_ledger_needed(self):
+        """12-05 testerp：这家这个月一本可选的都没有（共用层 ``none``）——原来回空串、停在「未选账套」，卡上却没得选。现在照实
+        停在「没有账套」（不带 ``missing``：不是选定的那本没连上），判定报 no_account_set。"""
+        self.pin = {"status": "none", "id": "", "label": "", "options": []}
+        pin = conversation.pinned(COMPANY)
+        self.assertEqual((pin["status"], pin["key"]), (conversation.NONE, ""))
+        self.assertTrue(conversation.none(pin))
+        self.assertEqual(conversation.wanted(COMPANY), conversation.NO_LEDGER)
+        result = self.prepare(base.doc(date="2026-06-15"))
+        self.assertEqual(result["hold"], E.NO_BOOK)
+        self.assertNotIn("missing", result)
+        self.assertNotIn("payload", result)
+        _utils(self)
+        from pearnly_core.write_precheck import contracts as card
+        from pearnly_erp_portal.express import precheck
+        self.assertEqual(precheck._state(result), (card.NOT_WRITABLE, precheck.NO_ACCOUNT_SET))
+        fake.STATE.db.table("Purchase Document")["PUR-9"] = {"name": "PUR-9", "company": COMPANY["name"],
+                                                              "doc_date": "2026-06-15"}
+        with mock.patch.object(precheck.push, "_company", lambda name: COMPANY):
+            self.assertEqual(precheck._book_of("Purchase Document", "PUR-9", COMPANY["name"]), "")  # 不把记号当账套键
+
     def test_an_operator_hand_in_outside_the_chat_writes_the_tasks_set_without_asking_between_the_two(self):
         # 12-01 变基（A1+B 代录交单只标排队 + 主档认领并列问一次）：代录交单在代录请求里、不在对话工具里，按任务认会话；
         # 同期 T.8 / T.9 并列也不问「选账套」，写进任务会话那本；任务会话解析不出 → 停在「本对话账套未定」

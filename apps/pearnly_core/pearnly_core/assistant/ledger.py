@@ -10,7 +10,8 @@
   （这家不用本对话账套，例如 ERP 不接 Express 的公司）这里一律回 None。
   provider 出错记日志、当作没有：不挡发话。
 - :func:`current`（只读版 :func:`resolved`，读接口用）：存的仍在可选里就用存的（用户选过的不被冲掉）；否则按默认补算，``store`` 时存下（不改最后活动时间），
-  没有默认就是未定（``needed``）。老对话发话时（`projects.note`）补算一次。
+  没有默认就是未定（``needed``）；一本可选的都没有是「没有账套」（``none``，12-05：同「有候选没定」分开，写入侧报没有账套、
+  卡上不出账套题）。老对话发话时（`projects.note`）补算一次。
 - :func:`offered`：新建页（还没有会话）按公司 + 月份 + 分店读默认与可选；选的随建会话交来，:func:`initial` 核对后存。
 - :func:`kept`：改月份 / 分店（`sessions.move`）时存什么：给了 ``wanted`` 就要在新的可选里；没给，存的那本仍可选就留，否则重算。
 - :func:`choose`：页面（右栏下拉经 `sessions.move`）与 CC 工具 ``pearnly_conversation_ledger``（:func:`tool_choose`，只认用户在
@@ -31,6 +32,7 @@ FIELD = "project_ledger"
 ID_MAX = 400  # 会话表字段长度（Cowork 是「连接|账套键」，账套键是 Express 的路径）
 OPTIONS_MAX = 50
 SET, NEEDED = "set", "needed"
+NONE = "none"  # 这家这个月一本可选的都没有（候选为空）：不是「没选」，是「没有」——各产品报没有账套，不出账套题（12-05）
 # 设不上的原因（只给模型）
 NOT_AVAILABLE = "not_available"      # 这个产品没有本对话账套 / 对话没挂公司
 NOT_CHOSEN = "not_chosen_by_user"    # 不是用户在最近一张提问卡上选的
@@ -108,12 +110,13 @@ def same(project, left, right) -> bool:
 
 def _view(found, chosen) -> dict:
     label = next((item["label"] for item in found["options"] if item["id"] == chosen), "")
-    return {"status": SET if chosen else NEEDED, "id": chosen, "label": label, "options": found["options"]}
+    status = SET if chosen else NEEDED if found["options"] else NONE
+    return {"status": status, "id": chosen, "label": label, "options": found["options"]}
 
 
 def resolved(row) -> dict | None:
-    """这段对话此刻的账套，只读不存（读接口用）：``{"status": "set" | "needed", "id", "label", "options"}``；产品没声明、
-    没挂公司回 None。还没定过的按默认算。
+    """这段对话此刻的账套，只读不存（读接口用）：``{"status": "set" | "needed" | "none", "id", "label", "options"}``；产品没声明、
+    没挂公司回 None。还没定过的按默认算；一本可选的都没有回 ``none``（不是「未定」，问也没得选，12-05）。
 
     存的那本此刻不在可选里（位置去掉、电脑不再报、目录里消失）：**不退回默认**，回「未定」并带 ``missing``（存的编号）——只写对话
     选中的账套（用户口径；12-04 拼车 O2：A 的位置去掉后名单只剩 B，原来按默认把对话账套当成 B、写进了 B）。各产品照「未定」停下问，
@@ -128,7 +131,8 @@ def resolved(row) -> dict | None:
     if stored and stored not in ids:
         stored = canonical(project, stored)  # 旧编号读时映射一次（`current` 存下新编号）
     if stored and stored not in ids:
-        return {**_view(found, ""), "missing": stored}
+        # 选定的那本没连上：照「未定」停（各产品先看 ``missing``），剩 0 本也不改说成「没有账套」
+        return {**_view(found, ""), "status": NEEDED, "missing": stored}
     return _view(found, stored or found["default"])
 
 
@@ -223,12 +227,15 @@ def of_task(task) -> dict | None:
 
 
 def view(session_id) -> dict:
-    """右栏下拉要的（`api.ledgers`，GET，只读不存）：``{"current": 编号或空, "options": [...]}``；没有本对话账套时 options 为空。"""
+    """右栏下拉要的（`api.ledgers`，GET，只读不存）：``{"current": 编号或空, "options": [...], "status"}``；没有本对话账套时
+    options 为空、``status`` 空串；这家有本对话账套却一本可选的都没有时 ``status`` 是 ``none``（卡上报没有账套，12-05）。"""
     row = _row(session_id)
     if not row:
         frappe.throw(_("Conversation not found"), frappe.DoesNotExistError)
     found = resolved(row)
-    return {"current": found["id"], "options": found["options"]} if found else {"current": "", "options": []}
+    if not found:
+        return {"current": "", "options": [], "status": ""}
+    return {"current": found["id"], "options": found["options"], "status": found["status"]}
 
 
 def announce(row, ledger) -> None:
@@ -288,8 +295,10 @@ NEEDED_NOTE = ("<conversation_account_set>This conversation's account set is not
                "call pearnly_guide with the documents: its card asks the user which account set to write to (the server "
                "saves the answer); do not ask it yourself. After that every write goes into it and nothing asks again. "
                "Account sets: {options}</conversation_account_set>")
-NONE_NOTE = ("<conversation_account_set>This company has no account set this conversation can write to, so nothing "
-             "can be written yet.</conversation_account_set>")
+NONE_NOTE = ("<conversation_account_set>This company has no account set this conversation can write to (none is "
+             "connected for this month), so nothing can be written yet. Do not ask which account set to write to and do not "
+             "offer any: tell the user there is no account set; it is connected on the Connections page of Settings."
+             "</conversation_account_set>")
 # 存的那本此刻没连上（:func:`resolved` 的 ``missing``）：不许换一本写，等它回来或请用户在卡上重选（12-04 O2）
 MISSING_NOTE = ("<conversation_account_set>The account set chosen for this conversation is not connected right now. Do not "
                 "write to any other account set and do not suggest one by the document date. Tell the user the chosen "
@@ -312,11 +321,11 @@ def note(found) -> str:
                                others=f" Other account sets: {_listed(others)}." if others else "")
     if found.get("missing"):
         return MISSING_NOTE.format(options=_listed(found["options"]) or "none")
-    if not found["options"]:
+    if found["status"] == NONE:
         return NONE_NOTE
     return NEEDED_NOTE.format(options=_listed(found["options"]))
 
 
-__all__ = ["FIELD", "NEEDED", "NOT_AN_OPTION", "NOT_AVAILABLE", "NOT_CHOSEN", "SET", "canonical", "choose", "current", "declared",
+__all__ = ["FIELD", "NEEDED", "NONE", "NOT_AN_OPTION", "NOT_AVAILABLE", "NOT_CHOSEN", "SET", "canonical", "choose", "current", "declared",
            "initial", "kept", "note", "of_session", "of_task", "offered", "options_of", "resolved", "same", "tool_choose",
            "view"]

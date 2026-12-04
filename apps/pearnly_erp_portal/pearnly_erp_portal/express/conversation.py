@@ -6,7 +6,9 @@
 
 - 不在 CC 对话里、也不在代录任务里执行（网页、LINE、每分钟重试、定时）：:func:`wanted` 回 None，照旧按票据日期选（ERP 网页 / LINE 现状）。
 - 对话挂的不是这家公司、这家不用本对话账套（不接 Express）：None，照旧。
-- 本对话账套未定（0 本 / 多本）：回空串，`target.pick` 停在 ``ledger_needed``（写入闸先拦，问一次、用 ``pearnly_conversation_ledger`` 设）。
+- 本对话账套未定（有可选的、没定）：回空串，`target.pick` 停在 ``ledger_needed``（写入闸先拦，问一次、用 ``pearnly_conversation_ledger`` 设）。
+- 这家这个月一本可选的都没有（共用层 ``ledger.NONE``，12-05）：回 :data:`NO_LEDGER`，`target.pick` 停在「没有账套」
+  （``express.account_set_missing``），判定、待处理、推送工具都如实报没有账套，不报「未选账套」（问也没得选）。
 - 代录：交单时 `push.send(operator=批次)` 用 :func:`for_task` 把任务号带进来（批次信息的 ``task``，共用层 `express_operator.api.start` /
   `tasks._resubmit`），按任务会话的账套写；代录对话里的判定照对话本身的。
 """
@@ -17,6 +19,9 @@ import frappe
 
 SESSION = "Pearnly Assistant Session"
 LEDGER_NEEDED = "ledger_needed"  # 同 Cowork `write_scope.LEDGER_NEEDED`
+NONE = "none"  # :func:`pinned` 的 status：这家这个月一本可选的都没有（共用层 `ledger.NONE`）
+# :func:`wanted` 交给 `target.pick` 的记号：本对话账套「没有」（不是账套键：键是 Express 的路径，不会是这个写法）
+NO_LEDGER = "\x00no-ledger"
 
 _TASK = contextvars.ContextVar("erp_conversation_task", default="")
 # CC 引导「确定」时提交的单：提交即排直写（`push.queue`），后台那件按这段对话写（本对话账套、写入计划），不按日期另判
@@ -92,8 +97,8 @@ def _conversation_of(task):
 
 
 def pinned(company_row, task=None) -> dict | None:
-    """这家公司此刻的本对话账套：``{"status": "set" | "needed", "key", "label", "options"}``；不在对话 / 代录里、对话挂的不是这家、
-    这家不用本对话账套回 None（照旧按日期）。"""
+    """这家公司此刻的本对话账套：``{"status": "set" | "needed" | "none", "key", "label", "options"}``；不在对话 / 代录里、对话挂的
+    不是这家、这家不用本对话账套回 None（照旧按日期）。``none``：一本可选的都没有（``key`` 空，调用方先认它，再按 ``key`` 空当未定）。"""
     row = company_row or {}
     company = str((row.get("name") if hasattr(row, "get") else getattr(row, "name", "")) or "")
     if not company:
@@ -114,15 +119,24 @@ def pinned(company_row, task=None) -> dict | None:
         # 名单变化重判也只认它，回来了就写进它——不换成剩下的那本（12-04 拼车 O2：写进了 B）
         return {"status": "set", "key": str(found["missing"]), "label": "", "options": list(found.get("options") or ()),
                 "missing": True}
+    if found.get("status") == NONE:
+        return {"status": NONE, "key": "", "label": "", "options": []}
     key = str(found.get("id") or "") if found.get("status") == "set" else ""
     return {"status": "set" if key else "needed", "key": key, "label": str(found.get("label") or ""),
             "options": list(found.get("options") or ())}
 
 
+def none(pin) -> bool:
+    """:func:`pinned` 的结果是不是「没有账套」（一本可选的都没有）。"""
+    return bool(pin) and pin.get("status") == NONE
+
+
 def wanted(company_row, task=None):
-    """交给 `target.pick` 的 ``wanted``：None 照日期选；账套键；空串 = 本对话账套未定。"""
+    """交给 `target.pick` 的 ``wanted``：None 照日期选；账套键；空串 = 本对话账套未定；:data:`NO_LEDGER` = 没有账套。"""
     pin = pinned(company_row, task)
-    return None if pin is None else pin["key"]
+    if pin is None:
+        return None
+    return NO_LEDGER if none(pin) else pin["key"]
 
 
 # 单据 ``ledger_book_from``：``ledger_book`` 是建单那一刻的本对话账套（只由 `push.queue` 写，12-02 单上记账套兜底）；空 = 没有来由
@@ -148,8 +162,8 @@ def wanted_for(company_row, recorded_key="", task=None):
     return str(recorded_key) if recorded_key else None
 
 
-__all__ = ["FROM_CONVERSATION", "LEDGER_NEEDED", "carried", "for_session", "for_task", "handing_in", "operator_handing_in",
-           "pinned", "recorded", "session", "task", "wanted", "wanted_for"]
+__all__ = ["FROM_CONVERSATION", "LEDGER_NEEDED", "NONE", "NO_LEDGER", "carried", "for_session", "for_task", "handing_in", "none",
+           "operator_handing_in", "pinned", "recorded", "session", "task", "wanted", "wanted_for"]
 
 
 def guide_ledger(session_id, project=None):

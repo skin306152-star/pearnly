@@ -135,12 +135,16 @@ def _day_needed(company_row, day, only=None):
 
 def book_for(company_row, day):
     """这笔收款写进哪本账套（:func:`_picked`）。没有税号 / 没有账套抛那个原因码；CC 对话里本对话账套未定抛
-    :data:`LEDGER_NEEDED`（``detail`` 带可选的几本，问一次用 ``pearnly_conversation_ledger`` 设）；网页 / LINE 同期两份、没选过抛
+    :data:`LEDGER_NEEDED`（``detail`` 带可选的几本，问一次用 ``pearnly_conversation_ledger`` 设；一本可选的都没有抛没有账套）；网页 / LINE 同期两份、没选过抛
     ``express.account_set_several``（``detail`` 带可选的几本，经 :func:`choose_book` 选一次）。"""
     from pearnly_erp_portal.express import conversation
 
     picked = _picked(company_row, day)
     pin = conversation.pinned(company_row) or {}
+    if conversation.none(pin):
+        # 这家这个月一本可选的都没有（12-05）：说没有账套（`texts.explain` 那句），不出空的账套题、不改问收款日期
+        raise contracts.CollectionError(express_contracts.NO_BOOK, {"company": company_row.get("name") or "",
+                                                                    "day": str(day)[:10]})
     if picked["reason"] == conversation.LEDGER_NEEDED or pin.get("missing"):
         # 对话选定的那本此刻没连上（`conversation.pinned` 的 ``missing``）也停下请人选：不换成剩下的那本，也不改问收款日期（12-04 O2）
         raise contracts.CollectionError(LEDGER_NEEDED, {"options": [

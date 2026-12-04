@@ -255,6 +255,9 @@ def profile(tool_input) -> str:
 
 CONVERSATION_BOOK_NOTE = ("conversation_account_set is where every write in this conversation goes (the account set of "
                           "this conversation); account_sets lists only it. Never choose another by the document date.")
+CONVERSATION_BOOK_NONE = ("conversation_account_set: this company has no account set this conversation can write to (none "
+                          "is connected for this month). Do not ask which account set to write to; tell the user there is "
+                          "no account set (it is connected on the Connections page of Settings).")
 CONVERSATION_BOOK_NEEDED = ("conversation_account_set is not decided yet: before the first write ask the user once with "
                             "ask_user which of account_sets to write to and set it with pearnly_conversation_ledger.")
 
@@ -266,6 +269,9 @@ def _with_conversation_book(found) -> None:
 
     pin = write_scope.pinned()
     if not pin:
+        return
+    if pin.get("status") == "none":  # 一本可选的都没有（`ledger.NONE`，12-05）：说没有账套，不叫它问
+        found["conversation_account_set"] = {"status": "none", "note": CONVERSATION_BOOK_NONE}
         return
     if not pin.get("key"):
         found["conversation_account_set"] = {"status": "needed", "note": CONVERSATION_BOOK_NEEDED}

@@ -132,7 +132,7 @@ _module("pearnly_cowork.assistant.write_scope",
         pinned=lambda: {"id": STATE["book"], "key": BOOKS[STATE["book"]][1], "connection": BOOKS[STATE["book"]][0]}
         if STATE["book"] else None,
         place=lambda pin: (pin["connection"], pin["key"]))
-_module("pearnly_core.assistant.ledger",
+_module("pearnly_core.assistant.ledger", NONE="none",
         view=lambda session: {"current": STATE["book"],
                               "options": [{"id": "L-EX", "label": "Book A"}, {"id": "L-MR", "label": "MR Book"}]},
         choose=lambda session, value, by="page": STATE.update(book=value) or {"status": "set"})

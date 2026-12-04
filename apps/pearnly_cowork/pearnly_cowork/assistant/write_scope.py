@@ -11,7 +11,7 @@ MR.ERP 的账套键（``comidyear:seldb``）同样在 `work_sets` 里，同一�
 （共用层 `pearnly_core.assistant.ledger`，Cowork 编号与电脑无关、同一本可能在几条连接上各有一处，A 线 11-12 账套身份跨电脑）时
 只允许那一本的各处写法，别的同公司账套回
 ``not_this_conversation_book``，拒绝回包只列本对话账套；账套未定回 ``ledger_needed``（带可选的几本，问一次、用
-``pearnly_conversation_ledger`` 设）。代录按任务会话的账套（``task``）。:func:`aim`：写入点不收模型另填的账套，没填就写本对话账套；
+``pearnly_conversation_ledger`` 设）；一本可选的都没有回 ``no_account_set``（12-05）。代录按任务会话的账套（``task``）。:func:`aim`：写入点不收模型另填的账套，没填就写本对话账套；
 票上原本是别家公司的去向不改投（照拒 ``not_this_company_book``）。定时任务保存（``whole_company``）仍按公司判。
 """
 import frappe
@@ -22,6 +22,7 @@ from pearnly_core.express_rules.targets.identity import normalize_express_accoun
 NOT_THIS_COMPANY = "not_this_company_book"
 NOT_THIS_LEDGER = "not_this_conversation_book"
 LEDGER_NEEDED = "ledger_needed"
+NO_ACCOUNT_SET = "no_account_set"  # 本对话公司这个月一本可选的账套都没有（同写入计划 `write_plan.SKIP_NO_BOOK`，12-05）
 NO_COMPANY = "no_company"
 SHOWN_MAX = 10
 
@@ -42,6 +43,9 @@ NOTES = {
                     "user once with ask_user which account set to write to (one question, each option label exactly "
                     "the label of one of allowed_account_sets), set it with pearnly_conversation_ledger (ledger = its "
                     "label), then do this again; do not ask again after that."),
+    NO_ACCOUNT_SET: ("no_account_set: this company has no account set this conversation can write to (none is connected "
+                     "for this month), so nothing was written. Tell the user there is no account set; do not ask which "
+                     "account set to write to and do not offer any. It is connected on the Connections page of Settings."),
     NO_COMPANY: ("no_company: this conversation is not filed under a company, so nothing was written. Ask the user "
                  "with ask_user which company to enter it into, offering the companies listed here (each option label "
                  "exactly the company's title), then file this conversation under the one they chose with "
@@ -72,7 +76,7 @@ def _company_sets(company, work_scope="") -> list:
 
 
 def pinned(company=None, task="") -> dict | None:
-    """本对话（代录给了 ``company`` 时按 ``task`` 任务的会话）的账套：``{"status": "set" | "needed", "id", "label", "options",
+    """本对话（代录给了 ``company`` 时按 ``task`` 任务的会话）的账套：``{"status": "set" | "needed" | "none", "id", "label", "options",
     "connection", "key"}``；不在对话里、代录没给任务、产品没有、对话没挂公司、provider 出错回 None（照公司判）。"""
     from pearnly_core.assistant import ledger
     from pearnly_cowork.companies import provider
@@ -86,7 +90,9 @@ def pinned(company=None, task="") -> dict | None:
         return None
     book = _book_of(company, found["id"]) if found["status"] == ledger.SET else None
     if not book:
-        return {**found, "connection": "", "key": "", "identity": "", "places": [], "status": ledger.NEEDED}
+        # 一本可选的都没有（``none``，12-05）照原样带着：写入闸报没有账套（:func:`needed`），不报未选
+        status = ledger.NONE if found["status"] == ledger.NONE else ledger.NEEDED
+        return {**found, "connection": "", "key": "", "identity": "", "places": [], "status": status}
     places = _places(book)
     return {**found, "connection": places[0][0], "key": places[0][1], "identity": _identity(book), "places": places,
             "status": found["status"]}
@@ -239,7 +245,14 @@ def label_of(connection, account_set_key) -> str:
 
 
 def needed(found, pin) -> dict:
+    """本对话账套没有可写的那一本时的拒绝：有可选的、没定回 ``ledger_needed``（带可选的几本，问一次）；一本可选的都没有
+    （``none``，12-05）回 ``no_account_set``（空名单，说没有账套、不叫模型问）。"""
+    from pearnly_core.assistant import ledger
     from pearnly_cowork.companies import provider
+
+    if pin.get("status") == ledger.NONE:
+        return {"reason": NO_ACCOUNT_SET, "note": NOTES[NO_ACCOUNT_SET], "company": found["company"],
+                "allowed_account_sets": []}
 
     shown = []
     books = {_identity(book): book for book in found.get("sets") or ()}

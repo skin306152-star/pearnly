@@ -78,7 +78,7 @@ def _books(ctx) -> dict:
     with _conversation(ctx):
         view = ledger.view(str(ctx.get("session") or ""))
         express = _express_ids()
-    return {"current": view.get("current") or "",
+    return {"current": view.get("current") or "", "none": view.get("status") == ledger.NONE,
             "options": [{"code": item["id"], "name": item["label"]} for item in view.get("options") or ()
                         if item["id"] in express]}
 
@@ -91,12 +91,17 @@ def book_default(ctx):
 
 
 def book_options(ctx, txt="", start=0, page_length=20, codes=None):
-    rows = _books(ctx)["options"]
+    found = _books(ctx)
+    rows = found["options"]
     if codes is not None:
         wanted = {str(code) for code in codes}
         return {"options": [row for row in rows if row["code"] in wanted], "more": False}
     if not rows:
-        return {"options": [], "more": False, "facts": [_("Only Express account sets can be read back.")]}
+        from pearnly_core.assistant.guide import reasons
+
+        # 这家这个月一本可选的都没有（12-05）：说没有账套，不说「只能回读 Express」
+        told = reasons.text("no_account_set") if found["none"] else _("Only Express account sets can be read back.")
+        return {"options": [], "more": False, "facts": [told]}
     text = str(txt or "").strip().casefold()
     if text:
         rows = [row for row in rows if text in row["name"].casefold()]
