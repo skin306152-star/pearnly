@@ -116,7 +116,9 @@ def outcome(name) -> dict:
             if row.get("last_push_record") else ""
         from pearnly_cowork.push import unbalanced
 
-        note = unbalanced.notes([row.get("last_push_record")]).get(row.get("last_push_record"), "")
+        # 只这一条：按名取回执（不走成批的 `unbalanced.notes`）；票上的推送状态已是成功
+        note = unbalanced.note_of(frappe.db.get_value("Cowork Push Record", row.get("last_push_record"), "response_json")
+                                  if row.get("last_push_record") else "")
         return {"status": "success", "docnum": docnum or "", "reason": "", **({"unbalanced": note} if note else {})}
     if status == "pending":
         return {"status": "pending", "docnum": "", "reason": _idle_reason(name)}
