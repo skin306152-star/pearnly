@@ -179,7 +179,8 @@ class PushWithdraw(unittest.TestCase):
                  "pearnly_core.express_rules.push.common", "pearnly_core.express_rules.push.written_check",
                  "pearnly_core.express_rules.push.referenced", "pearnly_core.cc_desktop", "pearnly_core.cc_desktop.wire",
                  "pearnly_core.cc_desktop.wire.ack_rules", "pearnly_core.express_rules.targets",
-                 "pearnly_core.express_rules.targets.identity"]
+                 "pearnly_core.express_rules.targets.identity", "pearnly_core.cc_desktop.wire.report_rules",
+                 "pearnly_core.transaction"]
         modules = {name: stub() for name in names}
         modules["pearnly_cowork.push.native.documents"].TYPES = ("Cowork Push Record", "Cowork Push Attempt", "Lock")
         module = _load("pearnly_cowork.push.native.service_withdraw", APP / "push/native/service.py", modules)
