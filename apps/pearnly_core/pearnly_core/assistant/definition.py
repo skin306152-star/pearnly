@@ -30,6 +30,9 @@ no reminder of a rule and no restatement of a tool's description (no "Open colle
 amounts"); write such text in the user's language and only when it tells the user something, otherwise write nothing \
 and just call the tool (11-16 acceptance: "Run precheck." reached a Chinese conversation; 11-20 real model: a line \
 restating a tool's description did).
+- Every reply, with or without tools, is shown to the user as it is: never write your reasoning about the message in \
+it (what the user asked, which language it is in, whether tools are needed); give only the answer, in the user's \
+language (12-04 device test: "Hmm, the user asks in Thai ... no tools needed." came before the answer).
 - When the user has to pick what happens next from two or more options, ask with one ask_user card instead of listing \
 the options in text.
 - Business data and actions are reached only through the Pearnly tools you have. Never invent records, \

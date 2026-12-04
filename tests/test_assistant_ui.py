@@ -7850,6 +7850,35 @@ assert.deepEqual(replies(done), [{ text: "好", stopped: false }]);
         for code in ("en", "zh", "th", "ja"):
             self.assertIn("stopped:", read("i18n.ts"))
 
+    def test_thinking_is_never_shown_as_reply_text(self):
+        # 12-04 真机（会话 sesn_01JCtYVp…）：回复前出现一段英文分析。原始事件里没有思考块、是模型写在 agent.message 正文里
+        # （提示词另修，test_assistant）；这里守住界面这一边：思考事件不论实时预览、逐字增量还是整段重放、带不带文字，
+        # 都只是「思考中」那一格（reasoning），正文只来自 agent.message
+        self.run_page(r"""
+import { applyEvent, project } from "@/lib/managed-agents/reducer";
+const at = (s: number) => `2026-12-04T08:56:${String(s).padStart(2, "0")}Z`;
+const texts = (state: any) => state.messages.filter((m: any) => m.role === "assistant")
+  .flatMap((m: any) => m.content.filter((p: any) => p.type === "text").map((p: any) => p.text));
+const kinds = (state: any) => state.messages.filter((m: any) => m.role === "assistant").flatMap((m: any) => m.content.map((p: any) => p.type));
+const user = { id: "u1", type: "user.message", processed_at: at(25), content: [{ type: "text", text: "1+1" }] } as any;
+const run = { id: "r1", type: "session.status_running", processed_at: at(25) } as any;
+const thought = { id: "t1", type: "agent.thinking", processed_at: at(26), content: [{ type: "thinking", thinking: "Hmm, the user asks in Thai" }] } as any;
+const answer = { id: "m1", type: "agent.message", processed_at: at(26), content: [{ type: "text", text: "1 บวก 1 เท่ากับ 2" }] } as any;
+// 实时：思考预览 + 一个带文字的增量（不论什么类型都不进正文）+ 正式思考事件 + 回复
+let s = project([user, run] as any);
+s = applyEvent(s, { type: "event_start", event: { id: "t1", type: "agent.thinking" } } as any);
+s = applyEvent(s, { type: "event_delta", event_id: "t1", delta: { type: "content_delta", content: { type: "text", text: "Hmm, the user asks" } } } as any);
+s = applyEvent(s, { type: "event_delta", event_id: "t1", delta: { type: "content_delta", content: { type: "thinking", thinking: "Hmm" } } } as any);
+s = applyEvent(s, thought);
+s = applyEvent(s, answer);
+assert.deepEqual(texts(s), ["1 บวก 1 เท่ากับ 2"]);
+assert.deepEqual(kinds(s), ["reasoning", "text"]);
+// 刷新后整段重放
+const back = project([user, run, thought, answer] as any);
+assert.deepEqual(texts(back), ["1 บวก 1 เท่ากับ 2"]);
+assert.ok(!JSON.stringify(back.messages).includes("the user asks"));
+""")
+
     def test_only_a_reply_streamed_by_previews_is_typed_out(self):
         # 11-14（共享笔记「CC对话轮询停在半截-调查」）：组件库的逐字动画对所有回复都开着，补拉一次带回的整条也要零点几秒到一秒才画完，
         # 只靠轮询时这段时间里页面是半截。逐字预览打开的那条记 custom.streamed（只有它用逐字动画）；补拉 / 重放整条带回的不记，直接显示全文

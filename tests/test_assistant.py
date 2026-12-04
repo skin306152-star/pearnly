@@ -1926,6 +1926,10 @@ class ToolAndDefinitionTests(unittest.TestCase):
         # 11-20 真模型：工具调用前写出一句复述工具说明的英文自述（"Open collection card with hint; never pass amounts"）
         self.assertIn("do not write notes to yourself there: no plan, no reminder of a rule and no restatement of a tool's "
                       "description", " ".join(definition.SYSTEM.split()))
+        # 12-04 真机：不调工具的回答前面写出一段对用户这句话的英文分析（"Hmm, the user asks in Thai ... no tools needed."），
+        # 原始事件里没有思考块、就在 agent.message 正文里——是输出约束，不是界面把思考当正文
+        self.assertIn("Every reply, with or without tools, is shown to the user as it is: never write your reasoning about "
+                      "the message in it", " ".join(definition.SYSTEM.split()))
         # 11-10 线上压测 S6 起：<language> 是用户这句话自己的语言（服务端判），判不出才是界面语言
         for words in ("Reply in the language given in <language> tags with each user message",
                       "the language of the user's own words in that message, or their interface language when it has none",
