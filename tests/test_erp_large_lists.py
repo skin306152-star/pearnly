@@ -80,14 +80,18 @@ class PagedLists(unittest.TestCase):
 
         calls = self.capture(shifts)
         with mock.patch.object(shifts.terminals, "scope_filter", return_value={"terminal": ["in", ["T1"]]}), \
-                mock.patch.object(shifts.rules, "record_scope", return_value="own"), \
-                mock.patch.object(shifts.guard, "current_roles", return_value=[]), \
+                mock.patch.object(shifts.guard, "own_only", return_value=True), \
                 mock.patch.object(shifts.frappe, "session", mock.Mock(user="cashier@x")):
             shifts.list_shifts(start=40, limit=20, sort_by="cash_diff", sort_order="desc")
-            self.assertEqual(calls[-1][1]["filters"], {"terminal": ["in", ["T1"]], "cashier": "cashier@x"})  # 非管理员只看自己的班
+            self.assertEqual(calls[-1][1]["filters"], {"terminal": ["in", ["T1"]], "cashier": "cashier@x"})  # 岗位勾了只看自己的（If Owner）：只看自己的班
             self.assertEqual((calls[-1][1]["limit_start"], calls[-1][1]["order_by"]), (40, "cash_diff desc"))
             self.assertEqual(shifts.count_shifts(), 3)
             self.assertEqual(calls[-1][1]["filters"], calls[-2][1]["filters"])
+        with mock.patch.object(shifts.terminals, "scope_filter", return_value={"terminal": ["in", ["T1"]]}), \
+                mock.patch.object(shifts.guard, "own_only", return_value=False), \
+                mock.patch.object(shifts.frappe, "session", mock.Mock(user="cashier@x")):
+            shifts.list_shifts(start=0, limit=20)
+            self.assertEqual(calls[-1][1]["filters"], {"terminal": ["in", ["T1"]]})  # 默认：本公司全部班次（用户 12-04）
 
 
 if __name__ == "__main__":
