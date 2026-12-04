@@ -227,6 +227,7 @@ Create it in Express,สร้างใหม่ใน Express
 Created At,สร้างเมื่อ
 Created: {0},บันทึกแล้ว: {0}
 Credit,เงินเชื่อ
+Credit notes need a person to post them in Express,ใบลดหนี้ต้องบันทึกใน Express ด้วยตนเอง
 Credited,เข้าบัญชีแล้ว
 Currency,สกุลเงิน
 Current Password,รหัสผ่านปัจจุบัน
@@ -881,6 +882,8 @@ The export could not be created.,ไม่สามารถสร้างไ�
 The file is ready,ไฟล์พร้อมแล้ว
 The identity service refused the password change: {0} {1},บริการตัวตนปฏิเสธการเปลี่ยนรหัสผ่าน: {0} {1}
 The identity service returned an error: {0},บริการตัวตนตอบกลับข้อผิดพลาด: {0}
+The invoice date is in the future. Correct it and submit again,วันที่เอกสารเป็นวันในอนาคต กรุณาแก้แล้วส่งใหม่
+The invoice date looks wrong. Correct it and submit again,วันที่เอกสารอาจไม่ถูกต้อง กรุณาตรวจสอบแล้วส่งใหม่
 The legacy system's product identifier; it becomes a link once product master data lands,รหัสสินค้าของระบบเดิม จะเปลี่ยนเป็นลิงก์เมื่อข้อมูลหลักสินค้าเสร็จ
 The name is resolved server-side when pinning; the client's value is not trusted,ชื่อถูกถอดฝั่งเซิร์ฟเวอร์ตอนตรึง ไม่เชื่อค่าที่ไคลเอนต์ส่งมา
 "The name the owner uses to tell people apart on this table, e.g. Ming (sales).",ชื่อสำหรับระบุพนักงาน เช่น มิ่ง (ฝ่ายขาย)
@@ -1249,6 +1252,9 @@ guide.reason.already_entered,บันทึกบัญชีแล้ว
 guide.reason.already_queued,อยู่ในคิวแล้ว
 guide.reason.already_written,บันทึกบัญชีแล้ว
 guide.reason.blocking,เลขที่ วันที่ หรือจำนวนเงินไม่ถูกต้อง
+guide.reason.credit_note,ใบลดหนี้ต้องบันทึกใน Express ด้วยตนเอง
+guide.reason.date_future,วันที่เอกสารเป็นวันในอนาคต กรุณาแก้แล้วส่งใหม่
+guide.reason.date_implausible,วันที่เอกสารอาจไม่ถูกต้อง กรุณาตรวจสอบแล้วส่งใหม่
 guide.reason.failed,เกิดข้อผิดพลาด
 guide.reason.held,ต้องเลือก
 guide.reason.last_write_result_unknown,ไม่ทราบผล

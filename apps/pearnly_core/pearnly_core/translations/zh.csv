@@ -227,6 +227,7 @@ Create it in Express,在 Express 新建
 Created At,创建时间
 Created: {0},已录入：{0}
 Credit,赊账
+Credit notes need a person to post them in Express,贷项通知单需在 Express 中人工处理
 Credited,已到账
 Currency,币种
 Current Password,当前密码
@@ -881,6 +882,8 @@ The export could not be created.,导出文件生成失败。
 The file is ready,文件已准备好
 The identity service refused the password change: {0} {1},身份服务拒绝修改密码：{0} {1}
 The identity service returned an error: {0},身份服务返回错误：{0}
+The invoice date is in the future. Correct it and submit again,票面日期晚于当前日期，请更正后重新提交
+The invoice date looks wrong. Correct it and submit again,票面日期可能有误，请核对后重新提交
 The legacy system's product identifier; it becomes a link once product master data lands,旧系统的物料标识；物料主数据落地后再换成链接
 The name is resolved server-side when pinning; the client's value is not trusted,名字在钉的时候由服务端解出，不信客户端传来的值
 "The name the owner uses to tell people apart on this table, e.g. Ming (sales).",用于识别操作员的名称，例如：阿明（销售）
@@ -1249,6 +1252,9 @@ guide.reason.already_entered,已入账
 guide.reason.already_queued,已排队
 guide.reason.already_written,已入账
 guide.reason.blocking,单号、日期或金额有误
+guide.reason.credit_note,贷项通知单需在 Express 中人工处理
+guide.reason.date_future,票面日期晚于当前日期，请更正后重新提交
+guide.reason.date_implausible,票面日期可能有误，请核对后重新提交
 guide.reason.failed,处理出错
 guide.reason.held,待选择
 guide.reason.last_write_result_unknown,结果不明

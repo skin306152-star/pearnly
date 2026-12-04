@@ -20,6 +20,7 @@ import datetime
 import json
 import sys
 import types
+import pathlib
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -1180,6 +1181,19 @@ class Reject(Base):
     def test_the_hooks_come_as_a_pair_on_a_documents_guide(self):
         self.assertEqual(declaration.problems({**PURCHASE, "reject": "app.reject", "restore": "app.restore"}), [])
         self.assertTrue(any("named together" in text for text in declaration.problems({**PURCHASE, "reject": "app.reject"})))
+
+
+class WriteGuardReasons(unittest.TestCase):
+    def test_every_write_guard_code_has_a_card_sentence(self):
+        """12-05 真机：ERP 判定以 date_future（票日晚于今天）挡下，卡上只显示通用「无法写入」、点开没原因。写账防呆码
+        （`doc_sanity`）都要有共用原因句 ``guide.reason.<码>``；symbol 没有现成说法，记已知不新造。"""
+        import re as _re
+
+        root = pathlib.Path(__file__).resolve().parents[1]
+        sanity = (root / "apps/pearnly_core/pearnly_core/express_rules/push/doc_sanity.py").read_text(encoding="utf-8")
+        codes = set(_re.findall(r'return "([a-z_]+)"', sanity)) - {"symbol"}
+        table = (root / "apps/pearnly_core/pearnly_core/i18n/messages.tsv").read_text(encoding="utf-8")
+        self.assertEqual({code for code in codes if f"\tguide.reason.{code}" not in table}, set())
 
 
 if __name__ == "__main__":

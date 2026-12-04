@@ -227,6 +227,7 @@ Create it in Express,Create it in Express
 Created At,Created At
 Created: {0},Created: {0}
 Credit,Credit
+Credit notes need a person to post them in Express,Credit notes need a person to post them in Express
 Credited,Credited
 Currency,Currency
 Current Password,Current Password
@@ -879,6 +880,8 @@ The export could not be created.,The export could not be created.
 The file is ready,The file is ready
 The identity service refused the password change: {0} {1},The identity service refused the password change: {0} {1}
 The identity service returned an error: {0},The identity service returned an error: {0}
+The invoice date is in the future. Correct it and submit again,The invoice date is in the future. Correct it and submit again
+The invoice date looks wrong. Correct it and submit again,The invoice date looks wrong. Correct it and submit again
 The legacy system's product identifier; it becomes a link once product master data lands,The legacy system's product identifier; it becomes a link once product master data lands
 The name is resolved server-side when pinning; the client's value is not trusted,The name is resolved server-side when pinning; the client's value is not trusted
 "The name the owner uses to tell people apart on this table, e.g. Ming (sales).","The name the owner uses to tell people apart on this table, e.g. Ming (sales)."
@@ -1247,6 +1250,9 @@ guide.reason.already_entered,Posted
 guide.reason.already_queued,Queued
 guide.reason.already_written,Posted
 guide.reason.blocking,"Number, date or amount is invalid"
+guide.reason.credit_note,Credit notes need a person to post them in Express
+guide.reason.date_future,The invoice date is in the future. Correct it and submit again
+guide.reason.date_implausible,The invoice date looks wrong. Correct it and submit again
 guide.reason.failed,Processing error
 guide.reason.held,Needs a choice
 guide.reason.last_write_result_unknown,Result unknown

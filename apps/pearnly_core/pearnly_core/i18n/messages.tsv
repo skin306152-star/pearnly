@@ -1108,6 +1108,9 @@ Not this conversation's account set	非本对话账套	ไม่ใช่ชุ�
 Queued	已排队	อยู่ในคิวแล้ว	登録待ち	guide.reason.already_queued
 Posted	已入账	บันทึกบัญชีแล้ว	記帳済み	guide.reason.already_written
 Not found	未找到	ไม่พบ	見つかりません	guide.reason.unknown_document
+Credit notes need a person to post them in Express	贷项通知单需在 Express 中人工处理	ใบลดหนี้ต้องบันทึกใน Express ด้วยตนเอง	返品・値引伝票は Express で手動で処理してください	guide.reason.credit_note
+The invoice date is in the future. Correct it and submit again	票面日期晚于当前日期，请更正后重新提交	วันที่เอกสารเป็นวันในอนาคต กรุณาแก้แล้วส่งใหม่	伝票日付が未来です。直して再送信してください	guide.reason.date_future
+The invoice date looks wrong. Correct it and submit again	票面日期可能有误，请核对后重新提交	วันที่เอกสารอาจไม่ถูกต้อง กรุณาตรวจสอบแล้วส่งใหม่	伝票日付がおかしいようです。確認して再送信してください	guide.reason.date_implausible
 Service VAT basis	服务税口径	เกณฑ์ภาษีบริการ	サービス消費税の基準	guide.q.service_vat
 Posting	入账方式	วิธีบันทึกบัญชี	計上方法	guide.q.goods_posting
 Post	是否入账	บันทึกบัญชีหรือไม่	記帳	guide.q.document_policy

@@ -227,6 +227,7 @@ Create it in Express,Express で新規作成
 Created At,作成日時
 Created: {0},登録しました：{0}
 Credit,掛け
+Credit notes need a person to post them in Express,返品・値引伝票は Express で手動で処理してください
 Credited,入金済み
 Currency,通貨
 Current Password,現在のパスワード
@@ -881,6 +882,8 @@ The export could not be created.,エクスポートファイルを作成でき�
 The file is ready,ファイルの準備ができました
 The identity service refused the password change: {0} {1},アイデンティティサービスがパスワード変更を拒否しました: {0} {1}
 The identity service returned an error: {0},アイデンティティサービスがエラーを返しました: {0}
+The invoice date is in the future. Correct it and submit again,伝票日付が未来です。直して再送信してください
+The invoice date looks wrong. Correct it and submit again,伝票日付がおかしいようです。確認して再送信してください
 The legacy system's product identifier; it becomes a link once product master data lands,旧システムの商品識別子。商品マスタが入ったらリンクに置き換えます
 The name is resolved server-side when pinning; the client's value is not trusted,名前は固定時にサーバー側で解決します。クライアントの値は信用しません
 "The name the owner uses to tell people apart on this table, e.g. Ming (sales).",オーナーがこの表で人を見分けるための名前（例: ミン（営業））。
@@ -1249,6 +1252,9 @@ guide.reason.already_entered,記帳済み
 guide.reason.already_queued,登録待ち
 guide.reason.already_written,記帳済み
 guide.reason.blocking,番号・日付・金額に誤り
+guide.reason.credit_note,返品・値引伝票は Express で手動で処理してください
+guide.reason.date_future,伝票日付が未来です。直して再送信してください
+guide.reason.date_implausible,伝票日付がおかしいようです。確認して再送信してください
 guide.reason.failed,処理エラー
 guide.reason.held,選択待ち
 guide.reason.last_write_result_unknown,結果不明
