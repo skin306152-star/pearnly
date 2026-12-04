@@ -343,7 +343,7 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
 
     try:
         # 科目余额没标上的格（glbal_mark：行不存在、下一年度等没有证据的情形），写成后随回执 meta.glbal_unmarked 回云端；
-        # 撞在单号计数器 / 单号被占上（撞上时一个字节没留）：持着本机写者锁立即重新计划重试（:func:`_quick_retry`），每次各自收集
+        # 撞在单号计数器 / 单号被占 / 任一栏比对后改上（撞上时一个字节没留）：持着本机写者锁立即重新计划重试（:func:`_quick_retry`），每次各自收集
         with held(st.account_dir):
             res, glbal_unmarked = _quick_retry(write_once, task.id)
     except Busy:
@@ -439,8 +439,8 @@ def _handle_operator_task(cfg, qc, task, st):
     payload = task.payload or {}
     try:
         with held(st.account_dir):
-            # 开工前建主档（直写建档原样复用，共享增量写：Express 开着也照建，不再先退出）
-            ready = operator_masters.prepare(payload, st)
+            # 开工前建主档（直写建档原样复用，共享增量写：Express 开着也照建，不再先退出）；撞上（比对后改 / 取号）同直写本机立即重新计划
+            ready, _unmarked = _quick_retry(lambda: operator_masters.prepare(payload, st), task.id)
             if not ready.ok:
                 log.warning(f"✗ operator task {task.id} masters: {ready.error_code} · {ready.error}")
                 qc.ack_failure(task.id, ready.error, error_code=ready.error_code, outcome=ready.outcome)

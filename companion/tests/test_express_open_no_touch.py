@@ -181,7 +181,7 @@ def test_quick_retries_stop_after_three_and_then_wait_for_the_server(datat, monk
 
 @pytest.mark.parametrize("text", [
     "the account set is held exclusively in Express (ARTRN), nothing touched",   # 被独占：等 Express 做完，本机重试无用
-    "STLOC:1:LOCBAL",                                                           # 结存 / 余额被改：照旧回服务端
+    "row busy STMAS:1",                                                         # 这一行正被人锁着（Express 打开在改）
 ])
 def test_other_waits_are_not_retried_here(datat, monkeypatch, text):
     calls = []
@@ -189,6 +189,16 @@ def test_other_waits_are_not_retried_here(datat, monkeypatch, text):
     monkeypatch.setattr(write_retry.time, "sleep", lambda s: pytest.fail("must not wait here"))
     outcome, _acks = _run(monkeypatch, datat, attended=False)
     assert len(calls) == 1 and outcome == "waiting_lock"
+
+
+def test_a_balance_changed_meanwhile_is_re_planned_here(datat, monkeypatch):
+    """结存 / 批次链被改（比对后改撞上）：同单号撞上一样本机立即重新计划（A层接手6，主会话 12-05），到上限才回服务端。"""
+    calls = []
+    monkeypatch.setattr(W, "write_purchase", lambda payload, account_dir, **k: calls.append(1) or _number_taken("STMAS:1:MREMBAL"))
+    monkeypatch.setattr(write_retry.time, "sleep", lambda s: None)
+    outcome, acks = _run(monkeypatch, datat, attended=False)
+    assert len(calls) == 1 + write_retry.QUICK_RETRIES
+    assert outcome == "waiting_lock" and acks[-1]["error_code"] == W.ERR_WAITING_LOCK
 
 
 def test_only_the_last_attempts_unmarked_balances_go_back(datat, monkeypatch):
