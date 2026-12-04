@@ -243,3 +243,8 @@ apps/pearnly_dms/pearnly_dms/query/stock_report.py	*	对方格式：MR.ERP 导�
 apps/pearnly_dms/pearnly_dms/intake/birthday_text.py	*	输入词：销售在 LINE 里打的泰文 / 英文月份名（全称与缩写），按原字面认生日，翻了就认不出；问句本身走词条
 apps/pearnly_dms/pearnly_dms/intake/address_text.py	*	输入词 / 数据：泰国行政区划前缀（ต. / ตำบล / อำเภอ / จังหวัด…），按原字面拆销售打的地址，不进界面
 apps/pearnly_dms/pearnly_dms/intake/ask_missing.py	*	数据：DMS 称谓主档里常用称谓的原文（排按钮先后用），按原字面比对，不进界面；问句走词条
+apps/pearnly_core/pearnly_core/assistant/ask.py	其他	输入词：提问卡选项里的「其他」原词（中 / 泰 / 日），按原字面认出模型自写的「其他」选项并拒掉（卡片自带「其他」），翻了就认不出；不进界面
+apps/pearnly_core/pearnly_core/assistant/ask.py	其它	输入词：提问卡选项里的「其他」原词（中 / 泰 / 日），按原字面认出模型自写的「其他」选项并拒掉（卡片自带「其他」），翻了就认不出；不进界面
+apps/pearnly_core/pearnly_core/assistant/ask.py	อื่น	输入词：提问卡选项里的「其他」原词（中 / 泰 / 日），按原字面认出模型自写的「其他」选项并拒掉（卡片自带「其他」），翻了就认不出；不进界面
+apps/pearnly_core/pearnly_core/assistant/ask.py	อื่นๆ	输入词：提问卡选项里的「其他」原词（中 / 泰 / 日），按原字面认出模型自写的「其他」选项并拒掉（卡片自带「其他」），翻了就认不出；不进界面
+apps/pearnly_core/pearnly_core/assistant/ask.py	その他	输入词：提问卡选项里的「其他」原词（中 / 泰 / 日），按原字面认出模型自写的「其他」选项并拒掉（卡片自带「其他」），翻了就认不出；不进界面
