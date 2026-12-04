@@ -56,7 +56,9 @@ def decide(*, chosen: Optional[Mapping[str, Any]] = None, non_claimable: bool = 
             return _result(SERVICE, EXPRESS_SERVICE, matched["product"])
         return _result(GOODS, MATCHED, matched["product"])
     if recognised == SERVICE or expense:
-        return _result(SERVICE, RECOGNISED)
+        # 识别给的类型只是推荐（12-05 主会话口径：推荐只排第一、要人点）：「只记账」排第一，仍按行问，人点了才算定；
+        # 点过一次按对方记住（``remembered``），下次同对方同品名不再问。12-05 真机第 5 格：运输票物料行没问就成了「只记账」
+        return _result(SERVICE, RECOGNISED, decided=False)
     return _result(GOODS, DEFAULT, decided=False)
 
 

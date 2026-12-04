@@ -54,6 +54,10 @@ class Rules(unittest.TestCase):
     def test_recognised_service_or_an_expense_document_is_record_only(self):
         self.assertEqual(line_rules.decide(recognised=SERVICE)["item_type"], SERVICE)
         self.assertEqual(line_rules.decide(recognised=GOODS, expense=True)["item_type"], SERVICE)
+        # 识别给的、费用票只推荐「只记账」，不算人定的（12-05 推荐只排第一、要人点）
+        self.assertFalse(line_rules.decide(recognised=SERVICE)["decided"])
+        self.assertFalse(line_rules.decide(recognised=GOODS, expense=True)["decided"])
+        self.assertTrue(line_rules.decide(non_claimable=True)["decided"])
 
     def test_the_rest_is_new_and_in_stock_but_undecided(self):
         result = line_rules.decide(recognised=GOODS)
@@ -191,7 +195,8 @@ class Memory(unittest.TestCase):
                                        party_name="ร้านน้ำแข็ง")
         self.assertEqual([row["source"] for row in results],
                          [line_rules.MEMORY, line_rules.EXPRESS_SERVICE, line_rules.RECOGNISED, line_rules.DEFAULT, line_rules.VAT])
-        self.assertEqual([row["decided"] for row in results], [True, True, True, False, True])
+        # 识别说服务只是推荐（12-05）：仍要人点，同新物料
+        self.assertEqual([row["decided"] for row in results], [True, True, False, False, True])
         self.assertEqual([(line["item_type"], line.get("product")) for line in lines],
                          [(GOODS, "P-ICE"), (SERVICE, "P-FREIGHT"), (SERVICE, None), (GOODS, None), (SERVICE, None)])
 

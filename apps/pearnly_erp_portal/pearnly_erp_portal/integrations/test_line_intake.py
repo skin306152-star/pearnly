@@ -696,6 +696,8 @@ class LineItems(Base):
         # 出卡时核「写不了、又没得选」的那句原因（`intake.stopped_reason`）用同一份替身判定
         self.enterContext(patch("pearnly_core.write_precheck.api.card", side_effect=self.judge.card))
         self.enterContext(patch.object(line_items, "_prefill", return_value=None))
+        # 按行推荐（`operator.line_choice` 读科目表与行历史）：这组默认没有推荐，要测推荐排第一的用例自己给
+        self.enterContext(patch.object(line_items, "_recommended", return_value={}))
         # 出卡前「能写的电脑都关着」那句只对接 Express 的公司判（`intake.writer_reason`）：这组默认没接，要测的那条自己打开
         from pearnly_erp_portal.express import push as express_push
         self.enterContext(patch.object(express_push, "linked", return_value=False))
@@ -763,6 +765,18 @@ class LineItems(Base):
         self.assertEqual(question["text"].splitlines(), ["Acme · LI-1", "erp.line.items.new", "2. Item 2", "3. Item 3"])
         self.assertEqual(self.labels(question), [key[:20] for key in ("erp.line.items.allNewIn", "erp.line.items.allNone",
                                                                       "erp.line.items.each", "Cancel")])
+
+    def test_a_line_recognised_as_a_service_is_still_asked_with_record_only_first(self):
+        # 12-05 真机第 5 格：运输票的服务行识别时就成了「只记账」、不问。现在识别给的只是推荐：仍问，「全部只记账」排第一
+        self.add("LI-1", [self.row(item_type="service")], warehouse="WH-1")
+        with patch.object(self.items, "_recommended", return_value={0: "none"}):
+            messages = self.begin("LI-1")
+        self.assertEqual(len(messages), 1)
+        self.assertEqual(self.labels(messages[0]), [key[:20] for key in ("erp.line.items.allNone", "erp.line.items.allNewIn",
+                                                                         "erp.line.items.each", "Cancel")])
+        self.tap("a=erp_item&v=all_none&n=LI-1")
+        self.assertEqual([(row["item_type"], row["decided"]) for row in self.lines("LI-1")], [("service", True)])
+        self.assertEqual(self.replies[-1], [{"card": "LI-1"}])
 
     def test_all_new_marks_the_undecided_lines_and_replies_the_updated_card(self):
         self.add("LI-1", [self.row(True, product="P1"), self.row()], warehouse="WH-1")
