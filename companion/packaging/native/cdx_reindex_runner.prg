@@ -39,6 +39,7 @@
 *   追加之后在表头锁内把 Harbour 改掉的年份字节(第 2 字节)与第 29 字节写回写前的值(实验 a0)。
 
 #include "fileio.ch"
+#include "dbinfo.ch"
 
 REQUEST DBFCDX
 
@@ -49,6 +50,10 @@ STATIC s_nHeld := 0                              // 整批锁全的时刻（微�
 STATIC s_nHalf := 0                             // 第一行新行写下的时刻（微秒）：到②写完 = Express 可能看到半张单的时长 half_us=
 STATIC s_hHdr := { => }                         // 每张追加表：{行数, 追加最长 us, 追加合计 us, 提交最长 us, 提交合计 us}（表头锁在追加里）
 STATIC s_cDir := ""                              // 共享增量写的账套目录(BlankFields 按字节写空白要用)
+STATIC s_cIdx := ""                              // 现在持着索引锁（DBOI_WRITELOCK / DBOI_READLOCK）的表；空 = 没有
+STATIC s_lIdxW := .F.                            // 持的是写锁（.T.）还是读锁
+STATIC s_nIdxT := 0                              // 拿到这把索引锁的时刻（微秒）
+STATIC s_nIdxN := 0                              // 本次 runner 拿索引锁的次数（idx= 统计）
 
 PROCEDURE Main(cAction, cDir, cTable, cTag, cKey, cLog)
    LOCAL n, lFound, i, cPath, cStkCod, cDocNum, cSeqNum, cStkDes, oErr
@@ -152,23 +157,36 @@ PROCEDURE Main(cAction, cDir, cTable, cTag, cKey, cLog)
 * ── 按索引找行号 ────────────────────────────────────────────────────────────────────────────
 
 STATIC PROCEDURE Rows(cDir, cQueries)
-   LOCAL aParts, cLine, cTable, cField, cKey, nTag, i, cExpr, oErr, nLive, cFor
+   LOCAL aParts, cLine, cTable, cField, cKey, nTag, i, cExpr, oErr, nLive, cFor, aQ := {}, aQuery
    SET EXCLUSIVE OFF
    SET DELETED OFF
    Set(_SET_DBFLOCKSCHEME, 3)
+   // 12-04 照写锁窗口：同一张表的查询排在一起，整张表的查询包在一次索引读锁里（DBOI_READLOCK：加锁时照常核对索引版本、
+   // 丢掉过期缓存，锁内页面只读一次、读到的是一致快照）。以前每次 SEEK / SKIP 各加放一次共享锁、每次重读页面：
+   // 按件品找 STCRD 一笔 531 次、持锁合计 2.8 秒，Express 抢这个索引锁只试一次，撞上就报 -120 / 丢分录。
    FOR EACH cLine IN ReadLines(cQueries)
       aParts := hb_ATokens(cLine, "|")
-      IF Len(aParts) < 5 .OR. aParts[ 1 ] != "K"
-         LOOP
+      IF Len(aParts) >= 5 .AND. aParts[ 1 ] == "K"
+         AAdd(aQ, { Upper(aParts[ 3 ]), Len(aQ) + 1, aParts })
       ENDIF
+   NEXT
+   ASort(aQ,,, {| a, b | a[1] + Str(a[2], 8) < b[1] + Str(b[2], 8) })
+   FOR EACH aQuery IN aQ
+      aParts := aQuery[ 3 ]
       cTable := aParts[ 3 ]
       cField := Upper(aParts[ 4 ])
       cKey := hb_HexToStr(aParts[ 5 ])
       BEGIN SEQUENCE WITH {| e | Break( e ) }
+         IF ! Upper(cTable) == s_cIdx
+            IdxRelease()
+         ENDIF
          IF Select(cTable) > 0
             dbSelectArea(cTable)
          ELSE
             USE (cDir + "\" + cTable) ALIAS (cTable) NEW SHARED READONLY VIA "DBFCDX"
+         ENDIF
+         IF Empty(s_cIdx)
+            IdxHold(cTable, .F.)
          ENDIF
          // 挑键表达式就是这个字段（或以「字段+」开头）的标签：没有筛选条件的优先；Express 自己的标签都带 FOR .NOT.DELETED()
          // （12-03 MRERP03 实测真账套），这种也用，并回 live|序号 告诉调用方这个索引不含软删行
@@ -204,7 +222,9 @@ STATIC PROCEDURE Rows(cDir, cQueries)
          Out("notag|" + aParts[ 2 ] + "|" + oErr:Description)
       END SEQUENCE
    NEXT
+   IdxRelease()
    CLOSE DATABASES
+   Out("idx_count=" + LTrim(Str(s_nIdxN)))
    Out("rows_done=.T.")
    RETURN
 
@@ -262,6 +282,9 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
       ENDIF
       s_nHeld := 0
       nA0 := QpcUs()
+      // 12-04 照写锁窗口：同一张表连着的追加包在一次索引写锁里（DBOI_WRITELOCK，Harbour 的写锁计数可重入）：
+      // 每行追加 / 提交不再各加放一次索引独占锁、各读写一遍页面，改完的页面在放锁时一次写回。Express 抢索引锁只试一次、
+      // 撞上就丢整张单的分录（GLJNLIT）或报 -120（STCRD），所以把我们在索引上的独占压成每张表一段、尽量短。
       FOR i := 1 TO iif(Empty(cFail), Len(aOps), 0)
          aParts := hb_ATokens(aOps[i], "|")
          IF aParts[1] == "A"
@@ -269,6 +292,10 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
                s_nHalf := QpcUs()                    // 第一行新行写下去之前：Express 从这一刻起可能看到半张单
             ENDIF
             OpenTable(cDir, aParts[2], hHeads, nUndo, aDone)
+            IF ! Upper(aParts[2]) == s_cIdx
+               IdxRelease()
+               IdxHold(aParts[2], .T.)
+            ENDIF
             aRes := DoAppend(aParts[2], Pairs(aParts[3]), i, nUndo, aDone)
             IF ! aRes[1]
                cFail := aRes[2]
@@ -277,6 +304,7 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
             ENDIF
          ENDIF
       NEXT
+      IdxRelease()
       Out("append_us=" + LTrim(Str(Int(QpcUs() - nA0))))
       IF Empty(cFail) .AND. ! Empty(GetEnv("PEARNLY_RUNNER_PAUSE_MS"))
          // 只给两台实测用：①②之间停这么久（量 / 演示 Express 看到半张单、①后崩溃靠撤销日志撤回），产品不设这个变量
@@ -322,6 +350,7 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
    RECOVER USING oErr
       cFail := "error=" + oErr:Description + " op=" + oErr:Operation + " oscode=" + LTrim(Str(oErr:OsCode))
    END SEQUENCE
+   IdxRelease()                                  // 出错跳出时也先放索引锁（撤回前、关表前）
    FClose(nUndo)
    IF Empty(cFail)
       CLOSE DATABASES
@@ -332,6 +361,7 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
          Out("half_us=" + LTrim(Str(Int(QpcUs() - s_nHalf))))
       ENDIF
       HdrOut()
+      Out("idx_count=" + LTrim(Str(s_nIdxN)))
       PatchHeads(cDir, hHeads)
       FOR i := 1 TO Len(aDone)
          aParts := hb_ATokens(aDone[i], "|")
@@ -500,6 +530,40 @@ STATIC FUNCTION DoErase(cTable, nRec, nOp, nUndo, aDone)
    ENDIF
    Release(cTable, nRec)
    RETURN { .T., "" }
+
+STATIC PROCEDURE IdxHold(cTable, lWrite)
+   // 这张表的结构化索引（一个 CDX 文件，全部标签共用一把锁）加一次读 / 写锁，到 IdxRelease 才放。
+   // 走 Harbour 自己的 DBOI_READLOCK / DBOI_WRITELOCK：锁偏移同 VFP 方案（与 Express 同位）、加锁后照常核对索引版本、
+   // 别人改过就丢掉缓存；锁内的 SEEK / SKIP / 追加 / 提交只加计数、不再各自加放锁；写锁放开时把改过的页面写回并更新版本号。
+   LOCAL nT
+   s_cIdx := ""
+   dbSelectArea(cTable)
+   IF OrdCount() == 0
+      RETURN
+   ENDIF
+   nT := QpcUs()
+   IF dbOrderInfo(iif(lWrite, DBOI_WRITELOCK, DBOI_READLOCK), , 1, .T.)
+      s_cIdx := Upper(cTable)
+      s_lIdxW := lWrite
+      s_nIdxT := QpcUs()
+      s_nIdxN++
+      Out("idx_wait=" + s_cIdx + ":" + iif(lWrite, "W", "R") + ":" + LTrim(Str(Int(s_nIdxT - nT))))
+   ENDIF
+   RETURN
+
+STATIC PROCEDURE IdxRelease()
+   // 放 IdxHold 加的那一把；输出 idx=表:W|R:持锁微秒（含放锁时写回页面）
+   LOCAL cTable := s_cIdx
+   IF Empty(cTable)
+      RETURN
+   ENDIF
+   s_cIdx := ""
+   IF Select(cTable) > 0
+      dbSelectArea(cTable)
+      dbOrderInfo(iif(s_lIdxW, DBOI_WRITELOCK, DBOI_READLOCK), , 1, .F.)
+   ENDIF
+   Out("idx=" + cTable + ":" + iif(s_lIdxW, "W", "R") + ":" + LTrim(Str(Int(QpcUs() - s_nIdxT))))
+   RETURN
 
 STATIC PROCEDURE UnlockAll()
    // 放开 PreLockAll 锁住的全部行（⓪预检后用；②之后由 CLOSE DATABASES 一起放）

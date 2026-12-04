@@ -356,7 +356,8 @@ def verify(account_dir, expected: Dict[tuple, dict]) -> None:
 
 def others_after_us(account_dir, key: tuple) -> Optional[Tuple[int, Decimal]]:
     """读回期间：本次 commit 动手之后、别人（不是本批追加的）新存的这一品 × 仓的未删 STCRD 行 → (行数, 带符号数量合计：入库类
-    POSOPR 为正、其余为负，同 ``stock_chain.RECEIPT_POSOPR``；盘点 / 调整行 XTRNQTY 自带正负)。不在读回期间 / 没记下写前行数回 None。按 STKCOD 索引只读这一品的行。"""
+    POSOPR 为正、其余为负，同 ``stock_chain.RECEIPT_POSOPR``；盘点 / 调整行 XTRNQTY 自带正负)。不在读回期间 / 没记下写前行数回 None。
+    只按行号读动手之后追加的尾部（不经 STKCOD 索引：Express 抢 STCRD 索引锁只试一次、撞上报 -120，12-04 两台实测）。"""
     from . import shared_write as W
     from . import stock_chain
 
@@ -370,9 +371,9 @@ def others_after_us(account_dir, key: tuple) -> Optional[Tuple[int, Decimal]]:
         return None
     count, qty = 0, Decimal(0)
     try:
-        for rec in rows_where(account_dir, table, "STCRD", "STKCOD", {key[0]}):
-            number = dbf.recno(rec) + 1
-            if number <= start or number in ours or _text(rec, "STKCOD") != key[0] or _text(rec, "LOCCOD") != key[1]:
+        for index in range(min(start, len(table)), len(table)):
+            rec = table[index]
+            if dbf.is_deleted(rec) or index + 1 in ours or _text(rec, "STKCOD") != key[0] or _text(rec, "LOCCOD") != key[1]:
                 continue
             count += 1
             raw, posopr = _dec(_value(rec, "XTRNQTY")), _text(rec, "POSOPR")
