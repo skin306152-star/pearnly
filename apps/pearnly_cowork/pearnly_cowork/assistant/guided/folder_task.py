@@ -308,10 +308,22 @@ def _folders(ctx) -> list:
     return [str(folder) for folder in root.get("folders") or () if str(folder or "")]
 
 
+def _kept_folder(ctx) -> str:
+    """修改任务、根目录没换：任务现在的文件夹（电脑这会儿没报上来也算可选，同原生下拉照样摆着原值；改别的字段不被迫换文件夹）。"""
+    current = _current(ctx)
+    if not current or str(current.get("root_id") or "") != str(_answer(ctx, "root")):
+        return ""
+    return str(current.get("folder") or "")
+
+
 def folder_options(ctx, txt="", start=0, page_length=20, codes=None):
-    """文件夹（同任务表单那个必填下拉）：「根目录本身」+ 其下各文件夹；内存里搜索分页。"""
+    """文件夹（同任务表单那个必填下拉）：「根目录本身」+ 其下各文件夹（修改时任务现在的文件夹一定在内）；内存里搜索分页。"""
+    folders = _folders(ctx)
+    kept = _kept_folder(ctx)
+    if kept and kept not in folders:
+        folders = [kept, *folders]
     rows = [{"code": ROOT_ITSELF, "name": _("cowork.folder.rootItself")},
-            *({"code": folder, "name": folder} for folder in _folders(ctx))]
+            *({"code": folder, "name": folder} for folder in folders)]
     return _only(rows, codes) if codes is not None else _page(rows, txt, start, page_length)
 
 

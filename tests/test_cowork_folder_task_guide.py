@@ -388,6 +388,21 @@ class Existing(Base):
         self.assertEqual((saved["name"], saved["title"], saved["defaults"], saved["remind"]),
                          ("T1", "Purchases 2", {"vat": "expense"}, False))
 
+    def test_update_keeps_the_task_s_folder_even_when_the_computer_has_not_reported_it(self):
+        # 12-05 主会话：改别的字段不该被迫换文件夹——电脑这会儿没报上来的原文件夹也在选项里（同原生下拉照样摆着原值）
+        STATE["folders"] = ["2026\\sell"]
+        _name, found = self.walk({"action": "update"}, {"task": "T1"},
+                                 {"reader": "PC1|CONN-EX", "target": "purchase:service", "run_day": "5", "remind": "off",
+                                  "title": "Purchases"}, {"root": "R1", "run_time": "09:00"})
+        folder = self.question(found, "folder")
+        self.assertEqual(({row["code"] for row in folder["options"]}, folder.get("preselected")),
+                         ({".", "2026\\buy", "2026\\sell"}, "2026\\buy"))  # 推荐的排第一（共用引擎）
+        _name, found = self.walk({"action": "update"}, {"task": "T1"},
+                                 {"reader": "PC1|CONN-EX", "target": "purchase:service", "run_day": "5", "remind": "off",
+                                  "title": "Purchases"}, {"root": "R1", "run_time": "09:00"}, {"folder": "2026\\buy"})
+        run.confirm(_name, found["version"])
+        self.assertEqual(self.calls("save_folder_task")[-1]["folder"], "2026\\buy")
+
     def test_task_lists_follow_the_action_and_the_conversation_company(self):
         name = run.start(SESSION, "folder_task")["run"]
         for action, codes in (("enable", ["T2"]), ("disable", ["T1"]), ("run", ["T1"]), ("remind", ["T1", "T2"])):
