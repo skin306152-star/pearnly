@@ -46,3 +46,12 @@
   - `line_receipt.start` / `wake_topic` 的主题集合：sadd / smembers 两边都双前缀（能用），但 `expire` 落在单前缀键上，集合永不过期。改为 sadd / smembers 传未加前缀的名、expire 传完整键；测试断言过期落在集合本身。
   - `scripts/acceptance/site/cowork_line_save.py`：`hgetall(make_key(USAGE_HASH))` 读不到 `line._count` 写的用量（永远 0）；`exists(wait_key)` 永远假。改为 `execute_command("HGETALL", …)` 与 `get(...) is not None`。
 - 闸门：`scripts/check-redis-prefix.py`（+ `tests/test_check_redis_prefix.py`）接进 Development checks：已 make_key 的键（含同函数里由它赋值的变量、经同模块函数参数转交的）交给上面这类方法就拦；`pearnly/guide-wait-reasons`（e3226038c）的 `_join` 会被拦，它变基到本分支后要改；确需的行尾写 `# redis-prefix: <原因>`。
+
+## 12-04 真机 #8 补测（窗口5 接手 3，d6b407cba）
+真机记录 | erp.line.postback.erp_cancel | 2026-12-04 | d6b407cba | 三星 LINE ERP-TEST（testerp 单独挂 d6b407cba）+ 测试机1 CC 1.12.27 | 部分通过：立即撤回这条通过，55 秒「撤回中」这条没测到 | 收款录入 → Pearnly → 客户 2222222222222 → IV0000076 → 现金 117.70 → 确认卡 COL261204-C9F4 → 脚本占 69EXP\TEST 写表 → 点保存 → 兜底「录入中」带【查看结果】【撤回】→ 占表期间点撤回 → 4 秒内同一条回复「COL261204-C9F4 · 已取消」→ 放开占用后 Express 没多收款单、ERP Collection status=withdrawn
+
+- 没测到的那条（CC 正在写到一半时撤回，等过 55 秒先回「撤回中」，这一轮落定后推送一次结论）：账套被占时 CC 不接手，凑不出「写到一半」。
+  主会话 12-04 定：记没测到，由单测覆盖——`tests/test_erp_collection_line.py` 的
+  `test_withdraw_while_it_is_being_written_says_withdrawing`（电脑已领走正在写：先三个点等这一轮结论，撤掉后用点撤回那次的令牌回「已取消」，不推送）、
+  `test_withdrawn_after_the_withdrawing_reply_is_pushed_once`（模拟慢写入：领走后等过兜底回「撤回中」，之后撤成只推送一次「已取消」）、
+  `test_written_after_the_withdrawing_reply_is_pushed_once`（同上，撤不及写成了只推送一次「成功 · RE 号」）。
