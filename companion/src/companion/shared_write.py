@@ -52,6 +52,10 @@ SLOW_SECONDS = 5.0
 # 定结果（12-04 主会话）。runner 保证自己会结束：拿表头 / 索引锁前先探、不进 Harbour 的无限等待，一次 APPLY 累计等锁最多 30 秒
 # （额度用完回「撞上」撤回），撤回另有 30 秒
 APPLY_TIMEOUT_SECONDS = 60
+# 跑过时限之后最多再等多久才不等了（秒，code review 1204 第 6 条）：APPLY 时限 + 撤回那份 30 秒额度 + 余量。到这里仍不结束 runner（同上），
+# 只是 CC 不再等它：这次按「结果待定、没撤干净」报（不重试、转人工），临时目录与撤销日志留着；下次启动等 runner 自己结束了，
+# 按它留下的输出（撤干净了就只清目录）或撤销日志收尾
+RUNNER_GIVE_UP_SECONDS = APPLY_TIMEOUT_SECONDS + 30 + 60
 # runner 等一行的锁最多多久（秒）：Express 录单时会锁住对方主档那一行到保存（11-12 P0），探过占用后正常拿得到
 ROW_LOCK_SECONDS = 10
 
@@ -368,8 +372,12 @@ def _apply_with_runner(account_dir: Path, ops: Sequence[Op]) -> Applied:
     (folder / ACCOUNT_FILE).write_text(str(account_dir), encoding="utf-8")   # 崩溃后启动恢复（recover_leftovers）认账套
     done = False
     try:
-        late = _run_runner([str(cdx_reindex.runner_path()), "APPLY", str(account_dir), str(plan), str(undo),
-                            str(ROW_LOCK_SECONDS), str(out)], "APPLY", folder)
+        try:
+            late = _run_runner([str(cdx_reindex.runner_path()), "APPLY", str(account_dir), str(plan), str(undo),
+                                str(ROW_LOCK_SECONDS), str(out)], "APPLY", folder)
+        except RunnerAbandoned as exc:
+            # 不能这时另起 UNDO（APPLY 还在跑）：按没撤干净报、目录留给下次启动（等它结束后按输出 / 撤销日志收尾）
+            raise ApplyError(str(exc), undone=False, timeout=True) from None
         text = out.read_text(encoding="cp874", errors="replace") if out.exists() else ""
         try:
             result = _result(text, ops)
@@ -415,6 +423,30 @@ RUNNER_PID_FILE = "runner.pid"   # 正在跑的 runner 进程号（APPLY / UNDO 
 LEFTOVER_PREFIX = "pearnly-apply-"
 _recovered = threading.Lock()
 _kept: set = set()   # 本进程里没撤干净、留给下次启动的目录：本进程内不再撤第二次
+
+
+def _last_word(folder: Path, undo: Path) -> bool:
+    """CC 没等到结束的 runner 留下的输出（code review 1204 第 6 条）：撤回的输出 ``undo-out.log``（正常读完就删，还在 = 那次没等到），
+    否则 APPLY 的 ``out.log`` 里它自己撤回的结果。说撤干净了回 True；说没撤干净就按它报的没撤成的几步收窄撤销日志（说不清的标转人工）；
+    没说（APPLY 没跑到撤回、或写完没来得及读回）回 False，照撤销日志撤。"""
+    for name in ("undo-out.log", "out.log"):
+        path = folder / name
+        if not path.exists():
+            continue
+        try:
+            text = path.read_text(encoding="cp874", errors="replace")
+        except OSError:
+            continue
+        if "undone=.T." in text:
+            return True
+        if name == "undo-out.log" or "undone=" in text:
+            _narrow_undo_log(undo, folder, text)
+            try:
+                path.unlink()   # 已按它收窄过：下次启动不再按它判
+            except OSError:
+                pass
+            return False
+    return False
 
 
 def _keep(folder: Path) -> None:
@@ -510,6 +542,14 @@ def recover_leftovers(*, min_age: float = 60.0) -> List[str]:
                 account_dir = Path(account.read_text(encoding="utf-8").strip())
                 if not undo.exists():
                     _remove(folder)
+                    continue
+                if _last_word(folder, undo):   # 上次的 runner（CC 没等到它结束）自己已撤干净：只清目录
+                    log.warning("[shared-write] leftover %s in %s was already undone by its runner", folder.name, account_dir)
+                    out.append(f"{account_dir}: undone=True")
+                    _remove(folder)
+                    continue
+                if (folder / MANUAL_FILE).exists():
+                    log.error("[shared-write] leftover %s needs a manual check, left alone", folder.name)
                     continue
                 try:
                     with held(str(account_dir), wait=0):   # 启动恢复：别的电脑正写就下次再撤，不等
@@ -654,6 +694,8 @@ def _undo_with_runner(account_dir: Path, plan: Path, undo: Path, folder: Path) -
     try:
         _run_runner([str(cdx_reindex.runner_path()), "UNDO", str(account_dir), str(plan), str(undo),
                      str(ROW_LOCK_SECONDS), str(out)], "UNDO", folder)
+    except RunnerAbandoned:
+        return False   # 还在跑、结果待定：目录留着，下次启动按它写下的 undo-out.log 收尾（recover_leftovers）
     except Exception:
         # runner 起不来（杀毒软件隔离 / 拦了没签名的 exe、权限）：一行都没撤，按没撤干净报（code review 1204 第 2 条）；
         # 撤销日志原样留着，下次启动整份重撤
@@ -699,10 +741,19 @@ def _run_runner(cmd: List[str], action: str, folder: Optional[Path] = None) -> b
         log.warning("[shared-write] runner %s still running after %ss: result pending, waiting for it to finish", action,
                     APPLY_TIMEOUT_SECONDS)
     started = time.monotonic()
-    proc.wait()
+    try:
+        proc.wait(timeout=max(1, RUNNER_GIVE_UP_SECONDS - APPLY_TIMEOUT_SECONDS))
+    except subprocess.TimeoutExpired:
+        log.error("[shared-write] runner %s still running after %ss: no longer waited for (not ended); its folder is kept",
+                  action, RUNNER_GIVE_UP_SECONDS)
+        raise RunnerAbandoned(f"runner {action} still running after {RUNNER_GIVE_UP_SECONDS}s, result pending") from None
     log.warning("[shared-write] runner %s finished %.1fs after the time limit (exit %s); result from its output and read-back",
                 action, time.monotonic() - started, proc.returncode)
     return True
+
+
+class RunnerAbandoned(Exception):
+    """runner 过了 :data:`RUNNER_GIVE_UP_SECONDS` 还没结束：CC 不再等（进程没结束），结果待定。"""
 
 
 def _result(text: str, ops: Sequence[Op]) -> Applied:
@@ -1001,7 +1052,8 @@ def _undo_dbf(table, undo: List[tuple]) -> None:
                     fields[name] = float(Decimal(str(fields[name] or 0)) - Decimal(str(delta)))
 
 
-__all__ = ["APPLY_TIMEOUT_SECONDS", "Add", "Append", "Applied", "ApplyError", "Conflict", "Latest", "Op", "RunnerMissing",
+__all__ = ["APPLY_TIMEOUT_SECONDS", "Add", "Append", "Applied", "ApplyError", "Conflict", "Latest", "Op", "RunnerAbandoned",
+           "RunnerMissing",
            "SLOW_SECONDS", "moved_after_us", "reported", "verifying", "recover_leftovers",
            "Swap", "apply", "apply_with_dbf", "plan_text", "recno", "tables"]
 
