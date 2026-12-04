@@ -15,7 +15,7 @@
 import { useAui } from "@assistant-ui/react";
 import { useEffect, useRef, useState } from "react";
 import { lang } from "@/i18n";
-import { isViewing, onNotice } from "@/lib/managed-agents/activity";
+import { isViewing, onNotice, onReplyDone } from "@/lib/managed-agents/activity";
 import { setDraft, useProjects } from "@/lib/managed-agents/projects";
 import { deepLink, showNote } from "@/lib/notify";
 import { APP_NAME, loadProfile, useProfile } from "@/lib/profile";
@@ -114,15 +114,20 @@ export function useDesktopBridge(
     };
   }, [aui]);
 
-  const wasRunning = useRef(isRunning);
-  useEffect(() => {
-    const finished = wasRunning.current && !isRunning;
-    wasRunning.current = isRunning;
-    // 人正看着这段对话（当前对话、对话页开着、页面看得见且有焦点，同报给服务端的判据）就不叫（C-1）
-    if (!finished || (sessionId && isViewing(sessionId)) || (!sessionId && document.hasFocus())) return;
-    void muted().then((silent) =>
-      showNote(title || APP_NAME, lastReply(messages), "tomo-reply", sessionId ? deepLink(sessionId) : "/assistant", undefined, silent));
-  }, [isRunning, messages, title, sessionId]);
+  // 回复完成：服务端在一轮结束时判有没有人看着那段对话（任一设备），没人看才推来（attention.reply_done，12-04 E12）。
+  // 不再只盯当前对话：切到别的对话、标签页藏起来都照弹；本页正看着那段（刚切回来）不弹。CC 桌面版页面被暂停时由托盘按心跳弹，
+  // 同一条按 reply:编号 去重。
+  useEffect(
+    () =>
+      onReplyDone((session, done) => {
+        if (session && isViewing(session)) return;
+        // 浏览器：页面在前台不弹（侧栏有圆点）；回复完成不推手机 / 浏览器推送，所以开没开推送都由这里弹
+        if (!isDesktopApp() && document.hasFocus()) return;
+        void muted().then((silent) =>
+          showNote(done.title || APP_NAME, done.text, done.id, session ? deepLink(session) : "/assistant", undefined, silent));
+      }),
+    [],
+  );
 
   useEffect(
     () =>

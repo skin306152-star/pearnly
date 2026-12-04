@@ -61,7 +61,7 @@ export function watchAttention(): () => void {
   };
   const toDesktop = (look: { session: string; visible: boolean }) =>
     void desktop()
-      .then((api) => api?.call("attention_seen", look))
+      .then((api) => api?.call("attention_seen", { ...look, device }))   // 设备编号：桌面版心跳带上，服务端只给最后在用的那台（12-04 E12）
       .catch(withReport(() => undefined, "attention"));
   const report = () => {
     settle = 0;

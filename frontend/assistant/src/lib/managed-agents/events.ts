@@ -127,7 +127,7 @@ export type GuideEvent = {
   acted_at?: string;
 };
 
-export type FeedEvent = StreamEvent | NoticeEvent | AnswerEvent | ToolRunEvent | ProgressEvent | StoppedEvent | WritePlanEvent | GuideEvent;
+export type FeedEvent = StreamEvent | NoticeEvent | AnswerEvent | ToolRunEvent | ProgressEvent | StoppedEvent | WritePlanEvent | GuideEvent | ReplyDoneEvent;
 
 /** 代录的工具（方案 14.10：站点内部的显示用名，不交给模型、不进工具表）：由代录事件源投影进同一段对话。卡片（operator_start /
  *  operator_choose / operator_resume）的结果由站点以 user.custom_tool_result 交来；停着等它们时页面不走自动答复、run_tool、confirm
@@ -145,6 +145,13 @@ export function isLocalEvent(event: FeedEvent): boolean {
   if (String(event.type).startsWith("pearnly.")) return true;
   const id = (event as { id?: unknown }).id;
   return typeof id === "string" && (id.startsWith("pop_") || id.startsWith("local-"));
+}
+
+/** 回复完成（服务端 `attention.reply_done`，12-04 E12）：一轮回完、此刻没人看着那段对话时推来，只用来弹系统通知（不进对话、不留）。 */
+export type ReplyDoneEvent = { type: "pearnly.reply_done"; id: string; title: string; text: string };
+
+export function isReplyDone(event: FeedEvent): event is ReplyDoneEvent {
+  return event.type === "pearnly.reply_done";
 }
 
 export function isNotice(event: FeedEvent): event is NoticeEvent {

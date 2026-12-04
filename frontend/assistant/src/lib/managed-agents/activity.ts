@@ -17,7 +17,7 @@
 
 import { useSyncExternalStore } from "react";
 import { markNoticesSeen } from "./api";
-import { type FeedEvent, isNotice, type NoticeEvent, type RunStatus } from "./events";
+import { type FeedEvent, isNotice, isReplyDone, type NoticeEvent, type ReplyDoneEvent, type RunStatus } from "./events";
 import { reportCaught, withReport } from "../caught";
 
 export type Activity = "running" | "unread" | "notice";
@@ -32,6 +32,7 @@ const reported = new Map<string, string>();
 let bumps: ReadonlyMap<string, number> = new Map();
 const listeners = new Set<() => void>();
 const noticeListeners = new Set<(notice: NoticeEvent) => void>();
+const replyListeners = new Set<(sessionId: string, done: ReplyDoneEvent) => void>();
 let active: string | null = null;
 // 对话页开着（不是定时任务页）：assistant.tsx 按当前视图设
 let chatView = true;
@@ -141,6 +142,17 @@ function noteNotice(sessionId: string, notice: NoticeEvent) {
  *  提醒（sessionId 可能为空：没挂在对话上）另记，见文件头。 */
 export function noteEvent(sessionId: string, event: FeedEvent) {
   if (isNotice(event)) return noteNotice(sessionId, event);
+  if (isReplyDone(event)) {
+    // 服务端判过没人看着才推（attention.reply_done）：交给弹窗，不算消息、不改运行状态
+    replyListeners.forEach((listener) => {
+      try {
+        listener(sessionId, event);
+      } catch (error) { reportCaught(error, "activity");
+        console.error("[cc] reply listener failed", error);
+      }
+    });
+    return;
+  }
   if (!sessionId) return;
   const type = (event as { type?: string }).type;
   if (type && MESSAGES.has(type)) {
@@ -272,6 +284,14 @@ export function useBumps(): ReadonlyMap<string, number> {
 }
 
 /** 每条推来的提醒（含没挂对话的）；返回取消订阅。 */
+/** 服务端推来的「回复完成」（没人看着那段对话时）；返回取消订阅。 */
+export function onReplyDone(listener: (sessionId: string, done: ReplyDoneEvent) => void): () => void {
+  replyListeners.add(listener);
+  return () => {
+    replyListeners.delete(listener);
+  };
+}
+
 export function onNotice(listener: (notice: NoticeEvent) => void): () => void {
   noticeListeners.add(listener);
   return () => {

@@ -78,7 +78,7 @@ class FeedTests(unittest.TestCase):
         self.assertIn('return typeof id === "string" && (id.startsWith("pop_") || id.startsWith("local-"));', events)
         # 卡片的回答（pearnly.answer，第 11 轮 C22）同样是本站事件：只走推送，不当锚点
         # 执行记录（pearnly.tool_run，第 11 轮 A 段）也是：推来、并在读事件那页最后，都不当锚点
-        self.assertIn("export type FeedEvent = StreamEvent | NoticeEvent | AnswerEvent | ToolRunEvent | ProgressEvent | StoppedEvent | WritePlanEvent | GuideEvent;", events)
+        self.assertIn("export type FeedEvent = StreamEvent | NoticeEvent | AnswerEvent | ToolRunEvent | ProgressEvent | StoppedEvent | WritePlanEvent | GuideEvent | ReplyDoneEvent;", events)  # 回复完成（12-04）只走推送，pearnly. 开头不当锚点
         self.assertIn('type: "pearnly.answer";', events)
         self.assertIn('type: "pearnly.tool_run";', events)
         poll = read("lib/managed-agents/poll-source.ts")
@@ -12124,13 +12124,20 @@ assert.match(pageDeviceId("x".repeat(64)), /^[A-Za-z0-9_-]{1,64}$/);
 
     def test_reply_and_notice_popups_skip_the_conversation_being_viewed(self):
         desktop = read("lib/desktop.ts")
-        self.assertIn("if (!finished || (sessionId && isViewing(sessionId)) || (!sessionId && document.hasFocus())) return;", desktop)
+        # 回复完成改由服务端判（12-04 E12：切走 / 最小化不弹）：页面不再自己只盯当前对话，收到 pearnly.reply_done 才弹，正看着那段不弹
+        self.assertNotIn("wasRunning", desktop)
+        self.assertIn("onReplyDone((session, done) => {\n        if (session && isViewing(session)) return;", desktop)
+        self.assertIn("if (!isDesktopApp() && document.hasFocus()) return;", desktop)
+        self.assertIn("showNote(done.title || APP_NAME, done.text, done.id,", desktop)
         self.assertIn("if (notice.session && isViewing(notice.session)) return;", desktop)
         activity = read("lib/managed-agents/activity.ts")
         self.assertIn("return !!sessionId && sessionId === active && chatView && lookingHere();", activity)
         self.assertIn('return document.visibilityState === "visible" && document.hasFocus();', activity)   # 两边同一个判据（主会话 11-17 乙）
         attention = read("lib/attention.ts")
-        self.assertIn('api?.call("attention_seen", look)', attention)   # CC 桌面版桥：{session, visible}（11-17 约定）
+        self.assertIn('api?.call("attention_seen", { ...look, device })', attention)   # CC 桌面版桥：{session, visible, device}（device 12-04 起）
+        events = read("lib/managed-agents/events.ts")
+        self.assertIn('export type ReplyDoneEvent = { type: "pearnly.reply_done"; id: string; title: string; text: string };', events)
+        self.assertIn("if (isReplyDone(event)) {", read("lib/managed-agents/activity.ts"))
         self.assertIn("return { session: openSession(), visible: lookingHere() };", attention)
         self.assertIn("useEffect(() => watchAttention(), []);", read("assistant.tsx"))
         api = (ROOT / "apps/pearnly_core/pearnly_core/assistant/api.py").read_text(encoding="utf-8")
