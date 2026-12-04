@@ -122,6 +122,7 @@ class _Book:
     lines: List[_Row] = field(default_factory=list)
     vats: List[_Row] = field(default_factory=list)
     docs: Dict[str, Tuple[str, _Row]] = field(default_factory=dict)      # 单号 → (表, 行)
+    cards: List[_Row] = field(default_factory=list)                      # 库存卡尾部（只读 CARD_FIELDS）
     head_start: int = 0
     line_start: int = 0
 
@@ -130,7 +131,7 @@ def _tail(account_dir, since: Dict[str, int], back: int = BACK) -> Optional[_Boo
     book = _Book()
     opened = {}
     try:
-        for name in ("GLJNL", "GLJNLIT", "ISVAT") + DOC_TABLES:
+        for name in ("GLJNL", "GLJNLIT", "ISVAT", "STCRD") + DOC_TABLES:
             opened[name] = _open(account_dir, name)
         if opened["GLJNL"] is None or opened["GLJNLIT"] is None:
             return None
@@ -140,6 +141,8 @@ def _tail(account_dir, since: Dict[str, int], back: int = BACK) -> Optional[_Boo
         book.lines = _rows(opened["GLJNLIT"], book.line_start)
         if opened["ISVAT"] is not None:
             book.vats = _rows(opened["ISVAT"], len(opened["ISVAT"]) - back - _grown(opened["ISVAT"], since, "ISVAT"))
+        if opened["STCRD"] is not None:
+            book.cards = _rows(opened["STCRD"], len(opened["STCRD"]) - back * 4, fields=CARD_FIELDS)
         for name in DOC_TABLES:
             t = opened[name]
             if t is None:
@@ -164,7 +167,7 @@ def _grown(t, since: Dict[str, int], name: str) -> int:
 
 @dataclass(frozen=True)
 class Missing:
-    kind: str          # head / vat / lines / line（部分丢行）
+    kind: str          # head / vat / lines / line（部分丢行）/ voucher（整张凭证被回滚）
     number: str        # 凭证号 = 单号
     table: str         # ARTRN / APTRN
     fingerprint: tuple # 相关行（行号、删除标记）：两遍一致才算稳定
@@ -227,6 +230,23 @@ def find(account_dir, since: Dict[str, int], mine: Dict[str, set], *, book: Opti
         if any(S.is_pearnly(r.values.get("CREBY")) for r in rows) or not _lines_far_back(account_dir, v, book.line_start):
             continue
         found.append(Missing("lines", v, doc[0], tuple((r.recno, r.deleted) for r in rows)))
+    # 整张凭证被回滚（12-04 晚真机 RR0000529：锁 GLJNLIT 索引时 Express 写了凭证头、分录写不进去又把头删了，单据、库存卡、税行都在）：
+    # 写入时段内出现过同号凭证头又被删、现在既没有头也没有分录，单据未作废且库存卡还在（库存卡也删了的是 -120 半张单，明细已丢，不补）
+    dead_head_rows = defaultdict(list)
+    for r in book.heads:
+        if r.deleted:
+            dead_head_rows[_s(r.values, "VOUCHER")].append(r)
+    live_cards = {_s(r.values, "DOCNUM") for r in book.cards if not r.deleted}
+    for v, rows in dead_head_rows.items():
+        doc = doc_of(v)
+        if doc is None or heads.get(v) or lines.get(v) or v in dead_lines or v not in live_cards:
+            continue
+        if _s(doc[1].values, "DOCSTAT") != "N" or S.is_pearnly(doc[1].values.get("USERID")) \
+                or any(S.is_pearnly(r.values.get("CREBY")) for r in rows) or not recent(doc, ("GLJNL", rows)):
+            continue
+        if not _head_far_back(account_dir, v, book.head_start) or not _lines_far_back(account_dir, v, book.line_start):
+            continue
+        found.append(Missing("voucher", v, doc[0], tuple((r.recno, True) for r in rows)))
     # 部分丢行（碰撞统计 12-04 IV0000108：Express 逐行抢 GLJNLIT 索引锁，丢了其中一行，凭证不平）：头在、分录有但借贷不平
     for v, rows in lines.items():
         doc = doc_of(v)
@@ -466,8 +486,9 @@ def _items(cards: List[dict]) -> tuple:
 
 
 def _signature(lines: List[dict]) -> list:
-    return [(_s(l, "SEQIT"), _s(l, "TRNTYP"), _s(l, "ACCNUM"), _s(l, "DEPCOD"), _s(l, "JOBCOD"), _s(l, "PHASE"), _s(l, "COSCOD"))
-            for l in sorted(lines, key=lambda l: l["_recno"])]
+    """科目设定（不看行序：补回的行排在最后，与 Express 原样一张的科目一样）。"""
+    return sorted((_s(l, "SEQIT"), _s(l, "TRNTYP"), _s(l, "ACCNUM"), _s(l, "DEPCOD"), _s(l, "JOBCOD"), _s(l, "PHASE"), _s(l, "COSCOD"))
+                  for l in lines)
 
 
 def _build_lines(table: str, doc: dict, head: dict, cards: List[dict], learned: Dict[tuple, list]) -> Tuple[Optional[list], str]:
@@ -497,6 +518,12 @@ def _build_lines(table: str, doc: dict, head: dict, cards: List[dict], learned: 
     return out, "ok"
 
 
+def _balanced(lines: List[dict]) -> bool:
+    debit = sum((_n(l, "AMOUNT") for l in lines if _s(l, "TRNTYP") == "0"), Decimal(0))
+    credit = sum((_n(l, "AMOUNT") for l in lines if _s(l, "TRNTYP") == "1"), Decimal(0))
+    return bool(lines) and debit == credit
+
+
 def _same_lines(built: list, actual: List[dict]) -> bool:
     def key(line):
         return tuple(_n(line, "AMOUNT") if f == "AMOUNT" else (line.get(f) if f == "VOUDAT" else _s(line, f)) for f in LINE_FIELDS)
@@ -517,6 +544,9 @@ def certify_and_build(table: str, prefix: str, history: _History, target: Option
             continue
         cards = history.cards.get(number, [])
         actual = history.lines.get(number, [])
+        if not _balanced(actual):
+            tally["unbalanced"] += 1   # 被 Express 弄残的凭证（如碰撞统计 IV0000108 丢一行）：不当答案、不学（正常凭证 4 本 1067 张 0 张不平）
+            continue
         built, why = _build_lines(t, doc, head, cards, learned)
         if built is not None:
             if _same_lines(built, actual):
@@ -574,7 +604,7 @@ def line_values(account_dir, missing: Missing, book: _Book) -> Optional[list]:
 class _Plan:
     """一张要补的：在锁外算好的追加行（锁内只复核、探行锁、写）。"""
     item: Missing
-    table: str                     # GLJNL / ISVAT / GLJNLIT
+    table: str                     # GLJNL / ISVAT / GLJNLIT / VOUCHER（头 + 分录）
     rows: List[dict]
     native: bool
     lock_rows: Tuple[Tuple[str, int], ...]   # 补之前要确认没被人锁着的行（单据、凭证头）
@@ -591,6 +621,8 @@ def plan(account_dir, item: Missing, book: _Book, info: dict) -> Optional[_Plan]
     if item.kind == "vat":
         values = vat_values(account_dir, item, book)
         return None if values is None else _Plan(item, "ISVAT", [values], False, tuple(lock_rows))
+    if item.kind == "voucher":
+        return _plan_voucher(account_dir, item, book, tuple(lock_rows))
     built = line_values(account_dir, item, book)
     if not built:
         return None
@@ -599,6 +631,18 @@ def plan(account_dir, item: Missing, book: _Book, info: dict) -> Optional[_Plan]
         if built is None:
             return None
     return _Plan(item, "GLJNLIT", [{"VOUCHER": item.number, **line} for line in built], True, tuple(lock_rows))
+
+
+def _plan_voucher(account_dir, item: Missing, book: _Book, lock_rows) -> Optional[_Plan]:
+    """整张凭证被回滚：凭证头照抄被删的那一行（就是 Express 当时写的），分录按已自证前缀的规则重建；分录定不了就整张都不补。"""
+    dead = [r for r in book.heads if r.deleted and _s(r.values, "VOUCHER") == item.number]
+    head = dict(max(dead, key=lambda r: r.recno).values)
+    shadow = _Book(heads=book.heads + [_Row(0, False, head)], lines=book.lines, vats=book.vats, docs=book.docs,
+                   cards=book.cards, head_start=book.head_start, line_start=book.line_start)
+    built = line_values(account_dir, Missing("lines", item.number, item.table, ()), shadow)
+    if not built:
+        return None
+    return _Plan(item, "VOUCHER", [head] + [{"VOUCHER": item.number, **line} for line in built], True, lock_rows)
 
 
 def _line_key(line) -> tuple:
@@ -659,19 +703,25 @@ def write(account_dir, plans: List[_Plan]) -> List[str]:
         item = p.item
         try:
             rec = W.Recorder(account_dir)
-            if p.table == "GLJNLIT":
+            expect = []
+            head_rows, line_rows = (p.rows[:1], p.rows[1:]) if p.table == "VOUCHER" else ([], p.rows)
+            for row in head_rows:
+                rec.append("GLJNL", row, native=False)
+                expect.append(("GLJNL", "VOUCHER", item.number))
+            if p.table in ("GLJNLIT", "VOUCHER"):
                 gi = _open(account_dir, "GLJNLIT")
                 try:
-                    rows = [S.journal_stamp(gi, row) for row in p.rows]   # 时间栏 = 补写那一刻（主会话 12-04 同意）
+                    rows = [S.journal_stamp(gi, row) for row in line_rows]   # 时间栏 = 补写那一刻（主会话 12-04 同意）
                 finally:
                     gi.close()
                 rec.extend(glbal_mark.ops(account_dir, rows))   # 科目余额对应格标待重算（照 Express 原生，幂等）
+                table = "GLJNLIT"
             else:
-                rows = p.rows
+                rows, table = p.rows, p.table
             for row in rows:
-                rec.append(p.table, row, native=p.native)
-            key = "DOCNUM" if p.table == "ISVAT" else "VOUCHER"
-            expect = [(p.table, key, item.number)] * len(rows)
+                rec.append(table, row, native=p.native)
+            key = "DOCNUM" if table == "ISVAT" else "VOUCHER"
+            expect += [(table, key, item.number)] * len(rows)
             W.commit(rec, verify=lambda applied, expect=expect: _verify(account_dir, applied, expect))
             done.append(f"{item.number}: {item.kind}")
             log.warning("[express-repair] repaired %s of %s (%s)", item.kind, item.number, item.table)
@@ -749,7 +799,7 @@ def run(account_dir, since: Dict[str, int], mine: Dict[str, set], *, sleep: Call
     if skipped:
         log.info("[express-repair] already repaired once, not again: %s", [f"{m.number}: {m.kind}" for m in skipped])
     # 先补头和分录、再补税行（税行判据看分录）；每张各自一次写
-    todo.sort(key=lambda m: {"head": 0, "lines": 1, "line": 1, "vat": 2}[m.kind])
+    todo.sort(key=lambda m: {"head": 0, "voucher": 0, "lines": 1, "line": 1, "vat": 2}[m.kind])
     plans = [p for p in (plan(account_dir, m, book, info) for m in todo) if p is not None]
     left = [f"{m.number}: {m.kind}" for m in todo if all(p.item != m for p in plans)]
     if left:
