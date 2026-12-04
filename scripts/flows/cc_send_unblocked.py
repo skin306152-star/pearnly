@@ -152,7 +152,8 @@ def judge(params, results, camera_code=None):
     return [
         {"case": "超限、空文件、不收的类型选中时拒收：没有附件卡，输入框上方那一行各说各的原因（超限的带上限 MB 数），没有因此建会话", "seen": picked,
          "ok": refused.get("cards") == 0 and picked.get("sessions") == 0 and limit != "0" and limit in (refused.get("big") or "")
-         and refused.get("empty") == "文件为空" and refused.get("exe") == "不支持此文件类型" and refused.get("zip") == "不支持此文件类型"},
+         and refused.get("empty") == "文件为空" and refused.get("exe") == "不支持此文件类型" and refused.get("zip") == "不支持此文件类型"
+         and not any("[object" in str(refused.get(key) or "") for key in ("big", "empty", "exe", "zip"))},
         {"case": "一次选两份、其中一份超限：超限的不进输入框，没超限的照常加入并传上，上方说「文件超过 N MB」", "seen": mixed,
          "ok": bool(picked.get("uploaded")) and mixed.get("cards") == 1 and mixed.get("failed") == 0
          and limit != "0" and limit in (mixed.get("alert") or "")},

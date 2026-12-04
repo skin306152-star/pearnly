@@ -70,7 +70,9 @@ def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
     cc = by.get("CC 附件直接打接口") or {}
     over, near, empty, exe = (cc.get(k) or {} for k in ("over", "near", "empty", "exe"))
-    refused = lambda case: case.get("status") in (400, 403, 417) and bool(case.get("said"))  # noqa: E731 —— frappe.throw 的拒收
+    # frappe.throw 的拒收：原因是一句话（12-04 BMP 被收下时这里取到的是成功回包的对象「[object Object]」，不是拒收文案）
+    refused = lambda case: (case.get("status") in (400, 403, 417) and bool(case.get("said"))  # noqa: E731
+                            and "[object" not in case.get("said", ""))
     cases = [
         {"case": "CC 附件：请求体超过 Frappe 上限直接 413", "seen": over, "ok": bool(cc.get("sid")) and over.get("status") == 413},
         {"case": "CC 附件：比 40MB 大一点（请求体没超）由服务端自己的上限拒收，回「文件超过 40 MB」", "seen": near,
