@@ -21,12 +21,30 @@ CHART_BACK_AFTER = 40  # 秒：prepare 之后多久把科目表记回去（页�
 def prepare(lab, manifest):
     params = lib.prepare(lab, manifest, BUSINESS)
     site = manifest["site"]
+    # 共用造数据里那台电脑只有密钥、没挂电脑行，报不出版本：科目表一删就被判成「旧版只读当前选的账套、要更新」（要人处理，不转圈、
+    # 不自己好）。这里照真实 CC 桌面版：挂到电脑（device_hello）、心跳带版本号、够得到 T.8 / T.9，于是缺科目表时是「在读」
     gone = lab.python(site, f"""
+from uuid import uuid4
+from pearnly_cowork.companion import credentials, heartbeat
 from pearnly_cowork.connections import pool
+frappe.set_user({lib.USER!r})
 name = pool.facts_name({params['connection']!r}, "flowt8")
 frappe.db.delete(pool.FACTS, {{"name": name}})
+# 录入人在这条连接上已有那把密钥：换一次（同重新配对）拿到令牌，再挂到电脑、按新版报一次心跳
+held = credentials.issue({params['connection']!r}, uuid4().hex)
+machine = credentials.authenticate(credentials.issue({params['connection']!r}, uuid4().hex, reset=True,
+                                                     expected_generation=held["generation"])["token"])
+credentials.hello(machine, {{"device_key": uuid4().hex, "name": {lib.ledger.MY_LABEL!r}, "host_names": []}})
+mapping = {{"fallback_acc": "A", "vat_input_acc": "V", "ap_acc": "P", "revenue_acc": "S", "vat_output_acc": "O", "ar_acc": "R"}}
+def reached(source, label):
+    return {{"code": source, "name": label, "path": source, "root": "D:\\\\FLOWL", "writable": True, "mapping": mapping,
+            "company": "Flow Ledger Co", "tax_id": {lib.ledger.MY_TAX!r}}}
+heartbeat._receive(machine, {{"account_set": "FLOWT9", "express_root": "D:\\\\FLOWL", "companion_version": "1.12.27",
+    "account_sets": [reached("FLOWT8", "T.8"), reached("FLOWT9", "T.9")], "max_payload_version": 1}})
 frappe.db.commit()
-print(json.dumps({{"deleted": name, "left": bool(frappe.db.exists(pool.FACTS, name))}}))
+from pearnly_cowork.connections import account_masters
+state = account_masters.view(frappe.get_doc("Cowork ERP Connection", {params['connection']!r}), "FLOWT8")["state"]
+print(json.dumps({{"deleted": name, "left": bool(frappe.db.exists(pool.FACTS, name)), "masters": state}}))
 """)
     codes = json.dumps(["A", "V", "P", "S", "O", "R", "5300"])
 
