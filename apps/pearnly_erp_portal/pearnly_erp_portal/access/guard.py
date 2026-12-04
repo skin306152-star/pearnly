@@ -95,7 +95,13 @@ def own_only(doctype, user=None) -> bool:
     return bool(rows) and all(int(perm.if_owner or 0) for perm in rows)
 
 
-def scope_filters(doctype, user=None, field="owner") -> dict:
-    """列表、汇总、单张的「看谁的」条件：默认 ``{}``（全部）；这张表对本人只看自己的（:func:`own_only`）时 ``{field: 本人}``。
-    收银两表按收银员（``field="cashier"``），其余按录入人。"""
-    return {field: user or frappe.session.user} if own_only(doctype, user) else {}
+# 「自己的」按哪一列认：收银小票与班次按收银员，其余按录入人（网页、收银台、原生钩子、CC 同一份）。
+SCOPE_FIELDS = {"ERP Sale": "cashier", "ERP Shift": "cashier"}
+
+
+def scope_filters(doctype, user=None, field=None) -> dict:
+    """列表、汇总、单张的「看谁的」条件：默认 ``{}``（全部）；这张表对本人只看自己的（:func:`own_only`）时 ``{列: 本人}``，
+    列按 :data:`SCOPE_FIELDS`（收银两表是收银员，其余是录入人）。"""
+    if not own_only(doctype, user):
+        return {}
+    return {field or SCOPE_FIELDS.get(doctype, "owner"): user or frappe.session.user}

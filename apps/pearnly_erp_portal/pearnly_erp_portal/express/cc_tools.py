@@ -110,9 +110,9 @@ def _row(kind, name, write=False):
     except (frappe.PermissionError, frappe.DoesNotExistError):
         frappe.clear_messages()
         return POS_OFF if _pos_off(kind, name) else None
-    owner = guard.scope_filters(kind.doctype).get("owner")
-    if owner and frappe.db.get_value(kind.doctype, name, "owner") != owner:
-        return None
+    for field, person in guard.scope_filters(kind.doctype).items():
+        if frappe.db.get_value(kind.doctype, name, field) != person:
+            return None
     if write and not guard.has(api.CAPABILITIES[kind.doctype][1]):
         return NOT_PERMITTED
     return row

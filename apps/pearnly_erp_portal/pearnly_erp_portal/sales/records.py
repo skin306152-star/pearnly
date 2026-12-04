@@ -109,7 +109,7 @@ def wanted_sources(params=None):
 def _pos_scope():
     """收银小票的取数范围：本公司的仓全部（与收银页同一条规矩，`guard.own_only`）。"""
     scope = [["warehouse", "in", warehouses.names_of() or [""]]]
-    return scope + [[key, "=", value] for key, value in guard.scope_filters("ERP Sale", field="cashier").items()]
+    return scope + [[key, "=", value] for key, value in guard.scope_filters("ERP Sale").items()]
 
 
 def _pos_applies(params) -> bool:

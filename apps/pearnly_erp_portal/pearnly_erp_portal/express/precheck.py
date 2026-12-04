@@ -137,9 +137,9 @@ def resolve_target(company, doc_id):
     doctype = PREFIXES.get(prefix)
     if not doctype or not name or not guard.has(WRITE[doctype]) or push.company_of(doctype, name) != company:
         return None
-    owner = guard.scope_filters(doctype).get("owner")
-    if owner and frappe.db.get_value(doctype, name, "owner") != owner:
-        return None
+    for field, person in guard.scope_filters(doctype).items():
+        if frappe.db.get_value(doctype, name, field) != person:
+            return None
     return doctype, name
 
 

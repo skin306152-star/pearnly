@@ -89,7 +89,8 @@ class OwnOnlyFollowsNativeIfOwner(Base):
         PERMS[PURCHASE] = [perm(rules.ADMIN_ROLE), perm("ERP Purchase", if_owner=1)]
         self.assertTrue(guard.own_only(PURCHASE, "a@x"))
         self.assertEqual(guard.scope_filters(PURCHASE, "a@x"), {"owner": "a@x"})
-        self.assertEqual(guard.scope_filters(PURCHASE, "a@x", field="cashier"), {"cashier": "a@x"})
+        PERMS["ERP Sale"] = [perm("ERP Purchase", if_owner=1)]
+        self.assertEqual(guard.scope_filters("ERP Sale", "a@x"), {"cashier": "a@x"}, "收银小票按收银员认，网页与 CC 同一列")
         self.assertFalse(guard.own_only(SALES, "a@x"), "只勾采购那张表，销售不受影响")
 
     def test_another_role_without_if_owner_still_opens_everything(self):
@@ -155,6 +156,18 @@ class OneJudgmentInTheSource(unittest.TestCase):
         text = (ROOT / "apps/pearnly_core/pearnly_core/provisioning.py").read_text(encoding="utf-8")
         grant = text[text.index("def _grant("):text.index("def ensure_product_workspace")]
         self.assertNotIn('"if_owner": 0', grant)
+
+    def test_express_callers_scope_by_the_documents_own_type(self):
+        # 各取数处带的是这张单自己的类型（`kind.doctype` / 循环里的 `doctype`），不是写死一种：写死会让某岗位勾的 If Owner 在别处不生效
+        express = ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/express"
+        calls = {path.name: [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if "scope_filters(" in line
+                             and not line.strip().startswith(("#", "-", "`"))]
+                 for path in express.glob("*.py") if not path.name.startswith("test_")}
+        for name, lines in calls.items():
+            for line in lines:
+                if "guard.scope_filters(" in line:
+                    argument = line.split("guard.scope_filters(", 1)[1].split(")", 1)[0].split(",")[0].strip()
+                    self.assertIn(argument, ("doctype", "kind.doctype"), f"{name}: {line}")
 
     def test_cowork_export_receipts_are_not_limited_to_the_pusher(self):
         text = (ROOT / "apps/pearnly_cowork/pearnly_cowork/push/export_facts.py").read_text(encoding="utf-8")
