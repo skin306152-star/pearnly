@@ -78,7 +78,10 @@ def mark_carried(names, conversation: str = "") -> None:
         return
     frappe.db.set_value(DOCTYPE, {"name": ["in", names]}, "carried", 1, update_modified=False)
     if conversation:
-        oldest = frappe.db.get_value(DOCTYPE, {"name": ["in", names]}, "min(creation)")
+        # 字段里不能写字符串 SQL 函数（锁定的 Frappe 拒收「min(creation)」，12-04 拼车代录对话页报错）：按时间取最早一条
+        found = frappe.get_all(DOCTYPE, filters={"name": ["in", names]}, pluck="creation", order_by="creation asc",
+                               limit_page_length=1)
+        oldest = found[0] if found else None
         if oldest:
             # overwrite-ok: 只把「没带过」置成「带过」，并发时谁先写都一样（不是读出再写回算好的值）
             frappe.db.set_value(DOCTYPE, {"session_id": conversation, "carried": 0, "creation": ["<", oldest]}, "carried", 1,

@@ -241,6 +241,26 @@ def self_calls(tree):
     return found
 
 
+ORM_READS = {"get_value", "get_values", "get_all", "get_list", "get_single_value"}
+_SQL_FUNCTION = re.compile(r"^\s*(?:min|max|count|sum|avg|distinct|ifnull|coalesce|group_concat|concat|date|year|month)\s*\(", re.I)
+
+
+def sql_function_fields(tree):
+    """ORM 读取（``frappe.db.get_value`` / ``frappe.get_all`` 等）的字段、取值、排序里写成字符串的 SQL 函数（``"min(creation)"``）：
+    锁定的 Frappe 拒收、整次调用抛错（2026-12-04 ``local_messages.mark_carried`` 代录对话页报错）。要聚合就按排序取一条或用
+    ``frappe.qb``。"""
+    found = []
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ORM_READS):
+            continue
+        values = list(node.args[1:]) + [k.value for k in node.keywords if k.arg in ("fieldname", "fields", "pluck", "order_by")]
+        for value in values:
+            for sub in ast.walk(value):
+                if isinstance(sub, ast.Constant) and isinstance(sub.value, str) and _SQL_FUNCTION.match(sub.value):
+                    found.append((node.lineno, sub.value))
+    return found
+
+
 def check(root=ROOT):
     policy = json.loads((root / POLICY.relative_to(ROOT)).read_text())
     mapping = json.loads((root / "docs/development/dms-module-map.json").read_text())
@@ -268,6 +288,8 @@ def check(root=ROOT):
         module = ".".join(path.with_suffix("").parts[path.parts.index("apps") + 2:])
         errors.extend(f"{relative}:{line}: {name}() only calls itself and recurses forever"
                       for line, name in self_calls(tree))
+        errors.extend(f"{relative}:{line}: string SQL function {text!r} in an ORM read is refused by Frappe; order and take one row, or use frappe.qb"
+                      for line, text in sql_function_fields(tree))
         if module in compat:
             expected = compat[module]
             imports = [n for n in tree.body if isinstance(n, ast.ImportFrom)]

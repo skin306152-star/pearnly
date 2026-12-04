@@ -4765,6 +4765,46 @@ class ControlPlaneSettingsTests(unittest.TestCase):
                           .read_text(encoding="utf-8"))
         self.assertEqual([f["fieldname"] for f in meta["fields"]], ["session_id", "user", "text", "carried"])
 
+    def test_marking_carried_with_the_conversation_also_marks_the_older_ones_left_out(self):
+        """12-04 拼车：``mark_carried(names, conversation)`` 用 ``get_value(..., "min(creation)")`` 取最早一条，锁定的 Frappe 拒收
+        字符串 SQL 函数、整次抛错（代录对话页报错，超出上限没带上的旧消息一直算没带过）。改按时间排序取一条：这次带上的几条
+        记带过，同一段对话里比它们还早、没带过的也记带过；别的对话、更晚的不动。"""
+        local = types.SimpleNamespace(**{**vars(sys.modules["pearnly_core.assistant.local_messages"]), **LOCAL_FUNCS})
+        rows = [_Row(name=f"lm{i}", session_id="sesn_a1", carried=0, creation=f"2026-12-04 10:00:{i:02d}") for i in range(1, 8)]
+        rows.append(_Row(name="other", session_id="sesn_b2", carried=0, creation="2026-12-04 09:00:00"))
+        calls = []
+
+        def get_all(doctype, filters=None, pluck=None, order_by=None, limit_page_length=0, **kw):
+            calls.append((filters, pluck, order_by, limit_page_length, kw))
+            found = sorted((r for r in rows if r.name in filters["name"][1]), key=lambda r: r.creation)
+            return [r[pluck] for r in found][:limit_page_length or None]
+
+        def set_value(doctype, filters, field, value, update_modified=True):
+            for r in rows:
+                if "name" in filters and r.name not in filters["name"][1]:
+                    continue
+                if "session_id" in filters and (r.session_id != filters["session_id"] or r.carried != filters["carried"]
+                                                or not r.creation < filters["creation"][1]):
+                    continue
+                r[field] = value
+
+        def no_string_sql(*a, **k):
+            raise AssertionError("string SQL function in get_value")
+
+        module = sys.modules["pearnly_core.assistant.local_messages"]
+        with mock.patch.object(module.frappe, "get_all", get_all, create=True), \
+                mock.patch.object(module.frappe.db, "set_value", set_value, create=True), \
+                mock.patch.object(module.frappe.db, "get_value", no_string_sql, create=True):
+            local.mark_carried(["lm5", "lm6", "lm7"], "sesn_a1")   # 这次带上最新三条；lm1–lm4 超出上限没带上
+        self.assertEqual({r.name for r in rows if r.carried}, {"lm1", "lm2", "lm3", "lm4", "lm5", "lm6", "lm7"})
+        self.assertEqual(next(r for r in rows if r.name == "other").carried, 0)   # 别的对话不动
+        self.assertEqual(calls[0][1:4], ("creation", "creation asc", 1))           # 按时间取最早一条，不写 SQL 函数
+        rows[0].update(carried=0)
+        with mock.patch.object(module.frappe, "get_all", get_all, create=True), \
+                mock.patch.object(module.frappe.db, "set_value", set_value, create=True):
+            local.mark_carried(["lm5"])                                            # 不给对话：只记这几条
+        self.assertEqual(rows[0].carried, 0)
+
     def test_plan_uses_the_platform_setting_and_forms_no_longer_carry_it(self):
         plan = (CONTROL / "provisioning.py").read_text(encoding="utf-8")
         self.assertLess(plan.index('f"{dep.name}:set_assistant"'), plan.index('f"{dep.name}:bind_user"'))

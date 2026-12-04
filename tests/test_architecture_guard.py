@@ -35,6 +35,18 @@ class ArchitectureGuard(unittest.TestCase):
         module.write_text("def walk(node):\n    if node:\n        return walk(node.next)\n    return None\n")
         self.assertEqual(guard.check(self.root), [])
 
+    def test_a_string_sql_function_in_an_orm_read_is_rejected(self):
+        """12-04：``frappe.db.get_value(..., "min(creation)")`` 被锁定的 Frappe 拒收，代录对话页报错。"""
+        module = self.package / "contracts/reads.py"
+        for line in ('x = frappe.db.get_value("T", {"a": 1}, "min(creation)")\n',
+                     'x = frappe.get_all("T", fields=["count(name) as n"], limit_page_length=1)\n',
+                     'x = frappe.get_all("T", pluck="MAX(modified)", limit_page_length=1)\n'):
+            module.write_text(line)
+            self.assertTrue(any("string SQL function" in error for error in guard.check(self.root)), line)
+        module.write_text('x = frappe.get_all("T", pluck="creation", order_by="creation asc", limit_page_length=1)\n'
+                          'y = frappe.db.get_value("T", "a", "minimum")\n')
+        self.assertEqual(guard.check(self.root), [])
+
     def test_custom_ui_is_rejected(self):
         page = self.root / "frontend/src/pages/Example.vue"
         page.parent.mkdir(parents=True)
