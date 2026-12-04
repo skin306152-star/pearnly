@@ -9,6 +9,7 @@ reindex)→ Express 立即可查,无需任何额外整理步骤。
 from __future__ import annotations
 
 import ntpath
+import re
 import sys
 import time
 from dataclasses import replace
@@ -313,33 +314,38 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
     # 锁不到就按「等账套」回报（不算失败），过一会儿服务端再派
     from .account_write_lock import ERR_WRITER_BUSY, Busy, held
 
+    def write_once():
+        if direction == "sales":
+            res = write_sale(payload, st.account_dir, **common)
+        elif direction == "stock" and payload.get("action") == "void":
+            # 作废 ERP 写进去的库存单(载荷 8,出入库第一期 B 段 ①):照 Express 原生作废原单
+            from .dbf_void import void_stock_entry
+
+            res = void_stock_entry(payload, st.account_dir, **common)
+        elif direction == "stock" and str(payload.get("doctype") or "").strip().upper() == "RL":
+            # 仓间调拨(多仓闭环 P2):照 Express 原生 RL 写
+            from .dbf_transfer import write_transfer
+
+            res = write_transfer(payload, st.account_dir, **common)
+        elif direction == "stock":
+            # 库存单(载荷 6,出入库第一期 B 段):领用 OU / 调整 JU / 盘点 TK
+            from .dbf_stock import write_stock_entry
+
+            res = write_stock_entry(payload, st.account_dir, **common)
+        elif direction == "receipt":
+            # 收款单 RE(载荷 20):收款员录的收款,持锁后逐张重读发票余额,不够整单不写(dbf_receipt)
+            from .dbf_receipt import write_receipt
+
+            res = write_receipt(payload, st.account_dir, **common)
+        else:
+            res = write_purchase(payload, st.account_dir, **common)
+        return res
+
     try:
-        # 科目余额没标上的格（glbal_mark：行不存在、下一年度等没有证据的情形），写成后随回执 meta.glbal_unmarked 回云端
-        with held(st.account_dir), glbal_mark.collecting() as glbal_unmarked:
-            if direction == "sales":
-                res = write_sale(payload, st.account_dir, **common)
-            elif direction == "stock" and payload.get("action") == "void":
-                # 作废 ERP 写进去的库存单(载荷 8,出入库第一期 B 段 ①):照 Express 原生作废原单
-                from .dbf_void import void_stock_entry
-
-                res = void_stock_entry(payload, st.account_dir, **common)
-            elif direction == "stock" and str(payload.get("doctype") or "").strip().upper() == "RL":
-                # 仓间调拨(多仓闭环 P2):照 Express 原生 RL 写
-                from .dbf_transfer import write_transfer
-
-                res = write_transfer(payload, st.account_dir, **common)
-            elif direction == "stock":
-                # 库存单(载荷 6,出入库第一期 B 段):领用 OU / 调整 JU / 盘点 TK
-                from .dbf_stock import write_stock_entry
-
-                res = write_stock_entry(payload, st.account_dir, **common)
-            elif direction == "receipt":
-                # 收款单 RE(载荷 20):收款员录的收款,持锁后逐张重读发票余额,不够整单不写(dbf_receipt)
-                from .dbf_receipt import write_receipt
-
-                res = write_receipt(payload, st.account_dir, **common)
-            else:
-                res = write_purchase(payload, st.account_dir, **common)
+        # 科目余额没标上的格（glbal_mark：行不存在、下一年度等没有证据的情形），写成后随回执 meta.glbal_unmarked 回云端；
+        # 撞在单号计数器 / 单号被占上（撞上时一个字节没留）：持着本机写者锁立即重新计划重试（:func:`_quick_retry`），每次各自收集
+        with held(st.account_dir):
+            res, glbal_unmarked = _quick_retry(write_once, task.id)
     except Busy:
         log.info(f"… dbf task {task.id} another computer is writing this account set, retry later")
         qc.ack_failure(
@@ -385,6 +391,37 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
     )
     activity("log_record_fail", lang=cfg.ui_lang, err=res.error or res.error_code)
     return outcome  # waiting_lock 等 → 调用方据此设托盘状态(占用≠失败)
+
+
+# 撞在单号计数器（ISRUN 比对后改）或单号被占（shared_write.Unique：取号之后别人用了 / 正在存）上：本机立即重新计划重试，不回服务端
+# 歇 30 秒（12-04 自动补齐连录：Express 每半分钟存一张同簿单，一张最多撞 10 轮约 5 分钟）。撞上时 runner 一个字节没留（或已撤干净），
+# 重试只持本机写者锁 PEARNLY.LCK（Express 不用它），等待期间不持任何 Express 也要的锁。别的原因（被独占、结存 / 余额被改）照旧回服务端。
+QUICK_RETRIES = 3
+QUICK_RETRY_SECONDS = (1.0, 3.0)
+_NUMBER_CONFLICT = re.compile(r"ISRUN:\d+:DOCNUM|:(?:DOCNUM|VOUCHER) (?:taken|pending)")
+
+
+def _number_conflict(res) -> bool:
+    from .dbf_writer import ERR_WAITING_LOCK
+
+    return (not res.ok and res.error_code == ERR_WAITING_LOCK and "nothing touched" not in str(res.error or "")
+            and bool(_NUMBER_CONFLICT.search(str(res.error or ""))))
+
+
+def _quick_retry(write_once, task_id, *, sleep=None, retries: Optional[int] = None):
+    """``write_once()`` → DbfWriteResult；撞在单号上就随机歇 1–3 秒重来，最多 :data:`QUICK_RETRIES` 次。回 (结果, 最后一次的科目余额未标格)。"""
+    import random
+
+    tries = QUICK_RETRIES if retries is None else retries
+    for attempt in range(tries + 1):
+        with glbal_mark.collecting() as unmarked:
+            res = write_once()
+        if attempt == tries or not _number_conflict(res):
+            return res, unmarked
+        pause = random.uniform(*QUICK_RETRY_SECONDS)
+        log.info(f"… dbf task {task_id} number taken meanwhile ({res.error}), re-planning in {pause:.1f}s ({attempt + 1}/{tries})")
+        (sleep or time.sleep)(pause)
+    return res, unmarked
 
 
 ERR_OPERATOR_UNAVAILABLE = "OPERATOR_UNAVAILABLE"
