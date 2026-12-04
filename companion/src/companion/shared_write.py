@@ -10,7 +10,11 @@
 - :class:`Append` 追加一行（值已算好，行号类字段照原生右对齐）；
 - :class:`Swap` 比对后改：锁行 → 锁内重读 → 每个字段的当前值都等于 ``old`` 才写 ``new``，有一个不等整批停下（别人刚改过，
   例：Express 刚取过号、刚收过这张发票）；
-- :class:`Add` 按增量加：锁行 → 锁内重读 → 加上去（客户余额、月桶；别人同时加的照样算进去）。
+- :class:`Add` 按增量加：锁行 → 锁内重读 → 加上去（客户余额、月桶、各仓 / 主档结存；别人同时加的照样算进去）。带 ``expect``
+  （读到的旧值 → 算好的新值）时锁内当前值仍是旧值就照原样写那个新值（与比对后改逐字节相同），不是才按增量加；
+- :class:`Latest` 取较晚：锁行 → 锁内重读 → 当前日期为空或早于给定的才写（最后进货 / 销货 / 变动日）。
+
+增量与取较晚的栏，runner 回报锁内写下的值（``set=``），读回按它核（:func:`reported`）。
 
 执行时每一步先记撤销信息再动手；任一步失败立即停、按倒序撤销：追加的行把值写回（被打断的空白行也补上，使它进索引）再打删除
 标记，比对后改的写回旧值，按增量加的减回。撤销后留下带删除标记的行和用掉的单号（Express 自己作废单据也留痕）。
@@ -74,6 +78,18 @@ class Add:
     table: str
     recno: int
     deltas: Dict[str, Decimal]
+    # 栏 → (读到的旧值, 算好的新值)：锁内当前值仍等于旧值时照写这个新值（无并发时与比对后改逐字节相同，含 B 栏双精度的最后一位与
+    # N 栏小数位）；不等（别人刚加过）才按增量加。没给的栏只按增量加
+    expect: Dict[str, Tuple[Value, Value]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Latest:
+    """取较晚（日期栏，例 STLOC.LPURDAT / LSELDAT / LMOVDAT）：锁内当前值为空或早于给定日期才写；撤回时当前值仍是我们写的才写回
+    写前值，被人又改过就留对方的值（12-04 照写：纯「取较晚」的栏不该因 Express 同时存同一件品而整单撤回）。"""
+    table: str
+    recno: int
+    dates: Dict[str, _dt.date]
 
 
 @dataclass(frozen=True)
@@ -83,7 +99,7 @@ class Delete:
     recno: int
 
 
-Op = Union[Append, Swap, Add, Delete]
+Op = Union[Append, Swap, Add, Latest, Delete]
 
 
 class Conflict(Exception):
@@ -110,7 +126,9 @@ class Applied:
     _undo: Optional[object] = None
     _cleanup: Optional[object] = None
     notes: Dict[str, List[str]] = field(default_factory=dict)   # :func:`commit` 写后核对的结果（例：``express_unbalanced``）
-    swapped: Dict[Tuple[str, int], Dict[str, Value]] = field(default_factory=dict)   # 本批写过的 (表, 行号) → {栏: 写入的值}（比对后改 + 追加）
+    swapped: Dict[Tuple[str, int], Dict[str, Value]] = field(default_factory=dict)   # 本批写过的 (表, 行号) → {栏: 写入的值}（比对后改 + 追加 + 回报）
+    # runner 回报的锁内结果：按增量加 / 取较晚的栏实际写下（或留下）的值，(表, 行号) → {栏: 值}；读回的期望值取这个（:func:`reported`）
+    reported: Dict[Tuple[str, int], Dict[str, Value]] = field(default_factory=dict)
     since: Dict[str, int] = field(default_factory=dict)   # commit 动手前各追加表的行数：之后的新行里不是我们的 = 别人这段时间写的
     late: bool = False   # runner 超过时限才自己结束（记过「结果待定」）；结果仍按输出与读回定
 
@@ -224,7 +242,7 @@ DERIVED_FIELDS = frozenset({"UNITPR", "LUNITPR"})
 def plan_text(account_dir: Path, ops: Sequence[Op]) -> str:
     """操作清单 → runner 的清单文件（一行一个操作，``|`` 分隔，值都是十六进制）：
 
-    ``A|表|字段=值;…``、``S|表|行号|字段=旧值>新值;…``、``D|表|行号|字段=增量;…``。"""
+    ``A|表|字段=值;…``、``S|表|行号|字段=旧值>新值;…``、``D|表|行号|字段=增量[@旧值>新值];…``、``M|表|行号|字段=日期;…``。"""
     structures: Dict[str, Dict[str, _Field]] = {}
     lines = []
     for op in ops:
@@ -243,9 +261,20 @@ def plan_text(account_dir: Path, ops: Sequence[Op]) -> str:
             parts = [f"{key}{'~' if key in DERIVED_FIELDS else ''}={_hex(key, kind, old, written=False)}>{_hex(key, kind, new)}"
                      for key, kind, (old, new) in pairs]
             lines.append(f"S|{op.table.upper()}|{op.recno}|{';'.join(parts)}")
+        elif isinstance(op, Latest):
+            pairs = _pairs(account_dir, structures, op.table, dict(op.dates))
+            parts = [f"{key}={_hex(key, kind, day)}" for key, kind, day in pairs if day is not None]
+            lines.append(f"M|{op.table.upper()}|{op.recno}|{';'.join(parts)}")
         else:
             pairs = _pairs(account_dir, structures, op.table, dict(op.deltas))
-            parts = [f"{key}={format(Decimal(str(delta)), 'f').encode('ascii').hex().upper()}" for key, _kind, delta in pairs]
+            expect = {name.upper(): pair for name, pair in op.expect.items()}
+            parts = []
+            for key, kind, delta in pairs:
+                part = f"{key}={format(Decimal(str(delta)), 'f').encode('ascii').hex().upper()}"
+                if key in expect:   # 旧值照比对后改的比对写法、新值照它的写法（无并发时字节相同）
+                    old, new = expect[key]
+                    part += f"@{_hex(key, kind, old, written=False)}>{_hex(key, kind, new)}"
+                parts.append(part)
             lines.append(f"D|{op.table.upper()}|{op.recno}|{';'.join(parts)}")
     return "\n".join(lines) + "\n"
 
@@ -274,6 +303,9 @@ def apply(account_dir, ops: Sequence[Op]) -> Applied:
     for op, (table, number) in zip((op for op in ops if isinstance(op, Append)), result.appended):
         result.swapped.setdefault((str(table).upper(), int(number)), {}).update(
             {name.upper(): value for name, value in op.values.items()})
+    # 按增量加 / 取较晚：锁内实际写下的值（runner 回报）也算「我们写的」，读回按它核
+    for key, values in result.reported.items():
+        result.swapped.setdefault(key, {}).update(values)
     return result
 
 
@@ -410,10 +442,13 @@ def _result(text: str, ops: Sequence[Op]) -> Applied:
     """runner 输出 → :class:`Applied`；失败按输出里的 ``conflict=`` / ``error=`` 抛错。"""
     values = {}
     appended = []
+    sets = []
     for line in text.splitlines():
         if line.startswith("appended="):
             table, _sep, number = line[len("appended="):].partition(":")
             appended.append((table.strip(), int(number)))
+        elif line.startswith("set="):
+            sets.append(line[len("set="):].strip())
         elif "=" in line:
             key, _sep, value = line.partition("=")
             values.setdefault(key.strip(), value.strip())
@@ -428,6 +463,7 @@ def _result(text: str, ops: Sequence[Op]) -> Applied:
     if len(appended) != sum(1 for op in ops if isinstance(op, Append)):
         raise ApplyError(f"runner reported {len(appended)} appended rows", undone=False)
     applied = Applied(appended)
+    applied.reported = _reported(sets, ops)
     # 整批持行锁时长（第一把锁拿到 → 最后一把放开，微秒）、试锁失败重试次数、各追加表的表头 / 索引锁占用
     # （hdr=表:行数:追加最长us:追加合计us:提交最长us:提交合计us）：两台实测对比 Express 自己存一张持锁约 5.4ms
     for key in ("held_us", "append_us", "half_us"):
@@ -445,6 +481,38 @@ def _result(text: str, ops: Sequence[Op]) -> Applied:
     return applied
 
 
+def _reported(sets: Sequence[str], ops: Sequence[Op]) -> Dict[Tuple[str, int], Dict[str, Value]]:
+    """runner 的 ``set=表:行号:字段:值十六进制`` → {(表, 行号): {栏: 值}}：按增量加的栏是数字、取较晚的栏是日期（空 = None）。
+    清单里没有的栏不认（防旧 / 错版本的输出混进读回）。"""
+    kinds: Dict[Tuple[str, int, str], str] = {}
+    for op in ops:
+        if isinstance(op, Add):
+            kinds.update({(op.table.upper(), op.recno, name.upper()): "D" for name in op.deltas})
+        elif isinstance(op, Latest):
+            kinds.update({(op.table.upper(), op.recno, name.upper()): "M" for name in op.dates})
+    out: Dict[Tuple[str, int], Dict[str, Value]] = {}
+    for item in sets:
+        parts = item.split(":")
+        if len(parts) != 4:
+            continue
+        table, number, name, raw = parts[0].strip().upper(), parts[1].strip(), parts[2].strip().upper(), parts[3].strip()
+        try:
+            key = (table, int(number))
+            text = bytes.fromhex(raw).decode("ascii").strip()
+        except ValueError:
+            log.warning("[shared-write] unreadable runner report %s", item[:120])
+            continue
+        kind = kinds.get((key[0], key[1], name))
+        if kind == "D":
+            value: Value = float(Decimal(text or "0"))
+        elif kind == "M":
+            value = _dt.datetime.strptime(text, "%Y%m%d").date() if text else None
+        else:
+            continue
+        out.setdefault(key, {})[name] = value
+    return out
+
+
 # ── 同一套语义的 Python 执行（开发 / 测试；不碰索引） ─────────────────────────────────────────────────
 
 
@@ -460,6 +528,7 @@ def apply_with_dbf(account_dir: Path, ops: Sequence[Op]) -> Applied:
     opened: Dict[str, dbf.Table] = {}
     undo: List[tuple] = []
     appended: List[Tuple[str, int]] = []
+    reported: Dict[Tuple[str, int], Dict[str, Value]] = {}
 
     def table(name: str):
         key = name.upper()
@@ -503,12 +572,35 @@ def apply_with_dbf(account_dir: Path, ops: Sequence[Op]) -> Applied:
                 _assign(t, rec, {name: new for name, (_old, new) in op.changes.items()})
                 # 撤回按原字节写回（同 runner 撤销日志）；另记写完读到的值，撤回时据此认出之后被别人动过的栏
                 undo.append(("S", op.table, op.recno, raw, dict(op.changes), {name: rec[name] for name in op.changes}))
-            else:
+            elif isinstance(op, Latest):
+                # 同 runner M：当前为空或早于给定日期才写；撤销记写前值与写下的值
                 rec = t[op.recno - 1]
-                undo.append(("D", op.table, op.recno, dict(op.deltas)))
+                later = {name: day for name, day in op.dates.items() if day is not None and (rec[name] is None or day > rec[name])}
+                undo.append(("M", op.table, op.recno, {name: (rec[name], day) for name, day in later.items()}))
+                if later:
+                    with rec as fields:
+                        for name, day in later.items():
+                            fields[name] = day
+                reported.setdefault((op.table.upper(), op.recno), {}).update(
+                    {name.upper(): rec[name] for name in op.dates})
+            else:
+                # 同 runner D：带 expect 且当前仍是读到的旧值 → 照写算好的新值（字节同比对后改）；否则当前值 + 增量
+                rec = t[op.recno - 1]
+                expect = {name.upper(): pair for name, pair in op.expect.items()}
+                raw = bytes(rec._data)
+                written = {}
                 with rec as fields:
                     for name, delta in op.deltas.items():
-                        fields[name] = float(Decimal(str(fields[name] or 0)) + Decimal(str(delta)))
+                        hint = expect.get(name.upper())
+                        if hint is not None and _same(fields[name], hint[0]):
+                            fields[name] = hint[1]
+                        else:
+                            fields[name] = float(Decimal(str(fields[name] or 0)) + Decimal(str(delta)))
+                for name in op.deltas:
+                    written[name] = rec[name]
+                undo.append(("D", op.table, op.recno, dict(op.deltas), raw, written))
+                reported.setdefault((op.table.upper(), op.recno), {}).update(
+                    {name.upper(): float(Decimal(str(value or 0))) for name, value in written.items()})
     except Exception as exc:
         _undo_dbf(table, undo)
         if isinstance(exc, Conflict):
@@ -528,7 +620,7 @@ def apply_with_dbf(account_dir: Path, ops: Sequence[Op]) -> Applied:
             opened.clear()
         return True
 
-    return Applied(appended, _undo=rollback)
+    return Applied(appended, _undo=rollback, reported=reported)
 
 
 def _write_verbatim(record, op: Append) -> None:
@@ -604,14 +696,28 @@ def _undo_dbf(table, undo: List[tuple]) -> None:
                 elif isinstance(later[name], (int, float, Decimal)) and not isinstance(later[name], bool):
                     back[name] = float(Decimal(str(later[name])) - (Decimal(str(new or 0)) - Decimal(str(old or 0))))
             _assign(t, rec, back)
+        elif step[0] == "M":
+            # 当前仍是我们写的日期才写回写前值；被人又改过留对方的（同 runner）
+            back = {name: before for name, (before, day) in step[3].items() if rec[name] == day}
+            if back:
+                with rec as fields:
+                    for name, before in back.items():
+                        fields[name] = before
         else:
-            with rec as fields:
-                for name, delta in step[3].items():
+            from array import array
+
+            deltas, raw, written = step[3], step[4], step[5]
+            if all(_same(rec[name], written[name]) for name in deltas):
+                rec._data[:] = array("B", raw)   # 我们加完没人再动：按原字节写回
+                rec._update_disk()
+                continue
+            with rec as fields:   # 之后别人又加过：只减回我们那一份
+                for name, delta in deltas.items():
                     fields[name] = float(Decimal(str(fields[name] or 0)) - Decimal(str(delta)))
 
 
-__all__ = ["APPLY_TIMEOUT_SECONDS", "Add", "Append", "Applied", "ApplyError", "Conflict", "Op", "RunnerMissing", "SLOW_SECONDS",
-           "moved_after_us", "verifying", "recover_leftovers",
+__all__ = ["APPLY_TIMEOUT_SECONDS", "Add", "Append", "Applied", "ApplyError", "Conflict", "Latest", "Op", "RunnerMissing",
+           "SLOW_SECONDS", "moved_after_us", "reported", "verifying", "recover_leftovers",
            "Swap", "apply", "apply_with_dbf", "plan_text", "recno", "tables"]
 
 
@@ -631,14 +737,18 @@ class Recorder:
     最后由 :func:`commit` 一次交 runner ``APPLY``。读照旧用只读打开的真表；本次待追加的行用 :meth:`pending` 看。
 
     - ``append`` 回一个句柄（整数），之后可 :meth:`update` 改这条待追加行的值（新建主档 / 新品同单再加余额、结存）；
-    - 同一 (表, 行号) 多次 :meth:`swap` 合并成一条（旧值取第一次、新值取最后一次）；多次 :meth:`add` 合并相加；
-    - :meth:`current` 读这一行这一栏在本次记录里的最新值（有 swap 用 swap 的新值，再加上 add 的增量），没记过回 ``missing``。"""
+    - 同一 (表, 行号) 多次 :meth:`swap` 合并成一条（旧值取第一次、新值取最后一次）；多次 :meth:`add` 合并相加（``expect`` 同 swap：
+      旧值取第一次、新值取最后一次）；多次 :meth:`latest` 取较晚的；
+    - :meth:`current` 读这一行这一栏在本次记录里的最新值（有 swap 用 swap 的新值，再加上 add 的增量——带 ``expect`` 的直接取它的新值；
+      latest 取它与读到的值中较晚的），没记过回 ``stored``。
+    同一栏只走一种写法（纯累加栏 add、取较晚的日期 latest、其余 swap）：同一栏混用时 :meth:`current` 不保证。"""
 
     def __init__(self, account_dir):
         self.account_dir = Path(account_dir)
         self._ops: List[Optional[Op]] = []
         self._swaps: Dict[Tuple[str, int], int] = {}
         self._adds: Dict[Tuple[str, int], int] = {}
+        self._latest: Dict[Tuple[str, int], int] = {}
 
     # 写
     def append(self, table: str, values: Dict[str, Value], native: bool = True, verbatim: Iterable[str] = ()) -> int:
@@ -664,17 +774,46 @@ class Recorder:
             merged[name] = (merged[name][0], after) if name in merged else (before, after)
         self._ops[at] = Swap(key[0], key[1], merged)
 
-    def add(self, table: str, recno_: int, deltas: Dict[str, Decimal]) -> None:
+    def add(self, table: str, recno_: int, deltas: Dict[str, Decimal],
+            expect: Optional[Dict[str, Tuple[Value, Value]]] = None) -> None:
+        """纯累加栏按增量加（锁内重读再加，Express 同时加的照样算进去）。``expect``：栏 → (读到的旧值, 按旧写法算好的新值)，
+        锁内当前值仍是旧值时 runner 照写这个新值（无并发时与以前的比对后改逐字节相同）。"""
         key = (table.upper(), int(recno_))
+        deltas = {k.upper(): Decimal(str(v)) for k, v in deltas.items()}
+        expect = {k.upper(): tuple(v) for k, v in (expect or {}).items() if k.upper() in deltas}
         at = self._adds.get(key)
         if at is None:
             self._adds[key] = len(self._ops)
-            self._ops.append(Add(key[0], key[1], {k: Decimal(str(v)) for k, v in deltas.items()}))
+            self._ops.append(Add(key[0], key[1], deltas, expect))
             return
-        merged = dict(self._ops[at].deltas)
+        old = self._ops[at]
+        merged = dict(old.deltas)
         for name, delta in deltas.items():
-            merged[name] = merged.get(name, Decimal(0)) + Decimal(str(delta))
-        self._ops[at] = Add(key[0], key[1], merged)
+            merged[name] = merged.get(name, Decimal(0)) + delta
+        hints = dict(old.expect)
+        for name in deltas:
+            if name not in old.deltas:
+                if name in expect:
+                    hints[name] = expect[name]
+            elif name in hints and name in expect:
+                hints[name] = (hints[name][0], expect[name][1])   # 旧值取第一次、新值取最后一次
+            else:
+                hints.pop(name, None)   # 两次里有一次没带 expect：新值对不上合并后的增量，这一栏只按增量加
+        self._ops[at] = Add(key[0], key[1], merged, hints)
+
+    def latest(self, table: str, recno_: int, dates: Dict[str, _dt.date]) -> None:
+        """日期栏取较晚（锁内当前值为空或早于给定日期才写）；同一行同一栏多次取最晚的。"""
+        key = (table.upper(), int(recno_))
+        dates = {k.upper(): v for k, v in dates.items() if v is not None}
+        at = self._latest.get(key)
+        if at is None:
+            self._latest[key] = len(self._ops)
+            self._ops.append(Latest(key[0], key[1], dates))
+            return
+        merged = dict(self._ops[at].dates)
+        for name, day in dates.items():
+            merged[name] = day if name not in merged or day > merged[name] else merged[name]
+        self._ops[at] = Latest(key[0], key[1], merged)
 
     def delete(self, table: str, recno_: int) -> None:
         self._ops.append(Delete(table.upper(), int(recno_)))
@@ -687,7 +826,9 @@ class Recorder:
             elif isinstance(op, Swap):
                 self.swap(op.table, op.recno, op.changes)
             elif isinstance(op, Add):
-                self.add(op.table, op.recno, op.deltas)
+                self.add(op.table, op.recno, op.deltas, op.expect)
+            elif isinstance(op, Latest):
+                self.latest(op.table, op.recno, op.dates)
             else:
                 self.delete(op.table, op.recno)
 
@@ -710,7 +851,13 @@ class Recorder:
             value = self._ops[at].changes[name][1]
         at = self._adds.get(key)
         if at is not None and name in self._ops[at].deltas:
-            value = Decimal(str(value or 0)) + self._ops[at].deltas[name]
+            op = self._ops[at]
+            # 带 expect：与以前的比对后改一样回算好的新值（同一单再改这件品时按它再算，字节与以前相同）
+            value = op.expect[name][1] if name in op.expect else Decimal(str(value or 0)) + op.deltas[name]
+        at = self._latest.get(key)
+        if at is not None and name in self._ops[at].dates:
+            day = self._ops[at].dates[name]
+            value = day if value is None or day > value else value
         return value
 
     @property
@@ -1026,6 +1173,23 @@ _verifying: contextvars.ContextVar[Optional[Applied]] = contextvars.ContextVar("
 def verifying() -> Optional[Applied]:
     """读回期间回这次 :func:`commit` 的 :class:`Applied`（读回要核「之后别人写的」时用它的 ``since`` / ``appended``），否则 None。"""
     return _verifying.get()
+
+
+def reported(table: str, recno: Optional[int], name: str, default: Value) -> Value:
+    """读回期间：``表`` 第 ``recno`` 行 ``name`` 栏若是本批按增量加 / 取较晚写的，回 runner 回报的锁内结果（含 Express 在我们
+    读之后、加锁之前同时加进去的那一份），读回拿它当期望值；不是 / 不在读回期间回 ``default``（调用方自己算的值）。"""
+    applied = _verifying.get()
+    if applied is None or recno is None:
+        return default
+    values = applied.reported.get((table.upper(), int(recno)))
+    if not values or name.upper() not in values:
+        return default
+    value = values[name.upper()]
+    if value != default and not (isinstance(value, float) and isinstance(default, (int, float, Decimal))
+                                 and _same(value, default)):
+        log.info("[shared-write] %s:%s %s written as %r under the lock (we computed %r): another writer added meanwhile",
+                 table, recno, name, value, default)
+    return value
 
 
 def moved_after_us(table: str, recno: Optional[int], name: str, want: Value) -> bool:

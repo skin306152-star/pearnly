@@ -307,3 +307,132 @@ def test_a_closed_write_leaves_no_folder_and_a_leftover_is_undone_at_start(book,
 def _mk(path):
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+# ---------------- 纯累加栏按增量加、日期取较晚（12-04 照写：Express 同时存同一件品不再整单撤回） ----------------
+
+
+def test_an_add_with_expect_carries_the_old_and_new_value_like_a_swap(book):
+    """增量带「读到的旧值 > 算好的新值」：runner 锁内仍是旧值就照写这个新值（与比对后改逐字节相同），两段编码同 Swap。"""
+    text = W.plan_text(book, [W.Add("ARTRN", 1, {"AMOUNT": Decimal("-10")}, {"AMOUNT": (100.0, 90.0)})])
+    swap = W.plan_text(book, [W.Swap("ARTRN", 1, {"AMOUNT": (100.0, 90.0)})])
+    assert text.strip() == f"D|ARTRN|1|AMOUNT={b'-10'.hex().upper()}@{swap.strip().split('AMOUNT=')[1]}"
+
+
+def test_a_latest_goes_into_the_plan_as_m(book):
+    text = W.plan_text(book, [W.Latest("ARTRN", 2, {"DOCDAT": dt.date(2026, 12, 4)})])
+    assert text.strip() == f"M|ARTRN|2|DOCDAT={b'20261204'.hex().upper()}"
+
+
+def test_the_runner_reports_what_it_wrote_under_the_lock_and_apply_keeps_it():
+    ops = [W.Add("STLOC", 7, {"LOCBAL": Decimal(10)}), W.Latest("STLOC", 7, {"LMOVDAT": dt.date(2026, 12, 4)}),
+           W.Swap("STMAS", 3, {"UNITPR": (10.0, 11.0)})]
+    text = ("set=STLOC:7:LOCBAL:" + b"16.000000000000".hex().upper() + "\n"
+            "set=STLOC:7:LMOVDAT:" + b"20261205".hex().upper() + "\n"
+            "set=STLOC:7:QTY1:" + b"3".hex().upper() + "\n"          # 清单里没有的栏不认
+            "applied=.T.\n")
+    result = W._result(text, ops)
+    assert result.reported == {("STLOC", 7): {"LOCBAL": 16.0, "LMOVDAT": dt.date(2026, 12, 5)}}
+    assert W._result("set=STLOC:7:LMOVDAT:" + b"        ".hex().upper() + "\napplied=.T.\n", ops).reported == \
+        {("STLOC", 7): {"LMOVDAT": None}}
+
+
+def test_apply_puts_the_reported_values_into_swapped_for_the_readback(book, runner):
+    runner(_FakeRunner("set=ARTRN:1:AMOUNT:" + b"95.00".hex().upper() + "\napplied=.T.\n"))
+    applied = W.apply(book, [W.Add("ARTRN", 1, {"AMOUNT": Decimal(-10)}, {"AMOUNT": (100.0, 90.0)})])
+    assert applied.reported == {("ARTRN", 1): {"AMOUNT": 95.0}} and applied.swapped[("ARTRN", 1)]["AMOUNT"] == 95.0
+    token = W._verifying.set(applied)
+    try:
+        assert W.reported("ARTRN", 1, "AMOUNT", 90.0) == 95.0       # 读回期望值取锁内结果
+        assert W.reported("ARTRN", 2, "AMOUNT", 50.0) == 50.0       # 不是本批增量写的：照调用方自己算的
+        assert W.moved_after_us("ARTRN", 1, "AMOUNT", 95.0)          # 读回又不一样：仍按「我们写的、之后被人改了」解释
+    finally:
+        W._verifying.reset(token)
+    assert W.reported("ARTRN", 1, "AMOUNT", 90.0) == 90.0           # 不在读回期间
+
+
+def test_the_python_executor_writes_the_expected_value_when_nobody_moved_it(book):
+    applied = W.apply_with_dbf(book, [W.Add("ARTRN", 1, {"AMOUNT": Decimal("-10")}, {"AMOUNT": (100.0, 90.0)})])
+    assert _rows(book)[0][1]["AMOUNT"] == 90.0 and applied.reported == {("ARTRN", 1): {"AMOUNT": 90.0}}
+
+
+def test_the_python_executor_adds_on_top_of_what_someone_else_added_and_undoes_only_ours(book):
+    _bump(book, 1, 5.0)   # 我们读到 100 之后 Express 加了 5
+    applied = W.apply_with_dbf(book, [W.Add("ARTRN", 1, {"AMOUNT": Decimal("-10")}, {"AMOUNT": (100.0, 90.0)})])
+    assert _rows(book)[0][1]["AMOUNT"] == 95.0 and applied.reported == {("ARTRN", 1): {"AMOUNT": 95.0}}
+    _bump(book, 1, 1.0)   # 之后又被人加了 1：撤回只减回我们那一份
+    assert applied.rollback() is True
+    assert _rows(book)[0][1]["AMOUNT"] == 106.0
+
+
+def test_the_python_executor_restores_the_exact_bytes_when_nobody_touched_an_added_row(book):
+    before = _raw(book)
+    applied = W.apply_with_dbf(book, [W.Add("ARTRN", 1, {"AMOUNT": Decimal("-10")}, {"AMOUNT": (100.0, 90.0)})])
+    applied.rollback()
+    assert _raw(book) == before
+
+
+def test_a_latest_only_moves_a_date_forward_and_reports_what_is_there(book):
+    applied = W.apply_with_dbf(book, [W.Latest("ARTRN", 1, {"DOCDAT": dt.date(2026, 11, 1)}),     # 早于现有：不动
+                                      W.Latest("ARTRN", 2, {"DOCDAT": dt.date(2026, 12, 4)})])    # 空：写
+    rows = _rows(book)
+    assert rows[0][1]["DOCDAT"] == dt.date(2026, 11, 10) and rows[1][1]["DOCDAT"] == dt.date(2026, 12, 4)
+    assert applied.reported == {("ARTRN", 1): {"DOCDAT": dt.date(2026, 11, 10)}, ("ARTRN", 2): {"DOCDAT": dt.date(2026, 12, 4)}}
+    assert applied.rollback() is True
+    assert _rows(book)[1][1]["DOCDAT"] is None
+
+
+def test_undoing_a_latest_keeps_a_date_someone_changed_after_us(book):
+    applied = W.apply_with_dbf(book, [W.Latest("ARTRN", 2, {"DOCDAT": dt.date(2026, 12, 4)})])
+    _set(book, 2, "DOCDAT", dt.date(2026, 12, 6))
+    assert applied.rollback() is True
+    assert _rows(book)[1][1]["DOCDAT"] == dt.date(2026, 12, 6)
+
+
+def test_the_recorder_merges_adds_with_expect_and_latest_dates(book):
+    rec = W.Recorder(book)
+    rec.add("ARTRN", 1, {"AMOUNT": Decimal(5)}, {"AMOUNT": (100.0, 105.0)})
+    assert rec.current("ARTRN", 1, "AMOUNT", 100.0) == 105.0          # 带 expect：回算好的新值（同以前的比对后改）
+    rec.add("ARTRN", 1, {"AMOUNT": Decimal(2)}, {"AMOUNT": (105.0, 107.0)})
+    rec.latest("ARTRN", 1, {"DOCDAT": dt.date(2026, 12, 4)})
+    rec.latest("ARTRN", 1, {"DOCDAT": dt.date(2026, 12, 1)})
+    add, latest = rec.ops
+    assert add == W.Add("ARTRN", 1, {"AMOUNT": Decimal(7)}, {"AMOUNT": (100.0, 107.0)})   # 旧值第一次、新值最后一次
+    assert latest == W.Latest("ARTRN", 1, {"DOCDAT": dt.date(2026, 12, 4)})
+    assert rec.current("ARTRN", 1, "DOCDAT", dt.date(2026, 11, 10)) == dt.date(2026, 12, 4)
+    assert rec.current("ARTRN", 1, "DOCDAT", dt.date(2026, 12, 9)) == dt.date(2026, 12, 9)
+    assert rec.current("ARTRN", 1, "DOCDAT", None) == dt.date(2026, 12, 4)
+    rec.add("ARTRN", 1, {"AMOUNT": Decimal(1)})                       # 有一次没带 expect：这一栏只按增量加
+    assert rec.ops[0] == W.Add("ARTRN", 1, {"AMOUNT": Decimal(8)}, {})
+    copy = W.Recorder(book)
+    copy.extend(rec.ops)
+    assert copy.ops == rec.ops
+
+
+def _bump(book, number, delta):
+    t = dbf.Table(str(book / "ARTRN.DBF"), codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    try:
+        with t[number - 1] as fields:
+            fields.AMOUNT = fields.AMOUNT + delta
+    finally:
+        t.close()
+
+
+def _set(book, number, name, value):
+    t = dbf.Table(str(book / "ARTRN.DBF"), codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    try:
+        with t[number - 1] as fields:
+            fields[name] = value
+    finally:
+        t.close()
+
+
+def _raw(book):
+    t = dbf.Table(str(book / "ARTRN.DBF"), codepage=S.CODEPAGE)
+    t.open(dbf.READ_ONLY)
+    try:
+        return [bytes(r._data) for r in t]
+    finally:
+        t.close()

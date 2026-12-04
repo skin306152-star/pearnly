@@ -31,8 +31,12 @@
 *     A|表|字段=值;…            追加一行
 *     S|表|行号|字段=旧>新;…     比对后改:锁行、锁内重读,每个字段都等于旧值才写新值,否则整批停(conflict=)
 *     X|表|行号                  打删除标记(撤销 = 原来没删的取消删除标记)
-*     D|表|行号|字段=增量;…      按增量加:锁行、锁内重读、加上去
+*     D|表|行号|字段=增量[@旧>新];…  按增量加:锁行、锁内重读、加上去。带「@旧>新」(CC 按读到的值算好的)时锁内当前值仍等于旧值
+*                                  就照写那个新值(无并发时与比对后改逐字节相同),不等(别人刚加过)才当前值 + 增量(12-04 照写)
+*     M|表|行号|字段=日期;…      取较晚(日期栏):锁行、锁内重读,当前为空或早于给定日期才写(12-04 照写)
+*   成功时逐栏回报 D / M 锁内写下(或留下)的值:set=表:行号:字段:值十六进制(数字 / YYYYMMDD,空日期是 8 个空格),CC 读回按它核
 *   撤销日志(每一步动手前先写一行):H|表|写前表头32字节 / A|表|行号|第几个操作 / S|表|行号|第几个操作 / D|表|行号|字段=旧>新;… / X|表|行号|第几个操作|原来已删 1/0
+*                / M|表|行号|字段=旧>新;…(只记真写了的栏;撤销 = 当前仍是我们写的才写回旧值,被人又改过留对方的,undo_kept=)
 *   APPLY 输出:appended=表:行号(每个追加一行)、applied=.T.;失败输出 conflict= 或 error=,并在同一进程里按日志倒序撤回,
 *   输出 undone=.T./.F.。UNDO(进程被杀之后由 companion 调)只按日志撤回,输出 undone=.T./.F.。
 *   撤回:追加的行把值写回(被打断的空白行也补上,使它进索引)再打删除标记;比对后改的写回旧值;按增量加的减回。
@@ -63,6 +67,7 @@ STATIC s_cIdx := ""                              // 现在持着索引锁（DBOI
 STATIC s_lIdxW := .F.                            // 持的是写锁（.T.）还是读锁
 STATIC s_nIdxT := 0                              // 拿到这把索引锁的时刻（微秒）
 STATIC s_nIdxN := 0                              // 本次 runner 拿索引锁的次数（idx= 统计）
+STATIC s_aSet := {}                              // D / M 锁内写下（或留下）的值：表:行号:字段:值十六进制，成功时输出 set=
 
 PROCEDURE Main(cAction, cDir, cTable, cTag, cKey, cLog)
    LOCAL n, lFound, i, cPath, cStkCod, cDocNum, cSeqNum, cStkDes, oErr
@@ -262,6 +267,7 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
    s_nHeld := 0
    s_nHalf := 0
    s_hHdr := { => }
+   s_aSet := {}
    s_nBudgetEnd := hb_MilliSeconds() + s_nBudgetSecs * 1000
    IF cAction == "UNDO"
       aDone := ReadLines(cUndo)
@@ -345,7 +351,9 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
          CASE cKind == "S"
             aRes := DoSwap(cTable, Val(aParts[3]), Pairs(aParts[4]), i, nUndo, aDone)
          CASE cKind == "D"
-            aRes := DoAdd(cTable, Val(aParts[3]), Pairs(aParts[4]), nUndo, aDone)
+            aRes := DoAdd(cTable, Val(aParts[3]), AddPairs(aParts[4]), nUndo, aDone)
+         CASE cKind == "M"
+            aRes := DoLatest(cTable, Val(aParts[3]), Pairs(aParts[4]), nUndo, aDone)
          CASE cKind == "X"
             aRes := DoErase(cTable, Val(aParts[3]), i, nUndo, aDone)
          OTHERWISE
@@ -382,6 +390,9 @@ STATIC PROCEDURE SharedWrite(cAction, cDir, cPlan, cUndo, nLockSecs)
          IF aParts[1] == "A"
             Out("appended=" + aParts[2] + ":" + aParts[3])
          ENDIF
+      NEXT
+      FOR i := 1 TO Len(s_aSet)
+         Out("set=" + s_aSet[ i ])
       NEXT
       Out("applied=.T.")
       RETURN
@@ -689,7 +700,7 @@ STATIC FUNCTION PreLockAll(cDir, aOps, hHeads, nUndo, aDone)
    LOCAL aRows := {}, aParts, i, j, nEnd := hb_MilliSeconds() + WaitMs(), nTry := 0, lAll, aVals, nF, nBack
    FOR i := 1 TO Len(aOps)
       aParts := hb_ATokens(aOps[i], "|")
-      IF aParts[1] $ "SDX"
+      IF aParts[1] $ "SDXM"
          AAdd(aRows, { aParts[2], Val(aParts[3]), iif(aParts[1] == "S", Pairs(aParts[4]), {}) })
       ENDIF
    NEXT
@@ -801,23 +812,95 @@ STATIC PROCEDURE BlankFields(nRec, aFields)
    dbGoto(nRec)                                  // 丢掉缓冲里的 0,之后同一行再动时从盘上重读
    RETURN
 
+STATIC FUNCTION AddPairs(cText)
+   // 按增量加的「字段=增量[@旧>新];…」→ {字段, 增量文字, 旧文字或 NIL, 新文字或 NIL}（清单里都是十六进制）
+   LOCAL aOut := {}, cPair, nEq, cVal, nAt, nGt
+   FOR EACH cPair IN hb_ATokens(cText, ";")
+      nEq := At("=", cPair)
+      IF nEq > 1
+         cVal := SubStr(cPair, nEq + 1)
+         nAt := At("@", cVal)
+         nGt := At(">", cVal)
+         IF nAt > 0 .AND. nGt > nAt
+            AAdd(aOut, { Upper(Left(cPair, nEq - 1)), hb_HexToStr(Left(cVal, nAt - 1)), ;
+                         hb_HexToStr(SubStr(cVal, nAt + 1, nGt - nAt - 1)), hb_HexToStr(SubStr(cVal, nGt + 1)) })
+         ELSE
+            AAdd(aOut, { Upper(Left(cPair, nEq - 1)), hb_HexToStr(cVal), NIL, NIL })
+         ENDIF
+      ENDIF
+   NEXT
+   RETURN aOut
+
 STATIC FUNCTION DoAdd(cTable, nRec, aVals, nUndo, aDone)
-   LOCAL i, nF, cLine := "", aNew := {}
+   // 锁内重读,按增量加(别人同时加的照样算进去)。带「旧>新」且锁内当前值仍是旧值:照写 CC 算好的新值(字节同比对后改);
+   // 否则当前值 + 增量。撤销日志记写前 > 写下的值;写完逐栏记下回报值(set=)
+   LOCAL i, nF, cLine := "", aNew := {}, xNew, cOld, cNew, lHint
    IF ! WaitLock(nRec)
       RETURN { .F., "error=row lock timeout " + cTable + ":" + LTrim(Str(nRec)) }
    ENDIF
-   dbGoto(nRec)                                  // 锁内重读,按增量加(别人同时加的照样算进去)
+   dbGoto(nRec)
    FOR i := 1 TO Len(aVals)
       nF := FieldPos(aVals[ i ][ 1 ])
       IF nF > 0
-         AAdd(aNew, { nF, FieldGet(nF) + Val(aVals[ i ][ 2 ]) })
-         cLine += iif(Empty(cLine), "", ";") + aVals[ i ][ 1 ] + "=" + hb_StrToHex(NumText(nF)) + ">" + ;
-                  hb_StrToHex(LTrim(Str(FieldGet(nF) + Val(aVals[ i ][ 2 ]), 40, 12)))
+         lHint := HB_ISSTRING(aVals[ i ][ 3 ])
+         IF lHint
+            lHint := Same(nF, aVals[ i ][ 3 ])
+         ENDIF
+         IF lHint
+            cOld := aVals[ i ][ 3 ]
+            cNew := aVals[ i ][ 4 ]
+            xNew := Typed(nF, cNew)
+         ELSE
+            cOld := NumText(nF)
+            xNew := FieldGet(nF) + Val(aVals[ i ][ 2 ])
+            cNew := LTrim(Str(xNew, 40, 12))
+         ENDIF
+         AAdd(aNew, { nF, xNew, aVals[ i ][ 1 ], iif(lHint, cNew, "") })
+         cLine += iif(Empty(cLine), "", ";") + aVals[ i ][ 1 ] + "=" + hb_StrToHex(cOld) + ">" + hb_StrToHex(cNew)
       ENDIF
    NEXT
    Journal(nUndo, aDone, "D|" + cTable + "|" + LTrim(Str(nRec)) + "|" + cLine)
    FOR i := 1 TO Len(aNew)
       FieldPut(aNew[ i ][ 1 ], aNew[ i ][ 2 ])
+   NEXT
+   FOR i := 1 TO Len(aNew)                        // 回报写下的值:照写的回 CC 自己的新值原文,按增量加的回这一栏现在的值
+      AAdd(s_aSet, cTable + ":" + LTrim(Str(nRec)) + ":" + aNew[ i ][ 3 ] + ":" + ;
+           hb_StrToHex(iif(Empty(aNew[ i ][ 4 ]), LTrim(Str(FieldGet(aNew[ i ][ 1 ]), 40, 12)), aNew[ i ][ 4 ])))
+   NEXT
+   dbGoto(nRec)
+   Release(cTable, nRec)
+   RETURN { .T., "" }
+
+STATIC FUNCTION DoLatest(cTable, nRec, aVals, nUndo, aDone)
+   // 取较晚(日期栏,12-04 照写):锁内重读,当前为空或早于给定日期才写;撤销日志只记真写了的栏(写前 > 写下)。
+   // 不论写没写,逐栏回报锁内这一栏的值(set=,对方的更晚日期也照报)
+   LOCAL i, nF, cLine := "", aNew := {}, dGiven
+   IF ! WaitLock(nRec)
+      RETURN { .F., "error=row lock timeout " + cTable + ":" + LTrim(Str(nRec)) }
+   ENDIF
+   dbGoto(nRec)
+   FOR i := 1 TO Len(aVals)
+      nF := FieldPos(aVals[ i ][ 1 ])
+      IF nF > 0 .AND. dbStruct()[ nF ][ 2 ] == "D"
+         dGiven := hb_SToD(aVals[ i ][ 2 ])
+         IF ! Empty(dGiven) .AND. (Empty(FieldGet(nF)) .OR. FieldGet(nF) < dGiven)
+            AAdd(aNew, { nF, dGiven })
+            cLine += iif(Empty(cLine), "", ";") + aVals[ i ][ 1 ] + "=" + hb_StrToHex(DToS(FieldGet(nF))) + ">" + ;
+                     hb_StrToHex(DToS(dGiven))
+         ENDIF
+      ENDIF
+   NEXT
+   IF ! Empty(aNew)
+      Journal(nUndo, aDone, "M|" + cTable + "|" + LTrim(Str(nRec)) + "|" + cLine)
+      FOR i := 1 TO Len(aNew)
+         FieldPut(aNew[ i ][ 1 ], aNew[ i ][ 2 ])
+      NEXT
+   ENDIF
+   FOR i := 1 TO Len(aVals)
+      nF := FieldPos(aVals[ i ][ 1 ])
+      IF nF > 0 .AND. dbStruct()[ nF ][ 2 ] == "D"
+         AAdd(s_aSet, cTable + ":" + LTrim(Str(nRec)) + ":" + aVals[ i ][ 1 ] + ":" + hb_StrToHex(DToS(FieldGet(nF))))
+      ENDIF
    NEXT
    dbGoto(nRec)
    Release(cTable, nRec)
@@ -890,6 +973,19 @@ STATIC FUNCTION Undo(cDir, aOps, aDone, hHeads)
                ENDIF
             NEXT
             PutValues(nRec, aBack, 2)                 // 写回旧值:旧值是空白的数字栏照样写回空白
+         CASE aParts[ 1 ] == "M"
+            // 取较晚的撤回:当前仍是我们写的日期才写回写前值(空日期照样写回空);之后被人改过留对方的
+            aVals := Pairs(aParts[ 4 ])
+            aBack := {}
+            FOR j := 1 TO Len(aVals)
+               nF := FieldPos(aVals[ j ][ 1 ])
+               IF nF > 0 .AND. Same(nF, aVals[ j ][ 3 ])
+                  AAdd(aBack, aVals[ j ])
+               ELSEIF nF > 0
+                  Out("undo_kept=" + aDone[ i ] + " " + aVals[ j ][ 1 ])
+               ENDIF
+            NEXT
+            PutValues(nRec, aBack, 2)
          CASE aParts[ 1 ] == "X"
             IF Len(aParts) >= 5 .AND. aParts[ 5 ] == "0" .AND. Deleted()
                dbRecall()                         // 原来没删的才取消删除标记

@@ -14,6 +14,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import shutil
+from decimal import Decimal
 from pathlib import Path
 from unittest import mock
 
@@ -392,5 +393,66 @@ def test_others_count_an_adjustment_or_count_line_by_its_own_sign(acct, monkeypa
     token = SW._verifying.set(applied)
     try:
         assert stock_location.others_after_us(acct, ("ICE01", "01")) == (3, -2)
+    finally:
+        SW._verifying.reset(token)
+
+
+def test_express_saving_the_item_before_we_lock_is_added_on_top_not_a_conflict(acct, monkeypatch):
+    """12-04 照写（真机 13 次撞在 LOCBAL）：Express 在我们读之后、加锁之前卖掉同仓 1 件、把最后变动日记到更晚——结存与期桶按增量加、
+    日期取较晚，不再整单撤回重写；读回按锁内写下的值核（含 Express 那一份）。"""
+    from companion import shared_write as SW
+
+    real = SW.apply
+
+    def express_first(account_dir, ops):
+        _append(acct / "STCRD.DBF", [{"STKCOD": "ICE01", "LOCCOD": "01", "DOCNUM": "IV9999", "POSOPR": "9",
+                                      "TRNQTY": 1.0, "XTRNQTY": 1.0, "DOCDAT": dt.date(2026, 2, 1)}])
+        table = dbf.Table(str(acct / "STLOC.DBF"), codepage=S.CODEPAGE)
+        table.open(dbf.READ_WRITE)
+        try:
+            with table[0] as fields:
+                fields.LOCBAL = fields.LOCBAL - 1
+                fields.LMOVDAT = dt.date(2026, 2, 1)
+        finally:
+            table.close()
+        return real(account_dir, ops)
+
+    monkeypatch.setattr(SW, "apply", express_first)
+    res = _buy(acct, _purchase([_item("ICE01", 10, 100.0, "stock_item")], loccod="01"))
+    assert res.ok, res.error
+    row = _stloc(acct, "ICE01", "01")
+    assert row["LOCBAL"] == 14.0                       # 5 − 1（Express）+ 10（本单）
+    assert row["LMOVDAT"] == dt.date(2026, 2, 1)       # 对方的更晚，留着
+    assert row["LPURDAT"] == dt.date(2026, 1, 15)      # 本单的进货日（原来是空）
+
+
+def test_stloc_balances_are_recorded_as_adds_and_dates_as_latest(acct):
+    """已有行：LOCBAL 与期桶走按增量加（带读到的旧值与算好的新值）、日期走取较晚，不再是比对后改。"""
+    from companion import shared_write as SW
+
+    rec = SW.Recorder(acct)
+    moves = [stock_location.Move("ICE01", "01", Decimal(10), Decimal(100), dt.date(2026, 1, 15), stock_location.KIND_PURCHASE)]
+    expected, _notes = stock_location.apply(acct, moves, rec=rec)
+    ops = [op for op in rec.ops if op.table == "STLOC"]
+    assert not any(isinstance(op, SW.Swap) for op in ops)
+    [add] = [op for op in ops if isinstance(op, SW.Add)]
+    [latest] = [op for op in ops if isinstance(op, SW.Latest)]
+    assert add.deltas["LOCBAL"] == 10 and add.expect["LOCBAL"] == (5.0, 15.0)
+    assert latest.dates == {"LMOVDAT": dt.date(2026, 1, 15), "LPURDAT": dt.date(2026, 1, 15)}
+    assert expected[("ICE01", "01")]["LOCBAL"] == 15.0
+
+
+def test_the_readback_expects_what_the_runner_wrote_under_the_lock(acct):
+    """读回期间：按增量加的栏期望值取 runner 回报的锁内结果（盘上 5 = runner 写下的 5，不是本单按读到的值算的 7）；不在读回期间照旧比。"""
+    from companion import shared_write as SW
+    from companion import stock_chain
+
+    with pytest.raises(stock_location.LocationVerifyError):
+        stock_location.verify(acct, {("ICE01", "01"): {"LOCBAL": 7.0}})
+    assert stock_chain.verify(acct, {("ICE01", "01"): {"LOCVAL": 3.0}})
+    token = SW._verifying.set(SW.Applied([], reported={("STLOC", 1): {"LOCBAL": 5.0, "LOCVAL": 0.0}}))
+    try:
+        stock_location.verify(acct, {("ICE01", "01"): {"LOCBAL": 7.0}})
+        assert stock_chain.verify(acct, {("ICE01", "01"): {"LOCVAL": 3.0}}) == []
     finally:
         SW._verifying.reset(token)
