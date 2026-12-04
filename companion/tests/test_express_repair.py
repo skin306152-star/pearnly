@@ -259,3 +259,39 @@ def test_nothing_is_written_when_the_document_changed_between_planning_and_the_l
 
     assert R.run(book, since, {}, sleep=lambda s: None, lock=lock) == []
     assert len([1 for d, v in _all(book, "GLJNL") if v["VOUCHER"].strip() == "HS0000303"]) == 1
+
+
+def _drop_line(folder, number, seqit):
+    t = dbf.Table(str(folder / "GLJNLIT.DBF"), codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    try:
+        for r in t:
+            if r["VOUCHER"].strip() == number and r["SEQIT"].strip() == seqit:
+                dbf.delete(r)
+        t.pack()
+    finally:
+        t.close()
+
+
+def test_one_lost_line_is_written_back_when_the_rebuilt_voucher_differs_by_exactly_that_line(book, monkeypatch):
+    for i in range(1, R.CERTIFY + 3):
+        _sale(book, f"HS00001{i:02d}")
+    since = _window(book)
+    _sale(book, "HS0000200")
+    _drop_line(book, "HS0000200", "8")              # 碰撞统计 IV0000108：只丢了「借 销货成本」一行，凭证不平
+    assert _run(book, since, monkeypatch) == ["HS0000200: line"]
+    got = sorted((v["SEQIT"].strip(), v["ACCNUM"].strip(), Decimal(str(v["AMOUNT"])))
+                 for d, v in _all(book, "GLJNLIT") if v["VOUCHER"].strip() == "HS0000200" and not d)
+    assert ("8", "51-01-00-00", Decimal(50)) in got and len(got) == 5
+
+
+def test_an_unbalanced_voucher_that_is_not_one_line_short_is_left_alone(book, monkeypatch):
+    for i in range(1, R.CERTIFY + 3):
+        _sale(book, f"HS00001{i:02d}")
+    since = _window(book)
+    _sale(book, "HS0000201")
+    _drop_line(book, "HS0000201", "8")
+    _drop_line(book, "HS0000201", "6")              # 丢了两行：不补
+    _sale(book, "HS0000202")
+    _add(book, "GLJNLIT", {"VOUCHER": "HS0000202", "SEQIT": "2", "ACCNUM": "11-01-01-00", "TRNTYP": "0", "AMOUNT": 3})   # 多一行人手记的：不补
+    assert _run(book, since, monkeypatch) == []

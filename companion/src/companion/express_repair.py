@@ -164,7 +164,7 @@ def _grown(t, since: Dict[str, int], name: str) -> int:
 
 @dataclass(frozen=True)
 class Missing:
-    kind: str          # head / vat / lines
+    kind: str          # head / vat / lines / line（部分丢行）
     number: str        # 凭证号 = 单号
     table: str         # ARTRN / APTRN
     fingerprint: tuple # 相关行（行号、删除标记）：两遍一致才算稳定
@@ -227,6 +227,19 @@ def find(account_dir, since: Dict[str, int], mine: Dict[str, set], *, book: Opti
         if any(S.is_pearnly(r.values.get("CREBY")) for r in rows) or not _lines_far_back(account_dir, v, book.line_start):
             continue
         found.append(Missing("lines", v, doc[0], tuple((r.recno, r.deleted) for r in rows)))
+    # 部分丢行（碰撞统计 12-04 IV0000108：Express 逐行抢 GLJNLIT 索引锁，丢了其中一行，凭证不平）：头在、分录有但借贷不平
+    for v, rows in lines.items():
+        doc = doc_of(v)
+        if doc is None or not heads.get(v) or all(r.recno in mine_lines for r in rows) or v in dead_lines:
+            continue
+        if S.is_pearnly(doc[1].values.get("USERID")) or any(S.is_pearnly(r.values.get("CREBY")) for r in heads[v]):
+            continue
+        if not recent(doc, ("GLJNLIT", rows), ("GLJNL", heads[v])):
+            continue
+        debit = sum((_n(r.values, "AMOUNT") for r in rows if _s(r.values, "TRNTYP") == "0"), Decimal(0))
+        credit = sum((_n(r.values, "AMOUNT") for r in rows if _s(r.values, "TRNTYP") == "1"), Decimal(0))
+        if debit != credit:
+            found.append(Missing("line", v, doc[0], tuple((r.recno, str(_n(r.values, "AMOUNT"))) for r in rows)))
     # 缺税行：分录有当期税科目，单据未作废、不是服务税未到期，没有（也没删过）ISVAT 行
     vat_accounts = {str(info.get(n) or "").strip() for n in VAT_ROLE_ACCOUNTS} - {""}
     for v, rows in lines.items():
@@ -581,7 +594,34 @@ def plan(account_dir, item: Missing, book: _Book, info: dict) -> Optional[_Plan]
     built = line_values(account_dir, item, book)
     if not built:
         return None
+    if item.kind == "line":
+        built = _the_lost_line(item, built, book)
+        if built is None:
+            return None
     return _Plan(item, "GLJNLIT", [{"VOUCHER": item.number, **line} for line in built], True, tuple(lock_rows))
+
+
+def _line_key(line) -> tuple:
+    return (_s(line, "SEQIT"), _s(line, "TRNTYP"), _s(line, "ACCNUM"), _s(line, "DEPCOD"), _n(line, "AMOUNT"))
+
+
+def _the_lost_line(item: Missing, built: list, book: _Book) -> Optional[list]:
+    """部分丢行：按单据与本账套历史算出的整张分录，减去现有的行正好剩一行、现有的行全在里面、补上这一行借贷正好平，才回这一行。"""
+    present = [r.values for r in book.lines if not r.deleted and _s(r.values, "VOUCHER") == item.number]
+    left = list(built)
+    for line in present:
+        match = next((b for b in left if _line_key(b) == _line_key(line)), None)
+        if match is None:
+            log.info("[express-repair] %s: a line in the book is not in the rebuilt voucher, nothing written", item.number)
+            return None
+        left.remove(match)
+    if len(left) != 1:
+        log.info("[express-repair] %s: %d lines short, not exactly one; nothing written", item.number, len(left))
+        return None
+    whole = present + left
+    debit = sum((_n(l, "AMOUNT") for l in whole if _s(l, "TRNTYP") == "0"), Decimal(0))
+    credit = sum((_n(l, "AMOUNT") for l in whole if _s(l, "TRNTYP") == "1"), Decimal(0))
+    return left if debit == credit else None
 
 
 def row_locked(account_dir, table: str, recno: int) -> bool:
@@ -709,7 +749,7 @@ def run(account_dir, since: Dict[str, int], mine: Dict[str, set], *, sleep: Call
     if skipped:
         log.info("[express-repair] already repaired once, not again: %s", [f"{m.number}: {m.kind}" for m in skipped])
     # 先补头和分录、再补税行（税行判据看分录）；每张各自一次写
-    todo.sort(key=lambda m: {"head": 0, "lines": 1, "vat": 2}[m.kind])
+    todo.sort(key=lambda m: {"head": 0, "lines": 1, "line": 1, "vat": 2}[m.kind])
     plans = [p for p in (plan(account_dir, m, book, info) for m in todo) if p is not None]
     left = [f"{m.number}: {m.kind}" for m in todo if all(p.item != m for p in plans)]
     if left:
