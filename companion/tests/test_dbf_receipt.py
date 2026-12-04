@@ -685,7 +685,14 @@ def test_the_receipt_journal_carries_who_and_when_like_a_native_voucher(acct):
 
 
 def _foreign_voucher(acct, voucher, lines):
-    """替 Express 往 GLJNLIT 追加一张凭证的分录 [(科目, TRNTYP, 金额)]。"""
+    """替 Express 存一张凭证：GLJNL 追加凭证头（账套有这张表时，同 Express 先存头）、GLJNLIT 追加分录 [(科目, TRNTYP, 金额)]。"""
+    if (acct / "GLJNL.DBF").is_file():
+        head = dbf.Table(str(acct / "GLJNL.DBF"), codepage=S.CODEPAGE)
+        head.open(dbf.READ_WRITE)
+        try:
+            head.append({"VOUCHER": voucher})
+        finally:
+            head.close()
     table = dbf.Table(str(acct / "GLJNLIT.DBF"), codepage=S.CODEPAGE)
     table.open(dbf.READ_WRITE)
     try:
