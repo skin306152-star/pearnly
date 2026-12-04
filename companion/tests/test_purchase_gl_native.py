@@ -90,13 +90,13 @@ def test_a_group_account_missing_from_the_chart_stops_the_document_like_native(t
         isinfo(two_groups, MAINLOC="01", ISPERPETUA="N", ACCNUM18=DEFAULT_PUR)
     seed(two_groups, "ISACC", [{"ACCTYP": "S", "ACCCOD": "ST09", "METHOD": "A", "ACCNUM01": "11-99-99-99", "ACCNUM02": "59-99-99-99"}])
     _append(two_groups / "STMAS.DBF", [{"STKCOD": "GAS01", "STKDES": "แก๊ส", "STKTYP": "0", "ACCCOD": "ST09", "QUCOD": "ถง"}])
-    before = {p.name: p.read_bytes() for p in two_groups.iterdir() if p.is_file() and p.name != "PEARNLY.DOCNO"}
+    before = {p.name: p.read_bytes() for p in two_groups.iterdir() if p.is_file() and p.name not in ("PEARNLY.DOCNO", "PEARNLY.LCK")}
     res = _buy(two_groups, _purchase([_item("GAS01", 1, 40.0, "stock_item"), _item("ICE01", 1, 10.0, "stock_item")]),
                make_backup=True)
     assert not res.ok
     assert res.error_code == "ITEM_GROUP_ACCOUNT_MISSING"
     assert "ST09" in res.error and ("59-99-99-99" if periodic else "11-99-99-99") in res.error
-    assert {p.name: p.read_bytes() for p in two_groups.iterdir() if p.is_file() and p.name != "PEARNLY.DOCNO"} == before
+    assert {p.name: p.read_bytes() for p in two_groups.iterdir() if p.is_file() and p.name not in ("PEARNLY.DOCNO", "PEARNLY.LCK")} == before
 
 
 def test_a_cash_purchase_follows_the_same_rule(two_groups):

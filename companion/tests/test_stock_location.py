@@ -124,9 +124,9 @@ def _sell(acct, payload, **kw):
 
 
 def _state(folder: Path):
-    """账套文件的指纹（我方发号水位 ``PEARNLY.DOCNO`` 不是账，只记盘上已有行的事实，不算进来）。"""
+    """账套文件的指纹（我方旁路文件不是账：发号水位 ``PEARNLY.DOCNO``、Windows 上写它时加字节锁的空文件 ``PEARNLY.LCK``，不算进来）。"""
     return {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(folder.iterdir())
-            if path.is_file() and path.name != "PEARNLY.DOCNO"}
+            if path.is_file() and path.name not in ("PEARNLY.DOCNO", "PEARNLY.LCK")}
 
 
 def _live(folder: Path):
