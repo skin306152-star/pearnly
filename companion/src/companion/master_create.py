@@ -241,7 +241,7 @@ def _all_codes(account_dir: Path, table: str, codefield: str, rec=None) -> List[
     """
     t = _open(account_dir, table, dbf.READ_ONLY)
     try:
-        found = [r[codefield] for r in S.field_rows(t, [codefield]) if r[codefield]]   # 连软删行，按栏快读（12-06）
+        found = [v for v in (str(r[codefield] or "").strip() for r in S.field_rows(t, [codefield])) if v]   # 连软删行，按栏快读（12-06）
     finally:
         t.close()
     return found + [str(row.get(codefield) or "").strip() for row in _pending(rec, table)

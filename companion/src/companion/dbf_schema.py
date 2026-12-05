@@ -73,10 +73,9 @@ class reuse_reads:
         return False
 
 
-_LAST_FROM_CACHE = [False]   # 上一次 _file_bytes 是不是缓存命中（计数只记真读）
-
-
-def _file_bytes(filename: str, size: int) -> bytes:
+def _file_bytes(filename: str, size: int):
+    """整个文件的字节 → (字节, 是不是本段缓存命中)。复用前再读一次 32 字节表头核对行数（网络盘的大小 / 修改时间可能被客户端缓存几秒，
+    Express 刚追加的行要看得见）。"""
     cache = _reuse.get()
     try:
         stamp = os.stat(filename).st_mtime_ns
@@ -84,14 +83,18 @@ def _file_bytes(filename: str, size: int) -> bytes:
         stamp = None
     key = (os.path.normcase(os.path.abspath(filename)), size, stamp)
     if cache is not None and key in cache:
-        _LAST_FROM_CACHE[0] = True
-        return cache[key]
-    _LAST_FROM_CACHE[0] = False
+        try:
+            with open(filename, "rb", buffering=0) as f:
+                fresh = f.read(8)[4:8]
+        except OSError:
+            fresh = None
+        if fresh == cache[key][4:8]:
+            return cache[key], True
     with open(filename, "rb", buffering=4 * 1024 * 1024) as f:
         data = f.read()
     if cache is not None and stamp is not None and sum(len(v) for v in cache.values()) + len(data) <= REUSE_MAX_BYTES:
         cache[key] = data
-    return data
+    return data, False
 
 
 def preload(table) -> bool:
@@ -107,10 +110,11 @@ def preload(table) -> bool:
         return False
     if size <= SMALL_TABLE_BYTES or size > PRELOAD_MAX_BYTES or meta.status is not dbf.READ_ONLY or meta.dfd is None:
         return False
-    data = _file_bytes(meta.filename, size)
+    data, cached = _file_bytes(meta.filename, size)
     old, meta.dfd = meta.dfd, io.BytesIO(data)
     old.close()
     table._pearnly_preloaded = True
+    table._pearnly_from_cache = cached
     return True
 
 
@@ -125,8 +129,9 @@ def _note_scan(table) -> None:
     if size <= SMALL_TABLE_BYTES:
         return
     key = f"{Path(meta.filename).stem.upper()}@{_caller()}"
+    fresh = not getattr(table, "_pearnly_preloaded", False)
     if preload(table):
-        if not _LAST_FROM_CACHE[0]:   # 只记真从文件读的那次；同一张单里复用的不记
+        if fresh and not getattr(table, "_pearnly_from_cache", False):   # 只记真从文件读的那次；同一张单里复用的不记
             BULK_READS[key] = BULK_READS.get(key, 0) + size
     else:
         ROW_SCANS[key] = ROW_SCANS.get(key, 0) + size
@@ -164,7 +169,13 @@ def field_rows(table, fields, *, start: int = 0, stop=None, live_only: bool = Fa
                 yield r
         return
     t0, size = _time.time(), 0
-    with open(filename, "rb", buffering=0) as f:
+    import contextlib
+    import io
+
+    # 这张表已经整读进内存（preload）就直接切内存，不再从网络读一遍
+    source = (contextlib.nullcontext(io.BytesIO(meta.dfd.getvalue())) if getattr(table, "_pearnly_preloaded", False)
+              else open(filename, "rb", buffering=0))
+    with source as f:
         head = f.read(32)
         hlen, rlen = struct.unpack("<HH", head[8:12])
         raw, offs, off = f.read(max(hlen - 32, 0)), {}, 1
