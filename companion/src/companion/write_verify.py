@@ -81,14 +81,15 @@ def _day(value):
     return value.date() if hasattr(value, "date") and callable(value.date) else value
 
 
-def _rows(account_dir: Path, table: str, since: int, match, key: Tuple[str, str]) -> List:
+def _rows(account_dir: Path, table: str, since: int, match, key: Tuple[str, str],
+          prefix: Optional[Tuple[str, str]] = None) -> List:
     """这张表里本单的未删行：先按 Express 的索引找 ``key``（栏, 值）那几行、只读它们（``cdx_lookup``，12-04 第二轮读表提速：以前整表扫，
     GLJNLIT / 单头表在大账套上几百 MB）；用不了索引照旧整表读。之后照旧按 ``since`` 与 ``match`` 过滤，两种读法结果相同。"""
     from . import cdx_lookup
 
     t = _open(account_dir, table)
     try:
-        hits = cdx_lookup.find(account_dir, table, key[0], key[1])
+        hits = cdx_lookup.find(account_dir, table, key[0], key[1], prefix=prefix)
         rows = S.live_rows(t) if hits is None else cdx_lookup.records(t, hits)
         return [r for r in rows if dbf.recno(r) >= since and match(r)]
     finally:
@@ -142,7 +143,8 @@ def _compare(account_dir: Path, want: Expected) -> Tuple[List[str], Dict[str, st
 
     if want.has_vat:
         vats = _rows(account_dir, "ISVAT", since.get("ISVAT", 0),
-                     lambda r: _text(r.DOCNUM) == want.docnum and _text(r.VATREC) == side["vatrec"], ("DOCNUM", want.docnum))
+                     lambda r: _text(r.DOCNUM) == want.docnum and _text(r.VATREC) == side["vatrec"], ("DOCNUM", want.docnum),
+                     prefix=("VATREC", side["vatrec"]))   # 真账套 ISVAT 只有 VATREC+DOCNUM 标签（12-06）
         vat = vats[0] if vats else None
         if vat is not None:
             if _day(vat.DOCDAT) != _day(want.docdat) and "date" not in differ:

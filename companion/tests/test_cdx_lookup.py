@@ -218,3 +218,29 @@ def test_a_value_with_no_index_hit_is_looked_up_again_with_leading_spaces_not_re
     monkeypatch.setattr(cdx_lookup, "_run", lambda a, q: first if not calls.append(q) and len(calls) == 1 else None)
     assert cdx_lookup.find_many(acct, "ARTRN", "DOCNUM", ["NEW2"], deleted=True) is None
 
+
+
+def test_a_known_prefix_field_looks_up_by_the_combined_tag_and_whole_reads_are_counted(acct, monkeypatch):
+    """真账套 ISVAT 只有 ``VATREC+DOCNUM`` 标签（12-06 极端测试：每张单核税行都整表读 ISVAT）：调用方给 ``prefix=("VATREC", "P")``，
+    查询栏写成「VATREC+DOCNUM」、键 = VATREC 补位 + DOCNUM 补位，runner 照「键表达式以此打头」挑到这个标签。退回整表读的每一次记进
+    ``WHOLE_READS``（表.栏 → 次数），按单统计、目标 0。"""
+    (Path(acct) / "ISVAT.CDX").write_bytes(b"x")
+    monkeypatch.setattr(cdx_lookup.cdx_reindex, "runner_available", lambda: True)
+    monkeypatch.setattr(cdx_lookup, "_widths", lambda account_dir, table: {"VATREC": 1, "DOCNUM": 4})
+    sent = []
+
+    def run(account_dir, queries):
+        sent.extend(queries)
+        return outcome
+
+    monkeypatch.setattr(cdx_lookup, "_run", run)
+    outcome = ([[12]], True)
+    assert cdx_lookup.find(acct, "ISVAT", "DOCNUM", "IV1", prefix=("VATREC", "P")) == [12]
+    assert sent == [("ISVAT", "VATREC+DOCNUM", b"PIV1 ".hex().upper())]
+    cdx_lookup.WHOLE_READS.clear()
+    outcome = None   # 没有合适标签：整表读，记一笔
+    assert cdx_lookup.find(acct, "ISVAT", "DOCNUM", "IV1") is None
+    assert list(cdx_lookup.WHOLE_READS.values()) == [1] and next(iter(cdx_lookup.WHOLE_READS)).startswith("ISVAT.DOCNUM@")
+    assert cdx_lookup.unexpected_whole_reads() == cdx_lookup.WHOLE_READS
+    assert cdx_lookup.unexpected_whole_reads({"ARTRN.DOCNUM@docno": 2, "ISVAT.DOCNUM@express_repair": 1}) == {}
+    cdx_lookup.WHOLE_READS.clear()

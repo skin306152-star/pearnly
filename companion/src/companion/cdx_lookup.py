@@ -25,6 +25,33 @@ log = get_logger(__name__)
 
 TIMEOUT_SECONDS = 120
 
+# 退回整表读的次数（「表.栏@调用模块」→ 次数）：调用方拿到 None 就整表读，这里记一笔；回归与极端对比按单统计，目标每张 0 次（12-06）。
+# 以前的提速验收只比新旧写出来的字节，退回整表读结果照样一样、测不出慢，这个计数就是补那个洞。
+WHOLE_READS: Dict[str, int] = {}
+# 本来就该整表读的两类（不算失败）：发号查重（docno：索引不含软删行，用过的号连软删行都不能再用）、补齐查漏（express_repair：
+# 只在有嫌疑时确认整表确实没有，查不到是常态）。
+EXPECTED_WHOLE = ("docno", "express_repair")
+
+
+def _whole(table: str, field: str) -> None:
+    import sys
+
+    frame, caller = sys._getframe(1), "?"
+    while frame is not None:
+        name = frame.f_globals.get("__name__", "")
+        if not name.endswith("cdx_lookup"):
+            caller = name.rsplit(".", 1)[-1]
+            break
+        frame = frame.f_back
+    key = f"{table.upper()}.{field.upper()}@{caller}"
+    WHOLE_READS[key] = WHOLE_READS.get(key, 0) + 1
+
+
+def unexpected_whole_reads(counts: Optional[Dict[str, int]] = None) -> Dict[str, int]:
+    """不在白名单（``EXPECTED_WHOLE``）里的整表读次数：回归按单判失败用。"""
+    counts = WHOLE_READS if counts is None else counts
+    return {k: v for k, v in counts.items() if v and k.rsplit("@", 1)[-1] not in EXPECTED_WHOLE}
+
 
 def _widths(account_dir: Path, table: str) -> Dict[str, int]:
     t = dbf.Table(str(Path(account_dir) / f"{table}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
@@ -41,7 +68,8 @@ def _key(value: str, width: int) -> str:
 
 
 def find_many(account_dir, table: str, field: str, values: Iterable[str], *,
-              deleted: bool = False, whole_on_miss: bool = True) -> Optional[Dict[str, List[int]]]:
+              deleted: bool = False, whole_on_miss: bool = True,
+              prefix: Optional[Tuple[str, str]] = None) -> Optional[Dict[str, List[int]]]:
     """``field`` 等于每个值的行 → ``{值: [行号（1 起，升序）]}``；用不了索引回 ``None``（调用方整表读）。
 
     ``whole_on_miss``（默认）：有值一行都没命中时，在同一个账套上再按索引补查它的「前导空格」变体（补 1…栏宽−值长 个空格，一次批量查），
@@ -51,39 +79,56 @@ def find_many(account_dir, table: str, field: str, values: Iterable[str], *,
     夹制表符等非空格空白，Express 码里没见过。查不到是常态的调用方（发号查重、补齐查漏）传 ``False``：不补查，查不到即没有。
 
     Express 自己的标签都带 ``FOR .NOT.DELETED()``（12-03 真账套实测），不含软删行：调用方要连软删行一起看（``deleted=True``，例：判单号
-    占没占过）而只有这种标签时回 ``None``，照旧整表读；只看未删行的调用方照用。"""
+    占没占过）而只有这种标签时回 ``None``，照旧整表读；只看未删行的调用方照用。
+
+    ``prefix``：``(前缀栏, 值)``——这张表没有以 ``field`` 打头的标签、但有「前缀栏+field」的（真账套 ISVAT 只有 ``VATREC+DOCNUM``、
+    ``VATREC+REFNUM``，12-06 极端测试：每张单核 ISVAT 都整表读），调用方知道前缀栏的值时按组合键查，键 = 前缀值补位 + 本值补位。"""
     values = list(dict.fromkeys(str(v) for v in values))
     if not values or not cdx_reindex.runner_available():
         return None
     account_dir = Path(account_dir)
     if not (account_dir / f"{table}.CDX").is_file():
         return None
+    query, head = field.upper(), ""
     try:
-        width = _widths(account_dir, table).get(field.upper())
+        widths = _widths(account_dir, table)
+        width = widths.get(field.upper())
         if width is None:
+            _whole(table, field)
             return None
-        found = _run(account_dir, [(table.upper(), field.upper(), _key(v, width)) for v in values])
+        if prefix:
+            front = widths.get(str(prefix[0]).upper())
+            if front is None:
+                _whole(table, field)
+                return None
+            query, head = f"{str(prefix[0]).upper()}+{field.upper()}", _key(prefix[1], front)
+        found = _run(account_dir, [(table.upper(), query, head + _key(v, width)) for v in values])
     except Exception as exc:  # noqa: BLE001 —— 任何问题都退回整表读，只记日志
-        log.warning("[cdx-lookup] %s.%s by index failed, reading the whole table: %s", table, field, exc)
+        log.warning("[cdx-lookup] %s.%s by index failed, reading the whole table: %s", table, query, exc)
+        _whole(table, field)
         return None
     if found is None:
-        log.info("[cdx-lookup] %s has no index on %s, reading the whole table", table, field)
+        log.info("[cdx-lookup] %s has no index on %s, reading the whole table", table, query)
+        _whole(table, field)
         return None
     hits, live_only = found
     if deleted and live_only:
-        log.info("[cdx-lookup] %s index on %s leaves out deleted rows, reading the whole table", table, field)
+        log.info("[cdx-lookup] %s index on %s leaves out deleted rows, reading the whole table", table, query)
+        _whole(table, field)
         return None
     missed = [i for i in range(len(values)) if not hits[i]] if whole_on_miss else []
     if missed:
-        spaced = [(i, _key(" " * n + values[i], width)) for i in missed
+        spaced = [(i, head + _key(" " * n + values[i], width)) for i in missed
                   for n in range(1, width - len(values[i].encode(S.CODEPAGE, errors=S.UNICODE_ERRORS)) + 1)]
         if spaced:
             try:
-                again = _run(account_dir, [(table.upper(), field.upper(), key) for _, key in spaced])
+                again = _run(account_dir, [(table.upper(), query, key) for _, key in spaced])
             except Exception as exc:  # noqa: BLE001
                 log.warning("[cdx-lookup] %s.%s leading-space lookup failed, reading the whole table: %s", table, field, exc)
+                _whole(table, field)
                 return None
             if again is None or (deleted and again[1]):
+                _whole(table, field)
                 return None
             for (i, _), rows in zip(spaced, again[0]):
                 hits[i] = sorted(set(hits[i]) | set(rows))
@@ -104,25 +149,29 @@ def find_prefix(account_dir, table: str, field: str, prefix: str, *, deleted: bo
     try:
         width = _widths(account_dir, table).get(field.upper())
         if width is None:
+            _whole(table, field)
             return None
         raw = prefix.encode(S.CODEPAGE, errors=S.UNICODE_ERRORS)[:width].hex().upper()
         found = _run(account_dir, [(table.upper(), field.upper(), raw)])
     except Exception as exc:  # noqa: BLE001 —— 任何问题都退回整表读，只记日志
         log.warning("[cdx-lookup] %s.%s prefix by index failed, reading the whole table: %s", table, field, exc)
+        _whole(table, field)
         return None
     if found is None:
         log.info("[cdx-lookup] %s has no index on %s, reading the whole table", table, field)
+        _whole(table, field)
         return None
     hits, live_only = found
     if deleted and live_only:
         log.info("[cdx-lookup] %s index on %s leaves out deleted rows, reading the whole table", table, field)
+        _whole(table, field)
         return None
     return hits[0]
 
 
 def find(account_dir, table: str, field: str, value: str, *, deleted: bool = False,
-         whole_on_miss: bool = True) -> Optional[List[int]]:
-    found = find_many(account_dir, table, field, [value], deleted=deleted, whole_on_miss=whole_on_miss)
+         whole_on_miss: bool = True, prefix: Optional[Tuple[str, str]] = None) -> Optional[List[int]]:
+    found = find_many(account_dir, table, field, [value], deleted=deleted, whole_on_miss=whole_on_miss, prefix=prefix)
     return None if found is None else found[str(value)]
 
 
