@@ -98,7 +98,11 @@ class Parity(base.PushModule):
                       dict(item={"kind": "party", "subject": f"purchase|{TAX}|00009|ร้าน a", "options": options[:1]},
                            fields={**self.FIELDS, "seller_branch": "00009"}),
                       dict(item={"kind": "party", "subject": f"purchase|{TAX}|00000|ร้าน a",
-                                 "options": [{"code": "__new__"}]}, fields=self.FIELDS)],
+                                 "options": [{"code": "__new__"}]}, fields=self.FIELDS),
+                      # 票上没税号、按名称相近问的（疑似重复）：两边都不推荐（12-05 真机 R9N-1205-07）
+                      dict(item={"kind": "party", "subject": "purchase|name:ร้านa|00000|ร้านa",
+                                 "options": [{"code": "S1", "name": "ร้าน a", "branch": "00000"}, {"code": "__new__"}]},
+                           fields={**self.FIELDS, "seller_tax": ""})],
             "item": [dict(item={"kind": "item", "subject": f"{TAX}|ดีเซล"}, fields=self.FIELDS)],
             "account": [dict(item={"kind": "account", "subject": f"purchase|{TAX}", "current": ""}, fields=self.FIELDS),
                         dict(item={"kind": "account", "subject": f"purchase|{TAX}", "current": ""}, fields=self.FIELDS,

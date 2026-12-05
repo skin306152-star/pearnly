@@ -216,6 +216,10 @@ def service_vat_history(subject: Any, config: Optional[Mapping[str, Any]]) -> st
 
 def _party(item, data):
     rows = [row for row in item.get("options") or () if _code(row) and _code(row) != NEW]
+    if "|name:" in str(item.get("subject") or ""):
+        # 票上没有税号、按名称相近问的（疑似重复，`choices.suspected_duplicates`）：是不是同一家只有人判得了，不推荐（原来按分店都是
+        # 总店「对得上」，依据写成「税号和分店都对得上」，12-05 真机 R9N-1205-07）
+        return "", "", ""
     branch = data.get("branch")
     value = party(rows, data.get("counts"), branch)
     if value == NEW:
