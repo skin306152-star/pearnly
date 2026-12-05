@@ -97,7 +97,8 @@ class ErpFacts(unittest.TestCase):
     def test_the_rules_see_a_just_created_party_before_the_next_read(self):
         """真机 12-04：刚新建的供应商还没读回，同名的下一张出卡前判不出；并进以后引导式照「有同名档」出题（选已有或新建）。"""
         self.read()
-        fields = {"seller_name": "สยามค้าไม้ใหม่", "seller_tax": "", "seller_branch": ""}
+        # 名称相近、不完全相同（完全同名桌面版直接用那条档、规则不问，`choices.suspected_duplicates`）
+        fields = {"seller_name": "สยามค้าไม้ใหม", "seller_tax": "", "seller_branch": ""}
 
         def needed():
             config = facts.reported(facts.load(KEY))
