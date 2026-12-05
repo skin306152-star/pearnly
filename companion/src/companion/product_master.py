@@ -698,7 +698,7 @@ def _backfill_wanted_indexed(account_dir: Path, live) -> Optional[Dict[str, Dict
     candidates = sorted(accounts - items)
     if not candidates or not (account_dir / "STCRD.DBF").exists():
         return {}
-    found = cdx_lookup.find_many(account_dir, "STCRD", "STKCOD", candidates)
+    found = cdx_lookup.find_many(account_dir, "STCRD", "STKCOD", candidates, whole_on_miss=False)   # 科目码在明细里查不到是常态
     if found is None:
         return None
     lines = _rows_at(account_dir, "STCRD", [n for numbers in found.values() for n in numbers],
