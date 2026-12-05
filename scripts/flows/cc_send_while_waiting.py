@@ -83,7 +83,11 @@ def steps(params, camera_code=None):
          # 12-03 起带文件没点业务的那句进引导卡、不交模型（f09e06559，同 cc.send-unblocked）：先带附件发一句、等引导卡开出，
          # 再单独打字让假 CC 调识别（打字聊天照旧交模型），这次调用才在服务端挂起——断言不变，只换触发前提
          f"const upped=await say({json.dumps(params['tag'] + ' 附件')}); "
-         "const card=!!(await until(()=>q('[data-slot=\"cc-guide-run\"]'),240)); await sleep(3000); "
+         "const card=!!(await until(()=>q('[data-slot=\"cc-guide-run\"]'),240)); "
+         # 实验室没有识别进程，这张引导卡永远「识别中 0/1」转圈，60 秒字不变会被页面当卡住上报（client errors）。它不是本用例测的：
+         # 开出后照页面「取消」同一个接口取消掉，再打字触发
+         "const run=q('[data-slot=\"cc-guide-run\"]')?.dataset.run||''; "
+         "const cancelled=!!run&&!!(await call('pearnly_core.assistant.api.guide_cancel',{run_name:run},true)); await sleep(2000); "
          f"const sent=upped&&card&&await say({json.dumps(params['tool'])}); "
          # 推送线程先同步等最多约 90 秒（这段模型在执行这一步，照旧是停止），之后才挂起。什么时候挂起只拿来定时机：读这段会话
          # 服务端的运行状态（同对话页的事件接口），出现挂着等的（run.waiting）就往下；按钮与发送一律在界面上看、在界面上点
@@ -101,7 +105,7 @@ def steps(params, camera_code=None):
          # （poll-source SLOW_MS，再加这次请求的耗时）。以前固定只等 4 秒，赶上补拉相位不巧就还是停止键（11-10 拼车 #6 连红）。
          # 改成等到页面换成发送键、最多 20 秒（超过两轮补拉）；判据不变，flip 记下挂起后多少秒换的
          "const tp=Date.now(); let flip=null; if(parked){ if(await until(()=>!!q('button.aui-composer-send'),80)) flip=Math.round((Date.now()-tp)/100)/10; } "
-         "return {mode: mode(), attached, card, sent, sid: !!sid, parked, flip, after: now(), trail: trail.slice(-6)};"},
+         "return {mode: mode(), attached, card, cancelled, sent, sid: !!sid, parked, flip, after: now(), trail: trail.slice(-6)};"},
         {"name": "挂着时在界面上点发送", "js": head +
          "const before=now(); const ta=q('textarea.aui-composer-input'); if(!ta) return {error:'no composer', before}; "
          f"Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(ta,{json.dumps(params['ask'])}); "
