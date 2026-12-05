@@ -1072,7 +1072,9 @@ class Release1122Edges(unittest.TestCase):
         # 服务端此刻不派给任何已装的版本，旧版照旧只列发票）；不认时最低版本必须高于它
         major, minor, patch = self.version()
         if "offsets" in optional:
-            self.assertLessEqual(floor, (major, minor, patch + 1))  # 已发的更早版本起就认（1.12.26 起），或就是这版 / 下一个补丁号
+            # 最低版本介于首个认 offsets 的已发版本（1.12.26）与这版的下一个补丁号之间，两头都守
+            self.assertGreaterEqual(floor, (1, 12, 26))
+            self.assertLessEqual(floor, (major, minor, patch + 1))
         else:
             self.assertGreater(floor, self.version())
         server = number_constants(self.ERP / "collection" / "contracts.py", ("OFFSETS_PAYLOAD_VERSION", "OFFSET_RECTYPS"))
