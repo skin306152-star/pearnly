@@ -78,7 +78,7 @@ def max_used(account_dir, table: str, head: str, *, field: str = "DOCNUM", opene
     """``head``（「前缀+佛历日期-」）用过的最大序号，连软删行；``pending``：本单记在记录器里、还没落盘的号。结论与整表扫一致。"""
     with _table(account_dir, table, opened) as t:
         if not _HEAD.match(head):   # 不是「…6 位日期-」的号文件里不记：整表扫（标准答案）
-            seq = scan_max(t, head, field)
+            seq = scan_max(S.field_rows(t, [field]), head, field)
             return max([seq, *(_pending_seq(v, head) for v in pending)])
         rows = len(t)
         part = f"max:{field.upper()}"
@@ -86,17 +86,18 @@ def max_used(account_dir, table: str, head: str, *, field: str = "DOCNUM", opene
         entry = _trusted(data, table, part, t, rows, field, "max")
         since = max(_window(), entry[2] if entry is not None else 0)
         if _day(head) < since:   # 文件不管这么早的日期：整表扫（标准答案），不写回
-            return max([scan_max(t, head, field), *(_pending_seq(v, head) for v in pending)])
+            return max([scan_max(S.field_rows(t, [field]), head, field), *(_pending_seq(v, head) for v in pending)])
         if entry is None:
-            maxes = _fold({}, t, field, since)   # 播种：整表（连软删行）
+            maxes = _fold({}, S.field_rows(t, [field]), field, since)   # 播种：整表（连软删行），按栏快读
         else:
             mark, maxes, _since = entry
-            maxes = _fold(maxes, (t[i] for i in range(mark, rows)), field, since)   # 只读水位之后新增的行
+            maxes = _fold(maxes, S.field_rows(t, [field], start=mark, stop=rows), field, since)   # 只读水位之后新增的行
         seq = max(0, maxes.get(head, 0))
         maxes, since = _trim(maxes, since)
         live = cdx_lookup.find_prefix(account_dir, table, field, head, deleted=False)
         # 水位之前被原地改成这个号的未删行：按索引找；用不了索引（没有 runner / 缺标签）整表未删行兜底
-        seq = max(seq, scan_max(S.live_rows(t) if live is None else cdx_lookup.records(t, live, live=True), head, field))
+        seq = max(seq, scan_max(S.field_rows(t, [field], live_only=True) if live is None
+                                else cdx_lookup.records(t, live, live=True), head, field))
         _save(account_dir, data, table, part, {"rows": rows, "tail": _tail(t, rows, field), "since": since, "max": maxes})
     return max([seq, *(_pending_seq(v, head) for v in pending)])
 
@@ -175,11 +176,11 @@ def _counter_number(account_dir, table: str, prefix: str, current: str, *, field
         data = _load(account_dir)
         entry = _trusted(data, table, key, t, rows, field, "run")
         if entry is None or entry[2] > number:   # 没有 / 坏 / PACK / 计数器被调回：整表重播
-            source = t
+            source = S.field_rows(t, [field])   # 整表重播（连软删行），按栏快读
             used: Set[str] = set()
         else:
             mark, items, _floor = entry
-            source = (t[i] for i in range(mark, rows))
+            source = S.field_rows(t, [field], start=mark, stop=rows)
             used = set(items)
         for r in source:
             value = _value(r, field)
@@ -202,7 +203,7 @@ def _counter_number(account_dir, table: str, prefix: str, current: str, *, field
             live = cdx_lookup.find_many(account_dir, table, field, candidates, deleted=False, whole_on_miss=False)
             if live is None:   # 用不了索引（没有 runner / 缺标签）：整表未删行兜底（只读一次）
                 if live_all is None:
-                    live_all = {_value(r, field) for r in S.live_rows(t)}
+                    live_all = {_value(r, field) for r in S.field_rows(t, [field], live_only=True)}
                 taken |= live_all & set(candidates)
             else:
                 taken |= {_value(r, field) for r in cdx_lookup.records(t, [n for hits in live.values() for n in hits])}
