@@ -244,3 +244,27 @@ def test_a_known_prefix_field_looks_up_by_the_combined_tag_and_whole_reads_are_c
     assert cdx_lookup.unexpected_whole_reads() == cdx_lookup.WHOLE_READS
     assert cdx_lookup.unexpected_whole_reads({"ARTRN.DOCNUM@docno": 2, "ISVAT.DOCNUM@express_repair": 1}) == {}
     cdx_lookup.WHOLE_READS.clear()
+
+
+def test_too_many_leading_space_keys_read_the_whole_table_and_a_missing_combined_tag_falls_back_to_the_field(acct, monkeypatch):
+    """补查变体超过 ``MAX_SPACED``（例：拿全部科目码去 STCRD 找）不在 CDX 读锁里扫几千次，按一次整表读处理；带前缀查不到组合标签的老账套
+    照旧按单栏标签查（调用方本来就按前缀栏再过滤）。"""
+    (Path(acct) / "ISVAT.CDX").write_bytes(b"x")
+    monkeypatch.setattr(cdx_lookup.cdx_reindex, "runner_available", lambda: True)
+    monkeypatch.setattr(cdx_lookup, "_widths", lambda account_dir, table: {"VATREC": 1, "DOCNUM": 12})
+    calls = []
+
+    def run(account_dir, queries):
+        calls.append(queries)
+        if queries[0][1] == "VATREC+DOCNUM":
+            return None
+        return ([[] for _ in queries], True)
+
+    monkeypatch.setattr(cdx_lookup, "_run", run)
+    monkeypatch.setattr(cdx_lookup, "MAX_SPACED", 5)
+    cdx_lookup.WHOLE_READS.clear()
+    assert cdx_lookup.find(acct, "ISVAT", "DOCNUM", "IV1", prefix=("VATREC", "P"), whole_on_miss=False) == []
+    assert [q[0][1] for q in calls] == ["VATREC+DOCNUM", "DOCNUM"] and not cdx_lookup.WHOLE_READS
+    assert cdx_lookup.find_many(acct, "ISVAT", "DOCNUM", ["A1", "A2"]) is None   # 2 × 10 个变体 > 5
+    assert sum(cdx_lookup.WHOLE_READS.values()) == 1
+    cdx_lookup.WHOLE_READS.clear()

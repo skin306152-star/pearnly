@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -33,6 +34,12 @@ WHOLE_READS: Dict[str, int] = {}
 EXPECTED_WHOLE = ("docno", "express_repair")
 
 
+# 一次补查前导空格变体最多这么多个键：超了说明这批里本来就查不到的值很多（例：拿全部科目码去 STCRD 找），补查要在 CDX 读锁里 SEEK
+# 几千次，Express 抢这个锁只试一次（12-04 -120 / 丢分录）；超了按一次整表读处理（计数），不在锁里扫
+MAX_SPACED = 400
+_WHOLE_LOCK = threading.Lock()
+
+
 def _whole(table: str, field: str) -> None:
     import sys
 
@@ -44,7 +51,8 @@ def _whole(table: str, field: str) -> None:
             break
         frame = frame.f_back
     key = f"{table.upper()}.{field.upper()}@{caller}"
-    WHOLE_READS[key] = WHOLE_READS.get(key, 0) + 1
+    with _WHOLE_LOCK:
+        WHOLE_READS[key] = WHOLE_READS.get(key, 0) + 1
 
 
 def unexpected_whole_reads(counts: Optional[Dict[str, int]] = None) -> Dict[str, int]:
@@ -103,6 +111,10 @@ def find_many(account_dir, table: str, field: str, values: Iterable[str], *,
                 return None
             query, head = f"{str(prefix[0]).upper()}+{field.upper()}", _key(prefix[1], front)
         found = _run(account_dir, [(table.upper(), query, head + _key(v, width)) for v in values])
+        if found is None and prefix:
+            # 没有「前缀栏+本栏」的标签（老账套）：有单栏标签就照旧按单栏查，调用方本来就按前缀栏再过滤
+            query, head = field.upper(), ""
+            found = _run(account_dir, [(table.upper(), query, _key(v, width)) for v in values])
     except Exception as exc:  # noqa: BLE001 —— 任何问题都退回整表读，只记日志
         log.warning("[cdx-lookup] %s.%s by index failed, reading the whole table: %s", table, query, exc)
         _whole(table, field)
@@ -120,6 +132,10 @@ def find_many(account_dir, table: str, field: str, values: Iterable[str], *,
     if missed:
         spaced = [(i, head + _key(" " * n + values[i], width)) for i in missed
                   for n in range(1, width - len(values[i].encode(S.CODEPAGE, errors=S.UNICODE_ERRORS)) + 1)]
+        if len(spaced) > MAX_SPACED:
+            log.info("[cdx-lookup] %s.%s: %d leading-space keys to look up, reading the whole table", table, field, len(spaced))
+            _whole(table, field)
+            return None
         if spaced:
             try:
                 again = _run(account_dir, [(table.upper(), query, key) for _, key in spaced])

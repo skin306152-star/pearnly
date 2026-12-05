@@ -736,7 +736,7 @@ def indexed_once(account_dir: Path, table: str, field: str, codes) -> Optional[s
     codes = [c for c in dict.fromkeys(codes) if c]
     if not codes:
         return None
-    found = cdx_lookup.find_many(account_dir, table, field, codes)
+    found = cdx_lookup.find_many(account_dir, table, field, codes, whole_on_miss=False)   # 要核的就是原码在索引里，不补查变体
     if found is None:
         return None
     for code in codes:

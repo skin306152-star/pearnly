@@ -305,7 +305,8 @@ def _lines_far_back(account_dir, voucher: str, start: int) -> bool:
 def _vat_far_back(account_dir, docnum: str) -> bool:
     """整张表没有这张单的未删税行（按索引；Express 的标签只含未删行）。删掉的税行在回看段里查（这张单在写入时段内有动静，
     人删它的税行也只会在尾部），不为它整表读 ISVAT（大账套几十 MB）。"""
-    # 真账套 ISVAT 只有 VATREC+DOCNUM 标签（12-06 极端测试）：进项 P、销项 S 各按组合键查一次，两边都没有才算没有
+    # 真账套 ISVAT 只有 VATREC+DOCNUM 标签（12-06 极端测试）：进项 P、销项 S 各按组合键查一次，两边都没有才算没有。
+    # Express 的 VATREC 只有这两种（ภ.พ.30 进项 / 销项，dbf_schema），写路也只写这两种
     return all(_absent(account_dir, "ISVAT", "DOCNUM", docnum, prefix=("VATREC", vatrec))
                for vatrec in (S.ISVAT_VATREC_INPUT, S.ISVAT_VATREC_OUTPUT))
 
