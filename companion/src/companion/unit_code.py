@@ -61,7 +61,7 @@ def _unit_rows(account_dir) -> List[Tuple[str, str, str]]:
     t.open(dbf.READ_ONLY)
     try:
         out = []
-        for r in t:
+        for r in S.all_rows(t):
             if dbf.is_deleted(r) or str(_gv(r, "TABTYP")) != _UNIT_TABTYP:
                 continue
             code = _gv(r, "TYPCOD")

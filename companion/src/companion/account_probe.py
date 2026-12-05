@@ -274,7 +274,7 @@ def _registry_rows(express_root: str | Path, *, reuse: bool = False) -> List[Tup
         raise RegistryUnavailable(f"读取 Express 公司登记表失败: {e}") from e
     keyed: List[Tuple[bytes, Tuple[str, str, str]]] = []
     try:
-        for r in t:
+        for r in S.all_rows(t):
             if dbf.is_deleted(r):
                 continue
             code = _clean(getattr(r, "COMPCOD", ""))
@@ -462,7 +462,7 @@ def probe_chart_of_accounts(account_dir: str | Path) -> List[ChartAccount]:
         raise RegistryUnavailable(f"读取科目表失败: {e}") from e
     out: List[ChartAccount] = []
     try:
-        for r in t:
+        for r in S.all_rows(t):
             if dbf.is_deleted(r):
                 continue
             if _clean(getattr(r, "STATUS", "")).upper() not in ("", "A"):

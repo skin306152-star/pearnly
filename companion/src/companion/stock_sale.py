@@ -215,7 +215,7 @@ def stock_accounts(account_dir: Path, acccod: str) -> Tuple[str, str]:
     t = dbf.Table(str(Path(account_dir) / "ISACC.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     t.open(dbf.READ_ONLY)
     try:
-        for r in t:
+        for r in S.all_rows(t):
             if dbf.is_deleted(r):
                 continue
             if _gv(r, "ACCCOD") == acccod:

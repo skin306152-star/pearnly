@@ -243,7 +243,7 @@ def _all_codes(account_dir: Path, table: str, codefield: str, rec=None) -> List[
     try:
         found = [
             (getattr(r, codefield) or "").strip()
-            for r in t
+            for r in S.all_rows(t)
             if (getattr(r, codefield) or "").strip()
         ]
     finally:

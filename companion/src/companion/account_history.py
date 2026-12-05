@@ -250,7 +250,7 @@ def _stocked(folder: Path, documents: dict, diag: dict, deadline: float):
     try:
         with express_read._table(folder, "STCRD") as table:
             columns = {str(item).upper() for item in table.field_names}
-            for rec in table:
+            for rec in S.all_rows(table):
                 if time.monotonic() > deadline:
                     diag["stcrd_seconds"] = round(time.monotonic() - started, 2)
                     return None, "stcrd_too_slow"

@@ -241,7 +241,7 @@ def _pick_template(account_dir: Path, rec=None) -> Optional[Dict]:
     (旧写法建完即落盘,同一张单后建的品会抄先建的那件)。"""
     t = _open(account_dir, "STMAS", dbf.READ_ONLY)
     try:
-        for r in t:
+        for r in S.all_rows(t):
             if dbf.is_deleted(r) or str(_gv(r, "STKTYP")) not in _NONSTOCK_TYPES:
                 continue
             return {f: _gv(r, f) for f in _CLONE_FIELDS}
@@ -299,7 +299,7 @@ def _find_acccod(account_dir: Path, target_account: str, rec=None) -> Optional[s
 def _find_acccod_on_disk(account_dir: Path, tgt: str) -> Optional[str]:
     t = _open(account_dir, "ISACC", dbf.READ_ONLY)
     try:
-        for r in t:
+        for r in S.all_rows(t):
             if dbf.is_deleted(r):
                 continue
             if _gv(r, "ACCNUM01") == tgt:
