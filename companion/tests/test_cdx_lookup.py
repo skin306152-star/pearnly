@@ -348,12 +348,14 @@ def test_a_large_file_is_read_once_per_document_and_again_when_it_changes(acct, 
 
     monkeypatch.setattr("builtins.open", counting)
     with S.reuse_reads():
-        assert S._file_bytes(str(f), 100) == b"x" * 100
-        assert S._file_bytes(str(f), 100) == b"x" * 100
-        assert len(reads) == 1
+        assert S._file_bytes(str(f), 100) == (b"x" * 100, False)
+        assert S._file_bytes(str(f), 100) == (b"x" * 100, True)
+        assert len(reads) == 2   # 第二次只读 8 字节表头核对行数
         with S.reuse_reads():   # 嵌套段沿用外层那份
-            assert S._file_bytes(str(f), 100) == b"x" * 100 and len(reads) == 1
-        assert S._file_bytes(str(f), 100) == b"x" * 100 and len(reads) == 1
+            assert S._file_bytes(str(f), 100)[1] is True
+        assert S._file_bytes(str(f), 100)[1] is True
         f.write_bytes(b"y" * 120)   # 写入：大小变了
-        assert S._file_bytes(str(f), 120) == b"y" * 120 and len(reads) == 2
-    assert S._file_bytes(str(f), 120) == b"y" * 120 and len(reads) == 3   # 段外不缓存
+        assert S._file_bytes(str(f), 120) == (b"y" * 120, False)
+        f.write_bytes(b"y" * 4 + b"\x09" + b"y" * 115)   # 同样大小、表头行数变了（网络盘元数据缓存时）：也重读
+        assert S._file_bytes(str(f), 120)[1] is False
+    assert S._file_bytes(str(f), 120)[1] is False   # 段外不缓存
