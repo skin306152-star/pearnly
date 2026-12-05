@@ -5,7 +5,7 @@
 接口、没走界面，不算数（共享笔记「已知问题与结论」：界面类验收必须在界面上点）。所以这里每一步都在页面上点。
 
 做法：实验室假智能体（`lab_agents.py`）认用户原文里的 ``[lab-tool]{…}[/lab-tool]``，照真实引擎调 `cowork_recognize_attachments`；
-实验室没有识别进程，识别只排队，推送线程等约 90 秒后这次调用挂起（`pearnly_core.assistant.waits`）。挂起后看输入框右边那颗按钮
+12-03 起带文件那句进引导卡、不交模型，所以先带附件发一句开出引导卡，再单独打字让它调识别（f09e06559）。实验室没有识别进程，识别只排队，推送线程等约 90 秒后这次调用挂起（`pearnly_core.assistant.waits`）。挂起后看输入框右边那颗按钮
 是发送不是停止、状态行还在说这一步；在输入框里打一句、点发送：服务端先把挂着的调用按「还在识别」交回、再收这条（`sessions.send` →
 `waits.release`），假智能体回这一句。直写对话与代录对话（代录新建页选公司说一句建的会话）各一条，电脑与手机宽度各跑一遍。
 附件是 prepare 用框架自带的 PDF 生成造的 2 页 PDF（不识别、不扣费）。跑完删掉会话（挂着的调用随之作废）。
@@ -80,7 +80,11 @@ def steps(params, camera_code=None):
     attach = ATTACH.replace("URL", json.dumps(params["url"])).replace("NAME", json.dumps(params["file"]))
     return [
         {"name": "挂附件让 CC 识别", "js": head + open_chat + attach +
-         f"const sent=await say({json.dumps(params['tool'])}); "
+         # 12-03 起带文件没点业务的那句进引导卡、不交模型（f09e06559，同 cc.send-unblocked）：先带附件发一句、等引导卡开出，
+         # 再单独打字让假 CC 调识别（打字聊天照旧交模型），这次调用才在服务端挂起——断言不变，只换触发前提
+         f"const upped=await say({json.dumps(params['tag'] + ' 附件')}); "
+         "const card=!!(await until(()=>q('[data-slot=\"cc-guide-run\"]'),240)); await sleep(3000); "
+         f"const sent=upped&&card&&await say({json.dumps(params['tool'])}); "
          # 推送线程先同步等最多约 90 秒（这段模型在执行这一步，照旧是停止），之后才挂起。什么时候挂起只拿来定时机：读这段会话
          # 服务端的运行状态（同对话页的事件接口），出现挂着等的（run.waiting）就往下；按钮与发送一律在界面上看、在界面上点
          # 新对话刚发出时侧栏接口里可能还没有这段会话：每轮都再找一次
@@ -97,7 +101,7 @@ def steps(params, camera_code=None):
          # （poll-source SLOW_MS，再加这次请求的耗时）。以前固定只等 4 秒，赶上补拉相位不巧就还是停止键（11-10 拼车 #6 连红）。
          # 改成等到页面换成发送键、最多 20 秒（超过两轮补拉）；判据不变，flip 记下挂起后多少秒换的
          "const tp=Date.now(); let flip=null; if(parked){ if(await until(()=>!!q('button.aui-composer-send'),80)) flip=Math.round((Date.now()-tp)/100)/10; } "
-         "return {mode: mode(), attached, sent, sid: !!sid, parked, flip, after: now(), trail: trail.slice(-6)};"},
+         "return {mode: mode(), attached, card, sent, sid: !!sid, parked, flip, after: now(), trail: trail.slice(-6)};"},
         {"name": "挂着时在界面上点发送", "js": head +
          "const before=now(); const ta=q('textarea.aui-composer-input'); if(!ta) return {error:'no composer', before}; "
          f"Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(ta,{json.dumps(params['ask'])}); "
