@@ -1700,7 +1700,8 @@ def recording(rec: "Recorder"):
     要连软删行一起数的（发码）把它也数进去。不在记录期间两者都是空，读函数原样。"""
     token = _current.set(rec)
     try:
-        yield rec
+        with S.reuse_reads():   # 这一段不落盘：同一份大表只读一次（12-06），出段即清
+            yield rec
     finally:
         _current.reset(token)
 

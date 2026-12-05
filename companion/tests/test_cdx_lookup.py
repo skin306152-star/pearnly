@@ -301,3 +301,56 @@ def test_a_large_read_only_table_is_read_into_memory_once_and_row_scans_of_large
         t.close()
     assert list(S.ROW_SCANS) and any(k.startswith("逐行扫 ARTRN@") for k in cdx_lookup.unexpected_whole_reads())
     S.ROW_SCANS.clear(); S.BULK_READS.clear()
+
+
+def test_reading_a_column_by_blocks_gives_exactly_what_row_by_row_reads_give(acct, monkeypatch):
+    """发号播种（12-06：逐行扫 27 万行 216 秒）改成按栏分块快读：每一行（连软删行）的值与 ``str(record[栏] or "").strip()`` 逐字相同，
+    区间 ``[start, stop)`` 与只看未删行也一样；确实走了快读（不经 dbf 逐条读）。"""
+    import dbf
+
+    from companion import dbf_schema as S
+
+    path = next(Path(acct).glob("ARTRN.DBF"))
+    t = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_WRITE)
+    if len(t):
+        dbf.delete(t[0])   # 带一行软删（关表落盘）
+    t.close()
+    t = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_ONLY)
+    try:
+        rows = [(dbf.is_deleted(r), str(r["DOCNUM"] or "").strip()) for r in t]
+        monkeypatch.setattr(type(t), "__getitem__", lambda *a: (_ for _ in ()).throw(AssertionError("row-by-row read")))
+        fast = [r["DOCNUM"] for r in S.field_rows(t, ["DOCNUM"])]
+        live = [r["DOCNUM"] for r in S.field_rows(t, ["DOCNUM"], live_only=True)]
+        part = [r["DOCNUM"] for r in S.field_rows(t, ["docnum"], start=1, stop=len(rows))]
+    finally:
+        monkeypatch.undo()
+        t.close()
+    assert fast == [v for _d, v in rows]
+    assert live == [v for d, v in rows if not d]
+    assert part == [v for _d, v in rows[1:]]
+
+
+def test_a_large_file_is_read_once_per_document_and_again_when_it_changes(acct, monkeypatch, tmp_path):
+    """一张单「算清单」那一段（``S.reuse_reads``）里同一份大表只读一次；文件大小或修改时间变了（有写入）就重读；出段即清。"""
+    from companion import dbf_schema as S
+
+    f = tmp_path / "ARMAS.DBF"
+    f.write_bytes(b"x" * 100)
+    reads = []
+    real_open = open
+
+    def counting(path, *a, **k):
+        if str(path) == str(f):
+            reads.append(1)
+        return real_open(path, *a, **k)
+
+    monkeypatch.setattr("builtins.open", counting)
+    with S.reuse_reads():
+        assert S._file_bytes(str(f), 100) == b"x" * 100
+        assert S._file_bytes(str(f), 100) == b"x" * 100
+        assert len(reads) == 1
+        f.write_bytes(b"y" * 120)   # 写入：大小变了
+        assert S._file_bytes(str(f), 120) == b"y" * 120 and len(reads) == 2
+    assert S._file_bytes(str(f), 120) == b"y" * 120 and len(reads) == 3   # 段外不缓存

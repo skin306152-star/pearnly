@@ -52,6 +52,42 @@ def _caller() -> str:
     return "?"
 
 
+# 一张单「算清单」那一段（``shared_write.recording``，期间不落盘）里同一份大表只读一次：键 = 路径 + 大小 + 修改时间，出段即清，
+# 总量上限 REUSE_MAX_BYTES（客户机内存小）。段外不缓存——任何写入（runner APPLY、撤回、补齐）都在段外，读不到写前旧数据。
+REUSE_MAX_BYTES = 32 * 1024 * 1024
+SCAN_SECONDS: dict = {}  # 「表@模块」→ [秒, 字节]：白名单里的整表扫（发号播种等）也记耗时，只记不判
+import contextvars as _cv
+_reuse: "_cv.ContextVar[Optional[dict]]" = _cv.ContextVar("pearnly_reuse_reads", default=None)
+
+
+class reuse_reads:
+    """``with S.reuse_reads():`` 期间同一份大表文件（路径 + 大小 + 修改时间都相同）只读一次。"""
+
+    def __enter__(self):
+        self._token = _reuse.set({})
+        return self
+
+    def __exit__(self, *exc):
+        _reuse.reset(self._token)
+        return False
+
+
+def _file_bytes(filename: str, size: int) -> bytes:
+    cache = _reuse.get()
+    try:
+        stamp = os.stat(filename).st_mtime_ns
+    except OSError:
+        stamp = None
+    key = (os.path.normcase(os.path.abspath(filename)), size, stamp)
+    if cache is not None and key in cache:
+        return cache[key]
+    with open(filename, "rb", buffering=4 * 1024 * 1024) as f:
+        data = f.read()
+    if cache is not None and stamp is not None and sum(len(v) for v in cache.values()) + len(data) <= REUSE_MAX_BYTES:
+        cache[key] = data
+    return data
+
+
 def preload(table) -> bool:
     """只读打开的大表：把整个文件一次顺序读进内存，之后的记录读取都在内存里（表照常可用）。已预读 / 小表 / 读写打开 / 太大 → 不动。"""
     import io
@@ -65,8 +101,7 @@ def preload(table) -> bool:
         return False
     if size <= SMALL_TABLE_BYTES or size > PRELOAD_MAX_BYTES or meta.status is not dbf.READ_ONLY or meta.dfd is None:
         return False
-    with open(meta.filename, "rb", buffering=4 * 1024 * 1024) as f:
-        data = f.read()
+    data = _file_bytes(meta.filename, size)
     old, meta.dfd = meta.dfd, io.BytesIO(data)
     old.close()
     table._pearnly_preloaded = True
@@ -94,6 +129,64 @@ def unexpected_scans(counts=None) -> dict:
     """白名单（``EXPECTED_SCANS``）外的大表逐行扫：回归按单判失败用。"""
     counts = ROW_SCANS if counts is None else counts
     return {k: v for k, v in counts.items() if v and k.rsplit("@", 1)[-1] not in EXPECTED_SCANS}
+
+
+def field_rows(table, fields, *, start: int = 0, stop=None, live_only: bool = False):
+    """按栏快读：从表文件按块顺序读（4 MB 一块，不经 dbf 逐条 seek + read），逐行产出 ``{栏: 去两头空白的文本}``，行号区间
+    ``[start, stop)``（``stop`` 缺省 = 打开时的行数，与 ``for r in table`` 一样多）；``live_only``：跳过软删行。取值与
+    ``str(record[栏] or "").strip()`` 相同（cp874、解不出的字节替换）。只认字符栏（C）：有非字符栏、或表不在文件上 → 照旧逐行
+    （``record`` 本身也能按栏取值）。大表按「表@模块」记耗时（``SCAN_SECONDS``，只记不判）。12-06：发号播种逐行扫 27 万行 216 秒。"""
+    import struct
+    import time as _time
+
+    names = [f.upper() for f in fields]
+    meta = getattr(table, "_meta", None)
+    stop = len(table) if stop is None else min(stop, len(table))
+    filename = getattr(meta, "filename", None)
+    try:
+        info = {n: table.field_info(n) for n in names}
+        plain = filename and all(str(i[0]).upper() in ("C", "67") or getattr(i[0], "name", "") == "CHAR" for i in info.values())
+    except Exception:  # noqa: BLE001
+        plain = False
+    if plain and getattr(meta, "status", None) is not dbf.READ_ONLY:
+        plain = False   # 读写打开的表可能有 dbf 还没落盘的改动：照旧逐行（写路都走 runner，发号读表是只读打开的）
+    if not plain or start >= stop:
+        rows = (table[i] for i in range(start, stop))
+        for r in rows:
+            if not (live_only and dbf.is_deleted(r)):
+                yield r
+        return
+    t0, size = _time.time(), 0
+    with open(filename, "rb", buffering=0) as f:
+        head = f.read(32)
+        hlen, rlen = struct.unpack("<HH", head[8:12])
+        raw, offs, off = f.read(max(hlen - 32, 0)), {}, 1
+        for pos in range(0, len(raw), 32):
+            if raw[pos] == 0x0D:
+                break
+            name = raw[pos:pos + 11].split(b"\0")[0].decode("ascii", "replace").upper()
+            offs[name] = (off, raw[pos + 16])
+            off += raw[pos + 16]
+        want = [(n, offs[n][0], offs[n][1]) for n in names]
+        per = max(1, (4 * 1024 * 1024) // rlen)
+        f.seek(hlen + start * rlen)
+        index = start
+        while index < stop:
+            chunk = f.read(min(per, stop - index) * rlen)
+            if not chunk:
+                break
+            size += len(chunk)
+            for k in range(0, len(chunk) - rlen + 1, rlen):
+                rec = chunk[k:k + rlen]
+                index += 1
+                if live_only and rec[:1] == b"*":
+                    continue
+                yield {n: rec[o:o + w].decode(CODEPAGE, UNICODE_ERRORS).strip() for n, o, w in want}
+    if size > SMALL_TABLE_BYTES:
+        key = f"{Path(filename).stem.upper()}@{_caller()}"
+        got = SCAN_SECONDS.setdefault(key, [0.0, 0])
+        got[0] += _time.time() - t0
+        got[1] += size
 
 
 def all_rows(table):
