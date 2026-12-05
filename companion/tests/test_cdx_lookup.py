@@ -351,6 +351,9 @@ def test_a_large_file_is_read_once_per_document_and_again_when_it_changes(acct, 
         assert S._file_bytes(str(f), 100) == b"x" * 100
         assert S._file_bytes(str(f), 100) == b"x" * 100
         assert len(reads) == 1
+        with S.reuse_reads():   # 嵌套段沿用外层那份
+            assert S._file_bytes(str(f), 100) == b"x" * 100 and len(reads) == 1
+        assert S._file_bytes(str(f), 100) == b"x" * 100 and len(reads) == 1
         f.write_bytes(b"y" * 120)   # 写入：大小变了
         assert S._file_bytes(str(f), 120) == b"y" * 120 and len(reads) == 2
     assert S._file_bytes(str(f), 120) == b"y" * 120 and len(reads) == 3   # 段外不缓存

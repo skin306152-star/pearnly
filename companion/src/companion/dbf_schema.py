@@ -63,13 +63,17 @@ _reuse: "_cv.ContextVar[Optional[dict]]" = _cv.ContextVar("pearnly_reuse_reads",
 class reuse_reads:
     """``with S.reuse_reads():`` 期间同一份大表文件（路径 + 大小 + 修改时间都相同）只读一次。"""
 
-    def __enter__(self):
-        self._token = _reuse.set({})
+    def __enter__(self):   # 嵌套（记录器里再开记录）沿用外层那份，整张单只读一次
+        self._token = _reuse.set({}) if _reuse.get() is None else None
         return self
 
     def __exit__(self, *exc):
-        _reuse.reset(self._token)
+        if self._token is not None:
+            _reuse.reset(self._token)
         return False
+
+
+_LAST_FROM_CACHE = [False]   # 上一次 _file_bytes 是不是缓存命中（计数只记真读）
 
 
 def _file_bytes(filename: str, size: int) -> bytes:
@@ -80,7 +84,9 @@ def _file_bytes(filename: str, size: int) -> bytes:
         stamp = None
     key = (os.path.normcase(os.path.abspath(filename)), size, stamp)
     if cache is not None and key in cache:
+        _LAST_FROM_CACHE[0] = True
         return cache[key]
+    _LAST_FROM_CACHE[0] = False
     with open(filename, "rb", buffering=4 * 1024 * 1024) as f:
         data = f.read()
     if cache is not None and stamp is not None and sum(len(v) for v in cache.values()) + len(data) <= REUSE_MAX_BYTES:
@@ -120,7 +126,8 @@ def _note_scan(table) -> None:
         return
     key = f"{Path(meta.filename).stem.upper()}@{_caller()}"
     if preload(table):
-        BULK_READS[key] = BULK_READS.get(key, 0) + size
+        if not _LAST_FROM_CACHE[0]:   # 只记真从文件读的那次；同一张单里复用的不记
+            BULK_READS[key] = BULK_READS.get(key, 0) + size
     else:
         ROW_SCANS[key] = ROW_SCANS.get(key, 0) + size
 
