@@ -180,17 +180,41 @@ def test_a_prefix_lookup_sends_the_unpadded_prefix_and_needs_a_plain_tag_for_del
     assert cdx_lookup.find_prefix(acct, "ARTRN", "DOCNUM", "SR691204-", deleted=True) is None
 
 
-def test_a_value_with_no_index_hit_reads_the_whole_table_unless_a_miss_is_normal(acct, monkeypatch):
-    """索引按键原样比、调用方整表读按去两头空白比：账套里的码带前导空格（A层接手7 b62 回归 T8MRR「 00139」）时索引查不到、整表读查得到。
-    有值一行都没命中就回 None（整表读）；发号查重 / 补齐查漏（查不到是常态）传 ``whole_on_miss=False``，照旧回空。"""
+def test_a_value_with_no_index_hit_is_looked_up_again_with_leading_spaces_not_read_whole(acct, monkeypatch):
+    """索引按键原样比、调用方整表读按去两头空白比：账套里的码带前导空格（A层接手7 b62 回归 T8MRR「 00139」）时原值查不到。
+    没命中的值在同一次补查里按「前导空格」变体再查索引（补 1…栏宽−值长 个空格），命中算命中；都没有就是真没有、不整表读
+    （12-06 极端测试：新物料 / 新对方 / 新单号查不到是常态，以前一没命中就整表扫大表）。发号查重 / 补齐查漏传 ``whole_on_miss=False``，不补查。"""
     (Path(acct) / "ARTRN.CDX").write_bytes(b"x")
     monkeypatch.setattr(cdx_lookup.cdx_reindex, "runner_available", lambda: True)
-    outcome = ([[4], []], True)
-    monkeypatch.setattr(cdx_lookup, "_run", lambda account_dir, queries: outcome)
-    assert cdx_lookup.find_many(acct, "ARTRN", "DOCNUM", ["IV1", "IV2"]) is None
-    assert cdx_lookup.find_many(acct, "ARTRN", "DOCNUM", ["IV1", "IV2"], whole_on_miss=False) == {"IV1": [4], "IV2": []}
-    outcome = ([[]], True)
-    assert cdx_lookup.find(acct, "ARTRN", "DOCNUM", "IV9") is None
-    assert cdx_lookup.find(acct, "ARTRN", "DOCNUM", "IV9", whole_on_miss=False) == []
-    outcome = ([[4], [5, 6]], True)
-    assert cdx_lookup.find_many(acct, "ARTRN", "DOCNUM", ["IV1", "IV2"]) == {"IV1": [4], "IV2": [5, 6]}
+    monkeypatch.setattr(cdx_lookup, "_widths", lambda account_dir, table: {"DOCNUM": 6})
+    calls = []
+
+    def run(account_dir, queries):
+        calls.append(queries)
+        if len(calls) == 1:
+            return first
+        return ([[9] if bytes.fromhex(key).decode() == " 00139" else [] for _, _, key in queries], True)
+
+    monkeypatch.setattr(cdx_lookup, "_run", run)
+    first = ([[4], []], True)
+    # 「00139」原值没命中，带一个前导空格的「 00139」命中第 9 行（T8MRR）；只多一次批量查，不整表读
+    assert cdx_lookup.find_many(acct, "ARTRN", "DOCNUM", ["IV1", "00139"]) == {"IV1": [4], "00139": [9]}
+    assert len(calls) == 2 and [bytes.fromhex(k).decode() for _, _, k in calls[1]] == [" 00139"]
+    # 新物料 / 新对方 / 新单号：变体也查不到 → 真没有（回空，不是 None）
+    calls.clear()
+    first = ([[]], True)
+    assert cdx_lookup.find(acct, "ARTRN", "DOCNUM", "NEW1") == []
+    assert [bytes.fromhex(k).decode() for _, _, k in calls[1]] == [" NEW1 ", "  NEW1"]
+    # 查不到是常态的调用方不补查
+    calls.clear()
+    assert cdx_lookup.find(acct, "ARTRN", "DOCNUM", "IV9", whole_on_miss=False) == [] and len(calls) == 1
+    # 全命中不补查
+    calls.clear()
+    first = ([[4], [5, 6]], True)
+    assert cdx_lookup.find_many(acct, "ARTRN", "DOCNUM", ["IV1", "IV2"]) == {"IV1": [4], "IV2": [5, 6]} and len(calls) == 1
+    # 补查时 runner 出错 / 要看软删行而只有不含软删的标签 → 照旧整表读
+    calls.clear()
+    first = ([[]], False)
+    monkeypatch.setattr(cdx_lookup, "_run", lambda a, q: first if not calls.append(q) and len(calls) == 1 else None)
+    assert cdx_lookup.find_many(acct, "ARTRN", "DOCNUM", ["NEW2"], deleted=True) is None
+

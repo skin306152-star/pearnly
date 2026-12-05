@@ -44,9 +44,11 @@ def find_many(account_dir, table: str, field: str, values: Iterable[str], *,
               deleted: bool = False, whole_on_miss: bool = True) -> Optional[Dict[str, List[int]]]:
     """``field`` 等于每个值的行 → ``{值: [行号（1 起，升序）]}``；用不了索引回 ``None``（调用方整表读）。
 
-    ``whole_on_miss``（默认）：有值一行都没命中也回 ``None``（整表读）。索引按键原样比，调用方整表读按去两头空白比：账套里的码 / 单号
-    带前导空格时（Express 允许，A层接手7 b62 回归 T8MRR 的存货码「 00139」）索引查不到、整表读查得到，盘点 / 调整的结存与仓行就会
-    记错（新建一行仓、主档结存不加）。命中了的照旧只读命中的行。查不到是常态的调用方（发号查重、补齐查漏）传 ``False``，查不到即没有。
+    ``whole_on_miss``（默认）：有值一行都没命中时，在同一个账套上再按索引补查它的「前导空格」变体（补 1…栏宽−值长 个空格，一次批量查），
+    命中就算命中；变体也都没有才算真没有，不整表读。索引按键原样比，调用方整表读按去两头空白比：账套里的码 / 单号带前导空格时（Express
+    允许，A层接手7 b62 回归 T8MRR 的存货码「 00139」）原值查不到、变体查得到，盘点 / 调整的结存与仓行不会记错。12-06 极端测试：以前这里
+    一没命中就整表读，新物料 / 新对方 / 新单号这种本来就查不到的常态都整表扫大表（客户机隔网就回到老问题）。与整表读唯一的差别是码里
+    夹制表符等非空格空白，Express 码里没见过。查不到是常态的调用方（发号查重、补齐查漏）传 ``False``：不补查，查不到即没有。
 
     Express 自己的标签都带 ``FOR .NOT.DELETED()``（12-03 真账套实测），不含软删行：调用方要连软删行一起看（``deleted=True``，例：判单号
     占没占过）而只有这种标签时回 ``None``，照旧整表读；只看未删行的调用方照用。"""
@@ -71,9 +73,20 @@ def find_many(account_dir, table: str, field: str, values: Iterable[str], *,
     if deleted and live_only:
         log.info("[cdx-lookup] %s index on %s leaves out deleted rows, reading the whole table", table, field)
         return None
-    if whole_on_miss and any(not hits[i] for i in range(len(values))):
-        log.info("[cdx-lookup] %s.%s: a value has no index hit, reading the whole table (keys may carry leading spaces)", table, field)
-        return None
+    missed = [i for i in range(len(values)) if not hits[i]] if whole_on_miss else []
+    if missed:
+        spaced = [(i, _key(" " * n + values[i], width)) for i in missed
+                  for n in range(1, width - len(values[i].encode(S.CODEPAGE, errors=S.UNICODE_ERRORS)) + 1)]
+        if spaced:
+            try:
+                again = _run(account_dir, [(table.upper(), field.upper(), key) for _, key in spaced])
+            except Exception as exc:  # noqa: BLE001
+                log.warning("[cdx-lookup] %s.%s leading-space lookup failed, reading the whole table: %s", table, field, exc)
+                return None
+            if again is None or (deleted and again[1]):
+                return None
+            for (i, _), rows in zip(spaced, again[0]):
+                hits[i] = sorted(set(hits[i]) | set(rows))
     return {value: hits[i] for i, value in enumerate(values)}
 
 
