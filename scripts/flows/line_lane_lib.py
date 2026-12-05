@@ -125,6 +125,17 @@ class Lab:
             from pearnly_erp_portal.integrations import intake
 
             stack.enter_context(patch.object(intake, "_recogniser", lambda direction: self))
+            from pearnly_erp_portal.products import line_rules
+
+            real_decide = line_rules.decide
+
+            def decide(**kwargs):
+                # 服务行识别只是推荐、仍要人点（12-05 c609aa900）；本流程测排队不测按行追问：当这家对方点过一次「只记账」已记住
+                if kwargs.get("recognised") == line_rules.SERVICE and not kwargs.get("remembered"):
+                    kwargs["remembered"] = {"item_type": line_rules.SERVICE}
+                return real_decide(**kwargs)
+
+            stack.enter_context(patch.object(line_rules, "decide", decide))
         else:
             from pearnly_cowork.files import service as originals
             from pearnly_cowork.line import cards, intake as cw_intake
@@ -152,7 +163,7 @@ class Lab:
                 {"type": "flex", "altText": str(record), "contents": {}} for record in records]))
 
     def recognise(self, files, billing_reference="", **kwargs):
-        """假识别：睡 1–3 秒、记一次计费参考号，回一张只有服务行的采购票（不触发按行追问）。"""
+        """假识别：睡 1–3 秒、记一次计费参考号，回一张只有服务行的采购票（服务行按「已记住只记账」，不触发按行追问）。"""
         time.sleep(random.uniform(1, 3))
         with self.rec.lock:
             self.rec.billing.append(billing_reference)
