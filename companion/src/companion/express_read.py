@@ -240,7 +240,7 @@ def _rows(folder: Path, name: str, diag: dict, pick, *, deleted: bool = False):
         columns = {str(item).upper() for item in table.field_names}
         count = bad = 0
         try:
-            for rec in table:
+            for rec in S.all_rows(table):
                 gone = dbf.is_deleted(rec)
                 if gone and not deleted:
                     continue

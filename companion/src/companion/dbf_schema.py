@@ -28,6 +28,80 @@ UNICODE_ERRORS = "replace"
 DBF_TYPE = "vfp"
 
 
+# ── 大表逐行扫的提速与计数（12-06 极端测试）────────────────────────────────────────────────────────────────────────────
+# dbf 库读每一条记录都 seek + read 一次：账套在网络盘上时一条记录就是一次网络往返（客户机 100 Mbps 网线、测试机无线 6–8 ms），
+# 主档 ARMAS 几千行扫一遍几十秒，新建对方 / 物料要扫几遍（12-06 实测第一张新客户 + 新物料销售 115 秒）。只读打开的表在扫之前
+# 一次顺序读完整个文件放进内存（``preload``），之后逐条解析都在内存里，行号、字段、软删标记完全一样。
+SMALL_TABLE_BYTES = 512 * 1024      # 小表（配置表 ISACC / GLACC / ISINFO 这类，几十 KB）整读也只是几次往返：不预读、不算违规
+PRELOAD_MAX_BYTES = 64 * 1024 * 1024  # 再大不往内存搬（客户机约 3.8 GB 内存）：照旧逐行扫并记一笔，让关卡看得见
+ROW_SCANS: dict = {}     # 「表@模块」→ 字节数：大表没预读、逐行扫（读写打开的、或超过 PRELOAD_MAX_BYTES）
+BULK_READS: dict = {}    # 「表@模块」→ 字节数：大表一次顺序读进内存后扫
+# 本来就要整表扫的两类（不算违规）：发号（docno / _next_code 等要连软删行看用过的号）、补齐查漏（express_repair 只在有嫌疑时确认）
+EXPECTED_SCANS = ("docno", "express_repair")
+
+
+def _caller() -> str:
+    import sys
+
+    frame = sys._getframe(2)
+    while frame is not None:
+        name = frame.f_globals.get("__name__", "")
+        if not name.endswith(("dbf_schema", "cdx_lookup")):
+            return name.rsplit(".", 1)[-1]
+        frame = frame.f_back
+    return "?"
+
+
+def preload(table) -> bool:
+    """只读打开的大表：把整个文件一次顺序读进内存，之后的记录读取都在内存里（表照常可用）。已预读 / 小表 / 读写打开 / 太大 → 不动。"""
+    import io
+
+    meta = getattr(table, "_meta", None)
+    if meta is None or getattr(table, "_pearnly_preloaded", False):
+        return bool(getattr(table, "_pearnly_preloaded", False))
+    try:
+        size = os.path.getsize(meta.filename)
+    except OSError:
+        return False
+    if size <= SMALL_TABLE_BYTES or size > PRELOAD_MAX_BYTES or meta.status is not dbf.READ_ONLY or meta.dfd is None:
+        return False
+    with open(meta.filename, "rb", buffering=4 * 1024 * 1024) as f:
+        data = f.read()
+    old, meta.dfd = meta.dfd, io.BytesIO(data)
+    old.close()
+    table._pearnly_preloaded = True
+    return True
+
+
+def _note_scan(table) -> None:
+    meta = getattr(table, "_meta", None)
+    if meta is None:
+        return
+    try:
+        size = os.path.getsize(meta.filename)
+    except OSError:
+        return
+    if size <= SMALL_TABLE_BYTES:
+        return
+    key = f"{Path(meta.filename).stem.upper()}@{_caller()}"
+    if preload(table):
+        BULK_READS[key] = BULK_READS.get(key, 0) + size
+    else:
+        ROW_SCANS[key] = ROW_SCANS.get(key, 0) + size
+
+
+def unexpected_scans(counts=None) -> dict:
+    """白名单（``EXPECTED_SCANS``）外的大表逐行扫：回归按单判失败用。"""
+    counts = ROW_SCANS if counts is None else counts
+    return {k: v for k, v in counts.items() if v and k.rsplit("@", 1)[-1] not in EXPECTED_SCANS}
+
+
+def all_rows(table):
+    """逐行 yield 表里全部记录（连软删行），大表先一次读进内存再扫并计数（同 ``live_rows``，12-06）。"""
+    _note_scan(table)
+    yield from table
+
+
 def live_rows(table):
     """逐行 yield 表里**还算数**的记录(跳过软删行)。
 
@@ -39,7 +113,10 @@ def live_rows(table):
 
     反过来,「下一个可用编号是多少」必须把软删行也算上(见 _next_docnum / _next_code /
     _next_stkcod)——跳过它们就会把已删单据的号再发一次,新旧同号撞在一起。
+
+    大表先一次读进内存再扫（``preload``），并按「表@模块」计数（12-06）。
     """
+    _note_scan(table)
     for r in table:
         if not dbf.is_deleted(r):
             yield r

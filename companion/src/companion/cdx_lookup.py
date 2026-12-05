@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import tempfile
 import threading
@@ -40,8 +41,15 @@ MAX_SPACED = 400
 _WHOLE_LOCK = threading.Lock()
 
 
-def _whole(table: str, field: str) -> None:
+def _whole(table: str, field: str, account_dir=None) -> None:
     import sys
+
+    if account_dir is not None:   # 小表（配置表这类）整读只是几次往返，不算违规（同 dbf_schema.SMALL_TABLE_BYTES）
+        try:
+            if os.path.getsize(Path(account_dir) / f"{table}.DBF") <= S.SMALL_TABLE_BYTES:
+                return
+        except OSError:
+            pass
 
     frame, caller = sys._getframe(1), "?"
     while frame is not None:
@@ -56,9 +64,13 @@ def _whole(table: str, field: str) -> None:
 
 
 def unexpected_whole_reads(counts: Optional[Dict[str, int]] = None) -> Dict[str, int]:
-    """不在白名单（``EXPECTED_WHOLE``）里的整表读次数：回归按单判失败用。"""
+    """不在白名单（``EXPECTED_WHOLE``）里的整表读次数，连同大表逐行扫（``dbf_schema.unexpected_scans``，记成「逐行扫 表@模块」→
+    字节数）：回归按单判失败用。小表（≤ ``dbf_schema.SMALL_TABLE_BYTES``）不记。"""
     counts = WHOLE_READS if counts is None else counts
-    return {k: v for k, v in counts.items() if v and k.rsplit("@", 1)[-1] not in EXPECTED_WHOLE}
+    out = {k: v for k, v in counts.items() if v and k.rsplit("@", 1)[-1] not in EXPECTED_WHOLE}
+    if counts is WHOLE_READS:
+        out.update({f"逐行扫 {k}": v for k, v in S.unexpected_scans().items()})
+    return out
 
 
 def _widths(account_dir: Path, table: str) -> Dict[str, int]:
@@ -102,12 +114,12 @@ def find_many(account_dir, table: str, field: str, values: Iterable[str], *,
         widths = _widths(account_dir, table)
         width = widths.get(field.upper())
         if width is None:
-            _whole(table, field)
+            _whole(table, field, account_dir)
             return None
         if prefix:
             front = widths.get(str(prefix[0]).upper())
             if front is None:
-                _whole(table, field)
+                _whole(table, field, account_dir)
                 return None
             query, head = f"{str(prefix[0]).upper()}+{field.upper()}", _key(prefix[1], front)
         found = _run(account_dir, [(table.upper(), query, head + _key(v, width)) for v in values])
@@ -117,16 +129,16 @@ def find_many(account_dir, table: str, field: str, values: Iterable[str], *,
             found = _run(account_dir, [(table.upper(), query, _key(v, width)) for v in values])
     except Exception as exc:  # noqa: BLE001 —— 任何问题都退回整表读，只记日志
         log.warning("[cdx-lookup] %s.%s by index failed, reading the whole table: %s", table, query, exc)
-        _whole(table, field)
+        _whole(table, field, account_dir)
         return None
     if found is None:
         log.info("[cdx-lookup] %s has no index on %s, reading the whole table", table, query)
-        _whole(table, field)
+        _whole(table, field, account_dir)
         return None
     hits, live_only = found
     if deleted and live_only:
         log.info("[cdx-lookup] %s index on %s leaves out deleted rows, reading the whole table", table, query)
-        _whole(table, field)
+        _whole(table, field, account_dir)
         return None
     missed = [i for i in range(len(values)) if not hits[i]] if whole_on_miss else []
     if missed:
@@ -134,17 +146,17 @@ def find_many(account_dir, table: str, field: str, values: Iterable[str], *,
                   for n in range(1, width - len(values[i].encode(S.CODEPAGE, errors=S.UNICODE_ERRORS)) + 1)]
         if len(spaced) > MAX_SPACED:
             log.info("[cdx-lookup] %s.%s: %d leading-space keys to look up, reading the whole table", table, field, len(spaced))
-            _whole(table, field)
+            _whole(table, field, account_dir)
             return None
         if spaced:
             try:
                 again = _run(account_dir, [(table.upper(), query, key) for _, key in spaced])
             except Exception as exc:  # noqa: BLE001
                 log.warning("[cdx-lookup] %s.%s leading-space lookup failed, reading the whole table: %s", table, field, exc)
-                _whole(table, field)
+                _whole(table, field, account_dir)
                 return None
             if again is None or (deleted and again[1]):
-                _whole(table, field)
+                _whole(table, field, account_dir)
                 return None
             for (i, _), rows in zip(spaced, again[0]):
                 hits[i] = sorted(set(hits[i]) | set(rows))
@@ -165,22 +177,22 @@ def find_prefix(account_dir, table: str, field: str, prefix: str, *, deleted: bo
     try:
         width = _widths(account_dir, table).get(field.upper())
         if width is None:
-            _whole(table, field)
+            _whole(table, field, account_dir)
             return None
         raw = prefix.encode(S.CODEPAGE, errors=S.UNICODE_ERRORS)[:width].hex().upper()
         found = _run(account_dir, [(table.upper(), field.upper(), raw)])
     except Exception as exc:  # noqa: BLE001 —— 任何问题都退回整表读，只记日志
         log.warning("[cdx-lookup] %s.%s prefix by index failed, reading the whole table: %s", table, field, exc)
-        _whole(table, field)
+        _whole(table, field, account_dir)
         return None
     if found is None:
         log.info("[cdx-lookup] %s has no index on %s, reading the whole table", table, field)
-        _whole(table, field)
+        _whole(table, field, account_dir)
         return None
     hits, live_only = found
     if deleted and live_only:
         log.info("[cdx-lookup] %s index on %s leaves out deleted rows, reading the whole table", table, field)
-        _whole(table, field)
+        _whole(table, field, account_dir)
         return None
     return hits[0]
 

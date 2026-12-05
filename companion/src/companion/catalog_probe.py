@@ -63,7 +63,7 @@ def _iter_records(account_dir, name: str):
     if t is None:
         return
     try:
-        for r in t:
+        for r in S.all_rows(t):
             if not dbf.is_deleted(r):
                 yield r
     finally:
@@ -182,7 +182,7 @@ def has_department(account_dir, code: str):
             return None
         try:
             return any(not dbf.is_deleted(r) and _gv(r, "TABTYP") == _DEPARTMENT_TABTYP and _gv(r, "TYPCOD") == want
-                       for r in table)
+                       for r in S.all_rows(table))
         finally:
             table.close()
     except Exception:  # noqa: BLE001 - 读不了部门表不拦写账，照旧用本机配置

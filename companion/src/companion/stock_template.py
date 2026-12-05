@@ -115,7 +115,7 @@ def _service_fields(account_dir, clone_fields: Iterable[str], pending: Iterable[
     t = _open(account_dir, "STMAS")
     try:
         fallback: Dict = {}
-        for r in t:
+        for r in S.all_rows(t):
             if dbf.is_deleted(r):
                 continue
             typ = str(_gv(r, "STKTYP"))
@@ -199,7 +199,7 @@ def _stock_rows(account_dir, clone_fields: Iterable[str], pending: Iterable[dict
     t = _open(account_dir, "STMAS")
     try:
         out: List[Tuple[str, Dict]] = []
-        for r in t:
+        for r in S.all_rows(t):
             if dbf.is_deleted(r) or str(_gv(r, "STKTYP")) != stock_lookup.STOCK_TYPE:
                 continue
             code = _gv(r, "ACCCOD")
@@ -218,7 +218,7 @@ def _stock_rows(account_dir, clone_fields: Iterable[str], pending: Iterable[dict
 def _isacc_inventory(account_dir, acccod: str) -> str:
     t = _open(account_dir, "ISACC")
     try:
-        for r in t:
+        for r in S.all_rows(t):
             if not dbf.is_deleted(r) and _gv(r, "ACCCOD") == acccod:
                 return _gv(r, "ACCNUM01")
         return ""
@@ -252,7 +252,7 @@ def _glacc_index(account_dir) -> Dict[str, Dict[str, str]]:
     t.open(dbf.READ_ONLY)
     try:
         out: Dict[str, Dict[str, str]] = {}
-        for r in t:
+        for r in S.all_rows(t):
             if dbf.is_deleted(r):
                 continue
             num = _gv(r, "ACCNUM")

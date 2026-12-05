@@ -224,6 +224,7 @@ def test_a_known_prefix_field_looks_up_by_the_combined_tag_and_whole_reads_are_c
     """真账套 ISVAT 只有 ``VATREC+DOCNUM`` 标签（12-06 极端测试：每张单核税行都整表读 ISVAT）：调用方给 ``prefix=("VATREC", "P")``，
     查询栏写成「VATREC+DOCNUM」、键 = VATREC 补位 + DOCNUM 补位，runner 照「键表达式以此打头」挑到这个标签。退回整表读的每一次记进
     ``WHOLE_READS``（表.栏 → 次数），按单统计、目标 0。"""
+    monkeypatch.setattr(cdx_lookup.S, "SMALL_TABLE_BYTES", -1)   # 夹具表很小：按大表计数
     (Path(acct) / "ISVAT.CDX").write_bytes(b"x")
     monkeypatch.setattr(cdx_lookup.cdx_reindex, "runner_available", lambda: True)
     monkeypatch.setattr(cdx_lookup, "_widths", lambda account_dir, table: {"VATREC": 1, "DOCNUM": 4})
@@ -249,6 +250,7 @@ def test_a_known_prefix_field_looks_up_by_the_combined_tag_and_whole_reads_are_c
 def test_too_many_leading_space_keys_read_the_whole_table_and_a_missing_combined_tag_falls_back_to_the_field(acct, monkeypatch):
     """补查变体超过 ``MAX_SPACED``（例：拿全部科目码去 STCRD 找）不在 CDX 读锁里扫几千次，按一次整表读处理；带前缀查不到组合标签的老账套
     照旧按单栏标签查（调用方本来就按前缀栏再过滤）。"""
+    monkeypatch.setattr(cdx_lookup.S, "SMALL_TABLE_BYTES", -1)   # 夹具表很小：按大表计数
     (Path(acct) / "ISVAT.CDX").write_bytes(b"x")
     monkeypatch.setattr(cdx_lookup.cdx_reindex, "runner_available", lambda: True)
     monkeypatch.setattr(cdx_lookup, "_widths", lambda account_dir, table: {"VATREC": 1, "DOCNUM": 12})
@@ -268,3 +270,34 @@ def test_too_many_leading_space_keys_read_the_whole_table_and_a_missing_combined
     assert cdx_lookup.find_many(acct, "ISVAT", "DOCNUM", ["A1", "A2"]) is None   # 2 × 10 个变体 > 5
     assert sum(cdx_lookup.WHOLE_READS.values()) == 1
     cdx_lookup.WHOLE_READS.clear()
+
+
+def test_a_large_read_only_table_is_read_into_memory_once_and_row_scans_of_large_tables_are_counted(acct, monkeypatch):
+    """大表逐行扫（12-06 极端测试：新建对方 / 物料扫主档，一条记录一次网络往返，第一张 115 秒）：只读打开的先一次顺序读进内存再扫，
+    行与整表直接读完全一样，记进 BULK_READS；读写打开的（或太大不往内存搬的）照旧逐行扫并记进 ROW_SCANS，关卡判失败。"""
+    import dbf
+
+    from companion import dbf_schema as S
+
+    path = next(Path(acct).glob("ARTRN.DBF"))
+    direct = dbf.Table(str(path), codepage=S.CODEPAGE)
+    direct.open(dbf.READ_ONLY)
+    want = [(dbf.recno(r), tuple(r)) for r in direct]
+    direct.close()
+    monkeypatch.setattr(S, "SMALL_TABLE_BYTES", -1)
+    S.ROW_SCANS.clear(); S.BULK_READS.clear(); cdx_lookup.WHOLE_READS.clear()
+    t = dbf.Table(str(path), codepage=S.CODEPAGE)
+    t.open(dbf.READ_ONLY)
+    try:
+        assert [(dbf.recno(r), tuple(r)) for r in S.all_rows(t)] == want
+        assert getattr(t, "_pearnly_preloaded", False) and list(S.BULK_READS) and not S.ROW_SCANS
+    finally:
+        t.close()
+    t = dbf.Table(str(path), codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    try:
+        list(S.live_rows(t))
+    finally:
+        t.close()
+    assert list(S.ROW_SCANS) and any(k.startswith("逐行扫 ARTRN@") for k in cdx_lookup.unexpected_whole_reads())
+    S.ROW_SCANS.clear(); S.BULK_READS.clear()

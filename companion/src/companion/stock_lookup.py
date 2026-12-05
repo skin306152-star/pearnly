@@ -59,7 +59,7 @@ def find_rows(account_dir, name: str, types: Iterable[str]) -> List[Dict]:
     t.open(dbf.READ_ONLY)
     try:
         out: List[Dict] = []
-        for r in t:
+        for r in S.all_rows(t):
             if dbf.is_deleted(r) or str(_gv(r, "STKTYP")) not in allow:
                 continue
             if norm(_gv(r, "STKDES")) != target:
@@ -92,7 +92,7 @@ def find_rows_by_code(account_dir, code: str, types: Iterable[str]) -> List[Dict
                 **balances(r),
                 "acccod": _gv(r, "ACCCOD"),
             }
-            for r in t
+            for r in S.all_rows(t)
             if not dbf.is_deleted(r)
             and str(_gv(r, "STKTYP")) in allow
             and str(_gv(r, "STKCOD")) == wanted
