@@ -131,8 +131,9 @@ print(json.dumps(out, default=str))
          and rows["version"] >= 4},
         {"case": "the line's warehouse is remembered under the item key", "saved": rows["remembered"],
          "ok": rows["remembered"] == [{"subject": rows["subject"], "value": "30"}]},
-        {"case": "a record without a picked warehouse asks the default once, preselecting the main one", "saved": rows["other"],
-         "ok": rows["other"] == [{"subject": "*", "current": "01", "options": ["01", "30"]}]},
+        # 多仓没定仓：按这一行（这件东西）问、不预选不推荐（12-04「都不推荐默认仓」、12-05 旧整本账套默认仓不再定仓）
+        {"case": "a record without a picked warehouse asks for that line with no preselect", "saved": rows["other"],
+         "ok": rows["other"] == [{"subject": rows["subject"], "current": "", "options": ["01", "30"]}]},
         {"case": "after the line's warehouse is remembered the same item on another record is not asked", "saved": rows["after"],
          "ok": "location" not in rows["after"]},
         {"case": "the made connection, company and documents are cleaned up", "saved": {"gone": rows["gone"], "left": rows["left"]},

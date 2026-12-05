@@ -96,7 +96,8 @@ def judge(params, results, camera_code=None):
     opened, sent = by.get("打开", {}), by.get("提交", {})
     return [{"case": "the server preselected matched / recognised service / new", "seen": params["preset"],
              "ok": [(row["item_type"], bool(row["product"]), row["decided"]) for row in params["preset"]]
-             == [("goods", True, True), ("service", False, True), ("goods", False, False)]},
+             # 识别说服务只推荐「只记账」、仍要人点（12-05 推荐只排第一、要人点）：未定
+             == [("goods", True, True), ("service", False, False), ("goods", False, False)]},
             # 仓库按行（11-19）：单头没有仓库 / 仓位，LINE 里答的仓是各行的仓
             {"case": "the page carries each line's choice and the LINE warehouse on every line", "seen": opened,
              "ok": opened.get("checks") == [1, 0, 1] and opened.get("products") == [True, False, False]
