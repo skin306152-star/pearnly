@@ -252,15 +252,17 @@ def test_indexed_reads_give_the_same_verdict_as_whole_table_reads(datat, monkeyp
     whole = write_verify.check(datat, want)
     asked = []
 
-    def by_index(account_dir, table, field, value, deleted=False):
-        asked.append((table, field))
+    def by_index(account_dir, table, field, value, deleted=False, prefix=None):
+        asked.append((table, field) if not prefix else (table, f"{prefix[0]}+{field}"))
         t = dbf.Table(str(Path(account_dir) / f"{table}.DBF"), codepage=S.CODEPAGE)
         t.open(dbf.READ_ONLY)
         try:
-            return [i + 1 for i, r in enumerate(t) if str(r[field] or "").strip() == value and not dbf.is_deleted(r)]
+            return [i + 1 for i, r in enumerate(t) if str(r[field] or "").strip() == value and not dbf.is_deleted(r)
+                    and (not prefix or str(r[prefix[0]] or "").strip() == prefix[1])]
         finally:
             t.close()
 
     monkeypatch.setattr(cdx_lookup, "find", by_index)
     assert write_verify.check(datat, want) == whole
     assert ("APTRN", "DOCNUM") in asked and ("GLJNLIT", "VOUCHER") in asked and ("APMAS", "SUPCOD") in asked
+    assert ("ISVAT", "VATREC+DOCNUM") in asked   # 真账套 ISVAT 只有 VATREC+DOCNUM 标签（12-06）
