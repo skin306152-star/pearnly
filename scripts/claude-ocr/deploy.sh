@@ -20,8 +20,10 @@ mkdir -p "$stage/app/pearnly_core/originals"
 # claude_ocr 用到的共用层纯计算包都要带上（tests/test_claude_ocr_deploy_bundle.py 按 import 核对）：票面自洽表用 tax_documents 的金额规则
 cp -R "$root/apps/pearnly_core/pearnly_core/claude_ocr" "$root/apps/pearnly_core/pearnly_core/ocr_models" \
   "$root/apps/pearnly_core/pearnly_core/tax_documents" "$stage/app/pearnly_core/"
-# 原件层（ADR-024）只带纯计算的部分：文件规则、核对与预览渲染、签名、原件服务（站点侧调用要 Frappe，这台不用）
-for f in __init__ rules checks links server; do cp "$root/apps/pearnly_core/pearnly_core/originals/$f.py" "$stage/app/pearnly_core/originals/"; done
+# 原件层（ADR-024）只带纯计算的部分：文件规则、核对与预览渲染、签名、原件服务、磁盘上的一份（核对按路径读，ADR-028）；
+# 站点侧调用要 Frappe，这台不用。漏带一个模块服务就在那一步导入失败（12-06 漏 local_file，原件全部存不进）：
+# tests/test_claude_ocr_deploy_bundle.py 按 import 逐层核对这份清单
+for f in __init__ rules checks links server local_file; do cp "$root/apps/pearnly_core/pearnly_core/originals/$f.py" "$stage/app/pearnly_core/originals/"; done
 : > "$stage/app/pearnly_core/__init__.py"
 cp "$root/infrastructure/claude-ocr/serve.py" "$stage/app/serve.py"
 cp "$root/infrastructure/claude-ocr/Dockerfile" "$stage/Dockerfile"
