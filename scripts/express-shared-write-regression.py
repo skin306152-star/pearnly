@@ -81,7 +81,7 @@ def one(args) -> int:
     payload = json.loads(Path(args.payload).read_text(encoding="utf-8"))
     from companion import dbf_schema as S
 
-    before = S.meter_snapshot()
+    before = S.meter_snapshot() if hasattr(S, "meter_snapshot") else None   # 旧写法那一份（旧源码）没有读取层计量
     with glbal_mark.collecting() as unmarked:
         res = kind.write(payload, book)
     out = {"ok": res.ok, "docnum": res.docnum, "code": res.error_code, "error": res.error}
@@ -89,7 +89,7 @@ def one(args) -> int:
         from companion import cdx_lookup
 
         out["whole_reads"] = cdx_lookup.unexpected_whole_reads()
-        out["over_budget"] = S.over_budget(before)
+        out["over_budget"] = S.over_budget(before) if before is not None else {}
     if res.ok and not args.break_readback and args.runner:
         out["calsta"] = common().calsta_left(book, res.docnum, list(unmarked))
     print(json.dumps(out, ensure_ascii=False, default=str))
