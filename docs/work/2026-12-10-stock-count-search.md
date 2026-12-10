@@ -45,3 +45,9 @@
 1. `adb shell am start -a android.intent.action.VIEW -d "https://line.me/R/oaMessage/@<ERP-TEST 官方号 ID>/"` → 核对标题是 ERP-TEST → 点富菜单「盘点」→ LIFF 打开盘点 → 打开测试盘点 → 开始盘点 → 相机：弹原生授权（已授权则直接出画面）、对准测试机屏幕上的测试物料条码图读出码 → 记一条数 → 刷新不再自动开相机。记「真机记录 | erp.scan.line.stocktake.liff-camera | …」。
 2. 同样经 Cowork-test 官方号富菜单「库存盘点」→ LIFF → 开始盘点 → 相机有画面、读出码。记「真机记录 | cowork.scan.line.stocktake.liff-camera | …」。
 3. 测完回桌面（`adb shell input keyevent KEYCODE_HOME`），删推到手机上的测试图片（如有）。
+
+## code-review（medium）3 条
+
+- 明细行带 `search_text` 后，盘点开着时有人改了物料名称 / 编码，结束盘点会提示「已变化请刷新」：保持现状（分类、特性早已同样参与，改了主档要刷新再结束是正确的）。
+- LINE 手机盘点按物料取行（`rows_of_product`）也带上了 `search_text`：已改，只有明细（`list_items`）带，单测覆盖。
+- 记录弹窗定宽用的量宽元素在表格样式之外，字号若不同可能仍差几像素：在测试环境泰 / 英 / 日 / 中四种语言实测按钮是否完整（结果见下）。

@@ -433,7 +433,7 @@ def rows_of_product(*, count: str, product: str) -> list:
                                        order_by="warehouse asc, name asc", limit_page_length=0))
 
 
-def _with_specs(rows):
+def _with_specs(rows, *, searchable=False):
     """盘点行补上物料主档的分类（名称）、特性/颜色和「编码一格是不是内部编码」（岳父 11-01；跟着物料走，不进盘点快照）。
     分类给名称：分类主档名称不重，名称就能当多人分区盘点的分组键；存量数字迁移成了同名分类，以前存下的分工范围照样对得上。"""
     specs = {p.name: p for p in frappe.get_all(  # bounded: 这些行的商品
@@ -446,7 +446,9 @@ def _with_specs(rows):
         row.attribute = spec.get("attribute") or ""
         # 明细搜索框认的字：与录入框（`search_count_products`）同一套——物料现在的名称和全部码（`codes.SEARCH_FIELDS`），
         # 行上存的名称 / 编码 / 条码是开盘点那一刻的，物料后来改了名、补了码也要搜得到
-        row.search_text = " ".join(str(spec.get(key) or "") for key in product_codes.SEARCH_FIELDS).strip()
+        # 只给明细（`list_items`）；LINE 手机页按物料取行（`rows_of_product`）用不着
+        if searchable:
+            row.search_text = " ".join(str(spec.get(key) or "") for key in product_codes.SEARCH_FIELDS).strip()
         # 编码一格显示的是内部编码还是系统编码（LINE 页按它换标签，用户 11-01）
         row.code_internal = bool(product_contracts.internal_code(spec))
     return rows
@@ -827,7 +829,7 @@ def list_items(*, count: str, q=None, filter="all", limit=50, start=0, _locked=F
     shown = {p["name"]: product_contracts.shown_code(p) for p in frappe.get_all(
         PRODUCT, filters={"name": ["in", list(missing) or [""]]}, fields=["name", "barcode", "qr_payload"])}
     # 分类（多人分区盘点按「仓库 / 分类」分工）与特性/颜色：跟着商品主档走，没设就是空
-    _with_specs(rows)
+    _with_specs(rows, searchable=True)
     for row in rows:
         row.barcode = row.barcode or shown.get(row.product) or None
     wanted = (q or "").strip().lower()

@@ -52,7 +52,10 @@ class StockCountSearch(unittest.TestCase):
         row = frappe_dict(product="PRD-1", product_name="old name", code="TC-FT-0028-000000-00", barcode="TC001278")
         with mock.patch.object(count.frappe, "get_all", return_value=[frappe_dict(**product)]), \
                 mock.patch.object(count.product_categories, "names", return_value={}):
-            count._with_specs([row])
+            count._with_specs([row], searchable=True)
+            plain = frappe_dict(product="PRD-1")
+            count._with_specs([plain])
+        self.assertNotIn("search_text", plain)  # LINE 手机页按物料取行不带
         self.assertIn("P-000226", row.search_text)
         self.assertIn("TRMB09 Natural Oak 2.8m", row.search_text)
         self.assertNotIn("None", row.search_text)
