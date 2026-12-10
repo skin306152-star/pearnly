@@ -51,7 +51,9 @@ _purpose: "_cvars.ContextVar[str]" = _cvars.ContextVar("pearnly_read_purpose", d
 # 打开表的通用小帮手（各模块的 ``_open`` 等）：归属记到调用它的那个模块
 _OPEN_HELPERS = frozenset(("_open", "_table", "_readonly", "_open_table", "_lookup", "_file", "_widths", "__enter__",
                            "open_raw", "Table"))
-_TEMP_ROOT = os.path.normcase(os.path.realpath(_tempfile.gettempdir()))
+# 临时目录的原样与解析符号链接后的两种写法都认（macOS 的 /var → /private/var）；判断只比路径字符串，不碰文件（网络盘上不多一次往返）
+_TEMP_ROOTS = tuple({os.path.normcase(os.path.abspath(_tempfile.gettempdir())),
+                     os.path.normcase(os.path.realpath(_tempfile.gettempdir()))})
 # 按模块默认的用途（打开表的就是这个模块时）：补齐查漏整个模块都是有嫌疑才读
 _MODULE_PURPOSE = {"express_repair": "repair"}
 
@@ -92,7 +94,7 @@ def _opener() -> str:
 
 def _local_copy(filename) -> bool:
     try:
-        return os.path.normcase(os.path.realpath(str(filename))).startswith(_TEMP_ROOT)
+        return os.path.normcase(os.path.abspath(str(filename))).startswith(_TEMP_ROOTS)
     except Exception:  # noqa: BLE001
         return False
 
