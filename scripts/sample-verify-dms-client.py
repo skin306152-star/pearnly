@@ -564,7 +564,7 @@ def main():
                              birthday_be="01/01/2530")
     base_payload = dict(
         doc_date_be="18/09/2569", delivery_date_be="08/10/2569",
-        car=_ref("3", "Camry", ("",) * 10 + ("2026",)), paint=_ref("P1", "ขาว"), place_book=_ref("B1", "店 1"),
+        car=_ref("3", "Camry"), paint=_ref("P1", "ขาว"), place_book=_ref("B1", "店 1"),
         term_sale=_ref("T1", "现金"), branch=org.branch, team=org.team,
         regis_behalf=_ref("R1", "自己"), organization_fields=org.form_fields,
     )
@@ -580,14 +580,6 @@ def main():
         {}, customer_id="77", booking=nophone, card=card), DmsClientError)
     check("顾问没有电话 → 拦（不许编一个电话推进业务单据）",
           ok and "ERR_DMS_ADVISOR_UNMATCHED" in detail, detail)
-    check("生产年份进 txtmanuyear", data.get("txtmanuyear") == "2026", data.get("txtmanuyear"))
-    # 生产年份为空：DMS 整单拒（12-02 ris BKPD26001843 连拒 3 次），不发出去
-    noyear = DMSBookingPayload(advisor=_ref("7", "สมชาย", ("0812345678",)),
-                               **{**base_payload, "car": _ref("3", "Camry", ("",) * 11)})
-    ok, detail = raises(lambda: cl_po._apply_booking_form_fields(
-        {}, customer_id="77", booking=noyear, card=card), DmsClientError)
-    check("车型没有生产年份 → 拦（按主档对不上，不推给 DMS）",
-          ok and "ERR_DMS_MASTER_UNMATCHED" in detail, detail)
 
     failed = [x for x in results if not x[1]]
     print("")

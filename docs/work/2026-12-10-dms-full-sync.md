@@ -78,13 +78,12 @@ DMS 从 10-22 起列表接口（`<模块>/component/showdata.php`）出现两种
 - `adapter/geo_sync.py`：失败补一行日志（原来一行都没有）。
 - `adapter/change_sync.py`：白天补读某客户失败带原因短语。
 
-### 2.2 生产年份为空不推送
+### 2.2 生产年份：已从本分支撤出（12-10）
 
-- `masters/master_rows.py`：`car_manuyear(row)`（车型下拉行第 13 列，即 extra 第 10 项）。
-- `masters/master_contract.py::reconcile`：所选车型没有生产年份 → 按「主档对不上」退回重选车型
-  （`ERR_DMS_MASTER_UNMATCHED`，`car_search`），沿用现有文案。
-- `booking/conversation/booking_qa.py`：车型搜索不列出没有生产年份的车（否则重选还会选到同一台）。
-- `client/client_ops.py`：填订车单时再兜一道，生产年份为空不发给 DMS。
+曾在本分支加过「车型主档没年份就搜车不列出 / 旧卡片退回 / 确认时退回重选 / 推送前拦」及相关夹具，**已全部撤出**，代码恢复 main 原样。
+撤出原因：只读打开 DMS-TEST 订车新建表单确认，ปีที่ผลิต 是员工可填的文本框（4 位数字），DMS 网页上没年份的车型员工手工填年份就能建单；
+现做法会拦下正当建单，方向不对（评估 H 节）。改成「LINE 上没年份时问员工一次年份」的方案由主会话交用户定，定了另开提交或分支做。
+真实数据（2.4 节）照留，供新方案用。
 
 ### 2.3 DMS 列表断页（根因修复，用户 12-10 定方案 B）
 
@@ -109,11 +108,10 @@ DMS 从 10-22 起列表接口（`<模块>/component/showdata.php`）出现两种
 - BKPD26001843：前 3 次用的车型没有年份被拒，10:59 第 4 次换成车型 482（有年份）才成功。
 - 近 30 天（截至 12-10）：订车推送 60 次、用到 27 个车型；只有 1 个车型 RNE10 没年份，它的 3 次推送全部被 DMS 拒绝；
   有年份的 57 次全部成功。testdms：车型 6 个、3 个没年份，近 30 天无推送，验收脚本用的车型 2 有年份。
-- 结论：没填生产年份的车型在 DMS 下不了单，车型搜索不列、确认时退回重选、推送前兜底三处一致；不会拦下原本能成功的单
-  （主会话 12-10 看过数据同意继续）。代价：员工搜这类旧车型显示找不到，DMS 车型主档补上年份后自动恢复；
+- 当时的结论（后被评估 H 节推翻、规则已撤出）：没年份的车型经我们的推送下不了单；但 DMS 网页可以手填年份。代价：员工搜这类旧车型显示找不到，DMS 车型主档补上年份后自动恢复；
   用户会转告车行在 DMS 给 RNE10 等没年份的车型补年份。
 
-### 2.5 代码审查（code-review medium，12-10）
+### 2.5 代码审查（code-review medium，12-10；其中生产年份相关两条随规则撤出）
 
 8 条：改 4 条（菜单 5 截断改为报错不补读——后随方案 B 撤回，菜单 5 恢复原样；旧卡片选到没年份车型也退回；客户组失败日志字段改名
 `customers_step_start_*`；补读失败日志不再打印 LookupError 原文）；核实无需改 1 条（生产年份口径，见 2.4）；
@@ -127,9 +125,9 @@ DMS 从 10-22 起列表接口（`<模块>/component/showdata.php`）出现两种
 - 生产镜像里跑：`tests/test_dms_grouped_snapshots.py`、`scripts/test-dms-line-runtime.py`、`scripts/test-dms-query-snapshots.py`、
   `scripts/test-dms-query-output.py`、`tests/test_dms_query_push.py`、`scripts/test-dms-session-reuse.py`、`scripts/test-dms-first-read.py`：全部 OK。
 - 定向：`tests/test_dms_manual_busy_retry.py`（新增 7 条可见性用例）、`tests/test_dms_geo_list_reader.py`、
-  `tests/test_dms_grouped_snapshots.py`（生产镜像里跑）、`tests/test_dms_recording_fixes.py`（生产年份 2 条）、
-  `scripts/sample-verify-dms-client.py`（推送前兜底 2 条）。
-- `check-impact.py`：受影响入口 `dms.line.chat`（订车逐问）、`dms.execution`（实时同步）两条要在测试环境实测。
+  `tests/test_dms_grouped_snapshots.py`（生产镜像里跑）。
+- `check-impact.py`：受影响入口 `dms.execution`（同步）要在测试环境实测；生产年份撤出后不再动订车逐问。
+- testdms 实测项（主会话 12-10）：地址读全、客户组、Error Log 三项。
 
 ## 3. 测试环境实测
 
