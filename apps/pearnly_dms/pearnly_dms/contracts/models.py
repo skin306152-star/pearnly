@@ -97,6 +97,8 @@ class DMSBookingPayload:
     # 赠品行：`None` = 用户没动过，照原生选车带出的默认行提交；否则是 `((商品 id, 数量), …)`，
     # 按这个顺序合成（见 `booking.booking_freebies.final_rows`）。空元组 = 用户删光了，不带赠品。
     freebies: Optional[tuple] = None
+    # 生产年份：车型主档没有时员工在 LINE 填的（4 位数字）；主档有就用主档的，这里留空。
+    manuyear: str = ""
 
 
 # booking_defaults 里属于「个人」的键：顾问 = 销售提成归属，是个人身份不是租户策略，

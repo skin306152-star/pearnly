@@ -1,0 +1,43 @@
+# DMS LINE 订车：车型主档没有生产年份时问一次
+
+- 分支 `pearnly/dms-ask-manuyear`，工作树 `/Users/skin/pearnly/.claude/worktrees/dms-ask-manuyear`，基线 `b9f2ee10b`（origin/main）。
+- 依据：用户 12-10「改成问一次」；口径与数据见 [全量同步任务记录](2026-12-10-dms-full-sync.md) 2.2 / 2.4 节、[评估](2026-12-10-dms-full-sync-评估.md) H 节。
+
+## 背景
+
+- DMS 订车单的 ปีที่ผลิต（生产年份）必填：原生表单为空就拦、必须 4 位数字；选车型时原生脚本从车型主档带年份，员工可改 / 补。
+- 我们原来直接取车型主档年份，员工在 LINE 没地方填：ris 550 个车型 85 个没年份；近 30 天 RNE10 推送 3 次全被 DMS 拒。
+
+## 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `masters/master_rows.py` | `car_manuyear(row)`（车型下拉行第 13 列）、`valid_manuyear(text)`（不能空、4 位数字，同原生） |
+| `booking/conversation/booking_qa.py` | 选车型后主档没有年份 → 进 `manuyear` 步问一次；输入不合格原步重问；合格存 `answers.manuyear` 再接原来的下一步（含修复流程）；换车型清掉 |
+| `booking/conversation/qa_cards.py`、`booking_qa_pages.py` | 新问句 `TXT_ASK_MANUYEAR` |
+| `booking/booking_car_details.py` | 确认卡规格行：主档没有年份时显示员工填的（主档有就用主档的） |
+| `contracts/models.py`、`booking/service.py` | 订车载荷加 `manuyear`（员工填的），从逐问答案带入 |
+| `client/client_ops.py` | `txtmanuyear` = 车型主档年份，否则员工填的；两者都没有不发给 DMS（`ERR_DMS_MASTER_UNMATCHED`） |
+| `masters/master_contract.py` | 确认时主档复核：车型没年份且员工没填 → 按「主档对不上」退回重选车型（选车后会再问） |
+
+车型主档有年份的车：行为不变，不问。白天其它路径不变。
+
+## 新增文案（`check-copy.py --report`）
+
+| 键 | 中文 | English | ไทย | 日本語 |
+| --- | --- | --- | --- | --- |
+| `dms.card.qa.TXT_ASK_MANUYEAR` | 生产年份 — 请输入 4 位数字 | Model year — type 4 digits | ปีที่ผลิต — กรุณาพิมพ์ตัวเลข 4 หลัก | 年式 — 4 桁の数字を入力してください |
+
+确认卡上的规格标签沿用已有的 `dms.card.car.year`（ปีผลิต），没改已有文案。
+
+## 检查
+
+- `check-architecture.py` PASS；`check-dms-offline.py` 全部 PASS；`check-copy.py` 新增 1、拦截 0；`check-product-map.py` 没有改到地图入口。
+- 新增单测：`tests/test_dms_recording_fixes.py::ManufactureYearTests`（有年份直接进颜色、没年份问一次且校验同原生、修复流程、主档复核、确认卡显示）；
+  `scripts/sample-verify-dms-client.py`（推送取主档 / 取员工填的 / 两者都没有不推）。
+- `check-impact.py`：`dms.line.chat`（订车逐问）要实测。
+
+## 测试环境实测（待测试机排期）
+
+testdms 用 3 个没年份的测试车型（DM-2D19 / DM-4D19 / DM-4D30）走 LINE 订车：选车后问年份 → 填 4 位 → 确认卡显示 → 推送成功 → 读回订车单年份；
+再用有年份的车型（Test）走一遍确认不问。

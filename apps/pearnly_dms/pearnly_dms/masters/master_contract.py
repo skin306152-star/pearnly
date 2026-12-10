@@ -21,6 +21,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from pearnly_dms.masters.company_banks import PAYMENT_CHANNEL_BANKS, company_bank_label
 from pearnly_dms.booking.conversation.qa_util import car_label, find_row, row_name
+from pearnly_dms.masters.master_rows import car_manuyear, valid_manuyear
 
 SNAPSHOT_KEYS = (
     "place_books",
@@ -213,6 +214,9 @@ def reconcile(qa: dict, masters: Dict[str, Any], paints: Optional[List[list]]) -
         selected = answers.get(answer_key) or {}
         row = find_row(masters.get(master_key), str(selected.get("id") or ""))
         if row is None:
+            return _missing_result(updated, answer_key, snapshot, paints or [])
+        if answer_key == "car" and not car_manuyear(row) and not valid_manuyear(answers.get("manuyear")):
+            # 车型主档没有生产年份、员工也没填：退回重选车型（选车后会问年份），不带空值去 DMS。
             return _missing_result(updated, answer_key, snapshot, paints or [])
         current_label = label_fn(row)
         _change(changes, answer_key, str(selected.get(label_key) or ""), current_label)

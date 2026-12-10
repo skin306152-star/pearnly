@@ -222,6 +222,7 @@ class Booking:
     regis_name: str = ""
     payments: tuple = ()
     freebies: object = None
+    manuyear: str = ""
 
 
 class Recorder:

@@ -37,6 +37,7 @@ from pearnly_dms.booking.conversation import qa_cards as qa_cards
 from pearnly_dms.masters.advisor import resolve_operator_advisor
 from pearnly_dms.contracts.client_base import to_be_date
 from pearnly_dms.masters.master_contract import MasterSyncError
+from pearnly_dms.masters.master_rows import car_manuyear, valid_manuyear
 from pearnly_dms.ocr.ocr_service import resolve_dms_endpoint
 from pearnly_dms.line.out import send as _send
 from pearnly_dms.booking.conversation.qa_util import (
@@ -328,6 +329,16 @@ def _on_regis_name(tenant_id, line_user_id, qa, text, reply_token) -> None:
     send_step(tenant_id, line_user_id, qa, "pay_channel", reply_token)
 
 
+def _on_manuyear(tenant_id, line_user_id, qa, text, reply_token) -> None:
+    """车型主档没有生产年份时员工填的：同 DMS 原生校验，不合格重问。"""
+    year = valid_manuyear(text)
+    if not year:
+        send_step(tenant_id, line_user_id, qa, "manuyear", reply_token)
+        return
+    qa["answers"]["manuyear"] = year
+    _advance_answer(tenant_id, line_user_id, qa, "car", "paint", reply_token)
+
+
 def _on_slip_after(tenant_id, line_user_id, qa, text, reply_token) -> None:
     # 用户已声明有转账渠道：打 เงินสด 也不放行，必须先送凭证图才能看总结。
     _send(line_user_id, qa_cards.need_slip(), reply_token)
@@ -347,6 +358,7 @@ _TEXT_HANDLERS = {
     "term": _reask,
     "regis": _reask,
     "regis_name": _on_regis_name,
+    "manuyear": _on_manuyear,
     "pay_channel": _reask,
     "pay_dst": _reask,
     "pay_more": _reask,
@@ -387,7 +399,14 @@ def _pick_car(tenant_id, line_user_id, qa, value, reply_token) -> None:
     qa["answers"]["car"] = {"id": str(row[0]), "label": car_label(row), "display": car_display(row, names)}
     qa["car_freebies"] = booking_qa_sync.car_freebies(qa, str(row[0]))
     qa["answers"].pop("paint", None)
+    qa["answers"].pop("manuyear", None)  # 换车型就重新判断要不要问年份
     qa.pop("paint_snapshots", None)
+    if not car_manuyear(row):
+        # 车型主档没有生产年份：问员工一次（DMS 原生订车单可手填），填完再接着走原来的下一步。
+        qa["step"] = "manuyear"
+        _persist(tenant_id, line_user_id, qa)
+        send_step(tenant_id, line_user_id, qa, "manuyear", reply_token)
+        return
     _advance_answer(tenant_id, line_user_id, qa, "car", "paint", reply_token)
 
 

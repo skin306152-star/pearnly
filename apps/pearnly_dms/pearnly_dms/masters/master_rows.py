@@ -38,6 +38,23 @@ def parse_rows(elemname: str, text: str) -> Optional[List[List[Any]]]:
     return rows
 
 
+#: 车型下拉行（`txtcar`）里生产年份（`txtmanuyear`）的位置：行形 `[id, code, name, extra...]`，
+#: 生产年份是 extra 第 10 项（`client_ops` 填订车单时同一顺序）。
+CAR_MANUYEAR_EXTRA = 10
+
+
+def car_manuyear(row: Optional[list]) -> str:
+    """车型下拉行里的生产年份；没有这一列或为空返回 ""。"""
+    index = 3 + CAR_MANUYEAR_EXTRA
+    return str(row[index]).strip() if row and len(row) > index and row[index] is not None else ""
+
+
+def valid_manuyear(text: str) -> str:
+    """员工输入的生产年份：同 DMS 原生订车单校验（不能空、必须 4 位数字）。不合格返回 ""。"""
+    value = str(text or "").strip()
+    return value if len(value) == 4 and value.isascii() and value.isdigit() else ""
+
+
 def row_by_id(rows: Optional[List[list]], rid: str) -> Optional[list]:
     """按首列 id 命中一行；没有 → None。"""
     for row in rows or []:

@@ -44,6 +44,7 @@ def static_question(step, qa) -> Optional[Dict[str, Any]]:
         "car_search": qa_cards.ask_car(),
         "date": qa_cards.ask_date(date.today()),
         "regis_name": qa_cards.ask_regis_name(),
+        "manuyear": qa_cards.ask_manuyear(),
         "pay_channel": qa_cards.ask_pay_channel(qa.get("payments") or []),
         "pay_amount": qa_cards.ask_amount(qa_cards.PAY_LABELS.get(channel, "")),
         "pay_ref": booking_qa_transfer.channel_ref_question(qa),

@@ -307,6 +307,7 @@ def book_in_session(
             booking,
             delivery_date_be=str(answers.get("delivery_date_be") or booking.delivery_date_be),
             regis_name=str(answers.get("regis_name") or ""),
+            manuyear=str(answers.get("manuyear") or ""),
             payments=tuple(payments),
             freebies=car_freebies.wanted(qa),
         )

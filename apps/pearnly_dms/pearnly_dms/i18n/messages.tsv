@@ -261,6 +261,7 @@ Receiving bank — choose the bank the company received the money in	收款银�
 Booking location — choose below	订车地点 — 请在下方选择	สถานที่รับจอง — กรุณาเลือกด้านล่าง	予約受付場所 — 下から選択	dms.card.qa.TXT_ASK_PLACE
 Registered under — choose below	登记名义 — 请在下方选择	จดทะเบียนในนาม — กรุณาเลือกด้านล่าง	登録名義 — 下から選択	dms.card.qa.TXT_ASK_REGIS
 Registration name — tap Use name on card, or type another name	登记人姓名 — 请点击「使用证件上的姓名」，或输入其他姓名	ชื่อผู้จดทะเบียน — กรุณากด «ใช้ชื่อตามบัตร» หรือพิมพ์ชื่ออื่น	登録者名 — 「カードの氏名を使う」を押すか、別の氏名を入力	dms.card.qa.TXT_ASK_REGIS_NAME
+Model year — type 4 digits	生产年份 — 请输入 4 位数字	ปีที่ผลิต — กรุณาพิมพ์ตัวเลข 4 หลัก	年式 — 4 桁の数字を入力してください	dms.card.qa.TXT_ASK_MANUYEAR
 Send the deposit transfer slip now · If the customer paid in cash, type cash to skip this step	请发送订金转账凭证 · 如客户以现金支付，请输入「现金」跳过此步骤	กรุณาส่งสลิปโอนเงินจอง · หากลูกค้าชำระเป็นเงินสด กรุณาพิมพ์ เงินสด เพื่อข้ามขั้นตอนนี้	予約金の振込明細を送ってください · 現金払いの場合は 現金 と入力するとこの手順を飛ばせます	dms.card.qa.TXT_ASK_SLIP
 Sales terms — choose below	销售条件 — 请在下方选择	เงื่อนไขการขาย — กรุณาเลือกด้านล่าง	販売条件 — 下から選択	dms.card.qa.TXT_ASK_TERM
 Not all files were attached. Please add them in DMS.	部分附件上传失败，请在 DMS 中补充上传。	แนบไฟล์บางรายการไม่สำเร็จ กรุณาแนบเพิ่มในระบบ DMS	添付ファイルがすべて付いていません。DMS で追加してください。	dms.card.qa.TXT_ATTACH_FAIL

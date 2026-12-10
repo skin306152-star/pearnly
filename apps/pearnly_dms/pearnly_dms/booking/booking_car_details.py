@@ -35,8 +35,12 @@ def rows(qa: Dict[str, Any]) -> List[Dict[str, Any]]:
     car_id = str(((qa.get("answers") or {}).get("car") or {}).get("id") or "")
     cars = ((qa.get("master_snapshot") or {}).get("rows") or {}).get("cars") or []
     car = next((row for row in cars if str(row[0]) == car_id), [])
-    return [
-        _kv_row(_t(f"car.{name}"), str(car[index]))
-        for index, name in _FIELD_NAMES
-        if len(car) > index and car[index] not in (None, "")
-    ]
+    typed_year = str((qa.get("answers") or {}).get("manuyear") or "")
+    out = []
+    for index, name in _FIELD_NAMES:
+        value = car[index] if len(car) > index else None
+        if name == "year" and value in (None, "") and typed_year:
+            value = typed_year  # 车型主档没有、员工在 LINE 填的生产年份
+        if value not in (None, ""):
+            out.append(_kv_row(_t(f"car.{name}"), str(value)))
+    return out

@@ -285,6 +285,11 @@ def ask_regis_name() -> Dict[str, Any]:
     return _msg(qat("TXT_ASK_REGIS_NAME"), [_qr_item(qat("BTN_REGIS_NAME_CARD"), "qa:regisname:card")])
 
 
+def ask_manuyear() -> Dict[str, Any]:
+    """生产年份（车型主档没有时才问）：员工打 4 位数字。"""
+    return {"type": "text", "text": qat("TXT_ASK_MANUYEAR")}
+
+
 def ask_pay_channel(payments: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """只展示尚未使用的渠道；DMS 每个渠道只有一组固定字段。"""
     used = {str(payment.get("channel") or "") for payment in payments or []}
