@@ -50,7 +50,8 @@ def settings() -> dict:
         raise Unmet("缺环境变量：" + "、".join(missing))
     conf = {key: os.environ[name] for key, name in need.items()}
     conf.update(customer_name=os.environ.get("PEARNLY_ACC_DMS_CUSTOMER", ""), endpoint_id=os.environ.get("PEARNLY_ACC_DMS_ENDPOINT", ""),
-                car_id=os.environ.get("PEARNLY_ACC_DMS_CAR", "2"), freebies=[[pid, qty] for pid, qty in zip(EXPECT["ids"], EXPECT["qty"])])
+                car_id=os.environ.get("PEARNLY_ACC_DMS_CAR", "2"), manuyear=os.environ.get("PEARNLY_ACC_DMS_MANUYEAR", ""),
+                freebies=[[pid, qty] for pid, qty in zip(EXPECT["ids"], EXPECT["qty"])])
     return conf
 
 
@@ -77,6 +78,9 @@ def run(ctx):
         back = out.get("readback") or {}
         arrays = back.get("arrays") or {}
         ctx.check("读回单号一致", booking_no, back.get("docno"))
+        if conf.get("manuyear"):
+            # 车型主档没有生产年份：员工在 LINE 填的年份要原样进订车单（2026-12-10「改成问一次」）
+            ctx.check("读回生产年份 = 员工填的", conf["manuyear"], back.get("manuyear"))
         ctx.check("读回赠品商品 id（按顺序）", EXPECT["ids"], arrays.get("fbproductval[]"))
         ctx.check("读回赠品数量", numbers(EXPECT["qty"]), numbers(arrays.get("txtfbquantity[]")))
         ctx.check("读回赠品金额", numbers(EXPECT["amount"]), numbers(arrays.get("txtfbamount[]")))
