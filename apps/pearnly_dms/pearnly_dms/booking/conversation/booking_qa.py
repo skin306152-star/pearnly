@@ -382,7 +382,7 @@ def _pick_master(
 def _pick_car(tenant_id, line_user_id, qa, value, reply_token) -> None:
     rows = booking_qa_sync.masters(tenant_id, line_user_id, qa, "cars", persist=_persist)
     row = find_row(rows, value)
-    if row is None:
+    if row is None or not car_manuyear(row):  # 旧卡片上的车型按钮也不放过没填生产年份的车
         _reask(tenant_id, line_user_id, qa, "", reply_token)
         return
     names = (qa.pop("car_search", None) or {}).get("names") or booking_qa_sync.car_names(qa)  # 选完即清命中集

@@ -140,7 +140,7 @@ class GroupedSyncTests(unittest.TestCase):
             self.assertFalse(sync.refresh('ep', dataset='customers', request_id='id')['ok'])
         line = logs.output[0]
         self.assertIn('reason=DMS snapshot incomplete: invalid customer page', line)
-        self.assertIn('customers_phase=list customers_count=15600 customers_listed=0', line)
+        self.assertIn('customers_step_start_phase=list customers_step_start_count=15600 customers_step_start_listed=0', line)
         self.assertIn('catalogue_done=True', line)
         self.published.assert_not_called()
 

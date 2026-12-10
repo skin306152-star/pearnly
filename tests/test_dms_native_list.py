@@ -81,7 +81,7 @@ def sales_rows(ids):
 
 
 class SalesSearchTests(unittest.TestCase):
-    """菜单 5 的销售查询：半页不能被当成"最后一页"悄悄少给结果。"""
+    """菜单 5 的销售查询：每页 100；半页不能被当成"最后一页"悄悄少给结果。"""
 
     def setUp(self):
         stubs = {name: types.ModuleType(name) for name in (
@@ -108,19 +108,21 @@ class SalesSearchTests(unittest.TestCase):
             return body
         return types.SimpleNamespace(_post_text=post), calls
 
-    def test_a_cut_page_is_reread_in_small_pages(self):
+    def test_a_cut_page_is_an_error_not_a_short_answer(self):
+        # 不拆小页补读：这张表按用户选的列排序，小页与整页顺序对不上时没有原生计数可核对。
         client, calls = self.client()
-        rows, more = self.sales._field_page(client, "booking_no", "1", "1", "BK", 200, 1)
-        self.assertEqual(len(rows), 130)
-        self.assertFalse(more)
-        self.assertEqual(calls, [(100, 1), (25, 1), (25, 2), (25, 3), (25, 4), (100, 2)])
-
-    def test_a_small_page_still_cut_is_an_error_not_a_short_answer(self):
-        client, _ = self.client(cut_small=True)
         with self.assertRaises(Exception) as raised:
             self.sales._field_page(client, "booking_no", "1", "1", "BK", 200, 1)
         self.assertEqual(getattr(raised.exception, "error_code", None), "ERR_DMS_TECHNICAL")
+        self.assertEqual(calls, [(100, 1)])
 
+    def test_whole_pages_are_read_at_the_native_page_size(self):
+        client, calls = self.client()
+        client._post_text = lambda path, data, post=client._post_text: (
+            sales_rows(self.ids[(int(data["sdtpage"]) - 1) * 100:int(data["sdtpage"]) * 100]))
+        rows, more = self.sales._field_page(client, "booking_no", "1", "1", "BK", 200, 1)
+        self.assertEqual(len(rows), 130)
+        self.assertFalse(more)
 
 if __name__ == "__main__":
     unittest.main()

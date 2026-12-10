@@ -532,7 +532,7 @@ def _apply_customers(client, events, *, endpoint, expected_scope, retry=()):
             store.verified_customer(endpoint, cid, fields, expected_scope=expected_scope)
         except Exception as exc:
             # 原因：采集器的固定短语（`DmsClientError`）或"没认出"；其它异常只记类名，不记客户字段。
-            reason = (str(exc) if isinstance(exc, (DmsClientError, LookupError)) else type(exc).__name__)
+            reason = str(exc) if isinstance(exc, DmsClientError) else type(exc).__name__
             logger.warning("[dms changes] 客户代码 %s 这一轮补不上（读档账号看不到、读取失败或代码已改），"
                            "之后再试，过期交凌晨全量：%s", target, " ".join(reason.split())[:200])
             unresolved.append(target)

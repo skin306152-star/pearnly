@@ -115,14 +115,14 @@ def refresh(endpoint, *, request_id=None, dataset="directory", params=None):
             if code == "ERR_DMS_SNAPSHOT_INCOMPLETE":
                 store.checkpoint(endpoint, None, dataset=dataset, expected_scope=expected)
             # 留痕：只记计数、阶段和采集器的原因短语，不记响应体、也不记客户字段。
-            # `catalogue_*` 是基础目录树；客户组另记客户这一步开始时读到哪里（`customers_*`）。
+            # `catalogue_*` 是基础目录树；客户组另记客户这一步**开始时**读到哪里（`customers_step_start_*`）。
             # 2026-12-10：以前只打印目录树，`done=True seconds=4.x` 被误读成"客户列表 5 秒就失败"，
             # 真正的原因（`raw_error`）没有落日志，ris 的客户组因此静默失败了 47 天。
             tree = (checkpoint or {}).get("tree") or {}
             logger.warning(
                 "DMS snapshot read failed dataset=%s endpoint=%s code=%s reason=%s "
-                "catalogue_phase=%s catalogue_done=%s catalogue_requests=%s customers_phase=%s "
-                "customers_count=%s customers_listed=%s customers_detailed=%s resumes=%s",
+                "catalogue_phase=%s catalogue_done=%s catalogue_requests=%s customers_step_start_phase=%s "
+                "customers_step_start_count=%s customers_step_start_listed=%s customers_step_start_detailed=%s resumes=%s",
                 dataset, endpoint, code, " ".join(str(result.get("raw_error") or "").split())[:300],
                 tree.get("phase"), tree.get("done"), (tree.get("usage") or {}).get("requests"),
                 customer_progress.get("phase"), customer_progress.get("count"),
