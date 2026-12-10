@@ -145,3 +145,12 @@ DMS 从 10-22 起列表接口（`<模块>/component/showdata.php`）出现两种
 4. Error Log 里没有新的「DMS <组> read failed」；之后再失败，能直接看到组名和原因。
 5. 同步日志里看客户组和地址组是否出现过小页重读（`customers_*` 进度正常推进、没有 `truncated by DMS`）。
 6. LINE 查重：抽 3 个之前缺的编号，用证号查重能查到（只读，测试操作员）。
+
+## 5. 上线安排（用户 12-10「测完当晚单独上线吧」，主会话审定计划）
+
+- testdms 实测通过后，同步修复与问一次生产年份（`pearnly/dms-ask-manuyear`）依次合入 main（一次一个，后合的先变基重跑）。
+- 合入按原子锁 `~/pearnly-devtools/merge.lock`（`mkdir` 成功才算占到，写 owner，合完删）与 `merge.next` 排队；CC 1.12.27 也可能同晚合入，谁后合谁变基重跑。
+- 部署走标准 `scripts/production/deploy.sh`（方案 A，所有闸照走）：先 `--dry-run`；ERP / Cowork 同镜像各进 2–3 分钟维护（主会话同意）。
+  部署前确认 main 上除这两条与 `b9f2ee10b` 外没有别的未部署应用改动（1.12.27 若先合，只动 `companion/`，deploy 不发 CC，照常走并写进发布记录）。
+  维护期间真实租户若有 CC 写入在跑，照 deploy.sh 自身的等待规矩，不强切。
+- 上线后回读与当晚 03:00 后一次只读核对见第 4 节。
