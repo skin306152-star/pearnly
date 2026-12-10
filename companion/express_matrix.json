@@ -228,6 +228,6 @@
   }
  },
  "expected_fail_why": {
-  "b62": "T7ASIAFC / T8ASIAFC / T9ASIAFC 三本的物料组科目 1140-02 不在科目表：新旧写法都按规矩拒写、原因相同（ITEM_GROUP_ACCOUNT_MISSING）；盘点：T7ASIAFC / T8ASIAFC / T9ASIAFC / T7TUCL20 / T8TUCL 五本的盘点科目 5110-00 不能记账，新旧写法都按规矩拒写、原因相同（ACCOUNT_NOT_POSTABLE），12-04、12-10、12-11 三轮一致"
+  "b62": "T7ASIAFC / T8ASIAFC / T9ASIAFC 三本的物料组科目 1140-02 不在科目表：新旧写法都按规矩拒写、原因相同（ITEM_GROUP_ACCOUNT_MISSING）；盘点：T7ASIAFC / T8ASIAFC / T9ASIAFC / T7TUCL20 / T8TUCL 五本的盘点科目 5110-00 不能记账，新旧写法都按规矩拒写、原因相同（ACCOUNT_NOT_POSTABLE），12-04、12-10、12-11 三轮一致；用户看到的是明确原因：ERP 网页待处理 / 单据页、LINE、CC 对话同一句 express.error.ACCOUNT_NOT_POSTABLE「所选科目在 Express 中不能记账，请另选科目」（盘点科目来自账套设置，「所选 / 另选」措辞不贴切，记已知问题）"
  }
 }
