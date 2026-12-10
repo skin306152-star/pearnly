@@ -122,6 +122,59 @@ class _Usage:
             _fail("address response budget exceeded")
 
 
+#: 整页被 DMS 截断时，同一段按这个页长重读（必须整除 `page_size`，偏移才对得齐）。
+#: 2026-12-10 ris：邮编表每页 100 行时第 21 页渲染到一半断掉，最后一行只剩半截；客户列表同样
+#: （`snapshot_reader.REFILL_PAGE_SIZE`）。同一段按每页 25 行读是完整的。
+REFILL_PAGE_SIZE = 25
+
+
+def _page(client, kind, limits, usage, size, page, expected):
+    """读一页并解析。被对方截断（行形状不对、行数少于这一页该有的）返回 None，交调用方重读；
+    传输失败、被拒、非文本仍然直接失败。"""
+    usage.requests += 1
+    if usage.requests > limits.max_requests:
+        _fail("address request budget exceeded")
+    try:
+        body = client._post_text(kind + "/component/showdata.php",
+                                 {**LIST_PARAMS, "sdtamt": str(size), "sdtpage": str(page)})
+    except Exception:
+        _fail("address list transport failed")
+    if not isinstance(body, str):
+        _fail("non-text address response")
+    usage.note(len(body.encode("utf-8")))
+    if body.lstrip().startswith("err::"):
+        _fail("native address read rejected")
+    try:
+        page_rows = _rows(body, kind)
+    except DmsClientError:
+        if not body.lstrip().startswith("dt::"):
+            raise
+        return None
+    if len(page_rows) < expected:
+        return None
+    return page_rows
+
+
+def _refill(client, kind, limits, usage, page, total, expected):
+    """被截断的一页拆成小页重读；小页也不完整就整代失败。"""
+    size = limits.page_size
+    if size <= REFILL_PAGE_SIZE or size % REFILL_PAGE_SIZE:
+        _fail("address page shorter than its native count")
+    rows = []
+    per_page = size // REFILL_PAGE_SIZE
+    for small in range((page - 1) * per_page + 1, page * per_page + 1):
+        small_expected = min(REFILL_PAGE_SIZE, total - (small - 1) * REFILL_PAGE_SIZE)
+        if small_expected <= 0:
+            break
+        found = _page(client, kind, limits, usage, REFILL_PAGE_SIZE, small, small_expected)
+        if found is None or len(found) != small_expected:
+            _fail("address page truncated by DMS")
+        rows.extend(found)
+    if len(rows) != expected:
+        _fail("address page shorter than its native count")
+    return rows
+
+
 def fetch_table(client, kind, limits, usage):
     """整张表：先取原生总数，再按页读满。
 
@@ -152,21 +205,10 @@ def fetch_table(client, kind, limits, usage):
     while len(rows) < total:
         if page > limits.max_pages:
             _fail("address page budget exceeded")
-        usage.requests += 1
-        if usage.requests > limits.max_requests:
-            _fail("address request budget exceeded")
-        try:
-            body = client._post_text(kind + "/component/showdata.php",
-                                     {**LIST_PARAMS, "sdtamt": str(limits.page_size),
-                                      "sdtpage": str(page)})
-        except Exception:
-            _fail("address list transport failed")
-        if not isinstance(body, str):
-            _fail("non-text address response")
-        usage.note(len(body.encode("utf-8")))
-        if body.lstrip().startswith("err::"):
-            _fail("native address read rejected")
-        page_rows = _rows(body, kind)
+        expected = min(limits.page_size, total - (page - 1) * limits.page_size)
+        page_rows = _page(client, kind, limits, usage, limits.page_size, page, expected)
+        if page_rows is None:
+            page_rows = _refill(client, kind, limits, usage, page, total, expected)
         if not page_rows:
             _fail("address table ended before its native count")
         for identity, cells in page_rows:

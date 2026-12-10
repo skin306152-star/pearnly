@@ -416,24 +416,11 @@ def _customer_ids(client, budget):
         _too_large("customer page limit reached before end")
     ids, seen = [], set()
     for page in range(1, page_count + 1):
-        body = client._post_text("cus/component/showdata.php", {
-            "sdtamt": str(budget.limits.page_size), "sdtpage": str(page), "sd": "",
-            "selcolsort": "1", "selcolsorttype": "1",
-        })
-        parser = _IdentitySearchRows()
-        parser.feed(body)
-        parser.close()
-        if (parser.invalid or parser.depth
-                or len(parser.ids) != len(re.findall(r"\bdata-val\s*=", body, re.I))
-                or not body.lstrip().startswith("dt::") or not parser.ids):
-            _fail("invalid customer list")
-        expected = min(budget.limits.page_size, count - len(ids))
-        if len(parser.ids) != expected:
-            _fail("customer page does not match native count")
-        if len(set(parser.ids)) != len(parser.ids) or seen.intersection(parser.ids):
+        rows, _index = _customer_page(client, budget, count, page)
+        if seen.intersection(rows):
             _fail("customer page repeats")
-        seen.update(parser.ids)
-        ids.extend(parser.ids)
+        seen.update(rows)
+        ids.extend(rows)
     if _customer_count(client, budget) != count:
         _fail("customer count changed during collection")
     return ids
@@ -588,19 +575,53 @@ def start_customers(client, *, extra_customer_ids=(), limits=None):
     return _collect(client, begin, limits)
 
 
-def _customer_page(client, budget, count, page):
+#: 整页被 DMS 截断时，同一段按这个页长重读（必须整除 `page_size`，偏移才对得齐）。
+#: 2026-12-10 ris：客户列表每页 100 行时有 7 页渲染到第 25 行就断了（HTML 不闭合，只回 24 行），
+#: 共少 532 个客户，客户组从 10-22 起每晚在列表阶段失败；同一段按每页 25 行读，4 页都完整，
+#: 整表 15,911 个一个不少、无重复。
+REFILL_PAGE_SIZE = 25
+
+
+def _list_rows(client, size, page):
+    """原生客户列表的一页：`(编号, 页面完整吗, 正文)`。完整 = `dt::` 开头、标签闭合、行与 data-val 一一对应。"""
     body = client._post_text("cus/component/showdata.php", {
-        "sdtamt": str(budget.limits.page_size), "sdtpage": str(page), "sd": "",
+        "sdtamt": str(size), "sdtpage": str(page), "sd": "",
         "selcolsort": "1", "selcolsorttype": "1"})
     parser = _IdentitySearchRows()
     parser.feed(body)
     parser.close()
-    expected = min(budget.limits.page_size, count - (page - 1) * budget.limits.page_size)
-    if (expected <= 0 or parser.invalid or parser.depth or not body.lstrip().startswith("dt::")
-            or len(parser.ids) != expected or len(set(parser.ids)) != expected
-            or len(parser.ids) != len(re.findall(r"\bdata-val\s*=", body, re.I))):
+    whole = (not parser.invalid and not parser.depth and body.lstrip().startswith("dt::")
+             and len(parser.ids) == len(re.findall(r"\bdata-val\s*=", body, re.I))
+             and len(set(parser.ids)) == len(parser.ids))
+    return parser.ids, whole, body
+
+
+def _customer_page(client, budget, count, page):
+    size = budget.limits.page_size
+    expected = min(size, count - (page - 1) * size)
+    if expected <= 0:
         _fail("invalid customer page")
-    return parser.ids, _index_rows(client, body, parser.ids)
+    ids, whole, body = _list_rows(client, size, page)
+    if whole and len(ids) == expected:
+        return ids, _index_rows(client, body, ids)
+    # 这一页被对方截断：同一段拆成小页重读，每个小页仍要完整、对得上原生计数，否则整代失败。
+    if size <= REFILL_PAGE_SIZE or size % REFILL_PAGE_SIZE:
+        _fail("invalid customer page")
+    ids, index = [], {}
+    per_page = size // REFILL_PAGE_SIZE
+    for small in range((page - 1) * per_page + 1, page * per_page + 1):
+        small_expected = min(REFILL_PAGE_SIZE, count - (small - 1) * REFILL_PAGE_SIZE)
+        if small_expected <= 0:
+            break
+        rows, whole, body = _list_rows(client, REFILL_PAGE_SIZE, small)
+        if not whole or len(rows) != small_expected:
+            _fail("customer page truncated by DMS")
+        ids.extend(rows)
+        found = _index_rows(client, body, rows)
+        index = None if index is None or found is None else {**index, **found}
+    if len(ids) != expected or len(set(ids)) != expected:
+        _fail("invalid customer page")
+    return ids, index
 
 
 def _index_rows(client, body, ids):

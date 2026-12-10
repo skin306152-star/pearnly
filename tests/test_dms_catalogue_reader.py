@@ -212,6 +212,31 @@ class CatalogueTests(unittest.TestCase):
                 transport.override = lambda path, data, body: value if path == "car/component/showdata.php" and "sdtamt" in data else body
                 self.rejected(client)
 
+    def test_a_page_the_dms_cuts_short_is_reread_in_small_pages(self):
+        # 2026-12-10 ris：DMS 列表每页 100 行时有的页渲染到一半断掉（HTML 不闭合）；同一段按 25 行读是完整的。
+        ids = [str(n) for n in range(1, 151)]
+        for cut_small in (False, True):
+            with self.subTest(cut_small=cut_small):
+                client, transport = setup(records={"car": ids})
+
+                def cut(path, data, body):
+                    if path == "car/component/showdata.php" and (
+                            (data.get("sdtamt"), data.get("sdtpage")) == ("100", "1")
+                            or (cut_small and (data.get("sdtamt"), data.get("sdtpage")) == ("25", "2"))):
+                        return body[:len(body) // 2]
+                    return body
+                transport.override = cut
+                limits = CatalogueLimits(page_size=100, max_pages=100, max_rows=50000, max_requests=5000,
+                                         max_seconds=30)
+                if cut_small:
+                    self.rejected(client, limits=limits, nodes=50)
+                    continue
+                state = collect(client, limits=limits, nodes=50)
+                self.assertEqual(list(state["data"]["catalogues"]["car"]), ids)
+                small = sorted({data["sdtpage"] for path, data in transport.calls
+                                if path == "car/component/showdata.php" and data.get("sdtamt") == "25"})
+                self.assertEqual(small, ["1", "2", "3", "4"])
+
     def test_final_changed_count_or_ids_rejected(self):
         for changed_count in (True, False):
             with self.subTest(changed_count=changed_count):

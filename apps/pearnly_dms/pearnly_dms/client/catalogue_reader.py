@@ -16,7 +16,7 @@ import time
 
 from pearnly_dms.client.catalogue_schema import REGISTRY as VEHICLES
 from pearnly_dms.client.client_intake import _IdentitySearchRows
-from pearnly_dms.client.snapshot_reader import SnapshotLimits, _fail, _retry, _too_large
+from pearnly_dms.client.snapshot_reader import REFILL_PAGE_SIZE, SnapshotLimits, _fail, _retry, _too_large
 from pearnly_dms.contracts.client_base import DmsClientError
 
 VERSION = 1
@@ -420,7 +420,7 @@ def advance_catalogues(client, state, limits=None, max_nodes=20):
     kinds = list(registry)
     allowed = {kind + suffix for kind in kinds for suffix in ("/form.php", "/component/showdata.php")}
 
-    def read(kind, form=False, identity=None, page=None):
+    def read(kind, form=False, identity=None, page=None, size=None):
         path = kind + ("/form.php" if form else "/component/showdata.php")
         if path not in allowed:
             _fail("unexpected catalogue endpoint")
@@ -431,7 +431,7 @@ def advance_catalogues(client, state, limits=None, max_nodes=20):
                 _fail("unexpected singleton list request")
             params = dict(LIST_PARAMS)
             if page is not None:
-                params.update(sdtamt=str(policy["page_size"]), sdtpage=str(page))
+                params.update(sdtamt=str(size or policy["page_size"]), sdtpage=str(page))
         usage["requests"] += 1
         if usage["requests"] > policy["max_requests"]:
             _too_large("catalogue total request budget exceeded")
@@ -511,7 +511,24 @@ def advance_catalogues(client, state, limits=None, max_nodes=20):
             expected = min(policy["page_size"], value - offset)
             if expected <= 0:
                 _fail("catalogue checkpoint page exceeds count")
-            got = _page_ids(read(kind, page=page), expected); reads += 1
+            try:
+                got = _page_ids(read(kind, page=page), expected)
+            except DmsClientError as exc:
+                # 整页被 DMS 截断（`snapshot_reader.REFILL_PAGE_SIZE`）：同一段拆成小页重读，
+                # 小页也不完整才算失败。只换读法，不放宽校验。
+                size = policy["page_size"]
+                if exc.error_code != "ERR_DMS_SNAPSHOT_INCOMPLETE" or size <= REFILL_PAGE_SIZE \
+                        or size % REFILL_PAGE_SIZE:
+                    raise
+                got, per_page = [], size // REFILL_PAGE_SIZE
+                for small in range((page - 1) * per_page + 1, page * per_page + 1):
+                    small_expected = min(REFILL_PAGE_SIZE, value - (small - 1) * REFILL_PAGE_SIZE)
+                    if small_expected <= 0:
+                        break
+                    got.extend(_page_ids(read(kind, page=small, size=REFILL_PAGE_SIZE), small_expected))
+                if len(got) != expected or len(set(got)) != expected:
+                    _fail("catalogue page is incomplete or repeated")
+            reads += 1
             usage["rows"] += len(got)
             if phase == "collect":
                 if set(got) & set(ids):

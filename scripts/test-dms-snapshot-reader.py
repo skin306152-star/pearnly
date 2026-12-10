@@ -536,6 +536,48 @@ class ManualCustomerChunks(unittest.TestCase):
             for _ in range(10):
                 stage = advance_customers(self.client, stage, max_nodes=1, limits=LIMITS)
 
+    def truncate_page(self, size, page, *, also_small=False):
+        """DMS 真实的截断形状（2026-12-10 ris，脱敏）：渲染到第 24 行中途断掉，HTML 不闭合。"""
+        ids = self.transport.ids
+
+        def body(data):
+            amount, number = int(data["sdtamt"]), int(data["sdtpage"])
+            rows = ids[(number - 1) * amount:number * amount]
+            if (amount, number) == (size, page) or (also_small and amount == 25 and number == (page - 1) * 4 + 2):
+                cut = rows[23]
+                return (customer_page(rows[:23]) + f'<div data-val="{cut}" onclick="ctllistdata(this);">'
+                        f'<div class="detaildata"><div><p>-</p><p>Synthetic {cut}</p></div><div><p>-</p></div>')
+            if number == 1:
+                self.transport.list_pass += 1
+            return customer_page(rows)
+        self.transport.overrides["cus/component/showdata.php"] = body
+
+    def list_ids(self, limits):
+        from pearnly_dms.client.snapshot_reader import start_customers, advance_customers
+        stage = start_customers(self.client, limits=limits)
+        while stage["phase"] == "list":
+            stage = advance_customers(self.client, stage, max_nodes=1, limits=limits)
+        return stage
+
+    def test_a_page_the_dms_cuts_short_is_reread_in_small_pages(self):
+        limits = replace(LIMITS, page_size=100, max_pages=10)
+        self.transport.ids = ["C%d" % n for n in range(1, 251)]
+        self.truncate_page(100, 2)
+        stage = self.list_ids(limits)
+        self.assertEqual(stage["ids"], self.transport.ids)
+        self.assertEqual(set(stage["index"]), set(self.transport.ids))
+        small = [int(data["sdtpage"]) for path, data in self.transport.calls
+                 if path == "cus/component/showdata.php" and data.get("sdtamt") == "25"]
+        self.assertEqual(small, [5, 6, 7, 8], "only the cut page is reread, as four pages of 25")
+
+    def test_a_small_page_still_cut_short_fails_the_generation(self):
+        limits = replace(LIMITS, page_size=100, max_pages=10)
+        self.transport.ids = ["C%d" % n for n in range(1, 251)]
+        self.truncate_page(100, 2, also_small=True)
+        with self.assertRaises(DmsClientError) as raised:
+            self.list_ids(limits)
+        self.assertIn("customer page truncated by DMS", str(raised.exception))
+
     def test_masters_do_not_read_customer_or_address_lists(self):
         from pearnly_dms.client.snapshot_reader import collect_masters
         result = collect_masters(self.client, bank_masters=BANKS, limits=LIMITS)

@@ -172,6 +172,34 @@ class ReaderTests(unittest.TestCase):
         tree, tables, usage = read(client, GeoListLimits())
         self.assertTrue(all(len(rows) for rows in tables.values()))
 
+    def cut_client(self, *, cut_small=False):
+        """DMS 真实的截断形状（2026-12-10 ris 邮编表第 21 页，脱敏）：渲染到一半断掉，最后一行只剩半截。"""
+        tables = synthetic()
+        tables["provinces"] = [("P%d" % n, ["จังหวัด%d" % n]) for n in range(1, 251)]
+        client = FakeClient(tables)
+        original = client._post_text
+
+        def post(path, params):
+            body = original(path, params)
+            size, page = params.get("sdtamt"), params.get("sdtpage")
+            if (size, page) == ("100", "2") or (cut_small and (size, page) == ("25", "6")):
+                return body[:body.rindex('<div class="statuscf">') - 40]
+            return body
+        client._post_text = post
+        return client
+
+    def test_a_page_the_dms_cuts_short_is_reread_in_small_pages(self):
+        client = self.cut_client()
+        rows = fetch_table(client, "provinces", GeoListLimits(), _usage())
+        self.assertEqual([identity for identity, _ in rows], ["P%d" % n for n in range(1, 251)])
+        small = [params["sdtpage"] for kind, params in client.calls if params.get("sdtamt") == "25"]
+        self.assertEqual(small, ["5", "6", "7", "8"])
+
+    def test_a_small_page_still_cut_short_fails_the_generation(self):
+        with self.assertRaises(DmsClientError) as caught:
+            fetch_table(self.cut_client(cut_small=True), "provinces", GeoListLimits(), _usage())
+        self.assertIn("address page truncated by DMS", str(caught.exception))
+
     def test_page_size_outside_the_native_bound_is_rejected(self):
         for value in (0, 101, 500):
             with self.subTest(page_size=value), self.assertRaises(ValueError):
