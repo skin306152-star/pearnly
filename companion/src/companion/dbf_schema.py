@@ -44,7 +44,7 @@ READ_BUDGET_CALLS = 200
 READ_BUDGET_BYTES = 16 * 1024 * 1024
 # 本来就要整读的用途：docno（发号播种 / 重播，每本账套每类一次，按栏块读）、repair（补齐查漏，只在有嫌疑且索引用不了时）、
 # new-code（新建主档发新码要看全部已用的码，按栏块读）、snapshot（按需请求先把表复制到本机再读，不在写单路上）
-EXPECTED_PURPOSES = ("docno", "repair", "new-code", "snapshot", "precheck")   # precheck：代录开工前一批核一次重复的对方单号（按栏块读单头两栏）
+EXPECTED_PURPOSES = ("docno", "repair", "new-code", "snapshot", "precheck", "report", "history")   # report：主档上报的库存指纹；history：按需主档请求里的历史口径   # precheck：代录开工前一批核一次重复的对方单号（按栏块读单头两栏）
 METER: dict = {}   # (表, 打开它的模块, 用途) → [读次数, 字节, 文件大小]
 _METER_LOCK = _threading.Lock()
 _purpose: "_cvars.ContextVar[str]" = _cvars.ContextVar("pearnly_read_purpose", default="")
@@ -264,6 +264,17 @@ class reuse_reads:
 # 测试（tests/test_express_matrix.py）核对：这里登记到的入口与覆盖登记表（companion/express_matrix.json）一一对应，
 # 写单派发与按需请求里读账套的处理函数都必须是登记过的入口——新入口不登记进不来。
 from .express_entry import ENTRIES, current_entry, entry  # noqa: E402,F401  入口登记（不依赖 dbf 的小模块，这里转出）
+
+
+def reuse_value(key: tuple, compute):
+    """入口一次调用内按 ``key`` 只算一次（例：凭证头里 CC 写的凭证号集合，键带文件大小与修改时间）；不在入口里照常每次算。"""
+    cache = _reuse.get()
+    if cache is None:
+        return compute()
+    key = ("value",) + tuple(key)
+    if key not in cache:
+        cache[key] = compute()
+    return cache[key]
 
 
 def reuse_clear() -> None:

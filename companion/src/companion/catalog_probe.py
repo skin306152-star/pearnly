@@ -189,6 +189,23 @@ def has_department(account_dir, code: str):
         return None
 
 
+def _head_records(account_dir, name: str, limit: int):
+    """前 ``limit`` 行里的非删除记录：这一段一次预取进内存（登记用途 ``report``），不逐行隔网读（12-10：BIGA 上逐行读 10 万次往返 111 秒）；
+    软删行多、要读过这一段时其余照常读。"""
+    t = _open_ro(account_dir, name)
+    if t is None:
+        return
+    try:
+        with S.purpose("report"):
+            S.prefetch(t, 0, limit)
+            for i in range(len(t)):
+                r = t[i]
+                if not dbf.is_deleted(r):
+                    yield r
+    finally:
+        t.close()
+
+
 def probe_stcrd_fingerprint(account_dir) -> Tuple[int, int]:
     """STCRD → (stcrd_lines, stcrd_lines_moving_stock)。moving = 有真实库存影响的明细行。"""
     lines, moving, _locations = _scan_stcrd(account_dir)
@@ -204,7 +221,7 @@ def _scan_stcrd(account_dir) -> Tuple[int, int, set]:
     lines = 0
     moving = 0
     locations: set = set()
-    for r in _iter_records(account_dir, "STCRD"):
+    for r in _head_records(account_dir, "STCRD", _MAX_STCRD_SCAN):
         lines += 1
         if not S.stcrd_no_stock_impact(r):
             moving += 1

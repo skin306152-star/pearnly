@@ -20,6 +20,7 @@ from pathlib import Path
 
 import dbf
 
+from . import cdx_lookup
 from . import dbf_schema as S
 from . import express_read
 from .logger import get_logger
@@ -75,10 +76,20 @@ def _scan(folder: Path, table: str, docnums: set) -> dict | None:
             # 超过这个请求的时限（12-10 极端测试同类：退货 ARTRN 逐行读 4–6 分钟）。删掉的行、作废的行与表里没有这个号同样是 gone
             # （check 里查不到即 gone），所以只认「未删、没作废」的为 present，结论与逐行读一致。
             status = ["DOCSTAT"] if "DOCSTAT" in [name.upper() for name in opened.field_names] else []
-            for row in S.field_rows(opened, ["DOCNUM", *status], live_only=True):
-                number = _key(row["DOCNUM"])
-                if number in docnums and not (status and _key(row["DOCSTAT"]) == VOIDED):
-                    found[number] = PRESENT
+
+            def live(rows):   # 两种读法都只给未删行（索引带 live=True、按栏读带 live_only）
+                for row in rows:
+                    number = _key(row["DOCNUM"])
+                    if number in docnums and not (status and _key(row["DOCSTAT"]) == VOIDED):
+                        found[number] = PRESENT
+
+            # 先按 DOCNUM 索引只读点名的那几行（12-10：按栏整读 ARTRN 也要 90 MB）；索引里没找到的号（多半真被删了，也可能大小写不同）
+            # 再按栏整读确认一次——结论与整读一致，只在有单不在时才整读
+            hits = cdx_lookup.find_many(folder, table, "DOCNUM", sorted(docnums))
+            if hits is not None:
+                live(cdx_lookup.records(opened, sorted({n for numbers in hits.values() for n in numbers}), live=True))
+            if hits is None or set(docnums) - set(found):
+                live(S.field_rows(opened, ["DOCNUM", *status], live_only=True))
         finally:
             opened.close()
     except Exception as error:  # 表被锁、坏了：这一边整体核不了

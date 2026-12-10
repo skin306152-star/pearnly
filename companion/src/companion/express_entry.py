@@ -23,12 +23,11 @@ class entry:
         def run(*args, **kwargs):
             token = _entry.set(self.name) if not _entry.get() else None
             try:
-                if self.write:
-                    from .dbf_schema import reuse_reads
+                # 每个入口一次调用里同一份大表只读一次（写单入口写盘即清；只读入口整次有效，12-10：主档上报把科目表整读了 190 次）
+                from .dbf_schema import reuse_reads
 
-                    with reuse_reads():
-                        return func(*args, **kwargs)
-                return func(*args, **kwargs)
+                with reuse_reads():
+                    return func(*args, **kwargs)
             finally:
                 if token is not None:
                     _entry.reset(token)

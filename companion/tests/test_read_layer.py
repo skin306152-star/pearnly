@@ -205,3 +205,32 @@ def test_small_tables_are_read_into_memory_too(tmp_path, monkeypatch):
     before = S.meter_snapshot()
     _readall(path)   # 直接逐行读一张小表：300 次往返照样超预算
     assert S.over_budget(before)
+
+
+def test_one_entry_call_reads_a_table_file_once_however_often_it_is_opened(tmp_path, metered):
+    """入口一次调用内同一份表文件只读一次（12-10：主档上报把科目表整读了 190 次）；入口外照常每次读。"""
+    path = _table(tmp_path, 300)
+
+    def scan():
+        t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+        t.open(dbf.READ_ONLY)
+        try:
+            return len(list(S.live_rows(t)))
+        finally:
+            t.close()
+
+    try:
+        @S.entry("test_read_entry")
+        def report():
+            return [scan() for _ in range(5)]
+
+        before = S.meter_snapshot()
+        assert report() == [300] * 5
+        inside = sum(c["bytes"] for c in S.meter_since(before).values())
+    finally:
+        S.ENTRIES.pop("test_read_entry", None)   # 只为这条测试登记，别留给入口一致性测试
+    before = S.meter_snapshot()
+    for _ in range(5):
+        scan()
+    outside = sum(c["bytes"] for c in S.meter_since(before).values())
+    assert outside >= 5 * path.stat().st_size and inside < 2 * path.stat().st_size

@@ -89,6 +89,7 @@ def _scan(f, start, count, hlen, rlen, fields, found, ours=frozenset()) -> None:
             found.setdefault(get("SUPCOD"), set()).add(CLAIMED if get("FLGVAT") in _CLAIM_PRICE_TYPES else EXPENSED)
 
 
+@S.purpose("history")   # 历史口径：首次整读、之后只读新增行（ADR-029 登记用途）
 def history(account_dir) -> Dict[str, str]:
     """{供应商代码: 口径串}（只含有历史的）。表不在、读不了回 {}。"""
     path = _table(account_dir, "APTRN")

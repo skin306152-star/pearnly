@@ -142,6 +142,7 @@ def _scan(f, start: int, count: int, hlen: int, rlen: int, fields: dict, found: 
             found.setdefault(code, set()).add(value)
 
 
+@S.purpose("history")   # 历史口径：首次整读、之后只读新增行（ADR-029 登记用途）
 def history(account_dir, side: Tuple[str, str] = PURCHASE) -> Dict[str, str]:
     """{对方代码: 口径串}（只含有历史的）。``side``：:data:`PURCHASE`（APTRN 赊购单，按供应商）或 :data:`SALES`（ARTRN 赊销单，
     按客户）。表不在、读不了回 {}（当作整本没有历史）。"""

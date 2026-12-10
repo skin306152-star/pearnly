@@ -88,7 +88,16 @@ def resolve(account_dir, *, stored: Callable[[], str] = _stored) -> str:
 def cc_vouchers(account_dir) -> set:
     """CC 写的单的全部凭证号（整表按字节快读，:func:`_scan_cc_vouchers`）：凭证头 ``GLJNL.CREBY`` 是机器标记（11-07 起单头录入人记
     Express 账户名，只能这样认，``dbf_schema.is_pearnly``）。表不在、读不了回空集合。要判断的只是某几张单时用 :func:`cc_written`。"""
-    return _scan_cc_vouchers(account_dir)
+    import os
+
+    path = Path(account_dir) / "GLJNL.DBF"
+    try:
+        stat = os.stat(path)
+        key = ("cc_vouchers", os.path.normcase(str(path)), stat.st_size, stat.st_mtime_ns)
+    except OSError:
+        key = ("cc_vouchers", str(account_dir), None, None)
+    with S.purpose("history"):   # 整表按块读凭证头（ADR-029 登记用途）；同一个入口调用里只读一遍
+        return set(S.reuse_value(key, lambda: _scan_cc_vouchers(account_dir)))
 
 
 # 候选凭证多过这个数就整表快读（反正要读的行比整表快读还慢）；判据不变，只换读法

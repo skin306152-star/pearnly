@@ -22,7 +22,7 @@ CC 读写客户的 Express 账套，以后只有一个读的口子、一个写�
 
 - **读**：companion 读 Express 表只经过 `dbf_schema.Table(...)`（代替 `dbf.Table`）与 `dbf_schema.open_raw(...)`（按字节读表头、整文件、复制快照）。
   读取层负责读法：只读打开的表在逐行扫之前整张读进内存（≤ 64 MB，含小表）；按栏 4 MB 块读（`field_rows`）；按 Express 索引只读命中行
-  （`cdx_lookup.find_many / find_prefix / find_key`）；按行号区间一次预取（`prefetch`）；一个写单入口内同一份文件只读一次（写盘即清）。
+  （`cdx_lookup.find_many / find_prefix / find_key`）；按行号区间一次预取（`prefetch`）；一个入口调用内同一份文件只读一次（写单入口写盘即清）。
 - **写**：只经过 runner（`shared_write.commit` → APPLY / UNDO：探独占、共享加锁追加 / 改行、索引随写随更、读回不符按撤销日志撤回）。
   开发回落（读写方式打开表直接改）只在测试里用。
 - **静态闸门**（`companion/tests/test_read_layer.py`、`test_no_direct_table_scan.py`）：读取层以外出现 `dbf.Table(`、以二进制读方式 `open(…, "rb")`、
@@ -44,6 +44,8 @@ CC 读写客户的 Express 账套，以后只有一个读的口子、一个写�
 | `new-code` | 新建主档发新码要看全部已用的码 | 按栏块读 |
 | `snapshot` | 按需请求（读账本、未收清发票、主档）先复制到本机再读 | 不在写单路上 |
 | `precheck` | 代录开工前一批核一次重复的对方单号 | 按栏块读单头两栏（主档、物料改按索引只读用到的码） |
+| `report` | 主档上报（心跳级）的库存指纹 | STCRD 前 10 万行按区间一次预取 |
+| `history` | 按需主档请求里的历史口径（服务品进项税、CC 凭证标记） | 首次按块整读、之后只读新增行；一次请求只算一遍 |
 
 ### 3. 索引规则与兜底
 

@@ -89,3 +89,26 @@ def test_the_kind_is_declared_and_handled():
     assert "express_doc_check" in request_contract.KINDS
     assert request_worker.HANDLERS["express_doc_check"] is express_doc_check.check_docs
     assert request_contract.LEASE_SECONDS["express_doc_check"] == 120
+
+
+def test_named_documents_are_found_by_the_index_and_only_misses_read_the_table(book, monkeypatch):
+    """先按 DOCNUM 索引只读点名的行（12-10：按栏整读 ARTRN 要 90 MB）；索引里没找到的号再按栏整读确认，结论与整读一致。"""
+    from companion import cdx_lookup
+
+    def index(folder, table, field, values, **_kw):   # 替身：同 Express 标签（不含软删行），键按原样比
+        t = dbf.Table(str(folder / f"{table}.DBF"), codepage=S.CODEPAGE)
+        t.open(dbf.READ_ONLY)
+        try:
+            return {v: [dbf.recno(r) + 1 for r in t if not dbf.is_deleted(r) and str(r["DOCNUM"]).strip() == v] for v in values}
+        finally:
+            t.close()
+
+    monkeypatch.setattr(cdx_lookup, "find_many", index)
+    scans = []
+    real = S.field_rows
+    monkeypatch.setattr(S, "field_rows", lambda *a, **k: scans.append(1) or real(*a, **k))
+    out = express_doc_check.check(book, _items(("IV0001", "purchase"), ("IV0004", "purchase")))
+    assert [row["state"] for row in out] == ["present", "present"] and scans == []
+    out = express_doc_check.check(book, _items(("IV0001", "purchase"), ("IV0002", "purchase"), ("IV0003", "purchase"),
+                                               ("iv0004 ", "purchase")))
+    assert [row["state"] for row in out] == ["present", "gone", "gone", "present"] and scans == [1]
