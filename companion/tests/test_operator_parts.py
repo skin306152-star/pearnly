@@ -792,3 +792,35 @@ def test_session_does_not_call_a_hung_express_another_company():
     with pytest.raises(NeedHuman) as e:
         _hung_session(stuck).ensure_open()
     assert e.value.reason == "unknown_screen"
+
+
+def test_the_book_reads_tails_codes_and_refs_through_the_read_layer_with_the_same_rows(tmp_path):
+    """代录读账套（12-10，ADR-029）：写后读回直接读尾部（一次预取）与原来「整表复制到本机再读」逐行相同；按码取主档、重复对方单号集合
+    与从全部行里挑的一样。"""
+    from companion import dbf_schema as S
+
+    def make(name, spec, rows, deleted=()):
+        t = dbf.Table(str(tmp_path / f"{name}.DBF"), spec, dbf_type="vfp", codepage=S.CODEPAGE)
+        t.open(dbf.READ_WRITE)
+        try:
+            for row in rows:
+                t.append(row)
+            for i in deleted:
+                dbf.delete(t[i])
+        finally:
+            t.close()
+
+    make("APTRN", "DOCNUM C(12); SUPCOD C(10); REFNUM C(20)",
+         [(f"RR{i:07d}", f"P{i % 7:03d}", f"INV-{i % 11}" if i % 3 else "") for i in range(60)], deleted=(4, 50))
+    make("APMAS", "SUPCOD C(10); SUPNAM C(40)", [(f"P{i:03d}", f"supplier {i}") for i in range(9)], deleted=(2,))
+    book = B.DbfBook(str(tmp_path))
+    since = {"APTRN": 37}
+    assert book.rows_since(since, ["APTRN"]) == book._rows_from_snapshot(since, ["APTRN"])
+    assert [r["_row"] for r in book.rows_since(since, ["APTRN"])["APTRN"]] == list(range(37, 60))
+    every = book._rows_from_snapshot({}, ["APMAS"])["APMAS"]
+    want = [r for r in every if r["SUPCOD"] in {"P001", "P002", "P005"} and not r["_del"]]
+    got = book.rows_with("APMAS", "SUPCOD", ["P001", "P002", "P005", ""])
+    assert [(r["SUPCOD"], r["SUPNAM"]) for r in got] == [(r["SUPCOD"], r["SUPNAM"]) for r in want]
+    heads = book._rows_from_snapshot({}, ["APTRN"])["APTRN"]
+    assert book.ref_keys("APTRN", "SUPCOD", "REFNUM") == {(r["SUPCOD"], r["REFNUM"]) for r in heads
+                                                          if not r["_del"] and r["REFNUM"]}

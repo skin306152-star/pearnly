@@ -28,6 +28,21 @@ def _rate(value) -> Optional[Decimal]:
         return None
 
 
+def _rows_with(book: Book, table: str, column: str, values) -> List[Dict]:
+    """主档里这几个码的行：账套书本（``DbfBook``）按索引只读命中行（12-10，以前整表复制再全读）；别的实现照旧从全部行里挑。"""
+    values = {str(v or "").strip() for v in values if str(v or "").strip()}
+    if hasattr(book, "rows_with"):
+        return book.rows_with(table, column, values)
+    return [r for r in book.rows_since({}, [table]).get(table, []) if str(r.get(column) or "").strip() in values]
+
+
+def _ref_keys(book: Book, table: str, party: str, ref: str) -> set:
+    if hasattr(book, "ref_keys"):
+        return book.ref_keys(table, party, ref)
+    return {(str(r.get(party) or "").strip(), str(r.get(ref) or "").strip())
+            for r in book.rows_since({}, [table]).get(table, []) if not r.get("_del") and str(r.get(ref) or "").strip()}
+
+
 def check(drafts: Iterable[Draft], book: Book, recipe: Recipe, *,
           period: Callable[[object], Optional[str]] = lambda _day: None) -> Dict[str, List[Dict]]:
     """回 ``{doc_id: [{"reason", ...}]}``（只列有问题的单）。``period(day)`` 回 None / period_outside / period_locked。"""
@@ -36,16 +51,15 @@ def check(drafts: Iterable[Draft], book: Book, recipe: Recipe, *,
     masters: Dict[str, Dict[str, Dict]] = {}
     for side in wanted:
         table, column = MASTERS[side]
-        rows = book.rows_since({}, [table]).get(table, [])
+        codes = {d.party_code for d in drafts if d.doc_type in DOC_TYPES and DOC_TYPES[d.doc_type]["side"] == side}
+        rows = _rows_with(book, table, column, codes)
         masters[side] = {str(r.get(column) or "").strip(): r for r in rows if not r.get("_del")}
-    items = book.codes("STMAS", "STKCOD") if drafts else set()
-    heads = book.rows_since({}, ["APTRN", "ARTRN"]) if drafts else {}
+    item_codes = {line.item_code for d in drafts for line in d.lines if line.item_code}
+    items = {str(r.get("STKCOD") or "").strip() for r in _rows_with(book, "STMAS", "STKCOD", item_codes)} if drafts else set()
     existing = set()
-    for name in ("APTRN", "ARTRN"):
+    for name in ("APTRN", "ARTRN") if drafts else ():
         party, ref = ("SUPCOD", "REFNUM") if name == "APTRN" else ("CUSCOD", "YOUREF")
-        for r in heads.get(name, []):
-            if not r.get("_del") and str(r.get(ref) or "").strip():
-                existing.add((name, str(r.get(party) or "").strip(), str(r.get(ref) or "").strip()))
+        existing |= {(name, p, r) for p, r in _ref_keys(book, name, party, ref)}
     seen_in_batch = set()
     out: Dict[str, List[Dict]] = {}
     for d in drafts:

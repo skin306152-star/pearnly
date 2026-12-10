@@ -76,14 +76,45 @@ class DbfBook:
                     out[name] = struct.unpack("<I", reader.read(8)[4:8])[0]
         return out
 
-    @S.entry("operator_readback")   # 代录写后从快照读回（ADR-029）
+    @S.entry("operator_readback")   # 代录写后读回（ADR-029）
     def rows_since(self, since: Dict[str, int], tables: Iterable[str] = DOC_TABLES) -> Dict[str, List[Dict]]:
+        """各表第 ``since[表]`` 行起（0 起）的行（全栏 + ``_row`` / ``_del``）。经读取层直接读尾部这一段（一次预取），不再整表复制到本机
+        （12-10：BIGA 上 APTRN / ARTRN / STCRD / ISVAT 每次复制约 313 MB，客户机上一张代录单要几分钟）；表被独占打不开时照旧复制快照再读。"""
+        tables = list(tables)
+        try:
+            return {name: rows for name in tables if (rows := self._tail(name, since.get(name, 0))) is not None}
+        except OSError:
+            return self._rows_from_snapshot(since, tables)
+
+    def _tail(self, name: str, start: int) -> Optional[List[Dict]]:
+        import dbf
+
+        from .. import dbf_schema as S
+
+        path = self._path(name)
+        if path is None:
+            return None
+        table = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+        table.open(dbf.READ_ONLY)
+        try:
+            columns = [str(c).upper() for c in table.field_names]
+            S.prefetch(table, start)
+            rows = []
+            for index in range(max(0, start), len(table)):
+                rec = table[index]
+                row = {c: _field(rec, c) for c in columns}
+                row.update({"_row": index, "_del": bool(dbf.is_deleted(rec))})
+                rows.append(row)
+            return rows
+        finally:
+            table.close()
+
+    def _rows_from_snapshot(self, since: Dict[str, int], tables: List[str]) -> Dict[str, List[Dict]]:
         import dbf
 
         from .. import dbf_schema as S
         from ..express_read import snapshot
 
-        tables = list(tables)
         out: Dict[str, List[Dict]] = {}
         with snapshot(self.dir, tables=tables) as (folder, _changed):
             for name in tables:
@@ -95,7 +126,7 @@ class DbfBook:
                 try:
                     columns = [str(c).upper() for c in table.field_names]
                     rows = []
-                    for index, rec in enumerate(table):
+                    for index, rec in enumerate(S.all_rows(table)):
                         if index < since.get(name, 0):
                             continue
                         row = {c: _field(rec, c) for c in columns}
@@ -105,6 +136,50 @@ class DbfBook:
                 finally:
                     table.close()
         return out
+
+    def rows_with(self, table: str, column: str, values: Iterable[str]) -> List[Dict]:
+        """``column`` 等于这些值的未删行（全栏）：按 Express 索引只读命中行，用不了索引经读取层整读（12-10，代录预检以前整表复制再全读）。"""
+        import dbf
+
+        from .. import cdx_lookup
+        from .. import dbf_schema as S
+
+        values = sorted({str(v or "").strip() for v in values if str(v or "").strip()})
+        path = self._path(table)
+        if path is None or not values:
+            return []
+        found = cdx_lookup.find_many(self.dir, table, column, values)
+        t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+        t.open(dbf.READ_ONLY)
+        try:
+            columns = [str(c).upper() for c in t.field_names]
+            rows = (S.live_rows(t) if found is None
+                    else cdx_lookup.records(t, sorted({n for hits in found.values() for n in hits}), live=True))
+            wanted = set(values)
+            return [dict({c: _field(r, c) for c in columns}, _row=dbf.recno(r), _del=False)
+                    for r in rows if str(r[column] or "").strip() in wanted]
+        finally:
+            t.close()
+
+    def ref_keys(self, table: str, party: str, ref: str) -> set:
+        """未删单头的（对方码, 对方单号）集合（对方单号不空的）：按栏块读两栏（登记用途 ``precheck``，每批一次、报数）。"""
+        import dbf
+
+        from .. import dbf_schema as S
+
+        path = self._path(table)
+        if path is None:
+            return set()
+        t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+        t.open(dbf.READ_ONLY)
+        try:
+            if not {party, ref} <= {str(c).upper() for c in t.field_names}:
+                return set()
+            with S.purpose("precheck"):
+                return {(str(r[party] or "").strip(), str(r[ref] or "").strip())
+                        for r in S.field_rows(t, [party, ref], live_only=True) if str(r[ref] or "").strip()}
+        finally:
+            t.close()
 
     def codes(self, table: str, column: str) -> set:
         rows = self.rows_since({}, [table]).get(table, [])
