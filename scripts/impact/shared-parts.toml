@@ -495,6 +495,7 @@ paths = ["companion/src/companion/express_operator/contract.py", "companion/src/
 markers = ["express_operator.contract import TARGET", "OPERATOR_TARGETS", "operator_targets"]
 search = ["companion/src/**/*.py"]
 entries = ["cc.desktop.operator", "cc.desktop.operator.mrerp", "cc.desktop.write", "cc.desktop.places", "cowork.cc.channel", "erp.cc.connect"]
+not_entries = { "companion/src/companion/write_presence.py" = "写单期间报在线（1.12.27）：operator_targets 原样随瘦身心跳报（同 worker 空闲时的心跳与 MR.ERP 成员报到），不改分路；用户看到的入口是 cc.desktop.write 与 cowork.cc.channel，由 companion/tests/test_write_presence.py 守住" }
 
 [[part]]
 id = "execution"

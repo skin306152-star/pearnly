@@ -2555,7 +2555,9 @@ class IdleTraffic(unittest.TestCase):
         self.assertIn("request_wake.nap(seconds)", method_source(COMPANION / "request_worker.py", "RequestWorker", "_rest"))
         self.assertIn("request_wake.ring()", method_source(COMPANION / "queue_client.py", "QueueClient", "poll"))
         # 写账线做单时领单停着、叫醒到不了：按需请求线程回到 15 秒一问；失败了按退避时刻重问，不等满一次空闲
-        self.assertIn("with request_wake.writing():", method_source(COMPANION / "multi_profile_worker.py", "MultiProfileWorker", "run_round"))
+        self.assertIn("with request_wake.writing()", method_source(COMPANION / "multi_profile_worker.py", "MultiProfileWorker", "run_round"))
+        # 写单期间心跳由旁路线程照常报在线（1.12.27，写单可超过服务端 180 秒在线窗口）：没暂停的每个成员都报
+        self.assertIn("write_presence.keep_present(", method_source(COMPANION / "multi_profile_worker.py", "MultiProfileWorker", "run_round"))
         self.assertIn("self._rest(self._next_wait())", worker)
         for path in (ROOT / "apps/pearnly_core/pearnly_core/cc_desktop/jobs.py", SERVER / "transport.py"):
             self.assertIn("request_wake.take(", path.read_text(encoding="utf-8"), path.name)
