@@ -512,8 +512,9 @@ def advance_catalogues(client, state, limits=None, max_nodes=20):
             expected = min(policy["page_size"], value - offset)
             if expected <= 0:
                 _fail("catalogue checkpoint page exceeds count")
+            body = read(kind, page=page)
             try:
-                got = _page_ids(read(kind, page=page), expected)
+                got = _page_ids(body, expected)
             except DmsClientError as exc:
                 # 整页被 DMS 截断（`contracts/native_list`）：同一段拆成小页重读，
                 # 小页也不完整才算失败。只换读法，不放宽校验。
@@ -526,7 +527,11 @@ def advance_catalogues(client, state, limits=None, max_nodes=20):
                     small_expected = min(REFILL_PAGE_SIZE, value - (small - 1) * REFILL_PAGE_SIZE)
                     if small_expected <= 0:
                         break
-                    got.extend(_page_ids(read(kind, page=small, size=REFILL_PAGE_SIZE), small_expected))
+                    small_body = read(kind, page=small, size=REFILL_PAGE_SIZE)
+                    try:
+                        got.extend(_page_ids(small_body, small_expected))
+                    except DmsClientError:
+                        _fail("catalogue page truncated by DMS")
                 if len(got) != expected or len(set(got)) != expected:
                     _fail("catalogue page is incomplete or repeated")
             reads += 1
