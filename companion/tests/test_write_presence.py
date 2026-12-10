@@ -12,19 +12,22 @@ from companion import write_presence
 
 
 class _Client:
-    def __init__(self, sent, fail=False):
-        self.sent, self.fail = sent, fail
+    def __init__(self, sent, fail=False, tag=""):
+        self.sent, self.fail, self.tag = sent, fail, tag
 
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
+    def close(self):
+        pass
 
     def health(self, **fields):
-        self.sent.append(fields)
+        self.sent.append(dict(fields, _to=self.tag))
+        if self.fail == 401:
+            raise _Rejected()
         if self.fail:
             raise OSError("network down")
+
+
+class _Rejected(Exception):
+    response = SimpleNamespace(status_code=401)
 
 
 def _cfg(**extra):
@@ -39,7 +42,7 @@ def _cfg(**extra):
 def test_a_long_write_keeps_reporting_slim_heartbeats_and_stops_after(monkeypatch):
     monkeypatch.setattr("companion.worker._in_member_places", lambda cfg, path: True)
     sent = []
-    with write_presence.keep_present(_cfg(), {"unchanged_ok": True}, interval=0.05, factory=lambda cfg: _Client(sent)):
+    with write_presence.keep_present([(_cfg(), {"unchanged_ok": True})], interval=0.05, factory=lambda cfg: _Client(sent)):
         time.sleep(0.32)
     count = len(sent)
     assert count >= 3
@@ -52,18 +55,20 @@ def test_a_long_write_keeps_reporting_slim_heartbeats_and_stops_after(monkeypatc
     assert not [t for t in threading.enumerate() if t.name == "write-presence"]
 
 
-def test_nothing_is_sent_without_the_unchanged_permit_or_for_mrerp_members():
+def test_nothing_is_sent_without_the_unchanged_permit():
     sent = []
-    for cfg, state in ((_cfg(), {}), (_cfg(), {"unchanged_ok": False}), (_cfg(kind="folder"), {"unchanged_ok": True})):
-        with write_presence.keep_present(cfg, state, interval=0.01, factory=lambda c: _Client(sent)):
+    for cfg, state in ((_cfg(), {}), (_cfg(), {"unchanged_ok": False})):
+        with write_presence.keep_present([(cfg, state)], interval=0.01, factory=lambda c: _Client(sent)):
             time.sleep(0.05)
+    with write_presence.keep_present([], interval=0.01, factory=lambda c: _Client(sent)):
+        time.sleep(0.03)
     assert sent == []
 
 
 def test_a_failing_report_never_breaks_the_write(monkeypatch):
     monkeypatch.setattr("companion.worker._in_member_places", lambda cfg, path: True)
     sent = []
-    with write_presence.keep_present(_cfg(), {"unchanged_ok": True}, interval=0.02, factory=lambda c: _Client(sent, fail=True)):
+    with write_presence.keep_present([(_cfg(), {"unchanged_ok": True})], interval=0.02, factory=lambda c: _Client(sent, fail=True)):
         time.sleep(0.1)
         done = "written"
     assert done == "written" and len(sent) >= 2
@@ -72,6 +77,26 @@ def test_a_failing_report_never_breaks_the_write(monkeypatch):
 def test_a_short_write_sends_nothing(monkeypatch):
     monkeypatch.setattr("companion.worker._in_member_places", lambda cfg, path: True)
     sent = []
-    with write_presence.keep_present(_cfg(), {"unchanged_ok": True}, interval=5, factory=lambda c: _Client(sent)):
+    with write_presence.keep_present([(_cfg(), {"unchanged_ok": True})], interval=5, factory=lambda c: _Client(sent)):
         pass
     assert sent == []
+
+
+def test_every_member_on_the_computer_reports_while_one_of_them_writes(monkeypatch):
+    """写账线只有一条：写 Cowork 成员的单时 ERP 成员、MR.ERP 成员的心跳同样停着，各自都要报（code review 12-10）；
+    MR.ERP 成员只报版本与能代录的目标；回 401 的成员不再报。"""
+    monkeypatch.setattr("companion.worker._in_member_places", lambda cfg, path: True)
+    sent = []
+    members = [(_cfg(profile_id="cowork"), {"unchanged_ok": True}), (_cfg(profile_id="erp"), {"unchanged_ok": True}),
+               (_cfg(profile_id="mrerp", kind="folder"), {}), (_cfg(profile_id="gone"), {"unchanged_ok": True})]
+    with write_presence.keep_present(members, interval=0.05,
+                                     factory=lambda c: _Client(sent, fail=401 if c.profile_id == "gone" else False,
+                                                               tag=c.profile_id)):
+        time.sleep(0.28)
+    by = {}
+    for beat in sent:
+        by.setdefault(beat["_to"], []).append(beat)
+    assert len(by["cowork"]) >= 3 and len(by["erp"]) >= 3 and len(by["mrerp"]) >= 3
+    assert len(by["gone"]) == 1   # 401 之后不再报
+    folder = by["mrerp"][0]
+    assert "account_sets_unchanged" not in folder and "selected" not in folder and folder["operator_targets"] is not None

@@ -335,7 +335,8 @@ class MultiProfileWorker:
             )
             try:
                 # 做单期间领单停着、叫醒到不了：按需请求线程回到 15 秒一问；心跳由旁路线程照常报在线（write_presence）
-                with request_wake.writing(), write_presence.keep_present(state.cfg, state.periodic):
+                with request_wake.writing(), write_presence.keep_present(
+                        [(s.cfg, s.periodic) for s in self._states if not s.paused]):
                     outcome = self._task_handler(state.cfg, qc, task)
             except Exception as exc:
                 failed += 1
