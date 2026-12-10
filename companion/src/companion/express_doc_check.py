@@ -68,7 +68,7 @@ def _scan(folder: Path, table: str, docnums: set) -> dict | None:
         return None
     found: dict = {}
     try:
-        opened = dbf.Table(str(path), codepage=S.CODEPAGE)
+        opened = S.Table(str(path), codepage=S.CODEPAGE)
         opened.open(dbf.READ_ONLY)
         try:
             # 按栏快读（4 MB 一块，dbf_schema.field_rows），只看未删行：大账套单头表几十万行，逐条读隔网就是几十万次往返，

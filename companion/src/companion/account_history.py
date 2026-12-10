@@ -284,7 +284,7 @@ def _stocked(folder: Path, documents: dict, diag: dict, deadline: float):
 def _copy_until(source: Path, target: Path, deadline: float) -> str:
     """一块一块复制，过了 ``deadline`` 停；成功回空串，否则回原因（不重试、不抛）。"""
     try:
-        with open(source, "rb") as reader, open(target, "wb") as writer:
+        with S.purpose("snapshot"), S.open_raw(source) as reader, open(target, "wb") as writer:
             while True:
                 if time.monotonic() > deadline:
                     return "copy_too_slow"

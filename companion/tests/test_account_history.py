@@ -333,7 +333,15 @@ def test_v3_a_locked_stcrd_keeps_the_accounts(books, monkeypatch):
             raise PermissionError(path)
         return real(path, *args, **kwargs)
 
-    monkeypatch.setattr(account_history, "open", locked, raising=False)
+    from companion import dbf_schema as _S
+
+    real_raw = _S.open_raw
+    def locked_raw(path, *args, **kwargs):   # 读 Express 表经读取层（12-10）：在读取层那一处模拟被锁
+        handle = locked(path, "rb")
+        handle.close()
+        return real_raw(path, *args, **kwargs)
+
+    monkeypatch.setattr(_S, "open_raw", locked_raw)
     _result, data = _read(books)
     assert data["diagnostics"]["posting"] == "copy_busy"
     assert all("posting" not in row for row in data["suppliers"]) and _accounts_of(data)

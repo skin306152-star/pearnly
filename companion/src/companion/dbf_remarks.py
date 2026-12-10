@@ -105,7 +105,7 @@ def append(account_dir, docnum: str, rows: Sequence[Tuple[str, str]], rec=None) 
     """追加这张单的行说明（照写：记进记录器，见 ``product_master.recorder_for``）；回记录时的记录数（读回只看这之后的行：同号单早有
     说明时不混；提交时别人追加的行号也在它之后，读回按单号过滤）。SEQNUM 按原样字节写（``verbatim``，不去空格、不按行号右对齐——行说明
     的行号是「右对齐 3 位再补空格到 8 位」，不是整栏右对齐）。"""
-    table = dbf.Table(str(Path(account_dir) / f"{TABLE}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    table = S.Table(str(Path(account_dir) / f"{TABLE}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     table.open(dbf.READ_ONLY)
     try:
         since = len(table)
@@ -118,7 +118,7 @@ def append(account_dir, docnum: str, rows: Sequence[Tuple[str, str]], rec=None) 
 
 
 def _read(account_dir, docnum: str, since: int = 0) -> List[Tuple[str, str, bool]]:
-    table = dbf.Table(str(Path(account_dir) / f"{TABLE}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    table = S.Table(str(Path(account_dir) / f"{TABLE}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     table.open(dbf.READ_ONLY)
     try:
         out = []
@@ -191,7 +191,7 @@ def void(account_dir, docnum: str, rec=None) -> int:
     path = Path(account_dir) / f"{TABLE}.DBF"
     if not path.is_file():
         return 0
-    table = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    table = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     table.open(dbf.READ_ONLY)
     count = 0
     try:

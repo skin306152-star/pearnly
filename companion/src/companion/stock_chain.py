@@ -125,7 +125,7 @@ def fifo_lots(account_dir, chains: Dict[Key, Chain], before=None) -> Dict[Key, L
         return out
     main = account_rules.main_location(account_dir)
     rows: Dict[Key, list] = {}
-    table = dbf.Table(str(_stcrd(account_dir)), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    table = S.Table(str(_stcrd(account_dir)), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     table.open(dbf.READ_ONLY)
     try:
         for rec in stock_location.rows_where(account_dir, table, "STCRD", "STKCOD", {key[0] for key in chains}):
@@ -180,7 +180,7 @@ def day_firsts(account_dir, keys: Iterable[Key], docdat) -> Dict[Key, DayFirst]:
     if not keys or docdat is None:
         return out
     main = account_rules.main_location(account_dir)
-    table = dbf.Table(str(_stcrd(account_dir)), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    table = S.Table(str(_stcrd(account_dir)), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     table.open(dbf.READ_ONLY)
     try:
         for rec in stock_location.rows_where(account_dir, table, "STCRD", "STKCOD", {key[0] for key in keys}):
@@ -201,7 +201,7 @@ def moved_that_day(account_dir, code: str, docdat, docnum: str = "") -> bool:
     """这件存货这一天已有别的单的明细（任何仓、未删除；``docnum`` 本单自己的行不算）。"""
     if docdat is None:
         return False
-    table = dbf.Table(str(_stcrd(account_dir)), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    table = S.Table(str(_stcrd(account_dir)), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     table.open(dbf.READ_ONLY)
     try:
         return any(rec.DOCDAT == docdat and (rec.STKCOD or "").strip() == code and (rec.DOCNUM or "").strip() != docnum

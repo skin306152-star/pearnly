@@ -74,7 +74,7 @@ def unexpected_whole_reads(counts: Optional[Dict[str, int]] = None) -> Dict[str,
 
 
 def _widths(account_dir: Path, table: str) -> Dict[str, int]:
-    t = dbf.Table(str(Path(account_dir) / f"{table}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t = S.Table(str(Path(account_dir) / f"{table}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     t.open(dbf.READ_ONLY)
     try:
         return {name.upper(): int(t.field_info(name)[1]) for name in t.field_names}

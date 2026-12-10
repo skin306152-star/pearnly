@@ -173,7 +173,7 @@ def _active(rec):
 
 
 def _open(account_dir: Path, name: str, mode):
-    t = dbf.Table(str(account_dir / f"{name}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t = S.Table(str(account_dir / f"{name}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     t.open(mode)
     return t
 
@@ -232,6 +232,7 @@ def _next_code(existing: List[str], prefix: str) -> str:
     return f"{prefix}{n:03d}"
 
 
+@S.purpose("new-code")
 def _all_codes(account_dir: Path, table: str, codefield: str, rec=None) -> List[str]:
     """已用过的码(**含软删行**)—— 只给 _next_code 发新码用。
 

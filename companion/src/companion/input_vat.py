@@ -17,6 +17,7 @@ import threading
 from typing import Dict, Tuple
 
 from . import writer_id
+from . import dbf_schema as S
 from .dbf_schema import PEARNLY_USERID
 from .service_vat import _table
 
@@ -95,7 +96,7 @@ def history(account_dir) -> Dict[str, str]:
         return {}
     key = str(path)
     try:
-        with open(path, "rb") as f:
+        with S.open_raw(path) as f:
             signature, count, hlen, rlen, fields = _layout(f)
             with _lock:
                 cached = _cache.get(key)

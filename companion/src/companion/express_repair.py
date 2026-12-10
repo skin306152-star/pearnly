@@ -79,7 +79,7 @@ def _open(account_dir, table: str):
     path = Path(account_dir) / f"{table}.DBF"
     if not path.is_file():
         return None
-    t = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     t.open(dbf.READ_ONLY)
     return t
 

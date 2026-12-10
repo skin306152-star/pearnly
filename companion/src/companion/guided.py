@@ -64,7 +64,7 @@ def _rows(account_dir, table: str, fields: Tuple[str, ...]) -> List[dict]:
     path = Path(account_dir) / f"{table}.DBF"
     if not path.is_file():
         return []
-    handle = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    handle = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     handle.open(dbf.READ_ONLY)
     try:
         names = {name.upper() for name in handle.field_names}

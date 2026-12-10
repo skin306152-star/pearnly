@@ -151,7 +151,7 @@ def resolve(cfg, account_set, account_root) -> Path:
 def _copy(source: Path, target: Path, waits, sleep) -> None:
     for wait in (*waits, None):
         try:
-            with open(source, "rb") as reader, open(target, "wb") as writer:
+            with S.purpose("snapshot"), S.open_raw(source) as reader, open(target, "wb") as writer:
                 shutil.copyfileobj(reader, writer, 1024 * 1024)
             return
         except FileNotFoundError:
@@ -176,7 +176,7 @@ def _stamp(path: Path):
     except OSError:
         return "unreadable"
     try:
-        with open(path, "rb") as reader:
+        with S.open_raw(path) as reader:
             head = reader.read(STAMP_HEAD)
     except OSError:
         head = None
@@ -220,7 +220,7 @@ def _table(folder: Path, name: str):
         yield None
         return
     try:
-        table = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+        table = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
         table.open(dbf.READ_ONLY)
     except Exception as error:
         raise _Unreadable(f"{name}: {type(error).__name__}") from error

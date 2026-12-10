@@ -43,7 +43,7 @@ def _open(account_dir, name: str):
     for candidate in (f"{name}.DBF", f"{name.lower()}.dbf"):
         path = Path(account_dir) / candidate
         if path.is_file():
-            table = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+            table = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
             table.open(dbf.READ_ONLY)
             return table
     return None

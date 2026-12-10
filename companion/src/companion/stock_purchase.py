@@ -64,7 +64,7 @@ def _stmas_state(account_dir: Path, stkcod: str, rec) -> Tuple[Decimal, Decimal,
 
     ``rec``(记录式写入的记录器):盘上的行取本单记录之后的值(``rec.current``);盘上没有的看本单待追加的新品(同一张单刚建的档)。
     """
-    t = dbf.Table(str(Path(account_dir) / "STMAS.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t = S.Table(str(Path(account_dir) / "STMAS.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     t.open(dbf.READ_ONLY)
     try:
         found = cdx_lookup.find(account_dir, "STMAS", "STKCOD", stkcod)   # 按 STKCOD 索引只读这一品的行;用不了索引照旧整表读
@@ -136,7 +136,7 @@ def write_stock_in_lines(
     main = account_rules.main_location(account_dir)
     line_modes: List[Dict] = []
     in_by_account: Dict[str, Decimal] = {}
-    st = dbf.Table(str(Path(account_dir) / "STCRD.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    st = S.Table(str(Path(account_dir) / "STCRD.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     st.open(dbf.READ_ONLY)
     try:
         st_fields = {name.upper() for name in st.field_names}

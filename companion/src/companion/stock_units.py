@@ -69,7 +69,7 @@ def _master(account_dir, stkcod: str) -> Optional[dict]:
     path = Path(account_dir) / "STMAS.DBF"
     if not stkcod or not path.is_file():
         return None
-    table = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    table = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     table.open(dbf.READ_ONLY)
     try:
         names = {name.upper() for name in table.field_names}
@@ -131,7 +131,7 @@ def _master_lot(account_dir, stkcod: str) -> str:
     path = Path(account_dir) / "STMAS.DBF"
     if not stkcod or not path.is_file():
         return ""
-    table = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    table = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     table.open(dbf.READ_ONLY)
     try:
         if "MLOTNUM" not in {name.upper() for name in table.field_names}:

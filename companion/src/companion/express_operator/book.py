@@ -65,11 +65,13 @@ class DbfBook:
 
     def counts(self, tables: Iterable[str] = STATE_TABLES) -> Dict[str, int]:
         """各表行数（只读表头 8 个字节）；含凭证表，判「存完没有」时只读这之后的凭证。"""
+        from .. import dbf_schema as S
+
         out = {}
         for name in tables:
             path = self._path(name)
             if path is not None:
-                with open(path, "rb") as reader:
+                with S.open_raw(path) as reader:
                     out[name] = struct.unpack("<I", reader.read(8)[4:8])[0]
         return out
 
@@ -86,7 +88,7 @@ class DbfBook:
                 path = Path(folder) / f"{name}.DBF"
                 if not path.is_file():
                     continue
-                table = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+                table = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
                 table.open(dbf.READ_ONLY)
                 try:
                     columns = [str(c).upper() for c in table.field_names]

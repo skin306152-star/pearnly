@@ -107,7 +107,7 @@ def _field_overflow(entry: PurchaseEntry) -> Optional[str]:
 
 
 def _open(account_dir: Path, name: str, mode):
-    t = dbf.Table(str(account_dir / f"{name}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t = S.Table(str(account_dir / f"{name}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     t.open(mode)
     return t
 

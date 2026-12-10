@@ -78,10 +78,10 @@ def runner_status() -> str:
         value = "missing"
     else:
         try:
-            import dbf
+            from . import dbf_schema as S
 
             with tempfile.TemporaryDirectory() as folder:
-                dbf.Table(str(Path(folder) / "PROBE.DBF"), "PROBE C(1)", dbf_type="db3")   # 建表即落盘（建完是关着的）
+                S.Table(str(Path(folder) / "PROBE.DBF"), "PROBE C(1)", dbf_type="db3")   # 建表即落盘（建完是关着的）
                 out = _run("TAGS", Path(folder), "PROBE")
             value = "ok" if "used=.T." in out else "broken"
         except Exception:  # noqa: BLE001  起不来、超时都算不能跑

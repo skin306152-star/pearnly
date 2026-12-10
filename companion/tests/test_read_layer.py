@@ -1,0 +1,158 @@
+"""读取层与底层计量（12-10）：companion 读 Express 表只经过 ``dbf_schema.Table`` / ``dbf_schema.open_raw``，文件读那一层按表、
+模块、用途计量；回归 / 极端测试按单用 :func:`dbf_schema.over_budget` 判失败。
+
+静态关卡：读取层以外不许出现 ``dbf.Table(``、按字节打开文件读（``open(…, "rb")``）与 ``os.open(``——新写法绕不过计量。
+白名单只放不读 Express 表的模块（用户上传 / 文件夹 / 云端传输的文件、单实例锁），以及按字节锁位的两处（发号文件锁、补齐的行锁探测）。"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import dbf
+import pytest
+
+from companion import dbf_schema as S
+
+SRC = Path(__file__).resolve().parents[1] / "src" / "companion"
+LAYER = "dbf_schema.py"
+# 读的不是 Express 表：用户上传 / 文件夹同步 / 云端传输的文件
+NOT_EXPRESS_READS = {"folder_client.py", "folder_fetch.py", "folder_plan.py"}
+NOT_EXPRESS_DIRS = {"cloud_link"}
+# os.open 只用来锁字节（不读内容）：发号文件锁、写者锁、单实例锁、补齐前探 Express 行锁
+LOCK_ONLY = {"docno.py", "account_write_lock.py", "single_instance.py", "express_repair.py"}
+
+TABLE_CALL = re.compile(r"\bdbf\.Table\(")
+BINARY_READ = re.compile(r"(?<![\w.])open\([^)]*['\"]r\+?b['\"]")
+OS_OPEN = re.compile(r"\bos\.open\(")
+
+
+def _sources():
+    for path in sorted(SRC.rglob("*.py")):
+        rel = path.relative_to(SRC)
+        yield rel, [line.split("#", 1)[0] for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def test_only_the_read_layer_opens_express_tables():
+    hits = []
+    for rel, lines in _sources():
+        if rel.name == LAYER:
+            continue
+        for number, code in enumerate(lines, 1):
+            if TABLE_CALL.search(code):
+                hits.append(f"{rel}:{number}: dbf.Table( → S.Table(")
+            if BINARY_READ.search(code) and rel.name not in NOT_EXPRESS_READS and rel.parts[0] not in NOT_EXPRESS_DIRS:
+                hits.append(f"{rel}:{number}: open(…'rb') → S.open_raw(")
+            if OS_OPEN.search(code) and rel.name not in LOCK_ONLY:
+                hits.append(f"{rel}:{number}: os.open(")
+    assert not hits, "读 Express 表要经过读取层（dbf_schema.Table / open_raw）：\n" + "\n".join(hits)
+
+
+def test_the_gate_patterns_catch_what_they_should():
+    assert TABLE_CALL.search("t = dbf.Table(str(p), codepage=S.CODEPAGE)")
+    assert not TABLE_CALL.search("t = S.Table(str(p))")
+    assert BINARY_READ.search('with open(path, "rb") as f:') and BINARY_READ.search("open(p, 'r+b')")
+    assert not BINARY_READ.search('with S.open_raw(path) as f:') and not BINARY_READ.search('open(target, "wb")')
+
+
+# ── 计量 ─────────────────────────────────────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def metered(monkeypatch):
+    """测试的账套在系统临时目录里（平时当本机副本不计）：这里照网络盘计。"""
+    monkeypatch.setattr(S, "_local_copy", lambda _name: False)
+    monkeypatch.setattr(S, "SMALL_TABLE_BYTES", 1024)
+
+
+def _table(folder: Path, rows: int) -> Path:
+    path = folder / "BIGT.DBF"
+    t = dbf.Table(str(path), "CODE C(20); NAME C(60)", dbf_type="vfp", codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    try:
+        for i in range(rows):
+            t.append((f"C{i:05d}", f"name {i}"))
+    finally:
+        t.close()
+    return path
+
+
+def _readall(path, **kw):
+    t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_ONLY)
+    try:
+        return [str(r["CODE"]).strip() for r in t]
+    finally:
+        t.close()
+
+
+def test_a_direct_row_by_row_read_is_counted_however_it_iterates(tmp_path, metered):
+    path = _table(tmp_path, 300)
+    before = S.meter_snapshot()
+    codes = _readall(path)
+    assert len(codes) == 300
+    got = S.meter_since(before)
+    (key, cell), = got.items()
+    assert key == "BIGT@test_read_layer" and cell["reads"] >= 300
+    assert S.over_budget(before) == got   # 300 次往返 > 预算 200
+
+
+def test_reads_under_a_registered_purpose_are_reported_but_not_over_budget(tmp_path, metered):
+    path = _table(tmp_path, 300)
+    before = S.meter_snapshot()
+    with S.purpose("docno"):
+        _readall(path)
+    assert list(S.meter_since(before)) == ["BIGT@test_read_layer#docno"]
+    assert S.over_budget(before) == {}
+
+
+def test_a_preload_reads_the_file_once_and_rows_come_from_memory(tmp_path, metered):
+    path = _table(tmp_path, 300)
+    t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_ONLY)
+    before = S.meter_snapshot()
+    try:
+        codes = [str(r["CODE"]).strip() for r in S.live_rows(t)]
+    finally:
+        t.close()
+    assert codes == [f"C{i:05d}" for i in range(300)]
+    cell, = S.meter_since(before).values()
+    assert cell["reads"] <= 3 and S.over_budget(before) == {}
+
+
+def test_column_block_reads_and_raw_header_reads_are_counted(tmp_path, metered):
+    path = _table(tmp_path, 300)
+    t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_ONLY)
+    before = S.meter_snapshot()
+    try:
+        assert [r["CODE"] for r in S.field_rows(t, ["CODE"])] == [f"C{i:05d}" for i in range(300)]
+    finally:
+        t.close()
+    with S.open_raw(path) as f:
+        assert len(f.read(8)) == 8
+    cells = S.meter_since(before)
+    assert sum(c["reads"] for c in cells.values()) <= 6 and S.over_budget(before) == {}
+
+
+def test_local_copies_in_the_temp_folder_are_not_metered(tmp_path):
+    path = _table(tmp_path, 50)
+    before = S.meter_snapshot()
+    _readall(path)
+    assert S.meter_since(before) == {}
+
+
+def test_values_through_the_layer_equal_plain_dbf_reads(tmp_path, metered):
+    path = _table(tmp_path, 120)
+    plain = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    plain.open(dbf.READ_ONLY)
+    try:
+        want = [tuple(r) for r in plain]
+    finally:
+        plain.close()
+    layered = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    layered.open(dbf.READ_ONLY)
+    try:
+        assert [tuple(r) for r in layered] == want
+        assert [tuple(r) for r in S.all_rows(layered)] == want
+    finally:
+        layered.close()

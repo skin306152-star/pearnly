@@ -73,6 +73,7 @@ def scan_max(rows, head: str, field: str = "DOCNUM") -> int:
     return seq
 
 
+@S.purpose("docno")
 def max_used(account_dir, table: str, head: str, *, field: str = "DOCNUM", opened=None,
              pending: Iterable[str] = ()) -> int:
     """``head``（「前缀+佛历日期-」）用过的最大序号，连软删行；``pending``：本单记在记录器里、还没落盘的号。结论与整表扫一致。"""
@@ -112,6 +113,7 @@ def _pending_seq(value, head: str) -> int:
         return 0
 
 
+@S.purpose("docno")
 def next_number(account_dir, table: str, head: str, *, field: str = "DOCNUM", opened=None,
                 pending: Iterable[str] = (), width: int = 3) -> str:
     """下一个号 = ``head`` + (:func:`max_used` + 1，补零到 ``width`` 位)。``opened``：调用方已打开的这张表（只读即可），没给自己开。
@@ -167,6 +169,7 @@ def counter_number(account_dir, table: str, prefix: str, current: str, *, field:
     return found
 
 
+@S.purpose("docno")
 def _counter_number(account_dir, table: str, prefix: str, current: str, *, field: str, opened, fits, batch: int,
                     limit: int, since: Optional[int]):
     width, number = len(current), int(current)
@@ -218,6 +221,7 @@ def _counter_number(account_dir, table: str, prefix: str, current: str, *, field
 # ── 新增段收集 ──────────────────────────────────────────────────────────────────────────────────────
 
 
+@S.purpose("docno")
 def collect(account_dir, table: str, part: str, pick: Callable[[object], Iterable[str]], *, field: str,
             opened=None, seed: Optional[Callable[[], Iterable[str]]] = None) -> Set[str]:
     """``pick(行)`` 认出的值的集合（行连软删行一起交给 ``pick``，要不要软删行由它定）。文件里存这个集合，之后只读水位之后的新增行。
@@ -507,7 +511,7 @@ class _table:
     def __enter__(self):
         if self._opened is not None:
             return self._opened
-        self._own = dbf.Table(str(self._path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+        self._own = S.Table(str(self._path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
         self._own.open(dbf.READ_ONLY)
         return self._own
 

@@ -28,6 +28,177 @@ UNICODE_ERRORS = "replace"
 DBF_TYPE = "vfp"
 
 
+# ── 读取层与底层计量（12-10，用户「一个问题就不能覆盖所有吗」）─────────────────────────────────────────────────────
+# companion 里读 Express 表**只有**这两个入口：``Table(...)``（代替 ``dbf.Table``）与 ``open_raw(...)``（按字节读表头 / 整文件 /
+# 复制快照）。两者都把文件句柄换成计量句柄：每次 ``read`` 按「表、打开它的模块、读的用途」记一次（= 网络往返）和字节——不管调用方
+# 怎么迭代、走不走下面那些快读函数，只要从文件读了就记上（以前的计数挂在 live_rows / field_rows 上，绕过去的 docno.collect、核单、
+# 退货播种就计不到，一处处补不完）。系统临时目录里的副本（复制到本机再读）不计。静态关卡（tests/test_read_layer.py）禁止读取层
+# 以外出现 ``dbf.Table(`` 与按字节打开文件读。回归与极端测试每张单看 :func:`over_budget`：大表（> ``SMALL_TABLE_BYTES``）在一张单里
+# 读了 > ``READ_BUDGET_CALLS`` 次或 > ``READ_BUDGET_BYTES`` 字节判失败；登记的用途（``EXPECTED_PURPOSES``）单独报数、不算超标。
+import contextvars as _cvars
+import sys as _sys
+import tempfile as _tempfile
+import threading as _threading
+
+READ_BUDGET_CALLS = 200
+READ_BUDGET_BYTES = 16 * 1024 * 1024
+# 本来就要整读的用途：docno（发号播种 / 重播，每本账套每类一次，按栏块读）、repair（补齐查漏，只在有嫌疑且索引用不了时）、
+# new-code（新建主档发新码要看全部已用的码，按栏块读）、snapshot（按需请求先把表复制到本机再读，不在写单路上）
+EXPECTED_PURPOSES = ("docno", "repair", "new-code", "snapshot")
+METER: dict = {}   # (表, 打开它的模块, 用途) → [读次数, 字节, 文件大小]
+_METER_LOCK = _threading.Lock()
+_purpose: "_cvars.ContextVar[str]" = _cvars.ContextVar("pearnly_read_purpose", default="")
+# 打开表的通用小帮手（各模块的 ``_open`` 等）：归属记到调用它的那个模块
+_OPEN_HELPERS = frozenset(("_open", "_table", "_readonly", "_open_table", "_lookup", "_file", "_widths", "__enter__",
+                           "open_raw", "Table"))
+_TEMP_ROOT = os.path.normcase(os.path.realpath(_tempfile.gettempdir()))
+# 按模块默认的用途（打开表的就是这个模块时）：补齐查漏整个模块都是有嫌疑才读
+_MODULE_PURPOSE = {"express_repair": "repair"}
+
+
+class purpose:
+    """``with S.purpose("docno"):`` 期间的读记到这个用途下（也可当装饰器用）。"""
+
+    def __init__(self, name: str):
+        self.name = name
+
+    def __enter__(self):
+        self._token = _purpose.set(self.name)
+        return self
+
+    def __exit__(self, *exc):
+        _purpose.reset(self._token)
+        return False
+
+    def __call__(self, func):
+        import functools
+
+        @functools.wraps(func)
+        def run(*args, **kwargs):
+            with purpose(self.name):
+                return func(*args, **kwargs)
+        return run
+
+
+def _opener() -> str:
+    frame = _sys._getframe(2)
+    while frame is not None:
+        name = frame.f_globals.get("__name__", "")
+        if not name.endswith("dbf_schema") and frame.f_code.co_name not in _OPEN_HELPERS:
+            return name.rsplit(".", 1)[-1]
+        frame = frame.f_back
+    return "?"
+
+
+def _local_copy(filename) -> bool:
+    try:
+        return os.path.normcase(os.path.realpath(str(filename))).startswith(_TEMP_ROOT)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _note_read(table: str, module: str, nbytes: int, size: int, calls: int = 1) -> None:
+    key = (table, module, _purpose.get() or _MODULE_PURPOSE.get(module, ""))
+    with _METER_LOCK:
+        cell = METER.get(key)
+        if cell is None:
+            cell = METER[key] = [0, 0, size]
+        cell[0] += calls
+        cell[1] += nbytes
+        if size > cell[2]:
+            cell[2] = size
+
+
+class _Metered:
+    """文件句柄的计量包装：``read`` / ``readinto`` 记一次往返与字节，其余原样转给原句柄。"""
+
+    def __init__(self, raw, table: str, module: str, size: int):
+        self._raw, self._table, self._module, self._size = raw, table, module, size
+
+    def read(self, *args):
+        data = self._raw.read(*args)
+        _note_read(self._table, self._module, len(data), self._size)
+        return data
+
+    def readinto(self, buffer):
+        count = self._raw.readinto(buffer)
+        _note_read(self._table, self._module, count or 0, self._size)
+        return count
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self._raw.close()
+        return False
+
+    def __iter__(self):
+        return iter(self._raw)
+
+    def __getattr__(self, name):
+        return getattr(self._raw, name)
+
+
+def _size(filename) -> int:
+    try:
+        return os.path.getsize(filename)
+    except OSError:
+        return 0
+
+
+def open_raw(path, mode: str = "rb", buffering: int = -1):
+    """按字节打开 Express 表文件（读表头、整文件、复制快照）：读取层唯一的按字节入口，读的每一次都计量（见上）。"""
+    handle = open(path, mode, buffering)
+    if _local_copy(path):
+        return handle
+    return _Metered(handle, Path(str(path)).stem.upper(), _opener(), _size(path))
+
+
+def Table(*args, **kwargs):
+    """``dbf.Table`` 的读取层版本（参数原样）：打开后文件句柄换成计量句柄。companion 里打开 Express 表只许经过它。"""
+    table = dbf.Table(*args, **kwargs)
+    if getattr(table, "_pearnly_module", None) is not None:
+        return table
+    table._pearnly_module = _opener()
+    plain_open = table.open
+
+    def metered_open(mode=dbf.READ_ONLY):
+        result = plain_open(mode)
+        meta = table._meta
+        dfd = getattr(meta, "dfd", None)
+        if dfd is not None and not isinstance(dfd, _Metered) and not _local_copy(meta.filename):
+            meta.dfd = _Metered(dfd, Path(meta.filename).stem.upper(), table._pearnly_module, _size(meta.filename))
+        return result
+
+    table.open = metered_open
+    return table
+
+
+def meter_snapshot() -> dict:
+    with _METER_LOCK:
+        return {key: list(cell) for key, cell in METER.items()}
+
+
+def meter_since(before: dict = None) -> dict:
+    """``before``（:func:`meter_snapshot`）之后新增的读：「表@模块[#用途]」→ {reads, bytes, size}，只列有读的。"""
+    before = before or {}
+    out = {}
+    for key, (calls, nbytes, size) in meter_snapshot().items():
+        old = before.get(key, [0, 0, 0])
+        if calls - old[0] or nbytes - old[1]:
+            table, module, use = key
+            out[f"{table}@{module}" + (f"#{use}" if use else "")] = {"reads": calls - old[0], "bytes": nbytes - old[1],
+                                                                       "size": size}
+    return out
+
+
+def over_budget(before: dict = None) -> dict:
+    """``before`` 之后超预算的大表读（回归 / 极端测试按单判失败用）：大表、不在登记用途里、读次数或字节超了。"""
+    return {key: cell for key, cell in meter_since(before).items()
+            if cell["size"] > SMALL_TABLE_BYTES and key.rsplit("#", 1)[-1] not in EXPECTED_PURPOSES
+            and (cell["reads"] > READ_BUDGET_CALLS or cell["bytes"] > READ_BUDGET_BYTES)}
+
+
 # ── 大表逐行扫的提速与计数（12-06 极端测试）────────────────────────────────────────────────────────────────────────────
 # dbf 库读每一条记录都 seek + read 一次：账套在网络盘上时一条记录就是一次网络往返（客户机 100 Mbps 网线、测试机无线 6–8 ms），
 # 主档 ARMAS 几千行扫一遍几十秒，新建对方 / 物料要扫几遍（12-06 实测第一张新客户 + 新物料销售 115 秒）。只读打开的表在扫之前
@@ -84,13 +255,13 @@ def _file_bytes(filename: str, size: int):
     key = (os.path.normcase(os.path.abspath(filename)), size, stamp)
     if cache is not None and key in cache:
         try:
-            with open(filename, "rb", buffering=0) as f:
+            with open_raw(filename, "rb", 0) as f:
                 fresh = f.read(8)[4:8]
         except OSError:
             fresh = None
         if fresh == cache[key][4:8]:
             return cache[key], True
-    with open(filename, "rb", buffering=4 * 1024 * 1024) as f:
+    with open_raw(filename, "rb", 4 * 1024 * 1024) as f:
         data = f.read()
     if cache is not None and stamp is not None and sum(len(v) for v in cache.values()) + len(data) <= REUSE_MAX_BYTES:
         cache[key] = data
@@ -174,7 +345,7 @@ def field_rows(table, fields, *, start: int = 0, stop=None, live_only: bool = Fa
 
     # 这张表已经整读进内存（preload）就直接切内存，不再从网络读一遍
     source = (contextlib.nullcontext(io.BytesIO(meta.dfd.getvalue())) if getattr(table, "_pearnly_preloaded", False)
-              else open(filename, "rb", buffering=0))
+              else open_raw(filename, "rb", 0))
     with source as f:
         head = f.read(32)
         hlen, rlen = struct.unpack("<HH", head[8:12])

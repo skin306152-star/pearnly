@@ -219,7 +219,7 @@ class _Field:
 
 
 def _structure(account_dir: Path, table: str) -> Dict[str, _Field]:
-    t = dbf.Table(str(Path(account_dir) / f"{table}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t = S.Table(str(Path(account_dir) / f"{table}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     t.open(dbf.READ_ONLY)
     try:
         out = {}
@@ -625,7 +625,7 @@ def _rows_moved(account_dir: Path, plan: Path, undo: Path) -> Optional[str]:
         if kind == "A" and len(parts) >= 4:
             appended.setdefault(table, []).append((number, int(parts[3])))
     for table in sorted(set(before) | set(need)):
-        t = dbf.Table(str(Path(account_dir) / f"{table}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+        t = S.Table(str(Path(account_dir) / f"{table}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
         t.open(dbf.READ_ONLY)
         try:
             rows = len(t)
@@ -881,7 +881,7 @@ def apply_with_dbf(account_dir: Path, ops: Sequence[Op]) -> Applied:
     def table(name: str):
         key = name.upper()
         if key not in opened:
-            t = dbf.Table(str(Path(account_dir) / f"{key}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+            t = S.Table(str(Path(account_dir) / f"{key}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
             t.open(dbf.READ_WRITE)
             opened[key] = t
         return opened[key]
@@ -1261,7 +1261,7 @@ def row_count(account_dir, table: str) -> Optional[int]:
     """表头里的行数（只读文件头 8 字节，不开表）；没有这张表回 None。"""
     path = Path(account_dir) / f"{table.upper()}.DBF"
     try:
-        with open(path, "rb") as handle:
+        with S.open_raw(path) as handle:
             head = handle.read(8)
     except OSError:
         return None
@@ -1332,7 +1332,7 @@ def express_unbalanced(account_dir, since: int, ours, *, recheck: float = RECHEC
         return bad
 
     try:
-        table = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+        table = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
         table.open(dbf.READ_ONLY)
         try:
             state = docno.mark(account_dir, JOURNAL, "unbalanced", table, "VOUCHER") or {}
@@ -1345,13 +1345,13 @@ def express_unbalanced(account_dir, since: int, ours, *, recheck: float = RECHEC
             table.close()
         if bad and recheck:
             (sleep or time.sleep)(recheck)
-            table = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+            table = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
             table.open(dbf.READ_ONLY)
             try:
                 bad = scan(table, start, reported)
             finally:
                 table.close()
-        table = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+        table = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
         table.open(dbf.READ_ONLY)
         try:
             remembered = (sorted(reported) + sorted(bad))[-UNBALANCED_REMEMBER:]
@@ -1401,7 +1401,7 @@ def express_missing(account_dir, since: Dict[str, int], ours: Dict[str, set], *,
         path = Path(account_dir) / f"{table}.DBF"
         if not path.is_file():
             return None
-        t = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+        t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
         t.open(dbf.READ_ONLY)
         return t
 
@@ -1503,7 +1503,7 @@ def check_unique(account_dir, ops: Sequence[Op], applied: "Applied", *, sleep=No
     for attempt in range(UNIQUE_RECHECKS + 1):
         blank = []
         for op in checks:
-            table = dbf.Table(str(Path(account_dir) / f"{op.table.upper()}.DBF"), codepage=S.CODEPAGE,
+            table = S.Table(str(Path(account_dir) / f"{op.table.upper()}.DBF"), codepage=S.CODEPAGE,
                               unicode_errors=S.UNICODE_ERRORS)
             table.open(dbf.READ_ONLY)
             try:

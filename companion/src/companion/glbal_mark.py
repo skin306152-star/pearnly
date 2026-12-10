@@ -158,7 +158,7 @@ def ops(account_dir, entries: Iterable) -> list:
         return []
     wanted, skipped = _wanted(account_dir, cells)
     out: list = []
-    table = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    table = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     table.open(dbf.READ_ONLY)
     try:
         if FIELD not in {name.upper() for name in table.field_names}:

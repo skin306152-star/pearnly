@@ -7,6 +7,8 @@
 2. **索引 = 整表重建**：新写法那份副本每张写到的表按每个标签列「行号 + 键值」（runner ``DUMP``），与复制后整表重建的逐行相同。
 3. **撤回**：另一份副本用新写法写、读回强制失败 → 按撤销日志撤回；未删行与写前相同、索引同第 2 条。
 4. **CALSTA**：新单分录（GLJNLIT VOUCHER = 单号）对应的 GLBAL 格写后不得还是「已算好」。
+6. **文件读层计量**（12-10）：读取层（``dbf_schema.Table`` / ``open_raw``）按表记读次数与字节，新写法这一张大表读超预算
+   （``dbf_schema.over_budget``）判失败——不管调用方怎么读，只要从文件读了就算上。
 5. **不整表读**（12-06）：新写法这一张退回整表读的次数（``cdx_lookup.unexpected_whole_reads``，白名单只留发号查重、补齐查漏）必须为 0。
    逐字节比对测不出慢——退回整表读写出来的字节照样相同，这条补那个洞。
 
@@ -77,13 +79,17 @@ def one(args) -> int:
 
     book = Path(args.book)
     payload = json.loads(Path(args.payload).read_text(encoding="utf-8"))
+    from companion import dbf_schema as S
+
+    before = S.meter_snapshot()
     with glbal_mark.collecting() as unmarked:
         res = kind.write(payload, book)
     out = {"ok": res.ok, "docnum": res.docnum, "code": res.error_code, "error": res.error}
-    if args.runner:   # 新写法：本单退回整表读几次（白名单外的，12-06 起 > 0 判失败）
+    if args.runner:   # 新写法：本单退回整表读几次（白名单外的，12-06 起 > 0 判失败）；文件读层计量超预算（12-10 起判失败）
         from companion import cdx_lookup
 
         out["whole_reads"] = cdx_lookup.unexpected_whole_reads()
+        out["over_budget"] = S.over_budget(before)
     if res.ok and not args.break_readback and args.runner:
         out["calsta"] = common().calsta_left(book, res.docnum, list(unmarked))
     print(json.dumps(out, ensure_ascii=False, default=str))
@@ -124,6 +130,9 @@ def check(args, book: Path, base: Path, reg, kind) -> dict:
     got_new = write(args, args.new, new, payload_file, runner=args.runner)
     if not got_old["ok"] or not got_new["ok"]:
         return {"state": "fail", "why": f"old {got_old} new {got_new}"}
+    if got_new.get("over_budget"):
+        # 文件读层计量（读取层 dbf_schema.Table / open_raw）：大表一张单读了 > 200 次或 > 16 MB，登记用途除外（12-10）
+        problems.append(f"read large tables over budget: {got_new['over_budget']}")
     if got_new.get("whole_reads"):
         # 退回整表读：字节照样相同、比对测不出，但在客户机隔网就是几分钟一张（12-06 极端测试 STCRD / ISVAT）
         problems.append(f"read whole tables instead of by index: {got_new['whole_reads']}")

@@ -48,7 +48,7 @@ def users_file(account_dir) -> Optional[Path]:
 
 def _users(path: Path) -> Optional[set]:
     try:
-        table = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+        table = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
         table.open(dbf.READ_ONLY)
     except Exception:  # noqa: BLE001 — 读不了用户表：当作找不到
         return None
@@ -120,7 +120,7 @@ def _cc_written_indexed(account_dir, wanted: Set[str]) -> Optional[Set[str]]:
     hits = cdx_lookup.find_many(account_dir, "GLJNL", "VOUCHER", sorted(wanted))
     if hits is None:
         return None
-    t = dbf.Table(str(Path(account_dir) / "GLJNL.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t = S.Table(str(Path(account_dir) / "GLJNL.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     t.open(dbf.READ_ONLY)
     try:
         rows = cdx_lookup.records(t, [n for numbers in hits.values() for n in numbers], live=True)
@@ -140,7 +140,7 @@ def _scan_cc_vouchers(account_dir) -> set:
         return set()
     out = set()
     try:
-        with open(path, "rb") as f:
+        with S.open_raw(path) as f:
             count, hlen, rlen = struct.unpack("<IHH", f.read(32)[4:12])
             f.seek(32)
             raw, fields, off = f.read(max(hlen - 32, 0)), {}, 1

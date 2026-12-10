@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Dict, Iterable, Optional, Tuple
 
 from . import writer_id
+from . import dbf_schema as S
 from .dbf_schema import PEARNLY_USERID
 
 # ── 规则（与共用写账规则同一份，见文件头）────────────────────────────────────────
@@ -150,7 +151,7 @@ def history(account_dir, side: Tuple[str, str] = PURCHASE) -> Dict[str, str]:
         return {}
     key = str(path)
     try:
-        with open(path, "rb") as f:
+        with S.open_raw(path) as f:
             head = f.read(32)
             signature, count, hlen, rlen, fields = _layout(head, f)
             with _lock:

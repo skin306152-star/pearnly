@@ -460,7 +460,7 @@ def _open(account_dir, name: str, mode):
     path = _file(account_dir, name)
     if path is None:
         return None
-    table = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    table = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     table.open(mode)
     return table
 

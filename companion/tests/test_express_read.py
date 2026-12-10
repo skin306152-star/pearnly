@@ -337,7 +337,15 @@ def test_a_table_held_exclusively_is_retried_then_reported_busy(books, monkeypat
             raise PermissionError(13, "sharing violation")
         return real_open(path, mode, *args, **kwargs)
 
-    monkeypatch.setattr(express_read, "open", locked, raising=False)
+    from companion import dbf_schema as _S
+
+    real_raw = _S.open_raw
+    def locked_raw(path, *args, **kwargs):   # 读 Express 表经读取层（12-10）：在读取层那一处模拟被锁
+        handle = locked(path, "rb")
+        handle.close()
+        return real_raw(path, *args, **kwargs)
+
+    monkeypatch.setattr(_S, "open_raw", locked_raw)
     with pytest.raises(RequestFailed) as caught:
         express_read.read_books(_cfg(books), _params(books), sleep=sleeps.append)
     assert caught.value.code == "account_busy"
