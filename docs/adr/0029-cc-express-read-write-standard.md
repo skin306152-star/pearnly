@@ -27,6 +27,16 @@ CC 读写客户的 Express 账套，以后只有一个读的口子、一个写�
   开发回落（读写方式打开表直接改）只在测试里用。
 - **静态闸门**（`companion/tests/test_read_layer.py`、`test_no_direct_table_scan.py`）：读取层以外出现 `dbf.Table(`、以二进制读方式 `open(…, "rb")`、
   `os.open(`、直接逐行迭代打开的表，测试即红。白名单只放不读 Express 表的模块（用户上传 / 文件夹 / 云端隧道传输的文件、锁文件）。
+- **直接逐行迭代按语义判，不按写法**（12-11：按变量名、按写法的正则漏过 `for r in (按码 if x else t)`，small 回归 TEST70 读 STMAS 578 次；
+  改成语义判定后全仓又扫出 6 处同类，已全部改走读取层）。两层、同一份白名单（`dbf_schema.DIRECT_ITERATION_MODULES`：读取层自身、
+  补齐查漏、SCCOMP 公司登记表）：
+  - 运行时：`dbf_schema.Table` 打开的表对象换成带守卫的子类，产品模块不管怎么写（`for`、推导式、`list / sorted / sum / enumerate`、
+    条件表达式、容器、传参、切片）直接迭代它，就记一笔 `#direct-iteration` 计量，`over_budget` 不看次数一律判失败；单测 conftest
+    每个用例结束断言没有新增。回归与 128 格因此按单判得出。
+  - 静态：`test_no_direct_table_scan.py` 用 AST 追踪「这个值可能是表」（`Table(...)` 返回值、返回表的帮手函数与被传进表的形参跨模块
+    传递、赋值 / `with` / 海象、条件表达式与 `or` 任一支、装表的容器、`self.x`），在迭代位置、切片、`range(len(表))` 从 0 起按下标扫、
+    `query / index` 处拦下。运行时只看跑到的路，静态看全部的路。从某行号起读尾部（`range(since, len(t))`，读刚写进的几行）不算整表扫，
+    归计量管；按行号区间读走 `S.range_rows`。
 
 ### 2. 计量在文件读这一层，不靠调用方
 

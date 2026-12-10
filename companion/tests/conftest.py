@@ -61,6 +61,18 @@ def _disable_cdx_runner(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_direct_table_iteration():
+    """读取层的运行时守卫（ADR-029）：每个用例跑完，产品模块不许新增直接逐行迭代读取层打开的表（``#direct-iteration``）。
+    不管怎么写都记得到，单测跑到的路就判得出（静态闸门 test_no_direct_table_scan 看全部的路）。"""
+    from companion import dbf_schema as S
+
+    before = S.meter_snapshot()
+    yield
+    got = S.direct_iterations(before)
+    assert not got, f"产品模块直接逐行迭代读取层打开的表（改用 S.live_rows / S.all_rows / S.field_rows / S.range_rows）：{got}"
+
+
+@pytest.fixture(autouse=True)
 def _fresh_busy_counts():
     """「Express 独占着账套」的按任务计数（worker._busy_waits，到上限转人工）是进程内的：每个用例从零数，不互相串。"""
     from companion import worker

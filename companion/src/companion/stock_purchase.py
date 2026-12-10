@@ -68,7 +68,7 @@ def _stmas_state(account_dir: Path, stkcod: str, rec) -> Tuple[Decimal, Decimal,
     t.open(dbf.READ_ONLY)
     try:
         found = cdx_lookup.find(account_dir, "STMAS", "STKCOD", stkcod)   # 按 STKCOD 索引只读这一品的行;用不了索引照旧整表读
-        for r in (t if found is None else cdx_lookup.records(t, found)):
+        for r in (S.live_rows(t) if found is None else cdx_lookup.records(t, found)):
             if dbf.is_deleted(r) or _gv(r, "STKCOD") != stkcod:
                 continue
             number = dbf.recno(r) + 1

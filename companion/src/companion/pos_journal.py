@@ -124,7 +124,7 @@ def _next_voucher(table, prefix: str, docdate_be: str, pending: Iterable[Dict] =
     numbers = [str(row.get("VOUCHER") or row.get("voucher") or "").strip() for row in pending]
     if account_dir is not None:
         return docno.next_number(account_dir, "GLJNL", head, field="VOUCHER", opened=table, pending=numbers)
-    seq = docno.scan_max(table, head, "VOUCHER")
+    seq = docno.scan_max(S.all_rows(table), head, "VOUCHER")
     for value in numbers:
         if value.startswith(head):
             try:

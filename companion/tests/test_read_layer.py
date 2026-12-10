@@ -346,3 +346,63 @@ def test_block_reads_survive_short_reads_from_a_network_share(tmp_path, monkeypa
     finally:
         table.close()
     monkeypatch.setattr(S, "open_raw", real)
+
+
+def _iterate_as_product_module(path, code: str):
+    """在一个名为 ``companion.probe`` 的模块里跑 ``code``（变量 ``t`` 是读取层打开的表），模拟产品模块的写法。"""
+    t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_ONLY)
+    scope = {"__name__": "companion.probe", "t": t, "S": S, "dbf": dbf, "x": False}
+    try:
+        exec(compile(code, "probe.py", "exec"), scope)
+    finally:
+        t.close()
+    return scope.get("out")
+
+
+def test_a_product_module_iterating_a_table_directly_is_flagged_whatever_the_shape(tmp_path):
+    path = _table(tmp_path, 5)
+    shapes = ("out = [r for r in t]", "out = list(t)", "out = [r for r in (t if not x else [])]", "out = sorted(t, key=id)",
+              "out = t[0:3]", "out = sum(1 for _ in (x or t))", "out = [r for _i, r in enumerate(t)]")
+    try:
+        for code in shapes:
+            before = S.meter_snapshot()
+            _iterate_as_product_module(path, code)
+            assert S.direct_iterations(before) == {"BIGT@probe": 1}, code
+            assert "BIGT@probe#direct-iteration" in S.over_budget(before), code
+        for code in ("out = [r for r in S.live_rows(t)]", "out = list(S.all_rows(t))", "out = [t[i] for i in range(len(t))]",
+                     "out = list(S.range_rows(t, 0, 3))", "out = len(t)"):
+            before = S.meter_snapshot()
+            _iterate_as_product_module(path, code)
+            assert S.direct_iterations(before) == {}, code
+    finally:
+        with S._METER_LOCK:   # 本用例故意造的记录不留给 conftest 的守卫
+            S.METER.pop(("BIGT", "probe", S.DIRECT_ITERATION), None)
+
+
+def test_tests_and_the_read_layer_may_iterate_directly(tmp_path):
+    path = _table(tmp_path, 5)
+    before = S.meter_snapshot()
+    assert len(_readall(path)) == 5            # 测试代码自己迭代：不是产品模块，不记
+    t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_ONLY)
+    try:
+        assert len(list(S.live_rows(t))) == 5 and isinstance(t, dbf.Table)
+    finally:
+        t.close()
+    assert S.direct_iterations(before) == {}
+
+
+def test_range_rows_prefetches_only_the_head_it_is_asked_to(tmp_path, metered):
+    path = _table(tmp_path, 300)
+    t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_ONLY)
+    try:
+        before = S.meter_snapshot()
+        rows = S.range_rows(t, ahead=50)
+        head = [str(next(rows)["CODE"]).strip() for _ in range(50)]
+        cell, = S.meter_since(before).values()
+        assert head == [f"C{i:05d}" for i in range(50)] and cell["reads"] <= 3
+        assert len(list(rows)) == 250   # 预取段之后照常逐条读完
+    finally:
+        t.close()

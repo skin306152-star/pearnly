@@ -322,7 +322,7 @@ def verify_detail(
             # 它们 —— 这里按 DOCNUM 过滤一遍原始表,不多扫别的表。只在不符时数(对的单不多读这一遍)。
             deleted_count = sum(
                 1
-                for r in st
+                for r in S.all_rows(st)
                 if dbf.is_deleted(r) and (r.DOCNUM or "").strip() == docnum
             )
     finally:

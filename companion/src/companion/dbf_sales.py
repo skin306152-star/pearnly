@@ -200,7 +200,7 @@ def _native_running(artrn, book: Dict[str, str], account_dir=None) -> Optional[T
 
     if account_dir is not None:
         return docno.counter_number(account_dir, "ARTRN", book["prefix"], current, opened=artrn, fits=fits)
-    used = {(r.DOCNUM or "").strip() for r in artrn}
+    used = {(r.DOCNUM or "").strip() for r in S.all_rows(artrn)}
     width, number = len(current), int(current)
     for _ in range(10000):
         docnum = f"{book['prefix']}{str(number).zfill(width)}"

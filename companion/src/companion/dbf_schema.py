@@ -157,12 +157,80 @@ def open_raw(path, mode: str = "rb", buffering: int = -1):
     return _Metered(handle, Path(str(path)).stem.upper(), _opener(), _size(path))
 
 
+# ── 直接逐行迭代的运行时判定（12-11：静态闸门按写法认，``for r in (A if x else t)`` 漏过，small 回归 TEST70 读 STMAS 578 次）──────
+# 读取层打开的表换成带守卫的子类：``for r in t``、``iter(t)``、``list(t)``、推导式、``t[a:b]`` 切片，不管表对象怎么传、怎么包，
+# 只要 companion 产品模块（读取层与 ``DIRECT_ITERATION_MODULES`` 以外）直接逐行迭代它，就按「表、模块」记一笔用途
+# ``DIRECT_ITERATION`` 的计量，:func:`over_budget` 一律判失败（不看次数）；单测 conftest 每个用例结束断言没有新增。
+# 白名单与静态闸门（tests/test_no_direct_table_scan.py）是同一份：补齐查漏只在有嫌疑时读；SCCOMP 公司登记表几行。
+DIRECT_ITERATION = "direct-iteration"
+DIRECT_ITERATION_MODULES = frozenset(("dbf_schema", "express_repair", "express_locate"))
+_GUARDED: dict = {}
+
+
+def _note_direct_iteration(table) -> None:
+    frame = _sys._getframe(2)
+    while frame is not None:
+        name = frame.f_globals.get("__name__", "")
+        if name.split(".", 1)[0] != "dbf":
+            break
+        frame = frame.f_back
+    if frame is None or not name.startswith("companion.") or name.rsplit(".", 1)[-1] in DIRECT_ITERATION_MODULES:
+        return
+    meta = getattr(table, "_meta", None)
+    stem = Path(str(getattr(meta, "filename", "") or "?")).stem.upper()
+    key = (stem, name.rsplit(".", 1)[-1], DIRECT_ITERATION)
+    with _METER_LOCK:
+        cell = METER.get(key)
+        if cell is None:
+            cell = METER[key] = [0, 0, 0]
+        cell[0] += 1
+
+
+def _guarded(base):
+    cls = _GUARDED.get(base)
+    if cls is None:
+        def __iter__(self):
+            _note_direct_iteration(self)
+            return base.__iter__(self)
+
+        def __getitem__(self, value):
+            if isinstance(value, slice):
+                _note_direct_iteration(self)
+            return base.__getitem__(self, value)
+
+        cls = _GUARDED[base] = type(base.__name__, (base,), {"__iter__": __iter__, "__getitem__": __getitem__,
+                                                            "__module__": base.__module__})
+    return cls
+
+
+def direct_iterations(before: dict = None) -> dict:
+    """``before``（:func:`meter_snapshot`）之后新增的直接逐行迭代：「表@模块」→ 次数。"""
+    before = before or {}
+    return {f"{table}@{module}": cell[0] - before.get((table, module, use), [0])[0]
+            for (table, module, use), cell in meter_snapshot().items()
+            if use == DIRECT_ITERATION and cell[0] - before.get((table, module, use), [0])[0]}
+
+
+def range_rows(table, start: int = 0, stop: int = None, *, live_only: bool = False, ahead: int = None):
+    """行号区间 ``[start, stop)`` 的记录（``stop`` 缺省 = 行数）：先把开头 ``ahead`` 行（缺省整段）一次顺序读进内存
+    （:func:`prefetch`），再逐条解析；``ahead`` 之后的行调用方真读到才逐条读（调用方多半读够就停）。``live_only`` 跳过软删行。
+    产品模块按区间读表走这里，不自己 ``for i in range(len(t))``。"""
+    stop = len(table) if stop is None else min(stop, len(table))
+    prefetch(table, start, stop if ahead is None else min(stop, start + ahead))
+    for index in range(max(0, start), stop):
+        record = table[index]
+        if not (live_only and dbf.is_deleted(record)):
+            yield record
+
+
 def Table(*args, **kwargs):
-    """``dbf.Table`` 的读取层版本（参数原样）：打开后文件句柄换成计量句柄。companion 里打开 Express 表只许经过它。"""
+    """``dbf.Table`` 的读取层版本（参数原样）：打开后文件句柄换成计量句柄，表对象换成带直接迭代守卫的子类（见上）。
+    companion 里打开 Express 表只许经过它。"""
     table = dbf.Table(*args, **kwargs)
     if getattr(table, "_pearnly_module", None) is not None:
         return table
     table._pearnly_module = _opener()
+    table.__class__ = _guarded(type(table))
     plain_open = table.open
 
     def metered_open(mode=dbf.READ_ONLY):
@@ -198,11 +266,13 @@ def meter_since(before: dict = None) -> dict:
 
 
 def over_budget(before: dict = None) -> dict:
-    """``before`` 之后超预算的读（回归 / 极端测试按单判失败用）：不在登记用途里、一张表读次数（= 网络往返）或字节超了。
+    """``before`` 之后超预算的读（回归 / 极端测试按单判失败用）：不在登记用途里、一张表读次数（= 网络往返）或字节超了；
+    产品模块直接逐行迭代表（``#direct-iteration``）不看次数一律算。
     往返次数不分大小表（12-10：几百 KB 的配置表逐行读也是几千次往返，ISTAB / 单位表就这样被小表豁免漏掉）。"""
     return {key: cell for key, cell in meter_since(before).items()
-            if key.rsplit("#", 1)[-1] not in EXPECTED_PURPOSES
-            and (cell["reads"] > READ_BUDGET_CALLS or cell["bytes"] > READ_BUDGET_BYTES)}
+            if key.endswith("#" + DIRECT_ITERATION)
+            or (key.rsplit("#", 1)[-1] not in EXPECTED_PURPOSES
+                and (cell["reads"] > READ_BUDGET_CALLS or cell["bytes"] > READ_BUDGET_BYTES))}
 
 
 # ── 大表逐行扫的提速与计数（12-06 极端测试）────────────────────────────────────────────────────────────────────────────

@@ -161,7 +161,7 @@ def _next_docnum(aptrn, prefix: str, docdate_be: str, *, account_dir=None, name:
     head = f"{prefix}{docdate_be}-"
     if account_dir is not None:
         return docno.next_number(account_dir, name, head, opened=aptrn)
-    return f"{head}{docno.scan_max(aptrn, head) + 1:03d}"
+    return f"{head}{docno.scan_max(S.all_rows(aptrn), head) + 1:03d}"
 
 
 def _bump_isrun(

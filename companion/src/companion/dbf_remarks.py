@@ -140,7 +140,7 @@ def _by_docnum(account_dir, table, docnum: str, *, everything: bool = False):
     found = cdx_lookup.find(account_dir, TABLE, "DOCNUM", docnum)
     if found is not None:
         return cdx_lookup.records(table, found)
-    return table if everything else S.live_rows(table)
+    return S.all_rows(table) if everything else S.live_rows(table)
 
 
 def _raw_seqnum(record) -> str:

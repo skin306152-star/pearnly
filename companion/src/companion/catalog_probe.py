@@ -197,11 +197,7 @@ def _head_records(account_dir, name: str, limit: int):
         return
     try:
         with S.purpose("report"):
-            S.prefetch(t, 0, limit)
-            for i in range(len(t)):
-                r = t[i]
-                if not dbf.is_deleted(r):
-                    yield r
+            yield from S.range_rows(t, live_only=True, ahead=limit)
     finally:
         t.close()
 
