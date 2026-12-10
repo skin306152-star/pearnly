@@ -100,3 +100,47 @@ def test_every_member_on_the_computer_reports_while_one_of_them_writes(monkeypat
     assert len(by["gone"]) == 1   # 401 之后不再报
     folder = by["mrerp"][0]
     assert "account_sets_unchanged" not in folder and "selected" not in folder and folder["operator_targets"] is not None
+
+
+def test_the_single_member_loop_reports_online_while_it_writes(monkeypatch):
+    """单成员写账循环（``worker.run_poll_loop``）同样把写单包在报在线里（code review 12-10 第二轮）。"""
+    import functools
+
+    from companion import worker
+
+    monkeypatch.setattr("companion.worker._in_member_places", lambda cfg, path: True)
+    sent = []
+    real = write_presence.keep_present
+    monkeypatch.setattr(write_presence, "keep_present", functools.partial(real, interval=0.05,
+                                                                          factory=lambda c: _Client(sent)))
+    monkeypatch.setattr(worker, "_run_periodic", lambda cfg, qc, state, cb=None: state.update(unchanged_ok=True))
+    monkeypatch.setattr(worker, "startup_recovery", lambda: None)
+    monkeypatch.setattr(worker, "operator_controls", lambda qc: None)
+    tasks = ["T1"]
+
+    class _Queue:
+        def __init__(self, *_a, **_k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def poll(self):
+            return tasks.pop() if tasks else None
+
+    monkeypatch.setattr(worker, "QueueClient", _Queue)
+    written, rounds = [], {"n": 0}
+
+    def handle(qc, task):
+        time.sleep(0.3)
+        written.append(task)
+
+    def stop():
+        rounds["n"] += 1
+        return rounds["n"] > 3
+
+    worker.run_poll_loop(_cfg(poll_interval_ms=1), handle_task=handle, should_stop=stop)
+    assert written == ["T1"] and len(sent) >= 3 and sent[0]["account_sets_unchanged"] is True
