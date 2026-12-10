@@ -412,7 +412,7 @@
 			d.on_page_show = async () => {
 				if (detail) return;
 				// 状态 / 操作那一格按实际要显示的字定宽（12-10 polymer 泰文：「แก้ไขรายการ」较长，同一格的「ยกเลิก」被挤成省略号点不到）：
-				// 表格组件按列头平分宽度、格子不折行，按钮字长的语言就会被截掉，所以量出这一列最宽的那格再给宽度
+				// 表格组件铺满布局时把超出弹窗的宽度平摊扣到每个可拉宽的列、格子不折行，按钮字长的语言就会被截掉：量出这一列最宽的那格定宽，并且不参与平摊（`resizable: false`）
 				const cells = entries.map(status_cell);
 				const probe = $("<div class='dt-cell__content' style='position:absolute;visibility:hidden;white-space:nowrap'>").appendTo(d.$wrapper);
 				const fit = Math.max(...cells.map(html => probe.html(html)[0].scrollWidth)) + 24;
@@ -423,7 +423,7 @@
 					{ name: w("actualLocation"), format: value => value },
 					t("cowork.stock.count.qty"), t("cowork.stock.count.note"),
 					t("cowork.stock.count.countedBy"), t("cowork.stock.count.countedAt"),
-					{ name: t("cowork.stock.col.status"), format: value=>value, width: Math.max(fit, 120) },
+					{ name: t("cowork.stock.col.status"), format: value=>value, width: Math.max(fit, 120), resizable: false },
 				], entries.map(e=>{
 					// 哪一格对不上就标哪一格：仓库不同标仓库，仓位不同标仓位（和导出明细同一条规矩）。
 					const position = (different, text) => different ? danger(text) : text;
