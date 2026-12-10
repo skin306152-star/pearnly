@@ -76,6 +76,8 @@ class DmsFixture:
         self.masters = {key: [[rid, rid.upper(), rid.title()]] for key, rid in (
             ("cars", "car"), ("advisors", "advisor"), ("place_books", "place"),
             ("term_sales", "term"), ("regis_behalfs", "regis"))}
+        # 车型下拉行带生产年份（extra 第 10 项）：DMS 订车单的整数必填列，空值整单被拒（2026-12-10）。
+        self.masters["cars"] = [["car", "CAR", "Car", *([""] * 10), "2026"]]
 
     def session(self, endpoint, fn, **kwargs):
         if self.fail_before_submit:
