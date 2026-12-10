@@ -129,9 +129,18 @@ DMS 从 10-22 起列表接口（`<模块>/component/showdata.php`）出现两种
 - `check-impact.py`：受影响入口 `dms.execution`（同步）要在测试环境实测；生产年份撤出后不再动订车逐问。
 - testdms 实测项（主会话 12-10）：地址读全、客户组、Error Log 三项。
 
-## 3. 测试环境实测
+## 3. 测试环境实测（12-10 16:19–16:24，测试机1，testdms）
 
-（施工后补）
+源码：同步修复 + 问年份两条分支合并（本机工作树 `dms-lab-combined`，只供实测）；镜像为现生产 `9633e159`。只读 DMS-TEST。
+
+| 项 | 结果 |
+| --- | --- |
+| 地址组 | 四表 77 / 928 / 7,364 / 7,360 读全，`last_error` 空 |
+| 客户组 | 同步成功，51 个客户，`last_error` 空 |
+| Error Log | 进程内模拟「被 DMS 截断」走真实 `manual.execute` → 新增 1 条「DMS geo read failed」，内容 `code=ERR_DMS_SNAPSHOT_INCOMPLETE reason=DMS address catalogue incomplete: address page truncated by DMS`；再正常读一次 `last_error` 清掉 |
+
+收尾：`lab-stop dms`，testdms 解析回生产、ping 200、线上定时任务恢复、测试栈停（卷保留）。
+附带发现（原有）：小租户客户组一步读完时客户索引不单独发布，读取方用完整客户组，不影响查重。
 
 ## 4. 上线后核对（随下一批部署后执行，全部 DMS 站点）
 
