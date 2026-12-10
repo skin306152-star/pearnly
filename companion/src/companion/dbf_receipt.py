@@ -369,14 +369,42 @@ def _artrn(account_dir, field: str = "", values=(), *, live: bool = True):
         table.close()
 
 
+# 这位客户的收款行不多于这个数就全读（判据与以前一字不差）；多了只读收款日期同一天的（见 :func:`_receipt_rows`）
+_FEW_RECEIPTS = 150
+
+
 def existing(account_dir, receipt: Receipt) -> Optional[str]:
     """同客户、同 YOUREF、没作废的 RE 已写过 → 它的单号（幂等：换电脑重写、回执丢失后重发、重领任务都不写第二张）。"""
+    numbers = _receipt_rows(account_dir, receipt)
+    if numbers is not None:
+        table = _open(Path(account_dir), "ARTRN", dbf.READ_ONLY)
+        try:
+            return _first_receipt(cdx_lookup.records(table, numbers, live=True), receipt)
+        finally:
+            table.close()
     with _artrn(account_dir, "CUSCOD", [receipt.customer]) as (rows, _table):
-        for r in rows:
-            if (_str(r, "RECTYP") == RECTYP and _str(r, "CUSCOD") == receipt.customer and _str(r, "YOUREF") == receipt.ref_no
-                    and _str(r, "DOCSTAT") != CANCELLED):
-                return _str(r, "DOCNUM")
+        return _first_receipt(rows, receipt)
+
+
+def _first_receipt(rows, receipt: Receipt) -> Optional[str]:
+    for r in rows:
+        if (_str(r, "RECTYP") == RECTYP and _str(r, "CUSCOD") == receipt.customer and _str(r, "YOUREF") == receipt.ref_no
+                and _str(r, "DOCSTAT") != CANCELLED):
+            return _str(r, "DOCNUM")
     return None
+
+
+def _receipt_rows(account_dir, receipt: Receipt) -> Optional[List[int]]:
+    """要核的 ARTRN 行号：按 Express 的组合索引（``RECTYP+CUSCOD…``）只取这位客户的收款行，不再按客户码读他的全部单据（12-10：NLT 真账
+    大客户 4192 行单据，隔网逐行读几十秒）。收款行多过 :data:`_FEW_RECEIPTS` 时只取收款日期同一天的（``RECTYP+CUSCOD+DTOS(DOCDAT)``）：
+    重发 / 重领 / 换电脑重写的是同一份载荷、同一个日期；Express 里把已写的收款改了日期之后再重发才会认不出。用不了索引回 ``None``
+    （照旧按客户码读）。"""
+    base = [("RECTYP", RECTYP), ("CUSCOD", receipt.customer)]
+    numbers = cdx_lookup.find_key(account_dir, "ARTRN", base)
+    if numbers is None or len(numbers) <= _FEW_RECEIPTS or receipt.doc_date is None:
+        return numbers
+    same_day = cdx_lookup.find_key(account_dir, "ARTRN", base + [("DTOS(DOCDAT)", receipt.doc_date.strftime("%Y%m%d"))])
+    return numbers if same_day is None else same_day
 
 
 def invoice_state(account_dir, customer: str, docnums, rectyps=None) -> Dict[str, dict]:

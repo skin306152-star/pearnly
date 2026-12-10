@@ -197,6 +197,38 @@ def find_prefix(account_dir, table: str, field: str, prefix: str, *, deleted: bo
     return hits[0]
 
 
+def find_key(account_dir, table: str, parts: Sequence[Tuple[str, str]]) -> Optional[List[int]]:
+    """按组合键前缀找行号（1 起，升序，只含未删行也可——Express 的标签带 FOR .NOT.DELETED()）：``parts`` = ``[(栏, 值), …]``，
+    键 = 各段按栏宽补空格后相连，日期段写 ``("DTOS(栏)", "YYYYMMDD")``（8 位）；查询式「栏1+栏2+…」，runner 挑键表达式等于它或以它
+    加「+」打头的标签（例 ARTRN6 ``RECTYP+CUSCOD+DTOS(DOCDAT)+DOCNUM``），取键前缀相同的全部行。用不了索引回 ``None``（调用方自己定
+    退路，不计整表读）。12-10：收款判重按客户码读这位客户的全部单据行，NLT 真账大客户 4192 行、隔网逐行读几十秒。"""
+    if not parts or not cdx_reindex.runner_available():
+        return None
+    account_dir = Path(account_dir)
+    if not (account_dir / f"{table}.CDX").is_file():
+        return None
+    try:
+        widths = _widths(account_dir, table)
+        names, key = [], ""
+        for name, value in parts:
+            name = str(name).upper().replace(" ", "")
+            if name.startswith("DTOS(") and name.endswith(")"):
+                if name[5:-1] not in widths:
+                    return None
+                width = 8
+            else:
+                width = widths.get(name)
+                if width is None:
+                    return None
+            names.append(name)
+            key += _key(value, width)
+        found = _run(account_dir, [(table.upper(), "+".join(names), key)])
+    except Exception as exc:  # noqa: BLE001 —— 用不了就让调用方走自己的退路
+        log.warning("[cdx-lookup] %s key %s by index failed: %s", table, [p[0] for p in parts], exc)
+        return None
+    return None if found is None else found[0][0]
+
+
 def find(account_dir, table: str, field: str, value: str, *, deleted: bool = False,
          whole_on_miss: bool = True, prefix: Optional[Tuple[str, str]] = None) -> Optional[List[int]]:
     found = find_many(account_dir, table, field, [value], deleted=deleted, whole_on_miss=whole_on_miss, prefix=prefix)

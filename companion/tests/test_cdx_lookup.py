@@ -359,3 +359,58 @@ def test_a_large_file_is_read_once_per_document_and_again_when_it_changes(acct, 
         f.write_bytes(b"y" * 4 + b"\x09" + b"y" * 115)   # 同样大小、表头行数变了（网络盘元数据缓存时）：也重读
         assert S._file_bytes(str(f), 120)[1] is False
     assert S._file_bytes(str(f), 120)[1] is False   # 段外不缓存
+
+
+def test_a_combined_key_lookup_sends_the_joined_fields_and_padded_parts(acct, monkeypatch):
+    """组合键前缀（12-10 收款判重）：查询式「栏1+栏2+DTOS(栏3)」，键 = 各段按栏宽补空格相连、日期段 8 位；用不了索引回 None。"""
+    (Path(acct) / "ARTRN.CDX").write_bytes(b"x")
+    monkeypatch.setattr(cdx_lookup.cdx_reindex, "runner_available", lambda: True)
+    widths = cdx_lookup._widths(acct, "ARTRN")
+    sent = []
+    monkeypatch.setattr(cdx_lookup, "_run", lambda a, q: sent.extend(q) or ([[12, 40]], True))
+    parts = [("RECTYP", "9"), ("CUSCOD", "C1"), ("DTOS(DOCDAT)", "20261210")]
+    assert cdx_lookup.find_key(acct, "ARTRN", parts) == [12, 40]
+    key = (b"9".ljust(widths["RECTYP"]) + b"C1".ljust(widths["CUSCOD"]) + b"20261210").hex().upper()
+    assert sent == [("ARTRN", "RECTYP+CUSCOD+DTOS(DOCDAT)", key)]
+    monkeypatch.setattr(cdx_lookup, "_run", lambda a, q: None)
+    assert cdx_lookup.find_key(acct, "ARTRN", parts) is None
+    assert cdx_lookup.find_key(acct, "ARTRN", [("NOSUCH", "x")]) is None
+
+
+@pytest.fixture
+def keyed(monkeypatch):
+    """组合键查询的替身：按各段整表筛出未删行（同 Express 带 FOR .NOT.DELETED() 的标签）。"""
+    calls = []
+
+    def fake(account_dir, table, parts):
+        calls.append([p[0] for p in parts])
+        t = dbf.Table(str(Path(account_dir) / f"{table}.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+        t.open(dbf.READ_ONLY)
+        try:
+            def ok(r):
+                for name, value in parts:
+                    if name.startswith("DTOS("):
+                        day = r[name[5:-1]]
+                        if not day or day.strftime("%Y%m%d") != value:
+                            return False
+                    elif str(r[name] or "").strip() != value:
+                        return False
+                return True
+            return [dbf.recno(r) + 1 for r in t if not dbf.is_deleted(r) and ok(r)]
+        finally:
+            t.close()
+
+    monkeypatch.setattr(cdx_lookup, "find_key", fake)
+    return calls
+
+
+def test_the_receipt_duplicate_check_reads_only_this_customers_receipts(acct, keyed, monkeypatch):
+    """收款判重按「收款类型+客户码」只读这位客户的收款行（不再读他的全部单据，12-10 NLT 大客户 4192 行）；收款行多时再加日期只读当天的。
+    两种读法都认出已写过的那张，不写第二张。"""
+    first = _write(acct, _payload())
+    assert first.ok
+    again = _write(acct, _payload())
+    assert again.ok and again.docnum == first.docnum and keyed[-1] == ["RECTYP", "CUSCOD"]
+    monkeypatch.setattr(R, "_FEW_RECEIPTS", 0)
+    third = _write(acct, _payload())
+    assert third.ok and third.docnum == first.docnum and keyed[-1] == ["RECTYP", "CUSCOD", "DTOS(DOCDAT)"]
