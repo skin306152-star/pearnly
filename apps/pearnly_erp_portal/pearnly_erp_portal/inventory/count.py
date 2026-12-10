@@ -34,6 +34,7 @@ from pearnly_erp_portal.inventory import count_live, count_state, documents as s
 # 决定"表上那一列显示条码还是二维码内容"。这是单向依赖，products 不认识 inventory。
 from pearnly_erp_portal.products import categories as product_categories
 from pearnly_erp_portal.products import contracts as product_contracts
+from pearnly_erp_portal.products import codes as product_codes
 
 COUNT = "ERP Stock Count"
 ITEM = "ERP Stock Count Item"
@@ -437,12 +438,15 @@ def _with_specs(rows):
     分类给名称：分类主档名称不重，名称就能当多人分区盘点的分组键；存量数字迁移成了同名分类，以前存下的分工范围照样对得上。"""
     specs = {p.name: p for p in frappe.get_all(  # bounded: 这些行的商品
         PRODUCT, filters={"name": ["in", list({row.product for row in rows}) or [""]]},
-        fields=["name", "category", "attribute", "internal_code", "express_code"], limit_page_length=0)}
+        fields=["name", "category", "attribute", *product_codes.SEARCH_FIELDS], limit_page_length=0)}
     labels = product_categories.names(p.category for p in specs.values())
     for row in rows:
         spec = specs.get(row.product) or {}
         row.category = labels.get(spec.get("category")) or ""
         row.attribute = spec.get("attribute") or ""
+        # 明细搜索框认的字：与录入框（`search_count_products`）同一套——物料现在的名称和全部码（`codes.SEARCH_FIELDS`），
+        # 行上存的名称 / 编码 / 条码是开盘点那一刻的，物料后来改了名、补了码也要搜得到
+        row.search_text = " ".join(str(spec.get(key) or "") for key in product_codes.SEARCH_FIELDS).strip()
         # 编码一格显示的是内部编码还是系统编码（LINE 页按它换标签，用户 11-01）
         row.code_internal = bool(product_contracts.internal_code(spec))
     return rows
@@ -846,7 +850,7 @@ def list_items(*, count: str, q=None, filter="all", limit=50, start=0, _locked=F
         row.stock_changed = bool(task.status == "Active" and row.counted and (not row.stock_token or row.stock_token != tokens[row.product]))
         if wanted and wanted not in " ".join(
                 str(row.get(key) or "").lower()
-                for key in ("product_name", "code", "barcode", "category", "attribute")).lower():
+                for key in ("product_name", "code", "barcode", "category", "attribute", "search_text")).lower():
             continue
         counted = bool(row["counted"])
         if not counted:
@@ -1250,6 +1254,8 @@ def search_count_products(*, count, txt="", start=0, page_len=20) -> list:
         owned = "(ifnull(`tabERP Product`.express_company, '') = '' or `tabERP Product`.express_company = %(company)s)"
     else:
         owned = company_access.product_query() or "1=1"
+    # 认的列与盘点明细的搜索框同一份（`codes.SEARCH_FIELDS`：名称 + 全部码）
+    matches = " or ".join(f"`tabERP Product`.`{field}` like %(like)s" for field in product_codes.SEARCH_FIELDS)
     rows = frappe.db.sql(f"""
         select `tabERP Product`.name, `tabERP Product`.product_name, `tabERP Product`.code, `tabERP Product`.internal_code,
                `tabERP Product`.barcode
@@ -1258,9 +1264,7 @@ def search_count_products(*, count, txt="", start=0, page_len=20) -> list:
                or (`tabERP Product`.is_active = 1 and `tabERP Product`.name in (
                    select product from `tabERP Stock Balance` where qty_on_hand > 0 and {in_stock})))
           and {owned}
-          and (`tabERP Product`.product_name like %(like)s or `tabERP Product`.code like %(like)s
-               or `tabERP Product`.internal_code like %(like)s or `tabERP Product`.express_code like %(like)s
-               or `tabERP Product`.barcode like %(like)s or `tabERP Product`.qr_payload like %(like)s)
+          and ({matches})
         order by `tabERP Product`.product_name, `tabERP Product`.name
         limit %(start)s, %(page_len)s""", params, as_dict=True)
     return [[row.name, row.product_name, " · ".join(filter(None, (row.internal_code or row.code, row.barcode)))]

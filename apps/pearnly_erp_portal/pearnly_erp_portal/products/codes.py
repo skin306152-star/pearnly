@@ -18,6 +18,9 @@ PRODUCT = "ERP Product"
 UNIT = "ERP Product Unit"
 # 认码查的列，按这个顺序报「怎么认到的」（`matched_by`）
 FIELDS = ("code", "internal_code", "express_code", "barcode", "qr_payload")
+# 物料搜索框认的列（打字找物料，模糊查）：名称 + 认码的全部码。盘点录入框与盘点明细同一份（12-10 polymer：
+# 录入框按系统编码搜得到、明细里搜不到）；别的物料搜索框对齐时也用它，不各写一份。
+SEARCH_FIELDS = ("product_name", *FIELDS)
 UNIT_BARCODE = "unit_barcode"
 SERIAL = "ERP Serial No"
 SERIAL_FIELDS = {"serial_no": "primary", "secondary_no": "secondary"}
