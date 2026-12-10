@@ -276,11 +276,32 @@ def parse(text: str, count: int) -> Optional[Tuple[List[List[int]], bool]]:
 def records(table, recnos: Iterable[int], *, live: bool = True) -> list:
     """按行号从已打开的 ``dbf`` 表取记录（只读这几行），升序；``live``：跳过软删行（同 ``dbf_schema.live_rows``）。"""
     out = []
-    for number in sorted(set(recnos)):
-        if 1 <= number <= len(table):
+    numbers = [n for n in sorted(set(recnos)) if 1 <= n <= len(table)]
+    for cluster in _clusters(table, numbers):
+        if len(cluster) > 1:
+            # 命中多行时一段一次读进内存（12-10：库存链按物料读几百行，以前一行一次网络往返；小表整张一次读完）
+            S.prefetch(table, cluster[0] - 1, cluster[-1])
+        for number in cluster:
             record = table[number - 1]
             if not (live and dbf.is_deleted(record)):
                 out.append(record)
+    return out
+
+
+def _clusters(table, numbers: List[int]) -> List[List[int]]:
+    """升序行号按相邻（间隔 ≤ 64 KB 的行）分段：一段一次预取。"""
+    if len(numbers) <= 1:
+        return [numbers] if numbers else []
+    try:
+        gap = max(1, (64 * 1024) // int(table._meta.header.record_length))
+    except Exception:  # noqa: BLE001
+        return [[n] for n in numbers]
+    out = [[numbers[0]]]
+    for number in numbers[1:]:
+        if number - out[-1][-1] <= gap:
+            out[-1].append(number)
+        else:
+            out.append([number])
     return out
 
 

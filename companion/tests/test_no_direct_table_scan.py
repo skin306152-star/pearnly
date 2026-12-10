@@ -17,7 +17,8 @@ ALLOWED = {"dbf_schema.py", "express_repair.py", "express_locate.py"}
 NOT_TABLES = {("express_operator/batch.py", "for table in rows.values() for r in table)"),
               ("express_operator/batch.py", "for w in opened]")}
 # 「in 表变量」后面跟冒号 / 右括号 / 右方括号 / for / if：for 循环与推导式里直接迭代表对象
-PATTERN = re.compile(r"\bfor\s+\w+\s+in\s+(t|table|tab|tbl|opened|head|src_table)\s*(:|\)|\]|\bfor\b|\bif\b)")
+PATTERN = re.compile(r"\bfor\s+\w+\s+in\s+(t|table|tab|tbl|opened|head|src_table)\s*(:|\)|\]|\bfor\b|\bif\b)"
+                     r"|\biter\((t|table|tab|tbl|opened|head|src_table)\)")
 
 
 def test_no_module_iterates_an_opened_table_directly():
@@ -34,7 +35,7 @@ def test_no_module_iterates_an_opened_table_directly():
 
 def test_the_pattern_catches_the_shapes_it_is_meant_to():
     for code in ("for r in t:", "items = {v for r in t for v in pick(r)}", "found = [x(r) for r in t if x(r)]",
-                 "return sum(1 for r in table if ok(r))", "for row in opened:"):
+                 "return sum(1 for r in table if ok(r))", "for row in opened:", "rows = iter(table)"):
         assert PATTERN.search(code), code
     for code in ("for r in S.live_rows(t):", "for r in S.all_rows(table):", "for name in table.field_names:", "if x not in t:"):
         assert not PATTERN.search(code), code

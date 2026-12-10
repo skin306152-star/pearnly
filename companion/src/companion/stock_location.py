@@ -477,7 +477,7 @@ def rows_where(account_dir, table, name: str, field: str, values, *, live: bool 
         return iter(())
     found = cdx_lookup.find_many(account_dir, name, field, values, deleted=not live)
     if found is None:
-        return S.live_rows(table) if live else iter(table)
+        return S.live_rows(table) if live else S.all_rows(table)
     return iter(cdx_lookup.records(table, [n for numbers in found.values() for n in numbers], live=live))
 
 

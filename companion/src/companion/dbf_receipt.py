@@ -362,7 +362,7 @@ def _artrn(account_dir, field: str = "", values=(), *, live: bool = True):
     try:
         found = cdx_lookup.find_many(account_dir, "ARTRN", field, values, deleted=not live) if field else None
         if found is None:
-            yield (S.live_rows(table) if live else iter(table)), table
+            yield (S.live_rows(table) if live else S.all_rows(table)), table
         else:
             yield cdx_lookup.records(table, [n for numbers in found.values() for n in numbers], live=live), table
     finally:

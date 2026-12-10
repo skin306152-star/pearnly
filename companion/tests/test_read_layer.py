@@ -234,3 +234,31 @@ def test_one_entry_call_reads_a_table_file_once_however_often_it_is_opened(tmp_p
         scan()
     outside = sum(c["bytes"] for c in S.meter_since(before).values())
     assert outside >= 5 * path.stat().st_size and inside < 2 * path.stat().st_size
+
+
+def test_index_hits_are_read_in_clusters_with_the_same_records(tmp_path, metered):
+    """按索引命中的行（库存链读一个物料的几百行，12-10）：相邻的合成一段一次读；取到的记录与逐行读相同。"""
+    from companion import cdx_lookup
+
+    path = _table(tmp_path, 400)
+    numbers = list(range(1, 400, 3)) + [399, 400]
+    t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_ONLY)
+    try:
+        want = [tuple(t[n - 1]) for n in sorted(set(numbers))]
+    finally:
+        t.close()
+    t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_WRITE)   # 读写打开：不预取，照旧逐行（开发回落）
+    try:
+        assert [tuple(r) for r in cdx_lookup.records(t, numbers)] == want
+    finally:
+        t.close()
+    t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_ONLY)
+    before = S.meter_snapshot()
+    try:
+        assert [tuple(r) for r in cdx_lookup.records(t, numbers)] == want
+    finally:
+        t.close()
+    assert sum(c["reads"] for c in S.meter_since(before).values()) <= 3

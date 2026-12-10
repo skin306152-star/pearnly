@@ -182,7 +182,7 @@ def _lookup(account_dir, name: str, tries=(), *, live: bool = True):
             if found is not None:
                 yield cdx_lookup.records(table, sorted({n for numbers in found.values() for n in numbers}), live=live), table
                 return
-        yield (S.live_rows(table) if live else iter(table)), table
+        yield (S.live_rows(table) if live else S.all_rows(table)), table
     finally:
         table.close()
 
