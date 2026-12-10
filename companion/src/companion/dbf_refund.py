@@ -239,7 +239,8 @@ def existing(account_dir, entry, docdat) -> Optional[Tuple[str, str]]:
     try:
         if "SONUM" not in _fields(table):
             return None
-        keys = docno.collect(account_dir, "ARTRN", _SR_PART, _sr_keys, field="DOCNUM", opened=table)
+        keys = docno.collect(account_dir, "ARTRN", _SR_PART, _sr_keys, field="DOCNUM", opened=table,
+                             seed=lambda: _sr_seed(table))
         wanted = {f"S{_SEP}{str(entry.refund_against or '').strip()}", f"Y{_SEP}{str(entry.ref_no or '').strip()}"}
         numbers = sorted({int(key.rsplit(_SEP, 1)[1]) for key in keys if key.rsplit(_SEP, 1)[0] in wanted})
         return _first_written(cdx_lookup.records(table, numbers, live=True), entry, docdat)
@@ -254,15 +255,25 @@ _SEP = "\t"
 def _sr_keys(record):
     """新增段收集（``docno.collect``）：退货单（RECTYP 5）的行 → 「S\t原单号\t行号」「Y\t参考号\t行号」（行号 1 起；空的不记）；连软删行
     一起记，读的时候按未删行与现值过滤。"""
+    return _sr_values(record, dbf.recno(record) + 1)
+
+
+def _sr_values(record, number: int):
     if str(record["RECTYP"] or "").strip() != RECTYP:
         return ()
-    number = dbf.recno(record) + 1
     out = []
     for tag, field in (("S", "SONUM"), ("Y", "YOUREF")):
         value = str(record[field] or "").strip()
         if value:
             out.append(f"{tag}{_SEP}{value}{_SEP}{number}")
     return tuple(out)
+
+
+def _sr_seed(table):
+    """整表播种（第一次 / PACK 后）：按栏快读三栏（``S.field_rows``，4 MB 一块，连软删行，顺序与行号同整表逐行读），取值与 :func:`_sr_keys`
+    逐字相同。12-10 极端测试：逐行读大账套 ARTRN（27 万行、90 MB）隔网每行一次往返，第一张退货 4–6 分钟。"""
+    for index, row in enumerate(S.field_rows(table, ["RECTYP", "SONUM", "YOUREF"])):
+        yield from _sr_values(row, index + 1)
 
 
 def _first_written(rows, entry, docdat) -> Optional[Tuple[str, str]]:

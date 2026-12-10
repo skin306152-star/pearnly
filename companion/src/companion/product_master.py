@@ -269,7 +269,7 @@ def _all_values(account_dir: Path, table: str, field: str, rec=None) -> List[str
     """
     t = _open(account_dir, table, dbf.READ_ONLY)
     try:
-        found = [(_gv(r, field) or "") for r in t if _gv(r, field)]
+        found = [v for v in (str(r[field] or "").strip() for r in S.field_rows(t, [field])) if v]   # 连软删行，按栏快读（同 master_create._all_codes，12-10）
     finally:
         t.close()
     return found + [str(row.get(field) or "").strip() for row in _pending(rec, table) if str(row.get(field) or "").strip()]

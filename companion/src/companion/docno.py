@@ -230,7 +230,7 @@ def collect(account_dir, table: str, part: str, pick: Callable[[object], Iterabl
         data = _load(account_dir)
         entry = _trusted(data, table, key, t, rows, field, "items")
         if entry is None:
-            items = set(seed()) if seed is not None else {v for r in t for v in pick(r)}
+            items = set(seed()) if seed is not None else {v for r in S.all_rows(t) for v in pick(r)}   # 没给快读法：大表照样计数（12-10）
         else:
             mark, items = entry
             items = set(items)

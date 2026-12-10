@@ -1002,3 +1002,32 @@ def test_an_old_refund_moved_to_another_original_in_express_is_still_found_like_
     _edit_artrn(book, written.docnum, DOCDAT=dt.date(2026, 10, 27))          # 改了日期：两种读法都不再算
     for e in (entry, moved_entry):
         assert dbf_refund.existing(book, e, day) == dbf_refund._existing_scan(book, e, day) is None
+
+
+def test_the_first_seed_reads_three_columns_in_blocks_with_the_same_keys_as_row_reads(book, monkeypatch):
+    """第一次判重的整表播种按栏快读（``S.field_rows``），不逐行读 ARTRN（12-10 极端测试：大账套隔网逐行读，第一张退货 4–6 分钟）；
+    认出的键（连软删行、行号）与逐行读 ``_sr_keys`` 逐字相同。"""
+    written = _write(book, copy.deepcopy(_refund()))
+    assert written.ok
+    second = _refund(ref_no="SI2569-000009")
+    assert _write(book, copy.deepcopy(second)).ok
+    table = dbf.Table(str(book / "ARTRN.DBF"), codepage=S.CODEPAGE)   # 软删一张：连软删行一起记
+    table.open(dbf.READ_WRITE)
+    try:
+        dbf.delete(table[len(table) - 1])
+    finally:
+        table.close()
+    table = dbf.Table(str(book / "ARTRN.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    table.open(dbf.READ_ONLY)
+    try:
+        by_row = {v for r in table for v in dbf_refund._sr_keys(r)}
+        assert by_row and set(dbf_refund._sr_seed(table)) == by_row
+    finally:
+        table.close()
+    (book / "PEARNLY.DOCNO").unlink(missing_ok=True)
+    iterated = []
+    real_iter = dbf.Table.__iter__
+    monkeypatch.setattr(dbf.Table, "__iter__", lambda t: iterated.append(Path(t.filename).stem.upper()) or real_iter(t))
+    entry, day = _entry(_refund()), dt.date(2026, 10, 26)
+    assert dbf_refund.existing(book, entry, day) == dbf_refund._existing_scan(book, entry, day)
+    assert iterated.count("ARTRN") == 1   # 只有标准答案 _existing_scan 那一次逐行读；播种走按栏快读

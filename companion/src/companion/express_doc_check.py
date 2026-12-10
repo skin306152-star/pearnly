@@ -71,13 +71,14 @@ def _scan(folder: Path, table: str, docnums: set) -> dict | None:
         opened = dbf.Table(str(path), codepage=S.CODEPAGE)
         opened.open(dbf.READ_ONLY)
         try:
-            has_status = "DOCSTAT" in opened.field_names
-            for row in opened:
+            # 按栏快读（4 MB 一块，dbf_schema.field_rows），只看未删行：大账套单头表几十万行，逐条读隔网就是几十万次往返，
+            # 超过这个请求的时限（12-10 极端测试同类：退货 ARTRN 逐行读 4–6 分钟）。删掉的行、作废的行与表里没有这个号同样是 gone
+            # （check 里查不到即 gone），所以只认「未删、没作废」的为 present，结论与逐行读一致。
+            status = ["DOCSTAT"] if "DOCSTAT" in [name.upper() for name in opened.field_names] else []
+            for row in S.field_rows(opened, ["DOCNUM", *status], live_only=True):
                 number = _key(row["DOCNUM"])
-                if number not in docnums or found.get(number) == PRESENT:
-                    continue
-                live = not dbf.is_deleted(row) and not (has_status and _key(row["DOCSTAT"]) == VOIDED)
-                found[number] = PRESENT if live else GONE
+                if number in docnums and not (status and _key(row["DOCSTAT"]) == VOIDED):
+                    found[number] = PRESENT
         finally:
             opened.close()
     except Exception as error:  # 表被锁、坏了：这一边整体核不了
