@@ -37,7 +37,7 @@ def _year_back(value):
         return value.replace(year=value.year - 1, day=28)
 
 
-def _last_year(acct: Path, sample: dict) -> Path:
+def _last_year(acct: Path, sample: dict, customer: str = CUSTOMER) -> Path:
     import dbf
     from companion import dbf_schema as S
 
@@ -58,7 +58,7 @@ def _last_year(acct: Path, sample: dict) -> Path:
                         fields[name] = _year_back(fields[name])
     finally:
         table.close()
-    values = {"CUSCOD": CUSTOMER, "CUSNAM": "REG CROSS YEAR", "ORGNUM": BRANCH, "BALANCE": 160.5}
+    values = {"CUSCOD": customer, "CUSNAM": "REG CROSS YEAR", "ORGNUM": BRANCH, "BALANCE": 160.5}
     runner = os.environ.get("PEARNLY_REGRESSION_RUNNER") or _BASE._argv("--runner")
     companion = _BASE._argv("--new")
     if runner and companion:
@@ -104,8 +104,11 @@ def plan(acct: Path):
     if not cash or not refund_acc:
         return None, f"no postable cash ({cash or '-'}) or 4xxx account"
     customers = [r for r in _BASE._rows(acct, "ARMAS", ("CUSCOD", "CUSNAM", "ORGNUM", "BALANCE", "TAXID", "PRENAM", "STATUS"))]
-    if any(_BASE._text(r["CUSCOD"]) == CUSTOMER for r in customers):
-        return None, f"{CUSTOMER} already in ARMAS"
+    # 这本里还没有的客户码（同一本上连写几张时上一张已把 REGXY001 复制进来：每张换下一个号，每张都走「从原年度复制客户档」）
+    taken = {_BASE._text(r["CUSCOD"]) for r in customers}
+    customer = next((f"REGXY{n:03d}" for n in range(1, 1000) if f"REGXY{n:03d}" not in taken), "")
+    if not customer:
+        return None, "REGXY001-999 all in ARMAS"
     sample = _full_row(acct) if customers else {}
     stock = [r for r in _BASE._rows(acct, "STMAS", ("STKCOD", "STKDES", "STKTYP", "TOTBAL", "TOTVAL"))
              if _BASE._text(r["STKTYP"]) == "0" and _BASE._text(r["STKCOD"])]
@@ -115,7 +118,7 @@ def plan(acct: Path):
     code = _BASE._text(master["STKCOD"])
     first = calendar.periods[0]
     day = first.beg + dt.timedelta(days=min(14, (first.end - first.beg).days - 1))
-    folder = _last_year(acct, sample)
+    folder = _last_year(acct, sample, customer)
     rate = Decimal(7) if vat_acc else Decimal(0)
     base = Decimal("100.00")
     vat = (base * rate / 100).quantize(_CENT, ROUND_HALF_UP)
@@ -124,12 +127,12 @@ def plan(acct: Path):
     lines = [{"acc": refund_acc, "side": "D", "amount": format(base, "f"), "desc": "ลดหนี้/รับคืน", "role": "refund"}]
     if vat:
         lines.append({"acc": vat_acc, "side": "D", "amount": format(vat, "f"), "desc": "ภาษีขาย", "role": "output_vat"})
-    lines.append({"acc": cash, "side": "C", "amount": format(total, "f"), "desc": CUSTOMER, "role": "cash"})
+    lines.append({"acc": cash, "side": "C", "amount": format(total, "f"), "desc": customer, "role": "cash"})
     loccod = account_rules.main_location(acct)
     ref = "REG-SRX-000001"
     return {"payload_version": 11, "direction": "sales", "doctype": "SR", "account_set": acct.name, "docdate_be": be,
             "vat_period_be": be[:4] + "01", "ref_no": ref,
-            "customer": {"code": CUSTOMER, "name": "REG CROSS YEAR", "tax_id": "", "prename": "", "customer_new": False},
+            "customer": {"code": customer, "name": "REG CROSS YEAR", "tax_id": "", "prename": "", "customer_new": False},
             "vat_rate": float(rate), "base_amount": format(base, "f"), "vat_amount": format(vat, "f"),
             "total_amount": format(total, "f"), "lines": lines,
             "items": [{"name": _BASE._text(master["STKDES"]) or code, "code": code, "unit": _BASE._unit_name(acct, code), "qty": "1",
