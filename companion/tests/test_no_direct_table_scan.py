@@ -28,7 +28,7 @@ def test_no_module_iterates_an_opened_table_directly():
             continue
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             code = line.split("#", 1)[0]
-            if PATTERN.search(code) and not any(str(path.relative_to(SRC)) == name and part in line for name, part in NOT_TABLES):
+            if PATTERN.search(code) and not any(path.relative_to(SRC).as_posix() == name and part in line for name, part in NOT_TABLES):
                 hits.append(f"{path.relative_to(SRC)}:{number}: {line.strip()}")
     assert not hits, "直接逐行迭代打开的表（改用 S.live_rows / S.all_rows / S.field_rows）：\n" + "\n".join(hits)
 
