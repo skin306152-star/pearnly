@@ -253,6 +253,16 @@ class GeoAdapterTests(unittest.TestCase):
         self.assertEqual(self.store.failed.call_args.args[2], "ERR_DMS_SNAPSHOT_INCOMPLETE")
         self.assertIsNone(self.stage, "a failed read leaves no resumable detail stage")
 
+    def test_failure_is_logged_with_its_reason(self):
+        # 2026-12-10 ris：地址组每晚失败 47 天，一行日志都没有。
+        self.operations.run_logged_in.side_effect = lambda *a, **kw: {
+            "ok": False, "error_code": "ERR_DMS_SNAPSHOT_INCOMPLETE",
+            "raw_error": "DMS address catalogue incomplete: unexpected address count response"}
+        with self.assertLogs(self.adapter.logger, "WARNING") as logs:
+            self.assertFalse(self.adapter.refresh("ep", request_id="request")["ok"])
+        self.assertIn("code=ERR_DMS_SNAPSHOT_INCOMPLETE reason=DMS address catalogue incomplete: "
+                      "unexpected address count response", logs.output[0])
+
     def test_busy_account_is_not_reported_as_a_failed_generation(self):
         self.client.fail_on = ("provinces", 1)
         self.operations.run_logged_in.side_effect = lambda *a, **kw: {

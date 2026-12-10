@@ -216,6 +216,28 @@ def _notify_failed(collector, endpoint, dataset, request_id, req, code):
         logger.warning("DMS failed-read notice not sent dataset=%s", dataset, exc_info=True)
 
 
+def _reason(text):
+    """失败原因只留一行短语（采集器的 `_fail` 原因、错误类名），截断，不带响应正文。"""
+    return " ".join(str(text or "").split())[:300]
+
+
+def _report_failure(endpoint, dataset, reader, code, reason=""):
+    """整组读取终态失败写进站点 Error Log，带组名、错误码和原因。
+
+    2026-12-10 ris：客户、地址两组从 10-22 起每晚失败了 47 天，只在快照行上留了一个
+    笼统的错误码，日志里没有原因、Error Log 里什么都没有，没人发现。菜单 5 的查询
+    （reader=sales）有自己的失败通知，这里只管四组整组读取。记不进去也不影响读取状态。"""
+    if reader != "authority":
+        return
+    try:
+        frappe.log_error(title=f"DMS {dataset} read failed",
+                         message=f"endpoint={endpoint} dataset={dataset} code={code or ''} "
+                                 f"reason={_reason(reason)}")
+        frappe.db.commit()
+    except Exception:
+        logger.warning("DMS read failure not recorded dataset=%s code=%s", dataset, code, exc_info=True)
+
+
 def execute(endpoint, dataset, reader, request_id, step=0):
     """One bounded chunk. Continuations belong to this explicit request only."""
     claimed, req, collector = False, None, None
@@ -279,6 +301,7 @@ def execute(endpoint, dataset, reader, request_id, step=0):
                 raise
         if updated and state == "failed":
             _notify_failed(collector, endpoint, dataset, request_id, req, values["error_code"])
+            _report_failure(endpoint, dataset, reader, values["error_code"], result.get("raw_error"))
         return {"ok": state not in {"failed", "waiting"}, "state": state}
     except Exception as exc:
         code = getattr(exc, "error_code", None) or "ERR_DMS_SNAPSHOT_INCOMPLETE"
@@ -291,5 +314,10 @@ def execute(endpoint, dataset, reader, request_id, step=0):
                 _notify_failed(collector, endpoint, dataset, request_id, req, code)
         except Exception:
             pass  # Credential revocation deliberately makes the old scope inaccessible.
-        logger.warning("DMS manual read failed (%s)", type(exc).__name__)
+        # 采集器自己的错误（`DmsClientError`）消息是固定短语，可以记；其它异常只记类名。
+        reason = (f"{type(exc).__name__}: {exc}" if getattr(exc, "error_code", None)
+                  else type(exc).__name__)
+        logger.warning("DMS manual read failed dataset=%s code=%s reason=%s", dataset, code, _reason(reason))
+        if claimed:
+            _report_failure(endpoint, dataset, reader, code, reason)
         return {"ok": False, "error_code": code}

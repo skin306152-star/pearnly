@@ -11,6 +11,7 @@
 发布契约不变：完整树通过 `store.publish` 的校验（`complete_tree`）才落地；失败的代
 绝不覆盖上一代成功数据。
 """
+import logging
 import time
 
 import frappe
@@ -21,6 +22,7 @@ from pearnly_dms.snapshots import manual, store
 
 
 GEO_LIMITS = GeoListLimits()
+logger = logging.getLogger(__name__)
 
 
 def refresh(endpoint, *, request_id=None, dataset="geo", params=None):
@@ -42,6 +44,11 @@ def refresh(endpoint, *, request_id=None, dataset="geo", params=None):
         if not result.get("ok"):
             if result.get("error_code") == "ERR_DMS_SNAPSHOT_BUSY":
                 return {**result, "busy": True}
+            # 2026-12-10 ris：地址组从 10-22 起每晚失败，这里一行日志都没写。
+            # 只记错误码和采集器的原因短语，不记响应正文。
+            logger.warning("DMS geo read failed endpoint=%s code=%s reason=%s", endpoint,
+                           result.get("error_code"),
+                           " ".join(str(result.get("raw_error") or "").split())[:300])
             # 一次性读取：没有可续跑的暂存，旧版分片格式也一并清掉。
             store.checkpoint(endpoint, None, expected_scope=key)
             store.failed(endpoint, "geo", result.get("error_code"), expected_scope=key)

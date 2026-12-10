@@ -117,6 +117,33 @@ class GroupedSyncTests(unittest.TestCase):
             self.assertEqual(self.failed.call_args.args[1], dataset)
         self.published.assert_not_called()
 
+    def test_failure_log_names_the_reason_and_where_the_customer_read_stopped(self):
+        # 2026-12-10 ris：日志只打印基础目录树（done=True、几秒），真正的原因没落日志。
+        self.stage.return_value = {'version': 2, 'started_at': time.time(), 'phase': 'projection',
+            'tree': {'data': {'catalogues': {'prefix': {}}}, 'counts': {}, 'done': True,
+                     'dataset': 'customer_aux', 'phase': 'done', 'usage': {'requests': 49}}}
+
+        def collect(ep, callback, **kw):
+            try:
+                return callback(Mock(), Mock())
+            except DmsClientError as exc:
+                return {'ok': False, 'error_code': exc.error_code, 'raw_error': str(exc)}
+        self.session.side_effect = collect
+        with patch.object(sync, 'advance_catalogues', return_value=self.stage.return_value['tree']), \
+                patch.object(sync.store, 'overlay_customer_ids', return_value=()), \
+                patch.object(sync.parallel_reads, 'attached', side_effect=lambda client: nullcontext()), \
+                patch.object(sync, 'start_customers', return_value={'phase': 'list', 'count': 15600,
+                                                                    'ids': [], 'customers': {}}), \
+                patch.object(sync, 'advance_customers', side_effect=DmsClientError(
+                    'DMS snapshot incomplete: invalid customer page', 'ERR_DMS_SNAPSHOT_INCOMPLETE')), \
+                self.assertLogs(sync.logger, 'WARNING') as logs:
+            self.assertFalse(sync.refresh('ep', dataset='customers', request_id='id')['ok'])
+        line = logs.output[0]
+        self.assertIn('reason=DMS snapshot incomplete: invalid customer page', line)
+        self.assertIn('customers_phase=list customers_count=15600 customers_listed=0', line)
+        self.assertIn('catalogue_done=True', line)
+        self.published.assert_not_called()
+
     def test_busy_retains_private_checkpoint_and_last_good_generation(self):
         self.session.side_effect = None
         self.session.return_value = {'ok': False, 'error_code': 'ERR_DMS_SNAPSHOT_BUSY'}

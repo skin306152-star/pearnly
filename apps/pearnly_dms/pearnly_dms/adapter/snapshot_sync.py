@@ -42,6 +42,8 @@ def refresh(endpoint, *, request_id=None, dataset="directory", params=None):
     # 单步读取租约。车型颜色是逐个车型读的（rayong 有 457 个车型），收尾投影要 30 多秒，
     # 旧的 30 秒必然把它掐断；队列给这一步的硬上限是 420 秒，取 120 秒足够又安全。
     limits = SnapshotLimits(max_seconds=120)
+    # 失败时打印用：客户组读到哪一段（阶段、原生计数、列表与详情各读了多少）。
+    customer_progress = {}
 
     def capture(client, adapter):
         nonlocal checkpoint
@@ -69,11 +71,16 @@ def refresh(endpoint, *, request_id=None, dataset="directory", params=None):
                 bank_reader=lambda: fetch_payment_bank_masters(adapter, client=client), limits=limits)
         else:
             if "customers" not in stage:
+                customer_progress["phase"] = "start"
                 stage["customers"] = start_customers(client,
                     extra_customer_ids=store.overlay_customer_ids(endpoint), limits=limits)
             # 每步尽量多做：每一步都要排一次队、恢复会话、存一次检查点。详情并行读（同一会话 4 个并发，
             # `adapter/parallel_reads`）后一步 400 个客户约二三十秒，远在 120 秒租约内；
             # ris 15,155 个客户由 156 步降到约 38 步（2026-09-27）。
+            before = stage["customers"]
+            customer_progress.update(phase=before.get("phase"), count=before.get("count"),
+                                     listed=len(before.get("ids") or ()),
+                                     detailed=len(before.get("customers") or {}))
             with parallel_reads.attached(client):
                 tree = advance_customers(client, stage["customers"], max_nodes=CUSTOMER_STEP_NODES,
                                          limits=limits)
@@ -107,15 +114,19 @@ def refresh(endpoint, *, request_id=None, dataset="directory", params=None):
             # 租约用完）保留检查点，下一步接着读；否则数据量大的租户永远读不完。
             if code == "ERR_DMS_SNAPSHOT_INCOMPLETE":
                 store.checkpoint(endpoint, None, dataset=dataset, expected_scope=expected)
-            # 留痕：以前失败只留一个笼统的 error_code，读不通时看不出卡在哪一步。
-            # 只记计数与阶段，不记响应体、也不记客户字段。
+            # 留痕：只记计数、阶段和采集器的原因短语，不记响应体、也不记客户字段。
+            # `catalogue_*` 是基础目录树；客户组另记客户这一步开始时读到哪里（`customers_*`）。
+            # 2026-12-10：以前只打印目录树，`done=True seconds=4.x` 被误读成"客户列表 5 秒就失败"，
+            # 真正的原因（`raw_error`）没有落日志，ris 的客户组因此静默失败了 47 天。
             tree = (checkpoint or {}).get("tree") or {}
             logger.warning(
-                "DMS snapshot read failed dataset=%s endpoint=%s code=%s phase=%s done=%s "
-                "cursor=%s requests=%s seconds=%.1f resumes=%s",
-                dataset, endpoint, code, tree.get("phase"), tree.get("done"), tree.get("cursor"),
-                (tree.get("usage") or {}).get("requests"),
-                float((tree.get("usage") or {}).get("seconds") or 0),
+                "DMS snapshot read failed dataset=%s endpoint=%s code=%s reason=%s "
+                "catalogue_phase=%s catalogue_done=%s catalogue_requests=%s customers_phase=%s "
+                "customers_count=%s customers_listed=%s customers_detailed=%s resumes=%s",
+                dataset, endpoint, code, " ".join(str(result.get("raw_error") or "").split())[:300],
+                tree.get("phase"), tree.get("done"), (tree.get("usage") or {}).get("requests"),
+                customer_progress.get("phase"), customer_progress.get("count"),
+                customer_progress.get("listed"), customer_progress.get("detailed"),
                 code != "ERR_DMS_SNAPSHOT_INCOMPLETE")
             store.failed(endpoint, dataset, code, expected_scope=expected)
             frappe.db.commit()

@@ -38,6 +38,20 @@ def parse_rows(elemname: str, text: str) -> Optional[List[List[Any]]]:
     return rows
 
 
+#: 车型下拉行（`txtcar`）里生产年份（`txtmanuyear`）的列号：行形是 `[id, code, name, extra...]`，
+#: 生产年份是 extra 的第 10 项（`client_ops` 填订车单时按同一顺序取）。
+CAR_MANUYEAR_EXTRA = 10
+
+
+def car_manuyear(row: Optional[list]) -> str:
+    """车型下拉行里的生产年份；没有这一列或为空返回 ""。
+
+    DMS 订车单的生产年份是整数列，空值整单被拒（2026-12-02 ris BKPD26001843 连拒 3 次：
+    `Incorrect integer value: '' for column manuyear`），所以车型主档没填年份的车不能下单。"""
+    index = 3 + CAR_MANUYEAR_EXTRA
+    return str(row[index]).strip() if row and len(row) > index and row[index] is not None else ""
+
+
 def row_by_id(rows: Optional[List[list]], rid: str) -> Optional[list]:
     """按首列 id 命中一行；没有 → None。"""
     for row in rows or []:

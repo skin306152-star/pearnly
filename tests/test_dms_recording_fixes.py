@@ -293,6 +293,35 @@ class ChannelBankTests(Isolated):
         self.assertEqual(raised.exception.code, "ERR_DMS_MASTER_UNAVAILABLE")
 
 
+class CarProductionYearTests(Isolated):
+    """车型主档没填生产年份：DMS 订车单整单拒（2026-12-02 ris BKPD26001843 连拒 3 次，
+    `Incorrect integer value: '' for column manuyear`）。确认时按"主档对不上"退回重选车型。"""
+
+    CAR = ["3", "C", "Camry", "", "Toyota", "", "รถเก๋ง", "", "2.5 HV", "",
+           "G", "", "อัตโนมัติ", "2568", "", "2.5L", "1,599,000"]
+    MASTERS = {"advisors": [["7", "S07", "Somchai"]], "place_books": [["1", "P", "Place"]],
+               "term_sales": [["1", "T", "Term"]], "regis_behalfs": [["1", "R", "Regis"]],
+               "company_banks": []}
+    QA = {"advisor": {"id": "7", "name": "Somchai"},
+          "answers": {"car": {"id": "3"}, "paint": {"id": "P1"}, "place": {"id": "1"},
+                      "term": {"id": "1"}, "regis": {"id": "1"}}}
+
+    def reconcile(self, car):
+        contract = importlib.import_module("pearnly_dms.masters.master_contract")
+        return contract.reconcile(self.QA, {**self.MASTERS, "cars": [car]}, [["P1", "", "ขาว"]])
+
+    def test_a_car_with_a_production_year_passes(self):
+        self.assertIn(self.reconcile(self.CAR)["status"], {"ok", "changed"})
+
+    def test_a_car_without_a_production_year_goes_back_to_choosing_the_car(self):
+        for car in (self.CAR[:13] + [" "] + self.CAR[14:], self.CAR[:13]):
+            with self.subTest(columns=len(car)):
+                result = self.reconcile(car)
+                self.assertEqual((result["status"], result["field"], result["code"]),
+                                 ("unmatched", "car", "ERR_DMS_MASTER_UNMATCHED"))
+                self.assertEqual(result["qa"]["step"], "car_search")
+
+
 class MasterProblemTests(Isolated):
     def test_missing_dms_setting_names_the_item(self):
         self.stub("pearnly_dms.booking.booking_car_details")

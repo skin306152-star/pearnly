@@ -37,6 +37,7 @@ from pearnly_dms.booking.conversation import qa_cards as qa_cards
 from pearnly_dms.masters.advisor import resolve_operator_advisor
 from pearnly_dms.contracts.client_base import to_be_date
 from pearnly_dms.masters.master_contract import MasterSyncError
+from pearnly_dms.masters.master_rows import car_manuyear
 from pearnly_dms.ocr.ocr_service import resolve_dms_endpoint
 from pearnly_dms.line.out import send as _send
 from pearnly_dms.booking.conversation.qa_util import (
@@ -289,7 +290,8 @@ def _on_car_search(tenant_id, line_user_id, qa, text, reply_token) -> None:
     rows = booking_qa_sync.masters(tenant_id, line_user_id, qa, "cars", persist=_persist)
     needle = norm(text)
     names = booking_qa_sync.car_names(qa)
-    hits = [r for r in rows if car_matches(r, needle, names)]
+    # 车型主档没填生产年份的不列出：DMS 订车单整单拒（`master_rows.car_manuyear`）。
+    hits = [r for r in rows if car_manuyear(r) and car_matches(r, needle, names)]
     if not hits:
         _send(line_user_id, qa_cards.car_none(), reply_token)
         return

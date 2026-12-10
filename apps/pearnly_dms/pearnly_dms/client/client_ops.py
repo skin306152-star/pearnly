@@ -28,6 +28,7 @@ from pearnly_dms.booking.booking_payload import payload_from_refs
 from pearnly_dms.booking import booking_freebies
 from pearnly_dms.booking.booking_submit import submit_booking
 from pearnly_dms.contracts.client_base import DmsClientError, to_be_date
+from pearnly_dms.masters.master_rows import CAR_MANUYEAR_EXTRA
 from pearnly_dms.masters.master_rows import memo as _memo
 from pearnly_dms.masters.master_rows import parse_rows as _parse_bshsd_rows
 from pearnly_dms.masters.master_rows import row_by_id  # noqa: F401  既有对外名（dms_advisor）
@@ -68,6 +69,11 @@ class DmsClientOpsMixin:
         advisor_phone = str((booking.advisor.extra or ("",))[0] or "").strip()
         if not advisor_phone:
             raise DmsClientError("DMS advisor phone is missing", "ERR_DMS_ADVISOR_UNMATCHED")
+        # 生产年份是 DMS 的整数必填列，空值整单被拒：不发出去，按"主档对不上"处理
+        # （确认那一步的主档复核已先拦一道，这里兜住其它路径）。
+        manuyear = self._extra(booking.car, CAR_MANUYEAR_EXTRA).strip()
+        if not manuyear:
+            raise DmsClientError("DMS car production year is missing", "ERR_DMS_MASTER_UNMATCHED")
         data.update(
             {
                 "usersval": booking.advisor.id,
@@ -94,7 +100,7 @@ class DmsClientOpsMixin:
                 "txtgrade": self._extra(booking.car, 7),
                 "cargearval": self._extra(booking.car, 8),
                 "txtcargear": self._extra(booking.car, 9),
-                "txtmanuyear": self._extra(booking.car, 10),
+                "txtmanuyear": manuyear,
                 "enginepowerval": self._extra(booking.car, 11),
                 "txtenginepower": self._extra(booking.car, 12),
                 "carpaintval": booking.paint.id,
