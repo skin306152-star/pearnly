@@ -18,6 +18,10 @@ on:
         type: choice
         options: [staging, prod]
         default: staging
+      rollback_to:
+        description: 退回发布（ADR-029 第 6 条）：填上一个正式版标签（例 companion-v1.12.26）；companion/src 除 version.py 外必须与那个标签逐字相同，免覆盖矩阵检查
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -58,6 +62,20 @@ jobs:
             throw "tag must be companion-v$ver"
           }
           "version=$ver" | Out-File $env:GITHUB_OUTPUT -Encoding utf8 -Append
+      - name: Every Express read and write coverage cell passes for this source (ADR-029)
+        if: github.event_name == 'push' || inputs.target == 'prod'
+        shell: pwsh
+        env:
+          ROLLBACK_TO: ${{ inputs.rollback_to }}
+        run: |
+          if ($env:ROLLBACK_TO) {
+            git diff --quiet "refs/tags/$env:ROLLBACK_TO" HEAD -- src ':(exclude)src/companion/version.py'
+            if ($LASTEXITCODE -ne 0) { throw "rollback source differs from $env:ROLLBACK_TO beyond version.py" }
+            "rollback to $env:ROLLBACK_TO: source identical, coverage check skipped"
+          } else {
+            python ../scripts/express-matrix.py check
+            if ($LASTEXITCODE -ne 0) { throw 'coverage registry has missing or red cells for this source (scripts/express-matrix.py check)' }
+          }
       - name: Install the pinned build and test dependencies
         run: python -m pip install --quiet --no-deps -r packaging/requirements-build.txt
       - name: Run the helper tests

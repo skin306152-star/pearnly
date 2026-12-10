@@ -165,7 +165,7 @@ def Table(*args, **kwargs):
     plain_open = table.open
 
     def metered_open(mode=dbf.READ_ONLY):
-        if mode is dbf.READ_WRITE:   # 要直接改表（开发回落）：这张单缓存的大表作废
+        if mode is not dbf.READ_ONLY:   # 要直接改表（开发回落）：这张单缓存的大表作废
             reuse_clear()
         result = plain_open(mode)
         meta = table._meta

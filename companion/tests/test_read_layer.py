@@ -24,6 +24,10 @@ LOCK_ONLY = {"docno.py", "account_write_lock.py", "single_instance.py", "express
 TABLE_CALL = re.compile(r"\bdbf\.Table\(")
 BINARY_READ = re.compile(r"(?<![\w.])open\([^)]*['\"]r\+?b['\"]")
 OS_OPEN = re.compile(r"\bos\.open\(")
+# 整份复制 / 绕过 open 的读法：复制账套表只许经读取层（express_read 复制快照用 open_raw 打开源再 copyfileobj）
+COPY_OR_RAW = re.compile(r"\bshutil\.(copy|copy2|copyfile|copytree)\(|\bio\.FileIO\(|\bos\.read\(")
+# pack_backup：12-03 照写起写路已不调用的旧整份快照（只剩设置项），留着不删；cloud_link 是云端隧道传文件
+COPY_ALLOWED = {"pack_backup.py"}
 
 
 def _sources():
@@ -44,6 +48,8 @@ def test_only_the_read_layer_opens_express_tables():
                 hits.append(f"{rel}:{number}: open(…'rb') → S.open_raw(")
             if OS_OPEN.search(code) and rel.name not in LOCK_ONLY:
                 hits.append(f"{rel}:{number}: os.open(")
+            if COPY_OR_RAW.search(code) and rel.name not in COPY_ALLOWED and rel.parts[0] not in NOT_EXPRESS_DIRS:
+                hits.append(f"{rel}:{number}: 复制 / 原始读 → S.open_raw(")
     assert not hits, "读 Express 表要经过读取层（dbf_schema.Table / open_raw）：\n" + "\n".join(hits)
 
 
@@ -52,6 +58,8 @@ def test_the_gate_patterns_catch_what_they_should():
     assert not TABLE_CALL.search("t = S.Table(str(p))")
     assert BINARY_READ.search('with open(path, "rb") as f:') and BINARY_READ.search("open(p, 'r+b')")
     assert not BINARY_READ.search('with S.open_raw(path) as f:') and not BINARY_READ.search('open(target, "wb")')
+    assert COPY_OR_RAW.search("shutil.copy2(src, dst)") and COPY_OR_RAW.search("shutil.copytree(a, b)")
+    assert not COPY_OR_RAW.search("shutil.copyfileobj(reader, writer)")
 
 
 # ── 计量 ─────────────────────────────────────────────────────────────────────────────────────────────
