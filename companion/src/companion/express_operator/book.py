@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """读账套（只读）：开录前记下各表行数，录完 / 续录时只读新增的行；逐字段核对；找「这张单存没存」。
 
-要读的表先复制到本机临时目录再读（``express_read.snapshot``，Express 开着账套照样能读），账套里的文件一个字节都不动。
-行数只读表头 8 个字节（不拷整表）。金额口径同直写（``dbf_fields``）：NETVAL 税前、VATAMT 税、NETAMT 含税；明细看 STCRD，
+经读取层（``dbf_schema``）以共享只读方式直接读要的那几行（尾部一次预取 / 按索引取命中行 / 按栏块读），Express 开着账套照样能读，
+账套里的文件一个字节都不动；不整表复制到本机（ADR-029）。行数只读表头 8 个字节。金额口径同直写（``dbf_fields``）：NETVAL 税前、VATAMT 税、NETAMT 含税；明细看 STCRD，
 有税的单另看 ISVAT 的 AMT01 / VAT01。
 """
 from __future__ import annotations
@@ -33,8 +33,6 @@ class Book(Protocol):
 
     def rows_since(self, since: Dict[str, int], tables: Iterable[str] = DOC_TABLES) -> Dict[str, List[Dict]]: ...
 
-    def codes(self, table: str, column: str) -> set: ...
-
 
 def _plain(value):
     if isinstance(value, (dt.date, dt.datetime)):
@@ -55,8 +53,14 @@ def _field(rec, column: str):
 class DbfBook:
     """真账套。``account_dir`` 是这本账套的文件夹（批次开录前已核对是这家公司的这本）。"""
 
-    def __init__(self, account_dir):
+    # 表被独占（Express 整理 / 压缩账套）打不开：隔这么久再读尾部，都不行把错误交给调用方（同 ``express_read.COPY_WAITS``）
+    BUSY_WAITS = (3.0, 10.0, 20.0)
+
+    def __init__(self, account_dir, *, sleep=None):
+        import time
+
         self.dir = Path(account_dir)
+        self._sleep = sleep or time.sleep
 
     def _path(self, name: str) -> Optional[Path]:
         for entry in self.dir.iterdir():
@@ -78,13 +82,24 @@ class DbfBook:
 
     @_entry("operator_readback")   # 代录写后读回（ADR-029）
     def rows_since(self, since: Dict[str, int], tables: Iterable[str] = DOC_TABLES) -> Dict[str, List[Dict]]:
-        """各表第 ``since[表]`` 行起（0 起）的行（全栏 + ``_row`` / ``_del``）。经读取层直接读尾部这一段（一次预取），不再整表复制到本机
-        （12-10：BIGA 上 APTRN / ARTRN / STCRD / ISVAT 每次复制约 313 MB，客户机上一张代录单要几分钟）；表被独占打不开时照旧复制快照再读。"""
+        """各表第 ``since[表]`` 行起（0 起）的行（全栏 + ``_row`` / ``_del``）。经读取层直接读尾部这一段（一次预取），不整表复制到本机
+        （12-10：BIGA 上 APTRN / ARTRN / STCRD / ISVAT 每次复制约 313 MB，客户机上一张代录单要几分钟）。表被独占打不开：按
+        ``BUSY_WAITS`` 隔几秒再读尾部（以前退回整表复制，可独占时复制同样打不开），都不行回 ``account_busy`` / ``account_unreachable``
+        （与原来复制失败时相同）。"""
+        from ..request_contract import RequestFailed
+
         tables = list(tables)
-        try:
-            return {name: rows for name in tables if (rows := self._tail(name, since.get(name, 0))) is not None}
-        except OSError:
-            return self._rows_from_snapshot(since, tables)
+        for wait in (*self.BUSY_WAITS, None):
+            try:
+                return {name: rows for name in tables if (rows := self._tail(name, since.get(name, 0))) is not None}
+            except PermissionError:
+                code = "account_busy"
+            except OSError:
+                code = "account_unreachable"
+            if wait is None:
+                raise RequestFailed(code)
+            self._sleep(wait)
+        raise AssertionError("unreachable")
 
     def _tail(self, name: str, start: int) -> Optional[List[Dict]]:
         import dbf
@@ -108,34 +123,6 @@ class DbfBook:
             return rows
         finally:
             table.close()
-
-    def _rows_from_snapshot(self, since: Dict[str, int], tables: List[str]) -> Dict[str, List[Dict]]:
-        import dbf
-
-        from .. import dbf_schema as S
-        from ..express_read import snapshot
-
-        out: Dict[str, List[Dict]] = {}
-        with snapshot(self.dir, tables=tables) as (folder, _changed):
-            for name in tables:
-                path = Path(folder) / f"{name}.DBF"
-                if not path.is_file():
-                    continue
-                table = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
-                table.open(dbf.READ_ONLY)
-                try:
-                    columns = [str(c).upper() for c in table.field_names]
-                    rows = []
-                    for index, rec in enumerate(S.all_rows(table)):
-                        if index < since.get(name, 0):
-                            continue
-                        row = {c: _field(rec, c) for c in columns}
-                        row.update({"_row": index, "_del": bool(dbf.is_deleted(rec))})
-                        rows.append(row)
-                    out[name] = rows
-                finally:
-                    table.close()
-        return out
 
     def rows_with(self, table: str, column: str, values: Iterable[str]) -> List[Dict]:
         """``column`` 等于这些值的未删行（全栏）：按 Express 索引只读命中行，用不了索引经读取层整读（12-10，代录预检以前整表复制再全读）。"""
@@ -181,9 +168,6 @@ class DbfBook:
         finally:
             t.close()
 
-    def codes(self, table: str, column: str) -> set:
-        rows = self.rows_since({}, [table]).get(table, [])
-        return {str(r.get(column) or "").strip() for r in rows if not r.get("_del")}
 
 
 # ── 核对 ──────────────────────────────────────────────────────────────────

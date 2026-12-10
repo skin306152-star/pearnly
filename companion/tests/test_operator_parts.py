@@ -575,7 +575,6 @@ def test_dbf_book_reads_only_new_rows_from_a_copy(tmp_path):
     assert [r["DOCNUM"] for r in rows["APTRN"]] == ["RR0000002"] and rows["APTRN"][0]["DOCDAT"] == "2026-10-20"
     d = Draft("x", "RR", "2026-10-20", "P001", [Line("1", "1", "100")], ref_no="INV-1")
     assert B.find_saved(d, rows)["docnum"] == "RR0000002"
-    assert book.codes("APTRN", "SUPCOD") == {"P001"}
     raw = bytearray((folder / "APTRN.DBF").read_bytes())  # 把最后一行的 NETVAL 改成只有一个「.」（真账套见过）
     header_len = int.from_bytes(raw[8:10], "little")
     record_len = int.from_bytes(raw[10:12], "little")
@@ -813,14 +812,53 @@ def test_the_book_reads_tails_codes_and_refs_through_the_read_layer_with_the_sam
     make("APTRN", "DOCNUM C(12); SUPCOD C(10); REFNUM C(20)",
          [(f"RR{i:07d}", f"P{i % 7:03d}", f"INV-{i % 11}" if i % 3 else "") for i in range(60)], deleted=(4, 50))
     make("APMAS", "SUPCOD C(10); SUPNAM C(40)", [(f"P{i:03d}", f"supplier {i}") for i in range(9)], deleted=(2,))
+    def whole(name, since=0):  # 标准答案：dbf 库直接整表逐行读（含软删行）
+        t = dbf.Table(str(tmp_path / f"{name}.DBF"), codepage=S.CODEPAGE)
+        t.open(dbf.READ_ONLY)
+        try:
+            cols = [str(c).upper() for c in t.field_names]
+            return [dict({c: B._field(r, c) for c in cols}, _row=i, _del=bool(dbf.is_deleted(r)))
+                    for i, r in enumerate(t) if i >= since]
+        finally:
+            t.close()
+
     book = B.DbfBook(str(tmp_path))
     since = {"APTRN": 37}
-    assert book.rows_since(since, ["APTRN"]) == book._rows_from_snapshot(since, ["APTRN"])
+    assert book.rows_since(since, ["APTRN"]) == {"APTRN": whole("APTRN", 37)}
     assert [r["_row"] for r in book.rows_since(since, ["APTRN"])["APTRN"]] == list(range(37, 60))
-    every = book._rows_from_snapshot({}, ["APMAS"])["APMAS"]
+    every = whole("APMAS")
     want = [r for r in every if r["SUPCOD"] in {"P001", "P002", "P005"} and not r["_del"]]
     got = book.rows_with("APMAS", "SUPCOD", ["P001", "P002", "P005", ""])
     assert [(r["SUPCOD"], r["SUPNAM"]) for r in got] == [(r["SUPCOD"], r["SUPNAM"]) for r in want]
-    heads = book._rows_from_snapshot({}, ["APTRN"])["APTRN"]
+    heads = whole("APTRN")
     assert book.ref_keys("APTRN", "SUPCOD", "REFNUM") == {(r["SUPCOD"], r["REFNUM"]) for r in heads
                                                           if not r["_del"] and r["REFNUM"]}
+
+
+def test_the_book_waits_for_a_locked_table_and_never_copies_it_whole(tmp_path, monkeypatch):
+    """表被独占时读回按 BUSY_WAITS 隔几秒再读尾部（12-10 起不再退回整表复制到本机）；一直打不开回 account_busy。"""
+    from companion.request_contract import RequestFailed
+
+    t = dbf.Table(str(tmp_path / "APTRN.DBF"), "DOCNUM C(12)", codepage="cp874")
+    t.open(dbf.READ_WRITE)
+    t.append(("RR0000001",))
+    t.close()
+    waits = []
+    book = B.DbfBook(str(tmp_path), sleep=waits.append)
+    real, calls = B.DbfBook._tail, {"n": 0}
+
+    def flaky(self, name, start):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise PermissionError("locked")
+        return real(self, name, start)
+
+    monkeypatch.setattr(B.DbfBook, "_tail", flaky)
+    assert [r["DOCNUM"] for r in book.rows_since({}, ["APTRN"])["APTRN"]] == ["RR0000001"]
+    assert waits == [3.0, 10.0]
+    monkeypatch.setattr(B.DbfBook, "_tail", lambda self, name, start: (_ for _ in ()).throw(PermissionError("locked")))
+    waits.clear()
+    with pytest.raises(RequestFailed) as caught:
+        book.rows_since({}, ["APTRN"])
+    assert caught.value.code == "account_busy"
+    assert waits == list(B.DbfBook.BUSY_WAITS)

@@ -2,8 +2,11 @@
 """按需请求 ``express_ar_open``（收款单 RE，载荷 20 的前一步；评估 ``docs/work/2026-11-11-collection-receipt-assessment.md``「读：新按需种类」）：
 只读读出一本 Express 账套全部还没收清的发票，交回服务端做「未收清发票快照」给收款员勾选。Express 为准，ERP 不改它。
 
-- 账套判据、复制到本机再读、不碰「等账套」、不拿写者锁、Express 开着照读：与 ``express_masters`` / ``express_read`` 同一套
-  （``resolve`` / ``snapshot``），只复制 ARTRN；复制途中表变了整份重读，读满次数仍在变就照交，meta 报 ``snapshot_changed``。
+- 账套判据、不碰「等账套」、不拿写者锁、Express 开着照读：与 ``express_masters`` / ``express_read`` 同一套（``resolve``）。
+- 读法（ADR-029「要一位客户就按索引」）：带 ``customer`` 时按 Express 标签 ``RECTYP+CUSCOD…`` 直接在账套上只读这位客户的发票（与抵减单）
+  行、按 ``DOCNUM`` 标签只读点名的单号（共享只读，经读取层一段一次预取），不复制整张 ARTRN；索引用不了、或这位客户一行都没命中
+  （码带前导空格等：索引按原样比）时退回下面的整份读法，结果逐字相同。不带 ``customer``（要全部客户）是整表内容本身：只复制 ARTRN
+  到本机再读（登记用途 ``snapshot``）；复制途中表变了整份重读，读满次数仍在变就照交，meta 报 ``snapshot_changed``。
 - 参数：``{account_set, account_root}``（通用位置键），可选 ``customer``（只读这一个客户，给写前刷新用）、``docnums``（1.12.22 起：
   另按单号查这几张发票在账套里的状态，最多 ``DOCNUMS_MAX`` 张）；多一个键回 ``params_invalid``（旧版对 ``docnums`` 也这样，服务端只派给新版）。
 - 条件：ARTRN 未删、``RECTYP = '3'``（发票）、``DOCSTAT != 'C'``、``REMAMT > 0``（两位小数后）、不是服务品现金制增值税
@@ -127,6 +130,61 @@ def collect(folder: Path, customer: str = "", docnums=(), offsets: bool = False)
     return items, diag, looked
 
 
+def _indexed(folder: Path, customer: str, docnums, offsets: bool):
+    """带客户时按索引直接在账套上读 → 同 :func:`collect` 的 (行, 诊断, 按单号查到的)；用不了索引或这位客户一行都没命中回 None。"""
+    import dbf
+
+    from . import cdx_lookup
+
+    path = folder / "ARTRN.DBF"
+    if not customer or not path.is_file():
+        return None
+    hits = set()
+    for rectyp in (INVOICE_RECTYP, *OFFSET_RECTYPS) if offsets else (INVOICE_RECTYP,):
+        found = cdx_lookup.find_key(folder, "ARTRN", [("RECTYP", rectyp), ("CUSCOD", customer)])
+        if found is None:
+            return None
+        hits.update(found)
+    if not hits:
+        return None
+    named = None
+    if docnums:
+        named = cdx_lookup.find_many(folder, "ARTRN", "DOCNUM", docnums)
+        if named is None:
+            return None
+    diag = {"rows": {}, "bad_rows": {}}
+    table = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    table.open(dbf.READ_ONLY)
+    try:
+        columns = {str(item).upper() for item in table.field_names}
+
+        def run(numbers, pick, counted):
+            out, bad = [], 0
+            rows = cdx_lookup.records(table, numbers, live=True)
+            for rec in rows:
+                try:
+                    item = pick(rec, columns, False)
+                except RequestFailed:
+                    raise
+                except Exception:  # noqa: BLE001 —— 同整份读法：读不出的单行跳过并计数
+                    bad += 1
+                    continue
+                if item is not None:
+                    out.append(item)
+            if counted:
+                diag["rows"]["ARTRN"] = len(rows)
+                if bad:
+                    diag["bad_rows"]["ARTRN"] = bad
+            return out
+
+        items = run(hits, _open_invoice(customer, offsets), True)
+        looked = run({n for numbers in named.values() for n in numbers}, _looked_up(docnums), False) \
+            if named is not None else None
+    finally:
+        table.close()
+    return items, diag, looked
+
+
 @S.entry("express_ar_open")   # 只读入口（ADR-029）
 def read_ar_open(cfg, params: dict, *, sleep: Callable[[float], None] = time.sleep) -> Result:
     """{account_set, account_root[, customer][, docnums][, offsets]} → 未收清发票（与抵减单，gzip JSON）。"""
@@ -134,7 +192,10 @@ def read_ar_open(cfg, params: dict, *, sleep: Callable[[float], None] = time.sle
     account_set, account_root, customer, docnums, offsets = _params(params)
     folder = express_read.resolve(cfg, account_set, account_root)
     read, changed, stamp = None, False, ""
-    for attempt in range(express_read.READS):
+    if customer:
+        stamp = express_masters.mark(folder, express_masters.AR_MARK_TABLES)
+        read = _indexed(folder, customer, docnums, offsets)
+    for attempt in range(express_read.READS if read is None else 0):
         stamp = express_masters.mark(folder, express_masters.AR_MARK_TABLES)  # 复制前取：复制途中又改了，下一次标记不同
         try:
             with express_read.snapshot(folder, tables=TABLES, sleep=sleep) as (copy, moved):

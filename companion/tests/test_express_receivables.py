@@ -226,3 +226,50 @@ def test_offsets_must_be_a_flag(receipts):
     with pytest.raises(RequestFailed) as error:
         _open(receipts, {**_params(receipts), "offsets": "yes"})
     assert error.value.code == "params_invalid"
+
+
+def _fake_index(monkeypatch, acct):
+    """模拟 Express 标签：按整表读算出行号（1 起，只含未删行），代替随包 runner。"""
+    import dbf
+
+    from companion import cdx_lookup, express_read
+
+    def scan():
+        t = dbf.Table(str(acct / "ARTRN.DBF"))
+        t.open(dbf.READ_ONLY)
+        try:
+            return [(i + 1, r) for i, r in enumerate(t) if not dbf.is_deleted(r)]
+        finally:
+            t.close()
+
+    def find_key(_dir, table, parts):
+        assert table == "ARTRN"
+        want = dict(parts)
+        return [n for n, r in scan() if all(str(r[k]).strip() == v for k, v in want.items())]
+
+    def find_many(_dir, table, field, values, **_kw):
+        return {v: [n for n, r in scan() if str(r[field]).strip() == v] for v in values}
+
+    monkeypatch.setattr(cdx_lookup, "find_key", find_key)
+    monkeypatch.setattr(cdx_lookup, "find_many", find_many)
+    copies = []
+    real = express_read.snapshot
+    monkeypatch.setattr(express_read, "snapshot", lambda *a, **k: copies.append(1) or real(*a, **k))
+    return copies
+
+
+def test_one_customer_is_read_by_index_with_the_same_result_as_the_whole_copy(receipts, monkeypatch):
+    """ADR-029：带客户时按 RECTYP+CUSCOD / DOCNUM 标签只读这位客户的行，不复制整张 ARTRN；结果与整份读法逐字相同。
+    这位客户一行都没命中（码带前导空格等）退回整份读法。"""
+    _append(receipts.acct / "ARTRN.DBF", [
+        {**_inv("SR001", "C01", 100.0, 0.0), "RECTYP": "5"}, {**_inv("AI001", "C01", 300.0, 100.0), "RECTYP": "0"},
+        {**_inv("SR002", "C01", 50.0, 50.0), "RECTYP": "5"}, {**_inv("SR003", "C09", 70.0, 0.0), "RECTYP": "5", "DOCSTAT": "C"}])
+    params = {**_params(receipts), "customer": "C01", "offsets": True, "docnums": ["SR002", "SR003", "IV004", "NOPE"]}
+    _r, whole = _open(receipts, params)
+    copies = _fake_index(monkeypatch, receipts.acct)
+    _r, indexed = _open(receipts, params)
+    assert copies == []
+    whole.pop("read_at"), indexed.pop("read_at")
+    assert indexed == whole
+    _r, missing = _open(receipts, {**_params(receipts), "customer": "C77"})
+    assert copies == [1] and missing["items"] == []
