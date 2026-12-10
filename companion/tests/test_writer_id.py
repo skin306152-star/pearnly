@@ -106,3 +106,26 @@ def test_the_reply_names_the_writer():
     res = DbfWriteResult(True, docnum="RR690115-001", line_modes=[])
     assert worker._push_meta(res, "purchase", "", writer="BIT5")["writer"] == "BIT5"
     assert "writer" not in worker._push_meta(DbfWriteResult(False, error_code="X"), "purchase", "", writer="BIT5")
+
+
+def test_the_cc_voucher_scan_reads_blocks_with_the_same_result_as_row_reads(tmp_path):
+    """凭证头整表快读按 4 MB 块读（12-10：一条一读隔网就是一条一次往返）；跨多块时结论与逐行读逐字相同（软删行不算）。"""
+    import dbf
+
+    path = tmp_path / "GLJNL.DBF"
+    t = dbf.Table(str(path), "VOUCHER C(12); CREBY C(10); FILLER C(200)", dbf_type="vfp", codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    try:
+        for i in range(21000):   # 约 4.5 MB：跨两块
+            t.append((f"JV{i:08d}", S.PEARNLY_USERID if i % 3 == 0 else "SOMCHAI", ""))
+        dbf.delete(t[3])
+    finally:
+        t.close()
+    t = dbf.Table(str(path), codepage=S.CODEPAGE)
+    t.open(dbf.READ_ONLY)
+    try:
+        want = {str(r["VOUCHER"]).strip() for r in t if not dbf.is_deleted(r) and S.is_pearnly(str(r["CREBY"] or ""))}
+    finally:
+        t.close()
+    assert path.stat().st_size > 4 * 1024 * 1024
+    assert writer_id._scan_cc_vouchers(tmp_path) == want and "JV00000003" not in want and len(want) == 6999

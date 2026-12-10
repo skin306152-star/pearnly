@@ -113,7 +113,6 @@ def _pending_seq(value, head: str) -> int:
         return 0
 
 
-@S.purpose("docno")
 def next_number(account_dir, table: str, head: str, *, field: str = "DOCNUM", opened=None,
                 pending: Iterable[str] = (), width: int = 3) -> str:
     """下一个号 = ``head`` + (:func:`max_used` + 1，补零到 ``width`` 位)。``opened``：调用方已打开的这张表（只读即可），没给自己开。

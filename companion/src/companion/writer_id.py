@@ -154,12 +154,18 @@ def _scan_cc_vouchers(account_dir) -> set:
                 return set()
             (voff, vsize), (coff, csize) = fields["VOUCHER"], fields["CREBY"]
             f.seek(hlen)
-            for _ in range(count):
-                rec = f.read(rlen)
-                if len(rec) < rlen:
+            per, left = max(1, (4 * 1024 * 1024) // rlen), count   # 4 MB 一块顺序读（一条一读隔网就是一条一次往返，12-10）
+            while left > 0:
+                chunk = f.read(min(per, left) * rlen)
+                if not chunk:
                     break
-                if rec[:1] != b"*" and S.is_pearnly(rec[coff:coff + csize].decode("cp874", "replace")):
-                    out.add(rec[voff:voff + vsize].decode("cp874", "replace").strip())
+                for k in range(0, len(chunk) - rlen + 1, rlen):
+                    rec = chunk[k:k + rlen]
+                    if rec[:1] != b"*" and S.is_pearnly(rec[coff:coff + csize].decode("cp874", "replace")):
+                        out.add(rec[voff:voff + vsize].decode("cp874", "replace").strip())
+                if len(chunk) < min(per, left) * rlen:
+                    break
+                left -= len(chunk) // rlen
     except (OSError, struct.error, IndexError):
         return set()
     return out
