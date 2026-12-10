@@ -113,6 +113,7 @@ class _Row:
 def _rows(t, start: int, *, fields: Optional[Sequence[str]] = None) -> List[_Row]:
     names = [n.upper() for n in (fields or t.field_names) if n.upper() in {f.upper() for f in t.field_names}]
     out = []
+    S.prefetch(t, start)   # 尾部这一段一次读进内存（逐条读隔网一条一次往返，12-10）
     for i in range(max(0, start), len(t)):
         r = t[i]
         out.append(_Row(i + 1, dbf.is_deleted(r), {n: r[n] for n in names}))

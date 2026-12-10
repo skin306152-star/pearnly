@@ -197,9 +197,10 @@ def meter_since(before: dict = None) -> dict:
 
 
 def over_budget(before: dict = None) -> dict:
-    """``before`` 之后超预算的大表读（回归 / 极端测试按单判失败用）：大表、不在登记用途里、读次数或字节超了。"""
+    """``before`` 之后超预算的读（回归 / 极端测试按单判失败用）：不在登记用途里、一张表读次数（= 网络往返）或字节超了。
+    往返次数不分大小表（12-10：几百 KB 的配置表逐行读也是几千次往返，ISTAB / 单位表就这样被小表豁免漏掉）。"""
     return {key: cell for key, cell in meter_since(before).items()
-            if cell["size"] > SMALL_TABLE_BYTES and key.rsplit("#", 1)[-1] not in EXPECTED_PURPOSES
+            if key.rsplit("#", 1)[-1] not in EXPECTED_PURPOSES
             and (cell["reads"] > READ_BUDGET_CALLS or cell["bytes"] > READ_BUDGET_BYTES)}
 
 
@@ -207,7 +208,7 @@ def over_budget(before: dict = None) -> dict:
 # dbf 库读每一条记录都 seek + read 一次：账套在网络盘上时一条记录就是一次网络往返（客户机 100 Mbps 网线、测试机无线 6–8 ms），
 # 主档 ARMAS 几千行扫一遍几十秒，新建对方 / 物料要扫几遍（12-06 实测第一张新客户 + 新物料销售 115 秒）。只读打开的表在扫之前
 # 一次顺序读完整个文件放进内存（``preload``），之后逐条解析都在内存里，行号、字段、软删标记完全一样。
-SMALL_TABLE_BYTES = 512 * 1024      # 小表（配置表 ISACC / GLACC / ISINFO 这类，几十 KB）整读也只是几次往返：不预读、不算违规
+SMALL_TABLE_BYTES = 512 * 1024      # 小表（配置表 ISACC / GLACC / ISINFO / ISTAB 这类）：同样一次读进内存，只是不进大表计数（ROW_SCANS / BULK_READS）
 PRELOAD_MAX_BYTES = 64 * 1024 * 1024  # 再大不往内存搬（客户机约 3.8 GB 内存）：照旧逐行扫并记一笔，让关卡看得见
 ROW_SCANS: dict = {}     # 「表@模块」→ 字节数：大表没预读、逐行扫（读写打开的、或超过 PRELOAD_MAX_BYTES）
 BULK_READS: dict = {}    # 「表@模块」→ 字节数：大表一次顺序读进内存后扫
@@ -300,14 +301,81 @@ def preload(table) -> bool:
         size = os.path.getsize(meta.filename)
     except OSError:
         return False
-    if size <= SMALL_TABLE_BYTES or size > PRELOAD_MAX_BYTES or meta.status is not dbf.READ_ONLY or meta.dfd is None:
-        return False
+    if size > PRELOAD_MAX_BYTES or meta.status is not dbf.READ_ONLY or meta.dfd is None:
+        return False   # 小表也预读（12-10：dbf 一行一读，几百 KB 的表就是几千次网络往返）
     data, cached = _file_bytes(meta.filename, size)
     old, meta.dfd = meta.dfd, io.BytesIO(data)
     old.close()
     table._pearnly_preloaded = True
     table._pearnly_from_cache = cached
     return True
+
+
+class _Window:
+    """文件句柄外面套一段已读进内存的行区间：落在区间里的读从内存给，区间外照常读文件（同一次 seek / read 语义）。"""
+
+    def __init__(self, raw, start: int, data: bytes):
+        self._raw, self._start, self._data = raw, start, data
+        self._pos = raw.tell()
+
+    def seek(self, offset, whence=0):
+        if whence == 0:
+            self._pos = offset
+        elif whence == 1:
+            self._pos += offset
+        else:
+            self._pos = self._raw.seek(offset, whence)
+        return self._pos
+
+    def tell(self):
+        return self._pos
+
+    def read(self, size=-1):
+        lo, hi = self._start, self._start + len(self._data)
+        if size is not None and size >= 0 and lo <= self._pos and self._pos + size <= hi:
+            out = self._data[self._pos - lo:self._pos - lo + size]
+        else:
+            self._raw.seek(self._pos)
+            out = self._raw.read(size)
+        self._pos += len(out)
+        return out
+
+    def __getattr__(self, name):
+        return getattr(self._raw, name)
+
+
+def prefetch(table, start: int, stop: int = None) -> bool:
+    """只读打开的表：把行号区间 ``[start, stop)`` 一次顺序读进内存，之后这段的逐条读都在内存里（12-10：补齐查漏读各表尾部约 300 行，
+    逐条读是 300 次网络往返 × 6 张表）。整表已预读、读写打开、区间为空 → 不动。"""
+    meta = getattr(table, "_meta", None)
+    if meta is None or getattr(table, "_pearnly_preloaded", False) or meta.status is not dbf.READ_ONLY or meta.dfd is None:
+        return False
+    stop = len(table) if stop is None else min(stop, len(table))
+    start = max(0, start)
+    if stop <= start:
+        return False
+    if preload_small(table):
+        return True
+    try:
+        head, width = int(meta.header.start), int(meta.header.record_length)
+    except Exception:  # noqa: BLE001
+        return False
+    raw = meta.dfd._raw if isinstance(meta.dfd, _Window) else meta.dfd
+    raw.seek(head + start * width)
+    data = raw.read((stop - start) * width)
+    meta.dfd = _Window(raw, head + start * width, data)
+    return True
+
+
+def preload_small(table) -> bool:
+    """小表（≤ ``SMALL_TABLE_BYTES``）整张读进内存。"""
+    meta = getattr(table, "_meta", None)
+    try:
+        if meta is None or os.path.getsize(meta.filename) > SMALL_TABLE_BYTES:
+            return False
+    except OSError:
+        return False
+    return preload(table)
 
 
 def _note_scan(table) -> None:
@@ -319,6 +387,7 @@ def _note_scan(table) -> None:
     except OSError:
         return
     if size <= SMALL_TABLE_BYTES:
+        preload(table)   # 小表一次读进内存（几十 KB 一次往返），不进大表计数
         return
     key = f"{Path(meta.filename).stem.upper()}@{_caller()}"
     fresh = not getattr(table, "_pearnly_preloaded", False)

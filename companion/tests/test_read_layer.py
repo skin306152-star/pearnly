@@ -156,3 +156,44 @@ def test_values_through_the_layer_equal_plain_dbf_reads(tmp_path, metered):
         assert [tuple(r) for r in S.all_rows(layered)] == want
     finally:
         layered.close()
+
+
+def test_a_prefetched_row_range_reads_once_and_gives_the_same_rows(tmp_path, metered):
+    """按行号区间预取（补齐查漏读尾部，12-10）：区间一次读进内存，逐条值与直接读相同；区间外照常读文件。"""
+    path = _table(tmp_path, 400)
+    plain = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    plain.open(dbf.READ_ONLY)
+    try:
+        want = [tuple(plain[i]) for i in range(len(plain))]
+    finally:
+        plain.close()
+    monkeypatch_size = S.SMALL_TABLE_BYTES   # 夹具里小表门槛 1 KB：这张表按大表走区间预取
+    assert path.stat().st_size > monkeypatch_size
+    t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_ONLY)
+    before = S.meter_snapshot()
+    try:
+        assert S.prefetch(t, 300)
+        assert [tuple(t[i]) for i in range(300, 400)] == want[300:]
+        reads_in = sum(c["reads"] for c in S.meter_since(before).values())
+        assert tuple(t[5]) == want[5]   # 区间外照常读文件
+    finally:
+        t.close()
+    assert reads_in <= 2
+
+
+def test_small_tables_are_read_into_memory_too(tmp_path, monkeypatch):
+    """小表也一次读进内存（12-10：几百 KB 的配置表逐行读是几千次往返，曾被小表豁免漏掉）；逐行读次数进预算，不分大小。"""
+    monkeypatch.setattr(S, "_local_copy", lambda _name: False)
+    path = _table(tmp_path, 300)
+    t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_ONLY)
+    before = S.meter_snapshot()
+    try:
+        assert len(list(S.live_rows(t))) == 300
+    finally:
+        t.close()
+    assert sum(c["reads"] for c in S.meter_since(before).values()) <= 3
+    before = S.meter_snapshot()
+    _readall(path)   # 直接逐行读一张小表：300 次往返照样超预算
+    assert S.over_budget(before)
