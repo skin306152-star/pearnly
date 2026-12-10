@@ -162,15 +162,11 @@ class ReaderTests(unittest.TestCase):
         with self.assertRaises(DmsClientError):
             fetch_table(FakeClient(), "subdistricts", limits, _usage(limits))
 
-    def test_reads_at_the_native_reliable_page_size(self):
-        # 2026-12-10：对方每页 200 / 500 行翻页会提前截短（DMS-TEST「区」表 7,364 行只拿到 4,304 / 903），
-        # ris 与 testdms 的地址组从 10-22 起每晚失败。每页 100 行能读全。
+    def test_keeps_the_original_page_size(self):
+        # 方案 B（用户 2026-12-10）：保持原页长，只对断掉的那一段按 25 行重读。
         native = importlib.import_module("pearnly_dms.contracts.native_list")
-        self.assertEqual(native.NATIVE_LIST_PAGE_SIZE, 100)
-        self.assertEqual(GeoListLimits().page_size, native.NATIVE_LIST_PAGE_SIZE)
-        client = FakeClient(page_size=100)
-        tree, tables, usage = read(client, GeoListLimits())
-        self.assertTrue(all(len(rows) for rows in tables.values()))
+        self.assertEqual(GeoListLimits().page_size, 500)
+        self.assertEqual(GeoListLimits().page_size % native.REFILL_PAGE_SIZE, 0)
 
     def cut_client(self, *, cut_small=False):
         """DMS 真实的截断形状（2026-12-10 ris 邮编表第 21 页，脱敏）：渲染到一半断掉，最后一行只剩半截。"""
@@ -182,7 +178,7 @@ class ReaderTests(unittest.TestCase):
         def post(path, params):
             body = original(path, params)
             size, page = params.get("sdtamt"), params.get("sdtpage")
-            if (size, page) == ("100", "2") or (cut_small and (size, page) == ("25", "6")):
+            if (size, page) == ("500", "1") or (cut_small and (size, page) == ("25", "6")):
                 return body[:body.rindex('<div class="statuscf">') - 40]
             return body
         client._post_text = post
@@ -193,7 +189,7 @@ class ReaderTests(unittest.TestCase):
         rows = fetch_table(client, "provinces", GeoListLimits(), _usage())
         self.assertEqual([identity for identity, _ in rows], ["P%d" % n for n in range(1, 251)])
         small = [params["sdtpage"] for kind, params in client.calls if params.get("sdtamt") == "25"]
-        self.assertEqual(small, ["5", "6", "7", "8"])
+        self.assertEqual(small, [str(n) for n in range(1, 11)], "page 1 (rows 1-250) is reread as ten pages of 25")
 
     def test_a_small_page_still_cut_short_fails_the_generation(self):
         with self.assertRaises(DmsClientError) as caught:
@@ -201,7 +197,7 @@ class ReaderTests(unittest.TestCase):
         self.assertIn("address page truncated by DMS", str(caught.exception))
 
     def test_page_size_outside_the_native_bound_is_rejected(self):
-        for value in (0, 101, 500):
+        for value in (0, 501):
             with self.subTest(page_size=value), self.assertRaises(ValueError):
                 GeoListLimits(page_size=value)
 

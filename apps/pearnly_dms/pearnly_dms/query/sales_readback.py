@@ -16,7 +16,6 @@ import re
 from datetime import date
 from typing import Any, Dict, Iterable, List, Optional
 
-from pearnly_dms.contracts.native_list import NATIVE_LIST_PAGE_SIZE, page_cut
 from pearnly_dms.contracts.client_base import DmsClientError
 from pearnly_dms.ocr.ocr_service import resolve_dms_endpoint
 from pearnly_dms.query.query_access import can_query
@@ -120,10 +119,6 @@ def _sales_page(client, column, filter_code, query, size, page):
     })
     if (body or "").lstrip().startswith("err::"):
         raise DmsClientError("DMS rejected the sales query", "ERR_DMS_QUERY_SCOPE")
-    if page_cut(body):
-        # 这一页被对方渲染到一半断掉（`contracts/native_list`）：报错，绝不把半页当成"最后一页"少给结果。
-        # 不拆小页补读：这张表按用户选的列排序，小页与整页的顺序对不上时没有原生计数可以核对。
-        raise DmsClientError("DMS sales page was cut short", "ERR_DMS_TECHNICAL")
     rows = parse_sales_rows(body)
     if not rows and not str(body or "").lstrip().startswith("ndt::"):
         raise DmsClientError("DMS sales response shape changed", "ERR_DMS_TECHNICAL")
@@ -134,14 +129,14 @@ def _field_page(client, field, column, filter_code, query, size, page):
     """Read the user's native results; filter before slicing, never truncate."""
     matches, seen = [], set()
     end = page * size
-    for source_page in range(1, 41):
-        rows = _sales_page(client, column, filter_code, query, NATIVE_LIST_PAGE_SIZE, source_page)
+    for source_page in range(1, 21):
+        rows = _sales_page(client, column, filter_code, query, 200, source_page)
         ids = {row["id"] for row in rows}
         if ids & seen or len(ids) != len(rows):
             raise DmsClientError("DMS sales pages repeat", "ERR_DMS_TECHNICAL")
         seen.update(ids)
         matches.extend(row for row in rows if query.casefold() in row[field].casefold())
-        if len(matches) > end or len(rows) < NATIVE_LIST_PAGE_SIZE:
+        if len(matches) > end or len(rows) < 200:
             return matches[(page - 1) * size:end], len(matches) > end
     raise DmsClientError("DMS sales search exceeds the bounded scan", "ERR_DMS_TECHNICAL")
 

@@ -33,7 +33,7 @@ import re
 
 from pearnly_dms.contracts.client_base import DmsClientError
 from pearnly_dms.contracts.geo_matching import complete_tree
-from pearnly_dms.contracts.native_list import NATIVE_LIST_PAGE_SIZE, REFILL_PAGE_SIZE
+from pearnly_dms.contracts.native_list import REFILL_PAGE_SIZE
 
 
 #: 列表请求的原生固定参数（与页面里的 `showdata()` 同形）。
@@ -57,11 +57,12 @@ _COUNT = re.compile(r"dt::(0|[1-9][0-9]{0,8})")
 class GeoListLimits:
     """一次采集的总量上限。任一项超限即整代失败（宁可失败，不发布可疑数据）。"""
 
-    # 每页 500 行从 2026-10-22 起读不全（见 `native_list`）：按原生可靠页长读，约 160 个请求。
-    page_size: int = NATIVE_LIST_PAGE_SIZE
+    page_size: int = 500
     max_pages: int = 200
     max_rows: int = 40000
-    max_requests: int = 200
+    # 断页那一段按 25 行重读（`contracts/native_list`），一页 500 要多 20 个请求；DMS-TEST 实测 6 个断页约 184 个请求，
+    # 全部页都断也约 660 个，留足余量。
+    max_requests: int = 800
     max_response_bytes: int = 8 * 1024 * 1024
     max_total_bytes: int = 128 * 1024 * 1024
     max_seconds: float = 600
@@ -70,7 +71,7 @@ class GeoListLimits:
         if any(isinstance(value, bool) or not isinstance(value, (int, float))
                or not math.isfinite(value) or value <= 0 for value in self.__dict__.values()):
             raise ValueError("Geo list limits must be positive")
-        if not 1 <= self.page_size <= NATIVE_LIST_PAGE_SIZE:
+        if not 1 <= self.page_size <= 500:
             raise ValueError("Geo list page size outside the native bound")
 
 

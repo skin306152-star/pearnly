@@ -20,14 +20,11 @@ import logging
 import re
 from typing import Any, Dict, List, Optional
 
-from pearnly_dms.contracts.native_list import NATIVE_LIST_PAGE_SIZE, REFILL_PAGE_SIZE, page_cut, refill_pages
-
 logger = logging.getLogger(__name__)
 
 # Read every page; missing or repeated pages cannot become a partial identity map.
 _LIST_PATH = "users/component/showdata.php"
-# 每页 100：更大的页长翻页会被对方提前截短（`contracts/native_list`，2026-12-10）。
-_LIST_BODY = {"sdtamt": str(NATIVE_LIST_PAGE_SIZE), "sdtpage": "1", "sd": "", "selcolsort": "1", "selcolsorttype": "1"}
+_LIST_BODY = {"sdtamt": "500", "sdtpage": "1", "sd": "", "selcolsort": "1", "selcolsorttype": "1"}
 
 _ROW_RE = re.compile(r'data-val="([^"]+)"')
 _CELL_RE = re.compile(r"<p[^>]*>(.*?)</p>", re.S | re.I)
@@ -89,29 +86,12 @@ def fetch_employees(cl: Any) -> Optional[List[Dict[str, str]]]:
     return rows
 
 
-def _page(cl: Any, page: int) -> Optional[List[Dict[str, str]]]:
-    """一页员工。被对方渲染到一半断掉（`contracts/native_list`）就按小页重读同一段；小页也断 → None（整表作废）。"""
-    body = cl._post_text(_LIST_PATH, {**_LIST_BODY, 'sdtpage': str(page)})
-    if not page_cut(body):
-        return parse_employee_rows(body)
-    rows: List[Dict[str, str]] = []
-    for small in refill_pages(page):
-        body = cl._post_text(_LIST_PATH, {**_LIST_BODY, 'sdtamt': str(REFILL_PAGE_SIZE), 'sdtpage': str(small)})
-        part = parse_employee_rows(body)
-        if part is None or page_cut(body):
-            return None
-        rows.extend(part)
-        if len(part) < REFILL_PAGE_SIZE:
-            break
-    return rows
-
-
 def _fetch_once(cl: Any) -> Optional[List[Dict[str, str]]]:
     """当前会话拉一次。HTTP 非 200（`_post_text` 会抛）与格式异常同等对待。"""
     try:
         rows, seen = [], set()
         for page in range(1, 21):
-            batch = _page(cl, page)
+            batch = parse_employee_rows(cl._post_text(_LIST_PATH, {**_LIST_BODY, 'sdtpage': str(page)}))
             if batch is None or any(row['id'] in seen for row in batch):
                 return None
             ids = {row['id'] for row in batch}
