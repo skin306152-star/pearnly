@@ -806,6 +806,7 @@ class Later(Exception):
     """有要补的单此刻被人锁着（Express 正打开在改）：别的照补，这几张下一轮再看。"""
 
 
+@S.entry("repair_check")   # 后台补齐查漏（ADR-029）：写单后核尾部、确定丢了才补（补写走 shared_write.commit）
 def run(account_dir, since: Dict[str, int], mine: Dict[str, set], *, sleep: Callable[[float], None] = time.sleep,
         stable: float = STABLE_SECONDS, lock: Optional[Callable] = None) -> List[str]:
     """扫两遍（隔 ``stable`` 秒，锁外、只读）都缺、相关行没变的，锁外算好要补的行；然后只在补写这一段持账套写者锁

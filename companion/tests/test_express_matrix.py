@@ -1,0 +1,84 @@
+"""覆盖登记表（ADR-029）与代码一致：companion 里每个读写 Express 账套的入口（``@S.entry``）都在登记表里、登记表里的都存在；
+写单派发（worker）与读账套的按需请求（request_worker）调的都是登记过的入口；每种单据类型都有回归插件、每格都展开得出来。
+发版前另由 ``scripts/express-matrix.py check`` 要求每格都有绑定本次源码树的通过记录（companion-release 打包前跑）。"""
+from __future__ import annotations
+
+import importlib
+import importlib.util
+import json
+import pkgutil
+from pathlib import Path
+
+import companion
+from companion import dbf_schema as S
+
+ROOT = Path(__file__).resolve().parents[2]
+REGISTRY = json.loads((ROOT / "companion" / "express_matrix.json").read_text(encoding="utf-8"))
+READ_KINDS = ("express_read", "account_history", "express_masters", "express_marks", "express_doc_check", "express_ar_open")
+
+
+def _all_modules():
+    for info in pkgutil.walk_packages(companion.__path__, "companion."):
+        try:
+            importlib.import_module(info.name)
+        except Exception:  # noqa: BLE001 —— 只在 Windows 上能导入的界面模块：它们不碰账套
+            continue
+
+
+def _matrix():
+    spec = importlib.util.spec_from_file_location("express_matrix", ROOT / "scripts" / "express-matrix.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_every_entry_in_the_code_is_registered_and_every_registered_entry_exists():
+    _all_modules()
+    assert set(S.ENTRIES) == set(REGISTRY["entries"]), (
+        f"代码里有、登记表没有：{sorted(set(S.ENTRIES) - set(REGISTRY['entries']))}；"
+        f"登记表有、代码里没有：{sorted(set(REGISTRY['entries']) - set(S.ENTRIES))}")
+
+
+def test_write_dispatch_and_book_reading_requests_go_through_registered_entries():
+    """worker 的写单派发（``res = 函数(payload, st.account_dir, …)``）调的每个函数都是登记过的写单入口；读账套的按需请求同理。"""
+    import re
+
+    from companion import request_worker
+
+    source = (ROOT / "companion" / "src" / "companion" / "worker.py").read_text(encoding="utf-8")
+    called = set(re.findall(r"res = (\w+)\(payload, st\.account_dir", source))
+    assert {"write_sale", "write_purchase", "write_receipt", "write_stock_entry", "write_transfer", "void_stock_entry"} <= called
+    _all_modules()
+    by_function = {path.rsplit(".", 1)[-1]: name for name, path in S.ENTRIES.items()}
+    unregistered = sorted(name for name in called if name not in by_function)
+    assert not unregistered, f"写单派发调了没登记的函数：{unregistered}"
+    for kind in READ_KINDS:
+        assert getattr(request_worker.HANDLERS[kind], "_pearnly_entry", None) == kind, kind
+
+
+def test_every_type_has_a_write_entry_a_regression_plugin_and_all_its_cells():
+    matrix = _matrix()
+    ids = {cell["id"] for cell in matrix.cells(REGISTRY)}
+    for name, spec in REGISTRY["types"].items():
+        assert REGISTRY["entries"][spec["entry"]]["kind"] == "write", name
+        assert (ROOT / "scripts" / "express_regression_types" / f"{name}.py").is_file(), name
+        for suite in REGISTRY["type_suites"]:
+            if suite == "multi_wh" and not spec["stock"]:
+                continue
+            assert f"{name}|{suite}" in ids
+    for name, spec in REGISTRY["entries"].items():
+        if spec["kind"] == "read":
+            assert f"{name}|biga_read" in ids
+    assert all(spec.get("text") for spec in REGISTRY["scenarios"].values())
+
+
+def test_the_release_check_reports_a_missing_or_stale_cell():
+    matrix = _matrix()
+    tree = "0" * 40
+    ids = [c["id"] for c in matrix.cells(REGISTRY) if c["kind"] != "note"]
+    full = {"cells": {i: {"tree": tree, "pass": True} for i in ids}}
+    assert matrix.check(REGISTRY, full, tree) == []
+    stale = {"cells": dict(full["cells"], **{ids[0]: {"tree": "1" * 40, "pass": True}})}
+    del stale["cells"][ids[1]]
+    problems = matrix.check(REGISTRY, stale, tree)
+    assert len(problems) == 2 and ids[0] in problems[0] + problems[1] and ids[1] in problems[0] + problems[1]

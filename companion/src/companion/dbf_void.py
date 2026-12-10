@@ -171,6 +171,7 @@ def _shortages(account_dir: Path, lines: List[dict], kind: str) -> List[dict]:
     return stock_guard.short_of(account_dir, need, any(row["LOCCOD"] for row in lines))
 
 
+@S.entry("void_stock_entry", write=True)   # 作废库存单 / 调拨单（ADR-029）
 def void_stock_entry(
     payload: Dict[str, Any],
     account_dir: str | Path,

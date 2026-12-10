@@ -1,0 +1,210 @@
+{
+ "about": "CC 读写 Express 账套的覆盖登记表（ADR-029）。格子由 scripts/express-matrix.py cells 展开；结果在 express_matrix_results.json，发版闸门 scripts/express-matrix.py check 要求每格都有绑定本次 companion/src 源码树的通过记录。tables：这一类实测允许读到的表（读取层计量的表名），多读一张未登记的表即红——新功能要读新表，先在这里登记。",
+ "budget": {
+  "reads": 200,
+  "bytes": 16777216,
+  "seconds": 180,
+  "why": "读取层 dbf_schema.READ_BUDGET_*：一张表一张单 ≤200 次往返、≤16 MB（登记用途除外）；单张 ≤180 秒 = 服务端判电脑在线的窗口（写单期间不发心跳，过了这个窗口多电脑时会被转派）"
+ },
+ "purposes": {
+  "docno": "发号播种 / 重播：每本账套每类一次，按栏 4 MB 块读，必须报数",
+  "repair": "补齐查漏：只在有嫌疑且索引用不了时整读，必须报数",
+  "new-code": "新建主档发新码：看全部已用的码，按栏块读，必须报数",
+  "snapshot": "按需请求先把表复制到本机再读，不在写单路上，必须报数"
+ },
+ "corpora": {
+  "small": "测试机2 _sw1203\\books（3 本）+ books_real（69EXP TEST / TEST2 / NLTTEST、70EXP test，真 Express CDX）",
+  "b62": "测试机2 _sw1203\\books62 T* 100 本",
+  "nlt68": "测试机2 _sw1203\\nl68\\ro（NLT 真账 68 年副本，631 MB）",
+  "multi_wh": "b62 里有两个以上仓（ISTAB TABTYP 21）的账套",
+  "biga": "测试机2 wbig\\BIGA（1.18 GB），测试机1 skin3 经 SMB 读写；全条件：两端 SMB 限速 100 Mbps、0/1 两核 85%、可用约 2.5 GB、Defender 实时扫描、模拟 Express 每 10 秒按存单顺序抢锁"
+ },
+ "type_suites": [
+  "small",
+  "b62",
+  "nlt68",
+  "multi_wh",
+  "biga_upgrade",
+  "biga_first",
+  "biga_run"
+ ],
+ "suite_rules": {
+  "biga_upgrade": "账套没有 PEARNLY.DOCNO（刚从 1.12.26 升级），每类第一张（含一次性发号播种）",
+  "biga_first": "已有水位文件，每类第一张",
+  "biga_run": "连续写：日常高频 6 类各 10 张，其余各 2 张"
+ },
+ "types": {
+  "sales": {
+   "entry": "write_sale",
+   "stock": true,
+   "tables": []
+  },
+  "sales_new": {
+   "entry": "write_sale",
+   "stock": true,
+   "tables": []
+  },
+  "sales_pos": {
+   "entry": "write_sale",
+   "stock": true,
+   "tables": []
+  },
+  "refund": {
+   "entry": "write_refund",
+   "stock": true,
+   "tables": []
+  },
+  "refund_cross_year": {
+   "entry": "write_refund",
+   "stock": true,
+   "tables": []
+  },
+  "purchase": {
+   "entry": "write_purchase",
+   "stock": true,
+   "tables": []
+  },
+  "purchase_cash": {
+   "entry": "write_purchase",
+   "stock": true,
+   "tables": []
+  },
+  "purchase_new": {
+   "entry": "write_purchase",
+   "stock": true,
+   "tables": []
+  },
+  "receipt": {
+   "entry": "write_receipt",
+   "stock": false,
+   "tables": []
+  },
+  "receipt_offsets": {
+   "entry": "write_receipt",
+   "stock": false,
+   "tables": []
+  },
+  "stock_issue": {
+   "entry": "write_stock_entry",
+   "stock": true,
+   "tables": []
+  },
+  "stock_adjust": {
+   "entry": "write_stock_entry",
+   "stock": true,
+   "tables": []
+  },
+  "stock_count": {
+   "entry": "write_stock_entry",
+   "stock": true,
+   "tables": []
+  },
+  "stock_void": {
+   "entry": "void_stock_entry",
+   "stock": true,
+   "tables": []
+  },
+  "stock_transfer": {
+   "entry": "write_transfer",
+   "stock": true,
+   "tables": []
+  },
+  "stock_transfer_void": {
+   "entry": "void_stock_entry",
+   "stock": true,
+   "tables": []
+  },
+  "operator_masters": {
+   "entry": "operator_prepare",
+   "stock": false,
+   "tables": []
+  }
+ },
+ "entries": {
+  "write_sale": {
+   "kind": "write"
+  },
+  "write_refund": {
+   "kind": "write"
+  },
+  "write_purchase": {
+   "kind": "write"
+  },
+  "write_receipt": {
+   "kind": "write"
+  },
+  "write_stock_entry": {
+   "kind": "write"
+  },
+  "write_transfer": {
+   "kind": "write"
+  },
+  "operator_prepare": {
+   "kind": "write"
+  },
+  "operator_readback": {
+   "kind": "read",
+   "tables": []
+  },
+  "express_read": {
+   "kind": "read",
+   "tables": []
+  },
+  "account_history": {
+   "kind": "read",
+   "tables": []
+  },
+  "express_masters": {
+   "kind": "read",
+   "tables": []
+  },
+  "express_marks": {
+   "kind": "read",
+   "tables": []
+  },
+  "express_doc_check": {
+   "kind": "read",
+   "tables": []
+  },
+  "express_ar_open": {
+   "kind": "read",
+   "tables": []
+  },
+  "catalog_report": {
+   "kind": "read",
+   "tables": []
+  },
+  "account_sets_report": {
+   "kind": "read",
+   "tables": []
+  },
+  "void_stock_entry": {
+   "kind": "write"
+  },
+  "repair_check": {
+   "kind": "background",
+   "text": "写单之后后台核尾部（各表回看约 300 行，按区间一次预取）；BIGA 全条件下每次写单期间它每张表的读次数 ≤ 预算"
+  }
+ },
+ "scenarios": {
+  "multi_pc": {
+   "suite": "biga",
+   "text": "两台 CC（测试机1、测试机2）同时往 BIGN 写销售各 5 张：0 撞号、0 失败、读回一致"
+  },
+  "cloud": {
+   "suite": "note",
+   "kind": "note",
+   "text": "云端 Express：cloud_link 只做 HTTP 隧道（隧道文件夹），云端主机上跑的是同一份 CC 代码、同一读取层与 runner，账套在云端主机本地盘（读法同 small 里的本机账套）。客户云端主机是生产环境、只在 20:00–07:00 可连，不在上面做写入实测；要实测需用户另行授权。"
+  }
+ },
+ "expected_fail": {
+  "b62": {
+   "purchase": 3,
+   "purchase_cash": 3,
+   "purchase_new": 3
+  }
+ },
+ "expected_fail_why": {
+  "b62": "T7ASIAFC / T8ASIAFC / T9ASIAFC 三本的物料组科目 1140-02 不在科目表：新旧写法都按规矩拒写、原因相同（ITEM_GROUP_ACCOUNT_MISSING）"
+ }
+}
