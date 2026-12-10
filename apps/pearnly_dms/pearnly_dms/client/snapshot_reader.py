@@ -22,6 +22,7 @@ from pearnly_dms.client.client_intake import (
     _ADDR_MAP, _ADDR_SUFFIXES, _BRANCH_CODE, _BRANCH_VAL,
     _GEO_LABEL_MAP, _IDENTITY_MAP, _IdentitySearchRows,
 )
+from pearnly_dms.contracts.native_list import NATIVE_LIST_PAGE_SIZE
 from pearnly_dms.contracts.client_base import DmsClientError
 
 
@@ -49,7 +50,7 @@ READ_PATHS = frozenset({
 
 @dataclass(frozen=True)
 class SnapshotLimits:
-    page_size: int = 100
+    page_size: int = NATIVE_LIST_PAGE_SIZE
     # 这些是**防呆阀**，不是产品上限：真实租户顶穿它们时，整组资料就再也读不出来。
     # 2026-09-25 实测 rayong 租户有 15,135 个客户（旧上限 5,000）→ 每次读取都在第一步
     # 报"customer count exceeds bound"。按最大的已知租户留一倍余量。
@@ -68,7 +69,7 @@ class SnapshotLimits:
             raise ValueError("Snapshot limits must be positive")
         if any(not isinstance(getattr(self, key), int) for key in self.__dict__ if key != "max_seconds"):
             raise ValueError("Snapshot count limits must be integers")
-        if self.page_size > 500:
+        if self.page_size > NATIVE_LIST_PAGE_SIZE:
             raise ValueError("Snapshot page size exceeds native collection bound")
 
 

@@ -20,11 +20,14 @@ import logging
 import re
 from typing import Any, Dict, List, Optional
 
+from pearnly_dms.contracts.native_list import NATIVE_LIST_PAGE_SIZE
+
 logger = logging.getLogger(__name__)
 
 # Read every page; missing or repeated pages cannot become a partial identity map.
 _LIST_PATH = "users/component/showdata.php"
-_LIST_BODY = {"sdtamt": "500", "sdtpage": "1", "sd": "", "selcolsort": "1", "selcolsorttype": "1"}
+# 每页 100：更大的页长翻页会被对方提前截短（`contracts/native_list`，2026-12-10）。
+_LIST_BODY = {"sdtamt": str(NATIVE_LIST_PAGE_SIZE), "sdtpage": "1", "sd": "", "selcolsort": "1", "selcolsorttype": "1"}
 
 _ROW_RE = re.compile(r'data-val="([^"]+)"')
 _CELL_RE = re.compile(r"<p[^>]*>(.*?)</p>", re.S | re.I)

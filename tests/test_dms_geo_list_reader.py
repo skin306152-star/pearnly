@@ -162,8 +162,18 @@ class ReaderTests(unittest.TestCase):
         with self.assertRaises(DmsClientError):
             fetch_table(FakeClient(), "subdistricts", limits, _usage(limits))
 
+    def test_reads_at_the_native_reliable_page_size(self):
+        # 2026-12-10：对方每页 200 / 500 行翻页会提前截短（DMS-TEST「区」表 7,364 行只拿到 4,304 / 903），
+        # ris 与 testdms 的地址组从 10-22 起每晚失败。每页 100 行能读全。
+        native = importlib.import_module("pearnly_dms.contracts.native_list")
+        self.assertEqual(native.NATIVE_LIST_PAGE_SIZE, 100)
+        self.assertEqual(GeoListLimits().page_size, native.NATIVE_LIST_PAGE_SIZE)
+        client = FakeClient(page_size=100)
+        tree, tables, usage = read(client, GeoListLimits())
+        self.assertTrue(all(len(rows) for rows in tables.values()))
+
     def test_page_size_outside_the_native_bound_is_rejected(self):
-        for value in (0, 501):
+        for value in (0, 101, 500):
             with self.subTest(page_size=value), self.assertRaises(ValueError):
                 GeoListLimits(page_size=value)
 

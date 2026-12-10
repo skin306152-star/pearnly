@@ -16,6 +16,7 @@ import re
 from datetime import date
 from typing import Any, Dict, Iterable, List, Optional
 
+from pearnly_dms.contracts.native_list import NATIVE_LIST_PAGE_SIZE
 from pearnly_dms.contracts.client_base import DmsClientError
 from pearnly_dms.ocr.ocr_service import resolve_dms_endpoint
 from pearnly_dms.query.query_access import can_query
@@ -129,14 +130,14 @@ def _field_page(client, field, column, filter_code, query, size, page):
     """Read the user's native results; filter before slicing, never truncate."""
     matches, seen = [], set()
     end = page * size
-    for source_page in range(1, 21):
-        rows = _sales_page(client, column, filter_code, query, 200, source_page)
+    for source_page in range(1, 41):
+        rows = _sales_page(client, column, filter_code, query, NATIVE_LIST_PAGE_SIZE, source_page)
         ids = {row["id"] for row in rows}
         if ids & seen or len(ids) != len(rows):
             raise DmsClientError("DMS sales pages repeat", "ERR_DMS_TECHNICAL")
         seen.update(ids)
         matches.extend(row for row in rows if query.casefold() in row[field].casefold())
-        if len(matches) > end or len(rows) < 200:
+        if len(matches) > end or len(rows) < NATIVE_LIST_PAGE_SIZE:
             return matches[(page - 1) * size:end], len(matches) > end
     raise DmsClientError("DMS sales search exceeds the bounded scan", "ERR_DMS_TECHNICAL")
 

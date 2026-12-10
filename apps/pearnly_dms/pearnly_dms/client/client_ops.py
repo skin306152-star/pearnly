@@ -481,6 +481,7 @@ class DmsClientOpsMixin:
         if elemname == "txtcar":
             from pearnly_dms.client.master_status import active_models
 
-            rows = active_models(self, rows, page_size=page_size, max_pages=max_pages)
+            # 状态表走原生列表（不是 bshsd 下拉）：按列表的可靠页长读（`native_list`）。
+            rows = active_models(self, rows)
         memo[key] = rows
         return rows

@@ -5,6 +5,7 @@ Unknown shapes fail closed; they never turn into an empty or active catalogue.
 """
 from html.parser import HTMLParser
 
+from pearnly_dms.contracts.native_list import NATIVE_LIST_PAGE_SIZE
 from pearnly_dms.contracts.client_base import DmsClientError
 
 
@@ -42,11 +43,11 @@ class _StatusRows(HTMLParser):
             self.level -= 1
 
 
-def active_models(client, candidates, *, page_size=200, max_pages=20):
+def active_models(client, candidates, *, page_size=NATIVE_LIST_PAGE_SIZE, max_pages=80):
     return _active_rows(client, candidates, 'car', '3', '2', page_size, max_pages)
 
 
-def active_company_banks(client, candidates, *, page_size=200, max_pages=20):
+def active_company_banks(client, candidates, *, page_size=NATIVE_LIST_PAGE_SIZE, max_pages=80):
     return _active_rows(client, candidates, 'bank', '31', '3', page_size, max_pages)
 
 
