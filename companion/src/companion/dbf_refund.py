@@ -463,6 +463,7 @@ def plan_cross_year(account_dir, entry, items: List[Dict[str, Any]], locations) 
 # ── 写 ──────────────────────────────────────────────────────────────────────────────────────────────
 
 
+@S.reuse_reads()   # 整张单同一份大表只读一次，写盘时清空（12-10：新客户销售把 ARMAS 整读了 5 遍）
 def write_refund(payload: Dict[str, Any], account_dir, entry, *, userid: str = S.PEARNLY_USERID, depcod: str = "",
                  make_backup: bool = True, index_batch=None) -> DbfWriteResult:
     """把一张收银退货单直写进账套 DBF（``write_sale`` 已核过载荷、写盘目录、账套名与公司）。

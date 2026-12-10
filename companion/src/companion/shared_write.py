@@ -751,6 +751,14 @@ def _undo_with_runner(account_dir: Path, plan: Path, undo: Path, folder: Path) -
 
 
 def _run_runner(cmd: List[str], action: str, folder: Optional[Path] = None) -> bool:
+    S.reuse_clear()   # runner 要写盘：这张单缓存的大表作废，之后的读回从文件重读（12-10）
+    try:
+        return _run_runner_once(cmd, action, folder)
+    finally:
+        S.reuse_clear()
+
+
+def _run_runner_once(cmd: List[str], action: str, folder: Optional[Path] = None) -> bool:
     """跑 runner 到它自己结束，回是否超过了 :data:`APPLY_TIMEOUT_SECONDS`。
 
     超时不结束进程：Harbour 写行 / 改索引页面时被结束会留半页（12-04 主会话）。超过时限记「结果待定」接着等，

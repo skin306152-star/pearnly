@@ -292,3 +292,26 @@ def test_the_master_total_is_an_add_while_the_unit_price_and_lot_chain_stay_comp
     stock_sale.move_stmas(acct, "ICE01", 0, 0, fields={"MLOTNUM": "X"}, rec=rec)   # 增量 0：照样记（字节同以前），合并进同一条
     [merged] = [op for op in rec.ops if isinstance(op, SW.Add)]
     assert merged.deltas == add.deltas and merged.expect == add.expect
+
+
+def test_a_new_customer_sale_reads_the_customer_master_once_before_writing_and_once_to_check(acct, monkeypatch):
+    """整张单同一份大表只读一次（``S.reuse_reads`` 套在写单入口上，写盘时清空，12-10）：以前写前查码、疑似重复、建档查码、常用类型、
+    写单各读一遍整张 ARMAS（BIGA 上一张新客户销售读了 17.7 MB）。写盘之后的读回照样从文件重读（看得到刚写的档）。"""
+    table = dbf.Table(str(Path(acct) / "ARMAS.DBF"), codepage=S.CODEPAGE)
+    table.open(dbf.READ_WRITE)
+    try:
+        for i in range(3000):   # 放大到超过小表门槛
+            table.append({"CUSCOD": f"Z{i:05d}", "CUSNAM": f"cust {i}"})
+    finally:
+        table.close()
+    monkeypatch.setattr(S, "_local_copy", lambda _name: False)
+    size = (Path(acct) / "ARMAS.DBF").stat().st_size
+    before = S.meter_snapshot()
+    payload = _sale([_service("ค่าขนส่ง", 120.0)])
+    payload["customer"] = {"code": "", "name": "ร้านลูกค้าใหม่", "tax_id": "0999888777666", "prename": "ร้าน",
+                           "customer_new": True}
+    res = _written(_without_stloc(acct), payload)
+    assert res.created_party
+    whole = sum(cell["bytes"] for key, cell in S.meter_since(before).items()
+                if key.startswith("ARMAS@") and "#" not in key)
+    assert whole <= 2 * size + 64 * 1024, (whole, size)

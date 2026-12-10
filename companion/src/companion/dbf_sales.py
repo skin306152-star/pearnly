@@ -265,6 +265,7 @@ def _set_running(account_dir, doctype: str, prefix: str, following: str, rec) ->
         table.close()
 
 
+@S.reuse_reads()   # 整张单同一份大表只读一次，写盘时清空（12-10：新客户销售把 ARMAS 整读了 5 遍）
 def write_sale(
     payload: Dict[str, Any],
     account_dir: str | Path,

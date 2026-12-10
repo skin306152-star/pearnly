@@ -103,6 +103,7 @@ def book_row(account_dir) -> Optional[Dict[str, str]]:
     return {"prefix": TRANSFER, "jnltyp": found.pop() or ""}
 
 
+@S.reuse_reads()   # 整张单同一份大表只读一次，写盘时清空（12-10：新客户销售把 ARMAS 整读了 5 遍）
 def write_transfer(
     payload: Dict[str, Any],
     account_dir: str | Path,

@@ -318,6 +318,7 @@ def _filtered(table, row: Dict[str, Any]) -> Dict[str, Any]:
     return {key: value for key, value in row.items() if key.upper() in fields}
 
 
+@S.reuse_reads()   # 整张单同一份大表只读一次，写盘时清空（12-10：新客户销售把 ARMAS 整读了 5 遍）
 def write_stock_entry(
     payload: Dict[str, Any],
     account_dir: str | Path,

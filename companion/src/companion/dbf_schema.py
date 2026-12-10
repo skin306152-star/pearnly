@@ -165,6 +165,8 @@ def Table(*args, **kwargs):
     plain_open = table.open
 
     def metered_open(mode=dbf.READ_ONLY):
+        if mode is dbf.READ_WRITE:   # 要直接改表（开发回落）：这张单缓存的大表作废
+            reuse_clear()
         result = plain_open(mode)
         meta = table._meta
         dfd = getattr(meta, "dfd", None)
@@ -244,6 +246,23 @@ class reuse_reads:
         if self._token is not None:
             _reuse.reset(self._token)
         return False
+
+    def __call__(self, func):
+        """当装饰器用：整个写单入口（规划 → 交 runner → 读回）同一份大表只读一次；写盘时由 :func:`reuse_clear` 清空。"""
+        import functools
+
+        @functools.wraps(func)
+        def run(*args, **kwargs):
+            with reuse_reads():
+                return func(*args, **kwargs)
+        return run
+
+
+def reuse_clear() -> None:
+    """有写盘（runner APPLY / UNDO、读写方式打开表）：清掉这张单已缓存的大表，之后的读（读回）都从文件重读，看得到刚写的。"""
+    cache = _reuse.get()
+    if cache:
+        cache.clear()
 
 
 def _file_bytes(filename: str, size: int):
