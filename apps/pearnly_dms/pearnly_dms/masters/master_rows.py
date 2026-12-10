@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 import logging
 from typing import Any, Dict, List, Optional
 
@@ -49,10 +50,25 @@ def car_manuyear(row: Optional[list]) -> str:
     return str(row[index]).strip() if row and len(row) > index and row[index] is not None else ""
 
 
-def valid_manuyear(text: str) -> str:
-    """员工输入的生产年份：同 DMS 原生订车单校验（不能空、必须 4 位数字）。不合格返回 ""。"""
+#: 公历 = 佛历 − 543。
+BUDDHIST_OFFSET = 543
+
+
+def valid_manuyear(text: str, *, today: Optional[date] = None) -> str:
+    """员工输入的生产年份 → 存进 DMS 的公历年份；不合格返回 ""（原步重问）。
+
+    同 DMS 原生订车单校验：不能空、必须 4 位数字。车型主档的年份都是公历（ris 2023–2026），
+    员工按佛历填（如 2568）存进去就是错数据，所以落在佛历区间（≥ 2400 且 ≤ 当年佛历 + 1）的自动减 543；
+    大于当年公历 + 1、又不在佛历区间的不收（主会话 2026-12-10 定）。"""
     value = str(text or "").strip()
-    return value if len(value) == 4 and value.isascii() and value.isdigit() else ""
+    if not (len(value) == 4 and value.isascii() and value.isdigit()):
+        return ""
+    year, current = int(value), (today or date.today()).year
+    if 2400 <= year <= current + BUDDHIST_OFFSET + 1:
+        return str(year - BUDDHIST_OFFSET)
+    if year > current + 1:
+        return ""
+    return value
 
 
 def row_by_id(rows: Optional[List[list]], rid: str) -> Optional[list]:

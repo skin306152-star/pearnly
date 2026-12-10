@@ -12,7 +12,7 @@
 
 | 位置 | 改动 |
 | --- | --- |
-| `masters/master_rows.py` | `car_manuyear(row)`（车型下拉行第 13 列）、`valid_manuyear(text)`（不能空、4 位数字，同原生） |
+| `masters/master_rows.py` | `car_manuyear(row)`（车型下拉行第 13 列）、`valid_manuyear(text)`（不能空、4 位数字同原生；佛历换公历、超出范围不收） |
 | `booking/conversation/booking_qa.py` | 选车型后主档没有年份 → 进 `manuyear` 步问一次；输入不合格原步重问；合格存 `answers.manuyear` 再接原来的下一步（含修复流程）；换车型清掉 |
 | `booking/conversation/qa_cards.py`、`booking_qa_pages.py` | 新问句 `TXT_ASK_MANUYEAR` |
 | `booking/booking_car_details.py` | 确认卡规格行：主档没有年份时显示员工填的（主档有就用主档的） |
@@ -33,8 +33,9 @@
 ## 代码审查（code-review medium，12-10）
 
 - 改 1 条：停在问年份那一步时，车型按钮照样认，选错车可以直接改选（不必先填年份）。
-- 待用户定 1 条：员工可能按佛历填（如 2568），而车型主档的年份都是公历（ris 2023–2026）。现校验同 DMS 原生（任意 4 位数字）；
-  要不要拒收明显是佛历的年份（大于当年公历 + 1），或在问句里写明公历？
+- 佛历：主会话 12-10 定（通用常识）——车型主档都是公历，员工填的落在佛历区间（≥ 2400 且 ≤ 当年佛历 + 1）自动减 543
+  换成公历（2568 → 2025、2569 → 2026）；大于当年公历 + 1 又不在佛历区间的原步重问（如 3000）；其余 4 位照原生收。
+  确认卡规格行显示换算后的公历年份；问句不加说明。
 
 ## 检查
 

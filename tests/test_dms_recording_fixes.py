@@ -268,11 +268,21 @@ class ManufactureYearTests(Isolated):
         qa = self.pick("2", {"manuyear": "2020"})
         self.assertEqual(qa["step"], "manuyear")
         self.assertNotIn("manuyear", qa["answers"], "a new car drops the year typed for the old one")
-        for text in ("", "20", "25690", "２０２５", "year"):
+        for text in ("", "20", "25690", "２０２５", "year", "3000"):
             self.qa._on_manuyear("t", "U1", qa, text, "tok")
             self.assertEqual((qa["step"], self.qa.send_step.call_args.args[3]), ("manuyear", "manuyear"))
-        self.qa._on_manuyear("t", "U1", qa, " 2025 ", "tok")
+        self.qa._on_manuyear("t", "U1", qa, " 2568 ", "tok")
         self.assertEqual((qa["answers"]["manuyear"], qa["step"]), ("2025", "paint"))
+
+    def test_a_buddhist_year_is_stored_as_the_western_year(self):
+        # 车型主档都是公历；员工按佛历填就换算（主会话 2026-12-10 定），超出范围重问。
+        rows = importlib.import_module("pearnly_dms.masters.master_rows")
+        today = __import__("datetime").date(2026, 12, 10)
+        cases = {"2568": "2025", "2025": "2025", "2569": "2026", "2570": "2027", "2027": "2027",
+                 "1999": "1999", "2028": "", "2571": "", "3000": "", "": "", "25": "", "２５６８": ""}
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(rows.valid_manuyear(text, today=today), expected)
 
     def test_a_wrong_car_can_be_changed_at_the_year_question(self):
         qa = self.pick("2")
