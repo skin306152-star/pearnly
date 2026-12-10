@@ -473,6 +473,7 @@ def collect(folder: Path, period: str, first: dt.date, last: dt.date, docnums: f
 # ── 处理函数（request_worker.HANDLERS["express_read"]）────────────────────────
 
 
+@S.entry("express_read")   # 只读入口（ADR-029）
 def read_books(cfg, params: dict, *, sleep: Callable[[float], None] = time.sleep) -> Result:
     """读一本账套的一个月：{account_set, account_root, period: "YYYY-MM", docnums: [...]}。"""
     period, first, last = _period(params.get("period"))

@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from .. import dbf_schema as S
+
 PURCHASE_TYPES = ("RR", "HP")
 SALES_TYPES = ("IV", "HS")
 STOCK_MODES = ("stock_item", "stock_sale")
@@ -263,6 +265,7 @@ def written_codes(payload: Dict) -> Dict:
     return out
 
 
+@S.entry("operator_prepare", write=True)   # 代录开工前读 / 建主档（ADR-029）
 def prepare(payload: Dict, settings) -> Prepared:
     """代录前把这张单要的主档备齐。``settings`` 是写账线选好的账套（目录、账套名、公司）。照写之后 Express 开着也照建，
     不再先让宿主退出 Express。不认识的单种、什么都不用建：原样或只补上找到的码，不碰账套。"""

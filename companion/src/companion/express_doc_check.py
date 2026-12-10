@@ -102,6 +102,7 @@ def check(folder: Path, items: list) -> list:
     return out
 
 
+@S.entry("express_doc_check")   # 只读入口（ADR-029）
 def check_docs(cfg, params: dict, **_ignored) -> Result:
     """处理函数（``request_worker.HANDLERS["express_doc_check"]``）。"""
     account_set, account_root, items = _params(params)

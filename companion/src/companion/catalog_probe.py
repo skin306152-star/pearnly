@@ -378,6 +378,7 @@ def master_catalog_payload(account_dir) -> Dict[str, Any]:
             "departments": _optional(probe_departments, account_dir)}
 
 
+@S.entry("catalog_report")   # 只读入口（ADR-029）
 def catalog_payload(account_dir) -> Dict[str, Any]:
     """best-effort:{products, customers, suppliers, departments, warehouses, fingerprint, isacc_candidates}。逐块隔离,
     任一失败不影响其余;仓库读坏了不带这个键(云端当旧版、照写主仓),不报空表冒充「没有仓」。"""

@@ -218,7 +218,7 @@ class StepClock:
         )
 
 
-@S.reuse_reads()   # 整张单同一份大表只读一次，写盘时清空（12-10：新客户销售把 ARMAS 整读了 5 遍）
+@S.entry("write_purchase", write=True)   # 写单入口（ADR-029）：整张单同一份大表只读一次，写盘时清空
 def write_purchase(
     payload: Dict[str, Any],
     account_dir: str | Path,

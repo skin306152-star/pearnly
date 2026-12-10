@@ -572,7 +572,7 @@ class _Plan:
     deposit_acc: str = ""                                            # 抵了定金时借方的定金科目（deposit_account）
 
 
-@S.reuse_reads()   # 整张单同一份大表只读一次，写盘时清空（12-10：新客户销售把 ARMAS 整读了 5 遍）
+@S.entry("write_receipt", write=True)   # 写单入口（ADR-029）：整张单同一份大表只读一次，写盘时清空
 def write_receipt(payload: Dict[str, Any], account_dir, *, userid: str = S.PEARNLY_USERID, depcod: str = "",
                   allowed_sets: tuple = ALLOWED_ACCOUNT_SETS, selected_dir: str = "",
                   expected_company: str = "", index_batch=None) -> DbfWriteResult:

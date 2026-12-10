@@ -13,6 +13,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Protocol
 
+from .. import dbf_schema as S
 from .draft import DOC_TYPES, Draft, money
 
 DOC_TABLES = ("APTRN", "ARTRN", "STCRD", "ISVAT")
@@ -75,6 +76,7 @@ class DbfBook:
                     out[name] = struct.unpack("<I", reader.read(8)[4:8])[0]
         return out
 
+    @S.entry("operator_readback")   # 代录写后从快照读回（ADR-029）
     def rows_since(self, since: Dict[str, int], tables: Iterable[str] = DOC_TABLES) -> Dict[str, List[Dict]]:
         import dbf
 

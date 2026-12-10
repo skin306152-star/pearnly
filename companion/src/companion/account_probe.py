@@ -326,6 +326,7 @@ def _probe_rows(
         yield account, details, started
 
 
+@S.entry("account_sets_report")   # 只读入口（ADR-029）
 def probe_account_sets(
     express_root: str | Path, *, include_details: bool = True
 ) -> List[AccountSet]:

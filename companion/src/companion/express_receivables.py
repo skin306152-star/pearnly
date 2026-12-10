@@ -29,6 +29,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from . import dbf_schema as S
 from . import express_masters, express_read
 from .logger import get_logger
 from .request_contract import MAX_BYTES, RequestFailed, Result
@@ -126,6 +127,7 @@ def collect(folder: Path, customer: str = "", docnums=(), offsets: bool = False)
     return items, diag, looked
 
 
+@S.entry("express_ar_open")   # 只读入口（ADR-029）
 def read_ar_open(cfg, params: dict, *, sleep: Callable[[float], None] = time.sleep) -> Result:
     """{account_set, account_root[, customer][, docnums][, offsets]} → 未收清发票（与抵减单，gzip JSON）。"""
     started = time.monotonic()

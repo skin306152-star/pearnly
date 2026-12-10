@@ -40,6 +40,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Callable
 
+from . import dbf_schema as S
 from . import express_read
 from .logger import get_logger
 from .request_contract import MAX_BYTES, RequestFailed, Result
@@ -369,6 +370,7 @@ def mark(folder: Path, tables=MARK_TABLES) -> str:
     return hashlib.sha1("|".join(stamps).encode("utf-8")).hexdigest()[:20]
 
 
+@S.entry("express_marks")   # 只读入口（ADR-029）
 def read_marks(cfg, params: dict, **_ignored) -> Result:
     """按需请求 ``express_marks``：{account_set, account_root} → ``{"mark", "ar_mark"}``（gzip JSON）。账套判据同整套读（``resolve``）。
     ``ar_mark``：单据表 ARTRN 的变化标记（收款单 RE 的未收清发票快照，``express_ar_open``）；旧服务端不认这个键、照旧只看 ``mark``。"""
@@ -381,6 +383,7 @@ def read_marks(cfg, params: dict, **_ignored) -> Result:
 # ── 处理函数（request_worker.HANDLERS["express_masters"]）────────────────────
 
 
+@S.entry("express_masters")   # 只读入口（ADR-029）
 def read_masters(cfg, params: dict, *, sleep: Callable[[float], None] = time.sleep) -> Result:
     """{account_set, account_root} → 整套主档与各仓结存（gzip JSON）。"""
     started = time.monotonic()

@@ -328,6 +328,7 @@ def _posting_from(account_dir: Path, documents: dict, diag: dict, deadline: floa
 # ── 处理函数（request_worker.HANDLERS["account_history"]）────────────────────
 
 
+@S.entry("account_history")   # 只读入口（ADR-029）
 def read_history(cfg, params: dict, *, sleep: Callable[[float], None] = time.sleep) -> Result:
     """{account_set, account_root, since: "YYYY-MM-DD"} → 汇总好的「供应商 → 常用科目」与入账方式。"""
     started = time.monotonic()
