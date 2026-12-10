@@ -505,8 +505,15 @@ def read_full(f, size: int) -> bytes:
     return b"".join(parts)
 
 
-from dbf.constants import END as _END, FLAGS as _FLAGS, NUL as _NUL, NULLABLE as _NULLABLE  # noqa: E402
-from dbf.constants import START as _START, TYPE as _TYPE  # noqa: E402
+_DBF_FIELD = None   # dbf 库的栏定义下标（END, FLAGS, NUL, NULLABLE, START, TYPE）：第一次取值时导入一次
+
+
+def _dbf_field():
+    global _DBF_FIELD
+    if _DBF_FIELD is None:
+        from dbf.constants import END, FLAGS, NUL, NULLABLE, START, TYPE
+        _DBF_FIELD = (END, FLAGS, NUL, NULLABLE, START, TYPE)
+    return _DBF_FIELD
 
 
 class _BlockRecord:
@@ -522,14 +529,15 @@ class _BlockRecord:
         name = str(name).upper()
         if name not in self._meta.fields:
             raise dbf.FieldMissingError(name)   # 同 dbf 的 Record
+        end, flags, nul, nullable, start, kind = _DBF_FIELD or _dbf_field()
         fielddef = self._meta[name]
-        if fielddef[_FLAGS] & _NULLABLE and "_NULLFLAGS" in self._meta:
-            byte, bit = divmod(fielddef[_NUL], 8)
+        if fielddef[flags] & nullable and "_NULLFLAGS" in self._meta:
+            byte, bit = divmod(fielddef[nul], 8)
             null_def = self._meta["_NULLFLAGS"]
-            if self._data[null_def[_START]:null_def[_END]][byte] >> bit & 1:
+            if self._data[null_def[start]:null_def[end]][byte] >> bit & 1:
                 return dbf.Null
-        retrieve = self._meta.fieldtypes[fielddef[_TYPE]]["Retrieve"]
-        return retrieve(self._data[fielddef[_START]:fielddef[_END]], fielddef, self._meta.memo, self._meta.decoder)
+        retrieve = self._meta.fieldtypes[fielddef[kind]]["Retrieve"]
+        return retrieve(self._data[fielddef[start]:fielddef[end]], fielddef, self._meta.memo, self._meta.decoder)
 
 
 def block_rows(table):
