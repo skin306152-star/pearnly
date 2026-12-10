@@ -274,6 +274,15 @@ class ManufactureYearTests(Isolated):
         self.qa._on_manuyear("t", "U1", qa, " 2025 ", "tok")
         self.assertEqual((qa["answers"]["manuyear"], qa["step"]), ("2025", "paint"))
 
+    def test_a_wrong_car_can_be_changed_at_the_year_question(self):
+        qa = self.pick("2")
+        self.store.session = {"state": "booking_qa", "payload": {"qa": qa}}
+        self.qa._audit = Mock()
+        self.qa.booking_qa_pages.page_number = lambda value: None
+        self.assertTrue(self.qa._handle_postback("t", "U1", "qa:car:1", {}, "tok"))
+        qa = self.store.writes[-1][1]["qa"]
+        self.assertEqual((qa["answers"]["car"]["id"], qa["step"]), ("1", "paint"))
+
     def test_a_repaired_car_without_a_year_still_asks_before_the_colour(self):
         qa = {"step": "car_search", "answers": {}, "files": {}, "audit": [], "repair_fields": ["car", "paint"]}
         self.qa._pick_car("t", "U1", qa, "2", "tok")

@@ -210,7 +210,8 @@ def _handle_postback(tenant_id, line_user_id, data, params, reply_token) -> bool
     step = qa.get("step") or ""
     _audit(tenant_id, line_user_id, qa, step, data)
     # 旧卡残留 / 串步按钮：吃下不推进状态，原步重问（避免翻历史卡误跳步）。
-    if action != _POSTBACK_ACTIONS.get(step):
+    # 问生产年份那一步还认车型按钮：选错了车可以直接改选，不必先填一个年份。
+    if action != _POSTBACK_ACTIONS.get(step) and not (step == "manuyear" and action == "car"):
         _reask(tenant_id, line_user_id, qa, "", reply_token)
         return True
     # 翻页导航 token：只换页重发当前步，绝不当作 DMS id 写进 answers。
