@@ -33,3 +33,15 @@
 - `check-product-map`：改到 ERP / Cowork 盘点页文件，命中只能真机的 `erp.scan.line.stocktake.liff-camera`、`cowork.scan.line.stocktake.liff-camera`，需测试环境挂本分支后用三星真机补「通过」记录再进 main。
 
 待测（测试环境挂本分支后）：testerp 盘点 → 补录物料记数 → 明细按系统编码 / 名称 / 内部编码 / 条码搜得到；泰文界面记录弹窗「แก้ไขรายการ」「ยกเลิก」两个按钮完整可点（en / ja 同看）；Cowork 盘点记录弹窗同看；两条 LINE 盘点相机真机记录。
+
+## 待定（交主会话 / 用户定，本分支不做）
+
+- 入库单（及同类库存单）行的单位格能选到这件物料没定义的单位，提交时才拒（「ไม่ได้กำหนดหน่วย…ไว้ในสินค้า…」）。polymer 12-10 15:03 因此失败两次，用户随后改了物料基本单位，连带让进行中的盘点要求重盘。是否让单位格只列这件物料的单位，待定。
+- `api_create_stock_entry` 不带入库日期时回 500 TypeError（网页总会带日期，用户碰不到），应回业务提示。已知问题。
+
+## 真机步骤（测试环境挂本分支后，三星 R92W60HEQPF，adb）
+
+只经直达链接打开测试官方号，不在 LINE 聊天列表里按坐标点；打开后先核对聊天标题。
+1. `adb shell am start -a android.intent.action.VIEW -d "https://line.me/R/oaMessage/@<ERP-TEST 官方号 ID>/"` → 核对标题是 ERP-TEST → 点富菜单「盘点」→ LIFF 打开盘点 → 打开测试盘点 → 开始盘点 → 相机：弹原生授权（已授权则直接出画面）、对准测试机屏幕上的测试物料条码图读出码 → 记一条数 → 刷新不再自动开相机。记「真机记录 | erp.scan.line.stocktake.liff-camera | …」。
+2. 同样经 Cowork-test 官方号富菜单「库存盘点」→ LIFF → 开始盘点 → 相机有画面、读出码。记「真机记录 | cowork.scan.line.stocktake.liff-camera | …」。
+3. 测完回桌面（`adb shell input keyevent KEYCODE_HOME`），删推到手机上的测试图片（如有）。
