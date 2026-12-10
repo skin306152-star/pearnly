@@ -215,6 +215,7 @@ Manual Read Request,手動読み取り要求
 Master data and all vehicle colors,マスターデータと全車種の色
 Menu,メニュー
 Model year,年式
+Model year — type 4 digits,年式 — 4 桁の数字を入力してください
 Model/Color,車種/色
 Model/colour,車種/色
 Moo,ムー
@@ -686,6 +687,7 @@ dms.card.qa.TXT_ASK_CARD_REF_MANUAL,銀行名 | カードの種類 を入力（�
 dms.card.qa.TXT_ASK_CHEQUE_REF,小切手番号 | 小切手帳番号 を入力（例：123456 | 01）
 dms.card.qa.TXT_ASK_CHEQUE_REF_MANUAL,小切手番号 | 小切手帳番号 | 銀行名 を入力（例：123456 | 01 | KBank）
 dms.card.qa.TXT_ASK_DATE,納車予定日 — ボタンを押して日付を選択
+dms.card.qa.TXT_ASK_MANUYEAR,年式 — 4 桁の数字を入力してください
 dms.card.qa.TXT_ASK_MORE,ほかの支払方法はありますか？
 dms.card.qa.TXT_ASK_OTHER_REF,支払方法の詳細 — 入力してください
 dms.card.qa.TXT_ASK_PAINT,{car} の色を選択

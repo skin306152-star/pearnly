@@ -215,6 +215,7 @@ Manual Read Request,Manual Read Request
 Master data and all vehicle colors,Master data and all vehicle colors
 Menu,Menu
 Model year,Model year
+Model year — type 4 digits,Model year — type 4 digits
 Model/Color,Model/Color
 Model/colour,Model/colour
 Moo,Moo
@@ -686,6 +687,7 @@ dms.card.qa.TXT_ASK_CARD_REF_MANUAL,"Type bank name | card type, e.g. KBank | VI
 dms.card.qa.TXT_ASK_CHEQUE_REF,"Type cheque no. | cheque book no., e.g. 123456 | 01"
 dms.card.qa.TXT_ASK_CHEQUE_REF_MANUAL,"Type cheque no. | cheque book no. | bank name, e.g. 123456 | 01 | KBank"
 dms.card.qa.TXT_ASK_DATE,Expected delivery date — tap the button to pick a date
+dms.card.qa.TXT_ASK_MANUYEAR,Model year — type 4 digits
 dms.card.qa.TXT_ASK_MORE,Any other payment channel?
 dms.card.qa.TXT_ASK_OTHER_REF,Channel details — type them
 dms.card.qa.TXT_ASK_PAINT,Choose a colour for {car}

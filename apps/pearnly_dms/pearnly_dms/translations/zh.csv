@@ -215,6 +215,7 @@ Manual Read Request,手动读取请求
 Master data and all vehicle colors,主档与全部车型颜色
 Menu,菜单
 Model year,生产年份
+Model year — type 4 digits,生产年份 — 请输入 4 位数字
 Model/Color,车型/颜色
 Model/colour,车型/颜色
 Moo,村组（Moo）
@@ -686,6 +687,7 @@ dms.card.qa.TXT_ASK_CARD_REF_MANUAL,请输入 银行名称 | 卡种，例如 KBa
 dms.card.qa.TXT_ASK_CHEQUE_REF,请输入 支票号码 | 支票簿号，例如 123456 | 01
 dms.card.qa.TXT_ASK_CHEQUE_REF_MANUAL,请输入 支票号码 | 支票簿号 | 银行名称，例如 123456 | 01 | KBank
 dms.card.qa.TXT_ASK_DATE,预计交车日期 — 请点击按钮选择日期
+dms.card.qa.TXT_ASK_MANUYEAR,生产年份 — 请输入 4 位数字
 dms.card.qa.TXT_ASK_MORE,是否还有其他付款方式？
 dms.card.qa.TXT_ASK_OTHER_REF,付款方式说明 — 请输入
 dms.card.qa.TXT_ASK_PAINT,选择 {car} 的颜色

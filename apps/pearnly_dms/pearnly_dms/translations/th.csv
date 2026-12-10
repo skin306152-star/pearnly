@@ -215,6 +215,7 @@ Manual Read Request,คำขอดึงข้อมูลด้วยตนเ
 Master data and all vehicle colors,ข้อมูลหลักและสีรถทุกรุ่น
 Menu,เมนู
 Model year,ปีผลิต
+Model year — type 4 digits,ปีที่ผลิต — กรุณาพิมพ์ตัวเลข 4 หลัก
 Model/Color,Model/Color
 Model/colour,รุ่น/สี
 Moo,หมู่
@@ -686,6 +687,7 @@ dms.card.qa.TXT_ASK_CARD_REF_MANUAL,กรุณาพิมพ์ ชื่อ�
 dms.card.qa.TXT_ASK_CHEQUE_REF,กรุณาพิมพ์ เลขที่เช็ค | เล่มที่เช็ค เช่น 123456 | 01
 dms.card.qa.TXT_ASK_CHEQUE_REF_MANUAL,กรุณาพิมพ์ เลขที่เช็ค | เล่มที่เช็ค | ชื่อธนาคาร เช่น 123456 | 01 | KBank
 dms.card.qa.TXT_ASK_DATE,วันที่คาดว่าจะส่งมอบรถ — กรุณากดปุ่มเพื่อเลือกวันที่
+dms.card.qa.TXT_ASK_MANUYEAR,ปีที่ผลิต — กรุณาพิมพ์ตัวเลข 4 หลัก
 dms.card.qa.TXT_ASK_MORE,มีช่องทางชำระเงินอื่นอีกหรือไม่
 dms.card.qa.TXT_ASK_OTHER_REF,รายละเอียดช่องทางชำระเงิน — กรุณาพิมพ์
 dms.card.qa.TXT_ASK_PAINT,เลือกสีของ {car}
