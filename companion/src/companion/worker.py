@@ -1351,7 +1351,10 @@ def run_poll_loop(
                 processed = 0
                 time.sleep(cfg.poll_interval_ms / 1000)
                 continue
-            handle_task(qc, task)
+            from . import write_presence
+
+            with write_presence.keep_present(cfg, state):   # 写单期间旁路线程照常报在线（大账套一张单可超过 3 分钟）
+                handle_task(qc, task)
             processed += 1
     # 这个成员停了（退出 / 换配对）：关掉它盯账套的线程，下次连上按心跳回复重开
     try:

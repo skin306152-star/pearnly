@@ -15,7 +15,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Iterable, List, Optional
 
-from . import projection_refresh, request_wake
+from . import projection_refresh, request_wake, write_presence
 from .config import CompanionConfig, member_active
 from .logger import get_logger
 from .queue_client import QueueClient, QueueClientConfig
@@ -334,7 +334,8 @@ class MultiProfileWorker:
                 state, "working", str(getattr(task, "invoice_no", "") or "")
             )
             try:
-                with request_wake.writing():   # 做单期间领单停着、叫醒到不了：按需请求线程回到 15 秒一问
+                # 做单期间领单停着、叫醒到不了：按需请求线程回到 15 秒一问；心跳由旁路线程照常报在线（write_presence）
+                with request_wake.writing(), write_presence.keep_present(state.cfg, state.periodic):
                     outcome = self._task_handler(state.cfg, qc, task)
             except Exception as exc:
                 failed += 1
