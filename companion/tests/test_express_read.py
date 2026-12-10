@@ -258,7 +258,8 @@ def _push_sale(acct: Path, docnum: str) -> None:
 
 def test_a_push_landing_between_tables_while_copying_is_read_again(books, monkeypatch):
     # 表按 TABLES 的顺序复制（凭证在前、单据在后），推送反过来写：抄完凭证行以后、抄单据以前写完一张单，副本里就有单据和
-    # 税务记录却没有凭证——借贷照样平、也没有孤行，只能靠「复制途中源文件变过」整份重读
+    # 税务记录却没有凭证——借贷照样平、也没有孤行，只能靠「复制途中源文件变过」重抄：12-10 起快照里只补抄变了的表（不整份重来、
+    # 不等），补抄后各表的戳一致就是一份一致的副本
     real, sleeps, pushed = express_read._copy, [], []
 
     def copy(source, target, waits, sleep):
@@ -270,9 +271,9 @@ def test_a_push_landing_between_tables_while_copying_is_read_again(books, monkey
     monkeypatch.setattr(express_read, "_copy", copy)
     result = express_read.read_books(_cfg(books), _params(books), sleep=sleeps.append)
     data = json.loads(gzip.decompress(result.content).decode("utf-8"))
-    assert sleeps == [express_read.REREAD_WAIT]
+    assert sleeps == []
     assert "snapshot_changed" not in data["diagnostics"] and data["diagnostics"]["unbalanced"] == []
-    # 重读后单据、税务记录、凭证三样都在
+    # 补抄后单据、税务记录、凭证三样都在
     assert "IV690520-009" in {row["docnum"] for row in data["documents"]}
     assert "IV690520-009" in {row["docnum"] for row in data["vat"]}
     assert [len(row["lines"]) for row in data["journal"] if row["voucher"] == "IV690520-009"] == [3]
@@ -290,8 +291,9 @@ def test_books_that_keep_changing_while_copying_are_reported(books, monkeypatch)
     monkeypatch.setattr(express_read, "_copy", copy)
     result = express_read.read_books(_cfg(books), _params(books), sleep=sleeps.append)
     data = json.loads(gzip.decompress(result.content).decode("utf-8"))
-    assert len(count) == express_read.READS and sleeps == [express_read.REREAD_WAIT] * (express_read.READS - 1)
-    assert data["diagnostics"]["snapshot_changed"] is True  # 读满次数仍在变：照读，交给服务端转成提示
+    # 快照里补抄 READS 轮仍在变 → 整次照旧再读，读满次数仍在变：照读，交给服务端转成提示
+    assert len(count) == express_read.READS * express_read.READS and sleeps == [express_read.REREAD_WAIT] * (express_read.READS - 1)
+    assert data["diagnostics"]["snapshot_changed"] is True
 
 
 def test_reads_while_the_tables_are_open_elsewhere(books):

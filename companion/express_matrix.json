@@ -147,39 +147,58 @@
   },
   "operator_readback": {
    "kind": "read",
-   "tables": []
+   "tables": [],
+   "seconds": 60,
+   "why_seconds": "代录每张单存完后读回，要比 Express 存单还快"
   },
   "express_read": {
    "kind": "read",
-   "tables": []
+   "tables": [],
+   "seconds": 900,
+   "why_seconds": "按需请求的租约（request_contract.LEASE_SECONDS）：超过服务端就当这次没读成",
+   "note": "要按「科目×月」重算年初到所查月份的发生额，凭证明细必须整读（snapshot 用途，单次整读、复制途中变了只补抄变的表）；根治（发生额汇总存水位文件、只读新增行）排下一批"
   },
   "account_history": {
    "kind": "read",
-   "tables": []
+   "tables": [],
+   "seconds": 900,
+   "why_seconds": "按需请求的租约（request_contract.LEASE_SECONDS）：超过服务端就当这次没读成",
+   "note": "同 express_read：按凭证明细算科目历史，单次整读（snapshot 用途）；根治排下一批"
   },
   "express_masters": {
    "kind": "read",
-   "tables": []
+   "tables": [],
+   "seconds": 900,
+   "why_seconds": "按需请求的租约（request_contract.LEASE_SECONDS）：超过服务端就当这次没读成"
   },
   "express_marks": {
    "kind": "read",
-   "tables": []
+   "tables": [],
+   "seconds": 120,
+   "why_seconds": "按需请求的租约（request_contract.LEASE_SECONDS）：超过服务端就当这次没读成"
   },
   "express_doc_check": {
    "kind": "read",
-   "tables": []
+   "tables": [],
+   "seconds": 120,
+   "why_seconds": "按需请求的租约（request_contract.LEASE_SECONDS）：超过服务端就当这次没读成"
   },
   "express_ar_open": {
    "kind": "read",
-   "tables": []
+   "tables": [],
+   "seconds": 180,
+   "why_seconds": "按需请求的租约（request_contract.LEASE_SECONDS）：超过服务端就当这次没读成"
   },
   "catalog_report": {
    "kind": "read",
-   "tables": []
+   "tables": [],
+   "seconds": 300,
+   "why_seconds": "心跳级上报（每日 / 按需刷新），在后台线程，不占写账线；300 秒内交完"
   },
   "account_sets_report": {
    "kind": "read",
-   "tables": []
+   "tables": [],
+   "seconds": 30
   },
   "void_stock_entry": {
    "kind": "write"

@@ -117,11 +117,11 @@ def record_drive(reg, results, suite, tree, paths, alias, first_only=False):
         if first_only and row.get("i") not in (0, None):
             continue
         by_type.setdefault(alias.get(row["type"], row["type"]), []).append(row)
-    limit = reg["budget"]["seconds"]
     for name, rows in by_type.items():
         spec = reg["types"].get(name) or reg["entries"].get(name)
         if spec is None:
             continue
+        limit = spec.get("seconds", reg["budget"]["seconds"])   # 只读入口按自己的请求租约
         declared = set(spec.get("tables", []))
         problems = []
         for row in rows:

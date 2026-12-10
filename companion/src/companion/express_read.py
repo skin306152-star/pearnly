@@ -203,11 +203,20 @@ def snapshot(account_dir, *, tables=TABLES, waits=COPY_WAITS,
     target = Path(tempfile.mkdtemp(prefix="pearnly-readback-"))
     try:
         before = _sources(account_dir, tables)
-        for name, (source, _stamped) in before.items():
-            _copy(source, target / name, waits, sleep)
-        after = _sources(account_dir, tables)
-        changed = {name: stamped for name, (_source, stamped) in before.items()} != \
-            {name: stamped for name, (_source, stamped) in after.items()}
+        todo = dict(before)
+        changed = True
+        for _round in range(READS):
+            for name, (source, _stamped) in todo.items():
+                _copy(source, target / name, waits, sleep)
+            after = _sources(account_dir, tables)
+            # 只补复制这一轮里变了的表（12-10：Express 存单时抢锁，以前一变就整份重抄，GLJNLIT 280 MB 抄两三遍）；没变的表与补抄后的表
+            # 戳都一致 = 一份一致的快照
+            todo = {name: after[name] for name in after if before.get(name, (None, None))[1] != after[name][1]}
+            todo.update({name: before[name] for name in before if name not in after})
+            if not todo:
+                changed = False
+                break
+            before = after
         yield target, changed
     finally:
         shutil.rmtree(target, ignore_errors=True)
