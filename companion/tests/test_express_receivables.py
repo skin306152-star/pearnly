@@ -273,3 +273,16 @@ def test_one_customer_is_read_by_index_with_the_same_result_as_the_whole_copy(re
     assert indexed == whole
     _r, missing = _open(receipts, {**_params(receipts), "customer": "C77"})
     assert copies == [1] and missing["items"] == []
+
+
+def test_a_customer_whose_rows_are_scattered_reads_the_whole_copy(receipts, monkeypatch):
+    """大客户的行散在全表、按段读会超过 INDEX_READS_MAX 次往返：退回一次顺序复制（code review 12-10）。"""
+    copies = _fake_index(monkeypatch, receipts.acct)
+    params = {**_params(receipts), "customer": "C01"}
+    _r, indexed = _open(receipts, params)
+    assert copies == []
+    monkeypatch.setattr(express_receivables, "INDEX_READS_MAX", 0)
+    _r, whole = _open(receipts, params)
+    assert copies == [1]
+    indexed.pop("read_at"), whole.pop("read_at")
+    assert indexed == whole

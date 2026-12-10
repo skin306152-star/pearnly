@@ -165,7 +165,7 @@ def _scan_cc_vouchers(account_dir) -> set:
             f.seek(hlen)
             per, left = max(1, (4 * 1024 * 1024) // rlen), count   # 4 MB 一块顺序读（一条一读隔网就是一条一次往返，12-10）
             while left > 0:
-                chunk = f.read(min(per, left) * rlen)
+                chunk = S.read_full(f, min(per, left) * rlen)
                 if not chunk:
                     break
                 for k in range(0, len(chunk) - rlen + 1, rlen):

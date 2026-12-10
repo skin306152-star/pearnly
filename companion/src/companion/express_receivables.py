@@ -4,8 +4,8 @@
 
 - 账套判据、不碰「等账套」、不拿写者锁、Express 开着照读：与 ``express_masters`` / ``express_read`` 同一套（``resolve``）。
 - 读法（ADR-029「要一位客户就按索引」）：带 ``customer`` 时按 Express 标签 ``RECTYP+CUSCOD…`` 直接在账套上只读这位客户的发票（与抵减单）
-  行、按 ``DOCNUM`` 标签只读点名的单号（共享只读，经读取层一段一次预取），不复制整张 ARTRN；索引用不了、或这位客户一行都没命中
-  （码带前导空格等：索引按原样比）时退回下面的整份读法，结果逐字相同。不带 ``customer``（要全部客户）是整表内容本身：只复制 ARTRN
+  行、按 ``DOCNUM`` 标签只读点名的单号（共享只读，经读取层一段一次预取），不复制整张 ARTRN；索引用不了、这位客户一行都没命中
+  （码带前导空格等：索引按原样比）、或命中的行散得要超过 ``INDEX_READS_MAX`` 段（大客户）时退回下面的整份读法，结果逐字相同。不带 ``customer``（要全部客户）是整表内容本身：只复制 ARTRN
   到本机再读（登记用途 ``snapshot``）；复制途中表变了整份重读，读满次数仍在变就照交，meta 报 ``snapshot_changed``。
 - 参数：``{account_set, account_root}``（通用位置键），可选 ``customer``（只读这一个客户，给写前刷新用）、``docnums``（1.12.22 起：
   另按单号查这几张发票在账套里的状态，最多 ``DOCNUMS_MAX`` 张）；多一个键回 ``params_invalid``（旧版对 ``docnums`` 也这样，服务端只派给新版）。
@@ -52,6 +52,8 @@ OFFSET_RECTYPS = ("5", "0")   # 抵减单：减项（CN 簿）、定金（AI）�
 CANCELLED = "C"
 CASH_BASIS_VAT = "2"   # 服务品现金制增值税的发票（SRV_VATTYP 2）本批不收，不列（主会话 11-11，写入那边同样挡掉）
 CUSTOMER_MAX = 10
+# 按索引读这位客户时最多这么多段（一段一次网络往返，留出余量给表头与点名单号，``dbf_schema.READ_BUDGET_CALLS`` 的一半）
+INDEX_READS_MAX = 100
 
 
 def _params(params: dict) -> tuple:
@@ -156,6 +158,9 @@ def _indexed(folder: Path, customer: str, docnums, offsets: bool):
     table = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     table.open(dbf.READ_ONLY)
     try:
+        wanted = hits | ({n for numbers in named.values() for n in numbers} if named is not None else set())
+        if len(cdx_lookup._clusters(table, sorted(wanted))) > INDEX_READS_MAX:
+            return None   # 大客户的行散在全表：一段一次往返会超读次数预算，整份复制（一次顺序读）反而快
         columns = {str(item).upper() for item in table.field_names}
 
         def run(numbers, pick, counted):

@@ -44,7 +44,8 @@ READ_BUDGET_CALLS = 200
 READ_BUDGET_BYTES = 16 * 1024 * 1024
 # 本来就要整读的用途：docno（发号播种 / 重播，每本账套每类一次，按栏块读）、repair（补齐查漏，只在有嫌疑且索引用不了时）、
 # new-code（新建主档发新码要看全部已用的码，按栏块读）、snapshot（按需请求先把表复制到本机再读，不在写单路上）
-EXPECTED_PURPOSES = ("docno", "repair", "new-code", "snapshot", "precheck", "report", "history")   # report：主档上报的库存指纹；history：按需主档请求里的历史口径   # precheck：代录开工前一批核一次重复的对方单号（按栏块读单头两栏）
+# precheck：代录开工前一批核一次重复的对方单号（按栏块读单头两栏）；report：主档上报的库存指纹；history：按需主档请求里的历史口径
+EXPECTED_PURPOSES = ("docno", "repair", "new-code", "snapshot", "precheck", "report", "history")
 METER: dict = {}   # (表, 打开它的模块, 用途) → [读次数, 字节, 文件大小]
 _METER_LOCK = _threading.Lock()
 _purpose: "_cvars.ContextVar[str]" = _cvars.ContextVar("pearnly_read_purpose", default="")
@@ -469,7 +470,7 @@ def field_rows(table, fields, *, start: int = 0, stop=None, live_only: bool = Fa
         f.seek(hlen + start * rlen)
         index = start
         while index < stop:
-            chunk = f.read(min(per, stop - index) * rlen)
+            chunk = read_full(f, min(per, stop - index) * rlen)
             if not chunk:
                 break
             size += len(chunk)
@@ -492,6 +493,22 @@ def all_rows(table):
     yield from table
 
 
+def read_full(f, size: int) -> bytes:
+    """读满 ``size`` 字节（到文件尾为止）：不缓冲的句柄在网络盘上一次 ``read`` 可能只回一部分，块读按整行切，少一截就整段错位。"""
+    parts, got = [], 0
+    while got < size:
+        piece = f.read(size - got)
+        if not piece:
+            break
+        parts.append(piece)
+        got += len(piece)
+    return b"".join(parts)
+
+
+from dbf.constants import END as _END, FLAGS as _FLAGS, NUL as _NUL, NULLABLE as _NULLABLE  # noqa: E402
+from dbf.constants import START as _START, TYPE as _TYPE  # noqa: E402
+
+
 class _BlockRecord:
     """块读出来的一行：取值走 dbf 库 ``Record`` 同一条路（同一份字节、同一个按栏类型的转换函数、同样的可空位判断），所以
     ``rec[栏]`` 与逐行读的 ``Record`` 逐字相同；``dbf.is_deleted`` / ``dbf.recno`` 照常可用。只读，不能改。"""
@@ -502,19 +519,17 @@ class _BlockRecord:
         self._data, self._meta, self._recnum = data, meta, recnum
 
     def __getitem__(self, name):
-        from dbf.constants import END, FLAGS, NUL, NULLABLE, START, TYPE
-
         name = str(name).upper()
         if name not in self._meta.fields:
             raise dbf.FieldMissingError(name)   # 同 dbf 的 Record
         fielddef = self._meta[name]
-        if fielddef[FLAGS] & NULLABLE and "_NULLFLAGS" in self._meta:
-            byte, bit = divmod(fielddef[NUL], 8)
+        if fielddef[_FLAGS] & _NULLABLE and "_NULLFLAGS" in self._meta:
+            byte, bit = divmod(fielddef[_NUL], 8)
             null_def = self._meta["_NULLFLAGS"]
-            if self._data[null_def[START]:null_def[END]][byte] >> bit & 1:
+            if self._data[null_def[_START]:null_def[_END]][byte] >> bit & 1:
                 return dbf.Null
-        retrieve = self._meta.fieldtypes[fielddef[TYPE]]["Retrieve"]
-        return retrieve(self._data[fielddef[START]:fielddef[END]], fielddef, self._meta.memo, self._meta.decoder)
+        retrieve = self._meta.fieldtypes[fielddef[_TYPE]]["Retrieve"]
+        return retrieve(self._data[fielddef[_START]:fielddef[_END]], fielddef, self._meta.memo, self._meta.decoder)
 
 
 def block_rows(table):
@@ -546,7 +561,7 @@ def block_rows(table):
         f.seek(hlen)
         index = 0
         while index < count:
-            chunk = f.read(min(per, count - index) * rlen)
+            chunk = read_full(f, min(per, count - index) * rlen)
             if not chunk:
                 break
             size += len(chunk)

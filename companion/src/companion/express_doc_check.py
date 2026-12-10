@@ -83,12 +83,13 @@ def _scan(folder: Path, table: str, docnums: set) -> dict | None:
                     if number in docnums and not (status and _key(row["DOCSTAT"]) == VOIDED):
                         found[number] = PRESENT
 
-            # 先按 DOCNUM 索引只读点名的那几行（12-10：按栏整读 ARTRN 也要 90 MB）；索引里没找到的号（多半真被删了，也可能大小写不同）
-            # 再按栏整读确认一次——结论与整读一致，只在有单不在时才整读
+            # 按 DOCNUM 索引只读点名的那几行（12-10：按栏整读 ARTRN 也要 90 MB）。ADR-029 第 3 条：有标签就按索引，查不到就是
+            # 没有（前导空格的变体 find_many 已补查一次），不整表读——核单要找的正是「Express 里删了」的单，整读兜底会让这种常见
+            # 情形每次都整读。Express 单号一律大写，与这里的大写键一致。只有索引用不了才按栏整读。
             hits = cdx_lookup.find_many(folder, table, "DOCNUM", sorted(docnums))
             if hits is not None:
                 live(cdx_lookup.records(opened, sorted({n for numbers in hits.values() for n in numbers}), live=True))
-            if hits is None or set(docnums) - set(found):
+            else:
                 live(S.field_rows(opened, ["DOCNUM", *status], live_only=True))
         finally:
             opened.close()

@@ -305,3 +305,44 @@ def test_block_rows_give_exactly_what_the_row_by_row_read_gives(tmp_path):
             got[0]["NOPE"]
     finally:
         table.close()
+
+
+def test_block_reads_survive_short_reads_from_a_network_share(tmp_path, monkeypatch):
+    """网络盘上不缓冲的 read 可能只回一部分：块读要读满再按整行切，不错位（code review 12-10）。"""
+    import io
+
+    import dbf
+
+    from companion import dbf_schema as S
+
+    path = tmp_path / "T.DBF"
+    t = dbf.Table(str(path), "CODE C(7); AMT N(9,2)", dbf_type="vfp", codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    for i in range(500):
+        t.append((f"K{i:05d}", i / 4))
+    t.close()
+
+    class Dribble(io.RawIOBase):   # 每次最多回 37 字节（不是行宽的整数倍）
+        def __init__(self, raw):
+            self._raw = raw
+
+        def readinto(self, b):
+            data = self._raw.read(min(len(b), 37))
+            b[:len(data)] = data
+            return len(data)
+
+        def seek(self, *a):
+            return self._raw.seek(*a)
+
+        def readable(self):
+            return True
+
+    real = S.open_raw
+    monkeypatch.setattr(S, "open_raw", lambda p, mode="rb", buffering=-1: Dribble(open(p, "rb", 0)))
+    table = S.Table(str(path), codepage=S.CODEPAGE)
+    table.open(dbf.READ_ONLY)
+    try:
+        assert [(r["CODE"].strip(), r["AMT"]) for r in S.block_rows(table)] == [(f"K{i:05d}", i / 4) for i in range(500)]
+    finally:
+        table.close()
+    monkeypatch.setattr(S, "open_raw", real)

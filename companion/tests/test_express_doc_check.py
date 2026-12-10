@@ -92,7 +92,8 @@ def test_the_kind_is_declared_and_handled():
 
 
 def test_named_documents_are_found_by_the_index_and_only_misses_read_the_table(book, monkeypatch):
-    """先按 DOCNUM 索引只读点名的行（12-10：按栏整读 ARTRN 要 90 MB）；索引里没找到的号再按栏整读确认，结论与整读一致。"""
+    """按 DOCNUM 索引只读点名的行（12-10：按栏整读 ARTRN 要 90 MB）；ADR-029 第 3 条：索引里没有就是没有（删掉 / 作废的单正是
+    核单要找的），不整表读；只有索引用不了才按栏整读。"""
     from companion import cdx_lookup
 
     def index(folder, table, field, values, **_kw):   # 替身：同 Express 标签（不含软删行），键按原样比
@@ -109,6 +110,10 @@ def test_named_documents_are_found_by_the_index_and_only_misses_read_the_table(b
     monkeypatch.setattr(S, "field_rows", lambda *a, **k: scans.append(1) or real(*a, **k))
     out = express_doc_check.check(book, _items(("IV0001", "purchase"), ("IV0004", "purchase")))
     assert [row["state"] for row in out] == ["present", "present"] and scans == []
+    out = express_doc_check.check(book, _items(("IV0001", "purchase"), ("IV0002", "purchase"), ("IV0003", "purchase"),
+                                               ("iv0004 ", "purchase")))
+    assert [row["state"] for row in out] == ["present", "gone", "gone", "present"] and scans == []
+    monkeypatch.setattr(cdx_lookup, "find_many", lambda *a, **k: None)   # 索引用不了：按栏整读，结论相同
     out = express_doc_check.check(book, _items(("IV0001", "purchase"), ("IV0002", "purchase"), ("IV0003", "purchase"),
                                                ("iv0004 ", "purchase")))
     assert [row["state"] for row in out] == ["present", "gone", "gone", "present"] and scans == [1]
