@@ -223,10 +223,11 @@
   "b62": {
    "purchase": 3,
    "purchase_cash": 3,
-   "purchase_new": 3
+   "purchase_new": 3,
+   "stock_count": 5
   }
  },
  "expected_fail_why": {
-  "b62": "T7ASIAFC / T8ASIAFC / T9ASIAFC 三本的物料组科目 1140-02 不在科目表：新旧写法都按规矩拒写、原因相同（ITEM_GROUP_ACCOUNT_MISSING）"
+  "b62": "T7ASIAFC / T8ASIAFC / T9ASIAFC 三本的物料组科目 1140-02 不在科目表：新旧写法都按规矩拒写、原因相同（ITEM_GROUP_ACCOUNT_MISSING）；盘点：T7ASIAFC / T8ASIAFC / T9ASIAFC / T7TUCL20 / T8TUCL 五本的盘点科目 5110-00 不能记账，新旧写法都按规矩拒写、原因相同（ACCOUNT_NOT_POSTABLE），12-04、12-10、12-11 三轮一致"
  }
 }
