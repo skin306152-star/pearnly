@@ -165,6 +165,8 @@ DMS 从 10-22 起列表接口（`<模块>/component/showdata.php`）出现两种
 - 四组 `last_error` 均为空，开始时间均在部署之后；10-22 起停在失败状态的地址组和客户组已恢复。
 - ris 编号段：最小 201、最大 16164，15650 起没有缺号；16042、16063 在缓存里。
 - 第 5 项（同步日志里的小页重读）和第 6 项（LINE 证号查重抽查）没有核对。
+- testdms 客户索引为 0 属正常：索引只在客户读取跨多步、列表读完而详情未读完时提前发布（`adapter/snapshot_sync.py` `_ready_index`），供 LINE 查重先用；testdms 只有 51 个客户，一步读完直接发布完整客户组，不发索引。读取方优先用完整客户组（`snapshots/directory.py` `_customers`），LINE 按客户查重 / 搜索不受影响。
+- 核对脚本里 `directory` 显示 `n/a:ValueError` 是脚本问题：`directory` 不是可单独请求的数据组（钩子只登记 vehicles / company / customers / geo），`manual.status` 对它按设计报 `Unknown manual DMS dataset`。补查车型组：ris 03:01–03:09、testdms 03:02–03:05 均成功，`last_error` 为空。
 
 ## 5. 上线安排（用户 12-10「测完当晚单独上线吧」，主会话审定计划）
 
