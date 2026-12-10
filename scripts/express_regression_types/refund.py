@@ -224,7 +224,11 @@ def write(payload: dict, book: Path):
         from companion.sales_adapter import build_sales_entry
 
         entry, day = build_sales_entry(payload), S.be_yymmdd_to_greg(str(payload["docdate_be"]))
-        fast, full = R.existing(book, entry, day), R._existing_scan(book, entry, day)
+        fast = R.existing(book, entry, day)
+        # 标准答案是整表逐行读（测试自己的比对，不是产品读法）：记在登记用途下，免得读取层计量把它算成这张单超预算
+        # （12-10 BIGA 全条件：跨年退货被记了 ARTRN 22 万次往返，探针查出来自这里）
+        with S.purpose("snapshot"):
+            full = R._existing_scan(book, entry, day)
         if fast != full or not fast or fast[0] != res.docnum:
             return SimpleNamespace(ok=False, docnum=res.docnum, error_code="DEDUPE_READ_MISMATCH",
                                    error=f"duplicate check by mark {fast} vs whole table {full}, written {res.docnum}")
