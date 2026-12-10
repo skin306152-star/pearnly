@@ -31,6 +31,31 @@
 - 两组同一晚开始失败、都坏在「计数 / 列表」读取，指向 DMS 10-22 起这两类列表返回有变化，或各有一条新数据被严格校验拒收。待只读复现确认。
 - 同一库里还有一套旧账号范围的快照（10-06 之前，换读档账号后不再使用），不影响。
 
+### 1.1 全站点状态（用户 12-10 要求按产品通用查，主会话批准）
+
+生产只有两个 DMS 站点。
+
+| 站点 | 每晚失败的组 | 起始 |
+| --- | --- | --- |
+| ris.pearnly.com | 客户、地址 | 10-22 03:01 那轮之后 |
+| testdms.pearnly.com | 地址 | 同上（之前没人发现） |
+
+两站车型、公司组每晚正常；testdms 客户组正常（客户少）。
+
+### 1.2 根因（对外部 DMS 的只读复现，用户 12-10 批准「你可以去复现」）
+
+DMS 从 10-22 起列表接口（`<模块>/component/showdata.php`）出现两种截断，两套独立的 DMS（ris 与 DMS-TEST）同一天开始，
+是对方系统的变化，我们这边当天没有改同步代码：
+
+1. **大页长翻页提前变短**（地址组失败的原因）：DMS-TEST「区」表原生 7,364 行，每页 500 / 300 / 250 / 200 行分别只拿到
+   903 / 2,078 / 3,241 / 4,304 行；每页 100 行 74 页一条不少、无重复。地址读取器固定每页 500。
+2. **某些页渲染到一半断掉**（ris 客户组失败的原因，ris 地址也有）：ris 客户列表 15,911 个，每页 100 行时第 10、14、16、29、54、59、60
+   页只回 24 行、HTML 不闭合，共少 532 个；ris 邮编表每页 100 行第 21 页最后一行只剩半截。同一段按每页 25 行读，
+   4 页都完整；整表按「100 行读、截断页拆 4 个 25 行重读」凑齐 15,911 个，无重复。
+
+请求量：ris 客户列表约 190 个只读请求、地址约 160 个；testdms 地址若干轮。只打印计数、页码、行数、编号范围和屏蔽后的结构，
+没有打印客户字段，没有写 DMS。正常页的 `<div>` 开闭是平衡的（ris / testdms 的客户、员工、销售列表第一页实测）。
+
 ## 2. 修复
 
 主会话 12-10 审定「可见性 + 生产年份」先施工；根因修复等对外部 DMS 的只读复现（c）。
@@ -54,10 +79,24 @@
 - `booking/conversation/booking_qa.py`：车型搜索不列出没有生产年份的车（否则重选还会选到同一台）。
 - `client/client_ops.py`：填订车单时再兜一道，生产年份为空不发给 DMS。
 
-### 2.3 检查
+### 2.3 DMS 列表翻页（根因修复，按类）
+
+- `contracts/native_list.py`（新）：`NATIVE_LIST_PAGE_SIZE = 100`、`REFILL_PAGE_SIZE = 25`、`page_cut()`（`<div>` 开闭对不上）、`refill_pages()`。
+- 每页 100：地址读取器（原 500）、员工名册（原 500）、车型 / 银行启用状态（原 200）、菜单 5 销售查询（原 200，扫描上限保持 4000 行）；
+  客户、基础目录读取器本来就是 100，校验上限收紧到 100。
+- 截断页拆 4 个 25 行重读，小页仍不完整就整代失败 / 报错（不放宽校验）：客户列表（列表与核对两遍）、地址表、基础目录、
+  员工名册（作废整表）、菜单 5 销售查询（报 `ERR_DMS_TECHNICAL`，不悄悄少给结果）。车型 / 银行启用状态碰到短页本来就报主档不可用。
+- 没改：白天增量的使用记录读取（`eventlog_reader`，每页 200）只翻最新几页，积压超过预算本来就交整组重读，不受这类截断影响；
+  只取第一页的搜索（建客户查重、订车单号查找）不受影响。
+- 离线夹具用真实截断形状（脱敏）：`scripts/test-dms-snapshot-reader.py`、`tests/test_dms_geo_list_reader.py`、
+  `tests/test_dms_catalogue_reader.py`、`tests/test_dms_native_list.py`（员工、销售）。
+
+### 2.4 检查
 
 - `python3 scripts/check-architecture.py`：PASS。
-- `python3 scripts/check-dms-offline.py`：全部 PASS。
+- `python3 scripts/check-dms-offline.py`：全部 PASS（新增 `tests/test_dms_native_list.py` 登记在内）。
+- 生产镜像里跑：`tests/test_dms_grouped_snapshots.py`、`scripts/test-dms-line-runtime.py`、`scripts/test-dms-query-snapshots.py`、
+  `scripts/test-dms-query-output.py`、`tests/test_dms_query_push.py`、`scripts/test-dms-session-reuse.py`、`scripts/test-dms-first-read.py`：全部 OK。
 - 定向：`tests/test_dms_manual_busy_retry.py`（新增 7 条可见性用例）、`tests/test_dms_geo_list_reader.py`、
   `tests/test_dms_grouped_snapshots.py`（生产镜像里跑）、`tests/test_dms_recording_fixes.py`（生产年份 2 条）、
   `scripts/sample-verify-dms-client.py`（推送前兜底 2 条）。
@@ -67,11 +106,15 @@
 
 （施工后补）
 
-## 4. 上线后核对（随下一批部署后执行）
+## 4. 上线后核对（随下一批部署后执行，全部 DMS 站点）
 
-1. ris：等当晚 3:00 的回读，或在管理页对客户组、地址组各手动刷新一次。
-2. 只读核对：客户组、地址组 `last_error` 为空、`source_started_at` 是当晚；缓存客户数等于 DMS 原生计数；
-   10-22 以后编号段（15650 起）补齐（只剩 DMS 本身删除的空号）；客户索引同代更新。
-3. 其他 DMS 生产站点：四组最后成功时间都在 24 小时内，有失败的看 Error Log 里的原因。
-4. Error Log 里没有新的「DMS 整组读取失败」记录；之后若再失败，能直接看到组名和原因。
-5. LINE 查重：抽 3 个之前缺的编号（如 16063、16042）用证号查重，能查到。
+对生产上每个装了 DMS 的站点（现在是 ris、testdms；以后新开的同样）：
+
+1. 部署后在管理页对客户组、地址组各手动刷新一次（或等当晚 3:00 的回读）。
+2. 一次只读核对（一次性客户端容器，不 exec 数据库）：四组 `last_error` 为空、`source_started_at` 是部署后；
+   地址组四张表数量等于 DMS 原生计数（ris / testdms 当前 77 / 928 / 7,370 或 7,364 / 7,366 或 7,360）；
+   客户组客户数等于 DMS 原生计数（ris 12-10 为 15,911），客户索引同代更新。
+3. ris：10-22 以后的编号段（15650 起）补齐，只剩 DMS 本身删除的空号；之前缺的 16042、16063 等在缓存里。
+4. Error Log 里没有新的「DMS <组> read failed」；之后再失败，能直接看到组名和原因。
+5. 同步日志里看客户组和地址组是否出现过小页重读（`customers_*` 进度正常推进、没有 `truncated by DMS`）。
+6. LINE 查重：抽 3 个之前缺的编号，用证号查重能查到（只读，测试操作员）。

@@ -10,5 +10,29 @@
 本模块只放常量，不 import 框架。
 """
 
+import re
+
 #: 翻页读全时每页的行数（原生页面默认也是 100）。
 NATIVE_LIST_PAGE_SIZE = 100
+
+#: 整页被 DMS 截断时，同一段按这个页长重读（必须整除 `NATIVE_LIST_PAGE_SIZE`，偏移才对得齐）。
+#: 2026-12-10 ris：客户列表每页 100 行有 7 页渲染到第 25 行就断了（HTML 不闭合，只回 24 行，
+#: 共少 532 个客户），邮编表第 21 页渲染到一半断掉；同一段按每页 25 行读是完整的。
+REFILL_PAGE_SIZE = 25
+
+_OPEN_DIV = re.compile(r"<div\b", re.I)
+_CLOSE_DIV = re.compile(r"</div\s*>", re.I)
+
+
+def page_cut(body) -> bool:
+    """这一页是不是被对方渲染到一半断掉了（`<div>` 开闭对不上）。"""
+    text = str(body or "")
+    return len(_OPEN_DIV.findall(text)) != len(_CLOSE_DIV.findall(text))
+
+
+def refill_pages(page: int, size: int = NATIVE_LIST_PAGE_SIZE):
+    """第 `page` 页（每页 `size` 行）对应的小页号（每页 `REFILL_PAGE_SIZE` 行）。"""
+    if size <= REFILL_PAGE_SIZE or size % REFILL_PAGE_SIZE:
+        return range(0)
+    per_page = size // REFILL_PAGE_SIZE
+    return range((page - 1) * per_page + 1, page * per_page + 1)

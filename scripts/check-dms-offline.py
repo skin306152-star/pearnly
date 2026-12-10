@@ -48,6 +48,7 @@ UNIT_TESTS = (
     "tests/test_dms_car_freebies.py",
     "tests/test_dms_booking_freebies_write.py",
     "tests/test_dms_roster_search.py",
+    "tests/test_dms_native_list.py",
 )
 
 if __name__ == "__main__":

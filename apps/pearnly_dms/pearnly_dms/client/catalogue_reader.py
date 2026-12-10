@@ -16,7 +16,8 @@ import time
 
 from pearnly_dms.client.catalogue_schema import REGISTRY as VEHICLES
 from pearnly_dms.client.client_intake import _IdentitySearchRows
-from pearnly_dms.client.snapshot_reader import REFILL_PAGE_SIZE, SnapshotLimits, _fail, _retry, _too_large
+from pearnly_dms.client.snapshot_reader import SnapshotLimits, _fail, _retry, _too_large
+from pearnly_dms.contracts.native_list import REFILL_PAGE_SIZE
 from pearnly_dms.contracts.client_base import DmsClientError
 
 VERSION = 1
@@ -514,7 +515,7 @@ def advance_catalogues(client, state, limits=None, max_nodes=20):
             try:
                 got = _page_ids(read(kind, page=page), expected)
             except DmsClientError as exc:
-                # 整页被 DMS 截断（`snapshot_reader.REFILL_PAGE_SIZE`）：同一段拆成小页重读，
+                # 整页被 DMS 截断（`contracts/native_list`）：同一段拆成小页重读，
                 # 小页也不完整才算失败。只换读法，不放宽校验。
                 size = policy["page_size"]
                 if exc.error_code != "ERR_DMS_SNAPSHOT_INCOMPLETE" or size <= REFILL_PAGE_SIZE \

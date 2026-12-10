@@ -22,7 +22,7 @@ from pearnly_dms.client.client_intake import (
     _ADDR_MAP, _ADDR_SUFFIXES, _BRANCH_CODE, _BRANCH_VAL,
     _GEO_LABEL_MAP, _IDENTITY_MAP, _IdentitySearchRows,
 )
-from pearnly_dms.contracts.native_list import NATIVE_LIST_PAGE_SIZE
+from pearnly_dms.contracts.native_list import NATIVE_LIST_PAGE_SIZE, REFILL_PAGE_SIZE
 from pearnly_dms.contracts.client_base import DmsClientError
 
 
@@ -573,13 +573,6 @@ def start_customers(client, *, extra_customer_ids=(), limits=None):
         return {"version": 1, "phase": "list", "count": count, "ids": [],
                 "extras": extras, "customers": {}, "verified": [], "page": 1, "index": {}}
     return _collect(client, begin, limits)
-
-
-#: 整页被 DMS 截断时，同一段按这个页长重读（必须整除 `page_size`，偏移才对得齐）。
-#: 2026-12-10 ris：客户列表每页 100 行时有 7 页渲染到第 25 行就断了（HTML 不闭合，只回 24 行），
-#: 共少 532 个客户，客户组从 10-22 起每晚在列表阶段失败；同一段按每页 25 行读，4 页都完整，
-#: 整表 15,911 个一个不少、无重复。
-REFILL_PAGE_SIZE = 25
 
 
 def _list_rows(client, size, page):

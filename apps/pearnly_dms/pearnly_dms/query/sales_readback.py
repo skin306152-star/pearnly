@@ -16,7 +16,7 @@ import re
 from datetime import date
 from typing import Any, Dict, Iterable, List, Optional
 
-from pearnly_dms.contracts.native_list import NATIVE_LIST_PAGE_SIZE
+from pearnly_dms.contracts.native_list import NATIVE_LIST_PAGE_SIZE, REFILL_PAGE_SIZE, page_cut, refill_pages
 from pearnly_dms.contracts.client_base import DmsClientError
 from pearnly_dms.ocr.ocr_service import resolve_dms_endpoint
 from pearnly_dms.query.query_access import can_query
@@ -120,6 +120,18 @@ def _sales_page(client, column, filter_code, query, size, page):
     })
     if (body or "").lstrip().startswith("err::"):
         raise DmsClientError("DMS rejected the sales query", "ERR_DMS_QUERY_SCOPE")
+    if page_cut(body):
+        # 这一页被对方渲染到一半断掉（`contracts/native_list`）：同一段按小页重读；小页也断就报错，
+        # 绝不把半页当成"最后一页"少给结果。
+        if size != NATIVE_LIST_PAGE_SIZE:
+            raise DmsClientError("DMS sales page was cut short", "ERR_DMS_TECHNICAL")
+        rows = []
+        for small in refill_pages(page, size):
+            part = _sales_page(client, column, filter_code, query, REFILL_PAGE_SIZE, small)
+            rows.extend(part)
+            if len(part) < REFILL_PAGE_SIZE:
+                break
+        return rows
     rows = parse_sales_rows(body)
     if not rows and not str(body or "").lstrip().startswith("ndt::"):
         raise DmsClientError("DMS sales response shape changed", "ERR_DMS_TECHNICAL")

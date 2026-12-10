@@ -33,7 +33,7 @@ import re
 
 from pearnly_dms.contracts.client_base import DmsClientError
 from pearnly_dms.contracts.geo_matching import complete_tree
-from pearnly_dms.contracts.native_list import NATIVE_LIST_PAGE_SIZE
+from pearnly_dms.contracts.native_list import NATIVE_LIST_PAGE_SIZE, REFILL_PAGE_SIZE
 
 
 #: 列表请求的原生固定参数（与页面里的 `showdata()` 同形）。
@@ -120,12 +120,6 @@ class _Usage:
         self.bytes += size
         if size > self.limits.max_response_bytes or self.bytes > self.limits.max_total_bytes:
             _fail("address response budget exceeded")
-
-
-#: 整页被 DMS 截断时，同一段按这个页长重读（必须整除 `page_size`，偏移才对得齐）。
-#: 2026-12-10 ris：邮编表每页 100 行时第 21 页渲染到一半断掉，最后一行只剩半截；客户列表同样
-#: （`snapshot_reader.REFILL_PAGE_SIZE`）。同一段按每页 25 行读是完整的。
-REFILL_PAGE_SIZE = 25
 
 
 def _page(client, kind, limits, usage, size, page, expected):
