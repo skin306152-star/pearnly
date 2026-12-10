@@ -188,8 +188,9 @@ def _recorded_rows(account_dir: Path, rec, *, code: str = "", name: str = "") ->
     t.open(dbf.READ_ONLY)
     try:
         names = {f.upper() for f in t.field_names}
-        # 按码：Express 的 STKCOD 索引只读这几行（用不了索引照旧整表读）；按名：比的是规范化后的名，索引用不上，整表读
-        for r in (_by_code(account_dir, t, wanted) if by_code else t):
+        # 按码：Express 的 STKCOD 索引只读这几行（用不了索引照旧整表读）；按名：比的是规范化后的名，索引用不上，经读取层整表读
+        # （一次读进内存再逐行比；12-11 small 回归 TEST70：新物料按名找，直接逐行迭代表读了 STMAS 578 次往返）
+        for r in (_by_code(account_dir, t, wanted) if by_code else S.live_rows(t)):
             if dbf.is_deleted(r) or str(_gv(r, "STKTYP")) != stock_lookup.STOCK_TYPE or not hit(_gv(r, "STKCOD"), _gv(r, "STKDES")):
                 continue
             number = dbf.recno(r) + 1

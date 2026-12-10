@@ -16,9 +16,11 @@ ALLOWED = {"dbf_schema.py", "express_repair.py", "express_locate.py"}
 # 变量名像表、其实不是 dbf 表的行（文件, 行里的片段）：代录批处理里按表分组的普通列表、Express 窗口列表
 NOT_TABLES = {("express_operator/batch.py", "for table in rows.values() for r in table)"),
               ("express_operator/batch.py", "for w in opened]")}
-# 「in 表变量」后面跟冒号 / 右括号 / 右方括号 / for / if：for 循环与推导式里直接迭代表对象
+# 「in 表变量」后面跟冒号 / 右括号 / 右方括号 / for / if：for 循环与推导式里直接迭代表对象；条件表达式的一支是表变量
+# （``for r in (按索引 if x else t):``，12-11 small 回归 TEST70 漏过的形状）
 PATTERN = re.compile(r"\bfor\s+\w+\s+in\s+(t|table|tab|tbl|opened|head|src_table)\s*(:|\)|\]|\bfor\b|\bif\b)"
-                     r"|\biter\((t|table|tab|tbl|opened|head|src_table)\)")
+                     r"|\biter\((t|table|tab|tbl|opened|head|src_table)\)"
+                     r"|\bfor\s+\w+\s+in\s*\(.*\belse\s+(t|table|tab|tbl|opened|head|src_table)\s*\)")
 
 
 def test_no_module_iterates_an_opened_table_directly():
@@ -35,7 +37,8 @@ def test_no_module_iterates_an_opened_table_directly():
 
 def test_the_pattern_catches_the_shapes_it_is_meant_to():
     for code in ("for r in t:", "items = {v for r in t for v in pick(r)}", "found = [x(r) for r in t if x(r)]",
-                 "return sum(1 for r in table if ok(r))", "for row in opened:", "rows = iter(table)"):
+                 "return sum(1 for r in table if ok(r))", "for row in opened:", "rows = iter(table)",
+                 "for r in (_by_code(d, t, w) if by_code else t):"):
         assert PATTERN.search(code), code
     for code in ("for r in S.live_rows(t):", "for r in S.all_rows(table):", "for name in table.field_names:", "if x not in t:"):
         assert not PATTERN.search(code), code
