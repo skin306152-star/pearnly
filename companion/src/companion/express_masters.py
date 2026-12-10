@@ -387,6 +387,7 @@ def read_marks(cfg, params: dict, **_ignored) -> Result:
 def read_masters(cfg, params: dict, *, sleep: Callable[[float], None] = time.sleep) -> Result:
     """{account_set, account_root} → 整套主档与各仓结存（gzip JSON）。"""
     started = time.monotonic()
+    express_read.times_start()
     account_set, account_root = _params(params)
     folder = express_read.resolve(cfg, account_set, account_root)
     read, changed = None, False
@@ -417,7 +418,7 @@ def read_masters(cfg, params: dict, *, sleep: Callable[[float], None] = time.sle
     meta = {"format": "json.gz", "version": RESULT_VERSION,
             "counts": {key: len(data[key]) for key in ("customers", "suppliers", "products", "units", "warehouses",
                                                        "departments", "stock")},
-            "read_seconds": round(time.monotonic() - started, 2)}
+            "read_seconds": round(time.monotonic() - started, 2), **express_read.times()}
     if diag["bad_rows"]:
         meta["bad_rows"] = diag["bad_rows"]
     if changed:

@@ -135,6 +135,8 @@ def test_counts_each_suppliers_usual_accounts_without_touching_the_books(books):
     before = _state(books.acct)
     result, data = _read(books)
     assert _state(books.acct) == before  # 只读：账套里每个文件都不变
+    timing = {key: result.meta.pop(key) for key in ("copy_seconds", "copy_mb", "decode_seconds")}
+    assert all(isinstance(value, float) and value >= 0 for value in timing.values())   # 复制 / 解码分开报数（ADR-029）
     assert result.meta == {"format": "json.gz", "version": account_history.RESULT_VERSION, "suppliers": 2,
                            "documents": 5}
     assert (data["version"], data["since"], data["account_set"]) == (3, SINCE.isoformat(), "DAOWNUEA")

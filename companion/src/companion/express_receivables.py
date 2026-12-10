@@ -189,6 +189,7 @@ def _indexed(folder: Path, customer: str, docnums, offsets: bool):
 def read_ar_open(cfg, params: dict, *, sleep: Callable[[float], None] = time.sleep) -> Result:
     """{account_set, account_root[, customer][, docnums][, offsets]} → 未收清发票（与抵减单，gzip JSON）。"""
     started = time.monotonic()
+    express_read.times_start()
     account_set, account_root, customer, docnums, offsets = _params(params)
     folder = express_read.resolve(cfg, account_set, account_root)
     read, changed, stamp = None, False, ""
@@ -223,7 +224,7 @@ def read_ar_open(cfg, params: dict, *, sleep: Callable[[float], None] = time.sle
     if len(content) > MAX_BYTES[KIND]:
         raise RequestFailed("too_large")
     meta = {"format": "json.gz", "version": RESULT_VERSION, "counts": {"items": len(items)},
-            "read_seconds": round(time.monotonic() - started, 2)}
+            "read_seconds": round(time.monotonic() - started, 2), **express_read.times()}
     if diag["bad_rows"]:
         meta["bad_rows"] = diag["bad_rows"]
     if changed:

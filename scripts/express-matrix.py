@@ -12,7 +12,7 @@
   （small 要求每本都 ok）；回归本身已含新旧逐字节、索引 = 重建、撤回、CALSTA、不整表读、文件读层计量不超预算。
 - biga_*（全条件极端驱动 ``live_drive``）：每张都写成、读取层计量 0 超预算、0 退回整表读、单张耗时 ≤ ``budget.seconds``，
   且实测读到的表 ⊆ 这个类型 / 入口登记的 ``tables``（多读一张未登记的表即红）。
-- 只读入口（biga_read）：同上，按入口记。说明格（kind = note）只需登记表里写明理由，不记结果。
+- 只读入口（biga_read）：同上，按入口记；登记了 ``copy_seconds`` / ``decode_seconds`` 的（整表内容型）另按驱动记下的 meta 判这两项。说明格（kind = note）只需登记表里写明理由，不记结果。
 """
 from __future__ import annotations
 
@@ -136,10 +136,19 @@ def record_drive(reg, results, suite, tree, paths, alias, first_only=False):
                 problems.append(f"#{row.get('i')} whole reads {row['whole_reads']}")
             if (row.get("sec") or 0) > limit:
                 problems.append(f"#{row.get('i')} {row['sec']} s > {limit} s")
+            for key in ("copy_seconds", "decode_seconds"):   # 整表内容型只读入口：复制、解码分开实测，各有上限（ADR-029）
+                if key in spec:
+                    got = (row.get("meta") or {}).get(key)
+                    if got is None:
+                        problems.append(f"#{row.get('i')} no {key} in meta")
+                    elif got > spec[key]:
+                        problems.append(f"#{row.get('i')} {key} {got} > {spec[key]}")
             extra = _tables(row.get("reads")) - declared
             if extra:
                 problems.append(f"#{row.get('i')} undeclared tables {sorted(extra)}")
         detail = {"docs": len(rows), "sec": [row.get("sec") for row in rows], "problems": problems,
+                  "copy_decode": [[(row.get("meta") or {}).get(k) for k in ("copy_seconds", "copy_mb", "decode_seconds")]
+                                  for row in rows if spec.get("copy_seconds") is not None],
                   "max_reads": max([max([c["reads"] for c in (row.get("reads") or {}).values()] or [0]) for row in rows] or [0])}
         _put(results, f"{name}|{suite}", tree, not problems and rows, ",".join(str(p) for p in paths), detail)
 

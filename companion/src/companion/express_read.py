@@ -37,6 +37,7 @@ import os
 import re
 import shutil
 import tempfile
+import threading
 import time
 from collections import defaultdict
 from contextlib import contextmanager
@@ -148,11 +149,34 @@ def resolve(cfg, account_set, account_root) -> Path:
 # ── 复制到本机再读 ──────────────────────────────────────────────────────────
 
 
+# 整表内容型读取的耗时（本线程这次请求）：复制秒数 / 字节、解码秒数 —— 入口交回时放进 meta（ADR-029：全条件下分开实测，登记表定上限）
+_TIMES = threading.local()
+
+
+def times_start() -> None:
+    _TIMES.value = {"copy": 0.0, "bytes": 0, "decode": 0.0}
+
+
+def times() -> dict:
+    got = getattr(_TIMES, "value", None) or {"copy": 0.0, "bytes": 0, "decode": 0.0}
+    return {"copy_seconds": round(got["copy"], 2), "copy_mb": round(got["bytes"] / 1048576, 1),
+            "decode_seconds": round(got["decode"], 2)}
+
+
+def _timed(kind: str, seconds: float, nbytes: int = 0) -> None:
+    got = getattr(_TIMES, "value", None)
+    if got is not None:
+        got[kind] += seconds
+        got["bytes"] += nbytes
+
+
 def _copy(source: Path, target: Path, waits, sleep) -> None:
     for wait in (*waits, None):
         try:
+            started = time.monotonic()
             with S.purpose("snapshot"), S.open_raw(source) as reader, open(target, "wb") as writer:
                 shutil.copyfileobj(reader, writer, 1024 * 1024)
+            _timed("copy", time.monotonic() - started, target.stat().st_size)
             return
         except FileNotFoundError:
             target.unlink(missing_ok=True)
@@ -248,8 +272,9 @@ def _rows(folder: Path, name: str, diag: dict, pick, *, deleted: bool = False):
             return out
         columns = {str(item).upper() for item in table.field_names}
         count = bad = 0
+        started = time.monotonic()
         try:
-            for rec in S.all_rows(table):
+            for rec in S.block_rows(table):   # 整表内容：4 MB 块读、取值同 dbf 逐行（ADR-029）
                 gone = dbf.is_deleted(rec)
                 if gone and not deleted:
                     continue
@@ -267,6 +292,7 @@ def _rows(folder: Path, name: str, diag: dict, pick, *, deleted: bool = False):
             raise
         except Exception as error:
             raise _Unreadable(f"{name}: {type(error).__name__}") from error
+        _timed("decode", time.monotonic() - started)
         diag["rows"][name] = count
         if bad:
             diag["bad_rows"][name] = bad
@@ -485,6 +511,7 @@ def collect(folder: Path, period: str, first: dt.date, last: dt.date, docnums: f
 @S.entry("express_read")   # 只读入口（ADR-029）
 def read_books(cfg, params: dict, *, sleep: Callable[[float], None] = time.sleep) -> Result:
     """读一本账套的一个月：{account_set, account_root, period: "YYYY-MM", docnums: [...]}。"""
+    times_start()
     period, first, last = _period(params.get("period"))
     docnums = _docnums(params.get("docnums"))
     folder = resolve(cfg, params.get("account_set"), params.get("account_root"))
@@ -514,4 +541,4 @@ def read_books(cfg, params: dict, *, sleep: Callable[[float], None] = time.sleep
     if len(content) > MAX_BYTES["express_read"]:
         raise RequestFailed("too_large")
     return Result(content, {"format": "json.gz", "version": RESULT_VERSION, "vouchers": len(data["journal"]),
-                            "vat": len(data["vat"]), "documents": len(data["documents"])})
+                            "vat": len(data["vat"]), "documents": len(data["documents"]), **times()})

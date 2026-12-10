@@ -492,6 +492,77 @@ def all_rows(table):
     yield from table
 
 
+class _BlockRecord:
+    """块读出来的一行：取值走 dbf 库 ``Record`` 同一条路（同一份字节、同一个按栏类型的转换函数、同样的可空位判断），所以
+    ``rec[栏]`` 与逐行读的 ``Record`` 逐字相同；``dbf.is_deleted`` / ``dbf.recno`` 照常可用。只读，不能改。"""
+
+    __slots__ = ("_data", "_meta", "_recnum")
+
+    def __init__(self, data, meta, recnum):
+        self._data, self._meta, self._recnum = data, meta, recnum
+
+    def __getitem__(self, name):
+        from dbf.constants import END, FLAGS, NUL, NULLABLE, START, TYPE
+
+        name = str(name).upper()
+        if name not in self._meta.fields:
+            raise dbf.FieldMissingError(name)   # 同 dbf 的 Record
+        fielddef = self._meta[name]
+        if fielddef[FLAGS] & NULLABLE and "_NULLFLAGS" in self._meta:
+            byte, bit = divmod(fielddef[NUL], 8)
+            null_def = self._meta["_NULLFLAGS"]
+            if self._data[null_def[START]:null_def[END]][byte] >> bit & 1:
+                return dbf.Null
+        retrieve = self._meta.fieldtypes[fielddef[TYPE]]["Retrieve"]
+        return retrieve(self._data[fielddef[START]:fielddef[END]], fielddef, self._meta.memo, self._meta.decoder)
+
+
+def block_rows(table):
+    """整表内容型读取（按需请求读账本 / 科目历史 / 主档 / 全部未收清发票，登记用途 ``snapshot``）：按 4 MB 块顺序读，逐行产出
+    :class:`_BlockRecord`（连软删行，调用方用 ``dbf.is_deleted`` 判），不经 dbf 库逐行 seek + read + 建记录（12-10：BIGA 读账本 413 秒
+    主要耗在这里）。取值与 ``for rec in table`` 逐字相同。行数 = 打开时的行数。整表已预读就直接切内存；按「表@模块」记耗时与字节
+    （``SCAN_SECONDS``）。表不在文件上（内存表）照旧逐行。"""
+    import struct
+    import time as _time
+    from array import array
+
+    meta = getattr(table, "_meta", None)
+    filename = getattr(meta, "filename", None)
+    if not filename or getattr(meta, "status", None) is not dbf.READ_ONLY:
+        yield from all_rows(table)
+        return
+    import contextlib
+    import io
+
+    count, t0, size = len(table), _time.time(), 0
+    source = (contextlib.nullcontext(io.BytesIO(meta.dfd.getvalue())) if getattr(table, "_pearnly_preloaded", False)
+              else open_raw(filename, "rb", 0))
+    with source as f:
+        head = f.read(32)
+        hlen, rlen = struct.unpack("<HH", head[8:12])
+        if rlen != int(meta.header.record_length) or hlen != int(meta.header.start):
+            raise dbf.DbfError(f"{filename}: header changed while reading")
+        per = max(1, (4 * 1024 * 1024) // rlen)
+        f.seek(hlen)
+        index = 0
+        while index < count:
+            chunk = f.read(min(per, count - index) * rlen)
+            if not chunk:
+                break
+            size += len(chunk)
+            for k in range(0, len(chunk) - rlen + 1, rlen):
+                yield _BlockRecord(array("B", chunk[k:k + rlen]), meta, index)
+                index += 1
+                if index >= count:
+                    break
+    if index < count:
+        raise dbf.DbfError(f"{filename}: {count - index} records missing at the end")
+    key = f"{Path(filename).stem.upper()}@{_caller()}"
+    got = SCAN_SECONDS.setdefault(key, [0.0, 0])
+    got[0] += _time.time() - t0
+    got[1] += size
+
+
 def live_rows(table):
     """逐行 yield 表里**还算数**的记录(跳过软删行)。
 

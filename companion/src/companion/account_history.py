@@ -250,7 +250,7 @@ def _stocked(folder: Path, documents: dict, diag: dict, deadline: float):
     try:
         with express_read._table(folder, "STCRD") as table:
             columns = {str(item).upper() for item in table.field_names}
-            for rec in S.all_rows(table):
+            for rec in S.block_rows(table):   # 整表内容：4 MB 块读、取值同 dbf 逐行（ADR-029）
                 if time.monotonic() > deadline:
                     diag["stcrd_seconds"] = round(time.monotonic() - started, 2)
                     return None, "stcrd_too_slow"
@@ -275,6 +275,7 @@ def _stocked(folder: Path, documents: dict, diag: dict, deadline: float):
         return None, "stcrd_unreadable"
     diag["rows"]["STCRD"] = count
     diag["stcrd_seconds"] = round(time.monotonic() - started, 2)
+    express_read._timed("decode", time.monotonic() - started)
     if bad:
         diag["bad_rows"]["STCRD"] = bad
         return None, "stcrd_bad_rows"  # 坏行可能正是某张单唯一的库存行：不猜
@@ -283,6 +284,7 @@ def _stocked(folder: Path, documents: dict, diag: dict, deadline: float):
 
 def _copy_until(source: Path, target: Path, deadline: float) -> str:
     """一块一块复制，过了 ``deadline`` 停；成功回空串，否则回原因（不重试、不抛）。"""
+    started, copied = time.monotonic(), 0
     try:
         with S.purpose("snapshot"), S.open_raw(source) as reader, open(target, "wb") as writer:
             while True:
@@ -292,12 +294,15 @@ def _copy_until(source: Path, target: Path, deadline: float) -> str:
                 if not piece:
                     return ""
                 writer.write(piece)
+                copied += len(piece)
     except FileNotFoundError:
         return "tables_missing"
     except PermissionError:
         return "copy_busy"  # 被独占（Express 整理 / 压缩账套）
     except OSError:
         return "copy_failed"
+    finally:
+        express_read._timed("copy", time.monotonic() - started, copied)
 
 
 def _posting_from(account_dir: Path, documents: dict, diag: dict, deadline: float):
@@ -332,6 +337,7 @@ def _posting_from(account_dir: Path, documents: dict, diag: dict, deadline: floa
 def read_history(cfg, params: dict, *, sleep: Callable[[float], None] = time.sleep) -> Result:
     """{account_set, account_root, since: "YYYY-MM-DD"} → 汇总好的「供应商 → 常用科目」与入账方式。"""
     started = time.monotonic()
+    express_read.times_start()
     since = _since(params.get("since"))
     folder = express_read.resolve(cfg, params.get("account_set"), params.get("account_root"))
     state = None
@@ -356,4 +362,4 @@ def read_history(cfg, params: dict, *, sleep: Callable[[float], None] = time.sle
     if len(content) > MAX_BYTES["account_history"]:
         raise RequestFailed("too_large")
     return Result(content, {"format": "json.gz", "version": RESULT_VERSION, "suppliers": len(data["suppliers"]),
-                            "documents": data["documents"]})
+                            "documents": data["documents"], **express_read.times()})

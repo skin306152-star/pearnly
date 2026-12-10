@@ -262,3 +262,46 @@ def test_index_hits_are_read_in_clusters_with_the_same_records(tmp_path, metered
     finally:
         t.close()
     assert sum(c["reads"] for c in S.meter_since(before).values()) <= 3
+
+
+def test_block_rows_give_exactly_what_the_row_by_row_read_gives(tmp_path):
+    """整表内容型读取（ADR-029）：4 MB 块读出的每一行，每一栏的取值与类型都与 dbf 逐行读相同（字符 / 日期含空 / 数值 / 双精度 /
+    逻辑 / 整数 / 备注、软删行、行号），缺栏同样报 FieldMissingError。"""
+    import datetime as dt
+
+    import dbf
+    import pytest
+
+    from companion import dbf_schema as S
+
+    path = tmp_path / "MIX.DBF"
+    t = dbf.Table(str(path), "CODE C(10); DAY D; AMT N(13,2); RATE B; FLAG L; QTY I; NOTE M; NAME C(40)",
+                  dbf_type="vfp", codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    for i in range(3000):
+        t.append((f" C{i:04d}", dt.date(2026, 1 + i % 12, 1 + i % 28) if i % 7 else None, i * 1.25 - 100,
+                  i / 3.0, bool(i % 2), i - 1500, "บันทึก %d" % i if i % 5 == 0 else "", "ชื่อ %d" % i))
+    for i in (3, 1500, 2999):
+        dbf.delete(t[i])
+    t.close()
+
+    def dump(rows):
+        out = []
+        for r in rows:
+            values = [r[name] for name in ("CODE", "DAY", "AMT", "RATE", "FLAG", "QTY", "NOTE", "NAME")]
+            out.append((dbf.is_deleted(r), dbf.recno(r), values, [type(v) for v in values]))
+        return out
+
+    plain = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    plain.open(dbf.READ_ONLY)
+    want = dump(iter(plain))
+    plain.close()
+    table = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    table.open(dbf.READ_ONLY)
+    try:
+        got = list(S.block_rows(table))
+        assert dump(got) == want and len(got) == 3000
+        with pytest.raises(dbf.FieldMissingError):
+            got[0]["NOPE"]
+    finally:
+        table.close()
