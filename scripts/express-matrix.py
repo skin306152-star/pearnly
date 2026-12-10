@@ -4,6 +4,7 @@
     python3 scripts/express-matrix.py cells                       # 列出全部格子（类型 × 套件、入口 × 套件、说明格）
     python3 scripts/express-matrix.py record --suite b62 --tree <源码树哈希> --summary res/summary-*.log --results res/*.jsonl
     python3 scripts/express-matrix.py record --suite biga_run --tree <哈希> --drive drv-B10.jsonl drv-B2.jsonl
+    python3 scripts/express-matrix.py record --suite biga --scenario multi_pc --tree <哈希> --drive drv-M1.jsonl drv-M2.jsonl --verify verify-M.jsonl
     python3 scripts/express-matrix.py check [--tree <哈希>]         # 发版闸门：每格都有绑定本次源码树的通过记录，缺一格 / 红一格即失败
 
 源码树哈希 = ``git rev-parse HEAD:companion/src``（只看产品代码；登记表、结果、测试脚本改动不影响）。
@@ -153,6 +154,36 @@ def record_drive(reg, results, suite, tree, paths, alias, first_only=False):
         _put(results, f"{name}|{suite}", tree, not problems and rows, ",".join(str(p) for p in paths), detail)
 
 
+def record_multi_pc(reg, results, tree, paths, verify_paths):
+    """两台电脑同账套（``multi_pc|biga``）：两台各自的驱动结果（同一本 BIGN，类型 sales）全部写成、0 超预算、0 退回整表读、单张耗时
+    ≤ ``budget.seconds``，两台合起来单号不重复；写后核对（``verify`` 行：账套里每个单号恰好一行未删单头、索引 = 重建）0 问题。"""
+    rows = [dict(row, _from=Path(str(path)).stem) for path in paths for row in _drive_rows([path]) if row.get("state") != "skip"]
+    problems, seen = [], {}
+    machines = {row["_from"] for row in rows}
+    for row in rows:
+        tag = f"{row['_from']}#{row.get('i')}"
+        if not row.get("ok"):
+            problems.append(f"{tag} not written {row.get('code')}")
+        if row.get("over_budget") or row.get("whole_reads"):
+            problems.append(f"{tag} over budget {row.get('over_budget') or row.get('whole_reads')}")
+        if (row.get("sec") or 0) > reg["budget"]["seconds"]:
+            problems.append(f"{tag} {row['sec']} s")
+        if row.get("docnum"):
+            if row["docnum"] in seen:
+                problems.append(f"{row['docnum']} written twice ({seen[row['docnum']]}, {tag})")
+            seen[row["docnum"]] = tag
+    checks = [row for row in _drive_rows(verify_paths) if row.get("type") == "verify"]
+    for row in checks:
+        problems += [f"verify {item}" for item in row.get("problems", [])]
+    ok = bool(rows) and len(machines) >= 2 and bool(checks) and not problems
+    if len(machines) < 2:
+        problems.append("needs drive results from two machines")
+    if not checks:
+        problems.append("no verify result")
+    _put(results, "multi_pc|biga", tree, ok, ",".join(str(p) for p in [*paths, *verify_paths]),
+         {"docs": len(rows), "docnums": len(seen), "problems": problems[:20]})
+
+
 def record_background(reg, results, tree, paths, purpose="repair", entry="repair_check"):
     """后台入口（补齐查漏）：BIGA 每次写单期间，登记用途 ``#repair`` 下每张表的读次数都 ≤ 预算，且至少有一次真的跑过。"""
     worst, seen, problems = 0, 0, []
@@ -212,6 +243,8 @@ def main() -> int:
     r.add_argument("--first-only", action="store_true", help="驱动结果只取每类第一张（biga_first）")
     r.add_argument("--books", default="", help="多仓账套名单文件（multi_wh）")
     r.add_argument("--results", nargs="*", default=[], help="回归逐本结果 jsonl（multi_wh）")
+    r.add_argument("--scenario", default="", help="场景格：multi_pc（--drive 两台的驱动结果，--verify 写后核对）")
+    r.add_argument("--verify", nargs="*", default=[], help="写后核对结果 jsonl（multi_pc）")
     c = sub.add_parser("check")
     c.add_argument("--tree", default="")
     a = p.parse_args()
@@ -229,6 +262,10 @@ def main() -> int:
             expected.update({k: int(v) for k, v in reg.get("expected_fail", {}).get(a.suite, {}).items()})
             record_regression(reg, results, a.suite, a.tree, paths, expected)
         drives = [x for pattern in a.drive for x in sorted(glob.glob(pattern))]
+        if a.scenario == "multi_pc":
+            record_multi_pc(reg, results, a.tree, drives, [x for pattern in a.verify for x in sorted(glob.glob(pattern))])
+            _save(results)
+            return 0
         if drives and a.suite != "biga_background":
             record_drive(reg, results, a.suite, a.tree, drives, dict(item.split("=", 1) for item in a.alias), a.first_only)
         if drives and a.suite == "biga_background":

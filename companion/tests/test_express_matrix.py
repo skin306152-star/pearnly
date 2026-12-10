@@ -82,3 +82,34 @@ def test_the_release_check_reports_a_missing_or_stale_cell():
     del stale["cells"][ids[1]]
     problems = matrix.check(REGISTRY, stale, tree)
     assert len(problems) == 2 and ids[0] in problems[0] + problems[1] and ids[1] in problems[0] + problems[1]
+
+
+def test_the_multi_pc_cell_needs_two_machines_unique_numbers_and_a_verify(tmp_path):
+    """两台电脑同账套格（12-10）：两台的驱动结果都写成、单号合起来不重复、有写后核对才算过。"""
+    import importlib.util
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location("express_matrix", root / "scripts" / "express-matrix.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    reg, res = m.load(), {"cells": {}}
+
+    def write(name, rows):
+        path = tmp_path / name
+        path.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+        return str(path)
+
+    one = write("drv-M1.jsonl", [{"type": "sales", "i": i, "ok": True, "docnum": f"IV{i}", "sec": 9} for i in range(3)])
+    two = write("drv-M2.jsonl", [{"type": "sales", "i": i, "ok": True, "docnum": f"IV{i + 3}", "sec": 9} for i in range(3)])
+    check = write("verify.jsonl", [{"type": "verify", "problems": []}])
+    m.record_multi_pc(reg, res, "t", [one, two], [check])
+    assert res["cells"]["multi_pc|biga"]["pass"]
+    clash = write("drv-M3.jsonl", [{"type": "sales", "i": 0, "ok": True, "docnum": "IV1", "sec": 9}])
+    m.record_multi_pc(reg, res, "t", [one, clash], [check])
+    assert not res["cells"]["multi_pc|biga"]["pass"]
+    m.record_multi_pc(reg, res, "t", [one], [check])
+    assert not res["cells"]["multi_pc|biga"]["pass"]
+    m.record_multi_pc(reg, res, "t", [one, two], [])
+    assert not res["cells"]["multi_pc|biga"]["pass"]
