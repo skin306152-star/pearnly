@@ -10,7 +10,8 @@
 
 参数：user（操作员 Frappe 账号，如 sale02 那位）、endpoint_id（可空：取该账号名下唯一的端点）、dms_host（DMS-TEST 的主机名）、
 people_id（已有测试客户的证号）、customer_name、car_id（带两行赠品的测试车型，默认 2）、
-freebies（[[商品 id, 数量], …]，默认 [["4","1"],["18","2"]]：照 11-23 真机把第二行改成 2）、days（交车日距今天数，默认 7）、run（标记）。
+freebies（[[商品 id, 数量], …]，默认 [["4","1"],["18","2"]]：照 11-23 真机把第二行改成 2）、days（交车日距今天数，默认 7）、run（标记）、
+manuyear（可空：车型主档没有生产年份时员工在 LINE 填、已换成公历的年份，同逐问的 `answers.manuyear`）。
 结果：booking_no / booking_id、建后读回（赠品数组、客户、车型）、作废前表单核对、作废请求的回包摘要、作废后读回。
 不回客户字段与任意 HTML，只回比对要用的值。
 """
@@ -125,13 +126,15 @@ try:
             "regis": {"id": str(firsts["regis_behalfs"][0]), "name": row_name(firsts["regis_behalfs"])},
             "delivery_date_be": delivery_be,
             "regis_name": "",
+            **({"manuyear": str(params["manuyear"])} if params.get("manuyear") else {}),
         },
         "car_freebies": {"car_id": car_id, "edited": True,
                          "rows": [{"product_id": pid, "qty": qty} for pid, qty in freebies]},
         # 逐问里 draft 带着身份证上的证号（建单时按它核对客户资料卡，`booking_customer.card_from_customer`）；这里没跑识别，照测试客户的证号给
         "draft": {"people_id": str(params["people_id"])}, "payments": [], "customer_dirty": False,
     }}
-    result["asked"] = {"car_id": car_id, "freebies": freebies, "delivery_be": delivery_be}
+    result["asked"] = {"car_id": car_id, "freebies": freebies, "delivery_be": delivery_be,
+                       "manuyear": str(params.get("manuyear") or "")}
 
     # ── 建单（与 LINE「确认」同一个入口：本地快照复核 → 建单 → 回读核对） ──
     # cancel_only：上一次建了单却没作废成（{booking_no, booking_id}）——不再建，只补作废与读回
@@ -151,6 +154,7 @@ try:
         from pearnly_dms.booking.booking_readback import docno_equal
         return {"docno": booking_no if docno_equal(booking_no, form) else form.get("txtdocno"), "id": form.get("idsel"), "car": form.get("txtcar") or form.get("selcar"),
                 "customer": form.get("txtcus") or form.get("idcus"), "arrays": arrays(form),
+                "manuyear": str(form.get("txtmanuyear") or ""),
                 "keys_sha": hashlib.sha256("|".join(sorted(form)).encode()).hexdigest()[:12]}
     try:
         result["readback"] = logged_in(endpoint, read_back)
