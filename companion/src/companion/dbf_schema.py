@@ -263,37 +263,7 @@ class reuse_reads:
 # companion 里每个读写 Express 账套的入口都挂 ``@S.entry("名字")``（写单入口 ``write=True``，同时套「整张单同一份大表只读一次」）。
 # 测试（tests/test_express_matrix.py）核对：这里登记到的入口与覆盖登记表（companion/express_matrix.json）一一对应，
 # 写单派发与按需请求里读账套的处理函数都必须是登记过的入口——新入口不登记进不来。
-ENTRIES: dict = {}   # 名字 → 「模块.函数」
-_entry: "_cv.ContextVar[str]" = _cv.ContextVar("pearnly_express_entry", default="")
-
-
-class entry:
-    def __init__(self, name: str, *, write: bool = False):
-        self.name, self.write = name, write
-
-    def __call__(self, func):
-        import functools
-
-        ENTRIES[self.name] = f"{func.__module__}.{func.__qualname__}"
-
-        @functools.wraps(func)
-        def run(*args, **kwargs):
-            token = _entry.set(self.name) if not _entry.get() else None
-            try:
-                if self.write:
-                    with reuse_reads():
-                        return func(*args, **kwargs)
-                return func(*args, **kwargs)
-            finally:
-                if token is not None:
-                    _entry.reset(token)
-
-        run._pearnly_entry = self.name
-        return run
-
-
-def current_entry() -> str:
-    return _entry.get()
+from .express_entry import ENTRIES, current_entry, entry  # noqa: E402,F401  入口登记（不依赖 dbf 的小模块，这里转出）
 
 
 def reuse_clear() -> None:

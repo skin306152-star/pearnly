@@ -13,7 +13,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Protocol
 
-from .. import dbf_schema as S
+from ..express_entry import entry as _entry
 from .draft import DOC_TYPES, Draft, money
 
 DOC_TABLES = ("APTRN", "ARTRN", "STCRD", "ISVAT")
@@ -76,7 +76,7 @@ class DbfBook:
                     out[name] = struct.unpack("<I", reader.read(8)[4:8])[0]
         return out
 
-    @S.entry("operator_readback")   # 代录写后读回（ADR-029）
+    @_entry("operator_readback")   # 代录写后读回（ADR-029）
     def rows_since(self, since: Dict[str, int], tables: Iterable[str] = DOC_TABLES) -> Dict[str, List[Dict]]:
         """各表第 ``since[表]`` 行起（0 起）的行（全栏 + ``_row`` / ``_del``）。经读取层直接读尾部这一段（一次预取），不再整表复制到本机
         （12-10：BIGA 上 APTRN / ARTRN / STCRD / ISVAT 每次复制约 313 MB，客户机上一张代录单要几分钟）；表被独占打不开时照旧复制快照再读。"""

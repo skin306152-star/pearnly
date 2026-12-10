@@ -51,7 +51,7 @@ def cells(reg: dict) -> list:
 
 
 def tree_hash() -> str:
-    return subprocess.run(["git", "rev-parse", "HEAD:companion/src"], cwd=ROOT, capture_output=True, text=True,
+    return subprocess.run(["git", "-c", "core.quotepath=off", "rev-parse", "HEAD:companion/src"], cwd=ROOT, capture_output=True, text=True,
                           check=True).stdout.strip()
 
 
