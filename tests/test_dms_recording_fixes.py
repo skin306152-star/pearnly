@@ -246,23 +246,45 @@ class ManufactureYearTests(Isolated):
         self.stub("pearnly_dms.booking.conversation.qa_cards")
         for name in ("booking_qa_pages", "booking_qa_payment", "booking_qa_start", "booking_qa_transfer"):
             self.stub("pearnly_dms.booking.conversation." + name)
-        rows = [self.WITH_YEAR, self.NO_YEAR]
-        self.stub("pearnly_dms.booking.conversation.booking_qa_sync",
-                  masters=lambda *a, **k: rows, car_names=lambda qa: {}, car_freebies=lambda qa, cid: None)
+        # 走真实路径：共享目录的完整主档行 → `build_snapshot` 存进会话 → `snapshot_rows` → `_pick_car`。
+        # 2026-12-11 ris：以前这里直接喂完整行，绕过了快照只留 3 列的裁剪，主档有年份也被问年份没被发现。
+        masters = {"place_books": [["1", "P", "Place"]], "term_sales": [["1", "T", "Term"]],
+                   "regis_behalfs": [["1", "R", "Regis"]], "company_banks": [],
+                   "cars": [list(self.WITH_YEAR), list(self.NO_YEAR)]}
+
+        class Directory:
+            def __init__(self, endpoint):
+                self.endpoint = endpoint
+
+            def masters(self):
+                return {key: [list(row) for row in rows] for key, rows in masters.items()}
+
+        self.stub("pearnly_dms.snapshots.directory", Directory=Directory)
+        self.sync = importlib.import_module("pearnly_dms.booking.conversation.booking_qa_sync")
+        self.sync.car_names = lambda qa: {}
+        self.sync.car_freebies = lambda qa, cid: None
         self.stub("pearnly_dms.masters.advisor", resolve_operator_advisor=Mock())
         self.stub("pearnly_dms.ocr.ocr_service", resolve_dms_endpoint=Mock())
         self.qa = importlib.import_module("pearnly_dms.booking.conversation.booking_qa")
         self.qa.send_step = Mock()
 
     def pick(self, car_id, answers=None):
-        qa = {"step": "car_search", "answers": dict(answers or {}), "files": {}, "audit": []}
+        qa = {"step": "car_search", "endpoint_id": "EP", "answers": dict(answers or {}), "files": {}, "audit": []}
         self.qa._pick_car("t", "U1", qa, car_id, "tok")
         return qa
 
-    def test_a_car_with_a_year_goes_straight_to_the_colour(self):
+    def test_the_session_snapshot_keeps_the_year_column(self):
         qa = self.pick("1")
+        cars = qa["master_snapshot"]["rows"]["cars"]
+        self.assertEqual([row[0] for row in cars], ["1", "2"])
+        self.assertEqual(self.qa.car_manuyear(cars[0]), "2025")
+        self.assertEqual(self.qa.car_manuyear(cars[1]), "")
+
+    def test_a_car_with_a_year_goes_straight_to_the_colour(self):
+        qa = self.pick("1", {"manuyear": "2020"})
         self.assertEqual(qa["step"], "paint")
         self.assertEqual(self.qa.send_step.call_args.args[3], "paint")
+        self.assertNotIn("manuyear", qa["answers"], "a car with a year never keeps a typed one")
 
     def test_a_car_without_a_year_asks_once_then_goes_to_the_colour(self):
         qa = self.pick("2", {"manuyear": "2020"})
@@ -294,7 +316,7 @@ class ManufactureYearTests(Isolated):
         self.assertEqual((qa["answers"]["car"]["id"], qa["step"]), ("1", "paint"))
 
     def test_a_repaired_car_without_a_year_still_asks_before_the_colour(self):
-        qa = {"step": "car_search", "answers": {}, "files": {}, "audit": [], "repair_fields": ["car", "paint"]}
+        qa = {"step": "car_search", "endpoint_id": "EP", "answers": {}, "files": {}, "audit": [], "repair_fields": ["car", "paint"]}
         self.qa._pick_car("t", "U1", qa, "2", "tok")
         self.assertEqual(qa["step"], "manuyear")
         self.qa._on_manuyear("t", "U1", qa, "2025", "tok")
@@ -319,12 +341,24 @@ class ManufactureYearTests(Isolated):
     def test_the_review_card_shows_the_typed_year(self):
         self.stub("pearnly_dms.line.cards", _kv_row=lambda label, value: (label, value), _t=lambda key: key)
         details = importlib.import_module("pearnly_dms.booking.booking_car_details")
-        qa = {"answers": {"car": {"id": "2"}, "manuyear": "2025"},
-              "master_snapshot": {"rows": {"cars": [self.NO_YEAR]}}}
+        qa = self.pick("2")
+        self.qa._on_manuyear("t", "U1", qa, "2025", "tok")
         self.assertIn(("car.year", "2025"), details.rows(qa))
-        qa = {"answers": {"car": {"id": "1"}, "manuyear": "1999"},
-              "master_snapshot": {"rows": {"cars": [self.WITH_YEAR]}}}
-        self.assertIn(("car.year", "2025"), details.rows(qa), "the car master's own year wins")
+        qa = self.pick("1")
+        qa["answers"]["manuyear"] = "1999"  # 旧会话里残留的手填年份
+        rows = details.rows(qa)
+        self.assertIn(("car.year", "2025"), rows, "the car master's own year wins")
+        self.assertIn(("car.brand", "Brand"), rows, "the spec card reads the snapshot, not a 3-column stub")
+        self.assertIn(("car.price", "900,000"), rows)
+
+    def test_the_pushed_year_is_the_car_masters_when_both_are_present(self):
+        rows = importlib.import_module("pearnly_dms.masters.master_rows")
+        forms = importlib.import_module("pearnly_dms.client.client_forms")
+        models = importlib.import_module("pearnly_dms.contracts.models")
+        car = models.DMSMasterRef(id="1", code="C1", name="Car one", extra=tuple(self.WITH_YEAR[3:]))
+        # 推送用的 `_extra(car, CAR_MANUYEAR_EXTRA)` 与问不问用的 `car_manuyear` 指同一列
+        self.assertEqual(forms.DmsClientFormsMixin._extra(None, car, rows.CAR_MANUYEAR_EXTRA), "2025")
+        self.assertEqual(rows.car_manuyear(self.WITH_YEAR), "2025")
 
 
 class BookingReviewImageTests(Isolated):
@@ -378,7 +412,8 @@ class ChannelBankTests(Isolated):
 
     def test_card_bank_step_reads_the_directory_instead_of_failing(self):
         self.assertEqual(self.read("card_banks"), [], "an empty DMS list is a valid answer")
-        self.assertEqual(self.read("cheque_banks"), [["3", "S", "SCB"]])
+        self.assertEqual(self.read("cheque_banks"), [["3", "S", "SCB", "", ""]],
+                         "bank rows keep [id, code, name, branch, account] for company_bank_label")
         from pearnly_dms.masters.company_banks import manual_bank_allowed_for_rows
 
         self.assertTrue(manual_bank_allowed_for_rows("card_banks", self.read("card_banks")))

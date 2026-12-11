@@ -39,14 +39,35 @@ def parse_rows(elemname: str, text: str) -> Optional[List[List[Any]]]:
     return rows
 
 
+#: 主档下拉行的前导三列 `[id, code, name]`；后面是 extra。
+ROW_LEAD = 3
+
 #: 车型下拉行（`txtcar`）里生产年份（`txtmanuyear`）的位置：行形 `[id, code, name, extra...]`，
 #: 生产年份是 extra 第 10 项（`client_ops` 填订车单时同一顺序）。
 CAR_MANUYEAR_EXTRA = 10
+CAR_MANUYEAR_COLUMN = ROW_LEAD + CAR_MANUYEAR_EXTRA
+
+#: 订车确认卡「车型规格」读的列号 → 语言包标签名（列号照老产品，真机勘察来的）。
+CAR_DETAIL_COLUMNS = (
+    (4, "brand"),
+    (6, "type"),
+    (8, "desc"),
+    (10, "grade"),
+    (12, "gear"),
+    (CAR_MANUYEAR_COLUMN, "year"),
+    (15, "engine"),
+    (16, "price"),
+)
+
+#: 会话快照里车型行要留的列数：**所有**读快照车型行的函数用到的最后一列 + 1。
+#: 2026-12-11 ris：快照只留 3 列，`car_manuyear` 永远读空，主档有年份的车型也被问年份；
+#: 规格卡同样一直空着。新增读后面列的函数时把列号加进来（`tests/test_dms_snapshot_row_widths.py` 守着）。
+CAR_ROW_WIDTH = max(CAR_MANUYEAR_COLUMN, *(index for index, _ in CAR_DETAIL_COLUMNS)) + 1
 
 
 def car_manuyear(row: Optional[list]) -> str:
     """车型下拉行里的生产年份；没有这一列或为空返回 ""。"""
-    index = 3 + CAR_MANUYEAR_EXTRA
+    index = CAR_MANUYEAR_COLUMN
     return str(row[index]).strip() if row and len(row) > index and row[index] is not None else ""
 
 

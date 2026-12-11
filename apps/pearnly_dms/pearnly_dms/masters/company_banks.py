@@ -43,6 +43,10 @@ PAYMENT_BANK_MASTERS = {
 # 目录权威为空时**允许手工填名称**的那几类（收款账户 company_banks 不在其中）。
 MANUAL_BANK_KEYS = ("source_banks", "cheque_banks", "cashier_banks", "card_banks")
 
+#: 银行目录行形 `[id, code, name, branch, account]`（`normalize_company_bank_rows` 产出、
+#: `company_bank_label` 读到最后一列）；会话快照按这个宽度保留。
+BANK_ROW_WIDTH = 5
+
 # 支付渠道 → 它用的银行目录。
 PAYMENT_CHANNEL_BANKS = {
     "cheque": "cheque_banks",
@@ -177,7 +181,7 @@ def normalize_company_bank_rows(rows: Iterable[Any]) -> List[list]:
             details = [str(value or "").strip() for value in values[1:]]
         if not bank_id:
             continue
-        out.append([bank_id, *(details + ["", "", "", ""])[:4]])
+        out.append([bank_id, *(details + [""] * (BANK_ROW_WIDTH - 1))[:BANK_ROW_WIDTH - 1]])
     return sort_bank_rows(out)
 
 

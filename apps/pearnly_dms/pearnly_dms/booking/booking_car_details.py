@@ -16,18 +16,10 @@ from __future__ import annotations
 from typing import Any, Dict, List, Tuple
 
 from pearnly_dms.line.cards import _kv_row, _t
+from pearnly_dms.masters.master_rows import CAR_DETAIL_COLUMNS
 
-# 车型主档行的列号 → 语言包里的标签名（列号照老产品，真机勘察来的）。
-_FIELD_NAMES: Tuple[Tuple[int, str], ...] = (
-    (4, "brand"),
-    (6, "type"),
-    (8, "desc"),
-    (10, "grade"),
-    (12, "gear"),
-    (13, "year"),
-    (15, "engine"),
-    (16, "price"),
-)
+# 车型主档行的列号 → 语言包里的标签名：与会话快照行宽同一份定义（`master_rows`）。
+_FIELD_NAMES: Tuple[Tuple[int, str], ...] = CAR_DETAIL_COLUMNS
 
 
 def rows(qa: Dict[str, Any]) -> List[Dict[str, Any]]:

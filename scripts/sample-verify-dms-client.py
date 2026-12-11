@@ -582,6 +582,11 @@ def main():
           ok and "ERR_DMS_ADVISOR_UNMATCHED" in detail, detail)
     # 生产年份：车型主档有就用主档的；没有用员工在 LINE 填的；两者都没有不发出去（DMS 原生表单为空就拦）
     check("生产年份取车型主档", data.get("txtmanuyear") == "2026", data.get("txtmanuyear"))
+    # 主档有年份、会话里又残留员工填的另一个年份（2026-12-11 ris URD10 填 2027）：以主档为准
+    both = DMSBookingPayload(advisor=_ref("7", "สมชาย", ("0812345678",)), **base_payload, manuyear="2027")
+    data_both = {}
+    cl_po._apply_booking_form_fields(data_both, customer_id="77", booking=both, card=card)
+    check("主档与员工填的不一致 → 以主档为准", data_both.get("txtmanuyear") == "2026", data_both.get("txtmanuyear"))
     no_year_car = _ref("3", "Camry", ("",) * 11)
     typed = DMSBookingPayload(advisor=_ref("7", "สมชาย", ("0812345678",)),
                               **{**base_payload, "car": no_year_car}, manuyear="2025")

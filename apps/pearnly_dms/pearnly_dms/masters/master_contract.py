@@ -19,9 +19,9 @@ import json
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional
 
-from pearnly_dms.masters.company_banks import PAYMENT_CHANNEL_BANKS, company_bank_label
+from pearnly_dms.masters.company_banks import BANK_ROW_WIDTH, PAYMENT_CHANNEL_BANKS, company_bank_label
 from pearnly_dms.booking.conversation.qa_util import car_label, find_row, row_name
-from pearnly_dms.masters.master_rows import car_manuyear, valid_manuyear
+from pearnly_dms.masters.master_rows import CAR_ROW_WIDTH, ROW_LEAD, car_manuyear, valid_manuyear
 
 SNAPSHOT_KEYS = (
     "place_books",
@@ -36,7 +36,19 @@ REQUIRED_NONEMPTY_KEYS = frozenset(SNAPSHOT_KEYS[:-1])
 #: 重试也不会好（2026-10 录制实测）。目录**为空是合法的**（DMS 没设这类银行）：
 #: 那一笔改为手工填银行名称（`booking_qa_transfer.prepare_channel_bank_step`）。
 CHANNEL_BANK_KEYS = tuple(dict.fromkeys(PAYMENT_CHANNEL_BANKS.values()))
-_ROW_WIDTHS = {"company_banks": 5}
+#: 会话快照每类主档行保留的列数。**按读取方的列号常量算，不写死**：逐问各步、确认卡、
+#: 复核读的都是这份快照，少留一列，读那一列的函数就永远读空（2026-12-11 ris：车型只留 3 列，
+#: 主档有年份也被问年份）。没登记的键只留 `[id, code, name]`。
+_ROW_WIDTHS = {
+    "cars": CAR_ROW_WIDTH,
+    "company_banks": BANK_ROW_WIDTH,
+    **{key: BANK_ROW_WIDTH for key in CHANNEL_BANK_KEYS},
+}
+
+
+def snapshot_row_width(key: str) -> int:
+    """快照里 `key` 这类主档行保留的列数（颜色等未登记的为前导三列）。"""
+    return _ROW_WIDTHS.get(key, ROW_LEAD)
 
 # 逐问的答案项 → 主档键 / 标签键 / 取标签的函数
 _ANSWER_SPECS = (
@@ -61,7 +73,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _compact(rows: Iterable[list], width: int = 3) -> List[list]:
+def _compact(rows: Iterable[list], width: int = ROW_LEAD) -> List[list]:
     """行只留前 `width` 列（够比对/显示就行），并丢掉没有 id 的脏行。"""
     compact = []
     for row in rows or []:
@@ -96,7 +108,7 @@ def build_snapshot(
         source = masters.get(key)
         if not isinstance(source, list):
             raise MasterSyncError("ERR_DMS_MASTER_UNAVAILABLE", key)
-        rows[key] = _compact(source, _ROW_WIDTHS.get(key, 3))
+        rows[key] = _compact(source, snapshot_row_width(key))
         if require_nonempty and key in REQUIRED_NONEMPTY_KEYS and not rows[key]:
             raise MasterSyncError("ERR_DMS_MASTER_EMPTY", key)
     # 渠道银行目录是可选列：主档里没有这一键（取不到）就不进快照，`snapshot_rows` 照旧报
@@ -104,7 +116,7 @@ def build_snapshot(
     for key in CHANNEL_BANK_KEYS:
         source = masters.get(key)
         if isinstance(source, list):
-            rows[key] = _compact(source)
+            rows[key] = _compact(source, snapshot_row_width(key))
     return {
         "version": _version(rows),
         "captured_at": captured_at or _now(),
@@ -125,7 +137,7 @@ def snapshot_rows(snapshot: Dict[str, Any], key: str) -> List[list]:
 
 
 def build_paint_snapshot(car_id: str, rows: List[list], *, metadata=None) -> Dict[str, Any]:
-    compact = _compact(rows)
+    compact = _compact(rows, snapshot_row_width("paints"))
     if not compact:
         raise MasterSyncError("ERR_DMS_MASTER_EMPTY", "paints")
     payload = {"car_id": str(car_id), "rows": compact}
