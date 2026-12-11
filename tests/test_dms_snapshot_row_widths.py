@@ -44,7 +44,7 @@ SNAPSHOT_CONSUMERS = {
     "masters/master_contract.py",
 }
 _CONSUMER_PATTERN = re.compile(
-    r"master_snapshot\"|snapshot_rows\(|paint_snapshots|booking_qa_sync\.masters\(|booking_qa_sync\.paints\("
+    r"master_snapshot[\"']|snapshot_rows\(|paint_snapshots|booking_qa_sync\.(?:masters|paints)\b"
     r"|\bmasters\((?:tenant_id, )?line_user_id"
 )
 
