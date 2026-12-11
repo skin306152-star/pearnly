@@ -338,6 +338,31 @@ class ManufactureYearTests(Isolated):
         qa["answers"]["car"] = {"id": "1"}
         self.assertIn(contract.reconcile(qa, {**masters, "cars": [self.WITH_YEAR]}, paints)["status"], {"ok", "changed"})
 
+    def test_the_confirm_check_notices_changed_car_details(self):
+        # 老产品同款（501589f0）：选车后车型规格变了（价格、等级…）→ changed，重发确认卡再确认。
+        contract = importlib.import_module("pearnly_dms.masters.master_contract")
+        qa = self.pick("1")
+        qa.update(advisor={"id": "7", "name": "Somchai"})
+        qa["answers"].update(paint={"id": "P1", "name": "White"}, place={"id": "1", "name": "Place"},
+                             term={"id": "1", "name": "Term"}, regis={"id": "1", "name": "Regis"})
+        masters = {"advisors": [["7", "S07", "Somchai"]], "place_books": [["1", "P", "Place"]],
+                   "term_sales": [["1", "T", "Term"]], "regis_behalfs": [["1", "R", "Regis"]],
+                   "company_banks": [], "cars": [list(self.WITH_YEAR), list(self.NO_YEAR)]}
+        paints = [["P1", "", "White"]]
+        same = contract.reconcile(qa, masters, paints)
+        self.assertEqual((same["status"], same["changes"]), ("ok", []))
+        repriced = list(self.WITH_YEAR)
+        repriced[16] = "950,000"
+        changed = contract.reconcile(same["qa"], {**masters, "cars": [repriced, list(self.NO_YEAR)]}, paints)
+        self.assertEqual(changed["status"], "changed")
+        self.assertEqual([c["field"] for c in changed["changes"]], ["car_details"])
+        self.assertEqual(changed["qa"]["master_snapshot"]["rows"]["cars"][0][16], "950,000", "the card shows the new value")
+        again = contract.reconcile(changed["qa"], {**masters, "cars": [repriced, list(self.NO_YEAR)]}, paints)
+        self.assertEqual(again["status"], "ok", "confirming the resent card goes through")
+        legacy = dict(same["qa"], master_snapshot={"rows": {"cars": [["1", "C1", "Car one"]]}})
+        self.assertEqual(contract.reconcile(legacy, {**masters, "cars": [repriced]}, paints)["status"], "ok",
+                         "a 3-column snapshot saved before this fix has no specs to compare")
+
     def test_the_review_card_shows_the_typed_year(self):
         self.stub("pearnly_dms.line.cards", _kv_row=lambda label, value: (label, value), _t=lambda key: key)
         details = importlib.import_module("pearnly_dms.booking.booking_car_details")

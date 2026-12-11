@@ -43,3 +43,4 @@ pearnly_core:DMS booking defaults (JSON): model, colour, branch, team, delivery 
 assistant:OPERATOR.placeholder	R-TALK	这次要处理哪些单据？	代录工作区输入框占位，主会话定稿用词（设计稿 SgtxECheQE4e6gtF1G4WKW，10-27 任务书）
 assistant:OPERATOR.state.attention	R-TALK	需要你处理	代录任务状态，主会话定稿用词（同 Claude 的 Needs you，10-27 任务书）
 assistant:ASK.recommended	R-PAREN	{x} (推荐)	用户 11-05 要求提问卡片 1:1 照 Claude Code 原生卡片，推荐项名后带 (推荐)
+pearnly_dms:dms.card.qa.TXT_ASK_MANUYEAR	R-PAREN	该车型缺少生产年份，请输入生产年份（例如：2026）	用户 12-11 在主会话定稿问年份句：括号里给年份示例（泰文写佛历 2569），员工照例子输入，见 docs/work/2026-12-11-dms-manuyear-snapshot-width.md
