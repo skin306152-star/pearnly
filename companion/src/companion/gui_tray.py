@@ -130,6 +130,13 @@ def _store_updates() -> bool:
     return package_identity.packaged()
 
 
+def _leftovers_before_update() -> str:
+    """自动更新启动安装包前处理遗留的写入撤销日志（``shared_write.before_update``），回没处理完的原因。"""
+    from . import shared_write
+
+    return shared_write.before_update()
+
+
 UPDATE_TAG = "update"  # 有新版 / 正在下载 / 更新失败：同一个 tag，通知中心里只留最新一条
 
 
@@ -190,7 +197,8 @@ class TrayApp(QObject):
         self._auto_update = AutoUpdate(
             busy=self._busy, stop_work=self._stop_for_update, work_stopped=self._work_stopped,
             resume_work=self._resume_after_update, start_download=self._start_download,
-            install=self._install_update, memory=UpdateMemory(state_file()), exists=os.path.isfile)
+            install=self._install_update, memory=UpdateMemory(state_file()), exists=os.path.isfile,
+            leftovers=_leftovers_before_update)
         self._auto_timer = QTimer()
         self._auto_timer.timeout.connect(self._auto_update_tick)
         # 新版本由服务端随心跳回复带来（worker._offer_update，用户 2026-10-09：不要定时任务做更新检查）；

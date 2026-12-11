@@ -6,7 +6,8 @@
 
 1. 后台下载安装包（不影响正在干的活；失败隔 10 分钟再试）；
 2. 等所有连接都不在推送、不在等账套锁、不在扫账套（``busy()`` 为假）；
-3. 让取任务线程与文件夹自动录入线程协作停下（做完手上那一步才停），两边都停稳；
+3. 让取任务线程与文件夹自动录入线程协作停下（做完手上那一步才停），两边都停稳；再处理遗留的写入撤销日志（``shared_write.before_update``），
+   没处理完就不装、恢复工作、10 分钟后再试（12-11 ADR-029 退回标准：安装包可能是不认识这些日志的旧版）；
 4. 静默安装 → 安装器关旧进程、装新版、自启。安装包**只启动一次**：启动失败、安装包自己退出了而本进程还在、或
    5 分钟后本进程还没被安装器关掉，都算这次没装上 —— 恢复工作，同一版本按 ``retry_delay`` 退避再试（第 1 次隔一天，
    之后翻倍，最多隔 7 天；2026-10-08：以前这里每 2 秒重新启动一次安装包，被拦的电脑上不停弹 Windows 安全提示，
@@ -31,6 +32,7 @@ RETRY_SECONDS = 600  # 下载失败后隔多久再下
 INSTALL_TIMEOUT_SECONDS = 300  # 安装包启动后这么久本进程还在 = 没装上
 INSTALL_RETRY_SECONDS = 24 * 3600  # 没装上的同一版本第一次隔多久再试
 INSTALL_RETRY_MAX_SECONDS = 7 * 24 * 3600  # 之后每次翻倍，最多隔这么久
+LEFTOVER_RETRY_SECONDS = 600  # 遗留的写入撤销日志没处理完：恢复工作，隔这么久再停手重试（ADR-029 退回标准）
 
 log = get_logger(__name__)
 
@@ -45,7 +47,7 @@ class AutoUpdate:
                  work_stopped: Callable[[], bool], resume_work: Callable[[], None],
                  start_download: Callable[[str, str], None], install: Callable[[str], None],
                  clock: Callable[[], float] = time.time, memory: Optional[UpdateMemory] = None,
-                 exists: Callable[[str], bool] = lambda path: True) -> None:
+                 exists: Callable[[str], bool] = lambda path: True, leftovers: Callable[[], str] = lambda: "") -> None:
         self._busy = busy
         self._stop_work = stop_work
         self._work_stopped = work_stopped
@@ -54,6 +56,11 @@ class AutoUpdate:
         self._install = install
         self._clock = clock
         self._exists = exists   # 下好的安装包还在不在（隔了一天，系统清理可能删了临时文件）
+        # 停稳之后、启动安装包之前处理遗留的写入撤销日志，回没处理完的原因（空 = 可以装；``shared_write.before_update``）。
+        # 安装包可能是退回包，旧版不认识这些日志（ADR-029 退回标准，12-11）
+        self._leftovers = leftovers
+        self.leftover_at = 0.0
+        self.leftover_reason = ""
         self.memory = memory if memory is not None else UpdateMemory(None, publish=False)
         self.pending: Optional[tuple[str, str]] = None
         self.path: Optional[str] = None
@@ -118,6 +125,26 @@ class AutoUpdate:
         self._resume_work()
         return state
 
+    def _check_leftovers(self) -> str:
+        try:
+            return str(self._leftovers() or "")
+        except Exception as error:  # noqa: BLE001 — 查不了就当没处理完，不冒险装
+            return f"leftover check failed: {error!r}"
+
+    def _wait_for_leftovers(self, reason: str) -> str:
+        """遗留的写入撤销日志没处理完：这次不装，恢复工作，隔 ``LEFTOVER_RETRY_SECONDS`` 再停手重试；原因变了才记警告（每次都记一行
+        信息），日志里查得到为什么一直没更新。不记成「没装上」（不进退避、界面不显示更新失败）。"""
+        version = self.path_version or (self.pending[0] if self.pending else "")
+        self.stopping, self.leftover_at = False, self._clock()
+        if reason != self.leftover_reason:
+            log.warning("自动更新 v%s 暂不安装：遗留的写入撤销日志还没处理完（%s）；%d 分钟后再试", version, reason,
+                        LEFTOVER_RETRY_SECONDS // 60)
+        else:
+            log.info("自动更新 v%s 仍在等遗留的写入撤销日志处理完：%s", version, reason)
+        self.leftover_reason = reason
+        self._resume_work()
+        return "leftovers"
+
     def _installer_gone(self) -> bool:
         poll = getattr(self.installer, "poll", None)
         try:
@@ -176,6 +203,9 @@ class AutoUpdate:
                 return "installing"
             if not self._work_stopped():
                 return "stopping"
+            reason = self._check_leftovers()
+            if reason:
+                return self._wait_for_leftovers(reason)
             # 先记下「启动了安装包」再启动：安装器随时会关掉本进程，重开后还是旧版本就知道这次没装上
             self._installing = self.path_version or self.pending[0]
             self.memory.attempt(self._installing, self._clock())
@@ -187,6 +217,8 @@ class AutoUpdate:
             return "installing"
         if self._waiting_retry():
             return "waiting_retry"
+        if self.leftover_at and self._clock() - self.leftover_at < LEFTOVER_RETRY_SECONDS:
+            return "leftovers"
         if self._busy():
             return "busy"
         self.stopping = True

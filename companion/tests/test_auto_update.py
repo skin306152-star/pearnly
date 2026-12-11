@@ -181,3 +181,68 @@ def test_state_shows_a_failed_download_until_the_retry():
     assert box.flow.state() == ("failed", "1.4.0")
     box.now += RETRY_SECONDS + 1
     assert box.flow.state() == ("found", "1.4.0")
+
+
+# ── 遗留的写入撤销日志（12-11 ADR-029 退回标准）：停稳之后、启动安装包之前处理；没处理完不装 ──────────────────────────────
+
+
+def _ready_box(leftovers):
+    box = Box()
+    box.flow._leftovers = leftovers
+    box.flow.offer("1.12.90", "/x.exe")
+    box.flow.tick()
+    box.flow.downloaded("C:/setup.exe")
+    assert box.flow.tick() == "stopping"
+    box.stopped = True
+    return box
+
+
+def test_unresolved_leftovers_keep_the_installer_from_starting_and_resume_work(caplog):
+    from src.companion.auto_update import LEFTOVER_RETRY_SECONDS
+
+    reasons = ["pearnly-apply-1 D:/BOOK: not undone (account set locked by another computer, or unreadable)"]
+    box = _ready_box(lambda: reasons[0])
+    with caplog.at_level("INFO"):
+        assert box.flow.tick() == "leftovers"
+    assert ("install", "C:/setup.exe") not in box.calls and box.calls[-1] == "resume"
+    assert box.flow.stopping is False and box.flow.state() == ("ready", "1.12.90")   # 不显示「更新失败」
+    assert any("暂不安装" in r.getMessage() and "pearnly-apply-1" in r.getMessage() and r.levelname == "WARNING"
+               for r in caplog.records)
+    box.stopped = False
+    box.now += 60
+    assert box.flow.tick() == "leftovers"   # 10 分钟内不再停手
+    box.now += LEFTOVER_RETRY_SECONDS
+    caplog.clear()
+    with caplog.at_level("INFO"):
+        assert box.flow.tick() == "stopping"
+        box.stopped = True
+        assert box.flow.tick() == "leftovers"   # 还没处理完：原因没变只记一行信息
+    assert not [r for r in caplog.records if r.levelname == "WARNING"] and box.flow.leftover_reason == reasons[0]
+    reasons[0] = ""
+    box.now += LEFTOVER_RETRY_SECONDS + 1
+    box.stopped = False
+    assert box.flow.tick() == "stopping"
+    box.stopped = True
+    assert box.flow.tick() == "installing" and box.calls[-1] == ("install", "C:/setup.exe")
+
+
+def test_a_leftover_check_that_fails_counts_as_not_done():
+    def broken():
+        raise OSError("temp unreadable")
+
+    box = _ready_box(broken)
+    assert box.flow.tick() == "leftovers"
+    assert "leftover check failed" in box.flow.leftover_reason and ("install", "C:/setup.exe") not in box.calls
+
+
+def test_the_leftover_check_runs_only_after_work_has_stopped():
+    seen = []
+    box = Box()
+    box.flow._leftovers = lambda: seen.append(box.stopped) or ""
+    box.flow.offer("1.12.90", "/x.exe")
+    box.flow.tick()
+    box.flow.downloaded("C:/setup.exe")
+    box.flow.tick()          # stopping
+    box.flow.tick()          # 还没停稳
+    box.stopped = True
+    assert box.flow.tick() == "installing" and seen == [True]

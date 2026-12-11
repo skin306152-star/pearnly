@@ -424,6 +424,7 @@ _MARKERS = (COMMITTED_FILE, UNDONE_FILE)
 RUNNER_PID_FILE = "runner.pid"   # 正在跑的 runner 进程号（APPLY / UNDO 各写一次，后写的盖前的）
 LEFTOVER_PREFIX = "pearnly-apply-"
 _recovered = threading.Lock()
+_sweeping = threading.Lock()   # 启动恢复与更新前恢复不同时跑
 _kept: set = set()   # 本进程里没撤干净、留给下次启动的目录：本进程内不再撤第二次
 
 
@@ -514,10 +515,50 @@ def recover_leftovers(*, min_age: float = 60.0) -> List[str]:
 
     这种单没回执，服务端会再派、重写一张；不撤就会在账套里留半张或多一张（主会话 12-04 第②条）。持账套写者锁做（锁不到 = 别的
     电脑正写，留到下次启动），撤完删目录。读回无误的写入目录在 :meth:`Applied.close` 时已删，不会被误撤。回处理过的账套说明。"""
-    from .account_write_lock import Busy, held
-
     if not _recovered.acquire(blocking=False):   # 一个进程只做一次（几条拉取循环同时启动时只第一条做）
         return []
+    with _sweeping:
+        return _recover(min_age)
+
+
+def before_update() -> str:
+    """更新器启动安装包之前（ADR-029 退回标准，12-11）：先把遗留的撤销日志处理掉，再回还没处理完的原因（空串 = 可以装）。
+
+    为什么：安装包可能是退回包（上一版的代码），旧版不认识这些日志、不会撤，退回期间服务端重发会多写一张或回没提交的单号。
+    只在取任务、文件夹、按需请求线程都停稳之后调（``auto_update`` 停手之后、启动安装包之前），这时本进程没有在写的单，所有遗留
+    目录都是上次断电 / 被杀 / 撤回没完成留下的。标 ``manual`` 的（行号已移、要人核对）、旧版本留下认不出账套的不拦——退回不会让它们
+    更糟；其余撤不掉的（别的电脑正写这本账套、上次的 runner 还在跑、撤回失败）都拦，原因写进日志，过一会儿再试。"""
+    with _sweeping:
+        _recover(0.0)
+        return "; ".join(unresolved_leftovers())
+
+
+def unresolved_leftovers() -> List[str]:
+    """还要撤、没撤掉的遗留撤销日志：每个一句「目录名 账套: 原因」。判据同启动恢复：有账套记录、有撤销日志、没有提交 / 已撤 /
+    转人工标记。"""
+    out = []
+    for folder in sorted(Path(tempfile.gettempdir()).glob(LEFTOVER_PREFIX + "*")):
+        try:
+            if not folder.is_dir() or not (folder / ACCOUNT_FILE).is_file() or not (folder / "undo.txt").exists():
+                continue
+            if (folder / MANUAL_FILE).exists() or any((folder / name).exists() for name in _MARKERS):
+                continue
+            account = (folder / ACCOUNT_FILE).read_text(encoding="utf-8").strip()
+            if _runner_alive(folder):
+                why = "runner still running"
+            elif str(folder) in _kept:
+                why = "undo did not finish in this run"
+            else:
+                why = "not undone (account set locked by another computer, or unreadable)"
+            out.append(f"{folder.name} {account}: {why}")
+        except Exception as error:  # noqa: BLE001 — 读不了的也算没处理完，照实报
+            out.append(f"{folder.name}: unreadable ({error!r})")
+    return out
+
+
+def _recover(min_age: float) -> List[str]:
+    from .account_write_lock import Busy, held
+
     out = []
     try:
         root = Path(tempfile.gettempdir())
