@@ -437,6 +437,7 @@ This customer already exists and the data matches,この顧客はすでに登録
 This item has expired. Please start again.,有効期限が切れました。もう一度やり直してください。
 This item has expired. Type menu to search again,有効期限が切れました。メニュー と入力して検索し直してください
 This menu is not available in the first release. Please choose 1 Sales records,このメニューは初版ではまだ使えません。「1 販売記録」を選んでください
+This model has no model year. Type it (e.g. 2026),この車種には年式がありません。入力してください（例：2026）
 This model has no model year. Type the model year (e.g. 2026),この車種には年式がありません。年式を入力してください（例：2026）
 This month Top 10,今月 Top 10
 This month Top 20,今月 Top 20
@@ -688,7 +689,7 @@ dms.card.qa.TXT_ASK_CARD_REF_MANUAL,銀行名 | カードの種類 を入力（�
 dms.card.qa.TXT_ASK_CHEQUE_REF,小切手番号 | 小切手帳番号 を入力（例：123456 | 01）
 dms.card.qa.TXT_ASK_CHEQUE_REF_MANUAL,小切手番号 | 小切手帳番号 | 銀行名 を入力（例：123456 | 01 | KBank）
 dms.card.qa.TXT_ASK_DATE,納車予定日 — ボタンを押して日付を選択
-dms.card.qa.TXT_ASK_MANUYEAR,この車種には年式がありません。年式を入力してください（例：2026）
+dms.card.qa.TXT_ASK_MANUYEAR,この車種には年式がありません。入力してください（例：2026）
 dms.card.qa.TXT_ASK_MORE,ほかの支払方法はありますか？
 dms.card.qa.TXT_ASK_OTHER_REF,支払方法の詳細 — 入力してください
 dms.card.qa.TXT_ASK_PAINT,{car} の色を選択

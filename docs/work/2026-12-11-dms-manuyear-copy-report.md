@@ -1,15 +1,15 @@
-界面文案闸门：基线 2c8e640a → e0126de3（工作树，含未提交）
-  新增 0 · 改动 1 · 删除 0 · 译文改动 0 · 移动 0 · 代码引用新增 0 · 拦截 0 · 标黄 1 · 豁免 25
-  没有拦截；标黄 1 处见 --report 清单。
+界面文案闸门：基线 2c8e640a → 8110291d（工作树，含未提交）
+  新增 0 · 改动 1 · 删除 0 · 译文改动 0 · 移动 0 · 代码引用新增 4 · 拦截 0 · 标黄 5 · 豁免 25
+  没有拦截；标黄 5 处见 --report 清单。
 
-## 界面文案清单 基线 2c8e640a → e0126de3（工作树，含未提交）
-新增 0 · 改动 1（已登记 1 / 未登记 0）· 删除 0 · 译文改动 0 · 移动 0 · 拦截 0 · 标黄 1 · 豁免 25（本次 +1，失效 0）
+## 界面文案清单 基线 2c8e640a → 8110291d（工作树，含未提交）
+新增 0 · 改动 1（已登记 1 / 未登记 0）· 删除 0 · 译文改动 0 · 移动 0 · 拦截 0 · 标黄 5 · 豁免 25（本次 +1，失效 0）
 
 ### 1 改动已有文案（需用户先看）
 
 | 来源·键 | 角色 | 中文 旧 → 新 | English | ไทย | 日本語 | 标记 | 登记 |
 |---|---|---|---|---|---|---|---|
-| pearnly_dms·dms.card.qa.TXT_ASK_MANUYEAR | LINE 卡片 | 生产年份 — 请输入 4 位数字 → 该车型缺少生产年份，请输入生产年份（例如：2026） | Model year — type 4 digits → This model has no model year. Type the model year (e.g. 2026) | ปีที่ผลิต — กรุณาพิมพ์ตัวเลข … → รุ่นรถนี้ไม่มีปีที่ผลิต กรุณาพิมพ์ปีที่ผลิต (เช่น 2569) | 年式 — 4 桁の数字を入力してください → この車種には年式がありません。年式を入力してください（例：2026） | R-SENT | 2026-12-11 docs/work/2026-12-11-dms-manuyear-snapshot-width… |
+| pearnly_dms·dms.card.qa.TXT_ASK_MANUYEAR | LINE 卡片 | 生产年份 — 请输入 4 位数字 → 该车型缺少生产年份，请输入（例如：2026） | Model year — type 4 digits → This model has no model year. Type it (e.g. 2026) | ปีที่ผลิต — กรุณาพิมพ์ตัวเลข … → รุ่นรถนี้ไม่มีปีที่ผลิต กรุณาพิมพ์ (เช่น 2569) | 年式 — 4 桁の数字を入力してください → この車種には年式がありません。入力してください（例：2026） | R-SENT | 2026-12-11 docs/work/2026-12-11-dms-manuyear-snapshot-width… |
 
 ### 2 新增文案
 
@@ -27,6 +27,6 @@
 
 | 文件 | 范围 | 规则 / 日期 | 文案 | 原因 / 出处 |
 |---|---|---|---|---|
-| copy-approved.tsv | pearnly_dms:dms.card.qa.TXT_ASK_MANUYEAR | zh 2026-12-11 | 该车型缺少生产年份，请输入生产年份（例如：2026） | docs/work/2026-12-11-dms-manuyear-snapshot-width.md（用户 12-1… |
-| copy-exempt.tsv | pearnly_dms:dms.card.qa.TXT_ASK_MANUYEAR | R-PAREN | 该车型缺少生产年份，请输入生产年份（例如：2026） | 用户 12-11 在主会话定稿问年份句：括号里给年份示例（泰文写佛历 2569），员工照例子输入，见 docs/wor… |
+| copy-approved.tsv | pearnly_dms:dms.card.qa.TXT_ASK_MANUYEAR | zh 2026-12-11 | 该车型缺少生产年份，请输入（例如：2026） | docs/work/2026-12-11-dms-manuyear-snapshot-width.md（用户 12-1… |
+| copy-exempt.tsv | pearnly_dms:dms.card.qa.TXT_ASK_MANUYEAR | R-PAREN | 该车型缺少生产年份，请输入（例如：2026） | 用户 12-11 在主会话定稿问年份句：括号里给年份示例（泰文写佛历 2569），员工照例子输入，见 docs/wor… |
 
