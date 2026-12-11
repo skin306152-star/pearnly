@@ -40,87 +40,353 @@
   "sales": {
    "entry": "write_sale",
    "stock": true,
-   "tables": []
+   "tables": [
+    "APTRN",
+    "ARBAL",
+    "ARMAS",
+    "ARTRN",
+    "GLACC",
+    "GLBAL",
+    "GLJNL",
+    "GLJNLIT",
+    "ISACC",
+    "ISINFO",
+    "ISPRD",
+    "ISRUN",
+    "ISTAB",
+    "ISVAT",
+    "STCRD",
+    "STLOC",
+    "STMAS"
+   ]
   },
   "sales_new": {
    "entry": "write_sale",
    "stock": true,
-   "tables": []
+   "tables": [
+    "APTRN",
+    "ARBAL",
+    "ARMAS",
+    "ARTRN",
+    "GLACC",
+    "GLBAL",
+    "GLJNL",
+    "GLJNLIT",
+    "ISACC",
+    "ISINFO",
+    "ISPRD",
+    "ISRUN",
+    "ISVAT",
+    "STCRD",
+    "STMAS"
+   ]
   },
   "sales_pos": {
    "entry": "write_sale",
    "stock": true,
-   "tables": []
+   "tables": [
+    "APTRN",
+    "ARBAL",
+    "ARMAS",
+    "ARTRN",
+    "GLACC",
+    "GLBAL",
+    "GLJNL",
+    "GLJNLIT",
+    "ISINFO",
+    "ISPRD",
+    "ISRUN",
+    "ISVAT",
+    "STCRD"
+   ]
   },
   "refund": {
    "entry": "write_refund",
    "stock": true,
-   "tables": []
+   "tables": [
+    "APTRN",
+    "ARBAL",
+    "ARMAS",
+    "ARTRN",
+    "GLACC",
+    "GLBAL",
+    "GLJNL",
+    "GLJNLIT",
+    "ISACC",
+    "ISINFO",
+    "ISPRD",
+    "ISRUN",
+    "ISTAB",
+    "ISVAT",
+    "STCRD",
+    "STLOC",
+    "STMAS"
+   ]
   },
   "refund_cross_year": {
    "entry": "write_refund",
    "stock": true,
-   "tables": []
+   "tables": [
+    "APTRN",
+    "ARBAL",
+    "ARMAS",
+    "ARTRN",
+    "GLACC",
+    "GLBAL",
+    "GLJNL",
+    "GLJNLIT",
+    "ISINFO",
+    "ISPRD",
+    "ISRUN",
+    "ISTAB",
+    "ISVAT",
+    "STCRD",
+    "STLOC",
+    "STMAS"
+   ]
   },
   "purchase": {
    "entry": "write_purchase",
    "stock": true,
-   "tables": []
+   "tables": [
+    "APBAL",
+    "APMAS",
+    "APTRN",
+    "ARTRN",
+    "GLACC",
+    "GLBAL",
+    "GLJNL",
+    "GLJNLIT",
+    "ISACC",
+    "ISINFO",
+    "ISPRD",
+    "ISRUN",
+    "ISTAB",
+    "ISVAT",
+    "STCRD",
+    "STLOC",
+    "STMAS"
+   ]
   },
   "purchase_cash": {
    "entry": "write_purchase",
    "stock": true,
-   "tables": []
+   "tables": [
+    "APBAL",
+    "APMAS",
+    "APTRN",
+    "ARTRN",
+    "GLACC",
+    "GLBAL",
+    "GLJNL",
+    "GLJNLIT",
+    "ISACC",
+    "ISINFO",
+    "ISPRD",
+    "ISRUN",
+    "ISTAB",
+    "ISVAT",
+    "STCRD",
+    "STLOC",
+    "STMAS"
+   ]
   },
   "purchase_new": {
    "entry": "write_purchase",
    "stock": true,
-   "tables": []
+   "tables": [
+    "APBAL",
+    "APMAS",
+    "APTRN",
+    "ARTRN",
+    "ARTRNRM",
+    "GLACC",
+    "GLBAL",
+    "GLJNL",
+    "GLJNLIT",
+    "ISACC",
+    "ISINFO",
+    "ISPRD",
+    "ISRUN",
+    "ISTAB",
+    "ISVAT",
+    "STCRD",
+    "STLOC",
+    "STMAS"
+   ]
   },
   "receipt": {
    "entry": "write_receipt",
    "stock": false,
-   "tables": []
+   "tables": [
+    "APTRN",
+    "ARMAS",
+    "ARRCPCQ",
+    "ARRCPIT",
+    "ARTRN",
+    "BKMAS",
+    "GLACC",
+    "GLJNL",
+    "GLJNLIT",
+    "ISINFO",
+    "ISPRD",
+    "ISRUN",
+    "ISVAT",
+    "STCRD"
+   ]
   },
   "receipt_offsets": {
    "entry": "write_receipt",
    "stock": false,
-   "tables": []
+   "tables": [
+    "APTRN",
+    "ARMAS",
+    "ARRCPCQ",
+    "ARRCPIT",
+    "ARTRN",
+    "BKMAS",
+    "GLACC",
+    "GLJNL",
+    "GLJNLIT",
+    "ISINFO",
+    "ISPRD",
+    "ISRUN",
+    "ISVAT",
+    "STCRD"
+   ]
   },
   "stock_issue": {
    "entry": "write_stock_entry",
    "stock": true,
-   "tables": []
+   "tables": [
+    "APTRN",
+    "ARTRN",
+    "GLACC",
+    "GLJNL",
+    "GLJNLIT",
+    "ISINFO",
+    "ISPRD",
+    "ISRUN",
+    "ISTAB",
+    "ISVAT",
+    "STCRD",
+    "STLOC",
+    "STMAS",
+    "STTRN"
+   ]
   },
   "stock_adjust": {
    "entry": "write_stock_entry",
    "stock": true,
-   "tables": []
+   "tables": [
+    "APTRN",
+    "ARTRN",
+    "GLACC",
+    "GLBAL",
+    "GLJNL",
+    "GLJNLIT",
+    "ISACC",
+    "ISINFO",
+    "ISPRD",
+    "ISRUN",
+    "ISTAB",
+    "ISVAT",
+    "STCRD",
+    "STLOC",
+    "STMAS",
+    "STTRN"
+   ]
   },
   "stock_count": {
    "entry": "write_stock_entry",
    "stock": true,
-   "tables": []
+   "tables": [
+    "APTRN",
+    "ARTRN",
+    "GLACC",
+    "GLJNL",
+    "GLJNLIT",
+    "ISINFO",
+    "ISPRD",
+    "ISRUN",
+    "ISTAB",
+    "ISVAT",
+    "STCRD",
+    "STLOC",
+    "STMAS",
+    "STTRN"
+   ]
   },
   "stock_void": {
    "entry": "void_stock_entry",
    "stock": true,
-   "tables": []
+   "tables": [
+    "APTRN",
+    "ARTRN",
+    "GLJNL",
+    "GLJNLIT",
+    "ISINFO",
+    "ISPRD",
+    "ISVAT",
+    "STCRD",
+    "STLOC",
+    "STMAS",
+    "STTRN"
+   ]
   },
   "stock_transfer": {
    "entry": "write_transfer",
    "stock": true,
-   "tables": []
+   "tables": [
+    "APTRN",
+    "ARTRN",
+    "GLJNL",
+    "GLJNLIT",
+    "ISINFO",
+    "ISPRD",
+    "ISRUN",
+    "ISTAB",
+    "ISVAT",
+    "STCRD",
+    "STLOC",
+    "STMAS",
+    "STTRN"
+   ]
   },
   "stock_transfer_void": {
    "entry": "void_stock_entry",
    "stock": true,
-   "tables": []
+   "tables": [
+    "APTRN",
+    "ARTRN",
+    "GLJNL",
+    "GLJNLIT",
+    "ISINFO",
+    "ISPRD",
+    "ISVAT",
+    "STCRD",
+    "STLOC",
+    "STMAS",
+    "STTRN"
+   ]
   },
   "operator_masters": {
    "entry": "operator_prepare",
    "stock": false,
-   "tables": []
+   "tables": [
+    "APMAS",
+    "APTRN",
+    "ARMAS",
+    "ARTRN",
+    "GLACC",
+    "GLJNL",
+    "GLJNLIT",
+    "ISACC",
+    "ISINFO",
+    "ISTAB",
+    "ISVAT",
+    "STMAS"
+   ]
   }
  },
  "entries": {
@@ -147,29 +413,77 @@
   },
   "operator_readback": {
    "kind": "read",
-   "tables": [],
+   "tables": [
+    "APTRN",
+    "ARTRN",
+    "GLJNL",
+    "ISVAT",
+    "STCRD"
+   ],
    "seconds": 60,
    "why_seconds": "代录每张单存完后读回，要比 Express 存单还快"
   },
   "express_read": {
    "kind": "read",
-   "tables": [],
+   "tables": [
+    "APMAS",
+    "APTRN",
+    "ARMAS",
+    "ARTRN",
+    "GLACC",
+    "GLBAL",
+    "GLJNL",
+    "GLJNLIT",
+    "ISINFO",
+    "ISPRD",
+    "ISVAT"
+   ],
    "seconds": 900,
    "why_seconds": "按需请求的租约（request_contract.LEASE_SECONDS）：超过服务端就当这次没读成",
-   "note": "要按「科目×月」重算年初到所查月份的发生额，凭证明细必须整读（snapshot 用途，单次整读、复制途中变了只补抄变的表）；根治（发生额汇总存水位文件、只读新增行）排下一批"
+   "note": "要按「科目×月」重算年初到所查月份的发生额，凭证明细必须整读（snapshot 用途，单次整读、复制途中变了只补抄变的表）；根治（发生额汇总存水位文件、只读新增行）排下一批",
+   "copy_seconds": 240,
+   "decode_seconds": 360,
+   "copy_decode_why": "12-11 BIGA 全条件（100 Mbps）实测复制 1022 MB 110.7 秒、解码 164.8 秒；上限约取实测 2 倍，复制 + 解码不超过本入口租约 900 秒"
   },
   "account_history": {
    "kind": "read",
-   "tables": [],
+   "tables": [
+    "APMAS",
+    "APTRN",
+    "GLJNL",
+    "GLJNLIT",
+    "ISINFO"
+   ],
    "seconds": 900,
    "why_seconds": "按需请求的租约（request_contract.LEASE_SECONDS）：超过服务端就当这次没读成",
-   "note": "同 express_read：按凭证明细算科目历史，单次整读（snapshot 用途）；根治排下一批"
+   "note": "同 express_read：按凭证明细算科目历史，单次整读（snapshot 用途）；根治排下一批",
+   "copy_seconds": 120,
+   "decode_seconds": 90,
+   "copy_decode_why": "12-11 BIGA 全条件（100 Mbps）实测复制 365 MB 39.0 秒、解码 21.8 秒；上限约取实测 2 倍，复制 + 解码不超过本入口租约 900 秒"
   },
   "express_masters": {
    "kind": "read",
-   "tables": [],
+   "tables": [
+    "APMAS",
+    "APTRN",
+    "ARMAS",
+    "ARTRN",
+    "BKMAS",
+    "GLACC",
+    "GLJNL",
+    "ISACC",
+    "ISINFO",
+    "ISRUN",
+    "ISTAB",
+    "OESLM",
+    "STLOC",
+    "STMAS"
+   ],
    "seconds": 900,
-   "why_seconds": "按需请求的租约（request_contract.LEASE_SECONDS）：超过服务端就当这次没读成"
+   "why_seconds": "按需请求的租约（request_contract.LEASE_SECONDS）：超过服务端就当这次没读成",
+   "copy_seconds": 30,
+   "decode_seconds": 30,
+   "copy_decode_why": "12-11 BIGA 全条件（100 Mbps）实测复制 8.1 MB 1.1 秒、解码 1.1 秒；实测很小，上限取保底值（各 30 / 60 秒，留给更大的主档与应收表），复制 + 解码不超过本入口租约 900 秒"
   },
   "express_marks": {
    "kind": "read",
@@ -179,25 +493,45 @@
   },
   "express_doc_check": {
    "kind": "read",
-   "tables": [],
+   "tables": [
+    "ARTRN"
+   ],
    "seconds": 120,
    "why_seconds": "按需请求的租约（request_contract.LEASE_SECONDS）：超过服务端就当这次没读成"
   },
   "express_ar_open": {
    "kind": "read",
-   "tables": [],
+   "tables": [
+    "ARTRN"
+   ],
    "seconds": 180,
-   "why_seconds": "按需请求的租约（request_contract.LEASE_SECONDS）：超过服务端就当这次没读成"
+   "why_seconds": "按需请求的租约（request_contract.LEASE_SECONDS）：超过服务端就当这次没读成",
+   "copy_seconds": 60,
+   "decode_seconds": 60,
+   "copy_decode_why": "12-11 BIGA 全条件（100 Mbps）实测复制 90 MB 0.16 秒（同单内复用）、解码 5.8 秒；实测很小，上限取保底值（各 30 / 60 秒，留给更大的主档与应收表），复制 + 解码不超过本入口租约 180 秒"
   },
   "catalog_report": {
    "kind": "read",
-   "tables": [],
+   "tables": [
+    "APMAS",
+    "APTRN",
+    "ARMAS",
+    "ARTRN",
+    "GLACC",
+    "ISACC",
+    "ISINFO",
+    "ISTAB",
+    "STCRD",
+    "STMAS"
+   ],
    "seconds": 300,
    "why_seconds": "心跳级上报（每日 / 按需刷新），在后台线程，不占写账线；300 秒内交完"
   },
   "account_sets_report": {
    "kind": "read",
-   "tables": [],
+   "tables": [
+    "SCCOMP"
+   ],
    "seconds": 30
   },
   "void_stock_entry": {
