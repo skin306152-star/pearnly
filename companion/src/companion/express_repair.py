@@ -342,7 +342,8 @@ def _info(account_dir) -> dict:
             t.close()
         return {}
     try:
-        return {n.upper(): t[0][n] for n in t.field_names}
+        row = t[0]   # 只取一次：每次 t[0] 都从盘上重读这一行（ISINFO 约 500 栏，逐栏取 = 500 次往返，12-11 BIGA 计量）
+        return {n.upper(): row[n] for n in t.field_names}
     finally:
         t.close()
 

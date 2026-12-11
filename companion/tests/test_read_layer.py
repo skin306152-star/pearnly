@@ -406,3 +406,21 @@ def test_range_rows_prefetches_only_the_head_it_is_asked_to(tmp_path, metered):
         assert len(list(rows)) == 250   # 预取段之后照常逐条读完
     finally:
         t.close()
+
+
+def test_repair_reads_the_single_isinfo_row_once_not_once_per_field(tmp_path, metered):
+    """12-11 BIGA：补齐的 ``_info`` 逐栏 ``t[0][n]``，ISINFO 约 500 栏 = 498 次往返。只取一次行，往返与栏数无关。"""
+    from companion import express_repair
+
+    spec = "; ".join(f"F{i:03d} C(10)" for i in range(60))
+    t = dbf.Table(str(tmp_path / "ISINFO.DBF"), spec, dbf_type="vfp", codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    try:
+        t.append(tuple(f"v{i}" for i in range(60)))
+    finally:
+        t.close()
+    before = S.meter_snapshot()
+    info = express_repair._info(tmp_path)
+    assert info["F059"].strip() == "v59" and len(info) == 60
+    cell, = S.meter_since(before).values()
+    assert cell["reads"] <= 5, cell

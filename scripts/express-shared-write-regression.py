@@ -90,6 +90,9 @@ def one(args) -> int:
 
         out["whole_reads"] = cdx_lookup.unexpected_whole_reads()
         out["over_budget"] = S.over_budget(before) if before is not None else {}
+        # 超过预算一半的读（登记用途也列）：发版前逐个判是合理还是低效写法（12-11 主会话要求，只超预算才报漏看了半满的）
+        out["hot_reads"] = {key: cell for key, cell in (S.meter_since(before) if before is not None else {}).items()
+                            if cell["reads"] > S.READ_BUDGET_CALLS // 2 or cell["bytes"] > S.READ_BUDGET_BYTES // 2}
     if res.ok and not args.break_readback and args.runner:
         out["calsta"] = common().calsta_left(book, res.docnum, list(unmarked))
     print(json.dumps(out, ensure_ascii=False, default=str))
@@ -159,7 +162,7 @@ def check(args, book: Path, base: Path, reg, kind) -> dict:
             problems.append(f"undo: {table} live rows not restored ({reg.first_difference(before[table], after)})")
     problems += [f"undo: {text}" for text in reg.index_problems(args, undo, base / "rebuilt_undo", "")]
     return {"state": "fail" if problems else "ok", "why": "; ".join(problems[:8]), "docnum": got_new["docnum"],
-            "calsta_cells": calsta.get("cells"), "calsta_unmarked": calsta.get("unmarked")}
+            "calsta_cells": calsta.get("cells"), "calsta_unmarked": calsta.get("unmarked"), "hot_reads": got_new.get("hot_reads") or {}}
 
 
 def main(argv=None) -> int:

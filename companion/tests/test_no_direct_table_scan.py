@@ -298,6 +298,35 @@ class Flow:
                         hits.append((expr.lineno, where))
         return sorted(set(hits))
 
+    def refetches(self, rel) -> list:
+        """循环 / 推导式里按同一个下标反复取表的同一行（``{n: t[0][n] for n in t.field_names}``、``for f in names: t[0].X``）：
+        dbf 每次 ``t[i]`` 都从盘上重读这一行，网络盘上就是一次往返（12-11 BIGA：补齐读 ISINFO 约 500 栏 = 498 次）。下标用到循环变量的
+        （``t[i]`` 逐行取）不算——那归直接迭代 / 计量管。白名单模块也查（白名单只豁免迭代）。"""
+        hits = []
+        scopes = [(None, self.modules[rel])] + [(fid, node) for fid, (node, _c) in self.funcs.items() if fid[0] == rel]
+        for fid, scope in scopes:
+            ctx = (rel, self.funcs[fid][1] if fid else None, self.local.get(fid or rel, (set(), set())))
+            for node in self._own_nodes(scope):
+                if isinstance(node, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
+                    inner = self._with_comp(node, ctx)
+                    bodies = [node.key, node.value] if isinstance(node, ast.DictComp) else [node.elt]
+                    targets = {n.id for gen in node.generators for n in ast.walk(gen.target) if isinstance(n, ast.Name)}
+                elif isinstance(node, (ast.For, ast.AsyncFor, ast.While)):
+                    inner, bodies = ctx, node.body
+                    targets = {n.id for n in ast.walk(node.target) if isinstance(n, ast.Name)} if not isinstance(node, ast.While) else set()
+                else:
+                    continue
+                for body in bodies:
+                    for sub in ast.walk(body):
+                        row = sub.value if isinstance(sub, (ast.Subscript, ast.Attribute)) else None
+                        if not (isinstance(row, ast.Subscript) and not isinstance(row.slice, ast.Slice)
+                                and self.is_table(row.value, inner)):
+                            continue
+                        used = {n.id for n in ast.walk(row.slice) if isinstance(n, ast.Name)}
+                        if not used & targets:
+                            hits.append((sub.lineno, "循环里反复按下标取同一行"))
+        return sorted(set(hits))
+
     def _iterated(self, node, ctx):
         if isinstance(node, (ast.For, ast.AsyncFor)):
             yield "for", node.iter
@@ -358,6 +387,7 @@ def test_no_product_module_iterates_an_opened_table_directly():
         if Path(rel).stem in S.DIRECT_ITERATION_MODULES:
             continue
         hits += [f"{rel}:{line}: {where}" for line, where in flow.violations(rel)]
+    hits += [f"{rel}:{line}: {where}" for rel in flow.modules for line, where in flow.refetches(rel)]
     assert not hits, "直接逐行迭代读取层打开的表（改用 S.live_rows / S.all_rows / S.field_rows / S.block_rows / S.range_rows）：\n" \
         + "\n".join(hits)
 
@@ -403,3 +433,19 @@ def test_the_flow_catches_every_shape_it_is_meant_to():
     assert flow.violations("b.py"), "cross_module"
     for shape, code in PASSES.items():
         assert not _flow({"m.py": code}).violations("m.py"), shape
+        assert not _flow({"m.py": code}).refetches("m.py"), shape
+    for shape, code in REFETCH.items():
+        assert _flow({"m.py": code}).refetches("m.py"), shape
+    for shape, code in REFETCH_OK.items():
+        assert not _flow({"m.py": code}).refetches("m.py"), shape
+
+
+REFETCH = {
+    "dict_comp": "def f(d):\n    t = S.Table(d)\n    return {n: t[0][n] for n in t.field_names}\n",
+    "attr_in_loop": "def f(d, names):\n    t = S.Table(d)\n    for n in names:\n        x = t[0].DOCNUM\n",
+    "fixed_var_index": "def f(d, k):\n    t = S.Table(d)\n    return [t[k][n] for n in t.field_names]\n",
+}
+REFETCH_OK = {
+    "row_once": "def f(d):\n    t = S.Table(d)\n    row = t[0]\n    return {n: row[n] for n in t.field_names}\n",
+    "by_loop_index": "def f(d, since):\n    t = S.Table(d)\n    return [t[i]['DOCNUM'] for i in range(since, len(t))]\n",
+}
