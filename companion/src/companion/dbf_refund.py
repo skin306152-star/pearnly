@@ -243,6 +243,7 @@ def existing(account_dir, entry, docdat) -> Optional[Tuple[str, str]]:
             return None
         keys, since = docno.collect_since(account_dir, "ARTRN", _SR_PART, _sr_rows, field="DOCNUM", opened=table)
         if not isinstance(docdat, _dt.date) or _ymd(docdat) < since:   # 文件不管这么早的日期：整表读（标准答案）
+            log.info("退货判重：单据日期 %s 早于水位起点 %s，整表读 ARTRN", docdat, since)
             return _first_written(S.live_rows(table), entry, docdat)
         wanted = {f"S{_SEP}{str(entry.refund_against or '').strip()}", f"Y{_SEP}{str(entry.ref_no or '').strip()}"}
         numbers = sorted({int(key.rsplit(_SEP, 1)[1]) for key in keys if key.rsplit(_SEP, 1)[0] in wanted})

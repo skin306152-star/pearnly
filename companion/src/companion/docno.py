@@ -297,7 +297,7 @@ def _trim_days(items: Dict[str, int], since: int):
         for day in items.values():
             per_day[day] = per_day.get(day, 0) + 1
         days = sorted(per_day, reverse=True)
-        kept, count = days[0] + 1, 0
+        kept, count = days[0], 0   # 最近一天总留着（一天就超上限时宁可超一点，也不让 since 越过今天、之后每次都整表读）
         for day in days:
             if count + per_day[day] > MAX_ITEMS:
                 break

@@ -666,3 +666,11 @@ def test_an_old_unbounded_refund_set_is_dropped_on_read(tmp_path, monkeypatch):
     docno.collect_since(tmp_path, "ARTRN", "refund-sr", _reader([]), field="DOCNUM", opened=rows)
     parts = _file(tmp_path)["tables"]["ARTRN"]
     assert "set:refund-sr" not in parts and "dated:refund-sr" in parts
+
+
+def test_a_single_day_over_the_limit_keeps_that_day_instead_of_moving_since_past_it():
+    """一天的退货判重键就超过 MAX_ITEMS：留住最近这一天（略超上限），``since`` 不越过它（否则之后每次都整表读）。"""
+    items = {f"k{i}": 20261211 for i in range(docno.MAX_ITEMS + 5)}
+    items.update({"old": 20261210})
+    kept, since = docno._trim_days(items, 20250101)
+    assert since == 20261211 and len(kept) == docno.MAX_ITEMS + 5 and "old" not in kept

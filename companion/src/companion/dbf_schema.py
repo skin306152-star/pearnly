@@ -663,7 +663,7 @@ class _BlockRecord:
                 raise dbf.NotFoundError(f"Field offset {name} is not in record")
             name = fields[name]
         elif isinstance(name, slice):
-            return [self[field] for field in self._meta.fields[name]]
+            return [self[field] for field in self._meta.user_fields[name]]
         name = str(name).upper()
         if name not in self._meta.fields:
             raise dbf.FieldMissingError(name)   # 同 dbf 的 Record
