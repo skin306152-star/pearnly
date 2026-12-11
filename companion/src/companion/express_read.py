@@ -65,6 +65,7 @@ REREAD_WAIT = 5.0
 READS = 3
 # 比对源文件前后是否变过时读的表头长度（DBF 表头前 32 字节含记录数与最后修改日；网络盘上的大小与修改时间可能是缓存）。
 STAMP_HEAD = 32
+COPY_BLOCK = 4 * 1024 * 1024   # 复制快照一块 4 MB（同 ``dbf_schema.block_rows``；以前 1 MB，SMB 上多 4 倍往返）
 DOCNUMS_MAX = 2000
 DOCNUM_MAX = 20
 JOURNAL_LINES_MAX = 200_000
@@ -175,7 +176,7 @@ def _copy(source: Path, target: Path, waits, sleep) -> None:
         try:
             started = time.monotonic()
             with S.purpose("snapshot"), S.open_raw(source) as reader, open(target, "wb") as writer:
-                shutil.copyfileobj(reader, writer, 1024 * 1024)
+                shutil.copyfileobj(reader, writer, COPY_BLOCK)
             _timed("copy", time.monotonic() - started, target.stat().st_size)
             return
         except FileNotFoundError:
@@ -219,20 +220,30 @@ def _sources(account_dir, tables=TABLES) -> dict:
     return {name: (found[name], _stamp(found[name])) for name in names if name in found}
 
 
-@contextmanager
-def snapshot(account_dir, *, tables=TABLES, waits=COPY_WAITS,
-             sleep: Callable[[float], None] = time.sleep) -> Iterator[tuple]:
-    """要读的表（``tables``，含备注文件）复制到本机临时目录，给 (副本目录, 复制途中源文件变没变过)；出了 with 即删。
-    文件名一律大写（读副本时按大写找）。变过的副本可能只抄到一张单的一部分（单据有、凭证没有），由调用方决定重读。"""
-    target = Path(tempfile.mkdtemp(prefix="pearnly-readback-"))
-    try:
-        before = _sources(account_dir, tables)
-        todo = dict(before)
+class Snapshot:
+    """要读的表（``tables``，含备注文件）在本机临时目录的副本，可多次 :meth:`refresh`：每次先重取各表的戳（大小、修改时间、表头 32 字节），
+    只补抄戳与副本不同的表（12-11：借贷不平重读以前整份重抄，BIGA 一次 1 GB+，源没变时抄出来还是同一份）。文件名一律大写。"""
+
+    def __init__(self, account_dir, *, tables=TABLES, waits=COPY_WAITS, sleep: Callable[[float], None] = time.sleep):
+        self.account_dir, self.tables, self.waits, self.sleep = account_dir, tables, waits, sleep
+        self.target = Path(tempfile.mkdtemp(prefix="pearnly-readback-"))
+        self._copied: dict = {}   # 大写文件名 → 副本对应的源文件戳（只记读得到表头的）
+
+    def refresh(self) -> tuple:
+        """补抄变了的表 → (这次抄了没有, 复制途中源文件变没变过)。变过的副本可能只抄到一张单的一部分（单据有、凭证没有），由调用方
+        决定重读；变过的表不记戳，下次 :meth:`refresh` 再抄。"""
+        before = _sources(self.account_dir, self.tables)
+        for name in [name for name in self._copied if name not in before]:   # 源里没了：副本也删
+            (self.target / name).unlink(missing_ok=True)
+            self._copied.pop(name)
+        todo = {name: item for name, item in before.items() if not _same(self._copied.get(name), item[1])}
+        if not todo:
+            return False, False
         changed = True
         for _round in range(READS):
             for name, (source, _stamped) in todo.items():
-                _copy(source, target / name, waits, sleep)
-            after = _sources(account_dir, tables)
+                _copy(source, self.target / name, self.waits, self.sleep)
+            after = _sources(self.account_dir, self.tables)
             # 只补复制这一轮里变了的表（12-10：Express 存单时抢锁，以前一变就整份重抄，GLJNLIT 280 MB 抄两三遍）；没变的表与补抄后的表
             # 戳都一致 = 一份一致的快照
             todo = {name: after[name] for name in after if before.get(name, (None, None))[1] != after[name][1]}
@@ -241,9 +252,37 @@ def snapshot(account_dir, *, tables=TABLES, waits=COPY_WAITS,
                 changed = False
                 break
             before = after
-        yield target, changed
-    finally:
-        shutil.rmtree(target, ignore_errors=True)
+        self._copied = {name: item[1] for name, item in before.items() if name not in todo}
+        return True, changed
+
+    def forget(self) -> None:
+        """副本读不出（``_Unreadable``）：下次 :meth:`refresh` 整份重抄。"""
+        self._copied.clear()
+
+    def close(self) -> None:
+        shutil.rmtree(self.target, ignore_errors=True)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+        return False
+
+
+def _same(copied, stamp) -> bool:
+    """副本对应的戳与源文件此刻的戳相同（表头读不到 / 读不了的戳不算相同，照抄）。"""
+    return copied is not None and isinstance(stamp, tuple) and stamp[2] is not None and copied == stamp
+
+
+@contextmanager
+def snapshot(account_dir, *, tables=TABLES, waits=COPY_WAITS,
+             sleep: Callable[[float], None] = time.sleep) -> Iterator[tuple]:
+    """要读的表（``tables``，含备注文件）复制到本机临时目录，给 (副本目录, 复制途中源文件变没变过)；出了 with 即删。
+    文件名一律大写（读副本时按大写找）。变过的副本可能只抄到一张单的一部分（单据有、凭证没有），由调用方决定重读。"""
+    with Snapshot(account_dir, tables=tables, waits=waits, sleep=sleep) as snap:
+        _copied, changed = snap.refresh()
+        yield snap.target, changed
 
 
 @contextmanager
@@ -516,23 +555,28 @@ def read_books(cfg, params: dict, *, sleep: Callable[[float], None] = time.sleep
     docnums = _docnums(params.get("docnums"))
     folder = resolve(cfg, params.get("account_set"), params.get("account_root"))
     data = None
-    for attempt in range(READS):
-        try:
-            with snapshot(folder, sleep=sleep) as (copy, changed):
-                read = collect(copy, period, first, last, docnums)
-        except _Unreadable as error:
-            log.info("账套副本读不全，稍后重读: %s", error)
-        else:
-            data = read
-            if changed:
-                # 复制途中有人在写：副本可能只有一张单的一部分（单据、税务记录有，凭证没有），借贷照样平，只能整份重读
-                log.info("复制账套途中有表变了，稍后重读")
-                data["diagnostics"]["snapshot_changed"] = True
-            elif not data["diagnostics"]["unbalanced"] or attempt >= 1:
-                break  # 借贷不平只重读一次，仍不平照报
-        if attempt == READS - 1:
-            break
-        sleep(REREAD_WAIT)
+    # 一份副本跨几次重读：每次先重取各表戳（每表 32 字节表头），只补抄变了的表；借贷不平而源一张没变 → 重读也是同一份，直接照报（12-11）
+    with Snapshot(folder, sleep=sleep) as snap:
+        for attempt in range(READS):
+            try:
+                copied, changed = snap.refresh()
+                if data is not None and not copied and not data["diagnostics"].get("snapshot_changed"):
+                    break  # 借贷不平、源文件没变：不重抄、不重读，照报不平
+                read = collect(snap.target, period, first, last, docnums)
+            except _Unreadable as error:
+                log.info("账套副本读不全，稍后重读: %s", error)
+                snap.forget()
+            else:
+                data = read
+                if changed:
+                    # 复制途中有人在写：副本可能只有一张单的一部分（单据、税务记录有，凭证没有），借贷照样平，只能重读（只补抄变了的表）
+                    log.info("复制账套途中有表变了，稍后重读")
+                    data["diagnostics"]["snapshot_changed"] = True
+                elif not data["diagnostics"]["unbalanced"] or attempt >= 1:
+                    break  # 借贷不平只重读一次，仍不平照报
+            if attempt == READS - 1:
+                break
+            sleep(REREAD_WAIT)
     if data is None:
         raise RequestFailed("account_unreadable")
     data["account_set"] = folder.name

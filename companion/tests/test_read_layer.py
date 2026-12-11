@@ -424,3 +424,93 @@ def test_repair_reads_the_single_isinfo_row_once_not_once_per_field(tmp_path, me
     assert info["F059"].strip() == "v59" and len(info) == 60
     cell, = S.meter_since(before).values()
     assert cell["reads"] <= 5, cell
+
+
+# ── 超过 PRELOAD_MAX_BYTES 的只读表：live_rows / all_rows 按 4 MB 块读（12-11 BIGA：STCRD 147 MB 逐行读约 34 万次往返） ──────────
+
+
+def _mixed(folder: Path, rows: int) -> Path:
+    import datetime as dt
+
+    path = folder / "MIXT.DBF"
+    t = dbf.Table(str(path), "CODE C(20); DAY D; QTY N(12,2); AMT B; OK L; NAME C(40)", dbf_type="vfp", codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    try:
+        for i in range(rows):
+            t.append((f"C{i:05d}", dt.date(2026, 1, 1) + dt.timedelta(days=i % 300) if i % 7 else None,
+                      i * 1.25, i / 3.0, bool(i % 2), "ชื่อ " + str(i)))
+        for i in range(0, rows, 9):
+            dbf.delete(t[i])
+    finally:
+        t.close()
+    return path
+
+
+def _plain_rows(path):
+    t = dbf.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_ONLY)
+    try:
+        return [(dbf.recno(r), dbf.is_deleted(r), tuple(r), r.CODE, r["DAY"], r[2], len(r)) for r in t]
+    finally:
+        t.close()
+
+
+def test_a_large_read_only_table_is_read_in_blocks_by_live_rows_and_all_rows(tmp_path, metered, monkeypatch):
+    path = _mixed(tmp_path, 3000)
+    want = _plain_rows(path)
+    monkeypatch.setattr(S, "PRELOAD_MAX_BYTES", 1000)           # 测试表就当「太大不往内存搬」
+    for reader, keep in ((S.all_rows, lambda row: True), (S.live_rows, lambda row: not row[1])):
+        t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+        t.open(dbf.READ_ONLY)
+        S.BULK_READS.clear(); S.ROW_SCANS.clear()
+        before = S.meter_snapshot()
+        try:
+            got = [(dbf.recno(r), dbf.is_deleted(r), tuple(r), r.CODE, r["DAY"], r[2], len(r)) for r in reader(t)]
+        finally:
+            t.close()
+        assert got == [row for row in want if keep(row)]       # 取值、软删、行号与逐行读逐字相同
+        cell, = S.meter_since(before).values()
+        assert cell["reads"] <= 4 and S.over_budget(before) == {}   # 表头 + 一块，不是一行一次
+        assert list(S.BULK_READS) and not S.ROW_SCANS
+    t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_WRITE)                                       # 读写打开的照旧逐行（可能有没落盘的改动）
+    S.ROW_SCANS.clear()
+    try:
+        assert len(list(S.live_rows(t))) == sum(1 for row in want if not row[1]) and list(S.ROW_SCANS)
+    finally:
+        t.close()
+    S.ROW_SCANS.clear(); S.BULK_READS.clear()
+
+
+def test_block_records_behave_like_dbf_records(tmp_path):
+    path = _mixed(tmp_path, 20)
+    t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_ONLY)
+    try:
+        for plain, block in zip([t[i] for i in range(len(t))], S.block_rows(t)):
+            assert tuple(block) == tuple(plain) and block[1:3] == plain[1:3] and block[-1] == plain[-1]
+            assert block.qty == plain.qty and ("C00003" in block) == ("C00003" in plain)
+            assert bytes(block._data) == bytes(plain._data) and dbf.recno(block) == dbf.recno(plain)
+            with pytest.raises(dbf.FieldMissingError):
+                block["NOPE"]
+            with pytest.raises(dbf.FieldMissingError):
+                block.nope
+            with pytest.raises(dbf.DbfError):
+                with block:
+                    pass
+    finally:
+        t.close()
+
+
+def test_column_block_reads_give_date_columns_as_their_raw_text(tmp_path, metered):
+    path = _mixed(tmp_path, 50)
+    t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_ONLY)
+    before = S.meter_snapshot()
+    try:
+        got = [(row["CODE"], row["DAY"]) for row in S.field_rows(t, ["CODE", "DAY"])]
+    finally:
+        t.close()
+    assert got == [(row[2][0].strip(), row[4].strftime("%Y%m%d") if row[4] else "") for row in _plain_rows(path)]
+    cell, = S.meter_since(before).values()
+    assert cell["reads"] <= 4

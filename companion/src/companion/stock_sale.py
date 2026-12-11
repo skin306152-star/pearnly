@@ -213,24 +213,35 @@ def stock_accounts(account_dir: Path, acccod: str) -> Tuple[str, str]:
     采购入库侧(stock_purchase)只用得到存货科目,但同样要求 COGS 科目在位:少了它这批货
     日后卖出时结转不了成本,与其入库后才卡住,不如入库前就交会计把账套配全。
     """
-    t = S.Table(str(Path(account_dir) / "ISACC.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
-    t.open(dbf.READ_ONLY)
-    try:
-        for r in S.all_rows(t):
-            if dbf.is_deleted(r):
-                continue
-            if _gv(r, "ACCCOD") == acccod:
-                inv, cogs = _gv(r, "ACCNUM01"), _gv(r, "ACCNUM02")
-                if inv and cogs:
-                    return inv, cogs
-        for _handle, row in _pending_rows(None, "ISACC"):  # 本单随单新建的科目组（同旧写法：新行已落盘）
-            if str(row.get("ACCCOD") or "").strip() == acccod:
-                inv, cogs = str(row.get("ACCNUM01") or "").strip(), str(row.get("ACCNUM02") or "").strip()
-                if inv and cogs:
-                    return inv, cogs
-        raise StockItemNotFound(f"ISACC[{acccod}] 缺存货/COGS 科目(账套未配库存核算)")
-    finally:
-        t.close()
+    for inv, cogs in isacc_accounts(account_dir).get(acccod, ()):
+        if inv and cogs:
+            return inv, cogs
+    for _handle, row in _pending_rows(None, "ISACC"):  # 本单随单新建的科目组（同旧写法：新行已落盘）
+        if str(row.get("ACCCOD") or "").strip() == acccod:
+            inv, cogs = str(row.get("ACCNUM01") or "").strip(), str(row.get("ACCNUM02") or "").strip()
+            if inv and cogs:
+                return inv, cogs
+    raise StockItemNotFound(f"ISACC[{acccod}] 缺存货/COGS 科目(账套未配库存核算)")
+
+
+def isacc_accounts(account_dir) -> Dict[str, List[Tuple[str, str]]]:
+    """ISACC 未删行：科目组 ACCCOD → [(存货科目 ACCNUM01, 成本科目 ACCNUM02), …]（物理行序）。入口一次调用内只读一次
+    （``S.reuse_file_value``，12-11：catalog_report 每个科目组都问一遍 ``stock_accounts`` / ``stock_template.assert_group_exists``，
+    每次重开重扫 ISACC）。结果共享，不改它。"""
+    path = Path(account_dir) / "ISACC.DBF"
+
+    def build() -> Dict[str, List[Tuple[str, str]]]:
+        t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+        t.open(dbf.READ_ONLY)
+        try:
+            out: Dict[str, List[Tuple[str, str]]] = {}
+            for r in S.live_rows(t):
+                out.setdefault(_gv(r, "ACCCOD"), []).append((_gv(r, "ACCNUM01"), _gv(r, "ACCNUM02")))
+            return out
+        finally:
+            t.close()
+
+    return S.reuse_file_value(path, "isacc-accounts", build)
 
 
 def standard_cost(account_dir: Path, stkcod: str) -> float:

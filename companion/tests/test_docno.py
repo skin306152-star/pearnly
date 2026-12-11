@@ -412,6 +412,24 @@ def test_too_many_candidates_read_the_whole_table_instead_of_the_index(acct, mon
     assert writer_id.cc_written(acct, many) == {"RR690531-002"}
 
 
+def test_too_many_candidates_share_the_whole_read_with_cc_vouchers_in_one_entry_call(acct, monkeypatch):
+    """候选 > 500 的整读退路与 ``cc_vouchers`` 共用入口一次调用内的那一份（12-11：以前绕过缓存，同一请求里 ``input_vat.history``
+    再整读 GLJNL 一遍）；结论同整读。"""
+    from companion import writer_id
+
+    _cc_rows(acct)
+    monkeypatch.setattr(cdx_lookup, "find_many", lambda *a, **k: pytest.fail("index asked"))
+    scans = []
+    real = writer_id._scan_cc_vouchers
+    monkeypatch.setattr(writer_id, "_scan_cc_vouchers", lambda d: scans.append(d) or real(d))
+    many = [f"X{i:05d}" for i in range(writer_id._INDEX_MAX)] + ["RR690531-002"]
+    with S.reuse_reads():
+        assert writer_id.cc_written(acct, many) == {"RR690531-002"}
+        assert writer_id.cc_vouchers(acct) == {"RR690531-001", "RR690531-002"}
+        assert writer_id.cc_written(acct, many + ["RR690531-001"]) == {"RR690531-001", "RR690531-002"}
+    assert len(scans) == 1
+
+
 def test_an_old_file_drops_the_cc_set_on_the_next_write(acct):
     _vouchers(acct, [{"VOUCHER": "JV690531-001"}])
     assert _gl_both(acct, "JV690531-") == ("JV690531-002", "JV690531-002")
@@ -580,3 +598,71 @@ def test_two_threads_writing_keep_each_others_parts(tmp_path):
             th.join()
     tables = _file(tmp_path)["tables"]
     assert {name: tables[name]["use:t"]["n"] for name in ("APTRN", "ARTRN", "GLJNL")} == {"APTRN": 59, "ARTRN": 59, "GLJNL": 59}
+
+
+# ── 带日期的新增段收集（collect_since，12-11 退货判重） ─────────────────────────────────────────────────────────────
+
+
+def _dated_rows(days: int, per_day: int, first: _dt.date):
+    """假表（dict 的列表）：从 ``first`` 起 ``days`` 天、每天 ``per_day`` 行，值 ``V<行号>``、日期栏 ``DAY``（公历 YYYYMMDD 整数）。"""
+    out = []
+    for d in range(days):
+        day = first + _dt.timedelta(days=d)
+        for _ in range(per_day):
+            out.append({"DOCNUM": f"V{len(out) + 1:06d}", "DAY": day.year * 10000 + day.month * 100 + day.day})
+    return out
+
+
+def _reader(starts):
+    def rows_from(table, start):
+        starts.append(start)
+        for row in table[start:]:
+            yield row["DOCNUM"], row["DAY"]
+    return rows_from
+
+
+def test_collect_since_drops_whole_old_days_over_the_cap_and_moves_since(tmp_path, monkeypatch):
+    monkeypatch.setattr(docno, "_today", lambda: _dt.date(2026, 12, 11))
+    monkeypatch.setattr(docno, "MAX_ITEMS", 100)
+    rows = _dated_rows(60, 7, _dt.date(2026, 9, 1))               # 420 行 > 100
+    rows[:0] = _dated_rows(3, 2, _dt.date(2020, 1, 1))              # 窗口（今天往前 740 天）之前的不记
+    starts = []
+    items, since = docno.collect_since(tmp_path, "ARTRN", "t", _reader(starts), field="DOCNUM", opened=rows)
+    kept_days = {row["DAY"] for row in rows if row["DAY"] >= since}
+    assert starts == [0] and len(items) <= 100 and len(items) == 7 * len(kept_days)   # 整天整天地丢
+    assert items == {row["DOCNUM"] for row in rows if row["DAY"] >= since}
+    assert since == min(kept_days) and since > 20260901
+    entry = _file(tmp_path)["tables"]["ARTRN"]["dated:t"]
+    assert entry["since"] == since and entry["rows"] == len(rows) and len(entry["items"]) == len(items)
+    rows += _dated_rows(1, 3, _dt.date(2026, 12, 11))              # 新增 3 行：只读这 3 行，最早的一天再丢一整天
+    items2, since2 = docno.collect_since(tmp_path, "ARTRN", "t", _reader(starts), field="DOCNUM", opened=rows)
+    assert starts == [0, len(rows) - 3] and since2 >= since and len(items2) <= 100
+    assert items2 == {row["DOCNUM"] for row in rows if row["DAY"] >= since2}
+
+
+def test_collect_since_reseeds_when_rows_shrink_or_the_mark_row_changes(tmp_path, monkeypatch):
+    monkeypatch.setattr(docno, "_today", lambda: _dt.date(2026, 12, 11))
+    rows = _dated_rows(5, 4, _dt.date(2026, 12, 1))
+    starts = []
+    docno.collect_since(tmp_path, "ARTRN", "t", _reader(starts), field="DOCNUM", opened=rows)
+    docno.collect_since(tmp_path, "ARTRN", "t", _reader(starts), field="DOCNUM", opened=rows)
+    assert starts == [0, len(rows)]
+    fewer = rows[:-3]                                              # 行数比水位少（PACK）
+    assert docno.collect_since(tmp_path, "ARTRN", "t", _reader(starts), field="DOCNUM", opened=fewer)[0] == \
+        {row["DOCNUM"] for row in fewer}
+    assert starts[-1] == 0
+    packed = [dict(row, DOCNUM=f"P{i}") for i, row in enumerate(fewer)] + rows[-3:]   # 行数没少、水位那一行换了
+    assert docno.collect_since(tmp_path, "ARTRN", "t", _reader(starts), field="DOCNUM", opened=packed)[0] == \
+        {row["DOCNUM"] for row in packed}
+    assert starts[-1] == 0
+
+
+def test_an_old_unbounded_refund_set_is_dropped_on_read(tmp_path, monkeypatch):
+    """旧版的 ``set:refund-sr``（不分日期的全集合）读到即删，换成按日期有界的 ``dated:refund-sr``。"""
+    monkeypatch.setattr(docno, "_today", lambda: _dt.date(2026, 12, 11))
+    rows = _dated_rows(2, 2, _dt.date(2026, 12, 1))
+    (tmp_path / docno.FILE).write_text(json.dumps({"v": 1, "tables": {"ARTRN": {"set:refund-sr": {
+        "rows": 0, "tail": "", "items": ["S\tHS1\t1"]}}}}), encoding="utf-8")
+    docno.collect_since(tmp_path, "ARTRN", "refund-sr", _reader([]), field="DOCNUM", opened=rows)
+    parts = _file(tmp_path)["tables"]["ARTRN"]
+    assert "set:refund-sr" not in parts and "dated:refund-sr" in parts

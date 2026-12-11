@@ -232,13 +232,48 @@ def test_an_unbalanced_voucher_is_read_again_once_then_reported(books, monkeypat
                                         "DOCSTAT": "N"}])
     _append(books.acct / "GLJNLIT.DBF", [_line("HP690503-001", "0", D(2026, 5, 3), "52-08-00-00", "0", 10.0),
                                          _line("HP690503-001", "6", D(2026, 5, 3), "11-04-00-00", "1", 9.0)])
-    reads, sleeps = [], []
+    reads, sleeps, copies = [], [], []
     real = express_read.collect
     monkeypatch.setattr(express_read, "collect", lambda *a, **k: reads.append(1) or real(*a, **k))
+    real_copy = express_read._copy
+    monkeypatch.setattr(express_read, "_copy", lambda source, *a: copies.append(source.name.upper()) or real_copy(source, *a))
     result = express_read.read_books(_cfg(books), _params(books), sleep=sleeps.append)
     data = json.loads(gzip.decompress(result.content).decode("utf-8"))
-    assert len(reads) == 2 and sleeps == [express_read.REREAD_WAIT]
+    # 等一下再重取各表戳（每表 32 字节）：源一张没变 → 不重抄、不重读，照报不平（12-11：以前整份再抄一遍）
+    assert len(reads) == 1 and sleeps == [express_read.REREAD_WAIT]
+    assert sorted(copies) == sorted(set(copies)) and "GLJNLIT.DBF" in copies
     assert data["diagnostics"]["unbalanced"] == ["HP690503-001"]
+
+
+def test_an_unbalanced_read_whose_source_then_changes_recopies_only_the_changed_tables(books, monkeypatch):
+    """借贷不平、等的时候有人补上了另一半：重取戳后只补抄变了的表（凭证明细），其余用原副本，再读一次就平了。"""
+    _append(books.acct / "GLJNL.DBF", [{"JNLTYP": "01", "VOUDAT": D(2026, 5, 3), "VOUCHER": "HP690503-001",
+                                        "DOCSTAT": "N"}])
+    _append(books.acct / "GLJNLIT.DBF", [_line("HP690503-001", "0", D(2026, 5, 3), "52-08-00-00", "0", 10.0),
+                                         _line("HP690503-001", "6", D(2026, 5, 3), "11-04-00-00", "1", 9.0)])
+    copies, sleeps = [], []
+    real_copy = express_read._copy
+    monkeypatch.setattr(express_read, "_copy", lambda source, *a: copies.append(source.name.upper()) or real_copy(source, *a))
+
+    def wait(seconds):
+        sleeps.append(seconds)
+        copies.append("--")
+        _append(books.acct / "GLJNLIT.DBF", [_line("HP690503-001", "7", D(2026, 5, 3), "11-04-00-00", "1", 1.0)])
+
+    result = express_read.read_books(_cfg(books), _params(books), sleep=wait)
+    data = json.loads(gzip.decompress(result.content).decode("utf-8"))
+    assert sleeps == [express_read.REREAD_WAIT] and data["diagnostics"]["unbalanced"] == []
+    assert copies[copies.index("--") + 1:] == ["GLJNLIT.DBF"]
+
+
+def test_the_snapshot_copies_in_four_megabyte_blocks(books, monkeypatch):
+    import shutil
+
+    sizes = []
+    real = shutil.copyfileobj
+    monkeypatch.setattr(shutil, "copyfileobj", lambda src, dst, length=0: sizes.append(length) or real(src, dst, length))
+    _read(books)
+    assert sizes and set(sizes) == {4 * 1024 * 1024} == {express_read.COPY_BLOCK}
 
 
 def _push_sale(acct: Path, docnum: str) -> None:

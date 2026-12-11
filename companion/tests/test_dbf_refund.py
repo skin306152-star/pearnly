@@ -1031,3 +1031,146 @@ def test_the_first_seed_reads_three_columns_in_blocks_with_the_same_keys_as_row_
     entry, day = _entry(_refund()), dt.date(2026, 10, 26)
     assert dbf_refund.existing(book, entry, day) == dbf_refund._existing_scan(book, entry, day)
     assert iterated.count("ARTRN") == 1   # 只有标准答案 _existing_scan 那一次逐行读；播种走按栏快读
+
+
+# ── 判重的水位按日期有界（12-11 BIGA：退货单的键超过 2000 个就不写回，大账套每张退货都整读 ARTRN） ─────────────────────────────
+
+
+def _old_refunds(book, count: int, first: dt.date, *, match=None):
+    """直接往 ARTRN 追加 ``count`` 张历史退货单（RECTYP 5，各自不同的原单号 / 参考号），从 ``first`` 起每天 5 张；``match``：再追加一张
+    与这次退货条件全同、日期为 ``match`` 的。"""
+    table = dbf.Table(str(book / "ARTRN.DBF"), codepage=S.CODEPAGE)
+    table.open(dbf.READ_WRITE)
+    try:
+        for n in range(count):
+            table.append({"RECTYP": "5", "DOCNUM": f"SROLD{n:05d}", "DOCDAT": first + dt.timedelta(days=n // 5),
+                          "SONUM": f"HSOLD{n:05d}", "YOUREF": f"SIOLD{n:05d}", "NETAMT": 10.0, "CUSCOD": CUSTOMER})
+        if match is not None:
+            table.append({"RECTYP": "5", "DOCNUM": "SR-OLD-SAME", "DOCDAT": match, "SONUM": "HS691025-001",
+                          "YOUREF": "SI2569-000009", "NETAMT": 100.0, "CUSCOD": CUSTOMER})
+    finally:
+        table.close()
+
+
+def _artrn_reads(before):
+    got = S.meter_since(before)
+    return (sum(cell["reads"] for key, cell in got.items() if key.startswith("ARTRN@")),
+            sum(cell["bytes"] for key, cell in got.items() if key.startswith("ARTRN@")))
+
+
+def _dated(book):
+    import json
+
+    from companion import docno
+
+    return json.loads((book / docno.FILE).read_text(encoding="utf-8"))["tables"]["ARTRN"]["dated:refund-sr"]
+
+
+def test_thousands_of_old_refunds_keep_the_mark_and_the_second_check_reads_only_new_rows(book, monkeypatch):
+    """上千张历史退货（键远超 2000）：水位照样写回（只记 since 之后的日期，超了从最早的日期整天丢），第二次判重只读新增行与命中的行，
+    往返个位数；新追加一张退货下一次即认得。结论与整表读一致。"""
+    from companion import docno
+
+    monkeypatch.setattr(docno, "_today", lambda: dt.date(2026, 12, 11))
+    monkeypatch.setattr(S, "_local_copy", lambda _name: False)   # 测试账套在临时目录：照网络盘计量
+    monkeypatch.setattr(S, "SMALL_TABLE_BYTES", 1024)
+    _old_refunds(book, 1500, dt.date(2026, 1, 1))                   # 3000 个键，300 天
+    entry, day = _entry(_refund()), dt.date(2026, 10, 26)
+    before = S.meter_snapshot()
+    assert dbf_refund.existing(book, entry, day) is None            # 播种：按栏块读整表
+    seeded = _dated(book)
+    assert len(seeded["items"]) <= docno.MAX_ITEMS and seeded["since"] > 20260101
+    assert all(value >= seeded["since"] for value in seeded["items"].values())
+    first_reads, _ = _artrn_reads(before)
+    before = S.meter_snapshot()
+    assert dbf_refund.existing(book, entry, day) is None == dbf_refund._existing_scan(book, entry, day)
+    reads, _ = _artrn_reads(before)
+    before = S.meter_snapshot()
+    assert dbf_refund.existing(book, entry, day) is None
+    again, nbytes = _artrn_reads(before)
+    assert again <= 10 and again < first_reads and nbytes < (book / "ARTRN.DBF").stat().st_size // 10
+    written = _write(book, copy.deepcopy(_refund()))
+    assert written.ok and not written.skipped
+    before = S.meter_snapshot()
+    assert dbf_refund.existing(book, entry, day) == dbf_refund._existing_scan(book, entry, day) == (written.docnum, CUSTOMER)
+    assert _dated(book)["rows"] == seeded["rows"] + 1
+    assert _artrn_reads(before)[0] < reads + 20
+    assert _write(book, copy.deepcopy(_refund())).skipped
+
+
+def test_a_refund_dated_before_since_reads_the_whole_table_and_agrees_with_the_standard_answer(book, monkeypatch):
+    """本次日期早于 since（被裁掉的老日子）：整表读（标准答案），连那几天的老退货一样认出。"""
+    from companion import docno
+
+    monkeypatch.setattr(docno, "_today", lambda: dt.date(2026, 12, 11))
+    old_day = dt.date(2026, 1, 3)
+    _old_refunds(book, 1500, dt.date(2026, 1, 1), match=old_day)
+    payload = _refund()
+    payload["docdate_be"] = "690103"
+    entry = _entry(payload)
+    since = docno.collect_since(book, "ARTRN", dbf_refund._SR_PART, dbf_refund._sr_rows, field="DOCNUM")[1]
+    assert dbf_refund._ymd(old_day) < since
+    assert dbf_refund.existing(book, entry, old_day) == dbf_refund._existing_scan(book, entry, old_day) == ("SR-OLD-SAME", CUSTOMER)
+    newer = _entry(_refund())
+    assert dbf_refund.existing(book, newer, dt.date(2026, 10, 26)) is None is dbf_refund._existing_scan(book, newer, dt.date(2026, 10, 26))
+    _edit_artrn(book, "SR-OLD-SAME", _delete=True)                  # 软删：两种读法都不算
+    assert dbf_refund.existing(book, entry, old_day) is None is dbf_refund._existing_scan(book, entry, old_day)
+
+
+def test_the_dated_seed_gives_the_same_keys_and_days_as_row_reads(book):
+    """按栏块读（含日期栏 DOCDAT 原样文本）认出的键与日期，与逐行读 ``_sr_keys`` / ``record["DOCDAT"]`` 逐字相同（连软删行）。"""
+    _old_refunds(book, 30, dt.date(2026, 3, 1), match=dt.date(2026, 10, 26))
+    _edit_artrn(book, "SROLD00007", _delete=True)
+    table = dbf.Table(str(book / "ARTRN.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    table.open(dbf.READ_ONLY)
+    try:
+        by_row = [(key, dbf_refund._day_number(r["DOCDAT"])) for r in table for key in dbf_refund._sr_keys(r)]
+        assert by_row and list(dbf_refund._sr_rows(table, 0)) == by_row
+        assert list(dbf_refund._sr_rows(table, 10)) == [pair for pair in by_row if int(pair[0].rsplit("\t", 1)[1]) > 10]
+    finally:
+        table.close()
+
+
+def test_fewer_rows_or_a_pack_reseeds_the_dated_mark(book, monkeypatch):
+    """PACK（行号全变、行数变少）后水位不可信：从第 0 行整表重播，结论仍与整表读一致。"""
+    from companion import docno
+
+    monkeypatch.setattr(docno, "_today", lambda: dt.date(2026, 12, 11))
+    _old_refunds(book, 40, dt.date(2026, 10, 1))
+    entry, day = _entry(_refund()), dt.date(2026, 10, 26)
+    written = _write(book, copy.deepcopy(_refund()))
+    assert written.ok
+    assert dbf_refund.existing(book, entry, day) == (written.docnum, CUSTOMER)
+    for n in range(0, 40, 2):
+        _edit_artrn(book, f"SROLD{n:05d}", _delete=True)
+    table = dbf.Table(str(book / "ARTRN.DBF"), codepage=S.CODEPAGE)
+    table.open(dbf.READ_WRITE)
+    try:
+        table.pack()
+    finally:
+        table.close()
+    starts = []
+    real = dbf_refund._sr_rows
+    monkeypatch.setattr(dbf_refund, "_sr_rows", lambda t, start: starts.append(start) or real(t, start))
+    assert dbf_refund.existing(book, entry, day) == dbf_refund._existing_scan(book, entry, day) == (written.docnum, CUSTOMER)
+    assert starts == [0]
+
+
+def test_the_standard_answer_reads_a_large_artrn_in_blocks_with_the_same_verdict(book, monkeypatch):
+    """ARTRN 超过 64 MB（这里把上限调小）：标准答案 ``_existing_scan`` 经 ``live_rows`` 按块读，不逐行迭代表；结论（含软删不算）
+    与逐行读、与水位判重一致。"""
+    payload = _refund()
+    entry, day = _entry(payload), dt.date(2026, 10, 26)
+    written = _write(book, copy.deepcopy(payload))
+    assert written.ok
+    plain = dbf_refund._existing_scan(book, entry, day)
+    monkeypatch.setattr(S, "PRELOAD_MAX_BYTES", 1)
+    iterated = []
+    real_iter = dbf.Table.__iter__
+    monkeypatch.setattr(dbf.Table, "__iter__", lambda t: iterated.append(Path(t.filename).stem.upper()) or real_iter(t))
+    assert dbf_refund._existing_scan(book, entry, day) == plain == dbf_refund.existing(book, entry, day) == \
+        (written.docnum, CUSTOMER)
+    _edit_artrn(book, written.docnum, _delete=True)
+    iterated.clear()
+    assert dbf_refund._existing_scan(book, entry, day) is None is dbf_refund.existing(book, entry, day)
+    assert "ARTRN" not in iterated

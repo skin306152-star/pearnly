@@ -344,3 +344,28 @@ def test_the_write_check_is_the_reported_fit_for_every_group(chart, monkeypatch)
     monkeypatch.setattr(ST, "assert_usable_group", lambda d, c: calls.append(c))
     CP._fits_inventory(chart, "ST10")
     assert calls == ["ST10"]  # 上报 fit 就是调写账那一个函数，不另写一套
+
+
+def test_isacc_and_glacc_are_read_once_per_entry_call_however_many_groups(chart, monkeypatch):
+    """catalog_report 每个科目组都问 ``stock_template.assert_usable_group``（12-11 BIGA：每组都重开重扫 ISACC / GLACC）：入口一次调用内
+    两张表各只读一次，读的次数与组数无关；判据结论与不缓存时相同。"""
+    monkeypatch.setattr(S, "_local_copy", lambda _name: False)   # 测试账套在临时目录：照网络盘计量
+    plain = {c["code"]: c["fit"] for c in CP.probe_isacc_candidates(chart)}
+
+    def reads():
+        before = S.meter_snapshot()
+        with S.reuse_reads():
+            got = {c["code"]: c["fit"] for c in CP.probe_isacc_candidates(chart)}
+        meter = S.meter_since(before)
+        return got, {key: cell["reads"] for key, cell in meter.items()
+                     if key.split("@")[0] in ("ISACC", "GLACC") and "@stock_" in key}
+
+    got, few = reads()
+    assert got == plain and few
+    for i in range(12):
+        _add(chart, "ISACC", ACCTYP="S", ACCCOD=f"S{i:03d}", ACCDES=f"S{i:03d}", METHOD="A",
+             ACCNUM01="11-04-02-00", ACCNUM02="51-01-00-00" if i % 2 else "")
+    got, many = reads()
+    assert len(got) == len(plain) + 12 and many == few
+    assert got == {c["code"]: c["fit"] for c in CP.probe_isacc_candidates(chart)}
+    assert [got[f"S{i:03d}"] for i in range(3)] == [False, True, False]   # 没配成本科目的组不合格

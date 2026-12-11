@@ -216,14 +216,11 @@ def _stock_rows(account_dir, clone_fields: Iterable[str], pending: Iterable[dict
 
 
 def _isacc_inventory(account_dir, acccod: str) -> str:
-    t = _open(account_dir, "ISACC")
-    try:
-        for r in S.all_rows(t):
-            if not dbf.is_deleted(r) and _gv(r, "ACCCOD") == acccod:
-                return _gv(r, "ACCNUM01")
-        return ""
-    finally:
-        t.close()
+    """ISACC 里这个组第一条未删行的存货科目；没有回空。ISACC 入口一次调用内只读一次（``stock_sale.isacc_accounts``，12-11）。"""
+    from . import stock_sale
+
+    rows = stock_sale.isacc_accounts(account_dir).get(acccod)
+    return rows[0][0] if rows else ""
 
 
 def _account_chain(account_dir, accnum: str) -> List[Tuple[str, str, str]]:
@@ -245,29 +242,33 @@ def _account_chain(account_dir, accnum: str) -> List[Tuple[str, str, str]]:
 
 
 def _glacc_index(account_dir) -> Dict[str, Dict[str, str]]:
+    """GLACC 未删行：科目码 → {group, parent, name}。入口一次调用内只读一次（``S.reuse_file_value``，12-11：catalog_report 每个
+    科目组都重扫一遍）。结果共享，不改它。"""
     path = Path(account_dir) / "GLACC.DBF"
     if not path.is_file():
         return {}
-    t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
-    t.open(dbf.READ_ONLY)
-    try:
-        out: Dict[str, Dict[str, str]] = {}
-        for r in S.all_rows(t):
-            if dbf.is_deleted(r):
-                continue
-            num = _gv(r, "ACCNUM")
-            if num:
-                out[num] = {
-                    "group": str(_gv(r, "GROUP")),
-                    "parent": _gv(r, "PARENT"),
-                    # 两个名字列都看:泰文账套用 ACCNAM,英文科目表在 ACCNAM2
-                    "name": " ".join(
-                        x for x in (_gv(r, "ACCNAM"), _gv(r, "ACCNAM2")) if x
-                    ),
-                }
-        return out
-    finally:
-        t.close()
+
+    def build() -> Dict[str, Dict[str, str]]:
+        t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+        t.open(dbf.READ_ONLY)
+        try:
+            out: Dict[str, Dict[str, str]] = {}
+            for r in S.live_rows(t):
+                num = _gv(r, "ACCNUM")
+                if num:
+                    out[num] = {
+                        "group": str(_gv(r, "GROUP")),
+                        "parent": _gv(r, "PARENT"),
+                        # 两个名字列都看:泰文账套用 ACCNAM,英文科目表在 ACCNAM2
+                        "name": " ".join(
+                            x for x in (_gv(r, "ACCNAM"), _gv(r, "ACCNAM2")) if x
+                        ),
+                    }
+            return out
+        finally:
+            t.close()
+
+    return S.reuse_file_value(path, "glacc-index", build)
 
 
 def _looks_like_inventory(name: str) -> bool:

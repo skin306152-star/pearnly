@@ -88,6 +88,13 @@ def resolve(account_dir, *, stored: Callable[[], str] = _stored) -> str:
 def cc_vouchers(account_dir) -> set:
     """CC 写的单的全部凭证号（整表按字节快读，:func:`_scan_cc_vouchers`）：凭证头 ``GLJNL.CREBY`` 是机器标记（11-07 起单头录入人记
     Express 账户名，只能这样认，``dbf_schema.is_pearnly``）。表不在、读不了回空集合。要判断的只是某几张单时用 :func:`cc_written`。"""
+    with S.purpose("history"):   # 整表按块读凭证头（ADR-029 登记用途）；同一个入口调用里只读一遍
+        return set(_cc_vouchers_once(account_dir))
+
+
+def _cc_vouchers_once(account_dir) -> set:
+    """:func:`_scan_cc_vouchers` 在入口一次调用内只读一遍（键带 GLJNL 的大小与修改时间；:func:`cc_vouchers` 与 :func:`cc_written` 的
+    整读退路共用这一份）。结果共享，不改它。读记在调用方的用途下。"""
     import os
 
     path = Path(account_dir) / "GLJNL.DBF"
@@ -96,8 +103,7 @@ def cc_vouchers(account_dir) -> set:
         key = ("cc_vouchers", os.path.normcase(str(path)), stat.st_size, stat.st_mtime_ns)
     except OSError:
         key = ("cc_vouchers", str(account_dir), None, None)
-    with S.purpose("history"):   # 整表按块读凭证头（ADR-029 登记用途）；同一个入口调用里只读一遍
-        return set(S.reuse_value(key, lambda: _scan_cc_vouchers(account_dir)))
+    return S.reuse_value(key, lambda: _scan_cc_vouchers(account_dir))
 
 
 # 候选凭证多过这个数就整表快读（反正要读的行比整表快读还慢）；判据不变，只换读法
@@ -108,7 +114,8 @@ def cc_written(account_dir, vouchers: Iterable[str]) -> Set[str]:
     """``vouchers`` 里哪些是 CC 写的（未删的凭证头 CREBY 是机器标记）：结论同 ``cc_vouchers(account_dir) & vouchers``。
 
     按需查，不存全量集合（12-04 提速验收：存在 ``PEARNLY.DOCNO`` 里的全量集合随 CC 写的凭证一直涨，BIGB 12.5 MB 每次整份读写）：
-    按 ``GLJNL.VOUCHER`` 索引只读这几张凭证头；用不了索引、候选太多、读坏了 → 整表快读（标准答案）。"""
+    按 ``GLJNL.VOUCHER`` 索引只读这几张凭证头；用不了索引、候选太多、读坏了 → 整表快读（标准答案），与 :func:`cc_vouchers` 共用入口
+    一次调用内的那一份（12-11：以前候选 > 500 直接整读、不进缓存，同一请求里 ``input_vat`` / ``product_master`` 再整读 GLJNL 一遍）。"""
     wanted = {str(v).strip() for v in vouchers if str(v or "").strip()}
     if not wanted:
         return set()
@@ -120,7 +127,7 @@ def cc_written(account_dir, vouchers: Iterable[str]) -> Set[str]:
             found = None
         if found is not None:
             return found
-    return _scan_cc_vouchers(account_dir) & wanted
+    return _cc_vouchers_once(account_dir) & wanted
 
 
 def _cc_written_indexed(account_dir, wanted: Set[str]) -> Optional[Set[str]]:

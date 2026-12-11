@@ -65,6 +65,40 @@ class InputVatHistoryTest(unittest.TestCase):
         self._bills(("S001", "0", 7.00))
         self.assertEqual(input_vat.history(self.acct), {"S001": "NY"})
 
+    def test_cc_written_documents_are_asked_only_for_the_new_candidates(self):
+        """CC 写的单不算历史：只拿新读到的候选单号问 ``writer_id.cc_written``（几张按索引读凭证头），不整读 GLJNL 认全部 CC 凭证
+        （12-11：以前 APTRN 一有新增行就整读 GLJNL）；结论同以前（CC 写的那张不算）。"""
+        from companion import writer_id
+
+        asked = []
+        with mock.patch.object(writer_id, "cc_vouchers", side_effect=AssertionError("whole GLJNL read")), \
+                mock.patch.object(writer_id, "cc_written",
+                                  side_effect=lambda _d, docnums: asked.append(set(docnums)) or {"HP0000001"} & set(docnums)):
+            self._bills(("S001", "1", 7.00), ("S002", "0", 7.00), ("S003", "0", 0))
+            self.assertEqual(input_vat.history(self.acct), {"S001": "Y"})   # HP0000001（S002）是 CC 写的
+            self.assertEqual(asked, [{"HP0000000", "HP0000001"}])          # 没税额的那张不是候选
+            self.assertEqual(input_vat.history(self.acct), {"S001": "Y"})   # 没有新增行：不问
+            self.assertEqual(len(asked), 1)
+
+    def test_rows_are_read_in_four_megabyte_blocks_whole_rows_even_on_short_reads(self):
+        import io
+
+        from companion import service_vat
+
+        rlen, hlen, count = 1000, 64, 10000
+        body = bytes(hlen) + b"".join(bytes([65 + i % 26]) * rlen for i in range(count))
+
+        class Short(io.BytesIO):
+            def read(self, size=-1):   # 网络盘上不缓冲的句柄一次可能只回一部分
+                return super().read(min(size, 70001) if size and size > 0 else size)
+
+        got = list(service_vat.blocks(Short(body), 0, count, hlen, rlen))
+        self.assertEqual(b"".join(got), body[hlen:])
+        self.assertEqual({len(block) % rlen for block in got}, {0})
+        self.assertEqual(len(got), -(-count * rlen // (service_vat.BLOCK_BYTES // rlen * rlen)))
+        self.assertTrue(all(len(block) <= service_vat.BLOCK_BYTES for block in got) and service_vat.BLOCK_BYTES == 4 * 1024 * 1024)
+        self.assertEqual(b"".join(service_vat.blocks(Short(body), 9990, count, hlen, rlen)), body[hlen + 9990 * rlen:])
+
     def test_both_supplier_reports_carry_the_history(self):
         self._bills(("S001", "1", 7.00))
         t = dbf.Table(str(self.acct / "APMAS.DBF"), codepage=S.CODEPAGE)

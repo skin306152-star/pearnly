@@ -280,9 +280,9 @@ def over_budget(before: dict = None) -> dict:
 # 主档 ARMAS 几千行扫一遍几十秒，新建对方 / 物料要扫几遍（12-06 实测第一张新客户 + 新物料销售 115 秒）。只读打开的表在扫之前
 # 一次顺序读完整个文件放进内存（``preload``），之后逐条解析都在内存里，行号、字段、软删标记完全一样。
 SMALL_TABLE_BYTES = 512 * 1024      # 小表（配置表 ISACC / GLACC / ISINFO / ISTAB 这类）：同样一次读进内存，只是不进大表计数（ROW_SCANS / BULK_READS）
-PRELOAD_MAX_BYTES = 64 * 1024 * 1024  # 再大不往内存搬（客户机约 3.8 GB 内存）：照旧逐行扫并记一笔，让关卡看得见
-ROW_SCANS: dict = {}     # 「表@模块」→ 字节数：大表没预读、逐行扫（读写打开的、或超过 PRELOAD_MAX_BYTES）
-BULK_READS: dict = {}    # 「表@模块」→ 字节数：大表一次顺序读进内存后扫
+PRELOAD_MAX_BYTES = 64 * 1024 * 1024  # 再大不往内存搬（客户机约 3.8 GB 内存）：只读打开的改按 4 MB 块顺序读（``block_rows``，12-11）
+ROW_SCANS: dict = {}     # 「表@模块」→ 字节数：大表没预读、逐行扫（只剩读写打开的）
+BULK_READS: dict = {}    # 「表@模块」→ 字节数：大表顺序读后扫（一次读进内存，或超过 PRELOAD_MAX_BYTES 的按块读）
 # 本来就要整表扫的两类（不算违规）：发号（docno / _next_code 等要连软删行看用过的号）、补齐查漏（express_repair 只在有嫌疑时确认）
 EXPECTED_SCANS = ("docno", "express_repair")
 
@@ -346,6 +346,17 @@ def reuse_value(key: tuple, compute):
     if key not in cache:
         cache[key] = compute()
     return cache[key]
+
+
+def reuse_file_value(path, kind: str, compute):
+    """按一份表文件（路径 + 大小 + 修改时间）在入口一次调用内只算一次 ``compute()``（例：ISACC 科目组字典、GLACC 科目索引，
+    12-11：catalog_report 每个科目组都重开重扫这两张表）；取不到文件信息照常算，不在入口里照常每次算。结果是共享的，调用方不改它；
+    写盘时 :func:`reuse_clear` 清掉。"""
+    try:
+        info = os.stat(path)
+    except OSError:
+        return compute()
+    return reuse_value((kind, os.path.normcase(os.path.abspath(str(path))), info.st_size, info.st_mtime_ns), compute)
 
 
 def reuse_clear() -> None:
@@ -496,8 +507,9 @@ def unexpected_scans(counts=None) -> dict:
 def field_rows(table, fields, *, start: int = 0, stop=None, live_only: bool = False):
     """按栏快读：从表文件按块顺序读（4 MB 一块，不经 dbf 逐条 seek + read），逐行产出 ``{栏: 去两头空白的文本}``，行号区间
     ``[start, stop)``（``stop`` 缺省 = 打开时的行数，与 ``for r in table`` 一样多）；``live_only``：跳过软删行。取值与
-    ``str(record[栏] or "").strip()`` 相同（cp874、解不出的字节替换）。只认字符栏（C）：有非字符栏、或表不在文件上 → 照旧逐行
-    （``record`` 本身也能按栏取值）。大表按「表@模块」记耗时（``SCAN_SECONDS``，只记不判）。12-06：发号播种逐行扫 27 万行 216 秒。"""
+    ``str(record[栏] or "").strip()`` 相同（cp874、解不出的字节替换）。认字符栏（C）与日期栏（D：原样 8 位 ``YYYYMMDD`` 文本，空日期
+    是 ``""``；逐行读给的是 date，调用方自己归一）：有别的栏、或表不在文件上 → 照旧逐行（``record`` 本身也能按栏取值）。
+    大表按「表@模块」记耗时（``SCAN_SECONDS``，只记不判）。12-06：发号播种逐行扫 27 万行 216 秒。"""
     import struct
     import time as _time
 
@@ -507,7 +519,8 @@ def field_rows(table, fields, *, start: int = 0, stop=None, live_only: bool = Fa
     filename = getattr(meta, "filename", None)
     try:
         info = {n: table.field_info(n) for n in names}
-        plain = filename and all(str(i[0]).upper() in ("C", "67") or getattr(i[0], "name", "") == "CHAR" for i in info.values())
+        plain = filename and all(str(i[0]).upper() in ("C", "67", "D", "68") or getattr(i[0], "name", "") in ("CHAR", "DATE")
+                                 for i in info.values())
     except Exception:  # noqa: BLE001
         plain = False
     if plain and getattr(meta, "status", None) is not dbf.READ_ONLY:
@@ -557,8 +570,33 @@ def field_rows(table, fields, *, start: int = 0, stop=None, live_only: bool = Fa
         got[1] += size
 
 
+def _blocks_instead(table) -> bool:
+    """``live_rows`` / ``all_rows`` 改走按块读（:func:`block_rows`）：只读打开、在文件上、超过 ``PRELOAD_MAX_BYTES``（不往内存搬）、
+    没预读。12-11 BIGA：STCRD 147 MB 逐行读约 34 万次往返（读回、取证据、索引用不了的退路都会走到）。读写打开的表照旧逐行
+    （可能有 dbf 还没落盘的改动）。"""
+    meta = getattr(table, "_meta", None)
+    if meta is None or getattr(table, "_pearnly_preloaded", False) or getattr(meta, "status", None) is not dbf.READ_ONLY:
+        return False
+    filename = getattr(meta, "filename", None)
+    if not filename or getattr(meta, "dfd", None) is None:
+        return False
+    try:
+        size = os.path.getsize(filename)
+    except OSError:
+        return False
+    if size <= PRELOAD_MAX_BYTES:
+        return False
+    key = f"{Path(filename).stem.upper()}@{_caller()}"
+    BULK_READS[key] = BULK_READS.get(key, 0) + size
+    return True
+
+
 def all_rows(table):
-    """逐行 yield 表里全部记录（连软删行），大表先一次读进内存再扫并计数（同 ``live_rows``，12-06）。"""
+    """逐行 yield 表里全部记录（连软删行），大表先一次读进内存再扫并计数（同 ``live_rows``，12-06）；超过 ``PRELOAD_MAX_BYTES`` 的
+    只读表按 4 MB 块读（:func:`block_rows`，记录取值、软删、行号与逐行读逐字相同）。"""
+    if _blocks_instead(table):
+        yield from block_rows(table)
+        return
     _note_scan(table)
     yield from table
 
@@ -588,14 +626,44 @@ def _dbf_field():
 
 class _BlockRecord:
     """块读出来的一行：取值走 dbf 库 ``Record`` 同一条路（同一份字节、同一个按栏类型的转换函数、同样的可空位判断），所以
-    ``rec[栏]`` 与逐行读的 ``Record`` 逐字相同；``dbf.is_deleted`` / ``dbf.recno`` 照常可用。只读，不能改。"""
+    ``rec[栏]`` / ``rec.栏`` / ``rec[下标]`` / ``tuple(rec)`` 与逐行读的 ``Record`` 逐字相同；``dbf.is_deleted`` / ``dbf.recno`` /
+    ``rec._data`` 照常可用（删除位 NUL 同 dbf 记成空格）。只读，不能改（``with rec`` / 赋值都抛错）。"""
 
     __slots__ = ("_data", "_meta", "_recnum")
 
     def __init__(self, data, meta, recnum):
+        if data and data[0] == 0:   # 同 dbf ``Record``：删除位是 NUL 的当未删
+            data[0] = 0x20
         self._data, self._meta, self._recnum = data, meta, recnum
 
+    def __getattr__(self, name):
+        if name[:1] == "_":   # 内部属性（``_memos`` 等）不是栏
+            raise AttributeError(name)
+        return self[name]
+
+    def __iter__(self):
+        return (self[field] for field in self._meta.user_fields)
+
+    def __len__(self):
+        return self._meta.user_field_count
+
+    def __contains__(self, value):
+        return any(self[field] == value for field in self._meta.user_fields)
+
+    def __enter__(self):
+        raise dbf.DbfError(f"{self._meta.filename} is read only (block read)")
+
+    def __exit__(self, *exc):
+        return False
+
     def __getitem__(self, name):
+        if isinstance(name, int) and not isinstance(name, bool):
+            fields = self._meta.user_fields
+            if not -len(fields) <= name < len(fields):
+                raise dbf.NotFoundError(f"Field offset {name} is not in record")
+            name = fields[name]
+        elif isinstance(name, slice):
+            return [self[field] for field in self._meta.fields[name]]
         name = str(name).upper()
         if name not in self._meta.fields:
             raise dbf.FieldMissingError(name)   # 同 dbf 的 Record
@@ -668,8 +736,14 @@ def live_rows(table):
     反过来,「下一个可用编号是多少」必须把软删行也算上(见 _next_docnum / _next_code /
     _next_stkcod)——跳过它们就会把已删单据的号再发一次,新旧同号撞在一起。
 
-    大表先一次读进内存再扫（``preload``），并按「表@模块」计数（12-06）。
+    大表先一次读进内存再扫（``preload``），并按「表@模块」计数（12-06）；超过 ``PRELOAD_MAX_BYTES`` 的只读表按 4 MB 块读
+    （:func:`block_rows`，12-11）。
     """
+    if _blocks_instead(table):
+        for r in block_rows(table):
+            if not dbf.is_deleted(r):
+                yield r
+        return
     _note_scan(table)
     for r in table:
         if not dbf.is_deleted(r):

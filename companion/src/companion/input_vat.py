@@ -8,7 +8,8 @@
 历史：本账套 APTRN 里人在 Express 录的进货单（现购 RECTYP 1、赊购 RECTYP 3；作废的、Pearnly 写的不算），**只算有税额的**
 （VATAMT > 0，主会话 12-03：没有税额的单不算抵也不算不抵）：价格类型 FLGVAT 为 1 / 2（进项税另记，进 ภพ.30）→ 抵；其余 → 不抵。
 会计「记费用」的小票在 Express 里一般按无税录，和免税单分不开、不计入，所以实际能认出的主要是「一贯抵」。
-读法同 ``service_vat``：只读几栏的原始字节，按「账套路径 + 表头」缓存，表只往后追加时只读新增的行。
+读法同 ``service_vat``：只读几栏的原始字节（4 MB 一块），按「账套路径 + 表头」缓存，表只往后追加时只读新增的行；CC 写的单只对
+新读到的候选单查凭证头（``writer_id.cc_written``）。
 """
 from __future__ import annotations
 
@@ -19,7 +20,7 @@ from typing import Dict, Tuple
 from . import writer_id
 from . import dbf_schema as S
 from .dbf_schema import PEARNLY_USERID
-from .service_vat import _table
+from .service_vat import _table, blocks
 
 # ── 口径串（与服务端同一份，见文件头）────────────────────────────────────────
 CLAIMED = "Y"
@@ -66,13 +67,13 @@ def _amount(raw: bytes, kind: str) -> float:
         return 0.0
 
 
-def _scan(f, start, count, hlen, rlen, fields, found, ours=frozenset()) -> None:
+def _scan(f, start, count, hlen, rlen, fields, found, ours=lambda _docnums: set()) -> None:
+    """把 ``start`` 之后的历史行并进 ``found``。``ours(单号集合)``：其中 CC 写的（看凭证头的机器标记），只对读到的候选单问一次
+    （同 ``service_vat._scan``，12-11：以前 APTRN 一有新增行就整读 GLJNL 认 CC 写的全部凭证）。"""
     if any(name not in fields for name in ("RECTYP", "SUPCOD", "FLGVAT", "VATAMT")):
         return
-    chunk = 2000
-    for first in range(start, count, chunk):
-        f.seek(hlen + first * rlen)
-        data = f.read(rlen * min(chunk, count - first))
+    pending = []
+    for data in blocks(f, start, count, hlen, rlen):
         for base in range(0, len(data) - rlen + 1, rlen):
             rec = data[base:base + rlen]
             if rec[:1] == b"*":
@@ -84,9 +85,13 @@ def _scan(f, start, count, hlen, rlen, fields, found, ours=frozenset()) -> None:
 
             off, size, kind = fields["VATAMT"]
             if (get("RECTYP") not in _PURCHASES or get("DOCSTAT") == "C" or get("USERID").upper() == PEARNLY_USERID
-                    or get("DOCNUM") in ours or _amount(rec[off:off + size], kind) <= 0):
+                    or _amount(rec[off:off + size], kind) <= 0):
                 continue
-            found.setdefault(get("SUPCOD"), set()).add(CLAIMED if get("FLGVAT") in _CLAIM_PRICE_TYPES else EXPENSED)
+            pending.append((get("DOCNUM"), get("SUPCOD"), CLAIMED if get("FLGVAT") in _CLAIM_PRICE_TYPES else EXPENSED))
+    cc = ours({docnum for docnum, _code, _value in pending}) if pending else set()
+    for docnum, code, value in pending:
+        if docnum not in cc:
+            found.setdefault(code, set()).add(value)
 
 
 @S.purpose("history")   # 历史口径：首次整读、之后只读新增行（ADR-029 登记用途）
@@ -105,8 +110,8 @@ def history(account_dir) -> Dict[str, str]:
                 start, found = cached[1], {code: set(values) for code, values in cached[2].items()}
             else:
                 start, found = 0, {}
-            _scan(f, start, count, hlen, rlen, fields, found,
-                  writer_id.cc_vouchers(account_dir) if start < count else frozenset())
+            # CC 写的单不算历史：只问新读到的候选单（``writer_id.cc_written``：几张按索引读凭证头，多了整读一次、同一请求共用）
+            _scan(f, start, count, hlen, rlen, fields, found, lambda docnums: writer_id.cc_written(account_dir, docnums))
     except (OSError, struct.error, IndexError):
         return {}
     with _lock:

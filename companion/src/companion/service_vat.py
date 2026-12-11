@@ -112,16 +112,29 @@ def _layout(head: bytes, f) -> Tuple[tuple, int, int, int, dict]:
     return (hlen, rlen, tuple(sorted(fields.items()))), count, hlen, rlen, fields
 
 
+BLOCK_BYTES = 4 * 1024 * 1024   # 一块 4 MB 顺序读（同 ``dbf_schema.block_rows``；12-11：以前一次 2000 行 ≈ 0.85 MB，大账套往返多 5 倍）
+
+
+def blocks(f, start: int, count: int, hlen: int, rlen: int):
+    """行号 ``[start, count)`` 的原始字节按整行切成约 4 MB 的块，逐块交出（读满再切，网络盘短读不错位）。"""
+    per = max(1, BLOCK_BYTES // max(rlen, 1))
+    for first in range(start, count, per):
+        f.seek(hlen + first * rlen)
+        data = S.read_full(f, rlen * min(per, count - first))
+        if not data:
+            return
+        yield data
+        if len(data) < rlen * min(per, count - first):
+            return
+
+
 def _scan(f, start: int, count: int, hlen: int, rlen: int, fields: dict, found: Dict[str, set], ours=lambda _docnums: set(),
           party: str = "SUPCOD") -> None:
     """把 ``start`` 之后的历史行并进 ``found``。``ours(单号集合)``：其中 CC 写的（11-07 起看凭证头的机器标记），只对读到的候选单问一次。"""
     if "SRV_VATTYP" not in fields or party not in fields:
         return
-    chunk = 2000
     pending = []
-    for first in range(start, count, chunk):
-        f.seek(hlen + first * rlen)
-        data = f.read(rlen * min(chunk, count - first))
+    for data in blocks(f, start, count, hlen, rlen):
         for base in range(0, len(data) - rlen + 1, rlen):
             rec = data[base:base + rlen]
             if rec[:1] == b"*":

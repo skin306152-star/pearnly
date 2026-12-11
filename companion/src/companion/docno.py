@@ -11,6 +11,8 @@
   计数器比上次记录时小（有人手工调回）→ 不信文件、整表重播。
 - :func:`collect` —— 通用的「从水位之后的新增段收集」：调用方给一个从行里认值的函数（例：``dbf_refund`` 认退货单的原单号），
   文件里存认出的值集合，之后只读新增段。集合要整份读写，只给认出的值很少的用途（会随写单一直涨的，例「CC 写过的全部凭证」，改按需查）。
+- :func:`collect_since` —— 带日期的新增段收集（12-11，退货判重 ``dbf_refund.existing``）：同取号段的有界做法，只记日期 ≥ ``since`` 的值，
+  超过 MAX_ITEMS 从最早的日期整天丢、``since`` 后移；早于 ``since`` 的日期由调用方整表读（标准答案）。
 
 文件里只有盘上已有行的事实，不含这次要发的号，所以一张单写成、撤回、失败都不用回头改它。每个用途各自一个水位（同一张表的
 取号与收集各记各的，互不拖累）。水位不可信 → 整表重播一次：文件没有 / 坏 / 版本不符 / 行数比水位少 / 水位那一行的值换了（PACK、ZAP）。
@@ -22,6 +24,11 @@
 
 已知极端（记在任务记录与已知问题）：Express 把水位之前的某一行**原地**改成我方格式的号、再把它删掉 —— 这个号不在文件里、也不在
 未删行索引里，会再发一次。Express 原生不会改单号再删（改号只发生在未删行上，未删行由索引兜住），只有手工改库才会出现。
+
+带日期的收集（:func:`collect_since`，退货判重）的既有边界：值按行号记、判的时候按行号读现值，所以水位之前的行在 Express 里被改了单号、
+金额、日期、被软删都按现值判（与整表读一致）；认不出的只有两种手工改库式的改法——(1) 原单号与参考号**两个**都被原地改成这次的值
+（等于手工造一张我方单，退货判重自 12-04 起的边界）；(2) 水位之前、当时日期早于 ``since``（没记进文件）的老退货单被原地改成
+``since`` 之后的日期且原单号或参考号正是这次的。Express 原生改单不改这两个号到别的单上，正常录入不会出现。
 """
 from __future__ import annotations
 
@@ -245,6 +252,61 @@ def collect(account_dir, table: str, part: str, pick: Callable[[object], Iterabl
     return items
 
 
+@S.purpose("docno")
+def collect_since(account_dir, table: str, part: str, rows_from: Callable[[object, int], Iterable], *, field: str,
+                  opened=None):
+    """带日期的新增段收集 → (认出的值集合, ``since``)：集合里只有日期 ≥ ``since`` 的值（公历 ``YYYYMMDD`` 整数），比 ``since`` 早的日期
+    文件不管，调用方遇到就整表读（标准答案）。
+
+    ``rows_from(表, 起始行)``：从这一行读到表尾，产出 ``(值, 日期)``（日期空记 0，连软删行，由它定要不要），第一次 / PACK 后从 0 起
+    （整表播种，调用方用按栏块读），之后从水位起只读新增行。``since`` 初始 = 今天往前 :data:`WINDOW_DAYS` 天；值超过 :data:`MAX_ITEMS`
+    个时从最早的日期整天丢、``since`` 后移（同取号段 :func:`_trim`），文件大小与历史长度无关。集合只增不减（水位之前的行后来被删 / 改，
+    集合里仍留着当时认出的值，调用方按行号读现值再判）。"""
+    with _table(account_dir, table, opened) as t:
+        rows = len(t)
+        key = f"dated:{part}"
+        data = _load(account_dir)
+        entry = _trusted(data, table, key, t, rows, field, "dated")
+        since = _window_ad()
+        if entry is None:
+            items: Dict[str, int] = {}
+            start = 0                       # 播种：整表（连软删行）
+        else:
+            start, items, old_since = entry
+            since = max(since, old_since)   # 只读水位之后新增的行
+        for value, day in rows_from(t, start):
+            value = str(value)
+            if day >= since and day >= items.get(value, 0):
+                items[value] = day
+        items, since = _trim_days(items, since)
+        _save(account_dir, data, table, key, {"rows": rows, "tail": _tail(t, rows, field), "since": since, "items": items})
+    return set(items), since
+
+
+def _window_ad() -> int:
+    """带日期的收集管的最早日期（公历 ``YYYYMMDD``）：今天往前 :data:`WINDOW_DAYS` 天。"""
+    day = _today() - dt.timedelta(days=WINDOW_DAYS)
+    return day.year * 10000 + day.month * 100 + day.day
+
+
+def _trim_days(items: Dict[str, int], since: int):
+    """丢掉日期早于 ``since`` 的值；超过 :data:`MAX_ITEMS` 个时从最早的日期整天丢、``since`` 挪到留下的最早一天 → (items, since)。"""
+    items = {value: day for value, day in items.items() if day >= since}
+    if len(items) > MAX_ITEMS:
+        per_day: Dict[int, int] = {}
+        for day in items.values():
+            per_day[day] = per_day.get(day, 0) + 1
+        days = sorted(per_day, reverse=True)
+        kept, count = days[0] + 1, 0
+        for day in days:
+            if count + per_day[day] > MAX_ITEMS:
+                break
+            count, kept = count + per_day[day], day
+        since = kept
+        items = {value: day for value, day in items.items() if day >= since}
+    return items, since
+
+
 # ── 通用水位（别的用途按行数续读，例：写后核对 Express 同时存的凭证） ───────────────────────────────────────────
 
 
@@ -295,7 +357,9 @@ def _fold(maxes: Dict[str, int], rows, field: str, since: int = 0) -> Dict[str, 
 
 # 不再存的用途（12-04 提速验收：``GLJNL`` 的 ``set:cc`` 是「CC 写过的全部凭证号」，随 CC 写的凭证一直涨，BIGB 上 12.5 MB 每次整份
 # 读写；改由 ``writer_id.cc_written`` 按需查凭证头）
-_RETIRED = (("GLJNL", "set:cc"),)
+_RETIRED = (("GLJNL", "set:cc"),
+            # 12-11：退货判重改按日期有界（``dated:refund-sr``）；旧的 ``set:refund-sr`` 大账套超上限从不写回，存量的读到即删
+            ("ARTRN", "set:refund-sr"))
 _DROPPED = "_dropped"   # 只在内存里：这次读到的文件带着已不用的段，写回时即使本用途没变也要写
 
 
@@ -362,6 +426,17 @@ def _migrate(data: dict) -> bool:
                 if maxes != entry["max"] or since != old_since:
                     entry["max"], entry["since"] = maxes, since
                     changed = True
+            elif key.startswith("dated:") and isinstance(entry.get("items"), dict):
+                old_since = entry.get("since", 0)
+                try:
+                    items, since = _trim_days(entry["items"], max(_window_ad(), old_since))
+                except (TypeError, ValueError):
+                    parts.pop(key)
+                    changed = True
+                    continue
+                if items != entry["items"] or since != old_since:
+                    entry["items"], entry["since"] = items, since
+                    changed = True
             elif (key.startswith("run:") or key.startswith("set:")) and isinstance(entry.get("items"), list) \
                     and len(entry["items"]) > MAX_ITEMS:
                 parts.pop(key)
@@ -388,9 +463,17 @@ def _trusted(data: Optional[dict], table: str, key: str, opened, rows: int, fiel
     entry = (data["tables"].get(table) or {}).get(key) if data else None
     if not isinstance(entry, dict):
         return None
-    mark, tail, body = entry.get("rows"), entry.get("tail"), entry.get("items" if kind == "run" else kind)
+    mark, tail, body = entry.get("rows"), entry.get("tail"), entry.get("items" if kind in ("run", "dated") else kind)
     if not isinstance(mark, int) or isinstance(mark, bool) or not isinstance(tail, str) or not 0 <= mark <= rows:
         return None
+    if kind == "dated":
+        since = entry.get("since")
+        if not isinstance(since, int) or isinstance(since, bool) or not isinstance(body, dict) \
+                or not all(isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool) for k, v in body.items()):
+            return None
+        if _tail(opened, mark, field) != tail:
+            return None
+        return (mark, dict(body), since)
     if kind == "max":
         if not isinstance(body, dict) or not all(isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool)
                                                  for k, v in body.items()):
@@ -520,4 +603,4 @@ class _table:
         return False
 
 
-__all__ = ["FILE", "collect", "counter_number", "keep", "mark", "max_used", "next_number", "scan_max"]
+__all__ = ["FILE", "collect", "collect_since", "counter_number", "keep", "mark", "max_used", "next_number", "scan_max"]

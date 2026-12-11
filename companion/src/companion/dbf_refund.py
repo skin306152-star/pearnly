@@ -228,19 +228,22 @@ def existing(account_dir, entry, docdat) -> Optional[Tuple[str, str]]:
     换电脑重写（另一台的 ``task_journal`` 没记过）、回执丢失后 ERP 重发、重领任务都靠它不写第二张。表没有 SONUM 一栏（老账套，写 SR 时
     也写不进原单号）时认不出，照常写。
 
-    不整表读（照写第二轮提速，12-04；Express 的 ARTRN 没有 SONUM 标签）：发号水位文件（``docno.collect``，``PEARNLY.DOCNO``）记着
-    每张退货单（RECTYP 5）的「原单号 → 行号」与「参考号 YOUREF → 行号」，之后只读水位之后新增的行（第一次 / PACK 后整表播种一次）；
-    判重时按行号只读「原单号是这张」或「参考号是这次」的那几行，再用上面的条件逐项比——读的是行的现值，所以 Express 里改过单号、日期、
-    金额照样按现值判；老行被改了原单号也认得（参考号那一路找得到；同一张日汇总按原单分张时几张 SR 参考号相同）。只有原单号与参考号
-    两个都被原地改成这次的值才会漏（等于手工造一张我方单）。结论与整表读（:func:`_existing_scan`，标准答案）一致。"""
+    不整表读（照写第二轮提速，12-04；Express 的 ARTRN 没有 SONUM 标签）：发号水位文件（``docno.collect_since``，``PEARNLY.DOCNO``）记着
+    退货单（RECTYP 5）的「原单号 → 行号」与「参考号 YOUREF → 行号」，只记日期 ≥ ``since`` 的（今天往前约两年，超过 2000 个从最早的日期
+    整天丢、``since`` 后移，12-11：以前不分日期全记，大账套超上限从不写回，每张退货都整读 ARTRN），之后只读水位之后新增的行（第一次 /
+    PACK 后按栏块读整表播种一次）；判重时按行号只读「原单号是这张」或「参考号是这次」的那几行，再用上面的条件逐项比——读的是行的现值，
+    所以 Express 里改过单号、日期、金额照样按现值判；老行被改了原单号也认得（参考号那一路找得到；同一张日汇总按原单分张时几张 SR 参考号
+    相同）。本次日期早于 ``since``：整表读（:func:`_existing_scan`，标准答案；超过 64 MB 的按块读）。只有手工改库式的改法会漏（见
+    ``docno`` 文件头）。结论与整表读一致。"""
     from . import docno
 
     table = _open(Path(account_dir), "ARTRN", dbf.READ_ONLY)
     try:
         if "SONUM" not in _fields(table):
             return None
-        keys = docno.collect(account_dir, "ARTRN", _SR_PART, _sr_keys, field="DOCNUM", opened=table,
-                             seed=lambda: _sr_seed(table))
+        keys, since = docno.collect_since(account_dir, "ARTRN", _SR_PART, _sr_rows, field="DOCNUM", opened=table)
+        if not isinstance(docdat, _dt.date) or _ymd(docdat) < since:   # 文件不管这么早的日期：整表读（标准答案）
+            return _first_written(S.live_rows(table), entry, docdat)
         wanted = {f"S{_SEP}{str(entry.refund_against or '').strip()}", f"Y{_SEP}{str(entry.ref_no or '').strip()}"}
         numbers = sorted({int(key.rsplit(_SEP, 1)[1]) for key in keys if key.rsplit(_SEP, 1)[0] in wanted})
         return _first_written(cdx_lookup.records(table, numbers, live=True), entry, docdat)
@@ -250,11 +253,24 @@ def existing(account_dir, entry, docdat) -> Optional[Tuple[str, str]]:
 
 _SR_PART = "refund-sr"   # 发号水位文件里这一项的用途名
 _SEP = "\t"
+_SR_FIELDS = ["RECTYP", "SONUM", "YOUREF", "DOCDAT"]
+
+
+def _ymd(day) -> int:
+    return day.year * 10000 + day.month * 100 + day.day
+
+
+def _day_number(value) -> int:
+    """DOCDAT → 公历 ``YYYYMMDD`` 整数：按栏快读给的是原样 8 位文本，逐行读给的是 date；空 / 认不出记 0。"""
+    if isinstance(value, _dt.date):
+        return _ymd(value)
+    text = str(value or "").strip()
+    return int(text) if len(text) == 8 and text.isdigit() else 0
 
 
 def _sr_keys(record):
-    """新增段收集（``docno.collect``）：退货单（RECTYP 5）的行 → 「S\t原单号\t行号」「Y\t参考号\t行号」（行号 1 起；空的不记）；连软删行
-    一起记，读的时候按未删行与现值过滤。"""
+    """逐行认值（与 :func:`_sr_rows` 逐字相同，单测比对用）：退货单（RECTYP 5）的行 → 「S\t原单号\t行号」「Y\t参考号\t行号」
+    （行号 1 起；空的不记）；连软删行一起记，读的时候按未删行与现值过滤。"""
     return _sr_values(record, dbf.recno(record) + 1)
 
 
@@ -269,11 +285,20 @@ def _sr_values(record, number: int):
     return tuple(out)
 
 
+def _sr_rows(table, start: int):
+    """``docno.collect_since`` 的读法：从第 ``start`` 行（0 起）读到表尾，按栏快读四栏（``S.field_rows``，4 MB 一块，连软删行，顺序与
+    行号同整表逐行读）→ ``(键, 日期)``，键与 :func:`_sr_keys` 逐字相同。12-10 极端测试：逐行读大账套 ARTRN（27 万行、90 MB）隔网每行
+    一次往返，第一张退货 4–6 分钟。"""
+    for index, row in enumerate(S.field_rows(table, _SR_FIELDS, start=start), start):
+        day = _day_number(row["DOCDAT"])
+        for key in _sr_values(row, index + 1):
+            yield key, day
+
+
 def _sr_seed(table):
-    """整表播种（第一次 / PACK 后）：按栏快读三栏（``S.field_rows``，4 MB 一块，连软删行，顺序与行号同整表逐行读），取值与 :func:`_sr_keys`
-    逐字相同。12-10 极端测试：逐行读大账套 ARTRN（27 万行、90 MB）隔网每行一次往返，第一张退货 4–6 分钟。"""
-    for index, row in enumerate(S.field_rows(table, ["RECTYP", "SONUM", "YOUREF"])):
-        yield from _sr_values(row, index + 1)
+    """整表播种的键（连软删行）：同 :func:`_sr_rows` 从 0 起，只要键。"""
+    for key, _day in _sr_rows(table, 0):
+        yield key
 
 
 def _first_written(rows, entry, docdat) -> Optional[Tuple[str, str]]:
