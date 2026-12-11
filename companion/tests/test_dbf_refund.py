@@ -1174,3 +1174,20 @@ def test_the_standard_answer_reads_a_large_artrn_in_blocks_with_the_same_verdict
     iterated.clear()
     assert dbf_refund._existing_scan(book, entry, day) is None is dbf_refund.existing(book, entry, day)
     assert "ARTRN" not in iterated
+
+
+def test_a_small_book_remembers_refunds_of_any_age_so_an_early_date_does_not_read_the_whole_table(book):
+    """水位按数量有界、不按日期窗口（12-11 small 回归 nlt：退货日期 2024 年早于「今天往前 740 天」，每张退货整读 ARTRN 两遍、超字节预算）：
+    键不超过上限时从最早的一张记起，很早日期的退货也只按行号读那几行。"""
+    from companion import docno
+
+    old_day = dt.date(2019, 5, 3)
+    _old_refunds(book, 20, dt.date(2019, 5, 1), match=old_day)
+    payload = _refund()
+    payload["docdate_be"] = "620503"
+    entry = _entry(payload)
+    since = docno.collect_since(book, "ARTRN", dbf_refund._SR_PART, dbf_refund._sr_rows, field="DOCNUM")[1]
+    assert since <= dbf_refund._ymd(dt.date(2019, 5, 1))
+    before = S.meter_snapshot()
+    assert dbf_refund.existing(book, entry, old_day) == dbf_refund._existing_scan(book, entry, old_day) == ("SR-OLD-SAME", CUSTOMER)
+    assert not any(key.endswith("#early-date") for key in S.meter_since(before))

@@ -11,8 +11,8 @@
   计数器比上次记录时小（有人手工调回）→ 不信文件、整表重播。
 - :func:`collect` —— 通用的「从水位之后的新增段收集」：调用方给一个从行里认值的函数（例：``dbf_refund`` 认退货单的原单号），
   文件里存认出的值集合，之后只读新增段。集合要整份读写，只给认出的值很少的用途（会随写单一直涨的，例「CC 写过的全部凭证」，改按需查）。
-- :func:`collect_since` —— 带日期的新增段收集（12-11，退货判重 ``dbf_refund.existing``）：同取号段的有界做法，只记日期 ≥ ``since`` 的值，
-  超过 MAX_ITEMS 从最早的日期整天丢、``since`` 后移；早于 ``since`` 的日期由调用方整表读（标准答案）。
+- :func:`collect_since` —— 带日期的新增段收集（12-11，退货判重 ``dbf_refund.existing``）：按数量有界，从最早的一张记起，超过 MAX_ITEMS
+  才从最早的日期整天丢、``since`` 后移；早于 ``since`` 的日期由调用方整表读（标准答案，登记用途 ``early-date``）。
 
 文件里只有盘上已有行的事实，不含这次要发的号，所以一张单写成、撤回、失败都不用回头改它。每个用途各自一个水位（同一张表的
 取号与收集各记各的，互不拖累）。水位不可信 → 整表重播一次：文件没有 / 坏 / 版本不符 / 行数比水位少 / 水位那一行的值换了（PACK、ZAP）。
@@ -259,15 +259,15 @@ def collect_since(account_dir, table: str, part: str, rows_from: Callable[[objec
     文件不管，调用方遇到就整表读（标准答案）。
 
     ``rows_from(表, 起始行)``：从这一行读到表尾，产出 ``(值, 日期)``（日期空记 0，连软删行，由它定要不要），第一次 / PACK 后从 0 起
-    （整表播种，调用方用按栏块读），之后从水位起只读新增行。``since`` 初始 = 今天往前 :data:`WINDOW_DAYS` 天；值超过 :data:`MAX_ITEMS`
-    个时从最早的日期整天丢、``since`` 后移（同取号段 :func:`_trim`），文件大小与历史长度无关。集合只增不减（水位之前的行后来被删 / 改，
+    （整表播种，调用方用按栏块读），之后从水位起只读新增行。``since`` 初始 = 0（全记）；值超过 :data:`MAX_ITEMS` 个时从最早的日期
+    整天丢、``since`` 后移，文件大小与历史长度无关。集合只增不减（水位之前的行后来被删 / 改，
     集合里仍留着当时认出的值，调用方按行号读现值再判）。"""
     with _table(account_dir, table, opened) as t:
         rows = len(t)
         key = f"dated:{part}"
         data = _load(account_dir)
         entry = _trusted(data, table, key, t, rows, field, "dated")
-        since = _window_ad()
+        since = 0   # 不按日期窗口：从最早的一张记起，只在超过 MAX_ITEMS 时从最早的日期整天丢（12-11：按今天往前 740 天，补录早日期的退货在小账套上也整读）
         if entry is None:
             items: Dict[str, int] = {}
             start = 0                       # 播种：整表（连软删行）
@@ -281,12 +281,6 @@ def collect_since(account_dir, table: str, part: str, rows_from: Callable[[objec
         items, since = _trim_days(items, since)
         _save(account_dir, data, table, key, {"rows": rows, "tail": _tail(t, rows, field), "since": since, "items": items})
     return set(items), since
-
-
-def _window_ad() -> int:
-    """带日期的收集管的最早日期（公历 ``YYYYMMDD``）：今天往前 :data:`WINDOW_DAYS` 天。"""
-    day = _today() - dt.timedelta(days=WINDOW_DAYS)
-    return day.year * 10000 + day.month * 100 + day.day
 
 
 def _trim_days(items: Dict[str, int], since: int):
@@ -429,7 +423,7 @@ def _migrate(data: dict) -> bool:
             elif key.startswith("dated:") and isinstance(entry.get("items"), dict):
                 old_since = entry.get("since", 0)
                 try:
-                    items, since = _trim_days(entry["items"], max(_window_ad(), old_since))
+                    items, since = _trim_days(entry["items"], old_since)
                 except (TypeError, ValueError):
                     parts.pop(key)
                     changed = True

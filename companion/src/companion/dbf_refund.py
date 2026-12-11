@@ -229,7 +229,7 @@ def existing(account_dir, entry, docdat) -> Optional[Tuple[str, str]]:
     也写不进原单号）时认不出，照常写。
 
     不整表读（照写第二轮提速，12-04；Express 的 ARTRN 没有 SONUM 标签）：发号水位文件（``docno.collect_since``，``PEARNLY.DOCNO``）记着
-    退货单（RECTYP 5）的「原单号 → 行号」与「参考号 YOUREF → 行号」，只记日期 ≥ ``since`` 的（今天往前约两年，超过 2000 个从最早的日期
+    退货单（RECTYP 5）的「原单号 → 行号」与「参考号 YOUREF → 行号」，只记日期 ≥ ``since`` 的（从最早的一张记起，超过 2000 个从最早的日期
     整天丢、``since`` 后移，12-11：以前不分日期全记，大账套超上限从不写回，每张退货都整读 ARTRN），之后只读水位之后新增的行（第一次 /
     PACK 后按栏块读整表播种一次）；判重时按行号只读「原单号是这张」或「参考号是这次」的那几行，再用上面的条件逐项比——读的是行的现值，
     所以 Express 里改过单号、日期、金额照样按现值判；老行被改了原单号也认得（参考号那一路找得到；同一张日汇总按原单分张时几张 SR 参考号
@@ -244,7 +244,8 @@ def existing(account_dir, entry, docdat) -> Optional[Tuple[str, str]]:
         keys, since = docno.collect_since(account_dir, "ARTRN", _SR_PART, _sr_rows, field="DOCNUM", opened=table)
         if not isinstance(docdat, _dt.date) or _ymd(docdat) < since:   # 文件不管这么早的日期：整表读（标准答案）
             log.info("退货判重：单据日期 %s 早于水位起点 %s，整表读 ARTRN", docdat, since)
-            return _first_written(S.live_rows(table), entry, docdat)
+            with S.purpose("early-date"):   # 登记用途：只在大账套补录被水位丢掉那段日期的退货时走到（ADR-029）
+                return _first_written(S.live_rows(table), entry, docdat)
         wanted = {f"S{_SEP}{str(entry.refund_against or '').strip()}", f"Y{_SEP}{str(entry.ref_no or '').strip()}"}
         numbers = sorted({int(key.rsplit(_SEP, 1)[1]) for key in keys if key.rsplit(_SEP, 1)[0] in wanted})
         return _first_written(cdx_lookup.records(table, numbers, live=True), entry, docdat)
