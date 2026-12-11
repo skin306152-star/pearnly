@@ -82,8 +82,8 @@
 - 范围：只在 LINE 订车确认这一条路——`booking_flow` → `book_in_session` → `local_preflight` → `reconcile`；结果 `changed` 时
   `_resume_after_master_change` 重发确认卡（沿用已有提示 `TXT_MASTER_CHANGED`，规格显示新值），再确认一次就过。不碰推送、网页编辑页和其它入口，没有新文案。
 - 实现：`master_contract._car_details_change`，宽度用 `CAR_ROW_WIDTH`。
-- **有意的不同**：本次修复前存的 3 列旧快照没有规格可比，不当成变化（老产品会判变化）。部署时正停在确认卡的人因此不会多确认一次、也不会看到误导的「主档有变化」。
-- 测试：`test_the_confirm_check_notices_changed_car_details`（不变 → ok；价格变 → changed 且只记 car_details、卡片显示新值；重发后再确认 → ok；3 列旧快照 → ok）。
+- **有意的不同**：会话快照里没有这台车（含没有快照）或是本次修复前存的 3 列旧快照，没有规格可比，不当成变化（老产品会判变化）。候选检查 `test-dms-snapshot-consumers.py` 的订车夹具就是没有快照的会话，按老口径会被判「有变化」。部署时正停在确认卡的人因此不会多确认一次、也不会看到误导的「主档有变化」。
+- 测试：`test_the_confirm_check_notices_changed_car_details`（不变 → ok；价格变 → changed 且只记 car_details、卡片显示新值；重发后再确认 → ok；3 列旧快照、没有快照 → ok）。
 
 ## 检查
 

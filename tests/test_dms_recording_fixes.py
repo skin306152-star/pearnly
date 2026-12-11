@@ -362,6 +362,9 @@ class ManufactureYearTests(Isolated):
         legacy = dict(same["qa"], master_snapshot={"rows": {"cars": [["1", "C1", "Car one"]]}})
         self.assertEqual(contract.reconcile(legacy, {**masters, "cars": [repriced]}, paints)["status"], "ok",
                          "a 3-column snapshot saved before this fix has no specs to compare")
+        bare = {k: v for k, v in same["qa"].items() if k != "master_snapshot"}
+        self.assertEqual(contract.reconcile(bare, {**masters, "cars": [repriced]}, paints)["status"], "ok",
+                         "no session snapshot: nothing to compare")
 
     def test_the_review_card_shows_the_typed_year(self):
         self.stub("pearnly_dms.line.cards", _kv_row=lambda label, value: (label, value), _t=lambda key: key)

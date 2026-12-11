@@ -160,12 +160,13 @@ def _car_details_change(changes: List[dict], qa: dict, row: list) -> None:
     """确认瞬间车型规格列（品牌、等级、年份、价格…）与选车时的会话快照不同 → 记一条 `car_details`，
     上层按"主档有变化"重发确认卡（规格显示新值）再确认。照老产品 `501589f0` 的 `reconcile`。
 
-    本次修复前存的会话快照车型行只有 3 列，没有规格可比：不当成变化（部署时停在确认卡的人不多确认一次）。"""
+    会话快照里没有这台车、或是本次修复前存的 3 列旧行：没有规格可比，不当成变化
+    （部署时停在确认卡的人不多确认一次；逐问开局总会存快照，缺了只说明无从比对）。"""
     previous = find_row(((qa.get("master_snapshot") or {}).get("rows") or {}).get("cars"), str(row[0]))
-    if previous is not None and len(previous) < CAR_ROW_WIDTH:
+    if previous is None or len(previous) < CAR_ROW_WIDTH:
         return
     current = _compact([row], CAR_ROW_WIDTH)[0]
-    if previous is None or _compact([previous], CAR_ROW_WIDTH)[0] != current:
+    if _compact([previous], CAR_ROW_WIDTH)[0] != current:
         _change(changes, "car_details", json.dumps(previous, ensure_ascii=False),
                 json.dumps(current, ensure_ascii=False))
 
