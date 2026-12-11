@@ -527,9 +527,11 @@ def before_update() -> str:
     为什么：安装包可能是退回包（上一版的代码），旧版不认识这些日志、不会撤，退回期间服务端重发会多写一张或回没提交的单号。
     只在取任务、文件夹、按需请求线程都停稳之后调（``auto_update`` 停手之后、启动安装包之前），这时本进程没有在写的单，所有遗留
     目录都是上次断电 / 被杀 / 撤回没完成留下的。标 ``manual`` 的（行号已移、要人核对）、旧版本留下认不出账套的不拦——退回不会让它们
-    更糟；其余撤不掉的（别的电脑正写这本账套、上次的 runner 还在跑、撤回失败）都拦，原因写进日志，过一会儿再试。"""
+    更糟；其余撤不掉的（别的电脑正写这本账套、上次的 runner 还在跑、撤回失败、runner 不在）都拦，原因写进日志，过一会儿再试。
+    在托盘的更新定时器里跑：真有能撤的遗留时会等 runner 撤完（少见，断电 / 被杀之后），这几秒托盘不响应。"""
     with _sweeping:
-        _recover(0.0)
+        if cdx_reindex.runner_available():   # 没有 runner 撤不了（被杀毒隔离等）：不白试，原因里写明
+            _recover(0.0)
         return "; ".join(unresolved_leftovers())
 
 
@@ -544,7 +546,9 @@ def unresolved_leftovers() -> List[str]:
             if (folder / MANUAL_FILE).exists() or any((folder / name).exists() for name in _MARKERS):
                 continue
             account = (folder / ACCOUNT_FILE).read_text(encoding="utf-8").strip()
-            if _runner_alive(folder):
+            if not cdx_reindex.runner_available():
+                why = "runner missing, cannot undo"
+            elif _runner_alive(folder):
                 why = "runner still running"
             elif str(folder) in _kept:
                 why = "undo did not finish in this run"

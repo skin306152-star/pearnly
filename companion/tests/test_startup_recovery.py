@@ -87,6 +87,7 @@ def test_before_update_undoes_what_it_can_and_reports_what_it_cannot(monkeypatch
     """更新器启动安装包前（ADR-029 退回标准）：能撤的撤掉；账套被别的电脑锁着撤不了的照实报原因；转人工、旧版本认不出账套的不拦。"""
     from companion import account_write_lock
 
+    monkeypatch.setattr(cdx_reindex, "runner_available", lambda: True)
     monkeypatch.setattr(shared_write.tempfile, "gettempdir", lambda: str(tmp_path))
     monkeypatch.setattr(shared_write, "_runner_alive", lambda folder: False)
     monkeypatch.setattr(shared_write, "_rows_moved", lambda *a: None)
@@ -126,6 +127,7 @@ def test_before_update_undoes_what_it_can_and_reports_what_it_cannot(monkeypatch
 def test_before_update_runs_even_after_the_startup_recovery_already_ran(monkeypatch, tmp_path):
     import threading
 
+    monkeypatch.setattr(cdx_reindex, "runner_available", lambda: True)
     monkeypatch.setattr(shared_write.tempfile, "gettempdir", lambda: str(tmp_path))
     lock = threading.Lock()
     lock.acquire()   # 启动恢复已做过
@@ -134,3 +136,12 @@ def test_before_update_runs_even_after_the_startup_recovery_already_ran(monkeypa
     _leftover(tmp_path, "pearnly-apply-z", tmp_path)
     assert shared_write.recover_leftovers(min_age=0) == []
     assert "runner still running" in shared_write.before_update()
+
+
+def test_before_update_without_the_runner_does_not_try_and_says_why(monkeypatch, tmp_path):
+    monkeypatch.setattr(cdx_reindex, "runner_available", lambda: False)
+    monkeypatch.setattr(shared_write.tempfile, "gettempdir", lambda: str(tmp_path))
+    tried = []
+    monkeypatch.setattr(shared_write, "_undo_with_runner", lambda *a: tried.append(a) or True)
+    _leftover(tmp_path, "pearnly-apply-r", tmp_path)
+    assert "runner missing" in shared_write.before_update() and tried == []

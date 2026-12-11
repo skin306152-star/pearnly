@@ -108,6 +108,7 @@ class AutoUpdate:
         """有人点了「立即更新」：不等失败后的间隔，马上再走一遍（仍等空闲、停稳才装）。"""
         if not self.stopping:
             self.failed_at = 0.0
+            self.leftover_at = 0.0   # 遗留日志的 10 分钟间隔也不等；装之前照样先处理
 
     def _waiting_retry(self) -> bool:
         return bool(self.failed_at) and self._clock() - self.failed_at < self.retry_after

@@ -246,3 +246,15 @@ def test_the_leftover_check_runs_only_after_work_has_stopped():
     box.flow.tick()          # 还没停稳
     box.stopped = True
     assert box.flow.tick() == "installing" and seen == [True]
+
+
+def test_update_now_skips_the_leftover_wait_but_still_checks_before_installing():
+    reasons = ["pearnly-apply-1 D:/BOOK: runner still running"]
+    box = _ready_box(lambda: reasons[0])
+    assert box.flow.tick() == "leftovers"
+    box.stopped = False
+    box.flow.retry_now()
+    reasons[0] = ""
+    assert box.flow.tick() == "stopping"
+    box.stopped = True
+    assert box.flow.tick() == "installing"
