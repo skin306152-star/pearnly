@@ -87,4 +87,20 @@
 
 ## 检查
 
-（见下方补记）
+| 层 | 结果 |
+| --- | --- |
+| 单测 / 离线 | `check-dms-offline.py` 42 项通过（含新 `test_dms_snapshot_row_widths.py`）；旧代码下新用例 5 条变红；把宽度截回 3 试过，机器检查报红 |
+| 本地闸门 | development.yml 全量 320 步在 81d989f35 通过；之后各提交重跑受影响检查（DMS 离线、文案、翻译包、架构、测试覆盖、产品地图、共用件影响、未定义名、无上限查询）通过 |
+| GitHub | 0aed4c53e：Development checks、Flows 通过；候选检查 1 条红（`test-dms-snapshot-consumers.py` 订车夹具没有会话快照，car_details 按老口径判「有变化」）→ 331459e64 改为没有可比的整行就不比对 |
+| 代码审查 | code-review medium：本分支引入的只有测试扫描正则偏窄，已修；其余为界面可见变化与写入量，记在上文 |
+| testdms 实测（12-11 15:22–15:29） | 见下 |
+
+### testdms 实测
+
+- 环境：`lab-start dms`，镜像生产 `sha256:5c187277…`，源码本工作树 331459e64；只切 testdms；测完 `lab-stop`，where 全部线上，线上 testdms 调度 enabled。
+- 只读查询（副本本地共享快照，不连 DMS）：DMS-TEST `EP-00059` 车型 6 个，原始行 17 列；有年份 3 个（`Test` id 2 = 2025、另一测试车型 = 2024、`123` = 2026），没有年份 3 个（`DM-2D19` id 6 等）；`build_snapshot` 后车型行 17 列，年份 3 个都在。
+- 真机（三星 SM-A146P，直达链接 @260oecde，核对过标题）：menu → 2 订车 → 从相册发合成身份证 id_card_clean_007 → 副本识别 `deferred:claude_not_configured`（同 12-02 记录，**没有付费调用**）。按主会话批的备选：在副本里对三星这个 LINE（现有绑定，测试操作员 dmsop-bda3b7da，未改）调用真实的 `booking_qa.start`（客户 129，等同识别后选「使用原资料」），会话快照车型行 17 列。之后全部在手机上点：
+  - 订车地点「2. โชว์รูม」→ 搜「Test」→ 选「1. Test / TestName」（主档年份 2025）→ **直接进「选择 Test / TestName 的颜色」，没有问年份**。截图 `~/pearnly-devtools/dms-manuyear-fix-1211/07-with-year-to-paint.png`。
+  - 重新开局 → 地点 → 搜「2D19」→ 选「1. DM-2D19 / DEMO CARGO」（主档没有年份）→ **问「该车型缺少生产年份，请输入（例如：2026）」**（新文案）。截图 `09-no-year-asks.png`。
+  - 都在这一步停下，没有建单。推到手机的测试图已删；测试机上的临时脚本已删。
+- 没测到：识别那一步（副本没有 Claude 识别配置）；确认卡上的车型规格（要走完付款等各步，按任务书停在选颜色 / 问年份）——规格卡由单测覆盖，老产品 501589f0 生产上一直是同样 17 列快照和规格卡。
