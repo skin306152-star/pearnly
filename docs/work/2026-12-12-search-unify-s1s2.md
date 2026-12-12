@@ -172,8 +172,11 @@
   - Cowork 盘点（改动只在录入查询字段与明细匹配；Cowork 栈今天没起，由流程 `cowork.stocktake.*` 在 GitHub 覆盖）。
 
 真机记录 | erp.scan.line.stocktake.liff-camera | 2026-12-12 | 7e037d6c6 | 三星 SM-A146P | 没测到：测试机今天不可用、本机未连三星，LIFF 要部署到测试租户后才能测 | 改动只在盘点明细搜索框匹配，不碰相机
+真机记录 | erp.scan.line.stocktake.liff-camera | 2026-12-12 | e0250de56 | 三星 SM-A146P | 通过 | 本机复刻测试环境（线上镜像 60a09ed2 + 本分支源码，testerp 经隧道切到本机）：ERP-TEST 富菜单「盘点」→ LIFF 打开复刻库的盘点「S12 真机搜索 1212」；明细搜索框按条码 8858868803828、按「apache 1*24」两词按序过滤正确；开始盘点 → 扫码 → LINE 原生相机授权弹出 → 仅允许本次 → 实时画面；三星后置镜头对着 Mac 屏幕全屏 Data Matrix「2856」→ 3 秒内读出，认出物料（内部编码 S12INT0001、条码 8858868803828），出数量格；未保存
 真机记录 | cowork.scan.line.stocktake.liff-camera | 2026-12-12 | 7e037d6c6 | 三星 SM-A146P | 没测到：同上 | 改动只在 Cowork 盘点明细搜索框匹配，不碰相机
+真机记录 | cowork.scan.line.stocktake.liff-camera | 2026-12-12 | e0250de56 | 三星 SM-A146P | 通过 | 本机复刻测试环境（testcowork 经隧道切到本机）：Cowork-test 富菜单「库存盘点」→ LIFF 打开复刻库的盘点「123」（含加的一行 2856 / S12 Cowork Natural Oak / 仓位 S12-A3 / 分类 S12Floor）；明细搜索框按仓位「s12-a3」、按「cowork oak」两词按序都只剩这一行；开始盘点 → 扫码 → LINE 原生相机授权 → 仅允许本次 → 三星对着 Mac 屏幕全屏 Data Matrix「2856」读出，认出这一行（账面 คลังสาขาบางนา / S12-A3 · 5），出数量格；未保存
 真机记录 | erp.line.postback.erp_item | 2026-12-12 | 7e037d6c6 | 三星 SM-A146P | 没测到：同上，要真 LINE 官方号收图与付费识别 | 改动只在「选已有物料」打字后唯一命中自动选上的判定
+真机记录 | erp.line.postback.erp_item | 2026-12-12 | e0250de56 | 三星 SM-A146P | 通过 | 本机复刻测试环境（testerp 经隧道切到本机；识别经一条临时 SSH 转发连甲骨文 claude-ocr，复刻栈临时挂线上 ocr.json，测完均撤）：ERP-TEST「采购录入」→ 上传识别 → 选公司 10 → 按票面识别 → 已付款 · 现金 → 发一张测试税票（一行新物料）→ 识别成功（一次）→「逐项选择」→「选已有物料」→ 打内部编码 S12INT0001 → 不列候选、直接选上进入下一问（收单记录回读该行 product=PRD-197819、decided）→ 仓库打记录号 WH-186791 直接认上 → 出卡片（仓库、物料行入库）→ 取消不保存；甲骨文上的这张测试原件已删（inspect 回 original_missing）
 
 ## 只能真机的三行：怎么测（测试机可用后）
 
