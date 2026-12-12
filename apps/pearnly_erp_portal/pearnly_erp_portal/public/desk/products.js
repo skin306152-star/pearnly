@@ -448,7 +448,7 @@
 				...(scanned ? { [CODE_FIELD[code_kind(scanned)]]: scanned } : {})}, preview_code);
 			// 只能建、不能改物料的人（录采购 / 销售的人在单据里就地新建，12-10 走查 O2）：不放期初、不开按台（开按台要物料修改权）；
 			// 看不到成本的不出「参考成本」
-			const manage = Boolean(frappe.model.can_write("ERP Product"));
+			const manage = p.can_edit_master("ERP Product");
 			const opening = !borrowed && manage && can_open() ? opening_grid(await p.place.prefill("opening")) : [];
 			const hidden = new Set([...(manage || borrowed ? [] : ["track_serial", "serial_kind"]),
 				...(manage || frappe.boot.pearnly_cost ? [] : ["default_cost"])]);
@@ -693,7 +693,7 @@
 		// 查看/编辑：**原生弹窗**（用户 2026-09-22 口径：查看是弹窗）。
 		async function open_detail(row) {
 			const existing = await p.call(api + "api_get_product", { name: row.name });
-			const can_write = frappe.model.can_write("ERP Product");
+			const can_write = p.can_edit_master("ERP Product");
 			const { fields, state } = product_fields(existing);
 			const dialog = p.dialog(
 				existing.product_name,

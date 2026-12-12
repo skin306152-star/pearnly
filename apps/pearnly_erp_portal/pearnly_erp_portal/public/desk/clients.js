@@ -13,7 +13,7 @@
 	p.clients = async (page, t, wrapper, inline = null) => {
 		const api = "pearnly_erp_portal.masters.api.";
 		const api_lookup = "pearnly_erp_portal.masters.api.api_lookup_tax";
-		const can_write = frappe.model.can_write("ERP Customer");
+		const can_write = p.can_edit_master("ERP Customer");
 		// 与供应商页同一形状的本地简写。
 		const f = (fieldname, label, fieldtype = "Data", options = {}) =>
 			({fieldname, label: __(label), fieldtype, ...options});

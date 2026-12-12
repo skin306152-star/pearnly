@@ -16,7 +16,7 @@
 	p.suppliers = async (page, t, wrapper, inline = null) => {
 		const api = "pearnly_erp_portal.purchasing.api.";
 		const api_lookup = "pearnly_erp_portal.masters.api.api_lookup_tax";
-		const can_write = frappe.model.can_write("ERP Supplier");
+		const can_write = p.can_edit_master("ERP Supplier");
 		// 字段就这几样，给个本地简写（与销售页的 `u.field` 同一形状）。
 		const f = (fieldname, label, fieldtype = "Data", options = {}) =>
 			({fieldname, label: __(label), fieldtype, ...options});

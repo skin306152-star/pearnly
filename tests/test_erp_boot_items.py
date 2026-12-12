@@ -57,7 +57,8 @@ class ErpBootItems(unittest.TestCase):
         self.namespace["boot_session"](boot)
         # 没有 `pearnly_warehouse`：单据的仓库建议改由各表单问 `warehouses.api_prefill`（多仓闭环 P1）
         self.assertEqual(boot, {"pearnly_companies": [{"name": "CO-00001"}], "pearnly_company": "CO-00001",
-                                "pearnly_line": True, "pearnly_cost": False, "pearnly_express": True, "pearnly_new_ledgers": 2,
+                                "pearnly_line": True, "pearnly_cost": False,
+                                "pearnly_edit": {"ERP Supplier": True, "ERP Customer": True, "ERP Product": True}, "pearnly_express": True, "pearnly_new_ledgers": 2,
                                 "pearnly_can_build": True})
         self.frappe.log_error.assert_not_called()
 

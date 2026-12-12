@@ -42,6 +42,13 @@ def _new_ledgers() -> int:
     return ledger_prompt.unseen() if cc_service.can_build() else 0
 
 
+def _master_edit() -> dict:
+    from pearnly_erp_portal.access import guard
+
+    return {"ERP Supplier": guard.has("suppliers.write"), "ERP Customer": guard.has("customers.manage"),
+            "ERP Product": guard.has("products.manage")}
+
+
 def boot_session(bootinfo):
     if not frappe.conf.get("pearnly_product"):
         return
@@ -55,6 +62,9 @@ def boot_session(bootinfo):
     _put(bootinfo, "pearnly_line", lambda: guard.has("integration.read"), False)
     # 看不看得到参考成本（`guard.cost_visible`，服务端照样清空）：单据里就地新建物料的弹窗据此出不出「参考成本」那一格（12-10 走查 O2）
     _put(bootinfo, "pearnly_cost", guard.cost_visible, False)
+    # 能不能**改**这类主档（服务端能力，`*.create` 只建的人这里是 False）：原生 `frappe.model.can_write` 把「能建」也算成能写
+    # （`frappe.utils.user` 的 can_write += can_create），单据里点箭头打开已有的供应商 / 客户 / 物料时按这里出只读（12-10 走查 O2）
+    _put(bootinfo, "pearnly_edit", _master_edit, {})
     # 当前公司接了 Express 账本：销售 / 采购列表多一列 Express 单号与状态
     _put(bootinfo, "pearnly_express", _express_linked, False)
     # 连接里有还没接进 ERP 的公司（公司接入重做第 2 批）：能建公司的人打开 ERP 时弹「选择要用的公司」，关过的不再弹

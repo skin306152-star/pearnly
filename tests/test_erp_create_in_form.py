@@ -96,6 +96,14 @@ class CreateInForm(unittest.TestCase):
         for page, doctype in (("suppliers.js", "ERP Supplier"), ("clients.js", "ERP Customer")):
             source = (APP / "public/desk" / page).read_text(encoding="utf-8")
             self.assertIn(f'row.name ? can_write : frappe.model.can_create("{doctype}")', source, page)
+        # 原生 can_write 把能建也算成能写（frappe.utils.user：can_write += can_create）：改不改认服务端启动数据 pearnly_edit
+        for page in ("suppliers.js", "clients.js", "products.js"):
+            source = (APP / "public/desk" / page).read_text(encoding="utf-8")
+            self.assertNotIn('frappe.model.can_write("ERP', source, page)
+        boot = (APP / "masters/boot.py").read_text(encoding="utf-8")
+        for needle in ('"ERP Supplier": guard.has("suppliers.write")', '"ERP Customer": guard.has("customers.manage")',
+                       '"ERP Product": guard.has("products.manage")'):
+            self.assertIn(needle, boot)
         products = (APP / "public/desk/products.js").read_text(encoding="utf-8")
         self.assertIn("frappe.boot.pearnly_cost", products)
         self.assertIn("manage && can_open()", products)

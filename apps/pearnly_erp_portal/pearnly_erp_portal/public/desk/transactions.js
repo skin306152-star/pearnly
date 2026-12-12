@@ -94,6 +94,12 @@
 	const UNIT_KINDS = { vehicle: "vehicle", device: "device" };
 	p.unit_kind = () => UNIT_KINDS[(frappe.boot.pearnly_companies || []).find(row => row.is_current)?.company_type] || "";
 	p.unit_tracking = () => Boolean(p.unit_kind());
+	// 能不能改这类主档（供应商 / 客户 / 物料）：认服务端启动数据 `pearnly_edit`。原生 `frappe.model.can_write` 把「能建」也算成能写，
+	// 录采购 / 销售的人只能在单据里新建（12-10 走查 O2），打开已有的要是只读；启动数据里没有的表照旧看原生写权限
+	p.can_edit_master = doctype => {
+		const known = frappe.boot.pearnly_edit || {};
+		return doctype in known ? Boolean(known[doctype]) : Boolean(frappe.model.can_write(doctype));
+	};
 	// 识别来的单的「票面合计」（写账前与合计核对）：草稿随表单改；已提交、还没写进账本的单也能单独改这一栏（服务端
 	// `express.api.set_printed_total` 留版本记录，停在票面合计上的单当场重新写账）
 	p.printed_editable = (doc, editable) => editable || (doc.status === "submitted" && Boolean(doc.ocr_review)
