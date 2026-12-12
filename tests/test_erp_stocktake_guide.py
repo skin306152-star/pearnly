@@ -140,7 +140,9 @@ _module("pearnly_erp_portal.inventory.count", list_counts=_list_counts, get_coun
         delete_count=lambda name: STATE["deleted"].append(name) or {"ok": True},
         _warehouse_labels=lambda names: {name: f"{name} name" for name in names})
 _module("pearnly_erp_portal.inventory.warehouses", names_of=lambda company=None, include_inactive=True: ["WH1", "WH2"],
-        prefill=lambda kind, company=None, context=None: {"warehouse": STATE["last_warehouse"], "reason": "last"})
+        prefill=lambda kind, company=None, context=None: {"warehouse": STATE["last_warehouse"], "reason": "last"},
+        # 打字找仓（`warehouses.matching`，字段同全部仓库搜索框）：替身按显示的「名称」包含比
+        matching=lambda names, text: [name for name in names if str(text or "").strip().casefold() in f"{name} name".casefold()])
 
 from pearnly_core.assistant.guide import registry, run  # noqa: E402
 from pearnly_erp_portal.inventory import cc_guide, guide  # noqa: E402
