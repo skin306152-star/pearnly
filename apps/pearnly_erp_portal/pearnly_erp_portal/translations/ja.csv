@@ -98,6 +98,7 @@ Additional Information updated successfully.,追加情報を更新しました
 Address,住所
 Address and notes,住所と備考
 Adjust products from count results,棚卸結果で商品を調整
+Adjustment,調整
 Admins only,管理者のみ
 "After voiding it in MR.ERP, enter this collection again in ERP?",MR.ERP で取り消した後、ERP でこの入金を再入力しますか？
 Against Payment,関連支払
@@ -1248,6 +1249,7 @@ Purchase (expense),仕入（経費）
 Purchase (goods),仕入（商品）
 Purchase Amount,仕入金額
 Purchase Count,仕入件数
+Purchase In,仕入入庫
 Purchase Invoice,仕入請求書
 Purchase Record,仕入記録
 Purchase Records,仕入記録
@@ -1394,6 +1396,7 @@ Sale not found,売上が見つかりません
 Sales,販売
 Sales Count,件数
 Sales Document,販売伝票
+Sales Out,販売出庫
 Sales Records,売上記録
 Sales area,販売地域
 Sales returns account,売上返品勘定
@@ -1420,6 +1423,7 @@ Scan or enter a code,コードをスキャンまたは入力してください
 "Scan, enter the actual position and quantity, then save to continue.",読み取り後に実際の保管場所と数量を入力し、保存すると次へ進みます。
 Scanned,読み取りました
 Search,検索
+Search Cards,カードを検索
 "Search by code, barcode or name",コード・バーコード・名前で検索
 Search by customer name or phone,顧客名か電話で検索
 "Search by customer name, phone, email.",顧客名・電話・メールで検索
@@ -1874,6 +1878,8 @@ Track by unit,個体管理
 Tracking by unit can only be turned off when every unit is sold or void,すべての個体が販売済みまたは無効の場合のみ個体管理を解除できます
 Transaction type,取引区分
 Transfer,振込
+Transfer In,移動入庫
+Transfer Out,移動出庫
 Transfer Slip,振込明細
 Type,種別
 Type a word from the company name to find it,会社名の一部を入力して検索

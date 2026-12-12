@@ -98,6 +98,7 @@ Additional Information updated successfully.,Additional Information updated succ
 Address,Address
 Address and notes,Address and notes
 Adjust products from count results,Adjust products from count results
+Adjustment,Adjustment
 Admins only,Admins only
 "After voiding it in MR.ERP, enter this collection again in ERP?","After voiding it in MR.ERP, enter this collection again in ERP?"
 Against Payment,Against Payment
@@ -1248,6 +1249,7 @@ Purchase (expense),Purchase (expense)
 Purchase (goods),Purchase (goods)
 Purchase Amount,Purchase Amount
 Purchase Count,Purchase Count
+Purchase In,Purchase In
 Purchase Invoice,Purchase Invoice
 Purchase Record,Purchase Record
 Purchase Records,Purchase Records
@@ -1394,6 +1396,7 @@ Sale not found,Sale not found
 Sales,Sales
 Sales Count,Sales Count
 Sales Document,Sales Document
+Sales Out,Sales Out
 Sales Records,Sales Records
 Sales area,Sales area
 Sales returns account,Sales returns account
@@ -1420,6 +1423,7 @@ Scan or enter a code,Scan or enter a code
 "Scan, enter the actual position and quantity, then save to continue.","Scan, enter the actual position and quantity, then save to continue."
 Scanned,Scanned
 Search,Search
+Search Cards,Search Cards
 "Search by code, barcode or name","Search by code, barcode or name"
 Search by customer name or phone,Search by customer name or phone
 "Search by customer name, phone, email.","Search by customer name, phone, email."
@@ -1874,6 +1878,8 @@ Track by unit,Track by unit
 Tracking by unit can only be turned off when every unit is sold or void,Tracking by unit can only be turned off when every unit is sold or void
 Transaction type,Transaction type
 Transfer,Transfer
+Transfer In,Transfer In
+Transfer Out,Transfer Out
 Transfer Slip,Transfer Slip
 Type,Type
 Type a word from the company name to find it,Type a word from the company name to find it
@@ -2048,11 +2054,11 @@ You must select a customer before adding an item.,You must select a customer bef
 Your balance is not enough for recognition. Please top up and send it again.,Your balance is not enough for recognition. Please top up and send it again.
 Zoom In,Zoom In
 Zoom Out,Zoom Out
-adjust,adjust
-board,board
-branch,branch
-card,card
-cash,cash
+adjust,Adjustment
+board,Board
+branch,Branch
+card,Card
+cash,Cash
 cashier.voidSummarized,This receipt is in a daily summary. Refund it instead
 client.action.bulkDisable,Disable {0}
 client.action.bulkEnable,Enable {0}
@@ -2091,7 +2097,7 @@ client.party.foreign,Foreigner
 client.party.person,Person
 client.save,Save
 client.title,Customers
-company,company
+company,Company
 company.action.bulkDisable,Disable {0}
 company.action.bulkEnable,Enable {0}
 company.col.current,Current
@@ -2193,11 +2199,11 @@ company.warehouseDefaultName,Main
 company.warehouseHint,First warehouse of this company (more on the Warehouses page)
 company.warehousesHint,"This company's warehouses — add as many as you need. Stock, counting and the cashier all post against these."
 company.yes,Yes
-completed,completed
-count,count
+completed,Completed
+count,Stock Count
 discount applied,discount applied
-draft,draft
-due,due
+draft,Draft
+due,Due
 erp.collection.source.cc,CC
 erp.collection.source.line,LINE
 erp.collection.source.web,Web
@@ -2685,7 +2691,7 @@ express.state.refundPending,Refund to write
 express.state.written,Written
 express.summary.extra,Late receipts
 express.void,Cancel in Express
-goods,goods
+goods,Goods
 guide.business.cashier,Cashier
 guide.business.company,Company Details
 guide.business.company_add,Add Company
@@ -2921,11 +2927,11 @@ guide.step.work.reminder,Set reminder
 guide.step.work.rename,Title
 guide.step.work.start_date,Start date
 guide.step.work.title,Title
-hq,hq
+hq,Head Office
 "image or pdf, as LINE reported it","image or pdf, as LINE reported it"
 issued,issued
-keyword,keyword
-member,member
+keyword,Search Cards
+member,Member
 mrerp.default.ap_account,Payable account
 mrerp.default.ar_account,Receivable account
 mrerp.default.area,Sales area
@@ -3013,10 +3019,10 @@ nav.stockAdjust,Product Adjustment
 nav.stockCount,Stock count
 nav.stockTransfer,Stock Transfer
 none,none
-opening,opening
-paid,paid
+opening,Opening
+paid,Paid
 pending_approval,pending_approval
-person,person
+person,Person
 product.action.bulkDisable,Disable {0} selected
 product.action.bulkEnable,Enable {0} selected
 product.action.disable,Enable / disable
@@ -3119,15 +3125,15 @@ product.scan.takenBody,Already used by {0} (code {1})
 product.scan.title,Scan a code
 product.scan.unknownType,The code type could not be identified. Enter it in the barcode or QR field.
 product.scan.unsupported,This browser cannot scan with the camera; use a scanner or type the code
-promptpay,promptpay
-purchase,purchase
-purchase_in,purchase_in
-quotation,quotation
-receipt,receipt
-refund,refund
-sale,sale
-sale_out,sale_out
-sales,sales
+promptpay,PromptPay
+purchase,Purchase
+purchase_in,Purchase In
+quotation,Quotation
+receipt,Receipt
+refund,Refund
+sale,Sale
+sale_out,Sales Out
+sales,Sales
 serial.color,Color
 serial.counted,Counted
 serial.device.pick,Select serial numbers
@@ -3151,7 +3157,7 @@ serial.vehicle.pick,Select vehicles
 serial.vehicle.primary,Chassis No
 serial.vehicle.register,Register vehicles
 serial.vehicle.secondary,Engine No
-service,service
+service,Service
 stock.action.count,Count
 stock.action.export,Export
 stock.action.ledger,Stock ledger
@@ -3367,9 +3373,9 @@ stock.workbench.saveNext,Continue
 stock.workbench.scanHint,"Scan, enter the actual position and quantity, then save to continue."
 stock.workbench.stockChanged,Some products had stock movements during counting. Open the affected row and recount that product before finishing.
 stock.workbench.title,Stock count workbench
-stock_in,stock_in
-stock_out,stock_out
-submitted,submitted
+stock_in,Stock In
+stock_out,Stock Out
+submitted,Submitted
 supplier.action.bulkDisable,Disable {0}
 supplier.action.bulkEnable,Enable {0}
 supplier.active,Active
@@ -3664,11 +3670,11 @@ trade.voidReason,Void Reason
 trade.walkIn,Walk-in customer
 trade.warehouse,Warehouse
 trade.warehouseHint,Comes from the terminal; set it there if it is empty
-transfer,transfer
-transfer_in,transfer_in
-transfer_out,transfer_out
-unpaid,unpaid
-void,void
+transfer,Transfer
+transfer_in,Transfer In
+transfer_out,Transfer Out
+unpaid,Unpaid
+void,Voided
 {0} added you to {1},{0} added you to {1}
 {0} commented on {1},{0} commented on {1}
 {0} completed {1},{0} completed {1}

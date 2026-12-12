@@ -29,9 +29,17 @@
 | 权限路径 | 只有库存 / 收发存 / 出入库岗位的账号：采购、销售、收银 3 行不可点，其余照常，流水整张正常打开（code-review 发现并修掉「无采购角色时整张报错」） | 通过 |
 | 没测到 | 按台记录弹窗只有单测（实验栈未开按台物料）；收发存期初行不可点只有单测（实验栈数据没有期初余额）；真机 / 生产未测（部署由主会话） | — |
 
+## 英文露原值（主会话 12-12 要求本次一起修）
+
+- 现象：页面拿原值当 msgid 翻（出入库列表状态列与查看窗状态标签 `__(status)`、流水「单据类型」`__(m.kind)`、采购 / 销售 / 出入库 Express 筛选 `__(value)`），术语表里这类行不带键、英文列就是原值，英文界面显示 `void`、`stock_in` 等。
+- 修法：ERP 术语表 35 行改成带键（键 = 原值），英文列写正式叫法；中 / 泰 / 日原译文不变（翻译包回读：`void` 仍是 已作废 / ยกเลิกแล้ว / 取消済み）。`scripts/check-copy.py`：译文改动 35、拦截 0。
+- 用词：状态照术语表已有的英文——草稿 Draft、已提交 Submitted、作废 **Voided**（主会话提的是 Frappe 的 Cancelled；本仓采购 / 销售列表与收银小票的作废英文都已是 Voided，按「同一个概念同一个词」用 Voided）、已完成 Completed；单据类型 Stock In / Stock Out / Purchase In / Sales Out / Transfer In / Transfer Out / Adjustment / Stock Count / Opening；另含付款方式、付款状态、客户类型、任务看板筛选（board / keyword / member / due）。
+- 按类查过：采购、销售列表状态列走 `u.labels`（英文已是 Draft / Submitted / Voided / Unpaid / Partly Paid / Paid），收银小票与交班走 `trade.state.*`（已有英文），都不露原值。
+- 守住：`tests/test_erp_raw_values_english.py`（英文翻译包里状态与单据类型是译文；术语表不许再有英文列就是原值的无键行），已接进 Development checks。
+- 没改（其它产品，同类，交主会话）：Cowork 术语表 active / closed / document / image / legacy / scan / admitted / charged / not_billable / not_due / not_invoice / recognized / recognizing / saved / physical_page / logical_section / account / client / held / board / keyword / member / due 等无键原值行。
+
 ## 已知问题（原有，不在本次范围）
 
-- 英文界面的单据状态词没有译文，列表状态列与新加的状态标签都显示原值 `void` / `submitted`（原有：列表一直如此；按「不新增词条」未补）。
 - 调拨单查看窗的调出 / 调入仓显示内部编号（如 WH-00066），原生调拨页点开同样如此。
 - 流水「关联单据」列在 Express 同步调整行显示 `express_sync` 原值。
 - 按台记录：在库的台在共享列表里同样显示成链接样式，点了无反应（共享列表没有按行开关，改它属共用件）。
