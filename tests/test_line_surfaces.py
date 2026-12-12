@@ -641,7 +641,7 @@ class Runner(unittest.TestCase):
         self.assertEqual(list(summary["failed"]), ["d.test", "f.test"])
         self.assertEqual(summary["ok"], ["e.test rich_menu"])
 
-    def prune_main(self, sites, facts, *argv, failing_delete=(), sync_fails=()):
+    def prune_main(self, sites, facts, *argv, failing_delete=(), sync_fails=(), published=()):
         """跑 ``runner.main``：LINE 换成 ``facts``（每站一份 site_facts），删除记进 ``self.deleted``。"""
         from pearnly_core.line_surfaces import prune
 
@@ -660,7 +660,7 @@ class Runner(unittest.TestCase):
         def sync_site(product, emit):
             if fake.site in sync_fails:
                 raise RuntimeError("LINE rich menu POST richmenu HTTP 500")
-            return ok
+            return {"rich_menu": {**ok["rich_menu"], "published": True}} if fake.site in published else ok
 
         with patch.object(runner, "frappe", fake), patch.object(runner.os, "listdir", lambda path: list(sites)), \
                 patch.object(runner.os.path, "isfile", lambda path: True), \
@@ -719,6 +719,32 @@ class Runner(unittest.TestCase):
         self.assertEqual(summary["pruned"]["deleted"], 2)
         self.assertTrue(self.lines.index(next(l for l in self.lines if l.startswith("PRUNE "))) >
                         self.lines.index(next(l for l in self.lines if l.startswith("SITE "))), "prune runs after every site synced")
+
+    def test_a_channel_the_deploy_did_not_publish_to_deletes_up_to_the_idle_cap(self):
+        """12-10 走查 O8：12-05、12-10 两次部署 ERP 都没发布，配额没动却仍每频道只删 35 套，积压要四次部署。
+        这次在该频道发布了 → 最多 PER_RUN（给发布留配额）；没发布 → 最多 PER_IDLE（LINE 删富菜单每频道每小时 100 次以内）。"""
+        from pearnly_core.line_surfaces import prune
+
+        self.assertLess(prune.PER_RUN, prune.PER_IDLE)
+        self.assertLessEqual(prune.PER_IDLE, 90)
+        menus = {f"x{i}": f"pearnly-erp-{i}" for i in range(140)}
+        sites = {name: {"pearnly_product": "erp"} for name in ("testerp.pearnly.com", "gize.pearnly.com", "vision.pearnly.com")}
+        facts = {site: {"channel": channel, "keep": {"x0"}, "menus": dict(menus)}
+                 for site, channel in (("testerp.pearnly.com", "C1"), ("gize.pearnly.com", "C2"), ("vision.pearnly.com", "C3"))}
+        self.deleted = []
+        code, summary, pruned = self.prune_main(sites, facts, "sync", published={"gize.pearnly.com"})
+        self.assertEqual(code, 0)
+        got = {site: len(ids) for site, ids in self.deleted}
+        self.assertEqual(got, {"testerp.pearnly.com": prune.PER_IDLE, "gize.pearnly.com": prune.PER_RUN,
+                               "vision.pearnly.com": prune.PER_IDLE})
+        self.assertEqual({row["channel"]: row["limit"] for row in pruned},
+                         {"C1": prune.PER_IDLE, "C2": prune.PER_RUN, "C3": prune.PER_IDLE})
+        self.assertEqual({row["channel"]: row["left"] for row in pruned},
+                         {"C1": 139 - prune.PER_IDLE, "C2": 139 - prune.PER_RUN, "C3": 139 - prune.PER_IDLE})
+        # 单独跑 prune --apply（部署之外，没有发布）：同样按 PER_IDLE
+        self.deleted = []
+        self.prune_main(sites, facts, "prune", "--site", "vision.pearnly.com", "--apply")
+        self.assertEqual([len(ids) for _site, ids in self.deleted], [prune.PER_IDLE])
 
     def test_formal_channels_wait_for_a_clean_rehearsal_and_the_guard_stops_a_full_wipe(self):
         sites = {name: {"pearnly_product": "erp"} for name in ("gize.pearnly.com", "testerp.pearnly.com")}

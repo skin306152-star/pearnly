@@ -104,7 +104,9 @@ def main(argv=None) -> int:
         # 用户 12-03：每次发布（含这次没漂移的站点）回读一致之后，自动删掉本产品在这个频道里以前建的、没在用的旧套；
         # 同步没走完的站点所在的频道不删。删除的失败 / 删后回读不一致算本次同步失败（部署停在 surfaces，可 --resume）。
         blocked = set(summary["failed"]) | set(summary["not_run"]) | {label.split()[0] for label in summary["drift"]}
-        pruned = prune_channels(args.product, apply=True, only_sites=args.site, blocked=blocked)
+        # 这次真发布了菜单的站点：它们所在的频道配额已用掉一部分，只删 PER_RUN；其余频道删 PER_IDLE
+        published = {label.split()[0] for label in summary["published"]}
+        pruned = prune_channels(args.product, apply=True, only_sites=args.site, blocked=blocked, published=published)
         summary["pruned"] = {key: pruned[key] for key in ("channels", "deleted", "skipped", "unreadable")}
         for label, why in pruned["failed"].items():
             summary["failed"]["prune " + label] = why if isinstance(why, str) else f"{len(why)} deletes failed"
@@ -130,10 +132,11 @@ def _prune(args) -> int:
     return 1 if summary["failed"] or summary["drift"] or summary["skipped"] or summary["unreadable"] else 0
 
 
-def prune_channels(product, *, apply, only_sites=(), blocked=(), emit=None) -> dict:
+def prune_channels(product, *, apply, only_sites=(), blocked=(), published=(), emit=None) -> dict:
     """按频道清旧套（``prune`` 子命令与部署 ``sync`` 末尾共用；规则见 ``prune`` 模块文件头）。
 
     ``blocked``：这次同步没走完的站点（失败 / 没跑 / 回读不一致），它们所在的频道一套都不删。
+    ``published``：这次同步真发布了菜单的站点，它们所在的频道最多删 ``prune.PER_RUN`` 套，其余频道 ``prune.PER_IDLE``（限流见 ``prune``）。
     测试租户所在的频道先删（演练）；演练频道里任何一处删除失败或删后回读不一致，正式租户的频道一个都不动。
     每个频道打一行 ``PRUNE``：删除前后的套数、正在用的套数、删了几套、失败几套。
     """
@@ -192,8 +195,10 @@ def prune_channels(product, *, apply, only_sites=(), blocked=(), emit=None) -> d
                 continue
             try:
                 ids = [menu_id for menu_id, _ in row["deletable"]]
+                limit = prune.PER_RUN if set(row["sites"]) & set(published) else prune.PER_IDLE
+                line_row["limit"] = limit
                 done = _in_site(row["sites"][0],
-                                lambda: prune.delete_unused(product, line_surfaces.declared(product)[0], ids))
+                                lambda: prune.delete_unused(product, line_surfaces.declared(product)[0], ids, limit=limit))
                 line_row["after"] = _in_site(row["sites"][0], lambda: prune.count(product))
                 # left：这次没删、留给下次部署的（每次限额，或碰到 LINE 429 停下）
                 line_row.update(deleted=done["deleted"], failed=len(done["failed"]),

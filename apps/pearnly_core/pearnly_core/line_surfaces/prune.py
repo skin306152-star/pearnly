@@ -97,9 +97,14 @@ def _lock(product: str):
     return store.lock(store.make_key(f"pearnly:{product}:publish-menu"), timeout=900, blocking_timeout=120)
 
 
-# 一次部署每个频道最多删几套：LINE「建 / 删富菜单」每频道每小时合计 100 次，同一次部署里发布可能刚建了 60 套（ERP 一版），
-# 留出余量不让发布撞 429；积压的旧套分几次部署删完（12-03 窗口 5 实测：一口气删 149 套，几乎每次都 429）。
+# 一次部署每个频道最多删几套。LINE 限流（Messaging API reference「Rate limits」，12-12 核对）：建富菜单、删富菜单各是每频道每小时
+# 100 次，超了回 429（12-03 窗口 5 实测一口气删 149 套，过了 100 套就 429；12-03 按「建删合算」保守处理）。
+# - 这次部署在这个频道**发布了**（可能刚建了 60 套，ERP 一版）：最多删 ``PER_RUN``，给发布留出余量；
+# - 这次**没有发布**（配额没动）：最多删 ``PER_IDLE``，在 100 次以内留 10 次余量。12-05、12-10 两次部署 ERP 都没发布却仍只删 35，
+#   7 个正式频道的积压要四次部署才删完（12-10 走查 O8）。
+# 碰到 429 照旧停下、不算失败，剩下的留给下次。
 PER_RUN = 35
+PER_IDLE = 90
 
 
 def delete_unused(product: str, module, menu_ids, limit=PER_RUN) -> dict:
