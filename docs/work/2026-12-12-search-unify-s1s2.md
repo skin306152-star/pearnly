@@ -149,6 +149,8 @@
 - 离线：`test_master_search_rules`（含「以前整串能搜到的照样搜到」逐子串、% _ 字面量）、`test_erp_stock_count_search`（录入 SQL、明细、LINE 手打 / 扫码）、
   `test_erp_portal_access`、`test_erp_inventory_guide`、`test_erp_stock_card_guide`、`test_erp_stock_entry_guide`、`test_erp_line_item_choice`、
   `test_erp_express_direct`、`test_erp_stock_card_export`、`test_erp_collection` 通过；架构、无上限查询、未定义名、文案、共用件登记、产品地图（除真机三行，见下）通过。
+  要 Frappe 的几项在线上镜像（`sha256:60a09ed2…`）一次性容器里挂本分支源码跑（同 `ci-candidate-checks.sh` 的 offline 写法）：
+  `test_erp_stock_count_search`、`test_erp_portal_access`、`test_erp_line_item_choice`、`test_erp_express_direct` 全部 OK。
   本机按 development.yml 全跑：唯一与本次有关的不过是产品地图真机记录；助手前端几项因本机没装 `frontend/assistant` 依赖（esbuild）失败，与本次无关。
 - 实验栈 pearnly-s12（线上镜像 release-20261211-0855 `ghcr.io/skin306152-star/pearnly/frappe@sha256:60a09ed23dbdbf7348174bff11da6bae0b6402e4cd11ee8f2bd82b7e60fa0e0f`，
   挂本分支源码：接口 160 项与浏览器在提交 `7e037d6c6` 的源码上跑；`fa0776477` 只加审查修正（选择框完全相同的内部码 / 二维码排前、无公司回车按码、
