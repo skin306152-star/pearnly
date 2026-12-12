@@ -1817,7 +1817,7 @@ Units not counted	未盘到的台	รายชิ้นที่ยังไม�
 {0} of {1} units	{0} / {1} 台	{0} / {1} รายการ	{0} / {1} 台	serial.progress
 The sheet needs a unit number column and a warehouse column	表里需要号码列和仓库列	ตารางต้องมีคอลัมน์หมายเลขและคอลัมน์คลัง	番号列と倉庫列が必要です
 Board	看板	บอร์ด	ボード	board
-Search Cards	搜索卡片	ค้นหาการ์ด	カードを検索	keyword
+Search cards	搜索卡片	ค้นหาการ์ด	カードを検索	keyword
 Member	成员	สมาชิก	メンバー	member
 Due	到期	ครบกำหนด	期日	due
 Company type	公司类型	ประเภทบริษัท	会社タイプ	company.field.companyType

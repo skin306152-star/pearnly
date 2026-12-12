@@ -98,7 +98,6 @@ Additional Information updated successfully.,Additional Information updated succ
 Address,Address
 Address and notes,Address and notes
 Adjust products from count results,Adjust products from count results
-Adjustment,Adjustment
 Admins only,Admins only
 "After voiding it in MR.ERP, enter this collection again in ERP?","After voiding it in MR.ERP, enter this collection again in ERP?"
 Against Payment,Against Payment
@@ -1249,7 +1248,6 @@ Purchase (expense),Purchase (expense)
 Purchase (goods),Purchase (goods)
 Purchase Amount,Purchase Amount
 Purchase Count,Purchase Count
-Purchase In,Purchase In
 Purchase Invoice,Purchase Invoice
 Purchase Record,Purchase Record
 Purchase Records,Purchase Records
@@ -1396,7 +1394,6 @@ Sale not found,Sale not found
 Sales,Sales
 Sales Count,Sales Count
 Sales Document,Sales Document
-Sales Out,Sales Out
 Sales Records,Sales Records
 Sales area,Sales area
 Sales returns account,Sales returns account
@@ -1423,7 +1420,6 @@ Scan or enter a code,Scan or enter a code
 "Scan, enter the actual position and quantity, then save to continue.","Scan, enter the actual position and quantity, then save to continue."
 Scanned,Scanned
 Search,Search
-Search Cards,Search Cards
 "Search by code, barcode or name","Search by code, barcode or name"
 Search by customer name or phone,Search by customer name or phone
 "Search by customer name, phone, email.","Search by customer name, phone, email."
@@ -1878,8 +1874,6 @@ Track by unit,Track by unit
 Tracking by unit can only be turned off when every unit is sold or void,Tracking by unit can only be turned off when every unit is sold or void
 Transaction type,Transaction type
 Transfer,Transfer
-Transfer In,Transfer In
-Transfer Out,Transfer Out
 Transfer Slip,Transfer Slip
 Type,Type
 Type a word from the company name to find it,Type a word from the company name to find it
@@ -2930,7 +2924,7 @@ guide.step.work.title,Title
 hq,Head Office
 "image or pdf, as LINE reported it","image or pdf, as LINE reported it"
 issued,issued
-keyword,Search Cards
+keyword,Search cards
 member,Member
 mrerp.default.ap_account,Payable account
 mrerp.default.ar_account,Receivable account

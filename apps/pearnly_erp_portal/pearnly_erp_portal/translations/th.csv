@@ -98,7 +98,6 @@ Additional Information updated successfully.,อัปเดตข้อมู�
 Address,ที่อยู่
 Address and notes,ที่อยู่และหมายเหตุ
 Adjust products from count results,ปรับปรุงสินค้าตามผลการตรวจนับ
-Adjustment,ปรับปรุง
 Admins only,เฉพาะผู้ดูแล
 "After voiding it in MR.ERP, enter this collection again in ERP?",หลังยกเลิกใน MR.ERP แล้ว ต้องการบันทึกรับชำระนี้ใน ERP ใหม่หรือไม่？
 Against Payment,อ้างอิงการชำระเงิน
@@ -1249,7 +1248,6 @@ Purchase (expense),ซื้อ (ค่าใช้จ่าย)
 Purchase (goods),ซื้อ (สินค้า)
 Purchase Amount,จำนวนเงินซื้อ
 Purchase Count,จำนวนรายการซื้อ
-Purchase In,รับเข้าจากการซื้อ
 Purchase Invoice,ใบแจ้งหนี้ซื้อ
 Purchase Record,รายการจัดซื้อ
 Purchase Records,บันทึกการจัดซื้อ
@@ -1396,7 +1394,6 @@ Sale not found,ไม่พบเอกสารขายนี้
 Sales,ขาย
 Sales Count,จำนวนรายการขาย
 Sales Document,เอกสารขาย
-Sales Out,จ่ายออกจากการขาย
 Sales Records,บันทึกการขาย
 Sales area,พื้นที่การขาย
 Sales returns account,บัญชีรับคืนสินค้า
@@ -1423,7 +1420,6 @@ Scan or enter a code,กรุณาสแกนหรือกรอกรห�
 "Scan, enter the actual position and quantity, then save to continue.",สแกน แล้วระบุตำแหน่งจริงและจำนวน จากนั้นบันทึกเพื่อไปยังรายการถัดไป
 Scanned,สแกนแล้ว
 Search,ค้นหา
-Search Cards,ค้นหาการ์ด
 "Search by code, barcode or name",ค้นหาด้วยรหัส บาร์โค้ด หรือชื่อ
 Search by customer name or phone,ค้นหาด้วยชื่อลูกค้าหรือเบอร์โทรศัพท์
 "Search by customer name, phone, email.",ค้นหาด้วยชื่อลูกค้า เบอร์โทร อีเมล
@@ -1878,8 +1874,6 @@ Track by unit,ติดตามรายชิ้น
 Tracking by unit can only be turned off when every unit is sold or void,ปิดการติดตามรายชิ้นได้เมื่อทุกรายการขายแล้วหรือยกเลิกแล้วเท่านั้น
 Transaction type,ประเภทรายการ
 Transfer,โอนเงิน
-Transfer In,โอนเข้า
-Transfer Out,โอนออก
 Transfer Slip,สลิปการโอน
 Type,ประเภท
 Type a word from the company name to find it,พิมพ์คำในชื่อบริษัทเพื่อค้นหา

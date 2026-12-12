@@ -36,6 +36,7 @@ DocType JSON 的 label），各写一份必然对不上。所以**术语表是�
 
 from __future__ import annotations
 
+import re
 import argparse
 import csv
 import os
@@ -69,6 +70,9 @@ def write(app: str, lang: str, table: dict) -> str:
     return os.path.relpath(path, ROOT)
 
 
+RAW_VALUE = re.compile(r"^[a-z][a-z_]*$")
+
+
 def _aliases(items: list[dict]) -> list[dict]:
     """带 key 的词条里，能安全按英文原文再补一行的那些。
 
@@ -79,7 +83,9 @@ def _aliases(items: list[dict]) -> list[dict]:
     msgids = {item["msgid"] for item in items}
     grouped: dict[str, list[dict]] = defaultdict(list)
     for item in items:
-        if item["key"]:
+        # 键就是原值（`void`、`stock_in`，页面 `__(value)` 翻的数据值）的不补：英文是给这个值的叫法，按英文再落一行会盖掉框架
+        # 同英文的译文（如 `Image`），等于改了别处的中泰日（主会话 12-12）
+        if item["key"] and not RAW_VALUE.match(item["key"]):
             grouped[item[EN]].append(item)
     out = []
     for en, group in grouped.items():

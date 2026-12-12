@@ -98,7 +98,6 @@ Additional Information updated successfully.,附加信息已更新
 Address,地址
 Address and notes,地址与备注
 Adjust products from count results,按盘点结果调整物料
-Adjustment,调整
 Admins only,仅管理员
 "After voiding it in MR.ERP, enter this collection again in ERP?",在 MR.ERP 作废后，要在 ERP 重录这笔收款吗？
 Against Payment,关联付款
@@ -1249,7 +1248,6 @@ Purchase (expense),采购（费用）
 Purchase (goods),采购（货品）
 Purchase Amount,采购金额
 Purchase Count,采购笔数
-Purchase In,采购入库
 Purchase Invoice,采购发票
 Purchase Record,采购记录
 Purchase Records,采购记录
@@ -1396,7 +1394,6 @@ Sale not found,销售单不存在
 Sales,销售
 Sales Count,销售笔数
 Sales Document,销售单据
-Sales Out,销售出库
 Sales Records,销售记录
 Sales area,销售区域
 Sales returns account,销货退回科目
@@ -1423,7 +1420,6 @@ Scan or enter a code,请扫码或输入编码
 "Scan, enter the actual position and quantity, then save to continue.",扫码后填写实际仓位和数量，保存后进入下一项。
 Scanned,已扫描
 Search,搜索
-Search Cards,搜索卡片
 "Search by code, barcode or name",按物料编码、条码或名称搜索
 Search by customer name or phone,通过客户名称、电话进行搜索
 "Search by customer name, phone, email.",按客户名称、电话、邮箱搜索
@@ -1878,8 +1874,6 @@ Track by unit,按台管理
 Tracking by unit can only be turned off when every unit is sold or void,全部台已售或作废后才能关闭按台管理
 Transaction type,业务类型
 Transfer,转账
-Transfer In,调入
-Transfer Out,调出
 Transfer Slip,转账凭证
 Type,类型
 Type a word from the company name to find it,输入公司名称关键字查找
