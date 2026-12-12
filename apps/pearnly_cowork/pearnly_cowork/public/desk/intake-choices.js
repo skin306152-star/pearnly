@@ -241,10 +241,7 @@
 				label: target.label,
 				status: p.intake_targets.describe(target.adapter, snapshot),
 				disabled: !p.intake_targets.ready(target.adapter, snapshot),
-				action: target.action !== "connect" ? null : {label: __("Connect"), on_click: () => void (
-					target.adapter === "express"
-						? p.intake_targets.express_dialog({connection: snapshot.connections.express, on_done: refresh})
-						: p.intake_targets.connect_dialog({connection: snapshot.connections.mrerp, on_done: refresh}))},
+				action: target.action !== "connect" ? null : p.intake_targets.connect_action(target.adapter, snapshot, refresh),
 			})), ...folder_card()]);
 		};
 		const refresh = async () => {

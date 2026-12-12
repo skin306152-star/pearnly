@@ -290,9 +290,7 @@
 				value: target.adapter, label: target.label,
 				status: rule ? null : p.intake_targets.describe(target.adapter, snapshot),
 				disabled: !rule && !p.intake_targets.ready(target.adapter, snapshot),
-				action: rule ? null : {label: __("Connect"), on_click: () => void (target.adapter === "express"
-					? p.intake_targets.express_dialog({connection: snapshot.connections.express, on_done: refresh})
-					: p.intake_targets.connect_dialog({connection: snapshot.connections.mrerp, on_done: refresh}))},
+				action: rule ? null : p.intake_targets.connect_action(target.adapter, snapshot, refresh),
 			})));
 		const refresh = async () => {
 			snapshot = await p.intake_targets.state().catch((caughtError) => { globalThis.pearnlyCaught?.(caughtError, "intake-folders"); return (() => snapshot)(caughtError); });

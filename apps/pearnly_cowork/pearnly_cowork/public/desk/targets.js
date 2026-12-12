@@ -71,6 +71,15 @@
 		return found?.needs_update ? __("intake.agent.state.needsUpdate") : "";
 	}
 
+	/** 卡片上的「连接」按钮：已连接（状态已写「已连接」）不再出按钮；没连、停用、电脑不在线才出（12-10 走查 O6）。
+	 *  新建弹窗与自动录入规则弹窗共用这一处，判据同 `describe`。 */
+	function connect_action(adapter, snapshot, on_done) {
+		if (adapter === RECOGNIZE_ONLY || describe(adapter, snapshot)?.tone === "green") return null;
+		return {label: __("Connect"), on_click: () => void (adapter === "express"
+			? express_dialog({connection: snapshot.connections.express, on_done})
+			: connect_dialog({connection: snapshot.connections.mrerp, on_done}))};
+	}
+
 	/** 能不能进上传识别：MR.ERP 要有可用连接；Express 要池里有能写的电脑（`writers_known`，关着也算：排队等开机后写）。 */
 	function ready(adapter, snapshot) {
 		if (adapter === RECOGNIZE_ONLY) return true;
@@ -438,7 +447,7 @@
 		return text === `intake.catalog.${code}` ? __("intake.catalog.ERR_UNEXPECTED") : text;
 	}
 
-	p.intake_targets = {TARGETS, RECOGNIZE_ONLY, account_note, catalog, catalog_error, connect_dialog, describe, download_agent,
+	p.intake_targets = {TARGETS, RECOGNIZE_ONLY, account_note, catalog, catalog_error, connect_action, connect_dialog, describe, download_agent,
 		prefetch_account,
 		express_dialog, helper_dialog,
 		stock_group, stock_group_needed, stock_group_options, choose_stock_group, ask_stock_group,

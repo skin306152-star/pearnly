@@ -97,3 +97,30 @@ test('getting the MR.ERP choices ready reads MR.ERP once, not twice', async () =
   assert.equal(requests.filter((request) => request.method === READ).length, 1);
 });
 
+
+// 12-10 走查 O6：新建弹窗里 Express 已写「已连接」，旁边按钮仍是「连接」。已连接不出按钮；没连、停用、电脑不在线才出
+// （新建弹窗与自动录入规则弹窗都用 `connect_action`）。
+test('a connected target shows no Connect button, the others still do', () => {
+  const {targets} = load();
+  const express = {name: 'CONN-1', enabled: 1};
+  const snapshot = (connections, agent) => ({connections, agent});
+  assert.equal(targets.connect_action('express', snapshot({express}, {online: true})), null);
+  assert.equal(targets.connect_action('mrerp', snapshot({mrerp: {name: 'M', enabled: 1}}, null)), null);
+  assert.equal(targets.connect_action('none', snapshot({}, null)), null);
+  for (const [adapter, state] of [
+    ['express', snapshot({express}, {online: false, writers_known: true})],
+    ['express', snapshot({express}, {online: false, computers: 0})],
+    ['express', snapshot({}, null)],
+    ['express', snapshot({express: {...express, enabled: 0}}, {online: true})],
+    ['mrerp', snapshot({}, null)],
+  ]) {
+    const action = targets.connect_action(adapter, state);
+    assert.equal(action?.label, 'Connect', `${adapter} ${JSON.stringify(state)}`);
+    assert.equal(typeof action.on_click, 'function');
+  }
+  for (const file of ['intake-choices.js', 'intake-folders.js']) {
+    const page = fs.readFileSync(`apps/pearnly_cowork/pearnly_cowork/public/desk/${file}`, 'utf8');
+    assert.match(page, /intake_targets\.connect_action\(/, file);
+    assert.doesNotMatch(page, /label: __\("Connect"\)/, `${file} no longer writes its own Connect button`);
+  }
+});
