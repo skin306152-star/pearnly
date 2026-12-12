@@ -2350,24 +2350,24 @@ Yellow,Yellow
 You are watching this card,You are watching this card
 You do not have access to this ERP target.,You do not have access to this ERP target.
 Zero VAT,Zero VAT
-account,account
-active,active
-admitted,admitted
+account,Account
+active,Active
+admitted,Admitted
 amount,amount
 and {0} more,and {0} more
 before VAT,before VAT
-board,board
+board,Board
 catalog_refresh_invalid,The directory evidence is invalid. Refresh and select again.
 catalog_refresh_pending,The directory refresh is still pending.
 catalog_refresh_required,Refresh the account directory before continuing.
 catalog_refresh_stale,The account directory is out of date. Refresh it again.
 changed by a person,changed by a person
-charged,charged
+charged,Charged
 choose {0},choose {0}
-client,client
+client,Client
 client_import.file_too_large,The import file is too large.
 client_import.too_many_rows,Too many rows to import.
-closed,closed
+closed,Closed
 companion.context_invalid,The CC Desktop identity is no longer valid. Authenticate again.
 companion.credential_not_found,No CC Desktop credential has been issued for this connection.
 companion.delivery_invalid,The CC Desktop delivery record is invalid.
@@ -3491,8 +3491,8 @@ cowork_line,Cowork LINE
 credit,credit
 date differs from the date in the number,date differs from the date in the number
 debit,debit
-document,document
-due,due
+document,Document
+due,Due
 erp.account_set_unavailable,This account set is unavailable.
 erp.endpoint_disabled,This ERP connection is disabled.
 erp.target_access_denied,You do not have access to this ERP target.
@@ -3520,7 +3520,7 @@ erp.target_projection_unknown_entity,The ERP report contains an unsupported mast
 erp.target_projection_unknown_field_type,The ERP report contains an unsupported field type.
 erp.target_projection_value_required,The ERP data report is missing a required value.
 erp.target_projection_value_too_long,A value in the ERP data report exceeds the allowed length.
-excel,excel
+excel,Excel
 failed,Failed
 guide.business.company,Company Details
 guide.business.documents,Documents
@@ -3638,7 +3638,7 @@ guide.step.work.reminder,Set reminder
 guide.step.work.rename,Title
 guide.step.work.start_date,Start date
 guide.step.work.title,Title
-held,held
+held,Pending Send
 history.date_anchor_invalid,The date reference year is invalid. Reload and try again.
 history.date_anchor_required,The date reference year is missing. Reload and try again.
 history.date_unreadable,The printed invoice date cannot be read. Check the date shown on the document.
@@ -3650,7 +3650,7 @@ history.page_index_invalid,The source page number must be a positive integer.
 history.pages_invalid,The invoice page data has an invalid format.
 history.source_invalid,The record source is not supported.
 history.source_not_public,Only manual records can be created through this entry.
-image,image
+image,Image
 in,in
 intake.agent.state.needsUpdate,CC Desktop needs update
 intake.agent.state.noWriter,No computer can write
@@ -3841,18 +3841,18 @@ intake.target.accountSet,Account set
 intake.wait.page,Page {0}/{1}
 intake.wait.queued,Queued
 intake.wait.uploading,Uploading
-keyword,keyword
-leased,leased
-legacy,legacy
-logical_section,logical_section
+keyword,Search cards
+leased,Leased
+legacy,Previous Version
+logical_section,Logical Section
 low balance,low balance
 "made by the system, do not put documents here","made by the system, do not put documents here"
 manual,Manual
-member,member
+member,Member
 none,none
-not_billable,not_billable
-not_due,not_due
-not_invoice,not_invoice
+not_billable,Not Billable
+not_due,Not Yet Billable
+not_invoice,Not an Invoice
 number appears twice,number appears twice
 ocr.empty_file,The uploaded file is empty.
 ocr.file_too_large,The file exceeds the allowed size.
@@ -3886,9 +3886,9 @@ ocr.unsupported_format,This file type is not supported.
 on {1}/{0} at {2},on {1}/{0} at {2}
 out,out
 page {0},page {0}
-pdf,pdf
+pdf,PDF
 pending,Pending
-physical_page,physical_page
+physical_page,Physical Page
 pos.amount_unreadable,An amount in this POS export cannot be read
 pos.column_missing,A remembered column is not in this POS export. Choose the columns again
 pos.date_unreadable,A date in this POS export cannot be read
@@ -3944,8 +3944,8 @@ push.withdraw_settled,Already has a result. Cannot withdraw.
 push.withdraw_writing,Writing now. Cannot withdraw.
 push.withdrawn,Withdrawn.
 ready to push,ready to push
-recognized,recognized
-recognizing,recognizing
+recognized,Recognized
+recognizing,Recognizing
 reconciliation.amount_invalid,An amount could not be read. Check the amount format in the file
 reconciliation.amount_negative,A withdrawal or deposit is negative. Check the withdrawal and deposit columns
 reconciliation.amount_precision,An amount has too many decimal places. Check the file
@@ -4076,8 +4076,8 @@ roundtrip.export_scope_mixed,Export records from the same company and client tog
 roundtrip.export_text_invalid,The invoice contains text that Excel cannot store safely. Check its length and characters.
 roundtrip.reference_unavailable,A referenced history record is unavailable in the selected company and client.
 rule {0},rule {0}
-saved,saved
-scan,scan
+saved,Saved
+scan,Scan
 service,Service
 stock,Stock
 stocktake.ambiguous_code,A product code or barcode identifies more than one product.

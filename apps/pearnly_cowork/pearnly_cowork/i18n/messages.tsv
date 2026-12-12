@@ -135,13 +135,13 @@ Use the Cowork original-file service to access this file.	请通过 Cowork 原�
 Version	版本	เวอร์ชัน	バージョン	
 Voided	已作废	ยกเลิกแล้ว	無効化済み	
 Warehouse	仓库	คลังสินค้า	倉庫	
-active	有效	ใช้งานอยู่	有効	
-closed	已关闭	ปิดแล้ว	クローズ済み	
-document	文档	เอกสาร	文書	
-image	图像	รูปภาพ	画像	
-legacy	旧版	ระบบเดิม	旧形式	
-pdf	PDF	PDF	PDF	
-scan	扫描	สแกน	スキャン	
+Active	有效	ใช้งานอยู่	有効	active
+Closed	已关闭	ปิดแล้ว	クローズ済み	closed
+Document	文档	เอกสาร	文書	document
+Image	图像	รูปภาพ	画像	image
+Previous Version	旧版	ระบบเดิม	旧形式	legacy
+PDF	PDF	PDF	PDF	pdf
+Scan	扫描	สแกน	スキャン	scan
 Row {0}: {1}	第 {0} 行：{1}	แถว {0}: {1}	{0} 行目：{1}	
 The uploaded file is empty.	上传文件为空。	ไฟล์ที่อัปโหลดว่างเปล่า	アップロードしたファイルは空です。	ocr.empty_file
 The file exceeds the allowed size.	文件超过允许的大小上限。	ไฟล์มีขนาดเกินขีดจำกัดที่อนุญาต	ファイルサイズが上限を超えています。	ocr.file_too_large
@@ -224,23 +224,23 @@ Use the Cowork OCR service to access recognition tasks.	请通过 Cowork 识别�
 Use the Cowork OCR service to change recognition tasks.	请通过 Cowork 识别服务修改识别任务。	กรุณาแก้ไขงานอ่านเอกสารผ่านบริการอ่านเอกสาร Cowork	認識タスクの変更には Cowork 認識サービスを使用してください。	
 Work Name	后台任务标识	รหัสงานเบื้องหลัง	バックグラウンドタスク識別子	
 Workspace	公司账套	ชุดบัญชีบริษัท	会社会計データ	
-admitted	已受理	รับงานแล้ว	受け付け済み	
-charged	已计费	เรียกเก็บเงินแล้ว	課金済み	
-not_billable	无需计费	ไม่ต้องเรียกเก็บเงิน	課金対象外	
-not_due	尚无需计费	ยังไม่ถึงกำหนดเรียกเก็บเงิน	課金処理前	
-not_invoice	非发票	ไม่ใช่ใบกำกับภาษี	請求書以外	
-recognized	已识别	อ่านเอกสารแล้ว	認識済み	
-recognizing	识别中	กำลังอ่านเอกสาร	認識中	
-saved	已保存	บันทึกแล้ว	保存済み	
+Admitted	已受理	รับงานแล้ว	受け付け済み	admitted
+Charged	已计费	เรียกเก็บเงินแล้ว	課金済み	charged
+Not Billable	无需计费	ไม่ต้องเรียกเก็บเงิน	課金対象外	not_billable
+Not Yet Billable	尚无需计费	ยังไม่ถึงกำหนดเรียกเก็บเงิน	課金処理前	not_due
+Not an Invoice	非发票	ไม่ใช่ใบกำกับภาษี	請求書以外	not_invoice
+Recognized	已识别	อ่านเอกสารแล้ว	認識済み	recognized
+Recognizing	识别中	กำลังอ่านเอกสาร	認識中	recognizing
+Saved	已保存	บันทึกแล้ว	保存済み	saved
 Billing Kind	计费类型	ประเภทการคิดค่าบริการ	課金種別	
 Billing Units	计费单位	หน่วยคิดค่าบริการ	課金単位	
 Source Reference Kind	原件关联类型	ประเภทการอ้างอิงต้นฉบับ	元ファイルの参照種別	
 Source Reference Count	原件关联项数	จำนวนรายการอ้างอิงต้นฉบับ	元ファイルの参照項目数	
 Original Document Manifest	原件内容索引	ดัชนีเนื้อหาเอกสารต้นฉบับ	元文書の内容索引	
 Original Content Coverage Complete	原件内容已完整覆盖	ครอบคลุมเนื้อหาต้นฉบับครบถ้วน	元ファイルの内容をすべて網羅	
-excel	Excel	Excel	Excel	
-physical_page	物理页	หน้าจริงของเอกสาร	物理ページ	
-logical_section	文档逻辑单元	ส่วนข้อมูลของเอกสาร	文書の論理単位	
+Excel	Excel	Excel	Excel	excel
+Physical Page	物理页	หน้าจริงของเอกสาร	物理ページ	physical_page
+Logical Section	文档逻辑单元	ส่วนข้อมูลของเอกสาร	文書の論理単位	logical_section
 Invalid original document manifest.	原件内容索引无效。	ดัชนีเนื้อหาเอกสารต้นฉบับไม่ถูกต้อง	元文書の内容索引が無効です。	
 The original document manifest cannot be changed.	原件内容索引不能修改。	ไม่สามารถแก้ไขดัชนีเนื้อหาเอกสารต้นฉบับได้	元文書の内容索引は変更できません。	
 The original document manifest exceeds the 8 MiB limit.	原件内容索引超过 8 MiB 上限。	ดัชนีเนื้อหาเอกสารต้นฉบับมีขนาดเกินขีดจำกัด 8 MiB	元文書の内容索引が上限の 8 MiB を超えています。	
@@ -510,7 +510,7 @@ Read At (UTC)	读取时间（UTC）	เวลาอ่านข้อมูล (
 Ready At (UTC)	完成时间（UTC）	เวลาเสร็จ (UTC)	完了日時（UTC）
 Data Version	数据版本	เวอร์ชันข้อมูล	データバージョン
 The CC Desktop report is invalid.	CC 桌面版上报内容无效。	รายงานจาก CC เดสก์ท็อปไม่ถูกต้อง	CC デスクトップのレポートが無効です。	companion.report_invalid
-leased	已领取	รับไปดำเนินการแล้ว	取得済み	leased
+Leased	已领取	รับไปดำเนินการแล้ว	取得済み	leased
 The ERP data report is missing a required value.	ERP 数据报告缺少必填值。	รายงานข้อมูล ERP ขาดค่าที่จำเป็น	ERP データレポートに必須の値がありません。	erp.target_projection_value_required
 A value in the ERP data report exceeds the allowed length.	ERP 数据报告中的值超过允许长度。	ค่าในรายงานข้อมูล ERP ยาวเกินขีดจำกัด	ERP データレポート内の値が許容される長さを超えています。	erp.target_projection_value_too_long
 The ERP data report contains a restricted field.	ERP 数据报告包含受限制的字段。	รายงานข้อมูล ERP มีฟิลด์ที่ไม่อนุญาต	ERP データレポートに制限対象のフィールドが含まれています。	erp.target_projection_sensitive_field
@@ -595,14 +595,14 @@ Confirmation Request	确认请求	คำขอยืนยัน	確認リクエ
 Confirmation Revision	确认版本	เวอร์ชันที่ยืนยัน	確認リビジョン	
 IN	入账	เงินเข้า	入金	
 OUT	出账	เงินออก	出金	
-account	科目	รหัสบัญชี	勘定科目	
-client	客户	ลูกค้า	顧客	
+Account	科目	รหัสบัญชี	勘定科目	account
+Client	客户	ลูกค้า	顧客	client
 Cowork Push Notification	Cowork 推送通知事件	เหตุการณ์แจ้งเตือนการส่ง Cowork	Cowork送信通知イベント	
 Last Push Status	最近推送状态	สถานะการส่งล่าสุด	最終送信状態	
 Last Pushed At (UTC)	最近推送时间（UTC）	เวลาส่งล่าสุด (UTC)	最終送信日時（UTC）	
 Last Push Record	最近推送记录	บันทึกการส่งล่าสุด	最終送信記録	
 Completion Evidence	完成证据	หลักฐานการเสร็จสิ้น	完了証跡	
-held	待接入发送	รอเชื่อมต่อการส่ง	送信連携待ち	
+Pending Send	待接入发送	รอเชื่อมต่อการส่ง	送信連携待ち	held
 Statement review is not available for this task.	此任务没有逐行复核记录。	งานนี้ไม่มีรายการตรวจทานรายการเดินบัญชี	このタスクには明細確認記録がありません。	reconciliation.review_unavailable
 There is not enough balance to read the scanned or photographed document. Top up and try again.	余额不足，无法读取扫描件或照片，请充值后再试。	ยอดคงเหลือไม่เพียงพอสำหรับการอ่านเอกสารสแกนหรือรูปถ่าย กรุณาเติมเงินแล้วลองใหม่	残高が不足しているため、スキャンや写真の書類を読み取れません。チャージしてからもう一度お試しください。	reconciliation.balance_insufficient
 Reading the scanned or photographed document took too long. Try again later.	扫描件或照片读取超时，请稍后再试。	การอ่านเอกสารสแกนหรือรูปถ่ายใช้เวลานานเกินไป กรุณาลองใหม่ภายหลัง	スキャンや写真の書類の読み取りに時間がかかりすぎました。後でもう一度お試しください。	reconciliation.recognition_timeout
@@ -2387,10 +2387,10 @@ Deposit is not set up for this account set	此账套未设置定金科目	ชุ
 No cash account is set in Express	Express 未设置现金科目	ยังไม่ได้ตั้งบัญชีเงินสดใน Express	Express に現金勘定が設定されていません	intake.error.cash_account_missing
 Choose the sales returns account	请选择销货退回科目	กรุณาเลือกบัญชีรับคืนสินค้า	売上返品勘定を選んでください	intake.error.pos_refund_account_missing
 Each returned line must be an Express stock item	退货明细须为 Express 库存商品	รายการรับคืนต้องเป็นสินค้าคงคลังใน Express	返品明細は Express の在庫品である必要があります	intake.error.pos_refund_items_invalid
-board	看板	บอร์ด	ボード	
-keyword	搜索卡片	ค้นหาการ์ด	カードを検索	
-member	成员	สมาชิก	メンバー	
-due	到期	ครบกำหนด	期日	
+Board	看板	บอร์ด	ボード	board
+Search cards	搜索卡片	ค้นหาการ์ด	カードを検索	keyword
+Member	成员	สมาชิก	メンバー	member
+Due	到期	ครบกำหนด	期日	due
 This account code is already a stock item code in Express	此科目码已是 Express 库存品的编码	รหัสบัญชีนี้เป็นรหัสสินค้าคงคลังใน Express แล้ว	この勘定コードは Express の在庫品コードです	intake.error.ACCOUNT_CODE_IS_STOCK_ITEM
 An account used is not in the MR.ERP chart of accounts. Check the account settings	所用科目不在 MR.ERP 科目表中，请检查科目设置	รหัสบัญชีที่ใช้ไม่มีในผังบัญชี MR.ERP กรุณาตรวจสอบการตั้งค่าบัญชี	使用する勘定科目が MR.ERP の勘定科目表にありません。科目設定を確認してください	intake.error.ERR_ACCOUNT_NEEDS_REVIEW
 Could not sign in to MR.ERP. Check the connection's username and password	MR.ERP 登录失败，请检查连接的账号和密码	เข้าสู่ระบบ MR.ERP ไม่สำเร็จ กรุณาตรวจสอบชื่อผู้ใช้และรหัสผ่านของการเชื่อมต่อ	MR.ERP にログインできません。接続のユーザー名とパスワードを確認してください	intake.error.ERR_AUTH

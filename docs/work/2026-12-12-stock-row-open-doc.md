@@ -35,8 +35,9 @@
 - 修法：ERP 术语表 35 行改成带键（键 = 原值），英文列写正式叫法；中 / 泰 / 日原译文不变（翻译包回读：`void` 仍是 已作废 / ยกเลิกแล้ว / 取消済み）。`scripts/check-copy.py`：译文改动 35、拦截 0。
 - 用词：状态照术语表已有的英文——草稿 Draft、已提交 Submitted、作废 **Voided**（主会话提的是 Frappe 的 Cancelled；本仓采购 / 销售列表与收银小票的作废英文都已是 Voided，按「同一个概念同一个词」用 Voided）、已完成 Completed；单据类型 Stock In / Stock Out / Purchase In / Sales Out / Transfer In / Transfer Out / Adjustment / Stock Count / Opening；另含付款方式、付款状态、客户类型、任务看板筛选（board / keyword / member / due）。
 - 按类查过：采购、销售列表状态列走 `u.labels`（英文已是 Draft / Submitted / Voided / Unpaid / Partly Paid / Paid），收银小票与交班走 `trade.state.*`（已有英文），都不露原值。
-- 守住：`tests/test_erp_raw_values_english.py`（英文翻译包里状态与单据类型是译文；术语表不许再有英文列就是原值的无键行），已接进 Development checks。
-- 没改（其它产品，同类，交主会话）：Cowork 术语表 active / closed / document / image / legacy / scan / admitted / charged / not_billable / not_due / not_invoice / recognized / recognizing / saved / physical_page / logical_section / account / client / held / board / keyword / member / due 等无键原值行。
+- 守住：`tests/test_erp_raw_values_english.py`（ERP 状态与单据类型、Cowork 状态英文是译文，中日原译文不变；ERP 与 Cowork 两张术语表都不许再有英文列就是原值的行；原值键不补别名），已接进 Development checks。
+- Cowork 同类（主会话 12-12：按类不分产品，单独一次提交）：26 行只补英文列——active Active、closed Closed、document Document、image Image、legacy Previous Version（「Legacy」被文案闸门当开发用语拦下）、pdf PDF、scan Scan、admitted Admitted、charged Charged、not_billable Not Billable、not_due Not Yet Billable、not_invoice Not an Invoice、recognized Recognized、recognizing Recognizing、saved Saved、excel Excel、physical_page Physical Page、logical_section Logical Section、account Account、client Client、held Pending Send、board Board、keyword Search cards、member Member、due Due，外加带键但英文仍是原值的 leased → Leased；词照 Cowork 已有英文（Recognized / Recognizing / Saved / Search cards / Member / Due / Board 都是现成的）。
+- 生成脚本（`scripts/i18n-build.py`）：键就是原值的行不再按英文补别名行。否则会多出 `Image,图像` 这类行，在站点上盖掉 Frappe 自带同英文的中泰日译文。本分支 ERP 第一次提交带进的 6 条别名行已删。**两个产品的中 / 泰 / 日翻译包与 origin/main 逐字节一致**，只有英文包变化。check-copy：译文改动 61、拦截 0。
 
 ## 已知问题（原有，不在本次范围）
 
