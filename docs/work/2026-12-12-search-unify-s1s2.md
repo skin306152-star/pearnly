@@ -116,6 +116,10 @@
   （`CATEGORY_MAX`）；打的字同时命中 50 个以上分类时，名单外分类下的物料不按分类命中（名称 / 码仍照常命中）。SQL 路径（选择框、盘点录入）没有这个上限。
 - LINE 手机盘点按名称找最多列 12 件（`line_mobile.TEXT_MATCHES`），再多请多打几个字。
 
+- （已知问题，不在本分支修）`infrastructure/testenv/run.sh` 的 `copies_scheduler` 用宿主上的卷挂载点（`docker volume inspect` 的 Mountpoint）
+  直接改副本 `site_config.json` 来暂停定时任务；在 Mac（colima）上卷在虚拟机里，宿主路径不存在，glob 找不到文件、**静默不暂停**。
+  12-12 本机复刻测试环境时改成用一次性产品容器改并回读（`pause_scheduler=1`、`enable_scheduler=0`），且不起定时任务容器。
+
 ## 施工记录
 
 一处定义（`apps/pearnly_erp_portal/pearnly_erp_portal/masters/search_rules.py`）：`COLUMNS`（物料 / 客户 / 供应商 / 仓库，= DocType `search_fields`，
