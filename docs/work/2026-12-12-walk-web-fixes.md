@@ -164,6 +164,12 @@
 - **离线 / 单测**：本地按 development.yml 同名闸门 321 步全过（7a1b46db，`~/pearnly-devtools/WWF-gate-7a1b46d.log`）；只在镜像里跑的
   `test_line_surfaces`、`test_line_search_and_loading`、`test_line_lane_phase2`、`test_erp_product_category_master`、`test_erp_report_menu_roles`、
   `test_erp_admin_all_features`、`test_dms_stock_report`、`test_check_line_labels` 在线上镜像（sha256:60a09ed2…，挂本分支源码、断网一次性容器）全过。
+  变基到 origin/main 809c29595（窗口①合入后，无冲突）后在 d92a64fb7 重跑同名闸门 322 步、0 失败（`~/pearnly-devtools/WWF-gate-d92a64f*.log`），
+  文案 / 架构 / i18n 检查重跑通过。
+- **受影响流程**（`check-impact` 列出的，本机回归实验栈 `pearnly-wwf-flows`，`scripts/flows/run.py --changed --base origin/main --migrate`）：
+  第一次跑到 60 格时进程被断网打断（退出码 144、没出结果），作废；变基后在 d92a64fb7（工作树干净）整轮重跑：44 个流程 × 新旧两套数据，
+  138/138 通过，耗时约 84 分钟（`~/pearnly-devtools/walk-web-fixes-1212/flows-result.json`、`flows-run2.log`）。日志里的「skip on_trash」
+  是测试清理阶段对已提交单据不删的正常跳过。跑完当场 `down -v`，回读容器 / 卷 / 网络 0 残留。
 - **本机实验栈**（`pearnly-wwf`，线上镜像 60a09ed2 + 本分支实时源码；用完 down + reset，容器 / 卷 / 网络 0 残留）：
   - O2 服务端（真站点，以员工本人身份调服务）：只勾采购的建供应商、建物料成功，回读录入人是本人；改供应商、改物料、建客户、带期初建物料被拒；
     送了参考成本也不入库（`cost_set=0`）。只勾销售的建客户、建物料成功，建供应商被拒。只勾首页的全拒。原生权限：采购对供应商、物料
@@ -194,4 +200,5 @@
 - [x] 五项施工 + DMS 泰文标题、离线单测、架构、文案闸门
 - [x] code-review medium
 - [x] 本机实验栈 + 无头 Chrome 实测（已拆栈）
+- [x] 变基 809c29595、同名闸门 322/0、受影响流程 138/138（已拆栈）
 - [ ] 推分支、Development checks、排队合入
