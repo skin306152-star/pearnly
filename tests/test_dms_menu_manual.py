@@ -88,7 +88,7 @@ class MenuCardTests(Isolated):
             texts = [part.get("text") for part in last["contents"] if part.get("type") == "text"]
             self.assertIn("6", texts)
             title = last["contents"][2]["contents"][0]["text"]
-            self.assertEqual(title, "dms.card.TXT_MENU_ITEM6")
+            self.assertEqual(title, "dms.card.rich.manual.title")
         self.assertEqual(len(self.card_rows(can_query=True)), 4)  # 1, 2, 5, 6 (3/4 need LIFF)
 
     def test_every_row_reads_the_rich_menu_subtitle(self):
@@ -96,9 +96,12 @@ class MenuCardTests(Isolated):
         self.conf["pearnly_dms_liff_id"] = "1234-abcd"
         with patch("pearnly_dms.menu.menu_cards.account_action", lambda kind, title: {"type": "uri", "uri": "x"}):
             rows = self.card_rows(can_query=True)
+        cells = ("customer", "booking", "portal", "credentials", "query", "manual")
         subs = [row["contents"][2]["contents"][1]["text"] for row in rows]
-        self.assertEqual(subs, [f"dms.card.rich.{cell}.sub" for cell in
-                                ("customer", "booking", "portal", "credentials", "query", "manual")])
+        self.assertEqual(subs, [f"dms.card.rich.{cell}.sub" for cell in cells])
+        # 12-12 用户同意：标题也读六宫格那一格（泰文订车、修改账号密码两项原来与富菜单不同）
+        titles = [row["contents"][2]["contents"][0]["text"] for row in rows]
+        self.assertEqual(titles, [f"dms.card.rich.{cell}.title" for cell in cells])
         with open(APP / "i18n/messages.tsv", encoding="utf-8") as handle:
             keys = {row[4] for row in csv.reader(handle, delimiter="\t", quoting=csv.QUOTE_NONE) if len(row) >= 5}
         self.assertFalse({key for key in keys if key.startswith("dms.card.TXT_MENU_D")})  # 旧的长说明已删，不会被改回

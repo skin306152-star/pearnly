@@ -38,9 +38,14 @@ THEME_ORANGE = {"accent": "#c26a16", "soft": "#fff2e3", "border": "#f5dfc7"}
 THEME_TEAL = {"accent": "#0f7c8c", "soft": "#e6f5f7", "border": "#cdeaee"}
 
 
-# 每一行的说明小字 = 底部六宫格那一格的小字（`dms.card.rich.<格>.sub`，`scripts/render-dms-line-menus.py` 按它画图）：
-# 两处读同一个词条，不放两份近似文案（用户 11-26「小字可以简短点」；12-10 走查 F1 统一，ERP / Cowork 同一做法）。
+# 每一行的标题与说明小字 = 底部六宫格那一格的字（`dms.card.rich.<格>.title / .sub`，`scripts/render-dms-line-menus.py` 按它画图）：
+# 两处读同一个词条，不放两份近似文案（用户 11-26「小字可以简短点」；12-10 走查 F1 统一说明，12-12 用户同意标题也统一，
+# ERP / Cowork 同一做法）。行上动作的按钮标签仍用 `cards.TXT_MENU_ITEM*`（LINE 按钮标签 ≤ 20 字，`scripts/check-line-labels.py`）。
 RICH_CELLS = ("customer", "booking", "portal", "credentials", "query", "manual")
+
+
+def rich_title(cell: str) -> str:
+    return i18n.t(f"dms.card.rich.{cell}.title", lang=i18n.line_lang())
 
 
 def rich_sub(cell: str) -> str:
@@ -187,7 +192,7 @@ def menu_card(
             "1",
             "menu-1",
             THEME_BLUE,
-            cards.TXT_MENU_ITEM1,
+            rich_title("customer"),
             rich_sub("customer"),
             {"type": "postback", "data": _data(ACT_MENU_CUSTOMER)},
         ),
@@ -195,7 +200,7 @@ def menu_card(
             "2",
             "menu-2",
             THEME_PINK,
-            cards.TXT_MENU_ITEM2,
+            rich_title("booking"),
             rich_sub("booking"),
             {"type": "postback", "data": _data(ACT_MENU_BOOKING)},
         ),
@@ -204,7 +209,8 @@ def menu_card(
         ("3", "portal", THEME_PURPLE, cards.TXT_MENU_ITEM3, rich_sub("portal")),
         ("4", "credentials", THEME_GREEN, cards.TXT_MENU_ITEM4, rich_sub("credentials")),
     ):
-        action = account_action(kind, title)
+        action = account_action(kind, title)  # 按钮标签用短词条（≤ 20 字），行上显示的标题读六宫格那一格
+        title = rich_title(kind)
         if action:
             contents.append(menu_item(num, "menu-" + num, theme, title, desc, action))
     if can_query:
@@ -213,7 +219,7 @@ def menu_card(
                 "5",
                 "menu-5",
                 THEME_ORANGE,
-                cards.TXT_MENU_ITEM5,
+                rich_title("query"),
                 rich_sub("query"),
                 {"type": "postback", "data": _data(ACT_MENU_QUERY)},
             )
@@ -223,7 +229,7 @@ def menu_card(
             "6",
             "menu-6",
             THEME_TEAL,
-            cards.TXT_MENU_ITEM6,
+            rich_title("manual"),
             rich_sub("manual"),
             {"type": "postback", "data": _data(ACT_MENU_MANUAL)},
         )

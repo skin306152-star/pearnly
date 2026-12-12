@@ -376,7 +376,8 @@ class Copy(unittest.TestCase):
         self.assertEqual(card["zh"], "报表查询")
         self.assertNotIn("dms.card.TXT_MENU_D5", words)  # 菜单卡说明小字直接用六宫格那条（同一个词条）
         source = (ROOT / "apps/pearnly_dms/pearnly_dms/menu/menu_cards.py").read_text(encoding="utf-8")
-        self.assertIn('"dms.card.rich.query.sub"', source)
+        self.assertIn('rich_sub("query")', source)  # 说明小字与六宫格那一格同一词条（12-10 走查 F1 起六行都这样读）
+        self.assertIn('rich_title("query")', source)
 
     def test_button_labels_fit_line(self):
         words = self.glossary()

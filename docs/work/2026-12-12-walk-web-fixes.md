@@ -106,6 +106,64 @@
 - 部署日志 `~/pearnly-devtools/deploywin-deploy-1205.log` 与 `deploy-1210.log` 的 `PRUNE` 行：每个频道每次部署只删 `PER_RUN = 35` 套（`line_surfaces/prune.py`）。12-05 部署：177 → 142（可删 117，删 35，剩 82）；走查是 12-10 13:00 读的，正是这 142 / 82。12-10 15:00 部署：142 → 107（删 35，剩 47）；12-11 只部署了 DMS，ERP 没跑。所以不是没删，是**限额太小、积压要多次部署才清完**。
 - 限额本来是怕同一次部署里发布刚建了 60 套、再删就撞 LINE 每频道每小时 100 次的配额；但这两次 ERP 都**没有发布新菜单**（SUMMARY `changes: {}`），配额是空的，仍只删 35。
 
+## 主会话审定（12-12）
+
+- O2 / O3·O4 / O6 / F1 按评估施工。Q1 仓库不放开；Q2 物料做（只建不改、不出期初格、成本格跟成本可见权）；Q3 同意改，条件：核对 35 的依据、
+  90 要在 LINE 删除接口限流内、仍只删本产品建的没被引用的、删完逐频道回读，记录里写部署后预期剩余数。
+- 客户、供应商、物料三种「只建」都要在实验栈上用只勾采购、只勾销售的员工号实建再回读；LINE 真机没测到的写「没测到（原因）」；
+  开实验栈、合入前先报主会话排队。
+
+## 施工结果（分支 `pearnly/walk-web-fixes-5e2a7a`）
+
+| 项 | 提交 | 改了什么 |
+|---|---|---|
+| F1 | 9b8b1d19e | `pearnly_dms/menu/menu_cards.py` 六行说明一律读 `dms.card.rich.<格>.sub`（富菜单图 `scripts/render-dms-line-menus.py` 按它画），删 `dms.card.TXT_MENU_D1–4/6` 四语与翻译包旧行；`tests/test_dms_menu_manual.py` 补「卡片说明 = 富菜单词条、旧长说明不会回来」；`copy-approved.tsv` 登记 5 行（12-10、本记录） |
+| O6 | 08d3552c9 | `cowork/public/desk/targets.js` 新增 `connect_action`：状态为「已连接」不给按钮；新建弹窗、自动录入规则弹窗都改用它；`tests/test-intake-targets-online.cjs` 补用例（CI 已跑这个文件） |
+| O3/O4 | ba38d5dfe、853ff1a1a | 共用纯函数 `pearnly_core/line_ui/labels.distinguish`（同名才补，只补分得开的那几项）；ERP 口径 `masters/labels.py`（公司：分店号 → 税号；供应商 / 客户：税号 → 分店号（总部记 00000）→ 账本编码 → 主档编号）；接到 `integrations/line_flow` 的选公司按钮、打字找公司、最近用过的供应商 / 客户、打字找供应商 / 客户，以及 `collection.service.companies_for`（LINE / 网页 / CC 收款选公司同一列）；`link_search.rows` 多给分店两列；网页采购 / 销售单对方下拉第二行补账本编码。`tests/test_line_choice_labels.py` 补用例与调用点核对 |
+| O2 | 49d5df3e3 | 新能力 `suppliers.create` / `customers.create` / `products.create`（`access/rules.py`）；菜单岗位：采购 + 建供应商、建物料、按税号查，销售 + 建客户、建物料、按税号查（`access/menu.py`，`CREATE_ONLY` 给原生 DocPerm 只建不写，`access/setup.py`）；服务端新建函数改认 `*.create`，改 / 停用仍认原能力；只建物料的人不放期初、看不到成本的不收参考成本（`products/service.create_product`）；启动数据加 `pearnly_cost`；供应商 / 客户弹窗「新建看建权限、改看写权限」，物料弹窗按上面两条收格。新单测 `tests/test_erp_create_in_form.py`（已进 development.yml） |
+| O8 | a8ebec5c0 | `line_surfaces/prune.py` 加 `PER_IDLE = 90`；`__main__.py` 部署 `sync` 把这次真发布了菜单的站点传给清理，它们的频道仍最多删 35，其余 90；`PRUNE` 行多一个 `limit`。`tests/test_line_surfaces.py` 补用例 |
+
+### F1 追加：DMS 卡片菜单标题（用户 12-12 同意，主会话转达）
+
+施工中发现 DMS 泰文卡片菜单与富菜单的**标题**也有两项不同（中英日一致），用户 12-12 同意统一成富菜单那一版。文案清单（只改泰文，卡片上显示的字）：
+
+| 项 | 卡片原来 | 改成（= 富菜单） |
+|---|---|---|
+| 订车 | จัดทำใบจอง | จัดทำใบจองรถยนต์ |
+| 修改账号密码 | บัญชีและรหัสผ่าน | เปลี่ยนบัญชีและรหัสผ่าน |
+
+做法：卡片六行的标题与说明一样读富菜单那份 `dms.card.rich.<格>.title`（同一份声明，测试断言六行标题 = 六宫格词条）。
+`dms.card.TXT_MENU_ITEM*` 不改：它还是 LINE 按钮标签（≤ 20 字，`check-line-labels.py` 拦；「เปลี่ยนบัญชีและรหัสผ่าน」23 字放不进按钮标签）、
+网页 DMS 记录页「类型」列、使用手册分类卡标题的词条，这几处不在本次同意范围。`copy-approved.tsv` 登记两行（2026-12-12，本记录）。
+
+产品地图：「单据下拉里就地新建主档」原来只有管理员能用，现在按功能放给采购 / 销售岗位，是已有入口的权限变化，不新增入口锚点，
+地图不改（`check-product-map.py` 一致）。
+
+## O8 依据与今晚部署
+
+- 35 的依据：LINE Messaging API reference「Rate limits」表（12-12 核对）：建富菜单、删富菜单各是**每频道每小时 100 次**，超了回 429；
+  35 是 12-03 我们自己定的（同一次部署发布可能新建 60 套，100 − 60 再留余量）。没发布时 90 在 100 以内，碰到 429 照旧停下、不算失败。
+- 不变的保护：只删名字是本产品前缀（`pearnly-erp-`）、且不在保留集合（全部同频道站点的当前 + 上一版配置、官方号默认菜单、全部有效绑定
+  用户身上挂着的）里的；正在用的一套都读不到、配置引用的不在列表里、要删的超过「总数 − 正在用」都整频道不删；删前在发布锁里重读保留集合；
+  删完逐站回读 `drift()`。
+- 今晚怎么执行：不需要单独命令。`scripts/production/deploy.sh` 的 surfaces 步骤跑 `python -m pearnly_core.line_surfaces sync --product erp`，
+  末尾自动清理（用新镜像里的这版代码）。
+- 预期剩余数（12-10 部署后读数：7 个正式频道各 107 套、正在用 60、可删 47；testerp 61、nlt 60 已干净）：
+  - ERP 这次**不重发菜单**（本分支没改 ERP 富菜单的内容和图）：7 个频道各删 47 套，**各剩 60 套**（= 正在用的），`left: 0`，`limit: 90`；
+  - ERP 这次**重发了菜单**（别的分支改了 ERP 富菜单）：新建 60 套、旧当前套变成「上一版」保留，可删仍 47，限 35，**各剩 107 + 60 − 35 = 132 套**、`left: 12`，下次部署删完。
+- 回读：部署日志里 `LINE surfaces erp` 段的 `PRUNE` 行逐频道看 `before / after / in_use / deleted / left / limit / rate_limited`，`SUMMARY.pruned`；
+  部署后 `deploy-readback.sh` 的 `line_surfaces check` 照旧核每站无漂移。
+- 要单独补跑（例如部署时碰到 429 剩了一部分）：
+  - 只读演练：`docker exec -w /home/frappe/frappe-bench/sites pearnly-production-erp-web-1 /home/frappe/frappe-bench/env/bin/python -m pearnly_core.line_surfaces prune --product erp`
+  - 真删：同上加 `--apply`（单独跑没有发布，按 90 一次），输出的 `PRUNE` 行即回读；再跑一次不带 `--apply` 的看 `deletable` 应为 0。
+
+## 验证
+
+（待补：实验栈、无头 Chrome）
+
 ## 进度
 
-- [ ] 评估交主会话审定
+- [x] 评估交主会话审定
+- [x] 五项施工、离线单测、架构、文案闸门
+- [ ] 本机实验栈 + 无头 Chrome 实测（排队中）
+- [ ] 同名闸门、code-review、推分支、合入
