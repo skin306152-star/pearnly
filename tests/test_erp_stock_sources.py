@@ -23,9 +23,11 @@ class StockSources(unittest.TestCase):
         self.readable = {"ERP Stock Entry": {"STE-1", "STE-2", "STE-9"}, "Purchase Document": {"PUR-1"},
                          "ERP Sales Document": {"SD-1"}, "ERP Sale": {"SALE-1", "SALE-2", "RF-1"}}
         self.lists = []
+        self.no_role = set()  # 当前用户的角色没有读权限的 DocType（原生 get_list 对它会直接抛错）
         frappe = ModuleType("frappe")
         frappe.get_all = self.get_all
         frappe.get_list = self.get_list
+        frappe.has_permission = lambda doctype, ptype="read", **kwargs: doctype not in self.no_role
         sys.modules["frappe"] = frappe
         spec = importlib.util.spec_from_file_location("stock_sources_under_test", SOURCES)
         self.sources = importlib.util.module_from_spec(spec)
@@ -41,6 +43,8 @@ class StockSources(unittest.TestCase):
 
     def get_list(self, doctype, filters, pluck, limit_page_length=None, **kwargs):
         names = filters["name"][1]
+        if doctype in self.no_role:
+            raise PermissionError(doctype)
         self.assertEqual(pluck, "name")
         self.assertTrue(limit_page_length and limit_page_length >= len(names))
         self.lists.append(doctype)
@@ -73,6 +77,12 @@ class StockSources(unittest.TestCase):
         self.readable["Purchase Document"] = set()  # 没有采购读权限（或不是本公司）
         found = self.sources.targets([("purchase", "PUR-1"), ("void", "PUR-1"), ("stock_entry", "STE-1")])
         self.assertEqual(list(found), [("stock_entry", "STE-1")])
+
+    def test_a_user_without_the_role_for_a_document_type_still_gets_the_other_rows(self):
+        self.no_role = {"Purchase Document", "ERP Sale"}  # 库管：没有采购、收银岗位
+        found = self.sources.targets([("purchase", "PUR-1"), ("sale", "SALE-1"), ("stock_entry", "STE-1")])
+        self.assertEqual(list(found), [("stock_entry", "STE-1")])
+        self.assertEqual(self.lists, ["ERP Stock Entry"])
 
     def test_attach_fills_each_row_for_the_serial_list(self):
         rows = [{"out_ref_type": "sale", "out_ref": "SALE-1"}, {"out_ref_type": None, "out_ref": None}]

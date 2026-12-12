@@ -37,6 +37,9 @@ def _void_origins(ids) -> dict:
 
 
 def _readable(doctype, names) -> set:
+    # 没有这类单据读权限的人（如没有采购岗位的库管）：原生 get_list 会直接拒绝并留一条提示，这里先判、整类不给
+    if not frappe.has_permission(doctype, "read"):
+        return set()
     readable = set()
     for chunk in _chunks(names):
         readable.update(frappe.get_list(doctype, filters={"name": ["in", chunk]}, pluck="name",
