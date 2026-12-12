@@ -856,9 +856,9 @@ channel = "desk"
 ends = ["desktop", "mobile"]
 kind = "nav-page"
 anchor = "nav:erp:pearnly-pos-receipts"
-where = "侧栏「pearnly-pos-receipts」"
+where = "侧栏「pearnly-pos-receipts」（班次号列点开那一班的汇总，读不到的班次是文字，12-12）"
 cc = ["erp_cashier"]
-tests = ["impact:erp.page.pos-receipts", "flow:erp.page-lists"]
+tests = ["impact:erp.page.pos-receipts", "flow:erp.page-lists", "unit:tests/test-desk-list-open.cjs", "unit:tests/test_erp_stock_sources.py::test_readable_is_the_shared_check_for_other_openers"]
 
 [[row]]
 id = "erp.desk.pearnly-pos-shifts"
@@ -878,9 +878,9 @@ channel = "desk"
 ends = ["desktop", "mobile"]
 kind = "nav-page"
 anchor = "nav:erp:pearnly-products"
-where = "侧栏「pearnly-products」（按台记录：已售 / 已出库的台整行点开出库那张单，12-12）"
+where = "侧栏「pearnly-products」（按台记录：已售 / 已出库的台整行点开出库那张单，在库的台不显示成能点；物料「来由」点开来源单据，12-12）"
 cc = ["erp_products", "erp_stock_guide"]
-tests = ["unit:tests/test_erp_stock_sources.py::test_attach_fills_each_row_for_the_serial_list", "flow:erp.cc.guide.products", "flow:erp.products.create", "flow:erp.products.clash", "flow:erp.products.opening", "flow:erp.products.import", "flow:erp.keyboard.dialogs", "flow:erp.field-help", "impact:erp.page.products", "impact:erp.products.new-dialog.scan", "impact:erp.products.find-by-code"]
+tests = ["unit:tests/test_erp_stock_sources.py::test_attach_fills_each_row_for_the_serial_list", "unit:tests/test_erp_stock_sources.py::test_a_product_origin_opens_the_document_it_came_from", "unit:tests/test-desk-list-open.cjs", "flow:erp.cc.guide.products", "flow:erp.products.create", "flow:erp.products.clash", "flow:erp.products.opening", "flow:erp.products.import", "flow:erp.keyboard.dialogs", "flow:erp.field-help", "impact:erp.page.products", "impact:erp.products.new-dialog.scan", "impact:erp.products.find-by-code"]
 
 [[row]]
 id = "erp.desk.pearnly-purchase"
@@ -956,8 +956,8 @@ channel = "desk"
 ends = ["desktop", "mobile"]
 kind = "nav-page"
 anchor = "nav:erp:pearnly-stock-transfer"
-where = "侧栏「pearnly-stock-transfer」"
-tests = ["flow:erp.stock-transfer", "impact:erp.page.stock-transfer"]
+where = "侧栏「pearnly-stock-transfer」（查看窗的调出 / 调入仓显示仓库名，12-12）"
+tests = ["flow:erp.stock-transfer", "impact:erp.page.stock-transfer", "unit:tests/test-stock-open-source.cjs"]
 cc = ["erp_stock_guide"]
 
 [[row]]

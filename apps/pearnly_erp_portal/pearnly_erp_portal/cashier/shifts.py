@@ -201,7 +201,9 @@ def summary(name, *, own_only=True) -> dict:
         "shift": {"name": doc.name, "terminal": doc.terminal, "cashier": doc.cashier,
                   "cashier_name": person_names.display_name(doc.cashier),
                   "shift_seq": doc.shift_seq, "status": doc.status,
-                  "opened_at": doc.opened_at, "opening_float": float(doc.opening_float or 0)},
+                  "opened_at": doc.opened_at, "opening_float": float(doc.opening_float or 0),
+                  # 按班次号打开汇总时（收银小票列表点班次号，12-12）也要这两格算差额，同交班记录列表那一行
+                  "counted_cash": doc.counted_cash, "closed_expected_cash": doc.expected_cash},
         "sales_count": len(sales),
         "refund_count": len(refunds),
         "gross": gross,

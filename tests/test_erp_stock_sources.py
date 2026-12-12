@@ -90,6 +90,28 @@ class StockSources(unittest.TestCase):
         self.assertEqual(rows[0]["open"], {"doctype": "ERP Sale", "name": "SALE-1"})
         self.assertIsNone(rows[1]["open"])
 
+    def test_a_product_origin_opens_the_document_it_came_from(self):
+        # 物料来由（12-12）：采购 / 销售自动建的打开那张单，盘点新建的打开那份盘点；手建、导入、同步的不是单据
+        self.readable["ERP Stock Count"] = {"STC-1"}
+        self.assertEqual(self.sources.origin_target("purchase", "PUR-1"), {"doctype": "Purchase Document", "name": "PUR-1"})
+        self.assertEqual(self.sources.origin_target("sales", "SD-1"), {"doctype": "ERP Sales Document", "name": "SD-1"})
+        self.assertEqual(self.sources.origin_target("stocktake", "STC-1"), {"doctype": "ERP Stock Count", "name": "STC-1"})
+        for origin, name in (("manual", None), ("import", None), ("express", "X"), ("purchase", None), ("stocktake", "STC-9")):
+            self.assertIsNone(self.sources.origin_target(origin, name), origin)
+
+    def test_a_product_origin_the_user_cannot_read_is_not_openable(self):
+        self.no_role = {"Purchase Document"}
+        self.assertIsNone(self.sources.origin_target("purchase", "PUR-1"))
+        self.readable["ERP Sales Document"] = set()
+        self.assertIsNone(self.sources.origin_target("sales", "SD-1"))
+
+    def test_readable_is_the_shared_check_for_other_openers(self):
+        # 收银小票的班次号（12-12）用同一个判断：读得到的才给开
+        self.readable["ERP Shift"] = {"SH-1"}
+        self.assertEqual(self.sources.readable("ERP Shift", {"SH-1", "SH-2"}), {"SH-1"})
+        self.no_role = {"ERP Shift"}
+        self.assertEqual(self.sources.readable("ERP Shift", {"SH-1"}), set())
+
     def test_large_cards_are_queried_in_bounded_chunks(self):
         names = [f"STE-{index}" for index in range(1200)]
         self.readable["ERP Stock Entry"] = set(names)

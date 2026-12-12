@@ -417,6 +417,10 @@ def get_product(name: str):
          "barcode": row.barcode, "price": row.price, "is_default_sell": bool(row.is_default_sell)}
         for row in doc.get("units") or []
     ]
+    # 来由能点开那张单（采购 / 销售自动建、盘点新建；读不到的不给，12-12）
+    from pearnly_erp_portal.inventory import sources
+
+    data["origin_open"] = sources.origin_target(doc.get("origin"), doc.get("origin_name"))
     return _labelled(_mask(data))
 
 

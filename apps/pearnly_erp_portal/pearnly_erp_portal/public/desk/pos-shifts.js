@@ -6,16 +6,60 @@
  */
 (() => {
 	const p = frappe.pearnly;
+	const api = "pearnly_erp_portal.cashier.api.";
+	const money = value => p.money(value);
+	const num = value => {
+		const parsed = Number(String(value ?? "").replace(/,/g, ""));
+		return isFinite(parsed) ? parsed : 0;
+	};
+	const amount = (fieldname, label, value) => ({ fieldtype: "Currency", options: "currency",
+		formatter: money, fieldname, label, read_only: 1, default: value });
+	// 一个班的汇总（只读）：与收银页交班弹窗读的是同一个接口，所以两处数字一定一致。`row` 是交班记录列表那一行；
+	// 按班次号打开（收银小票列表点班次号，`p.shift_view`，12-12）时没有那一行，取汇总里的班次（同样的几格）
+	async function shift_view(name, row, t) {
+		const data = await p.call(api + "api_shift_summary", { name });
+		row = row || { ...data.shift, expected_cash: data.shift.closed_expected_cash };
+		const by_method = data.by_method || {};
+		// 差额取这一行的实点 − 应有（`shifts.summary` 不给差额，交班时才落库到班次上）。
+		const diff = Math.round((num(row.counted_cash) - num(row.expected_cash)) * 100) / 100;
+		const labels = { cash: "trade.methodCash", card: "trade.methodCard", promptpay: "trade.methodPromptpay",
+			transfer: "trade.methodTransfer" };
+		const shown = (data.balances || []).map(balance => balance.method).filter(method => labels[method]);
+		const method_fields = (shown.length ? shown : Object.keys(labels))
+			.map(method => amount(`${method}_total`, t(labels[method]), by_method[method] || 0));
+		const dialog = p.dialog(`${t("trade.shiftNo")} ${row.name}`, [
+			{ fieldtype: "Data", fieldname: "terminal", label: t("trade.terminal"), read_only: 1,
+				default: row.terminal || "" },
+			{ fieldtype: "Data", fieldname: "cashier", label: t("trade.cashier"), read_only: 1,
+				default: row.cashier_name || "" },
+			amount("opening_float", t("trade.float"), data.shift.opening_float),
+			amount("expected_cash", t("trade.expectedCash"), data.expected_cash),
+			{ fieldtype: "Column Break" },
+			{ fieldtype: "Int", fieldname: "sales_count", label: t("trade.salesCount"), read_only: 1,
+				default: data.sales_count },
+			{ fieldtype: "Int", fieldname: "refund_count", label: t("trade.refundCount"), read_only: 1,
+				default: data.refund_count },
+			amount("change_total", t("trade.changeTotal"), data.change_total),
+			amount("counted_cash", t("trade.countedCash"), row.counted_cash),
+			{ fieldtype: "Section Break", label: t("trade.byMethod") },
+			// 只列公司启用的、或这一班实际收过的方式（与交班对账表同一份，录制问题 #19）。
+			...method_fields.flatMap((field, index) => index === 2 ? [{ fieldtype: "Column Break" }, field] : [field]),
+			// 不再加一节标题：下面只有一格，写"差额"两遍反而像两件事。
+			amount("cash_diff", t("trade.diff"), diff),
+			// 已交班的打印交班小结（热敏 80 mm，打印第二批）
+			...(row.status === "closed" ? [{ fieldtype: "Button", fieldname: "print", label: __("Print"),
+				click: () => p.trade.print("ERP Shift", row.name, "Pearnly Shift Summary") }] : []),
+		], t("trade.close"), async (_values, d) => d.hide());
+		// 差额不为 0 就标红（与列表、交班弹窗同一个红）。
+		dialog.fields_dict.cash_diff?.$wrapper
+			?.find("input, .control-value, .like-disabled-input")
+			.toggleClass("pearnly-payment-due", Boolean(diff));
+	}
+
+	p.shift_view = async name => shift_view(name, null, await p.trade.texts());
+
 	p.pos_shifts = async (page, t) => {
-		const api = "pearnly_erp_portal.cashier.api.";
-		const money = value => p.money(value);
-		const num = value => {
-			const parsed = Number(String(value ?? "").replace(/,/g, ""));
-			return isFinite(parsed) ? parsed : 0;
-		};
 		const state_label = value => t(`trade.state.${value}`);
-		const amount = (fieldname, label, value) => ({ fieldtype: "Currency", options: "currency",
-			formatter: money, fieldname, label, read_only: 1, default: value });
 		let list;
 
 		// 勾选班次 → 右上角「导出选中的 N 个班次」：对账用。官方的列表把「导出」放在操作菜单里
@@ -30,45 +74,7 @@
 			success: rows => t("trade.exportNotice", rows.length),
 		});
 
-		// 一个班的汇总（只读）：与收银页交班弹窗读的是同一个接口，所以两处数字一定一致。
-		async function summary_of(row) {
-			const data = await p.call(api + "api_shift_summary", { name: row.name });
-			const by_method = data.by_method || {};
-			// 差额取这一行的实点 − 应有（`shifts.summary` 不给差额，交班时才落库到班次上）。
-			const diff = Math.round((num(row.counted_cash) - num(row.expected_cash)) * 100) / 100;
-			const labels = { cash: "trade.methodCash", card: "trade.methodCard", promptpay: "trade.methodPromptpay",
-				transfer: "trade.methodTransfer" };
-			const shown = (data.balances || []).map(balance => balance.method).filter(method => labels[method]);
-			const method_fields = (shown.length ? shown : Object.keys(labels))
-				.map(method => amount(`${method}_total`, t(labels[method]), by_method[method] || 0));
-			const dialog = p.dialog(`${t("trade.shiftNo")} ${row.name}`, [
-				{ fieldtype: "Data", fieldname: "terminal", label: t("trade.terminal"), read_only: 1,
-					default: row.terminal || "" },
-				{ fieldtype: "Data", fieldname: "cashier", label: t("trade.cashier"), read_only: 1,
-					default: row.cashier_name || "" },
-				amount("opening_float", t("trade.float"), data.shift.opening_float),
-				amount("expected_cash", t("trade.expectedCash"), data.expected_cash),
-				{ fieldtype: "Column Break" },
-				{ fieldtype: "Int", fieldname: "sales_count", label: t("trade.salesCount"), read_only: 1,
-					default: data.sales_count },
-				{ fieldtype: "Int", fieldname: "refund_count", label: t("trade.refundCount"), read_only: 1,
-					default: data.refund_count },
-				amount("change_total", t("trade.changeTotal"), data.change_total),
-				amount("counted_cash", t("trade.countedCash"), row.counted_cash),
-				{ fieldtype: "Section Break", label: t("trade.byMethod") },
-				// 只列公司启用的、或这一班实际收过的方式（与交班对账表同一份，录制问题 #19）。
-				...method_fields.flatMap((field, index) => index === 2 ? [{ fieldtype: "Column Break" }, field] : [field]),
-				// 不再加一节标题：下面只有一格，写"差额"两遍反而像两件事。
-				amount("cash_diff", t("trade.diff"), diff),
-				// 已交班的打印交班小结（热敏 80 mm，打印第二批）
-				...(row.status === "closed" ? [{ fieldtype: "Button", fieldname: "print", label: __("Print"),
-					click: () => p.trade.print("ERP Shift", row.name, "Pearnly Shift Summary") }] : []),
-			], t("trade.close"), async (_values, d) => d.hide());
-			// 差额不为 0 就标红（与列表、交班弹窗同一个红）。
-			dialog.fields_dict.cash_diff?.$wrapper
-				?.find("input, .control-value, .like-disabled-input")
-				.toggleClass("pearnly-payment-due", Boolean(diff));
-		}
+		const summary_of = row => shift_view(row.name, row, t);
 
 		page.set_title(__("nav.posShifts"));
 		p.breadcrumbs({ label: __("nav.posShifts"), route: p.subroute("pearnly-pos-shifts") });

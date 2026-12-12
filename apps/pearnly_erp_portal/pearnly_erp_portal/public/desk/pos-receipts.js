@@ -131,7 +131,9 @@
 					format: value => p.money(value) },
 				{ fieldname: "paid_total", width: 96, min_width: 78, label: t("trade.paid"),
 					format: value => p.money(value) },
-				{ fieldname: "shift", width: 140, min_width: 96, label: t("trade.shiftNo") },
+				// 班次号点开那一班的汇总（同交班记录点一行，`p.shift_view`）；能不能开服务端给（`shift_open`，12-12），点它不开小票
+				{ fieldname: "shift", width: 140, min_width: 96, label: t("trade.shiftNo"),
+					open: row => (row.shift_open ? () => void p.shift_view(row.shift) : null) },
 				// 接了 Express：所在现销日汇总的 Express 单号，没写进去显示状态（同采购 / 销售列表）
 				...(p.express_used() ? [{ fieldname: "ledger_docnum", width: 170, min_width: 120,
 					label: __("Express"), format: (value, row) => (value || (row.ledger_state ? p.ledger_word(row.ledger_state, row.ledger_reason)

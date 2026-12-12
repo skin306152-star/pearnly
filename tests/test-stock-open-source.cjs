@@ -22,7 +22,7 @@ function element(tag = 'div') {
 }
 
 function boot({ doc = {}, can_write = true } = {}) {
-  const opened = [], dialogs = [], receipts = [], calls = [];
+  const opened = [], dialogs = [], receipts = [], calls = [], titled = [];
   const p = {
     call: async (method, args) => { calls.push({ method, args }); return method.endsWith('api_get_stock_entry') ? doc : []; },
     dialog: (title, fields, label) => {
@@ -33,7 +33,7 @@ function boot({ doc = {}, can_write = true } = {}) {
       return dialog;
     },
     list: () => ({ ready: Promise.resolve(), $paging_area: { hide() {} }, destroy() {} }),
-    place: { defaults: async () => ({}), field: options => ({ fieldtype: 'Link', fieldname: options.fieldname || 'warehouse' }) },
+    place: { defaults: async () => ({}), titles: async rows => { titled.push(...rows.map(row => row && row.warehouse).filter(Boolean)); }, field: options => ({ fieldtype: 'Link', fieldname: options.fieldname || 'warehouse' }) },
     trade: {
       texts: async () => key => key,
       lines: () => ({ fieldtype: 'HTML', fieldname: 'lines' }),
@@ -53,7 +53,7 @@ function boot({ doc = {}, can_write = true } = {}) {
   };
   vm.runInNewContext(ENTRY, context);
   vm.runInNewContext(CARD, context);
-  return { p, opened, dialogs, receipts, calls };
+  return { p, opened, dialogs, receipts, calls, titled };
 }
 
 (async () => {
@@ -62,8 +62,10 @@ function boot({ doc = {}, can_write = true } = {}) {
     const env = boot();
     await env.p.open_source({ doctype: 'Purchase Document', name: 'PUR 1' });
     await env.p.open_source({ doctype: 'ERP Sales Document', name: 'SD-1' });
+    await env.p.open_source({ doctype: 'ERP Stock Count', name: 'STC-1' });  // 物料来由「盘点新建」（12-12）
     assert.deepEqual(env.opened.map(row => [row.url, row.target]),
-      [['/desk/pearnly-purchase/PUR%201', '_blank'], ['/desk/pearnly-sales/SD-1', '_blank']]);
+      [['/desk/pearnly-purchase/PUR%201', '_blank'], ['/desk/pearnly-sales/SD-1', '_blank'],
+        ['/desk/pearnly-stock-count/STC-1', '_blank']]);
     assert.equal(env.dialogs.length, 0);
     console.log('PASS purchase and sales documents open in a new tab by their own route');
   }
@@ -82,7 +84,7 @@ function boot({ doc = {}, can_write = true } = {}) {
   // 3) 出入库单（已提交的调拨）：叠只读查看窗，即使有写权限也不出提交 / 作废 / 删除 / 加附件
   for (const status of ['submitted', 'void']) {
     const env = boot({ doc: { name: 'STE-9', doc_no: 'TF2569-000006', direction: 'transfer', status,
-      posting_date: '2026-12-01', warehouse: 'W1', to_warehouse: 'W2', lines: [] } });
+      posting_date: '2026-12-01', warehouse: 'W1', to_warehouse: 'W2', lines: [{ warehouse: 'W3' }] } });
     await env.p.open_source({ doctype: 'ERP Stock Entry', name: 'STE-9' });
     assert.equal(env.dialogs.length, 1);
     const dialog = env.dialogs[0];
@@ -95,6 +97,8 @@ function boot({ doc = {}, can_write = true } = {}) {
       && field.fieldtype !== 'Button').every(field => field.read_only === 1 || field.fieldtype === 'HTML'
         || field.fieldtype === 'Section Break' || field.fieldtype === 'Column Break'), `${status}: 字段全只读`);
     assert.equal(env.calls.filter(call => call.method.endsWith('api_get_stock_entry')).length, 1, '单据只取一次');
+    // 调出 / 调入仓与行上的仓先取显示名，只读格显示名称而不是 WH-xxxxx（12-12）
+    assert.deepEqual([...env.titled].sort(), ['W1', 'W2', 'W3']);
     // 标题旁的原生状态标签（同 page.set_indicator）：作废红、已提交蓝，字用列表状态列同一个词
     const pill = dialog.title_node.sibling;
     assert.ok(pill.className.includes('indicator-pill'));

@@ -36,7 +36,8 @@ def _void_origins(ids) -> dict:
     return found
 
 
-def _readable(doctype, names) -> set:
+def readable(doctype, names) -> set:
+    """这些单里当前用户读得到的（原生读权限 + 各自登记的 permission_query_conditions）。别处的「能不能点开」也用它（12-12）。"""
     # 没有这类单据读权限的人（如没有采购岗位的库管）：原生 get_list 会直接拒绝并留一条提示，这里先判、整类不给
     if not frappe.has_permission(doctype, "read"):
         return set()
@@ -56,9 +57,21 @@ def targets(pairs) -> dict:
         doctype = DOCTYPES.get(origins.get(ref_id) if ref_type == VOID else ref_type)
         if doctype:
             wanted[(ref_type, ref_id)] = doctype
-    readable = {doctype: _readable(doctype, {ref_id for key, ref_id in wanted if wanted[(key, ref_id)] == doctype})  # loop-query: 至多 4 类单据，每类一次
+    allowed = {doctype: readable(doctype, {ref_id for key, ref_id in wanted if wanted[(key, ref_id)] == doctype})  # loop-query: 至多 4 类单据，每类一次
                 for doctype in set(wanted.values())}
-    return {key: {"doctype": doctype, "name": key[1]} for key, doctype in wanted.items() if key[1] in readable[doctype]}
+    return {key: {"doctype": doctype, "name": key[1]} for key, doctype in wanted.items() if key[1] in allowed[doctype]}
+
+
+# 物料的来由（`products` 的 origin / origin_name）→ 单据：采购、销售自动建的是那张单，盘点新建的是那份盘点（12-12）
+ORIGINS = {"purchase": "Purchase Document", "sales": "ERP Sales Document", "stocktake": "ERP Stock Count"}
+
+
+def origin_target(origin, name):
+    """物料来由能打开的那张单（读不到、不是单据来由的回 None）。"""
+    doctype = ORIGINS.get(origin or "")
+    if not doctype or not name or name not in readable(doctype, {name}):
+        return None
+    return {"doctype": doctype, "name": name}
 
 
 def attach(rows, *, ref_type="ref_type", ref_id="ref_id", field="open") -> list:

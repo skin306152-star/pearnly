@@ -342,8 +342,15 @@ def list_sales(*, shift=None, cashier=None, date_from=None, date_to=None, sale_t
                                                                  and not r.get("express_summary")
                                                                  and r.get("return_against")] or [""]]},
                                     fields=["name", "express_summary"], as_list=True, limit_page_length=len(rows) or 1))
+    # 班次号能点开那一班的汇总：看汇总的能力（`shifts.summary` 同判）+ 读得到这个班次（12-12）
+    shifts_open = set()
+    if guard.has("cashier.read") or guard.has("shifts.read"):
+        from pearnly_erp_portal.inventory import sources
+
+        shifts_open = sources.readable(shifts.DT, {row.get("shift") for row in rows if row.get("shift")})
     for row in rows:
         row["customer_name"] = names.get(row.get("customer"), "")
+        row["shift_open"] = row.get("shift") in shifts_open
         if originals.get(row.get("return_against")):
             row["express_pending_refund"] = 1
         summary = summaries.get(row.get("express_summary")) or {}

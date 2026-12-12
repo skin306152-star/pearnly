@@ -302,6 +302,8 @@
 
 		async function editor(name, loaded = null) {
 			const doc = loaded || (name ? await p.call(api + "api_get_stock_entry", { name }) : {});
+			// 单头的调出 / 调入仓、行上的仓先取好显示名：只读的 Link 按标题缓存显示，没取过的显示成编号（12-12：调拨查看窗显示 WH-00066）
+			if (name) await p.place.titles([doc, { warehouse: doc.to_warehouse }, ...(doc.lines || [])]);
 			// 草稿（含老数据留下的、盘点生成的物料调整单）可以提交；已提交/已作废只能看。盘点生成的调整单盘点员也能提交（服务端同判）
 			const can_write = canWrite || Boolean(!view && doc.stock_count && frappe.model.can_write("ERP Stock Count"));
 			const editable = can_write && (!name || doc.status === "draft");
@@ -459,7 +461,8 @@
 
 	// 流水 / 按台记录里一行的来源单据（服务端 `inventory.sources` 给的 `{doctype, name}`；读不到的单服务端不给）：
 	// 出入库单、收银小票叠只读查看窗；采购单、销售单是整页，新标签打开，当前弹窗不丢。
-	const SOURCE_PAGES = { "Purchase Document": "pearnly-purchase", "ERP Sales Document": "pearnly-sales" };
+	const SOURCE_PAGES = { "Purchase Document": "pearnly-purchase", "ERP Sales Document": "pearnly-sales",
+		"ERP Stock Count": "pearnly-stock-count" };
 	p.open_source = async target => {
 		if (!target?.name) return;
 		const root = SOURCE_PAGES[target.doctype];

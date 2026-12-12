@@ -309,6 +309,7 @@
 			// 已售 / 已出库的台整行点开出库那张单（服务端给的目标，读不到的不给；在库的台没有，12-12）
 			const units = p.list({ page, container: dialog.fields_dict.units.$wrapper, compact_columns: true, selectable: false, doctype: "ERP Serial No",
 				on_open: row => (row.open ? p.open_source(row.open) : undefined),
+				can_open: row => Boolean(row.open),  // 在库的台没有可开的单：不显示成能点（12-12）
 				load: async ({ start, page_length }) => {
 					const [items, total] = await Promise.all([
 						p.call(SERIALS + "api_list_units", { ...query(), start, limit: page_length }),
@@ -691,6 +692,19 @@
 		}
 
 		// 查看/编辑：**原生弹窗**（用户 2026-09-22 口径：查看是弹窗）。
+		// 来由能点开那张单（采购 / 销售自动建、盘点新建；目标由服务端 `origin_open` 给，读不到的不给，12-12）：只读格里的字换成原生链接
+		function origin_link(dialog, existing) {
+			const field = dialog.fields_dict.origin_text;
+			if (!field || !existing.origin_open) return;
+			const text = field.get_value() || "";
+			const box = field.$wrapper.find(".control-value");
+			const link = $('<a href="#">').text(text).on("click", event => {
+				event.preventDefault();
+				void p.open_source(existing.origin_open);
+			});
+			box.empty().append(link);
+		}
+
 		async function open_detail(row) {
 			const existing = await p.call(api + "api_get_product", { name: row.name });
 			const can_write = p.can_edit_master("ERP Product");
@@ -713,6 +727,7 @@
 			dialog.$wrapper.find(".modal-dialog").addClass("modal-lg");
 			// 按台管理的商品：看这件的每一台（服务端分页）
 			if (existing.track_serial && p.unit_tracking()) dialog.add_custom_action(__("serial.units"), () => open_units(existing));
+			origin_link(dialog, existing);
 			if (!can_write) dialog.get_primary_btn().prop("disabled", true);
 			if (can_write && !existing.express_code) attach_scan_icon(dialog, state, existing.name);  // 条码只认 Express
 			// 由 Express 同步来的档：Express 里有的栏位只认 Express（服务端 `express.locks` 同一份清单兜底）

@@ -718,3 +718,15 @@ body.pearnly-product-desk .pearnly-field-help-slot {
 html.pearnly-page-fit body.pearnly-product-desk :is(.main-section, .body-sidebar, .body-sidebar-placeholder) {
 	height: var(--pearnly-page-height, 100vh);
 }
+/* 列表里打不开的行（`p.list` 的 `can_open` 回假，12-12：按台记录里在库的台）：不出原生的手形与悬停底色，能打开的行照旧 */
+body.pearnly-product-desk .frappe-list .result .list-row-container.pearnly-row-static,
+body.pearnly-product-desk .frappe-list .result .list-row-container.pearnly-row-static .list-row {
+	cursor: default;
+}
+body.pearnly-product-desk .frappe-list .result .list-row-container.pearnly-row-static:hover,
+body.pearnly-product-desk .frappe-list .result .list-row-container.pearnly-row-static:hover .level-right {
+	background-color: transparent;
+}
+body.pearnly-product-desk .frappe-list .result .list-row-container.pearnly-row-static:hover .list-row .level-right {
+	box-shadow: none;
+}

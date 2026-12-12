@@ -145,6 +145,12 @@
 						.map(name => p.escape(name)).join(" ");
 					// 悬浮提示默认就是格子里的字；列可以给 `title(value, row)` 换成别的（例如失败原因）。
 					const tip = typeof column.title === "function" ? column.title(value, row) || text : text;
+					// 列给了 `open(row)`（回一个打开函数或空）：这一格是原生链接，点它只打开这一格指向的东西、不开整行（12-12：
+					// 收银小票的班次号）。能不能开由调用方按服务端给的标记定；开不了的格子照旧是文字
+					if (row && value && typeof column.open === "function" && column.open(row)) {
+						return `<a href="#" class="ellipsis${klass ? ` ${klass}` : ""}" data-pearnly-open="${p.escape(column.fieldname)}" `
+							+ `data-pearnly-row="${p.escape(row.name ?? "")}" title="${p.escape(tip ?? "")}">${p.escape(text ?? "")}</a>`;
+					}
 					return `<span class="ellipsis${klass ? ` ${klass}` : ""}" title="${p.escape(tip ?? "")}">${p.escape(text ?? "")}</span>`;
 				};
 				return {type: i === 0 ? "Subject" : "Field", df: {fieldtype: "Data", ...column}};
@@ -192,6 +198,15 @@
 					if (!row) return;
 					event.preventDefault();
 					this.on_open(row);
+				});
+				// 列里的原生链接（`open(row)`）：只开这一格指向的东西。整行的点击（上面）碰到这种链接本来就不处理
+				this.$result.on("click", "a[data-pearnly-open]", event => {
+					event.preventDefault();
+					const link = event.currentTarget;
+					const row = this.data.find(item => String(item.name) === link.dataset.pearnlyRow);
+					const column = this.spec.find(col => col.fieldname === link.dataset.pearnlyOpen);
+					const open = row && typeof column?.open === "function" ? column.open(row) : null;
+					if (typeof open === "function") open();
 				});
 				this.$result.on("click", ".btn-action", event => {
 					event.preventDefault();
@@ -269,11 +284,13 @@
 				checkbox.setAttribute("aria-label", String(value ?? ""));
 				wrapper.appendChild(select);
 			}
-			const element = document.createElement(this.on_open ? "a" : "span");
+			// `can_open(row)`：只有能打开的行是链接（12-12：按台记录里在库的台没有可开的单，不显示成能点）
+			const openable = Boolean(this.on_open) && (typeof this.can_open !== "function" || Boolean(this.can_open(doc)));
+			const element = document.createElement(openable ? "a" : "span");
 			element.textContent = value;
 			element.title = String(value ?? "");
 			element.className = "level-item ellipsis";
-			if (this.on_open) {element.href = "#"; element.dataset.productRow = doc.name;}
+			if (openable) {element.href = "#"; element.dataset.productRow = doc.name;}
 			wrapper.appendChild(element);
 			return wrapper;
 		}
@@ -738,6 +755,13 @@
 				this.prepare_data({message: rows});
 				this.$result.find("[data-original-title]").tooltip("dispose");
 				this.render_list();
+				// 打不开的行（`can_open` 回假）不出手形与悬停底色：原生 `.list-row` 一律当可点画，样式在共用皮肤 product.css
+				if (typeof this.can_open === "function") {
+					this.$result.find(".list-row-container").each((_, el) => {
+						if (el.querySelector(".list-row-head")) return;
+						el.classList.toggle("pearnly-row-static", !el.querySelector("a[data-product-row]"));
+					});
+				}
 				this.$result.find("[data-fieldname] [title]:not(input)").tooltip({
 					container: "body", trigger: "hover", html: false, delay: {show: 300, hide: 0},
 				});
