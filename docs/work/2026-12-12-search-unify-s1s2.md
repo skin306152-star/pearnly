@@ -89,13 +89,13 @@
 ### 12. 待问
 - LINE 手机盘点输入框提示要不要换成「搜索名称或条码」（复用现有词条）。
 
-## 文案清单（改已有文案，待用户确认）
+## 文案清单（改已有文案；用户 12-12 经主会话同意，已登记 `scripts/i18n/copy-approved.tsv`）
 
 | 位置 | 原来 | 改成 | 说明 |
 |---|---|---|---|
 | LINE 手机盘点页 `/stocktake` 输入框提示（`www/stocktake.html`） | `stock.mobile.codePlaceholder`：Code or barcode / 编码或条码 / รหัสหรือบาร์โค้ด / コード・バーコード | `stock.field.search`（库存页搜索框已在用）：Search name or barcode / 搜索名称或条码 / ค้นหาชื่อหรือบาร์โค้ด / 名前・バーコードで検索 | 现在点「查询」手打名称也能找到；复用现有词条，不新增译文 |
 
-用户不同意时：`www/stocktake.html` 把 `t('stock.field.search')` 改回 `t('stock.mobile.codePlaceholder')`，测试 `test_erp_stock_count_search` 那一行同改。
+`check-copy.py --report`：新增 0 · 改动 0 · 删除 0 · 拦截 0（页面改引用另一条现有词条，词条本身不变）；第 5 节列出本条登记。
 
 ## 「多词按序」与转义有没有让原来搜得到的搜不到（主会话 12-12 (a)）
 
@@ -150,13 +150,15 @@
   `test_erp_portal_access`、`test_erp_inventory_guide`、`test_erp_stock_card_guide`、`test_erp_stock_entry_guide`、`test_erp_line_item_choice`、
   `test_erp_express_direct`、`test_erp_stock_card_export`、`test_erp_collection` 通过；架构、无上限查询、未定义名、文案、共用件登记、产品地图（除真机三行，见下）通过。
   本机按 development.yml 全跑：唯一与本次有关的不过是产品地图真机记录；助手前端几项因本机没装 `frontend/assistant` 依赖（esbuild）失败，与本次无关。
-- 实验栈 pearnly-s12（线上镜像 release-20261211-0855 `sha256:60a09ed2…`，挂本分支源码，2026-12-12）：
+- 实验栈 pearnly-s12（线上镜像 release-20261211-0855 `ghcr.io/skin306152-star/pearnly/frappe@sha256:60a09ed23dbdbf7348174bff11da6bae0b6402e4cd11ee8f2bd82b7e60fa0e0f`，
+  挂本分支源码：接口 160 项与浏览器在提交 `7e037d6c6` 的源码上跑；`fa0776477` 只加审查修正（选择框完全相同的内部码 / 二维码排前、无公司回车按码、
+  库存一览单位条码查询加 parenttype），离线测试已重跑，2026-12-12）：
   - 接口逐入口（造物料：P- 编码、内部码 TC-…、条码、二维码、特性、分类、售卖单位条码；仓「1A01-…ลาดพร้าว71」+ 编号 2A01S + Express 码）：
     P1–P9 每个入口 11 种搜法命中、2 个反例（单位条码半截、词序倒过来）不命中；P4 回车按单位条码 / 内部码 / 系统编码认到；P5 内部码、单位条码唯一命中自动选上；
     P10 手打名称 / 分类名打开、相机扫名称不模糊找、扫单位条码认到；W2–W6 按仓名、名称里的编号、手填编号、Express 码、记录号命中，别的字不命中。共 160 项，全部通过。
   - 浏览器（盘点页真点）：明细搜索框 + 录入框选择框查询，13 种搜法在电脑宽度与 375 手机宽度全部符合；th / en / ja / zh 四语搜索框提示正确、搜索照常命中。
   - LINE 手机盘点页 `/stocktake`（实验栈假绑定）：提示显示「搜索名称或条码」；手打分类名直接打开那件；「natural oak」列两件候选、点选后打开对的那件；查不到照旧出「新建物料」。
-  - 栈已 down，`pearnly-s12` 容器 0 残留。
+  - 栈已 down，卷、网络、本机运行参数（`~/.config/pearnly-maclab-s12`、`~/.pearnly-maclab-s12`）都已删，回读 `pearnly-s12` 容器 / 卷 / 网络各 0。
 - 流程用例 `erp.search.fields`（新）：页面步骤已在实验栈上手动跑通；推分支后由 GitHub 按影响范围跑全部相关流程。
 - 没测到：
   - 物料列表页、通用 Link 框、引导卡的浏览器点击（服务端函数已在接口层逐项测；页面不变）；
@@ -166,3 +168,29 @@
 真机记录 | erp.scan.line.stocktake.liff-camera | 2026-12-12 | 7e037d6c6 | 三星 SM-A146P | 没测到：测试机今天不可用、本机未连三星，LIFF 要部署到测试租户后才能测 | 改动只在盘点明细搜索框匹配，不碰相机
 真机记录 | cowork.scan.line.stocktake.liff-camera | 2026-12-12 | 7e037d6c6 | 三星 SM-A146P | 没测到：同上 | 改动只在 Cowork 盘点明细搜索框匹配，不碰相机
 真机记录 | erp.line.postback.erp_item | 2026-12-12 | 7e037d6c6 | 三星 SM-A146P | 没测到：同上，要真 LINE 官方号收图与付费识别 | 改动只在「选已有物料」打字后唯一命中自动选上的判定
+
+## 只能真机的三行：怎么测（测试机可用后）
+
+前提：测试机能用；按 [测试环境](../development/test-environment.md) 把本分支挂到测试租户（`testenv.sh lab-start / live erp`、`live cowork`，切域名前按规矩先问主会话），
+三星 SM-A146P 经 adb 接本机，只用 adb 直达链接打开测试官方号，核对聊天标题再操作（不在聊天列表按坐标点）。
+
+| 行 | 步骤 | 通过 |
+|---|---|---|
+| `erp.scan.line.stocktake.liff-camera` | ERP-TEST 富菜单「盘点」→ LIFF 打开盘点页 → 打开一份进行中的盘点 → 开始盘点 → 相机弹 LINE 授权 → 扫测试码；关掉弹窗，在明细搜索框按系统编码、内部码、名称、单位条码各搜一次 | 相机有画面、认出商品；四种搜法都只剩那件 |
+| `cowork.scan.line.stocktake.liff-camera` | Cowork 测试官方号富菜单「库存盘点」→ LIFF → 同上；明细搜索框按编码、名称、分类、仓位各搜一次 | 同上 |
+| `erp.line.postback.erp_item` | ERP-TEST「ซื้อ」→ 上传一张含新物料行的票 →「逐项选择」→「选已有物料」→ 打一件物料的内部码（再试一次单位条码） | 唯一命中直接选上（不再列序号）；问完出卡片，该行是那件物料 |
+
+三行各在本文件追加一条「真机记录 | 行 id | 日期 | 被测提交 SHA | 三星 SM-A146P | 通过 | 步骤与看到的」。
+
+## 合入条件与交接保留
+
+- **主会话 12-12 定（选项 A）**：S1 + S2 整体留在分支，不拆、今晚不进 main；测试机可用、上面三行真机通过并附记录后一起合入。
+- 合入步骤：`git fetch` → 变基到最新 `origin/main`（冲突多半在 `scripts/impact/shared-parts.toml`、`tests/flows/registry.toml`）→ 本地跑同名闸门 → 推分支，
+  等 Development checks 与 GitHub 上的 Flows（含新流程 `erp.search.fields`）通过 → 向主会话排队 → 快进 main、推送、回读远端 SHA。部署由主会话统一做。
+- **交接保留登记**：
+  - 分支 `pearnly/search-unify-s1s2-906940`（只在本地，未推远端），工作树 `/Users/skin/pearnly/.claude/worktrees/search-unify-s1s2-906940`；
+  - 用途：S1 物料 / S2 仓库搜索字段统一的完整实现与证据；
+  - 保留原因：三行只能真机的入口今天测不到（测试机 1 / 2 不可用、本机未连三星），闸门不放行进 main；
+  - 解除条件：测试机可用，三行真机通过并附记录 → 按上面的步骤合入 main → 删工作树、本地分支、远端分支；
+  - 下次复核：测试机恢复可用时（主线总表「下一批」第 2 项）。
+- 实验栈资源：无保留（已全部清掉）。

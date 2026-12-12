@@ -306,3 +306,4 @@ pearnly_dms:dms.card.rich.credentials.sub	zh	更新 DMS 登录资料	2026-12-10	
 pearnly_dms:dms.card.rich.manual.sub	zh	教程视频	2026-12-10	docs/work/2026-12-12-walk-web-fixes.md（12-10 线上走查 F1，原报告 ~/pearnly-devtools/线上走查-1210.md；用户 12-10 认可：DMS 卡片菜单这一项的说明改读富菜单同一词条，原 dms.card.TXT_MENU_D* 长说明删除）
 pearnly_dms:dms.card.rich.booking.title	th	จัดทำใบจองรถยนต์	2026-12-12	docs/work/2026-12-12-walk-web-fixes.md（用户 12-12 同意，主会话转达：DMS 卡片菜单标题统一成富菜单那一版，卡片六行标题改读 dms.card.rich.<格>.title）
 pearnly_dms:dms.card.rich.credentials.title	th	เปลี่ยนบัญชีและรหัสผ่าน	2026-12-12	docs/work/2026-12-12-walk-web-fixes.md（用户 12-12 同意，主会话转达：DMS 卡片菜单标题统一成富菜单那一版，卡片六行标题改读 dms.card.rich.<格>.title）
+pearnly_erp_portal:stock.field.search	zh	搜索名称或条码	2026-12-12	docs/work/2026-12-12-search-unify-s1s2.md（用户 12-12 经主会话同意：LINE 手机盘点页 /stocktake 输入框提示从 stock.mobile.codePlaceholder「编码或条码」改用现有词条 stock.field.search「搜索名称或条码」，可按名称查询；两条词条本身都不改）
