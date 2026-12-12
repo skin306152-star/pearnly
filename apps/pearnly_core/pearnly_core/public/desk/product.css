@@ -287,7 +287,8 @@ body.pearnly-product-desk .frappe-list .result-container.pearnly-own-scroll .res
 		background-color: var(--modal-bg, var(--bg-color));
 	}
 }
-body.pearnly-product-desk .frappe-list .list-row-container:is(:hover, :focus) > .list-row:not(.list-row-head) .list-row-col.pearnly-frozen {
+/* 打不开的行（`pearnly-row-static`，见文件末）整行没有悬停底色，冻结格也跟着不换色（12-12 流程 erp.list.frozen.units-dialog） */
+body.pearnly-product-desk .frappe-list .list-row-container:not(.pearnly-row-static):is(:hover, :focus) > .list-row:not(.list-row-head) .list-row-col.pearnly-frozen {
 	--pearnly-frozen-fill: var(--highlight-color);
 }
 body.pearnly-product-desk .btn.btn-primary {
