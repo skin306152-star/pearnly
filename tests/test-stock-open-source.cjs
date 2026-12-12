@@ -13,8 +13,10 @@ function element(tag = 'div') {
     tag, children: [], listeners: {}, className: '', tabIndex: -1, colSpan: 1, textContent: '',
     appendChild(child) { node.children.push(child); return child; },
     addEventListener(type, handler) { node.listeners[type] = handler; },
-    addClass() { return node; }, append() { return node; }, empty() { return node; }, find() { return node; },
-    on() { return node; }, off() { return node; },
+    addClass(name) { node.className = `${node.className} ${name}`.trim(); return node; },
+    append(child) { node.children.push(child); return node; }, empty() { return node; }, find() { return node; },
+    on() { return node; }, off() { return node; }, attr() { return node; }, css() { return node; },
+    text(value) { node.textContent = value; return node; }, after(sibling) { node.sibling = sibling; return node; },
   };
   return node;
 }
@@ -24,7 +26,8 @@ function boot({ doc = {}, can_write = true } = {}) {
   const p = {
     call: async (method, args) => { calls.push({ method, args }); return method.endsWith('api_get_stock_entry') ? doc : []; },
     dialog: (title, fields, label) => {
-      const dialog = { title, fields, label, $wrapper: { find: () => element() },
+      const title_node = element();
+      const dialog = { title, fields, label, title_node, $wrapper: { find: selector => (selector === '.modal-title' ? title_node : element()) },
         fields_dict: Object.fromEntries(fields.filter(f => f.fieldname).map(f => [f.fieldname, { df: f, $wrapper: element() }])) };
       dialogs.push(dialog);
       return dialog;
@@ -92,6 +95,11 @@ function boot({ doc = {}, can_write = true } = {}) {
       && field.fieldtype !== 'Button').every(field => field.read_only === 1 || field.fieldtype === 'HTML'
         || field.fieldtype === 'Section Break' || field.fieldtype === 'Column Break'), `${status}: 字段全只读`);
     assert.equal(env.calls.filter(call => call.method.endsWith('api_get_stock_entry')).length, 1, '单据只取一次');
+    // 标题旁的原生状态标签（同 page.set_indicator）：作废红、已提交蓝，字用列表状态列同一个词
+    const pill = dialog.title_node.sibling;
+    assert.ok(pill.className.includes('indicator-pill'));
+    assert.ok(pill.className.includes(status === 'void' ? 'red' : 'blue'));
+    assert.equal(pill.children[0].textContent, status);
   }
   console.log('PASS a stock entry opens read-only over the current dialog without actions');
 

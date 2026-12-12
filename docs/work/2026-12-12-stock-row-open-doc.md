@@ -13,6 +13,7 @@
 
 - 服务端 `inventory/sources.py`：来源类型 → 单据（stock_entry / count → ERP Stock Entry；purchase → 采购单；ERP Sales Document → 销售单；sale / refund → 收银小票；void → 同一 ref_id 的原来源；opening / express_sync / serial_opening 不给）。能否打开：先判 DocType 读权限，再每类一次原生 `get_list`（走各自的 permission_query_conditions），读不到的不给目标。`card()` 每行加 `ref_type`、`open`，原字段不动。
 - 前端统一入口 `p.open_source`（`stock-entry.js`）：出入库 / 调拨 / 调整 / 盘点调整单叠只读查看窗（`stock-entry.js` 的 `editor` 抽成 `entry_kit`，`p.stock_entry_view` 只读模式：不出提交、作废、删草稿、加附件，保留打印、Express），收银小票叠现有只读小票窗，采购单 / 销售单新标签按单号路由。
+- **出入库查看窗标题旁显示状态**（主会话 12-12 定 B）：原生 `indicator-pill`（同 `page.set_indicator`），作废红、已提交蓝、草稿灰，字用列表状态列同一个词（`__(status)`），不新增词条、不加字段。**出入库 / 调拨 / 物料调整列表点开时也一起显示**（同一个查看窗、同一套口径）。
 - 样式 `public/desk/stock.css`（只有 cursor 与 `var(--fg-hover-color)`）。无新增 / 改动文案（`check-copy.py --report`：无）。
 
 ## 验证
@@ -23,13 +24,14 @@
 | 闸门 | check-architecture、check-unbounded-queries、check-copy、check-product-map、check-test-coverage、check-undefined-names、test_native_desk_contract | 通过 |
 | 本机实验栈 | `pearnly-w6b`，线上同一镜像 `sha256:60a09ed2…`（release-20261211-0855）+ 本工作树实时源码；一件物料造齐 12 条流水：入库、出库、调拨、调整、盘点调整、作废原单 + 冲回、采购、销售、收银、Express 同步调整、无来源种子 | 见下 |
 | 无头 Chrome 库存页（zh / en / ja / th，1280 宽与 390 手机宽） | 照真人点物料行 → 流水弹窗 → 每行点「数量」格：8 行叠查看窗（标题即该单单号、内容物料 / 仓 / 数量对、关掉回到流水弹窗）、采购 → `/desk/pearnly-purchase/PUR-…` 新标签、销售 → `/desk/pearnly-sales/SD-…` 新标签、收银 → 只读小票窗；Express 同步调整与种子行不可点、光标 auto；无页面异常、无漏翻键名 | 通过 |
-| 无头 Chrome 收发存二级页（th 1280、en 390） | 同上 12 行，结果一致；合计行不可点 | 通过 |
+| 无头 Chrome 收发存二级页（th 1280、en 390、zh 1280） | 同上 12 行，结果一致；合计行不可点 | 通过 |
+| 状态标签（加 B 后重测 zh / en / ja / th、390 手机宽、收发存页、无权限账号） | 作废原单行与作废冲回行打开的查看窗标题旁都是红色「已作废 / 取消済み / ยกเลิกแล้ว / void」，其余出入库单蓝色「已提交」；入库列表点开作废单同样红色标签、已提交单蓝色 | 通过 |
 | 权限路径 | 只有库存 / 收发存 / 出入库岗位的账号：采购、销售、收银 3 行不可点，其余照常，流水整张正常打开（code-review 发现并修掉「无采购角色时整张报错」） | 通过 |
 | 没测到 | 按台记录弹窗只有单测（实验栈未开按台物料）；收发存期初行不可点只有单测（实验栈数据没有期初余额）；真机 / 生产未测（部署由主会话） | — |
 
 ## 已知问题（原有，不在本次范围）
 
-- 出入库查看窗不显示状态（「已作废」只在列表状态列）；作废冲回行打开的原单看不出作废（交主会话定，见下）。
+- 英文界面的单据状态词没有译文，列表状态列与新加的状态标签都显示原值 `void` / `submitted`（原有：列表一直如此；按「不新增词条」未补）。
 - 调拨单查看窗的调出 / 调入仓显示内部编号（如 WH-00066），原生调拨页点开同样如此。
 - 流水「关联单据」列在 Express 同步调整行显示 `express_sync` 原值。
 - 按台记录：在库的台在共享列表里同样显示成链接样式，点了无反应（共享列表没有按行开关，改它属共用件）。

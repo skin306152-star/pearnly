@@ -286,6 +286,20 @@
 
 		// ── 弹窗：新建 / 查看 / 提交 ─────────────────────────────────────────────
 
+		// 打开的单在标题旁显示状态（主会话 12-12：同原生表单标题旁的状态标签 `page.set_indicator`，作废红、已提交蓝、草稿灰；
+		// 字用列表状态列同一个词）。流水里点开的只读查看窗和列表点开的是同一个窗，一起显示。手机上同原生只出色点、悬停看字
+		function status_pill(dialog, status) {
+			const color = { void: "red", submitted: "blue" }[status] || "gray";
+			const label = __(status);
+			const pill = $("<span>").addClass(`indicator-pill no-indicator-dot whitespace-nowrap ${color}`);
+			if (frappe.is_mobile?.()) {
+				pill.attr("title", label).append($("<span>").addClass("indicator-doc-html").css("background-color", `var(--${color}-400)`));
+			} else {
+				pill.append($("<span>").text(label));
+			}
+			dialog.$wrapper.find(".modal-title").after(pill.addClass("ml-2 align-self-center"));
+		}
+
 		async function editor(name, loaded = null) {
 			const doc = loaded || (name ? await p.call(api + "api_get_stock_entry", { name }) : {});
 			// 草稿（含老数据留下的、盘点生成的物料调整单）可以提交；已提交/已作废只能看。盘点生成的调整单盘点员也能提交（服务端同判）
@@ -345,6 +359,7 @@
 					await list?.reload();
 				});
 			d.$wrapper.find(".modal-dialog").addClass("modal-xl");
+			if (name && doc.status) status_pill(d, doc.status);
 			const files = attachments_area(d, { name, status: doc.status || "draft", can_attach });
 			await files.load();
 			// 明细：录入时是**逐条摊开**的（见 `mount_lines`）；只读查看是共用只读表（`p.trade.show_lines`）。
