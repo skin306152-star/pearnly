@@ -164,7 +164,10 @@ def api_choices(kind, context, txt="", scan=False, company=None):
         # 回车 / 扫码：同扫码认物料（`codes.candidates`：全部码、售卖单位条码、GTIN 各种写法，完全相同），再加品名完全相同
         from pearnly_erp_portal.products import codes as product_codes
 
-        names = [row["name"] for row in product_codes.candidates(text, company)]
+        # 没公司时不按公司分（同以前：全部启用的档），有公司时只认这家 Express 的档和本地档
+        rows_of = None if company else (lambda found, columns: frappe.get_all(doctype, filters=found, fields=columns,
+                                                                              limit_page_length=20))
+        names = [row["name"] for row in product_codes.candidates(text, company, rows_of=rows_of)]
         rows = frappe.get_all(doctype, filters=filters, or_filters=[["name", "in", names or [""]], [title, "=", text]],
                               fields=fields, order_by=f"{title} asc, name asc", limit_page_length=20)
     else:

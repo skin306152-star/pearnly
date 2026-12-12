@@ -18,7 +18,7 @@ from pearnly_erp_portal.masters import access, company as companies, search_rule
 
 PAGE_MAX = 50
 TITLES = search_rules.TITLES
-EXACT = ("express_code", "code", "barcode")  # 打的字与这些列完全相同的排最前（扫码、按编码打）
+EXACT = ("express_code", "code", "internal_code", "barcode", "qr_payload")  # 打的字与这些码完全相同的排最前（扫码、按编码打；同 `codes.FIELDS`）
 FILTERABLE = {"is_active", "party_type", "track_serial", "express_stock", "category"}
 
 

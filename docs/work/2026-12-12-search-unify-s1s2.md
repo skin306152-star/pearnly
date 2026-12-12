@@ -110,6 +110,12 @@
   加品名完全相同。少了「特性完全相同」（特性不是码，回车按特性认物料本来就不对）；没公司时按码只认本地档（同扫码口径；没公司的账号不常见）。
 - LINE 手机盘点：相机扫码仍只认完全相同的码（扫到半截码不把别的物料当成它）；只有点「查询」手打的字对不上码时才按名称等字段找。
 
+## 已知限制
+
+- `link_search.or_filters`（`get_list` 路径：物料列表、收银台、CC 物料、引导卡）按分类名找时先取命中的分类名单，最多 50 个分类
+  （`CATEGORY_MAX`）；打的字同时命中 50 个以上分类时，名单外分类下的物料不按分类命中（名称 / 码仍照常命中）。SQL 路径（选择框、盘点录入）没有这个上限。
+- LINE 手机盘点按名称找最多列 12 件（`line_mobile.TEXT_MATCHES`），再多请多打几个字。
+
 ## 施工记录
 
 一处定义（`apps/pearnly_erp_portal/pearnly_erp_portal/masters/search_rules.py`）：`COLUMNS`（物料 / 客户 / 供应商 / 仓库，= DocType `search_fields`，
@@ -138,4 +144,25 @@
 
 ## 验证记录
 
-（实验栈实测后补）
+证据分层：实现 + 离线 + 本机实验栈；**未部署、无真机、无业务验收**。
+
+- 离线：`test_master_search_rules`（含「以前整串能搜到的照样搜到」逐子串、% _ 字面量）、`test_erp_stock_count_search`（录入 SQL、明细、LINE 手打 / 扫码）、
+  `test_erp_portal_access`、`test_erp_inventory_guide`、`test_erp_stock_card_guide`、`test_erp_stock_entry_guide`、`test_erp_line_item_choice`、
+  `test_erp_express_direct`、`test_erp_stock_card_export`、`test_erp_collection` 通过；架构、无上限查询、未定义名、文案、共用件登记、产品地图（除真机三行，见下）通过。
+  本机按 development.yml 全跑：唯一与本次有关的不过是产品地图真机记录；助手前端几项因本机没装 `frontend/assistant` 依赖（esbuild）失败，与本次无关。
+- 实验栈 pearnly-s12（线上镜像 release-20261211-0855 `sha256:60a09ed2…`，挂本分支源码，2026-12-12）：
+  - 接口逐入口（造物料：P- 编码、内部码 TC-…、条码、二维码、特性、分类、售卖单位条码；仓「1A01-…ลาดพร้าว71」+ 编号 2A01S + Express 码）：
+    P1–P9 每个入口 11 种搜法命中、2 个反例（单位条码半截、词序倒过来）不命中；P4 回车按单位条码 / 内部码 / 系统编码认到；P5 内部码、单位条码唯一命中自动选上；
+    P10 手打名称 / 分类名打开、相机扫名称不模糊找、扫单位条码认到；W2–W6 按仓名、名称里的编号、手填编号、Express 码、记录号命中，别的字不命中。共 160 项，全部通过。
+  - 浏览器（盘点页真点）：明细搜索框 + 录入框选择框查询，13 种搜法在电脑宽度与 375 手机宽度全部符合；th / en / ja / zh 四语搜索框提示正确、搜索照常命中。
+  - LINE 手机盘点页 `/stocktake`（实验栈假绑定）：提示显示「搜索名称或条码」；手打分类名直接打开那件；「natural oak」列两件候选、点选后打开对的那件；查不到照旧出「新建物料」。
+  - 栈已 down，`pearnly-s12` 容器 0 残留。
+- 流程用例 `erp.search.fields`（新）：页面步骤已在实验栈上手动跑通；推分支后由 GitHub 按影响范围跑全部相关流程。
+- 没测到：
+  - 物料列表页、通用 Link 框、引导卡的浏览器点击（服务端函数已在接口层逐项测；页面不变）；
+  - 收银台真机、LINE 真机（测试机 1 / 2 今天不可用，本机未连三星）；
+  - Cowork 盘点（改动只在录入查询字段与明细匹配；Cowork 栈今天没起，由流程 `cowork.stocktake.*` 在 GitHub 覆盖）。
+
+真机记录 | erp.scan.line.stocktake.liff-camera | 2026-12-12 | 7e037d6c6 | 三星 SM-A146P | 没测到：测试机今天不可用、本机未连三星，LIFF 要部署到测试租户后才能测 | 改动只在盘点明细搜索框匹配，不碰相机
+真机记录 | cowork.scan.line.stocktake.liff-camera | 2026-12-12 | 7e037d6c6 | 三星 SM-A146P | 没测到：同上 | 改动只在 Cowork 盘点明细搜索框匹配，不碰相机
+真机记录 | erp.line.postback.erp_item | 2026-12-12 | 7e037d6c6 | 三星 SM-A146P | 没测到：同上，要真 LINE 官方号收图与付费识别 | 改动只在「选已有物料」打字后唯一命中自动选上的判定

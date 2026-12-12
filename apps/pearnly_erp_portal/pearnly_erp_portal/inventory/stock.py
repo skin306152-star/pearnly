@@ -375,7 +375,8 @@ def _overview_rows(*, warehouse=None, q=None, include_zero=False, only_low=False
     # 打的字按全部物料搜索框同一份字段比（`search_rules.row_matches`：名称、全部码、特性、记录号、分类名；几个词按顺序都要有）；
     # 售卖单位上的条码（箱码 / 瓶码常挂在单位上）不在行上，完全相同另查（同 `search_rules.PRODUCT_UNIT_BARCODE`）。
     wanted = " ".join(str(q or "").split())
-    unit_hits = set(frappe.get_all("ERP Product Unit", filters={"barcode": wanted, "parent": ["in", list(products)]},
+    unit_hits = set(frappe.get_all("ERP Product Unit", filters={"barcode": wanted, "parenttype": "ERP Product",
+                                                                           "parent": ["in", list(products)]},
                                    pluck="parent")) if wanted and products else set()
     names = {w["name"]: w["warehouse_name"] for w in frappe.get_list(
         "ERP Warehouse", filters={"name": ["in", [r["warehouse"] for r in rows] or [""]]},
