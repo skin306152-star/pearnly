@@ -181,6 +181,15 @@
 变基说明（12-12 晚）：上面三条「通过」记录里的 e0250de56 是变基前的提交；变基到 main 809c29595（窗口① 合入）后无冲突，产品代码内容不变，
 对应提交为 cbc6bf500（实现）+ 42c441c54（审查修正）。变基带进来的改动（stock-card.js、inventory/report.py、stock-entry.js、英文译文）不碰这三行的入口。
 
+本机流程（12-12 晚，用户 11-01 口径在本机跑）：`run.py --changed --base origin/main`，实验栈 pearnly-s12-flows（线上镜像 60a09ed2 + 本分支源码），
+提交 0a43a41a7（基于 809c29595）、工作树干净：63 个流程 × new / old 数据 × 电脑 / 手机共 205 格，**205/205 通过**，用时 7914 秒；已回写 `pearnly/flows`。
+跑完栈已 down，回读容器 / 卷 / 网络各 0。
+
+第二次变基（12-12 晚）：推分支时 main 已到 704286951（走查 O2–O8 / F1：同名公司 / 供应商补分店号、单据里只能新建的物料权限、DMS 卡片词条）。
+重叠文件 `line_flow.py`、`link_search.py`、`products/service.py` 自动合并：main 改的是列表名称与新建权限，本分支改的是搜索字段，互不改同一段；
+`copy-approved.tsv` 冲突是两边各追加几行，两边全保留。变基后在新 HEAD 上重跑同名闸门（补上 main 新加的 `test_erp_create_in_form.py`）；
+流程由推送后 GitHub 的 Flows 按影响范围在新提交上重跑并回写，本机上面那一轮是变基前的提交。
+
 ## 只能真机的三行：怎么测（测试机可用后）
 
 前提：测试机能用；按 [测试环境](../development/test-environment.md) 把本分支挂到测试租户（`testenv.sh lab-start / live erp`、`live cowork`，切域名前按规矩先问主会话），
