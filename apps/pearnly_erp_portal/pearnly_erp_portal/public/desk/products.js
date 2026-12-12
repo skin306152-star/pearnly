@@ -126,8 +126,10 @@
 				{ fieldtype: "Float", fieldname: "min_stock", label: t("product.field.minStock"),
 					default: value("min_stock") },
 				// 来由（多仓评估 13.2-6）：手建 / 导入 / Express 同步 / 采购、销售自动建 / 盘点新建 · 盘点单号；只读（11-19 默认仓位删掉后挪到右栏末，两栏长度照旧接近）
+				// 来由能点开那张单时（服务端给 `origin_open`，12-12）只读格按原生 `df.formatter` 画成链接：弹窗重画字段也还是链接
 				...(existing.origin ? [{ fieldtype: "Data", fieldname: "origin_text", label: t("product.field.origin"), read_only: 1,
-					default: [t(`product.origin.${existing.origin}`), existing.origin_name].filter(Boolean).join(" · ") }] : []),
+					default: [t(`product.origin.${existing.origin}`), existing.origin_name].filter(Boolean).join(" · "),
+					...(existing.origin_open ? { formatter: value => `<a href="#" data-pearnly-origin="1">${p.escape(value ?? "")}</a>` } : {}) }] : []),
 				{ fieldtype: "Section Break" },
 				// 按台管理（车辆按台，主会话 10-26）：有库存时打开要先按台期初登记（`open_serial_opening`）。
 				// 只在按台类型的公司出现（汽车 / 手机电器，用户 10-29）；普通公司不出这两格，商品上的标志不动
@@ -692,17 +694,14 @@
 		}
 
 		// 查看/编辑：**原生弹窗**（用户 2026-09-22 口径：查看是弹窗）。
-		// 来由能点开那张单（采购 / 销售自动建、盘点新建；目标由服务端 `origin_open` 给，读不到的不给，12-12）：只读格里的字换成原生链接
+		// 来由能点开那张单（采购 / 销售自动建、盘点新建；目标由服务端 `origin_open` 给，读不到的不给，12-12）：链接由那一格的
+		// `formatter` 画（见 `product_fields`），这里接点击
 		function origin_link(dialog, existing) {
-			const field = dialog.fields_dict.origin_text;
-			if (!field || !existing.origin_open) return;
-			const text = field.get_value() || "";
-			const box = field.$wrapper.find(".control-value");
-			const link = $('<a href="#">').text(text).on("click", event => {
+			if (!existing.origin_open) return;
+			dialog.$wrapper.on("click", "a[data-pearnly-origin]", event => {
 				event.preventDefault();
 				void p.open_source(existing.origin_open);
 			});
-			box.empty().append(link);
 		}
 
 		async function open_detail(row) {
