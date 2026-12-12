@@ -26,7 +26,8 @@ def _get(name):
 
 
 def create_customer(**fields) -> dict:
-    guard.require("customers.manage")
+    # 只建：「客户」菜单与录销售的人都能建（销售单里就地新建，12-10 走查 O2）；改 / 停用仍要 customers.manage
+    guard.require("customers.create")
     try:
         clean = contracts.normalize_buyer(fields)
     except ValueError:

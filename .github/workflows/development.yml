@@ -186,6 +186,8 @@ jobs:
         run: python3 tests/test_erp_work.py
       - name: ERP sidebar and routes admit only roles the page's API admits (an admin without the post no longer sees stock pages it cannot open)
         run: python3 tests/test_erp_page_roles_match_api.py
+      - name: Masters created inside a document form follow the form's feature (purchase creates suppliers and items, sales creates customers and items; create only, no edit, no warehouses)
+        run: python3 tests/test_erp_create_in_form.py
       - name: Render the control-plane LINE setup guide with its screenshots
         run: python3 tests/test_control_line_guide.py
       - name: Onboarding readback checks the account profile layout new sites get

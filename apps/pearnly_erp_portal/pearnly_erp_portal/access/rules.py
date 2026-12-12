@@ -62,6 +62,12 @@ CAPABILITY_FEATURES = {
                      "cashier"),
     "customers.read": ("sales", "cashier"),
     "customers.manage": ("clients", "sales"),
+    # 在单据表单里**就地新建**主档（只建，不改、不停用；12-10 走查 O2，用户「勾了功能就能用」）：录采购的能建供应商，
+    # 录销售的能建客户，录采购 / 销售的能建物料（同保存单据时「采购 / 销售自动建」物料，`products.purchase` / `products.sales`）。
+    # 改名、停用仍只认 suppliers.write / customers.manage / products.manage。仓库不在这里：归「仓库」功能（主会话 12-12 定）。
+    "suppliers.create": ("purchase",),
+    "customers.create": ("clients", "sales"),
+    "products.create": ("products", "purchase", "sales"),
     # 按税号查泰国税务局的官方登记信息（建供应商/客户时带出抬头与地址）。
     # 采购与销售两侧都要用，所以两个岗位都给；收银不开票、不需要。
     "tax.lookup": ("purchase", "clients", "sales"),

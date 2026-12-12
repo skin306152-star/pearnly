@@ -29,6 +29,8 @@ class ErpBootItems(unittest.TestCase):
         self.companies.selling_warehouse = Mock(return_value="WH-1")
         self.guard = types.ModuleType("pearnly_erp_portal.access.guard")
         self.guard.has = Mock(return_value=True)
+        # 看不看得到参考成本：单据里就地新建物料的弹窗据此出不出那一格（12-10 走查 O2）
+        self.guard.cost_visible = Mock(return_value=False)
         # 「从连接添加」自动弹窗的两项（公司接入重做第 2 批）：能不能建公司、本人还没看过的新账套几家
         self.cc_service = types.ModuleType("pearnly_erp_portal.masters.cc_service")
         self.cc_service.can_build = Mock(return_value=True)
@@ -55,7 +57,8 @@ class ErpBootItems(unittest.TestCase):
         self.namespace["boot_session"](boot)
         # 没有 `pearnly_warehouse`：单据的仓库建议改由各表单问 `warehouses.api_prefill`（多仓闭环 P1）
         self.assertEqual(boot, {"pearnly_companies": [{"name": "CO-00001"}], "pearnly_company": "CO-00001",
-                                "pearnly_line": True, "pearnly_express": True, "pearnly_new_ledgers": 2, "pearnly_can_build": True})
+                                "pearnly_line": True, "pearnly_cost": False, "pearnly_express": True, "pearnly_new_ledgers": 2,
+                                "pearnly_can_build": True})
         self.frappe.log_error.assert_not_called()
 
     def test_tenant_without_company_still_gets_line(self):

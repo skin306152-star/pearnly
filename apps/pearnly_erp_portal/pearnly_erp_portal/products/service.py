@@ -264,8 +264,16 @@ def create_product(*, product_name, code=None, barcode=None, unit=None, unit_pri
                    internal_code=None, serial_kind=None, opening=None, origin=None):
     """建一件商品。``opening``（可选，多仓闭环 P1 G1）：建好顺手放期初 ``[{warehouse, qty, unit_cost}]``，与商品
     同一个事务写（复用期初服务 `opening_batch`，同一套「每个位置只初始化一次」的规矩）；任何一行不成整件商品都不建。
-    接了 Express 的公司期初读 Express，不在这里录（期初服务照样拒）。"""
-    guard.require("products.manage")
+    接了 Express 的公司期初读 Express，不在这里录（期初服务照样拒）。
+
+    只有 ``products.create``（录采购 / 销售的人在单据里就地新建，12-10 走查 O2）：只建这一件，不放期初；看不到成本的不收参考成本
+    （同盘点里就地建物料的口径）。"""
+    if not guard.has("products.manage"):
+        guard.require("products.create")
+        if opening:
+            frappe.throw(_("Not permitted"), frappe.PermissionError)
+        if not guard.cost_visible():
+            default_cost = None
     opening = _opening_rows(opening)
     try:
         product_name = contracts.require_name(product_name)

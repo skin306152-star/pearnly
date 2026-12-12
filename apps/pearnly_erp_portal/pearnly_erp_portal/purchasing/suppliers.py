@@ -30,7 +30,8 @@ def _clean(value, limit=300):
 
 def create_supplier(*, supplier_name, tax_id=None, branch_type="head", branch_no=None,
                     address=None, phone=None, note=None):
-    guard.require("suppliers.write")
+    # 只建：「供应商」菜单与录采购的人都能建（采购单里就地新建，12-10 走查 O2）；改 / 停用仍要 suppliers.write
+    guard.require("suppliers.create")
     supplier_name = _clean(supplier_name)
     if not supplier_name:
         frappe.throw(_(NAME_REQUIRED))

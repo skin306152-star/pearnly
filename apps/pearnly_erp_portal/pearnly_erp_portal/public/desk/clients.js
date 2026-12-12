@@ -65,7 +65,8 @@
 
 		// 一个弹窗干两件事：新建、改（`name` 不为空就是改）。
 		function editor(row = {}) {
-			const editable = can_write;
+			// 新建看原生「建」权限（录销售的人在销售单里就地新建，只建不改；12-10 走查 O2），改看「写」权限
+			const editable = row.name ? can_write : frappe.model.can_create("ERP Customer");
 			const d = p.dialog(row.name || t("client.new"), [
 				f("customer_name", "client.field.name", "Data", {reqd: 1, default: row.customer_name || ""}),
 				f("party_type", "client.field.type", "Select", {

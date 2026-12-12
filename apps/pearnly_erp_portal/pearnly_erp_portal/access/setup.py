@@ -23,9 +23,11 @@ def sync_roles():
         role = menu.role(key)
         _ensure_role(role)
         lookup = ("ERP Company",) if key in menu.NON_BUSINESS else dependencies
-        for doctype in set(lookup + readable + writable):
+        create_only = menu.CREATE_ONLY.get(key, ())
+        for doctype in set(lookup + readable + writable + create_only):
             if frappe.db.exists("DocType", doctype):
-                _grant(doctype, role, write if doctype in writable else read)
+                # 只建的表：读 + 建，不给写（单据里就地新建主档，改名 / 停用仍归主档那一页的岗位；12-10 走查 O2）
+                _grant(doctype, role, write if doctype in writable else {**read, "create": 1} if doctype in create_only else read)
         if key in ("inventory", "stock-in", "stock-out", "stock-transfer", "stock-adjust", "stock-card", "stock-count", "warehouses"):
             _grant("ERP Stock Count Item", role, {"read": 1}, permlevel=1)
     # 按台记录：能读商品或库存的角色新旧两套都给读与导出（行仍按公司与仓过滤，`inventory.access.record_query`）。

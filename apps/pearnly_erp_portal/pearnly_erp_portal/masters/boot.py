@@ -53,6 +53,8 @@ def boot_session(bootinfo):
     # 单据的仓库建议不在启动数据里（登录时算一次，切公司不跟）：各表单建单时问 `warehouses.api_prefill`（多仓闭环 P1）。
     # 个人信息页要不要出现「LINE」那一块：与绑定接口同一个能力码（团队管理里逐人勾选）。
     _put(bootinfo, "pearnly_line", lambda: guard.has("integration.read"), False)
+    # 看不看得到参考成本（`guard.cost_visible`，服务端照样清空）：单据里就地新建物料的弹窗据此出不出「参考成本」那一格（12-10 走查 O2）
+    _put(bootinfo, "pearnly_cost", guard.cost_visible, False)
     # 当前公司接了 Express 账本：销售 / 采购列表多一列 Express 单号与状态
     _put(bootinfo, "pearnly_express", _express_linked, False)
     # 连接里有还没接进 ERP 的公司（公司接入重做第 2 批）：能建公司的人打开 ERP 时弹「选择要用的公司」，关过的不再弹

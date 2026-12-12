@@ -6,7 +6,7 @@ CATALOG = {
     "home": (None, "ERP Admin", (), (), ()),
     # 物料分类（11-01）：物料岗位与盘点岗位可在原生 Link 下拉里新建（`products.categories` 与控制器再按能力判：盘点岗只能建、
     # 不能改名 / 停用 / 删），其余业务岗位只读（见 setup.sync_roles 的 dependencies）
-    "products": ("products", "ERP Products", ("products.view", "products.manage"),
+    "products": ("products", "ERP Products", ("products.view", "products.manage", "products.create"),
                  ("ERP Product", "ERP Product Category"), SERIALS),
     "inventory": ("warehouses", "ERP Stock", ("inventory.read",), (), ("ERP Stock Balance", *SERIALS)),
     "stock-in": ("warehouses", "ERP Stock", ("stock.in",), ("ERP Stock Entry",), SERIALS),
@@ -18,18 +18,21 @@ CATALOG = {
     "stock-card": ("stockcard", "ERP Stock", ("report.read", "report.write"), ("ERP Stock Opening",), ("ERP Stock Movement", *SERIALS)),
     "stock-count": ("stocktake", "ERP Stock", ("count.read", "count.write"),
                     ("ERP Stock Count", "ERP Stock Count Item", "ERP Stock Count Entry", "ERP Product Category"), SERIALS),
-    "purchase": ("purchase", "ERP Purchase", ("purchase.read", "purchase.write"),
+    "purchase": ("purchase", "ERP Purchase", ("purchase.read", "purchase.write", "suppliers.create", "products.create",
+                                                "tax.lookup"),
                  ("Purchase Document", "ERP Purchase Attachment", "ERP Purchase Payment", "ERP LINE Intake"),
                  ("ERP Supplier", "ERP Purchase Settings", "ERP Purchase Category", *SERIALS)),
-    "suppliers": ("purchase", "ERP Purchase", ("suppliers.read", "suppliers.write", "tax.lookup"), ("ERP Supplier",), ()),
+    "suppliers": ("purchase", "ERP Purchase", ("suppliers.read", "suppliers.write", "suppliers.create", "tax.lookup"),
+                  ("ERP Supplier",), ()),
     # 「收款」页只看「收款」这一个权限（用户 11-14：勾了收款的人都能看全部、能新建；只有销售岗位的不再看得到）
-    "sales": ("sales", "ERP Sales", ("sales.read", "sales.write"),
+    "sales": ("sales", "ERP Sales", ("sales.read", "sales.write", "customers.create", "products.create", "tax.lookup"),
               ("ERP Sales Document", "ERP Sales Attachment", "ERP LINE Intake"), ("ERP Customer", *SERIALS)),
     "cashier": ("cashier", "ERP Cashier", ("cashier.read", "cashier.write", "customers.read"), ("ERP Sale", "ERP Shift"),
                 ("ERP Customer", *SERIALS)),
     "pos-receipts": ("cashier", "ERP Cashier", ("receipts.read", "receipts.write"), ("ERP Sale",), ("ERP Customer", "ERP Shift", *SERIALS)),
     "pos-shifts": ("cashier", "ERP Cashier", ("shifts.read",), (), ("ERP Shift", "ERP Sale")),
-    "clients": ("clients", "ERP Sales", ("customers.read", "customers.manage", "tax.lookup"), ("ERP Customer",), ()),
+    "clients": ("clients", "ERP Sales", ("customers.read", "customers.manage", "customers.create", "tax.lookup"),
+                ("ERP Customer",), ()),
     "profile": (None, "ERP Admin", (), (), ()),
     "team": (None, "ERP Admin", ("team.manage",), (), ()),
     "company": (None, "ERP Admin", ("company.read", "company.manage"), ("ERP Company", "ERP POS Terminal"), ()),
@@ -38,6 +41,13 @@ CATALOG = {
     "tasks": ("tasks", "ERP Tasks", ("tasks.use",), (),
               ("ERP Work Board", "ERP Work Card", "ERP Work Label", "ERP Work Activity", "ERP Work Notification",
                "ERP Work Column", "ERP Work Field", "ERP Work Mirror", "ERP Work Rule")),
+}
+
+# 只能建、不能改的表（原生 DocPerm 只给 create 不给 write；12-10 走查 O2）：在采购 / 销售单里就地新建供应商 / 客户 / 物料。
+# 原生 `frappe.model.can_create` 据此出「新建」，保存仍走主档服务、按 `*.create` 能力判（`access.rules`）。
+CREATE_ONLY = {
+    "purchase": ("ERP Supplier", "ERP Product"),
+    "sales": ("ERP Customer", "ERP Product"),
 }
 
 # 不是业务单据岗位的菜单：只勾这些的人不因此看得到商品、库存。

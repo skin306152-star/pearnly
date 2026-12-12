@@ -446,10 +446,13 @@
 			const scanned = String(inline?.code || "").trim();
 			const { fields, state } = product_fields({product_name: inline?.initial || "",
 				...(scanned ? { [CODE_FIELD[code_kind(scanned)]]: scanned } : {})}, preview_code);
-			const opening = !borrowed && can_open() ? opening_grid(await p.place.prefill("opening")) : [];
+			// 只能建、不能改物料的人（录采购 / 销售的人在单据里就地新建，12-10 走查 O2）：不放期初；看不到成本的不出「参考成本」
+			const manage = Boolean(frappe.model.can_write("ERP Product"));
+			const opening = !borrowed && manage && can_open() ? opening_grid(await p.place.prefill("opening")) : [];
+			const shown = manage || frappe.boot.pearnly_cost ? fields : fields.filter(field => field.fieldname !== "default_cost");
 			const dialog = p.dialog(
 				t("product.action.new"),
-				[...fields, ...opening],
+				[...shown, ...opening],
 				t("product.action.submit"),
 				async (values, d) => {
 					const payload = normalize({ ...values, ...code_changes(state, values) });
