@@ -25,6 +25,7 @@ from pearnly_core.line_ui.labels import choice_labels, typed_number
 
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.masters import access as master_access
+from pearnly_erp_portal.masters import labels as master_labels
 from pearnly_erp_portal.integrations import line_out
 
 STATE = "erp_intake"
@@ -373,18 +374,24 @@ def company_rows(names):
 
     rows = frappe.get_all("ERP Company", filters={"name": ["in", list(names) or [""]]},
                           fields=["name", "company_name", "short_name", "tax_id", "branch"])
-    same = {}
-    for row in rows:
-        same[row.company_name] = same.get(row.company_name, 0) + 1
     out = []
-    for row in rows:
+    for row, label in zip(rows, company_labels(rows)):
         codes = [row.name, row.short_name or "", row.tax_id or ""]
         for item in books.for_company(row.tax_id, row.branch) if row.tax_id else []:  # loop-query: 本人可用的几家公司，打字找公司时一次
             path = str(item.get("path") or "").replace("/", "\\").rstrip("\\")
             codes += [path.rsplit("\\", 1)[-1], str(item.get("key") or "")]
-        out.append((row.name, (row.company_name or row.name) + (f" ({row.branch})" if same.get(row.company_name, 0) > 1
-                    and row.branch else ""), [code for code in dict.fromkeys(codes) if code]))
+        out.append((row.name, label, [code for code in dict.fromkeys(codes) if code]))
     return out
+
+
+def company_labels(rows) -> list:
+    """公司的列表名称，同名的几家补分店号（`masters.labels.company_labels`；按钮上的短名相同也算同名）。"""
+    return master_labels.company_labels(rows, key=short_name)
+
+
+def party_labels(rows, title="title") -> list:
+    """供应商 / 客户的列表名称，同名的几条补税号 / 分店号 / 账本编码（`masters.labels.party_labels`；短名相同也算同名）。"""
+    return master_labels.party_labels(rows, title, key=short_name)
 
 
 def _searchable(step, payload, user, text):
@@ -401,7 +408,7 @@ def _searchable(step, payload, user, text):
 
     master = "ERP Supplier" if payload["direction"] == "purchase" else "ERP Customer"
     rows = link_search.rows(master, payload["company"], text, limit=200, filters={"is_active": 1})
-    return [(row.name, row.title or row.name, [row.express_code or "", row.tax_id or ""]) for row in rows]
+    return [(row.name, label, [row.express_code or "", row.tax_id or ""]) for row, label in zip(rows, party_labels(rows))]
 
 
 def short_name(label) -> str:
@@ -427,8 +434,8 @@ def _options(step, payload, user):
     if step == "company":
         allowed = company.allowed_companies(user)
         rows = frappe.get_all("ERP Company", filters={"name": ["in", allowed or [""]]},
-                              fields=["name", "company_name"], order_by="is_default desc, company_name asc")
-        return [(row.name, row.company_name or row.name) for row in rows]
+                              fields=["name", "company_name", "tax_id", "branch"], order_by="is_default desc, company_name asc")
+        return [(row.name, label) for row, label in zip(rows, company_labels(rows))]
     if step == "party":
         return ([(FROM_DOCUMENT, _("From the document")),
                  (FALLBACK, _(FALLBACK_LABELS[payload["direction"]]))]
@@ -470,9 +477,10 @@ def recent_parties(payload, limit):
         names += frappe.db.sql(f"""select name from `tab{master}` where is_active = 1 and name not in %(names)s
             and {scope} order by modified desc limit %(limit)s""",
             {"names": tuple(names) or ("",), "limit": limit - len(names), **values}, pluck=True)
-    labels = dict(frappe.get_all(master, filters={"name": ["in", names or [""]]},
-                                 fields=["name", title], as_list=True))
-    return [(name, labels.get(name) or name) for name in names]
+    found = {row.name: row for row in frappe.get_all(master, filters={"name": ["in", names or [""]]},
+                                                      fields=["name", title, "tax_id", "branch_type", "branch_no", "express_code"])}
+    rows = [found.get(name) or {"name": name} for name in names]
+    return list(zip(names, party_labels(rows, title)))
 
 
 def summary(payload) -> str:

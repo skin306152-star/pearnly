@@ -36,6 +36,40 @@ def choice_labels(names, limit=QUICK_LABEL_MAX) -> list:
     return [prefix + part for prefix, part in zip(prefixes, parts)]
 
 
+def distinguish(names, details, keys=None) -> list:
+    """同名的几条补上分得开的信息：``名称 (信息 · 信息)``；不同名的原样返回（12-10 走查 O3 / O4：同名供应商、总部与分店同名的公司
+    在 LINE 列表和按钮上一模一样）。
+
+    ``details``：每条一组候选信息，按优先顺序（例如 公司：分店号、税号；供应商 / 客户：税号、分店号、账本编码、主档编号）；
+    同名那一组里，只挑**能多分开几条**的那几项，够分开就停（总部 00000 与分店 00012 只带分店号，不把相同的税号也写上）。
+    ``keys``：按什么算「同名」（默认名称去多余空格、不分大小写；按钮上的短名相同也算时传短名）。纯函数。"""
+    names = [str(name or "") for name in names]
+    fold = [" ".join(str(key or "").split()).casefold() for key in (keys if keys is not None else names)]
+    details = [tuple(str(value or "").strip() for value in row) for row in details]
+    groups = {}
+    for index, key in enumerate(fold):
+        groups.setdefault(key, []).append(index)
+    out = list(names)
+    for group in groups.values():
+        if len(group) < 2:
+            continue
+        width = max(len(details[i]) for i in group)
+        cell = lambda i, j: details[i][j] if j < len(details[i]) else ""  # noqa: E731
+        chosen = []
+        for column in range(width):
+            before = {tuple(cell(i, j) for j in chosen) for i in group}
+            after = {tuple(cell(i, j) for j in chosen + [column]) for i in group}
+            if len(after) > len(before):
+                chosen.append(column)
+            if len(after) == len(group):
+                break
+        for i in group:
+            parts = [cell(i, j) for j in chosen if cell(i, j)]
+            if parts:
+                out[i] = f"{names[i]} ({' · '.join(parts)})"
+    return out
+
+
 def typed_number(text, count):
     """打的是列表里的序号（1..count；全角、泰文数字、末尾带「.」也认）→ 从 0 起的下标；不是序号回 ``None``。
     列着带序号的选项时，打数字就是选第几项、不当关键字搜（12-03 真机：ERP 选公司打「5」回了另一份「找到 9 个」）。
@@ -47,4 +81,4 @@ def typed_number(text, count):
     return index if 0 <= index < count else None
 
 
-__all__ = ["QUICK_LABEL_MAX", "choice_labels", "typed_number"]
+__all__ = ["QUICK_LABEL_MAX", "choice_labels", "distinguish", "typed_number"]

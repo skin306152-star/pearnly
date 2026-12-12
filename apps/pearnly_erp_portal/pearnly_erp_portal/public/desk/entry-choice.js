@@ -81,8 +81,10 @@
 					if (row) {
 						const detail = document.createElement("span");
 						detail.className = "small";
+						// 供应商 / 客户再带账本编码：同名同税号的 ERP 档与 Express 档第二行分得开（12-10 走查 O3，同 LINE `masters.labels`）
 						detail.textContent = (row.code || row.tax_id || row.name) +
-							(row.branch_no ? " / " + row.branch_no : "");
+							(row.branch_no ? " / " + row.branch_no : "") +
+							(kind !== "product" && row.express_code ? " · " + row.express_code : "");
 						content.append(document.createElement("br"), detail);
 					}
 				}

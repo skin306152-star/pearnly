@@ -23,6 +23,7 @@ from pearnly_erp_portal.collection import mrerp as ledger
 from pearnly_erp_portal.express import choices, contracts as express_contracts, facts, target
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.masters import access as master_access
+from pearnly_erp_portal.masters import labels as master_labels
 
 DOCTYPE = "ERP Collection"
 INVOICE = "ERP Collection Invoice"
@@ -80,7 +81,10 @@ def companies_for() -> list:
             continue
         row = frappe.db.get_value(COMPANY, name, ["name", "company_name", "tax_id", "branch"], as_dict=True)  # loop-query: 本人可用的几家
         if row and periods(row):
-            out.append({"name": name, "company_name": row.company_name or name})
+            out.append({"name": name, "company_name": row.company_name or name, "tax_id": row.tax_id, "branch": row.branch})
+    # 同名的几家（总部与分店）名称后补分店号（`masters.labels`，12-10 走查 O4）：LINE、网页、CC 选公司都读这一列
+    for row, label in zip(out, master_labels.company_labels(out)):
+        row["company_name"] = label
     return out
 
 

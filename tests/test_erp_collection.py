@@ -1329,7 +1329,8 @@ class Permissions(Base):
         self.assertEqual(service.customers("CO-1", "ป้า")["items"], [{"code": "2100883", "name": "ร้านป้าแดง", "tax_id": ""}])
         self.assertEqual(service.customers("CO-1", "2100")["total"], 2)
         self.assertEqual(len(service.customers("CO-1", "", limit=1)["items"]), 1)
-        self.assertEqual(service.companies_for(), [{"name": "CO-1", "company_name": "นิภา"}])
+        self.assertEqual([{key: row[key] for key in ("name", "company_name")} for row in service.companies_for()],
+                         [{"name": "CO-1", "company_name": "นิภา"}])  # 只有一家：名称后不补分店号（同名才补，`masters.labels`）
         # 11-15 线上：账套没报会计期间的公司选了也录不了（问不出收款日期），不列出来
         with mock.patch.dict(BOOK, {"period_start": "", "period_end": ""}):
             self.assertEqual(service.companies_for(), [])

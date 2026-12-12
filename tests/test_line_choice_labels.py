@@ -12,7 +12,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
 
-from pearnly_core.line_ui.labels import QUICK_LABEL_MAX, choice_labels, typed_number  # noqa: E402
+from pearnly_core.line_ui.labels import QUICK_LABEL_MAX, choice_labels, distinguish, typed_number  # noqa: E402
 
 
 class Labels(unittest.TestCase):
@@ -62,6 +62,76 @@ class CallSites(unittest.TestCase):
             self.assertGreaterEqual(source.count("choice_labels("), count, path)
             self.assertNotRegex(source, re.compile(r'_button\(f"\{index\}\. '), path)
 
+
+
+class Twins(unittest.TestCase):
+    """12-10 走查 O3 / O4：同名供应商（同税号的 ERP 档与 Express 档）、同名公司（总部 00000 与分店 00012）在 LINE 列表和按钮上
+    一模一样。同名的补上分得开的那几项（`line_ui.labels.distinguish`，ERP 的口径在 `masters.labels`），按钮仍各不相同、不超过 20 字。"""
+
+    @staticmethod
+    def masters():
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "erp_master_labels", ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/masters/labels.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_only_twins_get_a_suffix_and_only_what_tells_them_apart(self):
+        names = ["นิภา เอ็กเช้นจ์ จำกัด", "นิภา เอ็กเช้นจ์ จำกัด", "บริษัท Pearnly จำกัด"]
+        got = distinguish(names, [("00000", "0105"), ("00012", "0105"), ("00000", "9")])
+        self.assertEqual(got, ["นิภา เอ็กเช้นจ์ จำกัด (00000)", "นิภา เอ็กเช้นจ์ จำกัด (00012)", "บริษัท Pearnly จำกัด"])
+        # 分店号相同才往后补税号；全都一样的（真重复）不强分
+        self.assertEqual(distinguish(["A", "A"], [("00000", "1"), ("00000", "2")]), ["A (1)", "A (2)"])
+        self.assertEqual(distinguish(["A", "A"], [("x",), ("x",)]), ["A", "A"])
+        self.assertEqual(distinguish(["A", "a "], [("1",), ("2",)]), ["A (1)", "a  (2)"])
+        # 按短名算同名（按钮上公司类型词去掉后一样的也算）
+        self.assertEqual(distinguish(["บริษัท ก จำกัด", "ก"], [("1",), ("2",)], keys=["ก", "ก"]),
+                         ["บริษัท ก จำกัด (1)", "ก (2)"])
+
+    def test_companies_and_parties_as_the_walk_saw_them(self):
+        labels = self.masters()
+        companies = [{"name": "CO-1", "company_name": "นิภา เอ็กเช้นจ์ จำกัด", "tax_id": "0105", "branch": "00000"},
+                     {"name": "CO-2", "company_name": "นิภา เอ็กเช้นจ์ จำกัด", "tax_id": "0105", "branch": "00012"},
+                     {"name": "CO-3", "company_name": "บริษัท Pearnly จำกัด", "tax_id": "9", "branch": "00000"}]
+        shown = labels.company_labels(companies)
+        self.assertEqual(shown, ["นิภา เอ็กเช้นจ์ จำกัด (00000)", "นิภา เอ็กเช้นจ์ จำกัด (00012)", "บริษัท Pearnly จำกัด"])
+        buttons = choice_labels(shown)
+        self.assertEqual(len(set(label.split(". ", 1)[1] for label in buttons)), 3, buttons)
+        self.assertTrue(all(len(label) <= QUICK_LABEL_MAX for label in buttons))
+        self.assertIn("00012", buttons[1])
+        parties = [{"name": "SUP-1", "title": "บริษัท ทดสอบระบบ พาร์ทเนอร์ จำกัด", "tax_id": "0105566099991", "branch_type": "head"},
+                   {"name": "SUP-2", "title": "บริษัท ทดสอบระบบ พาร์ทเนอร์ จำกัด", "tax_id": "0105566099991", "branch_type": "head",
+                    "express_code": "S0007"},
+                   {"name": "SUP-3", "title": "บริษัท ทดสอบระบบ พาร์ทเนอร์ จำกัด", "tax_id": "0105566099991", "branch_type": "branch",
+                    "branch_no": "00003"},
+                   {"name": "CUS-9", "title": "ร้าน ก", "tax_id": "", "branch_type": "hq"}]
+        shown = labels.party_labels(parties)
+        self.assertEqual(len(set(shown[:3])), 3, shown)
+        self.assertIn("S0007", shown[1])
+        self.assertIn("00003", shown[2])
+        self.assertEqual(shown[3], "ร้าน ก")
+        buttons = choice_labels(shown)
+        self.assertEqual(len(set(label.split(". ", 1)[1] for label in buttons)), 4, buttons)
+        self.assertTrue(all(len(label) <= QUICK_LABEL_MAX for label in buttons))
+        self.assertEqual(labels.branch_code({"branch_type": "hq", "tax_id": "1"}), "00000")
+        self.assertEqual(labels.branch_code({"branch_type": "branch", "branch_no": "00012", "tax_id": "1"}), "00012")
+
+    # 列公司、供应商 / 客户让人点选的各处都经 `masters.labels`（新的同类入口加进这里）
+    TWIN_SITES = {
+        "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_flow.py":
+            ("company_labels(rows)", "party_labels(rows)", "party_labels(rows, title)"),
+        "apps/pearnly_erp_portal/pearnly_erp_portal/collection/service.py": ("master_labels.company_labels(out)",),
+    }
+
+    def test_every_company_and_party_picker_names_twins_apart(self):
+        for path, needles in self.TWIN_SITES.items():
+            source = (ROOT / path).read_text(encoding="utf-8")
+            for needle in needles:
+                self.assertIn(needle, source, path)
+        flow = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_flow.py").read_text(encoding="utf-8")
+        self.assertNotIn('fields=["name", "company_name"], order_by', flow, "the company buttons read tax ID and branch too")
 
 
 class TypedNumber(unittest.TestCase):

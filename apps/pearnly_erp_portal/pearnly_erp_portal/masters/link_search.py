@@ -66,11 +66,12 @@ def _conditions(doctype, company, text, filters=None, *, ledger_only=False):
 
 
 def rows(doctype, company, text, *, start=0, limit=20, filters=None, ledger_only=False):
-    """按 :func:`_conditions` 找一页：``[{name, title, express_code, tax_id}]``（调用方自己判权限）。"""
+    """按 :func:`_conditions` 找一页：``[{name, title, express_code, tax_id, branch_type, branch_no}]``（调用方自己判权限；
+    分店两列给 LINE 列表区分同名的几条，`integrations.line_flow.party_labels`）。"""
     where, values, order, title, _described = _conditions(doctype, company, text, filters, ledger_only=ledger_only)
     values.update(start=max(0, int(start or 0)), page_len=max(1, int(limit or 20)))
     meta = frappe.get_meta(doctype)
-    extra = ", ".join(f"`{column}`" if meta.has_field(column) else f"'' as `{column}`" for column in ("express_code", "tax_id"))
+    extra = ", ".join(f"`{column}`" if meta.has_field(column) else f"'' as `{column}`" for column in ("express_code", "tax_id", "branch_type", "branch_no"))
     return frappe.db.sql(
         f"""select `name`, `{title}` as title, {extra} from `tab{doctype}` where {" and ".join(where)}
             order by {", ".join(order)} limit %(start)s, %(page_len)s""", values, as_dict=True)
