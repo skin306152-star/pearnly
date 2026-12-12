@@ -1,0 +1,41 @@
+# 库存流水整行点开单据（12-12 polymer）
+
+- 分支 `pearnly/stock-row-open-doc-696614`，基线 `dabac649b`；评估：[2026-12-12-stock-row-open-doc-评估.md](2026-12-12-stock-row-open-doc-评估.md)（主会话 12-12 审定四点按建议）。
+- 部署：不由本窗口执行，合入后交主会话当晚统一部署。
+
+## 做了什么
+
+| 入口 | 行为 | 实现 |
+| --- | --- | --- |
+| 库存页点行 → 流水弹窗（`p.stockLedger`） | 单据行整行可点（手形 + 框架悬停色），点任意格打开来源单据 | 表格组件行号 `data-row-index` 委托点击；第一格带可点记号供样式 |
+| 收发存二级页明细（`p.ledger_table`） | 明细行整行可点（点、回车）；期初、合计行不可点 | `ledger_grid.opens` 与行对齐 |
+| 物料 → 按台记录 | 已售 / 已出库的台整行打开出库那张单 | `api_list_units` 每行带 `open` |
+
+- 服务端 `inventory/sources.py`：来源类型 → 单据（stock_entry / count → ERP Stock Entry；purchase → 采购单；ERP Sales Document → 销售单；sale / refund → 收银小票；void → 同一 ref_id 的原来源；opening / express_sync / serial_opening 不给）。能否打开：先判 DocType 读权限，再每类一次原生 `get_list`（走各自的 permission_query_conditions），读不到的不给目标。`card()` 每行加 `ref_type`、`open`，原字段不动。
+- 前端统一入口 `p.open_source`（`stock-entry.js`）：出入库 / 调拨 / 调整 / 盘点调整单叠只读查看窗（`stock-entry.js` 的 `editor` 抽成 `entry_kit`，`p.stock_entry_view` 只读模式：不出提交、作废、删草稿、加附件，保留打印、Express），收银小票叠现有只读小票窗，采购单 / 销售单新标签按单号路由。
+- 样式 `public/desk/stock.css`（只有 cursor 与 `var(--fg-hover-color)`）。无新增 / 改动文案（`check-copy.py --report`：无）。
+
+## 验证
+
+| 层 | 内容 | 结果 |
+| --- | --- | --- |
+| 单测 | `tests/test_erp_stock_sources.py`（10 类映射、作废回溯、非单据不给、无权限 / 无角色不给、分块有上限）、`tests/test-stock-open-source.cjs`（打开方式、只读查看窗无动作、收发存只有单据行可点）；`test_erp_stock_card_export` / `test_opening_report` 照过 | 通过 |
+| 闸门 | check-architecture、check-unbounded-queries、check-copy、check-product-map、check-test-coverage、check-undefined-names、test_native_desk_contract | 通过 |
+| 本机实验栈 | `pearnly-w6b`，线上同一镜像 `sha256:60a09ed2…`（release-20261211-0855）+ 本工作树实时源码；一件物料造齐 12 条流水：入库、出库、调拨、调整、盘点调整、作废原单 + 冲回、采购、销售、收银、Express 同步调整、无来源种子 | 见下 |
+| 无头 Chrome 库存页（zh / en / ja / th，1280 宽与 390 手机宽） | 照真人点物料行 → 流水弹窗 → 每行点「数量」格：8 行叠查看窗（标题即该单单号、内容物料 / 仓 / 数量对、关掉回到流水弹窗）、采购 → `/desk/pearnly-purchase/PUR-…` 新标签、销售 → `/desk/pearnly-sales/SD-…` 新标签、收银 → 只读小票窗；Express 同步调整与种子行不可点、光标 auto；无页面异常、无漏翻键名 | 通过 |
+| 无头 Chrome 收发存二级页（th 1280、en 390） | 同上 12 行，结果一致；合计行不可点 | 通过 |
+| 权限路径 | 只有库存 / 收发存 / 出入库岗位的账号：采购、销售、收银 3 行不可点，其余照常，流水整张正常打开（code-review 发现并修掉「无采购角色时整张报错」） | 通过 |
+| 没测到 | 按台记录弹窗只有单测（实验栈未开按台物料）；收发存期初行不可点只有单测（实验栈数据没有期初余额）；真机 / 生产未测（部署由主会话） | — |
+
+## 已知问题（原有，不在本次范围）
+
+- 出入库查看窗不显示状态（「已作废」只在列表状态列）；作废冲回行打开的原单看不出作废（交主会话定，见下）。
+- 调拨单查看窗的调出 / 调入仓显示内部编号（如 WH-00066），原生调拨页点开同样如此。
+- 流水「关联单据」列在 Express 同步调整行显示 `express_sync` 原值。
+- 按台记录：在库的台在共享列表里同样显示成链接样式，点了无反应（共享列表没有按行开关，改它属共用件）。
+
+## 同类排查（全仓「显示单号但点不开」，交主会话定，未扩大）
+
+1. 收银小票列表「班次号」列（`pos-receipts.js:134`）：点行开的是小票，不能开班次；班次页也不收按号路由。
+2. 物料新建 / 编辑弹窗「来由」（`products.js:129`）：显示「采购自动建 · PUR-…」等内部名，只读文字点不开。
+3. 首页记录 · 充值「参考号」（`pearnly_core/.../home.js:165`）：本条记录自己的号，价值低。
