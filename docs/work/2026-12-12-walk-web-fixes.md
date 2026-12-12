@@ -157,13 +157,41 @@
   - 只读演练：`docker exec -w /home/frappe/frappe-bench/sites pearnly-production-erp-web-1 /home/frappe/frappe-bench/env/bin/python -m pearnly_core.line_surfaces prune --product erp`
   - 真删：同上加 `--apply`（单独跑没有发布，按 90 一次），输出的 `PRUNE` 行即回读；再跑一次不带 `--apply` 的看 `deletable` 应为 0。
 
-## 验证
+## 验证（证据分层）
 
-（待补：实验栈、无头 Chrome）
+证据文件：本机 `~/pearnly-devtools/walk-web-fixes-1212/`（站点脚本、浏览器脚本、输出、截图）。
+
+- **离线 / 单测**：本地按 development.yml 同名闸门 321 步全过（7a1b46db，`~/pearnly-devtools/WWF-gate-7a1b46d.log`）；只在镜像里跑的
+  `test_line_surfaces`、`test_line_search_and_loading`、`test_line_lane_phase2`、`test_erp_product_category_master`、`test_erp_report_menu_roles`、
+  `test_erp_admin_all_features`、`test_dms_stock_report`、`test_check_line_labels` 在线上镜像（sha256:60a09ed2…，挂本分支源码、断网一次性容器）全过。
+- **本机实验栈**（`pearnly-wwf`，线上镜像 60a09ed2 + 本分支实时源码；用完 down + reset，容器 / 卷 / 网络 0 残留）：
+  - O2 服务端（真站点，以员工本人身份调服务）：只勾采购的建供应商、建物料成功，回读录入人是本人；改供应商、改物料、建客户、带期初建物料被拒；
+    送了参考成本也不入库（`cost_set=0`）。只勾销售的建客户、建物料成功，建供应商被拒。只勾首页的全拒。原生权限：采购对供应商、物料
+    `create=1 / write=0`，仓库谁都不能建。
+  - O2 网页（无头 Chrome）：
+    - 采购 / 销售单对方下拉「新建」→ 填名 → 保存 → 回读：四语 × 电脑 1280 / 手机 390 共 16 格全过，下拉选项与弹窗标题四语正确，无页面报错。
+    - 物料行就地新建：采购、销售 × 两种宽度 4 格全过，弹窗里没有参考成本、按台、期初。
+    - 打开已有的供应商 / 客户：只读，主按钮是「关闭」。管理员不受影响（能改、看得到成本）。
+  - 实测发现并修掉：原生 `frappe.model.can_write` 把「能建」也算成能写（`frappe/utils/user.py`：`can_write += can_create`），
+    只建员工打开已有主档会显示成可改、物料弹窗出成本格。改由服务端启动数据 `pearnly_edit` 给「能不能改」（63b22c592），复测通过。
+  - O3：网页下拉里三条同名供应商第二行分别是「税号」「税号 / 00012」「税号 · S 编码」。LINE（真站点上调 `line_flow`）：列表名称
+    「… (00000 · S3341b)」「… (00000)」「… (00012)」，按钮「1. …(00000 · S3341b)」「2. …(00000)」「3. …(00012)」，都 ≤ 20 字、互不相同。
+  - O4：同名公司总部 / 分店的 LINE 名称「… (00000)」「… (00012)」，按钮「…(00000)」「…(00012)」。
+  - O6（Cowork 栈）：新建弹窗里 MR.ERP 已连接时显示「已连接」、没有按钮；Express 未连接 / 没有能写的电脑时显示状态 + 「连接」。四语 × 两种宽度都对。
+    Express 的「已连接」要电脑上报能写的账套，探针心跳带不了，所以已连接这一态用 MR.ERP 验（同一个 `connect_action` / `describe` 判据）。
+    自动录入规则弹窗只有单测覆盖（同一个函数）。
+- **LINE 真机**：没测到。原因：ERP-TEST 官方号的 webhook 指向线上 testerp，本机实验栈收不到 LINE 消息；按主会话要求不改测试频道 webhook。
+  `check-product-map.py` 放行（改到的 `erp.line.postback.erp`、`erp.line.manual-entry` 两行都是「手机绿」，不属于只能真机）。
+  部署后由走查窗口在 ERP-TEST 上补看：选公司、选供应商按钮带分店号 / 编码；DMS 卡片菜单标题与说明和六宫格逐字一致。
+- **部署、线上业务验收**：未做（部署由主会话统一执行）。
+- **code-review（medium）**：4 条。修 1 条（只建物料的人不出按台格）；3 条记已知问题——采购员工能用原生接口直接建供应商、绕过税号格式
+  检查（「供应商」菜单原来就有这个口子）；同名补后缀后 LINE 打字找时打全名不再算「名称完全相同」，排序可能略变；
+  `tests/test-entry-choice.cjs` 改动前就是 40 条失败、不在 CI。
 
 ## 进度
 
 - [x] 评估交主会话审定
-- [x] 五项施工、离线单测、架构、文案闸门
-- [ ] 本机实验栈 + 无头 Chrome 实测（排队中）
-- [ ] 同名闸门、code-review、推分支、合入
+- [x] 五项施工 + DMS 泰文标题、离线单测、架构、文案闸门
+- [x] code-review medium
+- [x] 本机实验栈 + 无头 Chrome 实测（已拆栈）
+- [ ] 推分支、Development checks、排队合入
