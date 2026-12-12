@@ -28,7 +28,7 @@ def _void_origins(ids) -> dict:
     """被作废的单 → 它原来的来源类型（同一 ref_id 的非作废流水）。"""
     found = {}
     for chunk in _chunks(ids):
-        rows = frappe.get_all(MOVEMENT, filters={"ref_id": ["in", chunk], "ref_type": ["in", list(DOCTYPES)]},
+        rows = frappe.get_all(MOVEMENT, filters={"ref_id": ["in", chunk], "ref_type": ["in", list(DOCTYPES)]},  # loop-query: 按名单分块，每块 500 个一次取回
                               fields=["ref_id", "ref_type"], group_by="ref_id, ref_type", order_by="ref_id asc",
                               limit_page_length=len(chunk) * len(DOCTYPES))
         for row in rows:
@@ -42,7 +42,7 @@ def _readable(doctype, names) -> set:
         return set()
     readable = set()
     for chunk in _chunks(names):
-        readable.update(frappe.get_list(doctype, filters={"name": ["in", chunk]}, pluck="name",
+        readable.update(frappe.get_list(doctype, filters={"name": ["in", chunk]}, pluck="name",  # loop-query: 按名单分块，每块 500 个一次
                                         limit_page_length=len(chunk)))
     return readable
 
@@ -56,7 +56,7 @@ def targets(pairs) -> dict:
         doctype = DOCTYPES.get(origins.get(ref_id) if ref_type == VOID else ref_type)
         if doctype:
             wanted[(ref_type, ref_id)] = doctype
-    readable = {doctype: _readable(doctype, {ref_id for key, ref_id in wanted if wanted[(key, ref_id)] == doctype})
+    readable = {doctype: _readable(doctype, {ref_id for key, ref_id in wanted if wanted[(key, ref_id)] == doctype})  # loop-query: 至多 4 类单据，每类一次
                 for doctype in set(wanted.values())}
     return {key: {"doctype": doctype, "name": key[1]} for key, doctype in wanted.items() if key[1] in readable[doctype]}
 
