@@ -178,6 +178,9 @@
 真机记录 | erp.line.postback.erp_item | 2026-12-12 | 7e037d6c6 | 三星 SM-A146P | 没测到：同上，要真 LINE 官方号收图与付费识别 | 改动只在「选已有物料」打字后唯一命中自动选上的判定
 真机记录 | erp.line.postback.erp_item | 2026-12-12 | e0250de56 | 三星 SM-A146P | 通过 | 本机复刻测试环境（testerp 经隧道切到本机；识别经一条临时 SSH 转发连甲骨文 claude-ocr，复刻栈临时挂线上 ocr.json，测完均撤）：ERP-TEST「采购录入」→ 上传识别 → 选公司 10 → 按票面识别 → 已付款 · 现金 → 发一张测试税票（一行新物料）→ 识别成功（一次）→「逐项选择」→「选已有物料」→ 打内部编码 S12INT0001 → 不列候选、直接选上进入下一问（收单记录回读该行 product=PRD-197819、decided）→ 仓库打记录号 WH-186791 直接认上 → 出卡片（仓库、物料行入库）→ 取消不保存；甲骨文上的这张测试原件已删（inspect 回 original_missing）
 
+变基说明（12-12 晚）：上面三条「通过」记录里的 e0250de56 是变基前的提交；变基到 main 809c29595（窗口① 合入）后无冲突，产品代码内容不变，
+对应提交为 cbc6bf500（实现）+ 42c441c54（审查修正）。变基带进来的改动（stock-card.js、inventory/report.py、stock-entry.js、英文译文）不碰这三行的入口。
+
 ## 只能真机的三行：怎么测（测试机可用后）
 
 前提：测试机能用；按 [测试环境](../development/test-environment.md) 把本分支挂到测试租户（`testenv.sh lab-start / live erp`、`live cowork`，切域名前按规矩先问主会话），
