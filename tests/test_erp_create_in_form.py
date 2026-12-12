@@ -99,6 +99,7 @@ class CreateInForm(unittest.TestCase):
         products = (APP / "public/desk/products.js").read_text(encoding="utf-8")
         self.assertIn("frappe.boot.pearnly_cost", products)
         self.assertIn("manage && can_open()", products)
+        self.assertIn('["track_serial", "serial_kind"]', products)  # 开按台要物料修改权（code-review：建完再开会被拒）
 
 
 if __name__ == "__main__":
