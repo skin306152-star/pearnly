@@ -109,9 +109,7 @@ Could not read data from DMS. Please try again.,Could not read data from DMS. Pl
 Could not send the photo. Please try again.,Could not send the photo. Please try again.
 Count,Count
 Create a booking,Create a booking
-"Create a car booking: choose the model and colour, then save","Create a car booking: choose the model and colour, then save"
 "Create a few extra DMS accounts used only by this system, with the same rights as the connection's account. When many people work at once, each request takes a free account instead of queueing on one. Do not sign in to these accounts on the DMS website.","Create a few extra DMS accounts used only by this system, with the same rights as the connection's account. When many people work at once, each request takes a free account instead of queueing on one. Do not sign in to these accounts on the DMS website."
-"Create a new customer from an ID card, or update an existing customer","Create a new customer from an ID card, or update an existing customer"
 Create and track bookings,Create and track bookings
 Create customer data,Create customer data
 Credit/debit card,Credit/debit card
@@ -253,7 +251,6 @@ Older data as of {time}; refresh manually if needed,Older data as of {time}; ref
 Older data: {0},Older data: {0}
 "Only one date at a time, e.g. 15/09/2569 (Buddhist year). A range cannot be searched.","Only one date at a time, e.g. 15/09/2569 (Buddhist year). A range cannot be searched."
 Open DMS,Open DMS
-Open DMS without typing your password again,Open DMS without typing your password again
 Original Excel,Original Excel
 Original PDF,Original PDF
 Other,Other
@@ -483,7 +480,6 @@ Unable to confirm the read result. Refresh the page to check.,Unable to confirm 
 Update data,Update data
 Update failed — click Update data to retry,Update failed — click Update data to retry
 Update failed. Please ask the admin to check the admin password in Pearnly.,Update failed. Please ask the admin to check the admin password in Pearnly.
-Update the DMS username and password saved in Pearnly,Update the DMS username and password saved in Pearnly
 Update your DMS sign-in,Update your DMS sign-in
 Updated {date} {time} Total,Updated {date} {time} Total
 Updating data…,Updating data…
@@ -500,7 +496,6 @@ Video guides,Video guides
 View result,View result
 View result / status,View result / status
 Village,Village
-Watch step-by-step video guides,Watch step-by-step video guides
 Write accounts,Write accounts
 cars,cars
 customer details,customer details
@@ -575,11 +570,6 @@ dms.card.TXT_MANUAL_PICK,User manual
 dms.card.TXT_MANUAL_PICK_SUB,Choose a topic to play its video
 dms.card.TXT_MANUAL_SETUP,First-time setup
 dms.card.TXT_MENU_BAR,Menu
-dms.card.TXT_MENU_D1,"Create a new customer from an ID card, or update an existing customer"
-dms.card.TXT_MENU_D2,"Create a car booking: choose the model and colour, then save"
-dms.card.TXT_MENU_D3,Open DMS without typing your password again
-dms.card.TXT_MENU_D4,Update the DMS username and password saved in Pearnly
-dms.card.TXT_MENU_D6,Watch step-by-step video guides
 dms.card.TXT_MENU_GREETING,"Hello 🙏
 Welcome to Pearnly DMS
 Please choose a menu below to get started"

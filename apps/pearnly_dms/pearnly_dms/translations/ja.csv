@@ -109,9 +109,7 @@ Could not read data from DMS. Please try again.,DMS からデータを読み取�
 Could not send the photo. Please try again.,写真を送れませんでした。もう一度お試しください。
 Count,件数
 Create a booking,予約の作成
-"Create a car booking: choose the model and colour, then save",車の予約を作成：車種と色を選んで保存
 "Create a few extra DMS accounts used only by this system, with the same rights as the connection's account. When many people work at once, each request takes a free account instead of queueing on one. Do not sign in to these accounts on the DMS website.",このシステム専用の DMS アカウントを数件追加し、接続アカウントと同じ権限を付けてください。多人数が同時に操作するとき、1 つのアカウントで順番待ちせず空いているアカウントを使います。これらのアカウントで DMS の Web 画面にはログインしないでください。
-"Create a new customer from an ID card, or update an existing customer",身分証明書から新規顧客を作成、または既存顧客を更新
 Create and track bookings,予約の作成と確認
 Create customer data,顧客データの作成
 Credit/debit card,クレジット/デビットカード
@@ -253,7 +251,6 @@ Older data as of {time}; refresh manually if needed,{time} 時点の古いデー
 Older data: {0},古いデータ：{0}
 "Only one date at a time, e.g. 15/09/2569 (Buddhist year). A range cannot be searched.",日付は1日ずつ入力してください。例：15/09/2569（仏暦）。期間では検索できません。
 Open DMS,DMS を開く
-Open DMS without typing your password again,パスワードを再入力せずに DMS を開く
 Original Excel,原本 Excel
 Original PDF,原本 PDF
 Other,その他
@@ -483,7 +480,6 @@ Unable to confirm the read result. Refresh the page to check.,読み取り結果
 Update data,データを更新
 Update failed — click Update data to retry,更新に失敗しました。「データを更新」を押して再試行してください
 Update failed. Please ask the admin to check the admin password in Pearnly.,更新できませんでした。Pearnly の管理者パスワードを管理者に確認してもらってください。
-Update the DMS username and password saved in Pearnly,Pearnly に保存した DMS のユーザー名とパスワードを更新
 Update your DMS sign-in,DMS のログイン情報を更新
 Updated {date} {time} Total,更新 {date} {time} 合計
 Updating data…,データを更新中…
@@ -500,7 +496,6 @@ Video guides,動画ガイド
 View result,結果を見る
 View result / status,結果／状態を見る
 Village,村
-Watch step-by-step video guides,手順ごとの動画ガイドを見る
 Write accounts,書き込みアカウント
 cars,台
 customer details,顧客情報
@@ -575,11 +570,6 @@ dms.card.TXT_MANUAL_PICK,使い方マニュアル
 dms.card.TXT_MANUAL_PICK_SUB,トピックを選ぶと動画を再生します
 dms.card.TXT_MANUAL_SETUP,初回設定
 dms.card.TXT_MENU_BAR,メニュー
-dms.card.TXT_MENU_D1,身分証明書から新規顧客を作成、または既存顧客を更新
-dms.card.TXT_MENU_D2,車の予約を作成：車種と色を選んで保存
-dms.card.TXT_MENU_D3,パスワードを再入力せずに DMS を開く
-dms.card.TXT_MENU_D4,Pearnly に保存した DMS のユーザー名とパスワードを更新
-dms.card.TXT_MENU_D6,手順ごとの動画ガイドを見る
 dms.card.TXT_MENU_GREETING,"こんにちは 🙏
 Pearnly DMS へようこそ
 下のメニューから始めてください"

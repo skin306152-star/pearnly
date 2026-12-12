@@ -91,6 +91,18 @@ class MenuCardTests(Isolated):
             self.assertEqual(title, "dms.card.TXT_MENU_ITEM6")
         self.assertEqual(len(self.card_rows(can_query=True)), 4)  # 1, 2, 5, 6 (3/4 need LIFF)
 
+    def test_every_row_reads_the_rich_menu_subtitle(self):
+        """12-10 走查 F1：卡片说明小字与底部六宫格那一格同一个词条（`dms.card.rich.<格>.sub`，富菜单图按它画），不另放一份。"""
+        self.conf["pearnly_dms_liff_id"] = "1234-abcd"
+        with patch("pearnly_dms.menu.menu_cards.account_action", lambda kind, title: {"type": "uri", "uri": "x"}):
+            rows = self.card_rows(can_query=True)
+        subs = [row["contents"][2]["contents"][1]["text"] for row in rows]
+        self.assertEqual(subs, [f"dms.card.rich.{cell}.sub" for cell in
+                                ("customer", "booking", "portal", "credentials", "query", "manual")])
+        with open(APP / "i18n/messages.tsv", encoding="utf-8") as handle:
+            keys = {row[4] for row in csv.reader(handle, delimiter="\t", quoting=csv.QUOTE_NONE) if len(row) >= 5}
+        self.assertFalse({key for key in keys if key.startswith("dms.card.TXT_MENU_D")})  # 旧的长说明已删，不会被改回
+
     def test_row_six_uses_its_shipped_icon(self):
         icon = self.card_rows()[-1]["contents"][0]["contents"][0]
         self.assertEqual(icon["type"], "image")
@@ -303,7 +315,7 @@ class RichMenuTests(Isolated):
 
 
 class GlossaryTests(unittest.TestCase):
-    KEYS = ("TXT_MENU_ITEM6", "TXT_MENU_D6", "TXT_MANUAL_PICK", "TXT_MANUAL_PICK_SUB", "rich.manual.title", "rich.manual.sub")
+    KEYS = ("TXT_MENU_ITEM6", "TXT_MANUAL_PICK", "TXT_MANUAL_PICK_SUB", "rich.manual.title", "rich.manual.sub")
 
     def test_every_new_text_has_four_languages(self):
         with open(APP / "i18n/messages.tsv", encoding="utf-8") as handle:

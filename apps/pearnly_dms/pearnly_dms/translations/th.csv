@@ -109,9 +109,7 @@ Could not read data from DMS. Please try again.,อ่านข้อมูล�
 Could not send the photo. Please try again.,ส่งรูปไม่สำเร็จ กรุณาลองอีกครั้ง
 Count,จำนวน
 Create a booking,จัดทำใบจอง
-"Create a car booking: choose the model and colour, then save",สร้างใบจองรถยนต์ เลือกรุ่น สี และบันทึกการจอง
 "Create a few extra DMS accounts used only by this system, with the same rights as the connection's account. When many people work at once, each request takes a free account instead of queueing on one. Do not sign in to these accounts on the DMS website.",สร้างบัญชี DMS เพิ่มอีกสองสามบัญชีสำหรับระบบนี้โดยเฉพาะ ให้มีสิทธิ์เท่ากับบัญชีของการเชื่อมต่อ เมื่อมีคนใช้งานพร้อมกันจำนวนมาก ระบบจะเลือกบัญชีที่ว่างให้ ไม่ต้องรอคิวบัญชีเดียว ห้ามนำบัญชีเหล่านี้ไปเข้าสู่ระบบบนเว็บ DMS
-"Create a new customer from an ID card, or update an existing customer",จัดทำข้อมูลลูกค้าใหม่จากบัตรประชาชน หรืออัปเดตข้อมูลลูกค้าเดิม
 Create and track bookings,สร้างและติดตามใบจอง
 Create customer data,จัดทำข้อมูลลูกค้า
 Credit/debit card,บัตรเครดิต/เดบิต
@@ -253,7 +251,6 @@ Older data as of {time}; refresh manually if needed,ข้อมูลเดิ�
 Older data: {0},ข้อมูลเก่า ณ {0}
 "Only one date at a time, e.g. 15/09/2569 (Buddhist year). A range cannot be searched.",ระบุได้ครั้งละหนึ่งวันที่เท่านั้น เช่น 15/09/2569 (พ.ศ.) ไม่สามารถค้นหาเป็นช่วงวันที่ได้
 Open DMS,เข้าสู่ระบบ DMS
-Open DMS without typing your password again,เปิด DMS ได้สะดวก โดยไม่ต้องพิมพ์รหัสผ่านอีกครั้ง
 Original Excel,ต้นฉบับ Excel
 Original PDF,ต้นฉบับ PDF
 Other,อื่นๆ
@@ -483,7 +480,6 @@ Unable to confirm the read result. Refresh the page to check.,ไม่สาม
 Update data,อัปเดตข้อมูล
 Update failed — click Update data to retry,อัปเดตไม่สำเร็จ กดอัปเดตข้อมูลเพื่อลองใหม่
 Update failed. Please ask the admin to check the admin password in Pearnly.,อัปเดตไม่สำเร็จ กรุณาแจ้งผู้ดูแลระบบให้ตรวจสอบรหัสผ่านผู้ดูแลระบบใน Pearnly
-Update the DMS username and password saved in Pearnly,อัปเดตชื่อผู้ใช้และรหัสผ่าน DMS ที่บันทึกไว้ใน Pearnly
 Update your DMS sign-in,อัปเดตข้อมูลเข้าสู่ระบบ DMS
 Updated {date} {time} Total,อัพเดต {date} เวลา {time} Total
 Updating data…,กำลังอัปเดตข้อมูล…
@@ -500,7 +496,6 @@ Video guides,วิดีโอสอนการใช้งาน
 View result,ดูผลลัพธ์
 View result / status,ดูผล / สถานะการอ่าน
 Village,หมู่บ้าน
-Watch step-by-step video guides,ดูคลิปสอนการใช้งานทีละขั้นตอน
 Write accounts,บัญชีสิทธิ์แก้ไข
 cars,คัน
 customer details,ข้อมูลลูกค้า
@@ -575,11 +570,6 @@ dms.card.TXT_MANUAL_PICK,คู่มือการใช้งาน
 dms.card.TXT_MANUAL_PICK_SUB,เลือกหัวข้อเพื่อเปิดดูคลิป
 dms.card.TXT_MANUAL_SETUP,ตั้งค่าครั้งแรก
 dms.card.TXT_MENU_BAR,เมนู
-dms.card.TXT_MENU_D1,จัดทำข้อมูลลูกค้าใหม่จากบัตรประชาชน หรืออัปเดตข้อมูลลูกค้าเดิม
-dms.card.TXT_MENU_D2,สร้างใบจองรถยนต์ เลือกรุ่น สี และบันทึกการจอง
-dms.card.TXT_MENU_D3,เปิด DMS ได้สะดวก โดยไม่ต้องพิมพ์รหัสผ่านอีกครั้ง
-dms.card.TXT_MENU_D4,อัปเดตชื่อผู้ใช้และรหัสผ่าน DMS ที่บันทึกไว้ใน Pearnly
-dms.card.TXT_MENU_D6,ดูคลิปสอนการใช้งานทีละขั้นตอน
 dms.card.TXT_MENU_GREETING,"สวัสดี 🙏
 ยินดีต้อนรับเข้าสู่ระบบ Pearnly DMS
 กรุณาเลือกเมนูด้านล่างเพื่อเริ่มต้นใช้งาน"
