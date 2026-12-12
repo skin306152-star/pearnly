@@ -6,7 +6,7 @@
 
 - 范围同权限口径（`masters.access.scope_sql`）：本公司的账本档 + 本地档；公司取选择框给的（单据的公司），本人用不了那家时退回当前公司；
 - 顺序：本公司的档在前（其中有账本编码的先列），其次本地档，各自按名称；
-- 打字按名称、编码、账本编码、条码、税号等（各 DocType 的 ``search_fields``）模糊找，电话不论带不带横线都认，账本编码与条码完全相同的排最前；
+- 打字按 `search_rules` 那一份字段（各 DocType 的 ``search_fields`` + 记录号，物料另加分类名、单位条码）模糊找，电话不论带不带横线都认，账本编码与条码完全相同的排最前；
 - 服务端分页（``start`` / ``page_len``），每页最多 :data:`PAGE_MAX`。
 
 前端在共用的 Link 控件里按类挂上（`public/desk/company-connect.js` 里的 ``p.link_query_wrap``），各页原来给的条件（``is_active`` 等）照带。
@@ -27,10 +27,62 @@ def _company(wanted) -> str:
     return wanted if wanted in allowed else companies.active_company()
 
 
+def text_condition(doctype, text, values, *, prefix="") -> str:
+    """打的字 → SQL 条件片段（全部搜索框认的字段同一份，`search_rules`）；没打字回空串。``values`` 里补上 ``like`` / ``text``
+    （/ ``phone``）参数；``prefix`` 给列加表名（如 ``"`tabERP Product`."``，多表查询用）。
+
+    物料另认分类名（分类主档名称模糊）与售卖单位上的条码（完全相同），按子查询并进同一个「或」里，范围条件仍由调用方的 where 管。"""
+    text = " ".join(str(text or "").split())
+    if not text:
+        return ""
+    meta = frappe.get_meta(doctype)
+    values["like"] = search_rules.pattern(text)
+    values["text"] = text
+    parts = [f"{prefix}`{column}` like %(like)s" for column in search_rules.fields(doctype)
+             if column == "name" or meta.has_field(column)]
+    phones = [column for column in search_rules.PHONES.get(doctype, ()) if meta.has_field(column)]
+    digits = search_rules.phone_digits(text) if phones else ""
+    if digits:
+        values["phone"] = f"%{digits}%"
+        parts += [f"{search_rules.phone_column(column)} like %(phone)s" for column in phones]
+    if doctype == search_rules.PRODUCT:
+        category, title = search_rules.PRODUCT_CATEGORY
+        unit, barcode = search_rules.PRODUCT_UNIT_BARCODE
+        parts.append(f"{prefix}`category` in (select `name` from `tab{category}` where `{title}` like %(like)s)")
+        parts.append(f"{prefix}`name` in (select `parent` from `tab{unit}` where `parenttype` = '{doctype}' and `{barcode}` = %(text)s)")
+    return "(" + " or ".join(parts) + ")"
+
+
+# ``or_filters`` 路径先查出的分类 / 单位条码名单的上限（只用来缩小，不放宽范围）
+CATEGORY_MAX = 50
+UNIT_MAX = 20
+
+
+def or_filters(doctype, text):
+    """打的字 → ``frappe.get_list`` 的 ``or_filters``（同 :func:`text_condition` 的字段与口径，给按本人权限列的入口用）；
+    没打字回 None。物料的分类名、单位条码先各查一次有上限的名单再作 ``in``。"""
+    text = " ".join(str(text or "").split())
+    if not text:
+        return None
+    like = search_rules.pattern(text)
+    meta = frappe.get_meta(doctype)
+    found = [[column, "like", like] for column in search_rules.fields(doctype) if column == "name" or meta.has_field(column)]
+    if doctype == search_rules.PRODUCT:
+        category, title = search_rules.PRODUCT_CATEGORY
+        unit, barcode = search_rules.PRODUCT_UNIT_BARCODE
+        named = frappe.get_all(category, filters={title: ["like", like]}, pluck="name", limit_page_length=CATEGORY_MAX)
+        if named:
+            found.append(["category", "in", named])
+        parents = frappe.get_all(unit, filters={barcode: text, "parenttype": doctype}, pluck="parent", limit_page_length=UNIT_MAX)
+        if parents:
+            found.append(["name", "in", sorted(set(parents))])
+    return found
+
+
 def _conditions(doctype, company, text, filters=None, *, ledger_only=False):
     """搜索条件（选择框、LINE 选客户 / 供应商、收款选客户同一份）：``(where 片段列表, 参数, 排序片段列表, 名称列, 展示列)``。
-    范围同权限口径；``ledger_only`` 只要这家的账本档（带账本编码，收款只能挂账本里有的客户）；打字按名称、编码、账本编码、
-    条码、税号等（``search_fields``）不分大小写包含（几个词按顺序都要有），账本编码 / 条码完全相同的排最前。"""
+    范围同权限口径；``ledger_only`` 只要这家的账本档（带账本编码，收款只能挂账本里有的客户）；打字按 :func:`text_condition`
+    （名称、编码、账本编码、条码、税号等，物料另加分类名与单位条码；几个词按顺序都要有），账本编码 / 条码完全相同的排最前。"""
     title = TITLES[doctype]
     meta = frappe.get_meta(doctype)
     searched = [column for column in search_rules.columns(doctype) if meta.has_field(column)]
@@ -45,17 +97,10 @@ def _conditions(doctype, company, text, filters=None, *, ledger_only=False):
             frappe.throw(_("Invalid request"))
         where.append(f"`{key}` = %(f_{key})s")
         values[f"f_{key}"] = value
-    text = " ".join(str(text or "").split())
     exact = ""
-    if text:
-        values["like"] = search_rules.pattern(text)
-        values["text"] = text
-        phones = [column for column in search_rules.PHONES.get(doctype, ()) if meta.has_field(column)]
-        digits = search_rules.phone_digits(text) if phones else ""
-        if digits:
-            values["phone"] = f"%{digits}%"
-        where.append("(" + " or ".join(["`name` like %(like)s", *[f"`{column}` like %(like)s" for column in searched],
-                                        *[f"{search_rules.phone_column(column)} like %(phone)s" for column in phones if digits]]) + ")")
+    matched = text_condition(doctype, text, values)
+    if matched:
+        where.append(matched)
         exact = " or ".join(f"`{column}` = %(text)s" for column in EXACT if meta.has_field(column))
     values["own"] = company
     # 本公司之后先列有账本编码的（11-15 实验栈复现：本公司随单 / 盘点新建、还没写进账本的物料按名称排在前，第一页 10 条占 9 条，

@@ -26,6 +26,7 @@ from pearnly_core.account import names as person_names
 from pearnly_core.desk import list_filters, scan_codes
 from pearnly_erp_portal.access import guard, listing, rules
 from pearnly_erp_portal.masters import access as company_access
+from pearnly_erp_portal.masters import link_search, search_rules
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.inventory import stock as stock_service
 from pearnly_erp_portal.express import bulk
@@ -34,7 +35,6 @@ from pearnly_erp_portal.inventory import count_live, count_state, documents as s
 # 决定"表上那一列显示条码还是二维码内容"。这是单向依赖，products 不认识 inventory。
 from pearnly_erp_portal.products import categories as product_categories
 from pearnly_erp_portal.products import contracts as product_contracts
-from pearnly_erp_portal.products import codes as product_codes
 
 COUNT = "ERP Stock Count"
 ITEM = "ERP Stock Count Item"
@@ -436,19 +436,27 @@ def rows_of_product(*, count: str, product: str) -> list:
 def _with_specs(rows, *, searchable=False):
     """盘点行补上物料主档的分类（名称）、特性/颜色和「编码一格是不是内部编码」（岳父 11-01；跟着物料走，不进盘点快照）。
     分类给名称：分类主档名称不重，名称就能当多人分区盘点的分组键；存量数字迁移成了同名分类，以前存下的分工范围照样对得上。"""
+    fields = list(dict.fromkeys(["name", "category", "attribute", *search_rules.fields(PRODUCT)]))
     specs = {p.name: p for p in frappe.get_all(  # bounded: 这些行的商品
         PRODUCT, filters={"name": ["in", list({row.product for row in rows}) or [""]]},
-        fields=["name", "category", "attribute", *product_codes.SEARCH_FIELDS], limit_page_length=0)}
+        fields=fields, limit_page_length=0)}
     labels = product_categories.names(p.category for p in specs.values())
+    units = {}
+    if searchable and specs:
+        unit, barcode = search_rules.PRODUCT_UNIT_BARCODE
+        for found in frappe.get_all(unit, filters={"parent": ["in", list(specs)], "parenttype": PRODUCT,  # bounded: 这些行的商品的单位
+                                                   barcode: ["is", "set"]}, fields=["parent", barcode], limit_page_length=0):
+            units.setdefault(found.parent, []).append(found[barcode])
     for row in rows:
         spec = specs.get(row.product) or {}
         row.category = labels.get(spec.get("category")) or ""
         row.attribute = spec.get("attribute") or ""
-        # 明细搜索框认的字：与录入框（`search_count_products`）同一套——物料现在的名称和全部码（`codes.SEARCH_FIELDS`），
-        # 行上存的名称 / 编码 / 条码是开盘点那一刻的，物料后来改了名、补了码也要搜得到
-        # 只给明细（`list_items`）；LINE 手机页按物料取行（`rows_of_product`）用不着
+        # 明细搜索框认的字：与录入框（`search_count_products`）、全部物料搜索框同一份（`search_rules`）——物料现在的名称、全部码、
+        # 特性、记录号、分类名（模糊），售卖单位条码（完全相同）。行上存的名称 / 编码 / 条码是开盘点那一刻的，物料后来改了名、
+        # 补了码也要搜得到。只给明细（`list_items`）；LINE 手机页按物料取行（`rows_of_product`）用不着
         if searchable:
-            row.search_text = " ".join(str(spec.get(key) or "") for key in product_codes.SEARCH_FIELDS).strip()
+            row.search_values = [str(spec.get(key) or "") for key in search_rules.fields(PRODUCT) if spec.get(key)]
+            row.unit_barcodes = units.get(row.product) or []
         # 编码一格显示的是内部编码还是系统编码（LINE 页按它换标签，用户 11-01）
         row.code_internal = bool(product_contracts.internal_code(spec))
     return rows
@@ -806,6 +814,16 @@ def _warehouse_of(value, fallback, company) -> str:
     return warehouses.required(value or fallback, company=company)
 
 
+def _row_found(row, wanted) -> bool:
+    """明细一行是否命中打的字（同网页明细搜索框 `stocktake.js`）：行上显示的几格、实际仓位与物料现在的可搜字段连成一串，
+    按顺序含全部词（以前整串包含能搜到的照样搜到）；或打的字就是售卖单位条码（完全相同）。"""
+    values = [row.get(key) for key in ("product_name", "code", "barcode", "category", "attribute", "actual_positions")]
+    # 同一个值只接一次（行上的品名 / 码与物料现在的常是同一个，重复了会让倒过来的词序也碰上）
+    joined = " ".join(dict.fromkeys(str(value) for value in [*values, *(row.get("search_values") or [])] if value))
+    typed = " ".join(wanted).casefold()
+    return search_rules.text_matches(joined, wanted) or any(typed == str(code).casefold() for code in row.get("unit_barcodes") or ())
+
+
 def list_items(*, count: str, q=None, filter="all", limit=50, start=0, _locked=False, product=None) -> list[dict]:
     """快照行。`filter`: all / uncounted / counted / differences（旧线上那三个筛选项）；`product` 只要这一件物料的行
     （录入时扫到一件货，不必把整份盘点算一遍）。逐行要用的仓库名、库存令牌、记录都按名单一次取（性能体检 11-14）。"""
@@ -832,7 +850,7 @@ def list_items(*, count: str, q=None, filter="all", limit=50, start=0, _locked=F
     _with_specs(rows, searchable=True)
     for row in rows:
         row.barcode = row.barcode or shown.get(row.product) or None
-    wanted = (q or "").strip().lower()
+    wanted = search_rules.words(" ".join(str(q or "").split()))
     out = []
     can_view_costs = guard.cost_visible()
     costs = {r.name: r for r in frappe.get_all(ITEM, filters=filters,
@@ -850,9 +868,7 @@ def list_items(*, count: str, q=None, filter="all", limit=50, start=0, _locked=F
         # 实际仓位：这一行各条记录记的货在哪找到的（去重、按记的先后），打印与差异表的「仓位」一栏
         row.actual_locations = " / ".join(dict.fromkeys(e['location'] for e in reversed(entries) if e.get('location')))
         row.stock_changed = bool(task.status == "Active" and row.counted and (not row.stock_token or row.stock_token != tokens[row.product]))
-        if wanted and wanted not in " ".join(
-                str(row.get(key) or "").lower()
-                for key in ("product_name", "code", "barcode", "category", "attribute", "search_text")).lower():
+        if wanted and not _row_found(row, wanted):
             continue
         counted = bool(row["counted"])
         if not counted:
@@ -1232,19 +1248,21 @@ def _record_revision(task, product, token=None):
     return current
 
 
-def _like(text) -> str:
-    """打进来的字原样当字面量查（`%`、`_`、`\\` 不当通配符）。"""
-    return str(text or "").strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
-
 def search_count_products(*, count, txt="", start=0, page_len=20) -> list:
     """盘点录入框里打字找物料（原生选择框的服务端查询，按页取；用户 11-02）：本次盘点的物料，加上本盘点仓在库的物料
     （盘点没指定仓时为本人能看的仓），按名称 / 编码 / 内部编码 / Express 编码 / 条码 / 二维码内容模糊查。
     物料按公司分的口径同按码认（`products_of_code`）：只列这家公司 Express 的档和本地档。回 `[编号, 名称, 编码 · 条码]`。"""
+    return [[row.name, row.product_name, " · ".join(filter(None, (row.internal_code or row.code, row.barcode)))]
+            for row in count_products(count=count, txt=txt, start=start, page_len=page_len)]
+
+
+def count_products(*, count, txt="", start=0, page_len=20, product=None) -> list:
+    """:func:`search_count_products` 的行（``name, product_name, code, internal_code, barcode, attribute``）。``product`` 给了
+    只看这一件还在不在这份盘点能录的范围里（LINE 手机盘点按名称找到后点选的那件，`line_mobile`）。"""
     guard.require("count.read")
     task = _get(count)
     company = count_company(count)
-    params = {"count": task.name, "like": f"%{_like(txt)}%",
+    params = {"count": task.name,
               "start": max(0, int(start or 0)), "page_len": min(max(1, int(page_len or 20)), 50)}
     if task.warehouse:
         params["warehouse"] = task.warehouse
@@ -1256,21 +1274,23 @@ def search_count_products(*, count, txt="", start=0, page_len=20) -> list:
         owned = "(ifnull(`tabERP Product`.express_company, '') = '' or `tabERP Product`.express_company = %(company)s)"
     else:
         owned = company_access.product_query() or "1=1"
-    # 认的列与盘点明细的搜索框同一份（`codes.SEARCH_FIELDS`：名称 + 全部码）
-    matches = " or ".join(f"`tabERP Product`.`{field}` like %(like)s" for field in product_codes.SEARCH_FIELDS)
-    rows = frappe.db.sql(f"""
+    # 认的字段与全部物料搜索框同一份（`link_search.text_condition`：名称、全部码、特性、记录号、分类名、单位条码；
+    # 几个词按顺序都要有，打的 % _ 当字面量）；盘点明细（`_with_specs` 的 ``search_values``）同一份字段
+    matches = link_search.text_condition(PRODUCT, txt, params, prefix="`tabERP Product`.") or "1=1"
+    if product:
+        params["product"] = str(product)
+        matches += " and `tabERP Product`.name = %(product)s"
+    return frappe.db.sql(f"""
         select `tabERP Product`.name, `tabERP Product`.product_name, `tabERP Product`.code, `tabERP Product`.internal_code,
-               `tabERP Product`.barcode
+               `tabERP Product`.barcode, `tabERP Product`.attribute
         from `tabERP Product`
         where (`tabERP Product`.name in (select product from `tabERP Stock Count Item` where `count` = %(count)s)
                or (`tabERP Product`.is_active = 1 and `tabERP Product`.name in (
                    select product from `tabERP Stock Balance` where qty_on_hand > 0 and {in_stock})))
           and {owned}
-          and ({matches})
+          and {matches}
         order by `tabERP Product`.product_name, `tabERP Product`.name
         limit %(start)s, %(page_len)s""", params, as_dict=True)
-    return [[row.name, row.product_name, " · ".join(filter(None, (row.internal_code or row.code, row.barcode)))]
-            for row in rows]
 
 
 def lookup_count(*, count, code=None, product=None):

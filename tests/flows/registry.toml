@@ -171,6 +171,22 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.search.fields"
+title = "ERP 物料搜索框：盘点明细与录入框按全部字段（编码 / 内部码 / 条码 / 二维码 / 名称 / 分类 / 特性 / 记录号 / 单位条码）都搜到"
+module = "scripts/flows/erp_search_fields.py"
+start = "/desk/pearnly-stock-count/{count}"
+user = "stock"
+datasets = ["new", "old"]
+viewports = ["desktop", "mobile"]
+camera = false
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/search_rules.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/link_search.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/count.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stocktake.js",
+]
+
+[[flow]]
 id = "erp.line.stocktake"
 title = "LINE 手机盘点：当场新建商品、选库位记数（盘点菜单做完整 S3 / S5）"
 module = "scripts/flows/erp_line_stocktake.py"

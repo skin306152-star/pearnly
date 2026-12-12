@@ -129,15 +129,6 @@ def names(values) -> dict:
                                as_list=True, limit_page_length=0))
 
 
-def matching(text) -> list:
-    """按名称模糊找分类单号（商品列表搜索、库存一览搜索把分类名也算进去）。"""
-    text = str(text or "").strip()
-    if not text:
-        return []
-    return frappe.get_all(DOCTYPE, filters={"category_name": ["like", f"%{text}%"]}, pluck="name",
-                          limit_page_length=50)
-
-
 def spec(category_label, attribute) -> str:
     """「分类 · 特性」一行（打印副行、品名后缀、选择下拉）：有哪格印哪格。"""
     return " · ".join(part for part in (str(category_label or "").strip(), str(attribute or "").strip()) if part)

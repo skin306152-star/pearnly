@@ -96,9 +96,14 @@ def _warehouses(ctx):
 
 
 def warehouse_options(ctx, txt="", start=0, page_length=20, codes=None):
-    """这家公司启用着的仓（同建盘点时选仓；一家公司的仓是有界小表）。"""
+    """这家公司启用着的仓（同建盘点时选仓；一家公司的仓是有界小表）；打字同全部仓库搜索框（`warehouses.matching`）。"""
+    from pearnly_erp_portal.inventory import warehouses
+
     rows = _warehouses(ctx)
-    return _only(rows, codes) if codes is not None else _page(rows, txt, start, page_length)
+    if codes is not None:
+        return _only(rows, codes)
+    kept = set(warehouses.matching([row["code"] for row in rows], txt))
+    return _page([row for row in rows if row["code"] in kept], "", start, page_length)
 
 
 def warehouse_default(ctx):

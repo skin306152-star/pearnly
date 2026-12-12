@@ -156,7 +156,23 @@ _module("pearnly_erp_portal.inventory.warehouses",
 _module("pearnly_erp_portal.inventory.documents", PURPOSES={"in": ("return", "other"), "out": ("internal_use", "damage", "other")},
         default_unit_cost=lambda product, warehouse, unit=None: {"P1": "12.50"}.get(product))
 _module("pearnly_erp_portal.inventory.attachments", LIMIT=10)
-_module("pearnly_erp_portal.products.service", SEARCH_FIELDS=("product_name", "internal_code"))
+_module("pearnly_erp_portal.products.service")
+from pearnly_erp_portal.masters import search_rules as _rules  # noqa: E402  纯逻辑：真规则
+
+
+def _warehouse_matching(names, text):
+    """`warehouses.matching` 的替身：同真实现用 `search_rules` 比仓的字段与显示的「编号 · 名称」。"""
+    rows = {row["name"]: row for row in TABLES["ERP Warehouse"]}
+    found = _rules.words(" ".join(str(text or "").split()))
+    label = sys.modules["pearnly_erp_portal.inventory.warehouses"].label
+    return [name for name in names if not found or _rules.row_matches(rows.get(name), text, _rules.WAREHOUSE)
+            or _rules.text_matches(label(rows.get(name) or {}), found)]
+
+
+sys.modules["pearnly_erp_portal.inventory.warehouses"].matching = _warehouse_matching
+# `link_search.or_filters` 的替身：真字段（`search_rules.fields`），内存表替身按「包含」比
+_module("pearnly_erp_portal.masters.link_search", or_filters=lambda doctype, text: [
+    [field, "like", f"%{' '.join(str(text).split())}%"] for field in _rules.fields(doctype)] if str(text or "").strip() else None)
 _module("pearnly_erp_portal.express.push", STOCK="ERP Stock Entry")
 
 

@@ -7,7 +7,8 @@ from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.masters import access as master_access
 
 KINDS = {
-    "product": ("ERP Product", "product_name", ("code", "internal_code", "express_code", "barcode", "qr_payload", "attribute")),
+    # 物料打字找、按码找的字段不在这里写：打字同全部物料搜索框（`masters.search_rules`），按码同扫码认物料（`products.codes`）
+    "product": ("ERP Product", "product_name", ()),
     "supplier": ("ERP Supplier", "supplier_name", ("express_code", "tax_id", "name")),
     "customer": ("ERP Customer", "customer_name", ("express_code", "tax_id", "name")),
 }
@@ -133,8 +134,11 @@ def api_choices(kind, context, txt="", scan=False, company=None):
     if kind == "product" and not guard.cost_visible():
         fields.remove("default_cost")
     filters = {"is_active": 1}
-    matches = [[field, "=" if exact else "like", text if exact else f"%{text}%"]
-               for field in (title, *codes)] if text else None
+    if kind == "product":
+        matches = None  # 打字见下面 `link_search`；按码见 `codes.candidates`
+    else:
+        matches = [[field, "=" if exact else "like", text if exact else f"%{text}%"]
+                   for field in (title, *codes)] if text else None
     # This endpoint intentionally grants only a bounded selection projection, under
     # transaction capability. Generic master CRUD still requires its own module role.
     if not company or company not in companies.allowed_companies():
@@ -147,26 +151,30 @@ def api_choices(kind, context, txt="", scan=False, company=None):
         # 这张单的公司：别家公司从 Express 同步来的档不列（`for_company`），本公司同步来的排前
         fields.append(master_access.OWNER)
         filters[master_access.OWNER] = ["in", [company, ""]]
+    from pearnly_erp_portal.masters import link_search
+
     if company and not exact:
         # 打字找：与选择框、LINE、收款同一份查询（`link_search`：名称、编码、税号、电话不论横线，本公司账本档在前；11-15 真机
         # 采购单供应商框按电话搜不到——这里原来另有一份只认名称 / 编码 / 税号的匹配）
-        from pearnly_erp_portal.masters import link_search
-
         names = [row.name for row in link_search.rows(doctype, company, text, limit=20, filters={"is_active": 1})]
         found = {row.name: row for row in frappe.get_all(doctype, filters={"name": ["in", names or [""]]}, fields=fields,
                                                          limit_page_length=len(names) or 1)}
         rows = [found[name] for name in names if name in found]
+    elif exact and kind == "product":
+        # 回车 / 扫码：同扫码认物料（`codes.candidates`：全部码、售卖单位条码、GTIN 各种写法，完全相同），再加品名完全相同
+        from pearnly_erp_portal.products import codes as product_codes
+
+        names = [row["name"] for row in product_codes.candidates(text, company)]
+        rows = frappe.get_all(doctype, filters=filters, or_filters=[["name", "in", names or [""]], [title, "=", text]],
+                              fields=fields, order_by=f"{title} asc, name asc", limit_page_length=20)
     else:
+        if kind == "product":
+            # 没公司时打字找：同全部物料搜索框的字段（`link_search.or_filters`）
+            matches = link_search.or_filters(doctype, text)
         rows = frappe.get_all(doctype, filters=filters, or_filters=matches, fields=fields,
                               order_by=f"{title} asc, name asc", limit_page_length=20)
     if company:
         rows.sort(key=lambda row: row.get(master_access.OWNER) != company)
-    if exact and kind == "product":
-        parents = frappe.get_all("ERP Product Unit", filters={"barcode": text}, pluck="parent", limit_page_length=20)
-        if parents:
-            extra = frappe.get_all(doctype, filters={**filters, "name": ["in", parents]}, fields=fields,
-                                   limit_page_length=20)
-            rows = list({row.name: row for row in [*rows, *extra]}.values())
     if kind == "product":
         # 「分类 · 特性/颜色」接在品名后面给下拉认货（同名不同色 / 不同尺寸，岳父 11-01）；不进明细的品名快照
         from pearnly_erp_portal.products import categories

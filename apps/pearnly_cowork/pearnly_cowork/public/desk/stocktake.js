@@ -317,7 +317,10 @@
 			await render_areas();
 			if (!table_host[0].isConnected) return;
 			const q = (search?.get_value() || "").trim().toLowerCase();
-			const rows = state.items.filter(r => in_scope(r) && (!q || [r.product_name,r.code,r.barcode,r.location,r.category,r.actual_positions].join(" ").toLowerCase().includes(q))
+			// 明细搜索框：字段同录入框（`stocktake/counting.py` 的 SEARCH_FIELDS）加实际仓位，连成一串、几个词按顺序都要有
+			const words = q.split(/\s+/).filter(Boolean);
+			const in_order = (value) => { let at = 0; for (const word of words) { at = value.indexOf(word, at); if (at < 0) return false; at += word.length; } return true; };
+			const rows = state.items.filter(r => in_scope(r) && (!q || in_order([r.product_name,r.code,r.barcode,r.category,r.warehouse,r.location,r.actual_positions].join(" ").toLowerCase()))
 				&& (item_filter !== "uncounted" || !r.counted)
 				&& (item_filter !== "differences" || r.counted && (Number(r.difference) || r.location_difference))
 				&& (item_filter !== "locations" || r.location_difference));

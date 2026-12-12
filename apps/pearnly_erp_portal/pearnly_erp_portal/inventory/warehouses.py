@@ -232,6 +232,23 @@ def label(row) -> str:
     return " · ".join(part for part in (code_of(row), (row.get("warehouse_name") or "").strip()) if part)
 
 
+def matching(names, text) -> list:
+    """这些仓里命中打的字的（保持原顺序；没打字原样）：引导卡、报表引导选仓同一份。字段同全部仓库搜索框（`search_rules`：名称、
+    手填编号、Express 仓库码、记录号，几个词按顺序都要有），显示的「编号 · 名称」整串也比（以前按显示文字能搜到的照样搜到）。
+    ``names`` 是调用方已按权限 / 公司取好的仓（一家公司的仓是有界小表）。"""
+    from pearnly_erp_portal.masters import search_rules
+
+    names = list(names)
+    found = search_rules.words(" ".join(str(text or "").split()))
+    if not found or not names:
+        return names
+    rows = frappe.get_all(DOCTYPE, filters={"name": ["in", names]},  # bounded: 调用方给的这几个仓
+                          fields=list(search_rules.fields(search_rules.WAREHOUSE)), limit_page_length=len(names))
+    hit = {row.name for row in rows
+           if search_rules.row_matches(row, text, search_rules.WAREHOUSE) or search_rules.text_matches(label(row), found)}
+    return [name for name in names if name in hit]
+
+
 def _code(value, company, exclude=None) -> str:
     code = (value or "").strip()[:CODE_LENGTH]
     if code and frappe.db.exists(DOCTYPE, {"company": company, "warehouse_code": code,

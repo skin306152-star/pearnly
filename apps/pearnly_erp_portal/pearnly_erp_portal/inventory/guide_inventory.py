@@ -1,7 +1,7 @@
 """ERP 库存的引导式（CC 对话里点「库存」）：声明 `inventory.cc_guide_inventory.GUIDES` 点名的产品函数。
 
 同库存页（`public/desk/inventory.js`）：显示方式（按仓库 / 按物料，默认按仓库）、仓库（第一项「全部」）、物料（只在按仓库看时）→ 确定 → 在库一览放进对话。
-仓库、物料的选项沿用收发存报表引导的两个函数（`inventory.guide_card`：本公司的仓、原生 `search_widget` 的物料）。
+仓库、物料的选项沿用收发存报表引导的两个函数（`inventory.guide_card`：本公司的仓、按本人权限服务端分页的物料，打字字段同全部物料搜索框）。
 出文件只调库存页导出同一个 `api.stock_export_file`（同 `api_stock_export` 的取数：`stock.stock_overview(limit=0)`，权限、本公司的仓、
 成本按岗位遮蔽都由它判；零库存照页面默认不列），在本对话公司下执行（`masters.company.acting`）。只读：不写账本、不动库存。
 """

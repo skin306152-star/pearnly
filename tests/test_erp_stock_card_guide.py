@@ -3,7 +3,7 @@
 断言的是应有状态：
 - 菜单：有报表读取权的人才见「收发存报表」；
 - 先问样式与起止日期（推荐本对话月份首末日、点了才算），格式默认 Excel 进「已定」；物料「从 / 到」可空；仓「从 / 到」只在分仓时问；
-- 结束日期早于开始日期不收；物料选项走原生 search_widget、按本人能看的核；仓只列本公司的；
+- 结束日期早于开始日期不收；物料选项按本人权限服务端分页（打字字段同全部物料搜索框）、按本人能看的核；仓只列本公司的；
 - 确定在本对话公司下调 `card_export.build` 一次，只带填了的范围，文件放进对话；业务拒绝退回日期那一步。
 
     python3 tests/test_erp_stock_card_guide.py
@@ -74,13 +74,29 @@ def _acting(company, user=None):
 
 _module("pearnly_erp_portal.masters.company", acting=_acting)
 PRODUCTS = [{"name": f"P{n}", "product_name": f"Item {n}", "description": f"C{n}"} for n in range(30)]
-_module("frappe.desk")
-_module("frappe.desk.search", search_widget=lambda doctype, txt, start=0, page_length=10, as_dict=False: [
-    dict(row) for row in PRODUCTS if txt.casefold() in row["product_name"].casefold()][start:start + page_length])
-frappe.get_list = lambda doctype, filters=None, fields=None, limit_page_length=0: [
-    types.SimpleNamespace(**row) for row in PRODUCTS if row["name"] in filters["name"][1]]
+# `link_search.or_filters` 的替身（真字段见 `test_master_search_rules`）：这里只按品名包含比
+_module("pearnly_erp_portal.masters.link_search", or_filters=lambda doctype, text: [
+    ["product_name", "like", str(text).strip()]] if str(text or "").strip() else None)
+
+
+class Row(dict):
+    __getattr__ = dict.get
+
+
+def _get_list(doctype, filters=None, or_filters=None, fields=None, order_by=None, limit_start=0, limit_page_length=0):
+    rows = PRODUCTS
+    if filters:
+        rows = [row for row in rows if row["name"] in filters["name"][1]]
+    if or_filters:
+        rows = [row for row in rows if or_filters[0][2].casefold() in row["product_name"].casefold()]
+    rows = rows[limit_start:]
+    return [Row(row) for row in (rows[:limit_page_length] if limit_page_length else rows)]
+
+
+frappe.get_list = _get_list
 _module("pearnly_erp_portal.inventory.count", _warehouse_labels=lambda names: {name: f"{name} name" for name in names})
-_module("pearnly_erp_portal.inventory.warehouses", names_of=lambda company=None, include_inactive=True: ["WH1", "WH2"])
+_module("pearnly_erp_portal.inventory.warehouses", names_of=lambda company=None, include_inactive=True: ["WH1", "WH2"],
+        matching=lambda names, text: [name for name in names if str(text or "").strip().casefold() in f"{name} name".casefold()])
 
 
 def _build(**kwargs):

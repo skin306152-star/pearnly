@@ -587,11 +587,17 @@ def search(line_user_id, user, text, reply_token) -> bool:
 
 
 def _products(doc, text):
-    """这家公司可用的物料里按名称（模糊）/ 编码、条码（准确）找 → ``[(物料, 名称 编码, 编码准确命中)]``。"""
+    """这家公司可用的物料里按打的字找（同全部物料搜索框，`masters.search_rules`）→ ``[(物料, 名称 编码, 编码准确命中)]``。
+    「编码准确命中」同扫码认物料（`codes.candidates`：系统编码、内部编码、Express 编码、条码、二维码、售卖单位条码完全相同）。"""
     from pearnly_erp_portal.masters.selection import api_choices
+    from pearnly_erp_portal.products import codes as product_codes
 
     rows = api_choices("product", doc.direction, txt=text, company=doc.company)
-    exact = [row for row in rows if text in (row.get("code"), row.get("express_code"), row.get("barcode"))]
+    try:
+        coded = {row["name"] for row in product_codes.candidates(text, doc.company)}
+    except product_codes.NotProductCode:
+        coded = set()  # 打的是网址：不当码，只按打字找
+    exact = [row for row in rows if row.name in coded]
     rows = exact if len(exact) == 1 else rows
     return [(row.name, " ".join(part for part in (row.get("code"), row.get("product_name")) if part),
              len(exact) == 1) for row in rows][:MAX_CHOICES + 1]

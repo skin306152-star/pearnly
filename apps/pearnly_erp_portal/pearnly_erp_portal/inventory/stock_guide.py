@@ -207,16 +207,24 @@ def warehouse_default(ctx):
     return {"value": row["code"], "value_label": row["name"], "source": "remembered"} if row else None
 
 
+def _warehouse_page(rows, txt, start, page_length):
+    """打字同全部仓库搜索框（`warehouses.matching`：名称、编号、Express 码、记录号与显示的「编号 · 名称」）。"""
+    from pearnly_erp_portal.inventory import warehouses
+
+    kept = set(warehouses.matching([row["code"] for row in rows], txt))
+    return _page([row for row in rows if row["code"] in kept], "", start, page_length)
+
+
 def warehouse_options(ctx, txt="", start=0, page_length=20, codes=None):
     rows = _warehouses(ctx)
-    return _only(rows, codes) if codes is not None else _page(rows, txt, start, page_length)
+    return _only(rows, codes) if codes is not None else _warehouse_page(rows, txt, start, page_length)
 
 
 def to_warehouse_options(ctx, txt="", start=0, page_length=20, codes=None):
     """调入仓：同公司启用的另一个仓（与调出仓相同的不列，服务端同样拒 ``SAME_WAREHOUSE``）。"""
     source = str(_answers(ctx).get("warehouse") or "")
     rows = [row for row in _warehouses(ctx) if row["code"] != source]
-    return _only(rows, codes) if codes is not None else _page(rows, txt, start, page_length)
+    return _only(rows, codes) if codes is not None else _warehouse_page(rows, txt, start, page_length)
 
 
 def _default_warehouse(ctx) -> str:
@@ -235,8 +243,8 @@ def _ordered_warehouses(ctx) -> list:
 
 def _products(names=None, txt="") -> dict:
     """这家公司看得到的在架物料（原生列表权限按公司隔离，同网页明细里的物料下拉）：``{name: row}``。
-    ``names`` 给了只取这几件；``txt`` 按名称、编码、条码等搜（同物料页的搜索字段）。"""
-    from pearnly_erp_portal.products import service as products
+    ``names`` 给了只取这几件；``txt`` 同全部物料搜索框的字段搜（`link_search.or_filters`，字段在 `masters.search_rules`）。"""
+    from pearnly_erp_portal.masters import link_search
 
     filters = [["is_active", "=", 1]]
     if names is not None:
@@ -244,8 +252,7 @@ def _products(names=None, txt="") -> dict:
         if not wanted:
             return {}
         filters.append(["name", "in", wanted])
-    text = str(txt or "").strip()
-    or_filters = [[field, "like", f"%{text}%"] for field in products.SEARCH_FIELDS] if text else None
+    or_filters = link_search.or_filters(PRODUCT, txt)
     rows = frappe.get_list(PRODUCT, filters=filters, or_filters=or_filters,
                            fields=["name", "product_name", "internal_code", "base_unit", "unit"],
                            order_by="product_name asc", limit_page_length=MATCH_MAX if names is None else len(filters[-1][2]))

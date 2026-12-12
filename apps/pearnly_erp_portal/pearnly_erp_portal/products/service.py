@@ -51,10 +51,9 @@ LIST_FIELDS = (
     "express_code", "internal_code", "track_serial", "serial_kind", "origin", "origin_name",
 )
 
-# 扫码当场查重查的是这几列（扫码枪扫出来的就是条码/编码/二维码内容）；列表搜索同一套再加名称。
+# 扫码当场查重查的是这几列（扫码枪扫出来的就是条码/编码/二维码内容）。
 LOOKUP_FIELDS = contracts.LOOKUP_FIELDS
-# 特性/颜色（岳父 11-01）也能搜；分类按名称搜在 `_filters` 里另加（Link 存的是分类单号）
-SEARCH_FIELDS = ("product_name", *LOOKUP_FIELDS, "attribute")
+# 打字搜物料认的字段只在 `masters.search_rules` 定义一次（名称、全部码、特性、记录号、分类名、单位条码），这里不另写
 
 
 def _mask(rows):
@@ -344,11 +343,10 @@ def _filters(search=None, include_inactive=False, is_active=None, conditions=Non
         filters.append(["is_active", "=", 1 if int(is_active) else 0])
     elif not include_inactive and not filters:
         filters.append(["is_active", "=", 1])
-    or_filters = ([[field, "like", f"%{search}%"] for field in SEARCH_FIELDS]
-                  if search else None)
-    if search and (named := categories.matching(search)):
-        or_filters.append(["category", "in", named])
-    return filters, or_filters
+    # 物料列表、收银台、CC「物料」、代录卡片、物料引导同一份（`link_search.or_filters`：字段在 `search_rules`）
+    from pearnly_erp_portal.masters import link_search
+
+    return filters, link_search.or_filters(DOCTYPE, search)
 
 
 # 列头排序白名单（前端列名 → 真正能排的库字段）。`order_by` 是拼进 SQL 的，

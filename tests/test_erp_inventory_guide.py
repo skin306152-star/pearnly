@@ -78,13 +78,29 @@ def _acting(company, user=None):
 _module("pearnly_erp_portal.masters.company", acting=_acting)
 _module("pearnly_erp_portal.masters.cc_tools", filed=lambda: STATE["filed"])
 PRODUCTS = [{"name": f"P{n}", "product_name": f"Item {n}", "description": f"C{n}"} for n in range(30)]
-_module("frappe.desk")
-_module("frappe.desk.search", search_widget=lambda doctype, txt, start=0, page_length=10, as_dict=False: [
-    dict(row) for row in PRODUCTS if txt.casefold() in row["product_name"].casefold()][start:start + page_length])
-frappe.get_list = lambda doctype, filters=None, fields=None, limit_page_length=0: [
-    types.SimpleNamespace(**row) for row in PRODUCTS if row["name"] in filters["name"][1]]
+# `link_search.or_filters` 的替身（真字段见 `test_master_search_rules`）：这里只按品名包含比
+_module("pearnly_erp_portal.masters.link_search", or_filters=lambda doctype, text: [
+    ["product_name", "like", str(text).strip()]] if str(text or "").strip() else None)
+
+
+class Row(dict):
+    __getattr__ = dict.get
+
+
+def _get_list(doctype, filters=None, or_filters=None, fields=None, order_by=None, limit_start=0, limit_page_length=0):
+    rows = PRODUCTS
+    if filters:
+        rows = [row for row in rows if row["name"] in filters["name"][1]]
+    if or_filters:
+        rows = [row for row in rows if or_filters[0][2].casefold() in row["product_name"].casefold()]
+    rows = rows[limit_start:]
+    return [Row(row) for row in (rows[:limit_page_length] if limit_page_length else rows)]
+
+
+frappe.get_list = _get_list
 _module("pearnly_erp_portal.inventory.count", _warehouse_labels=lambda names: {name: f"{name} name" for name in names})
-_module("pearnly_erp_portal.inventory.warehouses", names_of=lambda company=None, include_inactive=True: ["WH1", "WH2"])
+_module("pearnly_erp_portal.inventory.warehouses", names_of=lambda company=None, include_inactive=True: ["WH1", "WH2"],
+        matching=lambda names, text: [name for name in names if str(text or "").strip().casefold() in f"{name} name".casefold()])
 
 
 def _export_file(**kwargs):

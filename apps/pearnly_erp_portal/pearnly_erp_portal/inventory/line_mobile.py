@@ -142,6 +142,10 @@ def api_line_stocktake_task(ticket=None, name=None, **kwargs):
     return task
 
 
+# 按名称找时列出来点的最多几件（再多请多打几个字，列表照样只出这么多）
+TEXT_MATCHES = 12
+
+
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def api_line_stocktake_lookup(ticket=None, name=None, code=None, **kwargs):
     """扫到的码 → 这个商品在这一份盘点里的**所有行**（一个货架一行）。
@@ -162,8 +166,18 @@ def api_line_stocktake_lookup(ticket=None, name=None, code=None, **kwargs):
     chosen_product = kwargs.get("product")
     unit = None
     if chosen_product:
-        # 员工从候选里点了一件：只认这个码命中的那几件之一
-        matches = [row for row in matches if row["name"] == chosen_product]
+        # 员工从候选里点了一件：只认这个码命中的那几件之一；按名称找出来点的（下面 ``by_text``）再核一次它还在这份盘点能录的范围里
+        matches = [row for row in matches if row["name"] == chosen_product] or [
+            {"name": row.name} for row in counts.count_products(count=name, txt=code, product=chosen_product, page_len=1)]
+    elif kwargs.get("typed") in (True, 1, "1", "true") and not matches and not counts.unit_of_code(code, company):
+        # 手打（点「查询」，不是相机扫码）的字对不上任何码、也不是按台记录的号：按打的字找（同 Desk 盘点录入框 `count_products`：
+        # 名称、全部码、特性、分类名等，字段同全部物料搜索框 `masters.search_rules`）。一件直接打开；几件列出来点（同撞码候选）；
+        # 没有才出新建。相机扫到的码只认完全相同（扫到半截码不能把别的物料当成它）
+        by_text = counts.count_products(count=name, txt=code, page_len=TEXT_MATCHES)
+        if len(by_text) > 1:
+            return {"candidates": [{"name": row.name, "product_name": row.product_name, "attribute": row.attribute,
+                                    "code": row.internal_code or row.code} for row in by_text]}
+        matches = [{"name": row.name} for row in by_text]
     elif len(matches) > 1:
         # 存量里撞了的码：列出来让员工点选（页面再带选中的商品查一次），不默认挑一个
         return {"candidates": [{"name": row["name"], "product_name": row.get("product_name"), "code": row.get("code"),

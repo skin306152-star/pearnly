@@ -575,15 +575,24 @@ class TaxIds(unittest.TestCase):
 
 
 class StockSearch(unittest.TestCase):
-    """录制问题 #1：库存页「按名称或条码搜」—— 名称、编码、条码、二维码内容任一包含关键字都命中。"""
+    """录制问题 #1：库存页「按名称或条码搜」—— 名称、编码、条码、二维码内容任一包含关键字都命中（12-12 起字段同全部物料搜索框，
+    `masters.search_rules.row_matches`）。"""
 
     def test_name_code_barcode_and_qr_content_all_match(self):
-        product = {"product_name": "Matcha Latte", "code": "P-0007", "barcode": "8850001112223",
-                   "qr_payload": "https://example.test/item/42"}
-        for query in ("matcha", "p-0007", "8850001112223", "item/42", "", None):
-            self.assertTrue(stock_contracts.product_matches(product, query), query)
-        self.assertFalse(stock_contracts.product_matches(product, "8850009999999"))
-        self.assertFalse(stock_contracts.product_matches({}, "x"))
+        from pearnly_erp_portal.masters import search_rules
+
+        def matches(row, query):
+            return search_rules.row_matches(row, query, search_rules.PRODUCT)
+
+        product = {"name": "PRD-00042", "product_name": "Matcha Latte", "code": "P-0007", "barcode": "8850001112223",
+                   "qr_payload": "https://example.test/item/42", "internal_code": "TC-FT-0028", "category_name": "Drinks",
+                   "attribute": "Green"}
+        for query in ("matcha", "p-0007", "8850001112223", "item/42", "tc-ft", "drinks", "green", "prd-00042",
+                      "matcha latte", "matcha  latte", "", None):
+            self.assertTrue(matches(product, query), query)
+        self.assertFalse(matches(product, "8850009999999"))
+        self.assertFalse(matches(product, "latte matcha"))  # 几个词按顺序（同选择框 ``like`` 口径）
+        self.assertFalse(matches({}, "x"))
 
 
 class IntegrationBinding(unittest.TestCase):

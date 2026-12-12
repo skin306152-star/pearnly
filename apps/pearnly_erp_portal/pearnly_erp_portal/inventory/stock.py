@@ -370,8 +370,11 @@ def _overview_rows(*, warehouse=None, q=None, include_zero=False, only_low=False
     labels = categories.names(product.get("category") for product in products.values())
     for product in products.values():
         product["category_name"] = labels.get(product.get("category")) or ""
-    # 售卖单位上的条码（箱码 / 瓶码常挂在单位上）：扫到它也要找到这件商品（与扫码查商品同一口径）。
-    wanted = str(q or "").strip()
+    from pearnly_erp_portal.masters import search_rules
+
+    # 打的字按全部物料搜索框同一份字段比（`search_rules.row_matches`：名称、全部码、特性、记录号、分类名；几个词按顺序都要有）；
+    # 售卖单位上的条码（箱码 / 瓶码常挂在单位上）不在行上，完全相同另查（同 `search_rules.PRODUCT_UNIT_BARCODE`）。
+    wanted = " ".join(str(q or "").split())
     unit_hits = set(frappe.get_all("ERP Product Unit", filters={"barcode": wanted, "parent": ["in", list(products)]},
                                    pluck="parent")) if wanted and products else set()
     names = {w["name"]: w["warehouse_name"] for w in frappe.get_list(
@@ -385,7 +388,7 @@ def _overview_rows(*, warehouse=None, q=None, include_zero=False, only_low=False
     out = []
     for row in rows:
         product = products.get(row["product"]) or {}
-        if q and not contracts.product_matches(product, q) and row["product"] not in unit_hits:
+        if q and not search_rules.row_matches(product, q, search_rules.PRODUCT) and row["product"] not in unit_hits:
             continue
         # "只看低库存/缺货"时零库存行必须在（缺货就是 0），所以那个开关隐含带上零库存。
         if not include_zero and not only_low and not by_qty and not row["qty_on_hand"]:

@@ -401,9 +401,14 @@ def _searchable(step, payload, user, text):
 
         return company_rows(company.allowed_companies(user))
     if step == "warehouse":
+        # 仓库按名称、手填编号、Express 仓库码、记录号都认（字段同全部仓库搜索框 `search_rules`）；一家公司的仓是有界小表
+        from pearnly_erp_portal.masters import search_rules
+
+        columns = search_rules.fields(search_rules.WAREHOUSE)
         rows = frappe.get_all("ERP Warehouse", filters={"company": payload["company"], "is_active": 1},
-                              fields=["name", "warehouse_name", "express_code"])
-        return [(row.name, row.warehouse_name or row.name, [row.express_code or ""]) for row in rows]
+                              fields=list(columns))
+        return [(row.name, row.warehouse_name or row.name, [str(row.get(column) or "") for column in columns
+                                                            if column != "warehouse_name"]) for row in rows]
     from pearnly_erp_portal.masters import link_search
 
     master = "ERP Supplier" if payload["direction"] == "purchase" else "ERP Customer"

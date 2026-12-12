@@ -2,7 +2,7 @@
 
 同收发存页的「导出」弹窗（`public/desk/stock-card.js` export_dialog）问的那几格：样式（合并全部仓 / 汇总 / 分仓）→ 格式（Excel / PDF，
 默认 Excel、进「已定」可改）→ 起止日期（推荐本对话月份的首日、末日）→ 物料「从 / 到」（可空 = 不限）→ 仓「从 / 到」（只在分仓时问，
-可空）→ 确定 → 文件放进对话。物料、仓的选项同弹窗的原生 Link（物料按 Frappe 原生 `search_widget` 服务端搜索、带权限；仓 = 本公司的仓）。
+可空）→ 确定 → 文件放进对话。物料、仓的选项按本人权限服务端分页（物料打字同全部物料搜索框的字段；仓 = 本公司的仓）。
 出文件只调 `card_export.build`（网页导出、CC 工具 ``erp_stock_card_export`` 同一个；权限、成本可见、范围、日期先后都由它核），
 在本对话公司下执行（`masters.company.acting`）。只读：不写账本、不动库存。
 """
@@ -88,9 +88,9 @@ def date_to_default(ctx):
 
 
 def product_options(ctx, txt="", start=0, page_length=20, codes=None):
-    """物料（同弹窗的原生 Link：`frappe.desk.search.search_widget`，按本人权限、服务端分页）；``codes`` 给了按本人能看的核
-    （`frappe.get_list`）。"""
-    from frappe.desk.search import search_widget
+    """物料（按本人权限 `frappe.get_list`、服务端分页）：打字同全部物料搜索框的字段（`link_search.or_filters`：名称、全部码、
+    特性、记录号、分类名、单位条码，字段在 `masters.search_rules`）；``codes`` 给了按本人能看的核。"""
+    from pearnly_erp_portal.masters import link_search
 
     with _acting(ctx):
         if codes is not None:
@@ -99,9 +99,11 @@ def product_options(ctx, txt="", start=0, page_length=20, codes=None):
                                     limit_page_length=len(wanted) or 1)
             return {"options": [{"code": row.name, "name": row.product_name or row.name} for row in found], "more": False}
         size = max(1, min(int(page_length or 20), 50))
-        rows = search_widget(PRODUCT, str(txt or "").strip(), start=max(0, int(start or 0)), page_length=size + 1, as_dict=True)
-    out = [{"code": row["name"], "name": row.get("product_name") or row.get("title") or row["name"],
-            **({"note": row["description"]} if row.get("description") else {})} for row in rows[:size]]
+        rows = frappe.get_list(PRODUCT, or_filters=link_search.or_filters(PRODUCT, txt),
+                               fields=["name", "product_name", "code", "internal_code"], order_by="product_name asc, name asc",
+                               limit_start=max(0, int(start or 0)), limit_page_length=size + 1)
+    out = [{"code": row["name"], "name": row.get("product_name") or row["name"],
+            **({"note": note} if (note := row.get("internal_code") or row.get("code")) else {})} for row in rows[:size]]
     return {"options": out, "more": len(rows) > size}
 
 
@@ -115,8 +117,9 @@ def warehouse_options(ctx, txt="", start=0, page_length=20, codes=None):
     rows = [{"code": name, "name": labels.get(name) or name} for name in names]
     if codes is not None:
         return _only(rows, codes)
-    text = str(txt or "").strip().casefold()
-    rows = [row for row in rows if text in row["name"].casefold()] if text else rows
+    # 打字同全部仓库搜索框（`warehouses.matching`：名称、编号、Express 码、记录号与显示的「编号 · 名称」）
+    kept = set(warehouses.matching(names, txt))
+    rows = [row for row in rows if row["code"] in kept]
     start, size = max(0, int(start or 0)), max(1, int(page_length or 20))
     return {"options": rows[start:start + size], "more": len(rows) > start + size}
 

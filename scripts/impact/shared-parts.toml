@@ -335,6 +335,15 @@ entries = ["erp.print.stock-entry", "erp.print.purchase", "erp.print.sales", "er
 not_entries = { "apps/pearnly_erp_portal/pearnly_erp_portal/hooks.py" = "Jinja 方法登记（jinja.methods），入口见本共用件 entries", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/transactions.js" = "p.trade.print 定义处与小票查看器的打印按钮，入口 erp.print.pos-receipt" }
 
 [[part]]
+id = "search-fields"
+name = "全部搜索框认的字段（物料 / 仓库 / 客户 / 供应商一处定义：masters/search_rules + link_search；12-12 搜索框字段统一 S1 / S2）"
+paths = ["apps/pearnly_erp_portal/pearnly_erp_portal/masters/search_rules.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/link_search.py"]
+markers = ["link_search", "search_rules", "warehouses.matching"]
+search = ["apps/**/*.py", "apps/**/*.html", "apps/**/*.js"]
+entries = ["erp.search.fields", "erp.masters.scope", "erp.entry.choices", "erp.collection.server", "erp.line.item-questions", "erp.line.webhook-sim", "erp.stock-count.code", "erp.line.stocktake", "erp.cashier.search"]
+not_entries = { "apps/pearnly_erp_portal/pearnly_erp_portal/products/codes.py" = "只在注释里提到（打字找物料的字段在 search_rules，这里只管按码完全相同）" }
+
+[[part]]
 id = "erp-masters-selection"
 name = "ERP 对方 / 物料认法（selection）"
 paths = ["apps/pearnly_erp_portal/pearnly_erp_portal/masters/selection.py"]
@@ -349,7 +358,7 @@ paths = ["apps/pearnly_erp_portal/pearnly_erp_portal/products/service.py", "apps
 markers = ["products.service", "products import service", "products import purchase", "products import sales", "find_product"]
 search = ["apps/**/*.py", "apps/**/*.html", "infrastructure/**/*.py", "infrastructure/**/*.yml", "apps/**/*.js"]
 entries = ["erp.products.find-by-code", "erp.entry.choices", "erp.products.new-dialog.scan", "erp.products.new-page.scan", "erp.products.detail.barcode-scan", "erp.stock-in.item-scan", "erp.stock-out.item-scan", "erp.cashier.camera", "erp.inventory.opening.item-scan", "erp.cashier.search", "erp.cashier.scanner-gun", "erp.cc.masters", "erp.cc.write", "erp.line.intake.submit", "erp.serials.dialog", "erp.stock-count.new-product", "erp.line.stocktake.new-product", "erp.trade.line-stock", "cc.operator.page"]
-not_entries = { "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/contracts.py" = "只在注释里提到", "apps/pearnly_erp_portal/pearnly_erp_portal/pearnly_erp_portal/doctype/erp_product/erp_product.py" = "只在注释里提到", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/opening_batch.py" = "只在注释里提到（建商品带期初由 products.service 调它）", "apps/pearnly_erp_portal/pearnly_erp_portal/products/categories.py" = "只在注释里提到（分类按名称认的口径同 products.service.taken）", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/stock_guide.py" = "库存四单引导只取 products.service.SEARCH_FIELDS 一个常量（物料搜索字段同物料页），不按码找商品；入口随引导接线登记为 erp.cc.guide.stock-entries，由 test_erp_stock_entry_guide 守住", "apps/pearnly_erp_portal/pearnly_erp_portal/products/guide.py" = "物料引导与行内新建物料只转调物料页同一组 products.service（list / get / create / update / set_active），不改它；入口是 CC 业务菜单的物料卡（流程 erp.cc.guide.products），由 test_erp_products_guide 守住", "apps/pearnly_erp_portal/pearnly_erp_portal/products/cc_tools.py" = "CC 只读工具 erp_products 只调物料页同一组 list_products / count_products / get_product；入口 erp.cc.tool.erp_products，由 test_erp_products_guide.TypedToolAndInline 守住" }
+not_entries = { "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/contracts.py" = "只在注释里提到", "apps/pearnly_erp_portal/pearnly_erp_portal/pearnly_erp_portal/doctype/erp_product/erp_product.py" = "只在注释里提到", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/opening_batch.py" = "只在注释里提到（建商品带期初由 products.service 调它）", "apps/pearnly_erp_portal/pearnly_erp_portal/products/categories.py" = "只在注释里提到（分类按名称认的口径同 products.service.taken）", "apps/pearnly_erp_portal/pearnly_erp_portal/products/guide.py" = "物料引导与行内新建物料只转调物料页同一组 products.service（list / get / create / update / set_active），不改它；入口是 CC 业务菜单的物料卡（流程 erp.cc.guide.products），由 test_erp_products_guide 守住", "apps/pearnly_erp_portal/pearnly_erp_portal/products/cc_tools.py" = "CC 只读工具 erp_products 只调物料页同一组 list_products / count_products / get_product；入口 erp.cc.tool.erp_products，由 test_erp_products_guide.TypedToolAndInline 守住" }
 
 [[part]]
 id = "erp-count-code"
@@ -2799,3 +2808,12 @@ steps = "离线：tests/test_cc_guide_act_order.py（乱序回包不盖新票面
 expect = "第一次点「确定」就进下一步，刚填的明细与合计不丢；改格时「确定」可点；拒收的格显示原因，后面排着的「确定」不发"
 check = "manual"
 files = ["frontend/assistant/src/components/tool-uis/guide-run-card.tsx", "frontend/assistant/src/components/tool-uis/guide-review.tsx", "frontend/assistant/src/components/tool-uis/guide-operator.tsx"]
+
+[[entry]]
+id = "erp.search.fields"
+product = "共用"
+where = "物料与仓库的全部搜索框（库存一览与 CC 库存一览、物料列表 / 收银台 / CC 物料 / 代录卡片 / 物料引导、通用物料 Link 框、采购销售单据行物料、LINE 录单选物料与选仓、出入库 / 收发存 / 库存 / 盘点引导的物料与仓、盘点录入框与明细、LINE 手机盘点、Cowork 盘点录入框与明细）"
+steps = "造一件物料带系统编码 P-…、内部编码、条码、二维码、特性、分类、售卖单位条码，一个仓带编号式名称、手填编号、Express 码；每个入口按 编码 / 内部码 / 条码 / 二维码 / 名称 / P- 编码 / 分类 / 特性 / 单位条码 / 两个词 / 记录号 搜，仓按 名称 / 编号 / Express 码 / 记录号 搜"
+expect = "每个入口都搜到同一件物料 / 同一个仓（字段只在 masters/search_rules 定义一次）；以前整串能搜到的照样搜到；% _ 当字面量；单位条码只认完全相同；LINE 手机盘点相机扫码只认完全相同的码，点「查询」手打的才按名称找；公司 / 权限范围不变"
+check = "manual"
+files = ["apps/pearnly_erp_portal/pearnly_erp_portal/masters/search_rules.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/link_search.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/selection.py", "apps/pearnly_erp_portal/pearnly_erp_portal/products/service.py", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/stock.py", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/count.py", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/line_mobile.py", "apps/pearnly_erp_portal/pearnly_erp_portal/www/stocktake.html", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stocktake.js", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/stock_guide.py", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/guide_card.py", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/guide.py", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/guide_inventory.py", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/warehouses.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_items.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_flow.py", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/company-connect.js", "apps/pearnly_erp_portal/pearnly_erp_portal/collection/service.py", "apps/pearnly_cowork/pearnly_cowork/stocktake/counting.py", "apps/pearnly_cowork/pearnly_cowork/public/desk/stocktake.js"]

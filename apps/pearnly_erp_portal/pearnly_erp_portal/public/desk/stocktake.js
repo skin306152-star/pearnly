@@ -342,6 +342,20 @@
 		// 明细表的列键（选列 / 冻结按键记，见 render_data）；第一列物料名称总显示
 		const COLUMN_KEYS = ["name", "code", "barcode", "book_position", "actual_positions", "unit", "book", "counted", "diff", "diff_value", "status"];
 		const DETAIL_PICK = { doctype: "ERP Stock Count Item", scope: "pearnly-stock-count:detail" };
+		// 明细搜索框：口径同服务端 `count._row_found`（字段同全部物料搜索框 `masters.search_rules`）——行上几格、实际仓位与物料现在的
+		// 可搜字段（`search_values`）连成一串，按顺序含全部词（以前整串包含能搜到的照样搜到）；售卖单位条码（`unit_barcodes`）完全相同
+		const in_order = (value, words) => {
+			const hay = String(value || "").toLowerCase();
+			let at = 0;
+			for (const word of words) { at = hay.indexOf(word, at); if (at < 0) return false; at += word.length; }
+			return true;
+		};
+		function detail_found(r, q) {
+			const words = q.split(/\s+/).filter(Boolean);
+			// 同一个值只接一次（行上的品名 / 码与物料现在的常是同一个，重复了会让倒过来的词序也碰上）
+			return in_order([...new Set([r.product_name, r.code, r.barcode, r.category, r.attribute, r.actual_positions, ...(r.search_values || [])]
+				.filter(Boolean).map(String))].join(" "), words) || (r.unit_barcodes || []).some(code => String(code).toLowerCase() === words.join(" "));
+		}
 		async function render_data() {
 			if (!state || !table_host || !table_host[0].isConnected) return;
 			// 最上面那张四格汇总卡片已按用户口径删掉；任务进度仍在页面指示器上
@@ -350,7 +364,7 @@
 			await render_areas();
 			if (!table_host[0].isConnected) return;
 			const q = (search?.get_value() || "").trim().toLowerCase();
-			const rows = state.items.filter(r => in_scope(r) && (!q || [r.product_name,r.code,r.barcode,r.category,r.attribute,r.actual_positions,r.search_text].join(" ").toLowerCase().includes(q))
+			const rows = state.items.filter(r => in_scope(r) && (!q || detail_found(r, q))
 				&& (item_filter !== "uncounted" || !r.counted)
 				&& (item_filter !== "differences" || r.counted && (Number(r.difference) || r.location_difference)));
 			table?.destroy(); table = null;
