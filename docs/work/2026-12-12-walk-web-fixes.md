@@ -170,6 +170,9 @@
   第一次跑到 60 格时进程被断网打断（退出码 144、没出结果），作废；变基后在 d92a64fb7（工作树干净）整轮重跑：44 个流程 × 新旧两套数据，
   138/138 通过，耗时约 84 分钟（`~/pearnly-devtools/walk-web-fixes-1212/flows-result.json`、`flows-run2.log`）。日志里的「skip on_trash」
   是测试清理阶段对已提交单据不删的正常跳过。跑完当场 `down -v`，回读容器 / 卷 / 网络 0 残留。
+- **生产镜像候选检查**：第一次推送（2a4a6e0b3）后 GitHub 候选检查失败 1 条——`tests/test_dms_entrypoints.py` 扫代码里引用的卡片键，
+  把 `menu_cards.py` 注释里的 `cards.TXT_MENU_ITEM*` 当成了不存在的键 `TXT_MENU_ITEM`。改注释措辞后，本机用线上镜像（60a09ed2）跑
+  完整 `ci-candidate-checks.sh offline`（`~/pearnly-devtools/cand-local.sh`）：119 组、`LANE EXIT 0`。漏在本机没先跑全套候选检查（改了共用层应先跑）。
 - **本机实验栈**（`pearnly-wwf`，线上镜像 60a09ed2 + 本分支实时源码；用完 down + reset，容器 / 卷 / 网络 0 残留）：
   - O2 服务端（真站点，以员工本人身份调服务）：只勾采购的建供应商、建物料成功，回读录入人是本人；改供应商、改物料、建客户、带期初建物料被拒；
     送了参考成本也不入库（`cost_set=0`）。只勾销售的建客户、建物料成功，建供应商被拒。只勾首页的全拒。原生权限：采购对供应商、物料

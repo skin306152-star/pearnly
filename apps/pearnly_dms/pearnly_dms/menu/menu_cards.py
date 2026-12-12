@@ -40,7 +40,7 @@ THEME_TEAL = {"accent": "#0f7c8c", "soft": "#e6f5f7", "border": "#cdeaee"}
 
 # 每一行的标题与说明小字 = 底部六宫格那一格的字（`dms.card.rich.<格>.title / .sub`，`scripts/render-dms-line-menus.py` 按它画图）：
 # 两处读同一个词条，不放两份近似文案（用户 11-26「小字可以简短点」；12-10 走查 F1 统一说明，12-12 用户同意标题也统一，
-# ERP / Cowork 同一做法）。行上动作的按钮标签仍用 `cards.TXT_MENU_ITEM*`（LINE 按钮标签 ≤ 20 字，`scripts/check-line-labels.py`）。
+# ERP / Cowork 同一做法）。行上动作的按钮标签仍用 cards 里第 3、4 行的菜单项文案（LINE 按钮标签 ≤ 20 字，`scripts/check-line-labels.py`）。
 RICH_CELLS = ("customer", "booking", "portal", "credentials", "query", "manual")
 
 
