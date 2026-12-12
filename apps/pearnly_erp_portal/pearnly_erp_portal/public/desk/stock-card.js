@@ -15,6 +15,9 @@
  *   /desk/pearnly-stock-card                      报表列表（点行 / 选中"查看流水"）
  *   /desk/pearnly-stock-card/<商品>/<仓库>         二级页面：日期区间 + 期初/期末 + 明细表（11-19 以前的链接多一段仓位，照常打开、不看它）
  * 库存页点行打开的是同一个明细，但走**弹窗**（`p.stockLedger`）。
+ *
+ * 两处的明细**整行可点**（12-12 polymer）：点一行打开这一行的来源单据（`p.open_source`，目标由服务端 `inventory.sources`
+ * 给，读不到的单不给）；期初、合计、Express 同步调整这类不是单据的行不可点。可点的行手形、悬停用框架的悬停色（stock.css）。
  */
 (() => {
 	const p = frappe.pearnly;
@@ -109,6 +112,11 @@
 			...(card.rows || []).map(movement_cells),
 		],
 		foot: total_cells(t, card),
+		// 与 `rows` 逐行对齐：这一行点开的单（期初行没有）
+		opens: [
+			...(opening_cells(t, card) ? [null] : []),
+			...(card.rows || []).map(movement => movement.open || null),
+		],
 	});
 
 	// 官方表格类（框架自己 messages/print_grid 用的就是 `.table .table-bordered`）：
@@ -120,7 +128,7 @@
 			if (text !== undefined && text !== null) element.textContent = String(text);
 			return element;
 		};
-		const table = node("table", "table table-bordered");
+		const table = node("table", "table table-bordered pearnly-ledger");
 		const head = node("thead");
 		const first = node("tr");
 		for (const [text, span] of grid.group_head) {
@@ -142,12 +150,24 @@
 			row.appendChild(td);
 			body.appendChild(row);
 		}
-		for (const cells of grid.rows) {
+		grid.rows.forEach((cells, position) => {
 			const row = node("tr");
 			cells.forEach((text, index) =>
 				row.appendChild(node("td", index < 2 ? null : "text-right", text)));
+			const target = grid.opens?.[position];
+			if (target) {
+				row.className = "pearnly-open-row";
+				row.tabIndex = 0;
+				const open = event => {
+					if (event.type === "keydown" && event.key !== "Enter") return;
+					if (window.getSelection?.()?.toString()) return;  // 选字复制不算点
+					void p.open_source(target);
+				};
+				row.addEventListener("click", open);
+				row.addEventListener("keydown", open);
+			}
 			body.appendChild(row);
-		}
+		});
 		table.appendChild(body);
 
 		const foot = node("tfoot");
@@ -171,11 +191,13 @@
 	// 所以这里保持它原来的样子：原生 DataTable、六列扁平行（日期/单据类型/关联单据/数量/
 	// 该仓位结存/单位成本），只有布局沿用"字段两栏 + 表格在下占满宽度"那一版。
 	// 与 `p.ledger_table`（分组表头 + 合计行）是两套东西，不要合并。
-	const movement_columns = t => ["trade.date", "trade.kind", "trade.reference", "trade.qty",
-		"trade.balance", "trade.cost"].map(key => t(key));
+	// 第一格带上「这一行可点」的记号（样式按它给整行手形与悬停，stock.css）；格子内容仍是转义过的文字
+	const movement_columns = t => [{ name: t("trade.date"), format: value => value },
+		...["trade.kind", "trade.reference", "trade.qty", "trade.balance", "trade.cost"].map(key => t(key))];
 	// "关联单据"优先显示**单据号**（入库 IR / 出库 IS / 采购 PE / 销售 SI 那种系统号，
 	// 旧线上报表显示的就是它）；没有号的来源（如盘点过账）才落回内部单据名。
-	const movement_rows = card => card.rows.map(m => [m.date, __(m.kind), m.doc_no || m.desc,
+	const opened = (m, text) => (m.open ? `<span class="pearnly-open-row">${p.escape(text)}</span>` : p.escape(text));
+	const movement_rows = card => card.rows.map(m => [opened(m, m.date), __(m.kind), m.doc_no || m.desc,
 		p.number(m.qty), p.number(m.bal_qty), p.money(m.bal_unit_cost)]);
 
 	p.stockLedger = async (row, dates = {}) => {
@@ -198,7 +220,14 @@
 		d.onhide = () => table?.destroy();
 		d.on_page_show = async () => {
 			if (table) return;
-			table = await p.table(d.fields_dict.movements.$wrapper, movement_columns(t), movement_rows(card));
+			const host = d.fields_dict.movements.$wrapper.addClass("pearnly-ledger");
+			table = await p.table(host, movement_columns(t), movement_rows(card));
+			// 整行点开来源单据：表格组件按原始顺序记行号（`data-row-index`，列头排序后不变）
+			host.off("click.pearnlyOpen").on("click.pearnlyOpen", ".dt-row", event => {
+				if (window.getSelection?.()?.toString()) return;
+				const movement = card.rows[Number(event.currentTarget.dataset.rowIndex)];
+				if (movement?.open) void p.open_source(movement.open);
+			});
 		};
 		if (d.display) await d.on_page_show();
 	};

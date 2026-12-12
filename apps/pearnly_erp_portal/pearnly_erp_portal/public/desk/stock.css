@@ -1,0 +1,10 @@
+/* 库存流水整行点开单据（12-12，`p.open_source`）：库存页流水弹窗（表格组件，行里带 `.pearnly-open-row` 记号）与
+ * 收发存二级页明细（官方 `.table`，行本身带记号）。只给可点的行手形，悬停用框架自己的悬停色；期初、合计、不是单据的行照旧。 */
+.pearnly-ledger tr.pearnly-open-row,
+.pearnly-ledger .dt-row:has(.pearnly-open-row) .dt-cell {
+	cursor: pointer;
+}
+.pearnly-ledger tr.pearnly-open-row:hover > td,
+.pearnly-ledger .dt-row:has(.pearnly-open-row):hover .dt-cell {
+	background-color: var(--fg-hover-color);
+}

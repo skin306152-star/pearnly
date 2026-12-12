@@ -493,9 +493,13 @@ def api_list_units(product=None, status=None, warehouse=None, q=None, start=0, l
     """按台记录列表（服务端分页）。"""
     _require_read()
     filters, or_filters = _list_filters(product, status, warehouse, q, company)
-    return frappe.get_list(DOCTYPE, filters=filters, or_filters=or_filters, fields=LIST_FIELDS,
+    from pearnly_erp_portal.inventory import sources
+
+    rows = frappe.get_list(DOCTYPE, filters=filters, or_filters=or_filters, fields=LIST_FIELDS,
                            order_by="modified desc", limit_start=int(start or 0),
                            limit_page_length=min(int(limit or 50), 200))
+    # 出库那张单（已售 / 已出库的台整行点开它；读不到的不给，12-12）
+    return sources.attach(rows, ref_type="out_ref_type", ref_id="out_ref")
 
 
 @frappe.whitelist()

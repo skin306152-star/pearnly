@@ -1,0 +1,92 @@
+"""库存流水 → 点开的那张单（`inventory/sources.py`，12-12 polymer：流水整行点开单据）。
+
+真代码 + 假站点：每种来源类型映射到哪张单；作废冲回打开原单；不是单据的行不给；读不到的单（权限查询过滤掉的）不给；
+查询都有上限、按类各一次。
+"""
+import importlib.util
+from pathlib import Path
+import sys
+from types import ModuleType, SimpleNamespace
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCES = ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/sources.py"
+
+
+class StockSources(unittest.TestCase):
+    def setUp(self):
+        self.movements = [  # 原单的流水（作废冲回按同一 ref_id 认原来源）
+            {"ref_id": "PUR-1", "ref_type": "purchase"}, {"ref_id": "PUR-1", "ref_type": "void"},
+            {"ref_id": "STE-9", "ref_type": "stock_entry"}, {"ref_id": "SALE-2", "ref_type": "sale"},
+        ]
+        # 当前用户读得到的单（模拟各 DocType 的 permission_query_conditions）
+        self.readable = {"ERP Stock Entry": {"STE-1", "STE-2", "STE-9"}, "Purchase Document": {"PUR-1"},
+                         "ERP Sales Document": {"SD-1"}, "ERP Sale": {"SALE-1", "SALE-2", "RF-1"}}
+        self.lists = []
+        frappe = ModuleType("frappe")
+        frappe.get_all = self.get_all
+        frappe.get_list = self.get_list
+        sys.modules["frappe"] = frappe
+        spec = importlib.util.spec_from_file_location("stock_sources_under_test", SOURCES)
+        self.sources = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.sources)
+
+    def get_all(self, doctype, filters, fields, limit_page_length=None, **kwargs):
+        self.assertEqual(doctype, "ERP Stock Movement")
+        ids, types = filters["ref_id"][1], filters["ref_type"][1]
+        self.assertNotIn("void", types)
+        self.assertTrue(limit_page_length and limit_page_length >= len(ids))
+        seen = {(row["ref_id"], row["ref_type"]) for row in self.movements if row["ref_id"] in ids and row["ref_type"] in types}
+        return [SimpleNamespace(ref_id=ref_id, ref_type=ref_type) for ref_id, ref_type in sorted(seen)]
+
+    def get_list(self, doctype, filters, pluck, limit_page_length=None, **kwargs):
+        names = filters["name"][1]
+        self.assertEqual(pluck, "name")
+        self.assertTrue(limit_page_length and limit_page_length >= len(names))
+        self.lists.append(doctype)
+        return [name for name in names if name in self.readable.get(doctype, set())]
+
+    def test_every_source_type_maps_to_its_document(self):
+        pairs = [("stock_entry", "STE-1"), ("count", "STE-2"), ("purchase", "PUR-1"),
+                 ("ERP Sales Document", "SD-1"), ("sale", "SALE-1"), ("refund", "RF-1")]
+        found = self.sources.targets(pairs)
+        self.assertEqual({key: value["doctype"] for key, value in found.items()}, {
+            ("stock_entry", "STE-1"): "ERP Stock Entry", ("count", "STE-2"): "ERP Stock Entry",
+            ("purchase", "PUR-1"): "Purchase Document", ("ERP Sales Document", "SD-1"): "ERP Sales Document",
+            ("sale", "SALE-1"): "ERP Sale", ("refund", "RF-1"): "ERP Sale"})
+        self.assertEqual(found[("count", "STE-2")]["name"], "STE-2")
+        self.assertEqual(sorted(self.lists), sorted(set(self.lists)), "每类单据只查一次权限")
+
+    def test_void_opens_the_original_document(self):
+        found = self.sources.targets([("void", "PUR-1"), ("void", "STE-9"), ("void", "SALE-2")])
+        self.assertEqual(found[("void", "PUR-1")], {"doctype": "Purchase Document", "name": "PUR-1"})
+        self.assertEqual(found[("void", "STE-9")], {"doctype": "ERP Stock Entry", "name": "STE-9"})
+        self.assertEqual(found[("void", "SALE-2")], {"doctype": "ERP Sale", "name": "SALE-2"})
+
+    def test_rows_that_are_not_documents_are_not_openable(self):
+        found = self.sources.targets([("opening", "OPN-1"), ("express_sync", None), ("serial_opening", "P1"),
+                                      (None, None), ("void", "GONE-1"), ("test", "X")])
+        self.assertEqual(found, {})
+        self.assertEqual(self.lists, [], "没有单据可开时不查权限")
+
+    def test_documents_the_user_cannot_read_are_not_openable(self):
+        self.readable["Purchase Document"] = set()  # 没有采购读权限（或不是本公司）
+        found = self.sources.targets([("purchase", "PUR-1"), ("void", "PUR-1"), ("stock_entry", "STE-1")])
+        self.assertEqual(list(found), [("stock_entry", "STE-1")])
+
+    def test_attach_fills_each_row_for_the_serial_list(self):
+        rows = [{"out_ref_type": "sale", "out_ref": "SALE-1"}, {"out_ref_type": None, "out_ref": None}]
+        self.sources.attach(rows, ref_type="out_ref_type", ref_id="out_ref")
+        self.assertEqual(rows[0]["open"], {"doctype": "ERP Sale", "name": "SALE-1"})
+        self.assertIsNone(rows[1]["open"])
+
+    def test_large_cards_are_queried_in_bounded_chunks(self):
+        names = [f"STE-{index}" for index in range(1200)]
+        self.readable["ERP Stock Entry"] = set(names)
+        found = self.sources.targets([("stock_entry", name) for name in names])
+        self.assertEqual(len(found), 1200)
+        self.assertEqual(self.lists, ["ERP Stock Entry"] * 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

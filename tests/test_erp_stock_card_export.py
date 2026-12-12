@@ -169,6 +169,7 @@ class Export(unittest.TestCase):
         # 主档按公司可见的口径用真的那份（`masters.access.scope_sql`，公司接入重做第 2 批收口）
         masters.access = load("pearnly_erp_portal.masters.access", DOMAIN.parent / "masters/access.py")
         inventory.card_rows = load("pearnly_erp_portal.inventory.card_rows", DOMAIN / "card_rows.py")
+        inventory.sources = load("pearnly_erp_portal.inventory.sources", DOMAIN / "sources.py")  # 每行点开的单（12-12）
         self.report = load("pearnly_erp_portal.inventory.report", DOMAIN / "report.py")
         self.report._position_sums = self.position_sums
         inventory.report = self.report

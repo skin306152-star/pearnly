@@ -845,8 +845,8 @@ channel = "desk"
 ends = ["desktop", "mobile"]
 kind = "nav-page"
 anchor = "nav:erp:pearnly-inventory"
-where = "侧栏「pearnly-inventory」"
-tests = ["flow:erp.inventory.by-product", "impact:erp.page.inventory"]
+where = "侧栏「pearnly-inventory」（点行弹出流水；流水整行点开来源单据：出入库叠只读查看窗、小票叠只读小票、采购 / 销售新标签，读不到的单不可点，12-12）"
+tests = ["flow:erp.inventory.by-product", "impact:erp.page.inventory", "unit:tests/test_erp_stock_sources.py", "unit:tests/test-stock-open-source.cjs"]
 cc = ["erp_stock_lookup", "erp_stock_guide"]
 
 [[row]]
@@ -878,9 +878,9 @@ channel = "desk"
 ends = ["desktop", "mobile"]
 kind = "nav-page"
 anchor = "nav:erp:pearnly-products"
-where = "侧栏「pearnly-products」"
+where = "侧栏「pearnly-products」（按台记录：已售 / 已出库的台整行点开出库那张单，12-12）"
 cc = ["erp_products", "erp_stock_guide"]
-tests = ["flow:erp.cc.guide.products", "flow:erp.products.create", "flow:erp.products.clash", "flow:erp.products.opening", "flow:erp.products.import", "flow:erp.keyboard.dialogs", "flow:erp.field-help", "impact:erp.page.products", "impact:erp.products.new-dialog.scan", "impact:erp.products.find-by-code"]
+tests = ["unit:tests/test_erp_stock_sources.py::test_attach_fills_each_row_for_the_serial_list", "flow:erp.cc.guide.products", "flow:erp.products.create", "flow:erp.products.clash", "flow:erp.products.opening", "flow:erp.products.import", "flow:erp.keyboard.dialogs", "flow:erp.field-help", "impact:erp.page.products", "impact:erp.products.new-dialog.scan", "impact:erp.products.find-by-code"]
 
 [[row]]
 id = "erp.desk.pearnly-purchase"
@@ -911,8 +911,8 @@ channel = "desk"
 ends = ["desktop", "mobile"]
 kind = "nav-page"
 anchor = "nav:erp:pearnly-stock-card"
-where = "侧栏「pearnly-stock-card」"
-tests = ["flow:erp.stock-card", "impact:erp.page.stock-card"]
+where = "侧栏「pearnly-stock-card」（二级页明细整行点开来源单据，期初 / 合计行不可点，12-12）"
+tests = ["flow:erp.stock-card", "impact:erp.page.stock-card", "unit:tests/test_erp_stock_sources.py", "unit:tests/test-stock-open-source.cjs"]
 cc = ["erp_stock_card_export"]
 
 [[row]]

@@ -306,7 +306,9 @@
 			});
 			dialog.$wrapper.find(".modal-dialog").addClass("modal-xl");
 			const query = () => ({ product: item.name, status: dialog.get_value("status") || "", q: dialog.get_value("q") || "" });
+			// 已售 / 已出库的台整行点开出库那张单（服务端给的目标，读不到的不给；在库的台没有，12-12）
 			const units = p.list({ page, container: dialog.fields_dict.units.$wrapper, compact_columns: true, selectable: false, doctype: "ERP Serial No",
+				on_open: row => (row.open ? p.open_source(row.open) : undefined),
 				load: async ({ start, page_length }) => {
 					const [items, total] = await Promise.all([
 						p.call(SERIALS + "api_list_units", { ...query(), start, limit: page_length }),

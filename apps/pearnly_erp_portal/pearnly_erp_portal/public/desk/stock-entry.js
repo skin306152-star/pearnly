@@ -20,7 +20,9 @@
 (() => {
 	const p = frappe.pearnly;
 
-	p.stockEntry = async (page, t, direction, wrapper) => {
+	// 一个方向的整套页面（列表 / 弹窗 / 二级页）。`view`：只要它的只读查看窗（流水里点开单据，`p.stock_entry_view`）——
+	// 不出提交、作废、删草稿、加附件。
+	function entry_kit(page, t, direction, view = false) {
 		const api = "pearnly_erp_portal.inventory.api.";
 		// 页面名与注册名一致（`pearnly_stock_in.js` / `pearnly_stock_out.js` / `pearnly_stock_transfer.js`）。
 		const transfer = direction === "transfer";
@@ -31,7 +33,7 @@
 		// 预填本人上次选的仓（`warehouses.prefill` 的单据类型）
 		const prefill_kind = transfer ? "transfer" : `stock_${direction}`;
 		const SECOND = "new";
-		const canWrite = frappe.model.can_write("ERP Stock Entry");
+		const canWrite = !view && frappe.model.can_write("ERP Stock Entry");
 		const url = (...parts) => p.subroute(root, ...parts);
 		const title_new = () => t({ in: "trade.newIn", out: "trade.newOut", transfer: "trade.newTransfer",
 			adjust: "trade.newAdjust" }[direction]);
@@ -284,10 +286,10 @@
 
 		// ── 弹窗：新建 / 查看 / 提交 ─────────────────────────────────────────────
 
-		async function editor(name) {
-			const doc = name ? await p.call(api + "api_get_stock_entry", { name }) : {};
+		async function editor(name, loaded = null) {
+			const doc = loaded || (name ? await p.call(api + "api_get_stock_entry", { name }) : {});
 			// 草稿（含老数据留下的、盘点生成的物料调整单）可以提交；已提交/已作废只能看。盘点生成的调整单盘点员也能提交（服务端同判）
-			const can_write = canWrite || Boolean(doc.stock_count && frappe.model.can_write("ERP Stock Count"));
+			const can_write = canWrite || Boolean(!view && doc.stock_count && frappe.model.can_write("ERP Stock Count"));
 			const editable = can_write && (!name || doc.status === "draft");
 			const defaults = await p.place.defaults(prefill_kind);
 			if (editable && transfer && !doc.warehouse) doc.warehouse = defaults.warehouse;
@@ -423,7 +425,31 @@
 			await open_new(current);
 		}
 
+		return { root, render, editor };
+	}
+
+	p.stockEntry = async (page, t, direction, wrapper) => {
+		const { root, render } = entry_kit(page, t, direction);
 		const show = p.routed_page({ wrapper, root, render });
 		await show();
+	};
+
+	// 只读查看一张出入库 / 调拨 / 物料调整单（叠在当前弹窗上，关掉回到原处）：库存流水里点开单据用（`p.open_source`，12-12）。
+	// 方向按这张单自己的；盘点生成的历史 AD 单方向是 in / out，照入库 / 出库的样子看。
+	p.stock_entry_view = async name => {
+		const doc = await p.call("pearnly_erp_portal.inventory.api.api_get_stock_entry", { name });
+		const t = await p.trade.texts();
+		await entry_kit(cur_page?.page?.page, t, doc.direction, true).editor(name, doc);
+	};
+
+	// 流水 / 按台记录里一行的来源单据（服务端 `inventory.sources` 给的 `{doctype, name}`；读不到的单服务端不给）：
+	// 出入库单、收银小票叠只读查看窗；采购单、销售单是整页，新标签打开，当前弹窗不丢。
+	const SOURCE_PAGES = { "Purchase Document": "pearnly-purchase", "ERP Sales Document": "pearnly-sales" };
+	p.open_source = async target => {
+		if (!target?.name) return;
+		const root = SOURCE_PAGES[target.doctype];
+		if (root) { window.open(p.subroute(root, target.name), "_blank", "noopener"); return; }
+		if (target.doctype === "ERP Sale") { await p.trade.receipt_view(target.name, await p.trade.texts(), {}); return; }
+		if (target.doctype === "ERP Stock Entry") await p.stock_entry_view(target.name);
 	};
 })();

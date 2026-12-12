@@ -58,6 +58,7 @@ class OpeningReport(unittest.TestCase):
         products.categories = load("pearnly_erp_portal.products.categories", DOMAIN.parent / "products/categories.py")
         self.product_specs = {}
         inventory.card_rows = load("pearnly_erp_portal.inventory.card_rows", DOMAIN / "card_rows.py")
+        inventory.sources = SimpleNamespace(targets=lambda pairs: {})  # 每行点开的单另有 test_erp_stock_sources（12-12）
         self.report = load("opening_report_service", DOMAIN / "report.py")
         # 分组求和在库里由 frappe.qb 的 CASE 查询做（实验栈 30 万行核对过）；这里换成按逐笔流水独立算的对照实现
         self.report._position_sums = self.position_sums
