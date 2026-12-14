@@ -275,35 +275,129 @@
 | ERP 网页销售 / 采购单 | 识别后同税号几个档不挂（不挑名称相同 / 最近用过） | 原生 Link | 提交前已有对方档题 | `api.answer` 落 doc 键 | 挂档已做；**留空聚焦未做** |
 | 记住的选择 | — | 类别名按方向「客户编号 / 供应商编号」；ERP 不露内部键 | 多档不再产生记录；旧 00000 记录仍列（可删、不生效） | — | 已做 |
 
-### 13.3 每个入口这道题出现在第几步（CC 卡按组排：账套 / 方向类 → 采购或销售组（对方档排本组第一）→ 存货 → 服务 → 付款）
+### 13.3 每个入口这道题出现在第几步（定稿，施工后；截图见 §15.4）
+
+顺序与 CC 卡同一套：账套组（账套、方向、录不录）→ 采购 / 销售组第一题「客户编号 / 供应商编号」→ 存货 / 物料与仓库 → 服务 → 付款。
 
 | 入口 | 之前 | 这道题 | 之后 |
 | --- | --- | --- | --- |
-| CC 引导（Cowork / ERP） | 识别；账套、方向、录不录（账套组） | 采购 / 销售组第一题 | 抵不抵进项、存货对照、仓库、科目、付款 |
-| 代录预选卡 | 同上 | 同上 | 同上 |
-| LINE | 识别；Cowork 先问存货对照、ERP 先问物料与仓库（现状） | 写账前置判定里采购 / 销售组第一题 | 其余判定题，出卡 |
-| Cowork 网页 | 复核表单（现状无这一格）→ 点「提交」 | 提交时对话框（兜底） | 推送 |
-| ERP 网页 | 识别带出单据（客户栏现在会自动挂一个本地档，见 13.4） | 提交前对方档题（原生对话框） | 写账 |
+| CC 引导（Cowork / ERP） | 识别；账套组（已定的列在「已定」里） | 待答题的第 1 题起；一批几组就几题（每组一题，没读出编号的另一题） | 存货对照、仓库、科目、付款 |
+| 代录开始前预选卡 | 同上 | 同上（题目「客户编号 · 单号… · 对方 · 编号」，选项「代码 · 名称」，不预选） | 同上 |
+| LINE（Cowork / ERP） | 识别；账套（没定时） | 第 1 题（账套之后），≤12 个按钮，超出打字只在候选里找 | 存货对照（Cowork）/ 物料与仓库（ERP）→ 其余判定题 → 出卡 |
+| Cowork 网页录入工作台 | 复核表单「对方」一块：名称、地址 · 税号、分店号 | 分店号下面一格「客户编号 / 供应商编号」（原生 Select，必填，第一次选同组一起记，之后改只改这一张） | 提交对话框兜底（列还差哪几组）→ 推送 |
+| ERP 网页销售 / 采购单 | 识别带出单据 / LINE 卡片「编辑」打开 | 客户 / 供应商栏本身：留空、必填、聚焦，下拉按税号列出那几个档 | 其余栏位 → 提交 → 写账 |
 
-### 13.4 未做（上下文与实验栈所限，交接）
+### 13.4 未做（交接时）→ 现状
 
-1. **Cowork 复核表单加「客户编号 / 供应商编号」一格**（`public/desk/intake-upload.js` 复核表单对方那一块）：原生 Select / Link，同税号多档时必填、空着醒目、同组一次应用（沿用表单批量设置），提交对话框只兜底并列出还差哪几组。需要一个接口给这张票的候选（`choices_view` 的 party 题已带 options 与 `record_subject`，可直接用）。
-2. **ERP 识别单客户栏留空并聚焦**：现在识别单提交时 `sales/entry._buyer` 在认不出时自动建一个不挂码的本地客户档（`unlinked_party` / 新建），所以客户栏不是空的；要做到「留空聚焦」需改成同税号多档时不自动建、表单打开时聚焦到客户栏，涉及识别建单与表单脚本。
-3. **LINE 把这道题排在存货 / 物料追问之前**：两产品的 LINE 流程先问存货对照（Cowork `line.items`）/ 物料与仓库（ERP `integrations` 的 `erp_item`），再进共用出题器；要把对方档挪到最前需改两产品的 LINE 流程顺序。
-4. 四个入口的真截图：等实验栈空位。
-5. 审查第 4 条（对方资料从未报上来时提示用「读取科目表」那句）：改已有文案，待定。
+1. Cowork 复核表单「客户编号 / 供应商编号」一格：前窗口已做（`d3cf37efa`）。
+2. ERP 识别单客户栏留空并聚焦：已做（§15.1）。
+3. LINE 先问这道题：已做（§15.2）。
+4. 四个入口的截图：CC 两处、LINE 模拟已出；两处网页暂为静态示意，等实验栈（§15.4）。
+5. 审查第 4 条（对方资料从未报上来时提示用「读取科目表」那句）：改已有文案，仍待用户定（主会话）。
 
-## 14. 文案清单（check-copy --report，本任务部分；基线为 main，其余行属第二车）
+## 14. 文案清单（`check-copy --base 278211ac0 --report`，本任务全部；基线是第二车拼车头）
 
-新增 6 · 改动 0（原词条文字没改，按方向新增键；copy-approved.tsv 无需登记）。
+新增 8 · 改动 0 · 删除 0 · 拦截 0（原词条文字没改，按方向新增键；`copy-approved.tsv` 无需登记）。
 
 | 来源·键 | 中文 | English | ไทย | 日本語 |
 |---|---|---|---|---|
 | assistant·COMPANY.kind.party_purchase | 供应商编号 | Supplier Code | รหัสผู้จำหน่าย | 仕入先コード |
 | assistant·COMPANY.kind.party_sales | 客户编号 | Customer Code | รหัสลูกค้า | 顧客コード |
+| assistant·OPERATOR.precheck.kind.customer_code | 客户编号 | Customer Code | รหัสลูกค้า | 顧客コード |
+| assistant·OPERATOR.precheck.kind.supplier_code | 供应商编号 | Supplier Code | รหัสผู้จำหน่าย | 仕入先コード |
 | pearnly_core·guide.q.customer | 客户编号 | Customer Code | รหัสลูกค้า | 顧客コード |
 | pearnly_core·guide.q.supplier | 供应商编号 | Supplier Code | รหัสผู้จำหน่าย | 仕入先コード |
 | pearnly_cowork·cowork.choice.customer | 客户编号 | Customer Code | รหัสลูกค้า | 顧客コード |
 | pearnly_cowork·cowork.choice.supplier | 供应商编号 | Supplier Code | รหัสผู้จำหน่าย | 仕入先コード |
 
-旧键仍在词条表：`guide.q.party`「对方」、`cowork.choice.party`「Express 对应档案」（代码已无调用）；`co.kind.party`「对方档」仍用于待处理页按类名显示与没带方向的旧行。
+旧键仍在词条表：`guide.q.party`「对方」、`cowork.choice.party`「Express 对应档案」（代码已无调用）；`co.kind.party`「对方档」仍用于待处理页按类名显示与没带方向的旧行；
+`OPERATOR.precheck.kind.customer / supplier`「客户 / 供应商」仍用于别处的类名。
+
+## 15. 续做（接手窗口，12-14 晚）
+
+基线：本分支 `19ebf959f`（前窗口最后一个提交）。前窗口 `c0838138c` 误把本窗口未完成的 15 个文件一并提交，已拆开重提：它那处 `service.py`
+单独为 `350265081`，其余按下面几项各自提交。未推送、未合入。
+
+### 15.1 ERP 网页：同税号几个档时客户 / 供应商栏留空、必填、聚焦（`0c1588b64`）
+
+| 处 | 改动 |
+| --- | --- |
+| `masters/selection.require_pick` | 新：同税号几个档（`several_by_tax`）时报「Several matches found … Please select a record.」（现有词条） |
+| `sales/entry`、`purchasing/entry` | `post(pick_party=)` → `_customer_key / _supplier_key(pick=)`：网页表单提交、栏空着、同税号几个档时拒，不再按税号建 / 用不挂码的本地档、不按名称认；选了照选的；一个档照旧 |
+| `sales/api`、`purchasing/api`、`integrations/api.api_submit_line_intake` | 网页三个提交入口传 `pick_party=True`；LINE 卡片「保存」也走 `intake.submit`，不传（LINE 里按记号出题，§13） |
+| `sales/recognition._customer` | 同税号几个档时不预选（分店号恰好对上一条也不选）；结果带 `party_several` |
+| `purchasing/recognition` | 结果带 `party_several`（采购识别本来就不预选供应商） |
+| `integrations/intake.open_for_edit` | LINE 卡片「编辑」打开：带 `party_several` |
+| `public/desk/entry-choice.js` | `require(on, tax)`：栏清空（不清票面带来的地址等）、原生 `reqd`、聚焦；栏空着时下拉按税号查（同一份 `api_choices` / `link_search`，服务端分页） |
+| `sales-form.js`、`purchase-form.js` | 识别后、LINE 卡片「编辑」打开后调 `require` |
+
+同类核对：
+
+| 同类 | 结论 |
+| --- | --- |
+| 销售客户 / 采购供应商 | 一起改，同一个 `require_pick` |
+| ERP 网页新建识别 / LINE 卡片「编辑」提交 / 草稿再提交 | 都走 `pick_party=True` |
+| ERP LINE 卡片「保存」、CC 收单（`submit_chat`）、代录 | 不走网页必选：用不挂码本地档 + 写账时按记号出题（§13.1），答案逐张记；审查后（`7c45ebad2`）同税号几个档时分店号恰好对上一条也不挂它、账套里同税号 + 分店唯一的那条也不认领（以前会静默挂上、写账不再问） |
+| 收银、收款 | 不涉及（收银散客；收款选的是已有客户） |
+| Cowork 网页 | 前窗口已做表单一格（`d3cf37efa`），口径一致 |
+
+### 15.2 LINE：先问账套组与「客户编号 / 供应商编号」，再问存货 / 物料，再其余（`51aeb134e`）
+
+| 处 | 改动 |
+| --- | --- |
+| 共用出题器 `write_precheck/line_ask` | `enqueue(head=True)`：只出账套组 + 对方档（含新建对方那一题）；`enqueue(asked=…)`：整份判定时跳过前一段已答的；问完摘要带 `head` |
+| Cowork `line/ask.py` | 新段 `PARTY`：`_party` 先问开头这段，问完 `_rest`（存货对照 → 整份判定）；开头这段判定出错照旧：存货照问、之后直接出卡，只记一次日志 |
+| ERP `integrations/line_questions.py` | `_head` 先问开头这段，问完记已答键（会话 `HEAD`，随 `KEPT` 保留）→ `_items`（物料与仓库）→ `_precheck(asked=…)` |
+
+同类核对：CC 卡、代录卡本来就是这个顺序（判定分组排序）；LINE 两产品现已一致。≤12 按钮、超出打字只在候选里找不变。
+
+### 15.3 代录预选卡题目名（`458a2732c`）
+
+代录卡的对方档题原来叫「客户 / 供应商」，引导卡已是「客户编号 / 供应商编号」：新增 `OPERATOR.precheck.kind.customer_code / supplier_code`
+（四语同已认可的词），`ask-shared.kindName` 用它。原键文字没改。示例页 `kit/party.tsx`（`?page=party&card=guide|operator&state=one|mixed`，只在开发服务器）。
+
+### 15.4 截图与「出现在第几步」
+
+文件在 `~/pearnly-devtools/party-file-choice-1214/shots/`（不进仓库，数据都是占位值）：
+
+| 入口 | 状态 1：一批只有一种客户编号 | 状态 2：两种编号 + 没读出的 | 位置 | 来源 |
+| --- | --- | --- | --- | --- |
+| CC 引导卡 | `10-…第1题客户编号.png`（第 1 项，共 3 项；账套在「已定」） | `11-…第1题C-0017.png`、`12-…第3题没读出编号单独一题.png`、`13-…第4题才到存货.png`（共 5 项：三题客户编号 → 存货 → 付款） | 账套之后第一题 | 真组件（CC 示例页） |
+| 代录开始前预选卡 | `14-代录预选卡-状态1一种编号.jpg`（第 1 项，共 3 项） | `15/16/17-…`（C-0017、C-0023、没读出编号三题，共 5 项） | 同上 | 真组件（CC 示例页） |
+| LINE | `20-LINE模拟-状态1…png`：客户编号 → 存货 → 付款 → 结果卡 | `21-LINE模拟-状态2…png`：另一编号、没读出、超 12 个打字找 | 识别后第一题 | 模拟：Cowork LINE 真流程代码跑出的消息原样（判定替身），外观仿 LINE；非真机 |
+| Cowork 网页复核表单 / ERP 网页销售单 | `30-静态示意-…png` 上两块 | `30-…` 下两块 | 见 §13.3 | **静态示意**（本机实验栈未起，按代码字段位置画） |
+
+### 15.5 要从真实入口补验的（需排实验栈 / 测试机 / 真机，主会话排）
+
+1. 同税号两个以上客户档的测试账套（档名带「(สาขา-…)」、分店号都空），传带客户编号的销售票：CC 引导（Cowork、ERP）出「客户编号」题、选了配到所选的档。
+2. 同一批混两种编号：分成两题；没读出编号的票单独一题；单个档不出题。
+3. 无人在场入口（文件夹任务、定时任务、Cowork 自动推）遇到这类票：停在待处理。
+4. ERP 网页销售单：识别后客户栏空、必填、聚焦，下拉是同税号那几个档；不选提交被拦；选了写账不再问。采购单同样走一遍；LINE 卡片「编辑」打开同样。
+5. Cowork 录入工作台：复核表单那一格必填，第一次选同组一起记，提交对话框只列还差的组。
+6. LINE（Cowork、ERP）：识别后第一题就是客户编号（账套没定时账套在前），再存货 / 物料，再其余；超过 12 个打字只在候选里找。
+   产品地图要三条真机记录：`cowork.line.postback.precheck`、`erp.line.postback.precheck`、`erp.line.postback.erp_item`（只能真机）。
+7. 共用件影响清单 64 个入口（`impact-278211ac0.md`，在交接目录）逐个填「通过 / 不通过 / 没测到」。
+8. 依赖识别第三车读出票面客户编号 / 分店原文；没上之前多数票落在「没读出」那一题（安全、多问）。
+
+### 15.5b 代码审查（medium，`19ebf959f..7c45ebad2`）
+
+5 条：① LINE / CC 提交按分店号唯一命中仍静默挂上其中一档（既有问题，已修 `7c45ebad2`）；② ERP LINE 会话开头那段已答键在取消时不清（已修）；
+③ 销售识别判多档缺公司守卫（已修）；④ Cowork LINE 每张票判定跑两遍（开头一段 + 整份），一批多张时多花判定时间（没改：判定是只读、单张毫秒级，
+要省得改判定接口，另列）；⑤ ERP 开头那段判定出错路径没测试（已补）。
+
+### 15.6 本地检查（最终头 `970067fee`，本机）
+
+| 检查 | 结果 |
+| --- | --- |
+| 本地全闸门（照 development.yml） | 323 过、2 不过：`test-dms-editor-snapshot`（本机 frontend 没装依赖，与本改动无关，前一轮同样）；`check-product-map`（缺 3 条 LINE 真机记录，见 §15.5 第 6 条，只能真机） |
+| 候选离线（生产镜像 + 本分支五个 App 源码） | 通过（LANE EXIT 0，276 秒） |
+| `check-architecture` | 通过（0 违规） |
+| `check-copy --report` | 新增 8、改动 0、拦截 0（§14） |
+| `check-impact --base 278211ac0` | 登记对齐（补登 `purchasing/recognition.py` 为 `erp.entry.choices` 的文件）；64 个入口待实测 |
+| `check-unbounded-queries` | 通过 |
+| 流程用例覆盖 | 通过；涉及 53 条流程（cc.operator、cowork.cc.guide.*、cowork.intake.*、erp.cc.operator.intake*、erp.purchase.*、erp.sales.* 等），**没跑**：要本机实验栈，按规矩先问主会话排 |
+| code-review（medium） | 5 条，4 条已修、1 条（性能）不改，见 §15.5b |
+
+改了口径的旧断言（都在断言旁写了原因）：`test_cowork_account_suggest` / `test_cowork_da_automation` / `test_cowork_sales_income_default` /
+`test_cowork_abb_vat_included` 配置替身补「对方资料已读回」；`test_da_replay` 同税号两个档不再凭记忆成 A；`test_cc_ask`、`test_cc_operator`、
+`test_cowork_line_ask` 选项「代码 · 名称」与题目名「客户编号 / 供应商编号」。
