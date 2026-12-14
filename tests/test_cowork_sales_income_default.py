@@ -27,7 +27,7 @@ CHART = [{"code": "4100-01", "name": "รายได้จากการขา
          {"code": "5100-01", "name": "ค่าเช่า", "type": "5"},
          {"code": "11-02-01-00", "name": "ลูกหนี้การค้า", "type": "1"}]
 CONFIG = {"account_set": da.BOOK, "revenue_acc": "4900-00", "vat_output_acc": "2150-00", "ar_acc": "11-02-01-00",
-          "reported_accounts": CHART}
+          "reported_accounts": CHART, "reported_customers": []}  # 对方资料已读回（12-14 起从未读回整批等主档，这组不测这个）
 CUSTOMER = "0105551234567"
 
 
@@ -66,7 +66,7 @@ class TaskForm(unittest.TestCase):
     def test_saving_a_sales_task_accepts_only_an_income_account(self):
         case = harness.SaveMrerpTask()
         rules, saved, masters = case._rules("express")
-        masters.return_value = {"reported_accounts": CHART}
+        masters.return_value = {"reported_accounts": CHART, "reported_customers": []}
         values = case.values(direction="sales", posting_kind="service")
         rules.save(json.dumps({**values, "defaults": {"account": "4100-01"}}))
         self.assertEqual(json.loads(saved[-1]["defaults_json"]), {"account": "4100-01"})
@@ -121,7 +121,7 @@ class Push(unittest.TestCase):
 
     def test_purchases_keep_the_expense_account_rules(self):
         fields = da._fields()
-        config = {"reported_accounts": [{"code": "5310-01"}]}
+        config = {"reported_accounts": [{"code": "5310-01"}], "reported_suppliers": [], "reported_customers": []}
         decision, _ = decide_rules.decide(fields, direction="purchase", posting_kind="service", config=config,
                                           remembered={}, fixed={"account": "5310-01"})
         self.assertEqual((decision["applied"]["account"], decision["applied"]["account_from"]), ("5310-01", "task_default"))
