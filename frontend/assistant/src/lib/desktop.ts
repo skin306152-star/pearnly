@@ -363,6 +363,29 @@ export function useConnectedSites(): string[] {
   return sites;
 }
 
+/** 这台电脑在本产品通道上连着的别的站点（`otherSite`，本机状态一变就重算）：对话页欢迎处的「此电脑连接的是 …」用。不在桌面端里、
+ *  不是 Cowork / ERP 页面时 site 是空串。 */
+export function useOtherSite(product: string | undefined): { api: Desktop | null; site: string } {
+  const [value, setValue] = useState<{ api: Desktop | null; site: string }>({ api: null, site: "" });
+  useEffect(() => {
+    if (product !== "cowork" && product !== "erp") return;
+    let alive = true;
+    let off = () => {};
+    void desktop().then((api) => {
+      if (!api || !alive) return;
+      const load = () =>
+        void api.state().then((state) => alive && setValue({ api, site: state && "members" in state ? otherSite(state, product) : "" }));
+      load();
+      off = api.onChanged(load);
+    });
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [product]);
+  return value;
+}
+
 /** 切到这台电脑连着的另一个站点的对话页（那边登录过就直接进，会话各站点各自保存在窗口里）。 */
 // map: switch-account
 export function openSite(site: string) {
