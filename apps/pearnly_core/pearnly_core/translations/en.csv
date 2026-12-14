@@ -240,6 +240,7 @@ Current account,Current account
 Current billing: pay as you go.,Current billing: pay as you go.
 Current password,Current password
 Current plan,Current plan
+Customer Code,Customer Code
 Customer Match,Customer Match
 Customer Name,Customer Name
 Customer master data,Customer master data
@@ -847,6 +848,7 @@ Suggested from past entries,Suggested from past entries
 Summary,Summary
 Supplier,Supplier
 Supplier / customer,Supplier / customer
+Supplier Code,Supplier Code
 Supplier Tax ID,Supplier Tax ID
 Supplier name,Supplier name
 Suppliers,Suppliers
@@ -1244,6 +1246,7 @@ guide.q.business_mismatch,{count} documents are {label}
 guide.q.cash_account,Cash account
 guide.q.cost_basis,Cost of goods sold
 guide.q.current_book,Account set
+guide.q.customer,Customer Code
 guide.q.department,Department
 guide.q.detail,Line items
 guide.q.direction,Type
@@ -1269,6 +1272,7 @@ guide.q.receipt,Receiving account
 guide.q.refund,Sales returns account
 guide.q.service_vat,Service VAT basis
 guide.q.stock_group,Stock account group
+guide.q.supplier,Supplier Code
 guide.q.unit,Unit
 guide.q.vat,Input VAT
 guide.q.vat_registered,VAT registered

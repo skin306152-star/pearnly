@@ -380,7 +380,9 @@
 	const CHOICE_VALUES = {payment: ["cash", "credit"], vat: ["claim", "expense"], service_vat: ["accrual", "cash_basis"]};
 
 	function choice_field(item, index, view) {
-		const label = [__(`cowork.choice.${item.kind}`), item.label].filter(Boolean).join(" · ");
+		// 对方档按方向叫 Express 的栏名「客户编号 / 供应商编号」（12-14 用户同意）
+		const kind = item.kind === "party" ? (String(item.subject || "").startsWith("sales|") ? "customer" : "supplier") : item.kind;
+		const label = [__(`cowork.choice.${kind}`), item.label].filter(Boolean).join(" · ");
 		// 默认值：写账规则给的当前值优先（同以前）；没有时用写账前置判定卡同一份预选（服务端共用分派 `preselect.propose` 给每题的
 		// ``preselect``，12-04：对方档、默认仓、收入科目等也有默认值）；费用科目的预选就是第一条建议（下面另有兜底）
 		const base = {fieldname: `c${index}`, label, reqd: 1, default: item.current || item.preselect?.value || undefined};

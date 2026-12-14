@@ -240,6 +240,7 @@ Current account,บัญชีปัจจุบัน
 Current billing: pay as you go.,ปัจจุบันคิดค่าบริการตามการใช้งาน
 Current password,รหัสผ่านปัจจุบัน
 Current plan,แพ็กเกจปัจจุบัน
+Customer Code,รหัสลูกค้า
 Customer Match,จับคู่ลูกค้า
 Customer Name,ชื่อลูกค้า
 Customer master data,ข้อมูลหลักของลูกค้า
@@ -849,6 +850,7 @@ Suggested from past entries,แนะนำจากรายการที่�
 Summary,สรุป
 Supplier,ผู้จำหน่าย
 Supplier / customer,ผู้จำหน่าย / ลูกค้า
+Supplier Code,รหัสผู้จำหน่าย
 Supplier Tax ID,เลขประจำตัวผู้เสียภาษีของผู้จำหน่าย
 Supplier name,ชื่อผู้จำหน่าย
 Suppliers,ผู้จำหน่าย
@@ -1246,6 +1248,7 @@ guide.q.business_mismatch,เอกสาร {count} ใบเป็น{label}
 guide.q.cash_account,บัญชีรับจ่ายเงิน
 guide.q.cost_basis,ต้นทุนขาย
 guide.q.current_book,ชุดบัญชี
+guide.q.customer,รหัสลูกค้า
 guide.q.department,แผนก
 guide.q.detail,รายการ
 guide.q.direction,ประเภท
@@ -1271,6 +1274,7 @@ guide.q.receipt,บัญชีรับเงิน
 guide.q.refund,บัญชีรับคืนสินค้า
 guide.q.service_vat,เกณฑ์ภาษีบริการ
 guide.q.stock_group,กลุ่มบัญชีสินค้าคงเหลือ
+guide.q.supplier,รหัสผู้จำหน่าย
 guide.q.unit,หน่วย
 guide.q.vat,ภาษีซื้อ
 guide.q.vat_registered,จดทะเบียนภาษีมูลค่าเพิ่ม

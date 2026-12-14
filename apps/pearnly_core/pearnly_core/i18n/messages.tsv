@@ -1068,6 +1068,8 @@ Payment	付款方式	การชำระเงิน	支払方法	guide.q.paym
 Input VAT	进项税	ภาษีซื้อ	仮払消費税	guide.q.vat
 Account	科目	รหัสบัญชี	勘定科目	guide.q.account
 Counterparty	对方	คู่ค้า	取引先	guide.q.party
+Customer Code	客户编号	รหัสลูกค้า	顧客コード	guide.q.customer
+Supplier Code	供应商编号	รหัสผู้จำหน่าย	仕入先コード	guide.q.supplier
 New counterparty	新建对方	คู่ค้าใหม่	新規取引先	guide.q.new_party
 Product	物料	สินค้า	商品	guide.q.item
 New product	新物料	สินค้าใหม่	新規商品	guide.q.new_item

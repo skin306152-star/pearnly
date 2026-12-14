@@ -576,6 +576,7 @@ Custom Fields,カスタム項目
 Custom fields,カスタムフィールド
 Custom fields saved,カスタムフィールドを保存しました
 Customer,顧客
+Customer Code,顧客コード
 Customer type,顧客区分
 Cyan,水色
 Daily,毎日
@@ -1780,6 +1781,7 @@ Suggested,候補
 Summary,概要
 Summary Json,集計情報
 Summary table import,集計表の取り込み
+Supplier Code,仕入先コード
 Supplier type,仕入先区分
 Surcharge,加算金
 Suspected misreading on these VAT report pages; lines not agreeing with the ledger: {0}. Check against the original.,次の税務報告のページは読み取り誤りの疑いがあり、元帳と一致しない行数は {0} です。原本と照合してください。
@@ -2423,6 +2425,7 @@ cowork.choice.cash,現金仕入
 cowork.choice.cash_basis,現金主義
 cowork.choice.claim,仕入税額控除する
 cowork.choice.credit,掛仕入
+cowork.choice.customer,顧客コード
 cowork.choice.department,部門
 cowork.choice.expense,控除せず費用に含める
 cowork.choice.expenseLine,経費に計上
@@ -2435,6 +2438,7 @@ cowork.choice.payment,支払方法
 cowork.choice.receipt,入金勘定
 cowork.choice.service_vat,サービスの仮払付加価値税
 cowork.choice.subject_missing,記憶する対象がありません
+cowork.choice.supplier,仕入先コード
 cowork.choice.task_default,この項目は定期タスクの既定の処理で決まっています。定期タスクで変更してください
 cowork.choice.title,この会計データで一度だけ選択
 cowork.choice.vat,この領収書の税額
