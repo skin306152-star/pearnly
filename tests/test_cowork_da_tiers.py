@@ -1967,9 +1967,11 @@ class ChoiceChanges(unittest.TestCase):
         fields = {field["fieldname"]: field for field in meta["fields"]}
         self.assertEqual(meta["name"], "Cowork Express Choice Change")
         self.assertTrue(all(field.get("read_only") for field in meta["fields"]))
-        self.assertEqual(fields["kind"]["options"].split("\n"), list(auto.OVERRIDE_KINDS))
+        # R1 读的两类之外加 party：同税号几个档删旧对方档记忆 / 规则时记一行（来源 several，12-14）；R1 不读它
+        self.assertEqual(fields["kind"]["options"].split("\n"), [*auto.OVERRIDE_KINDS, "party"])
+        self.assertEqual(fields["source"]["options"].split("\n"), ["choice", "rule", "several"])
         self.assertEqual((fields["old_value"]["length"], fields["new_value"]["length"]), (60, 60))
-        self.assertEqual(meta.get("modified"), "2026-10-27 15:00:00.000000")  # 10-27 内部表去掉 All / Guest 读
+        self.assertEqual(meta.get("modified"), "2026-12-14 21:00:00.000000")  # 12-14 加 party / several
         controller = (folder / "cowork_express_choice_change.py").read_text(encoding="utf-8")
         for hook in ("check_permission", "before_validate", "on_trash", "before_rename", "on_doctype_update"):
             self.assertIn(f"def {hook}", controller)

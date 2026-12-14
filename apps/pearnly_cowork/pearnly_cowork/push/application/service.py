@@ -500,6 +500,7 @@ def _decisions(connection, account_set, flat, fields, direction, posting_kind, c
         borrow=lambda remembered, receipts: _borrow_receipts(remembered, connection, siblings, receipts, config),
         settle=lambda needed: _settled_account(needed, connection, account_set, fields, config, fixed))
     applied = decision["applied"]
+    _forget_several(connection, account_set, fields, direction, config, company)
     if refused in choice_rules.PARTY_REFUSALS:
         # 上次 CC 桌面版以对方档拒写（疑似重复 / 分店认不准）：这一轮没问对方档就补出这一题，人当场选已有档或确认新建（12-05）
         question = choice_rules.refused_party_question(fields, direction, config, applied, decision["needed"])
@@ -518,6 +519,19 @@ def _decisions(connection, account_set, flat, fields, direction, posting_kind, c
         # 复核页这一行人选的仓：按这一行（同存货对照的键）记下，同一家同一样东西下回照它；整笔回滚的「只看」不落
         choice_store.record(connection, account_set, choice_rules.LOCATION, subject, picked["value"], picked["label"])
     return decision
+
+
+def _forget_several(connection, account_set, fields, direction, config, company) -> None:
+    """这张票的对方在这份账套同税号有几个档（`choices.several_party_rows`）：这份账套的旧对方档记忆与这家公司适用的旧对方档规则
+    同一事务删掉（12-14 用户：新的压住旧的，旧的直接删；判定本来就不用它们）。推送准备整笔回滚的「只看」里删了也一起回滚，
+    主档读回与迁移补丁另会删。push 域不导入 companies：规则经钩子删。"""
+    side = "buyer" if direction == "sales" else "seller"
+    if len(choice_rules.several_party_rows(config, direction, fields.get(f"{side}_tax"))) < 2:
+        return
+    choice_store.forget_several(connection, account_set, config)
+    if company and company.get("company"):
+        for path in frappe.get_hooks("cowork_push_company_rules_several") or []:
+            frappe.get_attr(path)(company["company"], company.get("branch") or "", config, connection, account_set)
 
 
 def _refused(doc) -> str:

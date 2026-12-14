@@ -8,7 +8,7 @@
  "owner": "Administrator",
  "modified_by": "Administrator",
  "creation": "2026-10-18 12:00:00.000000",
- "modified": "2026-10-27 15:00:00.000000",
+ "modified": "2026-12-14 21:00:00.000000",
  "sort_field": "changed_at",
  "sort_order": "DESC",
  "actions": [],
@@ -46,7 +46,7 @@
    "fieldname": "kind",
    "label": "Kind",
    "fieldtype": "Select",
-   "options": "account\npayment",
+   "options": "account\npayment\nparty",
    "read_only": 1,
    "reqd": 1
   },
@@ -76,7 +76,7 @@
    "fieldname": "source",
    "label": "Source",
    "fieldtype": "Select",
-   "options": "choice\nrule",
+   "options": "choice\nrule\nseveral",
    "read_only": 1
   },
   {

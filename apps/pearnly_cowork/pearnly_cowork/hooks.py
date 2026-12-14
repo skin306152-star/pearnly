@@ -632,6 +632,10 @@ cowork_company_month_readback = ["pearnly_cowork.readback.service.month_status"]
 # 推送准备的公司规则（第 2 期统一客户规则）：这份账套所属公司的规则垫在账套记忆之下（`push/application/service.py` 的
 # `_decisions`）；按目录这一行的身份直接查公司、不缓存。push 域不导入 companies（companies 依赖 push）。
 cowork_push_company_choices = ["pearnly_cowork.companies.rules.for_push"]
+# 同税号几个对方档（12-14 用户：新的压住旧的，旧的直接删）：推送准备遇到时删掉这家公司适用于这份账套的旧对方档规则
+# （`companies.rules.several_for_push`）；电脑读回主档后删这份账套的旧对方档记忆（`push.choices.masters_read`，connections 不导入 push）。
+cowork_push_company_rules_several = ["pearnly_cowork.companies.rules.several_for_push"]
+cowork_account_masters_read = ["pearnly_cowork.push.choices.masters_read"]
 # 自动推送档位（数字会计员第 3 期第 3、5 条）：这份账套所属公司此刻的档位与最近一次合格回读覆盖的期间；按这张单日期该推往哪份
 # 账套（T1 同一判据，自动推前的核对用）。push 域不导入 companies；取不到按 L0、按「选不出」。
 cowork_push_company_tier = ["pearnly_cowork.companies.automation.tier_for_push"]

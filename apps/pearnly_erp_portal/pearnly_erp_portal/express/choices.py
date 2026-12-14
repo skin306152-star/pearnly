@@ -214,6 +214,25 @@ def forget(company, name) -> bool:
     return True
 
 
+SEVERAL_MAX = 2000  # 一次最多看这家公司几条长期对方档记忆
+
+
+def forget_several(company, config) -> int:
+    """这份账套主档（``config``：``reported_customers`` / ``reported_suppliers``）里同税号有几个对方档的那些对方，删掉这家公司
+    记过的长期对方档记忆（12-14 用户：新的压住旧的，旧的直接删）：只管一张票的答案（``|doc:``）不动，单档税号不动。经
+    ``frappe.delete_doc`` 删（留原生「已删除文档」记录）。主档读回落地时（`masters._land`）、写账准备遇到几个档时（`prepare`）、
+    迁移补丁时调用；同一事务。回删掉几条。"""
+    several = choice_rules.several_party_taxes(config)
+    if not company or not any(several.values()):
+        return 0
+    rows = frappe.get_all(CHOICE, filters={"company": company, "kind": "party", "subject": ["not like", PARTY_DOCUMENT_LIKE]},
+                          fields=["name", "subject"], limit_page_length=SEVERAL_MAX)
+    stale = [row.name for row in rows if choice_rules.stale_party_subject(row.subject, several)]
+    for name in stale:
+        frappe.delete_doc(CHOICE, name, ignore_permissions=True, force=True)
+    return len(stale)
+
+
 def operator_dialogs(company) -> dict:
     """这家公司答过的代录中途选择框 ``{指纹: 按钮原文}``（最近答的 50 个），交代录时带进载荷 ``operator.dialog_answers``。"""
     if not company:

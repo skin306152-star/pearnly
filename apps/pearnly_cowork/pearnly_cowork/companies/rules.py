@@ -21,7 +21,7 @@ from frappe.utils import now_datetime
 from pearnly_cowork.companies import identity
 from pearnly_cowork.companies.access import CHOICE, COMPANY, read, write
 from pearnly_cowork.push.express import company_choices
-from pearnly_core.express_rules.push.choices import KINDS
+from pearnly_core.express_rules.push.choices import KINDS, several_party_taxes, stale_party_subject
 from pearnly_core.account import names as person_names
 
 RULES_MAX = 500
@@ -113,6 +113,33 @@ def delete(company, name) -> dict:
     found = one(company, name)
     frappe.db.delete(CHOICE, {"name": found["id"]})
     return found
+
+
+def forget_several(company, branch, config, connection="", account_set="") -> int:
+    """这家公司适用于这份账套（全公司的与分店 ``branch`` 的）的对方档规则里，对方在这份账套主档（``config``）同税号有几个档的
+    （`choices.several_party_taxes`），删掉（12-14 用户：新的压住旧的，旧的直接删；单档税号的不动）。每删一条记一行改值记录
+    （`push.choices.log_several`，记在这份账套 ``connection`` / ``account_set`` 名下）。准备推送遇到几个档时（钩子
+    ``cowork_push_company_rules_several``）、迁移补丁时调用；同一事务。回删掉几条。"""
+    from pearnly_cowork.push import choices as express_choices
+
+    several = several_party_taxes(config)
+    if not company or not any(several.values()):
+        return 0
+    scope = company_choices.branch_of(branch) or ""
+    rows = frappe.get_all(CHOICE, filters={"company": company, "kind": "party"}, fields=["name", "subject", "value", "branch"],
+                          limit_page_length=RULES_MAX)
+    stale = [row for row in rows if company_choices.branch_of(row.branch) in ("", scope)
+             and stale_party_subject(row.subject, several)]
+    if stale:
+        frappe.db.delete(CHOICE, {"name": ["in", [row.name for row in stale]]})
+        for row in stale:
+            express_choices.log_several(connection, account_set, row.subject, row.value)
+    return len(stale)
+
+
+def several_for_push(company, branch, config, connection, account_set) -> int:
+    """钩子 ``cowork_push_company_rules_several``（推送准备遇到同税号几个档时）：同 :func:`forget_several`。"""
+    return forget_several(company, branch, config, connection, account_set)
 
 
 def forget_company(company) -> None:

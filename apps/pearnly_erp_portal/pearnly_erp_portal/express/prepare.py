@@ -237,6 +237,9 @@ def prepare(doc, company_row, ensure_masters):
                                     guided=assistant_guided.active(),  # CC 对话里判定与写入都按引导卡口径（引导式录入第 1 期）
                                     trace=trace)
     decided = _decided(decision["applied"], trace)
+    side = "buyer" if doc["direction"] == "sales" else "seller"
+    if len(choice_rules.several_party_rows(config, doc["direction"], pages[0]["fields"].get(f"{side}_tax"))) >= 2:
+        choices.forget_several(company_row["name"], config)  # 同税号几个档：旧的对方档记忆删掉（12-14）
     if decision.get("party_review"):
         decided["party_review"] = decision["party_review"]  # 同税号几个档时配到的那一个：卡上「已定」列出、可逐张改（12-14）
     if any(item["kind"] == "party" and item.get("unread") for item in decision["needed"]):

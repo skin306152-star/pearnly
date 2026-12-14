@@ -428,6 +428,10 @@ jobs:
         run: PYTHONPATH=apps/pearnly_core python3 tests/test_cowork_express_choices.py
       - name: Verify several Express parties with one tax ID are never guessed (asked once per printed customer code or branch, remembered, a document without one asked alone)
         run: PYTHONPATH=apps/pearnly_core python3 tests/test_party_marks.py
+      - name: Verify every source of the party goes through the one several-records gate (no memory, rule, spelling or branch picks among several records)
+        run: PYTHONPATH=apps/pearnly_core python3 tests/test_party_several_gate.py
+      - name: Verify old party memories and company rules of several records with one tax ID are deleted when found (masters read, push preparation, migration) and cannot be saved again
+        run: python3 tests/test_party_several_forget.py
       - name: Verify each purchase or sales line can be decided on its own (stock item, new stock item or expense) and mixed documents ask the expense account
         run: python3 tests/test_express_rules_line_choice.py
       - name: Verify the expense account is remembered by party and item name (a line's own beats the party's), split in the ledger, and recorded from the written payload for direct write and operator alike
