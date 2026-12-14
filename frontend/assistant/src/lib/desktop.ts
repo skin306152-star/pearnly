@@ -645,7 +645,8 @@ export async function connectComputer(api: Desktop, options: { replace?: number;
     if (found.status === "no_connection") return setLink({ kind: "no_connection" });
     if (found.status === "update_needed") return setLink({ kind: "update_needed" });
     if (found.status === "removed") return setLink({ kind: "removed" });
-    if (found.status === "exists") return setLink({ kind: "idle" });
+    // 改连本公司却没拿到新密钥：本站仍没有成员，算没连上（不回 idle，否则按钮原样回来像没反应）
+    if (found.status === "exists") return setLink(options.switchSite ? { kind: "failed", message: "" } : { kind: "idle" });
     // 只有新发的密钥才交给桌面端；服务端将来的其他状态不带密钥，绝不拿 undefined 去配对
     if (found.status !== "created" || !found.token) return setLink({ kind: "failed", message: "" });
     const paired = await api.call("pair", { code: `${found.token}@${location.host}`, switch: !!options.switchSite });
@@ -665,7 +666,7 @@ async function connectCore(api: Desktop, state: DesktopState, options: { switchS
   if (!("kind" in found) && found.status === "exists" && needsKey(state)) found = await registerCore(device, { rekey: true });
   if ("kind" in found) return setLink(found);
   if (found.status === "removed") return setLink({ kind: "removed" });
-  if (found.status === "exists") return setLink({ kind: "idle" });
+  if (found.status === "exists") return setLink(options.switchSite ? { kind: "failed", message: "" } : { kind: "idle" });
   if (found.status !== "created" || !found.token) return setLink({ kind: "failed", message: "" });
   const paired = await api.call("pair", { code: `${found.token}@${location.host}`, switch: !!options.switchSite });
   if (paired.other_site) return setLink({ kind: "other_site", site: paired.other_site });
