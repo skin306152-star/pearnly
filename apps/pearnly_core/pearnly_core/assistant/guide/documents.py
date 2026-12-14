@@ -394,7 +394,11 @@ def stage(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, 
     else:
         uploads = _call(guide_decl["uploads"], ctx, st["batches"]) or {}
         doc_ids = [str(item) for item in uploads.get("doc_ids") or () if item]
-        if uploads.get("wait") or not doc_ids:
+        if not uploads.get("wait") and not doc_ids:
+            # 交的文件都识别完了、一张能往下走的票都没有（都没识别成 / 读出来不是票据）：回到交文件，卡上照旧列每份的原因，
+            # 人可以换一份再交（12-14 实验栈：识别失败后卡片停在「识别中」，没有出口）
+            return {"stage": FILES, "uploads": uploads, "doc_ids": [], "held": [], "again": True}
+        if uploads.get("wait"):
             return {"stage": READING, "uploads": uploads, "doc_ids": doc_ids, "held": []}
     if st.get("only") is not None:
         doc_ids = [doc_id for doc_id in doc_ids if doc_id in set(st["only"])]   # 混批改投后这张卡留下的那几张
@@ -713,6 +717,9 @@ def view(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, A
 
         out["operator"] = guide_start.card_head(ctx, now["doc_ids"], operator)
     if now["stage"] == FILES:
+        if now.get("uploads"):
+            # 交过的都没识别成：每份的原因照旧列在卡上（页面识别那一行），下面接着交文件
+            out["uploads"] = {"files": [_with_reason(item) for item in now["uploads"].get("files") or ()], "wait": False}
         out["card"] = {"version": 2, "source": "documents", "ready": False, "decided": [],
                        "questions": [{"key": FILE_KEY, "input": "file", "rule": "always", "tier": "how", "required": True,
                                       "title_key": guide_decl["opening_key"]}]}
@@ -762,7 +769,8 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
     st = state(doc)
     if FILE_KEY in given:
         files = [str(item) for item in given.get(FILE_KEY) or () if item]
-        if not files or st["batches"]:
+        if not files or (st["batches"] and not stage(guide_decl, doc, ctx).get("again")):
+            # 已交过、还在识别或已往下走的不再收；交过的都没识别成的（:func:`stage` 的 ``again``）可以换一份再交
             return {"refused": {FILE_KEY: "not offered"}}
         if not str(ctx.get("company") or "").strip():
             # 对话还没有公司（12-03 #2：从单据页返回后新对话丢了公司）：不交识别。原来产品按站点当前公司兜底，照常识别、照常扣费，
@@ -778,7 +786,8 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
             text = next((reason for reason in reasons if reason), "")
             return {"refused": {FILE_KEY: {"code": "not accepted", "text": text} if text else "not accepted"},
                     "detail": made.get("refused") or {}}
-        _save_state(doc, {**st, "files": files, "batches": list(made["batches"]),
+        kept = {key: value for key, value in st.items() if key != "refused"}   # 换一份再交：上次那几份的拒收不留
+        _save_state(doc, {**kept, "files": files, "batches": list(made["batches"]),
                           **({"refused": made["refused"]} if made.get("refused") else {})})
         return {}
     now = stage(guide_decl, doc, ctx)

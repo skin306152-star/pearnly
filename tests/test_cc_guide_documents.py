@@ -307,6 +307,22 @@ class Walk(Base):
         [line] = found["uploads"]["files"]
         self.assertEqual((line["reason"], line["reason_text"]), ("not_available", "不可用"))
 
+    def test_when_nothing_was_read_the_card_goes_back_to_taking_files_with_each_reason(self):
+        # 12-14 实验栈：识别失败后卡片停在「识别中」，没有出口。交的都识别完了、一张能往下走的票都没有：回到交文件，原因照旧列，
+        # 可以换一份再交（换的那份替掉上次那几份）；还在读的照旧不收
+        ATTRS["app.uploads"] = lambda ctx, batches: {
+            "files": [{"batch": b, "state": "failed" if b == "B-F1" else "reading"} for b in batches],
+            "doc_ids": [], "wait": any(b != "B-F1" for b in batches)}
+        found = run.start("S1", "purchase")
+        found = run.answer(found["run"], {"documents": ["F1"]}, found["version"])
+        self.assertEqual(found["stage"], documents.FILES)
+        self.assertEqual([line["state"] for line in found["uploads"]["files"]], ["failed"])
+        self.assertEqual(found["card"]["questions"][0]["input"], "file")
+        found = run.answer(found["run"], {"documents": ["F2"]}, found["version"])
+        self.assertEqual(found["stage"], documents.READING)
+        self.assertEqual(json.loads(self.docs[found["run"]].documents)["batches"], ["B-F2"])
+        self.assertEqual(run.answer(found["run"], {"documents": ["F3"]}, found["version"])["outcome"], run.REFUSED)
+
     def test_a_long_list_question_shows_the_recommended_item_first_without_choosing_it(self):
         # 12-03 测试机：带搜索的大列表题（物料、科目）options 空，卡上只画「其他」，推荐的「新建」/ 推荐科目看不见
         self.items["I:1"] = [{"kind": "account", "subject": "purchase|fuel", "label": "Fuel", "options": [], "search": "accounts",

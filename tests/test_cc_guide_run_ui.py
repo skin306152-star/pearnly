@@ -37,7 +37,7 @@ import assert from "node:assert/strict";
 import { answeredOk, firstPosition, initialValue, isClosed, isWaiting, splitTotal, toSend, WAIT_TRIES, waitDelay,
   type GuideQuestion } from "@/lib/guide-run";
 import { menuOf, businessName, useBusiness } from "@/lib/business";
-import { guidePlacement, READING_TRIES } from "@/lib/guide-run";
+import { guidePlacement, READING_TRIES, waitsOnPerson, waitTries } from "@/lib/guide-run";
 import { NEAR_BOTTOM_PX, NearBottom, revealTop } from "@/lib/follow-scroll";
 
 const q = (input: string, extra: Partial<GuideQuestion> = {}): GuideQuestion =>
@@ -168,6 +168,16 @@ const reviewing = { run: "R", business: "purchase", status: "reviewing", version
 assert.equal(isWaiting({ ...reviewing, review: { rows: [], held: [], seen: "", ready: false, wait: true } } as any), true);
 assert.equal(isWaiting({ ...reviewing, review: { rows: [], held: [], seen: "", ready: false } } as any), false);
 assert.equal(READING_TRIES > WAIT_TRIES, true);
+// 要人处理的等待（CC 桌面版不在线读不了科目表，12-14 实验栈）：不转圈，但悄悄隔 30 秒再取、按长的那档，电脑上线后卡片自己变可写
+const offline = { rows: [], held: [], seen: "", ready: false, waiting: [{ reason: "waiting_for_computer", text: "CC 桌面版不在线", docs: ["D1"], wait: false }] };
+assert.equal(isWaiting({ ...reviewing, review: offline } as any), false);
+assert.equal(waitsOnPerson({ ...reviewing, review: offline } as any), true);
+assert.equal(waitTries({ ...reviewing, review: offline } as any), READING_TRIES);
+assert.equal(waitsOnPerson({ ...reviewing, review: { ...offline, waiting: [] } } as any), false);
+assert.equal(waitsOnPerson({ ...reviewing, status: "cancelled", review: offline } as any), false);
+// 识别中（多页文件读十来分钟）也按长的那档，不在页数还在涨时就停取
+assert.equal(waitTries({ ...reviewing, uploads: { wait: true, files: [] } } as any), READING_TRIES);
+assert.equal(waitTries({ ...reviewing, card: { questions: [q("amounts", { wait: true })], decided: [], ready: false } } as any), WAIT_TRIES);
 assert.equal(businessName("recon"), "对账");
 assert.equal(businessName("collection"), "Collection");
 assert.equal(businessName("unknown_biz"), "unknown_biz");
@@ -407,7 +417,12 @@ assert.equal(line({ wait: true, files: [{ batch: "B1", state: "reading", pages_d
 assert.equal(line({ wait: true, files: [{ batch: "B1", state: "reading" }] }), words.reading);
 assert.equal(line({ wait: true, files: [{ batch: "B1", state: "reading", pages_done: 5, page_count: 10 }, { batch: "B2", state: "done", documents: 3 }] }),
              `${words.readingPages(5, 10)} 1/2`);
-assert.equal(line({ wait: false, files: [{ batch: "B1", state: "done", documents: 4 }] }), `${words.read(4)} 1/1`);
+assert.equal(line({ wait: false, files: [{ batch: "B1", state: "done", documents: 4 }] }), words.read(4));
+// 一份 25 页读出 25 张：「已识别 25 张」，不带「1/1」（12-14 实验栈：显示成「已识别 1 张 1/1」）
+assert.equal(line({ wait: false, files: [{ batch: "B1", state: "done", documents: 25 }] }), words.read(25));
+assert.equal(line({ wait: false, files: [{ batch: "B1", state: "done", documents: 2 }, { batch: "B2", state: "done", documents: 3 }] }), words.read(5));
+// 全都没识别成（12-14 实验栈识别失败后卡停在「识别中」）：只列原因，不写「已识别 0 张」；卡回到交文件（服务端 stage files）
+assert.equal(line({ wait: false, files: [{ batch: "B1", state: "failed", reason_text: "读不了这份文件" }] }), "读不了这份文件");
 console.log(JSON.stringify({ allow: allow.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(), review: review.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 400) }));
 (globalThis as any).done();
 """

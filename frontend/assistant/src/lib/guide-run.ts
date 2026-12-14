@@ -224,6 +224,16 @@ export const isWaiting = (view: GuideView | null) =>
   !!view && !isClosed(view) && (!!view.card?.wait || !!view.card?.questions.some((q) => q.wait) || !!view.result?.wait || !!view.uploads?.wait ||
     (isDocReview(view.review) && !!view.review.wait));
 
+/** 复核卡上有要人处理才会好的等待（电脑没开、够不到账套……，服务端 ``review.waiting`` 里不带 wait 的那组）：不转圈，
+ *  但卡片隔一会儿悄悄再取一次（30 秒一次，最多 READING_TRIES 次），人把电脑打开、读到账套后卡片自己换成能写的那一版，不用重传
+ *  （12-14 实验栈：「CC 桌面版不在线，无法读取此账套的科目表」，写入灰着，原来要切走再切回才会变）。 */
+export const waitsOnPerson = (view: GuideView | null) =>
+  !!view && !isClosed(view) && isDocReview(view.review) && !view.review.wait && (view.review.waiting ?? []).length > 0;
+
+/** 再取的次数上限：识别中（多页文件读十来分钟）、复核里等读账套、等人处理都按长的那档；其余按 WAIT_TRIES。 */
+export const waitTries = (view: GuideView | null) =>
+  !!view?.uploads?.wait || (isDocReview(view?.review) && (!!view.review.wait || waitsOnPerson(view))) ? READING_TRIES : WAIT_TRIES;
+
 /** 一开始停在哪一题：有退回的停在第一道退回的题，否则第一道。 */
 export function firstPosition(questions: readonly GuideQuestion[], returned: GuideReturned | undefined): number {
   const at = questions.findIndex((q) => !!returned?.[q.key]);
