@@ -136,6 +136,10 @@ def _install():
         sys.modules[name] = types.ModuleType(name)
     leaf = {
         "pearnly_cowork.access.scope": dict(require_read=lambda: None, require=lambda feature: None),
+        # 「本公司」（`access.own_company`，12-14）：这里的用例没有公司主档，按工作空间税号兜底（同改前口径）
+        "pearnly_cowork.access.own_company": dict(
+            tax=lambda workspace, **k: (sys.modules["frappe"].db.get_value("Cowork Workspace", workspace, "tax_id") or "")
+            if workspace else ""),
         "pearnly_cowork.connections.api": dict(request_refresh=lambda *a: {},
                                                 ensure_account_masters=lambda *a: {"state": "ready"}),
         "pearnly_cowork.connections.service": dict(
@@ -629,9 +633,15 @@ class RecognitionWaitTests(unittest.TestCase):
     """识别完了 CC 不主动继续（用户 2026-11-06）：还没识别完的这次调用挂起（共用层 ``assistant.waits``），识别有结论时按原工具
     同一取数交回；进度是各份真实已读页数；识别结束的提醒按识别任务号找到等它的调用。"""
 
-    setUp = RecognizeAttachmentTests.setUp
     _attachment = RecognizeAttachmentTests._attachment
     _submit = RecognizeAttachmentTests._submit
+
+    def setUp(self):
+        RecognizeAttachmentTests.setUp(self)
+        # 本对话挂的公司（识别批次记公司，12-14）读会话表：这里的桩库不带会话行，按没挂公司
+        patcher = mock.patch.object(tools, "_filed_company", return_value="")
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def _states(self, **by_batch):
         """各份识别此刻的样子：{批次: (状态, 已读页, 共几页, 开始读了没有)}。"""

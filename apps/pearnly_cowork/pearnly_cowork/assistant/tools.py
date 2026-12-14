@@ -21,6 +21,7 @@ import frappe
 from frappe import _
 
 from pearnly_core.assistant import direct_push, projects, waits
+from pearnly_cowork.access import own_company
 from pearnly_cowork.access import scope
 from pearnly_cowork.connections import api as connections_api
 from pearnly_core.mrerp import needs as mrerp_needs
@@ -317,13 +318,14 @@ def _with_page(row, anchors=None) -> dict:
 
 
 def direction_anchors():
-    """判方向用的本方税号：``(工作空间, 连接, 账套) → (工作空间税号, 这份账套目录里的税号)``，一次列表 / 一批单内缓存。"""
+    """判方向用的本方税号：``(工作空间, 连接, 账套) → (本公司税号, 这份账套目录里的税号)``，一次列表 / 一批单内缓存。"""
     cache = {}
 
     def anchors(workspace, connection, account_set):
         key = (str(workspace or ""), str(connection or ""), _account_key(account_set))
         if key not in cache:
-            own = frappe.db.get_value("Cowork Workspace", key[0], "tax_id") if key[0] else ""
+            # 本方税号与推送、识别同一来源：这份账套所属公司的，归不到才用工作空间的（`access.own_company`，12-14）
+            own = own_company.tax(key[0], connection=key[1], account_set=account_set or "") if key[0] else ""
             cache[key] = (own if isinstance(own, str) else "", None)
         own, account = cache[key]
         if account is None and key[1] and account_set:
@@ -882,7 +884,7 @@ def _catalog_tax(connection, account_set) -> str:
 
 def _mrerp_direction(doc, connection, account_set) -> str:
     """这张票推进这份 MR.ERP 账套时的方向：票上声明的优先；没声明按推送同一套判据预判（`contracts.push.resolve_account_direction`：
-    工作空间税号，再按这家公司在 MR.ERP 登记的税号）。判不出是空串（这时两个方向要选的都看）。10-19 lab：无方向的进项票
+    本公司税号（账套所属公司，归不到用工作空间的），再按这家公司在 MR.ERP 登记的税号）。判不出是空串（这时两个方向要选的都看）。10-19 lab：无方向的进项票
     推之前把销项才用的银行收款科目也问了。"""
     direction = _doc_direction(doc)
     if direction or not connection:
@@ -893,7 +895,9 @@ def _mrerp_direction(doc, connection, account_set) -> str:
     from pearnly_core.express_rules.contracts.push import resolve_account_direction
 
     workspace = frappe.db.get_value(CONNECTION, connection, "workspace")
-    own = frappe.db.get_value("Cowork Workspace", workspace, "tax_id") if isinstance(workspace, str) and workspace else ""
+    # 本方税号与推送同一来源（这份账套所属公司 → 工作空间兜底，`access.own_company`，12-14）
+    own = own_company.tax(workspace, connection=connection, account_set=account_set or "") \
+        if isinstance(workspace, str) and workspace else ""
     found = resolve_account_direction({"fields": fields}, {}, own_tax_id=own if isinstance(own, str) else "",
                                       account_tax_id=_catalog_tax(connection, account_set))
     return found if found in ("purchase", "sales") else ""
@@ -1692,6 +1696,15 @@ def _selectable(choices) -> bool:
     return any(str(row["source_id"]).casefold() == wanted for row in usable)
 
 
+def _filed_company() -> str:
+    """本对话挂的公司主档编号（同 `company_tools._filed`；没挂、主档已不在回空串）。"""
+    from pearnly_core.assistant import projects
+
+    session = (getattr(frappe.local, "pearnly_assistant", None) or {}).get("session_id")
+    filed = projects.of_session(session)[0] if session else ""
+    return filed if filed and frappe.db.exists("Cowork Company", filed) else ""
+
+
 def _default_target(choices) -> None:
     """识别没带账套时按本对话账套补上推送目标（改 ``choices``）；不在对话里、没有本对话账套或未定（识别不是写入，
     不拦；写入时由写入闸回 ``ledger_needed``）不改。"""
@@ -1748,6 +1761,11 @@ def recognize_attachments(tool_input) -> str:
         except (frappe.ValidationError, frappe.PermissionError):
             frappe.db.rollback()
             frappe.clear_messages()
+    if not choices.get("company") and _in_conversation():
+        # 本对话所在的公司记到识别批次上：识别时按它判「本公司」（`access.own_company`，12-14；没选账套的「仅识别」也是这家）
+        filed = _filed_company()
+        if filed:
+            choices["company"] = filed
     admitted = [_admit(file_id, choices) for file_id in file_ids]
     waiting = [a for a in admitted if a.get("batch")]
     # 推送线程里先等一会儿（短的当场拿到结果）；别处执行（页面兜底、引擎回调）不占进程，看一眼就挂起

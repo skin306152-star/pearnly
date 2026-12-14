@@ -58,13 +58,16 @@ def company_of(connection, account_set_key) -> dict | None:
     return {"company": names.pop(), "branch": identity.book(adapter, connection, row)["branch"]}
 
 
-def own_identity(connection, account_set_key) -> tuple | None:
-    """这份账套所属公司的 ``(税号, 名称)``（法定名称，没有用显示名）：识别时判「本公司」用（钩子 ``cowork_ocr_own_company``，
-    `ocr.execution.own_company`，12-14）。归不到唯一一家回 None。"""
-    found = company_of(connection, account_set_key)
-    if not found:
+def own_identity(*, company="", connection="", account_set="") -> tuple | None:
+    """「本公司」的 ``(税号, 名称)``（法定名称，没有用显示名）：给了公司主档用它；否则这份账套归到的唯一一家（:func:`company_of`）。
+    都没有回 None（调用方兜底用工作空间）。钩子 ``cowork_own_company``（`access.own_company`，12-14）。"""
+    name = company if company and service.exists(company) else ""
+    if not name and connection and account_set:
+        found = company_of(connection, account_set)
+        name = found["company"] if found else ""
+    if not name:
         return None
-    row = service.get(found["company"])
+    row = service.get(name)
     return str(row.get("tax_id") or ""), str(row.get("legal_name") or row.get("title") or "")
 
 

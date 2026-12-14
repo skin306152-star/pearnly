@@ -25,7 +25,8 @@ from pearnly_cowork.history.recognition import persist_batch
 from pearnly_cowork.ocr.engine import run_invoice
 from pearnly_cowork.ocr.engine.config import config_from_environment
 from pearnly_cowork.ocr.engine.fewshot import fewshot_for_text
-from pearnly_cowork.ocr.execution import access, own_company, replay, service, settings, store
+from pearnly_cowork.access import own_company
+from pearnly_cowork.ocr.execution import access, replay, service, settings, store
 from pearnly_cowork.ocr.feedback import service as feedback
 from pearnly_cowork.ocr.inputs_runtime.source import PageSource
 from pearnly_cowork.ocr.policy import invoice_policy
@@ -117,8 +118,10 @@ def _recognize(doc, frozen, examples, source):
             store.pages_reached(doc.name, done + 1)
 
         # 本公司（票上印着本公司做买方判完整税票 `claude_kinds.with_own_buyer`，用户 12-03；本方名称以主档为准 12-14）：
-        # 这次上传所属的公司（推送账套 → 公司主档），没有才用工作空间的（见 `own_company.of`）
-        own_tax, own_name = own_company.of(doc)
+        # 这次上传所属的公司（批次记的公司 → 推送账套所属公司），都没有才用工作空间的（`access.own_company`）
+        own_tax, own_name = own_company.of(doc.workspace, company=doc.get("company") or "",
+                                           connection=doc.get("target_connection") or "",
+                                           account_set=doc.get("target_account_set") or "")
         with core_work.step("claude"):
             if source.kind == "document":
                 document = extract_table(read_bytes(source), source.filename)

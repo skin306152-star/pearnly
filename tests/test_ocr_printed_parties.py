@@ -186,8 +186,8 @@ class ErpRoute(unittest.TestCase):
 
 
 class CoworkOwnCompany(unittest.TestCase):
-    """Cowork 识别的本公司按这次上传所属的公司（`ocr.execution.own_company`，12-14）：事务所型租户（工作空间税号空或是事务所的）
-    下，客户公司的采购票、销售票照 12-03 的口径判。"""
+    """Cowork 的「本公司」按这次业务所属的公司（`access.own_company`，12-14）：识别、推送准备与派发核对、CC 对话判方向共用。
+    事务所型租户（工作空间税号空或是事务所的）下，客户公司的采购票、销售票照 12-03 的口径判。"""
     FIRM = "0105500000009"
 
     def setUp(self):
@@ -197,53 +197,89 @@ class CoworkOwnCompany(unittest.TestCase):
         self.workspace = {"tax_id": self.FIRM, "display_name": "สำนักงานบัญชี ตัวอย่าง"}
         frappe.db = types.SimpleNamespace(get_value=lambda doctype, name, fields: (self.workspace["tax_id"],
                                                                                    self.workspace["display_name"]))
-        frappe.get_hooks = lambda name: ["companies.own_identity"] if name == "cowork_ocr_own_company" else []
+        frappe.get_hooks = lambda name: ["companies.own_identity"] if name == "cowork_own_company" else []
 
-        def own_identity(connection, account_set):  # 同 `companies.tasks.own_identity`：账套 → 唯一一家公司主档
-            found = self.owner.get((connection, account_set))
-            if not found:
+        def own_identity(*, company="", connection="", account_set=""):  # 同 `companies.tasks.own_identity`
+            name = company if company in self.companies else ""
+            if not name and connection and account_set:
+                name = self.owner.get((connection, account_set), "")
+            if not name:
                 return None
-            row = self.companies[found["company"]]
+            row = self.companies[name]
             return row["tax_id"], row["legal_name"] or row["title"]
         frappe.get_attr = lambda path: own_identity
-        self.owner = {("CONN-1", "set-a"): {"company": "C1", "branch": ""}}
-        self.companies = {"C1": {"tax_id": OWN, "legal_name": OWN_NAME, "title": "ตัวอย่าง"}}
+        self.owner = {("CONN-1", "set-a"): "C1"}
+        self.companies = {"C1": {"tax_id": OWN, "legal_name": OWN_NAME, "title": "ตัวอย่าง"},
+                          "C2": {"tax_id": OTHER, "legal_name": "", "title": "ร้าน ลูกค้า"}}
         self.enterContext(mock.patch.dict(sys.modules, {"frappe": frappe}))
         import importlib.util
         spec = importlib.util.spec_from_file_location(
-            "own_company_under_test", ROOT / "apps/pearnly_cowork/pearnly_cowork/ocr/execution/own_company.py")
+            "own_company_under_test", ROOT / "apps/pearnly_cowork/pearnly_cowork/access/own_company.py")
         self.module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.module)
 
-    def batch(self, **fields):
-        return {"workspace": "W", "target_connection": "CONN-1", "target_account_set": "set-a"} | fields
+    def of(self, **given):
+        return self.module.of("W", **({"connection": "CONN-1", "account_set": "set-a"} | given))
 
     def test_the_company_of_the_chosen_account_set(self):
-        self.assertEqual(self.module.of(self.batch()), (OWN, OWN_NAME))
+        self.assertEqual(self.of(), (OWN, OWN_NAME))
         for firm_tax in ("", self.FIRM):  # 事务所型：工作空间税号空或是事务所的，都不顶替客户公司
             self.workspace["tax_id"] = firm_tax
-            self.assertEqual(self.module.of(self.batch())[0], OWN)
+            self.assertEqual(self.of()[0], OWN)
+
+    def test_the_given_company_wins(self):
+        """CC 对话所在的公司、文件夹 / 定时任务规则记的公司（跟随公司当年账套、没写账套号的也有）：没选账套也按它。"""
+        self.assertEqual(self.of(company="C2", account_set=""), (OTHER, "ร้าน ลูกค้า"))
+        self.assertEqual(self.of(company="C2"), (OTHER, "ร้าน ลูกค้า"))  # 选择器 / 上下文给的公司是权威输入
 
     def test_company_without_tax_is_not_replaced_by_the_firm(self):
         self.companies["C1"] = {"tax_id": "", "legal_name": "", "title": "ร้าน ตัวอย่าง"}
-        self.assertEqual(self.module.of(self.batch()), ("", "ร้าน ตัวอย่าง"))
+        self.assertEqual(self.of(), ("", "ร้าน ตัวอย่าง"))
 
-    def test_without_account_set_falls_back_to_the_workspace(self):
-        self.assertEqual(self.module.of(self.batch(target_account_set="")), (self.FIRM, "สำนักงานบัญชี ตัวอย่าง"))
-        self.assertEqual(self.module.of(self.batch(target_account_set="set-x")), (self.FIRM, "สำนักงานบัญชี ตัวอย่าง"))
+    def test_no_company_clue_falls_back_to_the_workspace(self):
+        """只有真的没有任何公司线索（LINE「仅识别」且没选目标）才用工作空间。"""
+        self.assertEqual(self.of(account_set=""), (self.FIRM, "สำนักงานบัญชี ตัวอย่าง"))
+        self.assertEqual(self.of(account_set="set-x"), (self.FIRM, "สำนักงานบัญชี ตัวอย่าง"))
         self.workspace["display_name"] = "tenant.example.test"  # 没起名的默认站点名不当公司名
-        self.assertEqual(self.module.of(self.batch(target_connection=""))[1], "")
+        self.assertEqual(self.of(connection="")[1], "")
+        self.assertEqual(self.module.of(""), ("", ""))
 
-    def test_the_hook_is_registered_to_the_companies_lookup(self):
+    def test_every_caller_uses_the_shared_source(self):
         hooks = (ROOT / "apps/pearnly_cowork/pearnly_cowork/hooks.py").read_text(encoding="utf-8")
-        self.assertIn('cowork_ocr_own_company = ["pearnly_cowork.companies.tasks.own_identity"]', hooks)
-        tasks = (ROOT / "apps/pearnly_cowork/pearnly_cowork/companies/tasks.py").read_text(encoding="utf-8")
-        self.assertIn("def own_identity(connection, account_set_key)", tasks)
+        self.assertIn('cowork_own_company = ["pearnly_cowork.companies.tasks.own_identity"]', hooks)
+        app = ROOT / "apps/pearnly_cowork/pearnly_cowork"
+        tasks = (app / "companies/tasks.py").read_text(encoding="utf-8")
+        self.assertIn('def own_identity(*, company="", connection="", account_set="")', tasks)
+        for path, needle in (("ocr/execution/workflow.py", "own_company.of(doc.workspace, company="),
+                             ("push/application/service.py", "own_company.tax(doc.workspace, connection=connection"),
+                             ("push/native/service.py", "own_company.tax(context.workspace, connection=context.connection"),
+                             ("assistant/tools.py", "own_company.tax(key[0], connection=key[1]"),
+                             ("assistant/tools.py", "own_company.tax(workspace, connection=connection"),
+                             ("assistant/tools.py", 'choices["company"] = filed'),
+                             ("assistant/tools.py", "projects.of_session(session)[0]"),
+                             ("assistant/operator_source.py", "account_set_key=account_set or None, company=company)"),
+                             ("folder_intake/pump.py", 'company=rule.get("company") or None)')):
+            self.assertIn(needle, (app / path).read_text(encoding="utf-8"), path)
+        for path in ("push/application/service.py", "push/native/service.py", "assistant/tools.py"):
+            self.assertNotIn('get_value("Cowork Workspace", doc.workspace, "tax_id") or ""',
+                             (app / path).read_text(encoding="utf-8"), path)
+        sales = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/sales/recognition.py").read_text(encoding="utf-8")
+        self.assertIn("own_tax=own_tax or None, own_name=own_name or None", sales)
+
+    def test_push_direction_for_a_client_company(self):
+        """推送准备判方向：事务所工作空间下，客户公司开出的销售票按卖方 = 本公司判销项，收到的采购票判进项。"""
+        from pearnly_core.express_rules.contracts.push import resolve_account_direction
+        own_tax = self.of()[0]
+        sale = {"fields": {"seller_tax": OWN, "buyer_tax": OTHER}}
+        purchase = {"fields": {"seller_tax": OTHER, "buyer_tax": OWN}}
+        self.assertEqual(resolve_account_direction(sale, {}, own_tax_id=own_tax, account_tax_id=""), "sales")
+        self.assertEqual(resolve_account_direction(purchase, {}, own_tax_id=own_tax, account_tax_id=""), "purchase")
+        self.assertIsNone(resolve_account_direction(sale, {}, own_tax_id=self.FIRM, account_tax_id="") or None)  # 改前判不出
 
     def test_client_company_purchase_and_sales(self):
         """客户公司采购：票面买方栏没读出税号、本公司税号印在别处 → 补成本公司、判完整税票；销售：卖方即本公司，名称用主档。"""
         from pearnly_core.tax_documents import claude_kinds, codes
-        own_tax, own_name = self.module.of(self.batch())
+        own_tax, own_name = self.of()
         slip = {"seller_tax": OTHER, "seller_name": "ปั๊ม ตัวอย่าง", "notes": f"เลขผู้เสียภาษีผู้ซื้อ {OWN}", "vat": "7.00",
                 "total": "107.00", "lines": []}
         self.assertEqual(claude_kinds.document_type("fuel_receipt", slip, own_tax), codes.TAX_INVOICE)

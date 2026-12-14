@@ -65,8 +65,12 @@ def recognise(attachments, document_name=None, billing_reference=None, progress=
         units = billing.pages(images)
     # 照旧线上：先便宜模型、最低思考读，过不了确定性检查才升级重读（见 `recognition.policy`）。
     billing.gate(units)
+    # 本公司（这家 ERP 公司）的税号与名称：销售卖方即本公司（用户 12-03），判票种、识别后规整与采购同一口径（主会话 12-14）
+    own_tax, own_name = (frappe.db.get_value("ERP Company", company, ["tax_id", "company_name"]) or ("", "")) if company else ("", "")
+    own_tax = "".join(ch for ch in str(own_tax or "") if ch.isdigit())
     documents = policy.read_all(PROMPT, images, structured=_structured, review=review, label="sales",
-                                fields=_HEAD, finish=_finish, progress=progress, originals=refs)
+                                fields=_HEAD, finish=_finish, progress=progress, originals=refs,
+                                own_tax=own_tax or None, own_name=own_name or None)
     if not documents:
         frappe.throw(_("Recognition returned nothing"))
     result, issues, model = documents[0]
