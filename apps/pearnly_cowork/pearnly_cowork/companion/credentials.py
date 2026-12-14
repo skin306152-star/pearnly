@@ -403,7 +403,10 @@ def _register_device(name, adapter, actor, request_key, device_key, device_name,
 
     - 新电脑：建电脑（登记人 = 本人）并发密钥 → `created`；
     - 这台已有有效密钥：只记最近登录的人 → `exists`，不改登记人、不吊销（全所共用一台、各人用自己账号登录）；
-    - 同上且 `rekey`（本机已没有这家的成员，比如重装过），本人是登记人或管理员：吊销旧的、发新的 → `created`；
+    - 同上且 `rekey`（本机已没有这家的成员，比如重装过、从别的站点改连过来）：吊销旧的、发新的 → `created`。不要求登记人或
+      管理员（12-14 线上：员工在主账户登记过的电脑上点「改连」被拒、界面没反应）。安全边界：能换的只有出示了这台电脑设备密钥的人
+      （摘要按设备密钥算，密钥只在这台电脑本机的 Windows 账户里），且已过 `_use`（录入 / 管理角色、在这条连接的可用名单里）；
+      只吊销这台电脑自己的那把，别的电脑的密钥不动；登记人不变。与共用通道（`pearnly_core.cc_desktop.devices.register`）同一口径；
     - 同上但那把密钥的签发人已用不了这条连接（名单收窄、角色被收回：认证 `_issuer` 早已拒它，这台电脑写不了）：本人已过
       `_use`，按 rekey 换成本人签发的新钥 → `created`，不要求登记人或管理员（旧钥反正已作废，第 6 批审查第 1 条）；
     - 电脑被「电脑」列表移除过：对话页每次打开的自动登记只回 `removed`，不复活（第 6 批审查第 2 条：移除要持久）；
@@ -448,8 +451,6 @@ def _register_device(name, adapter, actor, request_key, device_key, device_name,
             if current is not None and not rekey and not lapsed:
                 return {'status': 'exists', 'connection': doc.name, 'adapter': adapter, 'device': device.name,
                         'generation': int(current.token_generation)}
-            if current is not None and not lapsed and actor != device.device_owner and not _manager(actor):
-                access.deny()
         else:
             device = devices.create_claimed(workspace=doc.workspace, owner=actor, label=label, secret_digest=digest,
                                             signed_in_user=actor)

@@ -770,12 +770,25 @@ class DeviceRegister(Base):
         self.assertNotIn("token", replay)
         self.assertEqual(self.auth(again["token"]).token_generation, 2)
 
-    def test_rekey_needs_the_owner_or_management(self):
+    def test_rekey_needs_this_computers_key_and_the_connection(self):
+        """12-14 线上：员工在别人登记的电脑上「改连」要换钥匙。拿得出这台电脑的设备密钥、在可用名单里就能换，不要求登记人或管理员；
+        名单外的人换不了；没有这台的设备密钥（别的电脑）换不到它的钥匙；只吊销这台自己的那把，别的电脑与登记人不动。"""
         a = self.register(ENTRY, device_key=KEY_A)
+        b = self.register(ADMIN, device_key=KEY_B)
         with self.assertRaises(PermissionError_):
-            self.register(OTHER, device_key=KEY_A, rekey=True)
+            self.register(OUTSIDER, device_key=KEY_A, rekey=True)
         self.assertEqual(self.auth(a["token"]).issuer, ENTRY)
-        self.assertEqual(self.register(ADMIN, device_key=KEY_A, rekey=True)["status"], "created")
+        # 别的电脑拿自己的密钥来：是它自己那台，不碰 A
+        c = self.register(OTHER, device_key=KEY_C, rekey=True)
+        self.assertNotEqual(c["device"], a["device"])
+        self.assertEqual(self.auth(a["token"]).issuer, ENTRY)
+        again = self.register(OTHER, device_key=KEY_A, rekey=True)
+        self.assertEqual((again["status"], again["device"]), ("created", a["device"]))
+        with self.assertRaises(AuthenticationError):
+            self.auth(a["token"])
+        self.assertEqual(self.auth(again["token"]).issuer, OTHER)
+        self.assertEqual(self.auth(b["token"]).issuer, ADMIN)
+        self.assertEqual(STORE[DEVICE][a["device"]]["device_owner"], ENTRY)
 
     def test_computer_without_express_never_revokes_the_writer(self):
         writer = self.register()  # 旧槽位的写账电脑
