@@ -154,10 +154,11 @@ def party_needed(doc, company_row):
                 or (choice_rules.norm_name(row.get("name")) or "\0") in name]
     options = [{"code": row["code"], "name": row.get("name") or "", "branch": choice_rules.branch5(row.get("branch"))}
                for row in (same or rows)[:2000]]
-    # 同税号几个档时按票面记号的键（同写账规则 `choices.resolve`，12-14），否则按对方的旧键
-    subject = choice_rules.several_party_subject(contracts.pages(doc)[0]["fields"], doc["direction"], rows,
-                                                 choices.remembered(company_row["name"])) \
-        or choice_rules.party_subject(doc["direction"], party["tax_id"], party["branch"], party["name"])
+    several = choice_rules.several_party_question(contracts.pages(doc)[0]["fields"], doc["direction"], rows)
+    if several:
+        # 同税号几个档（12-14 每批必选）：同写账规则那一题，答了记在这张票上
+        return [several]
+    subject = choice_rules.party_subject(doc["direction"], party["tax_id"], party["branch"], party["name"])
     # 现成的档之外也给「新建」：选了新建，写账规则带 confirmed_new，电脑不再按疑似重复拦（10-24 验收：真是新客户被误判时
     # 只能挑错档）
     return [{"kind": "party", "subject": subject, "label": party["name"], "options": options, "current": ""}]

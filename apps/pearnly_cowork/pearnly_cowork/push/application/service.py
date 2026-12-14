@@ -502,8 +502,7 @@ def _decisions(connection, account_set, flat, fields, direction, posting_kind, c
     applied = decision["applied"]
     if refused in choice_rules.PARTY_REFUSALS:
         # 上次 CC 桌面版以对方档拒写（疑似重复 / 分店认不准）：这一轮没问对方档就补出这一题，人当场选已有档或确认新建（12-05）
-        question = choice_rules.refused_party_question(fields, direction, config, applied, decision["needed"],
-                                                       choice_store.remembered(connection, account_set))
+        question = choice_rules.refused_party_question(fields, direction, config, applied, decision["needed"])
         if question:
             decision["needed"].append(question)
     if applied.get("account"):

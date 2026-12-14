@@ -619,27 +619,6 @@ class IdentityTests(unittest.TestCase):
         self.assertEqual(choices.group_of("party", head), choices.group_of("party", branch))
         self.assertEqual(choices.group_of("account", "purchase|" + OTHER_TAX), "purchase|" + OTHER_TAX)
 
-    def test_parties_remembered_by_printed_mark_list_one_row_each_and_can_be_changed(self):
-        """12-14：同税号几个档时按票面客户编号 / 分店记的对方档一个记号一行（不并成一行），能改成同税号的别的档。"""
-        ref = f"sales|{OTHER_TAX}|ref:0017"
-        other = f"sales|{OTHER_TAX}|br:tx:ซอยประชุม"
-        self.assertEqual((choices.group_of("party", ref), choices.group_of("party", other)), (ref, other))
-        self.assertFalse(choices.is_mark_subject("party", rules_party := f"sales|{OTHER_TAX}|00000|x"))
-        self.assertEqual(choices.group_of("party", rules_party), f"sales|{OTHER_TAX}")
-        found = [{"key": choices.encode("express", "C1", "party", ref), "kind": "party", "value": "X-002"},
-                 {"key": choices.encode("express", "C1", "party", rules_party), "kind": "party", "value": "X-001"}]
-        masters = [{"code": code, "tax_id": OTHER_TAX, "_direction": "sales"} for code in ("X-001", "X-002", "X-003")] \
-            + [{"code": "Z-1", "tax_id": "0100000000009", "_direction": "sales"},
-               {"code": "S-1", "tax_id": OTHER_TAX, "_direction": "purchase"}]
-        choices.party_options(found, masters)
-        self.assertEqual((found[0]["options"], found[0]["editable"]), (["X-002", "X-001", "X-003"], True))
-        self.assertNotIn("options", found[1])  # 旧键照旧只能删
-
-
-# ---------------- 月份子文件夹 ----------------
-
-
-class MonthFolderTests(unittest.TestCase):
     def test_every_shape_of_month_folder(self):
         for name in ("2569-09", "2026_09", "202609", "256909", "09-2569", "2569.9", "ก.ย. 69", "ก.ย.2569",
                      "กย 2569", "กันยายน 2569", "Sep 2026", "September 2026", "2026年9月"):
