@@ -235,7 +235,15 @@ paths = ["apps/pearnly_core/pearnly_core/line_session.py"]
 markers = ["pearnly_core.line_session", "import line_session", ", line_session", "line_session as store"]
 search = ["apps/**/*.py", "apps/**/*.html", "infrastructure/**/*.py", "infrastructure/**/*.yml"]
 entries = ["erp.line.webhook-sim", "cowork.line.webhook-sim", "dms.line.webhook-sim", "erp.line.chat", "cowork.line.chat", "dms.line.chat", "dms.line.scheduled", "erp.line.collection", "erp.line.precheck-questions", "cowork.line.precheck-questions"]
-not_entries = { "apps/pearnly_core/pearnly_core/line_lane/lane.py" = "按用户的道本身（登记在共用件 line 里）：每条事件进 serialized 串行块、开头清掉读到的会话版本，入口见 line 的 entries" }
+not_entries = { "apps/pearnly_core/pearnly_core/line_lane/lane.py" = "按用户的道本身（登记在共用件 line 里）：每条事件进 serialized 串行块、开头清掉读到的会话版本，入口见 line 的 entries", "apps/pearnly_core/pearnly_core/line_ui/held_files.py" = "先发文件、后选类型时把消息号记进本人上传会话（共用件 line-held-files，12-14 走查 O1），只经 update_session 读改写；入口见 line-held-files 的 entries" }
+
+[[part]]
+id = "line-held-files"
+name = "LINE 先发文件、后选类型（ERP、Cowork 收单：上传前的几步没选完就发的图片 / PDF 留在本人上传会话里，选完直接按这组选择交识别，不再请用户重发；会话归别的流程时不留，12-14 走查 O1）"
+paths = ["apps/pearnly_core/pearnly_core/line_ui/held_files.py"]
+markers = ["pearnly_core.line_ui import held_files", "line_ui.held_files"]
+search = ["apps/**/*.py"]
+entries = ["erp.line.chat", "cowork.line.chat", "erp.line.webhook-sim", "cowork.line.webhook-sim", "erp.execution"]
 
 [[part]]
 id = "line-binding"

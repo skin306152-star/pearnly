@@ -53,39 +53,12 @@ def _bind_with_code(user_id: str, text: str, reply_token: str) -> None:
 
 
 def _receive_document(user_id: str, bound: str, message: dict, reply_token: str) -> None:
-    """收到图片/PDF：必须先选好方向与各项；按这组选择留底并排队识别。"""
+    """收到图片/PDF：选好方向与各项的按这组选择留底并排队识别；没选完的先留在会话里，选完接着识别（`line_flow.not_ready`，O1）。"""
     choices = line_flow.choices(user_id)
     if not line_flow.ready(choices):
-        line_flow.not_ready(user_id, bound, choices, reply_token)
+        line_flow.not_ready(user_id, bound, choices, reply_token, message)
         return
-    if not guard.has(intake.DIRECTION_CAPABILITY[choices["direction"]], user=bound):
-        line_out.reply(reply_token, [{"type": "text", "text": _("This account cannot send documents")}])
-        return
-    media_type = message.get("type") or ""
-    filename = message.get("fileName") or ""
-    if not filename:
-        filename = f"line-{message.get('id') or 'document'}.jpg" if media_type == "image" \
-            else f"line-{message.get('id') or 'document'}.pdf"
-    try:
-        # 不在回调里下载（用户 09-25：发图片时回调里同步下载，LINE 先断开，访问日志 499）：
-        # 这里只登记、排队，图片在识别任务里再从 LINE 取（`intake.run` → `_fetch`）。
-        # A signed webhook is still a Guest request. Use only the verified local
-        # binding, never Administrator, and restore it before another event runs.
-        previous_user = frappe.session.user
-        try:
-            frappe.set_user(bound)
-            # 同一组选择可以连发多张：每张各排一次识别、各出一张卡；选择的 30 分钟重新计时。
-            line_flow.keep(user_id, choices)
-            intake.receive(line_user_id=user_id, sent_by=bound, choices=choices,
-                           media_type=media_type, content=None, filename=filename,
-                           line_message_id=message.get("id") or "", reply_token=reply_token)
-        finally:
-            frappe.set_user(previous_user)
-    except Exception:
-        # 日志标题也走英文：`check-i18n` 的存量清单已经够长，新代码不再往里加中文。
-        frappe.log_error(title="ERP LINE document storage failed",
-                         message=frappe.get_traceback()[-1500:])
-        line_out.reply(reply_token, [{"type": "text", "text": _("Could not store this document")}])
+    intake.receive_line(user_id, bound, choices, message, reply_token)
 
 
 def _as(bound, function, *args):

@@ -23,6 +23,7 @@ import frappe
 from frappe import _
 
 from pearnly_core import line, line_session
+from pearnly_core.line_ui import held_files
 from pearnly_core.line_ui.labels import typed_number
 
 from pearnly_cowork.access import scope
@@ -104,7 +105,15 @@ def _ask(reply_token, text, items):
 
 def choosing(payload) -> bool:
     """上传前的选择开了头、还没选完（停在某一步按钮题上）。"""
-    return any(key not in ASKING_KEYS for key in payload) and not ready(payload)
+    return any(key not in ASKING_KEYS and key != held_files.KEY for key in payload) and not ready(payload)
+
+
+def not_ready(line_user_id, message, reply_token) -> bool:
+    """选择没做完就发了文件：这条文件留在会话里（共用 `line_ui.held_files`，12-14 走查 O1），选完走到上传那一步直接按这组选择识别，
+    不再请用户重发。已在某一步上 → 把那一步连按钮再问一遍（同 ERP，用户 11-25 批），回 True；还没开始选 → False，调用方照旧请用户点菜单。
+    会话正归别的流程时不留。调用方已把会话用户切成绑定的这个账号。"""
+    held_files.hold(line_user_id, STATE, TTL_MINUTES, message)
+    return ask_again(line_user_id, reply_token)
 
 
 def ask_again(line_user_id, reply_token) -> bool:
@@ -124,7 +133,7 @@ def ask_again(line_user_id, reply_token) -> bool:
 
 def start(line_user_id, reply_token):
     """从头问起（旧会话作废）。调用方已把会话用户切成绑定的这个账号。"""
-    _next(line_user_id, {}, reply_token)
+    _next(line_user_id, held_files.carry(choices(line_user_id), {}), reply_token)  # 先发的文件照样留着（O1）
 
 
 def _clear(line_user_id):
@@ -158,7 +167,7 @@ def answer(line_user_id, data, reply_token):
     if not payload.get("offered") or step != _pending(payload) or value is None:
         return _text(reply_token, _("This option is no longer current"))
     if step == "target":
-        payload = {"target": value}
+        payload = held_files.carry(payload, {"target": value})
         connection = _connections().get(value) if value != RECOGNIZE_ONLY else None
         if connection:
             payload["connection"] = connection["name"]
@@ -193,7 +202,10 @@ def _next(line_user_id, payload, reply_token):
         if step == "upload":
             payload.pop("offered", None)
             payload.pop("offered_labels", None)
+            held = [] if _READ_ONLY.get() else held_files.take(payload)
             _save(line_user_id, payload)
+            if held:
+                return _receive_held(line_user_id, payload, held, reply_token)  # 先发的文件按这组选择交识别，不再请用户上传（O1）
             # 上传前的拍摄提示照 ERP（用户 2026-09-26）：侧着的照片会读错，不另花识别费去转正。
             return _text(reply_token, summary(payload) + "\n" + _("Please upload a PDF or image") + "\n"
                          + _("For the best reading, photograph the document upright and straight, with the text the right way up and the whole page in frame."))
@@ -219,6 +231,15 @@ def _next(line_user_id, payload, reply_token):
              for index, (_key, label) in enumerate(options[:MAX_CHOICES])]
     question = _QUESTIONS[step]()
     _ask(reply_token, question + ("\n" + note if note else ""), items)
+
+
+def _receive_held(line_user_id, payload, held, reply_token):
+    """会话里留着的文件逐张交识别（同刚收到时的 `intake.receive`）。会话用户已是绑定的这个账号。"""
+    from pearnly_cowork.line import intake
+
+    for message in held:
+        intake.receive(line_user_id=line_user_id, bound=frappe.session.user, message=message,
+                       reply_token=reply_token, choices=payload)
 
 
 _QUESTIONS = {

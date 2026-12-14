@@ -21,6 +21,7 @@ import frappe
 from frappe import _
 
 from pearnly_core import line, line_session
+from pearnly_core.line_ui import held_files
 from pearnly_core.line_ui.labels import choice_labels, typed_number
 
 from pearnly_erp_portal.access import guard
@@ -115,15 +116,40 @@ def menu(user, reply_token, title=None):
     line_out.reply(reply_token, [card or {"type": "text", "text": _("This account cannot send documents")}])
 
 
-def not_ready(line_user_id, user, payload, reply_token):
+def not_ready(line_user_id, user, payload, reply_token, message=None):
     """选择没做完就发了文件：还没选类型 → 标题为「请先选择类型」的菜单卡（:func:`menu`）；已选了方向、后面的题没答完 → 把当前那一题
-    连按钮重新问一遍（:func:`_next`，同点按钮那一步），不回别的话（用户 11-25 批）。"""
+    连按钮重新问一遍（:func:`_next`，同点按钮那一步），不回别的话（用户 11-25 批）。
+    这条文件留在会话里（共用 `line_ui.held_files`，12-14 走查 O1）：选完走到上传那一步直接按这组选择识别，不再请用户重发；
+    发了文件就是要上传识别，「上传识别 / 手动录入」那一问不再问。"""
     direction = payload.get("direction")
     if direction in DIRECTIONS and guard.has(direction + ".write", user=user):  # 选过的方向此刻已没权限：同没选类型，按权限出卡
+        payload = _hold(line_user_id, payload, message)
+        if held_files.has(payload):
+            payload["entry"] = "upload"
         return _next(line_user_id, user, payload, reply_token)
     if not any(guard.has(name + ".write", user=user) for name in (*DIRECTIONS, "collection")):
         return _text(reply_token, _("This account cannot send documents"))  # 只有盘点等：没有可选的类型，不出「请先选择类型」
+    _hold(line_user_id, payload, message)
     return menu(user, reply_token, _("Choose a type first"))
+
+
+def _hold(line_user_id, payload, message):
+    """把这条文件记进本人的上传会话，回记好后的选择；会话正归别的流程（如收款）时不留、原样回。"""
+    held = held_files.hold(line_user_id, STATE, TTL_MINUTES, message) if message else None
+    return held if held is not None else payload
+
+
+def _receive_held(line_user_id, user, payload, reply_token) -> bool:
+    """走到上传那一步时把会话里留着的文件逐张交识别（同刚收到时的 `intake.receive_line`）；没有留着的 → False。"""
+    held = held_files.take(payload)
+    if not held:
+        return False
+    from pearnly_erp_portal.integrations import intake
+
+    _save(line_user_id, payload)
+    for message in held:
+        intake.receive_line(line_user_id, user, payload, message, reply_token)
+    return True
 
 
 # ── 各步 ────────────────────────────────────────────────────────────────────
@@ -134,7 +160,10 @@ def start(line_user_id, user, direction, reply_token):
         return _text(reply_token, _("This account cannot send documents"))
     from pearnly_erp_portal.masters import company
 
-    payload = {"direction": direction, **_questions(line_user_id)}
+    previous = choices(line_user_id)
+    payload = held_files.carry(previous, {"direction": direction, **_questions(line_user_id)})
+    if held_files.has(payload):
+        payload["entry"] = "upload"  # 先发了文件：就是上传识别，不问「上传识别 / 手动录入」（O1）
     allowed = company.allowed_companies(user)
     if not allowed:
         return _text(reply_token, _("No company is available for this account"))
@@ -207,6 +236,8 @@ def ask_again(line_user_id, user):
 def _next(line_user_id, user, payload, reply_token, note="", save=True):
     """问下一步；``note``（打字找没找到时的那句）放在问题前面，按钮照这一步原来的给。``save=False``：只重问，不写会话。"""
     step = _pending(payload)
+    if save and step == "upload" and _receive_held(line_user_id, user, payload, reply_token):
+        return  # 先发的文件已按这组选择交识别：不再请用户上传（O1）
     if save:
         _save(line_user_id, payload)
     if step == "upload":

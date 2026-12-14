@@ -233,6 +233,65 @@ class LineFlowTest(unittest.TestCase):
         self.session.clear()
         self.assertFalse(flow.ask_again("U1", "tok"))          # 没在选：不重问
 
+    def held_received(self):
+        """交识别的那几张（`intake.receive` 替身记下的参数）。"""
+        from pearnly_cowork.line import intake
+
+        calls = []
+        patch = mock.patch.object(intake, "receive", side_effect=lambda **kw: calls.append(kw))
+        patch.start()
+        self.addCleanup(patch.stop)
+        user = mock.patch.object(flow.frappe, "session", mock.Mock(user="a@x"), create=True)
+        user.start()
+        self.addCleanup(user.stop)
+        return calls
+
+    def test_a_document_before_the_choices_is_kept_and_recognised_once_they_are_made(self):
+        """12-10 走查 O1（Cowork 同类）：没点菜单先发图 → 留在会话里（不识别）；选完不再请上传，直接按这组选择交识别。"""
+        calls = self.held_received()
+        self.assertFalse(flow.not_ready("U1", {"type": "image", "id": "M1"}, "tok"))  # 还没开始选：调用方照旧请点菜单
+        self.assertFalse(flow.not_ready("U1", {"type": "file", "id": "M2", "fileName": "a.pdf"}, "tok"))
+        self.assertEqual(calls, [])
+        flow.start("U1", "tok")
+        self.tap("intake.target.recognizeOnly")
+        replies = len(self.replies)
+        self.tap("intake.dir.purchase")
+        self.assertEqual(len(self.replies), replies)  # 没回「请上传 PDF 或图片」
+        self.assertEqual([(c["message"]["id"], c["bound"], c["choices"]["direction"]) for c in calls],
+                         [("M1", "a@x", "purchase"), ("M2", "a@x", "purchase")])
+        self.assertEqual(calls[1]["message"]["fileName"], "a.pdf")
+        payload = flow.choices("U1")
+        self.assertTrue(flow.ready(payload))
+        self.assertNotIn("held_files", payload)
+
+    def test_a_document_while_choosing_asks_the_waiting_step_again_and_is_kept(self):
+        calls = self.held_received()
+        flow.start("U1", "tok")
+        self.tap("MR.ERP")
+        asked = self.last()
+        self.assertTrue(flow.not_ready("U1", {"type": "image", "id": "M1"}, "tok"))
+        self.assertEqual(self.last(), asked)
+        self.tap("2")
+        self.tap("intake.dir.sales")
+        self.tap("Credit")
+        self.assertEqual([(c["message"]["id"], c["choices"]["account_set_key"], c["choices"]["payment"]) for c in calls],
+                         [("M1", "16:1", "credit")])
+
+    def test_cancel_drops_the_kept_documents_and_other_flows_are_left_alone(self):
+        calls = self.held_received()
+        flow.not_ready("U1", {"type": "image", "id": "M1"}, "tok")
+        flow.start("U1", "tok")
+        self.tap("Cancel")
+        self.assertEqual(flow.choices("U1"), {})
+        self.session["U1"] = {"state": "other", "payload": {"x": 1}}
+        self.assertFalse(flow.not_ready("U1", {"type": "image", "id": "M2"}, "tok"))
+        self.assertEqual(self.session["U1"], {"state": "other", "payload": {"x": 1}})
+        flow.start("U1", "tok")
+        self.tap("intake.target.recognizeOnly")
+        self.tap("intake.dir.purchase")
+        self.assertEqual(calls, [])
+        self.assertIn("Please upload a PDF or image", self.last()["text"])
+
     def test_cancel_clears_the_session(self):
         flow.start("U1", "tok")
         self.tap("Cancel")
@@ -560,10 +619,21 @@ class LineHandlerTest(unittest.TestCase):
     def test_document_before_choices_asks_for_the_menu(self):
         with mock.patch.object(handlers.line_binding, "user_of", return_value="a@x"), \
                 mock.patch.object(handlers.flow, "choices", return_value={}), \
+                mock.patch.object(handlers.flow, "not_ready", return_value=False) as not_ready, \
                 mock.patch.object(handlers.intake, "receive") as receive:
             handlers._handle(self.event(message={"type": "image", "id": "m1"}), "U1")
         receive.assert_not_called()
+        not_ready.assert_called_once_with("U1", {"type": "image", "id": "m1"}, "tok")  # 文件留在会话里（O1）
         self.assertEqual(self.replies, ["Tap Purchase & sales entry in the menu first"])  # 名字取富菜单第 1 格的标题
+
+    def test_document_while_choosing_only_asks_the_waiting_step_again(self):
+        with mock.patch.object(handlers.line_binding, "user_of", return_value="a@x"), \
+                mock.patch.object(handlers.flow, "choices", return_value={"target": "mrerp"}), \
+                mock.patch.object(handlers.flow, "not_ready", return_value=True), \
+                mock.patch.object(handlers.intake, "receive") as receive:
+            handlers._handle(self.event(message={"type": "image", "id": "m1"}), "U1")
+        receive.assert_not_called()
+        self.assertEqual(self.replies, [])  # 那一步由 `flow.not_ready` 重问，不再说「先点菜单」
 
     def test_document_after_choices_is_queued_as_the_bound_user(self):
         ready = {"target": "none", "direction": "purchase"}
