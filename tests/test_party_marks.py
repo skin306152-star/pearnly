@@ -105,6 +105,18 @@ class PartyMarks(unittest.TestCase):
         self.assertIsNone(C.party_review_item(run(sale(buyer_tax="0100000000003", buyer_name="Customer Y")).get("party_review"),
                                               "sales", "remembered"))  # 只有一个档：不另列
 
+    def test_a_remembered_new_party_with_the_code_already_linked_uses_that_code(self):
+        subject = f"sales|{TAX}|ref:0099"
+        result = run(sale("IV-16", buyer_customer_no="0099", party_code="X-NEW"), {subject: C.NEW})
+        self.assertEqual(result["applied"]["party"], "X-NEW")  # ERP 写成后挂上的码（主档还没读回），不再新建
+
+    def test_no_recommendation_from_a_head_office_branch_among_several(self):
+        from pearnly_core.write_precheck import preselect
+
+        rows = [{"code": "X-000", "branch": "00000"}, {"code": "X-012", "branch": "00012"}]
+        self.assertEqual(preselect.party(rows, {"X-000": 9}, "00000"), "")
+        self.assertEqual(preselect.party(rows, {"X-000": 9}, "00012"), "X-012")
+
     def test_a_chosen_code_no_longer_in_express_asks_again(self):
         result = run(sale("IV-12", buyer_customer_no="0017"), {f"sales|{TAX}|ref:0017": "X-999"})
         self.assertIsNotNone(party_of(result))
@@ -145,6 +157,9 @@ class PartyMarks(unittest.TestCase):
         self.assertEqual(C.branch_mark("Branch No. 18"), "no:00018")
         self.assertEqual(C.branch_mark("", "00034"), "no:00034")
         self.assertEqual(C.branch_mark("", ""), "")
+        self.assertEqual(C.branch_mark("สาขา-พระราม 2"), "tx:-พระราม2".replace("-", ""))  # 地名里的数字不当分店号
+        self.assertEqual(C.branch_mark("สาขาที่ 00018 (บางนา)"), "no:00018")
+        self.assertEqual(C.branch_mark("00018"), "no:00018")
         self.assertEqual(C.party_marks({"buyer_customer_no": "0017"}, "purchase"), ("", ""))
 
 

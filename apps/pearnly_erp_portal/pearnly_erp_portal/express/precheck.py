@@ -409,7 +409,9 @@ def decided_items(company, result, data, direction="", label="", stored=None) ->
         else:
             item["options"] = [_option(row) for row in rows]
         out.append(item)
-    party = choice_rules.party_review_item((result or {}).get("party_review"), direction, card.REMEMBERED)
+    review = (result or {}).get("party_review")
+    side = direction or (str((review or {}).get("subject") or "").split("|")[0] if isinstance(review, dict) else "")
+    party = choice_rules.party_review_item(review, side, card.REMEMBERED)
     if party:
         out.append(party)  # 同税号几个对方档时配到的那一个：看得见、可逐张改（12-14，同 Cowork）
     return out
