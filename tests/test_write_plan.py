@@ -163,7 +163,9 @@ class WritePlanTests(unittest.TestCase):
         # 本对话放进来的票识别出的单（`uploads.read`，任务还没交过时写入计划默认只写它们，12-14 J）
         self.uploaded = []
         uploads = types.ModuleType("pearnly_core.express_operator.uploads")
-        uploads.read = lambda name: {"uploads": [{"documents": [{"doc_id": d} for d in self.uploaded]}] if self.uploaded else []}
+        self.reading = False  # 本对话放了票、还一张没识别出
+        uploads.read = lambda name: {"uploads": [{"documents": [{"doc_id": d} for d in self.uploaded]}]
+                                     if self.uploaded or self.reading else []}
         assistant = types.ModuleType("pearnly_core.assistant")
         assistant.sessions = sessions
         # 本对话账套（`assistant.ledger`）：``self.book`` 是此刻的（None = 产品没有）
@@ -311,6 +313,14 @@ class WritePlanTests(unittest.TestCase):
         out = self.plan()
         self.assertEqual(out["documents"], ["D005", "D006"])
         self.assertEqual(out["other_waiting_count"], 56)
+
+    def test_files_still_being_read_do_not_fall_back_to_the_whole_month(self):
+        # 审查 12-14：票还在识别时说「录吧」，本对话的单一张都还没有：不退回整月待录清单，照实说还在识别
+        self.reading = True
+        out = self.plan()
+        self.assertEqual((out["status"], out["count"], out["skipped"]), ("nothing_to_write", 0, []))
+        self.assertEqual(out["note"], self.plan_module.UPLOADS_READING_NOTE)
+        self.assertEqual(self.elsewhere_calls, [])
 
     def test_a_named_document_outside_the_task_is_planned_when_the_user_asks(self):
         # 用户点名要录整月里的另一张（other_waiting 里的）：带 documents 重建，照点名写（原口径）

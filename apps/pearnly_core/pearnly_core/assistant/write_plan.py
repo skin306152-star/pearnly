@@ -51,8 +51,8 @@ SKIP_NOT_FOUND = "not_found"              # 不是本人能写的单 / 找不到
 SKIP_READ_FAILED = "read_failed"          # 这张单的数据读坏（`express_operator.isolate`）：只跳过它自己，别的照写
 
 PLAN_NOTE = ("Before writing, say back to the user in one sentence the company, the account set(s) and how many documents "
-             "will be written, then list every document in writing one per line: its ref with party and total (date "
-             "when it tells documents apart); never only the count (when count is more than writing lists, add how many "
+             "will be written, then list every document in writing one per line: its ref with party, and total and "
+             "date when writing gives them (never make one up); never only the count (when count is more than writing lists, add how many "
              "more). If any are skipped, then list every one of them (skipped, skipped_count) one per line: its "
              "ref (with party, date or total when they tell documents apart) and its reason in plain words; never only "
              "count them or say they stay waiting without naming them. If proposed is given, these preselected values "
@@ -67,6 +67,9 @@ OTHER_WAITING_NOTE = ("other_waiting_count more documents of this company are wa
                       "the first ones) but are not in this plan: they belong neither to this task nor to the files sent in "
                       "this conversation. Say so in one sentence with the count. Never add them on your own; only if the "
                       "user names some or asks for all of them, make the plan again with documents set to their doc_id.")
+UPLOADS_READING_NOTE = ("The files sent in this conversation are still being read, so nothing can be planned yet. Tell "
+                        "the user in one sentence and make the plan again once they are read (express_operator_status "
+                        "shows each file's state). Never plan the company's other waiting documents instead.")
 RETARGETED_NOTE = ("retargeted lists documents that were aimed at another account set of this company and will go into "
                    "this conversation's account set instead: when saying the plan back, list them separately (which "
                    "documents, from which account set to which).")
@@ -282,8 +285,8 @@ def make(tool_input) -> dict:
         again = [str(doc_id) for doc_id in tool_input.get("again") or () if doc_id]
         doc_ids, _groups, held = operator_api.waiting(company, period, again, task=task, details=details)
         only = {str(doc_id) for doc_id in tool_input.get("documents") or () if doc_id}
-        own = set() if only else _own_documents(task)
-        if own:
+        own, reading = (set(), False) if only else _own_documents(task)
+        if own or reading:
             # 没点名时只写这段代录自己的单（12-14 J：交过的任务里一张卡住，对话说「继续写入」，计划带上这家整月挂着的 6 张旧单、
             # 只说「共 7 张」）：已交给任务的单，没交过就是本对话放进来的票识别出的单。整月别的待录单不写、也不列成跳过，
             # 只给张数与前几张（other_waiting），CC 照实说一句；用户点名或说全部再带 documents 重建。
@@ -318,7 +321,9 @@ def make(tool_input) -> dict:
         out = {"plan": "", "company": company, "company_title": str(card.get("company_title") or ""), "account_sets": [],
                "count": 0, "documents": [], "skipped_count": len(skipped), "skipped": _shown(skipped, _known(card, details)),
                "status": "nothing_to_write", "note": NOTHING_NOTE}
-        if other_waiting:
+        if mode == "operator" and not doc_ids and not tool_input.get("documents") and reading:
+            out["note"] = UPLOADS_READING_NOTE  # 本对话放的票还在识别：不退回整月，等识别完再建（审查 12-14）
+        elif other_waiting:
             out.update(other_waiting_count=other_waiting["count"], other_waiting=other_waiting["documents"],
                        note=NOTHING_NOTE + " " + OTHER_WAITING_NOTE)
         if mode == "operator" and not other_waiting:
@@ -359,16 +364,20 @@ def make(tool_input) -> dict:
     return {**out, "status": READY, "note": " ".join(notes)}
 
 
-def _own_documents(task: str) -> set:
+def _own_documents(task: str) -> tuple[set, bool]:
     """代录任务自己的单：已交给任务的（`tasks.read` 的 documents）；还没交过时，本对话放进来的票识别出的单（`uploads.read`，同
-    `express_operator_status` 的 sent_here）。都没有（代录页开的整月任务、对话里没放票）回空：照整月待录清单（11-11 原口径）。"""
+    `express_operator_status` 的 sent_here）。回 ``(单, 本对话放了票但还一张没识别出)``：后者为真时不退回整月（审查 12-14：
+    票还在识别时说「录吧」，计划又带上整月旧单）。都没有（代录页开的整月任务、对话里没放票）回 ``(空, False)``：照整月待录清单
+    （11-11 原口径）。"""
     from pearnly_core.express_operator import tasks as operator_tasks, uploads
 
     handed = {str(row.get("doc_id")) for row in operator_tasks.read(task).get("documents") or [] if row.get("doc_id")}
     if handed:
-        return handed
-    return {str(doc.get("doc_id")) for row in uploads.read(task).get("uploads") or []
-            for doc in row.get("documents") or [] if isinstance(doc, dict) and doc.get("doc_id")}
+        return handed, False
+    sent = uploads.read(task).get("uploads") or []
+    found = {str(doc.get("doc_id")) for row in sent for doc in row.get("documents") or []
+             if isinstance(doc, dict) and doc.get("doc_id")}
+    return found, bool(sent) and not found
 
 
 def _replace_open(session_id: str) -> None:
