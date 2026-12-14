@@ -396,6 +396,8 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null }> = ({ 
     const person = waitsOnPerson(view);
     if (!isWaiting(view) && !person) return;
     if (tries.current >= cap) {
+      // 取满次数还在等：报一条（转圈本身不当卡死报，见 lib/stall-report.ts），卡上给「重试」
+      if (!gaveUp && isWaiting(view)) reportCaught(new Error(`CC wait_gave_up: ${view?.stage ?? view?.status ?? ""}`), "wait_gave_up");
       setGaveUp(true);
       return;
     }
@@ -438,7 +440,7 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null }> = ({ 
   useRevealStep(frame, view, acted);
   if (!view) return null;
   return (
-    <div ref={frame} data-slot="cc-guide-run-step" className="empty:hidden">
+    <div ref={frame} data-slot="cc-guide-run-step" className="empty:hidden" data-cc-wait={isWaiting(view) && !gaveUp ? "polling" : undefined}>
       <GuideDrafts.Provider value={drafts}>
         <GuideRunView view={view} sessionId={sessionId} busy={busy} failure={failure} act={act} polling={isWaiting(view) && !gaveUp} />
         {/* 取满次数还在等（题的选项在读、识别中、结果在写……）：不留一个不转也不能点的卡，给「重试」马上再取、次数从头算

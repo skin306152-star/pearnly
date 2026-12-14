@@ -11983,6 +11983,11 @@ assert.deepEqual(sent.slice(3), ["rapid_clicks cc-askq-next 3x"]);
         source = read("lib/stall-report.ts")
         self.assertIn('reportCaught(new Error(`CC ${kind}: ${detail}`), kind)', source)   # 统一出口，只带位置名与数
         self.assertIn('if (timer || document.visibilityState !== "visible" || !document.querySelector(BUSY)) return;', source)   # 空闲不跑
+        # 自己在按次数再取的等待（引导卡识别中、等读账套、结果在写）不当卡死报；取满次数还在等时卡片自己报一条并给「重试」（12-14 补验）
+        self.assertIn('.filter((el) => !el.closest(POLLING))', source)
+        card = read("components/tool-uis/guide-run-card.tsx")
+        self.assertIn('data-cc-wait={isWaiting(view) && !gaveUp ? "polling" : undefined}', card)
+        self.assertIn('"wait_gave_up"', card)
 
 
 @unittest.skipUnless(NODE and ESBUILD.is_file(), "要 node 与前端依赖（npm ci --prefix frontend/assistant）")

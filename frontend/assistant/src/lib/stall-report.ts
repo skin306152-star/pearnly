@@ -13,6 +13,9 @@ export const CLICK_TIMES = 3;
 export const REPORT_GAP_MS = 60_000;
 const SCAN_MS = 10_000;
 const BUSY = '.cc-spinner, .cc-spin, [data-slot="skeleton"]';
+/** 自己在按次数再取的等待（引导卡识别中、等读账套、结果在写……，`guide-run-card` 带 ``data-cc-wait="polling"``）：转圈超过 60 秒是
+ *  正常的长等待，不当卡死上报；它取满次数还没好时由卡片自己报一条（``wait_gave_up``）并给「重试」（12-14 补验）。 */
+const POLLING = '[data-cc-wait="polling"]';
 const CARD = '.cc-card, [data-slot*="card"], [data-slot^="cc-op"], [data-slot^="cc-askq"]';
 
 /** 一块的名字：最近的带 data-slot 的祖先（只是界面位置名，没有内容）。 */
@@ -94,7 +97,7 @@ export function watchStalls(): () => void {
       judge.reset();
       return stop();
     }
-    const marks = [...document.querySelectorAll(BUSY)].map((el) => ({ el, text: textNear(el) }));
+    const marks = [...document.querySelectorAll(BUSY)].filter((el) => !el.closest(POLLING)).map((el) => ({ el, text: textNear(el) }));
     if (!marks.length) {
       judge.reset();
       return stop();
