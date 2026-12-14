@@ -53,13 +53,15 @@ def create_supplier(*, supplier_name, tax_id=None, branch_type="head", branch_no
     return {"name": doc.name}
 
 
-# 列表按页取（接了 Express 的公司供应商成千上万，一次取全拖慢页面，10-25 testerp 1.76 万）
-SEARCH_FIELDS = ("supplier_name", "tax_id", "express_code", "phone")
+# 列表按页取（接了 Express 的公司供应商成千上万，一次取全拖慢页面，10-25 testerp 1.76 万）。
+# 搜索框认的字段同全部供应商搜索框（`masters.search_rules`，S3 12-14：原来少记录号、分店，电话不认去横线、不拆多词）
 SORT_FIELDS = {field: field for field in ("supplier_name", "tax_id", "branch_type", "phone", "address", "is_active")}
 
 
 def _filters(q, include_inactive):
-    return ([] if include_inactive else [["is_active", "=", 1]]), listing.search_or(q, SEARCH_FIELDS)
+    from pearnly_erp_portal.masters import link_search  # 用时才导入：模块要在没有完整 Frappe 的离线测试里也能导入
+
+    return ([] if include_inactive else [["is_active", "=", 1]]), link_search.or_filters(DOCTYPE, str(q or "").strip()[:140])
 
 
 def list_suppliers(*, q=None, include_inactive=False, limit=50, start=0, sort_by=None, sort_order=None) -> list[dict]:

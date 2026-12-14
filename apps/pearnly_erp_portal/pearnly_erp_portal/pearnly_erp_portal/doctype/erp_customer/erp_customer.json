@@ -3,7 +3,7 @@
  "creation": "2026-09-21 00:00:00.000000",
  "doctype": "DocType",
  "engine": "InnoDB",
- "search_fields": "customer_name,express_code,tax_id,contact_phone",
+ "search_fields": "customer_name,express_code,tax_id,contact_phone,short_name,branch_no,contact_person,contact_email",
  "show_title_field_in_link": 1,
  "title_field": "customer_name",
  "field_order": [
@@ -177,7 +177,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-30 22:00:00.000000",
+ "modified": "2026-12-14 10:00:00.000000",
  "module": "Pearnly ERP Portal",
  "name": "ERP Customer",
  "owner": "Administrator",

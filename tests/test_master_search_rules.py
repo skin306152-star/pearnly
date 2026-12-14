@@ -107,5 +107,46 @@ class OneDefinition(unittest.TestCase):
         self.assertFalse(rules.text_matches("P-01", ["P_01"]))
 
 
+class Parties(unittest.TestCase):
+    """12-14 S3 客户 / 供应商：全部入口（选择框、单据客户 / 供应商格、LINE、收款、列表页、CC、收银台客户框）认同一份字段。"""
+
+    CUSTOMER = {"name": "CUST-00007", "customer_name": "ร้าน ลีฟทดสอบ 1115", "express_code": "C-0042", "tax_id": "0105555167627",
+                "contact_phone": "081-234-5678", "short_name": "Leaf", "branch_no": "00003", "contact_person": "Somchai",
+                "contact_email": "buyer_01@leaf.example"}
+    SUPPLIER = {"name": "SUP-00011", "supplier_name": "NBC Trading", "express_code": "S-77", "tax_id": "0105536012345",
+                "phone": "02 555 0101", "branch_no": "00012", "branch_name": "Bangna"}
+
+    def test_customer_and_supplier_fields(self):
+        self.assertEqual(rules.fields("ERP Customer"), ("name", "customer_name", "express_code", "tax_id", "contact_phone",
+                                                         "short_name", "branch_no", "contact_person", "contact_email"))
+        self.assertEqual(rules.fields("ERP Supplier"), ("name", "supplier_name", "express_code", "tax_id", "phone",
+                                                         "branch_no", "branch_name"))
+        # 选择框下拉的说明列 = 名称后的前三列：账本编码、税号、电话（`link_search.search`）
+        for doctype in ("ERP Customer", "ERP Supplier"):
+            self.assertEqual(rules.columns(doctype)[1:4][:2], ("express_code", "tax_id"))
+
+    def test_a_customer_is_found_by_any_of_its_fields(self):
+        for typed in ("ลีฟ", "ร้านลีฟ", "C-0042", "0105555", "081-234", "leaf", "00003", "somchai", "buyer_01@leaf", "CUST-00007"):
+            self.assertTrue(rules.row_matches(self.CUSTOMER, typed, "ERP Customer"), typed)
+        for typed in ("bangna", "C-9"):
+            self.assertFalse(rules.row_matches(self.CUSTOMER, typed, "ERP Customer"), typed)
+
+    def test_a_supplier_is_found_by_branch_too(self):
+        for typed in ("nbc", "S-77", "00012", "bangna", "02 555", "SUP-00011"):
+            self.assertTrue(rules.row_matches(self.SUPPLIER, typed, "ERP Supplier"), typed)
+        self.assertFalse(rules.row_matches(self.SUPPLIER, "somchai", "ERP Supplier"))
+
+    def test_a_ledger_party_row(self):
+        # 账套读回的对方档：编码、名称、核心名、税号、分店号、电话（不论横线），几个词不论先后都要有；没有的键不比
+        row = {"code": "C001", "name": "ร้าน ลีฟทดสอบ", "core": "ลีฟทดสอบ", "tax_id": "0105555167627", "branch": "00003",
+               "phone": "081-234-5678"}
+        for typed in ("c001", "ร้านลีฟ", "ลีฟ c001", "c001 ลีฟ", "0105555", "00003", "0812345678", "081 234", ""):
+            self.assertTrue(rules.ledger_party_matches(row, typed), typed)
+        for typed in ("c002", "ลีฟ c002", "0899999999"):
+            self.assertFalse(rules.ledger_party_matches(row, typed), typed)
+        self.assertTrue(rules.ledger_party_matches({"code": "S1", "name": "NBC"}, "nbc"))   # 上报的对方档没有电话、核心名
+        self.assertEqual(rules.LEDGER_PARTY, ("code", "name", "core", "tax_id", "branch", "phone"))
+
+
 if __name__ == "__main__":
     unittest.main()

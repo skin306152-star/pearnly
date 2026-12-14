@@ -53,14 +53,28 @@ def text_condition(doctype, text, values, *, prefix="") -> str:
     return "(" + " or ".join(parts) + ")"
 
 
-# ``or_filters`` 路径先查出的分类 / 单位条码名单的上限（只用来缩小，不放宽范围）
+# ``or_filters`` 路径先查出的分类 / 单位条码 / 电话名单的上限（只用来缩小，不放宽范围）
 CATEGORY_MAX = 50
 UNIT_MAX = 20
+PHONE_MAX = 50
+
+
+def _phone_names(doctype, digits) -> list:
+    """电话去掉横线、空格等后含这串数字的档（客户 / 供应商列表页这类 ``get_list`` 入口用；同 :func:`text_condition` 的电话口径）。
+    范围同列表的权限钩子（`access.master_query`：本人当前公司 + 本地档，管理员不限），最多 :data:`PHONE_MAX` 条（短数字命中多时
+    名单外的只按原样格式命中）；列表本身仍按本人权限再过一遍。"""
+    columns = [column for column in search_rules.PHONES.get(doctype, ()) if frappe.get_meta(doctype).has_field(column)]
+    if not columns:
+        return []
+    scope = access.master_query(doctype) or "1=1"
+    matched = " or ".join(f"{search_rules.phone_column(column)} like %(phone)s" for column in columns)
+    return frappe.db.sql(f"select `name` from `tab{doctype}` where ({scope}) and ({matched}) order by `name` limit %(limit)s",
+                         {"phone": f"%{digits}%", "limit": PHONE_MAX}, pluck=True)
 
 
 def or_filters(doctype, text):
     """打的字 → ``frappe.get_list`` 的 ``or_filters``（同 :func:`text_condition` 的字段与口径，给按本人权限列的入口用）；
-    没打字回 None。物料的分类名、单位条码先各查一次有上限的名单再作 ``in``。"""
+    没打字回 None。物料的分类名、单位条码，客户 / 供应商的电话（不论横线）先各查一次有上限的名单再作 ``in``。"""
     text = " ".join(str(text or "").split())
     if not text:
         return None
@@ -76,6 +90,11 @@ def or_filters(doctype, text):
         parents = frappe.get_all(unit, filters={barcode: text, "parenttype": doctype}, pluck="parent", limit_page_length=UNIT_MAX)
         if parents:
             found.append(["name", "in", sorted(set(parents))])
+    digits = search_rules.phone_digits(text) if doctype in search_rules.PHONES else ""
+    if digits:
+        phoned = _phone_names(doctype, digits)
+        if phoned:
+            found.append(["name", "in", phoned])
     return found
 
 
@@ -111,12 +130,14 @@ def _conditions(doctype, company, text, filters=None, *, ledger_only=False):
 
 
 def rows(doctype, company, text, *, start=0, limit=20, filters=None, ledger_only=False):
-    """按 :func:`_conditions` 找一页：``[{name, title, express_code, tax_id, branch_type, branch_no}]``（调用方自己判权限；
-    分店两列给 LINE 列表区分同名的几条，`integrations.line_flow.party_labels`）。"""
+    """按 :func:`_conditions` 找一页：``[{name, title, express_code, tax_id, branch_type, branch_no, …}]``（调用方自己判权限；
+    分店两列给 LINE 列表区分同名的几条，`integrations.line_flow.party_labels`）。另带全部可搜的列（`search_rules.columns`），
+    LINE 按这些列给找出来的几条排序、认整串编号（`integrations.line_flow.match`）。"""
     where, values, order, title, _described = _conditions(doctype, company, text, filters, ledger_only=ledger_only)
     values.update(start=max(0, int(start or 0)), page_len=max(1, int(limit or 20)))
     meta = frappe.get_meta(doctype)
-    extra = ", ".join(f"`{column}`" if meta.has_field(column) else f"'' as `{column}`" for column in ("express_code", "tax_id", "branch_type", "branch_no"))
+    wanted = dict.fromkeys(("express_code", "tax_id", "branch_type", "branch_no", *search_rules.columns(doctype)))
+    extra = ", ".join(f"`{column}`" if meta.has_field(column) else f"'' as `{column}`" for column in wanted)
     return frappe.db.sql(
         f"""select `name`, `{title}` as title, {extra} from `tab{doctype}` where {" and ".join(where)}
             order by {", ".join(order)} limit %(start)s, %(page_len)s""", values, as_dict=True)

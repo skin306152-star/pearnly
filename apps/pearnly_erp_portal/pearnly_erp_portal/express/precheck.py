@@ -987,10 +987,16 @@ def search_rows(key, direction, search, txt="", start=0, page_length=20) -> dict
     data = facts.load(key) if key else None
     rows = _search_rows(search, direction, data)
     needle = " ".join(str(txt or "").split()).casefold()
-    if needle:
+    if needle and search == "parties":
+        # 对方：同收款选账套客户（`search_rules.ledger_party_matches`：编码、名称、税号、分店号，几个词都要有；S3 12-14 原来只认编码、名称）
+        from pearnly_erp_portal.masters import search_rules
+
+        rows = [row for row in rows if row["code"] != choice_rules.NEW and search_rules.ledger_party_matches(row, needle)]
+    elif needle:
         rows = [row for row in rows if row["code"] != choice_rules.NEW
                 and (needle in row["code"].casefold() or needle in row["name"].casefold())]
-    return {"options": rows[start:start + page_length], "more": len(rows) > start + page_length}
+    options = [{"code": row["code"], "name": row["name"]} for row in rows[start:start + page_length]]
+    return {"options": options, "more": len(rows) > start + page_length}
 
 
 def _search_rows(search, direction, data) -> list:
@@ -1000,7 +1006,9 @@ def _search_rows(search, direction, data) -> list:
     new = [{"code": choice_rules.NEW, "name": ""}]
     if search == "parties":
         side = "reported_customers" if direction == "sales" else "reported_suppliers"
-        return new + [{"code": str(row.get("code") or ""), "name": str(row.get("name") or "")}
+        # 税号、分店号只给搜索用（`search_rows`），回给卡片的仍只有编码、名称
+        return new + [{"code": str(row.get("code") or ""), "name": str(row.get("name") or ""),
+                       "tax_id": str(row.get("tax_id") or ""), "branch": str(row.get("branch") or "")}
                       for row in reported.get(side) or [] if row.get("code")]
     if search == "products":
         return new + [{"code": str(row.get("code") or ""), "name": str(row.get("name") or "")}
