@@ -133,14 +133,22 @@ def test_catalog_payload_shape(acct):
     assert pay["isacc_candidates"] == []  # 没配存货科目组 → 诚实报空,不编一个
 
 
-def test_missing_tables_returns_empty(tmp_path):
+def test_missing_master_tables_fail_with_a_reason_and_optional_ones_stay_empty(tmp_path):
+    # 12-14 K：主档三张读不到不能当成「读出来是空的」：目录在、表不在 → MISSING；目录够不着 → UNREACHABLE
     empty = tmp_path / "none"
     empty.mkdir()
-    assert CP.probe_products(empty) == ([], 0)
-    assert CP.probe_customers(empty) == []
+    for probe, table in ((CP.probe_products, "STMAS"), (CP.probe_customers, "ARMAS"), (CP.probe_suppliers, "APMAS")):
+        with pytest.raises(CP.MasterReadFailed) as caught:
+            probe(empty)
+        assert (caught.value.code, caught.value.table) == (CP.ERR_TABLE_MISSING, table)
+    with pytest.raises(CP.MasterReadFailed) as caught:
+        CP.probe_products(tmp_path / "unmapped")
+    assert caught.value.code == CP.ERR_UNREACHABLE
+    with pytest.raises(CP.MasterReadFailed):
+        CP.catalog_payload(empty)
+    # 其余几块照旧：表不在给空
     assert CP.probe_stcrd_fingerprint(empty) == (0, 0)
     assert CP.probe_isacc_candidates(empty) == []
-    assert CP.probe_suppliers(empty) == []
     assert CP.probe_departments(empty) == []
 
 

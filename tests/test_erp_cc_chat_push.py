@@ -779,6 +779,18 @@ class PushTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def test_more_than_one_push_takes_are_returned_as_not_pushed_not_dropped(self):
+        # 12-14：一次给超过 PUSH_MAX 张，原来只推前 PUSH_MAX 张、其余在结果里悄悄消失；多出来的照实回 not_pushed / too_many
+        for n in range(1, 26):
+            doc(PURCHASE, f"PUR-{n}", state="written", ledger_docnum=f"RR-{n}")
+        names = [f"P:PUR-{n}" for n in range(1, 26)]
+        out = call(tools.push_documents, documents=names)
+        by = {item["document"]: item for item in out["results"]}
+        self.assertEqual(set(by), set(names))
+        over = [name for name in names if by[name]["status"] == "not_pushed"]
+        self.assertEqual(over, names[direct_push.PUSH_MAX:])
+        self.assertTrue(all(by[name]["reason"] == direct_push.TOO_MANY for name in over))
+
     def test_each_state_goes_the_way_the_document_page_does(self):
         doc(PURCHASE, "PUR-1", state="written", ledger_docnum="RR6910-001")
         doc(PURCHASE, "PUR-2", state="queued", ledger_job="J2")

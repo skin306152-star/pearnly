@@ -3,8 +3,10 @@
 
 到这一步「账怎么记」已定，代录只管照着录。和直写的口径差别：
 - 代录按明细录，要品码（``items[].code``）；没有品码的行在预检里报「商品主档没有」，不猜；
-- 价格类型默认「不含税」（单价按税前录，和直写存税前价一致）；载荷的 ``operator.vat_included`` 为真时按含税价录
-  （收据只印含税单价时用），这时明细单价存含税价，读回按价格类型换算后比。
+- 价格类型与直写同一条（:func:`vat_included`）：现购 HP / 现销 HS 有税的按含税价录（Express 原生 FLGVAT 1，直写
+  `dbf_fields.amount_fields` / `inclusive_items`），每行单价 = 这一行的含税额（与直写同一个 `dbf_fields.line_grosses` 摊法）÷ 数量；
+  赊购 RR / 赊销 IV 按不含税录（FLGVAT 2）。载荷的 ``operator.vat_included`` 为真时也按含税价录。12-14 H：现购油票 20 L × 33.55
+  含税 671.00，原来按不含税单价 31.36 录，20 × 31.36 = 627.20 ≠ 票面税前 627.10，Express 存档前核对拦下。
 """
 from __future__ import annotations
 
@@ -138,6 +140,37 @@ def _be_to_iso(docdate_be: str) -> str:
     return dt.date(year, int(s[2:4]), int(s[4:6])).isoformat()
 
 
+CASH_TYPES = ("HP", "HS")  # 现购 / 现销：价含税（直写 `dbf_writer` paid = HP、`dbf_sales` cash）
+
+
+def vat_included(payload: Dict) -> bool:
+    """这张单按含税价录不录（与直写 `dbf_fields.amount_fields` 同一条）：现购 HP / 现销 HS、有税（税额 > 0 或带混合税率的
+    ``vat_fields``）的录含税价；载荷 ``operator.vat_included`` 为真的也录含税价。"""
+    if (payload.get("operator") or {}).get("vat_included") is True:
+        return True
+    if str(payload.get("doctype") or "").strip().upper() not in CASH_TYPES:
+        return False
+    vat = _dec(payload.get("vat_amount"))
+    return (vat is not None and vat > 0) or bool(payload.get("vat_fields"))
+
+
+def _gross_prices(items, total) -> List[Optional[Decimal]]:
+    """按含税价录时各行的含税单价：各行含税额由直写同一个 `dbf_fields.line_grosses` 摊（免税行含税额 = 税前额，尾差落最后一个
+    应税行，合计 = 含税合计），÷ 数量（4 位小数，同按金额反推单价）。行没有税前额的按数量 × 单价补上再摊。"""
+    from ..dbf_fields import line_grosses
+
+    rows = []
+    for it in items:
+        qty = _dec(it.get("qty")) or Decimal(1)
+        amount = _dec(it.get("amount"))
+        if amount is None:
+            amount = money(qty * (_dec(it.get("unit_price")) or Decimal(0)))
+        rows.append(({**it, "amount": str(amount)}, qty))
+    grosses = line_grosses([row for row, _qty in rows], total)
+    return [(gross / qty).quantize(Decimal("0.0001"), ROUND_HALF_UP) if qty else gross
+            for gross, (_row, qty) in zip(grosses, rows)]
+
+
 def from_payload(doc_id: str, payload: Dict) -> Draft:
     """直写载荷 → 草稿单。缺品码的行留空码（预检报 item_missing），不在这里猜。"""
     doc_type = str(payload.get("doctype") or "").strip().upper()
@@ -145,10 +178,14 @@ def from_payload(doc_id: str, payload: Dict) -> Draft:
              else payload.get("customer")) or {}
     head_loc = str(payload.get("loccod") or "").strip()
     options = payload.get("operator") or {}
+    items = [it for it in payload.get("items") or [] if isinstance(it, dict)]
+    inclusive = vat_included(payload)
+    total = _dec(payload.get("total_amount"))
+    grossed = _gross_prices(items, total) if inclusive and total is not None and items else [None] * len(items)
     lines = []
-    for it in payload.get("items") or []:
+    for it, gross_price in zip(items, grossed):
         qty = _dec(it.get("qty")) or Decimal(1)
-        price = _dec(it.get("unit_price"))
+        price = gross_price if gross_price is not None else _dec(it.get("unit_price"))
         if price is None:
             amount = _dec(it.get("amount")) or Decimal(0)
             price = (amount / qty).quantize(Decimal("0.0001"), ROUND_HALF_UP) if qty else amount
@@ -172,7 +209,7 @@ def from_payload(doc_id: str, payload: Dict) -> Draft:
     return Draft(doc_id=str(doc_id), doc_type=doc_type, date=_be_to_iso(payload.get("docdate_be")),
                  party_code=str(party.get("code") or "").strip(), lines=lines,
                  ref_no=ref_no, vat_rate=str(payload["vat_rate"]) if payload.get("vat_rate") not in (None, "") else "7",
-                 vat_included=options.get("vat_included") is True, expected=expected,
+                 vat_included=inclusive, expected=expected,
                  form_choice=str(options.get("form_choice") or "").strip()[:200],
                  pay_route=_pay_route(options.get("pay_route")),
                  srv_vattyp=_srv_vattyp(payload.get("srv_vattyp")),

@@ -383,7 +383,11 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
     done = _submitted(row)
     if done:
         found = write_precheck.collect_document(*done)
-        return {**legacy_row(doc_id, found), "precheck": write_precheck.document_view(doc_id, *done, found)}
+        # 已提交出单据的：中途停在子菜单 / 配方外选择框时那一题同单据一样列进 needed（12-14 I：CC 放进来的销售票代录停在
+        # 「选择单据菜单」，这里原样回 legacy_row、不带候选，中途卡只有「重试」、重试还是停）
+        legacy = with_menu(legacy_row(doc_id, found), write_precheck.menu_item(company, *done))
+        legacy = with_menu(legacy, write_precheck.dialog_item(company, *done))
+        return {**legacy, "precheck": write_precheck.document_view(doc_id, *done, found)}
     if row.status != chat_intake.READY:
         return {"doc_id": doc_id, "state": "blocked", "reason": "not_ready", "message": _("This document is no longer available")}
     doc = frappe.get_doc(chat_intake.DOCTYPE, row.name)

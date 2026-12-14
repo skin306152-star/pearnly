@@ -548,6 +548,11 @@
    "suite": "biga",
    "text": "两台 CC（测试机1、测试机2）同时往 BIGN 写销售各 5 张：0 撞号、0 失败、读回一致"
   },
+  "read_unavailable": {
+   "suite": "note",
+   "kind": "note",
+   "text": "读不到不报成空（12-14 K）：主档上报（catalog_report：STMAS / ARMAS / APMAS）、科目表（GLACC）、按需整套主档（express_masters）在账套目录够不着、表不在、被 Express 独占打开或锁着、读到一半出错时回失败与原因码（ERR_ACCOUNT_SET_UNREACHABLE / ERR_MASTER_TABLE_MISSING / ERR_MASTER_TABLE_LOCKED / ERR_MASTER_READ_FAILED，或 account_unreadable），不交空表；表在、确实 0 行照实报空。回读（express_read）、未收发票（express_ar_open）、科目历史（account_history）原本就整份失败（_Unreadable → account_unreadable），核单（express_doc_check）锁着记「不明」不记「已删」。本机回归 companion/tests/test_master_read_failed.py 模拟共享冲突（32）、锁冲突（33）与目录够不着，旧吞法对照为成功 + 0 条；Windows 真锁在测试机补验（模拟 Express 抢锁同 biga 全条件）。"
+  },
   "cloud": {
    "suite": "note",
    "kind": "note",

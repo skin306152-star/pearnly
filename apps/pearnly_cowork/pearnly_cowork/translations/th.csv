@@ -280,6 +280,8 @@ Calendar,ปฏิทิน
 Camera,กล้อง
 "Camera could not start. Allow camera access on an HTTPS page, or enter the code below.",ไม่สามารถเปิดกล้องได้ กรุณาอนุญาตการเข้าถึงกล้องบนหน้า HTTPS หรือป้อนรหัสด้วยตนเอง
 Cancelled,ยกเลิกแล้ว
+Cannot reach the account set,เข้าถึงชุดบัญชีไม่ได้
+Cannot read the account set master data,อ่านข้อมูลหลักของชุดบัญชีไม่ได้
 Card,บัตร
 Card archived,เก็บถาวรแล้ว
 Card deleted,ลบแล้ว
@@ -1099,6 +1101,7 @@ Mark complete,ทำเครื่องหมายว่าเสร็จ
 Mark complete or incomplete,ทำเครื่องหมายเสร็จหรือยังไม่เสร็จ
 Mark each balance break as a missing page or a known difference before saving.,"กรุณาระบุทุกจุดที่ยอดคงเหลือไม่ต่อเนื่องว่าเป็น ""หน้าขาดหาย"" หรือ ""ผลต่างที่ทราบแล้ว"" ก่อนบันทึก"
 Mark incomplete,ทำเครื่องหมายว่ายังไม่เสร็จ
+Master data table not found in the account set,ไม่พบตารางข้อมูลหลักในชุดบัญชี
 Match Layer,ลำดับขั้นการจับคู่
 Match Status,สถานะการจับคู่
 Match and save,จับคู่และบันทึก
@@ -2060,6 +2063,7 @@ This account cannot send documents,บัญชีนี้ไม่มีสิ
 This account code is already a stock item code in Express,รหัสบัญชีนี้เป็นรหัสสินค้าคงคลังใน Express แล้ว
 This account set has no general journal book for the transfer vouchers. Add one in Express and submit again,ชุดบัญชีนี้ไม่มีสมุดรายวันทั่วไปสำหรับใบสำคัญโอน กรุณาตั้งค่าใน Express แล้วส่งใหม่
 This account set has no inventory account group,ชุดบัญชีนี้ไม่มีกลุ่มบัญชีสินค้าคงเหลือ
+This account set is in use in Express,ชุดบัญชีนี้กำลังใช้งานใน Express
 This account set is not in the catalog,ไม่พบชุดบัญชีนี้ในรายการ
 This account set is not in the connection's list. Reload the list in New Intake.,ชุดบัญชีนี้ไม่อยู่ในรายการชุดบัญชีของการเชื่อมต่อนี้ กรุณาโหลดรายการใหม่ในหน้าบันทึกใหม่
 This account set is not on the computer's list of account sets.,ไม่พบชุดบัญชีนี้ในรายการชุดบัญชีของคอมพิวเตอร์
@@ -3677,6 +3681,7 @@ intake.error.DUPLICATE_CONTENT_DIFFERS,"ใน Express มีเลขที่�
 intake.error.EMPTY_ITEMS,เอกสารนี้ไม่มีรายการ กรุณาเพิ่มแล้วส่งใหม่
 intake.error.ERP_CONFIRMED_PUSH_RESULT_UNKNOWN,ยังไม่ยืนยันผลการส่ง กรุณาตรวจสอบใน Express ก่อนตัดสินใจส่งใหม่
 intake.error.ERR_ACCOUNT_NEEDS_REVIEW,รหัสบัญชีที่ใช้ไม่มีในผังบัญชี MR.ERP กรุณาตรวจสอบการตั้งค่าบัญชี
+intake.error.ERR_ACCOUNT_SET_UNREACHABLE,เข้าถึงชุดบัญชีไม่ได้
 intake.error.ERR_ACCOUNT_UID_MISMATCH,ชุดบัญชีบนคอมพิวเตอร์เครื่องนี้ไม่ใช่ชุดที่ลงทะเบียนไว้ กำลังรอคอมพิวเตอร์เครื่องอื่น
 intake.error.ERR_AMOUNTS_NOT_CLOSED,ยอดรวมไม่ตรงกัน กรุณาแก้ไขแล้วส่งใหม่
 intake.error.ERR_AMOUNT_UNREADABLE,อ่านยอดเงินในรายการไม่ได้ กรุณาแก้ไขแล้วส่งใหม่
@@ -3687,6 +3692,9 @@ intake.error.ERR_DATE_FUTURE,วันที่เอกสารเป็นว
 intake.error.ERR_DIRECTION_UNKNOWN,กรุณาเลือกว่าเอกสารนี้เป็นรายการซื้อหรือรายการขาย แล้วส่งใหม่
 intake.error.ERR_INVOICE_NO_TOO_LONG,เลขที่เอกสารยาวเกินกว่าที่ MR.ERP รองรับ กรุณาแก้ให้สั้นลงแล้วส่งใหม่
 intake.error.ERR_LOCATION,ไม่มีคลังสินค้านี้ในชุดบัญชี Express
+intake.error.ERR_MASTER_READ_FAILED,อ่านข้อมูลหลักของชุดบัญชีไม่ได้
+intake.error.ERR_MASTER_TABLE_LOCKED,ชุดบัญชีนี้กำลังใช้งานใน Express
+intake.error.ERR_MASTER_TABLE_MISSING,ไม่พบตารางข้อมูลหลักในชุดบัญชี
 intake.error.ERR_MRERP_ACCOUNT_IN_USE,บัญชีเข้าสู่ระบบที่อื่นอยู่
 intake.error.ERR_MRERP_AMOUNT_MISMATCH,บันทึกใน MR.ERP แล้ว แต่ยอดเงินที่ MR.ERP บันทึกไม่ตรงกับเอกสาร
 intake.error.ERR_MRERP_CASH_SUPPLIER_NOT_CASH,ผู้จำหน่าย เงินสด ใน MR.ERP ไม่ได้ผูกกับบัญชีเงินสดหรือธนาคาร

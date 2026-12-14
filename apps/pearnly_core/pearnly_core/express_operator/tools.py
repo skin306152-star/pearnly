@@ -96,10 +96,11 @@ def _preparing(view: dict) -> dict:
 
 
 # 状态之外给模型的下一步（只给模型读，不是界面文案）：不提内部名词
-NEXT_PREPARING = ("Nothing has been entered yet. waiting lists the documents this task will enter (files the user put in "
-                  "this conversation are recognized here and appear there once read; uploads shows each file's state), so "
-                  "never send the user elsewhere to upload. Documents marked sent_here came from files sent in this conversation; the "
-                  "others were already waiting for this month. When you mention a document's date, amount or party, name "
+NEXT_PREPARING = ("Nothing has been entered yet. waiting lists the documents waiting for this company this month (files the "
+                  "user put in this conversation are recognized here and appear there once read; uploads shows each file's "
+                  "state), so never send the user elsewhere to upload. Documents marked sent_here came from files sent in "
+                  "this conversation; the others were already waiting for this month. When any are sent_here, the write "
+                  "plan takes only those; the others only if the user names them or asks for all. When you mention a document's date, amount or party, name "
                   "which document it is (ref or party) and never give one document's details as another's. When the user wants them entered: settle the open questions, "
                   "make the write plan (pearnly_write_plan), say it back in one sentence and start it (pearnly_write_start) "
                   "only after the user agrees in a new message. entered lists documents from this task's list that were "

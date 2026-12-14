@@ -234,6 +234,7 @@ def _scan(
         # 科目表先读(所选账套一张表):进行中的快照就带上,网页「科目映射」不用等整套扫完
         chart = None
         if not account_sets_only:
+            # 读不到回 None：快照不带 accounts，服务端与本机都留着上一份（不拿空表盖，12-14 K）
             chart = chart_accounts_payload(account_dir) if account_dir else []
         done: dict = {}
         began = time.monotonic()

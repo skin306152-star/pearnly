@@ -2541,6 +2541,17 @@ class PushWaitTests(unittest.TestCase):
     def _push(self, *names):
         return json.loads(tools.push_documents({"documents": list(names)}))
 
+    def test_more_than_one_push_takes_are_returned_as_not_pushed_not_dropped(self):
+        # 12-14：一次给超过 PUSH_MAX 张的，多出来的照实回 not_pushed / too_many（原来在结果里悄悄消失）
+        names = [f"X{n}" for n in range(1, 26)]
+        with mock.patch.object(tools, "_push_listed", lambda name, *a: {"document": name, "status": "queued"}), \
+                mock.patch.object(tools, "_settle", lambda results: None):
+            out = self._push(*names)
+        by = {item["document"]: item for item in out["results"]}
+        self.assertEqual(set(by), set(names))
+        self.assertEqual([name for name in names if by[name]["status"] == "not_pushed"], names[tools.PUSH_MAX:])
+        self.assertTrue(all(by[name]["reason"] == tools.direct_push.TOO_MANY for name in names[tools.PUSH_MAX:]))
+
     def test_entered_with_the_express_number_once_cc_desktop_reports(self):
         # 录屏同序：发出时还在排队 → 第 3 秒被 CC 桌面版取走 → 第 6 秒回报成功、带 Express 单号
         self.timeline = [{"PR-H1": {"status": "pending"}}, {"PR-H1": {"status": "leased"}},

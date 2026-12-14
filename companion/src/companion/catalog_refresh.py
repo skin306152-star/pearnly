@@ -8,7 +8,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
-from .catalog_probe import catalog_payload
+from .catalog_probe import ERR_READ_FAILED, MasterReadFailed, catalog_payload
 from .logger import get_logger
 
 log = get_logger(__name__)
@@ -20,6 +20,7 @@ class _Refresh:
     payload: Optional[Dict[str, Any]] = None
     completed_at: float = 0.0
     error: str = ""
+    failed_at: float = 0.0  # 平时那次（心跳）读不到的时刻：:data:`_RETRY_AFTER_FAILURE_S` 内不再起读
 
 
 _lock = threading.Lock()
@@ -28,6 +29,8 @@ _target_refreshes: dict[str, _Refresh] = {}
 # 按账套读完的结果只留最近几份（心跳交出去后就用不着了）：一台电脑按账套读几十家客户的账套时，
 # 不把每份的整套目录都留在内存里（1.5.1 起云端会按需请读电脑没选的账套）。
 _TARGET_KEEP = 4
+# 心跳那次读不到主档（12-14 K 起不再报空、整份不交）：隔这么久再读，账套一直读不到时不每拍都整读一遍
+_RETRY_AFTER_FAILURE_S = 600.0
 
 
 def _key(account_dir: str) -> str:
@@ -44,6 +47,10 @@ def _stamp(previous: float) -> float:
 def _scan(key: str, account_dir: str) -> None:
     try:
         payload = catalog_payload(account_dir)
+    except MasterReadFailed as failed:
+        # 主档读不到：这一拍不带目录（服务端留着上一份），不报空表（12-14 K）
+        log.warning("catalog refresh: %s %s: %s", failed.code, failed.table, account_dir)
+        payload = None
     except Exception:
         log.exception("catalog refresh failed: %s", account_dir)
         payload = None
@@ -54,6 +61,7 @@ def _scan(key: str, account_dir: str) -> None:
         refresh.running = False
         refresh.payload = payload
         refresh.completed_at = _stamp(refresh.completed_at) if payload is not None else 0.0
+        refresh.failed_at = 0.0 if payload is not None else time.time()
 
 
 def _scan_target(key: str, account_dir: str) -> None:
@@ -63,10 +71,16 @@ def _scan_target(key: str, account_dir: str) -> None:
 
         # 完整目录(含记账指纹、可选存货科目组):推到非默认账套时服务端按这份做库存检查
         # (用户 2026-09-27;以前只读商品 / 客户,库存检查拿不到这两样)。
-        payload = {
-            "catalog": catalog_payload(account_dir),
-            "accounts": chart_accounts_payload(account_dir),
-        }
+        # 主档或科目表读不到:整份不交、按原因码回失败(12-14 K:Express 占着账套时三张主档吞成 0 条、回报成功,盖掉了好的资料)
+        failures: list = []
+        accounts = chart_accounts_payload(account_dir, failures)
+        if accounts is None:
+            raise failures[0] if failures else MasterReadFailed(ERR_READ_FAILED, "GLACC")
+        payload = {"catalog": catalog_payload(account_dir), "accounts": accounts}
+    except MasterReadFailed as failed:
+        log.warning("target catalog refresh: %s %s: %s", failed.code, failed.table, account_dir)
+        payload = None
+        error = failed.code
     except Exception:
         log.exception("target catalog refresh failed: %s", account_dir)
         payload = None
@@ -92,7 +106,7 @@ def request_catalog(
         refresh = _refreshes.setdefault(normalized, _Refresh())
         if refresh.payload is not None and refresh.completed_at > newer_than:
             return refresh.payload, refresh.completed_at
-        if refresh.running:
+        if refresh.running or (refresh.failed_at and time.time() - refresh.failed_at < _RETRY_AFTER_FAILURE_S):
             return None, 0.0
         refresh.running = True
         thread = threading.Thread(

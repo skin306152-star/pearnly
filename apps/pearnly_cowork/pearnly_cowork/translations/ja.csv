@@ -280,6 +280,8 @@ Calendar,カレンダー
 Camera,カメラ
 "Camera could not start. Allow camera access on an HTTPS page, or enter the code below.",カメラを起動できません。HTTPSページでカメラを許可するか、コードを入力してください。
 Cancelled,キャンセルしました
+Cannot reach the account set,会計データにアクセスできません
+Cannot read the account set master data,会計データのマスタを読み取れません
 Card,カード
 Card archived,アーカイブしました
 Card deleted,削除しました
@@ -1099,6 +1101,7 @@ Mark complete,完了にする
 Mark complete or incomplete,完了・未完了を切り替え
 Mark each balance break as a missing page or a known difference before saving.,残高が合わない各箇所を「ページ欠落」または「既知の差異」にしてから保存してください。
 Mark incomplete,未完了に戻す
+Master data table not found in the account set,会計データにマスタテーブルがありません
 Match Layer,照合レイヤー
 Match Status,照合状態
 Match and save,照合と保存
@@ -2060,6 +2063,7 @@ This account cannot send documents,このアカウントは書類を送信でき
 This account code is already a stock item code in Express,この勘定コードは Express の在庫品コードです
 This account set has no general journal book for the transfer vouchers. Add one in Express and submit again,この会計データには振替伝票用の一般仕訳帳がありません。Express で設定してから再送信してください
 This account set has no inventory account group,この帳簿セットには在庫勘定グループがありません
+This account set is in use in Express,この会計データは Express で使用中です
 This account set is not in the catalog,この会計データは一覧にありません
 This account set is not in the connection's list. Reload the list in New Intake.,この会計データは一覧にありません。新規取込で再読み込みしてください。
 This account set is not on the computer's list of account sets.,パソコンの会計データ一覧にこの会計データがありません。
@@ -3677,6 +3681,7 @@ intake.error.DUPLICATE_CONTENT_DIFFERS,Express に同じ番号で内容の違う
 intake.error.EMPTY_ITEMS,この請求書には明細がありません。追加して再送信してください
 intake.error.ERP_CONFIRMED_PUSH_RESULT_UNKNOWN,結果が確認できません。Express で確認してから再送信してください
 intake.error.ERR_ACCOUNT_NEEDS_REVIEW,使用する勘定科目が MR.ERP の勘定科目表にありません。科目設定を確認してください
+intake.error.ERR_ACCOUNT_SET_UNREACHABLE,会計データにアクセスできません
 intake.error.ERR_ACCOUNT_UID_MISMATCH,このパソコンの会計データは登録されたものではありません。別のパソコンを待っています
 intake.error.ERR_AMOUNTS_NOT_CLOSED,金額が合いません。直して再送信してください
 intake.error.ERR_AMOUNT_UNREADABLE,明細の金額が読み取れません。直して再送信してください
@@ -3687,6 +3692,9 @@ intake.error.ERR_DATE_FUTURE,伝票日付が未来です。直して再送信し
 intake.error.ERR_DIRECTION_UNKNOWN,この伝票が仕入か売上かを選んで再送信してください
 intake.error.ERR_INVOICE_NO_TOO_LONG,請求書番号が MR.ERP の上限を超えています。短くして再送信してください
 intake.error.ERR_LOCATION,この Express 会計データにこの倉庫はありません
+intake.error.ERR_MASTER_READ_FAILED,会計データのマスタを読み取れません
+intake.error.ERR_MASTER_TABLE_LOCKED,この会計データは Express で使用中です
+intake.error.ERR_MASTER_TABLE_MISSING,会計データにマスタテーブルがありません
 intake.error.ERR_MRERP_ACCOUNT_IN_USE,アカウントは別の場所でログイン中です
 intake.error.ERR_MRERP_AMOUNT_MISMATCH,MR.ERP に登録済みですが、MR.ERP の金額が伝票と一致しません。
 intake.error.ERR_MRERP_CASH_SUPPLIER_NOT_CASH,MR.ERP の仕入先「เงินสด」の勘定が現金・預金勘定ではありません。

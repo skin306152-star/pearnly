@@ -11,7 +11,8 @@
 计划还记下建计划时的本对话账套（`assistant.ledger`，A 线 11-12 B5）：开始 / 放行时它变了（右栏改了、CC 换了）就不写，回
 ``ledger_changed``（复述的是 T.8，不能写进 T.9），按新账套重新建计划并复述。
 
-代录：计划的单由服务端按这家公司这个月的完整待录清单定（`express_operator.api.waiting`），开始时内部走代录交单同一条路
+代录：计划的单由服务端定：没点名时是这个任务已交的单，没交过是本对话放进来的票识别出的单，都没有才是这家公司这个月的
+完整待录清单（`express_operator.api.waiting`；12-14 J：交过的任务「继续写入」带上整月旧单），开始时内部走代录交单同一条路
 （`express_operator.api.hand_in`），页面不能直接开始。直写：开始只把计划标成已开始，CC 接着用本产品的推送工具推这些单，推送工具
 先问 `permit`（不在已开始计划里的不推）。计划状态作为本站事件 ``pearnly.write_plan`` 并进对话事件（`feed`）：页面据此在
 输入框上方出「录吧」（最新一份是 awaiting 时）。
@@ -50,7 +51,9 @@ SKIP_NOT_FOUND = "not_found"              # 不是本人能写的单 / 找不到
 SKIP_READ_FAILED = "read_failed"          # 这张单的数据读坏（`express_operator.isolate`）：只跳过它自己，别的照写
 
 PLAN_NOTE = ("Before writing, say back to the user in one sentence the company, the account set(s) and how many documents "
-             "will be written. If any are skipped, then list every one of them (skipped, skipped_count) one per line: its "
+             "will be written, then list every document in writing one per line: its ref with party, and total and "
+             "date when writing gives them (never make one up); never only the count (when count is more than writing lists, add how many "
+             "more). If any are skipped, then list every one of them (skipped, skipped_count) one per line: its "
              "ref (with party, date or total when they tell documents apart) and its reason in plain words; never only "
              "count them or say they stay waiting without naming them. If proposed is given, these preselected values "
              "will be written as they are when the user agrees: say each back (title, label) with its reason (why). "
@@ -60,6 +63,13 @@ PLAN_NOTE = ("Before writing, say back to the user in one sentence the company, 
              "wait for the user's reply. Only after the user answers in a new message call pearnly_write_start with this "
              "plan. If the user changes something (e.g. drop one), make a new plan and say it back again. Never start on "
              "your own, never say anything was written before pearnly_write_start reports it.")
+OTHER_WAITING_NOTE = ("other_waiting_count more documents of this company are waiting this month (other_waiting lists "
+                      "the first ones) but are not in this plan: they belong neither to this task nor to the files sent in "
+                      "this conversation. Say so in one sentence with the count. Never add them on your own; only if the "
+                      "user names some or asks for all of them, make the plan again with documents set to their doc_id.")
+UPLOADS_READING_NOTE = ("The files sent in this conversation are still being read, so nothing can be planned yet. Tell "
+                        "the user in one sentence and make the plan again once they are read (express_operator_status "
+                        "shows each file's state). Never plan the company's other waiting documents instead.")
 RETARGETED_NOTE = ("retargeted lists documents that were aimed at another account set of this company and will go into "
                    "this conversation's account set instead: when saying the plan back, list them separately (which "
                    "documents, from which account set to which).")
@@ -267,6 +277,7 @@ def make(tool_input) -> dict:
     if not precheck_products.allowed(frappe.session.user, company):
         frappe.throw(_("Not permitted"), frappe.PermissionError)
     skipped_first, again = [], []
+    other_waiting: dict = {}  # 代录：这次没点名、不在本任务 / 本对话里的这家这个月其余待录单（只报，不写）
     details = {}  # 代录：每张单的单号、对方、日期、金额（待录清单那一处出），所有跳过的单按它补全
     if mode == "operator":
         from pearnly_core.express_operator import api as operator_api
@@ -274,7 +285,18 @@ def make(tool_input) -> dict:
         again = [str(doc_id) for doc_id in tool_input.get("again") or () if doc_id]
         doc_ids, _groups, held = operator_api.waiting(company, period, again, task=task, details=details)
         only = {str(doc_id) for doc_id in tool_input.get("documents") or () if doc_id}
-        if only:
+        own, reading = (set(), False) if only else _own_documents(task)
+        if own or reading:
+            # 没点名时只写这段代录自己的单（12-14 J：交过的任务里一张卡住，对话说「继续写入」，计划带上这家整月挂着的 6 张旧单、
+            # 只说「共 7 张」）：已交给任务的单，没交过就是本对话放进来的票识别出的单。整月别的待录单不写、也不列成跳过，
+            # 只给张数与前几张（other_waiting），CC 照实说一句；用户点名或说全部再带 documents 重建。
+            others = [doc_id for doc_id in doc_ids if doc_id not in own]
+            if others:
+                other_waiting = {"count": len(others), "documents": [{"doc_id": doc_id, **details.get(doc_id, {})}
+                                                                     for doc_id in others[:SKIPPED_SHOWN]]}
+            held = [item for item in held if str(item.get("doc_id")) in own]
+            doc_ids = [doc_id for doc_id in doc_ids if doc_id in own]
+        elif only:
             # 只写这几张（12-03：任务开始后用户说「那张也录」，CC 问过、用户同意现在录，只录那几张；清单外的照旧不写）。
             # 其余还在待录的照「本次不录」列进跳过（同用户说不录，主会话 12-04 定），本来就跳过的照各自原因留着：卡与实际一致，
             # 这次不写的一张都不悄悄消失（12-04 真机：只带一张建计划，卡上「已跳过 1」、CC 嘴上说 11 张不录）
@@ -299,7 +321,12 @@ def make(tool_input) -> dict:
         out = {"plan": "", "company": company, "company_title": str(card.get("company_title") or ""), "account_sets": [],
                "count": 0, "documents": [], "skipped_count": len(skipped), "skipped": _shown(skipped, _known(card, details)),
                "status": "nothing_to_write", "note": NOTHING_NOTE}
-        if mode == "operator":
+        if mode == "operator" and not doc_ids and not tool_input.get("documents") and reading:
+            out["note"] = UPLOADS_READING_NOTE  # 本对话放的票还在识别：不退回整月，等识别完再建（审查 12-14）
+        elif other_waiting:
+            out.update(other_waiting_count=other_waiting["count"], other_waiting=other_waiting["documents"],
+                       note=NOTHING_NOTE + " " + OTHER_WAITING_NOTE)
+        if mode == "operator" and not other_waiting:
             from pearnly_core.express_operator import products
 
             # 这个月没有可录的、别的月份有：说清各月几张、问要不要改这次代录的月份（11-13 测试机1：6 月的单放在 10 月的
@@ -315,9 +342,16 @@ def make(tool_input) -> dict:
                                                   for doc_id in write]),
                           "skipped": json.dumps(skipped, ensure_ascii=False)}).insert(ignore_permissions=True)
     _announce(doc)
+    known = _known(card, details)
     out = {"plan": doc.name, "company": company, "company_title": str(card.get("company_title") or ""),
            "account_sets": _targets(card, write), "count": len(write), "documents": write,
-           "skipped_count": len(skipped), "skipped": _shown(skipped, _known(card, details))}
+           # 这次要写的每一张（单号、对方、日期、金额）：计划卡逐张列出、CC 逐张复述，不只给张数（12-14 J）
+           "writing": [{"doc_id": doc_id, **known.get(doc_id, {})} for doc_id in write[:SKIPPED_SHOWN]],
+           "skipped_count": len(skipped), "skipped": _shown(skipped, known)}
+    notes = [PLAN_NOTE]
+    if other_waiting:
+        out.update(other_waiting_count=other_waiting["count"], other_waiting=other_waiting["documents"])
+        notes.append(OTHER_WAITING_NOTE)
     proposed = _proposed(card, write)
     if proposed:
         out["proposed"] = proposed
@@ -325,7 +359,25 @@ def make(tool_input) -> dict:
     if moved:
         out["retargeted"] = moved[:SKIPPED_SHOWN]
     # 工具结果的状态与 B 线「录吧」的约定（主会话 11-11）：有要写的回 ready，做不了回 nothing_to_write（带原因）；计划表里自己记 awaiting
-    return {**out, "status": READY, "note": PLAN_NOTE + (" " + RETARGETED_NOTE if moved else "")}
+    if moved:
+        notes.append(RETARGETED_NOTE)
+    return {**out, "status": READY, "note": " ".join(notes)}
+
+
+def _own_documents(task: str) -> tuple[set, bool]:
+    """代录任务自己的单：已交给任务的（`tasks.read` 的 documents）；还没交过时，本对话放进来的票识别出的单（`uploads.read`，同
+    `express_operator_status` 的 sent_here）。回 ``(单, 本对话放了票但还一张没识别出)``：后者为真时不退回整月（审查 12-14：
+    票还在识别时说「录吧」，计划又带上整月旧单）。都没有（代录页开的整月任务、对话里没放票）回 ``(空, False)``：照整月待录清单
+    （11-11 原口径）。"""
+    from pearnly_core.express_operator import tasks as operator_tasks, uploads
+
+    handed = {str(row.get("doc_id")) for row in operator_tasks.read(task).get("documents") or [] if row.get("doc_id")}
+    if handed:
+        return handed, False
+    sent = uploads.read(task).get("uploads") or []
+    found = {str(doc.get("doc_id")) for row in sent for doc in row.get("documents") or []
+             if isinstance(doc, dict) and doc.get("doc_id")}
+    return found, bool(sent) and not found
 
 
 def _replace_open(session_id: str) -> None:

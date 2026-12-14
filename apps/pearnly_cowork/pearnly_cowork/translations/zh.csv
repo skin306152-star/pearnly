@@ -280,6 +280,8 @@ Calendar,日历
 Camera,摄像头
 "Camera could not start. Allow camera access on an HTTPS page, or enter the code below.",摄像头无法启动。请在 HTTPS 页面允许相机权限，或手动输入编码。
 Cancelled,已取消
+Cannot reach the account set,无法访问账套
+Cannot read the account set master data,无法读取账套主档
 Card,刷卡
 Card archived,已归档
 Card deleted,已删除
@@ -1099,6 +1101,7 @@ Mark complete,标记完成
 Mark complete or incomplete,标记完成或未完成
 Mark each balance break as a missing page or a known difference before saving.,请将每处余额差异标记为「此处缺页」或「已知差异」后再保存。
 Mark incomplete,标记未完成
+Master data table not found in the account set,账套中没有主档表
 Match Layer,匹配层级
 Match Status,匹配状态
 Match and save,核对并保存
@@ -2060,6 +2063,7 @@ This account cannot send documents,此账号无权发送单据
 This account code is already a stock item code in Express,此科目码已是 Express 库存品的编码
 This account set has no general journal book for the transfer vouchers. Add one in Express and submit again,此账套没有可用于转账凭证的普通日记账单据簿，请在 Express 中设置后重新提交
 This account set has no inventory account group,此账套没有存货科目组
+This account set is in use in Express,Express 正在使用此账套
 This account set is not in the catalog,账套目录中没有此账套
 This account set is not in the connection's list. Reload the list in New Intake.,此账套不在该连接的账套列表中，请在新建录入中重新读取。
 This account set is not on the computer's list of account sets.,电脑上报的账套中没有这本账套。
@@ -3677,6 +3681,7 @@ intake.error.DUPLICATE_CONTENT_DIFFERS,Express 中已有相同单号但内容不
 intake.error.EMPTY_ITEMS,此发票没有明细，请补充后重新提交
 intake.error.ERP_CONFIRMED_PUSH_RESULT_UNKNOWN,结果未确认，请先在 Express 中核对，再决定是否重新推送
 intake.error.ERR_ACCOUNT_NEEDS_REVIEW,所用科目不在 MR.ERP 科目表中，请检查科目设置
+intake.error.ERR_ACCOUNT_SET_UNREACHABLE,无法访问账套
 intake.error.ERR_ACCOUNT_UID_MISMATCH,此电脑上的账套与登记的不一致，等待其他电脑
 intake.error.ERR_AMOUNTS_NOT_CLOSED,金额合计不一致，请更正后重新提交
 intake.error.ERR_AMOUNT_UNREADABLE,明细金额无法识别，请更正后重新提交
@@ -3687,6 +3692,9 @@ intake.error.ERR_DATE_FUTURE,票面日期晚于当前日期，请更正后重新
 intake.error.ERR_DIRECTION_UNKNOWN,请选择此发票为进项或销项后重新提交
 intake.error.ERR_INVOICE_NO_TOO_LONG,发票号超出 MR.ERP 允许的长度，请缩短后重新提交
 intake.error.ERR_LOCATION,Express 账套中无此仓库
+intake.error.ERR_MASTER_READ_FAILED,无法读取账套主档
+intake.error.ERR_MASTER_TABLE_LOCKED,Express 正在使用此账套
+intake.error.ERR_MASTER_TABLE_MISSING,账套中没有主档表
 intake.error.ERR_MRERP_ACCOUNT_IN_USE,账号已在别处登录
 intake.error.ERR_MRERP_AMOUNT_MISMATCH,已写进 MR.ERP，但 MR.ERP 记的金额与单据不符。
 intake.error.ERR_MRERP_CASH_SUPPLIER_NOT_CASH,MR.ERP 中供应商「เงินสด」的科目不是现金或银行科目。

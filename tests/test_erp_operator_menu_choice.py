@@ -231,6 +231,27 @@ class Judge(Case):
         self.assertEqual(row["state"], "ready")
         self.assertNotIn("needed", row)
 
+    def test_a_cc_upload_already_submitted_lists_the_menu_in_needed_too(self):
+        # 12-14 I（testerp 代录销售 OS1）：CC 对话放进来的票（收单记录 I:）开录时提交成单据，代录停在「选择单据菜单」；
+        # 收单记录这条路原样回 legacy_row、不带候选，中途卡只有「重试」：同单据一样列进 needed，记过的不再问
+        from pearnly_erp_portal.express import operator
+
+        self.stopped()
+        row_of = {"name": "LI-1", "status": "submitted"}
+        stubs = {name: type(sys)(name) for name in ("pearnly_erp_portal.integrations.intake",
+                                                     "pearnly_erp_portal.integrations.line_items")}
+        with self.ready(), mock.patch.dict(sys.modules, stubs), \
+                mock.patch.object(operator, "_intake", lambda company, doc_id: row_of), \
+                mock.patch.object(operator, "_submitted", lambda row: (self.push.PURCHASE, "PI-1")):
+            row, = operator.precheck("CO-1", ["I:LI-1"])["documents"]
+            self.assertEqual((row["doc_id"], row["state"], row["reason"]), ("I:LI-1", "choose", "choice_needed:operator_form"))
+            need, = row["needed"]
+            self.assertEqual([option["code"] for option in need["options"]], [CASH_MENU, TMB_MENU])
+            choices.remember("CO-1", choices.OPERATOR_FORM, choices.operator_subject("BK-1", "HP"), CASH_MENU, "HP")
+            row, = operator.precheck("CO-1", ["I:LI-1"])["documents"]
+        self.assertEqual(row["state"], "ready")
+        self.assertNotIn("needed", row)
+
     def test_with_menu_adds_to_a_choose_row_and_leaves_other_rows(self):
         from pearnly_erp_portal.express import operator
 

@@ -280,6 +280,8 @@ Calendar,Calendar
 Camera,Camera
 "Camera could not start. Allow camera access on an HTTPS page, or enter the code below.","Camera could not start. Allow camera access on an HTTPS page, or enter the code below."
 Cancelled,Cancelled
+Cannot reach the account set,Cannot reach the account set
+Cannot read the account set master data,Cannot read the account set master data
 Card,Card
 Card archived,Card archived
 Card deleted,Card deleted
@@ -1099,6 +1101,7 @@ Mark complete,Mark complete
 Mark complete or incomplete,Mark complete or incomplete
 Mark each balance break as a missing page or a known difference before saving.,Mark each balance break as a missing page or a known difference before saving.
 Mark incomplete,Mark incomplete
+Master data table not found in the account set,Master data table not found in the account set
 Match Layer,Match Layer
 Match Status,Match Status
 Match and save,Match and save
@@ -2060,6 +2063,7 @@ This account cannot send documents,This account cannot send documents
 This account code is already a stock item code in Express,This account code is already a stock item code in Express
 This account set has no general journal book for the transfer vouchers. Add one in Express and submit again,This account set has no general journal book for the transfer vouchers. Add one in Express and submit again
 This account set has no inventory account group,This account set has no inventory account group
+This account set is in use in Express,This account set is in use in Express
 This account set is not in the catalog,This account set is not in the catalog
 This account set is not in the connection's list. Reload the list in New Intake.,This account set is not in the connection's list. Reload the list in New Intake.
 This account set is not on the computer's list of account sets.,This account set is not on the computer's list of account sets.
@@ -3677,6 +3681,7 @@ intake.error.DUPLICATE_CONTENT_DIFFERS,"Express already has this invoice number 
 intake.error.EMPTY_ITEMS,This invoice has no lines. Add them and submit again.
 intake.error.ERP_CONFIRMED_PUSH_RESULT_UNKNOWN,The result is not confirmed. Check in Express before sending again
 intake.error.ERR_ACCOUNT_NEEDS_REVIEW,An account used is not in the MR.ERP chart of accounts. Check the account settings
+intake.error.ERR_ACCOUNT_SET_UNREACHABLE,Cannot reach the account set
 intake.error.ERR_ACCOUNT_UID_MISMATCH,The account set on this computer is not the registered one. Waiting for another computer.
 intake.error.ERR_AMOUNTS_NOT_CLOSED,The amounts do not add up. Correct them and submit again
 intake.error.ERR_AMOUNT_UNREADABLE,A line amount cannot be read. Correct it and submit again
@@ -3687,6 +3692,9 @@ intake.error.ERR_DATE_FUTURE,The invoice date is in the future. Correct it and s
 intake.error.ERR_DIRECTION_UNKNOWN,Choose purchase or sales for this invoice and submit again
 intake.error.ERR_INVOICE_NO_TOO_LONG,The invoice number is longer than MR.ERP allows. Shorten it and submit again
 intake.error.ERR_LOCATION,This warehouse is not in the Express account set
+intake.error.ERR_MASTER_READ_FAILED,Cannot read the account set master data
+intake.error.ERR_MASTER_TABLE_LOCKED,This account set is in use in Express
+intake.error.ERR_MASTER_TABLE_MISSING,Master data table not found in the account set
 intake.error.ERR_MRERP_ACCOUNT_IN_USE,Account signed in elsewhere
 intake.error.ERR_MRERP_AMOUNT_MISMATCH,"Entered in MR.ERP, but the amount MR.ERP recorded differs from the document."
 intake.error.ERR_MRERP_CASH_SUPPLIER_NOT_CASH,The เงินสด supplier in MR.ERP is not on a cash or bank account.

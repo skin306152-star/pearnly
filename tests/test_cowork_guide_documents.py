@@ -218,6 +218,25 @@ class Walk(Base):
         self.assertEqual([(d["doc_id"], d["status"]) for d in found["docs"]], [("H1", "queued"), ("H2", "held")])
         self.assertIsNone(frappe.local.pearnly_assistant)  # 出来还原
 
+    def test_confirm_pushes_every_agreed_document_in_batches(self):
+        # 12-14：引导一次确定超过推送工具一次能推的张数（PUSH_MAX 20），原来只推前 20 张、后面的悄悄留下（结果卡「留下」不带原因）。
+        # 同意写的全部按批推出，结果每张都在
+        from pearnly_core.assistant import direct_push
+
+        def push(tool_input):
+            CALLS["push"].append((tool_input, None))
+            return json.dumps({"results": [{"document": name, "status": "queued"} for name in tool_input["documents"]]})
+
+        tools.push_documents = push
+        for total, sizes in ((25, [20, 5]), (70, [20, 20, 20, 10]), (20, [20])):
+            CALLS["push"].clear()
+            ids = [f"H{n}" for n in range(1, total + 1)]
+            found = G.confirm(CTX, ids, "guide:RUN1:4")
+            self.assertEqual([len(call[0]["documents"]) for call in CALLS["push"]], sizes)
+            self.assertTrue(all(len(call[0]["documents"]) <= direct_push.PUSH_MAX for call in CALLS["push"]))
+            self.assertEqual([d["doc_id"] for d in found["docs"]], ids)
+            self.assertTrue(all(d["status"] == "queued" for d in found["docs"]))
+
     def test_results_read_the_push_state_and_the_ledger_number_at_once(self):
         found = G.result(CTX, ["H1", "H2", "H3"])
         rows = {row["doc_id"]: row for row in found["rows"]}

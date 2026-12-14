@@ -2456,3 +2456,7 @@ User manual	使用手册	คู่มือการใช้งาน	使い方
 Video guides	教程视频	วิดีโอสอนการใช้งาน	動画ガイド	
 {0} more documents	还有 {0} 张	เหลืออีก {0} ฉบับ	残り {0} 件	erp.line.queue.more
 ERP product	ERP 物料	สินค้าใน ERP	ERP の商品	guide.q.erp_item
+Cannot reach the account set	无法访问账套	เข้าถึงชุดบัญชีไม่ได้	会計データにアクセスできません	express.error.ERR_ACCOUNT_SET_UNREACHABLE
+Master data table not found in the account set	账套中没有主档表	ไม่พบตารางข้อมูลหลักในชุดบัญชี	会計データにマスタテーブルがありません	express.error.ERR_MASTER_TABLE_MISSING
+This account set is in use in Express	Express 正在使用此账套	ชุดบัญชีนี้กำลังใช้งานใน Express	この会計データは Express で使用中です	express.error.ERR_MASTER_TABLE_LOCKED
+Cannot read the account set master data	无法读取账套主档	อ่านข้อมูลหลักของชุดบัญชีไม่ได้	会計データのマスタを読み取れません	express.error.ERR_MASTER_READ_FAILED

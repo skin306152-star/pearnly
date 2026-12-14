@@ -13,7 +13,12 @@
   算 275 本两个以上,只按进货 / 销货算 175 本)。云端只在「在用的仓」有两个以上时才让人选仓(Express 模板自带 01、02,按代码表判
   等于每家都问)。main / used 是 "1",否则不带。
 
-全程只读;任何读档异常都吞掉、返已得部分(心跳隔离 · 绝不拖垮直写)。目录可上万条 → 限量。
+全程只读;目录可上万条 → 限量。读坏的分两种(12-14 K):
+- 主档三张(STMAS 商品 / ARMAS 客户 / APMAS 供应商)读不到 —— 表不在、账套目录够不着、被 Express 锁着 / 独占打开、读到一半出错 ——
+  抛 :class:`MasterReadFailed`(带原因码),绝不当成「读出来是空的」交上去:12-14 线上一台电脑在 Express 占着账套时读,三张全吞成
+  0 条、回报成功,服务端拿空表盖掉了好的资料,引导卡把 25 张票卡在「读不到科目表」。表在、打得开、确实 0 行的照实报空。
+- 其余几块(部门、仓库、记账指纹、存货科目组)照旧逐块隔离:读坏了不带 / 给空,不挡主档。
+读不到时调用方不交这一份:按需重读回失败与原因码,平时的心跳不带目录(服务端留着上一份)。
 """
 
 from __future__ import annotations
@@ -35,15 +40,62 @@ _MAX_ISACC_CANDIDATES = 20  # 候选是给会计点的下拉,不是把整张 ISA
 _FIXED_ASSET_ACCTYP = "F"  # ISACC.ACCTYP:S=商品/服务科目组 · F=固定资产模块自己的组
 
 
-def _open_ro(account_dir, name: str):
-    """只读打开账套下的 <name>.DBF(大小写兼容);不存在返 None。"""
+# 读不到主档时的原因码（按需重读回失败时交给服务端，原样记在那次请求上）
+ERR_UNREACHABLE = "ERR_ACCOUNT_SET_UNREACHABLE"  # 账套目录够不着（网络盘没连上、盘符没映射、没权限列目录）
+ERR_TABLE_MISSING = "ERR_MASTER_TABLE_MISSING"   # 目录在、这张主档表不在
+ERR_TABLE_LOCKED = "ERR_MASTER_TABLE_LOCKED"     # 表被 Express 锁着 / 独占打开（共享冲突、锁冲突、拒绝访问）
+ERR_READ_FAILED = "ERR_MASTER_READ_FAILED"       # 其余读坏（读到一半出错、表头坏）
+REQUIRED_TABLES = ("STMAS", "ARMAS", "APMAS")    # 每本 Express 账套都有；读不到就不报这一份
+# Windows 的共享冲突 / 锁冲突 / 拒绝访问（ERROR_SHARING_VIOLATION 32、ERROR_LOCK_VIOLATION 33、ERROR_ACCESS_DENIED 5）
+_LOCK_WINERRORS = (5, 32, 33)
+
+
+class MasterReadFailed(Exception):
+    """主档读不到（不是「读出来是空的」）：``code`` 是原因码（``ERR_*``），``table`` 是哪张表。"""
+
+    def __init__(self, code: str, table: str = "", detail: str = ""):
+        super().__init__(f"{code} {table} {detail}".strip())
+        self.code, self.table = code, table
+
+
+def reason(error: BaseException, table: str = "") -> MasterReadFailed:
+    """一次读档异常 → 带原因码的 :class:`MasterReadFailed`（已经是的原样回；顺着 ``__cause__`` 找最里面的系统错误）。"""
+    if isinstance(error, MasterReadFailed):
+        return error
+    found: BaseException | None = error
+    seen = 0
+    while found is not None and seen < 5:
+        if isinstance(found, OSError):
+            if getattr(found, "winerror", None) in _LOCK_WINERRORS or isinstance(found, PermissionError):
+                return MasterReadFailed(ERR_TABLE_LOCKED, table, str(found))
+            if isinstance(found, FileNotFoundError):
+                return MasterReadFailed(ERR_TABLE_MISSING, table, str(found))
+            return MasterReadFailed(ERR_UNREACHABLE, table, str(found))
+        found, seen = found.__cause__ or found.__context__, seen + 1
+    return MasterReadFailed(ERR_READ_FAILED, table, str(error))
+
+
+def _open_ro(account_dir, name: str, required: bool = False):
+    """只读打开账套下的 <name>.DBF(大小写兼容);不存在返 None。``required``(主档三张):不存在时抛 :class:`MasterReadFailed`
+    (目录够不着 / 表不在分开说),打开出错照原因抛,不当成没有这张表。"""
     base = Path(account_dir)
     for cand in (f"{name}.DBF", f"{name.lower()}.dbf"):
         p = base / cand
         if p.exists():
             t = S.Table(str(p), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
-            t.open(dbf.READ_ONLY)
+            try:
+                t.open(dbf.READ_ONLY)
+            except Exception as error:
+                if required:
+                    raise reason(error, name) from error
+                raise
             return t
+    if required:
+        try:
+            listed = base.is_dir()
+        except OSError:
+            listed = False
+        raise MasterReadFailed(ERR_TABLE_MISSING if listed else ERR_UNREACHABLE, name, str(base))
     return None
 
 
@@ -58,14 +110,20 @@ def _gv(rec, field: str) -> str:
 
 
 def _iter_records(account_dir, name: str):
-    """只读逐行 yield 非删除记录(统一 open / 表缺跳过 / close / finally · 三个 probe 共用)。"""
-    t = _open_ro(account_dir, name)
+    """只读逐行 yield 非删除记录(统一 open / close / finally · 三个 probe 共用)。主档三张(:data:`REQUIRED_TABLES`)读不到、
+    读到一半出错抛 :class:`MasterReadFailed`;别的表不在照旧跳过。"""
+    required = name in REQUIRED_TABLES
+    t = _open_ro(account_dir, name, required=required)
     if t is None:
         return
     try:
         for r in S.all_rows(t):
             if not dbf.is_deleted(r):
                 yield r
+    except Exception as error:
+        if required:
+            raise reason(error, name) from error
+        raise
     finally:
         t.close()
 
@@ -361,18 +419,25 @@ def _plain(text: str) -> str:
 def _catalog_masters(
     account_dir,
 ) -> Tuple[List[Dict[str, str]], List[Dict[str, str]], int]:
-    products: List[Dict[str, str]] = []
-    customers: List[Dict[str, str]] = []
-    stock_n = 0
+    """商品与客户(主档):读不到抛 :class:`MasterReadFailed`,不吞成空表(12-14 K)。"""
     try:
         products, stock_n = probe_products(account_dir)
-    except Exception:
-        log.exception("probe_products failed: %s", account_dir)
-    try:
         customers = probe_customers(account_dir)
-    except Exception:
-        log.exception("probe_customers failed: %s", account_dir)
+    except Exception as error:
+        failed = reason(error)
+        log.warning("[catalog] 主档读不到 %s %s: %s", failed.code, failed.table, account_dir)
+        raise failed from error
     return products, customers, stock_n
+
+
+def _suppliers(account_dir) -> List[Dict[str, str]]:
+    """供应商(主档):同 :func:`_catalog_masters`,读不到抛,不吞成空表。"""
+    try:
+        return probe_suppliers(account_dir)
+    except Exception as error:
+        failed = reason(error, "APMAS")
+        log.warning("[catalog] 主档读不到 %s %s: %s", failed.code, failed.table, account_dir)
+        raise failed from error
 
 
 def _optional(probe, account_dir) -> List[Dict[str, str]]:
@@ -387,14 +452,14 @@ def master_catalog_payload(account_dir) -> Dict[str, Any]:
     """Read only fields that can change a new-document master selection."""
     products, customers, _ = _catalog_masters(account_dir)
     return {"products": products, "customers": customers,
-            "suppliers": _optional(probe_suppliers, account_dir),
+            "suppliers": _suppliers(account_dir),
             "departments": _optional(probe_departments, account_dir)}
 
 
 @S.entry("catalog_report")   # 只读入口（ADR-029）
 def catalog_payload(account_dir) -> Dict[str, Any]:
-    """best-effort:{products, customers, suppliers, departments, warehouses, fingerprint, isacc_candidates}。逐块隔离,
-    任一失败不影响其余;仓库读坏了不带这个键(云端当旧版、照写主仓),不报空表冒充「没有仓」。"""
+    """{products, customers, suppliers, departments, warehouses, fingerprint, isacc_candidates}。商品 / 客户 / 供应商读不到抛
+    :class:`MasterReadFailed`(不交这一份);其余逐块隔离,仓库读坏了不带这个键(云端当旧版、照写主仓),不报空表冒充「没有仓」。"""
     products, customers, stock_n = _catalog_masters(account_dir)
     lines = moving = 0
     locations: set = set()
@@ -425,7 +490,7 @@ def catalog_payload(account_dir) -> Dict[str, Any]:
     return {
         "products": products,
         "customers": customers,
-        "suppliers": _optional(probe_suppliers, account_dir),
+        "suppliers": _suppliers(account_dir),
         "departments": _optional(probe_departments, account_dir),
         **({"warehouses": warehouses} if warehouses is not None else {}),
         "fingerprint": {

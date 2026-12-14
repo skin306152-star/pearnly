@@ -198,10 +198,13 @@ CORE_TOOLS = [
                     "waiting for the computer, no_account_set: the company has no account set for it, ledger_needed: "
                     "this conversation's account set is not decided yet, not writable), and into which company and "
                     "account set(s). In an operator "
-                    "conversation it takes this task's whole waiting list (give again for documents already "
-                    "entered that the user explicitly wants entered again; leave documents out, except after the task has "
-                    "started to enter just the not_in_task ones the user agreed to enter now); in a direct-write conversation give "
-                    "documents, the ones the user wants written. Settle the questions first with pearnly_guide. Then say the plan back in one sentence and wait for the user's reply; "
+                    "conversation, without documents it takes this task's own documents: those already handed to the task, else "
+                    "those read from the files sent in this conversation, else (nothing sent here) the month's whole "
+                    "waiting list; other waiting documents of the company are only reported (other_waiting). Give "
+                    "documents only for the ones the user named (e.g. not_in_task or other_waiting ones the user agreed to "
+                    "enter now) and again for documents already entered that the user explicitly wants entered again. In a "
+                    "direct-write conversation give documents, exactly the ones the user wants written, never others "
+                    "waiting for the company. Settle the questions first with pearnly_guide. Then say the plan back in one sentence and wait for the user's reply; "
                     "writing starts only with pearnly_write_start after the user answers. A new plan replaces the one "
                     "not yet started.",
      "input_schema": {"type": "object", "properties": {

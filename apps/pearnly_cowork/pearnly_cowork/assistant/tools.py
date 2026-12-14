@@ -1256,10 +1256,11 @@ def _follow_up(sent) -> None:
 
 def push_documents(tool_input) -> str:
     scope.require("intake")
-    names = [str(n) for n in (tool_input.get("documents") or [])][:PUSH_MAX]
+    names, over = direct_push.at_most(tool_input.get("documents") or [])  # 多于一次能推的：照实回不推，不悄悄丢
     if not names:
         frappe.throw(_("No documents were given."))
     names, refused = direct_push.permitted(names)  # 只推用户同意了的写入计划里的单（一句话下令，A 线 11-11）
+    refused += over
     posting_kind = tool_input.get("posting_kind") or None
     if posting_kind and names and _in_conversation():
         # 写入计划是按单据自己的入账类型判、复述的；推送时另给一个不同的，就不是用户点头的那份（A 线 11-15）：不推，回到计划
