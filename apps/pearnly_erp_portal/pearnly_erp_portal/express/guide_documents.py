@@ -407,7 +407,7 @@ def confirm(ctx, doc_ids, consent) -> dict:
             except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
                 frappe.db.rollback()
                 frappe.clear_messages()
-                # 网页同一个入账函数拒了（单位未定义、主档停用……）：这一张没办成、原因原样（结果卡「未完成」，同代录块的失败）
+                # 网页同一个入账函数拒了（单位未定义、主档停用……）：这一张没办成、原因原样（结果卡状态「失败」，同代录块）
                 docs.append({"doc_id": doc_id, "status": FAILED, "reason_text": str(error)[:300]})
                 continue
             frappe.db.commit()  # 一张一提交：后面一张出错回滚不带走前面已入账的
