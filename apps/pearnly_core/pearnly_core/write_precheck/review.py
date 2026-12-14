@@ -89,11 +89,41 @@ def face(fields: Mapping[str, Any]) -> Dict[str, Any]:
     return out
 
 
-def check(row: Mapping[str, Any]) -> Dict[str, Any]:
+# 识别定不下来的栏（``claude_ocr.segments.unsettle``，识别字段名）→ 票面格与标记码；本方税号票面上没有格，只标在行上。
+_UNSETTLED = {"invoice_number": ("doc_no", NUMBER), "date": ("date", DATE), "subtotal": ("subtotal", AMOUNT),
+              "vat": ("vat", AMOUNT), "total": ("total", AMOUNT)}
+OWN_TAX = "own_tax"
+
+
+def unsettled_face(unsettled: Any, party: str) -> Dict[str, str]:
+    """识别记下的 ``{识别栏: 读出的值}`` → ``{票面格: 读出的值}``。``party`` 是对方（进项 ``seller``、销项 ``buyer``）。"""
+    out: Dict[str, str] = {}
+    if not isinstance(unsettled, Mapping):
+        return out
+    own = "buyer" if party == "seller" else "seller"
+    for field, value in unsettled.items():
+        if field in _UNSETTLED:
+            out[_UNSETTLED[field][0]] = _text(value)
+        elif field in (f"{party}_tax", f"{party}_branch"):
+            out[f"party_{field.split('_', 1)[1]}"] = _text(value)
+        elif field == f"{own}_tax":
+            out[OWN_TAX] = _text(value)
+    return out
+
+
+def check(row: Mapping[str, Any], unsettled: Mapping[str, str] | None = None) -> Dict[str, Any]:
     """一行票面的标记：``{"marks": [码…]（按 MARKS 顺序、去重）, "cells": {格: 码}, "blocking": [格…]}``。
-    ``blocking`` 是写不进 Express 的格（这一张这次不写），其余只标不拦。"""
+    ``blocking`` 是写不进 Express 的格（这一张这次不写），其余只标不拦。
+    ``unsettled``（:func:`unsettled_face`）：识别定不下来的格，格里还是读出的值就标出来（人改过就不标），不拦。"""
     cells: Dict[str, str] = {}
     blocking: List[str] = []
+    codes = {face: code for face, code in _UNSETTLED.values()} | {"party_tax": TAX_ID, "party_branch": TAX_ID}
+    own_mark = []
+    for key, value in (unsettled or {}).items():
+        if key == OWN_TAX:
+            own_mark.append(TAX_ID)
+        elif key in codes and _text(row.get(key)) == _text(value):
+            cells[key] = codes[key]
     if not _text(row.get("doc_no")):
         cells["doc_no"] = NUMBER
         blocking.append("doc_no")
@@ -133,7 +163,7 @@ def check(row: Mapping[str, Any]) -> Dict[str, Any]:
         line_sum += line_amount
     if lines_ok and sub is not None and abs(line_sum - sub) > CENT:
         cells["subtotal"] = AMOUNT
-    marks = [code for code in MARKS if code in cells.values()]
+    marks = [code for code in MARKS if code in cells.values() or code in own_mark]
     return {"marks": marks, "cells": cells, "blocking": blocking}
 
 

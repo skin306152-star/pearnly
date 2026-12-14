@@ -11,7 +11,12 @@
 可疑的票所在页单独重读，提示里说明同文件其他票的共性并给一个同卖方的票号样例；重读结果张数相同、合计相同、偏离消失才替换，
 否则交 Opus 再读一次，仍不过就保留原读法、把可疑的栏记进 ``uncertain``（复核时标出，不当成读对了）。
 不认得具体票种、不写死前缀或税号；不够 ``MIN_GROUP`` 张、没有多数共性的文件不触发（一页一张的普通文件不受影响）。
+
+号段顺序（:func:`out_of_order`，2026-12-14 第三车实测加）：同一卖方、同一号段（票号去掉末尾那串数字后相同）至少 ``MIN_GROUP`` 张，
+按（日期, 页, 读出次序）排好后多数（≥ ``MAJORITY``）的末尾序号递增 → 逆序的（最长递增子序列之外）与重号的票可疑，同样单独重读；
+重读后顺序理顺才替换，不然把票号记为定不下来。70 页油票 4 遍：每遍改对 1–3 张、改错 0。
 """
+import bisect
 import collections
 import re
 
@@ -61,6 +66,53 @@ def deviations(doc, rules):
         out.append("buyer_tax")
     if rule["shape"] and shape(doc.get("invoice_number")) != rule["shape"]:
         out.append("invoice_number")
+    return out
+
+_SERIAL = re.compile(r"^(.*?)(\d+)\s*$")
+
+
+def _serial(number):
+    match = _SERIAL.match(str(number or ""))
+    return (match.group(1), int(match.group(2))) if match else (None, None)
+
+
+def _rising(values):
+    """最长非降子序列的下标集合。"""
+    tails, ends, back = [], [], [-1] * len(values)
+    for i, value in enumerate(values):
+        k = bisect.bisect_right(tails, value)
+        if k == len(tails):
+            tails.append(value)
+            ends.append(i)
+        else:
+            tails[k], ends[k] = value, i
+        back[i] = ends[k - 1] if k else -1
+    keep, i = set(), ends[-1] if ends else -1
+    while i >= 0:
+        keep.add(i)
+        i = back[i]
+    return keep
+
+
+def out_of_order(documents):
+    """号段顺序不对的票（下标集合）：同卖方同号段够 ``MIN_GROUP`` 张、多数按日期递增时，逆序与重号的票。"""
+    groups = collections.defaultdict(list)
+    for i, doc in enumerate(documents or []):
+        prefix, _number = _serial(doc.get("invoice_number"))
+        seller = _digits(doc.get("seller_tax"))
+        if prefix is not None and seller:
+            groups[(seller, prefix)].append(i)
+    out = set()
+    for idx in groups.values():
+        if len(idx) < MIN_GROUP:
+            continue
+        idx.sort(key=lambda i: (str(documents[i].get("date") or ""), documents[i].get("page") or 0, i))
+        values = [_serial(documents[i].get("invoice_number"))[1] for i in idx]
+        keep = _rising(values)
+        if len(keep) < MAJORITY * len(idx):
+            continue  # 这一组本来就不按顺序：不校验
+        repeated = {v for v, n in collections.Counter(values).items() if n > 1}
+        out |= {i for k, i in enumerate(idx) if k not in keep or values[k] in repeated}
     return out
 
 

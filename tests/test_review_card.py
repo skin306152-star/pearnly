@@ -123,6 +123,32 @@ class ConfirmTests(unittest.TestCase):
         self.assertFalse(review.still_confirmed(3, 4))  # 确认后又改过
         self.assertFalse(review.still_confirmed(None, 3))  # 没确认过
 
+class UnsettledTests(unittest.TestCase):
+    """识别定不下来的栏（claude_ocr.segments.unsettle）：格里还是读出的值就标出，人改过就不标；不拦。"""
+
+    def test_an_unsettled_number_is_marked_until_someone_changes_it(self):
+        unsettled = review.unsettled_face({"invoice_number": "IV69/00751"}, "seller")
+        self.assertEqual(unsettled, {"doc_no": "IV69/00751"})
+        got = review.check(review.face(ROW), unsettled)
+        self.assertEqual(got, {"marks": ["number"], "cells": {"doc_no": "number"}, "blocking": []})
+        fixed = review.check(review.face({**ROW, "doc_no": "IV69/00757"}), unsettled)
+        self.assertEqual(fixed, {"marks": [], "cells": {}, "blocking": []})
+
+    def test_party_side_follows_direction_and_own_tax_marks_the_row_only(self):
+        purchase = review.unsettled_face({"seller_tax": GOOD_TAX, "buyer_tax": ""}, "seller")
+        self.assertEqual(purchase, {"party_tax": GOOD_TAX, "own_tax": ""})
+        got = review.check(review.face(ROW), purchase)
+        self.assertEqual(got["cells"], {"party_tax": "tax_id"})
+        self.assertEqual(got["marks"], ["tax_id"])
+        sales = review.unsettled_face({"buyer_tax": GOOD_TAX}, "buyer")
+        self.assertEqual(sales, {"party_tax": GOOD_TAX})
+        self.assertEqual(review.check(review.face(ROW), {"own_tax": ""})["marks"], ["tax_id"])
+        self.assertEqual(review.check(review.face(ROW), {"own_tax": ""})["cells"], {})
+
+    def test_nothing_unsettled_changes_nothing(self):
+        self.assertEqual(review.unsettled_face(None, "seller"), {})
+        self.assertEqual(review.check(review.face(ROW), {}), review.check(review.face(ROW)))
+
 
 if __name__ == "__main__":
     unittest.main()

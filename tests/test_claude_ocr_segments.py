@@ -417,6 +417,9 @@ class Consensus(unittest.TestCase):
         self.assertEqual(calls, [False, True])  # 同级不过再 Opus
         self.assertEqual(got["read"]["documents"][5]["invoice_number"], "F33SMP2026112113142744004")  # 原读法保留
         self.assertEqual(got["read"]["uncertain"], ["documents[5].invoice_number"])
+        # 定不下来的栏记在票上（栏 → 读出的值），复核按它标出那一格
+        self.assertEqual(got["read"]["documents"][5]["unsettled"], {"invoice_number": "F33SMP2026112113142744004"})
+        self.assertNotIn("unsettled", got["read"]["documents"][0])
 
     def test_a_reread_that_changes_the_count_or_totals_is_not_taken(self):
         docs = [slip(p, 1) for p in range(1, 6)] + [slip(6, 1, buyer=None), slip(6, 2, buyer=None)]
@@ -426,6 +429,47 @@ class Consensus(unittest.TestCase):
         got = segments.reconcile(self.file(*docs), read)
         self.assertIsNone(got["read"]["documents"][5]["buyer_tax"])
         self.assertEqual(got["read"]["uncertain"], ["documents[5].buyer_tax", "documents[6].buyer_tax"])
+        self.assertEqual(got["read"]["documents"][6]["unsettled"], {"buyer_tax": ""})
+
+    def test_out_of_order_and_repeated_serials_in_a_rising_number_run(self):
+        docs = [slip(p, 1) for p in range(1, 7)]
+        self.assertEqual(consensus.out_of_order(docs), set())
+        docs[3] = slip(4, 1, number="TX9A-2611-0091")  # 读错一位：比后面的号还大
+        self.assertEqual(consensus.out_of_order(docs), {3})
+        docs[3] = slip(4, 1, number="TX9A-2611-0051")  # 与下一张同号
+        self.assertEqual(consensus.out_of_order(docs), {3, 4})
+        shuffled = [slip(p, 1) for p in (5, 1, 6, 2, 4, 3)]
+        for page, d in enumerate(shuffled, 1):
+            d["page"] = page  # 文件本来就不按号排：不校验
+        self.assertEqual(consensus.out_of_order(shuffled), set())
+        self.assertEqual(consensus.out_of_order(docs[:4]), set())  # 不够 MIN_GROUP 张
+
+    def test_a_number_out_of_order_is_reread_and_replaced_when_the_order_comes_right(self):
+        docs = [slip(p, 1) for p in range(1, 7)]
+        docs[3] = slip(4, 1, number="TX9A-2611-0091")
+        calls = []
+
+        def read(first, last, hint="", strong=False):
+            calls.append((first, strong))
+            return {**outcome(), "read": {"entry": "enter", "documents": [slip(4, 1)]}}
+        got = segments.reconcile(self.file(*docs), read)
+        self.assertEqual(calls, [(4, False)])
+        self.assertEqual(got["read"]["documents"][3]["invoice_number"], "TX9A-2611-0041")
+        self.assertEqual(got["read"]["uncertain"], [])
+
+    def test_a_number_still_out_of_order_after_opus_is_left_and_marked(self):
+        docs = [slip(p, 1) for p in range(1, 7)]
+        docs[3] = slip(4, 1, number="TX9A-2611-0091")
+        calls = []
+
+        def read(first, last, hint="", strong=False):
+            calls.append(strong)
+            return {**outcome(), "read": {"entry": "enter", "documents": [slip(4, 1, number="TX9A-2611-0091")]}}
+        got = segments.reconcile(self.file(*docs), read)
+        self.assertEqual(calls, [False, True])
+        self.assertEqual(got["read"]["documents"][3]["invoice_number"], "TX9A-2611-0091")
+        self.assertEqual(got["read"]["documents"][3]["unsettled"], {"invoice_number": "TX9A-2611-0091"})
+        self.assertEqual(got["read"]["uncertain"], ["documents[3].invoice_number"])
 
     def test_ordinary_files_are_left_alone(self):
         def read(first, last, hint="", strong=False):

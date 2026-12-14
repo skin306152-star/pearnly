@@ -29,6 +29,9 @@ _INDEX = re.compile(r"documents\[(\d+)\]")
 _AMOUNTS = tuple(field for field in engine.AMOUNTS if field != "lines")
 
 
+UNSETTLED = "unsettled"  # 票上定不下来的栏（见 :func:`unsettle`）
+
+
 def last_page(first, total):
     return min(total, first + engine.PAGES_PER_CALL - 1)
 
@@ -221,7 +224,9 @@ def reconcile(result, read_part):
     if not read or read.get("entry") != "enter":
         return result
     rules = consensus.norms(read.get("documents"))
-    pages = consensus.suspect_pages(read.get("documents"), rules)
+    disorder = consensus.out_of_order(read.get("documents"))
+    pages = sorted(set(consensus.suspect_pages(read.get("documents"), rules))
+                   | {read["documents"][i].get("page") for i in disorder if type(read["documents"][i].get("page")) is int})
     if not pages:
         return result
     docs = list(read.get("documents") or [])
@@ -238,17 +243,38 @@ def reconcile(result, read_part):
             result["usd"] = round((result.get("usd") or 0) + (outcome.get("usd") or 0), 6)
             result["seconds"] = round((result.get("seconds") or 0) + (outcome.get("seconds") or 0), 2)
             found = (outcome.get("read") or {}).get("documents") or []
-            if consensus.accept(old, found, rules):
+            if consensus.accept(old, found, rules) and not set(where) & consensus.out_of_order(_put(docs, where, found, page)):
                 new = found
                 break
         if new is None:
             for i in where:
-                result["read"]["uncertain"] += [f"documents[{i}].{field}" for field in consensus.deviations(docs[i], rules)]
+                fields = consensus.deviations(docs[i], rules)
+                if i in disorder and "invoice_number" not in fields:
+                    fields.append("invoice_number")
+                result["read"]["uncertain"] += [f"documents[{i}].{field}" for field in fields]
+                docs[i] = unsettle(docs[i], fields)
             continue
-        left = sorted(new, key=lambda doc: consensus._digits(doc.get("total")))
-        for i in sorted(where, key=lambda i: consensus._digits(docs[i].get("total"))):
-            docs[i] = dict(left.pop(0), page=page)
+        docs[:] = _put(docs, where, new, page)
     return result
+
+
+def _put(docs, where, new, page):
+    """这一页的票换成重读的（张数、合计已对上）：按合计一一对回原来的位置，同额的按读出次序。"""
+    out = list(docs)
+    left = sorted(new, key=lambda doc: consensus._digits(doc.get("total")))
+    for i in sorted(where, key=lambda i: consensus._digits(docs[i].get("total"))):
+        out[i] = dict(left.pop(0), page=page)
+    return out
+
+
+def unsettle(doc, fields):
+    """把定不下来的栏记在票上：``unsettled = {栏: 读出的值}``（模型自己写的 ``uncertain`` 太多、不用来标）。各产品的复核按它标出那一格，
+    人改过那一格（值不再是读出的值）标记自然消失；不拦写入。"""
+    if not fields:
+        return doc
+    marked = dict(doc.get(UNSETTLED) or {})
+    marked.update({field: "" if doc.get(field) is None else str(doc.get(field)) for field in fields})
+    return dict(doc, **{UNSETTLED: marked})
 
 
 def _report(on_pages, done, total):
