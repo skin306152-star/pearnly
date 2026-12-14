@@ -154,7 +154,10 @@ def party_needed(doc, company_row):
                 or (choice_rules.norm_name(row.get("name")) or "\0") in name]
     options = [{"code": row["code"], "name": row.get("name") or "", "branch": choice_rules.branch5(row.get("branch"))}
                for row in (same or rows)[:2000]]
-    subject = choice_rules.party_subject(doc["direction"], party["tax_id"], party["branch"], party["name"])
+    # 同税号几个档时按票面记号的键（同写账规则 `choices.resolve`，12-14），否则按对方的旧键
+    subject = choice_rules.several_party_subject(contracts.pages(doc)[0]["fields"], doc["direction"], rows,
+                                                 choices.remembered(company_row["name"])) \
+        or choice_rules.party_subject(doc["direction"], party["tax_id"], party["branch"], party["name"])
     # 现成的档之外也给「新建」：选了新建，写账规则带 confirmed_new，电脑不再按疑似重复拦（10-24 验收：真是新客户被误判时
     # 只能挑错档）
     return [{"kind": "party", "subject": subject, "label": party["name"], "options": options, "current": ""}]
@@ -233,6 +236,11 @@ def prepare(doc, company_row, ensure_masters):
                                     guided=assistant_guided.active(),  # CC 对话里判定与写入都按引导卡口径（引导式录入第 1 期）
                                     trace=trace)
     decided = _decided(decision["applied"], trace)
+    if any(item["kind"] == "party" and item.get("unread") for item in decision["needed"]):
+        # 这份账套的对方资料从未读回（12-14）：不知道同税号有几个档，不问、不交电脑自己找，等主档（在读 / 电脑没开 / 要更新分开报）
+        from pearnly_erp_portal.express import book_match
+
+        return {"hold": book_match.masters_hold(book), "book": book}
     if decision["needed"]:
         kinds = ",".join(dict.fromkeys(item["kind"] for item in decision["needed"]))
         return {"hold": contracts.CHOICE + ":" + kinds, "needed": decision["needed"], "book": book, **decided}

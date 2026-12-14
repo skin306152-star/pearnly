@@ -253,6 +253,8 @@ def _structured(raw):
     for key in ("supplier_tax_id", "buyer_tax_id"):
         result[key] = doc_amounts.repaired_tax_id(result.get(key))
     result["buyer_name"] = raw.get("buyer_name")
+    if isinstance(raw.get("party_marks"), dict):
+        result["party_marks"] = raw["party_marks"]  # 票面分店原文（`recognition.claude.to_raw`），随识别标记落单
     # 票种：票面标题认得出就以标题为准，其次模型给的，都没有就是「其他」（共用码表，ADR-0012）。
     result["document_title"] = raw.get("document_title")
     result["document_type"], result["document_type_basis"] = tax_rules.classify(

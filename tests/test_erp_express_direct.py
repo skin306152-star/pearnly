@@ -1096,7 +1096,7 @@ class CompanyMasters(Base):
         both = self.selection.match_party("customer", "x", tax_id="0107536000633", company="CO-00127", ambiguous="none")
         self.assertIsNone(both)  # 几条都像：不预选，交人选
 
-    def test_of_several_records_with_one_tax_id_the_one_in_use_is_taken(self):
+    def test_of_several_records_with_one_tax_id_none_is_picked(self):
         fake.STATE.controllers["ERP Supplier"] = fake.STATE.controllers["ERP Customer"]
         fake.STATE.controllers["Purchase Document"] = fake.STATE.controllers["ERP Customer"]
         tax = "0107555000139"
@@ -1106,8 +1106,11 @@ class CompanyMasters(Base):
                         branch_type="head_office", express_code="วิริยะ", express_company="CO-00127")
         self.row("Purchase Document", supplier=used, company="CO-00127", status="submitted")
         found = self.selection.match_party("supplier", "บริษัท วิริยะประกันภัย จำกัด (มหาชน)", tax_id=tax,
-                                           branch_type="head_office", company="CO-00127")
-        self.assertEqual(found, used)  # 名称都对不上：取这家公司最近在单据上用过的那条，不报「找到多个匹配结果」
+                                           branch_type="head_office", company="CO-00127", ambiguous="none")
+        # 12-14 起同税号几条不挑「最近在单据上用过的那条」（那是猜：生产把一个分店的档套到别的分店），交写账时按票面记号问
+        self.assertIsNone(found)
+        self.assertTrue(self.selection.several_by_tax("supplier", tax, company="CO-00127"))
+        self.assertTrue(used)
 
     def test_an_erp_customer_made_earlier_for_an_ambiguous_tax_id_is_reused(self):
         tax = "0105541034263"

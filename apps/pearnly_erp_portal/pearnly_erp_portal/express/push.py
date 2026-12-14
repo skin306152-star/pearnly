@@ -174,10 +174,22 @@ def _party(doctype, doc):
     if doctype == SALES:
         row = frappe.db.get_value("ERP Customer", doc.customer, ["express_code", "customer_name", "tax_id", "branch_no"],
                                   as_dict=True) if doc.customer else None
-        return party_of(SALES, row, doc.buyer_name)
+        return {**party_of(SALES, row, doc.buyer_name), **marks_of(getattr(doc, "ocr_review", None))}
     row = frappe.db.get_value("ERP Supplier", doc.supplier, ["express_code", "supplier_name", "tax_id", "branch_no"],
                               as_dict=True) if doc.supplier else None
-    return party_of(doctype, row, doc.supplier_name, doc.supplier_tax_id, doc.supplier_branch_no)
+    return {**party_of(doctype, row, doc.supplier_name, doc.supplier_tax_id, doc.supplier_branch_no),
+            **marks_of(getattr(doc, "ocr_review", None))}
+
+
+def marks_of(review) -> dict:
+    """识别标记（``ocr_review`` JSON，`recognition.checks.marks`）里的票面对方记号 → ``{customer_no?, branch_text?}``；没有回空。"""
+    try:
+        found = json.loads(review) if isinstance(review, str) and review else review
+    except ValueError:
+        return {}
+    marks = (found or {}).get("party") if isinstance(found, dict) else None
+    return {key: str(marks[key]) for key in ("customer_no", "branch_text")
+            if isinstance(marks, dict) and str(marks.get(key) or "").strip()}
 
 
 def party_of(doctype, row, name, tax_id="", branch=""):
@@ -242,7 +254,8 @@ def form_document(doctype, payload, company) -> dict:
 
         totals = entry.preview(payload)
         # 对方按提交时会挂上的档取（同提交的认法，只查不建），与推送同一个 :func:`party_of`
-        party = party_of(SALES, entry.submitted_customer(payload, company), str(payload.get("buyer_name") or "").strip())
+        party = {**party_of(SALES, entry.submitted_customer(payload, company), str(payload.get("buyer_name") or "").strip()),
+                 **marks_of(payload.get("ocr_review"))}
         party["name"] = party["name"] or "-"
         paid = str(payload.get("is_paid", 1)) not in ("0", "False", "false", "")
         number, currency = payload.get("system_no") or "-", "THB"
@@ -250,9 +263,9 @@ def form_document(doctype, payload, company) -> dict:
         from pearnly_erp_portal.purchasing import entry
 
         totals = entry.preview(payload)
-        party = party_of(PURCHASE, entry.submitted_supplier(payload, company),
-                         str(payload.get("supplier_name") or "").strip(), payload.get("supplier_tax_id"),
-                         payload.get("supplier_branch_no"))
+        party = {**party_of(PURCHASE, entry.submitted_supplier(payload, company),
+                            str(payload.get("supplier_name") or "").strip(), payload.get("supplier_tax_id"),
+                            payload.get("supplier_branch_no")), **marks_of(payload.get("ocr_review"))}
         party["name"] = party["name"] or "-"
         paid = str(payload.get("is_paid") or 0) not in ("0", "False", "false", "")
         number, currency = payload.get("doc_no") or payload.get("system_no") or "-", payload.get("currency") or "THB"
