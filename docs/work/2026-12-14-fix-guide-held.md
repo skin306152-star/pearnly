@@ -289,3 +289,14 @@ c) 出路：空读不再盖掉好资料，卡上照旧出题、可答可写；�
 补验（合入前，测试机 1）：同图再传直写结果卡只列这次的票；代录同图再传结果卡「已跳过 · 已入账」；无单号税票复核卡写「部分字段无法确认」；复核卡数量改 0 被拒、卡不消失；（造一张坏票后）同公司代录确定其余单照常。
 
 检查（提交 `fc1d048da` / `88bce10e4`）：本地闸门 322 步只差产品地图 1 处——改到共用件 `write_precheck/contracts.py`（判定事实加可选 `reason_text`），`cowork.line.postback.precheck` 需真机记录行（只能真机：LINE 官方号收图、出卡前问题）。按规则进拼车集成分支、由拼车窗口安排真机，做完带记录一起进 main。候选离线（生产镜像）119 组 LANE EXIT 0（第一轮 `fc1d048da` 有 2 个测试因替身缺翻译缓存报错，`88bce10e4` 补替身后通过）。文案新增 0、改 0。
+
+## 追加：引导卡识别进度按页（主会话 12-14：70 页文件十来分钟一直「识别中 0/1」）
+
+核实：引导卡识别那一行（`GuideUploadsLine`）的数是**份数**——「已读完的份数 / 交了几份」，排队中的也算读完；读完后的「已识别 n 张 / อ่านแล้ว n ใบ」里的 n 也是份数，不是票数。服务端 `uploads` 只回每份的状态，Cowork 识别任务本来有的逐页进度（`pages_done / page_count`，录入工作台等候页与代录上传卡片同一来源）在引导卡这一层被丢掉了。
+
+修法：
+- 共用层 `express_operator.shapes.guide_progress`：在读的多页文件带 `pages_done / page_count`，读完的带识别出几张票（`documents`）；只用真数。Cowork、ERP 的引导卡 `uploads` 都经它。
+- 前端同一组件（ERP / Cowork 都用）：在读时写代录上传卡片现成的那句（`readingText`：读过一页起「识别中 n/m 页」，还没读完一页「识别中 · 共 m 页」，没有页数只写「识别中」）；几份同时在读按页数相加；交了几份时后面带「读完份数 / 共几份」，只交一份在读时不带；读完写「已识别 n 张」（n = 票数）。排队中不再算读完。没有新文案。
+- ERP 的引导识别是整份一次读（`recognise`），服务端没有逐页进度：ERP 卡上照旧只写「识别中」，不造页数。要 ERP 也按页，得先在 ERP 识别里记逐页检查点，本批没做。
+
+测试：`tests/test_cc_guide_run_ui.py` 13 通过（四语渲染：在读 12/70 页、还没读完一页、没有页数、两份一读一完、读完按票数）；`tests/test_express_operator_code_cc.py` 58（`guide_progress`）；`tests/test_cowork_guide_documents.py` 12、`tests/test_erp_guide_documents.py` 18（两产品 `uploads` 带上真数）。页面真点由本机并行补验窗口验。

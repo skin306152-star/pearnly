@@ -397,6 +397,17 @@ assert.match(whtHtml, /data-slot="cc-guide-issue"/);
 assert.match(whtHtml, /<select[^>]*data-field="form"/);                 // 选项类的格是原生下拉
 const formReview = await html("review");
 assert.match(formReview, /data-slot="cc-guide-back"[^>]*data-step="invoices"/);
+// 识别那一行用真数（12-14 用户：70 页的文件十来分钟一直「识别中 0/1」）：多页文件写读到第几页（同代录上传卡片那句），
+// 还没读完一页只写共几页；识别完写识别出几张票，不按份数
+const { GuideUploadsLine } = await import("@/components/tool-uis/guide-review");
+const { run: words } = await import("@/i18n");
+const line = (uploads: any) => renderToStaticMarkup(createElement(GuideUploadsLine, { uploads })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+assert.equal(line({ wait: true, files: [{ batch: "B1", state: "reading", pages_done: 12, page_count: 70 }] }), words.readingPages(12, 70));
+assert.equal(line({ wait: true, files: [{ batch: "B1", state: "reading", pages_done: 0, page_count: 70 }] }), words.readingTotal(70));
+assert.equal(line({ wait: true, files: [{ batch: "B1", state: "reading" }] }), words.reading);
+assert.equal(line({ wait: true, files: [{ batch: "B1", state: "reading", pages_done: 5, page_count: 10 }, { batch: "B2", state: "done", documents: 3 }] }),
+             `${words.readingPages(5, 10)} 1/2`);
+assert.equal(line({ wait: false, files: [{ batch: "B1", state: "done", documents: 4 }] }), `${words.read(4)} 1/1`);
 console.log(JSON.stringify({ allow: allow.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(), review: review.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 400) }));
 (globalThis as any).done();
 """

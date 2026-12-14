@@ -211,6 +211,7 @@ class Intake(Base):
         self.assertEqual(found["doc_ids"], ["I:LI-1", "I:LI-2"])
         self.assertTrue(found["wait"])
         self.assertEqual([f["state"] for f in found["files"]], ["done", "reading", "failed"])
+        self.assertEqual(found["files"][0].get("documents"), 2)   # 识别出几张票（引导卡那一行按张数说，不按份数）
 
     def test_a_file_that_was_not_read_says_the_records_reason(self):
         # 12-03 窗口 5 拼车：空白页 PDF 识别不成，收单记录写着「该文件不是采购或销售单据」，卡上原来只剩「失败」

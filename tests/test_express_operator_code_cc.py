@@ -665,6 +665,17 @@ class SharedUploadStateTests(unittest.TestCase):
     def setUpClass(cls):
         cls.shapes = _load("operator_shapes_code_cc", ROOT / "apps/pearnly_core/pearnly_core/express_operator/shapes.py")
 
+    def test_the_guide_reading_line_gets_the_real_page_and_ticket_counts(self):
+        # 12-14 用户：引导卡识别 70 页的文件十来分钟一直「识别中 0/1」（按份数），录入工作台同时是「第 n/70 页」：同一来源的页数带上
+        progress = self.shapes.guide_progress
+        self.assertEqual(progress({"state": "reading", "pages_done": 12, "page_count": 70}), {"pages_done": 12, "page_count": 70})
+        self.assertEqual(progress({"state": "reading", "pages_done": 99, "page_count": 70})["pages_done"], 70)
+        self.assertEqual(progress({"state": "reading", "pages_done": 0, "page_count": 1}), {})     # 单页没有逐页进度
+        self.assertEqual(progress({"state": "reading", "pages_done": 0, "page_count": 0}), {})     # 没有页数（ERP 整份读）
+        self.assertEqual(progress({"state": "queued", "page_count": 70}), {})
+        self.assertEqual(progress({"state": "done", "page_count": 70, "documents": [{}, {}, {}]}), {"documents": 3})
+        self.assertEqual(progress(None), {})
+
     def test_erp_intake_states_match_the_cowork_card(self):
         work = self.shapes.work_state
         self.assertEqual(work("queued", "queued"), {"state": "queued", "pages_done": 0, "page_count": 0, "code": ""})

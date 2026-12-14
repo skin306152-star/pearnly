@@ -90,6 +90,19 @@ def upload_state(*, done: bool, failed: bool, reading: bool, pages_done=0, page_
             "code": _text(code)}
 
 
+def guide_progress(state) -> dict:
+    """引导卡识别那一行要的真数（两产品的上传状态 → ``{pages_done, page_count, documents}``，有才带）：在读的多页文件读到第几页、
+    共几页（同代录上传卡片与录入工作台等候页同一来源；没有逐页进度的不带，页面只写「识别中」）；识别完的识别出几张票。纯函数。"""
+    state = state if isinstance(state, dict) else {}
+    out = {}
+    page_count = _int(state.get("page_count"))
+    if state.get("state") == "reading" and page_count > 1:
+        out.update(pages_done=min(_int(state.get("pages_done")), page_count), page_count=page_count)
+    if state.get("state") == "done" and isinstance(state.get("documents"), (list, tuple)):
+        out["documents"] = len(state["documents"])
+    return out
+
+
 def work_state(record_status: str, work_status: str, code: str = "") -> dict:
     """产品的识别记录状态 + 共用识别队列那件的状态 → 上传卡片状态（ERP 收单记录：queued / ready / confirmed / rejected / failed）。
     引导卡上拒绝了的（rejected）也是识别完了的：卡片照「已识别」，那张单在产品回的单据里标已拒绝（12-04 拼车：原来落成「排队中」，

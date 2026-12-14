@@ -109,10 +109,18 @@ def uploads(ctx, batches) -> dict:
         if state is None:
             files.append({"batch": batch, "state": FAILED, "reason": NOT_AVAILABLE})
             continue
-        files.append({"batch": batch, "state": state["state"], **({"reason": state["code"]} if state.get("code") else {})})
+        files.append({"batch": batch, "state": state["state"], **({"reason": state["code"]} if state.get("code") else {}),
+                      **progress(state)})
         wait = wait or state["state"] in ("queued", "reading")
         doc_ids.extend(document["doc_id"] for document in state.get("documents") or ())
     return {"files": files, "doc_ids": list(dict.fromkeys(doc_ids))[:DOCS_MAX], "wait": wait}
+
+
+def progress(state) -> dict:
+    """引导卡识别那一行的真数（同代录上传卡片、录入工作台等候页的页数）：读到第几页 / 共几页（多页文件才有），识别出几张票。"""
+    from pearnly_core.express_operator import shapes
+
+    return shapes.guide_progress(state)
 
 
 def direction_of(doc_id) -> str | None:

@@ -21,6 +21,7 @@ import { ask, co, guide, op, run as runWords, t } from "@/i18n";
 import { businessName } from "@/lib/business";
 import type { GuideAct } from "@/lib/guide-act";
 import { fileUrl } from "@/lib/managed-agents/api";
+import { readingText } from "@/lib/managed-agents/progress";
 import {
   canEdit, cancelGuide, cellValue, confirmGuide, type DocMark, type DocRow, editGuide, followGuide, type GuideDocResult, type GuideDocReview,
   type GuideResult, type GuideReview as FormReviewData, type GuideReviewTable, type GuideTableRow, type GuideUploads, type GuideView, HEAD_FIELDS, isDocResult, isDocReview,
@@ -400,17 +401,23 @@ export const GuideReview: FC<Props & { head?: ReactNode }> = (props) => {
 
 // ── 识别中（documents ②）─────────────────────────────────────────────────────────────────────────────
 
-/** 交了文件、还在识别：一行真数（已识别 / 共几份），识别不了的那份写原因。 */
+/** 交了文件、还在识别：一行真数。在读的多页文件写读到第几页（同代录上传卡片，`readingText`；几份同时在读按页数相加），
+ *  识别完写识别出几张票；交了几份时后面带已读完 / 共几份。识别不了的那份写原因。 */
 export const GuideUploadsLine: FC<{ uploads: GuideUploads }> = ({ uploads }) => {
   const total = uploads.files.length;
-  const done = uploads.files.filter((file) => file.state !== "reading").length;
+  const done = uploads.files.filter((file) => file.state !== "reading" && file.state !== "queued").length;
   const failed = uploads.files.filter((file) => file.state === "failed");
+  const paged = uploads.files.filter((file) => file.state === "reading" && (file.page_count ?? 0) > 0);
+  const pages = paged.reduce((sum, file) => sum + (file.page_count ?? 0), 0);
+  const read = paged.reduce((sum, file) => sum + Math.min(file.pages_done ?? 0, file.page_count ?? 0), 0);
+  const counted = uploads.files.every((file) => file.state !== "done" || typeof file.documents === "number");
+  const tickets = uploads.files.reduce((sum, file) => sum + (file.state === "done" ? file.documents ?? 0 : 0), 0);
   return (
     <div data-slot="cc-guide-uploads" className="cc-guide-body flex min-w-0 flex-col gap-(--cc-space-4)">
       <div className="flex items-center gap-(--cc-space-8)">
         {uploads.wait ? <Spinner /> : null}
-        <span>{uploads.wait ? runWords.reading : runWords.read(done - failed.length)}</span>
-        <span className="tabular-nums">{done}/{total}</span>
+        <span>{uploads.wait ? readingText(read, pages) : runWords.read(counted ? tickets : done - failed.length)}</span>
+        {total > 1 || !uploads.wait ? <span className="tabular-nums">{done}/{total}</span> : null}
       </div>
       {failed.map((file) => (
         <p key={file.batch} className="cc-askq-desc" data-batch={file.batch}>{file.reason_text || op.doc.notDone}</p>

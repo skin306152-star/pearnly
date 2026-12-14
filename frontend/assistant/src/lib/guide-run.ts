@@ -85,7 +85,12 @@ export type GuideDocReview = {
   waiting?: DocReason[]; wait?: boolean;
   /** 先填票面（手工新建、修改单据）：确定后出判定卡，再回复核写入 */ fill?: boolean;
 };
-export type GuideUploads = { files: { batch: string; state: "reading" | "done" | "failed" | string; reason?: string; reason_text?: string }[]; wait: boolean };
+export type GuideUploads = {
+  files: { batch: string; state: "reading" | "done" | "failed" | string; reason?: string; reason_text?: string;
+    /** 在读的多页文件：读到第几页 / 共几页（服务端真数，同代录上传卡片；没有逐页进度的不带） */ pages_done?: number; page_count?: number;
+    /** 识别完的：识别出几张票 */ documents?: number }[];
+  wait: boolean;
+};
 export type GuideDocResult = {
   /** 整次没办成的原因句（写入计划没建成时服务端给，`guide.reasons`） */
   status: string; wait?: boolean; reason_text?: string;
