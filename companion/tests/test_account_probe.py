@@ -206,11 +206,18 @@ def test_chart_keeps_only_postable_active(tmp_path):
     assert rev.name == "รายได้จากการขาย" and rev.type == "4"  # 泰文名直出 + 大类
 
 
-def test_chart_payload_best_effort_empty(tmp_path):
-    assert (
-        chart_accounts_payload(tmp_path / "nochart") == []
-    )  # 无 GLACC → 空(心跳不中断)
-    assert chart_accounts_payload("") == []
+def test_chart_payload_unreadable_is_none_not_empty(tmp_path):
+    # 12-14 K：读不到科目表回 None（不上报，服务端留着上一份），不回空表冒充「科目表是空的」；原因放进 failures
+    from companion.catalog_probe import ERR_TABLE_MISSING, ERR_UNREACHABLE
+
+    (tmp_path / "nochart").mkdir()
+    failures: list = []
+    assert chart_accounts_payload(tmp_path / "nochart", failures) is None
+    assert failures[0].code == ERR_TABLE_MISSING
+    failures.clear()
+    assert chart_accounts_payload(tmp_path / "unmapped", failures) is None
+    assert failures[0].code == ERR_UNREACHABLE
+    assert chart_accounts_payload("") is None
 
 
 # ── ISINFO 默认科目向量(G/L Link Account)→ 6 角色 ──

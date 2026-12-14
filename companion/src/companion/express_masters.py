@@ -185,8 +185,12 @@ def _facts(folder: Path) -> dict:
     facts = {"accounts": [], "mapping": {}, "catalog": {"isacc_candidates": []}}
     try:
         facts["accounts"] = [asdict(row) for row in account_probe.probe_chart_of_accounts(folder)]
-    except Exception:
-        log.info("科目表读不出（没有 GLACC？），这份不带科目表")
+    except Exception as error:
+        if (folder / "GLACC.DBF").is_file():
+            # 副本里有科目表却读不出（复制那一刻 Express 正在写）：整份重读，读满次数仍不行回 account_unreadable；不交空科目表
+            # （ERP 按整份结果换掉上一份，空表会盖掉好的科目表，12-14 K）
+            raise express_read._Unreadable(f"GLACC: {type(error).__name__}") from error
+        log.info("科目表读不出（没有 GLACC），这份不带科目表")
     try:
         facts["mapping"] = dict(account_probe.probe_default_accounts(folder) or {})
     except Exception:

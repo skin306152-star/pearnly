@@ -69,10 +69,11 @@ def test_sent_snapshot_schedules_a_new_refresh(monkeypatch):
 
 
 def test_failed_target_scan_exposes_request_scoped_error(monkeypatch):
+    monkeypatch.setattr(account_probe, "chart_accounts_payload", lambda _path, _failures=None: [{"code": "1100"}])
     monkeypatch.setattr(
         catalog_refresh,
         "catalog_payload",
-        lambda _path: (_ for _ in ()).throw(OSError()),
+        lambda _path: (_ for _ in ()).throw(ValueError()),
     )
 
     catalog_refresh.request_target_catalog("C:/books/A")
@@ -97,7 +98,7 @@ def test_target_scan_reads_the_full_catalog_for_stock_checks(monkeypatch):
     monkeypatch.setattr(
         account_probe,
         "chart_accounts_payload",
-        lambda _path: [{"code": "1100"}],
+        lambda _path, _failures=None: [{"code": "1100"}],
     )
 
     catalog_refresh.request_target_catalog("C:/books/A")

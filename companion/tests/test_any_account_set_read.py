@@ -124,7 +124,7 @@ def test_an_account_set_outside_the_authorized_roots_is_not_read(tmp_path, monke
 def test_only_the_latest_account_set_reads_stay_in_memory(monkeypatch):
     catalog_refresh._reset_for_tests()
     monkeypatch.setattr(catalog_refresh, "catalog_payload", lambda path: {"products": [{"code": path}]})
-    monkeypatch.setattr(account_probe, "chart_accounts_payload", lambda path: [{"code": "1100"}])
+    monkeypatch.setattr(account_probe, "chart_accounts_payload", lambda path, failures=None: [{"code": "1100"}])
     for index in range(catalog_refresh._TARGET_KEEP + 4):
         path = rf"C:\ACCOUNT\70EXP\BOOK{index}"
         catalog_refresh.request_target_catalog(path)

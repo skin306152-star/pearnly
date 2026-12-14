@@ -484,8 +484,10 @@ def probe_chart_of_accounts(account_dir: str | Path) -> List[ChartAccount]:
     return out
 
 
-def chart_accounts_payload(account_dir: str | Path) -> List[dict]:
-    """heartbeat 上报科目表用(best-effort):缺/坏 → 返空(心跳不中断)。
+def chart_accounts_payload(account_dir: str | Path, failures: Optional[list] = None) -> Optional[List[dict]]:
+    """heartbeat / 按需重读上报科目表用:读不到(GLACC 不在、账套目录够不着、被 Express 锁着、读坏)回 ``None`` —— 不上报这一项,
+    服务端留着上一份;绝不回空表冒充「科目表是空的」(12-14 K:空表盖掉了好的科目表)。``failures`` 给了就把原因
+    (``catalog_probe.MasterReadFailed``)放进去。表在、确实没有可记账科目的照实回空表。
 
     GLACC 的(大小, 修改时间)与本机索引里上次读的一样就用上次的(不再打开);变了才重读并记下。"""
     try:
@@ -502,11 +504,21 @@ def chart_accounts_payload(account_dir: str | Path) -> List[dict]:
         if stamp is not None:
             INDEX.remember_chart(key, stamp, rows)
         return rows
-    except RegistryUnavailable:
-        return []
-    except Exception:  # noqa: BLE001 — 心跳隔离,任何读档异常都不该拖垮直写
-        log.exception("chart_accounts_payload failed: %s", account_dir)
-        return []
+    except Exception as error:  # noqa: BLE001 — 心跳隔离,任何读档异常都不该拖垮直写;读不到就不报这一项
+        from .catalog_probe import ERR_TABLE_MISSING, ERR_UNREACHABLE, MasterReadFailed, reason
+
+        failed = reason(error, "GLACC")
+        if isinstance(error, RegistryUnavailable) and error.__cause__ is None:
+            # 没找到 GLACC：目录列得出是表不在，列不出是账套够不着
+            try:
+                listed = bool(account_dir) and Path(account_dir).is_dir()
+            except OSError:
+                listed = False
+            failed = MasterReadFailed(ERR_TABLE_MISSING if listed else ERR_UNREACHABLE, "GLACC", str(error))
+        log.warning("[chart] 科目表读不到 %s: %s (%s)", failed.code, account_dir, error)
+        if failures is not None:
+            failures.append(failed)
+        return None
 
 
 def cached_chart(account_dir: str | Path) -> List[dict]:
