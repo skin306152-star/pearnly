@@ -6,7 +6,6 @@
 
 纯函数：只依赖标准库。
 """
-from __future__ import annotations
 
 from typing import Any, Dict, Iterable, Mapping, Optional
 
