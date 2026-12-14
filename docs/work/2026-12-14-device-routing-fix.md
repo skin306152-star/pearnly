@@ -1,0 +1,141 @@
+# 派给哪台电脑：统一规则施工记录（2026-12-14）
+
+评估见 [2026-12-14-device-routing-audit.md](2026-12-14-device-routing-audit.md)。主会话 12-14 审定：按统一规则施工，ERP、Cowork 两产品一起改，
+落在共用的 `route_contracts`，不发 CC 桌面版；公共读取也「发起的这台优先」；失败 / 读回空 / 领了超时立刻换下一台，全部试过才停；
+让最多 15 秒；11-17 兜底口径不变；「结果不明钉回原电脑、防重写」不得削弱。
+
+分支 `pearnly/device-routing-fix`，基线 `origin/main` = `a70570e4a`。
+
+## 规则（一条，两产品共用）
+
+候选顺序：**发起的这台**（提交人此刻在用的对话页开在哪台 CC 的窗口里）→ **提交人名下其他在线的电脑** → **公司里能替他做的电脑**
+（11-17：他名下一台在线、够得到的都没有才替）→ 都不在线排队。
+
+- 「发起的这台」怎么认：CC 窗口里的对话页 12-04 起每次心跳带 `attention_device`（页面编号），站点现在把它存到电脑行
+  （`page_device`）；提交人最后在用的页面（`assistant.attention.last_device`，页面报「在看」时记）对上哪台，就是哪台。浏览器、手机、
+  LINE 发起的认不出，从第 2 步排（同以前）。CC 窗口刚打开、下一次心跳（约 1 分钟）之前也认不出，同上。
+- 拉模式下「先给」= 来领的电脑不是发起的这台、而发起的这台在线也能做，就让一让；这件可以领了 15 秒（`PREFER_SECONDS`）还没人领，
+  谁来谁做，不卡住。
+- 换台：读请求（ERP `cc_desktop.requests`；Cowork `request_service`、读账套资料 `connections.refresh`）领走的电脑报失败或领了超时，
+  还有没试过、在线、能做的电脑就记下这台（`tried_devices`）、回到排队给别的，试过的那台不再领这件；全部试过才按失败收尾。
+  ERP 主档整读交回的内容不能用（`masters._land` 回 `masters_invalid`：读不出；fix-guide-held 合入后还包括科目表为空）时，
+  `_sync_once` 换一台没试过的再读。写账（ERP `jobs`、Cowork `transport`）普通失败回到排队后，刚失败的那台先让给提交人别的在线电脑
+  （15 秒内）；等账套（整本账套的事）不算失败。
+- 不变：黏住的那台（主档索引没重建）不让；定时任务只归读文件夹的那台；**结果不明钉回原电脑**（`jobs._recover` / Cowork
+  `_redeliver` 一行没动，场景测试守住）；写者锁、3 次转人工、替写的旧件闸都不变。
+
+## 改动
+
+| 位置 | 改了什么 |
+|---|---|
+| `pearnly_core/cc_desktop/wire/route_contracts.py` | `Peer.page`；`origin`、`yields`、`order`、`next_try`、`tried_of` / `with_tried`、`stored_page`；`decide` 多 `origin` / `tried` / `waited`（不给 `waited` 与以前完全一样） |
+| `cc_desktop/devices.py`、`machine.py` | 心跳存页面编号（报离线清掉，旧版不报不动）；`peers()` 带 `page`；`origin(actor)` |
+| `cc_desktop/jobs.py`（ERP 写账） | 领单时传发起的这台、刚失败的那台、可领了多少秒 |
+| `cc_desktop/requests.py`（ERP 读） | 领取让位与试过的不再领；失败 / 领了超时换台；`untried`、`create(tried=)`；视图带 `device` / `tried` |
+| `pearnly_erp_portal/express/masters.py` | `_sync_once`：交回的整读不能用就换一台没试过的再读（`_read_again`） |
+| `pearnly_cowork/companion/heartbeat.py`、`devices.py`、`credentials.py` | 心跳存页面编号；池里各台带 `page` |
+| `companion/transport.py`、`queue_heads.py`（Cowork 写账） | 同 ERP 写账 |
+| `companion/request_service.py`（回读、查单、核单、科目历史） | 同 ERP 读 |
+| `connections/refresh.py`（读账套资料） | 按账套读的领取让位、试过的不再领；失败 / 领了超时换台 |
+| DocType | `Pearnly CC Device` / `Cowork CC Desktop Device` 加 `page_device`；`Pearnly CC Request` / `Cowork Companion Request` / `Cowork ERP Refresh` 加 `tried_devices`（只读，空值 = 以前的行为，不用补丁） |
+| 术语表 | 字段标签两条（Page In Use、Tried Computers）四语，`i18n-build` 重生成翻译包 |
+
+线上形状不变：领取、交回、心跳的请求体与回复都没动；CC 桌面版不发版。
+
+## 同类核对（按类通用）
+
+派给电脑的每一类都过了一遍（评估表 R1–R10、W1–W6）：
+
+- 已接统一规则：W1 直写 / W2 代录 Express / W4 收款、库存单、照写补齐（同一个写账队列，两产品）；R2 读账套资料（ERP 整读、Cowork
+  按账套读）；R3 主档变化标记、R5 未收发票（ERP 共用读通道，同一个 `lease_next`）；R4 科目历史、R6 回读 / 对话查单、R7 核单（两产品）。
+- 不用改：R1 整目录读（各台各读一份取并集）；R8 读文件夹、R9 取日志（定向那一台）；W3 MR.ERP 代录（只给选定的那台）；W5 定时任务
+  （冻结给读文件夹的那台，11-17 口径）；W6 写后核对（随写账件同一台）；R10 心跳带回的东西（各台报自己的）。
+
+## 与相邻分支
+
+- `pearnly/fix-guide-held`（3707b1739 起）：Cowork `collector.ingest` 把空科目表判失败（`ERR_CHART_EMPTY`）交给 `refresh.finish`、ERP
+  `_land` 空科目表不存不落库。**评估里 ERP「空也照写」那条路径它已覆盖**，本分支不重复。本分支让 `refresh.finish` 收到失败就换台、
+  `_sync_once` 收到 `masters_invalid` 就换台——**两个合在一起，「一台读回空科目表」才会自动换别的电脑再读**；只合本分支时，空科目表
+  仍按「成功」收（同今天），换台只对电脑明确报的失败、领了超时生效。同一文件 `express/masters.py`：它改 `ensure` 末尾与 `_land`，
+  本分支改 `_sync_once`，不同函数、不交叠。建议它先合。
+- `pearnly/fix-ghij-bcd2c2`：CC 桌面版主档读不出时报失败（K），走的正是本分支的「失败就换台」。只改 `companion/` 与写入计划，
+  与本分支没有同一文件。
+- `pearnly/line-decision-shared-696112`：同改 `tests/test_companion_contract.py`（它在文件末尾加类，本分支插在 `CloudExpressWire` 之后）、
+  `.github/workflows/development.yml`（它在 424 行附近，本分支在 302 行附近）、`scripts/impact/shared-parts.toml`（它改 express-rules 的
+  `entries` 一行，本分支改 cc-desktop 与 assistant 的 `not_entries`）。都不是同一段，后合的变基即可。
+
+## 验证
+
+### 本地（已做）
+
+- 纯规则单测 `tests/test_cc_device_routing.py`（15 条，进 CI）。
+- 模拟电脑走真实领取 / 交回接口的场景测试（一人两台 + 同事一台）：
+  - ERP `test_cc_desktop_channel.DeviceRouting`（13 条）：在用的这台先写、另一台最多等 15 秒；浏览器发起任一台马上写；在用的这台离线 /
+    够不到不卡；写失败先让给他另一台、没有别的才回原台；等账套不换台；他名下都不在线才替写；**结果不明仍只回原电脑**（发起的这台
+    在线也不给）；心跳存 / 清页面编号；公共读先给在用的这台、15 秒后谁来谁读；读失败换没试过的、全部试过照实停；读领了超时换台；
+    产品判结果不能用后换台。
+  - Cowork 按需读 `test_cowork_companion_requests.DeviceRoutingTests`（5 条）：回读先给在用的这台；浏览器发起任一台、15 秒后不再让；
+    回读失败换他另一台、他名下都试过才停；科目历史失败换到同事的电脑；领了超时换台。
+  - Cowork 读账套资料 `test_cowork_any_set_catalog.DeviceRouting`（4 条）：读失败 / 读回空（`ERR_CHART_EMPTY`）换另一台、期间状态是
+    「正在读」不是「读不到」；两台都失败才照实说；先给在用的这台；领了超时换台。
+- 契约 `test_companion_contract.PageDeviceWire`：心跳照旧带 `attention_device`，两个站点都交给同一个 `stored_page`，页面造的编号认得
+  （只加检查，不改形状）。
+- 原有测试照跑通过：`test_cc_desktop_channel`、`test_cowork_express_dispatch`、`test_cowork_cc_desktop_devices`（两处夹具补了新列 /
+  新字段，没删断言）、`test_cowork_companion_requests`、`test_cowork_any_set_catalog`、`test_cowork_readback`、`test_cowork_folder_intake`、
+  `test_cowork_express_account_sets`、`test_erp_express_direct`、`test_erp_collection(_cc)`、`test_companion_contract` 等。
+- `check-architecture` 0 违规；`check-impact` 登记对齐（新调用方写进 `not_entries` 并写明守它的测试）；`check-product-map` 一致；
+  `check-copy` 无拦截；`check-unbounded-queries` 未超基线。
+
+全闸门、候选离线、Flows、code-review 结果见文末「闸门记录」。
+
+### 实验栈（模拟电脑）与测试机 1（待排）
+
+只有一台 Windows（测试机 1），按主会话的三条：
+
+(a) 实验栈里的模拟电脑：上面三组场景测试已经用模拟电脑走了真实的领取 / 交回接口（含注入失败、读空、超时、离线），**换台、让位、
+防重写这几条分支只有模拟证据**。实验栈全站（真 Frappe + 真库）再跑一遍同样的场景要等本机重活空出来，排在候选离线之后。
+
+(b) 测试机 1 当「发起的这台」，模拟电脑当「名下另一台 / 同公司另一台」（实验栈或测试租户上用同一账号登记一台模拟电脑，按 3 秒节奏
+领单）。从真实入口走：
+1. 测试机 1 的 CC 窗口里走引导上传一张采购票 → 读账套资料、写账都落在测试机 1（读回电脑行 `lease_device` / 推送记录 `written_by_device`）；
+2. 同一账号在浏览器里提交 → 测试机 1 或模拟电脑都可以，不落同事那台；
+3. 测试机 1 上把这本测试账套临时改名（读不到）→ 读账套资料 15 秒内换到模拟电脑、引导卡显示「正在读」而不是「读不到」；改回；
+4. 测试机 1 退出 CC → 模拟电脑马上接；
+5. 写账中途断测试机 1 的网 → 这件钉回测试机 1，模拟电脑领不到（防重写）。
+测试机 1 现在归同行判定窗口，要用时先报主会话排队。
+
+(c) 测试机 1 上再开一个 Windows 账户跑第二个 CC：**可行**。设备密钥按 Windows 账户存（`%APPDATA%\Pearnly\companion.json` 加
+`HKCU\Software\Pearnly\CC Desktop` 备份，DPAPI 只有本账户能解），第二个账户第一次打开 CC 会生成自己的密钥、在站点上是另一台电脑；
+单实例锁 `PearnlyCompanionSingleInstance` 不带 `Global\` 前缀，只管本会话，两个账户各开一个不冲突。条件与要先确认的：两个账户都保持
+登录（快速切换用户，不注销）；第二个账户要能打开同一本测试账套（S 盘映射 / 权限，测试机 1 已有 skin3 等账户可用）；两个 CC 的本机
+端口（默认 8765，启动器遇占用会换）第一次实测时看一眼日志；两台在站点上同名（同一电脑名），看记录时按设备号分。可行就把 (b) 的
+「模拟电脑」换成第二个账户的真 CC，场景 1–5 全部真机跑一遍；这样只剩「两台物理电脑之间的网络 / 账套映射差异」是模拟证据。
+
+## 文案（要改已有文案，先给用户看）
+
+照主会话：先照现有文案做通（已做，失败卡仍是现有那句）。要改的清单（`{0}` 换成电脑名，几台用「、」连）：
+
+| 键 | 语言 | 原文 | 新文 |
+|---|---|---|---|
+| `cowork.masters.failed` | 中 | 无法读取此账套的科目表。请确认该电脑上的 Express 能打开此账套。 | 无法读取此账套的科目表。请确认 {0} 上的 Express 能打开此账套。 |
+| | 英 | The computer could not read this account set's chart of accounts. Check that the account set opens in Express on that computer. | The computer could not read this account set's chart of accounts. Check that the account set opens in Express on {0}. |
+| | 泰 | คอมพิวเตอร์อ่านผังบัญชีของชุดบัญชีนี้ไม่ได้ กรุณาตรวจสอบว่าเปิดชุดบัญชีนี้ใน Express บนคอมพิวเตอร์เครื่องนั้นได้ | คอมพิวเตอร์อ่านผังบัญชีของชุดบัญชีนี้ไม่ได้ กรุณาตรวจสอบว่าเปิดชุดบัญชีนี้ใน Express บน {0} ได้ |
+| | 日 | パソコンでこの会計データの勘定科目表を読み込めませんでした。そのパソコンの Express でこの会計データを開けるか確認してください。 | パソコンでこの会計データの勘定科目表を読み込めませんでした。{0} の Express でこの会計データを開けるか確認してください。 |
+| `cowork.masters.update_needed` | 中 | 请更新该电脑上的 CC 桌面版以读取此账套的科目表。 | 请更新 {0} 上的 CC 桌面版以读取此账套的科目表。 |
+| | 英 | Update CC Desktop on that computer to read this account set's chart of accounts. | Update CC Desktop on {0} to read this account set's chart of accounts. |
+| | 泰 | กรุณาอัปเดต CC เดสก์ท็อปบนคอมพิวเตอร์เครื่องนั้นเพื่ออ่านผังบัญชีของชุดบัญชีนี้ | กรุณาอัปเดต CC เดสก์ท็อปบน {0} เพื่ออ่านผังบัญชีของชุดบัญชีนี้ |
+| | 日 | この会計データの勘定科目表を読み込むには、そのパソコンの CC デスクトップを更新してください。 | この会計データの勘定科目表を読み込むには、{0} の CC デスクトップを更新してください。 |
+
+`{0}`：失败时 = 试过的那几台（`tried_devices` 的电脑名）；要更新时 = 够得到这本账套的那几台。ERP 公司页「同步失败」那句本身不提电脑，
+不改字，只在失败原因后面带上试过的电脑名（同现有原因码的显示方式），同样等批准后再做。用户同意后按 `scripts/i18n/copy-approved.tsv`
+登记、再改代码。
+
+## 部署与发版
+
+- 服务端：随下一批正常部署（两产品，迁移只加字段）。**不发 CC 桌面版**：12-04 以后的版本都带页面编号；更旧的版本认不出发起的这台，
+  只是从第 2 步排，其余规则照常。
+- 发布顺序建议：`pearnly/fix-guide-held` 先合，本分支变基后再合（「读回空就换台」要两边都在）。
+
+## 闸门记录
+
+（施工中补）
