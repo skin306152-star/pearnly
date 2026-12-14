@@ -59,7 +59,27 @@
 
 证据分层：实现 + 离线 + 本机实验栈；**未部署、无真机、无业务验收**。
 
-（施工中补）
+- 离线：`tests/test_master_search_rules.py`（新增 Parties：字段 = DocType、客户 / 供应商各字段命中、账套对方档）、`tests/test_erp_party_search.py`（新，进候选检查：
+  列表 `or_filters` 带电话数字名单且范围同列表权限钩子、LINE 第 4 项只认模糊、单据格没公司走同一份、ERP / Cowork 选账套对方按税号分店）、
+  `test_erp_large_lists`、`test_erp_collection*`、`test_line_search_and_loading`、`test_erp_write_precheck`、`test_cowork_write_precheck`、
+  `test_erp_party_guide`、`test_erp_line_item_choice`、`test_express_operator_code_cc`、`integrations.test_line_intake` 等，在线上镜像
+  （release-20261212-1649，`sha256:b27e0159…`）挂本分支源码跑，全部通过。
+- 架构、无上限查询、文案（新增 0 · 改动 0）、共用件登记：通过。
+- 候选离线（`cand-local.sh offline`，线上镜像 b27e0159 + 本分支源码）：提交 37259921b 上 120 组，LANE EXIT 0。之后的提交只改电话名单范围、列表模块改成用时导入、流程用例与记录，
+  受影响的离线测试已重跑通过（见上）；最新提交 5de33432f 上重跑一遍：120 组，LANE EXIT 0。
+- 本地全闸门（= development.yml，322 步）：第一轮 320 过；`test_erp_purchase_api.py`（假 frappe 导入供应商模块）已修（0d352f18c）；
+  产品地图一项要两条真机记录，见下节，真机前保持红。第二轮（5de33432f，SKIP_NPM_CI）322 步 321 过，只剩这一项。
+- 实验栈 pearnly-s3-flows（线上镜像 b27e0159 + 本分支源码）：
+  - 新流程 `erp.search.parties`（926cd1236，新 / 旧数据 × 电脑 / 手机 4/4 通过）：客户 11 种搜法（名称一段、两个词、账本编码、税号一段、
+    带横线电话、去横线电话、简称、分店号、联系人、邮箱、记录号）在 客户页搜索框 / 客户选择框 / 销售单客户格 / 收银台同款客户框（真打字看下拉）都搜到；
+    供应商 9 种（另有分店名）在 供应商列表接口 / 供应商选择框 / 采购单供应商格都搜到；反例（词序倒过来、别人的电话）都搜不到。
+  - 浏览器手点（实验栈管理员会话）：收银台同款客户框打邮箱 `pos_probe@probe`，下拉出那位客户（说明列「记录号, 电话」），请求走 `link_search.search` 且带当前公司。
+  - LINE 选客户（`line_flow.find`，真库）：电话（不带 / 带横线）、简称、分店号、联系人、邮箱、名称一段、记录号都列出来、不直接选上；账本编码、税号整串直接选上；打不存在的不列。
+  - 收款选客户（ERP 账本档，`link_search.rows(ledger_only)`，真库）：按邮箱、去横线电话、分店号都找到。
+  - 账套对方（C9–C11）只有离线：实验栈没有 CC 桌面版上报的账套数据。
+- 受影响流程（本机，`run.py --changed --base origin/main --jobs 2`，实验栈 pearnly-s3-flows，提交 5de33432f 的源码）：52 个流程 152 格，
+  首轮 151/152（`cowork.cc.guide.mrerp-sales` 新数据 / 手机停在答题阶段，同一流程电脑宽度通过，与本批无关），`--rerun-failed` 补跑这一格通过 → **152/152**，3119 秒。未回写 GitHub 状态（分支还没推）。
+- 没测到：真收银台页面上的客户框（用同款控件在客户页验的，控件、共用包装、接口都同一个）；LINE 真机、三星（见下节）；Cowork 账套对方的页面点击（离线覆盖）。
 
 ### 只能真机的行（排队等主会话安排三星）
 
