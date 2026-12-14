@@ -27,7 +27,7 @@ import { shownError } from "@/lib/frappe";
 import type { AmountRow } from "@/lib/guide-inputs";
 import {
   answerGuide, answeredOk, cancelGuide, rerouteGuide, refusedText, restoreGuide, firstPosition, type GuideDecided, type GuideOption, type GuideQuestion, type GuideView, initialValue, isClosed, isEmpty,
-  isDocReview, isWaiting, READING_TRIES, searchGuide, splitTotal, toSend, viewGuide, WAIT_TRIES, waitDelay,
+  isDocReview, isWaiting, READING_TRIES, resultProgress, searchGuide, splitTotal, toSend, viewGuide, WAIT_TRIES, waitDelay,
 } from "@/lib/guide-run";
 import { createGuideActs, type GuideAct, type GuideActs } from "@/lib/guide-act";
 import type { GuideRun } from "@/lib/managed-agents/reducer";
@@ -396,7 +396,9 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null }> = ({ 
     const timer = window.setTimeout(() => { tries.current += 1; load(); }, waitDelay(tries.current));
     return () => window.clearTimeout(timer);
   }, [view, load]);
-  useEffect(() => { tries.current = 0; setGaveUp(false); }, [view?.version, view?.status]);
+  // 换版本、换状态时重新算；一批写入里又有一张有了结论也重新算（写得慢的长队列不至于取满就停、最后几张停在「录入中」）
+  const progress = resultProgress(view);
+  useEffect(() => { tries.current = 0; setGaveUp(false); }, [view?.version, view?.status, progress]);
   // 本页记的运行状态跟上（菜单在引导开着时不出，推送断开时也按卡上这一版判）
   useEffect(() => { if (view && sessionId) noteRunView(sessionId, view); }, [view, sessionId]);
   const act: Act = useMemo(() => (call, options) => {
