@@ -152,7 +152,7 @@ ocr 域不导入 companies（走钩子，同推送取公司规则的做法）。
 | 文件夹 / 定时任务（`folder_intake/pump`） | 记规则上的公司（跟随公司当年账套、没写账套号的也有） |
 | LINE（`line/intake`） | 不变：选了推送目标按账套归公司；「仅识别」没选目标用工作空间 |
 | 推送准备（`push/application/service`：Express 准备、要人选的项、MR.ERP 准备） | `_own_tax`：这份账套所属公司的税号，归不到用工作空间的；照旧锁工作空间行；冻结目标多记 `own_tax_basis: company` |
-| 推送派发核对（`push/native/service`） | 冻结目标带 `own_tax_basis: company` 的按同一来源重算再核；上线前准备、没带这一键的照旧按工作空间税号核（在途单不被误拒） |
+| 推送派发核对（`push/native/service`） | 准备时冻结 `own_tax_basis: company` 与 `own_company`（公司主档编号，归不到为空）；派发核对按冻结的公司编号直接读主档税号再核（不读账套目录，不受领单时身份影响），编号为空或上线前准备、没带这两键的照旧按工作空间税号核（在途单不被误拒）（`e8a155cf3`） |
 | CC 对话判方向（`assistant/tools.direction_anchors`、`_mrerp_direction`） | 本方税号改用同一来源 |
 | ERP 销售识别（`sales/recognition.recognise`） | 补传 `ERP Company` 的税号与名称（同采购）；ERP 销售的识别结果不带卖方名称（卖方是本公司、显示取主档），本方名称规整对它没有可改的字段 |
 
@@ -196,7 +196,7 @@ ocr 域不导入 companies（走钩子，同推送取公司规则的做法）。
 | 候选离线 `cand-local.sh offline`（生产镜像 `b27e0159…`，`941b6595a`） | LANE EXIT 0，119 组（含 `test_claude_ocr_products` 的 Cowork 转换用例） |
 | code-review（medium） | 1 条要修已修：旧记录带全空行时过账类型 / 要人选的项仍把它当一行 → 推送入口（mapper / sales_mapper / choices.resolve）统一 `fields_without_blank_lines`，加回归用例；2 条小问题不改：两边分店文字都并进同一备注、分不出方别（只作参考）；上线过渡期新旧记录卖方名写法不同，疑似重复的名称比对对不上旧记录（单号 + 税号判据不受影响） |
 | 追加项（本公司按上传所属公司，`979113aa0`）：全闸门 / 候选离线 | 全闸门 exit=0（`OPR-gate-979113a.log`）；候选离线 LANE EXIT 0（`OPR-cand-979113a.log`） |
-| 受影响 Flows | **没跑**：要起本机实验栈，按约定先问主会话 |
+| 受影响 Flows（`9a3126140`，自己的回归实验室 `pearnly-opr-lab`，`--changed` 20 个流程 39 格） | **39 格全部通过**（`~/pearnly-devtools/opr-flows.json`），实验栈已删；之后 `e8a155cf3` 改了推送冻结与派发核对，推送相关 7 个流程（office-writer、writer-at-claim、express.warehouse、remembered-group-direct、operator.agreed、operator.rehand、dialog-choice）重跑见下行 |
 
 需要从真实入口补验（「没测到」不带着合入）：
 

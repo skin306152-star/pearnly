@@ -63,8 +63,15 @@ def own_identity(*, company="", connection="", account_set="") -> tuple | None:
     都没有回 None（调用方兜底用工作空间）。钩子 ``cowork_own_company``（`access.own_company`，12-14）。"""
     name = company if company and service.exists(company) else ""
     if not name and connection and account_set:
-        found = company_of(connection, account_set)
-        name = found["company"] if found else ""
+        # 推送准备、CC 列表判方向逐张调用：同一请求里同一人、同一份账套只归一次（`company_of` 每次清缓存重读目录）
+        cache = getattr(frappe.local, "pearnly_own_company", None)
+        if cache is None:
+            cache = frappe.local.pearnly_own_company = {}
+        key = (frappe.session.user, str(connection), normalize_express_account_key(account_set))
+        if key not in cache:
+            found = company_of(connection, account_set)
+            cache[key] = found["company"] if found else ""
+        name = cache[key]
     if not name:
         return None
     row = service.get(name)
