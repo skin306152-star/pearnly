@@ -238,6 +238,12 @@ def _account(item, data):
     if subject.startswith(card.STOCK_ACCOUNT_PREFIX):
         return "", "", ""  # 出入库单科目：按单别记，没有可依的规则
     first = next((row for row in data.get("suggested") or () if isinstance(row, Mapping) and _code(row)), None)
+    # 按行问的费用科目题带着对方记过的整单科目（``current``，`choices.resolve`；12-14 用户定「对方整单科目只用来预选」）：
+    # 会计员在对话里说的类别仍排第一，其次是它，再其次才是科目名称 / 历史建议。科目表给了就要在里面
+    current = str(item.get("current") or "").strip()
+    codes = {_code(row) for row in data.get("accounts") or () if isinstance(row, Mapping)}
+    if current and (not codes or current in codes) and not (first and str(first.get("source") or "") == "hint"):
+        return current, card.SUGGESTED, NOTE_HISTORY
     if not first:
         return "", "", ""
     return _code(first), card.SUGGESTED, SUGGEST_NOTES.get(str(first.get("source") or ""), NOTE_ACCOUNT_NAME)
