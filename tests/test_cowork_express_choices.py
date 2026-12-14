@@ -367,5 +367,66 @@ class MapperFailWords(unittest.TestCase):
         self.assertEqual({c for c in codes if f"express.fail.{c}" not in erp}, set())
 
 
+class SeveralPartiesIgnoreOldRules(unittest.TestCase):
+    """12-14 线上：同税号两个客户档、票面都印总店 00000，两条全公司规则（对象名只差一个字的写法）都指同一档，账套记忆因写法
+    不同没命中，结果整批按公司规则配了同一个档。同税号几个档时：公司规则（全公司 / 分店）、账套记忆（含写法回退）都不再定对方，
+    每张票照样出题；只认这张票自己的答案（``record_subject``）。单档税号的旧规则照旧生效。走 Cowork 推送真实判定入口
+    `push.express.decide.decide`（网页、CC、LINE、自动推送、文件夹任务同一个）。"""
+
+    TAX = "0100000000001"
+    PARTIES = [{"code": "C-1", "name": "Sample Mart (Branch A)", "tax_id": TAX, "branch": "00000"},
+               {"code": "C-2", "name": "Sample Mart (Branch B)", "tax_id": TAX, "branch": "00000"}]
+
+    @staticmethod
+    def _decide(fields, remembered, rules, branch="", config=None):
+        import pathlib
+        import sys
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "apps/pearnly_cowork"))
+        from pearnly_cowork.push.express import decide
+        return decide.decide(fields, direction="sales", posting_kind="service", config=config, remembered=remembered,
+                             rules=rules, branch=branch)[0]
+
+    def _sale(self, name="Sample Mart Supercenter", number="INV-1"):
+        return {"buyer_name": name, "buyer_tax": self.TAX, "buyer_branch": "00000", "invoice_number": number,
+                "payment_status": "unpaid"}
+
+    def _rules(self, branch=""):
+        spelled = ("Sample Mart Supercenter", "Sample Mart Supercentre")
+        return [{"kind": "party", "subject": C.party_subject("sales", self.TAX, "00000", name), "value": "C-1",
+                 "branch": branch} for name in spelled]
+
+    def test_two_company_rules_spelled_differently_no_longer_pick_the_party(self):
+        config = {"reported_customers": self.PARTIES}
+        for branch, scope in (("", ""), ("00012", "00012")):
+            for name in ("Sample Mart Supercenter", "Sample Mart Supercentre", "Sample Mart Super Center"):
+                memory = {"party": {C.party_subject("sales", self.TAX, "00000", "Sample Mart Supercenter"): "C-2"}}
+                decision = self._decide(self._sale(name), memory, self._rules(scope), branch, config)
+                self.assertNotIn("party", decision["applied"], (branch, name))
+                party = [item for item in decision["needed"] if item["kind"] == "party"]
+                self.assertEqual(len(party), 1)
+                self.assertEqual([row["code"] for row in party[0]["options"]], ["C-1", "C-2"])
+                self.assertEqual(party[0]["current"], "")  # 不预选
+                self.assertNotIn("party", decision.get("decided_by") or {})
+                self.assertFalse(decision.get("company_rules"))
+
+    def test_only_this_documents_answer_counts_and_it_does_not_carry_to_the_next_document(self):
+        config = {"reported_customers": self.PARTIES}
+        first = self._decide(self._sale(), {}, self._rules(), config=config)
+        asked = next(item for item in first["needed"] if item["kind"] == "party")
+        answered = {"party": {asked["record_subject"]: "C-2"}}
+        same = self._decide(self._sale(), answered, self._rules(), config=config)
+        self.assertEqual((same["applied"]["party"], same["decided_by"].get("party")), ("C-2", "remembered"))
+        self.assertFalse(same.get("company_rules"))
+        other = self._decide(self._sale(number="INV-2"), answered, self._rules(), config=config)
+        self.assertNotIn("party", other["applied"])
+        self.assertIn("party", kinds(other))
+
+    def test_a_tax_id_with_one_record_still_follows_the_old_company_rule(self):
+        config = {"reported_customers": self.PARTIES[:1]}
+        decision = self._decide(self._sale("Sample Mart Super Center"), {}, self._rules(), config=config)
+        self.assertEqual((decision["applied"]["party"], decision["decided_by"]["party"]), ("C-1", "company_rule"))
+        self.assertNotIn("party", kinds(decision))
+
+
 if __name__ == "__main__":
     unittest.main()
