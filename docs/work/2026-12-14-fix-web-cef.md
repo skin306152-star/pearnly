@@ -77,14 +77,37 @@ F 即 12-10 走查 O7。分支 `pearnly/fix-web-cef`，基线 `a70570e4a`（= �
 | 单测 | `test_cc_attention`、`test_assistant_ui.AttentionPageTests`、`test_cc_mobile_overlays`、`test_cc_desktop_channel`、`test_erp_collection`、`tests/test-erp-collection-reading.cjs`（6 条，旧代码 4 条失败） | 通过 |
 | 静态检查 | `check-architecture.py` PASS；`check-copy.py` 新增 / 改动 0；`check-product-map.py` 通过（无入口增删） | 通过 |
 | 前端构建 | `frontend/assistant` `npm run build` | 通过 |
-| 本地全闸门 | `gate.sh` | 见下方补记 |
-| 候选离线 | `cand-local.sh offline`（生产镜像 release-20261212-1649） | 见下方补记 |
-| 实验栈真点 | 见下方补记 | 见下方补记 |
+| 本地全闸门 | `gate.sh`（b2482a5c9） | 322 步只有「流程用例覆盖」不过（改到的 `menu.tsx` 没流程覆盖）→ 给 `cc.settings` 加 covers 后该步重跑通过 |
+| 候选离线 | `cand-local.sh offline`（生产镜像 release-20261212-1649 `b27e0159…`） | LANE EXIT 0 |
+| 受影响流程 | 本窗口回归实验室 `pearnly-cef-lab`，`run.py --changed --migrate --jobs 2` | 11 条流程 32/32 通过（含 erp.web.collection、erp.collection.date、cc.settings、cc.chat） |
+| 代码审查 | code-review medium | 2 条小问题（`seen` 说明没跟上、缩进），已改（49fd04837） |
+
+### 实验栈真鼠标实测（本分支构建的前端；无头 chrome-headless-shell，`Input.dispatchMouseEvent` 真鼠标事件）
+
+| 项 | 产品 / 栈 | 做法 | 结果 |
+|---|---|---|---|
+| C 读取中接着取 | ERP（回归实验室 erp-new，收款员） | 收款 → 新建 → 客户框输入 → 真点下拉项；前两次「未收发票」接口改写成 `reading`（浏览器拦截） | 通过：第 3 次列出两张（1000 / 500），间隔 3.0 秒、5.0 秒，点选到列出 8.4 秒；读好后 4 秒内不再取 |
+| C 点回同一客户 | 同上 | 选中框内文字重打同一客户码、真点下拉项 | 通过：重取 1 次，两张照旧列出 |
+| C 失焦不冲掉 | 同上 | 真点第一行勾选框（客户框失焦） | 通过：不重取，勾上的那张带出 1000 |
+| E 子菜单点得到 | ERP（erp-new 管理员） | 设置 → 连接 → 电脑行「···」→ 真鼠标悬停「取日志 ›」→ 真点「最近 6 小时」（电脑列表接口拦截成一台在线电脑） | 通过：子菜单层级 80（同父菜单，改前 60 < 遮罩 70），点的那一点最上层是菜单项；发出 `{"device":"PCD-CEF-1","hours":6}`；设置弹窗没关；行内出服务端回话（假电脑，服务端回「没有权限」，符合预期） |
+| E 子菜单点得到 | Cowork（cowork-new 管理员） | 同上 | 通过：同上 |
+| F 新对话页上报 | Cowork（maclab `pearnly-cef-cowork`） | 服务端先记旧页为最后在用 → 打开 /assistant（新对话）→ 失焦 → 服务端 `reply_done` | 通过：页面报 `("",1)`，服务端最后在用改成本页；回复完成事件带本页编号；桌面版心跳本页取到 1 条、旧页 0 条 |
+| F 新对话页上报 | ERP（maclab `pearnly-cef-erp`） | 同上 | 通过：同上 |
+| F 页面弹窗 | 两套 maclab | 推送经实时通道到页面 → 弹通知 | **没测到**：maclab 的 socketio 回站点做登录校验时 `fetch failed`（实时服务在容器里按页面来源地址回站点，maclab 只为 CC 桌面版写账链路配过，浏览器实时通道不通；服务端推送已进 Redis 房间 `user:<用户>`），页面没收到事件。页面这一半的过滤判法未改（`desktop.ts` 比 `device` 与本页编号），新的上报与服务端记录已验证 |
+
+- 收尾：回归实验室 `pearnly-cef-lab`、maclab `pearnly-cef-cowork` / `pearnly-cef-erp` 都已删（容器、卷、网络回读 0）；maclab 配置 / 状态目录已删。
+- 证据：`~/pearnly-devtools/CEF-verify.json`、`CEF-verify-e.json`、`CEF-verify-f-cowork.json`、`CEF-verify-f-erp.json`、`CEF-flows.json`、截图 `~/pearnly-devtools/CEF-shots/`。
+
+### 共用件连带回归（`check-impact.py`）
+命中 `cc-desktop`（15 个入口）、`assistant`（13 个入口）。本次对这两个共用件只改了：取日志文件名的时间（`cc_desktop/logs.filename`，两条通道同一函数）、`attention.seen` 记最后在用的设备。
+- 通过：erp.page.collections（流程 erp.web.collection / erp.collection.date）、cc.assistant / shared.assistant（cc.chat、cc.settings 流程）、上面 E、F 实测。
+- 没测到（与改动无关、要真电脑或真模型）：erp.cc.connect、erp.cc.write、erp.cc.masters、erp.cc.stock-void、cowork.cc.channel、cc.desktop.bridge、cc.desktop.cloud-express、cc.mrerp-login、erp.mrerp.direct、cc.operator.*、erp.cc.*（对话工具）、cowork.cc-chat.push、cowork.cc.troubleshooting、control.assistant：本次没有改它们走的代码（只动 `seen` 与日志文件名），离线单测全过；由测试机补验一并覆盖。
 
 文案：没有新增 / 改动用户可见文案（`check-copy.py --report` 为空）。
 
 ## 需要测试机 / 真机补验
 
-- F：测试机1 CC 桌面版（1.12.27，不用换包）连本分支服务端 + 前端：先看过旧对话 → 关掉重开 → 新对话提问 → 马上最小化，托盘弹；实验栈只能验网页一半。
+- F（实验栈没测到的弹窗一步）：浏览器网页 CC（testcowork / testerp）先看过旧对话 → 重开 → 新对话提问 → 马上切走，网页弹通知；
+  测试机1 CC 桌面版（1.12.27，不用换包）连本分支服务端 + 前端：先看过旧对话 → 关掉重开 → 新对话提问 → 马上最小化，托盘弹；实验栈只能验网页一半。
 - E：Windows 上真鼠标点「取日志 › 最近 6 小时」→ 出「下载日志」，下载的文件名时间是本地时间（ERP / Cowork 一致）。
 - C：服务器账套刚有新单的客户，网页收款选客户 → 约 10–40 秒内列出新单。
