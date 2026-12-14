@@ -164,6 +164,9 @@ def _snapshot(question: Mapping[str, Any], item: Mapping[str, Any], backend) -> 
     entries = _entries(question, item)
 
     def label_of(option: Mapping[str, Any]) -> str:
+        if question.get("kind") == "party" and _coded(option):
+            # 对方档照 Express 里看到的「代码 · 名称」（12-14：同税号几个档名称常一样）；放不下按钮时照下面的编号列表
+            return f"{option['code']} · {option['name']}"
         return str(option.get("name") or _say(backend, option.get("label_key") or "") or option.get("code") or "")
 
     options = [{"code": str(option.get("code") or ""), "label": label_of(option),
