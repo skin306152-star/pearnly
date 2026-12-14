@@ -16,7 +16,7 @@
 from datetime import date, timedelta
 import json
 
-from pearnly_core.tax_documents import rules as tax_rules
+from pearnly_core.tax_documents import rules as tax_rules, unsure
 # 票面核对的纯规则 2026-09-27 起在共用层（Cowork 同用）；这里只留 ERP 的提示语、重读策略与提示词片段。
 from pearnly_core.tax_documents.amounts import (  # noqa: F401 - ERP 各处按 checks.<名字> 调用
     TOLERANCE, VAT_RATE, computed_issues, is_discount_line, money, printed_issues, valid_tax_id,
@@ -50,9 +50,17 @@ MESSAGES = {
     tax_rules.REVIEW_TAX_INVOICE_WITHOUT_VAT: "This tax invoice shows no VAT, so input VAT is not claimed",
     tax_rules.REVIEW_TAX_INVOICE_WITHOUT_BUYER: "This tax invoice does not name the buyer, so input VAT is not claimed",
     tax_rules.REVIEW_CREDIT_NOTE: "This is a credit note: check the amounts and the original invoice",
+    unsure.CODE: "A field could not be settled after re-reading",
 }
 SOFT = frozenset({PAGE_UNREAD, "date_future", "date_old", tax_rules.REVIEW_UNKNOWN_TYPE, tax_rules.REVIEW_TAX_INVOICE_WITHOUT_VAT,
-                  tax_rules.REVIEW_TAX_INVOICE_WITHOUT_BUYER, tax_rules.REVIEW_CREDIT_NOTE})
+                  tax_rules.REVIEW_TAX_INVOICE_WITHOUT_BUYER, tax_rules.REVIEW_CREDIT_NOTE, unsure.CODE})
+# 识别重读后仍定不下来的栏（`tax_documents.unsure`，12-14 识别第三车）→ ERP 网页表单的格：只标不拦（官方出错样式），人一改就去掉。
+# 销售单的单号由系统编，没有对应的格；买方税号 / 分店定下的是客户，标在客户那一格；合计标在票面合计。
+UNSURE_FIELDS = {
+    "purchase": {"invoice_number": "doc_no", "date": "doc_date", "seller_tax": "supplier_tax_id",
+                 "seller_branch": "supplier_branch_no", "total": "printed_total"},
+    "sales": {"date": "doc_date", "buyer_tax": "customer", "buyer_branch": "customer", "total": "printed_total"},
+}
 
 
 # 提示词片段（采购、销售共用）：语料实测 7-Eleven 小票把门店 / POS 码当成单号；SM 小票的 3% 刷卡费没算进明细。
@@ -97,6 +105,17 @@ def issued_by(result, own_tax, own_branch=None) -> bool:
     if len(own_tax or "") != 13 or digits(result.get("supplier_tax_id")) != own_tax:
         return False
     return digits(result.get("buyer_tax_id")) != own_tax
+
+
+def unsure_codes(result, party) -> list:
+    """复核码里的「识别拿不准」（软标注，不换模型重读）：重读后仍定不下来的栏，除本方税号（本方与公司 / 账套的出入只在格上标，
+    同 Cowork 复核原因）。``party``：对方，采购 ``seller``、销售 ``buyer``。"""
+    return [unsure.CODE] if unsure.still(result.get(unsure.KEY), skip=(unsure.own_tax(party),)) else []
+
+
+def unsure_fields(kind, result) -> list:
+    """ERP 网页表单上要框出来的格（`UNSURE_FIELDS`）：页面填完识别结果后加官方出错样式，一改就去掉。"""
+    return sorted(set(unsure.still(result.get(unsure.KEY), names=UNSURE_FIELDS.get(kind, {}))))
 
 
 def marks(result) -> dict:

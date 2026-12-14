@@ -13,7 +13,7 @@ import frappe
 from frappe import _
 
 from pearnly_core.account import line_login
-from pearnly_core.tax_documents import codes as tax_codes
+from pearnly_core.tax_documents import codes as tax_codes, unsure
 
 COLORS = {"purchase": "#16873E", "sales": "#B11B50"}
 PAYMENTS = {"cash": "Cash", "credit": "Credit", "transfer": "Transfer", "promptpay": "PromptPay",
@@ -47,12 +47,14 @@ def _be_date(iso, raw) -> str:
         return str(raw or "-")
 
 
-def _kv(label, value, *, accent=None):
+def _kv(label, value, *, accent=None, unsure_row=False):
+    """一行「标签 — 值」。``unsure_row``：识别拿不准的那一行，值换成 `unsure.LINE_COLOR`（只换颜色，不加字；12-14 识别第三车）。"""
     return {"type": "box", "layout": "horizontal", "margin": "sm", "contents": [
         {"type": "text", "text": str(label), "size": "xxs", "color": accent or "#777777",
          "weight": "bold" if accent else "regular", "flex": 2, "wrap": True},
         {"type": "text", "text": str(value) if value not in (None, "") else "-", "size": "sm" if accent else "xxs",
-         "weight": "bold", "color": accent or "#1B1B2B", "align": "end", "flex": 3, "wrap": True}]}
+         "weight": "bold", "color": unsure.LINE_COLOR if unsure_row else accent or "#1B1B2B", "align": "end", "flex": 3,
+         "wrap": True}]}
 
 
 def _separator():
@@ -90,7 +92,7 @@ def _items(items, shown):
     return {"type": "box", "layout": "vertical", "margin": "md", "contents": rows}
 
 
-def _party_rows(role, fields, prefix):
+def _party_rows(role, fields, prefix, unsure_rows=frozenset()):
     """对方那一组：名称、税号、分店、地址。每个标签是一条完整的词条，不拼接。"""
     if role == "Seller":
         labels = (_("Seller"), _("Seller tax ID"), _("Seller branch"), _("Seller address"))
@@ -98,7 +100,8 @@ def _party_rows(role, fields, prefix):
         labels = (_("Buyer"), _("Buyer tax ID"), _("Buyer branch"), _("Buyer address"))
     values = (fields.get(prefix + "_name"), fields.get(prefix + "_tax"), fields.get(prefix + "_branch"),
               fields.get(prefix + "_addr"))
-    return [_kv(label, value) for label, value in zip(labels, values)]
+    rows = (None, "party_tax", "party_branch", None)
+    return [_kv(label, value, unsure_row=row in unsure_rows) for label, value, row in zip(labels, values, rows)]
 
 
 def _account(record, labels):
@@ -126,6 +129,8 @@ def _card(record, pending, shown, labels=None, answered=(), save=True):
     items = fields.get("items") or []
     kind = fields.get("document_type")
     payment = fields.get("posting_payment_manual") or fields.get("payment_method")
+    party = "buyer" if direction == "sales" else "seller"
+    flagged = unsure.card_rows(fields.get(unsure.KEY), party, fields)  # 识别拿不准、还是读出值的行（共用 `tax_documents.unsure`）
     body = [
         _kv(_("Target ERP"), pending.get("target")),
         *_account(record, {} if labels is None else labels),
@@ -133,20 +138,22 @@ def _card(record, pending, shown, labels=None, answered=(), save=True):
         *([_kv(_("Posting"), pending["mode"])] if pending.get("mode") else []),
         *_answered(answered),
         _separator(),
-        _kv(_("Document no."), fields.get("invoice_number")),
-        _kv(_("Date"), _be_date(fields.get("date"), fields.get("date_raw"))),
+        _kv(_("Document no."), fields.get("invoice_number"), unsure_row="doc_no" in flagged),
+        _kv(_("Date"), _be_date(fields.get("date"), fields.get("date_raw")), unsure_row="date" in flagged),
         # 票种按全平台共用码表写（ADR-0012，与 ERP 卡片同一份名称）。
         _kv(_("Document type"), _(tax_codes.LABELS[kind]) if kind in tax_codes.LABELS else "-"),
         # 进项只列卖方（供应商），销项只列买方（客户）：本方不在卡上（ERP 同一口径）。
-        *(_party_rows("Seller", fields, "seller") if direction != "sales" else _party_rows("Buyer", fields, "buyer")),
+        *(_party_rows("Seller", fields, "seller", flagged) if direction != "sales"
+          else _party_rows("Buyer", fields, "buyer", flagged)),
         _separator(),
         _items(items, shown),
         _separator(),
-        _kv(_("Subtotal"), _money(fields.get("subtotal"))),
+        _kv(_("Subtotal"), _money(fields.get("subtotal")), unsure_row="subtotal" in flagged),
         _kv(_("Discount"), _money(fields.get("discount")) if fields.get("discount") not in (None, "", "0", 0) else "-"),
-        _kv(_("VAT"), _money(fields.get("vat"))),
+        _kv(_("VAT"), _money(fields.get("vat")), unsure_row="vat" in flagged),
         _kv(_("WHT amount"), _money(fields.get("wht_amount")) if fields.get("wht_amount") not in (None, "") else "-"),
-        _kv(_("Document total"), _money(fields.get("total_amount") or record.total_amount), accent=accent),
+        _kv(_("Document total"), _money(fields.get("total_amount") or record.total_amount), accent=accent,
+            unsure_row="total" in flagged),
         _kv(_("Currency"), fields.get("currency") or "THB"),
         _kv(_("Payment method"), _(PAYMENTS[payment]) if payment in PAYMENTS else "-"),
     ]

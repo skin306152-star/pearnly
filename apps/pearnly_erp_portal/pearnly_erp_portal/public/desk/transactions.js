@@ -741,19 +741,14 @@
 			if (values && key in values && values[key] === null && form.fields_dict[key]) form.set_df_property(key, "reqd", 1);
 		}
 	};
-	// 识别重读后仍定不下来的栏（`unsettled`：识别栏 → 读出的值，`claude_ocr.segments.unsettle`）：表单上还是读出的值就用官方的
-	// 出错样式框出来，一改就去掉；不拦保存（12-14 识别第三车）。识别栏 → 表单格按单据方向对。识别回填全部做完后再调（字段刷新会重算样式）。
-	p.trade.UNSETTLED_FIELDS = {
-		purchase: {invoice_number: "doc_no", date: "doc_date", seller_tax: "supplier_tax_id", seller_branch: "supplier_branch_no"},
-		sales: {date: "doc_date"}};  // 销售单的单号由系统编、买方取客户档，表单上没有这两格
-	p.trade.mark_unsettled = (form, values, direction) => {
-		const unsure = values?.unsettled || {};
-		for (const [field, key] of Object.entries(p.trade.UNSETTLED_FIELDS[direction] || {})) {
+	// 识别重读后仍定不下来的栏：服务端按共用规则（`tax_documents.unsure`）对好表单的格（`recognition.checks.unsure_fields`），
+	// 这里用官方的出错样式框出来，一改就去掉；不拦保存（12-14 识别第三车）。识别回填全部做完后再调（字段刷新会重算样式）。
+	p.trade.mark_unsettled = (form, values) => {
+		for (const key of values?.unsure_fields || []) {
 			const wrapper = form.fields_dict[key]?.$wrapper;
 			if (!wrapper) continue;
-			const read = unsure[field];
 			// 只加官方出错样式的类，不设 `df.invalid`：提交时 `get_values(…, check_invalid)` 会把它当成填错拦下（只标不拦）
-			wrapper.toggleClass("has-error", read !== undefined && String(form.get_value(key) ?? "").trim() === String(read).trim());
+			wrapper.addClass("has-error");
 			wrapper.off("input.unsettled change.unsettled")
 				.one("input.unsettled change.unsettled", "input, select, textarea", () => wrapper.removeClass("has-error"));
 		}

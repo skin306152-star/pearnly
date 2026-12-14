@@ -68,8 +68,11 @@ def web_numbers(kind, result):
 
     if not isinstance(result, dict) or kind not in WEB_NUMBERS:
         return result
+    from pearnly_erp_portal.recognition import checks
+
     head, line = WEB_NUMBERS[kind]
     out = amounts.blank(result, head)
+    out["unsure_fields"] = checks.unsure_fields(kind, result)  # 识别拿不准的格（`checks.unsure_fields`）：页面框出来，一改就去掉
     if isinstance(out.get("lines"), list):
         out["lines"] = [amounts.blank(row, line) if isinstance(row, dict) else row for row in out["lines"]]
     return out

@@ -162,7 +162,7 @@ def review(result):
         computed = None
     issues += checks.computed_issues(printed, computed["grand_total"], computed["vat_amount"]) if computed else (
         ["computed_total"] if checks.money(printed.get("total")) is not None else [])
-    return issues + checks.date_issues(result.get("doc_date"))
+    return issues + checks.date_issues(result.get("doc_date")) + checks.unsure_codes(result, "buyer")
 
 
 def marks(result) -> dict:

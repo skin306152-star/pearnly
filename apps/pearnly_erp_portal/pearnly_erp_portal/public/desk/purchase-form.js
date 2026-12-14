@@ -246,7 +246,7 @@
 					// 同一文件里还有别的单据：这一页填第一张；其余几张服务端另建了待提交记录（同 LINE 各出一张卡）。
 					// 第 2 张起服务端已各建一条待提交记录：说一共几张、另建了几张，列出链接
 					p.trade.more_records("pearnly-purchase", result.additional_records);
-					p.trade.mark_unsettled(form, result, "purchase"); // 识别定不下来的格框出来（改了就去掉）
+					p.trade.mark_unsettled(form, result); // 识别定不下来的格框出来（改了就去掉）
 					changes(); state.sync_entry();
 					layout.navigate("information");
 				} catch (error) { globalThis.pearnlyCaught?.(error, "purchase-form");
@@ -295,6 +295,7 @@
 		if (doc.name && doc.stock_posted_at && ["submitted", "void"].includes(doc.status))
 			page.add_menu_item(__("Print"), () => p.trade.print("Purchase Document", doc.name, "Pearnly Purchase Goods Receipt"));
 		await refresh_files();
+		if (state.intake) p.trade.mark_unsettled(form, doc); // LINE / CC 收的票在网页打开：识别拿不准的格同样框出来
 		state.ready = true; state.sync_entry();
 		if (editable) changes();
 		return () => {state.disposed = true; cleanup_entry(); preview.destroy(); layout.destroy(); attachment_list?.destroy();};

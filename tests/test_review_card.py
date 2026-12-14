@@ -25,6 +25,7 @@ def _load(name, path):
 for package in ("pearnly_core", "pearnly_core.tax_documents", "pearnly_core.write_precheck"):
     sys.modules.setdefault(package, types.ModuleType(package))
 _load("pearnly_core.tax_documents.amounts", CORE / "tax_documents/amounts.py")
+sys.modules["pearnly_core.tax_documents"].unsure = _load("pearnly_core.tax_documents.unsure", CORE / "tax_documents/unsure.py")
 review = _load("pearnly_core.write_precheck.review", CORE / "write_precheck/review.py")
 
 GOOD_TAX = "0105561077332"  # 校验位对

@@ -13,7 +13,7 @@
   （手工新建的空白票、Cowork 改识别结果；评估 2026-11-30-cc-erp-parity-docs P3）。
 - 确认（:func:`still_confirmed`）：只写确认过、确认后没再改过的票（按票面版本比）。
 
-纯函数：只依赖标准库与 `tax_documents.amounts`（同样是纯函数）。
+纯函数：只依赖标准库与 `tax_documents.amounts` / `tax_documents.unsure`（同样是纯函数）。
 """
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Mapping, Tuple
 
+from pearnly_core.tax_documents import unsure
 from pearnly_core.tax_documents.amounts import digits, valid_tax_id
 
 NUMBER, DUPLICATE, TAX_ID, AMOUNT, DATE = "number", "duplicate", "tax_id", "amount", "date"
@@ -97,21 +98,10 @@ OWN_TAX = "own_tax"
 
 def unsettled_face(unsettled: Any, party: str, now: Mapping[str, Any] | None = None) -> Dict[str, str]:
     """识别记下的 ``{识别栏: 读出的值}`` → ``{票面格: 读出的值}``。``party`` 是对方（进项 ``seller``、销项 ``buyer``）。
-    ``now``：这张票现在的值（识别栏名）；给了且某栏已不是读出的值（识别后补上了本方税号、人改过）就不再算。"""
-    out: Dict[str, str] = {}
-    if not isinstance(unsettled, Mapping):
-        return out
-    own = "buyer" if party == "seller" else "seller"
-    for field, value in unsettled.items():
-        if isinstance(now, Mapping) and field in now and _text(now.get(field)) != _text(value):
-            continue
-        if field in _UNSETTLED:
-            out[_UNSETTLED[field][0]] = _text(value)
-        elif field in (f"{party}_tax", f"{party}_branch"):
-            out[f"party_{field.split('_', 1)[1]}"] = _text(value)
-        elif field == f"{own}_tax":
-            out[OWN_TAX] = _text(value)
-    return out
+    ``now``：这张票现在的值（识别栏名）；给了且某栏已不是读出的值（识别后补上了本方税号、人改过）就不再算（`tax_documents.unsure`）。"""
+    names = {field: face for field, (face, _code) in _UNSETTLED.items()}
+    names.update({f"{party}_tax": "party_tax", f"{party}_branch": "party_branch", unsure.own_tax(party): OWN_TAX})
+    return unsure.still(unsettled, now, names)
 
 
 def check(row: Mapping[str, Any], unsettled: Mapping[str, str] | None = None) -> Dict[str, Any]:
