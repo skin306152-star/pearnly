@@ -87,10 +87,13 @@ await idle();
 const input=document.querySelector('[data-fieldname="q"] input'); if(!input) return {{error:'no search box'}};
 const call=async(method,args)=>(await frappe.call({{method,args}})).message;
 // 收银台客户框的同一种控件（`pearnly-pos-adapter.js` 的 make_customer_selector：原生 Link 指向 ERP Customer，不自带 query）
-const holder=document.createElement('div'); document.body.appendChild(holder);
+const holder=document.createElement('div'); (document.querySelector('.layout-main-section')||document.body).appendChild(holder);
 const box=frappe.ui.form.make_control({{df:{{fieldtype:'Link',options:'ERP Customer',fieldname:'flow_pos_customer'}},parent:holder,render_input:true}});
-const box_has=async term=>{{box.$input.val(term).trigger('input'); await new Promise(r=>setTimeout(r,900)); await idle();
-  const list=box.awesomplete?._list||[]; return list.some(x=>(x.value||x)===ids.customer);}};
+const box_input=box.$input[0];
+const box_has=async term=>{{box_input.focus(); box_input.value=term; box_input.dispatchEvent(new Event('input',{{bubbles:true}}));
+  await new Promise(r=>setTimeout(r,1200)); await idle(); await new Promise(r=>setTimeout(r,300));
+  const shown=[...holder.querySelectorAll('ul [role="option"] p[title]')].map(e=>e.getAttribute('title'));
+  box_input.value=''; box_input.blur(); return shown.includes(name);}};
 const out={{customer:{{}}, supplier:{{}}}};
 for(const [key,term] of Object.entries(cases.customer)){{
   input.value=term; input.dispatchEvent(new Event('input',{{bubbles:true}})); $(input).trigger('change');
