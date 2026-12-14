@@ -1078,7 +1078,9 @@ def link_products(doctype, name, company, codes):
             continue
         if _used_elsewhere(line[0], name) if doctype in LINES else _moved_elsewhere(line[0], company):
             continue
-        frappe.db.set_value("ERP Product", line[0], {"express_company": company, "express_code": code},
+        # 交给电脑的这一行是库存行（随单建的本地物料、出入库 / 盘点 / 收银的物料都按存货写），电脑建的就是库存品：码与「是库存品」一起挂，
+        # 不然下一张单这件物料成了「有码、非库存」的 Express 费用品，被当成科目行问科目（12-14 拼车 C2-P2）
+        frappe.db.set_value("ERP Product", line[0], {"express_company": company, "express_code": code, "express_stock": 1},
                             update_modified=False)
 
 

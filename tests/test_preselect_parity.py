@@ -109,6 +109,11 @@ class Parity(base.PushModule):
                              hint="ค่าเครื่องเขียน"),
                         dict(item={"kind": "account", "subject": f"purchase|{TAX}", "current": ""}, fields=self.FIELDS,
                              history=[{"code": "5330-01", "docs": 4, "last": "2026-11-01"}]),
+                        # 按行问的费用科目题：带对方记过的整单科目（current）作预选（12-14）；不在科目表里的不预选、照建议
+                        dict(item={"kind": "account", "subject": f"purchase|{TAX}|ค่าขนส่ง", "current": "5320-01"},
+                             fields=self.FIELDS),
+                        dict(item={"kind": "account", "subject": f"purchase|{TAX}|ค่าขนส่ง", "current": "9999"},
+                             fields=self.FIELDS),
                         dict(item={"kind": "account", "subject": "revenue", "current": "4100-01"}, fields=sales,
                              direction="sales"),
                         dict(item={"kind": "account", "subject": "revenue", "current": "9999"}, fields=sales,
@@ -143,8 +148,8 @@ class Parity(base.PushModule):
     def test_the_batch_fixes_pick_the_expected_values(self):
         """本批补的几题（核对表 #4 #7 #8 #11 #12、① ⑥）：两边相同之外，值本身也对。"""
         cases = self.cases()
-        self.assertEqual(self.both(**cases["account"][3])[0], ("4100-01", card.RULE, preselect.NOTE_BOOK_SETTING))  # #4
-        self.assertEqual(self.both(**cases["account"][4])[0], ("", "", ""))  # 默认收入科目不在科目表里不预选
+        self.assertEqual(self.both(**cases["account"][5])[0], ("4100-01", card.RULE, preselect.NOTE_BOOK_SETTING))  # #4
+        self.assertEqual(self.both(**cases["account"][6])[0], ("", "", ""))  # 默认收入科目不在科目表里不预选
         self.assertEqual(self.both(**cases["stock_group"][0])[0], ("AA", card.HISTORY, preselect.NOTE_MOST_USED))  # #7 平手取小
         self.assertEqual(self.both(**cases["location"][0])[0], ("", "", ""))  # #8 多仓不推荐（用户 12-04）
         self.assertEqual(self.both(**cases["location"][1])[0], ("01", card.RULE, ""))  # 只有一个仓
@@ -152,6 +157,8 @@ class Parity(base.PushModule):
         self.assertEqual(self.both(**cases["service_vat"][1])[0], ("accrual", card.RULE, preselect.NOTE_BOOK_BASIS))  # #12
         self.assertEqual(self.both(**cases["account"][1])[0][0], "5330-01")  # ⑥ 会计说的类别排第一（ERP 也接）
         self.assertEqual(self.both(**cases["account"][2])[0], ("5330-01", card.SUGGESTED, preselect.NOTE_HISTORY))  # ① 历史
+        self.assertEqual(self.both(**cases["account"][3])[0], ("5320-01", card.SUGGESTED, preselect.NOTE_HISTORY))  # 对方整单科目预选
+        self.assertNotEqual(self.both(**cases["account"][4])[0][0], "9999")  # 不在科目表里不预选
 
     def test_every_kind_is_either_compared_or_listed_as_intentionally_one_sided(self):
         compared = set(self.cases())
