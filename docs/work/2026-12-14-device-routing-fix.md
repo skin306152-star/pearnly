@@ -153,6 +153,7 @@
 |---|---|---|
 | 本地全闸门 `gate.sh`（同 Development checks） | `6f8618752` | 通过，323 步全 ok（第一轮在 `78697c294` 拦两条：循环查库没写有界说明、心跳写页面编号没标「以最后为准」，已补） |
 | 候选离线 `cand-local.sh offline`（生产镜像 `b27e0159`） | `6f8618752` | 通过，119 组，LANE EXIT 0 |
+| 本地全闸门（文案改动后） | `7f266f2ee` | 通过，323 步全 ok |
 | code-review（medium） | `7ef6a2578` 起 | 6 条（3 条要修、3 条小问题）全部修掉并补测试，见 `aa51f919a`：读坏过的电脑在没有别的可试时再来（不让一件挂着、不丢真原因）；回读换台包括能替读的同事电脑；参数 / 大小这类换哪台都一样的失败不换台；不等太旧领不了的发起电脑；读账套资料先判够不够得到再排先后 |
 | 受影响 Flows（`--changed`，11 条 / 19 格） | — | **未跑**：要起回归实验栈；本机当时另有窗口的实验栈在跑流程，按「实验栈先问再起」排给主会话。名单：erp.company.masters.latest-tie、erp.company.masters.same-period、erp.express.waiting-computer、cc.machine.operator-ai、erp.company.actions、erp.cc.operator.intake.book-item、erp.express.send-concurrency、erp.office-actor、erp.writer-at-claim、cowork.office-writer、cowork.writer-at-claim |
 | 共用件连带回归闸门（`check-impact`） | `6f8618752` | 登记对齐；命中 cc-desktop、assistant 两个共用件的入口逐个「没测到」：实机入口要测试机 1 与实验栈，见上「实验栈与测试机 1」 |
