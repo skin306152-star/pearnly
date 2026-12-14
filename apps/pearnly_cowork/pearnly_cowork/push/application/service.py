@@ -833,8 +833,8 @@ def apply_party(histories, connection, account_set_key, subject, value) -> dict:
         if choice_rules.party_group_subject(flat, direction) != subject:
             continue
         own = choice_rules.party_document_subject(flat, direction)
-        saved += int(save_choices(doc.name, connection, account_set_key,
-                                  [{"kind": "party", "subject": own, "value": value}]).get("saved") or 0)  # loop-query: 同上
+        answer = [{"kind": "party", "subject": own, "value": value}]
+        saved += int(save_choices(doc.name, connection, account_set_key, answer).get("saved") or 0)  # loop-query: 同上，一批最多 200 张
     return {"saved": saved}
 
 
