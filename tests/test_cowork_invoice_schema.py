@@ -20,12 +20,13 @@ class InvoiceSchemaTests(unittest.TestCase):
         expected = "document_type is_not_invoice is_copy_or_duplicate document_flag doc_kind invoice_number date date_raw " \
             "seller_name seller_tax seller_addr seller_branch buyer_name buyer_tax buyer_addr buyer_branch " \
             "subtotal vat wht_rate wht_amount discount total_amount payment_received cash_amount change_amount " \
-            "payment_method currency items notes category additional_invoices source_refs"
+            "payment_method currency items notes category additional_invoices source_refs unsettled"
         self.assertEqual(set(ThaiInvoice.model_fields), set(expected.split()))
         value = invoice()
         self.assertIsNone(value.total_amount)
         self.assertEqual(value.items, [])
         self.assertEqual(value.currency, "")
+        self.assertEqual(value.unsettled, {})  # 识别重读后仍定不下来的栏（12-14 第三车），默认没有
         self.assertEqual(value.document_type, "tax_invoice")
 
     def test_amounts_stay_strings_and_cash_does_not_replace_payable(self):
