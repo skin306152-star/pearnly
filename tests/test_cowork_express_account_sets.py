@@ -537,11 +537,18 @@ class Facts(Base):
         preparation.revalidate(loaded, target(key, r"\\acc-01\c$\exp"), evidence, mode="lease", used=used)
         with self.assertRaises(fake.ValidationError):
             preparation.revalidate(loaded, target(key, r"\\acc-01\c$\exp"), evidence)
+        # 带上本单用到的那份（提交里紧接着的确认，12-14 IV69/00827）：准备到确认之间资料换了一版、本单用到的没变 → 确认成立
+        preparation.revalidate(loaded, target(key, r"\\acc-01\c$\exp"), evidence, used=used)
+        # 换了一天（人确认的是当天这份）照旧不成立
+        with self.assertRaises(fake.ValidationError):
+            preparation.revalidate(loaded, target(key, r"\\acc-01\c$\exp"), {**evidence, "date": "2000-01-01"}, used=used)
         # 本单用到的那一行变了：领取不成立（照旧转人工）
         self.a.report(body(book_a, selected=r"C:\EXP\BOOK", accounts=[{"code": "1100", "name": "renamed"}]),
                       NOW + timedelta(minutes=2))
         with self.assertRaises(fake.ValidationError):
             preparation.revalidate(loaded, target(key, r"\\acc-01\c$\exp"), evidence, mode="lease", used=used)
+        with self.assertRaises(fake.ValidationError):  # 确认也一样：用到的变了交人重新准备
+            preparation.revalidate(loaded, target(key, r"\\acc-01\c$\exp"), evidence, used=used)
         # 没有 used（调用方漏传）一律不成立，不放行
         with self.assertRaises(fake.ValidationError):
             preparation.revalidate(loaded, target(key, r"\\acc-01\c$\exp"), evidence, mode="lease")

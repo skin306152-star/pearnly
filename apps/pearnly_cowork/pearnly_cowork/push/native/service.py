@@ -525,7 +525,9 @@ def _dispatch_target(context, loaded, target, *, mode, payload=None, adapter=Non
             # 证据 v1 绑定准备那会儿上报的那把密钥、整份重算；多台电脑后不再保留这条核对（ADR-021，方案 4.4）
             raise DispatchRejected('push.native_target_changed')
         watch = _watch_new(adapter) if mode == 'lease' else False
-        rows = (lambda facts: used_facts(payload, facts, watch_new=watch)) if mode == 'lease' else None
+        # 人确认（``confirm`` 带上载荷）：整份资料变了而本单用到的没变也放行（`preparation.revalidate`）；不带载荷的（激活、
+        # 「这份准备还能不能确认」）照旧整份相等
+        rows = (lambda facts: used_facts(payload, facts, watch_new=watch)) if payload is not None else None
         try:
             preparation_sources.revalidate(loaded, current, target['preparation_evidence'], mode=mode, used=rows)
         except frappe.ValidationError:
@@ -583,7 +585,8 @@ def confirm(name, *, context, expected_revision, request_key):
                 # 录入人的电脑（定时任务：读文件夹的那台）与公司里能替写的电脑都没有一台够得到这份账套：排上也没人写。
                 # 电脑关着不算（D4，开机后写）
                 fail('push.no_writer')
-        _dispatch_target(context, loaded, target, mode='confirm')
+        _dispatch_target(context, loaded, target, mode='confirm',
+                         payload=json.loads(frappe.db.get_value(RECORD, name, 'payload_json') or '{}'))
         row.confirmation_request, row.confirmation_revision = operation, expected_revision
         row.status, row.reason = 'pending', ''
         _save_record(row, now_utc(), select_history=True)

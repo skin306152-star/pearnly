@@ -1138,6 +1138,16 @@ class Ledger(unittest.TestCase):
         self.assertEqual(lease[1]["supplier_profiles"], self.facts["supplier_profiles"])
         self.assertEqual(set(lease[1]), {"mappings", "supplier_profiles", "masters"})
         self.assertEqual(confirm, ("confirm", None))
+
+    def test_confirm_with_the_payload_checks_the_rows_it_uses(self):
+        """确认带上冻结的载荷（`confirm` 传）：资料整份变了而本单用到的没变也能确认（12-14 IV69/00827）；同领取挑同一份行。"""
+        payload = {"lines": [{"acc": "1100"}]}
+        with mock.patch.object(self.ledger, "_validate_target", return_value=None):
+            self.ledger._dispatch_target(self.context, self.loaded, self.target(), mode="lease", payload=payload)
+            self.ledger._dispatch_target(self.context, self.loaded, self.target(), mode="confirm", payload=payload)
+        lease, confirm = self.revalidated
+        self.assertEqual(confirm[0], "confirm")
+        self.assertEqual(confirm[1], lease[1])
         self.assertEqual(self.ledger.basis_hash(self.facts, payload), json.dumps(lease[1], sort_keys=True))
         unrelated = json.loads(json.dumps(self.facts))
         unrelated["mappings"]["accounts"][1]["erp_code"] = "5300"
@@ -1305,7 +1315,7 @@ class Ledger(unittest.TestCase):
         self.assertEqual(result["status"], "pending")
         self.assertNotIn("queued_at", result)   # 没有 120 秒换手，不再记排队时刻
         self.assertEqual(len(saved), 1)
-        self.assertEqual(dispatch.call_args.kwargs, {"mode": "confirm"})
+        self.assertEqual(dispatch.call_args.kwargs, {"mode": "confirm", "payload": {}})  # 带冻结载荷：资料换版只核本单用到的
         # 我的电脑都够不到、只有同事的够得到：照样排队（用户 11-17 定稿），谁写在领单时判，排队时不记写账人
         self.reach = {"k1": [B]}
         self.assertEqual(self._confirm(self.target())[0]["status"], "pending")
