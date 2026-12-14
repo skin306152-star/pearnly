@@ -706,7 +706,7 @@ class PushDecisions(unittest.TestCase):
                                                      record=lambda *a: True,
                                                      chosen_at=lambda *a: self.chosen_asked.append(a) or chosen_at)
         return service._decisions("C1", BOOK, {}, dict(fields or self.FIELDS), "purchase", "service",
-                                  {"reported_accounts": chart}, {"mappings": {}}, fixed, since=since, refused=refused)
+                                  {"reported_accounts": chart, "reported_suppliers": []}, {"mappings": {}}, fixed, since=since, refused=refused)
 
     SUBJECT = "purchase|0105556012345"
 
@@ -820,7 +820,7 @@ class CompanyRuleDecisions(unittest.TestCase):
         service.choice_store = types.SimpleNamespace(remembered=lambda *a: {k: dict(v) for k, v in (remembered or {}).items()},
                                                      record=lambda *a: True, chosen_at=lambda *a: chosen_at)
         return service._decisions("C1", BOOK, {}, dict(fields or self.FIELDS), "purchase", "service",
-                                  {"reported_accounts": chart}, {"mappings": {}}, None,
+                                  {"reported_accounts": chart, "reported_suppliers": []}, {"mappings": {}}, None,
                                   account_row=lambda: {"source_id": BOOK}, since=since)
 
     def rule(self, kind, value, branch="", subject=None):
