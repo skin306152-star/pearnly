@@ -369,7 +369,8 @@ def install():
     frappe.get_roles = lambda user=None: list(STATE.roles.get(user or frappe.session.user, ()))
     frappe.get_attr = lambda path: STATE.attrs[path]
     frappe.conf = {}  # 站点配置（替写的切换时刻 `pearnly_writer_rule_since`；每个测试开头 :func:`reset` 清空）
-    frappe.utils = types.SimpleNamespace(get_system_timezone=lambda: "Asia/Bangkok")
+    frappe.utils = types.SimpleNamespace(get_system_timezone=lambda: "Asia/Bangkok",
+                                         now_datetime=lambda: datetime(2026, 12, 14, 11, 12))
     frappe.generate_hash = lambda length=10: __import__("secrets").token_hex(length)[:length]
     frappe.whitelist = lambda **kw: (lambda fn: fn)
     frappe.get_site_path = lambda *parts: str(pathlib.Path(STATE.site_dir, *parts))

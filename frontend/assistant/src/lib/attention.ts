@@ -56,9 +56,11 @@ export function watchAttention(): () => void {
   let last = "";
   let settle = 0;
   let renew = 0;
+  // 没开对话（新对话还没有编号）看得见时也报：服务端据此记「最后在用的是这页」（12-14 F / O7：新页面停在新对话、提问后马上切走，
+  // 服务端记的还是先前看过旧对话的那页，回复完成这页与桌面版都不弹）；没开对话又看不见、之前也没报过，不发请求
   const toServer = (look: { session: string; visible: boolean }) => {
-    if (!look.session && !last) return;
-    void attentionSeen(look.session, look.visible && !!look.session, device).catch(withReport(() => undefined, "attention"));
+    if (!look.session && !look.visible && !last) return;
+    void attentionSeen(look.session, look.visible, device).catch(withReport(() => undefined, "attention"));
   };
   const toDesktop = (look: { session: string; visible: boolean }) =>
     void desktop()
