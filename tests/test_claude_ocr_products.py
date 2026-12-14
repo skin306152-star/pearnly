@@ -408,6 +408,20 @@ class Cowork(unittest.TestCase):
                                      document_policy={})
         self.assertEqual(plan["invoice_count"], 3)
 
+    def test_printed_parties_are_settled(self):
+        """识别后规整（`printed_parties.settle`，12-14）：本方名称用主档、分店号只认数字、全空明细行去掉。"""
+        from pearnly_cowork.ocr.execution import claude
+        blank = {"description": None, "qty": "0.00", "unit_price": None, "amount": None, "code": "0"}
+        read = voucher(doc(seller_name="ผู้ขาย สะกดอีกแบบ", buyer_name="ผู้ซื้อ (สำนักงานใหญ่)", buyer_branch="สาขา-ตัวอย่าง",
+                           lines=doc()["lines"] + [blank]))
+        result = claude.to_pipeline(outcome(read), 1, 2026, GOOD_TAX, "ผู้ขาย จำกัด")
+        invoice = result.pages[0].invoice
+        self.assertEqual((invoice.seller_name, invoice.buyer_branch, len(invoice.items)), ("ผู้ขาย จำกัด", "00000", 1))
+        self.assertIn("สาขา-ตัวอย่าง", invoice.notes)
+        # 税号不是本公司：名称不动
+        self.assertEqual(claude.to_pipeline(outcome(read), 1, 2026, "0105548082417", "ผู้ขาย จำกัด").pages[0].invoice.seller_name,
+                         "ผู้ขาย สะกดอีกแบบ")
+
     def plan(self, result, pages):
         from pearnly_cowork.ocr.results import prepare_history_batch
         return prepare_history_batch(result, expected_page_count=pages, workspace="W", source="manual", client=None,

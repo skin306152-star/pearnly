@@ -38,6 +38,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push import service_vat
 from pearnly_core.express_rules.push.payment import payment_verdict, payment_written
+from pearnly_core.tax_documents.printed_parties import without_blank_lines  # 原件自带的全空行不算一行（12-14）
 
 NEW = "__new__"
 # 回执并进目录的新建行带的标（CC 桌面版写成回执 ``meta.new_masters``，`cc_desktop.wire.report_rules.merge_new_rows` 打上，12-05）：这一行是
@@ -126,7 +127,7 @@ def _party(fields, direction):
 
 
 def _stock_lines(fields, posting_kind, kinds: Optional[Mapping[str, str]] = None) -> List[Dict[str, Any]]:
-    items = [item for item in fields.get("items") or [] if isinstance(item, Mapping)]
+    items = [item for item in without_blank_lines(fields.get("items")) or [] if isinstance(item, Mapping)]
     declared = line_kinds(items, posting_kind, kinds)
     return [item for item, kind in zip(items, declared) if kind == "stock"]
 
@@ -355,7 +356,7 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
     catalog = _rows(config.get("reported_products"))
     products = [row for row in catalog if str(row.get("kind") or "stock") == "stock"]
     others = [row for row in catalog if str(row.get("kind") or "stock") != "stock"]
-    rows_all = [item for item in fields.get("items") or [] if isinstance(item, Mapping)]
+    rows_all = [item for item in without_blank_lines(fields.get("items")) or [] if isinstance(item, Mapping)]
     own_kinds = [_row_kind(item) for item in rows_all]
     batch = posting_kind if posting_kind in ("stock", "service") and not any(own_kinds) else ""
     items: Dict[str, str] = {}
@@ -584,7 +585,7 @@ def sales_service_vat_subject(book: str = "") -> str:
 def _sales_service_vat(fields, posting_kind, config, applied, needed, chosen, used, explicit, book) -> None:
     """赊销带服务品（或没有明细）、有税时的销项税口径（Express ARTRN.SRV_VATTYP；引导模式）：记过的照用；这本账套的销项历史
     （客户档读回的口径串并集）一贯一种就不问；两种都有才问一次。客户档没带口径串（CC 桌面版还没报）不问。现销、没税、只有库存品的不问。"""
-    items = [item for item in fields.get("items") or [] if isinstance(item, Mapping)]
+    items = [item for item in without_blank_lines(fields.get("items")) or [] if isinstance(item, Mapping)]
     has_vat = (_money(fields.get("vat")) or Decimal(0)) > 0 or any(item.get("vat_exempt") for item in items)
     paid = explicit == "cash" or applied.get("payment") == "cash" or payment_verdict(fields)[0] is True
     service = not items or len(_stock_lines(fields, posting_kind)) < len(items)
@@ -762,7 +763,7 @@ def purchase_basis_inputs(fields, posting_kind, config, applied, explicit, items
     - 有服务品：没有明细、明细对账状态不是 ok（桌面版不写明细，A7 选了「只记金额」的同样不写）、有没定成库存的行（行上声明的与存货
       对照已定的 ``applied["kinds"]``，同映射器 `with_line_kinds`）。
     判不准时宁可多问（问一次就记住），不让桌面版拒写。"""
-    items = [item for item in fields.get("items") or [] if isinstance(item, Mapping)]
+    items = [item for item in without_blank_lines(fields.get("items")) or [] if isinstance(item, Mapping)]
     vat = _money(fields.get("vat"))
     if vat is None:
         total, base = _money(fields.get("total_amount") or fields.get("total")), _money(fields.get("subtotal"))

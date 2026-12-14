@@ -117,7 +117,10 @@ def _recognize(doc, frozen, examples, source):
             store.pages_reached(doc.name, done + 1)
 
         # 本工作空间税号：票上印着本公司做买方时判完整税票（`claude_kinds.with_own_buyer`，用户 12-03）
-        own_tax = frappe.db.get_value("Cowork Workspace", doc.workspace, "tax_id") or ""
+        own_tax, own_name = frappe.db.get_value("Cowork Workspace", doc.workspace, ["tax_id", "display_name"]) or ("", "")
+        # 本方名称以主档为准（识别后规整，`printed_parties.settle`，12-14）：工作空间没起名时默认是站点名，那不是公司名，不用
+        own_name = "" if (own_name or "").strip() == frappe.local.site else own_name
+        own_tax = own_tax or ""
         with core_work.step("claude"):
             if source.kind == "document":
                 document = extract_table(read_bytes(source), source.filename)
@@ -129,10 +132,11 @@ def _recognize(doc, frozen, examples, source):
             elif edge_original(source):
                 # 原件存在甲骨文（ADR-023）：只交对象名与 sha256，甲骨文自己读文件、渲染、交 Claude，原件字节不经过这台。
                 pipeline, evidence = claude.recognize_original(edge_original(source), source.filename,
-                                                               int(doc.page_count), year, on_pages=on_pages, own_tax=own_tax)
+                                                               int(doc.page_count), year, on_pages=on_pages, own_tax=own_tax,
+                                                               own_name=own_name)
             else:
                 pipeline, evidence = claude.recognize(read_bytes(source), source.filename, int(doc.page_count), year,
-                                                      on_pages=on_pages, own_tax=own_tax)
+                                                      on_pages=on_pages, own_tax=own_tax, own_name=own_name)
         with core_work.step("freeze"):
             return _freeze_result(doc, None, frozen, examples, remote=(pipeline, evidence))
     environment = frozen["environment"]

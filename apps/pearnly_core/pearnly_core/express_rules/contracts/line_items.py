@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
 
+from pearnly_core.tax_documents.printed_parties import without_blank_lines
+
 TOLERANCE = Decimal("1.00")
 _CENT = Decimal("0.01")
 
@@ -35,9 +37,10 @@ def matched_target(line_sum: Decimal, base: Decimal, total: Decimal | None = Non
 def review_status(fields: dict) -> str | None:
     """识别结果的明细对账（复核提示用）：'mismatch' / 'incomplete'；没有明细、没有金额或对得上回 None。
 
-    与推送的 `extract_line_items` 同口径：金额缺了用数量 × 单价补，品名或金额都没有就算不完整。
+    与推送的 `extract_line_items` 同口径：金额缺了用数量 × 单价补，品名或金额都没有就算不完整；原件自带的全空行
+    （`printed_parties.blank_line`）先去掉，不算不完整（2026-12-14）。
     """
-    raw = fields.get("items") if isinstance(fields, dict) else None
+    raw = without_blank_lines(fields.get("items")) if isinstance(fields, dict) else None
     if not isinstance(raw, list) or not raw:
         return None
     subtotal = _money(fields.get("subtotal"))

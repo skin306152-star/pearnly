@@ -242,7 +242,12 @@ def _spent(name):
 
 
 def _invoice(fields):
-    return {"invoice_number": fields.get("invoice_number"), "date": fields.get("date"), "seller_tax": fields.get("seller_tax"),
+    from pearnly_core.express_rules.contracts.line_items import review_status
+
+    # 明细：条数与复核判定（``review_status``：不完整 / 对不上 / 空 = 对得上或没明细），比新旧时看明细规整的影响（12-14）
+    items = fields.get("items") if isinstance(fields.get("items"), list) else []
+    return {"items": len(items), "items_status": review_status(fields),
+            "invoice_number": fields.get("invoice_number"), "date": fields.get("date"), "seller_tax": fields.get("seller_tax"),
             "buyer_tax": fields.get("buyer_tax"), "seller_branch": fields.get("seller_branch"),
             "buyer_branch": fields.get("buyer_branch"), "seller_name": fields.get("seller_name"),
             "buyer_name": fields.get("buyer_name"), "subtotal": fields.get("subtotal"), "vat": fields.get("vat"),

@@ -483,7 +483,7 @@ class OwnBuyer(unittest.TestCase):
         self.assertEqual(erp_claude.to_raw({"doc_kind": "fuel_receipt"}, slip, "purchase")["document_type"],
                          codes.SIMPLIFIED_TAX_INVOICE)
         source = (ROOT / "apps/pearnly_cowork/pearnly_cowork/ocr/execution/workflow.py").read_text()
-        self.assertIn('frappe.db.get_value("Cowork Workspace", doc.workspace, "tax_id")', source)
+        self.assertIn('frappe.db.get_value("Cowork Workspace", doc.workspace, ["tax_id", "display_name"])', source)
         self.assertEqual(source.count("own_tax=own_tax"), 2)  # 原件在甲骨文、原件在本站两条都带
 
 

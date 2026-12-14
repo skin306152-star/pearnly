@@ -146,7 +146,8 @@ def for_web(call):
         frappe.throw(_("The recognition service did not answer in time. Please try again."))
 
 
-def read_all(prompt, images, *, structured, review, label, fields, finish=None, progress=None, own_tax=None, originals=None):
+def read_all(prompt, images, *, structured, review, label, fields, finish=None, progress=None, own_tax=None, originals=None,
+             own_name=None):
     """一个文件里的**全部**单据：[(结果, 检查代码, 模型), …]，第一张在前。
 
     照旧线上（`direct_read.py` 按页直读、`layer2_prompts.py` 第 9 条 `additional_invoices`、
@@ -167,7 +168,7 @@ def read_all(prompt, images, *, structured, review, label, fields, finish=None, 
         from pearnly_erp_portal.recognition import claude
 
         return claude.read_all(images, structured=structured, review=review, label=label, finish=finish,
-                               progress=progress, own_tax=own_tax, originals=originals)
+                               progress=progress, own_tax=own_tax, originals=originals, own_name=own_name)
     from pearnly_erp_portal.recognition import inputs
 
     pages = inputs.pdf_pages(images[0][0]) if len(images) == 1 and images[0][1] == "application/pdf" else []

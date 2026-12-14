@@ -4,7 +4,7 @@
 import re
 
 from pearnly_core.claude_ocr import client, lines as claude_lines
-from pearnly_core.tax_documents import claude_kinds
+from pearnly_core.tax_documents import claude_kinds, printed_parties
 
 
 # 不是采购 / 销售单据的种类（ERP 提示词口径「is_document：根本不是采购 / 销售单据时为 false」）：报价单、订单、送货单仍算单据。
@@ -35,10 +35,12 @@ def _lines(doc, purchase):
     return out
 
 
-def to_raw(read, doc, label, own_tax=None):
+def to_raw(read, doc, label, own_tax=None, own_name=None):
     """标准格式的一张单 → ERP 采购 / 销售提示词要的原始字段（字段名照各自 PROMPT）。"""
     purchase = label.startswith("purchase")
     doc = claude_kinds.with_own_buyer(doc, own_tax)  # 票上印着本公司做买方：买方就是本公司（用户 12-03）
+    # 识别后规整（12-14，与 Cowork 同一份）：本方名称用公司主档名称、分店号只认数字、去掉全空明细行
+    doc = printed_parties.settle(doc, own_tax, own_name)
     printed = {"subtotal": _num(doc.get("subtotal")), "discount": _num(doc.get("discount")), "vat": _num(doc.get("vat")),
                "total": _num(doc.get("total"))}
     raw = {"doc_no": doc.get("invoice_number"), "doc_date": doc.get("date"), "doc_date_raw": doc.get("date_raw"),
@@ -67,7 +69,7 @@ def to_raw(read, doc, label, own_tax=None):
     return {k: v for k, v in raw.items() if v is not None}
 
 
-def read_all(images, *, structured, review, label, finish=None, progress=None, own_tax=None, originals=None):
+def read_all(images, *, structured, review, label, finish=None, progress=None, own_tax=None, originals=None, own_name=None):
     """与 ``policy.read_all`` 同样的返回：[(结果, 检查代码, 模型), …]，第一张在前；读不出返回 []。
     ``originals``：附件都在甲骨文（原件层，ADR-024）时只交引用，甲骨文按同样做法转正、渲染，原件不经过生产。"""
     if progress:
@@ -94,7 +96,7 @@ def read_all(images, *, structured, review, label, finish=None, progress=None, o
         return [({"not_document": True, "lines": []}, [], model)]
     found = []
     for doc in docs:
-        result = structured(to_raw(read, doc, label, own_tax))
+        result = structured(to_raw(read, doc, label, own_tax, own_name))
         if result:
             result.pop("additional_documents", None)
             result["claude"] = {"escalated": outcome.get("escalated"), "usd": outcome.get("usd"), "where": outcome.get("where")}

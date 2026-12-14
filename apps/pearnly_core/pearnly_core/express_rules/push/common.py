@@ -29,6 +29,7 @@ from pearnly_core.express_rules.push.payment import (  # noqa: F401,E402
 
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.contracts.line_items import TOLERANCE as _ITEMS_TOL, matched_target
+from pearnly_core.tax_documents.printed_parties import blank_line, without_blank_lines
 from pearnly_core.express_rules.push.primitives import _d, parse_invoice_date
 from pearnly_core.express_rules.push.written_check import clean as clean_verify
 
@@ -340,7 +341,10 @@ def extract_line_items(
     每行 items: {name, qty, unit, unit_price, amount, item_mode}(amount=行净额,逐行求和须≈base)。
     """
     raw = fields.get("items")
-    if not isinstance(raw, list) or not raw:
+    # 原件自带的全空行(无品名、数量单价金额都空或 0)跳过,不算缺项(`printed_parties.blank_line`,2026-12-14);
+    # 有品名的 0 元行(赠品)不在此列。跳过后剩下的行照旧逐行核、合计照旧对税前额。行号 idx 仍是原行号
+    # (每行的选择按原行号对应)。
+    if not isinstance(raw, list) or not without_blank_lines(raw):
         return {"items": [], "status": ITEMS_EMPTY, "line_sum": _s(Decimal("0"))}
 
     items: List[Dict[str, str]] = []
@@ -348,6 +352,8 @@ def extract_line_items(
     for idx, it in enumerate(raw):
         if not isinstance(it, dict):
             incomplete = True
+            continue
+        if blank_line(it):
             continue
         name = str(it.get("name") or "").strip()
         qty = _d(it.get("qty"))

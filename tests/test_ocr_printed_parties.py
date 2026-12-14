@@ -1,0 +1,176 @@
+"""识别后规整（`pearnly_core.tax_documents.printed_parties`，2026-12-14）：本方名称、分店号、全空明细行。
+每条规则：成功、不触发、边界；再核 ERP 的 Claude 路线、推送明细闸、复核提示都认同一个判定。所有值都是占位值。"""
+import sys
+import types
+import unittest
+from decimal import Decimal
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+for app in ("pearnly_core", "pearnly_erp_portal"):
+    sys.path.insert(0, str(ROOT / "apps" / app))
+
+from pearnly_core.tax_documents import printed_parties as pp  # noqa: E402
+
+OWN = "0105500000001"
+OTHER = "0105500000002"
+OWN_NAME = "บริษัท ตัวอย่าง จำกัด"
+
+
+def doc(**fields):
+    base = {"seller_name": "บริษัท ตัวอย่าง จำกัด (สะกดอีกแบบ)", "seller_tax": OWN, "seller_branch": "00001",
+            "buyer_name": "บมจ.ลูกค้า ตัวอย่าง (สำนักงานใหญ่)", "buyer_tax": OTHER, "buyer_branch": "00000",
+            "notes": "Customer Code 0001", "subtotal": "100.00", "vat": "7.00", "total": "107.00",
+            "lines": [{"description": "สินค้า ก", "qty": "10.00", "unit_price": "10.00", "amount": "100.00"}]}
+    return base | fields
+
+
+class OwnName(unittest.TestCase):
+    def test_sales_seller_takes_the_master_name(self):
+        out = pp.settle(doc(), OWN, OWN_NAME)
+        self.assertEqual(out["seller_name"], OWN_NAME)
+        self.assertEqual(out["buyer_name"], doc()["buyer_name"])  # 对方不动
+
+    def test_purchase_buyer_takes_the_master_name(self):
+        out = pp.settle(doc(seller_tax=OTHER, seller_name="ร้าน ผู้ขาย", buyer_tax=OWN, buyer_name="ตัวอย่าง"), OWN, OWN_NAME)
+        self.assertEqual((out["buyer_name"], out["seller_name"]), (OWN_NAME, "ร้าน ผู้ขาย"))
+
+    def test_tax_mismatch_or_missing_leaves_names(self):
+        printed = doc()["seller_name"]
+        self.assertEqual(pp.settle(doc(), OTHER[:-1] + "9", OWN_NAME)["seller_name"], printed)  # 税号不一致
+        self.assertEqual(pp.settle(doc(seller_tax=None), OWN, OWN_NAME)["seller_name"], printed)  # 读不到
+        self.assertEqual(pp.settle(doc(), OWN, "")["seller_name"], printed)  # 没有主档名称
+        self.assertEqual(pp.settle(doc(), "0" * 13, OWN_NAME)["seller_name"], printed)  # 全 0 不算本公司
+
+    def test_the_input_is_not_changed(self):
+        original = doc()
+        pp.settle(original, OWN, OWN_NAME)
+        self.assertEqual(original, doc())
+
+
+class Branch(unittest.TestCase):
+    def test_numbers(self):
+        self.assertEqual([pp.branch_number(v) for v in ("1", "สาขาที่ 18", "00002", "สำนักงานใหญ่", "Head Office", None, "",
+                                                         "สาขา-ตัวอย่าง", "123456")],
+                         ["00001", "00018", "00002", "00000", "00000", "", "", "", ""])
+
+    def test_same_rule_as_the_push(self):
+        from pearnly_core.express_rules.push.field_clean import clean_branch_no
+        for value in ("1", "สาขาที่ 18", "สำนักงานใหญ่", "hq", "本社", "สาขา-ตัวอย่าง", "", None, "1234567"):
+            self.assertEqual(clean_branch_no(value), pp.branch_number(value))
+
+    def test_head_office_name_with_a_branch_word_after_the_tax_id(self):
+        """自相矛盾的印法（12-14 线上）：名称后写「(สำนักงานใหญ่)」，税号后又印「สาขา-…」文字、没有分店号。
+        口径：没有数字分店号就不是可识别的分店（泰国税票分店须印 5 位分店号），名称明写总公司 → 00000；文字移到备注。"""
+        out = pp.settle(doc(buyer_branch="สาขา-ตัวอย่าง"), OWN, OWN_NAME)
+        self.assertEqual(out["buyer_branch"], "00000")
+        self.assertIn("สาขา-ตัวอย่าง", out["notes"])
+        self.assertIn("Customer Code 0001", out["notes"])
+        # 同一张票读成 00000 的那几批：结果一样
+        self.assertEqual(pp.settle(doc(), OWN, OWN_NAME)["buyer_branch"], "00000")
+
+    def test_text_without_head_office_name_stays_blank(self):
+        out = pp.settle(doc(buyer_branch="สาขา-ตัวอย่าง", buyer_name="บริษัท ลูกค้า จำกัด", notes=None), OWN, OWN_NAME)
+        self.assertIsNone(out["buyer_branch"])  # 定不了：留空，不猜
+        self.assertEqual(out["notes"], "สาขา-ตัวอย่าง")
+
+    def test_printed_number_wins_over_the_name(self):
+        out = pp.settle(doc(buyer_branch="สาขาที่ 3"), OWN, OWN_NAME)
+        self.assertEqual(out["buyer_branch"], "00003")
+
+    def test_untouched_when_nothing_to_settle(self):
+        out = pp.settle(doc(buyer_name="บริษัท ลูกค้า จำกัด", buyer_branch=None), OWN, OWN_NAME)
+        self.assertIsNone(out["buyer_branch"])
+        self.assertEqual(out["notes"], "Customer Code 0001")
+        # 名称里的「HQ」不算总公司（普通商号里会有）
+        self.assertIsNone(pp.settle(doc(buyer_name="HQ Supplies", buyer_branch=None))["buyer_branch"])
+
+    def test_both_sides_use_the_same_rule(self):
+        out = pp.settle(doc(seller_branch="สำนักงานใหญ่", seller_name="ร้าน ผู้ขาย (สำนักงานใหญ่)", seller_tax=OTHER,
+                            buyer_tax=OWN), OWN, OWN_NAME)
+        self.assertEqual(out["seller_branch"], "00000")
+        out = pp.settle(doc(seller_branch="สาขา-อื่น", seller_name="ร้าน ผู้ขาย (สำนักงานใหญ่)", seller_tax=OTHER), "", "")
+        self.assertEqual(out["seller_branch"], "00000")
+
+
+class BlankLines(unittest.TestCase):
+    BLANK = {"description": None, "qty": "0.00", "unit_price": None, "amount": None, "code": "0"}
+
+    def test_blank_line_is_dropped(self):
+        out = pp.settle(doc(lines=doc()["lines"] + [self.BLANK]))
+        self.assertEqual(len(out["lines"]), 1)
+        self.assertTrue(pp.blank_line({"name": "", "qty": "0", "price": "", "subtotal": ""}))
+
+    def test_gift_and_incomplete_lines_are_kept(self):
+        gift = {"description": "ของแถม", "qty": "1", "unit_price": "0", "amount": "0"}
+        no_name = {"description": None, "qty": "1", "unit_price": "5.00", "amount": "5.00"}
+        coded = {"description": None, "qty": "0", "amount": None, "code": "A12"}
+        for line in (gift, no_name, coded):
+            self.assertFalse(pp.blank_line(line))
+        self.assertEqual(len(pp.settle(doc(lines=[gift, no_name, coded]))["lines"]), 3)
+
+    def test_odd_values_are_not_blank(self):
+        self.assertFalse(pp.blank_line({"description": None, "qty": "abc"}))
+        self.assertFalse(pp.blank_line("text"))
+        self.assertEqual(pp.without_blank_lines(None), None)
+
+
+class SameJudgementEverywhere(unittest.TestCase):
+    """推送的明细闸、复核提示认同一个全空行判定；去掉后剩下的行照旧对税前额。"""
+    ROW = {"name": "สินค้า ก", "qty": "10.00", "price": "10.00", "subtotal": "100.00"}
+    BLANK = {"name": "", "qty": "0.00", "price": "", "subtotal": ""}
+
+    def fields(self, items, subtotal="100.00"):
+        return {"items": items, "subtotal": subtotal, "vat": "7.00", "total_amount": "107.00"}
+
+    def test_push_gate(self):
+        from pearnly_core.express_rules.push import common
+        out = common.extract_line_items(self.fields([self.ROW, self.BLANK]), Decimal("100.00"))
+        self.assertEqual((out["status"], len(out["items"])), (common.ITEMS_OK, 1))
+        # 去掉后对不上照旧转人工
+        out = common.extract_line_items(self.fields([self.ROW, self.BLANK]), Decimal("150.00"))
+        self.assertEqual(out["status"], common.ITEMS_MISMATCH)
+        # 只有全空行 = 没读到明细（表头模式），不是不完整
+        self.assertEqual(common.extract_line_items(self.fields([self.BLANK]), Decimal("100.00"))["status"], common.ITEMS_EMPTY)
+        # 真缺品名的行照旧不完整
+        missing = {"name": "", "qty": "1", "price": "5", "subtotal": "5"}
+        self.assertEqual(common.extract_line_items(self.fields([self.ROW, missing]), Decimal("105.00"))["status"],
+                         common.ITEMS_INCOMPLETE)
+
+    def test_push_keeps_original_row_numbers(self):
+        from pearnly_core.express_rules.push import common
+        seen = []
+        common.extract_line_items(self.fields([self.BLANK, self.ROW]), Decimal("100.00"),
+                                  item_mode=lambda idx, item: seen.append(idx) or common.ITEM_MODE_NONSTOCK)
+        self.assertEqual(seen, [1])
+
+    def test_review_hint(self):
+        from pearnly_core.express_rules.contracts.line_items import review_status
+        self.assertIsNone(review_status(self.fields([self.ROW, self.BLANK])))
+        self.assertEqual(review_status(self.fields([self.ROW, self.BLANK], subtotal="150.00")), "mismatch")
+        self.assertEqual(review_status(self.fields([self.ROW, {"name": "", "qty": "1", "price": "5", "subtotal": "5"}])),
+                         "incomplete")
+
+
+class ErpRoute(unittest.TestCase):
+    def setUp(self):
+        sys.modules.setdefault("frappe", types.ModuleType("frappe"))
+        from pearnly_erp_portal.recognition import claude as erp_claude
+        self.erp = erp_claude
+
+    def test_purchase(self):
+        read = {"doc_kind": "tax_invoice"}
+        printed = doc(seller_tax=OTHER, seller_name="ร้าน ผู้ขาย (สำนักงานใหญ่)", seller_branch="สาขา-ตัวอย่าง", buyer_tax=OWN,
+                      buyer_name="ตัวอย่าง", lines=doc()["lines"] + [BlankLines.BLANK])
+        raw = self.erp.to_raw(read, printed, "purchase", OWN, OWN_NAME)
+        self.assertEqual((raw["buyer_name"], raw["supplier_branch_type"], len(raw["lines"])), (OWN_NAME, "head_office", 1))
+        # 没有本公司名称：照旧用读到的
+        self.assertEqual(self.erp.to_raw(read, printed, "purchase", OWN)["buyer_name"], "ตัวอย่าง")
+
+    def test_sales(self):
+        raw = self.erp.to_raw({"doc_kind": "tax_invoice"}, doc(buyer_branch="สาขา-ตัวอย่าง"), "sales")
+        self.assertEqual(raw["buyer_branch"], "00000")
+
+
+if __name__ == "__main__":
+    unittest.main()

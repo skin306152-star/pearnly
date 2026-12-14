@@ -204,6 +204,8 @@ jobs:
         run: python3 tests/test_queue_targets.py
       - name: Verify Claude recognition route rules and escalation (ADR-022)
         run: python3 tests/test_claude_ocr_rules.py
+      - name: Verify post-recognition rules (own-side name, branch number, blank detail rows)
+        run: python3 tests/test_ocr_printed_parties.py
       - name: Verify Claude OCR reads long files in segments to the last page
         run: python3 tests/test_claude_ocr_segments.py
       - name: Verify the ledger guard holds documents whose money does not close, on every direct write path
