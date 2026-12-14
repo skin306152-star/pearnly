@@ -227,6 +227,31 @@ class AnySetCatalog(unittest.TestCase):
         self.assertIsNone(account_masters.ensure(self.doc, KEYS["DEMO01"], "owner@example.com",
                                                  self.now + timedelta(minutes=40)).get("requested"))
 
+    def test_an_empty_chart_read_keeps_the_good_masters(self):
+        # 12-14 erpcowork：资料超过 30 分钟，看卡时后台重读，一台电脑回「成功」但科目表 0 条，整份盖掉好的资料，
+        # 出题卡变成「电脑读不到科目表」。空科目表的一次读不记、不盖，原来那份照用；这次读按失败收尾
+        account_masters.ensure(self.doc, KEYS["DEMO02"], "owner@example.com", self.now)
+        self.read_demo02()
+        self.now += timedelta(minutes=31)
+        again = account_masters.ensure(self.doc, KEYS["DEMO02"], "owner@example.com", self.now)
+        self.assertEqual((again["state"], again.get("requested")), ("ready", True))
+        leased = self.lease(SETS["DEMO01"])
+        self.heartbeat(accounts=[], refresh=leased, catalog={"products": [], "customers": [], "suppliers": [],
+                                                              "departments": []})
+        self.assertEqual(len(preparation.reported_masters(self.doc, KEYS["DEMO02"])["reported_accounts"]), 37)
+        self.assertEqual(pool.facts("CONN", KEYS["DEMO02"])["reported_suppliers"][0]["code"], "S1")
+        row = next(row for row in self.refreshes() if row.account_set_key == KEYS["DEMO02"] and row.status != "succeeded")
+        self.assertEqual((row.status, row.error_code), ("failed", "ERR_CHART_EMPTY"))
+        self.assertEqual(account_masters.ensure(self.doc, KEYS["DEMO02"], "owner@example.com", self.now)["state"], "ready")
+
+    def test_an_empty_chart_read_with_nothing_before_says_it_could_not_be_read(self):
+        account_masters.ensure(self.doc, KEYS["DEMO02"], "owner@example.com", self.now)
+        leased = self.lease(SETS["DEMO01"])
+        self.heartbeat(accounts=[], refresh=leased, catalog={"products": [], "customers": [], "suppliers": [], "departments": []})
+        found = account_masters.ensure(self.doc, KEYS["DEMO02"], "owner@example.com", self.now + timedelta(minutes=2))
+        self.assertEqual((found["state"], found["error_code"]), ("failed", "ERR_CHART_EMPTY"))
+        self.assertIsNone(pool.facts("CONN", KEYS["DEMO02"]))
+
     def test_a_failed_read_is_reported_and_retried_later(self):
         account_masters.ensure(self.doc, KEYS["DEMO02"], "owner@example.com", self.now)
         leased = self.lease(SETS["DEMO01"])

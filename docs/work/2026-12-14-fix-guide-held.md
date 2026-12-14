@@ -214,3 +214,33 @@ Cowork 判定按「本人能写这本账套的电脑」取账套资料与可写�
 - 「读不到科目表」（主档状态 `failed`，`cowork/connections/account_masters.view`）：这本账套最近一次读科目表的请求 10 分钟内刚失败，或读完科目表是空的；按请求判、不按电脑。
   读请求派给「池里够得到这本账套、版本够新的第一台来领的电脑」（`connections/refresh.lease`；电脑自己当前选的那本走捷径，但 `pool.canonical` 在它够不到时回空，捷径有防护），
   失败后 10 分钟内不换电脑重读。线上是哪台领了、为什么失败，取证里没有（已请主会话只读补 `Cowork ERP Refresh` / `Express Reach` / `Account Facts` / 设备版本与所选），据此再定修法与复现。
+
+### 「读不到科目表」定因与修复（线上只读数据 `~/pearnly-devtools/prod-ro-1214/masters.out`，主会话 14:04 取）
+
+**事实**：连接 CWEC-9f8a… 12:20–13:20 共 5 条读请求全部 `succeeded`；其中 69SINCER 的按账套读 12:52:05 请求、12:52:14 完成，由 KORN（CCD-60e3…）领走。
+69SINCER 的可达行 3 台（mrerp10、mrerp04、KORN）都 ok、可写；12:45 新登记的 <测试机2电脑名> 不在其中（与它无关）。
+这本账套的账套资料（Cowork Express Account Facts，10-18 建）在 **12:52:14 被这次读整份改写，`reported_accounts` / 客户 / 供应商 / 商品 / 部门全部 0 条**，`source_device` = KORN。
+
+**根因**：12:52 看卡时资料已超过 30 分钟，`account_masters.ensure` 在后台排了一次重读（照旧先用原来那份）；KORN 领走，回「成功」但科目表是空的；
+`collector.ingest` → `pool.put_facts` 不分好坏把空结果合并进去（空列表盖掉原值）→ 原来好的那份没了 → 主档状态变成「刚读过还是没有科目表」= `failed`
+（`cowork.masters.failed`，10 分钟内不再重读）→ 出题卡变成「25 张在等电脑读科目表」的复核卡。用户此时点的是 12:52:21 拿到的出题卡，作答走「已不在出题阶段」分支（见上）。
+同一时刻 mrerp10 能写进去，是因为写账不靠这份科目表资料。KORN 为什么读出空科目表（当时它在 Express 推送上连续 `waiting_lock`）属 CC 桌面版一侧，另记待查，本批不改 CC 桌面版。
+
+a) 判定按的是「这本账套最近一次读」的结果（谁领谁读），不是按某台电脑；问题不在选错电脑，而在一次空读被当成好结果存下并盖掉了好资料。
+b) 照片上的红框不是空选择框（见上），本批已修。
+c) 出路：空读不再盖掉好资料，卡上照旧出题、可答可写；原来就没有资料的，照旧说读不到、10 分钟后重读（`refresh.lease` 交给够得到它的第一台来领的电脑）。
+
+**修复（按类）**
+
+| 位置 | 改了什么 |
+|---|---|
+| Cowork `connections/collector.py` `ingest` | 报来的科目表是空列表（Express 账套总有科目表 = 这次没读出来）：这次的主档不记进账套资料、不发布这份账套读回的目录，按账套读的那次以 `ERR_CHART_EMPTY` 失败收尾（已有码，`account_masters.view` 照「刚读过还是没有」说）；原来有好资料的照用（`ready`） |
+| ERP `express/masters.py` `_land` | 同类：整读结果带了科目表却 0 条，不存账套资料、不落进 ERP 主档（落了会把同步来的客户 / 供应商 / 物料全部当成 Express 里没有了而停用），读请求作废、下一轮同步重读，状态走已有的「同步失败」（原因码 `masters_invalid`） |
+
+不改：CC 桌面版读主档本身（空读原因待 CC 桌面版窗口查）；例行心跳带空科目表也同样不记（同一入口）。
+
+**测试**：`tests/test_cowork_any_set_catalog.py` 新增两条——好资料在、30 分钟后重读回空科目表：资料原样（科目 37 条、供应商 S1 还在）、读请求 `failed / ERR_CHART_EMPTY`、主档仍 `ready`；
+原来没有资料时空读：`failed / ERR_CHART_EMPTY`、不建资料。`tests/test_erp_express_direct.py` 新增一条：好资料在、整读回空科目表：`masters_invalid`、资料原样、不落库、请求作废；旧版不带科目表的不受影响。
+这两条测试用的是真的 `plan_report` + `collector.ingest` + `refresh.lease`（假库），等于把线上这串事件（后台重读 → 一台电脑空读 → 资料被盖）原样回放；没有另起实验栈。
+
+**文案**：新增 0、改已有 0（沿用 `cowork.masters.failed` 与 ERP 同步失败的已有说法）。

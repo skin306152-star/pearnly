@@ -664,6 +664,33 @@ class MasterSync(Base):
                          [("pearnly_erp_portal.express.masters.land", key)])
         self.assertEqual(fake.STATE.db.table("ERP Supplier"), {})
 
+    def test_a_read_with_an_empty_chart_neither_replaces_the_facts_nor_lands(self):
+        # 12-14 erpcowork（Cowork 同类）：一次读回「成功」但科目表 0 条，整份盖掉好的账套资料。ERP 落库还会把同步来的客户、供应商、
+        # 物料都当成 Express 里没有了而停用：空科目表的一次读不存、不落，原来那份照用，请求作废、下次同步重读
+        import gzip
+        import types
+        from unittest import mock
+        key = "af714e1f" + "1" * 32
+        good = {"version": 2, "customers": CUSTOMERS, "suppliers": SUPPLIERS, "products": PRODUCTS,
+                "facts": {"accounts": [{"code": "4100", "name": "Sales"}]}}
+        facts.save(key, good)
+        empty = {"version": 2, "customers": [], "suppliers": [], "products": [], "facts": {"accounts": []}}
+        dropped = []
+        done = types.SimpleNamespace(find=lambda kind, request_key: {"request": "R2", "status": "done"},
+                                     result=lambda name: (gzip.compress(json.dumps(empty).encode()), {}),
+                                     drop=dropped.append, waiting=lambda *a: None, create=lambda *a, **k: None)
+        fake.STATE.db.table("ERP Company")["CO-1"] = {"name": "CO-1", "tax_id": OWN, "branch": "00012"}
+        landed = []
+        with mock.patch.object(self.sync, "requests", done), \
+                mock.patch.object(self.sync, "apply", lambda *a, **k: landed.append(a) or {}), \
+                mock.patch.object(self.sync.target, "current", lambda row, day: {"key": key}, create=True):
+            found = self.sync._land("CO-1", {"key": key, "label": "T.9", "path": PATH}, {"request": "R2", "status": "done"})
+        self.assertEqual(found, {"state": "masters_invalid"})
+        self.assertEqual((facts.load(key)["suppliers"], landed, dropped), (SUPPLIERS, [], ["R2"]))
+        self.assertTrue(self.sync.empty_chart(empty))
+        self.assertFalse(self.sync.empty_chart(good))
+        self.assertFalse(self.sync.empty_chart({"customers": []}))   # 旧版不带科目表的照旧
+
     def test_local_records_are_claimed_only_when_the_tenant_has_one_company(self):
         # 10-24 审查：几家公司时本地档认领进一家，就从别家的列表、选择里消失了
         local = self.supplier(supplier_name="ปตท", tax_id="0107544000108", branch_type="head_office")
