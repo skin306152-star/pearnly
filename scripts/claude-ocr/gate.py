@@ -186,9 +186,9 @@ def _choose(rec, policy, own_tax):
     return result
 
 
-def _replay_run(api, kind, images, own_tax=None, text=None):
+def _replay_run(api, kind, images, own_tax=None, text=None, hint="", strong=False):  # hint / strong：定向重读（按调用次序取存档）
     if kind != "voucher":
-        return _real_run(api, kind, images, own_tax, text)
+        return _real_run(api, kind, images, own_tax, text, hint=hint, strong=strong)
     images = list(images)[:claude_engine.PAGES_PER_CALL]
     count = getattr(_local, "calls", 0)
     _local.calls = count + 1
@@ -200,13 +200,14 @@ def _replay_run(api, kind, images, own_tax=None, text=None):
     else:
         import copy
 
-        haiku, first = claude_engine._call(api, claude_engine.HAIKU, kind, images, "", text)
+        haiku, first = claude_engine._call(api, claude_engine.OPUS if strong else claude_engine.HAIKU, kind, images, hint, text)
         kept = copy.deepcopy(haiku)
         done = claude_engine._trim(kept, first, len(images))  # 截断时 Opus 只看读完了的页（同 engine.run）
         hints = list(dict.fromkeys(claude_rules._voucher_basics(kept, done)
                                    + [line for _code, line in consistency.findings(kept)])) if done else []
         hint = ("An automated first reading of this document failed these checks: " + "; ".join(hints[:12])
-                + ". Re-read those fields on the document with extra care; keep exactly what is printed.") if hints else ""
+                + ". Re-read those fields on the document with extra care; keep exactly what is printed."
+                + ("\n\n" + hint if hint else "")) if hints and not strong else ""
         opus, second = claude_engine._call(api, claude_engine.OPUS, kind, images[:done], hint, text) if done else (None, {})
         rec = {"pages": len(images), "haiku": haiku, "haiku_stage": first, "opus": opus, "opus_stage": second,
                "hints": hints, "own_tax": own_tax}
