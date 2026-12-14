@@ -113,7 +113,7 @@ def _customer(result, company):
 def _several(result, company) -> bool:
     from pearnly_erp_portal.masters.selection import several_by_tax
 
-    return several_by_tax("customer", contracts.buyer_tax(result.get("buyer_tax_id")), company=company)
+    return bool(company) and several_by_tax("customer", contracts.buyer_tax(result.get("buyer_tax_id")), company=company)
 
 
 def _structured(raw):

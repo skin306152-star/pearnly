@@ -189,3 +189,14 @@ class WebFormPick(Base):
             match.assert_not_called()
             self.several = False
             self.assertEqual(recognition._customer(dict(found), COMPANY), "CUS-WALKIN")
+
+    def test_line_and_cc_submits_do_not_link_one_of_several_by_branch(self):
+        # LINE 卡片「保存」、CC 收单（不带 pick）：分店号恰好对上一条也不挂它（每批必选、不预选），用不挂码的本地档、写账时按记号问
+        with patch("pearnly_erp_portal.masters.selection.match_party", return_value="CUS-WALKIN") as match:
+            payload = {"buyer_name": "เมเจอร์ โบว์ล", "buyer_tax_id": VALID_TAX, "buyer_branch_no": "00005"}
+            self.assertEqual(sales_entry._customer_key(dict(payload), COMPANY), (None, None))
+            supplier = {"supplier_name": "ร้านเดิม", "supplier_tax_id": VALID_TAX, "supplier_branch_type": "branch",
+                        "supplier_branch_no": "00005"}
+            self.assertEqual(purchase_entry._supplier_key(dict(supplier), COMPANY), (None, None))
+            match.assert_not_called()
+            self.claim.assert_not_called()  # 账套里同税号 + 分店唯一的那条也不认领

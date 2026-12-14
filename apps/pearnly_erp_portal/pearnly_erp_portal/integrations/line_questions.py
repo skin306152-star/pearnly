@@ -207,6 +207,7 @@ def _settle(payload, outcome) -> list:
         elif doc is not None:
             messages += _finished(payload, doc) if row.get("waiting") else cards_of(doc)  # loop-query: 同上，最多一张
     for row in outcome.get("cancelled") or ():
+        _forget_head(payload, row.get("ref"))
         messages += _cancel(row.get("ref"))  # loop-query: 一次只问一张，最多取消一张
     return messages + list(outcome.get("messages") or ())
 
@@ -229,6 +230,15 @@ def _head(payload, doc):
     return list(outcome.get("messages") or ()) if line_ask.asking(payload) else None
 
 
+def _forget_head(payload, name):
+    """取出并删掉这张在开头那段答过的键（没有回空元组；开头那段判定出错回 None）；会话里没别的了连键一起删。"""
+    heads = payload.get(HEAD) or {}
+    asked = heads.pop(name, ())
+    if not heads:
+        payload.pop(HEAD, None)
+    return asked
+
+
 def _items(payload, doc) -> list:
     """开头那段之后：物料与仓库，没有题再写前判定（没题出卡）。"""
     question = line_items.start(doc, payload)
@@ -239,10 +249,7 @@ def _precheck(payload, doc) -> list:
     """物料与仓库定完的这张：交共用出题器问写账前置判定剩下的项（开头那段答过的不再问）；没有题回这张的卡。"""
     from pearnly_erp_portal.express import precheck
 
-    heads = payload.get(HEAD) or {}
-    asked = heads.pop(doc.name, ())
-    if not heads:
-        payload.pop(HEAD, None)
+    asked = _forget_head(payload, doc.name)
     if asked is None:
         return cards_of(doc)  # 开头那段判定已出错：不再判，照出卡
     frappe.db.commit()  # 判定只读、判完可能整笔回滚：先把这张刚定的行与仓落库
@@ -413,6 +420,8 @@ def after_items(line_user_id, payload, reply_token, doc=None, cancelled=None):
     if doc is not None:
         messages = _precheck(payload, doc)
     else:
+        if cancelled is not None:
+            _forget_head(payload, cancelled.name)
         messages = _cancel(cancelled.name) if cancelled is not None else [_text(_("Cancelled"))]
     send(line_user_id, _keep(line_user_id, payload, seen, _drive(payload, messages)), reply_token)
 

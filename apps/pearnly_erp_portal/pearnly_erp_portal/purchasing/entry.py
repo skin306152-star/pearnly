@@ -55,7 +55,7 @@ def _supplier_key(payload, company=None, *, claim=True, pick=False):
     本单账套里同税号唯一的那条。``claim=False`` 只查（提交前的写账判定，:func:`submitted_supplier`）：账套那条不认领、回它的字段；
     名称认出几条不报错、回空（提交时照样报）。"""
     from pearnly_erp_portal.express import book_match
-    from pearnly_erp_portal.masters.selection import match_party, require_pick, unlinked_party
+    from pearnly_erp_portal.masters.selection import match_party, require_pick, several_by_tax, unlinked_party
 
     key = payload.get("supplier")
     if key:
@@ -65,6 +65,9 @@ def _supplier_key(payload, company=None, *, claim=True, pick=False):
     options = {"branch_type": payload.get("supplier_branch_type"), "branch_no": payload.get("supplier_branch_no")}
     if pick:
         require_pick("supplier", tax, name, company)  # 网页表单：同税号几个档必须在供应商栏选一个（同销售）
+    if tax and several_by_tax("supplier", tax, company=company):
+        # 同税号几个档（12-14 用户：每批必选、不预选）：分店号恰好对上一条也不挂它；用不挂码的本地档（没有就随单新建），写账时按记号问
+        return unlinked_party("supplier", tax, **options), None
     # 同税号几条分不出：先用 ERP 自己先前建过的那条，没有再按名称 / 新建；挂哪条 Express 档写账时在 ERP 里选一次
     key = match_party("supplier", name, tax_id=tax, company=company,
                       ambiguous="none" if tax or not claim else "throw", **options) \
