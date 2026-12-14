@@ -37,7 +37,7 @@ import assert from "node:assert/strict";
 import { answeredOk, firstPosition, initialValue, isClosed, isWaiting, splitTotal, toSend, WAIT_TRIES, waitDelay,
   type GuideQuestion } from "@/lib/guide-run";
 import { menuOf, businessName, useBusiness } from "@/lib/business";
-import { guidePlacement, READING_TRIES, waitsOnPerson, waitTries } from "@/lib/guide-run";
+import { guidePlacement, READING_TRIES, retryInsteadOfWrite, waitsOnPerson, waitTries } from "@/lib/guide-run";
 import { NEAR_BOTTOM_PX, NearBottom, revealTop } from "@/lib/follow-scroll";
 
 const q = (input: string, extra: Partial<GuideQuestion> = {}): GuideQuestion =>
@@ -175,6 +175,13 @@ assert.equal(waitsOnPerson({ ...reviewing, review: offline } as any), true);
 assert.equal(waitTries({ ...reviewing, review: offline } as any), READING_TRIES);
 assert.equal(waitsOnPerson({ ...reviewing, review: { ...offline, waiting: [] } } as any), false);
 assert.equal(waitsOnPerson({ ...reviewing, status: "cancelled", review: offline } as any), false);
+// 有单在等电脑而一张都写不了（12-14 用户：「都不是重试按钮，且无法点击」）：主按钮换成能点的「重试」，不留灰着的「写入」
+assert.equal(retryInsteadOfWrite({ ...reviewing, review: offline } as any), true);
+assert.equal(retryInsteadOfWrite({ ...reviewing, review: { ...offline, ready: true } } as any), false);   // 有能写的照常「写入」
+assert.equal(retryInsteadOfWrite({ ...reviewing, review: { ...offline, waiting: [] } } as any), false);
+// 结果卡上排着、等人把电脑打开才写的行：同样悄悄再取，写完卡片自己变「已入账」
+assert.equal(waitsOnPerson({ ...reviewing, status: "done", result: { status: "started", wait: false, rows: [{ doc_id: "D1", status: "queued", wait: false }] } } as any), true);
+assert.equal(waitsOnPerson({ ...reviewing, status: "done", result: { status: "started", wait: false, rows: [{ doc_id: "D1", status: "entered" }] } } as any), false);
 // 识别中（多页文件读十来分钟）也按长的那档，不在页数还在涨时就停取
 assert.equal(waitTries({ ...reviewing, uploads: { wait: true, files: [] } } as any), READING_TRIES);
 assert.equal(waitTries({ ...reviewing, card: { questions: [q("amounts", { wait: true })], decided: [], ready: false } } as any), WAIT_TRIES);
@@ -387,6 +394,12 @@ assert.match(reading, /data-slot="cc-guide-uploads"/);
 const asking = await html("purchase-asking", async (n) => { await t.view(n); return t.view(n); });
 assert.match(asking, /data-slot="cc-guide-card"/);                    // 第 1 期那张卡
 const review = await html("purchase-review");
+// 一张都写不了、有单在等电脑（CC 桌面版不在线读不了科目表）：主按钮是能点的「重试」，没有灰着的「写入」
+const offlineReview = await html("purchase-review", async (_n, v) => ({ ...v, review: { ...v.review, ready: false,
+  waiting: [{ reason: "waiting_for_computer", text: "CC 桌面版不在线", docs: ["I:1"], wait: false }] } }));
+assert.match(offlineReview, /data-slot="cc-guide-retry"/);
+assert.doesNotMatch(offlineReview, /data-slot="cc-guide-confirm"/);
+assert.doesNotMatch(offlineReview, /data-slot="cc-guide-retry"[^>]*disabled/);
 assert.match(review, /data-source="documents"/);
 assert.match(review, /data-blocking="true"/);
 assert.match(review, /data-mark="number"/);

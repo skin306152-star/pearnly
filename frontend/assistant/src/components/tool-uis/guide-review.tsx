@@ -25,7 +25,7 @@ import { readingText } from "@/lib/managed-agents/progress";
 import {
   canEdit, cancelGuide, cellValue, confirmGuide, type DocMark, type DocRow, editGuide, followGuide, type GuideDocResult, type GuideDocReview,
   type GuideResult, type GuideReview as FormReviewData, type GuideReviewTable, type GuideTableRow, type GuideUploads, type GuideView, HEAD_FIELDS, isDocResult, isDocReview,
-  LINE_FIELDS, refusedText, reopenGuide, subsAnswered,
+  LINE_FIELDS, refusedText, reopenGuide, retryInsteadOfWrite, subsAnswered, viewGuide,
 } from "@/lib/guide-run";
 import { ChangeList } from "./approval-bar";
 import { CardFrame, type FrameButton } from "./card-frame";
@@ -52,6 +52,14 @@ function decideButtons({ view, act }: Props, ready: boolean, seen?: string, labe
   const confirm = () => act((now) => confirmGuide(now.run, now.version, seen === undefined ? undefined : docSeen(now) ?? seen));
   const cancel = () => act((now) => cancelGuide(now.run, true));   // 卡上点「拒绝」：这几张这次不入账（可在结束的卡上撤回）
   const allow = view.consent === "allow";
+  if (retryInsteadOfWrite(view)) {
+    // 有单在等电脑 / 读账套而此刻一张都写不了：不留一个灰着的「写入」，给「重试」马上再取（卡片本来也会隔一会儿自己再取）
+    const retry = () => act((now) => viewGuide(now.run));
+    return [
+      { slot: "cc-guide-cancel", label: t("deny"), onClick: cancel },
+      { slot: "cc-guide-retry", label: t("retry"), primary: true, onClick: retry },
+    ];
+  }
   return [
     { slot: "cc-guide-cancel", label: t("deny"), onClick: cancel },
     { slot: "cc-guide-confirm", label: label ?? (allow ? t("allow") : t("recordNow")), primary: true, disabled: !ready, onClick: confirm },

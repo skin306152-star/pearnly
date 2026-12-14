@@ -228,7 +228,14 @@ export const isWaiting = (view: GuideView | null) =>
  *  但卡片隔一会儿悄悄再取一次（30 秒一次，最多 READING_TRIES 次），人把电脑打开、读到账套后卡片自己换成能写的那一版，不用重传
  *  （12-14 实验栈：「CC 桌面版不在线，无法读取此账套的科目表」，写入灰着，原来要切走再切回才会变）。 */
 export const waitsOnPerson = (view: GuideView | null) =>
-  !!view && !isClosed(view) && isDocReview(view.review) && !view.review.wait && (view.review.waiting ?? []).length > 0;
+  !!view && !isClosed(view) && ((isDocReview(view.review) && !view.review.wait && (view.review.waiting ?? []).length > 0) ||
+    // 结果卡上排着、要人处理才会写的行（电脑没开…，服务端带 wait: false）：电脑上线后写完，卡片同样自己换成「已入账」
+    (isDocResult(view.result) && !view.result.wait && view.result.rows.some((row) => row.status === "queued" && row.wait === false)));
+
+/** 复核卡上有单在等（读账套、电脑没开……）而此刻一张都写不了：主按钮不灰着，改成「重试」——点了马上再取一次（服务端取卡时
+ *  按此刻的电脑与账套状态重判，电脑上线了会接着读科目表），不重传、不重新识别（12-14 用户：「都不是重试按钮，且无法点击」）。 */
+export const retryInsteadOfWrite = (view: GuideView) =>
+  isDocReview(view.review) && !view.review.ready && (view.review.waiting ?? []).length > 0;
 
 /** 再取的次数上限：识别中（多页文件读十来分钟）、复核里等读账套、等人处理都按长的那档；其余按 WAIT_TRIES。 */
 export const waitTries = (view: GuideView | null) =>
