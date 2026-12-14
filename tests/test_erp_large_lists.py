@@ -18,8 +18,8 @@ class PagedLists(unittest.TestCase):
 
         searched = lambda doctype, text: [["searched", doctype, text]] if text else None  # noqa: E731（同一份搜索字段：`link_search.or_filters`）
         patches = [mock.patch.object(module.frappe, "get_list", side_effect=get_list), mock.patch.object(module.guard, "require")]
-        if hasattr(module, "link_search"):
-            patches.append(mock.patch.object(module.link_search, "or_filters", side_effect=searched))
+        if module.__name__.endswith((".customers", ".suppliers")):
+            patches.append(mock.patch("pearnly_erp_portal.masters.link_search.or_filters", side_effect=searched))
         for patcher in patches:
             patcher.start()
             self.addCleanup(patcher.stop)

@@ -5,7 +5,7 @@ from frappe import _
 
 from pearnly_core.desk import list_filters
 from pearnly_erp_portal.access import guard, listing
-from pearnly_erp_portal.masters import link_search, tax_ids
+from pearnly_erp_portal.masters import tax_ids
 
 DOCTYPE = "ERP Supplier"
 
@@ -59,6 +59,8 @@ SORT_FIELDS = {field: field for field in ("supplier_name", "tax_id", "branch_typ
 
 
 def _filters(q, include_inactive):
+    from pearnly_erp_portal.masters import link_search  # 用时才导入：模块要在没有完整 Frappe 的离线测试里也能导入
+
     return ([] if include_inactive else [["is_active", "=", 1]]), link_search.or_filters(DOCTYPE, str(q or "").strip()[:140])
 
 
