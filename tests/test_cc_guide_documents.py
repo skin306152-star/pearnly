@@ -580,10 +580,11 @@ class Walk(Base):
         self.assertEqual(found["review"]["held"], ["I:2"])
         self.assertNotIn("direction", [q["kind"] for q in run.view(self.docs[name]).get("card", {}).get("questions", [])])
 
-    def test_answers_not_on_the_card_are_refused_and_nothing_is_recorded(self):
-        name, _found = self.to_card()
+    def test_answers_not_on_the_card_are_not_recorded_and_the_page_gets_the_card_as_it_is(self):
+        # 12-14：答案对不上此刻的卡 = 卡变了（不是人答错），回 changed + 此刻的卡（原来回拒收、卡原样，页面不显示）
+        name, before = self.to_card()
         found = self.answer_card(name, [{"key": "payment|nope", "value": "cash"}])
-        self.assertEqual(found["outcome"], run.REFUSED)
+        self.assertEqual((found["outcome"], found["version"]), (run.CHANGED, before["version"] + 1))
         self.assertEqual(self.recorded, [])
 
 
@@ -1047,6 +1048,48 @@ class ResultReasons(unittest.TestCase):
         self.assertEqual([(row["doc_id"], row.get("reason_text")) for row in out["rows"]],
                          [("D1", "期间不符"), ("D2", None), ("D3", "未找到")])
         self.assertEqual(out["reason_text"], "未找到")
+
+
+class AnswerOnACardThatChanged(Base):
+    """12-14 erpcowork（运行 8s34aovd9b）：题卡是每次现算的，出题到作答之间判定变了时，作答原来回 200 + 拒收（整卡键 answers）、
+    版本不变、什么都不存，页面题卡也不显示拒收——卡原样、按钮点了不动、不说原因。三条分支都改为「卡变了」：版本 +1、不记答案，
+    回此刻的卡，页面按新版本换卡接着走。"""
+
+    def ask(self):
+        name, found = self.to_card()
+        return name, found, found["card"]["questions"][0]["key"]
+
+    def test_the_run_is_no_longer_asking_when_the_answer_arrives(self):
+        name, before, key = self.ask()
+        for doc_id in self.doc_ids:   # 别处已定（例如记住了）：此刻全部已定，不再出题
+            self.items[doc_id] = [{**i, "value": "cash", "source": c.REMEMBERED} for i in self.items[doc_id]]
+        found = run.answer(name, {"answers": [{"key": key, "value": "credit"}]}, before["version"])
+        self.assertEqual((found["outcome"], found["version"], found["stage"]), (run.CHANGED, before["version"] + 1, documents.REVIEW))
+        self.assertEqual(self.recorded, [])
+
+    def test_the_answer_is_not_on_the_card_as_it_is_now(self):
+        name, before, key = self.ask()
+        for doc_id in self.doc_ids:   # 题键变了（判定换了对象）
+            self.items[doc_id] = [{**i, "subject": "someone else"} for i in self.items[doc_id]]
+        found = run.answer(name, {"answers": [{"key": key, "value": "credit"}]}, before["version"])
+        self.assertEqual((found["outcome"], found["version"]), (run.CHANGED, before["version"] + 1))
+        self.assertNotIn("refused", found)
+        self.assertNotEqual(found["card"]["questions"][0]["key"], key)   # 回的是此刻的卡
+        self.assertEqual(self.recorded, [])
+
+    def test_the_product_refuses_the_answer_against_the_card_as_it_is_now(self):
+        name, before, key = self.ask()
+        precheck_api.record = lambda company, doc_ids, answers, resume=False, guided=False: {
+            "errors": [{"key": key, "code": c.ERR_UNKNOWN_KEY}]}
+        found = run.answer(name, {"answers": [{"key": key, "value": "credit"}]}, before["version"])
+        self.assertEqual((found["outcome"], found["version"]), (run.CHANGED, before["version"] + 1))
+        self.assertEqual(documents.state(self.docs[name])["asked"], [])   # 没记下这一轮
+
+    def test_an_answer_on_the_card_as_it_is_still_goes_through(self):
+        name, before, key = self.ask()
+        found = run.answer(name, {"answers": [{"key": key, "value": "credit"}]}, before["version"])
+        self.assertEqual((found.get("outcome", ""), found["version"]), ("", before["version"] + 1))
+        self.assertEqual(len(self.recorded), 1)
 
 
 class ResultSaysWhyAtConfirm(unittest.TestCase):

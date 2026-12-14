@@ -725,6 +725,13 @@ def answer(name: str, given: Mapping[str, Any], version: int | None = None) -> D
     return _shown(doc)
 
 
+def _log_not_taken(event: Dict[str, Any]) -> None:
+    """作答没收下的一行日志（哪条分支、哪次运行）：同类现象以后能从日志直接判，不靠猜（12-14 erpcowork 没留痕）。"""
+    logger = getattr(frappe, "logger", None)
+    if callable(logger):
+        logger("pearnly.assistant").info(event)
+
+
 def _answer_documents(guide: Mapping[str, Any], doc, given: Mapping[str, Any]) -> Dict[str, Any]:
     """按单据的一次作答（交文件或题卡）：收下了版本 +1、存、推事件；不收回 ``refused``（卡不变，页面可重答）。"""
     found = _docs().answer(guide, doc, _ctx(doc, _answers(doc)), given)
@@ -737,7 +744,16 @@ def _answer_documents(guide: Mapping[str, Any], doc, given: Mapping[str, Any]) -
         # 这次失效落定再重开（11-25）：重开的卡要按新月份进只读判定（`check_handed`），没提交的失效与月份会让 Cowork 判定拒绝
         frappe.db.commit()
         return guide_start.start(operator.get("task") or "")
+    if found.get("changed"):
+        # 出题到作答之间卡变了（documents.answer）：不收这次的答案，加版本推事件，页面换成此刻的卡接着走（不停在「点了不动」）
+        _log_not_taken({"event": "guide_answer_card_changed", "run": doc.name, "branch": str(found["changed"])[:200]})
+        doc.version = int(doc.version or 0) + 1
+        _save(doc)
+        _announce(doc)
+        return {**_shown(doc), "outcome": CHANGED}
     if found.get("refused"):
+        _log_not_taken({"event": "guide_answer_refused", "run": doc.name,
+               "refused": json.dumps(found["refused"], ensure_ascii=False, default=str)[:500]})
         # 拒收形状同表单与作答：{格: {code, text}}（原来交文件被拒只回码，卡上看不到为什么，例如对话还没选公司）
         refused = {key: value for key, value in dict(found["refused"]).items() if not isinstance(value, str)}
         refused.update(_refusal({key: value for key, value in dict(found["refused"]).items() if isinstance(value, str)}))

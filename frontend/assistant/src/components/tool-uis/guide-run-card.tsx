@@ -296,8 +296,11 @@ export const GuideClosed: FC<{ view: GuideView; busy?: boolean; act?: Act }> = (
  *  （写入 公司 · 账套 · 电脑）与登录 / 事实行在同一张卡的上半截，题目接在下面（一张卡，不另起一张）。 */
 const DocumentsCard: FC<{ view: GuideView; busy: boolean; failure: string; act: Act }> = ({ view, busy, failure, act }) => {
   const title = operatorTitle(view);
+  // 按版本重置题卡：服务端回「卡变了」（出题到作答之间判定变了）时加了版本，换成此刻的题、不沿用上一张的选择与「已提交」状态；
+  // 服务端不收的原因（已翻好的字）写在卡上（出错 / 等锁照旧在卡脚），不再「点了不动、不说原因」（12-14 erpcowork）
   const body = (
-    <GuideCardBody card={guideCardOf({ card: view.card })} company={view.company} phase="ask" busy={busy} framed={!title}
+    <GuideCardBody key={`${view.run}:${view.version}`} card={guideCardOf({ card: view.card })} company={view.company} phase="ask"
+      busy={busy} framed={!title} failure={view.outcome === "refused" ? refusedText(view) : ""}
       onSubmit={(answers) => act((now) => answerGuide(now.run, { answers }, now.version))} />
   );
   if (title) {

@@ -778,11 +778,14 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
         return {}
     now = stage(guide_decl, doc, ctx)
     if now["stage"] != ASKING:
-        return {"refused": {"answers": "not offered"}}
+        # 卡是每次现算的：出题到作答之间判定变了（账套资料读到 / 电脑状态变了……），此刻已不在出题。不是人答错了：回「卡变了」，
+        # 引擎加版本推事件，页面换成此刻的卡接着走（12-14 erpcowork：原来回拒收、卡原样、按钮点了不动也不说原因）
+        return {"changed": "stage"}
     try:
         rows = check_answers(now["card"], given.get("answers") or [])
     except AnswerError as error:
-        return {"refused": {"answers": str(error)}}
+        # 交来的答案对不上此刻重算的卡（题键 / 选项变了）：同上，页面换新卡重答
+        return {"changed": str(error)}
     extra: Dict[str, Any] = {"again": [], "held": [], "follow": []}
     if st.get("operator"):
         from pearnly_core.express_operator import guide_start
@@ -809,7 +812,9 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
                                           if not str(q.get("key") or "").startswith(("operator-", ))]}
     found = record(card, ctx["company"], now["doc_ids"], rows) if now["doc_ids"] else {"status": "answered", "held": []}
     if found["status"] == "refused":
-        return {"refused": {"answers": "changed"}, "errors": found["errors"]}
+        # 产品按此刻的卡核答案不收（`contracts.expand`：题键不在卡上、值不在选项里……）：也是卡在出题之后变了，同上换新卡重答
+        codes = sorted({str(error.get("code") or "") for error in found["errors"] if isinstance(error, Mapping)})
+        return {"changed": "record:" + ",".join(codes)}
     asked = list(dict.fromkeys([*st["asked"], *(q["key"] for q in now["card"].get("questions") or ())]))
     _save_state(doc, {**st, "asked": asked, "held": list(dict.fromkeys([*found["held"], *extra["held"]])),
                       "follow": list(dict.fromkeys([*(st.get("follow") or []), *(extra.get("follow") or [])])),
