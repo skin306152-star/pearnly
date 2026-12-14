@@ -4547,8 +4547,8 @@ assert.equal(currentLink().kind, "idle");
 """)
 
     def test_a_dead_old_site_is_switched_away_from_and_a_switch_without_a_key_is_a_failure(self):
-        # 12-14 线上：测试留下的 testcowork 连接，员工登录正式站点后只看到「改连」。那边的成员都被服务端说过密钥不再用、或连接中断
-        # （offline）才算用不了，打开对话页隔一会儿再看仍是就自动改连；暂停、需处理、正在连接、在线都还算在用，照旧让人点。
+        # 12-14 线上：测试留下的 testcowork 连接，员工登录正式站点后只看到「改连」。那边的成员都被服务端说过密钥不再用才算用不了，
+        # 打开对话页隔一会儿再看仍是就自动改连；只是连不上（offline，可能在部署）、暂停、需处理、正在连接、在线都不自动改，照旧让人点。
         # 改连时服务端两次都只回 exists（没拿到新钥匙）：算失败，不回 idle（按钮原样回来像没反应）
         self.run_page(r"""
 import { connectComputer, currentLink, desktop, staleElsewhere, STALE_RECHECK_MS } from "@/lib/desktop";
@@ -4560,14 +4560,16 @@ g.location.host = "erp.test";
 const member = (over: any) => ({ id: "m1", name: "Express", kind: "express", paused: false, status: "online", folders: null,
   site: "lab.test", channel: "cowork", ...over });
 const state = (...members: any[]) => ({ ...g.STATE, site: "", members });
-assert.equal(staleElsewhere(state(member({ status: "offline" })), "cowork"), true);
-assert.equal(staleElsewhere(state(member({ device_state: "superseded", status: "attention" })), "cowork"), true);
-for (const alive of [{}, { status: "attention" }, { status: "connecting" }, { status: "processing" }, { status: "offline", paused: true }])
+const dead = { device_state: "superseded", status: "attention" };
+assert.equal(staleElsewhere(state(member(dead)), "cowork"), true);
+assert.equal(staleElsewhere(state(member({ device_state: "claimed_elsewhere", status: "offline" })), "cowork"), true);
+// 只是连不上（部署、断网）不算：自动改走会把还在用的电脑拉走，由欢迎处提示条让人点
+for (const alive of [{}, { status: "offline" }, { status: "attention" }, { status: "connecting" }, { status: "processing" }, { ...dead, paused: true }])
   assert.equal(staleElsewhere(state(member(alive)), "cowork"), false, JSON.stringify(alive));
-assert.equal(staleElsewhere(state(member({ status: "offline" }), member({ id: "m2" })), "cowork"), false);   // 有一个还在线
-assert.equal(staleElsewhere(state(member({ status: "offline", site: "erp.test" })), "cowork"), false);      // 连的就是本站
-assert.equal(staleElsewhere(state(member({ status: "offline", channel: "core" })), "cowork"), false);      // 别的通道不管
-assert.equal(staleElsewhere(state(member({ status: "offline", channel: "core" })), "erp"), true);
+assert.equal(staleElsewhere(state(member(dead), member({ id: "m2" })), "cowork"), false);   // 有一个还好着
+assert.equal(staleElsewhere(state(member({ ...dead, site: "erp.test" })), "cowork"), false);      // 连的就是本站
+assert.equal(staleElsewhere(state(member({ ...dead, channel: "core" })), "cowork"), false);      // 别的通道不管
+assert.equal(staleElsewhere(state(member({ ...dead, channel: "core" })), "erp"), true);
 assert.ok(STALE_RECHECK_MS >= 10_000);
 g.STATE.site = "";
 g.STATE.members = [member({ status: "offline" })];
