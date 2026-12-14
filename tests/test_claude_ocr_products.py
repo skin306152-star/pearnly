@@ -233,6 +233,28 @@ class LongFiles(unittest.TestCase):
                                                       f"claude:voucher:original:{'f' * 64}::p15-20"]))
         self.assertEqual((len(sent), again["where"]), (3, "checkpoint"))
 
+    def test_first_segment_reread_smaller_on_oracle_asks_for_the_range(self):
+        """推进闸（12-14）：原件在甲骨文、第一段输出被截断只回第一页 → 从第 1 页起缩段重读时要带页范围、单独的检查点，
+        不能再取回作废的那份（否则第 1 页以外照样漏）。"""
+        sent = []
+
+        def post(path, body, timeout):
+            sent.append(body)
+            first, last = body.get("page_range") or [1, 8]
+            if last - first + 1 > 4:  # 一段太密：首轮截断，升级后只回第一页的两张
+                answer = outcome(voucher(doc(page=1, invoice_number=f"A{first}"), doc(page=1, invoice_number=f"B{first}")))
+                answer["stages"] = [{"model": "claude-haiku-5-5", "usd": 0.01, "seconds": 1, "stop_reason": "max_tokens"},
+                                    {"model": "claude-opus-5-5", "usd": 0.17, "seconds": 1, "stop_reason": "end_turn"}]
+            else:
+                answer = outcome(voucher(*[doc(page=n - first + 1, invoice_number=f"N{n}") for n in range(first, last + 1)]))
+            return answer | {"page_total": 12, "page_range": [first, last]}
+        with patch.object(client, "internal", side_effect=post):
+            got = client.read_original("voucher", "s/originals/CWS-x.pdf", "f" * 64)
+        self.assertEqual([body.get("page_range") for body in sent][:3], [None, [1, 4], [4, 7]])
+        self.assertEqual([d["invoice_number"] for d in got["read"]["documents"]], [f"N{n}" for n in range(1, 13)])
+        self.assertEqual(got["pages_unread"], [])
+        self.assertIn(f"claude:voucher:original:{'f' * 64}::p1-4", CHECKPOINTS)
+
     def test_erp_attachments_are_counted_as_one_page_sequence(self):
         sent, post = self.answers(11)
         with patch.object(client, "internal", side_effect=post):
