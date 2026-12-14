@@ -179,6 +179,104 @@ class Flow(Base):
             self.tap({"data": "a=erp&s=paid&v=0"})  # 会话已过期（没有方向）时点了旧按钮
         self.assertEqual(self.card(), ("Choose a type first", ["a=mode:purchase"]))
 
+    def received(self):
+        """交识别的那几张（`intake.receive` 替身记下的消息号与按的选择，及当时的会话用户）。"""
+        calls = []
+        self.enterContext(patch.object(intake, "receive", side_effect=lambda **kw: calls.append(
+            {"user": frappe.session.user, **kw})))
+        return calls
+
+    def test_a_document_before_a_type_is_kept_and_recognised_once_the_choices_are_made(self):
+        """12-10 走查 O1：没选类型先发图 → 菜单卡照旧；图留在会话里（不下载、不识别）；点采购后不再问「上传识别 / 手动录入」，
+        答完最后一题直接按这组选择交识别，不再请用户上传，回到 Guest。"""
+        calls = self.received()
+        download = self.enterContext(patch("pearnly_core.line.download_message_content"))
+        with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
+            self.send_image()
+            self.assertEqual(self.card(), ("Choose a type first", ["a=mode:purchase"]))
+            self.assertEqual(calls, [])
+            self.tap({"data": "a=mode:purchase"})
+            self.assertTrue(self.buttons()[0]["data"].startswith("a=erp&s=party"))  # 单一公司已选上，跳过上传方式这一问
+            self.tap(self.buttons()[2])                        # Acme
+            self.tap(self.buttons()[0])                        # Paid
+            replies = len(self.replies)
+            self.tap(next(b for b in self.buttons() if "transfer" in b["data"]))
+        download.assert_not_called()
+        self.assertEqual(len(self.replies), replies)  # 没回「请上传 PDF 或图片」：识别完的卡用这次的令牌回
+        self.assertEqual([(c["line_message_id"], c["user"], c["sent_by"], c["choices"]["party"], c["choices"]["payment_method"])
+                          for c in calls], [("M1", "buyer", "buyer", "SUP-1", "transfer")])
+        self.assertEqual(frappe.session.user, "Guest")
+        self.assertNotIn("held_files", self.sessions["U1"]["payload"])
+        self.assertTrue(line_flow.ready(self.sessions["U1"]["payload"]))
+
+    def test_several_documents_and_a_pdf_sent_first_are_all_recognised_in_order(self):
+        calls = self.received()
+        with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
+            self.send_image()
+            self.send_image()  # LINE 重送同一条：只留一份
+            handlers.handle({"type": "message", "source": {"userId": "U1"}, "replyToken": "r",
+                             "message": {"type": "file", "id": "M2", "fileName": "bill.pdf"}})
+            handlers.handle({"type": "message", "source": {"userId": "U1"}, "replyToken": "r",
+                             "message": {"type": "image", "id": "M3"}})
+            self.tap({"data": "a=mode:purchase"})
+            self.tap(self.buttons()[0])                        # From the document
+            self.tap(self.buttons()[1])                        # Unpaid
+        self.assertEqual([(c["line_message_id"], c["media_type"], c["filename"]) for c in calls],
+                         [("M1", "image", "line-M1.jpg"), ("M2", "file", "bill.pdf"), ("M3", "image", "line-M3.jpg")])
+
+    def test_a_document_while_the_upload_way_is_asked_skips_that_question(self):
+        """方向已选、停在「上传识别 / 手动录入」时发了图：就是上传识别，直接问下一题；图照样留着。"""
+        self.companies = ["CO-1", "CO-2"]
+        calls = self.received()
+        with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
+            self.tap({"data": "a=mode:purchase"})
+            self.assertEqual(self.buttons()[0]["data"], "a=erp&s=entry&v=upload")
+            self.send_image()
+            self.assertEqual([b["data"] for b in self.buttons()][:2], ["a=erp&s=company&v=CO-1", "a=erp&s=company&v=CO-2"])
+            self.tap(self.buttons()[1])                        # Beta
+            self.tap(self.buttons()[0])                        # From the document
+            self.tap(self.buttons()[1])                        # Unpaid
+        self.assertEqual([(c["line_message_id"], c["choices"]["company"]) for c in calls], [("M1", "CO-2")])
+
+    def test_cancel_drops_the_documents_kept_before_the_choices(self):
+        calls = self.received()
+        with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
+            self.send_image()
+            self.tap({"data": "a=mode:purchase"})
+            self.tap({"data": "a=erp&s=cancel"})
+            self.tap({"data": "a=mode:purchase"})
+            self.tap(self.buttons()[0])                        # Upload and recognise（没有留着的文件：照旧问）
+            self.tap(self.buttons()[0])
+            self.tap(self.buttons()[1])
+        self.assertEqual(calls, [])
+        self.assertIn("Please upload a PDF or image", self.last_text())
+
+    def test_a_document_does_not_replace_another_flow_s_session(self):
+        """会话正归收款（不在等凭证那一步）时发的图：不留、不动收款的会话，照旧回菜单卡。"""
+        self.sessions["U1"] = {"state": "erp_collection", "payload": {"step": "invoices"}}
+        with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
+            self.send_image()
+        self.assertEqual(self.sessions["U1"], {"state": "erp_collection", "payload": {"step": "invoices"}})
+        self.assertEqual(self.card(), ("Choose a type first", ["a=mode:purchase"]))
+
+    def test_an_account_without_document_roles_keeps_nothing(self):
+        self.roles["buyer"] = {"integration.read", "count.write"}
+        with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
+            self.send_image()
+        self.assertNotIn("U1", self.sessions)
+
+    def test_kept_documents_are_refused_when_the_type_is_no_longer_permitted_at_upload(self):
+        """留着的文件交识别前照旧按此刻的权限判（`intake.receive_line`）：答题中被取消采购权限 → 不识别。"""
+        calls = self.received()
+        with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
+            self.send_image()
+            self.tap({"data": "a=mode:purchase"})
+            self.tap(self.buttons()[0])
+            self.roles["buyer"].discard("purchase.write")
+            self.tap(self.buttons()[1])                        # Unpaid
+        self.assertEqual(calls, [])
+        self.assertEqual(self.last_text(), "This account cannot send documents")
+
     def test_several_companies_are_offered_as_numbered_buttons(self):
         self.companies = ["CO-1", "CO-2"]
         with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
@@ -301,6 +399,7 @@ class Flow(Base):
         with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
             self.send_image()
         self.assertEqual(self.card(), ("Choose a type first", ["a=col&s=start"]))
+        self.assertNotIn("U1", self.sessions)  # 只有收款：不留文件（收款有自己的会话，留了也用不上）
 
     def test_a_document_from_an_account_without_document_roles_is_refused_without_the_card(self):
         """审查 12-01：只有盘点岗位的账号没有可选的类型，发图回「此账号不能发送单据」，不出标题为「请先选择类型」的卡。"""
