@@ -111,3 +111,27 @@ F 即 12-10 走查 O7。分支 `pearnly/fix-web-cef`，基线 `a70570e4a`（= �
   测试机1 CC 桌面版（1.12.27，不用换包）连本分支服务端 + 前端：先看过旧对话 → 关掉重开 → 新对话提问 → 马上最小化，托盘弹；实验栈只能验网页一半。
 - E：Windows 上真鼠标点「取日志 › 最近 6 小时」→ 出「下载日志」，下载的文件名时间是本地时间（ERP / Cowork 一致）。
 - C：服务器账套刚有新单的客户，网页收款选客户 → 约 10–40 秒内列出新单。
+
+## 状态（12-14 主会话答复）
+
+- 补验排在合入前：F 页面弹通知、E 在 Windows 真鼠标点「最近 6 小时」并下载、C 真账套新单客户等到列出，三项在测试机 1 用真实入口跑过才算修完；「没测到」的行不带着合入。现在不推分支、不合入，工作树与分支保留。
+- 取日志文件名统一成站点本地时间：主会话同意。
+
+### 测试机 1 补验的构建与挂载（测试机空出来后由主会话安排）
+前端两份产物已在本工作树构建好（`public/assistant`、`public/pearnly-app`，构建于 49fd04837 之后、源码未再改）；底座用线上同一份镜像 release-20261212-1649。
+
+```bash
+# 先在工作树里确认产物最新（源码有改动才需要）
+(cd /Users/skin/pearnly/.claude/worktrees/optimistic-varahamihira-2dbb91/frontend/assistant && npm run build) && (cd /Users/skin/pearnly/.claude/worktrees/optimistic-varahamihira-2dbb91/frontend && npm run build)
+# ERP、Cowork 各挂一次（只动测试租户；切域名前按规矩先问主会话）
+PEARNLY_TESTENV_SRC=/Users/skin/pearnly/.claude/worktrees/optimistic-varahamihira-2dbb91 PEARNLY_TESTENV_LOCAL_SPA=1 PEARNLY_TESTENV_IMAGE=ghcr.io/skin306152-star/pearnly/frappe@sha256:b27e0159038601f50808e34bd0e63b5499939781cd13f7b2cc431a5340a84984 bash scripts/testenv.sh lab-start erp
+PEARNLY_TESTENV_SRC=/Users/skin/pearnly/.claude/worktrees/optimistic-varahamihira-2dbb91 PEARNLY_TESTENV_LOCAL_SPA=1 PEARNLY_TESTENV_IMAGE=ghcr.io/skin306152-star/pearnly/frappe@sha256:b27e0159038601f50808e34bd0e63b5499939781cd13f7b2cc431a5340a84984 bash scripts/testenv.sh lab-start cowork
+# 已在跑时只换源码：PEARNLY_TESTENV_SRC=/Users/skin/pearnly/.claude/worktrees/optimistic-varahamihira-2dbb91 PEARNLY_TESTENV_LOCAL_SPA=1 bash scripts/testenv.sh live <erp|cowork>
+```
+- 挂好后先从外部读回：`https://testerp.pearnly.com/assistant` 页面引用的 `assets/index.*.js` 与工作树 `apps/pearnly_core/pearnly_core/public/assistant/index.html` 里的同名（当前 `index.Bzsgvc7s.js`）。
+- CC 桌面版 1.12.27 不用换包（F 只改服务端与网页）。
+- 补验场景：
+  1. F：网页 CC（testcowork、testerp 各一次）先点开一个已有对话 → 关掉重开 /assistant → 新对话提问 → 1–2 秒内切到别的窗口 → 回复完成弹系统通知；测试机1 CC 桌面版同样走一遍后最小化 → 托盘弹。
+  2. E：测试机1 浏览器 / CC 桌面版 设置 → 连接 → 测试机1 那行「···」→「取日志 ›」→ 真鼠标点「最近 6 小时」→ 约 10 秒出「下载日志」→ 下载，文件名时间为站点本地时间（ERP、Cowork 各一次）。
+  3. C：在挂 69EXP\TEST 的测试公司，Express 里新开一张赊销单给某客户 → 立刻在 ERP 网页 收款 → 新建 → 选这位客户 → 等到列出新单（预计 10–40 秒）；再点回同一客户能重取。
+- 测完 `testenv.sh lab-stop erp` / `lab-stop cowork` 切回线上（按主会话安排）。
