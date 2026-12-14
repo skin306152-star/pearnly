@@ -741,6 +741,22 @@
 			if (values && key in values && values[key] === null && form.fields_dict[key]) form.set_df_property(key, "reqd", 1);
 		}
 	};
+	// 识别重读后仍定不下来的栏（`unsettled`：识别栏 → 读出的值，`claude_ocr.segments.unsettle`）：表单上还是读出的值就用官方的
+	// 出错样式框出来，一改就去掉；不拦保存（12-14 识别第三车）。识别栏 → 表单格按单据方向对。
+	p.trade.UNSETTLED_FIELDS = {
+		purchase: {invoice_number: "doc_no", date: "doc_date", seller_tax: "supplier_tax_id", seller_branch: "supplier_branch_no"},
+		sales: {date: "doc_date"}};  // 销售单的单号由系统编、买方取客户档，表单上没有这两格
+	p.trade.mark_unsettled = (form, values, direction) => {
+		const unsure = values?.unsettled || {};
+		for (const [field, key] of Object.entries(p.trade.UNSETTLED_FIELDS[direction] || {})) {
+			const wrapper = form.fields_dict[key]?.$wrapper;
+			if (!wrapper) continue;
+			const read = unsure[field];
+			wrapper.toggleClass("has-error", read !== undefined && String(form.get_value(key) ?? "").trim() === String(read).trim());
+			wrapper.off("input.unsettled change.unsettled")
+				.one("input.unsettled change.unsettled", "input, select, textarea", () => wrapper.removeClass("has-error"));
+		}
+	};
 	// 采购 / 销售明细「批量编辑」（11-06 按行选物料与库存，评估 6.2；11-19 按行选仓）：原生 Dialog + Table，每行入库（出库）与仓库，
 	// 「全部」一键设同一种入库方式 / 同一个仓，点保存写回各行（不提交）。`lines`：[{label, stock, warehouse, set({stock, warehouse})}]；
 	// `stock_label`：入库 / 出库那一列的字（已翻译）；`single`：只有一个仓的公司不出仓库（服务端取唯一仓）。

@@ -3,7 +3,7 @@
 ``structured`` / ``review`` / ``finish``。不调谷歌（不调 Vision 取原文核对）。"""
 import re
 
-from pearnly_core.claude_ocr import client, lines as claude_lines
+from pearnly_core.claude_ocr import client, lines as claude_lines, segments
 from pearnly_core.tax_documents import claude_kinds, printed_parties
 
 
@@ -100,6 +100,9 @@ def read_all(images, *, structured, review, label, finish=None, progress=None, o
         if result:
             result.pop("additional_documents", None)
             result["claude"] = {"escalated": outcome.get("escalated"), "usd": outcome.get("usd"), "where": outcome.get("where")}
+            if doc.get(segments.UNSETTLED):
+                # 重读后仍定不下来的栏（{识别栏: 读出的值}）：复核卡按它标出那一格，人改过就不标（`write_precheck.review.check`）
+                result[segments.UNSETTLED] = dict(doc[segments.UNSETTLED])
             if finish:
                 finish(result)
             found.append((result, review(result), model))

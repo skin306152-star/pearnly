@@ -218,6 +218,8 @@ class ThaiInvoice(BaseModel):
 
     notes: str = Field(default="", description="remark text")
     category: str = Field(default="", description="3-5 char summary in items' language")
+    # 识别定不下来的栏（Claude 路线 `claude_ocr.segments.unsettle`，12-14）：{栏: 读出的值}；复核按它标出那一格，改过就不再标
+    unsettled: Dict[str, str] = Field(default_factory=dict, description="fields still unsure after re-reading: field -> value as read")
 
     # P0 修 (2026-05-26) · 同页多票:图片型 PDF 一页可能印多张独立发票
     # (各自 invoice_number + 合计)。Layer 2 把第 1 张放顶层字段,其余每张作为

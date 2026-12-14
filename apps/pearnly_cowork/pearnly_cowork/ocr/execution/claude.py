@@ -7,7 +7,7 @@ import json
 import mimetypes
 import time
 
-from pearnly_core.claude_ocr import client, lines as claude_lines
+from pearnly_core.claude_ocr import client, lines as claude_lines, segments
 from pearnly_core.tax_documents import claude_kinds, codes as tax_codes, printed_parties
 from pearnly_cowork.ocr.results import UNREAD_STAGE
 from pearnly_cowork.ocr.schema import PipelineResult
@@ -56,6 +56,7 @@ def invoice(read, doc, copy, own_tax="", own_name=""):
         "items": [{"name": _s(line.get("description")), "qty": _s(line.get("qty")), "price": _s(line.get("unit_price")),
                    "subtotal": _s(line.get("amount"))} for line in doc.get("lines") or []],
         "notes": _s(doc.get("notes")), "category": "", "additional_invoices": [], "source_refs": {},
+        "unsettled": {field: _s(value) for field, value in (doc.get(segments.UNSETTLED) or {}).items()},
     }
 
 

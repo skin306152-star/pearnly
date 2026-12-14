@@ -227,7 +227,7 @@ def _version(doc) -> str:
 def _row(doc_id, doc) -> dict:
     result = json.loads(doc.result or "{}")
     face = card.face(_fields(doc, result))
-    marks = card.check(face)
+    marks = card.check(face, card.unsettled_face(result.get("unsettled"), "seller" if doc.direction == "purchase" else "buyer"))
     if not doc.get("source_file_name"):
         # 手工新建 / 修改（没有文件）：票面还没填出对方或一行有名称的明细时，网页同一个入账函数提交不了（供应商、明细必填），
         # 也判不出写账要定的项——这一张不往下走（同写不进账本的格），填好才放行

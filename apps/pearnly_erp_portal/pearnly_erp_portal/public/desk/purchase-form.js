@@ -234,6 +234,7 @@
 						&& !["HTML", "Button", "Section Break", "Column Break", "Tab Break"].includes(form.fields_dict[key].df.fieldtype));
 					await form.set_values(Object.fromEntries(Object.entries(result).filter(([key]) => allowed.includes(key))));
 					p.trade.require_blank(form, result); // 读不懂的数空着、必须填（主会话 11-19）
+					p.trade.mark_unsettled(form, result, "purchase"); // 识别定不下来的格框出来（改了就去掉）
 					await form.set_value("supplier", "");
 					await state.party_choice.show();
 					state.source = result.source;
