@@ -48,6 +48,8 @@ def _written_line_accounts(row):
     payload = json.loads(row.payload_json or '{}')
     label = str(((payload.get('supplier') if isinstance(payload, dict) else None) or {}).get('name') or '')
     for subject, value in choice_rules.written_line_accounts(payload):
+        if len(subject) > 1000:
+            continue  # 记忆表归类键上限（`record` 会拒）：不为一条记忆拖垮写成回执
         # 同值不改（`record` 自己比对）；loop-query: 一张单的几条费用行
         choice_store.record(row.connection, row.account_key, 'account', subject, value, label)
 

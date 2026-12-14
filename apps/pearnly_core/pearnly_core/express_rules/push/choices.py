@@ -432,7 +432,9 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
         accounts = _rows(config.get("reported_accounts"))
         value = chosen("account", party_key)
         # 按「对方 × 品名」记的（12-10 用户定）：任务默认（只管自己的票）定了就不看；这一行记过的盖过这家对方记的
-        by_line, covered = ({}, False) if str((fixed or {}).get("account") or "").strip() else _line_accounts(
+        # 费用车道（进项税不可抵：小票 / 简易税票）映射器只出一行通用明细，按行的科目对不上，不用它定（同映射器 `lane_verdict`）
+        by_line, covered = ({}, False) if (str((fixed or {}).get("account") or "").strip()
+                                           or _expense_lane_now(fields, applied)) else _line_accounts(
             rows_all, effective, bool(lines), direction, tax, name, remembered, accounts, used)
         if by_line:
             applied["line_accounts"] = by_line
@@ -835,6 +837,16 @@ def _service_vat(fields, posting_kind, config, applied, needed, chosen, used, ex
         # ``history``：这本账套供应商档的口径串并集（写账前置判定按它预选，`write_precheck.preselect.propose`）
         needed.append({"kind": service_vat.KIND, "subject": subject, "label": name, "history": book_verdict,
                        "options": [{"code": code} for code in service_vat.OPTIONS], "current": ""})
+
+
+def _expense_lane_now(fields, applied) -> bool:
+    """这张进项走不走费用车道（映射器同一个判据 `field_rules.lane_verdict`，按这家选过的「抵不抵进项」覆盖）。"""
+    from pearnly_core.express_rules.push.field_rules import lane_verdict
+
+    try:
+        return lane_verdict(dict(fields), today=date.today(), vat_choice=applied.get("vat"))[0]
+    except Exception:  # noqa: BLE001 — 判不出：当费用车道，不用按行记的（照旧按对方问）
+        return True
 
 
 def _line_accounts(rows, effective, has_stock, direction, tax, name, remembered, accounts, used):

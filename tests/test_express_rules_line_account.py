@@ -87,6 +87,13 @@ class ReadTest(unittest.TestCase):
         self.assertEqual([row["subject"] for row in _accounts_asked(out)], [_party()])
         self.assertNotIn("line_accounts", out["applied"])
 
+    def test_an_expense_lane_receipt_does_not_take_its_account_from_line_memory(self):
+        # 费用车道只出一行通用明细：按行记的对不上，整张不能被第一行的科目定下，照旧按对方问
+        fields = {**_fields("Freight", "Repair"), "posting_item_type_manual": "expense"}
+        out = _resolve(fields, {"account": {_line("Repair"): REPAIR, _line("Freight"): FREIGHT}})
+        self.assertEqual([row["subject"] for row in _accounts_asked(out)], [_party()])
+        self.assertNotIn("line_accounts", out["applied"])
+
     def test_the_trace_names_the_line_key_it_used(self):
         trace = {}
         _resolve(_fields("Repair"), {"account": {_line("Repair"): REPAIR}}, trace=trace)
