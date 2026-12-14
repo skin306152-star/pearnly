@@ -90,6 +90,7 @@ B 里的买方税号校验位不对**不是**被跳过的原因：`sales.contrac
 | 层 | 结果 |
 |---|---|
 | 单测 | `tests/test_cc_guide_documents.py` 76 通过（新增 `ResultSaysWhyAtConfirm`：直写被拒原因与「失败」、要人选的仍「已跳过」、代录 `failed` 原因、产品现状有原因时以现状为准、单词原因照显示、原因码不上卡）；`tests/test_erp_guide_documents.py` 17 通过（新增：记住的付款被拒后结果不再说「未选付款方式」、没记住照说）；`test_operator_intake` + `test_cc_intake`（生产镜像）54 通过 |
+| 候选离线（生产镜像 `b27e0159`） | `cand-local.sh offline` LANE EXIT 0（提交 `221ecddb0`；之后只改注释与文档） |
 | 架构 / 文案 | `check-architecture.py` PASS；`check-copy.py` 新增 0 改动 0 |
 | code-review（medium） | 3 条：确定时旧原因会盖掉产品现状（已修）、单词原因被当码（已修）、结果循环查询补有界标注（已修） |
 | 共用件 | `check-impact.py` 命中 assistant 13 个入口，见下表 |
@@ -120,8 +121,8 @@ B 里的买方税号校验位不对**不是**被跳过的原因：`sales.contrac
 |---|---|
 | ERP CC 引导直写 · 采购 / 销售（结果卡） | 实验栈服务端路径通过（上表）；页面层没点 |
 | ERP CC 引导代录（开录前被拒） | 实验栈服务端路径通过（上表） |
-| Cowork CC 引导直写 / 代录 | 没测到（实验栈只起了 ERP 一套）：同一引擎函数由单测覆盖，Flows 覆盖 |
-| 其余 assistant 入口 | 本批只改结果卡取原因；由 Flows（`--changed` 33 条流程）覆盖，结果见下 |
+| Cowork CC 引导直写 / 代录 | maclab 只起了 ERP；同一引擎函数由单测覆盖，Flows 里 cowork.cc.guide.* 通过 |
+| 其余 assistant 入口 | Flows `--changed --base origin/main`：33 条流程、new / old 两套数据、桌面 / 手机，**56/56 通过**（提交 `d3594ca01`，自建栈 `pearnly-guideheld-lab`，2457 秒；跑完 `down -v` 删容器与卷并回读无残留；未回写 GitHub 状态） |
 
 ### 需要测试机 / 真机补验
 
