@@ -55,7 +55,9 @@
   `test-dms-editor-snapshot.cjs` 找不到 frontend/ 依赖（本机这棵工作树没装 frontend/node_modules，与本改动无关）。
 - 本地：check-architecture PASS；check-copy 新增 0 改动 0；test_assistant_ui 285 条全过；前端类型检查 tsc 通过。
 - 影响清单：流程 cc.settings；人工 cc.desktop.bridge、erp.cc.connect 等（check-impact 输出），未跑。
-- 闸门、Flows、真机：未做。
+- Flows（12-14，b5f6bb0c0，自己的实验栈 pearnly-ss-lab）：cc.settings、cc.chat × new / old × desktop / mobile **8/8 通过**
+  （`~/pearnly-devtools/SS-flows-b5f6bb0c0.log`、`.json`；未回写提交状态）。
+- 真机：见下文「真机记录」，测试机 2 已腾出，按主会话安排补。
 
 ## 代码审查（medium，12-14，c1c2b4319）
 
