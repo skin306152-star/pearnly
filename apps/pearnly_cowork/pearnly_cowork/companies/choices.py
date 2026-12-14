@@ -50,6 +50,7 @@ from pearnly_cowork.companies import rules
 from pearnly_cowork.push import choices as express_choices
 from pearnly_cowork.push.express import company_choices
 from pearnly_core.express_rules.push import service_vat
+from pearnly_core.express_rules.push import choices as choice_rules
 from pearnly_core.express_rules.push.choices import KINDS, PAYMENT_VALUES, VAT_VALUES
 
 READ_MAX = 200
@@ -301,6 +302,7 @@ def rule_rows(company) -> list:
     out = []
     for row in rules.listing(company["name"]):
         out.append({"key": encode("rule", row["id"]), "source": "rule", "kind": row["kind"], "_tax": tax_in(row["subject"]),
+                    **({"direction": str(row["subject"]).split("|")[0]} if row["kind"] == "party" else {}),
                     "subject_label": subject_name(row["kind"], row["subject"], row["subject_label"]), "value": row["value"],
                     "value_label": value_label(row["kind"], row["value"]) or row["value_label"] or row["value"],
                     "editable": row["kind"] in EDITABLE, "branch": row["branch"], "year_label": "",
@@ -422,6 +424,7 @@ def _all(company, sets) -> list:
             found += part()
         except (frappe.PermissionError, frappe.ValidationError):
             frappe.clear_messages()
+    found = _drop_several(found, sets)
     _name_parties(found, sets)
     # 「谁设的」显示姓名（共用显示名，用户 10-30；CC 公司卡与对话都用这一格，不露账号）
     from pearnly_core.account import names as person_names
@@ -510,6 +513,20 @@ def _name_parties(rows, sets) -> None:
     finally:
         for row in rows:
             row.pop("_tax", None)
+
+
+def _drop_several(rows, sets) -> list:
+    """不列同税号几个对方档的对方档记忆与规则（12-14：判定不用它们，主档读回 / 准备推送 / 迁移补丁会删；还没删到的也不显示，
+    免得看着像还在生效）：按覆盖这个月那份账套的主档判；没读过主档、没权限照原样。"""
+    if not any(row.get("kind") == "party" and row.get("_tax") for row in rows):
+        return rows
+    try:
+        several = choice_rules.several_party_taxes(_masters(target_set(sets, "", "")))
+    except (frappe.PermissionError, frappe.ValidationError, frappe.DoesNotExistError):
+        frappe.clear_messages()
+        return rows
+    return [row for row in rows if not (row.get("kind") == "party" and row.get("source") in ("express", "rule")
+                                        and row.get("_tax") in several.get(row.get("direction") or "", set()))]
 
 
 def _require_connection(connection, sets):
@@ -774,6 +791,9 @@ def _save_rule(company, sets, kind, subject, value, branch, period, *, subject_l
     if kind not in KINDS or not isinstance(subject, str) or not subject:
         frappe.throw(_("cowork.company.choice_unsupported"))
     branch, masters = scoped or _scope(sets, branch, period)
+    if kind == "party" and choice_rules.stale_party_subject(subject, choice_rules.several_party_taxes(masters)):
+        # 同税号几个对方档：每批必选、不记忆（12-14 用户），不存对方档规则（主档页、CC 工具、提升都经这里）
+        frappe.throw(_("cowork.company.choice_unsupported"))
     value = company_choices.canonical(kind, value, masters, subject)  # 存主档原样编码，不存模型复述的串
     if not company_choices.valid(kind, value, masters, subject):
         frappe.throw(_("cowork.company.choice_invalid"))

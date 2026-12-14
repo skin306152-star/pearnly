@@ -33,3 +33,4 @@ pearnly_cowork.patches.v0_0_26_internal_tables_no_native_read
 pearnly_cowork.patches.v0_0_27_drop_batch_expiry_columns
 pearnly_cowork.patches.v0_0_28_unread_account_set_reason
 pearnly_cowork.patches.v0_0_29_writer_rule_since
+pearnly_cowork.patches.v0_0_30_drop_several_party_choices

@@ -137,6 +137,9 @@ def ingest(doc, plan, *, credential_id, token_generation, issuer, member, protec
     if values and account:
         pool.put_facts(doc, account, values, device=member.device, routine=account == selected, now=now,
                        protected=protected)
+        for path in frappe.get_hooks('cowork_account_masters_read') or []:
+            # 读到的对方档里同税号几个档的：这份账套记过的旧对方档记忆删掉（12-14，`push.choices.masters_read`）
+            frappe.get_attr(path)(doc.name, account, values)
         # 电脑读到了这份账套的主档：代录任务里等电脑（科目表还没读到 / 电脑不在线）的单叫醒任务再交（11-10 testcowork 代录）
         from pearnly_core.express_operator import tasks as hands_on_tasks
 
