@@ -11,7 +11,7 @@
  "owner": "Administrator",
  "modified_by": "Administrator",
  "creation": "2026-09-22 00:00:00.000000",
- "modified": "2026-10-27 15:00:00.000000",
+ "modified": "2026-12-14 00:00:00.000000",
  "sort_field": "modified",
  "sort_order": "DESC",
  "actions": [],
@@ -40,7 +40,8 @@
   "lease_expires_at",
   "lease_device",
   "parent_request",
-  "error_code"
+  "error_code",
+  "tried_devices"
  ],
  "fields": [
   {
@@ -241,6 +242,12 @@
    "no_copy": 1,
    "hidden": 1,
    "length": 200
+  },
+  {
+   "fieldname": "tried_devices",
+   "fieldtype": "Small Text",
+   "label": "Tried Computers",
+   "read_only": 1
   }
  ],
  "permissions": []

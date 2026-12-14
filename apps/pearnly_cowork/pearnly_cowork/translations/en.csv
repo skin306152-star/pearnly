@@ -1303,6 +1303,7 @@ POS export columns to choose,POS export columns to choose
 POS exports can only be entered into Express,POS exports can only be entered into Express
 Page,Page
 Page Count,Page Count
+Page In Use,Page In Use
 Page preview is available only for PDF and image originals.,Page preview is available only for PDF and image originals.
 Page {0}/{1},Page {0}/{1}
 Parameters,Parameters
@@ -2176,6 +2177,7 @@ Transfer,Transfer
 Transfer slips,Transfer slips
 Transfer slips are not entered; this one is not sent,Transfer slips are not entered; this one is not sent
 Transport,Transport
+Tried Computers,Tried Computers
 Turn off,Turn off
 Turn on,Turn on
 Turn this rule off? Documents already entered stay as they are.,Turn this rule off? Documents already entered stay as they are.

@@ -28,6 +28,7 @@ def _receive_operator(context, doc, body):
     plan = plan_report({key: body[key] for key in _OPERATOR_KEYS if key in body}, known, datetime.now(timezone.utc))
     credentials.record_seen(context.credential_id, context.token_generation, offline=plan.offline)
     devices.record_report(device, doc.name, plan)
+    devices.record_page(device, body.get('attention_device'), plan.offline)
     if not plan.offline:
         devices.record_mrerp_logins(device, body.get('mrerp_logins'))
         devices.record_mrerp_users(device, body.get('mrerp_users'))
@@ -67,6 +68,8 @@ def _receive(context, body):
     credentials.record_seen(context.credential_id, context.token_generation, offline=plan.offline)
     # 电脑行在加锁顺序的最后（Connection → Credential → 池里各行 → Device）
     devices.record_report(device, doc.name, plan)
+    # 这台 CC 窗口里对话页的页面编号（认出「发起的这台」，用户 12-14）：旧版不报不动
+    devices.record_page(device, body.get('attention_device'), plan.offline)
     # 这台电脑上已授权了哪些 MR.ERP 连接（ADR-026 第 7 条，只有连接号）：旧版不报不动
     if not plan.offline:
         devices.record_mrerp_logins(device, body.get('mrerp_logins'))

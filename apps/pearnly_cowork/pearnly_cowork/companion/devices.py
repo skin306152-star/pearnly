@@ -515,6 +515,22 @@ def record_link(device, reported):
     return True
 
 
+def record_page(device, reported, offline=False):
+    """心跳报的 ``attention_device``（这台 CC 窗口里对话页的页面编号，CC 桌面版 12-04 起带）：认出「发起的这台」用（用户 12-14，
+    `route_contracts.origin`）。旧版不报不动；报离线清掉；变了才写（只这一列，不升 modified）。"""
+    from pearnly_core.cc_desktop.wire import route_contracts
+
+    value = route_contracts.stored_page(reported)
+    if value is None or not device:
+        return False
+    value = "" if offline else value
+    row = frappe.db.get_value(DOCTYPE, device, ['retired_at', 'page_device'], as_dict=True)
+    if not row or row.retired_at or (row.page_device or '') == value:
+        return False
+    frappe.db.set_value(DOCTYPE, device, 'page_device', value, update_modified=False)
+    return True
+
+
 def links(names):
     """几台电脑经哪台电脑连上来 ``{电脑: {kind, via, host}}``（只有云端的才在里面；网页「电脑」列表显示「云端」用）。只读。"""
     from pearnly_core.cc_desktop.wire import link_contracts

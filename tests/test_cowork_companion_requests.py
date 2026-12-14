@@ -722,6 +722,89 @@ class ServiceTests(unittest.TestCase):
         self.assertIsNone(self.store.read(name))
 
 
+class DeviceRoutingTests(unittest.TestCase):
+    """派给哪台电脑（用户 12-14）：acc 登录了两台（PC1 是他此刻在用的、PC4 是他另一台），PC2 是同事的。模拟电脑走真实的
+    领请求 / 交结果接口；「此刻在用的这台」= 心跳报的页面编号（池里的 ``page``）+ 他最后在用的页面（`assistant.attention`）。"""
+
+    KEY = "\\\\nas\\exp\\data\\acme69"
+
+    def setUp(self):
+        self.clock = Clock()
+        self.service, self.frappe, self.state, self.allowed, self.store = _service(self.clock)
+        self.db = self.frappe.db
+        self.pool = self.service.test_pool
+        self.pool.devices["CRED-4"] = "PC4"
+        self.pool.peers["C1"] = {"PC1": {"users": {"acc@x.com"}, "version": "1.12.27", "online": True, "page": "page-1"},
+                                 "PC4": {"users": {"acc@x.com"}, "version": "1.12.27", "online": True, "page": ""},
+                                 "PC2": {"users": {"other@x.com"}, "version": "1.12.27", "online": True, "page": ""}}
+        for device in ("PC1", "PC4", "PC2"):
+            self.pool.reach[("C1", device, self.KEY)] = Row(path="S:\\EXP\\DATA\\ACME69", root="S:\\EXP")
+        attention = types.SimpleNamespace(last_device=lambda user: self.pages.get(user, ""))
+        self.pages = {"acc@x.com": "page-1"}
+        self.modules = {"pearnly_core.assistant": types.SimpleNamespace(attention=attention),
+                        "pearnly_core.assistant.attention": attention}
+
+    def lease(self, credential, kinds=("express_read", "account_history")):
+        with mock.patch.dict(sys.modules, self.modules):
+            return self.service.lease_next(_machine(credential=credential),
+                                           {"version": "1.12.27", "kinds": list(kinds)})["request"]
+
+    def fail(self, credential, leased, code="account_set_unreadable"):
+        with mock.patch.dict(sys.modules, self.modules):
+            return self.service.complete(_machine(credential=credential), {"request": leased["id"],
+                                                                         "handle": leased["handle"], "ok": False,
+                                                                         "code": code})
+
+    def readback(self, key="readback:k1"):
+        params = {"account_set": self.KEY, "account_root": "", "period": "2026-12", "docnums": []}
+        return self.service.create("express_read", "C1", params, key, account_key=self.KEY)["request"]
+
+    def test_a_readback_goes_to_the_computer_he_is_at_before_his_other_one(self):
+        made = self.readback()
+        self.assertIsNone(self.lease("CRED-2"))   # 同事的：他名下有在线的，不替（11-17 口径不变）
+        self.assertIsNone(self.lease("CRED-4"))   # 他另一台：让给他在用的这台
+        self.assertEqual(self.lease("CRED-1")["id"], made)
+
+    def test_from_a_browser_any_of_his_computers_reads_and_after_fifteen_seconds_anyone_able_does(self):
+        self.pages["acc@x.com"] = "page-browser"
+        made = self.readback()
+        self.assertEqual(self.lease("CRED-4")["id"], made)
+        self.pages["acc@x.com"] = "page-1"
+        later = self.readback("readback:k2")
+        self.clock.now += timedelta(seconds=route.PREFER_SECONDS)
+        self.assertEqual(self.lease("CRED-4", ("express_read",))["id"], later)  # 那台一直没来：不再让
+
+    def test_a_failed_readback_moves_to_his_other_computer_and_stops_when_his_are_all_tried(self):
+        made = self.readback()
+        first = self.lease("CRED-1")
+        self.assertEqual(self.fail("CRED-1", first), {"status": "failed"})
+        row = self.db.rows[made]
+        self.assertEqual((row.status, json.loads(row.tried_devices)), ("requested", ["PC1"]))
+        self.assertIsNone(self.lease("CRED-1"))   # 失败过的这台不再领
+        second = self.lease("CRED-4")
+        self.assertEqual(second["id"], made)
+        self.fail("CRED-4", second)
+        self.assertEqual((self.db.rows[made].status, self.db.rows[made].error_code), ("failed", "account_set_unreadable"))
+
+    def test_a_shared_read_moves_to_a_colleagues_computer_after_his_fail(self):
+        params = {"account_set": self.KEY, "account_root": "", "since": "2025-12-01"}
+        made = self.service.create("account_history", "C1", params, "account_history:k1", account_key=self.KEY)["request"]
+        self.assertIsNone(self.lease("CRED-2"))   # 公共资料也先让给他在用的这台
+        first = self.lease("CRED-1")
+        self.fail("CRED-1", first)
+        self.pool.peers["C1"]["PC4"]["online"] = False
+        self.assertEqual(self.lease("CRED-2")["id"], made)
+
+    def test_a_readback_whose_computer_went_quiet_moves_on_after_its_lease(self):
+        made = self.readback()
+        self.lease("CRED-1")
+        self.clock.now += timedelta(seconds=contracts.LEASE_SECONDS["express_read"] + 1)
+        self.db.rows[made].requested_at = self.clock.now  # 只看租约到期（不是「没人领」）
+        self.pool.peers["C1"]["PC1"]["online"] = False
+        self.assertEqual(self.lease("CRED-4")["id"], made)
+        self.assertEqual(json.loads(self.db.rows[made].tried_devices), ["PC1"])
+
+
 class PoolRequestTests(unittest.TestCase):
     """多台电脑（ADR-021 第 4 批，方案 2.7）：读文件夹定向给持有根目录的那台；读账套按账套键分派（发起人自己的电脑 →
     常驻 → 其他，排 120 秒谁都行），交出去的位置换成领取那台的写法；在场与「手上有一件」按电脑记。"""

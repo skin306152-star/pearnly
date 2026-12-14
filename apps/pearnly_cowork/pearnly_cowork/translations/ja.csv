@@ -1303,6 +1303,7 @@ POS export columns to choose,POS エクスポートの列の指定待ち
 POS exports can only be entered into Express,POS エクスポートは Express にのみ入力できます
 Page,ページ
 Page Count,ページ数
+Page In Use,使用中の会話ページ
 Page preview is available only for PDF and image originals.,ページプレビューは PDF と画像の元ファイルにのみ対応しています。
 Page {0}/{1},{0}/{1} ページ目
 Parameters,パラメーター
@@ -2176,6 +2177,7 @@ Transfer,振込
 Transfer slips,振込明細
 Transfer slips are not entered; this one is not sent,振込明細は入力しないため、送信しません
 Transport,運送料
+Tried Computers,試したパソコン
 Turn off,停止
 Turn on,有効にする
 Turn this rule off? Documents already entered stay as they are.,このルールを停止しますか？登録済みの書類はそのままです。

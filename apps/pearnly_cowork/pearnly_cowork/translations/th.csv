@@ -1303,6 +1303,7 @@ POS export columns to choose,รอกำหนดคอลัมน์ไฟล
 POS exports can only be entered into Express,ไฟล์ส่งออก POS บันทึกได้เฉพาะใน Express
 Page,หน้า
 Page Count,จำนวนหน้า
+Page In Use,หน้าสนทนาที่ใช้อยู่
 Page preview is available only for PDF and image originals.,ดูตัวอย่างหน้าได้เฉพาะไฟล์ต้นฉบับ PDF และรูปภาพเท่านั้น
 Page {0}/{1},หน้า {0}/{1}
 Parameters,พารามิเตอร์
@@ -2176,6 +2177,7 @@ Transfer,โอนเงิน
 Transfer slips,สลิปโอนเงิน
 Transfer slips are not entered; this one is not sent,ไม่บันทึกสลิปโอนเงิน จึงไม่ส่งเอกสารนี้
 Transport,ค่าขนส่ง
+Tried Computers,คอมพิวเตอร์ที่ลองแล้ว
 Turn off,ปิดใช้งาน
 Turn on,เปิดใช้งาน
 Turn this rule off? Documents already entered stay as they are.,ต้องการปิดใช้กฎนี้ใช่หรือไม่ เอกสารที่ส่งแล้วจะไม่ได้รับผลกระทบ

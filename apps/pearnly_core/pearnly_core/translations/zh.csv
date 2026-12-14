@@ -618,6 +618,7 @@ Overage: {0}/page,超额单价：{0}/页
 Overage: {0}/page · Expires: {1},超额单价：{0}/页 · 到期时间：{1}
 Owner Account,归属账号
 POS,收银 POS
+Page In Use,在用的对话页
 Page unavailable,页面暂不可用
 Page {0} of {1} · {2} records,第 {0} / {1} 页 · 共 {2} 条
 Page {0}/{1},第 {0}/{1} 页
@@ -975,6 +976,7 @@ Total incl. VAT,价税合计
 Transfer slip attached,已附上转账凭证
 "Transfer to the account below, then upload your slip for review.",请向以下账户转账，然后上传转账凭证提交审核。
 Transport Result,传输结果
+Tried Computers,已试过的电脑
 Trigger,触发方式
 Try again,重试
 Type,类型

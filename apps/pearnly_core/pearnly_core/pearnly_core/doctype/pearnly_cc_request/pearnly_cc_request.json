@@ -23,7 +23,8 @@
   "result_bytes",
   "result_sha256",
   "meta_json",
-  "completed_at"
+  "completed_at",
+  "tried_devices"
  ],
  "fields": [
   {
@@ -155,11 +156,17 @@
    "fieldtype": "Datetime",
    "label": "Completed At",
    "read_only": 1
+  },
+  {
+   "fieldname": "tried_devices",
+   "fieldtype": "Small Text",
+   "label": "Tried Computers",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-03 00:00:00.000000",
+ "modified": "2026-12-14 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Pearnly Core",
  "name": "Pearnly CC Request",

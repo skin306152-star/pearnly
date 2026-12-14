@@ -453,6 +453,8 @@ Account Set Masters	账套主档	ข้อมูลหลักของชุ�
 From Routine Report	来自定期上报	จากรายงานตามรอบ	定期報告から
 Read By Computer	读取的电脑	คอมพิวเตอร์ที่อ่าน	読み取ったパソコン
 Refresh Lease Computer	领取刷新的电脑	คอมพิวเตอร์ที่ถือสิทธิ์การรีเฟรช	更新を受け取ったパソコン
+Page In Use	在用的对话页	หน้าสนทนาที่ใช้อยู่	使用中の会話ページ
+Tried Computers	已试过的电脑	คอมพิวเตอร์ที่ลองแล้ว	試したパソコン
 Parent Refresh Request	上级刷新请求	คำขอรีเฟรชหลัก	親の更新リクエスト
 Selected Account Set	所选账套	ชุดบัญชีที่เลือก	選択した会計データ
 Entered By	录入人	ผู้บันทึก	入力者

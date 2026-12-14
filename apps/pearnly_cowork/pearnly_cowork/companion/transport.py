@@ -232,7 +232,8 @@ def _peers(connection, device, request, now):
     for name, peer in credentials.pool_peers(connection, now).items():
         peers[name] = route_contracts.Peer(users=frozenset(peer.get('users') or ()), online=bool(peer.get('online')),
                                            payload_version=peer.get('payload_version'),
-                                           index_pending=peer.get('index_pending'), targets=peer.get('targets'))
+                                           index_pending=peer.get('index_pending'), targets=peer.get('targets'),
+                                           page=peer.get('page') or '')
     mine = peers.get(device) or route_contracts.Peer()
     if 'index_pending' in request:
         mine = mine._replace(index_pending=frozenset(request['index_pending']))
@@ -244,6 +245,34 @@ def _account(found):
     found = found or {}
     return route_contracts.Account(uid=found.get('uid') or '', last_writer=found.get('last_writer_device') or '',
                                    last_written_at=found.get('last_written_at'))
+
+
+def _origin(actor, peers):
+    """提交人此刻在用的那台 CC（发起的这台，`route_contracts.origin`）；读不出当认不出，不拖垮领单。"""
+    try:
+        from pearnly_core.assistant import attention
+
+        page = attention.last_device(actor) if actor else ''
+    except Exception:  # noqa: BLE001 — 缓存读不出只是这次不分先后
+        return ''
+    return route_contracts.origin(actor, page, peers)
+
+
+def _tried(head):
+    """这张单刚在哪台写失败过（回到排队、没写进去）：等账套（整本账套的事，换台也一样）不算；结果不明的不在排队里（钉回原电脑）。"""
+    reason = head.get('reason') or ''
+    if not head.get('written_by_device') or not reason or ack_rules.rests(reason):
+        return ()
+    return (head.written_by_device,)
+
+
+def _waited(head, clock):
+    """这张单可以领了多少秒（回到排队 / 建立那一刻起，库里 UTC）；读不出当很久（不让）。"""
+    at = head.get('updated_at') or head.get('created_at')
+    try:
+        return (clock - at).total_seconds()
+    except TypeError:
+        return float(route_contracts.PREFER_SECONDS)
 
 
 def _claim(credential, device, request, now):
@@ -280,7 +309,10 @@ def _claim(credential, device, request, now):
         # 旧件闸（主会话 11-17）：切换时刻（站点配置）之前排的件不替写，照旧只等提交人自己的电脑
         helper = stand_in if stand_in and stand_in != job.actor and route_contracts.stand_in_open(
             head.created_at, writer_rule.current()) else ''
-        decision = route_contracts.decide(device, job, reachers.get(key) or [], peers, account, clock, stand_in=helper)
+        # 发起的这台先写、这台刚写失败过先让给提交人别的在线电脑（用户 12-14，共用 `route_contracts.yields`，最多让 15 秒）
+        decision = route_contracts.decide(device, job, reachers.get(key) or [], peers, account, clock, stand_in=helper,
+                                          origin=_origin(job.actor, peers), tried=_tried(head),
+                                          waited=_waited(head, clock))
         if not decision.take and decision.reason != route_contracts.NEEDS_UPDATE:
             continue  # 黏在别的电脑上、要更新的 CC 桌面版在录入人的另一台电脑上：跳过，看下一份账套（不隔离）
         row = frappe.get_doc(ledger.RECORD, head.name)

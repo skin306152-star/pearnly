@@ -371,7 +371,7 @@ def _heads(keys, device, peer, moment=None, since=None):
         mine = f"({mine} OR (IFNULL(route_device, '') = '' AND creation >= %s))"
         args.append(since)
     rows = frappe.db.sql(f"""SELECT name, actor, book_key, payload_version, route_device, reason, lease_expires_at, source_doctype,
-        source_name, creation FROM `tab{JOB}`
+        source_name, creation, modified, last_device FROM `tab{JOB}`
         WHERE status = 'queued' AND book_key IN ({marks}) AND {mine} ORDER BY creation, name LIMIT {HEAD_SCAN}""",
                          tuple(args), as_dict=True)
     heads, seen = [], set(taken)
@@ -410,8 +410,11 @@ def _claim(context, request, moment):
         # 替这件写记谁：这台的登录人里此刻能替提交人写的（产品判），添加提交人的那位排前（Frappe 原生 User.owner，主会话 11-19）；
         # 旧件闸：切换时刻之前排的件不替（领单时再核一次）
         helper = _helper(me.users, head) if helping and head.actor not in (me.users or ()) and _open(head.creation) else ""  # loop-query: 每份账套一件排头（至多 MAX_HEADS），领到一件就返回
+        # 发起的这台先写、这台刚写失败过先让给提交人别的在线电脑（用户 12-14，共用 `route_contracts.yields`，最多让 15 秒）
         decision = route_contracts.decide(context.device, job, reachers.get(head.book_key) or [], peers,
-                                          route_contracts.Account(), moment, stand_in=helper)
+                                          route_contracts.Account(), moment, stand_in=helper,
+                                          origin=devices.origin(head.actor, peers), tried=_tried(head),
+                                          waited=_waited(head, moment))
         if not decision.take and decision.reason != route_contracts.NEEDS_UPDATE:
             continue
         try:
@@ -463,6 +466,24 @@ def _claim(context, request, moment):
 
 def _local_tz():
     return ZoneInfo(frappe.utils.get_system_timezone())
+
+
+def _tried(head) -> tuple:
+    """这件刚在哪台写失败过（普通失败回到排队、没写进去，`acknowledge`）：等账套（`ack_rules.rests`，整本账套的事，换台也一样）、
+    结果不明（钉回原电脑，防重写）不算。"""
+    reason = head.get("reason") or ""
+    if not head.get("last_device") or not reason or reason == LOST or ack_rules.rests(reason):
+        return ()
+    return (head.last_device,)
+
+
+def _waited(head, moment) -> float:
+    """这件可以领了多少秒（排队或回到排队那一刻起，库里 ``modified`` 是站点时区）：按 UTC 比 ``moment``。读不出当很久（不让）。"""
+    at = head.get("modified") or head.get("creation")
+    if not isinstance(at, datetime):
+        return float(route_contracts.PREFER_SECONDS)
+    at = at.replace(tzinfo=_local_tz()) if at.tzinfo is None else at
+    return (moment.replace(tzinfo=timezone.utc) - at.astimezone(timezone.utc)).total_seconds()
 
 
 def _since():

@@ -133,11 +133,12 @@ def leave(context: Context) -> dict:
 
 
 def record_report(context: Context, *, version=None, payload_version=None, offline=False, full=False, runner=None,
-                  targets=None, logins=None, users=None, link=None):
+                  targets=None, logins=None, users=None, link=None, page=None):
     """心跳报到：版本、最高载荷版本、索引重建程序在不在 / 能不能跑、能代录到哪些目标（ADR-026；旧版不报，保留上次）、
     这台电脑上已授权了哪些 MR.ERP 连接（只有连接号，ADR-026 第 7 条；旧版不报，保留上次）、
     最近报到时间（报离线就清掉，马上算离线）；收到整份名单就不再要求整份重报；经哪台电脑连上来（云端 Express 的来源标记，
-    `wire.link_contracts`；只给界面显示，旧版不报保留上次，认不出的不改）。"""
+    `wire.link_contracts`；只给界面显示，旧版不报保留上次，认不出的不改）；这台 CC 窗口里对话页的页面编号（``attention_device``，
+    认出「发起的这台」用，用户 12-14；旧版不报保留上次）。"""
     doc = frappe.get_doc(DEVICE, context.device, for_update=True)
     values = {"last_seen_at": None if offline else now()}
     if isinstance(version, str) and version.strip() and len(version.strip()) <= 20:
@@ -159,6 +160,9 @@ def record_report(context: Context, *, version=None, payload_version=None, offli
     linked = link_contracts.stored(link)
     if linked is not None and not offline:
         values.update(linked)
+    shown = route_contracts.stored_page(page)
+    if shown is not None:
+        values["page_device"] = "" if offline else shown
     if full:
         values["full_report_due"] = 0
     doc.update(values)
@@ -200,12 +204,27 @@ def peers() -> dict:
     moment = now()
     rows = frappe.get_all(DEVICE, filters={"retired_at": ["is", "not set"]},
                           fields=["name", "signed_in_users", "last_seen_at", "max_payload_version", "token_digest",
-                                  "operator_targets"])
+                                  "operator_targets", "page_device"])
     return {row.name: route_contracts.Peer(users=frozenset(contracts.users(row.signed_in_users)),
                                            online=bool(row.token_digest) and contracts.online(row.last_seen_at, moment),
                                            payload_version=row.max_payload_version or None,
-                                           targets=route_contracts.targets_of(row.operator_targets))
+                                           targets=route_contracts.targets_of(row.operator_targets),
+                                           page=row.page_device or "")
             for row in rows}
+
+
+def origin(actor, peers_now=None) -> str:
+    """``actor`` 此刻在用的那台 CC 桌面版（发起的这台，用户 12-14）：他最后在用的对话页（`assistant.attention.last_device`）开在
+    哪台的窗口里；认不出回空串（浏览器 / 手机 / LINE 发起、那台还没报过页面编号）。读不出不拖垮分派，当认不出。"""
+    if not actor:
+        return ""
+    try:
+        from pearnly_core.assistant import attention
+
+        page = attention.last_device(actor)
+    except Exception:  # noqa: BLE001 — 缓存读不出只是这次不分先后
+        return ""
+    return route_contracts.origin(actor, page, peers() if peers_now is None else peers_now)
 
 
 def version_of(device) -> str:

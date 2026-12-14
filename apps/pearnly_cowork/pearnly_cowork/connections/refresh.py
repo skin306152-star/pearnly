@@ -24,6 +24,7 @@ from uuid import uuid4
 import frappe
 from frappe import _
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
+from pearnly_core.cc_desktop.wire import route_contracts
 from . import access, model, pool, state
 
 LEASE_SECONDS = 900
@@ -154,8 +155,55 @@ def expire(doc, now, *, credential_id=None, token_generation=None, device=None):
                     fail(doc, row, 'ERR_REFRESH_LEASE_EXPIRED', now)  # that computer keeps its previous reach
                 elif row.started_at and row.requested_at > row.started_at:
                     _requeue(doc, row)
-                else:
+                elif not _retry_elsewhere(doc, row):  # 领了超时：先换一台没试过的接着读（用户 12-14）
                     fail(doc, row, 'ERR_REFRESH_LEASE_EXPIRED', now)
+
+
+def _peers(doc):
+    """池里各台电脑此刻（`pool.presence`）→ ``{设备: route_contracts.Peer}``（只取分先后要用的几项）。"""
+    return {name: route_contracts.Peer(users=frozenset((peer or {}).get('users') or ()),
+                                       online=bool((peer or {}).get('online')), page=(peer or {}).get('page') or '')
+            for name, peer in (pool.presence(doc.name) or {}).items()}
+
+
+def _able(doc, row, presence):
+    """能读这份账套的电脑：够得到它、CC 桌面版读得了任一份账套（`reads_any_account_set`）。"""
+    return [name for name in pool.reachers(doc.name, row.account_set_key)
+            if name in presence and reads_any_account_set((presence.get(name) or {}).get('version'))]
+
+
+def _retry_elsewhere(doc, row):
+    """按账套读的这一件：领走它的电脑读失败 / 读回空科目表 / 领了超时，还有没试过、在线、能读的电脑就记下这台、回到排队给别的
+    电脑（回 True）；都试过了回 False（照旧按失败收尾，主档状态照「读不到」说）。整目录读（各台各读一份）不走这里。"""
+    if row.scope_kind != 'account_set' or row.get('parent_request') or not row.get('lease_device'):
+        return False
+    tried = route_contracts.tried_of(row.get('tried_devices')) | {row.lease_device}
+    presence = pool.presence(doc.name) or {}
+    able = _able(doc, row, presence)
+    online = {name: route_contracts.Peer(online=bool((presence.get(name) or {}).get('online'))) for name in able}
+    if not route_contracts.next_try(able, tried, online):
+        return False
+    row.tried_devices = route_contracts.with_tried(row.get('tried_devices'), row.lease_device)
+    _requeue(doc, row)
+    return True
+
+
+def _yields(doc, row, member, now, peers):
+    """来领的这台先让一让（用户 12-14，共用 `route_contracts.yields`）：要这份账套资料的人此刻在用的那台 CC 在线、也能读，先给它；
+    这件排了 15 秒还没人领就谁来谁读。"""
+    presence = pool.presence(doc.name) or {}
+    better = [name for name in _able(doc, row, presence)
+              if name != member.device and (presence.get(name) or {}).get('online')]
+    try:
+        from pearnly_core.assistant import attention
+
+        page = attention.last_device(row.actor) if row.actor else ''
+    except Exception:  # noqa: BLE001 — 缓存读不出只是这次不分先后
+        page = ''
+    waited = (now - row.requested_at).total_seconds() if row.requested_at else float(route_contracts.PREFER_SECONDS)
+    return bool(route_contracts.yields(member.device, origin=route_contracts.origin(row.actor, page, peers),
+                                       tried=route_contracts.tried_of(row.get('tried_devices')), better=better,
+                                       waited=waited))
 
 
 def supersede(doc, row, now):
@@ -224,6 +272,8 @@ def finish(doc, row, *, revision=None, error=None, now):
         return
     if row.requested_at > row.started_at:
         _requeue(doc, row)
+    elif error and _retry_elsewhere(doc, row):
+        pass  # 这台读失败 / 读回空科目表：换一台没试过、在线、够得到的电脑接着读（用户 12-14），不把整本账套判成读不到
     elif error:
         fail(doc, row, str(error), now)
     elif revision is not None:
@@ -281,7 +331,7 @@ def lease(doc, member, selected, credential_id, token_generation, now):
     mine = pool.local_paths(doc.name, member.device)
     selected = pool.canonical(doc.name, member.device, selected) if selected else ""
     capable = reads_any_account_set(member.version)
-    found = []
+    found, peers = [], None
     for row in rows:
         if row.adapter != 'express' or row.get('parent_request'):
             continue
@@ -295,6 +345,11 @@ def lease(doc, member, selected, credential_id, token_generation, now):
             continue
         if row.status != 'requested':
             continue
+        if member.device in route_contracts.tried_of(row.get('tried_devices')):
+            continue  # 这台读过这份、失败或读回空：给别的电脑（用户 12-14）
+        peers = _peers(doc) if peers is None else peers
+        if _yields(doc, row, member, now, peers):
+            continue  # 发起的这台在线、也能读：先给它（最多让 15 秒）
         if row.account_set_key == selected:
             found.append((1, row))
             continue
