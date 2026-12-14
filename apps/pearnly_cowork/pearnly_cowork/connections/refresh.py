@@ -188,10 +188,23 @@ def _retry_elsewhere(doc, row):
     return True
 
 
-def _yields(doc, row, member, now, peers):
+def _skip(doc, row, member, now, peers):
+    """这台此刻先不领这份（用户 12-14）：它读过这份、失败或读回空，而还有没试过、在线、能读的电脑（没有了它再来，不让这份一直挂着）；
+    或者发起的这台在线、也能读，先让给它（最多 15 秒）。"""
+    presence = pool.presence(doc.name) or {}
+    tried = route_contracts.tried_of(row.get('tried_devices'))
+    if member.device in tried:
+        able = _able(doc, row, presence)
+        online = {name: route_contracts.Peer(online=bool((presence.get(name) or {}).get('online'))) for name in able}
+        if route_contracts.next_try(able, tried, online):
+            return True
+    return _yields(doc, row, member, now, peers, presence)
+
+
+def _yields(doc, row, member, now, peers, presence=None):
     """来领的这台先让一让（用户 12-14，共用 `route_contracts.yields`）：要这份账套资料的人此刻在用的那台 CC 在线、也能读，先给它；
     这件排了 15 秒还没人领就谁来谁读。"""
-    presence = pool.presence(doc.name) or {}
+    presence = (pool.presence(doc.name) or {}) if presence is None else presence
     better = [name for name in _able(doc, row, presence)
               if name != member.device and (presence.get(name) or {}).get('online')]
     try:
@@ -345,13 +358,10 @@ def lease(doc, member, selected, credential_id, token_generation, now):
             continue
         if row.status != 'requested':
             continue
-        if member.device in route_contracts.tried_of(row.get('tried_devices')):
-            continue  # 这台读过这份、失败或读回空：给别的电脑（用户 12-14）
-        peers = _peers(doc) if peers is None else peers
-        if _yields(doc, row, member, now, peers):
-            continue  # 发起的这台在线、也能读：先给它（最多让 15 秒）
         if row.account_set_key == selected:
-            found.append((1, row))
+            peers = _peers(doc) if peers is None else peers
+            if not _skip(doc, row, member, now, peers):
+                found.append((1, row))
             continue
         if not capable:
             continue
@@ -361,6 +371,9 @@ def lease(doc, member, selected, credential_id, token_generation, now):
                 fail(doc, row, 'ERR_ACCOUNT_SET_UNAVAILABLE', now)
             continue  # no directory yet: the endpoint read comes first, then this one
         if member.device not in reachers:
+            continue
+        peers = _peers(doc) if peers is None else peers
+        if _skip(doc, row, member, now, peers):
             continue
         found.append((2, row))
     if not found:

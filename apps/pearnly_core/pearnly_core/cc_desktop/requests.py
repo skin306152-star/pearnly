@@ -261,9 +261,9 @@ def lease_next(context, body):
         if not contracts.shared(candidate.kind) and not route_contracts.serves(users, candidate.actor):
             continue
         tried = route_contracts.tried_of(candidate.tried_devices)
-        if context.device in tried:
-            continue  # 这台读过这件、失败了（或交回的不能用）：给别的电脑
         peers = devices.peers() if peers is None else peers
+        if context.device in tried and untried(candidate.kind, candidate.book_key, candidate.actor, tried, peers):  # loop-query: 一次领取至多 LEASE_SCAN 件，试过的通常一两件
+            continue  # 这台读过这件、失败了（或交回的不能用），还有没试过的在线电脑：给它们；没有了这台再来
         if _yields(context.device, candidate, tried, peers, moment):
             continue
         if not contracts.supports(wanted["version"], contracts.minimum(candidate.kind, _params_of(candidate.params))):
@@ -286,6 +286,9 @@ def _yields(device, candidate, tried, peers, moment) -> bool:
     peers = {**peers, device: (peers.get(device) or route_contracts.Peer())._replace(online=True)}
     better = [name for name in _candidates(candidate.kind, candidate.book_key, candidate.actor, peers)  # loop-query: 一次领取至多 LEASE_SCAN 件，通常一两件
               if name != device and (peers.get(name) or route_contracts.Peer()).online]
+    need = contracts.minimum(candidate.kind, _params_of(candidate.params))
+    versions = devices.versions_of(better)  # loop-query: 同上
+    better = [name for name in better if contracts.supports(versions.get(name, ""), need)]  # 太旧领不了这件的不让
     at = candidate.requested_at
     waited = (moment - at).total_seconds() if at else float(route_contracts.PREFER_SECONDS)
     return bool(route_contracts.yields(device, origin=devices.origin(candidate.actor, peers), tried=tried, better=better,
@@ -347,7 +350,7 @@ def complete(context, body):
             or doc.lease_device != context.device or not doc.lease_expires_at or doc.lease_expires_at <= moment):
         raise contracts.ContractError("companion.on_demand_stale")
     if not data["ok"]:
-        if _retry_elsewhere(doc, moment):
+        if data["code"] not in contracts.SAME_EVERYWHERE and _retry_elsewhere(doc, moment):
             return {"status": "failed"}  # 这台读失败：换一台没试过的电脑接着读（用户 12-14），这台照常收尾
         _close(doc, "failed", data["code"], moment)
         _wake(doc)

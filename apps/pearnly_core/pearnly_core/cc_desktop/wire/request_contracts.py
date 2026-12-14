@@ -58,6 +58,8 @@ LOCATION_KEYS = ("account_set", "account_root")
 # 电脑上登录过 CC，非共享种类不会有电脑领）
 # express_ar_open：一本账套全部未收清的发票（收款单 RE 的快照，ERP 后台发起）
 SHARED_KINDS = ("account_history", "express_masters", "express_marks", "express_ar_open")
+# 电脑报的这几种失败换哪台都一样（参数、大小、位置本身不对），不换台重读（用户 12-14 的「失败换台」只对跟电脑有关的失败）
+SAME_EVERYWHERE = ("params_invalid", "too_large", "path_invalid", "type_not_allowed", "outside_root")
 # 哪种连接的电脑能做哪几种：Express 的电脑都能做；MR.ERP 的小助手成员只读文件夹。
 ADAPTER_KINDS = {"express": KINDS, "mrerp": FOLDER_KINDS + LOG_KINDS}
 STATUSES = ("requested", "leased", "done", "failed", "expired")

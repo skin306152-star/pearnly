@@ -384,12 +384,17 @@ def _expire(connection, now):
             _close(row, "expired", code, now)
 
 
-def _able(connection, kind, actor, account_key, peers):
-    """能做这件读账套请求的电脑：够得到它的；回读这类属于发起人的只算他登录过 CC 的（替读另由 :func:`_turns` 判）。"""
+def _able(connection, kind, actor, account_key, peers, tried=()):
+    """能做这件读账套请求的电脑：够得到它的；回读这类属于发起人的先算他登录过 CC 的，他的一台都不在线时再算公司里能替他读的
+    （11-17，同 :func:`_turns` 的替读，`connections.pool.stand_ins`）；``tried``（试过的）不算「在线的他自己的」。"""
     found = account_pool.reachers(connection, account_key)
     if contracts.shared(kind):
         return [name for name in found if name in peers]
-    return [name for name in found if serves((peers.get(name) or {}).get("users"), actor)]
+    own = [name for name in found if serves((peers.get(name) or {}).get("users"), actor)]
+    if any((peers.get(name) or {}).get("online") and name not in tried for name in own):
+        return own
+    doc = frappe.get_doc(CONNECTION, connection)
+    return own + sorted(account_pool.stand_ins(doc, account_key, actor, peers=peers, readable=True))
 
 
 def _retry_elsewhere(row, now) -> bool:
@@ -399,7 +404,7 @@ def _retry_elsewhere(row, now) -> bool:
         return False
     tried = route_contracts.tried_of(row.get("tried_devices")) | {row.lease_device}
     peers = credentials.pool_peers(row.connection)
-    able = _able(row.connection, row.kind, row.actor, row.account_key, peers)
+    able = _able(row.connection, row.kind, row.actor, row.account_key, peers, tried)
     online = {name: route_contracts.Peer(online=bool((peers.get(name) or {}).get("online"))) for name in able}
     if not route_contracts.next_try(able, tried, online):
         return False
@@ -412,11 +417,21 @@ def _retry_elsewhere(row, now) -> bool:
     return True
 
 
+def _untried(connection, row, tried, peers) -> bool:
+    """这件还有没有没试过、此刻在线、能做的电脑。"""
+    able = _able(connection, row.kind, row.actor, row.account_key, peers, tried)  # loop-query: 一次领取至多 LEASE_SCAN 件，试过的通常一两件
+    online = {name: route_contracts.Peer(online=bool((peers.get(name) or {}).get("online"))) for name in able}
+    return route_contracts.next_try(able, tried, online)
+
+
 def _yields(connection, device, row, peers, now) -> bool:
     """来领的这台先让一让（用户 12-14，共用 `route_contracts.yields`）：发起人此刻在用的那台 CC 在线、也能读这件，先给它；
     这件可以领了 15 秒还没人领就谁来谁读。"""
-    better = [name for name in _able(connection, row.kind, row.actor, row.account_key, peers)  # loop-query: 一次领取至多 LEASE_SCAN 件
-              if name != device and (peers.get(name) or {}).get("online")]
+    better = [name for name in _able(connection, row.kind, row.actor, row.account_key, peers,  # loop-query: 一次领取至多 LEASE_SCAN 件
+                                     route_contracts.tried_of(row.get("tried_devices")))
+              if name != device and (peers.get(name) or {}).get("online")
+              and contracts.supports((peers.get(name) or {}).get("version") or "",
+                                     contracts.minimum(row.kind, _json(row.get("params_json"))))]  # 太旧领不了的不让
     at = _at(row.requested_at)
     waited = (now - at).total_seconds() if at else float(route_contracts.PREFER_SECONDS)
     shaped = {name: route_contracts.Peer(users=frozenset((peer or {}).get("users") or ()), online=bool((peer or {}).get("online")),
@@ -471,8 +486,9 @@ def _turns(connection, device, rows):
     for row in rows:
         if row.account_key not in mine:
             continue
-        if device in route_contracts.tried_of(row.get("tried_devices")):
-            continue  # 这台读过这件、失败了：给别的电脑（用户 12-14）
+        tried = route_contracts.tried_of(row.get("tried_devices"))
+        if device in tried and _untried(connection, row, tried, peers):
+            continue  # 这台读过这件、失败了，还有没试过的在线电脑：给它们（用户 12-14）；没有了这台再来
         if _yields(connection, device, row, peers, now):
             continue  # 发起的这台在线、也能读：先给它（最多让 15 秒）
         if contracts.shared(row.kind) or serves(users, row.actor):
@@ -482,8 +498,8 @@ def _turns(connection, device, rows):
             continue  # 旧件闸（主会话 11-17）：切换时刻之前建的请求不替读
         helper = account_pool.stand_in_user(doc, users, row.actor)  # loop-query: 一次扫描最多 LEASE_SCAN 件
         others = [name for name in account_pool.reachers(connection, row.account_key)  # loop-query: 同上
-                  if name != device and serves((peers.get(name) or {}).get("users"), row.actor)
-                  and (peers.get(name) or {}).get("online")]
+                  if name != device and name not in tried and serves((peers.get(name) or {}).get("users"), row.actor)
+                  and (peers.get(name) or {}).get("online")]  # 他自己试过、读失败的那台不算（用户 12-14：换下一台）
         if helper and not others:
             found[row.name] = (mine[row.account_key], helper)
     return found
@@ -504,7 +520,7 @@ def lease_next(context, body) -> dict:
     # 后面定向给它的取文件要等那批过期，第 4 批审查 L1），归不归它再按 `_turns` 看。先不加锁挑，再锁挑中的那一件
     reach = sorted(account_pool.readable_keys(context.connection, device))
     books = f"OR account_key IN ({', '.join(['%s'] * len(reach))})" if reach else ""
-    rows = frappe.db.sql(f"""SELECT name, kind, actor, account_key, requested_at, tried_devices FROM `tab{REQUEST}`
+    rows = frappe.db.sql(f"""SELECT name, kind, actor, account_key, requested_at, tried_devices, params_json FROM `tab{REQUEST}`
         WHERE connection = %s AND status = 'requested' AND kind IN ({marks}) AND IFNULL(target_device, '') IN (%s, '')
         AND (IFNULL(account_key, '') = '' {books})
         ORDER BY requested_at, name LIMIT {LEASE_SCAN}""", (context.connection, *kinds, device, *reach), as_dict=True)
@@ -547,7 +563,7 @@ def complete(context, body) -> dict:
         # 不是这台电脑领的、已经交过、超时被收回：这件不用再交了
         raise contracts.ContractError("companion.on_demand_stale")
     if not data["ok"]:
-        if not _retry_elsewhere(row, now):  # 这台读失败：换一台没试过的电脑接着读（用户 12-14），都试过才按失败收尾
+        if data["code"] in contracts.SAME_EVERYWHERE or not _retry_elsewhere(row, now):  # 这台读失败：换一台没试过的电脑接着读（用户 12-14），都试过才按失败收尾
             _close(row, "failed", data["code"], now)
         return {"status": "failed"}
     received = int(row.received_bytes or 0)

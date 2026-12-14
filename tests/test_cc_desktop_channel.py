@@ -1105,6 +1105,27 @@ class DeviceRouting(Base):
         self.assertEqual((done["status"], done["code"]), ("failed", "account_set_unreadable"))  # 全部试过：照实停
         self.assertEqual(done["tried"], sorted([self.here.device, self.mine.device]))
 
+    def test_a_computer_that_failed_reads_again_once_no_untried_one_is_online(self):
+        # 审查第 1、2 条：换给的电脑都不在线时，读坏过的这台再来，不让这件挂到过期、丢掉真原因
+        _key, made = self.masters()
+        item = self.take(self.here)
+        requests.complete(self.here, {"request": item["id"], "handle": item["handle"], "ok": False,
+                                      "code": "account_unreadable"})
+        self.offline(self.mine)
+        self.offline(self.colleague)
+        again = self.take(self.here)
+        self.assertEqual(again["id"], made)
+        requests.complete(self.here, {"request": again["id"], "handle": again["handle"], "ok": False,
+                                      "code": "account_unreadable"})
+        self.assertEqual((requests.status(made)["status"], requests.status(made)["code"]), ("failed", "account_unreadable"))
+
+    def test_a_failure_that_is_the_same_on_every_computer_is_not_retried(self):
+        _key, made = self.masters()
+        item = self.take(self.here)
+        requests.complete(self.here, {"request": item["id"], "handle": item["handle"], "ok": False,
+                                      "code": "params_invalid"})
+        self.assertEqual((requests.status(made)["status"], requests.status(made)["code"]), ("failed", "params_invalid"))
+
     def test_a_read_whose_computer_went_quiet_moves_on_after_its_lease(self):
         _key, made = self.masters()
         self.take(self.here)

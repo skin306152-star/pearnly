@@ -749,7 +749,7 @@ class DeviceRoutingTests(unittest.TestCase):
             return self.service.lease_next(_machine(credential=credential),
                                            {"version": "1.12.27", "kinds": list(kinds)})["request"]
 
-    def fail(self, credential, leased, code="account_set_unreadable"):
+    def failed(self, credential, leased, code="account_set_unreadable"):
         with mock.patch.dict(sys.modules, self.modules):
             return self.service.complete(_machine(credential=credential), {"request": leased["id"],
                                                                          "handle": leased["handle"], "ok": False,
@@ -774,24 +774,42 @@ class DeviceRoutingTests(unittest.TestCase):
         self.clock.now += timedelta(seconds=route.PREFER_SECONDS)
         self.assertEqual(self.lease("CRED-4", ("express_read",))["id"], later)  # 那台一直没来：不再让
 
-    def test_a_failed_readback_moves_to_his_other_computer_and_stops_when_his_are_all_tried(self):
+    def test_a_failed_readback_moves_to_his_other_computer_then_a_stand_in_and_stops_when_all_are_tried(self):
         made = self.readback()
         first = self.lease("CRED-1")
-        self.assertEqual(self.fail("CRED-1", first), {"status": "failed"})
+        self.assertEqual(self.failed("CRED-1", first), {"status": "failed"})
         row = self.db.rows[made]
         self.assertEqual((row.status, json.loads(row.tried_devices)), ("requested", ["PC1"]))
-        self.assertIsNone(self.lease("CRED-1"))   # 失败过的这台不再领
+        self.assertIsNone(self.lease("CRED-1"))   # 失败过的这台不再领（还有没试过的在线）
+        self.assertIsNone(self.lease("CRED-2"))   # 他另一台在线：同事不替
         second = self.lease("CRED-4")
         self.assertEqual(second["id"], made)
-        self.fail("CRED-4", second)
+        self.failed("CRED-4", second)
+        third = self.lease("CRED-2")              # 他名下的都试过：公司里能替他读的接着读（11-17 第 3 步）
+        self.assertEqual(third["id"], made)
+        self.failed("CRED-2", third)
         self.assertEqual((self.db.rows[made].status, self.db.rows[made].error_code), ("failed", "account_set_unreadable"))
+
+    def test_a_readback_moves_to_a_colleague_that_may_stand_in_when_none_of_his_is_left(self):
+        # 审查第 3 条：他名下的都试过 / 不在线，公司里能替他读的同事电脑接着读（11-17 第 3 步）
+        made = self.readback()
+        self.pool.peers["C1"]["PC4"]["online"] = False
+        self.failed("CRED-1", self.lease("CRED-1"))
+        self.assertEqual(self.db.rows[made].status, "requested")
+        self.assertEqual(self.lease("CRED-2")["id"], made)
+        self.assertEqual(self.db.rows[made].reader, "other@x.com")
+
+    def test_a_failure_that_is_the_same_on_every_computer_is_not_retried(self):
+        made = self.readback()
+        self.failed("CRED-1", self.lease("CRED-1"), code="params_invalid")
+        self.assertEqual((self.db.rows[made].status, self.db.rows[made].error_code), ("failed", "params_invalid"))
 
     def test_a_shared_read_moves_to_a_colleagues_computer_after_his_fail(self):
         params = {"account_set": self.KEY, "account_root": "", "since": "2025-12-01"}
         made = self.service.create("account_history", "C1", params, "account_history:k1", account_key=self.KEY)["request"]
         self.assertIsNone(self.lease("CRED-2"))   # 公共资料也先让给他在用的这台
         first = self.lease("CRED-1")
-        self.fail("CRED-1", first)
+        self.failed("CRED-1", first)
         self.pool.peers["C1"]["PC4"]["online"] = False
         self.assertEqual(self.lease("CRED-2")["id"], made)
 

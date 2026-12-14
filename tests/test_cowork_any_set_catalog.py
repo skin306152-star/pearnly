@@ -339,6 +339,18 @@ class DeviceRouting(unittest.TestCase):
                   catalog={"products": [], "customers": [], "departments": []})
         self.assertEqual(self.ask()["state"], "ready")
 
+    def test_a_computer_that_failed_takes_it_again_once_the_untried_one_is_gone(self):
+        # 审查第 1 条：换给的那台关机了，读坏过的这台不能永远跳过、让这份一直挂在「正在读」
+        self.ask()
+        self.beat(self.a, refresh=self.lease(self.a), error="ERR_TARGET_CATALOG_SCAN_FAILED")
+        self.assertIsNone(self.lease(self.a))
+        fake.PRESENCE["CONN"]["CCD-B"] = {**fake.PRESENCE["CONN"]["CCD-B"], "online": False}
+        again = self.lease(self.a)
+        self.assertEqual(again["account_set_key"], KEYS["DEMO02"])
+        self.beat(self.a, refresh=again, error="ERR_TARGET_CATALOG_SCAN_FAILED")
+        found = self.ask()
+        self.assertEqual((found["state"], found["error_code"]), ("failed", "ERR_TARGET_CATALOG_SCAN_FAILED"))
+
     def test_when_every_computer_failed_it_says_so(self):
         self.ask()
         self.beat(self.a, refresh=self.lease(self.a), error="ERR_TARGET_CATALOG_SCAN_FAILED")
