@@ -311,5 +311,16 @@ class CoworkOwnCompany(unittest.TestCase):
         self.assertEqual(sale["seller_name"], OWN_NAME)
 
 
+
+class BranchName(unittest.TestCase):
+    """分店原文里的名称部分（ERP 采购单「分支机构名称」，主会话 12-14 定）：去掉分店字样与打头的号码，地名里的数字留着。"""
+
+    def test_wordings(self):
+        cases = {"02161 คลองสาม(ธัญบุรี)": "คลองสาม(ธัญบุรี)", "สาขา-ซอยประชุม": "ซอยประชุม", "สาขา 001": "", "สำนักงานใหญ่": "",
+                 "สาขาที่ 00018": "", "Branch 2 Rama 9": "Rama 9", "สาขา-พระราม 2": "พระราม 2", "": "", None: ""}
+        for text, name in cases.items():
+            self.assertEqual(pp.branch_name(text), name, text)
+
+
 if __name__ == "__main__":
     unittest.main()

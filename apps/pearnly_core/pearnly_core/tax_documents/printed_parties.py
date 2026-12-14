@@ -51,6 +51,19 @@ def names_head_office(name) -> bool:
     return any(word in folded for word in _NAME_HEAD_OFFICE_WORDS)
 
 
+_BRANCH_LABEL = re.compile(r"สาขาที่|สาขา|branch\s*no\.?|branch|no\.|#", re.IGNORECASE)
+
+
+def branch_name(text) -> str:
+    """分店原文里的名称部分（「02161 คลองสาม(ธัญบุรี)」→「คลองสาม(ธัญบุรี)」、「สาขา-ซอยประชุม」→「ซอยประชุม」）：去掉分店字样与号码；
+    总公司、只有号码的给空。ERP 采购单「分支机构名称」用（主会话 12-14 定）。"""
+    raw = str(text or "").strip()
+    if not raw or any(word in raw.casefold().replace(" ", "") for word in _NAME_HEAD_OFFICE_WORDS):
+        return ""
+    rest = re.sub(r"^[\s\-:.,/]*\d+", " ", _BRANCH_LABEL.sub(" ", raw))  # 只去打头的分店号；地名里的数字（พระราม 2）留着
+    return " ".join(rest.strip(" -:.,/").split()).strip(" -:.,/")
+
+
 _NOISE = re.compile(r"[\s,%฿]")  # 千分位、百分号、泰铢符号（模型会把空行的折扣率写成「0.00%」，12-14 实测）
 
 
@@ -122,5 +135,5 @@ def settle(doc, own_tax=None, own_name=None):
     return out
 
 
-__all__ = ["HEAD_OFFICE", "HEAD_OFFICE_WORDS", "blank_line", "branch_number", "fields_without_blank_lines", "names_head_office",
+__all__ = ["HEAD_OFFICE", "HEAD_OFFICE_WORDS", "blank_line", "branch_name", "branch_number", "fields_without_blank_lines", "names_head_office",
            "settle", "without_blank_lines"]

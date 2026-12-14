@@ -319,6 +319,13 @@ class Erp(unittest.TestCase):
         self.assertEqual((sales["seller_tax_id"], sales["buyer_type"]), (GOOD_TAX, "company"))
         self.assertNotIn("supplier_name", sales)
 
+    def test_printed_branch_wording_goes_to_the_branch_name(self):
+        """票面分店原文里的名称进采购单已有的「分支机构名称」（主会话 12-14 定）；总公司、只有号码的不填。"""
+        from pearnly_erp_portal.recognition import claude
+        for text, name in (("02161 คลองสาม", "คลองสาม"), ("สำนักงานใหญ่", None), ("สาขาที่ 00018", None)):
+            read = voucher(dict(doc(), seller_branch_text=text))
+            self.assertEqual(claude.to_raw(read, read["documents"][0], "purchase").get("supplier_branch_name"), name, text)
+
     def test_non_purchase_kinds_are_not_documents(self):
         from pearnly_erp_portal.recognition import claude
         for kind in ("statement", "transfer_slip", "other_non_invoice"):
