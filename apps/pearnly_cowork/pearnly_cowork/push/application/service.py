@@ -528,10 +528,14 @@ def _forget_several(connection, account_set, fields, direction, config, company)
     side = "buyer" if direction == "sales" else "seller"
     if len(choice_rules.several_party_rows(config, direction, fields.get(f"{side}_tax"))) < 2:
         return
-    choice_store.forget_several(connection, account_set, config)
-    if company and company.get("company"):
-        for path in frappe.get_hooks("cowork_push_company_rules_several") or []:
-            frappe.get_attr(path)(company["company"], company.get("branch") or "", config, connection, account_set)
+    try:
+        choice_store.forget_several(connection, account_set, config)
+        if company and company.get("company"):
+            for path in frappe.get_hooks("cowork_push_company_rules_several") or []:
+                frappe.get_attr(path)(company["company"], company.get("branch") or "", config, connection, account_set)
+    except Exception:  # noqa: BLE001 — 删旧记录失败不挡这一张（判定本来就不用它们），主档读回、迁移补丁还会删
+        frappe.log_error(title="Cowork several parties cleanup failed", message=frappe.get_traceback()[-1500:])
+        frappe.clear_messages()
 
 
 def _refused(doc) -> str:
