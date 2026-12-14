@@ -383,7 +383,7 @@ name = "识别（ocr / claude_ocr / 原件）"
 paths = ["apps/pearnly_core/pearnly_core/ocr.py", "apps/pearnly_core/pearnly_core/ocr_models/**", "apps/pearnly_core/pearnly_core/ocr_record.py", "apps/pearnly_core/pearnly_core/claude_ocr/**", "apps/pearnly_core/pearnly_core/originals/**"]
 markers = ["pearnly_core.ocr", "pearnly_core import ocr", "import billing_client, ocr", "pearnly_core.claude_ocr", "pearnly_core import claude_ocr", "pearnly_core.originals", "pearnly_core import originals"]
 search = ["apps/**/*.py", "apps/**/*.html", "infrastructure/**/*.py", "infrastructure/**/*.yml"]
-entries = ["erp.ocr", "cowork.ocr", "dms.ocr.id-card", "shared.originals.download", "shared.ocr.pipeline", "erp.stock-count.upload", "erp.stock-in.attach", "erp.stock-out.attach", "erp.cc.troubleshooting", "cc.assistant", "cc.operator.page", "cc.desktop.requests", "cowork.line.chat", "erp.collection.server"]
+entries = ["erp.ocr", "cowork.ocr", "dms.ocr.id-card", "shared.originals.download", "shared.ocr.pipeline", "shared.claude-ocr.segments", "erp.stock-count.upload", "erp.stock-in.attach", "erp.stock-out.attach", "erp.cc.troubleshooting", "cc.assistant", "cc.operator.page", "cc.desktop.requests", "cowork.line.chat", "erp.collection.server"]
 not_entries = { "apps/pearnly_core/pearnly_core/assistant/engines/anthropic_managed_agents.py" = "只用 originals.local_file 把磁盘上的附件以文件句柄交引擎（ADR-028 第 2 步），入口见 cc.assistant", "apps/pearnly_cowork/pearnly_cowork/companion/request_service.py" = "只用 originals.local_file 回文件夹取来的那份磁盘文件（ADR-028 第 2 步），入口见 cc.desktop.requests", "infrastructure/production/provision-agent.py" = "只在注释里指向 originals.rules 的上传上限（宿主机脚本不导入应用代码，写同一个数，tests/test_upload_limits.py 核对）；租户站 nginx 请求体上限，由 test_upload_limits 与 scripts/production/test-provision-agent.py 守住", "apps/pearnly_core/pearnly_core/desk/upload.py" = "只把 originals.rules.UPLOAD_MAX_BYTES 写进启动信息 pearnly_upload_max_bytes（ERP 网页上传框、Cowork 413 提示读它，12-03 统一），不碰识别与原件；由 test_upload_limits 守住", "infrastructure/testenv/finish-start.py" = "只调 originals.upload_limits.bench_values 往测试机 bench 配置写请求体上限（同线上激活），不碰识别与原件；由 test_upload_limits 守住", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/stock_guide.py" = "库存四单引导只用 originals.registered.put 把对话里交的附件存成登记 File，原件 id 取网页上传同一个公开入口 recognition.originals.original_id（同网页库存单附件经服务器上传 recognition.originals.upload），不识别；入口随引导接线登记为 erp.cc.guide.stock-entries，由 test_erp_stock_entry_guide 守住" }
 
 [[part]]
@@ -2253,6 +2253,15 @@ steps = "金标回放基准：scripts/claude-ocr/gate.py --replay 新旧策略 +
 expect = "「原来对、改后错」为 0；升级率与每页成本照实记进任务记录；上传照常排队、识别、记录"
 check = "manual"
 files = ["apps/pearnly_core/pearnly_core/claude_ocr/consistency.py"]
+
+[[entry]]
+id = "shared.claude-ocr.segments"
+product = "共用"
+where = "Claude 识别长文件 / 多页文件按段读（每段几页、读法不采信时缩段重读、逐页对账，没读到的页进 pages_unread）"
+steps = "离线：tests/test_claude_ocr_segments.py（截断只回第一页、多票页、跨页续页、真空白页、单段密集文件、页数预算、逐页对账）；金标回放 scripts/claude-ocr/gate.py --replay 新旧逐格比；部署前 Cowork 录入工作台上传一份每页多张、超过 8 页的扫描件（付费小样本），张数对上、没有页落空"
+expect = "回放逐格不变（「原来对、改后错」为 0）；多票页长文件每张都读出，读不出的页标「读不出」（ERP 整份拒收），不静默丢页；费用与耗时照实记进任务记录"
+check = "manual"
+files = ["apps/pearnly_core/pearnly_core/claude_ocr/segments.py"]
 
 [[entry]]
 id = "shared.claude-ocr.line-fill"

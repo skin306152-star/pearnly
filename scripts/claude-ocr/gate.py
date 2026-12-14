@@ -306,7 +306,23 @@ def invoice_sets():
             "sm": [(p.stem, p) for p in sorted((CORPUS / "sm/raw").iterdir())],
             "ex": [(k, express[k]) for k in listing if k in express],
             # 生产上漏过自检的真实原件（不进金标打分，只录读法给 tests/fixtures/claude-ocr/consistency-cases.json）
-            "cases": [(p.stem, p) for p in sorted((CORPUS / "cases").iterdir())] if (CORPUS / "cases").is_dir() else []}
+            "cases": [(p.stem, p) for p in sorted((CORPUS / "cases").iterdir())] if (CORPUS / "cases").is_dir() else [],
+            # 自造的「每页几张小票 × 超过一段」扫描件（``make_dense_sample.py``，虚构数据）：核每份读出的张数（12-14 漏 109 张）
+            "dense": [(p.stem, p) for p in sorted((CORPUS / "dense").glob("*.pdf"))] if (CORPUS / "dense").is_dir() else []}
+
+
+def dense_report(name):
+    """``dense`` 组：每份读出的张数对 ``dense/expect.json``，有页没读出（``pages_unread``）或张数不对都算不过。"""
+    expect = json.loads((CORPUS / "dense/expect.json").read_text())
+    failed = 0
+    for line in open(RUNS / name, encoding="utf-8"):
+        item = json.loads(line)
+        got = len((item.get("read") or {}).get("invoices") or [])  # Cowork 存档前的每一组 = 一张票
+        unread = item.get("outcome_pages_unread") or []
+        ok = got == expect.get(item["id"]) and not unread
+        failed += not ok
+        print("dense", item["id"], f"{got}/{expect.get(item['id'])}", f"unread={unread}" if unread else "", "OK" if ok else "FAIL")
+    return failed
 
 
 def invoices(args):
@@ -347,6 +363,7 @@ def invoices(args):
         item = {"id": key, "pages": pages, "seconds": round(time.monotonic() - started, 2), "outcome": outcome.get("read"),
                 "usd": round(sum(o.get("usd") or 0 for o in outcomes), 6), "escalated": any(o.get("escalated") for o in outcomes),
                 "why": outcome.get("why"), "where": outcome.get("where"), "doc_kind": (outcome.get("read") or {}).get("doc_kind"),
+                "outcome_pages_unread": outcome.get("pages_unread") or [],
                 "fill": [s.get("note") for s in outcome.get("stages") or [] if s.get("purpose") == "lines"]}
         try:
             erp = erp_read(outcome, content, path.name, OWN_TAX.get(key, "")) if outcome.get("read") else None
@@ -366,6 +383,8 @@ def invoices(args):
     with ThreadPoolExecutor(args.workers) as pool:
         list(pool.map(one, [item for item in items if item[0] not in done]))
     print(json.dumps({"set": args.set, "usd": round(budget["spent"], 4), "recording_usd": round(REPLAY["spent"], 4)}))
+    if args.set == "dense" and dense_report(name):
+        sys.exit(1)
 
 
 # ── 对账三类文档：原件 → 对账的正式入口 ──────────────────────────────────────────────────────────────────────
@@ -477,7 +496,7 @@ def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="cmd", required=True)
     one = sub.add_parser("invoices")
-    one.add_argument("--set", choices=("test", "sm", "ex", "cases"), required=True)
+    one.add_argument("--set", choices=("test", "sm", "ex", "cases", "dense"), required=True)
     one.add_argument("--ids")
     one.add_argument("--year", type=int, default=2026)
     one.add_argument("--cap", type=float, default=3.0)

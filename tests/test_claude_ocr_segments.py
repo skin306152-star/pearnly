@@ -193,5 +193,120 @@ class Merge(unittest.TestCase):
         self.assertEqual(got["read"]["documents"][0]["page"], 9)
 
 
+class Slips:
+    """每页几张小票的扫描件（12-14 油票 70 页，每页 1–3 张）：``per_page[页] = 张数``。``dense``：一段超过这么多页时，
+    首轮读法输出被截断（``max_tokens``），升级后的读法只回本段第一页的票（线上实测的样子）；``lazy``：不截断，
+    但超过这么多页时同样只回第一页的票。"""
+
+    def __init__(self, per_page, dense=None, lazy=None):
+        self.per_page, self.dense, self.lazy, self.calls = per_page, dense, lazy, []
+
+    def __call__(self, first, last):
+        self.calls.append((first, last))
+        size = last - first + 1
+        cut = self.dense is not None and size > self.dense
+        only_first = cut or (self.lazy is not None and size > self.lazy)
+        pages = [first] if only_first else range(first, last + 1)
+        docs = [doc(page - first + 1, f"S{page}-{n}") for page in pages for n in range(1, self.per_page.get(page, 0) + 1)]
+        got = outcome(*docs)
+        if cut:
+            got["stages"] = [{"model": engine.HAIKU, "usd": 0.01, "seconds": 50.0, "stop_reason": "max_tokens"},
+                             {"model": engine.OPUS, "usd": 0.17, "seconds": 11.0, "stop_reason": "end_turn"}]
+            got.update(escalated=True, why=["no_result"], usd=0.18, seconds=61.0)
+        return got
+
+
+def every_slip(per_page):
+    return [f"S{page}-{n}" for page in sorted(per_page) for n in range(1, per_page[page] + 1)]
+
+
+class Attribution(unittest.TestCase):
+    """推进闸与结果闸（2026-12-14，70 页油票漏 109 张）：每一页要么读出了票、要么在可信的读法里是续页 / 空白，否则进 ``pages_unread``。
+    改动前这些情形都静默跳页（见各条说明）。"""
+
+    def test_truncated_segment_answering_only_its_first_page_is_reread_smaller(self):
+        """线上实测：每页 3 张 × 8 页，首轮输出截断，升级后只回第一页 → 改动前下一段从第 9 页开始，第 2–8 页静默丢掉。"""
+        per_page = {page: 3 for page in range(1, 21)}
+        reader = Slips(per_page, dense=4)
+        got = segments.read_all(20, reader)
+        self.assertEqual([d["invoice_number"] for d in got["read"]["documents"]], every_slip(per_page))
+        self.assertEqual(got["pages_unread"], [])
+        self.assertEqual(reader.calls[:3], [(1, 8), (1, 4), (4, 7)])  # 作废后从同一页起减半，之后都按 4 页一段
+        self.assertTrue(all(last - first + 1 <= 4 for first, last in reader.calls[1:]))
+        superseded = [stage for stage in got["stages"] if stage.get("superseded")]
+        self.assertEqual([stage["pages"] for stage in superseded], [[1, 8], [1, 8]])
+        self.assertAlmostEqual(got["usd"], 0.18 + 0.01 * (len(reader.calls) - 1))  # 作废的那次照样算费用
+
+    def test_seventy_pages_of_one_to_three_slips(self):
+        """12-14 实测的形状：70 页、每页 1–3 张、共 176 张，一段 8 页必定截断。每一张都读出来，没有页落空。"""
+        counts = [3, 3, 3, 3, 2, 3, 3, 3, 3, 3, 1, 3, 3, 2, 1, 3, 3, 2, 3, 3, 1, 3, 3, 3, 3, 3, 3, 1, 3, 1, 3, 3, 1, 3, 3,
+                  1, 3, 3, 1, 3, 3, 2, 3, 3, 1, 3, 3, 3, 3, 2, 3, 3, 1, 3, 1, 3, 1, 3, 3, 3, 3, 1, 3, 2, 3, 2, 3, 3, 3, 2]
+        per_page = dict(enumerate(counts, 1))
+        self.assertEqual((len(per_page), sum(counts)), (70, 176))
+        got = segments.read_all(70, Slips(per_page, dense=4))
+        self.assertEqual(len(got["read"]["documents"]), 176)
+        self.assertEqual([d["invoice_number"] for d in got["read"]["documents"]], every_slip(per_page))
+        self.assertEqual(got["pages_unread"], [])
+
+    def test_several_slips_all_on_the_first_page_without_truncation(self):
+        """没截断、但一段读出几张都在第一页（读法提前收尾）：同样不采信，缩段重读。"""
+        per_page = {page: 2 for page in range(1, 13)}
+        reader = Slips(per_page, lazy=2)
+        got = segments.read_all(12, reader)
+        self.assertEqual([d["invoice_number"] for d in got["read"]["documents"]], every_slip(per_page))
+        self.assertEqual(reader.calls[:4], [(1, 8), (1, 4), (1, 2), (2, 3)])
+        self.assertEqual(got["pages_unread"], [])
+
+    def test_short_dense_file_is_one_segment_no_longer(self):
+        """不超过一段的文件同样会中招（改动前第 2–6 页变成「非发票」页）：6 页 × 3 张，截断后缩段读完。"""
+        per_page = {page: 3 for page in range(1, 7)}
+        reader = Slips(per_page, dense=3)
+        got = segments.read_all(6, reader)
+        self.assertEqual([d["invoice_number"] for d in got["read"]["documents"]], every_slip(per_page))
+        self.assertEqual(reader.calls[0], (1, 6))
+        self.assertEqual(got["page_total"], 6)
+
+    def test_slip_continuing_onto_the_next_page_is_kept_once(self):
+        """第 1 页两张、第二张续到第 2 页、第 3 页一张：起始页不全在第一页，照常采信，与改动前一样一次读完。"""
+        reader = Reader({1: "A", 3: "C"}, long={"B": (1, 2)})
+        got = segments.read_all(3, reader)
+        self.assertEqual(reader.calls, [(1, 3)])
+        self.assertEqual(sorted(d["invoice_number"] for d in got["read"]["documents"]), ["A", "B", "C"])
+
+    def test_one_slip_page_then_blank_pages(self):
+        """一张单后面跟空白页：只有一张，采信为续页 / 空白，与改动前一样跳过。"""
+        reader = Reader({1: "A", 12: "B"})
+        got = segments.read_all(12, reader)
+        self.assertEqual(reader.calls, [(1, 8), (9, 12)])
+        self.assertEqual(got["pages_unread"], [])
+
+    def test_two_slips_then_blank_pages_end_in_single_page_reads(self):
+        """第一页两张、后面 7 页真空白：不采信 → 缩到一页一段读完；空白页由一页一段的读法确认，没有页落空。"""
+        reader = Slips({1: 2})
+        got = segments.read_all(8, reader)
+        self.assertEqual([d["invoice_number"] for d in got["read"]["documents"]], ["S1-1", "S1-2"])
+        self.assertEqual(reader.calls[:4], [(1, 8), (1, 4), (1, 2), (1, 1)])
+        self.assertEqual(reader.calls[4:], [(page, page) for page in range(2, 9)])
+        self.assertEqual(got["pages_unread"], [])
+
+    def test_page_budget_flags_the_rest(self):
+        """缩到一页一段还读不完：送出的页数到 ``PAGE_BUDGET`` 停下，没读到的页标出（Cowork 读不出、ERP 整份拒收）。"""
+        reader = Slips({page: 2 for page in range(1, 301)})
+        got = segments.read_all(300, reader)
+        sent = sum(last - first + 1 for first, last in reader.calls)
+        self.assertLessEqual(sent, segments.PAGE_BUDGET)
+        read_to = max(d["page"] for d in got["read"]["documents"])
+        self.assertEqual(got["pages_unread"], list(range(read_to + 1, 301)))
+        self.assertTrue(any("not read" in reason for reason in got["why"]))
+
+    def test_result_gate_flags_pages_outside_every_segment(self):
+        """结果闸：合并时逐页对账，不在任何一段读法范围里的页进 ``pages_unread``。"""
+        got = segments.merge([(1, 3, outcome(doc(1, "A"))), (6, 8, outcome(doc(1, "B")))], 8)
+        self.assertEqual(got["pages_unread"], [4, 5])
+        self.assertIn("pages 4-5 were not read (segment limit)", got["why"])
+        alone = segments.merge([(1, 3, outcome(doc(1, "A")))], 5)
+        self.assertEqual(alone["pages_unread"], [4, 5])
+
+
 if __name__ == "__main__":
     unittest.main()
