@@ -129,7 +129,8 @@ def not_ready(line_user_id, user, payload, reply_token, message=None):
         return _next(line_user_id, user, payload, reply_token)
     if not any(guard.has(name + ".write", user=user) for name in (*DIRECTIONS, "collection")):
         return _text(reply_token, _("This account cannot send documents"))  # 只有盘点等：没有可选的类型，不出「请先选择类型」
-    _hold(line_user_id, payload, message)
+    if any(guard.has(name + ".write", user=user) for name in DIRECTIONS):
+        _hold(line_user_id, payload, message)  # 只有收款的账号不留：收款有自己的会话，留了也用不上
     return menu(user, reply_token, _("Choose a type first"))
 
 

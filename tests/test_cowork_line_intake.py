@@ -277,6 +277,45 @@ class LineFlowTest(unittest.TestCase):
         self.assertEqual([(c["message"]["id"], c["choices"]["account_set_key"], c["choices"]["payment"]) for c in calls],
                          [("M1", "16:1", "credit")])
 
+    def test_a_kept_document_that_cannot_be_queued_says_so_and_the_rest_go_on(self):
+        from pearnly_cowork.line import intake
+
+        self.held_received()
+        calls = []
+
+        def receive(**kw):
+            if kw["message"]["id"] == "M1":
+                raise RuntimeError("queue down")
+            calls.append(kw["message"]["id"])
+        logged = mock.patch.object(flow.frappe, "log_error", create=True)
+        logged.start()
+        self.addCleanup(logged.stop)
+        traceback = mock.patch.object(flow.frappe, "get_traceback", return_value="tb", create=True)
+        traceback.start()
+        self.addCleanup(traceback.stop)
+        flow.not_ready("U1", {"type": "image", "id": "M1"}, "tok")
+        flow.not_ready("U1", {"type": "image", "id": "M2"}, "tok")
+        with mock.patch.object(intake, "receive", side_effect=receive):
+            flow.start("U1", "tok")
+            self.tap("intake.target.recognizeOnly")
+            self.tap("intake.dir.purchase")
+        self.assertEqual(calls, ["M2"])
+        self.assertEqual(self.last()["text"], "Could not store this document")
+
+    def test_documents_sent_while_waiting_for_the_account_list_are_not_lost(self):
+        """读好了接着回用的是等之前那份选择（`resume_accounts`）：等的时候又发来的文件照样交识别。"""
+        calls = self.held_received()
+        flow.not_ready("U1", {"type": "image", "id": "M1"}, "tok")
+        flow.start("U1", "tok")
+        self.tap("intake.target.recognizeOnly")
+        stale = dict(flow.choices("U1"))                       # 等之前记下的那份（只有 M1）
+        flow.not_ready("U1", {"type": "image", "id": "M2"}, "tok")
+        stale["direction"] = "purchase"
+        stale.pop("offered", None)
+        flow._next("U1", stale, "")
+        self.assertEqual([c["message"]["id"] for c in calls], ["M1", "M2"])
+        self.assertNotIn("held_files", flow.choices("U1"))
+
     def test_cancel_drops_the_kept_documents_and_other_flows_are_left_alone(self):
         calls = self.held_received()
         flow.not_ready("U1", {"type": "image", "id": "M1"}, "tok")

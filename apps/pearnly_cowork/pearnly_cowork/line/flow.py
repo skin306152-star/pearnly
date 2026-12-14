@@ -202,8 +202,14 @@ def _next(line_user_id, payload, reply_token):
         if step == "upload":
             payload.pop("offered", None)
             payload.pop("offered_labels", None)
-            held = [] if _READ_ONLY.get() else held_files.take(payload)
-            _save(line_user_id, payload)
+            held = []
+            if _READ_ONLY.get():
+                _save(line_user_id, payload)
+            else:
+                # 读好了接着回（:func:`resume_accounts`）用的是等之前的那份选择：等的时候又发来的文件以会话里此刻的为准补上
+                with line_session.serialized(line_user_id):
+                    held = held_files.take(held_files.merge(payload, choices(line_user_id)))
+                    _save(line_user_id, payload)
             if held:
                 return _receive_held(line_user_id, payload, held, reply_token)  # 先发的文件按这组选择交识别，不再请用户上传（O1）
             # 上传前的拍摄提示照 ERP（用户 2026-09-26）：侧着的照片会读错，不另花识别费去转正。
@@ -238,8 +244,13 @@ def _receive_held(line_user_id, payload, held, reply_token):
     from pearnly_cowork.line import intake
 
     for message in held:
-        intake.receive(line_user_id=line_user_id, bound=frappe.session.user, message=message,
-                       reply_token=reply_token, choices=payload)
+        try:
+            intake.receive(line_user_id=line_user_id, bound=frappe.session.user, message=message,
+                           reply_token=reply_token, choices=payload)
+        except Exception:
+            # 同刚收到时（`handlers._document`）：记日志、说没存上，其余几张照常
+            frappe.log_error(title="Cowork LINE document queue failed", message=frappe.get_traceback()[-1500:])
+            _text(reply_token, _("Could not store this document"))
 
 
 _QUESTIONS = {

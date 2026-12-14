@@ -56,6 +56,16 @@ def carry(old: dict, new: dict) -> dict:
     return new
 
 
+def merge(payload: dict, current: dict) -> dict:
+    """``payload`` 是早先读出的选择（如等账套目录时记下的那份）：把会话里此刻留着、它还没有的文件按先后补上，免得存回时盖掉。"""
+    mine = [item for item in (payload or {}).get(KEY) or [] if isinstance(item, dict)]
+    seen = {item.get("id") for item in mine}
+    extra = [item for item in (current or {}).get(KEY) or [] if isinstance(item, dict) and item.get("id") not in seen]
+    if mine or extra:
+        payload[KEY] = (mine + extra)[-LIMIT:]
+    return payload
+
+
 def has(payload: dict) -> bool:
     return bool((payload or {}).get(KEY))
 

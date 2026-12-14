@@ -399,6 +399,7 @@ class Flow(Base):
         with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
             self.send_image()
         self.assertEqual(self.card(), ("Choose a type first", ["a=col&s=start"]))
+        self.assertNotIn("U1", self.sessions)  # 只有收款：不留文件（收款有自己的会话，留了也用不上）
 
     def test_a_document_from_an_account_without_document_roles_is_refused_without_the_card(self):
         """审查 12-01：只有盘点岗位的账号没有可选的类型，发图回「此账号不能发送单据」，不出标题为「请先选择类型」的卡。"""
