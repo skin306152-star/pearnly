@@ -181,6 +181,7 @@ def _install():
                        ("pearnly_core.tax_documents.amounts", CORE / "tax_documents/amounts.py"),
                        ("pearnly_core.tax_documents.ledger_guard", CORE / "tax_documents/ledger_guard.py"),
                        ("pearnly_core.tax_documents.rules", CORE / "tax_documents/rules.py"),
+                       ("pearnly_core.tax_documents.printed_parties", CORE / "tax_documents/printed_parties.py"),
                        ("pearnly_cowork.contracts.document_policy", COWORK / "contracts/document_policy.py"),
                        ("pearnly_cowork.tax.periods", COWORK / "tax/periods.py"),
                        ("pearnly_cowork.tax.thai_words", COWORK / "tax/thai_words.py"),
