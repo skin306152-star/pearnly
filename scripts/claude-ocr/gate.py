@@ -370,8 +370,11 @@ def invoices(args):
         Path(REPLAY["dir"]).mkdir(parents=True, exist_ok=True)
         claude_engine.run = _replay_run
         if args.replay:
-            if not os.environ.get("PEARNLY_ANTHROPIC_API_KEY", "").strip():
-                os.environ["PEARNLY_ANTHROPIC_API_KEY"] = "replay-only"  # 回放不调模型；直连客户端建得起来就行
+            # 回放不调模型：拿掉 claude-ocr 服务地址与真密钥（12-14 第三车：带着服务地址时识别不走打了桩的本机引擎、
+            # 而是经服务真读，549 份花了 5.19 美元），直连客户端建得起来就行
+            for name in ("PEARNLY_CLAUDE_OCR_URL", "PEARNLY_CLAUDE_OCR_TOKEN", "PEARNLY_CLAUDE_OCR_CERT_SHA256"):
+                os.environ.pop(name, None)
+            os.environ["PEARNLY_ANTHROPIC_API_KEY"] = "replay-only"
 
     def one(entry):
         key, path = entry

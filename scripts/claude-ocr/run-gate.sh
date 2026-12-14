@@ -21,7 +21,10 @@ set -euo pipefail
 umask 077
 env=\$(mktemp)
 trap 'rm -f \$env' EXIT
-if [[ -n "${GATE_DIRECT_KEY_FILE:-}" ]]; then
+if [[ "$args" == *" --replay "* ]]; then
+  # 回放不调模型：不带任何密钥与服务地址（gate.py 也会拿掉；12-14 误经 claude-ocr 服务真读 549 份）
+  : > \$env
+elif [[ -n "${GATE_DIRECT_KEY_FILE:-}" ]]; then
   # 专项评测用指定的密钥直连 Anthropic（同一份引擎与提示词，不经 claude-ocr 服务，不花生产那把密钥的额度）
   printf 'PEARNLY_ANTHROPIC_API_KEY=%s\n' "\$(tr -d '\n' < ${GATE_DIRECT_KEY_FILE:-/dev/null})" > \$env
 else
