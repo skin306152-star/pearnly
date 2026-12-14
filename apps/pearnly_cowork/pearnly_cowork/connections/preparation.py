@@ -102,7 +102,8 @@ def basis(used):
 
 
 def revalidate(loaded, target, evidence, *, mode='confirm', used=None):
-    """``confirm``：整份相等（除领取用的 ``basis_hash``），含日期——人确认的就是当天这份。
+    """``confirm``：整份相等（除领取用的 ``basis_hash``），含日期——人确认的就是当天这份；给了 ``used`` 时，整份不等但同一天、
+    同一账套与查询、本单用到的那份没变也算（准备与确认之间资料换了一版，12-14）。
     ``lease``：这份账套的登记还在、``route`` 没变、``basis_hash`` 与按现在的事实重算的相同（``used(事实)`` 挑本单用到的部分）。"""
     facts, current = collect(loaded, target, **evidence['query'])
     if mode == 'lease':
@@ -111,5 +112,14 @@ def revalidate(loaded, target, evidence, *, mode='confirm', used=None):
                 or used is None or basis(used(facts)) != evidence.get('basis_hash')):
             frappe.throw(_('connection.preparation_incomplete'))
         return
-    if current != {key: value for key, value in evidence.items() if key != 'basis_hash'}:
-        frappe.throw(_('connection.preparation_incomplete'))
+    if current == {key: value for key, value in evidence.items() if key != 'basis_hash'}:
+        return
+    # 准备到确认之间账套资料换了一版（电脑重新上报、回执补进新建主档，12-14 IV69/00827 整批提交中间 20:06:23 重报）：
+    # 本单实际用到的那份（``basis_hash``，同领取）没变、同一天、同一账套与查询 → 照领取的判据确认，冻结的载荷照旧，不换值；
+    # 用到的变了（对方 / 物料 / 科目行、映射、画像）照旧拒，交人重新准备（准备时有要选的项照常出题）
+    if (used is not None and evidence.get('basis_hash')
+            and all(current.get(key) == evidence.get(key) for key in ('version', 'route', 'query', 'date'))
+            and pool.registration(current['route']['connection'], current['route']['account_key'])
+            and basis(used(facts)) == evidence['basis_hash']):
+        return
+    frappe.throw(_('connection.preparation_incomplete'))

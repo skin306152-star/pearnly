@@ -596,7 +596,11 @@ class ManualEntries(unittest.TestCase):
 
         order = []
         doc = type("Doc", (), {"workspace": "W1", "client": "C1"})()
-        with patch.object(service, "prepare", lambda *a, **k: {"status": "prepared", "name": "R1", "revision": 1}), \
+        import types
+
+        # submit 先看这张票是否在 CC 引导卡上拒绝过（12-14）：替身回「没拒绝」
+        with patch.object(service.frappe, "db", types.SimpleNamespace(get_value=lambda *a, **k: 0), create=True), \
+                patch.object(service, "prepare", lambda *a, **k: {"status": "prepared", "name": "R1", "revision": 1}), \
                 patch.object(service.connections, "adapter_of", lambda name: "mrerp"), \
                 patch.object(storage, "read", lambda name: doc), \
                 patch.object(runner, "release_kick", lambda *a: order.append(("release", a))), \
