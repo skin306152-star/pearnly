@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, Iterable, List, Mapping
 
 from pearnly_core.cc_desktop.wire.report_rules import (  # 上报内容的净化规则在共用层（ADR-025）
-    CUSTOMER_KEYS as _CUSTOMER_KEYS, DEPARTMENT_KEYS as _DEPARTMENT_KEYS, PRODUCT_KEYS as _PRODUCT_KEYS,
+    CUSTOMER_KEYS as _CUSTOMER_KEYS, DEPARTMENT_KEYS as _DEPARTMENT_KEYS, PRODUCT_CATALOG_KEYS as _PRODUCT_CATALOG_KEYS,
     SUPPLIER_KEYS as _SUPPLIER_KEYS, WAREHOUSE_KEYS as _WAREHOUSE_KEYS,
     account_sets as _account_sets, options as _options, sanitize_accounts as _sanitize_accounts,
     sanitize_catalog as _sanitize_catalog, sanitize_fingerprint as _sanitize_fingerprint,
@@ -347,7 +347,7 @@ def plan_report(body: Mapping, previous: Mapping, observed_at: datetime) -> Repo
                 patch[key] = value
     catalog = body.get("catalog")
     if isinstance(catalog, dict):
-        patch.update(reported_products=_sanitize_catalog(catalog.get("products") or [], _PRODUCT_KEYS),
+        patch.update(reported_products=_sanitize_catalog(catalog.get("products") or [], _PRODUCT_CATALOG_KEYS),
                      reported_customers=_sanitize_catalog(catalog.get("customers") or [], _CUSTOMER_KEYS),
                      catalog_seen_at=timestamp)
         # 旧版小助手不报这几份：不写空表冒充「这份账套没有供应商 / 部门 / 仓库」（仓库 CC 桌面版 1.12.18 起报）。

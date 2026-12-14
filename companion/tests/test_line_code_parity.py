@@ -114,6 +114,12 @@ class LineCodeParityTest(unittest.TestCase):
         direct, operator, _ready = self._codes("non_stock_item", account="")
         self.assertEqual((direct, operator), ("PN00030", "PN00030"))
 
+    def test_an_undecided_line_carrying_the_same_name_item_account_lands_on_that_item_on_both_paths(self):
+        # 没定科目：服务端按同名物料挂的科目写到行上、行仍是非库存行（`choices.catalog_line_accounts`，12-10）→ 两边都落那件物料
+        self._same_name_service_item_on_another_account()
+        direct, operator, _ready = self._codes("non_stock_item", account=OTHER_ACC)
+        self.assertEqual((direct, operator), ("PN00030", "PN00030"))
+
     def test_an_account_code_that_is_a_stock_item_goes_to_a_person_on_both_paths(self):
         self._seed("STMAS", {"STKCOD": EXPENSE_ACC, "STKDES": "สินค้า", "STKTYP": "0", "PFACTOR": 1.0})
         with self.assertRaises(product_master.AccountItemIsStock):

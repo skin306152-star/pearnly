@@ -115,7 +115,7 @@ def reported(data) -> dict:
     out = {
         "reported_customers": report_rules.sanitize_catalog(data.get("customers") or [], report_rules.CUSTOMER_KEYS),
         "reported_suppliers": report_rules.sanitize_catalog(data.get("suppliers") or [], report_rules.SUPPLIER_KEYS),
-        "reported_products": report_rules.sanitize_catalog(data.get("products") or [], report_rules.PRODUCT_KEYS),
+        "reported_products": report_rules.sanitize_catalog(data.get("products") or [], report_rules.PRODUCT_CATALOG_KEYS),
         "reported_departments": report_rules.sanitize_catalog(data.get("departments") or [],
                                                               report_rules.DEPARTMENT_KEYS),
     }

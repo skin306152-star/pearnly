@@ -892,6 +892,39 @@ def line_account_overrides(items, line_accounts, document_account) -> None:
             item["account"] = value[:20]
 
 
+def catalog_line_accounts(items, catalog, document_account, *, sales=False) -> set:
+    """没定科目的非库存行跟同名物料挂的科目（12-10 用户定「已定科目为准」的后半：同名物料只在没定科目时才用，科目跟着那件物料走）。
+
+    ``catalog``：账套上报的物料目录（``reported_products``，CC 桌面版 1.12.28 起非库存品带 ``account`` 成本 / 费用科目、``income`` 收入科目；
+    旧版不带就什么都不改，照今天的口径记单据科目）。同名（规范品名）的非库存品挂的科目只有一个时，把它写到行上（就地改 ``account``），
+    行仍是非库存行（CC 桌面版直写、代录都按品名落到那件物料，总账按行拆到它的科目——与 Express 里人手录这件物料一致）；同名几件、
+    科目不一的不动。只看没自带科目 / 存货码的 ``non_stock_item`` 行；回改过的行的 ``id`` 集合（映射器据此不把它们改成直接科目行）。"""
+    from pearnly_core.express_rules.push import common
+
+    key = "income" if sales else "account"
+    found: Dict[str, set] = {}
+    for row in catalog or ():
+        if not isinstance(row, Mapping) or str(row.get("kind") or "stock") == "stock":
+            continue
+        norm = _line_key(row.get("name"))
+        if norm:
+            found.setdefault(norm, set()).add(str(row.get(key) or "").strip())
+    changed = set()
+    for item in items or []:
+        if not isinstance(item, dict) or str(item.get("item_mode") or "") != common.ITEM_MODE_NONSTOCK:
+            continue
+        if str(item.get("account") or "").strip() or str(item.get("code") or "").strip():
+            continue
+        values = found.get(_line_key(item.get("name"))) or set()
+        if len(values) != 1:
+            continue
+        value = next(iter(values))
+        if value and value != str(document_account or "").strip():
+            item["account"] = value[:20]
+            changed.add(id(item))
+    return changed
+
+
 # 写成后按行记下费用科目（`written_line_accounts`）：只记人定的 / 记过的（不记任务默认、公司规则、Express 历史、科目映射、连接默认——
 # 它们各有自己的来源，记进账套记忆会盖过来源本身）
 LINE_ACCOUNT_SOURCES = ("remembered", "chosen", "choice")
@@ -1033,6 +1066,6 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
             mine[subject] = value
 
 
-__all__ = ["EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "line_account_overrides", "item_subject", "norm_name",
+__all__ = ["EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
            "line_kinds", "party_subject", "resolve", "service_vat_subject", "supplier_subject", "with_line_kinds",
            "written_line_accounts"]

@@ -118,6 +118,56 @@ class MapperTest(unittest.TestCase):
         self.assertEqual(_payload(fields, applied), before)
 
 
+class CatalogAccountTest(unittest.TestCase):
+    """没定科目时同名物料为准（12-10 用户定「已定科目为准」的后半）：CC 桌面版 1.12.28 起物料目录带非库存品挂的科目（account / income），
+    行仍是非库存行（按品名落那件物料），总账按行拆到它的科目；定了科目的、同名几件科目不一的、旧版目录没带科目的照旧。"""
+
+    CATALOG = [{"code": "PN00030", "name": "Repair", "kind": "non_stock", "account": "53-09", "income": "41-09"},
+               {"code": "PN00031", "name": "Freight", "kind": "non_stock", "account": "53-08"},
+               {"code": "PN00032", "name": "Freight", "kind": "non_stock", "account": "53-07"}]
+
+    def _build(self, applied, catalog=CATALOG):
+        fields = _fields("Repair", "Freight")
+        history = {"id": "h1", "invoice_date": "2026-12-10", "invoice_no": "SYN-1", "total_amount": "107.00", "fields": fields}
+        config = {"account_set": "TEST", "fallback_acc": "51-01", "vat_input_acc": "11-05", "ap_acc": "21-02",
+                  "choices": applied, "reported_products": catalog}
+        result = build_express_payload(history, config=config, posting_kind="service", today=date(2026, 12, 10))
+        self.assertTrue(result.ok, result.reason)
+        return result.payload
+
+    def test_an_undecided_line_follows_the_same_name_item_account_and_stays_a_named_line(self):
+        payload = self._build({})
+        self.assertEqual(payload["account_source"], "config_default")
+        self.assertEqual([(item["item_mode"], item.get("account")) for item in payload["items"]],
+                         [("non_stock_item", "53-09"), ("non_stock_item", None)])  # Freight：两件同名科目不一，照旧
+        purchase = {line["acc"]: line["amount"] for line in payload["lines"] if line.get("role") == "purchase"}
+        self.assertEqual(purchase, {"53-09": "50.00", "51-01": "50.00"})
+
+    def test_a_decided_account_wins_over_the_same_name_item(self):
+        payload = self._build({"account": FREIGHT, "account_from": "remembered"})
+        self.assertEqual({item.get("account") for item in payload["items"]}, {None})
+        self.assertEqual({item["item_mode"] for item in payload["items"]}, {"direct_account"})
+
+    def test_an_old_catalog_without_accounts_leaves_the_payload_as_before(self):
+        old = [{key: value for key, value in row.items() if key not in ("account", "income")} for row in self.CATALOG]
+        self.assertEqual(self._build({}, old), self._build({}, []))
+
+    def test_sales_follow_the_same_name_item_income_account(self):
+        from pearnly_core.express_rules.push.sales_mapper import build_express_sales_payload
+
+        fields = {"buyer_name": "Buyer", "buyer_tax": "0105550000002", "subtotal": "100.00", "vat": "7.00",
+                  "invoice_number": "S-1", "items": [{"name": "Repair", "qty": "1", "subtotal": "100"}]}
+        history = {"id": "h2", "invoice_date": "2026-12-10", "invoice_no": "S-1", "total_amount": "107.00", "fields": fields}
+        config = {"account_set": "TEST", "revenue_acc": "41-01", "vat_output_acc": "21-05", "ar_acc": "11-03",
+                  "reported_products": self.CATALOG}
+        result = build_express_sales_payload(history, config=config, today=date(2026, 12, 10))
+        self.assertTrue(result.ok, result.reason)
+        item, = result.payload["items"]
+        self.assertEqual((item["item_mode"], item.get("account")), ("non_stock_item", "41-09"))
+        revenue = [line["acc"] for line in result.payload["lines"] if line.get("role") == "revenue"]
+        self.assertEqual(revenue, ["41-09"])
+
+
 class WrittenTest(unittest.TestCase):
     def _written(self, **over):
         fields = _fields("Freight", "Repair")

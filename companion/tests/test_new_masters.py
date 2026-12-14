@@ -38,8 +38,11 @@ def test_a_purchase_reports_the_new_supplier_and_item_in_the_shape_of_the_routin
     assert supplier == {key: probed[key] for key in ("code", "name", "tax_id", "branch")}
     assert supplier["branch"] == "00003" and supplier["tax_id"] == "0105555000099"
     product, = sent["products"]
-    assert product == _probe(catalog_probe.probe_products(acct)[0], product["code"])
+    probed = _probe(catalog_probe.probe_products(acct)[0], product["code"])
+    # 回执的新建行只带目录的基本三键（服务端 `report_rules.PRODUCT_KEYS`）；挂的科目（account / income）由下一次读回补上
+    assert product == {key: probed[key] for key in ("code", "name", "kind")}
     assert product["kind"] == "non_stock"
+    assert probed["account"] == probed["income"] == "51-03-00-00"
     assert "customers" not in sent
 
 
