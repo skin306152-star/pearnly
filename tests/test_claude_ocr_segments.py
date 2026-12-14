@@ -298,6 +298,23 @@ class Attribution(unittest.TestCase):
         self.assertEqual([d["invoice_number"] for d in got["read"]["documents"]], every_slip(per_page))
         self.assertEqual(got["pages_unread"], [])
 
+    def test_a_cut_answer_that_skipped_a_page_before_the_cut(self):
+        """截断的读法里也会整页漏读：第 1–8 页这次写到第 5 页被截断，第 3 页一张没写 → 只认第 1–2 页，从第 3 页接着读。"""
+        per_page = {page: 3 for page in range(1, 9)}
+        calls = []
+
+        def read(first, last):
+            calls.append((first, last))
+            if first == 1:
+                got = outcome(*[doc(page, f"S{page}-{n}") for page in (1, 2, 4) for n in (1, 2, 3)])
+                got["pages_read"] = 4
+                return got
+            return Slips(per_page)(first, last)
+        got = segments.read_all(8, read)
+        self.assertEqual(calls, [(1, 8), (2, 8)])
+        self.assertEqual([d["invoice_number"] for d in got["read"]["documents"]], every_slip(per_page))
+        self.assertEqual(got["pages_unread"], [])
+
     def test_cover_and_blank_pages_in_between(self):
         """封面（第 1 页）、中间空白页（第 6、7 页）：看完了它们的读法里没有票 → 有着落，不标读不出。"""
         per_page = {page: 2 for page in (2, 3, 4, 5, 8, 9, 10, 11, 12)}

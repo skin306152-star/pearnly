@@ -185,7 +185,8 @@ def read_all(total, read_part, on_pages=None):
             total = int(outcome.get("page_total") or 0) or last
             last = last_page(first, total)
         read, done = outcome.get("read"), outcome.get("pages_read")
-        if read is not None and type(done) is int and done < last - first + 1:
+        short = read is not None and type(done) is int and done < last - first + 1
+        if short:
             if done <= 0:  # 单独这一页就超过一次输出量：这页没有着落（前一段读到过它的除外），往下读
                 spent.append((first, last, outcome))
                 first += 1
@@ -193,10 +194,7 @@ def read_all(total, read_part, on_pages=None):
                     break
                 continue
             last = first + done - 1  # 截断：只算到被截断那页之前，下一段从那页接着读（之前的票都写完了，不重读）
-            parts.append((first, last, outcome))
-            first = last + 1
-            _report(on_pages, last, total)
-            continue
+        span = last
         if read is not None:
             dense = dense or _dense(read, first, last)
             upto = attributed(first, last, read, dense)
@@ -204,13 +202,13 @@ def read_all(total, read_part, on_pages=None):
                 spent.append((first, last, outcome))
                 alone = True
                 continue
-            span, last = last, max(upto, first)  # 单独读一页还是没有票：这页是空白 / 续页，有着落
+            last = max(upto, first)  # 单独读一页还是没有票：这页是空白 / 续页，有着落
             if last < span:
                 outcome = dict(outcome, call_last=span)
         parts.append((first, last, outcome))
         if read is None or last >= total:
             break
-        first = next_first(first, last, read, outcome.get("call_last"))
+        first = last + 1 if short and last == span else next_first(first, last, read, outcome.get("call_last"))
         _report(on_pages, first - 1, total)
     return merge(parts, total, unread, spent)
 
