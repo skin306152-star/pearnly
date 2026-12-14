@@ -54,7 +54,7 @@
 
 做法：甲骨文 gate 容器，同一份存档读法（`/opt/pearnly-claude-eval/runs-prod/replay/`，549 份 Haiku + Opus），
 `origin/main`（`a70570e4a`）与本分支（`d100b8ffa`）各跑一遍 `gate.py invoices --replay`（test / ex / sm 三组，现行升级策略），
-两边用同一份 `gate.py`（本批给结果补了 `items` 条数与 `items_status`）；不调模型、实际花费 0。逐份逐字段比 Cowork 存下的记录与 ERP 采购结果，
+两边用同一份 `gate.py`（回放后的 `4b38babf4` 只改推送入口，不影响识别存下的结果）（本批给结果补了 `items` 条数与 `items_status`）；不调模型、实际花费 0。逐份逐字段比 Cowork 存下的记录与 ERP 采购结果，
 test 组对金标。结果文件：`runs-prod/{test,ex,sm}-r1214{base,new}-{cowork,erp}.jsonl`。
 
 | 组 / 产品 | 份数 | 有变化 | 原来对改后错 | 原来错改后对 | 无金标 |
@@ -118,7 +118,10 @@ test 组对金标。结果文件：`runs-prod/{test,ex,sm}-r1214{base,new}-{cowo
 | `tests/test_claude_ocr_rules.py`、推送明细 / 分店 / 预检相关测试 | 通过 |
 | `tests/test_claude_ocr_products.py`（Cowork 转换用例，需 pydantic） | 本机无依赖，候选离线里跑（见下） |
 | `scripts/check-architecture.py` / `check-copy.py`（新增 0 改动 0） / `check-impact.py` 登记 | 通过（登记补了 3 个调用方） |
-| 本地全闸门 / 候选离线 / Flows / code-review | （补） |
+| 本地全闸门 `gate.sh`（`941b6595a`） | exit=0，无 FAIL（日志 `~/pearnly-devtools/OPR-gate-941b659.log`）；第一轮查出的桩测试缺模块、i18n 词表豁免、共用件登记已当批修 |
+| 候选离线 `cand-local.sh offline`（生产镜像 `b27e0159…`，`941b6595a`） | LANE EXIT 0，119 组（含 `test_claude_ocr_products` 的 Cowork 转换用例） |
+| code-review（medium） | 1 条要修已修：旧记录带全空行时过账类型 / 要人选的项仍把它当一行 → 推送入口（mapper / sales_mapper / choices.resolve）统一 `fields_without_blank_lines`，加回归用例；2 条小问题不改：两边分店文字都并进同一备注、分不出方别（只作参考）；上线过渡期新旧记录卖方名写法不同，疑似重复的名称比对对不上旧记录（单号 + 税号判据不受影响） |
+| 受影响 Flows | **没跑**：要起本机实验栈，按约定先问主会话 |
 
 需要从真实入口补验（「没测到」不带着合入）：
 
