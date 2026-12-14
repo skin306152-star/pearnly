@@ -5,9 +5,11 @@
 
 - 科目：分录行的 ``acc``、明细挂的 ``items_account``、存货科目 ``stock_acccod``、POS 收款科目（载荷里任何叫 ``acc``
   的值）；
-- 对方档（供应商 / 客户）：有代码按代码；没有代码（要新建）按税号，税号也没有按名字——这样一份同税号的档后来出现了，
-  也算「用到的变了」，不会再新建一份重复的；
-- 存货：明细行有代码按代码，没有按名字（电脑按名字找、找不到才新建）；
+- 对方档（供应商 / 客户）：只按代码。没有代码（要新建）的不取任何行：写的那台电脑写时按税号 + 分店（没有税号按名字）
+  先找、找不到才建（CC 桌面版 `master_create.ensure_supplier` / `ensure_customer`，12-04 起人确认新建的也复用已建的那条），
+  重复由写入端挡住。以前按税号取行（10-23），同一张图拆出的几张同一新对方：第 1 张写成、建出对方后，其余在电脑来领时
+  判「用到的变了」转人工，显示「推送目标已变更」（12-14 G）；ERP 领取时不做这道核对，一直是写入端复用。
+- 存货：明细行有代码按代码；没有代码（按名字找、找不到才新建，`product_master.ensure_stock_item`）的不取，同上；
 - 部门：``depcod``；存货科目组：``stock_acccod``。
 
 每一类取主档里匹配的整行（按代码排好），一行都没匹配上也记一个空表：后来出现了同样算变。
@@ -54,14 +56,9 @@ def _pick(rows: Iterable[Mapping], match) -> list:
 
 
 def _party(block: Mapping[str, Any], rows: list) -> list:
-    code, tax, name = _text(block.get("code")), _text(block.get("tax_id")), _name(block.get("name"))
-    if code:
-        return _pick(rows, lambda row: _text(row.get("code")) == code)
-    if tax:
-        return _pick(rows, lambda row: _text(row.get("tax_id")) == tax)
-    if name:
-        return _pick(rows, lambda row: _name(row.get("name")) == name)
-    return []
+    """有代码的对方档那一行；要新建的（没有代码）不取：写入端按税号 / 名字先找再建（见文件头，12-14 G）。"""
+    code = _text(block.get("code"))
+    return _pick(rows, lambda row: _text(row.get("code")) == code) if code else []
 
 
 def used_masters(payload: Mapping[str, Any], masters: Mapping[str, Any]) -> dict:
@@ -73,16 +70,10 @@ def used_masters(payload: Mapping[str, Any], masters: Mapping[str, Any]) -> dict
     for side, key in (("supplier", "reported_suppliers"), ("customer", "reported_customers")):
         block = payload.get(side)
         result[side] = _party(block, _rows(masters, key)) if isinstance(block, Mapping) else []
-    codes, names = set(), set()
-    for item in payload.get("items") or []:
-        if not isinstance(item, Mapping):
-            continue
-        if _text(item.get("code")):
-            codes.add(_text(item.get("code")))
-        elif _name(item.get("name")):
-            names.add(_name(item.get("name")))
-    result["products"] = _pick(_rows(masters, "reported_products"),
-                               lambda row: _text(row.get("code")) in codes or _name(row.get("name")) in names)
+    # 存货只按代码（没有代码的按名字找、找不到才新建，写入端挡重复，同对方档）
+    codes = {_text(item.get("code")) for item in payload.get("items") or []
+             if isinstance(item, Mapping) and _text(item.get("code"))}
+    result["products"] = _pick(_rows(masters, "reported_products"), lambda row: _text(row.get("code")) in codes)
     department = _text(payload.get("depcod"))
     result["departments"] = _pick(_rows(masters, "reported_departments"),
                                   lambda row: bool(department) and _text(row.get("code")) == department)

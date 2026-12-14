@@ -287,7 +287,7 @@ class Referenced(unittest.TestCase):
         used = used_masters(payload, self.MASTERS)
         self.assertEqual([row["code"] for row in used["accounts"]], ["1100", "5300"])
         self.assertEqual([row["code"] for row in used["supplier"]], ["S1"])
-        self.assertEqual([row["code"] for row in used["products"]], ["P1", "P2"])
+        self.assertEqual([row["code"] for row in used["products"]], ["P1"])  # 没有代码的「rice」由写入端按名字找
         self.assertEqual([row["code"] for row in used["departments"]], ["BKK"])
         self.assertEqual([row["acccod"] for row in used["stock_acc_groups"]], ["LJ"])
         self.assertEqual(used["customer"], [])
@@ -297,12 +297,22 @@ class Referenced(unittest.TestCase):
         renamed = {**self.MASTERS, "reported_accounts": [{"code": "1100", "name": "Petty"}]}
         self.assertNotEqual(used_masters(payload, renamed), used)
 
-    def test_a_new_party_watches_its_tax_id_so_a_later_master_is_not_duplicated(self):
-        payload = {"supplier": {"code": "", "tax_id": "0105599210021", "name": "Kaew New", "supplier_new": True}}
-        self.assertEqual([row["code"] for row in used_masters(payload, self.MASTERS)["supplier"]], ["S1"])
-        self.assertEqual(used_masters(payload, {})["supplier"], [])
+    def test_a_new_party_or_item_created_by_an_earlier_document_does_not_change_the_basis(self):
+        # 12-14 G：同一张图拆出 3 张、同一新油站：第 1 张写成建出供应商后，其余领取时判「用到的变了」→「推送目标已变更」。
+        # 要新建的对方 / 存货（没有代码）不取主档行：写入端按税号（名字）先找再建、复用第 1 张建的（CC 桌面版 12-04 起），
+        # 所以后来出现同税号的档，这一份不变，其余照常领取；有代码的对方 / 存货照旧按代码核
+        payload = {"supplier": {"code": "", "tax_id": "0105599210021", "name": "Kaew New", "supplier_new": True},
+                   "items": [{"name": "Rice"}]}
+        before = {**self.MASTERS, "reported_suppliers": self.MASTERS["reported_suppliers"][1:],
+                  "reported_products": self.MASTERS["reported_products"][:1]}
+        self.assertEqual(used_masters(payload, before), used_masters(payload, self.MASTERS))
+        self.assertEqual(used_masters(payload, self.MASTERS)["supplier"], [])
+        self.assertEqual(used_masters(payload, self.MASTERS)["products"], [])
         nameless = {"customer": {"code": "", "name": "BUYER"}, "direction": "sales"}
-        self.assertEqual([row["code"] for row in used_masters(nameless, self.MASTERS)["customer"]], ["C1"])
+        self.assertEqual(used_masters(nameless, self.MASTERS)["customer"], [])
+        coded = {"supplier": {"code": "S1"}}
+        renamed = {**self.MASTERS, "reported_suppliers": [{"code": "S1", "name": "Kaew Renamed", "tax_id": "0105599210021"}]}
+        self.assertNotEqual(used_masters(coded, renamed), used_masters(coded, self.MASTERS))
 
     def test_pos_receipt_accounts_and_bad_inputs(self):
         payload = {"pos": {"transfers": [{"acc": "9999", "amount": "10"}]}}
