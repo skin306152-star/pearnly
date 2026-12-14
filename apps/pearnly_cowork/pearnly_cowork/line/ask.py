@@ -3,6 +3,8 @@
 
 一张票 = 一条识别记录。推往第三方账本（Express / MR.ERP）的票依次：
 
+0. 开头这段：账套组与对方档（同税号在 Express 里有几个客户 / 供应商档时的「客户编号 / 供应商编号」，12-14 用户：它是这张票的
+   主档，先于存货问；同 CC 卡的顺序）：共用出题器只出这一段（``line_ask.enqueue(head=True)``）；没有题直接往下；
 1. 按行追问（`line.items`：新物料怎么处理、多仓选仓；有「全部新建 / 全部记费用」一次答完整张）；
 2. 写账前置判定剩下的题（账套、存货科目组、Express 对应项、现 / 赊……）：共用出题器 `pearnly_core.write_precheck.line_ask`，判定与记答同
    CC 卡片（产品钩子 ``pearnly_write_precheck`` → `assistant.precheck_source`）；票归哪家公司、每题开头那行经
@@ -34,7 +36,7 @@ from pearnly_cowork.line import flow, items
 TICKETS = "tickets"
 READ_FALLBACK = 90  # 等科目表等了这么久还没被叫醒：这个人下次有动作时放出来照出卡（秒）
 STEP = "a=precheck"  # 共用出题器的按钮（= ``line_ask.ACTION``；字面量：产品地图按它认入口）
-ITEMS, PRECHECK = "items", "precheck"  # 当前这一张问到哪一段
+PARTY, ITEMS, PRECHECK = "party", "items", "precheck"  # 当前这一张问到哪一段
 REPLY_MAX = 5
 
 
@@ -192,12 +194,42 @@ def _cancel(ticket) -> list:
 # ── 一张票的几段 ──────────────────────────────────────────────────────────────
 
 
+def _party(payload, ticket, messages) -> bool:
+    """先问开头这段（账套组 + 对方档，12-14）：有题回 True（这一张成了当前在问的）；没有、判不了、归不上公司回 False（照往下问）。"""
+    try:
+        from pearnly_cowork.assistant import precheck_source
+
+        found = precheck_source.line_ticket(ticket["name"])
+        if found.get("refused") or not found.get("company"):
+            return False  # 没有可写的账套 / 归不上公司：整份判定那一段照现有说法处理
+        outcome = line_ask.enqueue(payload, found["company"], [ticket["name"]], ref=ticket["name"],
+                                   heading=found.get("heading") or "", head=True)
+    except Exception:
+        frappe.db.rollback()
+        frappe.clear_messages()
+        frappe.log_error(title="Cowork LINE precheck question failed", message=frappe.get_traceback()[-1500:])
+        line_ask.stop(payload)
+        ticket["failed"] = True  # 判定出错：按行追问照问，之后不再判定、照出卡（同下面 `_precheck` 出错）
+        return False
+    if not line_ask.asking(payload):
+        return False  # 没有对方档题
+    state = _state(payload)
+    ticket["stage"] = PARTY
+    state["current"] = ticket
+    messages.extend(outcome.get("messages") or ())
+    return True
+
+
 def _precheck(payload, ticket, messages) -> bool:
     """写账前置判定剩下的题：有题回 True（这一张成了当前在问的）；没题、判不了、归不上公司直接出卡，回 False。"""
     state = _state(payload)
     state["current"] = ticket
     ticket["stage"] = PRECHECK
     outcome = None
+    if ticket.get("failed"):
+        state["current"] = None
+        messages.extend(_card(ticket))
+        return False
     try:
         from pearnly_cowork.assistant import precheck_source
 
@@ -209,7 +241,7 @@ def _precheck(payload, ticket, messages) -> bool:
             return False
         if found.get("company"):
             outcome = line_ask.enqueue(payload, found["company"], [ticket["name"]], ref=ticket["name"],
-                                       heading=found.get("heading") or "")
+                                       heading=found.get("heading") or "", asked=ticket.get("asked") or ())
     except Exception:
         # 判定出错不能吞掉卡片：这一张不问、照出卡（保存时照现有兜底）
         frappe.db.rollback()
@@ -227,12 +259,18 @@ def _settle(payload, outcome, messages) -> bool:
     """出题器交回的结果：问完的出卡（带答过的结果）、取消的作废，再接它要发的消息（下一题、重问、旧按钮无效）。回还在不在问这一张。"""
     state = _state(payload)
     ticket = state.get("current")
+    party_done = None
     for row in outcome.get("finished") or ():
         if ticket and row.get("ref") == ticket["name"]:
             ticket.setdefault("answers", []).extend(
                 {"label": " · ".join(part for part in (answer.get("title"), answer.get("label")) if part),
                  "value": answer.get("value_label") or answer.get("value")}
                 for answer in row.get("answers") or ())
+            if ticket.get("stage") == PARTY:
+                ticket["asked"] = [answer.get("key") for answer in row.get("answers") or () if answer.get("key")]
+                party_done, state["current"] = ticket, None  # 账套组与对方档问完：接着按行追问、再整份判定（下面，先发出题器的消息）
+                ticket = None
+                continue
             if not (row.get("waiting") and _park(payload, ticket, row["waiting"], messages)):  # loop-query: 只认当前这一张，最多一张
                 messages.extend(_card(ticket))  # loop-query: 只认 ref 对上的当前这一张，每次最多一张
             state["current"] = ticket = None
@@ -241,11 +279,18 @@ def _settle(payload, outcome, messages) -> bool:
             messages.extend(_cancel(ticket))  # loop-query: 只认 ref 对上的当前这一张，每次最多一张
             state["current"] = ticket = None
     messages.extend(outcome.get("messages") or ())
+    if party_done:
+        _rest(payload, party_done, messages)
     return bool(state.get("current"))
 
 
 def _start(payload, ticket, messages) -> bool:
-    """开始问一张：先按行追问，没有再问写账前置判定。回这一张是不是在等答。"""
+    """开始问一张：先问账套组与对方档，再按行追问，没有再问写账前置判定。回这一张是不是在等答。"""
+    return _party(payload, ticket, messages) or _rest(payload, ticket, messages)
+
+
+def _rest(payload, ticket, messages) -> bool:
+    """账套组与对方档之后：先按行追问，没有再问写账前置判定。回这一张是不是在等答。"""
     try:
         question = items.start(payload, ticket["name"])
     except Exception:
@@ -382,7 +427,7 @@ def text(line_user_id, message, reply_token) -> bool:
                     _run(payload, messages)
             else:
                 messages.extend(items.search(payload, message) or [])  # 不在找存货这一步：下面重带当前这道题
-        elif ticket.get("stage") == PRECHECK and line_ask.asking(payload):
+        elif ticket.get("stage") in (PARTY, PRECHECK) and line_ask.asking(payload):
             outcome = line_ask.text(payload, message)
             if outcome is None:
                 return False
@@ -398,5 +443,5 @@ def text(line_user_id, message, reply_token) -> bool:
     return True
 
 
-__all__ = ["ITEMS", "PRECHECK", "READ_FALLBACK", "STEP", "TICKETS", "arrive", "is_step", "read_done", "reattach", "send", "step",
+__all__ = ["ITEMS", "PARTY", "PRECHECK", "READ_FALLBACK", "STEP", "TICKETS", "arrive", "is_step", "read_done", "reattach", "send", "step",
            "text", "touch"]
