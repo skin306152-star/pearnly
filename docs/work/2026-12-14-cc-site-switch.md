@@ -30,6 +30,6 @@
 
 ## 验证
 
-- 本地：check-architecture PASS；check-copy 新增 0 改动 0；test_assistant_ui 新测试通过（该文件另有 10 条与本改动无关的失败，本机依赖目录不全所致，待闸门复核）。
+- 本地：check-architecture PASS；check-copy 新增 0 改动 0；test_assistant_ui 285 条全过；前端类型检查 tsc 通过。
 - 影响清单：流程 cc.settings；人工 cc.desktop.bridge、erp.cc.connect 等（check-impact 输出），未跑。
 - 闸门、Flows、真机：未做。
