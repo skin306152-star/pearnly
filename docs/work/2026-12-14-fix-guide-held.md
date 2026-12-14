@@ -32,7 +32,7 @@ B 里的买方税号校验位不对**不是**被跳过的原因：`sales.contrac
 
 | 位置 | 改了什么 |
 |---|---|
-| `pearnly_core/assistant/guide/documents.py`（共用，ERP + Cowork、直写 + 代录） | `result` 先取确定那一刻产品对没交出去的单说的原因（`_told`：直写 `confirmed.docs`、代录 `handed.results` 里 `failed` 的）；产品现状是「留下」的行以这句为准；确定时是被拒（`failed`）的这一行显示「未完成」（同代录块的失败），要人选的仍是「已跳过」。原因码只按共用原因表翻，表里没有的码不上卡 |
+| `pearnly_core/assistant/guide/documents.py`（共用，ERP + Cowork、直写 + 代录） | `result` 先取确定那一刻产品对没交出去的单说的原因（`_told`：直写 `confirmed.docs`、代录 `handed.results` 里 `failed` 的）；产品此刻是「留下」又说不出原因的行用这句（产品此刻有原因的——例如之后重交过、停在别的原因上——以现状为准）；确定时是被拒（`failed`）的这一行显示「未完成」（同代录块的失败），要人选的仍是「已跳过」。原因码只按共用原因表翻，表里没有的码不上卡 |
 | `pearnly_erp_portal/express/guide_documents.py` | 提交被网页入账函数拒的那张回 `failed`（原来 `held`），原因原样；`_held_text` 认记住的付款（同 `_not_ready` 的 `settle_payment`），不再误报「未选付款方式」 |
 | `pearnly_erp_portal/express/operator.py` | 抽出纯读的 `remembered_payment`（`settle_payment` 与结果卡同一个判法），行为不变 |
 
@@ -66,8 +66,9 @@ B 里的买方税号校验位不对**不是**被跳过的原因：`sales.contrac
 
 | 层 | 结果 |
 |---|---|
-| 单测 | `tests/test_cc_guide_documents.py` 74 通过（新增 `ResultSaysWhyAtConfirm`：直写被拒原因与「未完成」、要人选的仍「已跳过」、代录 `failed` 原因、原因码不上卡）；`tests/test_erp_guide_documents.py` 17 通过（新增：记住的付款被拒后结果不再说「未选付款方式」、没记住照说）；`test_operator_intake` + `test_cc_intake`（生产镜像）54 通过 |
+| 单测 | `tests/test_cc_guide_documents.py` 76 通过（新增 `ResultSaysWhyAtConfirm`：直写被拒原因与「未完成」、要人选的仍「已跳过」、代录 `failed` 原因、产品现状有原因时以现状为准、单词原因照显示、原因码不上卡）；`tests/test_erp_guide_documents.py` 17 通过（新增：记住的付款被拒后结果不再说「未选付款方式」、没记住照说）；`test_operator_intake` + `test_cc_intake`（生产镜像）54 通过 |
 | 架构 / 文案 | `check-architecture.py` PASS；`check-copy.py` 新增 0 改动 0 |
+| code-review（medium） | 3 条：确定时旧原因会盖掉产品现状（已修）、单词原因被当码（已修）、结果循环查询补有界标注（已修） |
 | 共用件 | `check-impact.py` 命中 assistant 13 个入口，见下表 |
 | 本机实验栈 | 见下表（待主会话给空位） |
 
