@@ -27,7 +27,7 @@ import { shownError } from "@/lib/frappe";
 import type { AmountRow } from "@/lib/guide-inputs";
 import {
   answerGuide, answeredOk, cancelGuide, rerouteGuide, refusedText, restoreGuide, firstPosition, type GuideDecided, type GuideOption, type GuideQuestion, type GuideView, initialValue, isClosed, isEmpty,
-  isDocReview, isWaiting, searchGuide, splitTotal, toSend, viewGuide, waitDelay, waitsOnPerson, waitTries,
+  isDocReview, isWaiting, retryInsteadOfWrite, searchGuide, splitTotal, toSend, viewGuide, waitDelay, waitsOnPerson, waitTries,
 } from "@/lib/guide-run";
 import { createGuideActs, type GuideAct, type GuideActs } from "@/lib/guide-act";
 import type { GuideRun } from "@/lib/managed-agents/reducer";
@@ -441,6 +441,12 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null }> = ({ 
     <div ref={frame} data-slot="cc-guide-run-step" className="empty:hidden">
       <GuideDrafts.Provider value={drafts}>
         <GuideRunView view={view} sessionId={sessionId} busy={busy} failure={failure} act={act} polling={isWaiting(view) && !gaveUp} />
+        {/* 取满次数还在等（题的选项在读、识别中、结果在写……）：不留一个不转也不能点的卡，给「重试」马上再取、次数从头算
+            （复核卡自己的主按钮已是「重试」的不重复给；12-14 主会话：与「重试」同一机制） */}
+        {gaveUp && isWaiting(view) && !retryInsteadOfWrite(view) ? (
+          <CardFoot busy={busy} buttons={[{ slot: "cc-guide-retry", label: t("retry"), primary: true,
+            onClick: () => { tries.current = 0; setGaveUp(false); load(); } }]} />
+        ) : null}
       </GuideDrafts.Provider>
     </div>
   );

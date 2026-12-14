@@ -472,6 +472,15 @@ class GuideRunBehaviourTests(unittest.TestCase):
 
 
 class GuideRunSourceTests(unittest.TestCase):
+    def test_a_card_that_stopped_polling_while_still_waiting_offers_retry(self):
+        # 12-14 主会话：题的选项在读、识别中这类等待取满次数后，不留一个不转也不能点的卡——给「重试」，与复核卡的「重试」同一机制
+        card = read("components/tool-uis/guide-run-card.tsx")
+        self.assertIn("gaveUp && isWaiting(view) && !retryInsteadOfWrite(view)", card)
+        self.assertIn('slot: "cc-guide-retry", label: t("retry")', card)
+        self.assertIn("tries.current = 0; setGaveUp(false); load();", card)
+        # 回到窗口时还在等的卡再取一次、次数从头算
+        self.assertIn('document.addEventListener("visibilitychange", back)', card)
+
     def test_only_standard_parts_and_tokens(self):
         for rel in ("components/tool-uis/guide-run-card.tsx", "components/tool-uis/guide-review.tsx", "components/tool-uis/guide-inputs.tsx",
                     "components/business-icon.tsx"):
