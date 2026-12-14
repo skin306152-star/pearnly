@@ -160,6 +160,10 @@ class WritePlanTests(unittest.TestCase):
         tasks = types.ModuleType("pearnly_core.express_operator.tasks")
         self.task_documents = []  # 任务开始后这个任务里已有的单（`tasks.read` 的 documents）
         tasks.read = lambda name: {"company": "CO-1", "period": "2026-10", "documents": [{"doc_id": d} for d in self.task_documents]}
+        # 本对话放进来的票识别出的单（`uploads.read`，任务还没交过时写入计划默认只写它们，12-14 J）
+        self.uploaded = []
+        uploads = types.ModuleType("pearnly_core.express_operator.uploads")
+        uploads.read = lambda name: {"uploads": [{"documents": [{"doc_id": d} for d in self.uploaded]}] if self.uploaded else []}
         assistant = types.ModuleType("pearnly_core.assistant")
         assistant.sessions = sessions
         # 本对话账套（`assistant.ledger`）：``self.book`` 是此刻的（None = 产品没有）
@@ -176,7 +180,7 @@ class WritePlanTests(unittest.TestCase):
         operator_products.computer_words = lambda company, user: self.computer
         operator_products.elsewhere = lambda company, period: self.elsewhere_calls.append((company, period)) or self.elsewhere
         express_operator = types.ModuleType("pearnly_core.express_operator")
-        express_operator.api, express_operator.tasks = operator_api, tasks
+        express_operator.api, express_operator.tasks, express_operator.uploads = operator_api, tasks, uploads
         # 一张坏单只坏它自己（`express_operator.isolate`，真实现，只依赖 frappe）
         isolate = types.ModuleType("pearnly_core.express_operator.isolate")
         isolate.__dict__.update({"__file__": str(CORE / "express_operator/isolate.py")})
@@ -200,7 +204,7 @@ class WritePlanTests(unittest.TestCase):
                    "pearnly_core.assistant.sessions": sessions, "pearnly_core.assistant.contracts": assistant.contracts,
                    "pearnly_core.write_precheck": write_precheck, "pearnly_core.write_precheck.products": products,
                    "pearnly_core.express_operator": express_operator, "pearnly_core.express_operator.api": operator_api,
-                   "pearnly_core.express_operator.tasks": tasks,
+                   "pearnly_core.express_operator.tasks": tasks, "pearnly_core.express_operator.uploads": uploads,
                    "pearnly_core.express_operator.products": operator_products,
                    "pearnly_core.express_operator.isolate": isolate,
                    "pearnly_core.assistant.guide": guide, "pearnly_core.assistant.guide.reasons": guide.reasons,
@@ -281,6 +285,60 @@ class WritePlanTests(unittest.TestCase):
                          [("D002", "left_out"), ("D003", "left_out"), ("D007", "moved_to_not_entered")])
         # 计划卡逐张列：每张带本轮语言的原因句（共用原因表），不靠模型复述
         self.assertEqual(out["skipped"][0]["reason_text"], "SKIP-TEXT")
+
+    def test_continuing_a_handed_task_plans_only_its_own_documents_and_reports_the_others(self):
+        # 12-14 J（testerp 代录销售 OS1）：任务里一张卡在「选择单据菜单」，对话说「继续写入」，计划带上这家上午挂着的 6 张、只说
+        # 「共 7 张」：没点名时只写这个任务已交的单；整月别的待录单不写、不列成跳过，只报张数与前几张（四项带全）
+        self.described = {f"D{n:03d}": {"ref": f"R-{n}", "party": "ACME", "date": "2026-12-14", "total": n} for n in range(1, 61)}
+        self.task_documents = ["D002"]
+        out = self.plan()
+        self.assertEqual((out["status"], out["documents"], out["count"]), ("ready", ["D002"], 1))
+        self.assertEqual(out["writing"], [{"doc_id": "D002", "ref": "R-2", "party": "ACME", "date": "2026-12-14", "total": 2}])
+        self.assertEqual(out["skipped"], [])  # D007 / D010 不是这次的单，不列
+        self.assertEqual(out["other_waiting_count"], 57)
+        self.assertEqual(len(out["other_waiting"]), self.plan_module.SKIPPED_SHOWN)
+        self.assertTrue(all(item.get("ref") and item.get("party") for item in out["other_waiting"]))
+        self.assertIn(self.plan_module.OTHER_WAITING_NOTE, out["note"])
+        self.assertIn("Never add them on your own", out["note"])
+        # 用户点了确认：只交这一张
+        self.turn[0] += 1
+        self.assertEqual(self.start(out["plan"])["documents"], ["D002"])
+        self.assertEqual(self.handed[-1][2], ["D002"])
+
+    def test_before_the_start_a_plan_takes_only_the_documents_sent_in_this_conversation(self):
+        # 准备中的代录、对话里放了两张票：写入计划只写这两张（同 express_operator_status 的 sent_here），整月旧挂单只报
+        self.uploaded = ["D005", "D006"]
+        out = self.plan()
+        self.assertEqual(out["documents"], ["D005", "D006"])
+        self.assertEqual(out["other_waiting_count"], 56)
+
+    def test_a_named_document_outside_the_task_is_planned_when_the_user_asks(self):
+        # 用户点名要录整月里的另一张（other_waiting 里的）：带 documents 重建，照点名写（原口径）
+        self.task_documents = ["D002"]
+        out = self.plan(documents=["D003"])
+        self.assertEqual(out["documents"], ["D003"])
+        self.assertNotIn("other_waiting_count", out)
+
+    def test_nothing_writable_in_the_task_reports_the_others_and_does_not_offer_other_months(self):
+        # 任务的单已写进 Express（D010）：这次没有可写的；整月别的待录单照报，不去问换月份（本月还有单）
+        self.task_documents = ["D010"]
+        self.elsewhere = [{"period": "2026-09", "count": 3}]
+        out = self.plan()
+        self.assertEqual(out["status"], "nothing_to_write")
+        self.assertEqual([item["reason"] for item in out["skipped"]], ["already_entered"])
+        self.assertEqual(out["other_waiting_count"], 58)
+        self.assertNotIn("other_months", out)
+        self.assertIn(self.plan_module.OTHER_WAITING_NOTE, out["note"])
+
+    def test_every_planned_document_is_listed_not_only_counted(self):
+        # 12-14 J：回复只说「共 7 张」：计划结果逐张给单号 / 对方 / 金额（writing），说明要求逐张复述
+        self.described = {"D001": {"ref": "IV-1", "party": "ACME", "total": 10}}
+        out = self.plan()
+        self.assertEqual(out["writing"][0], {"doc_id": "D001", "ref": "IV-1", "party": "ACME", "total": 10})
+        self.assertEqual(len(out["writing"]), self.plan_module.SKIPPED_SHOWN)
+        self.assertIn("list every document in writing one per line", out["note"])
+        self.assertIn("never only the count", out["note"])
+        self.assertNotIn("other_waiting_count", out)  # 代录页开的整月任务、对话里没放票：照整月（11-11 原口径）
 
     def test_an_operator_plan_takes_the_whole_waiting_list_not_only_a_loaded_page(self):
         # 第 4 项同一个口子：代录的单由服务端按完整待录清单定，51 张起也在；跳过的列原因

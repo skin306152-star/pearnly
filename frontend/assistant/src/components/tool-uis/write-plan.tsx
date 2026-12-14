@@ -2,12 +2,14 @@
 // 逐张列出跳过的单（单号 · 对方、日期 · 金额、原因），不靠 CC 复述（12-04 真机：跳过 11 张，CC 只说「其余 11 张已跳过」）。
 // 原因句由服务端按本轮语言给（reason_text，共用原因表 guide.reasons）；没有时按码出已有的字。先列 ROWS_SHOWN 张，其余点「显示更多」。
 // 照预选写的项（proposed：预选、没人点，同意计划就照它写）也单独成卡逐项列出：题目、预选值、依据（服务端按本轮语言给，12-04 ②）。
+// 这次要写的单（writing）也逐张列出（单号 · 对方、日期 · 金额）：12-14 J，计划带上公司里挂着的 6 张旧单、CC 只说「共 7 张」，
+// 用户看不出要写哪几张。总张数按 count（服务端只回前若干张时也报实数）。
 
 import type { ToolCallMessagePartComponent } from "@assistant-ui/react";
 import { type FC, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Marquee } from "@/components/ui/marquee";
-import { co, guide, op } from "@/i18n";
+import { co, guide, op, t } from "@/i18n";
 import { formatAmount } from "@/lib/companies";
 import { docTitle, goneLabel, reasonText, resultOf } from "./operator-shared";
 import { StepRow } from "./steps";
@@ -37,6 +39,18 @@ export function skippedOf(result: unknown): { docs: SkippedDoc[]; count: number 
   return { docs, count: Number.isFinite(count) && count > docs.length ? count : docs.length };
 }
 
+/** 计划结果里这次要写的单与总张数（读不出回空）。 */
+export function writingOf(result: unknown): { docs: SkippedDoc[]; count: number } {
+  const found = resultOf<{ writing: unknown; count: unknown }>(result);
+  if (!found || typeof found !== "object") return { docs: [], count: 0 };
+  const raw = (found as { writing?: unknown }).writing;
+  const docs = Array.isArray(raw)
+    ? raw.filter((d): d is SkippedDoc => !!d && typeof d === "object" && typeof (d as SkippedDoc).doc_id === "string")
+    : [];
+  const count = Number((found as { count?: unknown }).count);
+  return { docs, count: Number.isFinite(count) && count > docs.length ? count : docs.length };
+}
+
 export type ProposedItem = { key: string; title?: string; value: string; label?: string; why?: string };
 
 /** 计划结果里照预选写的项（读不出回空）。 */
@@ -49,9 +63,10 @@ export function proposedOf(result: unknown): ProposedItem[] {
     : [];
 }
 
-/** 这一步要不要单独成卡（不收进步骤组）：写入计划、这次有跳过的单或照预选写的项。 */
+/** 这一步要不要单独成卡（不收进步骤组）：写入计划、这次有要写的单、跳过的单或照预选写的项。 */
 export function writePlanCard(part: { toolName?: string; result?: unknown }): boolean {
-  return part.toolName === WRITE_PLAN && (skippedOf(part.result).count > 0 || proposedOf(part.result).length > 0);
+  return part.toolName === WRITE_PLAN
+    && (writingOf(part.result).count > 0 || skippedOf(part.result).count > 0 || proposedOf(part.result).length > 0);
 }
 
 /** 一张跳过的单在卡上的样子：标题（单号 · 对方，没有时不露内部编号）、日期 · 金额、原因。 */
@@ -67,13 +82,15 @@ export function skippedLine(doc: SkippedDoc): { title: string; detail: string; r
 
 export const WritePlanStep: ToolCallMessagePartComponent = (props) => {
   const { docs, count } = skippedOf(props.result);
+  const writing = writingOf(props.result);
   const proposed = proposedOf(props.result);
-  if (!count && !proposed.length) return <StepRow {...props} />;
+  if (!count && !proposed.length && !writing.count) return <StepRow {...props} />;
   return (
     <div className="flex flex-col gap-(--cc-space-8)">
       <StepRow {...props} />
+      {writing.count > 0 && <DocList slot="cc-plan-writing" title={t("recordNow")} docs={writing.docs} count={writing.count} />}
       {proposed.length > 0 && <ProposedList items={proposed} />}
-      {count > 0 && <SkippedList docs={docs} count={count} />}
+      {count > 0 && <DocList slot="cc-plan-skipped" title={op.doc.skipped} docs={docs} count={count} reasons />}
     </div>
   );
 };
@@ -97,29 +114,32 @@ const ProposedList: FC<{ items: ProposedItem[] }> = ({ items }) => (
   </div>
 );
 
-const SkippedList: FC<{ docs: SkippedDoc[]; count: number }> = ({ docs, count }) => {
+/** 一组单（这次要写的 / 跳过的）：每张一行（单号 · 对方，日期 · 金额），跳过的下面一行原因；先列几张，其余「显示更多」。 */
+const DocList: FC<{ slot: string; title: string; docs: SkippedDoc[]; count: number; reasons?: boolean }> = ({
+  slot, title, docs, count, reasons,
+}) => {
   const [all, setAll] = useState(false);
   const shown = all ? docs : docs.slice(0, SKIPPED_ROWS);
   return (
-    <div className="cc-op-group" data-slot="cc-plan-skipped">
+    <div className="cc-op-group" data-slot={slot}>
       <div className="cc-op-group-head">
-        <Marquee className="min-w-0 flex-1 truncate">{op.doc.skipped}</Marquee>
+        <Marquee className="min-w-0 flex-1 truncate">{title}</Marquee>
         <span className="cc-op-count">{count}</span>
       </div>
       {shown.map((doc) => {
         const line = skippedLine(doc);
         return (
-          <div key={doc.doc_id} className="cc-op-doc" data-slot="cc-plan-skipped-doc">
+          <div key={doc.doc_id} className="cc-op-doc" data-slot={`${slot}-doc`}>
             <span className="cc-op-doc-handle">
               <Marquee className="min-w-0 flex-1 truncate">{line.title}</Marquee>
               {line.detail && <span className="cc-op-count">{line.detail}</span>}
             </span>
-            <span className="text-caption text-ink-3" data-slot="cc-plan-skipped-reason">{line.reason}</span>
+            {reasons && <span className="text-caption text-ink-3" data-slot={`${slot}-reason`}>{line.reason}</span>}
           </div>
         );
       })}
       {!all && docs.length > SKIPPED_ROWS && (
-        <Button type="button" variant="link" className="self-start" data-slot="cc-plan-skipped-more" onClick={() => setAll(true)}>
+        <Button type="button" variant="link" className="self-start" data-slot={`${slot}-more`} onClick={() => setAll(true)}>
           {co.showMore}
         </Button>
       )}

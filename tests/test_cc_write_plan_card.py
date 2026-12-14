@@ -23,7 +23,7 @@ SRC = Path(ROOT) / "frontend/assistant/src"
 PURE = r"""
 import "cc-test-setup";
 import assert from "node:assert/strict";
-import { SKIPPED_ROWS, skippedLine, skippedOf, writePlanCard } from "@/components/tool-uis/write-plan";
+import { SKIPPED_ROWS, skippedLine, skippedOf, writePlanCard, writingOf } from "@/components/tool-uis/write-plan";
 
 const result = JSON.stringify({
   status: "ready", count: 1, documents: ["I:LI-1"], skipped_count: 7,
@@ -70,6 +70,16 @@ assert.equal(writePlanCard({ toolName: "pearnly_write_plan", result: JSON.string
 assert.equal(writePlanCard({ toolName: "pearnly_write_plan" }), false);
 assert.equal(writePlanCard({ toolName: "pearnly_push_documents", result }), false);
 assert.ok(SKIPPED_ROWS < 7);
+
+// 12-14 J：这次要写的单逐张给（writing），总张数按 count；只有要写的、没有跳过的也单独成卡（用户看得见写哪几张）
+const plan = JSON.stringify({ status: "ready", count: 7, documents: ["I:LI-1"], skipped_count: 0, skipped: [],
+  writing: [{ doc_id: "I:LI-1", ref: "LT1214-OS1", party: "ACME", date: "2026-12-14", total: 171.2 }] });
+const writing = writingOf({ text: plan, isError: false });
+assert.equal(writing.count, 7);
+assert.equal(writing.docs.length, 1);
+assert.equal(skippedLine(writing.docs[0]).title, "LT1214-OS1 · ACME");
+assert.equal(writePlanCard({ toolName: "pearnly_write_plan", result: plan }), true);
+assert.deepEqual(writingOf("not json"), { docs: [], count: 0 });
 console.log("HARNESS OK");
 """
 
@@ -81,8 +91,10 @@ class WritePlanCardTests(unittest.TestCase):
 
     def test_the_card_lists_every_skipped_document_and_folds_the_rest_behind_show_more(self):
         source = (SRC / "components/tool-uis/write-plan.tsx").read_text(encoding="utf-8")
-        self.assertIn('data-slot="cc-plan-skipped"', source)
-        self.assertIn('data-slot="cc-plan-skipped-doc"', source)
+        self.assertIn('slot="cc-plan-skipped"', source)
+        self.assertIn('data-slot={`${slot}-doc`}', source)
+        self.assertIn('slot="cc-plan-writing"', source)  # 12-14 J：这次要写的单也逐张列
+        self.assertIn('t("recordNow")', source)  # 现有词条「写入」，不新增文案
         self.assertIn("co.showMore", source)
         self.assertIn("op.doc.skipped", source)  # 现有词条「已跳过」，不新增文案
 
