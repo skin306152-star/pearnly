@@ -34,23 +34,32 @@ def decide(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional[
     if borrow is not None:
         borrow(remembered, receipts)
     trace = {}
+    # 这家对方的费用科目是公司规则给的：规则管整张票（`choices.resolve` 的 ``party_account_ruled``），没记过的品名不逐行问
+    name, tax = ((fields.get("seller_name"), fields.get("seller_tax")) if direction == "purchase"
+                 else (fields.get("buyer_name"), fields.get("buyer_tax")))
+    supplier = choice_rules.supplier_subject(direction, tax, name)
+    ruled = (sources.get("account") or {}).get(supplier) == "company_rule"
     decision = choice_rules.resolve(fields, direction=direction, posting_kind=posting_kind, config=config,
                                     remembered=remembered, account_resolved=account_resolved, fixed=fixed,
                                     receipts=receipts, trace=trace, undeclared_lines=undeclared_lines,
-                                    guided=guided)
-    waiting = any(item.get("kind") == "account" and item.get("subject") in held.get("account", ())
+                                    guided=guided, party_account_ruled=ruled)
+    # 这家对方的规则因科目表没读到先没用：不拿历史顶替（逐行的科目题也一样等）
+    waiting = any(item.get("kind") == "account" and (item.get("subject") in held.get("account", ())
+                                                     or supplier in held.get("account", ()))
                   for item in decision["needed"])
     settled = settle(decision["needed"]) if settle is not None and rules_read and not waiting else None
     if settled:
         # 历史很一致：当作这家已记住的科目用（只这一次判断，不写进账套记忆；主档页可见可删）
-        subject = next(item["subject"] for item in decision["needed"] if item.get("kind") == "account")
-        remembered = {**remembered, "account": {**(remembered.get("account") or {}), subject: settled["code"]}}
-        sources = {**sources, "account": {**(sources.get("account") or {}), subject: "express_history"}}
+        # 每一道进项费用科目题（这家对方那一题，或明细里每一行没记过的那几题，12-14 逐行按物料定科目）都用它
+        subjects = [item["subject"] for item in decision["needed"]
+                    if item.get("kind") == "account" and item.get("subject") != choice_rules.REVENUE_SUBJECT]
+        remembered = {**remembered, "account": {**(remembered.get("account") or {}), **dict.fromkeys(subjects, settled["code"])}}
+        sources = {**sources, "account": {**(sources.get("account") or {}), **dict.fromkeys(subjects, "express_history")}}
         trace = {}
         decision = choice_rules.resolve(fields, direction=direction, posting_kind=posting_kind, config=config,
                                         remembered=remembered, account_resolved=account_resolved, fixed=fixed,
                                         receipts=receipts, trace=trace, undeclared_lines=undeclared_lines,
-                                    guided=guided)
+                                        guided=guided, party_account_ruled=ruled)
         decision["history"] = {"account": settled["code"], "docs": settled["docs"]}
         if settled.get("version"):
             # 汇总的版本（CC 桌面版 `account_history.RESULT_VERSION`）：只有排除了 Pearnly 自己写的行（v2）的「已定」才算

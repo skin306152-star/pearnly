@@ -177,6 +177,11 @@ class History(unittest.TestCase):
         # 记费用的单要费用科目：这家记过（账套记忆）
         remembered = {"account": {f"purchase|{SELLER}" if over.get("seller_tax") is None else "purchase|name:ผู้ขาย":
                                   "53-01"}}
+        from pearnly_core.express_rules.push import choices as choice_rules
+
+        for item in fields.get("items") or []:  # 每一行也记过（12-14 起没记过的品名逐行问科目，这里只测入账方式的档）
+            remembered["account"][choice_rules.item_subject("purchase", fields.get("seller_tax"), fields.get("seller_name"),
+                                                            item["name"])] = "53-01"
         decision, _sources = decide.decide(fields, direction="purchase", posting_kind=kind, config=cfg,
                                            remembered=remembered)
         self.assertEqual(decision["needed"], [])

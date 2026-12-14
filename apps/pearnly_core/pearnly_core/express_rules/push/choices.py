@@ -35,7 +35,7 @@ import re
 import unicodedata
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from typing import Any, Dict, Iterable, List, Mapping, Optional
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push import service_vat
@@ -203,7 +203,7 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
             receipts: Iterable = (), trace: Optional[Dict[str, List[Optional[str]]]] = None,
             refund: bool = False, book: str = "",
             undeclared_lines: bool = False, guided: bool = False,
-            items_status: str = "") -> Dict[str, Any]:
+            items_status: str = "", party_account_ruled: bool = False) -> Dict[str, Any]:
     """这张票在这份账套里的决定 → `{"applied": {...}, "needed": [...]}`。
 
     `config`：推送准备用的账套配置（含小助手上报的 `reported_customers / reported_suppliers / reported_products /
@@ -227,6 +227,8 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
     是 mismatch / incomplete）、A12 销项没有付款信号、A14 销项收入科目没记过（连接默认只作预选）。这几题不问时照默认写、CC 桌面版
     不拒写，所以只在引导模式问。A3、A9（没有同税号档但有同名档：桌面版按疑似重复拒写 *_DUP_SUSPECTED）12-04 起所有入口都问。
     不给（默认）与以前完全一样。
+    `party_account_ruled`：这家对方的费用科目来自人设的公司规则（Cowork `company_choices`，不是账套记忆）：规则管整张票，没记过的品名不逐行问
+    （同任务默认；12-14 逐行按物料定科目只替代「记住的」，不推翻人设的规则）。不给（默认）没记过的品名逐行问。
     `trace`：给了就就地记下「每一类用了哪几个归类键」`{kind: [subject | None]}`（None = 任务默认定的），
     `company_choices.decided_by` 据此说清按什么定的（第 2 期公司规则）；不给不记，结果不变。
     """
@@ -433,12 +435,20 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
         value = chosen("account", party_key)
         # 按「对方 × 品名」记的（12-10 用户定）：任务默认（只管自己的票）定了就不看；这一行记过的盖过这家对方记的
         # 费用车道（进项税不可抵：小票 / 简易税票）映射器只出一行通用明细，按行的科目对不上，不用它定（同映射器 `lane_verdict`）
-        by_line, covered = ({}, False) if (str((fixed or {}).get("account") or "").strip()
-                                           or _expense_lane_now(fields, applied)) else _line_accounts(
-            rows_all, effective, bool(lines), direction, tax, name, remembered, accounts, used)
+        by_line, covered, missing = ({}, False, []) if (str((fixed or {}).get("account") or "").strip()
+                                                        or _expense_lane_now(fields, applied)) else _line_accounts(
+            rows_all, effective, bool(lines), direction, tax, name, remembered, accounts, used,
+            catalog_accounts(config.get("reported_products")))
         if by_line:
             applied["line_accounts"] = by_line
-        if value and (not accounts or value in _codes(accounts)):
+        party_value = value if value and (not accounts or value in _codes(accounts)) else ""
+        if missing and not (party_account_ruled and party_value):
+            # 有明细的费用行、这一行（对方 × 品名）没记过：照 Express / MR.ERP 原生逐行按物料定科目（12-14 用户「第三方 ERP 怎么做
+            # 我们就怎么做」；真账 100 本：同一供应商不同品名 95.6% 落不止一个科目），每一行问一次、按行记住；这家对方记过的整单科目
+            # 只作预选。整单科目只给没有明细 / 一行汇总（费用车道）的票兜底（下面照旧）
+            for key, label in missing:
+                needed.append({"kind": "account", "subject": key, "label": label, "current": party_value})
+        elif party_value:
             applied["account"] = value
             # 哪来的（写进载荷 account_source，CC 推送结果据此说清科目怎么定的，验收 F19）；人这次选的 / 历史定的由
             # 推送服务再细分（`push.application.service._decisions`）
@@ -849,13 +859,28 @@ def _expense_lane_now(fields, applied) -> bool:
         return True
 
 
-def _line_accounts(rows, effective, has_stock, direction, tax, name, remembered, accounts, used):
-    """费用行按「对方 × 品名」记过的科目（12-10 用户定）→ ``({规范品名: 科目}, 是否每一条费用行都记过)``。费用行 = 定为费用 / 服务的行，
+def catalog_accounts(catalog, *, sales=False) -> Dict[str, str]:
+    """账套物料目录里非库存品按规范品名 → 它挂的科目（CC 桌面版 1.12.28 起上报 ``account`` / ``income``）：同名几件、科目不一的不算。
+    原生一行一件物料、科目跟着物料走（12-14 真账统计），同名物料就是人手录时会选的那件。旧版目录不带科目时为空。"""
+    key = "income" if sales else "account"
+    found: Dict[str, set] = {}
+    for row in catalog or ():
+        if not isinstance(row, Mapping) or str(row.get("kind") or "") in ("", "stock"):  # 没标类别的按库存品（同目录口径）
+            continue
+        norm = _line_key(row.get("name"))
+        if norm:
+            found.setdefault(norm, set()).add(str(row.get(key) or "").strip())
+    return {norm: next(iter(values)) for norm, values in found.items() if len(values) == 1 and next(iter(values))}
+
+
+def _line_accounts(rows, effective, has_stock, direction, tax, name, remembered, accounts, used, by_catalog=None):
+    """费用行按「对方 × 品名」记过的科目（12-10 用户定）→ ``({规范品名: 科目}, 是否每一条费用行都记过, [(没记过的行的归类键, 品名)])``。费用行 = 定为费用 / 服务的行，
     没有库存行时连没声明的也算；行上自带存货码 / 科目的（ERP 前台的单）照它，不看记忆。记的科目已不在这份账套科目表里的当没记过。"""
     codes = _codes(accounts) if accounts else None
     memory = remembered.get("account") or {}
     found: Dict[str, str] = {}
     wanted = set()
+    missing: List[Tuple[str, str]] = []
     for line, kind in zip(rows, effective):
         if kind == "stock" or (not kind and has_stock):
             continue
@@ -871,8 +896,14 @@ def _line_accounts(rows, effective, has_stock, direction, tax, name, remembered,
         if value and (codes is None or value in codes):
             found[norm] = value
             used("account", key)
+            continue
+        value = str((by_catalog or {}).get(_line_key(label)) or "").strip()
+        if value and (codes is None or value in codes):
+            found[norm] = value  # 没记过这一行、Express 有同名非库存品：照那件物料挂的科目（同人手录选到它），不问
+        else:
+            missing.append((key, label))
     covered = bool(wanted) and wanted <= set(found)
-    return found, covered
+    return found, covered, missing
 
 
 def line_account_overrides(items, line_accounts, document_account) -> None:
@@ -901,24 +932,14 @@ def catalog_line_accounts(items, catalog, document_account, *, sales=False) -> s
     科目不一的不动。只看没自带科目 / 存货码的 ``non_stock_item`` 行；回改过的行的 ``id`` 集合（映射器据此不把它们改成直接科目行）。"""
     from pearnly_core.express_rules.push import common
 
-    key = "income" if sales else "account"
-    found: Dict[str, set] = {}
-    for row in catalog or ():
-        if not isinstance(row, Mapping) or str(row.get("kind") or "") in ("", "stock"):  # 没标类别的按库存品（同目录口径）
-            continue
-        norm = _line_key(row.get("name"))
-        if norm:
-            found.setdefault(norm, set()).add(str(row.get(key) or "").strip())
+    found = catalog_accounts(catalog, sales=sales)
     changed = set()
     for item in items or []:
         if not isinstance(item, dict) or str(item.get("item_mode") or "") != common.ITEM_MODE_NONSTOCK:
             continue
         if str(item.get("account") or "").strip() or str(item.get("code") or "").strip():
             continue
-        values = found.get(_line_key(item.get("name"))) or set()
-        if len(values) != 1:
-            continue
-        value = next(iter(values))
+        value = found.get(_line_key(item.get("name"))) or ""
         if value and value != str(document_account or "").strip():
             item["account"] = value[:20]
             changed.add(id(item))
@@ -1066,6 +1087,6 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
             mine[subject] = value
 
 
-__all__ = ["EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
+__all__ = ["EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
            "line_kinds", "party_subject", "resolve", "service_vat_subject", "supplier_subject", "with_line_kinds",
            "written_line_accounts"]
