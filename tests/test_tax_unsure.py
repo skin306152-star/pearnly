@@ -79,7 +79,7 @@ class ErpTests(unittest.TestCase):
         self.assertEqual(checks.unsure_fields("purchase", result),
                          ["doc_date", "doc_no", "printed_total", "supplier_tax_id"])
         self.assertEqual(checks.unsure_fields("sales", {"unsettled": {**READ, "buyer_branch": "00000"}}),
-                         ["customer", "doc_date", "printed_total"])
+                         ["customer", "doc_date", "entry_choice", "printed_total"])
         self.assertEqual(checks.unsure_fields("sales", {}), [])
 
 

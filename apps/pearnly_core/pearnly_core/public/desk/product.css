@@ -560,6 +560,12 @@ body.pearnly-product-desk textarea.form-control.pearnly-wrap-data {
 body.pearnly-product-desk .frappe-control.has-error textarea.form-control.pearnly-wrap-data {
 	border: 1px solid var(--error-border);
 }
+/* 识别拿不准的格（ERP 表单，`p.trade.mark_unsettled`）：同一条官方出错边框，用自己的类——官方刷新时按必填状态重算 `has-error`
+   会把它冲掉，`df.invalid` 又会在提交时被当成填错拦下（只标不拦）。 */
+body.pearnly-product-desk .frappe-control.pearnly-unsure .form-control,
+body.pearnly-product-desk .frappe-control.pearnly-unsure .like-disabled-input {
+	border: 1px solid var(--error-border);
+}
 /* 只读时官方用一格文字呈现：同样换行显示，不截断。 */
 body.pearnly-product-desk .frappe-control[data-fieldtype="Data"] .like-disabled-input {
 	height: auto;

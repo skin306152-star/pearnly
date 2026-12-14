@@ -61,6 +61,8 @@ UNSURE_FIELDS = {
                  "seller_branch": "supplier_branch_no", "total": "printed_total"},
     "sales": {"date": "doc_date", "buyer_tax": "customer", "buyer_branch": "customer", "total": "printed_total"},
 }
+# 客户在页面上显示在对方选择框（`p.bind_entry_choice` 的 entry_choice；客户那格隐藏）：两格都框
+UNSURE_SHOWN_AS = {"customer": "entry_choice"}
 
 
 # 提示词片段（采购、销售共用）：语料实测 7-Eleven 小票把门店 / POS 码当成单号；SM 小票的 3% 刷卡费没算进明细。
@@ -115,7 +117,8 @@ def unsure_codes(result, party) -> list:
 
 def unsure_fields(kind, result) -> list:
     """ERP 网页表单上要框出来的格（`UNSURE_FIELDS`）：页面填完识别结果后加官方出错样式，一改就去掉。"""
-    return sorted(set(unsure.still(result.get(unsure.KEY), names=UNSURE_FIELDS.get(kind, {}))))
+    cells = set(unsure.still(result.get(unsure.KEY), names=UNSURE_FIELDS.get(kind, {})))
+    return sorted(cells | {UNSURE_SHOWN_AS[cell] for cell in cells if cell in UNSURE_SHOWN_AS})
 
 
 def marks(result) -> dict:

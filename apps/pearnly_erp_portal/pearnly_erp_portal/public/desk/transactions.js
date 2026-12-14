@@ -747,10 +747,10 @@
 		for (const key of values?.unsure_fields || []) {
 			const wrapper = form.fields_dict[key]?.$wrapper;
 			if (!wrapper) continue;
-			// 只加官方出错样式的类，不设 `df.invalid`：提交时 `get_values(…, check_invalid)` 会把它当成填错拦下（只标不拦）
-			wrapper.addClass("has-error");
+			// 自己的类、官方出错边框（`product.css`）：`has-error` 会被官方按必填状态刷新冲掉，`df.invalid` 提交时会被当成填错拦下
+			wrapper.addClass("pearnly-unsure");
 			wrapper.off("input.unsettled change.unsettled")
-				.one("input.unsettled change.unsettled", "input, select, textarea", () => wrapper.removeClass("has-error"));
+				.one("input.unsettled change.unsettled", "input, select, textarea", () => wrapper.removeClass("pearnly-unsure"));
 		}
 	};
 	// 采购 / 销售明细「批量编辑」（11-06 按行选物料与库存，评估 6.2；11-19 按行选仓）：原生 Dialog + Table，每行入库（出库）与仓库，
