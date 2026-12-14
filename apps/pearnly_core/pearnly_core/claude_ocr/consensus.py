@@ -1,0 +1,91 @@
+"""一致性定向重读（纯计算，2026-12-14）：一份文件读完后，按「同一卖方多数票的共性」找出偏离的票，所在页单独重读。
+
+来由：70 页油票（每页 1–3 张，同一油站开给同一公司）实测，Haiku 一次读几页时会整次调用漏掉买方税号（判成简易税票、进项不抵），
+票号把字母读成数字或取成交易流水号；缩小每段页数、首读改 Opus 都不能稳定解决（记录 ``docs/work/2026-12-14-fix-ocr-segments.md``）。
+同一文件里同一卖方的票，买方与票号版式通常一致，偏离多数的就是读错的嫌疑：
+
+- 同一卖方（卖方税号数字相同）至少 ``MIN_GROUP`` 张；
+- 多数（≥ ``MAJORITY``）票读出了同一个买方税号 → 买方空着的票可疑；
+- 多数票号是同一版式（数字记作 9、字母记作 A）→ 版式不同的票可疑。
+
+可疑的票所在页单独重读，提示里说明同文件其他票的共性并给一个同卖方的票号样例；重读结果张数相同、合计相同、偏离消失才替换，
+否则交 Opus 再读一次，仍不过就保留原读法、把可疑的栏记进 ``uncertain``（复核时标出，不当成读对了）。
+不认得具体票种、不写死前缀或税号；不够 ``MIN_GROUP`` 张、没有多数共性的文件不触发（一页一张的普通文件不受影响）。
+"""
+import collections
+import re
+
+MIN_GROUP = 5
+MAJORITY = 0.6
+
+
+def _digits(value):
+    return re.sub(r"\D", "", str(value or ""))
+
+
+def shape(number):
+    """票号版式：一串数字记作 9、每个字母记作 A，其余照原样（``TI52F-2611-000154`` → ``AA9A-9-9``）。数字串不看位数
+    （``N9`` 与 ``N10`` 同版式），字母读成数字（``TI`` → ``T1``）或换成别的号码（交易流水号）才算偏离。"""
+    return re.sub(r"[^\W\d_]", "A", re.sub(r"\d+", "9", str(number or "").strip()))
+
+
+def norms(documents):
+    """每个卖方（够 ``MIN_GROUP`` 张的）的共性：``{卖方税号: {"buyer": 多数买方税号或 None, "shape": 多数票号版式或 None,
+    "example": 一个符合多数版式的票号}}``。"""
+    groups = collections.defaultdict(list)
+    for doc in documents or []:
+        seller = _digits(doc.get("seller_tax"))
+        if seller:
+            groups[seller].append(doc)
+    out = {}
+    for seller, docs in groups.items():
+        if len(docs) < MIN_GROUP:
+            continue
+        buyers = collections.Counter(_digits(d.get("buyer_tax")) for d in docs if _digits(d.get("buyer_tax")))
+        shapes = collections.Counter(shape(d.get("invoice_number")) for d in docs if d.get("invoice_number"))
+        buyer, buyer_n = buyers.most_common(1)[0] if buyers else (None, 0)
+        form, form_n = shapes.most_common(1)[0] if shapes else (None, 0)
+        form = form if form_n >= MAJORITY * len(docs) else None
+        out[seller] = {"buyer": buyer if buyer_n >= MAJORITY * len(docs) else None, "shape": form,
+                       "example": next((d.get("invoice_number") for d in docs if form and shape(d.get("invoice_number")) == form), None)}
+    return out
+
+
+def deviations(doc, rules):
+    """这张票偏离同卖方共性的栏：``buyer_tax``（多数有买方、这张空着）、``invoice_number``（版式不同）。"""
+    rule = rules.get(_digits(doc.get("seller_tax")))
+    if not rule:
+        return []
+    out = []
+    if rule["buyer"] and not _digits(doc.get("buyer_tax")):
+        out.append("buyer_tax")
+    if rule["shape"] and shape(doc.get("invoice_number")) != rule["shape"]:
+        out.append("invoice_number")
+    return out
+
+
+def suspect_pages(documents, rules):
+    """有偏离的票所在的页（升序）。"""
+    return sorted({doc["page"] for doc in documents or [] if type(doc.get("page")) is int and deviations(doc, rules)})
+
+
+def hint(rules, documents, page):
+    """单独重读这一页时附在读法后面的提示（只说同文件其他票的共性，不替模型填值）。"""
+    sellers = {_digits(d.get("seller_tax")) for d in documents if d.get("page") == page}
+    example = next((rules[s]["example"] for s in sellers if s in rules and rules[s]["example"]), None)
+    parts = ["Other documents from the same seller in this file print the buyer's name and tax ID"]
+    if example:
+        parts.append(f"and their tax invoice number looks like {example}")
+    return (" ".join(parts) + ". On this page read, for every document, the buyer name and buyer tax ID exactly as printed, and take "
+            "the tax invoice number (เลขที่ใบกำกับภาษี / TAX INV No.) character by character, not a POS, transaction or receipt "
+            "sequence number.")
+
+
+def accept(old, new, rules):
+    """重读结果能不能替换这一页原来的票：张数相同、合计（数字）相同、没有偏离。"""
+    if not new or len(new) != len(old):
+        return False
+    if sorted(_digits(d.get("total")) for d in new) != sorted(_digits(d.get("total")) for d in old):
+        return False
+    seller = next((d.get("seller_tax") for d in old if d.get("seller_tax")), None)
+    return not any(deviations(dict(d, seller_tax=d.get("seller_tax") or seller), rules) for d in new)

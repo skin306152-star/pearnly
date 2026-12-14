@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps/pearnly_core"))
-from pearnly_core.claude_ocr import engine, segments  # noqa: E402
+from pearnly_core.claude_ocr import consensus, engine, segments  # noqa: E402
 
 
 def doc(page, number, total="107.00", lines=("x",)):
@@ -371,6 +371,73 @@ class Attribution(unittest.TestCase):
         self.assertIn("pages 4-5 were not read (segment limit)", got["why"])
         alone = segments.merge([(1, 3, outcome(doc(1, "A")))], 5)
         self.assertEqual(alone["pages_unread"], [4, 5])
+
+def slip(page, n, buyer="0105546099991", number=None):
+    d = doc(page, number or f"TX9A-2611-{page:03d}{n}", total=f"{page}{n}.00")
+    d.update(buyer_tax=buyer, seller_tax="0105546015062")
+    return d
+
+
+class Consensus(unittest.TestCase):
+    """一致性定向重读（2026-12-14）：同卖方多数票的共性（买方税号、票号版式）偏离的票所在页单独重读，对得上才替换，
+    否则记不确定；普通文件不触发。"""
+
+    def file(self, *docs):
+        return {"read": {"doc_kind": "tax_invoice", "entry": "enter", "copy_marking": "none", "documents": list(docs),
+                         "uncertain": []}, "stages": [], "usd": 0.1, "seconds": 1.0, "why": []}
+
+    def test_shape_ignores_digit_counts_but_not_letters(self):
+        self.assertEqual(consensus.shape("N9"), consensus.shape("N10"))
+        self.assertNotEqual(consensus.shape("TI52F-2611-000154"), consensus.shape("T152F-2611-000154"))
+        self.assertNotEqual(consensus.shape("TI52F-2611-000154"), consensus.shape("F33SMP2026112113142744004"))
+
+    def test_buyer_left_out_on_one_page_is_reread_and_replaced(self):
+        docs = [slip(p, n) for p in (1, 2, 3) for n in (1, 2)] + [slip(4, 1, buyer=None), slip(4, 2, buyer=None)]
+        calls = []
+
+        def read(first, last, hint="", strong=False):
+            calls.append((first, last, strong, "buyer" in hint))
+            return {**outcome(slip(1, 1), slip(1, 2)), "read": {"entry": "enter", "documents": [slip(4, 2), slip(4, 1)]}}
+        got = segments.reconcile(self.file(*docs), read)
+        self.assertEqual(calls, [(4, 4, False, True)])
+        page4 = [d for d in got["read"]["documents"] if d["page"] == 4]
+        self.assertEqual([d["buyer_tax"] for d in page4], ["0105546099991"] * 2)
+        self.assertEqual([d["total"] for d in page4], ["41.00", "42.00"])  # 按合计对回原来的位置
+        self.assertEqual(got["read"]["uncertain"], [])
+        self.assertTrue(all(stage.get("reread") for stage in got["stages"]))
+
+    def test_unresolved_after_opus_is_marked_uncertain_not_guessed(self):
+        docs = [slip(p, 1) for p in range(1, 6)] + [slip(6, 1, number="F33SMP2026112113142744004")]
+        calls = []
+
+        def read(first, last, hint="", strong=False):
+            calls.append(strong)
+            return {**outcome(), "read": {"entry": "enter", "documents": [slip(6, 1, number="F33SMP2026112113142744004")]}}
+        got = segments.reconcile(self.file(*docs), read)
+        self.assertEqual(calls, [False, True])  # 同级不过再 Opus
+        self.assertEqual(got["read"]["documents"][5]["invoice_number"], "F33SMP2026112113142744004")  # 原读法保留
+        self.assertEqual(got["read"]["uncertain"], ["documents[5].invoice_number"])
+
+    def test_a_reread_that_changes_the_count_or_totals_is_not_taken(self):
+        docs = [slip(p, 1) for p in range(1, 6)] + [slip(6, 1, buyer=None), slip(6, 2, buyer=None)]
+
+        def read(first, last, hint="", strong=False):
+            return {**outcome(), "read": {"entry": "enter", "documents": [slip(6, 1)]}}  # 少了一张
+        got = segments.reconcile(self.file(*docs), read)
+        self.assertIsNone(got["read"]["documents"][5]["buyer_tax"])
+        self.assertEqual(got["read"]["uncertain"], ["documents[5].buyer_tax", "documents[6].buyer_tax"])
+
+    def test_ordinary_files_are_left_alone(self):
+        def read(first, last, hint="", strong=False):
+            raise AssertionError("no reread")
+        few = self.file(*[slip(p, 1) for p in range(1, 5)], slip(5, 1, buyer=None))  # 只有 5 张、多数有买方：照样触发
+        self.assertRaises(AssertionError, segments.reconcile, few, read)
+        four = self.file(*[slip(p, 1) for p in range(1, 4)], slip(4, 1, buyer=None))  # 不够 5 张
+        self.assertIs(segments.reconcile(four, read), four)
+        mixed = self.file(*[slip(p, 1, buyer=None if p % 2 else "0105546099991") for p in range(1, 9)])  # 买方没有多数
+        self.assertIs(segments.reconcile(mixed, read), mixed)
+        lengths = self.file(*[slip(p, 1, number=f"INV-{7 + p}") for p in range(1, 8)])  # INV-9 与 INV-10 同版式
+        self.assertIs(segments.reconcile(lengths, read), lengths)
 
 if __name__ == "__main__":
     unittest.main()

@@ -77,7 +77,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(400, {"error": "bad_images"})
                 total = len(images)
                 page_range = [1, min(total, engine.PAGES_PER_CALL)]
-            result = engine.run(self.client, body["kind"], images, body.get("own_tax"), text)
+            hint = body.get("hint") or ""
+            if not isinstance(hint, str) or len(hint) > 2000:
+                raise ValueError("bad hint")
+            result = engine.run(self.client, body["kind"], images, body.get("own_tax"), text, hint=hint, strong=bool(body.get("strong")))
         except (KeyError, ValueError) as error:
             return self._send(400, {"error": type(error).__name__})
         except Exception as error:  # noqa: BLE001  Anthropic 出错：交给生产按工作单重试

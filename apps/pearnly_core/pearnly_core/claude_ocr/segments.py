@@ -18,7 +18,7 @@
 import copy
 import re
 
-from pearnly_core.claude_ocr import engine
+from pearnly_core.claude_ocr import consensus, engine
 
 # 24 段：一页一票时每段净推进 7 页，读得完 `originals.rules.MAX_PDF_PAGES`（128 页，12-03 由 16 段放宽）
 MAX_SEGMENTS = 24
@@ -210,7 +210,45 @@ def read_all(total, read_part, on_pages=None):
             break
         first = last + 1 if short and last == span else next_first(first, last, read, outcome.get("call_last"))
         _report(on_pages, first - 1, total)
-    return merge(parts, total, unread, spent)
+    return reconcile(merge(parts, total, unread, spent), read_part)
+
+
+def reconcile(result, read_part):
+    """一致性定向重读（``consensus``）：读完整份后，偏离同卖方共性的票所在页单独重读——先同级带提示，不过再 Opus；
+    张数、合计都对得上、偏离消失才替换这一页的票；仍不过就保留原读法，把偏离的栏记进 ``uncertain``（不当成读对了）。
+    ``read_part(首页, 末页, hint=…, strong=…)``。没有可疑的票时原样返回。"""
+    read = result.get("read")
+    if not read or read.get("entry") != "enter":
+        return result
+    rules = consensus.norms(read.get("documents"))
+    pages = consensus.suspect_pages(read.get("documents"), rules)
+    if not pages:
+        return result
+    docs = list(read.get("documents") or [])
+    result = dict(result, read=dict(read, documents=docs, uncertain=list(read.get("uncertain") or [])),
+                  stages=list(result.get("stages") or []))
+    for page in pages:
+        where = [i for i, doc in enumerate(docs) if doc.get("page") == page]
+        old = [docs[i] for i in where]
+        text = consensus.hint(rules, old, page)
+        new = None
+        for strong in (False, True):
+            outcome = read_part(page, page, hint=text, strong=strong)
+            result["stages"] += [dict(stage, pages=[page, page], reread=True) for stage in outcome.get("stages") or []]
+            result["usd"] = round((result.get("usd") or 0) + (outcome.get("usd") or 0), 6)
+            result["seconds"] = round((result.get("seconds") or 0) + (outcome.get("seconds") or 0), 2)
+            found = (outcome.get("read") or {}).get("documents") or []
+            if consensus.accept(old, found, rules):
+                new = found
+                break
+        if new is None:
+            for i in where:
+                result["read"]["uncertain"] += [f"documents[{i}].{field}" for field in consensus.deviations(docs[i], rules)]
+            continue
+        left = sorted(new, key=lambda doc: consensus._digits(doc.get("total")))
+        for i in sorted(where, key=lambda i: consensus._digits(docs[i].get("total"))):
+            docs[i] = dict(left.pop(0), page=page)
+    return result
 
 
 def _report(on_pages, done, total):

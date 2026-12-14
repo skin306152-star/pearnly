@@ -111,18 +111,19 @@ def _trim(read, stage, pages):
     return cut - 1
 
 
-def run(client, kind, images, own_tax=None, text=None):
+def run(client, kind, images, own_tax=None, text=None, hint="", strong=False):
     """images：[(media_type, bytes), ...]，按页序；``text``：表格文件（Excel / Word）导出的文字，代替图片。
     返回 {"read", "stages", "escalated", "why", "usd", "seconds"}；发票类另有 ``why_after``（Opus 重读后自检还剩的问题，交产品复核）
     与 ``settled``（由票面数字定下的字段，见 ``consistency.settle``）。
     Haiku 读 → 硬性自检 + 票面自洽表 → 不过交 Opus（告诉它哪一行、差多少）→ 按字段合并两次读法（:func:`combine`）
     → 本公司税号更正 → 数字能定的字段由数字定。
-    读不出（两次都没结果）时 read 为 None。"""
+    读不出（两次都没结果）时 read 为 None。
+    ``hint``：附在读法后面的提示（一致性定向重读用，见 ``consensus``）；``strong``：首读就用 Opus（定向重读 Haiku 仍不过时），不再升级。"""
     if kind not in spec.SPECS:
         raise ValueError(f"unknown kind {kind}")
     images = list(images)[:PAGES_PER_CALL]
     stages = []
-    read, stage = _call(client, HAIKU, kind, images, "", text)
+    read, stage = _call(client, OPUS if strong else HAIKU, kind, images, hint or "", text)
     stages.append(stage)
     # 输出被截断不是读不懂：只用写完的票、只算到被截断那页之前（``pages_read``），由 ``segments`` 从那页接着读；不为截断升级 Opus
     done = _trim(read, stage, len(images)) if kind == "voucher" else len(images)
@@ -131,10 +132,11 @@ def run(client, kind, images, own_tax=None, text=None):
         why = rules.voucher_problems(read, done) if done else []
     else:
         why = rules.PROBLEMS[kind](read)
-    if why:
-        hint = ("An automated first reading of this document failed these checks: " + "; ".join(why[:12])
-                + ". Re-read those fields on the document with extra care; keep exactly what is printed.")
-        second, stage = _call(client, OPUS, kind, images[:done] if kind == "voucher" else images, hint, text)
+    if why and not strong:
+        checks = ("An automated first reading of this document failed these checks: " + "; ".join(why[:12])
+                  + ". Re-read those fields on the document with extra care; keep exactly what is printed.")
+        second, stage = _call(client, OPUS, kind, images[:done] if kind == "voucher" else images,
+                              checks + ("\n\n" + hint if hint else ""), text)
         stages.append(stage)
         if second is not None:
             if kind == "voucher":

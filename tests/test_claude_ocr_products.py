@@ -181,7 +181,7 @@ class LongFiles(unittest.TestCase):
     def read_bytes(self, content):
         sent = []
 
-        def remote(kind, pages, own_tax, text=None):
+        def remote(kind, pages, own_tax, text=None, hint="", strong=False):
             sent.append(pages)
             return outcome(voucher(*[doc(page=n + 1, invoice_number=f"N{len(sent)}-{n}") for n in range(len(pages))]))
         with patch.object(client, "_remote", side_effect=remote), \

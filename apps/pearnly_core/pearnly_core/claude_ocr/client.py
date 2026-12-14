@@ -96,7 +96,7 @@ def internal(path, body, timeout=(5, 60)):
     return response.json()
 
 
-def _remote(kind, pages, own_tax, text=None):
+def _remote(kind, pages, own_tax, text=None, hint="", strong=False):
     import requests
 
     found = _session()
@@ -105,6 +105,8 @@ def _remote(kind, pages, own_tax, text=None):
     session, base = found
     body = {"kind": kind, "own_tax": own_tax, "text": text,
             "images": [{"media_type": m, "data": base64.standard_b64encode(d).decode()} for m, d in pages]}
+    if hint or strong:  # 一致性定向重读（``segments.reconcile``）：旧版甲骨文不认这两项时照常读（重读多半替换不了，最后记不确定）
+        body.update(hint=hint, strong=strong)
     try:
         response = session.post(base + "/v1/read", json=body, timeout=SEND_TIMEOUT)
     except requests.RequestException as error:
@@ -121,7 +123,7 @@ def _remote(kind, pages, own_tax, text=None):
     return result
 
 
-def _local(kind, pages, own_tax, text=None):
+def _local(kind, pages, own_tax, text=None, hint="", strong=False):
     global _direct
     import anthropic
     key = os.environ.get("PEARNLY_ANTHROPIC_API_KEY", "").strip()
@@ -131,7 +133,7 @@ def _local(kind, pages, own_tax, text=None):
     if _direct is None:
         _direct = anthropic.Anthropic(api_key=key, max_retries=3, timeout=180)
     try:
-        result = claude_engine.run(_direct, kind, pages, own_tax, text)
+        result = claude_engine.run(_direct, kind, pages, own_tax, text, hint=hint, strong=strong)
     except anthropic.APIError as error:
         from pearnly_core.execution.errors import Deferred
         frappe.logger("pearnly.ocr").warning("Anthropic error %s", type(error).__name__)
@@ -172,12 +174,12 @@ def read(kind, files, own_tax=None, text=None, on_pages=None):
     if not total and not text:
         return {"read": None, "stages": [], "escalated": False, "why": ["no_pages"], "usd": 0, "seconds": 0, "where": "none"}
 
-    def part(first, last):
+    def part(first, last, hint="", strong=False):
         pages = prepare(files, first, last) if total else []
         digest = hashlib.sha256(b"".join(data for _media, data in pages) + (text or "").encode()
-                                + (own_tax or "").encode()).hexdigest()
-        return _checkpointed(f"claude:{kind}:{digest}",
-                             lambda: _remote(kind, pages, own_tax, text) or _local(kind, pages, own_tax, text))
+                                + (own_tax or "").encode() + (f"\n{hint}\n{strong}" if hint or strong else "").encode()).hexdigest()
+        return _checkpointed(f"claude:{kind}:{digest}", lambda: _remote(kind, pages, own_tax, text, hint, strong)
+                             or _local(kind, pages, own_tax, text, hint, strong))
 
     return segments.read_all(max(total, 1), part, on_pages)
 
@@ -188,13 +190,17 @@ def _edge_part(key, body):
     from pearnly_core.execution import work
     from pearnly_core.execution.errors import Deferred
 
-    def part(first, last):
-        ranged = first > 1
-        here = key + (f":p{first}-{last}" if ranged else "")
+    def part(first, last, hint="", strong=False):
+        import hashlib
+
+        extra = {"hint": hint, "strong": strong} if hint or strong else {}  # 一致性定向重读（``segments.reconcile``）
+        ranged = first > 1 or bool(extra)
+        here = key + (f":p{first}-{last}" if ranged else "") + (
+            f":h{hashlib.sha256(f'{hint}{strong}'.encode()).hexdigest()[:16]}" if extra else "")
 
         def call():
-            return dict(internal("/v1/read", body | ({"page_range": [first, last]} if ranged else {}), timeout=SEND_TIMEOUT),
-                        where="oracle")
+            return dict(internal("/v1/read", body | ({"page_range": [first, last]} if ranged else {}) | extra,
+                                 timeout=SEND_TIMEOUT), where="oracle")
 
         result = _checkpointed(here, call)
         if "page_total" not in result and result.get("where") == "checkpoint":
