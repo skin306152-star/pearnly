@@ -553,6 +553,46 @@ class Facts(Base):
         with self.assertRaises(fake.ValidationError):
             preparation.revalidate(loaded, target(key, r"\\acc-01\c$\exp"), evidence, mode="lease")
 
+    def test_confirm_after_a_mid_batch_re_report_checks_only_what_the_payload_uses(self):
+        """12-14 晚：整批提交里一张票准备后、确认前，电脑重新上报了整份账套资料（同一天）。本单用到的科目与客户行没变 → 确认
+        通过，冻结的载荷一字不变；本单用到的客户行变了 → 照旧拒（交人重新提交）。用真的 `referenced.used_facts` 挑行。"""
+        from copy import deepcopy
+
+        from pearnly_core.express_rules.push.referenced import used_facts
+
+        book = row(r"C:\EXP\BOOK", r"C:\EXP", uid="a:1")
+        accounts = [{"code": "11-02"}, {"code": "41-01"}, {"code": "52-00"}]
+        customers = [{"code": "C-001", "name": "head office"}, {"code": "C-002", "name": "branch"}]
+        self.a.report(body(book, selected=r"C:\EXP\BOOK", accounts=accounts,
+                           catalog={"products": [], "customers": customers}), NOW)
+        loaded = types.SimpleNamespace(doc=types.SimpleNamespace(name="CONN"), revision=1,
+                                       access=types.SimpleNamespace(user_id="owner@example.com"))
+        target = types.SimpleNamespace(account_set=r"\\acc-01\c$\exp\book", root_key=r"\\acc-01\c$\exp",
+                                       endpoint_id="CONN", user_id="owner@example.com",
+                                       tenant_id="testcowork.pearnly.com", binding_generation=0)
+        payload = {"direction": "sales", "customer": {"code": "C-001"},
+                   "lines": [{"acc": "11-02", "side": "D"}, {"acc": "41-01", "side": "C"}]}
+        frozen = deepcopy(payload)
+        used = lambda facts: used_facts(payload, facts)
+        facts, evidence = preparation.collect(loaded, target)  # 准备
+        evidence["basis_hash"] = preparation.basis(used(facts))
+        # 确认前电脑重新上报：本单没用到的科目、客户变了（整份 facts_hash 不同）
+        self.a.report(body(book, selected=r"C:\EXP\BOOK", accounts=[*accounts, {"code": "53-00"}],
+                           catalog={"products": [{"code": "P9", "name": "x", "kind": "stock"}],
+                                    "customers": [customers[0], {"code": "C-002", "name": "renamed"}]}),
+                      NOW + timedelta(seconds=1))
+        with self.assertRaises(fake.ValidationError):
+            preparation.revalidate(loaded, target, evidence)  # 不带本单用到的那份：整份比，照旧不等
+        preparation.revalidate(loaded, target, evidence, used=used)  # 确认（带载荷）：通过
+        self.assertEqual(payload, frozen)
+        # 本单用到的客户行变了：拒
+        self.a.report(body(book, selected=r"C:\EXP\BOOK", accounts=accounts,
+                           catalog={"products": [], "customers": [{"code": "C-001", "name": "moved"}, customers[1]]}),
+                      NOW + timedelta(seconds=2))
+        with self.assertRaises(fake.ValidationError):
+            preparation.revalidate(loaded, target, evidence, used=used)
+        self.assertEqual(payload, frozen)
+
     def test_account_master_view_reads_the_pool(self):
         self.a.report(body(row(r"S:\X\B", r"S:\X", uid="u1"), selected=r"S:\X\B", accounts=[{"code": "1"}]), NOW)
         key = r"\\acc-01\s$\x\b"
