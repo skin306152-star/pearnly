@@ -249,12 +249,15 @@ def reconcile(result, read_part):
         if new is None:
             for i in where:
                 fields = consensus.deviations(docs[i], rules)
-                if i in disorder and "invoice_number" not in fields:
-                    fields.append("invoice_number")
                 result["read"]["uncertain"] += [f"documents[{i}].{field}" for field in fields]
                 docs[i] = unsettle(docs[i], fields)
             continue
         docs[:] = _put(docs, where, new, page)
+    # 号段顺序等所有页都重读完再按最终结果算一次：别的页读错的号（重号）改对后，这一页读对的号就不该再标
+    for i in sorted(disorder & consensus.out_of_order(docs)):
+        if "invoice_number" not in (docs[i].get(UNSETTLED) or {}):
+            result["read"]["uncertain"].append(f"documents[{i}].invoice_number")
+            docs[i] = unsettle(docs[i], ["invoice_number"])
     return result
 
 

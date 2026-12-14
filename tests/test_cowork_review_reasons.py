@@ -107,6 +107,9 @@ class ReviewReasons(unittest.TestCase):
         acknowledged = page(invoice_number="TX9A-0091", unsettled={"invoice_number": "TX9A-0091"}, review_resolved=["uncertain"])
         self.assertEqual(review.reasons([acknowledged]), [])
 
+    def test_an_unsure_own_tax_id_is_not_a_reason(self):
+        self.assertEqual(review.reasons([page(buyer_tax="", unsettled={"buyer_tax": ""})]), [])
+
     def test_a_non_invoice_has_no_reason(self):
         self.assertEqual(codes([page(is_not_invoice=True, seller_tax="1")]), [])
 

@@ -202,7 +202,6 @@
 						&& !["HTML", "Button", "Section Break", "Column Break", "Tab Break", "Table"].includes(form.fields_dict[key].df.fieldtype));
 					await form.set_values(Object.fromEntries(Object.entries(result).filter(([key]) => allowed.includes(key))));
 					p.trade.require_blank(form, result); // 读不懂的数空着、必须填（主会话 11-19）
-					p.trade.mark_unsettled(form, result, "sales"); // 识别定不下来的格框出来（改了就去掉）
 					// 客户按读出的买方税号由服务端预选（认不出就空着给人选）；税号 / 分店随提交带上，提交时再按它认或记进新客户
 					await form.set_value("customer", result.customer || "");
 					await state.party_choice.show();
@@ -216,6 +215,7 @@
 					// 同一文件里还有别的单据：这一页填第一张；其余几张服务端另建了待提交记录（同 LINE 各出一张卡）。
 					// 第 2 张起服务端已各建一条待提交记录：说一共几张、另建了几张，列出链接
 					p.trade.more_records("pearnly-sales", result.additional_records);
+					p.trade.mark_unsettled(form, result, "sales"); // 识别定不下来的格框出来（改了就去掉）
 					changes(); state.sync_entry();
 					layout.navigate("information");
 				} catch (error) { globalThis.pearnlyCaught?.(error, "sales-form");

@@ -742,21 +742,20 @@
 		}
 	};
 	// 识别重读后仍定不下来的栏（`unsettled`：识别栏 → 读出的值，`claude_ocr.segments.unsettle`）：表单上还是读出的值就用官方的
-	// 出错样式框出来，一改就去掉；不拦保存（12-14 识别第三车）。识别栏 → 表单格按单据方向对。
+	// 出错样式框出来，一改就去掉；不拦保存（12-14 识别第三车）。识别栏 → 表单格按单据方向对。识别回填全部做完后再调（字段刷新会重算样式）。
 	p.trade.UNSETTLED_FIELDS = {
 		purchase: {invoice_number: "doc_no", date: "doc_date", seller_tax: "supplier_tax_id", seller_branch: "supplier_branch_no"},
 		sales: {date: "doc_date"}};  // 销售单的单号由系统编、买方取客户档，表单上没有这两格
 	p.trade.mark_unsettled = (form, values, direction) => {
 		const unsure = values?.unsettled || {};
 		for (const [field, key] of Object.entries(p.trade.UNSETTLED_FIELDS[direction] || {})) {
-			const control = form.fields_dict[key];
-			if (!control?.$wrapper) continue;
+			const wrapper = form.fields_dict[key]?.$wrapper;
+			if (!wrapper) continue;
 			const read = unsure[field];
-			// 官方 `df.invalid`：Frappe 自己按它出错样式（`set_invalid`），不会被必填样式冲掉
-			const mark = on => { control.df.invalid = on ? 1 : 0; control.set_invalid?.(); };
-			mark(read !== undefined && String(form.get_value(key) ?? "").trim() === String(read).trim());
-			control.$wrapper.off("input.unsettled change.unsettled")
-				.one("input.unsettled change.unsettled", "input, select, textarea", () => mark(false));
+			// 只加官方出错样式的类，不设 `df.invalid`：提交时 `get_values(…, check_invalid)` 会把它当成填错拦下（只标不拦）
+			wrapper.toggleClass("has-error", read !== undefined && String(form.get_value(key) ?? "").trim() === String(read).trim());
+			wrapper.off("input.unsettled change.unsettled")
+				.one("input.unsettled change.unsettled", "input, select, textarea", () => wrapper.removeClass("has-error"));
 		}
 	};
 	// 采购 / 销售明细「批量编辑」（11-06 按行选物料与库存，评估 6.2；11-19 按行选仓）：原生 Dialog + Table，每行入库（出库）与仓库，

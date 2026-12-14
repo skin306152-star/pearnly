@@ -100,7 +100,7 @@ def out_of_order(documents):
     for i, doc in enumerate(documents or []):
         prefix, _number = _serial(doc.get("invoice_number"))
         seller = _digits(doc.get("seller_tax"))
-        if prefix is not None and seller:
+        if prefix is not None and seller and str(doc.get("date") or "").strip():  # 没读到日期的排不进先后，不参加
             groups[(seller, prefix)].append(i)
     out = set()
     for idx in groups.values():

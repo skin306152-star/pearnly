@@ -95,13 +95,16 @@ _UNSETTLED = {"invoice_number": ("doc_no", NUMBER), "date": ("date", DATE), "sub
 OWN_TAX = "own_tax"
 
 
-def unsettled_face(unsettled: Any, party: str) -> Dict[str, str]:
-    """识别记下的 ``{识别栏: 读出的值}`` → ``{票面格: 读出的值}``。``party`` 是对方（进项 ``seller``、销项 ``buyer``）。"""
+def unsettled_face(unsettled: Any, party: str, now: Mapping[str, Any] | None = None) -> Dict[str, str]:
+    """识别记下的 ``{识别栏: 读出的值}`` → ``{票面格: 读出的值}``。``party`` 是对方（进项 ``seller``、销项 ``buyer``）。
+    ``now``：这张票现在的值（识别栏名）；给了且某栏已不是读出的值（识别后补上了本方税号、人改过）就不再算。"""
     out: Dict[str, str] = {}
     if not isinstance(unsettled, Mapping):
         return out
     own = "buyer" if party == "seller" else "seller"
     for field, value in unsettled.items():
+        if isinstance(now, Mapping) and field in now and _text(now.get(field)) != _text(value):
+            continue
         if field in _UNSETTLED:
             out[_UNSETTLED[field][0]] = _text(value)
         elif field in (f"{party}_tax", f"{party}_branch"):

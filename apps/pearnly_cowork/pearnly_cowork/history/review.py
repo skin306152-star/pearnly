@@ -184,7 +184,8 @@ def reasons(pages, *, direction=None, party_numbers=(), duplicate=False, edited=
     # 识别重读后仍定不下来的栏（`claude_ocr.segments.unsettle`）：格里还是读出的值就记「识别不确定」并指明哪一栏，人改过就不记
     unsettled = fields.get("unsettled") if isinstance(fields.get("unsettled"), dict) else {}
     for field, value in unsettled.items():
-        if str(fields.get(field) or "").strip() == str(value or "").strip():
+        # 本方税号不算原因（只在格上标）：本方与公司 / 账套的出入不拦自动推送（用户 2026-11-04）
+        if field != f"{own}_tax" and str(fields.get(field) or "").strip() == str(value or "").strip():
             found.append({"code": "uncertain", "field": field})
     # 识别自己说拿不准、上面又没说出具体哪里 → 笼统提醒一次；人改过票面就不再提。
     if not found and not edited and not settled and primary.get("_needs_manual_review"):

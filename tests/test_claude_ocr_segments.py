@@ -374,7 +374,7 @@ class Attribution(unittest.TestCase):
 
 def slip(page, n, buyer="0105546099991", number=None):
     d = doc(page, number or f"TX9A-2611-{page:03d}{n}", total=f"{page}{n}.00")
-    d.update(buyer_tax=buyer, seller_tax="0105546015062")
+    d.update(buyer_tax=buyer, seller_tax="0105546015062", date=f"2026-11-{page:02d}")
     return d
 
 
@@ -470,6 +470,26 @@ class Consensus(unittest.TestCase):
         self.assertEqual(got["read"]["documents"][3]["invoice_number"], "TX9A-2611-0091")
         self.assertEqual(got["read"]["documents"][3]["unsettled"], {"invoice_number": "TX9A-2611-0091"})
         self.assertEqual(got["read"]["uncertain"], ["documents[3].invoice_number"])
+
+    def test_a_right_number_repeated_by_a_misread_on_a_later_page_is_not_marked_once_that_page_is_fixed(self):
+        docs = [slip(p, 1) for p in range(1, 7)]
+        docs[4] = slip(5, 1, number="TX9A-2611-0031")  # 第 5 页读成第 3 页的号：两张重号
+        calls = []
+
+        def read(first, last, hint="", strong=False):
+            calls.append((first, strong))
+            return {**outcome(), "read": {"entry": "enter", "documents": [slip(first, 1)]}}
+        got = segments.reconcile(self.file(*docs), read)
+        self.assertEqual(got["read"]["documents"][4]["invoice_number"], "TX9A-2611-0051")
+        self.assertNotIn("unsettled", got["read"]["documents"][2])  # 第 3 页读对的号不标
+        self.assertEqual(got["read"]["uncertain"], [])
+
+    def test_documents_without_a_date_stay_out_of_the_order_check(self):
+        docs = [slip(p, 1) for p in range(1, 7)]
+        for d in docs:
+            d["date"] = "2026-11-%02d" % d["page"]
+        docs.insert(0, dict(slip(9, 1), page=1, date=None))  # 没读到日期、号最大
+        self.assertEqual(consensus.out_of_order(docs), set())
 
     def test_ordinary_files_are_left_alone(self):
         def read(first, last, hint="", strong=False):

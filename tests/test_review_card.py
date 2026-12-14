@@ -145,6 +145,11 @@ class UnsettledTests(unittest.TestCase):
         self.assertEqual(review.check(review.face(ROW), {"own_tax": ""})["marks"], ["tax_id"])
         self.assertEqual(review.check(review.face(ROW), {"own_tax": ""})["cells"], {})
 
+    def test_a_value_filled_in_after_reading_is_not_marked(self):
+        now = {"buyer_tax": GOOD_TAX, "invoice_number": "IV69/00751"}
+        self.assertEqual(review.unsettled_face({"buyer_tax": "", "invoice_number": "IV69/00751"}, "seller", now),
+                         {"doc_no": "IV69/00751"})
+
     def test_nothing_unsettled_changes_nothing(self):
         self.assertEqual(review.unsettled_face(None, "seller"), {})
         self.assertEqual(review.check(review.face(ROW), {}), review.check(review.face(ROW)))
