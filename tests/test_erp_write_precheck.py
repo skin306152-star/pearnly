@@ -298,6 +298,27 @@ class NewPartyWritten(Precheck):
         self.assertEqual(choices.chosen("CO-1", "party", key), "S01")
 
 
+class LineAccountWritten(Precheck):
+    def test_a_written_purchase_remembers_each_direct_line_account_by_party_and_item(self):
+        """12-10 用户定（费用科目按「对方 × 品名」记）：收写成回执时，每一条直接科目行实际记的科目按行记进这家公司的费用科目记忆
+        （共用 `choices.written_line_accounts`，Cowork 收回执同调；直写、代录同一个回执）。同值不重记；任务默认定的不记。"""
+        tax = "0105555000011"
+        payload = {"direction": "purchase", "doctype": "RR", "account_source": "remembered", "items_account": "5320-01",
+                   "supplier": {"code": "S1", "name": "ร้าน A", "tax_id": tax},
+                   "items": [{"name": "ค่าขนส่ง", "item_mode": "direct_account"},
+                             {"name": "ค่าซ่อม", "item_mode": "direct_account", "account": "5330-01"},
+                             {"name": "ปูน", "item_mode": "stock_item", "code": "ST1"}]}
+        fake.STATE.db.table("Pearnly CC Job")["J7"] = {"name": "J7", "payload": json.dumps(payload)}
+        self.push.written_line_accounts("CO-1", {"job": "J7"})
+        self.assertEqual(choices.chosen("CO-1", "account", C.item_subject("purchase", tax, "ร้าน A", "ค่าขนส่ง")), "5320-01")
+        self.assertEqual(choices.chosen("CO-1", "account", C.item_subject("purchase", tax, "ร้าน A", "ค่าซ่อม")), "5330-01")
+        self.assertEqual(choices.chosen("CO-1", "account", C.item_subject("purchase", tax, "ร้าน A", "ปูน")), "")
+        fake.STATE.db.table("Pearnly CC Job")["J8"] = {"name": "J8", "payload": json.dumps(
+            {**payload, "account_source": "task_default", "items_account": "5999-01"})}
+        self.push.written_line_accounts("CO-1", {"job": "J8"})  # 任务默认只管自己的票：不记
+        self.assertEqual(choices.chosen("CO-1", "account", C.item_subject("purchase", tax, "ร้าน A", "ค่าขนส่ง")), "5320-01")
+
+
 class PosDay(Precheck):
     """收银日汇总：写入那条准备先停「是不是增值税登记户」，再停「免税商品怎么写」，最后才到收款科目。判定一遍列出。"""
 

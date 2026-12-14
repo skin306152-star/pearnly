@@ -407,6 +407,9 @@ def remember_party_account(doctype, row, value) -> dict:
     subject = choice_rules.supplier_subject(push.DIRECTIONS[doctype], party.get("tax_id"), party.get("name"))
     label = str(found.get("name") or "")
     choices.remember(row.company, "account", subject, value, label)
+    for line in choices.under(row.company, "account", subject + "|"):
+        # 人说「这家对方的单记到这个科目」：这家对方按品名记过的（写成后按行记下的，12-10）一并改成它，不再盖过这一句
+        choices.remember(row.company, "account", line, value, label)  # loop-query: 这家对方按品名记过的几条
     frappe.db.commit()
     return {"status": "saved", "company": row.company, "party": party.get("name") or party.get("tax_id") or "",
             "subject": subject, "account": value, "account_name": label}

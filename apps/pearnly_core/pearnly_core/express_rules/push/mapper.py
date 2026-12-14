@@ -40,7 +40,7 @@ from typing import Any, Dict, List, Optional
 
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push.prior_doc import attach_prior_docnum
-from pearnly_core.express_rules.push.choices import LocationUndecided, apply_to_payload, with_line_kinds
+from pearnly_core.express_rules.push.choices import LocationUndecided, apply_to_payload, line_account_overrides, with_line_kinds
 from datetime import date
 from pearnly_core.express_rules.push.posting_kind import (
     POSTING_KIND_SERVICE,
@@ -313,6 +313,10 @@ def build_express_payload(
             total=total,
             item_mode=(lambda idx, _it: line_modes[idx]) if line_modes is not None else item_mode,
         )
+    if detail["status"] == ITEMS_OK and choices.get("account"):
+        # 按「对方 × 品名」记过的费用科目（12-10 用户定，`choices.resolve` 的 ``line_accounts``）：与单据科目不同的行记到自己的科目，
+        # 总账按行拆（同 ERP 前台自带科目的行）。全都同单据科目时载荷与以前一样
+        line_account_overrides(detail["items"], choices.get("line_accounts"), purchase_acc)
     if detail["status"] == ITEMS_OK and any(item.get("account") for item in detail["items"]):
         split = split_by_account(detail["items"], purchase_acc, base, "D", name or "ซื้อสินค้า/บริการ")
         if split is None:

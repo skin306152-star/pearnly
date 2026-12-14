@@ -1215,10 +1215,14 @@ class PartyAccount(PushModule):
         service = [{"name": "ค่าขนส่ง", "code": "", "unit": "", "qty": "1", "price": "300", "amount": "300.00",
                     "loccod": "", "stock": False}]
         self.assertEqual(self.prepare(doc(items=service))["hold"], "choice_needed:account")
+        # 这家对方按品名记过的（写成后按行记下的，12-10）：人说「这家的单记到某科目」时一并改成它，不再盖过这一句
+        line_key = C.item_subject("purchase", SUPPLIER, "BANGCHAK", "ค่าขนส่ง")
+        choices.remember(COMPANY["name"], "account", line_key, "53-30-02-00")
         with mock.patch.object(frappe.db, "commit", lambda: None, create=True):
             missing = api.remember_party_account("Purchase Document", row, "99-99-99-99")
             sales = api.remember_party_account("ERP Sales Document", row, "52-08-00-00")
             saved = api.remember_party_account("Purchase Document", row, " 52-08-00-00 ")
+        self.assertEqual(choices.chosen(COMPANY["name"], "account", line_key), "52-08-00-00")
         self.assertEqual(missing["status"], "not_saved")
         self.assertTrue(missing["reason"].startswith("account_not_in_book"))
         self.assertTrue(sales["reason"].startswith("purchase_only"))

@@ -98,6 +98,13 @@ def remember(company, kind, subject, value, label=""):
         _prune_per_document(company, kind)
 
 
+def under(company, kind, prefix, limit=500) -> list:
+    """这家公司这一类、归类键以 ``prefix`` 开头的几项（按「对方 × 品名」记的费用科目：``对方键|``，12-10）。"""
+    rows = frappe.get_all(CHOICE, filters={"company": company, "kind": kind, "subject": ["like", f"{prefix}%"]},
+                          fields=["subject"], limit_page_length=limit)
+    return [row.subject for row in rows if str(row.subject or "").startswith(prefix)]  # LIKE 的 % / _ 不当通配
+
+
 def locked_values(company, kind, value) -> dict:
     """这家公司这一类记成 ``value`` 的几项 ``{subject: value}``，加锁读出（之后按它改写，`push.written_new_party`）。"""
     rows = frappe.db.sql(f"""SELECT subject, value FROM `tab{CHOICE}` WHERE company = %s AND kind = %s AND value = %s

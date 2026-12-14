@@ -541,16 +541,57 @@ def _account_name(account_dir: Path, account: str) -> str:
 
 def account_item_type(account_dir: Path, account: str, rec=None) -> Optional[str]:
     """编码 = ``account`` 的活商品的 STKTYP(``rec``:盘上没有再认本单待追加的);没有回 None。只读。"""
+    found = _account_item_row(account_dir, account, rec)
+    return found[0] if found else None
+
+
+def _account_item_row(account_dir: Path, account: str, rec=None) -> Optional[Tuple[str, str]]:
+    """编码 = ``account`` 的活商品 ``(STKTYP, VATCOD)``(盘上的优先,再认本单待追加的);没有回 None。只读。"""
     rec = _active(rec)
     t = _open(account_dir, "STMAS", dbf.READ_ONLY)
     try:
         for r in S.live_rows(t):
             if (_gv(r, "STKCOD") or "") == account:
-                return str(_gv(r, "STKTYP"))
+                return str(_gv(r, "STKTYP")), str(_gv(r, "VATCOD") or "").strip()
     finally:
         t.close()
-    return next((str(row.get("STKTYP")) for row in _pending(rec, "STMAS")
+    return next(((str(row.get("STKTYP")), str(row.get("VATCOD") or "").strip()) for row in _pending(rec, "STMAS")
                  if str(row.get("STKCOD") or "").strip() == account), None)
+
+
+DIRECT_ACCOUNT_MODE = "direct_account"
+
+
+def line_exempt(item, per_item_vat: bool) -> Optional[bool]:
+    """这一行找 / 建物料时要不要看税码（直写、代录同一个取法）：开了「按商品记增值税」的账套（Express 照物料主档的税码记这一行的税），
+    免税行 ``True``、应税行 ``False``；没开的账套物料税码不起作用，回 ``None``（不看税码，不为它多建一份物料）。"""
+    if not per_item_vat:
+        return None
+    return bool(isinstance(item, dict) and item.get("vat_exempt") is True)
+
+
+def uses_account_item(account_dir: Path, mode: str, account: str, *, exempt: Optional[bool] = None, rec=None) -> bool:
+    """这一行落到「编码 = 科目码」的物料上吗——直写(`dbf_detail.resolve_line`)与代录开工前建档(`express_operator.masters`)
+    同一个判定(12-10 用户定「已定科目为准」,评估 ~/pearnly-devtools/评估-直写代录同行判定共用-1210.md):行上已经定了科目
+    (``direct_account`` 带科目码)就用编码 = 这个科目码的物料,不再按品名另找同名服务品(以前代录按品名找到 PN00030、
+    直写用 51-03-01-00,同一行两种结果,12-05 拼车第 9 任)。没定科目(``non_stock_item``)照旧按品名找 / 建。
+
+    ``exempt``(:func:`line_exempt`,直写、代录同一个取法):开了「按商品记增值税」的账套里 Express 按物料主档的税码记这一行的税,物料税码要对得上:
+    ``True``(免税行)只在编码 = 科目码的物料已在、且是免税的时才用它;``False``(应税行)在它不存在(随后按应税建)
+    或不是免税的时用它。对不上回 False,照旧按品名找 / 建对应税码的服务品(科目仍是这一行的科目)。没开的账套(``None``):
+    只看有没有定科目。同码是库存品回 True,由建档那一步抛 :class:`AccountItemIsStock` 交人(两边同一口径)。"""
+    code = (account or "").strip()
+    if mode != DIRECT_ACCOUNT_MODE or not code:
+        return False
+    if exempt is None:
+        return True
+    found = _account_item_row(account_dir, code, rec)
+    if found is None:
+        return exempt is False
+    kind, vatcod = found
+    if kind not in _NONSTOCK_TYPES:
+        return True
+    return (vatcod == EXEMPT_VATCOD) == exempt
 
 
 @records
@@ -562,6 +603,7 @@ def ensure_account_item(
     userid: str = S.PEARNLY_USERID,
     unit: str = "",
     name: str = "",
+    exempt: Optional[bool] = None,
     rec=None,
 ) -> Tuple[str, bool]:
     """直接记科目的明细行前,保证主档里有编码 = ``account`` 的非库存商品(照 Express 原生)。回 ``(编码, 是否本次新建)``。
@@ -597,6 +639,9 @@ def ensure_account_item(
         "STATUS": "",  # 同 ensure_item:商品 STATUS 写 'A' 会被 Express 商品列表滤掉
     })
     _apply_unit(account_dir, row, unit)
+    if exempt is False and row.get("VATCOD") == EXEMPT_VATCOD:
+        # 开了「按商品记增值税」的账套里应税行要的科目码品(`uses_account_item`),抄来的模板却是免税的:按正常税率建(同 ensure_item)
+        row["VATCOD"] = NORMAL_VATCOD
     row["STKTYP"] = _VISIBLE_NONSTOCK_TYPE
     _append(account_dir, "STMAS", row, rec)
     return code, True   # 读回在提交后(verify_created)

@@ -67,5 +67,37 @@ class WrittenNewParty(unittest.TestCase):
         self.assertEqual(recorded, [("C1", "K1", "party", key, "S77", rules.NEW)])
 
 
+class WrittenLineAccounts(unittest.TestCase):
+    """12-10 用户定（费用科目按「对方 × 品名」记）：写成的进项，每一条直接科目行实际记的科目按行记进这份账套的费用科目记忆
+    （`completion._written_line_accounts` → 共用 `choices.written_line_accounts`，ERP 收回执同调；直写、代录同一个回执）。"""
+
+    def test_each_direct_line_is_recorded_by_party_and_item(self):
+        import json
+        import types
+        from unittest import mock
+
+        from pearnly_core.express_rules.push import choices as rules
+
+        node = next(n for n in ast.parse(SOURCE.read_text(encoding="utf-8")).body
+                    if isinstance(n, ast.FunctionDef) and n.name == "_written_line_accounts")
+        recorded = []
+        store = types.SimpleNamespace(record=lambda *args, **kw: recorded.append(args))
+        package = types.ModuleType("pearnly_cowork.push")
+        package.choices = store
+        space = {"json": json}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), "exec"), space)
+        tax = "0105555000011"
+        payload = {"direction": "purchase", "doctype": "HP", "account_source": "chosen", "items_account": "5320-01",
+                   "supplier": {"code": "S1", "name": "ร้าน A", "tax_id": tax},
+                   "items": [{"name": "ค่าขนส่ง", "item_mode": "direct_account"}]}
+        row = types.SimpleNamespace(connection="C1", account_key="K1", payload_json=json.dumps(payload))
+        with mock.patch.dict(sys.modules, {"pearnly_cowork": types.ModuleType("pearnly_cowork"),
+                                           "pearnly_cowork.push": package, "pearnly_cowork.push.choices": store}):
+            space["_written_line_accounts"](row)
+            space["_written_line_accounts"](types.SimpleNamespace(connection="C1", account_key="", payload_json="{}"))
+        self.assertEqual(recorded, [("C1", "K1", "account", rules.item_subject("purchase", tax, "ร้าน A", "ค่าขนส่ง"),
+                                     "5320-01", "ร้าน A")])
+
+
 if __name__ == "__main__":
     unittest.main()

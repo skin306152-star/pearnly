@@ -57,11 +57,23 @@ def _first(account_dir, name: str):
 
 def main_location(account_dir, fallback: str = S.STCRD_DEFAULT_LOCCOD) -> str:
     """主仓 ISINFO.MAINLOC（62 套全有；有一套是 1001，没有 01 仓）。"""
+    return detail_settings(account_dir, fallback)[0]
+
+
+def per_item_vat(account_dir) -> bool:
+    """这本账套开没开「按商品记增值税」（ISINFO.VAT_INITEM = Y，Express 一般设置第 8 项）：开了的账套，单据行的税码由商品主档带出。
+    读不出当没开。"""
+    return detail_settings(account_dir)[1]
+
+
+def detail_settings(account_dir, fallback: str = S.STCRD_DEFAULT_LOCCOD):
+    """写明细要的两项账套设置，读一次 ISINFO：``(主仓, 开没开按商品记增值税)``（见 :func:`main_location`、:func:`per_item_vat`）。"""
     try:
         info = _first(account_dir, "ISINFO") or {}
-    except Exception:  # noqa: BLE001
-        return fallback
-    return str(info.get("MAINLOC") or "").strip() or fallback
+    except Exception:  # noqa: BLE001 — 读不出：主仓用兜底、当没开
+        return fallback, False
+    return (str(info.get("MAINLOC") or "").strip() or fallback,
+            str(info.get("VAT_INITEM") or "").strip().upper() == "Y")
 
 
 def default_account(account_dir, slot: str) -> str:

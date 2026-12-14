@@ -1,0 +1,139 @@
+# 直写 / 代录同一行判定共用（12-14 施工记录）
+
+- 评估（已审定）：`~/pearnly-devtools/评估-直写代录同行判定共用-1210.md`；用户 12-10 定两项都按建议：
+  ① 已定科目为准（直写、代录都用编码 = 科目码的物料）；② 费用科目改按「对方 × 品名」记。
+- 分支 `pearnly/line-decision-shared-696112`，基线 `origin/main a70570e4a`（release-20261212-1649 记录）。随 CC 桌面版 1.12.28 发，服务端同批、先部署服务端。
+- 状态：本地提交，**未推送、未合入、未部署**；测试机实测待测试机 1 让出（清单见第 7 节）。
+
+## 1. 对照评估核对当前代码（1.12.27 之后）
+
+| 评估里的位置 | 现在 | 结论 |
+|---|---|---|
+| `companion/express_operator/masters.py:_plan` 133–134 行把 `direct_account` 当 `non_stock_item`、按品名找 | 仍在（`mode not in STOCK_MODES → NON_STOCK_MODE`） | 本批改 |
+| `companion/dbf_detail.py:resolve_line` / `_account_line`（直写：`direct_account` → `ensure_account_item`） | 同评估 | 改为经共用判定，行为不变（开了「按商品记增值税」的账套见 2.3） |
+| `express_rules/push/choices.py:resolve` 费用科目段（按 `supplier_subject` 一个键） | 同评估（428–439 行） | 本批改 |
+| `mapper.py` 选定科目 → 非库存行改直接科目行；`common.split_by_account` 已支持按行科目拆总账 | 同评估 | 复用 |
+| 两产品收写成回执：ERP `express/push.py` 写成分支、Cowork `push/native/completion.success`（代录、直写同一处） | 已有 `written_new_party` 同调先例 | 照它加 `written_line_accounts` |
+
+## 2. 改动点
+
+### 2.1 ① 已定科目为准（CC 桌面版）
+- `product_master.uses_account_item(account_dir, mode, account, exempt=…)`：**唯一判定**。`direct_account` 带科目 → 用编码 = 科目码的物料；
+  否则按品名。直写 `dbf_detail.resolve_line` 与代录 `masters._plan` 都调它。
+- 代录：已定科目的行计划成 `ACCOUNT_MODE`，建档走直写同一个 `ensure_account_item`（单位、品名兜底照传）；科目码是库存品 → 照直写整单交人
+  （`ACCOUNT_CODE_IS_STOCK_ITEM`，以前代录会按品名另建一件服务品）。
+- 没定科目的非库存行（评估 B 情形）：**不在本批**（任务书只含「已定科目」；B 要物料目录上报科目、直写总账改跟同名品，见第 8 节问题 1）。
+
+### 2.2 ② 费用科目按「对方 × 品名」记（服务端共用写账规则）
+- 读（`choices.resolve` → `_line_accounts`）：这一行记过的（键同存货对照 `item_subject`）> 这家对方记过的（`supplier_subject`）> 问。
+  - 每条费用行都按行记过 → 不问，单据科目取第一行的；有一行没记过、对方也没记过 → 照旧按对方问一次（题目、键都不变，各入口不用改）。
+  - 任务默认（只管自己的票）定了不看按行记的；记的科目不在科目表里当没记过；公司规则低于账套记忆（同现有口径）。
+- 映射（`choices.line_account_overrides`，`mapper` 调）：与单据科目不同的行写到行上 `account` → 直接科目行、总账按行拆；**全都相同时载荷一字不差**（单测锁住）。
+- 记（`choices.written_line_accounts`）：CC 桌面版写成的进项（RR / HP），每条直接科目行实际记的科目 → 按行的键记下。两产品收回执同调
+  （ERP `push.written_line_accounts`、Cowork `completion._written_line_accounts`），**直写、代录同一个回执、同一份记忆**。
+  只记人定的 / 记过的（`account_source` ∈ remembered / chosen / choice）；任务默认、公司规则、Express 历史、科目映射、连接默认不记；
+  费用车道（进项税不可抵，一行通用明细「ค่าใช้จ่าย」）不记；行上自带存货码的（ERP 前台）不记。
+- ERP「这家的单记到某科目」（`api.remember_party_account`）：同时把这家对方按品名记过的改成同一个科目（人说的是整家对方）。
+- 销项不变（收入科目按账套记一个）。
+
+### 2.3 同类核对时一起改的：开了「按商品记增值税」的账套
+回放发现（3.2）：这类账套里 Express 照物料主档的税码记这一行的税，代录 10-29 起按行的免税 / 应税找物料，直写却不看——同一行两边落不同物料。
+按「两条路同一结果」一起改：`product_master.line_exempt(item, per_item_vat)` 一个取法，直写 `resolve_line` 与代录都传给 `uses_account_item` /
+`find_item_code` / `ensure_item` / `ensure_account_item`。**没开这个设置的账套直写完全不变**。ISINFO 仍只读一次（`account_rules.detail_settings`
+一次取主仓与这一项，`main_location` / `per_item_vat` 都走它；代录 `_per_item_vat` 改调同一个）。
+
+## 3. 接缝与契约
+
+- 服务端 ↔ CC 桌面版：载荷**不变**（`item_mode` / `account` / `items_account` / `code` / `vat_exempt` 原有键，按行 `account` 的直接科目行
+  ERP 前台已在用），不升载荷版本。约定写进 `tests/test_companion_contract.py::LineDecisionSharedTest`：
+  - 直接科目行的模式名两边同一个串（服务端 `common.ITEM_MODE_DIRECT`、`choices.DIRECT_ACCOUNT_MODE`、CC `product_master.DIRECT_ACCOUNT_MODE`）；
+  - 直写 `resolve_line` 与代录 `_plan` 都经 `uses_account_item`（AST 核）。
+- 旧版 CC（1.12.27 及以前）收到按行科目的载荷：直写照旧按行科目写（已支持），代录仍按品名找（即本批要修的老问题），不会写错科目。
+
+## 4. 离线验证
+
+| 项 | 结果 |
+|---|---|
+| companion 全量（`pytest companion/tests`） | 3114 通过、62 跳过 |
+| 新增 `companion/tests/test_line_code_parity.py`（同一载荷两份账套，直写落码 = 代录落码；含开了「按商品记增值税」的 3 格） | 11 通过 |
+| `companion/tests/test_operator_masters.py`（已定科目行改为科目码品） | 23 通过 |
+| 新增 `tests/test_express_rules_line_account.py`（读、映射、写成后记，14 条）并登记进 Development checks | 通过 |
+| `tests/test_companion_contract.py`（+2） | 158 通过 |
+| ERP / Cowork 回执记下（`test_erp_write_precheck::LineAccountWritten`、`test_cowork_created_stock_count::WrittenLineAccounts`）、ERP 整家对方覆盖（`test_erp_express_direct::PartyAccount`） | 通过 |
+| 同类回归：line_choice、cowork_express_choices、guided、write_precheck（两产品）、service_vat、push_fixed、da_automation、account_suggest、desktop_refusals_asked、erp_express_direct、cc_new_masters | 全部通过 |
+| ADR-029 静态闸门（`test_express_matrix` / `test_read_layer` / `test_no_direct_table_scan`） | 28 通过 |
+| `check-architecture` / `check-unbounded-queries` / `check-undefined-names` / `check-copy`（无文案改动） | 通过 |
+
+## 5. 离线回放（新旧写法逐行比）
+
+脚本 `scripts/express-line-decision-replay.py`（新增）：每本账套取全部活的非库存品（每本最多 200 件），造三种行（A-other 已定另一个费用科目 /
+A-own 已定它自己挂的科目 / B 没定科目），新旧两份 CC 代码各求直写落码与代录计划码，逐行归类。只在复制出的工作副本上跑，影子建档不写账套。
+
+**本机能拿到的只有 10 本真账快照**（测试机 70EXP / 69EXP 的历次副本：69EXP_TEST、69EXP_NLTTEST、70EXP\test 几个时点、T9GIS 等），
+**62 套 / 101 本全量在测试机上，今天没跑**（见第 7 节第 1 项）。
+
+结果（`unexpected = 0`）：
+
+| 账套 | 按商品记增值税 | 物料 | 四值相同 | expected | direct_aligned | unexpected |
+|---|---|---|---|---|---|---|
+| hd69test2（69EXP\TEST2 一时点） | 开 | 33 | 34 | 53 | 12 | 0 |
+| svb | 关 | 110 | 153 | 173 | 0 | 0 |
+| acct（stock-parity 回放账套） | 开 | 189 | 187 | 302 | 78 | 0 |
+| hd70after1（70EXP\test 一时点） | 关 | 109 | 152 | 171 | 0 | 0 |
+| nbase | 开 | 189 | 187 | 302 | 78 | 0 |
+| 69EXP_NLTTEST | 关 | 189 | 189 | 378 | 0 | 0 |
+| hd69test（69EXP\TEST 一时点） | 关 | 36 | 38 | 70 | 0 | 0 |
+| T9GIS（70EXP T 账套副本） | 关 | 200 | 200 | 400 | 0 | 0 |
+| 69EXP_TEST | 关 | 44 | 51 | 81 | 0 | 0 |
+| hd70final（70EXP\test 一时点） | 关 | 109 | 152 | 171 | 0 | 0 |
+| **合计** | | | **1343** | **2101** | **168** | **0** |
+
+差异逐类解释：
+- `expected` 2101（A-other 1126、A-own 975）：全是已定科目的行。旧代录按品名落到同名服务品，新代录与直写一样落到科目码品——**本批要的变化**。
+  A-own 也变：即使同名品挂的就是同一个科目，码也从同名品改成科目码品（总账科目不变，明细物料码变），与直写一致。
+- `direct_aligned` 168：只在三本开了「按商品记增值税」的账套。164 行是免税物料造的已定科目行（A-other / A-own 各 82）：科目码品不是免税的，
+  旧直写落科目码品、新直写与代录一样落同名免税品；4 行是没定科目的应税行（B），同名物料有免税 / 应税两件，旧直写取第一件（免税的）、
+  新直写与代录一样取应税的——**第 2.3 节的同类修复，原有不一致**。没开这个设置的 7 本直写 0 变化。
+- 没有一行新代码两条路仍不同；没有一行是直写变了却不在上面两类里。
+
+## 6. 同类核对
+
+| 写路 / 题 | 结论 |
+|---|---|
+| 单据类型 | 采购 RR / HP：本批（①②）。销售 IV / HS：① 同一个落码函数（`dbf_sales` → `write_stcrd_detail` → `resolve_line`；代录 `_plan` 不分方向）；② 不涉及（收入科目按账套记一个）。退货 SR、收银日汇总 HS：照码 / 科目码品，已一致。出入库 OU / PI / JU / TK、调拨 RL：只有库存品按码，不涉及。收款 RE：不涉及 |
+| 行类型 | 已定科目行：本批①。没明细补的那一行：已一致（同 `ensure_account_item`）。库存行：已一致（同 `find_stock_item_code` / `ensure_stock_item`）。ERP 前台带码行：已一致（照码）。没定科目的非库存行（B）：未改，见第 8 节问题 1 |
+| ERP / Cowork | 读写同一个共用 `choices`（resolve / line_account_overrides / written_line_accounts）；回执两产品同调 |
+| 网页 / LINE / CC 引导 / 对话 / 定时 / 文件夹 / 自动推 | 全部经共用写账规则产出载荷，入口不改；问的题、键不变（仍按对方一题），只是按行记过的不再问 |
+| 直写 / 代录 | 落码同一个判定（`uses_account_item` + `line_exempt`）；记忆同一个回执处理 |
+| 本地 / 云端 Express | 云端 CC 是同一份 companion 代码（`CC-Cloud.zip` 同一提交打包），同一判定；云端实测未做 |
+| MR.ERP | 有意不同（另一套主档与写路），不改 |
+| ERP 收单卡「ERP 物料」+ Express「物料」两题并一题、ERP 收单按物料记仓（评估 F 情形与第 15 节） | **不在本任务书范围**，未做（见第 8 节问题 2） |
+
+## 7. 测试机实测清单（测试机 1 让出后）
+
+账套：70EXP\test、69EXP\TEST（可写测试账套）；先登记占用表。每格读回 STCRD 明细码、GLJNLIT 科目、STMAS 新建行。
+
+1. **62 套 / 101 本全量回放**：`scripts/express-line-decision-replay.py --old <origin/main companion/src> --new <本分支 companion/src>`，预期
+   `unexpected = 0`；`expected` = 已定科目的行代录改用科目码品；`direct_aligned` 只出现在开了「按商品记增值税」的账套。
+2. 只读读回 12-05 的 HP0000318（代录）/ HP691205-001（直写）STCRD、GLJNLIT，定实当时 PN00030 挂的科目与 51-03-01-00 的差。
+3. 同一张费用票（账套有同名服务品、科目已定 51-03-01-00）直写一张、代录一张 → 两张 STCRD 物料码都是 51-03-01-00、GL 同科目；代录不新建同名服务品。
+4. 科目码是库存品编码的账套（造一件）→ 直写、代录都整单交人 `ACCOUNT_CODE_IS_STOCK_ITEM`，代录不开 Express。
+5. 同一供应商两张票：第 1 张「ค่าขนส่ง」答 53-01 写成；第 2 张「ค่าซ่อม」改选 53-02 写成；第 3 张两行都有 → 不问，GL 按行拆 53-01 / 53-02，
+   直写、代录各一张结果相同（ERP、Cowork 各走一次）。
+6. 开了「按商品记增值税」的账套（69EXP\TEST2 / NLTTEST 副本）：免税费用行、科目已定 → 直写与代录同一件免税服务品；应税行 → 科目码品。
+7. 库存票直写 / 代录各一张 → 与 1.12.27 相同。
+8. ADR-029 覆盖矩阵受影响的格（`purchase` / `sales` × small / b62 / nlt68 / multi_wh / biga_*，`operator_prepare`）按发版门槛跑，绑定本分支源码树哈希。
+
+## 8. 要主会话定的
+
+1. 评估「要定 1」后半（没定科目时同名品为准、直写总账也跟同名品挂的科目）：任务书只列了「已定科目」，本批没做；要做需 CC 物料目录上报科目 +
+   服务端按它定行科目，约 1 小时写代码。做不做、放不放这一批？
+2. 评估里的 ERP 收单卡两题并一题、ERP 收单按物料记仓（F 情形、第 15 节）：不在任务书里，本批没做。
+3. 回放发现原有不一致（与本批同类、已一并修）：开了「按商品记增值税」的账套，同名物料有免税 / 应税两件时直写取第一件、代录取对税码的那件。
+   本批直写改成与代录相同（没开这个设置的账套直写不变）。请确认可以随本批上。
+
+## 9. 共用件影响（`scripts/check-impact.py`）
+
+命中 express-rules（21 个入口）、cc-dbf-write（9 个入口）。真机实测要点 `cc.desktop.write`、`cc.desktop.operator`、`cowork.express.push`、
+`erp.cc.write`（第 7 节 3–7）；`cowork.companies`（公司页「记住的选择」会多出按行记的费用科目行，标签是对方名）人工看一眼；
+其余入口未改到、由离线单测锁住。

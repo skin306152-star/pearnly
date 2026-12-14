@@ -2723,5 +2723,27 @@ class PartyDuplicateAskedWhereTheDesktopRefuses(unittest.TestCase):
         self.assertGreater(asked_any, 3)
 
 
+class LineDecisionSharedTest(unittest.TestCase):
+    """同一行直写与代录一个判定（12-10 用户定，评估 ~/pearnly-devtools/评估-直写代录同行判定共用-1210.md）：
+    - 载荷行 ``item_mode = direct_account`` + ``account``（科目已定）在 CC 桌面版直写（``dbf_detail.resolve_line``）与代录开工前建档
+      （``express_operator.masters._plan``）都经同一个判定 ``product_master.uses_account_item`` 落到「编码 = 科目码」的物料；
+    - 服务端按行记费用科目（``choices.written_line_accounts``）只认同一个模式名的行——两边的模式名是同一个串。"""
+
+    def test_the_direct_account_mode_is_one_string_on_both_sides(self):
+        server = module_constants(RULES / "common.py")["ITEM_MODE_DIRECT"]
+        self.assertEqual(module_constants(RULES / "choices.py")["DIRECT_ACCOUNT_MODE"], server)
+        self.assertEqual(module_constants(COMPANION / "product_master.py")["DIRECT_ACCOUNT_MODE"], server)
+
+    def test_direct_write_and_operator_both_go_through_the_one_decision(self):
+        for path, function in ((COMPANION / "dbf_detail.py", "resolve_line"),
+                               (COMPANION / "express_operator" / "masters.py", "_plan")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            body = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == function)
+            calls = {node.func.attr for node in ast.walk(body)
+                     if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)}
+            with self.subTest(path=path.name):
+                self.assertIn("uses_account_item", calls)
+
+
 if __name__ == "__main__":
     unittest.main()
