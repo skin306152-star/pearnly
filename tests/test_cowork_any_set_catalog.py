@@ -357,6 +357,30 @@ class DeviceRouting(unittest.TestCase):
         self.beat(self.b, refresh=self.lease(self.b), error="ERR_TARGET_CATALOG_SCAN_FAILED")
         found = self.ask()
         self.assertEqual((found["state"], found["error_code"]), ("failed", "ERR_TARGET_CATALOG_SCAN_FAILED"))
+        self.assertEqual(found["computers"], ["CCD-B", "CCD-OLD"])   # 读过它的电脑（没有电脑名时用编号），卡片带上
+
+    def test_the_card_names_the_computers_when_it_knows_them(self):
+        # 用户 12-14 批准：读不到 / 要升级的那句带上电脑名（新键 *_on）；认不出电脑时照旧用原来的那句（原键也是存着的原因码）
+        import ast
+        from pathlib import Path
+
+        path = Path(__file__).resolve().parents[1] / "apps/pearnly_cowork/pearnly_cowork/push/application/service.py"
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        wanted = [node for node in tree.body if (isinstance(node, ast.Assign) and any(
+            getattr(target, "id", "") in ("MASTERS_TEXT", "MASTERS_ON") for target in node.targets))
+            or (isinstance(node, ast.FunctionDef) and node.name == "masters_message")]
+        texts = {"cowork.masters.failed_on": "读不到：{0}", "cowork.masters.failed": "读不到",
+                 "cowork.masters.update_needed_on": "要更新：{0}", "cowork.masters.reading": "正在读"}
+        local = types.SimpleNamespace(lang="zh")
+        space = {"_": lambda key: texts.get(key, key), "frappe": types.SimpleNamespace(local=local)}
+        exec(compile(ast.Module(body=wanted, type_ignores=[]), str(path), "exec"), space)
+        message = space["masters_message"]
+        self.assertEqual(message({"state": "failed", "computers": ["KORN", "MRERP10"]}), "读不到：KORN、MRERP10")
+        self.assertEqual(message({"state": "failed"}), "读不到")
+        self.assertEqual(message({"state": "update_needed", "computers": ["PC"]}), "要更新：PC")
+        self.assertEqual(message({"state": "reading", "computers": ["PC"]}), "正在读")
+        local.lang = "th"
+        self.assertEqual(message({"state": "failed", "computers": ["A", "B"]}), "读不到：A, B")
 
     def test_the_computer_the_asker_is_at_reads_first(self):
         fake.PRESENCE["CONN"]["CCD-B"] = {**fake.PRESENCE["CONN"]["CCD-B"], "users": frozenset({"owner@example.com"}),

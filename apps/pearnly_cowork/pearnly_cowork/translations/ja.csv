@@ -1877,6 +1877,7 @@ The client fields are invalid.,顧客の項目が正しくありません。
 The completed recognition result cannot be replaced.,完了済みの認識結果は置き換えられません。
 "The computer could not read this account set ({0}). It may have been removed or renamed in Express, or its folder is offline. Choose another account set.",パソコンでこの会計データを読み取れません（{0}）。Express で削除・名前変更されたか、フォルダーがオフラインの可能性があります。別の会計データを選んでください。
 The computer could not read this account set's chart of accounts. Check that the account set opens in Express on that computer.,パソコンでこの会計データの勘定科目表を読み込めませんでした。そのパソコンの Express でこの会計データを開けるか確認してください。
+The computer could not read this account set's chart of accounts. Check that the account set opens in Express on {0}.,パソコンでこの会計データの勘定科目表を読み込めませんでした。{0} の Express でこの会計データを開けるか確認してください。
 The computer on this connection does not support this action.,この接続のパソコンはこの操作に対応していません。
 The connection has changed. Reload and try again.,接続が更新されました。再読み込みしてお試しください。
 The credential changed. Reload before resetting or revoking it.,認証情報が変更されました。再読み込みしてからリセットまたは失効してください。
@@ -2208,6 +2209,7 @@ Unusual rate,通常にない税率
 Up to 5 photos per entry; take a photo or choose from the gallery.,1記録につき写真は5枚まで。撮影またはアルバムから選択できます。
 Up to six decimal places; empty actual quantity means not counted,小数点以下6桁まで。実数量が空欄の場合は未棚卸
 Update CC Desktop on that computer to read this account set's chart of accounts.,この会計データの勘定科目表を読み込むには、そのパソコンの CC デスクトップを更新してください。
+Update CC Desktop on {0} to read this account set's chart of accounts.,この会計データの勘定科目表を読み込むには、{0} の CC デスクトップを更新してください。
 Update invoice records through the Cowork review service.,Coworkの確認機能から請求書の記録を更新してください。
 Update this company note?,この会社メモを更新しますか？
 Update this site before reading back with this CC Desktop.,この CC デスクトップで読み戻す前にサイトを更新してください。
@@ -2652,10 +2654,12 @@ cowork.line.status.unbound,未連携
 cowork.line.unbind,LINE 連携を解除
 cowork.line.unbindConfirm,Pearnly Cowork LINE の連携を解除しますか？
 cowork.masters.failed,パソコンでこの会計データの勘定科目表を読み込めませんでした。そのパソコンの Express でこの会計データを開けるか確認してください。
+cowork.masters.failed_on,パソコンでこの会計データの勘定科目表を読み込めませんでした。{0} の Express でこの会計データを開けるか確認してください。
 cowork.masters.offline,CC デスクトップがオフラインのため、この会計データの勘定科目表を読み込めません。CC デスクトップが起動していることを確認してからもう一度お試しください。
 cowork.masters.reading,CC デスクトップがこの会計データの勘定科目表をパソコンから読み込んでいます。しばらくしてからもう一度お試しください。
 cowork.masters.unavailable,パソコンの会計データ一覧にこの会計データがありません。
 cowork.masters.update_needed,この会計データの勘定科目表を読み込むには、そのパソコンの CC デスクトップを更新してください。
+cowork.masters.update_needed_on,この会計データの勘定科目表を読み込むには、{0} の CC デスクトップを更新してください。
 cowork.nav.reconBank,銀行照合
 cowork.nav.reconIncome,収益照合
 cowork.nav.reconVat,売上税報告チェック

@@ -636,6 +636,26 @@ class MasterSync(Base):
         self.assertEqual((pushed[0][0], pushed[0][1]["state"], pushed[0][2]["user"]),
                          ("pearnly_erp_express_sync", "failed", "admin@x"))
 
+    def test_a_failed_masters_read_records_the_computers_that_read_it(self):
+        # 用户 12-14：公司页「同步失败」后面带上试过的电脑名；电脑都读坏了才停（换台由共用读通道做，见 test_cc_desktop_channel）
+        from unittest import mock
+        fake.STATE.db.table("ERP Company")["CO-1"] = {"name": "CO-1", "tax_id": OWN, "branch": "00012"}
+        book_row = {"key": "a" * 40, "path": PATH, "label": "T.9"}
+        last = {"request": "R1", "status": "failed", "code": "account_unreadable", "device": "PCD-2", "tried": ["PCD-1"]}
+        labels = {"PCD-1": "OFFICE-1", "PCD-2": "OFFICE-2"}
+        with mock.patch.object(self.sync.target, "current", lambda row, day: book_row, create=True), \
+                mock.patch.object(self.sync, "requests", mock.Mock(find=lambda kind, key: None, latest=lambda kind, key: last)), \
+                mock.patch("pearnly_core.cc_desktop.devices.label", lambda name: labels[name]):
+            found = self.sync._request("CO-1")
+            self.sync._record("CO-1", found)
+        company = fake.STATE.db.table("ERP Company")["CO-1"]
+        self.assertEqual((company["express_sync_state"], company["express_sync_note"], company["express_sync_computers"]),
+                         ("failed", "account_unreadable", "OFFICE-1, OFFICE-2"))
+        self.sync._record("CO-1", {"state": "reading"})
+        self.assertIsNone(fake.STATE.db.table("ERP Company")["CO-1"]["express_sync_computers"])
+        js = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/company.js").read_text(encoding="utf-8")
+        self.assertIn("express.express_sync_computers ? ` · ${express.express_sync_computers}`", js)
+
     def test_a_chosen_book_read_by_the_computer_lands_when_preparing(self):
         # 10-23 第 3 轮：同期几份账套时人选的那份不是主档同步读的那份，读好了也没人落地，单据一直「正在读取」
         import gzip

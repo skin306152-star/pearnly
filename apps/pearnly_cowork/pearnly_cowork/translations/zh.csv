@@ -1877,6 +1877,7 @@ The client fields are invalid.,客户字段无效。
 The completed recognition result cannot be replaced.,已完成的识别结果不能替换。
 "The computer could not read this account set ({0}). It may have been removed or renamed in Express, or its folder is offline. Choose another account set.",电脑无法读取此账套（{0}），可能已在 Express 中删除或改名，或所在文件夹不在线。请选择其他账套。
 The computer could not read this account set's chart of accounts. Check that the account set opens in Express on that computer.,无法读取此账套的科目表。请确认该电脑上的 Express 能打开此账套。
+The computer could not read this account set's chart of accounts. Check that the account set opens in Express on {0}.,无法读取此账套的科目表。请确认 {0} 上的 Express 能打开此账套。
 The computer on this connection does not support this action.,此连接的电脑不支持该操作。
 The connection has changed. Reload and try again.,连接已更新，请重新加载后重试。
 The credential changed. Reload before resetting or revoking it.,凭据已变更，请刷新后再重置或撤销。
@@ -2208,6 +2209,7 @@ Unusual rate,非常用税率
 Up to 5 photos per entry; take a photo or choose from the gallery.,每条记录最多 5 张照片，可以拍照或从相册选择。
 Up to six decimal places; empty actual quantity means not counted,最多 6 位小数；实盘数量为空表示未盘点
 Update CC Desktop on that computer to read this account set's chart of accounts.,请更新该电脑上的 CC 桌面版以读取此账套的科目表。
+Update CC Desktop on {0} to read this account set's chart of accounts.,请更新 {0} 上的 CC 桌面版以读取此账套的科目表。
 Update invoice records through the Cowork review service.,请通过 Cowork 复核功能更新发票记录。
 Update this company note?,确定要修改此公司说明吗？
 Update this site before reading back with this CC Desktop.,请先更新本站，再使用此版本的 CC 桌面版回读。
@@ -2652,10 +2654,12 @@ cowork.line.status.unbound,未绑定
 cowork.line.unbind,解绑 LINE
 cowork.line.unbindConfirm,确定要解绑 Pearnly Cowork LINE 吗？
 cowork.masters.failed,无法读取此账套的科目表。请确认该电脑上的 Express 能打开此账套。
+cowork.masters.failed_on,无法读取此账套的科目表。请确认 {0} 上的 Express 能打开此账套。
 cowork.masters.offline,CC 桌面版不在线，无法读取此账套的科目表。请确认 CC 桌面版正在运行后再试。
 cowork.masters.reading,CC 桌面版正在从电脑读取此账套的科目表，请稍后再试。
 cowork.masters.unavailable,电脑上报的账套中没有这本账套。
 cowork.masters.update_needed,请更新该电脑上的 CC 桌面版以读取此账套的科目表。
+cowork.masters.update_needed_on,请更新 {0} 上的 CC 桌面版以读取此账套的科目表。
 cowork.nav.reconBank,银行对账
 cowork.nav.reconIncome,收入对账
 cowork.nav.reconVat,销项税报告核查

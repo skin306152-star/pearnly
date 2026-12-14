@@ -130,6 +130,17 @@
 不改字，只在失败原因后面带上试过的电脑名（同现有原因码的显示方式），同样等批准后再做。用户同意后按 `scripts/i18n/copy-approved.tsv`
 登记、再改代码。
 
+### 文案改动已做（用户 12-14 经主会话同意）
+
+- Cowork：新增 `cowork.masters.failed_on`、`cowork.masters.update_needed_on`（文字就是上表的新文，四语）。原键 `cowork.masters.failed` /
+  `cowork.masters.update_needed` **不改字、照旧保留**：`cowork.masters.failed` 也被当作原因码存进推送记录、按词条显示（`tools._choices_view`
+  抛的、`v0_0_28` 补丁迁过的存量），直接给它加 `{0}` 会让这些地方显示出字面的 `{0}`。知道是哪几台时（`account_masters.view` 新给
+  `computers`：读不到 = 读过它的电脑，含试过的与最后领它的那台；要升级 = 够得到它的电脑）用新键带电脑名（`push.application.service.masters_message`，
+  中文 / 日文用「、」，英文 / 泰文用「, 」），认不出时照旧用原来那句。登记在 `scripts/i18n/copy-approved.tsv`（2026-12-14，本记录）。
+- ERP：公司页「同步失败」那一行原因后面接「 · 电脑名」（`ERP Company.express_sync_computers`，只在失败时记：读过那件整读的电脑，含试过的；
+  `masters._record` / `_computers`，`company.js` 显示）。不新增文字，只多一个字段标签「Tried Computers」四语。
+- `check-copy --report`：新增 7（字段标签 5、两条新句子），改动 0，拦截 0，标黄 2（两条新句子长度 R-LEN↑，与原句同长）。
+
 ## 部署与发版
 
 - 服务端：随下一批正常部署（两产品，迁移只加字段）。**不发 CC 桌面版**：12-04 以后的版本都带页面编号；更旧的版本认不出发起的这台，

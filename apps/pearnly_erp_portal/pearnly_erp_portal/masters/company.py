@@ -502,7 +502,8 @@ def get_profile(name=None) -> dict:
     if payload["can_sync_express"]:
         # 同步在后台做：最近一次的账套、时间、状态与失败原因（`express.masters._record`）给这一屏显示
         payload["express"] = {field: doc.get(field) for field in
-                              ("express_book", "express_synced_at", "express_sync_state", "express_sync_note")}
+                              ("express_book", "express_synced_at", "express_sync_state", "express_sync_note",
+                               "express_sync_computers")}
         # 同期几份账套没选过（主档同步停在这里）：给可选的几份，公司页选一次（`express.masters.choose_book`）
         from pearnly_erp_portal.express import target as express_target
 

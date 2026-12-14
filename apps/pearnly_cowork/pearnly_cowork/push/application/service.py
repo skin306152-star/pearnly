@@ -774,6 +774,21 @@ MASTERS_TEXT = {"reading": "cowork.masters.reading", "offline": "cowork.masters.
                 "unavailable": "cowork.masters.unavailable"}
 
 
+# 知道是哪几台电脑时带上电脑名（用户 12-14 批准，记录 docs/work/2026-12-14-device-routing-fix.md）；原来的两个键照旧留给认不出电脑的
+# 地方（它们也被当原因码存进推送记录、按词条显示，不能带占位）
+MASTERS_ON = {"update_needed": "cowork.masters.update_needed_on", "failed": "cowork.masters.failed_on"}
+
+
+def masters_message(masters) -> str:
+    """主档状态那一句：读不到 / 要升级时有电脑名就用带电脑名的那句（几台用「、」连）。"""
+    state = (masters or {}).get("state") or "reading"
+    names = [str(name) for name in (masters or {}).get("computers") or () if name]
+    if state in MASTERS_ON and names:
+        joiner = "、" if str(getattr(frappe.local, "lang", "") or "").startswith(("zh", "ja")) else ", "
+        return _(MASTERS_ON[state]).format(joiner.join(names))
+    return _(MASTERS_TEXT.get(state, MASTERS_TEXT["reading"]))
+
+
 def account_masters(connection, account_set):
     """这份 Express 账套的主档在不在；缺的、读过很久的请电脑读（`connections.ensure_account_masters`，同一时刻只排一个）。
     建了请求就当场提交（网页取「要选的项」是 GET，不提交就被回滚掉）。"""
@@ -788,7 +803,7 @@ def masters_wait(masters, needed):
     state = (masters or {}).get("state") or "ready"
     if state == "ready" or not any(item.get("kind") in CHART_KINDS for item in needed or []):
         return None
-    wait = {"state": state, "message": _(MASTERS_TEXT.get(state, MASTERS_TEXT["reading"]))}
+    wait = {"state": state, "message": masters_message(masters)}
     if masters.get("error_code"):
         wait["error_code"] = masters["error_code"]
     return wait
