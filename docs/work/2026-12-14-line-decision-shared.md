@@ -323,3 +323,15 @@ MR.ERP（已有资料，只读）：费用也是「费用物料」，每件物�
 
 - 剩下 61 行集中在 61EXP\test（55）、63EXP\test（5）、59EXP\test（1）：推断是同一品名在 Express 里有几件、挂不同科目，按品名记的键分不出（原生按物料码分）。
 - 结果在本机 `~/pearnly-devtools/line-decision-1214/account-replay/`；测试机任务与目录已删。
+
+## 16. 拼车 C2-P2 / P6：同一新库存品第二张被当成科目行（12-14 晚）
+
+- 现象（测试机 1，testerp）：第一张新建并入库写成（回执 new_masters 带新存货码），同供应商同物料第二张出「科目」题、写成直接科目行。
+- 根因：`express/push.py::link_products` 写成后把电脑建的码挂到随单建的本地物料（`set_value(update_modified=False)`，不留 Version），
+  只挂 `express_code`、不挂 `express_stock`。物料成了「有码、非库存」，`push._lines` 把它当 Express 费用品写服务行，
+  本批按行问科目的规则就对它出题。main 上已有此缺陷（以前落对方整单科目、不出题，同样错写成科目行），本批把它暴露。
+- 修：码与 `express_stock=1` 一起挂。交给电脑的这些行（随单的货物行、出入库、盘点、收银）都按存货写，电脑建的就是库存品；
+  ledger 仍由主档同步补，不影响行判定。单测 `test_erp_express_direct` 242 OK。
+- 「写成后立刻回填编码」：已有（`link_products`），只缺库存标记，本次补上，不另做回填。
+- 验证：56cf8bc15 候选离线 LANE EXIT 0；全闸门只剩产品地图「erp.line.postback.erp_item 要真机记录」（真机记录在拼车记录里）。
+  真 Express 复验交拼车第二车（新品名连发两张）。
