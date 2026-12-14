@@ -50,11 +50,14 @@ def names_head_office(name) -> bool:
     return any(word in folded for word in _NAME_HEAD_OFFICE_WORDS)
 
 
+_NOISE = re.compile(r"[\s,%฿]")  # 千分位、百分号、泰铢符号（模型会把空行的折扣率写成「0.00%」，12-14 实测）
+
+
 def _zero_or_blank(value) -> bool:
     if value in (None, ""):
         return True
     try:
-        return Decimal(str(value).replace(",", "").strip() or "0") == 0
+        return Decimal(_NOISE.sub("", str(value)) or "0") == 0
     except (InvalidOperation, ValueError):
         return False
 

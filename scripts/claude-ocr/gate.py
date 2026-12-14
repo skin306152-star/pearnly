@@ -257,12 +257,14 @@ def _invoice(fields):
 
 # 每份原件的本公司税号（``--own-tax`` 给的 JSON：{编号: 税号}）：交给识别，按本公司税号判票种（`claude_kinds.with_own_buyer`）
 OWN_TAX = {}
+# 每份原件的本公司名称（``--own-name``：{编号: 名称}）：识别后规整的本方名称（`printed_parties.settle`，12-14）
+OWN_NAME = {}
 
 # 这个租户选的单据口径（ADR-022 闸门默认同金标口径：转账凭条、预扣税凭证不录）；``--policy none`` = 还没选（照算票，推送前问）。
 POLICY = {"payment_evidence": "skip", "withholding_certificate": "skip"}
 
 
-def cowork_read(content, filename, pages, year, own_tax=""):
+def cowork_read(content, filename, pages, year, own_tax="", own_name=""):
     from pearnly_cowork.ocr.execution import claude
     from pearnly_cowork.ocr.results import prepare_history_batch
     from pearnly_cowork.ocr.schema import PipelineResult
@@ -273,7 +275,7 @@ def cowork_read(content, filename, pages, year, own_tax=""):
         originals.inspect(filename, content)  # 上传时同一份检查：有密码的 PDF 等在这里就被拒，到不了识别
     except originals.Rejected as rejected:
         return {"entry": "not_invoice", "invoices": [], "state": "rejected_at_upload", "rejected": str(rejected)}
-    pipeline, _evidence = claude.recognize(content, filename, pages, year, own_tax=own_tax)
+    pipeline, _evidence = claude.recognize(content, filename, pages, year, own_tax=own_tax, own_name=own_name)
     result = PipelineResult.model_validate_json(pipeline, context={"anchor_year": year})
     plan = prepare_history_batch(result, expected_page_count=pages, workspace="W", source="manual", client=None,
                                  direction=None, posting_kind=None, payment=None, reference_kind="physical_page",
@@ -284,7 +286,7 @@ def cowork_read(content, filename, pages, year, own_tax=""):
     return {"entry": "enter" if invoices else "not_invoice", "invoices": invoices, "state": plan["state"]}
 
 
-def erp_read(outcome, content, filename, own_tax=""):
+def erp_read(outcome, content, filename, own_tax="", own_name=""):
     """同一次读法原样交 ERP 采购的 ``read_all``（``client.read`` 在本线程交回这次结果，不再付费）。"""
     from pearnly_erp_portal.purchasing import recognition as purchasing
     from pearnly_erp_portal.recognition import claude as erp_claude
@@ -295,7 +297,7 @@ def erp_read(outcome, content, filename, own_tax=""):
     try:
         found = erp_claude.read_all([(content, "application/pdf" if filename.lower().endswith(".pdf") else "image/jpeg")],
                                     structured=purchasing._structured, review=purchasing.review, label="purchase",
-                                    own_tax=own_tax or None)
+                                    own_tax=own_tax or None, own_name=own_name or None)
     finally:
         _local.hand_back = None
     invoices = []
@@ -382,7 +384,7 @@ def invoices(args):
         _local.key, _local.calls = key, 0
         started = time.monotonic()
         try:
-            read, error = cowork_read(content, path.name, pages, args.year, OWN_TAX.get(key, "")), None
+            read, error = cowork_read(content, path.name, pages, args.year, OWN_TAX.get(key, ""), OWN_NAME.get(key, "")), None
         except (Deferred, Exception) as exc:  # noqa: BLE001  读不出 / 服务出错：记下，接着下一份
             read, error = None, f"{type(exc).__name__}: {str(exc)[:200]}"
         outcomes = list(seen())
@@ -393,7 +395,7 @@ def invoices(args):
                 "outcome_pages_unread": outcome.get("pages_unread") or [],
                 "fill": [s.get("note") for s in outcome.get("stages") or [] if s.get("purpose") == "lines"]}
         try:
-            erp = erp_read(outcome, content, path.name, OWN_TAX.get(key, "")) if outcome.get("read") else None
+            erp = erp_read(outcome, content, path.name, OWN_TAX.get(key, ""), OWN_NAME.get(key, "")) if outcome.get("read") else None
         except Exception as exc:  # noqa: BLE001  ERP 那边出错单独记，不丢 Cowork 这份
             erp = {"entry": "error", "invoices": [], "error": f"{type(exc).__name__}: {str(exc)[:200]}"}
         with LOCK:
@@ -536,6 +538,7 @@ def main():
     one.add_argument("--fill", action="store_true", help="回放 / 录制时也做明细补读（与生产一致；走真实 Haiku，付费）")
     one.add_argument("--fill-cap", type=float, default=0.5, help="明细补读的花费上限（美元）")
     one.add_argument("--own-tax", help="JSON 文件 {编号: 本公司税号}：按本公司税号判票种（不给 = 不传，同旧口径）")
+    one.add_argument("--own-name", help="JSON 文件 {编号: 本公司名称}：识别后规整的本方名称（不给 = 不换）")
     two = sub.add_parser("recon")
     two.add_argument("--list", required=True)
     two.add_argument("--cap", type=float, default=3.0)
@@ -547,6 +550,8 @@ def main():
         POLICY.clear()
     if getattr(args, "own_tax", None):
         OWN_TAX.update(json.loads(Path(args.own_tax).read_text(encoding="utf-8")))
+    if getattr(args, "own_name", None):
+        OWN_NAME.update(json.loads(Path(args.own_name).read_text(encoding="utf-8")))
     {"invoices": invoices, "recon": recon}[args.cmd](args)
 
 

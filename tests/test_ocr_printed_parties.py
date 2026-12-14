@@ -99,6 +99,12 @@ class BlankLines(unittest.TestCase):
     def test_blank_line_is_dropped(self):
         out = pp.settle(doc(lines=doc()["lines"] + [self.BLANK]))
         self.assertEqual(len(out["lines"]), 1)
+        # 12-14 实测读法：空行的折扣率写成「0.00%」、品码 0，其余为空
+        printed = {"description": None, "code": "0", "barcode": None, "item_type": None, "qty": "0.00", "unit": None,
+                   "unit_price": None, "discount": None, "discount_percent": "0.00%", "amount": None, "vat_rate": None}
+        self.assertTrue(pp.blank_line(printed))
+        self.assertTrue(pp.blank_line({"name": "", "qty": "0", "price": "฿0.00", "subtotal": " 0 "}))
+        self.assertFalse(pp.blank_line(dict(printed, discount_percent="5%")))
         self.assertTrue(pp.blank_line({"name": "", "qty": "0", "price": "", "subtotal": ""}))
 
     def test_gift_and_incomplete_lines_are_kept(self):
