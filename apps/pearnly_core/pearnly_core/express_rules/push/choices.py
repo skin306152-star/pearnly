@@ -38,7 +38,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push import service_vat
 from pearnly_core.express_rules.push.payment import payment_verdict, payment_written
-from pearnly_core.tax_documents.printed_parties import without_blank_lines  # 原件自带的全空行不算一行（12-14）
+from pearnly_core.tax_documents.printed_parties import fields_without_blank_lines, without_blank_lines  # 原件自带的全空行不算一行（12-14）
 
 NEW = "__new__"
 # 回执并进目录的新建行带的标（CC 桌面版写成回执 ``meta.new_masters``，`cc_desktop.wire.report_rules.merge_new_rows` 打上，12-05）：这一行是
@@ -229,7 +229,7 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
     `trace`：给了就就地记下「每一类用了哪几个归类键」`{kind: [subject | None]}`（None = 任务默认定的），
     `company_choices.decided_by` 据此说清按什么定的（第 2 期公司规则）；不给不记，结果不变。
     """
-    fields = fields if isinstance(fields, Mapping) else {}
+    fields = fields_without_blank_lines(fields) if isinstance(fields, Mapping) else {}
     direction = "sales" if direction == "sales" else "purchase"
     name, tax, branch = _party(fields, direction)
     applied: Dict[str, Any] = {}

@@ -78,6 +78,16 @@ def without_blank_lines(items):
     return [item for item in items if not blank_line(item)]
 
 
+def fields_without_blank_lines(fields):
+    """票面字段（Cowork 的 ``items``）去掉全空行后的副本；没有全空行原样回。推送入口用它，让明细闸、过账类型、要人选的项
+    看到同一份明细（旧记录与其他识别路线里还带着全空行）。"""
+    items = fields.get("items") if isinstance(fields, Mapping) else None
+    kept = without_blank_lines(items)
+    if not isinstance(items, list) or len(kept) == len(items):
+        return fields
+    return {**fields, "items": kept}
+
+
 def _own(own_tax) -> str:
     own = _digits(own_tax)
     return own if len(own) == 13 and own != "0" * 13 else ""
@@ -114,5 +124,5 @@ def settle(doc, own_tax=None, own_name=None):
     return out
 
 
-__all__ = ["HEAD_OFFICE", "HEAD_OFFICE_WORDS", "blank_line", "branch_number", "names_head_office", "settle",
-           "without_blank_lines"]
+__all__ = ["HEAD_OFFICE", "HEAD_OFFICE_WORDS", "blank_line", "branch_number", "fields_without_blank_lines", "names_head_office",
+           "settle", "without_blank_lines"]

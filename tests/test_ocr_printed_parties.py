@@ -144,6 +144,19 @@ class SameJudgementEverywhere(unittest.TestCase):
                                   item_mode=lambda idx, item: seen.append(idx) or common.ITEM_MODE_NONSTOCK)
         self.assertEqual(seen, [1])
 
+    def test_push_entry_sees_the_same_rows(self):
+        """旧记录：复核页逐行声明了过账类型，原件自带的全空行没有声明。推送入口先去掉全空行，不因它停在「要声明过账类型」。"""
+        from pearnly_core.express_rules.contracts.push import item_posting_kinds
+        fields = self.fields([dict(self.ROW, posting_kind="service"), self.BLANK])
+        self.assertEqual(item_posting_kinds(fields["items"]), [])  # 不去掉：判声明不全
+        cleaned = pp.fields_without_blank_lines(fields)
+        self.assertEqual(item_posting_kinds(cleaned["items"]), ["service"])
+        plain = self.fields([self.ROW])
+        self.assertIs(pp.fields_without_blank_lines(plain), plain)  # 没有全空行原样回
+        for path in ("express_rules/push/mapper.py", "express_rules/push/sales_mapper.py", "express_rules/push/choices.py"):
+            source = (ROOT / "apps/pearnly_core/pearnly_core" / path).read_text(encoding="utf-8")
+            self.assertIn("fields_without_blank_lines(fields", source, path)
+
     def test_review_hint(self):
         from pearnly_core.express_rules.contracts.line_items import review_status
         self.assertIsNone(review_status(self.fields([self.ROW, self.BLANK])))
