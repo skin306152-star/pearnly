@@ -55,7 +55,7 @@ def main(argv=None) -> int:
                     shutil.copytree(book, copy)
                     run = subprocess.run([sys.executable, __file__, "--old", "-", "--new", "-", "--work", "-", "--out", "-",
                                           "--limit-items", str(args.limit_items), "--emit", src, str(copy)],
-                                         capture_output=True, text=True, timeout=1800)
+                                         capture_output=True, text=True, encoding="utf-8", timeout=1800)
                     if run.returncode:
                         raise RuntimeError(run.stderr[-800:])
                     found[label] = json.loads(run.stdout)
@@ -183,6 +183,7 @@ def emit(src: Path, acct: Path, limit: int) -> int:
             exempt = (True if line.get("vat_exempt") else False) if per_item_vat else None
             out.append({"case": case, "item": name, "account": account, "exempt": exempt, "direct": direct,
                         "operator": operator})
+    sys.stdout.reconfigure(encoding="utf-8")  # 父进程按 UTF-8 读（Windows 默认代码页解不了泰文）
     print(json.dumps({"rows": out, "items": len(items), "per_item_vat": per_item_vat}, ensure_ascii=False))
     return 0
 

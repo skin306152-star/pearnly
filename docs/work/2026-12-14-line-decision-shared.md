@@ -261,3 +261,12 @@ A-own 已定它自己挂的科目 / B 没定科目），新旧两份 CC 代码�
 - 第三轮验证（问题 D 施工后）：候选离线（提交 0f199f6c8）119 组 LANE EXIT 0；本地全闸门首轮 `test_erp_documents_manual` 一处报错（离线替身里取物料层
   模块失败）→ 物料层只在有物料行时才取，修后通过；全闸门其余只剩产品地图「真机记录」一项（同 12.4，`erp.line.postback.erp_item`）。ERP 单测 256 通过。
   code-review（medium）：无发现。
+
+### 13.5 清单 1：测试机 1 全量回放（12-14 14:54–15:17）
+
+- 账套：测试机 1 `C:\PearnlyStress\<账套服务器>副本`（<账套服务器> 9-05 副本，15 个账套目录、100 本；其中 59 本有活的非库存品），只在复制出的工作副本上跑；
+  旧 = origin/main a70570e4a、新 = 本分支 c29577b7e 的 companion/src，测试机 Python 3.11.9。跑完任务与目录已删。
+- 结果：**unexpected 0**，3696 件物料；same 5399、expected 5074（A-other 3558、A-own 1516，全是已定科目行代录改用科目码品）、
+  direct_aligned 96（A-other 47、A-own 46、B 3）**只出现在三本开了「按商品记增值税」的账套**（59EXP\test 39、63EXP\test 56、63EXP\6309SANG 1）。
+  与本机 10 本结论一致。证据在本机 `~/pearnly-devtools/line-decision-1214/replay/`（summary.txt 与逐本 jsonl）。
+- 回放脚本顺手修：子进程输出按 UTF-8 读（Windows 默认代码页解不了泰文，首轮 7 本因此报错，修后全量重跑 0 报错）。
