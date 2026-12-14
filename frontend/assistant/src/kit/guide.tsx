@@ -18,23 +18,24 @@ const SAMPLE: GuideCardData = {
 };
 
 // 同税号多个客户档（12-14 评估示意）：题目用 Express 栏位名，按票面记号成组问一次，选项 = Express 里的「代码 · 名称」
-const PARTY_TEXT: Record<string, { title: string; old: string }> = {
-  zh: { title: "客户编号", old: "记住的" }, th: { title: "รหัสลูกค้า", old: "ที่จำไว้" },
-  en: { title: "Customer Code", old: "Remembered" }, ja: { title: "顧客コード", old: "記憶済み" },
+const PARTY_TEXT: Record<string, { title: string }> = {
+  zh: { title: "客户编号" }, th: { title: "รหัสลูกค้า" }, en: { title: "Customer Code" }, ja: { title: "顧客コード" },
 };
 const PARTY_OPTIONS = [{ code: "X-001", label: "X-001 · Customer X (สาขา-Branch A)" }, { code: "X-002", label: "X-002 · Customer X (สาขา-Branch B)" },
   { code: "X-003", label: "X-003 · Customer X (สาขา-Branch C)" }];
 const partySample = (lang: string): GuideCardData => {
   const text = PARTY_TEXT[lang] ?? PARTY_TEXT.zh;
+  // 12-14 用户新口径：同税号几个档每批必选、不记、不预选；按票面客户编号 / 分店原文分题，没读出来的另成一题
   return {
     questions: [
       { key: "party-ref", kind: "party", tier: "how", title: text.title, title_params: { label: "Customer X (สำนักงานใหญ่) · 0017", count: 18 }, count: 18,
         preselected: "", options: PARTY_OPTIONS },
-      { key: "party-doc", kind: "party", tier: "how", title: text.title, title_params: { label: "IV69/00815", count: 1 }, count: 1,
+      { key: "party-branch", kind: "party", tier: "how", title: text.title, title_params: { label: "Customer X (สำนักงานใหญ่) · สาขา-ซอยประชุม", count: 4 },
+        count: 4, preselected: "", options: PARTY_OPTIONS },
+      { key: "party-none", kind: "party", tier: "how", title: text.title, title_params: { label: "Customer X (สำนักงานใหญ่)", count: 3 }, count: 3,
         preselected: "", options: PARTY_OPTIONS },
     ],
-    decided: [{ key: "party-bt", kind: "party", title: text.title, value: "X-003", value_label: "X-003 · Customer X (สาขา-Branch C)",
-      source_label: text.old, options: PARTY_OPTIONS }],
+    decided: [],
   };
 };
 
