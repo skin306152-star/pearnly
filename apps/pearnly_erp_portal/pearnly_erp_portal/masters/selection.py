@@ -78,6 +78,13 @@ def several_by_tax(kind, tax_id, *, company=None) -> bool:
                               limit_page_length=2)) >= 2
 
 
+def require_pick(kind, tax_id, name=None, company=None) -> None:
+    """网页表单提交：同税号几个档（:func:`several_by_tax`）时客户 / 供应商栏必须选一个，不按税号建 / 用不挂码的本地档
+    （12-14 用户：分店是主档，每批必选、不预选）。LINE / CC 不走这里：那里按票面记号出题、答案逐张记（`express_rules.push.choices`）。"""
+    if tax_id and several_by_tax(kind, tax_id, company=company):
+        frappe.throw(_("Several matches found for {0}. Please select a record.").format(name or tax_id))
+
+
 def unlinked_party(kind, tax_id, *, branch_type=None, branch_no=None):
     """同税号（+ 分店）在 Express 里有几条、分不出用哪条时：ERP 自己先前建过的那条（没挂 Express 编码）接着用，
     不每张单都再建一条；挂哪条 Express 档由写账时在 ERP 里选一次（记住复用）。没有回 None。"""

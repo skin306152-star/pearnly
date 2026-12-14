@@ -1126,6 +1126,21 @@ class CompanyMasters(Base):
                         branch_type="branch", branch_no="00020")
         self.assertEqual(self.selection.unlinked_party("customer", tax, branch_type="branch", branch_no="00020"), made)
 
+    def test_the_web_form_must_pick_one_of_several_records_under_one_tax_id(self):
+        # 12-14：网页表单提交（``pick``）同税号几个档必须在客户 / 供应商栏选一个，不再建 / 用不挂码的本地档；LINE / CC 不受影响
+        tax = "0105541034263"
+        for code in ("ม005", "ม006"):
+            self.row("ERP Customer", customer_name="เมเจอร์ โบว์ล", tax_id=tax, branch_type="branch", branch_no="000" + code[-2:],
+                     express_code=code, express_company="CO-00127")
+        with self.assertRaises(Exception):
+            self.selection.require_pick("customer", tax, "เมเจอร์ โบว์ล", company="CO-00127")
+        self.selection.require_pick("customer", "0105500000001", "x", company="CO-00127")  # 一个都没有：照旧
+        self.selection.require_pick("customer", "", "x", company="CO-00127")  # 没读出税号：照旧
+        one = "0105500000002"
+        self.row("ERP Customer", customer_name="หนึ่ง", tax_id=one, express_code="C1", express_company="CO-00127")
+        self.selection.require_pick("customer", one, "หนึ่ง", company="CO-00127")  # 只有一个：照旧自动配
+        self.assertFalse(self.selection.several_by_tax("customer", one, company="CO-00127"))
+
     def test_an_auto_matched_product_takes_its_own_unit(self):
         import types
         ice = types.SimpleNamespace(base_unit="กิโลกรัม", unit="กิโลกรัม",

@@ -729,6 +729,12 @@ def open_for_edit(name) -> dict:
         form["supplier_name"] = frappe.db.get_value("ERP Supplier", form["supplier"], "supplier_name")
     if doc.direction == "sales" and form.get("customer"):
         form["buyer_name"] = frappe.db.get_value("ERP Customer", form["customer"], "customer_name")
+    from pearnly_erp_portal.masters.selection import several_by_tax
+
+    # 同税号几个对方档、还没选：页面客户 / 供应商栏留空、必填并聚焦（同网页识别，`masters.selection.require_pick`，12-14）
+    party, tax = (("supplier", form.get("supplier_tax_id")) if doc.direction == "purchase"
+                  else ("customer", form.get("buyer_tax_id")))
+    form["party_several"] = not form.get(party) and several_by_tax(party, tax, company=doc.company)
     form.pop("company", None)
     form.pop("ocr_review", None)  # 识别标记提交时由服务端按这张卡补上（:func:`submit`）
     # 识别检查没过的原因不给页面（用户 2026-10-02：录入侧不出识别后的错误提示，只靠识别质量）。
@@ -736,8 +742,9 @@ def open_for_edit(name) -> dict:
             "company_name": frappe.db.get_value("ERP Company", doc.company, "company_name") or doc.company}
 
 
-def submit(name, payload) -> dict:
-    """页面点「提交」：用页面上的内容入账（公司与源文件以这张卡为准），不回 LINE 回执。"""
+def submit(name, payload, pick_party=False) -> dict:
+    """页面点「提交」：用页面上的内容入账（公司与源文件以这张卡为准），不回 LINE 回执。卡片「保存」也走这里（不传 ``pick_party``）。
+    ``pick_party``：网页编辑页提交，同税号几个对方档时客户 / 供应商栏必须选一个（`masters.selection.require_pick`）。"""
     doc = _owned(name, lock=True)
     recorded = doc.purchase if doc.direction == "purchase" else doc.sales_document
     if doc.status == CONFIRMED and recorded:
@@ -763,7 +770,8 @@ def submit(name, payload) -> dict:
         from pearnly_erp_portal.purchasing import entry
     else:
         from pearnly_erp_portal.sales import entry
-    return entry.post(payload, request_id="line-intake:" + doc.name, finalize=finish, allow_duplicate=True)
+    return entry.post(payload, request_id="line-intake:" + doc.name, finalize=finish, allow_duplicate=True,
+                      pick_party=pick_party)
 
 
 EXPRESS_DOCTYPES = {"purchase": "Purchase Document", "sales": "ERP Sales Document"}

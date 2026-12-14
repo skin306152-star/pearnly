@@ -87,7 +87,10 @@ def recognise(attachments, document_name=None, billing_reference=None, progress=
         line_memory.fill(result.get("lines"), company=company, direction="sales",
                          party_tax=contracts.buyer_tax(result.get("buyer_tax_id")) or "", party_name=result.get("buyer_name"),
                          ledger=book_match.matcher(company, book_match.book_for(company, result.get("doc_date"))))
-    result = {**result, "customer": _customer(result, company), "source": contracts.SOURCE_OCR,
+    customer = _customer(result, company)
+    # 同税号几个客户档（`_customer` 回空）：页面客户栏留空、必填并聚焦，提交时必须选一个（`masters.selection.require_pick`，12-14）
+    several = not customer and _several(result, company)
+    result = {**result, "customer": customer, "party_several": several, "source": contracts.SOURCE_OCR,
               "image_sha256": files.combined_hash(hashes), "review": issues, "ocr_model": model, "additional": extras}
     return {**result, **checks.marks(result)}
 
@@ -100,9 +103,17 @@ def _customer(result, company):
         return None
     from pearnly_erp_portal.masters.selection import match_party
 
+    if _several(result, company):
+        return None  # 同税号几个客户档：不预选（连分店号恰好对上一条也不选，12-14 用户：分店是主档、每批必选）
     branch = result.get("buyer_branch_no")
     return match_party("customer", result.get("buyer_name"), tax_id=tax, company=company, ambiguous="none",
                        branch_type="branch" if branch and branch != "00000" else "hq", branch_no=branch)
+
+
+def _several(result, company) -> bool:
+    from pearnly_erp_portal.masters.selection import several_by_tax
+
+    return several_by_tax("customer", contracts.buyer_tax(result.get("buyer_tax_id")), company=company)
 
 
 def _structured(raw):
