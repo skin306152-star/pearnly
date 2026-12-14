@@ -153,7 +153,7 @@ def _open(account_dir, name: str, mode):
 
 
 def resolve_line(
-    account_dir, mode: str, name: str, account: str, unit: str, docdat, userid: str, rec=None
+    account_dir, mode: str, name: str, account: str, unit: str, docdat, userid: str, rec=None, exempt=None
 ):
     """决定该行 STKCOD + 最终 mode。non_stock_item 调 ensure_item;失败回落 direct_account 并记原因。
     direct_account 的 STKCOD = 科目码,主档里编码 = 科目码的非库存商品由 :func:`_account_line` 保证。
@@ -164,9 +164,16 @@ def resolve_line(
     """
     if mode == ITEM_MODE_STOCK:
         raise StockLineMisrouted(f"库存品行未被路由到入库路:{name!r}(item_mode={mode})")
-    if mode == "non_stock_item":
+    # ``exempt``(``product_master.line_exempt``):开了「按商品记增值税」的账套里这一行要的物料税码(免税 / 应税),没开为 None。
+    # 与代录开工前建档(``express_operator.masters``)同一个取法、同一个判定,两条路落同一个码
+    if product_master.uses_account_item(account_dir, mode, account, exempt=exempt, rec=rec):
+        # 已定科目的行:编码 = 科目码的物料(12-10「已定科目为准」)
+        return _account_line(account_dir, account, unit, docdat, userid, name, rec=rec, exempt=exempt)
+    if mode in ("non_stock_item", product_master.DIRECT_ACCOUNT_MODE) and (mode == "non_stock_item" or (exempt is not None and (account or "").strip())):
+        # 没定科目的非库存行;或开了「按商品记增值税」、科目码品的税码与这一行对不上的已定科目行:按品名找 / 按这一行的科目建
+        # 对应税码的服务品(科目照旧是这一行的科目,总账照载荷写)
         pre_existing = product_master.find_item_code(
-            account_dir, name, rec=rec
+            account_dir, name, exempt=exempt, rec=rec
         )  # 建前查:决定新建/复用
         try:
             stkcod = product_master.ensure_item(
@@ -176,23 +183,25 @@ def resolve_line(
                 created_date=docdat,
                 userid=userid,
                 unit=unit,
+                exempt=exempt,
                 rec=rec,
             )
-            return stkcod, "non_stock_item", "", (pre_existing is None)
+            return stkcod, mode, "", (pre_existing is None)
         except Exception as e:  # 主档建/配失败 → 回落(账务仍对·GL 显式写),不阻断整单
             log.warning("ensure_item 回落 direct_account: %s (%s)", name, e)
             return _account_line(account_dir, account, unit, docdat, userid, name, f"ensure_item_failed: {e}", rec)
     return _account_line(account_dir, account, unit, docdat, userid, name, rec=rec)
 
 
-def _account_line(account_dir, account: str, unit: str, docdat, userid: str, name: str, reason: str = "", rec=None):
+def _account_line(account_dir, account: str, unit: str, docdat, userid: str, name: str, reason: str = "", rec=None,
+                  exempt=None):
     """直接记科目的行:照 Express 原生,先保证主档里有编码 = 科目码的非库存商品(`product_master.ensure_account_item`),
     这一行引用它、按非库存商品行写——只写科目码、主档里没有这件商品时,Express 原生作废报 2101「找不到商品编码」,单子停在
     「作废不完整」(11-02)。同码的是库存品就抛 ``AccountItemIsStock``(整单回滚、交人)。建这件商品本身失败时最后才退回只写
     科目码的旧写法,原因随回执带回(``created`` 为 None)。"""
     try:
         code, created = product_master.ensure_account_item(
-            account_dir, account, created_date=docdat, userid=userid, unit=unit, name=name, rec=rec)
+            account_dir, account, created_date=docdat, userid=userid, unit=unit, name=name, exempt=exempt, rec=rec)
     except product_master.AccountItemIsStock:
         raise
     except Exception as e:  # noqa: BLE001 — 账务仍对(GL 显式写),不阻断整单
@@ -229,7 +238,7 @@ def write_stcrd_detail(
     `ref_no` 只有采购侧传(真账镜像:采购行带 REFNUM 98%+,销项行 0/14834 带)。"""
     rec = _active(rec)
     line_modes: List[dict] = []
-    location = account_rules.main_location(account_dir)
+    location, per_item_vat = account_rules.detail_settings(account_dir)   # 一次读 ISINFO
     if product_master.backfill_due(account_dir):
         # 1.12.11 以前写的只写科目码的直接科目行:同一张单的写前备份里把它们要的商品补建上(提交成功才记补过,见
         # `product_master.backfill_committed`)
@@ -252,7 +261,8 @@ def write_stcrd_detail(
             account = str(it.get("account") or items_account)
             mode = (it.get("item_mode") or "direct_account").strip()
             stkcod, eff_mode, reason, created = resolve_line(
-                account_dir, mode, name, account, unit, docdat, userid, rec
+                account_dir, mode, name, account, unit, docdat, userid, rec,
+                exempt=product_master.line_exempt(it, per_item_vat),
             )
             # 引用主档商品的行(非库存品、编码 = 科目码的直接科目行)按原生非库存商品行写;只有建主档失败的直接科目行
             # (created 为 None)才是只写科目码的旧写法。原生非库存行的 X 栏两边不同(S 盘 95 本人录的单,11-07 取证):

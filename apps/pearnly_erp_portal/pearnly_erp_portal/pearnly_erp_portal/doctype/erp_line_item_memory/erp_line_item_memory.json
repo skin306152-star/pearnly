@@ -12,6 +12,7 @@
   "item_name",
   "product",
   "item_type",
+  "warehouse",
   "last_document"
  ],
  "fields": [
@@ -66,6 +67,12 @@
    "default": "goods"
   },
   {
+   "fieldname": "warehouse",
+   "label": "Warehouse",
+   "fieldtype": "Link",
+   "options": "ERP Warehouse"
+  },
+  {
    "fieldname": "last_document",
    "label": "Document",
    "fieldtype": "Data"
@@ -81,7 +88,7 @@
   }
  ],
  "track_changes": 0,
- "modified": "2026-11-19 12:00:00.000000",
+ "modified": "2026-12-14 12:00:00.000000",
  "owner": "Administrator",
  "creation": "2026-11-07 00:00:00",
  "modified_by": "Administrator",

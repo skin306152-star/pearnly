@@ -955,6 +955,7 @@ def job_changed(view):
 
         link_party(doctype, name, before.company, view.get("party_code"))
         written_new_party(before.company, view)
+        written_line_accounts(before.company, view)
         link_products(doctype, name, before.company, view.get("line_codes"))
         masters.forget(view.get("book_key"))
         masters.queue(before.company)
@@ -994,6 +995,22 @@ def written_new_party(company, view):
     for subject, value in choice_rules.written_new_party(remembered, payload, code):
         # 只在这一项此刻仍是「新建」时改（`choices.replace` 加锁读出再比）
         choices.replace(company, "party", subject, choice_rules.NEW, value)  # loop-query: 同一对方记过的几条（一般一条）
+
+
+def written_line_accounts(company, view):
+    """写成的进项：每一条直接科目行实际记的费用科目按「对方 × 品名」记进这家公司的费用科目记忆（共用 `choices.written_line_accounts`，
+    Cowork 收回执同调；直写、代录同一份，12-10 用户定）。同一对方下一张同品名的行照它，不再跟着这家对方记的那一个科目走。"""
+    payload = frappe.db.get_value(jobs.JOB, view.get("job"), "payload") if view.get("job") else None
+    if not payload:
+        return
+    try:
+        payload = json.loads(payload)
+    except ValueError:
+        return
+    label = str(((payload.get("supplier") if isinstance(payload, dict) else None) or {}).get("name") or "")
+    for subject, value in choice_rules.written_line_accounts(payload):
+        if choices.chosen(company, "account", subject) != value:  # loop-query: 一张单的几条费用行
+            choices.remember(company, "account", subject, value, label)  # loop-query: 同上
 
 
 def link_party(doctype, name, company, code):

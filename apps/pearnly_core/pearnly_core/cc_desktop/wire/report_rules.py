@@ -83,6 +83,10 @@ def sanitize_stock_acc_groups(raw: Any) -> List[Dict[str, Any]]:
     return out
 
 PRODUCT_KEYS = ("code", "name", "kind")
+# 定时 / 整套读回的物料目录另收两键（CC 桌面版 1.12.28 起报，旧版不带）：非库存品挂的成本 / 费用科目 ``account``（ISACC.ACCNUM01）与
+# 收入科目 ``income``（ISACC.ACCNUM03）。没定科目的行按同名物料的科目记（`express_rules.push.choices.catalog_line_accounts`，12-10）。
+# 回执的新建主档行（``new_masters``）仍只带 PRODUCT_KEYS：缺科目的行照今天的口径，下一次读回补上
+PRODUCT_CATALOG_KEYS = PRODUCT_KEYS + ("account", "income")
 
 CUSTOMER_KEYS = ("code", "name", "tax_id", "kind", "branch")
 

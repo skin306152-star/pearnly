@@ -128,10 +128,32 @@ def _iter_records(account_dir, name: str):
         t.close()
 
 
+def item_accounts(rows) -> Dict[str, Tuple[str, str]]:
+    """ISACC 行 → ``{科目组: (成本 / 费用科目 ACCNUM01, 收入科目 ACCNUM03)}``（非库存品挂的科目，同 ``product_master._ensure_acccod``
+    的建法）。``rows`` 是 ``(ACCCOD, ACCNUM01, ACCNUM03)``。同组多行取第一行（物理行序）。"""
+    out: Dict[str, Tuple[str, str]] = {}
+    for group, cost, income in rows:
+        group = str(group or "").strip()
+        if group and group not in out:
+            out[group] = (str(cost or "").strip(), str(income or "").strip())
+    return out
+
+
+def with_accounts(row: Dict[str, str], group: str, accounts: Dict[str, Tuple[str, str]]) -> Dict[str, str]:
+    """非库存品一行带上它挂的科目（``account`` 成本 / 费用、``income`` 收入，1.12.28 起报）：服务端没定科目的行按同名物料的科目记
+    （`express_rules.push.choices.catalog_line_accounts`，12-10 用户定）。库存品、联不上科目组的不带。"""
+    if row.get("kind") == "stock":
+        return row
+    cost, income = accounts.get(str(group or "").strip(), ("", ""))
+    return {**row, **({"account": cost} if cost else {}), **({"income": income} if income else {})}
+
+
 def probe_products(account_dir) -> Tuple[List[Dict[str, str]], int]:
-    """STMAS → ([{code,name,kind}], stock_master_count)。kind 按 STKTYP 是否 "0"。"""
+    """STMAS → ([{code,name,kind,account?,income?}], stock_master_count)。kind 按 STKTYP 是否 "0"；非库存品带挂的科目（:func:`with_accounts`）。"""
     out: List[Dict[str, str]] = []
     stock_n = 0
+    accounts = item_accounts((_gv(r, "ACCCOD"), _gv(r, "ACCNUM01"), _gv(r, "ACCNUM03"))
+                             for r in _iter_records(account_dir, "ISACC"))
     for r in _iter_records(account_dir, "STMAS"):
         code = _gv(r, "STKCOD")
         name = _gv(r, "STKDES")
@@ -141,12 +163,12 @@ def probe_products(account_dir) -> Tuple[List[Dict[str, str]], int]:
         if is_stock:
             stock_n += 1
         if len(out) < _MAX_CATALOG:
-            out.append(
+            out.append(with_accounts(
                 {
                     "code": code,
                     "name": name,
                     "kind": "stock" if is_stock else "non_stock",
-                }
+                }, _gv(r, "ACCCOD"), accounts)
             )
     return out, stock_n
 

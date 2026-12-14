@@ -40,7 +40,8 @@ from typing import Any, Dict, List, Optional
 
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push.prior_doc import attach_prior_docnum
-from pearnly_core.express_rules.push.choices import LocationUndecided, apply_to_payload, with_line_kinds
+from pearnly_core.express_rules.push.choices import (
+    LocationUndecided, apply_to_payload, catalog_line_accounts, line_account_overrides, with_line_kinds)
 from datetime import date
 from pearnly_core.express_rules.push.posting_kind import (
     POSTING_KIND_SERVICE,
@@ -313,6 +314,14 @@ def build_express_payload(
             total=total,
             item_mode=(lambda idx, _it: line_modes[idx]) if line_modes is not None else item_mode,
         )
+    if detail["status"] == ITEMS_OK and choices.get("account"):
+        # 按「对方 × 品名」记过的费用科目（12-10 用户定，`choices.resolve` 的 ``line_accounts``）：与单据科目不同的行记到自己的科目，
+        # 总账按行拆（同 ERP 前台自带科目的行）。全都同单据科目时载荷与以前一样
+        line_account_overrides(detail["items"], choices.get("line_accounts"), purchase_acc)
+    by_catalog = set()
+    if detail["status"] == ITEMS_OK and not is_expense and acc_source == SRC_DEFAULT:
+        # 没定科目（落账套默认科目）：同名物料挂的科目为准（12-10 用户定），行仍是非库存行
+        by_catalog = catalog_line_accounts(detail["items"], config.get("reported_products"), purchase_acc)
     if detail["status"] == ITEMS_OK and any(item.get("account") for item in detail["items"]):
         split = split_by_account(detail["items"], purchase_acc, base, "D", name or "ซื้อสินค้า/บริการ")
         if split is None:
@@ -376,8 +385,8 @@ def build_express_payload(
         # 按「有没有库存行」判,不按第一行(混行单第一行是运费等非库存行时也要带,11-06)。
         payload["stock_acccod"] = stock_acccod
     for item in payload["items"]:
-        if item.get("item_mode") != ITEM_MODE_NONSTOCK:
-            continue
+        if item.get("item_mode") != ITEM_MODE_NONSTOCK or id(item) in by_catalog:
+            continue  # 跟同名物料科目的行仍按品名落那件物料（不是直接科目行）
         if item.get("account"):
             # 行自带费用科目（ERP 前台认出的 Express 费用类物料）：直接科目行，STKCOD = 它自己的科目（小助手按行取 account）
             item["item_mode"] = ITEM_MODE_DIRECT

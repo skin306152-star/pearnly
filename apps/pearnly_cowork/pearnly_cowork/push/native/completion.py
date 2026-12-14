@@ -37,6 +37,23 @@ def _written_new_party(row, response):
                             only_if=choice_rules.NEW)
 
 
+def _written_line_accounts(row):
+    """写成的进项：每一条直接科目行实际记的费用科目按「对方 × 品名」记进这份账套的费用科目记忆（共用
+    `choices.written_line_accounts`，ERP 收回执同调；直写、代录同一份，12-10 用户定）。"""
+    from pearnly_core.express_rules.push import choices as choice_rules
+    from pearnly_cowork.push import choices as choice_store
+
+    if not row.account_key:
+        return
+    payload = json.loads(row.payload_json or '{}')
+    label = str(((payload.get('supplier') if isinstance(payload, dict) else None) or {}).get('name') or '')
+    for subject, value in choice_rules.written_line_accounts(payload):
+        if len(subject) > 1000:
+            continue  # 记忆表归类键上限（`record` 会拒）：不为一条记忆拖垮写成回执
+        # 同值不改（`record` 自己比对）
+        choice_store.record(row.connection, row.account_key, 'account', subject, value, label)  # loop-query: 一张单的几条费用行
+
+
 def new_masters(row, target, rows):
     """回执里这一件新建的主档行（CC 桌面版 meta.new_masters，`service._response` 已净化，12-05）并进这份账套资料的目录：同名 / 相似
     判定不等定时读回。成败都叫：直写只在写成时报，代录开工前建的档录没录成都留在账套里。没有行什么都不做。"""
@@ -46,6 +63,7 @@ def new_masters(row, target, rows):
 def success(row, timestamp):
     response = json.loads(row.response_json)
     _written_new_party(row, response)
+    _written_line_accounts(row)
     stock = stock_effects.apply(row.connection, json.loads(row.target_json),
         created_stock_count(row.branch, response.get('line_modes')))
     history = frappe.get_doc('Cowork OCR History', row.history, for_update=True)

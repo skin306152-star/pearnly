@@ -36,7 +36,7 @@ from typing import Any, Dict, List, Optional
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.contracts.history import primary_page
 from pearnly_core.express_rules.push.prior_doc import attach_prior_docnum
-from pearnly_core.express_rules.push.choices import LocationUndecided, apply_to_payload, with_line_kinds
+from pearnly_core.express_rules.push.choices import LocationUndecided, apply_to_payload, catalog_line_accounts, with_line_kinds
 from datetime import date
 from pearnly_core.express_rules.push.posting_kind import (
     POSTING_KIND_SERVICE,
@@ -368,6 +368,10 @@ def build_express_sales_payload(
         total=total,
         item_mode=(lambda idx, _it: line_modes[idx]) if line_modes is not None else line_item_mode,
     )
+    by_catalog = set()
+    if detail["status"] == ITEMS_OK and acc_source == SRC_DEFAULT:
+        # 没定收入科目（落连接默认）：同名物料挂的收入科目为准（12-10 用户定，同进项 `choices.catalog_line_accounts`），行仍是非库存行
+        by_catalog = catalog_line_accounts(detail["items"], config.get("reported_products"), revenue_acc, sales=True)
     if detail["status"] == ITEMS_OK and any(item.get("account") for item in detail["items"]):
         # 行自带收入科目（ERP 前台认出的 Express 服务类物料，编码就是科目）：贷方按行科目拆，直接科目行 STKCOD = 它自己的科目
         split = split_by_account(detail["items"], revenue_acc, base, "C", "รายได้จากการขาย")
@@ -377,7 +381,7 @@ def build_express_sales_payload(
         lines = [{**lines[0], "role": "asset"}, *({**line, "role": "revenue"} for line in split),
                  *({**line, "role": "output_vat"} for line in lines[2:])]
         for item in detail["items"]:
-            if item.get("account") and item.get("item_mode") == ITEM_MODE_NONSTOCK:
+            if item.get("account") and item.get("item_mode") == ITEM_MODE_NONSTOCK and id(item) not in by_catalog:
                 item["item_mode"] = ITEM_MODE_DIRECT
 
     # 现销 HS / 赊销 IV:六级漏斗(common.payment_verdict)—— 人工裁决 > 票面显式字段 >

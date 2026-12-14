@@ -156,14 +156,16 @@ class OperatorMastersTest(unittest.TestCase):
             self.assertEqual((ready.error_code, ready.outcome), (code, "needs_review"))
         self.assertEqual(_digest(self.acct, ("STMAS", "APMAS", "ISACC")), before)
 
-    def test_an_expense_line_booked_to_an_account_gets_a_service_item_on_that_account(self):
-        # 费用单的明细（直接记科目）：Express 界面录明细要商品码，照直写建非库存品的函数按这一行的科目建服务品
+    def test_an_expense_line_booked_to_an_account_gets_the_item_coded_as_that_account(self):
+        # 费用单的明细（直接记科目，科目已定）：Express 界面录明细要商品码。与直写同一个判定（12-10「已定科目为准」）：用编码 =
+        # 科目码的物料，没有就照直写的 ensure_account_item 建；不按品名另建服务品
         payload = _purchase(items=[{"name": "ค่าโฆษณาออนไลน์", "qty": "1", "unit_price": "3000", "amount": "3000.00",
                                     "item_mode": "direct_account", "account": EXPENSE_ACC}])
         ready = self._prepare(payload)
         self.assertTrue(ready.ok, ready.error)
-        code = ready.payload["items"][0]["code"]
-        self.assertEqual(product_master.find_item_code(self.acct, "ค่าโฆษณาออนไลน์"), code)
+        self.assertEqual(ready.payload["items"][0]["code"], EXPENSE_ACC)
+        self.assertEqual(product_master.account_item_type(self.acct, EXPENSE_ACC), "3")
+        self.assertIsNone(product_master.find_item_code(self.acct, "ค่าโฆษณาออนไลน์"))
         no_account = _purchase(items=[{"name": "อื่นๆ", "qty": "1", "amount": "1.00", "item_mode": "direct_account"}],
                                items_account="")
         self.assertNotIn("code", self._prepare(no_account).payload["items"][0])  # 没有科目可挂：不建

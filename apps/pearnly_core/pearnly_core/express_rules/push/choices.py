@@ -8,7 +8,9 @@
   物料与库存，评估 docs/work/2026-11-06-erp-line-item-stock-choice-评估.md 第 15 节）：这一问同时定这一行动不动库存 —— 选存货 /
   新建存货（``__new__``）= 库存行，选「记费用」（``__expense__``）或 Express 的非库存品 = 费用 / 服务行；名字对上库存品或非库存品的照它，
   不问。选定的过账类型放进 ``applied["kinds"]``，映射器按它定行（`with_line_kinds`）。
-- `account`：服务类进项记哪个费用科目（按供应商）。选了就按会计的记法写直接科目行，不建服务存货。
+- `account`：服务类进项记哪个费用科目。选了就按会计的记法写直接科目行，不建服务存货。按「对方 × 品名」记（12-10 用户定，归类键同存货对照
+  `item_subject`）：这一行记过的 > 这家对方记过的（`supplier_subject`，人答「费用科目」题记的那一项）> 问；行上记的值在 CC 桌面版写成后按实际
+  写的科目记下（`written_line_accounts`，直写、代录同一份），同一家对方开几类费用各记各的。
 - `payment`：进项现购还是赊购（按供应商）。复核页改过付款方式就记下。
 - `vat`：小票 / 简易税票上的税额抵不抵进项（按供应商）。
 - `department`：部门码（整份账套一个）。
@@ -429,12 +431,23 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
             and ((posting_kind != "stock" and not lines) or (lines and expense_lines))):
         accounts = _rows(config.get("reported_accounts"))
         value = chosen("account", party_key)
+        # 按「对方 × 品名」记的（12-10 用户定）：任务默认（只管自己的票）定了就不看；这一行记过的盖过这家对方记的
+        # 费用车道（进项税不可抵：小票 / 简易税票）映射器只出一行通用明细，按行的科目对不上，不用它定（同映射器 `lane_verdict`）
+        by_line, covered = ({}, False) if (str((fixed or {}).get("account") or "").strip()
+                                           or _expense_lane_now(fields, applied)) else _line_accounts(
+            rows_all, effective, bool(lines), direction, tax, name, remembered, accounts, used)
+        if by_line:
+            applied["line_accounts"] = by_line
         if value and (not accounts or value in _codes(accounts)):
             applied["account"] = value
             # 哪来的（写进载荷 account_source，CC 推送结果据此说清科目怎么定的，验收 F19）；人这次选的 / 历史定的由
             # 推送服务再细分（`push.application.service._decisions`）
             applied["account_from"] = "task_default" if str((fixed or {}).get("account") or "").strip() else "remembered"
             used("account", party_key)
+        elif covered:
+            # 这家对方没记过、但每一条费用行都按行记过：不问，单据的科目取第一行的（总账按行拆，`common.split_by_account`）
+            applied["account"] = next(iter(by_line.values()))
+            applied["account_from"] = "remembered"
         else:
             needed.append({"kind": "account", "subject": party_key, "label": name, "current": value or ""})
 
@@ -826,6 +839,125 @@ def _service_vat(fields, posting_kind, config, applied, needed, chosen, used, ex
                        "options": [{"code": code} for code in service_vat.OPTIONS], "current": ""})
 
 
+def _expense_lane_now(fields, applied) -> bool:
+    """这张进项走不走费用车道（映射器同一个判据 `field_rules.lane_verdict`，按这家选过的「抵不抵进项」覆盖）。"""
+    from pearnly_core.express_rules.push.field_rules import lane_verdict
+
+    try:
+        return lane_verdict(dict(fields), today=date.today(), vat_choice=applied.get("vat"))[0]
+    except Exception:  # noqa: BLE001 — 判不出：当费用车道，不用按行记的（照旧按对方问）
+        return True
+
+
+def _line_accounts(rows, effective, has_stock, direction, tax, name, remembered, accounts, used):
+    """费用行按「对方 × 品名」记过的科目（12-10 用户定）→ ``({规范品名: 科目}, 是否每一条费用行都记过)``。费用行 = 定为费用 / 服务的行，
+    没有库存行时连没声明的也算；行上自带存货码 / 科目的（ERP 前台的单）照它，不看记忆。记的科目已不在这份账套科目表里的当没记过。"""
+    codes = _codes(accounts) if accounts else None
+    memory = remembered.get("account") or {}
+    found: Dict[str, str] = {}
+    wanted = set()
+    for line, kind in zip(rows, effective):
+        if kind == "stock" or (not kind and has_stock):
+            continue
+        if str(line.get("code") or "").strip() or str(line.get("account") or "").strip():
+            continue
+        label = str(line.get("name") or "").strip()[:50]
+        norm = norm_name(label)
+        if not norm or norm in wanted:
+            continue
+        wanted.add(norm)
+        key = item_subject(direction, tax, name, label)
+        value = str(memory.get(key) or "").strip()
+        if value and (codes is None or value in codes):
+            found[norm] = value
+            used("account", key)
+    covered = bool(wanted) and wanted <= set(found)
+    return found, covered
+
+
+def line_account_overrides(items, line_accounts, document_account) -> None:
+    """映射器出的明细行（就地改）：费用行（``non_stock_item``，没自带科目 / 存货码）按「对方 × 品名」记过的科目（``resolve`` 的
+    ``line_accounts``）与单据科目不同时写到行上（``account``），映射器随后把它当直接科目行、总账按行拆（`common.split_by_account`）。"""
+    from pearnly_core.express_rules.push import common
+
+    if not line_accounts:
+        return
+    for item in items or []:
+        if not isinstance(item, dict) or str(item.get("item_mode") or "") != common.ITEM_MODE_NONSTOCK:
+            continue
+        if str(item.get("account") or "").strip() or str(item.get("code") or "").strip():
+            continue
+        value = str(line_accounts.get(_line_key(item.get("name"))) or "").strip()
+        if value and value != str(document_account or "").strip():
+            item["account"] = value[:20]
+
+
+def catalog_line_accounts(items, catalog, document_account, *, sales=False) -> set:
+    """没定科目的非库存行跟同名物料挂的科目（12-10 用户定「已定科目为准」的后半：同名物料只在没定科目时才用，科目跟着那件物料走）。
+
+    ``catalog``：账套上报的物料目录（``reported_products``，CC 桌面版 1.12.28 起非库存品带 ``account`` 成本 / 费用科目、``income`` 收入科目；
+    旧版不带就什么都不改，照今天的口径记单据科目）。同名（规范品名）的非库存品挂的科目只有一个时，把它写到行上（就地改 ``account``），
+    行仍是非库存行（CC 桌面版直写、代录都按品名落到那件物料，总账按行拆到它的科目——与 Express 里人手录这件物料一致）；同名几件、
+    科目不一的不动。只看没自带科目 / 存货码的 ``non_stock_item`` 行；回改过的行的 ``id`` 集合（映射器据此不把它们改成直接科目行）。"""
+    from pearnly_core.express_rules.push import common
+
+    key = "income" if sales else "account"
+    found: Dict[str, set] = {}
+    for row in catalog or ():
+        if not isinstance(row, Mapping) or str(row.get("kind") or "") in ("", "stock"):  # 没标类别的按库存品（同目录口径）
+            continue
+        norm = _line_key(row.get("name"))
+        if norm:
+            found.setdefault(norm, set()).add(str(row.get(key) or "").strip())
+    changed = set()
+    for item in items or []:
+        if not isinstance(item, dict) or str(item.get("item_mode") or "") != common.ITEM_MODE_NONSTOCK:
+            continue
+        if str(item.get("account") or "").strip() or str(item.get("code") or "").strip():
+            continue
+        values = found.get(_line_key(item.get("name"))) or set()
+        if len(values) != 1:
+            continue
+        value = next(iter(values))
+        if value and value != str(document_account or "").strip():
+            item["account"] = value[:20]
+            changed.add(id(item))
+    return changed
+
+
+# 写成后按行记下费用科目（`written_line_accounts`）：只记人定的 / 记过的（不记任务默认、公司规则、Express 历史、科目映射、连接默认——
+# 它们各有自己的来源，记进账套记忆会盖过来源本身）
+LINE_ACCOUNT_SOURCES = ("remembered", "chosen", "choice")
+DIRECT_ACCOUNT_MODE = "direct_account"
+
+
+def written_line_accounts(payload) -> list:
+    """CC 桌面版写成了一张进项（直写、代录同一个回执口径）：载荷里每一条直接科目行实际记的费用科目 → ``[(归类键, 科目)]``，调用方按
+    「对方 × 品名」记进费用科目记忆（12-10 用户定；两产品收写成回执时同调这里）。归类键同存货对照（`item_subject`）。行上自带存货码的
+    （ERP 前台的单）、科目不是人定 / 记过的（``account_source`` 不在 :data:`LINE_ACCOUNT_SOURCES`）不记；不是进项回空。"""
+    payload = payload if isinstance(payload, Mapping) else {}
+    if payload.get("direction") not in (None, "", "purchase") or str(payload.get("doctype") or "").upper() not in ("RR", "HP"):
+        return []
+    if str(payload.get("account_source") or "") not in LINE_ACCOUNT_SOURCES or payload.get("doc_lane") == "expense":
+        return []  # 费用车道（进项税不可抵）只有一行通用明细，不是票面的品名
+    block = payload.get("supplier") if isinstance(payload.get("supplier"), Mapping) else {}
+    tax, name = block.get("tax_id") or "", block.get("name") or ""
+    if len(digits(tax)) != 13 and not norm_name(name):
+        return []
+    default = str(payload.get("items_account") or "").strip()
+    out: Dict[str, str] = {}
+    for item in payload.get("items") or []:
+        if not isinstance(item, Mapping) or str(item.get("item_mode") or "") != DIRECT_ACCOUNT_MODE:
+            continue
+        if str(item.get("code") or "").strip():
+            continue
+        label = str(item.get("name") or "").strip()[:50]
+        account = str(item.get("account") or "").strip() or default
+        if norm_name(label) and account:
+            out[item_subject("purchase", tax, name, label)] = account[:20]
+    return list(out.items())
+
+
 def _line_key(name) -> str:
     """载荷行 → `_locations` 记仓用的键（同那里的取法：去空白、前 50 字、规整；长品名两边才对得上，代码审查 12-05）。"""
     return norm_name(str(name or "").strip()[:50])
@@ -934,5 +1066,6 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
             mine[subject] = value
 
 
-__all__ = ["EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "item_subject", "norm_name",
-           "line_kinds", "party_subject", "resolve", "service_vat_subject", "supplier_subject", "with_line_kinds"]
+__all__ = ["EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
+           "line_kinds", "party_subject", "resolve", "service_vat_subject", "supplier_subject", "with_line_kinds",
+           "written_line_accounts"]

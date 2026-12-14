@@ -11,9 +11,10 @@
   （APMAS / ARMAS / STMAS / ISACC），不碰交易表与 ISRUN；
 - 账套锁由写账线拿着（与直写同一把 PEARNLY.LCK）。
 
-照写之后 Express 开着也照建，不再先让宿主退出 Express。建好的码写回载荷（``supplier`` / ``customer`` 的 ``code``、明细行的 ``code``），代录照码录。直接科目行（``direct_account``，费用单的明细）：直写按科目记、不建档；但 Express 界面里录明细
-一定要商品码，会计手录费用单用的是挂在费用科目上的服务品——这里照直写建非库存品的同一个函数（``ensure_item``）按这一行的科目建
-（10-27 实机 PDM-INV-0926-018-OP 停在「Express 中没有此商品」）。
+照写之后 Express 开着也照建，不再先让宿主退出 Express。建好的码写回载荷（``supplier`` / ``customer`` 的 ``code``、明细行的 ``code``），代录照码录。直接科目行（``direct_account``，费用单的明细，
+科目已定）：与直写同一个判定（``product_master.uses_account_item``，12-10 用户定「已定科目为准」）——用编码 = 这个科目码的物料，
+没有就照直写同一个函数（``ensure_account_item``）建；不按品名另找同名服务品（12-05 以前代录按品名找、直写按科目码，同一行两种结果）。
+开了「按商品记增值税」的账套，科目码品的税码与这一行对不上时照旧按品名找 / 按这一行的科目建对应税码的服务品（``ensure_item``）。
 用到我们以前建的、形状不全的服务品（单位空、换算系数 0，Express 进货单按码查不到）时，在同一笔事务里只补空字段
 （``product_master.shape_gaps`` / ``repair_shape``，10-28 主会话定）；不是我们建的主档不动。
 """
@@ -69,14 +70,10 @@ def _side(payload: Dict) -> str:
 
 
 def _per_item_vat(account_dir: Path) -> bool:
-    """这本账套开没开「按商品记增值税」（ISINFO.VAT_INITEM = Y，Express 一般设置第 8 项）。读不出当没开。"""
-    from ..account_rules import _first
+    """这本账套开没开「按商品记增值税」（同直写一个读法，``account_rules.per_item_vat``）。"""
+    from .. import account_rules
 
-    try:
-        info = _first(account_dir, "ISINFO")
-    except Exception:  # noqa: BLE001 — 读不出当没开：应税行照旧不看税码
-        return False
-    return info is not None and str(info.get("VAT_INITEM") or "").strip().upper() == "Y"
+    return account_rules.per_item_vat(account_dir)
 
 
 def _plan(payload: Dict, account_dir: Path, side: str) -> _Plan:
@@ -127,9 +124,8 @@ def _plan(payload: Dict, account_dir: Path, side: str) -> _Plan:
             plan.lines.append({"index": index, "mode": ACCOUNT_MODE, "name": "", "unit": "", "account": account,
                                "code": account if kind is not None else ""})
             continue
-        mode = str(item.get("item_mode") or "").strip()
-        if mode not in STOCK_MODES:
-            mode = NON_STOCK_MODE  # 非库存品与直接科目行都按科目建服务品（见文件头）
+        raw_mode = str(item.get("item_mode") or "").strip()
+        mode = raw_mode if raw_mode in STOCK_MODES else NON_STOCK_MODE
         given = str(item.get("code") or "").strip()
         if given:
             gaps = product_master.shape_gaps(account_dir, given) if mode == NON_STOCK_MODE else {}
@@ -138,15 +134,28 @@ def _plan(payload: Dict, account_dir: Path, side: str) -> _Plan:
                                    "repair": gaps})
             continue
         item_name = str(item.get("name") or "").strip()
-        if not item_name:
-            continue
         # 免税行落到免税的商品（VATCOD '0'）：服务品、库存品都一样（10-29 语料）。开了「按商品记增值税」的账套，明细的
         # 税码由商品主档带出，应税行也不能落到同名的免税品上（10-29 TEST2 实测 RR0000088）；没开的账套商品税码不起作用，
         # 应税行照旧不看税码（不为它多建一份商品）
-        exempt = True if item.get("vat_exempt") is True else (False if per_item_vat else None)
+        exempt = product_master.line_exempt(item, per_item_vat)
+        line_account = str(item.get("account") or entry.items_account or "")
+        if product_master.uses_account_item(account_dir, raw_mode, line_account, exempt=exempt):
+            # 已定科目的行（直接科目行）：编码 = 科目码的物料，同直写（``dbf_detail.resolve_line``）同一个判定（12-10 用户定
+            # 「已定科目为准」）。不再按品名找同名服务品（12-05 69EXP\TEST：代录 PN00030、直写 51-03-01-00）。同码是库存品抛
+            # ``AccountItemIsStock``，``prepare`` 照直写整单交人
+            kind = product_master.account_item_type(account_dir, line_account)
+            if kind is not None and kind not in product_master._NONSTOCK_TYPES:
+                raise product_master.AccountItemIsStock(line_account)
+            plan.lines.append({"index": index, "mode": ACCOUNT_MODE, "name": item_name,
+                               "unit": str(item.get("unit") or ""), "account": line_account,
+                               "code": line_account if kind is not None else "", "exempt": exempt,
+                               "repair": product_master.shape_gaps(account_dir, line_account) if kind is not None else {}})
+            continue
+        if not item_name:
+            continue
         found = (product_master.find_stock_item_code(account_dir, item_name, exempt=exempt) if mode in STOCK_MODES
                  else product_master.find_item_code(account_dir, item_name, exempt=exempt))
-        account = str(item.get("account") or entry.items_account or "")
+        account = line_account
         if mode == NON_STOCK_MODE and not account and not found:
             continue  # 没有科目可挂：不建，代录预检照旧报「商品主档没有」
         repair = product_master.shape_gaps(account_dir, found) if found and mode == NON_STOCK_MODE else {}
@@ -192,8 +201,11 @@ def _create(plan: _Plan, account_dir: Path, docdat: _dt.date, userid: str, rec) 
         if line["code"]:
             continue
         if line["mode"] == ACCOUNT_MODE:
+            # 编码 = 科目码的物料（没明细补的那一行、已定科目的行）：同直写 ``dbf_detail._account_line`` 的建法（单位、品名兜底照传）
             line["code"], _made = product_master.ensure_account_item(account_dir, line["account"], created_date=docdat,
-                                                                     userid=userid, rec=rec)
+                                                                     userid=userid, unit=line.get("unit", ""),
+                                                                     name=line.get("name", ""),
+                                                                     exempt=line.get("exempt"), rec=rec)
             created.append({"kind": "item", "code": line["code"], "name": ""})
             continue
         if line["mode"] in STOCK_MODES:
@@ -313,10 +325,16 @@ def prepare(payload: Dict, settings) -> Prepared:
             return Prepared(False, payload, error_code=ERR_EXEMPT_MIXED_CLOSED,
                             error="exempt and taxable lines in a book without per-item VAT", outcome="needs_review")
         payload = {**payload, "items": [{**it, "vat_exempt": False} for it in items]}
+    from .. import product_master
+
     try:
         plan = _plan(payload, account_dir, side)
     except master_create.AmbiguousPartyMatch as exc:
         return Prepared(False, payload, error_code=_ambiguous_error(side), error=str(exc), outcome="needs_review")
+    except product_master.AccountItemIsStock as exc:
+        # 已定科目的行，科目码同时是库存品的编码：照直写（``AccountItemIsStock``）整单交人，不开 Express
+        return Prepared(False, payload, error_code=product_master.ERR_ACCOUNT_ITEM_STOCK, error=str(exc),
+                        outcome="needs_review")
     if plan is None:
         return Prepared(False, payload, error_code=_dup_error(side), error="dup", outcome="needs_review")
     if not plan.creates:

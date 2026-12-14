@@ -140,7 +140,7 @@ def _product(rec, columns, _gone):
     code, name = _code(get(rec, columns, "STKCOD")), text(get(rec, columns, "STKDES"))
     if not code and not name:
         return None
-    return {"code": code, "name": name,
+    return {"code": code, "name": name, ACCOUNT_GROUP: _code(get(rec, columns, "ACCCOD")),
             "kind": "stock" if text(get(rec, columns, "STKTYP")) == "0" else "non_stock",
             "group": _code(get(rec, columns, "STKGRP")), "unit": _code(get(rec, columns, "QUCOD")),
             "sale_unit": _code(get(rec, columns, "SQUCOD")), "sale_factor": number(get(rec, columns, "SFACTOR")),
@@ -261,6 +261,23 @@ def _service_vat(suppliers: list, folder: Path) -> list:
     return suppliers
 
 
+ACCOUNT_GROUP = "_acccod"  # 读物料时暂存科目组，联上科目后去掉（不上报）
+
+
+def _products_with_accounts(folder: Path, diag: dict) -> list:
+    """物料目录，非库存品带上挂的科目（``account`` / ``income``，同 ``catalog_probe.with_accounts``，1.12.28 起报）。"""
+    from .catalog_probe import item_accounts, with_accounts
+
+    get = express_read._get
+    groups = item_accounts(express_read._rows(folder, "ISACC", diag, lambda r, c, _g: (
+        _code(get(r, c, "ACCCOD")), _code(get(r, c, "ACCNUM01")), _code(get(r, c, "ACCNUM03")))))
+    out = []
+    for row in express_read._rows(folder, "STMAS", diag, _product):
+        group = row.pop(ACCOUNT_GROUP, "")
+        out.append(with_accounts(row, group, groups))
+    return out
+
+
 def collect(folder: Path) -> tuple:
     """从复制出来的账套表读出整套主档与各仓结存 → (结果, 诊断)。读到一半坏了抛 ``express_read._Unreadable``。"""
     if not any((folder / f"{name}.DBF").is_file() for name in REQUIRED_ANY):
@@ -276,7 +293,7 @@ def collect(folder: Path) -> tuple:
         "settings": infos[0] if infos else {**{key: "" for key in SETTINGS}, "address": "", "phone": ""},
         "customers": express_read._rows(folder, "ARMAS", diag, _party("CUSCOD", "CUSNAM")),
         "suppliers": express_read._rows(folder, "APMAS", diag, _party("SUPCOD", "SUPNAM")),
-        "products": express_read._rows(folder, "STMAS", diag, _product),
+        "products": _products_with_accounts(folder, diag),
         "units": [row for kind, row in codes if kind == UNIT_TABTYP],
         "warehouses": [row for kind, row in codes if kind == WAREHOUSE_TABTYP],
         "departments": [row for kind, row in codes if kind == DEPARTMENT_TABTYP],
