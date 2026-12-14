@@ -339,3 +339,11 @@ c) 出路：空读不再盖掉好资料，卡上照旧出题、可答可写；�
 - **① 复核「全都写不了」**：每行原因已写清（复核卡按原因一行一组带张数；写入前通用检查的码本批起带单据页同一句，见 P2；「没有账套」保留「连接」）。**期间不符时在卡外改处理月份**：Cowork、ERP 的按单据引导都声明了 `expires: ["ledger", "company", "period", "master"]`，改月份后这张卡**不重判，而是失效**（`run._stale` → 结束成一行「已失效」，无按钮）；要接着办得重新开一张（同一份对话文件再交时产品按请求键回原来那条记录，不重识别、不扣费——ERP `receive_chat` 已核；Cowork 同口径未逐行核）。是否改成「改月份后原卡重判」牵涉确定时的同意与写入月份绑定，报主会话定，未改。
 - **② 出题卡选项加载取满次数停转**：卡下给能点的「重试」（马上再取、次数从头算），复核卡已有「重试」的不重复给；识别中、结果在写取满次数后同样有「重试」。沿用 `retry` 词条。
 - **③ 服务端一直报在读不落定**：卡片照服务端每份的状态画；会停在「识别中」的条件是共用识别队列那件一直是 running（`shapes.work_state` 的 `reading`）或 Cowork 识别任务 `detail()` 的 state 不在 saved / not_invoice / failed / uncertain / cancelled 而 `reading` 为真——18:53 那次第三车查明服务端早已 succeeded，卡停住是页面不再取（已修）；若真有任务一直 running 不落定，归第三车（续租修复 34e75c80e）。
+
+### 主会话定 A（改月份后原卡保持失效）后补核：Cowork 同一份对话文件再交（逐行，`tests/test_cowork_guide_resend.py`）
+
+`guide_documents.intake` → `operator_source.intake(company, filename, content, 请求键 = 对话文件编号)` → `files.service.create`：原件名 `CWS-` + 哈希（工作区，请求键），同一份再交回原来那件原件；→ `ocr.execution.service.submit(原件, "<文件编号>:ocr", connection, account_set)`：识别任务名按原件定，先查交过没有（`_admitted`）。
+
+- 去向（连接 + 账套，按本对话账套 / 处理月份现定，`intake_target`）**没变**：回原来那份识别任务——不查余额、不建新识别、不扣费、失败的也不重置。
+- 去向**变了**（改月份后另一本账套覆盖这个月）：`_admitted` 指纹不同，拒收「此原件已有参数不同的识别任务」——同样不重识别、不扣费，但这份文件在新卡上交不进去，卡上照这句说「不收」。要换去向得另传一份（新的对话文件编号 = 新识别、照常扣费）。此口径未改，报主会话。
+- ERP（`intake.receive_chat`）按请求键回原来那条，不看去向，不重识别、不扣费（已核）。
