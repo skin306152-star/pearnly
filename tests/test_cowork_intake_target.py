@@ -68,7 +68,7 @@ class Target(unittest.TestCase):
         identity = ns(covering=covering)
         service = ns(work_sets=work_sets)
         files = ns(create=lambda workspace, filename, content, key: {"name": "SRC-1"})
-        ocr = ns(submit=lambda source, key, connection=None, account_set_key=None: self.calls.append(
+        ocr = ns(submit=lambda source, key, connection=None, account_set_key=None, company=None: self.calls.append(
             (source, connection, account_set_key)) or {"accepted": True, "batch": "B1"})
         modules = {
             "frappe": frappe, "frappe.utils": frappe.utils,

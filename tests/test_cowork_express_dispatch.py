@@ -1039,7 +1039,8 @@ class Ledger(unittest.TestCase):
 
         modules = {
             "frappe": frappe,
-            "pearnly_cowork.access": stub(scope=stub()), "pearnly_cowork.access.scope": stub(),
+            "pearnly_cowork.access": stub(scope=stub(), own_company=stub()), "pearnly_cowork.access.scope": stub(),
+            "pearnly_cowork.access.own_company": stub(),  # 准备时按公司定的本方税号（12-14）：这里的冻结目标都没带 own_tax_basis
             "pearnly_cowork.history": stub(push_state=stub()), "pearnly_cowork.history.push_state": stub(),
             "pearnly_cowork.push.native.completion": stub(),
             "pearnly_cowork.connections.service": stub(),

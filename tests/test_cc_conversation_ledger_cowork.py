@@ -43,6 +43,10 @@ class _Ledger(base._Conversation):
         allowed = mock.patch.object(tools.direct_push, "permitted", lambda names: (list(names), []))
         allowed.start()
         self.addCleanup(allowed.stop)
+        # 识别批次记本对话所在的公司（`tools._filed_company`，12-14）：桩库没有会话表，直接给本对话的公司
+        filed = mock.patch.object(tools, "_filed_company", lambda: self.filed)
+        filed.start()
+        self.addCleanup(filed.stop)
 
     def _pushed(self, **tool_input):
         return json.loads(tools.push_documents({"documents": ["H1"], **tool_input}))["results"][0]
