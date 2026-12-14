@@ -63,6 +63,26 @@ def permitted(names) -> tuple[list, list]:
                      for name, reason in refused.items()]
 
 
+TOO_MANY = "too_many"  # 一次给了超过 PUSH_MAX 张：多出来的这次不推（照实回，不悄悄丢）
+TOO_MANY_NOTE = ("Not pushed: more than the documents one push takes at a time. Push these in the next call, at most "
+                 f"{PUSH_MAX} per call; they are in the plan the user agreed to.")
+
+
+def at_most(names) -> tuple[list, list]:
+    """推送工具一次最多推 :data:`PUSH_MAX` 张：(这次推的, 多出来的不推结果行)。多出来的照实回 ``not_pushed`` / ``too_many``，
+    不在结果里悄悄消失（12-14：Cowork 引导一次确定 25 张，后 5 张没推、结果卡显示「留下」不带原因）。要整批推的调用方用
+    :func:`batches` 分批。"""
+    names = [str(name) for name in names or ()]
+    return names[:PUSH_MAX], [{"document": name, "status": "not_pushed", "reason": TOO_MANY, "note": TOO_MANY_NOTE}
+                              for name in names[PUSH_MAX:]]
+
+
+def batches(names) -> list:
+    """整批要推的单按 :data:`PUSH_MAX` 一批切开（同序）：页面确定的一次可达几百张，推送工具一次只推 PUSH_MAX 张。"""
+    names = [str(name) for name in names or ()]
+    return [names[start:start + PUSH_MAX] for start in range(0, len(names), PUSH_MAX)]
+
+
 def not_found(document) -> dict:
     return {"document": document, "status": NOT_FOUND}
 

@@ -856,10 +856,11 @@ def pending_items(tool_input) -> str:
 
 
 def push_documents(tool_input) -> str:
-    names = [str(n) for n in (tool_input.get("documents") or [])][:PUSH_MAX]
+    names, over = direct_push.at_most(tool_input.get("documents") or [])  # 多于一次能推的：照实回不推，不悄悄丢
     if not names:
         frappe.throw(_("Invalid request"))
     names, refused = direct_push.permitted(names)  # 只推用户同意了的写入计划里的单（一句话下令，A 线 11-11）
+    refused += over
     results = [_push_one(name, tool_input) for name in names]
     _settle(results)
     out = {"results": results + refused}

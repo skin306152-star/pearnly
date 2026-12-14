@@ -271,14 +271,18 @@ def restore(ctx, doc_ids) -> dict:
 
 
 def confirm(ctx, doc_ids, consent) -> dict:
-    """直写：CC 推送工具同一个服务函数（只推写入计划已开始的单）。``consent`` 由引擎存档（计划上也记了）。"""
+    """直写：CC 推送工具同一个服务函数（只推写入计划已开始的单）。``consent`` 由引擎存档（计划上也记了）。
+    推送工具一次只推 ``PUSH_MAX`` 张，这里按它分批推完同意写的全部（12-14：一次确定 25 张只推了前 20 张，后 5 张悄悄留下）。"""
+    from pearnly_core.assistant import direct_push
     from pearnly_cowork.assistant import tools
 
+    results = []
     with _conversation(ctx):
-        found = json.loads(tools.push_documents({"documents": _ids(doc_ids)}))
+        for batch in direct_push.batches(_ids(doc_ids)):
+            results += json.loads(tools.push_documents({"documents": batch})).get("results") or []  # loop-query: 按批推，一次引导最多 DOCS_MAX 张
     docs = [{"doc_id": str(item.get("document") or ""), "status": QUEUED if item.get("status") in ("queued", "success", "entered")
              else HELD, **({"reason_text": str(item["reason"])} if item.get("reason") else {})}
-            for item in found.get("results") or () if item.get("document")]
+            for item in results if item.get("document")]
     return {"status": "done", "docs": docs}
 
 
