@@ -4,15 +4,17 @@
 
 ## 现象与原因（只读定因）
 
-- 测试机 1（<测试机2电脑名>，Windows 账户 skin3）上 CC 的 Cowork 成员还连着 testcowork（测试留下的）。
+- 测试机 2（<测试机2电脑名>）上 CC 的 Cowork 成员还连着 testcowork（测试留下的）。
   erpcowork 新员工在这台 CC 里登录，设置 → 连接 显示 testcowork 和「改连 erpcowork.pearnly.com」。
   站点不是按账号定的：对话页的站点按账号定，这台电脑连哪个站点记在本机 CC 档案里，换人登录不会改。
 - 点「改连」：页面向 erpcowork 登记这台电脑。这台在 erpcowork 已有电脑记录（12:45 由 mrerp 登记，钥匙从未用过），
   本机没有 erpcowork 成员，页面带 rekey 再登记。服务端要求登记人或管理员才能换钥匙（`companion/credentials.py`
   `_register_device`），新员工两者都不是 → 403 → 页面状态 `not_admin`。
 - 设置页「改连」那一行只画「连接中 / 失败」，`not_admin`（以及已移除、已在另一台电脑、需更新、没有连接）都不画，按钮原样回来 = 没反应。
-  CC 日志（companion.log）在这段时间没有任何配对记录，与「停在服务端登记那一步」一致。
-- 用户当时的办法：用这台的登记人或 erpcowork 管理员登录 CC 点「改连」，连上后再换回员工账号（回 exists，只记登录人）。
+- 证据：服务端代码加生产数据——erpcowork 上这台的设备行 12:45 由 mrerp 登记，20:41 被员工账户修改（第一次登记回 exists 时记登录人）；
+  主会话把登记人改成员工后，用户再点改连就成功了，20:49 起有版本号与心跳、写入 25 张，反过来证实了 403。
+  （更正：早先引用的「CC 日志没有配对记录」看的是测试机 1 的日志，不是用户那台，不作证据。）
+- 当晚处理：主会话在生产把这台设备行的登记人改成员工（一次性数据改动，已记总表），员工自己点「改连」成功。
 
 ## 本分支改动
 
@@ -43,11 +45,14 @@
 
 ## 真机记录
 
-真机记录 | cowork.cc.action.computer-logs | 2026-12-14 | 998b26fc7 | 测试机 1 | 没测到：测试机 1 用户正在用，按主会话安排等还回后由接手窗口排真机 | 只改设置页「改连」那一行与连接结局，取日志本身没动
+真机记录 | cowork.cc.action.computer-logs | 2026-12-14 | 998b26fc7 | 测试机 1 | 没测到：真机由主会话安排、接手窗口排测试机后补 | 只改设置页「改连」那一行与连接结局，取日志本身没动
 真机记录 | erp.cc.action.computer-logs | 2026-12-14 | 998b26fc7 | 测试机 1 | 没测到：同上 | 同上
 
 ## 验证
 
+- 全闸门（SKIP_NPM_CI，`~/pearnly-devtools/SS-gate-1d0c3e1ba.log`，1d0c3e1ba）：318 步过，4 处不过——
+  共用件登记表与流程覆盖表漏登 site-banner（已补，下一提交）；产品地图「取日志」两行真机没测到（按规矩挡，进集成分支由拼车窗口安排真机）；
+  `test-dms-editor-snapshot.cjs` 找不到 frontend/ 依赖（本机这棵工作树没装 frontend/node_modules，与本改动无关）。
 - 本地：check-architecture PASS；check-copy 新增 0 改动 0；test_assistant_ui 285 条全过；前端类型检查 tsc 通过。
 - 影响清单：流程 cc.settings；人工 cc.desktop.bridge、erp.cc.connect 等（check-impact 输出），未跑。
 - 闸门、Flows、真机：未做。

@@ -787,6 +787,7 @@ user = "admin"
 datasets = ["new", "old"]
 viewports = ["desktop", "mobile"]
 covers = [
+  "frontend/assistant/src/components/site-banner.tsx",
   "frontend/assistant/src/components/settings.tsx",
   # 下拉菜单包装（头像菜单 / 抽屉头像菜单都从它开；12-14 E 子菜单跟父菜单同层也在这里）
   "frontend/assistant/src/components/ui/menu.tsx",
