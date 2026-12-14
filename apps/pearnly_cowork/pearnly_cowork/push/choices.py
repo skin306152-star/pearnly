@@ -298,9 +298,11 @@ def forget_several(connection, account_set, config) -> int:
     removed = 0
     for start in range(0, len(prefixes), SEVERAL_SCAN):
         part = prefixes[start:start + SEVERAL_SCAN]
-        rows = frappe.db.sql(f"""SELECT name, subject, value FROM `tab{DOCTYPE}` WHERE connection=%s AND account_set=%s
+        query = f"""SELECT name, subject, value FROM `tab{DOCTYPE}` WHERE connection=%s AND account_set=%s
             AND kind='party' AND subject NOT LIKE %s AND ({" OR ".join(["subject LIKE %s"] * len(part))}) LIMIT 2000
-            FOR UPDATE""", (connection, account_set, PARTY_DOCUMENT_LIKE, *[prefix + "%" for prefix in part]), as_dict=True)
+            FOR UPDATE"""
+        params = (connection, account_set, PARTY_DOCUMENT_LIKE, *[prefix + "%" for prefix in part])
+        rows = frappe.db.sql(query, params, as_dict=True)  # loop-query: 每批 SEVERAL_SCAN 个税号查一次，有界
         stale = [row for row in rows if stale_party_subject(row.subject, several)]
         if stale:
             frappe.db.delete(DOCTYPE, {"name": ["in", [row.name for row in stale]]})
