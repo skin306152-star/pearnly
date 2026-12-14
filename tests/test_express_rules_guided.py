@@ -353,7 +353,8 @@ class EveryKindAnswerIsUsed(unittest.TestCase):
                 first = resolve(fields, direction, guided=True, **dict(extra))
                 asked = [item for item in first["needed"] if item["kind"] == kind]
                 self.assertTrue(asked, f"{kind}: the scenario does not ask it")
-                remembered = {kind: {item["subject"]: self.answer(item) for item in asked}}
+                # 答案记在题给的键上：同税号几个对方档时是这张票自己的键（``record_subject``，12-14 每批必选），其余是归类键
+                remembered = {kind: {item.get("record_subject") or item["subject"]: self.answer(item) for item in asked}}
                 for guided in (True, False):
                     again = resolve(fields, direction, guided=guided, remembered=remembered, **dict(extra))
                     self.assertNotIn(kind, kinds(again), (kind, guided))

@@ -85,22 +85,12 @@ def decode(key) -> list:
 
 
 def group_of(kind, subject) -> str:
-    """同一行显示的归类：对方档按「方向 | 对方」合并（去掉分店号与名称），其余原样。同税号几个档时按票面记号记的对方档
-    （``方向|税号|ref:…`` / ``br:…``，12-14）一个记号一行（各送货点各是各的，不能合）。"""
+    """同一行显示的归类：对方档按「方向 | 对方」合并（去掉分店号与名称），其余原样。"""
     if kind == "party":
         parts = str(subject or "").split("|")
-        if is_mark_subject(kind, subject):
-            return "|".join(parts[:3])
         if len(parts) >= 2:
             return "|".join(parts[:2])
     return str(subject or "")
-
-
-def is_mark_subject(kind, subject) -> bool:
-    from pearnly_core.express_rules.push import choices as choice_rules
-
-    parts = str(subject or "").split("|")
-    return kind == "party" and len(parts) == 3 and parts[2].startswith((choice_rules.MARK_REF, choice_rules.MARK_BRANCH))
 
 
 def subject_name(kind, subject, label) -> str:
@@ -153,45 +143,11 @@ def _express(sets) -> list:
         found = merge_express(rows, connection, years)
         if any(row["kind"] == express_choices.OPERATOR_FORM for row in found):
             menu_options(found, rows, express_choices.menu_stops(connection, keys))
-        if any(is_mark_subject(row["kind"], decode(row["key"])[3]) for row in found):
-            party_options(found, _party_rows(connection, rows))
         out += found
     for row in out:
         label = VALUE_LABELS.get((row["kind"], row["value"]))
         row["value_label"] = _(label) if label else row["value"]
     return out
-
-
-def _party_rows(connection, rows) -> list:
-    """按票面记号记的对方档那几行能改成哪几个档：最近记过的那份账套已读回的客户 / 供应商（没读过、没权限就不给，只能删）。"""
-    from pearnly_cowork.connections import preparation
-    from pearnly_core.express_rules.targets.identity import normalize_express_account_key
-
-    latest = next((row.get("account_set") for row in rows if is_mark_subject(row["kind"], row["subject"])), "")
-    try:
-        doc = frappe.get_doc("Cowork ERP Connection", connection)
-        masters = preparation.reported_masters(doc, normalize_express_account_key(latest),
-                                               keys=("reported_suppliers", "reported_customers")) or {}
-    except (frappe.PermissionError, frappe.ValidationError, frappe.DoesNotExistError):
-        frappe.clear_messages()
-        return []
-    return [{**row, "_direction": "sales" if key == "reported_customers" else "purchase"}
-            for key in ("reported_suppliers", "reported_customers") for row in masters.get(key) or [] if isinstance(row, dict)]
-
-
-def party_options(found, masters) -> None:
-    """按票面记号记的对方档那几行：能改成同税号的哪几个档（``options`` 是码，记住的值排第一）；只有一个就只能删。就地改。纯函数。"""
-    from pearnly_core.express_rules.push import choices as choice_rules
-
-    for item in found:
-        subject = decode(item["key"])[3]
-        if not is_mark_subject(item["kind"], subject):
-            continue
-        direction, tax = subject.split("|")[:2]
-        codes = sorted({str(row.get("code") or "").strip() for row in masters
-                        if row.get("_direction") == direction and choice_rules.digits(row.get("tax_id")) == tax} - {""})
-        options = [item["value"]] + [code for code in codes if code != item["value"]] if codes else []
-        item["options"], item["editable"] = options, len(options) > 1
 
 
 def menu_options(found, rows, stops) -> None:
@@ -639,25 +595,6 @@ def _set_mrerp(sets, parts, value) -> dict:
     return {"saved": True}
 
 
-def _set_party(sets, parts, value) -> dict:
-    """改按票面记号记的对方档（12-14「记住的关系能查能改」）：值只收同税号、那份账套已读回的档；写进记过这一条的各份账套。"""
-    _source, connection, kind, subject = parts
-    keys = _require_connection(connection, sets)
-    rows = [row for row in express_choices.of_sets(connection, keys, 2000) if row["kind"] == kind and row["subject"] == subject]
-    if not rows:
-        frappe.throw(_("cowork.company.choice_not_found"), frappe.DoesNotExistError)
-    found = [{"key": encode("express", connection, kind, subject), "kind": kind, "value": rows[0].get("value") or ""}]
-    party_options(found, _party_rows(connection, rows))
-    value = str(value or "").strip()
-    if value not in (found[0].get("options") or []):
-        frappe.throw(_("cowork.company.choice_not_editable"))
-    written = []
-    for row in rows:
-        express_choices.record(connection, row["account_set"], kind, subject, value, row.get("label") or "")
-        written.append(row["account_set"])
-    return {"saved": True, "account_set_key": written[0], "account_sets": written}
-
-
 def _set_menu(sets, parts, value) -> dict:
     """改代录子菜单记住的那一项：值只收这份账套这种单最近一次停下时 CC 读到的候选（`push.choices.menu_stops`）；只写记过这一条的
     那几份账套（菜单是各账套自己的，不扩到别的年度 / 分店）。"""
@@ -710,8 +647,6 @@ def set_value(company, sets, key, value, period="") -> dict:
         return {"saved": True}
     if len(parts) == 4 and parts[0] == "express" and parts[2] == express_choices.OPERATOR_FORM:
         return _set_menu(sets, parts, value)
-    if len(parts) == 4 and parts[0] == "express" and is_mark_subject(parts[2], parts[3]):
-        return _set_party(sets, parts, value)
     if len(parts) != 4 or parts[0] != "express" or parts[2] not in EDITABLE:
         frappe.throw(_("cowork.company.choice_not_editable"))
     _source, connection, kind, group = parts

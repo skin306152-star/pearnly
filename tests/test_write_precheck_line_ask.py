@@ -320,6 +320,34 @@ class Answer(Fixture):
         self.assertEqual(out["messages"][0]["text"].splitlines()[1], "仓库")
 
 
+class SeveralParties(Fixture):
+    """同税号几个对方档（12-14 用户）：候选不超过 12 个用按钮；超出不跳网页，打关键词只在这一题的候选里匹配。"""
+
+    OPTIONS = [{"code": f"X-{n:03d}", "name": f"Customer X (สาขา-Branch {n})"} for n in range(15)]
+
+    def backend(self):
+        return Backend({"d1": [{"kind": "party", "subject": "sales|0100000000001|grp:-", "label": "Customer X",
+                                "direction": "sales", "options": self.OPTIONS}]})
+
+    def test_more_than_twelve_ask_to_type_and_match_only_the_candidates(self):
+        backend = self.backend()
+        message = self.start(backend)["messages"][0]
+        self.assertEqual(labels(message), ["取消"])  # 不列按钮，提示打名称或编码
+        self.assertIn("输入名称或编码查找", message["text"])
+        several = self.type(backend, "Branch 1")["messages"][0]  # Branch 1、10–14：几个就列出来
+        self.assertEqual(len(labels(several)) - 1, 6)
+        self.assertEqual(backend.records, [])
+        self.type(backend, "x-012")  # 唯一对上就选上
+        self.assertEqual(backend.records[-1][2][0]["value"], "X-012")
+
+    def test_no_match_says_so_and_asks_again(self):
+        backend = self.backend()
+        self.start(backend)
+        reply = self.type(backend, "Makro")["messages"]
+        self.assertEqual(len(reply), 2)
+        self.assertEqual(backend.records, [])
+
+
 class Queue(Fixture):
     def test_new_ticket_waits_and_answers_stay_on_their_ticket(self):
         backend = Backend({"d1": [PAY], "d2": [{**PARTY, "value": "S01", "value_label": "ABC Co", "source": c.RULE}]})

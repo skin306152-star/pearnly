@@ -166,16 +166,16 @@ class Collect(Precheck):
         self.assertEqual(self.collect(base.doc())["items"], [])
         self.assertIn("payload", self.collect(base.doc())["result"])
 
-    def test_party_with_several_records_recommends_the_same_branch(self):
+    def test_party_with_several_records_is_not_preselected(self):
         key, = self.computer([base.book()])
         suppliers = [{"code": "B004", "name": "BANGCHAK", "tax_id": base.SUPPLIER, "branch": "00000"},
                      {"code": "B007", "name": "BANGCHAK สาขา 7", "tax_id": base.SUPPLIER, "branch": "00007"}]
         self.masters(key, suppliers=suppliers)
         body = base.doc(party={"code": "", "name": "BANGCHAK", "tax_id": base.SUPPLIER, "branch": "00007"})
         party, = [item for item in self.collect(body)["items"] if item["kind"] == "party"]
-        self.assertEqual(party["value"], "B007")
-        self.assertEqual([row["code"] for row in party["options"]][:1], ["B007"])
-        self.assertTrue(party["options"][0]["note"])
+        # 同税号几个档每批必选、不预选（12-14）：同分店那条也不替人挑
+        self.assertEqual(party["value"], "")
+        self.assertEqual(sorted(row["code"] for row in party["options"] if row["code"] != C.NEW), ["B004", "B007"])
         self.assertIn(C.NEW, [row["code"] for row in party["options"]])
 
     def test_a_big_list_gives_only_the_recommended_option_and_a_search_kind(self):

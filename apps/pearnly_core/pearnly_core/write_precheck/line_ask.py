@@ -40,6 +40,7 @@ from pearnly_core.write_precheck import guide
 KEY = "precheck_ask"             # 产品 LINE 会话载荷里的键
 ACTION = "precheck"              # postback ``a=``
 MAX_CHOICES = 12                 # 快捷回复最多 13 个：选项 12 个 + 「取消」
+CANDIDATES = "candidates"        # 搜索只在这一题自己的候选里（同税号几个对方档放不下按钮时，12-14），不走服务端
 LIST_MAX = c.SMALL_LIST          # 正文编号列表最多列几个（超过的题 guide 不给选项、只给搜索）
 DATA_MAX = 300                   # LINE postback data 上限（字节）
 TEXT_MAX = 100                   # 打字搜索最多取几个字（同 ``api.search``）
@@ -180,6 +181,12 @@ def _snapshot(question: Mapping[str, Any], item: Mapping[str, Any], backend) -> 
         options.insert(0, {"code": preselected, "label": label_of(shown)})
     title = _say(backend, question.get("title_key") or "", params) or str(params.get("label") or "")
     label = str(params.get("label") or "")
+    if question.get("kind") == "party" and len(options) > MAX_CHOICES and not question.get("search"):
+        # 同税号几个对方档、按钮放不下（12-14 用户：不跳网页，在 LINE 里打关键词）：不列按钮，打的字只在这几个候选里匹配
+        return {"key": question["key"], "kind": "party", "title": title, "label": "" if label == title else label,
+                "docs": list(question.get("docs") or ()), "search": CANDIDATES, "free": False, "options": [],
+                "pool": [{"code": str(option.get("code") or ""), "label": str(option.get("name") or label_of(option))}
+                         for option in question.get("options") or ()]}
     return {"key": question["key"], "kind": question.get("kind") or "", "title": title,
             "label": "" if label == title else label, "docs": list(question.get("docs") or ()),
             "search": str(question.get("search") or ""), "free": bool(question.get("free")), "options": options[:LIST_MAX]}
@@ -418,7 +425,15 @@ def text(payload: Dict[str, Any], message: str, user=None, backend=None) -> Opti
         return _choose(state, int(wanted) - 1, user, backend)
     if question.get("free") and wanted:  # 可自己填的题：打的字原样作答（同 CC 引导卡「其他」）
         return _answer(state, wanted[:c.VALUE_MAX], wanted[:c.VALUE_MAX], user, backend)
-    if question["search"] and wanted:
+    if question["search"] == CANDIDATES and wanted:
+        folded = wanted.casefold()
+        rows = [{"code": row["code"], "name": row["label"]} for row in question.get("pool") or ()
+                if folded in row["code"].casefold() or folded in row["label"].casefold()]
+        if len(rows) == 1:  # 唯一对上就选上
+            return _answer(state, rows[0]["code"], rows[0]["name"], user, backend)
+        if rows:
+            return _outcome(state, [_results(batch, rows[:MAX_CHOICES], len(rows) > MAX_CHOICES, backend)])
+    elif question["search"] and wanted:
         doc_id = (question["docs"] or batch["doc_ids"])[0]
         found = backend.search(batch["company"], doc_id, question["search"], wanted, 0, MAX_CHOICES)
         rows = [row for row in found.get("options") or () if row.get("code")][:MAX_CHOICES]

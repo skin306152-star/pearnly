@@ -32,13 +32,14 @@ def kinds(result):
 
 
 class Choices(unittest.TestCase):
-    def test_several_customers_with_one_tax_id_ask_once_then_apply(self):
+    def test_several_customers_with_one_tax_id_are_asked_and_the_answer_applies_to_that_document(self):
         first = C.resolve(sale(), direction="sales", posting_kind="stock", config=CONFIG, remembered={})
         party = next(item for item in first["needed"] if item["kind"] == "party")
         self.assertEqual([row["code"] for row in party["options"]], ["BIG C", "BIG C -001", "BIG C -002"])
         # 票面品名（客户的叫法）对不上 Express 存货名 → 也问一次
         item = next(item for item in first["needed"] if item["kind"] == "item")
-        remembered = {"party": {party["subject"]: "BIG C -002"}, "item": {item["subject"]: "น้ำแข็งแพ็ค"}}
+        # 同税号几个档：答案记在这张票自己的键上（12-14 每批必选，不跨批）
+        remembered = {"party": {party["record_subject"]: "BIG C -002"}, "item": {item["subject"]: "น้ำแข็งแพ็ค"}}
         second = C.resolve(sale(), direction="sales", posting_kind="stock", config=CONFIG, remembered=remembered)
         self.assertEqual(second["needed"], [])
         self.assertEqual(second["applied"]["party"], "BIG C -002")

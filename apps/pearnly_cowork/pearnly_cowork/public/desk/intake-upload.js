@@ -1001,9 +1001,9 @@
 		});
 
 		/** 推 Express 前，这张票在这份账套里要人选一次的（对方档 / 存货 / 费用科目 / 付款 / 抵进项 / 部门）先问齐。 */
-		const express_choices_ready = (target, record, posting_kind) => ask_unfrozen(asking =>
+		const express_choices_ready = (target, record, posting_kind, batch) => ask_unfrozen(asking =>
 			p.intake_targets.express_choices_ready(target.connection, target.args.account_set_key, record.name,
-				posting_kind, {asking}));
+				posting_kind, {asking, batch}));
 
 		/** 提交＝推送（用户 2026-09-26）：右上角点一次，把这一批的票按顺序全部推出去（一张推完再下一张），
 		 *  没有「确认」这一步。推完回列表，状态在列表上看（录入中 / 成功 / 待人工核对）；推不了的原因由服务端
@@ -1014,6 +1014,8 @@
 			const rows = (await p.call(CONNECTIONS + "records", {limit: 100})) || [];
 			const broken = [];  // 只有请求本身出错（网络 / 服务器异常）才会到这里；业务失败都记在票上
 			const asked = new Map();  // 连接 + 账套 → 存货科目组是否已定
+			// 同税号几个对方档（12-14 每批必选、不记忆）：这一次提交里同一题答过一次，同组后面的票照这个答案记在各自票上，不再弹；不存
+			const party_batch = new Map();
 			frappe.dom.freeze(t("intake.action.queue"));
 			try {
 				for (const record_name of names) {
@@ -1042,7 +1044,7 @@
 					if (target.connection?.adapter === "express" && target.args.account_set_key && stock
 						&& !(await stock_group_ready(target, asked))) continue;
 					if (target.connection?.adapter === "express" && target.args.account_set_key
-						&& !(await express_choices_ready(target, record, intent.posting_kind))) continue;
+						&& !(await express_choices_ready(target, record, intent.posting_kind, party_batch))) continue;
 					if (target.connection?.adapter === "mrerp" && target.args.account_set_key
 						&& !(await mrerp_menu_ready(target, fields.direction, asked))) continue;
 					// 键里带上一次推送记录：失败后再点提交是新的一次（会重推），连点两下仍是同一次。

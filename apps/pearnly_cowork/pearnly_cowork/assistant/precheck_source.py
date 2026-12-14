@@ -488,7 +488,8 @@ def choice_items(view, fields, direction) -> list:
             notes[value] = str(_(note))
         entry = {"kind": item["kind"], "subject": item["subject"], "label": str(item.get("label") or ""),
                  "value": value, "source": source, "direction": direction}
-        if len(rows) > card.SMALL_LIST and item["kind"] in SEARCH_OF:
+        if len(rows) > card.SMALL_LIST and item["kind"] in SEARCH_OF and not item.get("record_subject"):
+            # 同税号几个对方档那一题（``record_subject``，12-14）只在这几个候选里选，不走整张对方表搜索
             # 大列表（科目表、存货）：只给预选值与名称，其余经 `search` 服务端分页取
             entry["search"] = SEARCH_OF[item["kind"]] + ("_all" if item["kind"] == "item" and item.get("expense") else "")
             entry["value_label"] = next((row["name"] for row in rows if row["code"] == value), "") or _special_label(value)
@@ -701,6 +702,13 @@ def remember(company, answers) -> dict:
                     done.add(key)
                     saved += _remember_menu(stop, row.get("subject"), value, str(row.get("label") or ""))
                 continue
+            if kind == "party" and _per_document_party(row.get("subject")):
+                # 同税号几个对方档（12-14 每批必选、不记忆）：一题答完逐张记在每张票自己的键上，不进账套记忆、不跨批；
+                # 这张不属于这一题（别的编号 / 别的对方）就跳过
+                own = _document_party(doc, row.get("subject"))
+                if own:
+                    choices.append({"kind": kind, "subject": own, "value": row.get("value"), "label": row.get("label")})
+                continue
             if kind in CHOICE_KINDS:
                 key = (*once, doc.push_connection, doc.push_account_set)
                 if key not in done:
@@ -755,6 +763,24 @@ def _operator_session() -> bool:
     """此刻在代录对话里（会话挂着代录任务，同共用引擎 `assistant.guide.run._conversation` 认模式的判据）。"""
     session = str((getattr(frappe.local, "pearnly_assistant", None) or {}).get("session_id") or "")
     return bool(session) and bool(frappe.db.get_value("Pearnly Assistant Session", {"session_id": session}, "operator_task"))
+
+
+def _per_document_party(subject) -> bool:
+    """对方档答案的键是一批里并题的键（``|grp:``）或这张票自己的键（``|doc:``）：要逐张落。"""
+    from pearnly_core.express_rules.push import choices as choice_rules
+
+    text = str(subject or "")
+    return f"|{choice_rules.MARK_GROUP}" in text or choice_rules.is_document_subject(text)
+
+
+def _document_party(doc, subject) -> str:
+    """这张票该记的对方档键（`choices.party_document_subject`）：答案的键是这张票所在那一题、或就是这张票自己的键时回它，否则回空。"""
+    from pearnly_core.express_rules.push import choices as choice_rules
+
+    direction = "sales" if str(subject or "").startswith("sales|") else "purchase"
+    fields = _fields(doc)
+    own = choice_rules.party_document_subject(fields, direction)
+    return own if subject in (own, choice_rules.party_group_subject(fields, direction)) else ""
 
 
 def _fields(doc) -> dict:

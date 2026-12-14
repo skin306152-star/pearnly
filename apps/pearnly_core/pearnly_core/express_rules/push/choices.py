@@ -96,9 +96,9 @@ def party_subject(direction, tax, branch, name) -> str:
     return f"{direction}|{who}|{branch5(branch)}|{norm_name(name)}"
 
 
-# 同税号几个对方档时按票面记号记对应（12-14，docs/work/2026-12-14-party-file-choice.md）：归类键 ``方向|税号|记号``，记号是
-# 销项票面的客户编号（``ref:``）、票面分店（``br:``，分店原文或明确的分店号），都没有时只管这一张（``doc:`` + 票号）
-MARK_REF, MARK_BRANCH, MARK_DOC = "ref:", "br:", "doc:"
+# 同税号几个对方档（12-14，docs/work/2026-12-14-party-file-choice.md）：每批必选、不记忆。答案记在这张票上（``方向|税号|doc:票号|名称``）；
+# 一批里按票面记号并题（``方向|税号|grp:`` + 客户编号 ``ref:`` / 分店 ``br:`` / 都没有 ``-``）
+MARK_REF, MARK_BRANCH, MARK_DOC, MARK_GROUP = "ref:", "br:", "doc:", "grp:"
 _BRANCH_WORDS = ("สาขาที่", "สาขา", "branchno.", "branchno", "branch", "支店", "分店", "分公司")
 _HEAD_OFFICE_WORDS = ("สำนักงานใหญ่", "สนญ", "headoffice", "hq", "总公司", "總公司", "总部", "本社")
 
@@ -162,79 +162,78 @@ def _party_options(rows) -> List[Dict[str, Any]]:
             for row in sorted(rows, key=lambda row: str(row.get("code") or ""))[:50]]
 
 
-def _several_key(fields, direction, tax, branch, name, same_tax, party) -> tuple:
-    """同税号几个档时这张票按哪个键问 / 找 → ``(归类键, 单张键, 显示的记号)``（`resolve` 与拒写后补题同一个取法）。"""
-    ref, mark = party_marks(fields, direction)
-    if mark.startswith("no:") and sum(branch5(row.get("branch")) == mark[3:] for row in same_tax) >= 2:
-        # 分店号分不开这几个档（连锁各送货点档的分店号都空 = 总店 00000，票面名称又都印「总部」，12-14）：不当记号
-        mark = ""
-    number = str(fields.get("invoice_number") or fields.get("invoice_no") or "").strip()
-    document = mark_subject(direction, tax, MARK_DOC + (customer_ref(number) if number else "name:" + norm_name(name)))
-    prefix = f"{direction}|{digits(tax)}|"
-    side = "buyer" if direction == "sales" else "seller"
-    if ref:
-        return mark_subject(direction, tax, MARK_REF + ref), document, str(fields.get("buyer_customer_no") or "").strip()
-    if direction == "sales" and any(str(key).startswith(prefix + MARK_REF) for key in party):
-        return document, document, ""
-    if mark:
-        return mark_subject(direction, tax, MARK_BRANCH + mark), document, str(fields.get(f"{side}_branch_text") or "").strip()
-    return document, document, ""
-
-
-def several_party_subject(fields, direction, rows, remembered) -> str:
-    """同税号有两个以上对方档时这张票的对方档归类键（拒写后补题用，同 `resolve`）；不是这种情形回空串。"""
+def party_group_subject(fields, direction) -> str:
+    """同税号几个对方档时，一批里这张票归哪一题（只用于并题，不存）：``方向|税号|grp:`` + 票面客户编号（销项）/ 分店原文 /
+    明确的非总店分店号；都没读出来的 ``grp:-``（这一批没读出来的合成一题，不并进别的组）。12-14 用户：识别只决定分几题，不决定配给谁。"""
     fields = fields if isinstance(fields, Mapping) else {}
-    name, tax, branch = _party(fields, direction)
+    _name, tax, branch = _party(fields, direction)
+    side = "buyer" if direction == "sales" else "seller"
+    ref = customer_ref(fields.get("buyer_customer_no")) if direction == "sales" else ""
+    text = branch_mark(fields.get(f"{side}_branch_text"))
+    number = branch5(branch) if digits(branch) else ""
+    mark = (MARK_REF + ref if ref else MARK_BRANCH + text if text
+            else MARK_BRANCH + "no:" + number if number and number != "00000" else "-")
+    return mark_subject(direction, tax, MARK_GROUP + mark)
+
+
+def party_document_subject(fields, direction) -> str:
+    """这张票自己的对方档答案的键：``方向|税号|doc:票号|名称``。只管这一张、不跨批；票面税号或名称被人改了键就变，旧答案作废重问。"""
+    fields = fields if isinstance(fields, Mapping) else {}
+    name, tax, _branch = _party(fields, direction)
+    number = str(fields.get("invoice_number") or fields.get("invoice_no") or "").strip()
+    return mark_subject(direction, tax, f"{MARK_DOC}{customer_ref(number)}|{norm_name(name)}")
+
+
+def _shown_mark(fields, direction) -> str:
+    """题目上写明这一组是哪个：票面客户编号或分店原文（照票面原样）；明确的分店号；都没有回空。"""
+    side = "buyer" if direction == "sales" else "seller"
+    for value in ((fields.get("buyer_customer_no") if direction == "sales" else ""), fields.get(f"{side}_branch_text")):
+        if str(value or "").strip():
+            return str(value).strip()[:80]
+    branch = branch5(fields.get(f"{side}_branch")) if digits(fields.get(f"{side}_branch")) else ""
+    return branch if branch and branch != "00000" else ""
+
+
+def several_party_question(fields, direction, rows) -> Optional[Dict[str, Any]]:
+    """同税号有两个以上对方档时这张票要答的那一题（`resolve` 与拒写后补题同一个样子）；不是这种情形回 None。
+    ``subject`` 是一批里并题用的键（`party_group_subject`），``record_subject`` 是答了记在这张票上的键（`party_document_subject`）。"""
+    fields = fields if isinstance(fields, Mapping) else {}
+    name, tax, _branch = _party(fields, direction)
     same_tax = [row for row in _rows(rows) if len(digits(tax)) == 13 and digits(row.get("tax_id")) == digits(tax)]
     if len(same_tax) < 2:
-        return ""
-    party = {str(key): value for key, value in ((remembered or {}).get("party") or {}).items()}
-    return _several_key(fields, direction, tax, branch, name, same_tax, party)[0]
+        return None
+    shown = _shown_mark(fields, direction)
+    return {"kind": "party", "subject": party_group_subject(fields, direction),
+            "record_subject": party_document_subject(fields, direction),
+            "label": " · ".join(part for part in (name, shown) if part), "options": _party_options(same_tax), "current": "",
+            **({"mark": shown} if shown else {})}
 
 
 def _several_parties(fields, direction, tax, branch, name, same_tax, remembered, chosen, used, applied, needed) -> None:
-    """同税号几个对方档（`resolve` 的一段）：这张票改过的（``doc:``）> 客户编号记过的 > 分店记过的 > 出题；不套总店键、不猜。
-    - 这个税号按客户编号记过、这张却没读出客户编号：当记号缺失，这张单独问（防止没读出编号的票落回同一个分店键，12-14 错法）；
-    - 分店号分不开这几个档（同税号两个以上档同一个分店号，常见是都空 = 总店）：不当记号，没有客户编号时这张单独问；
-    - 旧键（``方向|税号|分店5位|名称``）只在分店号明确且不是总店时照认（那是人按明确分店号确认过的）；
-    - 选过的值在主档里已没有（被删 / 改了）当没选过；「新建」照认（建出后按这道题的键改记成新码）。"""
+    """同税号几个对方档（`resolve` 的一段，12-14 用户：分店是主档信息，每批必选、不记忆）：只认这张票自己答过的（键带这张票，
+    `party_document_subject`）；任何记住的对应、旧的总店键、写法回退、公司规则一律不用，不预选；没答就出题（一批里按
+    `party_group_subject` 并成几题）。选过的值在主档里已没有（被删 / 改了）当没选过；「新建」照认（建出后改记成新码）。"""
     codes = _codes(same_tax)
-    party = {str(key): str(value or "").strip() for key, value in (remembered.get("party") or {}).items()}
-    subject, document, shown = _several_key(fields, direction, tax, branch, name, same_tax, party)
-
-    def valid(value):
-        return value == NEW or value in codes
-
-    def take(key, value):
+    document = party_document_subject(fields, direction)
+    value = str(((remembered.get("party") or {}).get(document)) or "").strip()
+    pinned = str(fields.get("party_code") or "").strip()
+    if value == NEW and pinned:
+        # 这张答「新建」、已挂上电脑写成时回的码（ERP `push.link_party`，主档还没读回）：按这个码，不再新建
+        applied["party"] = pinned
+        used("party", document)
+        return
+    if value == NEW or value in codes:
         applied["party"] = value
         if value == NEW:
-            applied["party_subject"] = key
+            applied["party_subject"] = document
         else:
-            # 复核时看得见配到了谁（12-14 设计第 4 条）：卡上「已定」列出这一项，改它只改这一张（单张键），不动记住的对应
+            # 复核时看得见配到了谁：卡上「已定」列出这一项，改它只改这一张
             applied["party_review"] = {"subject": document, "value": value, "label": name,
                                        "options": [{"code": row["code"], "name": row.get("name") or ""}
                                                    for row in _party_options(same_tax)]}
-        used("party", key)
-
-    pinned = str(fields.get("party_code") or "").strip()
-    if pinned and NEW in (party.get(document), party.get(subject)):
-        # 记过「新建」、这张单的对方档已挂上电脑写成时回的码（ERP `push.link_party`，主档还没读回）：按这个码，不再新建（同单个档那段）
-        applied["party"] = pinned
-        return used("party", document if party.get(document) == NEW else subject)
-    if valid(party.get(document, "")):
-        return take(document, party[document])
-    if subject.startswith(mark_subject(direction, tax, MARK_BRANCH + "no:")):
-        legacy = party_subject(direction, tax, branch, name)
-        number = subject.rsplit("no:", 1)[1]
-        if not valid(party.get(subject, "")) and number != "00000" and branch5(branch) == number \
-                and valid(chosen("party", legacy)):
-            return take(legacy, chosen("party", legacy))
-    if valid(party.get(subject, "")):
-        return take(subject, party[subject])
-    shown = shown[:80] if subject != document else ""
-    # 题目上的说明：票面名称 · 票面印的编号或分店原文（一组一题时看得出是哪一组）
-    needed.append({"kind": "party", "subject": subject, "label": " · ".join(part for part in (name, shown) if part),
-                   "options": _party_options(same_tax), "current": "", **({"mark": shown} if shown else {})})
+        used("party", document)
+        return
+    needed.append(several_party_question(fields, direction, same_tax))
 
 
 def supplier_subject(direction, tax, name) -> str:
@@ -849,7 +848,7 @@ PARTY_REFUSALS = frozenset({"SUPPLIER_DUP_SUSPECTED", "CUSTOMER_DUP_SUSPECTED", 
                             "CUSTOMER_BRANCH_AMBIGUOUS"})
 
 
-def refused_party_question(fields, direction, config, applied, needed, remembered=None) -> Optional[Dict[str, Any]]:
+def refused_party_question(fields, direction, config, applied, needed) -> Optional[Dict[str, Any]]:
     """上次写这张单 CC 桌面版以对方档拒写了（:data:`PARTY_REFUSALS`：疑似重复、同税号分店认不准），这一轮写账规则却没问对方档
     （服务端目录还没读回电脑那边刚建的相近档等）：补出对方档这一题——选已有档或确认新建（12-05，拒写后当场答的闭环）。选项：同税号的档，
     没有按疑似重复的判法（`suspected_duplicates`），再没有按名称包含，都没有就整张对方表（大列表页面走搜索）；末尾「新建」。归类键同
@@ -868,8 +867,11 @@ def refused_party_question(fields, direction, config, applied, needed, remembere
                    or (norm_name(row.get("name")) or "\0") in norm_name(name)]
     options = [{"code": row["code"], "name": row.get("name") or "", "branch": branch5(row.get("branch"))}
                for row in (similar or rows)[:2000]]
-    subject = several_party_subject(fields, direction, rows, remembered) or party_subject(direction, tax, branch, name)
-    return {"kind": "party", "subject": subject, "label": name, "options": options + [{"code": NEW}], "current": ""}
+    several = several_party_question(fields, direction, rows)
+    if several:
+        return {**several, "options": several["options"] + [{"code": NEW}]}
+    return {"kind": "party", "subject": party_subject(direction, tax, branch, name), "label": name,
+            "options": options + [{"code": NEW}], "current": ""}
 
 
 def written_new_party(remembered_party, payload, party_code) -> list:
@@ -1249,7 +1251,7 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
             mine[subject] = value
 
 
-__all__ = ["MARK_BRANCH", "MARK_DOC", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_marks", "party_review_item", "several_party_subject",
+__all__ = ["MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "several_party_question",
            "EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
            "line_kinds", "party_subject", "resolve", "service_vat_subject", "supplier_subject", "with_line_kinds",
            "written_line_accounts"]

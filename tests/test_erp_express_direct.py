@@ -260,13 +260,14 @@ class Prepare(Base):
         self.assertEqual(needed["kind"], "party")
         self.assertNotIn("existing_only", needed)  # 现成档之外也能选新建（10-24 验收：真是新客户被误判时）
         self.assertEqual([option["code"] for option in needed["options"]], ["B004", "B005"])  # 同税号的现成档
-        choices.remember(COMPANY["name"], "party", needed["subject"], "B005")
+        key = needed.get("record_subject") or needed["subject"]  # 同税号几个档：答案记在这张票上（12-14 每批必选）
+        choices.remember(COMPANY["name"], "party", key, "B005")
         payload = self.prepare(doc(party={"code": "", "name": "BANGCHAK PETROLEUM", "tax_id": SUPPLIER,
                                           "branch": "00000"}))["payload"]
         # 照选的写，名称与税号用那条档登记的（10-24 验收：ISVAT 税号空、名称是手输的）
         self.assertEqual((payload["supplier"]["code"], payload["supplier"]["name"], payload["supplier"]["tax_id"]),
                          ("B005", "BANGCHAK (สาขา 2)", SUPPLIER))
-        choices.remember(COMPANY["name"], "party", needed["subject"], C.NEW)
+        choices.remember(COMPANY["name"], "party", key, C.NEW)
         payload = self.prepare(doc(party={"code": "", "name": "BANGCHAK PETROLEUM", "tax_id": SUPPLIER,
                                           "branch": "00000"}))["payload"]
         self.assertTrue(payload["supplier"]["confirmed_new"])  # 选新建：电脑不再按疑似重复拦

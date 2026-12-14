@@ -287,11 +287,14 @@ class Collect(unittest.TestCase):
                                               needed=(PARTY, ITEM, ACCOUNT, PAYMENT, VAT))
         items = self.by_kind(found)
         expected = {"document_policy": ("skip", card.RULE), "goods_posting": ("stock", card.RULE),
-                    "party": ("S1", card.RULE), "item": ("__new__", card.RULE), "account": ("5100", card.SUGGESTED),
+                    # 同税号几个对方档不预选（12-14 每批必选）
+                    "party": ("", ""), "item": ("__new__", card.RULE), "account": ("5100", card.SUGGESTED),
                     "payment": ("cash", card.RULE), "vat": ("expense", card.RULE)}
         self.assertEqual({kind: (items[kind]["value"], items[kind]["source"]) for kind in expected}, expected)
         merged = card.merge([found])
-        self.assertTrue(all(item["state"] == card.PROPOSED for item in card.items_of(merged)))
+        # 对方档没有预选（同税号几个档每批必选，12-14）：留在「要选」，其余照预选
+        self.assertTrue(all(item["state"] == (card.OPEN if item["kind"] == "party" else card.PROPOSED)
+                            for item in card.items_of(merged)))
         self.assertEqual([group["group"] for group in merged["groups"]], ["book", "purchase", "stock", "service", "payment"])
 
     def test_the_vat_preselect_follows_the_suppliers_express_history(self):
@@ -576,10 +579,11 @@ class DocumentPayment(unittest.TestCase):
                   "document_type": "tax_invoice", "vat": "7", "total": "107"}
         subject = rules.supplier_subject("purchase", "0105555000011", "ร้าน A")
         remembered = {"payment": {subject: "credit"}}
-        first = rules.resolve(fields, direction="purchase", posting_kind="service", config={}, remembered=remembered,
-                              account_resolved=True)
+        # 对方资料读回了（空表）：从未读回时对方档整批等主档（12-14），不是这条要看的
+        first = rules.resolve(fields, direction="purchase", posting_kind="service", config={"reported_suppliers": []},
+                              remembered=remembered, account_resolved=True)
         second = rules.resolve({**fields, "posting_payment_manual": "cash"}, direction="purchase", posting_kind="service",
-                               config={}, remembered=remembered, account_resolved=True)
+                               config={"reported_suppliers": []}, remembered=remembered, account_resolved=True)
         self.assertEqual((first["applied"].get("payment"), first["applied"].get("payment_from")), ("credit", "remembered"))
         self.assertEqual(second["applied"].get("remember_payment"), "cash")
         self.assertNotIn("payment", second["applied"])  # 账套记忆不再管这一张
