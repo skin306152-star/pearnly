@@ -207,7 +207,7 @@ jobs:
       - name: Verify post-recognition rules (own-side name, branch number, blank detail rows)
         run: python3 tests/test_ocr_printed_parties.py
       - name: Verify Claude OCR reads long files in segments to the last page
-        run: python3 tests/test_claude_ocr_segments.py
+        run: python3 tests/test_claude_ocr_segments.py && python3 tests/test_ocr_work_lease_renew.py
       - name: Verify the ledger guard holds documents whose money does not close, on every direct write path
         run: PYTHONPATH=apps/pearnly_cowork:apps/pearnly_core python3 tests/test_ledger_guard.py
       - name: Verify a file added to a document is read again with its original and replaces it without a new document
