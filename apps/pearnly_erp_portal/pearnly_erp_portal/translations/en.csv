@@ -244,6 +244,8 @@ Cancelled At,Cancelled At
 Cancelled On,Cancelled On
 Cancelled {0},Cancelled {0}
 Cannot reach the Revenue Department right now,Cannot reach the Revenue Department right now
+Cannot reach the account set,Cannot reach the account set
+Cannot read the account set master data,Cannot read the account set master data
 Card,Card
 Card archived,Card archived
 Card deleted,Card deleted
@@ -938,6 +940,7 @@ Mark as handled in Express,Mark as handled in Express
 Mark complete,Mark complete
 Mark complete or incomplete,Mark complete or incomplete
 Mark incomplete,Mark incomplete
+Master data table not found in the account set,Master data table not found in the account set
 Material issue for production,Material issue for production
 Media Type,Media Type
 Member,Member
@@ -1749,6 +1752,7 @@ This account cannot send documents,This account cannot send documents
 This account code is already a stock item code in Express,This account code is already a stock item code in Express
 This account set has no book for this kind of document. Set it up in Express,This account set has no book for this kind of document. Set it up in Express
 This account set has no inventory account group,This account set has no inventory account group
+This account set is in use in Express,This account set is in use in Express
 This barcode already exists,This barcode already exists
 This board no longer exists,This board no longer exists
 This browser cannot scan with the camera,This browser cannot scan with the camera
@@ -2559,8 +2563,12 @@ express.error.CUSTOMER_NOT_IN_ARMAS,This customer is not in Express and could no
 express.error.DBF_WRITE_FAILED,Writing to Express failed and was undone. It is retried automatically
 express.error.EMPTY_ITEMS,This invoice has no lines. Add them and submit again.
 express.error.ENTRY_NOT_BALANCED,The entry does not balance. Check the amounts
+express.error.ERR_ACCOUNT_SET_UNREACHABLE,Cannot reach the account set
 express.error.ERR_ACCOUNT_UID_MISMATCH,The account set on this computer is not the registered one. Waiting for another computer.
 express.error.ERR_LOCATION,This warehouse is not in the Express account set
+express.error.ERR_MASTER_READ_FAILED,Cannot read the account set master data
+express.error.ERR_MASTER_TABLE_LOCKED,This account set is in use in Express
+express.error.ERR_MASTER_TABLE_MISSING,Master data table not found in the account set
 express.error.ERR_PAYLOAD_VERSION,CC Desktop is out of date. Update CC Desktop and submit again
 express.error.FIELD_TOO_LONG,A field is longer than Express allows. Shorten it and submit again
 express.error.INVALID_DOC_DATE,The document date is invalid. Correct it and submit again.

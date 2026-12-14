@@ -244,6 +244,8 @@ Cancelled At,เวลายกเลิก
 Cancelled On,วันที่ยกเลิก
 Cancelled {0},ยกเลิก {0} รายการแล้ว
 Cannot reach the Revenue Department right now,ไม่สามารถเชื่อมต่อกรมสรรพากรได้ในขณะนี้
+Cannot reach the account set,เข้าถึงชุดบัญชีไม่ได้
+Cannot read the account set master data,อ่านข้อมูลหลักของชุดบัญชีไม่ได้
 Card,บัตร
 Card archived,เก็บถาวรแล้ว
 Card deleted,ลบแล้ว
@@ -938,6 +940,7 @@ Mark as handled in Express,ทำเครื่องหมายว่าจ�
 Mark complete,ทำเครื่องหมายว่าเสร็จ
 Mark complete or incomplete,ทำเครื่องหมายเสร็จหรือยังไม่เสร็จ
 Mark incomplete,ทำเครื่องหมายว่ายังไม่เสร็จ
+Master data table not found in the account set,ไม่พบตารางข้อมูลหลักในชุดบัญชี
 Material issue for production,เบิกวัตถุดิบเพื่อผลิต
 Media Type,ประเภทไฟล์
 Member,สมาชิก
@@ -1749,6 +1752,7 @@ This account cannot send documents,บัญชีนี้ไม่มีสิ
 This account code is already a stock item code in Express,รหัสบัญชีนี้เป็นรหัสสินค้าคงคลังใน Express แล้ว
 This account set has no book for this kind of document. Set it up in Express,ชุดบัญชีนี้ไม่มีสมุดสำหรับเอกสารประเภทนี้ กรุณาตั้งค่าใน Express
 This account set has no inventory account group,ชุดบัญชีนี้ไม่มีกลุ่มบัญชีสินค้าคงเหลือ
+This account set is in use in Express,ชุดบัญชีนี้กำลังใช้งานใน Express
 This barcode already exists,บาร์โค้ดนี้มีอยู่แล้ว
 This board no longer exists,ไม่พบบอร์ดนี้
 This browser cannot scan with the camera,เบราว์เซอร์นี้ไม่รองรับการสแกนด้วยกล้อง
@@ -2559,8 +2563,12 @@ express.error.CUSTOMER_NOT_IN_ARMAS,ไม่มีลูกค้าราย�
 express.error.DBF_WRITE_FAILED,บันทึกลง Express ไม่สำเร็จ ระบบยกเลิกรายการแล้วและจะลองใหม่อัตโนมัติ
 express.error.EMPTY_ITEMS,เอกสารนี้ไม่มีรายการ กรุณาเพิ่มแล้วส่งใหม่
 express.error.ENTRY_NOT_BALANCED,ยอดเดบิตและเครดิตไม่เท่ากัน กรุณาตรวจสอบยอดเงิน
+express.error.ERR_ACCOUNT_SET_UNREACHABLE,เข้าถึงชุดบัญชีไม่ได้
 express.error.ERR_ACCOUNT_UID_MISMATCH,ชุดบัญชีบนคอมพิวเตอร์เครื่องนี้ไม่ใช่ชุดที่ลงทะเบียนไว้ กำลังรอคอมพิวเตอร์เครื่องอื่น
 express.error.ERR_LOCATION,ไม่มีคลังสินค้านี้ในชุดบัญชี Express
+express.error.ERR_MASTER_READ_FAILED,อ่านข้อมูลหลักของชุดบัญชีไม่ได้
+express.error.ERR_MASTER_TABLE_LOCKED,ชุดบัญชีนี้กำลังใช้งานใน Express
+express.error.ERR_MASTER_TABLE_MISSING,ไม่พบตารางข้อมูลหลักในชุดบัญชี
 express.error.ERR_PAYLOAD_VERSION,CC เดสก์ท็อปเป็นรุ่นเก่า กรุณาอัปเดตแล้วส่งใหม่
 express.error.FIELD_TOO_LONG,มีช่องข้อมูลยาวเกินกว่าที่ Express รองรับ กรุณาแก้ให้สั้นลงแล้วส่งใหม่
 express.error.INVALID_DOC_DATE,วันที่เอกสารไม่ถูกต้อง กรุณาแก้ไขแล้วส่งใหม่

@@ -244,6 +244,8 @@ Cancelled At,取消日時
 Cancelled On,取消日時
 Cancelled {0},{0}件をキャンセルしました
 Cannot reach the Revenue Department right now,現在、税務局に接続できません
+Cannot reach the account set,会計データにアクセスできません
+Cannot read the account set master data,会計データのマスタを読み取れません
 Card,カード
 Card archived,アーカイブしました
 Card deleted,削除しました
@@ -938,6 +940,7 @@ Mark as handled in Express,Express で処理済みにする
 Mark complete,完了にする
 Mark complete or incomplete,完了・未完了を切り替え
 Mark incomplete,未完了に戻す
+Master data table not found in the account set,会計データにマスタテーブルがありません
 Material issue for production,製造用払出
 Media Type,メディア種別
 Member,メンバー
@@ -1749,6 +1752,7 @@ This account cannot send documents,このアカウントは書類を送信でき
 This account code is already a stock item code in Express,この勘定コードは Express の在庫品コードです
 This account set has no book for this kind of document. Set it up in Express,この会計データにはこの種類の伝票帳がありません。Express で設定してください
 This account set has no inventory account group,この帳簿セットには在庫勘定グループがありません
+This account set is in use in Express,この会計データは Express で使用中です
 This barcode already exists,このバーコードは既に存在します
 This board no longer exists,このボードはもう存在しません
 This browser cannot scan with the camera,このブラウザーはカメラでスキャンできません
@@ -2559,8 +2563,12 @@ express.error.CUSTOMER_NOT_IN_ARMAS,Express にこの得意先がなく、作成
 express.error.DBF_WRITE_FAILED,Express への書き込みに失敗し、元に戻しました。自動で再試行します
 express.error.EMPTY_ITEMS,この請求書には明細がありません。追加して再送信してください
 express.error.ENTRY_NOT_BALANCED,仕訳の貸借が合いません。金額を確認してください
+express.error.ERR_ACCOUNT_SET_UNREACHABLE,会計データにアクセスできません
 express.error.ERR_ACCOUNT_UID_MISMATCH,このパソコンの会計データは登録されたものではありません。別のパソコンを待っています
 express.error.ERR_LOCATION,この Express 会計データにこの倉庫はありません
+express.error.ERR_MASTER_READ_FAILED,会計データのマスタを読み取れません
+express.error.ERR_MASTER_TABLE_LOCKED,この会計データは Express で使用中です
+express.error.ERR_MASTER_TABLE_MISSING,会計データにマスタテーブルがありません
 express.error.ERR_PAYLOAD_VERSION,CC デスクトップが古いバージョンです。更新して再送信してください
 express.error.FIELD_TOO_LONG,Express の上限を超える長さの項目があります。短くして再送信してください
 express.error.INVALID_DOC_DATE,書類の日付が無効です。修正して再送信してください
