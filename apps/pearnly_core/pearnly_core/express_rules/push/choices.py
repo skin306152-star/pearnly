@@ -222,11 +222,12 @@ def _several_parties(fields, direction, tax, branch, name, same_tax, remembered,
         applied["party"] = pinned
         used("party", document)
         return
-    if not value and pinned in codes:
-        # ERP 单据上挂的对方档（网页表单人选的、LINE / CC 卡上这张答的，ERP 网页提交必选；多档时 ERP 不再自动挂码）
-        # 就是这张票自己的答案：照码，不问、不记（同单档时的来源已给码）
+    if not value and fields.get("party_picked") is True and pinned in codes:
+        # ERP 提交前的表单里人在客户 / 供应商栏刚选的档（``party_picked``，`express.push.form_document`）：就是这张票的答案
         applied["party"] = pinned
         return
+    # 存下的 ERP 单上挂着的码（``party_code``）在几个档时不算答案（12-14 主会话：上线前的旧单可能是旧规则自动挂的，分不出就重新问）；
+    # 网页 / LINE 编辑页提交时人在栏里选的档，ERP 提交当时已记成这张票自己的答案（`express.push.remember_picked_party`）
     if value == NEW or value in codes:
         applied["party"] = value
         if value == NEW:

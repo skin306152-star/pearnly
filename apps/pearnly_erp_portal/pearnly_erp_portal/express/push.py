@@ -101,6 +101,58 @@ def owner(company, at):
     return company if company and counts_from(company, at or frappe.utils.now_datetime()) else None
 
 
+def remember_picked_party(doctype, name) -> bool:
+    """网页表单 / LINE 编辑页提交时人在客户 / 供应商栏选的档（`masters.selection.require_pick` 多档时必选）：这个税号在这家公司有几个档时，
+    按这张票自己的键（`choices.party_document_subject`，写账准备同一个票面）记成这张票的答案。写账规则在几个档时不认单上挂的码
+    （旧单可能是旧规则自动挂的，12-14），只认这张票的答案。回记了没有；没接 Express、单据不合形状、只有一个档、没挂码都不记。"""
+    from pearnly_erp_portal.masters.selection import several_by_tax
+
+    if doctype not in (SALES, PURCHASE):
+        return False
+    company = frappe.db.get_value(doctype, name, "company")
+    if not enabled(company):
+        return False
+    try:
+        doc = contracts.checked(document(doctype, name))
+    except Exception:  # noqa: BLE001 — 记不下只是写账时再问一次，不挡提交（不合形状的单写账准备另报原因）
+        frappe.clear_messages()
+        return False
+    fields = contracts.pages(doc)[0]["fields"]
+    code = str(fields.get("party_code") or "").strip()
+    side, kind = ("buyer", "customer") if doc["direction"] == "sales" else ("seller", "supplier")
+    if not code or not several_by_tax(kind, fields.get(f"{side}_tax"), company=company):
+        return False
+    choices.remember(company, "party", choice_rules.party_document_subject(fields, doc["direction"]), code,  # overwrite-ok: 人刚在表单里选的档就是这张票的答案，以它为准
+                     str(fields.get(f"{side}_name") or ""))
+    return True
+
+
+def requeue_several(doctype, name) -> bool:
+    """上线迁移（12-14 主会话：旧单不能按旧码静默写）：这张单已交进队列、还没领走（排队中 / 转人工），对方税号在这家公司有几个档
+    （单上挂的码可能是旧规则自动挂的，分不出就重新问）：撤掉那件、标回「排队中、还没交」，下一分钟 :func:`poll` 按新规则重新准备，
+    几个档时出题停下。电脑正在写的不动（领走的撤不了）。回撤了没有。"""
+    from pearnly_erp_portal.masters.selection import several_by_tax
+
+    row = frappe.db.get_value(doctype, name, ["company", "ledger_job"], as_dict=True) if doctype in (SALES, PURCHASE) else None
+    if not row or not row.ledger_job:
+        return False
+    status = frappe.db.get_value(jobs.JOB, row.ledger_job, "status")
+    if status not in ("queued", "manual"):
+        return False
+    try:
+        doc = contracts.checked(document(doctype, name))
+    except Exception:  # noqa: BLE001 — 不合形状的单照旧（写账准备另报原因）
+        frappe.clear_messages()
+        return False
+    fields = contracts.pages(doc)[0]["fields"]
+    side, kind = ("buyer", "customer") if doc["direction"] == "sales" else ("seller", "supplier")
+    if not str(fields.get("party_code") or "").strip() or not several_by_tax(kind, fields.get(f"{side}_tax"), company=row.company):
+        return False
+    jobs.cancel(row.ledger_job, "replaced")
+    _set(doctype, name, {"ledger_state": contracts.QUEUED, "ledger_job": None, "ledger_reason": ""})
+    return True
+
+
 def company_of(doctype, name):
     """单据属于哪家公司：采购 / 销售单记在单上；出入库单按单头仓库的公司。"""
     if doctype in (STOCK, COUNT):
@@ -257,6 +309,8 @@ def form_document(doctype, payload, company) -> dict:
         party = {**party_of(SALES, entry.submitted_customer(payload, company), str(payload.get("buyer_name") or "").strip()),
                  **marks_of(payload.get("ocr_review"))}
         party["name"] = party["name"] or "-"
+        if payload.get("customer"):
+            party["picked"] = True  # 客户栏里人选的档（同税号几个档时就是这张票的答案，12-14）
         paid = str(payload.get("is_paid", 1)) not in ("0", "False", "false", "")
         number, currency = payload.get("system_no") or "-", "THB"
     else:
@@ -267,6 +321,8 @@ def form_document(doctype, payload, company) -> dict:
                             str(payload.get("supplier_name") or "").strip(), payload.get("supplier_tax_id"),
                             payload.get("supplier_branch_no")), **marks_of(payload.get("ocr_review"))}
         party["name"] = party["name"] or "-"
+        if payload.get("supplier"):
+            party["picked"] = True  # 供应商栏里人选的档（同上）
         paid = str(payload.get("is_paid") or 0) not in ("0", "False", "false", "")
         number, currency = payload.get("doc_no") or payload.get("system_no") or "-", payload.get("currency") or "THB"
     from pearnly_erp_portal.inventory import warehouses

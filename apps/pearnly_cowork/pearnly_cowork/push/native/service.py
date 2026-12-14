@@ -1226,6 +1226,50 @@ def withdraw_pending(name, *, context, expected_revision):
         return project(row)
 
 
+SEVERAL_WITHDRAW_MAX = 2000
+
+
+def withdraw_several(connection, account_key, config) -> int:
+    """上线迁移（12-14 主会话：旧单不能按旧规则静默写）：这份账套还没写的推送记录（排队中 ``pending`` / 电脑正在写 ``leased``），
+    对方在这份账套主档（``config``）里同税号有几个档的，冻结的对方是旧判定（旧记忆、旧公司规则）定的、分不出是不是人选的，一律撤回：
+    排队中的转 ``cancelled``（原因 ``push.withdrawn``，票上清回「没推」，同 :func:`withdraw_pending`），重推时按每批必选出题；
+    正在写的记「撤回中」，这一轮没写进去就撤掉。结果不明的不动。回撤回了几条（含撤回中）。"""
+    from pearnly_core.express_rules.push import choices as choice_rules
+
+    several = choice_rules.several_party_taxes(config)
+    if not connection or not account_key or not any(several.values()):
+        return 0
+    rows = frappe.db.sql(f"""SELECT name, account_key, payload_json FROM `tab{RECORD}` WHERE connection=%s
+        AND status IN ('pending', 'leased') AND COALESCE(result_unknown, 0)=0 LIMIT {SEVERAL_WITHDRAW_MAX}""",
+                         (connection,), as_dict=True)
+    wanted, count = normalize_express_account_key(account_key), 0
+    for found in rows:
+        if normalize_express_account_key(found.account_key) != wanted:
+            continue
+        try:
+            payload = json.loads(found.payload_json or "{}")
+        except ValueError:
+            continue
+        direction = "sales" if payload.get("direction") == "sales" else "purchase"
+        block = payload.get("customer" if direction == "sales" else "supplier")
+        tax = choice_rules.digits(block.get("tax_id")) if isinstance(block, dict) else ""
+        if tax not in several.get(direction, set()):
+            continue
+        row = _current(RECORD, found.name)  # loop-query: 只有这份账套没写完、对方是几个档税号的那几条（有界），逐条加锁改
+        if row.status == 'leased':
+            if not getattr(row, 'withdraw_requested', 0):
+                row.withdraw_requested = 1
+                _save_record(row, now_utc())  # loop-query: 同上，有界的那几条逐条存
+            count += 1
+        elif row.status == 'pending' and not row.result_unknown:
+            row.status, row.reason = 'cancelled', WITHDRAWN
+            row.completed_at = now_utc()
+            _save_record(row, row.completed_at)  # loop-query: 同上，有界的那几条逐条存
+            push_state.withdrawn(row)  # loop-query: 同上，票上清回「没推」
+            count += 1
+    return count
+
+
 def open_account_keys(connection):
     """被未了结推送记录（不是成功、也不是作废）引用的账套键：连接域的账套资料不淘汰它们（ADR-021，方案 2.2）。只读。"""
     rows = frappe.db.sql("""SELECT DISTINCT account_key FROM `tabCowork Push Record`

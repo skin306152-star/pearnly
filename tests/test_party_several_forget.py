@@ -224,6 +224,13 @@ class Wiring(unittest.TestCase):
         self.assertIn("cowork_push_company_rules_several", service)
         self.assertIn("choices.forget_several(", self.read("apps/pearnly_erp_portal/pearnly_erp_portal/express/prepare.py"))
         self.assertIn("choices.forget_several(", self.read("apps/pearnly_erp_portal/pearnly_erp_portal/express/masters.py"))
+        for path in ("apps/pearnly_erp_portal/pearnly_erp_portal/sales/entry.py",
+                     "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/entry.py"):
+            self.assertIn("express_push.remember_picked_party(", self.read(path))  # 网页表单人选的档记成这张票的答案
+        self.assertIn("native_push.withdraw_several(",
+                      self.read("apps/pearnly_cowork/pearnly_cowork/patches/v0_0_30_drop_several_party_choices.py"))
+        self.assertIn("push.requeue_several(",
+                      self.read("apps/pearnly_erp_portal/pearnly_erp_portal/patches/v1_37_drop_several_party_choices.py"))
         self.assertIn("pearnly_cowork.patches.v0_0_30_drop_several_party_choices",
                       self.read("apps/pearnly_cowork/pearnly_cowork/patches.txt"))
         self.assertIn("pearnly_erp_portal.patches.v1_37_drop_several_party_choices",
