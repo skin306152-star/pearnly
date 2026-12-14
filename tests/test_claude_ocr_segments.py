@@ -355,6 +355,41 @@ class Attribution(unittest.TestCase):
         self.assertEqual([d["invoice_number"] for d in got["read"]["documents"]], ["A", "B", "C"])
         self.assertEqual([line["description"] for line in got["read"]["documents"][1]["lines"]], ["p1", "p2"])
 
+    def test_long_invoice_before_a_slip_page_is_not_read_twice(self):
+        """12-14 核查（自造样本 longinv：10 页长单 + 1 页两张小票）：模型把看到的页上的明细都读进一张单。第二段（9–11 页）
+        长单读进了第 9、10 页的行，但多票页的规则只认到第 9 页；第三段从第 10 页重读出同单号的续页。续页那几页前一次读法已经
+        看过，明细不能再接一遍（改前 10 页 → 11 行里第 10 页那行两遍；ERP 没有下游去重会直接多行）。"""
+        def read(first, last):
+            docs = []
+            if first <= 10:  # 长单：本段看到的第 first–min(10, last) 页每页一行
+                pages = range(first, min(10, last) + 1)
+                docs.append(doc(1, "L-1", total="999.00" if last >= 10 else None, lines=[f"L p{p}" for p in pages]))
+            if first <= 11 <= last:
+                docs += [doc(11 - first + 1, "S-1"), doc(11 - first + 1, "S-2")]
+            return outcome(*docs)
+        calls = []
+        got = segments.read_all(11, lambda first, last: (calls.append((first, last)), read(first, last))[1])
+        self.assertEqual(calls, [(1, 8), (9, 11), (10, 11)])  # 核查里那份实跑的调用形状
+        long = got["read"]["documents"][0]
+        self.assertEqual([line["description"] for line in long["lines"]], [f"L p{p}" for p in range(1, 11)])
+        self.assertEqual(long["total"], "999.00")
+        self.assertEqual([d["invoice_number"] for d in got["read"]["documents"]], ["L-1", "S-1", "S-2"])
+        self.assertEqual(got["pages_unread"], [])
+
+    def test_continuation_reaching_past_what_was_seen_keeps_only_the_new_lines(self):
+        """续页一直延续到前一次读法没看到的页：前一次已经看过的那几页的行不再接，之后的行照接。"""
+        first_read = outcome(doc(1, "A", total=None, lines=("a1", "a2", "a3")), doc(1, "B"), doc(1, "C"))
+        merged = segments.merge([(1, 1, dict(first_read, call_last=2)),
+                                 (2, 3, outcome(doc(1, "A", lines=("a2", "a3", "a4"))))], 3)
+        self.assertEqual([line["description"] for line in merged["read"]["documents"][0]["lines"]], ["a1", "a2", "a3", "a4"])
+        # 前一次读法其实漏了第 2 页（多票页不信后几页的原因）：续页的行对不上已有的末尾，照接，不丢
+        missed = segments.merge([(1, 1, dict(outcome(doc(1, "A", total=None, lines=("a1",)), doc(1, "B")), call_last=2)),
+                                 (2, 3, outcome(doc(1, "A", lines=("a2", "a3"))))], 3)
+        self.assertEqual([line["description"] for line in missed["read"]["documents"][0]["lines"]], ["a1", "a2", "a3"])
+        # 前后两段相接、不重叠（前一次没看到续页那页）：照旧整段接上，同名同价的行也不去
+        plain = segments.merge([(1, 1, outcome(doc(1, "A", total=None, lines=("x",)))), (2, 2, outcome(doc(1, "A", lines=("x",))))], 2)
+        self.assertEqual([line["description"] for line in plain["read"]["documents"][0]["lines"]], ["x", "x"])
+
     def test_page_budget_flags_the_rest(self):
         """送出的页数到 ``PAGE_BUDGET`` 停下，没读到的页标出（Cowork 读不出、ERP 整份拒收）。"""
         reader = Slips({page: 2 for page in range(1, 301)}, lazy=True)

@@ -77,9 +77,29 @@ def _number(doc):
     return re.sub(r"\s", "", str(doc.get("invoice_number") or "")).upper()
 
 
-def _continue(target, more):
-    """一张单的续页（下一段第一页上读出的同单号的单）并入：明细接在后面；续页印了合计就用续页的金额；其余空着的字段补上。"""
-    target["lines"] = list(target.get("lines") or []) + list(more.get("lines") or [])
+def _line_key(line):
+    return tuple(re.sub(r"\s", "", str(line.get(field) or "")) for field in ("description", "qty", "unit_price", "amount"))
+
+
+def _new_lines(have, more):
+    """续页的行里前一次读法已经读过的开头那几行（与已有明细末尾逐行相同的最长一段）去掉，只留之后的。"""
+    keys, extra = [_line_key(line) for line in have], [_line_key(line) for line in more]
+    for size in range(min(len(keys), len(extra)), 0, -1):
+        if keys[-size:] == extra[:size]:
+            return list(more[size:])
+    return list(more)
+
+
+def _continue(target, more, seen=0, first=0):
+    """一张单的续页（下一段第一页上读出的同单号的单）并入：明细接在后面；续页印了合计就用续页的金额；其余空着的字段补上。
+    ``seen``：这张单的明细已经读到第几页（读它的那次读法实际看到的末页）；``first``：续页从第几页起。
+    多票页的文件里一段读法只认到前几页，看过的后几页下一段会重读（``attributed``），那几页的行前一次多半已经读进这张单
+    （12-14 核查：10 页长单的第 10 页读了两遍）。续页从看过的页起时，开头与已有明细末尾逐行相同的那一段不再接；对不上就照接
+    ——那几页不被信任正是因为读法可能整页漏读，不能整段跳过。"""
+    lines = list(more.get("lines") or [])
+    if seen >= first:
+        lines = _new_lines(target.get("lines") or [], lines)
+    target["lines"] = list(target.get("lines") or []) + lines
     if more.get("total") not in (None, ""):
         for field in _AMOUNTS:
             target[field] = copy.deepcopy(more.get(field))
@@ -132,9 +152,11 @@ def merge(parts, total, unread=(), spent=()):
               "documents": [], "uncertain": []}
     why, why_after, settled = [], [], []
     carry = []  # 上一段从第一页开始的单（可能延续到这一段）：(合并后的序号, 单号)
+    seen = {}  # 合并后的序号 → 这张单的明细已经读到第几页（读它的那次读法实际看到的末页）
     for index, (first, last, outcome) in enumerate(parts):
         read = outcome["read"]
-        starts = _starts(read, first, outcome.get("call_last") or last)  # 按这次读法实际看到的页算起始页
+        span = outcome.get("call_last") or last
+        starts = _starts(read, first, span)  # 按这次读法实际看到的页算起始页
         cut = parts[index + 1][0] if index + 1 < len(parts) else last + 1  # 着落之后的页上的单不算（下一段重读或标出）
         top = max((start for start in starts if start < cut), default=first)  # 本段最后一张留下的单的起始页：可能延续到下一段
         mapping, opened = {}, []
@@ -144,7 +166,8 @@ def merge(parts, total, unread=(), spent=()):
                 continue
             joined = next((at for at, number in carry if start == first and _number(doc) and number == _number(doc)), None)
             if joined is not None:
-                _continue(merged["documents"][joined], doc)
+                _continue(merged["documents"][joined], doc, seen.get(joined, 0), first)
+                seen[joined] = max(seen.get(joined, 0), span)
                 mapping[local] = joined
                 if start == top:
                     opened.append((joined, _number(doc)))  # 还可能接着延续到再下一段
@@ -152,6 +175,7 @@ def merge(parts, total, unread=(), spent=()):
             doc = copy.deepcopy(doc)
             doc["page"] = start
             mapping[local] = len(merged["documents"])
+            seen[mapping[local]] = span
             merged["documents"].append(doc)
             if start == top:
                 opened.append((mapping[local], _number(doc)))
