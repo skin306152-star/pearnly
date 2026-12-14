@@ -711,7 +711,7 @@ function PlaceMenu({ readers, members, locked, disabled, removable, onToggle, on
   );
 }
 
-function LinkAction({ link, deviceState = "", onConnect, onDownload, disabled }: {
+export function LinkAction({ link, deviceState = "", onConnect, onDownload, disabled }: {
   link: Link; deviceState?: string; onConnect: (o?: { replace?: number; rejoin?: boolean }) => void; onDownload: () => void;
   disabled: boolean;
 }) {

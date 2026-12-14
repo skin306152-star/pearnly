@@ -1584,6 +1584,23 @@ assert.doesNotMatch(plain, /aria-label="More"/);
         self.assertEqual(desktop.count(
             'if (found.status === "exists") return setLink(options.switchSite ? { kind: "failed", message: "" } : { kind: "idle" });'), 2)
 
+    def test_the_welcome_says_which_site_this_computer_is_connected_to(self):
+        """12-14：电脑连着别的站点时，只在设置 → 连接 深处有「改连」不够。欢迎处（下载桌面版横幅下面）写「此电脑连接的是 …」
+        加「改连 本站」，点了以后的结局同设置页那一行（LinkAction），再点照旧带 switchSite；只看本产品通道（useOtherSite = otherSite）。"""
+        banner = read("components/site-banner.tsx")
+        self.assertIn("{st.connectedTo(site)}", banner)
+        self.assertIn("connectComputer(api, { ...options, switchSite: true })", banner)
+        self.assertIn('link.kind === "idle" || link.kind === "other_site"', banner)
+        self.assertIn("<LinkAction link={link} onConnect={connect}", banner)
+        self.assertIn("<InstallBanner />\n      {/* 桌面端里这台电脑连着别的站点：写出来并给「改连」（12-14） */}\n      <SiteBanner />",
+                      read("assistant.tsx"))
+        self.assertIn('site: state && "members" in state ? otherSite(state, product) : ""', read("lib/desktop.ts"))
+        self.assertIn("export function LinkAction(", read("components/settings.tsx"))
+        i18n = read("i18n.ts")
+        for text in ("`此电脑连接的是 ${site}`", "`This computer is connected to ${site}`",
+                     "`คอมพิวเตอร์นี้เชื่อมต่อกับ ${site}`", "`このパソコンは ${site} に接続しています`"):
+            self.assertIn(text, i18n)
+
     def test_batch_6_review_fixes_in_the_task_pages(self):
         """第 6 批审查：表单不写「跟随公司当年账套」（只在列表，第 9 条）；推往的账套写成「账套名：张数」用分号隔开（第 10 条）；
         Desk 列表结果列也列推往的账套、Desk 表单按账套提示「CC 桌面版需更新」（第 11 条）；列表与补回的下拉项带读文件夹的电脑名

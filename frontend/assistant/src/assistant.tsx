@@ -70,6 +70,7 @@ import { Settings } from "@/components/settings";
 import { ResultsContext, ResultsPanel, useResultFiles } from "@/components/results-panel";
 import { type PanelMode, SessionPanel, useFiledCompany } from "@/components/session-panel";
 import { InstallBanner, InstallMenuItem, InstallProvider } from "@/components/install-prompt";
+import { SiteBanner } from "@/components/site-banner";
 import { Shortcut } from "@/components/shortcut";
 import { AppShortcuts } from "@/components/app-shortcuts";
 import { MobileShell } from "@/components/mobile-shell";
@@ -195,6 +196,8 @@ function Welcome() {
     <div className="flex flex-col items-center gap-(--cc-welcome-gap)">
       {/* 在哪儿打开就引导装到哪儿（电脑下载桌面版、手机装成应用），关掉后不再出现 */}
       <InstallBanner />
+      {/* 桌面端里这台电脑连着别的站点：写出来并给「改连」（12-14） */}
+      <SiteBanner />
       <div className="aui-thread-welcome-root cc-enter -mb-(--cc-space-8) flex flex-col items-center justify-center gap-(--cc-space-8) px-(--cc-space-16) text-center md:flex-row md:gap-(--cc-space-12)">
         {/* 胖橘右上方举着泡泡：图的上沿就是泡泡顶，文字对着整只猫居中 */}
         {/* 问候语换了（名字取回、换了时段）再播一次小动画（上一次没播完就不打断） */}
