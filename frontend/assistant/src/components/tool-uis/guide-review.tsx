@@ -21,10 +21,11 @@ import { ask, co, guide, op, run as runWords, t } from "@/i18n";
 import { businessName } from "@/lib/business";
 import type { GuideAct } from "@/lib/guide-act";
 import { fileUrl } from "@/lib/managed-agents/api";
+import { readingText } from "@/lib/managed-agents/progress";
 import {
   canEdit, cancelGuide, cellValue, confirmGuide, type DocMark, type DocRow, editGuide, followGuide, type GuideDocResult, type GuideDocReview,
   type GuideResult, type GuideReview as FormReviewData, type GuideReviewTable, type GuideTableRow, type GuideUploads, type GuideView, HEAD_FIELDS, isDocResult, isDocReview,
-  LINE_FIELDS, refusedText, reopenGuide, subsAnswered,
+  LINE_FIELDS, refusedText, reopenGuide, retryInsteadOfWrite, subsAnswered, viewGuide,
 } from "@/lib/guide-run";
 import { ChangeList } from "./approval-bar";
 import { CardFrame, type FrameButton } from "./card-frame";
@@ -51,6 +52,14 @@ function decideButtons({ view, act }: Props, ready: boolean, seen?: string, labe
   const confirm = () => act((now) => confirmGuide(now.run, now.version, seen === undefined ? undefined : docSeen(now) ?? seen));
   const cancel = () => act((now) => cancelGuide(now.run, true));   // 卡上点「拒绝」：这几张这次不入账（可在结束的卡上撤回）
   const allow = view.consent === "allow";
+  if (retryInsteadOfWrite(view)) {
+    // 有单在等电脑 / 读账套而此刻一张都写不了：不留一个灰着的「写入」，给「重试」马上再取（卡片本来也会隔一会儿自己再取）
+    const retry = () => act((now) => viewGuide(now.run));
+    return [
+      { slot: "cc-guide-cancel", label: t("deny"), onClick: cancel },
+      { slot: "cc-guide-retry", label: t("retry"), primary: true, onClick: retry },
+    ];
+  }
   return [
     { slot: "cc-guide-cancel", label: t("deny"), onClick: cancel },
     { slot: "cc-guide-confirm", label: label ?? (allow ? t("allow") : t("recordNow")), primary: true, disabled: !ready, onClick: confirm },
@@ -400,18 +409,26 @@ export const GuideReview: FC<Props & { head?: ReactNode }> = (props) => {
 
 // ── 识别中（documents ②）─────────────────────────────────────────────────────────────────────────────
 
-/** 交了文件、还在识别：一行真数（已识别 / 共几份），识别不了的那份写原因。 */
+/** 交了文件、还在识别：一行真数。在读的多页文件写读到第几页（同代录上传卡片，`readingText`；几份同时在读按页数相加），
+ *  交了几份、还在读时后面带已读完 / 共几份；识别完只写识别出几张票（不带份数）；全都没识别成的不写「已识别 0 张」。
+ *  识别不了的那份写原因。 */
 export const GuideUploadsLine: FC<{ uploads: GuideUploads }> = ({ uploads }) => {
   const total = uploads.files.length;
-  const done = uploads.files.filter((file) => file.state !== "reading").length;
+  const done = uploads.files.filter((file) => file.state !== "reading" && file.state !== "queued").length;
   const failed = uploads.files.filter((file) => file.state === "failed");
+  const paged = uploads.files.filter((file) => file.state === "reading" && (file.page_count ?? 0) > 0);
+  const pages = paged.reduce((sum, file) => sum + (file.page_count ?? 0), 0);
+  const read = paged.reduce((sum, file) => sum + Math.min(file.pages_done ?? 0, file.page_count ?? 0), 0);
+  const counted = uploads.files.every((file) => file.state !== "done" || typeof file.documents === "number");
+  const tickets = uploads.files.reduce((sum, file) => sum + (file.state === "done" ? file.documents ?? 0 : 0), 0);
   return (
     <div data-slot="cc-guide-uploads" className="cc-guide-body flex min-w-0 flex-col gap-(--cc-space-4)">
-      <div className="flex items-center gap-(--cc-space-8)">
+      {uploads.wait || failed.length < total ? <div className="flex items-center gap-(--cc-space-8)">
         {uploads.wait ? <Spinner /> : null}
-        <span>{uploads.wait ? runWords.reading : runWords.read(done - failed.length)}</span>
-        <span className="tabular-nums">{done}/{total}</span>
-      </div>
+        <span>{uploads.wait ? readingText(read, pages) : runWords.read(counted ? tickets : done - failed.length)}</span>
+        {/* 读完份数 / 共几份只在几份还在读时带（读完后挂在「已识别 n 张」后面会被读成票数，12-14 一份 25 张显示「已识别 1 张 1/1」） */}
+        {uploads.wait && total > 1 ? <span className="tabular-nums">{done}/{total}</span> : null}
+      </div> : null}
       {failed.map((file) => (
         <p key={file.batch} className="cc-askq-desc" data-batch={file.batch}>{file.reason_text || op.doc.notDone}</p>
       ))}

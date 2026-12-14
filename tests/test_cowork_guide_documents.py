@@ -15,6 +15,7 @@ import json
 import sys
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,6 +72,14 @@ import pearnly_core.assistant as _assistant  # noqa: E402
 _assistant.files = sys.modules["pearnly_core.assistant.files"]
 _assistant.sessions = sys.modules["pearnly_core.assistant.sessions"]
 sys.modules["pearnly_core.express_operator"].uploads = sys.modules["pearnly_core.express_operator.uploads"]
+# 上传状态的形状判法是纯函数（`shapes.guide_progress`）：用真的
+import importlib.util as _util  # noqa: E402
+_shapes_spec = _util.spec_from_file_location("pearnly_core.express_operator.shapes", Path(__file__).resolve().parents[1]
+                                             / "apps/pearnly_core/pearnly_core/express_operator/shapes.py")
+_shapes = _util.module_from_spec(_shapes_spec)
+sys.modules["pearnly_core.express_operator.shapes"] = _shapes
+_shapes_spec.loader.exec_module(_shapes)
+sys.modules["pearnly_core.express_operator"].shapes = _shapes
 sys.modules["pearnly_cowork.assistant"].operator_source = operator_source
 sys.modules["pearnly_cowork.assistant"].tools = tools
 sys.modules["pearnly_cowork.assistant"].document_checks = document_checks
@@ -115,7 +124,7 @@ class Base(unittest.TestCase):
         storage.update_pages = self.update_pages
         operator_source.intake = self.intake
         operator_source.uploads = lambda company, period, batches: {
-            "P1": {"state": "done", "code": "", "documents": [{"doc_id": "H1"}, {"doc_id": "H2"}]}, "P2": {"state": "reading", "code": ""}}
+            "P1": {"state": "done", "code": "", "documents": [{"doc_id": "H1"}, {"doc_id": "H2"}]}, "P2": {"state": "reading", "code": "", "pages_done": 12, "page_count": 70}}
         tools.push_documents = self.push
         frappe.get_all = self.get_all
 
@@ -151,6 +160,15 @@ class Walk(Base):
         self.assertEqual(CALLS["intake"][0], ("CC-1", "F1.pdf", "F1"))
         found = G.uploads(CTX, ["P1", "P2", "PX"])
         self.assertEqual((found["doc_ids"], found["wait"]), (["H1", "H2"], True))
+        # 引导卡识别那一行的真数（12-14：70 页的文件一直「识别中 0/1」）：在读的写到第几页，读完的写识别出几张
+        self.assertEqual((found["files"][0]["documents"], found["files"][1]["pages_done"], found["files"][1]["page_count"]), (2, 12, 70))
+        # 没识别成的那份：录入工作台同一句（12-14 补验：引导卡只写「失败」）；没有词条的码不上卡
+        words = {"ocr.invalid_pdf": "无法读取该 PDF 文件。"}
+        operator_source.uploads = lambda company, period, batches: {
+            "P1": {"state": "failed", "code": "ocr.invalid_pdf"}, "P2": {"state": "failed", "code": "ocr.provider_http_error"}}
+        with mock.patch.object(G, "_", lambda text: words.get(text, text)):
+            lines = G.uploads(CTX, ["P1", "P2"])["files"]
+        self.assertEqual([line.get("reason_text") for line in lines], ["无法读取该 PDF 文件。", None])
 
     def test_files_given_in_an_operator_conversation_are_recorded_on_its_task(self):
         """P4 11-24：代录对话里经引导交的文件同资料区上传一样记进代录任务（别月的票才交得进这次代录）；直写对话不记。"""

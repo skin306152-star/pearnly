@@ -289,6 +289,27 @@ class Siblings(Base):
         self.assertEqual(made[0]["source"], intake.SOURCE_LINE)
 
 
+    def test_chat_records_list_the_split_ones_but_not_an_earlier_upload_of_the_same_file(self):
+        """12-14 拼车补验 P3：同一张图再传一次，结果卡多一行早已提交的旧票「待选择 · 已跳过」——兄弟记录只按指纹找，把以前那次上传也
+        列进来了。兄弟 = 指纹相同且收单时刻相同（拆出的随第一条）。"""
+        rows = {"LI-9": {"name": "LI-9", "file_hash": "h1", "received_at": "2026-12-14 17:00:00"},
+                "LI-10": {"name": "LI-10", "file_hash": "h1", "received_at": "2026-12-14 17:00:00"},
+                "LI-3": {"name": "LI-3", "file_hash": "h1", "received_at": "2026-12-14 16:30:00"}}
+
+        def get_all(doctype, filters=None, fields=None, pluck=None, **kwargs):
+            names = [name for name, row in rows.items()
+                     if ("name" not in filters or filters["name"][0] != "in" or name in filters["name"][1])
+                     and ("name" not in filters or filters["name"][0] != "not in" or name not in filters["name"][1])
+                     and ("file_hash" not in filters or row["file_hash"] in filters["file_hash"][1])]
+            return names if pluck else [frappe._dict(rows[name]) for name in names]
+
+        self.enterContext(patch.object(frappe, "get_all", side_effect=get_all))
+        self.db.get_value.side_effect = lambda doctype, name, field, *args, **kwargs: rows[name][field]
+        self.enterContext(patch.object(frappe, "get_doc", side_effect=lambda doctype, name: Doc(
+            name=name, status=intake.CONFIRMED if name == "LI-3" else intake.FAILED, direction="purchase", company="CO-1",
+            file_hash="h1", error="", result="{}", purchase="PD-3" if name == "LI-3" else None)))
+        self.assertEqual([row["record"] for row in intake.chat_records(["LI-9"])], ["LI-9", "LI-10"])
+
     def test_every_intake_field_is_either_shared_with_the_first_record_or_its_own(self):
         meta = json.loads((Path(intake.__file__).parents[1] / "pearnly_erp_portal" / "doctype" / "erp_line_intake"
                            / "erp_line_intake.json").read_text(encoding="utf-8"))

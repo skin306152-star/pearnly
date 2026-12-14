@@ -281,6 +281,7 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
     again = frappe.parse_json(again) if isinstance(again, str) and again else (again or [])
     if not isinstance(answers, dict) or not isinstance(groups, dict) or not isinstance(again, list):
         frappe.throw(_("Invalid request"))
+    left: list = []   # 有任务时要交而没交的 ``[{doc_id, reason}]``
     if task:
         # 「还在准备中」、月份、失效都用加锁读判（11-28 B ②）：写入计划在 CC 的事务里调这里，读视图早已建立，普通读是旧状态；
         # 加锁读整份（连单据行）拿别人刚提交的状态并锁住任务行，两路同时交单只有一路交得出去
@@ -313,11 +314,13 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
         wanted = list(dict.fromkeys(doc_ids))
         doc_ids, server_groups, listed = waiting(company, found["period"], [str(doc_id) for doc_id in again], task=task)
         doc_ids = [doc_id for doc_id in doc_ids if doc_id in set(wanted)]
+        # 要交而没交的按清单给的原因（结果不明 / 已入账）说，其余是「不在待录清单里」；交了几张时也带上（12-14 拼车补验 P4：
+        # 原来只有一张都没交时才回，结果卡上这几张只写「已跳过」）
+        reasons = {str(item.get("doc_id")): str(item.get("reason") or "") for item in listed}
+        left = [{"doc_id": doc_id, "reason": reasons.get(doc_id) or NOT_WAITING} for doc_id in wanted if doc_id not in doc_ids]
         if not doc_ids:
-            # 一张都不在待录清单里：不建空批次，按清单给的原因（结果不明 / 已入账）说，其余是「不在待录清单里」
-            reasons = {str(item.get("doc_id")): str(item.get("reason") or "") for item in listed}
-            return {"batch": str(task), "results": [], "status": NOTHING_HANDED_IN,
-                    "skipped": [{"doc_id": doc_id, "reason": reasons.get(doc_id) or NOT_WAITING} for doc_id in wanted]}
+            # 一张都不在待录清单里：不建空批次
+            return {"batch": str(task), "results": [], "status": NOTHING_HANDED_IN, "skipped": left}
         groups = {**server_groups, **{key: value for key, value in groups.items() if key in server_groups}}
     batch = {"id": str(task) if task else uuid.uuid4().hex[:12], "total": len(doc_ids), "start_at": float(start_at or 0),
              "again": [str(doc_id) for doc_id in again if str(doc_id) in doc_ids],
@@ -327,7 +330,7 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
     if task:
         tasks.attach(task, results, groups, str(computer or ""),
                      datetime.fromtimestamp(float(start_at)) if float(start_at or 0) else None)
-    return {"batch": batch["id"], "results": results}
+    return {"batch": batch["id"], "results": results, **({"skipped": left} if left else {})}
 
 
 NOTHING_HANDED_IN = "nothing_handed_in"  # 这次一张都没交出去（结构化，不再是笼统的「请求无效」）：原因逐张在 skipped 里

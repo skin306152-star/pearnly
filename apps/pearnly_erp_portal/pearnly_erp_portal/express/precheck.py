@@ -844,7 +844,23 @@ def _check(company, doc_ids) -> dict:
             documents.append({"doc_id": doc_id, "state": card.NOT_WRITABLE, "reason": contracts.DISCONNECTED})
             continue
         documents.append(document_view(doc_id, *found, stored=stored))
-    return {"company_title": title, "documents": documents}
+    return {"company_title": title, "documents": [_said(doc) for doc in documents]}
+
+
+def _said(doc):
+    """写不了的单带上单据页同一句（`pending.known_label`：写入前通用检查的码 ``low_confidence:invoice_no_missing`` 等）：共用原因表里
+    没有这些码，引导卡原来只剩「无法写入」（12-14 拼车补验 P2）。只补表里没有的码；码照留（出口、连接入口按码判），已是一句话的不动。"""
+    if not isinstance(doc, dict) or doc.get("state") != card.NOT_WRITABLE or doc.get("reason_text"):
+        return doc
+    from pearnly_core.assistant.guide import reasons
+    from pearnly_erp_portal.express import pending
+
+    reason = str(doc.get("reason") or "")
+    tail = reason.rsplit(".", 1)[-1]
+    if any(reasons.text(code) for code in (reason, tail, tail.partition(":")[0])):
+        return doc   # 共用原因表里有这个码（没有账套、期间不符……）：卡上照表那一句，不换说法
+    text = pending.known_label(reason)
+    return {**doc, "reason_text": text} if text else doc
 
 
 def given_of(answers) -> dict:

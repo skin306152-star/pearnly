@@ -307,6 +307,22 @@ class Walk(Base):
         [line] = found["uploads"]["files"]
         self.assertEqual((line["reason"], line["reason_text"]), ("not_available", "不可用"))
 
+    def test_when_nothing_was_read_the_card_goes_back_to_taking_files_with_each_reason(self):
+        # 12-14 实验栈：识别失败后卡片停在「识别中」，没有出口。交的都识别完了、一张能往下走的票都没有：回到交文件，原因照旧列，
+        # 可以换一份再交（换的那份替掉上次那几份）；还在读的照旧不收
+        ATTRS["app.uploads"] = lambda ctx, batches: {
+            "files": [{"batch": b, "state": "failed" if b == "B-F1" else "reading"} for b in batches],
+            "doc_ids": [], "wait": any(b != "B-F1" for b in batches)}
+        found = run.start("S1", "purchase")
+        found = run.answer(found["run"], {"documents": ["F1"]}, found["version"])
+        self.assertEqual(found["stage"], documents.FILES)
+        self.assertEqual([line["state"] for line in found["uploads"]["files"]], ["failed"])
+        self.assertEqual(found["card"]["questions"][0]["input"], "file")
+        found = run.answer(found["run"], {"documents": ["F2"]}, found["version"])
+        self.assertEqual(found["stage"], documents.READING)
+        self.assertEqual(json.loads(self.docs[found["run"]].documents)["batches"], ["B-F2"])
+        self.assertEqual(run.answer(found["run"], {"documents": ["F3"]}, found["version"])["outcome"], run.REFUSED)
+
     def test_a_long_list_question_shows_the_recommended_item_first_without_choosing_it(self):
         # 12-03 测试机：带搜索的大列表题（物料、科目）options 空，卡上只画「其他」，推荐的「新建」/ 推荐科目看不见
         self.items["I:1"] = [{"kind": "account", "subject": "purchase|fuel", "label": "Fuel", "options": [], "search": "accounts",
@@ -1140,6 +1156,58 @@ class ResultSaysWhyAtConfirm(unittest.TestCase):
                   "handed": {"results": [{"doc_id": "I:1", "status": "failed", "reason": "Payment not chosen yet"}]}}
         out = self.run_result(stored, [{"doc_id": "I:1", "status": "held", "reason_text": "写入前要选"}])
         self.assertEqual([(row["status"], row["reason_text"]) for row in out["rows"]], [("held", "写入前要选")])
+
+    def test_a_ticket_left_on_the_review_keeps_its_review_reason_on_the_result(self):
+        # 12-14 拼车补验 P3：复核卡上写不了的那张（「已入账」）确定后一律记成「待选择」，结果卡写「待选择 · 已跳过」
+        found = {c.NOT_WRITABLE: [{"doc_id": "I:2", "reason": "already_written", "reason_text": "已入账"}]}
+        now = {"stage": documents.REVIEW, "doc_ids": ["I:1", "I:2", "I:3"], "review_docs": ["I:1"], "held": ["I:2", "I:3"],
+               "found": found, "fill": False}
+        words = {"guide.reason.held": "待选择", "guide.reason.not_writable": "无法写入"}
+        saved = frappe._
+        frappe._ = lambda text: words.get(text, text)
+        try:
+            with mock.patch.object(documents, "stage", return_value=now), \
+                    mock.patch.object(documents, "_call", return_value={"rows": [{"doc_id": "I:1"}]}), \
+                    mock.patch.object(documents, "_judge", return_value=({}, {})), \
+                    mock.patch.object(_plan, "from_page", create=True, return_value={"status": "failed", "reason": "x"}):
+                stored = documents.confirm.__wrapped__({"review": "r"}, None, {"session": "S1", "company": "CO1"}, "c")
+        finally:
+            frappe._ = saved
+        self.assertEqual(stored["held"], [{"doc_id": "I:2", "reason": "not_writable", "reason_text": "已入账"},
+                                          {"doc_id": "I:3", "reason": "held", "reason_text": "待选择"}])
+        out = self.run_result({**stored, "status": "started"}, [])
+        self.assertEqual([(row["doc_id"], row["status"], row.get("reason_text")) for row in out["rows"]],
+                         [("I:2", "held", "已入账"), ("I:3", "held", "待选择")])
+
+    def test_proxy_entry_says_why_a_ticket_was_skipped_when_handed_in(self):
+        # 12-14 拼车补验 P4：同一张票已写进账本，代录交单跳过（handed.skipped already_entered），结果卡只写「已跳过」
+        stored = {"status": "started", "docs": ["I:1", "I:2"], "write": ["I:1", "I:2"], "held": [],
+                  "handed": {"results": [{"doc_id": "I:1", "status": "queued"}],
+                             "skipped": [{"doc_id": "I:2", "reason": "already_entered"}]}}
+        saved = frappe._
+        frappe._ = lambda text: {"guide.reason.already_entered": "已入账"}.get(text, text)
+        try:
+            with mock.patch.object(documents, "_call", return_value={"rows": [{"doc_id": "I:1", "status": "queued"},
+                                                                              {"doc_id": "I:2", "status": "held"}]}):
+                out = documents.result.__wrapped__({"result": "x"}, None, {}, stored)
+        finally:
+            frappe._ = saved
+        self.assertEqual([(row["status"], row.get("reason_text")) for row in out["rows"]], [("queued", None), ("held", "已入账")])
+
+    def test_a_product_sentence_on_an_unwritable_fact_is_what_the_card_says(self):
+        # 12-14 拼车补验 P2：缺单号（low_confidence:invoice_no_missing）共用表里没有，复核卡只剩「无法写入」；产品给的那句照用
+        saved = frappe._
+        frappe._ = lambda text: {"guide.reason.not_writable": "无法写入"}.get(text, text)
+        try:
+            groups = documents._held_reasons({c.NOT_WRITABLE: [
+                {"doc_id": "I:1", "reason": "low_confidence:invoice_no_missing", "reason_text": "部分字段无法确认"},
+                {"doc_id": "I:2", "reason": "low_confidence:invoice_no_missing"}]}, ["I:1", "I:2"])
+            lines = documents._fact_lines({c.NOT_WRITABLE: [{"doc_id": "I:1", "reason": "x_y", "reason_text": "部分字段无法确认"}]})
+        finally:
+            frappe._ = saved
+        self.assertEqual([(group["text"], group["docs"]) for group in groups], [("部分字段无法确认", ["I:1"]), ("无法写入", ["I:2"])])
+        self.assertEqual(lines, {c.NOT_WRITABLE: ["I:1 · 部分字段无法确认"]})
+        self.assertEqual(c._fact({"reason": "x_y", "reason_text": "部分字段无法确认"}, "I:1")["reason_text"], "部分字段无法确认")
 
     def test_a_single_word_reason_is_kept_and_a_code_is_not_shown(self):
         self.assertEqual(documents._said("invalid"), "invalid")

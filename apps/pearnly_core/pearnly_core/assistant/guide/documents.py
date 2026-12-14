@@ -394,7 +394,11 @@ def stage(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, 
     else:
         uploads = _call(guide_decl["uploads"], ctx, st["batches"]) or {}
         doc_ids = [str(item) for item in uploads.get("doc_ids") or () if item]
-        if uploads.get("wait") or not doc_ids:
+        if not uploads.get("wait") and not doc_ids:
+            # 交的文件都识别完了、一张能往下走的票都没有（都没识别成 / 读出来不是票据）：回到交文件，卡上照旧列每份的原因，
+            # 人可以换一份再交（12-14 实验栈：识别失败后卡片停在「识别中」，没有出口）
+            return {"stage": FILES, "uploads": uploads, "doc_ids": [], "held": [], "again": True}
+        if uploads.get("wait"):
             return {"stage": READING, "uploads": uploads, "doc_ids": doc_ids, "held": []}
     if st.get("only") is not None:
         doc_ids = [doc_id for doc_id in doc_ids if doc_id in set(st["only"])]   # 混批改投后这张卡留下的那几张
@@ -589,7 +593,7 @@ def _reasons(found: Mapping[str, Any], doc_ids: List[str], key: str, code: str) 
         doc_id = str(fact.get("doc_id") or "") if isinstance(fact, Mapping) else ""
         if doc_id not in doc_ids:
             continue
-        text = _fact_text(str(fact.get("reason") or "")) or reason_text(code)
+        text = str(fact.get("reason_text") or "") or _fact_text(str(fact.get("reason") or "")) or reason_text(code)
         if key != card_contracts.WAITING:
             act = act_of(str(fact.get("reason") or "")) if key == card_contracts.NOT_WRITABLE else ""
             group = out.setdefault((text, act), {"reason": code, "text": text, "docs": [], **({"act": act} if act else {})})
@@ -677,7 +681,8 @@ def _fact_lines(facts: Mapping[str, Any]) -> Dict[str, List[str]]:
         lines: List[str] = []
         for item in items or ():
             if isinstance(item, Mapping):
-                reason = _fact_text(str(item.get("reason") or "")) or reason_text(FACT_CODES.get(key, "held"))
+                reason = str(item.get("reason_text") or "") or _fact_text(str(item.get("reason") or "")) \
+                    or reason_text(FACT_CODES.get(key, "held"))
                 line = " · ".join(part for part in (str(item.get("ref") or item.get("doc_id") or ""), reason) if part)
             else:
                 line = str(item or "").strip()
@@ -712,6 +717,9 @@ def view(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, A
 
         out["operator"] = guide_start.card_head(ctx, now["doc_ids"], operator)
     if now["stage"] == FILES:
+        if now.get("uploads"):
+            # 交过的都没识别成：每份的原因照旧列在卡上（页面识别那一行），下面接着交文件
+            out["uploads"] = {"files": [_with_reason(item) for item in now["uploads"].get("files") or ()], "wait": False}
         out["card"] = {"version": 2, "source": "documents", "ready": False, "decided": [],
                        "questions": [{"key": FILE_KEY, "input": "file", "rule": "always", "tier": "how", "required": True,
                                       "title_key": guide_decl["opening_key"]}]}
@@ -761,7 +769,8 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
     st = state(doc)
     if FILE_KEY in given:
         files = [str(item) for item in given.get(FILE_KEY) or () if item]
-        if not files or st["batches"]:
+        if not files or (st["batches"] and not stage(guide_decl, doc, ctx).get("again")):
+            # 已交过、还在识别或已往下走的不再收；交过的都没识别成的（:func:`stage` 的 ``again``）可以换一份再交
             return {"refused": {FILE_KEY: "not offered"}}
         if not str(ctx.get("company") or "").strip():
             # 对话还没有公司（12-03 #2：从单据页返回后新对话丢了公司）：不交识别。原来产品按站点当前公司兜底，照常识别、照常扣费，
@@ -777,7 +786,8 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
             text = next((reason for reason in reasons if reason), "")
             return {"refused": {FILE_KEY: {"code": "not accepted", "text": text} if text else "not accepted"},
                     "detail": made.get("refused") or {}}
-        _save_state(doc, {**st, "files": files, "batches": list(made["batches"]),
+        kept = {key: value for key, value in st.items() if key != "refused"}   # 换一份再交：上次那几份的拒收不留
+        _save_state(doc, {**kept, "files": files, "batches": list(made["batches"]),
                           **({"refused": made["refused"]} if made.get("refused") else {})})
         return {}
     now = stage(guide_decl, doc, ctx)
@@ -871,7 +881,10 @@ def confirm(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], consent: st
     blocked = [row["doc_id"] for row in rows if row.get("blocking")]
     docs = [doc_id for doc_id in now["review_docs"] if doc_id not in blocked]
     held = [{"doc_id": doc_id, "reason": BLOCKING} for doc_id in blocked]
-    held += [{"doc_id": doc_id, "reason": "held"} for doc_id in now["held"]]
+    # 留下的按复核卡上那一行的原因记（写不了 / 结果不明 / 待选择，带已翻好的那句）：原来一律记「待选择」，写不了的（已入账、
+    # 缺单号…）在结果卡上也成了「待选择 · 已跳过」（12-14 拼车补验 P3）
+    held += [{"doc_id": doc_id, "reason": group["reason"], **({"reason_text": group["text"]} if group.get("text") else {})}
+             for group in _held_reasons(now.get("found") or {}, now["held"]) for doc_id in group["docs"]]
     held += [{"doc_id": doc_id, "reason": "waiting_for_computer"} for doc_id in now.get("waiting") or ()]
     if not docs:
         return {"status": "nothing_to_write", "docs": now["doc_ids"], "write": [], "held": held}
@@ -906,7 +919,8 @@ def result(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], stored: Mapp
     rows = {str(row.get("doc_id")): dict(row) for row in found.get("rows") or () if row.get("doc_id") in write}
     for item in stored.get("held") or ():
         rows.setdefault(str(item["doc_id"]), {"doc_id": str(item["doc_id"]), "status": "held",
-                                               "reason": str(item.get("reason") or "")})
+                                               "reason": str(item.get("reason") or ""),
+                                               **({"reason_text": str(item["reason_text"])} if item.get("reason_text") else {})})
     told = _told(stored)
     for row in rows.values():
         status, said = told.get(str(row.get("doc_id") or ""), ("", "")) \
@@ -944,7 +958,7 @@ def _said(reason: Any, text: Any = "") -> str:
 
 def _told(stored: Mapping[str, Any]) -> Dict[str, tuple]:
     """确定那一刻产品对没交出去的单说的 ``{单: (状态, 一句)}``：直写是声明 ``confirm`` 回的 ``docs``（``held`` 留下要人定 /
-    ``failed`` 提交被拒），代录是 ``hand_in`` 回的 ``results`` 里开录前就没交成的（``failed``）。交出去的（在写、已入账）不在里面。"""
+    ``failed`` 提交被拒），代录是 ``hand_in`` 回的 ``results`` 里开录前就没交成的（``failed``）与 ``skipped`` 里没交的（``held``）。交出去的（在写、已入账）不在里面。"""
     told: Dict[str, tuple] = {}
     confirmed = stored.get("confirmed") if isinstance(stored.get("confirmed"), Mapping) else {}
     for item in confirmed.get("docs") or ():
@@ -958,6 +972,13 @@ def _told(stored: Mapping[str, Any]) -> Dict[str, tuple]:
             text = _said(item.get("reason"), item.get("reason_text"))
             if text and item.get("doc_id"):
                 told[str(item["doc_id"])] = ("failed", text)
+    # 代录交单时没交的（同一张票已写进账本、结果不明、不在待录清单里…）：照「已跳过」，带交单时的原因（12-14 拼车补验 P4：
+    # 只写「已跳过」不说为什么）
+    for item in handed.get("skipped") or ():
+        if isinstance(item, Mapping) and item.get("doc_id") and str(item["doc_id"]) not in told:
+            text = _said(item.get("reason"), item.get("reason_text"))
+            if text:
+                told[str(item["doc_id"])] = ("held", text)
     return told
 
 

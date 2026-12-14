@@ -665,6 +665,17 @@ class SharedUploadStateTests(unittest.TestCase):
     def setUpClass(cls):
         cls.shapes = _load("operator_shapes_code_cc", ROOT / "apps/pearnly_core/pearnly_core/express_operator/shapes.py")
 
+    def test_the_guide_reading_line_gets_the_real_page_and_ticket_counts(self):
+        # 12-14 用户：引导卡识别 70 页的文件十来分钟一直「识别中 0/1」（按份数），录入工作台同时是「第 n/70 页」：同一来源的页数带上
+        progress = self.shapes.guide_progress
+        self.assertEqual(progress({"state": "reading", "pages_done": 12, "page_count": 70}), {"pages_done": 12, "page_count": 70})
+        self.assertEqual(progress({"state": "reading", "pages_done": 99, "page_count": 70})["pages_done"], 70)
+        self.assertEqual(progress({"state": "reading", "pages_done": 0, "page_count": 1}), {})     # 单页没有逐页进度
+        self.assertEqual(progress({"state": "reading", "pages_done": 0, "page_count": 0}), {})     # 没有页数（ERP 整份读）
+        self.assertEqual(progress({"state": "queued", "page_count": 70}), {})
+        self.assertEqual(progress({"state": "done", "page_count": 70, "documents": [{}, {}, {}]}), {"documents": 3})
+        self.assertEqual(progress(None), {})
+
     def test_erp_intake_states_match_the_cowork_card(self):
         work = self.shapes.work_state
         self.assertEqual(work("queued", "queued"), {"state": "queued", "pages_done": 0, "page_count": 0, "code": ""})
@@ -1016,8 +1027,11 @@ class StartTakesTheWholeListTests(Base):
 
     def test_a_task_hands_in_only_documents_still_waiting_on_the_whole_list(self):
         # 计划里有、开始前已不在待录清单里的（期间被移到不入账等）不交
-        api.hand_in("CO-1", self.task, ["D001", "D007", "D200"])
+        out = api.hand_in("CO-1", self.task, ["D001", "D007", "D200"])
         self.assertEqual(self.submitted[-1][1], ["D001"])
+        # 没交的两张带原因（12-14 拼车补验 P4：原来只在一张都没交时才回，结果卡上只写「已跳过」）
+        self.assertEqual(sorted(item["doc_id"] for item in out["skipped"]), ["D007", "D200"])
+        self.assertTrue(all(item["reason"] for item in out["skipped"]))
 
     def test_an_expired_task_is_not_handed_in(self):
         # B04：已失效的代录任务（7 天没动作 / 新任务已含同一张票）交单服务端拒，一张都不交

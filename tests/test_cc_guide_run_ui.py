@@ -37,7 +37,7 @@ import assert from "node:assert/strict";
 import { answeredOk, firstPosition, initialValue, isClosed, isWaiting, splitTotal, toSend, WAIT_TRIES, waitDelay,
   type GuideQuestion } from "@/lib/guide-run";
 import { menuOf, businessName, useBusiness } from "@/lib/business";
-import { guidePlacement, READING_TRIES } from "@/lib/guide-run";
+import { guidePlacement, READING_TRIES, retryInsteadOfWrite, waitsOnPerson, waitTries } from "@/lib/guide-run";
 import { NEAR_BOTTOM_PX, NearBottom, revealTop } from "@/lib/follow-scroll";
 
 const q = (input: string, extra: Partial<GuideQuestion> = {}): GuideQuestion =>
@@ -168,6 +168,23 @@ const reviewing = { run: "R", business: "purchase", status: "reviewing", version
 assert.equal(isWaiting({ ...reviewing, review: { rows: [], held: [], seen: "", ready: false, wait: true } } as any), true);
 assert.equal(isWaiting({ ...reviewing, review: { rows: [], held: [], seen: "", ready: false } } as any), false);
 assert.equal(READING_TRIES > WAIT_TRIES, true);
+// 要人处理的等待（CC 桌面版不在线读不了科目表，12-14 实验栈）：不转圈，但悄悄隔 30 秒再取、按长的那档，电脑上线后卡片自己变可写
+const offline = { rows: [], held: [], seen: "", ready: false, waiting: [{ reason: "waiting_for_computer", text: "CC 桌面版不在线", docs: ["D1"], wait: false }] };
+assert.equal(isWaiting({ ...reviewing, review: offline } as any), false);
+assert.equal(waitsOnPerson({ ...reviewing, review: offline } as any), true);
+assert.equal(waitTries({ ...reviewing, review: offline } as any), READING_TRIES);
+assert.equal(waitsOnPerson({ ...reviewing, review: { ...offline, waiting: [] } } as any), false);
+assert.equal(waitsOnPerson({ ...reviewing, status: "cancelled", review: offline } as any), false);
+// 有单在等电脑而一张都写不了（12-14 用户：「都不是重试按钮，且无法点击」）：主按钮换成能点的「重试」，不留灰着的「写入」
+assert.equal(retryInsteadOfWrite({ ...reviewing, review: offline } as any), true);
+assert.equal(retryInsteadOfWrite({ ...reviewing, review: { ...offline, ready: true } } as any), false);   // 有能写的照常「写入」
+assert.equal(retryInsteadOfWrite({ ...reviewing, review: { ...offline, waiting: [] } } as any), false);
+// 结果卡上排着、等人把电脑打开才写的行：同样悄悄再取，写完卡片自己变「已入账」
+assert.equal(waitsOnPerson({ ...reviewing, status: "done", result: { status: "started", wait: false, rows: [{ doc_id: "D1", status: "queued", wait: false }] } } as any), true);
+assert.equal(waitsOnPerson({ ...reviewing, status: "done", result: { status: "started", wait: false, rows: [{ doc_id: "D1", status: "entered" }] } } as any), false);
+// 识别中（多页文件读十来分钟）也按长的那档，不在页数还在涨时就停取
+assert.equal(waitTries({ ...reviewing, uploads: { wait: true, files: [] } } as any), READING_TRIES);
+assert.equal(waitTries({ ...reviewing, card: { questions: [q("amounts", { wait: true })], decided: [], ready: false } } as any), WAIT_TRIES);
 assert.equal(businessName("recon"), "对账");
 assert.equal(businessName("collection"), "Collection");
 assert.equal(businessName("unknown_biz"), "unknown_biz");
@@ -377,6 +394,12 @@ assert.match(reading, /data-slot="cc-guide-uploads"/);
 const asking = await html("purchase-asking", async (n) => { await t.view(n); return t.view(n); });
 assert.match(asking, /data-slot="cc-guide-card"/);                    // 第 1 期那张卡
 const review = await html("purchase-review");
+// 一张都写不了、有单在等电脑（CC 桌面版不在线读不了科目表）：主按钮是能点的「重试」，没有灰着的「写入」
+const offlineReview = await html("purchase-review", async (_n, v) => ({ ...v, review: { ...v.review, ready: false,
+  waiting: [{ reason: "waiting_for_computer", text: "CC 桌面版不在线", docs: ["I:1"], wait: false }] } }));
+assert.match(offlineReview, /data-slot="cc-guide-retry"/);
+assert.doesNotMatch(offlineReview, /data-slot="cc-guide-confirm"/);
+assert.doesNotMatch(offlineReview, /data-slot="cc-guide-retry"[^>]*disabled/);
 assert.match(review, /data-source="documents"/);
 assert.match(review, /data-blocking="true"/);
 assert.match(review, /data-mark="number"/);
@@ -397,6 +420,22 @@ assert.match(whtHtml, /data-slot="cc-guide-issue"/);
 assert.match(whtHtml, /<select[^>]*data-field="form"/);                 // 选项类的格是原生下拉
 const formReview = await html("review");
 assert.match(formReview, /data-slot="cc-guide-back"[^>]*data-step="invoices"/);
+// 识别那一行用真数（12-14 用户：70 页的文件十来分钟一直「识别中 0/1」）：多页文件写读到第几页（同代录上传卡片那句），
+// 还没读完一页只写共几页；识别完写识别出几张票，不按份数
+const { GuideUploadsLine } = await import("@/components/tool-uis/guide-review");
+const { run: words } = await import("@/i18n");
+const line = (uploads: any) => renderToStaticMarkup(createElement(GuideUploadsLine, { uploads })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+assert.equal(line({ wait: true, files: [{ batch: "B1", state: "reading", pages_done: 12, page_count: 70 }] }), words.readingPages(12, 70));
+assert.equal(line({ wait: true, files: [{ batch: "B1", state: "reading", pages_done: 0, page_count: 70 }] }), words.readingTotal(70));
+assert.equal(line({ wait: true, files: [{ batch: "B1", state: "reading" }] }), words.reading);
+assert.equal(line({ wait: true, files: [{ batch: "B1", state: "reading", pages_done: 5, page_count: 10 }, { batch: "B2", state: "done", documents: 3 }] }),
+             `${words.readingPages(5, 10)} 1/2`);
+assert.equal(line({ wait: false, files: [{ batch: "B1", state: "done", documents: 4 }] }), words.read(4));
+// 一份 25 页读出 25 张：「已识别 25 张」，不带「1/1」（12-14 实验栈：显示成「已识别 1 张 1/1」）
+assert.equal(line({ wait: false, files: [{ batch: "B1", state: "done", documents: 25 }] }), words.read(25));
+assert.equal(line({ wait: false, files: [{ batch: "B1", state: "done", documents: 2 }, { batch: "B2", state: "done", documents: 3 }] }), words.read(5));
+// 全都没识别成（12-14 实验栈识别失败后卡停在「识别中」）：只列原因，不写「已识别 0 张」；卡回到交文件（服务端 stage files）
+assert.equal(line({ wait: false, files: [{ batch: "B1", state: "failed", reason_text: "读不了这份文件" }] }), "读不了这份文件");
 console.log(JSON.stringify({ allow: allow.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(), review: review.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 400) }));
 (globalThis as any).done();
 """
@@ -433,6 +472,15 @@ class GuideRunBehaviourTests(unittest.TestCase):
 
 
 class GuideRunSourceTests(unittest.TestCase):
+    def test_a_card_that_stopped_polling_while_still_waiting_offers_retry(self):
+        # 12-14 主会话：题的选项在读、识别中这类等待取满次数后，不留一个不转也不能点的卡——给「重试」，与复核卡的「重试」同一机制
+        card = read("components/tool-uis/guide-run-card.tsx")
+        self.assertIn("gaveUp && isWaiting(view) && !retryInsteadOfWrite(view)", card)
+        self.assertIn('slot: "cc-guide-retry", label: t("retry")', card)
+        self.assertIn("tries.current = 0; setGaveUp(false); load();", card)
+        # 回到窗口时还在等的卡再取一次、次数从头算
+        self.assertIn('document.addEventListener("visibilitychange", back)', card)
+
     def test_only_standard_parts_and_tokens(self):
         for rel in ("components/tool-uis/guide-run-card.tsx", "components/tool-uis/guide-review.tsx", "components/tool-uis/guide-inputs.tsx",
                     "components/business-icon.tsx"):

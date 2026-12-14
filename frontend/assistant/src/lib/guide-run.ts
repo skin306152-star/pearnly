@@ -85,7 +85,12 @@ export type GuideDocReview = {
   waiting?: DocReason[]; wait?: boolean;
   /** 先填票面（手工新建、修改单据）：确定后出判定卡，再回复核写入 */ fill?: boolean;
 };
-export type GuideUploads = { files: { batch: string; state: "reading" | "done" | "failed" | string; reason?: string; reason_text?: string }[]; wait: boolean };
+export type GuideUploads = {
+  files: { batch: string; state: "reading" | "done" | "failed" | string; reason?: string; reason_text?: string;
+    /** 在读的多页文件：读到第几页 / 共几页（服务端真数，同代录上传卡片；没有逐页进度的不带） */ pages_done?: number; page_count?: number;
+    /** 识别完的：识别出几张票 */ documents?: number }[];
+  wait: boolean;
+};
 export type GuideDocResult = {
   /** 整次没办成的原因句（写入计划没建成时服务端给，`guide.reasons`） */
   status: string; wait?: boolean; reason_text?: string;
@@ -218,6 +223,23 @@ export function waitDelay(attempt: number): number {
 export const isWaiting = (view: GuideView | null) =>
   !!view && !isClosed(view) && (!!view.card?.wait || !!view.card?.questions.some((q) => q.wait) || !!view.result?.wait || !!view.uploads?.wait ||
     (isDocReview(view.review) && !!view.review.wait));
+
+/** 复核卡上有要人处理才会好的等待（电脑没开、够不到账套……，服务端 ``review.waiting`` 里不带 wait 的那组）：不转圈，
+ *  但卡片隔一会儿悄悄再取一次（30 秒一次，最多 READING_TRIES 次），人把电脑打开、读到账套后卡片自己换成能写的那一版，不用重传
+ *  （12-14 实验栈：「CC 桌面版不在线，无法读取此账套的科目表」，写入灰着，原来要切走再切回才会变）。 */
+export const waitsOnPerson = (view: GuideView | null) =>
+  !!view && !isClosed(view) && ((isDocReview(view.review) && !view.review.wait && (view.review.waiting ?? []).length > 0) ||
+    // 结果卡上排着、要人处理才会写的行（电脑没开…，服务端带 wait: false）：电脑上线后写完，卡片同样自己换成「已入账」
+    (isDocResult(view.result) && !view.result.wait && view.result.rows.some((row) => row.status === "queued" && row.wait === false)));
+
+/** 复核卡上有单在等（读账套、电脑没开……）而此刻一张都写不了：主按钮不灰着，改成「重试」——点了马上再取一次（服务端取卡时
+ *  按此刻的电脑与账套状态重判，电脑上线了会接着读科目表），不重传、不重新识别（12-14 用户：「都不是重试按钮，且无法点击」）。 */
+export const retryInsteadOfWrite = (view: GuideView) =>
+  isDocReview(view.review) && !view.review.ready && (view.review.waiting ?? []).length > 0;
+
+/** 再取的次数上限：识别中（多页文件读十来分钟）、复核里等读账套、等人处理都按长的那档；其余按 WAIT_TRIES。 */
+export const waitTries = (view: GuideView | null) =>
+  !!view?.uploads?.wait || (isDocReview(view?.review) && (!!view.review.wait || waitsOnPerson(view))) ? READING_TRIES : WAIT_TRIES;
 
 /** 一开始停在哪一题：有退回的停在第一道退回的题，否则第一道。 */
 export function firstPosition(questions: readonly GuideQuestion[], returned: GuideReturned | undefined): number {

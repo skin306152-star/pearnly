@@ -180,6 +180,7 @@ def intake(ctx, file_ids) -> dict:
 def uploads(ctx, batches) -> dict:
     """这几份识别到哪了（只读，同代录资料区）：每份的状态与识别出的票（``I:<记录>``，一个文件几张票各一条）；
     还有在读的回 ``wait``。识别出的票只列还等着提交的（已提交的另由结果读）。"""
+    from pearnly_core.express_operator import shapes
     from pearnly_erp_portal.express import operator
 
     names = [str(batch) for batch in batches or () if batch]
@@ -191,7 +192,8 @@ def uploads(ctx, batches) -> dict:
             files.append({"batch": batch, "state": FAILED, "reason": NOT_AVAILABLE})
             continue
         files.append({"batch": batch, "state": state["state"], **({"reason": state["code"]} if state.get("code") else {}),
-                      **({"reason_text": state["message"]} if state.get("message") else {})})
+                      **({"reason_text": state["message"]} if state.get("message") else {}),
+                      **shapes.guide_progress(state)})   # 识别出几张（这条识别没有逐页进度，不带页数）
         if state["state"] in ("queued", "reading"):
             wait = True
         for document in state.get("documents") or ():
@@ -302,7 +304,12 @@ def edit(ctx, doc_id, field, value) -> dict:
         if column != "description" and card.amount(value) is card.NOT_A_NUMBER:
             # 数量 / 单价不是数字：不存（收单记录按网页同一算法算合计，存进去取卡、确定都会出错；12-04 真机 E9 填 abc）
             return {"refused": BLOCKING}
+        computed = bool(chat_intake.totals(doc, result))
         lines[int(index)][column] = card._text(value)
+        if computed and column != "description" and not chat_intake.totals(doc, result):
+            # 网页同一算法算不出（数量 0 / 负数等）：不存（12-14 拼车补验 P1：数量改成 0 存进去，之后取卡、确定、改都「值无效」，
+            # 卡刷新后整张消失、改不回）
+            return {"refused": BLOCKING}
         if column == "description":
             _relined(doc, result, "named", int(index))
     doc.result = json.dumps(result, ensure_ascii=False, default=str)

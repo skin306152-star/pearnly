@@ -27,7 +27,7 @@ import { shownError } from "@/lib/frappe";
 import type { AmountRow } from "@/lib/guide-inputs";
 import {
   answerGuide, answeredOk, cancelGuide, rerouteGuide, refusedText, restoreGuide, firstPosition, type GuideDecided, type GuideOption, type GuideQuestion, type GuideView, initialValue, isClosed, isEmpty,
-  isDocReview, isWaiting, READING_TRIES, searchGuide, splitTotal, toSend, viewGuide, WAIT_TRIES, waitDelay,
+  isDocReview, isWaiting, retryInsteadOfWrite, searchGuide, splitTotal, toSend, viewGuide, waitDelay, waitsOnPerson, waitTries,
 } from "@/lib/guide-run";
 import { createGuideActs, type GuideAct, type GuideActs } from "@/lib/guide-act";
 import type { GuideRun } from "@/lib/managed-agents/reducer";
@@ -354,6 +354,8 @@ export const GuideRunView: FC<{
     const title = documents ? operatorTitle(view) : null;
     return (
       <Frame view={view} head={title} headBody={title ? <GuideOperatorHead view={view} busy={busy} act={act} /> : null}>
+        {/* 交过的都没识别成、回到交文件（服务端 stage files 带 uploads）：每份的原因照旧列着，下面换一份再交 */}
+        {documents && view.uploads ? <GuideUploadsLine uploads={view.uploads} /> : null}
         <Asking key={`${view.run}:${view.version}`} view={view} sessionId={sessionId} busy={busy} failure={failure} act={act} decidedOpen={decidedOpen} polling={polling} />
       </Frame>
     );
@@ -389,17 +391,32 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null }> = ({ 
   }, [run.run]);
   useEffect(load, [load, run.version]);
   useEffect(() => {
-    // 复核里等电脑读账套：读科目表要几分钟，取的次数放宽（读完卡片自己转出题，不用切走再切回）
-    const cap = view?.review && isDocReview(view.review) && view.review.wait ? READING_TRIES : WAIT_TRIES;
-    if (!isWaiting(view)) return;
+    // 识别中、复核里等电脑读账套、等人把电脑打开：取的次数放宽（`waitTries`，读完 / 电脑上线后卡片自己换，不用切走再切回、不用重传）
+    const cap = waitTries(view);
+    const person = waitsOnPerson(view);
+    if (!isWaiting(view) && !person) return;
     if (tries.current >= cap) {
+      // 取满次数还在等：报一条（转圈本身不当卡死报，见 lib/stall-report.ts），卡上给「重试」
+      if (!gaveUp && isWaiting(view)) reportCaught(new Error(`CC wait_gave_up: ${view?.stage ?? view?.status ?? ""}`), "wait_gave_up");
       setGaveUp(true);
       return;
     }
-    const timer = window.setTimeout(() => { tries.current += 1; load(); }, waitDelay(tries.current));
+    const timer = window.setTimeout(() => { tries.current += 1; load(); }, person ? 30000 : waitDelay(tries.current));
     return () => window.clearTimeout(timer);
   }, [view, load]);
   useEffect(() => { tries.current = 0; setGaveUp(false); }, [view?.version, view?.status]);
+  // 回到这个窗口（切回来、电脑从睡眠醒来）：还在等的卡再取一次、次数从头算（取的次数用完后人回来看时不停在旧的那一版）
+  useEffect(() => {
+    const back = () => {
+      if (document.visibilityState !== "visible" || !(isWaiting(view) || waitsOnPerson(view))) return;
+      tries.current = 0;
+      setGaveUp(false);
+      load();
+    };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", back);
+    return () => { document.removeEventListener("visibilitychange", back); window.removeEventListener("focus", back); };
+  }, [view, load]);
   // 本页记的运行状态跟上（菜单在引导开着时不出，推送断开时也按卡上这一版判）
   useEffect(() => { if (view && sessionId) noteRunView(sessionId, view); }, [view, sessionId]);
   const act: Act = useMemo(() => (call, options) => {
@@ -423,9 +440,15 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null }> = ({ 
   useRevealStep(frame, view, acted);
   if (!view) return null;
   return (
-    <div ref={frame} data-slot="cc-guide-run-step" className="empty:hidden">
+    <div ref={frame} data-slot="cc-guide-run-step" className="empty:hidden" data-cc-wait={isWaiting(view) && !gaveUp ? "polling" : undefined}>
       <GuideDrafts.Provider value={drafts}>
         <GuideRunView view={view} sessionId={sessionId} busy={busy} failure={failure} act={act} polling={isWaiting(view) && !gaveUp} />
+        {/* 取满次数还在等（题的选项在读、识别中、结果在写……）：不留一个不转也不能点的卡，给「重试」马上再取、次数从头算
+            （复核卡自己的主按钮已是「重试」的不重复给；12-14 主会话：与「重试」同一机制） */}
+        {gaveUp && isWaiting(view) && !retryInsteadOfWrite(view) ? (
+          <CardFoot busy={busy} buttons={[{ slot: "cc-guide-retry", label: t("retry"), primary: true,
+            onClick: () => { tries.current = 0; setGaveUp(false); load(); } }]} />
+        ) : null}
       </GuideDrafts.Provider>
     </div>
   );

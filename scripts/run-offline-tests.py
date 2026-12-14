@@ -104,6 +104,7 @@ IMAGE = [
     "tests/test_cowork_input_runtime.py",
     "tests/test_cowork_intake_preview.py",
     "tests/test_cowork_invoice_checks.py",
+    "tests/test_cowork_guide_resend.py",
     "tests/test_cowork_invoice_grouping.py",
     "tests/test_cowork_invoice_results.py",
     "tests/test_cowork_invoice_schema.py",

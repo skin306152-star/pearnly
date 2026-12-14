@@ -1013,10 +1013,15 @@ def chat_records(names) -> list:
     wanted = [str(name) for name in names or () if name][:50]
     rows = frappe.get_all(DOCTYPE, filters={"name": ["in", wanted or [""]], "sent_by": user, "source": SOURCE_CC},
                           pluck="name", limit_page_length=50)
-    hashes = {frappe.db.get_value(DOCTYPE, name, "file_hash") for name in rows}
-    siblings = frappe.get_all(DOCTYPE, filters={"file_hash": ["in", [h for h in hashes if h] or [""]], "sent_by": user,
-                                                "source": SOURCE_CC, "name": ["not in", rows or [""]]},
-                              pluck="name", limit_page_length=200) if hashes else []
+    # 同一文件拆出的兄弟记录：指纹相同、且收单时刻相同（:data:`SIBLING_SHARED` 随第一条）。只按指纹找会把这个人以前交过的同一份
+    # 文件（另一次上传，早已提交）也当成这次的票列进来（12-14 拼车补验 P3：同图再传，结果卡多一行旧票「待选择 · 已跳过」）
+    keys = {(row.file_hash, row.received_at) for row in frappe.get_all(  # loop-query: 一次一组（最多 50 条）
+        DOCTYPE, filters={"name": ["in", rows or [""]]}, fields=["file_hash", "received_at"], limit_page_length=50) if row.file_hash}
+    siblings = [row.name for row in frappe.get_all(
+        DOCTYPE, filters={"file_hash": ["in", sorted({key[0] for key in keys}) or [""]], "sent_by": user, "source": SOURCE_CC,
+                          "name": ["not in", rows or [""]]},
+        fields=["name", "file_hash", "received_at"], limit_page_length=200)
+        if (row.file_hash, row.received_at) in keys] if keys else []
     out = []
     for name in rows + siblings:
         doc = frappe.get_doc(DOCTYPE, name)
