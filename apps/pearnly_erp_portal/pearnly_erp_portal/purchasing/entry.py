@@ -208,6 +208,9 @@ def post(payload, *, request_id, name=None, amended_from=None, finalize=None, al
             result = _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate, pick_party)
             if finalize:
                 finalize(result)
+            if pick_party:
+                # 人在栏里选的档：几个档时记成这张票的答案（写账规则不认单上挂的码，12-14）
+                express_push.remember_picked_party("Purchase Document", result["name"])
             express_push.queue("Purchase Document", result["name"])  # 接了 Express 的站点：提交后交给事务所的账本
             frappe.db.commit()
             return result

@@ -105,15 +105,18 @@ class EverySourceAtOnce(unittest.TestCase):
         self.assertEqual([row["code"] for row in party[0]["options"]], ["C-1", "C-2"])
         self.assertEqual(party[0]["current"], "")
 
-    def test_this_documents_answer_and_the_erp_document_party_are_the_only_ways(self):
+    def test_this_documents_answer_and_a_party_picked_in_the_form_are_the_only_ways(self):
         own = C.party_document_subject(sale(), "sales")
         self.assertEqual(C.resolve(sale(), direction="sales", posting_kind="service", config=CONFIG,
                                    remembered={"party": {own: "C-2"}})["applied"]["party"], "C-2")
-        self.assertEqual(C.resolve(sale(party_code="C-1"), direction="sales", posting_kind="service", config=CONFIG,
-                                   remembered={})["applied"]["party"], "C-1")
-        # ERP 单上挂的码不在这几个档里：不认，照样出题
-        self.assertNotIn("party", C.resolve(sale(party_code="C-3"), direction="sales", posting_kind="service",
-                                            config=CONFIG, remembered={})["applied"])
+        # 提交前的表单里人在客户栏刚选的（``party_picked``）：就是这张票的答案
+        self.assertEqual(C.resolve(sale(party_code="C-1", party_picked=True), direction="sales", posting_kind="service",
+                                   config=CONFIG, remembered={})["applied"]["party"], "C-1")
+        # 存下的单上挂着的码（上线前的旧单可能是旧规则挂的）：不认，照样出题（12-14 主会话）
+        for fields in (sale(party_code="C-1"), sale(party_code="C-3", party_picked=True)):
+            result = C.resolve(fields, direction="sales", posting_kind="service", config=CONFIG, remembered={})
+            self.assertNotIn("party", result["applied"])
+            self.assertIn("party", [item["kind"] for item in result["needed"]])
 
 
 class SimilarNameOtherTax(unittest.TestCase):

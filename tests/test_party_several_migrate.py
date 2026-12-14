@@ -1,0 +1,135 @@
+"""同税号几个对方档上线时的旧单（12-14 主会话：旧单不能按旧规则 / 旧码静默写，分不出是不是人选的一律重新问）。
+
+要 Frappe 运行环境（生产候选离线道里跑，不连站点；库读写全用替身）：
+- Cowork `push.native.service.withdraw_several`：这份账套还没写的推送记录里，对方是几个档税号的——排队中的撤回（转 cancelled、
+  票上清回没推），正在写的记撤回中；别的税号、别的账套、结果不明的不动。
+- ERP `express.push.remember_picked_party`：网页表单提交时人在栏里选的档，几个档时记成这张票自己的答案；一个档时不记。
+- ERP `express.push.requeue_several`：已交进队列还没领走的单，对方几个档时撤掉那件、标回排队中重新准备；正在写的不动。
+
+    env/bin/python tests/test_party_several_migrate.py
+"""
+import json
+import pathlib
+import sys
+import types
+import unittest
+from unittest import mock
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+for path in (ROOT / "apps/pearnly_core", ROOT / "apps/pearnly_cowork", ROOT / "apps/pearnly_erp_portal"):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
+
+try:
+    import frappe  # noqa: F401
+    from pearnly_cowork.push.native import service as native
+    from pearnly_erp_portal.express import push as erp_push
+except ImportError as error:  # pragma: no cover - 只在 bench 环境里跑
+    raise unittest.SkipTest(f"needs the Frappe bench environment: {error}")
+
+from pearnly_core.express_rules.push import choices as C  # noqa: E402
+
+TAX, ONE = "0100000000001", "0100000000002"
+CONFIG = {"reported_customers": [{"code": "C-1", "tax_id": TAX}, {"code": "C-2", "tax_id": TAX},
+                                 {"code": "C-3", "tax_id": ONE}]}
+
+
+class Row(dict):
+    __getattr__ = dict.get
+
+    def __setattr__(self, key, value):
+        self[key] = value
+
+
+def record(name, status, tax, account="SET1", unknown=0):
+    payload = {"direction": "sales", "customer": {"code": "C-1", "tax_id": tax}}
+    return Row(name=name, status=status, account_key=account, payload_json=json.dumps(payload), result_unknown=unknown)
+
+
+class CoworkWithdraw(unittest.TestCase):
+    def test_unwritten_records_of_several_records_are_withdrawn(self):
+        rows = [record("p1", "pending", TAX), record("p2", "leased", TAX), record("p3", "pending", ONE),
+                record("p4", "pending", TAX, account="SET2")]
+        docs = {row.name: Row(row) for row in rows}
+        saved, withdrawn = [], []
+        with mock.patch.object(native.frappe, "db", types.SimpleNamespace(sql=mock.Mock(return_value=rows))), \
+                mock.patch.object(native, "_current", side_effect=lambda _doctype, name: docs[name]), \
+                mock.patch.object(native, "_save_record", side_effect=lambda row, _at: saved.append(row.name)), \
+                mock.patch.object(native.push_state, "withdrawn", side_effect=lambda row: withdrawn.append(row.name)):
+            self.assertEqual(native.withdraw_several("CONN", "SET1", CONFIG), 2)
+        self.assertEqual((docs["p1"].status, docs["p1"].reason), ("cancelled", native.WITHDRAWN))
+        self.assertEqual((docs["p2"].status, docs["p2"].withdraw_requested), ("leased", 1))
+        self.assertEqual(docs["p3"].status, "pending")
+        self.assertEqual(docs["p4"].status, "pending")
+        self.assertEqual((sorted(saved), withdrawn), (["p1", "p2"], ["p1"]))
+
+    def test_nothing_without_several_records(self):
+        db = types.SimpleNamespace(sql=mock.Mock())
+        with mock.patch.object(native.frappe, "db", db):
+            self.assertEqual(native.withdraw_several("CONN", "SET1", {"reported_customers": CONFIG["reported_customers"][2:]}), 0)
+        db.sql.assert_not_called()
+
+
+def erp_document(code, tax=TAX):
+    return {"direction": "sales", "number": "INV-1", "ref": "R@1", "date": "2026-12-14", "currency": "THB",
+            "company": {"tax_id": "0100000000009", "branch": "00000"},
+            "party": {"code": code, "name": "Sample Mart", "tax_id": tax, "branch": "00000"},
+            "paid": False, "has_vat": False, "subtotal": "100.00", "vat": "0.00", "total": "100.00",
+            "items": [{"name": "x", "code": "", "unit": "", "qty": "1", "price": "100", "amount": "100.00", "loccod": "",
+                       "stock": False}]}
+
+
+class ErpPickedAndRequeued(unittest.TestCase):
+    def patched(self, several, doc, job_status="queued"):
+        values = {("company",): "CO"}
+
+        def get_value(doctype, name, fields=None, *args, **kwargs):
+            if doctype == erp_push.SALES and fields == "company":
+                return "CO"
+            if doctype == erp_push.SALES:
+                return Row(company="CO", ledger_job="JOB-1")
+            if fields == "status":
+                return job_status
+            return values.get((fields,))
+
+        return [mock.patch.object(erp_push.frappe, "db", types.SimpleNamespace(get_value=mock.Mock(side_effect=get_value))),
+                mock.patch.object(erp_push, "enabled", return_value=True),
+                mock.patch.object(erp_push, "document", return_value=doc),
+                mock.patch("pearnly_erp_portal.masters.selection.several_by_tax", return_value=several)]
+
+    def run_with(self, patches, fn):
+        for patch in patches:
+            patch.start()
+        try:
+            return fn()
+        finally:
+            for patch in reversed(patches):
+                patch.stop()
+
+    def test_the_party_picked_in_the_form_is_remembered_for_this_document_only_when_several(self):
+        doc = erp_document("C-1")
+        with mock.patch.object(erp_push.choices, "remember") as remember:
+            self.assertTrue(self.run_with(self.patched(True, doc), lambda: erp_push.remember_picked_party(erp_push.SALES, "S1")))
+            fields = erp_push.contracts.pages(erp_push.contracts.checked(doc))[0]["fields"]
+            remember.assert_called_once_with("CO", "party", C.party_document_subject(fields, "sales"), "C-1", "Sample Mart")
+        with mock.patch.object(erp_push.choices, "remember") as remember:
+            self.assertFalse(self.run_with(self.patched(False, doc), lambda: erp_push.remember_picked_party(erp_push.SALES, "S1")))
+            remember.assert_not_called()
+
+    def test_a_queued_job_of_several_records_is_cancelled_and_prepared_again(self):
+        with mock.patch.object(erp_push.jobs, "cancel") as cancel, mock.patch.object(erp_push, "_set") as set_state:
+            self.assertTrue(self.run_with(self.patched(True, erp_document("C-1")),
+                                          lambda: erp_push.requeue_several(erp_push.SALES, "S1")))
+            cancel.assert_called_once_with("JOB-1", "replaced")
+            set_state.assert_called_once_with(erp_push.SALES, "S1", {"ledger_state": erp_push.contracts.QUEUED,
+                                                                     "ledger_job": None, "ledger_reason": ""})
+        with mock.patch.object(erp_push.jobs, "cancel") as cancel:
+            self.assertFalse(self.run_with(self.patched(True, erp_document("C-1"), job_status="leased"),
+                                           lambda: erp_push.requeue_several(erp_push.SALES, "S1")))
+            self.assertFalse(self.run_with(self.patched(False, erp_document("C-1")),
+                                           lambda: erp_push.requeue_several(erp_push.SALES, "S1")))
+            cancel.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

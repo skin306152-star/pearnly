@@ -45,7 +45,10 @@ PRODUCTS = [{"code": "ICE-01", "name": "น้ำแข็งแพ็ค", "kin
 def doc(**override):
     body = {"version": 1, "ref": "PUR-2026-00012@20261023101010000000", "direction": "purchase", "date": "2026-10-20",
             "number": "IV-889", "company": {"tax_id": OWN, "branch": "00012"}, "paid": False, "has_vat": True,
-            "currency": "THB", "party": {"code": "B004", "name": "BANGCHAK", "tax_id": SUPPLIER, "branch": "00000"},
+            # 同税号两个供应商档（B004 / B005）：单上的码是网页表单里人选的（``picked``，`push.form_document`）才算这张票的答案；
+            # 存下的单上挂着的码不算（12-14，旧单可能是旧规则挂的），见 `PinnedCodes`
+            "currency": "THB", "party": {"code": "B004", "name": "BANGCHAK", "tax_id": SUPPLIER, "branch": "00000",
+                                         "picked": True},
             "subtotal": "300.00", "vat": "21.00", "total": "321.00",
             "items": [{"name": "น้ำแข็งแพ็ค", "code": "ICE-01", "unit": "ถุง", "qty": "10", "price": "20", "amount": "200.00",
                        "loccod": "02", "stock": True},
@@ -384,7 +387,11 @@ class PinnedCodes(unittest.TestCase):
         result = C.resolve(fields, direction="purchase", posting_kind=None, config=config, remembered={})
         self.assertEqual(result["needed"], [])
         self.assertEqual(result["applied"]["party"], "B004")
-        ocr = {**fields, "party_code": ""}  # OCR 的票（没有 party_code）同税号两个档照旧要人选
+        stored = {key: value for key, value in fields.items() if key != "party_picked"}
+        # 存下的单上挂着的码（不是表单里刚选的）：同税号两个档时不算答案，照样问（12-14 主会话：旧单可能是旧规则挂的）
+        self.assertIn("party", [item["kind"] for item in C.resolve(stored, direction="purchase", posting_kind=None,
+                                                                    config=config, remembered={})["needed"]])
+        ocr = {**fields, "party_code": "", "party_picked": False}  # OCR 的票（没有 party_code）同税号两个档照旧要人选
         self.assertIn("party", [item["kind"] for item in C.resolve(ocr, direction="purchase", posting_kind=None,
                                                                     config=config, remembered={})["needed"]])
 
