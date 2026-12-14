@@ -205,16 +205,16 @@ function Content({
       {...props}
     >
       <LayerContext.Provider value={layer}>
-      {narrow ? (
-        <PagesContext.Provider value={pages}>
-          <div data-slot="cc-menu-page" style={{ display: open ? "none" : "contents" }}>
-            {children}
-          </div>
-          <div ref={setHost} data-slot="cc-menu-subpage" style={{ display: open ? "contents" : "none" }} />
-        </PagesContext.Provider>
-      ) : (
-        children
-      )}
+        {narrow ? (
+          <PagesContext.Provider value={pages}>
+            <div data-slot="cc-menu-page" style={{ display: open ? "none" : "contents" }}>
+              {children}
+            </div>
+            <div ref={setHost} data-slot="cc-menu-subpage" style={{ display: open ? "contents" : "none" }} />
+          </PagesContext.Provider>
+        ) : (
+          children
+        )}
       </LayerContext.Provider>
     </Radix.Content>
   );

@@ -50,7 +50,8 @@ def _devices(user: str) -> dict:
 
 
 def seen(session_id: str, visible: bool, device: str, user: str | None = None, now: float | None = None) -> dict:
-    """页面报一次：这台设备此刻开着 ``session_id`` 这段对话、页面可见（``visible``）；隐藏 / 离开对话页报 ``visible=False``。"""
+    """页面报一次：这台设备此刻开着 ``session_id`` 这段对话、页面可见（``visible``）；隐藏报 ``visible=False``。
+    ``visible`` 只说页面看不看得见：看得见就记这台为最后在用（没开对话、``session_id`` 为空也记，12-14 F）；开着对话且看得见才算在看那段。"""
     user = user or frappe.session.user
     device = str(device or "")
     if not user or user == "Guest" or not _DEVICE.match(device):
