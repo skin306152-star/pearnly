@@ -61,6 +61,14 @@ def _option(kind: str, option: Mapping[str, Any], recommend: bool, source: str =
     return out
 
 
+def _title_key(item: Mapping[str, Any]) -> str:
+    """题目的词条：对方档按方向叫 Express 的栏名「客户编号 / 供应商编号」（12-14 用户同意），其余 ``guide.q.<类>``。"""
+    if item.get("kind") == "party":
+        return "guide.q.customer" if item.get("direction") == "sales" or str(item.get("subject") or "").startswith("sales|") \
+            else "guide.q.supplier"
+    return f"guide.q.{item['kind']}"
+
+
 def _question(item: Mapping[str, Any]) -> Dict[str, Any]:
     tier = tier_of(item)
     recommend = tier == HOW
@@ -70,7 +78,7 @@ def _question(item: Mapping[str, Any]) -> Dict[str, Any]:
         order = {str(option.get("code") or ""): index for index, option in enumerate(item.get("options") or ())}
         options.sort(key=lambda option: order.get(option["code"], 0))
     question = {"key": item["key"], "kind": item["kind"], "group": item["group"], "tier": tier,
-                "title_key": item.get("title_key") or f"guide.q.{item['kind']}", "title_params": {"label": c.shown_label(item),
+                "title_key": item.get("title_key") or _title_key(item), "title_params": {"label": c.shown_label(item),
                                                                        "count": len(item.get("docs") or ())},
                 "docs": list(item.get("docs") or ()), "count": len(item.get("docs") or ()),
                 "options": options, "preselected": item.get("value") or "" if recommend else "",

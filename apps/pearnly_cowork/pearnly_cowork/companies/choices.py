@@ -119,6 +119,7 @@ def merge_express(rows, connection, years) -> list:
         merged[(row["kind"], group)] = {
             "key": encode("express", connection, row["kind"], group), "source": "express", "kind": row["kind"],
             "_tax": tax_in(row["subject"]),
+            **({"direction": str(row["subject"]).split("|")[0]} if row["kind"] == "party" else {}),
             "subject_label": subject_name(row["kind"], row["subject"], row.get("label")),
             "value": row.get("value") or "", "editable": row["kind"] in EDITABLE,
             "year_label": years.get((connection, str(row.get("account_set") or "").casefold()), ""),

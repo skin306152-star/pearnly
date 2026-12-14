@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
 from pearnly_core.write_precheck import contracts as c  # noqa: E402
 from pearnly_core.write_precheck import line_ask as ask  # noqa: E402
 
-TEXTS = {"guide.q.payment": "付款方式", "guide.q.party": "对方", "guide.q.account_set": "账套", "guide.q.location": "仓库",
+TEXTS = {"guide.q.payment": "付款方式", "guide.q.party": "对方", "guide.q.supplier": "供应商编号", "guide.q.customer": "客户编号", "guide.q.account_set": "账套", "guide.q.location": "仓库",
          "guide.q.cost_basis": "出库成本", "guide.option.payment.cash": "现金", "guide.option.payment.credit": "赊账",
          "guide.line.search": "输入名称或编码查找", "Cancel": "取消", "This option is no longer current": "此选项已失效",
          "No match for “{0}”": "没有找到「{0}」", "Too many matches; type a few more letters to narrow it down": "结果过多",
@@ -219,7 +219,7 @@ class Answer(Fixture):
     def test_tap_records_then_next_question_then_finished(self):
         backend = Backend({"d1": [PAY, {**PARTY, "value": "S01", "value_label": "ABC Co", "source": c.RULE}]})
         first = self.start(backend)["messages"][0]
-        self.assertEqual(first["text"].splitlines()[1], "对方")
+        self.assertEqual(first["text"].splitlines()[1], "供应商编号")  # 对方档题目照 Express 栏名（12-14）
         second = self.tap(backend, first, 0)["messages"][0]
         self.assertEqual(backend.records[-1], ("C1", ["d1"], [{"key": PARTY_KEY, "value": "S01"}]))
         self.assertEqual(second["text"].splitlines()[1], "付款方式")
@@ -253,7 +253,7 @@ class Answer(Fixture):
         self.start(backend)
         out = self.type(backend, "zzz")
         self.assertEqual(out["messages"][0]["text"], "没有找到「zzz」")
-        self.assertEqual(out["messages"][1]["text"].splitlines()[1], "对方")
+        self.assertEqual(out["messages"][1]["text"].splitlines()[1], "供应商编号")  # 对方档题目照 Express 栏名（12-14）
         self.assertEqual(backend.records, [])
 
     def test_unrelated_text_does_not_move_on(self):
@@ -358,7 +358,7 @@ class Queue(Fixture):
         self.assertEqual(backend.records[-1][1], ["d1"])  # 只记给当前这张
         self.assertEqual([b["ref"] for b in out["finished"]], ["I-1"])
         self.assertEqual(out["status"], ask.ASKING)
-        self.assertEqual(out["messages"][0]["text"].splitlines()[:2], ["DEF · INV-2", "对方"])
+        self.assertEqual(out["messages"][0]["text"].splitlines()[:2], ["DEF · INV-2", "供应商编号"])
         self.assertEqual(self.tap(backend, first, 1)["status"], ask.STALE)  # 前一张的按钮不会答到这一张
 
     def test_ticket_without_questions_is_finished_at_once_while_asking(self):

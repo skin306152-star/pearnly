@@ -576,6 +576,7 @@ Custom Fields,ฟิลด์ที่กำหนดเอง
 Custom fields,ช่องที่กำหนดเอง
 Custom fields saved,บันทึกช่องที่กำหนดเองแล้ว
 Customer,ลูกค้า
+Customer Code,รหัสลูกค้า
 Customer type,ประเภทลูกค้า
 Cyan,ฟ้า
 Daily,ทุกวัน
@@ -1780,6 +1781,7 @@ Suggested,ที่แนะนำ
 Summary,สรุป
 Summary Json,ข้อมูลสรุป
 Summary table import,นำเข้าตารางสรุป
+Supplier Code,รหัสผู้จำหน่าย
 Supplier type,ประเภทผู้จำหน่าย
 Surcharge,เงินเพิ่ม
 Suspected misreading on these VAT report pages; lines not agreeing with the ledger: {0}. Check against the original.,หน้ารายงานภาษีขายต่อไปนี้สงสัยว่าอ่านผิด จำนวนรายการที่ไม่ตรงกับบัญชีแยกประเภท: {0} กรุณาตรวจสอบกับต้นฉบับ
@@ -2423,6 +2425,7 @@ cowork.choice.cash,ซื้อเงินสด
 cowork.choice.cash_basis,เกณฑ์เงินสด
 cowork.choice.claim,ใช้สิทธิ์ภาษีซื้อ
 cowork.choice.credit,ซื้อเงินเชื่อ
+cowork.choice.customer,รหัสลูกค้า
 cowork.choice.department,แผนก
 cowork.choice.expense,ไม่ใช้สิทธิ์ภาษีซื้อ บันทึกเป็นค่าใช้จ่าย
 cowork.choice.expenseLine,บันทึกเป็นค่าใช้จ่าย
@@ -2435,6 +2438,7 @@ cowork.choice.payment,วิธีชำระเงิน
 cowork.choice.receipt,บัญชีรับเงิน
 cowork.choice.service_vat,ภาษีซื้อของสินค้าบริการ
 cowork.choice.subject_missing,ไม่ได้ระบุรายการที่ต้องจดจำ
+cowork.choice.supplier,รหัสผู้จำหน่าย
 cowork.choice.task_default,รายการนี้กำหนดโดยการจัดการเริ่มต้นของงานตามกำหนดเวลา กรุณาแก้ไขในงานตามกำหนดเวลา
 cowork.choice.title,เลือกครั้งเดียวสำหรับชุดบัญชีนี้
 cowork.choice.vat,จำนวนภาษีตามเอกสาร

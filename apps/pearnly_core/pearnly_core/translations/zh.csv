@@ -240,6 +240,7 @@ Current account,当前账号
 Current billing: pay as you go.,当前按量计费。
 Current password,当前密码
 Current plan,当前套餐
+Customer Code,客户编号
 Customer Match,客户匹配
 Customer Name,客户名
 Customer master data,客户基础资料
@@ -849,6 +850,7 @@ Suggested from past entries,按往来记录建议
 Summary,摘要
 Supplier,供应商
 Supplier / customer,供应商 / 客户
+Supplier Code,供应商编号
 Supplier Tax ID,供应商税号
 Supplier name,供应商名称
 Suppliers,供应商
@@ -1246,6 +1248,7 @@ guide.q.business_mismatch,{count} 张票面是{label}
 guide.q.cash_account,收付款科目
 guide.q.cost_basis,出库成本
 guide.q.current_book,账套
+guide.q.customer,客户编号
 guide.q.department,部门
 guide.q.detail,明细
 guide.q.direction,业务类型
@@ -1271,6 +1274,7 @@ guide.q.receipt,收款科目
 guide.q.refund,销货退回科目
 guide.q.service_vat,服务税口径
 guide.q.stock_group,存货科目组
+guide.q.supplier,供应商编号
 guide.q.unit,单位
 guide.q.vat,进项税
 guide.q.vat_registered,增值税登记户

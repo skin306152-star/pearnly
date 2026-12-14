@@ -27,7 +27,7 @@ from pearnly_core.write_precheck import contracts as c  # noqa: E402
 from pearnly_core.write_precheck import line_ask  # noqa: E402
 from pearnly_cowork.line import ask, cards, flow, handlers, items, save  # noqa: E402
 
-TEXTS = {"guide.q.account_set": "Account set", "guide.q.payment": "Payment", "guide.q.party": "Counterparty", "guide.q.current_book": "Account set",
+TEXTS = {"guide.q.account_set": "Account set", "guide.q.payment": "Payment", "guide.q.party": "Counterparty", "guide.q.supplier": "Supplier Code", "guide.q.customer": "Customer Code", "guide.q.current_book": "Account set",
          "guide.option.payment.cash": "Cash", "guide.option.payment.credit": "Credit"}
 BOOK = {"kind": "current_book", "subject": "K1|K2", "label": "",
         "options": [{"code": "K1", "name": "69EXP · TEST"}, {"code": "K2", "name": "69EXP · TEST2"}]}
