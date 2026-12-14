@@ -175,7 +175,7 @@ class Render(Fixture):
     def test_search_question_offers_the_preselected_value_and_the_prompt(self):
         backend = Backend({"d1": [{**PARTY, "value": "S01", "value_label": "ABC Co", "source": c.HISTORY}]})
         message = self.start(backend)["messages"][0]
-        self.assertEqual(labels(message), ["ABC Co", "取消"])
+        self.assertEqual(labels(message), ["S01 · ABC Co", "取消"])  # 对方档照 Express 的「代码 · 名称」（12-14）
         self.assertIn("输入名称或编码查找", message["text"])
 
     def test_search_question_preselected_new_shows_the_new_word_not_the_code(self):
