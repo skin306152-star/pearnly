@@ -5,7 +5,7 @@ from frappe import _
 
 from pearnly_core.desk import list_filters
 from pearnly_erp_portal.access import guard, listing
-from pearnly_erp_portal.masters import contracts, tax_ids
+from pearnly_erp_portal.masters import contracts, link_search, tax_ids
 
 DOCTYPE = "ERP Customer"
 NAME_REQUIRED = "A customer needs a name"
@@ -42,13 +42,13 @@ def create_customer(**fields) -> dict:
     return {"name": doc.name}
 
 
-# 列表按页取（接了 Express 的公司客户动辄几万，一次取全会把页面卡死，10-25 testerp 7.4 万）
-SEARCH_FIELDS = ("customer_name", "short_name", "tax_id", "express_code", "contact_phone")
+# 列表按页取（接了 Express 的公司客户动辄几万，一次取全会把页面卡死，10-25 testerp 7.4 万）。
+# 搜索框认的字段同全部客户搜索框（`masters.search_rules`，S3 12-14：原来少记录号、分店号、联系人、邮箱，电话不认去横线、不拆多词）
 SORT_FIELDS = {field: field for field in ("customer_name", "party_type", "tax_id", "contact_phone", "address", "is_active")}
 
 
 def _filters(q, include_inactive):
-    return ([] if include_inactive else [["is_active", "=", 1]]), listing.search_or(q, SEARCH_FIELDS)
+    return ([] if include_inactive else [["is_active", "=", 1]]), link_search.or_filters(DOCTYPE, str(q or "").strip()[:140])
 
 
 def list_customers(*, q=None, include_inactive=False, limit=50, start=0, sort_by=None, sort_order=None) -> list[dict]:

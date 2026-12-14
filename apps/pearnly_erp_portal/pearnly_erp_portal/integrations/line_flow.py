@@ -306,7 +306,7 @@ def search(line_user_id, user, text, reply_token) -> bool:
         payload[{"company": "company", "party": "party"}[step]] = exact
         payload.pop("offered", None)
         # 打税号 / 编号直接命中：下一问的第一行是选中的那家（点按钮的有按钮字可看，打字的没有，11-15 真机）
-        _next(line_user_id, user, payload, reply_token, note=next((label for key, label, _codes in rows if key == exact), ""))
+        _next(line_user_id, user, payload, reply_token, note=next((row[1] for row in rows if row[0] == exact), ""))
         return True
     if not found:
         # 没找到：照这一步原来的问法与按钮再问一次（供应商 / 客户那几个最近用过的按钮还在，验收 10-24）
@@ -341,13 +341,13 @@ def find(step, payload, user, text):
 def match(rows, text):
     """LINE 里按打的字找一项（选公司、供应商 / 客户、仓库；收款选公司同一份，`line_collection._type_company`）。
 
-    ``rows`` 是 ``[(值, 名称, [编号…])]``。编号（税号、公司编号、账套目录名 / 账套键、Express 编码、仓库编码）整串相同
+    ``rows`` 是 ``[(值, 名称, [编号…])]``，可带第 4 项 ``[其余可搜的值…]``（只认模糊命中，不当整串编号）。编号（税号、公司编号、账套目录名 / 账套键、Express 编码、仓库编码）整串相同
     （不分大小写；13 位数字按税号比）就是准确命中；否则按词找：名称或任一编号去掉公司类型词、空白、标点后不分大小写包含
     每个词（几个词时每个词都要有），名称命中的排在只靠编号命中的前面，名称相同 / 开头相同的再往前（11-15 真机：按税号、
     按账套目录名找不到泰文名的公司）。"""
     wanted = str(text or "").strip()
     digits = re.sub(r"\D", "", wanted)
-    exact = [(key, label) for key, label, codes in rows
+    exact = [(key, label) for key, label, codes, *_others in rows
              if any(code and (code.casefold() == wanted.casefold() or (len(digits) == 13 and code == digits)) for code in codes)]
     if len(exact) == 1:
         return exact[0][0], []
@@ -357,10 +357,10 @@ def match(rows, text):
     if not any(words):
         return None, []
     hits = []
-    for key, label, codes in rows:
+    for key, label, codes, *others in rows:
         name = _fold(label)
         by_name = all(word in name for word in words)
-        folded = [_fold(code) for code in codes if code]
+        folded = [_fold(code) for code in [*codes, *(others[0] if others else ())] if code]
         if by_name or all(any(word in code for code in folded) for word in words):
             hits.append(((not by_name, name != _fold(wanted), not name.startswith(words[0]), len(name)), key, label))
     hits.sort(key=lambda item: item[0])
@@ -413,7 +413,13 @@ def _searchable(step, payload, user, text):
 
     master = "ERP Supplier" if payload["direction"] == "purchase" else "ERP Customer"
     rows = link_search.rows(master, payload["company"], text, limit=200, filters={"is_active": 1})
-    return [(row.name, label, [row.express_code or "", row.tax_id or ""]) for row, label in zip(rows, party_labels(rows))]
+    # 第 4 项：其余可搜的列（电话、简称、分店、联系人、邮箱……，`search_rules`）只用来认模糊命中，不当整串编号直接选上
+    # （S3 12-14：库里按电话 / 简称找到的几条原来在 :func:`match` 里又被筛掉，只剩名称、编码、税号认得）
+    from pearnly_erp_portal.masters import search_rules
+
+    others = [column for column in search_rules.fields(master) if column not in (search_rules.TITLES[master], "express_code", "tax_id")]
+    return [(row.name, label, [row.express_code or "", row.tax_id or ""], [str(row.get(column) or "") for column in others])
+            for row, label in zip(rows, party_labels(rows))]
 
 
 def short_name(label) -> str:

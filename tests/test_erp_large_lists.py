@@ -16,7 +16,10 @@ class PagedLists(unittest.TestCase):
                 return [{"total": 3}]  # 计数在数据库里数（list_filters.count 的 COUNT 聚合）
             return ["N1", "N2", "N3"] if kwargs.get("pluck") else [{"name": "N1"}]
 
+        searched = lambda doctype, text: [["searched", doctype, text]] if text else None  # noqa: E731（同一份搜索字段：`link_search.or_filters`）
         patches = [mock.patch.object(module.frappe, "get_list", side_effect=get_list), mock.patch.object(module.guard, "require")]
+        if hasattr(module, "link_search"):
+            patches.append(mock.patch.object(module.link_search, "or_filters", side_effect=searched))
         for patcher in patches:
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -29,7 +32,8 @@ class PagedLists(unittest.TestCase):
         customers.list_customers(q="0105", include_inactive=1, start=50, limit=20, sort_by="tax_id", sort_order="desc")
         _, kwargs = calls[-1]
         self.assertEqual((kwargs["limit_start"], kwargs["limit_page_length"], kwargs["order_by"]), (50, 20, "tax_id desc"))
-        self.assertEqual([f[0] for f in kwargs["or_filters"]], list(customers.SEARCH_FIELDS))  # 名称 / 简称 / 税号 / 编码 / 电话任一
+        # 搜索字段同全部客户搜索框（`link_search.or_filters` ← `search_rules`，S3 12-14）
+        self.assertEqual(kwargs["or_filters"], [["searched", "ERP Customer", "0105"]])
         self.assertEqual(kwargs["filters"], [])
         customers.list_customers(sort_by="customer_name; drop table", sort_order="asc")
         self.assertEqual(calls[-1][1]["order_by"], "customer_name asc")  # 不在白名单：回默认顺序
@@ -43,7 +47,7 @@ class PagedLists(unittest.TestCase):
 
         calls = self.capture(suppliers)
         suppliers.list_suppliers(q="ก-002", start=0, limit=20)
-        self.assertEqual([f[0] for f in calls[-1][1]["or_filters"]], list(suppliers.SEARCH_FIELDS))
+        self.assertEqual(calls[-1][1]["or_filters"], [["searched", "ERP Supplier", "ก-002"]])
         self.assertEqual(calls[-1][1]["limit_page_length"], 20)
         self.assertEqual(suppliers.count_suppliers(q="ก-002"), 3)
 

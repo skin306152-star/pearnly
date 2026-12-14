@@ -290,15 +290,11 @@ def _book_customers(company):
 
 
 def _hit(row, text) -> bool:
-    """同选择框的找法（`masters.link_search`）：名称、编码、税号、电话（不论横线），不分大小写包含，几个词都要有。"""
+    """账套读回的客户：编码、名称、核心名、税号、分店号、电话（不论横线），几个词都要有（`search_rules.ledger_party_matches`，
+    待处理 / 代录选账套对方同一份；S3 12-14 补分店号）。"""
     from pearnly_erp_portal.masters import search_rules
 
-    words = str(text or "").casefold().split()
-    if not words:
-        return True
-    hay = " ".join((row.get("name") or "", row.get("core") or "", row.get("code") or "", row.get("tax_id") or "")).casefold()
-    phone = search_rules.phone_digits(row.get("phone") or "")
-    return all(word in hay or (search_rules.phone_digits(word) and search_rules.phone_digits(word) in phone) for word in words)
+    return search_rules.ledger_party_matches(row, text)
 
 
 def _customers_by_invoice(company, text, start, limit) -> dict:
