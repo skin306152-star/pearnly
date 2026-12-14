@@ -1049,6 +1049,44 @@ class ResultReasons(unittest.TestCase):
         self.assertEqual(out["reason_text"], "未找到")
 
 
+class ResultSaysWhyAtConfirm(unittest.TestCase):
+    """12-14 线上实测 A / B：确定时产品说了这一张为什么没交（提交被拒「单位未定义」、开录前留下），结果卡事后按记录现状重推，
+    提交回滚后推不出、或推成别的（「未选付款方式」、只写「已跳过」）。结果卡以确定那一刻的原因为准；交出去的照产品现状。"""
+
+    def run_result(self, stored, rows):
+        words = {"guide.reason.held": "待选择", "guide.reason.payment_undecided": ""}
+        saved = frappe._
+        frappe._ = lambda text: words.get(text, text)
+        try:
+            with mock.patch.object(documents, "_call", return_value={"rows": rows}):
+                return documents.result.__wrapped__({"result": "x"}, None, {}, stored)
+        finally:
+            frappe._ = saved
+
+    def test_direct_write_uses_the_reason_given_at_confirm(self):
+        stored = {"status": "started", "docs": ["I:1", "I:2", "I:3"], "write": ["I:1", "I:2", "I:3"], "held": [],
+                  "confirmed": {"docs": [{"doc_id": "I:1", "status": "failed", "reason_text": "单位「รีม」未定义"},
+                                         {"doc_id": "I:2", "status": "queued", "document": "PO-2"},
+                                         {"doc_id": "I:3", "status": "held", "reason": "payment_undecided",
+                                          "reason_text": "未选付款方式"}]}}
+        rows = [{"doc_id": "I:1", "status": "held", "reason_text": "未选付款方式"},
+                {"doc_id": "I:2", "status": "failed", "reason_text": "账本拒收"},
+                {"doc_id": "I:3", "status": "held", "reason_text": "未选付款方式"}]
+        out = self.run_result(stored, rows)
+        self.assertEqual([(row["doc_id"], row["status"], row.get("reason_text")) for row in out["rows"]],
+                         [("I:1", "failed", "单位「รีม」未定义"), ("I:2", "failed", "账本拒收"), ("I:3", "held", "未选付款方式")])
+
+    def test_proxy_entry_uses_the_reason_of_a_ticket_not_handed_in(self):
+        stored = {"status": "started", "docs": ["I:1", "I:2"], "write": ["I:1", "I:2"], "held": [],
+                  "handed": {"results": [{"doc_id": "I:1", "status": "failed", "reason": "Unit is not defined"},
+                                         {"doc_id": "I:2", "status": "failed", "reason": "odd_code"}]}}
+        rows = [{"doc_id": "I:1", "status": "held"}, {"doc_id": "I:2", "status": "held"}]
+        out = self.run_result(stored, rows)
+        # 原因码表里没有的不把码上卡（同 ResultReasons）
+        self.assertEqual([(row["status"], row.get("reason_text")) for row in out["rows"]],
+                         [("failed", "Unit is not defined"), ("held", None)])
+
+
 class FactLines(unittest.TestCase):
     """12-04 拼车 O2：问账套那张卡上同时有一张「没有账套」写不了的单——服务端把判定的事实对象 {doc_id, reason, ref, party} 原样放进
     card.facts，页面把对象当文字渲染、整页崩（React #31）。约定（`lib/guide-run.ts`）是「带原因的那句、已翻译」：拼成「单号 · 原因」。"""

@@ -862,21 +862,31 @@ def settle_payment(company, name, record=None) -> bool:
     只按票面判出的预选（采购按到期日、否则「已付、现金」）没点过不算，这一张留下要人定（卡上没点过的预选不生效，主会话 11-16）。"""
     import json
 
-    from pearnly_erp_portal.express import choices
     from pearnly_erp_portal.integrations import intake as chat_intake
 
     record = record or frappe.db.get_value(chat_intake.DOCTYPE, name, ["line_choices", "result", "direction"], as_dict=True)
     chosen = json.loads(record.line_choices or "null") or {}
     if chosen.get("payment_decided"):
         return True
-    value = choices.chosen(company, PAYMENT_KIND, payment_subject(record.direction, json.loads(record.result or "{}")))
-    if value != UNPAID and value not in _methods(record.direction):
+    value = remembered_payment(company, record)
+    if not value:
         return False
     # 写回前加锁重读选择：卡上别的答案可能刚提交，在当前值上并（MariaDB 关了快照隔离，11-23）
     chosen = json.loads(frappe.db.get_value(chat_intake.DOCTYPE, name, "line_choices", for_update=True) or "null") or {}
     frappe.db.set_value(chat_intake.DOCTYPE, name, {**_payment_values(record.direction, value),
                                                      "line_choices": json.dumps({**chosen, "payment_decided": True})})
     return True
+
+
+def remembered_payment(company, record) -> str:
+    """这条收单记录的对方按公司记住的付款（点过一次的「已付哪种方式 / 未付」）；没记住、记的值已不可选回空。纯读：引导结果卡说
+    「为什么留下」与提交前的 :func:`settle_payment` 同一个判法（记住的算已定）。"""
+    import json
+
+    from pearnly_erp_portal.express import choices
+
+    value = choices.chosen(company, PAYMENT_KIND, payment_subject(record.direction, json.loads(record.result or "{}")))
+    return value if value == UNPAID or value in _methods(record.direction) else ""
 
 
 def _payment_values(direction, value) -> dict:

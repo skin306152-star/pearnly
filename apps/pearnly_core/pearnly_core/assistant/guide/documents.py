@@ -896,8 +896,17 @@ def result(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], stored: Mapp
     for item in stored.get("held") or ():
         rows.setdefault(str(item["doc_id"]), {"doc_id": str(item["doc_id"]), "status": "held",
                                                "reason": str(item.get("reason") or "")})
+    told = _told(stored)
     for row in rows.values():
-        if not row.get("reason_text") and row.get("reason"):
+        status, said = told.get(str(row.get("doc_id") or ""), ("", "")) if row.get("status") == "held" else ("", "")
+        if said:
+            # 确定那一刻产品说的原因（提交被网页同一个入账函数拒了、开录前留下……）：结果是事后按记录现状重推的，提交回滚后推不出
+            # 真正的原因（12-14 线上实测：单位不符被拒，卡上却写「未选付款方式」或只写「已跳过」），以确定时那一句为准；
+            # 被拒的是「未完成」（同代录块的失败），要人选的才是「已跳过」
+            row["reason_text"] = said
+            if status == "failed":
+                row["status"] = "failed"
+        elif not row.get("reason_text") and row.get("reason"):
             text = reason_text(str(row["reason"]))
             if text:
                 row["reason_text"] = text
@@ -906,6 +915,37 @@ def result(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], stored: Mapp
     # 写入计划没建成（确定时 ``reason``）：整次的原因也带上，页面在逐张那几行上面显示
     text = reason_text(str(stored.get("reason") or "")) if stored.get("reason") else ""
     return {**out, "reason_text": text} if text else out
+
+
+_CODE = re.compile(r"[a-z][a-z0-9_.:-]*")
+
+
+def _said(reason: Any, text: Any = "") -> str:
+    """产品给的一句原因：有 ``reason_text`` 照用；``reason`` 是原因码的按表翻（表里没有回空，不把码上卡），已是一句话的照用。"""
+    text = str(text or "").strip()
+    if text:
+        return text
+    reason = str(reason or "").strip()
+    return reason_text(reason) if _CODE.fullmatch(reason) else reason
+
+
+def _told(stored: Mapping[str, Any]) -> Dict[str, tuple]:
+    """确定那一刻产品对没交出去的单说的 ``{单: (状态, 一句)}``：直写是声明 ``confirm`` 回的 ``docs``（``held`` 留下要人定 /
+    ``failed`` 提交被拒），代录是 ``hand_in`` 回的 ``results`` 里开录前就没交成的（``failed``）。交出去的（在写、已入账）不在里面。"""
+    told: Dict[str, tuple] = {}
+    confirmed = stored.get("confirmed") if isinstance(stored.get("confirmed"), Mapping) else {}
+    for item in confirmed.get("docs") or ():
+        if isinstance(item, Mapping) and str(item.get("status") or "") not in ("queued", "entered"):
+            text = _said(item.get("reason"), item.get("reason_text"))
+            if text and item.get("doc_id"):
+                told[str(item["doc_id"])] = (str(item.get("status") or ""), text)
+    handed = stored.get("handed") if isinstance(stored.get("handed"), Mapping) else {}
+    for item in handed.get("results") or ():
+        if isinstance(item, Mapping) and str(item.get("status") or "") == "failed":
+            text = _said(item.get("reason"), item.get("reason_text"))
+            if text and item.get("doc_id"):
+                told[str(item["doc_id"])] = ("failed", text)
+    return told
 
 
 @in_conversation
