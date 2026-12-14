@@ -291,6 +291,9 @@ def _decide_party(fields, direction, config, remembered, chosen, used, applied, 
         _several_parties(fields, direction, tax, branch, name, same_tax, remembered, chosen, used, applied, needed)
         return
     value = chosen("party", subject)
+    if value and value != NEW and not same_entity_possible([row for row in rows if row.get("code") == value], tax):
+        # 记住的值（账套记忆 / 公司规则）是税号与票面不同的档（别家，12-14 真机 P8：人在相似名题里选错一次就记住了）：当没选过
+        value = ""
     if pinned and (not rows or pinned in _codes(rows)):
         # 来源已给出 Express 的对方档编码（ERP 前台从 Express 回读的主档里选的，ADR-025）：照码，不问、不记
         applied["party"] = pinned
@@ -307,6 +310,8 @@ def _decide_party(fields, direction, config, remembered, chosen, used, applied, 
                      if str(key).startswith(prefix) and str(v or "").strip()}
             if len(set(found.values())) == 1:
                 subject, value = next(iter(found.items()))
+                if value != NEW and not same_entity_possible([row for row in rows if row.get("code") == value], tax):
+                    subject, value = party_subject(direction, tax, branch, name), ""  # 同上：别家的档不认
         if value == NEW and pinned:
             # 记过「新建」、这张单的对方档已挂上电脑写成时回的码（ERP 收回执时 `push.link_party` 挂上，主档还没读回）：按这个码，不再新建
             applied["party"] = pinned

@@ -152,6 +152,20 @@ class SimilarNameOtherTax(unittest.TestCase):
         self.assertTrue(party["similar"])
         self.assertEqual(preselect.propose(party, branch="00000"), ("", "", ""))
 
+    def test_a_remembered_party_or_rule_with_another_tax_id_is_not_used(self):
+        """真机 P8 那次人选错一次，记忆里 ``…313`` 记成了 ค025（…309 的档）：记住的值、写法不同的回退、公司规则都不认别家的档。"""
+        config = self.config(("ค025", self.SIMILAR, self.OTHER))
+        for memory in ({C.party_subject("purchase", self.TAX, "00000", self.NAME): "ค025"},
+                       {C.party_subject("purchase", self.TAX, "00000", "คาร์ไฟว์ ซัพพลาย"): "ค025"}):
+            result = C.resolve(self.purchase(), direction="purchase", posting_kind="service", config=config,
+                               remembered={"party": memory})
+            self.assertEqual(result["applied"]["party"], C.NEW)
+        # 档上没有税号的照旧认（是不是同一家人已判过）
+        config = self.config(("ค026", self.SIMILAR, ""))
+        result = C.resolve(self.purchase(), direction="purchase", posting_kind="service", config=config,
+                           remembered={"party": {C.party_subject("purchase", self.TAX, "00000", self.NAME): "ค026"}})
+        self.assertEqual(result["applied"]["party"], "ค026")
+
     def test_a_tax_id_that_fails_its_check_digit_keeps_the_name_candidates(self):
         misread = "0105550000310"
         result = C.resolve(self.purchase(misread), direction="purchase", posting_kind="service",
