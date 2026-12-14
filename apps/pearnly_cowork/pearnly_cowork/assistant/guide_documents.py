@@ -109,11 +109,23 @@ def uploads(ctx, batches) -> dict:
         if state is None:
             files.append({"batch": batch, "state": FAILED, "reason": NOT_AVAILABLE})
             continue
+        said = failure_text(state.get("code")) if state["state"] == FAILED else ""
         files.append({"batch": batch, "state": state["state"], **({"reason": state["code"]} if state.get("code") else {}),
-                      **progress(state)})
+                      **({"reason_text": said} if said else {}), **progress(state)})
         wait = wait or state["state"] in ("queued", "reading")
         doc_ids.extend(document["doc_id"] for document in state.get("documents") or ())
     return {"files": files, "doc_ids": list(dict.fromkeys(doc_ids))[:DOCS_MAX], "wait": wait}
+
+
+def failure_text(code) -> str:
+    """没识别成的那份：录入工作台同一句（`intake-upload.js` 的 ``code_text``：``intake.error.<码>``，再按码本身的词条，例如
+    ``ocr.invalid_pdf``「无法读取该 PDF 文件」）；没有词条回空（卡上只写状态，不把码给人看）。引导卡原来只写「失败」（12-14 补验）。"""
+    code = str(code or "").strip()
+    for key in (f"intake.error.{code}", f"intake.error.{code.lower()}", code):
+        text = _(key) if code else key
+        if code and text != key:
+            return str(text)
+    return ""
 
 
 def progress(state) -> dict:
