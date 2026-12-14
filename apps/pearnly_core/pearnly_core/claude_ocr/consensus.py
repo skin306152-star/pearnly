@@ -6,7 +6,9 @@
 
 - 同一卖方（卖方税号数字相同）至少 ``MIN_GROUP`` 张；
 - 多数（≥ ``MAJORITY``）票读出了同一个买方税号 → 买方空着的票可疑；
-- 多数票号是同一版式（数字记作 9、字母记作 A）→ 版式不同的票可疑。
+- 多数票号是同一版式（数字记作 9、字母记作 A）→ 版式不同的票可疑；
+- 同一卖方开给同一买方税号的票够 ``MIN_GROUP`` 张、多数印着同一个客户编号（``buyer_customer_no``）→ 客户编号空着或不同的票可疑
+  （对方档记号字段约定 12-14：同文件前后一致由识别负责；重读后仍不同就照实留着，不拿别的票的值补）。
 
 可疑的票所在页单独重读，提示里说明同文件其他票的共性并给一个同卖方的票号样例；重读结果张数相同、合计相同、偏离消失才替换，
 否则交 Opus 再读一次，仍不过就保留原读法、把可疑的栏记进 ``uncertain``（复核时标出，不当成读对了）。
@@ -34,9 +36,29 @@ def shape(number):
     return re.sub(r"[^\W\d_]", "A", re.sub(r"\d+", "9", str(number or "").strip()))
 
 
+def _customer_no(value):
+    return re.sub(r"\s+", "", str(value or ""))
+
+
+def _customers(docs):
+    """同一卖方的票里，每个买方税号（够 ``MIN_GROUP`` 张）多数印着的客户编号：``{买方税号: 客户编号}``。"""
+    by_buyer = collections.defaultdict(list)
+    for doc in docs:
+        if _digits(doc.get("buyer_tax")):
+            by_buyer[_digits(doc.get("buyer_tax"))].append(_customer_no(doc.get("buyer_customer_no")))
+    out = {}
+    for buyer, numbers in by_buyer.items():
+        if len(numbers) < MIN_GROUP:
+            continue
+        number, count = collections.Counter(n for n in numbers if n).most_common(1)[0] if any(numbers) else (None, 0)
+        if number and count >= MAJORITY * len(numbers):
+            out[buyer] = number
+    return out
+
+
 def norms(documents):
     """每个卖方（够 ``MIN_GROUP`` 张的）的共性：``{卖方税号: {"buyer": 多数买方税号或 None, "shape": 多数票号版式或 None,
-    "example": 一个符合多数版式的票号}}``。"""
+    "example": 一个符合多数版式的票号, "customers": {买方税号: 多数客户编号}}}``。"""
     groups = collections.defaultdict(list)
     for doc in documents or []:
         seller = _digits(doc.get("seller_tax"))
@@ -52,12 +74,14 @@ def norms(documents):
         form, form_n = shapes.most_common(1)[0] if shapes else (None, 0)
         form = form if form_n >= MAJORITY * len(docs) else None
         out[seller] = {"buyer": buyer if buyer_n >= MAJORITY * len(docs) else None, "shape": form,
-                       "example": next((d.get("invoice_number") for d in docs if form and shape(d.get("invoice_number")) == form), None)}
+                       "example": next((d.get("invoice_number") for d in docs if form and shape(d.get("invoice_number")) == form), None),
+                       "customers": _customers(docs)}
     return out
 
 
 def deviations(doc, rules):
-    """这张票偏离同卖方共性的栏：``buyer_tax``（多数有买方、这张空着）、``invoice_number``（版式不同）。"""
+    """这张票偏离同卖方共性的栏：``buyer_tax``（多数有买方、这张空着）、``invoice_number``（版式不同）、
+    ``buyer_customer_no``（同买方多数印着的客户编号、这张空着或不同）。"""
     rule = rules.get(_digits(doc.get("seller_tax")))
     if not rule:
         return []
@@ -66,6 +90,9 @@ def deviations(doc, rules):
         out.append("buyer_tax")
     if rule["shape"] and shape(doc.get("invoice_number")) != rule["shape"]:
         out.append("invoice_number")
+    customer = (rule.get("customers") or {}).get(_digits(doc.get("buyer_tax")))
+    if customer and _customer_no(doc.get("buyer_customer_no")) != customer:
+        out.append("buyer_customer_no")
     return out
 
 _SERIAL = re.compile(r"^(.*?)(\d+)\s*$")
@@ -128,9 +155,14 @@ def hint(rules, documents, page):
     parts = ["Other documents from the same seller in this file print the buyer's name and tax ID"]
     if example:
         parts.append(f"and their tax invoice number looks like {example}")
-    return (" ".join(parts) + ". On this page read, for every document, the buyer name and buyer tax ID exactly as printed, and take "
-            "the tax invoice number (เลขที่ใบกำกับภาษี / TAX INV No.) character by character, not a POS, transaction or receipt "
-            "sequence number.")
+    customer = any((rules.get(s) or {}).get("customers") for s in sellers)
+    if customer:
+        parts.append("and a customer number")
+    return (" ".join(parts) + ". On this page read, for every document, the buyer name and buyer tax ID exactly as printed, "
+            + ("the buyer's customer number (รหัสลูกค้า / Customer Code) exactly as printed or empty when this document does not "
+               "print one, " if customer else "")
+            + "and take the tax invoice number (เลขที่ใบกำกับภาษี / TAX INV No.) character by character, not a POS, transaction or "
+            "receipt sequence number.")
 
 
 def accept(old, new, rules):

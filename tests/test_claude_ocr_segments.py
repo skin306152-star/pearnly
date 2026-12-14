@@ -431,6 +431,40 @@ class Consensus(unittest.TestCase):
         self.assertEqual(got["read"]["uncertain"], ["documents[5].buyer_tax", "documents[6].buyer_tax"])
         self.assertEqual(got["read"]["documents"][6]["unsettled"], {"buyer_tax": ""})
 
+    def test_customer_number_left_out_on_one_page_is_reread_not_borrowed(self):
+        """同卖方开给同一买方的票多数印着同一客户编号：空着的那页重读；重读读到才换，仍没有就照实留空（不拿别的票补）。"""
+        def with_no(d, no):
+            return dict(d, buyer_customer_no=no)
+        docs = [with_no(slip(p, 1), "C-0017") for p in range(1, 6)] + [with_no(slip(6, 1), None)]
+        rules = consensus.norms(docs)
+        self.assertEqual(rules["0105546015062"]["customers"], {"0105546099991": "C-0017"})
+        self.assertEqual(consensus.deviations(docs[5], rules), ["buyer_customer_no"])
+        self.assertIn("customer number", consensus.hint(rules, docs, 6))
+        hints = []
+
+        def found(first, last, hint="", strong=False):
+            hints.append(hint)
+            return {**outcome(), "read": {"entry": "enter", "documents": [with_no(slip(6, 1), "C-0017")]}}
+        got = segments.reconcile(self.file(*docs), found)
+        self.assertEqual(got["read"]["documents"][5]["buyer_customer_no"], "C-0017")
+        self.assertNotIn("unsettled", got["read"]["documents"][5])
+
+        def blank(first, last, hint="", strong=False):
+            return {**outcome(), "read": {"entry": "enter", "documents": [with_no(slip(6, 1), None)]}}
+        got = segments.reconcile(self.file(*docs), blank)
+        self.assertIsNone(got["read"]["documents"][5]["buyer_customer_no"])  # 照实留空
+        self.assertEqual(got["read"]["documents"][5]["unsettled"], {"buyer_customer_no": ""})
+
+    def test_customer_numbers_without_a_majority_or_of_other_buyers_do_not_trigger(self):
+        docs = [dict(slip(p, 1), buyer_customer_no=f"C-{p}") for p in range(1, 7)]  # 各不相同：没有多数
+        self.assertEqual(consensus.norms(docs)["0105546015062"]["customers"], {})
+        other = [dict(slip(p, 1), buyer_customer_no="C-0017") for p in range(1, 6)] + [
+            dict(slip(6, 1, buyer="0105546099992"), buyer_customer_no=None)]  # 另一个买方只有一张
+        rules = consensus.norms(other)
+        self.assertEqual(consensus.deviations(other[5], rules), [])
+        self.assertNotIn("customer number", consensus.hint(consensus.norms([slip(p, 1) for p in range(1, 7)]),
+                                                           [slip(1, 1)], 1))
+
     def test_out_of_order_and_repeated_serials_in_a_rising_number_run(self):
         docs = [slip(p, 1) for p in range(1, 7)]
         self.assertEqual(consensus.out_of_order(docs), set())

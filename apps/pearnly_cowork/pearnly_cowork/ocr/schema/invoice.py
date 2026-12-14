@@ -179,6 +179,8 @@ class ThaiInvoice(BaseModel):
     # 票面分店原文（Claude 路线识别后规整 `printed_parties.settle` 另存，不归一；对方档区分同税号多档用，12-14）
     seller_branch_text: str = Field(default="", description="seller branch text exactly as printed")
     buyer_branch_text: str = Field(default="", description="buyer branch text exactly as printed")
+    # 票面印的客户编号（开票方给买方的编号，对方档区分同税号多档的第一记号，见对方档记号字段约定 12-14）
+    buyer_customer_no: str = Field(default="", description="customer number the issuer gives the buyer, as printed")
 
     subtotal: str = Field(default="", description="number-as-string, no commas")
     vat: str = Field(default="", description="number-as-string, no commas")
@@ -261,6 +263,7 @@ class ThaiInvoice(BaseModel):
         "buyer_branch",
         "seller_branch_text",
         "buyer_branch_text",
+        "buyer_customer_no",
         "subtotal",
         "vat",
         "wht_rate",
