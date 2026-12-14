@@ -222,8 +222,10 @@ export const GuideCardBody: FC<{
   startAt?: number;
   /** 自己带外框（默认）；嵌在别的卡里（代录卡头下面）时 false */
   framed?: boolean;
+  /** 这次作答没办成的原因（服务端翻好的字 / 出错），写在卡上 */
+  failure?: string;
   onSubmit: (answers: GuideAnswer[]) => void;
-}> = ({ card, company, phase, answered, busy, decidedOpen, startAt, framed = true, onSubmit }) => {
+}> = ({ card, company, phase, answered, busy, decidedOpen, startAt, framed = true, failure = "", onSubmit }) => {
   const questions = useMemo(() => askQuestionsOf(card, company), [card, company]);
   const changed = useRef<Record<string, string>>({});
   // 已结束、不说结果（执行记录是不认识的状态）：不画空框，同允许卡收起
@@ -250,7 +252,7 @@ export const GuideCardBody: FC<{
         framed={framed}
         phase="ask"
         busy={!!busy}
-        failure=""
+        failure={failure}
         onSubmit={submit}
         status={false}
         startAt={startAt}

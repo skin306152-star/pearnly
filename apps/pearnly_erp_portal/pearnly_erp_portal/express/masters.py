@@ -399,6 +399,12 @@ def ensure(company, book):
         requests.create(KIND, _request_key(book), _params(book), book_key=book["key"], actor=frappe.session.user)
 
 
+def empty_chart(data) -> bool:
+    """整读结果里带了科目表（CC 桌面版 1.11.0 起的 ``facts.accounts``）却一条都没有。旧版不带科目表的不算。"""
+    found = data.get("facts") if isinstance(data, dict) and isinstance(data.get("facts"), dict) else {}
+    return isinstance(found.get("accounts"), list) and not found["accounts"]
+
+
 def _land(company, book, made, inline=True):
     """电脑读好的整套主档：存成这份账套的资料（`facts`），是这家公司现用的那份就落进 ERP 主档 —— ``inline`` 在这里落（已经
     在后台任务里），否则排后台任务 :func:`land` 落。回落了几条，或原因码。"""
@@ -407,6 +413,10 @@ def _land(company, book, made, inline=True):
     try:
         data = json.loads(gzip.decompress(content or b""))
     except (OSError, ValueError):
+        return {"state": "masters_invalid"}
+    if empty_chart(data):
+        # Express 账套总有科目表：读回空科目表 = 这次没读出来（同 Cowork `connections.collector`，12-14 erpcowork 一次空读把好资料
+        # 盖掉）。不存、不落进 ERP 主档——落了会把同步来的客户、供应商、物料都当成 Express 里没有了而停用；原来那份资料照旧用
         return {"state": "masters_invalid"}
     if isinstance(data, dict) and meta:
         # 读的是哪一本、各表读了几行（CC 桌面版 meta 的 ``folder`` / ``rows`` / ``counts``）：随资料存下，查「读回 0 条」用

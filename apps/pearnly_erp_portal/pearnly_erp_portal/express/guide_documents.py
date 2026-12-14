@@ -407,7 +407,8 @@ def confirm(ctx, doc_ids, consent) -> dict:
             except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
                 frappe.db.rollback()
                 frappe.clear_messages()
-                docs.append({"doc_id": doc_id, "status": HELD, "reason_text": str(error)[:300]})
+                # 网页同一个入账函数拒了（单位未定义、主档停用……）：这一张没办成、原因原样（结果卡状态「失败」，同代录块）
+                docs.append({"doc_id": doc_id, "status": FAILED, "reason_text": str(error)[:300]})
                 continue
             frappe.db.commit()  # 一张一提交：后面一张出错回滚不带走前面已入账的
             docs.append({"doc_id": doc_id, "status": QUEUED, "document": created.get("name")})
@@ -460,7 +461,10 @@ def _held_text(row) -> str:
         return _(operator.UNDECIDED_LINES_TEXT)
     if operator._warehouse_missing(row.company, _choices(row)):
         return _(operator.NO_WAREHOUSE_TEXT)
-    return "" if _choices(row).get("payment_decided") else _(operator.NO_PAYMENT_TEXT)
+    # 记住的付款算已定（同 :func:`_not_ready` 的 `operator.settle_payment`；原来只认这一张点过的，提交被拒回滚后误报「未选付款方式」）
+    if _choices(row).get("payment_decided") or operator.remembered_payment(row.company, row):  # loop-query: 留下的那张读一次这个对方记住的付款，最多 DOCS_MAX 张
+        return ""
+    return _(operator.NO_PAYMENT_TEXT)
 
 
 def result(ctx, doc_ids) -> dict:

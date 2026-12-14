@@ -68,6 +68,10 @@ class AnswerError(ValueError):
     """答案对不上卡（键不在卡上、值不在选项里）：不记、不占卡，页面可以重答。"""
 
 
+NOT_ON_CARD, NOT_OFFERED = "answer not on the card", "value not offered"
+STALE_ANSWERS = frozenset({NOT_ON_CARD, NOT_OFFERED})   # 卡在出题之后变了才会这样（:func:`answer` 回「卡变了」）
+
+
 # ── 文字 ─────────────────────────────────────────────────────────────────────
 
 
@@ -238,13 +242,13 @@ def check_answers(card: Mapping[str, Any], answers) -> List[Dict[str, str]]:
         key, value = str(answer.get("key") or ""), str(answer.get("value") or "").strip()
         item = by_key.get(key)
         if item is None or not value:
-            raise AnswerError("answer not on the card")
+            raise AnswerError(NOT_ON_CARD)
         codes = {str(o.get("code") or "") for o in item.get("options") or ()}
         # 带 entry 的选项必须连数一起答「码:数」（数的口径同共用记答 `contracts.entry_answer`）；标了 free 的题收自己填的字
         plain = codes - {str(o.get("code") or "") for o in item.get("options") or () if isinstance(o.get("entry"), Mapping)}
         entered = card_contracts.entry_answer(item.get("options"), value)
         if codes and not item.get("search") and value not in plain and entered is None and not item.get("free"):
-            raise AnswerError("value not offered")
+            raise AnswerError(NOT_OFFERED)
         row = {"key": key, "value": entered or value}
         if answer.get("doc_id"):
             row["doc_id"] = str(answer["doc_id"])
@@ -778,11 +782,16 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
         return {}
     now = stage(guide_decl, doc, ctx)
     if now["stage"] != ASKING:
-        return {"refused": {"answers": "not offered"}}
+        # 卡是每次现算的：出题到作答之间判定变了（账套资料读到 / 电脑状态变了……），此刻已不在出题。不是人答错了：回「卡变了」，
+        # 引擎加版本推事件，页面换成此刻的卡接着走（12-14 erpcowork：原来回拒收、卡原样、按钮点了不动也不说原因）
+        return {"changed": "stage"}
     try:
         rows = check_answers(now["card"], given.get("answers") or [])
     except AnswerError as error:
-        return {"refused": {"answers": str(error)}}
+        if str(error) in STALE_ANSWERS:
+            # 交来的答案对不上此刻重算的卡（题键 / 选项变了）：同上，页面换新卡重答
+            return {"changed": str(error)}
+        return {"refused": {"answers": str(error)}}   # 请求本身不成形（不是列表、单条不是对象）：照旧拒收
     extra: Dict[str, Any] = {"again": [], "held": [], "follow": []}
     if st.get("operator"):
         from pearnly_core.express_operator import guide_start
@@ -809,7 +818,9 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
                                           if not str(q.get("key") or "").startswith(("operator-", ))]}
     found = record(card, ctx["company"], now["doc_ids"], rows) if now["doc_ids"] else {"status": "answered", "held": []}
     if found["status"] == "refused":
-        return {"refused": {"answers": "changed"}, "errors": found["errors"]}
+        # 产品按此刻的卡核答案不收（`contracts.expand`：题键不在卡上、值不在选项里……）：也是卡在出题之后变了，同上换新卡重答
+        codes = sorted({str(error.get("code") or "") for error in found["errors"] if isinstance(error, Mapping)})
+        return {"changed": "record:" + ",".join(codes)}
     asked = list(dict.fromkeys([*st["asked"], *(q["key"] for q in now["card"].get("questions") or ())]))
     _save_state(doc, {**st, "asked": asked, "held": list(dict.fromkeys([*found["held"], *extra["held"]])),
                       "follow": list(dict.fromkeys([*(st.get("follow") or []), *(extra.get("follow") or [])])),
@@ -896,8 +907,18 @@ def result(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], stored: Mapp
     for item in stored.get("held") or ():
         rows.setdefault(str(item["doc_id"]), {"doc_id": str(item["doc_id"]), "status": "held",
                                                "reason": str(item.get("reason") or "")})
+    told = _told(stored)
     for row in rows.values():
-        if not row.get("reason_text") and row.get("reason"):
+        status, said = told.get(str(row.get("doc_id") or ""), ("", "")) \
+            if row.get("status") == "held" and not row.get("reason_text") else ("", "")
+        if said:
+            # 确定那一刻产品说的原因（提交被网页同一个入账函数拒了、开录前留下……）：结果是事后按记录现状重推的，提交回滚后推不出
+            # 真正的原因（12-14 线上实测：单位不符被拒，卡上只写「已跳过」），产品此刻说不出原因时用确定时那一句；产品此刻有原因
+            # 的（之后重交过、停在别的原因上）以现状为准。被拒的是「失败」（结果卡状态词 op.doc.notDone，同代录块的「失败」），要人选的才是「已跳过」
+            row["reason_text"] = said
+            if status == "failed":
+                row["status"] = "failed"
+        elif not row.get("reason_text") and row.get("reason"):
             text = reason_text(str(row["reason"]))
             if text:
                 row["reason_text"] = text
@@ -906,6 +927,38 @@ def result(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], stored: Mapp
     # 写入计划没建成（确定时 ``reason``）：整次的原因也带上，页面在逐张那几行上面显示
     text = reason_text(str(stored.get("reason") or "")) if stored.get("reason") else ""
     return {**out, "reason_text": text} if text else out
+
+
+_CODE = re.compile(r"[a-z][a-z0-9]*(?:[_.:-][a-z0-9]+)+")
+
+
+def _said(reason: Any, text: Any = "") -> str:
+    """产品给的一句原因：有 ``reason_text`` 照用；``reason`` 在共用原因表里有词条的按表翻；形如原因码（带下划线等分隔的小写串）
+    而表里没有的回空（不把码上卡）；其余是产品给的一句话（`frappe.throw` 原文），照用。"""
+    text = str(text or "").strip()
+    if text:
+        return text
+    reason = str(reason or "").strip()
+    return reason_text(reason) or ("" if _CODE.fullmatch(reason) else reason)
+
+
+def _told(stored: Mapping[str, Any]) -> Dict[str, tuple]:
+    """确定那一刻产品对没交出去的单说的 ``{单: (状态, 一句)}``：直写是声明 ``confirm`` 回的 ``docs``（``held`` 留下要人定 /
+    ``failed`` 提交被拒），代录是 ``hand_in`` 回的 ``results`` 里开录前就没交成的（``failed``）。交出去的（在写、已入账）不在里面。"""
+    told: Dict[str, tuple] = {}
+    confirmed = stored.get("confirmed") if isinstance(stored.get("confirmed"), Mapping) else {}
+    for item in confirmed.get("docs") or ():
+        if isinstance(item, Mapping) and str(item.get("status") or "") not in ("queued", "entered"):
+            text = _said(item.get("reason"), item.get("reason_text"))
+            if text and item.get("doc_id"):
+                told[str(item["doc_id"])] = (str(item.get("status") or ""), text)
+    handed = stored.get("handed") if isinstance(stored.get("handed"), Mapping) else {}
+    for item in handed.get("results") or ():
+        if isinstance(item, Mapping) and str(item.get("status") or "") == "failed":
+            text = _said(item.get("reason"), item.get("reason_text"))
+            if text and item.get("doc_id"):
+                told[str(item["doc_id"])] = ("failed", text)
+    return told
 
 
 @in_conversation

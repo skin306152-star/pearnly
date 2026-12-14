@@ -144,6 +144,8 @@ class Base(unittest.TestCase):
         intake.submit_chat = self.submit
         operator._intake = lambda company, doc_id: self.records.get(doc_id.partition(":")[2]) if company == "CO-1" else None
         operator.settle_payment = lambda company, name, record=None: self.settled
+        self.remembered = ""
+        operator.remembered_payment = lambda company, record: self.remembered
         self.no_warehouse = False
         operator._warehouse_missing = lambda company, chosen: self.no_warehouse
         operator.uploads = lambda company, period, batches: {
@@ -316,6 +318,21 @@ class Confirm(Base):
         [row] = G.result(CTX, ["I:LI-1"])["rows"]
         self.assertEqual((row["status"], row["reason_text"]), ("held", "未选付款方式"))  # 结果行可见
 
+    def test_a_refused_submission_with_a_remembered_payment_is_not_reported_as_payment_not_chosen(self):
+        # 12-14 线上实测 A：对方付款记住了（提交前写回记录），提交被网页同一个入账函数拒了、整张回滚（付款写回一起回滚）。
+        # 结果行按记录现状重推原因时，记住的付款同提交前一样算已定，不再误报「未选付款方式」（真正的原因由引擎按确定时那句给）
+        self.records["LI-BAD"] = Record({**self.records["LI-1"], "name": "LI-BAD",
+                                         "line_choices": json.dumps({"lines": [{"decided": True}]})})
+        self.remembered = "cash"
+        [row] = G.confirm(CTX, ["I:LI-BAD"], "guide:RUN1:5")["docs"]
+        self.assertEqual((row["status"], row["reason_text"]), ("failed", "Supplier is required"))
+        [row] = G.result(CTX, ["I:LI-BAD"])["rows"]
+        self.assertEqual(row["status"], "held")
+        self.assertNotIn("reason_text", row)
+        self.remembered = ""   # 没记住、也没点过：结果行照旧说「未选付款方式」
+        [row] = G.result(CTX, ["I:LI-BAD"])["rows"]
+        self.assertEqual(row["reason_text"], "未选付款方式")
+
     def test_a_stock_line_with_no_warehouse_is_held_not_written_to_the_main_one(self):
         # 12-05 真机 HP691205-009：多仓公司新物料、卡上没问仓，提交后按主仓写了。没仓留下等人选
         self.no_warehouse = True
@@ -330,7 +347,7 @@ class Confirm(Base):
         self.records["LI-BAD"] = Record({**self.records["LI-1"], "name": "LI-BAD"})
         docs = {row["doc_id"]: row for row in G.confirm(CTX, ["I:LI-2", "I:LI-BAD", "I:LI-1"], "guide:RUN1:5")["docs"]}
         self.assertEqual((docs["I:LI-2"]["reason"], docs["I:LI-2"]["reason_text"]), (G.UNDECIDED_LINES, "有行未定物料"))
-        self.assertEqual((docs["I:LI-BAD"]["status"], docs["I:LI-BAD"]["reason_text"]), ("held", "Supplier is required"))
+        self.assertEqual((docs["I:LI-BAD"]["status"], docs["I:LI-BAD"]["reason_text"]), ("failed", "Supplier is required"))
         self.assertEqual(docs["I:LI-1"]["status"], "queued")
         self.assertIn("rollback", COMMITS)
 

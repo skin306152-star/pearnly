@@ -40,6 +40,14 @@ def _slim(report):
     return report
 
 
+EMPTY_CHART = 'ERR_CHART_EMPTY'
+
+
+def _empty_chart(values) -> bool:
+    """这次报来的主档里科目表是空的（带了这一键、却一条都没有）。"""
+    return isinstance(values.get('reported_accounts'), list) and not values['reported_accounts']
+
+
 def _masters(plan):
     return {key: value for key, value in plan.patch.items() if key in pool.FACT_KEYS and key not in VOLATILE_KEYS}
 
@@ -121,6 +129,11 @@ def ingest(doc, plan, *, credential_id, token_generation, issuer, member, protec
     selected = canonical(plan.lease_selection) if plan.lease_selection else ''
     account = canonical(plan.refreshed_account) if plan.refreshed_account else selected
     values = _masters(plan)
+    empty_chart = _empty_chart(values)
+    if empty_chart:
+        # Express 账套总有科目表：读回空科目表 = 这次没读出来，不记、不盖掉原来那份（12-14 erpcowork：一台电脑一次空读把好的
+        # 账套资料整份盖掉，出题卡上 25 张变成「电脑读不到科目表」，另一台电脑照样写得进）；按账套读的那次照失败收尾（下面）
+        values = {}
     if values and account:
         pool.put_facts(doc, account, values, device=member.device, routine=account == selected, now=now,
                        protected=protected)
@@ -132,8 +145,8 @@ def ingest(doc, plan, *, credential_id, token_generation, issuer, member, protec
         if not observation.get('account_set_key'):
             continue  # 这台电脑自己的名单不单独发布：目录是池的并集（上面）
         key = canonical(observation['account_set_key'])
-        if not key:
-            continue
+        if not key or (empty_chart and key == account):
+            continue  # 空读的那份账套不发布它读回的目录（同上，不盖掉原来那份）
         normalized = normalize_projection(_account_observation(doc, observation, key, observed_at))
         published[('account_set', key)] = snapshots.publish(doc, normalized, preserve_pending=True)['revision']
     if plan.projection_error and plan.projection_error.get('scope') != 'endpoint':
@@ -149,7 +162,10 @@ def ingest(doc, plan, *, credential_id, token_generation, issuer, member, protec
             access.write(doc)
     if completed is not None:
         revision = published.get((completed.scope_kind, completed.scope_key))
-        refresh.finish(doc, completed, revision=revision, error=plan.completion.get('error_code'), now=now)
+        error = plan.completion.get('error_code')
+        if not error and empty_chart and completed.scope_kind == 'account_set':
+            error = EMPTY_CHART   # 主档状态照「刚读过还是没有科目表」说（`account_masters.view`），过一阵再请电脑读
+        refresh.finish(doc, completed, revision=revision, error=error, now=now)
     leased = refresh.lease(doc, member, plan.lease_selection, credential_id, token_generation, now)
     if leased is not None:
         result['master_refresh'] = leased
