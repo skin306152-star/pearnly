@@ -219,6 +219,13 @@ export function waitDelay(attempt: number): number {
   return Math.min(a, 30000);
 }
 
+/** 结果卡上已有结论（不再是「录入中」）的张数：一批写入里每多写成一张，取的次数重新算（12-14 第二车：一次写 22 张，按顺序逐张写，
+ *  取满 WAIT_TRIES 次时最后两张还在写，停在「录入中」、刷新才变成功）。没有逐张结果的回 -1。 */
+export function resultProgress(view: Pick<GuideView, "result"> | null): number {
+  const rows = (view?.result as GuideDocResult | undefined)?.rows;
+  return Array.isArray(rows) ? rows.filter((row) => row.status !== "queued").length : -1;
+}
+
 /** 这张卡要不要过一会儿再取：有题在等读取，或结果还在等。 */
 export const isWaiting = (view: GuideView | null) =>
   !!view && !isClosed(view) && (!!view.card?.wait || !!view.card?.questions.some((q) => q.wait) || !!view.result?.wait || !!view.uploads?.wait ||

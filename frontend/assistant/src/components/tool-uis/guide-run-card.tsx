@@ -27,7 +27,7 @@ import { shownError } from "@/lib/frappe";
 import type { AmountRow } from "@/lib/guide-inputs";
 import {
   answerGuide, answeredOk, cancelGuide, rerouteGuide, refusedText, restoreGuide, firstPosition, type GuideDecided, type GuideOption, type GuideQuestion, type GuideView, initialValue, isClosed, isEmpty,
-  isDocReview, isWaiting, retryInsteadOfWrite, searchGuide, splitTotal, toSend, viewGuide, waitDelay, waitsOnPerson, waitTries,
+  isDocReview, isWaiting, resultProgress, retryInsteadOfWrite, searchGuide, splitTotal, toSend, viewGuide, waitDelay, waitsOnPerson, waitTries,
 } from "@/lib/guide-run";
 import { createGuideActs, type GuideAct, type GuideActs } from "@/lib/guide-act";
 import type { GuideRun } from "@/lib/managed-agents/reducer";
@@ -404,7 +404,9 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null }> = ({ 
     const timer = window.setTimeout(() => { tries.current += 1; load(); }, person ? 30000 : waitDelay(tries.current));
     return () => window.clearTimeout(timer);
   }, [view, load]);
-  useEffect(() => { tries.current = 0; setGaveUp(false); }, [view?.version, view?.status]);
+  // 换版本、换状态时重新算；一批写入里又有一张有了结论也重新算（写得慢的长队列不至于取满就停、最后几张停在「录入中」）
+  const progress = resultProgress(view);
+  useEffect(() => { tries.current = 0; setGaveUp(false); }, [view?.version, view?.status, progress]);
   // 回到这个窗口（切回来、电脑从睡眠醒来）：还在等的卡再取一次、次数从头算（取的次数用完后人回来看时不停在旧的那一版）
   useEffect(() => {
     const back = () => {

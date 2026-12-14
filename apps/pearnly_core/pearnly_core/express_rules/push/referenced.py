@@ -55,25 +55,37 @@ def _pick(rows: Iterable[Mapping], match) -> list:
     return sorted(picked, key=lambda row: (_text(row.get("code") or row.get("acccod")), repr(sorted(row.items()))))
 
 
-def _party(block: Mapping[str, Any], rows: list) -> list:
-    """有代码的对方档那一行；要新建的（没有代码）不取：写入端按税号 / 名字先找再建（见文件头，12-14 G）。"""
-    code = _text(block.get("code"))
-    return _pick(rows, lambda row: _text(row.get("code")) == code) if code else []
+def _party(block: Mapping[str, Any], rows: list, watch_new: bool = False) -> list:
+    """有代码的对方档那一行；要新建的（没有代码）不取：写入端按税号 / 名字先找再建（见文件头，12-14 G）。``watch_new``：来领的
+    电脑早于写入端复用的那一版（CC 桌面版 1.12.27 以前，调用方判），照旧按税号（没有按名字）盯着，后来出现同一对方就转人工，
+    不让旧版再建一份重复的。"""
+    code, tax, name = _text(block.get("code")), _text(block.get("tax_id")), _name(block.get("name"))
+    if code:
+        return _pick(rows, lambda row: _text(row.get("code")) == code)
+    if watch_new and tax:
+        return _pick(rows, lambda row: _text(row.get("tax_id")) == tax)
+    if watch_new and name:
+        return _pick(rows, lambda row: _name(row.get("name")) == name)
+    return []
 
 
-def used_masters(payload: Mapping[str, Any], masters: Mapping[str, Any]) -> dict:
-    """``payload`` 用到的 ``masters``（账套资料，`connections.pool.facts`）里的行：``{类别: [行…]}``，键固定。"""
+def used_masters(payload: Mapping[str, Any], masters: Mapping[str, Any], *, watch_new: bool = False) -> dict:
+    """``payload`` 用到的 ``masters``（账套资料，`connections.pool.facts`）里的行：``{类别: [行…]}``，键固定。``watch_new`` 见
+    :func:`_party`（存货同样按名字盯）。准备时要新建的对方 / 存货本来就匹配不到行，两种算法给的指纹相同。"""
     payload = payload if isinstance(payload, Mapping) else {}
     accounts: set = set()
     _account_codes(payload, accounts)
     result = {"accounts": _pick(_rows(masters, "reported_accounts"), lambda row: _text(row.get("code")) in accounts)}
     for side, key in (("supplier", "reported_suppliers"), ("customer", "reported_customers")):
         block = payload.get(side)
-        result[side] = _party(block, _rows(masters, key)) if isinstance(block, Mapping) else []
-    # 存货只按代码（没有代码的按名字找、找不到才新建，写入端挡重复，同对方档）
+        result[side] = _party(block, _rows(masters, key), watch_new) if isinstance(block, Mapping) else []
+    # 存货只按代码（没有代码的按名字找、找不到才新建，写入端挡重复，同对方档）；旧版来领（watch_new）照旧按名字盯
     codes = {_text(item.get("code")) for item in payload.get("items") or []
              if isinstance(item, Mapping) and _text(item.get("code"))}
-    result["products"] = _pick(_rows(masters, "reported_products"), lambda row: _text(row.get("code")) in codes)
+    names = {_name(item.get("name")) for item in payload.get("items") or []
+             if watch_new and isinstance(item, Mapping) and not _text(item.get("code")) and _name(item.get("name"))}
+    result["products"] = _pick(_rows(masters, "reported_products"),
+                               lambda row: _text(row.get("code")) in codes or _name(row.get("name")) in names)
     department = _text(payload.get("depcod"))
     result["departments"] = _pick(_rows(masters, "reported_departments"),
                                   lambda row: bool(department) and _text(row.get("code")) == department)
@@ -102,14 +114,14 @@ def used_mappings(payload: Mapping[str, Any], mappings: Mapping[str, Any]) -> di
             "clients": sorted(clients, key=lambda row: repr(sorted(row.items())))}
 
 
-def used_facts(payload: Mapping[str, Any], facts: Mapping[str, Any]) -> dict:
+def used_facts(payload: Mapping[str, Any], facts: Mapping[str, Any], *, watch_new: bool = False) -> dict:
     """电脑来领时要核的那一份（准备证据 v2 的 ``basis_hash`` 按它算）：本单用到的映射、本单卖方的供应商画像、本单用到的
     主档行。``facts`` 是准备时收集的服务端事实（`connections.preparation.collect`）。键固定。"""
     facts = facts if isinstance(facts, Mapping) else {}
     profiles = facts.get("supplier_profiles")
     return {"mappings": used_mappings(payload, facts.get("mappings") or {}),
             "supplier_profiles": dict(profiles) if isinstance(profiles, Mapping) else {},
-            "masters": used_masters(payload, facts.get("reported_config") or {})}
+            "masters": used_masters(payload, facts.get("reported_config") or {}, watch_new=watch_new)}
 
 
 __all__ = ["used_facts", "used_mappings", "used_masters"]

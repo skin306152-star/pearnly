@@ -497,7 +497,20 @@ def _dispatch_record(row, context):
         raise DispatchRejected('push.native_target_changed')
 
 
-def _dispatch_target(context, loaded, target, *, mode, payload=None):
+# CC 桌面版从这一版起写新建对方 / 存货前先按税号（名字）找、找到就复用（a98e7954f，12-04）：领单核「本单用到的主档」时不再盯
+# 要新建的对方 / 存货（12-14 G）。更早的版本（或没报版本）来领照旧盯着，后来出现同一对方就转人工，不建重复档
+REUSES_NEW_MASTERS_VERSION = "1.12.27"
+
+
+def _watch_new(adapter) -> bool:
+    """来领的电脑早于 :data:`REUSES_NEW_MASTERS_VERSION`（或没报版本）：领单核对照旧盯着要新建的对方 / 存货。"""
+    from pearnly_cowork.push.automation import rules as automation_rules
+
+    version = str(getattr(adapter, 'version', '') or '').strip()
+    return not version or automation_rules.version_tuple(version) < automation_rules.version_tuple(REUSES_NEW_MASTERS_VERSION)
+
+
+def _dispatch_target(context, loaded, target, *, mode, payload=None, adapter=None):
     """``mode``：``confirm``（人确认、激活、`_still_confirmable`：准备证据整份相等，含日期）或 ``lease``（电脑来领：
     只核这份账套的登记仍在、服务端事实与本单载荷 ``payload`` 实际用到的主档行没变，方案 2.5「准备证据 v2」，D5）。"""
     # Snapshot refresh does not have to change the connection revision. Keep
@@ -511,7 +524,8 @@ def _dispatch_target(context, loaded, target, *, mode, payload=None):
         if target.get('adapter') == 'express' and _evidence_version(target) < 2:
             # 证据 v1 绑定准备那会儿上报的那把密钥、整份重算；多台电脑后不再保留这条核对（ADR-021，方案 4.4）
             raise DispatchRejected('push.native_target_changed')
-        rows = (lambda facts: used_facts(payload, facts)) if mode == 'lease' else None
+        watch = _watch_new(adapter) if mode == 'lease' else False
+        rows = (lambda facts: used_facts(payload, facts, watch_new=watch)) if mode == 'lease' else None
         try:
             preparation_sources.revalidate(loaded, current, target['preparation_evidence'], mode=mode, used=rows)
         except frappe.ValidationError:
@@ -634,7 +648,7 @@ def lease(name, *, context, adapter, now=None, redeliver=False, writer=''):
             fail('push.native_record_not_found')
         target = json.loads(raw)
         payload = json.loads(frappe.db.get_value(RECORD, name, 'payload_json') or '{}')
-        _dispatch_target(context, loaded, target, mode='lease', payload=payload)
+        _dispatch_target(context, loaded, target, mode='lease', payload=payload, adapter=adapter)
         locks = _locks(context, target)
         row = _record(name, context)
         _dispatch_record(row, context)

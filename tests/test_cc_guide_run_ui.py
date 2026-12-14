@@ -34,7 +34,7 @@ def read(rel):
 LOGIC = r"""
 import "cc-test-setup";
 import assert from "node:assert/strict";
-import { answeredOk, firstPosition, initialValue, isClosed, isWaiting, splitTotal, toSend, WAIT_TRIES, waitDelay,
+import { answeredOk, firstPosition, initialValue, isClosed, isWaiting, resultProgress, splitTotal, toSend, WAIT_TRIES, waitDelay,
   type GuideQuestion } from "@/lib/guide-run";
 import { menuOf, businessName, useBusiness } from "@/lib/business";
 import { guidePlacement, READING_TRIES, retryInsteadOfWrite, waitsOnPerson, waitTries } from "@/lib/guide-run";
@@ -100,6 +100,12 @@ assert.equal(initialValue(q("choice", { tier: "whether", preselected: "B" })), u
 // 等待退避有上限
 assert.deepEqual([0, 1, 2, 3].map(waitDelay), [3000, 5000, 8000, 13000]);
 assert.equal(waitDelay(20), 30000);
+// 12-14 第二车：一次写 22 张，取满次数时最后两张还在写、停在「录入中」：又有一张有结论就重新算取的次数（按已有结论的张数）
+const rowsOf = (...states) => ({ result: { status: "started", wait: true, rows: states.map((status, i) => ({ doc_id: `H${i}`, status })) } });
+assert.equal(resultProgress(rowsOf("entered", "queued", "queued")), 1);
+assert.equal(resultProgress(rowsOf("entered", "failed", "held", "queued")), 3);
+assert.equal(resultProgress({ result: { status: "done" } }), -1);
+assert.equal(resultProgress(null), -1);
 assert.ok(WAIT_TRIES > 0 && WAIT_TRIES <= 20);
 const asking = { run: "R", business: "collection", status: "asking", version: 1 };
 assert.equal(isWaiting({ ...asking, card: { questions: [q("amounts", { wait: true })], decided: [], ready: false } }), true);

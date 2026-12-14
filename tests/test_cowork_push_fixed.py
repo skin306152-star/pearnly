@@ -585,6 +585,30 @@ class UnattendedRecheck(unittest.TestCase):
         service, _reads = self._wired(last_push_record="CWP-web")
         self.assertEqual(service.submit("H1", "C1", "folder:k", 3, 7, BOOK, unattended=True)["status"], "human")
 
+    def test_a_ticket_rejected_on_the_guide_card_is_not_pushed_from_any_entry(self):
+        # 12-14：网页整批提交只跳过推成 / 在推的，CC 引导卡上拒绝过的照样推出去。提交这一步统一拦下（网页、CC、文件夹同一处），
+        # 不准备、不记成失败；人点的（manual）也一样，要录先撤回拒绝
+        service, reads = self._wired(last_push_record=None)
+        asked = []
+        rejected = {"H1": 1}
+        service.frappe.db.get_value = lambda doctype, name, field: asked.append((doctype, name, field)) or rejected.get(name)
+        failed = []
+        service.submission_failed = lambda history, reason: failed.append(history)
+        for kwargs in ({}, {"manual": True}, {"unattended": True}):
+            out = service.submit("H1", "C1", "k", 3, 7, BOOK, **kwargs)
+            self.assertEqual(out["status"], "rejected")
+        self.assertEqual(reads, [])  # 没读票、没准备
+        self.assertEqual(failed, [])  # 不记成失败
+        self.assertEqual(asked[0], (service.storage.DOCTYPE, "H1", service.push_state.REJECTED_FIELD))
+        # 网页整批提交：拒绝过的跳过、列进结果框（沿用「已拒绝」词条），服务端回 rejected 的同样列出
+        page = (APP / "public/desk/intake-upload.js").read_text(encoding="utf-8")
+        loop = page[page.index("const submit = async"):page.index("await go();", page.index("const submit = async"))]
+        self.assertIn('if (record.guide_rejected) {\n\t\t\t\t\t\tbroken.push([record, __("Rejected")]);', loop)
+        self.assertIn('if (result.status === "rejected")', loop)
+        rejected.clear()  # 撤回拒绝后照常进准备
+        with self.assertRaises(self.Past):
+            service.submit("H1", "C1", "k", 3, 7, BOOK, manual=True)
+
 
 class Wiring(unittest.TestCase):
     def test_hook_is_declared_and_points_at_a_function(self):

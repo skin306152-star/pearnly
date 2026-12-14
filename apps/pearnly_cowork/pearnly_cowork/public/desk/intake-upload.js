@@ -1017,6 +1017,11 @@
 				for (const record_name of names) {
 					const record = await detail(record_name);  // 最新版本（刚保存过的也要按新版本推）
 					if (["success", "pending"].includes(record.last_push_status)) continue;
+					// CC 引导卡上拒绝过的：这次不入账，不推，结果里列出这一张（要录先撤回拒绝，12-14）；服务端提交同样拦
+					if (record.guide_rejected) {
+						broken.push([record, __("Rejected")]);
+						continue;
+					}
 					const pages = Array.isArray(record.pages) ? record.pages : [];
 					const fields = pages[primary_index(pages)]?.fields || {};
 					const target = resolve_target(record, rows);
@@ -1046,6 +1051,10 @@
 						continue;
 					}
 					const result = submitted.message || {};
+					if (result.status === "rejected") {
+						broken.push([record, result.reason || __("Rejected")]);
+						continue;
+					}
 					// 服务端没新建推送、回了已经成功的那条（同一张票别处已推成功）：告诉人，不再静默没反应。
 					// 退回的原因照旧只记在票上（列表状态、复核页顶部），不弹窗（用户 2026-09-26）。
 					if (result.status === "success" && result.name !== record.last_push_record) {

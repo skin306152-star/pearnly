@@ -1111,7 +1111,13 @@ def submit(history, connection, request_key, expected_history_version, expected_
 
     失败不抛给页面（用户 2026-09-26：只在列表状态图标上看原因）：整笔回滚后把原因记到这张票上
     （`push_state.record_failure`），回 `{"status": "failed", "reason"}`。推送状态本身仍只由账本投影。
+
+    CC 引导卡上「拒绝」过的票（``guide_rejected``，这次不入账）一律不推，回 ``{"status": "rejected"}``、不记成失败：网页整批提交、
+    CC 对话与引导卡、文件夹任务都经这里，同一处拦（12-14：网页整批提交只跳过推成 / 在推的，拒绝过的照样推出去）。要录先在
+    单据页「撤回」拒绝再提交。
     """
+    if frappe.db.get_value(storage.DOCTYPE, history, push_state.REJECTED_FIELD):
+        return {"status": "rejected", "reason": _("Rejected")}
     try:
         result = prepare(history, connection, request_key, expected_history_version, expected_connection_revision,
             account_set_key, catalog_request_id, catalog_revision, posting_kind, confirm_duplicate=confirm_duplicate,
