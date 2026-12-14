@@ -233,7 +233,10 @@ def amount_only_line(payload: Dict) -> Optional[Dict]:
     """没有明细行的买卖单要补的那一行：与直写同一个 ``amount_only.line``（按含税价录时单价含税）。"""
     from .. import amount_only
 
-    return amount_only.line(payload, vat_included=(payload.get("operator") or {}).get("vat_included") is True)
+    from .draft import vat_included
+
+    # 按含税价录不录与草稿同一条（现购 / 现销有税的录含税价，12-14 H）
+    return amount_only.line(payload, vat_included=vat_included(payload))
 
 
 def _with_codes(payload: Dict, plan: _Plan) -> Dict:
