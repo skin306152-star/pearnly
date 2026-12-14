@@ -21,7 +21,7 @@ from frappe.utils import now_datetime
 
 from pearnly_cowork.push.express.automation import OVERRIDE_DAYS, OVERRIDE_KINDS
 from pearnly_core.express_operator.menu_choice import KIND as OPERATOR_FORM
-from pearnly_core.express_rules.push.choices import DETAIL, KINDS as RULE_KINDS
+from pearnly_core.express_rules.push.choices import DETAIL, KINDS as RULE_KINDS, is_document_subject
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
 
 # 记得住的类：写账规则那几类（`express_rules.push.choices.KINDS`）+ 代录子菜单选哪一项（``operator_form``，归类键 = 单据种类、
@@ -156,17 +156,23 @@ def record(connection, account_set, kind, subject, value, label="", only_if=None
     _log_override(connection, account_set, kind, subject, before, value, "choice")
     if kind in PER_DOCUMENT:
         _prune_per_document(connection, kind)
+    elif kind == "party" and is_document_subject(subject):
+        _prune_per_document(connection, kind, PARTY_DOCUMENT_LIKE)
     return True
 
 
 PER_DOCUMENT_DAYS = 90
 
 
-def _prune_per_document(connection, kind) -> None:
-    """只管一张单的答案（A7）不越积越多：记一条新的时，顺手删掉这条连接 90 天前的同类（不开定时任务；还没写的旧单到时重问一次）。"""
+def _prune_per_document(connection, kind, like=None) -> None:
+    """只管一张单的答案（A7、没有记号的对方档）不越积越多：记一条新的时，顺手删掉这条连接 90 天前的同类（不开定时任务；还没写的
+    旧单到时重问一次）。``like``：只删归类键像这样的（对方档只删单张键，长期记住的不动）。"""
     from frappe.utils import add_days
 
-    frappe.db.delete(DOCTYPE, {"connection": connection, "kind": kind, "chosen_at": ["<", add_days(now_datetime(), -PER_DOCUMENT_DAYS)]})
+    filters = {"connection": connection, "kind": kind, "chosen_at": ["<", add_days(now_datetime(), -PER_DOCUMENT_DAYS)]}
+    if like:
+        filters["subject"] = ["like", like]
+    frappe.db.delete(DOCTYPE, filters)
 
 
 def _log_override(connection, account_set, kind, subject, before, after, source):
@@ -209,6 +215,9 @@ CHOICE_FIELDS = ["name", "account_set", "kind", "subject", "label", "value", "ch
 
 # 只管一张单的答案（A7 明细对不上，键带单号）：存在账套记忆里供再准备时用，但不是给人看的长期选择——不进「记住的选择」
 PER_DOCUMENT = (DETAIL,)
+# 同税号几个对方档、这张票没有记号时只管这一张的对方档答案（归类键 ``方向|税号|doc:票号``，`choices.is_document_subject`，12-14）：
+# 同上，不列、按天清
+PARTY_DOCUMENT_LIKE = "%|doc:%"
 
 
 def of_sets(connection, account_sets, limit=200) -> list:
@@ -219,7 +228,9 @@ def of_sets(connection, account_sets, limit=200) -> list:
         return []
     return frappe.db.sql(f"""SELECT {", ".join(CHOICE_FIELDS)} FROM `tab{DOCTYPE}`
         WHERE connection=%s AND account_set IN %s AND COALESCE(value, '')!='' AND kind NOT IN %s
-        ORDER BY chosen_at DESC LIMIT %s""", (connection, tuple(sets), tuple(sorted(PER_DOCUMENT)), int(limit)), as_dict=True)
+        AND NOT (kind='party' AND subject LIKE %s)
+        ORDER BY chosen_at DESC LIMIT %s""", (connection, tuple(sets), tuple(sorted(PER_DOCUMENT)), PARTY_DOCUMENT_LIKE, int(limit)),
+                         as_dict=True)
 
 
 def menu_stops(connection, account_sets, limit=MENU_SCAN_MAX) -> dict:
