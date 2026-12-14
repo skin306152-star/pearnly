@@ -49,19 +49,25 @@ class Choices(unittest.TestCase):
         self.assertEqual((payload["items"][0]["code"], payload["payload_version"]), ("น้ำแข็งแพ็ค", 2))
 
     def test_the_same_customer_read_with_a_slightly_different_name_is_not_asked_again(self):
-        """11-08 生产：同一个 Big C 总部，识别一张读成「ซูเปอร์」、一张读成「ซุเปอร์」，归类键带名称就成了两个，又问了一遍。
-        同税号同分店记过、只有一个值就照用；记过两个不同的照常问。"""
-        first = C.resolve(sale(), direction="sales", posting_kind="stock", config=CONFIG, remembered={})
+        """11-08 生产：同一个客户，识别一张读成「ซูเปอร์」、一张读成「ซุเปอร์」，归类键带名称就成了两个，又问了一遍。
+        同税号同分店记过、只有一个值就照用；记过两个不同的照常问。12-14 起只在同税号**至多一个档**时这样（几个档时见
+        `PartyMarks`：写法回退正是 12-14 把一个分店的答案套到别的分店的那一步）。"""
+        one = {**CONFIG, "reported_customers": [{"code": "BIG C", "name": "บิ๊กซี ซูเปอร์เซ็นเตอร์", "tax_id": BIGC,
+                                                  "branch": "00001"}]}
+        first = C.resolve(sale(), direction="sales", posting_kind="stock", config=one, remembered={})
         party = next(item for item in first["needed"] if item["kind"] == "party")
-        remembered = {"party": {party["subject"]: "BIG C -002"}}
+        remembered = {"party": {party["subject"]: "BIG C"}}
         variant = sale(buyer_name="บมจ.บิ๊กซี ซุเปอร์เซ็นเตอร์ (สาขา-ซอยประชุม)")
-        again = C.resolve(variant, direction="sales", posting_kind="stock", config=CONFIG, remembered=remembered)
+        again = C.resolve(variant, direction="sales", posting_kind="stock", config=one, remembered=remembered)
         self.assertNotIn("party", kinds(again))
-        self.assertEqual(again["applied"]["party"], "BIG C -002")
-        mixed = {"party": {party["subject"]: "BIG C -002",
-                           party["subject"].rsplit("|", 1)[0] + "|other": "BIG C -001"}}
-        unsure = C.resolve(variant, direction="sales", posting_kind="stock", config=CONFIG, remembered=mixed)
+        self.assertEqual(again["applied"]["party"], "BIG C")
+        mixed = {"party": {party["subject"]: "BIG C", party["subject"].rsplit("|", 1)[0] + "|other": "BIG C -9"}}
+        unsure = C.resolve(variant, direction="sales", posting_kind="stock", config=one, remembered=mixed)
         self.assertIn("party", kinds(unsure))  # 同税号同分店记过两个不同的：照常问，不猜
+        # 同税号几个档：写法不同的旧答案不再套（12-14）
+        several = C.resolve(variant, direction="sales", posting_kind="stock", config=CONFIG,
+                            remembered={"party": {C.party_subject("sales", BIGC, "00000", sale()["buyer_name"]): "BIG C -002"}})
+        self.assertIn("party", kinds(several))
 
     def test_a_branch_the_record_does_not_have_asks_instead_of_creating_a_duplicate(self):
         # 压测：分店 00113 读成 00013，小助手按分店找不到就新建了 B010
@@ -152,10 +158,15 @@ class Choices(unittest.TestCase):
         self.assertEqual((payload["depcod"], payload["payload_version"]), ("SUTI", 2))
 
     def test_without_reported_masters_nothing_is_asked(self):
-        # 旧版小助手没报供应商 / 部门：不拦，照旧由小助手按名匹配
+        # 部门没报上来：不拦。对方资料从未读回（12-14 用户定）：不知道同税号有几个档，整批停在等主档（``unread``），不套记忆、
+        # 不交电脑自己找；读回了确实 0 条照旧（新账套第一张单走新建）
         result = C.resolve(purchase(posting_payment_manual="credit"), direction="purchase", posting_kind="service",
-                           config={}, remembered={}, account_resolved=True)
-        self.assertEqual(result["needed"], [])
+                           config={}, remembered={"party": {"x": "B004"}}, account_resolved=True)
+        self.assertEqual([(item["kind"], item.get("unread")) for item in result["needed"]], [("party", True)])
+        self.assertNotIn("party", result["applied"])
+        empty = C.resolve(purchase(posting_payment_manual="credit"), direction="purchase", posting_kind="service",
+                          config={"reported_suppliers": []}, remembered={}, account_resolved=True)
+        self.assertEqual(empty["needed"], [])
 
     def test_names_compare_without_legal_forms(self):
         self.assertEqual(C.norm_name("บมจ.บิ๊กซี ซูเปอร์เซ็นเตอร์"), C.norm_name("บิ๊กซี\xa0ซูเปอร์เซ็นเตอร์ จำกัด (มหาชน)"))
