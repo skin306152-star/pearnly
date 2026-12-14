@@ -448,8 +448,7 @@
 
 - 全公司规则按「这份账套」的主档判几个档就删：同一家公司别的分店账套里这个税号若只有一个档，那条全公司规则也没了，那边下次照单档
   老路（分店号对上就用，对不上问一次）。用户说的是「旧的直接删」，按此执行。
-- ERP 单据上挂的码在几个档时仍算这张票的答案（网页必选、LINE / CC 不按分店挂码，见 §15.1）。上线前已挂码、还没推的旧 ERP 单
-  （以前可能按分店号自动挂过）会按那个码写，不再问；数量要查生产才知道。
+- ~~ERP 单据上挂的码在几个档时仍算这张票的答案~~ → 主会话不同意留口子，改为 §16.7。
 
 ### 16.5 检查
 
@@ -481,3 +480,25 @@
   问且不预选、校验位不对时保留、拒写补题同样过滤）。
 - ERP 本地主档认法（`masters.selection.match_party`）有税号只按税号、没税号只认完全同名，不按相似名挂码，不受影响。
 - 待真机复验（第二车接手窗口）：同一张 คาร์ไฟว์ 票重走 ERP LINE 与 Cowork，应直接新建、不出 ค025。
+
+### 16.7 旧单不按旧码静默写（主会话 12-14，`28fe5a744`）
+
+- 共用规则：同税号几个档时，**存下的 ERP 单上挂着的码不算答案**（上线前可能是旧规则自动挂的，分不出就重新问）。只认两样：这张票
+  自己的答案（`|doc:` 键）；提交前表单里人在客户 / 供应商栏刚选的档（`push.form_document` 带 `picked` → 票面 `party_picked`）。
+- ERP 网页表单与 LINE 编辑页提交（`pick_party`）时，人在栏里选的档按这张票的键记成答案（`express.push.remember_picked_party`），
+  之后写账照它、不再问。LINE 卡片「保存」、CC 收单多档时本来不挂码，写账时出题。
+- 迁移补丁：
+  - Cowork `v0_0_30`：这份账套还没写的推送记录（排队中 / 电脑正在写），对方是几个档税号的一律撤回（`push.native.service.withdraw_several`，
+    排队中的转 cancelled、票上清回「没推」，正在写的记「撤回中」，这一轮没写进去就撤掉），重推时出题；结果不明的不动。
+  - ERP `v1_37`：排队中 / 停下且已交进队列、还没领走的写账任务，对方几个档的撤掉那件、标回排队中（`express.push.requeue_several`），
+    下一分钟按新规则重新准备、出题停下；电脑正在写的不动。没交进队列的单本来就按新规则准备。
+- 人工已明确选过的能不能区分：上线前没有「这张票的答案」这一层，旧的对方记忆 / 规则 / 单上码都分不出人选还是规则挂的，一律重新问。
+- 测试：`tests/test_party_several_gate.py`（存下的单上的码不算、表单刚选的算）、`tests/test_party_several_migrate.py`（生产候选离线道：
+  Cowork 撤回、ERP 记答案与重排）、`tests/test_erp_express_direct.py::PinnedCodes`。
+- 生产张数（只读，交主会话并到下一次生产连接）：
+  - ERP 各站：`ERP Sales Document` / `Purchase Document` 里 `ledger_state IN ('queued','held')` 的单，按 `company` 与对方税号
+    （客户 / 供应商档的 `tax_id`）分组，再对照同公司 `ERP Customer` / `ERP Supplier` 同税号有效档 ≥ 2 的，数张数（另数其中
+    `ledger_job` 已设且任务 `status IN ('queued','manual')` 的）。
+  - Cowork 各站：`Cowork Push Record` 里 `status IN ('pending','leased')` 的，按 `connection` + `account_key` 与 `payload_json` 里
+    customer / supplier 的 `tax_id` 分组，对照同一份账套 `Cowork Express Account Facts.body` 里 reported_customers / reported_suppliers
+    同税号 ≥ 2 的，数条数。
