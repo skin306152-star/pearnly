@@ -667,6 +667,9 @@ def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None):
             item["preselect"] = {"value": value, "source": source, "note": note}
     result = {"needed": decision["needed"], "options": options, "account_set": target.account_set,
               "masters": masters}
+    party = party_field(decision)
+    if party:
+        result["party"] = party  # 复核表单对方那一块的「客户编号 / 供应商编号」一格（12-14）
     if state == "reading":
         result["history"] = state
     wait = masters_wait(masters, decision["needed"])
@@ -796,6 +799,43 @@ def account_masters(connection, account_set):
     if found.pop("requested", False):
         frappe.db.commit()
     return found
+
+
+def party_field(decision) -> dict:
+    """同税号几个对方档时复核表单那一格要的：候选（代码 · 名称）、这张票的答案（空 = 还没选，必填）、并题键与这张票的键；
+    不是这种情形回空（12-14 每批必选，`choices.several_party_question` / ``party_review``）。"""
+    asked = next((item for item in decision.get("needed") or () if item.get("kind") == "party" and item.get("record_subject")),
+                 None)
+    if asked:
+        return {"subject": asked["subject"], "record_subject": asked["record_subject"], "value": "",
+                "options": [{"code": row["code"], "name": row.get("name") or ""} for row in asked.get("options") or ()]}
+    review = decision.get("party_review")
+    if isinstance(review, dict) and review.get("value"):
+        return {"subject": review.get("group") or "", "record_subject": review["subject"], "value": review["value"],
+                "options": list(review.get("options") or ())}
+    return {}
+
+
+def apply_party(histories, connection, account_set_key, subject, value) -> dict:
+    """复核表单选了「客户编号 / 供应商编号」：这一批里同一题（并题键 ``subject``）的每张票都记上这个答案（记在各自的键上，不进
+    账套记忆、不跨批，12-14 同组一次应用）。只认这几张里真属于这一题的；值要在这份账套同税号的档里（或「新建」）。回记了几张。"""
+    from pearnly_core.express_rules.push import choices as choice_rules
+
+    scope.require("intake")
+    names = json.loads(histories) if isinstance(histories, str) else histories
+    if not isinstance(names, list) or not 1 <= len(names) <= 200 or not str(subject or "").strip():
+        frappe.throw(_("connection.config_invalid"))
+    direction = "sales" if str(subject).startswith("sales|") else "purchase"
+    saved = 0
+    for name in names:
+        doc = storage.read(str(name))  # loop-query: 一批最多 200 张，逐张核这张属不属于这一题
+        flat = primary_page_fields(json.loads(doc.pages or "[]"))
+        if choice_rules.party_group_subject(flat, direction) != subject:
+            continue
+        own = choice_rules.party_document_subject(flat, direction)
+        saved += int(save_choices(doc.name, connection, account_set_key,
+                                  [{"kind": "party", "subject": own, "value": value}]).get("saved") or 0)  # loop-query: 同上
+    return {"saved": saved}
 
 
 def masters_wait(masters, needed):

@@ -128,15 +128,15 @@ def branch_mark(text, number="") -> str:
         found = re.search(r"(?:สาขาที่|สาขา\s*(?:no\.?|#)|branch\s*(?:no\.?|#)|#)\s*(\d{1,5})(?!\d)", raw, re.IGNORECASE) \
             or re.fullmatch(r"\s*(\d{1,5})\s*", raw) or re.search(r"(?<!\d)(\d{5})(?!\d)", raw)
         if found:
-            return "no:" + found.group(1).zfill(5)
+            return f"no:{found.group(1).zfill(5)}"
         folded = re.sub(r"[\s.,()\-_/\\'\"#:：]+", "", raw.casefold())
         if any(word in folded for word in _HEAD_OFFICE_WORDS):
             return "no:00000"
         for word in _BRANCH_WORDS:
             folded = folded.replace(word, "")
-        return "tx:" + folded[:80] if folded else ""
+        return f"tx:{folded[:80]}" if folded else ""
     number = re.sub(r"\D", "", _ascii_digits(number))
-    return "no:" + number[-5:].zfill(5) if number else ""
+    return f"no:{number[-5:].zfill(5)}" if number else ""
 
 
 def party_marks(fields, direction) -> tuple:
@@ -172,7 +172,7 @@ def party_group_subject(fields, direction) -> str:
     text = branch_mark(fields.get(f"{side}_branch_text"))
     number = branch5(branch) if digits(branch) else ""
     mark = (MARK_REF + ref if ref else MARK_BRANCH + text if text
-            else MARK_BRANCH + "no:" + number if number and number != "00000" else "-")
+            else f"{MARK_BRANCH}no:{number}" if number and number != "00000" else "-")
     return mark_subject(direction, tax, MARK_GROUP + mark)
 
 
@@ -228,7 +228,8 @@ def _several_parties(fields, direction, tax, branch, name, same_tax, remembered,
             applied["party_subject"] = document
         else:
             # 复核时看得见配到了谁：卡上「已定」列出这一项，改它只改这一张
-            applied["party_review"] = {"subject": document, "value": value, "label": name,
+            applied["party_review"] = {"subject": document, "group": party_group_subject(fields, direction), "value": value,
+                                       "label": name,
                                        "options": [{"code": row["code"], "name": row.get("name") or ""}
                                                    for row in _party_options(same_tax)]}
         used("party", document)
