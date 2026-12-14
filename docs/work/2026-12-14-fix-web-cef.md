@@ -151,3 +151,6 @@ PEARNLY_TESTENV_SRC=/Users/skin/pearnly/.claude/worktrees/optimistic-varahamihir
 
 真机记录 | erp.cc.action.computer-logs | 2026-12-14 | 35ff2139e | 测试机1（CC 桌面版 1.12.27，网页 CC testerp） | 通过 | 设置 → 连接 → 测试机1「···」→ 取日志 › 最近 6 小时 → 约 3 秒出「下载日志」，zip 200、13654 字节，文件名本地时间
 真机记录 | cowork.cc.action.computer-logs | 2026-12-14 | 35ff2139e | 测试机1 | 没测到：等主会话放行切 testcowork | —
+- F 桌面版补查（实测接手窗口读测试机1 companion.log）：Mac 网页（testerp 测试栈）3 次都弹（14:00:42、14:01:34、14:25:26），测试机1 CC 同时段 0 条「应用通知已发：reply:…」。符合 12-04 口径「多台登录只在完成时最后在用的那台弹」（`attention.away_since`）：修复后 Mac 页报了自己的设备号，测试机桌面版不收。上午修复前桌面也同时弹，是因为服务端没记下在用设备（编号为空谁都给），与 O7 同一个根因。所以「网页弹时桌面也弹」不能当判据；桌面版托盘兜底要在测试机 CC 桌面版那一页里提问后最小化才验得到，记没测到。
+
+真机记录 | cc.desktop.away-notify（无地图行，记录用） | 2026-12-14 | 35ff2139e | 测试机1 CC 桌面版 1.12.27 | 没测到：要人在测试机前操作 CC 桌面版窗口（提问后最小化看托盘） | 跨设备时桌面版按口径不弹，已核对日志
