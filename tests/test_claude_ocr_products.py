@@ -417,7 +417,8 @@ class Cowork(unittest.TestCase):
         result = claude.to_pipeline(outcome(read), 1, 2026, GOOD_TAX, "ผู้ขาย จำกัด")
         invoice = result.pages[0].invoice
         self.assertEqual((invoice.seller_name, invoice.buyer_branch, len(invoice.items)), ("ผู้ขาย จำกัด", "00000", 1))
-        self.assertIn("สาขา-ตัวอย่าง", invoice.notes)
+        self.assertEqual(invoice.buyer_branch_text, "สาขา-ตัวอย่าง")  # 原文另存，不进备注
+        self.assertNotIn("สาขา-ตัวอย่าง", invoice.notes)
         # 税号不是本公司：名称不动
         self.assertEqual(claude.to_pipeline(outcome(read), 1, 2026, "0105548082417", "ผู้ขาย จำกัด").pages[0].invoice.seller_name,
                          "ผู้ขาย สะกดอีกแบบ")

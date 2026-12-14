@@ -176,6 +176,9 @@ class ThaiInvoice(BaseModel):
     buyer_tax: str = Field(default="", description="13-digit Thai tax ID or empty")
     buyer_addr: str = Field(default="")
     buyer_branch: str = Field(default="", description="branch no. as printed, e.g. 00018")
+    # 票面分店原文（Claude 路线识别后规整 `printed_parties.settle` 另存，不归一；对方档区分同税号多档用，12-14）
+    seller_branch_text: str = Field(default="", description="seller branch text exactly as printed")
+    buyer_branch_text: str = Field(default="", description="buyer branch text exactly as printed")
 
     subtotal: str = Field(default="", description="number-as-string, no commas")
     vat: str = Field(default="", description="number-as-string, no commas")
@@ -256,6 +259,8 @@ class ThaiInvoice(BaseModel):
         "buyer_tax",
         "buyer_addr",
         "buyer_branch",
+        "seller_branch_text",
+        "buyer_branch_text",
         "subtotal",
         "vat",
         "wht_rate",

@@ -9,7 +9,8 @@
 - 本方名称（:func:`settle`）：本方税号与本公司税号一致时，本方名称用公司主档的名称（销售时卖方、采购时买方是本公司）。
   税号不一致或读不到时不动。
 - 分店号（:func:`branch_number`、:func:`settle`）：只认数字，规范成 5 位；明确写总公司的是 ``00000``；读成文字的
-  （「สาขา-…」）不放进分店号，文字移到备注；名称里明确写总公司的按 ``00000``；都定不了留空（不猜）。
+  （「สาขา-…」）不放进分店号；名称里明确写总公司的按 ``00000``；都定不了留空（不猜）。票面分店原文
+  原样另存在 ``seller_branch_text`` / ``buyer_branch_text``（不归一、不进备注）。
 - 全空明细行（:func:`blank_line`）：无品名、数量 / 单价 / 金额都空或 0 的行去掉；有品名的 0 元行（赠品）不算。
 """
 import re
@@ -96,13 +97,6 @@ def _own(own_tax) -> str:
     return own if len(own) == 13 and own != "0" * 13 else ""
 
 
-def _with_note(notes, text):
-    notes = str(notes or "").strip()
-    if not text or text in notes:
-        return notes or None
-    return f"{notes} {text}".strip()
-
-
 def settle(doc, own_tax=None, own_name=None):
     """识别标准格式的一张单（``documents`` 里的一项）→ 规整后的副本（不改原件）。``own_tax`` / ``own_name``：本公司税号与
     主档名称（没有就不换本方名称）。见模块说明。"""
@@ -114,11 +108,12 @@ def settle(doc, own_tax=None, own_name=None):
         if own and name and _digits(out.get(f"{side}_tax")) == own:
             out[f"{side}_name"] = name
         raw = out.get(f"{side}_branch")
+        # 票面分店原文另存、不归一（对方档按「税号 + 分店文字」区分同税号多档用，见对方档记号字段约定 12-14）；
+        # 识别已给出原文时不覆盖。分店号字段语义不变（5 位或空）。
+        if not str(out.get(f"{side}_branch_text") or "").strip():
+            out[f"{side}_branch_text"] = str(raw or "").strip()
         number = branch_number(raw)
         if not number:
-            text = " ".join(str(raw or "").split())
-            if text and not _digits(text):
-                out["notes"] = _with_note(out.get("notes"), text)
             if names_head_office(out.get(f"{side}_name")) or names_head_office(doc.get(f"{side}_name")):
                 number = HEAD_OFFICE
         out[f"{side}_branch"] = number or None

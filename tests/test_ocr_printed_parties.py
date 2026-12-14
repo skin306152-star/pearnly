@@ -61,18 +61,28 @@ class Branch(unittest.TestCase):
 
     def test_head_office_name_with_a_branch_word_after_the_tax_id(self):
         """自相矛盾的印法（12-14 线上）：名称后写「(สำนักงานใหญ่)」，税号后又印「สาขา-…」文字、没有分店号。
-        口径：没有数字分店号就不是可识别的分店（泰国税票分店须印 5 位分店号），名称明写总公司 → 00000；文字移到备注。"""
+        口径：没有数字分店号就不是可识别的分店（泰国税票分店须印 5 位分店号），名称明写总公司 → 00000；原文另存、不进备注。"""
         out = pp.settle(doc(buyer_branch="สาขา-ตัวอย่าง"), OWN, OWN_NAME)
         self.assertEqual(out["buyer_branch"], "00000")
-        self.assertIn("สาขา-ตัวอย่าง", out["notes"])
-        self.assertIn("Customer Code 0001", out["notes"])
+        self.assertEqual(out["buyer_branch_text"], "สาขา-ตัวอย่าง")
+        self.assertEqual(out["notes"], "Customer Code 0001")
         # 同一张票读成 00000 的那几批：结果一样
         self.assertEqual(pp.settle(doc(), OWN, OWN_NAME)["buyer_branch"], "00000")
 
     def test_text_without_head_office_name_stays_blank(self):
         out = pp.settle(doc(buyer_branch="สาขา-ตัวอย่าง", buyer_name="บริษัท ลูกค้า จำกัด", notes=None), OWN, OWN_NAME)
         self.assertIsNone(out["buyer_branch"])  # 定不了：留空，不猜
-        self.assertEqual(out["notes"], "สาขา-ตัวอย่าง")
+        self.assertEqual(out["buyer_branch_text"], "สาขา-ตัวอย่าง")
+        self.assertIsNone(out["notes"])
+
+    def test_printed_branch_text_is_kept_as_printed(self):
+        """分店原文给对方档区分同税号多档：原样保留（只去首尾空白），号码照样归一；识别已给原文时不覆盖。"""
+        out = pp.settle(doc(buyer_branch=" สาขาที่ 00018 ", seller_branch="สำนักงานใหญ่"), OWN, OWN_NAME)
+        self.assertEqual((out["buyer_branch"], out["buyer_branch_text"]), ("00018", "สาขาที่ 00018"))
+        self.assertEqual((out["seller_branch"], out["seller_branch_text"]), ("00000", "สำนักงานใหญ่"))
+        given = pp.settle(doc(buyer_branch="00018", buyer_branch_text="สาขาที่ 18 (ตัวอย่าง)"), OWN, OWN_NAME)
+        self.assertEqual(given["buyer_branch_text"], "สาขาที่ 18 (ตัวอย่าง)")
+        self.assertEqual(pp.settle(doc(buyer_branch=None), OWN, OWN_NAME)["buyer_branch_text"], "")
 
     def test_printed_number_wins_over_the_name(self):
         out = pp.settle(doc(buyer_branch="สาขาที่ 3"), OWN, OWN_NAME)

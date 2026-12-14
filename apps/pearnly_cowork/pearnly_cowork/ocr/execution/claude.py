@@ -49,6 +49,7 @@ def invoice(read, doc, copy, own_tax="", own_name=""):
         "seller_name": _s(doc.get("seller_name")), "seller_tax": _s(doc.get("seller_tax")), "seller_addr": _s(doc.get("seller_address")),
         "seller_branch": _s(doc.get("seller_branch")), "buyer_name": _s(doc.get("buyer_name")), "buyer_tax": _s(doc.get("buyer_tax")),
         "buyer_addr": _s(doc.get("buyer_address")), "buyer_branch": _s(doc.get("buyer_branch")), "subtotal": _subtotal(doc),
+        "seller_branch_text": _s(doc.get("seller_branch_text")), "buyer_branch_text": _s(doc.get("buyer_branch_text")),
         "vat": _s(doc.get("vat")), "wht_rate": _s(doc.get("wht_rate")), "wht_amount": _s(doc.get("wht_amount")),
         "discount": _s(doc.get("discount")), "total_amount": doc.get("total"), "payment_received": _s(doc.get("payment_received")),
         "cash_amount": _s(doc.get("cash_amount")), "change_amount": _s(doc.get("change_amount")),
