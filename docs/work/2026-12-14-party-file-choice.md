@@ -403,3 +403,61 @@
 改了口径的旧断言（都在断言旁写了原因）：`test_cowork_account_suggest` / `test_cowork_da_automation` / `test_cowork_sales_income_default` /
 `test_cowork_abb_vat_included` 配置替身补「对方资料已读回」；`test_da_replay` 同税号两个档不再凭记忆成 A；`test_cc_ask`、`test_cc_operator`、
 `test_cowork_line_ask` 选项「代码 · 名称」与题目名「客户编号 / 供应商编号」。
+
+## 16. 新的压住旧的、旧的直接删（用户 12-14 晚，经主会话转达）
+
+用户原话：「我就怕这种新旧规则打架，多处不一致……所以新的一定要压住旧的，或者旧的规则直接删掉」。主会话定为两条都做。
+
+### 16.1 起因（线上 erpcowork Big C）
+
+同税号两个客户档（-001 / -002），票面都印总店、分店号都是 00000；推送记录 `decided_by.party = company_rule`：两条全公司规则
+（对象名只差一个字的写法）都指 -001，账套记忆因写法不同没命中。main 上没有本分支的「几个档」那条分支，写法回退把公司规则套上了。
+
+### 16.2 压住：一处判定（`4223c3d1d`、`fd9b5ef5e`）
+
+- 共用层 `choices._decide_party`：全仓唯一给 `applied["party"]` 赋值的地方（连同 `_several_parties`）。第一步
+  `several_party_rows`：同税号几个档就交给 `_several_parties` 并返回——只认这张票自己的答案（`|doc:` 键）或 ERP 单据上挂的码
+  （网页提交必选、LINE / CC 卡上这张答的；多档时 ERP 不再自动挂码），账套记忆、公司规则（全公司 / 分店，经 `overlay` 垫进记忆）、
+  写法回退、分店号对上、名称相近、回执回填一律不用、不预选。
+- 架构测试 `tests/test_party_several_gate.py`：AST 扫 `apps/` 全部产品代码，给 `applied["party"]` 赋值（含 `update` / `setdefault`）的
+  只许这两个函数；`_decide_party` 里几个档的判断之前不许读记忆或定对方。新增来源不经这里就过不了。
+- 各入口同一个判定：Cowork 网页整批 / 单张、CC 引导、代录预选卡、LINE、自动推送、文件夹定时任务都经 `service._decisions` →
+  `decide.decide`；ERP 经 `express/prepare`。没人在场的（自动推送、定时任务）出了对方题就不推，进待处理等人选。
+- 行为测试：`tests/test_cowork_express_choices.py::SeveralPartiesIgnoreOldRules`（线上形状：两条写法不同的全公司 / 分店规则 + 账套
+  记忆，走 `decide.decide`）、`tests/test_party_several_gate.py::EverySourceAtOnce`（所有来源同时摆着）。
+
+### 16.3 删掉：检测到的那一刻（`fd9b5ef5e`、`96856e237`）
+
+| 时刻 | Cowork | ERP |
+|---|---|---|
+| 主档读回 | `connections.collector` → 钩子 `cowork_account_masters_read` → `push.choices.masters_read` 删这份账套的旧对方档记忆 | `masters._land` 存资料后 `express.choices.forget_several` |
+| 准备推送 | `service._forget_several`：这张票几个档时删这份账套的记忆 + 经钩子 `cowork_push_company_rules_several` 删这家公司适用的规则（全公司 + 这个分店） | `prepare`：几个档时删这家公司的记忆 |
+| 上线迁移 | 补丁 `v0_0_30_drop_several_party_choices`（按每份账套已读到的主档，记忆 + 规则） | 补丁 `v1_37_drop_several_party_choices`（按每家公司各账套已读到的主档） |
+
+- 只删长期对方档键（`方向|税号|…`）；一张票的答案（`|doc:`）、一批并题的键、单档税号、别的分店的规则都不动。
+- 留记录：Cowork 每删一条记一行改值记录（`Cowork Express Choice Change`，类 `party`、来源 `several`、旧值 → 空；这张表的 Select
+  加了这两个选项，R1 只读科目与现 / 赊不受影响）；ERP 经 `frappe.delete_doc`（原生「已删除文档」，可查可恢复）。
+- 删失败只记 Error Log，不挡推送、心跳、主档落地（判定本来就不用它们，下一次时刻还会删）。
+- 幂等：删过再跑没有可删的；测试 `tests/test_party_several_forget.py`。
+- 公司页「记住的选择 / 规则」：还没删到的也不列（`companies.choices._drop_several`，按覆盖这个月那份账套的主档判）。ERP 公司页
+  不另加过滤，靠上表三个时刻删。
+- 存规则的入口不让存：`companies.choices._save_rule`（主档页、CC 工具 `cowork_choice_save`、「设为全公司」提升共用）对几个档的
+  对方抛现有词条 `cowork.company.choice_unsupported`（「无法保存此选择」），**不新增文案**。引导卡写回本来就只写这张票的键；ERP 没有公司规则。
+
+### 16.4 有意的取舍（要主会话知道）
+
+- 全公司规则按「这份账套」的主档判几个档就删：同一家公司别的分店账套里这个税号若只有一个档，那条全公司规则也没了，那边下次照单档
+  老路（分店号对上就用，对不上问一次）。用户说的是「旧的直接删」，按此执行。
+- ERP 单据上挂的码在几个档时仍算这张票的答案（网页必选、LINE / CC 不按分店挂码，见 §15.1）。上线前已挂码、还没推的旧 ERP 单
+  （以前可能按分店号自动挂过）会按那个码写，不再问；数量要查生产才知道。
+
+### 16.5 检查
+
+- 本机：`test_party_several_gate` 5、`test_party_several_forget` 7、`test_cowork_express_choices` 31、`test_cowork_da_tiers` 76、
+  `test_cowork_companies`、`test_erp_express_direct` 247、`test_cc_operator` 等 OK；镜像：ERP `test_party_identity` 14、
+  `test_line_intake` 200、`test_operator_intake` 36、`test_book_match` + `test_cc_intake` 73，Cowork line / precheck / folder 各组、
+  `test_cowork_companion_reports` 25、`test_cowork_engine` 58 OK。
+- `check-architecture` PASS；`check-copy` 新增 0 改动 0；`check-unbounded-queries`、`check-get-writes` 通过；`check-impact` 登记完整。
+- 本地全闸门、候选离线：见 §16.6。
+- **没跑**：549 份识别回放与 `da-replay`（语料只在测试机，测试机 1 归第二车）、受影响 Flows（要实验栈）、迁移补丁在真实站点数据上
+  的演练（要实验栈 / 测试机的副本）。
