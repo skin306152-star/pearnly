@@ -242,7 +242,8 @@ def prepare(doc, company_row, ensure_masters):
         # 这份账套的对方资料从未读回（12-14）：不知道同税号有几个档，不问、不交电脑自己找，等主档（在读 / 电脑没开 / 要更新分开报）
         from pearnly_erp_portal.express import book_match
 
-        return {"hold": book_match.masters_hold(book), "book": book}
+        # 主档读过、却没有对方资料：只有太旧的 CC 桌面版才这样（再读也不会有），请更新；主档还没读过照等主档（12-14 审查）
+        return {"hold": contracts.MASTERS_UPDATE if data else book_match.masters_hold(book), "book": book}
     if decision["needed"]:
         kinds = ",".join(dict.fromkeys(item["kind"] for item in decision["needed"]))
         return {"hold": contracts.CHOICE + ":" + kinds, "needed": decision["needed"], "book": book, **decided}

@@ -123,9 +123,12 @@ def branch_mark(text, number="") -> str:
     去「สาขา / Branch」这类前缀、空白与标点）；没给原文时用识别出的分店号（``buyer_branch`` / ``seller_branch``，空 = 没有）。"""
     raw = _ascii_digits(unicodedata.normalize("NFC", str(text or ""))).strip()  # NFKC 会把泰文「ำ」拆开，比不上「สำนักงานใหญ่」
     if raw:
-        found = re.sub(r"\D", "", raw)
+        # 只有明确是分店号才按号（「สาขาที่ 18」「Branch No. 18」「#00018」、整段是数字或 5 位号）；地名里的数字（「สาขา-พระราม 2」）
+        # 照文字记，免得不同送货点因为地名里的数字落到同一个键（12-14 审查）
+        found = re.search(r"(?:สาขาที่|สาขา\s*(?:no\.?|#)|branch\s*(?:no\.?|#)|#)\s*(\d{1,5})(?!\d)", raw, re.IGNORECASE) \
+            or re.fullmatch(r"\s*(\d{1,5})\s*", raw) or re.search(r"(?<!\d)(\d{5})(?!\d)", raw)
         if found:
-            return "no:" + found[-5:].zfill(5)
+            return "no:" + found.group(1).zfill(5)
         folded = re.sub(r"[\s.,()\-_/\\'\"#:：]+", "", raw.casefold())
         if any(word in folded for word in _HEAD_OFFICE_WORDS):
             return "no:00000"
@@ -213,6 +216,11 @@ def _several_parties(fields, direction, tax, branch, name, same_tax, remembered,
                                                    for row in _party_options(same_tax)]}
         used("party", key)
 
+    pinned = str(fields.get("party_code") or "").strip()
+    if pinned and NEW in (party.get(document), party.get(subject)):
+        # 记过「新建」、这张单的对方档已挂上电脑写成时回的码（ERP `push.link_party`，主档还没读回）：按这个码，不再新建（同单个档那段）
+        applied["party"] = pinned
+        return used("party", document if party.get(document) == NEW else subject)
     if valid(party.get(document, "")):
         return take(document, party[document])
     if subject.startswith(mark_subject(direction, tax, MARK_BRANCH + "no:")):

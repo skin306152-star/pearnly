@@ -66,10 +66,16 @@ def several_by_tax(kind, tax_id, *, company=None) -> bool:
     tax = str(tax_id or "").strip()
     if not tax:
         return False
-    doctype, title, _codes = KINDS[kind]
-    rows = frappe.get_all(doctype, filters={"is_active": 1, "tax_id": tax}, fields=["name", master_access.OWNER],
-                          limit_page_length=3)
-    return len(for_company(rows, company)) >= 2
+    doctype, _title, _codes = KINDS[kind]
+    base = {"is_active": 1, "tax_id": tax}
+    if not company:
+        return len(frappe.get_all(doctype, filters=base, pluck="name", limit_page_length=2)) >= 2
+    # 同 :func:`for_company`：本公司同步来的有就只看它们，没有才看没挂公司的（在库里按归属分开数，不让别家的行占满上限）
+    own = frappe.get_all(doctype, filters={**base, master_access.OWNER: company}, pluck="name", limit_page_length=2)
+    if own:
+        return len(own) >= 2
+    return len(frappe.get_all(doctype, filters={**base, master_access.OWNER: ["is", "not set"]}, pluck="name",
+                              limit_page_length=2)) >= 2
 
 
 def unlinked_party(kind, tax_id, *, branch_type=None, branch_no=None):

@@ -200,7 +200,8 @@ SHOWN = 50  # 公司页「记住的选择」一次最多列几条（新改的在
 def listing(company) -> list:
     """这家公司记住的选择（公司页「记住的选择」卡，欠账 B51，同 Cowork 能看能删）：原样的行，新改的在前；显示的写法在
     `masters.cc_service._choice_rows` 里换成人看得懂的。"""
-    return frappe.get_all(CHOICE, filters={"company": company, "subject": ["not like", PARTY_DOCUMENT_LIKE]},
+    return frappe.get_all(CHOICE, filters={"company": company},
+                          or_filters=[["subject", "not like", PARTY_DOCUMENT_LIKE], ["subject", "is", "not set"]],
                           fields=["name", "kind", "subject", "value", "label", "chosen_by", "modified"],
                           order_by="modified desc, name desc", limit_page_length=SHOWN)
 
