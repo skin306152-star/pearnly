@@ -314,6 +314,38 @@ class Referenced(unittest.TestCase):
         renamed = {**self.MASTERS, "reported_suppliers": [{"code": "S1", "name": "Kaew Renamed", "tax_id": "0105599210021"}]}
         self.assertNotEqual(used_masters(coded, renamed), used_masters(coded, self.MASTERS))
 
+    def test_an_older_writer_still_watches_a_new_party_and_item(self):
+        # 主会话 12-14：不能假设线上没有 CC 桌面版 1.12.27 以前的电脑（它们写新建对方前不先找）。旧版来领（watch_new）照旧按税号
+        # （没有按名字）盯着、存货按名字盯着：同批第 1 张建出对方后，旧版领第 2 张照旧转人工，不建重复档。准备时两种算法指纹相同
+        payload = {"supplier": {"code": "", "tax_id": "0105599210021", "name": "Kaew New", "supplier_new": True},
+                   "items": [{"name": "Rice"}]}
+        before = {**self.MASTERS, "reported_suppliers": self.MASTERS["reported_suppliers"][1:],
+                  "reported_products": self.MASTERS["reported_products"][:1]}
+        self.assertEqual(used_masters(payload, before, watch_new=True), used_masters(payload, before))
+        after = used_masters(payload, self.MASTERS, watch_new=True)
+        self.assertEqual(([row["code"] for row in after["supplier"]], [row["code"] for row in after["products"]]), (["S1"], ["P2"]))
+        self.assertNotEqual(after, used_masters(payload, before, watch_new=True))
+        nameless = {"customer": {"code": "", "name": "BUYER"}, "direction": "sales"}
+        self.assertEqual([row["code"] for row in used_masters(nameless, self.MASTERS, watch_new=True)["customer"]], ["C1"])
+
+    def test_the_lease_watches_new_masters_only_for_writers_older_than_the_reuse(self):
+        # 领单时按来领那台的 CC 桌面版版本选算法（同自动推的旧版核对 `_automation_old_writer`）：1.12.27 起写入端复用已建的档
+        source = (ROOT / "apps/pearnly_cowork/pearnly_cowork/push/native/service.py").read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        picked = [node for node in tree.body if (isinstance(node, ast.FunctionDef) and node.name == "_watch_new")
+                  or (isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "REUSES_NEW_MASTERS_VERSION" for t in node.targets))]
+        rules = types.SimpleNamespace(version_tuple=lambda value: tuple(int(p) for p in str(value).split(".")))
+        space: dict = {}
+        with mock.patch.dict(sys.modules, {"pearnly_cowork.push.automation": types.SimpleNamespace(rules=rules),
+                                           "pearnly_cowork.push.automation.rules": rules}):
+            exec(compile(ast.Module(body=picked, type_ignores=[]), "service.py", "exec"), space)
+            watch = space["_watch_new"]
+            for version, expected in (("1.12.26", True), ("1.12.9", True), ("", True), (None, True), ("1.12.27", False),
+                                      ("1.12.28", False), ("1.13.0", False)):
+                self.assertIs(watch(types.SimpleNamespace(version=version)), expected, version)
+        self.assertIn("used_facts(payload, facts, watch_new=watch)", source)
+        self.assertIn("mode='lease', payload=payload, adapter=adapter", source)
+
     def test_pos_receipt_accounts_and_bad_inputs(self):
         payload = {"pos": {"transfers": [{"acc": "9999", "amount": "10"}]}}
         self.assertEqual([row["code"] for row in used_masters(payload, self.MASTERS)["accounts"]], ["9999"])
@@ -1313,7 +1345,9 @@ class Ledger(unittest.TestCase):
                 mock.patch.object(self.ledger, "project", side_effect=lambda r: dict(r)), \
                 mock.patch.object(self.ledger, "_save_record"):
             claim = self.ledger.lease("CWP-1", context=self.context, adapter=adapter)
-            self.assertEqual(dispatch.call_args.kwargs, {"mode": "lease", "payload": {"lines": [{"acc": "1100"}]}})
+            # 来领那台交给核对（按它的版本选是否盯着要新建的对方，12-14 G）
+            self.assertEqual(dispatch.call_args.kwargs, {"mode": "lease", "payload": {"lines": [{"acc": "1100"}]},
+                                                         "adapter": adapter})
             self.assertEqual((made[0]["device"], made[0]["device_owner"], made[0]["route"]), (A, OTHER, rc.READER))
             self.assertEqual((row.written_by_device, row.write_route), (A, rc.READER))
             self.assertTrue(claim["leased"])
