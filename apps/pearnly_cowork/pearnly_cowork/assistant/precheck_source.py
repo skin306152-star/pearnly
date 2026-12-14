@@ -610,6 +610,11 @@ def decided_items(decision, fields, direction) -> list:
         else:
             item["search"] = "accounts"
         out.append(item)
+    # 同税号几个对方档时配到的那一个（照记过的票面记号定的）：列进「已定」看得见、可逐张改（12-14）
+    party = choice_rules.party_review_item(decision.get("party_review"), direction,
+                                           DECIDED_BY.get(str(decided_by.get("party") or "")) or card.REMEMBERED)
+    if party:
+        out.append(party)
     return out
 
 

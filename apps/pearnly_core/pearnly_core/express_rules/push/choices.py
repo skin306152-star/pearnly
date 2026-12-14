@@ -206,6 +206,11 @@ def _several_parties(fields, direction, tax, branch, name, same_tax, remembered,
         applied["party"] = value
         if value == NEW:
             applied["party_subject"] = key
+        else:
+            # 复核时看得见配到了谁（12-14 设计第 4 条）：卡上「已定」列出这一项，改它只改这一张（单张键），不动记住的对应
+            applied["party_review"] = {"subject": document, "value": value, "label": name,
+                                       "options": [{"code": row["code"], "name": row.get("name") or ""}
+                                                   for row in _party_options(same_tax)]}
         used("party", key)
 
     if valid(party.get(document, "")):
@@ -657,7 +662,19 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
             used(kind, subject)
         else:
             needed.append({"kind": kind, "subject": subject, "label": "", "current": value or ""})
-    return {"applied": applied, "needed": needed}
+    review = applied.pop("party_review", None)
+    return {"applied": applied, "needed": needed, **({"party_review": review} if review else {})}
+
+
+def party_review_item(review, direction, source) -> Optional[Dict[str, Any]]:
+    """`resolve` 回的 ``party_review`` → 写账前置判定卡上「已定」的对方档一项（两产品同一个样子；``source`` 是产品的已定来源）。
+    值显示「代码 · 名称」（照 Express），可改、改了只记这一张。没有回 None。"""
+    if not isinstance(review, Mapping) or not review.get("value") or not source:
+        return None
+    named = next((row.get("name") for row in review.get("options") or () if row.get("code") == review["value"]), "")
+    return {"kind": "party", "subject": review["subject"], "label": str(review.get("label") or ""), "value": review["value"],
+            "value_label": " · ".join(part for part in (review["value"], named) if part), "source": source,
+            "direction": direction, "options": list(review.get("options") or ())}
 
 
 def warehouses_in_use(rows) -> List[Dict[str, Any]]:
@@ -1224,7 +1241,7 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
             mine[subject] = value
 
 
-__all__ = ["MARK_BRANCH", "MARK_DOC", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_marks", "several_party_subject",
+__all__ = ["MARK_BRANCH", "MARK_DOC", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_marks", "party_review_item", "several_party_subject",
            "EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
            "line_kinds", "party_subject", "resolve", "service_vat_subject", "supplier_subject", "with_line_kinds",
            "written_line_accounts"]

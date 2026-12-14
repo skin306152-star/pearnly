@@ -236,6 +236,8 @@ def prepare(doc, company_row, ensure_masters):
                                     guided=assistant_guided.active(),  # CC 对话里判定与写入都按引导卡口径（引导式录入第 1 期）
                                     trace=trace)
     decided = _decided(decision["applied"], trace)
+    if decision.get("party_review"):
+        decided["party_review"] = decision["party_review"]  # 同税号几个档时配到的那一个：卡上「已定」列出、可逐张改（12-14）
     if any(item["kind"] == "party" and item.get("unread") for item in decision["needed"]):
         # 这份账套的对方资料从未读回（12-14）：不知道同税号有几个档，不问、不交电脑自己找，等主档（在读 / 电脑没开 / 要更新分开报）
         from pearnly_erp_portal.express import book_match
