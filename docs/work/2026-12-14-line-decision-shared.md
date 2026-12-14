@@ -187,12 +187,18 @@ A-own 已定它自己挂的科目 / B 没定科目），新旧两份 CC 代码�
   `test_an_undecided_line_recommended_record_only_still_brings_the_warehouse`）是「卡片不会为仓再出一轮，所以同一轮就问仓」，两者在同一张卡里
   不能同时成立（不知道人会不会把它改成新建）。本批保留现有口径（不改），纯服务票只在行都已定成只记账时不问仓（今天就是这样）。
 
-### 12.4 第二轮验证
+### 12.4 第二轮验证（12.5 并入此节）
 - ERP Frappe 单测（生产同版镜像，`erp-unit.sh`）：`test_operator_intake` 36、`test_line_intake` + `test_cc_intake` + `test_book_match` 269，全部通过
   （新增：答一次两份都写、计划预选不记、同卡同一行不问两遍、记过的仓、提交记仓）。
 - 服务端：`test_express_rules_line_account` 19（+5：同名物料科目进项 / 销项、定了科目照定的、旧目录载荷不变）；契约 +1。
 - CC：`test_line_code_parity` 13（+1：没定科目带同名品科目的行两边都落那件物料）；`test_new_masters` 改为新建行只比三键。
-- 本地全闸门、候选离线、companion 全量：见 12.5。
+- companion 全量（最终提交）：3116 通过、62 跳过。
+- 候选离线 `cand-local.sh offline`（生产同版镜像，提交 e5d09bcad）：119 组，LANE EXIT 0。之后只改了一处默认值写法与共用件登记，没重跑。
+- 本地全闸门（最终提交）：只剩 1 处红——产品地图要求 `erp.line.postback.erp_item`（LINE 按行追问，只能真机）同一提交附「真机记录」一行；
+  今天测试机与真 LINE 都不可用，按规则「进集成分支，由拼车窗口安排真机，做完带着记录一起进 main」。第二轮中途修过的：Express 默认值闸门
+  （目录类别缺省写法改成不新增默认）、共用件登记（`express-rules` 加入口 `erp.line.item-questions`）、前端两步装依赖后通过。
+- 产品地图点名要跑的流程（实验栈，未跑）：cc.operator、cc.sidebar-modes、erp.cc.operator.intake 及 .book-item / .new-item / .other-book / .sales。
+- code-review（medium）第二轮：2 条 nit——定仓注释与行为不符（已改）、同名物料科目不免「费用科目」题（产品取舍，见 12.1，请主会话定）。
 
 ## 13. 只读评估：问题 D（同一物料票面单位与物料单位不同，三条路不一致；待主会话审定，未施工）
 
