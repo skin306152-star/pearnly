@@ -227,7 +227,7 @@
 
 ### 12.4 验证
 
-- 单测（离线）：`tests/test_party_marks.py` 17 条（唯一候选自动配、多候选按编号成组问 / 记住后套用、旧总店键与写法回退不套、无记号单张问不记、编号缺失不借、分店原文当记号、改单张不动记忆、码已不在 Express 重问、供应商一侧、旧明确分店号答案照认、对方资料从未读回整批停 / 读回 0 条照旧、新建按题键改记、已挂码的新建用码、总店号不推荐、记号归一）；改了口径的旧测试 4 处（`test_cowork_express_choices` 2、`test_cowork_companies` 1、`test_erp_express_direct` 1、`test_write_precheck_line_ask` 1），断言旁写明原因。
+- 单测（离线）：`tests/test_party_marks.py` 16 条（唯一候选自动配、多候选按编号成组问 / 记住后套用、旧总店键与写法回退不套、无记号单张问不记、编号缺失不借、分店原文当记号、改单张不动记忆、码已不在 Express 重问、供应商一侧、旧明确分店号答案照认、对方资料从未读回整批停 / 读回 0 条照旧、新建按题键改记、已挂码的新建用码、总店号不推荐、记号归一）；改了口径的旧测试 4 处（`test_cowork_express_choices` 2、`test_cowork_companies` 1、`test_erp_express_direct` 1、`test_write_precheck_line_ask` 1），断言旁写明原因。
 - 本地：`check-architecture` 通过；`check-impact` 没改到登记共用件；`check-copy` 新增 0 改动 0；`check-unbounded-queries` 通过；`check-product-map` 只差两条 LINE 真机记录（见下）。全闸门、候选离线结果见 12.5。
 - code-review（medium）：8 条，7 条已修（总店号推荐、ERP 读过却无对方资料卡在读、地名数字当分店号、已挂码的新建、空归类键被过滤、按归属计数、已定项方向），1 条（提示用了「科目表」那句）属改已有文案，列给主会话。
 
