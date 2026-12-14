@@ -110,8 +110,8 @@ ERP 侧不存逐页归属，按同一形态（一次上传多张、来自同一�
 | `tests/test_claude_ocr_rules.py`（新增截断 6 条：容错解析、截断不升级、截在票之间、单页超量、Opus 只看读完的页、没截断无 `pages_read`） | 通过 |
 | `test_claude_ocr_products`（甲骨文截断后带页范围接着读）、`test_claude_ocr_consistency`、`test_upload_limits`、`test_ai_usage`、`test_claude_ocr_deploy_bundle` | 通过 |
 | 549 份回放（不调模型，`r1214seg3`） | 1089 行里 1 份有变化：金标 `6701664`（多票页文件第 4 页无票 → 新规则多读一次确认，回放没有这一次的存档）。本机真实重读 3 遍：两种做法各两遍 8/8；新代码第一遍 Haiku 整页漏第 1 页（模型波动，旧做法同样会漏且无人发现），促成「多票页里无票页单独确认」 |
-| 本地全闸门 `gate.sh`（`3b38d8217`） | 通过（exit 0，322 步） |
-| 候选离线 `cand-local.sh offline`（生产镜像 `b27e0159…`，`75cd39292`） | `LANE EXIT 0` |
+| 本地全闸门 `gate.sh` | `3b38d8217` 通过（exit 0，322 步）；含定向重读的 `1894f275d` 通过（exit 0） |
+| 候选离线 `cand-local.sh offline`（生产镜像 `b27e0159…`） | `75cd39292`、`1894f275d` 都是 `LANE EXIT 0` |
 | `check-architecture.py` / `check-impact.py` / `check-product-map.py` / 文案闸门 | 通过 / 登记表完整 / 通过 / 新增改动 0 |
 | code-review（medium） | 第一版查出 1 条（已随撤回消失）；定稿版查出 2 条（截断段未逐页检查、多票页判断漏算截断段），已修并补用例 |
 | Flows | 不起本机实验栈（主会话同意）：Flows 里没有真实分段读 |
