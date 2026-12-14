@@ -753,7 +753,7 @@ def _answer_documents(guide: Mapping[str, Any], doc, given: Mapping[str, Any]) -
         return {**_shown(doc), "outcome": CHANGED}
     if found.get("refused"):
         _log_not_taken({"event": "guide_answer_refused", "run": doc.name,
-               "refused": json.dumps(found["refused"], ensure_ascii=False, default=str)[:500]})
+                        "refused": json.dumps(found["refused"], ensure_ascii=False, default=str)[:500]})
         # 拒收形状同表单与作答：{格: {code, text}}（原来交文件被拒只回码，卡上看不到为什么，例如对话还没选公司）
         refused = {key: value for key, value in dict(found["refused"]).items() if not isinstance(value, str)}
         refused.update(_refusal({key: value for key, value in dict(found["refused"]).items() if isinstance(value, str)}))

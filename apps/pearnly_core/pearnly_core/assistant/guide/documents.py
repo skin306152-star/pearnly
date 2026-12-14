@@ -68,6 +68,10 @@ class AnswerError(ValueError):
     """答案对不上卡（键不在卡上、值不在选项里）：不记、不占卡，页面可以重答。"""
 
 
+NOT_ON_CARD, NOT_OFFERED = "answer not on the card", "value not offered"
+STALE_ANSWERS = frozenset({NOT_ON_CARD, NOT_OFFERED})   # 卡在出题之后变了才会这样（:func:`answer` 回「卡变了」）
+
+
 # ── 文字 ─────────────────────────────────────────────────────────────────────
 
 
@@ -238,13 +242,13 @@ def check_answers(card: Mapping[str, Any], answers) -> List[Dict[str, str]]:
         key, value = str(answer.get("key") or ""), str(answer.get("value") or "").strip()
         item = by_key.get(key)
         if item is None or not value:
-            raise AnswerError("answer not on the card")
+            raise AnswerError(NOT_ON_CARD)
         codes = {str(o.get("code") or "") for o in item.get("options") or ()}
         # 带 entry 的选项必须连数一起答「码:数」（数的口径同共用记答 `contracts.entry_answer`）；标了 free 的题收自己填的字
         plain = codes - {str(o.get("code") or "") for o in item.get("options") or () if isinstance(o.get("entry"), Mapping)}
         entered = card_contracts.entry_answer(item.get("options"), value)
         if codes and not item.get("search") and value not in plain and entered is None and not item.get("free"):
-            raise AnswerError("value not offered")
+            raise AnswerError(NOT_OFFERED)
         row = {"key": key, "value": entered or value}
         if answer.get("doc_id"):
             row["doc_id"] = str(answer["doc_id"])
@@ -784,8 +788,10 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
     try:
         rows = check_answers(now["card"], given.get("answers") or [])
     except AnswerError as error:
-        # 交来的答案对不上此刻重算的卡（题键 / 选项变了）：同上，页面换新卡重答
-        return {"changed": str(error)}
+        if str(error) in STALE_ANSWERS:
+            # 交来的答案对不上此刻重算的卡（题键 / 选项变了）：同上，页面换新卡重答
+            return {"changed": str(error)}
+        return {"refused": {"answers": str(error)}}   # 请求本身不成形（不是列表、单条不是对象）：照旧拒收
     extra: Dict[str, Any] = {"again": [], "held": [], "follow": []}
     if st.get("operator"):
         from pearnly_core.express_operator import guide_start

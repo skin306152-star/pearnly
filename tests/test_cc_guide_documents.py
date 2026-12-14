@@ -1085,6 +1085,11 @@ class AnswerOnACardThatChanged(Base):
         self.assertEqual((found["outcome"], found["version"]), (run.CHANGED, before["version"] + 1))
         self.assertEqual(documents.state(self.docs[name])["asked"], [])   # 没记下这一轮
 
+    def test_a_malformed_request_is_still_refused_without_moving_the_version(self):
+        name, before, _key = self.ask()
+        found = run.answer(name, {"answers": "not a list"}, before["version"])
+        self.assertEqual((found["outcome"], found["version"]), (run.REFUSED, before["version"]))
+
     def test_an_answer_on_the_card_as_it_is_still_goes_through(self):
         name, before, key = self.ask()
         found = run.answer(name, {"answers": [{"key": key, "value": "credit"}]}, before["version"])
