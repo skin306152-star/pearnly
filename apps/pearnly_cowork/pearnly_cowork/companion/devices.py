@@ -527,7 +527,7 @@ def record_page(device, reported, offline=False):
     row = frappe.db.get_value(DOCTYPE, device, ['retired_at', 'page_device'], as_dict=True)
     if not row or row.retired_at or (row.page_device or '') == value:
         return False
-    frappe.db.set_value(DOCTYPE, device, 'page_device', value, update_modified=False)
+    frappe.db.set_value(DOCTYPE, device, 'page_device', value, update_modified=False)  # overwrite-ok: 页面编号只由这台自己的心跳写，以最后一次为准
     return True
 
 

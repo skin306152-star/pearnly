@@ -208,7 +208,7 @@ def _expire(moment):
         if (row.status == "requested" and row.requested_at and row.requested_at < edge) or (
                 row.status == "leased" and (not row.lease_expires_at or row.lease_expires_at <= moment)):
             doc = frappe.get_doc(REQUEST, row.name, for_update=True)
-            if doc.status == "leased" and _retry_elsewhere(doc, moment):
+            if doc.status == "leased" and _retry_elsewhere(doc, moment):  # loop-query: 只对领了超时的那几件（每次至多 200 件，通常没有）
                 continue  # 领了超时：换一台没试过、在线的电脑接着读（用户 12-14）
             if doc.status in ("requested", "leased"):
                 _close(doc, "expired", "not_claimed" if doc.status == "requested" else "lease_expired", moment)
@@ -261,10 +261,10 @@ def lease_next(context, body):
         if not contracts.shared(candidate.kind) and not route_contracts.serves(users, candidate.actor):
             continue
         tried = route_contracts.tried_of(candidate.tried_devices)
-        peers = devices.peers() if peers is None else peers
+        peers = devices.peers() if peers is None else peers  # loop-query: 一次领取只取一次（首件时）
         if context.device in tried and untried(candidate.kind, candidate.book_key, candidate.actor, tried, peers):  # loop-query: 一次领取至多 LEASE_SCAN 件，试过的通常一两件
             continue  # 这台读过这件、失败了（或交回的不能用），还有没试过的在线电脑：给它们；没有了这台再来
-        if _yields(context.device, candidate, tried, peers, moment):
+        if _yields(context.device, candidate, tried, peers, moment):  # loop-query: 一次领取至多 LEASE_SCAN 件，排队的读账套请求通常一两件
             continue
         if not contracts.supports(wanted["version"], contracts.minimum(candidate.kind, _params_of(candidate.params))):
             continue  # 带了后加参数的请求只给认得它的版本（旧版领了只会回 params_invalid）

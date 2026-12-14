@@ -379,7 +379,7 @@ def _expire(connection, now):
         status, code = contracts.effective(row.status, row.error_code, _at(row.requested_at), _at(row.lease_expires_at),
                                            now)
         if status == "expired":
-            if row.status == "leased" and _retry_elsewhere(row, now):
+            if row.status == "leased" and _retry_elsewhere(row, now):  # loop-query: 只对领了超时的那几件（通常没有）
                 continue  # 领了超时：换一台没试过、在线的电脑接着读（用户 12-14）
             _close(row, "expired", code, now)
 
@@ -487,9 +487,9 @@ def _turns(connection, device, rows):
         if row.account_key not in mine:
             continue
         tried = route_contracts.tried_of(row.get("tried_devices"))
-        if device in tried and _untried(connection, row, tried, peers):
+        if device in tried and _untried(connection, row, tried, peers):  # loop-query: 只对这台试过的那几件（通常一两件）
             continue  # 这台读过这件、失败了，还有没试过的在线电脑：给它们（用户 12-14）；没有了这台再来
-        if _yields(connection, device, row, peers, now):
+        if _yields(connection, device, row, peers, now):  # loop-query: 一次领取至多 LEASE_SCAN 件，排队的读账套请求通常一两件
             continue  # 发起的这台在线、也能读：先给它（最多让 15 秒）
         if contracts.shared(row.kind) or serves(users, row.actor):
             found[row.name] = (mine[row.account_key], "")
