@@ -749,12 +749,14 @@
 	p.trade.mark_unsettled = (form, values, direction) => {
 		const unsure = values?.unsettled || {};
 		for (const [field, key] of Object.entries(p.trade.UNSETTLED_FIELDS[direction] || {})) {
-			const wrapper = form.fields_dict[key]?.$wrapper;
-			if (!wrapper) continue;
+			const control = form.fields_dict[key];
+			if (!control?.$wrapper) continue;
 			const read = unsure[field];
-			wrapper.toggleClass("has-error", read !== undefined && String(form.get_value(key) ?? "").trim() === String(read).trim());
-			wrapper.off("input.unsettled change.unsettled")
-				.one("input.unsettled change.unsettled", "input, select, textarea", () => wrapper.removeClass("has-error"));
+			// 官方 `df.invalid`：Frappe 自己按它出错样式（`set_invalid`），不会被必填样式冲掉
+			const mark = on => { control.df.invalid = on ? 1 : 0; control.set_invalid?.(); };
+			mark(read !== undefined && String(form.get_value(key) ?? "").trim() === String(read).trim());
+			control.$wrapper.off("input.unsettled change.unsettled")
+				.one("input.unsettled change.unsettled", "input, select, textarea", () => mark(false));
 		}
 	};
 	// 采购 / 销售明细「批量编辑」（11-06 按行选物料与库存，评估 6.2；11-19 按行选仓）：原生 Dialog + Table，每行入库（出库）与仓库，

@@ -591,12 +591,14 @@
 			// 识别重读后仍定不下来的栏（`unsettled`：栏 → 读出的值）：还是读出的值就用官方的出错样式框出来，一改就去掉；不拦保存。
 			const unsure = fields.unsettled || {};
 			for (const [field, key] of Object.entries(FIELD_KEYS(direction))) {
-				const wrapper = form.fields_dict[field]?.$wrapper;
-				if (!wrapper) continue;
+				const control = form.fields_dict[field];
+				if (!control?.$wrapper) continue;
 				const read = unsure[key];
-				wrapper.toggleClass("has-error", read !== undefined && String(fields[key] ?? "").trim() === String(read).trim());
-				wrapper.off("input.unsettled change.unsettled")
-					.one("input.unsettled change.unsettled", "input, select, textarea", () => wrapper.removeClass("has-error"));
+				// 官方 `df.invalid`：填值完成后 Frappe 自己按它出错样式（`set_invalid`），不会被必填样式冲掉
+				const mark = on => { control.df.invalid = on ? 1 : 0; control.set_invalid?.(); };
+				mark(read !== undefined && String(fields[key] ?? "").trim() === String(read).trim());
+				control.$wrapper.off("input.unsettled change.unsettled")
+					.one("input.unsettled change.unsettled", "input, select, textarea", () => mark(false));
 			}
 		};
 		/** 按进项 / 销项摆字段：对方是卖方还是买方，标签与取值都跟着换。 */
