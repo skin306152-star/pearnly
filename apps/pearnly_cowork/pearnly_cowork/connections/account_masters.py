@@ -14,6 +14,7 @@ import uuid
 import frappe
 
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
+from pearnly_core.cc_desktop.wire import route_contracts
 from . import access, model, pool, preparation, refresh, state
 
 READY, READING, OFFLINE, UPDATE_NEEDED, UNAVAILABLE, FAILED = (
@@ -36,19 +37,27 @@ def _chart(found):
 
 
 def _last_read(doc, key):
-    """这份账套最近一次读（请求）的状态、结束时间与失败原因；没请求过回三个 None。"""
+    """这份账套最近一次读（请求）的状态、结束时间、失败原因与读过它的电脑（试过的 + 最后领它的那台）；没请求过回 None 与空。"""
     head = state.heads(doc).get(key) or {}
     if not head.get("request_id"):
-        return None, None, None
+        return None, None, None, ()
     row = frappe.db.get_value(state.REFRESH, head["request_id"],
-                              ["connection", "connection_revision", "status", "completed_at", "error_code"], as_dict=True)
+                              ["connection", "connection_revision", "status", "completed_at", "error_code",
+                               "tried_devices", "lease_device"], as_dict=True)
     if not row or row.connection != doc.name or int(row.connection_revision or 0) != int(doc.record_revision or 0):
-        return None, None, None
-    return row.status, row.completed_at, row.error_code
+        return None, None, None, ()
+    tried = route_contracts.tried_of(row.tried_devices) | ({row.lease_device} if row.lease_device else set())
+    return row.status, row.completed_at, row.error_code, tuple(sorted(tried))
+
+
+def _labels(peers, names):
+    """几台电脑给人看的名字（电脑名，没有就用编号），排好去重。"""
+    return sorted({str((peers.get(name) or {}).get("label") or name) for name in names or () if name})
 
 
 def view(doc, account, now=None):
-    """这份账套主档此刻的状况（只读）：``{"state", "account_set", "selected", "present", "request", "error_code"?}``。
+    """这份账套主档此刻的状况（只读）：``{"state", "account_set", "selected", "present", "request", "error_code"?, "computers"?}``
+    （``computers``：读不到时是读过它的那几台、要升级时是够得到它的那几台的电脑名，用户 12-14 文案带上电脑名）。
 
     ``present``：读到过这份账套的科目表（账套资料）。``state``：有且电脑在线是 ``ready``；电脑报过离线是
     ``offline``；没有时按情况是 ``reading``（在读或该读）/ ``failed``（刚读过还是没有）/ ``unavailable``（池里没有电脑
@@ -73,7 +82,7 @@ def view(doc, account, now=None):
     found = preparation.reported_masters(doc, account) or {}
     present = _chart(found)
     _, _, key = state.scope(account, doc.adapter)
-    status, completed_at, error_code = _last_read(doc, key)
+    status, completed_at, error_code, readers = _last_read(doc, key)
     pending = status in ("requested", "leased")
     result.update(selected=selected, present=present)
     if present:
@@ -84,7 +93,7 @@ def view(doc, account, now=None):
         return result
     if (relevant and not selected
             and not any(refresh.reads_any_account_set(peers[device].get("version")) for device in relevant)):
-        result["state"] = UPDATE_NEEDED  # 旧版只读它当前选的那份：别的账套的请求不会交给它
+        result.update(state=UPDATE_NEEDED, computers=_labels(peers, relevant))  # 旧版只读它当前选的那份：别的账套的请求不会交给它
         return result
     if pending:
         result["state"] = READING if online else OFFLINE
@@ -93,7 +102,7 @@ def view(doc, account, now=None):
     if (completed_at is not None and now - completed_at < RETRY_AFTER_FAILURE
             and (status == "failed" or (status == "succeeded" and read_empty))):
         # 刚读过还是没有科目表（读失败，或那份账套读不出科目）：照实说，过一阵再请电脑读
-        result.update(state=FAILED, error_code=error_code or "ERR_CHART_EMPTY")
+        result.update(state=FAILED, error_code=error_code or "ERR_CHART_EMPTY", computers=_labels(peers, readers))
         return result
     if peers and pool_reported and not reachers:
         result["state"] = UNAVAILABLE  # 池里没有电脑够得到它、能写：读不到，也推不了

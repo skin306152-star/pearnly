@@ -1880,6 +1880,7 @@ The client fields are invalid.,ข้อมูลลูกค้าไม่ถ�
 The completed recognition result cannot be replaced.,ไม่สามารถแทนที่ผลการอ่านเอกสารที่เสร็จแล้วได้
 "The computer could not read this account set ({0}). It may have been removed or renamed in Express, or its folder is offline. Choose another account set.",คอมพิวเตอร์อ่านชุดบัญชีนี้ไม่ได้ ({0}) อาจถูกลบหรือเปลี่ยนชื่อใน Express หรือโฟลเดอร์ออฟไลน์อยู่ กรุณาเลือกชุดบัญชีอื่น
 The computer could not read this account set's chart of accounts. Check that the account set opens in Express on that computer.,คอมพิวเตอร์อ่านผังบัญชีของชุดบัญชีนี้ไม่ได้ กรุณาตรวจสอบว่าเปิดชุดบัญชีนี้ใน Express บนคอมพิวเตอร์เครื่องนั้นได้
+The computer could not read this account set's chart of accounts. Check that the account set opens in Express on {0}.,คอมพิวเตอร์อ่านผังบัญชีของชุดบัญชีนี้ไม่ได้ กรุณาตรวจสอบว่าเปิดชุดบัญชีนี้ใน Express บน {0} ได้
 The computer on this connection does not support this action.,คอมพิวเตอร์ของการเชื่อมต่อนี้ไม่รองรับรายการนี้
 The connection has changed. Reload and try again.,การเชื่อมต่อมีการเปลี่ยนแปลง กรุณาโหลดใหม่แล้วลองอีกครั้ง
 The credential changed. Reload before resetting or revoking it.,ข้อมูลรับรองมีการเปลี่ยนแปลง กรุณารีเฟรชก่อนรีเซ็ตหรือยกเลิก
@@ -2212,6 +2213,7 @@ Unusual rate,อัตราไม่ปกติ
 Up to 5 photos per entry; take a photo or choose from the gallery.,แต่ละรายการแนบรูปได้ไม่เกิน 5 รูป โดยถ่ายรูปหรือเลือกจากอัลบั้ม
 Up to six decimal places; empty actual quantity means not counted,ทศนิยมไม่เกิน 6 ตำแหน่ง จำนวนนับจริงว่างหมายถึงยังไม่ได้นับ
 Update CC Desktop on that computer to read this account set's chart of accounts.,กรุณาอัปเดต CC เดสก์ท็อปบนคอมพิวเตอร์เครื่องนั้นเพื่ออ่านผังบัญชีของชุดบัญชีนี้
+Update CC Desktop on {0} to read this account set's chart of accounts.,กรุณาอัปเดต CC เดสก์ท็อปบน {0} เพื่ออ่านผังบัญชีของชุดบัญชีนี้
 Update invoice records through the Cowork review service.,กรุณาแก้ไขรายการใบกำกับภาษีผ่านฟังก์ชันตรวจทานของ Cowork
 Update this company note?,แก้ไขบันทึกบริษัทนี้ไหม
 Update this site before reading back with this CC Desktop.,กรุณาอัปเดตเว็บไซต์นี้ก่อนอ่านข้อมูลกลับด้วย CC เดสก์ท็อปเวอร์ชันนี้
@@ -2656,10 +2658,12 @@ cowork.line.status.unbound,ยังไม่ได้ผูกบัญชี
 cowork.line.unbind,ยกเลิกการเชื่อมต่อ LINE
 cowork.line.unbindConfirm,ต้องการยกเลิกการเชื่อมต่อ LINE ของ Pearnly Cowork ใช่หรือไม่
 cowork.masters.failed,คอมพิวเตอร์อ่านผังบัญชีของชุดบัญชีนี้ไม่ได้ กรุณาตรวจสอบว่าเปิดชุดบัญชีนี้ใน Express บนคอมพิวเตอร์เครื่องนั้นได้
+cowork.masters.failed_on,คอมพิวเตอร์อ่านผังบัญชีของชุดบัญชีนี้ไม่ได้ กรุณาตรวจสอบว่าเปิดชุดบัญชีนี้ใน Express บน {0} ได้
 cowork.masters.offline,CC เดสก์ท็อปออฟไลน์ จึงอ่านผังบัญชีของชุดบัญชีนี้ไม่ได้ กรุณาตรวจสอบว่า CC เดสก์ท็อปทำงานอยู่ แล้วลองใหม่
 cowork.masters.reading,CC เดสก์ท็อปกำลังอ่านผังบัญชีของชุดบัญชีนี้จากคอมพิวเตอร์ กรุณาลองใหม่อีกครั้งในอีกสักครู่
 cowork.masters.unavailable,ไม่พบชุดบัญชีนี้ในรายการชุดบัญชีของคอมพิวเตอร์
 cowork.masters.update_needed,กรุณาอัปเดต CC เดสก์ท็อปบนคอมพิวเตอร์เครื่องนั้นเพื่ออ่านผังบัญชีของชุดบัญชีนี้
+cowork.masters.update_needed_on,กรุณาอัปเดต CC เดสก์ท็อปบน {0} เพื่ออ่านผังบัญชีของชุดบัญชีนี้
 cowork.nav.reconBank,กระทบยอดธนาคาร
 cowork.nav.reconIncome,กระทบยอดรายได้
 cowork.nav.reconVat,ตรวจสอบรายงานภาษีขาย

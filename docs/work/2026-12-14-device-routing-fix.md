@@ -130,6 +130,17 @@
 不改字，只在失败原因后面带上试过的电脑名（同现有原因码的显示方式），同样等批准后再做。用户同意后按 `scripts/i18n/copy-approved.tsv`
 登记、再改代码。
 
+### 文案改动已做（用户 12-14 经主会话同意）
+
+- Cowork：新增 `cowork.masters.failed_on`、`cowork.masters.update_needed_on`（文字就是上表的新文，四语）。原键 `cowork.masters.failed` /
+  `cowork.masters.update_needed` **不改字、照旧保留**：`cowork.masters.failed` 也被当作原因码存进推送记录、按词条显示（`tools._choices_view`
+  抛的、`v0_0_28` 补丁迁过的存量），直接给它加 `{0}` 会让这些地方显示出字面的 `{0}`。知道是哪几台时（`account_masters.view` 新给
+  `computers`：读不到 = 读过它的电脑，含试过的与最后领它的那台；要升级 = 够得到它的电脑）用新键带电脑名（`push.application.service.masters_message`，
+  中文 / 日文用「、」，英文 / 泰文用「, 」），认不出时照旧用原来那句。登记在 `scripts/i18n/copy-approved.tsv`（2026-12-14，本记录）。
+- ERP：公司页「同步失败」那一行原因后面接「 · 电脑名」（`ERP Company.express_sync_computers`，只在失败时记：读过那件整读的电脑，含试过的；
+  `masters._record` / `_computers`，`company.js` 显示）。不新增文字，只多一个字段标签「Tried Computers」四语。
+- `check-copy --report`：新增 7（字段标签 5、两条新句子），改动 0，拦截 0，标黄 2（两条新句子长度 R-LEN↑，与原句同长）。
+
 ## 部署与发版
 
 - 服务端：随下一批正常部署（两产品，迁移只加字段）。**不发 CC 桌面版**：12-04 以后的版本都带页面编号；更旧的版本认不出发起的这台，
@@ -142,6 +153,7 @@
 |---|---|---|
 | 本地全闸门 `gate.sh`（同 Development checks） | `6f8618752` | 通过，323 步全 ok（第一轮在 `78697c294` 拦两条：循环查库没写有界说明、心跳写页面编号没标「以最后为准」，已补） |
 | 候选离线 `cand-local.sh offline`（生产镜像 `b27e0159`） | `6f8618752` | 通过，119 组，LANE EXIT 0 |
+| 本地全闸门（文案改动后） | `7f266f2ee` | 通过，323 步全 ok |
 | code-review（medium） | `7ef6a2578` 起 | 6 条（3 条要修、3 条小问题）全部修掉并补测试，见 `aa51f919a`：读坏过的电脑在没有别的可试时再来（不让一件挂着、不丢真原因）；回读换台包括能替读的同事电脑；参数 / 大小这类换哪台都一样的失败不换台；不等太旧领不了的发起电脑；读账套资料先判够不够得到再排先后 |
 | 受影响 Flows（`--changed`，11 条 / 19 格） | — | **未跑**：要起回归实验栈；本机当时另有窗口的实验栈在跑流程，按「实验栈先问再起」排给主会话。名单：erp.company.masters.latest-tie、erp.company.masters.same-period、erp.express.waiting-computer、cc.machine.operator-ai、erp.company.actions、erp.cc.operator.intake.book-item、erp.express.send-concurrency、erp.office-actor、erp.writer-at-claim、cowork.office-writer、cowork.writer-at-claim |
 | 共用件连带回归闸门（`check-impact`） | `6f8618752` | 登记对齐；命中 cc-desktop、assistant 两个共用件的入口逐个「没测到」：实机入口要测试机 1 与实验栈，见上「实验栈与测试机 1」 |

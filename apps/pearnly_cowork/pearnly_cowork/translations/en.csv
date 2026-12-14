@@ -1880,6 +1880,7 @@ The client fields are invalid.,The client fields are invalid.
 The completed recognition result cannot be replaced.,The completed recognition result cannot be replaced.
 "The computer could not read this account set ({0}). It may have been removed or renamed in Express, or its folder is offline. Choose another account set.","The computer could not read this account set ({0}). It may have been removed or renamed in Express, or its folder is offline. Choose another account set."
 The computer could not read this account set's chart of accounts. Check that the account set opens in Express on that computer.,The computer could not read this account set's chart of accounts. Check that the account set opens in Express on that computer.
+The computer could not read this account set's chart of accounts. Check that the account set opens in Express on {0}.,The computer could not read this account set's chart of accounts. Check that the account set opens in Express on {0}.
 The computer on this connection does not support this action.,The computer on this connection does not support this action.
 The connection has changed. Reload and try again.,The connection has changed. Reload and try again.
 The credential changed. Reload before resetting or revoking it.,The credential changed. Reload before resetting or revoking it.
@@ -2212,6 +2213,7 @@ Unusual rate,Unusual rate
 Up to 5 photos per entry; take a photo or choose from the gallery.,Up to 5 photos per entry; take a photo or choose from the gallery.
 Up to six decimal places; empty actual quantity means not counted,Up to six decimal places; empty actual quantity means not counted
 Update CC Desktop on that computer to read this account set's chart of accounts.,Update CC Desktop on that computer to read this account set's chart of accounts.
+Update CC Desktop on {0} to read this account set's chart of accounts.,Update CC Desktop on {0} to read this account set's chart of accounts.
 Update invoice records through the Cowork review service.,Update invoice records through the Cowork review service.
 Update this company note?,Update this company note?
 Update this site before reading back with this CC Desktop.,Update this site before reading back with this CC Desktop.
@@ -2656,10 +2658,12 @@ cowork.line.status.unbound,Not bound
 cowork.line.unbind,Unbind LINE
 cowork.line.unbindConfirm,Unbind Pearnly Cowork LINE?
 cowork.masters.failed,The computer could not read this account set's chart of accounts. Check that the account set opens in Express on that computer.
+cowork.masters.failed_on,The computer could not read this account set's chart of accounts. Check that the account set opens in Express on {0}.
 cowork.masters.offline,"CC Desktop is offline, so this account set's chart of accounts cannot be read. Make sure CC Desktop is running, then try again."
 cowork.masters.reading,CC Desktop is reading this account set's chart of accounts from the computer. Try again shortly.
 cowork.masters.unavailable,This account set is not on the computer's list of account sets.
 cowork.masters.update_needed,Update CC Desktop on that computer to read this account set's chart of accounts.
+cowork.masters.update_needed_on,Update CC Desktop on {0} to read this account set's chart of accounts.
 cowork.nav.reconBank,Bank Reconciliation
 cowork.nav.reconIncome,Income Reconciliation
 cowork.nav.reconVat,VAT Report Check

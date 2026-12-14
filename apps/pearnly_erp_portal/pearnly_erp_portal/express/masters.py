@@ -353,8 +353,19 @@ def _record(company, result):
         note, state = result.get("note") or state, FAILED
     else:
         note = ""
-    frappe.db.set_value(COMPANY, company, {"express_sync_state": state, "express_sync_note": note[:500] or None},
+    # 读不到时是哪几台电脑读的（用户 12-14：公司页「同步失败」后面带上试过的电脑名）
+    computers = ", ".join(result.get("computers") or ()) if state == FAILED else ""
+    frappe.db.set_value(COMPANY, company, {"express_sync_state": state, "express_sync_note": note[:500] or None,
+                                           "express_sync_computers": computers[:500] or None},
                         update_modified=False)
+
+
+def _computers(made) -> list:
+    """读过这件整读的电脑（试过的 + 最后领它的那台）的电脑名。"""
+    from pearnly_core.cc_desktop import devices
+
+    names = {item for item in (*((made or {}).get("tried") or ()), (made or {}).get("device") or "") if item}
+    return sorted({devices.label(name) for name in names})
 
 
 def choose_book(company, key) -> dict:
@@ -494,7 +505,7 @@ def _request(company, fresh=False):
     if made is None and not fresh:
         last = requests.latest(KIND, _request_key(book))
         if last is not None and last["status"] == "failed":
-            return {"state": last.get("code") or "masters_failed"}
+            return {"state": last.get("code") or "masters_failed", "computers": _computers(last)}
     if made is None:
         waiting = requests.waiting(KIND, book["key"])
         if waiting:  # 够得到这份账套的电脑都不在线，或 CC 桌面版太旧不认这种请求：不建，过一会儿再来
@@ -511,8 +522,10 @@ def _sync_once(company):
     if found["made"]["status"] != "done":
         return {"state": READING}
     result = _land(company, found["book"], found["made"])
-    if result.get("state") == "masters_invalid" and _read_again(found["book"], found["made"]):
-        return {"state": READING}
+    if result.get("state") == "masters_invalid":
+        if _read_again(found["book"], found["made"]):
+            return {"state": READING}
+        return {**result, "computers": _computers(found["made"])}
     return result
 
 
