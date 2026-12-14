@@ -35,6 +35,8 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.object(frappe, "_", _same, create=True))
         self.enterContext(patch.object(operator, "_", _same))
+        # 写账判定给写不了的单补单据页同一句（`precheck._said` → `pending.known_label`）：替身里没有翻译缓存
+        self.enterContext(patch("pearnly_erp_portal.express.pending._", _same))
         self.enterContext(patch.object(frappe, "session", SimpleNamespace(user="buyer@x"), create=True))
         self.enterContext(patch("pearnly_erp_portal.access.guard.has", return_value=True))
         self.enterContext(patch.object(operator, "_company_ok", side_effect=lambda user, company: company == "CO-1"))
