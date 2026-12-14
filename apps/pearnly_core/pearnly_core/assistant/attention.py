@@ -59,15 +59,19 @@ def seen(session_id: str, visible: bool, device: str, user: str | None = None, n
     devices = {name: item for name, item in _devices(user).items()
                if isinstance(item, dict) and now - float(item.get("at") or 0) <= FRESH_SECONDS}
     was = str((devices.get(device) or {}).get("session") or "")
-    if visible and session_id:
-        devices[device] = {"session": str(session_id), "at": now}
+    looking = bool(visible and session_id)
+    if visible:
+        # 看得见就是最后在用的这台，没开对话（新对话还没有编号）也算（12-14 F / O7：之前只在开着对话时记，新页面停在新对话、
+        # 提问后马上切走，记的还是先前看过旧对话的那页，回复完成按它过滤，这页与桌面版都不弹）
         _remember_device(user, device)
+    if looking:
+        devices[device] = {"session": str(session_id), "at": now}
     else:
         devices.pop(device, None)
     if len(devices) > DEVICES_MAX:
         devices = dict(sorted(devices.items(), key=lambda pair: pair[1]["at"])[-DEVICES_MAX:])
     frappe.cache.set_value(_key(user), devices, expires_in_sec=FRESH_SECONDS)
-    if was and not visible:
+    if was and not looking:
         try:
             _late(user, was, now)
         except Exception:  # noqa: BLE001 — 补叫是附带的：不影响报「在看」

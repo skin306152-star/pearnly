@@ -34,8 +34,11 @@ def request_key(*parts) -> str:
     return "logs:" + hashlib.sha256(repr(parts).encode("utf-8")).hexdigest()[:40]
 
 
-def filename(label, moment) -> str:
+def filename(label, moment=None) -> str:
+    """下载文件名：电脑名 + 取的时刻。时刻一律站点本地时间（两条通道同一份：12-14 实测 E 观察，ERP 按 UTC、Cowork 按本地，
+    同一天取的两份差 7 小时）；``moment`` 只给测试定时刻用。"""
     safe = _UNSAFE.sub("-", str(label or "computer")).strip("-")[:60] or "computer"
+    moment = moment or frappe.utils.now_datetime()
     return f"cc-logs-{safe}-{moment:%Y%m%d-%H%M}.zip"
 
 
@@ -106,7 +109,7 @@ def taken(name):
     label = frappe.db.get_value(documents.DEVICE, row.target_device, "device_label") or row.target_device
     audit(user, label, row.target_device, name)
     frappe.db.commit()  # 审计在 GET 里也要留下（Frappe GET 不自动提交）
-    return content, filename(label, devices.now())  # 文件名里的时间用 UTC，同表里
+    return content, filename(label)
 
 
 def download(name) -> None:

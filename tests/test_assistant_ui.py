@@ -12122,6 +12122,51 @@ assert.match(pageDeviceId("x".repeat(64)), /^[A-Za-z0-9_-]{1,64}$/);
 (globalThis as any).done();
 """, stubs={"./desktop": "export const desktop = async () => null;"})
 
+    def test_a_page_on_a_new_conversation_reports_itself_in_use(self):
+        # 12-14 F / O7：页面停在新对话（还没编号）看得见也要报，服务端才记「最后在用的是这页」；建出对话、切走照常报
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { watchAttention } from "@/lib/attention";
+import { setActiveSession, setChatView } from "@/lib/managed-agents/activity";
+const g = globalThis as any;
+const handlers: Record<string, Array<() => void>> = {};
+g.addEventListener = (name: string, fn: () => void) => { (handlers[name] ??= []).push(fn); };
+g.removeEventListener = () => undefined;
+g.document.hasFocus = () => true;
+const seen = () => g.calls.filter((c: any) => c.method === "attention_seen").map((c: any) => [c.body.session_id, c.body.visible]);
+setChatView(true);
+setActiveSession(null);
+const stop = watchAttention();
+await g.sleep(400);
+assert.deepEqual(seen(), [["", 1]]);                 // 新对话、看得见：报一次（原来不报）
+const device = g.calls[0].body.device;
+setActiveSession("S1");                              // 提问建出对话
+await g.sleep(400);
+g.document.hasFocus = () => false;                   // 切走
+handlers.blur.forEach((fn) => fn());
+await g.sleep(400);
+assert.deepEqual(seen(), [["", 1], ["S1", 1], ["S1", 0]]);
+assert.ok(g.calls.every((c: any) => c.body.device === device));
+stop();
+(globalThis as any).done();
+""", stubs={"./desktop": "export const desktop = async () => null;"})
+
+    def test_a_hidden_page_on_a_new_conversation_sends_nothing(self):
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { watchAttention } from "@/lib/attention";
+const g = globalThis as any;
+g.addEventListener = () => undefined;
+g.removeEventListener = () => undefined;
+const stop = watchAttention();                       // 后台打开、没开对话：不发请求（空闲不产生请求）
+await g.sleep(400);
+assert.equal(g.calls.filter((c: any) => c.method === "attention_seen").length, 0);
+stop();
+(globalThis as any).done();
+""", stubs={"./desktop": "export const desktop = async () => null;"})
+
     def test_reply_and_notice_popups_skip_the_conversation_being_viewed(self):
         desktop = read("lib/desktop.ts")
         # 回复完成改由服务端判（12-04 E12：切走 / 最小化不弹）：页面不再自己只盯当前对话，收到 pearnly.reply_done 才弹，正看着那段不弹

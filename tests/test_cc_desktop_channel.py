@@ -963,7 +963,7 @@ class RemoteLogs(Base):
             self.logs.download(item["id"])
         audit.assert_called_once_with("boss@x", "OFFICE-PC", self.office.device, item["id"])
         self.assertEqual((frappe.local.response.type, frappe.local.response.filecontent), ("download", content))
-        self.assertTrue(frappe.local.response.filename.startswith("cc-logs-OFFICE-PC-"))
+        self.assertEqual(frappe.local.response.filename, "cc-logs-OFFICE-PC-20261214-1112.zip")  # 站点本地时间（同 Cowork，12-14 E）
         self.assertEqual(requests.result(item["id"])[0], content)  # 下载不删：7 天内可再下
         fake.STATE.roles["boss2@x"] = ["System Manager"]
         frappe.session.user = "boss2@x"  # 另一个管理员也看不到别人发起的那份

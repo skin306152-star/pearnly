@@ -623,6 +623,8 @@ jobs:
         run: node --test tests/test-erp-express-waiting.cjs
       - name: Verify the ERP collection dialogs send signed invoice rows and refund transfers
         run: node --test tests/test-erp-collection-sign.cjs
+      - name: Verify the ERP new collection dialog keeps fetching while invoices are being read and refetches the same customer
+        run: node --test tests/test-erp-collection-reading.cjs
       - name: Verify the push choice dialog puts suggested accounts first and saves only on Save
         run: node --test tests/test-push-choice-suggest.cjs
       - name: Verify Desk retry actions

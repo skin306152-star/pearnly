@@ -2257,7 +2257,7 @@ class ExpressWaiting(Base):
         self.assertIn('[(row.offset ? "-" : "") + money(data.available?.[row.docnum] ?? row.remaining)]', page)  # 未收
         self.assertIn("? {...row, remaining: -amount(row.remaining), amount: -amount(row.amount)} : row)", page)  # 明细
         new = (desk / "collection-new.js").read_text(encoding="utf-8")
-        self.assertIn("available: row.offset ? -amount(row.available) : amount(row.available), amount: 0}));", new)
+        self.assertIn("available: row.offset ? -amount(row.available) : amount(row.available), amount: kept[row.docnum]?.amount || 0,", new)
         self.assertIn("amount: row.offset ? Math.abs(amount(row.amount)) : amount(row.amount)})).filter(row => row.amount !== 0);", new)
         line = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_collection_cards.py").read_text(encoding="utf-8")
         self.assertIn('_("Due {0}").format("-" + due if kind else due)', line)  # LINE 选发票卡
