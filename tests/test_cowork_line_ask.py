@@ -224,7 +224,7 @@ class LineAskTest(unittest.TestCase):
         card = self.cards_sent()
         self.assertEqual(len(card), 1)
         self.assertEqual(card[0]["answered"], [{"label": "Account set", "value": "69EXP · TEST2"},
-                                               {"label": "Counterparty · ABC", "value": "S002 ABD Co"},
+                                               {"label": "Supplier Code · ABC", "value": "S002 ABD Co"},
                                                {"label": "Inventory account group", "value": "2 · 1142 · วัตถุดิบ"}])
         self.assertEqual([row[2][0]["value"] for row in self.backend.records], ["K2", "S002", "2"])
 
@@ -316,6 +316,31 @@ class LineAskTest(unittest.TestCase):
         self.tap("Credit")
         self.assertEqual(self.cards_sent()[0]["answered"], [{"label": "Box", "value": "cowork.line.items.newOne"},
                                                             {"label": "Payment · ABC", "value": "Credit"}])
+
+    def test_the_counterparty_code_comes_before_the_item_questions_then_the_rest(self):
+        """12-14 用户：同税号几个供应商档时的「供应商编号」是这张票的主档，识别完先问它，再问存货对照，再问其余（同 CC 卡顺序）。"""
+        several = {"kind": "party", "subject": "purchase|0105550000001|grp:-", "label": "ABC",
+                   "options": [{"code": "S001", "name": "ABC Co"}, {"code": "S002", "name": "ABC Co"}]}
+        self.rows = {"H1": [{"kind": "item", "subject": "purchase|t|box", "label": "Box"}]}
+        self.backend.docs = {"H1": [PAY, several]}
+        self.arrive("H1")
+        self.assertEqual(self.last()["text"].splitlines()[:2], ["ABC · H1", "Supplier Code"])  # 第一题：对方档
+        self.assertEqual(self.labels(), ["S001 · ABC Co", "S002 · ABC Co", "Cancel"])  # 不预选、按钮「代码 · 名称」
+        self.tap("S002 · ABC Co")
+        self.assertEqual(self.last()["text"].splitlines(), ["ABC · H1", "cowork.line.items.new", "1. Box"])  # 再问存货
+        self.tap("cowork.line.items.al")
+        self.assertIn("Payment", self.last()["text"])  # 最后其余判定，答过的对方档不再问
+        self.tap("Credit")
+        self.assertEqual(self.cards_sent()[0]["answered"], [{"label": "Supplier Code · ABC", "value": "S002 · ABC Co"},
+                                                            {"label": "Box", "value": "cowork.line.items.newOne"},
+                                                            {"label": "Payment · ABC", "value": "Credit"}])
+        self.assertEqual([row[2][0]["value"] for row in self.backend.records], ["S002", "credit"])
+
+    def test_without_a_counterparty_question_the_item_questions_still_come_first(self):
+        self.rows = {"H1": [{"kind": "item", "subject": "purchase|t|box", "label": "Box"}]}
+        self.backend.docs = {"H1": [PAY]}
+        self.arrive("H1")
+        self.assertIn("cowork.line.items.new", self.last()["text"])  # 付款不在开头这段：照旧先问存货
 
     def test_a_typed_number_picks_the_numbered_item_or_warehouse(self):
         """12-03 线上真机（ERP 同类）：列着序号时打数字被当关键字搜。找到的存货、要选的仓：打序号＝点第几个按钮。"""

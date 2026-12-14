@@ -348,6 +348,36 @@ class SeveralParties(Fixture):
         self.assertEqual(backend.records, [])
 
 
+class Head(Fixture):
+    """12-14：产品识别完先问开头这段（账套组 + 对方档，同 CC 卡顺序）、再问自己的存货追问、最后整份判定（``head`` / ``asked``）。"""
+
+    SEVERAL = {"kind": "party", "subject": "purchase|0105550000001|grp:-", "label": "ABC",
+               "options": [{"code": "S001", "name": "ABC Co"}, {"code": "S002", "name": "ABC Co"}]}
+
+    def test_head_asks_the_account_set_and_the_party_only(self):
+        backend = Backend({"d1": [PAY, self.SEVERAL, BOOKS]})
+        first = ask.enqueue(self.payload, "C1", ["d1"], ref="I-1", backend=backend, head=True)["messages"][0]
+        self.assertIn("账套", first["text"])
+        second = self.tap(backend, first, 0)["messages"][0]
+        self.assertIn("供应商编号", second["text"])
+        done = self.tap(backend, second, 1)
+        self.assertEqual(done["finished"][0]["ref"], "I-1")  # 付款不在开头这段：这一段问完
+        self.assertEqual([row["key"] for row in done["finished"][0]["answers"]], [BOOKS_KEY, c.item_key("party", self.SEVERAL["subject"])])
+
+    def test_the_full_pass_skips_what_the_head_asked(self):
+        backend = Backend({"d1": [PAY, self.SEVERAL]})
+        head = ask.enqueue(self.payload, "C1", ["d1"], ref="I-1", backend=backend, head=True)
+        done = self.tap(backend, head["messages"][0], 0)
+        asked = [row["key"] for row in done["finished"][0]["answers"]]
+        rest = ask.enqueue(self.payload, "C1", ["d1"], ref="I-1", backend=backend, asked=asked)["messages"][0]
+        self.assertIn("付款方式", rest["text"])
+
+    def test_head_without_those_questions_finishes_at_once(self):
+        backend = Backend({"d1": [PAY]})
+        self.assertTrue(ask.enqueue(self.payload, "C1", ["d1"], ref="I-1", backend=backend, head=True)["finished"])
+        self.assertFalse(ask.asking(self.payload))
+
+
 class Queue(Fixture):
     def test_new_ticket_waits_and_answers_stay_on_their_ticket(self):
         backend = Backend({"d1": [PAY], "d2": [{**PARTY, "value": "S01", "value_label": "ABC Co", "source": c.RULE}]})

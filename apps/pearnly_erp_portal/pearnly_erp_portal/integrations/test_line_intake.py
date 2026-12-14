@@ -1142,6 +1142,27 @@ class LineItems(Base):
         self.assertEqual(self.replies[-1], [{"card": "LI-1"}])  # 问完才出卡，卡在最后
         self.assertFalse(line_questions.line_ask.asking(self.sessions["U1"]["payload"]))
 
+    def test_the_supplier_code_is_asked_before_the_lines_then_the_rest(self):
+        """12-14 用户：同税号几个供应商档时的「供应商编号」是这张票的主档，识别完先问它（同 CC 卡顺序），再问物料，最后其余；
+        答过的不再问。"""
+        self.add("LI-1", [self.row(True, product="P1"), self.row()], warehouse="WH-1")
+        party = {"kind": "party", "subject": "purchase|0105550000001|grp:-", "label": "Acme",
+                 "options": [{"code": "S001", "name": "Acme"}, {"code": "S002", "name": "Acme"}]}
+        self.judge.docs["I:LI-1"] = [{**VAT, "subject": "LI-1|freight"}, party]
+        first, = self.begin("LI-1")
+        # 第一题：供应商编号（替身翻译原样回键时标题退为对方名称，`line_ask._snapshot`）
+        self.assertEqual(first["text"].splitlines(), ["Acme · LI-1", "Acme"])
+        self.assertEqual(self.labels(first), ["S001 · Acme", "S002 · Acme", "Cancel"])  # 不预选
+        self.press(first, 1)
+        self.assertIn("a=erp_item", json.dumps(self.replies[-1]))  # 再问物料
+        self.tap("a=erp_item&v=all_new&n=LI-1")
+        question, = self.replies[-1]
+        self.assertEqual(question["text"].splitlines(), ["Acme · LI-1", "Freight"])  # 最后其余，供应商编号不再问
+        self.press(question, 0)
+        self.assertEqual([answer[0]["value"] for _company, _docs, answer in self.judge.records], ["S002", "expense"])
+        self.assertEqual(self.replies[-1], [{"card": "LI-1"}])
+        self.assertNotIn(line_questions.HEAD, self.sessions["U1"]["payload"])
+
     def test_mr_erp_items_are_asked_in_line_before_the_card(self):
         """11-19：MR.ERP 公司导入前要人定的（导入菜单）同样出卡前在 LINE 里问完。"""
         self.add("LI-1", [self.row(True, product="P1")], warehouse="WH-1")
