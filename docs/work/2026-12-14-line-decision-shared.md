@@ -64,6 +64,8 @@
 | 同类回归：line_choice、cowork_express_choices、guided、write_precheck（两产品）、service_vat、push_fixed、da_automation、account_suggest、desktop_refusals_asked、erp_express_direct、cc_new_masters | 全部通过 |
 | ADR-029 静态闸门（`test_express_matrix` / `test_read_layer` / `test_no_direct_table_scan`） | 28 通过 |
 | `check-architecture` / `check-unbounded-queries` / `check-undefined-names` / `check-copy`（无文案改动） | 通过 |
+| 本地全闸门 `gate.sh`（development.yml 全部步骤） | 通过（首轮循环查库闸门拦 2 处，`# loop-query` 注释改到调用行后过；前端两步在本工作树装依赖后重跑通过） |
+| 候选离线 `cand-local.sh` | **未跑**：要先问主会话本机是否有空位 |
 
 ## 5. 离线回放（新旧写法逐行比）
 

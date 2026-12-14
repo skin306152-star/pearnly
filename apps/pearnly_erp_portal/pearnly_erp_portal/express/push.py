@@ -1010,7 +1010,7 @@ def written_line_accounts(company, view):
     label = str(((payload.get("supplier") if isinstance(payload, dict) else None) or {}).get("name") or "")
     for subject, value in choice_rules.written_line_accounts(payload):
         if choices.chosen(company, "account", subject) != value:  # loop-query: 一张单的几条费用行
-            choices.remember(company, "account", subject, value, label)
+            choices.remember(company, "account", subject, value, label)  # loop-query: 同上
 
 
 def link_party(doctype, name, company, code):
