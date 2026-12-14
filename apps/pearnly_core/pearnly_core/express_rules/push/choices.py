@@ -223,7 +223,7 @@ def _several_parties(fields, direction, tax, branch, name, same_tax, remembered,
         used("party", document)
         return
     if not value and pinned in codes:
-        # ERP 单据上挂的对方档（网页表单人选的、LINE / CC 卡上这张答的，`masters.selection.require_pick`；多档时 ERP 不再自动挂码）
+        # ERP 单据上挂的对方档（网页表单人选的、LINE / CC 卡上这张答的，ERP 网页提交必选；多档时 ERP 不再自动挂码）
         # 就是这张票自己的答案：照码，不问、不记（同单档时的来源已给码）
         applied["party"] = pinned
         return
