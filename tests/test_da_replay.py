@@ -224,9 +224,8 @@ class JudgementLayer(unittest.TestCase):
         self.assertEqual(other["class"], "C")  # 新供应商：要人选
 
     def test_payment_and_party_memory_need_three_confirmed_pushes(self):
-        """账套记忆定的现 / 赊、对方档要最近连续 3 张有证据（10-17 推广）：ASIA-FA 那种第一张人选现购、之后会计都记赊购的供应商，
-        凭记忆推的现购在回读里被改，现 / 赊再也到不了 A；同税号两个档、会计中途换了档：换档后到下一次回读之前那几张仍是 A
-        （记忆还撑着，已知残留），回读之后 B。"""
+        """账套记忆定的现 / 赊要最近连续 3 张有证据（10-17 推广）：ASIA-FA 那种第一张人选现购、之后会计都记赊购的供应商，
+        凭记忆推的现购在回读里被改，现 / 赊再也到不了 A。同税号两个档（会计中途换了档）：12-14 起每张都要人选对方档，不靠记忆。"""
         folder = pathlib.Path(self.folder.name, "68SWITCH")
         days = [dt.date(2025, month, day) for month in range(1, 7) for day in (15, 22, 28)]
         docs = [(f"RR68-1{day:%m%d}", day, "S001", "52-01", "1000.00", "70.00", "3") for day in days]
@@ -248,30 +247,17 @@ class JudgementLayer(unittest.TestCase):
             self.assertEqual(row["scored"]["payment"], "wrong:cash", row["docnum"])  # 记忆推现购、会计记赊购
             self.assertNotEqual(row["items"]["payment"], "A", row["docnum"])
         switched = [row for row in rows if row["docnum"].startswith("RR")]
-        self.assertIn("party", switched[0]["needed"])
-        self.assertEqual(switched[1]["sources"]["party_source"], "remembered")
-        # 一月那几张回读核过后（二月下旬）对方档 A；四月换档后、四月期回读之前仍是 A 但推错（残留）；之后 B
-        settled = [row for row in switched if dt.date.fromisoformat(row["entered"]) > readback["2025-01"]
-                   and row["period"] < "2025-04"]
-        self.assertTrue(settled)
-        self.assertTrue(all(row["items"]["party"] == "A" and row["scored"]["party"] == "ok" for row in settled))
-        residual = [row for row in switched if row["period"] >= "2025-04"
-                    and dt.date.fromisoformat(row["entered"]) < readback["2025-04"]]
-        self.assertTrue(residual)
-        self.assertTrue(all(row["items"]["party"] == "A" and row["scored"]["party"] == "wrong:S001"
-                            for row in residual))
-        after = [row for row in switched if dt.date.fromisoformat(row["entered"]) >= readback["2025-04"]]
-        self.assertTrue(after)
-        self.assertTrue(all(row["items"]["party"] == "B" for row in after), [row["items"] for row in after])
-        # 整张记录口径：对方档推错的那几张回读里被改，同一家的科目、现 / 赊也一起断开
-        self.assertTrue(all(row["items"]["account"] == "B" and row["items"]["payment"] == "B" for row in after))
+        # 12-14 用户：同税号几个档每批必选、不记忆、不预选（原来按记忆攒够 3 张后对方档成 A，换档后推错的残留也由此而来）：
+        # 每一张都要人选对方档，对方档永远不靠记忆定为 A
+        self.assertTrue(switched)
+        self.assertTrue(all("party" in row["needed"] for row in switched))
+        self.assertTrue(all(row["sources"].get("party_source") != "remembered" for row in switched))
+        self.assertTrue(all(row["items"].get("party") != "A" for row in switched))
         summary = replay.summarize_judge({"rows": rows, "skipped": {}, "tiers": {}})
         memory = summary["memory_sources"]
-        self.assertGreaterEqual(memory["party"]["SWITCH"]["A"], len(settled) + len(residual))
-        self.assertEqual(memory["party"]["SWITCH"]["A_wrong"], len(residual))
+        self.assertEqual(memory["party"].get("SWITCH", {}).get("A", 0), 0)  # 对方档不靠记忆
         self.assertEqual(memory["payment"]["SWITCH"].get("A_wrong", 0), 0)
-        self.assertIn("purchase|party|remembered", summary["item_errors"])
-        self.assertEqual(summary["pushed_from"].get("replanned"), 2)
+        self.assertEqual(summary["pushed_from"].get("replanned"), 1)  # 只剩现 / 赊那一张（对方档不再凭记忆推错后重排）
 
     def test_people_correcting_memory_values_feed_r1(self):
         """模拟的人复核时改值（10-18 E1，`Review`，线上口径）：ASIA-FA 那种整份账套一起从现购换赊购——另一家供应商（S002）的

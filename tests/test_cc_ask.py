@@ -46,7 +46,7 @@ PURE = r"""
 import "cc-test-setup";
 import assert from "node:assert/strict";
 import {
-  answered, answeredLine, answeredTitle, askActions, confirmAnswers, docAnswers, docItemQuestion, initialStates, isRecommended, itemQuestion, itemQuestions, itemsOfCheck,
+  answered, answeredLine, answeredTitle, askActions, confirmAnswers, docAnswers, docItemQuestion, initialStates, isRecommended, itemQuestion, itemQuestions, itemsOfCheck, kindName,
   itemsOfNeeded, keyAnswers, PRECHECK_API, questionsOf, resultFrom, SEARCH_PAGE, setAskSite, shownQuestions, toggle, toggleOther,
 } from "@/components/tool-uis/ask-shared";
 import { ask, op } from "@/i18n";
@@ -102,7 +102,7 @@ const g = globalThis as any;
   const items = itemsOfCheck(reply);
   assert.deepEqual(items.map((i) => i.key), ["k1", "k3"]);        // 已定的不出题
   const questions = items.map((i) => itemQuestion(i, "CO-1"));
-  assert.equal(questions[0]!.options[0]!.label, ask.recommended("V0012 Shop A"));
+  assert.equal(questions[0]!.options[0]!.label, ask.recommended("V0012 · Shop A")); // 对方档选项「代码 · 名称」（12-14 用户认可）
   assert.ok(isRecommended(questions[0]!.options[0]));
   assert.equal(questions[0]!.options.length, 3);
   assert.equal(questions[1]!.options.length, 1);                  // 未定：只有「新建」，其余去「其他」搜
@@ -128,7 +128,7 @@ const g = globalThis as any;
     A: [{ kind: "item", subject: "S1", value: "P1", label: "Paper" }], B: [{ kind: "item", subject: "S1", value: "P1", label: "Paper" }] });
   // 欠账 B70：题前面带单据标题（单号 · 对方）；题目说明就是那个对方名时不写第二遍，别的照写
   const party = { key: "p1", kind: "party", subject: "purchase|TAX9", label: "Shop C", state: "open", value: "", docs: ["D9"], options: [] } as any;
-  assert.equal(docItemQuestion(party, "CO-1", "IV-009 · Shop C").question, "IV-009 · Shop C · " + itemQuestion(party, "CO-1").header);
+  assert.equal(docItemQuestion(party, "CO-1", "IV-009 · Shop C").question, "IV-009 · Shop C · " + kindName(party));  // 题目写全类名（按钮上的 header 截到 12 字）
   assert.equal(docItemQuestion(needed[0]!, "CO-1", "IV-009 · Shop C").question, "IV-009 · Shop C · " + nq[0]!.question);
   assert.equal(docItemQuestion(party, "CO-1", "").question, itemQuestion(party, "CO-1").question);
   // 12-04 真机：按单问的题带单号（共用判定的 refs；开始卡用页面的单号补），看得出问的是哪张；中途那张前面已有单据标题，不再写一遍
