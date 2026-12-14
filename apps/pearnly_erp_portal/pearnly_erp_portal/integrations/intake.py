@@ -602,13 +602,13 @@ def _ticket_units(lines):
     票面读来的（人没在单位框里选过），单位不在这件物料的单位表里 → 换成物料的基本单位、数量照原样（`masters.selection.own_unit`，同 ERP 按品名
     自动认出物料时的换法，也同 CC 写 Express 的 `stock_units.resolve`）。不换的话 ERP 入库按人手填的单位严格换算，「单位未定义」整张拒
     （12-14 问题 D：物料建档后单位被 Express 读回改了，同物料第二张起票面单位对不上）。人在网页上自己选的单位不经这里，照旧严格。"""
-    from pearnly_erp_portal.masters.selection import own_unit
-
     docs = {}
     out = []
     for row in lines or []:
         product = row.get("product") if isinstance(row, dict) else None
         if product and str(row.get("unit") or "").strip():
+            from pearnly_erp_portal.masters.selection import own_unit  # 只在有物料行时取（没有物料的单不碰物料层）
+
             if product not in docs:
                 docs[product] = frappe.get_doc("ERP Product", product) \
                     if frappe.db.exists("ERP Product", product) else None  # loop-query: 一张票里的几件物料，各取一次
