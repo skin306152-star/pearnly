@@ -197,6 +197,9 @@ ocr 域不导入 companies（走钩子，同推送取公司规则的做法）。
 | code-review（medium） | 1 条要修已修：旧记录带全空行时过账类型 / 要人选的项仍把它当一行 → 推送入口（mapper / sales_mapper / choices.resolve）统一 `fields_without_blank_lines`，加回归用例；2 条小问题不改：两边分店文字都并进同一备注、分不出方别（只作参考）；上线过渡期新旧记录卖方名写法不同，疑似重复的名称比对对不上旧记录（单号 + 税号判据不受影响） |
 | 追加项（本公司按上传所属公司，`979113aa0`）：全闸门 / 候选离线 | 全闸门 exit=0（`OPR-gate-979113a.log`）；候选离线 LANE EXIT 0（`OPR-cand-979113a.log`） |
 | 受影响 Flows（`9a3126140`，自己的回归实验室 `pearnly-opr-lab`，`--changed` 20 个流程 39 格） | **39 格全部通过**（`~/pearnly-devtools/opr-flows.json`），实验栈已删；之后 `e8a155cf3` 改了推送冻结与派发核对，推送相关 7 个流程（office-writer、writer-at-claim、express.warehouse、remembered-group-direct、operator.agreed、operator.rehand、dialog-choice）重跑见下行 |
+| 推送相关 7 个流程重跑（`f2dce2782`） | 10 格全部通过（`~/pearnly-devtools/opr-flows2.json`），实验栈已删 |
+| 本公司来源这一轮：全闸门 / 候选离线（`f2dce2782`） | 全闸门 exit=0（`OPR-gate-f2dce2782.log`；上一轮查出的产品地图存量项已登记 `21403e950`）；候选离线 LANE EXIT 0 |
+| 这一轮 code-review（medium，子代理只读） | 无必须修的问题；第 1 条（按账套归公司每次清缓存重读目录、逐张调用变慢）已修：同一请求内按人 + 连接 + 账套缓存；其余记为已知：推送按账套归不到公司时不看识别批次记的公司（同改前，退回工作空间）；上线前后同一请求号带 / 不带公司的重复提交会被判参数不同（文件夹条目会记失败，CC 会取回原批次）；冻结目标多两键，跨上线重放同一推送请求号会判冲突（同跨天的既有行为） |
 
 需要从真实入口补验（「没测到」不带着合入）：
 
