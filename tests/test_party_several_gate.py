@@ -116,6 +116,55 @@ class EverySourceAtOnce(unittest.TestCase):
                                             config=CONFIG, remembered={})["applied"])
 
 
+class SimilarNameOtherTax(unittest.TestCase):
+    """12-14 真机 P8：票面 คาร์ไฟว์（税号 …317）账套里没有这个税号的档，名称相近的 ค025 คาร์ไฟร์ 税号 …309（别家）却排第一、按分店
+    预选成「税号和分店都对得上」，选了就写到错的供应商。税号（校验位对）不同的档不进候选、不预选；只剩它们时照新建（带 confirmed_new）。"""
+
+    TAX, OTHER = "0105550000317", "0105550000309"
+    NAME, SIMILAR = "บริษัท คาร์ไฟว์ จำกัด", "คาร์ไฟร์ จำกัด"
+
+    def config(self, *rows):
+        return {"reported_suppliers": [{"code": code, "name": name, "tax_id": tax, "branch": "00000"} for code, name, tax in rows]}
+
+    def purchase(self, tax=None):
+        return {"seller_name": self.NAME, "seller_tax": tax or self.TAX, "seller_branch": "00000", "payment_status": "unpaid",
+                "document_type": "tax_invoice", "vat": "7.00", "total_amount": "107.00"}
+
+    def test_a_similar_name_with_another_tax_id_is_not_a_candidate_and_the_party_is_new(self):
+        result = C.resolve(self.purchase(), direction="purchase", posting_kind="service",
+                           config=self.config(("ค025", self.SIMILAR, self.OTHER)), remembered={})
+        self.assertEqual(result["applied"]["party"], C.NEW)
+        self.assertFalse([item for item in result["needed"] if item["kind"] == "party"])
+        payload = {"direction": "purchase", "supplier": {"code": "", "supplier_new": True}, "payload_version": 1}
+        C.apply_to_payload(payload, result["applied"])
+        self.assertTrue(payload["supplier"]["confirmed_new"])
+
+    def test_a_similar_name_without_a_tax_id_is_asked_without_a_preselect(self):
+        from pearnly_core.write_precheck import preselect
+        result = C.resolve(self.purchase(), direction="purchase", posting_kind="service",
+                           config=self.config(("ค025", self.SIMILAR, self.OTHER), ("ค026", self.SIMILAR, "")),
+                           remembered={})
+        party = next(item for item in result["needed"] if item["kind"] == "party")
+        self.assertEqual([row["code"] for row in party["options"]], ["ค026", C.NEW])
+        self.assertTrue(party["similar"])
+        self.assertEqual(preselect.propose(party, branch="00000"), ("", "", ""))
+
+    def test_a_tax_id_that_fails_its_check_digit_keeps_the_name_candidates(self):
+        misread = "0105550000310"
+        result = C.resolve(self.purchase(misread), direction="purchase", posting_kind="service",
+                           config=self.config(("ค025", self.SIMILAR, self.OTHER)), remembered={})
+        party = next(item for item in result["needed"] if item["kind"] == "party")
+        self.assertEqual([row["code"] for row in party["options"]], ["ค025", C.NEW])
+
+    def test_the_refused_party_question_leaves_other_tax_ids_out(self):
+        config = self.config(("ค025", self.SIMILAR, self.OTHER), ("ค026", self.SIMILAR, ""))
+        question = C.refused_party_question(self.purchase(), "purchase", config, {}, [])
+        self.assertEqual([row["code"] for row in question["options"]], ["ค026", C.NEW])
+        self.assertTrue(question["similar"])
+        same = C.refused_party_question(self.purchase(), "purchase", self.config(("ค027", self.NAME, self.TAX)), {}, [])
+        self.assertNotIn("similar", same)
+
+
 class StaleSubjects(unittest.TestCase):
     def test_the_taxes_and_subjects_to_drop(self):
         several = C.several_party_taxes({**CONFIG, "reported_suppliers": [

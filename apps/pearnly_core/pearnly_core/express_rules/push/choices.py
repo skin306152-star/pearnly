@@ -328,9 +328,15 @@ def _decide_party(fields, direction, config, remembered, chosen, used, applied, 
         # SUPPLIER_DUP_SUSPECTED / CUSTOMER_DUP_SUSPECTED（问一次就能写）——所有入口都问选已有档还是新建（12-04）。判法同桌面版
         # （`suspected_duplicates`）：完全同名桌面版直接用那个档，不问
         similar = suspected_duplicates(rows, tax, name)
-        if similar:
-            needed.append({"kind": "party", "subject": subject, "label": name,
-                           "options": _party_options(similar) + [{"code": NEW}], "current": value or ""})
+        candidates = same_entity_possible(similar, tax)
+        if candidates:
+            # ``similar``：候选只是名称相近（不是同税号的档），预选不推荐（`write_precheck.preselect._party`）
+            needed.append({"kind": "party", "subject": subject, "label": name, "similar": True,
+                           "options": _party_options(candidates) + [{"code": NEW}], "current": value or ""})
+        elif similar:
+            # 名称相近的档税号都与票面（校验位对）不同：是别家（12-14 真机 P8：คาร์ไฟว์ 被配成 คาร์ไฟร์）。不列它们，照「这个税号
+            # 账套里没有档」新建；带 confirmed_new，CC 桌面版不再按名称相近拒写
+            applied["party"] = NEW
 
 
 def supplier_subject(direction, tax, name) -> str:
@@ -908,8 +914,9 @@ def refused_party_question(fields, direction, config, applied, needed) -> Option
     rows = [row for row in _rows((config or {}).get("reported_customers" if direction == "sales" else "reported_suppliers"))
             if str(row.get("code") or "").strip()]
     wanted = digits(tax)
-    similar = [row for row in rows if len(wanted) == 13 and digits(row.get("tax_id")) == wanted] \
-        or suspected_duplicates(rows, tax, name)
+    rows = same_entity_possible(rows, tax)  # 税号与票面不同的档是别家，不进候选（12-14 真机 P8）
+    same = [row for row in rows if len(wanted) == 13 and digits(row.get("tax_id")) == wanted]
+    similar = same or suspected_duplicates(rows, tax, name)
     if not similar and norm_name(name):
         similar = [row for row in rows if norm_name(name) in norm_name(row.get("name"))
                    or (norm_name(row.get("name")) or "\0") in norm_name(name)]
@@ -919,7 +926,7 @@ def refused_party_question(fields, direction, config, applied, needed) -> Option
     if several:
         return {**several, "options": several["options"] + [{"code": NEW}]}
     return {"kind": "party", "subject": party_subject(direction, tax, branch, name), "label": name,
-            "options": options + [{"code": NEW}], "current": ""}
+            "options": options + [{"code": NEW}], "current": "", **({} if same else {"similar": True})}
 
 
 def written_new_party(remembered_party, payload, party_code) -> list:
@@ -954,6 +961,18 @@ def _existing_party(rows, tax, branch, name) -> str:
     core = _norm_space(_strip_prename(name))
     named = [row for row in rows if core and _norm_space(row.get("name")) == core]
     return str(named[0]["code"]).strip() if named else ""
+
+
+def same_entity_possible(rows, tax) -> list:
+    """名称相近的候选里，可能和票面是同一家的：票面税号 13 位且校验位对时，去掉税号（13 位）与它不同的档（别家，12-14 真机 P8）；
+    档上没有税号的留着（是不是同一家只有人判得了）。票面没有税号或校验位不对（可能读错）时原样。所有给人选对方档的候选都经这里
+    （`_decide_party` 的疑似重复题、`refused_party_question`）。纯函数。"""
+    from pearnly_core.tax_documents.amounts import valid_tax_id
+
+    wanted = digits(tax)
+    if len(wanted) != 13 or not valid_tax_id(wanted):
+        return list(rows or ())
+    return [row for row in rows or () if len(digits(row.get("tax_id"))) != 13 or digits(row.get("tax_id")) == wanted]
 
 
 def suspected_duplicates(rows, tax, name) -> list:
@@ -1299,7 +1318,7 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
             mine[subject] = value
 
 
-__all__ = ["MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "several_party_question",
+__all__ = ["MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
            "EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
            "line_kinds", "party_subject", "resolve", "service_vat_subject", "supplier_subject", "with_line_kinds",
            "written_line_accounts"]
