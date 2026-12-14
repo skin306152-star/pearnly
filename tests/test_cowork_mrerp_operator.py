@@ -178,7 +178,9 @@ class Payload(Framework):
 
     def test_submit_only_confirms_an_operator_record_and_never_queues_the_server_runner(self):
         calls = []
-        with patch.object(service, "prepare", lambda *a, **k: {"status": "prepared", "name": "R", "revision": 1}), \
+        # submit 先看这张票是否在 CC 引导卡上拒绝过（12-14）：替身回「没拒绝」
+        with patch.object(service.frappe, "db", types.SimpleNamespace(get_value=lambda *a, **k: 0), create=True), \
+                patch.object(service, "prepare", lambda *a, **k: {"status": "prepared", "name": "R", "revision": 1}), \
                 patch.object(service.connections, "adapter_of", lambda name: "mrerp"), \
                 patch.object(service, "confirm", lambda *a: calls.append("confirm") or {"status": "pending"}), \
                 patch.object(service, "confirm_server", lambda *a: calls.append("server") or {"status": "pending"}):
