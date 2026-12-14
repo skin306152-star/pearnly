@@ -1572,6 +1572,18 @@ assert.doesNotMatch(plain, /aria-label="More"/);
         self.assertIn("pearnly_cowork.connections.api.member_choices", source)
         self.assertNotIn("team.api.api_list_members", source)
 
+    def test_switching_site_shows_every_outcome(self):
+        """12-14 线上：这台电脑连着别的站点，点「改连 …」后服务端回 403（不是登记人也不是管理员不能换钥匙），设置页那一行只画
+        「连接中 / 失败」，按钮原样回来像没反应。改连那一行除了还没点时的按钮，其余结局都走连接动作（需要管理员账号、电脑已移除、
+        已在另一台电脑、需更新、失败 + 重试），再点照旧带 switchSite；改连时登记回 exists（没拿到新密钥）算失败，不回 idle。"""
+        source = read("components/settings.tsx")
+        self.assertIn('{linkState.kind === "idle" || linkState.kind === "other_site" ? (', source)
+        self.assertIn("onConnect={(options) => connect({ ...options, switchSite: true })}", source)
+        self.assertNotIn('{linkState.kind === "failed" ? st.retry : st.switchTo(location.host)}', source)
+        desktop = read("lib/desktop.ts")
+        self.assertEqual(desktop.count(
+            'if (found.status === "exists") return setLink(options.switchSite ? { kind: "failed", message: "" } : { kind: "idle" });'), 2)
+
     def test_batch_6_review_fixes_in_the_task_pages(self):
         """第 6 批审查：表单不写「跟随公司当年账套」（只在列表，第 9 条）；推往的账套写成「账套名：张数」用分号隔开（第 10 条）；
         Desk 列表结果列也列推往的账套、Desk 表单按账套提示「CC 桌面版需更新」（第 11 条）；列表与补回的下拉项带读文件夹的电脑名

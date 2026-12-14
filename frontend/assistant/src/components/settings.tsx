@@ -520,17 +520,19 @@ function Connections({ api }: { api: Desktop }) {
           （教程问题第 10 条） */}
       {elsewhere && (
         <div className="cc-settings-row justify-end">
-          {linkState.kind === "connecting" ? (
-            <span className="text-body text-muted-foreground">{st.connecting}</span>
+          {/* 点了改连的每种结局都要看得见（12-14 线上：服务端回 403「需要管理员账号」时这一行只把按钮放回来，像没反应）：
+              还没点（idle / other_site）只有按钮；其余同上面那一行的连接动作，再点时照旧带 switchSite */}
+          {linkState.kind === "idle" || linkState.kind === "other_site" ? (
+            <button type="button" className="cc-btn" disabled={!!busy} onClick={() => connect({ switchSite: true })}>
+              {st.switchTo(location.host)}
+            </button>
           ) : (
-            <>
-              {linkState.kind === "failed" && (
-                <span className="text-body text-danger">{linkState.message || st.linkFailed}</span>
-              )}
-              <button type="button" className="cc-btn" disabled={!!busy} onClick={() => connect({ switchSite: true })}>
-                {linkState.kind === "failed" ? st.retry : st.switchTo(location.host)}
-              </button>
-            </>
+            <LinkAction
+              link={linkState}
+              onConnect={(options) => connect({ ...options, switchSite: true })}
+              onDownload={download}
+              disabled={!!busy}
+            />
           )}
         </div>
       )}
