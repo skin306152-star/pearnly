@@ -203,7 +203,7 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
             receipts: Iterable = (), trace: Optional[Dict[str, List[Optional[str]]]] = None,
             refund: bool = False, book: str = "",
             undeclared_lines: bool = False, guided: bool = False,
-            items_status: str = "") -> Dict[str, Any]:
+            items_status: str = "", party_account_ruled: bool = False) -> Dict[str, Any]:
     """这张票在这份账套里的决定 → `{"applied": {...}, "needed": [...]}`。
 
     `config`：推送准备用的账套配置（含小助手上报的 `reported_customers / reported_suppliers / reported_products /
@@ -227,6 +227,8 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
     是 mismatch / incomplete）、A12 销项没有付款信号、A14 销项收入科目没记过（连接默认只作预选）。这几题不问时照默认写、CC 桌面版
     不拒写，所以只在引导模式问。A3、A9（没有同税号档但有同名档：桌面版按疑似重复拒写 *_DUP_SUSPECTED）12-04 起所有入口都问。
     不给（默认）与以前完全一样。
+    `party_account_ruled`：这家对方的费用科目来自人设的公司规则（Cowork `company_choices`，不是账套记忆）：规则管整张票，没记过的品名不逐行问
+    （同任务默认；12-14 逐行按物料定科目只替代「记住的」，不推翻人设的规则）。不给（默认）没记过的品名逐行问。
     `trace`：给了就就地记下「每一类用了哪几个归类键」`{kind: [subject | None]}`（None = 任务默认定的），
     `company_choices.decided_by` 据此说清按什么定的（第 2 期公司规则）；不给不记，结果不变。
     """
@@ -440,7 +442,7 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
         if by_line:
             applied["line_accounts"] = by_line
         party_value = value if value and (not accounts or value in _codes(accounts)) else ""
-        if missing:
+        if missing and not (party_account_ruled and party_value):
             # 有明细的费用行、这一行（对方 × 品名）没记过：照 Express / MR.ERP 原生逐行按物料定科目（12-14 用户「第三方 ERP 怎么做
             # 我们就怎么做」；真账 100 本：同一供应商不同品名 95.6% 落不止一个科目），每一行问一次、按行记住；这家对方记过的整单科目
             # 只作预选。整单科目只给没有明细 / 一行汇总（费用车道）的票兜底（下面照旧）

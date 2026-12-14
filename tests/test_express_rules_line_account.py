@@ -91,6 +91,12 @@ class ReadTest(unittest.TestCase):
         self.assertEqual(_accounts_asked(out), [])
         self.assertEqual(out["applied"]["line_accounts"], {"cleaning": "53-03"})
 
+    def test_a_party_account_set_by_a_company_rule_still_covers_the_whole_ticket(self):
+        out = _resolve(_fields("Cleaning", "Repair"), {"account": {_party(): FREIGHT, _line("Repair"): REPAIR}},
+                       party_account_ruled=True)
+        self.assertEqual((out["applied"]["account"], _accounts_asked(out)), (FREIGHT, []))
+        self.assertEqual(out["applied"]["line_accounts"], {"repair": REPAIR})
+
     def test_a_ticket_without_detail_still_takes_the_party_account(self):
         fields = {**_fields("Repair"), "items": []}
         out = _resolve(fields, {"account": {_party(): FREIGHT}})
