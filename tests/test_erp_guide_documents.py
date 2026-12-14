@@ -251,6 +251,23 @@ class Review(Base):
         self.assertRaises(PermissionError, G.edit, CTX, "I:NOPE", "doc_no", "x")
 
 
+    def test_a_number_the_web_algorithm_cannot_compute_is_not_stored(self):
+        # 12-14 拼车补验 P1：数量改成 0 存进票，之后取卡、确定、改都「值无效」，卡刷新后整张消失、改不回。网页同一算法算不出的不存
+        from decimal import Decimal
+        intake.totals = lambda doc, result: {} if any(Decimal(str(line.get("qty") or 0)) <= 0 for line in result["lines"]) \
+            else {"grand_total": "107.00"}
+        saved = len(STATE["saved"])
+        self.assertEqual(G.edit(CTX, "I:LI-1", "lines.0.qty", "0"), {"refused": G.BLOCKING})
+        self.assertEqual(G.edit(CTX, "I:LI-1", "lines.0.qty", "-1"), {"refused": G.BLOCKING})
+        self.assertEqual(len(STATE["saved"]), saved)
+        G.edit(CTX, "I:LI-1", "lines.0.qty", "4")
+        self.assertEqual(STATE["saved"][-1]["lines"][0]["qty"], "4")
+        # 原来就算不出的（以前存进去的坏票）照样能改：改成算得出的数存下，改不好也不拦着
+        self.records["LI-1"].result = json.dumps({**json.loads(self.records["LI-1"].result), "lines": [
+            {"description": "Pen", "qty": "0", "unit_price": "100"}]})
+        G.edit(CTX, "I:LI-1", "lines.0.qty", "3")
+        self.assertEqual(STATE["saved"][-1]["lines"][0]["qty"], "3")
+
     def test_a_manual_ticket_without_a_party_or_a_named_line_does_not_go_on(self):
         record = self.records["LI-1"]
         record.result = json.dumps({"doc_no": "IV-1", "doc_date": "2026-11-01", "lines": []})

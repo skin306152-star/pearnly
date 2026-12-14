@@ -21,6 +21,8 @@ from pearnly_erp_portal.express import choices, contracts as E, facts, pos_day, 
 
 fake, frappe = base.fake, base.frappe
 COPY = r"C:\PearnlyExpress\70EXP\T9COPY"
+# 写不了的单带单据页同一句（`precheck._said`，12-14 拼车补验 P2）；替身的翻译回词条键
+DETACHED = "express.state.detached"
 SERVICE = [{"name": "ค่าขนส่ง", "code": "", "unit": "", "qty": "1", "price": "300", "amount": "300.00", "loccod": "",
             "stock": False}]
 
@@ -409,7 +411,22 @@ class Access(Precheck):
             # 代录对话、这家没接 Express（也不是 MR.ERP）：没有账本可写（判据按账本 + 对话方式，11-24）
             with mock.patch.object(operator, "_intake", lambda company, doc_id: row):
                 out = self.precheck.check("CO-1", ["I:LI-1"])
-        self.assertEqual(out["documents"], [{"doc_id": "I:LI-1", "state": card.NOT_WRITABLE, "reason": E.DISCONNECTED}])
+        self.assertEqual(out["documents"], [{"doc_id": "I:LI-1", "state": card.NOT_WRITABLE, "reason": E.DISCONNECTED, "reason_text": DETACHED}])
+
+    def test_an_unwritable_ticket_carries_the_documents_page_sentence_unless_the_shared_table_has_one(self):
+        # 12-14 拼车补验 P2：缺单号（low_confidence:invoice_no_missing）共用原因表里没有，复核卡只剩「无法写入」
+        from pearnly_erp_portal.express import pending
+
+        words = {"express.fail.low_confidence": "部分字段无法确认", "guide.reason.period_outside": "期间不符"}
+        with mock.patch.object(pending, "_", lambda text: words.get(text, text)), \
+                mock.patch.object(frappe, "_", lambda text, *a, **k: words.get(text, text)):
+            said = self.precheck._said({"doc_id": "I:1", "state": card.NOT_WRITABLE, "reason": "low_confidence:invoice_no_missing"})
+            self.assertEqual(said["reason_text"], "部分字段无法确认")
+            self.assertEqual(said["reason"], "low_confidence:invoice_no_missing")   # 码照留
+            kept = {"doc_id": "I:2", "state": card.NOT_WRITABLE, "reason": "express.period_outside"}
+            self.assertEqual(self.precheck._said(kept), kept)   # 共用表里有的照表那一句
+            ready = {"doc_id": "I:3", "state": card.CHECK, "reason": "low_confidence"}
+            self.assertEqual(self.precheck._said(ready), ready)
 
     def test_a_document_kind_this_product_does_not_know_is_reported_and_logged_not_refused(self):
         # 「找不到就报没有权限」盖住了真因（H3）：编号种类本产品不认是契约缺口，回 unknown_document、记错误日志，作答回「请求无效」
@@ -464,7 +481,7 @@ class Access(Precheck):
                 mock.patch.object(self.precheck.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {}), \
                 mock.patch.object(self.precheck.companies, "allowed_companies", lambda user=None: ["CO-1"]):
             out = self.precheck.check("CO-1", ["P:PI-1"])
-        self.assertEqual(out["documents"], [{"doc_id": "P:PI-1", "state": card.NOT_WRITABLE, "reason": E.DISCONNECTED}])
+        self.assertEqual(out["documents"], [{"doc_id": "P:PI-1", "state": card.NOT_WRITABLE, "reason": E.DISCONNECTED, "reason_text": DETACHED}])
 
     def test_document_states_for_written_queued_and_unknown(self):
         self.rows()
@@ -836,7 +853,7 @@ class MrErp(Precheck):
     def test_the_switch_off_asks_nothing_about_mrerp(self):
         self.switch(False)
         out = self.precheck.check("CO-1", ["P:PI-1"])
-        self.assertEqual(out["documents"], [{"doc_id": "P:PI-1", "state": card.NOT_WRITABLE, "reason": E.DISCONNECTED}])
+        self.assertEqual(out["documents"], [{"doc_id": "P:PI-1", "state": card.NOT_WRITABLE, "reason": E.DISCONNECTED, "reason_text": DETACHED}])
         self.assertEqual(self.viewed, [])  # 关着时不读 MR.ERP 的菜单
         self.assertEqual(self.precheck.resume("CO-1", ["P:PI-1"]), [])
         self.assertEqual(self.sent, [])

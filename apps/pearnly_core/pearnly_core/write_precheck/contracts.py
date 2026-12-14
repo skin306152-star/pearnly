@@ -308,6 +308,9 @@ def _doc_id(raw) -> str:
 
 def _fact(doc: Mapping[str, Any], doc_id: str) -> Dict[str, Any]:
     fact = {"doc_id": doc_id, "reason": _text(doc.get("reason"), LABEL_MAX)}
+    if doc.get("reason_text"):
+        # 产品给的那一句（已按本轮语言翻好；原因码在共用原因表里没有词条时卡上就靠它说清，12-14 拼车补验 P2：缺单号只剩「无法写入」）
+        fact["reason_text"] = _text(doc.get("reason_text"), LABEL_MAX)
     for field in ("ref", "party"):
         if doc.get(field):
             fact[field] = _text(doc.get(field), LABEL_MAX)

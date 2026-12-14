@@ -277,6 +277,20 @@ class Precheck(Base):
         self.assertEqual((row["precheck"]["state"], row["precheck"]["ref"], row["precheck"]["party"]), ("check", "IV1", "ACME"))
         self.assertEqual([i["kind"] for i in row["precheck"]["items"]], ["payment", "account"])  # 收单记录的项在前
 
+    def test_a_record_whose_amounts_cannot_be_computed_is_unwritable_alone_not_the_whole_batch(self):
+        # 12-14 拼车补验 P5：一张数量 0 的待录单（网页同一算法算不出，`entry._calculate` 包成 ValidationError）让这家公司所有代录
+        # 确定都「失败 · 值无效」：只这一张写不了（数据有误）；算得出的照旧往外抛（别的原因不吞）
+        doc = self.doc()
+        bad = patch("pearnly_erp_portal.express.precheck.collect_form", side_effect=frappe.ValidationError("Invalid value"))
+        payload = patch.object(intake, "build_payload", return_value={"company": "CO-1"})
+        with patch.object(frappe, "get_doc", return_value=doc), bad, payload, patch.object(intake, "totals", return_value={}):
+            row = operator._intake_precheck("CO-1", "I:LI-1")
+        self.assertEqual((row["state"], row["reason"]), ("blocked", operator.isolate.READ_FAILED))
+        self.assertNotIn("precheck", row)   # 写账判定按 ``reason`` 报写不了（`intake_view`）
+        with patch.object(frappe, "get_doc", return_value=doc), bad, payload, \
+                patch.object(intake, "totals", return_value={"grand_total": "107.00"}), self.assertRaises(frappe.ValidationError):
+            operator._intake_precheck("CO-1", "I:LI-1")
+
     def test_a_ticket_already_entered_in_express_is_marked_written_and_skipped_unless_entered_again(self):
         # 11-08 生产（Cowork）：代录等着的票被直写写进了真账；ERP 收单记录同样认：同票号、同供应商税号、同金额、已写进 Express
         doc = self.doc()

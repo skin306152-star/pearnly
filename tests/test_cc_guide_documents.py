@@ -1141,6 +1141,58 @@ class ResultSaysWhyAtConfirm(unittest.TestCase):
         out = self.run_result(stored, [{"doc_id": "I:1", "status": "held", "reason_text": "写入前要选"}])
         self.assertEqual([(row["status"], row["reason_text"]) for row in out["rows"]], [("held", "写入前要选")])
 
+    def test_a_ticket_left_on_the_review_keeps_its_review_reason_on_the_result(self):
+        # 12-14 拼车补验 P3：复核卡上写不了的那张（「已入账」）确定后一律记成「待选择」，结果卡写「待选择 · 已跳过」
+        found = {c.NOT_WRITABLE: [{"doc_id": "I:2", "reason": "already_written", "reason_text": "已入账"}]}
+        now = {"stage": documents.REVIEW, "doc_ids": ["I:1", "I:2", "I:3"], "review_docs": ["I:1"], "held": ["I:2", "I:3"],
+               "found": found, "fill": False}
+        words = {"guide.reason.held": "待选择", "guide.reason.not_writable": "无法写入"}
+        saved = frappe._
+        frappe._ = lambda text: words.get(text, text)
+        try:
+            with mock.patch.object(documents, "stage", return_value=now), \
+                    mock.patch.object(documents, "_call", return_value={"rows": [{"doc_id": "I:1"}]}), \
+                    mock.patch.object(documents, "_judge", return_value=({}, {})), \
+                    mock.patch.object(_plan, "from_page", create=True, return_value={"status": "failed", "reason": "x"}):
+                stored = documents.confirm.__wrapped__({"review": "r"}, None, {"session": "S1", "company": "CO1"}, "c")
+        finally:
+            frappe._ = saved
+        self.assertEqual(stored["held"], [{"doc_id": "I:2", "reason": "not_writable", "reason_text": "已入账"},
+                                          {"doc_id": "I:3", "reason": "held", "reason_text": "待选择"}])
+        out = self.run_result({**stored, "status": "started"}, [])
+        self.assertEqual([(row["doc_id"], row["status"], row.get("reason_text")) for row in out["rows"]],
+                         [("I:2", "held", "已入账"), ("I:3", "held", "待选择")])
+
+    def test_proxy_entry_says_why_a_ticket_was_skipped_when_handed_in(self):
+        # 12-14 拼车补验 P4：同一张票已写进账本，代录交单跳过（handed.skipped already_entered），结果卡只写「已跳过」
+        stored = {"status": "started", "docs": ["I:1", "I:2"], "write": ["I:1", "I:2"], "held": [],
+                  "handed": {"results": [{"doc_id": "I:1", "status": "queued"}],
+                             "skipped": [{"doc_id": "I:2", "reason": "already_entered"}]}}
+        saved = frappe._
+        frappe._ = lambda text: {"guide.reason.already_entered": "已入账"}.get(text, text)
+        try:
+            with mock.patch.object(documents, "_call", return_value={"rows": [{"doc_id": "I:1", "status": "queued"},
+                                                                              {"doc_id": "I:2", "status": "held"}]}):
+                out = documents.result.__wrapped__({"result": "x"}, None, {}, stored)
+        finally:
+            frappe._ = saved
+        self.assertEqual([(row["status"], row.get("reason_text")) for row in out["rows"]], [("queued", None), ("held", "已入账")])
+
+    def test_a_product_sentence_on_an_unwritable_fact_is_what_the_card_says(self):
+        # 12-14 拼车补验 P2：缺单号（low_confidence:invoice_no_missing）共用表里没有，复核卡只剩「无法写入」；产品给的那句照用
+        saved = frappe._
+        frappe._ = lambda text: {"guide.reason.not_writable": "无法写入"}.get(text, text)
+        try:
+            groups = documents._held_reasons({c.NOT_WRITABLE: [
+                {"doc_id": "I:1", "reason": "low_confidence:invoice_no_missing", "reason_text": "部分字段无法确认"},
+                {"doc_id": "I:2", "reason": "low_confidence:invoice_no_missing"}]}, ["I:1", "I:2"])
+            lines = documents._fact_lines({c.NOT_WRITABLE: [{"doc_id": "I:1", "reason": "x_y", "reason_text": "部分字段无法确认"}]})
+        finally:
+            frappe._ = saved
+        self.assertEqual([(group["text"], group["docs"]) for group in groups], [("部分字段无法确认", ["I:1"]), ("无法写入", ["I:2"])])
+        self.assertEqual(lines, {c.NOT_WRITABLE: ["I:1 · 部分字段无法确认"]})
+        self.assertEqual(c._fact({"reason": "x_y", "reason_text": "部分字段无法确认"}, "I:1")["reason_text"], "部分字段无法确认")
+
     def test_a_single_word_reason_is_kept_and_a_code_is_not_shown(self):
         self.assertEqual(documents._said("invalid"), "invalid")
         self.assertEqual(documents._said("partial_saved"), "")

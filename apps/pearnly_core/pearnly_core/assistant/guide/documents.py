@@ -589,7 +589,7 @@ def _reasons(found: Mapping[str, Any], doc_ids: List[str], key: str, code: str) 
         doc_id = str(fact.get("doc_id") or "") if isinstance(fact, Mapping) else ""
         if doc_id not in doc_ids:
             continue
-        text = _fact_text(str(fact.get("reason") or "")) or reason_text(code)
+        text = str(fact.get("reason_text") or "") or _fact_text(str(fact.get("reason") or "")) or reason_text(code)
         if key != card_contracts.WAITING:
             act = act_of(str(fact.get("reason") or "")) if key == card_contracts.NOT_WRITABLE else ""
             group = out.setdefault((text, act), {"reason": code, "text": text, "docs": [], **({"act": act} if act else {})})
@@ -677,7 +677,8 @@ def _fact_lines(facts: Mapping[str, Any]) -> Dict[str, List[str]]:
         lines: List[str] = []
         for item in items or ():
             if isinstance(item, Mapping):
-                reason = _fact_text(str(item.get("reason") or "")) or reason_text(FACT_CODES.get(key, "held"))
+                reason = str(item.get("reason_text") or "") or _fact_text(str(item.get("reason") or "")) \
+                    or reason_text(FACT_CODES.get(key, "held"))
                 line = " · ".join(part for part in (str(item.get("ref") or item.get("doc_id") or ""), reason) if part)
             else:
                 line = str(item or "").strip()
@@ -871,7 +872,10 @@ def confirm(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], consent: st
     blocked = [row["doc_id"] for row in rows if row.get("blocking")]
     docs = [doc_id for doc_id in now["review_docs"] if doc_id not in blocked]
     held = [{"doc_id": doc_id, "reason": BLOCKING} for doc_id in blocked]
-    held += [{"doc_id": doc_id, "reason": "held"} for doc_id in now["held"]]
+    # 留下的按复核卡上那一行的原因记（写不了 / 结果不明 / 待选择，带已翻好的那句）：原来一律记「待选择」，写不了的（已入账、
+    # 缺单号…）在结果卡上也成了「待选择 · 已跳过」（12-14 拼车补验 P3）
+    held += [{"doc_id": doc_id, "reason": group["reason"], **({"reason_text": group["text"]} if group.get("text") else {})}
+             for group in _held_reasons(now.get("found") or {}, now["held"]) for doc_id in group["docs"]]
     held += [{"doc_id": doc_id, "reason": "waiting_for_computer"} for doc_id in now.get("waiting") or ()]
     if not docs:
         return {"status": "nothing_to_write", "docs": now["doc_ids"], "write": [], "held": held}
@@ -906,7 +910,8 @@ def result(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], stored: Mapp
     rows = {str(row.get("doc_id")): dict(row) for row in found.get("rows") or () if row.get("doc_id") in write}
     for item in stored.get("held") or ():
         rows.setdefault(str(item["doc_id"]), {"doc_id": str(item["doc_id"]), "status": "held",
-                                               "reason": str(item.get("reason") or "")})
+                                               "reason": str(item.get("reason") or ""),
+                                               **({"reason_text": str(item["reason_text"])} if item.get("reason_text") else {})})
     told = _told(stored)
     for row in rows.values():
         status, said = told.get(str(row.get("doc_id") or ""), ("", "")) \
@@ -944,7 +949,7 @@ def _said(reason: Any, text: Any = "") -> str:
 
 def _told(stored: Mapping[str, Any]) -> Dict[str, tuple]:
     """确定那一刻产品对没交出去的单说的 ``{单: (状态, 一句)}``：直写是声明 ``confirm`` 回的 ``docs``（``held`` 留下要人定 /
-    ``failed`` 提交被拒），代录是 ``hand_in`` 回的 ``results`` 里开录前就没交成的（``failed``）。交出去的（在写、已入账）不在里面。"""
+    ``failed`` 提交被拒），代录是 ``hand_in`` 回的 ``results`` 里开录前就没交成的（``failed``）与 ``skipped`` 里没交的（``held``）。交出去的（在写、已入账）不在里面。"""
     told: Dict[str, tuple] = {}
     confirmed = stored.get("confirmed") if isinstance(stored.get("confirmed"), Mapping) else {}
     for item in confirmed.get("docs") or ():
@@ -958,6 +963,13 @@ def _told(stored: Mapping[str, Any]) -> Dict[str, tuple]:
             text = _said(item.get("reason"), item.get("reason_text"))
             if text and item.get("doc_id"):
                 told[str(item["doc_id"])] = ("failed", text)
+    # 代录交单时没交的（同一张票已写进账本、结果不明、不在待录清单里…）：照「已跳过」，带交单时的原因（12-14 拼车补验 P4：
+    # 只写「已跳过」不说为什么）
+    for item in handed.get("skipped") or ():
+        if isinstance(item, Mapping) and item.get("doc_id") and str(item["doc_id"]) not in told:
+            text = _said(item.get("reason"), item.get("reason_text"))
+            if text:
+                told[str(item["doc_id"])] = ("held", text)
     return told
 
 

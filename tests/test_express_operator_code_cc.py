@@ -1016,8 +1016,11 @@ class StartTakesTheWholeListTests(Base):
 
     def test_a_task_hands_in_only_documents_still_waiting_on_the_whole_list(self):
         # 计划里有、开始前已不在待录清单里的（期间被移到不入账等）不交
-        api.hand_in("CO-1", self.task, ["D001", "D007", "D200"])
+        out = api.hand_in("CO-1", self.task, ["D001", "D007", "D200"])
         self.assertEqual(self.submitted[-1][1], ["D001"])
+        # 没交的两张带原因（12-14 拼车补验 P4：原来只在一张都没交时才回，结果卡上只写「已跳过」）
+        self.assertEqual(sorted(item["doc_id"] for item in out["skipped"]), ["D007", "D200"])
+        self.assertTrue(all(item["reason"] for item in out["skipped"]))
 
     def test_an_expired_task_is_not_handed_in(self):
         # B04：已失效的代录任务（7 天没动作 / 新任务已含同一张票）交单服务端拒，一张都不交
