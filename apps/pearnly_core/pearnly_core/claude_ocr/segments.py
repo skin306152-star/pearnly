@@ -42,21 +42,27 @@ def _starts(read, first, last):
     return out
 
 
-def next_first(first, last, read):
-    """下一段从哪一页开始（一定大于 ``first``）。``last`` 是这段有着落的最后一页（见 :func:`attributed`）。"""
-    starts = _starts(read, first, last)
+def next_first(first, last, read, span=None):
+    """下一段从哪一页开始（一定大于 ``first``）。``last`` 是这段有着落的最后一页（见 :func:`attributed`），``span`` 是这次读法
+    实际看到的末页（默认同 ``last``）：着落之后的页上读出的单不算，下一段重读。"""
+    starts = [start for start in _starts(read, first, span or last) if start <= last]
     begin = max(starts, default=first)
     return begin if begin > first else last + 1
 
 
 def attributed(first, last, read, dense):
-    """这段读法看完了 ``first``–``last`` 每一页时，有着落到哪一页：最后一张票所在页之后的页，只有这份文件是「一页一张」的
-    （到目前没出现过多票页、``dense`` 为假）才当成续页 / 附件 / 空白；多票页的文件里读法可能提前收尾（12-14 线上那次），
-    这些页没有着落，下一段从最后一张票的下一页接着读。没读出票的段（空白页、非票据）看完了就有着落。"""
-    starts = _starts(read, first, last)
-    if not starts or max(starts) == last or not dense:
+    """这段读法看完了 ``first``–``last`` 每一页时，有着落到哪一页（小于 ``first`` = 连第一页都没有着落）。
+    「一页一张」的文件（到目前没出现过多票页、``dense`` 为假）：最后一张票之后的页当成续页 / 附件 / 空白，与原来一样。
+    多票页的文件里读法会整页漏读（12-14 线上 Opus 只回第一页；回放金标 6701664 实测 Haiku 整页漏掉第 1 页三张小票）：
+    只认从 ``first`` 起连续有票开始的页，第一张没有票的页及之后的页没有着落，由下一次读法（必要时单独读这一页）确认。
+    一张都没读出的读法看完了的页都有着落（空白页、封面、非票据）。"""
+    starts = set(_starts(read, first, last))
+    if not dense or not starts:  # 看完了几页、一张都没有（空白页、非票据）：漏读的样子是交了前面几张就停，不会一张都不交
         return last
-    return max(starts)
+    page = first
+    while page <= last and page in starts:
+        page += 1
+    return page - 1
 
 
 def _dense(read, first, last):
@@ -125,9 +131,9 @@ def merge(parts, total, unread=(), spent=()):
     carry = []  # 上一段从第一页开始的单（可能延续到这一段）：(合并后的序号, 单号)
     for index, (first, last, outcome) in enumerate(parts):
         read = outcome["read"]
-        starts = _starts(read, first, last)
-        cut = parts[index + 1][0] if index + 1 < len(parts) else total + 1
-        top = max(starts, default=first)  # 本段最后一张单的起始页：下一段紧接着本段末页时，这页上的单可能延续过去
+        starts = _starts(read, first, outcome.get("call_last") or last)  # 按这次读法实际看到的页算起始页
+        cut = parts[index + 1][0] if index + 1 < len(parts) else last + 1  # 着落之后的页上的单不算（下一段重读或标出）
+        top = max((start for start in starts if start < cut), default=first)  # 本段最后一张留下的单的起始页：可能延续到下一段
         mapping, opened = {}, []
         for local, (doc, start) in enumerate(zip(read.get("documents") or [], starts)):
             if start >= cut:
@@ -165,9 +171,10 @@ def read_all(total, read_part, on_pages=None):
     第一段的末页由 ``total`` 定；``total`` 事先不知道时（原件在甲骨文）传 ``None``，第一段的结果里带 ``page_total``。
     ``on_pages(已读完几页, 共几页)``：每段读完报一次真实进度（下一段从第 N 页重读时前 N−1 页已读完；读完 = 共几页），
     只作展示，出错不影响读（2026-11-06：代录卡片识别期间一直「0 / 12 页」）。只有一段的文件读完才报。"""
-    parts, spent, first, unread, sent, dense = [], [], 1, [], 0, False
+    parts, spent, first, unread, sent, dense, alone = [], [], 1, [], 0, False, False
     while True:
-        last = last_page(first, total) if total else engine.PAGES_PER_CALL
+        last = first if alone else last_page(first, total) if total else engine.PAGES_PER_CALL
+        alone = False
         if sent + last - first + 1 > PAGE_BUDGET:
             # 读到的单都留下，之后没着落的页标出
             unread = list(range(max(first, parts[-1][1] + 1 if parts else 1), total + 1))
@@ -192,11 +199,18 @@ def read_all(total, read_part, on_pages=None):
             continue
         if read is not None:
             dense = dense or _dense(read, first, last)
-            last = attributed(first, last, read, dense)
+            upto = attributed(first, last, read, dense)
+            if upto < first and last > first:  # 连第一页都没有着落：单独读这一页确认（这次的票由之后的段重读）
+                spent.append((first, last, outcome))
+                alone = True
+                continue
+            span, last = last, max(upto, first)  # 单独读一页还是没有票：这页是空白 / 续页，有着落
+            if last < span:
+                outcome = dict(outcome, call_last=span)
         parts.append((first, last, outcome))
         if read is None or last >= total:
             break
-        first = next_first(first, last, read)
+        first = next_first(first, last, read, outcome.get("call_last"))
         _report(on_pages, first - 1, total)
     return merge(parts, total, unread, spent)
 

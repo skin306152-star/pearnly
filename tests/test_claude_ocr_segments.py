@@ -282,6 +282,22 @@ class Attribution(unittest.TestCase):
         self.assertEqual([d["invoice_number"] for d in got["read"]["documents"]],
                          [n for n in every_slip(per_page) if not n.startswith("S3-")])
 
+    def test_a_whole_page_skipped_in_the_middle_of_an_answer(self):
+        """回放金标 6701664 实测：一次读法正常结束，却整页漏掉第 1 页的三张、后面的页照读。多票页的文件里第 1 页没有票开始
+        → 单独读第 1 页确认，三张补回。"""
+        per_page = {1: 3, 2: 4, 3: 1}
+        calls = []
+
+        def read(first, last):
+            calls.append((first, last))
+            if (first, last) == (1, 4):
+                return outcome(*[doc(page, f"S{page}-{n}") for page in (2, 3) for n in range(1, per_page[page] + 1)])
+            return Slips(per_page)(first, last)
+        got = segments.read_all(4, read)
+        self.assertEqual(calls[:2], [(1, 4), (1, 1)])
+        self.assertEqual([d["invoice_number"] for d in got["read"]["documents"]], every_slip(per_page))
+        self.assertEqual(got["pages_unread"], [])
+
     def test_cover_and_blank_pages_in_between(self):
         """封面（第 1 页）、中间空白页（第 6、7 页）：看完了它们的读法里没有票 → 有着落，不标读不出。"""
         per_page = {page: 2 for page in (2, 3, 4, 5, 8, 9, 10, 11, 12)}
@@ -290,10 +306,11 @@ class Attribution(unittest.TestCase):
         self.assertEqual(got["pages_unread"], [])
 
     def test_slip_continuing_onto_the_next_page_is_kept_once(self):
-        """第 1 页两张、第二张续到第 2 页、第 3 页一张：起始页不全在第一页，一次读完，与改动前一样。"""
+        """第 1 页两张、第二张续到第 2 页、第 3 页一张：多票页的文件里第 2 页没有票开始，从第 2 页再读一次确认；
+        续页上同单号的单并入，不重复。"""
         reader = Reader({1: "A", 3: "C"}, long={"B": (1, 2)})
         got = segments.read_all(3, reader)
-        self.assertEqual(reader.calls, [(1, 3)])
+        self.assertEqual(reader.calls, [(1, 3), (2, 3)])
         self.assertEqual(sorted(d["invoice_number"] for d in got["read"]["documents"]), ["A", "B", "C"])
 
     def test_one_invoice_page_then_blank_pages(self):
