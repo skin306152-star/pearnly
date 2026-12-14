@@ -5,13 +5,15 @@
 开始（一张单本身超过一段，或一张单后面跟附件页）时，下一段从本段末页的下一页开始，下一段第一页上同单号的单当续页并入。
 每段至少往后推进一页，必定读完；送出的页数到 ``PAGE_BUDGET`` 还没读完时，没读到的页记进 ``pages_unread``，由产品标出
 （Cowork 标「读不出」、ERP 整份拒收），不静默丢页。
-不超过一段、也没有缩段重读的文件只有一段，结果与原来一次调用的完全相同（:func:`merge` 原样返回）。
+不超过一段、一次读完的文件只有一段，结果与原来一次调用的完全相同（:func:`merge` 原样返回）。
 
-推进闸（2026-12-14，70 页油票漏 109 张）：「单都从本段第一页开始」只有在这段读法可信时才能当成「一张单占满整段」跳过后面的页。
-两种读法不采信（:func:`doubtful`）：这段的首轮读法输出被截断（每页几张小票 × 8 页，超过一次输出上限；升级后的读法会只读第一页
-就收尾），或这段读出两张以上、全在第一页（几张票的页后面跟 7 页续页不合常理）。不采信的段整段作废，从同一页起、页数减半重读，
-这份文件之后的段都用减半后的页数（多票页的密度是整份文件的）；一页一段的读法总是采信。
-结果闸：合并时逐页对账，不在任何一段的读法范围里的页一律进 ``pages_unread``。
+逐页着落（2026-12-14，70 页油票漏 109 张）：
+- 一次读法输出被截断时（``engine`` 不再为截断升级 Opus），结果带 ``pages_read``：只算到被截断那张票所在页之前，下一段从那页接着读；
+  一页都没写完（单独一页就超过一次输出量）的页没有着落。
+- 一段读法看完了的页里，最后一张票之后的页（含「单都从本段第一页开始」）只有在「一页一张」的文件里才当成续页 / 附件 / 空白
+  跳过；这份文件出现过多票页后，这些页没有着落，从最后一张票的下一页接着读（12-14 线上那次最后一级读法正常结束、却只回了
+  第一页的 2 张），文件末段同理（:func:`attributed`）。
+结果闸：合并时逐页对账，不在任何一段读法范围里的页一律进 ``pages_unread``。
 """
 import copy
 import re
@@ -20,15 +22,15 @@ from pearnly_core.claude_ocr import engine
 
 # 24 段：一页一票时每段净推进 7 页，读得完 `originals.rules.MAX_PDF_PAGES`（128 页，12-03 由 16 段放宽）
 MAX_SEGMENTS = 24
-# 一份文件最多送出多少页（作废重读、缩段都算在内）：同原来 24 段 × 8 页，缩段后段数可以更多、费用上限不变。
+# 一份文件最多送出多少页（接着读、重读都算在内）：同原来 24 段 × 8 页。
 PAGE_BUDGET = MAX_SEGMENTS * engine.PAGES_PER_CALL
 _INDEX = re.compile(r"documents\[(\d+)\]")
 # 续页并入时一起取续页的金额（合计印在最后一页）：与 ``engine.AMOUNTS`` 同一组，明细另外接在后面。
 _AMOUNTS = tuple(field for field in engine.AMOUNTS if field != "lines")
 
 
-def last_page(first, total, size=engine.PAGES_PER_CALL):
-    return min(total, first + size - 1)
+def last_page(first, total):
+    return min(total, first + engine.PAGES_PER_CALL - 1)
 
 
 def _starts(read, first, last):
@@ -40,27 +42,26 @@ def _starts(read, first, last):
     return out
 
 
-def truncated(outcome):
-    """这段的首轮读法输出被截断（``max_tokens``）：一次要写的票太多，之后升级的读法也不可信。"""
-    stages = [stage for stage in outcome.get("stages") or [] if stage.get("purpose") is None]
-    return bool(stages) and stages[0].get("stop_reason") == "max_tokens"
-
-
-def doubtful(first, last, outcome):
-    """这段（两页以上）的读法不采信、要缩段重读：首轮输出被截断，或读出两张以上、全从第一页开始（见模块说明）。"""
-    if last <= first or outcome.get("read") is None:
-        return False
-    if truncated(outcome):
-        return True
-    starts = _starts(outcome["read"], first, last)
-    return len(starts) >= 2 and max(starts) == first
-
-
 def next_first(first, last, read):
-    """下一段从哪一页开始（一定大于 ``first``）。"""
+    """下一段从哪一页开始（一定大于 ``first``）。``last`` 是这段有着落的最后一页（见 :func:`attributed`）。"""
     starts = _starts(read, first, last)
     begin = max(starts, default=first)
     return begin if begin > first else last + 1
+
+
+def attributed(first, last, read, dense):
+    """这段读法看完了 ``first``–``last`` 每一页时，有着落到哪一页：最后一张票所在页之后的页，只有这份文件是「一页一张」的
+    （到目前没出现过多票页、``dense`` 为假）才当成续页 / 附件 / 空白；多票页的文件里读法可能提前收尾（12-14 线上那次），
+    这些页没有着落，下一段从最后一张票的下一页接着读。没读出票的段（空白页、非票据）看完了就有着落。"""
+    starts = _starts(read, first, last)
+    if not starts or max(starts) == last or not dense:
+        return last
+    return max(starts)
+
+
+def _dense(read, first, last):
+    starts = _starts(read, first, last)
+    return any(starts.count(page) >= 2 for page in set(starts))
 
 
 def _number(doc):
@@ -98,20 +99,18 @@ def uncovered(parts, total):
     return [page for page in range(1, total + 1) if page not in covered]
 
 
-def merge(parts, total, unread=(), dropped=()):
+def merge(parts, total, unread=(), spent=()):
     """``parts``：按顺序的 ``[(首页, 末页, 这段的结果)]``（结果同 ``engine.run``）→ 整份的结果，形状同 ``engine.run``，
-    另加 ``page_total``，没读到的页在 ``pages_unread``（含逐页对账没有归属的页）。``dropped``：不采信、作废重读的段，
-    只算进调用明细（``superseded``）、费用与耗时。只有一段、读完了、没有作废的原样返回。有一段读不出（read 为 None）整份读不出。"""
+    另加 ``page_total``，没读到的页在 ``pages_unread``（含逐页对账没有着落的页）。只有一段且读完了的原样返回。
+    有一段读不出（read 为 None）整份读不出。``spent``：没进合并的调用（一页都没写完的段），只算费用、耗时与调用明细。"""
     unread = sorted(set(unread) | set(uncovered(parts, total)))
-    if len(parts) == 1 and not unread and not dropped:
+    if len(parts) == 1 and not unread and not spent:
         return parts[0][2]
     outcomes = [outcome for _first, _last, outcome in parts]
-    spent = outcomes + [outcome for _first, _last, outcome in dropped]
     stages = []
-    for first, last, outcome in parts:
+    for first, last, outcome in [*parts, *spent]:
         stages += [dict(stage, pages=[first, last]) for stage in outcome.get("stages") or []]
-    for first, last, outcome in dropped:
-        stages += [dict(stage, pages=[first, last], superseded=True) for stage in outcome.get("stages") or []]
+    spent = outcomes + [outcome for _first, _last, outcome in spent]
     result = {"stages": stages, "escalated": any(o.get("escalated") for o in outcomes),
               "usd": round(sum(o.get("usd") or 0 for o in spent), 6),
               "seconds": round(sum(o.get("seconds") or 0 for o in spent), 2), "page_total": total,
@@ -128,6 +127,7 @@ def merge(parts, total, unread=(), dropped=()):
         read = outcome["read"]
         starts = _starts(read, first, last)
         cut = parts[index + 1][0] if index + 1 < len(parts) else total + 1
+        top = max(starts, default=first)  # 本段最后一张单的起始页：下一段紧接着本段末页时，这页上的单可能延续过去
         mapping, opened = {}, []
         for local, (doc, start) in enumerate(zip(read.get("documents") or [], starts)):
             if start >= cut:
@@ -137,13 +137,14 @@ def merge(parts, total, unread=(), dropped=()):
             if joined is not None:
                 _continue(merged["documents"][joined], doc)
                 mapping[local] = joined
-                opened.append((joined, _number(doc)))  # 还可能接着延续到再下一段
+                if start == top:
+                    opened.append((joined, _number(doc)))  # 还可能接着延续到再下一段
                 continue
             doc = copy.deepcopy(doc)
             doc["page"] = start
             mapping[local] = len(merged["documents"])
             merged["documents"].append(doc)
-            if start == first:
+            if start == top:
                 opened.append((mapping[local], _number(doc)))
         carry = opened if cut == last + 1 else []
         merged["uncertain"] += _renumber(read.get("uncertain"), mapping)
@@ -164,28 +165,40 @@ def read_all(total, read_part, on_pages=None):
     第一段的末页由 ``total`` 定；``total`` 事先不知道时（原件在甲骨文）传 ``None``，第一段的结果里带 ``page_total``。
     ``on_pages(已读完几页, 共几页)``：每段读完报一次真实进度（下一段从第 N 页重读时前 N−1 页已读完；读完 = 共几页），
     只作展示，出错不影响读（2026-11-06：代录卡片识别期间一直「0 / 12 页」）。只有一段的文件读完才报。"""
-    parts, dropped, first, unread, size, sent = [], [], 1, [], engine.PAGES_PER_CALL, 0
+    parts, spent, first, unread, sent, dense = [], [], 1, [], 0, False
     while True:
-        last = last_page(first, total, size) if total else size
+        last = last_page(first, total) if total else engine.PAGES_PER_CALL
         if sent + last - first + 1 > PAGE_BUDGET:
-            # 最后一段读到的单都留下，之后的页标出
+            # 读到的单都留下，之后没着落的页标出
             unread = list(range(max(first, parts[-1][1] + 1 if parts else 1), total + 1))
             break
         outcome = read_part(first, last)
         sent += last - first + 1
         if total is None:
             total = int(outcome.get("page_total") or 0) or last
-            last = last_page(first, total, size)
-        if doubtful(first, last, outcome):
-            dropped.append((first, last, outcome))  # 推进闸：作废，从同一页起减半重读
-            size = max(1, (last - first + 1) // 2)
+            last = last_page(first, total)
+        read, done = outcome.get("read"), outcome.get("pages_read")
+        if read is not None and type(done) is int and done < last - first + 1:
+            if done <= 0:  # 单独这一页就超过一次输出量：这页没有着落（前一段读到过它的除外），往下读
+                spent.append((first, last, outcome))
+                first += 1
+                if first > total:
+                    break
+                continue
+            last = first + done - 1  # 截断：只算到被截断那页之前，下一段从那页接着读（之前的票都写完了，不重读）
+            parts.append((first, last, outcome))
+            first = last + 1
+            _report(on_pages, last, total)
             continue
+        if read is not None:
+            dense = dense or _dense(read, first, last)
+            last = attributed(first, last, read, dense)
         parts.append((first, last, outcome))
-        if last >= total or outcome.get("read") is None:
+        if read is None or last >= total:
             break
-        first = next_first(first, last, outcome["read"])
+        first = next_first(first, last, read)
         _report(on_pages, first - 1, total)
-    return merge(parts, total, unread, dropped)
+    return merge(parts, total, unread, spent)
 
 
 def _report(on_pages, done, total):

@@ -162,19 +162,27 @@ def _choose(rec, policy, own_tax):
     import copy
 
     haiku, opus = copy.deepcopy(rec["haiku"]), copy.deepcopy(rec["opus"])
+    # 输出被截断（12-14 起 engine 的做法）：只用写完的票、只算到被截断那页之前，不为截断升级；没截断的存档不受影响
+    done = claude_engine._trim(haiku, rec["haiku_stage"], rec["pages"])
     claude_rules.fix_own_tax(haiku, own_tax)
-    why = _policy_why(haiku, rec["pages"], policy)
+    why = _policy_why(haiku, done, policy) if done else []
     stages = [rec["haiku_stage"]]
     read = haiku
-    if why:
+    if why and rec.get("opus_stage"):
         stages.append(rec["opus_stage"])
         if opus is not None:
+            cut = claude_engine._trim(opus, rec["opus_stage"], done)
             claude_rules.fix_own_tax(opus, own_tax)
-            read = opus if policy == "legacy" else claude_engine.combine(haiku, opus, why)  # 改动前是整份换成 Opus 的
+            if cut < done:
+                read, done = opus, cut
+            else:
+                read = opus if policy == "legacy" else claude_engine.combine(haiku, opus, why)  # 改动前是整份换成 Opus 的
     result = {"read": read, "stages": stages, "escalated": len(stages) > 1, "why": why,
               "usd": round(sum(s.get("usd") or 0 for s in stages), 6), "seconds": round(sum(s.get("seconds") or 0 for s in stages), 2)}
+    if done < rec["pages"]:
+        result["pages_read"] = done
     if policy != "legacy":  # 改动前没有收尾这一步
-        result.update(claude_engine.finish(read, rec["pages"], escalated=len(stages) > 1))
+        result.update(claude_engine.finish(read, done, escalated=len(stages) > 1))
     return result
 
 
@@ -190,12 +198,16 @@ def _replay_run(api, kind, images, own_tax=None, text=None):
     elif not REPLAY["record"]:
         raise RuntimeError(f"no recording for {path.name}")
     else:
+        import copy
+
         haiku, first = claude_engine._call(api, claude_engine.HAIKU, kind, images, "", text)
-        hints = list(dict.fromkeys(claude_rules._voucher_basics(haiku, len(images))
-                                   + [line for _code, line in consistency.findings(haiku)]))
+        kept = copy.deepcopy(haiku)
+        done = claude_engine._trim(kept, first, len(images))  # 截断时 Opus 只看读完了的页（同 engine.run）
+        hints = list(dict.fromkeys(claude_rules._voucher_basics(kept, done)
+                                   + [line for _code, line in consistency.findings(kept)])) if done else []
         hint = ("An automated first reading of this document failed these checks: " + "; ".join(hints[:12])
                 + ". Re-read those fields on the document with extra care; keep exactly what is printed.") if hints else ""
-        opus, second = claude_engine._call(api, claude_engine.OPUS, kind, images, hint, text)
+        opus, second = claude_engine._call(api, claude_engine.OPUS, kind, images[:done], hint, text) if done else (None, {})
         rec = {"pages": len(images), "haiku": haiku, "haiku_stage": first, "opus": opus, "opus_stage": second,
                "hints": hints, "own_tax": own_tax}
         path.write_text(json.dumps(rec, ensure_ascii=False))
@@ -204,7 +216,7 @@ def _replay_run(api, kind, images, own_tax=None, text=None):
     result = _choose(rec, REPLAY["policy"], own_tax)
     if REPLAY["fill"] and not text and REPLAY["spent"] < REPLAY["fill_cap"]:
         # 明细补读（claude_ocr.lines，生产在 engine.run 收尾时做）：``--fill`` 时走真实 Haiku（付费，到 ``--fill-cap`` 美元就不再补），不加则不补
-        added = claude_engine.fill_lines(api, result, images)
+        added = claude_engine.fill_lines(api, result, images[:result.get("pages_read", len(images))])
         with LOCK:
             REPLAY["spent"] += sum(s.get("usd") or 0 for s in added)
     return result
@@ -312,16 +324,25 @@ def invoice_sets():
 
 
 def dense_report(name):
-    """``dense`` 组：每份读出的张数对 ``dense/expect.json``，有页没读出（``pages_unread``）或张数不对都算不过。"""
+    """``dense`` 组：每份按 ``dense/expect.json``（``make_dense_sample.py`` 写的单号与合计）核对：要录的票一张不少、合计对，
+    没有页没读出（``pages_unread``）；报价单等不录的不算。有一项不对就算不过。"""
+    import re
+
+    def digits(value):
+        return re.sub(r"\D", "", str(value or ""))
+
     expect = json.loads((CORPUS / "dense/expect.json").read_text())
     failed = 0
     for line in open(RUNS / name, encoding="utf-8"):
         item = json.loads(line)
-        got = len((item.get("read") or {}).get("invoices") or [])  # Cowork 存档前的每一组 = 一张票
+        want = expect.get(item["id"]) or {}
+        got = {digits(inv.get("invoice_number")): inv for inv in (item.get("read") or {}).get("invoices") or []}
+        lost = [n for n in want.get("numbers") or [] if digits(n) not in got]
         unread = item.get("outcome_pages_unread") or []
-        ok = got == expect.get(item["id"]) and not unread
+        ok = bool(want) and not lost and not unread
         failed += not ok
-        print("dense", item["id"], f"{got}/{expect.get(item['id'])}", f"unread={unread}" if unread else "", "OK" if ok else "FAIL")
+        print("dense", item["id"], f"{len(want.get('numbers') or []) - len(lost)}/{len(want.get('numbers') or [])}",
+              f"lost={lost}" if lost else "", f"unread={unread}" if unread else "", "OK" if ok else "FAIL")
     return failed
 
 

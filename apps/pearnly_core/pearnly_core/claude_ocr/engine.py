@@ -11,6 +11,9 @@ HAIKU, OPUS = "claude-haiku-5-5", "claude-opus-5-5"
 PRICE = {HAIKU: (0.10, 0.50, 0.125, 0.01), OPUS: (4.0, 20.0, 5.0, 0.20)}
 # 一次调用最多交几页（10-17 评测口径）：更长的文件由 ``segments`` 按段读完再合并，不截掉后面的页。
 PAGES_PER_CALL = 8
+# 一次调用最多输出多少 token（2026-12-14 由 16000 调高）：每页几张小票 × 8 页约 22 张票就超过 16000，被截断后整段当成读不出。
+# 两个模型都能输出 128K；只是上限，按实际输出计费。超过 SDK 非流式的上限（约 21K），所以按流式发请求。
+MAX_OUTPUT = 64000
 
 
 def cost(model, usage):
@@ -37,24 +40,75 @@ def _call(client, model, kind, images, hint, text=None, parts=None):
                                                     "data": base64.standard_b64encode(data).decode()}})
     content.append({"type": "text", "text": ask + (("\n\n" + hint) if hint else "")})
     started = time.monotonic()
-    response = client.messages.create(
-        model=model, max_tokens=16000, messages=[{"role": "user", "content": content}],
-        system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-        output_config={"effort": "low", "format": {"type": "json_schema", "schema": schema}})
+    with client.messages.stream(
+            model=model, max_tokens=MAX_OUTPUT, messages=[{"role": "user", "content": content}],
+            system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+            output_config={"effort": "low", "format": {"type": "json_schema", "schema": schema}}) as stream:
+        response = stream.get_final_message()
     stage = {"model": model, "seconds": round(time.monotonic() - started, 2), "usd": round(cost(model, response.usage), 6),
              "stop_reason": response.stop_reason,
              "usage": {k: getattr(response.usage, k) or 0 for k in ("input_tokens", "output_tokens", "cache_creation_input_tokens",
                                                                     "cache_read_input_tokens")}}
     read = None
+    text = next((b.text for b in response.content if b.type == "text"), "")
     if response.stop_reason == "end_turn":
-        text = next((b.text for b in response.content if b.type == "text"), "")
         try:
             read = _blank_to_none(json.loads(text))
         except ValueError:
             stage["error"] = "json_invalid"
     else:
         stage["error"] = f"stop_{response.stop_reason}"
+        if response.stop_reason == "max_tokens" and schema is spec.VOUCHER_SCHEMA:
+            read, stage["cut_page"] = salvage(text)
+            read = _blank_to_none(read) if read is not None else None
     return read, stage
+
+
+_DOCUMENTS = re.compile(r'"documents"\s*:\s*\[')
+_PAGE = re.compile(r'\s*\{\s*"page"\s*:\s*(\d+)')
+
+
+def salvage(text):
+    """发票类输出被 ``max_tokens`` 截断时，取出已经完整写出的部分（2026-12-14，不改提示词）：结构化输出按 schema 的键顺序写，
+    表头（doc_kind / entry / copy_marking）在前、每张票 ``page`` 在前，所以表头与写完的票都是完整的 JSON。
+    → ``(读法, 被截断那张票的页号)``：读法里只有写完的票、``uncertain`` 为空；页号从被截断那张票的开头读出，截在票与票之间读不出
+    为 ``None``；票都写完了（截在 ``uncertain``）为 ``0``。表头都没写完回 ``(None, None)``。"""
+    found = _DOCUMENTS.search(text or "")
+    if not found:
+        return None, None
+    try:
+        head = json.loads(text[:found.start()].rstrip().rstrip(",") + "}")
+    except ValueError:
+        return None, None
+    decoder, docs, at = json.JSONDecoder(), [], found.end()
+    while True:
+        while at < len(text) and text[at] in " \t\r\n,":
+            at += 1
+        if at < len(text) and text[at] == "]":
+            return dict(head, documents=docs, uncertain=[]), 0
+        if at >= len(text):
+            return dict(head, documents=docs, uncertain=[]), None
+        try:
+            doc, at = decoder.raw_decode(text, at)
+        except ValueError:
+            page = _PAGE.match(text, at)
+            return dict(head, documents=docs, uncertain=[]), int(page.group(1)) if page else None
+        if isinstance(doc, dict):
+            docs.append(doc)
+
+
+def _trim(read, stage, pages):
+    """截断的读法只算到被截断那张票所在页之前（那页由下一次从头接着读）→ 读完了几页。没截断 = 全部 ``pages`` 页。"""
+    if stage.get("stop_reason") != "max_tokens" or read is None:
+        return pages
+    cut = stage.get("cut_page")
+    if cut == 0:
+        return pages
+    if not (type(cut) is int and 1 <= cut <= pages):
+        starts = [doc.get("page") for doc in read.get("documents") or [] if type(doc.get("page")) is int]
+        cut = max(starts, default=1) if starts else 1  # 截在票之间：最后一张票所在页可能还有没写的，从那页接着读
+    read["documents"] = [doc for doc in read.get("documents") or [] if type(doc.get("page")) is int and doc["page"] < cut]
+    return cut - 1
 
 
 def run(client, kind, images, own_tax=None, text=None):
@@ -70,28 +124,34 @@ def run(client, kind, images, own_tax=None, text=None):
     stages = []
     read, stage = _call(client, HAIKU, kind, images, "", text)
     stages.append(stage)
+    # 输出被截断不是读不懂：只用写完的票、只算到被截断那页之前（``pages_read``），由 ``segments`` 从那页接着读；不为截断升级 Opus
+    done = _trim(read, stage, len(images)) if kind == "voucher" else len(images)
     if kind == "voucher":
         stage["own_tax_fixed"] = rules.fix_own_tax(read, own_tax)
-        why = rules.voucher_problems(read, len(images))
+        why = rules.voucher_problems(read, done) if done else []
     else:
         why = rules.PROBLEMS[kind](read)
     if why:
         hint = ("An automated first reading of this document failed these checks: " + "; ".join(why[:12])
                 + ". Re-read those fields on the document with extra care; keep exactly what is printed.")
-        second, stage = _call(client, OPUS, kind, images, hint, text)
+        second, stage = _call(client, OPUS, kind, images[:done] if kind == "voucher" else images, hint, text)
         stages.append(stage)
         if second is not None:
             if kind == "voucher":
+                cut = _trim(second, stage, done)
                 stage["own_tax_fixed"] = rules.fix_own_tax(second, own_tax)
-                read = combine(read, second, why)
+                # Opus 也没写完这几页：以它写完的为准（票序两次不同，不按字段合并）
+                read, done = (second, cut) if cut < done else (combine(read, second, why), done)
             else:
                 read = second
     result = {"read": read, "stages": stages, "escalated": len(stages) > 1, "why": why,
               "usd": round(sum(s["usd"] for s in stages), 6), "seconds": round(sum(s["seconds"] for s in stages), 2)}
     if kind == "voucher":
-        result.update(finish(read, len(images), escalated=len(stages) > 1))
-        if not text:
-            fill_lines(client, result, images)
+        if done < len(images):
+            result["pages_read"] = done
+        result.update(finish(read, done, escalated=len(stages) > 1))
+        if not text and done:
+            fill_lines(client, result, images[:done])
     return result
 
 

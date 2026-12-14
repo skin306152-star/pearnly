@@ -84,12 +84,29 @@ class Schema(unittest.TestCase):
             self.assertIn(phrase, spec.VOUCHER_SYSTEM)
 
 
+def streaming(create):
+    """``messages.stream(...)`` 的替身（``engine`` 按流式发请求，取 ``get_final_message()``），回答同 ``create``。"""
+    class Stream:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def get_final_message(self):
+            return create(**self.kwargs)
+    return Stream
+
+
 class FakeClient:
     """按顺序回预设结果的假 Anthropic 客户端；记录每次请求。明细补读（``lines.SCHEMA``）的请求另记在 ``fill_calls``，
     按 ``fills`` 依次回答（``None`` = 输出超限），没预设就回「没印明细」。"""
     def __init__(self, *reads, fills=()):
         self.reads, self.calls, self.fills, self.fill_calls = list(reads), [], list(fills), []
-        self.messages = SimpleNamespace(create=self.create)
+        self.messages = SimpleNamespace(create=self.create, stream=streaming(self.create))
 
     def create(self, **kwargs):
         usage = SimpleNamespace(input_tokens=1000, output_tokens=200, cache_creation_input_tokens=0, cache_read_input_tokens=3000)
@@ -101,8 +118,17 @@ class FakeClient:
         else:
             self.calls.append(kwargs)
             read = self.reads.pop(0)
+            if isinstance(read, Cut):  # 输出写到 max_tokens 被截断：回截断处之前的原文
+                return SimpleNamespace(stop_reason="max_tokens", usage=usage, content=[SimpleNamespace(type="text", text=read.text)])
         return SimpleNamespace(stop_reason="end_turn", usage=usage,
                                content=[SimpleNamespace(type="text", text=json.dumps(read))])
+
+
+class Cut:
+    """一次被 ``max_tokens`` 截断的输出：完整读法的 JSON 原文在 ``at`` 处断开（``at`` 为子串时断在它出现的地方）。"""
+    def __init__(self, read, at):
+        text = json.dumps(read, ensure_ascii=False)
+        self.text = text[:text.index(at)] if isinstance(at, str) else text[:at]
 
 
 def reading(*docs, entry="enter"):
@@ -253,7 +279,7 @@ class LinesFill(unittest.TestCase):
             if kwargs["output_config"]["format"]["schema"] is lines.SCHEMA:
                 raise ConnectionError("rate limited")
             return FakeClient.create(client, **kwargs)
-        client.messages = SimpleNamespace(create=broken)
+        client.messages = SimpleNamespace(create=broken, stream=streaming(broken))
         out = engine.run(client, "voucher", [("image/jpeg", b"x")])
         self.assertEqual(out["read"]["documents"][0]["lines"], [])
         self.assertIn("ConnectionError", out["stages"][-1]["error"])
@@ -483,6 +509,58 @@ class EveryEntry(unittest.TestCase):
         call = forward[forward.index("def _call("):]
         self.assertIn("claude_route.refuse_google(model)", post[:post.index("while True")])
         self.assertIn('claude_route.refuse_google("cloudrun" + path)', call[:call.index("if tasks.active()")])
+
+
+class Truncated(unittest.TestCase):
+    """输出被截断（2026-12-14，70 页油票漏 109 张）：不是读不懂，不升级 Opus；只用写完的票、只算到被截断那张票所在页之前。"""
+
+    def test_salvage_keeps_finished_documents(self):
+        full = reading(doc(page=1, invoice_number="A"), doc(page=1, invoice_number="B"), doc(page=2, invoice_number="C"))
+        read, cut = engine.salvage(Cut(full, '"invoice_number": "C"').text)
+        self.assertEqual(([d["invoice_number"] for d in read["documents"]], cut), (["A", "B"], 2))
+        self.assertEqual((read["entry"], read["doc_kind"], read["uncertain"]), ("enter", "tax_invoice", []))
+        between = Cut(full, ', {"page": 2').text
+        self.assertEqual([d["invoice_number"] for d in engine.salvage(between)[0]["documents"]], ["A", "B"])
+        self.assertIsNone(engine.salvage(between)[1])
+        self.assertEqual(engine.salvage(Cut(full, '"uncertain"').text)[1], 0)  # 票都写完了
+        self.assertEqual(engine.salvage(Cut(full, '"copy_marking"').text), (None, None))  # 表头都没写完
+
+    def test_cut_reading_is_not_escalated_and_counts_pages_before_the_cut(self):
+        full = reading(doc(page=1, invoice_number="A"), doc(page=1, invoice_number="B"), doc(page=2, invoice_number="C"),
+                       doc(page=3, invoice_number="D"))
+        client = FakeClient(Cut(full, '"invoice_number": "D"'))
+        out = engine.run(client, "voucher", [("image/jpeg", b"x")] * 4)
+        self.assertEqual([c["model"] for c in client.calls], [engine.HAIKU])
+        self.assertEqual([d["invoice_number"] for d in out["read"]["documents"]], ["A", "B", "C"])
+        self.assertEqual(out["pages_read"], 2)
+        self.assertEqual(client.calls[0]["max_tokens"], engine.MAX_OUTPUT)
+
+    def test_cut_between_documents_rereads_the_last_page(self):
+        full = reading(doc(page=1, invoice_number="A"), doc(page=2, invoice_number="B"), doc(page=3, invoice_number="C"))
+        out = engine.run(FakeClient(Cut(full, ', {"page": 3')), "voucher", [("image/jpeg", b"x")] * 3)
+        self.assertEqual([d["invoice_number"] for d in out["read"]["documents"]], ["A"])  # 第 2 页可能还有没写的
+        self.assertEqual(out["pages_read"], 1)
+
+    def test_one_page_alone_too_long(self):
+        full = reading(*[doc(page=1, invoice_number=f"N{n}") for n in range(5)])
+        client = FakeClient(Cut(full, '"invoice_number": "N3"'))
+        out = engine.run(client, "voucher", [("image/jpeg", b"x")] * 2)
+        self.assertEqual((out["pages_read"], out["read"]["documents"], len(client.calls)), (0, [], 1))
+
+    def test_finished_documents_failing_a_check_go_to_opus_with_the_pages_read(self):
+        full = reading(doc(page=1, invoice_number="A", seller_tax="0105546015063"), doc(page=2, invoice_number="B"),
+                       doc(page=3, invoice_number="C"))
+        client = FakeClient(Cut(full, '"invoice_number": "C"'),
+                            reading(doc(page=1, invoice_number="A"), doc(page=2, invoice_number="B")))
+        out = engine.run(client, "voucher", [("image/jpeg", bytes([n])) for n in range(4)])
+        self.assertEqual([c["model"] for c in client.calls], [engine.HAIKU, engine.OPUS])
+        sent = [b for b in client.calls[1]["messages"][0]["content"] if b["type"] == "image"]
+        self.assertEqual(len(sent), 2)  # 只交读完了的两页
+        self.assertEqual((out["pages_read"], [d["invoice_number"] for d in out["read"]["documents"]]), (2, ["A", "B"]))
+
+    def test_whole_reading_has_no_pages_read(self):
+        out = engine.run(FakeClient(reading(doc())), "voucher", [("image/jpeg", b"x")])
+        self.assertNotIn("pages_read", out)
 
 
 if __name__ == "__main__":

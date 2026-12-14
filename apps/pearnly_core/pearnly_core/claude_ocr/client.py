@@ -183,15 +183,13 @@ def read(kind, files, own_tax=None, text=None, on_pages=None):
 
 
 def _edge_part(key, body):
-    """原件在甲骨文的一段：第一段请求与检查点同原来一次读整份的（不带页范围），后面的段与缩段重读带 ``page_range``、检查点键加页范围。
+    """原件在甲骨文的一段：第一段请求与检查点同原来一次读整份的（不带页范围），后面的段带 ``page_range``、检查点键加页范围。
     甲骨文回的页范围对不上（还是旧版，不认页范围）抛 ``Deferred``，稍后重试，不把前几页当成后面的段记账。"""
     from pearnly_core.execution import work
     from pearnly_core.execution.errors import Deferred
 
     def part(first, last):
-        # 第一段（从第 1 页起、整段 8 页）与原来一次读整份相同；从第 1 页起缩段重读（``segments`` 推进闸）也要带页范围，
-        # 否则甲骨文照旧读前 8 页、检查点也取回作废的那份
-        ranged = first > 1 or last < claude_engine.PAGES_PER_CALL
+        ranged = first > 1
         here = key + (f":p{first}-{last}" if ranged else "")
 
         def call():
