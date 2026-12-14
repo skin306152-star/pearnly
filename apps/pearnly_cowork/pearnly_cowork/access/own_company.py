@@ -12,21 +12,26 @@ import frappe
 HOOK = "cowork_own_company"
 
 
-def of(workspace, *, company="", connection="", account_set="") -> tuple:
-    """``(税号, 名称)``。先后：给了的公司主档（选择器、CC 对话所在的公司、文件夹 / 定时任务规则记的公司）→ 连接 + 账套归到的
-    唯一一家公司主档 → 工作空间（站点级兜底；工作空间没起名时默认是站点名，不当公司名）。公司主档没有税号的照样以它为准
-    （不拿事务所的税号顶）。"""
+def resolve(workspace, *, company="", connection="", account_set="") -> tuple:
+    """``(税号, 名称, 公司主档编号)``。先后：给了的公司主档（选择器、CC 对话所在的公司、文件夹 / 定时任务规则记的公司）→ 连接 + 账套
+    归到的唯一一家公司主档 → 工作空间（站点级兜底，主档编号为空串；工作空间没起名时默认是站点名，不当公司名）。公司主档没有税号的
+    照样以它为准（不拿事务所的税号顶）。"""
     if company or (connection and account_set):
         for path in frappe.get_hooks(HOOK) or []:
             found = frappe.get_attr(path)(company=company or "", connection=connection or "", account_set=account_set or "")
             if found:
-                return str(found[0] or ""), str(found[1] or "")
+                return str(found[0] or ""), str(found[1] or ""), str(found[2] or "") if len(found) > 2 else ""
     if not workspace:
-        return "", ""
+        return "", "", ""
     tax, name = frappe.db.get_value("Cowork Workspace", workspace, ["tax_id", "display_name"]) or ("", "")
-    return str(tax or ""), "" if str(name or "").strip() == frappe.local.site else str(name or "")
+    return str(tax or ""), "" if str(name or "").strip() == frappe.local.site else str(name or ""), ""
+
+
+def of(workspace, *, company="", connection="", account_set="") -> tuple:
+    """``(税号, 名称)``（见 :func:`resolve`）。"""
+    return resolve(workspace, company=company, connection=connection, account_set=account_set)[:2]
 
 
 def tax(workspace, *, company="", connection="", account_set="") -> str:
-    """本公司税号（见 :func:`of`）。"""
-    return of(workspace, company=company, connection=connection, account_set=account_set)[0]
+    """本公司税号（见 :func:`resolve`）。"""
+    return resolve(workspace, company=company, connection=connection, account_set=account_set)[0]

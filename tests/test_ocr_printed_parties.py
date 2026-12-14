@@ -206,7 +206,7 @@ class CoworkOwnCompany(unittest.TestCase):
             if not name:
                 return None
             row = self.companies[name]
-            return row["tax_id"], row["legal_name"] or row["title"]
+            return row["tax_id"], row["legal_name"] or row["title"], name
         frappe.get_attr = lambda path: own_identity
         self.owner = {("CONN-1", "set-a"): "C1"}
         self.companies = {"C1": {"tax_id": OWN, "legal_name": OWN_NAME, "title": "ตัวอย่าง"},
@@ -232,6 +232,12 @@ class CoworkOwnCompany(unittest.TestCase):
         self.assertEqual(self.of(company="C2", account_set=""), (OTHER, "ร้าน ลูกค้า"))
         self.assertEqual(self.of(company="C2"), (OTHER, "ร้าน ลูกค้า"))  # 选择器 / 上下文给的公司是权威输入
 
+    def test_resolve_names_the_company_for_the_frozen_push(self):
+        """推送准备冻结公司编号，派发核对按编号直接读主档（不读账套目录）；归不到公司的编号为空、按工作空间。"""
+        self.assertEqual(self.module.resolve("W", connection="CONN-1", account_set="set-a"), (OWN, OWN_NAME, "C1"))
+        self.assertEqual(self.module.resolve("W", company="C1"), (OWN, OWN_NAME, "C1"))
+        self.assertEqual(self.module.resolve("W", connection="CONN-1", account_set="set-x")[2], "")
+
     def test_company_without_tax_is_not_replaced_by_the_firm(self):
         self.companies["C1"] = {"tax_id": "", "legal_name": "", "title": "ร้าน ตัวอย่าง"}
         self.assertEqual(self.of(), ("", "ร้าน ตัวอย่าง"))
@@ -251,8 +257,9 @@ class CoworkOwnCompany(unittest.TestCase):
         tasks = (app / "companies/tasks.py").read_text(encoding="utf-8")
         self.assertIn('def own_identity(*, company="", connection="", account_set="")', tasks)
         for path, needle in (("ocr/execution/workflow.py", "own_company.of(doc.workspace, company="),
-                             ("push/application/service.py", "own_company.tax(doc.workspace, connection=connection"),
-                             ("push/native/service.py", "own_company.tax(context.workspace, connection=context.connection"),
+                             ("push/application/service.py", "own_company.resolve(doc.workspace, connection=connection"),
+                             ("push/application/service.py", '"own_company": own_company_name'),
+                             ("push/native/service.py", "own_company.tax(context.workspace, company=target['own_company'])"),
                              ("assistant/tools.py", "own_company.tax(key[0], connection=key[1]"),
                              ("assistant/tools.py", "own_company.tax(workspace, connection=connection"),
                              ("assistant/tools.py", 'choices["company"] = filed'),
