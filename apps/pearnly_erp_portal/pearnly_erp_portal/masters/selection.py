@@ -137,8 +137,8 @@ def api_choices(kind, context, txt="", scan=False, company=None):
     if kind == "product":
         matches = None  # 打字见下面 `link_search`；按码见 `codes.candidates`
     else:
-        matches = [[field, "=" if exact else "like", text if exact else f"%{text}%"]
-                   for field in (title, *codes)] if text else None
+        # 回车 / 扫码按名称与编码完全相同；打字见下面（全部客户 / 供应商搜索框同一份字段，`link_search`）
+        matches = [[field, "=", text] for field in (title, *codes)] if exact and text else None
     # This endpoint intentionally grants only a bounded selection projection, under
     # transaction capability. Generic master CRUD still requires its own module role.
     if not company or company not in companies.allowed_companies():
@@ -171,8 +171,9 @@ def api_choices(kind, context, txt="", scan=False, company=None):
         rows = frappe.get_all(doctype, filters=filters, or_filters=[["name", "in", names or [""]], [title, "=", text]],
                               fields=fields, order_by=f"{title} asc, name asc", limit_page_length=20)
     else:
-        if kind == "product":
-            # 没公司时打字找：同全部物料搜索框的字段（`link_search.or_filters`）
+        if not exact:
+            # 没公司时打字找：同全部物料 / 客户 / 供应商搜索框的字段（`link_search.or_filters`，S3 12-14：客户、供应商原来另有一份
+            # 只认名称、编码、税号的）
             matches = link_search.or_filters(doctype, text)
         rows = frappe.get_all(doctype, filters=filters, or_filters=matches, fields=fields,
                               order_by=f"{title} asc, name asc", limit_page_length=20)

@@ -67,6 +67,10 @@ export const menuSubOffset = () => fixedPx("--cc-menu-sub-offset", MENU_SUB_OFFS
 
 type Pages = { open: string | null; setOpen: (id: string | null) => void; host: HTMLElement | null };
 const PagesContext = createContext<Pages | null>(null);
+// 父菜单所在的层（算好的 z-index）：宽屏旁边展开的子菜单另起弹层挂到 body，只带 .cc-menu 的 --cc-z-menu；父菜单被抬高的
+// （设置弹窗里的「···」是 --cc-z-confirm，盖过设置遮罩 --cc-z-modal）子菜单要跟它同层，不然落在遮罩下面、点到遮罩弹窗就关了
+// （12-14 实测 E：「取日志 ›」的「最近 N 小时」点不到）
+const LayerContext = createContext("");
 
 type Side = "top" | "bottom";
 
@@ -183,6 +187,11 @@ function Content({
       window.visualViewport?.removeEventListener("resize", measure);
     };
   }, [el, side, sideways, sideOffset, edgeTop, edgeBottom, open]);
+  const [layer, setLayer] = useState("");
+  useBrowserLayoutEffect(() => {
+    const z = el ? getComputedStyle(el).zIndex : "";
+    setLayer(z && z !== "auto" ? z : "");
+  }, [el]);
   return (
     <Radix.Content
       ref={merged}
@@ -195,22 +204,26 @@ function Content({
       }}
       {...props}
     >
-      {narrow ? (
-        <PagesContext.Provider value={pages}>
-          <div data-slot="cc-menu-page" style={{ display: open ? "none" : "contents" }}>
-            {children}
-          </div>
-          <div ref={setHost} data-slot="cc-menu-subpage" style={{ display: open ? "contents" : "none" }} />
-        </PagesContext.Provider>
-      ) : (
-        children
-      )}
+      <LayerContext.Provider value={layer}>
+        {narrow ? (
+          <PagesContext.Provider value={pages}>
+            <div data-slot="cc-menu-page" style={{ display: open ? "none" : "contents" }}>
+              {children}
+            </div>
+            <div ref={setHost} data-slot="cc-menu-subpage" style={{ display: open ? "contents" : "none" }} />
+          </PagesContext.Provider>
+        ) : (
+          children
+        )}
+      </LayerContext.Provider>
     </Radix.Content>
   );
 }
 
-function SubContent({ collisionPadding = menuEdge(), ...props }: ComponentProps<typeof Radix.SubContent>) {
-  return <Radix.SubContent collisionPadding={collisionPadding} {...props} />;
+function SubContent({ collisionPadding = menuEdge(), style, ...props }: ComponentProps<typeof Radix.SubContent>) {
+  // 跟父菜单同层（LayerContext）；组件库按内容算好的 z-index 抄到外层定位的那一层
+  const layer = useContext(LayerContext);
+  return <Radix.SubContent collisionPadding={collisionPadding} style={layer ? { zIndex: layer, ...style } : style} {...props} />;
 }
 
 /** 子菜单（「处理月份 ›」「语言 ›」…）。className、sideOffset：宽屏旁边展开的那一块（默认离父菜单 --cc-menu-sub-offset）。 */

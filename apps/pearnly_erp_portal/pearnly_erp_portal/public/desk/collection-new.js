@@ -135,8 +135,10 @@
 		// 已列出的是哪家公司的哪位客户：原生 Autocomplete 失焦时会再报一次 change（点表格里的勾选框、「本次收」格子都会让客户框失焦），
 		// 客户没换就不重新拉、不清表，否则刚勾的行与刚填的金额被冲成 0，提交报「请至少选择一张发票」（11-14 真机）
 		let listed = "";
+		// 这一次取发票的号：换客户 / 换公司 / 关弹窗后，还在等的那一轮（电脑读取中再取）作废
+		let ticket = 0, loading = "";
 		const reset_customer = () => {
-			open = []; listed = "";
+			open = []; listed = ""; ticket += 1; loading = "";
 			dialog.fields_dict.invoices.df.data = [];
 			dialog.fields_dict.invoices.grid.refresh();
 		};
@@ -198,20 +200,49 @@
 			if (ask_menu(found.menu)) return;
 			show_methods(found.methods || {});
 		}
-		async function pick_customer() {
-			const company = dialog.get_value("company"), customer = dialog.get_value("customer");
-			if (company && customer && listed === `${company}\n${customer}`) return;
-			reset_customer();
-			if (!company || !customer) return;
-			listed = `${company}\n${customer}`;
-			const found = await p.call("pearnly_erp_portal.collection.api.api_collection_open_invoices",
-				{company, customer, day: dialog.get_value("doc_date") || ""}, "POST");
-			open = found.items || [];
+		// 电脑还在读这位客户的发票（服务端 refresh = reading，12-14 实测 C：首次多半是这样，原来只取一次、一直空着）：
+		// 过一会儿再取，读好（或电脑没连 / 要更新）就停；间隔 3、5、8、13 秒……封顶 30 秒，最多 READ_TRIES 次（同 CC 引导卡 WAIT_TRIES），不常驻轮询
+		const READ_TRIES = 12;
+		const read_delay = attempt => {
+			let a = 3000, b = 5000;
+			for (let i = 0; i < attempt; i++) [a, b] = [b, a + b];
+			return Math.min(a, 30000);
+		};
+		const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+		// 再取到的发票换进表格：已勾的行、已填的「本次收」按单号留着（读取中先列出的快照行，人可能已经在填）
+		const show_invoices = (rows, keep) => {
+			const kept = Object.fromEntries((keep || []).map(row => [row.docnum, row]));
+			open = rows;
 			// 行要有 name：原生表格的勾选按行名记（`grid.js` setup_check），没名字的行勾了也不算选中
 			// 抵减单（减项 / 定金，服务端 `offset`）列在发票下面、未收记负数：勾上从合计里扣（交回时按正数，服务端按类型扣）
 			dialog.fields_dict.invoices.df.data = open.map(row => ({name: row.docnum, docnum: row.docnum, doc_date: row.doc_date,
-				available: row.offset ? -amount(row.available) : amount(row.available), amount: 0}));
+				available: row.offset ? -amount(row.available) : amount(row.available), amount: kept[row.docnum]?.amount || 0,
+				...(kept[row.docnum]?.__checked ? {__checked: 1} : {})}));
 			dialog.fields_dict.invoices.grid.refresh();
+		};
+		// again：在下拉里又点了同一位客户（原生 Autocomplete 值没变不报 change，只有 awesomplete-selectcomplete）——重取
+		async function pick_customer(again = false) {
+			const company = dialog.get_value("company"), customer = dialog.get_value("customer");
+			const key = `${company}\n${customer}`;
+			if (company && customer && listed === key && (!again || loading === key)) return;
+			reset_customer();
+			if (!company || !customer) return;
+			listed = key; loading = key;
+			const mine = ticket;
+			const still = () => mine === ticket && dialog.display;
+			try {
+				for (let attempt = 0; ; attempt++) {
+					const found = await p.call("pearnly_erp_portal.collection.api.api_collection_open_invoices",
+						{company, customer, day: dialog.get_value("doc_date") || ""}, "POST");
+					if (!still()) return;
+					show_invoices(found.items || [], attempt ? dialog.fields_dict.invoices.grid.get_data() : []);
+					if (found.refresh !== "reading" || attempt + 1 >= READ_TRIES) return;
+					await wait(read_delay(attempt));
+					if (!still()) return;
+				}
+			} finally {
+				if (mine === ticket) loading = "";
+			}
 		}
 		// 勾选一张发票（原生表格的行勾选）= 收它：「本次收」还空着就填未收余额，可再改（11-14 真机：只勾不填提交报「请至少选择一张发票」）
 		const fill_checked = () => {
@@ -224,6 +255,14 @@
 		};
 		// 原生在 click 上记勾选；排在它之后再填
 		dialog.fields_dict.invoices.grid.wrapper.on("click", ".grid-row-check", () => setTimeout(fill_checked));
+		// 下拉里点了客户：换了人由 change 取；点回同一位（值没变，原生不报 change）在这里重取。点的那一刻记下列着的是谁：
+		// 原生的 change 在它之后才跑完（换了人 listed 就变了），所以过一拍还是同一位才算点回；正在取的不重发
+		dialog.fields_dict.customer.$input.on("awesomplete-selectcomplete", () => {
+			const before = listed;
+			setTimeout(() => {
+				if (before && listed === before) void settle(pick_customer(true));
+			});
+		});
 		async function submit(values) {
 			fill_checked();
 			// 读表格自己的行（在格子里改的「本次收」在这里），不读打开时塞进去的那份

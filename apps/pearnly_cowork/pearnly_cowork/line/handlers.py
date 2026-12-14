@@ -160,6 +160,9 @@ def _document(user_id, bound, message, reply_token):
         return
     choices = flow.choices(user_id)
     if not flow.ready(choices):
+        # 文件先留在会话里，选完接着识别（O1）；已在某一步上就把那一步再问一遍
+        if _as(bound, lambda: flow.not_ready(user_id, message, reply_token)):
+            return
         # 引号里是富菜单第 1 格的标题，取同一份声明（`menu.TEXT`），改名不再漏改这一句（用户 12-01）
         _reply(reply_token, _("Tap {0} in the menu first").format(_(menu.TEXT["intake"][0])))
         return

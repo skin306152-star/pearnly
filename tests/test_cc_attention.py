@@ -158,6 +158,28 @@ class ReplyDoneTests(unittest.TestCase):
         attention.seen("S1", False, "dev-a", now=1011.0 + attention.LATE_GRACE + 1)   # 回完好几秒后才切走：看过了
         self.assertEqual(PUBLISHED, [])
 
+    def test_a_new_page_on_a_new_conversation_is_the_device_in_use(self):
+        # 12-14 F / O7：先在页 a 看过旧对话 S0；重开页面（页 b）停在新对话（还没编号）看得见 → 提问建出 S1、马上切走。
+        # 原来只在开着对话时记「最后在用」，记的还是 a：回复完成事件带 a，页 b 与桌面版心跳都按编号过滤掉、不弹
+        attention.seen("S0", True, "dev-a", now=1000.0)
+        attention.seen("S0", False, "dev-a", now=1005.0)        # a 关掉 / 切走
+        attention.seen("", True, "dev-b", now=1100.0)           # b 打开，新对话，看得见
+        self.assertFalse(attention.watching(USER, "S1", now=1100.0))
+        self.assertEqual(attention.last_device(USER), "dev-b")
+        attention.seen("", False, "dev-b", now=1101.5)          # 提问后 1.5 秒切走，那时还没报到 S1
+        item = attention.reply_done(USER, "S1", now=1110.0)
+        self.assertEqual((item["device"], PUBLISHED[-1][1]["event"]["device"]), ("dev-b", "dev-b"))
+        self.assertEqual(len(attention.away_since(USER, 0, "dev-b", now=1111.0)), 1)
+        self.assertEqual(attention.away_since(USER, 0, "dev-a", now=1111.0), [])
+
+    def test_a_new_conversation_shown_counts_as_leaving_the_one_before(self):
+        # 开着 S1 很快回完（挂着）→ 随即点「新对话」（看得见、没编号）：同原来报「看不见」一样补叫一次；看着别的对话不补
+        attention.seen("S1", True, "dev-a", now=1000.0)
+        attention.reply_done(USER, "S1", title="T", text="5", now=1001.0)
+        attention.seen("", True, "dev-a", now=1001.5)
+        self.assertEqual(len(PUBLISHED), 1)
+        self.assertFalse(attention.watching(USER, "S1", now=1001.5))
+
     def test_never_seen_any_device_gives_it_to_every_computer(self):
         attention.reply_done(USER, "S1", now=1000.0)
         self.assertEqual(len(attention.away_since(USER, 0, "dev-a", now=1001.0)), 1)

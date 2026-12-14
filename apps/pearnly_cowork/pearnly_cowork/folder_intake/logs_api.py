@@ -10,7 +10,6 @@ CC 网页按产品声明的 ``connect.logs`` 前缀调。权限、文件名、�
 """
 import frappe
 from frappe import _
-from frappe.utils import now_datetime
 
 from pearnly_core.cc_desktop import logs
 from pearnly_core.cc_desktop.wire import request_contracts as contracts
@@ -80,7 +79,7 @@ def taken(request):
     label = next((row.get("device") for row in computers() if row.get("id") == device), "") or device  # 电脑名同「连接」列表
     logs.audit(user, label, device, request)
     frappe.db.commit()  # 审计在 GET 里也要留下（Frappe GET 不自动提交）
-    return content, logs.filename(label, now_datetime())
+    return content, logs.filename(label)
 
 
 def sweep():

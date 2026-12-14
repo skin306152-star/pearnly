@@ -21,6 +21,7 @@ import frappe
 from frappe import _
 
 from pearnly_core import line, line_session
+from pearnly_core.line_ui import held_files
 from pearnly_core.line_ui.labels import choice_labels, typed_number
 
 from pearnly_erp_portal.access import guard
@@ -115,15 +116,42 @@ def menu(user, reply_token, title=None):
     line_out.reply(reply_token, [card or {"type": "text", "text": _("This account cannot send documents")}])
 
 
-def not_ready(line_user_id, user, payload, reply_token):
+def not_ready(line_user_id, user, payload, reply_token, message=None):
     """选择没做完就发了文件：还没选类型 → 标题为「请先选择类型」的菜单卡（:func:`menu`）；已选了方向、后面的题没答完 → 把当前那一题
-    连按钮重新问一遍（:func:`_next`，同点按钮那一步），不回别的话（用户 11-25 批）。"""
+    连按钮重新问一遍（:func:`_next`，同点按钮那一步），不回别的话（用户 11-25 批）。
+    这条文件留在会话里（共用 `line_ui.held_files`，12-14 走查 O1）：选完走到上传那一步直接按这组选择识别，不再请用户重发；
+    发了文件就是要上传识别，「上传识别 / 手动录入」那一问不再问。"""
     direction = payload.get("direction")
     if direction in DIRECTIONS and guard.has(direction + ".write", user=user):  # 选过的方向此刻已没权限：同没选类型，按权限出卡
+        payload = _hold(line_user_id, payload, message)
+        if held_files.has(payload):
+            payload["entry"] = "upload"
+        # overwrite-ok: 读出的就是刚在锁里写好的这份（held_files.hold），LINE 事件按人串行（line_lane）
         return _next(line_user_id, user, payload, reply_token)
     if not any(guard.has(name + ".write", user=user) for name in (*DIRECTIONS, "collection")):
         return _text(reply_token, _("This account cannot send documents"))  # 只有盘点等：没有可选的类型，不出「请先选择类型」
+    if any(guard.has(name + ".write", user=user) for name in DIRECTIONS):
+        _hold(line_user_id, payload, message)  # 只有收款的账号不留：收款有自己的会话，留了也用不上
     return menu(user, reply_token, _("Choose a type first"))
+
+
+def _hold(line_user_id, payload, message):
+    """把这条文件记进本人的上传会话，回记好后的选择；会话正归别的流程（如收款）时不留、原样回。"""
+    held = held_files.hold(line_user_id, STATE, TTL_MINUTES, message) if message else None
+    return held if held is not None else payload
+
+
+def _receive_held(line_user_id, user, payload, reply_token) -> bool:
+    """走到上传那一步时把会话里留着的文件逐张交识别（同刚收到时的 `intake.receive_line`）；没有留着的 → False。"""
+    held = held_files.take(payload)
+    if not held:
+        return False
+    from pearnly_erp_portal.integrations import intake
+
+    _save(line_user_id, payload)
+    for message in held:
+        intake.receive_line(line_user_id, user, payload, message, reply_token)  # loop-query: 留着的最多 20 张（held_files.LIMIT），每张同刚收到时一样排一次
+    return True
 
 
 # ── 各步 ────────────────────────────────────────────────────────────────────
@@ -134,7 +162,10 @@ def start(line_user_id, user, direction, reply_token):
         return _text(reply_token, _("This account cannot send documents"))
     from pearnly_erp_portal.masters import company
 
-    payload = {"direction": direction, **_questions(line_user_id)}
+    previous = choices(line_user_id)
+    payload = held_files.carry(previous, {"direction": direction, **_questions(line_user_id)})
+    if held_files.has(payload):
+        payload["entry"] = "upload"  # 先发了文件：就是上传识别，不问「上传识别 / 手动录入」（O1）
     allowed = company.allowed_companies(user)
     if not allowed:
         return _text(reply_token, _("No company is available for this account"))
@@ -207,6 +238,8 @@ def ask_again(line_user_id, user):
 def _next(line_user_id, user, payload, reply_token, note="", save=True):
     """问下一步；``note``（打字找没找到时的那句）放在问题前面，按钮照这一步原来的给。``save=False``：只重问，不写会话。"""
     step = _pending(payload)
+    if save and step == "upload" and _receive_held(line_user_id, user, payload, reply_token):
+        return  # 先发的文件已按这组选择交识别：不再请用户上传（O1）
     if save:
         _save(line_user_id, payload)
     if step == "upload":
@@ -306,7 +339,7 @@ def search(line_user_id, user, text, reply_token) -> bool:
         payload[{"company": "company", "party": "party"}[step]] = exact
         payload.pop("offered", None)
         # 打税号 / 编号直接命中：下一问的第一行是选中的那家（点按钮的有按钮字可看，打字的没有，11-15 真机）
-        _next(line_user_id, user, payload, reply_token, note=next((label for key, label, _codes in rows if key == exact), ""))
+        _next(line_user_id, user, payload, reply_token, note=next((row[1] for row in rows if row[0] == exact), ""))
         return True
     if not found:
         # 没找到：照这一步原来的问法与按钮再问一次（供应商 / 客户那几个最近用过的按钮还在，验收 10-24）
@@ -341,13 +374,13 @@ def find(step, payload, user, text):
 def match(rows, text):
     """LINE 里按打的字找一项（选公司、供应商 / 客户、仓库；收款选公司同一份，`line_collection._type_company`）。
 
-    ``rows`` 是 ``[(值, 名称, [编号…])]``。编号（税号、公司编号、账套目录名 / 账套键、Express 编码、仓库编码）整串相同
+    ``rows`` 是 ``[(值, 名称, [编号…])]``，可带第 4 项 ``[其余可搜的值…]``（只认模糊命中，不当整串编号）。编号（税号、公司编号、账套目录名 / 账套键、Express 编码、仓库编码）整串相同
     （不分大小写；13 位数字按税号比）就是准确命中；否则按词找：名称或任一编号去掉公司类型词、空白、标点后不分大小写包含
     每个词（几个词时每个词都要有），名称命中的排在只靠编号命中的前面，名称相同 / 开头相同的再往前（11-15 真机：按税号、
     按账套目录名找不到泰文名的公司）。"""
     wanted = str(text or "").strip()
     digits = re.sub(r"\D", "", wanted)
-    exact = [(key, label) for key, label, codes in rows
+    exact = [(key, label) for key, label, codes, *_others in rows
              if any(code and (code.casefold() == wanted.casefold() or (len(digits) == 13 and code == digits)) for code in codes)]
     if len(exact) == 1:
         return exact[0][0], []
@@ -357,10 +390,10 @@ def match(rows, text):
     if not any(words):
         return None, []
     hits = []
-    for key, label, codes in rows:
+    for key, label, codes, *others in rows:
         name = _fold(label)
         by_name = all(word in name for word in words)
-        folded = [_fold(code) for code in codes if code]
+        folded = [_fold(code) for code in [*codes, *(others[0] if others else ())] if code]
         if by_name or all(any(word in code for code in folded) for word in words):
             hits.append(((not by_name, name != _fold(wanted), not name.startswith(words[0]), len(name)), key, label))
     hits.sort(key=lambda item: item[0])
@@ -413,7 +446,13 @@ def _searchable(step, payload, user, text):
 
     master = "ERP Supplier" if payload["direction"] == "purchase" else "ERP Customer"
     rows = link_search.rows(master, payload["company"], text, limit=200, filters={"is_active": 1})
-    return [(row.name, label, [row.express_code or "", row.tax_id or ""]) for row, label in zip(rows, party_labels(rows))]
+    # 第 4 项：其余可搜的列（电话、简称、分店、联系人、邮箱……，`search_rules`）只用来认模糊命中，不当整串编号直接选上
+    # （S3 12-14：库里按电话 / 简称找到的几条原来在 :func:`match` 里又被筛掉，只剩名称、编码、税号认得）
+    from pearnly_erp_portal.masters import search_rules
+
+    others = [column for column in search_rules.fields(master) if column not in (search_rules.TITLES[master], "express_code", "tax_id")]
+    return [(row.name, label, [row.express_code or "", row.tax_id or ""], [str(row.get(column) or "") for column in others])
+            for row, label in zip(rows, party_labels(rows))]
 
 
 def short_name(label) -> str:

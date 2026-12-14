@@ -187,6 +187,23 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.search.parties"
+title = "ERP 客户 / 供应商搜索框：客户页搜索框、客户 / 供应商选择框、供应商列表、单据客户 / 供应商格按全部字段（名称 / 账本编码 / 税号 / 电话带不带横线 / 简称 / 分店 / 联系人 / 邮箱 / 记录号）都搜到"
+module = "scripts/flows/erp_search_parties.py"
+start = "/desk/pearnly-clients"
+user = "admin"
+datasets = ["new", "old"]
+viewports = ["desktop", "mobile"]
+camera = false
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/search_rules.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/link_search.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/customers.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/suppliers.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/selection.py",
+]
+
+[[flow]]
 id = "erp.line.stocktake"
 title = "LINE 手机盘点：当场新建商品、选库位记数（盘点菜单做完整 S3 / S5）"
 module = "scripts/flows/erp_line_stocktake.py"
@@ -771,6 +788,8 @@ datasets = ["new", "old"]
 viewports = ["desktop", "mobile"]
 covers = [
   "frontend/assistant/src/components/settings.tsx",
+  # 下拉菜单包装（头像菜单 / 抽屉头像菜单都从它开；12-14 E 子菜单跟父菜单同层也在这里）
+  "frontend/assistant/src/components/ui/menu.tsx",
   "frontend/assistant/src/lib/appearance.ts",
   "frontend/assistant/src/lib/frappe.ts",
   "apps/pearnly_core/pearnly_core/account/preferences.py",

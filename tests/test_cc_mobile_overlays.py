@@ -630,6 +630,17 @@ class MenuEdgeTests(unittest.TestCase):
         self.assertIn('const sideways = side === "left" || side === "right";', menu)
         self.assertIn("side={sideways ? side : (chosen ?? side)}", menu)
 
+    def test_side_submenus_sit_on_the_parent_menus_layer(self):
+        # 12-14 实测 E：设置弹窗里的「···」抬到 --cc-z-confirm 盖过设置遮罩（--cc-z-modal），旁边展开的「取日志 ›」子菜单另挂 body、
+        # 只带 .cc-menu 的 --cc-z-menu，落在遮罩下面，点「最近 N 小时」点到遮罩、弹窗关掉。子菜单一律跟父菜单同层（包装里统一做）
+        menu = read("components/ui/menu.tsx")
+        self.assertIn('const LayerContext = createContext("");', menu)
+        self.assertIn("const z = el ? getComputedStyle(el).zIndex : \"\";", menu)
+        self.assertIn("<LayerContext.Provider value={layer}>", menu)
+        self.assertIn("style={layer ? { zIndex: layer, ...style } : style}", menu)
+        # 设置里的菜单照旧抬到 --cc-z-confirm（父菜单定层，子菜单跟着）
+        self.assertEqual(read("components/settings.tsx").count('className="cc-menu z-(--cc-z-confirm) min-w-(--cc-menu-w-md)"'), 3)
+
     def test_submenus_use_the_wrapper_and_the_drawer_row_menu_opens_downwards(self):
         page = read("assistant.tsx")
         # 离父菜单用包装的默认值（--cc-menu-sub-offset，V8），不另写

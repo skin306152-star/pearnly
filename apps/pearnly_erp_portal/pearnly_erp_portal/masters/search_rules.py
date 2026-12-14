@@ -1,7 +1,8 @@
 """主档按打的字找的规则（纯逻辑，不依赖框架）：选择框（`link_search`）、LINE 选客户 / 供应商（`line_flow`）、收款选客户
 （`collection.service.customers`）同一份（11-15 真机：各写各的，有的认税号、有的不认）。
 
-**全部搜索框认哪些字段只在这里定义一次**（用户 12-10：「搜索框条件覆盖完整：所有产品所有功能」；12-12 S1 物料、S2 仓库）。
+**全部搜索框认哪些字段只在这里定义一次**（用户 12-10：「搜索框条件覆盖完整：所有产品所有功能」；12-12 S1 物料、S2 仓库，
+12-14 S3 客户、供应商）。
 各入口不再自己写字段名，按查法取用：SQL 片段与 ``get_list`` 的 ``or_filters`` 由 `link_search.text_condition` /
 `link_search.or_filters` 生成，已取回的有界小表（库存一览的结存行、一家公司的仓）用 :func:`row_matches`。
 
@@ -17,8 +18,12 @@ TITLE_OF = {**TITLES, WAREHOUSE: "warehouse_name"}
 COLUMNS = {
     # 物料：名称、系统编码 P-…、Express 编码、内部编码、条码、二维码内容、特性
     PRODUCT: ("product_name", "code", "express_code", "internal_code", "barcode", "qr_payload", "attribute"),
-    "ERP Customer": ("customer_name", "express_code", "tax_id", "contact_phone"),
-    "ERP Supplier": ("supplier_name", "express_code", "tax_id", "phone"),
+    # 客户：名称、账本编码、税号、电话（另按数字认，:data:`PHONES`）、简称、分店号、联系人、邮箱（收银台客户框按邮箱找，S3）。
+    # 选择框下拉的说明列取名称后的前三列（`link_search.search`），所以账本编码、税号、电话排在前
+    "ERP Customer": ("customer_name", "express_code", "tax_id", "contact_phone", "short_name", "branch_no", "contact_person",
+                     "contact_email"),
+    # 供应商：名称、账本编码、税号、电话、分店号、分店名
+    "ERP Supplier": ("supplier_name", "express_code", "tax_id", "phone", "branch_no", "branch_name"),
     # 仓库：名称、手填编号、Express 仓库码（polymer 12-10 仓库名改成「1A01-ลาดพร้าว71」式编号，按编号也要找得到）
     WAREHOUSE: ("warehouse_name", "warehouse_code", "express_code"),
 }
@@ -87,6 +92,29 @@ def row_matches(row, text, doctype) -> bool:
         return True
     row = row or {}
     return any(text_matches(row.get(field), found) for field in row_fields(doctype))
+
+
+# Express / MR.ERP 账套读回的对方档（不是 ERP 主档：收款按读回的客户表选客户 `collection.service`、待处理 / 代录选账套里的对方
+# `express.precheck.search_rows`）行上能比的键：编码、显示名、核心名、税号、分店号、电话。读回行只带这几样（CC 桌面版上报的
+# ``customers`` / ``suppliers`` 是 code、name、tax_id、branch，`express.contracts.party` 另有 core、phone），没有的键不比；
+# 账套里没有简称、联系人、邮箱，与 ERP 主档有意不同。
+LEDGER_PARTY = ("code", "name", "core", "tax_id", "branch", "phone")
+
+
+def ledger_party_matches(row, text) -> bool:
+    """账套读回的一行对方档是否命中打的字：每个词（称谓前缀同 :func:`words` 拆开）都要在某个键里出现（不分大小写，不论先后：
+    「编码 + 名称」这样跨两格打也认）；电话样子的词按数字比（不论横线）。空字恒命中。"""
+    found = words(" ".join(str(text or "").split()))
+    if not found:
+        return True
+    row = row or {}
+    values = [str(row.get(key) or "").casefold() for key in LEDGER_PARTY]
+    phone = phone_digits(row.get("phone") or "")
+    for word in found:
+        digits = phone_digits(word)
+        if not any(word.casefold() in value for value in values) and not (digits and phone and digits in phone):
+            return False
+    return True
 
 
 # 电话列：库里有的带横线 / 空格（081-234-5678），有的不带；打的字只要是电话样子，两边都去掉这些再比（11-15 真机：带横线才搜得到）

@@ -44,6 +44,37 @@ TOO_LARGE = "too_large"
 # ── 收件 ────────────────────────────────────────────────────────────────────
 
 
+def receive_line(line_user_id, bound, choices, message, reply_token="") -> None:
+    """LINE 发来的一张图片 / PDF（webhook 里刚收到的，或选完类型时会话里留着的那几张，`line_flow._next`）：按这组选择留底排队。
+    webhook 是 Guest：只按核过的本地绑定账号做（不用 Administrator），做完还原，再处理下一条事件。"""
+    if not guard.has(DIRECTION_CAPABILITY[choices["direction"]], user=bound):
+        line_out.reply(reply_token, [{"type": "text", "text": _("This account cannot send documents")}])
+        return
+    media_type = message.get("type") or ""
+    filename = message.get("fileName") or ""
+    if not filename:
+        filename = f"line-{message.get('id') or 'document'}.jpg" if media_type == "image" \
+            else f"line-{message.get('id') or 'document'}.pdf"
+    try:
+        # 不在回调里下载（用户 09-25：发图片时回调里同步下载，LINE 先断开，访问日志 499）：
+        # 这里只登记、排队，图片在识别任务里再从 LINE 取（`run` → `_fetch`）。
+        previous_user = frappe.session.user
+        try:
+            frappe.set_user(bound)
+            # 同一组选择可以连发多张：每张各排一次识别、各出一张卡；选择的 30 分钟重新计时。
+            line_flow.keep(line_user_id, choices)
+            receive(line_user_id=line_user_id, sent_by=bound, choices=choices,
+                    media_type=media_type, content=None, filename=filename,
+                    line_message_id=message.get("id") or "", reply_token=reply_token)
+        finally:
+            frappe.set_user(previous_user)
+    except Exception:
+        # 日志标题也走英文：`check-i18n` 的存量清单已经够长，新代码不再往里加中文。
+        frappe.log_error(title="ERP LINE document storage failed",
+                         message=frappe.get_traceback()[-1500:])
+        line_out.reply(reply_token, [{"type": "text", "text": _("Could not store this document")}])
+
+
 def receive(*, line_user_id, sent_by, choices, media_type, content, filename,
             line_message_id="", reply_token="") -> dict:
     """留底并排队识别。调用方已把会话用户切成绑定的这个账号。"""

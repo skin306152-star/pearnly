@@ -235,7 +235,15 @@ paths = ["apps/pearnly_core/pearnly_core/line_session.py"]
 markers = ["pearnly_core.line_session", "import line_session", ", line_session", "line_session as store"]
 search = ["apps/**/*.py", "apps/**/*.html", "infrastructure/**/*.py", "infrastructure/**/*.yml"]
 entries = ["erp.line.webhook-sim", "cowork.line.webhook-sim", "dms.line.webhook-sim", "erp.line.chat", "cowork.line.chat", "dms.line.chat", "dms.line.scheduled", "erp.line.collection", "erp.line.precheck-questions", "cowork.line.precheck-questions"]
-not_entries = { "apps/pearnly_core/pearnly_core/line_lane/lane.py" = "按用户的道本身（登记在共用件 line 里）：每条事件进 serialized 串行块、开头清掉读到的会话版本，入口见 line 的 entries" }
+not_entries = { "apps/pearnly_core/pearnly_core/line_lane/lane.py" = "按用户的道本身（登记在共用件 line 里）：每条事件进 serialized 串行块、开头清掉读到的会话版本，入口见 line 的 entries", "apps/pearnly_core/pearnly_core/line_ui/held_files.py" = "先发文件、后选类型时把消息号记进本人上传会话（共用件 line-held-files，12-14 走查 O1），只经 update_session 读改写；入口见 line-held-files 的 entries" }
+
+[[part]]
+id = "line-held-files"
+name = "LINE 先发文件、后选类型（ERP、Cowork 收单：上传前的几步没选完就发的图片 / PDF 留在本人上传会话里，选完直接按这组选择交识别，不再请用户重发；会话归别的流程时不留，12-14 走查 O1）"
+paths = ["apps/pearnly_core/pearnly_core/line_ui/held_files.py"]
+markers = ["pearnly_core.line_ui import held_files", "line_ui.held_files"]
+search = ["apps/**/*.py"]
+entries = ["erp.line.chat", "cowork.line.chat", "erp.line.webhook-sim", "cowork.line.webhook-sim", "erp.execution"]
 
 [[part]]
 id = "line-binding"
@@ -336,11 +344,11 @@ not_entries = { "apps/pearnly_erp_portal/pearnly_erp_portal/hooks.py" = "Jinja �
 
 [[part]]
 id = "search-fields"
-name = "全部搜索框认的字段（物料 / 仓库 / 客户 / 供应商一处定义：masters/search_rules + link_search；12-12 搜索框字段统一 S1 / S2）"
+name = "全部搜索框认的字段（物料 / 仓库 / 客户 / 供应商一处定义：masters/search_rules + link_search；12-12 搜索框字段统一 S1 / S2，12-14 S3 客户 / 供应商）"
 paths = ["apps/pearnly_erp_portal/pearnly_erp_portal/masters/search_rules.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/link_search.py"]
 markers = ["link_search", "search_rules", "warehouses.matching"]
 search = ["apps/**/*.py", "apps/**/*.html", "apps/**/*.js"]
-entries = ["erp.search.fields", "erp.masters.scope", "erp.entry.choices", "erp.collection.server", "erp.line.item-questions", "erp.line.webhook-sim", "erp.stock-count.code", "erp.line.stocktake", "erp.cashier.search"]
+entries = ["erp.search.fields", "erp.search.parties", "erp.masters.scope", "erp.entry.choices", "erp.collection.server", "erp.line.item-questions", "erp.line.webhook-sim", "erp.stock-count.code", "erp.line.stocktake", "erp.cashier.search"]
 not_entries = { "apps/pearnly_erp_portal/pearnly_erp_portal/products/codes.py" = "只在注释里提到（打字找物料的字段在 search_rules，这里只管按码完全相同）" }
 
 [[part]]
@@ -2808,6 +2816,15 @@ steps = "离线：tests/test_cc_guide_act_order.py（乱序回包不盖新票面
 expect = "第一次点「确定」就进下一步，刚填的明细与合计不丢；改格时「确定」可点；拒收的格显示原因，后面排着的「确定」不发"
 check = "manual"
 files = ["frontend/assistant/src/components/tool-uis/guide-run-card.tsx", "frontend/assistant/src/components/tool-uis/guide-review.tsx", "frontend/assistant/src/components/tool-uis/guide-operator.tsx"]
+
+[[entry]]
+id = "erp.search.parties"
+product = "共用"
+where = "客户与供应商的全部搜索框（ERP：客户 / 供应商列表页、CC「列出客户 / 供应商」、客户 / 供应商引导卡、通用客户 / 供应商 Link 框与记录页筛选、采购销售单的客户 / 供应商格、收银台客户框、LINE 录单选客户 / 供应商、收款选客户（ERP 账本档与账套读回的客户表）、待处理 / 代录选账套里的对方；Cowork：待处理 / CC 选账套里的对方）"
+steps = "离线：tests/test_master_search_rules.py（Parties：字段 = DocType search_fields、账套对方档）、tests/test_erp_party_search.py（列表 or_filters 带电话去符号名单、LINE 按电话 / 简称 / 分店 / 联系人 / 邮箱找到但只有编码税号直接选上、无公司单据格、ERP / Cowork 选账套对方按税号分店）；实验栈：造客户带简称、分店号、联系人、邮箱、带横线电话，供应商带分店号、分店名，逐入口按名称 / 账本编码 / 税号 / 电话（带不带横线）/ 简称 / 分店 / 联系人 / 邮箱 / 记录号 / 两个词搜"
+expect = "每个入口都搜到同一个客户 / 供应商（字段只在 masters/search_rules 定义一次）；以前整串能搜到的照样搜到；公司 / 权限范围不变；收银台客户框按邮箱搜得到；LINE 里只有账本编码、税号整串相同才直接选上"
+check = "offline"
+files = ["apps/pearnly_erp_portal/pearnly_erp_portal/masters/search_rules.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/link_search.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/customers.py", "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/suppliers.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/selection.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_flow.py", "apps/pearnly_erp_portal/pearnly_erp_portal/collection/service.py", "apps/pearnly_erp_portal/pearnly_erp_portal/express/precheck.py", "apps/pearnly_cowork/pearnly_cowork/assistant/precheck_source.py", "apps/pearnly_erp_portal/pearnly_erp_portal/pearnly_erp_portal/doctype/erp_customer/erp_customer.json", "apps/pearnly_erp_portal/pearnly_erp_portal/pearnly_erp_portal/doctype/erp_supplier/erp_supplier.json", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/pos/pearnly-pos-adapter.js"]
 
 [[entry]]
 id = "erp.search.fields"

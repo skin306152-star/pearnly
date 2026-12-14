@@ -50,7 +50,8 @@ def _devices(user: str) -> dict:
 
 
 def seen(session_id: str, visible: bool, device: str, user: str | None = None, now: float | None = None) -> dict:
-    """页面报一次：这台设备此刻开着 ``session_id`` 这段对话、页面可见（``visible``）；隐藏 / 离开对话页报 ``visible=False``。"""
+    """页面报一次：这台设备此刻开着 ``session_id`` 这段对话、页面可见（``visible``）；隐藏报 ``visible=False``。
+    ``visible`` 只说页面看不看得见：看得见就记这台为最后在用（没开对话、``session_id`` 为空也记，12-14 F）；开着对话且看得见才算在看那段。"""
     user = user or frappe.session.user
     device = str(device or "")
     if not user or user == "Guest" or not _DEVICE.match(device):
@@ -59,15 +60,19 @@ def seen(session_id: str, visible: bool, device: str, user: str | None = None, n
     devices = {name: item for name, item in _devices(user).items()
                if isinstance(item, dict) and now - float(item.get("at") or 0) <= FRESH_SECONDS}
     was = str((devices.get(device) or {}).get("session") or "")
-    if visible and session_id:
-        devices[device] = {"session": str(session_id), "at": now}
+    looking = bool(visible and session_id)
+    if visible:
+        # 看得见就是最后在用的这台，没开对话（新对话还没有编号）也算（12-14 F / O7：之前只在开着对话时记，新页面停在新对话、
+        # 提问后马上切走，记的还是先前看过旧对话的那页，回复完成按它过滤，这页与桌面版都不弹）
         _remember_device(user, device)
+    if looking:
+        devices[device] = {"session": str(session_id), "at": now}
     else:
         devices.pop(device, None)
     if len(devices) > DEVICES_MAX:
         devices = dict(sorted(devices.items(), key=lambda pair: pair[1]["at"])[-DEVICES_MAX:])
     frappe.cache.set_value(_key(user), devices, expires_in_sec=FRESH_SECONDS)
-    if was and not visible:
+    if was and not looking:
         try:
             _late(user, was, now)
         except Exception:  # noqa: BLE001 — 补叫是附带的：不影响报「在看」
