@@ -242,8 +242,8 @@
 41. **对话页每次打开都带设备密钥登记**（`frontend/assistant/src/lib/desktop.ts`，第 5 节第 7 条的页面一侧）：桥的 `state()`
     features 含 `devices` 且有 `device.key` 时，每次打开都调 register v2（`device_key` / `device_name`，服务端记这台电脑上最近
     登录 CC 的人，写账分派按它）；回 `created` 交桌面端配对；回 `exists` 时本机成员都好着就什么都不做，本机一个成员都没有、
-    或有成员带 `device_state` 就换一个请求号带 `rekey` 再登记一次（不是登记人也不是管理员时服务端 403，显示现有「需要管理员
-    账号」）；成员 `device_state` 为 `superseded` 时第一次就带 `rekey`，`claimed_elsewhere` 先按自己的电脑登记。旧版桥
+    或有成员带 `device_state` 就换一个请求号带 `rekey` 再登记一次（12-14 起拿得出本机设备密钥、在连接可用名单里的人就能换，不再要求登记人或管理员；
+    名单外的人服务端 403，显示现有「需要管理员账号」）；成员 `device_state` 为 `superseded` 时第一次就带 `rekey`，`claimed_elsewhere` 先按自己的电脑登记。旧版桥
     （没有 `devices`）照旧只在一个成员都没有时、不带设备密钥登记；池里已有新版认领过的电脑时服务端回 `update_needed`，
     设置「连接」写「需更新」+「下载新版」（桥的 `download_update`）。第 6 批审查补两条：这台电脑那把密钥的签发人已用不了这条连接
     （名单收窄、角色收回，认证早已拒它）时，`exists` 分支改按 rekey 换成本人签发的新钥、回 `created`，不要求登记人或管理员（本人已过
