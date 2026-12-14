@@ -124,7 +124,11 @@ def _customer_key(payload, company=None, *, claim=True, pick=False):
     booked = None
     if pick and not key:
         require_pick("customer", tax, name, company)
-    if not key and tax:
+    several = bool(tax) and several_by_tax("customer", tax, company=company)
+    if not key and several:
+        # 同税号几个档（12-14 用户：每批必选、不预选）：分店号恰好对上一条也不挂它；用不挂码的本地档，写账时按票面记号问
+        key = unlinked_party("customer", tax, branch_type=branch_type, branch_no=branch)
+    elif not key and tax:
         key = (match_party("customer", name, tax_id=tax, branch_type=branch_type, branch_no=branch, company=company,
                            ambiguous="none")
                or unlinked_party("customer", tax, branch_type=branch_type, branch_no=branch))
@@ -135,7 +139,7 @@ def _customer_key(payload, company=None, *, claim=True, pick=False):
         elif not key:
             found = book_match.party_values("customer", company, tax, ledger_branch, payload.get("doc_date"))
             booked = found[1] if found else None
-    if not key and not booked and not several_by_tax("customer", tax, company=company):
+    if not key and not booked and not several:
         # 同税号几个档分不出时不按名称认（连锁各送货点档名常一样，12-14）：建 / 用不挂码的本地档，写账时按票面记号问挂哪个
         key = match_party("customer", name, company=company, **({} if claim else {"ambiguous": "none"}))
     return key, booked

@@ -1163,6 +1163,19 @@ class LineItems(Base):
         self.assertEqual(self.replies[-1], [{"card": "LI-1"}])
         self.assertNotIn(line_questions.HEAD, self.sessions["U1"]["payload"])
 
+    def test_a_failing_head_still_asks_the_lines_then_sends_the_card_logging_once(self):
+        """开头那段（账套组 + 对方档）判定出错：物料照问，之后不再判定、照出卡；日志只记一次。"""
+        self.add("LI-1", [self.row(True, product="P1"), self.row()], warehouse="WH-1")
+        self.judge.docs["I:LI-1"] = [{**VAT, "subject": "LI-1|freight"}]
+        with patch.object(self.judge, "card", side_effect=RuntimeError("boom")), \
+                patch.object(line_questions.frappe, "log_error") as log:
+            self.begin("LI-1")
+            self.tap("a=erp_item&v=all_new&n=LI-1")
+        self.assertEqual(self.replies[-1], [{"card": "LI-1"}])
+        failed = [c for c in log.call_args_list if c.kwargs.get("title") == "ERP LINE precheck question failed"]
+        self.assertEqual(len(failed), 1)
+        self.assertNotIn(line_questions.HEAD, self.sessions["U1"]["payload"])
+
     def test_mr_erp_items_are_asked_in_line_before_the_card(self):
         """11-19：MR.ERP 公司导入前要人定的（导入菜单）同样出卡前在 LINE 里问完。"""
         self.add("LI-1", [self.row(True, product="P1")], warehouse="WH-1")
