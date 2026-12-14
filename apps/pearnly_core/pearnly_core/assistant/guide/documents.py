@@ -898,11 +898,12 @@ def result(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], stored: Mapp
                                                "reason": str(item.get("reason") or "")})
     told = _told(stored)
     for row in rows.values():
-        status, said = told.get(str(row.get("doc_id") or ""), ("", "")) if row.get("status") == "held" else ("", "")
+        status, said = told.get(str(row.get("doc_id") or ""), ("", "")) \
+            if row.get("status") == "held" and not row.get("reason_text") else ("", "")
         if said:
             # 确定那一刻产品说的原因（提交被网页同一个入账函数拒了、开录前留下……）：结果是事后按记录现状重推的，提交回滚后推不出
-            # 真正的原因（12-14 线上实测：单位不符被拒，卡上却写「未选付款方式」或只写「已跳过」），以确定时那一句为准；
-            # 被拒的是「未完成」（同代录块的失败），要人选的才是「已跳过」
+            # 真正的原因（12-14 线上实测：单位不符被拒，卡上只写「已跳过」），产品此刻说不出原因时用确定时那一句；产品此刻有原因
+            # 的（之后重交过、停在别的原因上）以现状为准。被拒的是「未完成」（同代录块的失败），要人选的才是「已跳过」
             row["reason_text"] = said
             if status == "failed":
                 row["status"] = "failed"
@@ -917,16 +918,17 @@ def result(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], stored: Mapp
     return {**out, "reason_text": text} if text else out
 
 
-_CODE = re.compile(r"[a-z][a-z0-9_.:-]*")
+_CODE = re.compile(r"[a-z][a-z0-9]*(?:[_.:-][a-z0-9]+)+")
 
 
 def _said(reason: Any, text: Any = "") -> str:
-    """产品给的一句原因：有 ``reason_text`` 照用；``reason`` 是原因码的按表翻（表里没有回空，不把码上卡），已是一句话的照用。"""
+    """产品给的一句原因：有 ``reason_text`` 照用；``reason`` 在共用原因表里有词条的按表翻；形如原因码（带下划线等分隔的小写串）
+    而表里没有的回空（不把码上卡）；其余是产品给的一句话（`frappe.throw` 原文），照用。"""
     text = str(text or "").strip()
     if text:
         return text
     reason = str(reason or "").strip()
-    return reason_text(reason) if _CODE.fullmatch(reason) else reason
+    return reason_text(reason) or ("" if _CODE.fullmatch(reason) else reason)
 
 
 def _told(stored: Mapping[str, Any]) -> Dict[str, tuple]:

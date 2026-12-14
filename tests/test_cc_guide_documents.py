@@ -1069,7 +1069,7 @@ class ResultSaysWhyAtConfirm(unittest.TestCase):
                                          {"doc_id": "I:2", "status": "queued", "document": "PO-2"},
                                          {"doc_id": "I:3", "status": "held", "reason": "payment_undecided",
                                           "reason_text": "未选付款方式"}]}}
-        rows = [{"doc_id": "I:1", "status": "held", "reason_text": "未选付款方式"},
+        rows = [{"doc_id": "I:1", "status": "held"},   # 提交回滚：产品此刻推不出原因
                 {"doc_id": "I:2", "status": "failed", "reason_text": "账本拒收"},
                 {"doc_id": "I:3", "status": "held", "reason_text": "未选付款方式"}]
         out = self.run_result(stored, rows)
@@ -1085,6 +1085,17 @@ class ResultSaysWhyAtConfirm(unittest.TestCase):
         # 原因码表里没有的不把码上卡（同 ResultReasons）
         self.assertEqual([(row["status"], row.get("reason_text")) for row in out["rows"]],
                          [("failed", "Unit is not defined"), ("held", None)])
+
+    def test_the_products_current_reason_wins_over_the_one_at_confirm(self):
+        # 代录开录前没交成，之后在任务里答完重交、提交后停在别的原因上：以产品现状为准，不改成「未完成」
+        stored = {"status": "started", "docs": ["I:1"], "write": ["I:1"], "held": [],
+                  "handed": {"results": [{"doc_id": "I:1", "status": "failed", "reason": "Payment not chosen yet"}]}}
+        out = self.run_result(stored, [{"doc_id": "I:1", "status": "held", "reason_text": "写入前要选"}])
+        self.assertEqual([(row["status"], row["reason_text"]) for row in out["rows"]], [("held", "写入前要选")])
+
+    def test_a_single_word_reason_is_kept_and_a_code_is_not_shown(self):
+        self.assertEqual(documents._said("invalid"), "invalid")
+        self.assertEqual(documents._said("partial_saved"), "")
 
 
 class FactLines(unittest.TestCase):

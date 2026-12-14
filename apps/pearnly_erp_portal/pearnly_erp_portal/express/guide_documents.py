@@ -462,7 +462,7 @@ def _held_text(row) -> str:
     if operator._warehouse_missing(row.company, _choices(row)):
         return _(operator.NO_WAREHOUSE_TEXT)
     # 记住的付款算已定（同 :func:`_not_ready` 的 `operator.settle_payment`；原来只认这一张点过的，提交被拒回滚后误报「未选付款方式」）
-    if _choices(row).get("payment_decided") or operator.remembered_payment(row.company, row):
+    if _choices(row).get("payment_decided") or operator.remembered_payment(row.company, row):  # loop-query: 留下的那张读一次这个对方记住的付款，最多 DOCS_MAX 张
         return ""
     return _(operator.NO_PAYMENT_TEXT)
 
