@@ -436,7 +436,11 @@ def _land(company, book, made, inline=True):
     # 读到的对方档里同税号几个档的：这家公司记过的旧对方档记忆删掉（12-14，判定本来就不用它们）
     from pearnly_erp_portal.express import choices
 
-    choices.forget_several(company, facts.reported(data))
+    try:
+        choices.forget_several(company, facts.reported(data))
+    except Exception:  # noqa: BLE001 — 失败不挡主档落地（判定本来就不用它们，写账准备、迁移补丁还会删）
+        frappe.log_error(title="ERP several parties cleanup failed", message=frappe.get_traceback()[-1500:])
+        frappe.clear_messages()
     row = frappe.db.get_value(COMPANY, company, ["name", "tax_id", "branch"], as_dict=True)
     current = target.current(row, nowdate()) if row else None
     if not current or current["key"] != book["key"]:
