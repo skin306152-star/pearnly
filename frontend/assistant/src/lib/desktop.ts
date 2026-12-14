@@ -383,6 +383,21 @@ export function otherSite(state: Pick<DesktopState, "members" | "site">, product
   return state.members.find((m) => (m.channel || "cowork") === kind && m.site && m.site !== location.host)?.site ?? "";
 }
 
+/** 这台电脑在本产品通道上连着的别的站点已经用不了（12-14 线上：测试留下的 testcowork 连接，员工登录正式站点后只看到「改连」）：
+ *  那边的成员每一个都是服务端说过密钥不再用（device_state），或取任务线程报连接中断（offline）。暂停的、需处理（可能在等锁）的、
+ *  正在连接的都不算——那边还可能在用，照旧让人点「改连」选一次。不按站点名认测试站。 */
+export function staleElsewhere(state: Pick<DesktopState, "members" | "site">, product: string | undefined): boolean {
+  if (!otherSite(state, product)) return false;
+  const kind = channelOf(product);
+  const there = state.members.some((m) => m.site)
+    ? state.members.filter((m) => (m.channel || "cowork") === kind && m.site && m.site !== location.host)
+    : state.members;
+  return there.length > 0 && there.every((m) => !m.paused && (!!m.device_state || m.status === "offline"));
+}
+
+// 看到那边用不了时隔一会儿再看一次才改连：一次网络抖动不至于把这台电脑从还在用的站点拉走
+export const STALE_RECHECK_MS = 20_000;
+
 /** 桥给的绑定（reader / root_id / folder / label / share / device），页面不读也不改，原样转交。 */
 export type FolderBinding = { reader: string; root_id: string; folder: string; label: string; share: string; device: string };
 export type PickCode = "not_connected" | "other_site" | "program_folder" | "too_broad" | "contains_existing" | "roots_full";
@@ -710,7 +725,17 @@ export function useAutoConnect(product: string | undefined) {
       const state = await api.state();
       if (!state || !("members" in state)) return;
       const elsewhere = otherSite(state, product);
-      if (elsewhere) return setLink({ kind: "other_site", site: elsewhere });
+      if (elsewhere) {
+        setLink({ kind: "other_site", site: elsewhere });
+        // 那边已经用不了（staleElsewhere）：隔一会儿再看一次仍是，就自动改连本页站点；改连失败照常显示原因（不两边都断，桌面端新连接配好才断旧的）
+        if (!staleElsewhere(state, product)) return;
+        await new Promise((resolve) => setTimeout(resolve, STALE_RECHECK_MS));
+        if (!alive) return;
+        const again = await api.state();
+        if (alive && again && "members" in again && otherSite(again, product) === elsewhere && staleElsewhere(again, product))
+          await connectComputer(api, { switchSite: true });
+        return;
+      }
       for (const member of membersHere(state)) if (member.device_state) tried.add(`${member.id}:${member.device_state}`);
       if (!membersHere(state).length || thisComputer(state)) await connectComputer(api);
       if (alive && state.cloud_link && window.pearnly_cloud_express === true) await registerCloud(api, tried).catch(withReport(() => undefined, "desktop"));
