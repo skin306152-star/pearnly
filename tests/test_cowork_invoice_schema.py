@@ -20,7 +20,7 @@ class InvoiceSchemaTests(unittest.TestCase):
         expected = "document_type is_not_invoice is_copy_or_duplicate document_flag doc_kind invoice_number date date_raw " \
             "seller_name seller_tax seller_addr seller_branch buyer_name buyer_tax buyer_addr buyer_branch " \
             "subtotal vat wht_rate wht_amount discount total_amount payment_received cash_amount change_amount " \
-            "payment_method currency items notes category additional_invoices source_refs unsettled"
+            "payment_method currency items notes category additional_invoices source_refs unsettled seller_branch_text buyer_branch_text"
         self.assertEqual(set(ThaiInvoice.model_fields), set(expected.split()))
         value = invoice()
         self.assertIsNone(value.total_amount)
