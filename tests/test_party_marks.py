@@ -95,6 +95,16 @@ class PartyMarks(unittest.TestCase):
         self.assertEqual(run(sale("IV-10", buyer_customer_no="0017"), known)["applied"]["party"], "X-001")
         self.assertEqual(run(sale("IV-11", buyer_customer_no="0017"), known)["applied"]["party"], "X-002")
 
+    def test_the_matched_record_is_shown_as_decided_and_a_change_only_touches_this_document(self):
+        result = run(sale("IV-15", buyer_customer_no="0017"), {f"sales|{TAX}|ref:0017": "X-002"})
+        item = C.party_review_item(result["party_review"], "sales", "remembered")
+        self.assertEqual((item["subject"], item["value"], item["value_label"]),
+                         (f"sales|{TAX}|doc:IV-15", "X-002", "X-002 · Customer X (สาขา-Branch B)"))
+        self.assertEqual([row["code"] for row in item["options"]], ["X-000", "X-001", "X-002"])
+        self.assertNotIn("party_review", result["applied"])
+        self.assertIsNone(C.party_review_item(run(sale(buyer_tax="0100000000003", buyer_name="Customer Y")).get("party_review"),
+                                              "sales", "remembered"))  # 只有一个档：不另列
+
     def test_a_chosen_code_no_longer_in_express_asks_again(self):
         result = run(sale("IV-12", buyer_customer_no="0017"), {f"sales|{TAX}|ref:0017": "X-999"})
         self.assertIsNotNone(party_of(result))
