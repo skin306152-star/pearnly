@@ -27,28 +27,30 @@ table{border-collapse:collapse;width:760px;background:#fff}td,th{border-bottom:1
 <div class="tag">示意 · 静态拼图，非实验栈截图 · 数据为占位值</div>
 
 <h2>① Cowork 录入工作台「提交」→ 现有选择对话框（同一组只问一次，应用到整组）</h2>
-<div class="modal"><div class="mh"><span>客户</span><span>✕</span></div>
-<div class="mb"><div class="lbl">Customer X · 0017 · 18 张</div>
+<div class="modal"><div class="mh"><span>客户编号</span><span>✕</span></div>
+<div class="mb"><div class="lbl">Customer X (สำนักงานใหญ่) · 0017 · 18 张</div>
 <div class="ctl">选择…</div>
-<div class="dd"><div><b>X-001</b> Customer X (Branch A)</div><div><b>X-002</b> Customer X (Branch B)</div><div><b>X-003</b> Customer X (Branch C)</div><div>在 Express 新建</div></div>
+<div class="dd"><div><b>X-001</b> · Customer X (สาขา-Branch A)</div><div><b>X-002</b> · Customer X (สาขา-Branch B)</div><div><b>X-003</b> · Customer X (สาขา-Branch C)</div><div>新建（按票面）</div></div>
 </div><div class="mf"><span class="btn pri">确定</span></div></div>
 
-<h2>② ERP 网页销售单：客户栏（Link，必填）——多候选且没记过时留空，按必填拦</h2>
+<h2>② ERP 网页销售单：客户栏（Link）——同税号多个且没选过时留空，提交前出「客户编号」题</h2>
 <div class="form"><div class="grid2">
-<div><div class="lbl req">客户</div><div class="ctl err"></div></div>
+<div><div class="lbl">客户</div><div class="ctl"></div></div>
 <div><div class="lbl">发票号</div><div class="ctl">IV69/00813</div></div>
 </div></div>
 
 <h2>③ LINE（Cowork / ERP）出卡前快捷按钮问一次；候选太多放不下给按钮跳网页选</h2>
-<div class="line"><div class="bubble">客户<br>Customer X · 0017 · 18 张</div>
-<div class="qr"><span>X-001 Branch A</span><span>X-002 Branch B</span><span>X-003 Branch C</span><span>在 Express 新建</span></div>
+<div class="line"><div class="bubble">รหัสลูกค้า<br>Customer X (สำนักงานใหญ่) · 0017 · 18 ใบ</div>
+<div class="qr"><span>X-001 · สาขา-Branch A</span><span>X-002 · สาขา-Branch B</span><span>X-003 · สาขา-Branch C</span><span>สร้างใหม่ใน Express</span></div>
 <div style="height:10px"></div>
-<div class="qr"><span>选择</span></div><div class="help" style="color:#fff">（候选超过快捷按钮上限时只出「选择」→ 打开网页的同一个对话框①）</div></div>
+<div class="qr"><span>เลือก</span></div><div class="help" style="color:#fff">（超过快捷按钮上限时只出一个按钮 → 打开网页的同一个对话框①；按钮字待定，见文案清单）</div></div>
 
-<h2>④ 「记住的选择」：kind=对方档 多一种归类键（记号），可改可删</h2>
+<h2>④ 「记住的选择」：客户编号 / 供应商编号 按票面编号或分店各一行，可改可删</h2>
 <table><tr><th>类别</th><th>对象</th><th>选择</th><th></th></tr>
-<tr><td>客户</td><td>Customer X · 0017</td><td>X-002 Customer X (Branch B)</td><td>改 · 删除</td></tr>
-<tr><td>客户</td><td>Customer X · สาขา-Branch C</td><td>X-003 Customer X (Branch C)</td><td>改 · 删除</td></tr>
-<tr><td>供应商</td><td>Supplier Y · 00012</td><td>Y-012 Supplier Y</td><td>改 · 删除</td></tr>
+<tr><td>客户编号</td><td>Customer X (สำนักงานใหญ่) · 0017</td><td>X-002 · Customer X (สาขา-Branch B)</td><td>改 · 删除</td></tr>
+<tr><td>客户编号</td><td>Customer X (สำนักงานใหญ่) · สาขา-Branch C</td><td>X-003 · Customer X (สาขา-Branch C)</td><td>改 · 删除</td></tr>
+<tr><td>供应商编号</td><td>Supplier Y · 分店 00012</td><td>Y-012 · Supplier Y</td><td>改 · 删除</td></tr>
 </table>
+<h2>⑤ 复核时每张票显示配到的档（沿用现有字段行，题目名同上）</h2>
+<table><tr><th>单号</th><th>客户编号</th><th>金额</th></tr><tr><td>IV69/00813</td><td>X-002 · Customer X (สาขา-Branch B)</td><td>286.76</td></tr></table>
 </body></html>

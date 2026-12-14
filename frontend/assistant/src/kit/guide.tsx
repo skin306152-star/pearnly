@@ -17,24 +17,29 @@ const SAMPLE: GuideCardData = {
   ],
 };
 
-// 同税号多个对方档（12-14 评估示意）：按记号成组问一次，选项 = 候选档「编号 名称」
-const PARTY_SAMPLE: GuideCardData = {
-  questions: [
-    { key: "party-ref", kind: "party", tier: "how", title: "客户", title_params: { label: "Customer X · 0017", count: 18 }, count: 18,
-      preselected: "", options: [{ code: "X-001", label: "X-001 Customer X (Branch A)" }, { code: "X-002", label: "X-002 Customer X (Branch B)" },
-        { code: "X-003", label: "X-003 Customer X (Branch C)" }] },
-    { key: "party-doc", kind: "party", tier: "how", title: "客户", title_params: { label: "IV69/00815", count: 1 }, count: 1,
-      preselected: "", options: [{ code: "X-001", label: "X-001 Customer X (Branch A)" }, { code: "X-002", label: "X-002 Customer X (Branch B)" },
-        { code: "X-003", label: "X-003 Customer X (Branch C)" }] },
-  ],
-  decided: [
-    { key: "party-bt", kind: "party", title: "客户", value: "X-002", value_label: "X-002 Customer X (Branch B)", source_label: "记住的",
-      options: [{ code: "X-001", label: "X-001 Customer X (Branch A)" }, { code: "X-002", label: "X-002 Customer X (Branch B)" }] },
-  ],
+// 同税号多个客户档（12-14 评估示意）：题目用 Express 栏位名，按票面记号成组问一次，选项 = Express 里的「代码 · 名称」
+const PARTY_TEXT: Record<string, { title: string; old: string }> = {
+  zh: { title: "客户编号", old: "记住的" }, th: { title: "รหัสลูกค้า", old: "ที่จำไว้" },
+  en: { title: "Customer Code", old: "Remembered" }, ja: { title: "顧客コード", old: "記憶済み" },
+};
+const PARTY_OPTIONS = [{ code: "X-001", label: "X-001 · Customer X (สาขา-Branch A)" }, { code: "X-002", label: "X-002 · Customer X (สาขา-Branch B)" },
+  { code: "X-003", label: "X-003 · Customer X (สาขา-Branch C)" }];
+const partySample = (lang: string): GuideCardData => {
+  const text = PARTY_TEXT[lang] ?? PARTY_TEXT.zh;
+  return {
+    questions: [
+      { key: "party-ref", kind: "party", tier: "how", title: text.title, title_params: { label: "Customer X (สำนักงานใหญ่) · 0017", count: 18 }, count: 18,
+        preselected: "", options: PARTY_OPTIONS },
+      { key: "party-doc", kind: "party", tier: "how", title: text.title, title_params: { label: "IV69/00815", count: 1 }, count: 1,
+        preselected: "", options: PARTY_OPTIONS },
+    ],
+    decided: [{ key: "party-bt", kind: "party", title: text.title, value: "X-003", value_label: "X-003 · Customer X (สาขา-Branch C)",
+      source_label: text.old, options: PARTY_OPTIONS }],
+  };
 };
 
 export function GuidePreview({ decidedOpen, last, sample }: { decidedOpen: boolean; last?: boolean; sample?: string }) {
-  const card = sample === "party" ? PARTY_SAMPLE : SAMPLE;
+  const card = sample === "party" ? partySample(new URLSearchParams(location.search).get("lang") ?? "zh") : SAMPLE;
   return (
     <main className="mx-auto flex max-w-(--cc-dialog-w-lg) flex-col gap-(--cc-space-16) p-(--cc-space-16)">
       <GuideCardBody card={card} phase="ask" onSubmit={() => {}} decidedOpen={decidedOpen} startAt={last ? card.questions.length - 1 : 0} />
