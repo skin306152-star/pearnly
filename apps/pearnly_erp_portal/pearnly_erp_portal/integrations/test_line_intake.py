@@ -567,6 +567,42 @@ class Payload(Base):
         payload = intake.build_payload(doc)
         self.assertEqual((payload["payment_date"], payload["price_includes_vat"]), ("2026-05-27", True))
 
+    def test_a_ticket_unit_the_item_does_not_have_becomes_the_item_base_unit_with_the_same_quantity(self):
+        """12-14 问题 D（主会话审定）：物料建档后单位被 Express 读回改成 แพค，同物料第二张起票面仍写 รีม，ERP 入库按人手填的单位严格换算、
+        整张拒。收单交单（LINE 保存、CC 引导直写、代录、开始前卡片）与 LINE「编辑」打开网页的预填都经 `build_payload`：行上有物料、单位来自票面、
+        不在物料单位表里 → 换成物料的基本单位、数量照原样（`own_unit`，同 ERP 按品名自动认物料、CC 写 Express）。在单位表里的照旧。"""
+        product = SimpleNamespace(base_unit="แพค", unit="แพค", units=[SimpleNamespace(unit_name="กล่อง")])
+        self.enterContext(patch.object(frappe.db, "exists", create=True, side_effect=lambda doctype, name=None: name == "P-1"))
+        self.enterContext(patch.object(frappe, "get_doc", create=True, side_effect=lambda doctype, name: product))
+        chosen = json.dumps({"lines": [{"item_type": "goods", "product": "P-1", "decided": True},
+                                       {"item_type": "goods", "product": "P-1", "decided": True},
+                                       {"item_type": "goods", "product": None, "new": True, "decided": True}],
+                             "warehouse": "WH-1"})
+        rows = [{"description": "Paper A4", "qty": 3, "unit": "รีม", "unit_price": 10},
+                {"description": "Paper A4 box", "qty": 1, "unit": "กล่อง", "unit_price": 50},
+                {"description": "New thing", "qty": 2, "unit": "ชิ้น", "unit_price": 5}]
+        for direction, face in (("purchase", {"supplier_name": "Acme"}), ("sales", {"buyer_name": "Big C"})):
+            doc = _doc(direction=direction, party="@doc", line_choices=chosen,
+                       result=json.dumps({**face, "doc_no": "INV-1", "doc_date": "2026-12-14", "lines": rows}))
+            lines = intake.build_payload(doc)["lines"]
+            with self.subTest(direction=direction):
+                self.assertEqual([(line.get("unit"), line.get("qty")) for line in lines],
+                                 [("แพค", 3), ("กล่อง", 1), ("ชิ้น", 2)])  # 换成基本单位、数量照原样；单位表里有的、新物料的照旧
+
+    def test_every_way_a_ticket_is_handed_in_builds_its_lines_through_the_one_payload(self):
+        """问题 D 的换法只在 `build_payload` 一处：LINE 复核卡保存（`save_card`）、LINE「编辑」打开网页（`open_for_edit`）、CC 引导直写 / 代录交单
+        （`submit_chat`）都从它取行，四条路同一个结果；人在网页上自己选单位（`submit` 交来的表单）不经它，照旧严格。"""
+        import ast
+        import inspect
+
+        tree = ast.parse(inspect.getsource(intake))
+        calls = {node.name: {sub.func.id for sub in ast.walk(node) if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name)}
+                 for node in tree.body if isinstance(node, ast.FunctionDef)}
+        for name in ("save_card", "open_for_edit", "submit_chat"):
+            self.assertIn("build_payload", calls[name], name)
+        self.assertIn("_ticket_units", calls["build_payload"])
+        self.assertNotIn("build_payload", calls["submit"])
+
     def test_fallback_names_are_stored_in_the_channel_language(self):
         seen = []
         self.enterContext(patch.object(intake, "channel_language", return_value="th"))
