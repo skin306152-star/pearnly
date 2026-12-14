@@ -904,7 +904,7 @@ def catalog_line_accounts(items, catalog, document_account, *, sales=False) -> s
     key = "income" if sales else "account"
     found: Dict[str, set] = {}
     for row in catalog or ():
-        if not isinstance(row, Mapping) or str(row.get("kind") or "stock") == "stock":
+        if not isinstance(row, Mapping) or str(row.get("kind") or "") in ("", "stock"):  # 没标类别的按库存品（同目录口径）
             continue
         norm = _line_key(row.get("name"))
         if norm:

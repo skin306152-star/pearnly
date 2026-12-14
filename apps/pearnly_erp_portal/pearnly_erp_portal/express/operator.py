@@ -974,7 +974,7 @@ def apply_intake_answers(company, name, answers) -> list:
         else:
             frappe.throw(_("Invalid request"))
     if answered and not chosen.get("warehouse"):
-        # 行定成入库 / 出库、仓还没定：同 LINE 一样，这几行记过的仓（同一对方同一品名上次的仓）照用、单仓填那一个（评估 12-10 第 15 节）
+        # 行定成入库 / 出库、仓还没定：这几行都记过同一个仓（同一对方同一品名上次的仓）就照用（评估 12-10 第 15 节）；其余照旧由仓库题定
         from pearnly_erp_portal.integrations import line_items
 
         line_items.place(doc, chosen)
