@@ -1306,6 +1306,7 @@ POS export columns to choose,待确认 POS 导出的列
 POS exports can only be entered into Express,POS 导出只能录入 Express
 Page,页
 Page Count,页数
+Page In Use,在用的对话页
 Page preview is available only for PDF and image originals.,仅支持 PDF 和图像原件的页面预览。
 Page {0}/{1},第 {0}/{1} 页
 Parameters,参数
@@ -2180,6 +2181,7 @@ Transfer,转账
 Transfer slips,转账凭条
 Transfer slips are not entered; this one is not sent,转账凭条不录入，此单据不推送
 Transport,运费
+Tried Computers,已试过的电脑
 Turn off,停用
 Turn on,启用
 Turn this rule off? Documents already entered stay as they are.,确定要停用此规则吗？已推送的单据不受影响。

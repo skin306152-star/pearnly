@@ -34,6 +34,10 @@ ROUTES = (OWN, READER, STICKY, STAND_IN)
 
 # 不能领的原因（只给日志与测试；不进回复）
 UNREACHABLE, NOT_MINE, STUCK, VERSION, NEEDS_UPDATE = "unreachable", "not_mine", "sticky", "version", "needs_update"
+# 让一让（用户 12-14「我在这台电脑操作，不是全以这台电脑的读写为主吗」）：发起的这台在线、够得到，先给它；这台刚失败过、
+# 还有别的在线电脑能做，先给别的。最多让 :data:`PREFER_SECONDS`，过了谁来谁做（不因让而卡住）
+ORIGIN, TRIED = "origin", "tried"
+PREFER_SECONDS = 15
 # 这台的 CC 桌面版不会代录到这个目标（没在心跳 ``operator_targets`` 里报过）：不派，单子等它（ADR-026）
 NO_TARGET = "no_target"
 
@@ -62,6 +66,8 @@ class Peer(NamedTuple):
     index_pending: frozenset | None = None
     # 它能代录到哪些目标（心跳 ``operator_targets``）；None = 旧版不报 = 只有 Express
     targets: frozenset | None = None
+    # 这台 CC 窗口里对话页的页面编号（心跳 ``attention_device``，CC 桌面版 12-04 起带）：认出「发起的这台」用；空 = 没报
+    page: str = ""
 
 
 class Job(NamedTuple):
@@ -301,10 +307,15 @@ def sticky_holder(account: Account, reachers: Iterable[str], peers: Mapping[str,
 
 
 def decide(device: str, job: Job, reachers: Iterable[str], peers: Mapping[str, Peer], account: Account,
-           now: datetime, *, stand_in: str = "") -> Decision:
+           now: datetime, *, stand_in: str = "", origin: str = "", tried: Iterable[str] = (),
+           waited: float | None = None) -> Decision:
     """``device`` 现在能不能领这份账套的排头 ``job``。``reachers``：够得到它（状态正常、可写）的电脑；``peers``：
     ``{设备: Peer}``，来领的这台本身就在线。``stand_in``：这台上能替别人写的登录人（:func:`pick_user`，空 = 这台不替）——
-    不是提交人自己的电脑时，提交人自己没有另一台在线、够得到这本的电脑才替他写（route ``stand_in``，定时任务不替）。"""
+    不是提交人自己的电脑时，提交人自己没有另一台在线、够得到这本的电脑才替他写（route ``stand_in``，定时任务不替）。
+
+    ``origin``（:func:`origin`，提交人此刻在用的那台 CC）/ ``tried``（这件刚失败过的电脑）/ ``waited``（这件可以领了多少秒；None =
+    不让）：都能领时按 :func:`yields` 先让给发起的这台、让刚失败过的那台先让别人（用户 12-14，最多让 :data:`PREFER_SECONDS`）；
+    黏住的那台不让（主档索引安全）。"""
     if job.target and job.target != EXPRESS:
         return _decide_chosen(device, job, peers.get(device))
     reachers = sorted(set(reachers))
@@ -324,7 +335,85 @@ def decide(device: str, job: Job, reachers: Iterable[str], peers: Mapping[str, P
         return Decision(False, reason=NEEDS_UPDATE if needs_update(job.payload_version, mine, peers) else VERSION)
     if holder == device:
         return Decision(True, STAND_IN if standing else STICKY)
+    if waited is not None and not job.route_device:
+        better = [item for item in reachers if item != device and (peers.get(item) or Peer()).online
+                  and owns(item, peers.get(item), job.actor) and supports(peers.get(item), job.payload_version)]
+        reason = yields(device, origin=origin, tried=tried, better=better, waited=waited)
+        if reason:
+            return Decision(False, reason=reason)
     return Decision(True, STAND_IN if standing else (READER if job.route_device else OWN))
+
+
+def origin(actor: str, page: str, peers: Mapping[str, Peer]) -> str:
+    """「发起的这台」：``actor`` 此刻在用的对话页（``page``，对话页报的「最后在用的页面」）开在哪台 CC 桌面版的窗口
+    里——那台心跳报的页面编号（:attr:`Peer.page`）就是它，而且 ``actor`` 在那台登录过 CC。认不出（在浏览器 / 手机 / LINE 发起、
+    那台还没报过页面编号、不是他的电脑）回空串，按「名下其他在线的电脑」照旧排。纯函数。"""
+    page = str(page or "")
+    if not page:
+        return ""
+    found = sorted(name for name, peer in peers.items() if (peer or Peer()).page == page
+                   and serves((peer or Peer()).users, actor) and (peer or Peer()).users)
+    return found[0] if len(found) == 1 else ""
+
+
+def yields(device: str, *, origin: str = "", tried: Iterable[str] = (), better: Iterable[str] = (),
+           waited: float = 0.0) -> str:
+    """``device`` 能做这件、此刻该不该先让（回原因，不让回空串）。``better``：此刻在线、也能做这件的别的电脑。
+
+    - 发起的这台（``origin``）不是 ``device``、在 ``better`` 里、没失败过 → 让给它（:data:`ORIGIN`）；
+    - ``device`` 刚做这件失败过（``tried``），``better`` 里有没失败过的 → 让给别的（:data:`TRIED`）；
+    - 这件可以领了 :data:`PREFER_SECONDS` 秒以上（让的那台一直没来）→ 不再让，谁来谁做。纯函数。"""
+    if waited >= PREFER_SECONDS:
+        return ""
+    tried = {item for item in tried or () if item}
+    better = {item for item in better or () if item and item != device and item not in tried}
+    if origin and origin != device and origin in better:
+        return ORIGIN
+    if device in tried and better:
+        return TRIED
+    return ""
+
+
+def order(candidates: Iterable[str], *, origin: str = "", own: Iterable[str] = ()) -> list:
+    """候选电脑按统一顺序排（用户 12-14）：发起的这台 → 提交人名下的 → 其余（公司里能替他做的）；同一档按设备号。纯函数。"""
+    own = set(own or ())
+    return sorted(set(candidates or ()), key=lambda item: (item != origin, item not in own, item))
+
+
+_PAGE = re.compile(r"^[A-Za-z0-9_\-]{1,64}$")  # 同对话页报「在看」时站点认的页面编号
+
+
+def stored_page(value) -> str | None:
+    """心跳 ``attention_device`` → 存进电脑行的页面编号。没带（旧版、不是字符串）回 None（不改上次存的）；带了空串或认不出回空串
+    （这台此刻没有开着的对话页，清掉）。"""
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    return value if _PAGE.match(value) else ""
+
+
+def tried_of(stored) -> frozenset:
+    """请求上记的「已试过的电脑」（JSON 列表）→ 集合；没记 / 读不出回空。"""
+    import json
+
+    try:
+        found = json.loads(stored) if isinstance(stored, str) and stored else []
+    except ValueError:
+        return frozenset()
+    return frozenset(item for item in found if isinstance(item, str) and item) if isinstance(found, list) else frozenset()
+
+
+def with_tried(stored, device: str) -> str:
+    """「已试过的电脑」再加一台（排好的 JSON 列表）。"""
+    import json
+
+    return json.dumps(sorted(tried_of(stored) | ({device} if device else set())))
+
+
+def next_try(candidates: Iterable[str], tried: Iterable[str], peers: Mapping[str, Peer]) -> bool:
+    """失败 / 读回空 / 领了超时之后还有没有别的电脑可换：``candidates``（够得到、有资格做的电脑）里有在线、没试过的。纯函数。"""
+    tried = set(tried or ())
+    return any(item not in tried and (peers.get(item) or Peer()).online for item in candidates or ())
 
 
 def _decide_chosen(device: str, job: Job, peer: Peer | None) -> Decision:
@@ -363,8 +452,9 @@ def attended(job: Job, peer: Peer | None) -> bool:
             and job.actor in (peer or Peer()).users)
 
 
-__all__ = ["Account", "Decision", "EXPRESS", "Job", "MAX_HEADS", "MAX_TARGETS", "NEEDS_UPDATE", "NOT_MINE", "NO_TARGET", "OWN",
-           "Peer", "READER", "ROUTES", "STAND_IN", "STICKY", "STICKY_SECONDS", "STUCK", "UNREACHABLE", "VERSION", "WRITER_CONNECTED", "WRITER_MISSING",
+__all__ = ["Account", "Decision", "EXPRESS", "Job", "MAX_HEADS", "MAX_TARGETS", "NEEDS_UPDATE", "NOT_MINE", "NO_TARGET", "ORIGIN",
+           "OWN", "PREFER_SECONDS", "Peer", "READER", "ROUTES", "TRIED", "next_try", "order", "origin", "stored_page", "tried_of", "with_tried",
+           "yields", "STAND_IN", "STICKY", "STICKY_SECONDS", "STUCK", "UNREACHABLE", "VERSION", "WRITER_CONNECTED", "WRITER_MISSING",
            "WRITER_NEEDS_UPDATE", "WRITER_NO_WRITER", "WRITER_OFFLINE", "WRITER_RULE_SINCE", "attended", "db_time", "decide",
            "heads", "needs_update", "operates", "owner_online_elsewhere", "owns", "pick_user", "serves", "stand_in_open",
            "stored_targets", "sticky_holder", "supports", "targets_of", "writer_status"]

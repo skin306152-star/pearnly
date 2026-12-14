@@ -820,7 +820,7 @@ class QueueHeadsQuery(unittest.TestCase):
         self.db.row_factory = sqlite3.Row
         self.db.execute("CREATE TABLE `tabCowork Push Record` (name, account_key, actor, entered_by, writer, route_device, created_at, "
                         "payload_version, payload_json, connection, workspace, client, branch, binding_generation, "
-                        "status, result_unknown, history)")
+                        "status, result_unknown, history, reason, written_by_device, updated_at)")
         self.db.execute("CREATE TABLE `tabCowork OCR History` (name, source)")
         self.serial = 0
 
@@ -848,11 +848,11 @@ class QueueHeadsQuery(unittest.TestCase):
         self.serial += 1
         name = f"CWP-{self.serial:05d}"
         self.db.execute("INSERT INTO `tabCowork OCR History` VALUES (?, ?)", ("H" + name, source))
-        self.db.execute("INSERT INTO `tabCowork Push Record` VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        self.db.execute("INSERT INTO `tabCowork Push Record` VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (name, key, actor, actor if entered_by is None else entered_by, writer, route_device,
                          f"2026-10-16 03:{created // 60:02d}:{created % 60:02d}", version,
                          json.dumps({"payload_version": 3}), connection, "WS", client, "legacy", 0, status, unknown,
-                         "H" + name))
+                         "H" + name, "", None, None))
         return name
 
     def test_a_backlog_in_one_account_set_does_not_hide_the_others(self):

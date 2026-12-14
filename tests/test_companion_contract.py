@@ -2509,6 +2509,36 @@ class CloudExpressWire(unittest.TestCase):
         self.assertIsNone(cloud_package.parse_entry({key: value for key, value in latest.items() if key != "cloud"}))
 
 
+class PageDeviceWire(unittest.TestCase):
+    """心跳里的 ``attention_device``（CC 桌面版 12-04 起带：本机 CC 窗口里对话页的页面编号）。站点 12-14 起拿它认出「发起的这台」
+    （`route_contracts.origin`，用户 12-14「我在这台电脑操作……不是全以这台电脑的读写为主吗」），只加检查、不改线上形状：
+    CC 照旧随每次心跳带上；ERP 机器通道与 Cowork 心跳都把它交给同一个 ``stored_page`` 存进电脑行；页面造的编号它认得。"""
+
+    def setUp(self):
+        sys.path.insert(0, str(ROOT / "apps" / "pearnly_core"))
+        sys.path.insert(0, str(COMPANION.parent))
+
+    def test_the_heartbeat_carries_the_page_and_both_sites_store_it(self):
+        from companion import away
+        from pearnly_core.cc_desktop.wire import route_contracts
+
+        away.set_device("k3x9q0abcdlq7h2m1-4fz8w2pq")
+        self.assertEqual(away.fields("member")["attention_device"], "k3x9q0abcdlq7h2m1-4fz8w2pq")
+        away.set_device("")
+        heartbeat = (COMPANION / "queue_client.py").read_text(encoding="utf-8")
+        self.assertIn('body["attention_device"] = str(attention_device or "")', heartbeat)
+        # 页面造的编号（attention.ts 的 deviceId + 一段随机字，最长 54 + 1 + 8）站点认得；认不出的存空串，旧版不报不动
+        page = (ROOT / "frontend/assistant/src/lib/attention.ts").read_text(encoding="utf-8")
+        self.assertIn("base.slice(0, 54)", page)
+        self.assertEqual(route_contracts.stored_page("a" * 54 + "-" + "b" * 8), "a" * 54 + "-" + "b" * 8)
+        self.assertEqual(route_contracts.stored_page("x y"), "")
+        self.assertIsNone(route_contracts.stored_page(None))
+        machine = (ROOT / "apps/pearnly_core/pearnly_core/cc_desktop/machine.py").read_text(encoding="utf-8")
+        self.assertIn('page=body.get("attention_device")', machine)
+        cowork = (ROOT / "apps/pearnly_cowork/pearnly_cowork/companion/heartbeat.py").read_text(encoding="utf-8")
+        self.assertEqual(cowork.count("devices.record_page(device, body.get('attention_device'), plan.offline)"), 2)
+
+
 class IdleTraffic(unittest.TestCase):
     """CC 桌面版空闲时的出站流量（2026-11-24 评估 `docs/work/2026-11-24-cc-desktop-poll-traffic-评估.md`，1.12.25）：
     办公室同一出口的几台电脑合起来每分钟约 28 次新 TCP + TLS 握手，全来自 httpx 默认只留 5 秒的空闲连接。"""

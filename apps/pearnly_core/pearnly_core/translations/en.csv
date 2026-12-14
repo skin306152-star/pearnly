@@ -616,6 +616,7 @@ Overage: {0}/page,Overage: {0}/page
 Overage: {0}/page · Expires: {1},Overage: {0}/page · Expires: {1}
 Owner Account,Owner Account
 POS,POS
+Page In Use,Page In Use
 Page unavailable,Page unavailable
 Page {0} of {1} · {2} records,Page {0} of {1} · {2} records
 Page {0}/{1},Page {0}/{1}
@@ -973,6 +974,7 @@ Total incl. VAT,Total incl. VAT
 Transfer slip attached,Transfer slip attached
 "Transfer to the account below, then upload your slip for review.","Transfer to the account below, then upload your slip for review."
 Transport Result,Transport Result
+Tried Computers,Tried Computers
 Trigger,Trigger
 Try again,Try again
 Type,Type

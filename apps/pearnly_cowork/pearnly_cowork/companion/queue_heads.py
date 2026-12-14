@@ -29,7 +29,8 @@ _OWNED = ("(%(everyone)s=1 OR ({r}.route_device=%(device)s AND %(device)s<>'') "
 
 # 先按账套取最早的建立时间（一次分组），再取那一刻的那几张（同一时刻建的由 `route_contracts.heads` 按名字取第一张）。
 # 内外两层同一套过滤：排头是「这台能写的单」里最早的那张
-Q_HEADS = ("SELECT r.name, r.account_key, r.actor, r.entered_by, r.route_device, r.created_at, r.payload_version "
+Q_HEADS = ("SELECT r.name, r.account_key, r.actor, r.entered_by, r.route_device, r.created_at, r.payload_version, "
+           "r.reason, r.written_by_device, r.updated_at "
            "FROM `tabCowork Push Record` r INNER JOIN `tabCowork OCR History` h ON h.name=r.history "
            "INNER JOIN (SELECT r2.account_key, MIN(r2.created_at) AS first_at FROM `tabCowork Push Record` r2 "
            "INNER JOIN `tabCowork OCR History` h2 ON h2.name=r2.history "

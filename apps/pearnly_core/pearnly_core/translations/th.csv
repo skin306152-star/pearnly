@@ -618,6 +618,7 @@ Overage: {0}/page,ราคาส่วนเกิน: {0}/หน้า
 Overage: {0}/page · Expires: {1},ราคาส่วนเกิน: {0}/หน้า · วันหมดอายุ: {1}
 Owner Account,บัญชีเจ้าของ
 POS,ขายหน้าร้าน POS
+Page In Use,หน้าสนทนาที่ใช้อยู่
 Page unavailable,หน้านี้ไม่พร้อมใช้งานชั่วคราว
 Page {0} of {1} · {2} records,หน้า {0} จาก {1} · {2} รายการ
 Page {0}/{1},หน้า {0}/{1}
@@ -975,6 +976,7 @@ Total incl. VAT,ยอดรวมทั้งสิ้น
 Transfer slip attached,แนบหลักฐานการโอนแล้ว
 "Transfer to the account below, then upload your slip for review.",กรุณาโอนเงินเข้าบัญชีด้านล่าง แล้วอัปโหลดหลักฐานการโอนเพื่อส่งตรวจสอบ
 Transport Result,ผลการรับส่ง
+Tried Computers,คอมพิวเตอร์ที่ลองแล้ว
 Trigger,รูปแบบการทริกเกอร์
 Try again,ลองอีกครั้ง
 Type,ประเภท

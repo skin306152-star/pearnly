@@ -300,6 +300,8 @@ jobs:
         run: python3 scripts/production/test-count-cowork-no-writer.py
       - name: Verify the stand-in switch time is stamped once by the migration and old jobs keep waiting for their submitter
         run: python3 tests/test_cc_writer_rule.py
+      - name: Verify work sent to a CC Desktop goes first to the computer the user is at and moves on when one computer fails
+        run: python3 tests/test_cc_device_routing.py
       - name: Verify a new tenant runs the after migrate initializers once its features are written
         run: python3 tests/test_site_initializers.py
       - name: Verify production memory admission budgets

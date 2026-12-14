@@ -309,5 +309,97 @@ class AnySetCatalog(unittest.TestCase):
         self.assertEqual(account_masters.view(self.doc, KEYS["DEMO01"], self.now)["state"], "ready")
 
 
+
+class DeviceRouting(unittest.TestCase):
+    """读账套资料派给哪台（用户 12-14，12-14 erpcowork：一台读回空科目表，整本账套 10 分钟判「读不到」、25 张一起卡住，
+    另一台电脑明明读得到）。两台都够得到 DEMO02：A（CCD-OLD）、B（CCD-B），模拟电脑走真心跳与领读接口。
+
+    空科目表判失败（``ERR_CHART_EMPTY``）由 `collector.ingest` 交给 `refresh.finish`（修复窗口 fix-guide-held 的改动）；这里直接
+    以电脑报的错误码走同一个 ``finish``，换台只认「这次读失败了」。"""
+
+    def setUp(self):
+        DB.clear()
+        self.now, self.version = NOW, "1.5.1"
+        self.doc = Doc(doctype="Cowork ERP Connection", name="CONN", workspace="W", client="", adapter="express",
+                       enabled=1, binding_generation=0, record_revision=1, projection_heads="{}", report_json="{}",
+                       config_json=model.dumps({"account_set": SETS["DEMO01"], "account_dir": SETS["DEMO01"],
+                                                "express_root": EXP}))
+        DB.docs["Cowork ERP Connection"] = {"CONN": self.doc}
+        self.a = fake.Computer(self.doc, "CCD-OLD")
+        self.b = fake.Computer(self.doc, "CCD-B", credential="CRED-B")
+        for pc in (self.a, self.b):
+            self.beat(pc, accounts=chart("1111", 149), catalog={"products": [], "customers": [], "departments": []})
+        self.pages = {}
+        attention = types.SimpleNamespace(last_device=lambda user: self.pages.get(user, ""))
+        self.modules = {"pearnly_core.assistant": types.SimpleNamespace(attention=attention),
+                        "pearnly_core.assistant.attention": attention}
+
+    def beat(self, pc, *, accounts=None, catalog=None, refresh=None, error=None):
+        self.pc = pc
+        return AnySetCatalog.heartbeat(self, accounts=accounts, catalog=catalog, refresh=refresh, error=error)
+
+    def lease(self, pc):
+        from unittest import mock
+
+        with mock.patch.dict(sys.modules, self.modules):
+            return pc.lease(self.now, SETS["DEMO01"])
+
+    def ask(self):
+        return account_masters.ensure(self.doc, KEYS["DEMO02"], "owner@example.com", self.now)
+
+    def row(self):
+        return [row for row in DB.docs["Cowork ERP Refresh"].values() if row.scope_kind == "account_set"][0]
+
+    def test_a_failed_or_empty_read_moves_to_the_other_computer_instead_of_holding_the_whole_book(self):
+        self.ask()
+        leased = self.lease(self.a)
+        self.assertEqual(leased["account_set_key"], KEYS["DEMO02"])
+        self.beat(self.a, refresh=leased, error="ERR_CHART_EMPTY")
+        self.assertEqual(self.row().status, "requested")
+        self.assertEqual(self.ask()["state"], "reading")       # 不是「读不到」：换一台在读
+        self.assertIsNone(self.lease(self.a))                  # 读坏的这台不再领这份
+        again = self.lease(self.b)
+        self.assertEqual(again["account_set_key"], KEYS["DEMO02"])
+        self.beat(self.b, accounts=chart("5300", 37), refresh=again,
+                  catalog={"products": [], "customers": [], "departments": []})
+        self.assertEqual(self.ask()["state"], "ready")
+
+    def test_a_computer_that_failed_takes_it_again_once_the_untried_one_is_gone(self):
+        # 审查第 1 条：换给的那台关机了，读坏过的这台不能永远跳过、让这份一直挂在「正在读」
+        self.ask()
+        self.beat(self.a, refresh=self.lease(self.a), error="ERR_TARGET_CATALOG_SCAN_FAILED")
+        self.assertIsNone(self.lease(self.a))
+        fake.PRESENCE["CONN"]["CCD-B"] = {**fake.PRESENCE["CONN"]["CCD-B"], "online": False}
+        again = self.lease(self.a)
+        self.assertEqual(again["account_set_key"], KEYS["DEMO02"])
+        self.beat(self.a, refresh=again, error="ERR_TARGET_CATALOG_SCAN_FAILED")
+        found = self.ask()
+        self.assertEqual((found["state"], found["error_code"]), ("failed", "ERR_TARGET_CATALOG_SCAN_FAILED"))
+
+    def test_when_every_computer_failed_it_says_so(self):
+        self.ask()
+        self.beat(self.a, refresh=self.lease(self.a), error="ERR_TARGET_CATALOG_SCAN_FAILED")
+        self.beat(self.b, refresh=self.lease(self.b), error="ERR_TARGET_CATALOG_SCAN_FAILED")
+        found = self.ask()
+        self.assertEqual((found["state"], found["error_code"]), ("failed", "ERR_TARGET_CATALOG_SCAN_FAILED"))
+
+    def test_the_computer_the_asker_is_at_reads_first(self):
+        fake.PRESENCE["CONN"]["CCD-B"] = {**fake.PRESENCE["CONN"]["CCD-B"], "users": frozenset({"owner@example.com"}),
+                                          "page": "page-b"}
+        fake.PRESENCE["CONN"]["CCD-OLD"] = {**fake.PRESENCE["CONN"]["CCD-OLD"],
+                                            "users": frozenset({"owner@example.com"})}
+        self.pages["owner@example.com"] = "page-b"
+        self.ask()
+        self.assertIsNone(self.lease(self.a))                  # 先让给他在用的这台（最多 15 秒）
+        self.assertEqual(self.lease(self.b)["account_set_key"], KEYS["DEMO02"])
+
+    def test_a_read_whose_computer_went_quiet_moves_on(self):
+        self.ask()
+        self.lease(self.a)
+        self.now += timedelta(seconds=refresh.LEASE_SECONDS + 1)
+        fake.PRESENCE["CONN"]["CCD-OLD"] = {**fake.PRESENCE["CONN"]["CCD-OLD"], "online": False}
+        self.assertEqual(self.lease(self.b)["account_set_key"], KEYS["DEMO02"])
+
+
 if __name__ == "__main__":
     unittest.main()

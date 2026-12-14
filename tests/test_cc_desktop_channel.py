@@ -922,6 +922,231 @@ class Requests(Base):
         self.assertFalse(operator_controls.send(office.device, "b-1", "PUR-1", "answer", "short", "แบบ ข"))
 
 
+class DeviceRouting(Base):
+    """派给哪台电脑（用户 12-14）：同一账号登录两台（HERE 是他此刻在用的、MINE 是他另一台），同事一台（COLLEAGUE）。模拟电脑
+    走真实的领单 / 回执 / 领请求 / 交结果接口；「此刻在用的这台」= 心跳报的页面编号 + 他最后在用的页面（缓存，同真站点）。"""
+
+    KEY_C = "c" * 43
+
+    def setUp(self):
+        super().setUp()
+        self.here = self.context(self.register("staff@x", KEY_A)["device"], "staff@x")
+        self.mine = self.context(self.register("staff@x", KEY_B)["device"], "staff@x")
+        self.colleague = self.context(self.register("other@x", self.KEY_C)["device"], "other@x")
+        for context in (self.here, self.mine, self.colleague):
+            self.report(context)
+            frappe.db.set_value(documents.DEVICE, context.device, "companion_version", "1.12.27")
+        # HERE 的 CC 窗口开着他的对话页：心跳带上页面编号，他最后在用的页面就是它
+        devices.record_report(self.here, page="page-here")
+        self.at("page-here")
+
+    def at(self, page):
+        fake.STATE.cache["pearnly_assistant:attention_last:staff@x"] = page
+
+    def lease(self, context):
+        return [job["log_id"] for job in jobs.lease(context, {"max": 1, "agent_id": "c", "index_pending": []})["jobs"]]
+
+    def ack(self, context, log_id, **kw):
+        body = {"log_id": log_id, "result": "success", "express_docnum": "IV691214-001", "error": None,
+                "agent_id": "c", "meta": {}}
+        body.update(kw)
+        return jobs.acknowledge(context, body)
+
+    def fresh(self, job, seconds_ago=0):
+        """这件刚排上 / 刚回到排队（库里 ``modified`` 是站点时区）。"""
+        from zoneinfo import ZoneInfo
+
+        local = datetime.now(ZoneInfo("Asia/Bangkok")).replace(tzinfo=None) - timedelta(seconds=seconds_ago)
+        fake.STATE.db.table(documents.JOB)[job]["modified"] = local
+
+    def offline(self, context):
+        fake.STATE.db.table(documents.DEVICE)[context.device]["last_seen_at"] = \
+            devices.now() - timedelta(seconds=contracts.ONLINE_SECONDS + 60)
+
+    def stand_in(self):
+        fake.STATE.hooks["pearnly_cc_desktop"]["stand_in"] = ["t.stand_in"]
+        fake.STATE.attrs["t.stand_in"] = lambda user, view: True
+
+    # ── 写账 ──
+
+    def test_the_computer_he_is_at_writes_and_his_other_one_waits_at_most_fifteen_seconds(self):
+        job = self.enqueue()["job"]
+        self.fresh(job)
+        self.assertEqual(self.lease(self.mine), [])       # 他另一台先来：让给他在用的这台
+        self.assertEqual(self.lease(self.colleague), [])  # 同事的电脑：不归它（11-17 口径不变）
+        self.assertEqual(self.lease(self.here), [job])
+        self.assertEqual(fake.STATE.db.table(documents.JOB)[job]["lease_device"], self.here.device)
+        # 让的那台一直没来：过了 15 秒谁来谁写，不卡住
+        other = self.enqueue(name="SD-2", key=self.changes[-1]["book_key"])["job"]
+        self.ack(self.here, job)
+        self.fresh(other, seconds_ago=route_contracts.PREFER_SECONDS + 1)
+        self.assertEqual(self.lease(self.mine), [other])
+
+    def test_when_he_works_in_a_browser_any_of_his_computers_writes_at_once(self):
+        self.at("page-browser")  # 浏览器 / 手机 / LINE：不在任何一台 CC 的窗口里
+        job = self.enqueue()["job"]
+        self.fresh(job)
+        self.assertEqual(self.lease(self.mine), [job])
+
+    def test_the_computer_he_is_at_offline_or_unable_to_reach_the_book_holds_nothing_up(self):
+        job = self.enqueue()["job"]
+        self.fresh(job)
+        self.offline(self.here)
+        self.assertEqual(self.lease(self.mine), [job])
+        self.ack(self.mine, job)
+        books.replace(self.here.device, [], devices.now())  # 这台在线、却够不到这份账套
+        frappe.db.set_value(documents.DEVICE, self.here.device, "last_seen_at", devices.now())
+        second = self.enqueue(name="SD-2")["job"]
+        self.fresh(second)
+        self.assertEqual(self.lease(self.mine), [second])
+
+    def test_a_failed_write_goes_to_his_other_computer_first_and_comes_back_only_if_none_is_left(self):
+        job = self.enqueue()["job"]
+        self.fresh(job)
+        self.assertEqual(self.lease(self.here), [job])
+        self.assertEqual(self.ack(self.here, job, result="failed", express_docnum=None, error="boom")["status"], "pending")
+        self.fresh(job)
+        self.assertEqual(self.lease(self.here), [])        # 刚在这台失败：先让给他另一台
+        self.assertEqual(self.lease(self.mine), [job])
+        self.ack(self.mine, job, result="failed", express_docnum=None, error="boom")
+        self.fresh(job)
+        self.offline(self.here)
+        self.assertEqual(self.lease(self.mine), [job])     # 没有别的在线电脑：还是它再试（3 次转人工照旧）
+
+    def test_waiting_for_the_book_is_not_a_failure_of_that_computer(self):
+        job = self.enqueue()["job"]
+        self.fresh(job)
+        self.lease(self.here)
+        self.ack(self.here, job, result="failed", express_docnum=None, error="[ACCOUNT_WRITER_BUSY] busy",
+                 outcome="waiting_lock")
+        row = fake.STATE.db.table(documents.JOB)[job]
+        row["lease_expires_at"] = devices.now() - timedelta(seconds=1)  # 歇够了
+        self.fresh(job)
+        self.assertEqual(self.lease(self.here), [job])     # 等账套是整本账套的事：不换台
+
+    def test_a_colleague_stands_in_only_when_none_of_his_computers_is_online(self):
+        self.stand_in()
+        job = self.enqueue()["job"]
+        self.fresh(job)
+        self.assertEqual(self.lease(self.colleague), [])
+        self.offline(self.here)
+        self.offline(self.mine)
+        self.assertEqual(self.lease(self.colleague), [job])
+        self.assertEqual(fake.STATE.db.table(documents.JOB)[job]["writer"], "other@x")
+
+    def test_a_job_whose_result_is_unknown_still_goes_back_only_to_the_computer_that_had_it(self):
+        # 防重写的底线：领走后结果不明，钉回原电脑；发起的这台在线也不给它，别的电脑也领不到
+        self.at("page-mine")
+        devices.record_report(self.mine, page="page-mine")
+        devices.record_report(self.here, page="")
+        job = self.enqueue()["job"]
+        self.fresh(job, seconds_ago=route_contracts.PREFER_SECONDS + 1)
+        self.assertEqual(self.lease(self.here), [job])
+        row = fake.STATE.db.table(documents.JOB)[job]
+        row["lease_expires_at"] = devices.now() - timedelta(seconds=1)
+        self.offline(self.here)
+        self.fresh(job)
+        self.assertEqual(self.lease(self.mine), [])
+        self.assertEqual(self.lease(self.colleague), [])
+        row = fake.STATE.db.table(documents.JOB)[job]
+        self.assertEqual((row["route_device"], row["reason"]), (self.here.device, jobs.LOST))
+        frappe.db.set_value(documents.DEVICE, self.here.device, "last_seen_at", devices.now())
+        self.assertEqual(self.lease(self.here), [job])
+
+    def test_the_heartbeat_keeps_the_page_of_the_window_and_offline_clears_it(self):
+        page = lambda: fake.STATE.db.table(documents.DEVICE)[self.here.device].get("page_device")
+        self.assertEqual(page(), "page-here")
+        self.assertEqual(devices.origin("staff@x"), self.here.device)
+        devices.record_report(self.here)                     # 旧版不报：不动
+        self.assertEqual(page(), "page-here")
+        devices.record_report(self.here, page="page-here", offline=True)
+        self.assertEqual(page(), "")
+        self.assertEqual(devices.origin("staff@x"), "")
+
+    # ── 按需读 ──
+
+    def masters(self):
+        key = contracts.book_key(contracts.book_identity(PATH, "vsn:1234/5"))
+        return key, requests.create("express_masters", "erp_masters:" + key, {"account_set": "X", "account_root": ""},
+                                    book_key=key, actor="staff@x")["request"]
+
+    def take(self, context):
+        found = requests.lease_next(context, {"version": "1.12.27", "kinds": ["express_masters"], "device": "PC"})
+        return found["request"]
+
+    def test_a_shared_read_goes_first_to_the_computer_he_is_at(self):
+        _key, made = self.masters()
+        self.assertIsNone(self.take(self.colleague))  # 公共资料以前谁先来谁读：现在先让给他在用的这台
+        self.assertIsNone(self.take(self.mine))
+        self.assertEqual(self.take(self.here)["id"], made)
+
+    def test_a_read_nobody_took_for_fifteen_seconds_goes_to_whoever_comes(self):
+        _key, made = self.masters()
+        fake.STATE.db.table(documents.REQUEST)[made]["requested_at"] = \
+            devices.now() - timedelta(seconds=route_contracts.PREFER_SECONDS + 1)
+        self.assertEqual(self.take(self.colleague)["id"], made)
+
+    def test_a_failed_read_moves_to_an_untried_computer_and_stops_only_when_all_failed(self):
+        _key, made = self.masters()
+        item = self.take(self.here)
+        reply = requests.complete(self.here, {"request": item["id"], "handle": item["handle"], "ok": False,
+                                              "code": "account_set_unreadable"})
+        self.assertEqual(reply, {"status": "failed"})
+        self.assertEqual(requests.status(made)["status"], "requested")      # 不判失败：换一台
+        self.assertEqual(requests.status(made)["tried"], [self.here.device])
+        self.assertIsNone(self.take(self.here))                              # 失败过的这台不再领
+        second = self.take(self.mine)
+        requests.complete(self.mine, {"request": second["id"], "handle": second["handle"], "ok": False,
+                                      "code": "account_set_unreadable"})
+        third = self.take(self.colleague)
+        requests.complete(self.colleague, {"request": third["id"], "handle": third["handle"], "ok": False,
+                                           "code": "account_set_unreadable"})
+        done = requests.status(made)
+        self.assertEqual((done["status"], done["code"]), ("failed", "account_set_unreadable"))  # 全部试过：照实停
+        self.assertEqual(done["tried"], sorted([self.here.device, self.mine.device]))
+
+    def test_a_computer_that_failed_reads_again_once_no_untried_one_is_online(self):
+        # 审查第 1、2 条：换给的电脑都不在线时，读坏过的这台再来，不让这件挂到过期、丢掉真原因
+        _key, made = self.masters()
+        item = self.take(self.here)
+        requests.complete(self.here, {"request": item["id"], "handle": item["handle"], "ok": False,
+                                      "code": "account_unreadable"})
+        self.offline(self.mine)
+        self.offline(self.colleague)
+        again = self.take(self.here)
+        self.assertEqual(again["id"], made)
+        requests.complete(self.here, {"request": again["id"], "handle": again["handle"], "ok": False,
+                                      "code": "account_unreadable"})
+        self.assertEqual((requests.status(made)["status"], requests.status(made)["code"]), ("failed", "account_unreadable"))
+
+    def test_a_failure_that_is_the_same_on_every_computer_is_not_retried(self):
+        _key, made = self.masters()
+        item = self.take(self.here)
+        requests.complete(self.here, {"request": item["id"], "handle": item["handle"], "ok": False,
+                                      "code": "params_invalid"})
+        self.assertEqual((requests.status(made)["status"], requests.status(made)["code"]), ("failed", "params_invalid"))
+
+    def test_a_read_whose_computer_went_quiet_moves_on_after_its_lease(self):
+        _key, made = self.masters()
+        self.take(self.here)
+        fake.STATE.db.table(documents.REQUEST)[made]["lease_expires_at"] = devices.now() - timedelta(seconds=1)
+        self.offline(self.here)
+        self.assertEqual(self.take(self.mine)["id"], made)
+
+    def test_a_product_that_finds_the_result_unusable_asks_an_untried_computer(self):
+        key, made = self.masters()
+        self.take(self.here)
+        tried = {self.here.device}
+        self.assertTrue(requests.untried("express_masters", key, "staff@x", tried))
+        again = requests.create("express_masters", "erp_masters:" + key, {"account_set": "X", "account_root": ""},
+                                book_key=key, actor="staff@x", tried=sorted(tried))["request"]
+        self.assertIsNone(self.take(self.here))
+        self.assertEqual(self.take(self.mine)["id"], again)
+        for context in (self.mine, self.colleague):
+            self.offline(context)
+        self.assertFalse(requests.untried("express_masters", key, "staff@x", tried))
+
+
 class RemoteLogs(Base):
     """取一台电脑的日志（NLT #9）：只给管理员；定向给那台电脑（不看账套、不看在哪台登录过）；只有发起人看状态、下载，
     下载记审计；电脑没开 / 版本太旧不建请求。"""

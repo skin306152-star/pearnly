@@ -21,7 +21,7 @@ REQUEST = documents.REQUEST
 LEASE_SCAN = 50
 FIELDS = ("name", "request_key", "kind", "actor", "book_key", "target_device", "params", "status", "code", "requested_at",
           "lease_handle", "lease_device", "lease_expires_at", "received_bytes", "result_bytes", "result_sha256",
-          "meta_json", "completed_at")
+          "meta_json", "completed_at", "tried_devices")
 
 
 def _now():
@@ -36,7 +36,8 @@ def _row(name):
 def _view(row):
     status, code = contracts.effective(row.status, row.code, row.requested_at, row.lease_expires_at, _now())
     return {"request": row.name, "kind": row.kind, "status": status, "code": code, "book_key": row.book_key,
-            "requested_at": row.requested_at, "completed_at": row.completed_at}
+            "requested_at": row.requested_at, "completed_at": row.completed_at, "device": row.lease_device or "",
+            "tried": sorted(route_contracts.tried_of(row.tried_devices))}
 
 
 def find(kind, request_key):
@@ -87,9 +88,25 @@ def _kinds():
     return [*products.kinds(), *contracts.LOG_KINDS]
 
 
-def create(kind, request_key, params, *, book_key="", actor, target_device=""):
+def _candidates(kind, book_key, actor, peers=None):
+    """能做这件读账套请求的电脑：够得到这份账套的；不是共享种类时只算发起人登录过 CC 的（同 :func:`lease_next`）。"""
+    peers = devices.peers() if peers is None else peers
+    reach = (books.reachers([book_key], writable_only=False) or {}).get(book_key) or []
+    if contracts.shared(kind):
+        return [name for name in reach if name in peers]
+    return [name for name in reach if route_contracts.serves((peers.get(name) or route_contracts.Peer()).users, actor)]
+
+
+def untried(kind, book_key, actor, tried, peers=None) -> bool:
+    """这件读账套请求还有没有没试过、此刻在线的电脑能做（产品判出某台交回的结果不能用、要换一台再读时先问，用户 12-14）。"""
+    peers = devices.peers() if peers is None else peers
+    return route_contracts.next_try(_candidates(kind, book_key, actor, peers), tried, peers)
+
+
+def create(kind, request_key, params, *, book_key="", actor, target_device="", tried=()):
     """建一件（同一请求号已经有了结的旧行就换掉）。回 ``{request, status}``。调用方先 :func:`find`、:func:`waiting`。
-    定向给一台电脑的种类（``DEVICE_KINDS``，取日志）带 ``target_device``、不带账套键，只派给那台。"""
+    定向给一台电脑的种类（``DEVICE_KINDS``，取日志）带 ``target_device``、不带账套键，只派给那台。``tried``：这几台交回的结果
+    不能用（产品判，如科目表读回空），这一件不再给它们（用户 12-14）。"""
     kind = contracts.kind(kind)
     if kind not in _kinds():
         frappe.throw(_("cc_desktop.request_invalid"))
@@ -107,8 +124,9 @@ def create(kind, request_key, params, *, book_key="", actor, target_device=""):
         documents.remove(REQUEST, name)
     _clean()
     name = secrets.token_hex(16)
+    tried = sorted({item for item in tried or () if isinstance(item, str) and item}) if not target_device else []
     documents.new(REQUEST, name, {"request_key": request_key, "kind": kind, "actor": actor, "book_key": book_key,
-                                  "target_device": target_device,
+                                  "target_device": target_device, "tried_devices": json.dumps(tried) if tried else "",
                                   "params": json.dumps(params, ensure_ascii=False, sort_keys=True), "status": "requested",
                                   "requested_at": _now(), "received_bytes": 0})
     if target_device:
@@ -190,8 +208,29 @@ def _expire(moment):
         if (row.status == "requested" and row.requested_at and row.requested_at < edge) or (
                 row.status == "leased" and (not row.lease_expires_at or row.lease_expires_at <= moment)):
             doc = frappe.get_doc(REQUEST, row.name, for_update=True)
+            if doc.status == "leased" and _retry_elsewhere(doc, moment):  # loop-query: 只对领了超时的那几件（每次至多 200 件，通常没有）
+                continue  # 领了超时：换一台没试过、在线的电脑接着读（用户 12-14）
             if doc.status in ("requested", "leased"):
                 _close(doc, "expired", "not_claimed" if doc.status == "requested" else "lease_expired", moment)
+
+
+def _retry_elsewhere(doc, moment) -> bool:
+    """领走这件的电脑读失败 / 领了超时：还有没试过、在线、能做的电脑就记下这台、回到排队给别的电脑（发起的这台、名下的、
+    够得到的按 :func:`lease_next` 的顺序），回 True；都试过了回 False（照旧按失败收尾）。只管读账套的种类（定向的取日志、读文件夹
+    只有那一台）。"""
+    if doc.kind not in contracts.ACCOUNT_KINDS or not doc.book_key or not doc.lease_device:
+        return False
+    tried = route_contracts.tried_of(doc.tried_devices) | {doc.lease_device}
+    peers = devices.peers()
+    candidates = _candidates(doc.kind, doc.book_key, doc.actor, peers)
+    if not route_contracts.next_try(candidates, tried, peers):
+        return False
+    store.drop(doc.name)
+    doc.update({"status": "requested", "code": "", "tried_devices": json.dumps(sorted(tried)), "requested_at": moment,
+                "lease_handle": None, "lease_device": None, "lease_expires_at": None, "received_bytes": 0})
+    documents.persist(doc)
+    request_wake.ring([name for name in candidates if name not in tried])
+    return True
 
 
 def lease_next(context, body):
@@ -214,11 +253,18 @@ def lease_next(context, body):
         return {"request": None}
     users = devices.signed_in(context.device)
     marks, keys = ", ".join(["%s"] * len(kinds)), sorted(reach)
-    rows = frappe.db.sql(f"""SELECT name, kind, actor, book_key, params FROM `tab{REQUEST}` WHERE status = 'requested'
-        AND kind IN ({marks}) AND book_key IN ({', '.join(['%s'] * len(keys))}) ORDER BY requested_at, name
-        LIMIT {LEASE_SCAN}""", (*kinds, *keys), as_dict=True)
+    rows = frappe.db.sql(f"""SELECT name, kind, actor, book_key, params, requested_at, tried_devices FROM `tab{REQUEST}`
+        WHERE status = 'requested' AND kind IN ({marks}) AND book_key IN ({', '.join(['%s'] * len(keys))})
+        ORDER BY requested_at, name LIMIT {LEASE_SCAN}""", (*kinds, *keys), as_dict=True)
+    peers = None
     for candidate in rows:
         if not contracts.shared(candidate.kind) and not route_contracts.serves(users, candidate.actor):
+            continue
+        tried = route_contracts.tried_of(candidate.tried_devices)
+        peers = devices.peers() if peers is None else peers  # loop-query: 一次领取只取一次（首件时）
+        if context.device in tried and untried(candidate.kind, candidate.book_key, candidate.actor, tried, peers):  # loop-query: 一次领取至多 LEASE_SCAN 件，试过的通常一两件
+            continue  # 这台读过这件、失败了（或交回的不能用），还有没试过的在线电脑：给它们；没有了这台再来
+        if _yields(context.device, candidate, tried, peers, moment):  # loop-query: 一次领取至多 LEASE_SCAN 件，排队的读账套请求通常一两件
             continue
         if not contracts.supports(wanted["version"], contracts.minimum(candidate.kind, _params_of(candidate.params))):
             continue  # 带了后加参数的请求只给认得它的版本（旧版领了只会回 params_invalid）
@@ -232,6 +278,21 @@ def lease_next(context, body):
                             "lease_seconds": seconds, "chunk_bytes": contracts.CHUNK_BYTES,
                             "max_bytes": contracts.MAX_BYTES[doc.kind]}}
     return {"request": None}
+
+
+def _yields(device, candidate, tried, peers, moment) -> bool:
+    """来领的这台先让一让（用户 12-14，共用 `route_contracts.yields`）：发起人此刻在用的那台 CC 在线、也能读这件，先给它；
+    这件可以领了 15 秒还没人领就谁来谁读。"""
+    peers = {**peers, device: (peers.get(device) or route_contracts.Peer())._replace(online=True)}
+    better = [name for name in _candidates(candidate.kind, candidate.book_key, candidate.actor, peers)  # loop-query: 一次领取至多 LEASE_SCAN 件，通常一两件
+              if name != device and (peers.get(name) or route_contracts.Peer()).online]
+    need = contracts.minimum(candidate.kind, _params_of(candidate.params))
+    versions = devices.versions_of(better)  # loop-query: 同上
+    better = [name for name in better if contracts.supports(versions.get(name, ""), need)]  # 太旧领不了这件的不让
+    at = candidate.requested_at
+    waited = (moment - at).total_seconds() if at else float(route_contracts.PREFER_SECONDS)
+    return bool(route_contracts.yields(device, origin=devices.origin(candidate.actor, peers), tried=tried, better=better,
+                                       waited=waited))
 
 
 def _lease(doc, context, wanted, moment):
@@ -289,6 +350,8 @@ def complete(context, body):
             or doc.lease_device != context.device or not doc.lease_expires_at or doc.lease_expires_at <= moment):
         raise contracts.ContractError("companion.on_demand_stale")
     if not data["ok"]:
+        if data["code"] not in contracts.SAME_EVERYWHERE and _retry_elsewhere(doc, moment):
+            return {"status": "failed"}  # 这台读失败：换一台没试过的电脑接着读（用户 12-14），这台照常收尾
         _close(doc, "failed", data["code"], moment)
         _wake(doc)
         return {"status": "failed"}

@@ -618,6 +618,7 @@ Overage: {0}/page,超過料金：{0}/ページ
 Overage: {0}/page · Expires: {1},超過料金：{0}/ページ · 有効期限：{1}
 Owner Account,所属アカウント
 POS,POS レジ
+Page In Use,使用中の会話ページ
 Page unavailable,このページは利用できません
 Page {0} of {1} · {2} records,{0} / {1} ページ · 全 {2} 件
 Page {0}/{1},{0}/{1} ページ目
@@ -975,6 +976,7 @@ Total incl. VAT,税込合計
 Transfer slip attached,振込明細を添付しました
 "Transfer to the account below, then upload your slip for review.",下記口座に振り込み、振込明細をアップロードして審査を申請してください。
 Transport Result,転送結果
+Tried Computers,試したパソコン
 Trigger,トリガー
 Try again,もう一度
 Type,種別

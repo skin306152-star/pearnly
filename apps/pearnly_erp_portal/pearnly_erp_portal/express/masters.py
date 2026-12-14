@@ -510,7 +510,21 @@ def _sync_once(company):
         return found
     if found["made"]["status"] != "done":
         return {"state": READING}
-    return _land(company, found["book"], found["made"])
+    result = _land(company, found["book"], found["made"])
+    if result.get("state") == "masters_invalid" and _read_again(found["book"], found["made"]):
+        return {"state": READING}
+    return result
+
+
+def _read_again(book, made) -> bool:
+    """这台交回的整读不能用（读不出、科目表是空的）：还有没试过、在线、够得到的电脑就换一台再读（用户 12-14：一台读坏了不让整家
+    公司停在失败上），回 True；都试过了回 False（照旧记失败原因）。"""
+    tried = {item for item in (*(made.get("tried") or ()), made.get("device") or "") if item}
+    if not made.get("device") or not requests.untried(KIND, book["key"], frappe.session.user, tried):
+        return False
+    requests.create(KIND, _request_key(book), _params(book), book_key=book["key"], actor=frappe.session.user,
+                    tried=sorted(tried))
+    return True
 
 
 STALE = "stale"  # 这一轮库存没套用：读完之后又有单写进去（`_stock_stale`）

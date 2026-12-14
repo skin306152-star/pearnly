@@ -610,7 +610,7 @@ class Schema(unittest.TestCase):
                                        "secret_digest", "companion_version", "max_payload_version", "selection_json",
                                        "host_names", "index_pending", "retired_at", "retired_by", "index_pending_uids",
                                        "reindex_runner", "operator_targets", "mrerp_logins", "mrerp_users",
-                                       "link_kind", "link_via", "link_host"})
+                                       "link_kind", "link_via", "link_host", "page_device"})
         # 经哪台电脑连上来（云端 Express 的来源标记）：心跳写，隐藏只读，表单里不给人改
         self.assertEqual((fields["link_kind"]["fieldtype"], fields["link_kind"]["options"]), ("Select", "\ncloud"))
         for name in ("link_kind", "link_via", "link_host"):
