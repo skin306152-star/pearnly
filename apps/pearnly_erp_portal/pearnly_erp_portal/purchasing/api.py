@@ -24,7 +24,8 @@ def _fresh(function, *args, **kwargs):
 def api_post_purchase(payload, request_id, name=None, amended_from=None):
     from pearnly_erp_portal.purchasing import entry
 
-    return _fresh(entry.post, _payload(payload), request_id=request_id, name=name, amended_from=amended_from, fresh=True)
+    return _fresh(entry.post, _payload(payload), request_id=request_id, name=name, amended_from=amended_from, fresh=True,
+                  pick_party=True)
 
 
 @frappe.whitelist()

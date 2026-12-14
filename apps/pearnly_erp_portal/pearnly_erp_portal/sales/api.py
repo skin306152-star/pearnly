@@ -29,7 +29,7 @@ def _fresh(function, *args, **kwargs):
 
 @frappe.whitelist(methods=["POST"])
 def api_post_sale(payload, request_id, name=None):
-    return _fresh(entry.post, _payload(payload), request_id=request_id, name=name, fresh=True)
+    return _fresh(entry.post, _payload(payload), request_id=request_id, name=name, fresh=True, pick_party=True)
 
 
 @frappe.whitelist()

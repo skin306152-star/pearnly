@@ -232,8 +232,12 @@ def recognise(attachments, document_name=None, billing_reference=None, company=N
                          ledger=book_match.matcher(company, book_match.book_for(company, result.get("doc_date"))),
                          party_name=(frappe.db.get_value("ERP Supplier", supplier, "supplier_name") if supplier else None)
                          or result.get("supplier_name"))
+    from pearnly_erp_portal.masters.selection import several_by_tax
+
+    # 同税号几个供应商档：页面供应商栏留空、必填并聚焦，提交时必须选一个（`masters.selection.require_pick`，12-14）
     result.update(source="ocr", image_sha256=files.combined_hash(hashes), review=issues,
-                  ocr_model=model, additional=extras)
+                  ocr_model=model, additional=extras,
+                  party_several=bool(company) and several_by_tax("supplier", result.get("supplier_tax_id"), company=company))
     result.update(checks.marks(result))
     return result
 

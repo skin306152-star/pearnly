@@ -2913,8 +2913,8 @@ class Web(Base):
     def test_submit_posts_once_with_the_card_company_and_file_and_no_line_reply(self):
         seen = {}
 
-        def post(payload, *, request_id, finalize, allow_duplicate):
-            seen.update(payload=payload, request_id=request_id, allow_duplicate=allow_duplicate)
+        def post(payload, *, request_id, finalize, allow_duplicate, pick_party=False):
+            seen.update(payload=payload, request_id=request_id, allow_duplicate=allow_duplicate, pick_party=pick_party)
             finalize({"name": "PD-1"})
             return {"name": "PD-1"}
 
@@ -2923,6 +2923,7 @@ class Web(Base):
                                         "attachments": [{"file": "EXTRA", "kind": "payment_proof"}]})
         self.assertEqual(result, {"name": "PD-1"})
         self.assertEqual((seen["request_id"], seen["allow_duplicate"]), ("line-intake:LI-1", True))
+        self.assertFalse(seen["pick_party"])  # 卡片「保存」也走这里：不要求网页式必选（同税号几个档在 LINE 里按记号问）
         self.assertEqual((seen["payload"]["company"], seen["payload"]["source"], seen["payload"]["doc_no"]),
                          ("CO-1", "line", "INV-9"))
         self.assertEqual([row["file"] for row in seen["payload"]["attachments"]], ["FILE-1", "EXTRA"])
@@ -2957,7 +2958,7 @@ class CardSave(Web):
         self.preflight = self.enterContext(patch("pearnly_erp_portal.express.api.preflight", return_value={"needed": []}))
         self.seen = {}
 
-        def post(payload, *, request_id, finalize, allow_duplicate):
+        def post(payload, *, request_id, finalize, allow_duplicate, pick_party=False):
             self.seen.update(payload=payload, request_id=request_id)
             finalize({"name": "PD-1"})
             return {"name": "PD-1", "status": "submitted", "system_no": "PE-0001"}
