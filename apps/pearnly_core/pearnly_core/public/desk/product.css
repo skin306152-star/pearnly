@@ -556,6 +556,10 @@ body.pearnly-product-desk textarea.form-control.pearnly-wrap-data {
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
+/* 官方出错样式只写在 `.has-error input` 上，换成多行框后照不到：同一条官方样式补到多行框（必填空着、识别拿不准的格都用它）。 */
+body.pearnly-product-desk .frappe-control.has-error textarea.form-control.pearnly-wrap-data {
+	border: 1px solid var(--error-border);
+}
 /* 只读时官方用一格文字呈现：同样换行显示，不截断。 */
 body.pearnly-product-desk .frappe-control[data-fieldtype="Data"] .like-disabled-input {
 	height: auto;
