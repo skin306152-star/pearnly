@@ -115,7 +115,7 @@ def _customer_key(payload, company=None, *, claim=True):
     唯一的那条）> 按名称认。``claim=False`` 只查（提交前的写账判定，:func:`submitted_customer`）：账套那条不认领、回它的字段；
     名称认出几条不报错、回空（提交时照样报）。"""
     from pearnly_erp_portal.express import book_match
-    from pearnly_erp_portal.masters.selection import match_party, unlinked_party
+    from pearnly_erp_portal.masters.selection import match_party, several_by_tax, unlinked_party
 
     key = payload.get("customer")
     name = str(payload.get("buyer_name") or "").strip()
@@ -133,7 +133,8 @@ def _customer_key(payload, company=None, *, claim=True):
         elif not key:
             found = book_match.party_values("customer", company, tax, ledger_branch, payload.get("doc_date"))
             booked = found[1] if found else None
-    if not key and not booked:
+    if not key and not booked and not several_by_tax("customer", tax, company=company):
+        # 同税号几个档分不出时不按名称认（连锁各送货点档名常一样，12-14）：建 / 用不挂码的本地档，写账时按票面记号问挂哪个
         key = match_party("customer", name, company=company, **({} if claim else {"ambiguous": "none"}))
     return key, booked
 

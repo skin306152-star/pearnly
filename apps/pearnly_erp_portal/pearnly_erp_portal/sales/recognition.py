@@ -120,6 +120,8 @@ def _structured(raw):
     # 票面日期由代码换算佛历（旧线上口径），换算不出才用模型给的。
     result["doc_date"] = dates.printed(raw.get("doc_date_raw")) or result.get("doc_date")
     result["additional_documents"] = raw.get("additional_documents")
+    if isinstance(raw.get("party_marks"), dict):
+        result["party_marks"] = raw["party_marks"]  # 票面客户编号 / 分店原文（`recognition.claude.to_raw`），随识别标记落单
     _finish(result)
     return result
 

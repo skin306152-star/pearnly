@@ -101,6 +101,11 @@ def party(options: Iterable[Mapping[str, Any]], counts: Optional[Mapping[str, An
     if not rows:
         return NEW
     codes = [_code(row) for row in rows]
+    if len(codes) >= 2:
+        # 几个档里挑一个（同税号连锁各送货点、相近名称）：只有票面明确的分店号唯一对上一个档才推荐它（确定的，不是猜）；
+        # 不按「用得最多」推荐（12-14：那正是把一个分店的档套到别的分店上的猜法）
+        exact = [_code(row) for row in rows if branch5(row.get("branch")) == branch5(branch)]
+        return exact[0] if len(exact) == 1 and str(branch or "").strip() else ""
     used = most_used(counts, codes)
     if used:
         return used
