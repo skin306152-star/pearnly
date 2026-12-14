@@ -42,6 +42,8 @@ class FakeDB:
 
     def sql(self, query, values=(), as_dict=False):
         table = re.search(r"`tab([^`]+)`", query).group(1)
+        if "company=%s" in query:  # 公司规则：这家的对方档规则（加锁读）
+            return [Row(row) for row in self.rows(table) if row["company"] == values[0] and row["kind"] == "party"]
         connection, account_set, not_like, *likes = values
         found = []
         for row in self.rows(table):

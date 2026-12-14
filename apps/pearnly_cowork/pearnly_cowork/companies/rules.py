@@ -126,8 +126,8 @@ def forget_several(company, branch, config, connection="", account_set="") -> in
     if not company or not any(several.values()):
         return 0
     scope = company_choices.branch_of(branch) or ""
-    rows = frappe.get_all(CHOICE, filters={"company": company, "kind": "party"}, fields=["name", "subject", "value", "branch"],
-                          limit_page_length=RULES_MAX)
+    rows = frappe.db.sql(f"""SELECT name, subject, value, branch FROM `tab{CHOICE}` WHERE company=%s AND kind='party'
+        LIMIT {RULES_MAX} FOR UPDATE""", (company,), as_dict=True)
     stale = [row for row in rows if company_choices.branch_of(row.branch) in ("", scope)
              and stale_party_subject(row.subject, several)]
     if stale:
