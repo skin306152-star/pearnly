@@ -26,7 +26,7 @@ class ListPaths(unittest.TestCase):
             return ["CUST-00007"]
 
         with mock.patch.object(link_search.frappe, "get_meta", return_value=Meta()), \
-                mock.patch.object(link_search.companies, "active_company", return_value="CO-1"), \
+                mock.patch.object(link_search.access, "master_query", return_value="(`tabERP Customer`.`express_company` is null or `tabERP Customer`.`express_company` = 'CO-1')"), \
                 mock.patch.object(link_search.frappe, "db", mock.Mock(sql=mock.Mock(side_effect=run))):
             found = link_search.or_filters("ERP Customer", "0812345678")
         self.assertEqual([item[0] for item in found[:-1]], list(search_rules.fields("ERP Customer")))
@@ -34,8 +34,8 @@ class ListPaths(unittest.TestCase):
         self.assertEqual(found[-1], ["name", "in", ["CUST-00007"]])
         query, values = sql[0]
         self.assertIn("replace(", query)               # 去横线、空格等再比
-        self.assertIn("express_company", query)        # 先按本人当前公司的主档范围缩小
-        self.assertEqual((values["phone"], values["limit"], values["master_scope_company"]), ("%0812345678%", 50, "CO-1"))
+        self.assertIn("'CO-1'", query)                 # 范围同列表的权限钩子（本人当前公司 + 本地档）
+        self.assertEqual((values["phone"], values["limit"]), ("%0812345678%", 50))
 
     def test_words_are_not_a_phone(self):
         from pearnly_erp_portal.masters import link_search

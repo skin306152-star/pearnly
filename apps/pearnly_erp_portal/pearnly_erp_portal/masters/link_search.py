@@ -61,19 +61,15 @@ PHONE_MAX = 50
 
 def _phone_names(doctype, digits) -> list:
     """电话去掉横线、空格等后含这串数字的档（客户 / 供应商列表页这类 ``get_list`` 入口用；同 :func:`text_condition` 的电话口径）。
-    先按本人当前公司的主档范围（`access.scope_sql`）缩小、最多 :data:`PHONE_MAX` 条；列表本身仍按本人权限再过一遍。"""
-    try:
-        company = companies.active_company()
-    except frappe.PermissionError:
-        company = None
-    scope, values = access.scope_sql(company)
+    范围同列表的权限钩子（`access.master_query`：本人当前公司 + 本地档，管理员不限），最多 :data:`PHONE_MAX` 条（短数字命中多时
+    名单外的只按原样格式命中）；列表本身仍按本人权限再过一遍。"""
     columns = [column for column in search_rules.PHONES.get(doctype, ()) if frappe.get_meta(doctype).has_field(column)]
     if not columns:
         return []
-    values.update(phone=f"%{digits}%", limit=PHONE_MAX)
+    scope = access.master_query(doctype) or "1=1"
     matched = " or ".join(f"{search_rules.phone_column(column)} like %(phone)s" for column in columns)
-    return frappe.db.sql(f"select `name` from `tab{doctype}` where {scope} and ({matched}) order by `name` limit %(limit)s",
-                         values, pluck=True)
+    return frappe.db.sql(f"select `name` from `tab{doctype}` where ({scope}) and ({matched}) order by `name` limit %(limit)s",
+                         {"phone": f"%{digits}%", "limit": PHONE_MAX}, pluck=True)
 
 
 def or_filters(doctype, text):
