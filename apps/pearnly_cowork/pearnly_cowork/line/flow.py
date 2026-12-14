@@ -133,6 +133,7 @@ def ask_again(line_user_id, reply_token) -> bool:
 
 def start(line_user_id, reply_token):
     """从头问起（旧会话作废）。调用方已把会话用户切成绑定的这个账号。"""
+    # overwrite-ok: 从头问起本来就整份重写；读出的会话只取留着的文件，LINE 事件按人串行（line_lane）
     _next(line_user_id, held_files.carry(choices(line_user_id), {}), reply_token)  # 先发的文件照样留着（O1）
 
 
@@ -200,21 +201,7 @@ def _next(line_user_id, payload, reply_token):
     while True:
         step = _pending(payload)
         if step == "upload":
-            payload.pop("offered", None)
-            payload.pop("offered_labels", None)
-            held = []
-            if _READ_ONLY.get():
-                _save(line_user_id, payload)
-            else:
-                # 读好了接着回（:func:`resume_accounts`）用的是等之前的那份选择：等的时候又发来的文件以会话里此刻的为准补上
-                with line_session.serialized(line_user_id):
-                    held = held_files.take(held_files.merge(payload, choices(line_user_id)))
-                    _save(line_user_id, payload)
-            if held:
-                return _receive_held(line_user_id, payload, held, reply_token)  # 先发的文件按这组选择交识别，不再请用户上传（O1）
-            # 上传前的拍摄提示照 ERP（用户 2026-09-26）：侧着的照片会读错，不另花识别费去转正。
-            return _text(reply_token, summary(payload) + "\n" + _("Please upload a PDF or image") + "\n"
-                         + _("For the best reading, photograph the document upright and straight, with the text the right way up and the whole page in frame."))
+            return _upload(line_user_id, payload, reply_token)
         if step == "account":
             if _ask_account(line_user_id, payload, reply_token):
                 return
@@ -239,13 +226,32 @@ def _next(line_user_id, payload, reply_token):
     _ask(reply_token, question + ("\n" + note if note else ""), items)
 
 
+def _upload(line_user_id, payload, reply_token):
+    """选完了：存下这组选择；先发的文件按这组选择交识别（O1），没有就请用户上传。"""
+    payload.pop("offered", None)
+    payload.pop("offered_labels", None)
+    held = []
+    if _READ_ONLY.get():
+        _save(line_user_id, payload)
+    else:
+        # 读好了接着回（:func:`resume_accounts`）用的是等之前的那份选择：等的时候又发来的文件以会话里此刻的为准补上
+        with line_session.serialized(line_user_id):
+            held = held_files.take(held_files.merge(payload, choices(line_user_id)))
+            _save(line_user_id, payload)
+    if held:
+        return _receive_held(line_user_id, payload, held, reply_token)  # 不再请用户上传
+    # 上传前的拍摄提示照 ERP（用户 2026-09-26）：侧着的照片会读错，不另花识别费去转正。
+    return _text(reply_token, summary(payload) + "\n" + _("Please upload a PDF or image") + "\n"
+                 + _("For the best reading, photograph the document upright and straight, with the text the right way up and the whole page in frame."))
+
+
 def _receive_held(line_user_id, payload, held, reply_token):
     """会话里留着的文件逐张交识别（同刚收到时的 `intake.receive`）。会话用户已是绑定的这个账号。"""
     from pearnly_cowork.line import intake
 
     for message in held:
         try:
-            intake.receive(line_user_id=line_user_id, bound=frappe.session.user, message=message,
+            intake.receive(line_user_id=line_user_id, bound=frappe.session.user, message=message,  # loop-query: 留着的最多 20 张（held_files.LIMIT），每张同刚收到时一样排一次
                            reply_token=reply_token, choices=payload)
         except Exception:
             # 同刚收到时（`handlers._document`）：记日志、说没存上，其余几张照常

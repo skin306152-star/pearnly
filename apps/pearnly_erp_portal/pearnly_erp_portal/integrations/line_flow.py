@@ -126,6 +126,7 @@ def not_ready(line_user_id, user, payload, reply_token, message=None):
         payload = _hold(line_user_id, payload, message)
         if held_files.has(payload):
             payload["entry"] = "upload"
+        # overwrite-ok: 读出的就是刚在锁里写好的这份（held_files.hold），LINE 事件按人串行（line_lane）
         return _next(line_user_id, user, payload, reply_token)
     if not any(guard.has(name + ".write", user=user) for name in (*DIRECTIONS, "collection")):
         return _text(reply_token, _("This account cannot send documents"))  # 只有盘点等：没有可选的类型，不出「请先选择类型」
@@ -149,7 +150,7 @@ def _receive_held(line_user_id, user, payload, reply_token) -> bool:
 
     _save(line_user_id, payload)
     for message in held:
-        intake.receive_line(line_user_id, user, payload, message, reply_token)
+        intake.receive_line(line_user_id, user, payload, message, reply_token)  # loop-query: 留着的最多 20 张（held_files.LIMIT），每张同刚收到时一样排一次
     return True
 
 
