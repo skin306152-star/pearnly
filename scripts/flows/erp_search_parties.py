@@ -3,6 +3,7 @@
 prepare 按正式函数建一位客户（简称、税号、分店号、联系人、带横线的电话、邮箱）与一家供应商（税号、分店号、带空格的电话），
 再补上账本编码与供应商分店名。管理员在客户页真点搜索框，逐种搜法看列表里有没有这一位；同一页上再调三种入口的接口
 （都是页面实际调的那几个）：
+- 收银台客户框的同一种控件（原生 Link 指向 ERP Customer，经共用 `link_query_wrap` 走 `link_search`）真打字看下拉；
 - 客户 / 供应商选择框（原生 Link 的 ``search_link`` 经 `link_search.search`，全部表单、记录页筛选、收银台客户框同一个）；
 - 供应商列表页、CC「列出供应商」、供应商引导卡共用的 ``api_list_suppliers``；
 - 采购 / 销售单的客户 / 供应商格（``selection.api_choices``）。
@@ -85,6 +86,11 @@ for(let k=0;k<80&&!document.querySelector('[data-fieldname="q"] input');k++) awa
 await idle();
 const input=document.querySelector('[data-fieldname="q"] input'); if(!input) return {{error:'no search box'}};
 const call=async(method,args)=>(await frappe.call({{method,args}})).message;
+// 收银台客户框的同一种控件（`pearnly-pos-adapter.js` 的 make_customer_selector：原生 Link 指向 ERP Customer，不自带 query）
+const holder=document.createElement('div'); document.body.appendChild(holder);
+const box=frappe.ui.form.make_control({{df:{{fieldtype:'Link',options:'ERP Customer',fieldname:'flow_pos_customer'}},parent:holder,render_input:true}});
+const box_has=async term=>{{box.$input.val(term).trigger('input'); await new Promise(r=>setTimeout(r,900)); await idle();
+  const list=box.awesomplete?._list||[]; return list.some(x=>(x.value||x)===ids.customer);}};
 const out={{customer:{{}}, supplier:{{}}}};
 for(const [key,term] of Object.entries(cases.customer)){{
   input.value=term; input.dispatchEvent(new Event('input',{{bubbles:true}})); $(input).trigger('change');
@@ -93,8 +99,10 @@ for(const [key,term] of Object.entries(cases.customer)){{
   const link=(await call('frappe.desk.search.search_link',{{doctype:'ERP Customer',txt:term,page_length:20,
     query:'pearnly_erp_portal.masters.link_search.search',filters:{{is_active:1,company:frappe.boot.pearnly_company||''}}}})||[]).some(x=>x.value===ids.customer);
   const cell=(await call('pearnly_erp_portal.masters.selection.api_choices',{{kind:'customer',context:'sales',txt:term}})||[]).some(x=>x.name===ids.customer);
-  out.customer[key]={{page,link,cell}};
+  const pos=await box_has(term);
+  out.customer[key]={{page,link,cell,pos}};
 }}
+holder.remove();
 input.value=''; $(input).trigger('change'); await idle();
 for(const [key,term] of Object.entries(cases.supplier)){{
   const list=(await call('pearnly_erp_portal.purchase.api_list_suppliers',{{q:term,include_inactive:1,limit:20}})||[]).some(x=>x.name===ids.supplier);
