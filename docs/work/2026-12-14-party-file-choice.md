@@ -292,3 +292,18 @@
 3. **LINE 把这道题排在存货 / 物料追问之前**：两产品的 LINE 流程先问存货对照（Cowork `line.items`）/ 物料与仓库（ERP `integrations` 的 `erp_item`），再进共用出题器；要把对方档挪到最前需改两产品的 LINE 流程顺序。
 4. 四个入口的真截图：等实验栈空位。
 5. 审查第 4 条（对方资料从未报上来时提示用「读取科目表」那句）：改已有文案，待定。
+
+## 14. 文案清单（check-copy --report，本任务部分；基线为 main，其余行属第二车）
+
+新增 6 · 改动 0（原词条文字没改，按方向新增键；copy-approved.tsv 无需登记）。
+
+| 来源·键 | 中文 | English | ไทย | 日本語 |
+|---|---|---|---|---|
+| assistant·COMPANY.kind.party_purchase | 供应商编号 | Supplier Code | รหัสผู้จำหน่าย | 仕入先コード |
+| assistant·COMPANY.kind.party_sales | 客户编号 | Customer Code | รหัสลูกค้า | 顧客コード |
+| pearnly_core·guide.q.customer | 客户编号 | Customer Code | รหัสลูกค้า | 顧客コード |
+| pearnly_core·guide.q.supplier | 供应商编号 | Supplier Code | รหัสผู้จำหน่าย | 仕入先コード |
+| pearnly_cowork·cowork.choice.customer | 客户编号 | Customer Code | รหัสลูกค้า | 顧客コード |
+| pearnly_cowork·cowork.choice.supplier | 供应商编号 | Supplier Code | รหัสผู้จำหน่าย | 仕入先コード |
+
+旧键仍在词条表：`guide.q.party`「对方」、`cowork.choice.party`「Express 对应档案」（代码已无调用）；`co.kind.party`「对方档」仍用于待处理页按类名显示与没带方向的旧行。
