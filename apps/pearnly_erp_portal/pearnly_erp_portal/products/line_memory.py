@@ -60,6 +60,16 @@ def remembered(company, direction, party_tax, party_name, description):
     return _usable(row, company)
 
 
+def remembered_warehouse(company, direction, party_tax, party_name, description):
+    """这一行记过的仓（同一对方同一品名上次入库 / 出库的仓，评估 12-10 第 15 节）：仓还启用着、是这家公司的才用；没记过回 None。"""
+    place = frappe.db.get_value(MEMORY, memory_name(company, subject(direction, party_tax, party_name, description)),
+                                "warehouse")
+    if not place:
+        return None
+    row = frappe.db.get_value("ERP Warehouse", place, ["company", "is_active"], as_dict=True)
+    return place if row and row.company == company and row.is_active else None
+
+
 def agreed(company, direction, description):
     """这家公司这个方向下，这个品名在各家对方那里记的结论全都一样才用（一般供应商 / 散客、没记过这家对方时）。"""
     key = _item_key(description)
@@ -157,7 +167,9 @@ def learn(company, direction, party_tax, party_name, lines, document=None):
             continue
         latest[subject(direction, party_tax, party_name, description)] = {
             "item_name": description[:140], "item_key": _item_key(description), "product": row.get("product") or None,
-            "item_type": item_type, "last_document": document}
+            "item_type": item_type, "last_document": document,
+            # 这一行进 / 出的仓（入库 / 出库行才有，评估 12-10 第 15 节：同一对方同一品名下回照它预填，纯服务行不记）
+            "warehouse": (row.get("warehouse") or None) if item_type == line_rules.GOODS else None}
     for key, values in latest.items():
         name = memory_name(company, key)
         if frappe.db.exists(MEMORY, name):
@@ -174,4 +186,5 @@ def learn(company, direction, party_tax, party_name, lines, document=None):
             frappe.db.set_value(MEMORY, name, values, update_modified=True)
 
 
-__all__ = ["agreed", "apply", "fill", "learn", "matched", "memory_name", "remembered", "subject", "suggest"]
+__all__ = ["agreed", "apply", "fill", "learn", "matched", "memory_name", "remembered", "remembered_warehouse", "subject",
+           "suggest"]

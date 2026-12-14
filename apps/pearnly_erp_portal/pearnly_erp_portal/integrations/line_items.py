@@ -203,10 +203,35 @@ def _place(doc, value, payload):
     一张票问一次仓，各行同仓（11-19 只问仓库、不问仓位；要逐行不同仓在「编辑」里改）。"""
     if _goods(value) and not value.get("warehouse"):
         batch = (payload or {}).get("batch_warehouse")
+        remembered = _remembered_place(doc, value)
         if _usable_warehouse(batch, doc.company):
             value["warehouse"] = batch
+        elif remembered:
+            value["warehouse"] = remembered
         elif len(_warehouses(doc.company)) <= 1:
             value["warehouse"] = _prefill(doc)
+
+
+def place(doc, value) -> None:
+    """开始前卡片答完行之后（`express.operator.apply_intake_answers`）：入库 / 出库行记过的仓（同一对方同一品名上次的仓）照用，同 LINE
+    的 :func:`_place`；单仓、没记过的照旧由卡片的仓库题定（单仓预选那一个）。"""
+    if _goods(value) and not value.get("warehouse"):
+        value["warehouse"] = _remembered_place(doc, value)
+
+
+def _remembered_place(doc, value):
+    """这张票每条入库 / 出库行记过的仓（`line_memory.remembered_warehouse`，同一对方同一品名上次的仓，评估 12-10 第 15 节）：都记过、
+    又是同一个仓才用（一张票一个仓）；有一行没记过或各行不同，回 None（照问，多仓不替人推断）。"""
+    result = _result(doc)
+    lines = result.get("lines") or []
+    wanted = [str(((lines[index] if index < len(lines) else None) or {}).get("description") or "").strip()
+              for index, row in enumerate(value["lines"]) if row and row.get("item_type") == line_rules.GOODS]
+    if not wanted or not all(wanted):
+        return None
+    tax, name = _party(doc, result)
+    found = {line_memory.remembered_warehouse(doc.company, doc.direction, tax, name, description)  # loop-query: 一张票的几条入库行
+             for description in wanted}
+    return next(iter(found)) if len(found) == 1 and None not in found else None
 
 
 def _prefill(doc):
@@ -423,6 +448,40 @@ def _subjects(doc) -> list:
             if isinstance(row, dict) and str(row.get("description") or "").strip() else "" for row in lines]
 
 
+def remember_express_items(doc, indexes) -> int:
+    """ERP 物料题答了的几行（这张收单上 ``line_choices`` 已写好）：同一行的 Express 物料记忆一并写上，账本那边的「物料」题不再问同一行
+    （评估 ~/pearnly-devtools/评估-直写代录同行判定共用-1210.md 第 13 节 ④，12-10 用户定「答一次两份都写」）。归类键同共用写账规则的存货对照
+    （`choices.item_subject`，方向 + 对方 + 品名前 50 字）；值：只记账 → 记费用、新建并入库 / 出库 → 新建、选了已有物料 → 它挂的 Express 码
+    （没挂码的不写，账本那边照问对应哪件）。LINE 按行追问与开始前卡片两处同调。回写了几条。"""
+    from pearnly_core.express_rules.push import choices as choice_rules
+    from pearnly_erp_portal.express import choices
+
+    result = _result(doc)
+    rows = (choices_of(doc) or {}).get("lines") or []
+    lines = result.get("lines") or []
+    written, party = 0, None
+    for index in indexes:
+        row = rows[index] if index < len(rows) else None
+        description = str(((lines[index] if index < len(lines) else None) or {}).get("description") or "").strip()
+        if not row or not row.get("decided") or not description:
+            continue
+        if row.get("item_type") == "service":
+            code = choice_rules.EXPENSE
+        elif row.get("new"):
+            code = choice_rules.NEW
+        else:
+            code = str(frappe.db.get_value("ERP Product", row.get("product"), "express_code") or "").strip() \
+                if row.get("product") else ""  # loop-query: 一张票的几行，选了已有物料的才查一次
+        if not code:
+            continue
+        party = party or _party(doc, result)
+        subject = choice_rules.item_subject(doc.direction, party[0], party[1], description[:50])
+        if choices.chosen(doc.company, "item", subject) != code:  # loop-query: 一张票的几行
+            choices.remember(doc.company, "item", subject, code, description[:200])  # loop-query: 同上
+            written += 1
+    return written
+
+
 def _set_rows(doc, payload, indexes, **values):
     value = choices_of(doc)
     for index in indexes:
@@ -436,6 +495,7 @@ def _set_rows(doc, payload, indexes, **values):
     _place(doc, value, payload)
     _save_choices(doc.name, value)
     doc.line_choices = json.dumps(value, ensure_ascii=False)
+    remember_express_items(doc, indexes)  # 答一次两份都写（评估 ④）
 
 
 def _current(line_user_id, user, params):

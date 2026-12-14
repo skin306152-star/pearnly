@@ -419,7 +419,7 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
     shown = book_target(found["result"].get("book"))
     view = {**view, **({"target": shown} if shown else {})}
     check = {**view, "state": state, **({"reason": reason} if reason else {}), **write_precheck.waited(state, reason),
-             **({"items": [*asked, *found["items"]]} if state == "check" else {})}
+             **({"items": [*asked, *same_line_once(asked, found["items"])]} if state == "check" else {})}
     legacy = legacy_row(doc_id, found)
     if legacy["state"] == "ready" and own:
         legacy = {"doc_id": doc_id, "state": "choose", "reason": contracts.CHOICE + ":payment", "needed": own}
@@ -428,6 +428,19 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
         # 付款没问，交单按默认「已付、现金」，赊销票记成了已付）
         legacy = {**legacy, "needed": [*own, *(legacy.get("needed") or [])]}
     return {**legacy, **({"target": shown} if shown else {}), "precheck": check}
+
+
+def same_line_once(asked, express_items) -> list:
+    """同一张卡上，这条收单记录还在问「ERP 物料」的行，账本那边同一行的「物料」题先不出：答了 ERP 物料两份记忆都写
+    （`line_items.remember_express_items`，评估 ④），账本那边按它定；选了没挂 Express 码的已有物料时下一轮再问对应哪件。按品名（前 50 字、
+    规范化，同共用写账规则的存货对照）认同一行。"""
+    from pearnly_core.express_rules.push import choices as choice_rules
+
+    own = {choice_rules.norm_name(str(item.get("label") or "")[:50]) for item in asked
+           if item.get("kind") == "item" and str(item.get("subject") or "").startswith(INTAKE_SUBJECT)}
+    own.discard("")
+    return [item for item in express_items or ()
+            if not (item.get("kind") == "item" and choice_rules.norm_name(str(item.get("label") or "")[:50]) in own)]
 
 
 def intake_payload(doc) -> dict:
@@ -912,7 +925,7 @@ def apply_intake_answers(company, name, answers) -> list:
 
     face = json.loads(doc.result or "{}")
     asks_slip = doc.direction == "purchase" and bool(face.get(recognition.SLIP_VAT))
-    values, rest = {}, []
+    values, rest, answered, kept = {}, [], set(), set()
     for answer in answers or ():
         if asks_slip and isinstance(answer, dict) and answer.get("kind") == choices.SLIP_VAT \
                 and str(answer.get("subject") or "").startswith("purchase|"):
@@ -951,14 +964,28 @@ def apply_intake_answers(company, name, answers) -> list:
             else:
                 frappe.throw(_("Invalid request"))
             chosen["lines"][index] = {**chosen["lines"][index], **line, "decided": True}
+            answered.add(index)
+            if answer.get("remember") is not False:
+                kept.add(index)  # 写入计划交来的预选只用这一张，不记（同付款）
         elif kind == "location" and tail == ":warehouse":
             if value not in warehouses.names_of(company, include_inactive=False):
                 frappe.throw(_("Invalid request"))
             chosen["warehouse"] = value
         else:
             frappe.throw(_("Invalid request"))
+    if answered and not chosen.get("warehouse"):
+        # 行定成入库 / 出库、仓还没定：同 LINE 一样，这几行记过的仓（同一对方同一品名上次的仓）照用、单仓填那一个（评估 12-10 第 15 节）
+        from pearnly_erp_portal.integrations import line_items
+
+        line_items.place(doc, chosen)
     values["line_choices"] = json.dumps(chosen, ensure_ascii=False)
     frappe.db.set_value(chat_intake.DOCTYPE, name, values)
+    if kept:
+        # 「ERP 物料」与账本那边的「物料」是同一行：答一次两份都写（评估 ④，LINE 按行追问同一个函数）
+        from pearnly_erp_portal.integrations import line_items
+
+        doc.line_choices = values["line_choices"]
+        line_items.remember_express_items(doc, sorted(kept))
     return rest
 
 

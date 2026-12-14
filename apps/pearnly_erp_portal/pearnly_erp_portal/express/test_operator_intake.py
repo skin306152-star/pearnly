@@ -450,6 +450,62 @@ class Answers(Base):
                          [("goods", "P-1", True), ("service", None, True)])
         self.assertEqual(chosen["warehouse"], "WH-1")
 
+    def test_an_erp_item_answer_also_settles_the_express_item_of_the_same_line(self):
+        """评估 12-10 第 13 节 ④（答一次两份都写）：「ERP 物料」答了「新建并入库」/「只记账」，同一行账本那边的存货对照记忆一并写上
+        （键同共用写账规则 `choices.item_subject`），之后账本那边不再问同一行；写入计划交来的预选（``remember`` 为假）不记。"""
+        from pearnly_core.express_rules.push import choices as rules
+
+        self.doc = SimpleNamespace(name="LI-1", company="CO-1", party=None, sent_by="buyer@x", direction="purchase",
+                                   result=json.dumps({"supplier_name": "ACME", "supplier_tax_id": "0105555000011",
+                                                      "lines": [{"description": "Paper A4"}, {"description": "Freight"}]}),
+                                   line_choices=json.dumps({"lines": [{"decided": False, "item_type": "goods"},
+                                                                      {"decided": False, "item_type": "goods"}],
+                                                            "warehouse": "WH-1"}))
+        self.enterContext(patch.object(frappe, "get_doc", return_value=self.doc))
+        operator.apply_intake_answers("CO-1", "LI-1", [
+            {"kind": "item", "subject": "erp-intake:LI-1:0", "value": operator.card_new()},
+            {"kind": "item", "subject": "erp-intake:LI-1:1", "value": operator.RECORD_ONLY}])
+        items = [(args[1], args[2], args[3]) for args in self.remembered if args[1] == "item"]
+        self.assertEqual(items, [("item", rules.item_subject("purchase", "0105555000011", "ACME", "Paper A4"), rules.NEW),
+                                 ("item", rules.item_subject("purchase", "0105555000011", "ACME", "Freight"), rules.EXPENSE)])
+        self.remembered.clear()
+        operator.apply_intake_answers("CO-1", "LI-1", [
+            {"kind": "item", "subject": "erp-intake:LI-1:0", "value": operator.card_new(), "remember": False}])
+        self.assertEqual([args for args in self.remembered if args[1] == "item"], [])
+
+    def test_the_express_item_question_of_a_line_still_asked_as_erp_item_waits(self):
+        asked = [{"kind": "item", "subject": "erp-intake:LI-1:0", "label": "Paper  A4"}]
+        express = [{"kind": "item", "subject": "purchase|0105555000011|papera4", "label": "Paper A4"},
+                   {"kind": "item", "subject": "purchase|0105555000011|ink", "label": "Ink"},
+                   {"kind": "account", "subject": "purchase|0105555000011", "label": "ACME"}]
+        self.assertEqual([item["label"] for item in operator.same_line_once(asked, express)], ["Ink", "ACME"])
+
+    def test_a_remembered_warehouse_of_the_stock_lines_is_used_when_none_was_chosen(self):
+        """评估 12-10 第 15 节：入库行都记过同一个仓（同一对方同一品名上次的仓）→ 照用，不再问；有一行没记过 / 各行不同 → 照问。"""
+        from pearnly_erp_portal.integrations import line_items
+
+        doc = SimpleNamespace(name="LI-1", company="CO-1", party=None, direction="purchase",
+                              result=json.dumps({"supplier_name": "ACME", "lines": [{"description": "A"}, {"description": "B"}]}))
+        value = {"lines": [{"item_type": "goods", "decided": True}, {"item_type": "service", "decided": True}], "warehouse": None}
+        with patch("pearnly_erp_portal.products.line_memory.remembered_warehouse", return_value="WH-2"):
+            line_items.place(doc, value)
+        self.assertEqual(value["warehouse"], "WH-2")
+        value = {"lines": [{"item_type": "goods", "decided": True}, {"item_type": "goods", "decided": True}], "warehouse": None}
+        with patch("pearnly_erp_portal.products.line_memory.remembered_warehouse", side_effect=["WH-2", "WH-3"]):
+            line_items.place(doc, value)
+        self.assertIsNone(value["warehouse"])
+
+    def test_a_submitted_stock_line_remembers_its_warehouse_and_a_service_line_does_not(self):
+        from pearnly_erp_portal.products import line_memory
+
+        stored = {}
+        self.db.exists.side_effect = lambda doctype, name: True
+        self.db.set_value.side_effect = lambda doctype, name, values, **kw: stored.update({values["item_name"]: values})
+        line_memory.learn("CO-1", "purchase", "0105555000011", "ACME", [
+            {"description": "Paper A4", "item_type": "goods", "product": "P-1", "warehouse": "WH-2"},
+            {"description": "Freight", "item_type": "service", "warehouse": "WH-2"}], "PE-1")
+        self.assertEqual((stored["Paper A4"]["warehouse"], stored["Freight"]["warehouse"]), ("WH-2", None))
+
     def test_values_not_offered_are_refused(self):
         for answer in ({"kind": "payment", "subject": "erp-intake-pay:purchase|name:ACME", "value": "bitcoin"},
                        {"kind": "item", "subject": "erp-intake:LI-1:0", "value": "P-unknown"},
@@ -606,7 +662,7 @@ class AgreedPlanSettlesTheRecord(Base):
     def setUp(self):
         super().setUp()
         self.record_doc = SimpleNamespace(
-            name="LI-1", direction="purchase", source="cc", is_paid=0, payment_method="",
+            name="LI-1", company="CO-1", party=None, sent_by="buyer@x", direction="purchase", source="cc", is_paid=0, payment_method="",
             line_choices=json.dumps({"lines": [{"item_type": "goods", "product": None, "decided": False, "new": False}],
                                      "warehouse": None}),
             result=json.dumps({"supplier_name": "Digital", "supplier_tax_id": "0105500000001", "doc_date": "2021-06-15",

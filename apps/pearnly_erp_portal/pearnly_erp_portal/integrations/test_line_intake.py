@@ -696,6 +696,13 @@ class LineItems(Base):
         # 出卡时核「写不了、又没得选」的那句原因（`intake.stopped_reason`）用同一份替身判定
         self.enterContext(patch("pearnly_core.write_precheck.api.card", side_effect=self.judge.card))
         self.enterContext(patch.object(line_items, "_prefill", return_value=None))
+        # 答了的行同时写账本那边的存货对照记忆（评估 12-10 ④）：记到这里看，不碰记忆表
+        self.express_items = []
+        self.enterContext(patch("pearnly_erp_portal.express.choices.chosen", return_value=""))
+        self.enterContext(patch("pearnly_erp_portal.express.choices.remember",
+                                side_effect=lambda *args: self.express_items.append(args)))
+        # 记过的仓（`line_memory.remembered_warehouse`，评估 12-10 第 15 节）：这组默认没记过
+        self.enterContext(patch("pearnly_erp_portal.products.line_memory.remembered_warehouse", return_value=None))
         # 按行推荐（`operator.line_choice` 读科目表与行历史）：这组默认没有推荐，要测推荐排第一的用例自己给
         self.enterContext(patch.object(line_items, "_recommended", return_value={}))
         # 出卡前「能写的电脑都关着」那句只对接 Express 的公司判（`intake.writer_reason`）：这组默认没接，要测的那条自己打开
@@ -801,6 +808,10 @@ class LineItems(Base):
                          [("goods", False, True), ("goods", True, True)])
         self.assertEqual(self.replies[-1], [{"card": "LI-1"}])
         self.assertNotIn(self.items.ASKING, self.sessions["U1"]["payload"])
+        # 答一次两份都写（评估 12-10 ④）：「全部新建」的那一行账本那边的存货对照记成「新建」，账本不再问同一行
+        from pearnly_core.express_rules.push import choices as rules
+
+        self.assertEqual([(args[1], args[3]) for args in self.express_items], [("item", rules.NEW)])
 
     def test_one_by_one_with_record_only_and_an_existing_item(self):
         self.add("LI-1", [self.row(), self.row()], warehouse="WH-1")
