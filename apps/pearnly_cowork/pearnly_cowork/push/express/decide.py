@@ -43,9 +43,11 @@ def decide(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional[
     settled = settle(decision["needed"]) if settle is not None and rules_read and not waiting else None
     if settled:
         # 历史很一致：当作这家已记住的科目用（只这一次判断，不写进账套记忆；主档页可见可删）
-        subject = next(item["subject"] for item in decision["needed"] if item.get("kind") == "account")
-        remembered = {**remembered, "account": {**(remembered.get("account") or {}), subject: settled["code"]}}
-        sources = {**sources, "account": {**(sources.get("account") or {}), subject: "express_history"}}
+        # 每一道进项费用科目题（这家对方那一题，或明细里每一行没记过的那几题，12-14 逐行按物料定科目）都用它
+        subjects = [item["subject"] for item in decision["needed"]
+                    if item.get("kind") == "account" and item.get("subject") != choice_rules.REVENUE_SUBJECT]
+        remembered = {**remembered, "account": {**(remembered.get("account") or {}), **dict.fromkeys(subjects, settled["code"])}}
+        sources = {**sources, "account": {**(sources.get("account") or {}), **dict.fromkeys(subjects, "express_history")}}
         trace = {}
         decision = choice_rules.resolve(fields, direction=direction, posting_kind=posting_kind, config=config,
                                         remembered=remembered, account_resolved=account_resolved, fixed=fixed,

@@ -1,7 +1,8 @@
 """费用科目按「对方 × 品名」记（12-10 用户定，评估 ~/pearnly-devtools/评估-直写代录同行判定共用-1210.md 要定 2）：共用写账规则。
 
 不连库、不依赖 Frappe：
-- 读：这一行记过的 > 这家对方记过的 > 问；每条费用行都按行记过时不问，单据科目取第一行的；任务默认（只管自己的票）定了不看按行记的；
+- 读：这一行记过的 > Express 同名非库存品挂的 > 问这一行（这家对方记过的只作预选，12-14 照原生逐行按物料定科目）；
+  没有明细 / 费用车道一行通用明细的票照旧按这家对方记的、没记过按对方问；每条费用行都按行记过时不问，单据科目取第一行的；任务默认（只管自己的票）定了不看按行记的；
   记的科目已不在科目表里当没记过；
 - 映射器：与单据科目不同的行写到行上（直接科目行、总账按行拆）；全都相同时载荷与以前一字不差；
 - 写成后：每条直接科目行实际记的科目 → 按行的归类键（直写、代录同一个回执口径，两产品同调）；只记人定的 / 记过的。
@@ -59,23 +60,50 @@ def _payload(fields, applied):
 
 class ReadTest(unittest.TestCase):
     def test_a_line_remembered_for_this_item_beats_the_party_account(self):
-        out = _resolve(_fields("Freight", "Repair"), {"account": {_party(): FREIGHT, _line("Repair"): REPAIR}})
+        out = _resolve(_fields("Freight", "Repair"), {"account": {_party(): FREIGHT, _line("Freight"): FREIGHT, _line("Repair"): REPAIR}})
         self.assertEqual(out["applied"]["account"], FREIGHT)
-        self.assertEqual(out["applied"]["line_accounts"], {"repair": REPAIR})
+        self.assertEqual(out["applied"]["line_accounts"], {"freight": FREIGHT, "repair": REPAIR})
         self.assertEqual(_accounts_asked(out), [])
 
-    def test_a_line_never_seen_falls_back_to_the_party_account(self):
+    def test_a_line_never_seen_is_asked_once_with_the_party_account_preselected(self):
+        # 原生逐行按物料定科目（12-14 真账统计、用户「第三方 ERP 怎么做我们就怎么做」）：没记过的品名问一次，对方记过的只作预选
         out = _resolve(_fields("Cleaning"), {"account": {_party(): FREIGHT, _line("Repair"): REPAIR}})
-        self.assertEqual((out["applied"]["account"], out["applied"].get("line_accounts")), (FREIGHT, None))
+        self.assertEqual([(row["subject"], row["label"], row["current"]) for row in _accounts_asked(out)],
+                         [(_line("Cleaning"), "Cleaning", FREIGHT)])
+        self.assertNotIn("account", out["applied"])
+
+    def test_each_unseen_line_gets_its_own_question_and_seen_lines_are_kept(self):
+        out = _resolve(_fields("Repair", "Cleaning", "Freight"), {"account": {_line("Repair"): REPAIR}})
+        self.assertEqual([row["subject"] for row in _accounts_asked(out)], [_line("Cleaning"), _line("Freight")])
+        self.assertEqual(out["applied"]["line_accounts"], {"repair": REPAIR})
+
+    def test_answering_each_line_settles_the_ticket(self):
+        memory = {"account": {_line("Repair"): REPAIR, _line("Cleaning"): FREIGHT}}
+        out = _resolve(_fields("Repair", "Cleaning"), memory)
+        self.assertEqual(_accounts_asked(out), [])
+        self.assertEqual(out["applied"]["line_accounts"], {"repair": REPAIR, "cleaning": FREIGHT})
+
+    def test_a_same_name_non_stock_item_settles_the_line_without_a_question(self):
+        config = {**CONFIG, "reported_products": CONFIG["reported_products"] + [
+            {"code": "PN1", "name": "Cleaning", "kind": "non_stock", "account": "53-03"}]}
+        out = choices.resolve(_fields("Cleaning"), direction="purchase", posting_kind="service", config=config,
+                              remembered={"account": {}})
+        self.assertEqual(_accounts_asked(out), [])
+        self.assertEqual(out["applied"]["line_accounts"], {"cleaning": "53-03"})
+
+    def test_a_ticket_without_detail_still_takes_the_party_account(self):
+        fields = {**_fields("Repair"), "items": []}
+        out = _resolve(fields, {"account": {_party(): FREIGHT}})
+        self.assertEqual((out["applied"]["account"], _accounts_asked(out)), (FREIGHT, []))
 
     def test_every_line_remembered_needs_no_question_even_without_a_party_account(self):
         out = _resolve(_fields("Repair", "Freight"), {"account": {_line("Repair"): REPAIR, _line("Freight"): FREIGHT}})
         self.assertEqual(_accounts_asked(out), [])
         self.assertEqual((out["applied"]["account"], out["applied"]["account_from"]), (REPAIR, "remembered"))
 
-    def test_a_line_not_remembered_and_no_party_account_is_still_asked_once_by_party(self):
+    def test_a_line_not_remembered_and_no_party_account_is_asked_by_line(self):
         out = _resolve(_fields("Repair", "Cleaning"), {"account": {_line("Repair"): REPAIR}})
-        self.assertEqual([row["subject"] for row in _accounts_asked(out)], [_party()])
+        self.assertEqual([(row["subject"], row["current"]) for row in _accounts_asked(out)], [(_line("Cleaning"), "")])
         self.assertEqual(out["applied"]["line_accounts"], {"repair": REPAIR})
 
     def test_the_task_default_only_minds_its_own_tickets_and_ignores_line_memory(self):
@@ -84,7 +112,7 @@ class ReadTest(unittest.TestCase):
 
     def test_a_line_account_no_longer_in_the_chart_counts_as_not_remembered(self):
         out = _resolve(_fields("Repair"), {"account": {_line("Repair"): "99-99"}})
-        self.assertEqual([row["subject"] for row in _accounts_asked(out)], [_party()])
+        self.assertEqual([row["subject"] for row in _accounts_asked(out)], [_line("Repair")])
         self.assertNotIn("line_accounts", out["applied"])
 
     def test_an_expense_lane_receipt_does_not_take_its_account_from_line_memory(self):
@@ -103,7 +131,7 @@ class ReadTest(unittest.TestCase):
 class MapperTest(unittest.TestCase):
     def test_a_line_with_its_own_account_is_split_in_the_ledger(self):
         fields = _fields("Freight", "Repair")
-        applied = _resolve(fields, {"account": {_party(): FREIGHT, _line("Repair"): REPAIR}})["applied"]
+        applied = _resolve(fields, {"account": {_party(): FREIGHT, _line("Freight"): FREIGHT, _line("Repair"): REPAIR}})["applied"]
         payload = _payload(fields, applied)
         self.assertEqual([(item["item_mode"], item.get("account")) for item in payload["items"]],
                          [("direct_account", None), ("direct_account", REPAIR)])
@@ -114,7 +142,8 @@ class MapperTest(unittest.TestCase):
     def test_lines_on_the_party_account_leave_the_payload_as_before(self):
         fields = _fields("Freight", "Repair")
         before = _payload(copy.deepcopy(fields), {"account": FREIGHT, "account_from": "remembered"})
-        applied = _resolve(fields, {"account": {_party(): FREIGHT, _line("Repair"): FREIGHT}})["applied"]
+        applied = _resolve(fields, {"account": {_party(): FREIGHT, _line("Freight"): FREIGHT,
+                                                _line("Repair"): FREIGHT}})["applied"]
         self.assertEqual(_payload(fields, applied), before)
 
 
@@ -171,7 +200,7 @@ class CatalogAccountTest(unittest.TestCase):
 class WrittenTest(unittest.TestCase):
     def _written(self, **over):
         fields = _fields("Freight", "Repair")
-        applied = _resolve(fields, {"account": {_party(): FREIGHT, _line("Repair"): REPAIR}})["applied"]
+        applied = _resolve(fields, {"account": {_party(): FREIGHT, _line("Freight"): FREIGHT, _line("Repair"): REPAIR}})["applied"]
         payload = _payload(fields, applied)
         payload.update(over)
         return payload
