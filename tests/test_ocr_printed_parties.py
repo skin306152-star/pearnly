@@ -185,5 +185,72 @@ class ErpRoute(unittest.TestCase):
         self.assertEqual(raw["buyer_branch"], "00000")
 
 
+class CoworkOwnCompany(unittest.TestCase):
+    """Cowork 识别的本公司按这次上传所属的公司（`ocr.execution.own_company`，12-14）：事务所型租户（工作空间税号空或是事务所的）
+    下，客户公司的采购票、销售票照 12-03 的口径判。"""
+    FIRM = "0105500000009"
+
+    def setUp(self):
+        from unittest import mock
+        frappe = types.ModuleType("frappe")
+        frappe.local = types.SimpleNamespace(site="tenant.example.test")
+        self.workspace = {"tax_id": self.FIRM, "display_name": "สำนักงานบัญชี ตัวอย่าง"}
+        frappe.db = types.SimpleNamespace(get_value=lambda doctype, name, fields: (self.workspace["tax_id"],
+                                                                                   self.workspace["display_name"]))
+        frappe.get_hooks = lambda name: ["companies.own_identity"] if name == "cowork_ocr_own_company" else []
+
+        def own_identity(connection, account_set):  # 同 `companies.tasks.own_identity`：账套 → 唯一一家公司主档
+            found = self.owner.get((connection, account_set))
+            if not found:
+                return None
+            row = self.companies[found["company"]]
+            return row["tax_id"], row["legal_name"] or row["title"]
+        frappe.get_attr = lambda path: own_identity
+        self.owner = {("CONN-1", "set-a"): {"company": "C1", "branch": ""}}
+        self.companies = {"C1": {"tax_id": OWN, "legal_name": OWN_NAME, "title": "ตัวอย่าง"}}
+        self.enterContext(mock.patch.dict(sys.modules, {"frappe": frappe}))
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "own_company_under_test", ROOT / "apps/pearnly_cowork/pearnly_cowork/ocr/execution/own_company.py")
+        self.module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.module)
+
+    def batch(self, **fields):
+        return {"workspace": "W", "target_connection": "CONN-1", "target_account_set": "set-a"} | fields
+
+    def test_the_company_of_the_chosen_account_set(self):
+        self.assertEqual(self.module.of(self.batch()), (OWN, OWN_NAME))
+        for firm_tax in ("", self.FIRM):  # 事务所型：工作空间税号空或是事务所的，都不顶替客户公司
+            self.workspace["tax_id"] = firm_tax
+            self.assertEqual(self.module.of(self.batch())[0], OWN)
+
+    def test_company_without_tax_is_not_replaced_by_the_firm(self):
+        self.companies["C1"] = {"tax_id": "", "legal_name": "", "title": "ร้าน ตัวอย่าง"}
+        self.assertEqual(self.module.of(self.batch()), ("", "ร้าน ตัวอย่าง"))
+
+    def test_without_account_set_falls_back_to_the_workspace(self):
+        self.assertEqual(self.module.of(self.batch(target_account_set="")), (self.FIRM, "สำนักงานบัญชี ตัวอย่าง"))
+        self.assertEqual(self.module.of(self.batch(target_account_set="set-x")), (self.FIRM, "สำนักงานบัญชี ตัวอย่าง"))
+        self.workspace["display_name"] = "tenant.example.test"  # 没起名的默认站点名不当公司名
+        self.assertEqual(self.module.of(self.batch(target_connection=""))[1], "")
+
+    def test_the_hook_is_registered_to_the_companies_lookup(self):
+        hooks = (ROOT / "apps/pearnly_cowork/pearnly_cowork/hooks.py").read_text(encoding="utf-8")
+        self.assertIn('cowork_ocr_own_company = ["pearnly_cowork.companies.tasks.own_identity"]', hooks)
+        tasks = (ROOT / "apps/pearnly_cowork/pearnly_cowork/companies/tasks.py").read_text(encoding="utf-8")
+        self.assertIn("def own_identity(connection, account_set_key)", tasks)
+
+    def test_client_company_purchase_and_sales(self):
+        """客户公司采购：票面买方栏没读出税号、本公司税号印在别处 → 补成本公司、判完整税票；销售：卖方即本公司，名称用主档。"""
+        from pearnly_core.tax_documents import claude_kinds, codes
+        own_tax, own_name = self.module.of(self.batch())
+        slip = {"seller_tax": OTHER, "seller_name": "ปั๊ม ตัวอย่าง", "notes": f"เลขผู้เสียภาษีผู้ซื้อ {OWN}", "vat": "7.00",
+                "total": "107.00", "lines": []}
+        self.assertEqual(claude_kinds.document_type("fuel_receipt", slip, own_tax), codes.TAX_INVOICE)
+        self.assertEqual(claude_kinds.document_type("fuel_receipt", slip, self.FIRM), codes.SIMPLIFIED_TAX_INVOICE)  # 改前
+        sale = pp.settle(doc(seller_name="ตัวอย่าง สะกดอีกแบบ"), own_tax, own_name)
+        self.assertEqual(sale["seller_name"], OWN_NAME)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -25,7 +25,7 @@ from pearnly_cowork.history.recognition import persist_batch
 from pearnly_cowork.ocr.engine import run_invoice
 from pearnly_cowork.ocr.engine.config import config_from_environment
 from pearnly_cowork.ocr.engine.fewshot import fewshot_for_text
-from pearnly_cowork.ocr.execution import access, replay, service, settings, store
+from pearnly_cowork.ocr.execution import access, own_company, replay, service, settings, store
 from pearnly_cowork.ocr.feedback import service as feedback
 from pearnly_cowork.ocr.inputs_runtime.source import PageSource
 from pearnly_cowork.ocr.policy import invoice_policy
@@ -116,11 +116,9 @@ def _recognize(doc, frozen, examples, source):
             # 分段读完一段报一次真实页数（与谷歌路线同一个缓存与推送；``pages_reached`` 记的是「到第 N 页时前 N−1 页读完」）
             store.pages_reached(doc.name, done + 1)
 
-        # 本工作空间税号：票上印着本公司做买方时判完整税票（`claude_kinds.with_own_buyer`，用户 12-03）
-        own_tax, own_name = frappe.db.get_value("Cowork Workspace", doc.workspace, ["tax_id", "display_name"]) or ("", "")
-        # 本方名称以主档为准（识别后规整，`printed_parties.settle`，12-14）：工作空间没起名时默认是站点名，那不是公司名，不用
-        own_name = "" if (own_name or "").strip() == frappe.local.site else own_name
-        own_tax = own_tax or ""
+        # 本公司（票上印着本公司做买方判完整税票 `claude_kinds.with_own_buyer`，用户 12-03；本方名称以主档为准 12-14）：
+        # 这次上传所属的公司（推送账套 → 公司主档），没有才用工作空间的（见 `own_company.of`）
+        own_tax, own_name = own_company.of(doc)
         with core_work.step("claude"):
             if source.kind == "document":
                 document = extract_table(read_bytes(source), source.filename)

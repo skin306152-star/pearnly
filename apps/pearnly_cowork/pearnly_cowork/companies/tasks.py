@@ -58,6 +58,16 @@ def company_of(connection, account_set_key) -> dict | None:
     return {"company": names.pop(), "branch": identity.book(adapter, connection, row)["branch"]}
 
 
+def own_identity(connection, account_set_key) -> tuple | None:
+    """这份账套所属公司的 ``(税号, 名称)``（法定名称，没有用显示名）：识别时判「本公司」用（钩子 ``cowork_ocr_own_company``，
+    `ocr.execution.own_company`，12-14）。归不到唯一一家回 None。"""
+    found = company_of(connection, account_set_key)
+    if not found:
+        return None
+    row = service.get(found["company"])
+    return str(row.get("tax_id") or ""), str(row.get("legal_name") or row.get("title") or "")
+
+
 def books_of(company, connection, day=None, branch="", *, remembered=True) -> list | None:
     """这家公司在这条连接上的账套（`identity.book` 的样子，新年度在前）；``day``（`YYYY-MM-DD`）给了只留覆盖那天的，
     ``branch`` 给了按分店筛。覆盖那天的有多份同期时按这家公司选过的现用账套只留那份（``remembered``；列「可换的账套」时
