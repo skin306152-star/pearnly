@@ -3456,6 +3456,8 @@ class LinkProducts(PushModule):
     def test_the_new_local_product_takes_the_code_the_computer_made(self):
         self.assertEqual(self.link([{"seq": 1, "name": "ค่าขนส่ง", "code": "5330-02"},
                                     {"seq": 2, "name": "น้ำแข็งก้อน", "code": "ST-0099"}]), ("CO-1", "ST-0099"))
+        # 电脑按库存行建的存货：码与「是库存品」一起挂，下一张单照旧是库存行（12-14 拼车 C2-P2：只挂码时第二张被当成费用品问科目）
+        self.assertEqual(self.products["PRD-1"].get("express_stock"), 1)
 
     def test_a_product_used_elsewhere_or_a_code_already_mapped_stays_as_it_is(self):
         self.lines["L9"] = {"name": "L9", "parent": "PUR-2", "parenttype": "Purchase Document", "idx": 1,
