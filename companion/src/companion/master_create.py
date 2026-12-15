@@ -684,10 +684,11 @@ def _valid_tax(value) -> bool:
 
 
 def _other_tax(printed, master) -> bool:
-    """票面与这一档的税号都有效又不同 = 另一家（12-15 主会话批：这种不按名称配；写单时随后落进疑似重复转人工——同名一定算疑似重复，
+    """票面税号有效、这一档的税号 13 位又不同 = 另一家（12-15 主会话批：这种不按名称配；写单时随后落进疑似重复转人工——同名一定算疑似重复，
     由人选已有档或确认新建。以前同名就配上，「以主档为准」之后会把别家的税号写进税表）。任一方没有 / 无效照旧可按名称配。"""
     digits = lambda v: "".join(ch for ch in str(v or "") if ch.isdigit())  # noqa: E731
-    return _valid_tax(printed) and _valid_tax(master) and digits(printed) != digits(master)
+    # 档上的税号只看是不是 13 位（同服务端 ``choices.same_entity_possible``：票面校验位对、档上 13 位且不同 = 别家）
+    return _valid_tax(printed) and len(digits(master)) == 13 and digits(printed) != digits(master)
 
 
 def _find_suspected_dup(
