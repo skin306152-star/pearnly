@@ -195,14 +195,52 @@ def set_members(name, all_members=None, users=None):
     if (not isinstance(wanted, list) or len(wanted) > 200 or len(wanted) != len(set(wanted))
             or any(not isinstance(u, str) or not u or len(u) > 140 for u in wanted) or (not flag and not wanted)):
         _error("connection.config_invalid")
+    _apply_members(doc, flag, wanted)
+    return _dto(doc)
+
+
+def _apply_members(doc, flag, wanted) -> bool:
+    """「全所可用」开关与使用名单的唯一写入处（设置里的 :func:`set_members` 与团队页的 :func:`set_user_connections` 共用）：
+    与现值相同不写；新加的人逐个核（`access.require_assignee`）；只改这两个字段，不升 ``record_revision``。写了回真。"""
+    current = model.parse(doc.allowed_users, [])
     if (flag, sorted(wanted)) == (int(doc.get("all_members") or 0), sorted(current)):
-        return _dto(doc)
+        return False
     for user in wanted:
         if user not in current:
             access.require_assignee(user, doc.workspace, doc.client or None)
     doc.update({"all_members": flag, "allowed_users": model.dumps(sorted(wanted))})
     access.write(doc)
-    return _dto(doc)
+    return True
+
+
+TEAM_LIST_MAX = 200  # 团队页「连接」勾选最多列这么多条（本租户的连接，一家事务所远少于此）
+
+
+def team_rows() -> list:
+    """团队页「连接」勾选能列的连接（用户 12-15 第 4 步）：按名单用的连接——没开「全所可用」的 Express 池与 MR.ERP 连接。
+    开了全所可用的本来谁都能用，不出现在勾选里。``[{name, label, adapter, enabled, users}]``，按显示名排。只读、不加锁。"""
+    rows = frappe.get_all(CONNECTION, fields=["name", "label", "adapter", "enabled", "all_members", "allowed_users"],  # bounded: 本租户的连接，最多 TEAM_LIST_MAX
+                          order_by="label asc, name asc", limit_page_length=TEAM_LIST_MAX)
+    return [{"name": row.name, "label": row.label or row.name, "adapter": row.adapter, "enabled": bool(row.enabled),
+             "users": model.parse(row.allowed_users, [])}
+            for row in rows if not (row.adapter == "express" and int(row.all_members or 0))]
+
+
+def set_user_connections(user, wanted, allowed) -> None:
+    """团队页「连接」（用户 12-15 第 4 步）：把 ``user`` 放进 / 移出各连接的使用名单。只动 ``allowed``（授予者能发的连接）里的，
+    范围外的原样（存量保留）；写入走 :func:`_apply_members`（同设置里的名单）。权限（能管这个人、``wanted`` 在范围内）由调用方
+    `team.service` 按共用判据 `desk.team_policy` 核过。勾掉以后某条连接的名单空了（谁都用不了）同设置里一样拒绝。"""
+    wanted, allowed = set(wanted or ()), set(allowed or ())
+    for row in team_rows():
+        if row["name"] not in allowed:
+            continue
+        doc = _read(CONNECTION, row["name"])
+        current = set(model.parse(doc.allowed_users, []))
+        users = (current | {user}) if row["name"] in wanted else (current - {user})
+        flag = int(doc.get("all_members") or 0)
+        if not flag and not users:
+            _error("connection.config_invalid")
+        _apply_members(doc, flag, sorted(users))
 
 
 def member_choices(name):
