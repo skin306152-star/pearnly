@@ -13,6 +13,8 @@ ADMIN_ROLE = "Cowork Admin"
 BASE_ROLE = "Desk User"
 LINE_ROLE = "Cowork LINE"
 PROFILE_ROLE = "Cowork Profile"
+# 管理员（用户 12-15 三层：主账号 → 管理员 → 员工）：进团队管理、给人发自己有的功能与连接；只有主账号能发 / 摘（`team.policy`）
+TEAM_ROLE = "Cowork Team"
 
 # 键 → (功能码, 角色, 页面路由)。功能码为 None 的不看开通（没有可售卖的功能码）。
 CATALOG = {
@@ -25,13 +27,14 @@ CATALOG = {
     "stocktake": ("stocktake", "Cowork Stocktake", "pearnly-stocktake"),
     "work": (None, "Cowork Work", "pearnly-work"),
     "profile": (None, PROFILE_ROLE, "user"),
+    "team": (None, TEAM_ROLE, "pearnly-team"),
 }
 # LINE 不是页面，是个人信息里那一块的开关；排在个人信息后面。
 LINE_ENTRY = (None, LINE_ROLE, None)
 
 # 站点上要由本 App 自己确保存在的角色：业务那几项的角色随各自 DocType 的权限行生成，
 # 这几个没有 DocType 挂着，需要 `team.setup.sync_roles` 建。
-OWN_ROLES = ("Cowork Work", PROFILE_ROLE, LINE_ROLE)
+OWN_ROLES = ("Cowork Work", PROFILE_ROLE, LINE_ROLE, TEAM_ROLE)
 
 
 def roles() -> tuple:

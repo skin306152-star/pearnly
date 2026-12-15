@@ -12,19 +12,22 @@ def _roles(value):
 
 @frappe.whitelist()
 def api_list_members():
-    return {"members": service.list_members(), "roles": service.role_catalog()}
+    sc = service.require_manage()
+    return {"members": service.list_members(sc), "roles": service.role_catalog(sc),
+            "connections": service.connection_catalog(sc)}
 
 
 @frappe.whitelist(methods=["POST"])
 @do_not_record
-def api_add_member(username="", email="", roles=None, password=None, first_name="", last_name=""):
+def api_add_member(username="", email="", roles=None, password=None, first_name="", last_name="", connections=None):
     return service.add_member(username=username, email=email, roles=_roles(roles), password=password,
-                              first_name=first_name, last_name=last_name)
+                              first_name=first_name, last_name=last_name, connections=_roles(connections))
 
 
 @frappe.whitelist(methods=["POST"])
-def api_set_member_roles(email=None, roles=None, first_name=None, last_name=None):
-    return service.set_member_roles(email, roles=_roles(roles), first_name=first_name, last_name=last_name)
+def api_set_member_roles(email=None, roles=None, first_name=None, last_name=None, connections=None):
+    return service.set_member_roles(email, roles=_roles(roles), first_name=first_name, last_name=last_name,
+                                    connections=_roles(connections))
 
 
 @frappe.whitelist(methods=["POST"])

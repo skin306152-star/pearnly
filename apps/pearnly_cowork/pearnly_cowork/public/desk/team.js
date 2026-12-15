@@ -17,7 +17,7 @@
 		const field = (fieldname, label, fieldtype = "Data", options = {}) =>
 			({ fieldname, label, fieldtype, ...options });
 		const root = "pearnly-team";
-		let data = { members: [], roles: [] }, list, term = "", carry = null;
+		let data = { members: [], roles: [], connections: [] }, list, term = "", carry = null;
 
 		const role_label = name => (data.roles.find(role => role.name === name) || {}).label || name;
 		const rows_now = () => data.members.filter(row => !term
@@ -89,14 +89,17 @@
 			data = await p.call(api + "api_list_members");
 			data.members = data.members || [];
 			data.roles = data.roles || [];
+			data.connections = data.connections || [];
 		}
 
 		// ── 添加用户 / 改功能权限 ────────────────────────────────────────────────
 		// 功能按服务端给的分组画成原生 MultiCheck，组名那一格是全选 / 全不选（同 ERP）。
-		const permission_groups = () => [...new Set(data.roles.map(role => role.group))];
+		// 对话框只画当前操作人能发的（`grantable`，用户 12-15：管理员只能发自己有的、发不了团队管理）；锁定的行照全部画。
+		let offered = data.roles;
+		const permission_groups = () => [...new Set(offered.map(role => role.group))];
 		function roles_fields(default_roles = [], get_dialog) {
 			return permission_groups().flatMap((group, index) => {
-				const rows = data.roles.filter(role => role.group === group);
+				const rows = offered.filter(role => role.group === group);
 				const update_parent = () => {
 					const fields = get_dialog()?.fields_dict;
 					if (!fields) return;
@@ -123,9 +126,14 @@
 
 		function editor(row, full_page = false, initial = {}) {
 			const is_new = !row;
-			// 管理员本人：全部功能都有，只看不改（全勾、灰色）。
+			// 主账号本人：全部功能都有，只看不改（全勾、灰色）。管理员看自己那行也只看不改，按真实授权显示（用户 12-15）。
 			const locked = !is_new && row.locked;
-			const shown_roles = locked ? data.roles.map(role => role.name) : row?.roles || [];
+			const everything = locked && row.is_admin;
+			offered = locked ? data.roles : data.roles.filter(role => role.grantable !== false);
+			const shown_roles = everything ? data.roles.map(role => role.name) : row?.roles || [];
+			// 连接（用户 12-15 第 4 步）：各连接的使用名单；只画当前操作人能发的，开了「全所可用」的不在这里
+			const links = locked ? data.connections : data.connections.filter(item => item.grantable !== false);
+			const shown_links = everything ? data.connections.map(item => item.value) : row?.connections || [];
 			let dialog;
 			const fields = [
 				// 两栏成行（用户 10-31）：名 | 姓，用户名 | 初始密码（编辑时是 用户名 | 邮箱），邮箱在下。
@@ -145,6 +153,10 @@
 				// 新建时邮箱单独一行：补一栏空的，宽度与上面两行的左栏一样（同 `p.field_grid` 的做法）
 				...(is_new ? [{ fieldtype: "Column Break" }] : []),
 				...roles_fields(shown_roles, () => dialog),
+				...(links.length ? [{ fieldtype: "Section Break", label: __("Connection") },
+					{ fieldname: "connections", fieldtype: "MultiCheck", columns: 2, sort_options: false,
+						options: links.map(item => ({ label: item.label, value: item.value,
+							checked: shown_links.includes(item.value) })) }] : []),
 			];
 			for (const item of fields) {
 				if (!Object.hasOwn(initial, item.fieldname)) continue;
@@ -157,13 +169,15 @@
 			const label = is_new ? t("cowork.team.new") : __("Save");
 			const save = async values => {
 				const roles = permission_groups().flatMap((_group, i) => values["roles_" + i] || []);
+				const connections = links.length ? { connections: values.connections || [] } : {};
 				if (is_new) {
 					await p.call(api + "api_add_member", { username: values.username, email: values.email,
-						first_name: values.first_name, last_name: values.last_name || "", password: values.password, roles }, "POST");
+						first_name: values.first_name, last_name: values.last_name || "", password: values.password, roles,
+						...connections }, "POST");
 					p.success(t("cowork.team.notice.added", values.username), "click");
 				} else {
 					await p.call(api + "api_set_member_roles", { email: row.email, roles,
-						first_name: values.first_name, last_name: values.last_name || "" }, "POST");
+						first_name: values.first_name, last_name: values.last_name || "", ...connections }, "POST");
 					p.success(t("cowork.team.notice.saved"), "click");
 				}
 				if (full_page) return frappe.set_route(root);
@@ -203,7 +217,7 @@
 				children.$wrapper.addClass("ml-3 mb-0");
 				children.$checkbox_area.addClass("py-0");
 				const count = children.get_value().length;
-				parent.$input.prop("indeterminate", count > 0 && count < data.roles.filter(role => role.group === group).length);
+				parent.$input.prop("indeterminate", count > 0 && count < offered.filter(role => role.group === group).length);
 			});
 			if (locked) {
 				const $root = dialog.$wrapper || $(dialog.wrapper);

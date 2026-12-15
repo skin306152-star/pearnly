@@ -531,7 +531,7 @@ pearnly_navigation = [{'product': 'cowork',
   # 团队管理勾选框的分组：业务功能一组，个人信息 + LINE 一组（与 ERP「用户菜单」同一口径）。
   'permission_groups': [('General', ['pearnly-intake', 'pearnly-recon-bank', 'pearnly-recon-income', 'pearnly-recon-vat',
                                      'pearnly-stocktake', 'pearnly-work']),
-                        ('User Settings', ['user'])],
+                        ('User Settings', ['user', 'pearnly-team'])],
   'pages': [('nav.home', 'pearnly-home', 'house', None),
             ('nav.intake', 'pearnly-intake', 'scan', 'intake'),
             # 对账中心拆成三个侧栏入口（用户 2026-09-26）；团队管理里也是三个可单独勾选的角色（2026-09-27）。
@@ -549,8 +549,8 @@ pearnly_navigation = [{'product': 'cowork',
                   'pearnly-recon-vat': {'any_role': ['Cowork VAT Check', 'Cowork Admin']},
                   'pearnly-stocktake': {'any_role': ['Cowork Stocktake', 'Cowork Admin']},
                   'pearnly-work': {'any_role': ['Cowork Work', 'Cowork Admin']},
-                  # 能管本产品用户的是产品管理员（判据在 `team.service.require_admin`）。
-                  'pearnly-team': {'any_role': ['Cowork Admin']},
+                  # 能管本产品用户的是主账号（产品管理员）与管理员（「团队管理」，用户 12-15）；判据在 `team.service.require_manage`
+                  'pearnly-team': {'any_role': ['Cowork Team', 'Cowork Admin']},
                   # 个人信息：勾了「个人信息」或「LINE」的人都进得去（LINE 在个人信息里绑）。
                   'user': {'any_role': ['Cowork Profile', 'Cowork LINE', 'Cowork Admin']}},
   'user_menu': ['pearnly-team'],

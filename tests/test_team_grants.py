@@ -107,6 +107,39 @@ class ErpTeamUsesTheSharedJudgment(unittest.TestCase):
         self.assertNotIn("count < data.roles.filter(", source)
 
 
+class CoworkThreeTiers(unittest.TestCase):
+    """第 4 步（用户 12-15）：Cowork 三层——「团队管理」角色、团队页放开给它、对话框按能发的画、连接一维经同一判据。"""
+
+    def test_team_role_is_declared_once_and_opens_the_team_page(self):
+        cowork = ROOT / "apps/pearnly_cowork/pearnly_cowork"
+        menu = (cowork / "access/menu.py").read_text(encoding="utf-8")
+        self.assertIn('TEAM_ROLE = "Cowork Team"', menu)
+        self.assertIn('"team": (None, TEAM_ROLE, "pearnly-team")', menu)
+        self.assertIn("TEAM_ROLE)", menu.split("OWN_ROLES = ")[1].splitlines()[0])
+        hooks = (cowork / "hooks.py").read_text(encoding="utf-8")
+        self.assertIn("'pearnly-team': {'any_role': ['Cowork Team', 'Cowork Admin']}", hooks)
+        self.assertIn("('User Settings', ['user', 'pearnly-team'])", hooks)
+
+    def test_policy_reserves_team_and_counts_connections(self):
+        policy = (ROOT / "apps/pearnly_cowork/pearnly_cowork/team/policy.py").read_text(encoding="utf-8")
+        self.assertIn('"manager_roles": (menu.TEAM_ROLE,)', policy)
+        self.assertIn('"reserved": {"roles": (menu.TEAM_ROLE,)}', policy)
+        self.assertIn('"connections": tuple(row["name"] for row in connections.team_rows())', policy)
+        service = (ROOT / "apps/pearnly_cowork/pearnly_cowork/team/service.py").read_text(encoding="utf-8")
+        self.assertIn("team_policy.manages(", service)
+        self.assertIn("grants.merge(", service)
+        self.assertNotIn("require_admin()", service)
+        # 连接名单只经连接域一处写（设置里的名单同一个函数）
+        connections = (ROOT / "apps/pearnly_cowork/pearnly_cowork/connections/service.py").read_text(encoding="utf-8")
+        self.assertEqual(connections.count("_apply_members(doc, flag, "), 3)  # 定义一处 + 设置名单、团队页各调一次
+
+    def test_dialog_only_draws_what_the_operator_can_grant(self):
+        source = (ROOT / "apps/pearnly_cowork/pearnly_cowork/public/desk/team.js").read_text(encoding="utf-8")
+        self.assertIn("role.grantable !== false", source)
+        self.assertIn("item.grantable !== false", source)
+        self.assertIn("locked && row.is_admin", source)
+
+
 ALLOWED = {"roles": ("ERP Menu purchase", "ERP LINE"), "companies": ("A",)}
 
 
