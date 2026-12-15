@@ -74,7 +74,7 @@ Account Set Path,账套路径
 Account code,科目代码
 Account set,账套
 Account signed in elsewhere,账号已在别处登录
-Accrual basis,权责制
+Accrual basis,权责发生制
 Ack Digest,回执摘要
 Action,操作
 Active,正常
@@ -2418,7 +2418,7 @@ connection.stock_acc_group_invalid,此账套不能选择该存货科目组。
 connection.url_invalid,ERP 连接地址无效或不允许访问。
 contact record,对方档案
 cowork.choice.account,费用科目
-cowork.choice.accrual,权责制
+cowork.choice.accrual,权责发生制
 cowork.choice.cash,现购
 cowork.choice.cash_basis,收付实现制
 cowork.choice.claim,抵扣进项税
