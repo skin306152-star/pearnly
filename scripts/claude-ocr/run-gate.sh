@@ -10,7 +10,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 oracle=(ssh -i "$HOME/.ssh/oracle_free" -o BatchMode=yes -o ConnectTimeout=15 ubuntu@213.35.126.34)
 # 不走生产 claude-ocr 服务（12-15，eval_guard.py）：不是回放就必须给评测密钥文件，在同步代码、连甲骨文之前就拒绝
 case " $* " in
-  *" --replay "*) ;;
+  *" --replay "*|*" --replay="*) ;;
   *) [[ -n "${GATE_DIRECT_KEY_FILE:-}" ]] || { printf '%s\n' \
        "refused: GATE_DIRECT_KEY_FILE is not set and this is not a replay -- without it the run would read through the production claude-ocr service, which evaluations never do (12-14: 5.19 USD)." \
        "  - to replay recorded readings (no model calls): add --replay <dir>" \
@@ -29,7 +29,7 @@ set -euo pipefail
 umask 077
 env=\$(mktemp)
 trap 'rm -f \$env' EXIT
-if [[ "$args" == *" --replay "* ]]; then
+if [[ "$args" == *" --replay "* || "$args" == *" --replay="* ]]; then
   # 回放不调模型：不带任何密钥与服务地址（gate.py 也会拿掉；12-14 误经 claude-ocr 服务真读 549 份）
   : > \$env
 elif [[ -n "${GATE_DIRECT_KEY_FILE:-}" ]]; then

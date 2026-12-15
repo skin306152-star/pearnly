@@ -55,7 +55,13 @@ class EvalGuard(unittest.TestCase):
         self.assertIn("GATE_DIRECT_KEY_FILE is not set", done.stderr)
         self.assertIn("--replay", done.stderr)
         self.assertIn("run-gate.sh invoices --set test --cap 1", done.stderr)  # 给出原样参数的正确跑法
+        # 回放两种写法（--replay DIR / --replay=DIR）都不要求密钥：不在同步前拒绝（这里只看本地那段的判断，不真连甲骨文）
         sh = (ROOT / "scripts/claude-ocr/run-gate.sh").read_text(encoding="utf-8")
+        head = sh[:sh.index("[[ -n \"${GATE_SKIP_SYNC")]
+        for form in (["--replay", "/runs/r"], ["--replay=/runs/r"]):
+            probe = subprocess.run(["bash", "-c", head.split("set -euo pipefail", 1)[1] + "\necho PASSED", "run-gate.sh",
+                                    "invoices", "--set", "test", *form], env=env, capture_output=True, text=True, timeout=30)
+            self.assertIn("PASSED", probe.stdout, (form, probe.stderr))
         self.assertNotIn("PEARNLY_CLAUDE_OCR_URL=", sh)
         self.assertIn("scripts/claude-ocr/eval_guard.py", sh)  # 随 gate.py 一起同步到甲骨文
 
