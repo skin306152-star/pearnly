@@ -447,6 +447,31 @@ class FrozenTarget(unittest.TestCase):
         self.assertIsNone(reserved)
         self.assertEqual(self.result["name"], "CWP-2")
 
+    def test_the_replay_chain_never_loops(self):
+        # 12-15（闸门里 test_cowork_push_fixed 跑了 16 分钟、内存无界）：派生号查回同一条、或一直走不通，都不能无限重准备
+        intent = {"request_intent": self._intent()}
+        same = {"name": "CWP-1", "status": "cancelled", "frozen_target": intent}
+        with self.assertRaises(Exception) as raised:
+            self.prepare(replays={"req-1": (same, True), "req-1>CWP-1": (same, True)})
+        self.assertIn("push.request_conflict", str(raised.exception))
+        self.assertEqual(self.retired, ["CWP-1"])
+        chain = {"req-1": ({"name": "CWP-0", "status": "cancelled", "frozen_target": intent}, True)}
+        key = "req-1"
+        for i in range(30):   # 一直走不通的长链：到上限就停
+            key = f"{key}>CWP-{i}"
+            chain[key] = ({"name": f"CWP-{i + 1}", "status": "cancelled", "frozen_target": intent}, True)
+        with self.assertRaises(Exception) as raised:
+            self.prepare(replays=chain)
+        self.assertIn("push.request_conflict", str(raised.exception))
+        self.assertLessEqual(len(self.retired), 21)
+
+    def test_only_an_explicit_true_retires(self):
+        # 替身（MagicMock）回的真值不算：只有 retire_replayed 明确回 True 才换号
+        live = {"name": "CWP-LIVE", "status": "pending", "frozen_target": {"request_intent": self._intent()}}
+        reserved, _ = self.prepare(replays={"req-1": (live, "yes")})
+        self.assertIsNone(reserved)
+        self.assertEqual(self.looked, ["req-1"])
+
     def test_a_replay_with_another_intent_is_still_a_conflict_and_never_retired(self):
         other = {"name": "CWP-X", "status": "prepared", "frozen_target": {"request_intent": {**self._intent(), "posting_kind": "stock"}}}
         with self.assertRaises(Exception) as raised:

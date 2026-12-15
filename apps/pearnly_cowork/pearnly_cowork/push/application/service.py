@@ -111,6 +111,11 @@ def _touched(doc) -> bool:
                 or getattr(doc, "last_push_record", None))
 
 
+# 同一请求号沿派生号最多往下找几跳（12-15 b）：每跳是人对同一张票同一意图又点了一次、而上一份准备没交出去就走不通（例：一直没有能写的电脑）；
+# 20 次之后照旧报请求冲突，不让一次调用无界地找下去
+REPLAY_HOPS = 20
+
+
 def prepare(history, connection, request_key, expected_history_version, expected_connection_revision,
             account_set_key=None, catalog_request_id=None, catalog_revision=None, posting_kind=None,
             *, confirm_duplicate=False, fixed=None, route_device="", automation=None, operator=None,
@@ -145,12 +150,19 @@ def prepare(history, connection, request_key, expected_history_version, expected
     if posting_kind not in (None, "", "service", "stock"):
         frappe.throw(_("push.posting_kind_invalid"))
     previous = ledger.lookup_request(context, request_key)
+    retired = set()
     while previous and (previous.get("frozen_target") or {}).get("request_intent") == intent \
-            and ledger.retire_replayed(context, previous["name"]):
+            and ledger.retire_replayed(context, previous["name"]) is True:
         # 回放出来的是没交出去、已经走不通的旧准备（确认失败后留下或撤掉的，12-15 b）：换派生号当场重新准备，
-        # 用户点原按钮就闭环，不重填；交出去过的照旧回放，不会写两次
+        # 用户点原按钮就闭环，不重填；交出去过的照旧回放，不会写两次。这一次调用只沿派生号往下找、最后只准备一份；
+        # 链有界（同一条不走第二次、最多 REPLAY_HOPS 跳），到头仍走不通就照旧报请求冲突，绝不循环
+        retired.add(previous["name"])
+        if len(retired) > REPLAY_HOPS:
+            frappe.throw(_("push.request_conflict"))
         request_key = ledger.successor_key(request_key, previous["name"])
         previous = ledger.lookup_request(context, request_key)
+        if previous and previous.get("name") in retired:
+            frappe.throw(_("push.request_conflict"))
     if previous:
         if (previous.get("frozen_target") or {}).get("request_intent") != intent:
             frappe.throw(_("push.request_conflict"))
