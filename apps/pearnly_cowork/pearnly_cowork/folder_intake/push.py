@@ -291,8 +291,9 @@ def _mrerp_window(history, rule, going):
 
     if automation_rules.first_month(task_since(rule), _today()):
         return None
+    # 加锁读：冻结进提议的票面按别人刚提交的值（同 `push_state.retarget`，11-28 B ③）
     fields = frappe.db.get_value(HISTORY, history, ["invoice_date", "invoice_no", "seller_tax", "buyer_tax",
-                                                    "total_amount"], as_dict=True) or {}
+                                                    "total_amount"], as_dict=True, for_update=True) or {}
     sales = getattr(rule, "direction", None) == "sales"
     at = datetime.now(timezone.utc).replace(microsecond=0, tzinfo=None)  # 同 `application.assess` 的判定时刻
     proposal = automation_rules.proposal(

@@ -857,7 +857,7 @@ def _folder_push(judged, adapter="express", *, created=dt.datetime(2026, 10, 20,
     class Error(Exception):
         pass
 
-    def get_value(doctype, name, wanted=None, as_dict=False):
+    def get_value(doctype, name, wanted=None, as_dict=False, for_update=False):
         if doctype == "Cowork OCR History":
             if "invoice_no" in (wanted or ()):
                 return dict(fields or {})
