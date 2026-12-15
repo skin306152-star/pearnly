@@ -30,7 +30,11 @@ for app in ("pearnly_core", "pearnly_cowork"):
 
 HOOKS, LOGGED, CACHE = {}, [], {}
 frappe = types.ModuleType("frappe")
-frappe._ = lambda text: text
+# 词条键按真表翻（翻不出的原样回，同 Frappe）；英文原句照旧原样
+KEYS = {"cowork.readback.account_missing": "This account set is not on this connection.",
+        "operator.report.reason.account_busy": "Account set in use",
+        "operator.report.reason.account_set_unavailable": "Account set unavailable"}
+frappe._ = lambda text: KEYS.get(text, text)
 frappe.get_hooks = lambda name: HOOKS.get(name, [])
 
 
@@ -355,7 +359,25 @@ class Result(Base):
     def test_a_failed_readback_gives_its_reason(self):
         STATE["status"] = {"readback": NAME, "status": "failed", "code": "cowork.readback.account_missing"}
         found = guide.result({**self.CTX, "done": {"readback": NAME, "status": "reading"}}, "")
-        self.assertEqual(found, {"status": "failed", "reason_text": "cowork.readback.account_missing"})
+        self.assertEqual(found, {"status": "failed", "reason_text": "This account set is not on this connection."})
+
+    def test_a_busy_account_set_waits_with_the_existing_reason_not_its_code(self):
+        STATE["status"] = {"readback": NAME, "status": "failed", "code": "account_busy"}
+        found = guide.result({**self.CTX, "done": {"readback": NAME, "status": "reading"}}, "")
+        self.assertEqual(found, {"status": "waiting", "wait": False, "reason_text": "Account set in use"})
+
+    def test_computer_codes_map_to_existing_reasons_and_unknown_codes_stay_off_the_card(self):
+        for code, reason in (("account_unreachable", "Account set unavailable"),
+                             ("account_unreadable", "Account set unavailable"),
+                             ("account_tables_missing", "Account set unavailable"),
+                             ("account_not_allowed", "None of your computers with CC Desktop can open this account set")):
+            STATE["status"] = {"readback": NAME, "status": "failed", "code": code}
+            found = guide.result({**self.CTX, "done": {"readback": NAME, "status": "reading"}}, "")
+            self.assertEqual(found, {"status": "failed", "reason_text": reason}, code)
+        for code in ("params_invalid", "too_large", "request_missing", "expired", "failed", ""):
+            STATE["status"] = {"readback": NAME, "status": "failed", "code": code}
+            found = guide.result({**self.CTX, "done": {"readback": NAME, "status": "reading"}}, "")
+            self.assertEqual(found, {"status": "failed"}, code)
 
 
 if __name__ == "__main__":

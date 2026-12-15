@@ -7,18 +7,35 @@
 // 按钮文字的规则：次按钮 = 取消 / 跳过 / 拒绝，主按钮 = 下一步 / 提交 / 写入 / 允许；一张卡最多一个主按钮。
 // 提问（问卷版式，ask-card.tsx 的 AskCard）是同一族：头是题目栏 + 翻页，脚是同样两档卡片按钮靠右。新卡只能用这两个，不自造。
 
-import type { FC, ReactNode } from "react";
+import { type FC, type ReactNode, useEffect, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 
-export type FrameButton = { slot: string; label: string; primary?: boolean; disabled?: boolean; onClick: () => void };
+/** ``pending``：点了这个按钮、卡片还在等回包时，脚上一行转圈 + 这句（写入的「录入中」，12-15：点「写入」后十来秒卡上没动静） */
+export type FrameButton = { slot: string; label: string; primary?: boolean; disabled?: boolean; pending?: string; onClick: () => void };
+
+/** 脚上等回包那一行的字：卡片在忙、且忙是点了带 ``pending`` 的那个按钮起的才出；别的（拒绝、改格、轮询）不出。 */
+export const pendingText = (buttons: readonly FrameButton[], pressed: string | null, busy?: boolean): string | undefined =>
+  busy && pressed ? buttons.find((b) => b.slot === pressed)?.pending : undefined;
 
 /** 卡片脚：出错一行 + 靠右按钮（次在左、主在右；按给的顺序画，主按钮放最后）。 */
 export const CardFoot: FC<{ buttons: readonly FrameButton[]; failure?: string; busy?: boolean }> = ({ buttons, failure, busy }) => {
+  const [pressed, setPressed] = useState<string | null>(null);
+  useEffect(() => {
+    if (!busy) setPressed(null);
+  }, [busy]);
   if (!buttons.length && !failure) return null;
   const ordered = [...buttons.filter((b) => !b.primary), ...buttons.filter((b) => b.primary)];
+  const pending = pendingText(buttons, pressed, busy);
   return (
     <div className="cc-ask-foot" data-slot="cc-card-foot">
+      {pending ? (
+        <div className="cc-op-line" data-slot="cc-card-pending">
+          <Spinner />
+          <span className="min-w-0 flex-1">{pending}</span>
+        </div>
+      ) : null}
       {failure ? (
         <Alert variant="destructive" data-slot="cc-ask-failure">
           <AlertDescription className="line-clamp-(--cc-alert-lines)">{failure}</AlertDescription>
@@ -28,7 +45,10 @@ export const CardFoot: FC<{ buttons: readonly FrameButton[]; failure?: string; b
         <div className="cc-card-actions">
           {ordered.map((button) => (
             <Button key={button.slot} type="button" size="xs" variant={button.primary ? "default" : "secondary"} data-slot={button.slot}
-              disabled={busy || button.disabled} onClick={button.onClick}>
+              disabled={busy || button.disabled} onClick={() => {
+                setPressed(button.slot);
+                button.onClick();
+              }}>
               {button.label}
             </Button>
           ))}

@@ -331,7 +331,8 @@
 	 * 再用原生弹窗一次选齐；选好存下返回 true，关掉弹窗返回 false（这份账套的票这次先不推）。
 	 * 读不到菜单不在这里拦（推送时服务端会核对并说明原因）。
 	 */
-	async function mrerp_menu_ready(connection, account_set_key, direction) {
+	/** ``asking``（可选）：真要弹窗前调一次（整批提交时由调用方先撤下遮罩；不用问就不撤，遮罩不闪）。 */
+	async function mrerp_menu_ready(connection, account_set_key, direction, {asking} = {}) {
 		const any_needed = view => mrerp_menu_needed(view, direction).length || mrerp_default_needed(view, direction).length;
 		let view = await mrerp_menu(connection, account_set_key);
 		if (!any_needed(view)) return true;
@@ -341,6 +342,7 @@
 		const defaults = mrerp_default_needed(view, direction);
 		if (!needed.length && !defaults.length) return true;
 		const option_label = option => [option.code, option.name].filter(Boolean).join(" · ");
+		asking?.();
 		return new Promise(resolve => {
 			const d = p.dialog(__(defaults.length ? "intake.mrerpDefault.title" : "intake.mrerpMenu.title"), [
 				...needed.map(kind => ({fieldtype: "Select", fieldname: kind,
@@ -412,7 +414,8 @@
 	// 这份账套的科目表还没读到（服务端已请电脑读，`view.wait`）：一般十几秒读完，等一会儿再问；还没读到就照实说、这次先不推。
 	const MASTERS_WAIT = {every_ms: 3000, give_up_ms: 45000};
 
-	async function express_choices_ready(connection, account_set_key, history, posting_kind) {
+	/** ``asking`` 同 :func:`mrerp_menu_ready`：要弹说明或选择窗前调一次，不用问不调。 */
+	async function express_choices_ready(connection, account_set_key, history, posting_kind, {asking} = {}) {
 		const args = {history, connection: connection.name, account_set_key, posting_kind: posting_kind || undefined};
 		let view = await p.call(PUSH_API + "choices", args);
 		const started = Date.now();
@@ -422,11 +425,13 @@
 			view = await p.call(PUSH_API + "choices", args);
 		}
 		if (view?.wait) {
+			asking?.();
 			frappe.msgprint({message: view.wait.message, indicator: "orange"});
 			return false;
 		}
 		const needed = view?.needed || [];
 		if (!needed.length) return true;
+		asking?.();
 		return new Promise(resolve => {
 			const d = p.dialog(__("cowork.choice.title"), needed.map((item, index) => choice_field(item, index, view)),
 				__("Save"), async values => {

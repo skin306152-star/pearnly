@@ -62,7 +62,9 @@ function decideButtons({ view, act }: Props, ready: boolean, seen?: string, labe
   }
   return [
     { slot: "cc-guide-cancel", label: t("deny"), onClick: cancel },
-    { slot: "cc-guide-confirm", label: label ?? (allow ? t("allow") : t("recordNow")), primary: true, disabled: !ready, onClick: confirm },
+    // 写入 / 允许（都是开始写）点下后脚上出「录入中」+ 转圈；「确定」（填好表单 / 定完各步）不是写，不出
+    { slot: "cc-guide-confirm", label: label ?? (allow ? t("allow") : t("recordNow")), primary: true, disabled: !ready, onClick: confirm,
+      pending: label ? undefined : op.doc.entering },
   ];
 }
 
@@ -445,6 +447,8 @@ const markWord = (mark: { code: string; count?: number }) =>
 const STATUS_WORD: Record<string, () => string> = {
   entered: () => op.doc.saved, queued: () => op.doc.entering, confirmed: () => op.doc.entering, held: () => op.doc.skipped,
   failed: () => op.doc.notDone, withdrawn: () => op.doc.skipped,
+  // 等得来、不自己再试的（读回时账套被占用）：只说「等待」+ 原因，不转圈（12-15）
+  waiting: () => op.doc.waiting,
   // 结果不明（账本里可能有、还没核对）单独一类，沿用已有词，不算失败（主会话 11-25）
   unconfirmed: () => co.ledger.code.result_unknown ?? "",
 };

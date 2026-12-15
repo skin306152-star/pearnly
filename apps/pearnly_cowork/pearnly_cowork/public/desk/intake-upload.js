@@ -868,6 +868,20 @@
 			}
 		};
 
+		/** 整批提交期间一直是同一层遮罩：只有真要弹窗问人时才撤下（``asking``），问完再盖回；不用问的票不撤，遮罩不逐张闪（12-15）。 */
+		const ask_unfrozen = async ask => {
+			let lifted = false;
+			try {
+				return await ask(() => {
+					if (lifted) return;
+					lifted = true;
+					frappe.dom.unfreeze();
+				});
+			} finally {
+				if (lifted) frappe.dom.freeze(t("intake.action.queue"));
+			}
+		};
+
 		/** 推存货进 Express 前，这份账套的存货科目组得定下来（每个账套选一次，用户 2026-09-28）：新建录入时
 		 *  小助手还没读过这份账套、或 LINE 上组太多没法点选的，在这里用原生弹窗选一次。关掉弹窗 = 这份账套的票
 		 *  这次先不推。同一次提交里每份账套只问一次。 */
@@ -894,14 +908,8 @@
 		const mrerp_menu_ready = async (target, direction, asked) => {
 			const key = `${target.connection.name}\n${target.args.account_set_key}\n${direction || ""}`;
 			if (!asked.has(key)) {
-				asked.set(key, (async () => {
-					frappe.dom.unfreeze();
-					try {
-						return await p.intake_targets.mrerp_menu_ready(target.connection, target.args.account_set_key, direction);
-					} finally {
-						frappe.dom.freeze(t("intake.action.queue"));
-					}
-				})());
+				asked.set(key, ask_unfrozen(asking => p.intake_targets.mrerp_menu_ready(target.connection,
+					target.args.account_set_key, direction, {asking})));
 			}
 			return asked.get(key);
 		};
@@ -993,15 +1001,9 @@
 		});
 
 		/** 推 Express 前，这张票在这份账套里要人选一次的（对方档 / 存货 / 费用科目 / 付款 / 抵进项 / 部门）先问齐。 */
-		const express_choices_ready = async (target, record, posting_kind) => {
-			frappe.dom.unfreeze();
-			try {
-				return await p.intake_targets.express_choices_ready(target.connection, target.args.account_set_key,
-					record.name, posting_kind);
-			} finally {
-				frappe.dom.freeze(t("intake.action.queue"));
-			}
-		};
+		const express_choices_ready = (target, record, posting_kind) => ask_unfrozen(asking =>
+			p.intake_targets.express_choices_ready(target.connection, target.args.account_set_key, record.name,
+				posting_kind, {asking}));
 
 		/** 提交＝推送（用户 2026-09-26）：右上角点一次，把这一批的票按顺序全部推出去（一张推完再下一张），
 		 *  没有「确认」这一步。推完回列表，状态在列表上看（录入中 / 成功 / 待人工核对）；推不了的原因由服务端

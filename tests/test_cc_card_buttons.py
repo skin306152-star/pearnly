@@ -63,5 +63,31 @@ class CardButtonTests(unittest.TestCase):
         self.assertIn("<CardFoot", (SRC / "components/tool-uis/operator-card.tsx").read_text(encoding="utf-8"))
 
 
+class PendingLineTests(unittest.TestCase):
+    """点「写入」后到回包前（12-14 实测约 9 秒卡上没字）：脚上出已有的「录入中」+ 转圈；别的按钮、别的忙不出（12-15）。"""
+
+    def test_only_the_pressed_write_button_shows_entering_while_busy(self):
+        import sys
+        sys.path.insert(0, str(ROOT / "tests"))
+        from test_assistant_ui import run_ts
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { pendingText } from "@/components/tool-uis/card-frame";
+import { op } from "@/i18n";
+const buttons = [{ slot: "cc-guide-cancel", label: "Deny", onClick: () => {} },
+  { slot: "cc-guide-confirm", label: "Write", primary: true, pending: op.doc.entering, onClick: () => {} }];
+assert.equal(pendingText(buttons, "cc-guide-confirm", true), op.doc.entering);
+assert.equal(pendingText(buttons, "cc-guide-confirm", false), undefined);   // 回包到了就收
+assert.equal(pendingText(buttons, "cc-guide-cancel", true), undefined);     // 点的是拒绝
+assert.equal(pendingText(buttons, null, true), undefined);                  // 忙不是点按钮起的（改格、轮询）
+(globalThis as any).done?.();
+""")
+
+    def test_write_and_allow_carry_entering_but_confirm_steps_do_not(self):
+        source = (SRC / "components/tool-uis/guide-review.tsx").read_text(encoding="utf-8")
+        self.assertIn("pending: label ? undefined : op.doc.entering", source)
+
+
 if __name__ == "__main__":
     unittest.main()

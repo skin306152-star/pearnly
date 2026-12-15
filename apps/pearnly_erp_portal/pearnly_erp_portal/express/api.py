@@ -146,7 +146,9 @@ def _options(item, data):
             # 票面读出的分店（归类键第 3 段）：同税号的档里有这个分店的就只列这个分店的
             wanted = (str(item.get("subject") or "").split("|") + ["", "", ""])[2]
             options = [row for row in options if row.get("branch") == wanted] or options
-        rows = [{"code": str(row.get("code") or ""), "name": str(row.get("name") or row.get("code") or ""),
+        # 写账规则只给编码的固定选项（现购 / 赊购、权责发生制…）名称留空：各入口按类翻成人话（网页 `EXPRESS_OPTIONS`、CC
+        # `operator-words` / 引导 `guide.option.<类>.<码>`）；拿编码填名称会让 CC 显示成「accrual accrual」（12-15）
+        rows = [{"code": str(row.get("code") or ""), "name": str(row.get("name") or ""),
                  **({"branch": row["branch"]} if row.get("branch") else {})} for row in options]
         if item["kind"] == "party" and not item.get("existing_only"):
             rows.append({"code": choice_rules.NEW, "name": ""})
@@ -377,7 +379,7 @@ def answer(doctype, name, answers):
         if item["kind"] == pos_day.VAT_REGISTERED:
             companies.set_vat_registered(row.company, value)  # 公司属性，记在公司上（收银小票按它拆税额），不进 Express 选择
             continue
-        choices.remember(row.company, item["kind"], item["subject"], value, options[value] or item.get("label") or "")
+        choices.remember(row.company, item["kind"], item["subject"], value, options[value] or value or item.get("label") or "")
     if blocked:
         jobs.cancel(job["job"], "replaced")  # 拦下的那件没写进去（整笔回滚）：撤掉，按选的对方档重新准备一件
         push._set(doctype, name, {"ledger_state": contracts.QUEUED, "ledger_job": None})

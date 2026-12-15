@@ -310,3 +310,5 @@ pearnly_erp_portal:stock.field.search	zh	搜索名称或条码	2026-12-12	docs/w
 pearnly_cowork:cowork.masters.failed_on	zh	无法读取此账套的科目表。请确认 {0} 上的 Express 能打开此账套。	2026-12-14	docs/work/2026-12-14-device-routing-fix.md（用户 12-14 经主会话同意：读账套资料失败时把「该电脑」换成读过它的电脑名；原键 cowork.masters.failed 也是存进推送记录的原因码、不带占位，照旧留给认不出电脑的地方，带电脑名的句子用这个新键）
 pearnly_cowork:cowork.masters.update_needed_on	zh	请更新 {0} 上的 CC 桌面版以读取此账套的科目表。	2026-12-14	docs/work/2026-12-14-device-routing-fix.md（用户 12-14 经主会话同意：要升级时把「该电脑」换成够得到这本账套的电脑名；原键 cowork.masters.update_needed 照旧留给认不出电脑的地方）
 assistant:COMPANY.ledger.automation	zh	定时任务自动推送	2026-12-15	docs/work/2026-12-15-auto-push-human-only-评估.md（用户 12-15 同意，主会话转达：标题改成「定时任务自动推送」，新增「首月照推」）
+pearnly_cowork:cowork.choice.accrual	zh	权责发生制	2026-12-15	docs/work/2026-12-15-ui-four-fixes.md（用户 12-15 经主会话：「统一成「权责发生制」」；ERP 网页同类一条一并统一）
+pearnly_erp_portal:express.option.accrual	zh	权责发生制	2026-12-15	docs/work/2026-12-15-ui-four-fixes.md（用户 12-15 经主会话：「统一成「权责发生制」」；ERP 网页同类一条一并统一）

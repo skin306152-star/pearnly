@@ -169,6 +169,23 @@ class BlockedCardItem(BlockedQuestion):
         self.assertEqual(item["options"][0]["note"], "most used")
 
 
+class CodedOptions(BlockedQuestion):
+    """写账规则只给编码的固定选项（服务品口径、现购 / 赊购…）：名称留空交各入口按类翻，不拿编码填名称（12-14 真机 O4「accrual accrual」）。"""
+    test_a_question_answered_after_the_stop_is_not_asked_again_and_the_document_can_be_written_again = None
+    test_not_answered_yet_still_asks_with_no_value_filled_in = None
+    test_an_answer_older_than_the_stop_still_asks = None
+    test_an_answer_that_is_no_longer_a_choice_still_asks = None
+    test_other_stops_and_a_job_without_a_time_are_unchanged = None
+    test_stock_documents_ask_the_book_group_the_same_way = None
+    test_an_operator_sent_job_does_not_offer_write_again_once_answered = None
+
+    def test_coded_options_keep_an_empty_name_and_named_ones_keep_theirs(self):
+        item = {"kind": "service_vat", "subject": "S|1", "options": [{"code": "accrual"}, {"code": "cash_basis", "name": ""}]}
+        self.assertEqual(self.api._options(item, {}), [{"code": "accrual", "name": ""}, {"code": "cash_basis", "name": ""}])
+        named = {"kind": "payment", "subject": "P|1", "options": [{"code": "C1", "name": "Cash box"}]}
+        self.assertEqual(self.api._options(named, {}), [{"code": "C1", "name": "Cash box"}])
+
+
 class Answered(unittest.TestCase):
     def test_answered_reads_the_stored_value_and_its_time_not_the_assumed_one(self):
         from pearnly_erp_portal.express import choices

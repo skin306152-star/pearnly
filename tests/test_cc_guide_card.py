@@ -77,6 +77,9 @@ assert.equal(optionText({ code: "skip" }), "skip");  // 不分类不套（可能
   assert.equal(optionLabel("detail", { code: "amount_only", name: "" }), op.option.amountOnly);
   assert.equal(optionLabel("detail", { code: "skip", name: "" }), op.option.notEntered);
   assert.equal(optionLabel("direction", { code: "expense", name: "" }), op.option.expenseDoc);
+  // ERP 被拦补问的服务品口径（12-14 真机 O4：「accrual accrual」）：服务端名称留空，按类出人话
+  assert.equal(optionLabel("service_vat", { code: "accrual", name: "" }), op.option.accrual);
+  assert.equal(optionLabel("service_vat", { code: "cash_basis", name: "" }), op.option.cashBasis);
 }
 // 交回：答了的题；跳过的不交；没值的不交；已定项只交改过的
 assert.deepEqual(answersFrom(card, { "k-pay": "cash", "k-detail": "skip", "decided:k-loc": "01" }, new Set()),

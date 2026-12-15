@@ -571,12 +571,23 @@ def book_default(ctx):
     return {"value": dict(READY), "value_label": "Express", "source": "ledger"} if not _needed(ctx) else None
 
 
+def _option_name(item, row) -> str:
+    """子题选项的名字：主档给了名称用名称；写账规则只给编码的固定选项（现购 / 赊购…）用已有词条 ``guide.option.<类>.<码>``
+    （子题不带类，页面翻不了），没有词条才显示编码（12-15）。"""
+    if row.get("name"):
+        return str(row["name"])
+    code = str(row.get("code"))
+    key = f"guide.option.{item.get('kind') or ''}.{code}"
+    found = frappe._(key)
+    return code if found == key else str(found)
+
+
 def book_options(ctx, txt="", start=0, page_length=20, codes=None):
     """要人定的项，一项一个单选子题（同网页提交前弹窗的那几项；``current`` 是预选）。"""
     out = []
     for index, item in enumerate(_needed(ctx), start=1):
         sub = {"key": f"q{index}", "input": "choice", "title": str(item.get("label") or item.get("subject") or ""),
-               "options": [{"code": str(row.get("code")), "name": str(row.get("name") or row.get("code"))}
+               "options": [{"code": str(row.get("code")), "name": _option_name(item, row)}
                            for row in item.get("options") or () if row.get("code") not in (None, "")]}
         if item.get("current"):
             sub["preselected"] = str(item["current"])

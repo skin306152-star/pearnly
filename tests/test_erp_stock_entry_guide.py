@@ -24,6 +24,7 @@ import json
 import sys
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -423,6 +424,15 @@ class Steps(Base):
 
 
 class Options(Base):
+    def test_coded_book_choices_get_their_existing_words_not_the_code(self):
+        """账套那一步的子题不带类（页面翻不了）：只给编码的固定选项按 ``guide.option.<类>.<码>`` 出字，翻不出才显示编码（12-15）。"""
+        words = {"guide.option.service_vat.accrual": "Accrual basis"}
+        item = {"kind": "service_vat"}
+        with mock.patch.object(stock_guide.frappe, "_", lambda text: words.get(text, text)):
+            self.assertEqual(stock_guide._option_name(item, {"code": "accrual"}), "Accrual basis")
+            self.assertEqual(stock_guide._option_name(item, {"code": "odd"}), "odd")
+            self.assertEqual(stock_guide._option_name(item, {"code": "accrual", "name": "Given"}), "Given")
+
     def test_out_lists_every_active_product_by_warehouse_like_the_web_page_without_stock(self):
         STATE["last_warehouse"] = "WH2"
         found = run.start(SESSION, "stock_out")

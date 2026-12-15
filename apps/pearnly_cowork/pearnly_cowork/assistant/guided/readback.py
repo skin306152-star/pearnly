@@ -26,6 +26,14 @@ WAITING = {"offline": "CC Desktop offline or needs update",
            "update_needed": "CC Desktop offline or needs update",
            "unreachable": "None of your computers with CC Desktop can open this account set"}
 READING = "Reading back the accounting books"
+# 读回失败的原因码（CC 桌面版 `express_read`、读回服务）→ 结果卡上一行已有词条；不在表里的不摆原码，只留「失败」（12-15）
+FAILED = {"account_busy": "operator.report.reason.account_busy",
+          "account_unreachable": "operator.report.reason.account_set_unavailable",
+          "account_unreadable": "operator.report.reason.account_set_unavailable",
+          "account_tables_missing": "operator.report.reason.account_set_unavailable",
+          "account_not_allowed": WAITING["unreachable"]}
+# 账套被独占（Express 整理 / 压缩账套）是等得来的：卡上算「等待」不算「失败」（同代录 `stop_exits` 的 account_busy，12-15）
+WAIT_CODES = {"account_busy"}
 
 
 @contextlib.contextmanager
@@ -203,12 +211,23 @@ def result(ctx, draft):
                 out["reason_text"] = _(WAITING.get(state["reason"], WAITING["offline"]))
             return out
         if state["status"] != "ready":
-            return {"status": "failed", "reason_text": _(state.get("code") or "failed")}
+            return _failed(str(state.get("code") or ""))
         added = readback_files.into_conversation(state, str(ctx.get("session") or ""))
         files = [{"file": chat_files.resolve(path), "name": path.rsplit("/", 1)[-1]}  # loop-query: 最多四本表
                  for path in added.values()]
     return {"status": "ready", "account_set": state.get("account_set") or "", "period": state.get("period") or "",
             "files": files}
+
+
+def _failed(code: str) -> dict:
+    """读回没读成：原因码换成已有词条——服务端自己的码本就是词条键（``cowork.readback.*``），电脑报上来的按 :data:`FAILED` 换；
+    翻不出来的码不上卡，只留「失败」。账套被占用算等待（不转圈，等用完再点读回）。"""
+    out = {"status": "waiting", "wait": False} if code in WAIT_CODES else {"status": "failed"}
+    key = FAILED.get(code, code)
+    text = _(key) if key else ""
+    if text and text != key or code in FAILED:
+        out["reason_text"] = text
+    return out
 
 
 # ── 声明 ─────────────────────────────────────────────────────────────────────

@@ -907,7 +907,7 @@ def save(company, found, answers, seen=None) -> int:
         if value not in options:
             frappe.throw(_("Invalid request"))
         seen.add(key)
-        checked.append((item, value, options[value] or item.get("label") or ""))
+        checked.append((item, value, options[value] or value or item.get("label") or ""))  # 名称空的固定选项照旧记编码
     if missed:
         frappe.throw(_("Not saved: {0}").format(", ".join(dict.fromkeys(missed))))
     for item, value, label in checked:

@@ -1407,7 +1407,7 @@ Exempt items	免税商品写法	สินค้ายกเว้นภาษี
 Split exempt items (recommended)	按商品免税拆开写（建议）	แยกสินค้ายกเว้นภาษี (แนะนำ)	免税品を分けて記帳（推奨）	express.option.exemptSplit
 Tax the whole document as the account set does	照账套现在的设置整张计税	คิดภาษีทั้งใบตามชุดบัญชี	会計データの設定どおり全体に課税	express.option.exemptWhole
 Service input VAT	服务品进项税	ภาษีซื้อของสินค้าบริการ	サービスの仮払付加価値税	express.kind.serviceVat
-Accrual basis	权责制	เกณฑ์สิทธิ	発生主義	express.option.accrual
+Accrual basis	权责发生制	เกณฑ์สิทธิ	発生主義	express.option.accrual
 Cash basis	收付实现制	เกณฑ์เงินสด	現金主義	express.option.cashBasis
 Each returned line must be an Express stock item	退货明细须为 Express 库存商品	รายการรับคืนต้องเป็นสินค้าคงคลังใน Express	返品明細は Express の在庫品である必要があります	express.reason.refundItems
 The original cash sale is not in Express	Express 中没有原现销单	ไม่พบใบขายเงินสดต้นฉบับใน Express	元の現金売上が Express にありません	express.error.REFUND_ORIGINAL_NOT_FOUND
