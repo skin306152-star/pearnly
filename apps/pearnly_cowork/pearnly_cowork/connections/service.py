@@ -213,14 +213,12 @@ def _apply_members(doc, flag, wanted) -> bool:
     return True
 
 
-TEAM_LIST_MAX = 200  # 团队页「连接」勾选最多列这么多条（本租户的连接，一家事务所远少于此）
-
-
 def team_rows() -> list:
     """团队页「连接」勾选能列的连接（用户 12-15 第 4 步）：按名单用的连接——没开「全所可用」的 Express 池与 MR.ERP 连接。
     开了全所可用的本来谁都能用，不出现在勾选里。``[{name, label, adapter, enabled, users}]``，按显示名排。只读、不加锁。"""
-    rows = frappe.get_all(CONNECTION, fields=["name", "label", "adapter", "enabled", "all_members", "allowed_users"],  # bounded: 本租户的连接，最多 TEAM_LIST_MAX
-                          order_by="label asc, name asc", limit_page_length=TEAM_LIST_MAX)
+    # 不设上限：范围判据要看全部连接，截掉一部分会让「能管谁」算错；本租户的连接是每台电脑 / 每个账本一条，本身有界
+    rows = frappe.get_all(CONNECTION, fields=["name", "label", "adapter", "enabled", "all_members", "allowed_users"],  # bounded: 本租户的连接（每台电脑 / 账本一条）
+                          order_by="label asc, name asc", limit_page_length=0)
     return [{"name": row.name, "label": row.label or row.name, "adapter": row.adapter, "enabled": bool(row.enabled),
              "users": model.parse(row.allowed_users, [])}
             for row in rows if not (row.adapter == "express" and int(row.all_members or 0))]
