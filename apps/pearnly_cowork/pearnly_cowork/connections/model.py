@@ -23,6 +23,9 @@ SECRET_FIELDS = ("credential_username", "credential_password", "credential_token
 # 数据原样留着、不升连接版本（不作废任何排队的单）。MR.ERP 不受影响。
 EXPRESS_DEFAULT_KEYS = frozenset(("account_set", "account_dir", "express_root", "account_company", "account_set_row",
                                   "revenue_acc", "ar_acc", "vat_output_acc", "fallback_acc", "ap_acc", "vat_input_acc"))
+# 池化前心跳写进连接配置的账套名单（当时上报那一台的写法），池化后不再写（`collector` 不碰 config_json），只剩旧残留：
+# 账套与程序目录一律以池目录（登记 / 目录快照）为准，读配置时一并去掉，不让目录证据、冻结、选项兜底再读到它（12-15）。
+EXPRESS_LEGACY_LIST_KEYS = frozenset(("reported_account_sets", "account_sets_seen_at"))
 
 
 class ConnectionError(ValueError):
@@ -91,11 +94,13 @@ def configuration(adapter, value):
 
 
 def pool_config(adapter, config):
-    """读到的连接配置去掉 Express 连接级默认账套（:data:`EXPRESS_DEFAULT_KEYS`）；别的键、MR.ERP 原样。"""
+    """读到的连接配置去掉 Express 连接级默认账套（:data:`EXPRESS_DEFAULT_KEYS`）与池化前的旧账套名单
+    （:data:`EXPRESS_LEGACY_LIST_KEYS`）；别的键、MR.ERP 原样。"""
     config = parse(config, {}) or {}
     if adapter != "express":
         return config
-    return {key: value for key, value in config.items() if key not in EXPRESS_DEFAULT_KEYS}
+    dropped = EXPRESS_DEFAULT_KEYS | EXPRESS_LEGACY_LIST_KEYS
+    return {key: value for key, value in config.items() if key not in dropped}
 
 
 def validate_url(value):

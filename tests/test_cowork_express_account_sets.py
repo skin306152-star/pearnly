@@ -1220,6 +1220,80 @@ class NoDefaultAccountSet(unittest.TestCase):
                                                "account_sets": []})
 
 
+class LegacyListAndMissingKey(unittest.TestCase):
+    """12-15「目录证据无效，请刷新后重新选择」：池化后证据只认池目录（登记 / 目录快照）的程序目录，连接配置里池化前那台电脑
+    写下的旧账套名单不再读；没带账套键的提交在推送准备里先拦（不再落到目录证据的 selection_invalid）。"""
+
+    ROOT_UNC = r"\\srv\ACCOUNT\69EXP"
+    BOOK = r"s:\2569\exp69\69sincer"
+
+    def _endpoint(self, config):
+        return {"id": "CONN", "adapter": "express", "enabled": True, "binding_generation": 0,
+                "config": model.pool_config("express", model.dumps(config))}
+
+    def _evidence(self, root, path=r"S:\2569\EXP69\69SINCER"):
+        from pearnly_cowork.targets.contracts import TargetEvidence
+        attributes = {"path": path, "writable": True, **({"root": root} if root else {})}
+        snapshot = {"snapshot_id": "S", "head_snapshot_id": "S", "head_revision": 3, "head_status": "fresh",
+                    "adapter": "express", "account_sets": [{"source_id": self.BOOK, "label": "69SINCER",
+                                                            "attributes": attributes}]}
+        return TargetEvidence("t", "u", "CONN", None, snapshot)
+
+    def _freeze(self, config, root, key=None):
+        from pearnly_cowork.targets import TargetAccess, freeze_target
+        return freeze_target(self._endpoint(config), access=TargetAccess("t", "u", "CONN", "W", True),
+                             evidence=self._evidence(root), account_set_key=self.BOOK if key is None else key)
+
+    def test_pool_config_drops_the_pre_pool_account_set_list(self):
+        config = {"reported_account_sets": [{"path": r"S:\A", "root": "Z:"}], "account_sets_seen_at": "x",
+                  "directions": "purchase"}
+        self.assertEqual(model.pool_config("express", model.dumps(config)), {"directions": "purchase"})
+        self.assertEqual(model.pool_config("mrerp", config), config)
+
+    def test_every_way_the_root_moves_still_freezes_on_the_directory_root(self):
+        legacy = lambda root: {"reported_account_sets": [{"path": r"S:\2569\EXP69\69SINCER", "root": root,
+                                                          "writable": True}]}
+        cases = {
+            # 换电脑 / 重装 CC：旧名单是那台电脑的盘符写法，登记是共享写法
+            "another computer": (legacy(r"Z:\69EXP"), self.ROOT_UNC),
+            # 程序目录搬家：旧名单还是旧地方，登记已是新地方
+            "moved directory": (legacy(r"\\old\ACCOUNT\69EXP"), self.ROOT_UNC),
+            # 测试租户重导后由测试机重新登记：配置里有生产那份旧名单
+            "re-imported": (legacy(r"\\prod-host\ACCOUNT\69EXP"), self.ROOT_UNC),
+            # 两台电脑写法不同、没有旧名单（池化后新建的连接）
+            "two spellings, no list": ({}, self.ROOT_UNC),
+        }
+        for name, (config, root) in cases.items():
+            with self.subTest(name):
+                frozen = self._freeze(config, root)
+                self.assertEqual(frozen.root_key, identity.normalize_express_account_key(root))
+                self.assertEqual(identity.normalize_express_account_key(frozen.account_set), self.BOOK)
+
+    def test_a_book_whose_directory_root_is_unknown_is_still_refused(self):
+        # 目录里这本没有程序目录（老版 CC 只报数据目录）：不从数据目录反推，照旧拒（该拒的仍拒）
+        with self.assertRaises(TargetSelectionError) as caught:
+            self._freeze({}, None)
+        self.assertEqual(caught.exception.detail["reason"], "frozen_root_missing")
+
+    def test_no_account_key_is_refused_before_the_directory_evidence(self):
+        import ast
+        source = (APP / "push/application/service.py").read_text(encoding="utf-8")
+        body = next(ast.get_source_segment(source, node) for node in ast.parse(source).body
+                    if isinstance(node, ast.FunctionDef) and node.name == "prepare")
+        guard = body.index('frappe.throw(_("Choose the year and account set first."))')
+        self.assertIn('adapter in ("express", "mrerp") and not str(account_set_key or "").strip()', body)
+        self.assertLess(guard, body.index("_prepare_mrerp("))
+        self.assertLess(guard, body.index("freeze_target("))
+        # 冻结本身对空键照旧拒（纯契约不变）
+        with self.assertRaises(TargetSelectionError):
+            self._freeze({}, self.ROOT_UNC, key="")
+
+    def test_the_web_submit_stops_on_the_connection_not_only_on_the_ticket_target(self):
+        source = (APP / "public/desk/intake-upload.js").read_text(encoding="utf-8")
+        self.assertIn("PUSH_TARGETS.includes(target.connection?.adapter)", source)
+        self.assertIn("if (erp_bound && !target.args.account_set_key)", source)
+
+
 # ── 补丁 v0_0_20 ─────────────────────────────────────────────────────────────────────
 
 

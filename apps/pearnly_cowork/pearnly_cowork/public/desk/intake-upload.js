@@ -1089,8 +1089,10 @@
 					const pages = Array.isArray(record.pages) ? record.pages : [];
 					const fields = pages[primary_index(pages)]?.fields || {};
 					const target = resolve_target(record, rows);
-					// 推到 ERP 的票没记账套（上传前没选定的老票）：不按连接默认账套猜，拦下说明。
-					if (PUSH_TARGETS.includes(record.intake_target) && !target.args.account_set_key) {
+					// 推到 ERP 的票没记账套（上传前没选定的老票、先「仅识别」再推的票）：不按连接默认账套猜，拦下说明；
+					// 按要推往的连接判，不只看票上记的去向（仅识别的票以前空着键发出去，回「目录证据无效」，12-15）。
+					const erp_bound = PUSH_TARGETS.includes(record.intake_target) || PUSH_TARGETS.includes(target.connection?.adapter);
+					if (erp_bound && !target.args.account_set_key) {
 						broken.push([record, __("Choose the year and account set first.")]);
 						continue;
 					}
