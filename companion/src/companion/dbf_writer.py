@@ -570,6 +570,14 @@ def _write_all(
     name = entry.supplier_name
     # 凭证表头与进项税记录的分店号 = 这家供应商档的分店号(税表分店一栏;真账一致 99%+)。
     orgnum = master_create.party_orgnum(account_dir, "APMAS", "SUPCOD", entry.supplier_code)
+    # 税表的称谓 / 名称 / 税号、凭证摘要里的供应商名：一律取这一档主档当下的值，不用票面识别出的（12-15 用户定，
+    # ``master_create.party_face``，同销项）；查不到码照旧用票面
+    face = master_create.party_face(account_dir, "APMAS", "SUPCOD", entry.supplier_code, printed_tax=entry.supplier_tax_id,
+                                    rec=rec)
+    if face is not None:
+        name = face.display()
+    vat_prename, vat_name, vat_tax = ((face.prename, face.name, face.tax_id) if face is not None
+                                      else (entry.supplier_prename, name, entry.supplier_tax_id))
     flgvat, amount, aftdisc, total_, netval, netamt = amount_fields(
         paid, has_vat, base, vat, total
     )
@@ -646,12 +654,12 @@ def _write_all(
                     "DOCDAT": docdat,
                     "DOCNUM": docnum,
                     "REFNUM": entry.ref_no,
-                    "DESCRP": name[:60],
+                    "DESCRP": vat_name[:60],
                     "AMT01": _f(base),
                     "VAT01": _f(vat),
                     "DOCSTAT": "N",
-                    "TAXID": entry.supplier_tax_id,
-                    "PRENAM": entry.supplier_prename[:15],
+                    "TAXID": vat_tax,
+                    "PRENAM": vat_prename[:15],
                     **_vat_branch(iv, orgnum),
                     # 部门同单头（原生三张表都记：69SINCER 进项 ISVAT 151 行带 MIN；以前这一栏没写，12-15）；账套没有这一栏不写
                     **_vat_department(iv, depcod),

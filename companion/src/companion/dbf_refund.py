@@ -669,6 +669,12 @@ def _write_all(rec, account_dir, entry, cuscod: str, lines: List[_Line], docdate
     depcod = account_rules.department(depcod, book.get("DEPCOD", ""))
     name = entry.customer_name or cuscod
     orgnum = master_create.party_orgnum(account_dir, "ARMAS", "CUSCOD", cuscod)
+    # 税表的称谓 / 名称 / 税号、凭证摘要里的客户名：取这一档主档当下的值（12-15 用户定，``master_create.party_face``，同销项）
+    face = master_create.party_face(account_dir, "ARMAS", "CUSCOD", cuscod, printed_tax=entry.customer_tax_id, rec=rec)
+    if face is not None:
+        name = face.display()
+    vat_prename, vat_name, vat_tax = ((face.prename, face.name, face.tax_id) if face is not None
+                                      else (entry.customer_prename, name, entry.customer_tax_id))
     flgvat, amount, aftdisc, total_, netval, netamt = amount_fields(True, has_vat, base, vat, total)
 
     head = _readonly(account_dir, "ARTRN")
@@ -738,8 +744,8 @@ def _write_all(rec, account_dir, entry, cuscod: str, lines: List[_Line], docdate
         given = {key: _f(value) for key, value in entry.vat_fields.items() if key in columns}
         rec.append("ISVAT", {key: value for key, value in {
             "VATREC": S.ISVAT_VATREC_OUTPUT, "RECTYP": RECTYP, "VATPRD": vatprd, "VATDAT": docdat, "DOCDAT": docdat, "DOCNUM": docnum,
-            "REFNUM": docnum, "DESCRP": _fit(name, 60), "AMT01": _f(base), "VAT01": _f(vat), "DOCSTAT": "N",
-            "TAXID": entry.customer_tax_id, "PRENAM": entry.customer_prename[:15], "ORGNUM": int(orgnum or 0),
+            "REFNUM": docnum, "DESCRP": _fit(vat_name, 60), "AMT01": _f(base), "VAT01": _f(vat), "DOCSTAT": "N",
+            "TAXID": vat_tax, "PRENAM": vat_prename[:15], "ORGNUM": int(orgnum or 0),
             **given}.items() if key.upper() in columns}, native=False)
 
     cash_acc = _cash_account(account_dir, entry)

@@ -628,6 +628,13 @@ def _write_all(
     salesman = account_rules.party_salesman(account_dir, entry.customer_code)
     # 凭证表头与销项税记录的分店号 = 这家客户档的分店号(税表分店一栏;真账一致 99%+)。
     orgnum = master_create.party_orgnum(account_dir, "ARMAS", "CUSCOD", entry.customer_code)
+    # 税表的称谓 / 名称 / 税号、单头地区、凭证摘要里的客户名：一律取这一档主档当下的值，不用票面识别出的（12-15 用户定，
+    # ``master_create.party_face``）；现金客户与查不到码照旧用票面
+    face = master_create.party_face(account_dir, "ARMAS", "CUSCOD", entry.customer_code, printed_tax=entry.customer_tax_id)
+    if face is not None:
+        name = face.display()
+    vat_prename, vat_name, vat_tax = ((face.prename, face.name, face.tax_id) if face is not None
+                                      else (entry.customer_prename, name, entry.customer_tax_id))
     flgvat, amount, aftdisc, total_, netval, netamt = amount_fields(
         cash, has_vat, base, vat, total
     )
@@ -672,6 +679,9 @@ def _write_all(
                 **({"PAYTRM": payterm} if "PAYTRM" in ar.field_names else {}),
                 # 销售员照 Express 取客户档上的（G-A15，11-12）；客户档没有就不写这一栏（同以前）
                 **({"SLMCOD": salesman} if salesman and "SLMCOD" in {f.upper() for f in ar.field_names} else {}),
+                # 地区照客户档（原生 69SINCER 97% 与主档一致；以前不写）
+                **({"AREACOD": face.area} if face is not None and face.area and "AREACOD" in {f.upper() for f in ar.field_names}
+                   else {}),
                 **nxtseq_override,
             }
         , native=True)
@@ -732,12 +742,12 @@ def _write_all(
                     # 核)。采购侧一直是 entry.ref_no,销项"镜像采购"时这一处抄反了。
                     "REFNUM": entry.ref_no,
                     "DESCRP": (pos_journal.vat_description(entry.pos_first, entry.pos_last) if entry.is_pos
-                               else name[:60]),
+                               else vat_name[:60]),
                     "AMT01": _f(base),
                     "VAT01": _f(vat),
                     "DOCSTAT": "N",
-                    "TAXID": entry.customer_tax_id,
-                    "PRENAM": entry.customer_prename[:15],
+                    "TAXID": vat_tax,
+                    "PRENAM": vat_prename[:15],
                     **({"ORGNUM": orgnum} if "ORGNUM" in columns else {}),
                     # 部门同单头（原生三张表都记：69SINCER 销项 ISVAT 4747 行带 SUTI；以前这一栏没写，12-15）
                     **({"DEPCOD": depcod} if depcod and "DEPCOD" in columns else {}),
