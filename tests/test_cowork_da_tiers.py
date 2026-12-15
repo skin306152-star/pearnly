@@ -974,8 +974,8 @@ class ScheduledTask(unittest.TestCase):
 
 
 class Sweep:
-    def __init__(self, rows, judged, *, allowed=True, writer=True, tasks=()):
-        self.rows, self.judged, self.allowed, self.writer, self.tasks = rows, judged, allowed, writer, set(tasks)
+    def __init__(self, rows, judged, *, allowed=True, tasks=()):
+        self.rows, self.judged, self.allowed, self.tasks = rows, judged, allowed, set(tasks)
         self.filters, self.users, self.marks, self.submits, self.confirms, self.commits = None, [], [], [], [], 0
         frappe = types.ModuleType("frappe")
         frappe.conf = {"pearnly_product": "cowork"}
@@ -1016,16 +1016,11 @@ class Sweep:
                                                                 self.users[-1] if self.users else "")]
         return dict(self.judged)
 
-    def submit(self, history, connection, key, version, revision, account_set, *args, automation=None, **kwargs):
-        self.submits.append((history, key, version, automation))
-        self.unattended = getattr(self, "unattended", []) + [kwargs.get("unattended")]
-        if history in getattr(self, "touched", ()):  # 推送服务锁住票后核出人刚推过 / 改过（`application.prepare`）
-            return {"status": "human", "history": history}
-        return {"status": "prepared", "name": "CWP-" + history, "revision": 1}
+    def submit(self, *args, **kwargs):  # 扫描不推：被调到就记下，用例断言为空
+        self.submits.append(args)
 
-    def confirm(self, name, revision, key):
-        self.confirms.append((name, key))
-        return {"status": "pending"}
+    def confirm(self, *args, **kwargs):
+        self.confirms.append(args)
 
 
 def _ticket(name, **over):
