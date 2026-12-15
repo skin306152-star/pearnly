@@ -89,6 +89,25 @@ class LedgerWatch(unittest.TestCase):
         self.assertEqual(ledger_watch.watch_books(self.doc, self.pc.device, self.now + timedelta(days=31)), [])
         self.assertEqual(ledger_watch.watch_books(self.doc, "CCD-OTHER", self.now), [])   # 别的电脑够不到：不给它
 
+    def test_the_heartbeat_step_replies_the_list_and_a_failing_change_never_blocks_it(self):
+        from unittest import mock
+
+        step = ledger_watch.heartbeat_step
+        base.fake.DB.savepoint = getattr(base.fake.DB, "savepoint", lambda name: None)
+        body = {"ledger_changes": [{"key": KEYS["DEMO01"], "tables": ["ISTAB"]}]}
+        found = step(self.doc, self.pc.device, body, False, self.now)
+        self.assertEqual([item["key"] for item in found], [KEYS["DEMO01"]])
+        self.assertEqual(len(self.refreshes("requested")), 1)
+        self.assertIsNone(step(self.doc, self.pc.device, body, True, self.now))   # 离线那拍不带名单
+        logged = []
+        with mock.patch.object(ledger_watch, "receive", side_effect=RuntimeError("broken")), \
+                mock.patch.object(base.fake.DB, "rollback", lambda **kw: None, create=True), \
+                mock.patch.object(sys.modules["frappe"], "log_error", lambda **kw: logged.append(kw["title"])), \
+                mock.patch.object(sys.modules["frappe"], "get_traceback", lambda: "tb", create=True):
+            again = step(self.doc, self.pc.device, body, False, self.now)
+        self.assertEqual([item["key"] for item in again], [KEYS["DEMO01"]])   # 收变化出错：名单照给
+        self.assertEqual(logged, ["Cowork ledger watch failed"])
+
 
 class MrerpCheckAtUse(unittest.TestCase):
     """Cowork 的 MR.ERP 用时再核（12-15）：打开选项时 120 秒内只排一次、只用热会话（不登录）、没热会话什么都不写。"""
