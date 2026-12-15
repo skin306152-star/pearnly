@@ -153,7 +153,7 @@ def prepare(history, connection, request_key, expected_history_version, expected
     previous = ledger.lookup_request(context, request_key)
     retired = set()
     while previous and (previous.get("frozen_target") or {}).get("request_intent") == intent \
-            and ledger.retire_replayed(context, previous["name"]) is True:
+            and ledger.retire_replayed(context, previous["name"]) is True:  # loop-query: 最多 REPLAY_HOPS（20）跳，每跳主键一行
         # 回放出来的是没交出去、已经走不通的旧准备（确认失败后留下或撤掉的，12-15 b）：换派生号当场重新准备，
         # 用户点原按钮就闭环，不重填；交出去过的照旧回放，不会写两次。这一次调用只沿派生号往下找、最后只准备一份；
         # 链有界（同一条不走第二次、最多 REPLAY_HOPS 跳），到头仍走不通就照旧报请求冲突，绝不循环
@@ -161,7 +161,7 @@ def prepare(history, connection, request_key, expected_history_version, expected
         if len(retired) > REPLAY_HOPS:
             frappe.throw(_("push.request_conflict"))
         request_key = ledger.successor_key(request_key, previous["name"])
-        previous = ledger.lookup_request(context, request_key)
+        previous = ledger.lookup_request(context, request_key)  # loop-query: 同上，最多 20 跳、主键一行
         if previous and previous.get("name") in retired:
             frappe.throw(_("push.request_conflict"))
     if previous:
