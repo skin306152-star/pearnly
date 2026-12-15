@@ -873,6 +873,7 @@ class LineCardSaveTest(unittest.TestCase):
             mock.patch.object(save.removal, "delete"),
             mock.patch.object(save.frappe, "db", mock.Mock(**{"get_value.side_effect": self.get_value,
                                                               "exists.side_effect": lambda *a, **k: self.exists}), create=True),
+            mock.patch.object(save.frappe, "session", mock.Mock(user="a@x"), create=True),
         ]:
             patch.start()
             self.addCleanup(patch.stop)
@@ -905,6 +906,20 @@ class LineCardSaveTest(unittest.TestCase):
                 self.assertEqual((buttons[1]["style"], buttons[1]["action"]["type"]), ("secondary", "uri"))
                 self.assertEqual((buttons[2]["style"], buttons[2]["action"]["data"]),
                                  ("secondary", "a=cowork_cancel&n=CWH-3"))
+
+    def test_only_the_uploader_can_save_or_cancel_the_card(self):
+        """用户 12-04：卡片「保存 / 取消」只认上传人；别人点（群里、看得到同事的单）拒绝，什么都不推、不删。"""
+        self.owner = "b@x"
+        self.values["staged"] = 1
+        for action in (self.save.save, self.save.cancel):
+            with mock.patch.object(self.save.frappe, "throw", side_effect=PermissionError) as throw:
+                with self.assertRaises(PermissionError):
+                    action("CWH-3")
+            throw.assert_called_once()
+        self.submit.assert_not_called()
+        self.save.removal.delete.assert_not_called()
+        self.owner = "a@x"
+        self.assertEqual(self.save.save("CWH-3"), {"sent": True})
 
     def test_save_pushes_and_confirms_like_the_intake_page(self):
         self.assertEqual(self.save.save("CWH-3"), {"sent": True})

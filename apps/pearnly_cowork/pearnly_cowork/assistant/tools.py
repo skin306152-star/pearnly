@@ -613,6 +613,9 @@ def list_documents(tool_input) -> str:
         or_filters = [["last_push_status", "=", "manual"], ["last_push_reason", "is", "set"]]
     elif state in ("pending", "success"):
         filters["last_push_status"] = state
+    if tool_input.get("mine"):
+        # 只取本人上传的（代录可选单，用户 12-04 / 评估 12-15 第 14 节第 3 步）：看得到同事的单不等于替同事录
+        filters["owner"] = frappe.session.user
     if tool_input.get("uploaded_from"):
         filters["creation"] = [">=", tool_input["uploaded_from"]]
     if tool_input.get("invoice_date_from") or tool_input.get("invoice_date_to"):
