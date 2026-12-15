@@ -80,7 +80,7 @@ def verify(lab, manifest, params, camera_code=None):
     return [
         {"case": "电脑关着、科目表都没读过时推一张：照旧排队，冻结了「主档未读」", "seen": {"pushed": params.get("pushed"), "queued": queued},
          "ok": (params.get("pushed") or {}).get("status") == "pending" and queued.get("status") == "pending"
-         and queued.get("masters_unread") is True},
+         and "reported_accounts" in (queued.get("masters_unread") or [])},
         {"case": "电脑上线、只读回科目表时来领：先不交、照旧排队、只排一次按账套读（不转人工「推送目标已变更」）", "seen": waiting,
          "ok": waiting.get("takes") == [[], []] and (waiting.get("record") or {}).get("status") == "pending"
          and len(waiting.get("reads") or []) == 1},
