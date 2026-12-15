@@ -85,6 +85,9 @@ def bare(number, connection, source):
 def prepare(lab, manifest):
     tag = uuid.uuid4().hex[:6].upper()
     out = lab.python(manifest["site"], _mine(CLEANUP) + EXTRA_CLEANUP + "\ncleanup_bare()\n" + _mine(BASE) + COMPUTER + f"""
+# 第二条连接（同标签，收尾按标签一起删）：站点上有几条连接时，没记连接的票网页不替人挑，弹窗摆 ERP 卡
+connections.configure(ws, "express", uuid4().hex, {MY_LABEL!r}, {{"directions": "purchase"}}, users=["admin@cowork.regression"])
+frappe.db.commit()
 records = {{
     "line": bare("FLOW-PA-{tag}-1", conn["name"], "cowork_line"),
     "bare": bare("FLOW-PA-{tag}-2", "", "manual"),
@@ -102,7 +105,7 @@ def cleanup(lab, manifest, params):
 
 # 弹窗里选这份账套：Express 先年度（数据文件夹）再账套；逐个年度试，直到账套下拉里有 flowpa
 PICK = """
-const pick=async(choose_express)=>{
+const pick_account_set=async(choose_express)=>{
   await until(()=>window.cur_dialog&&cur_dialog.display&&cur_dialog.fields_dict.year, 20000); await sleep(600);
   const d=cur_dialog; const seen={title: d.title, target_shown: !d.fields_dict.target.$wrapper.hasClass('hidden'),
     direction_shown: !d.fields_dict.direction.df.hidden};
@@ -116,8 +119,13 @@ const pick=async(choose_express)=>{
 """
 
 
+READY = """
+await until(()=>window.frappe&&frappe.pearnly&&frappe.pearnly.intake_targets&&frappe.pearnly.intake_create, 40000); await idle();
+"""
+
+
 def _open(record):
-    return f"""
+    return READY + f"""
 frappe.pearnly.intake_choice=null;
 frappe.set_route('pearnly-intake', 'new', {record});
 await until(()=>frappe.get_route()[2]==={record}&&all('.page-head .primary-action, .page-head .btn-primary')[0], 25000); await idle(); await sleep(800);
@@ -137,7 +145,7 @@ return {{via, seen, said, push: detail&&{{status: detail.last_push_status, reaso
 def _submit_and_pick(record, choose_express=False):
     return PICK + f"""
 const via=await action(__('Submit')); if(!via) return {{error:'no Submit button', head: all('.page-head button').map(b=>b.innerText.trim())}};
-const seen=await pick({str(choose_express).lower()});
+const seen=await pick_account_set({str(choose_express).lower()});
 cur_dialog.get_primary_btn().click();
 """ + _after(record)
 
@@ -147,19 +155,23 @@ def steps(params, camera_code=None):
     connection = js_value(params["connection"])
     # 票上没连接的那张：实验站点有别的流程建的连接，把这一页的「主连接」指到本流程的连接（只改页面里的取数，产品代码不动）
     main_is_mine = f"""
-const _state=frappe.pearnly.intake_targets.state;
-frappe.pearnly.intake_targets.state=(fixed)=>_state(fixed||{{express: {connection}}});
+const _state_pa=frappe.pearnly.intake_targets.state;
+frappe.pearnly.intake_targets.state=(fixed)=>_state_pa(fixed||{{express: {connection}}});
 """
     return [
         {"name": "LINE 传进来、只记了连接", "shot": True, "file": "1-line", "js": JS + ACTION + _open(records["line"])
          + _submit_and_pick(records["line"])},
         {"name": "连接也没记", "shot": True, "file": "2-bare", "js": JS + ACTION + _open(records["bare"]) + main_is_mine
          + _submit_and_pick(records["bare"], choose_express=True)},
-        {"name": "刷新页面后再提交", "shot": True, "file": "3-reload", "js": JS + ACTION + _open(records["reload"]) + f"""
-location.reload(); await sleep(4000);
-await until(()=>window.frappe&&frappe.pearnly&&frappe.get_route()[2]==={records['reload']}&&all('.page-head .primary-action, .page-head .btn-primary')[0], 40000);
+        # 刷新会打断正在跑的脚本：一步打开后安排刷新，下一步等刷新完的页面就绪再提交（本页没有新上传那一轮的选择）
+        {"name": "打开后刷新页面", "shot": False, "file": "3-reload-open", "js": JS + ACTION + _open(records["reload"])
+         + "setTimeout(()=>location.reload(), 50); return {reloading: true};", "wait_ms": 6000},
+        {"name": "刷新页面后再提交", "shot": True, "file": "3-reload", "js": JS + ACTION + READY + f"""
+await until(()=>frappe.get_route()[2]==={records['reload']}&&all('.page-head .primary-action, .page-head .btn-primary')[0], 40000);
 await idle(); await sleep(800);
-""" + _submit_and_pick(records["reload"])},
+const fresh=!frappe.pearnly.intake_choice;
+""" + _submit_and_pick(records["reload"]).replace("const seen=await pick_account_set(false);",
+                                               "const seen={...await pick_account_set(false), fresh};")},
         {"name": "弹窗关掉", "shot": True, "file": "4-close", "js": JS + ACTION + _open(records["close"]) + PICK + f"""
 const via=await action(__('Submit')); if(!via) return {{error:'no Submit button'}};
 await until(()=>window.cur_dialog&&cur_dialog.display&&cur_dialog.fields_dict.year, 20000); await sleep(600);
@@ -180,9 +192,10 @@ def judge(params, results, camera_code=None):
          and bool((line.get("seen") or {}).get("continue_enabled"))},
         {"case": "只记了连接：选完这一下推出去，票上记成这份账套，没有「目录证据无效」", "seen": line,
          "ok": pushed(line) and no_refresh_text(line)},
-        # 站点上只有一条连接时网页直接用它（不摆卡）；有几条时摆 ERP 卡（不含仅识别）。实验站点有别的流程建的连接，通常摆卡
-        {"case": "连接也没记：（几条连接时）弹窗摆 ERP 卡、不含仅识别，选 Express 和账套后推出去", "seen": bare,
-         "ok": ("none" not in ((bare.get("seen") or {}).get("cards") or [])) and pushed(bare) and no_refresh_text(bare)},
+        # 造数据建了第二条连接：没记连接的票网页不替人挑，弹窗摆 ERP 卡（不含仅识别）
+        {"case": "连接也没记：几条连接时弹窗摆 ERP 卡、不含仅识别，选 Express 和账套后推出去", "seen": bare,
+         "ok": (bare.get("seen") or {}).get("target_shown") is True and "none" not in ((bare.get("seen") or {}).get("cards") or [])
+         and pushed(bare) and no_refresh_text(bare)},
         {"case": "刷新页面后再提交：同样弹窗、选完推出去", "seen": reload, "ok": pushed(reload) and no_refresh_text(reload)},
         {"case": "弹窗关掉：不推，票上没有推送记录、去向仍空", "seen": close,
          "ok": bool(close.get("via")) and not (close.get("push") or {}).get("record") and not (close.get("push") or {}).get("account")},
