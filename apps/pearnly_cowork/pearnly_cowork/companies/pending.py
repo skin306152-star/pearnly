@@ -479,8 +479,11 @@ def _candidates(*, permitted=True, limit=PENDING_MAX, search="") -> list:
     # 引导卡上拒绝的单（`history.push_state.REJECTED_FIELD`）不算待处理
     filters = {"last_push_status": ["not in", list(SETTLED)], "guide_rejected": 0}
     if permitted:
-        # 本人的待处理只有本人上传的（用户 12-04：同事没确认的单不进别人的待录 / 代录 / 直写；看全部的人只是能看）
-        filters["owner"] = frappe.session.user
+        # 本人的待处理只有进本人待录的（用户 12-04：同事没确认的单不进别人的待录 / 代录 / 直写；看全部的人只是能看）：
+        # 库里先按「本人 + 定时任务负责人」粗筛，取回后按 `folder_intake.ownership.keep` 细判（定时任务的单暂不按人分）
+        from pearnly_cowork.folder_intake import ownership
+
+        filters["owner"] = ["in", ownership.owners()]
     text = str(search or "").strip()[:140]
     if text:
         hits = getter(HISTORY, filters=filters,  # bounded: 最多 limit 张
@@ -489,10 +492,16 @@ def _candidates(*, permitted=True, limit=PENDING_MAX, search="") -> list:
         if not hits:
             return []
         filters = {**filters, "name": ["in", hits]}
-    return getter(HISTORY, filters=filters,
+    rows = getter(HISTORY, filters=filters,
                   or_filters=[["last_push_status", "=", "manual"], ["last_push_reason", "is", "set"],
                               ["intake_target", "in", list(TARGETS)]],
                   fields=FIELDS, order_by="modified desc, name desc", limit_page_length=limit)
+    if not permitted:
+        return rows
+    from pearnly_cowork.folder_intake import ownership
+
+    kept = ownership.keep([row.name for row in rows])
+    return [row for row in rows if row.name in kept]
 
 
 def _unknown(rows) -> frozenset:
