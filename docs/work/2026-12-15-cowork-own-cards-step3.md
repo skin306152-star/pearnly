@@ -61,6 +61,15 @@
 
 ## 合入前
 
-- 全闸门（含 npm ci）：`476e45cc0` 上 326 项全过，exit 0。日志 `~/pearnly-devtools/team-policy-1215/gate-s3.log`。
-- 候选离线（生产镜像 `b27e0159`）：`476e45cc0` 上 LANE EXIT 0，含 `test_cowork_line_intake.py` 新用例。日志 `~/pearnly-devtools/team-policy-1215/cand-s3.log`。
+- 全闸门（含 npm ci）：
+  - `476e45cc0`（第一版）326 项全过。
+  - 按主会话定的两条改完后 `f56342eec`：325 项通过；唯一失败是 `tests/test_express_operator_code_cc.py` 单独加载 `operator_source` 时没替身新模块 `folder_intake.ownership`。已补替身，并断言每页都经它筛，重跑通过（只改了这个测试）。
+  - 日志 `~/pearnly-devtools/team-policy-1215/gate-s3b.log`。
+- 候选离线（生产镜像 `b27e0159`）：`f56342eec` 上 LANE EXIT 0，含 `test_cowork_line_intake.py` 新用例。日志 `~/pearnly-devtools/team-policy-1215/cand-s3b.log`。
+- 本机实验栈 `pearnly-tp1-cowork`（生产镜像 + 本分支源码），只写测试数据、跑完删除，5 条全过：
+  - `ownership.keep` 真实查询：本人的 + 定时任务的（原件对上任务文件行），不含同事的；
+  - `owners` 含本人；
+  - 待处理候选不含同事的单；
+  - 卡片「保存」「取消」非上传人都被拒，单子还在。
+- code-review medium：2 条口径问题，已按主会话定的改（见「主会话 12-15 已定」）。
 - 测试站点验：待主会话安排（testcowork）。
