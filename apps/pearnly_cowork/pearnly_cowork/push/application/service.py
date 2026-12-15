@@ -157,6 +157,10 @@ def prepare(history, connection, request_key, expected_history_version, expected
     if int(doc.record_version) != intent["expected_history_version"] or loaded.revision != intent["expected_connection_revision"]:
         storage.conflict()
     adapter = loaded.endpoint.get("adapter")
+    if adapter in ("express", "mrerp") and not str(account_set_key or "").strip():
+        # 没带账套键的一律先拦（写账必须带明确账套，12-01）：以前 Express 落到目录证据里报「目录证据无效，请刷新后重新选择」
+        # （selection_invalid，刷新也选不出来，重试不闭环），MR.ERP 落到连接默认账套 6:1。网页先「仅识别」再推的票就是这样（12-15）。
+        frappe.throw(_("Choose the year and account set first."))
     if adapter not in ("express", "mrerp"):
         frappe.throw(_("push.adapter_not_connected"))
     if frappe.conf.get("pearnly_cowork_erp_push_enabled") not in (True, 1):
