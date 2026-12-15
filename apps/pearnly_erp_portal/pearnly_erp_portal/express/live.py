@@ -70,15 +70,28 @@ def ledger_changed(device, changes) -> None:
     """CC 桌面版报 ``{book_key: {类别}}``：主档 / 结存类 → `masters.kick`；应收 → 在用收款的账套整本刷新。"""
     from pearnly_erp_portal.express import masters, push
 
-    # 有界：一拍心跳至多 `ledger_sync.contracts.MAX_BOOKS` 本（实际是这台电脑盯着的那几本），每本只到同税号的几家
+    # 有界：一拍心跳只含这台电脑够得到的账套（`ledger_sync.contracts.express_changes` 按已报账套过滤），每本只到同税号的几家
     for book_key, kinds in (changes or {}).items():
-        for company, book in _companies_of(book_key):  # loop-query: 每本账套一次，至多 MAX_BOOKS 本
+        for company, book in _companies_of(book_key):  # loop-query: 每本账套一次，只限这台电脑够得到、这拍报了变化的几本
             if not push.linked(company.name):  # loop-query: 同税号的几家
                 continue
             if kinds & ledger.MASTER_KINDS:
                 masters.kick(company.name)  # loop-query: 同税号的几家，每家一次排读
             if ledger.RECEIVABLE in kinds:
                 _receivables(company.name, book)  # loop-query: 同税号的几家，在用收款的才发
+
+
+def request_done(kind, book_key) -> None:
+    """电脑刚交完一件按需请求（共用层 `requests.complete`，同一事务）：整套主档读好了，就给现用这本、正在读的公司当场排落库
+    （`masters.enqueue`，提交后入队、按任务号去重，与每分钟 `masters.advance` 排的是同一件），不等下一分钟那一轮（12-15 账套盯守）。
+    别的种类不管（收款快照、看标记照旧由每分钟推进接手）。"""
+    from pearnly_erp_portal.express import contracts, masters
+
+    if kind != contracts.MASTERS_KIND or not book_key:
+        return
+    for company, _book in _companies_of(book_key):  # loop-query: 同税号的几家
+        if frappe.db.get_value(COMPANY, company.name, "express_sync_state") == masters.READING:  # loop-query: 同税号的几家
+            masters.enqueue(company.name, wait=0)
 
 
 def _receivables(company, book) -> None:
@@ -120,4 +133,4 @@ def check(company) -> None:
     frappe.db.commit()
 
 
-__all__ = ["check", "ledger_changed", "touch", "watch_books"]
+__all__ = ["check", "ledger_changed", "request_done", "touch", "watch_books"]

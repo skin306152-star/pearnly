@@ -31,14 +31,18 @@ EXPRESS_TABLES: Dict[str, str] = {
     # 主档（CC 桌面版 express_masters.MARK_TABLES）
     "ARMAS": CUSTOMER, "APMAS": SUPPLIER, "STMAS": PRODUCT, "STLOC": STOCK,
     "ISTAB": SETTINGS, "ISINFO": SETTINGS, "OESLM": SETTINGS, "BKMAS": SETTINGS,
+    # 科目表、存货科目组（12-15 账套盯守：Cowork 出题与推送准备用它们，ERP 读整套时也带）。不收 ISRUN：每写一张单
+    # 流水号都变，收了等于每开一张单就重读一次主档（同 CC 桌面版 `ledger_watch.WATCH_TABLES`）
+    "GLACC": SETTINGS, "ISACC": SETTINGS,
     # 应收（AR_MARK_TABLES）
     "ARTRN": RECEIVABLE,
     # 单据与库存流水（CC 桌面版写账读写的同几张表）：单据开出 / 作废，结存跟着变
     "STCRD": STOCK, "STTRN": STOCK, "APTRN": STOCK,
 }
 
-MAX_BOOKS = 50      # 一次心跳最多报这么多本
-MAX_TABLES = 64     # 一本最多报这么多张表名
+# 一本最多看这么多个表名：约定的表一共十几张，再多就是电脑那边出了错——不截断丢掉，整本当「全部变了」（宁可多读一次）。
+# 一次心跳报多少本不设上限：只认这台电脑够得到的账套键（`express_changes` 的 ``known_keys``），本数由它自己定（用户 12-15）。
+MAX_TABLES = 64
 
 
 def table_kind(name: Any) -> str:
@@ -68,7 +72,7 @@ def express_changes(raw: Any, known_keys: Iterable[str]) -> Dict[str, Set[str]]:
     if not isinstance(raw, list) or not known:
         return {}
     out: Dict[str, Set[str]] = {}
-    for item in raw[:MAX_BOOKS]:
+    for item in raw:
         if not isinstance(item, dict):
             continue
         key = str(item.get("key") or "").strip()
@@ -76,7 +80,9 @@ def express_changes(raw: Any, known_keys: Iterable[str]) -> Dict[str, Set[str]]:
         if key not in known or not isinstance(tables, list):
             continue
         kinds = set()
-        for table in tables[:MAX_TABLES]:
+        if len(tables) > MAX_TABLES:
+            tables = [ALL]
+        for table in tables:
             if str(table or "").strip() == ALL:
                 kinds = set(KINDS)
                 break
