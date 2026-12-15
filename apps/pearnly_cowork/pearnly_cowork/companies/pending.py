@@ -478,6 +478,9 @@ def _candidates(*, permitted=True, limit=PENDING_MAX, search="") -> list:
     getter = frappe.get_list if permitted else frappe.get_all
     # 引导卡上拒绝的单（`history.push_state.REJECTED_FIELD`）不算待处理
     filters = {"last_push_status": ["not in", list(SETTLED)], "guide_rejected": 0}
+    if permitted:
+        # 本人的待处理只有本人上传的（用户 12-04：同事没确认的单不进别人的待录 / 代录 / 直写；看全部的人只是能看）
+        filters["owner"] = frappe.session.user
     text = str(search or "").strip()[:140]
     if text:
         hits = getter(HISTORY, filters=filters,  # bounded: 最多 limit 张

@@ -83,8 +83,9 @@ def sources(company, period, offset, limit) -> dict:
     from pearnly_cowork.companies import rules
 
     first, last = _month(period)
+    # 只取本人上传的（用户 12-04：同事没确认的单不进别人的待录；看全部的人只是能看）
     found = json.loads(tools.list_documents({"company": company, "push_state": "waiting", "invoice_date_from": first,
-                                             "invoice_date_to": last, "limit": limit, "offset": offset}))
+                                             "invoice_date_to": last, "limit": limit, "offset": offset, "mine": True}))
     if found.get("status") == "failed":
         return {"documents": [], "next_offset": None, "failed": found.get("reason")}
     rows = found.get("documents") or []
@@ -129,7 +130,8 @@ def elsewhere(company, period) -> list:
     for window in ({"invoice_date_to": before}, {"invoice_date_from": after}):
         offset = 0
         while seen < ELSEWHERE_MAX:
-            query = {"company": company, "push_state": "waiting", "limit": tools.LIST_MAX, "offset": offset, **window}
+            query = {"company": company, "push_state": "waiting", "limit": tools.LIST_MAX, "offset": offset, "mine": True,
+                     **window}
             found = json.loads(tools.list_documents(query))  # loop-query: 服务端分页，合计到 ELSEWHERE_MAX 张就停
             if found.get("status") == "failed":
                 return []

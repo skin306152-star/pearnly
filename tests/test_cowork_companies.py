@@ -1636,6 +1636,19 @@ class PendingTests(unittest.TestCase):
         self.assertTrue(pending.matches({"reason_label": "Choose party", "amount": "1070.50"}, "1070"))
         self.assertFalse(pending.matches({"invoice_no": "A"}, "zz"))
 
+    def test_a_colleagues_document_is_not_in_my_pending_list(self):
+        """用户 12-04：同事上传、还没确认的单不进别人的待处理（代录 / 直写的可选单同一份）；后台汇总（不按人）照常数它。"""
+        reset(C1=[express_row("S:\\69EXP\\ABC", "ABC 69")])
+        make()
+        frappe.db.tables["Cowork OCR History"] = {row.name: row for row in (
+            history("mine", last_push_reason="push.failed"),
+            history("theirs", last_push_reason="push.failed", owner="b@example.com"))}
+        fresh_request()
+        self.assertEqual([item["document"] for item in pending.pending()["items"]], ["mine"])
+        self.assertEqual(pending.pending_counts()["total"], 1)
+        self.assertEqual(pending.documents(), ["mine"])
+        self.assertEqual({row.name for row in pending._candidates(permitted=False)}, {"mine", "theirs"})
+
     def test_an_automatic_push_stopped_on_two_account_sets_for_the_date_is_switched_on_the_spot(self):
         """数字会计员第 3 期（用户 10-17）：自动推前判出多份同期账套（C 类，``book_many``）同「待选账套」：当场列这一组候选
         （同判档时 `automation.day_scope`），原因用定时任务「多于一份」那句；选一份的同时记成这家公司这一组现用的。"""
@@ -1965,9 +1978,12 @@ class OperatorSourceTests(unittest.TestCase):
         listed = {"documents": [{"name": "h1", "direction": "purchase", "document_type": "tax_invoice", **seller},
                                 {"name": "h2", "direction": "purchase", "document_type": "tax_invoice",
                                  "seller_name": "อื่น"}]}
-        sys.modules["pearnly_cowork.assistant.tools"].list_documents = lambda _q: json.dumps(listed)
+        queries = []
+        sys.modules["pearnly_cowork.assistant.tools"].list_documents = lambda q: queries.append(q) or json.dumps(listed)
         out = module.sources("CO1", "2026-10", 0, 50)
         self.assertEqual([d["group"] for d in out["documents"]], ["expense", "purchase"])
+        # 代录可选单只取本人上传的（用户 12-04：同事没确认的单不进别人的待录）
+        self.assertTrue(queries and all(query.get("mine") is True for query in queries))
         # 能拖到哪几组（只在入账的三组之间，去掉自己这组；共用层按 regroup 声明认）
         self.assertEqual([d["moves"] for d in out["documents"]], [["purchase", "sales"], ["expense", "sales"]])
         module.precheck("CO1", ["h1", "h2"])
