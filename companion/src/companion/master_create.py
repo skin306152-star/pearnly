@@ -35,12 +35,30 @@ from . import dbf_schema as S
 _PRENAMES = (
     "บริษัทจำกัด",
     "บริษัท",
+    "บมจ.",
+    "บมจ",
+    "บจก.",
+    "บจก",
+    "บจ.",
     "ห้างหุ้นส่วนจำกัด",
     "ห้างหุ้นส่วนสามัญ",
+    "ห้างหุ้นส่วน",
+    "ห.จ.ก.",
     "หจก.",
     "หจก",
     "หสน.",
+    "หสม.",
     "ร้าน",
+)
+# 个人称谓：只在后面跟空白时才算（「นางรอง…」「คุณากร」这类名字不拆）；「นางสาว」排在「นาง」前。12-15 按甲骨文回放语料 158 本
+# 真账主档 PRENAM 分布补（คุณ 129,886、นาย 26,504、นาง 4,909、นางสาว 2,444、น.ส. 747；法人类 บจก. 19,106、บมจ. 1,828、บจก 1,401、
+# ห.จ.ก. 478、ห้างหุ้นส่วน 350、บจ. 267、หสม. 225）。โรงพยาบาล / สหกรณ์ / โรงเรียน 等会计主档多留在名称里，不算称谓。
+_PERSONAL_PRENAMES = (
+    "นางสาว",
+    "นาง",
+    "นาย",
+    "น.ส.",
+    "คุณ",
 )
 
 _MAX_NAME = 60
@@ -263,10 +281,20 @@ def _pending(rec, table: str) -> List[dict]:
 def _strip_prename(name: str) -> str:
     """去掉法人前缀,取核心名(SUPNAM/CUSNAM 存核心名,PRENAM 单列)。"""
     s = (name or "").strip()
+    p = _prename_of(s)
+    return s[len(p) :].strip() if p else s
+
+
+def _prename_of(s: str) -> str:
+    """名称开头的称谓（与服务端 ``express_rules/push/common.detect_prename`` 同一个取法）：法人类按表顺序取第一个开头对上的；
+    个人称谓只在后面跟空白时算。"""
     for p in _PRENAMES:
         if s.startswith(p):
-            return s[len(p) :].strip()
-    return s
+            return p
+    for p in _PERSONAL_PRENAMES:
+        if s.startswith(p) and s[len(p) : len(p) + 1].isspace():
+            return p
+    return ""
 
 
 def _code_prefix(core_name: str) -> str:

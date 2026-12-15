@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """对方信息以主档为准（12-15 用户定：「能匹配上，就用主档里匹配上的」）：对方档定下之后，税表的称谓 / 名称 / 税号、凭证摘要里的
-对方名都取这一档主档当下的值（``master_create.party_face``）；主档税号为空写票面的；现金客户照旧写票面。"""
+对方名都取这一档主档当下的值（``master_create.party_face``）；主档税号为空写票面的；现金客户照旧写票面；票面与那一档税号都有效
+又不同时不按名称配（另一家）；称谓表按真账分布补齐。"""
 from __future__ import annotations
 
 import account_rules_fixture as F
@@ -79,13 +80,13 @@ def test_the_cash_customer_keeps_the_printed_buyer(datat):
 
 
 def test_a_customer_created_in_this_write_is_read_back_from_its_new_row(datat):
-    res = _sale(datat, {"code": "", "name": "บริษัท เอบีซี ฟู้ดส์", "tax_id": T_PRINTED, "prename": "บริษัท",
+    res = _sale(datat, {"code": "", "name": "บมจ.เอบีซี ฟู้ดส์", "tax_id": T_PRINTED, "prename": "บมจ.",
                         "customer_new": True})
     assert res.ok, res.error
     master = _one(datat, "ARMAS", CUSCOD=res.party_code)
-    assert (_s(master.PRENAM), _s(master.CUSNAM)) == ("บริษัท", "เอบีซี ฟู้ดส์")
+    assert (_s(master.PRENAM), _s(master.CUSNAM)) == ("บมจ.", "เอบีซี ฟู้ดส์")
     vat = _one(datat, "ISVAT", DOCNUM=res.docnum)
-    assert (_s(vat.PRENAM), _s(vat.DESCRP), _s(vat.TAXID)) == ("บริษัท", "เอบีซี ฟู้ดส์", T_PRINTED)
+    assert (_s(vat.PRENAM), _s(vat.DESCRP), _s(vat.TAXID)) == ("บมจ.", "เอบีซี ฟู้ดส์", T_PRINTED)
 
 
 def test_a_purchase_by_code_writes_the_supplier_master(datat):
@@ -127,3 +128,18 @@ def test_the_same_name_is_still_matched_when_either_tax_id_is_missing_or_invalid
                             {"CUSCOD": "C002", "PRENAM": "", "CUSNAM": "อีกราย จำกัด", "TAXID": T_OTHER}])
     assert M.find_customer_code(datat, T_PRINTED, "ทดสอบ จำกัด") == "C001"          # 主档没有税号
     assert M.find_customer_code(datat, "0105559999990", "อีกราย จำกัด") == "C002"   # 票面税号校验位不对
+
+
+# ── 称谓 ──────────────────────────────────────────────────────────────
+
+
+def test_prenames_follow_the_real_ledgers():
+    assert M._strip_prename("บมจ.เอบีซี ซูเปอร์มาร์เก็ต") == "เอบีซี ซูเปอร์มาร์เก็ต"
+    assert M._strip_prename("บจก. ทดสอบ") == "ทดสอบ"
+    assert M._strip_prename("ห.จ.ก.ทดสอบ") == "ทดสอบ"
+    assert M._strip_prename("นางสาว สมหญิง") == "สมหญิง"
+    assert M._strip_prename("นาง สมศรี") == "สมศรี"
+    assert M._strip_prename("คุณ สมชาย") == "สมชาย"
+    # 个人称谓后面不跟空白的不拆（地名 / 人名本身）
+    assert M._strip_prename("นางรองค้าไม้") == "นางรองค้าไม้"
+    assert M._strip_prename("คุณากร") == "คุณากร"
