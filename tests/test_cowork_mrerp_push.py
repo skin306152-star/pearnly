@@ -587,7 +587,8 @@ class ManualEntries(unittest.TestCase):
         from pearnly_cowork.push.automation import sweep
 
         self.assertIn("manual=True", inspect.getsource(api.submit))
-        for automatic in (sweep._push, folder_push, runner.run, runner.dispatch_next, runner.sweep):
+        # 扫描 12-15 起不推（只判、只提议），仍核它判定一张的入口不带 manual
+        for automatic in (sweep.one, folder_push, runner.run, runner.dispatch_next, runner.sweep):
             self.assertNotIn("manual", inspect.getsource(automatic), automatic)
 
     def test_a_manual_mrerp_submit_clears_the_mark_before_the_job_is_queued(self):
