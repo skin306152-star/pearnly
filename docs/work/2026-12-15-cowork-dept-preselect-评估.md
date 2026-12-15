@@ -290,3 +290,48 @@
 6. 读回核对只比表头与税记录，明细 STCRD 的部门与表头同一个变量写，没另读。
 
 **待做**：候选离线、受影响 Flows、code-review、测试机三张表读回、三星 LINE 真机（产品地图 `erp.line.postback.precheck` 要真机记录行）、代录实录后补配方。
+
+## 22. 接手（12-15 晚，自动推送收口窗口接手）
+
+### 22.1 编辑页提交没记账套的票：弹窗也出部门格（主会话定）
+
+合并头 52d4d0ed6 / 5cb0d6634 让编辑页「提交」遇到没记账套的票时弹「新建录入」同一弹窗（`account_only`，跳过进项 / 销项）。原来这一格要
+`picked.direction` 才出，所以那里不出部门。现在：
+
+- `intake-upload.js` 的 `account_ready` 把票自己的方向（`fields.direction || record.direction`）传进 `account_only.direction`；
+  部门因方向而异，按「连接 + 方向」各问一次（同一次提交里进项、销项混着时各弹一次）。
+- `intake-choices.js`：`account_only.direction` 当作已选的方向（这一排仍不摆），部门格、预填、「继续」必选条件与新建录入同一份
+  （`connections.batch_fields`，服务端 `push.application.api.batch_department`）。
+- 选了部门：推之前调新接口 `push.application.api.choose_batch_department`（`batch_department.choose_for`，要录入权限；值必须在这一格选项里，
+  不收伪造；票上已记了别的去向不改）把部门连同这次去向写到票上，推送时由钩子 `fixed_for` 按同一连接、同一账套交给写账规则。
+  没选（没有用法统计时可不选）= 不记批次部门，照旧口径。
+- 用例：`tests/test_cowork_batch_department.py` 的 `SubmitPickAccount`（3 条）；流程 `cowork.intake.submit-pick-account` 加部门：
+  账套造两个部门，「只记了连接」那张选 FD1 → 票上 FD1；「连接也没记」那张出格不选 → 不记。
+
+### 22.2 真机步骤表（测试机 1，排队轮到再做；结果逐条记「通过 / 不通过 / 没测到（原因）」）
+
+前置：
+1. **CC 桌面版测试包**：CC 侧改动（载荷 24、ISVAT 写部门、`depcod_none`、读回三表、报各类单部门次数）要装本分支打的包。
+   分支先推到远端（公开扫描拦截 0），`gh workflow run companion-build.yml --ref pearnly/cowork-dept-preselect-939da9`，
+   跑完 `gh run download <运行编号>` 取 `CC-Setup.exe`（只构建不发布、不改 latest.json，产物留 1 天）。
+   装在测试机 1 的 **skin3** 桌面账户（现装正式版的同一个账户，覆盖安装；装完以普通权限、Interactive 计划任务重启，同测试机 1 备忘）。
+   `version.py` 仍是 1.12.27（版本号由发布批次统一改），所以自动更新不会把它换回正式版；测完重装正式版 1.12.27 还原。
+   **装 / 重启 CC 前先问主会话**（测试机 1 桌面可能有别的窗口在用）。
+2. testcowork 起测试环境：`PEARNLY_TESTENV_HOST=lenovo-office PEARNLY_TESTENV_SRC=<本工作树> PEARNLY_TESTENV_IMAGE=<线上 digest>
+   PEARNLY_TESTENV_LOCAL_SPA=1 bash scripts/testenv.sh lab-start cowork`，外部读回前端是新构建；占用表登记；完了 `lab-stop`、域名回读在线上。
+3. 写账只落 70EXP\TEST。动之前记下该账套 ARTRN / APTRN / ISVAT / STCRD 末行号，测完只看新增行。
+
+| # | 入口 | 步骤 | 核对 |
+|---|---|---|---|
+| R1 | 网页新建录入 | 选 Express → 70EXP\TEST → 进项 → 「部门」格出现（第一项「不记部门」），选一个部门 → 传 1 张进项税票 → 复核页提交 | 推送成功；读回 APTRN、ISVAT、STCRD 三处 DEPCOD = 所选码；Express 打开这张单正常 |
+| R2 | 网页新建录入 | 同上，销项，选一个部门，带库存明细 | ARTRN、ISVAT、STCRD 三处一致 |
+| R3 | 网页新建录入 | 进项选「不记部门」（单据簿设了默认部门的那本） | 三处 DEPCOD 空，不带单据簿默认 |
+| R4 | 编辑页提交 | 先「仅识别」一张进项票 → 编辑页提交 → 弹窗选 70EXP\TEST、部门 → 继续 | 票上记部门；写进去三处一致（22.1 的真机版） |
+| R5 | CC 预选卡 | CC 对话把进项 2 张、销项 1 张放进一张卡 | 进项、销项各一题部门；答后写进去各自三处一致；账套记忆不变 |
+| R6 | 三星 LINE（testcowork） | 有部门主档的账套：进项后出部门按钮 → 选一个 → 连发 2 张 | 两张都带所选部门；写进去三处一致 |
+| R7 | 三星 LINE | 部门 >12 的账套（有的话） | 打字找、选序号可用；没有这样的测试账套 → 没测到 |
+| R8 | 三星 LINE | 「基本不填」的账套：不出部门步、汇总「部门：不记部门」；在 Express 新增一个部门 → 网页「重新读取」→ LINE 再发恢复出这一步 | 测试账套的用法统计够不上「基本不填」（≥20 张、填的 <1 成）就造不出来 → 记没测到 |
+| R9 | 产品地图 | 补 `erp.line.postback.precheck` 一行「真机记录 \| …」（R6 的结果） | `scripts/check-product-map.py` 过 |
+| R10 | 旧版 CC | （可选）正式版 1.12.27 时选「不记部门」 | 拒收「CC 桌面版版本过旧，请更新后重新提交」，装测试包后原按钮再交成功 |
+
+不在这一轮：代录填 Express 表头「แผนก」格——要用户登录 Express 录原生操作，另排；合入小表记「没测到」。
