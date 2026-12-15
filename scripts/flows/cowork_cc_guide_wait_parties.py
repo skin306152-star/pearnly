@@ -18,10 +18,13 @@ TITLE = "Cowork 版 CC 销售引导：有科目表没对方资料时当场请电
 BUSINESS = "sales"
 PARTIES_BACK_AFTER = 75  # 秒：prepare 之后多久把客户 / 供应商记回去（同 wait-chart 的科目表）
 TWINS = [("ค025-001", "BIG C สาขาซอยประชุม", "00017"), ("ค025-002", "BIG C สาขาบางนา", "00023")]  # 编造
+# 采购版（`cowork_cc_guide_wait_parties_purchase.py`，12-15 主会话：采购方向逐入口补用例）：同一流程，读回的是两个同税号供应商档
+PARTY_LIST = {"sales": "reported_customers", "purchase": "reported_suppliers"}
+QUESTION = {"sales": "客户编号", "purchase": "供应商编号"}
 
 
-def prepare(lab, manifest):
-    params = lib.prepare(lab, manifest, BUSINESS)
+def prepare(lab, manifest, business=BUSINESS):
+    params = lib.prepare(lab, manifest, business)
     site = manifest["site"]
     # 共用造数据里那台电脑只有密钥、没挂电脑行，报不出版本：科目表一删就被判成「旧版只读当前选的账套、要更新」（要人处理，不转圈、
     # 不自己好）。这里照真实 CC 桌面版：挂到电脑（device_hello）、心跳带版本号、够得到 T.8 / T.9，于是缺科目表时是「在读」
@@ -62,7 +65,7 @@ print(json.dumps({{"facts": name, "masters": found["state"], "party_state": foun
 from pearnly_cowork.connections import pool
 conn = frappe.get_doc("Cowork ERP Connection", {params['connection']!r})
 pool.put_facts(conn, "flowt8", {{"reported_accounts": [{{"code": c, "name": c}} for c in {codes}],
-                                 "reported_customers": {twins}, "reported_suppliers": []}},
+                                 "reported_customers": [], "reported_suppliers": [], {PARTY_LIST[business]!r}: {twins}}},
                device="lab", routine=False, now=frappe.utils.now_datetime())
 frappe.db.commit()
 print("{{}}")
@@ -107,8 +110,8 @@ def judge(params, results, camera_code=None):
          "ok": len(rows) == 1 and rows[0].get("reason") == "waiting_for_computer" and bool(rows[0].get("text"))
          and bool(rows[0].get("spinner")) and not waiting.get("held") and not waiting.get("confirm")},
         placed_case("等待", waiting),
-        {"case": "对方资料读回后不切对话，卡片自己转成题卡，先问客户编号（同税号两个档）", "seen": asked,
-         "ok": bool(asked.get("asking")) and not asked.get("waiting") and asked.get("question") == "客户编号"
+        {"case": f"对方资料读回后不切对话，卡片自己转成题卡，先问{QUESTION[params['business']]}（同税号两个档）", "seen": asked,
+         "ok": bool(asked.get("asking")) and not asked.get("waiting") and asked.get("question") == QUESTION[params["business"]]
          and all(any(name in option for option in asked.get("options") or ()) for _code, name, _branch in TWINS)},
         placed_case("读到后出题", asked),
     ]
@@ -122,7 +125,7 @@ reads = frappe.get_all("Cowork ERP Refresh", filters={{"connection": {params['co
 print(json.dumps({{**row, "reads": reads}}, default=str))
 """)
     return [{"case": "引导运行还开着、等人答题（没有因为等待被当成办完或跳过）", "seen": out,
-             "ok": out.get("status") == "asking" and out.get("business") == BUSINESS},
+             "ok": out.get("status") == "asking" and out.get("business") == params["business"]},
             {"case": "服务端为这份账套排了按账套读（不等 30 分钟的例行目录）", "seen": out.get("reads"), "ok": bool(out.get("reads"))}]
 
 

@@ -3394,6 +3394,22 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.cc.guide.wait-parties-purchase"
+title = "Cowork 版 CC 采购引导：账套有科目表、客户 / 供应商没读到时当场请电脑按账套读、复核卡列等待原因；读回两个同税号供应商档后卡片自己转出「供应商编号」题（12-15 采购方向补用例）"
+module = "scripts/flows/cowork_cc_guide_wait_parties_purchase.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/connections/account_masters.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/application/service.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+]
+
+[[flow]]
 id = "cowork.cc.guide.sales"
 title = "Cowork 版 CC 销售引导（直写）真页面：题卡逐题点 → 复核卡 →「立即录入」→ 结果卡已交出；运行 done、同意来自页面、推向本对话账套 T.8（实验栈没有识别，单据由 run.start(doc_ids) 交进来）"
 module = "scripts/flows/cowork_cc_guide_sales.py"
