@@ -8380,6 +8380,26 @@ assert.equal(starPending("s3"), false);
         # 失败写进侧栏出错行（通用句：shownError 只把本站拒收的原文给人看）
         self.assertIn('void starChat(item, starred).catch(withReport((error: unknown) => setError(shownError(error)), "thread-list"));', rows)
 
+    def test_a_submenu_stays_open_when_the_mouse_jumps_straight_into_it(self):
+        # 12-15 第二车真机「取日志 ›」：子菜单开在父菜单左边时，鼠标一步跳进去，组件库按指针方向判成离开、把焦点拉回父菜单、
+        # 子菜单关掉，点「最近 N 小时」不发请求。现在焦点被拉回父菜单本身且指针已在子菜单框里时不关；焦点去了别处照旧关
+        # （真鼠标流程 erp / cowork.cc.computer-logs 在实验室按 1280 / 1024 / 900 宽点过）
+        self.run_page(r"""
+import { pointIn } from "@/components/ui/menu";
+const box = { left: 100, right: 300, top: 50, bottom: 150 };
+assert.equal(pointIn(box, 100, 50), true);
+assert.equal(pointIn(box, 300, 150), true);
+assert.equal(pointIn(box, 200, 100), true);
+assert.equal(pointIn(box, 99, 100), false);
+assert.equal(pointIn(box, 200, 151), false);
+""")
+        menu = read("components/ui/menu.tsx")
+        sub = menu.split("function SubContent(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("onFocusOutside?.(event);", sub)
+        self.assertIn('to.getAttribute("role") === "menu"', sub)
+        self.assertIn("pointIn(box, point.x, point.y)) event.preventDefault();", sub)
+        self.assertIn('event.pointerType === "mouse"', sub)
+
     def test_a_touch_outside_an_open_menu_only_closes_it(self):
         # 手机长按出菜单后点在菜单外的另一条对话上：原来菜单关了、那条对话也打开了（组件库按下就关菜单、撤掉整页的
         # pointer-events: none，手机随后补发的 click 落到下面那一行）。现在非鼠标按下关菜单时吞掉紧跟着的那一次 click

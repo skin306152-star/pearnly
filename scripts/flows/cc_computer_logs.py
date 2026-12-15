@@ -57,9 +57,17 @@ def steps(params, camera_code=None):
     for width in WIDTHS:
         tag = f"@{width}" if width else ""
         if width:
-            out.append({"name": f"换窗口宽度{tag}", "desktop_width": width, "js": "location.reload(); return 1;", "wait_ms": 5000})
-        out += [dict(step, name=step["name"] + tag) for step in _round()]
+            # 手机格不换宽度（desktop_width 只作用于电脑格）：后两轮在手机上跳过，不重复跑
+            out.append({"name": f"换窗口宽度{tag}", "desktop_width": width, "js": f"if(innerWidth<768) return {{skipped:true}}; location.reload(); return 1;", "wait_ms": 5000})
+            out += [dict(step, name=step["name"] + tag, js=SKIP_PHONE + step["js"],
+                         **({"mouse": [dict(m, at=f"(innerWidth<768?null:{m['at']})") for m in step["mouse"]]} if "mouse" in step else {}))
+                    for step in _round()]
+        else:
+            out += _round()
     return out
+
+
+SKIP_PHONE = "if(innerWidth<768) return {skipped:true}; "
 
 
 def _round():
@@ -95,6 +103,8 @@ def judge(params, results, camera_code=None):
     for width in WIDTHS:
         tag = f"@{width}" if width else ""
         opened, hover, picked = (by.get(k + tag) or {} for k in ("打开设置 → 连接 → 电脑行「···」", "鼠标点「取日志」", "鼠标点「最近 6 小时」"))
+        if opened.get("skipped"):
+            continue  # 手机格只跑默认宽度这一轮
         sent = [body.replace(" ", "") for body in picked.get("sent") or []]
         asked = any(f'"device":"{DEVICE}"' in body and '"hours":6' in body for body in sent)
         checks += [

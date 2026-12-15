@@ -24,7 +24,7 @@
 ## 改动
 
 - `frontend/assistant/src/components/ui/menu.tsx` 的 `SubContent`（所有宽屏子菜单都经它）：挂在 window 捕获阶段记最后的鼠标位置；
-  子菜单收到「焦点到了外面」时，指针其实已经落在子菜单框里就不关（`pointIn`），指针在别处照旧关。窄屏子菜单是同一块菜单里换页，不走这条。
+  子菜单收到「焦点到了外面」时，只在焦点是被拉回父菜单本身（role=menu）且指针已经落在子菜单框里时不关（`pointIn`）；指针在别处、焦点去了别处照旧关。窄屏子菜单是同一块菜单里换页，不走这条。
 - 流程测试 `erp.cc.computer-logs`、`cowork.cc.computer-logs`（`scripts/flows/cc_computer_logs.py`）：设置 → 连接 → 电脑行「···」，
   **真鼠标**点「取日志」再点「最近 6 小时」，断言发出 `{device, hours: 6}`、设置弹窗没关、子菜单在最上层；电脑宽度跑 1280 / 1024 / 900 三档。
   电脑列表接口在页面里换成一台在线电脑（实验室没有真 CC），取日志请求照常发到服务端，只判请求本身。
@@ -49,6 +49,13 @@
 |---|---|---|
 | 基线复现（main `c1aa854dd` 前端） | 实验栈 `pearnly-ss15-lab`，`run.py --flow erp.cc.computer-logs --viewport desktop` | 1280 过；1024、900 两档「最近 6 小时」不发请求（`~/pearnly-devtools/site-switch-1215/main-base.json`） |
 | 修复后 | 同一实验栈挂本分支，`--flow erp.cc.computer-logs --flow cowork.cc.computer-logs` | 4 格全过（`fix-1.json`） |
+| 修复后（审查修复后重跑） | `run.py --changed --base origin/main`（cc.settings、erp / cowork.cc.computer-logs） | 8/8 格全过（`changed-2.json`） |
+| 全闸门 | `gate.sh`（190f9238c） | 323 步全过（`gate-190f9238c.log`） |
 | 真机 | 产品地图 `erp.cc.action.computer-logs`、`cowork.cc.action.computer-logs` | 待排测试机 1 |
 
 文案：无新增、无改动。
+
+## 代码审查（medium，190f9238c）
+
+4 条小问题，全部当场改：焦点拦截收窄到「拉回父菜单本身」；`desktop_width` 在整页截图还原时不丢；手机格不再重复跑两轮窄宽度；
+补单元测试 `test_assistant_ui.Round10BTests.test_a_submenu_stays_open_when_the_mouse_jumps_straight_into_it`（`pointIn` 边界 + 拦截条件）。

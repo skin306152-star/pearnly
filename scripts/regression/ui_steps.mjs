@@ -98,6 +98,7 @@ try {
     // step.desktop_width：电脑宽度（非手机）这一格从这一步起换成这个窗口宽度（窄一点的电脑窗口：菜单靠右放不下、子菜单改开在左边，12-15），
     // 之后的步骤沿用；手机宽度的格不受影响
     if (!job.mobile && step.desktop_width) {
+      job.desktopWidth = step.desktop_width;  // 整页截图拉高后按它还原，不回到默认 1280
       await send("Emulation.setDeviceMetricsOverride", { width: step.desktop_width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
       await sleep(300);
     }
@@ -143,7 +144,7 @@ try {
         return Math.ceil(Math.max(document.documentElement.scrollHeight, m ? m.getBoundingClientRect().bottom + 40 : 0,
           main ? main.getBoundingClientRect().top + main.scrollHeight : 0)); })()`, returnByValue: true }, sessionId)
         .catch(() => ({})))?.result?.value : 0;
-      const width = job.mobile ? (job.width || 390) : 1280;
+      const width = job.mobile ? (job.width || 390) : (job.desktopWidth || 1280);
       if (tall > (job.mobile ? 844 : 900)) {
         await send("Emulation.setDeviceMetricsOverride", { width, height: Math.min(tall, 6000), deviceScaleFactor: job.mobile ? 2 : 1, mobile: !!job.mobile }, sessionId);
         await sleep(400);
@@ -151,6 +152,7 @@ try {
       const shot = await send("Page.captureScreenshot", { format: "png" }, sessionId).catch(() => null);
       if (tall > (job.mobile ? 844 : 900)) {
         if (job.mobile) await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 2, mobile: true }, sessionId);
+        else if (job.desktopWidth) await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
         else await send("Emulation.clearDeviceMetricsOverride", {}, sessionId);
       }
       if (shot?.data) writeFileSync(join(job.shots, step.file ? `${step.file}.png` : `${index + 1}-${step.name.replace(/[^\w.-]+/g, "_").slice(0, 60)}.png`), Buffer.from(shot.data, "base64"));

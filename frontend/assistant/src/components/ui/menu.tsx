@@ -261,9 +261,12 @@ function SubContent({
       style={layer ? { zIndex: layer, ...style } : style}
       onFocusOutside={(event) => {
         onFocusOutside?.(event);
+        // 只拦组件库把焦点拉回父菜单本身（role=menu 的那一块）这一种；焦点去了别处（键盘、页面别的控件）照旧关
+        const to = event.detail?.originalEvent?.target;
+        const backToMenu = to instanceof Element && to.getAttribute("role") === "menu" && !own.current?.contains(to);
         const point = at.current;
         const box = own.current?.getBoundingClientRect();
-        if (point && box && pointIn(box, point.x, point.y)) event.preventDefault();
+        if (backToMenu && point && box && pointIn(box, point.x, point.y)) event.preventDefault();
       }}
       {...props}
     />
