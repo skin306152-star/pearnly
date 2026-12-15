@@ -241,7 +241,7 @@
 			{name: connection.name, account_set_key, ...(force ? {force: 1} : {})}, "POST").catch((caughtError) => { globalThis.pearnlyCaught?.(caughtError, "targets"); return (() => null)(caughtError); });
 	}
 
-	/* ── 按批预选的部门（12-15，服务端唯一声明 `push.application.batch_fields`）──
+	/* ── 按批预选的部门（12-15，服务端唯一声明 `connections.batch_fields`）──
 	 * 回 `{state, options:[{value,label}], preselect, required}`；不是 Express、没有部门主档、读不到都当 hidden（不出这一格、不拦）。 */
 	const DEPARTMENT_NONE = "__none__";
 	async function batch_department(connection, account_set_key, direction) {

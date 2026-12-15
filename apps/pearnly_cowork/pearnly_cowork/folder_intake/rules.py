@@ -279,7 +279,7 @@ def options(connection, account_set_key=None):
             result["departments"] = [{"code": row["code"], "name": row.get("name") or ""}
                                      for row in found["reported_departments"] if isinstance(row, dict) and row.get("code")]
             if result["departments"]:
-                # 「不记部门」在最前（同新建录入 / LINE / CC 开始前卡片的部门格，唯一声明 `push.application.batch_fields`，12-15）
+                # 「不记部门」在最前（同新建录入 / LINE / CC 开始前卡片的部门格，唯一声明 `connections.batch_fields`，12-15）
                 result["departments"].insert(0, {"code": contracts.DEPARTMENT_NONE, "name": _("cowork.department.none"),
                                                  "none": True})
         result["stock_group"] = connections.stock_acc_group(doc.name, account_set_key)

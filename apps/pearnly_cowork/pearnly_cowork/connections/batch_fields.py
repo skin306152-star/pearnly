@@ -4,8 +4,9 @@
 没有就没有，没有也就是不记」「LINE 上那个可以不出……万一突然有一天这个套帐在 exp 主档那边加了部门呢……能不能自动出？」。
 
 这里是**唯一一份声明**：这一格什么时候出、排在哪一项之后、选项、预填、核对、LINE 跳不跳过。网页「新建录入」对话框（经
-`push.application.api.batch_department`）、CC 开始前预选卡（`assistant.precheck_source`）、LINE 发图前的选择（`line.flow`）、
-文件夹定时任务的部门预设（`assistant.guided.folder_task`）只读这里的结论，不各写一套判断。
+`push.application.api.batch_department`）、CC 开始前预选卡（`assistant.precheck_source`）、LINE 发图前的选择（`line.flow`）
+只读这里的结论，不各写一套判断。放在 connections 域：部门主档本来就是这里存的账套资料，line / push / assistant / folder_intake
+都可以依赖 connections（`architecture-policy.json`），而 line 只许经 card_save 碰 push、也不依赖 contracts。
 
 - 出不出：推往 Express、所选账套读回过部门主档且不空才出（三处一致）；没有主档 = 不记，从无到有下一次读到主档就自动出现。
 - 选项：第一项「不记部门」（:data:`NONE`），其余是这份账套的部门主档（代码 · 名称）。
@@ -14,12 +15,12 @@
   · 填部门的不到 :data:`UNUSED_SHARE` → 预填「不记部门」（``unused``）；
   · 填了的里同一个部门至少 :data:`FIXED_SHARE` → 预填它；
   · 其他（在变）→ 不预填、必须选。
-- LINE 跳过（:func:`line_skip`）：``unused`` 且部门主档的指纹与第一次判为跳过时记下的一样（:data:`push.choices.DEPARTMENT_BASELINE`）。
+- LINE 跳过（:func:`line_skip`）：``unused`` 且部门主档的指纹与第一次判为跳过时记下的一样（记在账套资料附注 :data:`BASELINE_NOTE`）。
   主档新增 / 改名 / 删除 → 指纹不同，或这类单开始有人填部门 → 不再 ``unused``：自动恢复出这一步，之后不再自己藏回去。
 - 主档多久同步：CC 桌面版每 30 分钟报一次电脑当前所选账套；别的账套用到时读过超过 30 分钟就在后台补读
   （`connections.account_masters.REREAD_AFTER`）。不是即时：Express 里刚加的部门最长约 30 分钟后才进来。
 - 值记在票上（识别批次 ``target_department`` → 票 ``push_department``）；推送时经钩子 ``cowork_push_fixed_choices``
-  （:func:`fixed_for`）只在推往同一连接、同一份账套时交给写账规则（`express_rules.push.choices.resolve` 部门一段）。
+  （`push.application.batch_department.fixed_for`）只在推往同一连接、同一份账套时交给写账规则（`express_rules.push.choices.resolve`）。
 """
 from __future__ import annotations
 
@@ -46,6 +47,8 @@ UNUSED_SHARE = Decimal("0.1")  # 填了部门的不到 1 成 = 基本不填
 FIXED_SHARE = Decimal("0.95")  # 填了的里同一个部门至少 95% = 固定用一个
 # LINE 上「基本不填」的账套跳过部门这一步（用户 12-15 定；条件一变自动恢复，见 :func:`line_skip`）。只此一处判断
 LINE_SKIP_WHEN_UNUSED = True
+# 基准记在账套资料附注里的键（按方向）
+BASELINE_NOTE = "department_baseline_"
 
 
 def _rows(departments: Any) -> List[Dict[str, str]]:
@@ -143,24 +146,15 @@ def view(connection: str, account_set_key: str, direction: str, *, actor=None) -
     return judge(found.get("reported_departments"), found.get("reported_department_usage"), direction)
 
 
-def intake_view(connection: str, account_set_key: str, direction: str) -> Dict[str, Any]:
-    """新建录入对话框要这一格（接口 `push.application.api.batch_department`）：要录入权限。"""
-    from pearnly_cowork.access import scope
-
-    scope.require("intake")
-    return view(connection, account_set_key, direction)
-
-
 def skip_on_line(connection: str, account_set_key: str, direction: str, found: Mapping[str, Any], *,
                  record: bool = True) -> bool:
-    """LINE 跳不跳过这一步；第一次判为跳过时记下主档指纹（基准）。基准只记一次、不自动更新：主档变了就一直出。
-    ``record`` 为假（只重问、不写的那一次）只判不记。"""
-    from pearnly_cowork.push import choices as memory
-
-    baseline = _baseline(connection, account_set_key, direction)
+    """LINE 跳不跳过这一步；第一次判为跳过时把主档指纹（基准）记在这份账套资料上（`pool.set_fact_note`）。基准只记一次、
+    不自动更新：主档变了就一直出。``record`` 为假（只重问、不写的那一次）只判不记。"""
+    note = BASELINE_NOTE + _subject(direction)
+    baseline = pool.fact_note(connection, account_set_key, note)
     skip = line_skip(found, baseline)
     if skip and not baseline and record:
-        memory.record(connection, account_set_key, memory.DEPARTMENT_BASELINE, _subject(direction), found["fingerprint"])
+        pool.set_fact_note(connection, account_set_key, note, found["fingerprint"])
     return skip
 
 
@@ -168,35 +162,5 @@ def _subject(direction: str) -> str:
     return "sales" if direction == "sales" else "purchase"
 
 
-def _baseline(connection: str, account_set_key: str, direction: str) -> str:
-    from pearnly_cowork.push import choices as memory
-
-    found = frappe.db.get_value(memory.DOCTYPE, {"connection": connection, "kind": memory.DEPARTMENT_BASELINE,
-                                                 "account_set": normalize_express_account_key(account_set_key),
-                                                 "subject": _subject(direction)}, "value")
-    return str(found or "")
-
-
-def fixed_for(history: str, connection: str, account_set: str) -> Dict[str, str]:
-    """推送服务的钩子（``cowork_push_fixed_choices``）：这张票上传前这一批选的部门，只在推往票上记的同一连接、同一份账套时给。"""
-    row = frappe.db.get_value("Cowork OCR History", history, ["push_connection", "push_account_set", "push_department"],
-                              as_dict=True)
-    value = str((row or {}).get("push_department") or "").strip()
-    if not value or row.push_connection != connection or (
-            normalize_express_account_key(row.push_account_set) != normalize_express_account_key(account_set)):
-        return {}
-    return {KIND: value}
-
-
-def set_on_documents(names: Iterable[str], value: str) -> int:
-    """CC 开始前卡片答的部门写到这一批票上（不进账套记忆）；回写了几张。"""
-    count = 0
-    for name in sorted({str(item) for item in names or () if item}):
-        frappe.db.set_value("Cowork OCR History", name, "push_department", str(value or "")[:20], update_modified=False)  # loop-query: 一张卡里的票，几张到几十张
-        count += 1
-    return count
-
-
-__all__ = ["AFTER", "FIXED_SHARE", "HIDDEN", "KIND", "LINE_SKIP_WHEN_UNUSED", "NONE", "SHOWN", "UNUSED_SHARE", "USAGE_MIN",
-           "USAGE_TYPES", "fingerprint", "fixed_for", "intake_view", "judge", "label", "line_skip", "set_on_documents", "skip_on_line", "valid",
-           "view"]
+__all__ = ["AFTER", "BASELINE_NOTE", "FIXED_SHARE", "HIDDEN", "KIND", "LINE_SKIP_WHEN_UNUSED", "NONE", "SHOWN", "UNUSED_SHARE",
+           "USAGE_MIN", "USAGE_TYPES", "fingerprint", "judge", "label", "line_skip", "skip_on_line", "valid", "view"]

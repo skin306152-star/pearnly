@@ -504,7 +504,7 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
     _decide_party(fields, direction, config, remembered, chosen, used, applied, needed)
 
     # ── 部门 ──
-    # Cowork 12-15 起按批选（用户：网页 / CC / LINE 上传前预选，这一批都按它录，`pearnly_cowork.push.application.batch_fields`）：
+    # Cowork 12-15 起按批选（用户：网页 / CC / LINE 上传前预选，这一批都按它录，`pearnly_cowork.connections.batch_fields`）：
     # 这批选的经 ``fixed`` 进来（票上的 ``push_department``，只在推往同一份账套时给），文件夹任务的预设同样经 ``fixed``。
     # 没有这两样（老票、识别后导出再推、改投别的账套）才照 10-08 的旧口径：这份账套记过的（``*``，存量）照用；都没有由 CC 桌面版
     # 写入时取单据簿默认部门（ISRUN.DEPCOD），簿上也没设就不记部门。``DEPARTMENT_NONE`` = 这一批选了「不记部门」：

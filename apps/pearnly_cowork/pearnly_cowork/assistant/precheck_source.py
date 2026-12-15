@@ -408,17 +408,19 @@ def _policy_item(kind) -> dict:
 
 
 def _department_item(doc, loaded, found):
-    """CC 开始前卡片上的「部门」（12-15 按批预选，唯一声明 `push.application.batch_fields`）：这份账套有部门主档才问；进项、销项各一题
+    """CC 开始前卡片上的「部门」（12-15 按批预选，唯一声明 `connections.batch_fields`）：这份账套有部门主档才问；进项、销项各一题
     （归类键 = 方向，``contracts.merge`` 把一张卡里同方向的单合成一题）。票上已有这一批选的（网页 / LINE 上传前选的，或这张卡上答过的）
     是已定；没有按历史预填（要点了才算）。答案只写这一批的票（:func:`remember`），不进账套记忆。"""
-    from pearnly_cowork.push.application import batch_fields
+    from pearnly_cowork.connections import batch_fields
 
     direction = "sales" if found.get("direction") == "sales" else "purchase"
     account_set = found["target"].account_set
     view = batch_fields.view(loaded.doc.name, account_set, direction)
     if view["state"] != batch_fields.SHOWN:
         return None
-    current = batch_fields.fixed_for(doc.name, loaded.doc.name, account_set).get(batch_fields.KIND, "")
+    from pearnly_cowork.push.application import batch_department
+
+    current = batch_department.fixed_for(doc.name, loaded.doc.name, account_set).get(batch_fields.KIND, "")
     current = batch_fields.valid(view, current)
     if not current and not view["required"] and not view["preselect"]:
         return None  # 这份账套的部门用法还没读到（旧版 CC 桌面版）：同网页那一格可不选，不出题、照旧口径
@@ -680,7 +682,7 @@ def check(company, doc_ids, hint=None) -> dict:
 def remember(company, answers) -> dict:
     """卡片答案（``{doc_id: [{kind, subject, value, label, remember}]}``）按各类现有的记法记下；同一项影响几张单只记一次。
     ``remember`` 为假的不记。只记、不推（待处理里重推见 :func:`resume`，代录由交单那一步录）。"""
-    from pearnly_cowork.push.application import batch_fields
+    from pearnly_cowork.connections import batch_fields
 
     from pearnly_cowork.assistant import operator_source
     from pearnly_cowork.history import document_policy, storage
@@ -712,7 +714,7 @@ def remember(company, answers) -> dict:
                 # 部门（12-15 按批）：写到这一批的票上（已定的改了也一样，只写这一张），不进账套记忆；码在不在主档推送时再核（`express_rules.push.choices.resolve`）
                 if value != batch_fields.NONE and (not value or len(value) > 20):
                     frappe.throw(_("cowork.choice.invalid"))
-                saved += batch_fields.set_on_documents([doc.name], value)
+                saved += storage.set_push_department([doc.name], value)
                 continue
             if row.get("document"):
                 if kind != PAYMENT:

@@ -81,8 +81,8 @@ class LineFlowTest(unittest.TestCase):
         self.choose = choose.start()
         self.addCleanup(stock.stop)
         self.addCleanup(choose.stop)
-        # 按批预选部门（12-15，`push.application.batch_fields`）：默认这份账套没有部门主档（不出这一步，同以前）；各测试按需改
-        from pearnly_cowork.push.application import batch_fields
+        # 按批预选部门（12-15，`connections.batch_fields`）：默认这份账套没有部门主档（不出这一步，同以前）；各测试按需改
+        from pearnly_cowork.connections import batch_fields
 
         self.batch_fields = batch_fields
         self.department_view = batch_fields.judge(None, None, "purchase")
@@ -1011,10 +1011,8 @@ class LineCardSaveTest(unittest.TestCase):
                     found |= {(alias.name, "") for alias in node.names if alias.name.startswith("pearnly_cowork.push")}
                 elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "card_save":
                     found.add(("card_save.", node.attr))
-        # batch_fields：按批预选部门的唯一声明（12-15，发图前那一步只读它的结论、记 LINE 跳过的基准）
         self.assertEqual(found, {("pearnly_cowork.push.application", "card_save"), ("card_save.", "save"),
-                                 ("card_save.", "cancel"), ("card_save.", "outcome"),
-                                 ("pearnly_cowork.push.application", "batch_fields")})  # outcome：保存后的回执（11-22）
+                                 ("card_save.", "cancel"), ("card_save.", "outcome")})  # outcome：保存后的回执（11-22）
 
     def test_an_unexpected_error_answers_failed(self):
         replies = []

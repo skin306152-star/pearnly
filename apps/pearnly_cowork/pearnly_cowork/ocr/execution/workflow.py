@@ -286,7 +286,7 @@ def _copy_targets(doc, rows):
         for row in rows:
             frappe.db.set_value("Cowork OCR History", row["name"], {"push_connection": doc.get("target_connection") or "",
                 "push_account_set": doc.get("target_account_set") or "",
-                # 这一批上传前预选的部门（12-15）：同目标一起抄，推往同一份账套时按它写（`push.application.batch_fields`）
+                # 这一批上传前预选的部门（12-15）：同目标一起抄，推往同一份账套时按它写（`connections.batch_fields`）
                 "push_department": doc.get("target_department") or "",
                 "intake_target": doc.get("intake_target") or ""}, update_modified=False)
 
