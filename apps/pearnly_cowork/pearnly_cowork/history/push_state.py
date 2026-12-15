@@ -155,8 +155,9 @@ def record_failure(history, reason, *, connection=None, account_set=None):
     values = {'last_push_reason': source_text(reason)[:500]}
     if connection and account_set:
         values.update(push_connection=str(connection), push_account_set=str(account_set))
-        found = frappe.db.get_value('Cowork OCR History', history, ['push_connection', 'push_account_set'], as_dict=True) or {}
-        if ((found.get('push_connection') or ''), (found.get('push_account_set') or '')) != (str(connection), str(account_set)):
+        found = frappe.db.get_value('Cowork OCR History', history, ['push_connection', 'push_account_set'])
+        previous = tuple(str(value or '') for value in found) if isinstance(found, (list, tuple)) else ()
+        if previous != (str(connection), str(account_set)):
             values['push_department'] = ''  # 部门按原账套选的（12-15），换了去向不带过去
     frappe.db.set_value('Cowork OCR History', history, values, update_modified=False)
     _changed(history)

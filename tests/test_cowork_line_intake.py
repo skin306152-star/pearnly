@@ -209,7 +209,7 @@ class LineFlowTest(unittest.TestCase):
                 mock.patch.object(flow, "_state", return_value=(True, "")):
             self._express_to_direction()
             self.assertEqual(self.last()["text"].splitlines()[0], "Choose the department")
-            self.assertEqual(self.labels()[:3], ["SUTI สุธี", "cowork.department.none", "MIN มิน"])
+            self.assertEqual(self.labels()[:3], ["SUTI สุธี", "cowork.department.none"[:20], "MIN มิน"])  # 按钮标签 20 字（替身不翻译、显示词条键）
             self.tap("SUTI สุธี")
             payload = flow.choices("U1")
         self.assertTrue(flow.ready(payload))
@@ -235,7 +235,7 @@ class LineFlowTest(unittest.TestCase):
                 mock.patch.object(flow, "_state", return_value=(True, "")):
             self._express_to_direction()
             self.assertIn("Type a few letters of the department name to find it", self.last()["text"])
-            self.assertEqual(self.labels(), ["cowork.department.none", "Cancel"])
+            self.assertEqual(self.labels(), ["cowork.department.none"[:20], "Cancel"])
             self.search("D12")
             self.assertIn("1. D12 แผนก12", self.last()["text"])
             self.search("1")
