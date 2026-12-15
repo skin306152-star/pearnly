@@ -839,16 +839,21 @@ class PartyPrenames(unittest.TestCase):
 
     def test_both_sides_know_the_same_prefixes_in_the_same_order(self):
         self.assertEqual(_literal(RULES / "common.py", "_PRENAMES"), _literal(COMPANION / "master_create.py", "_PRENAMES"))
+        self.assertEqual(_literal(RULES / "common.py", "_PERSONAL_PRENAMES"),
+                         _literal(COMPANION / "master_create.py", "_PERSONAL_PRENAMES"))
 
     def test_what_cc_strips_is_what_the_server_gives_as_prename(self):
-        cc = _literal(COMPANION / "master_create.py", "_PRENAMES")
-        server = _literal(RULES / "common.py", "_PRENAMES")
+        cc = (_literal(COMPANION / "master_create.py", "_PRENAMES"), _literal(COMPANION / "master_create.py", "_PERSONAL_PRENAMES"))
+        server = (_literal(RULES / "common.py", "_PRENAMES"), _literal(RULES / "common.py", "_PERSONAL_PRENAMES"))
 
-        def first(prefixes, name):  # 两边同一种取法：按表的顺序取第一个开头对上的
-            return next((p for p in prefixes if name.startswith(p)), "")
+        def first(prefixes, name):  # 两边同一种取法：法人类按表顺序取第一个开头对上的；个人称谓后面要跟空白
+            org, personal = prefixes
+            return next((p for p in org if name.startswith(p)), "") or next(
+                (p for p in personal if name.startswith(p) and name[len(p):len(p) + 1].isspace()), "")
 
         for name in ("ร้านทดสอบ 1115", "บริษัท ลูกค้า จำกัด", "บริษัทจำกัด ทดสอบ", "หจก.ทดสอบ", "หจก ทดสอบ",
-                     "ห้างหุ้นส่วนจำกัด ทดสอบ", "หสน.ทดสอบ", "นาย ทดสอบ", "ทดสอบ"):
+                     "ห้างหุ้นส่วนจำกัด ทดสอบ", "หสน.ทดสอบ", "นาย ทดสอบ", "ทดสอบ", "บมจ.เอบีซี ซูเปอร์มาร์เก็ต",
+                     "บจก. ทดสอบ", "ห.จ.ก.ทดสอบ", "นางสาว ทดสอบ", "นาง ทดสอบ", "นางรองค้าไม้", "คุณากร", "คุณ สมชาย"):
             stripped = first(cc, name)
             core = name[len(stripped):].strip()
             prename = first(server, name)
@@ -2696,8 +2701,8 @@ class PartyDuplicateAskedWhereTheDesktopRefuses(unittest.TestCase):
     重复拒写」。直接跑桌面版 `master_create._find_code` / `_find_suspected_dup`（从源码取出函数本身，读表换成替身行），与共用写账
     规则 `resolve`（不传 guided）逐例比；两边的法人前缀表与相似度阈值一致。"""
 
-    NAMES = ("_norm_space", "_norm_match", "_strip_prename", "_branch_no", "_row_branch", "_find_code", "_find_suspected_dup",
-             "_pending", "_valid_tax", "_other_tax")  # 照写（12-05 变基到 main）：找档也看本单待追加的行，取 ``_pending`` / ``_Row``，记录器用替身（不开）
+    NAMES = ("_norm_space", "_norm_match", "_strip_prename", "_prename_of", "_branch_no", "_row_branch", "_find_code",
+             "_find_suspected_dup", "_pending", "_valid_tax", "_other_tax")  # 照写（12-05 变基到 main）：找档也看本单待追加的行，取 ``_pending`` / ``_Row``，记录器用替身（不开）
 
     def desktop(self, rows):
         import difflib
@@ -2706,7 +2711,7 @@ class PartyDuplicateAskedWhereTheDesktopRefuses(unittest.TestCase):
         tree = ast.parse((COMPANION / "master_create.py").read_text(encoding="utf-8"))
         keep = [node for node in tree.body if (isinstance(node, ast.FunctionDef) and node.name in self.NAMES)
                 or (isinstance(node, ast.ClassDef) and node.name in ("AmbiguousPartyMatch", "_Row"))
-                or (isinstance(node, ast.Assign) and any(getattr(t, "id", "") in ("_PRENAMES", "_DUP_RATIO")
+                or (isinstance(node, ast.Assign) and any(getattr(t, "id", "") in ("_PRENAMES", "_PERSONAL_PRENAMES", "_DUP_RATIO")
                                                          for t in node.targets))]
         table = types.SimpleNamespace(rows=[types.SimpleNamespace(SUPCOD=row["code"], SUPNAM=row["name"],
                                                                   TAXID=row.get("tax_id") or "", ORGNUM=0) for row in rows],
@@ -2725,6 +2730,7 @@ class PartyDuplicateAskedWhereTheDesktopRefuses(unittest.TestCase):
 
         desk = self.desktop([])
         self.assertEqual(tuple(desk["_PRENAMES"]), rules.PRENAMES)
+        self.assertEqual(tuple(desk["_PERSONAL_PRENAMES"]), rules.PERSONAL_PRENAMES)
         self.assertEqual(desk["_DUP_RATIO"], rules.DUP_RATIO)
 
     def test_asked_exactly_when_the_desktop_would_refuse(self):
