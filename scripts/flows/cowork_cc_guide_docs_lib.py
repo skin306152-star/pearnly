@@ -33,7 +33,8 @@ DOC = """
 # 这份账套的科目表（同电脑读到主档后记下的那一处 `pool.put_facts`，同 `cc_ask`）：销售要选的收入 / 收款科目靠科目表，
 # 合成账套本来没读到过主档、会等 CC 桌面版读（实验栈没有真电脑）
 pool.put_facts(frappe.get_doc("Cowork ERP Connection", conn["name"]), "flowt8",
-               {"reported_accounts": [{"code": code, "name": code} for code in ("A", "V", "P", "S", "O", "R", "5300")]},
+               {"reported_accounts": [{"code": code, "name": code} for code in ("A", "V", "P", "S", "O", "R", "5300")],
+                "reported_customers": [], "reported_suppliers": []},  # 对方资料同真 CC 按账套读的一起交回（12-15）
                device="lab", routine=False, now=frappe.utils.now_datetime())
 frappe.db.commit()
 

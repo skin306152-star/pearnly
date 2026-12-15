@@ -2158,6 +2158,21 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.intake.submit-wait-masters"
+title = "Cowork 录入编辑页「提交」推向没读过主档的账套：第一下原生提示、不建记录；读回后同一按钮再点推出去，只有一条推送记录、票面不变（12-15 重试闭环）"
+module = "scripts/flows/cowork_intake_submit_wait_masters.py"
+product = "cowork"
+start = "/desk/pearnly-intake"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/connections/account_masters.py",
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/intake-upload.js",
+  "apps/pearnly_cowork/pearnly_cowork/push/application/*.py",
+]
+
+[[flow]]
 id = "cowork.cc.record-reply"
 title = "Cowork CC 直写：说一句建写入计划后输入框上方出「写入」，点了照常发出，CC 按计划开始后「写入」消失（一句话下令，写入计划 + 快捷回复 11-11）"
 module = "scripts/flows/cc_record_reply.py"
@@ -3266,6 +3281,22 @@ covers = [
   "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
   "frontend/assistant/src/lib/guide-act.ts",
   "frontend/assistant/src/components/tool-uis/guide-drafts.ts",
+]
+
+[[flow]]
+id = "cowork.cc.guide.wait-parties"
+title = "Cowork 版 CC 销售引导：账套有科目表、客户 / 供应商没读到（换所选账套后）时当场请电脑按账套读、复核卡列等待原因；读回两个同税号客户档后卡片自己转出「客户编号」题（12-15 复现）"
+module = "scripts/flows/cowork_cc_guide_wait_parties.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/connections/account_masters.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/application/service.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "frontend/assistant/src/components/tool-uis/guide-review.tsx",
 ]
 
 [[flow]]
