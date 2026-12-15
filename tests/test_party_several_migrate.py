@@ -107,7 +107,7 @@ class CoworkWithdraw(unittest.TestCase):
         for current, created, expected in ((None, None, True), ("P", None, True), ("R0", 1, True), ("N", 3, False)):
             values = {("Cowork OCR History", "last_push_record"): current, (native.RECORD, "created_at"): created}
             with mock.patch.object(native.frappe, "db", types.SimpleNamespace(
-                    get_value=lambda doctype, _name, field: values[(doctype, field)])):
+                    get_value=lambda doctype, _name, field, **_kw: values[(doctype, field)])):
                 self.assertEqual(native._newest_of_history(row), expected, current)
 
     def test_the_lease_gate_isolates_an_account_set_that_no_longer_holds(self):
@@ -115,7 +115,8 @@ class CoworkWithdraw(unittest.TestCase):
         target = {native.PARTY_UNREAD: [{"direction": "sales", "tax": TAX}]}
         with mock.patch.object(native.account_pool, "facts", return_value={}), \
                 mock.patch.object(native.connections, "ensure_account_masters",
-                                  side_effect=native.frappe.ValidationError("connection.config_invalid")):
+                                  side_effect=native.frappe.ValidationError("connection.config_invalid")), \
+                mock.patch.object(native, "_", side_effect=lambda text: text):   # 不连站点：不翻译
             with self.assertRaises(native.DispatchRejected):
                 native.party_gate(row, target, types.SimpleNamespace(account="set1"))
 

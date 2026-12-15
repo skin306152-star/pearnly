@@ -1278,7 +1278,7 @@ SEVERAL_WITHDRAW_MAX = 2000
 
 def _newest_of_history(row) -> bool:
     """票上现在指着的推送记录没有比这一条新（没有、就是它、或更早建的）。"""
-    current = frappe.db.get_value('Cowork OCR History', row.history, 'last_push_record')
+    current = frappe.db.get_value('Cowork OCR History', row.history, 'last_push_record', for_update=True)
     if not current or current == row.name:
         return True
     created = frappe.db.get_value(RECORD, current, 'created_at')
