@@ -2837,8 +2837,9 @@ files = ["apps/pearnly_erp_portal/pearnly_erp_portal/masters/search_rules.py", "
 
 [[part]]
 id = "team-grants"
-name = "团队管理的授予判据（desk/grants：管理员只能发自己有的、发不了团队管理；范围外存量保留，用户 12-15）"
-paths = ["apps/pearnly_core/pearnly_core/desk/grants.py"]
-markers = ["pearnly_core.desk import grants", "pearnly_core.desk.grants"]
+name = "团队管理的层级判据（desk/grants + desk/team_policy：管理员只能发自己有的、发不了团队管理，只能管授权全在自己范围内的人；原生 User / User Permission 保存同判；产品在 hooks 声明 pearnly_team_policy，用户 12-15）"
+paths = ["apps/pearnly_core/pearnly_core/desk/grants.py", "apps/pearnly_core/pearnly_core/desk/team_policy.py", "apps/pearnly_erp_portal/pearnly_erp_portal/team/policy.py", "apps/pearnly_cowork/pearnly_cowork/team/policy.py"]
+markers = ["pearnly_core.desk import grants", "pearnly_core.desk.grants", "pearnly_core.desk import grants, team_policy", "pearnly_core.desk.team_policy", "pearnly_core.desk import team_policy", "pearnly_team_policy"]
 search = ["apps/**/*.py"]
-entries = ["erp.page.team"]
+entries = ["erp.page.team", "cowork.page.team", "shared.page-head-declared"]
+not_entries = { "apps/pearnly_core/pearnly_core/hooks.py" = "User Permission 的 validate / on_trash 钩子登记；User validate 经 desk/permissions.guard_user_roles，入口见 shared.page-head-declared 与两个团队页", "apps/pearnly_erp_portal/pearnly_erp_portal/hooks.py" = "ERP 声明 pearnly_team_policy，入口见 erp.page.team", "apps/pearnly_cowork/pearnly_cowork/hooks.py" = "Cowork 声明 pearnly_team_policy，入口见 cowork.page.team" }

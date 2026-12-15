@@ -264,11 +264,17 @@ class EntryPermissions(unittest.TestCase):
         migrate_members()
         self.assertEqual(set(frappe.get_roles(name)), before)
 
-    def test_delegated_manager_grants_only_own_roles_and_never_team(self):
-        """用户 12-15：勾了「团队管理」的管理员只能发自己有的岗位、发不了「团队管理」；范围外的存量原样保留、只拦新增。"""
+    def test_delegated_manager_grants_only_own_roles_and_manages_only_people_within_scope(self):
+        """用户 12-15：管理员只能发自己有的岗位、发不了「团队管理」（第 1 步）；只能管授权全落在自己范围内的人，
+        不管别的管理员，名单里也不显示范围外的人；绕开团队页直接保存账号 / User Permission 同样拒绝（第 2 步，原生钩子）。"""
         manager, staff = self.users["team"], self.users["sales"]
         purchase, sales_role, team_role = menu.role("purchase"), menu.role("sales"), menu.role("team")
         team.set_member_roles(manager, roles=[team_role, purchase], companies=[self.a["name"]])
+        team.set_member_roles(staff, roles=[purchase], companies=[self.a["name"]])
+
+        def listed():
+            return {row["email"]: row for row in team.list_members()}
+
         try:
             self.as_role("team")
             grantable = {row["name"] for row in team.role_catalog() if row["grantable"]}
@@ -278,20 +284,42 @@ class EntryPermissions(unittest.TestCase):
                         password="lab-only", roles=[sales_role], companies=[self.a["name"]], first_name="X")  # scan: fake
             self.denied(team.add_member, username=self.prefix + "dteam", email=self.prefix + "dteam@example.test",
                         password="lab-only", roles=[team_role], companies=[self.a["name"]], first_name="X")  # scan: fake
-            # 编辑一个带着范围外岗位（销售）的员工：只勾采购保存，销售原样留着，表单照常存得下
+            # 范围内的员工：能管，原样保存不变；再发团队管理拒绝，岗位不变
+            self.assertIn(staff, listed())
             result = team.set_member_roles(staff, roles=[purchase], companies=[self.a["name"]])
-            self.assertEqual(set(result["roles"]), {sales_role, purchase})
-            self.assertTrue({sales_role, purchase} <= set(frappe.get_roles(staff)))
-            # 给他再发团队管理：拒绝，岗位不变
+            self.assertEqual(set(result["roles"]), {purchase})
             before = set(frappe.get_roles(staff))
             self.denied(team.set_member_roles, staff, roles=[purchase, team_role], companies=[self.a["name"]])
             self.assertEqual(set(frappe.get_roles(staff)), before)
-            # 存量里已有团队管理的人（以前发出去的）：管理员保存时摘不掉，也不报错
+            # 绕开团队页直接保存账号：发自己没有的岗位、发团队管理都拒绝
+            for role in (sales_role, team_role):
+                doc = frappe.get_doc("User", staff)
+                doc.append("roles", {"role": role})
+                self.denied(doc.save, ignore_permissions=True)
+            self.assertEqual(set(frappe.get_roles(staff)), before)
+            # 绕开团队页直接写 User Permission：发自己范围外的公司拒绝；删自己的那条（等于放宽自己）拒绝
+            self.denied(frappe.get_doc({"doctype": "User Permission", "user": staff, "allow": "ERP Company",
+                                        "for_value": self.b["name"], "apply_to_all_doctypes": 0}).insert,
+                        ignore_permissions=True)
+            own = frappe.get_all("User Permission", filters={"user": manager, "allow": "ERP Company"}, pluck="name")
+            self.denied(frappe.delete_doc, "User Permission", own[0], ignore_permissions=True, force=True)
+            # 带着管理员范围外岗位（销售）的人：管不了，名单里不显示
             frappe.set_user("Administrator")
-            team.set_member_roles(staff, roles=[sales_role, team_role], companies=[self.a["name"]])
+            team.set_member_roles(staff, roles=[sales_role, purchase], companies=[self.a["name"]])
             self.as_role("team")
-            result = team.set_member_roles(staff, roles=[], companies=[self.a["name"]])
-            self.assertEqual(set(result["roles"]), {sales_role, team_role})
+            self.assertNotIn(staff, listed())
+            self.denied(team.set_member_roles, staff, roles=[purchase], companies=[self.a["name"]])
+            self.denied(team.set_member_active, staff, 0)
+            # 别的管理员（带团队管理）：停用、重置、改岗位都拒绝，名单里不显示；自己那行在、锁定
+            frappe.set_user("Administrator")
+            team.set_member_roles(staff, roles=[purchase, team_role], companies=[self.a["name"]])
+            self.as_role("team")
+            self.assertNotIn(staff, listed())
+            self.denied(team.set_member_active, staff, 0)
+            self.denied(team.set_member_password, staff, "lab-only")  # scan: fake
+            self.denied(team.set_member_roles, staff, roles=[purchase], companies=[self.a["name"]])
+            self.assertTrue(frappe.db.get_value("User", staff, "enabled"))
+            self.assertTrue(listed()[manager]["locked"])
             # 主账号不受限：能发、能摘团队管理
             frappe.set_user("Administrator")
             self.assertTrue(all(row["grantable"] for row in team.role_catalog()))
@@ -301,6 +329,7 @@ class EntryPermissions(unittest.TestCase):
             frappe.set_user("Administrator")
             team.set_member_roles(manager, roles=[team_role], companies=[self.a["name"]])
             team.set_member_roles(staff, roles=[sales_role], companies=[self.a["name"]])
+            team.set_member_active(staff, 1)
 
     def test_guest_and_wrong_context_rejected(self):
         self.as_role("purchase")

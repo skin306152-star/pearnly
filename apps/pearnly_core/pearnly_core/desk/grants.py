@@ -60,3 +60,30 @@ def merge(wanted: Grant, existing: Grant, allowed: Grant) -> tuple[dict[str, lis
         result[dim] = kept + [value for value in asked if value in ok and value not in kept]
         refused[dim] = [value for value in asked if value not in ok and value not in have]
     return result, refused
+
+
+def manages(target: Grant, allowed: Grant, *, owner: bool, target_owner: bool = False,
+            reserved: Grant | None = None, open_dims: Iterable[str] = ()) -> bool:
+    """授予者能不能管这个人（停用、重置密码、改姓名、改授权都按这一条，主会话 12-15 第 12 节第 3 条）。
+
+    ``target``：对方现在每一维持有的（只含本租户可发的值与只留给主账号的值，平台角色等不在其内）；
+    ``allowed``：授予者能发的（:func:`grantable`）；``target_owner``：对方是不是主账号。
+    - 主账号谁都管不了（产品里没有转让、不能互管）；授予者是主账号就能管其余所有人；
+    - 对方持有只留给主账号发的值（例如别的管理员的「团队管理」）就管不了：管理员之间不能互相停用 / 重置 / 改动；
+    - 其余每一维，对方的值都要全落在授予者能发的范围内；「为空即不限」的维度里对方为空（不限）也管不了，
+      因为那等于比任何受限的授予者都宽，以后新增的值也会自动归他。"""
+    if target_owner:
+        return False
+    if owner:
+        return True
+    open_dims = set(open_dims)
+    for dim in set(target) | set(reserved or {}):
+        if set(_values(target, dim)) & set(_values(reserved, dim)):
+            return False
+    for dim in allowed:
+        values = set(_values(target, dim))
+        if dim in open_dims and not values:
+            return False
+        if not values.issubset(set(_values(allowed, dim))):
+            return False
+    return True
