@@ -170,7 +170,7 @@ base = 识别第三车（r1214car3gold，多页换成 r1214car3gold2）；new = 
 `LegacyListAndMissingKey`（换电脑 / 目录搬家 / 重导 / 两种写法无名单都能冻结）。
 
 线上只读（主会话 12-15 跑 `prod-ro-root-mismatch.py`）：三个 Cowork 站连接配置都没有旧名单、不一致 0 本、票上记着这句原因的 0 张——线上没发生过。
-MR.ERP 空键落默认账套是否写进过单：只读脚本 `prod-ro-mrerp-default.py` 交主会话并进下次生产连接。
+MR.ERP 空键落默认账套是否写进过单：主会话 12-15 生产只读（`prod-ro-mrerp-default.py`）——三个 Cowork 站推往 MR.ERP 的推送记录都是 0 条，没有票被写进默认账套。
   - 已单列报主会话。
 
 ### 8.1 真机记录（三星，合并头）
