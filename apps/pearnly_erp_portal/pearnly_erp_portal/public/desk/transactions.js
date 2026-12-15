@@ -172,7 +172,7 @@
 		const kind = EXPRESS_KINDS[item.kind];
 		const options = item.options.map(option => ({value: option.code,
 			label: EXPRESS_OPTIONS[option.code] ? __(EXPRESS_OPTIONS[option.code])
-				: item.kind === "account_set" ? option.name  // 账套的编码是内部键，只显示名称与位置
+				: item.kind === "account_set" ? option.name || option.code  // 账套的编码是内部键，只显示名称与位置（名称空时才露编码）
 				: [option.code, option.name, option.branch].filter(Boolean).join(" · ")}));
 		// 选项多（科目表、整张对方档表）用官方可输入搜索的下拉，少的用普通下拉
 		return {fieldtype: options.length > 20 ? "Autocomplete" : "Select", fieldname: `pick_${index}`, reqd: 1,
