@@ -3,7 +3,7 @@
 - 身份认定纯函数 `targets.identity.resolve`（目录文件号 → 网络路径 + 主机别名 → 本机写法 → 旧版路径 → 待认定 → 新登记），
   按条表驱动；不变量：规范键与规范根登记后永不改；
 - 池（`connections.pool`）与心跳（`collector.ingest`）：心跳不再写连接配置、不升版本，目录是各台可达行的并集，
-  报空名单只清自己，主档按账套存、每条连接 20 份、被未了结推送记录引用的不淘汰；
+  报空名单只清自己，主档按账套存、不按份数淘汰、180 天没读过的才清、被未了结推送记录引用的不清；
 - 目录刷新改派（`connections.refresh`）：账套级按「发起人自己的电脑 → 常驻 → 其他」交给够得到它的一台，整目录按在线
   电脑各一份子租约；别的电脑的心跳不判失败；
 - 补丁 `v0_0_20_express_account_sets`：规范键 = 今天的 ``source_id``、旧电脑的可达行、引用到的键、账套资料，幂等，
@@ -451,15 +451,22 @@ class Facts(Base):
         self.assertEqual((facts["_device"], facts["_routine"]), ("CCD-B", True))
         self.assertNotIn("reported_accounts", model.parse(self.doc.report_json))
 
-    def test_twenty_per_connection_and_open_pushes_keep_theirs(self):
-        for i in range(21):
+    def test_no_count_cap_only_long_idle_facts_go_and_open_pushes_keep_theirs(self):
+        # 12-15：不按份数淘汰（原每条连接 20 份）——30 本都留着
+        for i in range(30):
             pool.put_facts(self.doc, rf"S:\X\B{i:02d}", {"reported_accounts": [{"code": str(i)}]}, device="CCD-A",
-                           routine=False, now=NOW + timedelta(minutes=i), protected=lambda: {r"s:\x\b00"})
+                           routine=False, now=NOW + timedelta(minutes=i), protected=lambda: set())
+        self.assertEqual(len({r.account_key for r in DB.rows(pool.FACTS)}), 30)
+        # 半年多以后新读一份：180 天没读过的清掉；被未了结推送记录引用的、179 天前读过的照留
+        later = NOW + pool.FACTS_IDLE + timedelta(days=1)
+        pool.put_facts(self.doc, r"S:\X\B05", {"reported_accounts": [{"code": "5b"}]}, device="CCD-A", routine=False,
+                       now=later - timedelta(days=179), protected=lambda: set())   # 这本半年内又读过
+        pool.put_facts(self.doc, r"S:\X\NEW", {"reported_accounts": [{"code": "n"}]}, device="CCD-A", routine=False,
+                       now=later, protected=lambda: {r"s:\x\b00"})
         keys = {r.account_key for r in DB.rows(pool.FACTS)}
-        self.assertEqual(len(keys), 20)
-        self.assertIn(r"s:\x\b00", keys)  # 最久没读，但有未了结的推送记录引用
-        self.assertNotIn(r"s:\x\b01", keys)
-        self.assertIn(r"s:\x\b20", keys)
+        self.assertEqual(keys, {r"s:\x\b00", r"s:\x\b05", r"s:\x\new"})
+        self.assertIsNone(pool.facts("CONN", r"S:\X\B01"))   # 清掉的：再用到时按没读过请电脑读
+        self.assertFalse(hasattr(pool, "FACTS_PER_CONNECTION"))
 
     def test_unchanged_masters_are_not_rewritten_every_minute(self):
         self.assertTrue(pool.put_facts(self.doc, r"S:\X\B", {"reported_accounts": [{"code": "1"}]}, device="CCD-A",
