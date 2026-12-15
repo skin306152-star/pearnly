@@ -107,3 +107,13 @@ def batch_department(connection, account_set_key, direction):
     from pearnly_cowork.push.application import batch_department
 
     return _local_transaction(batch_department.intake_view, connection, account_set_key, direction)
+
+
+@frappe.whitelist(methods=["POST"])
+def choose_batch_department(histories, connection, account_set_key, direction, department):
+    """提交没记账套的票时弹窗里选的部门（12-15）记到这几张票上（`batch_department.choose_for`）。"""
+    from pearnly_cowork.push.application import batch_department
+
+    if isinstance(histories, str):
+        histories = frappe.parse_json(histories)
+    return _local_transaction(batch_department.choose_for, histories, connection, account_set_key, direction, department)

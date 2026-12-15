@@ -962,21 +962,24 @@
 
 		/** 票上没记账套（先「仅识别」、LINE / CC 传进来没定去向的）：用「新建录入」同一个弹窗（`intake-choices.js` 的 `account_only`）
 		 *  问一次推往哪份账套。同一条连接（没定连接的算一组）一次提交只问一次；回 {connection, args}，关掉弹窗回 null（这批不推、票不变）。
-		 *  推成 / 停在要人处理 / 排队后去向由账本投影抄到票上（`push_state.mirror`），推不成票不变，口径同 CC 待处理 `choose_account_set`。 */
-		const account_ready = async (target, rows, asked) => {
-			const key = target.connection?.name || "";
+		 *  推成 / 停在要人处理 / 排队后去向由账本投影抄到票上（`push_state.mirror`），推不成票不变，口径同 CC 待处理 `choose_account_set`。
+		 *  票自己的进项 / 销项（``direction``）传进弹窗，「部门」格照它出（12-15）：部门因方向而异，所以按连接 + 方向各问一次；
+		 *  选了部门回 ``department``，由调用方连同去向记到票上（`choose_batch_department`），推送时按它写。 */
+		const account_ready = async (target, rows, asked, direction) => {
+			const key = `${target.connection?.name || ""}\n${direction || ""}`;
 			if (!asked.has(key)) {
 				asked.set(key, (async () => {
 					frappe.dom.unfreeze();
 					try {
 						const picked = await new Promise(resolve => {
 							p.intake_create(t, value => resolve(value), {target: target.connection?.adapter || null,
-								connection: target.connection?.name || null, on_close: () => resolve(null)})
+								connection: target.connection?.name || null, direction: direction || null, on_close: () => resolve(null)})
 								.catch(caughtError => { globalThis.pearnlyCaught?.(caughtError, "intake-upload"); resolve(null); });
 						});
 						const connection = picked && rows.find(row => row.name === picked.connection);
 						return connection && picked.account_set_key
-							? {connection, args: {account_set_key: picked.account_set_key}} : null;
+							? {connection, args: {account_set_key: picked.account_set_key}, department: picked.department || "",
+								direction: picked.direction || ""} : null;
 					} finally {
 						frappe.dom.freeze(t("intake.action.queue"));
 					}
@@ -1116,9 +1119,16 @@
 					// 当场弹窗选一次（`account_ready`），选完这次就推；关掉弹窗这张不推、不改。以前仅识别的票空着键发出去，
 					// 回「目录证据无效」，选的地方也没有（12-15）。
 					if (!target.args.account_set_key) {
-						const chosen = await account_ready(target, rows, accounts);
+						const direction = fields.direction || record.direction || "";
+						const chosen = await account_ready(target, rows, accounts, direction);
 						if (!chosen) continue;
-						target = chosen;
+						if (chosen.department) {
+							// 弹窗里选的部门连同这次去向记到这张票上，推送时按它写（`push.application.batch_department.fixed_for`）
+							await p.call(PUSH + "choose_batch_department", {histories: JSON.stringify([record.name]),
+								connection: chosen.connection.name, account_set_key: chosen.args.account_set_key, direction: chosen.direction,
+								department: chosen.department}, "POST");
+						}
+						target = {connection: chosen.connection, args: chosen.args};
 					}
 					const intent = {history: record.name, connection: target.connection?.name || "",
 						expected_history_version: record.record_version,

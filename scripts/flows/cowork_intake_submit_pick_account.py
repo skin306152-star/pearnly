@@ -12,6 +12,8 @@
 3. 打开编辑页后**刷新页面**再提交：同样弹窗、选完推出去（以前靠新上传那一轮的选择，刷新就没了）；
 4. 提交 → 弹窗 → 关掉：不建推送记录、票上去向不变。
 库里：1–3 各一条推送记录、账套键是 flowpa，票上 push_account_set 记成这份账套；4 没有推送记录、票上仍空。
+部门（12-15 主会话定：这个弹窗也出部门格，票自己的进项 / 销项传进去）：这份账套造了两个部门（没有用法统计 = 不预填、可不选）；
+1 在弹窗里选 FD1 → 票上记 FD1；2 出这一格但不选 → 票上不记部门（照旧口径）。
 不连 Express、不发 LINE、不调模型。
 """
 from __future__ import annotations
@@ -62,6 +64,13 @@ heartbeat._receive(machine, {"account_set": "FLOWPA", "express_root": "D:\\\\FLO
     "accounts": [{"code": code} for code in ("A", "V", "P", "S", "O", "R", "5300")],
     "catalog": {"products": [], "customers": [], "suppliers": []}, "max_payload_version": 99})
 frappe.db.commit()
+# 这份账套的部门主档（同 CC 桌面版读回的样子）：弹窗里「部门」格据此出
+from frappe.utils import now_datetime
+from pearnly_cowork.connections import pool
+pool.put_facts(frappe.get_doc("Cowork ERP Connection", conn["name"]), "FLOWPA",
+               {"reported_departments": [{"code": "FD1", "name": "Flow dept 1"}, {"code": "FD2", "name": "Flow dept 2"}]},
+               device="", routine=False, now=now_datetime())
+frappe.db.commit()
 def bare(number, connection, source):
     """识别好的进项税票：票上没有账套、录入目标为空（LINE / CC 传进来没定去向、老票的样子）；``connection`` 给了才记连接。"""
     fields = {"direction": "purchase", "seller_name": "Flow seller", "seller_tax": "0107561000013", "buyer_tax": "0994000777039",
@@ -105,7 +114,7 @@ def cleanup(lab, manifest, params):
 
 # 弹窗里选这份账套：Express 先年度（数据文件夹）再账套；逐个年度试，直到账套下拉里有 flowpa
 PICK = """
-const pick_account_set=async(choose_express)=>{
+const pick_account_set=async(choose_express, dept)=>{
   await until(()=>window.cur_dialog&&cur_dialog.display&&cur_dialog.fields_dict.year, 20000); await sleep(600);
   const d=cur_dialog; const seen={title: d.title, target_shown: !d.fields_dict.target.$wrapper.hasClass('hidden'),
     direction_shown: !d.fields_dict.direction.df.hidden};
@@ -115,6 +124,11 @@ const pick_account_set=async(choose_express)=>{
   for(const group of d.fields_dict.company.df.options){ d.set_value('company', group.value||group); await sleep(500);
     const hit=(d.fields_dict.year.df.options||[]).find(o=>/flowpa/i.test(o.value||o)); if(hit){ d.set_value('year', hit.value||hit); break; } }
   await sleep(600); seen.year=d.get_value('year');
+  for(let i=0;i<30&&d.fields_dict.department.df.hidden;i++) await sleep(500);
+  seen.department_shown=!d.fields_dict.department.df.hidden;
+  seen.department_options=(d.fields_dict.department.df.options||[]).map(o=>o.value||o);
+  if(dept&&seen.department_shown){ d.set_value('department', dept); await sleep(500); }
+  seen.department=d.get_value('department')||'';
   seen.continue_enabled=!d.get_primary_btn().prop('disabled'); return seen; };
 """
 
@@ -142,10 +156,10 @@ return {{via, seen, said, push: detail&&{{status: detail.last_push_status, reaso
   account: detail.push_account_set||''}}}};"""
 
 
-def _submit_and_pick(record, choose_express=False):
+def _submit_and_pick(record, choose_express=False, dept=""):
     return PICK + f"""
 const via=await action(__('Submit')); if(!via) return {{error:'no Submit button', head: all('.page-head button').map(b=>b.innerText.trim())}};
-const seen=await pick_account_set({str(choose_express).lower()});
+const seen=await pick_account_set({str(choose_express).lower()}, {dept!r});
 cur_dialog.get_primary_btn().click();
 """ + _after(record)
 
@@ -160,7 +174,7 @@ frappe.pearnly.intake_targets.state=(fixed)=>_state_pa(fixed||{{express: {connec
 """
     return [
         {"name": "LINE 传进来、只记了连接", "shot": True, "file": "1-line", "js": JS + ACTION + _open(records["line"])
-         + _submit_and_pick(records["line"])},
+         + _submit_and_pick(records["line"], dept="FD1")},
         {"name": "连接也没记", "shot": True, "file": "2-bare", "js": JS + ACTION + _open(records["bare"]) + main_is_mine
          + _submit_and_pick(records["bare"], choose_express=True)},
         # 刷新会打断正在跑的脚本：一步打开后安排刷新，下一步等刷新完的页面就绪再提交（本页没有新上传那一轮的选择）
@@ -170,8 +184,8 @@ frappe.pearnly.intake_targets.state=(fixed)=>_state_pa(fixed||{{express: {connec
 await until(()=>frappe.get_route()[2]==={records['reload']}&&all('.page-head .primary-action, .page-head .btn-primary')[0], 40000);
 await idle(); await sleep(800);
 const fresh=!frappe.pearnly.intake_choice;
-""" + _submit_and_pick(records["reload"]).replace("const seen=await pick_account_set(false);",
-                                               "const seen={...await pick_account_set(false), fresh};")},
+""" + _submit_and_pick(records["reload"]).replace("const seen=await pick_account_set(false, '');",
+                                               "const seen={...await pick_account_set(false, ''), fresh};")},
         {"name": "弹窗关掉", "shot": True, "file": "4-close", "js": JS + ACTION + _open(records["close"]) + PICK + f"""
 const via=await action(__('Submit')); if(!via) return {{error:'no Submit button'}};
 await until(()=>window.cur_dialog&&cur_dialog.display&&cur_dialog.fields_dict.year, 20000); await sleep(600);
@@ -190,6 +204,13 @@ def judge(params, results, camera_code=None):
         {"case": "只记了连接：弹窗锁住连接、不摆目标卡和进项 / 销项，选完「继续」可点", "seen": line.get("seen"),
          "ok": (line.get("seen") or {}).get("target_shown") is False and (line.get("seen") or {}).get("direction_shown") is False
          and bool((line.get("seen") or {}).get("continue_enabled"))},
+        {"case": "只记了连接：弹窗按票上的进项出部门格（不记部门在第一项，其后是这份账套的部门），选了 FD1",
+         "seen": line.get("seen"), "ok": (line.get("seen") or {}).get("department_shown") is True
+         and ((line.get("seen") or {}).get("department_options") or [])[:3] == ["__none__", "FD1", "FD2"]
+         and (line.get("seen") or {}).get("department") == "FD1"},
+        {"case": "连接也没记：选 Express 和账套后同样出部门格，没有用法统计时不预填、不选也能「继续」",
+         "seen": bare.get("seen"), "ok": (bare.get("seen") or {}).get("department_shown") is True
+         and not (bare.get("seen") or {}).get("department") and bool((bare.get("seen") or {}).get("continue_enabled"))},
         {"case": "只记了连接：选完这一下推出去，票上记成这份账套，没有「目录证据无效」", "seen": line,
          "ok": pushed(line) and no_refresh_text(line)},
         # 造数据建了第二条连接：没记连接的票网页不替人挑，弹窗摆 ERP 卡（不含仅识别）
@@ -208,7 +229,7 @@ records = {params['records']!r}
 out = {{}}
 for key, name in records.items():
     rows = frappe.get_all("Cowork Push Record", filters={{"history": name}}, fields=["name", "status", "account_key", "connection"])
-    doc = frappe.db.get_value("Cowork OCR History", name, ["push_connection", "push_account_set"], as_dict=True) or {{}}
+    doc = frappe.db.get_value("Cowork OCR History", name, ["push_connection", "push_account_set", "push_department"], as_dict=True) or {{}}
     out[key] = {{"rows": rows, "ticket": doc}}
 print(json.dumps(out, default=str))
 """)
@@ -218,6 +239,8 @@ print(json.dumps(out, default=str))
                         and (got[key]["ticket"].get("push_account_set") or "").lower() == "flowpa")
     checks = [{"case": f"{key}：一条推送记录、推往本流程连接的 flowpa，票上去向记成它", "saved": got[key], "ok": good(key)}
               for key in ("line", "bare", "reload")]
+    checks.append({"case": "line：弹窗里选的部门 FD1 记在票上（推送时按它写）；bare 没选，票上不记部门", "saved": [got["line"], got["bare"]],
+                   "ok": got["line"]["ticket"].get("push_department") == "FD1" and not got["bare"]["ticket"].get("push_department")})
     checks.append({"case": "close：没有推送记录、票上去向仍空", "saved": got["close"],
                    "ok": not got["close"]["rows"] and not got["close"]["ticket"].get("push_account_set")})
     cleanup(lab, manifest, params)

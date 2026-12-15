@@ -33,7 +33,11 @@ ROWS = {}
 NOTES = {}
 POOL = types.SimpleNamespace(fact_note=lambda c, a, k: NOTES.get((c, a, k), ""),
                              set_fact_note=lambda c, a, k, v: NOTES.__setitem__((c, a, k), v))
-FRAPPE = types.SimpleNamespace(db=types.SimpleNamespace(get_value=lambda doctype, name, fields, as_dict=False: ROWS.get(name)))
+WRITES = []
+FRAPPE = types.SimpleNamespace(db=types.SimpleNamespace(get_value=lambda doctype, name, fields, as_dict=False: ROWS.get(name),
+                                                        set_value=lambda *args, **kwargs: WRITES.append(args)))
+TICKETS = {}
+STORAGE = types.SimpleNamespace(read=lambda name, for_update=False: TICKETS[name])
 B = _load("batch_fields_test", APP / "connections/batch_fields.py", {
     "frappe": FRAPPE,
     "pearnly_cowork.connections": types.SimpleNamespace(access=None, pool=POOL),
@@ -45,6 +49,8 @@ D = _load("batch_department_test", APP / "push/application/batch_department.py",
     "pearnly_cowork.access": types.SimpleNamespace(scope=types.SimpleNamespace(require=lambda *a: None)),
     "pearnly_cowork.connections": types.SimpleNamespace(batch_fields=B),
     "pearnly_cowork.connections.batch_fields": B,
+    "pearnly_cowork.history": types.SimpleNamespace(storage=STORAGE),
+    "pearnly_cowork.history.storage": STORAGE,
     "pearnly_core.express_rules.targets.identity": identity})
 contracts = _load("folder_contracts_dept", APP / "folder_intake/contracts.py", {})
 
@@ -140,6 +146,51 @@ class Hook(unittest.TestCase):
         self.assertEqual(D.fixed_for("H1", "C2", r"S:\69EXP\69SINCER"), {})
         ROWS["H2"] = None
         self.assertEqual(D.fixed_for("H2", "C1", r"S:\69EXP\69SINCER"), {})
+
+
+class SubmitPickAccount(unittest.TestCase):
+    """编辑页提交没记账套的票：「新建录入」同一弹窗的「只选账套」也出部门格（12-15 主会话定），选的部门连同去向记到票上。"""
+
+    SET = r"S:\69EXP\69SINCER"
+
+    def setUp(self):
+        WRITES.clear()
+        TICKETS.clear()
+        TICKETS["N1"] = types.SimpleNamespace(name="N1", push_connection=None, push_account_set=None)
+        TICKETS["N2"] = types.SimpleNamespace(name="N2", push_connection="C1", push_account_set=r"S:\69EXP\OTHER")
+        TICKETS["N3"] = types.SimpleNamespace(name="N3", push_connection="C1", push_account_set=r"s:/69exp/69sincer/")
+        self.view = mock.patch.object(B, "view", lambda c, a, d: B.judge(DEPTS, None, d))
+        self.view.start()
+        self.addCleanup(self.view.stop)
+
+    def test_the_chosen_department_and_target_go_on_tickets_without_another_account_set(self):
+        self.assertEqual(D.choose_for(["N1", "N2", "N3", "N1"], "C1", self.SET, "purchase", "SUTI"), 2)
+        self.assertEqual([(row[1], row[2]["push_department"]) for row in WRITES], [("N1", "SUTI"), ("N3", "SUTI")])
+        self.assertEqual(WRITES[0][2]["push_connection"], "C1")
+        self.assertEqual(WRITES[0][2]["push_account_set"], self.SET)
+        # 记上之后推往同一连接、同一账套时钩子按它给
+        ROWS["N1"] = types.SimpleNamespace(push_connection="C1", push_account_set=self.SET, push_department="SUTI",
+                                           get=lambda key, default=None: "SUTI")
+        self.assertEqual(D.fixed_for("N1", "C1", self.SET), {"department": "SUTI"})
+
+    def test_no_department_is_a_valid_choice_and_values_off_the_list_are_dropped(self):
+        self.assertEqual(D.choose_for(["N1"], "C1", self.SET, "sales", B.NONE), 1)
+        self.assertEqual(WRITES[-1][2]["push_department"], B.NONE)
+        WRITES.clear()
+        self.assertEqual(D.choose_for(["N1"], "C1", self.SET, "purchase", "FORGED"), 0)
+        self.assertEqual(D.choose_for(["N1"], "C1", "", "purchase", "SUTI"), 0)
+        self.assertEqual(WRITES, [])
+
+    def test_the_web_dialog_passes_the_ticket_direction_and_records_the_department(self):
+        upload = (APP / "public/desk/intake-upload.js").read_text(encoding="utf-8")
+        choices = (APP / "public/desk/intake-choices.js").read_text(encoding="utf-8")
+        self.assertIn("direction: direction || null, on_close: () => resolve(null)", upload)
+        self.assertIn('const key = `${target.connection?.name || ""}\\n${direction || ""}`;', upload)
+        self.assertIn('p.call(PUSH + "choose_batch_department"', upload)
+        self.assertIn('if (account_only?.direction) picked.direction = account_only.direction === "sales" ? "sales" : "purchase";',
+                      choices)
+        # 「继续」照样要部门格必选时选了才可点（两种弹窗同一个条件）
+        self.assertIn("&& (!department_view?.required || Boolean(picked.department));", choices)
 
 
 class Rules(unittest.TestCase):
