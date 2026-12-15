@@ -84,15 +84,65 @@ class ErpTeamUsesTheSharedJudgment(unittest.TestCase):
 
     def test_team_service_routes_roles_through_grants(self):
         source = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/team/service.py").read_text(encoding="utf-8")
-        self.assertIn("grants.grantable(", source)
+        self.assertIn("team_policy.scope(", source)
+        self.assertIn("team_policy.manages(", source)
         self.assertIn("grants.merge(", source)
         self.assertEqual(source.count("= _clean_roles(roles"), 2)  # add_member、set_member_roles
         self.assertIn('"grantable": menu.role(key) in mine', source)
+
+    def test_native_saves_go_through_the_same_policy(self):
+        """第 2 步：原生 `User.validate` 与 `User Permission` 的 validate / on_trash 都经共用判据，两个产品各自声明。"""
+        hooks = (ROOT / "apps/pearnly_core/pearnly_core/hooks.py").read_text(encoding="utf-8")
+        self.assertIn('"validate": "pearnly_core.desk.team_policy.check_user_permission"', hooks)
+        self.assertIn('"on_trash": "pearnly_core.desk.team_policy.check_user_permission"', hooks)
+        permissions = (ROOT / "apps/pearnly_core/pearnly_core/desk/permissions.py").read_text(encoding="utf-8")
+        self.assertIn("team_policy.check_user(doc)", permissions)
+        for app in ("pearnly_erp_portal", "pearnly_cowork"):
+            source = (ROOT / f"apps/{app}/{app}/hooks.py").read_text(encoding="utf-8")
+            self.assertIn(f'pearnly_team_policy = ["{app}.team.policy.declare"]', source)
 
     def test_dialog_only_draws_grantable_roles(self):
         source = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/team.js").read_text(encoding="utf-8")
         self.assertIn("role.grantable !== false", source)
         self.assertNotIn("count < data.roles.filter(", source)
+
+
+ALLOWED = {"roles": ("ERP Menu purchase", "ERP LINE"), "companies": ("A",)}
+
+
+def manages(target, owner=False, target_owner=False, allowed=ALLOWED):
+    return grants.manages(target, allowed, owner=owner, target_owner=target_owner, reserved=RESERVED,
+                          open_dims=("companies",))
+
+
+class Manages(unittest.TestCase):
+    """第 2 步「能管谁」：对方授权全落在授予者范围内才能管；不管别的管理员；主账号谁都管不了。"""
+
+    def test_manager_manages_people_fully_within_scope(self):
+        self.assertTrue(manages({"roles": ["ERP Menu purchase"], "companies": ["A"]}))
+        self.assertTrue(manages({"roles": [], "companies": ["A"]}))
+
+    def test_role_outside_scope_blocks(self):
+        self.assertFalse(manages({"roles": ["ERP Menu purchase", "ERP Menu sales"], "companies": ["A"]}))
+
+    def test_other_manager_is_never_managed_by_a_manager(self):
+        self.assertFalse(manages({"roles": ["ERP Menu purchase", TEAM], "companies": ["A"]}))
+
+    def test_company_outside_scope_or_unlimited_blocks(self):
+        self.assertFalse(manages({"roles": ["ERP Menu purchase"], "companies": ["A", "B"]}))
+        self.assertFalse(manages({"roles": ["ERP Menu purchase"], "companies": []}))
+
+    def test_owner_manages_everyone_but_another_owner(self):
+        self.assertTrue(manages({"roles": [TEAM, "ERP Menu sales"], "companies": []}, owner=True))
+        self.assertFalse(manages({"roles": []}, owner=True, target_owner=True))
+
+    def test_unlimited_manager_still_cannot_manage_unlimited_people(self):
+        """管理员公司「不限」时能发全部公司，但对方「不限」比任何指定公司都宽，仍归主账号管。"""
+        allowed = grants.grantable({"roles": ("ERP Menu purchase",), "companies": ("A", "B")},
+                                   {"roles": ("ERP Menu purchase",), "companies": ()}, owner=False,
+                                   reserved=RESERVED, open_dims=("companies",))
+        self.assertTrue(manages({"roles": ["ERP Menu purchase"], "companies": ["A", "B"]}, allowed=allowed))
+        self.assertFalse(manages({"roles": ["ERP Menu purchase"], "companies": []}, allowed=allowed))
 
 
 if __name__ == "__main__":

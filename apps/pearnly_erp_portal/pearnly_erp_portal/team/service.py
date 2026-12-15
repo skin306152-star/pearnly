@@ -19,9 +19,10 @@ from frappe import _
 from pearnly_core.account import placeholder_email
 from pearnly_core.account import names as person_names
 from pearnly_core.account.names import display_name
-from pearnly_core.desk import grants
+from pearnly_core.desk import grants, team_policy
 
 from pearnly_erp_portal.access import guard, rules, menu
+from pearnly_erp_portal.team import policy
 
 NOT_PERMITTED = "Not permitted"
 ALREADY_EXISTS = "Already exists"
@@ -70,7 +71,7 @@ def role_catalog() -> list[dict]:
     assignable = assignable_roles()
     allowed = set(assignable)
     # 当前操作人能发的才在对话框里出现（`grantable`）；名单那一列仍按全目录显示岗位名。服务端以 `_clean_roles` 为准。
-    mine = set(_grantable(assignable))
+    mine = set(_grantable())
     catalog = [{"name": menu.role(key), "label": _(labels.get(menu.route(key), key)),
                 "group": _(groups.get(menu.route(key), "User Settings")), "grantable": menu.role(key) in mine}
                for key in menu.CATALOG if menu.role(key) in allowed]
@@ -191,13 +192,15 @@ def assignable_roles() -> tuple[str, ...]:
         (rules.COLLECTOR_ROLE,) if "collection" in features and frappe.db.exists("Role", rules.COLLECTOR_ROLE) else ())
 
 
-def _grantable(allowed=None) -> tuple[str, ...]:
-    """当前操作人能发的角色（用户 12-15 的层级，判据在共用层 `pearnly_core.desk.grants`）：
-    主账号（产品管理员 / 平台账号）能发全部可发角色；勾了「团队管理」的管理员只能发自己持有的，发不了「团队管理」。"""
-    # 授权按维度（`grants`）：本步只接「功能角色」一维；公司仍由 `_clean_companies` 判，后续步并进同一判据。
-    return grants.grantable({"roles": assignable_roles() if allowed is None else allowed},
-                            {"roles": guard.current_roles()}, owner=_tenant_admin(),
-                            reserved={"roles": (menu.role("team"),)})["roles"]
+def _scope():
+    """当前操作人的范围（用户 12-15 的层级，判据在共用层 `pearnly_core.desk.team_policy` / `grants`，ERP 的声明在
+    `team.policy`）：主账号（产品管理员 / 平台账号）能发全部可发的功能与公司；勾了「团队管理」的管理员只能发自己持有的，
+    发不了「团队管理」。原生保存（`User.validate` / `User Permission`）按同一套判，绕开团队页也一样。"""
+    return team_policy.scope(spec=policy.declare())
+
+
+def _grantable(sc=None) -> tuple[str, ...]:
+    return tuple((sc or _scope()).allowed.get("roles") or ())
 
 
 def _clean_roles(roles, *, held=()) -> list[str]:
@@ -214,7 +217,7 @@ def _clean_roles(roles, *, held=()) -> list[str]:
     held = set(held)
     closed = (held & set(menu.roles())) - set(allowed)
     merged, refused = grants.merge({"roles": roles}, {"roles": closed | (held & set(allowed))},
-                                   {"roles": _grantable(allowed)})
+                                   {"roles": _grantable()})
     cleaned, refused = merged["roles"], refused["roles"]
     # 越权先判：只勾了自己发不了的岗位时，拒绝的原因是没有权限，不是「没选岗位」。
     if refused:
@@ -225,7 +228,7 @@ def _clean_roles(roles, *, held=()) -> list[str]:
     return cleaned
 
 
-def _member_roles():
+def member_roles():
     """Membership survives entitlement/POS changes; the assignable catalog does not."""
     return set(rules.FEATURE_ROLES.values()) | set(menu.roles()) | {rules.LINE_ROLE}
 
@@ -236,23 +239,17 @@ def _tenant_admin():
 
 
 def _within_management_scope(user):
-    return _in_scope(user.name, {row.role for row in user.roles}, lambda: member_companies(user.name))
+    return _in_scope(user.name, {row.role for row in user.roles}, member_companies(user.name))
 
 
-def _in_scope(name, held, target_companies, allowed=None) -> bool:
-    """`_within_management_scope` 的判据，按已取好的角色 / 公司算（名单一次取时用）；`allowed` 是当前管理者能看的公司。"""
-    from pearnly_erp_portal.masters import company
-
-    if name in ("Administrator", "Guest") or not held.intersection(_member_roles()):
+def _in_scope(name, held, companies, sc=None) -> bool:
+    """能不能管这个人（名单一次取时按已取好的角色 / 公司算）。判据在共用层 `desk.team_policy.manages`（用户 12-15）：
+    - 只管本产品的员工；主账号谁都管不了；
+    - 主账号能管其余所有人；管理员只能管授权全落在自己范围内的人：功能角色都是自己能发的、公司都在自己的公司里，
+      不管别的管理员（带「团队管理」的人），也不管公司「不限」的人（新增公司会自动归他，比任何受限的管理员都宽）。"""
+    if not set(held).intersection(member_roles()):
         return False
-    if held.intersection(rules.ADMIN_ROLES):
-        return False
-    if _tenant_admin():
-        return True
-    # An unrestricted target remains unrestricted when new companies are added.
-    # A delegated manager may only manage explicitly bounded employee accounts.
-    target = set(target_companies())
-    return bool(target and target.issubset(set(company.allowed_companies() if allowed is None else allowed())))
+    return team_policy.manages(sc or _scope(), name, {"roles": sorted(held), "companies": list(companies)})
 
 
 def _employee(email: str):
@@ -268,10 +265,8 @@ def _employee(email: str):
 def list_members() -> list[dict]:
     """团队名单。账号、角色、公司、姓名按名单一次取（性能体检 11-14：原先每人 get_doc + 公司 + 姓名各查一遍，人越多越慢），
     口径与逐个取相同。"""
-    from pearnly_erp_portal.masters import company
-
     guard.require("team.manage")
-    roles = _member_roles()
+    roles = member_roles()
     emails = sorted(set(frappe.get_all(
         "Has Role", filters={"role": ["in", list(roles | {rules.ADMIN_ROLE})], "parenttype": "User"}, pluck="parent"
     )))
@@ -290,12 +285,7 @@ def list_members() -> list[dict]:
                               fields=["user", "for_value"], limit_page_length=0):
         assigned.setdefault(row.user, []).append(row.for_value)
     names = person_names.display_names(people)
-    allowed = []
-
-    def allowed_companies():
-        if not allowed:
-            allowed.append(company.allowed_companies())
-        return allowed[0]
+    sc = _scope()
 
     members = []
     for email in people:
@@ -306,8 +296,9 @@ def list_members() -> list[dict]:
         role_set = set(user_roles)
         companies = sorted(assigned.get(email, []))
         admin_row = rules.ADMIN_ROLE in role_set
-        within = _in_scope(email, role_set, lambda: companies, allowed_companies)
-        if not within and not (admin_row and _tenant_admin()):
+        within = _in_scope(email, role_set, companies, sc)
+        # 范围外的人不显示（用户 12-15）：主账号看得到全部（主账号那行画成锁定）；管理员只看得到能管的人和自己（锁定）
+        if not within and not ((admin_row and sc.owner) or email == frappe.session.user):
             continue
         members.append({
             # `name` 是给列表框架用的行标识，**必须有**：框架在 `BaseList.prepare_data()`
@@ -511,11 +502,10 @@ def _clean_companies(companies):
     for name in wanted:
         if not frappe.db.exists(COMPANY, {"name": name, "is_active": 1}):
             frappe.throw(_("Not permitted"), frappe.PermissionError)
-    if not _tenant_admin():
-        from pearnly_erp_portal.masters import company
-
-        if not wanted or not set(wanted).issubset(set(company.allowed_companies())):
-            frappe.throw(_(NOT_PERMITTED), frappe.PermissionError)
+    sc = _scope()
+    # 管理员发的公司：必须指定（不能发「不限」）、全在自己的公司里（共用判据的 companies 维）
+    if not sc.owner and (not wanted or not set(wanted).issubset(set(sc.allowed.get("companies") or ()))):
+        frappe.throw(_(NOT_PERMITTED), frappe.PermissionError)
     return wanted
 
 
