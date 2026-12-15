@@ -318,14 +318,22 @@ def test_a_key_the_server_will_not_take_is_settled_then_every_thread_restarts(mo
     calls = []
     store = SimpleNamespace(name="store")
     monkeypatch.setattr(profile_store.ProfileStore, "load", classmethod(lambda cls, *a, **k: store))
-    monkeypatch.setattr(device_link, "settle", lambda st, pid, status: calls.append(("settle", st, pid, status))
-                        or "marked")
+    outcomes = {"claimed_elsewhere": "marked", "revived": "revived"}
+    monkeypatch.setattr(device_link, "settle", lambda st, pid, status, token="": calls.append(("settle", st, pid, status, token))
+                        or outcomes.get(status, "kept"))
     app._reload_profiles = lambda: calls.append(("reload",))
     app._bridge = SimpleNamespace(changed=SimpleNamespace(emit=lambda: calls.append(("page",))))
 
     app._on_device_result("P1", "claimed_elsewhere")
 
-    assert calls == [("settle", store, "P1", "claimed_elsewhere"), ("reload",), ("page",)]
+    assert calls == [("settle", store, "P1", "claimed_elsewhere", ""), ("reload",), ("page",)]
+    # 12-15：再探时服务端又认了 → 清标记后同样重启各线程、对话页重取；对话页这期间已换钥（kept）→ 什么都不动
+    calls.clear()
+    app._on_device_result("P1", "revived", "exp_A_old")
+    assert calls == [("settle", store, "P1", "revived", "exp_A_old"), ("reload",), ("page",)]
+    calls.clear()
+    app._on_device_result("P1", "stale", "exp_A_old")
+    assert calls == [("settle", store, "P1", "stale", "exp_A_old")]
 
 
 def test_members_inside_the_tray_worker_take_the_computers_data_roots(monkeypatch, tmp_path):

@@ -50,6 +50,9 @@ SUPERSEDED = "superseded"
 STALE_KEY = "rejected"
 # 要人在对话页重新登记的两种：这个成员停用（不取任务、不同步、不领请求），直到换上新的密钥
 NEEDS_REGISTER = (SUPERSEDED, CLAIMED_ELSEWHERE, STALE_KEY)
+# 标了 ``rejected`` 的成员，服务端后来又认这把密钥了（再探的心跳成功）：清掉标记、照常干活（12-15，见 :class:`Rejections`）。
+# 只是回调 / ``settle`` 用的状态，不存进成员
+REVIVED = "revived"
 REJECTED = (401,)           # 这把密钥服务端不认：配对失效（见文件头），不是服务端旧版
 REFUSED = (403, 404)        # 服务端没有这两条方法（旧版）、总闸关着或连接停用
 OLD_SERVER_RETRY = 1800.0   # 旧服务端：半小时后再问一次（服务端可能已升级）
@@ -265,13 +268,27 @@ class Announcer:
             self._memory.pop(str(token or ""), None)
 
 
-def settle(store, profile_id: str, status: str) -> str:
-    """把 ``superseded`` / ``claimed_elsewhere`` 落到本机成员上（托盘在界面线程调）：
+def settle(store, profile_id: str, status: str, token: str = "") -> str:
+    """把 ``superseded`` / ``claimed_elsewhere`` / ``rejected`` / ``revived`` 落到本机成员上（托盘在界面线程调）：
 
     - ``superseded`` 且同一条连接还有别的成员（拿着这台电脑自己的密钥）→ 删掉这个成员，回 ``removed``；
+    - ``revived``（再探时服务端又认了 ``token``）：成员仍标着 ``rejected``、手里仍是这把密钥 → 清掉标记，回 ``revived``；
+      对话页这期间已重新登记换了新密钥（或标记已清、换成了别的状态）→ 什么都不改，回 ``kept``（两条路不打架、不出两把钥）；
     - 其余 → 标上 ``device_state``（这个成员停用，等对话页重新登记换上新密钥时清掉），回 ``marked``；
     - 成员已不在 → ``gone``。"""
     record = next((item for item in store.profiles if item.profile_id == profile_id), None)
+    if record is not None and status == REVIVED:
+        if record.device_state != STALE_KEY or not token:
+            return "kept"
+        try:
+            current = str(store.runtime_config(profile_id).bearer_token or "")
+        except Exception:
+            log.warning("再探恢复时读不到成员密钥，先不改 · profile=%s", profile_id, exc_info=True)
+            return "kept"
+        if current != token:
+            return "kept"
+        store.set_device_state(profile_id, "")
+        return "revived"
     if record is None or status not in NEEDS_REGISTER:
         return "gone"
     if status == SUPERSEDED and record.endpoint_id and any(
@@ -286,9 +303,20 @@ def settle(store, profile_id: str, status: str) -> str:
 class Rejections:
     """各成员连续收到 401 的记录：第一次 401 起至少 ``AFTER`` 秒、其间没成功过、又收到一次 401，才判这把密钥服务端不认
     （避开部署重启、反代偶发的一次 401），交给 ``on_result(cfg, STALE_KEY)``（托盘 / 无界面入口照 ``settle`` 标上 device_state）。
-    同一把密钥只报一次；成功一次就清零。只记 ``pcc_`` / ``exp_`` 机器密钥的成员（MR.ERP 文件夹成员同样适用）。"""
+    同一把密钥只报一次；成功一次就清零。只记 ``pcc_`` / ``exp_`` 机器密钥的成员（MR.ERP 文件夹成员同样适用）。
+
+    再探（12-15）：服务端的 401 不说原因（`pearnly_core.cc_desktop.devices.authenticate`、Cowork ``credentials.authenticate``），
+    标了 ``rejected`` 的里有不少过后服务端又会认：签发人被停用后又启用、从连接可用名单移出又加回、订阅续费、身份服务一阵异常。
+    所以标了以后不停领单停写账之外，取任务循环按 :meth:`probe_due` 拿这个成员平时的心跳请求低频再问一次（不另起线程、不加定时器：
+    挂在循环本来就有的那一拍上，只是一次字典查询）；心跳成功（:meth:`ok`）就清掉标记、照常干活（``on_result(cfg, REVIVED)``）。
+    ``superseded`` / ``claimed_elsewhere`` 是服务端明确说的，不探（``claimed_elsewhere`` 的密钥服务端仍认，探了会误恢复）。"""
 
     AFTER = 60.0
+    # 第一次再探在标记后 5 分钟：躲开一次部署 / 重启（一般几分钟内），也不至于刚标上就来回翻
+    REVIVE_FIRST = 300.0
+    # 之后每次间隔翻倍，最多 60 分钟一次、一直探：切回 / 重新启用 / 续费后最晚一小时自愈；
+    # 一个停用的成员一天约 28 次请求，服务端负担可以忽略
+    REVIVE_MAX = 3600.0
 
     def __init__(self, clock=time.monotonic, announcer=None) -> None:
         self._clock = clock
@@ -296,11 +324,52 @@ class Rejections:
         self._lock = threading.Lock()
         self._first: dict = {}     # 密钥 → 第一次 401 的时刻
         self._reported: set = set()
+        self._probe: dict = {}     # 密钥 → (下次再探的时刻, 这次的间隔)
+
+    def _callback(self):
+        return getattr(self._announcer or ANNOUNCER, "on_result", None)
 
     def ok(self, cfg) -> None:
+        """这把密钥的一次请求服务端认了。成员标着 ``rejected`` 的（再探的心跳成功）：清标记、回调 ``REVIVED``。"""
         token = str(getattr(cfg, "bearer_token", "") or "")
         with self._lock:
             self._first.pop(token, None)
+            revive = bool(token) and str(getattr(cfg, "device_state", "") or "") == STALE_KEY
+            if revive:
+                self._reported.discard(token)
+                self._probe.pop(token, None)
+        if not revive:
+            return
+        log.warning("服务端又认这把密钥了（再探成功），恢复这个成员 · profile=%s", getattr(cfg, "profile_id", ""))
+        try:
+            cfg.device_state = ""
+        except Exception:
+            pass
+        (self._announcer or ANNOUNCER).forget(token)
+        callback = self._callback()
+        if callback is not None:
+            try:
+                callback(cfg, REVIVED)
+            except Exception:
+                log.exception("密钥恢复的回调失败")
+
+    def probe_due(self, cfg) -> bool:
+        """标着 ``rejected`` 的成员现在该不该再探一次（到点回 True 并排好下一次）。第一次见到只排上、不探。"""
+        token = str(getattr(cfg, "bearer_token", "") or "")
+        if not token or str(getattr(cfg, "device_state", "") or "") != STALE_KEY or getattr(cfg, "paused", False):
+            return False
+        now = self._clock()
+        with self._lock:
+            due, interval = self._probe.get(token, (None, 0.0))
+            if due is None:
+                self._probe[token] = (now + self.REVIVE_FIRST, self.REVIVE_FIRST)
+                return False
+            if now < due:
+                return False
+            interval = min(max(interval, self.REVIVE_FIRST) * 2, self.REVIVE_MAX)
+            self._probe[token] = (now + interval, interval)
+        log.info("再探服务端认不认这把密钥（下次 %.0f 分钟后）· profile=%s", interval / 60.0, getattr(cfg, "profile_id", ""))
+        return True
 
     def rejected(self, cfg) -> bool:
         """又收到一次 401；够条件、报出去了回 True。"""
@@ -319,7 +388,7 @@ class Rejections:
             cfg.device_state = STALE_KEY
         except Exception:
             pass
-        callback = getattr(self._announcer or ANNOUNCER, "on_result", None)
+        callback = self._callback()
         if callback is not None:
             try:
                 callback(cfg, STALE_KEY)
@@ -332,6 +401,6 @@ ANNOUNCER = Announcer()
 REJECTIONS = Rejections()
 
 __all__ = ["ANNOUNCER", "ATTACHED", "Announcer", "CLAIMED_ELSEWHERE", "HELLO", "KeyRejected", "LEAVE", "LEFT",
-           "NEEDS_REGISTER", "OldServer", "REFUSED", "REJECTED", "REJECTIONS", "Rejections", "STALE_KEY", "SUPERSEDED",
+           "NEEDS_REGISTER", "OldServer", "REFUSED", "REJECTED", "REJECTIONS", "REVIVED", "Rejections", "STALE_KEY", "SUPERSEDED",
            "device_key", "hello", "hello_body", "identity",
            "leave", "settle_old_key", "new_device_key", "settle"]

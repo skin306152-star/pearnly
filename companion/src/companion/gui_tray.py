@@ -167,7 +167,9 @@ class TrayApp(QObject):
     folder_update = Signal(str, str)  # 文件夹同步带来的新版本（只读文件夹的成员没有心跳）：(版本, 地址)
     away_arrived = Signal(str, object, bool)  # 心跳带回的回复完成：(站点, [条目…], 账户静音)，工作线程发、界面线程弹（away.py）
     folder_roots = Signal()  # 文件夹线程自动收回了经公司添加、没人用的根目录：设置页重取本机状态
-    device_result = Signal(str, str)  # 认电脑说这把密钥不能再用（成员, superseded / claimed_elsewhere，device_link）
+    # 认电脑 / 连续 401 说这把密钥不能再用，或再探时服务端又认了（成员, superseded / claimed_elsewhere / rejected / revived,
+    # 这把密钥——只给 settle 比对「对话页这期间是否已换钥」，不记日志，device_link）
+    device_result = Signal(str, str, str)
 
     def __init__(self, configs, *, open_tomo: bool = False) -> None:
         app = qt_app()  # 泰文 Windows 上顺带修正界面字体（gui_font）
@@ -229,7 +231,7 @@ class TrayApp(QObject):
         self._announcer = device_link.ANNOUNCER
         self.device_result.connect(self._on_device_result)
         self._announcer.on_result = lambda cfg, status: self.device_result.emit(
-            str(getattr(cfg, "profile_id", "") or ""), status)
+            str(getattr(cfg, "profile_id", "") or ""), status, str(getattr(cfg, "bearer_token", "") or ""))
         device_link.device_key()
         self.worker = self._spawn_worker()
         # CC 开着时保持电脑唤醒（keep_awake.py，同 Claude 桌面版，用户 10-16）：有成员连着就不让系统空闲睡眠；不锁屏
@@ -900,17 +902,19 @@ class TrayApp(QObject):
         if getattr(self, "_requests", None) is not None:
             self._requests.start()
 
-    def _on_device_result(self, profile_id: str, status: str) -> None:
-        """（界面线程）认电脑说这把密钥不能再用：本机丢掉它（同一条连接还有别的成员就删这个，否则标出来等对话页重新登记），
-        重启各线程，对话页重取本机状态（据此重新登记）。"""
+    def _on_device_result(self, profile_id: str, status: str, token: str = "") -> None:
+        """（界面线程）认电脑说这把密钥不能再用：本机丢掉它（同一条连接还有别的成员就删这个，否则标出来等对话页重新登记）；
+        再探时服务端又认了（revived）：清掉标记。改了就重启各线程，对话页重取本机状态（据此重新登记或不再登记）。"""
         from . import device_link
         from .profile_store import ProfileStore
 
         try:
-            outcome = device_link.settle(ProfileStore.load(), profile_id, status)
-            log.warning("这台电脑的一个成员不再用原密钥（%s → %s）· profile=%s", status, outcome, profile_id)
+            outcome = device_link.settle(ProfileStore.load(), profile_id, status, token)
+            log.warning("这台电脑的一个成员密钥状态变了（%s → %s）· profile=%s", status, outcome, profile_id)
         except Exception:
             log.exception("改本机成员失败")
+            return
+        if outcome == "kept":   # 对话页已换钥 / 状态已变：不动
             return
         self._reload_profiles()
         bridge = getattr(self, "_bridge", None)

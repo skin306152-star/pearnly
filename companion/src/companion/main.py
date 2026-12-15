@@ -132,8 +132,9 @@ def step_poll_loop(configs) -> None:
     from . import device_link
     from .profile_store import ProfileStore
 
-    def settled(cfg, status):   # 没有界面：密钥不能再用就直接改本机成员（这次运行里这个成员已停用）
-        device_link.settle(ProfileStore.load(), str(getattr(cfg, "profile_id", "") or ""), status)
+    def settled(cfg, status):   # 没有界面：密钥不能再用 / 再探又认了就直接改本机成员（这次运行里的成员已随之停用 / 恢复）
+        device_link.settle(ProfileStore.load(), str(getattr(cfg, "profile_id", "") or ""), status,
+                           str(getattr(cfg, "bearer_token", "") or ""))
 
     device_link.ANNOUNCER.on_result = settled
     worker = MultiProfileWorker(

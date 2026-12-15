@@ -496,3 +496,52 @@ def test_operator_idle_work_on_the_poll_thread_is_wrapped_for_the_watchdog(monke
                                 task_handler=lambda *a: None, operator_beat=beat)
     worker.run_round()
     assert ran == ["controls", "idle"] and wrapped == [0, 1]
+
+
+def test_a_rejected_member_is_probed_with_its_own_heartbeat_and_picks_its_queue_up_once_revived():
+    # 12-15：被标 rejected 的成员不领单，只按 5 分钟起翻倍的间隔跑它平时的心跳；服务端又认了（心跳成功 → REJECTIONS.ok）
+    # 就清掉标记，下一轮照常领单。停用期间服务端排着的单原样还在队里，恢复后只领一次、只做一次（领单 / 回执的幂等在服务端）
+    from src.companion import device_link
+
+    clock = _Clock()
+    book = device_link.Rejections(clock=clock, announcer=SimpleNamespace(on_result=None, forget=lambda token: None))
+    cfg = _cfg("A")
+    cfg.poll_interval_ms = 3000
+    cfg.device_state = device_link.STALE_KEY
+    start = clock.now
+    accept_at, beats, handled, made = start + 900.0, [], [], {}
+
+    def periodic(cfg_, client, state, _update):
+        beats.append(clock.now - start)
+        if clock.now >= accept_at:          # 服务端这时又认了
+            book.ok(cfg_)
+
+    worker = MultiProfileWorker(
+        [cfg], queue_factory=_factory({"A": [_task("A", 1)]}, made), periodic_runner=periodic,
+        task_handler=lambda c, q, t: handled.append(t.id), clock=clock, rejections=book,
+    )
+    while clock.now < start + 1000:
+        worker.run_round()
+        clock.now += 3
+    assert [b for b in beats if b <= 900] == [300.0, 900.0]   # 停着时只有两次再探（恢复后每轮照常跑心跳那一拍）
+    assert cfg.device_state == "" and handled == ["A-1"]  # 恢复后领到排着的那张，只做一次
+    assert made["A"].poll_count >= 2                      # 之后照常一拍一问（队列空了回 None）
+
+
+def test_a_rejected_member_does_not_slow_or_stop_the_other_member_on_the_same_computer():
+    from src.companion import device_link
+
+    clock = _Clock()
+    book = device_link.Rejections(clock=clock, announcer=SimpleNamespace(on_result=None, forget=lambda token: None))
+    a, b = _cfg("A"), _cfg("B")
+    a.device_state = device_link.STALE_KEY
+    made, handled = {}, []
+    worker = MultiProfileWorker(
+        [a, b], queue_factory=_factory({"B": [_task("B", 1), _task("B", 2)]}, made), periodic_runner=_no_periodic,
+        task_handler=lambda c, q, t: handled.append(t.id), clock=clock, rejections=book,
+    )
+    for _ in range(5):
+        worker.run_round()
+        clock.now += 3
+    assert handled == ["B-1", "B-2"] and a.device_state == device_link.STALE_KEY
+    assert "A" not in made or made["A"].poll_count == 0

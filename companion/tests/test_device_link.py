@@ -628,3 +628,98 @@ def test_a_key_the_server_keeps_rejecting_is_marked_for_a_fresh_registration(tmp
     profile = store.profiles[0].profile_id
     assert device_link.settle(_reload(store), profile, device_link.STALE_KEY) == "marked"
     assert _reload(store).profiles[0].device_state == "rejected"     # 停用这个成员，等对话页重新登记（不删）
+
+
+# ── 再探：标了 rejected 的成员服务端又认了就自己恢复（12-15，测试机 2 切回测试站后一直停着） ──
+
+def _book(clock, results):
+    return device_link.Rejections(clock=lambda: clock.now, announcer=SimpleNamespace(
+        on_result=lambda cfg, status: results.append((cfg.profile_id, status)), forget=lambda token: None))
+
+
+def _marked(book, clock, cfg):
+    book.rejected(cfg)
+    clock.now += 61
+    assert book.rejected(cfg) is True and cfg.device_state == device_link.STALE_KEY
+
+
+def test_a_rejected_key_is_probed_from_five_minutes_doubling_up_to_an_hour_for_ever():
+    clock, results = _Clock(), []
+    book = _book(clock, results)
+    cfg = SimpleNamespace(profile_id="P1", bearer_token="exp_A_s", device_state="", paused=False)
+    _marked(book, clock, cfg)
+    start, hits = clock.now, []
+    while clock.now < start + 6 * 3600:
+        if book.probe_due(cfg):
+            hits.append(clock.now - start)
+        clock.now += 1
+    gaps = [b - a for a, b in zip([0.0] + hits, hits)]
+    assert gaps[:5] == [300.0, 600.0, 1200.0, 2400.0, 3600.0]
+    assert set(gaps[5:]) == {3600.0}                     # 一直探，最多一小时一次
+    assert len(hits) < 12
+
+
+def test_keys_the_server_named_as_replaced_or_taken_and_paused_members_are_never_probed():
+    clock, results = _Clock(), []
+    book = _book(clock, results)
+    for state in (device_link.SUPERSEDED, device_link.CLAIMED_ELSEWHERE, ""):
+        cfg = SimpleNamespace(profile_id="P1", bearer_token="exp_A_s", device_state=state, paused=False)
+        assert not any(book.probe_due(cfg) for clock.now in range(0, 8000, 10))
+    paused = SimpleNamespace(profile_id="P2", bearer_token="exp_B_s", device_state=device_link.STALE_KEY, paused=True)
+    assert not any(book.probe_due(paused) for clock.now in range(0, 8000, 10))
+
+
+def test_a_probe_the_server_accepts_revives_the_member_and_a_later_401_streak_marks_it_again():
+    clock, results = _Clock(), []
+    book = _book(clock, results)
+    cfg = SimpleNamespace(profile_id="P1", bearer_token="pcc_A_s", device_state="", paused=False)
+    _marked(book, clock, cfg)
+    book.ok(cfg)                                          # 再探的心跳成功
+    assert cfg.device_state == "" and results == [("P1", "rejected"), ("P1", device_link.REVIVED)]
+    assert member_active(cfg)
+    book.ok(cfg)                                          # 平常的成功不再回调
+    assert len(results) == 2
+    _marked(book, clock, cfg)                             # 以后又一直 401：照样再标（不是「只报一次」就永远不报）
+    assert results[-1] == ("P1", "rejected")
+
+
+def test_reviving_only_clears_the_member_that_still_holds_that_key(tmp_path):
+    store = _store(tmp_path, ("exp_A_old", "express"))
+    profile = store.profiles[0].profile_id
+    assert device_link.settle(_reload(store), profile, device_link.STALE_KEY) == "marked"
+    # 手里仍是这把：清掉标记
+    assert device_link.settle(_reload(store), profile, device_link.REVIVED, "exp_A_old") == "revived"
+    assert _reload(store).profiles[0].device_state == ""
+    # 已经好了（标记早清了）：不动
+    assert device_link.settle(_reload(store), profile, device_link.REVIVED, "exp_A_old") == "kept"
+    # 服务端明确说过的状态不被再探覆盖
+    device_link.settle(_reload(store), profile, device_link.CLAIMED_ELSEWHERE)
+    assert device_link.settle(_reload(store), profile, device_link.REVIVED, "exp_A_old") == "kept"
+    assert _reload(store).profiles[0].device_state == device_link.CLAIMED_ELSEWHERE
+    assert device_link.settle(_reload(store), "nobody", device_link.REVIVED, "exp_A_old") == "gone"
+
+
+def test_a_probe_that_lands_after_the_chat_page_already_rekeyed_changes_nothing(tmp_path):
+    # 两条自愈路同时：对话页（有人在场）带 rekey 换了新钥并配对（device_state 随之清掉），旧钥的再探晚一步也成功了
+    # （服务端 rekey 后旧钥本该不认；这里按最坏情况算它还认）→ 不动成员，手里只有新钥一把
+    store = _store(tmp_path, ("exp_A_old", "express"))
+    profile = store.profiles[0].profile_id
+    device_link.settle(_reload(store), profile, device_link.STALE_KEY)
+    fresh = _reload(store)
+    cfg = fresh.runtime_config(profile)
+    cfg.update(bearer_token="exp_A_new", device_state="")
+    fresh.save_profile(cfg)
+    assert device_link.settle(_reload(store), profile, device_link.REVIVED, "exp_A_old") == "kept"
+    after = _reload(store)
+    assert len(after.profiles) == 1 and after.runtime_config(profile).bearer_token == "exp_A_new"
+    assert after.profiles[0].device_state == ""
+
+
+def test_a_probe_that_lands_first_leaves_the_chat_page_nothing_to_rekey(tmp_path):
+    # 反过来：再探先恢复，存盘里标记清掉；对话页重取本机状态时 needsKey 为假、不再带 rekey，不会再领一把新钥
+    store = _store(tmp_path, ("exp_A_old", "express"))
+    profile = store.profiles[0].profile_id
+    device_link.settle(_reload(store), profile, device_link.STALE_KEY)
+    assert device_link.settle(_reload(store), profile, device_link.REVIVED, "exp_A_old") == "revived"
+    snap = DesktopSettings(load_store=lambda: _reload(store), states=lambda: {profile: ("idle", "")}).snapshot()
+    assert [(m["device_state"], m["status"]) for m in snap["members"]] == [("", "online")]

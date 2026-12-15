@@ -269,6 +269,24 @@ class MultiProfileWorker:
             self._emit_status(state, key)
         return True
 
+    def _probe(self, state: ProfileRuntimeState) -> None:
+        """标着 ``rejected`` 的成员到点再探一次（device_link.Rejections.probe_due：5 分钟起翻倍、最多 60 分钟）：
+        只跑这个成员平时的心跳（同一函数、同一报文），不领单、不认电脑。心跳成功时 ``REJECTIONS.ok`` 清标记、回调恢复，
+        下一轮照常领单；仍是 401 照旧停着（已标过的不再计数）。"""
+        book = self._rejections_book()
+        due = getattr(book, "probe_due", None)
+        try:
+            if due is None or not due(state.cfg):
+                return
+        except Exception:
+            log.exception("再探排期失败 · profile=%s", state.profile_id)
+            return
+        state.periodic["last_heartbeat"] = 0.0   # 到点就报，不等心跳间隔
+        try:
+            self._periodic_runner(state.cfg, self._client(state), state.periodic, None)
+        except Exception:
+            log.exception("再探失败（忽略）· profile=%s", state.profile_id)
+
     def run_round(self) -> RoundResult:
         """Offer each active profile one poll; handle leased tasks serially."""
         if self._closed:
@@ -277,7 +295,10 @@ class MultiProfileWorker:
         polled = handled = failed = 0
         update_owner = next((s.profile_id for s in self._states if not s.paused), None)
         for state in self._states:
-            if self._skip(state) or self._backing_off(state):
+            if self._skip(state):
+                self._probe(state)
+                continue
+            if self._backing_off(state):
                 continue
             if self._announce is not None:
                 try:
