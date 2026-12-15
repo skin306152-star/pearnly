@@ -699,9 +699,6 @@
 				if (reason === ACCOUNT_SET_AMBIGUOUS && !recognize_only) void show_account_sets(record, row);
 			}
 		};
-		// 推到 ERP 的两张目标卡片（用户 2026-09-27：账套上传前由用户选定，编辑页不再选）。
-		const PUSH_TARGETS = ["express", "mrerp"];
-
 		/** 这张票推往的 Express 账套在用的仓（两个以上才有，服务端 `connections.warehouses`）：每行「仓库」的选项；同一份账套只取一次。
 		 *  取回来时已换了别的票就不动。 */
 		const warehouse_views = new Map();
@@ -963,6 +960,30 @@
 			return asked.get(key);
 		};
 
+		/** 票上没记账套（先「仅识别」、LINE / CC 传进来没定去向的）：用「新建录入」同一个弹窗（`intake-choices.js` 的 `account_only`）
+		 *  问一次推往哪份账套。同一条连接（没定连接的算一组）一次提交只问一次；回 {connection, args}，关掉弹窗回 null（这批不推、票不变）。
+		 *  推成 / 停在要人处理 / 排队后去向由账本投影抄到票上（`push_state.mirror`），推不成票不变，口径同 CC 待处理 `choose_account_set`。 */
+		const account_ready = async (target, rows, asked) => {
+			const key = target.connection?.name || "";
+			if (!asked.has(key)) {
+				asked.set(key, (async () => {
+					frappe.dom.unfreeze();
+					try {
+						const picked = await new Promise(resolve => {
+							void p.intake_create(t, value => resolve(value), {target: target.connection?.adapter || null,
+								connection: target.connection?.name || null, on_close: () => resolve(null)});
+						});
+						const connection = picked && rows.find(row => row.name === picked.connection);
+						return connection && picked.account_set_key
+							? {connection, args: {account_set_key: picked.account_set_key}} : null;
+					} finally {
+						frappe.dom.freeze(t("intake.action.queue"));
+					}
+				})());
+			}
+			return asked.get(key);
+		};
+
 		/** 推 MR.ERP 前，这份账套这张票会用到的导入菜单得定下来（每个账套每类单据选一次，用户 2026-09-28）。
 		 *  同一次提交里每份账套、每个方向只问一次；关掉弹窗 = 这份账套的票这次先不推。 */
 		const mrerp_menu_ready = async (target, direction, asked) => {
@@ -1074,6 +1095,7 @@
 			const rows = (await p.call(CONNECTIONS + "records", {limit: 100})) || [];
 			const broken = [];  // 只有请求本身出错（网络 / 服务器异常）才会到这里；业务失败都记在票上
 			const asked = new Map();  // 连接 + 账套 → 存货科目组是否已定
+			const accounts = new Map();  // 没记账套的票：连接（没定的为空串）→ 弹窗选的去向（关掉为 null）
 			// 同税号几个对方档（12-14 每批必选、不记忆）：这一次提交里同一题答过一次，同组后面的票照这个答案记在各自票上，不再弹；不存
 			const party_batch = new Map();
 			frappe.dom.freeze(t("intake.action.queue"));
@@ -1088,13 +1110,14 @@
 					}
 					const pages = Array.isArray(record.pages) ? record.pages : [];
 					const fields = pages[primary_index(pages)]?.fields || {};
-					const target = resolve_target(record, rows);
-					// 推到 ERP 的票没记账套（上传前没选定的老票、先「仅识别」再推的票）：不按连接默认账套猜，拦下说明；
-					// 按要推往的连接判，不只看票上记的去向（仅识别的票以前空着键发出去，回「目录证据无效」，12-15）。
-					const erp_bound = PUSH_TARGETS.includes(record.intake_target) || PUSH_TARGETS.includes(target.connection?.adapter);
-					if (erp_bound && !target.args.account_set_key) {
-						broken.push([record, __("Choose the year and account set first.")]);
-						continue;
+					let target = resolve_target(record, rows);
+					// 没记账套的票（上传前没选定的老票、先「仅识别」、LINE / CC 传进来没定去向的）：不按连接默认账套猜，
+					// 当场弹窗选一次（`account_ready`），选完这次就推；关掉弹窗这张不推、不改。以前仅识别的票空着键发出去，
+					// 回「目录证据无效」，选的地方也没有（12-15）。
+					if (!target.args.account_set_key) {
+						const chosen = await account_ready(target, rows, accounts);
+						if (!chosen) continue;
+						target = chosen;
 					}
 					const intent = {history: record.name, connection: target.connection?.name || "",
 						expected_history_version: record.record_version,

@@ -1284,14 +1284,20 @@ class LegacyListAndMissingKey(unittest.TestCase):
         self.assertIn('adapter in ("express", "mrerp") and not str(account_set_key or "").strip()', body)
         self.assertLess(guard, body.index("_prepare_mrerp("))
         self.assertLess(guard, body.index("freeze_target("))
-        # 冻结本身对空键照旧拒（纯契约不变）
-        with self.assertRaises(TargetSelectionError):
+        # 冻结本身对空键照旧拒，但不再借「目录证据无效，请刷新后重新选择」的码（刷新也选不出来）
+        with self.assertRaises(TargetSelectionError) as caught:
             self._freeze({}, self.ROOT_UNC, key="")
+        self.assertEqual((caught.exception.code, caught.exception.reason), ("erp.account_set_unavailable", "selection_invalid"))
 
-    def test_the_web_submit_stops_on_the_connection_not_only_on_the_ticket_target(self):
-        source = (APP / "public/desk/intake-upload.js").read_text(encoding="utf-8")
-        self.assertIn("PUSH_TARGETS.includes(target.connection?.adapter)", source)
-        self.assertIn("if (erp_bound && !target.args.account_set_key)", source)
+    def test_the_web_submit_asks_the_account_set_with_the_new_intake_dialog(self):
+        """没记账套的票当场用「新建录入」同一个弹窗（同一份字段声明）问一次，不另写一套字段；行为由流程用例走真页面。"""
+        upload = (APP / "public/desk/intake-upload.js").read_text(encoding="utf-8")
+        choices = (APP / "public/desk/intake-choices.js").read_text(encoding="utf-8")
+        self.assertIn("if (!target.args.account_set_key) {\n\t\t\t\t\t\tconst chosen = await account_ready(target, rows, accounts);", upload)
+        self.assertIn("void p.intake_create(t, value => resolve(value), {", upload)
+        self.assertNotIn("PUSH_TARGETS", upload)
+        self.assertIn("p.intake_create = async (t, on_start, account_only = null) =>", choices)
+        self.assertIn('const ACCOUNT_ONLY_SKIP = ["direction", "posting_kind", "payment"];', choices)
 
 
 # ── 补丁 v0_0_20 ─────────────────────────────────────────────────────────────────────

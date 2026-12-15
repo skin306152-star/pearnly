@@ -38,8 +38,18 @@ def _request_id(value: Any) -> str | None:
     except (AttributeError, TypeError, ValueError):
         return None
 
+# 没选账套 / 连接类型不对不是目录证据的问题：用「此账套不可用」，不借「目录证据无效，请刷新后重新选择」（刷新也选不出来，12-15）
+SELECTION_INVALID = 'erp.account_set_unavailable'
+
+def _error_code(reason: str) -> str:
+    if reason == 'proof_missing':
+        return CATALOG_REFRESH_REQUIRED
+    if reason == 'selection_invalid':
+        return SELECTION_INVALID
+    return CATALOG_REFRESH_INVALID
+
 def _result(*, ok: bool, proof_required: bool, reason: str, account_set_key: str, root_key: str | None, request_id: str | None=None, revision: int | None=None) -> dict[str, Any]:
-    return {'ok': ok, 'proof_required': proof_required, 'error_code': None if ok else CATALOG_REFRESH_REQUIRED if reason == 'proof_missing' else CATALOG_REFRESH_INVALID, 'reason': reason, 'account_set_key': account_set_key, 'root_key': root_key, 'request_id': request_id, 'revision': revision}
+    return {'ok': ok, 'proof_required': proof_required, 'error_code': None if ok else _error_code(reason), 'reason': reason, 'account_set_key': account_set_key, 'root_key': root_key, 'request_id': request_id, 'revision': revision}
 
 def _receipt_result(*, ok: bool, reason: str, request_id: str | None, revision: int | None) -> dict[str, Any]:
     return {'ok': ok, 'reason': reason, 'request_id': request_id, 'revision': revision}
