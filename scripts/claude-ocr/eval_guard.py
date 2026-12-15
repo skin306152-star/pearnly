@@ -19,8 +19,13 @@ class ProductionRoute(SystemExit):
         self.names = tuple(names)
 
     def __str__(self):
-        return ("refused: the environment carries the production claude-ocr route (" + ", ".join(self.names)
-                + "); evaluations and tests read with the evaluation key directly (GATE_DIRECT_KEY_FILE), never through the production service")
+        names = ", ".join(self.names)
+        return (f"refused: {names} {'is' if len(self.names) == 1 else 'are'} set in this environment -- that is the production "
+                "claude-ocr service route, and evaluations and tests never read through it (12-14: a replay read 549 files "
+                "through it for 5.19 USD).\n"
+                f"  - to replay recorded readings (no model calls): add --replay <dir>; {names} will be dropped for you\n"
+                "  - to read for real: unset " + " ".join(self.names) + " and give the evaluation key directly, e.g.\n"
+                "      GATE_DIRECT_KEY_FILE=/opt/pearnly-claude-eval/anthropic.key bash scripts/claude-ocr/run-gate.sh invoices --set test --cap 3")
 
 
 def check(env=None, replay=False):

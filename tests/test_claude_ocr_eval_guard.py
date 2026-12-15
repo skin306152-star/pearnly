@@ -20,6 +20,16 @@ class EvalGuard(unittest.TestCase):
             self.assertEqual(caught.exception.code, 2)
             self.assertIn(name, str(caught.exception))
 
+    def test_the_refusal_names_the_variable_and_how_to_run(self):
+        with self.assertRaises(eval_guard.ProductionRoute) as caught:
+            eval_guard.check({"PEARNLY_CLAUDE_OCR_TOKEN": "t", "PEARNLY_CLAUDE_OCR_URL": ""})
+        text = str(caught.exception)
+        self.assertIn("PEARNLY_CLAUDE_OCR_TOKEN is set", text)
+        self.assertNotIn("PEARNLY_CLAUDE_OCR_URL", text)  # 空值不算
+        self.assertIn("--replay", text)
+        self.assertIn("unset PEARNLY_CLAUDE_OCR_TOKEN", text)
+        self.assertIn("GATE_DIRECT_KEY_FILE=/opt/pearnly-claude-eval/anthropic.key", text)
+
     def test_a_direct_read_with_only_a_key_runs(self):
         env = {"PEARNLY_ANTHROPIC_API_KEY": "sk-ant-eval", "PEARNLY_CLAUDE_OCR_URL": "  "}
         self.assertEqual(eval_guard.check(env), [])
@@ -42,7 +52,9 @@ class EvalGuard(unittest.TestCase):
         done = subprocess.run(["bash", str(ROOT / "scripts/claude-ocr/run-gate.sh"), "invoices", "--set", "test", "--cap", "1"],
                               env=env, capture_output=True, text=True, timeout=30)
         self.assertEqual(done.returncode, 2, done.stderr)
-        self.assertIn("refused", done.stderr)
+        self.assertIn("GATE_DIRECT_KEY_FILE is not set", done.stderr)
+        self.assertIn("--replay", done.stderr)
+        self.assertIn("run-gate.sh invoices --set test --cap 1", done.stderr)  # 给出原样参数的正确跑法
         sh = (ROOT / "scripts/claude-ocr/run-gate.sh").read_text(encoding="utf-8")
         self.assertNotIn("PEARNLY_CLAUDE_OCR_URL=", sh)
         self.assertIn("scripts/claude-ocr/eval_guard.py", sh)  # 随 gate.py 一起同步到甲骨文
