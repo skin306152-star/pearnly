@@ -54,10 +54,17 @@ def stock_group_stop(view):
     return str(_("intake.error.STOCK_ACC_GROUP_UNFIT")) if (view or {}).get("stock_group") else ""
 
 
+def _uploader_only(name) -> None:
+    """卡片的「保存 / 取消」只认上传人（用户 12-04）：别人点（群里转发、看得到同事的单）一律不许，什么都不动。"""
+    if frappe.db.get_value(HISTORY, name, "owner") != frappe.session.user:
+        frappe.throw(_("Not permitted"), frappe.PermissionError)
+
+
 def save(name) -> dict:
-    """推送这张票：``{"sent": True}`` / ``{"stop": 原因}``。失败不抛（同录入页：原因记在票上）。"""
+    """推送这张票：``{"sent": True}`` / ``{"stop": 原因}``。失败不抛（同录入页：原因记在票上）。只认上传人（`_uploader_only`）。"""
     if not frappe.db.exists(HISTORY, name):
         return {"cancelled": True}  # 点过「取消」（已删）：保存什么都不做
+    _uploader_only(name)
     record = storage.read(name)  # 读取范围（工作空间 / 客户）由它核
     if not (record.get("intake_target") in PUSH_TARGETS and record.get("push_connection")):
         # 「仅识别」：保存 = 完成这张票（同录入页「完成」，再点不重复写）
@@ -155,6 +162,7 @@ def cancel(name) -> dict:
     「已保存」（12-03 拼车真机：先回不一致、再点取消却说已保存）。"""
     if not frappe.db.exists(HISTORY, name):
         return {"cancelled": True}
+    _uploader_only(name)
     record = storage.read(name)  # 读取范围（工作空间 / 客户）由它核
     if not record.get("staged") or outcome(name)["status"] in KEPT:
         return {"kept": True}
