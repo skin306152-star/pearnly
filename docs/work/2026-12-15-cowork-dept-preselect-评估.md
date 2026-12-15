@@ -1,6 +1,6 @@
 # 需求影响评估：Cowork 部门按批预选（网页 / CC / LINE）
 
-> 状态：评估，待主会话审定。基线 `origin/main` c1aa854dd，分支 `pearnly/cowork-dept-preselect-939da9`。
+> 状态：主会话 12-15 已批方向（批复见第 14 节）；产品代码等「合并头已出」通知后从合并头起分支施工。基线 `origin/main` c1aa854dd，分支 `pearnly/cowork-dept-preselect-939da9`。
 > 依据：`~/pearnly-devtools/部门功能-讨论记录-1215.md`、`~/pearnly-devtools/dept-backfill-1215/部门使用统计.md`、同目录 `方案与测试机步骤.md`。
 
 ## 0. 需求原文与理解
@@ -141,10 +141,10 @@
 
 ## 12. 待问（只列非问不可的）
 
-| # | 问题 | 建议 | 不定的影响 |
-|---|---|---|---|
-| 1 | 初始值用哪种？LINE 上「基本不填部门」的账套出不出这一步？ | 方案 C；LINE 对这类账套不出这一步、汇总写「部门：不记」，其余每批都出 | 定 A：72 本每批多一步；LINE 全出：同样多一步 |
-| 2 | MR.ERP 去向要不要也按批选部门 | 本批不做，维持「账套默认值问一次」 | 做：MR.ERP 也要按批，多一处呈现 |
+| # | 问题 | 结论 / 状态 |
+|---|---|---|
+| 1 | 初始值 | 主会话定：网页、CC 按历史预填（方案 C）。LINE 上「基本不填」的账套跳不跳过这一步由主会话问用户；答复前按「有部门主档就出这一步、同样预填」做，跳不跳过只由一处代码判断决定（`batch_fields.LINE_SKIP_WHEN_UNUSED = False`，不是租户开关），用户答了只改这一行 |
+| 2 | MR.ERP | 这批不动。后续项：MR.ERP 也有部门（主档从 MR.ERP 网页读回 `mrerp/masters.py:38`，导入表单头「แผนก」），现在是推送前按账套默认值问一次并记住（`mrerp_default.dept`）；若以后也要按批，走同一份声明加一个去向即可 |
 
 ## 13. 工作量与排期（机器耗时）
 
@@ -154,3 +154,81 @@
 4. 测试机三表读回、三星 LINE —— 约 1 小时。
 合计约 9–11 小时，排在 `ocr-party-void-1215` 合入之后。
 **分步上线**：可以。服务端可先上（只发部门码；旧版 CC 桌面版照写 ARTRN / STCRD，ISVAT 缺部门、「不记部门」会被旧版诚实拒收并提示更新）；1.12.28 跟着发正式版补齐。也可等 1.12.28 一起，避免中间态。建议一起上（同一批部署 + 发版）。
+
+## 14. 主会话批复（12-15）
+
+① 初始值按第 12 节；② MR.ERP 不动（第 12 节）；③ ISVAT 补 DEPCOD 并入本任务（第 15 节存量影响）；④ 排在 `pearnly/ocr-party-void-1215` 合并头与自动推送整改合入之后，「界面四处小修」后开，留意 `intake-upload.js` 与引导卡前端相邻；⑤ 先做不抢文件的：用例、文案、CC 桌面版设计与契约测试草案、版本门槛方案（第 16–19 节）；代录部门格的原生实录由补部门窗口在测试机 1 上录，放 `~/pearnly-devtools/dept-backfill-1215/`，本任务直接用；⑥ 上线先后与旧版拒收（第 17 节）。
+
+另：合并头 `ocr-party-void-1215` 也改了 CC 桌面版的 `express_masters.py`、`dbf_detail.py`、`express_operator/draft.py`——本任务的 CC 桌面版改动同样要从合并头起，不能先写。
+
+## 15. ISVAT 部门存量影响
+
+- 以前凡是带了部门写出去的单（不论部门来自载荷、CC 桌面版本机默认，还是单据簿默认 ISRUN.DEPCOD），单头 ARTRN / APTRN 与明细 STCRD 有部门，**税登记行 ISVAT 的部门是空的**。Cowork、ERP 两边都一样（同一套 `dbf_writer` / `dbf_sales`）。
+- 影响：ภ.พ.30 税表不按部门，不影响报税；影响「按部门看的增值税报表」（Express 按部门过滤销项 / 进项税报告时，这些单落进「无部门」）。不影响分录、余额。
+- 有多少张：服务端只看得到「载荷带了 depcod」的（下限），只读脚本 `~/pearnly-devtools/cowork-dept-1215/isvat_stock_query.py`（查 `Cowork Push Record` 成功且载荷带部门码，按连接 / 账套 / 部门 / 方向汇总，最后 rollback，不写）。取单据簿默认或本机默认写进去的服务端看不到，要在账套侧统计：ARTRN / APTRN `USERID=PEARNLY` 且 DEPCOD 非空、对应 ISVAT 行 DEPCOD 空的张数——可用补部门窗口在甲骨文回放语料上的同一套只读统计（`dept-backfill-1215/dept_stats_remote.py` 的做法）。
+- 补不补存量：本任务只修新写入；存量补齐（只改 ISVAT.DEPCOD）若要做，用补部门窗口的 plan / apply / restore 同一套，另行授权。
+
+## 16. CC 桌面版 1.12.28 设计（草案，从合并头起写）
+
+| # | 改动 | 位置 | 说明 |
+|---|---|---|---|
+| D1 | ISVAT 写 DEPCOD | 进项 `dbf_writer.py` ISVAT append；销项 `dbf_sales.py` ISVAT append；退货 `dbf_refund.py` ISVAT 同类核对 | 值 = 这张单单头最终的部门（载荷 / 本机默认 / 单据簿默认之后的结果），账套 ISVAT 没有这一栏不写（同 `columns` 判法） |
+| D2 | `depcod_none` | `worker.py` 组 `common` 处；`dbf_writer.py:532`、`dbf_sales.py:605/481` 的 `depcod or book.get("DEPCOD")` | 为真时三处一律空，不取单据簿默认、不取本机默认；GLJNLIT 部门同为空 |
+| D3 | 载荷版本 | `payload_contract.py` 新增 `DEPARTMENT_NONE_PAYLOAD_VERSION = <合并头最大号 + 1>`（今天是 24） | 只在带 `depcod_none` 时服务端才盖这个版本；只带部门码不升 |
+| D4 | 主档读回带部门用法 | `express_masters.collect`（合并头改过，起分支后再定位） | `departments` 每行加 `used: {"RR": n, "HP": n, "IV": n, "HS": n}`，另报 `department_usage: {"RR": {"": n, "SUTI": n}, …}`：近 12 个月、排除 `USERID=PEARNLY` 与作废，只交次数；单头表读坏 / 超时就整份不报（同 `account_history.posting` 的不猜口径） |
+| D5 | 读回核对 | `write_verify.py`、`dbf_sales` 读回 | ARTRN / APTRN、ISVAT、STCRD 三表 DEPCOD 与这张单定下的部门一致，不一致按现有读回失败处理 |
+| D6 | 代录填部门格 | 配方 `express-1.0.1.94.json` 四种单 `values` 加 `"แผนก": "department"`；`express_operator/draft.py` 给值 | 输入方式按补部门窗口的原生实录（输码回车 / 查找框）；`__none__` = 清空这一格；读回核对含单头 DEPCOD |
+
+契约测试草案（`tests/test_companion_contract.py` 与 companion 侧）：
+1. 服务端带 `depcod_none` 的载荷 `payload_version` = D3 号，CC 桌面版 `SUPPORTED_PAYLOAD_VERSIONS` 含它；旧支持集（到 23）对它回 `ERR_PAYLOAD_VERSION`。
+2. 只带 `depcod` 的载荷版本不变（2 起即可），旧版照写。
+3. `depcod` 与 `depcod_none` 同时出现 → 服务端不出这种载荷（断言），CC 桌面版以 `depcod_none` 为准。
+4. 主档读回 `department_usage` 形状：键只允许 RR / HP / IV / HS，值是非负整数，`""` 表示未填；缺这一键服务端当「没读到」。
+5. companion 离线：D1 进项 / 销项 ISVAT 行 DEPCOD = 单头；D2 单据簿设了默认 + `depcod_none` → 三表都空；D5 改坏一表的 DEPCOD → 读回失败。
+
+## 17. 上线先后与旧版 CC 桌面版
+
+- 建议同一批：服务端部署 → 立即发 1.12.28 正式版（心跳自动更新）。
+- 中间态（服务端已上、电脑还是旧版）：
+  - 选了具体部门：载荷只带 `depcod`，旧版照写；ARTRN / STCRD 有部门、ISVAT 仍空（同今天），升级后新单补齐。
+  - 选了「不记部门」：载荷带 `depcod_none` 并升版本，旧版诚实拒收 `ERR_PAYLOAD_VERSION`，用户看到现有词条「CC 桌面版版本过旧，请更新后重新提交」（`intake.error.ERR_PAYLOAD_VERSION`，四语已有）；更新后原按钮再交即可（重试闭环同现有）。
+  - 网页 / CC / LINE 的预填：旧版不报 `department_usage` → 当作历史没读到，这一格不预填、可不选（=旧规则），不卡上传。
+- 自动推送遇到旧版拒收同现有处理（停在失败，原因同上），不新增路径。
+
+## 18. 文案清单（四语，新增；改已有：无）
+
+| 键 | en | zh | th | ja | 用在 |
+|---|---|---|---|---|---|
+| （沿用）`cowork.choice.department` / `guide.q.department` | Department | 部门 | แผนก | 部門 | 网页格子标签、CC 题目、LINE 汇总行 |
+| `cowork.department.none`（新） | No department | 不记部门 | ไม่ระบุแผนก | 部門なし | 三处的「不记」选项、LINE 汇总「部门：不记部门」 |
+| `Choose the department`（新，LINE 问句） | Choose the department | 选择部门 | เลือกแผนก | 部門を選択 | LINE 部门步 |
+| `Type a few letters of the department name to find it`（新） | 同左 | 输入部门名称的几个字查找 | พิมพ์ชื่อแผนกบางส่วนเพื่อค้นหา | 部門名の一部を入力して検索 | LINE 部门 >12 个时 |
+| `No department matches “{0}”`（新） | 同左 | 没有与“{0}”匹配的部门 | ไม่พบแผนกที่ตรงกับ “{0}” | 「{0}」に一致する部門はありません | LINE 打字没找到 |
+| （沿用）`intake.error.ERR_PAYLOAD_VERSION` | — | CC 桌面版版本过旧，请更新后重新提交 | — | — | 旧版拒收 |
+
+推荐项沿用现有「推荐」标记（CC 卡 `recommended`、LINE 按钮同 `write_precheck.line_ask` 的推荐写法），不新造词。LINE 按钮标签「码 名称」截到 20 字。交付前 `check-copy.py` 过闸并附 `--report`。
+
+## 19. 用例（施工后逐条实测，记「通过 / 不通过 / 没测到（原因）」）
+
+| # | 入口 | 场景 | 期望 |
+|---|---|---|---|
+| 1 | 网页 | Express 账套有部门主档、历史基本不填 | 「进项 / 销项」后出「部门」，预填「不记部门」，推送后三表 DEPCOD 空，单据簿默认不带 |
+| 2 | 网页 | 历史固定一个（如 IV 全 SUTI） | 预填 SUTI；推送后 ARTRN / ISVAT / STCRD 都是 SUTI |
+| 3 | 网页 | 历史在变 | 不预填，「继续」不可点直到选定 |
+| 4 | 网页 | 账套没有部门主档 / 还没读回 / 旧版不报用法 | 没有部门主档不出这一格；没读到用法时出格不预填、可不选；不卡上传 |
+| 5 | 网页 | 换账套、换方向、点「重新读取」 | 选项与预填跟着变 |
+| 6 | 网页 | MR.ERP、识别后导出、定时任务卡 | 不出这一格 |
+| 7 | 网页 | 一批 5 张 | 5 张都带同一部门；关弹窗再开是新一批重选 |
+| 8 | CC 直写 | 进项、销项各几张放进一张卡 | 进项、销项各一题；预填为推荐，要点了才算；答案只写这些票、不进账套记忆 |
+| 9 | CC 代录 | 同 8，Express 界面录 | Express 表头「แผนก」填上所选部门；不记部门时清空；读回一致 |
+| 10 | LINE | 部门 ≤12 | 进销项后出部门按钮（推荐在前、有「不记部门」），之后连发 3 张都按它录 |
+| 11 | LINE | 部门 >12 | 打字找、选序号；打数字＝点序号 |
+| 12 | LINE | 30 分钟没动静再发 | 从头选（文件先留着，选完按新选择识别） |
+| 13 | LINE | 「基本不填」账套 | 按开关：现在照出这一步、预填「不记部门」排第一 |
+| 14 | 文件夹定时任务 | 任务预设部门 / 预设「不记部门」 | 照预设写；选项与网页同一份 |
+| 15 | 推送兜底 | 识别后导出的票改推 Express、老票、CC 改投到别的账套 | 不带批次部门；改投时批次部门不跟过去，码不在新账套主档就出题（无人入口停在要人选） |
+| 16 | 自动推送 | 有批次部门的票 | 部门 A，按它写 |
+| 17 | 旧版 CC 桌面版 | 选「不记部门」 | 拒收，显示「CC 桌面版版本过旧，请更新后重新提交」；更新后原按钮再交成功 |
+| 18 | ERP | ERP 推一张 Express 单 | 行为不变；ISVAT 部门 = 单头部门（对齐原生） |
+| 19 | 权限 / 隔离 | 前端伪造别的账套的部门码 | 服务端核对不在主档里，不写、出题 |
+| 20 | 测试机读回 | 70EXP\TEST：进项、销项、带库存明细各一张，加一张「不记部门」（簿上设了默认） | 三表 DEPCOD 与原生一致；Express 打开正常；按部门的税报告能筛出 |
