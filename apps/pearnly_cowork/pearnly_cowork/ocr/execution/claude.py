@@ -7,7 +7,7 @@ import json
 import mimetypes
 import time
 
-from pearnly_core.claude_ocr import client, lines as claude_lines, segments
+from pearnly_core.claude_ocr import client, lines as claude_lines, segments, spec
 from pearnly_core.tax_documents import claude_kinds, codes as tax_codes, printed_parties
 from pearnly_cowork.ocr.results import UNREAD_STAGE
 from pearnly_cowork.ocr.schema import PipelineResult
@@ -45,6 +45,7 @@ def invoice(read, doc, copy, own_tax="", own_name=""):
         "document_type": claude_kinds.document_type(kind, doc, own_tax), "is_not_invoice": read.get("entry") != "enter" and kind not in POLICY_KINDS,
         "is_copy_or_duplicate": copy, "document_flag": "withholding_certificate" if kind == "withholding_certificate" else "",
         "doc_kind": _s(kind),
+        "marked_cancelled": doc.get(spec.CANCELLED) is True,
         "invoice_number": doc.get("invoice_number"), "date": doc.get("date"), "date_raw": _s(doc.get("date_raw")),
         "seller_name": _s(doc.get("seller_name")), "seller_tax": _s(doc.get("seller_tax")), "seller_addr": _s(doc.get("seller_address")),
         "seller_branch": _s(doc.get("seller_branch")), "buyer_name": _s(doc.get("buyer_name")), "buyer_tax": _s(doc.get("buyer_tax")),

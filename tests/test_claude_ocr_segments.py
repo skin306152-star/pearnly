@@ -572,5 +572,43 @@ class Consensus(unittest.TestCase):
         lengths = self.file(*[slip(p, 1, number=f"INV-{7 + p}") for p in range(1, 8)])  # INV-9 与 INV-10 同版式
         self.assertIs(segments.reconcile(lengths, read), lengths)
 
+class CancelledMark(unittest.TestCase):
+    """印着作废的单照常读（用户 12-15）：作废只是一个内部标记 ``marked_cancelled``，跨段续页、一致性重读都不丢。"""
+
+    def test_prompt_no_longer_rejects_cancelled_documents(self):
+        from pearnly_core.claude_ocr import spec
+        not_invoice = next(line for line in spec.VOUCHER_SYSTEM.splitlines() if line.startswith('- "not_invoice"'))
+        self.assertNotIn("cancel", not_invoice.lower())
+        self.assertNotIn("ยกเลิก", not_invoice)
+        self.assertNotIn("cancelled document", spec.VOUCHER_SYSTEM)
+        self.assertIn("marked_cancelled", spec.VOUCHER_SYSTEM)
+        self.assertIn(spec.CANCELLED, spec.DOCUMENT["required"])
+        self.assertEqual(spec.DOCUMENT["properties"][spec.CANCELLED], {"type": "boolean"})
+
+    def test_a_continuation_page_with_the_stamp_marks_the_whole_invoice(self):
+        first = dict(doc(1, "IV-1", total=None), marked_cancelled=False)
+        more = dict(doc(1, "IV-1"), marked_cancelled=True)
+        segments._continue(first, more)
+        self.assertIs(first["marked_cancelled"], True)
+        unmarked = dict(doc(1, "IV-2", total=None), marked_cancelled=True)
+        segments._continue(unmarked, dict(doc(1, "IV-2"), marked_cancelled=False))
+        self.assertIs(unmarked["marked_cancelled"], True)
+
+    def test_a_reread_keeps_the_mark(self):
+        old = [dict(doc(3, "IV-3"), marked_cancelled=True)]
+        out = segments._put(old, [0], [dict(doc(1, "IV-3"), marked_cancelled=False)], 3)
+        self.assertIs(out[0]["marked_cancelled"], True)
+        self.assertEqual(out[0]["page"], 3)
+
+    def test_either_reading_marks_it_when_readings_are_combined(self):
+        from pearnly_core.claude_ocr import rules
+        haiku = outcome(dict(doc(1, "IV-4", total="999.00"), marked_cancelled=False))["read"]
+        opus = outcome(dict(doc(1, "IV-4"), marked_cancelled=True))["read"]
+        merged = engine.combine(haiku, opus, rules.voucher_problems(haiku, 1))
+        self.assertIsNot(merged, opus)  # 按字段合并的那条路
+        self.assertEqual(merged["documents"][0]["total"], "107.00")
+        self.assertIs(merged["documents"][0]["marked_cancelled"], True)
+
+
 if __name__ == "__main__":
     unittest.main()
