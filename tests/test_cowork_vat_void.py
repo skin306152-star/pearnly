@@ -87,6 +87,16 @@ class VoidPairTest(unittest.TestCase):
         result = vat_check_core._build_recon_pairs([invoice("V7")], [row], "zh")
         self.assertEqual((result["pairs"], result["unmatched_rep"], result["void_rep"]), ([], [0], []))
 
+    def test_zero_row_counts_as_void_when_recognition_saw_the_void_stamp(self):
+        """12-15 起盖作废章的票照常识别、带 ``marked_cancelled``：票面单号 / 客户名没有作废字样也按作废对；只差开头字母的也认。"""
+        row = report_row("IV-TEST-0001", "ACME CO., LTD.", 0.0, 0.0)
+        stamped = {**invoice("IV-TEST-0001", 286.76), "marked_cancelled": True}
+        self.assertEqual(kinds(vat_check_core._build_recon_pairs([stamped], [row], "zh")), ["void"])
+        self.assertEqual(kinds(vat_check_core._build_recon_pairs([{**stamped, "invoice_no": "V-TEST-0001"}], [row], "zh")), ["void"])
+        # 税报行有金额：认出作废章也不算作废对（照常比金额）
+        with_amount = report_row("IV-TEST-0001", "ACME CO., LTD.", 268.0, 18.76)
+        self.assertEqual(kinds(vat_check_core._build_recon_pairs([stamped], [with_amount], "zh")), ["matched"])
+
     def test_same_number_prefers_the_regular_row_over_the_void_one(self):
         result = vat_check_core._build_recon_pairs([invoice("IV9")], [void_row("IV9"), report_row("IV9")], "zh")
         self.assertEqual([(pair["kind"], pair["rep_idx"]) for pair in result["pairs"]], [("matched", 1)])

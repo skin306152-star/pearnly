@@ -82,7 +82,9 @@ def record(fields, filename):
             "buyer_name": _text(fields.get("buyer_name")), "buyer_branch": _text(fields.get("buyer_branch")),
             "invoice_no": _text(fields.get("invoice_number")), "invoice_date": _text(fields.get("date")),
             "period": "", "amount_pre_vat": _money(fields.get("subtotal")),
-            "vat_amount": _money(fields.get("vat")), "total_amount": _money(fields.get("total_amount"))}
+            "vat_amount": _money(fields.get("vat")), "total_amount": _money(fields.get("total_amount")),
+            # 识别认出票上印着作废（12-15）：核查按它判作废对，只在认出时带
+            **({"marked_cancelled": True} if fields.get("marked_cancelled") is True else {})}
 
 
 def records(pages, filename, claude=False):

@@ -29,6 +29,7 @@ _NON_SCALAR_FIELDS = frozenset(
         "source_refs",
         "is_not_invoice",
         "is_copy_or_duplicate",
+        "marked_cancelled",
     }
 )
 _SCALAR_FIELDS = tuple(k for k in ThaiInvoice.model_fields if k not in _NON_SCALAR_FIELDS)
@@ -115,6 +116,9 @@ def _build_invoice_from_pages(pages_group: List[Dict]) -> Dict[str, Any]:
     # 录不录的类别标记要每页一致才算：并成一张的几页里只有一页带标记时，不让整张票跟着这一页走（2026-10-07）
     flags = {str((p.get("fields") or {}).get("document_flag") or "") for p in pages_group}
     merged_fields["document_flag"] = flags.pop() if len(flags) == 1 else ""
+    # 作废标记相反：并成一张的几页里哪一页认出作废，整张都算（只让自动推送停下，认多了不丢票，12-15）
+    if any((p.get("fields") or {}).get("marked_cancelled") is True for p in pages_group):
+        merged_fields["marked_cancelled"] = True
     for k in _PROVENANCE_FIELDS:
         v = _first_non_empty(pages_group, k)
         if not _is_empty(v):

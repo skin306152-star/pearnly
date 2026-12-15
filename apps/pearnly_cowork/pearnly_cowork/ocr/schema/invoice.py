@@ -156,6 +156,9 @@ class ThaiInvoice(BaseModel):
     # Claude 识别判的单据种类（``doc_kind``，如 tax_invoice / receipt_tax_invoice / bill_invoice），原样带到票面上：写账前的护栏
     # 「模型判为税票却只读到总额」按它判（`tax_documents.ledger_guard`，2026-11-03）。谷歌路线没有，为空。
     doc_kind: str = Field(default="", description="the document kind as Claude read it; empty on other routes")
+    # Claude 认出票上印着作废（``claude_ocr.spec.CANCELLED``，用户 12-15）：票照常录、照常复核；只给无人值守的自动推送停下用
+    # （`push.express.automation` 的 ``void``），不显示、不进推送载荷。谷歌路线没有，为 False。
+    marked_cancelled: bool = Field(default=False, description="Claude saw a cancelled marking; internal, never shown")
 
     invoice_number: Optional[str] = Field(default=None)
     date: Optional[str] = Field(
@@ -292,7 +295,7 @@ class ThaiInvoice(BaseModel):
         """读成 12 位的税号补回开头的 0（校验位通过才补，共用规则见 pearnly_core.tax_documents.amounts）。"""
         return repaired_tax_id(v)
 
-    @field_validator("is_not_invoice", "is_copy_or_duplicate", mode="before")
+    @field_validator("is_not_invoice", "is_copy_or_duplicate", "marked_cancelled", mode="before")
     @classmethod
     def _coerce_bool(cls, v):
         """Gemini sometimes returns null for booleans; treat null as False."""

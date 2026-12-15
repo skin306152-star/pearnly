@@ -415,6 +415,18 @@ class Cowork(unittest.TestCase):
                                      document_policy={})
         self.assertEqual(plan["invoice_count"], 3)
 
+    def test_cancelled_marking_is_read_as_the_invoice_with_an_internal_mark(self):
+        """印着作废的票照常出票（12-15）：标记只进内部字段 ``marked_cancelled``，不进备注；没标的页不带这个键。"""
+        from pearnly_cowork.ocr.pages import flatten_pipeline_pages
+        read = voucher(dict(doc(page=1), marked_cancelled=True), dict(doc(page=2, invoice_number="IV002"), marked_cancelled=False))
+        result = self.pipeline(read, 2)
+        first, second = result.pages[0].invoice, result.pages[1].invoice
+        self.assertEqual((first.is_not_invoice, first.marked_cancelled, first.notes), (False, True, ""))
+        self.assertEqual((second.is_not_invoice, second.marked_cancelled), (False, False))
+        stored = flatten_pipeline_pages(result.pages)
+        self.assertIs(stored[0]["fields"]["marked_cancelled"], True)
+        self.assertNotIn("marked_cancelled", stored[1]["fields"])
+
     def test_printed_parties_are_settled(self):
         """识别后规整（`printed_parties.settle`，12-14）：本方名称用主档、分店号只认数字、全空明细行去掉。"""
         from pearnly_cowork.ocr.execution import claude

@@ -132,8 +132,10 @@ def _void_report(rep: Dict) -> bool:
 
 
 def _void_pair(inv: Dict, rep: Dict) -> bool:
-    """配上的一对是作废：税报行金额全 0，且税报行或发票（单号 / 客户名，发票表里的作废行常这样写）有作废标记。"""
-    return _zero_row(rep) and (_void_report(rep) or _void_marked(inv.get("invoice_no"), inv.get("buyer_name")))
+    """配上的一对是作废：税报行金额全 0，且税报行或发票（单号 / 客户名，发票表里的作废行常这样写）有作废标记，
+    或识别认出发票上印着作废（``marked_cancelled``，12-15 起作废票照常识别）。"""
+    return _zero_row(rep) and (_void_report(rep) or inv.get("marked_cancelled") is True
+                               or _void_marked(inv.get("invoice_no"), inv.get("buyer_name")))
 
 
 def _number_parts(value):
