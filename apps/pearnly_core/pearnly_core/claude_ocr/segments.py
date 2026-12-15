@@ -18,7 +18,7 @@
 import copy
 import re
 
-from pearnly_core.claude_ocr import consensus, engine
+from pearnly_core.claude_ocr import consensus, engine, spec
 
 # 24 段：一页一票时每段净推进 7 页，读得完 `originals.rules.MAX_PDF_PAGES`（128 页，12-03 由 16 段放宽）
 MAX_SEGMENTS = 24
@@ -106,6 +106,8 @@ def _continue(target, more, seen=0, first=0):
     for field, value in more.items():
         if field not in ("page", "lines", *_AMOUNTS) and target.get(field) in (None, "") and value not in (None, ""):
             target[field] = copy.deepcopy(value)
+    if more.get(spec.CANCELLED) is True:
+        target[spec.CANCELLED] = True  # 哪一页印着作废，整张都算（只让自动推送停下，不丢票）
 
 
 def _renumber(texts, mapping):
@@ -291,6 +293,8 @@ def _put(docs, where, new, page):
     left = sorted(new, key=lambda doc: consensus._digits(doc.get("total")))
     for i in sorted(where, key=lambda i: consensus._digits(docs[i].get("total"))):
         out[i] = dict(left.pop(0), page=page)
+        if docs[i].get(spec.CANCELLED) is True:
+            out[i][spec.CANCELLED] = True  # 重读只为对齐号段 / 金额，先前认出的作废不丢
     return out
 
 

@@ -223,4 +223,6 @@ def combine(first, second, why):
         for field, value in doc_b.items():
             if field in named.get(index, ()) or (_weak(doc_a.get(field), field) and not _weak(value, field)):
                 target[field] = copy.deepcopy(value)
+        if doc_a.get(spec.CANCELLED) is True or doc_b.get(spec.CANCELLED) is True:
+            target[spec.CANCELLED] = True  # 两次有一次认出作废就算：标记只让自动推送停下，认多了不丢票
     return merged

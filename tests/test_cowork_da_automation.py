@@ -818,6 +818,12 @@ class Checks(unittest.TestCase):
         self.assertIn("void", self.reasons(text=TEXT + " VOID"))
         self.assertIn("void", self.reasons(text=TEXT + " ใบรับคืน"))
         self.assertNotIn("void", self.reasons(text=TEXT + " avoid"))
+        # 识别认出作废章（扫描件、图片章的电子 PDF 文字层里没有字样）：同样停下（12-15）
+        self.assertIn("void", self.reasons(fields=_fields(marked_cancelled=True)))
+        marked = _fields(marked_cancelled=True)
+        self.assertIn("void", self.reasons(pages=[{"_layer_chain": ["text", "L2"], "fields": _fields()},
+                                                  {"_layer_chain": ["text", "L2"], "fields": marked}]))
+        self.assertNotIn("void", self.reasons(fields=_fields(marked_cancelled=False)))
         self.assertIn("split", self.reasons(source_total=2))
         fields = _fields()
         evidence = [{"_layer_chain": ["text", "L2"], "fields": fields},

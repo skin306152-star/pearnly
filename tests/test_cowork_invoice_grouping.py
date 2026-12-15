@@ -117,7 +117,8 @@ class InvoiceGrouping(unittest.TestCase):
         fields = {key: key for key in ThaiInvoice.model_fields}
         fields.update(items=[], notes="note", direction="purchase", history_id="original-history")
         group = group_invoices([page(7, **fields)])[0]
-        excluded = {"items", "notes", "additional_invoices", "source_refs", "is_not_invoice", "is_copy_or_duplicate"}
+        excluded = {"items", "notes", "additional_invoices", "source_refs", "is_not_invoice", "is_copy_or_duplicate",
+                    "marked_cancelled"}
         for key in set(ThaiInvoice.model_fields) - excluded:
             self.assertEqual(group["invoice_fields"][key], key)
         for key in excluded - {"items", "notes"}:
@@ -125,6 +126,14 @@ class InvoiceGrouping(unittest.TestCase):
         self.assertEqual(group["invoice_fields"]["direction"], "purchase")
         self.assertEqual(group["invoice_fields"]["history_id"], "original-history")
         self.assertIn("source_refs", group["source_pages"][0]["fields"])
+
+    def test_one_cancelled_page_marks_the_merged_invoice(self):
+        """作废标记（12-15）：并成一张的几页里哪一页认出作废，整张都带；都没认出就不带这个键。"""
+        marked = group_invoices([page(1, invoice_number="IV-1"), page(2, invoice_number="IV-1", marked_cancelled=True)])
+        self.assertEqual(len(marked), 1)
+        self.assertIs(marked[0]["invoice_fields"]["marked_cancelled"], True)
+        plain = group_invoices([page(1, invoice_number="IV-1"), page(2, invoice_number="IV-1", marked_cancelled=False)])
+        self.assertNotIn("marked_cancelled", plain[0]["invoice_fields"])
 
     def test_items_are_joined_in_page_order_without_dropping_repeated_rows(self):
         # 12-15 去掉 _merge_items：票面真有两行相同（油票两种水各送一份、赠品）不再删成一行；复写联由识别读成一张

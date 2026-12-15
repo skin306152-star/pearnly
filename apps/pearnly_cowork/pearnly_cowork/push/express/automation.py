@@ -410,6 +410,12 @@ def _adjustment_note(text: str) -> bool:
     return any(name in thai for name in ADJUSTMENT_THAI) or any(f" {name} " in english for name in ADJUSTMENT_ENGLISH)
 
 
+def _marked_cancelled(facts: Facts) -> bool:
+    """识别认出票上印着作废（``marked_cancelled``，Claude 路线，12-15）：扫描件、图片盖章的电子 PDF 文字层里没有作废字样，靠它停下。"""
+    pages = [page.get("fields") for page in facts.pages or () if isinstance(page, Mapping)]
+    return any(isinstance(fields, Mapping) and fields.get("marked_cancelled") is True for fields in [facts.fields, *pages])
+
+
 def _flag(fields: Mapping[str, Any]) -> bool:
     flag = fields.get("is_not_invoice")
     return flag is True or str(flag).strip().lower() == "true"
@@ -573,7 +579,7 @@ def checks(facts: Facts) -> List[str]:
         if swapped and start and end and start <= swapped <= end and earliest <= swapped <= facts.today:
             found.append("day_month")
     # 作废 / 退货、一拆多、挂证据页
-    if any(word in text for word in VOID_WORDS) or _VOID_LATIN.search(text):
+    if any(word in text for word in VOID_WORDS) or _VOID_LATIN.search(text) or _marked_cancelled(facts):
         found.append("void")
     if int(facts.source_total or 1) >= 2:
         found.append("split")
