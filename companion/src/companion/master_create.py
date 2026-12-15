@@ -35,24 +35,28 @@ from . import dbf_schema as S
 _PRENAMES = (
     "บริษัทจำกัด",
     "บริษัท",
+    "ห้างหุ้นส่วนจำกัด",
+    "ห้างหุ้นส่วนสามัญ",
+    "หจก.",
+    "หจก",
+    "หสน.",
+    "ร้าน",
+)
+# 以下两组只在桌面版（12-15 按甲骨文回放语料 158 本真账主档 PRENAM 分布补：法人类 บจก. 19,106、บมจ. 1,828、บจก 1,401、ห.จ.ก. 478、
+# ห้างหุ้นส่วน 350、บจ. 267、หสม. 225；个人称谓 คุณ 129,886、นาย 26,504、นาง 4,909、นางสาว 2,444、น.ส. 747）。服务端给的载荷 prename
+# 仍按上面那份（与 `express_rules/push/common._PRENAMES` 逐项一致）；这两组认出来的称谓由桌面版自己填进 PRENAM（:func:`_prename_for`），
+# 新旧版本并存时不重复、不丢字（旧桌面版不拆这些，服务端也不给）。โรงพยาบาล / สหกรณ์ / โรงเรียน 等会计主档多留在名称里，不算称谓。
+_MORE_PRENAMES = (
     "บมจ.",
     "บมจ",
     "บจก.",
     "บจก",
     "บจ.",
-    "ห้างหุ้นส่วนจำกัด",
-    "ห้างหุ้นส่วนสามัญ",
     "ห้างหุ้นส่วน",
     "ห.จ.ก.",
-    "หจก.",
-    "หจก",
-    "หสน.",
     "หสม.",
-    "ร้าน",
 )
-# 个人称谓：只在后面跟空白时才算（「นางรอง…」「คุณากร」这类名字不拆）；「นางสาว」排在「นาง」前。12-15 按甲骨文回放语料 158 本
-# 真账主档 PRENAM 分布补（คุณ 129,886、นาย 26,504、นาง 4,909、นางสาว 2,444、น.ส. 747；法人类 บจก. 19,106、บมจ. 1,828、บจก 1,401、
-# ห.จ.ก. 478、ห้างหุ้นส่วน 350、บจ. 267、หสม. 225）。โรงพยาบาล / สหกรณ์ / โรงเรียน 等会计主档多留在名称里，不算称谓。
+# 个人称谓只在后面跟空白时才算（「นางรอง…」「คุณากร」这类名字不拆）；「นางสาว」排在「นาง」前。
 _PERSONAL_PRENAMES = (
     "นางสาว",
     "นาง",
@@ -286,15 +290,21 @@ def _strip_prename(name: str) -> str:
 
 
 def _prename_of(s: str) -> str:
-    """名称开头的称谓（与服务端 ``express_rules/push/common.detect_prename`` 同一个取法）：法人类按表顺序取第一个开头对上的；
+    """名称开头的称谓：法人类按表顺序（先服务端同一份 ``_PRENAMES``，再桌面版补的 ``_MORE_PRENAMES``）取第一个开头对上的；
     个人称谓只在后面跟空白时算。"""
-    for p in _PRENAMES:
+    for p in _PRENAMES + _MORE_PRENAMES:
         if s.startswith(p):
             return p
     for p in _PERSONAL_PRENAMES:
         if s.startswith(p) and s[len(p) : len(p) + 1].isspace():
             return p
     return ""
+
+
+def _prename_for(given: str, name: str) -> str:
+    """新建对方档的 PRENAM：载荷给了（服务端按 ``_PRENAMES`` 认的）就用它；没给而桌面版从名称里拆掉了称谓（``_MORE_PRENAMES`` /
+    个人称谓，服务端不认）就用拆掉的那个——PRENAM + 核心名 = 原名，不丢字。"""
+    return str(given or "").strip() or _prename_of(str(name or "").strip())
 
 
 def _code_prefix(core_name: str) -> str:
@@ -350,7 +360,7 @@ def _find_code(
     ② 同税号多档(连锁分店):载荷带分店号则配 ORGNUM 取唯一(同分店多档再按核心名取唯一);
        这家分店还没有档 → 当未命中走建档;载荷没带分店号 → 核心名精确取唯一;
        仍定不出 → raise AmbiguousPartyMatch 转人工,绝不静默取第一条。
-    ③ 税号零命中 → 核心名精确后备;票面与那一档的税号都有效又不同时不按名称配(另一家,12-15)。
+    ③ 税号零命中 → 核心名精确后备;票面与那一档的税号都有效又不同时不按名称配(另一家,12-15;写单时随后落进疑似重复转人工)。
 
     **分店号明确时不拿名字挂回别的分店**(用户 2026-09-27 · 旧项目 Big C 分店票记到总店名下):连锁
     各分店的档名往往一模一样,按名字复用就等于把分店票记到总店 / 别的分店头上。真账里连锁客户
@@ -377,7 +387,10 @@ def _find_code(
                 continue
             # 名字归一逐行有真开销(泰文全表几千行 × 每单一次),只在还没有后备命中时算。
             if name and by_name is None:
-                if _norm_space(r.get(namefield) or "") == name and not _other_tax(tax, r.get("TAXID")):
+                row_name = _norm_space(r.get(namefield) or "")
+                # 主档名称里自带称谓（会计建的档常把「คุณ / บจก.」留在名称里）也认：两边都去掉称谓再比（12-15 称谓表补齐后，
+                # 票面名称拆得更多，只比原样会漏掉以前按名称配得上的档）
+                if (row_name == name or _strip_prename(row_name) == name) and not _other_tax(tax, r.get("TAXID")):
                     by_name = code
 
     t = _open(account_dir, table, dbf.READ_ONLY)
@@ -671,8 +684,8 @@ def _valid_tax(value) -> bool:
 
 
 def _other_tax(printed, master) -> bool:
-    """票面与这一档的税号都有效又不同 = 另一家（12-15 主会话批：这种不按名称配，按没配上处理走新建；以前同名就配上，
-    「以主档为准」之后会把别家的税号写进税表）。任一方没有 / 无效照旧可按名称配。"""
+    """票面与这一档的税号都有效又不同 = 另一家（12-15 主会话批：这种不按名称配；写单时随后落进疑似重复转人工——同名一定算疑似重复，
+    由人选已有档或确认新建。以前同名就配上，「以主档为准」之后会把别家的税号写进税表）。任一方没有 / 无效照旧可按名称配。"""
     digits = lambda v: "".join(ch for ch in str(v or "") if ch.isdigit())  # noqa: E731
     return _valid_tax(printed) and _valid_tax(master) and digits(printed) != digits(master)
 
@@ -900,7 +913,7 @@ def ensure_supplier(
                 # 载荷 21（引导录入）：人在「新建对方」里选了类型（``supplier.type``，写前已核是这套账用过的）就写它
                 "SUPTYP": getattr(entry, "supplier_type", "") or account_rules.common_type(account_dir, "APMAS", "SUPTYP"),
                 **_payterm(t, getattr(entry, "supplier_payterm", None)),
-                "PRENAM": entry.supplier_prename[:_MAX_PRENAM],
+                "PRENAM": _prename_for(entry.supplier_prename, entry.supplier_name)[:_MAX_PRENAM],
                 "SUPNAM": core[:_MAX_NAME],
                 "ADDR01": addr1,
                 "ADDR02": addr2,
@@ -978,7 +991,7 @@ def ensure_customer(
                 # 载荷 21（引导录入）：人在「新建对方」里选了类型（``customer.type``，写前已核是这套账用过的）就写它
                 "CUSTYP": getattr(entry, "customer_type", "") or account_rules.common_type(account_dir, "ARMAS", "CUSTYP"),
                 **_payterm(t, getattr(entry, "customer_payterm", None)),
-                "PRENAM": entry.customer_prename[:_MAX_PRENAM],
+                "PRENAM": _prename_for(entry.customer_prename, entry.customer_name)[:_MAX_PRENAM],
                 "CUSNAM": core[:_MAX_NAME],
                 "ADDR01": addr1,
                 "ADDR02": addr2,
