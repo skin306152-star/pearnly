@@ -252,3 +252,21 @@ ORDER BY r.creation LIMIT 500;
 剩余风险：测试租户用模拟日子（`pearnly_da_today`）时，头一个月按任务的真实建立日与模拟的今天比——压缩时间试点要在模拟日子设好之后新建任务、且模拟日子落在建立日起一个月内，才看得到首月照推（只影响测试站试点）。领单兜底只在首次领单时核，部署前已在写、之后重发给原电脑的那一条照写完（中途撤回写到一半的不安全；线上 0 条）。
 没建公司主档的账套写入核不上时降不了档（没有档位行），头一个月里仍照推到期满——比原先「永远照推」收窄到一个月。
 领单撤回网页 / LINE 自动推时推送记录原因沿用 `push.automation_changed`（「写入前规则已变，自动推送已撤回」），票上原因码记 `human_only`；线上这种在途记录 0 条，不另加词条。
+
+## 15. 合入前真实环境点验步骤（测试机 1，testcowork，约 40 分钟；主会话通知轮到时做）
+
+前提：测试机 1 由主会话交接；testcowork 切到测试环境挂本分支（变基后的头），前端带新构建；所有写账只落 `C:\PearnlyExpress\` 下 70EXP\TEST 测试账套。
+定时任务在测试环境默认暂停，下面一律手动触发（bench execute），不等真实时间。各步把截图 / 回读输出存 `~/pearnly-devtools/auto-push-1215/testpc/`。
+
+| # | 步骤 | 命令 / 做法 | 期望 | 读回 |
+|---|---|---|---|---|
+| 0 | 挂分支 | 本机 `frontend/assistant` `npm run build`；`PEARNLY_TESTENV_SRC=<工作树> PEARNLY_TESTENV_LOCAL_SPA=1 bash scripts/testenv.sh live cowork`（栈没起先由主会话 `lab-start cowork`） | 源码与前端是新版 | 外部取 testcowork 的 `/assets/pearnly_core/assistant/index.html` 引用的 js 文件名 = 本机构建产物名；`bench execute` 读 `rules.HUMAN_ONLY` 存在 |
+| 1 | 查现成任务 | 只读：`Cowork Folder Intake Rule` 启用的、`creation`、`connection` adapter、`account_set_key`、`company` | 找一条建立满一个月的 Express 任务（期望测试站 9 条里有） | 记名单 |
+| 2 | 「本月」卡显示 | CC 网页（e2ecowork）打开该公司「本月」卡 | 标题「定时任务自动推送」；L0 且无首月任务时「只提议」 | 截图 |
+| 3 | 满一个月的任务 → 只提议 | 在 1 的任务（推往 70EXP\TEST）文件夹放一张 A 类电子 PDF（测试机 CC 读入，或任务「立即运行」）；识别完 `bench execute pearnly_cowork.folder_intake.schedule.tick` | 票停在「待推送」（`automation:proposal`，原因码含 `first_month_over`），**没有推送记录** | `Cowork OCR History` 的 `auto_class / auto_reasons / auto_proposal / last_push_record`；`Cowork Push Record` 该票 0 条；Express 70EXP\TEST 无新单 |
+| 4 | 头一个月内的任务 → 照推 | 同一账套新建一条任务（今天建立 = 首月内），放同类 A 类 PDF，同样 tick | 照推、写进 70EXP\TEST | 推送记录 success、CC 读回单号；「本月」卡此时显示「首月照推」（截图）。测完停用 / 删除这条测试任务并回读 |
+| 5 | 网页上传、公司临时 L1 → 只提议 | 测试副本里 `bench execute` 调 `companies.automation._set(<公司>, "L1", "readback")` 并提交（读回档位行 L1）；网页上传一张 A 类电子 PDF 推往 70EXP\TEST，不点推送；识别完 `bench execute pearnly_cowork.push.automation.sweep.run --kwargs '{"now": "<上传时刻+16 分钟>"}'` | 判 A、`auto_reasons` 含 `human_only`、冻结提议、**不推**；待处理 / 「本月」卡列「待推送」 | 票上判定字段；推送记录 0 条；Express 无新单 |
+| 6 | 收尾 | 删 5 建的 `Cowork Company Automation` 行（`frappe.db.delete` 按 company）并提交；删 4 的测试任务；`da-clock status` 确认没设模拟日子 | 档位行 0 条 | 回读查询输出存档 |
+
+- 做不了的项记「没测到（原因）」，列入「上线前必须补」。LINE 入口与网页走同一扫描、同一判定（LINE 票 source 记 manual，见第 14 节），本轮不单独测 LINE；若主会话要求，补一张 LINE 测试官方号的票，期望同第 5 步。
+- 不碰真实客户账套（S 盘）与真实 LINE 绑定；测完由主会话决定 `lab-stop`。
