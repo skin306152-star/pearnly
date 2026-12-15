@@ -1293,7 +1293,8 @@ class LegacyListAndMissingKey(unittest.TestCase):
         """没记账套的票当场用「新建录入」同一个弹窗（同一份字段声明）问一次，不另写一套字段；行为由流程用例走真页面。"""
         upload = (APP / "public/desk/intake-upload.js").read_text(encoding="utf-8")
         choices = (APP / "public/desk/intake-choices.js").read_text(encoding="utf-8")
-        self.assertIn("if (!target.args.account_set_key) {\n\t\t\t\t\t\tconst chosen = await account_ready(target, rows, accounts);", upload)
+        self.assertIn("if (!target.args.account_set_key) {\n\t\t\t\t\t\tconst direction = fields.direction || record.direction || \"\";\n"
+                      "\t\t\t\t\t\tconst chosen = await account_ready(target, rows, accounts, direction);", upload)
         self.assertIn("p.intake_create(t, value => resolve(value), {", upload)
         self.assertNotIn("PUSH_TARGETS", upload)
         self.assertIn("p.intake_create = async (t, on_start, account_only = null) =>", choices)

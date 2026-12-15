@@ -15,6 +15,7 @@
  * 「只选账套」（`account_only`，12-15）：提交没记账套的票（先仅识别、LINE / CC 传进来没定去向的）时用同一个弹窗、同一份声明问一次
  *   推往哪：要推往的连接已定就锁住那张卡、不摆；没定才摆 ERP 卡（不含仅识别与自动录入规则）。这批票自己已有的进项 / 销项、
  *   入账方式不再问（`ACCOUNT_ONLY_SKIP`），其余各排（含以后加的）照常。关掉弹窗 = 这批不推。
+ *   票自己的进项 / 销项随 `account_only.direction` 传进来（不摆这一排），「部门」这一格照它出、照同一份声明预填（12-15 主会话定）。
  * 这几排是**官方下拉**（用户 2026-09-25：ERP 那种卡片只留给目标系统）。都选好「继续」才可点；
  * 目标系统没就绪之前，后面几排没有选项、也点不动。目标卡片只有一份实现（`choice.js`）。
  */
@@ -384,6 +385,8 @@
 			picked.target = account_only.target;
 			host("target").addClass("hidden");
 		}
+		// 「只选账套」：票上已有的进项 / 销项当作已选（这一排不摆），部门格按它出
+		if (account_only?.direction) picked.direction = account_only.direction === "sales" ? "sales" : "purchase";
 		open_steps();
 		await refresh();
 		return d;
