@@ -387,7 +387,7 @@ class PartyLists(unittest.TestCase):
         self.assertEqual(wait({"state": "ready"}, party)["state"], "update_needed")   # 都算读到却没有：只有太旧的版本
 
     def test_reading_or_offline_queues_the_party_for_the_lease_gate(self):
-        # 12-15 主会话定 A：对方资料在读 / 电脑离线时这一题不问不等、照旧排队，领单时再判（`native.service.party_gate`）
+        # 12-15 主会话定 A：电脑离线时这一题不问不等、照旧排队，领单时再判（`native.service.party_gate`）
         import ast
         from pathlib import Path
 
@@ -403,11 +403,13 @@ class PartyLists(unittest.TestCase):
             return [{"kind": "party", "unread": True, "subject": "sales|0105561000021|00000|bigc"},
                     {"kind": "party", "unread": True, "subject": "sales|0105561000021|00017|bigc"},
                     {"kind": "payment", "subject": "sales|0105561000021"}]
-        for masters in ({"state": "ready", "party_state": "reading"}, {"state": "offline"}):
+        for masters in ({"state": "ready", "party_state": "offline"}, {"state": "offline"}):
             items = needed()
             self.assertEqual(defer(items, masters), [{"direction": "sales", "tax": "0105561000021"}])
             self.assertEqual([item["kind"] for item in items], ["payment"])     # 别的题照问
-        for masters in ({"state": "ready", "party_state": "failed"}, {"state": "update_needed"}, {"state": "unavailable"}):
+        # 在读（电脑在线）照旧等、读回后当场问；读不到 / 要更新等出不了结果的照旧等、照实说
+        for masters in ({"state": "ready", "party_state": "reading"}, {"state": "reading"},
+                        {"state": "ready", "party_state": "failed"}, {"state": "update_needed"}, {"state": "unavailable"}):
             items = needed()
             self.assertEqual((defer(items, masters), len(items)), ([], 3))     # 出不了结果的照旧等、照实说
         self.assertEqual(defer([{"kind": "payment"}], {"state": "offline"}), [])
