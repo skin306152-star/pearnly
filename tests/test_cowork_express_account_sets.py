@@ -597,7 +597,9 @@ class Facts(Base):
         self.a.report(body(row(r"S:\X\B", r"S:\X", uid="u1"), selected=r"S:\X\B", accounts=[{"code": "1"}]), NOW)
         key = r"\\acc-01\s$\x\b"
         view = account_masters.view(self.doc, key, NOW + timedelta(minutes=5))
-        self.assertEqual((view["state"], view["selected"], view["request"]), ("ready", True, None))
+        # 科目表照用、电脑所选的不另排科目表重读；这拍只带了科目表、没带客户 / 供应商：对方资料另请电脑读一次（12-15，
+        # `account_masters._party_state`）
+        self.assertEqual((view["state"], view["selected"], view["request"], view["party_state"]), ("ready", True, "new", "reading"))
         self.assertEqual(account_masters.view(self.doc, r"S:\NOT\IN\POOL", NOW)["state"], "unavailable")
 
 
