@@ -31,7 +31,6 @@ from pearnly_core.express_rules.push import stock_acc_group
 from pearnly_core.write_precheck import contracts as card
 from pearnly_core.write_precheck import preselect
 from pearnly_cowork.access import scope
-from pearnly_cowork.push.express import batch_fields
 
 # 写账规则问的类（记在账套记忆，`service.save_choices` 认得的那几类）
 CHOICE_KINDS = ("party", "item", "account", "receipt", "department", "payment", "vat", "service_vat", "location", "detail")
@@ -207,7 +206,7 @@ def document(history, posting_kind=None, hint=None, conversation=False) -> dict:
         asked = [{**item, "when": dict(when)} if (item["kind"], item["subject"]) not in asked_before else item
                  for item in asked]
     items.extend(asked)
-    if conversation or assistant_guided.active() or _operator_session():
+    if conversation or assistant_guided.active():  # CC 对话（直写、代录都有会话号）
         department = _department_item(doc, loaded, found)
         if department:
             items.append(department)
@@ -409,9 +408,11 @@ def _policy_item(kind) -> dict:
 
 
 def _department_item(doc, loaded, found):
-    """CC 开始前卡片上的「部门」（12-15 按批预选，唯一声明 `push.express.batch_fields`）：这份账套有部门主档才问；进项、销项各一题
+    """CC 开始前卡片上的「部门」（12-15 按批预选，唯一声明 `push.application.batch_fields`）：这份账套有部门主档才问；进项、销项各一题
     （归类键 = 方向，``contracts.merge`` 把一张卡里同方向的单合成一题）。票上已有这一批选的（网页 / LINE 上传前选的，或这张卡上答过的）
     是已定；没有按历史预填（要点了才算）。答案只写这一批的票（:func:`remember`），不进账套记忆。"""
+    from pearnly_cowork.push.application import batch_fields
+
     direction = "sales" if found.get("direction") == "sales" else "purchase"
     account_set = found["target"].account_set
     view = batch_fields.view(loaded.doc.name, account_set, direction)
@@ -677,6 +678,8 @@ def check(company, doc_ids, hint=None) -> dict:
 def remember(company, answers) -> dict:
     """卡片答案（``{doc_id: [{kind, subject, value, label, remember}]}``）按各类现有的记法记下；同一项影响几张单只记一次。
     ``remember`` 为假的不记。只记、不推（待处理里重推见 :func:`resume`，代录由交单那一步录）。"""
+    from pearnly_cowork.push.application import batch_fields
+
     from pearnly_cowork.assistant import operator_source
     from pearnly_cowork.history import document_policy, storage
     from pearnly_cowork.push.application import goods_posting

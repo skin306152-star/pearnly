@@ -24,7 +24,6 @@ from pearnly_core.assistant import direct_push, projects, waits
 from pearnly_cowork.access import own_company
 from pearnly_cowork.access import scope
 from pearnly_cowork.connections import api as connections_api
-from pearnly_core.express_rules.push.choices import DEPARTMENT_NONE
 from pearnly_core.mrerp import needs as mrerp_needs
 from pearnly_cowork.connections import service as connections
 from pearnly_cowork.folder_intake import destinations, rules
@@ -4551,6 +4550,8 @@ def _default_shown(kind, value, names) -> str:
     labels = DEFAULT_VALUE_LABELS.get(kind)
     if labels:
         return _(labels[value]) if value in labels else value
+    from pearnly_core.express_rules.push.choices import DEPARTMENT_NONE
+
     if kind == "department" and value == DEPARTMENT_NONE:
         return _("cowork.department.none")  # 「不记部门」（12-15）
     name = ((names or {}).get("accounts" if kind == "account" else "departments") or {}).get(value)

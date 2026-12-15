@@ -617,11 +617,11 @@ class Wiring(unittest.TestCase):
                     if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "cowork_push_fixed_choices"}
         # 后登记的覆盖先登记的：这一批上传前选的部门（12-15）优先于定时任务预设
         self.assertEqual(declared, {"cowork_push_fixed_choices": ["pearnly_cowork.folder_intake.push.fixed_for",
-                                                                  "pearnly_cowork.push.express.batch_fields.fixed_for"]})
+                                                                  "pearnly_cowork.push.application.batch_fields.fixed_for"]})
         functions = {node.name for node in ast.parse((APP / "folder_intake/push.py").read_text()).body
                      if isinstance(node, ast.FunctionDef)}
         self.assertTrue({"fixed_for", "rule_fixed"} <= functions)
-        batch = {node.name for node in ast.parse((APP / "push/express/batch_fields.py").read_text()).body
+        batch = {node.name for node in ast.parse((APP / "push/application/batch_fields.py").read_text()).body
                  if isinstance(node, ast.FunctionDef)}
         self.assertIn("fixed_for", batch)
 

@@ -23,7 +23,9 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional
 
-from pearnly_core.express_rules.push.choices import DEPARTMENT_NONE
+# 「不记部门」（同 `express_rules.push.choices.DEPARTMENT_NONE`，tests/test_cowork_batch_department.py 守两边一致）：
+# 本文件是纯约定、离线测试单独加载，不导入共用层
+DEPARTMENT_NONE = "__none__"
 
 RESULT_FOLDER = "_Pearnly结果"
 # 结果文件夹按建规则那个人的网页语言起名（用户 2026-10-08），建好就记在规则上不再变；

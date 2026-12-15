@@ -58,7 +58,7 @@
 				click: () => { load_catalog(true); void reread_department(); }},
 			{fieldtype: "Select", fieldname: "direction", label: t("intake.field.direction"), options: [],
 				onchange: changed("direction")},
-			// 部门（12-15，按批预选）：Express 且这份账套有部门主档才出；这一批全按它写。规则在服务端 `push.express.batch_fields`
+			// 部门（12-15，按批预选）：Express 且这份账套有部门主档才出；这一批全按它写。规则在服务端 `push.application.batch_fields`
 			{fieldtype: "Select", fieldname: "department", label: __("cowork.choice.department"), options: [], hidden: 1,
 				onchange: changed("department")},
 			{fieldtype: "Select", fieldname: "posting_kind", label: __("Posting Kind"), options: [], hidden: 1,
