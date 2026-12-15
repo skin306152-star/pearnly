@@ -64,10 +64,11 @@ def _receive(context, body):
     result = collector.ingest(doc, plan, credential_id=context.credential_id,
         token_generation=context.token_generation, issuer=context.issuer, member=member,
         protected=lambda: ledger.open_account_keys(doc.name))
-    # 账套盯守（12-15）：CC 桌面版报某几本变了 → 在用的当场请它按账套读；读的时候又变了的这拍再请一次
-    watch = _ledger_watch(doc, device, body, plan.offline)
     # 报到时间只记在这把密钥的小行上；连接的上报记录只在内容变了时才重写（`collector.ingest`）。
     credentials.record_seen(context.credential_id, context.token_generation, offline=plan.offline)
+    # 账套盯守（12-15）：CC 桌面版报某几本变了 → 在用的当场请它按账套读；读的时候又变了的这拍再请一次
+    # （加锁顺序 Connection → Credential → 池里各行 → Device：放在密钥之后、电脑行之前）
+    watch = _ledger_watch(doc, device, body, plan.offline)
     # 电脑行在加锁顺序的最后（Connection → Credential → 池里各行 → Device）
     devices.record_report(device, doc.name, plan)
     # 这台 CC 窗口里对话页的页面编号（认出「发起的这台」，用户 12-14）：旧版不报不动
@@ -100,29 +101,10 @@ def _receive(context, body):
 
 
 def _ledger_watch(doc, device, body, offline):
-    """账套盯守（`connections.ledger_watch`）：收变化、补读、算要盯的名单。出错不挡心跳（30 分钟例行上报与用时补读照样兜底），
-    只有 1020 / 1213 这类冲突照旧整笔重来。收变化出错时名单照给（不让电脑这拍把盯守全关掉、下拍再开）。
-    回要盯的名单；离线那拍、名单也算不出时回 None（不带这一项）。"""
-    if offline:
-        return None
+    """账套盯守（`connections.ledger_watch.heartbeat_step`）：收变化、补读、回要盯的名单；出错不挡心跳。"""
     from pearnly_cowork.connections import ledger_watch
 
-    _guarded('cowork_ledger_watch', lambda: (ledger_watch.receive(doc, device, body.get('ledger_changes')),
-                                             ledger_watch.settle(doc, device)))
-    return _guarded('cowork_watch_books', lambda: ledger_watch.watch_books(doc, device))
-
-
-def _guarded(point, work):
-    frappe.db.savepoint(point)
-    try:
-        return work()
-    except Exception as error:  # noqa: BLE001
-        if conflicts.is_conflict(error):
-            raise
-        frappe.db.rollback(save_point=point)
-        frappe.log_error(title='Cowork ledger watch failed', message=frappe.get_traceback()[-3000:])
-        frappe.clear_messages()
-        return None
+    return ledger_watch.heartbeat_step(doc, device, body, offline)
 
 
 def _attempt(context, body):

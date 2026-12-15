@@ -123,6 +123,33 @@ def _read(doc, account, now) -> bool:
     return bool(result.get("requested"))
 
 
+def heartbeat_step(doc, device, body, offline, now=None):
+    """心跳里的这一步（`companion.heartbeat._receive`）：收变化、补读、算要盯的名单。出错不挡心跳（30 分钟例行上报与用时补读
+    照样兜底），只有 1020 / 1213 这类冲突照旧整笔重来。收变化出错时名单照给（不让电脑这拍把盯守全关掉、下拍再开）。
+    回要盯的名单；离线那拍、名单也算不出时回 None（回复不带这一项）。"""
+    if offline:
+        return None
+    now = now or _now()
+    _guarded("cowork_ledger_watch", lambda: (receive(doc, device, (body or {}).get("ledger_changes"), now),
+                                             settle(doc, device, now)))
+    return _guarded("cowork_watch_books", lambda: watch_books(doc, device, now))
+
+
+def _guarded(point, work):
+    from pearnly_core.transaction import conflicts
+
+    frappe.db.savepoint(point)
+    try:
+        return work()
+    except Exception as error:  # noqa: BLE001
+        if conflicts.is_conflict(error):
+            raise
+        frappe.db.rollback(save_point=point)
+        frappe.log_error(title="Cowork ledger watch failed", message=frappe.get_traceback()[-3000:])
+        frappe.clear_messages()
+        return None
+
+
 def changed_since_read(doc, account) -> bool:
     """这本账套报来的变化晚于最近一次请电脑读它（`account_masters.wants_read` 用）。最近一次请读已经晚于变化的，记号清掉。"""
     changed = changed_at(doc.name, account)
@@ -132,12 +159,15 @@ def changed_since_read(doc, account) -> bool:
     head = state.heads(doc).get(key) or {}
     requested = None
     if head.get("request_id"):
-        requested = frappe.db.get_value(state.REFRESH, head["request_id"], "requested_at")
+        row = frappe.db.get_value(state.REFRESH, head["request_id"],
+                                  ["connection", "connection_revision", "requested_at"], as_dict=True)
+        if row and row.connection == doc.name and int(row.connection_revision or 0) == int(doc.record_revision or 0):
+            requested = row.requested_at   # 别的绑定代次的旧请求不算（同 `account_masters._last_read`）
     if requested is not None and requested >= changed:
         clear(doc.name, account)
         return False
     return True
 
 
-__all__ = ["IN_USE", "KINDS", "changed_at", "changed_since_read", "clear", "forget", "mark", "receive", "settle",
-           "watch_books"]
+__all__ = ["IN_USE", "KINDS", "changed_at", "changed_since_read", "clear", "forget", "heartbeat_step", "mark", "receive",
+           "settle", "watch_books"]
