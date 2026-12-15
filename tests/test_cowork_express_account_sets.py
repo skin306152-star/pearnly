@@ -1294,7 +1294,7 @@ class LegacyListAndMissingKey(unittest.TestCase):
         upload = (APP / "public/desk/intake-upload.js").read_text(encoding="utf-8")
         choices = (APP / "public/desk/intake-choices.js").read_text(encoding="utf-8")
         self.assertIn("if (!target.args.account_set_key) {\n\t\t\t\t\t\tconst chosen = await account_ready(target, rows, accounts);", upload)
-        self.assertIn("void p.intake_create(t, value => resolve(value), {", upload)
+        self.assertIn("p.intake_create(t, value => resolve(value), {", upload)
         self.assertNotIn("PUSH_TARGETS", upload)
         self.assertIn("p.intake_create = async (t, on_start, account_only = null) =>", choices)
         self.assertIn('const ACCOUNT_ONLY_SKIP = ["direction", "posting_kind", "payment"];', choices)

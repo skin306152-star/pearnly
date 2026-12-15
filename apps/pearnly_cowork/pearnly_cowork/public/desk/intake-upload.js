@@ -956,8 +956,9 @@
 					frappe.dom.unfreeze();
 					try {
 						const picked = await new Promise(resolve => {
-							void p.intake_create(t, value => resolve(value), {target: target.connection?.adapter || null,
-								connection: target.connection?.name || null, on_close: () => resolve(null)});
+							p.intake_create(t, value => resolve(value), {target: target.connection?.adapter || null,
+								connection: target.connection?.name || null, on_close: () => resolve(null)})
+								.catch(caughtError => { globalThis.pearnlyCaught?.(caughtError, "intake-upload"); resolve(null); });
 						});
 						const connection = picked && rows.find(row => row.name === picked.connection);
 						return connection && picked.account_set_key
