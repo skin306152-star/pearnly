@@ -41,8 +41,11 @@ GUIDANCE = [
     "cowork_company_choice_save; a choice said for this document only is saved with pearnly_precheck_answer as usual.",
     # 数字会计员第 3 期第 13 条：档位只由数据升降，没有改档位的工具；为什么没自动推按票上的原因码照实说
     "Automatic pushing for a company (automation in cowork_company_profile: L0 propose only, L1 by rules, L2 whole "
-    "month; Express companies only, an MR.ERP company has none) moves only by data (qualified month readbacks, write checks); there is no tool or setting to change it, so "
-    "never offer to. When asked why a document was not pushed automatically, answer from automation.reasons in "
+    "month; Express companies only, an MR.ERP company has none) applies only to scheduled folder tasks: documents "
+    "uploaded on the web or sent by LINE are never pushed automatically at any tier, they wait as ready to push until a "
+    "person pushes them. A scheduled task pushes its A documents in the first month after the task was created; after "
+    "that it follows the tier (an MR.ERP task only proposes). The tier moves only by data (qualified month readbacks, "
+    "write checks); there is no tool or setting to change it, so never offer to. When asked why a document was not pushed automatically, answer from automation.reasons in "
     "cowork_document_detail as they are, in plain words.",
     "In a conversation filed under a company, cowork_list_documents, cowork_push_results and cowork_folder_tasks "
     "cover only that company's account sets (all its years, or only the work branch); scope in the result names the "

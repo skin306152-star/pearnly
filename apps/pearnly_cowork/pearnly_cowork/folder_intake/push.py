@@ -9,8 +9,9 @@
 - 仍缺的（典型是同税号有几个档）只在票上记原因（`push_state.record_failure`，网页列表照常显示「失败 + 选择」按钮），
   不建推送记录；
 - 人已经动过的票（改过、推过）不碰，交给人；
-- 推 Express 之前判一次（数字会计员第 3 期第 4 条，`_judge`）：A 类照推（另过自动推前的核对），CC 判断的 B 类按公司档位
-  改成提议，C 类停下，都留给人在待处理里推；推出去的冻结 ``automation``，领单时再核一次。MR.ERP 不判，照旧；
+- 推 Express 之前判一次（数字会计员第 3 期第 4 条，`_judge`）：任务头一个月 A 类照推（另过自动推前的核对），满一个月后按
+  公司档位（L0 只提议），CC 判断的 B 类按公司档位改成提议，C 类停下，都留给人在待处理里推；推出去的冻结 ``automation``，领单时
+  再核一次。MR.ERP 没有档位、不分类（`_mrerp_window`）：头一个月照旧「没有要选的就推」，满一个月只提议（用户 12-15）；
 - 确认发送失败就用现有的撤回入口把自己那条「已准备」撤掉，不把它留成卡住别人的记录；
 - Express 由读这个文件夹的那台电脑写（ADR-021 第 51 条，用户 10-16「谁的活谁的电脑做」）：推送记录上冻结它
   （``route_device``），它能写就确认、排队，此刻关着也排，开机后写（D4，`destinations.writer_state`）；
@@ -31,6 +32,7 @@
 """
 import hashlib
 import json
+from datetime import datetime, timezone
 
 import frappe
 
@@ -76,7 +78,7 @@ def source_rules(history):
         if history not in json.loads(row.histories_json or "[]"):
             continue
         rule = frappe.db.get_value(RULE, row.rule, ["name", "connection", "account_set_key", "defaults_json", "company",
-                                                    "company_branch"], as_dict=True)
+                                                    "company_branch", "creation"], as_dict=True)
         if rule:
             found.append(rule)
     return found
@@ -224,6 +226,10 @@ def _push_to(entry, rule, history, row, account_set, fixed, attempt, final):
         if judged.get("status"):
             return judged
         automation = judged.get("automation")
+    else:
+        held = _mrerp_window(history, rule, going)
+        if held:
+            return held
     revision = frappe.db.get_value(CONNECTION, rule.connection, "record_revision")
     key = push_key(entry.name, history, row.record_version, attempt)
     # 无人值守：`push_one` 开头判「没人动过」之后人可能刚在网页推了这张，推送服务锁住票后按现值再核一次（11-28 ④ A2 #1）
@@ -259,15 +265,57 @@ def _push_to(entry, rule, history, row, account_set, fixed, attempt, final):
     return {"status": "sent", "record": result.get("name") or ""}
 
 
+def task_since(rule):
+    """定时任务头一个月从哪天起算：任务的建立日（用户 12-15，`rules.first_month`）。"""
+    return getattr(rule, "creation", None)
+
+
+def task_started(history, connection):
+    """这张票出自的、推往 ``connection`` 的定时任务里最早的建立日（:func:`source_rules`）；不是定时任务的票、任务已删回 None。
+    待处理接着判定时任务的票时用（同 :func:`task_since`）。只读。"""
+    found = [rule.creation for rule in source_rules(history) if rule.connection == connection and rule.creation]
+    return min(found) if found else None
+
+
+def _today():
+    from pearnly_cowork.push.automation import clock  # 测试租户的模拟日子同自动推判定（`clock.today`）
+
+    return clock.today()
+
+
+def _mrerp_window(history, rule, going):
+    """MR.ERP 定时任务（没有档位、不分类，没有月度回读可升档）：任务头一个月照旧推；满一个月只出提议（票上记 B、L0、
+    ``mrerp,first_month_over``，冻结只有日期 / 单号 / 对方税号 / 合计的提议，待处理列「待推送」，人点推送照现有 MR.ERP
+    推送路），回这张票的去向；还在头一个月回 None 接着推。"""
+    from pearnly_cowork.push.automation import rules as automation_rules
+
+    if automation_rules.first_month(task_since(rule), _today()):
+        return None
+    fields = frappe.db.get_value(HISTORY, history, ["invoice_date", "invoice_no", "seller_tax", "buyer_tax",
+                                                    "total_amount"], as_dict=True) or {}
+    sales = getattr(rule, "direction", None) == "sales"
+    at = datetime.now(timezone.utc).replace(microsecond=0, tzinfo=None)  # 同 `application.assess` 的判定时刻
+    proposal = automation_rules.proposal(
+        "B", automation_rules.L0, automation_rules.TASK, {"direction": "sales" if sales else "purchase"},
+        {"date": str(fields.get("invoice_date") or ""), "invoice_number": fields.get("invoice_no") or "",
+         "seller_tax": fields.get("seller_tax") or "", "buyer_tax": fields.get("buyer_tax") or "",
+         "total_amount": fields.get("total_amount")}, at=at.isoformat())
+    push_state.retarget(history, going["connection"], going["account_set"])
+    push_state.record_assessment(history, cls="B", tier=automation_rules.L0,
+                                 reasons="mrerp," + automation_rules.FIRST_MONTH_OVER, proposal=proposal, checked_at=at)
+    frappe.db.commit()
+    return {"status": "held", "reason": contracts.AUTOMATION_PROPOSAL}
+
+
 def _judge(history, rule, account_set, posting_kind, fixed, device):
-    """推 Express 之前判一次（数字会计员第 3 期第 4 条，`application.assess`）：任务默认值是人定的规则，A 类从 L0 起照推
-    （另过第 2 条核对），B 类在 L0 / L1 改成提议，C 类照现有停下（用户 10-16 定）。判的结果记在票上（类别、档位、原因码，提议
+    """推 Express 之前判一次（数字会计员第 3 期第 4 条，`application.assess`）：任务默认值是人定的规则，任务头一个月 A 类从 L0
+    起照推（另过第 2 条核对），满一个月按档位（L0 只提议），B 类在 L0 / L1 改成提议，C 类照现有停下（用户 10-16、12-15 定）。判的结果记在票上（类别、档位、原因码，提议
     另冻结做法）。回 ``{"automation": {...}}`` 接着推，或这张票的去向（``held`` + ``automation:proposal`` / ``automation:review``，
     或判的时候就失败了的 ``failed``）。推送身份、读文件夹的电脑、离线排队照 ADR-021 第 51–53、57 条不变。"""
     frappe.db.commit()  # 判定只看不记，结束整笔回滚：先把前面的落掉
     try:
         found = application.assess(history, rule.connection, account_set, posting_kind, fixed=fixed,
-                                   trigger=AUTOMATION_TRIGGER, route_device=device)
+                                   trigger=AUTOMATION_TRIGGER, route_device=device, task_since=task_since(rule))
     except (frappe.ValidationError, frappe.PermissionError) as error:
         reason = str(error)[:300]
         application.submission_failed(history, reason)

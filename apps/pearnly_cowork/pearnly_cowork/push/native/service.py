@@ -666,6 +666,8 @@ def lease(name, *, context, adapter, now=None, redeliver=False, writer=''):
         else:
             if row.status != 'pending' or row.result_unknown:
                 raise LeaseUnavailable()
+            if _automation_human_only(target):
+                return _withdraw_automation(row, target, payload, now, why='human_only')
             if _automation_stale(target, context, loaded):
                 return _withdraw_automation(row, target, payload, now)
             if _automation_old_writer(target, adapter):
@@ -698,6 +700,17 @@ def lease(name, *, context, adapter, now=None, redeliver=False, writer=''):
 
 
 AUTOMATION_CHANGED = 'push.automation_changed'
+
+
+def _automation_human_only(target):
+    """网页上传 / LINE 触发的自动推（冻结的 ``automation.trigger`` 是 upload / line）一律不写、撤成提议：这两处永远要人点
+    （用户 12-15）。扫描已不会再建这种记录，这里接住部署前在途的、别的环境残留的。人发起的单没有 ``automation``，不核。"""
+    automation = target.get('automation')
+    if not isinstance(automation, dict):
+        return False
+    from pearnly_cowork.push.automation import rules as automation_rules  # 只有自动推的单才用得着
+
+    return automation.get('trigger') in (automation_rules.UPLOAD, automation_rules.LINE)
 
 
 def _automation_stale(target, context, loaded):

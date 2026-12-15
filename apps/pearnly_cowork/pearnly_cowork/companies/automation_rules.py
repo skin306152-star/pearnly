@@ -10,8 +10,11 @@
   - L1 → L2：在 L1 满 2 个完整期，自动推被改 ≤0.5%；B 类提议每期 ≥20 张、被改 ≤1%；另要 L2 推 B 类的全局前提；
   - 降一档：一期内自动推被改 ≥2 张且 >1%；自动推的单核不上立刻降到 L0（`companies.automation.on_mismatch`）。
 - **一次升一档**；降档（或升档）后只认之后开始的完整会计期间。
-- **定时任务 A 类的基线**（`baseline`，用户 10-16「新客户第一个月照推 A 类」）：L0 上从没升降过、也还没有合格回读的是新客户，
-  照推；之后按最近一个完整期的证据：A 类被改不超过 1%（同 L0 → L1 的比例）、没有核不上才推。
+- **定时任务 A 类头一个月的基线**（`baseline`，用户 10-16「新客户第一个月照推 A 类」，12-15 定按任务建立日起一个日历月、
+  `push.automation.rules.first_month`）：头一个月里 L0 上从没升降过、也还没有合格回读的照推；有证据的按最近一个完整期：A 类被改
+  不超过 1%（同 L0 → L1 的比例）、没有核不上才推。满一个月后不看基线，完全按档位（L0 只提议）。
+- **档位只管定时任务**：网页上传 / LINE 不论档位都只出提议（用户 12-15）；人推的提议照样计入 A / B 样本，所以这两处的使用照样
+  能把公司升到 L1（之后定时任务 A 类自动推）。
 """
 from __future__ import annotations
 
@@ -128,7 +131,7 @@ def evaluate(tier: str, since: Optional[dt.date], periods: Mapping[str, Mapping[
 
 def baseline(tier: str, since: Optional[dt.date], periods: Mapping[str, Mapping[str, int]], reason: str = "",
              *, thresholds: Mapping[str, Mapping[str, Any]] = THRESHOLDS) -> str:
-    """定时任务 A 类在 L0 的基线推送（`push.automation.rules.action` 的 ``baseline``）：``new``（新客户：从没升降过、没有合格
+    """定时任务 A 类在 L0、头一个月里的基线（`push.automation.rules.action` 的 ``baseline``）：``new``（新客户：从没升降过、没有合格
     回读的期）/ ``ok``（最近一个完整期 A 类被改 ≤ ``up_l1.a_rate``、没有核不上）/ 不推的原因码（``changed`` / ``written_mismatch``；
     升降过档、之后还没有完整期证据的回上次的原因）。L1 / L2 不用基线，回 ``ok``。"""
     if tier_rules.tier_of(tier) != L0:

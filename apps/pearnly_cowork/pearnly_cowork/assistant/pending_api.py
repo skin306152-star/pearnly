@@ -342,14 +342,16 @@ def _continue_one(row, account_set) -> bool:
     if block:
         push_state.record_failure(name, block, connection=connection, account_set=account_set)
         return True
+    since = None
     if name in folder_push.task_histories([name]):
         trigger = automation_rules.TASK
+        since = folder_push.task_started(name, connection)  # 任务头一个月 A 类照推（同定时任务，`rules.first_month`）
     else:
         trigger = automation_rules.LINE if row.source == LINE_SOURCE else automation_rules.UPLOAD
     frappe.db.commit()  # 判定只看不记，结束整笔回滚：先把前面的落掉
     try:
         judged = application.assess(name, connection, account_set, row.posting_kind or None, trigger=trigger,
-                                    route_device=_reader(name, connection))
+                                    route_device=_reader(name, connection), task_since=since)
     except (frappe.ValidationError, frappe.PermissionError):
         frappe.db.rollback()
         frappe.clear_messages()

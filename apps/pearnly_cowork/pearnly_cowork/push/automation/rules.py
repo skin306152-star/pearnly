@@ -4,15 +4,17 @@
 领单重核（`push.native.service.lease`）与公司档位的评估（`companies.automation`）共用。
 
 - **档位按公司**：L0 只提议（所有公司起点）/ L1 按规则（A 类自动推）/ L2 整月（A、B 都自动推）；C 类一律照现有停下。
-- **谁触发**：定时任务（任务默认值是人定的规则，新客户第一个月 A 类照推，用户 10-16 定）、网页上传、LINE。CC 对话和待处理里
-  人点的推送是人发起的，不经这里。
-- **定时任务 A 类的基线推送只给新客户**（``baseline``，`companies.automation_rules.baseline` 按这家的证据算）：L0 上还没有任何
-  合格回读、也没升降过的照推；已有合格回读的，最近一期 A 类被改不超过 1%、没有核不上才推（并要回读不旧），否则出提议；核不上或
-  被改降过档之后、还没有新的完整期证据的也出提议。L1 / L2 上同网页上传（审查处理 10-16：原先不看档位与证据，永久照推）。
+  **档位只管定时任务**（用户 12-15「网页和LINE永远要人点」）。
+- **谁触发**：定时任务（任务默认值是人定的规则）、网页上传、LINE。**网页上传、LINE 不论档位都只出提议**（``human_only``），
+  人在待处理 / 「本月」卡点了才写；CC 对话和待处理里人点的推送是人发起的，不经这里。
+- **定时任务头一个月**（``first_month``，`first_month`：任务建立日起一个日历月，用户 10-16「新客户第一个月照推 A 类」、
+  12-15 定按任务建立日算）：L0 上 A 类照推，但这家降过档 / 核不上 / 最近一期被改超线的（``baseline`` 不是 ``new`` / ``ok``，
+  `companies.automation_rules.baseline`）出提议；**满一个月后完全按档位**（L0 只提议，审查处理 12-15 去掉「L0 证据达标也照推」）。
+  MR.ERP 没有档位（没有月度回读），定时任务头一个月照推、之后只提议（`folder_intake.push`）。
 - **L2 推 B 类的全局前提**（`B_AT_L2`）与图片单（`push.express.automation.IMAGES_ALLOWED`）一样是写在代码里的常量，随发布改，
   不是租户开关：回放里 B 类单独过第 15 条达标线之前，L2 的 B 类仍只出提议。
-- **没有新回读就暂停**：这家最近一次合格回读覆盖的会计期间早于本单期间两个月以上，靠档位放行的自动推改出提议（定时任务 A 类
-  的基线推送不靠档位，不受这条影响）。
+- **没有新回读就暂停**：这家最近一次合格回读覆盖的会计期间早于本单期间两个月以上，靠档位放行的自动推改出提议（定时任务头一个月
+  的 A 类不靠档位，不受这条影响）。
 - **只派给能回写入核对的 CC 桌面版**（`VERIFY_MIN_VERSION`）：替这张单干活的电脑里有旧版就改出提议。
 - **测试站点的路径守卫**：站点名合 `pearnly_core.execution.replay.TEST_SITES` 时，自动推的账套须在 ``C:\\PearnlyExpress\\`` 下
   （测试机的 CC 桌面版同时看得见 S 盘真账）。这是按站点身份的安全边界，不是功能开关。
@@ -44,8 +46,10 @@ TEST_ROOT = "c:\\pearnlyexpress\\"
 PROPOSAL_KINDS = ("party", "item", "account", "payment", "vat", "department", "receipt")
 # 档位不升不降的原因码与升降的原因码（存在 `Cowork Company Automation.reason`，界面按码翻译）
 REASONS = ("readback", "written_mismatch", "changed")
-# 定时任务 A 类在 L0 的基线推送（`companies.automation_rules.baseline`）：新客户 / 证据达标；其余是不推的原因码
+# 定时任务 A 类在 L0 头一个月照不照推（`companies.automation_rules.baseline`）：新客户 / 证据达标都推；其余是不推的原因码
 BASELINE_NEW, BASELINE_OK = "new", "ok"
+# 网页上传 / LINE 一律只提议（用户 12-15）；定时任务过了头一个月、还在 L0 的 A 类出提议
+HUMAN_ONLY, FIRST_MONTH_OVER = "human_only", "first_month_over"
 
 
 def tier_of(value: Any) -> str:
@@ -74,29 +78,52 @@ def readback_ok(last: Any, period: Any) -> bool:
     return bool(last and period) and months_between(last, period) <= READBACK_LAG_MONTHS
 
 
-def action(cls: str, tier: str, trigger: str, *, readback: bool = True,
+def plus_month(day: dt.date) -> dt.date:
+    """``day`` 的下个月同一天（下个月没有这一天取月底：1-31 → 2-28 / 29）。"""
+    year, month = (day.year + 1, 1) if day.month == 12 else (day.year, day.month + 1)
+    last = (dt.date(year + (month == 12), month % 12 + 1, 1) - dt.timedelta(days=1)).day
+    return dt.date(year, month, min(day.day, last))
+
+
+def first_month(started: Any, today: Any) -> bool:
+    """定时任务还在头一个月：建立日 ``started``（日期或时间）起到下个月同一天之前（曼谷日期，调用方给）。没有建立日、认不出算不在。"""
+    def day(value):
+        if isinstance(value, dt.datetime):
+            return value.date()
+        if isinstance(value, dt.date):
+            return value
+        try:
+            return dt.date.fromisoformat(str(value or "").strip()[:10])
+        except ValueError:
+            return None
+
+    started, today = day(started), day(today)
+    return bool(started and today) and started <= today < plus_month(started)
+
+
+def action(cls: str, tier: str, trigger: str, *, readback: bool = True, first_month: bool = False,
            baseline: str = BASELINE_NEW) -> Tuple[str, str]:
     """这张单这次怎么办：``(push | propose | stop, 原因码)``。
 
     - C 类一律 ``stop``（照现有停下）；
-    - 定时任务：A 类在 L0 按基线（``baseline``：``new`` 新客户照推；``ok`` 证据达标且回读不旧时推；其余码出提议、原因即该码），
-      L1 / L2 同网页上传；B 类只在 L2、全局前提成立、回读不旧时推，否则提议；
-    - 网页上传 / LINE：A 类在 L1 / L2 且回读不旧时推；B 类同定时任务；其余提议。"""
+    - 网页上传 / LINE：A、B 一律 ``propose``（``human_only``，用户 12-15「网页和LINE永远要人点」），不看档位与回读；
+    - 定时任务：A 类在 L0 只在头一个月（``first_month``）且 ``baseline`` 是 ``new`` / ``ok`` 时推（不看回读），头一个月里
+      ``baseline`` 是别的码出提议、原因即该码，满一个月出提议（``first_month_over``）；L1 / L2 的 A 类回读不旧时推；B 类只在 L2、
+      全局前提成立、回读不旧时推，否则提议。"""
     tier = tier_of(tier)
     if cls not in ("A", "B"):
         return STOP, ""
-    if trigger == TASK and cls == "A" and tier == L0:
-        if baseline == BASELINE_NEW:
-            return PUSH, ""
-        if baseline != BASELINE_OK:
-            return PROPOSE, str(baseline or "tier")
-        return (PUSH, "") if readback else (PROPOSE, "readback_stale")
-    if trigger not in TRIGGERS:
+    if trigger in (UPLOAD, LINE):
+        return PROPOSE, HUMAN_ONLY
+    if trigger != TASK:
         return PROPOSE, "trigger"
-    if cls == "B":
-        if tier != L2 or not B_AT_L2:
-            return PROPOSE, "tier"
-    elif tier == L0:
+    if cls == "A" and tier == L0:
+        if not first_month:
+            return PROPOSE, FIRST_MONTH_OVER
+        if baseline not in (BASELINE_NEW, BASELINE_OK):
+            return PROPOSE, str(baseline or "tier")
+        return PUSH, ""
+    if cls == "B" and (tier != L2 or not B_AT_L2):
         return PROPOSE, "tier"
     if not readback:
         return PROPOSE, "readback_stale"
@@ -273,7 +300,7 @@ def compare(proposed: Optional[Mapping[str, Any]], payload: Optional[Mapping[str
             "values": {kind: {"from": str(before.get(kind) or ""), "to": str(after.get(kind) or "")} for kind in differ}}
 
 
-__all__ = ["BASELINE_NEW", "BASELINE_OK", "B_AT_L2", "L0", "L1", "L2", "LINE", "PROPOSAL_KINDS", "PROPOSE", "PUSH", "READBACK_LAG_MONTHS", "STOP",
+__all__ = ["BASELINE_NEW", "BASELINE_OK", "B_AT_L2", "FIRST_MONTH_OVER", "HUMAN_ONLY", "L0", "L1", "L2", "LINE", "PROPOSAL_KINDS", "PROPOSE", "PUSH", "READBACK_LAG_MONTHS", "STOP",
            "TASK", "TEST_ROOT", "TIERS", "TRIGGERS", "UPLOAD", "VERIFY_MIN_VERSION", "action", "automation_hash",
-           "compare", "digest", "fingerprint", "frozen", "months_between", "period_of", "proposal", "readback_ok",
+           "compare", "digest", "first_month", "fingerprint", "frozen", "months_between", "period_of", "plus_month", "proposal", "readback_ok",
            "subjects", "test_path_ok", "tier_of", "values", "verify_capable", "version_tuple"]

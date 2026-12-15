@@ -68,50 +68,70 @@ class Invalid(Exception):
 
 class TierTable(unittest.TestCase):
     def test_who_pushes_what_at_each_tier(self):
-        # 定时任务：A 类从 L0 起就照推（任务默认值是人定的规则，用户 10-16）；B 类在 L0 / L1 提议
-        for tier in rules.TIERS:
-            self.assertEqual(rules.action("A", tier, rules.TASK)[0], rules.PUSH, tier)
-        # 网页上传 / LINE：L0 只提议，L1 推 A
+        # 网页上传 / LINE：不论档位、不论类别都只提议，人点才写（用户 12-15「网页和LINE永远要人点」）
         for trigger in (rules.UPLOAD, rules.LINE):
-            self.assertEqual(rules.action("A", rules.L0, trigger), (rules.PROPOSE, "tier"))
-            self.assertEqual(rules.action("A", rules.L1, trigger), (rules.PUSH, ""))
-            self.assertEqual(rules.action("A", rules.L2, trigger), (rules.PUSH, ""))
-        # B 类：L2 也只在全局前提成立后才推（回放 B 类单独过达标线之前是常量 False）
-        self.assertFalse(rules.B_AT_L2)
-        for trigger in rules.TRIGGERS:
-            for tier in rules.TIERS:
-                self.assertEqual(rules.action("B", tier, trigger), (rules.PROPOSE, "tier"))
+            for tier in (*rules.TIERS, None, "L9"):
+                for cls in ("A", "B"):
+                    for readback in (True, False):
+                        self.assertEqual(rules.action(cls, tier, trigger, readback=readback, first_month=True),
+                                         (rules.PROPOSE, rules.HUMAN_ONLY), (trigger, tier, cls, readback))
         with mock.patch.object(rules, "B_AT_L2", True):
-            self.assertEqual(rules.action("B", rules.L2, rules.UPLOAD), (rules.PUSH, ""))
+            self.assertEqual(rules.action("B", rules.L2, rules.UPLOAD), (rules.PROPOSE, rules.HUMAN_ONLY))
+            self.assertEqual(rules.action("B", rules.L2, rules.TASK), (rules.PUSH, ""))
             self.assertEqual(rules.action("B", rules.L1, rules.TASK), (rules.PROPOSE, "tier"))
+        # 定时任务：A 类在 L0 只在任务头一个月照推，满一个月按档位（L0 只提议）；L1 / L2 推 A；B 类在 L2 也只在全局前提成立后才推
+        self.assertEqual(rules.action("A", rules.L0, rules.TASK, first_month=True), (rules.PUSH, ""))
+        self.assertEqual(rules.action("A", rules.L0, rules.TASK), (rules.PROPOSE, rules.FIRST_MONTH_OVER))
+        for tier in (rules.L1, rules.L2):
+            for first in (True, False):
+                self.assertEqual(rules.action("A", tier, rules.TASK, first_month=first), (rules.PUSH, ""))
+        self.assertFalse(rules.B_AT_L2)
+        for tier in rules.TIERS:
+            self.assertEqual(rules.action("B", tier, rules.TASK, first_month=True), (rules.PROPOSE, "tier"))
         # C 类：一律照现有停下
         for trigger in rules.TRIGGERS:
             for tier in rules.TIERS:
-                self.assertEqual(rules.action("C", tier, trigger)[0], rules.STOP)
-        # 认不出的档位按 L0
+                self.assertEqual(rules.action("C", tier, trigger, first_month=True)[0], rules.STOP)
+        # 认不出的档位按 L0；认不出的触发只提议
         self.assertEqual(rules.tier_of("L9"), rules.L0)
-        self.assertEqual(rules.action("A", None, rules.UPLOAD), (rules.PROPOSE, "tier"))
+        self.assertEqual(rules.action("A", None, rules.TASK), (rules.PROPOSE, rules.FIRST_MONTH_OVER))
+        self.assertEqual(rules.action("A", rules.L1, "cron"), (rules.PROPOSE, "trigger"))
+
+    def test_the_first_month_runs_from_the_task_creation_day_for_one_calendar_month(self):
+        self.assertTrue(rules.first_month(dt.datetime(2026, 10, 20, 9, 0), dt.date(2026, 10, 20)))
+        self.assertTrue(rules.first_month("2026-10-20", "2026-11-19"))
+        self.assertFalse(rules.first_month("2026-10-20", "2026-11-20"))
+        self.assertFalse(rules.first_month("2026-10-20", "2026-10-19"))  # 早于建立日（模拟日子往回调）不算
+        self.assertTrue(rules.first_month("2026-01-31", "2026-02-27"))
+        self.assertFalse(rules.first_month("2026-01-31", "2026-02-28"))  # 下个月没有 31 号取月底
+        self.assertFalse(rules.first_month("2028-01-30", "2028-02-29"))
+        self.assertEqual(rules.plus_month(dt.date(2026, 12, 15)), dt.date(2027, 1, 15))
+        for started in (None, "", "bad"):
+            self.assertFalse(rules.first_month(started, "2026-10-20"))
 
     def test_no_recent_readback_pauses_only_tier_driven_pushes(self):
         self.assertTrue(rules.readback_ok("2026-08", "2026-10-05"))
         self.assertFalse(rules.readback_ok("2026-07", "2026-10-05"))  # 早于本单期间两个月以上
         self.assertFalse(rules.readback_ok("", "2026-10-05"))
         self.assertFalse(rules.readback_ok("2026-08", ""))
-        self.assertEqual(rules.action("A", rules.L1, rules.UPLOAD, readback=False), (rules.PROPOSE, "readback_stale"))
-        # 定时任务 A 类的基线推送不靠档位，新客户没有回读也照推（新客户第一个月就推 A 类）
-        self.assertEqual(rules.action("A", rules.L0, rules.TASK, readback=False), (rules.PUSH, ""))
-
-    def test_the_scheduled_task_baseline_is_only_for_new_customers(self):
-        # 审查处理 10-16：已有证据的按证据（被改 / 核不上出提议，回读旧了也出提议）；L1 / L2 同网页上传
-        task = lambda **kw: rules.action("A", rules.L0, rules.TASK, **kw)  # noqa: E731
-        self.assertEqual(task(baseline=rules.BASELINE_NEW), (rules.PUSH, ""))
-        self.assertEqual(task(baseline=rules.BASELINE_OK), (rules.PUSH, ""))
-        self.assertEqual(task(baseline=rules.BASELINE_OK, readback=False), (rules.PROPOSE, "readback_stale"))
-        self.assertEqual(task(baseline="changed"), (rules.PROPOSE, "changed"))
-        self.assertEqual(task(baseline="written_mismatch"), (rules.PROPOSE, "written_mismatch"))
         self.assertEqual(rules.action("A", rules.L1, rules.TASK, readback=False), (rules.PROPOSE, "readback_stale"))
+        # 定时任务头一个月的 A 类不靠档位，新客户没有回读也照推
+        self.assertEqual(rules.action("A", rules.L0, rules.TASK, readback=False, first_month=True), (rules.PUSH, ""))
+
+    def test_the_scheduled_task_baseline_only_counts_in_the_first_month(self):
+        # 审查处理 10-16：头一个月里已有证据的按证据（被改 / 核不上出提议）；12-15：满一个月不再看基线，L0 只提议（原先证据达标照推）
+        task = lambda **kw: rules.action("A", rules.L0, rules.TASK, **kw)  # noqa: E731
+        self.assertEqual(task(baseline=rules.BASELINE_NEW, first_month=True), (rules.PUSH, ""))
+        self.assertEqual(task(baseline=rules.BASELINE_OK, first_month=True), (rules.PUSH, ""))
+        self.assertEqual(task(baseline=rules.BASELINE_OK, first_month=True, readback=False), (rules.PUSH, ""))
+        self.assertEqual(task(baseline="changed", first_month=True), (rules.PROPOSE, "changed"))
+        self.assertEqual(task(baseline="written_mismatch", first_month=True), (rules.PROPOSE, "written_mismatch"))
+        self.assertEqual(task(baseline="tier_unknown", first_month=True), (rules.PROPOSE, "tier_unknown"))
+        for baseline in (rules.BASELINE_NEW, rules.BASELINE_OK, "changed"):
+            self.assertEqual(task(baseline=baseline), (rules.PROPOSE, rules.FIRST_MONTH_OVER))
         self.assertEqual(rules.action("A", rules.L1, rules.TASK, baseline="changed"), (rules.PUSH, ""))
-        self.assertEqual(rules.action("B", rules.L0, rules.TASK, baseline=rules.BASELINE_NEW), (rules.PROPOSE, "tier"))
+        self.assertEqual(rules.action("B", rules.L0, rules.TASK, baseline=rules.BASELINE_NEW, first_month=True),
+                         (rules.PROPOSE, "tier"))
 
     def test_only_computers_that_return_the_write_check_take_automatic_pushes(self):
         self.assertTrue(rules.verify_capable(["1.8.0", "1.9.2"]))
@@ -830,16 +850,21 @@ class CompanyTier(unittest.TestCase):
 # ── 第 4 条：定时任务 ──────────────────────────────────────────────────────────
 
 
-def _folder_push(judged, adapter="express"):
-    calls = {"submit": [], "assess": [], "judged": [], "confirm": []}
+def _folder_push(judged, adapter="express", *, created=dt.datetime(2026, 10, 20, 9, 0), today=dt.date(2026, 10, 21),
+                 fields=None):
+    calls = {"submit": [], "assess": [], "judged": [], "confirm": [], "retarget": []}
 
     class Error(Exception):
         pass
 
-    db = ns(get_value=lambda doctype, name, fields=None, as_dict=False: (
-        ns(edit_count=0, last_push_status="", last_push_record="", record_version=3)
-        if doctype == "Cowork OCR History" else (adapter if fields == "adapter" else 7)),
-        commit=lambda: None, rollback=lambda: None)
+    def get_value(doctype, name, wanted=None, as_dict=False):
+        if doctype == "Cowork OCR History":
+            if "invoice_no" in (wanted or ()):
+                return dict(fields or {})
+            return ns(edit_count=0, last_push_status="", last_push_record="", record_version=3)
+        return adapter if wanted == "adapter" else 7
+
+    db = ns(get_value=get_value, commit=lambda: None, rollback=lambda: None)
     frappe = ns(db=db, ValidationError=Error, PermissionError=Error, AuthenticationError=Error,
                 clear_messages=lambda: None)
 
@@ -855,14 +880,16 @@ def _folder_push(judged, adapter="express"):
                       READY="ready", UNREACHABLE="unreachable", MISSING="missing",
                       writer_state=lambda adapter, connection, device="": "ready", ready=lambda adapter, p: True)
     push_state = ns(record_assessment=lambda history, **kwargs: calls["judged"].append(kwargs),
-                    record_failure=lambda *a, **k: None)
+                    record_failure=lambda *a, **k: None,
+                    retarget=lambda history, connection, account_set: calls["retarget"].append((connection, account_set)))
     module = _load("da_tiers_folder_push", APP / "folder_intake/push.py", {
         "frappe": frappe, "pearnly_cowork.folder_intake": ns(
             contracts=contracts, destinations=destinations, follow=ns(choose=lambda rule, history, device=None: None)),
         "pearnly_cowork.history": ns(push_state=push_state), "pearnly_cowork.push": ns(choices=ns()),
         "pearnly_cowork.push.application": ns(service=application)})
+    module._today = lambda: today
     rule = ns(connection="C1", account_set_key=BOOK, posting_kind="service", defaults_json='{"payment": "cash"}',
-              reader_device="PC-READ")
+              reader_device="PC-READ", creation=created, direction="purchase")
     return module, rule, ns(name="E1", filename="bill.pdf", reader_device="PC-READ"), calls
 
 
@@ -880,7 +907,7 @@ class ScheduledTask(unittest.TestCase):
         push, rule, entry, calls = _folder_push(_judged("A", "push", codes="", proposal=None))
         self.assertEqual(push.push_one(entry, rule, "H1", 0)["status"], "sent")
         self.assertEqual(calls["assess"][0], {"fixed": {"payment": "cash"}, "trigger": "task",
-                                              "route_device": "PC-READ"})
+                                              "route_device": "PC-READ", "task_since": dt.datetime(2026, 10, 20, 9, 0)})
         self.assertEqual(calls["submit"][0]["automation"]["class"], "A")
         self.assertEqual(calls["submit"][0]["route_device"], "PC-READ")  # 读文件夹的电脑照旧（ADR-021 第 51 条）
         self.assertEqual((calls["judged"][0]["cls"], calls["judged"][0]["proposal"]), ("A", None))
@@ -904,11 +931,31 @@ class ScheduledTask(unittest.TestCase):
         checked = briefs.split('if found["stop_reasons"].get("checked"):', 1)[1].split("\n    if ", 1)[0]
         self.assertIn('_("cowork.company.pending.not_pushed")', checked)
 
-    def test_mr_erp_is_not_judged(self):
+    def test_mr_erp_is_not_judged_and_pushes_only_in_the_first_month_of_the_task(self):
+        """MR.ERP 没有档位、不分类（没有月度回读）：任务头一个月照旧「没有要选的就推」，满一个月只出提议（用户 12-15 定 M1）。"""
         push, rule, entry, calls = _folder_push(_judged("C", "stop"), adapter="mrerp")
         self.assertEqual(push.push_one(entry, rule, "H1", 0)["status"], "sent")
         self.assertEqual((calls["assess"], calls["judged"]), ([], []))
         self.assertIsNone(calls["submit"][0]["automation"])
+        # 建立日起满一个日历月（10-20 建，11-20 起算满）：只提议，不准备不推，票上记 B、L0 与冻结的提议，待处理列「待推送」
+        face = {"invoice_date": "2026-11-18", "invoice_no": "IV-9", "seller_tax": "0105555000001", "buyer_tax": "",
+                "total_amount": "107.00"}
+        for today in (dt.date(2026, 11, 20), dt.date(2027, 3, 1)):
+            push, rule, entry, calls = _folder_push(_judged("C", "stop"), adapter="mrerp", today=today, fields=face)
+            self.assertEqual(push.push_one(entry, rule, "H1", 0), {"status": "held", "reason": "automation:proposal"})
+            self.assertEqual((calls["submit"], calls["confirm"], calls["assess"]), ([], [], []))
+            judged = calls["judged"][0]
+            self.assertEqual((judged["cls"], judged["tier"], judged["reasons"]), ("B", "L0", "mrerp,first_month_over"))
+            self.assertEqual({key: judged["proposal"][key] for key in ("class", "trigger", "date", "ref_no", "party_tax",
+                                                                        "total")},
+                             {"class": "B", "trigger": "task", "date": "2026-11-18", "ref_no": "IV-9",
+                              "party_tax": "0105555000001", "total": "107.00"})
+            self.assertEqual(calls["retarget"], [("C1", BOOK)])  # 去向抄到票上，待处理才列得出
+        push, rule, entry, calls = _folder_push(_judged("C", "stop"), adapter="mrerp", today=dt.date(2026, 11, 19))
+        self.assertEqual(push.push_one(entry, rule, "H1", 0)["status"], "sent")  # 头一个月最后一天
+        # 任务没有建立日（认不出）：按已满一个月
+        push, rule, entry, calls = _folder_push(_judged("C", "stop"), adapter="mrerp", created=None)
+        self.assertEqual(push.push_one(entry, rule, "H1", 0)["status"], "held")
 
     def test_a_judging_error_is_kept_on_the_ticket_like_a_failed_submit(self):
         push, rule, entry, calls = _folder_push(_judged("A", "push"))
@@ -950,14 +997,12 @@ class Sweep:
         push_state = ns(record_assessment=lambda history, **kwargs: self.marks.append((history, kwargs)))
         application = ns(assess=self.assess, submit=self.submit, confirm=self.confirm,
                          cancel_prepared=lambda *a: None, submission_failed=lambda *a: None)
-        ledger = ns(has_writer=lambda connection, key, actor, route_device="": self.writer)
         self.module = _load("da_tiers_sweep", APP / "push/automation/sweep.py", {
             "frappe": frappe, "frappe.utils": utils, "pearnly_cowork.access": ns(scope=scope),
             "pearnly_cowork.access.scope": scope, "pearnly_cowork.history": ns(push_state=push_state),
             "pearnly_cowork.history.push_state": push_state,
             "pearnly_cowork.push.application": ns(service=application),
-            "pearnly_cowork.push.application.service": application,
-            "pearnly_cowork.push.native": ns(service=ledger), "pearnly_cowork.push.native.service": ledger})
+            "pearnly_cowork.push.application.service": application})
 
     def commit(self):
         self.commits += 1
@@ -1007,34 +1052,30 @@ class UploadSweep(unittest.TestCase):
         self.assertEqual(len(many.module.candidates()), sweep.module.BATCH)
         self.assertEqual(sweep.module.BATCH, 200)
 
-    def test_an_a_ticket_at_l1_is_judged_marked_then_pushed_as_the_uploader(self):
-        sweep = Sweep([_ticket("H1"), _ticket("H2", source="cowork_line")],
-                      _judged("A", "push", tier="L1", codes=""))
-        self.assertEqual(sweep.module.run(), {"pushed": 2})
-        self.assertEqual(sweep.assessed_as, [("H1", "upload", "u@example.com"), ("H2", "line", "u@example.com")])
-        self.assertEqual(sweep.users[-1], "Administrator")  # 做完还原身份
-        key = sweep.module.push_key("H1", 2)
-        self.assertEqual(sweep.submits[0], ("H1", key, 2, _judged("A", "push")["automation"]))
-        self.assertEqual(sweep.confirms[0], ("CWP-H1", "confirm:" + key))
-        self.assertEqual(sweep.module.push_key("H1", 2), key)  # 请求号由票与版本定：重放回原来那条
-        # 先记判定（auto_checked_at）再推：下一轮不再扫到它
-        self.assertEqual(sweep.marks[0][1]["cls"], "A")
-        self.assertIsNotNone(sweep.marks[0][1]["checked_at"])
-
-    def test_a_ticket_a_person_pushed_after_the_candidates_were_read_is_left_to_them(self):
-        """11-28 ④ A2 #3：候选是一轮开头的普通读，判完到推之间人在网页推了这张：推送时声明无人值守，推送服务锁住票后按现值
-        再核，回 human 就不确认、不记失败，这一张算留给人。"""
-        sweep = Sweep([_ticket("H1"), _ticket("H2")], _judged("A", "push"))
-        sweep.touched = {"H1"}
-        failed = []
-        sweep.module.application.submission_failed = lambda *a: failed.append(a)
-        self.assertEqual(sweep.module.run(), {"human": 1, "pushed": 1})
-        self.assertEqual(sweep.unattended, [True, True])
-        self.assertEqual((sweep.confirms, failed), ([("CWP-H2", "confirm:" + sweep.module.push_key("H2", 2))], []))
+    def test_l1_and_l2_web_and_line_tickets_are_judged_and_only_proposed(self):
+        """用户 12-15「网页和LINE永远要人点」：L1 / L2 公司的网页票与 LINE 票判成 A 也只记提议，扫描一次都不准备、不确认。"""
+        for tier in ("L1", "L2"):
+            sweep = Sweep([_ticket("H1"), _ticket("H2", source="cowork_line")],
+                          _judged("A", "propose", tier=tier, codes="human_only", proposal={"class": "A"}))
+            self.assertEqual(sweep.module.run(), {"propose": 2})
+            self.assertEqual(sweep.assessed_as, [("H1", "upload", "u@example.com"), ("H2", "line", "u@example.com")])
+            self.assertEqual(sweep.users[-1], "Administrator")  # 做完还原身份
+            self.assertEqual((sweep.submits, sweep.confirms), ([], []))
+            self.assertEqual([(mark[1]["cls"], mark[1]["tier"], mark[1]["proposal"]) for mark in sweep.marks],
+                             [("A", tier, {"class": "A"})] * 2)
+            self.assertIsNotNone(sweep.marks[0][1]["checked_at"])  # 记了判定：下一轮不再扫到它
+        # 万一判定回了 push（不该发生）：也只当提议记下，扫描里没有推送的路
+        sweep = Sweep([_ticket("H1")], _judged("A", "push", tier="L1", codes="", proposal={"class": "A"}))
+        self.assertEqual(sweep.module.run(), {"propose": 1})
+        self.assertEqual((sweep.submits, sweep.marks[0][1]["reasons"], sweep.marks[0][1]["proposal"]),
+                         ([], "human_only", {"class": "A"}))
+        source = (APP / "push/automation/sweep.py").read_text(encoding="utf-8")
+        for call in ("application.submit", "application.confirm", "has_writer"):
+            self.assertNotIn(call, source)
 
     def test_a_lock_wait_timeout_is_not_failed_and_the_ticket_is_judged_again_next_round(self):
-        """12-02 取号等锁：推的时候撞上 1205（或冲突）不记 failed、判定清回空（``auto_checked_at`` 空），下一轮照常再判再推；
-        别的意外照旧记 failed。推送已记到票上的不清。"""
+        """12-02 取号等锁：判的时候撞上 1205（或冲突）不记 failed、判定清回空（``auto_checked_at`` 空），下一轮照常再判；
+        别的意外照旧记 failed。票上已有推送（人刚推了）的不清。"""
         class Timeout(Exception):
             pass
 
@@ -1042,12 +1083,11 @@ class UploadSweep(unittest.TestCase):
         shared = {"pearnly_core.transaction": types.SimpleNamespace(conflicts=conflicts),
                   "pearnly_core.transaction.conflicts": conflicts}
 
-        sweep = Sweep([_ticket("H1")], _judged("A", "push"))
-
         def stuck(*args, **kwargs):
             raise Timeout()
 
-        sweep.module.application.submit = stuck
+        sweep = Sweep([_ticket("H1")], _judged("A", "propose"))
+        sweep.module.application.assess = stuck
         sweep.module.frappe.db.get_value = lambda *a, **k: {"last_push_status": None, "last_push_record": None,
                                                               "last_push_reason": ""}
         with mock.patch.dict(sys.modules, shared), \
@@ -1055,45 +1095,41 @@ class UploadSweep(unittest.TestCase):
                 mock.patch.object(conflicts, "is_conflict", return_value=False):
             self.assertEqual(sweep.module.run(), {"busy": 1})
         self.assertEqual(sweep.marks[-1], ("H1", {"cls": "", "tier": "", "reasons": "", "checked_at": None}))
-        # 推送记录已经提交到票上：不清判定
-        sweep = Sweep([_ticket("H1")], _judged("A", "push"))
-        sweep.module.application.submit = stuck
+        # 票上已有推送：不清判定
+        sweep = Sweep([_ticket("H1")], _judged("A", "propose"))
+        sweep.module.application.assess = stuck
         sweep.module.frappe.db.get_value = lambda *a, **k: {"last_push_status": "pending", "last_push_record": "CWP-H1",
                                                               "last_push_reason": ""}
         with mock.patch.dict(sys.modules, shared), \
                 mock.patch.object(conflicts, "is_busy", side_effect=lambda error: isinstance(error, Timeout)), \
                 mock.patch.object(conflicts, "is_conflict", return_value=False):
             self.assertEqual(sweep.module.run(), {"busy": 1})
-        self.assertEqual(len(sweep.marks), 1)  # 只有判定那一次
+        self.assertEqual(sweep.marks, [])
         # 别的意外：照旧记 failed
-        sweep = Sweep([_ticket("H1")], _judged("A", "push"))
+        sweep = Sweep([_ticket("H1")], _judged("A", "propose"))
 
         def boom(*args, **kwargs):
             raise RuntimeError("boom")
 
-        sweep.module.application.submit = boom
+        sweep.module.application.assess = boom
         with mock.patch.dict(sys.modules, shared), \
                 mock.patch.object(conflicts, "is_busy", return_value=False), \
                 mock.patch.object(conflicts, "is_conflict", return_value=False):
             self.assertEqual(sweep.module.run(), {"failed": 1})
         self.assertEqual(sweep.marks[-1][1]["reasons"], "failed")
 
-    def test_proposals_stops_no_permission_and_no_computer_are_left_to_people(self):
+    def test_proposals_stops_and_no_permission_are_left_to_people(self):
         sweep = Sweep([_ticket("H1")], _judged("B", "propose"))
         self.assertEqual(sweep.module.run(), {"propose": 1})
         self.assertEqual((sweep.submits, sweep.marks[0][1]["proposal"]), ([], {"class": "B"}))
         sweep = Sweep([_ticket("H1")], _judged("C", "stop"))
         self.assertEqual(sweep.module.run(), {"stop": 1})
         self.assertIsNone(sweep.marks[0][1]["proposal"])
-        sweep = Sweep([_ticket("H1")], _judged("A", "push"), allowed=False)
+        sweep = Sweep([_ticket("H1")], _judged("A", "propose"), allowed=False)
         self.assertEqual(sweep.module.run(), {"no_permission": 1})
         self.assertEqual((sweep.marks[0][1]["reasons"], sweep.submits, getattr(sweep, "assessed_as", [])),
                          ("no_permission", [], []))
-        sweep = Sweep([_ticket("H1")], _judged("A", "push", codes=""), writer=False)
-        self.assertEqual(sweep.module.run(), {"no_computer": 1})
-        self.assertEqual((sweep.marks[0][1]["reasons"], sweep.marks[0][1]["proposal"], sweep.submits),
-                         ("no_computer", {"class": "A"}, []))
-        sweep = Sweep([_ticket("H1", owner="Administrator")], _judged("A", "push"))
+        sweep = Sweep([_ticket("H1", owner="Administrator")], _judged("A", "propose"))
         self.assertEqual(sweep.module.run(), {"no_permission": 1})
 
     def test_a_permission_error_while_judging_skips_the_ticket(self):
@@ -1159,7 +1195,7 @@ def _paged(pushes, per_period=None):
 def _assess(*, site_ok=True, capable=True, tier=None, text=True, needed=(), readback="2026-09", trigger="upload",
             prior=(), sql=None, recent=None, posting=(None, ""), marks=None, decided=None, payload_over=None,
             suppliers=None, direction="purchase", fields_over=None, responses=None, posting_history="", marks_hook=None,
-            overrides=None, stamped=False, simulated=None, today=dt.date(2026, 10, 25)):
+            overrides=None, stamped=False, simulated=None, today=dt.date(2026, 10, 25), task_since=None):
     fields = {"document_type": "tax_invoice", "direction": "purchase", "seller_name": "ผู้ขาย", "seller_tax": SELLER,
               "seller_branch": "00000", "buyer_name": "ACME", "buyer_tax": OWN, "buyer_branch": "00000",
               "invoice_number": "IV69-001", "date": "2026-10-20", "subtotal": "1000.00", "vat": "70.00",
@@ -1248,7 +1284,7 @@ def _assess(*, site_ok=True, capable=True, tier=None, text=True, needed=(), read
                                              clock=ns(simulated=lambda: simulated, today=lambda: simulated)),
         "pearnly_core.express_rules.push.preflight": ns(ExpressContext=lambda **kwargs: kwargs),
         "pearnly_core.express_rules.push.prepare": ns(prepare_express=lambda *a, **k: prepared)})
-    return module.run("H1", "C1", BOOK, None, trigger=trigger, today=today), seen
+    return module.run("H1", "C1", BOOK, None, trigger=trigger, today=today, task_since=task_since), seen
 
 
 class PilotClock(unittest.TestCase):
@@ -1309,12 +1345,23 @@ class PilotClock(unittest.TestCase):
 
 
 class Judging(unittest.TestCase):
-    def test_a_clean_rule_decided_text_pdf_at_l1_is_pushed_and_only_looked_at(self):
-        found, seen = _assess()
+    def test_a_clean_rule_decided_text_pdf_at_l1_is_pushed_by_a_task_and_only_looked_at(self):
+        found, seen = _assess(trigger="task")
         self.assertEqual((found["class"], found["tier"], found["action"], found["why"]), ("A", "L1", "push", ""))
-        self.assertEqual(found["automation"], {"class": "A", "tier": "L1", "trigger": "upload", "reasons": []})
+        self.assertEqual(found["automation"], {"class": "A", "tier": "L1", "trigger": "task", "reasons": []})
         self.assertEqual(found["proposal"]["values"]["account"], "5310-01")
         self.assertEqual(seen["rollback"], 1)  # 只看不记：结束整笔回滚
+
+    def test_web_upload_and_line_at_l1_and_l2_only_propose(self):
+        """用户 12-15「网页和LINE永远要人点」：L1 / L2 公司的网页与 LINE 票判成 A 也只冻结提议，不推。"""
+        for trigger in ("upload", "line"):
+            for tier in ("L1", "L2"):
+                found, _seen = _assess(trigger=trigger,
+                                       tier={"company": "CO1", "tier": tier, "readback": "2026-09", "baseline": "ok"})
+                self.assertEqual((found["class"], found["action"], found["why"]), ("A", "propose", "human_only"),
+                                 (trigger, tier))
+                self.assertIn("human_only", found["codes"])
+                self.assertEqual((found["proposal"]["class"], found["proposal"]["trigger"]), ("A", trigger))
 
     def test_a_remembered_account_needs_five_recent_pushes_with_it(self):
         """账套记忆的科目：这家供应商在这份账套里最近 5 张有证据的推送都记这个科目才算 A（`_recent`，10-16 定 3 张，10-18 R3 改 5 张）。"""
@@ -1621,22 +1668,37 @@ class Judging(unittest.TestCase):
         self.assertEqual((found["class"], [call["limit"] for call in calls]), ("A", [30]))
 
     def test_boundaries_turn_a_push_into_a_proposal(self):
-        found, _seen = _assess(site_ok=False)
+        found, _seen = _assess(site_ok=False, trigger="task")
         self.assertEqual((found["action"], found["why"], found["codes"]), ("propose", "test_path", "test_path"))
-        found, _seen = _assess(capable=False)
+        found, _seen = _assess(capable=False, trigger="task")
         self.assertEqual((found["action"], found["why"]), ("propose", "verify_version"))
-        found, _seen = _assess(readback="2026-07")
+        found, _seen = _assess(readback="2026-07", trigger="task")
         self.assertEqual((found["action"], found["why"]), ("propose", "readback_stale"))
-        found, _seen = _assess(tier={"company": "", "tier": "L0", "readback": "", "baseline": "new"})
-        self.assertEqual((found["action"], found["why"]), ("propose", "tier"))
+        found, _seen = _assess(tier={"company": "", "tier": "L0", "readback": "", "baseline": "new"}, trigger="task")
+        self.assertEqual((found["action"], found["why"]), ("propose", "first_month_over"))
 
-    def test_the_scheduled_task_pushes_a_at_l0_only_on_its_baseline(self):
-        found, _seen = _assess(trigger="task", tier={"company": "CO1", "tier": "L0", "readback": "", "baseline": "new"})
+    def test_the_scheduled_task_pushes_a_at_l0_only_in_its_first_month_and_on_its_baseline(self):
+        new = {"company": "CO1", "tier": "L0", "readback": "", "baseline": "new"}
+        found, _seen = _assess(trigger="task", tier=new, task_since=dt.datetime(2026, 10, 1, 8, 0))
         self.assertEqual((found["class"], found["action"]), ("A", "push"))
+        # 没建主档的账套（没有档位行，按新客户）同样只在头一个月推
+        nameless = {"company": "", "tier": "L0", "readback": "", "baseline": "new"}
+        found, _seen = _assess(trigger="task", tier=nameless, task_since=dt.date(2026, 9, 26))
+        self.assertEqual(found["action"], "push")
+        found, _seen = _assess(trigger="task", tier=nameless, task_since=dt.date(2026, 9, 25))  # 10-25 满一个月
+        self.assertEqual((found["action"], found["why"]), ("propose", "first_month_over"))
+        self.assertIn("first_month_over", found["codes"])
+        # 期满后证据达标（原「基线 ok」照推）也只提议，升到 L1 才推
+        found, _seen = _assess(trigger="task", tier={**new, "readback": "2026-09", "baseline": "ok"},
+                               task_since=dt.date(2026, 1, 5))
+        self.assertEqual((found["action"], found["why"]), ("propose", "first_month_over"))
         found, _seen = _assess(trigger="task", tier={"company": "CO1", "tier": "L0", "readback": "2026-09",
-                                                     "baseline": "changed"})
+                                                     "baseline": "changed"}, task_since=dt.date(2026, 10, 1))
         self.assertEqual((found["action"], found["why"]), ("propose", "changed"))
         self.assertIn("changed", found["codes"])
+        # 测试租户的模拟日子：头一个月按模拟的今天算（`clock.today`）
+        found, _seen = _assess(trigger="task", tier=new, task_since=dt.date(2026, 10, 1), today=dt.date(2026, 11, 2))
+        self.assertEqual(found["why"], "first_month_over")
 
     def test_an_already_queued_same_document_is_not_pushed_again(self):
         # 审查处理 10-16：同一轮扫描里先判的那张已排进队列（还没写、没有 Express 单号），后一张归 C、记 duplicate_number
@@ -1719,6 +1781,30 @@ class LeaseRecheck(unittest.TestCase):
         source = (APP / "push/native/service.py").read_text(encoding="utf-8")
         lease = source.split("def lease(", 1)[1].split("\ndef ", 1)[0]
         self.assertIn("if _automation_stale(target, context, loaded):", lease)
+
+    def test_a_web_or_line_automatic_push_is_withdrawn_when_a_computer_leases_it(self):
+        """用户 12-15「网页和LINE永远要人点」：冻结 trigger 是 upload / line 的自动推（部署前在途、别的环境残留的）领单时一律不写、
+        撤成提议，指纹没变也撤；定时任务的照旧只按指纹核；人发起的单（没有 ``automation``）不核。"""
+        module, saved, withdrawn = self._ledger(lambda version, account, scope: "H-OLD")
+        for trigger in ("upload", "line"):
+            self.assertTrue(module._automation_human_only({"automation": {"class": "A", "trigger": trigger}}), trigger)
+        self.assertFalse(module._automation_human_only({"automation": {"class": "A", "trigger": "task"}}))
+        self.assertFalse(module._automation_human_only({}))
+        self.assertFalse(module._automation_human_only({"automation": "bad"}))
+        frozen = {"automation": {"class": "A", "tier": "L1", "trigger": "line", "hash": "H-OLD", "scope": {}}}
+        row = Row(name="CWP-2", history="H2", status="pending")
+        result = module._withdraw_automation(row, frozen, {"direction": "purchase", "items_account": "5310-01"}, None,
+                                             why="human_only")
+        self.assertEqual((result["leased"], saved, withdrawn[0][:2]),
+                         (False, [("cancelled", "push.automation_changed")], ("CWP-2", "human_only")))
+        self.assertEqual((withdrawn[0][2]["class"], withdrawn[0][2]["trigger"]), ("A", "line"))
+        # 领单时先于指纹重核：不写、不加锁、不起新一次领单
+        source = (APP / "push/native/service.py").read_text(encoding="utf-8")
+        lease = source.split("def lease(", 1)[1].split("\ndef ", 1)[0]
+        self.assertLess(lease.index("if _automation_human_only(target):"),
+                        lease.index("if _automation_stale(target, context, loaded):"))
+        self.assertIn("return _withdraw_automation(row, target, payload, now, why='human_only')", lease)
+        self.assertLess(lease.index("_automation_human_only"), lease.index("token = secrets.token_urlsafe"))
 
     def test_the_frozen_memory_values_go_into_the_lease_recheck(self):
         """R1（10-18）：冻结的 ``overrule`` 交给 `current_hash`（领单时再判同账套有没有人刚改掉同一个记忆值）；没有的照旧。"""

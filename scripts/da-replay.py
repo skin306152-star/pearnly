@@ -1941,7 +1941,8 @@ def timeline(m, rows: Sequence[Mapping[str, Any]], thresholds: Mapping[str, Any]
              b_at_l2: Optional[bool] = None) -> Dict[str, Any]:
     """一家公司按录入日走一遍档位：起点 L0；每期回读（截止日后一天）用 `automation_rules.tally` / `evaluate` 评一次；
     推错的单（反事实计分不全对）在回读里就是「被改」。每张单按 `push.automation.rules.action` 定怎么办：回读不旧按最近一次
-    评过的期算；定时任务 A 类在 L0 的基线按 `automation_rules.baseline`（新客户照推、之后看证据）。回 ``{"changes": [...],
+    评过的期算；网页上传 / LINE 一律提议（用户 12-15）；定时任务 A 类在 L0 只在头一个月（任务建立日按这家第一张单的录入日算，
+    `tier_rules.first_month`）照推、看 `automation_rules.baseline`。回 ``{"changes": [...],
     "final", "auto", "proposals", "stopped", "auto_wrong"}``。"""
     tier_rules, rules = m["tier_rules"], m["automation_rules"]
     b_at_l2 = tier_rules.B_AT_L2 if b_at_l2 is None else b_at_l2
@@ -1954,6 +1955,7 @@ def timeline(m, rows: Sequence[Mapping[str, Any]], thresholds: Mapping[str, Any]
     ordered = sorted(rows, key=lambda row: (row["entered"], row["period"], row["docnum"]))
     pending = list(evaluations)
     cursor = 0
+    started = dt.date.fromisoformat(ordered[0]["entered"]) if ordered else None
 
     def evaluate_until(day: dt.date):
         nonlocal tier, since, reason_now, last_read
@@ -1972,7 +1974,8 @@ def timeline(m, rows: Sequence[Mapping[str, Any]], thresholds: Mapping[str, Any]
         evaluate_until(entered)
         baseline = rules.baseline(tier, since, stats, reason_now, thresholds=thresholds)
         action, _why = tier_rules.action(row["class"], tier, trigger, baseline=baseline,
-                                         readback=tier_rules.readback_ok(last_read, row["period"]))
+                                         readback=tier_rules.readback_ok(last_read, row["period"]),
+                                         first_month=tier_rules.first_month(started, entered))
         if action == tier_rules.PUSH:
             counts["auto"] += 1
             counts["auto_wrong"] += int(not _row_ok(row))

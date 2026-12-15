@@ -2,10 +2,11 @@
 只看不记（结束整笔回滚），多回这张单的类别（`push.express.automation.classify`）、这家此刻的档位与这次该怎么办。
 
 调用方（定时任务 `folder_intake.push`、网页上传 / LINE 的扫描 `push.automation.sweep`）先把自己的写提交掉，再调这里；
-判出的结果由调用方经 `history.push_state.record_assessment` 记在票上、按 ``action`` 推、出提议或停下。人发起的推送（复核页、
+判出的结果由调用方经 `history.push_state.record_assessment` 记在票上、按 ``action`` 推、出提议或停下。网页上传 / LINE 判出来
+永远不是 push（`rules.action`，用户 12-15），扫描只记提议。人发起的推送（复核页、
 待处理、CC）不经这里，照现在推。
 
-只核 Express；MR.ERP 本期不进档位（定时任务照旧「没有要选的就推」，第 19 条已知缺口），回 ``{"assessed": False}``。
+只核 Express；MR.ERP 没有档位（没有月度回读），回 ``{"assessed": False}``，定时任务按任务头一个月自己定（`folder_intake.push`）。
 """
 from __future__ import annotations
 
@@ -60,9 +61,10 @@ RECENT_KINDS = ("account", "payment", "party")
 
 
 def run(history, connection, account_set_key=None, posting_kind=None, *, fixed=None, trigger, route_device="",
-        today=None) -> dict:
+        today=None, task_since=None) -> dict:
     """判这张票推往这份账套时的类别与这次怎么办（见文件头）。``trigger``：task / upload / line；``route_device``：定时任务
-    读文件夹的那台电脑（能不能回写入核对按它判；其余按当前用户自己的电脑）。
+    读文件夹的那台电脑（能不能回写入核对按它判；其余按当前用户自己的电脑）；``task_since``：定时任务的建立日（头一个月 A 类照推，
+    `rules.first_month`；没给按已满一个月）。
 
     回 ``{"assessed", "class", "reasons", "items", "tier", "company", "action", "why", "account_set", "codes",
     "proposal", "automation", "needed"}``；``action`` 是 push / propose / stop（`push.automation.rules.action` 再加第 5 条
@@ -73,12 +75,13 @@ def run(history, connection, account_set_key=None, posting_kind=None, *, fixed=N
     try:
         if loaded.endpoint.get("adapter") != "express":
             return {"assessed": False}
-        return _assess(doc, loaded, account_set_key, posting_kind, fixed, trigger, route_device, today or clock.today())
+        return _assess(doc, loaded, account_set_key, posting_kind, fixed, trigger, route_device, today or clock.today(),
+                       task_since)
     finally:
         frappe.db.rollback()  # 只是看：记付款方式、读历史请求这些都不在这里落
 
 
-def _assess(doc, loaded, account_set_key, posting_kind, fixed, trigger, route_device, today):
+def _assess(doc, loaded, account_set_key, posting_kind, fixed, trigger, route_device, today, task_since=None):
     found = service._express_context(doc, loaded, account_set_key)
     target, flat, fields, direction = found["target"], found["flat"], found["fields"], found["direction"]
     preparation, selected, account_row = found["preparation"], found["selected"], found["account_row"]
@@ -141,7 +144,8 @@ def _assess(doc, loaded, account_set_key, posting_kind, fixed, trigger, route_de
                                  history=(decision.get("history") or {}).get("account")))
     verdict = automation.classify(facts)
     action, why = rules.action(verdict.cls, tier["tier"], trigger,
-                               readback=rules.readback_ok(tier["readback"], day), baseline=tier["baseline"])
+                               readback=rules.readback_ok(tier["readback"], day), baseline=tier["baseline"],
+                               first_month=trigger == rules.TASK and rules.first_month(task_since, today))
     if action == rules.PUSH and not automation_service.test_site_ok(account_set):
         action, why = rules.PROPOSE, "test_path"
     if action == rules.PUSH and not automation_service.verify_capable(

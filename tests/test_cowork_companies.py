@@ -2491,6 +2491,7 @@ class CurrentBookGroupTests(unittest.TestCase):
             record_assessment=lambda name, **kw: calls.append(("judged", name, kw["cls"], bool(kw["proposal"]))))
         folder_push = types.SimpleNamespace(source_rules=lambda name: [Row(rule) for rule in (rules or {}).get(name, [])],
                                             reader_of=lambda name, connection: "",
+                                            task_started=lambda name, connection: None,
                                             task_histories=lambda names: {name for name in names if name in tasks})
         self.remembered = []
         document_policy = types.SimpleNamespace(

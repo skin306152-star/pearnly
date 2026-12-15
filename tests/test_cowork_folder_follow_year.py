@@ -169,7 +169,9 @@ class Base(unittest.TestCase):
 
     def rule(self, **extra):
         values = {"name": "R1", "connection": "C1", "account_set_key": T8, "company": self.company,
-                  "company_branch": "00000", "posting_kind": "service", "defaults_json": "{}"}
+                  "company_branch": "00000", "posting_kind": "service", "defaults_json": "{}",
+                  # 任务头一个月照推（MR.ERP 没有档位，满一个月只提议，`folder_intake.push._mrerp_window`）
+                  "creation": datetime.now()}
         values.update(extra)
         return env.Row(values)
 

@@ -592,7 +592,7 @@ scheduler_events = {"cron": {"*/5 * * * *": ["pearnly_cowork.push.mrerp.runner.s
                                              "pearnly_cowork.recon_center.jobs.resume_abandoned",
                                              # 定时任务的前一天提醒与完成简报（folder_intake/schedule.py）
                                              "pearnly_cowork.folder_intake.schedule.notices",
-                                             # 网页上传 / LINE 的票按公司档位自动推（数字会计员第 3 期，push/automation/sweep.py）
+                                             # 网页上传 / LINE 的票判类、出提议，不推（数字会计员第 3 期、用户 12-15，push/automation/sweep.py）
                                              "pearnly_cowork.push.automation.sweep.run"],
                              "* * * * *": [
                                  # 等识别的对账：提醒万一没送到、时限到了、开始读了、名额腾出来了，放回队列（recon_center/waiting.py）

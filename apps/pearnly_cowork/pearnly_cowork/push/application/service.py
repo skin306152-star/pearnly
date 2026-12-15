@@ -895,12 +895,12 @@ def _document_payment(doc, fields, direction, items):
 
 
 def assess(history, connection, account_set_key=None, posting_kind=None, *, fixed=None, trigger, route_device="",
-           today=None):
+           today=None, task_since=None):
     """自动推前的判定（数字会计员第 3 期，`push.application.assess.run`）：只看不记，回类别、档位与这次怎么办。调用方先提交。"""
     from pearnly_cowork.push.application import assess as assessing
 
     return assessing.run(history, connection, account_set_key, posting_kind, fixed=fixed, trigger=trigger,
-                         route_device=route_device, today=today)
+                         route_device=route_device, today=today, task_since=task_since)
 
 
 def _express_facts(doc, loaded, account_set_key):

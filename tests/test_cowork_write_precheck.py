@@ -980,9 +980,10 @@ class SweepAndShared(unittest.TestCase):
         body = source.split("def one(row)", 1)[1].split("\ndef ", 1)[0]
         self.assertIn('if action == rules.STOP and found.get("needed"):', body)
         self.assertIn('push_state.record_failure(row.name, "choice_needed:" + ",".join(', body)
-        # 只记原因、不改档位判断：判档与是否推照旧在前
+        # 只记原因、不改档位判断：判档在前；扫描不推（用户 12-15「网页和LINE永远要人点」）
         self.assertLess(body.index("_mark(row, codes"), body.index("choice_needed"))
-        self.assertLess(body.index("choice_needed"), body.index("if action != rules.PUSH"))
+        self.assertNotIn("application.submit", source)
+        self.assertNotIn("application.confirm", source)
 
     def test_hooks_declare_the_product(self):
         hooks = (ROOT / "apps/pearnly_cowork/pearnly_cowork/hooks.py").read_text(encoding="utf-8")

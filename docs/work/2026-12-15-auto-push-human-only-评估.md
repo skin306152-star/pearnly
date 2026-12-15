@@ -2,7 +2,7 @@
 
 - 分支 `pearnly/auto-push-human-only-047a1d`，基线 `c1aa854dd`（= 开工时 origin/main）。
 - 读的代码以这个基线为准；线上 af7519e1f 在这几处与基线一致（主会话 12-15 摸排，`~/pearnly-devtools/工作清单-1215.md` 末尾）。
-- 本文只写事实和建议；要定的放第 12 节。**等主会话批复后再施工。**
+- 本文只写事实和建议；要定的放第 12 节。主会话 12-15 已批复（第 14 节），文案 T1 / T4 待用户答复前不动。
 
 ## 0. 需求原文与理解
 
@@ -209,3 +209,45 @@
 | 5 | 架构检查、全闸门、候选离线、Flows、code-review、合入小表 | 约 2 h（大半是机器跑） |
 
 合计约 5–6 小时；文案部分等用户回复，可与 1–3 并行。
+
+## 14. 主会话批复（12-15）与施工结果
+
+- Q1 定 A：任务建立日（`Cowork Folder Intake Rule.creation`）起 1 个日历月（`rules.first_month`，下个月没有这一天取月底；曼谷日期，测试租户按 `clock.today` 模拟日）；期满完全按档位，去掉「基线 ok」照推。
+- Q2 定 M1：MR.ERP 定时任务同一套期限，期满只提议（`folder_intake.push._mrerp_window`：票上记 B / L0 / `mrerp,first_month_over`，冻结日期 / 单号 / 对方税号 / 合计的提议，去向抄到票上，待处理列「待推送」）。
+- Q3：**不改** `workflow.py` 的 source（改了会让 `completion.py` 那段从没跑过的 LINE 成功通知开始建消息，属另一类行为变化）；网页与 LINE 同是只提议，扫描不必区分。已记进共享「已知问题与结论.md」，另列后续项。
+- Q4：T1 / T4 由主会话拿给用户看，**答复前文案不动**；T5（模型提示）已改，并核对「there is no tool or setting to change it」仍成立：档位只在回读处理完（`on_readback`）与写入核不上（`on_mismatch`）两条钩子路径上写，`Cowork Company Automation` 原生读写由 `companies.access.deny / deny_query` 全拒，没有改档位的接口或工具。
+- Q5：排在第二车之后合，合入前变基。
+
+### 上线当天哪些存量任务会从「照推」变成「只提议」（名单口径）
+
+部署后第一次跑定时任务起，按下面口径（只读，部署当天 `D` 为曼谷日期）查出的任务，其 Express A 类在 L0 公司（及所有 MR.ERP）从照推变成只提议：
+
+```sql
+SELECT r.name, r.title, r.workspace, r.connection, c.adapter, r.company, r.account_set_key, r.creation
+FROM `tabCowork Folder Intake Rule` r JOIN `tabCowork ERP Connection` c ON c.name = r.connection
+WHERE r.enabled = 1 AND r.creation < DATE_SUB(%(D)s, INTERVAL 1 MONTH)
+ORDER BY r.creation LIMIT 500;
+```
+
+- Express 任务：其中公司档位是 L1 / L2 的（`Cowork Company Automation.tier`，线上目前没有行）A 类照旧推；其余（L0、没建主档）改只提议。
+- MR.ERP 任务：名单里的全部改只提议。
+- 建立不到一个月的任务，到各自「建立日 + 1 个月」那天起改只提议。
+- 线上真实租户目前没有任务；测试站 9 条启用的（主会话 12-15 数）按此口径部署前再查一次。
+
+### 改动（按判定共用一处）
+
+| 文件 | 改了什么 |
+|---|---|
+| `push/automation/rules.py` | `action`：upload / line 一律 `(propose, human_only)`；定时任务 L0 的 A 类只在 `first_month` 且基线 new / ok 时推，期满 `first_month_over`；新增 `plus_month` / `first_month` |
+| `push/application/assess.py`、`service.assess` | 多收 `task_since`，按今天（`clock.today`）算 `first_month` 交给 `rules.action` |
+| `push/automation/sweep.py` | 删掉 `_push` / `push_key` / `has_writer`：只判、记提议；万一判出 push 也只当提议（`human_only`） |
+| `push/native/service.py` | 领单：冻结 trigger 是 upload / line 的自动推一律撤成提议（`_automation_human_only`，先于指纹重核） |
+| `folder_intake/push.py` | `_judge` 传任务建立日；MR.ERP 走 `_mrerp_window`；`task_started` 给待处理用；`source_rules` 多取 `creation` |
+| `assistant/pending_api.py` | 接着判定时任务的票带 `task_since` |
+| `companies/automation_rules.py` | 基线只在头一个月里用（文档） |
+| `assistant/company_tools.py` | T5 模型提示 |
+| `scripts/da-replay.py` | 回放按新口径（任务首月按这家第一张单的录入日） |
+| `hooks.py` | cron 注释 |
+
+剩余风险：没建公司主档的账套写入核不上时降不了档（没有档位行），头一个月里仍照推到期满——比原先「永远照推」收窄到一个月。
+领单撤回网页 / LINE 自动推时推送记录原因沿用 `push.automation_changed`（「写入前规则已变，自动推送已撤回」），票上原因码记 `human_only`；线上这种在途记录 0 条，不另加词条。
