@@ -203,7 +203,7 @@ def _grantable(sc=None) -> tuple[str, ...]:
     return tuple((sc or _scope()).allowed.get("roles") or ())
 
 
-def _clean_roles(roles, *, held=()) -> list[str]:
+def _clean_roles(roles, *, held=(), sc=None) -> list[str]:
     """一次保存后对方应有的本产品角色。``held`` 是对方现在的全部角色（新增员工时为空）。
 
     - 功能被关掉的菜单角色（不再可发）原样留着，编辑时不悄悄抹掉（原有口径）；
@@ -217,7 +217,7 @@ def _clean_roles(roles, *, held=()) -> list[str]:
     held = set(held)
     closed = (held & set(menu.roles())) - set(allowed)
     merged, refused = grants.merge({"roles": roles}, {"roles": closed | (held & set(allowed))},
-                                   {"roles": _grantable()})
+                                   {"roles": _grantable(sc)})
     cleaned, refused = merged["roles"], refused["roles"]
     # 越权先判：只勾了自己发不了的岗位时，拒绝的原因是没有权限，不是「没选岗位」。
     if refused:
@@ -231,11 +231,6 @@ def _clean_roles(roles, *, held=()) -> list[str]:
 def member_roles():
     """Membership survives entitlement/POS changes; the assignable catalog does not."""
     return set(rules.FEATURE_ROLES.values()) | set(menu.roles()) | {rules.LINE_ROLE}
-
-
-def _tenant_admin():
-    return frappe.session.user == "Administrator" or bool(
-        set(rules.ADMIN_ROLES) & guard.current_roles())
 
 
 def _within_management_scope(user):
@@ -376,8 +371,9 @@ def add_member(username: str = "", email: str = "", roles=None, password=None, c
             frappe.throw(_(USERNAME_TAKEN).format(username))
     if frappe.db.exists("User", email):
         frappe.throw(_(ALREADY_EXISTS))
-    wanted = _clean_roles(roles)
-    wanted_companies = _clean_companies(companies)
+    sc = _scope()
+    wanted = _clean_roles(roles, sc=sc)
+    wanted_companies = _clean_companies(companies, sc)
     secret = _clean_password(password)
     if frappe.conf.get("pearnly_native_account") and not _identity_configured():
         frappe.throw(_(NOT_PERMITTED), frappe.PermissionError)
@@ -438,8 +434,9 @@ def set_member_roles(email: str, roles=None, companies=None, first_name=None, la
     held_roles = {row.role for row in user.roles}
     # Closed features cannot be newly granted, but editing an existing employee
     # must not silently erase their inactive grants.
-    wanted = _clean_roles(roles, held=held_roles)
-    wanted_companies = _clean_companies(companies) if companies is not None else None
+    sc = _scope()
+    wanted = _clean_roles(roles, held=held_roles, sc=sc)
+    wanted_companies = _clean_companies(companies, sc) if companies is not None else None
     known = set(rules.FEATURE_ROLES.values()) | set(menu.roles()) | {rules.LINE_ROLE}
     # 只动子表、最后自己 save（`ignore_permissions`）：框架的 `add_roles/remove_roles`
     # 会各自 `save()` 一次、且不带 `ignore_permissions`，在租户站点上会被产品自己的
@@ -495,14 +492,14 @@ def set_member_companies(email: str, companies=None) -> dict:
     return {"email": user.name, "companies": sorted(wanted)}
 
 
-def _clean_companies(companies):
+def _clean_companies(companies, sc=None):
     if not isinstance(companies or [], (list, tuple)):
         frappe.throw(_("Invalid value"))
     wanted = sorted({str(name).strip() for name in (companies or []) if str(name).strip()})
     for name in wanted:
         if not frappe.db.exists(COMPANY, {"name": name, "is_active": 1}):
             frappe.throw(_("Not permitted"), frappe.PermissionError)
-    sc = _scope()
+    sc = sc or _scope()
     # 管理员发的公司：必须指定（不能发「不限」）、全在自己的公司里（共用判据的 companies 维）
     if not sc.owner and (not wanted or not set(wanted).issubset(set(sc.allowed.get("companies") or ()))):
         frappe.throw(_(NOT_PERMITTED), frappe.PermissionError)
@@ -510,13 +507,23 @@ def _clean_companies(companies):
 
 
 def _write_companies(user, wanted):
-    for row in frappe.get_all("User Permission", filters={"user": user.name, "allow": COMPANY},
-                              pluck="name"):
-        frappe.delete_doc("User Permission", row, ignore_permissions=True, force=True)
+    # 先补新的、再删多余的：中途不会出现「一条都没有 = 不限」（原生钩子据此拒绝非主账号把人删成不限，`desk.team_policy`）
+    # 先锁这个人的 User 行：同一个人的两次团队页保存排队，不会各读各的再互相删
+    frappe.db.get_value("User", user.name, "name", for_update=True)
+    rows = frappe.get_all("User Permission", filters={"user": user.name, "allow": COMPANY},  # bounded: 一人一家公司一行
+                          fields=["name", "for_value"])
+    have = {row.for_value for row in rows}
     for name in wanted:
-        frappe.get_doc({"doctype": "User Permission", "user": user.name, "allow": COMPANY,
-                        "for_value": name, "apply_to_all_doctypes": 0}).insert(
-            ignore_permissions=True)
+        if name not in have:
+            frappe.get_doc({"doctype": "User Permission", "user": user.name, "allow": COMPANY,
+                            "for_value": name, "apply_to_all_doctypes": 0}).insert(
+                ignore_permissions=True)
+    kept = set()
+    for row in rows:
+        if row.for_value in wanted and row.for_value not in kept:
+            kept.add(row.for_value)
+            continue
+        frappe.delete_doc("User Permission", row.name, ignore_permissions=True, force=True)  # overwrite-ok: 上面已锁这个人的 User 行
     # 用户默认值里那家可能已经被摘掉：跟着改，免得留在"看不见的公司"上。
     from frappe.defaults import get_user_default, set_user_default
     current = get_user_default("company", user.name)
