@@ -15,6 +15,7 @@ import json
 import sys
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -319,6 +320,24 @@ class Documents(Base):
         self.assertEqual((part["status"], part["reason_text"]), ("ready", "intake.delete.partial"))
         none = result({**self.CTX, "done": {"status": "entered", "deleted": 0, "skipped": 2}}, "")
         self.assertEqual((none["status"], none["reason_text"]), ("held", "intake.delete.none"))
+
+    def test_handle_and_edit_offer_only_my_documents_and_export_delete_list_all(self):
+        """用户 12-04 / 主会话 12-15：「处理 / 改票面」会开直写，只列进本人待录的单（同事的单在这两个动作下不出现，服务端再核一次）；
+        导出 / 删除仍列全部。判据 `folder_intake.ownership.keep`（定时任务的单暂不按人分）。"""
+        from pearnly_cowork.folder_intake import ownership
+
+        mine = {"H1", "H3"}
+        with mock.patch.object(ownership, "keep", side_effect=lambda names, user=None: {n for n in names if n in mine}):
+            for action in ("handle", "review"):
+                ctx = {**self.CTX, "answers": {"action": action}}
+                self.assertEqual([row["code"] for row in guide.item_options(ctx, page_length=10)["options"]], ["H1", "H3"])
+                self.assertEqual([row["code"] for row in guide.item_options(ctx, codes=["H1", "H2"])["options"]], ["H1"])
+            for action in ("export", "delete"):
+                ctx = {**self.CTX, "answers": {"action": action}}
+                self.assertEqual(len(guide.item_options(ctx, page_length=10)["options"]), 7)
+            refused = guide.confirm(self.CTX, {"action": "handle", "item": "H2"}, "", None)
+            self.assertEqual(refused["returned"]["item"]["reason"], "pending_refused")
+            self.assertEqual(STATE["started"], [])
 
     def test_the_documents_guide_runs_end_to_end_with_the_same_functions(self):
         name = run.start(SESSION, "documents")["run"]

@@ -323,13 +323,6 @@ class BehaviourTests(unittest.TestCase):
         self.assertEqual(frappe.calls[-1]["or_filters"],
                          [["last_push_status", "=", "manual"], ["last_push_reason", "is", "set"]])
 
-    def test_mine_lists_only_my_uploads(self):
-        """代录可选单（`operator_source.sources`）带 ``mine``：只取本人上传的（用户 12-04）；不带时照旧按录入列表权限。"""
-        tools.list_documents({"push_state": "waiting", "mine": True})
-        self.assertEqual(frappe.calls[-1]["filters"]["owner"], tools.frappe.session.user)
-        tools.list_documents({"push_state": "waiting"})
-        self.assertNotIn("owner", frappe.calls[-1]["filters"])
-
     def test_documents_can_be_found_by_tax_id_or_party(self):
         tools.list_documents({"search": "0107-5650-00620"})
         call = frappe.calls[-1]

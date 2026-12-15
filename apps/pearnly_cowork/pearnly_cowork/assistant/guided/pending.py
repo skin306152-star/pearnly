@@ -127,6 +127,17 @@ def _document_row(row) -> dict:
             "note": " · ".join(str(part) for part in (row.get("total_amount"), str(row.get("invoice_date") or "")[:10]) if part)}
 
 
+def _own_only(ctx, rows) -> list:
+    """「单据」清单里选「处理 / 改票面」（会开写账引导，即直写）：只列进本人待录的单（用户 12-04 / 主会话 12-15：同事没确认的单不进
+    别人的直写；定时任务的单暂不按人分，见 `folder_intake.ownership`）。同事的单在这两个动作下不出现；导出 / 删除仍列全部。"""
+    if _answer(ctx, "action") not in AT:
+        return rows
+    from pearnly_cowork.folder_intake import ownership
+
+    kept = ownership.keep([row["name"] for row in rows])
+    return [row for row in rows if row["name"] in kept]
+
+
 def _document_options(ctx, txt="", start=0, page_length=20, codes=None):
     """单据清单：对话公司、对话月份（按发票日期）里的全部单据，服务端搜索、翻页（`tools.list_documents`，录入列表同一个查询与权限）；
     ``codes``：选过的那几张（按名取回，同一份权限查询，不在对话月份里的不回）。"""
@@ -150,14 +161,14 @@ def _document_options(ctx, txt="", start=0, page_length=20, codes=None):
             pairs = tools._scope_pairs(scope["sets"])
             rows = [row for row in rows
                     if (str(row.get("push_connection") or ""), tools._account_key(row.get("push_account_set"))) in pairs]
-        by = {row["name"]: row for row in rows}
+        by = {row["name"]: row for row in _own_only(ctx, rows)}
         return {"options": [_document_row(by[code]) for code in wanted if code in by], "more": False}
     size = max(1, min(int(page_length or 20), PAGE_MAX))
     with _conversation(ctx):
         found = json.loads(tools.list_documents({"invoice_date_from": month[0], "invoice_date_to": month[1],
                                                  "search": str(txt or "").strip(), "limit": size,
                                                  "offset": max(0, int(start or 0))}))
-    rows = [row for row in found.get("documents") or () if isinstance(row, dict) and row.get("name")]
+    rows = _own_only(ctx, [row for row in found.get("documents") or () if isinstance(row, dict) and row.get("name")])
     following = found.get("next_offset")
     return {"options": [_document_row(row) for row in rows],
             "more": following is not None and int(following) < int(found.get("total") or 0)}
@@ -221,6 +232,11 @@ def confirm(ctx, values, draft, consent) -> dict:
 
     action = values["action"]
     if action in AT:
+        from pearnly_cowork.folder_intake import ownership
+
+        if _business(ctx) == DOCUMENTS and str(values["item"]) not in ownership.keep([str(values["item"])]):
+            # 服务端再核一次（清单里本来就不出同事的单）：同事的单不开写账引导
+            return {"returned": {"item": {"reason": "pending_refused", "text": str(_("Not permitted"))}}}
         return _hand_over(ctx, values["item"], AT[action])
     with _conversation(ctx):
         if action == EXPORT:

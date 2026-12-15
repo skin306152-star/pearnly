@@ -73,6 +73,15 @@ def target(company) -> str:
     return contracts.TARGET_EXPRESS
 
 
+def _mine(rows) -> list:
+    """代录可选单只留进本人待录的（用户 12-04：同事没确认的单不进别人的待录；看全部的人只是能看）：本人上传的，加上文件夹
+    定时任务的（暂不按人分，口径与解除条件见 `folder_intake.ownership`）。翻页仍按清单本身的位置走，筛掉的不补。"""
+    from pearnly_cowork.folder_intake import ownership
+
+    kept = ownership.keep([row.get("name") for row in rows])
+    return [row for row in rows if row.get("name") in kept]
+
+
 def _month(period: str):
     year, month = (int(part) for part in str(period).split("-")[:2])
     return f"{year:04d}-{month:02d}-01", f"{year:04d}-{month:02d}-{calendar.monthrange(year, month)[1]:02d}"
@@ -83,12 +92,11 @@ def sources(company, period, offset, limit) -> dict:
     from pearnly_cowork.companies import rules
 
     first, last = _month(period)
-    # 只取本人上传的（用户 12-04：同事没确认的单不进别人的待录；看全部的人只是能看）
     found = json.loads(tools.list_documents({"company": company, "push_state": "waiting", "invoice_date_from": first,
-                                             "invoice_date_to": last, "limit": limit, "offset": offset, "mine": True}))
+                                             "invoice_date_to": last, "limit": limit, "offset": offset}))
     if found.get("status") == "failed":
         return {"documents": [], "next_offset": None, "failed": found.get("reason")}
-    rows = found.get("documents") or []
+    rows = _mine(found.get("documents") or [])
     # 本人在这家公司的代录任务里放进来、单据日期不在这个月的：也列出、带 other_month（只在第一页补）
     others = _other_month(company, first, last, {row.get("name") for row in rows}) if not int(offset or 0) else []
     rows = rows + others
@@ -130,19 +138,19 @@ def elsewhere(company, period) -> list:
     for window in ({"invoice_date_to": before}, {"invoice_date_from": after}):
         offset = 0
         while seen < ELSEWHERE_MAX:
-            query = {"company": company, "push_state": "waiting", "limit": tools.LIST_MAX, "offset": offset, "mine": True,
-                     **window}
+            query = {"company": company, "push_state": "waiting", "limit": tools.LIST_MAX, "offset": offset, **window}
             found = json.loads(tools.list_documents(query))  # loop-query: 服务端分页，合计到 ELSEWHERE_MAX 张就停
             if found.get("status") == "failed":
                 return []
-            rows = found.get("documents") or []
+            listed = found.get("documents") or []
+            rows = _mine(listed)
             for row in rows:
                 month = str(row.get("invoice_date") or "")[:7]
                 if month:
                     counts[month] = counts.get(month, 0) + 1
-            seen += len(rows)
+            seen += len(listed)
             following = found.get("next_offset")
-            if not rows or following is None or int(following) <= offset:
+            if not listed or following is None or int(following) <= offset:
                 break
             offset = int(following)
     return [{"month": month, "count": counts[month]} for month in sorted(counts, reverse=True)]
