@@ -2188,7 +2188,7 @@ covers = [
 
 [[flow]]
 id = "cowork.intake.submit-wait-masters"
-title = "Cowork 录入编辑页「提交」推向没读过主档的账套：第一下原生提示、不建记录；读回后同一按钮再点推出去，只有一条推送记录、票面不变（12-15 重试闭环）"
+title = "Cowork 录入编辑页「提交」推向对方资料读不到的账套：第一下原生提示、不建记录；读回后同一按钮再点推出去，只有一条推送记录、票面不变（12-15 重试闭环）"
 module = "scripts/flows/cowork_intake_submit_wait_masters.py"
 product = "cowork"
 start = "/desk/pearnly-intake"

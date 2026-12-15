@@ -546,7 +546,7 @@ Cowork 会等的三类：新接的账套、电脑不在线且没读过的账套�
 - 测试租户副本那一层由主会话排在测试机 1 上。
 
 **离线照旧排队、领单时再判**（主会话定 A，`69d9ac857`）：
-- 推送准备（`push.application.service.defer_unread`）：对方资料在读或电脑离线时，对方这一题不问、不等，照旧排队，冻结目标记 ``party_unread``。
+- 推送准备（`push.application.service.defer_unread`）：电脑离线、对方资料没读到时，对方这一题不问、不等，照旧排队，冻结目标记 ``party_unread``。在读（电脑在线）照旧等，读回后当场问。
   直写、代录、LINE 保存、CC 卡、定时任务都经推送准备。读不到 / 要更新照旧等、照实说。
 - 领单（`push.native.service.party_gate`，所有 Express 推送领单的那一处 `lease`）：
   - 读回了、只有一个档或没有 → 照常交，载荷没挂对方码，写入端按税号找；

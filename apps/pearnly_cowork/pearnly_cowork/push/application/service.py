@@ -225,7 +225,7 @@ def prepare(history, connection, request_key, expected_history_version, expected
     deferred = []
     if decision["needed"]:
         masters = connections.ensure_account_masters(loaded.doc.name, target.account_set)
-        # 对方资料还在读 / 电脑离线：对方这一项不在这里等，照旧排队，电脑来领时按读回的主档再判（`defer_unread`）
+        # 电脑离线、对方资料没读到：对方这一项不在这里等，照旧排队，电脑上线来领时按读回的主档再判（`defer_unread`）
         deferred = defer_unread(decision["needed"], masters)
         wait = masters_wait(masters, decision["needed"])
         if wait:
@@ -667,7 +667,7 @@ def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None):
     planned = None if decision["needed"] else _planned(doc, loaded, found, posting_kind, decision, today, trial=trial)
     frappe.db.rollback()  # 只是看：记付款方式的那一笔不在这里落
     masters = account_masters(loaded.doc.name, target.account_set)
-    defer_unread(decision["needed"], masters)  # 同 `prepare`：在读 / 离线时对方这一项不出题、不等，照常能推
+    defer_unread(decision["needed"], masters)  # 同 `prepare`：电脑离线时对方这一项不出题、不等，照常能推
     kinds = {item["kind"] for item in decision["needed"]}
     options = {}
     if "item" in kinds:
@@ -865,11 +865,13 @@ def apply_party(histories, connection, account_set_key, subject, value) -> dict:
 
 
 PARTY_UNREAD = "party_unread"  # 冻结目标里：排队时对方资料还没读到的对方 ``[{direction, tax}]``
-QUEUE_STATES = ("reading", "offline")
+# 只有电脑离线才照旧排队（12-15 主会话：电脑关了就排队）。在读（电脑在线，几秒到几分钟读回）照旧等：网页原地等、CC 卡与 LINE 读回后
+# 自己续上，几个档时当场在那一步问，不推到领单时再转人工
+QUEUE_STATES = ("offline",)
 
 
 def defer_unread(needed, masters) -> list:
-    """对方资料从没读到（对方那一题带 ``unread``），而这份账套的对方资料此刻在读或电脑离线：这一题不问、不等，照旧排队
+    """对方资料从没读到（对方那一题带 ``unread``），而电脑离线（读不了）：这一题不问、不等，照旧排队
     （12-15 主会话：电脑关了就排队），电脑来领时按那时读回的主档判——一个档或没有照常写，几个档转人工要人选
     （`native.service.party_gate`）。就地从 ``needed`` 拿掉这几题，回 ``[{direction, tax}]``；读不到 / 要更新等出不了结果的照旧等。"""
     masters = masters or {}
