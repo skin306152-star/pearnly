@@ -32,12 +32,15 @@
 	/** 每种 ERP 只认主连接（服务端 `records` 标的 `main`：最早建、启用、不挂客户），与电脑登记、LINE、CC 同一条。 */
 	const main_of = (rows, adapter) => (rows || []).find(row => row.adapter === adapter && row.main) || null;
 
-	/** 两条通道的现状：连接记录，外加 Express 池的状态（有没有能写的电脑、在不在线）。 */
-	async function state() {
+	/** 两条通道的现状：连接记录，外加 Express 池的状态（有没有能写的电脑、在不在线）。
+	 *  ``fixed``：`{adapter: 连接名}`，那种 ERP 用这条连接而不是主连接（提交没记账套的票时按票上的连接问，`intake-choices.js` 的
+	 *  `account_only`）；不在列表里就当没有。 */
+	async function state(fixed = null) {
 		const rows = (await p.call(API.connections + "records", {limit: 100})) || [];
 		const connections = {};
 		for (const target of TARGETS) {
-			connections[target.adapter] = main_of(rows, target.adapter);
+			const name = fixed?.[target.adapter];
+			connections[target.adapter] = name ? rows.find(row => row.name === name) || null : main_of(rows, target.adapter);
 		}
 		// 助手在不在线走不要求管理权限的 `online`：只有录入角色的员工也要能选 Express。
 		const express = connections.express;

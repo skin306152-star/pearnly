@@ -12,13 +12,16 @@
  *        选了存货、这份账套又有两个以上合格的存货科目组且没选过：在这里选一次存回账套（用户 2026-09-28），
  *        以后这份账套新建的库存品都挂它；小助手还没读过这份账套时不问，提交前再问（`intake-upload.js`）。
  *   「仅识别」（用户 2026-09-26）：识别后导出复核工作簿、不推送，只选进项 / 销项。
+ * 「只选账套」（`account_only`，12-15）：提交没记账套的票（先仅识别、LINE / CC 传进来没定去向的）时用同一个弹窗、同一份声明问一次
+ *   推往哪：要推往的连接已定就锁住那张卡、不摆；没定才摆 ERP 卡（不含仅识别与自动录入规则）。这批票自己已有的进项 / 销项、
+ *   入账方式不再问（`ACCOUNT_ONLY_SKIP`），其余各排（含以后加的）照常。关掉弹窗 = 这批不推。
  * 这几排是**官方下拉**（用户 2026-09-25：ERP 那种卡片只留给目标系统）。都选好「继续」才可点；
  * 目标系统没就绪之前，后面几排没有选项、也点不动。目标卡片只有一份实现（`choice.js`）。
  */
 (() => {
 	const p = frappe.pearnly;
 
-	p.intake_create = async (t, on_start) => {
+	p.intake_create = async (t, on_start, account_only = null) => {
 		let snapshot = null;
 		let catalog = null;            // 当前目标的两级账套目录（见 `targets.js` 的 `catalog`）
 		let generation = 0;            // 换目标就作废上一次的目录轮询
@@ -28,6 +31,9 @@
 		// 每个目标在入口要选的那一样（旧线上 `line_target_projection.mode_options`）。Express 不再整批选服务 / 存货：
 		// 每一行在复核页或推送前按行定（存货 / 新建存货 / 记费用，11-06 按行选物料，评估 2026-11-06 第 15 节 C7）。
 		const MODE = {mrerp: "payment"};
+		// 「只选账套」时不问的几排：票上已有（识别出的进项 / 销项、按行定的入账方式）。
+		const ACCOUNT_ONLY_SKIP = ["direction", "posting_kind", "payment"];
+		const skipped = name => Boolean(account_only) && ACCOUNT_ONLY_SKIP.includes(name);
 		const options = {
 			direction: () => [{value: "purchase", label: t("intake.dir.purchase")},
 				{value: "sales", label: t("intake.dir.sales")}],
@@ -59,13 +65,15 @@
 			{fieldtype: "Select", fieldname: "payment", label: __("Payment Method"), options: [], hidden: 1,
 				onchange: changed("payment")},
 		];
-		const d = p.dialog(t("intake.action.new"), fields, __("Continue"), async () => {
+		let started = false;
+		const d = p.dialog(account_only ? __("intake.target.accountSet") : t("intake.action.new"), fields, __("Continue"), async () => {
 			if (stock_needed()) {
 				await p.intake_targets.choose_stock_group(snapshot.connections[picked.target], picked.account_set_key,
 					d.get_value("stock_acc_group"));
 			}
 			remember(picked.connection, picked.account_set_key);
 			p.intake_targets.prefetch_account(snapshot?.connections?.[picked.target], picked.account_set_key);
+			started = true;
 			d.hide();
 			on_start({...picked});
 		});
@@ -84,7 +92,7 @@
 		// 「继续」只在该选的都选好时可用；其余情况是真禁用（不是只看着灰）。
 		const paint_primary = () => {
 			sync_stock_group();
-			const ready = gated() && Boolean(picked.direction
+			const ready = gated() && Boolean(account_only ? !recognize_only() && picked.account_set_key : picked.direction
 				&& (recognize_only() || (picked.account_set_key && (!mode() || picked[mode()]))))
 				&& (!stock_needed() || Boolean(d.get_value("stock_acc_group")));
 			if (ready) d.enable_primary_action();
@@ -124,6 +132,10 @@
 		};
 		/** 按当前状态重铺一排下拉：没就绪就清空并禁用；选过的值不在新选项里就清掉。 */
 		const paint = name => {
+			if (skipped(name)) {
+				d.set_df_property(name, "hidden", 1);
+				return;
+			}
 			const ready = gated() && (name !== "year" || Boolean(picked.company));
 			const list = ready ? options[name]() : [];
 			d.set_df_property(name, "options", list);
@@ -156,8 +168,8 @@
 			note_account();
 		};
 		const paint_mode = () => {
-			d.set_df_property("posting_kind", "hidden", mode() !== "posting_kind");
-			d.set_df_property("payment", "hidden", mode() !== "payment");
+			d.set_df_property("posting_kind", "hidden", skipped("posting_kind") || mode() !== "posting_kind");
+			d.set_df_property("payment", "hidden", skipped("payment") || mode() !== "payment");
 			for (const name of ["posting_kind", "payment"]) {
 				if (mode() !== name && picked[name]) set_value(name, null);
 				paint(name);
@@ -233,10 +245,12 @@
 		};
 
 		// 第四张卡片「自动录入规则」（2026-10-07）：不是推送目标，点了关掉弹窗进规则页；规则页脚本没加载时不摆。
-		const folder_card = () => [p.intake_folder_card?.()].filter(Boolean);
+		const folder_card = () => account_only ? [] : [p.intake_folder_card?.()].filter(Boolean);
+		const target_rows = () => p.intake_targets.TARGETS.filter(target =>
+			!account_only || target.adapter !== p.intake_targets.RECOGNIZE_ONLY);
 		const paint_targets = () => {
 			picked.connection = snapshot.connections[picked.target]?.name || null;
-			target_choice.set_items([...p.intake_targets.TARGETS.map(target => ({
+			target_choice.set_items([...target_rows().map(target => ({
 				value: target.adapter,
 				label: target.label,
 				status: p.intake_targets.describe(target.adapter, snapshot),
@@ -244,8 +258,10 @@
 				action: target.action !== "connect" ? null : p.intake_targets.connect_action(target.adapter, snapshot, refresh),
 			})), ...folder_card()]);
 		};
+		// 「只选账套」且票上已有连接：用那一条（不一定是主连接），目录、在线都按它
+		const fixed = account_only?.target && account_only?.connection ? {[account_only.target]: account_only.connection} : null;
 		const refresh = async () => {
-			snapshot = await p.intake_targets.state();
+			snapshot = await p.intake_targets.state(fixed);
 			paint_targets();
 			open_steps();
 			load_catalog();
@@ -257,7 +273,7 @@
 			[p.intake_targets.describe(target.adapter, state), p.intake_targets.ready(target.adapter, state)]);
 		const watch = setInterval(async () => {
 			if (document.hidden || !snapshot) return;
-			const next = await p.intake_targets.state().catch((caughtError) => { globalThis.pearnlyCaught?.(caughtError, "intake-choices"); return (() => null)(caughtError); });
+			const next = await p.intake_targets.state(fixed).catch((caughtError) => { globalThis.pearnlyCaught?.(caughtError, "intake-choices"); return (() => null)(caughtError); });
 			if (!next || same(signature(next), signature(snapshot))) return;
 			const was_ready = gated();
 			snapshot = next;
@@ -284,11 +300,12 @@
 		d.onhide = () => {  // 关掉弹窗就停止目录轮询与助手状态重读
 			generation += 1;
 			clearInterval(watch);
+			if (!started) account_only?.on_close?.();
 		};
 
 		const host = name => d.fields_dict[name]?.$wrapper;
 		const target_choice = p.cowork_choice(host("target"), {
-			items: [...p.intake_targets.TARGETS.map(target => ({value: target.adapter, label: target.label})), ...folder_card()],
+			items: [...target_rows().map(target => ({value: target.adapter, label: target.label})), ...folder_card()],
 			on_change: value => {
 				if (value === "folder") {
 					d.hide();
@@ -307,6 +324,11 @@
 		// 目标系统这一组是卡片，自己带一个标题（下拉那几组的标题由字段标签给）。
 		$("<div class='pearnly-choice-title'>").text(__(t("intake.target.title"))).prependTo(host("target"));
 		target_choice.set_enabled(true);
+		if (account_only?.target) {
+			// 要推往的连接已定：锁住那张卡、不摆（只剩账套等几排）
+			picked.target = account_only.target;
+			host("target").addClass("hidden");
+		}
 		open_steps();
 		await refresh();
 		return d;

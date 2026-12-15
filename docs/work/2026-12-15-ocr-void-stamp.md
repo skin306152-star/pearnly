@@ -140,8 +140,37 @@ base = 识别第三车（r1214car3gold，多页换成 r1214car3gold2）；new = 
 - 用例：`tests/test_cowork_express_account_sets.py::LegacyListAndMissingKey`（换电脑 / 目录搬家 / 重导 / 两种写法无名单都能冻结；
   目录没有程序目录照旧拒；空键在冻结与 MR.ERP 之前拦；网页按连接拦）。两种写法由各台电脑自己的写法写，已有用例
   `test_two_computers_mapping_one_share_as_different_drives_are_one_account_set`、`test_each_computer_writes_with_its_own_spelling`。
-- **仍缺（报主会话待定）**：网页上已有、没记账套的票，网页没有任何地方能选年度和账套（只有新上传弹窗那一轮），提示说的动作在网页上做不到；
-  闭环要在提交时弹一次选年度 / 账套。
+- 闭环（主会话 12-15 定「做」）：编辑页「提交」遇到没记账套的票，当场弹「新建录入」同一个弹窗（`intake-choices.js` 的 `account_only`，
+  同一份字段声明：以后加的格，例如在途的「部门」，自然跟上；这批票已有的进项 / 销项、入账方式不问）。票上记了连接就锁住那条
+  （不一定是主连接，`targets.state(fixed)`）；没记连接时摆 ERP 卡（不含仅识别、自动录入规则）。同一条连接（没定连接的算一组）一次
+  提交只问一次；选完「继续」这一下就推出去，去向由账本投影抄到票上（`push_state.mirror`：推成 / 排队 / 停在要人处理都记，推不成票不变，
+  同 CC 待处理 `choose_account_set`）。关掉弹窗 = 这一组不推、票不变。一批里已记账套的票照旧按票上的推，不受影响。
+  不新增文案（弹窗标题用现有的「账套」）。「仅识别」的票编辑页是「导出」（9-26 口径：识别后导出、不推送），不在此列；它们之后再推走 CC 待处理。
+- `selection_invalid`（没选账套 / 连接类型不对）不再借「目录证据无效」的码，改回「此账套不可用」（`erp.account_set_unavailable`）。
+- 流程用例 `cowork.intake.submit-pick-account`：LINE 传进来只记了连接 / 连接也没记 / 刷新页面后再提交 / 关掉弹窗，四张票。
+
+同类核对（10 个入口各自从哪里取账套键与程序目录）：
+
+| 入口 | 账套键 | 没键时 | 程序目录 | 这次 |
+|---|---|---|---|---|
+| Cowork 网页编辑页「提交」`intake-upload.js` | 票上 push_account_set → 本页新上传那一轮的选择 | 以前：只拦去向记成 ERP 的票，其余空键发出 → 目录证据无效；现在：当场弹窗选 | 池目录（目录快照登记根） | **修** |
+| LINE 保存（含「上次使用」）`card_save.py` | 票上 push_account_set | 停下「请先选择年度和账套」 | 同上 | 不变 |
+| CC 引导卡直写 / 代录 `assistant/tools._submit_one`、`operator_source` | 对话所选账套 / 公司种子 | needs_choice 卡片 | 同上 | 不变 |
+| CC 对话与待处理里人点推送 `pending_api.choose_account_set` | 会计员选的 | 回「待选账套」 | 同上 | 不变 |
+| 文件夹定时任务 `folder_intake/push.py` | 任务规则的账套 | 停下等人 | 同上 | 不变 |
+| 自动推送扫描 `push/automation/sweep.py` | 判定出的账套 | choice_needed | 同上 | 不变 |
+| 领单重核 `push/native/service.py` | 推送记录冻结的 account_key | — | 同上 | 不变 |
+| 读回 `push/native/completion.py` 等 | 推送记录 | — | 电脑自己的写法（可达行） | 不变 |
+| 推送准备（所有入口汇合）`push/application/service.prepare` | 调用方给的 | 以前：Express 目录证据无效、MR.ERP 落默认 6:1；现在：一律「请先选择年度和账套」 | 证据侧以前优先读连接配置里的旧名单，现在只认池目录 | **修** |
+| ERP `express/prepare.py` 及 ERP 各入口 | `target.pick` 按公司与单据日期挑 | 停下：没有账套 / 同期几份在单据上选（用例 `test_cc_conversation_ledger_erp.py`、`test_erp_mrerp_direct.py::test_no_account_set_for_the_date_holds_without_importing`） | 同一行账套的 root | 一致，不改 |
+
+两台电脑写法不同（一台 `S:\…`、一台 `\\服务器\…`）：选的、冻结的都是池里的规范键与登记根，与哪台电脑报的写法无关；领单时
+交给那台电脑它自己的写法（`writable_reach`）。用例：`test_two_computers_mapping_one_share_as_different_drives_are_one_account_set`、
+`test_each_computer_writes_with_its_own_spelling`、`test_2_a_remapped_drive_never_rebinds_a_registration`，本次加的
+`LegacyListAndMissingKey`（换电脑 / 目录搬家 / 重导 / 两种写法无名单都能冻结）。
+
+线上只读（主会话 12-15 跑 `prod-ro-root-mismatch.py`）：三个 Cowork 站连接配置都没有旧名单、不一致 0 本、票上记着这句原因的 0 张——线上没发生过。
+MR.ERP 空键落默认账套是否写进过单：只读脚本 `prod-ro-mrerp-default.py` 交主会话并进下次生产连接。
   - 已单列报主会话。
 
 ### 8.1 真机记录（三星，合并头）

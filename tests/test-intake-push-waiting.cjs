@@ -59,7 +59,7 @@ test('列表：状态仍是黄色「录入中」，悬浮说明是那一句；�
 });
 
 test('详情：在等的票出一行官方蓝色提示行（form-message blue），文字是那一句', () => {
-  const body = upload.slice(upload.indexOf('const show_notice = record =>'), upload.indexOf('const PUSH_TARGETS'));
+  const body = upload.slice(upload.indexOf('const show_notice = record =>'), upload.indexOf('const warehouse_views = new Map();'));
   assert.match(body, /const waiting = p\.intake_push_waiting\(record\);/);
   assert.match(body, /if \(waiting\) \$\("<div class='form-message blue'>"\)\.text\(waiting\)\.appendTo\(wrapper\);/);
   // 不新增词条：这一句只从现成的词条键取
