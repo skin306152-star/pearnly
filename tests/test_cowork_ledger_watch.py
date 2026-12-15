@@ -137,9 +137,11 @@ class MrerpCheckAtUse(unittest.TestCase):
         from unittest import mock
 
         queued = []
+        from pearnly_cowork.connections import mrerp_warm
+
         with mock.patch("pearnly_core.transaction.queue.enqueue_once", lambda method, **kw: queued.append(kw)):
-            self.reader.warm_soon("MR-1", "C1:DB", "owner@example.com")
-            self.reader.warm_soon("MR-1", "C1:DB", "owner@example.com")
+            mrerp_warm.warm_soon("MR-1", "C1:DB", "owner@example.com")
+            mrerp_warm.warm_soon("MR-1", "C1:DB", "owner@example.com")
         self.assertEqual(len(queued), 1)
         self.assertEqual((queued[0]["warm"], queued[0]["manual"]), (True, False))
         self.assertTrue(queued[0]["job_id"].startswith("cowork-mrerp-warm::"))   # 不与人点的那次去重撞在一起

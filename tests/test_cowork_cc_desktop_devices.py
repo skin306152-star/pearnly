@@ -436,11 +436,16 @@ def _install_connections(frappe):
                                        "express_root"))
     reports.MAPPING_KEYS = frozenset(("revenue_acc", "ar_acc", "vat_output_acc", "fallback_acc", "ap_acc",
                                       "vat_input_acc"))
+    # 账套盯守（12-15）在 `test_cowork_ledger_watch` 里测；这里心跳只要它不带名单
+    ledger_watch = types.ModuleType("pearnly_cowork.connections.ledger_watch")
+    ledger_watch.heartbeat_step = lambda *args, **kwargs: None
     connections.pool, connections.member, connections.reports = pool, member, reports
+    connections.ledger_watch = ledger_watch
     sys.modules.update({"pearnly_cowork.connections": connections, "pearnly_cowork.connections.access": access,
                         "pearnly_cowork.connections.model": model, "pearnly_cowork.connections.service": service,
                         "pearnly_cowork.connections.pool": pool, "pearnly_cowork.connections.member": member,
-                        "pearnly_cowork.connections.reports": reports})
+                        "pearnly_cowork.connections.reports": reports,
+                        "pearnly_cowork.connections.ledger_watch": ledger_watch})
     return access
 
 
