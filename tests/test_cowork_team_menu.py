@@ -14,7 +14,8 @@ class MenuCatalogTest(unittest.TestCase):
     def test_order_and_groups_follow_catalog(self):
         self.assertEqual(menu.offered({"intake", "recon", "stocktake"}, self.ALL), (
             "Cowork Intake", "Cowork Bank Reconciliation", "Cowork Income Reconciliation",
-            "Cowork VAT Check", "Cowork Stocktake", "Cowork Work", "Cowork Profile", "Cowork LINE"))
+            # 「团队管理」（用户 12-15 三层）在用户菜单组里，排在个人信息后、LINE 前（同 ERP）
+            "Cowork VAT Check", "Cowork Stocktake", "Cowork Work", "Cowork Profile", "Cowork Team", "Cowork LINE"))
 
     def test_three_reconciliations_are_separate_roles(self):
         # 用户 2026-09-27：对账中心拆成银行 / 收入 / 销项税核查三项，可单独勾选，各进各的页面。

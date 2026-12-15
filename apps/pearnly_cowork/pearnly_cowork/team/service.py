@@ -212,8 +212,8 @@ def list_members(sc=None) -> list:
         user = users[email]
         held = roles.get(email, set())
         admin = bool(held & set(ADMIN_ROLES))
-        linked = policy._connections(email, rows)
-        within = _manageable_by(email, held, linked, sc)
+        linked = policy._connections(email, rows)  # loop-query: 传入循环外一次取好的 rows，不查库
+        within = _manageable_by(email, held, linked, sc)  # loop-query: 传入循环外算好的范围 sc，不查库
         if not within and not ((admin and sc.owner) or email == frappe.session.user):
             continue
         members.append({
