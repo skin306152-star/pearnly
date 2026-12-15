@@ -24,6 +24,7 @@ from pearnly_cowork.companies import exceptions, identity, pending, service
 from pearnly_cowork.folder_intake import agent
 from pearnly_cowork.folder_intake import readers as folder_readers
 from pearnly_cowork.folder_intake.access import RULE
+from pearnly_cowork.push.automation import rules as tier_rules
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
 
 HISTORY = pending.HISTORY
@@ -120,7 +121,7 @@ def _tasks(covering, company="") -> dict | None:
         return {}
     rows = frappe.get_all(RULE, filters={"connection": ["in", usable]},
                           fields=["name", "title", "enabled", "connection", "reader", "reader_device", "account_set_key",
-                                  "company", "company_branch"],
+                                  "company", "company_branch", "creation"],
                           order_by="creation asc", ignore_permissions=True, limit_page_length=0)
     states = service._cache().setdefault("agents", {})
     out = {}
@@ -134,7 +135,7 @@ def _tasks(covering, company="") -> dict | None:
             states[reader] = folder_readers.state(*folder_readers.of(row))
         health = (states[reader].get("health") or {}).get(row.name) if agent.fresh(states[reader]) else None
         out[row.name] = {"title": row.title or "", "enabled": bool(row.enabled),
-                         "missing": bool(row.enabled and health in FOLDER_MISSING)}
+                         "missing": bool(row.enabled and health in FOLDER_MISSING), "created": row.creation}
     return out
 
 
@@ -410,22 +411,40 @@ def month(company, period, limit=None) -> dict:
     entry["auto"] = counted["auto"]
 
     items = exceptions.ordered(intake_items + entry_items + verify_items + tax_items)
-    return {"company": row.name, "period": period, "ended": ended, "automation": _automation(row),
+    return {"company": row.name, "period": period, "ended": ended, "automation": _automation(row, tasks),
             "generated_at": service.when(str(frappe.utils.now_datetime())), "truncated": truncated,
             "stages": {"intake": intake, "entry": entry, "verify": verify, "tax": tax},
             "exceptions": {"items": items[:limit], "total": len(items), "counts": exceptions.tally(items),
                            "severities": exceptions.severities(items)}}
 
 
-def _automation(row):
-    """这家的自动推送档位（数字会计员第 3 期第 11、12 条）：``{tier, since, reason}``；只有 Express 公司有，其余 None。
-    读权限同台账（统计另由 CC 看，`automation.view`）。"""
+def _automation(row, tasks=None):
+    """这家的自动推送档位（数字会计员第 3 期第 11、12 条）：``{tier, since, reason, first_month}``；只有 Express 公司有，其余 None。
+    ``first_month``：L0、没降过档的这家有启用着的定时任务还在头一个月（任务建立日起一个日历月，A 类照推，`rules.first_month`，
+    用户 12-15）；``tasks`` 是 `_tasks` 的结果（没有录入权限为 None，不算）。读权限同台账（统计另由 CC 看，`automation.view`）。"""
     if row.adapter != "express":
         return None
     from pearnly_cowork.companies import automation
 
     found = automation.view(row.name)
-    return {key: found[key] for key in ("tier", "since", "reason")}
+    out = {key: found[key] for key in ("tier", "since", "reason")}
+    out["first_month"] = bool(found["tier"] == tier_rules.L0 and tasks and _first_month(row.name, tasks))
+    return out
+
+
+def _first_month(company, tasks) -> bool:
+    """这家有启用着的定时任务还在头一个月，且照推不被基线挡下（降过档 / 核不上 / 被改超线的不算，同推送侧
+    `automation.tier_for_push` 的 ``baseline``）。"""
+    from pearnly_cowork.companies import automation, automation_rules
+    from pearnly_cowork.push.automation import clock
+
+    today = clock.today()
+    if not any(task["enabled"] and tier_rules.first_month(task.get("created"), today) for task in tasks.values()):
+        return False
+    state = automation.state(company)
+    since = frappe.utils.get_datetime(state["since"]).date() if state["since"] else None
+    return automation_rules.baseline(state["tier"], since, state["periods"], state["reason"]) in (
+        tier_rules.BASELINE_NEW, tier_rules.BASELINE_OK)
 
 
 __all__ = ["LEDGER_MAX", "bounds", "month"]

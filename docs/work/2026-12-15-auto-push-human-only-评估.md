@@ -104,7 +104,7 @@
 | T1 | CC「本月」卡这一行的标题（`month-ledger.tsx:217`） | `co.ledger.automation` | 自动推送 / Auto push / ส่งอัตโนมัติ / 自動送信 | 定时任务自动推送 / Scheduled task auto push / ส่งอัตโนมัติจากงานตามกำหนดเวลา / 定期タスクの自動送信（「定时任务」四语沿用现有 `cowork.folder.title`） |
 | T2 | 同一行右侧档位名（`automationSummary`） | `co.ledger.tier.L0` | 只提议 / Propose only / เสนอเท่านั้น / 提案のみ | 不变（改 T1 后语义正确）；期内另显 T4 |
 | T3 | 同上 | `co.ledger.tier.L1` / `L2` | 按规则 / By rules / ตามกฎ / ルールどおり；整月 / Whole month / ทั้งเดือน / 月全体 | 不变（标题限定到定时任务后语义正确） |
-| T4 | 同上，新增（不是改已有）：L0 且这家有任务在头一个月内 | `co.ledger.tier.first_month`（新） | — | 首月照推 / First month: pushed / เดือนแรก: ส่งเลย / 初月は送信（新增文案，按规则可不问；放在这里一起给用户看） |
+| T4 | 同上，新增（不是改已有）：L0 且这家有任务在头一个月内 | `co.ledger.tier.first_month`（新） | — | 首月照推 / First month: pushed / เดือนแรก: ส่งอัตโนมัติ / 初月は送信（新增文案，按规则可不问；放在这里一起给用户看） |
 | T5 | CC 模型提示（不是界面文案，模型读的英文说明，`company_tools.py:43`） | — | "L0 propose only, L1 by rules, L2 whole month" | 补一句「只管定时任务；网页上传和 LINE 永远等人点；定时任务头一个月 A 类照推」 |
 
 - 另一种做法（不改 T1）：维持「自动推送」，把 T2 改成「只提议（定时任务首月除外）」——文案变长、不合「只写必需的字」，不建议。

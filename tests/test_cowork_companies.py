@@ -14,7 +14,7 @@ import re
 import sys
 import types
 import unittest
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -3712,7 +3712,8 @@ class AutomationLedgerTests(unittest.TestCase):
         found = ledger.month(self.company, "2026-09")
         entry = found["stages"]["entry"]
         self.assertEqual((entry["pushed"], entry["auto"], entry["waiting"], entry["not_pushed"]), (4, 2, 1, 2))
-        self.assertEqual(found["automation"], {"tier": "L1", "since": "2026-09-01T03:00:00Z", "reason": "readback"})
+        self.assertEqual(found["automation"], {"tier": "L1", "since": "2026-09-01T03:00:00Z", "reason": "readback",
+                                               "first_month": False})
         by_code = {}
         for item in found["exceptions"]["items"]:
             by_code.setdefault(item["code"], []).append(item)
@@ -3727,6 +3728,30 @@ class AutomationLedgerTests(unittest.TestCase):
 
     def test_an_mr_erp_company_has_no_tier(self):
         self.assertIsNone(ledger._automation(Row(name="X", adapter="mrerp")))
+
+    def test_first_month_shows_only_at_l0_with_an_enabled_task_in_its_first_month_and_no_drop(self):
+        """用户 12-15「首月照推」：L0、这家有启用着的定时任务还在建立日起一个日历月内、照推没被基线挡下（降过档 / 核不上）才标；
+        没有录入权限（``tasks`` 为 None）不标。"""
+        automation = importlib.import_module("pearnly_cowork.companies.automation")
+        clock = importlib.import_module("pearnly_cowork.push.automation.clock")
+        state = {"tier": "L0", "since": None, "reason": "", "readback": "", "periods": {}, "history": []}
+        row = Row(name="CO1", adapter="express")
+        fresh = {"T1": {"title": "t", "enabled": True, "missing": False, "created": datetime(2026, 12, 1, 9, 0)}}
+
+        def run(tasks, tier="L0", found=state, today=date(2026, 12, 15)):
+            with mock.patch.object(automation, "view", return_value={"tier": tier, "since": "", "reason": ""}), \
+                    mock.patch.object(automation, "state", return_value=found), \
+                    mock.patch.object(clock, "today", return_value=today):
+                return ledger._automation(row, tasks)["first_month"]
+
+        self.assertTrue(run(fresh))
+        self.assertFalse(run(fresh, today=date(2027, 1, 1)))  # 满一个月
+        self.assertFalse(run({"T1": {**fresh["T1"], "enabled": False}}))  # 停用的任务不推
+        self.assertFalse(run(fresh, tier="L1"))  # L1 本来就推 A，显示「按规则」
+        self.assertFalse(run(None))
+        self.assertFalse(run({}))
+        dropped = {**state, "since": "2026-12-05 00:00:00", "reason": "written_mismatch"}
+        self.assertFalse(run(fresh, found=dropped))  # 核不上降过档：头一个月里也只提议
 
 
 # ---------------- 公司规则（数字会计员第 2 期统一客户规则） ----------------

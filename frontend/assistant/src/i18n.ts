@@ -790,9 +790,9 @@ const COMPANY = {
       readbackText: (label: string, period: string) => `Check the Express readback for ${label}, ${period}`,
       duplicateText: (list: string) => `Check these documents with the same number: ${list}`,
       sameNumber: (no: string, n: number) => `${no} · ${n} documents`,
-      // 自动推送（数字会计员第 3 期第 12、14 条）：档位名（产品用词）、降过档时的短原因、录账段里自动推的张数
-      automation: "Auto push",
-      tier: { L0: "Propose only", L1: "By rules", L2: "Whole month" } as Record<string, string>,
+      // 自动推送（数字会计员第 3 期第 12、14 条）：档位名（产品用词，只管定时任务，用户 12-15）、定时任务头一个月照推、降过档时的短原因、录账段里自动推的张数
+      automation: "Scheduled task auto push",
+      tier: { L0: "Propose only", L1: "By rules", L2: "Whole month", first_month: "First month: pushed" } as Record<string, string>,
       dropped: { written_mismatch: "Write mismatch", changed: "Changed after push" } as Record<string, string>,
       auto: (n: number) => ` (${n} auto)`,
     },
@@ -876,9 +876,9 @@ const COMPANY = {
       readbackText: (label: string, period: string) => `核对 ${label} ${period} 的 Express 回读`,
       duplicateText: (list: string) => `核对这几张同号单据：${list}`,
       sameNumber: (no: string, n: number) => `${no} · ${n} 张`,
-      // 自动推送（数字会计员第 3 期第 12、14 条）：档位名（产品用词）、降过档时的短原因、录账段里自动推的张数
-      automation: "自动推送",
-      tier: { L0: "只提议", L1: "按规则", L2: "整月" } as Record<string, string>,
+      // 自动推送（数字会计员第 3 期第 12、14 条）：档位名（产品用词，只管定时任务，用户 12-15）、定时任务头一个月照推、降过档时的短原因、录账段里自动推的张数
+      automation: "定时任务自动推送",
+      tier: { L0: "只提议", L1: "按规则", L2: "整月", first_month: "首月照推" } as Record<string, string>,
       dropped: { written_mismatch: "核不上", changed: "被改" } as Record<string, string>,
       auto: (n: number) => `（自动 ${n}）`,
     },
@@ -961,9 +961,9 @@ const COMPANY = {
       readbackText: (label: string, period: string) => `ตรวจผลอ่านกลับจาก Express ของ ${label} งวด ${period}`,
       duplicateText: (list: string) => `ตรวจเอกสารเลขที่ซ้ำเหล่านี้: ${list}`,
       sameNumber: (no: string, n: number) => `${no} · ${n} ฉบับ`,
-      // 自动推送（数字会计员第 3 期第 12、14 条）：档位名（产品用词）、降过档时的短原因、录账段里自动推的张数
-      automation: "ส่งอัตโนมัติ",
-      tier: { L0: "เสนอเท่านั้น", L1: "ตามกฎ", L2: "ทั้งเดือน" } as Record<string, string>,
+      // 自动推送（数字会计员第 3 期第 12、14 条）：档位名（产品用词，只管定时任务，用户 12-15）、定时任务头一个月照推、降过档时的短原因、录账段里自动推的张数
+      automation: "ส่งอัตโนมัติจากงานตามกำหนดเวลา",
+      tier: { L0: "เสนอเท่านั้น", L1: "ตามกฎ", L2: "ทั้งเดือน", first_month: "เดือนแรก: ส่งอัตโนมัติ" } as Record<string, string>,
       dropped: { written_mismatch: "บันทึกไม่ตรง", changed: "ถูกแก้ไขหลังส่ง" } as Record<string, string>,
       auto: (n: number) => ` (อัตโนมัติ ${n})`,
     },
@@ -1042,8 +1042,8 @@ const COMPANY = {
       readbackText: (label: string, period: string) => `${label} ${period} の Express 読み戻しを照合してください`,
       duplicateText: (list: string) => `番号が同じこれらの伝票を照合してください：${list}`,
       sameNumber: (no: string, n: number) => `${no} · ${n} 件`,
-      automation: "自動送信",
-      tier: { L0: "提案のみ", L1: "ルールどおり", L2: "月全体" } as Record<string, string>,
+      automation: "定期タスクの自動送信",
+      tier: { L0: "提案のみ", L1: "ルールどおり", L2: "月全体", first_month: "初月は送信" } as Record<string, string>,
       dropped: { written_mismatch: "照合不一致", changed: "変更あり" } as Record<string, string>,
       auto: (n: number) => `（自動 ${n}）`,
     },

@@ -69,7 +69,7 @@ export type MonthException = {
 
 /** 这家的自动推送档位（数字会计员第 3 期）：L0 只提议 / L1 按规则 / L2 整月；reason 是最近一次升降的原因码。
  *  不是 Express 公司为 null，旧服务端没有。 */
-export type Automation = { tier: string; since?: string; reason?: string };
+export type Automation = { tier: string; since?: string; reason?: string; first_month?: boolean };
 
 export type Month = {
   company: string; period: string; ended: boolean; generated_at?: string; truncated?: boolean;

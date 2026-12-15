@@ -59,11 +59,12 @@ class LedgerSourceTests(unittest.TestCase):
                          "automation", "tier", "dropped", "auto"} <= sets["en"])
         for lang in ("en", "zh", "th"):
             ledger = block(block(company, f"  {lang}: {{"), "    ledger: {")
-            self.assertEqual(keys(block(ledger, "tier: {")), {"L0", "L1", "L2"}, lang)
+            self.assertEqual(keys(block(ledger, "tier: {")), {"L0", "L1", "L2", "first_month"}, lang)
             self.assertEqual(keys(block(ledger, "dropped: {")), {"written_mismatch", "changed"}, lang)
-        # 第 3 期产品用词（点验时给用户看）：自动推送、三个档名、三个码名；没有「全部推送」（用户 10-19 定）
+        # 第 3 期产品用词（点验时给用户看）：定时任务自动推送（用户 12-15 改：档位只管定时任务）、三个档名与「首月照推」、三个码名；
+        # 没有「全部推送」（用户 10-19 定）
         self.assertNotIn("pushAll", i18n)
-        for words in ('automation: "自动推送"', 'tier: { L0: "只提议", L1: "按规则", L2: "整月" }',
+        for words in ('automation: "定时任务自动推送"', 'tier: { L0: "只提议", L1: "按规则", L2: "整月", first_month: "首月照推" }',
                       'cc_proposal: "待推送"', 'cc_judged: "CC 判断推送"', 'written_mismatch: "写入与预期不符"',
                       'dropped: { written_mismatch: "核不上", changed: "被改" }'):
             self.assertIn(words, i18n)
@@ -216,7 +217,7 @@ const late = { stages: { ...month.stages, tax: { ...month.stages.tax, deadlines:
 assert.equal(stageSummary("tax", late), "");
 assert.equal(dayShort("2026-10-23"), "Oct 23");
 // 卡头下一行是自动推送的档位（第 3 期），再是四段
-assert.ok(text(page).slice(0, 14).join("|").startsWith("Auto push|Propose only|Intake|9 documents|Entry|2/7 entered · 2 recognized only|Verify|Read back"));
+assert.ok(text(page).slice(0, 14).join("|").startsWith("Scheduled task auto push|Propose only|Intake|9 documents|Entry|2/7 entered · 2 recognized only|Verify|Read back"));
 // 截止日：只有 ภ.พ.30 → 它；有 ภ.ง.ด. 草稿 → 更早的 ภ.ง.ด.；过了的跳过；都过了不写截止日（也不说逾期，测试窗口第 3 轮）
 const tax = month.stages.tax;
 assert.equal(taxDue(tax, "2026-10-10"), "2026-10-23");
@@ -391,7 +392,7 @@ assert.equal("MonthSection" in ledger, false);
     def test_thai_and_chinese_words(self):
         self.run_page(r"""
 const zh = text(html(month));
-assert.deepEqual([zh[0], zh[1]], ["自动推送", "只提议"]);
+assert.deepEqual([zh[0], zh[1]], ["定时任务自动推送", "只提议"]);
 assert.deepEqual([zh[2], zh[4], zh[6], zh[8]], ["收单", "录账", "核对", "报税"]);
 assert.equal(zh[3], "9 张");
 assert.equal(zh[5], "已录 2/7 · 仅识别 2");
@@ -402,7 +403,7 @@ assert.ok(zh.includes("待选择") && zh.includes("Express 中找不到"));
 """, lang="zh")
         self.run_page(r"""
 const th = text(html(month));
-assert.deepEqual([th[0], th[1]], ["ส่งอัตโนมัติ", "เสนอเท่านั้น"]);
+assert.deepEqual([th[0], th[1]], ["ส่งอัตโนมัติจากงานตามกำหนดเวลา", "เสนอเท่านั้น"]);
 assert.deepEqual([th[2], th[4], th[6], th[8]], ["รับเอกสาร", "บันทึกบัญชี", "ตรวจสอบ", "ภาษี"]);
 assert.ok(th.includes("ต้องเลือก"));
 assert.ok(th.includes("1 ฉบับ"));
@@ -423,11 +424,15 @@ class AutomationUiTests(unittest.TestCase):
         self.run_page(r"""
 import { automationSummary } from "@/components/month-ledger";
 const line = (m: any) => [...html(m).matchAll(/data-slot="cc-month-automation" data-tier="(\w+)">([\s\S]*?)<\/div>/g)].map((x) => [x[1], text(x[2]).join(" · ")]);
-assert.deepEqual(line(month), [["L0", "Auto push · Propose only"]]);
-assert.deepEqual(line(withTier("L1", "readback")), [["L1", "Auto push · By rules"]]);          // 升档的原因不写
-assert.deepEqual(line(withTier("L0", "written_mismatch")), [["L0", "Auto push · Propose only · Write mismatch"]]);
-assert.deepEqual(line(withTier("L0", "changed")), [["L0", "Auto push · Propose only · Changed after push"]]);
+assert.deepEqual(line(month), [["L0", "Scheduled task auto push · Propose only"]]);
+assert.deepEqual(line(withTier("L1", "readback")), [["L1", "Scheduled task auto push · By rules"]]);          // 升档的原因不写
+assert.deepEqual(line(withTier("L0", "written_mismatch")), [["L0", "Scheduled task auto push · Propose only · Write mismatch"]]);
+assert.deepEqual(line(withTier("L0", "changed")), [["L0", "Scheduled task auto push · Propose only · Changed after push"]]);
 assert.equal(automationSummary({ tier: "L2" }), "Whole month");
+// 定时任务还在头一个月（用户 12-15）：L0 显示「首月照推」，档位仍是 L0
+assert.equal(automationSummary({ tier: "L0", first_month: true }), "First month: pushed");
+assert.deepEqual(line({ ...month, automation: { tier: "L0", first_month: true } }), [["L0", "Scheduled task auto push · First month: pushed"]]);
+assert.equal(automationSummary({ tier: "L0", first_month: false }), "Propose only");
 assert.deepEqual(line({ ...month, automation: null }), []);   // 不是 Express 公司
 assert.deepEqual(line({ ...month, automation: undefined }), []);  // 旧服务端
 const auto = { ...month, stages: { ...month.stages, entry: { ...month.stages.entry, auto: 1 } } };
@@ -437,13 +442,13 @@ assert.equal(stageSummary("entry", month), "2/7 entered · 2 recognized only");
         self.run_page(r"""
 const auto = { ...withTier("L1", "readback"), stages: { ...month.stages, entry: { ...month.stages.entry, auto: 1 } } };
 const zh = text(html(auto));
-assert.deepEqual(zh.slice(0, 2), ["自动推送", "按规则"]);
+assert.deepEqual(zh.slice(0, 2), ["定时任务自动推送", "按规则"]);
 assert.equal(zh[5], "已录 2/7（自动 1） · 仅识别 2");
-assert.deepEqual(text(html(withTier("L0", "written_mismatch"))).slice(0, 2), ["自动推送", "只提议 · 核不上"]);
+assert.deepEqual(text(html(withTier("L0", "written_mismatch"))).slice(0, 2), ["定时任务自动推送", "只提议 · 核不上"]);
 assert.ok(text(html(withItems([proposalItem, judged, mismatch]))).join("|").includes("待推送"));
 """, lang="zh")
         self.run_page(r"""
-assert.deepEqual(text(html(withTier("L2", ""))).slice(0, 2), ["ส่งอัตโนมัติ", "ทั้งเดือน"]);
+assert.deepEqual(text(html(withTier("L2", ""))).slice(0, 2), ["ส่งอัตโนมัติจากงานตามกำหนดเวลา", "ทั้งเดือน"]);
 """, lang="th")
 
     def test_a_proposal_row_opens_before_it_can_be_pushed_and_there_is_no_push_all(self):

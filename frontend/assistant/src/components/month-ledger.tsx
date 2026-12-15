@@ -116,10 +116,11 @@ export function monthSummary(month: Month): string {
   return `${co.ledger.stage[at]} · ${co.ledger.state[state] ?? state}`;
 }
 
-/** 自动推送一行的右侧：档位名，降过档时跟短原因（「只提议 · 核不上」）。 */
+/** 自动推送一行的右侧：档位名（L0 有定时任务还在头一个月时是「首月照推」），降过档时跟短原因（「只提议 · 核不上」）。 */
 export function automationSummary(automation: Automation): string {
   const reason = droppedReason(automation);
-  return [co.ledger.tier[automation.tier] ?? automation.tier, reason ? co.ledger.dropped[reason] : ""].filter(Boolean).join(" · ");
+  const tier = automation.first_month ? "first_month" : automation.tier;
+  return [co.ledger.tier[tier] ?? automation.tier, reason ? co.ledger.dropped[reason] : ""].filter(Boolean).join(" · ");
 }
 
 /** 码名（认不出的码用服务端的原因文字，再没有写码本身）。 */
