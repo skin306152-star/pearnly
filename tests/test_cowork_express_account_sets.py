@@ -18,6 +18,7 @@ import pathlib
 import sys
 import types
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -475,6 +476,28 @@ class Facts(Base):
                                         routine=True, now=NOW + timedelta(minutes=5)))
         self.assertTrue(pool.put_facts(self.doc, r"S:\X\B", {"reported_accounts": [{"code": "1"}]}, device="CCD-A",
                                        routine=True, now=NOW + timedelta(minutes=11)))
+
+    def test_over_the_size_limit_the_longest_unread_go_with_a_log_line(self):
+        # 12-15 主会话定 B：每条连接合计体积上限，超出按最久没读清、被未了结推送引用的与刚写的不清、每次记一条日志
+        logged = []
+        rows = {"reported_accounts": [{"code": "1100", "name": "x" * 400}]}
+        size = len(json.dumps(rows, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode())
+        with mock.patch.object(pool, "FACTS_BYTES_PER_CONNECTION", size * 3), \
+                mock.patch.object(pool.frappe, "log_error", lambda **kw: logged.append(kw), create=True):
+            for i in range(3):
+                pool.put_facts(self.doc, rf"S:\X\Z{i}", rows, device="CCD-A", routine=False,
+                               now=NOW + timedelta(minutes=i), protected=lambda: {r"s:\x\z0"})
+            self.assertEqual(logged, [])                                   # 正好 3 份：不超
+            self.assertEqual({r.body_bytes for r in DB.rows(pool.FACTS)}, {size})
+            pool.put_facts(self.doc, r"S:\X\Z3", rows, device="CCD-A", routine=False, now=NOW + timedelta(minutes=3),
+                           protected=lambda: {r"s:\x\z0"})
+        keys = {r.account_key for r in DB.rows(pool.FACTS)}
+        # 最久没读的 z0 被未了结推送引用：不清；清下一个最久没读的 z1；刚写的 z3 留
+        self.assertEqual(keys, {r"s:\x\z0", r"s:\x\z2", r"s:\x\z3"})
+        self.assertEqual(len(logged), 1)
+        self.assertIn("cleared=1", logged[0]["message"])
+        self.assertIn(f"cleared_bytes={size}", logged[0]["message"])
+        self.assertIsNone(pool.facts("CONN", r"S:\X\Z1"))                # 再用到时按没读过请电脑读
 
     def test_new_stock_masters_are_added_to_the_account_sets_facts(self):
         self.a.report(body(row(r"S:\X\B", r"S:\X", uid="u1"), selected=r"S:\X\B",

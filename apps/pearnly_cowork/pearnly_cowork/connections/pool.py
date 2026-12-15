@@ -37,6 +37,11 @@ OK, PENDING_IDENTITY, STALE = "ok", "pending_identity", "stale"
 # 存储——单份有上报侧的上限（科目 ≤3000、商品 / 客户 / 供应商各 ≤20000，`report_rules`；一份 ≤16MB，:func:`put_facts`），按主键读写，
 # 份数多少不影响单次推送。180 天：盖住半年后回头补录上一年度账；更久没读的多半是不再用的旧年度或已删的账套。
 FACTS_IDLE = timedelta(days=180)
+# 每条连接账套资料合计的体积上限（12-15 主会话定，保护生产数据库与每日异地备份）：2 GB。算式：一本常见中小账（科目 400、客户 1000、供应商 500、
+# 商品 1000）存下来约 0.5 MB，500 本约 0.26 GB——上限是它的约 8 倍；一本大账（3000 / 5000 / 3000 / 10000）约 3.7 MB，全是大账也装得下约 540 本
+# （估算见 docs/work/2026-12-15-push-dead-ends-评估.md）。超出时按最久没读清理（被未了结推送记录引用的、刚写的不清），每次清理记一条日志；
+# 清掉的账套再用到时按「没读过」请电脑读，电脑离线时照常排队。
+FACTS_BYTES_PER_CONNECTION = 2 * 1024 ** 3
 # 待认定的退出条件（方案 2.4 第 5 条）：够得到那份旧登记的电脑都 7 天没报到（或被移除）就不再等
 PENDING_EXIT = timedelta(days=7)
 # 名单没变的心跳只报「没变」：可达行的报到时间隔一天才补记一次，不为它每分钟写库
@@ -78,7 +83,7 @@ Q_ANY_REACH = f"SELECT name FROM `tab{REACH}` WHERE connection=%s LIMIT 1"
 Q_DEVICES = f"SELECT DISTINCT device FROM `tab{REACH}` WHERE connection=%s"
 Q_PENDING = f"SELECT name FROM `tab{REACH}` WHERE connection=%s AND device=%s AND state='pending_identity' LIMIT 1"
 Q_TOUCH = f"UPDATE `tab{REACH}` SET seen_at=%s WHERE connection=%s AND device=%s AND (seen_at IS NULL OR seen_at<%s)"
-Q_FACTS = f"SELECT name, account_key, seen_at FROM `tab{FACTS}` WHERE connection=%s ORDER BY seen_at DESC, name"
+Q_FACTS = f"SELECT name, account_key, seen_at, body_bytes FROM `tab{FACTS}` WHERE connection=%s ORDER BY seen_at DESC, name"
 
 
 def _key(prefix, *parts):
@@ -833,14 +838,18 @@ def put_facts(doc, account_key, values, *, device, routine, now, protected=None)
         if (encoded == record.body and bool(record.routine) == bool(routine) and record.seen_at
                 and record.seen_at >= now - FACTS_TOUCH_EVERY):
             return False
-        record.update({"body": encoded, "routine": 1 if routine else 0, "source_device": device, "seen_at": now})
+        grown = len(encoded.encode()) > len((record.body or "").encode())
+        record.update({"body": encoded, "body_bytes": len(encoded.encode()), "routine": 1 if routine else 0,
+                       "source_device": device, "seen_at": now})
         access.write(record)
+        if grown:
+            retain(doc.name, protected=protected, keep=key, now=now)   # 这一份变大了：合计可能过了体积上限
         return True
     body = model.dumps(values)
     if len(body.encode()) > 16 * 1024 * 1024:
         frappe.throw(_("connection.snapshot_too_large"))
     access.write(frappe.get_doc({"doctype": FACTS, "record_key": name, "workspace": doc.workspace,
-                                 "connection": doc.name, "account_key": key, "body": body,
+                                 "connection": doc.name, "account_key": key, "body": body, "body_bytes": len(body.encode()),
                                  "routine": 1 if routine else 0, "source_device": device, "seen_at": now}))
     retain(doc.name, protected=protected, keep=key, now=now)
     # 多了一份在用的账套（也可能淘汰了一份）：电脑要盯的名单下一拍就重算（12-15 账套盯守，`ledger_watch`）
@@ -878,18 +887,35 @@ def set_fact_note(connection, account_key, key, value) -> bool:
 
 
 def retain(connection, *, protected=None, keep=None, now=None):
-    """清掉这条连接上 :data:`FACTS_IDLE` 没读过的账套资料（不按份数）；被未了结推送记录引用的、刚写的不清。清掉的账套再用到时
-    按「没读过」请电脑读（`account_masters.view`）。只在新建一份资料时调（不另起定时任务）。回清掉的资料名。"""
+    """清这条连接的账套资料（不按份数）：:data:`FACTS_IDLE` 没读过的清掉；合计仍超过 :data:`FACTS_BYTES_PER_CONNECTION` 时再按最久没读清，
+    直到不超，并记一条日志（连接、清掉几本、合计多少）。被未了结推送记录引用的、刚写的（``keep``）都不清。清掉的账套再用到时按「没读过」
+    请电脑读（`account_masters.view`）。在新建一份、或一份变大时调（不另起定时任务）。回清掉的资料名。"""
+    rows = _rows(Q_FACTS, (connection,), True)
     cutoff = (now or frappe.utils.now_datetime()) - FACTS_IDLE
-    idle = [row for row in _rows(Q_FACTS, (connection,), True) if row.seen_at and row.seen_at < cutoff
-            and row.account_key != keep]
-    if not idle:
+    total = sum(int(row.body_bytes or 0) for row in rows)
+    idle = [row for row in rows if row.seen_at and row.seen_at < cutoff and row.account_key != keep]
+    if not idle and total <= FACTS_BYTES_PER_CONNECTION:
         return []
-    held = {identity(value) for value in (protected() if callable(protected) else protected or ())}
-    gone = [row.name for row in idle if row.account_key not in held]
-    if gone:
-        frappe.db.delete(FACTS, {"name": ("in", gone)})
-    return gone
+    held = {identity(value) for value in (protected() if callable(protected) else protected or ())} | {keep}
+    gone = [row for row in idle if row.account_key not in held]
+    total -= sum(int(row.body_bytes or 0) for row in gone)
+    cleared = {row.name for row in gone}
+    trimmed = []
+    if total > FACTS_BYTES_PER_CONNECTION:
+        for row in reversed(rows):   # 最久没读的在后
+            if total <= FACTS_BYTES_PER_CONNECTION:
+                break
+            if row.account_key in held or row.name in cleared:
+                continue
+            trimmed.append(row)
+            total -= int(row.body_bytes or 0)
+        frappe.log_error(title="Cowork account-set facts over the size limit", message=(
+            f"connection={connection} cleared={len(trimmed)} cleared_bytes={sum(int(r.body_bytes or 0) for r in trimmed)} "
+            f"remaining_bytes={total} limit={FACTS_BYTES_PER_CONNECTION}"))
+    names = [row.name for row in gone + trimmed]
+    if names:
+        frappe.db.delete(FACTS, {"name": ("in", names)})
+    return names
 
 
 def add_stock_masters(connection, account_key, count, root=None):
@@ -911,6 +937,7 @@ def add_stock_masters(connection, account_key, count, root=None):
         return {"count": count, "state": "unavailable"}
     body["catalog_fingerprint"] = {**fingerprint, "stock_master_count": before + count}
     record.body = model.dumps(body)
+    record.body_bytes = len(record.body.encode())
     # 推导出来的资料更新，不是一次新的读取：不改读到的时间与来源
     access.write(record)
     return {"count": count, "state": "applied", "before": before, "after": before + count}
@@ -943,6 +970,7 @@ def add_new_masters(connection, account_key, new, root=None):
     if not added:
         return {"state": "unchanged"}
     record.body = model.dumps(body)
+    record.body_bytes = len(record.body.encode())
     access.write(record)
     return {"state": "applied", "added": added}
 
@@ -1054,14 +1082,15 @@ def seed_legacy(connection, *, device, referenced=None, now, protected=None):
             continue
         access.write(frappe.get_doc({"doctype": FACTS, "record_key": facts_name(doc.name, key),
                                      "workspace": doc.workspace, "connection": doc.name, "account_key": key,
-                                     "body": model.dumps(values), "routine": 1 if routine else 0,
+                                     "body": model.dumps(values), "body_bytes": len(model.dumps(values).encode()),
+                                     "routine": 1 if routine else 0,
                                      "source_device": device or "", "seen_at": seen or now}))
         seeded += 1
     retain(doc.name, protected=protected, now=now)
     return {"registrations": len(_rows(Q_REGISTRATIONS, (doc.name,), True)) - before, "facts": seeded}
 
 
-__all__ = ["ACCOUNT_SET", "FACTS", "FACTS_IDLE", "FACT_KEYS", "NOTES", "OK", "fact_note", "set_fact_note", "PENDING_IDENTITY", "REACH", "STALE",
+__all__ = ["ACCOUNT_SET", "FACTS", "FACTS_BYTES_PER_CONNECTION", "FACTS_IDLE", "FACT_KEYS", "NOTES", "OK", "fact_note", "set_fact_note", "PENDING_IDENTITY", "REACH", "STALE",
            "add_new_masters", "add_stock_masters", "any_reach", "apply_report", "ensure_registered", "seed_legacy", "canonical", "catalog", "devices", "facts",
            "facts_name", "forget_device", "has_pending", "listing", "local_keys", "local_paths", "mark_stale", "masters",
            "move_device", "note_written", "owned", "presence", "put_facts", "readable_reach", "writable_reach", "writer_devices",

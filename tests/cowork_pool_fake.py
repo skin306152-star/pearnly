@@ -263,7 +263,8 @@ class Db:
                 rows = [row for row in self.rows(pool.FACTS) if row.connection == values[0]]
                 rows.sort(key=lambda row: row.name)
                 rows.sort(key=lambda row: row.seen_at, reverse=True)
-                return [Doc(name=row.name, account_key=row.account_key, seen_at=row.seen_at) for row in rows]
+                return [Doc(name=row.name, account_key=row.account_key, seen_at=row.seen_at, body_bytes=row.get("body_bytes"))
+                        for row in rows]
         raise AssertionError("unexpected query: " + q)
 
 
