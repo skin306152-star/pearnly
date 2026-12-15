@@ -440,6 +440,8 @@ jobs:
         run: python3 tests/test_party_several_forget.py
       - name: Verify the Cowork review cell for several customer or supplier records (candidates, required value, the answer kept on each ticket of the same question) in both directions
         run: python3 tests/test_cowork_party_review_cell.py
+      - name: Verify ERP flags several customer or supplier records after recognition and on LINE card edit in both directions (source wiring)
+        run: python3 tests/test_erp_party_several_wiring.py
       - name: Verify each purchase or sales line can be decided on its own (stock item, new stock item or expense) and mixed documents ask the expense account
         run: python3 tests/test_express_rules_line_choice.py
       - name: Verify the expense account is remembered by party and item name (a line's own beats the party's), split in the ledger, and recorded from the written payload for direct write and operator alike
