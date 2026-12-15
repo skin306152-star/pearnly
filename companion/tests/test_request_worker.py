@@ -274,3 +274,43 @@ def test_while_the_write_lane_works_the_idle_wait_is_the_old_fifteen_seconds(mon
     assert done == [False] and _time.monotonic() - started < 1
     request_wake.ring()
     assert request_wake.nap(5) is True        # 叫醒照旧马上返回
+
+
+def test_a_rejected_read_only_member_is_probed_here_and_revived_when_the_server_takes_its_key_again(monkeypatch):
+    # 12-15 代码审查：只读文件夹的成员不进取任务线程（config.polls_queue），标了 rejected 以后靠按需请求线程到点再探；
+    # 排期与取任务线程共用一份（按密钥），合起来每个间隔只探一次
+    from companion import device_link
+
+    clock = [0.0]
+    book = device_link.Rejections(clock=lambda: clock[0], announcer=SimpleNamespace(on_result=None, forget=lambda t: None))
+    monkeypatch.setattr(device_link, "REJECTIONS", book)
+    cfg = _cfg()
+    cfg.device_state = device_link.STALE_KEY
+    accept = [False]
+
+    class Gate(FakeClient):
+        def next(self, body):
+            self.calls.append(("next", body))
+            if not accept[0]:
+                raise Refused("on-demand request refused: 401", 401)
+            return {"ok": True, "request": None}
+
+    client = Gate()
+    worker = request_worker.RequestWorker(lambda: [cfg], client_factory=client, timer=lambda: clock[0])
+    rounds = []
+
+    def rest(seconds):
+        rounds.append(clock[0])
+        clock[0] += 30
+        if clock[0] >= 1000:
+            accept[0] = True
+        if clock[0] > 2500:
+            worker._stop.set()
+        return worker._stop.is_set()
+
+    worker._rest = rest
+    worker._loop()
+    asks = [c for c in client.calls if c[0] == "next"]
+    assert cfg.device_state == ""                       # 900 秒那次仍 401、照旧停着；之后到点的那次服务端认了 → 恢复
+    assert 3 <= len(asks) <= 20                         # 停着时只在 300 / 900 / 2100… 这些点问，恢复后照常一轮一问
+    assert book.probe_due(cfg) is False                 # 恢复后不再探

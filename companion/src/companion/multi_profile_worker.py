@@ -286,6 +286,10 @@ class MultiProfileWorker:
             self._periodic_runner(state.cfg, self._client(state), state.periodic, None)
         except Exception:
             log.exception("再探失败（忽略）· profile=%s", state.profile_id)
+        if member_active(state.cfg):
+            # 恢复了：停用前留下的取任务 401 退避不再压着（无界面 / 云端不重启线程，下一轮就领单）
+            state.auth_streak = 0
+            state.retry_at = 0.0
 
     def run_round(self) -> RoundResult:
         """Offer each active profile one poll; handle leased tasks serially."""

@@ -121,16 +121,29 @@ class RequestWorker:
         finally:
             self.close_clients()
 
+    def _probing(self) -> list:
+        """标着 ``rejected`` 的成员里到点再探的（device_link.Rejections.probe_due，按密钥与取任务线程共用一份排期，
+        合起来每个间隔只探一次）：照常跑一轮按需请求，服务端认了就由 ``REJECTIONS.ok`` 清标记恢复。只读文件夹的成员不进取任务线程
+        （``config.polls_queue``），靠这里再探（12-15 代码审查）。"""
+        try:
+            return [cfg for cfg in list(self._configs() or []) if getattr(cfg, "paired", True)
+                    and getattr(cfg, "backend_url", "") and getattr(cfg, "bearer_token", "")
+                    and device_link.REJECTIONS.probe_due(cfg)]
+        except Exception:
+            log.exception("按需请求：再探排期失败")
+            return []
+
     def _serve(self) -> None:
         while not self._stop.is_set():
             worked = False
             active = self._active()
-            self.forget_others({_key(cfg) for cfg in active})
-            for cfg in active:
+            probing = self._probing()
+            self.forget_others({_key(cfg) for cfg in active + probing})
+            for cfg in active + probing:
                 if self._stop.is_set():
                     return
                 key = _key(cfg)
-                if self._refused.get(key, 0) > self._timer():
+                if cfg not in probing and self._refused.get(key, 0) > self._timer():
                     continue
                 try:
                     worked = self.round(cfg) or worked
