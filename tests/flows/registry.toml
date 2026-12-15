@@ -2194,7 +2194,7 @@ product = "cowork"
 start = "/desk/pearnly-intake"
 user = "admin"
 datasets = ["new"]
-viewports = ["desktop"]
+viewports = ["desktop", "mobile"]
 covers = [
   "apps/pearnly_cowork/pearnly_cowork/public/desk/intake-choices.js",
   "apps/pearnly_cowork/pearnly_cowork/public/desk/intake-upload.js",
