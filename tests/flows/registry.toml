@@ -2204,6 +2204,37 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.intake.submit-stale-prepared"
+title = "Cowork 录入编辑页「提交」：确认失败留下的已准备隔天再点同一按钮能推出去，旧的撤成已被新准备替换、只有一条在排队、票面不变（12-15 b）"
+module = "scripts/flows/cowork_intake_submit_stale_prepared.py"
+product = "cowork"
+start = "/desk/pearnly-intake"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/intake-upload.js",
+  "apps/pearnly_cowork/pearnly_cowork/push/application/*.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/native/service.py",
+  "apps/pearnly_cowork/pearnly_cowork/companion/submission.py",
+]
+
+[[flow]]
+id = "cowork.cc.push-after-cancelled"
+title = "CC 引导卡 / 待处理 / 对话推送：确认失败撤掉的准备，电脑能写后再推一次就推出去，不一直回「已撤」、不多建（12-15 b）"
+module = "scripts/flows/cowork_cc_push_after_cancelled.py"
+product = "cowork"
+start = "/desk"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/assistant/tools.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/application/*.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/native/service.py",
+]
+
+[[flow]]
 id = "cowork.intake.submit-wait-masters"
 title = "Cowork 录入编辑页「提交」推向对方资料读不到的账套：第一下原生提示、不建记录；读回后同一按钮再点推出去，只有一条推送记录、票面不变（12-15 重试闭环）"
 module = "scripts/flows/cowork_intake_submit_wait_masters.py"
@@ -2870,6 +2901,22 @@ covers = [
   "apps/pearnly_cowork/pearnly_cowork/push/native/service.py",
   "apps/pearnly_cowork/pearnly_cowork/push/application/service.py",
   "apps/pearnly_cowork/pearnly_cowork/connections/account_masters.py",
+  "apps/pearnly_cowork/pearnly_cowork/companion/transport.py",
+]
+
+[[flow]]
+id = "cowork.party-queue.chart-unread"
+title = "Cowork 没读过主档的账套离线排队 → 上线先读主档 → 读回后领到写成，不转人工「推送目标已变更」（12-15 a）"
+module = "scripts/flows/cowork_party_queue_chart_unread.py"
+product = "cowork"
+start = "/desk"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/push/native/service.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/application/service.py",
+  "apps/pearnly_core/pearnly_core/express_rules/push/referenced.py",
   "apps/pearnly_cowork/pearnly_cowork/companion/transport.py",
 ]
 
