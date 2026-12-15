@@ -960,7 +960,7 @@ class DecideCore(unittest.TestCase):
     def test_settled_history_carries_its_version(self):
         def run(settled):
             decision, sources = decide_rules.decide(self.FIELDS, direction="purchase", posting_kind="service",
-                                                    config={"reported_accounts": [{"code": "5320-01"}]},
+                                                    config={"reported_accounts": [{"code": "5320-01"}], "reported_suppliers": []},
                                                     remembered={}, settle=lambda needed: settled)
             return decision, sources
         decision, sources = run({"code": "5320-01", "docs": 4})
@@ -973,7 +973,7 @@ class DecideCore(unittest.TestCase):
     def test_rules_not_read_never_use_the_history(self):
         asked = []
         decision, _ = decide_rules.decide(self.FIELDS, direction="purchase", posting_kind="service",
-                                          config={"reported_accounts": [{"code": "5320-01"}]}, remembered={},
+                                          config={"reported_accounts": [{"code": "5320-01"}], "reported_suppliers": []}, remembered={},
                                           rules_read=False, settle=lambda needed: asked.append(needed))
         self.assertEqual(([item["kind"] for item in decision["needed"]], asked), (["account"], []))
 

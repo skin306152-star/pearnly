@@ -50,12 +50,12 @@ def _book_party(company, tax, options, day):
 SUPPLIER_PARTY_FIELDS = ("express_code", "supplier_name", "tax_id", "branch_no")
 
 
-def _supplier_key(payload, company=None, *, claim=True):
+def _supplier_key(payload, company=None, *, claim=True, pick=False):
     """这张单提交时挂哪份供应商档 → ``(档名, 账套那条的字段)``：表单选的 > 按税号（或没税号时按名称）认 > ERP 先前建过没挂码的 >
     本单账套里同税号唯一的那条。``claim=False`` 只查（提交前的写账判定，:func:`submitted_supplier`）：账套那条不认领、回它的字段；
     名称认出几条不报错、回空（提交时照样报）。"""
     from pearnly_erp_portal.express import book_match
-    from pearnly_erp_portal.masters.selection import match_party, unlinked_party
+    from pearnly_erp_portal.masters.selection import match_party, require_pick, several_by_tax, unlinked_party
 
     key = payload.get("supplier")
     if key:
@@ -63,6 +63,11 @@ def _supplier_key(payload, company=None, *, claim=True):
     name = str(payload.get("supplier_name") or "").strip()
     tax = payload.get("supplier_tax_id")
     options = {"branch_type": payload.get("supplier_branch_type"), "branch_no": payload.get("supplier_branch_no")}
+    if pick:
+        require_pick("supplier", tax, name, company)  # 网页表单：同税号几个档必须在供应商栏选一个（同销售）
+    if tax and several_by_tax("supplier", tax, company=company):
+        # 同税号几个档（12-14 用户：每批必选、不预选）：分店号恰好对上一条也不挂它；用不挂码的本地档（没有就随单新建），写账时按记号问
+        return unlinked_party("supplier", tax, **options), None
     # 同税号几条分不出：先用 ERP 自己先前建过的那条，没有再按名称 / 新建；挂哪条 Express 档写账时在 ERP 里选一次
     key = match_party("supplier", name, tax_id=tax, company=company,
                       ambiguous="none" if tax or not claim else "throw", **options) \
@@ -86,9 +91,9 @@ def submitted_supplier(payload, company=None):
     return frappe._dict({field: booked.get(field) for field in SUPPLIER_PARTY_FIELDS}) if booked else None
 
 
-def _supplier(payload, company=None, started=None):
+def _supplier(payload, company=None, started=None, pick=False):
     name = str(payload.get("supplier_name") or "").strip()
-    key = _supplier_key(payload, company)[0]
+    key = _supplier_key(payload, company, pick=pick)[0]
     if key:
         if not frappe.db.exists("ERP Supplier", key):
             frappe.throw(_("Supplier not found. Please select the supplier again."))
@@ -169,9 +174,11 @@ def _calculate(payload):
         frappe.throw(_(str(exc)))
 
 
-def post(payload, *, request_id, name=None, amended_from=None, finalize=None, allow_duplicate=False, fresh=False):
+def post(payload, *, request_id, name=None, amended_from=None, finalize=None, allow_duplicate=False, fresh=False,
+         pick_party=False):
     """`allow_duplicate` is server-only (LINE intake, user 2026-09-25: duplicates are
-    recorded, not blocked); the web API cannot pass it."""
+    recorded, not blocked); the web API cannot pass it. ``pick_party``：网页表单提交，同税号几个供应商档时必须在供应商栏选一个
+    （`masters.selection.require_pick`）。"""
     guard.require("purchase.write")
     if not isinstance(payload, dict) or not request_id or len(str(request_id)) > 140:
         frappe.throw(_("Invalid value"))
@@ -198,9 +205,12 @@ def post(payload, *, request_id, name=None, amended_from=None, finalize=None, al
                 if existing.request_hash != fingerprint:
                     frappe.throw(_("Request ID already exists"))
                 return {"name": existing.name, "status": existing.status, "duplicate": True}
-            result = _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate)
+            result = _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate, pick_party)
             if finalize:
                 finalize(result)
+            if pick_party:
+                # 人在栏里选的档：几个档时记成这张票的答案（写账规则不认单上挂的码，12-14）
+                express_push.remember_picked_party("Purchase Document", result["name"])
             express_push.queue("Purchase Document", result["name"])  # 接了 Express 的站点：提交后交给事务所的账本
             frappe.db.commit()
             return result
@@ -217,7 +227,7 @@ def _not_split(names):
     split = intake.split_documents("purchase", names)
     return [name for name in names if name not in split]
 
-def _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate=False):
+def _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate=False, pick_party=False):
     kind = contracts.landing_kind(payload.get("doc_kind")) or "purchase_invoice"
     if kind not in KINDS:
         frappe.throw(_("Invalid value"))
@@ -258,7 +268,7 @@ def _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate=
             frappe.throw(_("Document already exists"))
     # 单据开始时刻（草稿按建草稿、「修改」按原单，`push.started`）：随单建的供应商归不归这家公司按它
     started = express_push.started("Purchase Document", amended_from or name) if (amended_from or name) else None
-    supplier, supplier_name = _supplier(payload, company, started)
+    supplier, supplier_name = _supplier(payload, company, started, pick_party)
     if payload.get("source") in ("line", "cc"):
         # LINE 录单、CC 对话收单没有选分类的地方：按这个供应商记住的分类补上空着的行（网页在识别时已预填，人可以改）。
         category_memory.fill(supplier, totals["lines"])

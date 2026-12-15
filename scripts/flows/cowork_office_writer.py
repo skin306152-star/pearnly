@@ -54,7 +54,8 @@ def computer(users):
                            "uid": "f10f0069-00000001",
                            "writable": True, "mapping": mapping, "company": "Flow Operator Co", "tax_id": "0994000777001"}}],
         "accounts": [{{"code": code}} for code in ("A", "V", "P", "S", "O", "R", "5300")],
-        "catalog": {{"products": [], "customers": []}}, "max_payload_version": 99}})  # 支持现有全部载荷版本
+        "catalog": {{"products": [], "customers": [], "suppliers": []}},  # 供应商同真 CC 一起报（09-28 起）
+        "max_payload_version": 99}})  # 支持现有全部载荷版本
     device = credentials.device_id(machine.credential_id)
     frappe.db.set_value({DEVICES!r}, device, {{"label": {LABEL!r}, "signed_in_users": _json.dumps(sorted(users)),
                                              "signed_in_user": sorted(users)[0]}}, update_modified=False)

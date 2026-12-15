@@ -380,7 +380,9 @@
 	const CHOICE_VALUES = {payment: ["cash", "credit"], vat: ["claim", "expense"], service_vat: ["accrual", "cash_basis"]};
 
 	function choice_field(item, index, view) {
-		const label = [__(`cowork.choice.${item.kind}`), item.label].filter(Boolean).join(" · ");
+		// 对方档按方向叫 Express 的栏名「客户编号 / 供应商编号」（12-14 用户同意）
+		const kind = item.kind === "party" ? (String(item.subject || "").startsWith("sales|") ? "customer" : "supplier") : item.kind;
+		const label = [__(`cowork.choice.${kind}`), item.label].filter(Boolean).join(" · ");
 		// 默认值：写账规则给的当前值优先（同以前）；没有时用写账前置判定卡同一份预选（服务端共用分派 `preselect.propose` 给每题的
 		// ``preselect``，12-04：对方档、默认仓、收入科目等也有默认值）；费用科目的预选就是第一条建议（下面另有兜底）
 		const base = {fieldname: `c${index}`, label, reqd: 1, default: item.current || item.preselect?.value || undefined};
@@ -415,7 +417,7 @@
 	const MASTERS_WAIT = {every_ms: 3000, give_up_ms: 45000};
 
 	/** ``asking`` 同 :func:`mrerp_menu_ready`：要弹说明或选择窗前调一次，不用问不调。 */
-	async function express_choices_ready(connection, account_set_key, history, posting_kind, {asking} = {}) {
+	async function express_choices_ready(connection, account_set_key, history, posting_kind, {asking, batch} = {}) {
 		const args = {history, connection: connection.name, account_set_key, posting_kind: posting_kind || undefined};
 		let view = await p.call(PUSH_API + "choices", args);
 		const started = Date.now();
@@ -429,16 +431,28 @@
 			frappe.msgprint({message: view.wait.message, indicator: "orange"});
 			return false;
 		}
-		const needed = view?.needed || [];
-		if (!needed.length) return true;
+		const all = view?.needed || [];
+		if (!all.length) return true;
+		// 同税号几个对方档：答案记在这张票自己的键（``record_subject``）上；这一次提交里同一题（``subject``）答过的照用，不再弹
+		const key = item => `${account_set_key}|${item.subject}`;
+		const known = all.filter(item => item.record_subject && batch?.has(key(item)));
+		const needed = all.filter(item => !known.includes(item));
+		const reuse = known.map(item => ({kind: item.kind, subject: item.record_subject, value: batch.get(key(item)),
+			label: item.label || ""}));
+		const save = async items => p.call(PUSH_API + "save_choices", {history, connection: connection.name, account_set_key,
+			items: JSON.stringify(items)}, "POST");
+		if (!needed.length) {
+			await save(reuse);
+			return true;
+		}
 		asking?.();
 		return new Promise(resolve => {
 			const d = p.dialog(__("cowork.choice.title"), needed.map((item, index) => choice_field(item, index, view)),
 				__("Save"), async values => {
-					const items = needed.map((item, index) => ({kind: item.kind, subject: item.subject,
+					const items = needed.map((item, index) => ({kind: item.kind, subject: item.record_subject || item.subject,
 						value: values[`c${index}`], label: item.label || ""}));
-					await p.call(PUSH_API + "save_choices", {history, connection: connection.name, account_set_key,
-						items: JSON.stringify(items)}, "POST");
+					needed.forEach((item, index) => { if (item.record_subject && batch) batch.set(key(item), values[`c${index}`]); });
+					await save([...items, ...reuse]);
 					resolve(true);
 					d.hide();
 				});

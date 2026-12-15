@@ -97,6 +97,255 @@ def party_subject(direction, tax, branch, name) -> str:
     return f"{direction}|{who}|{branch5(branch)}|{norm_name(name)}"
 
 
+# 同税号几个对方档（12-14，docs/work/2026-12-14-party-file-choice.md）：每批必选、不记忆。答案记在这张票上（``方向|税号|doc:票号|名称``）；
+# 一批里按票面记号并题（``方向|税号|grp:`` + 客户编号 ``ref:`` / 分店 ``br:`` / 都没有 ``-``）
+MARK_REF, MARK_BRANCH, MARK_DOC, MARK_GROUP = "ref:", "br:", "doc:", "grp:"
+_BRANCH_WORDS = ("สาขาที่", "สาขา", "branchno.", "branchno", "branch", "支店", "分店", "分公司")
+_HEAD_OFFICE_WORDS = ("สำนักงานใหญ่", "สนญ", "headoffice", "hq", "总公司", "總公司", "总部", "本社")
+
+
+def _ascii_digits(text) -> str:
+    """泰文 / 全角等数字换成 0-9（其余字符不动）。"""
+    out = []
+    for char in str(text or ""):
+        value = unicodedata.decimal(char, None)
+        out.append(str(value) if value is not None else char)
+    return "".join(out)
+
+
+def customer_ref(value) -> str:
+    """票面客户编号归一（只用于做键）：全角半角、泰文数字统一，去空白，大写；空回空串。"""
+    text = _ascii_digits(unicodedata.normalize("NFKC", str(value or "")))
+    return re.sub(r"\s+", "", text).upper()[:60]
+
+
+def branch_mark(text, number="") -> str:
+    """票面分店 → 记号：原文里有数字按 5 位分店号（``no:00018``），印总店按 ``no:00000``，只有文字按文字归一（``tx:…``，
+    去「สาขา / Branch」这类前缀、空白与标点）；没给原文时用识别出的分店号（``buyer_branch`` / ``seller_branch``，空 = 没有）。"""
+    raw = _ascii_digits(unicodedata.normalize("NFC", str(text or ""))).strip()  # NFKC 会把泰文「ำ」拆开，比不上「สำนักงานใหญ่」
+    if raw:
+        # 只有明确是分店号才按号（「สาขาที่ 18」「Branch No. 18」「#00018」、整段是数字或 5 位号）；地名里的数字（「สาขา-พระราม 2」）
+        # 照文字记，免得不同送货点因为地名里的数字落到同一个键（12-14 审查）
+        found = re.search(r"(?:สาขาที่|สาขา\s*(?:no\.?|#)|branch\s*(?:no\.?|#)|#)\s*(\d{1,5})(?!\d)", raw, re.IGNORECASE) \
+            or re.fullmatch(r"\s*(\d{1,5})\s*", raw) or re.search(r"(?<!\d)(\d{5})(?!\d)", raw)
+        if found:
+            return f"no:{found.group(1).zfill(5)}"
+        folded = re.sub(r"[\s.,()\-_/\\'\"#:：]+", "", raw.casefold())
+        if any(word in folded for word in _HEAD_OFFICE_WORDS):
+            return "no:00000"
+        for word in _BRANCH_WORDS:
+            folded = folded.replace(word, "")
+        return f"tx:{folded[:80]}" if folded else ""
+    number = re.sub(r"\D", "", _ascii_digits(number))
+    return f"no:{number[-5:].zfill(5)}" if number else ""
+
+
+def party_marks(fields, direction) -> tuple:
+    """这张票的对方记号 ``(客户编号, 分店)``：客户编号只认销项（本公司开出的票上印的、给买方的编号）；进项只有分店。"""
+    fields = fields if isinstance(fields, Mapping) else {}
+    side = "buyer" if direction == "sales" else "seller"
+    ref = customer_ref(fields.get("buyer_customer_no")) if direction == "sales" else ""
+    return ref, branch_mark(fields.get(f"{side}_branch_text"), fields.get(f"{side}_branch"))
+
+
+def mark_subject(direction, tax, mark) -> str:
+    return f"{direction}|{digits(tax)}|{mark}"[:1000]
+
+
+def is_document_subject(subject) -> bool:
+    """只管一张票的对方档答案（``…|doc:票号``）：不是长期记住的选择，「记住的选择」页不列、按天清。"""
+    parts = str(subject or "").split("|")
+    return len(parts) >= 3 and parts[2].startswith(MARK_DOC)
+
+
+def _party_options(rows) -> List[Dict[str, Any]]:
+    return [{"code": row["code"], "name": row.get("name") or "", "branch": branch5(row.get("branch"))}
+            for row in sorted(rows, key=lambda row: str(row.get("code") or ""))[:50]]
+
+
+def party_group_subject(fields, direction) -> str:
+    """同税号几个对方档时，一批里这张票归哪一题（只用于并题，不存）：``方向|税号|grp:`` + 票面客户编号（销项）/ 分店原文 /
+    明确的非总店分店号；都没读出来的 ``grp:-``（这一批没读出来的合成一题，不并进别的组）。12-14 用户：识别只决定分几题，不决定配给谁。"""
+    fields = fields if isinstance(fields, Mapping) else {}
+    _name, tax, branch = _party(fields, direction)
+    side = "buyer" if direction == "sales" else "seller"
+    ref = customer_ref(fields.get("buyer_customer_no")) if direction == "sales" else ""
+    text = branch_mark(fields.get(f"{side}_branch_text"))
+    number = branch5(branch) if digits(branch) else ""
+    mark = (MARK_REF + ref if ref else MARK_BRANCH + text if text
+            else f"{MARK_BRANCH}no:{number}" if number and number != "00000" else "-")
+    return mark_subject(direction, tax, MARK_GROUP + mark)
+
+
+def party_document_subject(fields, direction) -> str:
+    """这张票自己的对方档答案的键：``方向|税号|doc:票号|名称``。只管这一张、不跨批；票面税号或名称被人改了键就变，旧答案作废重问。"""
+    fields = fields if isinstance(fields, Mapping) else {}
+    name, tax, _branch = _party(fields, direction)
+    number = str(fields.get("invoice_number") or fields.get("invoice_no") or "").strip()
+    return mark_subject(direction, tax, f"{MARK_DOC}{customer_ref(number)}|{norm_name(name)}")
+
+
+def _shown_mark(fields, direction) -> str:
+    """题目上写明这一组是哪个：票面客户编号或分店原文（照票面原样）；明确的分店号；都没有回空。"""
+    side = "buyer" if direction == "sales" else "seller"
+    for value in ((fields.get("buyer_customer_no") if direction == "sales" else ""), fields.get(f"{side}_branch_text")):
+        if str(value or "").strip():
+            return str(value).strip()[:80]
+    branch = branch5(fields.get(f"{side}_branch")) if digits(fields.get(f"{side}_branch")) else ""
+    return branch if branch and branch != "00000" else ""
+
+
+def several_party_question(fields, direction, rows) -> Optional[Dict[str, Any]]:
+    """同税号有两个以上对方档时这张票要答的那一题（`resolve` 与拒写后补题同一个样子）；不是这种情形回 None。
+    ``subject`` 是一批里并题用的键（`party_group_subject`），``record_subject`` 是答了记在这张票上的键（`party_document_subject`）。"""
+    fields = fields if isinstance(fields, Mapping) else {}
+    name, tax, _branch = _party(fields, direction)
+    same_tax = [row for row in _rows(rows) if len(digits(tax)) == 13 and digits(row.get("tax_id")) == digits(tax)]
+    if len(same_tax) < 2:
+        return None
+    shown = _shown_mark(fields, direction)
+    return {"kind": "party", "subject": party_group_subject(fields, direction),
+            "record_subject": party_document_subject(fields, direction),
+            "label": " · ".join(part for part in (name, shown) if part), "options": _party_options(same_tax), "current": "",
+            **({"mark": shown} if shown else {})}
+
+
+def _several_parties(fields, direction, tax, branch, name, same_tax, remembered, chosen, used, applied, needed) -> None:
+    """同税号几个对方档（`resolve` 的一段，12-14 用户：分店是主档信息，每批必选、不记忆）：只认这张票自己答过的（键带这张票，
+    `party_document_subject`）；任何记住的对应、旧的总店键、写法回退、公司规则一律不用，不预选；没答就出题（一批里按
+    `party_group_subject` 并成几题）。选过的值在主档里已没有（被删 / 改了）当没选过；「新建」照认（建出后改记成新码）。"""
+    codes = _codes(same_tax)
+    document = party_document_subject(fields, direction)
+    value = str(((remembered.get("party") or {}).get(document)) or "").strip()
+    pinned = str(fields.get("party_code") or "").strip()
+    if value == NEW and pinned:
+        # 这张答「新建」、已挂上电脑写成时回的码（ERP `push.link_party`，主档还没读回）：按这个码，不再新建
+        applied["party"] = pinned
+        used("party", document)
+        return
+    if not value and fields.get("party_picked") is True and pinned in codes:
+        # ERP 提交前的表单里人在客户 / 供应商栏刚选的档（``party_picked``，`express.push.form_document`）：就是这张票的答案
+        applied["party"] = pinned
+        return
+    # 存下的 ERP 单上挂着的码（``party_code``）在几个档时不算答案（12-14 主会话：上线前的旧单可能是旧规则自动挂的，分不出就重新问）；
+    # 网页 / LINE 编辑页提交时人在栏里选的档，ERP 提交当时已记成这张票自己的答案（`express.push.remember_picked_party`）
+    if value == NEW or value in codes:
+        applied["party"] = value
+        if value == NEW:
+            applied["party_subject"] = document
+        else:
+            # 复核时看得见配到了谁：卡上「已定」列出这一项，改它只改这一张
+            applied["party_review"] = {"subject": document, "group": party_group_subject(fields, direction), "value": value,
+                                       "label": name,
+                                       "options": [{"code": row["code"], "name": row.get("name") or ""}
+                                                   for row in _party_options(same_tax)]}
+        used("party", document)
+        return
+    needed.append(several_party_question(fields, direction, same_tax))
+
+
+def several_party_rows(config, direction, tax) -> List[Dict[str, Any]]:
+    """这份账套里与这个 13 位税号相同的对方档（销项客户 / 进项供应商）；两个以上 = 「同税号几个档」（12-14 用户：每批必选、
+    不记忆、不预选、没答不写）。所有决定对方的来源都先过这里（`_decide_party` 第一步），新增来源不经这里不许定对方
+    （`tests/test_party_several_gate.py` 守住）。主档没读回回空。"""
+    side_key = "reported_customers" if direction == "sales" else "reported_suppliers"
+    if len(digits(tax)) != 13:
+        return []
+    return [row for row in _rows((config or {}).get(side_key)) if digits(row.get("tax_id")) == digits(tax)]
+
+
+def several_party_taxes(config) -> Dict[str, set]:
+    """这份账套里同税号有两个以上对方档的税号 ``{"sales": {税号}, "purchase": {税号}}``（主档读回、准备推送、迁移时据此删掉
+    这些对方的旧记忆与公司规则，`stale_party_subject`）。主档没读回的那一边回空集。"""
+    found: Dict[str, set] = {}
+    for direction, side_key in (("sales", "reported_customers"), ("purchase", "reported_suppliers")):
+        counts: Dict[str, int] = {}
+        for row in _rows((config or {}).get(side_key)):
+            tax = digits(row.get("tax_id"))
+            if len(tax) == 13:
+                counts[tax] = counts.get(tax, 0) + 1
+        found[direction] = {tax for tax, count in counts.items() if count >= 2}
+    return found
+
+
+def stale_party_subject(subject, several: Mapping[str, set]) -> bool:
+    """对方档的这条长期记忆 / 公司规则（归类键 ``方向|税号|…``）是不是「同税号几个档」的对方的（`several_party_taxes`）：是就
+    不再生效、该删（12-14 用户：新的压住旧的，旧的直接删）。只管一张票的答案（``|doc:``）与一批里并题的键不算。纯函数。"""
+    parts = str(subject or "").split("|")
+    if len(parts) < 3 or is_document_subject(subject) or parts[2].startswith(MARK_GROUP):
+        return False
+    return parts[0] in ("sales", "purchase") and digits(parts[1]) in (several or {}).get(parts[0], set())
+
+
+def _decide_party(fields, direction, config, remembered, chosen, used, applied, needed) -> None:
+    """对方档怎么定（`resolve` 的一段）：唯一一处给 ``applied["party"]`` 赋值的地方（连同 `_several_parties`）。先过
+    `several_party_rows`：同税号几个档时任何记住的对应、公司规则（已垫进 ``remembered``）、写法回退、分店号对上、名称相近
+    都不用，只认这张票自己的答案；之后才是单档的各条老路。"""
+    name, tax, branch = _party(fields, direction)
+    side_key = "reported_customers" if direction == "sales" else "reported_suppliers"
+    rows = _rows(config.get(side_key))
+    same_tax = several_party_rows(config, direction, tax)
+    subject = party_subject(direction, tax, branch, name)
+    pinned = str(fields.get("party_code") or "").strip()
+    if len(same_tax) >= 2:
+        # 同税号几个档（连锁按送货分店建档，12-14 生产错配）：只认人确认过的、记在这张票上的对应
+        _several_parties(fields, direction, tax, branch, name, same_tax, remembered, chosen, used, applied, needed)
+        return
+    value = chosen("party", subject)
+    if value and value != NEW and not same_entity_possible([row for row in rows if row.get("code") == value], tax):
+        # 记住的值（账套记忆 / 公司规则）是税号与票面不同的档（别家，12-14 真机 P8：人在相似名题里选错一次就记住了）：当没选过
+        value = ""
+    if pinned and (not rows or pinned in _codes(rows)):
+        # 来源已给出 Express 的对方档编码（ERP 前台从 Express 回读的主档里选的，ADR-025）：照码，不问、不记
+        applied["party"] = pinned
+    elif len(digits(tax)) == 13 and config.get(side_key) is None and not (value == NEW and pinned):
+        # 这份账套的对方资料从未读回（12-14：读不到就不知道同税号有几个档）：不套记忆、不交电脑自己找，整批停在等主档
+        # （`unread`，产品按「主档还在读」等，读回后重判）。读回了确实 0 条的照旧走下面（新账套第一张单要能写）
+        needed.append({"kind": "party", "subject": subject, "label": name, "options": [], "current": "", "unread": True})
+    else:
+        if not value and len(digits(tax)) == 13:
+            # 同税号同分店记过、名称写法不同（识别把同一个名字读出一两个字不同，11-08 生产：「ซูเปอร์」/「ซุเปอร์」又问了一遍）：
+            # 那里记的值只有一个就照用；记过几个不同的照常问。键本身不改，已记下的照样认。只在同税号至多一个档时用（12-14）
+            prefix = f"{direction}|{digits(tax)}|{branch5(branch)}|"
+            found = {key: str(v).strip() for key, v in (remembered.get("party") or {}).items()
+                     if str(key).startswith(prefix) and str(v or "").strip()}
+            if len(set(found.values())) == 1:
+                subject, value = next(iter(found.items()))
+                if value != NEW and not same_entity_possible([row for row in rows if row.get("code") == value], tax):
+                    subject, value = party_subject(direction, tax, branch, name), ""  # 同上：别家的档不认
+        if value == NEW and pinned:
+            # 记过「新建」、这张单的对方档已挂上电脑写成时回的码（ERP 收回执时 `push.link_party` 挂上，主档还没读回）：按这个码，不再新建
+            applied["party"] = pinned
+            used("party", subject)
+        elif value == NEW and _existing_party(rows, tax, branch, name):
+            # 记过「新建」、账套里现在已有这一档（第一张单建出来、主档已读回）：按档用，不再带 confirmed_new（带了 CC 桌面版跳过查重、
+            # 每张都建一个重复档，12-04 审查）
+            applied["party"] = _existing_party(rows, tax, branch, name)
+            used("party", subject)
+        elif value and (value == NEW or not rows or value in _codes(rows)):
+            applied["party"] = value
+            used("party", subject)
+        elif rows and len(digits(tax)) == 13:
+            exact = [row for row in same_tax if branch5(row.get("branch")) == branch5(branch)]
+            if (same_tax and not exact) or value:
+                needed.append({"kind": "party", "subject": subject, "label": name,
+                               "options": _party_options(same_tax), "current": value or ""})
+    if "party" not in applied and not any(item["kind"] == "party" for item in needed):
+        # A9：没有同税号档、名称也不完全相同，但 Express 里有名称相近的档（疑似重复）：CC 桌面版写的时候会拒写
+        # SUPPLIER_DUP_SUSPECTED / CUSTOMER_DUP_SUSPECTED（问一次就能写）——所有入口都问选已有档还是新建（12-04）。判法同桌面版
+        # （`suspected_duplicates`）：完全同名桌面版直接用那个档，不问
+        similar = suspected_duplicates(rows, tax, name)
+        candidates = same_entity_possible(similar, tax)
+        if candidates:
+            # ``similar``：候选只是名称相近（不是同税号的档），预选不推荐（`write_precheck.preselect._party`）
+            needed.append({"kind": "party", "subject": subject, "label": name, "similar": True,
+                           "options": _party_options(candidates) + [{"code": NEW}], "current": value or ""})
+        elif similar:
+            # 名称相近的档税号都与票面（校验位对）不同：是别家（12-14 真机 P8：คาร์ไฟว์ 被配成 คาร์ไฟร์）。不列它们，照「这个税号
+            # 账套里没有档」新建；带 confirmed_new，CC 桌面版不再按名称相近拒写
+            applied["party"] = NEW
+
+
 def supplier_subject(direction, tax, name) -> str:
     """按对方（不分店）记的决定：费用科目、付款方式、抵不抵进项。"""
     tax = digits(tax)
@@ -249,52 +498,8 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
             by_task = kind != "party" and str((fixed or {}).get(kind) or "").strip()
             trace.setdefault(kind, []).append(None if by_task else subject)
 
-    # ── 对方档 ──
-    rows = _rows(config.get("reported_customers" if direction == "sales" else "reported_suppliers"))
-    subject = party_subject(direction, tax, branch, name)
-    value = chosen("party", subject)
-    if not value and len(digits(tax)) == 13:
-        # 同税号同分店记过、名称写法不同（识别把同一个名字读出一两个字不同，11-08 生产：「ซูเปอร์」/「ซุเปอร์」又问了一遍）：
-        # 那里记的值只有一个就照用；记过几个不同的照常问。键本身不改，已记下的照样认
-        prefix = f"{direction}|{digits(tax)}|{branch5(branch)}|"
-        found = {key: str(v).strip() for key, v in (remembered.get("party") or {}).items()
-                 if str(key).startswith(prefix) and str(v or "").strip()}
-        if len(set(found.values())) == 1:
-            subject, value = next(iter(found.items()))
-    pinned = str(fields.get("party_code") or "").strip()
-    if pinned and (not rows or pinned in _codes(rows)):
-        # 来源已给出 Express 的对方档编码（ERP 前台从 Express 回读的主档里选的，ADR-025）：照码，不问、不记
-        applied["party"] = pinned
-    elif value == NEW and pinned:
-        # 记过「新建」、这张单的对方档已挂上电脑写成时回的码（ERP 收回执时 `push.link_party` 挂上，主档还没读回）：按这个码，不再新建
-        applied["party"] = pinned
-        used("party", subject)
-    elif value == NEW and _existing_party(rows, tax, branch, name):
-        # 记过「新建」、账套里现在已有这一档（第一张单建出来、主档已读回）：按档用，不再带 confirmed_new（带了 CC 桌面版跳过查重、
-        # 每张都建一个重复档，12-04 审查）
-        applied["party"] = _existing_party(rows, tax, branch, name)
-        used("party", subject)
-    elif value and (value == NEW or not rows or value in _codes(rows)):
-        applied["party"] = value
-        used("party", subject)
-    elif rows and len(digits(tax)) == 13:
-        same_tax = [row for row in rows if digits(row.get("tax_id")) == digits(tax)]
-        exact = [row for row in same_tax if branch5(row.get("branch")) == branch5(branch)]
-        if len(same_tax) >= 2 or (same_tax and not exact) or value:
-            needed.append({"kind": "party", "subject": subject, "label": name,
-                           "options": [{"code": row["code"], "name": row.get("name") or "",
-                                        "branch": branch5(row.get("branch"))} for row in same_tax[:50]],
-                           "current": value or ""})
-    if "party" not in applied and not any(item["kind"] == "party" for item in needed):
-        # A9：没有同税号档、名称也不完全相同，但 Express 里有名称相近的档（疑似重复）：CC 桌面版写的时候会拒写
-        # SUPPLIER_DUP_SUSPECTED / CUSTOMER_DUP_SUSPECTED（问一次就能写）——所有入口都问选已有档还是新建（12-04）。判法同桌面版
-        # （`suspected_duplicates`）：完全同名桌面版直接用那个档，不问
-        similar = suspected_duplicates(rows, tax, name)
-        if similar:
-            needed.append({"kind": "party", "subject": subject, "label": name,
-                           "options": [{"code": row["code"], "name": row.get("name") or "",
-                                        "branch": branch5(row.get("branch"))} for row in similar[:50]]
-                           + [{"code": NEW}], "current": value or ""})
+    # ── 对方档 ──（各来源一律经 `_decide_party` 这一处：同税号几个档时只认这张票自己的答案，见 `several_party_rows`）
+    _decide_party(fields, direction, config, remembered, chosen, used, applied, needed)
 
     # ── 部门（整份账套一个）──
     # 不再问（用户 2026-10-08：62 套真实账套全都有两个以上部门，等于每套账都要问一次）：选过的照用；没选过由小助手
@@ -525,7 +730,19 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
             used(kind, subject)
         else:
             needed.append({"kind": kind, "subject": subject, "label": "", "current": value or ""})
-    return {"applied": applied, "needed": needed}
+    review = applied.pop("party_review", None)
+    return {"applied": applied, "needed": needed, **({"party_review": review} if review else {})}
+
+
+def party_review_item(review, direction, source) -> Optional[Dict[str, Any]]:
+    """`resolve` 回的 ``party_review`` → 写账前置判定卡上「已定」的对方档一项（两产品同一个样子；``source`` 是产品的已定来源）。
+    值显示「代码 · 名称」（照 Express），可改、改了只记这一张。没有回 None。"""
+    if not isinstance(review, Mapping) or not review.get("value") or not source:
+        return None
+    named = next((row.get("name") for row in review.get("options") or () if row.get("code") == review["value"]), "")
+    return {"kind": "party", "subject": review["subject"], "label": str(review.get("label") or ""), "value": review["value"],
+            "value_label": " · ".join(part for part in (review["value"], named) if part), "source": source,
+            "direction": direction, "options": list(review.get("options") or ())}
 
 
 def warehouses_in_use(rows) -> List[Dict[str, Any]]:
@@ -704,15 +921,19 @@ def refused_party_question(fields, direction, config, applied, needed) -> Option
     rows = [row for row in _rows((config or {}).get("reported_customers" if direction == "sales" else "reported_suppliers"))
             if str(row.get("code") or "").strip()]
     wanted = digits(tax)
-    similar = [row for row in rows if len(wanted) == 13 and digits(row.get("tax_id")) == wanted] \
-        or suspected_duplicates(rows, tax, name)
+    rows = same_entity_possible(rows, tax)  # 税号与票面不同的档是别家，不进候选（12-14 真机 P8）
+    same = [row for row in rows if len(wanted) == 13 and digits(row.get("tax_id")) == wanted]
+    similar = same or suspected_duplicates(rows, tax, name)
     if not similar and norm_name(name):
         similar = [row for row in rows if norm_name(name) in norm_name(row.get("name"))
                    or (norm_name(row.get("name")) or "\0") in norm_name(name)]
     options = [{"code": row["code"], "name": row.get("name") or "", "branch": branch5(row.get("branch"))}
                for row in (similar or rows)[:2000]]
+    several = several_party_question(fields, direction, rows)
+    if several:
+        return {**several, "options": several["options"] + [{"code": NEW}]}
     return {"kind": "party", "subject": party_subject(direction, tax, branch, name), "label": name,
-            "options": options + [{"code": NEW}], "current": ""}
+            "options": options + [{"code": NEW}], "current": "", **({} if same else {"similar": True})}
 
 
 def written_new_party(remembered_party, payload, party_code) -> list:
@@ -730,8 +951,9 @@ def written_new_party(remembered_party, payload, party_code) -> list:
     tax = digits(block.get("tax_id"))
     prefix = (f"{direction}|{tax}|{branch5(block.get('branch'))}|" if len(tax) == 13
               else f"{direction}|name:{norm_name(block.get('name'))}|")
+    asked = str(block.get("choice_subject") or "").strip()
     return [(key, code) for key, value in (remembered_party or {}).items()
-            if str(value or "").strip() == NEW and str(key).startswith(prefix)]
+            if str(value or "").strip() == NEW and (str(key) == asked if asked else str(key).startswith(prefix))]
 
 
 def _existing_party(rows, tax, branch, name) -> str:
@@ -746,6 +968,18 @@ def _existing_party(rows, tax, branch, name) -> str:
     core = _norm_space(_strip_prename(name))
     named = [row for row in rows if core and _norm_space(row.get("name")) == core]
     return str(named[0]["code"]).strip() if named else ""
+
+
+def same_entity_possible(rows, tax) -> list:
+    """名称相近的候选里，可能和票面是同一家的：票面税号 13 位且校验位对时，去掉税号（13 位）与它不同的档（别家，12-14 真机 P8）；
+    档上没有税号的留着（是不是同一家只有人判得了）。票面没有税号或校验位不对（可能读错）时原样。所有给人选对方档的候选都经这里
+    （`_decide_party` 的疑似重复题、`refused_party_question`）。纯函数。"""
+    from pearnly_core.tax_documents.amounts import valid_tax_id
+
+    wanted = digits(tax)
+    if len(wanted) != 13 or not valid_tax_id(wanted):
+        return list(rows or ())
+    return [row for row in rows or () if len(digits(row.get("tax_id"))) != 13 or digits(row.get("tax_id")) == wanted]
 
 
 def suspected_duplicates(rows, tax, name) -> list:
@@ -1020,6 +1254,9 @@ def apply_to_payload(payload: Dict[str, Any], applied: Mapping[str, Any], partie
     if block is not None and party:
         if party == NEW:
             block.update(code="", confirmed_new=True, **{f"{side}_new": True})
+            if str(applied.get("party_subject") or "").strip():
+                # 这道「新建」是按哪个键答的（同税号几个档时是票面记号键）：写成后按它改记成新码（`written_new_party`）；CC 桌面版不读这一键
+                block["choice_subject"] = str(applied["party_subject"]).strip()[:1000]
             rejected = rejected_parties(parties, block.get("tax_id"), block.get("name"))
             if rejected:
                 block["rejected_codes"] = rejected
@@ -1088,6 +1325,7 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
             mine[subject] = value
 
 
-__all__ = ["EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
+__all__ = ["MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
+           "EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
            "line_kinds", "party_subject", "resolve", "service_vat_subject", "supplier_subject", "with_line_kinds",
            "written_line_accounts"]

@@ -433,6 +433,14 @@ def _land(company, book, made, inline=True):
         # 读的是哪一本、各表读了几行（CC 桌面版 meta 的 ``folder`` / ``rows`` / ``counts``）：随资料存下，查「读回 0 条」用
         data[facts.READ_META] = {key: meta[key] for key in facts.META_KEYS if key in meta}
     facts.save(book["key"], data)
+    # 读到的对方档里同税号几个档的：这家公司记过的旧对方档记忆删掉（12-14，判定本来就不用它们）
+    from pearnly_erp_portal.express import choices
+
+    try:
+        choices.forget_several(company, facts.reported(data))
+    except Exception:  # noqa: BLE001 — 失败不挡主档落地（判定本来就不用它们，写账准备、迁移补丁还会删）
+        frappe.log_error(title="ERP several parties cleanup failed", message=frappe.get_traceback()[-1500:])
+        frappe.clear_messages()
     row = frappe.db.get_value(COMPANY, company, ["name", "tax_id", "branch"], as_dict=True)
     current = target.current(row, nowdate()) if row else None
     if not current or current["key"] != book["key"]:

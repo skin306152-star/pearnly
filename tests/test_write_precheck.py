@@ -369,8 +369,9 @@ class Preselect(unittest.TestCase):
 
     def test_party(self):
         rows = [{"code": "__new__"}, {"code": "S1", "branch": "00000"}, {"code": "S2", "branch": "00113"}]
-        self.assertEqual(p.party(rows, {"S2": 4, "S1": 1}, "00000"), "S2")
-        self.assertEqual(p.party(rows, {}, "113"), "S2")
+        # 几个档里挑一个一律不预选（12-14 每批必选：「用得最多」「同分店」都是替人挑）
+        self.assertEqual(p.party(rows, {"S2": 4, "S1": 1}, "00000"), "")
+        self.assertEqual(p.party(rows, {}, "113"), "")
         self.assertEqual(p.party(rows, {}, "00099"), "")
         self.assertEqual(p.party(rows[:2], {}, "00099"), "S1")
         self.assertEqual(p.party([{"code": "__new__"}]), p.NEW)

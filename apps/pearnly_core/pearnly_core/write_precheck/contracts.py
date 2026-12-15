@@ -396,8 +396,10 @@ def merge(docs: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
         items.append(chosen)
     groups = []
     for group in GROUPS:
+        # 对方档排在本组第一（12-14：它是这张票的对方主档，后面的付款、科目、存货有的按对方记，先定对方）
         members = sorted((item for item in items if item["group"] == group),
-                         key=lambda item: (STATES.index(item["state"]), item["label"].casefold(), item["key"]))
+                         key=lambda item: (item["kind"] != "party", STATES.index(item["state"]), item["label"].casefold(),
+                                           item["key"]))
         if members:
             groups.append({"group": group, "items": members})
     counts = Counter(item["state"] for item in items)

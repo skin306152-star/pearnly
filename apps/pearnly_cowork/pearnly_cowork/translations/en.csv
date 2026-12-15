@@ -576,6 +576,7 @@ Custom Fields,Custom Fields
 Custom fields,Custom fields
 Custom fields saved,Custom fields saved
 Customer,Customer
+Customer Code,Customer Code
 Customer type,Customer type
 Cyan,Cyan
 Daily,Daily
@@ -1780,6 +1781,7 @@ Suggested,Suggested
 Summary,Summary
 Summary Json,Summary Json
 Summary table import,Summary table import
+Supplier Code,Supplier Code
 Supplier type,Supplier type
 Surcharge,Surcharge
 Suspected misreading on these VAT report pages; lines not agreeing with the ledger: {0}. Check against the original.,Suspected misreading on these VAT report pages; lines not agreeing with the ledger: {0}. Check against the original.
@@ -2423,6 +2425,7 @@ cowork.choice.cash,Cash purchase
 cowork.choice.cash_basis,Cash basis
 cowork.choice.claim,Claim as input VAT
 cowork.choice.credit,Credit purchase
+cowork.choice.customer,Customer Code
 cowork.choice.department,Department
 cowork.choice.expense,Count as expense
 cowork.choice.expenseLine,Expense
@@ -2435,6 +2438,7 @@ cowork.choice.payment,Payment
 cowork.choice.receipt,Receiving account
 cowork.choice.service_vat,Service input VAT
 cowork.choice.subject_missing,The subject of the choice is missing
+cowork.choice.supplier,Supplier Code
 cowork.choice.task_default,This is set by the scheduled task's default handling. Change it in the task
 cowork.choice.title,Choose once for this account set
 cowork.choice.vat,Tax on this receipt

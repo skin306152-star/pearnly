@@ -22,6 +22,7 @@ import hashlib
 import frappe
 
 from pearnly_core.express_operator.menu_choice import KIND as OPERATOR_FORM
+from pearnly_core.express_rules.push import choices as choice_rules
 
 CHOICE = "ERP Express Choice"
 # 代录中途配方外的业务选择框（CC 桌面版 1.12.23）：对象 = 框指纹（16 位十六进制），值 = 人选的按钮原文；按公司记（同一家公司同一个框
@@ -96,6 +97,8 @@ def remember(company, kind, subject, value, label=""):
     doc.insert(ignore_permissions=True, set_name=name)
     if kind in PER_DOCUMENT:
         _prune_per_document(company, kind)
+    elif kind == "party" and choice_rules.is_document_subject(subject):
+        _prune_per_document(company, kind, PARTY_DOCUMENT_LIKE)
 
 
 def under(company, kind, prefix, limit=500) -> list:
@@ -126,6 +129,8 @@ def replace(company, kind, subject, expected, value) -> bool:
 # 只管一张单的答案（A7 明细对不上，键带票号）：存着供再准备时用；记一条新的时顺手删掉这家公司 90 天前的同类，不越积越多
 # （不开定时任务；还没写的旧单到时重问一次）
 PER_DOCUMENT, PER_DOCUMENT_DAYS = ("detail",), 90
+# 同税号几个对方档、这张票没有记号时只管这一张的对方档答案（``方向|税号|doc:票号``，12-14）：同上按天清，公司页不列
+PARTY_DOCUMENT_LIKE = "%|doc:%"
 
 
 SLIP_VAT = "vat"  # 小票 / 简易税票抵不抵进项（共用写账规则 `choices.resolve` 的 ``vat`` 题，按供应商记）
@@ -168,10 +173,13 @@ def slip_suggestion(company, result) -> str:
     return value if source == card.HISTORY else ""
 
 
-def _prune_per_document(company, kind) -> None:
+def _prune_per_document(company, kind, like=None) -> None:
     from frappe.utils import add_days, now_datetime
 
-    frappe.db.delete(CHOICE, {"company": company, "kind": kind, "modified": ["<", add_days(now_datetime(), -PER_DOCUMENT_DAYS)]})
+    filters = {"company": company, "kind": kind, "modified": ["<", add_days(now_datetime(), -PER_DOCUMENT_DAYS)]}
+    if like:
+        filters["subject"] = ["like", like]  # 对方档只清单张键，长期记住的不动
+    frappe.db.delete(CHOICE, filters)
 
 
 def operator_subject(book_key, doc_type) -> str:
@@ -193,6 +201,7 @@ def listing(company) -> list:
     """这家公司记住的选择（公司页「记住的选择」卡，欠账 B51，同 Cowork 能看能删）：原样的行，新改的在前；显示的写法在
     `masters.cc_service._choice_rows` 里换成人看得懂的。"""
     return frappe.get_all(CHOICE, filters={"company": company},
+                          or_filters=[["subject", "not like", PARTY_DOCUMENT_LIKE], ["subject", "is", "not set"]],
                           fields=["name", "kind", "subject", "value", "label", "chosen_by", "modified"],
                           order_by="modified desc, name desc", limit_page_length=SHOWN)
 
@@ -203,6 +212,25 @@ def forget(company, name) -> bool:
         return False
     frappe.delete_doc(CHOICE, name, ignore_permissions=True)
     return True
+
+
+SEVERAL_MAX = 2000  # 一次最多看这家公司几条长期对方档记忆
+
+
+def forget_several(company, config) -> int:
+    """这份账套主档（``config``：``reported_customers`` / ``reported_suppliers``）里同税号有几个对方档的那些对方，删掉这家公司
+    记过的长期对方档记忆（12-14 用户：新的压住旧的，旧的直接删）：只管一张票的答案（``|doc:``）不动，单档税号不动。经
+    ``frappe.delete_doc`` 删（留原生「已删除文档」记录）。主档读回落地时（`masters._land`）、写账准备遇到几个档时（`prepare`）、
+    迁移补丁时调用；同一事务。回删掉几条。"""
+    several = choice_rules.several_party_taxes(config)
+    if not company or not any(several.values()):
+        return 0
+    rows = frappe.get_all(CHOICE, filters={"company": company, "kind": "party", "subject": ["not like", PARTY_DOCUMENT_LIKE]},
+                          fields=["name", "subject"], limit_page_length=SEVERAL_MAX)
+    stale = [row.name for row in rows if choice_rules.stale_party_subject(row.subject, several)]
+    for name in stale:
+        frappe.delete_doc(CHOICE, name, ignore_permissions=True, force=True)
+    return len(stale)
 
 
 def operator_dialogs(company) -> dict:

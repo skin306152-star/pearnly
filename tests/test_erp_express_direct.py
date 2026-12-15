@@ -45,7 +45,10 @@ PRODUCTS = [{"code": "ICE-01", "name": "น้ำแข็งแพ็ค", "kin
 def doc(**override):
     body = {"version": 1, "ref": "PUR-2026-00012@20261023101010000000", "direction": "purchase", "date": "2026-10-20",
             "number": "IV-889", "company": {"tax_id": OWN, "branch": "00012"}, "paid": False, "has_vat": True,
-            "currency": "THB", "party": {"code": "B004", "name": "BANGCHAK", "tax_id": SUPPLIER, "branch": "00000"},
+            # 同税号两个供应商档（B004 / B005）：单上的码是网页表单里人选的（``picked``，`push.form_document`）才算这张票的答案；
+            # 存下的单上挂着的码不算（12-14，旧单可能是旧规则挂的），见 `PinnedCodes`
+            "currency": "THB", "party": {"code": "B004", "name": "BANGCHAK", "tax_id": SUPPLIER, "branch": "00000",
+                                         "picked": True},
             "subtotal": "300.00", "vat": "21.00", "total": "321.00",
             "items": [{"name": "น้ำแข็งแพ็ค", "code": "ICE-01", "unit": "ถุง", "qty": "10", "price": "20", "amount": "200.00",
                        "loccod": "02", "stock": True},
@@ -260,13 +263,14 @@ class Prepare(Base):
         self.assertEqual(needed["kind"], "party")
         self.assertNotIn("existing_only", needed)  # 现成档之外也能选新建（10-24 验收：真是新客户被误判时）
         self.assertEqual([option["code"] for option in needed["options"]], ["B004", "B005"])  # 同税号的现成档
-        choices.remember(COMPANY["name"], "party", needed["subject"], "B005")
+        key = needed.get("record_subject") or needed["subject"]  # 同税号几个档：答案记在这张票上（12-14 每批必选）
+        choices.remember(COMPANY["name"], "party", key, "B005")
         payload = self.prepare(doc(party={"code": "", "name": "BANGCHAK PETROLEUM", "tax_id": SUPPLIER,
                                           "branch": "00000"}))["payload"]
         # 照选的写，名称与税号用那条档登记的（10-24 验收：ISVAT 税号空、名称是手输的）
         self.assertEqual((payload["supplier"]["code"], payload["supplier"]["name"], payload["supplier"]["tax_id"]),
                          ("B005", "BANGCHAK (สาขา 2)", SUPPLIER))
-        choices.remember(COMPANY["name"], "party", needed["subject"], C.NEW)
+        choices.remember(COMPANY["name"], "party", key, C.NEW)
         payload = self.prepare(doc(party={"code": "", "name": "BANGCHAK PETROLEUM", "tax_id": SUPPLIER,
                                           "branch": "00000"}))["payload"]
         self.assertTrue(payload["supplier"]["confirmed_new"])  # 选新建：电脑不再按疑似重复拦
@@ -383,7 +387,11 @@ class PinnedCodes(unittest.TestCase):
         result = C.resolve(fields, direction="purchase", posting_kind=None, config=config, remembered={})
         self.assertEqual(result["needed"], [])
         self.assertEqual(result["applied"]["party"], "B004")
-        ocr = {**fields, "party_code": ""}  # OCR 的票（没有 party_code）同税号两个档照旧要人选
+        stored = {key: value for key, value in fields.items() if key != "party_picked"}
+        # 存下的单上挂着的码（不是表单里刚选的）：同税号两个档时不算答案，照样问（12-14 主会话：旧单可能是旧规则挂的）
+        self.assertIn("party", [item["kind"] for item in C.resolve(stored, direction="purchase", posting_kind=None,
+                                                                    config=config, remembered={})["needed"]])
+        ocr = {**fields, "party_code": "", "party_picked": False}  # OCR 的票（没有 party_code）同税号两个档照旧要人选
         self.assertIn("party", [item["kind"] for item in C.resolve(ocr, direction="purchase", posting_kind=None,
                                                                     config=config, remembered={})["needed"]])
 
@@ -1096,7 +1104,7 @@ class CompanyMasters(Base):
         both = self.selection.match_party("customer", "x", tax_id="0107536000633", company="CO-00127", ambiguous="none")
         self.assertIsNone(both)  # 几条都像：不预选，交人选
 
-    def test_of_several_records_with_one_tax_id_the_one_in_use_is_taken(self):
+    def test_of_several_records_with_one_tax_id_none_is_picked(self):
         fake.STATE.controllers["ERP Supplier"] = fake.STATE.controllers["ERP Customer"]
         fake.STATE.controllers["Purchase Document"] = fake.STATE.controllers["ERP Customer"]
         tax = "0107555000139"
@@ -1106,8 +1114,11 @@ class CompanyMasters(Base):
                         branch_type="head_office", express_code="วิริยะ", express_company="CO-00127")
         self.row("Purchase Document", supplier=used, company="CO-00127", status="submitted")
         found = self.selection.match_party("supplier", "บริษัท วิริยะประกันภัย จำกัด (มหาชน)", tax_id=tax,
-                                           branch_type="head_office", company="CO-00127")
-        self.assertEqual(found, used)  # 名称都对不上：取这家公司最近在单据上用过的那条，不报「找到多个匹配结果」
+                                           branch_type="head_office", company="CO-00127", ambiguous="none")
+        # 12-14 起同税号几条不挑「最近在单据上用过的那条」（那是猜：生产把一个分店的档套到别的分店），交写账时按票面记号问
+        self.assertIsNone(found)
+        self.assertTrue(self.selection.several_by_tax("supplier", tax, company="CO-00127"))
+        self.assertTrue(used)
 
     def test_an_erp_customer_made_earlier_for_an_ambiguous_tax_id_is_reused(self):
         tax = "0105541034263"
@@ -1121,6 +1132,21 @@ class CompanyMasters(Base):
         made = self.row("ERP Customer", customer_name="บริษัท เมเจอร์ โบว์ล กรุ๊ป จำกัด", tax_id=tax,
                         branch_type="branch", branch_no="00020")
         self.assertEqual(self.selection.unlinked_party("customer", tax, branch_type="branch", branch_no="00020"), made)
+
+    def test_the_web_form_must_pick_one_of_several_records_under_one_tax_id(self):
+        # 12-14：网页表单提交（``pick``）同税号几个档必须在客户 / 供应商栏选一个，不再建 / 用不挂码的本地档；LINE / CC 不受影响
+        tax = "0105541034263"
+        for code in ("ม005", "ม006"):
+            self.row("ERP Customer", customer_name="เมเจอร์ โบว์ล", tax_id=tax, branch_type="branch", branch_no="000" + code[-2:],
+                     express_code=code, express_company="CO-00127")
+        with self.assertRaises(Exception):
+            self.selection.require_pick("customer", tax, "เมเจอร์ โบว์ล", company="CO-00127")
+        self.selection.require_pick("customer", "0105500000001", "x", company="CO-00127")  # 一个都没有：照旧
+        self.selection.require_pick("customer", "", "x", company="CO-00127")  # 没读出税号：照旧
+        one = "0105500000002"
+        self.row("ERP Customer", customer_name="หนึ่ง", tax_id=one, express_code="C1", express_company="CO-00127")
+        self.selection.require_pick("customer", one, "หนึ่ง", company="CO-00127")  # 只有一个：照旧自动配
+        self.assertFalse(self.selection.several_by_tax("customer", one, company="CO-00127"))
 
     def test_an_auto_matched_product_takes_its_own_unit(self):
         import types

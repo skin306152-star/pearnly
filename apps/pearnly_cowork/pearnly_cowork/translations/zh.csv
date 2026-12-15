@@ -576,6 +576,7 @@ Custom Fields,自定义字段
 Custom fields,自定义字段
 Custom fields saved,自定义字段已保存
 Customer,客户
+Customer Code,客户编号
 Customer type,客户类型
 Cyan,青
 Daily,每天
@@ -1780,6 +1781,7 @@ Suggested,建议
 Summary,汇总
 Summary Json,汇总信息
 Summary table import,汇总表导入
+Supplier Code,供应商编号
 Supplier type,供应商类型
 Surcharge,附加费
 Suspected misreading on these VAT report pages; lines not agreeing with the ledger: {0}. Check against the original.,以下销项税报告页疑似识别错误，与总账不一致的行数：{0}。请对照原件核对。
@@ -2423,6 +2425,7 @@ cowork.choice.cash,现购
 cowork.choice.cash_basis,收付实现制
 cowork.choice.claim,抵扣进项税
 cowork.choice.credit,赊购
+cowork.choice.customer,客户编号
 cowork.choice.department,部门
 cowork.choice.expense,不抵扣，计入费用
 cowork.choice.expenseLine,记费用
@@ -2435,6 +2438,7 @@ cowork.choice.payment,付款方式
 cowork.choice.receipt,收款科目
 cowork.choice.service_vat,服务品进项税
 cowork.choice.subject_missing,缺少要记住的对象
+cowork.choice.supplier,供应商编号
 cowork.choice.task_default,此项由定时任务的默认处理决定，请在定时任务中修改
 cowork.choice.title,此账套仅需选择一次
 cowork.choice.vat,票面税额

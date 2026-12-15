@@ -154,18 +154,18 @@ class PushAfterTheSplit(unittest.TestCase):
         _, entry = split(self.purchase())
         fields = entry["fields"]
         self.assertEqual((fields["subtotal"], fields["vat"]), ("679.44", "47.56"))
-        result = C.resolve(fields, direction="purchase", posting_kind="service", config={}, remembered={},
+        result = C.resolve(fields, direction="purchase", posting_kind="service", config={"reported_suppliers": []}, remembered={},
                            account_resolved=True)
         self.assertEqual([item["kind"] for item in result["needed"]], ["vat"])
         # 改之前税额是 0：根本不会问
-        before = C.resolve(self.purchase(), direction="purchase", posting_kind="service", config={}, remembered={},
+        before = C.resolve(self.purchase(), direction="purchase", posting_kind="service", config={"reported_suppliers": []}, remembered={},
                            account_resolved=True)
         self.assertEqual(before["needed"], [])
         # 选过的照用：不抵 → 含税全额记费用（同改之前）；抵 → 记进项税 47.56
         subject = result["needed"][0]["subject"]
         for value, base, vat in (("expense", "727.00", "0.00"), ("claim", "679.44", "47.56")):
             with self.subTest(value):
-                applied = C.resolve(fields, direction="purchase", posting_kind="service", config={},
+                applied = C.resolve(fields, direction="purchase", posting_kind="service", config={"reported_suppliers": []},
                                     remembered={"vat": {subject: value}}, account_resolved=True)["applied"]
                 self.assertEqual(applied["vat"], value)
                 payload = build_express_payload(self.history(fields), config={**self.CONFIG, "choices": applied},

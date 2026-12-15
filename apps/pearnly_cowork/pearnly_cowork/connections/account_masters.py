@@ -59,7 +59,7 @@ def view(doc, account, now=None):
     """这份账套主档此刻的状况（只读）：``{"state", "account_set", "selected", "present", "request", "error_code"?, "computers"?}``
     （``computers``：读不到时是读过它的那几台、要升级时是够得到它的那几台的电脑名，用户 12-14 文案带上电脑名）。
 
-    ``present``：读到过这份账套的科目表（账套资料）。``state``：有且电脑在线是 ``ready``；电脑报过离线是
+    ``present``：读到过这份账套的科目表（账套资料）。有科目表、没读到客户 / 供应商时另带 ``party_state``（`_party_state`）。``state``：有且电脑在线是 ``ready``；电脑报过离线是
     ``offline``；没有时按情况是 ``reading``（在读或该读）/ ``failed``（刚读过还是没有）/ ``unavailable``（池里没有电脑
     够得到它、能写）/ ``update_needed``（电脑上的 CC 桌面端只读得了它当前选的那份）。
     ``selected``：这份资料是某台电脑按期上报它当前选的账套时带来的、还新（那台会自己接着报，不另排）。
@@ -90,6 +90,8 @@ def view(doc, account, now=None):
         if not selected and not pending and (completed_at is None or now - completed_at >= REREAD_AFTER):
             result["request"] = "new"
         result["state"] = READY if online else OFFLINE
+        if not _parties(facts):
+            _party_state(result, peers, relevant, online, selected, pending, status, completed_at, error_code, readers, now)
         return result
     if (relevant and not selected
             and not any(refresh.reads_any_account_set(peers[device].get("version")) for device in relevant)):
@@ -109,6 +111,35 @@ def view(doc, account, now=None):
         return result
     result.update(state=READING if online else OFFLINE, request="new")
     return result
+
+
+PARTY_LISTS = ("reported_customers", "reported_suppliers")
+
+
+def _parties(facts) -> bool:
+    """读到过这份账套的客户与供应商（两张都是表，空表也算读到）。"""
+    return all(isinstance((facts or {}).get(key), list) for key in PARTY_LISTS)
+
+
+def _party_state(result, peers, relevant, online, selected, pending, status, completed_at, error_code, readers, now):
+    """科目表有、客户 / 供应商没读到时，对方资料这一块的状况 ``result["party_state"]``（同税号几个档要靠它判，12-14；
+    科目表照用 ``result["state"]``）。CC 桌面端按期上报所选账套时，科目表每拍都带、客户 / 供应商目录 30 分钟才带一次：刚配对、
+    刚换所选账套，或目录读失败（读不到就整份不交），这份账套就是这样。不等那一次：当场请电脑按账套读一次（按账套读的那次科目表
+    与目录一起交回，`worker` 的 ``collect_account``），读回后照常续上；读过还是没有，照实回「读不到」，过一阵再读。"""
+    if (relevant and not any(refresh.reads_any_account_set(peers[device].get("version")) for device in relevant)):
+        # 旧版只读它当前选的那份：是它所选的，等它按期上报的目录；不是就只能升级
+        if selected:
+            result["party_state"] = READING if online else OFFLINE
+        else:
+            result.update(party_state=UPDATE_NEEDED, computers=_labels(peers, relevant))
+        return
+    if pending:
+        result["party_state"] = READING if online else OFFLINE
+        return
+    if completed_at is not None and now - completed_at < RETRY_AFTER_FAILURE and status in ("failed", "succeeded"):
+        result.update(party_state=FAILED, error_code=error_code or "ERR_PARTIES_MISSING", computers=_labels(peers, readers))
+        return
+    result.update(party_state=READING if online else OFFLINE, request="new")
 
 
 def ensure(doc, account, actor, now=None):

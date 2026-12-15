@@ -54,7 +54,9 @@ function fixture(config) {
     set_data(rows) { this.options = rows; },
     async set_value(value) { input.val(value); },
   };
-  const form = {fields_dict: {entry_choice: control},
+  const properties = {};
+  const form = {fields_dict: {entry_choice: control}, properties,
+    set_df_property(field, key, value) { properties[`${field}.${key}`] = value; },
     get_value: key => data[key], async set_values(values) { Object.assign(data, values); }};
   let refresh, searchRows = [], scanResponse, clears = 0;
   const p = {
@@ -92,7 +94,7 @@ function fixture(config) {
   const flush = () => choice.sync();
   const row = key => ({name: `${config.kind}-${key}`, [config.field]: `Name ${key}`, code: key, tax_id: key});
   return {
-    data, input, control, choice, alerts, opens, requests, row,
+    data, input, control, choice, alerts, opens, requests, row, properties, searches,
     get clears() { return clears; },
     async show(values) { await form.set_values(values); await choice.show(); },
     async search(rows) {
@@ -229,5 +231,35 @@ for (const config of contexts) {
     const b = f.row('B'); await f.search([a, b]); await f.select(b);
     assert.equal(f.data[config.reference], b.name);
     assert.equal(f.data.note, 'keep draft');
+  });
+}
+
+// 同税号几个客户 / 供应商档（12-14）：栏留空、原生必填、聚焦，下拉按税号列出那几个档；票面带来的明细不清
+for (const config of contexts.filter(row => row.kind !== 'product')) {
+  test(`${config.context}/${config.kind}: several records under one tax ID leave the party empty, required and listed by tax`, async () => {
+    const f = fixture(config), a = f.row('A'), b = f.row('B');
+    await f.show({[config.reference]: '', [config.title]: 'OCR name', ...config.details});
+    await f.choice.require(true, '0105500000000');
+    assert.equal(f.data[config.reference], '');
+    assert.equal(f.data[config.title], '');
+    assert.equal(f.input.val(), '');
+    assert.equal(f.properties['entry_choice.reqd'], 1);
+    assert.equal(f.clears, 0);
+    for (const [key, value] of Object.entries(config.details)) assert.equal(f.data[key], value);
+    // focus（require 里已触发）跑掉排着的搜索：空栏按税号列出同税号的档
+    await f.search([a, b]);
+    assert.equal(f.requests.at(-1).txt, '0105500000000');
+    await f.select(b);
+    assert.equal(f.data[config.reference], b.name);
+  });
+
+  test(`${config.context}/${config.kind}: one record keeps the field optional and unchanged`, async () => {
+    const f = fixture(config);
+    await f.show({[config.reference]: '', [config.title]: 'OCR name', ...config.details});
+    await f.choice.require(false, '0105500000000');
+    assert.equal(f.properties['entry_choice.reqd'], 0);
+    assert.equal(f.data[config.title], 'OCR name');
+    await f.search([]);
+    assert.equal(f.requests.at(-1).txt, 'OCR name');
   });
 }

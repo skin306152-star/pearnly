@@ -619,11 +619,6 @@ class IdentityTests(unittest.TestCase):
         self.assertEqual(choices.group_of("party", head), choices.group_of("party", branch))
         self.assertEqual(choices.group_of("account", "purchase|" + OTHER_TAX), "purchase|" + OTHER_TAX)
 
-
-# ---------------- 月份子文件夹 ----------------
-
-
-class MonthFolderTests(unittest.TestCase):
     def test_every_shape_of_month_folder(self):
         for name in ("2569-09", "2026_09", "202609", "256909", "09-2569", "2569.9", "ก.ย. 69", "ก.ย.2569",
                      "กย 2569", "กันยายน 2569", "Sep 2026", "September 2026", "2026年9月"):
@@ -3826,7 +3821,9 @@ class OverlayTests(unittest.TestCase):
         unreported = self.decide({}, rules, config={})
         self.assertNotIn("account", unreported["applied"])
         self.assertIn("account", [item["kind"] for item in unreported["needed"]])
-        self.assertEqual(unreported["applied"]["party"], "S009")
+        # 对方资料从未读回时对方档不套记忆 / 规则（12-14 用户定：不知道同税号有几个档），整批等主档
+        self.assertNotIn("party", unreported["applied"])
+        self.assertIn(("party", True), [(item["kind"], item.get("unread")) for item in unreported["needed"]])
         merged, _sources = company_choices.overlay({}, rules, "", {})
         self.assertEqual(company_choices.held_back(merged, rules, "", {}),
                          {"account": {SUPPLIER}, "receipt": {"pos|transfer"}})

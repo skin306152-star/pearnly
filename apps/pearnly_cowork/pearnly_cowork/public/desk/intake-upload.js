@@ -351,6 +351,10 @@
 			{fieldtype: "Column Break"},
 			{fieldtype: "Data", fieldname: "party_tax", label: t("intake.field.sellerTax")},
 			{fieldtype: "Data", fieldname: "party_branch", label: __("Branch No")},
+			// Express 的客户编号 / 供应商编号（12-14 用户：分店是主档信息）：同税号几个档时这一格必选、空着标必填，选了这一批同一题的票
+			// 一起记上（各记在自己票上，不进记住的选择）；只有一个档、或没推往 Express 时不摆。不是票面字段，不进复核存的内容
+			{fieldtype: "Select", fieldname: "party_code", label: __("cowork.choice.supplier"), hidden: 1,
+				onchange: () => void choose_party()},
 			// 另一方（本方）：推送核对本方税号要用，ERP 页面上没有这一段，放在对方下面。
 			{fieldtype: "Section Break"},
 			{fieldtype: "Data", fieldname: "other_name", label: t("intake.field.buyer")},
@@ -720,6 +724,45 @@
 			for (const line of lines) paint_location(line);
 		};
 
+		// 复核表单「客户编号 / 供应商编号」一格（`push.application.service.party_field`）：这张票此刻的候选与答案
+		let party_view = null, painting_party = false, connection_rows = null;
+		const load_party = async record => {
+			party_view = null;
+			form.set_df_property("party_code", "hidden", 1);
+			connection_rows ||= p.call(CONNECTIONS + "records", {limit: 100}).then(rows => rows || [])
+				.catch((caughtError) => { globalThis.pearnlyCaught?.(caughtError, "intake-upload"); return []; });
+			const target = resolve_target(record, await connection_rows);
+			if (target.connection?.adapter !== "express" || !target.args.account_set_key) return;
+			const view = await p.call(PUSH + "choices", {history: record.name, connection: target.connection.name,
+				account_set_key: target.args.account_set_key, posting_kind: record.posting_kind || undefined})
+				.catch((caughtError) => { globalThis.pearnlyCaught?.(caughtError, "intake-upload"); return null; });
+			if (current?.name !== record.name || !view?.party) return;
+			party_view = {...view.party, target};
+			const sales = String(view.party.subject || view.party.record_subject || "").startsWith("sales|");
+			form.set_df_property("party_code", "label", __(`cowork.choice.${sales ? "customer" : "supplier"}`));
+			form.set_df_property("party_code", "options", [{value: "", label: ""}, ...view.party.options.map(row => ({value: row.code,
+				label: [row.code, row.name].filter(Boolean).join(" · ")}))]);
+			form.set_df_property("party_code", "reqd", view.party.value ? 0 : 1);
+			form.set_df_property("party_code", "hidden", 0);
+			painting_party = true;
+			try {
+				await form.set_value("party_code", view.party.value || "");
+			} finally {
+				painting_party = false;
+			}
+		};
+		const choose_party = async () => {
+			const value = form.get_value("party_code") || "";
+			if (painting_party || !party_view || !value || value === party_view.value) return;
+			const {target} = party_view;
+			// 第一次选：这一批同一题的票一起记上；已经选过再改：只改这一张（逐张可改，不动同组别的票）
+			const histories = party_view.value ? [current.name] : batch;
+			await p.call(PUSH + "apply_party", {histories: JSON.stringify(histories.slice(0, 200)), connection: target.connection.name,
+				account_set_key: target.args.account_set_key, subject: party_view.subject || "", value}, "POST");
+			party_view.value = value;
+			form.set_df_property("party_code", "reqd", 0);
+		};
+
 		/** 把一张票摆到左边（识别回填、换票、保存后重读都走这里）。 */
 		const fill = record => {
 			const pages = Array.isArray(record.pages) ? record.pages : [];
@@ -733,6 +776,7 @@
 			set_reviewable(index >= 0);
 			void Promise.resolve(settled).then(() => mark_unsure(working, direction));
 			void load_warehouses(record);
+			void load_party(record);
 		};
 		const detail = async record_name => {
 			const record = await p.call(HISTORY + "detail", {name: record_name});
@@ -1017,9 +1061,9 @@
 		});
 
 		/** 推 Express 前，这张票在这份账套里要人选一次的（对方档 / 存货 / 费用科目 / 付款 / 抵进项 / 部门）先问齐。 */
-		const express_choices_ready = (target, record, posting_kind) => ask_unfrozen(asking =>
+		const express_choices_ready = (target, record, posting_kind, batch) => ask_unfrozen(asking =>
 			p.intake_targets.express_choices_ready(target.connection, target.args.account_set_key, record.name,
-				posting_kind, {asking}));
+				posting_kind, {asking, batch}));
 
 		/** 提交＝推送（用户 2026-09-26）：右上角点一次，把这一批的票按顺序全部推出去（一张推完再下一张），
 		 *  没有「确认」这一步。推完回列表，状态在列表上看（录入中 / 成功 / 待人工核对）；推不了的原因由服务端
@@ -1030,6 +1074,8 @@
 			const rows = (await p.call(CONNECTIONS + "records", {limit: 100})) || [];
 			const broken = [];  // 只有请求本身出错（网络 / 服务器异常）才会到这里；业务失败都记在票上
 			const asked = new Map();  // 连接 + 账套 → 存货科目组是否已定
+			// 同税号几个对方档（12-14 每批必选、不记忆）：这一次提交里同一题答过一次，同组后面的票照这个答案记在各自票上，不再弹；不存
+			const party_batch = new Map();
 			frappe.dom.freeze(t("intake.action.queue"));
 			try {
 				for (const record_name of names) {
@@ -1058,7 +1104,7 @@
 					if (target.connection?.adapter === "express" && target.args.account_set_key && stock
 						&& !(await stock_group_ready(target, asked))) continue;
 					if (target.connection?.adapter === "express" && target.args.account_set_key
-						&& !(await express_choices_ready(target, record, intent.posting_kind))) continue;
+						&& !(await express_choices_ready(target, record, intent.posting_kind, party_batch))) continue;
 					if (target.connection?.adapter === "mrerp" && target.args.account_set_key
 						&& !(await mrerp_menu_ready(target, fields.direction, asked))) continue;
 					// 键里带上一次推送记录：失败后再点提交是新的一次（会重推），连点两下仍是同一次。

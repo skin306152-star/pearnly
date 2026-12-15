@@ -423,7 +423,12 @@ def document(*, ref: str, direction: str, doc_date: str, number: str, company: d
             "number": str(number or "").strip()[:40],
             "company": {"tax_id": tax13(company.get("tax_id")), "branch": branch5(company.get("branch"))},
             "party": {"code": str(party.get("code") or "").strip()[:20], "name": str(party.get("name") or "").strip()[:200],
-                      "tax_id": tax13(party.get("tax_id")), "branch": branch5(party.get("branch"))},
+                      "tax_id": tax13(party.get("tax_id")), "branch": branch5(party.get("branch")),
+                      # 票面对方记号（客户编号 / 分店原文，12-14）：同税号几个 Express 档时按它问、记
+                      **{key: str(party[key]).strip()[:80] for key in ("customer_no", "branch_text")
+                         if str(party.get(key) or "").strip()},
+                      # 提交前的表单里人在客户 / 供应商栏选的档（`push.form_document`）：同税号几个档时它就是这张票的答案
+                      **({"picked": True} if party.get("picked") is True else {})},
             "paid": bool(paid), "has_vat": bool(has_vat) and vat > 0,
             "currency": (str(currency or "THB").strip().upper() or "THB")[:3],
             "subtotal": money(base), "vat": money(vat), "total": money(total), "items": items,
@@ -571,6 +576,9 @@ def pages(doc: dict) -> list:
         f"{them}_name": party["name"], f"{them}_tax": party["tax_id"], f"{them}_branch": party["branch"],
         f"{us}_tax": own["tax_id"], f"{us}_branch": own["branch"],
         "party_code": party["code"],
+        **({"party_picked": True} if party.get("picked") is True else {}),
+        f"{them}_branch_text": party.get("branch_text") or "",
+        **({"buyer_customer_no": party.get("customer_no") or ""} if doc["direction"] != "purchase" else {}),
         "items": [{"name": item["name"], "qty": item["qty"], "price": item["price"], "subtotal": item["amount"],
                    "unit": item["unit"], "code": item["code"], "loccod": item["loccod"],
                    **({"factor": item["factor"]} if item.get("factor") else {}),

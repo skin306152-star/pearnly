@@ -96,6 +96,7 @@ export function optionLabel(kind: string, option: ChoiceOption): string {
   if (isMarkerCode(option.code)) return name || codeText(option.code, kind);
   if (!name && CODED_BY_KIND[kind]?.[option.code]) return CODED_BY_KIND[kind]![option.code]!();
   if (!name && CODED[option.code]) return CODED[option.code]!();
-  return [option.code, name].filter(Boolean).join(" ") || op.unknownReason;
+  // 对方档照 Express 里看到的样子「代码 · 名称」（12-14：同税号几个档，名称常常一样，只看名称分不出）
+  return [option.code, name].filter(Boolean).join(kind === "party" ? " · " : " ") || op.unknownReason;
 }
 
