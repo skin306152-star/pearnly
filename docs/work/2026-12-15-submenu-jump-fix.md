@@ -51,7 +51,7 @@
 | 修复后 | 同一实验栈挂本分支，`--flow erp.cc.computer-logs --flow cowork.cc.computer-logs` | 4 格全过（`fix-1.json`） |
 | 修复后（审查修复后重跑） | `run.py --changed --base origin/main`（cc.settings、erp / cowork.cc.computer-logs） | 8/8 格全过（`changed-2.json`） |
 | 全闸门 | `gate.sh`（190f9238c） | 323 步全过（`gate-190f9238c.log`） |
-| 真机 | 产品地图 `erp.cc.action.computer-logs`、`cowork.cc.action.computer-logs` | 待排测试机 1 |
+| 真机 | 产品地图 `erp.cc.action.computer-logs`、`cowork.cc.action.computer-logs` | 见下「真机记录」 |
 
 文案：无新增、无改动。
 
@@ -59,3 +59,13 @@
 
 4 条小问题，全部当场改：焦点拦截收窄到「拉回父菜单本身」；`desktop_width` 在整页截图还原时不丢；手机格不再重复跑两轮窄宽度；
 补单元测试 `test_assistant_ui.Round10BTests.test_a_submenu_stays_open_when_the_mouse_jumps_straight_into_it`（`pointIn` 边界 + 拦截条件）。
+
+## 真机记录（12-15，测试机 1）
+
+环境：testerp 切测试机（`lab-start erp`，镜像生产 `b27e0159…`＝release-20261212-1649，实时源码＝本工作树 af2de7ebc，
+`PEARNLY_TESTENV_LOCAL_SPA=1`）；外部经 Cloudflare 读回入口 `index.P7xe3D13.js` / `index.CNLFQaKk.css`，与本机构建一致。
+CC 桌面版 1.12.27 正式版，skin3 普通权限重启后 443 全走 Cloudflare。操作用测试机桌面的真鼠标（SetCursorPos + mouse_event，
+光标一步跳到目标点，即本次修的「一步跳进子菜单」），每步截图。
+
+真机记录 | erp.cc.action.computer-logs | 2026-12-15 | af2de7ebc | 测试机1（CC 桌面版 1.12.27 窗口，testerp 测试机，本分支前端） | 通过 | 窗口 1250 宽：设置 → 连接 → 测试机 1 那台电脑「···」→ 点「取日志」，子菜单开在左边 → 鼠标一步跳到「最近 6 小时」点下：行内「正在取日志…」→「下载日志」，下载 zip 8323 字节；最大化后子菜单开在右边，点「最近 24 小时」同样完成，zip 47581 字节；服务端 Pearnly CC Request 两条 companion_logs（hours 6 / 24）均 done
+真机记录 | cowork.cc.action.computer-logs | 2026-12-15 | af2de7ebc | 测试机1（CC 桌面版 1.12.27，testcowork 已切测试机且外部读回为本分支前端） | 没测到：CC 窗口切到 testcowork 要在生产身份服务 auth.pearnly.com 重新登录，代理不代输密码；测试机 1 的 Edge / Chrome 也没有现成 testcowork 登录态 | 与 ERP 同一组件（menu.tsx / computer-logs.tsx），ERP 行真机已过；三档宽度真鼠标流程 erp / cowork.cc.computer-logs 都过（changed-2.json）。上线前必须补：并入 CC 1.12.28 发版检查（那时本来要在两个 Cowork 站点 testcowork ↔ ccdemo 实测），在测试机上用 Cowork 账号窄窗口真鼠标点「取日志 › 最近 6 小时」并读回请求与 zip
