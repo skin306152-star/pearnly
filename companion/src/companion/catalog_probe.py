@@ -265,12 +265,33 @@ _USAGE_TABLES = (("ARTRN", {code: kind for kind, code in S.SALES_RECTYP.items()}
                  ("APTRN", {code: kind for kind, code in S.RECTYP.items()}))
 
 
+# 部门用法按表的（大小, 修改时间）与日期记在本进程：表没变（没录新单、没改单）就不重扫（例行上报每 30 分钟一次，老办公机要轻）
+_USAGE_CACHE: Dict[str, tuple] = {}
+
+
+def _stamp(account_dir, name: str):
+    for cand in (f"{name}.DBF", f"{name.lower()}.dbf"):
+        p = Path(account_dir) / cand
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        return str(p), st.st_size, st.st_mtime_ns
+    return None
+
+
 def probe_department_usage(account_dir, today: Optional[_dt.date] = None) -> Dict[str, Dict[str, int]]:
     """``{"IV": {部门码: 张数}, "HS": …, "RR": …, "HP": …}``（读到的单种都有一键，空的也有；码至多 :data:`_MAX_DEPARTMENTS` 个）。
-    表不在就没有那两键；读坏了抛（调用方不报这一块，服务端当没读到、不预填）。"""
-    since = (today or _dt.date.today()) - _dt.timedelta(days=_USAGE_DAYS)
+    表不在就没有那两键；读坏了抛（调用方不报这一块，服务端当没读到、不预填）。表没变、同一天的照用上次数的。"""
+    today = today or _dt.date.today()
+    since = today - _dt.timedelta(days=_USAGE_DAYS)
     out: Dict[str, Dict[str, int]] = {}
     for name, kinds in _USAGE_TABLES:
+        stamp = _stamp(account_dir, name)
+        cached = _USAGE_CACHE.get(stamp[0]) if stamp else None
+        if cached and cached[0] == (stamp, today):
+            out.update({kind: dict(counts) for kind, counts in cached[1].items()})
+            continue
         t = _open_ro(account_dir, name)
         if t is None:
             continue
@@ -292,6 +313,8 @@ def probe_department_usage(account_dir, today: Optional[_dt.date] = None) -> Dic
                     if code in bucket or len(bucket) < _MAX_DEPARTMENTS:
                         bucket[code] = bucket.get(code, 0) + 1
             out.update(counts)
+            if stamp:
+                _USAGE_CACHE[stamp[0]] = ((stamp, today), {kind: dict(found) for kind, found in counts.items()})
         finally:
             t.close()
     return out
