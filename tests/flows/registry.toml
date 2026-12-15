@@ -3388,6 +3388,7 @@ datasets = ["new"]
 viewports = ["desktop", "mobile"]
 covers = [
   "apps/pearnly_cowork/pearnly_cowork/connections/account_masters.py",
+  "apps/pearnly_cowork/pearnly_cowork/connections/ledger_watch.py",
   "apps/pearnly_cowork/pearnly_cowork/push/application/service.py",
   "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",

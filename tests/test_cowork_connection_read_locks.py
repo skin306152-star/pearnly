@@ -124,6 +124,11 @@ frappe = types.ModuleType("frappe")
 frappe.__dict__.update(db=DB, throw=_throw, _=lambda text: text, get_doc=_get_doc, get_all=_get_all, ValidationError=ValidationError,
                        PermissionError=PermissionError_, conf={}, local=types.SimpleNamespace(site="testcowork.pearnly.com"),
                        session=types.SimpleNamespace(user=USER))
+# MR.ERP 选项视图用时再核（12-15，`connections.mrerp_warm`）：只碰缓存与队列，不加行锁；这里记下排了几次
+QUEUED = []
+frappe.cache = types.SimpleNamespace(get_value=lambda key: None, set_value=lambda *args, **kwargs: None)
+frappe.log_error = lambda *args, **kwargs: None
+frappe.enqueue = lambda method, **kwargs: QUEUED.append((method, kwargs))
 frappe_utils = types.ModuleType("frappe.utils")
 frappe_password = types.ModuleType("frappe.utils.password")
 frappe_password.get_decrypted_password = lambda *args, **kwargs: ""

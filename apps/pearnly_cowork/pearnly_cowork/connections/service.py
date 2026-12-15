@@ -515,10 +515,10 @@ def mrerp_menu(name, account_set_key):
     actor = access.require_connection(doc, lock=False)
     account = _mrerp_menu_account(doc, account_set_key)
     if doc.adapter == "mrerp" and doc.enabled:
-        # 用时再核（12-15）：会话还热就后台重读一次，不登录（`mrerp_menu_reader.warm_soon`）
-        from . import mrerp_menu_reader
+        # 用时再核（12-15）：会话还热就后台重读一次，不登录（`mrerp_warm.warm_soon`）
+        from . import mrerp_warm
 
-        mrerp_menu_reader.warm_soon(doc.name, account, actor)
+        mrerp_warm.warm_soon(doc.name, account, actor)
     return _mrerp_view(doc, account)
 
 
