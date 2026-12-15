@@ -45,7 +45,7 @@ class EntryPermissions(unittest.TestCase):
                 team.set_member_roles(user, roles=[menu.role(key)], companies=[cls.a["name"]])
             else:
                 team.add_member(username=cls.prefix + key.replace("-", ""), email=user, password="lab-only",
-                                roles=[menu.role(key)], companies=[cls.a["name"]])
+                                roles=[menu.role(key)], companies=[cls.a["name"]], first_name=key)
             cls.users[key] = user
         frappe.db.commit()
 
@@ -263,6 +263,44 @@ class EntryPermissions(unittest.TestCase):
         before = set(frappe.get_roles(name))
         migrate_members()
         self.assertEqual(set(frappe.get_roles(name)), before)
+
+    def test_delegated_manager_grants_only_own_roles_and_never_team(self):
+        """用户 12-15：勾了「团队管理」的管理员只能发自己有的岗位、发不了「团队管理」；范围外的存量原样保留、只拦新增。"""
+        manager, staff = self.users["team"], self.users["sales"]
+        purchase, sales_role, team_role = menu.role("purchase"), menu.role("sales"), menu.role("team")
+        team.set_member_roles(manager, roles=[team_role, purchase], companies=[self.a["name"]])
+        try:
+            self.as_role("team")
+            grantable = {row["name"] for row in team.role_catalog() if row["grantable"]}
+            self.assertEqual(grantable, {purchase})
+            # 新增员工：自己有的能发；自己没有的、团队管理，服务端拒绝（不靠对话框隐藏）
+            self.denied(team.add_member, username=self.prefix + "dsales", email=self.prefix + "dsales@example.test",
+                        password="lab-only", roles=[sales_role], companies=[self.a["name"]], first_name="X")  # scan: fake
+            self.denied(team.add_member, username=self.prefix + "dteam", email=self.prefix + "dteam@example.test",
+                        password="lab-only", roles=[team_role], companies=[self.a["name"]], first_name="X")  # scan: fake
+            # 编辑一个带着范围外岗位（销售）的员工：只勾采购保存，销售原样留着，表单照常存得下
+            result = team.set_member_roles(staff, roles=[purchase], companies=[self.a["name"]])
+            self.assertEqual(set(result["roles"]), {sales_role, purchase})
+            self.assertTrue({sales_role, purchase} <= set(frappe.get_roles(staff)))
+            # 给他再发团队管理：拒绝，岗位不变
+            before = set(frappe.get_roles(staff))
+            self.denied(team.set_member_roles, staff, roles=[purchase, team_role], companies=[self.a["name"]])
+            self.assertEqual(set(frappe.get_roles(staff)), before)
+            # 存量里已有团队管理的人（以前发出去的）：管理员保存时摘不掉，也不报错
+            frappe.set_user("Administrator")
+            team.set_member_roles(staff, roles=[sales_role, team_role], companies=[self.a["name"]])
+            self.as_role("team")
+            result = team.set_member_roles(staff, roles=[], companies=[self.a["name"]])
+            self.assertEqual(set(result["roles"]), {sales_role, team_role})
+            # 主账号不受限：能发、能摘团队管理
+            frappe.set_user("Administrator")
+            self.assertTrue(all(row["grantable"] for row in team.role_catalog()))
+            result = team.set_member_roles(staff, roles=[sales_role], companies=[self.a["name"]])
+            self.assertEqual(set(result["roles"]), {sales_role})
+        finally:
+            frappe.set_user("Administrator")
+            team.set_member_roles(manager, roles=[team_role], companies=[self.a["name"]])
+            team.set_member_roles(staff, roles=[sales_role], companies=[self.a["name"]])
 
     def test_guest_and_wrong_context_rejected(self):
         self.as_role("purchase")

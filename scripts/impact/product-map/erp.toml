@@ -1004,7 +1004,7 @@ anchor = "nav:erp:pearnly-team"
 group = "desk.pearnly-team"
 where = "侧栏「pearnly-team」"
 cc_na = "团队是管理员设置、涉及他人账号与密码，CC 不做，去团队页（评估 2026-11-30-cc-erp-parity-docs §2.3）"
-tests = ["flow:erp.team.add-member", "flow:erp.team.full-name", "flow:erp.team.bulk-disable", "impact:erp.page.team", "flow:erp.team.actions", "unit:tests/test-desk-user-menu.cjs", "impact:shared.user-menu"]
+tests = ["flow:erp.team.add-member", "flow:erp.team.full-name", "flow:erp.team.bulk-disable", "impact:erp.page.team", "flow:erp.team.actions", "unit:tests/test-desk-user-menu.cjs", "impact:shared.user-menu", "unit:tests/test_team_grants.py"]
 
 [[row]]
 id = "erp.desk.pearnly-warehouses"

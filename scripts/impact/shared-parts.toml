@@ -769,7 +769,7 @@ where = "pearnly-team"
 steps = "侧栏点「pearnly-team」，页面里每个按钮 / 选择框 / 列表点一遍"
 expect = "有权限的员工打开出内容（不是无权限页），控制台无报错"
 check = "auto"
-files = ["apps/pearnly_core/pearnly_core/pearnly_core/page/pearnly_team/pearnly_team.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/team.js"]
+files = ["apps/pearnly_core/pearnly_core/pearnly_core/page/pearnly_team/pearnly_team.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/team.js", "apps/pearnly_erp_portal/pearnly_erp_portal/team/service.py"]
 smoke = "page"
 url = "/desk/pearnly-team"
 site = "erp"
@@ -2834,3 +2834,11 @@ steps = "造一件物料带系统编码 P-…、内部编码、条码、二维�
 expect = "每个入口都搜到同一件物料 / 同一个仓（字段只在 masters/search_rules 定义一次）；以前整串能搜到的照样搜到；% _ 当字面量；单位条码只认完全相同；LINE 手机盘点相机扫码只认完全相同的码，点「查询」手打的才按名称找；公司 / 权限范围不变"
 check = "manual"
 files = ["apps/pearnly_erp_portal/pearnly_erp_portal/masters/search_rules.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/link_search.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/selection.py", "apps/pearnly_erp_portal/pearnly_erp_portal/products/service.py", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/stock.py", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/count.py", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/line_mobile.py", "apps/pearnly_erp_portal/pearnly_erp_portal/www/stocktake.html", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stocktake.js", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/stock_guide.py", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/guide_card.py", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/guide.py", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/guide_inventory.py", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/warehouses.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_items.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_flow.py", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/company-connect.js", "apps/pearnly_erp_portal/pearnly_erp_portal/collection/service.py", "apps/pearnly_cowork/pearnly_cowork/stocktake/counting.py", "apps/pearnly_cowork/pearnly_cowork/public/desk/stocktake.js"]
+
+[[part]]
+id = "team-grants"
+name = "团队管理的授予判据（desk/grants：管理员只能发自己有的、发不了团队管理；范围外存量保留，用户 12-15）"
+paths = ["apps/pearnly_core/pearnly_core/desk/grants.py"]
+markers = ["pearnly_core.desk import grants", "pearnly_core.desk.grants"]
+search = ["apps/**/*.py"]
+entries = ["erp.page.team"]

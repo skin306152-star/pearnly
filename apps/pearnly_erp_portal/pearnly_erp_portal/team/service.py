@@ -19,6 +19,7 @@ from frappe import _
 from pearnly_core.account import placeholder_email
 from pearnly_core.account import names as person_names
 from pearnly_core.account.names import display_name
+from pearnly_core.desk import grants
 
 from pearnly_erp_portal.access import guard, rules, menu
 
@@ -66,18 +67,21 @@ def role_catalog() -> list[dict]:
     groups = {route: label for label, _icon, routes in spec.get("groups", []) if label for route in routes}
     labels["user"] = spec.get("profile_label", "My Profile")
     groups.update({route: label for label, routes in spec.get("permission_groups", []) for route in routes})
-    allowed = set(assignable_roles())
+    assignable = assignable_roles()
+    allowed = set(assignable)
+    # 当前操作人能发的才在对话框里出现（`grantable`）；名单那一列仍按全目录显示岗位名。服务端以 `_clean_roles` 为准。
+    mine = set(_grantable(assignable))
     catalog = [{"name": menu.role(key), "label": _(labels.get(menu.route(key), key)),
-                "group": _(groups.get(menu.route(key), "User Settings"))}
+                "group": _(groups.get(menu.route(key), "User Settings")), "grantable": menu.role(key) in mine}
                for key in menu.CATALOG if menu.role(key) in allowed]
     # LINE 和个人信息、团队管理放在同一组（用户 2026-09-25："line 的勾选应该在用户菜单那里"）。
     if rules.LINE_ROLE in allowed:
         catalog.append({"name": rules.LINE_ROLE, "label": "LINE",
-                        "group": _(groups.get("user", "User Settings"))})
+                        "group": _(groups.get("user", "User Settings")), "grantable": rules.LINE_ROLE in mine})
     # 收款员（11-11）：不是侧栏页，只录收款（LINE / CC）；勾选归在「销售」组
     if rules.COLLECTOR_ROLE in allowed:
         catalog.append({"name": rules.COLLECTOR_ROLE, "label": _(ROLE_KEYS[rules.COLLECTOR_ROLE]),
-                        "group": _(groups.get("pearnly-sales", "User Settings"))})
+                        "group": _(groups.get("pearnly-sales", "User Settings")), "grantable": rules.COLLECTOR_ROLE in mine})
     return catalog
 
 
@@ -187,24 +191,37 @@ def assignable_roles() -> tuple[str, ...]:
         (rules.COLLECTOR_ROLE,) if "collection" in features and frappe.db.exists("Role", rules.COLLECTOR_ROLE) else ())
 
 
-def _clean_roles(roles, *, existing=()) -> list[str]:
+def _grantable(allowed=None) -> tuple[str, ...]:
+    """当前操作人能发的角色（用户 12-15 的层级，判据在共用层 `pearnly_core.desk.grants`）：
+    主账号（产品管理员 / 平台账号）能发全部可发角色；勾了「团队管理」的管理员只能发自己持有的，发不了「团队管理」。"""
+    # 授权按维度（`grants`）：本步只接「功能角色」一维；公司仍由 `_clean_companies` 判，后续步并进同一判据。
+    return grants.grantable({"roles": assignable_roles() if allowed is None else allowed},
+                            {"roles": guard.current_roles()}, owner=_tenant_admin(),
+                            reserved={"roles": (menu.role("team"),)})["roles"]
+
+
+def _clean_roles(roles, *, held=()) -> list[str]:
+    """一次保存后对方应有的本产品角色。``held`` 是对方现在的全部角色（新增员工时为空）。
+
+    - 功能被关掉的菜单角色（不再可发）原样留着，编辑时不悄悄抹掉（原有口径）；
+    - 授予者范围外的存量（以前发出去的）原样留着、只拦新增（`grants.merge`，主会话 12-15：已发出的不自动回收）；
+    - 平台角色、管理员角色、本站点没有的角色、超出授予者范围的新增，一律拒绝。"""
     if isinstance(roles, str):
         roles = frappe.parse_json(roles)
     if not isinstance(roles, (list, tuple)):
         frappe.throw(_(NOT_PERMITTED), frappe.PermissionError)
-    allowed = set(assignable_roles())
-    retained = set(existing) - allowed
-    if not roles and not retained:
+    allowed = assignable_roles()
+    held = set(held)
+    closed = (held & set(menu.roles())) - set(allowed)
+    merged, refused = grants.merge({"roles": roles}, {"roles": closed | (held & set(allowed))},
+                                   {"roles": _grantable(allowed)})
+    cleaned, refused = merged["roles"], refused["roles"]
+    # 越权先判：只勾了自己发不了的岗位时，拒绝的原因是没有权限，不是「没选岗位」。
+    if refused:
+        frappe.throw(_(NOT_PERMITTED), frappe.PermissionError)
+    if not cleaned:
         # 旧线上同样的口径：员工必须至少有一个功能，不能发一个空岗位。
         frappe.throw(_(ROLE_REQUIRED))
-    cleaned: list[str] = sorted(retained)
-    for role in roles:
-        role = str(role).strip()
-        # 平台角色、管理员角色，以及本站点没有的角色，一律拒绝。
-        if role not in allowed and role not in retained:
-            frappe.throw(_(NOT_PERMITTED), frappe.PermissionError)
-        if role not in cleaned:
-            cleaned.append(role)
     return cleaned
 
 
@@ -430,7 +447,7 @@ def set_member_roles(email: str, roles=None, companies=None, first_name=None, la
     held_roles = {row.role for row in user.roles}
     # Closed features cannot be newly granted, but editing an existing employee
     # must not silently erase their inactive grants.
-    wanted = _clean_roles(roles, existing=held_roles.intersection(menu.roles()))
+    wanted = _clean_roles(roles, held=held_roles)
     wanted_companies = _clean_companies(companies) if companies is not None else None
     known = set(rules.FEATURE_ROLES.values()) | set(menu.roles()) | {rules.LINE_ROLE}
     # 只动子表、最后自己 save（`ignore_permissions`）：框架的 `add_roles/remove_roles`

@@ -136,10 +136,13 @@
 		// "用户名和邮箱是开户时发的，之后不能修改。这类文案不要随意添加，删掉"）——
 		// 字段只读本身就是那句话，成员也是租户自己加的。
 		// 岗位用框架原生的 **MultiCheck**（多选勾选框，自带全选/清空），不是我们画的清单。
-		const permission_groups = () => [...new Set(data.roles.map(role => role.group))];
+		// 对话框只画当前操作人能发的岗位（服务端 `grantable`，用户 12-15：管理员只能发自己有的、发不了团队管理）；
+		// 名单那一列仍按全目录显示。别人身上范围外的岗位保存时由服务端原样保留。
+		const dialog_roles = () => data.roles.filter(role => role.grantable !== false);
+		const permission_groups = () => [...new Set(dialog_roles().map(role => role.group))];
 		function roles_fields(default_roles = [], get_dialog) {
 			return permission_groups().flatMap((group, index) => {
-				const rows = data.roles.filter(role => role.group === group);
+				const rows = dialog_roles().filter(role => role.group === group);
 				const update_parent = () => {
 					const fields = get_dialog()?.fields_dict;
 					if (!fields) return;
@@ -284,7 +287,7 @@
 				children.$wrapper.addClass("ml-3 mb-0");
 				children.$checkbox_area.addClass("py-0");
 				const count = dialog.fields_dict["roles_" + index].get_value().length;
-				parent.$input.prop("indeterminate", count > 0 && count < data.roles.filter(role => role.group === group).length);
+				parent.$input.prop("indeterminate", count > 0 && count < dialog_roles().filter(role => role.group === group).length);
 			});
 			if (locked) {
 				lock(dialog);

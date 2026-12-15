@@ -44,6 +44,8 @@ jobs:
         run: python3 tests/test_check_entries.py && python3 scripts/check-entries.py
       - name: Team members added without an email get <login name>.<site prefix>@pearnly.com, a typed email must be valid
         run: python3 tests/test_team_placeholder_email.py
+      - name: Team managers can only grant roles they hold and never team management; out-of-scope grants already given stay
+        run: python3 tests/test_team_grants.py
       - name: Every guest endpoint is registered with its reason and guard
         run: python3 tests/test_guest_endpoints.py
       - name: The page entry baselines are valid and compared by the agreed rules
