@@ -116,3 +116,52 @@
 - 代码 + 单测约 1.5 小时；全闸门约 25 分钟；候选离线约 30 分钟；受影响 + 新增流程约 30 分钟；code-review medium 约 15 分钟。
 - 交叠：自动推送整改 `pearnly/auto-push-human-only-047a1d` 也改 `native/service.py::lease`（加一行判据）与 `automation/sweep.py`——同函数不同行，变基时小冲突，我来解；
   部门预选、账套盯守（`account_masters.py` / `pool.py`）与本修法不改同一处（本修法不改 `account_masters.py`）；合并头接手窗口的两条提交在本基线里。排在合并头之后合。
+
+---
+
+## 施工记录（主会话 12-15 批复后）
+
+主会话批复：四点都按建议（1 同意但列表 / 待处理只显示最新；2 兜底并用「旧形状记录 + 新代码」演练；3 维持并实测原按钮重交能走通；4 不做）。
+
+### 改了什么
+- b（`push/native/service.py` `retire_replayed` / `successor_key`，`push/application/service.py` `prepare` 回放分支）：同一请求号回放出来的记录
+  **从没交给任何电脑**（prepared / cancelled、fence 0、没领过、没有写入尝试、不是结果不明）且走不通（cancelled，或 prepared 按 `_supersede_pristine`
+  同一判据确认不了，锁内撤成 `push.preparation_superseded`）→ 用派生键（原键 + 旧记录名，sha256）再查，没有就当场重新准备；意图不同照旧「请求冲突」、不撤。
+- a（同文件 + `pearnly_core/express_rules/push/referenced.py`）：准备时把**还没读到的主档表**逐张记下（`referenced.unread_lists`：不是表的；
+  科目表空表也算没读到），冻结 `masters_unread`，这几类在 `basis_hash` 里记 None；`_dispatch_target` 按冻结的表名同一算法核，部署前的旧记录（没标记）
+  领单时指纹不同、按「主档全空」重算相同 → 认作全部没读到。`party_gate` 改为 `masters_gate`（一处处理 `party_unread` 与 `masters_unread`）：
+  科目表没读到先请读、先不交（对方资料同合并头）；读不到 / 要更新 / 不在转人工；多档转人工 `choice_needed:party`；此刻读到了的每一类，本单点名用的码
+  （科目、有码的对方、存货、部门、仓、存货科目组）都要在读回的表里，旧版 CC（<1.12.27）来领时要新建的对方 / 存货已有同税号 / 同名档也算对不上
+  （`referenced.unread_mismatch`）→ `push.native_target_changed`（真变了，人再推按读回的主档重新准备、需要时出题）；都过照常交。
+  旧版不报的表（例：仓）此刻仍不是表：不等、不核，同以前。
+- 文案：新增 0、改动 0（提交钩子：新增 0 · 改动 0）。CC 桌面版：不涉及（领单回包、载荷不变）。ERP：不涉及（只有 Cowork 账本用 `referenced.used_facts`，默认参数不变）。
+
+### 列表只显示最新（批复第 1 点）
+录入列表、待处理（`companies/pending.py`）、CC 引导卡 / 待处理、LINE 回执都按票上的 `last_push_*` 显示；被替换的记录是 cancelled，`push_state.mirror`
+只抄 pending / success / manual，不会抄到票上。只有连接的推送日志（`application.records`，管理员看的日志）列出全部记录，`reserve` 原有的替换也一直在那里。
+流程 `cowork.intake.submit-stale-prepared` 核「票上指向排队的那条」。
+
+### 证据
+| 项 | 结果 |
+|---|---|
+| 复现（修前，本机实验栈 `drill/b-before.out`、`a-before.out`） | b：网页隔天再点一直「推送目标已变更」、自动推送 / CC 一直回已撤；a：读回后领单 `DispatchRejected push.native_target_changed` |
+| 修后同脚本（`b-after.out`、`a-after.out`） | b：隔天再点排队（旧的撤成已被新准备替换）、当天没变照旧回放、已撤的重新准备；a：领到 |
+| 两段式（旧代码造数据 `old.py` → 新代码处理 `old2.py`） | 网页旧 prepared 再点 → 排队；自动推送旧 cancelled → 重新准备；旧形状未读主档排队单 → 过了目标核对（只在等同账套另一条放锁）；已领走 / 结果不明同键再交 → 原样回放、不替换 |
+| 批复第 3 点（`c.out`） | 科目表没读过 + 离线：当场「电脑离线」不建记录；电脑上线后原按钮再点 → 转人工要人选（付款 / 科目）；答完原按钮再点 → 排队；票面不用重填 |
+| 单测 | `test_cowork_express_dispatch`（未读指纹、带标记领单 / 确认、旧记录兜底与真变了仍拒、带科目表照旧拒、主档把关通过 / 科目码缺拒 / 等读 / 转人工 / 多档、回放替换与不替换六种、派生键）；`test_cowork_push_direction`（准备冻结标记、回放链、意图冲突不撤） |
+| 新流程（各在修前代码上不通过、修后通过） | `cowork.intake.submit-stale-prepared`（网页，浏览器）、`cowork.cc.push-after-cancelled`（CC 引导卡 / 待处理 / 对话共用 `_push_one`）、`cowork.party-queue.chart-unread`（真心跳 / 领单 / 回执入口） |
+
+### code-review（medium，范围 00cf85586..ac58845b1 的本分支改动）
+| 发现 | 结论 |
+|---|---|
+| 主档未读时指纹不含主档，旧版 CC（<1.12.27）领单失去「新建对方 / 存货已出现就转人工」的防重复 | 本分支引入，已修（`watch_new` 传进把关，`unread_mismatch` 照旧盯） |
+| 把关只核科目码，部门 / 存货 / 仓 / 有码对方 / 存货科目组没核 | 本分支引入，已修（逐类核点名的码） |
+| 科目表有、别的主档表（存货、部门、仓……）没读到时准备的，读回后同样「目标已变」 | 原有、同类，按类通用本批一起修（逐表记未读） |
+| 没电脑时每点一次派生链多一跳，越点越长 | 不改：只在一直没有能写的电脑、人反复点时增长，每跳一次主键加锁读；记在这里，量大再改成链尾直达 |
+| `party_gate` 别名与旧注释 | 已删别名、注释改 `masters_gate`（含 `test_party_several_migrate`，实验栈 bench 里 9/9） |
+
+### 真机项（测试机 1，轮到时主会话通知；正式版 CC 1.12.27 连 testcowork、只写 TEST 账套）
+1. a：选一份 CC 从没读过的 TEST 系账套（或在测试租户副本里清掉它的账套资料），关 CC，网页推一张记忆齐全的票 → 排队；开 CC → 读主档后自动写成，读回一致；列表「成功」。
+2. b：CC 退出登录（没有能写的电脑）时网页提交一张 → 票上「没有能写的电脑」；把那条准备的准备日期拨成昨天（测试租户副本里改，同流程）；CC 登录回来 → 原按钮再点 → 排队并写成；列表只一行、显示最新状态。
+3. b（CC）：同 2，在 CC 待处理里点推送；以及 CC 引导卡「写入」。
+4. 自动推送提议：网页 / LINE 票出提议后，在没有能写的电脑时点待处理「推送」→ 失败；电脑回来再点 → 写成（排在自动推送整改合入、本分支变基后补流程与真机）。
