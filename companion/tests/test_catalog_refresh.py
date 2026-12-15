@@ -114,3 +114,30 @@ def test_target_scan_reads_the_full_catalog_for_stock_checks(monkeypatch):
         "catalog": full,
         "accounts": [{"code": "1100"}],
     }
+
+
+def test_a_catalog_read_during_an_express_write_is_read_again(tmp_path):
+    """12-15：目录读原表，读的途中 Express 写了客户表就等一会儿重读；不动的照旧只读一次；一直在变交最后一份。"""
+    from companion import catalog_refresh as cr
+
+    (tmp_path / "ARMAS.DBF").write_bytes(b"x" * 10)
+    reads, waits = [], []
+
+    def read():
+        reads.append(1)
+        if len(reads) == 1:
+            (tmp_path / "ARMAS.DBF").write_bytes(b"x" * 20)   # 读的途中变大了
+        return len(reads)
+
+    assert cr._steady(read, str(tmp_path), sleep=waits.append) == 2
+    assert len(waits) == 1
+    reads.clear()
+    assert cr._steady(lambda: reads.append(1) or "same", str(tmp_path), sleep=waits.append) == "same"
+    assert reads == [1]
+
+    def always():
+        size = (tmp_path / "ARMAS.DBF").stat().st_size
+        (tmp_path / "ARMAS.DBF").write_bytes(b"x" * (size + 1))
+        return size
+
+    assert cr._steady(always, str(tmp_path), sleep=lambda s: None) == 22   # 读满 3 次仍在变：交最后一份

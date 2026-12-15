@@ -64,6 +64,8 @@ def _receive(context, body):
     result = collector.ingest(doc, plan, credential_id=context.credential_id,
         token_generation=context.token_generation, issuer=context.issuer, member=member,
         protected=lambda: ledger.open_account_keys(doc.name))
+    # 账套盯守（12-15）：CC 桌面版报某几本变了 → 在用的当场请它按账套读；读的时候又变了的这拍再请一次
+    watch = _ledger_watch(doc, device, body, plan.offline)
     # 报到时间只记在这把密钥的小行上；连接的上报记录只在内容变了时才重写（`collector.ingest`）。
     credentials.record_seen(context.credential_id, context.token_generation, offline=plan.offline)
     # 电脑行在加锁顺序的最后（Connection → Credential → 池里各行 → Device）
@@ -79,6 +81,9 @@ def _receive(context, body):
     # 告诉小助手：账套名单没变时可以只报「没变」（`plan_report` 的 `account_sets_unchanged`）。
     # 旧服务端不回这一项，小助手就照旧每次整份上传 —— 两边谁先上线都不会把网页上的账套目录清掉。
     reply = {**result, 'account_sets_unchanged_ok': True}
+    if watch is not None:
+        # 要这台电脑盯哪几本（本机写法）：旧版 CC 桌面版不认这一项；没带 = 一本都不盯（离线的那拍不带，名单不变）
+        reply['watch_books'] = watch
     # 这把密钥刚挂到电脑上（`device_hello`，ADR-021）：这一次不许只报「没变」，逼电脑下次整份重报，直到收到整份。
     if credentials.full_report_due(context.credential_id,
                                    full_report=not plan.offline and body.get('account_sets') is not None):
@@ -92,6 +97,32 @@ def _receive(context, body):
 
     reply.update(attention.heartbeat_reply(context.issuer, body))
     return reply
+
+
+def _ledger_watch(doc, device, body, offline):
+    """账套盯守（`connections.ledger_watch`）：收变化、补读、算要盯的名单。出错不挡心跳（30 分钟例行上报与用时补读照样兜底），
+    只有 1020 / 1213 这类冲突照旧整笔重来。收变化出错时名单照给（不让电脑这拍把盯守全关掉、下拍再开）。
+    回要盯的名单；离线那拍、名单也算不出时回 None（不带这一项）。"""
+    if offline:
+        return None
+    from pearnly_cowork.connections import ledger_watch
+
+    _guarded('cowork_ledger_watch', lambda: (ledger_watch.receive(doc, device, body.get('ledger_changes')),
+                                             ledger_watch.settle(doc, device)))
+    return _guarded('cowork_watch_books', lambda: ledger_watch.watch_books(doc, device))
+
+
+def _guarded(point, work):
+    frappe.db.savepoint(point)
+    try:
+        return work()
+    except Exception as error:  # noqa: BLE001
+        if conflicts.is_conflict(error):
+            raise
+        frappe.db.rollback(save_point=point)
+        frappe.log_error(title='Cowork ledger watch failed', message=frappe.get_traceback()[-3000:])
+        frappe.clear_messages()
+        return None
 
 
 def _attempt(context, body):

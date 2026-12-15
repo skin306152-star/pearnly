@@ -144,11 +144,17 @@ def _party_state(result, peers, relevant, online, selected, pending, status, com
 
 def wants_read(doc, account, result, *, force=False) -> bool:
     """该不该请电脑读这份账套的主档（判定的唯一入口）：:func:`view` 判为该读（缺的、读过很久的），或调用方要求立刻重读
-    （``force``：网页「重新读取」，Cowork 12-15 按批预选部门要马上看到 Express 里刚加的部门）。已经在读的不再排、不打断。"""
+    （``force``：网页「重新读取」，Cowork 12-15 按批预选部门要马上看到 Express 里刚加的部门），或 CC 桌面版报来这本账套变了、
+    最近一次请读还在变化之前（12-15 账套盯守，`ledger_watch.changed_since_read`）。已经在读的不再排、不打断。"""
     if result.get("request") == "new":
         return True
-    if not force or doc.adapter != "express" or result.get("state") not in (READY, OFFLINE):
+    if doc.adapter != "express" or result.get("state") not in (READY, OFFLINE):
         return False
+    if not force:
+        from . import ledger_watch
+
+        if not ledger_watch.changed_since_read(doc, result["account_set"]):
+            return False
     _, _, key = state.scope(result["account_set"], doc.adapter)
     status = _last_read(doc, key)[0]
     return status not in ("requested", "leased")

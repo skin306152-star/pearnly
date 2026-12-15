@@ -44,9 +44,35 @@ def _stamp(previous: float) -> float:
     return max(time.time(), previous + 1e-6)
 
 
+# 目录读的是账套里的原表（不复制）：读的途中 Express 写了这几张，读到的可能是半截（12-15 账套盯守之后读得更勤）。
+# 读前读后各看一眼它们的大小与修改时间，变了就等一会儿重读；不看 STCRD（每开一张单都变，它只用来算记账指纹，差一点无妨）。
+STEADY_TABLES = ("ARMAS", "APMAS", "STMAS", "ISTAB", "STLOC", "GLACC", "ISACC")
+
+
+def _steady(read, account_dir: str, *, sleep=time.sleep):
+    """``read()`` 一次，读前读后几张主档表的文件属性一样才算数；不一样等 `express_read.REREAD_WAIT` 秒重读，最多
+    `express_read.READS` 次（同整套读 `express_masters.read_masters`），一直在变就交最后一次读到的。"""
+    from pathlib import Path
+
+    from . import express_read
+    from .express_masters import mark
+
+    folder = Path(account_dir)
+    result = None
+    for attempt in range(express_read.READS):
+        before = mark(folder, STEADY_TABLES)
+        result = read()
+        if mark(folder, STEADY_TABLES) == before:
+            return result
+        log.info("catalog read: tables changed while reading, read again: %s", account_dir)
+        if attempt < express_read.READS - 1:
+            sleep(express_read.REREAD_WAIT)
+    return result
+
+
 def _scan(key: str, account_dir: str) -> None:
     try:
-        payload = catalog_payload(account_dir)
+        payload = _steady(lambda: catalog_payload(account_dir), account_dir)
     except MasterReadFailed as failed:
         # 主档读不到：这一拍不带目录（服务端留着上一份），不报空表（12-14 K）
         log.warning("catalog refresh: %s %s: %s", failed.code, failed.table, account_dir)
@@ -72,11 +98,14 @@ def _scan_target(key: str, account_dir: str) -> None:
         # 完整目录(含记账指纹、可选存货科目组):推到非默认账套时服务端按这份做库存检查
         # (用户 2026-09-27;以前只读商品 / 客户,库存检查拿不到这两样)。
         # 主档或科目表读不到:整份不交、按原因码回失败(12-14 K:Express 占着账套时三张主档吞成 0 条、回报成功,盖掉了好的资料)
-        failures: list = []
-        accounts = chart_accounts_payload(account_dir, failures)
-        if accounts is None:
-            raise failures[0] if failures else MasterReadFailed(ERR_READ_FAILED, "GLACC")
-        payload = {"catalog": catalog_payload(account_dir), "accounts": accounts}
+        def read():
+            failures: list = []
+            accounts = chart_accounts_payload(account_dir, failures)
+            if accounts is None:
+                raise failures[0] if failures else MasterReadFailed(ERR_READ_FAILED, "GLACC")
+            return {"catalog": catalog_payload(account_dir), "accounts": accounts}
+
+        payload = _steady(read, account_dir)
     except MasterReadFailed as failed:
         log.warning("target catalog refresh: %s %s: %s", failed.code, failed.table, account_dir)
         payload = None
