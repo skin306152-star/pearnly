@@ -95,10 +95,31 @@ try {
     if (job.mobile && (step.height !== undefined || step.width)) {
       await send("Emulation.setDeviceMetricsOverride", { width: job.width || 390, height: step.height || 844, deviceScaleFactor: 2, mobile: true }, sessionId);
     }
+    // step.desktop_width：电脑宽度（非手机）这一格从这一步起换成这个窗口宽度（窄一点的电脑窗口：菜单靠右放不下、子菜单改开在左边，12-15），
+    // 之后的步骤沿用；手机宽度的格不受影响
+    if (!job.mobile && step.desktop_width) {
+      await send("Emulation.setDeviceMetricsOverride", { width: step.desktop_width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
+      await sleep(300);
+    }
     // step.pointer：一个算出 [x, y]（视口坐标）的表达式，跑这一步之前把鼠标移过去（悬停底色这类 :hover 状态，12-01 冻结列）
     if (step.pointer) {
       const at = (await send("Runtime.evaluate", { expression: step.pointer, returnByValue: true }, sessionId).catch(() => ({})))?.result?.value;
       if (Array.isArray(at)) { await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] }, sessionId); await sleep(300); }
+    }
+    // step.mouse：真鼠标（浏览器自己做命中测试，被遮罩盖住的点不到；页面脚本 dispatchEvent 测不出这类问题，12-15 取日志子菜单）。
+    // 每项 {at, click}：at 是算出 [x, y]（视口坐标）的表达式，到这一项时才算（前一项点开的菜单已经出来）；鼠标移过去，click 为真再按下抬起。
+    // 算不出坐标（要点的没出来）就跳过这一项，由流程的 judge 按页面结果判
+    for (const move of step.mouse || []) {
+      const at = (await send("Runtime.evaluate", { expression: move.at, returnByValue: true }, sessionId).catch(() => ({})))?.result?.value;
+      if (!Array.isArray(at)) continue;
+      const [x, y] = at;
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }, sessionId);
+      await sleep(200);
+      if (move.click) {
+        await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 }, sessionId);
+        await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1 }, sessionId);
+        await sleep(400);
+      }
     }
     const helper = `window.__unmark = () => document.querySelectorAll('.__mark').forEach((e) => e.remove());
       window.__mark = (el, n) => { if (!el) return false; const r = el.getBoundingClientRect(); const pad = 4;

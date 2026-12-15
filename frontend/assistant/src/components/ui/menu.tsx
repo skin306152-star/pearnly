@@ -29,6 +29,7 @@ import {
   useId,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ComponentProps,
@@ -220,10 +221,53 @@ function Content({
   );
 }
 
-function SubContent({ collisionPadding = menuEdge(), style, ...props }: ComponentProps<typeof Radix.SubContent>) {
+/** 指针落在这个框里（视口坐标）。 */
+export function pointIn(box: { left: number; right: number; top: number; bottom: number }, x: number, y: number): boolean {
+  return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+}
+
+const TRACKED = ["pointermove", "pointerover", "pointerout", "pointerdown"] as const;
+
+function SubContent({
+  collisionPadding = menuEdge(),
+  style,
+  ref,
+  onFocusOutside,
+  ...props
+}: ComponentProps<typeof Radix.SubContent>) {
   // 跟父菜单同层（LayerContext）；组件库按内容算好的 z-index 抄到外层定位的那一层
   const layer = useContext(LayerContext);
-  return <Radix.SubContent collisionPadding={collisionPadding} style={layer ? { zIndex: layer, ...style } : style} {...props} />;
+  // 鼠标一步跳进子菜单也不关（12-15，第二车真机「取日志 ›」：窗口窄、子菜单开在父菜单左边时，鼠标点「最近 N 小时」只关掉子菜单）：
+  // 组件库按「指针最后往哪边移」判断是不是在往子菜单走，指针一下子跳过去（远程桌面、快速甩动、自动点击）时方向还是上一次的「右」，
+  // 离开「取日志」那一下就判成离开，焦点拉回父菜单、子菜单跟着关。焦点被拉走时指针其实已经在子菜单里就不关；指针在别处照旧关。
+  const own = useRef<HTMLDivElement | null>(null);
+  const merged = useMemo(() => mergeRefs<HTMLDivElement>(own, ref), [ref]);
+  const at = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    // 捕获阶段挂在 window 上：比组件库处理同一个指针事件早，离开「取日志」那一下记的已是新位置
+    const track = (event: PointerEvent) => {
+      if (event.pointerType === "mouse") at.current = { x: event.clientX, y: event.clientY };
+    };
+    const options = { capture: true, passive: true };
+    for (const type of TRACKED) window.addEventListener(type, track, options);
+    return () => {
+      for (const type of TRACKED) window.removeEventListener(type, track, options);
+    };
+  }, []);
+  return (
+    <Radix.SubContent
+      ref={merged}
+      collisionPadding={collisionPadding}
+      style={layer ? { zIndex: layer, ...style } : style}
+      onFocusOutside={(event) => {
+        onFocusOutside?.(event);
+        const point = at.current;
+        const box = own.current?.getBoundingClientRect();
+        if (point && box && pointIn(box, point.x, point.y)) event.preventDefault();
+      }}
+      {...props}
+    />
+  );
 }
 
 /** 子菜单（「处理月份 ›」「语言 ›」…）。className、sideOffset：宽屏旁边展开的那一块（默认离父菜单 --cc-menu-sub-offset）。 */

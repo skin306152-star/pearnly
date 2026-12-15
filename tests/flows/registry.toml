@@ -796,6 +796,35 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.cc.computer-logs"
+title = "ERP 版 CC 设置 → 连接 → 电脑行「···」→「取日志 ›」：真鼠标点「最近 6 小时」发出取日志请求（12-14 E / 第二车真机：子菜单在遮罩下点不到）"
+module = "scripts/flows/cc_computer_logs.py"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "frontend/assistant/src/components/computer-logs.tsx",
+  "frontend/assistant/src/components/ui/menu.tsx",
+  "frontend/assistant/src/components/settings.tsx",
+]
+
+[[flow]]
+id = "cowork.cc.computer-logs"
+title = "Cowork 版 CC 设置 → 连接 → 电脑行「···」→「取日志 ›」：真鼠标点「最近 6 小时」发出取日志请求（同 ERP，同一组件）"
+module = "scripts/flows/cc_computer_logs.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "frontend/assistant/src/components/computer-logs.tsx",
+  "frontend/assistant/src/components/ui/menu.tsx",
+  "frontend/assistant/src/components/settings.tsx",
+]
+
+[[flow]]
 id = "erp.stock-entry.scan"
 title = "ERP 入库 / 出库：按码认商品、过账、收货单 / 领料单打印（fcb65cca 逐入口实测）"
 module = "scripts/flows/erp_stock_entry_scan.py"
