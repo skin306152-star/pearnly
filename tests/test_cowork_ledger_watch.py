@@ -162,6 +162,40 @@ class MrerpCheckAtUse(unittest.TestCase):
             self.reader.run("MR-1", "C1:DB", "owner@example.com", warm=True)
         self.assertEqual((seen, wrote), ([False], []))
 
+    def test_warm_read_with_menus_but_no_masters_keeps_the_masters(self):
+        # 用时再核菜单读成、主档那页没读成：菜单照存，主档默认值不记成出错（补审 12-15）
+        from unittest import mock
+
+        doc = base.Doc(name="MR-1", adapter="mrerp", enabled=1, config_json="{}", workspace="W", client="")
+        menus, masters = [], []
+        with mock.patch.object(self.reader.state, "read", lambda *a, **k: doc), \
+                mock.patch.object(self.reader.access, "require_connection", lambda *a, **k: "owner@example.com"), \
+                mock.patch.object(self.reader, "read", lambda lease, key, manual, login: ([{"menu": 1}], None, None, "ERR_MASTERS")), \
+                mock.patch.object(self.reader.service, "observe_mrerp_menus", lambda *a, **k: menus.append(a)), \
+                mock.patch.object(self.reader.service, "observe_mrerp_masters", lambda *a, **k: masters.append(a)), \
+                mock.patch.object(base.fake.DB, "commit", lambda: None, create=True), \
+                mock.patch.object(base.fake.DB, "rollback", lambda: None, create=True), \
+                mock.patch.object(sys.modules["frappe"], "set_user", lambda user: None, create=True):
+            self.reader.run("MR-1", "C1:DB", "owner@example.com", warm=True)
+        self.assertEqual((len(menus), masters), (1, []))
+
+    def test_not_queued_keeps_the_next_open_free_to_try(self):
+        # 排队失败不占 120 秒：下一次打开照样再排（补审 12-15）
+        from unittest import mock
+
+        from pearnly_cowork.connections import mrerp_warm
+
+        def fail(method, **kw):
+            raise RuntimeError("queue down")
+
+        queued = []
+        with mock.patch.object(sys.modules["frappe"], "log_error", lambda *a, **k: None, create=True):
+            with mock.patch("pearnly_core.transaction.queue.enqueue_once", fail):
+                mrerp_warm.warm_soon("MR-1", "C1:DB", "owner@example.com")
+            with mock.patch("pearnly_core.transaction.queue.enqueue_once", lambda method, **kw: queued.append(kw)):
+                mrerp_warm.warm_soon("MR-1", "C1:DB", "owner@example.com")
+        self.assertEqual(len(queued), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
