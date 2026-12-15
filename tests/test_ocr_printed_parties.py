@@ -195,10 +195,13 @@ class ErpRoute(unittest.TestCase):
         self.assertEqual((raw["buyer_name"], raw["supplier_branch_type"], len(raw["lines"])), (OWN_NAME, "head_office", 1))
         # 没有本公司名称：照旧用读到的
         self.assertEqual(self.erp.to_raw(read, printed, "purchase", OWN)["buyer_name"], "ตัวอย่าง")
+        # 规整在前、票面对方记号在后（第三车 × 同税号多档合并，12-15）：分店栏印的原文经规整存进分店原文，记号照它带
+        self.assertEqual(raw["party_marks"], {"branch_text": "สาขา-ตัวอย่าง"})
 
     def test_sales(self):
         raw = self.erp.to_raw({"doc_kind": "tax_invoice"}, doc(buyer_branch="สาขา-ตัวอย่าง"), "sales")
         self.assertEqual(raw["buyer_branch"], "00000")
+        self.assertEqual(raw["party_marks"], {"branch_text": "สาขา-ตัวอย่าง"})
 
 
 class CoworkOwnCompany(unittest.TestCase):
