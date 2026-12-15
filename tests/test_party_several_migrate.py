@@ -56,7 +56,9 @@ class CoworkWithdraw(unittest.TestCase):
         saved, withdrawn = [], []
         with mock.patch.object(native.frappe, "db", types.SimpleNamespace(sql=mock.Mock(return_value=rows))), \
                 mock.patch.object(native, "_current", side_effect=lambda _doctype, name: docs[name]), \
-                mock.patch.object(native, "_save_record", side_effect=lambda row, _at: saved.append(row.name)), \
+                mock.patch.object(native, "_save_record",
+                                  side_effect=lambda row, _at, select_history=False: saved.append((row.name, select_history))), \
+                mock.patch.object(native, "_newest_of_history", return_value=True), \
                 mock.patch.object(native, "project", side_effect=lambda row: dict(row)), \
                 mock.patch.object(native.push_state, "withdrawn", side_effect=lambda row: withdrawn.append(row.name)):
             self.assertEqual(native.withdraw_several("CONN", "SET1", CONFIG), 3)
@@ -67,7 +69,8 @@ class CoworkWithdraw(unittest.TestCase):
         self.assertEqual((docs["p2"].status, docs["p2"].withdraw_requested), ("leased", 1))
         self.assertEqual(docs["p3"].status, "pending")
         self.assertEqual(docs["p4"].status, "pending")
-        self.assertEqual((sorted(saved), withdrawn), (["p1", "p2", "p5"], []))
+        # 已准备的那条换成票上的当前记录（原来不抄到票上，再提交还是同一个请求键）；排队中的照常抄
+        self.assertEqual((sorted(saved), withdrawn), ([("p1", False), ("p2", False), ("p5", True)], []))
 
     def gate(self, facts, masters=None, target=None):
         row = Row(name="p1", status="pending", connection="CONN", actor="u@x")
@@ -98,6 +101,23 @@ class CoworkWithdraw(unittest.TestCase):
                               ("unavailable", "cowork.masters.unavailable")):
             got, row, _ensure = self.gate({}, {"state": state})
             self.assertEqual((got["leased"], row.status, row.reason), (False, "manual", reason))
+
+    def test_a_prepared_record_is_selected_only_when_the_ticket_has_nothing_newer(self):
+        row = Row(name="P", history="H", created_at=2)
+        for current, created, expected in ((None, None, True), ("P", None, True), ("R0", 1, True), ("N", 3, False)):
+            values = {("Cowork OCR History", "last_push_record"): current, (native.RECORD, "created_at"): created}
+            with mock.patch.object(native.frappe, "db", types.SimpleNamespace(
+                    get_value=lambda doctype, _name, field: values[(doctype, field)])):
+                self.assertEqual(native._newest_of_history(row), expected, current)
+
+    def test_the_lease_gate_isolates_an_account_set_that_no_longer_holds(self):
+        row = Row(name="p1", status="pending", connection="CONN", actor="u@x")
+        target = {native.PARTY_UNREAD: [{"direction": "sales", "tax": TAX}]}
+        with mock.patch.object(native.account_pool, "facts", return_value={}), \
+                mock.patch.object(native.connections, "ensure_account_masters",
+                                  side_effect=native.frappe.ValidationError("connection.config_invalid")):
+            with self.assertRaises(native.DispatchRejected):
+                native.party_gate(row, target, types.SimpleNamespace(account="set1"))
 
     def test_nothing_without_several_records(self):
         db = types.SimpleNamespace(sql=mock.Mock())

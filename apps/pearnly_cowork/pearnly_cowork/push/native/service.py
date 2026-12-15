@@ -725,7 +725,13 @@ def party_gate(row, target, context, now=None):
         several = any(len(choice_rules.several_party_rows(config, item.get('direction'), item.get('tax'))) >= 2
                       for item in pending if isinstance(item, dict))
         return _party_manual(row, CHOICE_PARTY, now) if several else None
-    masters = connections.ensure_account_masters(row.connection, context.account, actor=row.actor)
+    try:
+        masters = connections.ensure_account_masters(row.connection, context.account, actor=row.actor)
+    except frappe.PermissionError:
+        raise
+    except frappe.ValidationError:
+        # 这份账套在连接上已不成立（键不合法、连接类型变了）：同领单核对目标不成立，交给领单方隔离这一条（`transport` 认这个错）
+        raise DispatchRejected('push.native_target_changed') from None
     found = masters.get('party_state') or masters.get('state') or ''
     if found in MASTERS_WAITING:
         return {'leased': False, 'reason': 'waiting_masters', 'record': project(row)}
@@ -733,10 +739,11 @@ def party_gate(row, target, context, now=None):
                          now)
 
 
-def _party_manual(row, reason, now):
-    """排队中的这条转人工（同 :func:`quarantine_pending`，排队中不持写者锁）：票上显示原因，人处理后再推。"""
+def _party_manual(row, reason, now, *, select=False):
+    """排队中的这条转人工（同 :func:`quarantine_pending`，排队中不持写者锁）：票上显示原因，人处理后再推。``select``：票上还指着
+    更早的记录时也换成这一条（已准备没确认的那种原来不抄到票上，`withdraw_several`）。"""
     row.status, row.reason = 'manual', reason
-    _save_record(row, now_utc(now))
+    _save_record(row, now_utc(now), select_history=select)
     return {'leased': False, 'reason': reason, 'record': project(row)}
 
 
@@ -1269,6 +1276,15 @@ def withdraw_pending(name, *, context, expected_revision):
 SEVERAL_WITHDRAW_MAX = 2000
 
 
+def _newest_of_history(row) -> bool:
+    """票上现在指着的推送记录没有比这一条新（没有、就是它、或更早建的）。"""
+    current = frappe.db.get_value('Cowork OCR History', row.history, 'last_push_record')
+    if not current or current == row.name:
+        return True
+    created = frappe.db.get_value(RECORD, current, 'created_at')
+    return not created or not row.created_at or created <= row.created_at
+
+
 def withdraw_several(connection, account_key, config) -> int:
     """上线迁移（12-14 主会话：旧单不能按旧规则静默写）：这份账套还没写的推送记录（已准备 ``prepared`` / 排队中 ``pending`` / 电脑正在写
     ``leased``），对方在这份账套主档（``config``）里同税号有几个档的，冻结的对方是旧判定（旧记忆、旧公司规则）定的、分不出是不是人选的，
@@ -1305,7 +1321,8 @@ def withdraw_several(connection, account_key, config) -> int:
             # 转人工、原因同准备时要人选对方（12-15 主会话：撤回后不能看起来像从没推过）：票上显示「请先为此发票选择 Express 中的
             # 对应项，再重新提交」，人再推时出「客户编号 / 供应商编号」题（同领单时 :func:`party_gate`）。「已准备、没确认」的也转：
             # 它不抄到票上，网页 / LINE 再提交算出同一个请求键，会把这条带旧对方的记录原样拿回来再确认（12-15 两段式演练坐实）
-            _party_manual(row, CHOICE_PARTY, None)  # loop-query: 同上，有界的那几条逐条存
+            # 已准备的那条原来不抄到票上：票上还指着更早的记录时也换成它（不然再提交还是同一个请求键）；票上已是更新的推送就不动
+            _party_manual(row, CHOICE_PARTY, None, select=row.status == 'prepared' and _newest_of_history(row))  # loop-query: 同上
             count += 1
     return count
 
