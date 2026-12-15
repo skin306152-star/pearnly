@@ -13,7 +13,7 @@ COMPANY = "ERP Company"
 
 def held(user: str) -> dict:
     return {"roles": sorted(guard.current_roles(user)),
-            "companies": sorted(frappe.get_all("User Permission", filters={"user": user, "allow": COMPANY},
+            "companies": sorted(frappe.get_all("User Permission", filters={"user": user, "allow": COMPANY},  # bounded: 一人一家公司一行
                                                pluck="for_value"))}
 
 
@@ -28,7 +28,7 @@ def declare() -> dict | None:
         "manager_roles": (team,),
         "member_roles": tuple(sorted(service.member_roles())),
         "assignable": {"roles": service.assignable_roles(),
-                       "companies": tuple(frappe.get_all(COMPANY, filters={"is_active": 1}, pluck="name",
+                       "companies": tuple(frappe.get_all(COMPANY, filters={"is_active": 1}, pluck="name",  # bounded: 本租户的公司
                                                          order_by="is_default desc, company_name asc"))},
         "reserved": {"roles": (team,)},
         "open_dims": ("companies",),

@@ -43,6 +43,18 @@
 | CC 里改成员的工具 | 无（全仓搜五个团队服务函数，只有团队页调用） |
 | 别处写别人的 User | 全仓搜 `get_doc("User"` / `"doctype": "User"`：只有团队服务、开户、迁移、补丁、DMS 花名册（DMS 不声明）；`workspace.apply_to_new_user` 用 `db.set_value`，不触发钩子 |
 
+- 团队页改公司（`_write_companies`）改成「先补新的、再删多余的」，并先锁这个人的 User 行：中途不会出现「一条都没有 = 不限」，原生钩子因此能拒绝非主账号把人删成不限。
+- ERP 团队页（`team.js`）：锁定行只有主账号那行画成全勾；管理员看自己那行按真实岗位与公司显示，仍然只看不改。
+
 ## 检查与验证
 
-（施工中，跑完补）
+- 离线：`python3 tests/test_team_grants.py` 20 条通过（新增 `Manages` 6 条、原生钩子与两个产品声明的登记 1 条）；`check-architecture` PASS；`check-impact` 登记完整（共用件 `team-grants` 加 `desk/team_policy.py` 与两个产品的 `team/policy.py`，入口加 `cowork.page.team`、`shared.page-head-declared`）；`check-unbounded-queries`、`check-unlocked-overwrite --extended` 通过。
+- 本机实验栈 `pearnly-tp1`（生产镜像 `b27e0159`，挂本分支源码），只写 `example.test` 测试号：
+  - ERP 服务端脚本 19 条全过：名单（范围内员工在、自己在且锁定、别的管理员和公司不限的人不显示）；别的管理员停用 / 重置 / 改岗位都拒；公司不限的人管不了；绕开团队页保存账号发销售 / 团队管理、停用别的管理员都拒；绕开团队页写范围外公司、删自己的公司限制、把员工最后一条公司删成不限都拒；经团队页改公司照常；数据未被改动；主账号看全部、能停用管理员、能给不限的人指公司、能发团队管理。另 2 条：管理员新增范围内员工照常（新号钩子 + 写公司）、管理员保存自己的个人页照常。
+  - ERP 浏览器：管理员登录团队页，名单只有自己和范围内员工；自己那行显示真实岗位「采购 · 团队管理」，编辑框锁定、只勾采购和一家公司。登录用服务端为测试号生成的会话（实验栈的登录走统一身份，栈里没有）。
+  - Cowork 服务端脚本 8 条全过：主账号新增 / 改岗位 / 停用启用照常；员工绕开团队页停用别人、给别人加管理员、写 User Permission 都拒；数据未被改动。
+- 实站用例改为第 2 步口径（要求 POS 实验栈，本机 maclab 不满足，同样的断言由上面脚本覆盖）：
+  - `test_entry_permissions.py::test_delegated_manager_grants_only_own_roles_and_manages_only_people_within_scope`（替换第 1 步的 `..._and_never_team`：第 1 步「编辑带范围外岗位的员工、范围外原样保留」在本步变成「管不了」）；
+  - `test_native_boundaries.py::test_team_delegate_cannot_expand_or_manage_outside_scope`：管理员不再能改采购员（采购岗位他自己没有），给他采购后才能改。
+- code-review medium：5 条，全部已修——管理员自己那行画成全勾、原生删 User Permission 能把人放宽成不限、多余函数 `can_manage`、一次请求重复算范围、Cowork 没在实站跑。
+- 全闸门、候选离线：见下方「合入前」。

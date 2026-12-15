@@ -84,11 +84,6 @@ def manages(sc: Scope, name: str, held: dict, *, relax: tuple = ()) -> bool:
                           open_dims=set(sc.spec.get("open_dims", ())) - set(relax))
 
 
-def can_manage(name: str, sc: Scope | None = None) -> bool:
-    sc = sc or scope()
-    return bool(sc) and frappe.db.exists("User", name) and manages(sc, name, sc.spec["held"](name))
-
-
 def _deny():
     frappe.throw(_(NOT_PERMITTED), frappe.PermissionError)
 
@@ -137,7 +132,15 @@ def check_user_permission(doc, method=None) -> None:
     dim = (sc.spec.get("dimensions") or {}).get(doc.allow)
     if not sc.manager or not dim or doc.user == sc.user:
         _deny()
-    if not manages(sc, doc.user, sc.spec["held"](doc.user), relax=(dim,)):
+    held = sc.spec["held"](doc.user)
+    if not manages(sc, doc.user, held, relax=(dim,)):
         _deny()
-    if method != "on_trash" and doc.for_value not in set(sc.allowed.get(dim) or ()):
+    if method == "on_trash":
+        # 删掉最后一条 = 这一维变成不限，比授予者宽：非主账号不许（团队页先补新的再删旧的，不会走到这里）
+        rest = list(held.get(dim) or ())
+        if doc.for_value in rest:
+            rest.remove(doc.for_value)
+        if dim in set(sc.spec.get("open_dims", ())) and not rest:
+            _deny()
+    elif doc.for_value not in set(sc.allowed.get(dim) or ()):
         _deny()

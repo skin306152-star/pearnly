@@ -48,7 +48,8 @@
 				{ fieldname: "roles", width: 200, min_width: 130, label: t("team.roles"),
 					// 与编辑弹窗同一口径（录制问题 #9）：管理员本人那一行本来就拥有全部功能，列出全部功能名；
 					// 只显示团队管理里能勾的那些功能名，不把内部角色名（ERP Cashier…）摆出来。
-					format: (value, row) => (row?.locked ? data.roles.map(role => role.name) : value || [])
+					// 管理员看到的自己那行（用户 12-15）也锁定，但按真实岗位显示，不画成全部。
+					format: (value, row) => (row?.locked && row?.is_admin ? data.roles.map(role => role.name) : value || [])
 						.filter(name => data.roles.some(role => role.name === name)).map(role_label).join(" · ") || "—" },
 				// 一租户多公司：这个账号被指到哪几家（没指 = 不限制，看全部）。
 				{ fieldname: "companies", width: 170, min_width: 120, label: t("team.companies"),
@@ -199,9 +200,11 @@
 			const is_new = !row;
 			// 管理员本人：全部功能、全部公司（包括之后新建的公司）都已拥有，这里只看不改
 			// （用户 2026-09-25："管理员默认全部勾选和灰色，不可操作，公司那里也是"）。
+			// 管理员（团队管理）看自己那行也只看不改，但按真实岗位与公司显示（用户 12-15）。
 			const locked = !is_new && row.locked;
-			const shown_roles = locked ? data.roles.map(role => role.name) : row?.roles || [];
-			const shown_companies = locked ? (data.companies || []).map(c => c.value) : row?.companies || [];
+			const everything = locked && row.is_admin;
+			const shown_roles = everything ? data.roles.map(role => role.name) : row?.roles || [];
+			const shown_companies = everything ? (data.companies || []).map(c => c.value) : row?.companies || [];
 			let dialog;
 			const fields = [
 				// 两栏成行（用户 10-31）：名 | 姓，用户名 | 初始密码（编辑时是 用户名 | 邮箱），邮箱在下。
