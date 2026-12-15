@@ -198,6 +198,60 @@ class ErpMemory(unittest.TestCase):
         self.assertEqual(choices.forget_several("CO", CONFIG), 0)
 
 
+# 采购方向（12-15 主会话：同税号多档的供应商一侧各入口要与销售一样有用例）：供应商同税号两档、客户只有一档
+PURCHASE_CONFIG = {"reported_suppliers": [{"code": "S-1", "tax_id": TAX}, {"code": "S-2", "tax_id": TAX},
+                                          {"code": "S-3", "tax_id": ONE}],
+                   "reported_customers": [{"code": "C-1", "tax_id": TAX}]}
+
+
+class PurchaseSide(unittest.TestCase):
+    def setUp(self):
+        frappe.db.tables.clear()
+        frappe.inserted.clear()
+        frappe.deleted.clear()
+
+    def test_cowork_memory_drops_only_long_lived_supplier_keys_of_several_records(self):
+        from pearnly_cowork.push import choices as store
+        rows = [("a", "SET1", subject("purchase", TAX), "S-1"),
+                ("b", "SET1", subject("purchase", TAX, "Sample Mart Supercentre"), "S-2"),
+                ("c", "SET1", C.party_document_subject({"seller_name": "X", "seller_tax": TAX, "invoice_number": "1"}, "purchase"),
+                 "S-2"),
+                ("d", "SET1", subject("purchase", ONE), "S-3"),
+                ("e", "SET1", subject("sales", TAX), "C-1"),      # 客户只有一档：不删
+                ("f", "SET2", subject("purchase", TAX), "S-1")]   # 别的账套：不删
+        frappe.db.tables[store.DOCTYPE] = [{"name": name, "connection": "CONN", "account_set": key.lower(), "kind": "party",
+                                            "subject": subj, "value": value} for name, key, subj, value in rows]
+        self.assertEqual(store.forget_several("CONN", "SET1", PURCHASE_CONFIG), 2)
+        self.assertEqual(sorted(row["name"] for row in frappe.db.rows(store.DOCTYPE)), ["c", "d", "e", "f"])
+        self.assertEqual([(row["kind"], row["source"], row["old_value"]) for row in frappe.inserted],
+                         [("party", "several", "S-1"), ("party", "several", "S-2")])
+        self.assertEqual(store.forget_several("CONN", "SET1", PURCHASE_CONFIG), 0)  # 幂等
+
+    def test_cowork_rules_drop_whole_company_and_this_branch_supplier_rules(self):
+        from pearnly_cowork.companies import rules
+        frappe.db.tables[rules.CHOICE] = [
+            {"name": "r1", "company": "CO", "kind": "party", "subject": subject("purchase", TAX), "value": "S-1", "branch": ""},
+            {"name": "r2", "company": "CO", "kind": "party", "subject": subject("purchase", TAX), "value": "S-2",
+             "branch": "00012"},
+            {"name": "r3", "company": "CO", "kind": "party", "subject": subject("purchase", TAX), "value": "S-1",
+             "branch": "00015"},
+            {"name": "r4", "company": "CO", "kind": "party", "subject": subject("sales", TAX), "value": "C-1", "branch": ""},
+            {"name": "r5", "company": "CO", "kind": "party", "subject": subject("purchase", ONE), "value": "S-3", "branch": ""}]
+        self.assertEqual(rules.forget_several("CO", "00012", PURCHASE_CONFIG, "CONN", "SET1"), 2)
+        self.assertEqual(sorted(row["name"] for row in frappe.db.rows(rules.CHOICE)), ["r3", "r4", "r5"])
+
+    def test_erp_memory_drops_only_long_lived_supplier_keys_of_several_records(self):
+        from pearnly_erp_portal.express import choices
+        doc = C.party_document_subject({"seller_name": "X", "seller_tax": TAX, "invoice_number": "1"}, "purchase")
+        frappe.db.tables[choices.CHOICE] = [
+            {"name": "a", "company": "CO", "kind": "party", "subject": subject("purchase", TAX)},
+            {"name": "b", "company": "CO", "kind": "party", "subject": doc},
+            {"name": "c", "company": "CO", "kind": "party", "subject": subject("sales", TAX)},
+            {"name": "d", "company": "CO", "kind": "party", "subject": subject("purchase", ONE)}]
+        self.assertEqual(choices.forget_several("CO", PURCHASE_CONFIG), 1)
+        self.assertEqual(frappe.deleted, [(choices.CHOICE, "a")])
+
+
 class SaveRefused(unittest.TestCase):
     def test_the_rule_save_refuses_a_party_of_several_records(self):
         source = (ROOT / "apps/pearnly_cowork/pearnly_cowork/companies/choices.py").read_text(encoding="utf-8")

@@ -127,8 +127,54 @@ class CoworkWithdraw(unittest.TestCase):
         db.sql.assert_not_called()
 
 
-def erp_document(code, tax=TAX):
-    return {"direction": "sales", "number": "INV-1", "ref": "R@1", "date": "2026-12-14", "currency": "THB",
+PURCHASE_CONFIG = {"reported_suppliers": [{"code": "S-1", "tax_id": TAX}, {"code": "S-2", "tax_id": TAX},
+                                          {"code": "S-3", "tax_id": ONE}],
+                   "reported_customers": [{"code": "C-1", "tax_id": TAX}]}
+
+
+def purchase_record(name, status, tax, account="SET1"):
+    payload = {"direction": "purchase", "supplier": {"code": "S-1", "tax_id": tax}}
+    return Row(name=name, status=status, account_key=account, payload_json=json.dumps(payload), result_unknown=0)
+
+
+class CoworkWithdrawPurchase(unittest.TestCase):
+    """采购方向（12-15 主会话）：供应商同税号几个档时，迁移撤回与领单把关同销售一样；客户只有一档的销售单不动。"""
+
+    def test_unwritten_purchase_records_of_several_suppliers_are_withdrawn(self):
+        rows = [purchase_record("q1", "pending", TAX), purchase_record("q2", "prepared", TAX),
+                purchase_record("q3", "leased", TAX), purchase_record("q4", "pending", ONE), record("s1", "pending", TAX)]
+        docs = {row.name: Row(row) for row in rows}
+        with mock.patch.object(native.frappe, "db", types.SimpleNamespace(sql=mock.Mock(return_value=rows))), \
+                mock.patch.object(native, "_current", side_effect=lambda _doctype, name: docs[name]), \
+                mock.patch.object(native, "_save_record"), mock.patch.object(native, "_newest_of_history", return_value=True), \
+                mock.patch.object(native, "project", side_effect=lambda row: dict(row)), \
+                mock.patch.object(native.push_state, "withdrawn"):
+            self.assertEqual(native.withdraw_several("CONN", "SET1", PURCHASE_CONFIG), 3)
+        self.assertEqual((docs["q1"].status, docs["q1"].reason), ("manual", native.CHOICE_PARTY))
+        self.assertEqual((docs["q2"].status, docs["q2"].reason), ("manual", native.CHOICE_PARTY))
+        self.assertEqual((docs["q3"].status, docs["q3"].withdraw_requested), ("leased", 1))
+        self.assertEqual(docs["q4"].status, "pending")   # 供应商只有一档
+        self.assertEqual(docs["s1"].status, "pending")   # 客户只有一档的销售单
+
+    def test_the_lease_gate_asks_for_several_suppliers(self):
+        row = Row(name="q1", status="pending", connection="CONN", actor="u@x")
+        target = {native.PARTY_UNREAD: [{"direction": "purchase", "tax": TAX}]}
+        with mock.patch.object(native.account_pool, "facts", return_value=PURCHASE_CONFIG), \
+                mock.patch.object(native.connections, "ensure_account_masters"), \
+                mock.patch.object(native, "_save_record"), mock.patch.object(native, "project", side_effect=dict):
+            got = native.party_gate(row, target, types.SimpleNamespace(account="set1"))
+        self.assertEqual((got["leased"], row.status, row.reason), (False, "manual", native.CHOICE_PARTY))
+        one = {"reported_suppliers": PURCHASE_CONFIG["reported_suppliers"][2:], "reported_customers": []}
+        row = Row(name="q2", status="pending", connection="CONN", actor="u@x")
+        with mock.patch.object(native.account_pool, "facts", return_value=one), \
+                mock.patch.object(native.connections, "ensure_account_masters"), \
+                mock.patch.object(native, "_save_record"), mock.patch.object(native, "project", side_effect=dict):
+            self.assertIsNone(native.party_gate(row, {native.PARTY_UNREAD: [{"direction": "purchase", "tax": ONE}]},
+                                                types.SimpleNamespace(account="set1")))
+
+
+def erp_document(code, tax=TAX, direction="sales"):
+    return {"direction": direction, "number": "INV-1", "ref": "R@1", "date": "2026-12-14", "currency": "THB",
             "company": {"tax_id": "0100000000009", "branch": "00000"},
             "party": {"code": code, "name": "Sample Mart", "tax_id": tax, "branch": "00000"},
             "paid": False, "has_vat": False, "subtotal": "100.00", "vat": "0.00", "total": "100.00",
@@ -137,13 +183,14 @@ def erp_document(code, tax=TAX):
 
 
 class ErpPickedAndRequeued(unittest.TestCase):
-    def patched(self, several, doc, job_status="queued"):
+    def patched(self, several, doc, job_status="queued", doctype=None):
         values = {("company",): "CO"}
+        doctype = doctype or erp_push.SALES
 
-        def get_value(doctype, name, fields=None, *args, **kwargs):
-            if doctype == erp_push.SALES and fields == "company":
+        def get_value(asked, name, fields=None, *args, **kwargs):
+            if asked == doctype and fields == "company":
                 return "CO"
-            if doctype == erp_push.SALES:
+            if asked == doctype:
                 return Row(company="CO", ledger_job="JOB-1")
             if fields == "status":
                 return job_status
@@ -153,6 +200,23 @@ class ErpPickedAndRequeued(unittest.TestCase):
                 mock.patch.object(erp_push, "enabled", return_value=True),
                 mock.patch.object(erp_push, "document", return_value=doc),
                 mock.patch("pearnly_erp_portal.masters.selection.several_by_tax", return_value=several)]
+
+    def test_purchase_side_remembers_the_picked_supplier_and_requeues_a_job_of_several_suppliers(self):
+        """采购方向（12-15 主会话）：采购单的供应商栏选的档记成这张票的答案；已排队的多档采购单撤任务重排；问的是供应商。"""
+        doc = erp_document("S-1", direction="purchase")
+        with mock.patch.object(erp_push.choices, "remember") as remember, \
+                mock.patch("pearnly_erp_portal.masters.selection.several_by_tax", return_value=True) as several:
+            patches = self.patched(True, doc, doctype=erp_push.PURCHASE)[:-1]
+            self.assertTrue(self.run_with(patches, lambda: erp_push.remember_picked_party(erp_push.PURCHASE, "P1")))
+            fields = erp_push.contracts.pages(erp_push.contracts.checked(doc))[0]["fields"]
+            remember.assert_called_once_with("CO", "party", C.party_document_subject(fields, "purchase"), "S-1", "Sample Mart")
+            self.assertEqual(several.call_args.args[:2], ("supplier", TAX))
+        with mock.patch.object(erp_push.jobs, "cancel") as cancel, mock.patch.object(erp_push, "_set") as set_state:
+            self.assertTrue(self.run_with(self.patched(True, doc, doctype=erp_push.PURCHASE),
+                                          lambda: erp_push.requeue_several(erp_push.PURCHASE, "P1")))
+            cancel.assert_called_once_with("JOB-1", "replaced")
+            set_state.assert_called_once_with(erp_push.PURCHASE, "P1", {"ledger_state": erp_push.contracts.QUEUED,
+                                                                        "ledger_job": None, "ledger_reason": ""})
 
     def run_with(self, patches, fn):
         for patch in patches:
