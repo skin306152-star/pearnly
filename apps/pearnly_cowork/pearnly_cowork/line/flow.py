@@ -11,6 +11,8 @@
   · 入账方式以第三方为准：MR.ERP 选付款（现金 / 赊账）；Express 不在上传前选（11-06 起识别后按行追问，`line.items`）；
   · 存货科目组不在上传前问（11-06 起没有整批「存货」）：推送前要用时在网页 / CC 卡片里问一次、存回账套；
   · 识别后导出只选进项 / 销项。
+  · 部门（12-15，按批预选，唯一声明 `push.express.batch_fields`）：Express 在进项 / 销项之后问；这份账套没有部门主档不问（= 不记）；
+    这一方向基本不填部门、且部门主档没变过不问、按「不记部门」录、汇总里写明；主档变了或开始有人填部门就自动恢复问。
 每一步末尾都有「取消」。选择存在本人的 LINE 会话里（30 分钟），之后发的每一张都按这组选择识别。
 按钮只带序号，值存在会话里（账套键可能很长，postback 有 300 字上限）；只接受当前在问的那一步。
 识别后在问的题（`line.ask`，11-19）也存在这个会话里（:data:`ASKING_KEYS`）：重选口径、取消上传前的选择都不打断它们；同一个人的会话
@@ -27,6 +29,7 @@ from pearnly_core.line_ui import held_files
 from pearnly_core.line_ui.labels import typed_number
 
 from pearnly_cowork.access import scope
+from pearnly_cowork.push.express import batch_fields
 
 STATE = "cowork_intake"
 TTL_MINUTES = 30
@@ -178,6 +181,12 @@ def answer(line_user_id, data, reply_token):
         payload.update(account_set_key=value, account_label=labels[index] if index < len(labels) else "")
         payload.pop("offered_labels", None)
         _prefetch_account(payload)
+    elif step == batch_fields.KIND:
+        labels = (payload.get("offered_labels") or {}).get(step) or []
+        index = int(params.get("v"))
+        payload.update(department=value, department_label=labels[index] if index < len(labels) else "")
+        payload.pop("offered_labels", None)
+        payload.pop("department_view", None)
     else:
         payload[step] = value
     _next(line_user_id, payload, reply_token)
@@ -191,6 +200,8 @@ def _pending(payload):
         return "account"
     if not payload.get("direction"):
         return "direction"
+    if target == "express" and batch_fields.KIND not in payload:
+        return batch_fields.KIND
     mode = MODE.get(target)
     if mode and not payload.get(mode):
         return mode
@@ -208,6 +219,12 @@ def _next(line_user_id, payload, reply_token):
             continue  # 目录里只有一份：已直接选上
         if step == "target":
             options, note = _targets()
+        elif step == batch_fields.KIND:
+            if _department_settled(payload):
+                continue  # 不出这一格（没有主档）或这份账套跳过（基本不填）：已按规则定下
+            if _department_search_only(payload):
+                return _ask_department_search(line_user_id, payload, reply_token)
+            options, note = _department_options(payload), ""
         else:
             options, note = _options(step, payload), ""
         if not options:
@@ -261,6 +278,7 @@ def _receive_held(line_user_id, payload, held, reply_token):
 
 _QUESTIONS = {
     "target": lambda: _("Choose the destination for these documents"),
+    "department": lambda: _("Choose the department"),
     "direction": lambda: _("Purchase or sales?"),
     "payment": lambda: _("Choose the payment method"),
     "posting_kind": lambda: _("Service or stock?"),
@@ -269,6 +287,101 @@ _QUESTIONS = {
 
 def _empty(step, payload):
     return _("No ERP is ready to use")
+
+
+# ── 部门（按批预选，12-15）────────────────────────────────────────────────────
+
+
+def _department_view(payload):
+    """这份账套这一方向的部门格（`batch_fields.view`，同网页 / CC 一份判断）；读不了（连接不可用）当没有。"""
+    try:
+        return batch_fields.view(payload.get("connection"), payload.get("account_set_key"), payload.get("direction"))
+    except (frappe.PermissionError, frappe.ValidationError, frappe.DoesNotExistError):
+        frappe.clear_messages()
+        return batch_fields.judge(None, None, payload.get("direction"))
+
+
+def _department_settled(payload) -> bool:
+    """不用问就定下：没有部门主档 → 不记（空，照旧口径）；基本不填且主档没变 → 「不记部门」（:func:`batch_fields.skip_on_line`）。"""
+    view = _department_view(payload)
+    if view["state"] != batch_fields.SHOWN:
+        payload[batch_fields.KIND] = ""
+        return True
+    if batch_fields.skip_on_line(payload.get("connection"), payload.get("account_set_key"), payload.get("direction"), view):
+        payload[batch_fields.KIND] = batch_fields.NONE
+        return True
+    payload["department_view"] = {"options": view["options"], "preselect": view["preselect"]}
+    return False
+
+
+def _department_label(option) -> str:
+    if option["code"] == batch_fields.NONE:
+        return _("cowork.department.none")
+    return " ".join(part for part in (option["code"], option.get("name") or "") if part)
+
+
+def _department_ordered(payload):
+    """推荐（预填）的排第一，「不记部门」其次，其余照主档顺序。"""
+    view = payload.get("department_view") or {}
+    options = list(view.get("options") or [])
+    first = view.get("preselect") or ""
+    options.sort(key=lambda option: (option["code"] != first, option["code"] != batch_fields.NONE))
+    return options
+
+
+def _department_options(payload):
+    """部门不超过 12 项（含「不记部门」）：直接列成按钮，标签按 20 字截（LINE 上限）。"""
+    options = _department_ordered(payload)
+    labels = [_department_label(option) for option in options]
+    payload["offered_labels"] = {batch_fields.KIND: labels}
+    return [(option["code"], label) for option, label in zip(options, labels)]
+
+
+def _department_search_only(payload) -> bool:
+    return len((payload.get("department_view") or {}).get("options") or ()) > MAX_CHOICES
+
+
+def _ask_department_search(line_user_id, payload, reply_token, note=""):
+    """部门多于 12 项：请用户打几个字找；按钮只给推荐项与「不记部门」。"""
+    options = [option for option in _department_ordered(payload)[:2]
+               if option["code"] in ((payload.get("department_view") or {}).get("preselect"), batch_fields.NONE)]
+    labels = [_department_label(option) for option in options]
+    payload["offered"] = {batch_fields.KIND: [option["code"] for option in options]}
+    payload["offered_labels"] = {batch_fields.KIND: labels}
+    _save(line_user_id, payload)
+    lines = ([note] if note else []) + [_("Choose the department"),
+                                        _("Type a few letters of the department name to find it")]
+    _ask(reply_token, "\n".join(lines), [_button(label, urlencode({"a": "cowork", "s": batch_fields.KIND, "v": index}))
+                                         for index, label in enumerate(labels)])
+
+
+def _search_department(line_user_id, payload, text, reply_token) -> bool:
+    """在「部门」这一步收到的文字：列出代码或名称含这几个字的部门，按序号点选。"""
+    offered = (payload.get("offered") or {}).get(batch_fields.KIND) or []
+    index = typed_number(text, len(offered))
+    if index is not None:
+        answer(line_user_id, urlencode({"s": batch_fields.KIND, "v": index}), reply_token)
+        return True
+    words = str(text or "").strip().lower()
+    found = [option for option in _department_ordered(payload)
+             if option["code"] != batch_fields.NONE and words
+             and (words in option["code"].lower() or words in str(option.get("name") or "").lower())]
+    if not found:
+        _ask_department_search(line_user_id, payload, reply_token,
+                               note=_("No department matches “{0}”").format(str(text)[:40]))
+        return True
+    total, more, found = len(found), len(found) > MAX_RESULTS, found[:MAX_RESULTS]
+    labels = [_department_label(option) for option in found]
+    payload["offered"] = {batch_fields.KIND: [option["code"] for option in found]}
+    payload["offered_labels"] = {batch_fields.KIND: labels}
+    _save(line_user_id, payload)
+    lines = [_("Found {0}. Tap the number to choose:").format(total)]
+    lines += [f"{index + 1}. {label}" for index, label in enumerate(labels)]
+    if more:
+        lines.append(_("Too many matches; type a few more letters to narrow it down"))
+    _ask(reply_token, "\n".join(lines), [_button(str(index + 1), urlencode({"a": "cowork", "s": batch_fields.KIND, "v": index}))
+                                         for index in range(len(found))])
+    return True
 
 
 # ── 账套：打字找 ────────────────────────────────────────────────────────────
@@ -351,6 +464,8 @@ def search(line_user_id, text, reply_token) -> bool:
     from pearnly_cowork.connections import account_search
 
     payload = choices(line_user_id)
+    if payload.get("target") and _pending(payload) == batch_fields.KIND and payload.get("department_view"):
+        return _search_department(line_user_id, payload, text, reply_token)
     if not payload.get("target") or _pending(payload) != "account":
         return False
     index = typed_number(text, len((payload.get("offered") or {}).get("account") or []))
@@ -511,10 +626,19 @@ def mode_label(payload) -> str:
     return labels.get(value, value or "")
 
 
+def department_label(payload) -> str:
+    """汇总里的部门（这一批选的，或跳过时的「不记部门」）；这一格没出（没有主档）回空串。"""
+    value = str(payload.get(batch_fields.KIND) or "")
+    if not value:
+        return ""
+    name = _("cowork.department.none") if value == batch_fields.NONE else (payload.get("department_label") or value)
+    return f"{_('cowork.choice.department')}: {name}"
+
+
 def summary(payload) -> str:
-    """一行说清楚这次按什么录：目标 · 账套 · 进项 / 销项 · 入账方式。"""
+    """一行说清楚这次按什么录：目标 · 账套 · 进项 / 销项 · 入账方式 · 部门。"""
     parts = [target_label(payload), dict(_options("direction", payload)).get(payload.get("direction"), ""),
-             mode_label(payload)]
+             mode_label(payload), department_label(payload)]
     return " · ".join(part for part in parts if part)
 
 

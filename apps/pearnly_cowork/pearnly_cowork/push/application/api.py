@@ -1,7 +1,9 @@
 """Local preparation only; no generic dispatch, ACK or worker RPC."""
 import frappe
 
+from pearnly_cowork.access import scope
 from pearnly_cowork.push.application import conflicts, service
+from pearnly_cowork.push.express import batch_fields
 
 
 def _local_transaction(function, *args, **kwargs):
@@ -99,3 +101,10 @@ def apply_party(histories, connection, account_set_key, subject, value):
 def resolve_unknown(name, entered, docnum=None):
     """结果不明的推送：会计在 ERP 里核对后标「已入账」（可填 ERP 单号）或「未入账」（之后可重推）。"""
     return _local_transaction(service.resolve_unknown, name, _flag(entered), docnum or None)
+
+
+@frappe.whitelist()
+def batch_department(connection, account_set_key, direction):
+    """新建录入对话框「部门」这一格（12-15 按批预选，唯一声明 `push.express.batch_fields`）：只读。"""
+    scope.require("intake")
+    return batch_fields.view(connection, account_set_key, direction)

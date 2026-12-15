@@ -61,9 +61,11 @@ def request_refresh(name, request_key, account_set_key=None):
 
 
 @frappe.whitelist(methods=["POST"])
-def ensure_account_masters(name, account_set_key):
-    """选定 Express 账套时请电脑读这份账套的主档（已经在读、刚读过就不再排；不打断正在读的）。"""
-    return _call(service.ensure_account_masters, name, account_set_key)
+def ensure_account_masters(name, account_set_key, force=None):
+    """选定 Express 账套时请电脑读这份账套的主档（已经在读、刚读过就不再排；不打断正在读的）。``force``：网页「重新读取」，
+    读到过的也立刻再读一次（12-15）。"""
+    return _call(service.ensure_account_masters, name, account_set_key,
+                 force=str(force or "").strip().lower() in ("1", "true"))
 
 
 @frappe.whitelist()

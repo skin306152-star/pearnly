@@ -374,6 +374,7 @@ Choose service or stock for this invoice and submit again,กรุณาเล�
 Choose the account set and month.,เลือกชุดบัญชีและเดือน
 Choose the columns of this POS export once,กรุณากำหนดคอลัมน์ของไฟล์ส่งออก POS นี้หนึ่งครั้ง
 Choose the company,เลือกบริษัท
+Choose the department,เลือกแผนก
 Choose the destination for these documents,เลือกปลายทางสำหรับเอกสารชุดนี้
 Choose the inventory account group for this account set first.,กรุณาเลือกกลุ่มบัญชีสินค้าคงเหลือสำหรับชุดบัญชีนี้ก่อน
 Choose the inventory account group for this account set. Tap the number:,กรุณาเลือกกลุ่มบัญชีสินค้าคงเหลือสำหรับชุดบัญชีนี้ (แตะหมายเลขเพื่อเลือก):
@@ -1173,6 +1174,8 @@ No company selected,ยังไม่ได้เลือกบริษัท
 No computer can reach the account set for the document date.,ไม่มีคอมพิวเตอร์เครื่องใดเข้าถึงชุดบัญชีของวันที่ในเอกสารได้
 No computer can write,ไม่มีคอมพิวเตอร์ที่บันทึกได้
 No computer with CC Desktop can write to this account set,ไม่มีคอมพิวเตอร์ที่ใช้ CC เดสก์ท็อปซึ่งเขียนชุดบัญชีนี้ได้
+No department,ไม่ระบุแผนก
+No department matches “{0}”,ไม่พบแผนกที่ตรงกับ “{0}”
 No documents were given.,ไม่ได้ระบุเอกสาร
 No due date,ไม่มีวันครบกำหนด
 No files were given.,ไม่ได้ระบุไฟล์
@@ -2195,6 +2198,7 @@ Turn this scheduled task on? Files in the folder not processed yet are processed
 Turn this scheduled task on? Only files added to the folder from now on are processed.,ต้องการเปิดใช้งานตามกำหนดเวลานี้ใช่หรือไม่ ระบบจะประมวลผลเฉพาะไฟล์ที่วางในโฟลเดอร์หลังจากนี้
 Type,ประเภท
 Type a few letters of the company or account set name to find it,พิมพ์ชื่อบริษัทหรือชื่อชุดบัญชีบางส่วนเพื่อค้นหา
+Type a few letters of the department name to find it,พิมพ์ชื่อแผนกบางส่วนเพื่อค้นหา
 Type a word from the inventory account group name to find it,พิมพ์คำในชื่อกลุ่มบัญชีสินค้าคงเหลือเพื่อค้นหา
 Type not found in Express,ไม่พบประเภทนี้ใน Express
 Type of income paid,ประเภทเงินได้พึงประเมินที่จ่าย
@@ -2474,6 +2478,7 @@ cowork.company.period_invalid,เดือนไม่ถูกต้อง
 cowork.company.title_invalid,กรุณาใส่ชื่อไม่เกิน 140 ตัวอักษร
 cowork.company.too_many,บริษัทเกินจำนวนที่กำหนด
 cowork.company.whole_company,ทั้งบริษัท
+cowork.department.none,ไม่ระบุแผนก
 cowork.folder.account_set_ambiguous,มีชุดบัญชีของบริษัทนี้มากกว่าหนึ่งชุดที่ครอบคลุมวันที่ในเอกสาร
 cowork.folder.account_set_invalid,ชุดบัญชีนี้ไม่อยู่ในรายการชุดบัญชีของการเชื่อมต่อนี้ กรุณาโหลดรายการใหม่ในหน้าบันทึกใหม่
 cowork.folder.account_set_none,ไม่มีชุดบัญชีของบริษัทนี้ที่ครอบคลุมวันที่ในเอกสาร

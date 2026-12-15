@@ -23,8 +23,9 @@
 
 from __future__ import annotations
 
+import datetime as _dt
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import dbf
 
@@ -253,6 +254,46 @@ def probe_departments(account_dir) -> List[Dict[str, str]]:
         out.append({"code": code, "name": _gv(r, "TYPDES") or _gv(r, "SHORTNAM")})
         if len(out) >= _MAX_DEPARTMENTS:
             break
+    return out
+
+
+# 部门用法（1.12.28，Cowork 12-15 按批预选部门的预填依据）：销货 / 进货单头表里近 12 个月有效单（含 PEARNLY 写的、不含作废）
+# 按单种数各部门码几张，``""`` = 没填。只读表尾这么多行（一次预取，同 `_head_records` 不逐行隔网读）
+_MAX_USAGE_SCAN = 30000
+_USAGE_DAYS = 365
+_USAGE_TABLES = (("ARTRN", {code: kind for kind, code in S.SALES_RECTYP.items()}),
+                 ("APTRN", {code: kind for kind, code in S.RECTYP.items()}))
+
+
+def probe_department_usage(account_dir, today: Optional[_dt.date] = None) -> Dict[str, Dict[str, int]]:
+    """``{"IV": {部门码: 张数}, "HS": …, "RR": …, "HP": …}``（读到的单种都有一键，空的也有；码至多 :data:`_MAX_DEPARTMENTS` 个）。
+    表不在就没有那两键；读坏了抛（调用方不报这一块，服务端当没读到、不预填）。"""
+    since = (today or _dt.date.today()) - _dt.timedelta(days=_USAGE_DAYS)
+    out: Dict[str, Dict[str, int]] = {}
+    for name, kinds in _USAGE_TABLES:
+        t = _open_ro(account_dir, name)
+        if t is None:
+            continue
+        try:
+            counts = {kind: {} for kind in kinds.values()}
+            with S.purpose("report"):
+                for r in S.range_rows(t, max(0, len(t) - _MAX_USAGE_SCAN), live_only=True):
+                    kind = kinds.get(_gv(r, "RECTYP"))
+                    if not kind or _gv(r, "DOCSTAT").upper() == "C":
+                        continue
+                    try:
+                        day = r["DOCDAT"]
+                    except Exception:  # noqa: BLE001 — 没有日期栏的表照样数
+                        day = None
+                    if isinstance(day, _dt.date) and day < since:
+                        continue
+                    code = _gv(r, "DEPCOD")
+                    bucket = counts[kind]
+                    if code in bucket or len(bucket) < _MAX_DEPARTMENTS:
+                        bucket[code] = bucket.get(code, 0) + 1
+            out.update(counts)
+        finally:
+            t.close()
     return out
 
 
@@ -501,6 +542,11 @@ def catalog_payload(account_dir) -> Dict[str, Any]:
             warehouses = probe_warehouses(account_dir, locations)
         except Exception:
             log.exception("probe_warehouses failed: %s", account_dir)
+    usage = None
+    try:
+        usage = probe_department_usage(account_dir)
+    except Exception:
+        log.exception("probe_department_usage failed: %s", account_dir)
     candidates: List[Dict[str, Any]] = []
     try:
         ranked = probe_isacc_candidates(account_dir)
@@ -519,6 +565,8 @@ def catalog_payload(account_dir) -> Dict[str, Any]:
         "suppliers": _suppliers(account_dir),
         "departments": _optional(probe_departments, account_dir),
         **({"warehouses": warehouses} if warehouses is not None else {}),
+        # 读坏了不带这个键（云端当没读到、不预填），不报空的冒充「这份账套从不填部门」
+        **({"department_usage": usage} if usage is not None else {}),
         "fingerprint": {
             "stock_master_count": stock_n,
             "stcrd_lines": lines,

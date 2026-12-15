@@ -26,7 +26,7 @@
 		let catalog = null;            // 当前目标的两级账套目录（见 `targets.js` 的 `catalog`）
 		let generation = 0;            // 换目标就作废上一次的目录轮询
 		const picked = {target: null, connection: null, company: null, account_set_key: null,
-			account_label: null, direction: null, posting_kind: null, payment: null};
+			account_label: null, direction: null, posting_kind: null, payment: null, department: null};
 		const STEP_FIELDS = ["company", "year", "direction", "posting_kind", "payment"];
 		// 每个目标在入口要选的那一样（旧线上 `line_target_projection.mode_options`）。Express 不再整批选服务 / 存货：
 		// 每一行在复核页或推送前按行定（存货 / 新建存货 / 记费用，11-06 按行选物料，评估 2026-11-06 第 15 节 C7）。
@@ -55,9 +55,12 @@
 				onchange: changed("year")},
 			// 按钮一开始是隐藏的，Frappe 这时还没建按钮元素：点击要写在字段定义上，不能事后绑。
 			{fieldtype: "Button", fieldname: "catalog_reload", label: __("intake.catalog.reload"), hidden: 1,
-				click: () => load_catalog(true)},
+				click: () => { load_catalog(true); void reread_department(); }},
 			{fieldtype: "Select", fieldname: "direction", label: t("intake.field.direction"), options: [],
 				onchange: changed("direction")},
+			// 部门（12-15，按批预选）：Express 且这份账套有部门主档才出；这一批全按它写。规则在服务端 `push.express.batch_fields`
+			{fieldtype: "Select", fieldname: "department", label: __("cowork.choice.department"), options: [], hidden: 1,
+				onchange: changed("department")},
 			{fieldtype: "Select", fieldname: "posting_kind", label: __("Posting Kind"), options: [], hidden: 1,
 				onchange: changed("posting_kind")},
 			{fieldtype: "Select", fieldname: "stock_acc_group", label: __("Inventory account group"), options: [], hidden: 1,
@@ -94,7 +97,8 @@
 			sync_stock_group();
 			const ready = gated() && Boolean(account_only ? !recognize_only() && picked.account_set_key : picked.direction
 				&& (recognize_only() || (picked.account_set_key && (!mode() || picked[mode()]))))
-				&& (!stock_needed() || Boolean(d.get_value("stock_acc_group")));
+				&& (!stock_needed() || Boolean(d.get_value("stock_acc_group")))
+				&& (!department_view?.required || Boolean(picked.department));
 			if (ready) d.enable_primary_action();
 			else d.disable_primary_action();
 			d.get_primary_btn?.()?.prop("disabled", !ready);
@@ -124,6 +128,51 @@
 				paint_stock_group();
 				paint_primary();
 			});
+		};
+		// 部门：选定 Express 账套 + 进项 / 销项后向服务端要这一格（选项、预填、必不必选）；换账套 / 方向 / 「重新读取」后重取。
+		// 这份账套的主档还在读（刚请电脑读）时隔一会儿再取几次，读到了这一格自己出现。
+		let department_key = null;
+		let department_view = null;
+		const DEPARTMENT_RETRIES = 12, DEPARTMENT_RETRY_MS = 5000;
+		const paint_department = () => {
+			const view = department_view;
+			const show = view?.state === "shown";
+			d.set_df_property("department", "options", show ? view.options : []);
+			d.set_df_property("department", "hidden", show ? 0 : 1);
+			d.set_df_property("department", "reqd", show && view.required ? 1 : 0);
+			if (!show) { if (picked.department) set_value("department", null); return; }
+			if (picked.department && !view.options.some(row => row.value === picked.department)) set_value("department", null);
+			if (!picked.department && view.preselect) set_value("department", view.preselect);
+		};
+		const sync_department = async ({retries = 0, force = false} = {}) => {
+			const connection = snapshot?.connections?.[picked.target];
+			const key = picked.target === "express" && connection?.name && picked.account_set_key && picked.direction
+				? `${connection.name}\n${picked.account_set_key}\n${picked.direction}` : null;
+			if (key === department_key && !force) return;  // 同一账套同一方向已取过（`paint_year` 常被调用）
+			if (key !== department_key) {
+				department_key = key;
+				department_view = null;
+				if (picked.department) set_value("department", null);
+				paint_department();
+			}
+			if (!key) return;
+			const view = await p.intake_targets.batch_department(connection, picked.account_set_key, picked.direction);
+			if (department_key !== key) return;
+			department_view = view;
+			paint_department();
+			paint_primary();
+			if (view.state !== "shown" && retries > 0) {
+				setTimeout(() => { if (department_key === key && d.display) void sync_department({retries: retries - 1, force: true}); },
+					DEPARTMENT_RETRY_MS);
+			}
+		};
+		// 「重新读取」：连同所选账套的主档立刻重读（读到过的也读），Express 里刚加的部门读到后出现在这一格
+		const reread_department = async () => {
+			const connection = snapshot?.connections?.[picked.target];
+			if (picked.target !== "express" || !picked.account_set_key) return;
+			department_key = null;
+			await p.intake_targets.prefetch_account(connection, picked.account_set_key, {force: true});
+			await sync_department({retries: DEPARTMENT_RETRIES, force: true});
 		};
 		const set_value = (name, value) => {
 			const key = name === "year" ? "account_set_key" : name;
@@ -166,6 +215,7 @@
 			const company = options.company().find(row => row.value === picked.company);
 			picked.account_label = year ? [company?.label, year.label].filter(Boolean).join(" · ") : null;
 			note_account();
+			void sync_department();
 		};
 		const paint_mode = () => {
 			d.set_df_property("posting_kind", "hidden", skipped("posting_kind") || mode() !== "posting_kind");
@@ -293,8 +343,13 @@
 				picked.account_set_key = null;  // 换公司，年度要重选
 				paint_year();
 			}
-			if (name === "year") paint_year();
-			if (name === "direction") paint_mode();
+			if (name === "year") {
+				paint_year();
+				// 选定账套就请电脑读它的主档（读过很久的才读），部门这一格靠它
+				void p.intake_targets.prefetch_account(snapshot?.connections?.[picked.target], picked.account_set_key)
+					.then(found => sync_department({retries: found?.requested ? DEPARTMENT_RETRIES : 0, force: true}));
+			}
+			if (name === "direction") { paint_mode(); void sync_department(); }
 			paint_primary();
 		}
 		d.onhide = () => {  // 关掉弹窗就停止目录轮询与助手状态重读

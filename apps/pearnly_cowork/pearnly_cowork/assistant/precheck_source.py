@@ -31,6 +31,7 @@ from pearnly_core.express_rules.push import stock_acc_group
 from pearnly_core.write_precheck import contracts as card
 from pearnly_core.write_precheck import preselect
 from pearnly_cowork.access import scope
+from pearnly_cowork.push.express import batch_fields
 
 # 写账规则问的类（记在账套记忆，`service.save_choices` 认得的那几类）
 CHOICE_KINDS = ("party", "item", "account", "receipt", "department", "payment", "vat", "service_vat", "location", "detail")
@@ -206,6 +207,10 @@ def document(history, posting_kind=None, hint=None, conversation=False) -> dict:
         asked = [{**item, "when": dict(when)} if (item["kind"], item["subject"]) not in asked_before else item
                  for item in asked]
     items.extend(asked)
+    if conversation or assistant_guided.active() or _operator_session():
+        department = _department_item(doc, loaded, found)
+        if department:
+            items.append(department)
     items.extend(decided_items(decision, found["fields"], found["direction"]))
     if (view.get("stock_group") or {}).get("reason") == stock_acc_group.REASON_ACC_GROUP_MISSING:
         # 一个合格的存货科目组都没有：没得选，要在 Express 里配（写不了，列事实；LINE 出卡前说这句、卡上不放保存）
@@ -401,6 +406,26 @@ def _policy_item(kind) -> dict:
     value, source, _note = preselect.propose({"kind": DOCUMENT_POLICY, "subject": kind})
     return {"kind": DOCUMENT_POLICY, "subject": kind, "label": kind, "value": value,
             "source": source, "options": [{"code": code} for code in policy_rules.VALUES]}
+
+
+def _department_item(doc, loaded, found):
+    """CC 开始前卡片上的「部门」（12-15 按批预选，唯一声明 `push.express.batch_fields`）：这份账套有部门主档才问；进项、销项各一题
+    （归类键 = 方向，``contracts.merge`` 把一张卡里同方向的单合成一题）。票上已有这一批选的（网页 / LINE 上传前选的，或这张卡上答过的）
+    是已定；没有按历史预填（要点了才算）。答案只写这一批的票（:func:`remember`），不进账套记忆。"""
+    direction = "sales" if found.get("direction") == "sales" else "purchase"
+    account_set = found["target"].account_set
+    view = batch_fields.view(loaded.doc.name, account_set, direction)
+    if view["state"] != batch_fields.SHOWN:
+        return None
+    current = batch_fields.fixed_for(doc.name, loaded.doc.name, account_set).get(batch_fields.KIND, "")
+    current = batch_fields.valid(view, current)
+    value = current or view["preselect"]
+    source = card.DOCUMENT if current else (card.HISTORY if value else "")
+    return {"kind": batch_fields.KIND, "subject": direction, "label": str(_("intake.dir." + direction)),
+            "value": value, "source": source,
+            "options": [{"code": option["code"], **({"name": " · ".join(part for part in (option["code"], option["name"]) if part)}
+                                                    if option["code"] != batch_fields.NONE else {})}
+                        for option in view["options"]]}
 
 
 def _book_item(found) -> dict:
@@ -678,6 +703,12 @@ def remember(company, answers) -> dict:
         for row in rows:
             kind, value = str(row.get("kind") or ""), str(row.get("value") or "").strip()
             once = (kind, str(row.get("subject") or ""))
+            if kind == batch_fields.KIND:
+                # 部门（12-15 按批）：写到这一批的票上（已定的改了也一样，只写这一张），不进账套记忆；码在不在主档推送时再核（`express_rules.push.choices.resolve`）
+                if value != batch_fields.NONE and (not value or len(value) > 20):
+                    frappe.throw(_("cowork.choice.invalid"))
+                saved += batch_fields.set_on_documents([doc.name], value)
+                continue
             if row.get("document"):
                 if kind != PAYMENT:
                     frappe.throw(_("cowork.choice.invalid"))

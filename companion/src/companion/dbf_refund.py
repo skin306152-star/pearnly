@@ -565,7 +565,7 @@ def write_refund(payload: Dict[str, Any], account_dir, entry, *, userid: str = S
                                         rec=rec)  # 退货单的行号只数库存行
             vouchers = []
             if journal:
-                voucher_dep = depcod or account_rules.book(account_dir, journal).get("DEPCOD", "")
+                voucher_dep = account_rules.department(depcod, account_rules.book(account_dir, journal).get("DEPCOD", ""))
                 vouchers = pos_journal.write(
                     account_dir, journal, docnum=docnum, docdat=docdat, docdate_be=docdate_be, cash_acc=cash_acc,
                     transfers=entry.pos_transfers, userid=userid, depcod=voucher_dep,
@@ -666,7 +666,7 @@ def _write_all(rec, account_dir, entry, cuscod: str, lines: List[_Line], docdate
     has_vat = vat > 0 or bool(entry.vat_fields)  # 整张免税的退货单也写销项税记录（AMT01 0、AMTRAT0 全额，同原生 SR002100392）
     book = account_rules.book(account_dir, PREFIX)
     jnltyp = book.get("JNLTYP") or S.JNLTYP_SALES
-    depcod = depcod or book.get("DEPCOD", "")
+    depcod = account_rules.department(depcod, book.get("DEPCOD", ""))
     name = entry.customer_name or cuscod
     orgnum = master_create.party_orgnum(account_dir, "ARMAS", "CUSCOD", cuscod)
     flgvat, amount, aftdisc, total_, netval, netamt = amount_fields(True, has_vat, base, vat, total)

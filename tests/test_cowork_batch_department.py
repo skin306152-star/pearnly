@@ -1,0 +1,180 @@
+"""Cowork 部门按批预选（12-15，评估 docs/work/2026-12-15-cowork-dept-preselect-评估.md）。不连库、不依赖 Frappe。
+
+- 唯一声明 `push.express.batch_fields`：出不出、选项、预填（不足 20 张 / 基本不填 / 固定一个 / 在变）、LINE 跳过与自动恢复；
+- 写账规则：这一批选的经 ``fixed`` 进来，「不记部门」载荷带 ``depcod_none`` 盖 24；码不在主档当没选；
+- 部门用法上报的净化；定时任务预设收「不记部门」；钩子只在推往同一份账套时给。
+"""
+import importlib.util
+import pathlib
+import sys
+import types
+import unittest
+from unittest import mock
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
+APP = ROOT / "apps/pearnly_cowork/pearnly_cowork"
+
+from pearnly_core.cc_desktop.wire import report_rules  # noqa: E402
+from pearnly_core.express_rules.push import choices as C  # noqa: E402
+from pearnly_core.express_rules.push import common  # noqa: E402
+from pearnly_core.express_rules.targets import identity  # noqa: E402
+
+
+def _load(name, path, modules):
+    with mock.patch.dict(sys.modules, modules):
+        spec = importlib.util.spec_from_file_location(name, path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    return module
+
+
+ROWS = {}
+FRAPPE = types.SimpleNamespace(db=types.SimpleNamespace(get_value=lambda doctype, name, fields, as_dict=False: ROWS.get(name)))
+B = _load("batch_fields_test", APP / "push/express/batch_fields.py", {
+    "frappe": FRAPPE,
+    "pearnly_cowork.connections": types.SimpleNamespace(access=None, pool=None),
+    "pearnly_cowork.connections.access": types.SimpleNamespace(),
+    "pearnly_cowork.connections.pool": types.SimpleNamespace(),
+    "pearnly_core.express_rules.targets.identity": identity})
+contracts = _load("folder_contracts_dept", APP / "folder_intake/contracts.py", {})
+
+DEPTS = [{"code": "SUTI", "name": "สุธี"}, {"code": "MIN", "name": "มิน"}]
+
+
+def usage(**kinds):
+    return {kind: counts for kind, counts in kinds.items()}
+
+
+class Judge(unittest.TestCase):
+    def test_no_master_hides_the_field_everywhere(self):
+        for departments in (None, []):
+            view = B.judge(departments, None, "sales")
+            self.assertEqual((view["state"], view["options"]), (B.HIDDEN, []))
+
+    def test_master_appears_with_no_department_first_and_no_preselect_when_usage_unknown(self):
+        view = B.judge(DEPTS, None, "sales")
+        self.assertEqual(view["state"], B.SHOWN)
+        self.assertEqual([row["code"] for row in view["options"]], [B.NONE, "SUTI", "MIN"])
+        self.assertEqual((view["preselect"], view["required"], view["unused"]), ("", False, False))
+        # 不足 20 张：同样不预填、可不选
+        few = B.judge(DEPTS, usage(IV={"SUTI": 19}), "sales")
+        self.assertEqual((few["preselect"], few["required"]), ("", False))
+
+    def test_basically_unused_preselects_no_department(self):
+        view = B.judge(DEPTS, usage(IV={"": 95, "SUTI": 5}, HS={"": 10}), "sales")
+        self.assertEqual((view["preselect"], view["required"], view["unused"]), (B.NONE, True, True))
+
+    def test_one_fixed_department_is_preselected_by_direction(self):
+        # 69SINCER 实况：销货 96% SUTI，进货另用 MIN
+        found = usage(IV={"SUTI": 3046, "": 137}, RR={"MIN": 400}, HP={"MIN": 30})
+        self.assertEqual(B.judge(DEPTS, found, "sales")["preselect"], "SUTI")
+        self.assertEqual(B.judge(DEPTS, found, "purchase")["preselect"], "MIN")
+
+    def test_varying_departments_have_no_preselect_and_must_be_chosen(self):
+        view = B.judge(DEPTS, usage(IV={"SUTI": 50, "MIN": 50}), "sales")
+        self.assertEqual((view["preselect"], view["required"], view["unused"]), ("", True, False))
+
+    def test_a_fixed_code_no_longer_in_the_master_is_not_preselected(self):
+        view = B.judge([{"code": "MIN", "name": ""}], usage(IV={"GONE": 100}), "sales")
+        self.assertEqual(view["preselect"], "")
+
+    def test_valid_only_accepts_offered_values(self):
+        view = B.judge(DEPTS, None, "purchase")
+        self.assertEqual([B.valid(view, value) for value in ("SUTI", B.NONE, "FAKE", "")], ["SUTI", B.NONE, "", ""])
+
+
+class LineSkip(unittest.TestCase):
+    UNUSED = usage(RR={"": 100})
+
+    def test_unused_is_skipped_until_the_master_changes(self):
+        view = B.judge(DEPTS, self.UNUSED, "purchase")
+        self.assertTrue(B.line_skip(view, ""))                    # 第一次：跳过（调用方记下基准）
+        self.assertTrue(B.line_skip(view, view["fingerprint"]))   # 主档没变：照旧跳过
+        for changed in (DEPTS + [{"code": "NEW", "name": ""}],    # 新增
+                        [{"code": "SUTI", "name": "改名"}, DEPTS[1]],  # 改名
+                        DEPTS[:1]):                               # 删除
+            after = B.judge(changed, self.UNUSED, "purchase")
+            self.assertFalse(B.line_skip(after, view["fingerprint"]), changed)
+
+    def test_once_departments_start_being_filled_the_step_returns(self):
+        view = B.judge(DEPTS, usage(RR={"": 50, "SUTI": 50}), "purchase")
+        self.assertFalse(B.line_skip(view, B.fingerprint(DEPTS)))
+
+    def test_used_or_hidden_are_never_skipped(self):
+        self.assertFalse(B.line_skip(B.judge(DEPTS, usage(RR={"SUTI": 100}), "purchase"), ""))
+        self.assertFalse(B.line_skip(B.judge(None, self.UNUSED, "purchase"), ""))
+
+    def test_directions_are_judged_separately(self):
+        found = usage(RR={"": 100}, IV={"SUTI": 100})
+        self.assertTrue(B.line_skip(B.judge(DEPTS, found, "purchase"), ""))
+        self.assertFalse(B.line_skip(B.judge(DEPTS, found, "sales"), ""))
+
+
+class Hook(unittest.TestCase):
+    def test_batch_department_only_for_the_same_connection_and_account_set(self):
+        ROWS["H1"] = types.SimpleNamespace(push_connection="C1", push_account_set=r"S:\69EXP\69SINCER",
+                                           push_department="SUTI", get=lambda key, default=None: "SUTI")
+        self.assertEqual(B.fixed_for("H1", "C1", r"s:/69exp/69sincer/"), {"department": "SUTI"})
+        self.assertEqual(B.fixed_for("H1", "C1", r"S:\69EXP\OTHER"), {})
+        self.assertEqual(B.fixed_for("H1", "C2", r"S:\69EXP\69SINCER"), {})
+        ROWS["H2"] = None
+        self.assertEqual(B.fixed_for("H2", "C1", r"S:\69EXP\69SINCER"), {})
+
+
+class Rules(unittest.TestCase):
+    CONFIG = {"reported_departments": DEPTS}
+
+    def _resolve(self, fixed=None, remembered=None):
+        fields = {"seller_name": "A", "seller_tax": "", "posting_payment_manual": "credit"}
+        return C.resolve(fields, direction="purchase", posting_kind="service", config=self.CONFIG,
+                         remembered=remembered or {}, account_resolved=True, fixed=fixed)
+
+    def test_batch_department_beats_the_old_account_memory(self):
+        result = self._resolve({"department": "MIN"}, {"department": {"*": "SUTI"}})
+        self.assertEqual(result["applied"]["department"], "MIN")
+        payload = C.apply_to_payload({"direction": "purchase", "supplier": {}, "items": []}, result["applied"])
+        self.assertEqual((payload["depcod"], payload["payload_version"]), ("MIN", 2))
+
+    def test_no_department_writes_explicitly_empty_and_bumps_the_version(self):
+        result = self._resolve({"department": C.DEPARTMENT_NONE}, {"department": {"*": "SUTI"}})
+        self.assertNotIn("department", result["applied"])
+        payload = C.apply_to_payload({"direction": "purchase", "supplier": {}, "items": []}, result["applied"])
+        self.assertTrue(payload["depcod_none"])
+        self.assertNotIn("depcod", payload)
+        self.assertEqual(payload["payload_version"], common.DEPARTMENT_NONE_PAYLOAD_VERSION)
+
+    def test_a_remembered_none_is_not_a_batch_choice(self):
+        # 只有这一批（fixed）选的「不记部门」才算；账套记忆里不会有、有也不当真
+        result = self._resolve(None, {"department": {"*": C.DEPARTMENT_NONE}})
+        self.assertNotIn("department_none", result["applied"])
+
+    def test_a_code_gone_from_the_master_falls_back_to_the_old_rule(self):
+        result = self._resolve({"department": "GONE"})
+        self.assertNotIn("department", result["applied"])
+        self.assertEqual(result["needed"], [])
+
+    def test_without_a_batch_choice_the_old_rule_holds(self):
+        self.assertEqual(self._resolve(None, {"department": {"*": "SUTI"}})["applied"]["department"], "SUTI")
+        self.assertNotIn("department", self._resolve(None, {})["applied"])
+
+
+class Usage(unittest.TestCase):
+    def test_sanitize_keeps_four_kinds_and_counts(self):
+        found = report_rules.sanitize_department_usage({
+            "IV": {"SUTI": "3046", "": 137, "X" * 21: 5, "BAD": "x", "ZERO": 0}, "RE": {"SUTI": 9}, "RR": "nope"})
+        self.assertEqual(found, {"IV": {"SUTI": 3046, "": 137}})
+        self.assertEqual(report_rules.sanitize_department_usage(None), {})
+
+
+class FolderPreset(unittest.TestCase):
+    def test_no_department_is_always_a_valid_preset(self):
+        found = contracts.defaults({"department": C.DEPARTMENT_NONE}, direction="purchase", posting_kind="service",
+                                   departments={"SUTI"})
+        self.assertEqual(found, {"department": C.DEPARTMENT_NONE})
+        with self.assertRaises(contracts.ContractError):
+            contracts.defaults({"department": "FAKE"}, direction="purchase", posting_kind="service", departments={"SUTI"})
+
+
+if __name__ == "__main__":
+    unittest.main()

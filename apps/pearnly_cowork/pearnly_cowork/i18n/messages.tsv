@@ -2584,3 +2584,7 @@ Cannot reach the account set	无法访问账套	เข้าถึงชุด�
 Master data table not found in the account set	账套中没有主档表	ไม่พบตารางข้อมูลหลักในชุดบัญชี	会計データにマスタテーブルがありません	intake.error.ERR_MASTER_TABLE_MISSING
 This account set is in use in Express	Express 正在使用此账套	ชุดบัญชีนี้กำลังใช้งานใน Express	この会計データは Express で使用中です	intake.error.ERR_MASTER_TABLE_LOCKED
 Cannot read the account set master data	无法读取账套主档	อ่านข้อมูลหลักของชุดบัญชีไม่ได้	会計データのマスタを読み取れません	intake.error.ERR_MASTER_READ_FAILED
+No department	不记部门	ไม่ระบุแผนก	部門なし	cowork.department.none
+Choose the department	选择部门	เลือกแผนก	部門を選択
+Type a few letters of the department name to find it	输入部门名称的几个字查找	พิมพ์ชื่อแผนกบางส่วนเพื่อค้นหา	部門名の一部を入力して検索
+No department matches “{0}”	没有与“{0}”匹配的部门	ไม่พบแผนกที่ตรงกับ “{0}”	「{0}」に一致する部門はありません

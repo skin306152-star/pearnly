@@ -374,6 +374,7 @@ Choose service or stock for this invoice and submit again,Choose service or stoc
 Choose the account set and month.,Choose the account set and month.
 Choose the columns of this POS export once,Choose the columns of this POS export once
 Choose the company,Choose the company
+Choose the department,Choose the department
 Choose the destination for these documents,Choose the destination for these documents
 Choose the inventory account group for this account set first.,Choose the inventory account group for this account set first.
 Choose the inventory account group for this account set. Tap the number:,Choose the inventory account group for this account set. Tap the number:
@@ -1173,6 +1174,8 @@ No company selected,No company selected
 No computer can reach the account set for the document date.,No computer can reach the account set for the document date.
 No computer can write,No computer can write
 No computer with CC Desktop can write to this account set,No computer with CC Desktop can write to this account set
+No department,No department
+No department matches “{0}”,No department matches “{0}”
 No documents were given.,No documents were given.
 No due date,No due date
 No files were given.,No files were given.
@@ -2195,6 +2198,7 @@ Turn this scheduled task on? Files in the folder not processed yet are processed
 Turn this scheduled task on? Only files added to the folder from now on are processed.,Turn this scheduled task on? Only files added to the folder from now on are processed.
 Type,Type
 Type a few letters of the company or account set name to find it,Type a few letters of the company or account set name to find it
+Type a few letters of the department name to find it,Type a few letters of the department name to find it
 Type a word from the inventory account group name to find it,Type a word from the inventory account group name to find it
 Type not found in Express,Type not found in Express
 Type of income paid,Type of income paid
@@ -2474,6 +2478,7 @@ cowork.company.period_invalid,Invalid month
 cowork.company.title_invalid,Please enter a name of up to 140 characters
 cowork.company.too_many,Too many companies
 cowork.company.whole_company,Whole company
+cowork.department.none,No department
 cowork.folder.account_set_ambiguous,More than one account set of this company covers the document date.
 cowork.folder.account_set_invalid,This account set is not in the connection's list. Reload the list in New Intake.
 cowork.folder.account_set_none,No account set of this company covers the document date.

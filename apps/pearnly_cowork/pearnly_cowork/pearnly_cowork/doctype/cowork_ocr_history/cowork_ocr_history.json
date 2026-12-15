@@ -7,7 +7,7 @@
  "owner": "Administrator",
  "modified_by": "Administrator",
  "creation": "2026-09-20 00:00:00.000000",
- "modified": "2026-12-03 22:00:00.000000",
+ "modified": "2026-12-15 18:00:00.000000",
  "sort_field": "modified",
  "sort_order": "DESC",
  "actions": [],
@@ -53,6 +53,7 @@
   "guide_rejected",
   "push_connection",
   "push_account_set",
+  "push_department",
   "intake_target",
   "duplicate_check_status",
   "duplicate_level",
@@ -365,6 +366,14 @@
    "fieldtype": "Data",
    "label": "Push Account Set",
    "length": 255,
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "push_department",
+   "fieldtype": "Data",
+   "label": "Push Department",
+   "length": 20,
    "read_only": 1,
    "hidden": 1
   },

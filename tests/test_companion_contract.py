@@ -1092,6 +1092,22 @@ class Release1122Edges(unittest.TestCase):
         self.assertIn('params["offsets"] = True', snapshot)
         self.assertIn("offsets=False", snapshot)  # 够得到的都旧时退回不带的那种
 
+    def test_no_department_is_one_key_and_one_version_on_both_sides(self):
+        """Cowork 按批预选部门（12-15）：「不记部门」载荷键 ``depcod_none`` 盖 24，两端同号、CC 桌面版收；部门用法上报
+        ``department_usage`` 的单种两端同值；写完核对多一项 ``department``（白名单两端同一组，见上一条）。"""
+        server = number_constants(RULES / "common.py", ("DEPARTMENT_NONE_PAYLOAD_VERSION",))["DEPARTMENT_NONE_PAYLOAD_VERSION"]
+        self.assertEqual(_literal(COMPANION / "payload_contract.py", "DEPARTMENT_NONE_PAYLOAD_VERSION"), server)
+        self.assertIn(server, _literal(COMPANION / "payload_contract.py", "SUPPORTED_PAYLOAD_VERSIONS"))
+        self.assertIn('payload["depcod_none"] = True', (RULES / "choices.py").read_text(encoding="utf-8"))
+        self.assertIn('payload.get("depcod_none") is True', (COMPANION / "worker.py").read_text(encoding="utf-8"))
+        kinds = number_constants(ROOT / "apps/pearnly_core/pearnly_core/cc_desktop/wire/report_rules.py",
+                                 ("DEPARTMENT_USAGE_TYPES",))["DEPARTMENT_USAGE_TYPES"]
+        self.assertEqual(set(kinds), {"RR", "HP", "IV", "HS"})
+        probe = (COMPANION / "catalog_probe.py").read_text(encoding="utf-8")
+        self.assertIn('"department_usage": usage', probe)
+        self.assertIn("S.SALES_RECTYP", probe)
+        self.assertIn("S.RECTYP", probe)
+
     def test_the_wake_up_in_the_lease_reply_is_read_by_name_or_ignored(self):
         # 领单回复的 requests_waiting：新版读这个名字叫醒按需请求线程；旧版只按名字取 jobs / master_refresh，多一个键不碍事
         wire = (WIRE / "queue_contracts.py").read_text(encoding="utf-8")

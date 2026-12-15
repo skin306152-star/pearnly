@@ -32,7 +32,12 @@ from pearnly_core.express_rules.targets.identity import normalize_express_accoun
 # :func:`operator_dialogs` 带进载荷 ``operator.dialog_answers``。同子菜单不是写账规则，不进 :func:`remembered`。
 OPERATOR_DIALOG = "operator_dialog"
 OPERATOR_DIALOGS_MAX = 50
-KINDS = RULE_KINDS + (OPERATOR_FORM, DETAIL, OPERATOR_DIALOG)
+# LINE 跳过部门步的基准（Cowork 12-15，`push.express.batch_fields`）：第一次判为「这份账套这一方向基本不填部门、LINE 不出这一步」时
+# 部门主档的指纹（归类键 = 方向）。主档变了（指纹不同）LINE 自动恢复出这一步。不是写账规则、不给人看：不进 `remembered`、`of_sets`
+DEPARTMENT_BASELINE = "department_baseline"
+KINDS = RULE_KINDS + (OPERATOR_FORM, DETAIL, OPERATOR_DIALOG, DEPARTMENT_BASELINE)
+# 不进 `remembered` / `of_sets` 的内部类
+_INTERNAL = (OPERATOR_FORM, OPERATOR_DIALOG, DEPARTMENT_BASELINE)
 MENU_STOP_PREFIX = "[OPERATOR_MENU_CHOICE]"  # CC 回执的原因码写在推送记录原因开头（``worker._ack_operator``）
 MENU_SCAN_MAX = 50
 DOCTYPE = "Cowork Express Choice"
@@ -71,8 +76,8 @@ def remembered(connection, account_set) -> dict:
     """这份账套里记过的写账规则选择：`{kind: {subject: value}}`（值为空的不算；代录子菜单 ``operator_form`` 不在内）。"""
     account_set = normalize_express_account_key(account_set)
     rows = frappe.db.sql(f"""SELECT kind, subject, value FROM `tab{DOCTYPE}`
-        WHERE connection=%s AND account_set=%s AND kind!=%s AND kind!=%s AND COALESCE(value, '')!=''""",
-                         (connection, account_set, OPERATOR_FORM, OPERATOR_DIALOG), as_dict=True)
+        WHERE connection=%s AND account_set=%s AND kind NOT IN %s AND COALESCE(value, '')!=''""",
+                         (connection, account_set, _INTERNAL), as_dict=True)
     found = {kind: {} for kind in RULE_KINDS}
     for row in rows:
         found.setdefault(row.kind, {})[row.subject] = row.value
@@ -230,7 +235,8 @@ def of_sets(connection, account_sets, limit=200) -> list:
     return frappe.db.sql(f"""SELECT {", ".join(CHOICE_FIELDS)} FROM `tab{DOCTYPE}`
         WHERE connection=%s AND account_set IN %s AND COALESCE(value, '')!='' AND kind NOT IN %s
         AND NOT (kind='party' AND subject LIKE %s)
-        ORDER BY chosen_at DESC LIMIT %s""", (connection, tuple(sets), tuple(sorted(PER_DOCUMENT)), PARTY_DOCUMENT_LIKE, int(limit)),
+        ORDER BY chosen_at DESC LIMIT %s""", (connection, tuple(sets), tuple(sorted({*PER_DOCUMENT, DEPARTMENT_BASELINE})),
+                                              PARTY_DOCUMENT_LIKE, int(limit)),
                          as_dict=True)
 
 

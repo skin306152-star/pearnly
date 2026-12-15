@@ -1243,7 +1243,9 @@
 					target: choice.target || undefined,
 					// 第一次选的推送目标记在票上，之后从列表进来提交也按它推（用户 2026-09-26）。
 					...(choice.connection && !recognize_only
-						? {connection: choice.connection, account_set_key: choice.account_set_key || undefined} : {})}
+						? {connection: choice.connection, account_set_key: choice.account_set_key || undefined,
+							// 这一批上传前预选的部门（12-15）：记在每张票上，推往同一份账套时按它写
+							department: (choice.account_set_key && choice.department) || undefined} : {})}
 				: {direction: form.get_value("direction") || undefined,
 					posting_kind: current?.posting_kind || undefined,
 					payment: form.get_value("posting_payment_manual") || undefined};

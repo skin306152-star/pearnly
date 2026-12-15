@@ -248,6 +248,9 @@ MIXED_LINES_PAYLOAD_VERSION = 19
 # 载荷盖 21，旧版 CC 桌面版诚实拒收、派单只交给报过支持 21 的电脑；不带新键的载荷版本不变（与以前逐字节相同）。
 # 键名单与 CC 桌面版 ``companion/payload_contract.GUIDED_KEYS`` 逐个相同（tests/test_companion_contract.py 守着）。
 GUIDED_PAYLOAD_VERSION = 21
+# 这一批选了「不记部门」（``depcod_none``，Cowork 12-15 按批预选部门）：旧版 CC 桌面版不认、会取单据簿默认部门，盖 24 让它诚实拒收；
+# 只带部门码（``depcod``，版本 2 起就有）不升
+DEPARTMENT_NONE_PAYLOAD_VERSION = 24
 GUIDED_KEYS = {
     "header": ("guided", "due_date_be", "cash_account"),
     "line": ("unit_code", "acccod", "stkgrp", "cost_choice", "cost", "negallow"),

@@ -8,7 +8,8 @@
 - 各行科目（GLJNLIT 本凭证的 SEQIT + ACCNUM + 借贷，按多重集合比）；
 - 日期（表头 DOCDAT、分录 VOUDAT、税记录 DOCDAT）；单别（表头与税记录的 RECTYP）；参考号（进项 REFNUM / 销项 YOUREF，
   税记录 REFNUM）；
-- 税记录的税号与分店（载荷给了分店才比分店）。
+- 税记录的税号与分店（载荷给了分店才比分店）；
+- 部门（12-15）：表头 DEPCOD 与这张单定下的部门（载荷带了才比：部门码，或「不记部门」= 空），税记录 DEPCOD 与表头一致。
 
 另回实际挂到的对方档（APMAS / ARMAS）的税号与分店（``party``），服务端拿票面比（挂错对方）。
 
@@ -35,7 +36,7 @@ STATE_MISMATCH = "mismatch"
 # 回执里 fields 的取值（服务端白名单同一组，见 apps/pearnly_cowork/.../push/express/written_check.py `COMPANION_FIELDS`，
 # tests/test_companion_contract.py 锁两边一致）
 FIELDS = ("party_code", "party_master", "account", "date", "rectyp", "refnum", "vat_tax_id", "vat_branch",
-          "pos_date", "unreadable")
+          "pos_date", "department", "unreadable")
 
 # 两条写路各自的表与列
 _SIDES = {
@@ -62,6 +63,8 @@ class Expected:
     branch: str = ""
     has_vat: bool = False
     since: Dict[str, int] = field(default_factory=dict)
+    # 这张单定下的部门：载荷给了部门码 / 「不记部门」（空串）才比；None = 按单据簿默认，只比税记录与表头一致
+    department: Optional[str] = None
 
 
 def _open(account_dir: Path, name: str):
@@ -131,6 +134,9 @@ def _compare(account_dir: Path, want: Expected) -> Tuple[List[str], Dict[str, st
             differ.append("rectyp")
         if _text(getattr(head, side["ref"], "")) != _text(want.refnum):
             differ.append("refnum")
+        depcod = _get(head, "DEPCOD")
+        if want.department is not None and depcod is not _MISSING and _text(depcod) != _text(want.department):
+            differ.append("department")
 
     lines = _rows(account_dir, "GLJNLIT", since.get("GLJNLIT", 0), lambda r: _text(r.VOUCHER) == want.docnum,
                   ("VOUCHER", want.docnum))
@@ -155,6 +161,11 @@ def _compare(account_dir: Path, want: Expected) -> Tuple[List[str], Dict[str, st
                 differ.append("refnum")
             if _text(vat.TAXID) != _text(want.tax_id):
                 differ.append("vat_tax_id")
+            vat_dep = _get(vat, "DEPCOD")
+            head_dep = _get(head, "DEPCOD") if head is not None else _MISSING
+            if (vat_dep is not _MISSING and head_dep is not _MISSING and _text(vat_dep) != _text(head_dep)
+                    and "department" not in differ):
+                differ.append("department")
             wanted_branch, orgnum = _branch5(want.branch), _get(vat, "ORGNUM")
             if wanted_branch and orgnum is not _MISSING and S.orgnum_to_branch5(orgnum) != wanted_branch:
                 differ.append("vat_branch")
@@ -190,4 +201,13 @@ def check(account_dir, want: Expected, extra: Iterable[str] = ()) -> dict:
     return result([*differ, *extra], party)
 
 
-__all__ = ["Expected", "FIELDS", "STATE_MISMATCH", "STATE_OK", "check", "result"]
+def wanted_department(depcod: str) -> Optional[str]:
+    """写路拿到的部门（worker 给的：载荷部门码 / 本机默认 / 「不记部门」哨兵）→ 核对时要的表头部门；没给（按单据簿默认）回 None。"""
+    from .account_rules import NO_DEPARTMENT
+
+    if depcod == NO_DEPARTMENT:
+        return ""
+    return depcod or None
+
+
+__all__ = ["Expected", "FIELDS", "STATE_MISMATCH", "STATE_OK", "check", "result", "wanted_department"]

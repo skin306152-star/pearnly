@@ -94,6 +94,18 @@ def periodic_inventory(account_dir) -> bool:
     return str(info.get("ISPERPETUA") or "").strip().upper() == "N"
 
 
+# 载荷带 ``depcod_none``（服务端：这一批选了「不记部门」，Cowork 12-15、载荷 24）时 worker 交给写入的部门码：明确不记，
+# 不取单据簿默认、不取本机配置默认（:func:`department`）。只在 worker 与这里之间传，不会写进账套
+NO_DEPARTMENT = "__none__"
+
+
+def department(depcod: str, book_depcod: str) -> str:
+    """这张单的部门：载荷 / 本机配置给的 > 单据簿默认（ISRUN.DEPCOD）；:data:`NO_DEPARTMENT` = 明确不记（空）。"""
+    if depcod == NO_DEPARTMENT:
+        return ""
+    return depcod or book_depcod or ""
+
+
 def book(account_dir, prefix: str) -> Dict[str, str]:
     """单据簿（ISRUN 里 PREFIX = 单别的那一行）：{JNLTYP, DEPCOD}；找不到是空字典。
     6 套的现购簿挂在 01 号日记账（不是 04），部分簿自带默认部门。"""

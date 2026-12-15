@@ -235,10 +235,24 @@
 	 * 推送前的库存检查才有这份账套的资料（用户 2026-09-27）。读不到不拦推送，失败不打扰用户。
 	 * 已经在读、刚读过就不再排，也不打断正在读的（服务端 `ensure_account_masters`）。
 	 */
-	function prefetch_account(connection, account_set_key) {
-		if (connection?.adapter !== "express" || !account_set_key) return;
-		void p.call(API.connections + "ensure_account_masters",
-			{name: connection.name, account_set_key}, "POST").catch((caughtError) => { globalThis.pearnlyCaught?.(caughtError, "targets"); return (() => null)(caughtError); });
+	function prefetch_account(connection, account_set_key, {force = false} = {}) {
+		if (connection?.adapter !== "express" || !account_set_key) return Promise.resolve(null);
+		return p.call(API.connections + "ensure_account_masters",
+			{name: connection.name, account_set_key, ...(force ? {force: 1} : {})}, "POST").catch((caughtError) => { globalThis.pearnlyCaught?.(caughtError, "targets"); return (() => null)(caughtError); });
+	}
+
+	/* ── 按批预选的部门（12-15，服务端唯一声明 `push.express.batch_fields`）──
+	 * 回 `{state, options:[{value,label}], preselect, required}`；不是 Express、没有部门主档、读不到都当 hidden（不出这一格、不拦）。 */
+	const DEPARTMENT_NONE = "__none__";
+	async function batch_department(connection, account_set_key, direction) {
+		const hidden = {state: "hidden", options: [], preselect: "", required: false};
+		if (connection?.adapter !== "express" || !account_set_key || !direction) return hidden;
+		const view = await p.call(PUSH_API + "batch_department", {connection: connection.name, account_set_key, direction})
+			.catch((caughtError) => { globalThis.pearnlyCaught?.(caughtError, "targets"); return (() => null)(caughtError); });
+		if (!view || view.state !== "shown") return hidden;
+		return {state: "shown", preselect: view.preselect || "", required: Boolean(view.required),
+			options: (view.options || []).map(row => ({value: row.code,
+				label: row.code === DEPARTMENT_NONE ? __("cowork.department.none") : [row.code, row.name].filter(Boolean).join(" · ")}))};
 	}
 
 	/* ── 存货科目组：每个账套选一次（用户 2026-09-28）──
@@ -469,7 +483,7 @@
 		return text === `intake.catalog.${code}` ? __("intake.catalog.ERR_UNEXPECTED") : text;
 	}
 
-	p.intake_targets = {TARGETS, RECOGNIZE_ONLY, account_note, catalog, catalog_error, connect_action, connect_dialog, describe, download_agent,
+	p.intake_targets = {TARGETS, RECOGNIZE_ONLY, DEPARTMENT_NONE, account_note, batch_department, catalog, catalog_error, connect_action, connect_dialog, describe, download_agent,
 		prefetch_account,
 		express_dialog, helper_dialog,
 		stock_group, stock_group_needed, stock_group_options, choose_stock_group, ask_stock_group,

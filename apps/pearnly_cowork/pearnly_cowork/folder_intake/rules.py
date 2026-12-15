@@ -24,6 +24,7 @@ from pearnly_cowork.connections import preparation
 from pearnly_cowork.connections import service as connections
 from pearnly_cowork.folder_intake import agent, contracts, destinations, follow, inbox, readers
 from pearnly_cowork.folder_intake.access import FILE, RULE, RUN, read, write
+from pearnly_cowork.push.express import batch_fields
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
 
 CONNECTION = "Cowork ERP Connection"
@@ -278,6 +279,9 @@ def options(connection, account_set_key=None):
         if "reported_departments" in found:
             result["departments"] = [{"code": row["code"], "name": row.get("name") or ""}
                                      for row in found["reported_departments"] if isinstance(row, dict) and row.get("code")]
+            if result["departments"]:
+                # 「不记部门」在最前（同新建录入 / LINE / CC 开始前卡片的部门格，唯一声明 `push.express.batch_fields`，12-15）
+                result["departments"].insert(0, {"code": batch_fields.NONE, "name": _("cowork.department.none")})
         result["stock_group"] = connections.stock_acc_group(doc.name, account_set_key)
     return result
 

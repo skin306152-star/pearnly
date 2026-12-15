@@ -13,7 +13,7 @@
   写的科目记下（`written_line_accounts`，直写、代录同一份），同一家对方开几类费用各记各的。
 - `payment`：进项现购还是赊购（按供应商）。复核页改过付款方式就记下。
 - `vat`：小票 / 简易税票上的税额抵不抵进项（按供应商）。
-- `department`：部门码（整份账套一个）。
+- `department`：部门码。Cowork 12-15 起按批选（经 ``fixed``，见 `resolve` 部门一段）；``*`` 归类键的账套记忆是 10-08 旧口径的存量兜底。
 - `receipt`：POS 导出按天录的销售里，非现金的付款方式（转账、QR、刷卡、外卖平台）收进哪个银行 / 清算科目（按付款方式，
   2026-10-13）。每天按付款方式另记一张日记账凭证「借 这个科目 / 贷 现金」（`contracts/pos.py`）。
 - `service_vat`：赊购单服务品的进项税口径（เกณฑ์สิทธิ / เกณฑ์เงินสด，按供应商；10-29）。这本账套的历史定得了的不问
@@ -55,6 +55,8 @@ KINDS = ("party", "item", "account", "payment", "vat", "department", "receipt", 
 # A7 明细对不上：只管这一张（键带票号）的答案，同样记在记忆里、所有口径照用，但不是给人看的长期选择（不在 KINDS 里）
 DETAIL = "detail"
 LOCATION = "location"
+# 按批选的「不记部门」（Cowork 上传前预选的一项，12-15）：明确不记，不取单据簿默认
+DEPARTMENT_NONE = "__none__"
 # 整份账套的默认仓（同部门）
 LOCATION_DEFAULT = "*"
 # 只在 ERP 的收银退货单上出现的一类（不进 KINDS：Cowork 按 KINDS 存取、列出账套记忆，加进去会改 Cowork 现有输出）
@@ -501,12 +503,18 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
     # ── 对方档 ──（各来源一律经 `_decide_party` 这一处：同税号几个档时只认这张票自己的答案，见 `several_party_rows`）
     _decide_party(fields, direction, config, remembered, chosen, used, applied, needed)
 
-    # ── 部门（整份账套一个）──
-    # 不再问（用户 2026-10-08：62 套真实账套全都有两个以上部门，等于每套账都要问一次）：选过的照用；没选过由小助手
-    # 写入时取这本单据簿自己设的默认部门（ISRUN.DEPCOD），簿上也没设就不记部门 —— 与会计在 Express 里手录不选部门一样。
+    # ── 部门 ──
+    # Cowork 12-15 起按批选（用户：网页 / CC / LINE 上传前预选，这一批都按它录，`pearnly_cowork.push.express.batch_fields`）：
+    # 这批选的经 ``fixed`` 进来（票上的 ``push_department``，只在推往同一份账套时给），文件夹任务的预设同样经 ``fixed``。
+    # 没有这两样（老票、识别后导出再推、改投别的账套）才照 10-08 的旧口径：这份账套记过的（``*``，存量）照用；都没有由 CC 桌面版
+    # 写入时取单据簿默认部门（ISRUN.DEPCOD），簿上也没设就不记部门。``DEPARTMENT_NONE`` = 这一批选了「不记部门」：
+    # 载荷带 ``depcod_none``，CC 桌面版不取单据簿 / 本机默认、明确留空。选的码主档里已没有（被删 / 改了）→ 当作没选，照旧口径。
     departments = _rows(config.get("reported_departments"))
     value = chosen("department", "*")
-    if departments and value and value in _codes(departments):
+    if value == DEPARTMENT_NONE and str((fixed or {}).get("department") or "").strip() == DEPARTMENT_NONE:
+        applied["department_none"] = True
+        used("department", "*")
+    elif departments and value and value in _codes(departments):
         applied["department"] = value
         used("department", "*")
 
@@ -1284,6 +1292,12 @@ def apply_to_payload(payload: Dict[str, Any], applied: Mapping[str, Any], partie
     if applied.get("department"):
         payload["depcod"] = str(applied["department"])[:4]
         version = 2
+    elif applied.get("department_none"):
+        # 这一批选了「不记部门」：旧版 CC 桌面版不认这一键、会取单据簿默认部门，盖版本号让它诚实拒收
+        from pearnly_core.express_rules.push import common as push_common
+
+        payload["depcod_none"] = True
+        version = max(version, push_common.DEPARTMENT_NONE_PAYLOAD_VERSION)
     if applied.get("multi_warehouse"):
         # 交单前兜底（12-05 真机 HP691205-015：多仓无仓的库存行被按主仓写了）：多仓账套里每一条库存行都得有定下的仓（行上自带的
         # ``loccod``，或 `_locations` 定下的），否则不出载荷——宁可停下要人选，也不按主仓写
@@ -1325,7 +1339,7 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
             mine[subject] = value
 
 
-__all__ = ["MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
+__all__ = ["DEPARTMENT_NONE", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
            "EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
            "line_kinds", "party_subject", "resolve", "service_vat_subject", "supplier_subject", "with_line_kinds",
            "written_line_accounts"]

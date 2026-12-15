@@ -374,6 +374,7 @@ Choose service or stock for this invoice and submit again,请为此发票选择�
 Choose the account set and month.,选择账套和月份。
 Choose the columns of this POS export once,请确认一次此 POS 导出的列
 Choose the company,选择公司
+Choose the department,选择部门
 Choose the destination for these documents,选择单据推送目标
 Choose the inventory account group for this account set first.,请先为此账套选择存货科目组。
 Choose the inventory account group for this account set. Tap the number:,请为此账套选择存货科目组（点击序号选择）：
@@ -1173,6 +1174,8 @@ No company selected,未选公司
 No computer can reach the account set for the document date.,没有电脑能访问单据日期所在的账套。
 No computer can write,没有能写的电脑
 No computer with CC Desktop can write to this account set,没有可写入该账套的电脑
+No department,不记部门
+No department matches “{0}”,没有与“{0}”匹配的部门
 No documents were given.,没有指定单据。
 No due date,无到期日
 No files were given.,没有指定文件。
@@ -2195,6 +2198,7 @@ Turn this scheduled task on? Files in the folder not processed yet are processed
 Turn this scheduled task on? Only files added to the folder from now on are processed.,确定要启用此定时任务吗？仅处理此后放入该文件夹的文件。
 Type,类型
 Type a few letters of the company or account set name to find it,输入公司名称或账套名称的关键字查找账套
+Type a few letters of the department name to find it,输入部门名称的几个字查找
 Type a word from the inventory account group name to find it,输入存货科目组名称关键字查找
 Type not found in Express,Express 中没有此类型
 Type of income paid,所得类型
@@ -2474,6 +2478,7 @@ cowork.company.period_invalid,月份不对
 cowork.company.title_invalid,请输入 140 字以内的名称
 cowork.company.too_many,公司数量已达上限
 cowork.company.whole_company,全公司
+cowork.department.none,不记部门
 cowork.folder.account_set_ambiguous,该公司有多份账套覆盖单据日期
 cowork.folder.account_set_invalid,此账套不在该连接的账套列表中，请在新建录入中重新读取。
 cowork.folder.account_set_none,该公司没有覆盖单据日期的账套
