@@ -859,14 +859,18 @@ def apply_party(histories, connection, account_set_key, subject, value) -> dict:
 def masters_wait(masters, needed):
     """要人选的项里有靠科目表的、而这份账套的科目表此刻不能用，或对方资料从未读回（对方档那一题带 ``unread``）：
     回 ``{"state", "message", "error_code"?}``，否则 None。"""
-    state = (masters or {}).get("state") or "ready"
+    masters = masters or {}
+    state = masters.get("state") or "ready"
     unread = any(item.get("kind") == "party" and item.get("unread") for item in needed or [])
-    if unread and state == "ready":
-        # 对方资料从未报上来（`choices.resolve` 的 ``unread``，12-14）而主档又算读好了：只有太旧的 CC 桌面版才这样，请更新
+    if unread and masters.get("party_state"):
+        # 科目表有、客户 / 供应商没读到（换所选账套后、目录读失败，`account_masters._party_state`）：按对方资料这一块说，已请电脑读
+        state = masters["party_state"]
+    elif unread and state == "ready":
+        # 对方资料从未报上来而主档又算读好了（客户 / 供应商都读到过时不会这样）：只有太旧的 CC 桌面版才这样，请更新
         state = "update_needed"
     if state == "ready" or not (unread or any(item.get("kind") in CHART_KINDS for item in needed or [])):
         return None
-    wait = {"state": state, "message": masters_message(masters)}
+    wait = {"state": state, "message": masters_message({**masters, "state": state})}
     if masters.get("error_code"):
         wait["error_code"] = masters["error_code"]
     return wait

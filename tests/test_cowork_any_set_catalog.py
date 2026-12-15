@@ -47,7 +47,9 @@ class AnySetCatalog(unittest.TestCase):
         DB.docs["Cowork ERP Connection"] = {"CONN": self.doc}
         # 补丁建的「旧电脑」：旧版 CC 桌面版，账套按路径认（ADR-021）
         self.pc = fake.Computer(self.doc, "CCD-OLD")
-        self.heartbeat(accounts=chart("1111", 149), catalog={"products": [], "customers": [],
+        # 目录照真实形状带客户与供应商（CC 桌面版 09-28 起都报）：缺对方资料的账套会另请电脑读（`account_masters._party_state`，
+        # 12-15），那一类在 ``PartyLists`` 里单测
+        self.heartbeat(accounts=chart("1111", 149), catalog={"products": [], "customers": [], "suppliers": [],
                                                               "departments": [{"code": "HQ", "name": "Head"}]})
 
     # ── 心跳（真 plan_report + collector.ingest）────────────────────────────────────────
@@ -308,6 +310,81 @@ class AnySetCatalog(unittest.TestCase):
         self.assertEqual(account_masters.view(self.doc, r"c:\account\70exp\gone", self.now)["state"], "unavailable")
         self.assertEqual(account_masters.view(self.doc, KEYS["DEMO01"], self.now)["state"], "ready")
 
+
+
+class PartyLists(unittest.TestCase):
+    """有科目表、没读到客户 / 供应商（12-15 复现：CC 桌面端按期上报所选账套时科目表每拍带、目录 30 分钟一次，刚换所选账套的
+    这份只有科目表；以前判「主档好了」、不请电脑读，推送报「正在读科目表」最长等 30 分钟，同税号几个档判不了）。科目表照用，
+    对方资料另给 ``party_state``，当场请电脑按账套读一次；读回后没有 ``party_state``。"""
+    setUp, heartbeat, lease = AnySetCatalog.setUp, AnySetCatalog.heartbeat, AnySetCatalog.lease
+
+    def switched(self):
+        # 人在 CC 里把所选换成 DEMO02：这一拍只带它的科目表（目录还没到时候）
+        body = {"account_set": SETS["DEMO02"], "account_dir": SETS["DEMO02"], "express_root": EXP,
+                "companion_version": self.version, "accounts": chart("5300", 37),
+                "account_sets": [{"code": name, "path": path, "root": EXP, "writable": True, "company": name}
+                                 for name, path in SETS.items()]}
+        self.pc.report(body, self.now)
+
+    def test_a_switched_account_set_with_only_its_chart_asks_the_computer_to_read_its_parties(self):
+        self.switched()
+        found = account_masters.ensure(self.doc, KEYS["DEMO02"], "owner@example.com", self.now)
+        self.assertEqual((found["state"], found["party_state"], found.get("requested")), ("ready", "reading", True))
+        again = account_masters.ensure(self.doc, KEYS["DEMO02"], "owner@example.com", self.now)
+        self.assertEqual((again["party_state"], again.get("requested")), ("reading", None))   # 在读，不再排
+        leased = self.lease(SETS["DEMO02"])
+        self.assertEqual((leased["scope_kind"], leased["account_set_key"]), ("account_set", KEYS["DEMO02"]))
+        self.heartbeat(accounts=chart("5300", 37), refresh=leased,
+                       catalog={"products": [], "customers": [], "suppliers": [{"code": "S1", "name": "Kaew"}]})
+        done = account_masters.ensure(self.doc, KEYS["DEMO02"], "owner@example.com", self.now)
+        self.assertEqual((done["state"], done.get("party_state")), ("ready", None))
+
+    def test_a_failed_party_read_is_said_and_read_again_later(self):
+        self.switched()
+        account_masters.ensure(self.doc, KEYS["DEMO02"], "owner@example.com", self.now)
+        self.heartbeat(refresh=self.lease(SETS["DEMO02"]), error="ERR_TARGET_CATALOG_SCAN_FAILED")
+        soon = account_masters.ensure(self.doc, KEYS["DEMO02"], "owner@example.com", self.now + timedelta(minutes=2))
+        self.assertEqual((soon["state"], soon["party_state"], soon["error_code"], soon.get("requested")),
+                         ("ready", "failed", "ERR_TARGET_CATALOG_SCAN_FAILED", None))
+        later = account_masters.ensure(self.doc, KEYS["DEMO02"], "owner@example.com", self.now + timedelta(minutes=11))
+        self.assertEqual((later["party_state"], later.get("requested")), ("reading", True))   # 不会一直停在「读不到」或「在读」
+
+    def test_offline_says_offline_and_still_queues_the_read(self):
+        self.switched()
+        self.pc.report({"offline": True}, self.now)
+        found = account_masters.ensure(self.doc, KEYS["DEMO02"], "owner@example.com", self.now)
+        self.assertEqual((found["state"], found["party_state"], found.get("requested")), ("offline", "offline", True))
+
+    def test_an_old_desktop_must_be_updated_unless_it_is_its_own_selection(self):
+        self.version = "1.2.4"   # 读不了别的账套的旧版（`refresh.reads_any_account_set`）
+        self.switched()   # 它自己选的：等它按期上报的目录
+        self.assertEqual(account_masters.ensure(self.doc, KEYS["DEMO02"], "owner@example.com", self.now)["party_state"],
+                         "reading")
+        self.heartbeat(accounts=chart("1111", 149))   # 换回 DEMO01：DEMO02 只能升级
+        found = account_masters.ensure(self.doc, KEYS["DEMO02"], "owner@example.com", self.now + timedelta(hours=2))
+        self.assertEqual(found["party_state"], "update_needed")   # 科目表读久了照旧另排重读（原有行为），对方资料只能升级
+
+    def test_the_wait_uses_the_party_state_only_when_a_party_was_never_read(self):
+        import ast
+        from pathlib import Path
+
+        path = Path(__file__).resolve().parents[1] / "apps/pearnly_cowork/pearnly_cowork/push/application/service.py"
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        wanted = [node for node in tree.body if (isinstance(node, ast.Assign) and any(
+            getattr(target, "id", "") in ("MASTERS_TEXT", "MASTERS_ON", "CHART_KINDS") for target in node.targets))
+            or (isinstance(node, ast.FunctionDef) and node.name in ("masters_message", "masters_wait"))]
+        space = {"_": lambda key: key, "frappe": types.SimpleNamespace(local=types.SimpleNamespace(lang="zh"))}
+        exec(compile(ast.Module(body=wanted, type_ignores=[]), str(path), "exec"), space)
+        wait = space["masters_wait"]
+        party = [{"kind": "party", "unread": True}]
+        masters = {"state": "ready", "party_state": "reading"}
+        self.assertEqual(wait(masters, party), {"state": "reading", "message": "cowork.masters.reading"})
+        self.assertEqual(wait({**masters, "party_state": "offline"}, party)["message"], "cowork.masters.offline")
+        self.assertEqual(wait({"state": "ready", "party_state": "failed", "error_code": "E"}, party),
+                         {"state": "failed", "message": "cowork.masters.failed", "error_code": "E"})
+        self.assertIsNone(wait(masters, [{"kind": "party"}]))                     # 对方已定 / 已读到：不等
+        self.assertIsNone(wait(masters, [{"kind": "payment"}]))                   # 科目表照用
+        self.assertEqual(wait({"state": "ready"}, party)["state"], "update_needed")   # 都算读到却没有：只有太旧的版本
 
 
 class DeviceRouting(unittest.TestCase):
