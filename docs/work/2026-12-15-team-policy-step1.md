@@ -1,0 +1,72 @@
+# 权限层级第 1 步：ERP 团队管理堵两个漏洞（2026-12-15）
+
+评估与分步计划见 [评估](2026-12-15-cowork-own-records-评估.md) 第 4、14 节；本步是第 14 节的第 1 步。分支 `pearnly/team-policy-step1`，基线 `origin/main` `c1aa854dd`。
+
+## 改什么
+
+- **共用判据** `apps/pearnly_core/pearnly_core/desk/grants.py`：纯函数，不依赖框架与 IO。
+  - `grantable`：授予者能发哪些角色。主账号（产品管理员 / 平台账号）能发全部可发角色；勾了「团队管理」的管理员只能发自己持有的，发不了「团队管理」。
+  - `merge`：一次保存后对方应有哪些角色、哪些被拒。范围内的按表单为准；范围外的存量原样保留；范围外又不是存量的就是新增越权，整次拒绝。
+- **ERP 团队服务**（`apps/pearnly_erp_portal/pearnly_erp_portal/team/service.py`）：
+  - `_clean_roles` 改经 `grants`：入参由「对方已有的菜单角色」改成「对方全部角色」，判据在函数内分清。
+  - `role_catalog` 每项多一个 `grantable`。
+- **ERP 团队页**（`public/desk/team.js`）：对话框只画 `grantable` 的岗位；名单那一列仍按全目录显示岗位名。前端过滤只是呈现，服务端 `_clean_roles` 为准。
+- 登记：
+  - 共用件 `team-grants`（`scripts/impact/shared-parts.toml`），入口 `erp.page.team` 补上调用方 `team/service.py`；
+  - 产品地图 `erp.desk.pearnly-team` 加单测 `tests/test_team_grants.py`。
+- 文案：不新增。被拒沿用已有的 `Not permitted`。
+
+## 存量超范围授权怎么处理（主会话 12-15：已发出的不自动回收）
+
+- 管理员编辑一个身上带着自己范围外岗位的员工：表单里看不到那些岗位，保存后**原样保留**，表单照常存得下。旧页面缓存把它们原样提交回来，也不算新增。
+- 别人身上已有的「团队管理」，管理员保存时摘不掉、也不报错；只有主账号能摘。
+- 管理员本人（以前被发了超出主账号意图的岗位）不受本步影响：本步只管「他能发什么」，不收回他自己身上的。
+- 只拦新增：管理员给人勾自己没有的岗位，或勾「团队管理」，服务端整次拒绝，对方岗位不变。
+- 主账号：行为与改动前完全相同（`grantable` 对主账号返回全部可发角色，`merge` 只留功能已关掉的菜单角色，与原 `retained` 一致）。
+- 单测：
+  - `tests/test_team_grants.py` 覆盖上述各条（离线）；
+  - 实站用例 `apps/pearnly_erp_portal/pearnly_erp_portal/access/test_entry_permissions.py::test_delegated_manager_grants_only_own_roles_and_never_team`。
+
+## 同类核对：哪些入口改岗位
+
+| 入口 | 是否改岗位 | 本步 |
+| --- | --- | --- |
+| 添加用户 `api_add_member` → `add_member` | 是 | 经 `_clean_roles` → `grants` |
+| 编辑用户 `api_set_member_roles` → `set_member_roles` | 是 | 同上 |
+| 批量停用 / 启用 `api_set_member_active`（`team.js:78,299`） | 否 | 不变（能管谁按 `_employee` / `_in_scope`，第 2 步统一） |
+| 重置密码 `api_set_member_password` | 否 | 不变 |
+| 公司 `set_member_companies` | 否（只改 User Permission，已有子集校验 `_clean_companies`） | 不变 |
+| CC 里改成员的工具 | 无 | 全仓搜 `add_member` / `set_member_roles` / `set_member_active` / `set_member_password` / `set_member_companies`，只有团队页调用；ERP CC 不做团队（产品地图 `erp.desk.pearnly-team` 的 `cc_na`） |
+| 原生 User 表单 | 产品站点上非超管改不了别人的 User（`core/desk/permissions.user_permission`），不是绕路 | 第 2 步把判据挂到 `User.validate` |
+
+**Cowork 团队服务**（`apps/pearnly_cowork/pearnly_cowork/team/service.py`）：本步未改，不导入 `grants`、不调 ERP 团队服务，行为不变。只有 Cowork Admin 能进，没有「团队管理」这一层，那是第 4 步的事。
+
+## 检查与验证
+
+- `python3 scripts/check-architecture.py`：PASS（0 violations）。
+- `python3 scripts/check-impact.py`：登记完整（67 个共用件、228 个入口）。命中 `team-grants` → `erp.page.team`，以及 `erp.company-menu`、`erp.line.binding`、`shared.navigation`、`shared.shell-gate`、`shared.team.members`。
+- `python3 scripts/check-product-map.py`：一致。要跑的流程：`erp.team.actions`、`erp.team.add-member`、`erp.team.bulk-disable`、`erp.team.full-name`（本机 Flows 未跑，见下）。
+- `python3 tests/test_team_grants.py`：10 条通过，已接进 `development.yml`。
+- 全闸门 `gate.sh`（含 npm ci）：在 `ce7139659` 上 exit 0，324 项全过，无 FAIL。日志 `~/pearnly-devtools/team-policy-1215/gate.log`。
+- 候选离线 `cand-local.sh offline`（生产镜像 `frappe@sha256:b27e0159…`）：在 `ce7139659` 上 120 组，LANE EXIT 0。
+- **本机自有实验栈**（`MACLAB_STACK=pearnly-tp1`，ERP，端口 18995，挂本分支实时源码）：
+  - 实站脚本 `~/pearnly-devtools/team-policy-1215/verify_step1.py` 8 项全过：
+    1. 管理员可发只有采购；
+    2. 发销售被拒；
+    3. 发团队管理被拒；
+    4. 编辑带销售的员工，销售保留；
+    5. 再发团队管理被拒且不变；
+    6. 存量团队管理摘不掉；
+    7. 主账号全部可发；
+    8. 主账号能摘团队管理。
+  - 浏览器：以管理员登录团队页，「添加用户」对话框只出现「采购」一组，没有「团队管理」（截图 `~/pearnly-devtools/team-policy-1215/manager-add-dialog.jpg`）。在页面里直接调 `api_add_member`（销售）和 `api_set_member_roles`（加团队管理），都回 403 `ไม่ได้รับอนุญาต`。
+  - 主账号的页面没在浏览器点，服务端第 7、8 项已覆盖，改动对主账号走原路径。
+  - `test_entry_permissions.py` 要求 POS 实验栈（`pearnly_erp_pos_lab`、`db_host=db`），本机 maclab 不满足，所以没跑原测试类；同样的断言用上面的脚本在 maclab 实站跑过。
+- **code-review medium**：发现 3 条。
+  - 已修 2 条：新用例、setUpClass 建号缺名（名为必填）。
+  - 1 条原有问题记下：管理员仍能停用 / 重置 / 改动另一个管理员（`_in_scope` 只排除 ERP Admin），属第 2 步「能管谁」，本步不改。
+
+## 已知、留到后续步
+
+- 管理员能管另一个管理员：第 2 步（评估第 14 节）。
+- 绕过团队页直接保存 User：产品站点上非超管本来就改不了别人的 User；挂原生 `User.validate` 是第 2 步。
