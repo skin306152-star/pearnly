@@ -316,7 +316,8 @@ def _department_settled(payload) -> bool:
     if view["state"] != batch_fields.SHOWN:
         payload[batch_fields.KIND] = ""
         return True
-    if batch_fields.skip_on_line(payload.get("connection"), payload.get("account_set_key"), payload.get("direction"), view):
+    if batch_fields.skip_on_line(payload.get("connection"), payload.get("account_set_key"), payload.get("direction"), view,
+                                 record=not _READ_ONLY.get()):
         payload[batch_fields.KIND] = batch_fields.NONE
         return True
     payload["department_view"] = {"options": view["options"], "preselect": view["preselect"]}

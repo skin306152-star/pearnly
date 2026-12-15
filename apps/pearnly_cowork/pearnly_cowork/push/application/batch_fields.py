@@ -151,13 +151,15 @@ def intake_view(connection: str, account_set_key: str, direction: str) -> Dict[s
     return view(connection, account_set_key, direction)
 
 
-def skip_on_line(connection: str, account_set_key: str, direction: str, found: Mapping[str, Any]) -> bool:
-    """LINE 跳不跳过这一步；第一次判为跳过时记下主档指纹（基准）。基准只记一次、不自动更新：主档变了就一直出。"""
+def skip_on_line(connection: str, account_set_key: str, direction: str, found: Mapping[str, Any], *,
+                 record: bool = True) -> bool:
+    """LINE 跳不跳过这一步；第一次判为跳过时记下主档指纹（基准）。基准只记一次、不自动更新：主档变了就一直出。
+    ``record`` 为假（只重问、不写的那一次）只判不记。"""
     from pearnly_cowork.push import choices as memory
 
     baseline = _baseline(connection, account_set_key, direction)
     skip = line_skip(found, baseline)
-    if skip and not baseline:
+    if skip and not baseline and record:
         memory.record(connection, account_set_key, memory.DEPARTMENT_BASELINE, _subject(direction), found["fingerprint"])
     return skip
 

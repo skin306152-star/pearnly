@@ -107,7 +107,8 @@ def _target(previous, row, select) -> dict:
         return {}
     if (previous.get('push_connection') or '', previous.get('push_account_set') or '') == (connection, account):
         return {}
-    return {'push_connection': connection, 'push_account_set': account}
+    # 这一批上传前选的部门是按原来那份账套的部门主档选的（12-15）：去向换了就不再带过去
+    return {'push_connection': connection, 'push_account_set': account, 'push_department': ''}
 
 
 _REVERSE = {}
@@ -154,6 +155,9 @@ def record_failure(history, reason, *, connection=None, account_set=None):
     values = {'last_push_reason': source_text(reason)[:500]}
     if connection and account_set:
         values.update(push_connection=str(connection), push_account_set=str(account_set))
+        found = frappe.db.get_value('Cowork OCR History', history, ['push_connection', 'push_account_set'], as_dict=True) or {}
+        if ((found.get('push_connection') or ''), (found.get('push_account_set') or '')) != (str(connection), str(account_set)):
+            values['push_department'] = ''  # 部门按原账套选的（12-15），换了去向不带过去
     frappe.db.set_value('Cowork OCR History', history, values, update_modified=False)
     _changed(history)
     _announce(history)
@@ -171,7 +175,9 @@ def retarget(history, connection, account_set):
     if not found or ((found.push_connection or ''), (found.push_account_set or '')) == (str(connection), str(account_set)):
         return
     frappe.db.set_value('Cowork OCR History', history, {'push_connection': str(connection),
-                                                         'push_account_set': str(account_set)}, update_modified=False)
+                                                         'push_account_set': str(account_set),
+                                                         'push_department': ''},  # 部门按原账套选的（12-15），换了账套不带过去
+                        update_modified=False)
 
 
 # 自动推送的判定记在票上（数字会计员第 3 期第 9 条）：类别、档位、原因码、提议，与判过的时刻（UTC，扫描据此不重判）

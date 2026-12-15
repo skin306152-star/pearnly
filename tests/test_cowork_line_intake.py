@@ -81,6 +81,14 @@ class LineFlowTest(unittest.TestCase):
         self.choose = choose.start()
         self.addCleanup(stock.stop)
         self.addCleanup(choose.stop)
+        # 按批预选部门（12-15，`push.application.batch_fields`）：默认这份账套没有部门主档（不出这一步，同以前）；各测试按需改
+        from pearnly_cowork.push.application import batch_fields
+
+        self.batch_fields = batch_fields
+        self.department_view = batch_fields.judge(None, None, "purchase")
+        self.skip = False
+        patches += [mock.patch.object(batch_fields, "view", side_effect=lambda *a, **k: self.department_view),
+                    mock.patch.object(batch_fields, "skip_on_line", side_effect=lambda *a, **k: self.skip)]
         self.books, self.last_used = MRERP_BOOKS, ""
         for patch in patches:
             patch.start()
@@ -184,6 +192,56 @@ class LineFlowTest(unittest.TestCase):
         self.assertEqual(self.read.call_args.args, ("CON-X", r"s:\2568\exp68\68acme"))
         self.refresh.assert_not_called()
         self.choose.assert_not_called()
+
+    def _express_to_direction(self):
+        flow.start("U1", "tok")
+        self.tap("Express")
+        self.search("acme")
+        self.tap("2")
+        self.tap("intake.dir.sales")
+
+    def test_express_asks_the_department_after_the_direction_with_the_preselect_first(self):
+        """12-15：Express 账套有部门主档 → 进项 / 销项后问部门，推荐（按历史预填）排第一、「不记部门」其次；选了之后汇总带部门，
+        这组选择发几张都按它。"""
+        self.department_view = self.batch_fields.judge(
+            [{"code": "MIN", "name": "มิน"}, {"code": "SUTI", "name": "สุธี"}], {"IV": {"SUTI": 96, "": 4}}, "sales")
+        with mock.patch.object(flow, "_connections", return_value={"express": EXPRESS}), \
+                mock.patch.object(flow, "_state", return_value=(True, "")):
+            self._express_to_direction()
+            self.assertEqual(self.last()["text"].splitlines()[0], "Choose the department")
+            self.assertEqual(self.labels()[:3], ["SUTI สุธี", "cowork.department.none", "MIN มิน"])
+            self.tap("SUTI สุธี")
+            payload = flow.choices("U1")
+        self.assertTrue(flow.ready(payload))
+        self.assertEqual((payload["department"], payload["department_label"]), ("SUTI", "SUTI สุธี"))
+        self.assertIn("cowork.choice.department: SUTI สุธี", self.last()["text"])
+
+    def test_express_skips_the_step_for_a_book_that_basically_never_fills_it(self):
+        """用户 12-15：基本不填部门的账套 LINE 不出这一步、按「不记部门」录，汇总写明（跳不跳过由 `batch_fields.skip_on_line` 定）。"""
+        self.department_view = self.batch_fields.judge([{"code": "MIN", "name": ""}], {"IV": {"": 100}}, "sales")
+        self.skip = True
+        with mock.patch.object(flow, "_connections", return_value={"express": EXPRESS}), \
+                mock.patch.object(flow, "_state", return_value=(True, "")):
+            self._express_to_direction()
+            payload = flow.choices("U1")
+        self.assertTrue(flow.ready(payload))
+        self.assertEqual(payload["department"], self.batch_fields.NONE)
+        self.assertIn("cowork.choice.department: cowork.department.none", self.last()["text"])
+
+    def test_more_than_twelve_departments_are_found_by_typing(self):
+        self.department_view = self.batch_fields.judge(
+            [{"code": f"D{n:02d}", "name": f"แผนก{n}"} for n in range(13)], None, "sales")
+        with mock.patch.object(flow, "_connections", return_value={"express": EXPRESS}), \
+                mock.patch.object(flow, "_state", return_value=(True, "")):
+            self._express_to_direction()
+            self.assertIn("Type a few letters of the department name to find it", self.last()["text"])
+            self.assertEqual(self.labels(), ["cowork.department.none", "Cancel"])
+            self.search("D12")
+            self.assertIn("1. D12 แผนก12", self.last()["text"])
+            self.search("1")
+            payload = flow.choices("U1")
+        self.assertEqual(payload["department"], "D12")
+        self.assertTrue(flow.ready(payload))
 
     def test_mrerp_choice_does_not_ask_for_an_account_read(self):
         self.books = MRERP_BOOKS[:1]
@@ -953,8 +1011,10 @@ class LineCardSaveTest(unittest.TestCase):
                     found |= {(alias.name, "") for alias in node.names if alias.name.startswith("pearnly_cowork.push")}
                 elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "card_save":
                     found.add(("card_save.", node.attr))
+        # batch_fields：按批预选部门的唯一声明（12-15，发图前那一步只读它的结论、记 LINE 跳过的基准）
         self.assertEqual(found, {("pearnly_cowork.push.application", "card_save"), ("card_save.", "save"),
-                                 ("card_save.", "cancel"), ("card_save.", "outcome")})  # outcome：保存后的回执（11-22）
+                                 ("card_save.", "cancel"), ("card_save.", "outcome"),
+                                 ("pearnly_cowork.push.application", "batch_fields")})  # outcome：保存后的回执（11-22）
 
     def test_an_unexpected_error_answers_failed(self):
         replies = []

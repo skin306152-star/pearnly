@@ -420,6 +420,8 @@ def _department_item(doc, loaded, found):
         return None
     current = batch_fields.fixed_for(doc.name, loaded.doc.name, account_set).get(batch_fields.KIND, "")
     current = batch_fields.valid(view, current)
+    if not current and not view["required"] and not view["preselect"]:
+        return None  # 这份账套的部门用法还没读到（旧版 CC 桌面版）：同网页那一格可不选，不出题、照旧口径
     value = current or view["preselect"]
     source = card.DOCUMENT if current else (card.HISTORY if value else "")
     return {"kind": batch_fields.KIND, "subject": direction, "label": str(_("intake.dir." + direction)),
