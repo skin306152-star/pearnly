@@ -629,8 +629,10 @@ def _write_all(
     # 凭证表头与销项税记录的分店号 = 这家客户档的分店号(税表分店一栏;真账一致 99%+)。
     orgnum = master_create.party_orgnum(account_dir, "ARMAS", "CUSCOD", entry.customer_code)
     # 税表的称谓 / 名称 / 税号、单头地区、凭证摘要里的客户名：一律取这一档主档当下的值，不用票面识别出的（12-15 用户定，
-    # ``master_create.party_face``）；现金客户与查不到码照旧用票面
-    face = master_create.party_face(account_dir, "ARMAS", "CUSCOD", entry.customer_code, printed_tax=entry.customer_tax_id)
+    # ``master_create.party_face``）；现金客户、收银日汇总与查不到码照旧用票面
+    # 收银日汇总（POS）照旧：原生 POS 汇总的税表行没有实录过（code review 12-15）
+    face = None if entry.is_pos else master_create.party_face(account_dir, "ARMAS", "CUSCOD", entry.customer_code,
+                                                              printed_tax=entry.customer_tax_id)
     if face is not None:
         name = face.display()
     vat_prename, vat_name, vat_tax = ((face.prename, face.name, face.tax_id) if face is not None

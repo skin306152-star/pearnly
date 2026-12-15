@@ -892,15 +892,15 @@ def _input_vat_history(config, fields, applied, tax, branch) -> str:
 
 
 # CC 桌面版建对方档前的查重（`companion/master_create.py` 的 ``_PRENAMES`` / ``_DUP_RATIO``，tests/test_companion_contract.py 核两边一致）
-PRENAMES = ("บริษัทจำกัด", "บริษัท", "บมจ.", "บมจ", "บจก.", "บจก", "บจ.", "ห้างหุ้นส่วนจำกัด", "ห้างหุ้นส่วนสามัญ",
-            "ห้างหุ้นส่วน", "ห.จ.ก.", "หจก.", "หจก", "หสน.", "หสม.", "ร้าน")
+PRENAMES = ("บริษัทจำกัด", "บริษัท", "ห้างหุ้นส่วนจำกัด", "ห้างหุ้นส่วนสามัญ", "หจก.", "หจก", "หสน.", "ร้าน")
+MORE_PRENAMES = ("บมจ.", "บมจ", "บจก.", "บจก", "บจ.", "ห้างหุ้นส่วน", "ห.จ.ก.", "หสม.")   # 同 CC 桌面版 ``_MORE_PRENAMES``
 PERSONAL_PRENAMES = ("นางสาว", "นาง", "นาย", "น.ส.", "คุณ")   # 后面跟空白才算（同 CC 桌面版 ``_prename_of``）
 DUP_RATIO = 0.90
 
 
 def _strip_prename(name) -> str:
     text = str(name or "").strip()
-    for prefix in PRENAMES:
+    for prefix in PRENAMES + MORE_PRENAMES:
         if text.startswith(prefix):
             return text[len(prefix):].strip()
     for prefix in PERSONAL_PRENAMES:

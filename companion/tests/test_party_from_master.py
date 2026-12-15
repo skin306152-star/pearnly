@@ -80,7 +80,8 @@ def test_the_cash_customer_keeps_the_printed_buyer(datat):
 
 
 def test_a_customer_created_in_this_write_is_read_back_from_its_new_row(datat):
-    res = _sale(datat, {"code": "", "name": "บมจ.เอบีซี ฟู้ดส์", "tax_id": T_PRINTED, "prename": "บมจ.",
+    # 服务端只认老的那份称谓表，「บมจ.」不给 prename；桌面版拆掉后自己填进 PRENAM（``_prename_for``，新旧版本并存不丢字）
+    res = _sale(datat, {"code": "", "name": "บมจ.เอบีซี ฟู้ดส์", "tax_id": T_PRINTED, "prename": "",
                         "customer_new": True})
     assert res.ok, res.error
     master = _one(datat, "ARMAS", CUSCOD=res.party_code)
@@ -143,3 +144,19 @@ def test_prenames_follow_the_real_ledgers():
     # 个人称谓后面不跟空白的不拆（地名 / 人名本身）
     assert M._strip_prename("นางรองค้าไม้") == "นางรองค้าไม้"
     assert M._strip_prename("คุณากร") == "คุณากร"
+
+
+def test_a_master_that_keeps_its_prename_in_the_name_is_still_matched_by_name(datat):
+    """会计建的档常把称谓留在名称里（PRENAM 空、CUSNAM「คุณ …」）：称谓表补齐后两边都去掉称谓再比，以前配得上的照样配上（code review 12-15）。"""
+    F.seed(datat, "ARMAS", [{"CUSCOD": "C009", "PRENAM": "", "CUSNAM": "คุณ สมชาย ทดสอบ", "TAXID": ""},
+                            {"CUSCOD": "C010", "PRENAM": "", "CUSNAM": "บจก. ทดสอบหนึ่ง", "TAXID": ""}])
+    assert M.find_customer_code(datat, "", "คุณ สมชาย ทดสอบ") == "C009"
+    assert M.find_customer_code(datat, "", "บจก. ทดสอบหนึ่ง") == "C010"
+
+
+def test_a_pos_day_summary_keeps_what_the_payload_says():
+    """收银日汇总照旧用载荷（原生 POS 税表行没实录过，code review 12-15）：写入层在 ``entry.is_pos`` 时不取主档。"""
+    import inspect
+    source = inspect.getsource(WS._write_all)
+    assert "face = None if entry.is_pos else master_create.party_face(" in source
+

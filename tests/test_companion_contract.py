@@ -839,26 +839,30 @@ class PartyPrenames(unittest.TestCase):
 
     def test_both_sides_know_the_same_prefixes_in_the_same_order(self):
         self.assertEqual(_literal(RULES / "common.py", "_PRENAMES"), _literal(COMPANION / "master_create.py", "_PRENAMES"))
-        self.assertEqual(_literal(RULES / "common.py", "_PERSONAL_PRENAMES"),
-                         _literal(COMPANION / "master_create.py", "_PERSONAL_PRENAMES"))
 
     def test_what_cc_strips_is_what_the_server_gives_as_prename(self):
-        cc = (_literal(COMPANION / "master_create.py", "_PRENAMES"), _literal(COMPANION / "master_create.py", "_PERSONAL_PRENAMES"))
-        server = (_literal(RULES / "common.py", "_PRENAMES"), _literal(RULES / "common.py", "_PERSONAL_PRENAMES"))
+        base = _literal(COMPANION / "master_create.py", "_PRENAMES")
+        more = _literal(COMPANION / "master_create.py", "_MORE_PRENAMES")
+        personal = _literal(COMPANION / "master_create.py", "_PERSONAL_PRENAMES")
+        server = _literal(RULES / "common.py", "_PRENAMES")
 
-        def first(prefixes, name):  # 两边同一种取法：法人类按表顺序取第一个开头对上的；个人称谓后面要跟空白
-            org, personal = prefixes
-            return next((p for p in org if name.startswith(p)), "") or next(
+        def desktop_strips(name):  # 桌面版 ``_prename_of``：法人类（服务端同一份 + 桌面版补的）按表顺序；个人称谓后面要跟空白
+            return next((p for p in base + more if name.startswith(p)), "") or next(
                 (p for p in personal if name.startswith(p) and name[len(p):len(p) + 1].isspace()), "")
+
+        def server_gives(name):  # 服务端 ``detect_prename``：只认那一份
+            return next((p for p in server if name.startswith(p)), "")
 
         for name in ("ร้านทดสอบ 1115", "บริษัท ลูกค้า จำกัด", "บริษัทจำกัด ทดสอบ", "หจก.ทดสอบ", "หจก ทดสอบ",
                      "ห้างหุ้นส่วนจำกัด ทดสอบ", "หสน.ทดสอบ", "นาย ทดสอบ", "ทดสอบ", "บมจ.เอบีซี ซูเปอร์มาร์เก็ต",
                      "บจก. ทดสอบ", "ห.จ.ก.ทดสอบ", "นางสาว ทดสอบ", "นาง ทดสอบ", "นางรองค้าไม้", "คุณากร", "คุณ สมชาย"):
-            stripped = first(cc, name)
+            stripped = desktop_strips(name)
             core = name[len(stripped):].strip()
-            prename = first(server, name)
-            self.assertEqual(prename, stripped, name)
-            self.assertEqual((prename + core).replace(" ", ""), name.replace(" ", ""), name)  # PRENAM + 核心名 = 原名，不丢字
+            given = server_gives(name)
+            # 服务端给了就和桌面版拆掉的一样；没给时桌面版自己填（``_prename_for``）。PRENAM + 核心名 = 原名，不丢字、不重复
+            self.assertIn(given, ("", stripped), name)
+            prename = given or stripped
+            self.assertEqual((prename + core).replace(" ", ""), name.replace(" ", ""), name)
 
 
 class OperatorMastersReachTheProduct(unittest.TestCase):
@@ -2711,7 +2715,8 @@ class PartyDuplicateAskedWhereTheDesktopRefuses(unittest.TestCase):
         tree = ast.parse((COMPANION / "master_create.py").read_text(encoding="utf-8"))
         keep = [node for node in tree.body if (isinstance(node, ast.FunctionDef) and node.name in self.NAMES)
                 or (isinstance(node, ast.ClassDef) and node.name in ("AmbiguousPartyMatch", "_Row"))
-                or (isinstance(node, ast.Assign) and any(getattr(t, "id", "") in ("_PRENAMES", "_PERSONAL_PRENAMES", "_DUP_RATIO")
+                or (isinstance(node, ast.Assign) and any(getattr(t, "id", "") in ("_PRENAMES", "_MORE_PRENAMES", "_PERSONAL_PRENAMES",
+                                                                                 "_DUP_RATIO")
                                                          for t in node.targets))]
         table = types.SimpleNamespace(rows=[types.SimpleNamespace(SUPCOD=row["code"], SUPNAM=row["name"],
                                                                   TAXID=row.get("tax_id") or "", ORGNUM=0) for row in rows],
@@ -2730,6 +2735,7 @@ class PartyDuplicateAskedWhereTheDesktopRefuses(unittest.TestCase):
 
         desk = self.desktop([])
         self.assertEqual(tuple(desk["_PRENAMES"]), rules.PRENAMES)
+        self.assertEqual(tuple(desk["_MORE_PRENAMES"]), rules.MORE_PRENAMES)
         self.assertEqual(tuple(desk["_PERSONAL_PRENAMES"]), rules.PERSONAL_PRENAMES)
         self.assertEqual(desk["_DUP_RATIO"], rules.DUP_RATIO)
 
