@@ -1,0 +1,110 @@
+# -*- coding: utf-8 -*-
+"""对方信息以主档为准（12-15 用户定：「能匹配上，就用主档里匹配上的」）：对方档定下之后，税表的称谓 / 名称 / 税号、凭证摘要里的
+对方名都取这一档主档当下的值（``master_create.party_face``）；主档税号为空写票面的；现金客户照旧写票面。"""
+from __future__ import annotations
+
+import account_rules_fixture as F
+import test_dbf_writer as P
+import test_dbf_writer_sales as SL
+from companion import dbf_sales as WS, dbf_writer as W
+
+datat = P.datat
+
+T_OLD = "0105550000015"       # 主档上的（有效）
+T_OTHER = "0105559999996"     # 另一家（有效）
+T_PRINTED = "0105551234567"   # 票面（有效）
+
+
+def _sale(d, customer, **over):
+    return WS.write_sale(SL._sale(customer=customer, **over), d, allowed_sets=("DATAT",), selected_dir=str(d),
+                         make_backup=False)
+
+
+def _one(d, table, **match):
+    rows = SL._rows(d, table, **match)
+    assert len(rows) == 1, (table, match, len(rows))
+    return rows[0]
+
+
+def _s(v):
+    return (v or "").strip()
+
+
+def test_a_sale_by_code_writes_the_master_not_the_printed_name(datat):
+    F.seed(datat, "ARMAS", [{"CUSCOD": "C001", "PRENAM": "บริษัท", "CUSNAM": "ทดสอบเก่า\xa0คอร์ปอเรชั่น\xa0จำกัด",
+                              "TAXID": T_OLD, "ORGNUM": 0}])
+    res = _sale(datat, {"code": "C001", "name": "บริษัท ชื่อใหม่ทดสอบ (ไทยแลนด์) จำกัด", "tax_id": T_OLD,
+                        "prename": "บริษัท", "customer_new": False})
+    assert res.ok, res.error
+    vat = _one(datat, "ISVAT", DOCNUM=res.docnum)
+    assert (_s(vat.PRENAM), _s(vat.DESCRP), _s(vat.TAXID)) == ("บริษัท", "ทดสอบเก่า\xa0คอร์ปอเรชั่น\xa0จำกัด", T_OLD)
+    assert _s(_one(datat, "GLJNL", VOUCHER=res.docnum).DESCRP) == "ขายเชื่อให้ บริษัท\xa0ทดสอบเก่า\xa0คอร์ปอเรชั่น\xa0จำกัด"[:50]
+    assert res.verify["state"] == "ok", res.verify
+
+
+def test_a_misread_name_does_not_reach_the_tax_record(datat):
+    F.seed(datat, "ARMAS", [{"CUSCOD": "C001", "PRENAM": "บริษัท", "CUSNAM": "ช้าง ทดสอบ ทวี จำกัด", "TAXID": T_OLD}])
+    res = _sale(datat, {"code": "C001", "name": "บริษัท ข้าง ทดสอบ ทวี จำกัด", "tax_id": T_OLD, "prename": "บริษัท"})
+    assert res.ok, res.error
+    vat = _one(datat, "ISVAT", DOCNUM=res.docnum)
+    assert _s(vat.DESCRP) == "ช้าง ทดสอบ ทวี จำกัด"
+    assert not _s(vat.DESCRP).startswith(_s(vat.PRENAM))  # 称谓不再既在 PRENAM 又在名称里
+
+
+def test_a_master_without_a_tax_id_keeps_the_printed_one(datat):
+    """有意与原生不同的一处：主档税号空时原生会把空带进税表，我们写票面的（税报告不缺税号）。"""
+    F.seed(datat, "ARMAS", [{"CUSCOD": "C001", "PRENAM": "", "CUSNAM": "ร้านทดสอบ", "TAXID": ""}])
+    res = _sale(datat, {"code": "C001", "name": "ร้านทดสอบ", "tax_id": T_PRINTED, "prename": ""})
+    assert res.ok, res.error
+    assert _s(_one(datat, "ISVAT", DOCNUM=res.docnum).TAXID) == T_PRINTED
+    assert res.verify["state"] == "ok", res.verify
+
+
+def test_a_master_with_another_tax_id_still_wins_once_the_code_is_settled(datat):
+    """码已定（记住的 / 人选的）：税号也以主档为准，读回按同一个判定核，不报不符。"""
+    F.seed(datat, "ARMAS", [{"CUSCOD": "C001", "PRENAM": "บริษัท", "CUSNAM": "ทดสอบ จำกัด", "TAXID": T_OLD}])
+    res = _sale(datat, {"code": "C001", "name": "บริษัท ทดสอบ จำกัด", "tax_id": T_PRINTED, "prename": "บริษัท"})
+    assert res.ok, res.error
+    assert _s(_one(datat, "ISVAT", DOCNUM=res.docnum).TAXID) == T_OLD
+    assert "vat_tax_id" not in res.verify["fields"]
+
+
+def test_the_cash_customer_keeps_the_printed_buyer(datat):
+    """现金客户：原生税表记这张票的买方本人，不是通用的现金档名。"""
+    F.seed(datat, "ARMAS", [{"CUSCOD": "เงินสด", "PRENAM": "", "CUSNAM": "เงินสด", "TAXID": ""}])
+    res = _sale(datat, {"code": "เงินสด", "name": "นาย ทดสอบ ใจดี", "tax_id": T_PRINTED, "prename": "นาย"})
+    assert res.ok, res.error
+    vat = _one(datat, "ISVAT", DOCNUM=res.docnum)
+    assert (_s(vat.DESCRP), _s(vat.TAXID)) == ("นาย ทดสอบ ใจดี", T_PRINTED)
+
+
+def test_a_customer_created_in_this_write_is_read_back_from_its_new_row(datat):
+    res = _sale(datat, {"code": "", "name": "บริษัท เอบีซี ฟู้ดส์", "tax_id": T_PRINTED, "prename": "บริษัท",
+                        "customer_new": True})
+    assert res.ok, res.error
+    master = _one(datat, "ARMAS", CUSCOD=res.party_code)
+    assert (_s(master.PRENAM), _s(master.CUSNAM)) == ("บริษัท", "เอบีซี ฟู้ดส์")
+    vat = _one(datat, "ISVAT", DOCNUM=res.docnum)
+    assert (_s(vat.PRENAM), _s(vat.DESCRP), _s(vat.TAXID)) == ("บริษัท", "เอบีซี ฟู้ดส์", T_PRINTED)
+
+
+def test_a_purchase_by_code_writes_the_supplier_master(datat):
+    F.seed(datat, "APMAS", [{"SUPCOD": "S001", "PRENAM": "หจก.", "SUPNAM": "ปตท ทดสอบ", "TAXID": "0107544000108", "ORGNUM": 0}])
+    res = W.write_purchase(P._payload(), datat, allowed_sets=("DATAT",), selected_dir=str(datat), make_backup=False)
+    assert res.ok, res.error
+    vat = _one(datat, "ISVAT", DOCNUM=res.docnum)
+    assert (_s(vat.PRENAM), _s(vat.DESCRP), _s(vat.TAXID)) == ("หจก.", "ปตท ทดสอบ", "0107544000108")
+    assert _s(_one(datat, "GLJNL", VOUCHER=res.docnum).DESCRP).endswith("หจก.\xa0ปตท ทดสอบ")
+    assert res.verify["state"] == "ok", res.verify
+
+
+def test_the_master_is_read_at_write_time(datat):
+    """主档改名后写的单立刻用新名称；之前写的不变（同原生）。"""
+    F.seed(datat, "ARMAS", [{"CUSCOD": "C001", "PRENAM": "บริษัท", "CUSNAM": "ชื่อเก่า จำกัด", "TAXID": T_OLD}])
+    first = _sale(datat, {"code": "C001", "name": "x", "tax_id": T_OLD, "prename": ""}, ref_no="A-1")
+    from test_write_verify import _set
+    _set(datat, "ARMAS", "CUSNAM", "ชื่อใหม่ จำกัด", CUSCOD="C001")
+    second = _sale(datat, {"code": "C001", "name": "x", "tax_id": T_OLD, "prename": ""}, ref_no="A-2")
+    assert first.ok and second.ok
+    assert _s(_one(datat, "ISVAT", DOCNUM=first.docnum).DESCRP) == "ชื่อเก่า จำกัด"
+    assert _s(_one(datat, "ISVAT", DOCNUM=second.docnum).DESCRP) == "ชื่อใหม่ จำกัด"

@@ -159,7 +159,8 @@ def _compare(account_dir: Path, want: Expected) -> Tuple[List[str], Dict[str, st
                 differ.append("rectyp")
             if _text(vat.REFNUM) != _text(want.refnum) and "refnum" not in differ:
                 differ.append("refnum")
-            if _text(vat.TAXID) != _text(want.tax_id):
+            # 税表税号按写入规则核：对方档主档有税号就是它，没有才是票面的（``master_create.party_face``，12-15）
+            if _text(vat.TAXID) != _vat_tax(account_dir, side, party_code, want.tax_id):
                 differ.append("vat_tax_id")
             vat_dep = _get(vat, "DEPCOD")
             head_dep = _get(head, "DEPCOD") if head is not None else _MISSING
@@ -182,6 +183,14 @@ def _compare(account_dir: Path, want: Expected) -> Tuple[List[str], Dict[str, st
         else:
             differ.append("party_master")
     return differ, party
+
+
+def _vat_tax(account_dir: Path, side: dict, code: str, printed: str) -> str:
+    """税表上应有的税号：与写入同一个判定（``master_create.party_face``：主档有税号用主档的，没有用票面的；现金客户 / 查不到码用票面的）。"""
+    from . import master_create
+
+    face = master_create.party_face(account_dir, side["master"], side["party"], code, printed_tax=printed) if code else None
+    return _text(face.tax_id) if face is not None else _text(printed)
 
 
 def result(fields: Iterable[str], party: Optional[Dict[str, str]] = None) -> dict:

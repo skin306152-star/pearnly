@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import difflib
+from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import Iterable, List, Optional, Tuple
@@ -194,6 +195,63 @@ def _records(func):
             return func(account_dir, *args, rec=active, **kwargs)
 
     return run
+
+
+@dataclass(frozen=True)
+class PartyFace:
+    """写进单据的对方信息（税表的称谓 / 名称 / 税号 / 分店、单头地区、凭证摘要里的对方名）——取自对方档主档当下的值。"""
+
+    prename: str
+    name: str
+    tax_id: str
+    orgnum: int
+    area: str
+
+    def display(self) -> str:
+        """凭证摘要用的「称谓 + 名称」（同原生：两段之间一个不换行空格，``dbf_receipt.bank_name`` 同写法）。"""
+        return "\xa0".join(part for part in (self.prename, self.name) if part)
+
+
+_PARTY_NAME_FIELD = {"ARMAS": "CUSNAM", "APMAS": "SUPNAM"}
+
+
+def party_face(account_dir: Path, table: str, codefield: str, code: str, *, printed_tax: str = "",
+               rec=None) -> Optional[PartyFace]:
+    """对方档定下之后，写进单据的对方信息一律以这一档主档当下的值为准（12-15 用户定：「能匹配上，就用主档里匹配上的」；
+    会计手录同样从主档带出——一本真实客户账套里会计录的 2171 张销售发票税表称谓 98%、税号 99.7%、分店 99% 与主档一致，主档后来改名的
+    旧单保留录单时的名称）。新建的档本身按票面建，所以不分「已有 / 新建」两路，一律读主档；本单刚建、还没落盘的档从 ``rec`` 读。
+
+    例外（返回 None，调用方照旧用载荷里的票面值）：
+    - 码查不到（不该发生；照旧写票面，不因此拒写）；
+    - 现金客户（主档名称是「เงินสด / ขายสด / cash…」）：原生税表记的是这张票的买方本人，不是通用的现金档名。
+
+    税号：主档税号为空时用票面税号 ``printed_tax``。**这是有意与原生不同的一处**（原生会把主档的空税号带进税表）：按名称配上的
+    无税号档若照原生留空，销项 / 进项税报告缺税号，比偏离原生更糟（主会话 12-15 批）。"""
+    rec = _active(rec)
+    code = str(code or "").strip()
+    if not code:
+        return None
+    namefield = _PARTY_NAME_FIELD[table]
+
+    def face(get) -> Optional[PartyFace]:
+        name = str(get(namefield) or "").strip()   # 原样（主档里的不换行空格照留，同原生带进税表的值）
+        if _norm_match(name) in {_norm_match(n) for n in _CASH_NAMES}:
+            return None
+        tax = str(get("TAXID") or "").strip()
+        return PartyFace(prename=str(get("PRENAM") or "").strip(), name=name, tax_id=tax or str(printed_tax or "").strip(),
+                         orgnum=int(S.orgnum_to_branch5(get("ORGNUM") or 0)), area=str(get("AREACOD") or "").strip())
+
+    t = _open(account_dir, table, dbf.READ_ONLY)
+    try:
+        names = {f.upper() for f in t.field_names}
+        for r in _live_by_code(account_dir, t, table, codefield, code):
+            return face(lambda field: (getattr(r, field, "") or "") if field in names else "")
+    finally:
+        t.close()
+    for row in _pending(rec, table):
+        if str(row.get(codefield) or "").strip() == code:
+            return face(lambda field: row.get(field) or "")
+    return None
 
 
 def _pending(rec, table: str) -> List[dict]:
