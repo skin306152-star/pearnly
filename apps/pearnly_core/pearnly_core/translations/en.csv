@@ -548,6 +548,7 @@ No camera was found on this device. Enter the code instead.,No camera was found 
 No computer connected,No computer connected
 No connection to test,No connection to test
 No cost posting,No cost posting
+No department,No department
 No existing customer matched and no DMS customer reference was given: confirm manually first,No existing customer matched and no DMS customer reference was given: confirm manually first
 No file was received.,No file was received.
 No longer available,No longer available
@@ -1215,6 +1216,7 @@ guide.option.business.follow,Post as on the document
 guide.option.business.skip,Skip
 guide.option.cost_basis.given,Enter unit cost
 guide.option.cost_basis.none,No cost posting
+guide.option.department.__none__,No department
 guide.option.detail.amount_only,Amount only
 guide.option.detail.skip,Skip
 guide.option.direction.expense,Expense

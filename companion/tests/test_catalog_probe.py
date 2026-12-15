@@ -119,12 +119,26 @@ def test_fingerprint_moving_vs_static(acct):
     assert moving == 1
 
 
+def test_department_usage_counts_recent_live_documents_by_kind(acct):
+    # 12-15：近 12 个月有效单按单种数部门（含 PEARNLY 写的、不含作废、不含一年前的），空 = 没填
+    import datetime as dt
+
+    today = dt.date(2026, 12, 15)
+    for number, (rectyp, dep, stat, day) in enumerate((("3", "SUTI", "N", dt.date(2026, 12, 1)), ("3", "SUTI", "N", dt.date(2026, 6, 1)),
+                                   ("3", "", "N", dt.date(2026, 11, 1)), ("3", "SUTI", "C", dt.date(2026, 11, 1)),
+                                   ("3", "MIN", "N", dt.date(2025, 6, 1)), ("1", "", "N", dt.date(2026, 10, 1)))):
+        _add(acct, "ARTRN", RECTYP=rectyp, DEPCOD=dep, DOCSTAT=stat, DOCDAT=day, DOCNUM=f"IV{number}")
+    _add(acct, "APTRN", RECTYP="3", DEPCOD="MIN", DOCSTAT="N", DOCDAT=dt.date(2026, 12, 1), DOCNUM="R1")
+    found = CP.probe_department_usage(acct, today=today)
+    assert found == {"IV": {"SUTI": 2, "": 1}, "HS": {"": 1}, "RR": {"MIN": 1}, "HP": {}}
+
+
 def test_catalog_payload_shape(acct):
     _add(acct, "STMAS", STKCOD="0001", STKDES="x", STKTYP="0")
     _add(acct, "STCRD", STKCOD="0001", MREMBAL=1.0)
     pay = CP.catalog_payload(acct)
     assert set(pay) == {"products", "customers", "suppliers", "departments", "warehouses", "fingerprint",
-                        "isacc_candidates"}
+                        "isacc_candidates", "department_usage"}
     assert pay["fingerprint"] == {
         "stock_master_count": 1,
         "stcrd_lines": 1,

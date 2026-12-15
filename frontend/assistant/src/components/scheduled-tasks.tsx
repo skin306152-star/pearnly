@@ -1139,7 +1139,7 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
                   <Select value={accountKept(defaults.account || "") ? defaults.account || "" : ""} onChange={(v) => setDefault("account", v)} options={accountRows.map((r) => ({ value: r.code, label: `${r.code} · ${r.name}` }))} />
                 </Field>
                 <Field label={tr("cowork.folder.default.department")} hidden={!showDefault.department}>
-                  <Select value={defaults.department || ""} onChange={(v) => setDefault("department", v)} options={(options?.departments || []).map((r) => ({ value: r.code, label: `${r.code} · ${r.name}` }))} />
+                  <Select value={defaults.department || ""} onChange={(v) => setDefault("department", v)} options={(options?.departments || []).map((r) => ({ value: r.code, label: r.code === "__none__" ? r.name : `${r.code} · ${r.name}` }))} />
                 </Field>
               </div>
             </details>

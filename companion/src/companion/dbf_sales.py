@@ -478,7 +478,7 @@ def _record_sale(account_dir, entry, payload, docdate_be, docdat, vatprd, base, 
             if journal:
                 cash_acc = next(str(ln.get("acc") or "") for ln in entry.lines
                                 if str(ln.get("side", "")).upper() == "D")
-                voucher_dep = depcod or account_rules.book(account_dir, journal).get("DEPCOD", "")
+                voucher_dep = account_rules.department(depcod, account_rules.book(account_dir, journal).get("DEPCOD", ""))
                 vouchers = pos_journal.write(
                     account_dir, journal, docnum=docnum, docdat=docdat, docdate_be=docdate_be, cash_acc=cash_acc,
                     transfers=entry.pos_transfers, userid=userid, depcod=voucher_dep,
@@ -547,7 +547,8 @@ def _record_sale(account_dir, entry, payload, docdate_be, docdat, vatprd, base, 
     verify = write_verify.check(account_dir, write_verify.Expected(
         side="sales", docnum=docnum, party_code=entry.customer_code, docdat=docdat,
         rectyp=S.SALES_RECTYP[entry.doctype], refnum=entry.ref_no, lines=[row[:3] for row in gl_rows],
-        tax_id=entry.customer_tax_id, branch=entry.customer_branch, has_vat=records_vat, since=since),
+        tax_id=entry.customer_tax_id, branch=entry.customer_branch, has_vat=records_vat, since=since,
+        department=write_verify.wanted_department(depcod)),
         extra=pos_differ)
     clock.lap("write_check")
     product_master.backfill_committed(account_dir)
@@ -602,7 +603,7 @@ def _write_all(
             ar_read.close()
     book = account_rules.book(account_dir, book_prefix)
     jnltyp = book.get("JNLTYP") or S.JNLTYP_SALES
-    depcod = depcod or book.get("DEPCOD", "")
+    depcod = account_rules.department(depcod, book.get("DEPCOD", ""))
     duedat = None
     debits = [ln for ln in entry.lines if str(ln.get("side", "")).upper() == "D"]
     payterm = 0
@@ -738,6 +739,8 @@ def _write_all(
                     "TAXID": entry.customer_tax_id,
                     "PRENAM": entry.customer_prename[:15],
                     **({"ORGNUM": orgnum} if "ORGNUM" in columns else {}),
+                    # 部门同单头（原生三张表都记：69SINCER 销项 ISVAT 4747 行带 SUTI；以前这一栏没写，12-15）
+                    **({"DEPCOD": depcod} if depcod and "DEPCOD" in columns else {}),
                     **given,
                 }
             , native=False)

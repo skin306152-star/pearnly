@@ -43,7 +43,8 @@ TABLE_SPECS = {
         "VATREC C(1); RECTYP C(1); VATPRD D; VATDAT D; DOCDAT D; DOCNUM C(12); "
         # AMTRAT0:免税金额(真表有,实录第 10 条:混合免税的现销 / 退货单免税部分记这一栏)
         "REFNUM C(15); DESCRP C(60); AMT01 B; VAT01 B; AMTRAT0 B; DOCSTAT C(1); "
-        "TAXID C(15); ORGNUM N(5,0); PRENAM C(15)"
+        # DEPCOD:部门(真表有,69SINCER 销项 4747 行带 SUTI、进项 151 行带 MIN;12-15 起写入同单头)
+        "TAXID C(15); ORGNUM N(5,0); PRENAM C(15); DEPCOD C(4)"
     ),
     # 稽核栏照真表（11-16 NLTTEST / 69EXP\TEST 取样）：单头 CREDAT D、USERID C(8)、CHGDAT D；明细 CHGDAT D、CHGTIM C(4)
     "GLJNL": (

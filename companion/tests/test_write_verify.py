@@ -68,6 +68,31 @@ def test_the_party_is_what_the_master_row_says_not_what_the_payload_says(datat):
     assert res.ok and res.verify["party"] == {"tax_id": "0105555555555", "branch": "00003"}
 
 
+def test_department_changed_after_writing_is_a_mismatch(datat):
+    # 12-15：表头部门与这张单定下的不同、或税记录与表头不同 → department（只报不回滚）
+    F.seed(datat, "APMAS", [{"SUPCOD": "S001", "SUPNAM": "บริษัท ปตท จำกัด", "TAXID": "0107544000108", "ORGNUM": 0}])
+    payload = P._payload()
+    res = W.write_purchase(payload, datat, allowed_sets=("DATAT",), selected_dir=str(datat), make_backup=False,
+                           depcod="MIN")
+    assert res.ok and res.verify["state"] == "ok"
+    want = _expected(datat, res, payload)
+    want.department = "MIN"
+    assert write_verify.check(datat, want)["state"] == "ok"
+    _set(datat, "ISVAT", "DEPCOD", "SUTI", DOCNUM=res.docnum)
+    assert write_verify.check(datat, want)["fields"] == ["department"]
+    _set(datat, "ISVAT", "DEPCOD", "MIN", DOCNUM=res.docnum)
+    _set(datat, "APTRN", "DEPCOD", "", DOCNUM=res.docnum)
+    assert "department" in write_verify.check(datat, want)["fields"]
+
+
+def test_wanted_department_from_what_the_worker_passed():
+    from companion import account_rules
+
+    assert write_verify.wanted_department("MIN") == "MIN"
+    assert write_verify.wanted_department(account_rules.NO_DEPARTMENT) == ""
+    assert write_verify.wanted_department("") is None
+
+
 def test_a_branch_on_the_tax_record_other_than_the_payload_is_a_mismatch(datat):
     F.seed(datat, "APMAS", [{"SUPCOD": "S001", "SUPNAM": "บริษัท ปตท จำกัด", "TAXID": "0107544000108", "ORGNUM": 2}])
     payload = P._payload()

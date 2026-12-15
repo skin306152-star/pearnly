@@ -22,6 +22,8 @@ import json
 import frappe
 from frappe import _
 
+from pearnly_cowork.push.express import batch_fields
+
 NEW, UPDATE, ENABLE, DISABLE, REMIND, RUN, DELETE = "new", "update", "enable", "disable", "remind", "run", "delete"
 ACTIONS = ((NEW, "cowork.folder.new"), (UPDATE, "Edit"), (ENABLE, "cowork.folder.enable"),
            (DISABLE, "cowork.folder.disable"), (REMIND, "cowork.folder.field.remind"), (RUN, "cowork.folder.runNow"),
@@ -392,7 +394,8 @@ def _masters(ctx, kind):
         return None
     if kind == "accounts" and _target(ctx)[0] == "sales":
         rows = [row for row in rows if row.get("income")]
-    return [{"code": str(row["code"]), "name": " · ".join(part for part in (str(row["code"]), row.get("name")) if part)}
+    return [{"code": str(row["code"]), "name": row.get("name") if row["code"] == batch_fields.NONE
+             else " · ".join(part for part in (str(row["code"]), row.get("name")) if part)}
             for row in rows if row.get("code")]
 
 

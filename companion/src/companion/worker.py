@@ -16,7 +16,7 @@ from typing import Callable, Optional
 
 from .config import CompanionConfig
 from .logger import activity, get_logger
-from . import away, cdx_reindex, device_link, glbal_mark, new_masters, projection_refresh, task_journal, writer_id
+from . import account_rules, away, cdx_reindex, device_link, glbal_mark, new_masters, projection_refresh, task_journal, writer_id
 from .write_retry import quick_retry as _quick_retry
 from .queue_client import QueueClient, QueueClientConfig
 
@@ -303,7 +303,10 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
     # 三重一致性闸期望值全来自客户所选账套(配对锁定):账套名 + 目录 + 公司。
     common = dict(
         # 部门码:账套设置里选一次、随载荷下发(2026-09-28 压测:原账 SUTI、推送为空);没下发用本机配置。
-        depcod=str(payload.get("depcod") or "").strip() or _local_department(cfg.default_depcod, st.account_dir),
+        # 载荷 24：这一批选了「不记部门」（``depcod_none``，Cowork 12-15）→ 明确不记，不取本机 / 单据簿默认（`account_rules.department`）；
+        # 只认进项 / 销项（只有这两种载荷会带）
+        depcod=(account_rules.NO_DEPARTMENT if payload.get("depcod_none") is True and direction in ("purchase", "sales")
+                else str(payload.get("depcod") or "").strip() or _local_department(cfg.default_depcod, st.account_dir)),
         allowed_sets=allowed_account_sets(st.account_set),
         selected_dir=st.account_dir,
         expected_company=st.account_company,

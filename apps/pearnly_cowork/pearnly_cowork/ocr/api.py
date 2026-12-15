@@ -10,11 +10,12 @@ from pearnly_cowork.roundtrip.contracts import RoundtripParseError
 
 @frappe.whitelist(methods=["POST"])
 def submit(source_file, request_key, direction=None, posting_kind=None, payment=None,
-           connection=None, account_set_key=None, target=None):
+           connection=None, account_set_key=None, target=None, department=None):
     try:
         result = conflicts.attempt(service.submit, source_file, request_key, direction=direction,  # 两种冲突都整笔重来，用尽回「请稍后重试」（B ①）
                                    posting_kind=posting_kind, payment=payment,
-                                   connection=connection, account_set_key=account_set_key, target=target)
+                                   connection=connection, account_set_key=account_set_key, target=target,
+                                   department=department)
         return {"accepted": True, **result}
     except (Deferred, QueueFull) as exc:
         frappe.db.rollback()

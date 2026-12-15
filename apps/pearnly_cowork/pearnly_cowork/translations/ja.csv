@@ -374,6 +374,7 @@ Choose service or stock for this invoice and submit again,この伝票がサー�
 Choose the account set and month.,会計データと月を選択してください。
 Choose the columns of this POS export once,この POS エクスポートの列を一度指定してください
 Choose the company,会社を選択
+Choose the department,部門を選択
 Choose the destination for these documents,この書類の送信先を選択
 Choose the inventory account group for this account set first.,先にこの会計データの在庫勘定グループを選んでください。
 Choose the inventory account group for this account set. Tap the number:,この会計データの在庫勘定グループを選択してください。番号をタップ：
@@ -1173,6 +1174,8 @@ No company selected,会社が未選択です
 No computer can reach the account set for the document date.,書類の日付の会計データにアクセスできるパソコンがありません。
 No computer can write,書き込めるパソコンがありません
 No computer with CC Desktop can write to this account set,この会計データに書き込める CC デスクトップのパソコンがありません
+No department,部門なし
+No department matches “{0}”,「{0}」に一致する部門はありません
 No documents were given.,書類が指定されていません。
 No due date,期日なし
 No files were given.,ファイルが指定されていません。
@@ -2195,6 +2198,7 @@ Turn this scheduled task on? Files in the folder not processed yet are processed
 Turn this scheduled task on? Only files added to the folder from now on are processed.,この定期タスクを有効にしますか？今後フォルダーに追加されたファイルだけを処理します。
 Type,種別
 Type a few letters of the company or account set name to find it,会社名または会計データ名の一部を入力して検索してください
+Type a few letters of the department name to find it,部門名の一部を入力して検索
 Type a word from the inventory account group name to find it,在庫勘定グループ名の一部を入力して検索
 Type not found in Express,Express にこの種別がありません
 Type of income paid,支払った所得の種類
@@ -2474,6 +2478,7 @@ cowork.company.period_invalid,月が正しくありません
 cowork.company.title_invalid,140 文字以内で名前を入力してください
 cowork.company.too_many,会社数が上限です
 cowork.company.whole_company,会社全体
+cowork.department.none,部門なし
 cowork.folder.account_set_ambiguous,この会社には書類の日付を含む会計データが複数あります。
 cowork.folder.account_set_invalid,この会計データは一覧にありません。新規取込で再読み込みしてください。
 cowork.folder.account_set_none,この会社には書類の日付を含む会計データがありません。

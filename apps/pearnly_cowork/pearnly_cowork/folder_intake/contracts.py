@@ -23,6 +23,8 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional
 
+from pearnly_core.express_rules.push.choices import DEPARTMENT_NONE
+
 RESULT_FOLDER = "_Pearnly结果"
 # 结果文件夹按建规则那个人的网页语言起名（用户 2026-10-08），建好就记在规则上不再变；
 # 这几个名字同时是与小助手的约定（扫描时一律跳过），所以写在这里而不放翻译包：译文改了，
@@ -170,7 +172,8 @@ def defaults(raw: Any, *, direction: str, posting_kind: str, accounts: Optional[
             raise ContractError("cowork.folder.defaults_invalid")
         if kind == "account" and accounts is not None and value not in accounts:
             raise ContractError("cowork.folder.defaults_invalid")
-        if kind == "department" and departments is not None and value not in departments:
+        # 「不记部门」（``__none__``，同新建录入那一格，12-15）总在可选里
+        if kind == "department" and departments is not None and value not in departments and value != DEPARTMENT_NONE:
             raise ContractError("cowork.folder.defaults_invalid")
         result[kind] = value
     return result

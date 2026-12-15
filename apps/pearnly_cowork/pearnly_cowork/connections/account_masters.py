@@ -142,14 +142,29 @@ def _party_state(result, peers, relevant, online, selected, pending, status, com
     result.update(party_state=READING if online else OFFLINE, request="new")
 
 
-def ensure(doc, account, actor, now=None):
+def wants_read(doc, account, result, *, force=False) -> bool:
+    """该不该请电脑读这份账套的主档（判定的唯一入口）：:func:`view` 判为该读（缺的、读过很久的），或调用方要求立刻重读
+    （``force``：网页「重新读取」，Cowork 12-15 按批预选部门要马上看到 Express 里刚加的部门）。已经在读的不再排、不打断。"""
+    if result.get("request") == "new":
+        return True
+    if not force or doc.adapter != "express" or result.get("state") not in (READY, OFFLINE):
+        return False
+    _, _, key = state.scope(result["account_set"], doc.adapter)
+    status = _last_read(doc, key)[0]
+    return status not in ("requested", "leased")
+
+
+def ensure(doc, account, actor, now=None, *, force=False):
     """要用这份账套的主档：缺的、读过很久的请电脑读一次（已经在读就不再排，也不打断它）；回 :func:`view`。
 
-    ``doc`` 是已加锁的连接行；建了请求时 ``result["requested"]`` 为真（调用方据此提交）。"""
+    ``doc`` 是已加锁的连接行；建了请求时 ``result["requested"]`` 为真（调用方据此提交）。``force``：读到过的也立刻再读一次
+    （:func:`wants_read`）。"""
     now = now or _now()
     result = view(doc, account, now)
-    if result.pop("request") != "new":
+    if not wants_read(doc, account, result, force=force):
+        result.pop("request", None)
         return result
+    result.pop("request", None)
     kind, key, head_key = state.scope(result["account_set"], doc.adapter)
     identity = model.request_identity(frappe.local.site, actor, "refresh:" + doc.name, "auto:" + uuid.uuid4().hex)
     signature = model.fingerprint([doc.name, int(doc.record_revision), kind, key])
@@ -159,4 +174,4 @@ def ensure(doc, account, actor, now=None):
     return result
 
 
-__all__ = ["FAILED", "OFFLINE", "READING", "READY", "UNAVAILABLE", "UPDATE_NEEDED", "ensure", "view"]
+__all__ = ["FAILED", "OFFLINE", "READING", "READY", "UNAVAILABLE", "UPDATE_NEEDED", "ensure", "view", "wants_read"]

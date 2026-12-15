@@ -162,6 +162,36 @@ def merge_new_rows(current: Any, rows: Iterable[Mapping[str, Any]]) -> List[Dict
     return list(current) + added
 
 
+# 部门用法（CC 桌面版 1.12.28 起随部门主档报，Cowork 12-15 按批预选部门的预填依据）：近 12 个月有效单（含经我们写入的、不含作废）
+# 按单据种类数各部门码用了几张，``""`` = 没填部门。只认这四种单
+DEPARTMENT_USAGE_TYPES = ("RR", "HP", "IV", "HS")
+DEPARTMENT_USAGE_CODES_MAX = 200
+
+
+def sanitize_department_usage(raw: Any) -> Dict[str, Dict[str, int]]:
+    """净化部门用法 ``{单种: {部门码: 张数}}``：只留四种单、码至多 20 字、张数归一成非负整数，每种至多 200 个码。"""
+    if not isinstance(raw, dict):
+        return {}
+    out: Dict[str, Dict[str, int]] = {}
+    for kind in DEPARTMENT_USAGE_TYPES:
+        counts = raw.get(kind)
+        if not isinstance(counts, dict):
+            continue
+        clean: Dict[str, int] = {}
+        for code, number in list(counts.items())[:DEPARTMENT_USAGE_CODES_MAX]:
+            code = str(code or "").strip()
+            if len(code) > 20:
+                continue
+            try:
+                value = max(0, int(number))
+            except (TypeError, ValueError):
+                continue
+            if value:
+                clean[code] = clean.get(code, 0) + value
+        out[kind] = clean
+    return out
+
+
 def sanitize_fingerprint(raw: Any) -> Dict[str, int]:
     """净化记账指纹:只留三个计数键、归一非负整数(喂 posting_profile 推库存模式)。"""
     if not isinstance(raw, dict):

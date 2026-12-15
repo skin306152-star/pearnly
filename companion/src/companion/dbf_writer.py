@@ -448,7 +448,8 @@ def _write_purchase_shared(account_dir, entry, payload, docdat, vatprd, base, va
     verify = write_verify.check(account_dir, write_verify.Expected(
         side="purchase", docnum=docnum, party_code=entry.supplier_code, docdat=docdat,
         rectyp=S.RECTYP[prefix], refnum=entry.ref_no, lines=gl_rows,
-        tax_id=entry.supplier_tax_id, branch=entry.supplier_branch, has_vat=records_vat))
+        tax_id=entry.supplier_tax_id, branch=entry.supplier_branch, has_vat=records_vat,
+        department=write_verify.wanted_department(depcod)))
     clock.lap("write_check")
     product_master.backfill_committed(account_dir)
     if applied.notes:  # 写入时段内 Express 同时存的凭证借贷不平(只报,不动它的单)
@@ -495,6 +496,11 @@ def _append(table, name: str, rec: W.Recorder, row: dict, *, native: bool) -> No
     rec.append(name, row, native=native)
 
 
+def _vat_department(table, depcod: str) -> dict:
+    """税记录的部门（同单头 DEPCOD）：没有部门或表里没有这一列就不写。"""
+    return {"DEPCOD": depcod} if depcod and "DEPCOD" in {f.upper() for f in table.field_names} else {}
+
+
 def _vat_branch(table, orgnum: int) -> dict:
     """税记录的分店号列(真表有 ORGNUM;老表没有这一列就不写)。"""
     return {"ORGNUM": int(orgnum or 0)} if "ORGNUM" in {f.upper() for f in table.field_names} else {}
@@ -529,7 +535,7 @@ def _write_all(
     # 到期日按供应商档的付款期(以前恒用账套默认应付科目、到期日 = 单据日期)。
     book = account_rules.book(account_dir, prefix)
     jnltyp = book.get("JNLTYP") or S.JNLTYP_PURCHASE
-    depcod = depcod or book.get("DEPCOD", "")
+    depcod = account_rules.department(depcod, book.get("DEPCOD", ""))
     duedat = None
     # 期末盘存制的账套:采购借记账套的「购货」科目(ISINFO.ACCNUM18),不借存货;库存行另按物料科目组的购货科目记(``stock_journal``)
     # (以前一律借账套默认存货科目 ACCNUM04,7 套期末盘存制账套记错科目)。只换默认存货科目,会计选过的科目不动。
@@ -647,6 +653,8 @@ def _write_all(
                     "TAXID": entry.supplier_tax_id,
                     "PRENAM": entry.supplier_prename[:15],
                     **_vat_branch(iv, orgnum),
+                    # 部门同单头（原生三张表都记：69SINCER 进项 ISVAT 151 行带 MIN；以前这一栏没写，12-15）；账套没有这一栏不写
+                    **_vat_department(iv, depcod),
                     # 来源按规则算好的金额栏(混合税率:AMT01 只记应税部分、免税部分记 AMTRAT0,同原生 HP67012204);账套没有的栏不写
                     **{name: _f(Decimal(value)) for name, value in entry.vat_fields.items()
                        if name in {f.upper() for f in iv.field_names}},

@@ -341,8 +341,10 @@
 					d.get_value("d_account") || rule?.defaults?.account, !sales);
 			}
 			if (state.options?.departments) {
+				// 「不记部门」（``__none__``）服务端已带上、名称就是它的显示名（12-15）
 				set_options("d_department", state.options.departments.map(row => ({value: row.code,
-					label: `${row.code} · ${row.name}`})), d.get_value("d_department") || rule?.defaults?.department);
+					label: row.code === p.intake_targets?.DEPARTMENT_NONE ? row.name : `${row.code} · ${row.name}`})),
+					d.get_value("d_department") || rule?.defaults?.department);
 			}
 		};
 		// 文件夹一个下拉：能读文件夹的小助手（Express 任务只有它自己那台；MR.ERP 任务是工作空间里已配好的每一台，

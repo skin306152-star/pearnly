@@ -288,6 +288,35 @@ def test_journal_lines_carry_the_department_only_on_departmental_accounts(datat)
     assert all(not (r.DEPCOD or "").strip() for r in _rows(datat, "GLJNLIT", VOUCHER=res.docnum))
 
 
+def test_department_reaches_header_tax_record_and_verify(datat):
+    # 12-15:原生三张表都记部门(69SINCER 进项 ISVAT 151 行带 MIN),以前 ISVAT 这一栏没写;写完核对把部门纳入
+    res = W.write_purchase(_payload(), datat, allowed_sets=("DATAT",), selected_dir=str(datat),
+                           make_backup=False, depcod="MIN")
+    assert res.ok
+    assert (_rows(datat, "APTRN", DOCNUM=res.docnum)[0].DEPCOD or "").strip() == "MIN"
+    assert [(r.DEPCOD or "").strip() for r in _rows(datat, "ISVAT", DOCNUM=res.docnum)] == ["MIN"]
+    assert "department" not in res.verify["fields"]
+
+
+def test_no_department_ignores_the_book_default(datat):
+    # 载荷 24 的「不记部门」(worker 交哨兵 NO_DEPARTMENT):单据簿设了默认部门也不带,三张表都空;核对按空比
+    from companion import account_rules
+
+    t = dbf.Table(str(datat / "ISRUN.DBF"), codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    t.append({"DOCTYP": "RR", "PREFIX": "RR", "DOCNUM": "0000001", "JNLTYP": "04", "DEPCOD": "HQ"})
+    t.close()
+    plain = W.write_purchase(_payload(ref_no="RR-BOOK"), datat, allowed_sets=("DATAT",), selected_dir=str(datat),
+                             make_backup=False)
+    assert plain.ok and (_rows(datat, "APTRN", DOCNUM=plain.docnum)[0].DEPCOD or "").strip() == "HQ"
+    none = W.write_purchase(_payload(ref_no="RR-NONE"), datat, allowed_sets=("DATAT",), selected_dir=str(datat),
+                            make_backup=False, depcod=account_rules.NO_DEPARTMENT)
+    assert none.ok
+    assert (_rows(datat, "APTRN", DOCNUM=none.docnum)[0].DEPCOD or "").strip() == ""
+    assert all(not (r.DEPCOD or "").strip() for r in _rows(datat, "ISVAT", DOCNUM=none.docnum))
+    assert "department" not in none.verify["fields"]
+
+
 def test_apbal_accumulates_month_bucket(datat):
     W.write_purchase(_payload(), datat, allowed_sets=("DATAT",), selected_dir=str(datat), make_backup=False)
     ab = _rows(datat, "APBAL", SUPCOD="S001")[0]

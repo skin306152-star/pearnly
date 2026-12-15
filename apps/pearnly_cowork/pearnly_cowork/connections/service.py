@@ -424,7 +424,7 @@ def refresh_status(name, request_id):
     return _refresh_dto(refresh)
 
 
-def ensure_account_masters(name, account_set_key, *, actor=None):
+def ensure_account_masters(name, account_set_key, *, actor=None, force=False):
     """要用这份 Express 账套的主档（科目表、部门、供应商 / 客户、商品、存货科目组）：没有、或别的账套读过很久了，
     就请这条连接的电脑读一次（同一份账套同一时刻只排一个，不打断正在读的）。回此刻的状况（`account_masters.view`），
     建了请求时带 ``requested``；调用方负责提交。MR.ERP 由服务端读主档，回 ``ready``。"""
@@ -435,7 +435,7 @@ def ensure_account_masters(name, account_set_key, *, actor=None):
     account = _stock_group_account(doc, account_set_key)
     now = _now()
     refresh_leases.expire(doc, now)
-    return account_masters.ensure(doc, account, actor, now)
+    return account_masters.ensure(doc, account, actor, now, force=force)
 
 
 def _stock_group_account(doc, account_set_key):

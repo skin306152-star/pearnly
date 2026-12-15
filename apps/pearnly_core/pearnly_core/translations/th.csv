@@ -549,6 +549,7 @@ No camera was found on this device. Enter the code instead.,ไม่พบก�
 No computer connected,ยังไม่ได้เชื่อมต่อคอมพิวเตอร์
 No connection to test,ไม่ได้ระบุการเชื่อมต่อที่จะทดสอบ
 No cost posting,ไม่ลงต้นทุนขาย
+No department,ไม่ระบุแผนก
 No existing customer matched and no DMS customer reference was given: confirm manually first,ไม่พบลูกค้าที่ตรงกันและไม่ได้ระบุรหัสอ้างอิงลูกค้า DMS กรุณายืนยันด้วยตนเองก่อน
 No file was received.,ไม่ได้รับไฟล์
 No longer available,ไม่มีให้เลือกแล้ว
@@ -1217,6 +1218,7 @@ guide.option.business.follow,บันทึกบัญชีตามเอก
 guide.option.business.skip,ไม่บันทึกบัญชี
 guide.option.cost_basis.given,กรอกต้นทุนต่อหน่วย
 guide.option.cost_basis.none,ไม่ลงต้นทุนขาย
+guide.option.department.__none__,ไม่ระบุแผนก
 guide.option.detail.amount_only,บันทึกเฉพาะยอดเงิน
 guide.option.detail.skip,ไม่บันทึกบัญชี
 guide.option.direction.expense,ค่าใช้จ่าย
