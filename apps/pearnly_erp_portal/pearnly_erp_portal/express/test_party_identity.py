@@ -55,6 +55,8 @@ class Base(unittest.TestCase):
         self.enterContext(patch("pearnly_erp_portal.masters.selection.match_party",
                                 side_effect=lambda kind, name, **kw: None if kw.get("tax_id") else self.by_name.get(name)))
         self.enterContext(patch("pearnly_erp_portal.masters.selection.unlinked_party", return_value=None))
+        # 同税号几个档（12-14）：默认各税号只有一个档（库换成替身，不真查）
+        self.several_patch = self.enterContext(patch("pearnly_erp_portal.masters.selection.several_by_tax", return_value=False))
         self.booked = None
         self.enterContext(patch("pearnly_erp_portal.express.book_match.party_values",
                                 side_effect=lambda *a, **kw: self.booked))
@@ -144,3 +146,57 @@ class Purchase(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WebFormPick(Base):
+    """12-14：同税号几个客户 / 供应商档时，网页表单（识别后 / LINE 卡片「编辑」打开）客户 / 供应商栏留空、必填，提交必须选一个；
+    不再按税号建 / 用不挂码的本地档。LINE、CC 提交不受影响（那里按票面记号出题、答案逐张记）。"""
+
+    def setUp(self):
+        super().setUp()
+        self.several = True
+        self.several_patch.side_effect = lambda kind, tax, **kw: bool(tax) and self.several
+        self.enterContext(patch("pearnly_erp_portal.masters.selection._", side_effect=lambda text: text))
+
+        def throw(message, *args, **kwargs):
+            raise frappe.ValidationError(message)
+
+        self.enterContext(patch.object(frappe, "throw", side_effect=throw))
+
+    def test_sales_web_submit_without_a_customer_is_refused(self):
+        payload = {"buyer_name": "เมเจอร์ โบว์ล", "buyer_tax_id": VALID_TAX, "buyer_branch_no": "00005"}
+        with self.assertRaises(frappe.ValidationError):
+            sales_entry._customer_key(dict(payload), COMPANY, pick=True)
+        sales_entry._customer_key(dict(payload), COMPANY)  # LINE / CC：照旧（写账时按记号问）
+        self.assertEqual(sales_entry._customer_key({**payload, "customer": "CUS-WALKIN"}, COMPANY, pick=True)[0],
+                         "CUS-WALKIN")  # 选了：照选的
+        self.several = False
+        sales_entry._customer_key(dict(payload), COMPANY, pick=True)  # 只有一个档：照旧自动配
+
+    def test_purchase_web_submit_without_a_supplier_is_refused(self):
+        payload = {"supplier_name": "ร้านเดิม", "supplier_tax_id": VALID_TAX, "supplier_branch_type": "head_office"}
+        with self.assertRaises(frappe.ValidationError):
+            purchase_entry._supplier_key(dict(payload), COMPANY, pick=True)
+        purchase_entry._supplier_key(dict(payload), COMPANY)
+        self.assertEqual(purchase_entry._supplier_key({**payload, "supplier": "SUP-1"}, COMPANY, pick=True)[0], "SUP-1")
+
+    def test_recognition_does_not_preselect_one_of_several_customers(self):
+        from pearnly_erp_portal.sales import recognition
+
+        found = {"buyer_name": "เมเจอร์ โบว์ล", "buyer_tax_id": VALID_TAX, "buyer_branch_no": "00005"}
+        with patch("pearnly_erp_portal.masters.selection.match_party", return_value="CUS-WALKIN") as match:
+            self.assertIsNone(recognition._customer(dict(found), COMPANY))  # 分店号恰好对上一条也不预选
+            match.assert_not_called()
+            self.several = False
+            self.assertEqual(recognition._customer(dict(found), COMPANY), "CUS-WALKIN")
+
+    def test_line_and_cc_submits_do_not_link_one_of_several_by_branch(self):
+        # LINE 卡片「保存」、CC 收单（不带 pick）：分店号恰好对上一条也不挂它（每批必选、不预选），用不挂码的本地档、写账时按记号问
+        with patch("pearnly_erp_portal.masters.selection.match_party", return_value="CUS-WALKIN") as match:
+            payload = {"buyer_name": "เมเจอร์ โบว์ล", "buyer_tax_id": VALID_TAX, "buyer_branch_no": "00005"}
+            self.assertEqual(sales_entry._customer_key(dict(payload), COMPANY), (None, None))
+            supplier = {"supplier_name": "ร้านเดิม", "supplier_tax_id": VALID_TAX, "supplier_branch_type": "branch",
+                        "supplier_branch_no": "00005"}
+            self.assertEqual(purchase_entry._supplier_key(dict(supplier), COMPANY), (None, None))
+            match.assert_not_called()
+            self.claim.assert_not_called()  # 账套里同税号 + 分店唯一的那条也不认领

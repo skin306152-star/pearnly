@@ -1142,6 +1142,40 @@ class LineItems(Base):
         self.assertEqual(self.replies[-1], [{"card": "LI-1"}])  # 问完才出卡，卡在最后
         self.assertFalse(line_questions.line_ask.asking(self.sessions["U1"]["payload"]))
 
+    def test_the_supplier_code_is_asked_before_the_lines_then_the_rest(self):
+        """12-14 用户：同税号几个供应商档时的「供应商编号」是这张票的主档，识别完先问它（同 CC 卡顺序），再问物料，最后其余；
+        答过的不再问。"""
+        self.add("LI-1", [self.row(True, product="P1"), self.row()], warehouse="WH-1")
+        party = {"kind": "party", "subject": "purchase|0105550000001|grp:-", "label": "Acme",
+                 "options": [{"code": "S001", "name": "Acme"}, {"code": "S002", "name": "Acme"}]}
+        self.judge.docs["I:LI-1"] = [{**VAT, "subject": "LI-1|freight"}, party]
+        first, = self.begin("LI-1")
+        # 第一题：供应商编号（替身翻译原样回键时标题退为对方名称，`line_ask._snapshot`）
+        self.assertEqual(first["text"].splitlines(), ["Acme · LI-1", "Acme"])
+        self.assertEqual(self.labels(first), ["S001 · Acme", "S002 · Acme", "Cancel"])  # 不预选
+        self.press(first, 1)
+        self.assertIn("a=erp_item", json.dumps(self.replies[-1]))  # 再问物料
+        self.tap("a=erp_item&v=all_new&n=LI-1")
+        question, = self.replies[-1]
+        self.assertEqual(question["text"].splitlines(), ["Acme · LI-1", "Freight"])  # 最后其余，供应商编号不再问
+        self.press(question, 0)
+        self.assertEqual([answer[0]["value"] for _company, _docs, answer in self.judge.records], ["S002", "expense"])
+        self.assertEqual(self.replies[-1], [{"card": "LI-1"}])
+        self.assertNotIn(line_questions.HEAD, self.sessions["U1"]["payload"])
+
+    def test_a_failing_head_still_asks_the_lines_then_sends_the_card_logging_once(self):
+        """开头那段（账套组 + 对方档）判定出错：物料照问，之后不再判定、照出卡；日志只记一次。"""
+        self.add("LI-1", [self.row(True, product="P1"), self.row()], warehouse="WH-1")
+        self.judge.docs["I:LI-1"] = [{**VAT, "subject": "LI-1|freight"}]
+        with patch.object(self.judge, "card", side_effect=RuntimeError("boom")), \
+                patch.object(line_questions.frappe, "log_error") as log:
+            self.begin("LI-1")
+            self.tap("a=erp_item&v=all_new&n=LI-1")
+        self.assertEqual(self.replies[-1], [{"card": "LI-1"}])
+        failed = [c for c in log.call_args_list if c.kwargs.get("title") == "ERP LINE precheck question failed"]
+        self.assertEqual(len(failed), 1)
+        self.assertNotIn(line_questions.HEAD, self.sessions["U1"]["payload"])
+
     def test_mr_erp_items_are_asked_in_line_before_the_card(self):
         """11-19：MR.ERP 公司导入前要人定的（导入菜单）同样出卡前在 LINE 里问完。"""
         self.add("LI-1", [self.row(True, product="P1")], warehouse="WH-1")
@@ -2913,8 +2947,8 @@ class Web(Base):
     def test_submit_posts_once_with_the_card_company_and_file_and_no_line_reply(self):
         seen = {}
 
-        def post(payload, *, request_id, finalize, allow_duplicate):
-            seen.update(payload=payload, request_id=request_id, allow_duplicate=allow_duplicate)
+        def post(payload, *, request_id, finalize, allow_duplicate, pick_party=False):
+            seen.update(payload=payload, request_id=request_id, allow_duplicate=allow_duplicate, pick_party=pick_party)
             finalize({"name": "PD-1"})
             return {"name": "PD-1"}
 
@@ -2923,6 +2957,7 @@ class Web(Base):
                                         "attachments": [{"file": "EXTRA", "kind": "payment_proof"}]})
         self.assertEqual(result, {"name": "PD-1"})
         self.assertEqual((seen["request_id"], seen["allow_duplicate"]), ("line-intake:LI-1", True))
+        self.assertFalse(seen["pick_party"])  # 卡片「保存」也走这里：不要求网页式必选（同税号几个档在 LINE 里按记号问）
         self.assertEqual((seen["payload"]["company"], seen["payload"]["source"], seen["payload"]["doc_no"]),
                          ("CO-1", "line", "INV-9"))
         self.assertEqual([row["file"] for row in seen["payload"]["attachments"]], ["FILE-1", "EXTRA"])
@@ -2957,7 +2992,7 @@ class CardSave(Web):
         self.preflight = self.enterContext(patch("pearnly_erp_portal.express.api.preflight", return_value={"needed": []}))
         self.seen = {}
 
-        def post(payload, *, request_id, finalize, allow_duplicate):
+        def post(payload, *, request_id, finalize, allow_duplicate, pick_party=False):
             self.seen.update(payload=payload, request_id=request_id)
             finalize({"name": "PD-1"})
             return {"name": "PD-1", "status": "submitted", "system_no": "PE-0001"}

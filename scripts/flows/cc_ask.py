@@ -35,7 +35,8 @@ def prepare(lab, manifest):
     # `pool.put_facts`），「其他」才搜得到东西；5300 是造单时记住的费用科目，要在表里
     out = lab.python(site, CLEANUP + BASE + f"""
 chart = [{{"code": "5300", "name": "Freight"}}, {{"code": "5310", "name": "Postage"}}, {{"code": "5320", "name": "Office supplies"}}]
-pool.put_facts(frappe.get_doc("Cowork ERP Connection", conn["name"]), "flowop", {{"reported_accounts": chart}},
+pool.put_facts(frappe.get_doc("Cowork ERP Connection", conn["name"]), "flowop",
+               {{"reported_accounts": chart, "reported_customers": [], "reported_suppliers": []}},  # 对方资料同真 CC 一起交回（12-15）
                device="lab", routine=False, now=frappe.utils.now_datetime())
 frappe.db.commit()
 name = recognized({ref!r})

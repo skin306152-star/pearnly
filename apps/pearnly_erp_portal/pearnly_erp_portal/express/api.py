@@ -377,7 +377,9 @@ def answer(doctype, name, answers):
         if item["kind"] == pos_day.VAT_REGISTERED:
             companies.set_vat_registered(row.company, value)  # 公司属性，记在公司上（收银小票按它拆税额），不进 Express 选择
             continue
-        choices.remember(row.company, item["kind"], item["subject"], value, options[value] or item.get("label") or "")
+        # 同税号几个对方档：记在这张单自己的键上（12-14 每批必选，不进公司记忆）
+        choices.remember(row.company, item["kind"], item.get("record_subject") or item["subject"], value,
+                         options[value] or item.get("label") or "")
     if blocked:
         jobs.cancel(job["job"], "replaced")  # 拦下的那件没写进去（整笔回滚）：撤掉，按选的对方档重新准备一件
         push._set(doctype, name, {"ledger_state": contracts.QUEUED, "ledger_job": None})

@@ -128,5 +128,9 @@ def marks(result) -> dict:
     total = money((result.get("printed") or {}).get("total"))
     printed = float(total) if total is not None else None
     review = [str(code) for code in result.get("review") or []]
+    marks = result.get("party_marks") if isinstance(result.get("party_marks"), dict) else {}
+    marks = {key: str(marks[key]).strip()[:80] for key in ("customer_no", "branch_text") if str(marks.get(key) or "").strip()}
+    # 票面对方记号（客户编号 / 分店原文，12-14）：写账时同税号几个 Express 档按它问、记（`express.push.party_of`）
     return {"printed_total": printed,
-            "ocr_review": json.dumps({"codes": review, "total": printed}, ensure_ascii=False, separators=(",", ":"))}
+            "ocr_review": json.dumps({"codes": review, "total": printed, **({"party": marks} if marks else {})},
+                                     ensure_ascii=False, separators=(",", ":"))}

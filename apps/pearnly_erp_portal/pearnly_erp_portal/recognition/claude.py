@@ -48,6 +48,12 @@ def to_raw(read, doc, label, own_tax=None, own_name=None):
            "printed": printed, "lines": _lines(doc, purchase), "is_document": True,
            # 票种换成全平台码（与 Cowork 的 Claude 路线同一张对照）：ERP 按它定抵不抵进项
            "document_type": claude_kinds.document_type(read.get("doc_kind"), doc, own_tax)}
+    marks = {"customer_no": "" if purchase else doc.get("buyer_customer_no"),
+             "branch_text": doc.get("seller_branch_text" if purchase else "buyer_branch_text")}
+    marks = {key: str(value).strip()[:80] for key, value in marks.items() if str(value or "").strip()}
+    if marks:
+        # 票面对方记号（客户编号 / 分店原文，12-14）：同税号几个 Express 档时写账按它问、记（`express_rules.push.choices`）
+        raw["party_marks"] = marks
     vat = printed["vat"]
     has_vat = bool(vat and vat not in ("0", "0.00")) or doc.get("price_mode") == "inclusive"
     if purchase:

@@ -95,14 +95,16 @@ export function folderSummary(folders: ReadonlyArray<Pick<CompanyFolder, "state"
 
 /** 记住的选择分小节：Express、公司规则与按公司记的口径（入账方式、现用账套）按类别，其余按来源（vat 预设叫「增值税核对」，
  *  免得与简易税票那一类混；Express 历史定下的入账方式单列「入账方式历史」）。 */
-export function choiceSection(choice: Pick<Choice, "source" | "kind">): string {
+export function choiceSection(choice: Pick<Choice, "source" | "kind" | "direction">): string {
+  // 对方档按方向分两类：客户编号 / 供应商编号（同 Express 的栏名，12-14 用户同意）
+  if (choice.source === "express" && choice.kind === "party" && choice.direction) return `party_${choice.direction === "sales" ? "sales" : "purchase"}`;
   if (choice.source === "express" || choice.source === "rule" || choice.source === "policy" || choice.source === "mrerp") return choice.kind;
   if (choice.source === "vat") return "vatCheck";
   if (choice.source === "history" && choice.kind === "posting") return "posting_history";
   return choice.source;
 }
 
-const SECTION_ORDER = ["party", "account", "payment", "vat", "posting", "group", "item", "department", "location", "receipt", "current_book", "pos", "income",
+const SECTION_ORDER = ["party_sales", "party_purchase", "party", "account", "payment", "vat", "posting", "group", "item", "department", "location", "receipt", "current_book", "pos", "income",
   "vatCheck", "history", "posting_history", "mrerp_menu", "mrerp_default", "operator_form", "stock_group"];
 
 // ---------------------------------------------------------------- 卡片外框

@@ -110,19 +110,25 @@ def _buyer_identity(payload):
     return tax, branch, "branch" if branch and branch != "00000" else "hq"
 
 
-def _customer_key(payload, company=None, *, claim=True):
+def _customer_key(payload, company=None, *, claim=True, pick=False):
     """这张单提交时挂哪份客户档 → ``(档名, 账套那条的字段)``：表单选的 > 按税号认（ERP 里的、ERP 先前建过没挂码的、本单账套里同税号
     唯一的那条）> 按名称认。``claim=False`` 只查（提交前的写账判定，:func:`submitted_customer`）：账套那条不认领、回它的字段；
     名称认出几条不报错、回空（提交时照样报）。"""
     from pearnly_erp_portal.express import book_match
-    from pearnly_erp_portal.masters.selection import match_party, unlinked_party
+    from pearnly_erp_portal.masters.selection import match_party, require_pick, several_by_tax, unlinked_party
 
     key = payload.get("customer")
     name = str(payload.get("buyer_name") or "").strip()
     # 先按税号认客户，认不出才按名称，新建时一并记下
     tax, branch, branch_type = _buyer_identity(payload)
     booked = None
-    if not key and tax:
+    if pick and not key:
+        require_pick("customer", tax, name, company)
+    several = bool(tax) and several_by_tax("customer", tax, company=company)
+    if not key and several:
+        # 同税号几个档（12-14 用户：每批必选、不预选）：分店号恰好对上一条也不挂它；用不挂码的本地档，写账时按票面记号问
+        key = unlinked_party("customer", tax, branch_type=branch_type, branch_no=branch)
+    elif not key and tax:
         key = (match_party("customer", name, tax_id=tax, branch_type=branch_type, branch_no=branch, company=company,
                            ambiguous="none")
                or unlinked_party("customer", tax, branch_type=branch_type, branch_no=branch))
@@ -133,7 +139,8 @@ def _customer_key(payload, company=None, *, claim=True):
         elif not key:
             found = book_match.party_values("customer", company, tax, ledger_branch, payload.get("doc_date"))
             booked = found[1] if found else None
-    if not key and not booked:
+    if not key and not booked and not several:
+        # 同税号几个档分不出时不按名称认（连锁各送货点档名常一样，12-14）：建 / 用不挂码的本地档，写账时按票面记号问挂哪个
         key = match_party("customer", name, company=company, **({} if claim else {"ambiguous": "none"}))
     return key, booked
 
@@ -166,10 +173,10 @@ def submitted_customer(payload, company=None):
     return frappe._dict({field: row.get(field) for field in CUSTOMER_PARTY_FIELDS})
 
 
-def _buyer(payload, company=None, started=None):
+def _buyer(payload, company=None, started=None, pick=False):
     name = str(payload.get("buyer_name") or "").strip()
     tax, branch, branch_type = _buyer_identity(payload)
-    key = _customer_key(payload, company)[0]
+    key = _customer_key(payload, company, pick=pick)[0]
     if key:
         if not frappe.db.exists("ERP Customer", key):
             frappe.throw(_("Customer not found. Please select the customer again."))
@@ -204,8 +211,9 @@ def _buyer(payload, company=None, started=None):
 # ── 提交 ────────────────────────────────────────────────────────────────────
 
 
-def post(payload, *, request_id, name=None, finalize=None, allow_duplicate=False, fresh=False):
-    """`allow_duplicate` is server-only (LINE intake records duplicates, user 2026-09-25)."""
+def post(payload, *, request_id, name=None, finalize=None, allow_duplicate=False, fresh=False, pick_party=False):
+    """`allow_duplicate` is server-only (LINE intake records duplicates, user 2026-09-25). ``pick_party``：网页表单提交，
+    同税号几个客户档时必须在客户栏选一个（`masters.selection.require_pick`）。"""
     guard.require("sales.write")
     if not isinstance(payload, dict) or not request_id or len(str(request_id)) > 140:
         frappe.throw(_("Invalid value"))
@@ -229,9 +237,12 @@ def post(payload, *, request_id, name=None, finalize=None, allow_duplicate=False
                 if existing.request_hash != fingerprint:
                     frappe.throw(_("Request ID already exists"))
                 return {"name": existing.name, "status": existing.status, "duplicate": True}
-            result = _post(payload, request_id, fingerprint, name, allow_duplicate)
+            result = _post(payload, request_id, fingerprint, name, allow_duplicate, pick_party)
             if finalize:
                 finalize(result)
+            if pick_party:
+                # 人在栏里选的档：几个档时记成这张票的答案（写账规则不认单上挂的码，12-14）
+                express_push.remember_picked_party(DOCTYPE, result["name"])
             express_push.queue(DOCTYPE, result["name"])  # 接了 Express 的站点：提交后交给事务所的账本
             frappe.db.commit()
             return result
@@ -240,7 +251,7 @@ def post(payload, *, request_id, name=None, finalize=None, allow_duplicate=False
             raise
 
 
-def _post(payload, request_id, fingerprint, name, allow_duplicate=False):
+def _post(payload, request_id, fingerprint, name, allow_duplicate=False, pick_party=False):
     kind = payload.get("doc_kind") or contracts.RECEIPT
     if kind not in contracts.DOC_KINDS:
         frappe.throw(_("Invalid value"))
@@ -267,7 +278,7 @@ def _post(payload, request_id, fingerprint, name, allow_duplicate=False):
         if any(key != name for key in duplicates):
             frappe.throw(_("Document already exists"))
     # 单据开始时刻（草稿按建草稿，`push.started`）：随单建的客户归不归这家公司按它
-    customer, buyer_name = _buyer(payload, company, express_push.started(DOCTYPE, name) if name else None)
+    customer, buyer_name = _buyer(payload, company, express_push.started(DOCTYPE, name) if name else None, pick_party)
     # 仓库按行（11-19，同 Express 原生 IV / HS 明细行选仓）：行上的仓为准；单头给的仓只作没写仓那几行的默认
     place = positions.header(payload.get("warehouse"), company=company)
     party_tax = _party_tax(customer, payload)

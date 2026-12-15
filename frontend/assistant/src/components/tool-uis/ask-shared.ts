@@ -209,7 +209,8 @@ export function kindName(item: { kind: string; subject?: string; group?: string 
   if (item.kind === "account") return op.precheck.kind[ACCOUNT_KIND[item.group ?? ""] ?? "expense"] ?? op.kind.other!;
   if (item.kind === "party") {
     const side = String(item.subject ?? "").split("|")[0];
-    return side === "sales" ? op.precheck.kind.customer! : side === "purchase" ? op.precheck.kind.supplier! : op.kind.party!;
+    // 题目用 Express 的栏名「客户编号 / 供应商编号」（同引导卡 `guide.q.customer` / `guide.q.supplier`，12-14 用户认可）
+    return side === "sales" ? op.precheck.kind.customer_code! : side === "purchase" ? op.precheck.kind.supplier_code! : op.kind.party!;
   }
   return op.precheck.kind[item.kind] ?? op.kind.other!;
 }

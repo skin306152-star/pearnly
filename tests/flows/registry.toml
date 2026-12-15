@@ -2158,6 +2158,21 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.intake.submit-wait-masters"
+title = "Cowork 录入编辑页「提交」推向对方资料读不到的账套：第一下原生提示、不建记录；读回后同一按钮再点推出去，只有一条推送记录、票面不变（12-15 重试闭环）"
+module = "scripts/flows/cowork_intake_submit_wait_masters.py"
+product = "cowork"
+start = "/desk/pearnly-intake"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/connections/account_masters.py",
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/intake-upload.js",
+  "apps/pearnly_cowork/pearnly_cowork/push/application/*.py",
+]
+
+[[flow]]
 id = "cowork.cc.record-reply"
 title = "Cowork CC 直写：说一句建写入计划后输入框上方出「写入」，点了照常发出，CC 按计划开始后「写入」消失（一句话下令，写入计划 + 快捷回复 11-11）"
 module = "scripts/flows/cc_record_reply.py"
@@ -2797,6 +2812,54 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.party-queue.single"
+title = "Cowork 离线排队 → 上线读回一个对方档 → 领到写成（12-15 主会话定 A：对方没读到时照旧排队、领单时再判）"
+module = "scripts/flows/cowork_party_queue_single.py"
+product = "cowork"
+start = "/desk"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/push/native/service.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/application/service.py",
+  "apps/pearnly_cowork/pearnly_cowork/connections/account_masters.py",
+  "apps/pearnly_cowork/pearnly_cowork/companion/transport.py",
+]
+
+[[flow]]
+id = "cowork.party-queue.several"
+title = "Cowork 离线排队 → 上线读回同税号两个档 → 转人工要人选、不写；再推出「供应商编号」题（12-15）"
+module = "scripts/flows/cowork_party_queue_several.py"
+product = "cowork"
+start = "/desk"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/push/native/service.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/application/service.py",
+  "apps/pearnly_cowork/pearnly_cowork/connections/account_masters.py",
+  "apps/pearnly_cowork/pearnly_cowork/companion/transport.py",
+]
+
+[[flow]]
+id = "cowork.party-queue.unreadable"
+title = "Cowork 离线排队 → 上线读主档失败 → 不一直排队，转人工「读不到」（12-15）"
+module = "scripts/flows/cowork_party_queue_unreadable.py"
+product = "cowork"
+start = "/desk"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/push/native/service.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/application/service.py",
+  "apps/pearnly_cowork/pearnly_cowork/connections/account_masters.py",
+  "apps/pearnly_cowork/pearnly_cowork/companion/transport.py",
+]
+
+[[flow]]
 id = "cowork.writer-at-claim"
 title = "Cowork 领单时判写账人（11-17 定稿，同 ERP）：两台电脑同时抢同一张只领到一次、只开一次写入；本人与同事同时来领时本人的领到"
 module = "scripts/flows/cowork_writer_at_claim.py"
@@ -3266,6 +3329,22 @@ covers = [
   "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
   "frontend/assistant/src/lib/guide-act.ts",
   "frontend/assistant/src/components/tool-uis/guide-drafts.ts",
+]
+
+[[flow]]
+id = "cowork.cc.guide.wait-parties"
+title = "Cowork 版 CC 销售引导：账套有科目表、客户 / 供应商没读到（换所选账套后）时当场请电脑按账套读、复核卡列等待原因；读回两个同税号客户档后卡片自己转出「客户编号」题（12-15 复现）"
+module = "scripts/flows/cowork_cc_guide_wait_parties.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/connections/account_masters.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/application/service.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "frontend/assistant/src/components/tool-uis/guide-review.tsx",
 ]
 
 [[flow]]

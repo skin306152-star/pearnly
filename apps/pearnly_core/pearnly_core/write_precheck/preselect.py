@@ -101,6 +101,9 @@ def party(options: Iterable[Mapping[str, Any]], counts: Optional[Mapping[str, An
     if not rows:
         return NEW
     codes = [_code(row) for row in rows]
+    if len(codes) >= 2:
+        # 几个档里挑一个：不预选、不推荐（12-14 用户：分店是主档信息，同税号几个档每批必选；「用得最多」「同分店」都是替人挑）
+        return ""
     used = most_used(counts, codes)
     if used:
         return used
@@ -216,7 +219,9 @@ def service_vat_history(subject: Any, config: Optional[Mapping[str, Any]]) -> st
 
 def _party(item, data):
     rows = [row for row in item.get("options") or () if _code(row) and _code(row) != NEW]
-    if "|name:" in str(item.get("subject") or ""):
+    if "|name:" in str(item.get("subject") or "") or item.get("similar"):
+        # ``similar``：票上有税号、账套里没有这个税号的档，候选只是名称相近的（`choices.same_entity_possible`）：同上不推荐，
+        # 不按分店当成「税号和分店都对得上」（12-14 真机 P8）
         # 票上没有税号、按名称相近问的（疑似重复，`choices.suspected_duplicates`）：是不是同一家只有人判得了，不推荐（原来按分店都是
         # 总店「对得上」，依据写成「税号和分店都对得上」，12-05 真机 R9N-1205-07）
         return "", "", ""

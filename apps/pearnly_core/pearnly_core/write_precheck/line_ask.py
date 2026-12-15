@@ -40,6 +40,8 @@ from pearnly_core.write_precheck import guide
 KEY = "precheck_ask"             # 产品 LINE 会话载荷里的键
 ACTION = "precheck"              # postback ``a=``
 MAX_CHOICES = 12                 # 快捷回复最多 13 个：选项 12 个 + 「取消」
+HEAD_KINDS = ("party", "new_party")  # ``enqueue(head=True)`` 先问的：账套组（:data:`c.BOOK`）+ 对方档与新建对方（12-14）
+CANDIDATES = "candidates"        # 搜索只在这一题自己的候选里（同税号几个对方档放不下按钮时，12-14），不走服务端
 LIST_MAX = c.SMALL_LIST          # 正文编号列表最多列几个（超过的题 guide 不给选项、只给搜索）
 DATA_MAX = 300                   # LINE postback data 上限（字节）
 TEXT_MAX = 100                   # 打字搜索最多取几个字（同 ``api.search``）
@@ -67,10 +69,11 @@ def _outcome(state: Dict[str, Any], messages=(), finished=(), cancelled=(), stat
 
 def _summary(batch: Mapping[str, Any]) -> Dict[str, Any]:
     """交回产品的一批：``{id, ref, company, doc_ids, answers, left, waiting?}``；``answers`` 每项 ``{key, kind, title, label, value,
-    value_label}``（卡上显示答过的结果用）；``waiting``：最后一次判定里在等电脑读主档的等待事实（见模块说明）。"""
+    value_label}``（卡上显示答过的结果用）；``waiting``：最后一次判定里在等电脑读主档的等待事实（见模块说明）；``head``：这是开头那段
+    （:func:`enqueue` 的 ``head``），产品接着问自己的追问、再整份判定。"""
     return {"id": batch["id"], "ref": batch.get("ref"), "company": batch["company"], "doc_ids": list(batch["doc_ids"]),
             "answers": list(batch.get("answers") or ()), "left": list(batch.get("left") or ()),
-            **({"waiting": list(batch["reading"])} if batch.get("reading") else {})}
+            **({"waiting": list(batch["reading"])} if batch.get("reading") else {}), **({"head": True} if batch.get("head") else {})}
 
 
 def _reading(card: Mapping[str, Any]) -> List[Dict[str, Any]]:
@@ -164,6 +167,9 @@ def _snapshot(question: Mapping[str, Any], item: Mapping[str, Any], backend) -> 
     entries = _entries(question, item)
 
     def label_of(option: Mapping[str, Any]) -> str:
+        if question.get("kind") == "party" and _coded(option):
+            # 对方档照 Express 里看到的「代码 · 名称」（12-14：同税号几个档名称常一样）；放不下按钮时照下面的编号列表
+            return f"{option['code']} · {option['name']}"
         return str(option.get("name") or _say(backend, option.get("label_key") or "") or option.get("code") or "")
 
     options = [{"code": str(option.get("code") or ""), "label": label_of(option),
@@ -177,6 +183,12 @@ def _snapshot(question: Mapping[str, Any], item: Mapping[str, Any], backend) -> 
         options.insert(0, {"code": preselected, "label": label_of(shown)})
     title = _say(backend, question.get("title_key") or "", params) or str(params.get("label") or "")
     label = str(params.get("label") or "")
+    if question.get("kind") == "party" and len(options) > MAX_CHOICES and not question.get("search"):
+        # 同税号几个对方档、按钮放不下（12-14 用户：不跳网页，在 LINE 里打关键词）：不列按钮，打的字只在这几个候选里匹配
+        return {"key": question["key"], "kind": "party", "title": title, "label": "" if label == title else label,
+                "docs": list(question.get("docs") or ()), "search": CANDIDATES, "free": False, "options": [],
+                "pool": [{"code": str(option.get("code") or ""), "label": str(option.get("name") or label_of(option))}
+                         for option in question.get("options") or ()]}
     return {"key": question["key"], "kind": question.get("kind") or "", "title": title,
             "label": "" if label == title else label, "docs": list(question.get("docs") or ()),
             "search": str(question.get("search") or ""), "free": bool(question.get("free")), "options": options[:LIST_MAX]}
@@ -187,10 +199,13 @@ def _next(card: Mapping[str, Any], batch: Dict[str, Any], backend) -> Optional[D
     built = guide.build(card)
     items = {item["key"]: item for item in c.items_of(card)}
     answered = [{"key": row["key"], "value": row["value"]} for row in batch.get("answers") or ()]
-    done = {row["key"] for row in answered}
+    done = {row["key"] for row in answered} | set(batch.get("asked") or ())
+    head = batch.get("head")
     for question in built["questions"]:
         if question["key"] in done or question["key"] in batch["left"]:
             continue
+        if head and question.get("group") != c.BOOK and question.get("kind") not in HEAD_KINDS:
+            continue  # 只问开头这段（账套组 + 对方档，同 CC 卡的顺序，12-14）：其余留给产品自己的追问之后的整份判定
         if not c.applies(question, items, answered):
             continue
         if not askable(question, items.get(question["key"]) or {}):
@@ -276,12 +291,13 @@ def _results(batch: Dict[str, Any], rows: List[Dict[str, str]], more: bool, back
 # ── 一批的开始与结束 ──────────────────────────────────────────────────────────
 
 
-def _batch(company, doc_ids, ref, heading, backend) -> Dict[str, Any]:
+def _batch(company, doc_ids, ref, heading, backend, head=False, asked=()) -> Dict[str, Any]:
     ids = list(dict.fromkeys(str(doc_id) for doc_id in doc_ids or () if doc_id))
     if not ids or len(ids) > 200:
         raise ValueError("doc_ids")
     return {"id": backend.token(), "company": str(company or ""), "doc_ids": ids, "ref": ref, "heading": str(heading or ""),
-            "answers": [], "left": [], "seq": 0}
+            "answers": [], "left": [], "seq": 0, **({"head": True} if head else {}),
+            **({"asked": [str(key) for key in asked]} if asked else {})}
 
 
 def _first(batch: Dict[str, Any], user, backend) -> Optional[Dict[str, Any]]:
@@ -309,15 +325,18 @@ def _advance(state: Dict[str, Any], user, backend, finished: List, cancelled: Li
 
 
 def enqueue(payload: Dict[str, Any], company: str, doc_ids, ref: Any = None, heading: str = "", user=None,
-            backend=None) -> Dict[str, Any]:
+            backend=None, head=False, asked=()) -> Dict[str, Any]:
     """识别完一张票交进来：``doc_ids`` 是产品判定认的单号，``ref`` 原样带回（产品认是哪张票），``heading`` 每题开头那行（对方 · 单号）。
+    ``head``：只问开头这段——账套组与对方档（同 CC 卡的顺序：账套 → 采购 / 销售组第一题对方档）；产品识别完先问它、再问自己的
+    存货 / 物料追问，最后整份判定（12-14 用户：对方档是这张票的主档，排在存货之前）。``asked``：这几张票在前一段已答的题的键，
+    整份判定时不再问（同一批里靠本批已答跳过，分两段问时要带过来）。
 
     没题：回 ``finished``（这一张直接出卡）；没在问别的：回第一题（``asking``）；正在问别的：排在后面（``queued``），轮到时再按那时的
     判定出题（前一张记住的答案可能让它不用再问）。"""
     backend = backend or _default()
     user = user or backend.user()
     state = _state(payload)
-    batch = _batch(company, doc_ids, ref, heading, backend)
+    batch = _batch(company, doc_ids, ref, heading, backend, head, asked)
     question = _first(batch, user, backend)
     if question is None:
         return _outcome(state, finished=[_summary(batch)])
@@ -415,7 +434,15 @@ def text(payload: Dict[str, Any], message: str, user=None, backend=None) -> Opti
         return _choose(state, int(wanted) - 1, user, backend)
     if question.get("free") and wanted:  # 可自己填的题：打的字原样作答（同 CC 引导卡「其他」）
         return _answer(state, wanted[:c.VALUE_MAX], wanted[:c.VALUE_MAX], user, backend)
-    if question["search"] and wanted:
+    if question["search"] == CANDIDATES and wanted:
+        folded = wanted.casefold()
+        rows = [{"code": row["code"], "name": row["label"]} for row in question.get("pool") or ()
+                if folded in row["code"].casefold() or folded in row["label"].casefold()]
+        if len(rows) == 1:  # 唯一对上就选上
+            return _answer(state, rows[0]["code"], rows[0]["name"], user, backend)
+        if rows:
+            return _outcome(state, [_results(batch, rows[:MAX_CHOICES], len(rows) > MAX_CHOICES, backend)])
+    elif question["search"] and wanted:
         doc_id = (question["docs"] or batch["doc_ids"])[0]
         found = backend.search(batch["company"], doc_id, question["search"], wanted, 0, MAX_CHOICES)
         rows = [row for row in found.get("options") or () if row.get("code")][:MAX_CHOICES]
@@ -431,5 +458,5 @@ def _default():
     return line_backend.BACKEND
 
 
-__all__ = ["ACTION", "ASKING", "DATA_MAX", "IDLE", "KEY", "MAX_CHOICES", "QUEUED", "STALE", "askable", "asking", "enqueue", "is_step",
+__all__ = ["ACTION", "ASKING", "HEAD_KINDS", "DATA_MAX", "IDLE", "KEY", "MAX_CHOICES", "QUEUED", "STALE", "askable", "asking", "enqueue", "is_step",
            "number", "pending", "postback", "stop", "text"]

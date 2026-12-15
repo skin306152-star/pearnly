@@ -223,8 +223,11 @@ def prepare(history, connection, request_key, expected_history_version, expected
                                        siblings=lambda: _same_company(loaded, target.account_set),
                                        account_row=lambda: _account_row(loaded, target),
                                        since=getattr(doc, "creation", None), refused=_refused(doc)))
+    deferred = []
     if decision["needed"]:
         masters = connections.ensure_account_masters(loaded.doc.name, target.account_set)
+        # 电脑离线、对方资料没读到：对方这一项不在这里等，照旧排队，电脑上线来领时按读回的主档再判（`defer_unread`）
+        deferred = defer_unread(decision["needed"], masters)
         wait = masters_wait(masters, decision["needed"])
         if wait:
             # 要选的科目没有可选值（科目表还没读到）：不留一条「待人选」却没得选的记录，说清楚、读到后再推。
@@ -232,6 +235,7 @@ def prepare(history, connection, request_key, expected_history_version, expected
             if masters.get("requested"):
                 frappe.db.commit()
             frappe.throw(wait["message"])
+    if decision["needed"]:
         # 拿不准的项（对方档 / 存货 / 费用科目 / 付款 / 抵进项 / 部门）还没人选：不发小助手，停在这里等人选一次。
         # 费用科目带上建议（只看存着的历史，这里不请电脑读、不提交）
         _suggest(decision["needed"], loaded.doc.name, target.account_set, fields, selected['config'])
@@ -278,6 +282,9 @@ def prepare(history, connection, request_key, expected_history_version, expected
         frozen["company_rules"] = [dict(item) for item in decision["company_rules"]]
     # 推后核对拿票面的对方税号 / 分店比实际挂到的对方档（数字会计员第 3 期第 6 条，`ack` 里比）
     frozen["party_face"] = written_check.face(direction, fields)
+    if deferred:
+        # 对方资料没读到时排的队（12-15 主会话定 A）：电脑来领时先核这几个对方（`native.service.party_gate`）
+        frozen[PARTY_UNREAD] = deferred
     if automation:
         subjects = automation_rules.subjects(direction, fields, pos=isinstance(payload.get("pos"), dict))
         account_row = _account_row(loaded, target)
@@ -502,6 +509,7 @@ def _decisions(connection, account_set, flat, fields, direction, posting_kind, c
         borrow=lambda remembered, receipts: _borrow_receipts(remembered, connection, siblings, receipts, config),
         settle=lambda needed: _settled_account(needed, connection, account_set, fields, config, fixed))
     applied = decision["applied"]
+    _forget_several(connection, account_set, fields, direction, config, company)
     if refused in choice_rules.PARTY_REFUSALS:
         # 上次 CC 桌面版以对方档拒写（疑似重复 / 分店认不准）：这一轮没问对方档就补出这一题，人当场选已有档或确认新建（12-05）
         question = choice_rules.refused_party_question(fields, direction, config, applied, decision["needed"])
@@ -520,6 +528,23 @@ def _decisions(connection, account_set, flat, fields, direction, posting_kind, c
         # 复核页这一行人选的仓：按这一行（同存货对照的键）记下，同一家同一样东西下回照它；整笔回滚的「只看」不落
         choice_store.record(connection, account_set, choice_rules.LOCATION, subject, picked["value"], picked["label"])
     return decision
+
+
+def _forget_several(connection, account_set, fields, direction, config, company) -> None:
+    """这张票的对方在这份账套同税号有几个档（`choices.several_party_rows`）：这份账套的旧对方档记忆与这家公司适用的旧对方档规则
+    同一事务删掉（12-14 用户：新的压住旧的，旧的直接删；判定本来就不用它们）。推送准备整笔回滚的「只看」里删了也一起回滚，
+    主档读回与迁移补丁另会删。push 域不导入 companies：规则经钩子删。"""
+    side = "buyer" if direction == "sales" else "seller"
+    if len(choice_rules.several_party_rows(config, direction, fields.get(f"{side}_tax"))) < 2:
+        return
+    try:
+        choice_store.forget_several(connection, account_set, config)
+        if company and company.get("company"):
+            for path in frappe.get_hooks("cowork_push_company_rules_several") or []:
+                frappe.get_attr(path)(company["company"], company.get("branch") or "", config, connection, account_set)
+    except Exception:  # noqa: BLE001 — 删旧记录失败不挡这一张（判定本来就不用它们），主档读回、迁移补丁还会删
+        frappe.log_error(title="Cowork several parties cleanup failed", message=frappe.get_traceback()[-1500:])
+        frappe.clear_messages()
 
 
 def _refused(doc) -> str:
@@ -644,6 +669,7 @@ def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None):
     planned = None if decision["needed"] else _planned(doc, loaded, found, posting_kind, decision, today, trial=trial)
     frappe.db.rollback()  # 只是看：记付款方式的那一笔不在这里落
     masters = account_masters(loaded.doc.name, target.account_set)
+    defer_unread(decision["needed"], masters)  # 同 `prepare`：电脑离线时对方这一项不出题、不等，照常能推
     kinds = {item["kind"] for item in decision["needed"]}
     options = {}
     if "item" in kinds:
@@ -669,6 +695,9 @@ def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None):
             item["preselect"] = {"value": value, "source": source, "note": note}
     result = {"needed": decision["needed"], "options": options, "account_set": target.account_set,
               "masters": masters}
+    party = party_field(decision)
+    if party:
+        result["party"] = party  # 复核表单对方那一块的「客户编号 / 供应商编号」一格（12-14）
     if state == "reading":
         result["history"] = state
     wait = masters_wait(masters, decision["needed"])
@@ -800,12 +829,83 @@ def account_masters(connection, account_set):
     return found
 
 
+def party_field(decision) -> dict:
+    """同税号几个对方档时复核表单那一格要的：候选（代码 · 名称）、这张票的答案（空 = 还没选，必填）、并题键与这张票的键；
+    不是这种情形回空（12-14 每批必选，`choices.several_party_question` / ``party_review``）。"""
+    asked = next((item for item in decision.get("needed") or () if item.get("kind") == "party" and item.get("record_subject")),
+                 None)
+    if asked:
+        return {"subject": asked["subject"], "record_subject": asked["record_subject"], "value": "",
+                "options": [{"code": row["code"], "name": row.get("name") or ""} for row in asked.get("options") or ()]}
+    review = decision.get("party_review")
+    if isinstance(review, dict) and review.get("value"):
+        return {"subject": review.get("group") or "", "record_subject": review["subject"], "value": review["value"],
+                "options": list(review.get("options") or ())}
+    return {}
+
+
+def apply_party(histories, connection, account_set_key, subject, value) -> dict:
+    """复核表单选了「客户编号 / 供应商编号」：这一批里同一题（并题键 ``subject``）的每张票都记上这个答案（记在各自的键上，不进
+    账套记忆、不跨批，12-14 同组一次应用）。只认这几张里真属于这一题的；值要在这份账套同税号的档里（或「新建」）。回记了几张。"""
+    from pearnly_core.express_rules.push import choices as choice_rules
+
+    scope.require("intake")
+    names = json.loads(histories) if isinstance(histories, str) else histories
+    if not isinstance(names, list) or not 1 <= len(names) <= 200 or not str(subject or "").strip():
+        frappe.throw(_("connection.config_invalid"))
+    direction = "sales" if str(subject).startswith("sales|") else "purchase"
+    saved = 0
+    for name in names:
+        doc = storage.read(str(name))  # loop-query: 一批最多 200 张，逐张核这张属不属于这一题
+        flat = primary_page_fields(json.loads(doc.pages or "[]"))
+        if choice_rules.party_group_subject(flat, direction) != subject:
+            continue
+        own = choice_rules.party_document_subject(flat, direction)
+        answer = [{"kind": "party", "subject": own, "value": value}]
+        saved += int(save_choices(doc.name, connection, account_set_key, answer).get("saved") or 0)  # loop-query: 同上，一批最多 200 张
+    return {"saved": saved}
+
+
+PARTY_UNREAD = "party_unread"  # 冻结目标里：排队时对方资料还没读到的对方 ``[{direction, tax}]``
+# 只有电脑离线才照旧排队（12-15 主会话：电脑关了就排队）。在读（电脑在线，几秒到几分钟读回）照旧等：网页原地等、CC 卡与 LINE 读回后
+# 自己续上，几个档时当场在那一步问，不推到领单时再转人工
+QUEUE_STATES = ("offline",)
+
+
+def defer_unread(needed, masters) -> list:
+    """对方资料从没读到（对方那一题带 ``unread``），而电脑离线（读不了）：这一题不问、不等，照旧排队
+    （12-15 主会话：电脑关了就排队），电脑来领时按那时读回的主档判——一个档或没有照常写，几个档转人工要人选
+    （`native.service.party_gate`）。就地从 ``needed`` 拿掉这几题，回 ``[{direction, tax}]``；读不到 / 要更新等出不了结果的照旧等。"""
+    masters = masters or {}
+    state = masters.get("party_state") or masters.get("state") or "ready"
+    unread = [item for item in needed or () if item.get("kind") == "party" and item.get("unread")]
+    if not unread or state not in QUEUE_STATES:
+        return []
+    needed[:] = [item for item in needed if not (item.get("kind") == "party" and item.get("unread"))]
+    out = []
+    for item in unread:
+        direction, tax = (str(item.get("subject") or "").split("|") + ["", ""])[:2]
+        entry = {"direction": "sales" if direction == "sales" else "purchase", "tax": tax}
+        if entry not in out:
+            out.append(entry)
+    return out
+
+
 def masters_wait(masters, needed):
-    """要人选的项里有靠科目表的、而这份账套的科目表此刻不能用：回 ``{"state", "message", "error_code"?}``，否则 None。"""
-    state = (masters or {}).get("state") or "ready"
-    if state == "ready" or not any(item.get("kind") in CHART_KINDS for item in needed or []):
+    """要人选的项里有靠科目表的、而这份账套的科目表此刻不能用，或对方资料从未读回（对方档那一题带 ``unread``）：
+    回 ``{"state", "message", "error_code"?}``，否则 None。"""
+    masters = masters or {}
+    state = masters.get("state") or "ready"
+    unread = any(item.get("kind") == "party" and item.get("unread") for item in needed or [])
+    if unread and masters.get("party_state"):
+        # 科目表有、客户 / 供应商没读到（换所选账套后、目录读失败，`account_masters._party_state`）：按对方资料这一块说，已请电脑读
+        state = masters["party_state"]
+    elif unread and state == "ready":
+        # 对方资料从未报上来而主档又算读好了（客户 / 供应商都读到过时不会这样）：只有太旧的 CC 桌面版才这样，请更新
+        state = "update_needed"
+    if state == "ready" or not (unread or any(item.get("kind") in CHART_KINDS for item in needed or [])):
         return None
-    wait = {"state": state, "message": masters_message(masters)}
+    wait = {"state": state, "message": masters_message({**masters, "state": state})}
     if masters.get("error_code"):
         wait["error_code"] = masters["error_code"]
     return wait

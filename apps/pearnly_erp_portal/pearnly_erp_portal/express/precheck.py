@@ -274,11 +274,14 @@ def _item(raw, data, company_row, body, doctype, name="") -> dict:
     if value and value not in {row["code"] for row in rows}:
         value, source, note = "", "", ""
     item = {"kind": kind, "subject": subject, "label": str(raw.get("label") or ""), "value": value, "source": source,
-            "direction": _direction(doctype, body, raw)}
+            "direction": _direction(doctype, body, raw),
+            # 同税号几个对方档（12-14 每批必选）：答案记在这张票自己的键上
+            **({"record_subject": raw["record_subject"]} if raw.get("record_subject") else {})}
     chosen = next((row for row in rows if row["code"] == value), None) if value else None
     if chosen:
         item["value_label"] = chosen.get("name") or ""
-    if kind in SEARCH and len(rows) > SMALL:
+    if kind in SEARCH and len(rows) > SMALL and not raw.get("record_subject"):
+        # 同税号几个对方档的那一题只在这几个候选里选（不走整张对方表搜索，12-14）
         item["search"] = SEARCH[kind]
         return item
     first = [_option(chosen, note)] if chosen else []
@@ -409,6 +412,11 @@ def decided_items(company, result, data, direction="", label="", stored=None) ->
         else:
             item["options"] = [_option(row) for row in rows]
         out.append(item)
+    review = (result or {}).get("party_review")
+    side = direction or (str((review or {}).get("subject") or "").split("|")[0] if isinstance(review, dict) else "")
+    party = choice_rules.party_review_item(review, side, card.REMEMBERED)
+    if party:
+        out.append(party)  # 同税号几个对方档时配到的那一个：看得见、可逐张改（12-14，同 Cowork）
     return out
 
 
@@ -893,7 +901,9 @@ def save(company, found, answers, seen=None) -> int:
             frappe.throw(_("Invalid request"))
         key = (answer.get("kind"), answer.get("subject"))
         item = asked.get(key)
-        if key in seen or answer.get("remember") is False:
+        # 同税号几个对方档：一题答完逐张记在每张票自己的键上（12-14 每批必选），一批里每张都要记，不按题去重
+        own = (key[0], item["record_subject"]) if item and item.get("record_subject") else key
+        if own in seen or answer.get("remember") is False:
             continue
         if item is None:
             # 这一题此刻不再问：已经记成同一个值的（同一批前一张记下了，10-30）照算记下；否则是卡上出了这一题、这里重判却没有
@@ -906,7 +916,7 @@ def save(company, found, answers, seen=None) -> int:
         value = code_rules.choose(answer.get("value"), options)  # 复述时空白变了的编码换回主档原样
         if value not in options:
             frappe.throw(_("Invalid request"))
-        seen.add(key)
+        seen.add(own)
         checked.append((item, value, options[value] or item.get("label") or ""))
     if missed:
         frappe.throw(_("Not saved: {0}").format(", ".join(dict.fromkeys(missed))))
@@ -914,7 +924,7 @@ def save(company, found, answers, seen=None) -> int:
         if item["kind"] == pos_day.VAT_REGISTERED:
             companies.set_vat_registered(company, value)
         else:
-            choices.remember(company, item["kind"], item["subject"], value, label)
+            choices.remember(company, item["kind"], item.get("record_subject") or item["subject"], value, label)
     return len(checked)
 
 

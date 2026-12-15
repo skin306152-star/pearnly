@@ -236,6 +236,7 @@
 					p.trade.require_blank(form, result); // 读不懂的数空着、必须填（主会话 11-19）
 					await form.set_value("supplier", "");
 					await state.party_choice.show();
+					const several = Boolean(result.party_several);
 					state.source = result.source;
 					state.ocr_hash = result.image_sha256;
 					state.ocr_review = result.ocr_review; // 识别标记随提交带上；票面合计（上面已填）此后显示
@@ -249,6 +250,7 @@
 					p.trade.mark_unsettled(form, result); // 识别定不下来的格框出来（改了就去掉）
 					changes(); state.sync_entry();
 					layout.navigate("information");
+					await state.party_choice.require(several, result.supplier_tax_id); // 同税号几个供应商档：供应商栏留空聚焦
 				} catch (error) { globalThis.pearnlyCaught?.(error, "purchase-form");
 					state.ocr_failed = true;
 					// frappe.call already presents server failures in the native message dialog.
@@ -298,6 +300,8 @@
 		if (state.intake) p.trade.mark_unsettled(form, doc); // LINE / CC 收的票在网页打开：识别拿不准的格同样框出来
 		state.ready = true; state.sync_entry();
 		if (editable) changes();
+		// LINE 卡片「编辑」打开、同税号几个对方档还没选（服务端 `intake.open_for_edit` 的 `party_several`）：栏留空聚焦
+		if (editable && doc.party_several) await state.party_choice.require(true, doc.supplier_tax_id);
 		return () => {state.disposed = true; cleanup_entry(); preview.destroy(); layout.destroy(); attachment_list?.destroy();};
 	};
 	u.payment = (doc, reload) => {

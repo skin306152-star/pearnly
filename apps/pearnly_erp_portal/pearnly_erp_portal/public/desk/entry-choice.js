@@ -14,6 +14,8 @@
 			$(control.input_area).toggleClass("pearnly-has-link-actions", available);
 		};
 		let choices = [], listed_for = null, revision = 0, value_revision = 0, sync_revision = 0, applied = "", pending = Promise.resolve();
+		// 同税号几个对方档（12-14）：栏空着时下拉按这个税号列出那几个档（`require`）
+		let hint = "";
 		// Search/focus refreshes must not cancel a valid scan. Only a changed value,
 		// a new scan, an OCR refill or a master refresh supersedes its result.
 		const current = own => own === value_revision && control.$wrapper[0].isConnected;
@@ -95,7 +97,7 @@
 				const own = ++revision, text = control.$input.val();
 				const selected = form.get_value(reference) && text === form.get_value(title);
 				const rows = await p.call("pearnly_erp_portal.masters.selection.api_choices",
-					{kind, context, txt: selected ? "" : text, company: company?.() || undefined});
+					{kind, context, txt: selected || !text ? hint : text, company: company?.() || undefined});
 				if (own !== revision || !control.$wrapper[0].isConnected || !control.$input.is(":focus")) return;
 				listed_for = selected ? "" : text;
 				set_rows(rows); control.awesomplete.evaluate();
@@ -176,6 +178,16 @@
 				applied = form.get_value(title) || "";
 				await control.set_value(applied);
 				update_arrow();
+			},
+			// 同税号几个对方档、没选（识别后 / LINE 卡片「编辑」打开，服务端 `party_several`）：栏留空、原生必填、聚焦，
+			// 下拉列出这个税号的那几个档；提交时服务端同样拒（`masters.selection.require_pick`）
+			async require(on, tax) {
+				hint = on ? String(tax || "") : "";
+				form.set_df_property("entry_choice", "reqd", on ? 1 : 0);
+				if (!on) return;
+				await form.set_values({[reference]: "", [title]: ""});
+				await this.show();
+				control.$input.trigger("focus");
 			},
 		};
 	};

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<!-- 示意（静态拼图，不是实验栈真页面）：Desk 原生 Dialog / Link 字段 / LINE 快捷按钮 / 记住的选择 的样子，示例数据为占位值 -->
+<html lang="zh"><head><meta charset="utf-8"><title>示意：同税号多个对方档</title>
+<style>
+body{font-family:-apple-system,"Segoe UI",Inter,sans-serif;background:#f4f5f6;color:#1f272e;margin:0;padding:24px;font-size:13px}
+.tag{display:inline-block;background:#fff3cd;color:#7a5b00;border-radius:4px;padding:2px 8px;font-size:12px;margin-bottom:8px}
+h2{font-size:14px;margin:28px 0 8px;color:#525252}
+.modal{width:520px;background:#fff;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.15);overflow:hidden}
+.mh{padding:14px 18px;border-bottom:1px solid #ededed;display:flex;justify-content:space-between;font-weight:600;font-size:15px}
+.mb{padding:16px 18px}
+.lbl{font-size:12px;color:#525252;margin-bottom:4px}.req:after{content:" *";color:#e24c4c}
+.ctl{border:1px solid #d1d8dd;border-radius:6px;padding:7px 10px;background:#f4f5f6;min-height:16px}
+.dd{border:1px solid #d1d8dd;border-radius:6px;margin-top:4px;background:#fff;box-shadow:0 4px 12px rgba(0,0,0,.08)}
+.dd div{padding:7px 10px;border-bottom:1px solid #f0f0f0}.dd b{font-weight:600}.dd small{color:#7c7c7c;display:block}
+.help{color:#7c7c7c;font-size:12px;margin-top:6px}
+.mf{padding:12px 18px;border-top:1px solid #ededed;text-align:right}
+.btn{display:inline-block;border-radius:6px;padding:6px 14px;font-weight:600;font-size:13px}
+.pri{background:#171717;color:#fff}.def{background:#f0f0f0}
+.form{width:760px;background:#fff;border-radius:10px;padding:18px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.err{border-color:#e24c4c}
+.line{width:360px;background:#8cabd9;padding:14px;border-radius:10px}
+.bubble{background:#fff;border-radius:14px;padding:10px 12px;margin-bottom:10px;width:250px}
+.qr{display:flex;gap:6px;flex-wrap:wrap}.qr span{background:#fff;border:1px solid #06c755;color:#06c755;border-radius:16px;padding:6px 10px;font-size:12px}
+table{border-collapse:collapse;width:760px;background:#fff}td,th{border-bottom:1px solid #ededed;padding:8px 10px;text-align:left}th{color:#7c7c7c;font-weight:500;font-size:12px}
+</style></head><body>
+<div class="tag">示意 · 静态拼图，非实验栈截图 · 数据为占位值</div>
+
+<h2>① Cowork 录入工作台「提交」→ 现有选择对话框（同一组只问一次，应用到整组）</h2>
+<div class="modal"><div class="mh"><span>客户编号</span><span>✕</span></div>
+<div class="mb"><div class="lbl">Customer X (สำนักงานใหญ่) · 0017 · 18 张</div>
+<div class="ctl">选择…</div>
+<div class="dd"><div><b>X-001</b> · Customer X (สาขา-Branch A)</div><div><b>X-002</b> · Customer X (สาขา-Branch B)</div><div><b>X-003</b> · Customer X (สาขา-Branch C)</div><div>新建（按票面）</div></div>
+</div><div class="mf"><span class="btn pri">确定</span></div></div>
+
+<h2>② ERP 网页销售单：客户栏（Link）——同税号多个且没选过时留空，提交前出「客户编号」题</h2>
+<div class="form"><div class="grid2">
+<div><div class="lbl">客户</div><div class="ctl"></div></div>
+<div><div class="lbl">发票号</div><div class="ctl">IV69/00813</div></div>
+</div></div>
+
+<h2>③ LINE（Cowork / ERP）出卡前快捷按钮问一次；候选太多放不下给按钮跳网页选</h2>
+<div class="line"><div class="bubble">รหัสลูกค้า<br>Customer X (สำนักงานใหญ่) · 0017 · 18 ใบ</div>
+<div class="qr"><span>X-001 · สาขา-Branch A</span><span>X-002 · สาขา-Branch B</span><span>X-003 · สาขา-Branch C</span><span>สร้างใหม่ใน Express</span></div>
+<div style="height:10px"></div>
+<div class="qr"><span>เลือก</span></div><div class="help" style="color:#fff">（超过快捷按钮上限时只出一个按钮 → 打开网页的同一个对话框①；按钮字待定，见文案清单）</div></div>
+
+<h2>④ 「记住的选择」：客户编号 / 供应商编号 按票面编号或分店各一行，可改可删</h2>
+<table><tr><th>类别</th><th>对象</th><th>选择</th><th></th></tr>
+<tr><td>客户编号</td><td>Customer X (สำนักงานใหญ่) · 0017</td><td>X-002 · Customer X (สาขา-Branch B)</td><td>改 · 删除</td></tr>
+<tr><td>客户编号</td><td>Customer X (สำนักงานใหญ่) · สาขา-Branch C</td><td>X-003 · Customer X (สาขา-Branch C)</td><td>改 · 删除</td></tr>
+<tr><td>供应商编号</td><td>Supplier Y · 分店 00012</td><td>Y-012 · Supplier Y</td><td>改 · 删除</td></tr>
+</table>
+<h2>⑤ 复核时每张票显示配到的档（沿用现有字段行，题目名同上）</h2>
+<table><tr><th>单号</th><th>客户编号</th><th>金额</th></tr><tr><td>IV69/00813</td><td>X-002 · Customer X (สาขา-Branch B)</td><td>286.76</td></tr></table>
+</body></html>

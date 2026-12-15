@@ -154,6 +154,10 @@ def party_needed(doc, company_row):
                 or (choice_rules.norm_name(row.get("name")) or "\0") in name]
     options = [{"code": row["code"], "name": row.get("name") or "", "branch": choice_rules.branch5(row.get("branch"))}
                for row in (same or rows)[:2000]]
+    several = choice_rules.several_party_question(contracts.pages(doc)[0]["fields"], doc["direction"], rows)
+    if several:
+        # 同税号几个档（12-14 每批必选）：同写账规则那一题，答了记在这张票上
+        return [several]
     subject = choice_rules.party_subject(doc["direction"], party["tax_id"], party["branch"], party["name"])
     # 现成的档之外也给「新建」：选了新建，写账规则带 confirmed_new，电脑不再按疑似重复拦（10-24 验收：真是新客户被误判时
     # 只能挑错档）
@@ -233,6 +237,21 @@ def prepare(doc, company_row, ensure_masters):
                                     guided=assistant_guided.active(),  # CC 对话里判定与写入都按引导卡口径（引导式录入第 1 期）
                                     trace=trace)
     decided = _decided(decision["applied"], trace)
+    side = "buyer" if doc["direction"] == "sales" else "seller"
+    if len(choice_rules.several_party_rows(config, doc["direction"], pages[0]["fields"].get(f"{side}_tax"))) >= 2:
+        try:
+            choices.forget_several(company_row["name"], config)  # 同税号几个档：旧的对方档记忆删掉（12-14）
+        except Exception:  # noqa: BLE001 — 失败不挡这一张（判定本来就不用它们）
+            frappe.log_error(title="ERP several parties cleanup failed", message=frappe.get_traceback()[-1500:])
+            frappe.clear_messages()
+    if decision.get("party_review"):
+        decided["party_review"] = decision["party_review"]  # 同税号几个档时配到的那一个：卡上「已定」列出、可逐张改（12-14）
+    if any(item["kind"] == "party" and item.get("unread") for item in decision["needed"]):
+        # 这份账套的对方资料从未读回（12-14）：不知道同税号有几个档，不问、不交电脑自己找，等主档（在读 / 电脑没开 / 要更新分开报）
+        from pearnly_erp_portal.express import book_match
+
+        # 主档读过、却没有对方资料：只有太旧的 CC 桌面版才这样（再读也不会有），请更新；主档还没读过照等主档（12-14 审查）
+        return {"hold": contracts.MASTERS_UPDATE if data else book_match.masters_hold(book), "book": book}
     if decision["needed"]:
         kinds = ",".join(dict.fromkeys(item["kind"] for item in decision["needed"]))
         return {"hold": contracts.CHOICE + ":" + kinds, "needed": decision["needed"], "book": book, **decided}

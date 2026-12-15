@@ -33,6 +33,9 @@ def for_company(rows, company):
 def match_party(kind, name, *, tax_id=None, branch_type=None, branch_no=None, company=None, ambiguous="throw"):
     """Resolve only an unambiguous active master; a tax identity outranks spelling.
 
+    按税号认出几条（连锁按送货分店在 Express 建了几个档，同税号、分店号常都空）时不挑「名称相同 / 最近用过」的那条（12-14：
+    那是猜，生产把一个分店的档套到了别的分店）：照 ``ambiguous`` 报错或回 None，挂哪个 Express 档在写账时按票面记号问、记住。
+
     ``company``：按 :func:`for_company` 只在这家公司该用的档里认。``ambiguous="none"``：认出几条时不报错、回 None
     （识别后预选用，交给人选）。"""
     doctype, title, _codes = KINDS[kind]
@@ -49,13 +52,37 @@ def match_party(kind, name, *, tax_id=None, branch_type=None, branch_no=None, co
         return None
     rows = for_company(frappe.get_all(doctype, filters=filters, fields=["name", master_access.OWNER, title],
                                       limit_page_length=50), company)
-    if len(rows) > 1:
+    if len(rows) > 1 and not tax_id:
         rows = _in_use(kind, rows, name, title, company)
     if len(rows) > 1:
         if ambiguous == "none":
             return None
         frappe.throw(_("Several matches found for {0}. Please select a record.").format(name or tax_id))
     return rows[0]["name"] if rows else None
+
+
+def several_by_tax(kind, tax_id, *, company=None) -> bool:
+    """这个税号在这家公司该用的档里有没有两条以上（不分分店）：识别后挂档分不出时，不再退回按名称认（名称常一样）。"""
+    tax = str(tax_id or "").strip()
+    if not tax:
+        return False
+    doctype, _title, _codes = KINDS[kind]
+    base = {"is_active": 1, "tax_id": tax}
+    if not company:
+        return len(frappe.get_all(doctype, filters=base, pluck="name", limit_page_length=2)) >= 2
+    # 同 :func:`for_company`：本公司同步来的有就只看它们，没有才看没挂公司的（在库里按归属分开数，不让别家的行占满上限）
+    own = frappe.get_all(doctype, filters={**base, master_access.OWNER: company}, pluck="name", limit_page_length=2)
+    if own:
+        return len(own) >= 2
+    return len(frappe.get_all(doctype, filters={**base, master_access.OWNER: ["is", "not set"]}, pluck="name",
+                              limit_page_length=2)) >= 2
+
+
+def require_pick(kind, tax_id, name=None, company=None) -> None:
+    """网页表单提交：同税号几个档（:func:`several_by_tax`）时客户 / 供应商栏必须选一个，不按税号建 / 用不挂码的本地档
+    （12-14 用户：分店是主档，每批必选、不预选）。LINE / CC 不走这里：那里按票面记号出题、答案逐张记（`express_rules.push.choices`）。"""
+    if tax_id and several_by_tax(kind, tax_id, company=company):
+        frappe.throw(_("Several matches found for {0}. Please select a record.").format(name or tax_id))
 
 
 def unlinked_party(kind, tax_id, *, branch_type=None, branch_no=None):

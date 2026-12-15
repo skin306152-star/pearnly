@@ -91,7 +91,7 @@ def reached(source, label):
 heartbeat._receive(machine, {{"account_set": "FLOWT9", "express_root": "D:\\\\FLOWL",
     "account_sets": [reached("FLOWT8", "T.8"), reached("FLOWT9", "T.9")],
     "accounts": [{{"code": code}} for code in ("A", "V", "P", "S", "O", "R", "5300")],
-    "catalog": {{"products": [], "customers": []}}, "max_payload_version": 1}})
+    "catalog": {{"products": [], "customers": [], "suppliers": []}}, "max_payload_version": 1}})  # 供应商同真 CC 一起报（09-28 起）
 refresh = connections.request_refresh(conn["name"], uuid4().hex)
 def book(source, label):
     return {{"source_id": source, "label": label, "attributes": {{"root": "D:\\\\FLOWL", "account_dir": source,

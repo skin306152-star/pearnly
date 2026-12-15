@@ -585,9 +585,9 @@ const answer = { answers: [{ header: "x", question: questions[0]!.question, labe
 const perDoc = docAnswers(items, questions, answer);
 assert.equal(Object.keys(perDoc).length, 24);        // 一个答案交给 24 张（站点记住，后面的单不再问）
 assert.deepEqual(perDoc.H7, [{ kind: "party", subject: "sales|0107536000633|00000|บิ๊กซี", value: "BIGC-002", label: "บมจ.บิ๊กซี ซูเปอร์เซ็นเตอร์" }]);
-// 题目的分类名：对方按方向写客户 / 供应商，不写「其他」（生产照片：「อื่นๆ · บมจ.บิ๊กซี…」）
-assert.ok(questions[0]!.question.startsWith(op.precheck.kind.customer! + " · "));
-assert.equal(kindName({ kind: "party", subject: "purchase|0105|00000" }), op.precheck.kind.supplier);
+// 题目的分类名：对方按方向写客户编号 / 供应商编号（Express 栏名，12-14 同引导卡），不写「其他」（生产照片：「อื่นๆ · บมจ.บิ๊กซี…」）
+assert.ok(questions[0]!.question.startsWith(op.precheck.kind.customer_code! + " · "));
+assert.equal(kindName({ kind: "party", subject: "purchase|0105|00000" }), op.precheck.kind.supplier_code);
 assert.equal(kindName({ kind: "party", subject: "x" }), op.kind.party);
 // 入账方式的选项写四语的说法，不写原值 stock / service（生产照片：「stock (แนะนำ) / service」）
 assert.equal(optionLabel("goods_posting", { code: "stock", name: "" }), op.option.stock);

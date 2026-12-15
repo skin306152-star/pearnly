@@ -90,6 +90,12 @@ def save_choices(history, connection, account_set_key, items):
 
 
 @frappe.whitelist(methods=["POST"])
+def apply_party(histories, connection, account_set_key, subject, value):
+    """复核表单选了「客户编号 / 供应商编号」：这一批同一题的票都记上（各记在自己票上，不进账套记忆，12-14）。"""
+    return _local_transaction(service.apply_party, histories, connection, account_set_key, subject, value)
+
+
+@frappe.whitelist(methods=["POST"])
 def resolve_unknown(name, entered, docnum=None):
     """结果不明的推送：会计在 ERP 里核对后标「已入账」（可填 ERP 单号）或「未入账」（之后可重推）。"""
     return _local_transaction(service.resolve_unknown, name, _flag(entered), docnum or None)

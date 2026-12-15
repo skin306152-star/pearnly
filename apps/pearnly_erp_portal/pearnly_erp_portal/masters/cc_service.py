@@ -246,6 +246,11 @@ def _choice_subject(kind, subject, names) -> str:
     if kind == choices.OPERATOR_FORM and "|" in subject:
         book, doc_type = subject.rsplit("|", 1)
         return " · ".join(part for part in (names.get(book, book), doc_type) if part)
+    if kind == "party" and subject.count("|") >= 3:
+        # 对方档（``方向|税号|分店|名称``）：写成「票面名称 · 分店」，不露内部键（12-14 用户同意）；名称取记下时的票面名称
+        _direction, _tax, branch, name = subject.split("|", 3)
+        name = names.get(("party_label", subject)) or (name[5:] if name.startswith("name:") else name)
+        return " · ".join(part for part in (name, branch if branch and branch != "00000" else "") if part)
     if kind == "intake_payment" and "|" in subject:
         party = subject.rsplit("|", 1)[1]
         return party[5:] if party.startswith("name:") else party
@@ -270,7 +275,10 @@ def _choice_rows(row, sets) -> list:
         label = item.label or ""
         if item.kind == choices.ACCOUNT_SET:
             label = names.get(value, label or value)
+        if item.kind == "party" and item.label:
+            names[("party_label", item.subject)] = item.label  # 对方档的票面名称（记下时的 label）
         out.append({"key": item.name, "source": "express", "kind": kind,
+                    **({"direction": str(item.subject or "").split("|")[0]} if item.kind == "party" else {}),
                     "subject_label": _choice_subject(item.kind, item.subject, names), "value": value,
                     "value_label": label or value, "editable": False, "set_by": by, "set_by_name": people.get(by, ""),
                     "set_at": when(item.modified)})

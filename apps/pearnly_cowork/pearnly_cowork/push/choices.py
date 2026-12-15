@@ -21,7 +21,8 @@ from frappe.utils import now_datetime
 
 from pearnly_cowork.push.express.automation import OVERRIDE_DAYS, OVERRIDE_KINDS
 from pearnly_core.express_operator.menu_choice import KIND as OPERATOR_FORM
-from pearnly_core.express_rules.push.choices import DETAIL, KINDS as RULE_KINDS
+from pearnly_core.express_rules.push.choices import (DETAIL, KINDS as RULE_KINDS, is_document_subject, several_party_taxes,
+                                                     stale_party_subject)
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
 
 # 记得住的类：写账规则那几类（`express_rules.push.choices.KINDS`）+ 代录子菜单选哪一项（``operator_form``，归类键 = 单据种类、
@@ -156,17 +157,23 @@ def record(connection, account_set, kind, subject, value, label="", only_if=None
     _log_override(connection, account_set, kind, subject, before, value, "choice")
     if kind in PER_DOCUMENT:
         _prune_per_document(connection, kind)
+    elif kind == "party" and is_document_subject(subject):
+        _prune_per_document(connection, kind, PARTY_DOCUMENT_LIKE)
     return True
 
 
 PER_DOCUMENT_DAYS = 90
 
 
-def _prune_per_document(connection, kind) -> None:
-    """只管一张单的答案（A7）不越积越多：记一条新的时，顺手删掉这条连接 90 天前的同类（不开定时任务；还没写的旧单到时重问一次）。"""
+def _prune_per_document(connection, kind, like=None) -> None:
+    """只管一张单的答案（A7、没有记号的对方档）不越积越多：记一条新的时，顺手删掉这条连接 90 天前的同类（不开定时任务；还没写的
+    旧单到时重问一次）。``like``：只删归类键像这样的（对方档只删单张键，长期记住的不动）。"""
     from frappe.utils import add_days
 
-    frappe.db.delete(DOCTYPE, {"connection": connection, "kind": kind, "chosen_at": ["<", add_days(now_datetime(), -PER_DOCUMENT_DAYS)]})
+    filters = {"connection": connection, "kind": kind, "chosen_at": ["<", add_days(now_datetime(), -PER_DOCUMENT_DAYS)]}
+    if like:
+        filters["subject"] = ["like", like]
+    frappe.db.delete(DOCTYPE, filters)
 
 
 def _log_override(connection, account_set, kind, subject, before, after, source):
@@ -209,6 +216,9 @@ CHOICE_FIELDS = ["name", "account_set", "kind", "subject", "label", "value", "ch
 
 # 只管一张单的答案（A7 明细对不上，键带单号）：存在账套记忆里供再准备时用，但不是给人看的长期选择——不进「记住的选择」
 PER_DOCUMENT = (DETAIL,)
+# 同税号几个对方档、这张票没有记号时只管这一张的对方档答案（归类键 ``方向|税号|doc:票号``，`choices.is_document_subject`，12-14）：
+# 同上，不列、按天清
+PARTY_DOCUMENT_LIKE = "%|doc:%"
 
 
 def of_sets(connection, account_sets, limit=200) -> list:
@@ -219,7 +229,9 @@ def of_sets(connection, account_sets, limit=200) -> list:
         return []
     return frappe.db.sql(f"""SELECT {", ".join(CHOICE_FIELDS)} FROM `tab{DOCTYPE}`
         WHERE connection=%s AND account_set IN %s AND COALESCE(value, '')!='' AND kind NOT IN %s
-        ORDER BY chosen_at DESC LIMIT %s""", (connection, tuple(sets), tuple(sorted(PER_DOCUMENT)), int(limit)), as_dict=True)
+        AND NOT (kind='party' AND subject LIKE %s)
+        ORDER BY chosen_at DESC LIMIT %s""", (connection, tuple(sets), tuple(sorted(PER_DOCUMENT)), PARTY_DOCUMENT_LIKE, int(limit)),
+                         as_dict=True)
 
 
 def menu_stops(connection, account_sets, limit=MENU_SCAN_MAX) -> dict:
@@ -269,5 +281,57 @@ def forget(connection, account_sets, kind, subjects, replaced_by=None) -> int:
     return len(rows)
 
 
+
+SEVERAL_SCAN = 40  # 一次按几个税号查（LIKE 前缀，参数化）
+
+
+def forget_several(connection, account_set, config) -> int:
+    """这份账套主档里同税号有几个对方档的那些对方（`choices.several_party_taxes`），删掉它们记过的长期对方档记忆（12-14 用户：
+    新的压住旧的，旧的直接删）：只管一张票的答案（``|doc:``）不动、单档税号不动；每删一条记一行改值记录（`log_several`）。
+    主档读回时（钩子 ``cowork_account_masters_read``）、准备推送遇到几个档时、迁移补丁时调用；同一事务。
+    回删掉几条。``config`` 是这份账套的主档（``reported_customers`` / ``reported_suppliers``）。"""
+    several = several_party_taxes(config)
+    prefixes = [f"{direction}|{tax}|" for direction, taxes in several.items() for tax in sorted(taxes)]
+    account_set = normalize_express_account_key(account_set)
+    if not connection or not account_set or not prefixes:
+        return 0
+    removed = 0
+    for start in range(0, len(prefixes), SEVERAL_SCAN):
+        part = prefixes[start:start + SEVERAL_SCAN]
+        query = f"""SELECT name, subject, value FROM `tab{DOCTYPE}` WHERE connection=%s AND account_set=%s
+            AND kind='party' AND subject NOT LIKE %s AND ({" OR ".join(["subject LIKE %s"] * len(part))}) LIMIT 2000
+            FOR UPDATE"""
+        params = (connection, account_set, PARTY_DOCUMENT_LIKE, *[prefix + "%" for prefix in part])
+        rows = frappe.db.sql(query, params, as_dict=True)  # loop-query: 每批 SEVERAL_SCAN 个税号查一次，有界
+        stale = [row for row in rows if stale_party_subject(row.subject, several)]
+        if stale:
+            frappe.db.delete(DOCTYPE, {"name": ["in", [row.name for row in stale]]})
+            for row in stale:
+                log_several(connection, account_set, row.subject, row.value)
+            removed += len(stale)
+    return removed
+
+
+SEVERAL = "several"  # 改值记录的来源：同税号几个档，旧的对方档记忆 / 公司规则删掉（新值为空）
+
+
+def log_several(connection, account_set, subject, value) -> None:
+    """删掉一条「同税号几个档」的对方档记忆或公司规则时记一行改值记录（类 ``party``、来源 ``several``、旧值 → 空）：查得到
+    删了什么、什么时候删的。R1（`overrides`）只读科目与现 / 赊，不读这一类。"""
+    if not connection or not account_set:
+        return
+    doc = frappe.get_doc({"doctype": OVERRIDE_DOCTYPE, "connection": connection, "account_set": account_set,
+                          "kind": "party", "subject": str(subject or ""), "old_value": str(value or "")[:60], "new_value": "",
+                          "changed_by": frappe.session.user, "changed_at": now_datetime(), "source": SEVERAL})
+    doc.flags.cowork_choice_write = _WRITE
+    doc.flags.ignore_permissions = True
+    doc.insert(ignore_permissions=True)
+
+
+def masters_read(connection, account_set, values) -> None:
+    """钩子 ``cowork_account_masters_read``（`connections.collector` 记下电脑读到的主档后）：按这次读到的对方档删旧记忆。"""
+    if isinstance(values, dict) and ("reported_customers" in values or "reported_suppliers" in values):
+        forget_several(connection, account_set, values)
+
 __all__ = ["CHOICE_FIELDS", "DOCTYPE", "DOCTYPES", "KINDS", "OPERATOR_FORM", "OVERRIDE_DOCTYPE", "OVERRIDE_KEEP_DAYS", "OVERRIDE_SCAN_MAX", "deny",
-           "deny_query", "forget", "guard", "latest", "menu_stops", "of_sets", "operator_form", "overrides", "record", "reject_share", "remembered"]
+           "deny_query", "forget", "forget_several", "guard", "log_several", "masters_read", "latest", "menu_stops", "of_sets", "operator_form", "overrides", "record", "reject_share", "remembered"]

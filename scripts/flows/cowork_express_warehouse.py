@@ -36,7 +36,8 @@ def prepare(lab, manifest):
 pool.put_facts(frappe.get_doc("Cowork ERP Connection", conn["name"]), "flowwh", {{
     "reported_warehouses": [{{"code": "01", "name": "Main", "main": "1", "used": "1"}}, {{"code": "02", "name": "Spare"}},
                             {{"code": "30", "name": "Branch", "used": "1"}}],
-    "reported_products": [{{"code": "ICE01", "name": {ITEM!r}, "kind": "stock"}}]}},
+    "reported_products": [{{"code": "ICE01", "name": {ITEM!r}, "kind": "stock"}}],
+    "reported_customers": [], "reported_suppliers": []}},  # 对方资料同真 CC 按账套读的一起交回（12-15）
     device="flow", routine=False, now=frappe.utils.now_datetime())
 def stock_doc(number):
     fields = {{"direction": "purchase", "seller_name": "Flow seller", "seller_tax": {SELLER_TAX!r}, "buyer_tax": {MY_TAX!r},

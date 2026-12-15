@@ -36,4 +36,6 @@ def api_submit_line_intake(name, payload):
 
     # 网页从卡片打开后提交（11-28 B ②）：先结束请求开头的读视图，`_owned(lock=True)` 先锁卡片再读；撞冲突整笔重来
     frappe.db.commit()
-    return conflicts.attempt(intake.submit, name, frappe.parse_json(payload) if isinstance(payload, str) else payload)
+    # 网页编辑页：同税号几个对方档时客户 / 供应商栏必须选一个（卡片「保存」不走这个入口）
+    return conflicts.attempt(intake.submit, name, frappe.parse_json(payload) if isinstance(payload, str) else payload,
+                             pick_party=True)
