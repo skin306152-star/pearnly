@@ -307,6 +307,9 @@ def set_member_roles(email: str, roles=None, first_name=None, last_name=None, co
     if first_name is not None:
         user.update(person_names.clean(first_name, last_name))
     user.save(ignore_permissions=True)
+    # 连接在角色存好之后写（新加进名单的人按刚存的角色核），并且在 LINE 解绑之前：解绑会提交，连接写入被拒时要整次回滚
+    if wanted_connections is not None:
+        _write_connections(user.name, wanted_connections, sc)
     if menu.LINE_ROLE in held_before and menu.LINE_ROLE not in wanted:
         # 取消 LINE = 立即解绑，这个 LINE 再发消息按未绑定处理。
         from pearnly_core import line_binding
@@ -314,8 +317,6 @@ def set_member_roles(email: str, roles=None, first_name=None, last_name=None, co
         for line_user_id in frappe.get_all("Pearnly LINE Binding", filters={"user": user.name, "status": "active"},
                                            pluck="line_user_id"):
             line_binding.unbind(line_user_id)
-    if wanted_connections is not None:
-        _write_connections(user.name, wanted_connections, sc)
     frappe.db.commit()
     frappe.clear_cache(user=user.name)
     return {"email": user.name, "roles": sorted(wanted)}
