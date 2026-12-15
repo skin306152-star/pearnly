@@ -55,7 +55,7 @@ REQUIRED_FIELDS = {
         {"field": "VATPRD", "auto": ["face"], "default": {"value": "document_month", "basis": "docs/work/2026-11-12-cc-guided-entry-express-coverage.md#section-1"}},  # 与 Express 手录一致：税期默认单据月
         {"field": "VOUCHER", "auto": ["computed"]},  # 分录凭证号 = 单号
         {"field": "VOUDAT", "auto": ["computed"]},  # 分录日期 = 单据日
-        {"field": "DESCRP", "auto": ["computed", "face"]},  # 分录摘要：对方名 + 票号
+        {"field": "DESCRP", "auto": ["computed", "master", "face"]},  # 分录摘要 / 税表名称：对方档主档的名称（现金客户照票面，12-15）
         {"field": "REFNUM", "auto": ["face"], "review": {"column": "ref", "editable": True}, "gap": "G-R1"},  # 采购：供应商发票号，缺了不拒收（D-5，CC 桌面版那一批）；销售：票面号
         {"field": "DEPCOD", "auto": ["remembered", "book_setting"], "default": {"value": "book_default", "basis": "docs/work/2026-11-12-cc-guided-entry-express-coverage.md#section-9.2"}},  # 部门不问不显示（D-1）；原生 76–94% 由单据簿默认带
         {"field": "FLGVAT", "auto": ["computed"]},  # 含税 / 不含税 / 无税：按单别与有无税额（C/dbf_fields.py）
@@ -75,8 +75,8 @@ REQUIRED_FIELDS = {
         {"field": "PAYTRM", "auto": ["master", "answer"], "review": {"column": "due_date", "editable": True}, "gap": "G-R2"},  # 到期日（载荷 21 ``due_date_be``）；没给时对方档账期；复核卡第 2 期露出
         {"field": "DUEDAT", "auto": ["master", "answer"], "review": {"column": "due_date", "editable": True}, "gap": "G-R2"},  # 赊的 = 单据日 + 账期 / 载荷 ``due_date_be``；现的 = 单据日
         {"field": "ORGNUM", "auto": ["face", "master"]},  # 对方分店号
-        {"field": "TAXID", "auto": ["face", "master"], "review": {"column": "tax_id", "editable": True}},
-        {"field": "PRENAM", "auto": ["face", "master"]},
+        {"field": "TAXID", "auto": ["master", "face"], "review": {"column": "tax_id", "editable": True}},  # 对方档主档的，主档没有用票面的（12-15）
+        {"field": "PRENAM", "auto": ["master", "face"]},  # 对方档主档的（12-15 对方信息以主档为准；现金客户照票面）
         {"field": "ACCNUM", "auto": ["master", "remembered", "history"], "ask": "account", "review": {"column": "account", "editable": True}},  # 分录科目：费用 / 收入科目走科目题；应付 / 应收取对方档；现金科目见 cash_account
         {"field": "TRNTYP", "auto": ["constant"]},  # 借 0 / 贷 1
         {"field": "JNLTYP", "auto": ["constant"]},  # 采购 04 / 销售 03
@@ -104,7 +104,7 @@ REQUIRED_FIELDS = {
         {"field": "VATPRD", "auto": ["face"], "default": {"value": "document_month", "basis": "docs/work/2026-11-12-cc-guided-entry-express-coverage.md#section-1"}},  # 与 Express 手录一致：税期默认单据月
         {"field": "VOUCHER", "auto": ["computed"]},  # 分录凭证号 = 单号
         {"field": "VOUDAT", "auto": ["computed"]},  # 分录日期 = 单据日
-        {"field": "DESCRP", "auto": ["computed", "face"]},  # 分录摘要：对方名 + 票号
+        {"field": "DESCRP", "auto": ["computed", "master", "face"]},  # 分录摘要 / 税表名称：对方档主档的名称（现金客户照票面，12-15）
         {"field": "REFNUM", "auto": ["face"], "review": {"column": "ref", "editable": True}, "gap": "G-R1"},  # 采购：供应商发票号，缺了不拒收（D-5，CC 桌面版那一批）；销售：票面号
         {"field": "DEPCOD", "auto": ["remembered", "book_setting"], "default": {"value": "book_default", "basis": "docs/work/2026-11-12-cc-guided-entry-express-coverage.md#section-9.2"}},  # 部门不问不显示（D-1）；原生 76–94% 由单据簿默认带
         {"field": "FLGVAT", "auto": ["computed"]},  # 含税 / 不含税 / 无税：按单别与有无税额（C/dbf_fields.py）
@@ -124,8 +124,8 @@ REQUIRED_FIELDS = {
         {"field": "PAYTRM", "auto": ["master", "answer"], "review": {"column": "due_date", "editable": True}, "gap": "G-R2"},  # 到期日（载荷 21 ``due_date_be``）；没给时对方档账期；复核卡第 2 期露出
         {"field": "DUEDAT", "auto": ["master", "answer"], "review": {"column": "due_date", "editable": True}, "gap": "G-R2"},  # 赊的 = 单据日 + 账期 / 载荷 ``due_date_be``；现的 = 单据日
         {"field": "ORGNUM", "auto": ["face", "master"]},  # 对方分店号
-        {"field": "TAXID", "auto": ["face", "master"], "review": {"column": "tax_id", "editable": True}},
-        {"field": "PRENAM", "auto": ["face", "master"]},
+        {"field": "TAXID", "auto": ["master", "face"], "review": {"column": "tax_id", "editable": True}},  # 对方档主档的，主档没有用票面的（12-15）
+        {"field": "PRENAM", "auto": ["master", "face"]},  # 对方档主档的（12-15 对方信息以主档为准；现金客户照票面）
         {"field": "ACCNUM", "auto": ["master", "remembered", "history"], "ask": "account", "review": {"column": "account", "editable": True}},  # 分录科目：费用 / 收入科目走科目题；应付 / 应收取对方档；现金科目见 cash_account
         {"field": "TRNTYP", "auto": ["constant"]},  # 借 0 / 贷 1
         {"field": "JNLTYP", "auto": ["constant"]},  # 采购 04 / 销售 03
@@ -153,7 +153,7 @@ REQUIRED_FIELDS = {
         {"field": "VATPRD", "auto": ["face"], "default": {"value": "document_month", "basis": "docs/work/2026-11-12-cc-guided-entry-express-coverage.md#section-1"}},  # 与 Express 手录一致：税期默认单据月
         {"field": "VOUCHER", "auto": ["computed"]},  # 分录凭证号 = 单号
         {"field": "VOUDAT", "auto": ["computed"]},  # 分录日期 = 单据日
-        {"field": "DESCRP", "auto": ["computed", "face"]},  # 分录摘要：对方名 + 票号
+        {"field": "DESCRP", "auto": ["computed", "master", "face"]},  # 分录摘要 / 税表名称：对方档主档的名称（现金客户照票面，12-15）
         {"field": "REFNUM", "auto": ["face"], "review": {"column": "ref", "editable": True}, "gap": "G-R1"},  # 采购：供应商发票号，缺了不拒收（D-5，CC 桌面版那一批）；销售：票面号
         {"field": "DEPCOD", "auto": ["remembered", "book_setting"], "default": {"value": "book_default", "basis": "docs/work/2026-11-12-cc-guided-entry-express-coverage.md#section-9.2"}},  # 部门不问不显示（D-1）；原生 76–94% 由单据簿默认带
         {"field": "FLGVAT", "auto": ["computed"]},  # 含税 / 不含税 / 无税：按单别与有无税额（C/dbf_fields.py）
@@ -173,8 +173,8 @@ REQUIRED_FIELDS = {
         {"field": "PAYTRM", "auto": ["master", "answer"], "review": {"column": "due_date", "editable": True}, "gap": "G-R2"},  # 到期日（载荷 21 ``due_date_be``）；没给时对方档账期；复核卡第 2 期露出
         {"field": "DUEDAT", "auto": ["master", "answer"], "review": {"column": "due_date", "editable": True}, "gap": "G-R2"},  # 赊的 = 单据日 + 账期 / 载荷 ``due_date_be``；现的 = 单据日
         {"field": "ORGNUM", "auto": ["face", "master"]},  # 对方分店号
-        {"field": "TAXID", "auto": ["face", "master"], "review": {"column": "tax_id", "editable": True}},
-        {"field": "PRENAM", "auto": ["face", "master"]},
+        {"field": "TAXID", "auto": ["master", "face"], "review": {"column": "tax_id", "editable": True}},  # 对方档主档的，主档没有用票面的（12-15）
+        {"field": "PRENAM", "auto": ["master", "face"]},  # 对方档主档的（12-15 对方信息以主档为准；现金客户照票面）
         {"field": "ACCNUM", "auto": ["master", "remembered", "history"], "ask": "account", "review": {"column": "account", "editable": True}},  # 分录科目：费用 / 收入科目走科目题；应付 / 应收取对方档；现金科目见 cash_account
         {"field": "TRNTYP", "auto": ["constant"]},  # 借 0 / 贷 1
         {"field": "JNLTYP", "auto": ["constant"]},  # 采购 04 / 销售 03
@@ -192,6 +192,7 @@ REQUIRED_FIELDS = {
         {"field": "CUSCOD", "auto": ["source_code", "remembered", "master"], "ask": "party", "review": {"column": "party", "editable": True}},  # 没有买方的票记现金客户
         {"field": "YOUREF", "auto": ["face"], "review": {"column": "ref", "editable": True}},
         {"field": "SLMCOD", "auto": ["master"]},  # 取客户档销售员，没有留空；不问不显示（D-6，CC 桌面版那一批）
+        {"field": "AREACOD", "auto": ["master"]},  # 取客户档地区，没有不写；不问不显示（12-15 对方信息以主档为准）
         {"field": "RCVAMT", "auto": ["computed", "answer"], "ask": "payment", "review": {"column": "payment", "editable": True}, "gap": "G-A12"},  # 现销 HS / 赊销 IV：没有付款信号时出题，不再静默默认赊销
         {"field": "CSHRCV", "auto": ["computed", "answer"], "ask": "cash_account", "gap": "G-A13"},  # 现销借方科目：现金 / 银行科目（载荷 21 ``cash_account``），不再一律借现金
         {"field": "IVCAMT", "auto": ["computed"]},
@@ -204,7 +205,7 @@ REQUIRED_FIELDS = {
         {"field": "VATPRD", "auto": ["face"], "default": {"value": "document_month", "basis": "docs/work/2026-11-12-cc-guided-entry-express-coverage.md#section-1"}},  # 与 Express 手录一致：税期默认单据月
         {"field": "VOUCHER", "auto": ["computed"]},  # 分录凭证号 = 单号
         {"field": "VOUDAT", "auto": ["computed"]},  # 分录日期 = 单据日
-        {"field": "DESCRP", "auto": ["computed", "face"]},  # 分录摘要：对方名 + 票号
+        {"field": "DESCRP", "auto": ["computed", "master", "face"]},  # 分录摘要 / 税表名称：对方档主档的名称（现金客户照票面，12-15）
         {"field": "REFNUM", "auto": ["face"], "review": {"column": "ref", "editable": True}, "gap": "G-R1"},  # 采购：供应商发票号，缺了不拒收（D-5，CC 桌面版那一批）；销售：票面号
         {"field": "DEPCOD", "auto": ["remembered", "book_setting"], "default": {"value": "book_default", "basis": "docs/work/2026-11-12-cc-guided-entry-express-coverage.md#section-9.2"}},  # 部门不问不显示（D-1）；原生 76–94% 由单据簿默认带
         {"field": "FLGVAT", "auto": ["computed"]},  # 含税 / 不含税 / 无税：按单别与有无税额（C/dbf_fields.py）
@@ -224,8 +225,8 @@ REQUIRED_FIELDS = {
         {"field": "PAYTRM", "auto": ["master", "answer"], "review": {"column": "due_date", "editable": True}, "gap": "G-R2"},  # 到期日（载荷 21 ``due_date_be``）；没给时对方档账期；复核卡第 2 期露出
         {"field": "DUEDAT", "auto": ["master", "answer"], "review": {"column": "due_date", "editable": True}, "gap": "G-R2"},  # 赊的 = 单据日 + 账期 / 载荷 ``due_date_be``；现的 = 单据日
         {"field": "ORGNUM", "auto": ["face", "master"]},  # 对方分店号
-        {"field": "TAXID", "auto": ["face", "master"], "review": {"column": "tax_id", "editable": True}},
-        {"field": "PRENAM", "auto": ["face", "master"]},
+        {"field": "TAXID", "auto": ["master", "face"], "review": {"column": "tax_id", "editable": True}},  # 对方档主档的，主档没有用票面的（12-15）
+        {"field": "PRENAM", "auto": ["master", "face"]},  # 对方档主档的（12-15 对方信息以主档为准；现金客户照票面）
         {"field": "ACCNUM", "auto": ["master", "remembered", "history"], "ask": "account", "review": {"column": "account", "editable": True}},  # 分录科目：费用 / 收入科目走科目题；应付 / 应收取对方档；现金科目见 cash_account
         {"field": "TRNTYP", "auto": ["constant"]},  # 借 0 / 贷 1
         {"field": "JNLTYP", "auto": ["constant"]},  # 采购 04 / 销售 03
@@ -243,6 +244,7 @@ REQUIRED_FIELDS = {
         {"field": "CUSCOD", "auto": ["source_code", "remembered", "master"], "ask": "party", "review": {"column": "party", "editable": True}},  # 没有买方的票记现金客户
         {"field": "YOUREF", "auto": ["face"], "review": {"column": "ref", "editable": True}},
         {"field": "SLMCOD", "auto": ["master"]},  # 取客户档销售员，没有留空；不问不显示（D-6，CC 桌面版那一批）
+        {"field": "AREACOD", "auto": ["master"]},  # 取客户档地区，没有不写；不问不显示（12-15 对方信息以主档为准）
         {"field": "RCVAMT", "auto": ["computed", "answer"], "ask": "payment", "review": {"column": "payment", "editable": True}, "gap": "G-A12"},  # 现销 HS / 赊销 IV：没有付款信号时出题，不再静默默认赊销
         {"field": "CSHRCV", "auto": ["computed", "answer"], "ask": "cash_account", "gap": "G-A13"},  # 现销借方科目：现金 / 银行科目（载荷 21 ``cash_account``），不再一律借现金
         {"field": "IVCAMT", "auto": ["computed"]},
