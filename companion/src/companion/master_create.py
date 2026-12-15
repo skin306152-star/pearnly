@@ -322,7 +322,7 @@ def _find_code(
     ② 同税号多档(连锁分店):载荷带分店号则配 ORGNUM 取唯一(同分店多档再按核心名取唯一);
        这家分店还没有档 → 当未命中走建档;载荷没带分店号 → 核心名精确取唯一;
        仍定不出 → raise AmbiguousPartyMatch 转人工,绝不静默取第一条。
-    ③ 税号零命中 → 核心名精确后备(不变)。
+    ③ 税号零命中 → 核心名精确后备;票面与那一档的税号都有效又不同时不按名称配(另一家,12-15)。
 
     **分店号明确时不拿名字挂回别的分店**(用户 2026-09-27 · 旧项目 Big C 分店票记到总店名下):连锁
     各分店的档名往往一模一样,按名字复用就等于把分店票记到总店 / 别的分店头上。真账里连锁客户
@@ -349,7 +349,7 @@ def _find_code(
                 continue
             # 名字归一逐行有真开销(泰文全表几千行 × 每单一次),只在还没有后备命中时算。
             if name and by_name is None:
-                if _norm_space(r.get(namefield) or "") == name:
+                if _norm_space(r.get(namefield) or "") == name and not _other_tax(tax, r.get("TAXID")):
                     by_name = code
 
     t = _open(account_dir, table, dbf.READ_ONLY)
@@ -632,6 +632,21 @@ def find_confirmed_new_customer_code(
     return _find_confirmed_new(
         account_dir, "ARMAS", "CUSCOD", "CUSNAM", tax_id, _strip_prename(name), branch, rejected
     )
+
+
+def _valid_tax(value) -> bool:
+    """泰国 13 位税号且 MOD-11 校验位对（全 0 不算）。"""
+    raw = "".join(ch for ch in str(value or "") if ch.isdigit())
+    if len(raw) != 13 or raw == "0" * 13:
+        return False
+    return (11 - sum(int(raw[i]) * (13 - i) for i in range(12)) % 11) % 10 == int(raw[12])
+
+
+def _other_tax(printed, master) -> bool:
+    """票面与这一档的税号都有效又不同 = 另一家（12-15 主会话批：这种不按名称配，按没配上处理走新建；以前同名就配上，
+    「以主档为准」之后会把别家的税号写进税表）。任一方没有 / 无效照旧可按名称配。"""
+    digits = lambda v: "".join(ch for ch in str(v or "") if ch.isdigit())  # noqa: E731
+    return _valid_tax(printed) and _valid_tax(master) and digits(printed) != digits(master)
 
 
 def _find_suspected_dup(

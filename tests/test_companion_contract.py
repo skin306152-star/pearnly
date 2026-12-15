@@ -2697,7 +2697,7 @@ class PartyDuplicateAskedWhereTheDesktopRefuses(unittest.TestCase):
     规则 `resolve`（不传 guided）逐例比；两边的法人前缀表与相似度阈值一致。"""
 
     NAMES = ("_norm_space", "_norm_match", "_strip_prename", "_branch_no", "_row_branch", "_find_code", "_find_suspected_dup",
-             "_pending")  # 照写（12-05 变基到 main）：找档也看本单待追加的行，取 ``_pending`` / ``_Row``，记录器用替身（不开）
+             "_pending", "_valid_tax", "_other_tax")  # 照写（12-05 变基到 main）：找档也看本单待追加的行，取 ``_pending`` / ``_Row``，记录器用替身（不开）
 
     def desktop(self, rows):
         import difflib

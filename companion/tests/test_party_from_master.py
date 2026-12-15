@@ -6,7 +6,7 @@ from __future__ import annotations
 import account_rules_fixture as F
 import test_dbf_writer as P
 import test_dbf_writer_sales as SL
-from companion import dbf_sales as WS, dbf_writer as W
+from companion import dbf_sales as WS, dbf_writer as W, master_create as M
 
 datat = P.datat
 
@@ -108,3 +108,22 @@ def test_the_master_is_read_at_write_time(datat):
     assert first.ok and second.ok
     assert _s(_one(datat, "ISVAT", DOCNUM=first.docnum).DESCRP) == "ชื่อเก่า จำกัด"
     assert _s(_one(datat, "ISVAT", DOCNUM=second.docnum).DESCRP) == "ชื่อใหม่ จำกัด"
+
+
+# ── 配档收紧：票面与那一档税号都有效又不同时，不按名称配 ─────────────────────
+
+
+def test_the_same_name_with_another_valid_tax_id_is_not_matched_by_name(datat):
+    F.seed(datat, "ARMAS", [{"CUSCOD": "C001", "PRENAM": "บริษัท", "CUSNAM": "ทดสอบ จำกัด", "TAXID": T_OTHER}])
+    assert M.find_customer_code(datat, T_PRINTED, "บริษัท ทดสอบ จำกัด") is None
+    # 写单时落进现有的「疑似重复转人工」（不静默配上别家，也不静默建重复档）
+    res = _sale(datat, {"code": "", "name": "บริษัท ทดสอบ จำกัด", "tax_id": T_PRINTED, "prename": "บริษัท",
+                        "customer_new": True})
+    assert not res.ok and res.error_code == WS.ERR_CUSTOMER_DUP
+
+
+def test_the_same_name_is_still_matched_when_either_tax_id_is_missing_or_invalid(datat):
+    F.seed(datat, "ARMAS", [{"CUSCOD": "C001", "PRENAM": "", "CUSNAM": "ทดสอบ จำกัด", "TAXID": ""},
+                            {"CUSCOD": "C002", "PRENAM": "", "CUSNAM": "อีกราย จำกัด", "TAXID": T_OTHER}])
+    assert M.find_customer_code(datat, T_PRINTED, "ทดสอบ จำกัด") == "C001"          # 主档没有税号
+    assert M.find_customer_code(datat, "0105559999990", "อีกราย จำกัด") == "C002"   # 票面税号校验位不对
