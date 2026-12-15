@@ -58,6 +58,26 @@ def company_of(connection, account_set_key) -> dict | None:
     return {"company": names.pop(), "branch": identity.book(adapter, connection, row)["branch"]}
 
 
+def own_identity(*, company="", connection="", account_set="") -> tuple | None:
+    """「本公司」的 ``(税号, 名称, 主档编号)``（名称取法定名称，没有用显示名）：给了公司主档用它；否则这份账套归到的唯一一家（:func:`company_of`）。
+    都没有回 None（调用方兜底用工作空间）。钩子 ``cowork_own_company``（`access.own_company`，12-14）。"""
+    name = company if company and service.exists(company) else ""
+    if not name and connection and account_set:
+        # 推送准备、CC 列表判方向逐张调用：同一请求里同一人、同一份账套只归一次（`company_of` 每次清缓存重读目录）
+        cache = getattr(frappe.local, "pearnly_own_company", None)
+        if cache is None:
+            cache = frappe.local.pearnly_own_company = {}
+        key = (frappe.session.user, str(connection), normalize_express_account_key(account_set))
+        if key not in cache:
+            found = company_of(connection, account_set)
+            cache[key] = found["company"] if found else ""
+        name = cache[key]
+    if not name:
+        return None
+    row = service.get(name)
+    return str(row.get("tax_id") or ""), str(row.get("legal_name") or row.get("title") or ""), name
+
+
 def books_of(company, connection, day=None, branch="", *, remembered=True) -> list | None:
     """这家公司在这条连接上的账套（`identity.book` 的样子，新年度在前）；``day``（`YYYY-MM-DD`）给了只留覆盖那天的，
     ``branch`` 给了按分店筛。覆盖那天的有多份同期时按这家公司选过的现用账套只留那份（``remembered``；列「可换的账套」时

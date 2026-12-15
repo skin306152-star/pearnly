@@ -25,6 +25,7 @@ def _load(name, path):
 for package in ("pearnly_core", "pearnly_core.tax_documents", "pearnly_core.write_precheck"):
     sys.modules.setdefault(package, types.ModuleType(package))
 _load("pearnly_core.tax_documents.amounts", CORE / "tax_documents/amounts.py")
+sys.modules["pearnly_core.tax_documents"].unsure = _load("pearnly_core.tax_documents.unsure", CORE / "tax_documents/unsure.py")
 review = _load("pearnly_core.write_precheck.review", CORE / "write_precheck/review.py")
 
 GOOD_TAX = "0105561077332"  # 校验位对
@@ -111,6 +112,16 @@ class LineTests(unittest.TestCase):
         self.assertEqual(review.line_op("lines.2.remove"), ("remove", 2))
         self.assertEqual(review.line_op("lines.2.qty"), ("", -1))
 
+    def test_a_long_invoice_keeps_every_line(self):
+        # 12-15 longinv：260 行长单原先截到 200 行，后 60 行看不到、改不了，行合计按截断的算会误标、加行被拒
+        rows = [{"description": f"row {n}", "qty": "1", "unit_price": "10", "amount": "10"} for n in range(260)]
+        face = review.face(dict(ROW, subtotal="2600.00", vat="182.00", total="2782.00", lines=rows))
+        self.assertEqual(len(face["lines"]), 260)
+        self.assertNotIn("subtotal", review.check(face)["cells"])
+        edited, _marks = review.edit(face, "lines.259.qty", "2")
+        self.assertEqual(edited["lines"][259]["qty"], "2")
+        self.assertEqual(len(review.edit(face, review.ADD_LINE, "")[0]["lines"]), 261)
+
     def test_removing_a_line_that_is_not_there_is_a_programming_error(self):
         for field in ("lines.9.remove", "lines.x.remove"):
             with self.assertRaises(review.ReviewError):
@@ -122,6 +133,37 @@ class ConfirmTests(unittest.TestCase):
         self.assertTrue(review.still_confirmed(3, 3))
         self.assertFalse(review.still_confirmed(3, 4))  # 确认后又改过
         self.assertFalse(review.still_confirmed(None, 3))  # 没确认过
+
+class UnsettledTests(unittest.TestCase):
+    """识别定不下来的栏（claude_ocr.segments.unsettle）：格里还是读出的值就标出，人改过就不标；不拦。"""
+
+    def test_an_unsettled_number_is_marked_until_someone_changes_it(self):
+        unsettled = review.unsettled_face({"invoice_number": "IV69/00751"}, "seller")
+        self.assertEqual(unsettled, {"doc_no": "IV69/00751"})
+        got = review.check(review.face(ROW), unsettled)
+        self.assertEqual(got, {"marks": ["number"], "cells": {"doc_no": "number"}, "blocking": []})
+        fixed = review.check(review.face({**ROW, "doc_no": "IV69/00757"}), unsettled)
+        self.assertEqual(fixed, {"marks": [], "cells": {}, "blocking": []})
+
+    def test_party_side_follows_direction_and_own_tax_marks_the_row_only(self):
+        purchase = review.unsettled_face({"seller_tax": GOOD_TAX, "buyer_tax": ""}, "seller")
+        self.assertEqual(purchase, {"party_tax": GOOD_TAX, "own_tax": ""})
+        got = review.check(review.face(ROW), purchase)
+        self.assertEqual(got["cells"], {"party_tax": "tax_id"})
+        self.assertEqual(got["marks"], ["tax_id"])
+        sales = review.unsettled_face({"buyer_tax": GOOD_TAX}, "buyer")
+        self.assertEqual(sales, {"party_tax": GOOD_TAX})
+        self.assertEqual(review.check(review.face(ROW), {"own_tax": ""})["marks"], ["tax_id"])
+        self.assertEqual(review.check(review.face(ROW), {"own_tax": ""})["cells"], {})
+
+    def test_a_value_filled_in_after_reading_is_not_marked(self):
+        now = {"buyer_tax": GOOD_TAX, "invoice_number": "IV69/00751"}
+        self.assertEqual(review.unsettled_face({"buyer_tax": "", "invoice_number": "IV69/00751"}, "seller", now),
+                         {"doc_no": "IV69/00751"})
+
+    def test_nothing_unsettled_changes_nothing(self):
+        self.assertEqual(review.unsettled_face(None, "seller"), {})
+        self.assertEqual(review.check(review.face(ROW), {}), review.check(review.face(ROW)))
 
 
 if __name__ == "__main__":

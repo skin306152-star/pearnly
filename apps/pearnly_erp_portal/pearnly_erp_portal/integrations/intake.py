@@ -731,6 +731,12 @@ def open_for_edit(name) -> dict:
         form["buyer_name"] = frappe.db.get_value("ERP Customer", form["customer"], "customer_name")
     form.pop("company", None)
     form.pop("ocr_review", None)  # 识别标记提交时由服务端按这张卡补上（:func:`submit`）
+    if not doc.get("amends"):  # 识别拿不准的格（`recognition.checks.unsure_fields`）：编辑页框出来，一改就去掉
+        from pearnly_erp_portal.recognition import checks
+
+        unsure = checks.unsure_fields(doc.direction, json.loads(doc.result or "{}"))
+        if unsure:
+            form["unsure_fields"] = unsure
     # 识别检查没过的原因不给页面（用户 2026-10-02：录入侧不出识别后的错误提示，只靠识别质量）。
     return {"direction": doc.direction, "intake": doc.name, "doc": form, "company": doc.company,
             "company_name": frappe.db.get_value("ERP Company", doc.company, "company_name") or doc.company}

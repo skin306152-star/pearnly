@@ -1940,7 +1940,7 @@ class OperatorSourceTests(unittest.TestCase):
         self.assertEqual(out, {"accepted": True, "source": "CWS-1", "batch": "B1"})
         self.assertEqual(calls[0], ("store", "W1", "a.pdf", b"%PDF", "k1"))
         self.assertEqual(calls[1][1:3], ("CWS-1", "k1:ocr"))
-        self.assertEqual(calls[1][3], {"connection": "C1", "account_set_key": "p:\\69exp\\test"})
+        self.assertEqual(calls[1][3], {"connection": "C1", "account_set_key": "p:\\69exp\\test", "company": "CO1"})
 
     def test_dragging_rewrites_the_document_and_remembers_the_group_for_this_party(self):
         page = {"fields": {"direction": "purchase", "document_type": "tax_invoice", "seller_tax": "0105555000011",

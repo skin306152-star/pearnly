@@ -154,6 +154,12 @@ class EngineFlow(unittest.TestCase):
                 usage = SimpleNamespace(input_tokens=10, output_tokens=10, cache_creation_input_tokens=0, cache_read_input_tokens=0)
                 return SimpleNamespace(stop_reason="end_turn", usage=usage, content=[SimpleNamespace(type="text", text=body)])
 
+            def stream(self, **kwargs):  # engine 按流式发请求（12-14 输出上限调到 64K）
+                from contextlib import nullcontext
+                from types import SimpleNamespace
+                reply = self.create(**kwargs)
+                return nullcontext(SimpleNamespace(get_final_message=lambda: reply))
+
         fake = Fake()
         out = engine.run(fake, "voucher", [("image/jpeg", b"x")])
         self.assertTrue(out["escalated"])

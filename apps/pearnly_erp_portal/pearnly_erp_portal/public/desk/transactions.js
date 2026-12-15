@@ -741,6 +741,18 @@
 			if (values && key in values && values[key] === null && form.fields_dict[key]) form.set_df_property(key, "reqd", 1);
 		}
 	};
+	// 识别重读后仍定不下来的栏：服务端按共用规则（`tax_documents.unsure`）对好表单的格（`recognition.checks.unsure_fields`），
+	// 这里用官方的出错样式框出来，一改就去掉；不拦保存（12-14 识别第三车）。识别回填全部做完后再调（字段刷新会重算样式）。
+	p.trade.mark_unsettled = (form, values) => {
+		for (const key of values?.unsure_fields || []) {
+			const wrapper = form.fields_dict[key]?.$wrapper;
+			if (!wrapper) continue;
+			// 自己的类、官方出错边框（`product.css`）：`has-error` 会被官方按必填状态刷新冲掉，`df.invalid` 提交时会被当成填错拦下
+			wrapper.addClass("pearnly-unsure");
+			wrapper.off("input.unsettled change.unsettled")
+				.one("input.unsettled change.unsettled", "input, select, textarea", () => wrapper.removeClass("pearnly-unsure"));
+		}
+	};
 	// 采购 / 销售明细「批量编辑」（11-06 按行选物料与库存，评估 6.2；11-19 按行选仓）：原生 Dialog + Table，每行入库（出库）与仓库，
 	// 「全部」一键设同一种入库方式 / 同一个仓，点保存写回各行（不提交）。`lines`：[{label, stock, warehouse, set({stock, warehouse})}]；
 	// `stock_label`：入库 / 出库那一列的字（已翻译）；`single`：只有一个仓的公司不出仓库（服务端取唯一仓）。

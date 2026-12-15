@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps/pearnly_core"))
-from pearnly_core.claude_ocr import engine, segments  # noqa: E402
+from pearnly_core.claude_ocr import consensus, engine, segments  # noqa: E402
 
 
 def doc(page, number, total="107.00", lines=("x",)):
@@ -192,6 +192,385 @@ class Merge(unittest.TestCase):
         self.assertEqual((got["read"]["entry"], got["read"]["doc_kind"]), ("enter", "tax_invoice"))
         self.assertEqual(got["read"]["documents"][0]["page"], 9)
 
+
+class Slips:
+    """每页几张小票的扫描件：``per_page[页] = 张数``，按 ``engine`` 的新做法模拟一次读法：一次最多写 ``capacity`` 张，写不完就截断——
+    只交写完的、``pages_read`` = 被截断那张所在页之前的页数（``engine._trim``）。``lazy``：一次读法正常结束、却只回本段第一页的票
+    （12-14 线上 Opus 的样子）；``old_oracle``：旧版甲骨文，截断后升级、只回第一页，不带 ``pages_read``。"""
+
+    def __init__(self, per_page, capacity=1000, lazy=False, old_oracle=False):
+        self.per_page, self.capacity, self.lazy, self.old, self.calls = per_page, capacity, lazy, old_oracle, []
+
+    def __call__(self, first, last):
+        self.calls.append((first, last))
+        slips = [(page, n) for page in range(first, last + 1) for n in range(1, self.per_page.get(page, 0) + 1)]
+        cut = len(slips) > self.capacity
+        if self.lazy or (cut and self.old):
+            slips = [(page, n) for page, n in slips if page == first]
+            cut = False
+        done = None
+        if cut:
+            stop = slips[self.capacity][0]
+            slips, done = [(page, n) for page, n in slips[:self.capacity] if page < stop], stop - first
+        got = outcome(*[doc(page - first + 1, f"S{page}-{n}") for page, n in slips])
+        if done is not None:
+            got["pages_read"] = done
+        return got
+
+
+def every_slip(per_page):
+    return [f"S{page}-{n}" for page in sorted(per_page) for n in range(1, per_page[page] + 1)]
+
+
+# 12-14 实测的形状：70 页、每页 1–3 张、共 176 张（张数分布，不含票面）
+SEVENTY = dict(enumerate([3, 3, 3, 3, 2, 3, 3, 3, 3, 3, 1, 3, 3, 2, 1, 3, 3, 2, 3, 3, 1, 3, 3, 3, 3, 3, 3, 1, 3, 1, 3, 3, 1, 3, 3,
+                          1, 3, 3, 1, 3, 3, 2, 3, 3, 1, 3, 3, 3, 3, 2, 3, 3, 1, 3, 1, 3, 1, 3, 3, 3, 3, 1, 3, 2, 3, 2, 3, 3, 3, 2], 1))
+
+
+class Attribution(unittest.TestCase):
+    """逐页着落（2026-12-14，70 页油票漏 109 张）：每一页要么读出了票、要么在看完了它的读法里是续页 / 空白，否则进 ``pages_unread``。"""
+
+    def test_seventy_pages_read_on_after_each_cut(self):
+        """一次写不完（每次最多 20 张，一段 8 页约 22 张）：截断处接着读，176 张一张不少、没有页落空、不作废任何一次调用。"""
+        self.assertEqual((len(SEVENTY), sum(SEVENTY.values())), (70, 176))
+        reader = Slips(SEVENTY, capacity=20)
+        got = segments.read_all(70, reader)
+        self.assertEqual([d["invoice_number"] for d in got["read"]["documents"]], every_slip(SEVENTY))
+        self.assertEqual(got["pages_unread"], [])
+        self.assertLessEqual(sum(last - first + 1 for first, last in reader.calls), 120)
+
+    def test_todays_final_reading_answering_only_page_one(self):
+        """12-14 线上那次的真实形状：第 1–8 页这一次读法正常结束，只回第 1 页的 2 张（单号为占位值）。改动前下一段从第 9 页开始，
+        第 2–8 页（共 21 张）静默丢掉；现在第 1 页是多票页、后面的页没有着落，从第 2 页接着读。"""
+        per_page = {page: count for page, count in SEVENTY.items() if page <= 16}
+        calls = []
+
+        def read(first, last):
+            calls.append((first, last))
+            if first == 1:  # 线上原样：end_turn、2 张、页号都是 1
+                return outcome(doc(1, "S1-1"), doc(1, "S1-2"))
+            return Slips(per_page)(first, last)
+        got = segments.read_all(16, read)
+        self.assertEqual(calls[:2], [(1, 8), (2, 9)])
+        numbers = [d["invoice_number"] for d in got["read"]["documents"]]
+        self.assertEqual([n for n in numbers if not n.startswith("S1-")], [n for n in every_slip(per_page) if not n.startswith("S1-")])
+        self.assertEqual(got["pages_unread"], [])
+        old = segments.next_first(1, 8, outcome(doc(1, "S1-1"), doc(1, "S1-2"))["read"])
+        self.assertEqual(old, 9)  # 不看着落、把整段当读完（改动前的口径）跳到第 9 页
+
+    def test_a_final_reading_that_always_stops_after_its_first_page(self):
+        """最后一级读法每次都只回第一页（最坏情况）：每次至少读完一页，读得完的都读出；页数预算用完的页标出，不静默。"""
+        reader = Slips(SEVENTY, lazy=True)
+        got = segments.read_all(70, reader)
+        read_pages = {d["page"] for d in got["read"]["documents"]}
+        self.assertEqual(sorted(read_pages | set(got["pages_unread"])), list(range(1, 71)))
+        self.assertTrue(got["pages_unread"])
+        self.assertLessEqual(sum(last - first + 1 for first, last in reader.calls), segments.PAGE_BUDGET)
+
+    def test_old_oracle_still_reads_every_page(self):
+        """新站点配旧版甲骨文（截断后升级、只回第一页、不带 ``pages_read``）：多票页规则接着读，慢、贵，但不丢页。"""
+        per_page = {page: 3 for page in range(1, 21)}
+        got = segments.read_all(20, Slips(per_page, capacity=20, old_oracle=True))
+        self.assertEqual([d["invoice_number"] for d in got["read"]["documents"]], every_slip(per_page))
+        self.assertEqual(got["pages_unread"], [])
+
+    def test_one_page_alone_exceeds_one_answer(self):
+        """单独一页就超过一次输出量（一页 60 张）：那一页没有着落、标出；前后的页照常读完。"""
+        per_page = {1: 2, 2: 2, 3: 60, 4: 2, 5: 2}
+        got = segments.read_all(5, Slips(per_page, capacity=20))
+        self.assertEqual(got["pages_unread"], [3])
+        self.assertEqual([d["invoice_number"] for d in got["read"]["documents"]],
+                         [n for n in every_slip(per_page) if not n.startswith("S3-")])
+
+    def test_a_whole_page_skipped_in_the_middle_of_an_answer(self):
+        """回放金标 6701664 实测：一次读法正常结束，却整页漏掉第 1 页的三张、后面的页照读。多票页的文件里第 1 页没有票开始
+        → 单独读第 1 页确认，三张补回。"""
+        per_page = {1: 3, 2: 4, 3: 1}
+        calls = []
+
+        def read(first, last):
+            calls.append((first, last))
+            if (first, last) == (1, 4):
+                return outcome(*[doc(page, f"S{page}-{n}") for page in (2, 3) for n in range(1, per_page[page] + 1)])
+            return Slips(per_page)(first, last)
+        got = segments.read_all(4, read)
+        self.assertEqual(calls[:2], [(1, 4), (1, 1)])
+        self.assertEqual([d["invoice_number"] for d in got["read"]["documents"]], every_slip(per_page))
+        self.assertEqual(got["pages_unread"], [])
+
+    def test_a_cut_answer_that_skipped_a_page_before_the_cut(self):
+        """截断的读法里也会整页漏读：第 1–8 页这次写到第 5 页被截断，第 3 页一张没写 → 只认第 1–2 页，从第 3 页接着读。"""
+        per_page = {page: 3 for page in range(1, 9)}
+        calls = []
+
+        def read(first, last):
+            calls.append((first, last))
+            if first == 1:
+                got = outcome(*[doc(page, f"S{page}-{n}") for page in (1, 2, 4) for n in (1, 2, 3)])
+                got["pages_read"] = 4
+                return got
+            return Slips(per_page)(first, last)
+        got = segments.read_all(8, read)
+        self.assertEqual(calls, [(1, 8), (2, 8)])
+        self.assertEqual([d["invoice_number"] for d in got["read"]["documents"]], every_slip(per_page))
+        self.assertEqual(got["pages_unread"], [])
+
+    def test_cover_and_blank_pages_in_between(self):
+        """封面（第 1 页）、中间空白页（第 6、7 页）：看完了它们的读法里没有票 → 有着落，不标读不出。"""
+        per_page = {page: 2 for page in (2, 3, 4, 5, 8, 9, 10, 11, 12)}
+        got = segments.read_all(12, Slips(per_page))
+        self.assertEqual([d["invoice_number"] for d in got["read"]["documents"]], every_slip(per_page))
+        self.assertEqual(got["pages_unread"], [])
+
+    def test_slip_continuing_onto_the_next_page_is_kept_once(self):
+        """第 1 页两张、第二张续到第 2 页、第 3 页一张：多票页的文件里第 2 页没有票开始，从第 2 页再读一次确认；
+        续页上同单号的单并入，不重复。"""
+        reader = Reader({1: "A", 3: "C"}, long={"B": (1, 2)})
+        got = segments.read_all(3, reader)
+        self.assertEqual(reader.calls, [(1, 3), (2, 3)])
+        self.assertEqual(sorted(d["invoice_number"] for d in got["read"]["documents"]), ["A", "B", "C"])
+
+    def test_one_invoice_page_then_blank_pages(self):
+        """一张单后面跟空白 / 附件页：第一页只有一张，当成续页 / 附件跳过，与改动前一样。"""
+        reader = Reader({1: "A", 12: "B"})
+        got = segments.read_all(12, reader)
+        self.assertEqual(reader.calls, [(1, 8), (9, 12)])
+        self.assertEqual(got["pages_unread"], [])
+
+    def test_slips_then_blank_pages_at_the_end_of_the_file(self):
+        """末段：多票页后面的页没写票（可能是空白，也可能是读法提前收尾）→ 从下一页接着读一次；真空白就有着落。"""
+        reader = Slips({1: 2, 2: 2, 3: 2})
+        got = segments.read_all(6, reader)
+        self.assertEqual(reader.calls, [(1, 6), (3, 6), (4, 6)])  # 第 3 页重读、第 4 页起没票：看完了就有着落
+        self.assertEqual(len(got["read"]["documents"]), 6)
+        self.assertEqual(got["pages_unread"], [])
+
+    def test_same_page_slips_continuing_into_the_next_segment_join(self):
+        """接着读时第一页的单续到下一页：下一段第一页上同单号的单并入，不重复。"""
+        def read(first, last):
+            if first == 1:
+                return outcome(doc(1, "A"), doc(1, "B", total=None, lines=("p1",)))
+            return outcome(doc(1, "B", lines=("p2",)), doc(2, "C"))
+        got = segments.read_all(3, read)
+        self.assertEqual([d["invoice_number"] for d in got["read"]["documents"]], ["A", "B", "C"])
+        self.assertEqual([line["description"] for line in got["read"]["documents"][1]["lines"]], ["p1", "p2"])
+
+    def test_long_invoice_before_a_slip_page_is_not_read_twice(self):
+        """12-14 核查（自造样本 longinv：10 页长单 + 1 页两张小票）：模型把看到的页上的明细都读进一张单。第二段（9–11 页）
+        长单读进了第 9、10 页的行，但多票页的规则只认到第 9 页；第三段从第 10 页重读出同单号的续页。续页那几页前一次读法已经
+        看过，明细不能再接一遍（改前 10 页 → 11 行里第 10 页那行两遍；ERP 没有下游去重会直接多行）。"""
+        def read(first, last):
+            docs = []
+            if first <= 10:  # 长单：本段看到的第 first–min(10, last) 页每页一行
+                pages = range(first, min(10, last) + 1)
+                docs.append(doc(1, "L-1", total="999.00" if last >= 10 else None, lines=[f"L p{p}" for p in pages]))
+            if first <= 11 <= last:
+                docs += [doc(11 - first + 1, "S-1"), doc(11 - first + 1, "S-2")]
+            return outcome(*docs)
+        calls = []
+        got = segments.read_all(11, lambda first, last: (calls.append((first, last)), read(first, last))[1])
+        self.assertEqual(calls, [(1, 8), (9, 11), (10, 11)])  # 核查里那份实跑的调用形状
+        long = got["read"]["documents"][0]
+        self.assertEqual([line["description"] for line in long["lines"]], [f"L p{p}" for p in range(1, 11)])
+        self.assertEqual(long["total"], "999.00")
+        self.assertEqual([d["invoice_number"] for d in got["read"]["documents"]], ["L-1", "S-1", "S-2"])
+        self.assertEqual(got["pages_unread"], [])
+
+    def test_continuation_reaching_past_what_was_seen_keeps_only_the_new_lines(self):
+        """续页一直延续到前一次读法没看到的页：前一次已经看过的那几页的行不再接，之后的行照接。"""
+        first_read = outcome(doc(1, "A", total=None, lines=("a1", "a2", "a3")), doc(1, "B"), doc(1, "C"))
+        merged = segments.merge([(1, 1, dict(first_read, call_last=2)),
+                                 (2, 3, outcome(doc(1, "A", lines=("a2", "a3", "a4"))))], 3)
+        self.assertEqual([line["description"] for line in merged["read"]["documents"][0]["lines"]], ["a1", "a2", "a3", "a4"])
+        # 前一次读法其实漏了第 2 页（多票页不信后几页的原因）：续页的行对不上已有的末尾，照接，不丢
+        missed = segments.merge([(1, 1, dict(outcome(doc(1, "A", total=None, lines=("a1",)), doc(1, "B")), call_last=2)),
+                                 (2, 3, outcome(doc(1, "A", lines=("a2", "a3"))))], 3)
+        self.assertEqual([line["description"] for line in missed["read"]["documents"][0]["lines"]], ["a1", "a2", "a3"])
+        # 前后两段相接、不重叠（前一次没看到续页那页）：照旧整段接上，同名同价的行也不去
+        plain = segments.merge([(1, 1, outcome(doc(1, "A", total=None, lines=("x",)))), (2, 2, outcome(doc(1, "A", lines=("x",))))], 2)
+        self.assertEqual([line["description"] for line in plain["read"]["documents"][0]["lines"]], ["x", "x"])
+
+    def test_page_budget_flags_the_rest(self):
+        """送出的页数到 ``PAGE_BUDGET`` 停下，没读到的页标出（Cowork 读不出、ERP 整份拒收）。"""
+        reader = Slips({page: 2 for page in range(1, 301)}, lazy=True)
+        got = segments.read_all(300, reader)
+        self.assertLessEqual(sum(last - first + 1 for first, last in reader.calls), segments.PAGE_BUDGET)
+        read_to = max(d["page"] for d in got["read"]["documents"])
+        self.assertEqual(got["pages_unread"], list(range(read_to + 1, 301)))
+        self.assertTrue(any("not read" in reason for reason in got["why"]))
+
+    def test_result_gate_flags_pages_outside_every_segment(self):
+        """结果闸：合并时逐页对账，不在任何一段读法范围里的页进 ``pages_unread``。"""
+        got = segments.merge([(1, 3, outcome(doc(1, "A"))), (6, 8, outcome(doc(1, "B")))], 8)
+        self.assertEqual(got["pages_unread"], [4, 5])
+        self.assertIn("pages 4-5 were not read (segment limit)", got["why"])
+        alone = segments.merge([(1, 3, outcome(doc(1, "A")))], 5)
+        self.assertEqual(alone["pages_unread"], [4, 5])
+
+def slip(page, n, buyer="0105546099991", number=None):
+    d = doc(page, number or f"TX9A-2611-{page:03d}{n}", total=f"{page}{n}.00")
+    d.update(buyer_tax=buyer, seller_tax="0105546015062", date=f"2026-11-{page:02d}")
+    return d
+
+
+class Consensus(unittest.TestCase):
+    """一致性定向重读（2026-12-14）：同卖方多数票的共性（买方税号、票号版式）偏离的票所在页单独重读，对得上才替换，
+    否则记不确定；普通文件不触发。"""
+
+    def file(self, *docs):
+        return {"read": {"doc_kind": "tax_invoice", "entry": "enter", "copy_marking": "none", "documents": list(docs),
+                         "uncertain": []}, "stages": [], "usd": 0.1, "seconds": 1.0, "why": []}
+
+    def test_shape_ignores_digit_counts_but_not_letters(self):
+        self.assertEqual(consensus.shape("N9"), consensus.shape("N10"))
+        self.assertNotEqual(consensus.shape("TI52F-2611-000154"), consensus.shape("T152F-2611-000154"))
+        self.assertNotEqual(consensus.shape("TI52F-2611-000154"), consensus.shape("F33SMP2026112113142744004"))
+
+    def test_buyer_left_out_on_one_page_is_reread_and_replaced(self):
+        docs = [slip(p, n) for p in (1, 2, 3) for n in (1, 2)] + [slip(4, 1, buyer=None), slip(4, 2, buyer=None)]
+        calls = []
+
+        def read(first, last, hint="", strong=False):
+            calls.append((first, last, strong, "buyer" in hint))
+            return {**outcome(slip(1, 1), slip(1, 2)), "read": {"entry": "enter", "documents": [slip(4, 2), slip(4, 1)]}}
+        got = segments.reconcile(self.file(*docs), read)
+        self.assertEqual(calls, [(4, 4, False, True)])
+        page4 = [d for d in got["read"]["documents"] if d["page"] == 4]
+        self.assertEqual([d["buyer_tax"] for d in page4], ["0105546099991"] * 2)
+        self.assertEqual([d["total"] for d in page4], ["41.00", "42.00"])  # 按合计对回原来的位置
+        self.assertEqual(got["read"]["uncertain"], [])
+        self.assertTrue(all(stage.get("reread") for stage in got["stages"]))
+
+    def test_unresolved_after_opus_is_marked_uncertain_not_guessed(self):
+        docs = [slip(p, 1) for p in range(1, 6)] + [slip(6, 1, number="F33SMP2026112113142744004")]
+        calls = []
+
+        def read(first, last, hint="", strong=False):
+            calls.append(strong)
+            return {**outcome(), "read": {"entry": "enter", "documents": [slip(6, 1, number="F33SMP2026112113142744004")]}}
+        got = segments.reconcile(self.file(*docs), read)
+        self.assertEqual(calls, [False, True])  # 同级不过再 Opus
+        self.assertEqual(got["read"]["documents"][5]["invoice_number"], "F33SMP2026112113142744004")  # 原读法保留
+        self.assertEqual(got["read"]["uncertain"], ["documents[5].invoice_number"])
+        # 定不下来的栏记在票上（栏 → 读出的值），复核按它标出那一格
+        self.assertEqual(got["read"]["documents"][5]["unsettled"], {"invoice_number": "F33SMP2026112113142744004"})
+        self.assertNotIn("unsettled", got["read"]["documents"][0])
+
+    def test_a_reread_that_changes_the_count_or_totals_is_not_taken(self):
+        docs = [slip(p, 1) for p in range(1, 6)] + [slip(6, 1, buyer=None), slip(6, 2, buyer=None)]
+
+        def read(first, last, hint="", strong=False):
+            return {**outcome(), "read": {"entry": "enter", "documents": [slip(6, 1)]}}  # 少了一张
+        got = segments.reconcile(self.file(*docs), read)
+        self.assertIsNone(got["read"]["documents"][5]["buyer_tax"])
+        self.assertEqual(got["read"]["uncertain"], ["documents[5].buyer_tax", "documents[6].buyer_tax"])
+        self.assertEqual(got["read"]["documents"][6]["unsettled"], {"buyer_tax": ""})
+
+    def test_customer_number_left_out_on_one_page_is_reread_not_borrowed(self):
+        """同卖方开给同一买方的票多数印着同一客户编号：空着的那页重读；重读读到才换，仍没有就照实留空（不拿别的票补）。"""
+        def with_no(d, no):
+            return dict(d, buyer_customer_no=no)
+        docs = [with_no(slip(p, 1), "C-0017") for p in range(1, 6)] + [with_no(slip(6, 1), None)]
+        rules = consensus.norms(docs)
+        self.assertEqual(rules["0105546015062"]["customers"], {"0105546099991": "C-0017"})
+        self.assertEqual(consensus.deviations(docs[5], rules), ["buyer_customer_no"])
+        self.assertIn("customer number", consensus.hint(rules, docs, 6))
+        hints = []
+
+        def found(first, last, hint="", strong=False):
+            hints.append(hint)
+            return {**outcome(), "read": {"entry": "enter", "documents": [with_no(slip(6, 1), "C-0017")]}}
+        got = segments.reconcile(self.file(*docs), found)
+        self.assertEqual(got["read"]["documents"][5]["buyer_customer_no"], "C-0017")
+        self.assertNotIn("unsettled", got["read"]["documents"][5])
+
+        def blank(first, last, hint="", strong=False):
+            return {**outcome(), "read": {"entry": "enter", "documents": [with_no(slip(6, 1), None)]}}
+        got = segments.reconcile(self.file(*docs), blank)
+        self.assertIsNone(got["read"]["documents"][5]["buyer_customer_no"])  # 照实留空
+        self.assertEqual(got["read"]["documents"][5]["unsettled"], {"buyer_customer_no": ""})
+
+    def test_customer_numbers_without_a_majority_or_of_other_buyers_do_not_trigger(self):
+        docs = [dict(slip(p, 1), buyer_customer_no=f"C-{p}") for p in range(1, 7)]  # 各不相同：没有多数
+        self.assertEqual(consensus.norms(docs)["0105546015062"]["customers"], {})
+        other = [dict(slip(p, 1), buyer_customer_no="C-0017") for p in range(1, 6)] + [
+            dict(slip(6, 1, buyer="0105546099992"), buyer_customer_no=None)]  # 另一个买方只有一张
+        rules = consensus.norms(other)
+        self.assertEqual(consensus.deviations(other[5], rules), [])
+        self.assertNotIn("customer number", consensus.hint(consensus.norms([slip(p, 1) for p in range(1, 7)]),
+                                                           [slip(1, 1)], 1))
+
+    def test_out_of_order_and_repeated_serials_in_a_rising_number_run(self):
+        docs = [slip(p, 1) for p in range(1, 7)]
+        self.assertEqual(consensus.out_of_order(docs), set())
+        docs[3] = slip(4, 1, number="TX9A-2611-0091")  # 读错一位：比后面的号还大
+        self.assertEqual(consensus.out_of_order(docs), {3})
+        docs[3] = slip(4, 1, number="TX9A-2611-0051")  # 与下一张同号
+        self.assertEqual(consensus.out_of_order(docs), {3, 4})
+        shuffled = [slip(p, 1) for p in (5, 1, 6, 2, 4, 3)]
+        for page, d in enumerate(shuffled, 1):
+            d["page"] = page  # 文件本来就不按号排：不校验
+        self.assertEqual(consensus.out_of_order(shuffled), set())
+        self.assertEqual(consensus.out_of_order(docs[:4]), set())  # 不够 MIN_GROUP 张
+
+    def test_a_number_out_of_order_is_reread_and_replaced_when_the_order_comes_right(self):
+        docs = [slip(p, 1) for p in range(1, 7)]
+        docs[3] = slip(4, 1, number="TX9A-2611-0091")
+        calls = []
+
+        def read(first, last, hint="", strong=False):
+            calls.append((first, strong))
+            return {**outcome(), "read": {"entry": "enter", "documents": [slip(4, 1)]}}
+        got = segments.reconcile(self.file(*docs), read)
+        self.assertEqual(calls, [(4, False)])
+        self.assertEqual(got["read"]["documents"][3]["invoice_number"], "TX9A-2611-0041")
+        self.assertEqual(got["read"]["uncertain"], [])
+
+    def test_a_number_still_out_of_order_after_opus_is_left_and_marked(self):
+        docs = [slip(p, 1) for p in range(1, 7)]
+        docs[3] = slip(4, 1, number="TX9A-2611-0091")
+        calls = []
+
+        def read(first, last, hint="", strong=False):
+            calls.append(strong)
+            return {**outcome(), "read": {"entry": "enter", "documents": [slip(4, 1, number="TX9A-2611-0091")]}}
+        got = segments.reconcile(self.file(*docs), read)
+        self.assertEqual(calls, [False, True])
+        self.assertEqual(got["read"]["documents"][3]["invoice_number"], "TX9A-2611-0091")
+        self.assertEqual(got["read"]["documents"][3]["unsettled"], {"invoice_number": "TX9A-2611-0091"})
+        self.assertEqual(got["read"]["uncertain"], ["documents[3].invoice_number"])
+
+    def test_a_right_number_repeated_by_a_misread_on_a_later_page_is_not_marked_once_that_page_is_fixed(self):
+        docs = [slip(p, 1) for p in range(1, 7)]
+        docs[4] = slip(5, 1, number="TX9A-2611-0031")  # 第 5 页读成第 3 页的号：两张重号
+        calls = []
+
+        def read(first, last, hint="", strong=False):
+            calls.append((first, strong))
+            return {**outcome(), "read": {"entry": "enter", "documents": [slip(first, 1)]}}
+        got = segments.reconcile(self.file(*docs), read)
+        self.assertEqual(got["read"]["documents"][4]["invoice_number"], "TX9A-2611-0051")
+        self.assertNotIn("unsettled", got["read"]["documents"][2])  # 第 3 页读对的号不标
+        self.assertEqual(got["read"]["uncertain"], [])
+
+    def test_documents_without_a_date_stay_out_of_the_order_check(self):
+        docs = [slip(p, 1) for p in range(1, 7)]
+        for d in docs:
+            d["date"] = "2026-11-%02d" % d["page"]
+        docs.insert(0, dict(slip(9, 1), page=1, date=None))  # 没读到日期、号最大
+        self.assertEqual(consensus.out_of_order(docs), set())
+
+    def test_ordinary_files_are_left_alone(self):
+        def read(first, last, hint="", strong=False):
+            raise AssertionError("no reread")
+        few = self.file(*[slip(p, 1) for p in range(1, 5)], slip(5, 1, buyer=None))  # 只有 5 张、多数有买方：照样触发
+        self.assertRaises(AssertionError, segments.reconcile, few, read)
+        four = self.file(*[slip(p, 1) for p in range(1, 4)], slip(4, 1, buyer=None))  # 不够 5 张
+        self.assertIs(segments.reconcile(four, read), four)
+        mixed = self.file(*[slip(p, 1, buyer=None if p % 2 else "0105546099991") for p in range(1, 9)])  # 买方没有多数
+        self.assertIs(segments.reconcile(mixed, read), mixed)
+        lengths = self.file(*[slip(p, 1, number=f"INV-{7 + p}") for p in range(1, 8)])  # INV-9 与 INV-10 同版式
+        self.assertIs(segments.reconcile(lengths, read), lengths)
 
 if __name__ == "__main__":
     unittest.main()

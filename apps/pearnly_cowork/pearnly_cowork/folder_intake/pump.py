@@ -306,7 +306,9 @@ def _submit(entry):
                                         posting_kind=rule.posting_kind or None, payment=rule.payment or None,
                                         connection=rule.connection,
                                         account_set_key=rule.account_set_key,
-                                        target=destinations.of(_adapter(rule)).intake_target)
+                                        target=destinations.of(_adapter(rule)).intake_target,
+                                        # 规则记的公司（跟随公司当年账套、没写账套号的也有）：识别时按它判「本公司」（12-14）
+                                        company=rule.get("company") or None)
         except (Deferred, QueueFull) as error:
             frappe.db.rollback()
             entry = read(FILE, name, for_update=True)

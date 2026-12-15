@@ -3,20 +3,33 @@
 分段不用固定重叠：下一段从「本段读出的最后一张单的起始页」开始重读，这张单的续页（不超过一段的页数）就和它的开头落在同一段里，
 由模型按读法规则（跨页算一张、记在第一页）读成一张；本段里从那页起的单丢弃，以下一段为准。本段没有单、或所有单都从本段第一页
 开始（一张单本身超过一段，或一张单后面跟附件页）时，下一段从本段末页的下一页开始，下一段第一页上同单号的单当续页并入。
-每段至少往后推进一页，必定读完；段数到 ``MAX_SEGMENTS`` 还没读完时，最后一段之后的页记进 ``pages_unread``，由产品标出
+每段至少往后推进一页，必定读完；送出的页数到 ``PAGE_BUDGET`` 还没读完时，没读到的页记进 ``pages_unread``，由产品标出
 （Cowork 标「读不出」、ERP 整份拒收），不静默丢页。
-不超过一段的文件只有一段，结果与原来一次调用的完全相同（:func:`merge` 原样返回）。
+不超过一段、一次读完的文件只有一段，结果与原来一次调用的完全相同（:func:`merge` 原样返回）。
+
+逐页着落（2026-12-14，70 页油票漏 109 张）：
+- 一次读法输出被截断时（``engine`` 不再为截断升级 Opus），结果带 ``pages_read``：只算到被截断那张票所在页之前，下一段从那页接着读；
+  一页都没写完（单独一页就超过一次输出量）的页没有着落。
+- 一段读法看完了的页里，最后一张票之后的页（含「单都从本段第一页开始」）只有在「一页一张」的文件里才当成续页 / 附件 / 空白
+  跳过；这份文件出现过多票页后，这些页没有着落，从最后一张票的下一页接着读（12-14 线上那次最后一级读法正常结束、却只回了
+  第一页的 2 张），文件末段同理（:func:`attributed`）。
+结果闸：合并时逐页对账，不在任何一段读法范围里的页一律进 ``pages_unread``。
 """
 import copy
 import re
 
-from pearnly_core.claude_ocr import engine
+from pearnly_core.claude_ocr import consensus, engine
 
 # 24 段：一页一票时每段净推进 7 页，读得完 `originals.rules.MAX_PDF_PAGES`（128 页，12-03 由 16 段放宽）
 MAX_SEGMENTS = 24
+# 一份文件最多送出多少页（接着读、重读都算在内）：同原来 24 段 × 8 页。
+PAGE_BUDGET = MAX_SEGMENTS * engine.PAGES_PER_CALL
 _INDEX = re.compile(r"documents\[(\d+)\]")
 # 续页并入时一起取续页的金额（合计印在最后一页）：与 ``engine.AMOUNTS`` 同一组，明细另外接在后面。
 _AMOUNTS = tuple(field for field in engine.AMOUNTS if field != "lines")
+
+
+UNSETTLED = "unsettled"  # 票上定不下来的栏（见 :func:`unsettle`）
 
 
 def last_page(first, total):
@@ -32,20 +45,61 @@ def _starts(read, first, last):
     return out
 
 
-def next_first(first, last, read):
-    """下一段从哪一页开始（一定大于 ``first``）。"""
-    starts = _starts(read, first, last)
+def next_first(first, last, read, span=None):
+    """下一段从哪一页开始（一定大于 ``first``）。``last`` 是这段有着落的最后一页（见 :func:`attributed`），``span`` 是这次读法
+    实际看到的末页（默认同 ``last``）：着落之后的页上读出的单不算，下一段重读。"""
+    starts = [start for start in _starts(read, first, span or last) if start <= last]
     begin = max(starts, default=first)
     return begin if begin > first else last + 1
+
+
+def attributed(first, last, read, dense):
+    """这段读法看完了 ``first``–``last`` 每一页时，有着落到哪一页（小于 ``first`` = 连第一页都没有着落）。
+    「一页一张」的文件（到目前没出现过多票页、``dense`` 为假）：最后一张票之后的页当成续页 / 附件 / 空白，与原来一样。
+    多票页的文件里读法会整页漏读（12-14 线上 Opus 只回第一页；回放金标 6701664 实测 Haiku 整页漏掉第 1 页三张小票）：
+    只认从 ``first`` 起连续有票开始的页，第一张没有票的页及之后的页没有着落，由下一次读法（必要时单独读这一页）确认。
+    一张都没读出的读法看完了的页都有着落（空白页、封面、非票据）。"""
+    starts = set(_starts(read, first, last))
+    if not dense or not starts:  # 看完了几页、一张都没有（空白页、非票据）：漏读的样子是交了前面几张就停，不会一张都不交
+        return last
+    page = first
+    while page <= last and page in starts:
+        page += 1
+    return page - 1
+
+
+def _dense(read, first, last):
+    starts = _starts(read, first, last)
+    return any(starts.count(page) >= 2 for page in set(starts))
 
 
 def _number(doc):
     return re.sub(r"\s", "", str(doc.get("invoice_number") or "")).upper()
 
 
-def _continue(target, more):
-    """一张单的续页（下一段第一页上读出的同单号的单）并入：明细接在后面；续页印了合计就用续页的金额；其余空着的字段补上。"""
-    target["lines"] = list(target.get("lines") or []) + list(more.get("lines") or [])
+def _line_key(line):
+    return tuple(re.sub(r"\s", "", str(line.get(field) or "")) for field in ("description", "qty", "unit_price", "amount"))
+
+
+def _new_lines(have, more):
+    """续页的行里前一次读法已经读过的开头那几行（与已有明细末尾逐行相同的最长一段）去掉，只留之后的。"""
+    keys, extra = [_line_key(line) for line in have], [_line_key(line) for line in more]
+    for size in range(min(len(keys), len(extra)), 0, -1):
+        if keys[-size:] == extra[:size]:
+            return list(more[size:])
+    return list(more)
+
+
+def _continue(target, more, seen=0, first=0):
+    """一张单的续页（下一段第一页上读出的同单号的单）并入：明细接在后面；续页印了合计就用续页的金额；其余空着的字段补上。
+    ``seen``：这张单的明细已经读到第几页（读它的那次读法实际看到的末页）；``first``：续页从第几页起。
+    多票页的文件里一段读法只认到前几页，看过的后几页下一段会重读（``attributed``），那几页的行前一次多半已经读进这张单
+    （12-14 核查：10 页长单的第 10 页读了两遍）。续页从看过的页起时，开头与已有明细末尾逐行相同的那一段不再接；对不上就照接
+    ——那几页不被信任正是因为读法可能整页漏读，不能整段跳过。"""
+    lines = list(more.get("lines") or [])
+    if seen >= first:
+        lines = _new_lines(target.get("lines") or [], lines)
+    target["lines"] = list(target.get("lines") or []) + lines
     if more.get("total") not in (None, ""):
         for field in _AMOUNTS:
             target[field] = copy.deepcopy(more.get(field))
@@ -65,18 +119,30 @@ def _renumber(texts, mapping):
     return out
 
 
-def merge(parts, total, unread=()):
+def uncovered(parts, total):
+    """结果闸：不在任何一段读法范围里的页（每段管到下一段的首页之前，最后一段管到末页）。"""
+    covered = set()
+    for index, (first, last, _outcome) in enumerate(parts):
+        cut = parts[index + 1][0] if index + 1 < len(parts) else last + 1
+        covered.update(range(first, min(last + 1, cut)))
+    return [page for page in range(1, total + 1) if page not in covered]
+
+
+def merge(parts, total, unread=(), spent=()):
     """``parts``：按顺序的 ``[(首页, 末页, 这段的结果)]``（结果同 ``engine.run``）→ 整份的结果，形状同 ``engine.run``，
-    另加 ``page_total``，没读到的页在 ``pages_unread``。只有一段且读完了的原样返回。有一段读不出（read 为 None）整份读不出。"""
-    if len(parts) == 1 and not unread:
+    另加 ``page_total``，没读到的页在 ``pages_unread``（含逐页对账没有着落的页）。只有一段且读完了的原样返回。
+    有一段读不出（read 为 None）整份读不出。``spent``：没进合并的调用（一页都没写完的段），只算费用、耗时与调用明细。"""
+    unread = sorted(set(unread) | set(uncovered(parts, total)))
+    if len(parts) == 1 and not unread and not spent:
         return parts[0][2]
     outcomes = [outcome for _first, _last, outcome in parts]
     stages = []
-    for first, last, outcome in parts:
+    for first, last, outcome in [*parts, *spent]:
         stages += [dict(stage, pages=[first, last]) for stage in outcome.get("stages") or []]
+    spent = outcomes + [outcome for _first, _last, outcome in spent]
     result = {"stages": stages, "escalated": any(o.get("escalated") for o in outcomes),
-              "usd": round(sum(o.get("usd") or 0 for o in outcomes), 6),
-              "seconds": round(sum(o.get("seconds") or 0 for o in outcomes), 2), "page_total": total,
+              "usd": round(sum(o.get("usd") or 0 for o in spent), 6),
+              "seconds": round(sum(o.get("seconds") or 0 for o in spent), 2), "page_total": total,
               "where": "+".join(dict.fromkeys(str(o.get("where")) for o in outcomes if o.get("where")))}
     reads = [outcome.get("read") for outcome in outcomes]
     if any(read is None for read in reads):
@@ -86,10 +152,13 @@ def merge(parts, total, unread=()):
               "documents": [], "uncertain": []}
     why, why_after, settled = [], [], []
     carry = []  # 上一段从第一页开始的单（可能延续到这一段）：(合并后的序号, 单号)
+    seen = {}  # 合并后的序号 → 这张单的明细已经读到第几页（读它的那次读法实际看到的末页）
     for index, (first, last, outcome) in enumerate(parts):
         read = outcome["read"]
-        starts = _starts(read, first, last)
-        cut = parts[index + 1][0] if index + 1 < len(parts) else total + 1
+        span = outcome.get("call_last") or last
+        starts = _starts(read, first, span)  # 按这次读法实际看到的页算起始页
+        cut = parts[index + 1][0] if index + 1 < len(parts) else last + 1  # 着落之后的页上的单不算（下一段重读或标出）
+        top = max((start for start in starts if start < cut), default=first)  # 本段最后一张留下的单的起始页：可能延续到下一段
         mapping, opened = {}, []
         for local, (doc, start) in enumerate(zip(read.get("documents") or [], starts)):
             if start >= cut:
@@ -97,15 +166,18 @@ def merge(parts, total, unread=()):
                 continue
             joined = next((at for at, number in carry if start == first and _number(doc) and number == _number(doc)), None)
             if joined is not None:
-                _continue(merged["documents"][joined], doc)
+                _continue(merged["documents"][joined], doc, seen.get(joined, 0), first)
+                seen[joined] = max(seen.get(joined, 0), span)
                 mapping[local] = joined
-                opened.append((joined, _number(doc)))  # 还可能接着延续到再下一段
+                if start == top:
+                    opened.append((joined, _number(doc)))  # 还可能接着延续到再下一段
                 continue
             doc = copy.deepcopy(doc)
             doc["page"] = start
             mapping[local] = len(merged["documents"])
+            seen[mapping[local]] = span
             merged["documents"].append(doc)
-            if start == first:
+            if start == top:
                 opened.append((mapping[local], _number(doc)))
         carry = opened if cut == last + 1 else []
         merged["uncertain"] += _renumber(read.get("uncertain"), mapping)
@@ -113,7 +185,8 @@ def merge(parts, total, unread=()):
         why_after += _renumber(outcome.get("why_after"), mapping)
         settled += _renumber(outcome.get("settled"), mapping)
     if unread:
-        why.append(f"pages {unread[0]}-{unread[-1]} were not read (segment limit)")
+        why.append(f"pages {unread[0]}-{unread[-1]} were not read (segment limit)" if unread == list(range(unread[0], unread[-1] + 1))
+                   else f"pages {', '.join(map(str, unread))} were not read")
     result.update(read=merged, why=why, pages_unread=list(unread))
     if any("settled" in o for o in outcomes):
         result.update(settled=settled, why_after=why_after)
@@ -125,22 +198,110 @@ def read_all(total, read_part, on_pages=None):
     第一段的末页由 ``total`` 定；``total`` 事先不知道时（原件在甲骨文）传 ``None``，第一段的结果里带 ``page_total``。
     ``on_pages(已读完几页, 共几页)``：每段读完报一次真实进度（下一段从第 N 页重读时前 N−1 页已读完；读完 = 共几页），
     只作展示，出错不影响读（2026-11-06：代录卡片识别期间一直「0 / 12 页」）。只有一段的文件读完才报。"""
-    parts, first, unread = [], 1, []
+    parts, spent, first, unread, sent, dense, alone = [], [], 1, [], 0, False, False
     while True:
-        if len(parts) == MAX_SEGMENTS:
-            unread = list(range(parts[-1][1] + 1, total + 1))  # 最后一段读到的单都留下，之后的页标出
+        last = first if alone else last_page(first, total) if total else engine.PAGES_PER_CALL
+        alone = False
+        if sent + last - first + 1 > PAGE_BUDGET:
+            # 读到的单都留下，之后没着落的页标出
+            unread = list(range(max(first, parts[-1][1] + 1 if parts else 1), total + 1))
             break
-        last = last_page(first, total) if total else engine.PAGES_PER_CALL
         outcome = read_part(first, last)
+        sent += last - first + 1
         if total is None:
             total = int(outcome.get("page_total") or 0) or last
             last = last_page(first, total)
+        read, done = outcome.get("read"), outcome.get("pages_read")
+        short = read is not None and type(done) is int and done < last - first + 1
+        if short:
+            if done <= 0:  # 单独这一页就超过一次输出量：这页没有着落（前一段读到过它的除外），往下读
+                spent.append((first, last, outcome))
+                first += 1
+                if first > total:
+                    break
+                continue
+            last = first + done - 1  # 截断：只算到被截断那页之前，下一段从那页接着读（之前的票都写完了，不重读）
+        span = last
+        if read is not None:
+            dense = dense or _dense(read, first, last)
+            upto = attributed(first, last, read, dense)
+            if upto < first and last > first:  # 连第一页都没有着落：单独读这一页确认（这次的票由之后的段重读）
+                spent.append((first, last, outcome))
+                alone = True
+                continue
+            last = max(upto, first)  # 单独读一页还是没有票：这页是空白 / 续页，有着落
+            if last < span:
+                outcome = dict(outcome, call_last=span)
         parts.append((first, last, outcome))
-        if last >= total or outcome.get("read") is None:
+        if read is None or last >= total:
             break
-        first = next_first(first, last, outcome["read"])
+        first = last + 1 if short and last == span else next_first(first, last, read, outcome.get("call_last"))
         _report(on_pages, first - 1, total)
-    return merge(parts, total, unread)
+    return reconcile(merge(parts, total, unread, spent), read_part)
+
+
+def reconcile(result, read_part):
+    """一致性定向重读（``consensus``）：读完整份后，偏离同卖方共性的票所在页单独重读——先同级带提示，不过再 Opus；
+    张数、合计都对得上、偏离消失才替换这一页的票；仍不过就保留原读法，把偏离的栏记进 ``uncertain``（不当成读对了）。
+    ``read_part(首页, 末页, hint=…, strong=…)``。没有可疑的票时原样返回。"""
+    read = result.get("read")
+    if not read or read.get("entry") != "enter":
+        return result
+    rules = consensus.norms(read.get("documents"))
+    disorder = consensus.out_of_order(read.get("documents"))
+    pages = sorted(set(consensus.suspect_pages(read.get("documents"), rules))
+                   | {read["documents"][i].get("page") for i in disorder if type(read["documents"][i].get("page")) is int})
+    if not pages:
+        return result
+    docs = list(read.get("documents") or [])
+    result = dict(result, read=dict(read, documents=docs, uncertain=list(read.get("uncertain") or [])),
+                  stages=list(result.get("stages") or []))
+    for page in pages:
+        where = [i for i, doc in enumerate(docs) if doc.get("page") == page]
+        old = [docs[i] for i in where]
+        text = consensus.hint(rules, old, page)
+        new = None
+        for strong in (False, True):
+            outcome = read_part(page, page, hint=text, strong=strong)
+            result["stages"] += [dict(stage, pages=[page, page], reread=True) for stage in outcome.get("stages") or []]
+            result["usd"] = round((result.get("usd") or 0) + (outcome.get("usd") or 0), 6)
+            result["seconds"] = round((result.get("seconds") or 0) + (outcome.get("seconds") or 0), 2)
+            found = (outcome.get("read") or {}).get("documents") or []
+            if consensus.accept(old, found, rules) and not set(where) & consensus.out_of_order(_put(docs, where, found, page)):
+                new = found
+                break
+        if new is None:
+            for i in where:
+                fields = consensus.deviations(docs[i], rules)
+                result["read"]["uncertain"] += [f"documents[{i}].{field}" for field in fields]
+                docs[i] = unsettle(docs[i], fields)
+            continue
+        docs[:] = _put(docs, where, new, page)
+    # 号段顺序等所有页都重读完再按最终结果算一次：别的页读错的号（重号）改对后，这一页读对的号就不该再标
+    for i in sorted(disorder & consensus.out_of_order(docs)):
+        if "invoice_number" not in (docs[i].get(UNSETTLED) or {}):
+            result["read"]["uncertain"].append(f"documents[{i}].invoice_number")
+            docs[i] = unsettle(docs[i], ["invoice_number"])
+    return result
+
+
+def _put(docs, where, new, page):
+    """这一页的票换成重读的（张数、合计已对上）：按合计一一对回原来的位置，同额的按读出次序。"""
+    out = list(docs)
+    left = sorted(new, key=lambda doc: consensus._digits(doc.get("total")))
+    for i in sorted(where, key=lambda i: consensus._digits(docs[i].get("total"))):
+        out[i] = dict(left.pop(0), page=page)
+    return out
+
+
+def unsettle(doc, fields):
+    """把定不下来的栏记在票上：``unsettled = {栏: 读出的值}``（模型自己写的 ``uncertain`` 太多、不用来标）。各产品的复核按它标出那一格，
+    人改过那一格（值不再是读出的值）标记自然消失；不拦写入。"""
+    if not fields:
+        return doc
+    marked = dict(doc.get(UNSETTLED) or {})
+    marked.update({field: "" if doc.get(field) is None else str(doc.get(field)) for field in fields})
+    return dict(doc, **{UNSETTLED: marked})
 
 
 def _report(on_pages, done, total):

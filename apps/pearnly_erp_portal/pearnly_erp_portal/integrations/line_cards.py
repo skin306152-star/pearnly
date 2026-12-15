@@ -22,7 +22,7 @@ import frappe
 from frappe import _
 
 from pearnly_erp_portal.integrations import line_flow
-from pearnly_core.tax_documents import codes as tax_codes
+from pearnly_core.tax_documents import codes as tax_codes, unsure
 
 # LINE 卡片按业务类型取色（一处定义）：采购绿、销售红、收款用品牌紫（`pearnly_core/public/desk/product.css` 的 --pearnly-accent-deep）
 COLORS = {"purchase": "#16873E", "sales": "#B11B50", "collection": "#6B3FF2"}
@@ -62,12 +62,14 @@ def _be_date(value) -> str:
         return str(value or "-")
 
 
-def _kv(label, value, *, accent=None):
+def _kv(label, value, *, accent=None, unsure_row=False):
+    """一行「标签 — 值」。``unsure_row``：识别拿不准的那一行，值换成 `unsure.LINE_COLOR`（只换颜色，不加字；12-14 识别第三车）。"""
     return {"type": "box", "layout": "horizontal", "margin": "sm", "contents": [
         {"type": "text", "text": str(label), "size": "xxs", "color": accent or "#777777",
          "weight": "bold" if accent else "regular", "flex": 2, "wrap": True},
         {"type": "text", "text": str(value) if value not in (None, "") else "-", "size": "sm" if accent else "xxs",
-         "weight": "bold", "color": accent or "#1B1B2B", "align": "end", "flex": 3, "wrap": True}]}
+         "weight": "bold", "color": unsure.LINE_COLOR if unsure_row else accent or "#1B1B2B", "align": "end", "flex": 3,
+         "wrap": True}]}
 
 
 def _separator():
@@ -122,14 +124,15 @@ def _parties(doc, result):
     return ours, buyer
 
 
-def _party_rows(role, party):
+def _party_rows(role, party, unsure_rows=frozenset()):
     """对方那一组：名称、税号、分店、地址（标签沿用旧卡片的「ชื่อผู้ขาย / ชื่อผู้ซื้อ」等）。每个标签是一条完整的词条，不拼接。"""
     if role == "Seller":
         labels = (_("Seller"), _("Seller tax ID"), _("Seller branch"), _("Seller address"))
     else:
         labels = (_("Buyer"), _("Buyer tax ID"), _("Buyer branch"), _("Buyer address"))
     values = (party.get("name"), party.get("tax_id"), party.get("branch"), party.get("address"))
-    return [_kv(label, value) for label, value in zip(labels, values)]
+    rows = (None, "party_tax", "party_branch", None)
+    return [_kv(label, value, unsure_row=row in unsure_rows) for label, value, row in zip(labels, values, rows)]
 
 
 def _payment(doc):
@@ -225,14 +228,18 @@ def _card(doc, result, totals, shown, save=True) -> dict:
     seller, buyer = _parties(doc, result)
     before, discount, vat, wht, grand = _amounts(doc, totals)
     kind = result.get("doc_kind")
+    # 识别拿不准的行（共用 `tax_documents.unsure`）：LINE 里选过的对方不算（人已经定了）
+    flagged = unsure.card_rows(result.get(unsure.KEY), "seller" if doc.direction == "purchase" else "buyer")
+    if _chosen_party(doc):
+        flagged -= {"party_tax", "party_branch"}
     body = [
         _kv(_("Company"), _company(doc)["name"]),
         _kv(_("Transaction type"), head),
         _kv(_("Documents"), "1"),
         *([_kv(_("Warehouse"), warehouse)] if warehouse else []),
         _separator(),
-        _kv(_("Document no."), result.get("doc_no")),
-        _kv(_("Date"), _be_date(result["doc_date"]) if result.get("doc_date") else "-"),
+        _kv(_("Document no."), result.get("doc_no"), unsure_row="doc_no" in flagged),
+        _kv(_("Date"), _be_date(result["doc_date"]) if result.get("doc_date") else "-", unsure_row="date" in flagged),
         # 票种按全平台共用码表写（ADR-0012：完整税票 / 简式税票 / 收据 …，决定抵不抵进项）；
         # 这项之前识别的卡片没有票种，退回单据类别。
         _kv(_("Document type"), _(tax_codes.LABELS[result["document_type"]])
@@ -240,17 +247,17 @@ def _card(doc, result, totals, shown, save=True) -> dict:
         # 采购只列卖方（供应商，票面识别或 LINE 里选的），销售只列买方（客户）；我方公司已在上面
         # 「公司」一行（用户 2026-09-26）。
         *_party_rows("Seller" if doc.direction == "purchase" else "Buyer",
-                     seller if doc.direction == "purchase" else buyer),
+                     seller if doc.direction == "purchase" else buyer, flagged),
         _kv(_("Notes"), result.get("notes")),
         _separator(),
         _items(doc, result, totals, shown),
         # 金额与付款放到明细下面（用户 2026-09-26）。
         _separator(),
-        _kv(_("Subtotal"), _money(before) if before is not None else "-"),
+        _kv(_("Subtotal"), _money(before) if before is not None else "-", unsure_row="subtotal" in flagged),
         _kv(_("Discount"), _money(discount) if discount else "-"),
-        _kv(_("VAT"), _money(vat)),
+        _kv(_("VAT"), _money(vat), unsure_row="vat" in flagged),
         _kv(_("WHT amount"), _money(wht) if wht else "-"),
-        _kv(_("Document total"), _money(grand), accent=accent),
+        _kv(_("Document total"), _money(grand), accent=accent, unsure_row="total" in flagged),
         _kv(_("Currency"), result.get("currency") or "THB"),
         _kv(_("Payment method"), _payment(doc)),
     ]

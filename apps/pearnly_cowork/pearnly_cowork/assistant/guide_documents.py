@@ -193,7 +193,7 @@ def _row(doc_id, doc, business: str = "", anchors=None) -> dict:
     fields = (pages[index].get("fields") or {}) if index is not None else {}
     direction = _direction(doc, fields, business, anchors)
     face = card.face(_face(fields, direction))
-    marks = card.check(face)
+    marks = card.check(face, card.unsettled_face(fields.get("unsettled"), PARTY[direction][1].split("_")[0], fields))
     editable = [*card.EDITABLE, *(f"lines.{index}.{column}" for index in range(len(face["lines"])) for column in card.LINE_FIELDS),
                 card.ADD_LINE, *(f"lines.{index}.{card.REMOVE}" for index in range(len(face["lines"])))]
     return {"doc_id": doc_id, "direction": direction, "version": str(doc.get("record_version") or ""), "face": face,

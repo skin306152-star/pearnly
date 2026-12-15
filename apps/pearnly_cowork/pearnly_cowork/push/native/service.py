@@ -18,6 +18,7 @@ from uuid import uuid4
 import frappe
 from frappe import _
 
+from pearnly_cowork.access import own_company
 from pearnly_cowork.access import scope
 from pearnly_cowork.history import push_state
 from . import completion
@@ -533,6 +534,10 @@ def _dispatch_target(context, loaded, target, *, mode, payload=None, adapter=Non
         except frappe.ValidationError:
             raise DispatchRejected('push.native_target_changed') from None
         own_tax = frappe.db.get_value('Cowork Workspace', context.workspace, 'tax_id', for_update=True) or ''
+        if target.get('own_tax_basis') == 'company' and target.get('own_company'):
+            # 准备时按这份账套所属公司定的本方税号（12-14，`push.application.service._own_tax`）：按冻结的公司编号直接读主档再核
+            # （不读账套目录，不受领单时的身份影响）；准备时没归到公司的（编号空）照旧按工作空间税号核
+            own_tax = own_company.tax(context.workspace, company=target['own_company'])
         if target.get('own_tax_id') != own_tax:
             raise DispatchRejected('push.native_target_changed')
     snapshot = loaded.evidence.snapshot or {}

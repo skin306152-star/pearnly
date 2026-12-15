@@ -181,7 +181,7 @@ class LongFiles(unittest.TestCase):
     def read_bytes(self, content):
         sent = []
 
-        def remote(kind, pages, own_tax, text=None):
+        def remote(kind, pages, own_tax, text=None, hint="", strong=False):
             sent.append(pages)
             return outcome(voucher(*[doc(page=n + 1, invoice_number=f"N{len(sent)}-{n}") for n in range(len(pages))]))
         with patch.object(client, "_remote", side_effect=remote), \
@@ -232,6 +232,28 @@ class LongFiles(unittest.TestCase):
                                                       f"claude:voucher:original:{'f' * 64}::p8-15",
                                                       f"claude:voucher:original:{'f' * 64}::p15-20"]))
         self.assertEqual((len(sent), again["where"]), (3, "checkpoint"))
+
+    def test_oracle_cut_answer_is_read_on_from_the_cut_page(self):
+        """截断接着读（12-14）：甲骨文回「只读完前 3 页」（``pages_read``），下一段从第 4 页起带页范围、单独的检查点；
+        每页 3 张、共 12 页，一张不少。"""
+        sent = []
+
+        def post(path, body, timeout):
+            sent.append(body)
+            first, last = body.get("page_range") or [1, 8]
+            done = min(3, last - first + 1)  # 一次最多写完 3 页
+            answer = outcome(voucher(*[doc(page=n - first + 1, invoice_number=f"N{n}-{k}")
+                                       for n in range(first, first + done) for k in (1, 2, 3)]))
+            if done < last - first + 1:
+                answer["pages_read"] = done
+            return answer | {"page_total": 12, "page_range": [first, last]}
+        with patch.object(client, "internal", side_effect=post):
+            got = client.read_original("voucher", "s/originals/CWS-x.pdf", "f" * 64)
+        self.assertEqual([body.get("page_range") for body in sent], [None, [4, 11], [7, 12], [10, 12]])
+        self.assertEqual([d["invoice_number"] for d in got["read"]["documents"]],
+                         [f"N{n}-{k}" for n in range(1, 13) for k in (1, 2, 3)])
+        self.assertEqual(got["pages_unread"], [])
+        self.assertIn(f"claude:voucher:original:{'f' * 64}::p4-11", CHECKPOINTS)
 
     def test_erp_attachments_are_counted_as_one_page_sequence(self):
         sent, post = self.answers(11)
@@ -296,6 +318,13 @@ class Erp(unittest.TestCase):
         sales = claude.to_raw(read, read["documents"][0], "sales")
         self.assertEqual((sales["seller_tax_id"], sales["buyer_type"]), (GOOD_TAX, "company"))
         self.assertNotIn("supplier_name", sales)
+
+    def test_printed_branch_wording_goes_to_the_branch_name(self):
+        """票面分店原文里的名称进采购单已有的「分支机构名称」（主会话 12-14 定）；总公司、只有号码的不填。"""
+        from pearnly_erp_portal.recognition import claude
+        for text, name in (("02161 คลองสาม", "คลองสาม"), ("สำนักงานใหญ่", None), ("สาขาที่ 00018", None)):
+            read = voucher(dict(doc(), seller_branch_text=text))
+            self.assertEqual(claude.to_raw(read, read["documents"][0], "purchase").get("supplier_branch_name"), name, text)
 
     def test_non_purchase_kinds_are_not_documents(self):
         from pearnly_erp_portal.recognition import claude
@@ -385,6 +414,21 @@ class Cowork(unittest.TestCase):
                                      direction=None, posting_kind=None, payment=None, reference_kind="physical_page",
                                      document_policy={})
         self.assertEqual(plan["invoice_count"], 3)
+
+    def test_printed_parties_are_settled(self):
+        """识别后规整（`printed_parties.settle`，12-14）：本方名称用主档、分店号只认数字、全空明细行去掉。"""
+        from pearnly_cowork.ocr.execution import claude
+        blank = {"description": None, "qty": "0.00", "unit_price": None, "amount": None, "code": "0"}
+        read = voucher(doc(seller_name="ผู้ขาย สะกดอีกแบบ", buyer_name="ผู้ซื้อ (สำนักงานใหญ่)", buyer_branch="สาขา-ตัวอย่าง",
+                           lines=doc()["lines"] + [blank]))
+        result = claude.to_pipeline(outcome(read), 1, 2026, GOOD_TAX, "ผู้ขาย จำกัด")
+        invoice = result.pages[0].invoice
+        self.assertEqual((invoice.seller_name, invoice.buyer_branch, len(invoice.items)), ("ผู้ขาย จำกัด", "00000", 1))
+        self.assertEqual(invoice.buyer_branch_text, "สาขา-ตัวอย่าง")  # 原文另存，不进备注
+        self.assertNotIn("สาขา-ตัวอย่าง", invoice.notes)
+        # 税号不是本公司：名称不动
+        self.assertEqual(claude.to_pipeline(outcome(read), 1, 2026, "0105548082417", "ผู้ขาย จำกัด").pages[0].invoice.seller_name,
+                         "ผู้ขาย สะกดอีกแบบ")
 
     def plan(self, result, pages):
         from pearnly_cowork.ocr.results import prepare_history_batch

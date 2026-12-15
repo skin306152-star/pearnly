@@ -102,6 +102,12 @@ class WebForm(unittest.TestCase):
         self.assertEqual(result["lines"][0]["unit_price"], "ตามตกลง")  # 存下的识别原文不动（LINE / CC 入账照它报错）
         self.assertEqual(background.web_numbers("sales", {"header_discount": "ลด", "lines": []})["header_discount"], None)
 
+    def test_the_web_gets_the_unsure_cells_only_when_there_are_some(self):
+        """识别拿不准的格（`recognition.checks.unsure_fields`）随网页结果给页面框出来；没有就不带这个键。"""
+        web = background.web_numbers("purchase", {"unsettled": {"invoice_number": "IV-1", "buyer_tax": "1"}, "lines": []})
+        self.assertEqual(web["unsure_fields"], ["doc_no"])
+        self.assertNotIn("unsure_fields", background.web_numbers("sales", {"lines": []}))
+
     def test_both_web_paths_and_the_form_use_it(self):
         self.assertIn('"result": web_numbers(kind, result)', (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/recognition/background.py")
                       .read_text(encoding="utf-8"))

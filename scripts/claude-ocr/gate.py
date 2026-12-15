@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Claude 识别路线的上线闸门（ADR-022）：语料**原件**走产品的正式代码，读法经共用层 ``claude_ocr.client`` 交甲骨文的
-claude-ocr 服务（与生产同一条路：同一份转正、渲染、提示词、分级、转换）。测出来的就是生产会存下的结果。
+"""Claude 识别路线的上线闸门（ADR-022）：语料**原件**走产品的正式代码，读法经共用层 ``claude_ocr.client`` 用评测密钥直连
+（同一份转正、渲染、提示词、分级、转换，与生产服务同一份引擎代码；12-15 起不经生产 claude-ocr 服务，见 ``eval_guard``）。
+测出来的就是生产会存下的结果。
 
 - ``invoices``：原件 → Cowork ``ocr.execution.claude.recognize`` → ``prepare_history_batch``（存档前的最后一步）→ 存下的记录；
   同一次读到的结果再原样交 ERP 采购的 ``read_all`` → ``_structured``（不再付费），两边各写一份评测打分工具认的格式
@@ -29,6 +30,8 @@ CORPUS = Path(os.environ.get("GATE_CORPUS", "/corpus"))
 RUNS = Path(os.environ.get("GATE_RUNS", "/runs"))
 for app in ("pearnly_core", "pearnly_cowork", "pearnly_erp_portal"):
     sys.path.insert(0, str(SRC / "apps" / app))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import eval_guard  # noqa: E402
 
 
 class _Flags(dict):
@@ -162,25 +165,33 @@ def _choose(rec, policy, own_tax):
     import copy
 
     haiku, opus = copy.deepcopy(rec["haiku"]), copy.deepcopy(rec["opus"])
+    # 输出被截断（12-14 起 engine 的做法）：只用写完的票、只算到被截断那页之前，不为截断升级；没截断的存档不受影响
+    done = claude_engine._trim(haiku, rec["haiku_stage"], rec["pages"])
     claude_rules.fix_own_tax(haiku, own_tax)
-    why = _policy_why(haiku, rec["pages"], policy)
+    why = _policy_why(haiku, done, policy) if done else []
     stages = [rec["haiku_stage"]]
     read = haiku
-    if why:
+    if why and rec.get("opus_stage"):
         stages.append(rec["opus_stage"])
         if opus is not None:
+            cut = claude_engine._trim(opus, rec["opus_stage"], done)
             claude_rules.fix_own_tax(opus, own_tax)
-            read = opus if policy == "legacy" else claude_engine.combine(haiku, opus, why)  # 改动前是整份换成 Opus 的
+            if cut < done:
+                read, done = opus, cut
+            else:
+                read = opus if policy == "legacy" else claude_engine.combine(haiku, opus, why)  # 改动前是整份换成 Opus 的
     result = {"read": read, "stages": stages, "escalated": len(stages) > 1, "why": why,
               "usd": round(sum(s.get("usd") or 0 for s in stages), 6), "seconds": round(sum(s.get("seconds") or 0 for s in stages), 2)}
+    if done < rec["pages"]:
+        result["pages_read"] = done
     if policy != "legacy":  # 改动前没有收尾这一步
-        result.update(claude_engine.finish(read, rec["pages"], escalated=len(stages) > 1))
+        result.update(claude_engine.finish(read, done, escalated=len(stages) > 1))
     return result
 
 
-def _replay_run(api, kind, images, own_tax=None, text=None):
+def _replay_run(api, kind, images, own_tax=None, text=None, hint="", strong=False):  # hint / strong：定向重读（按调用次序取存档）
     if kind != "voucher":
-        return _real_run(api, kind, images, own_tax, text)
+        return _real_run(api, kind, images, own_tax, text, hint=hint, strong=strong)
     images = list(images)[:claude_engine.PAGES_PER_CALL]
     count = getattr(_local, "calls", 0)
     _local.calls = count + 1
@@ -190,12 +201,17 @@ def _replay_run(api, kind, images, own_tax=None, text=None):
     elif not REPLAY["record"]:
         raise RuntimeError(f"no recording for {path.name}")
     else:
-        haiku, first = claude_engine._call(api, claude_engine.HAIKU, kind, images, "", text)
-        hints = list(dict.fromkeys(claude_rules._voucher_basics(haiku, len(images))
-                                   + [line for _code, line in consistency.findings(haiku)]))
+        import copy
+
+        haiku, first = claude_engine._call(api, claude_engine.OPUS if strong else claude_engine.HAIKU, kind, images, hint, text)
+        kept = copy.deepcopy(haiku)
+        done = claude_engine._trim(kept, first, len(images))  # 截断时 Opus 只看读完了的页（同 engine.run）
+        hints = list(dict.fromkeys(claude_rules._voucher_basics(kept, done)
+                                   + [line for _code, line in consistency.findings(kept)])) if done else []
         hint = ("An automated first reading of this document failed these checks: " + "; ".join(hints[:12])
-                + ". Re-read those fields on the document with extra care; keep exactly what is printed.") if hints else ""
-        opus, second = claude_engine._call(api, claude_engine.OPUS, kind, images, hint, text)
+                + ". Re-read those fields on the document with extra care; keep exactly what is printed."
+                + ("\n\n" + hint if hint else "")) if hints and not strong else ""
+        opus, second = claude_engine._call(api, claude_engine.OPUS, kind, images[:done], hint, text) if done else (None, {})
         rec = {"pages": len(images), "haiku": haiku, "haiku_stage": first, "opus": opus, "opus_stage": second,
                "hints": hints, "own_tax": own_tax}
         path.write_text(json.dumps(rec, ensure_ascii=False))
@@ -204,7 +220,7 @@ def _replay_run(api, kind, images, own_tax=None, text=None):
     result = _choose(rec, REPLAY["policy"], own_tax)
     if REPLAY["fill"] and not text and REPLAY["spent"] < REPLAY["fill_cap"]:
         # 明细补读（claude_ocr.lines，生产在 engine.run 收尾时做）：``--fill`` 时走真实 Haiku（付费，到 ``--fill-cap`` 美元就不再补），不加则不补
-        added = claude_engine.fill_lines(api, result, images)
+        added = claude_engine.fill_lines(api, result, images[:result.get("pages_read", len(images))])
         with LOCK:
             REPLAY["spent"] += sum(s.get("usd") or 0 for s in added)
     return result
@@ -229,7 +245,12 @@ def _spent(name):
 
 
 def _invoice(fields):
-    return {"invoice_number": fields.get("invoice_number"), "date": fields.get("date"), "seller_tax": fields.get("seller_tax"),
+    from pearnly_core.express_rules.contracts.line_items import review_status
+
+    # 明细：条数与复核判定（``review_status``：不完整 / 对不上 / 空 = 对得上或没明细），比新旧时看明细规整的影响（12-14）
+    items = fields.get("items") if isinstance(fields.get("items"), list) else []
+    return {"items": len(items), "items_status": review_status(fields),
+            "invoice_number": fields.get("invoice_number"), "date": fields.get("date"), "seller_tax": fields.get("seller_tax"),
             "buyer_tax": fields.get("buyer_tax"), "seller_branch": fields.get("seller_branch"),
             "buyer_branch": fields.get("buyer_branch"), "seller_name": fields.get("seller_name"),
             "buyer_name": fields.get("buyer_name"), "subtotal": fields.get("subtotal"), "vat": fields.get("vat"),
@@ -239,12 +260,14 @@ def _invoice(fields):
 
 # 每份原件的本公司税号（``--own-tax`` 给的 JSON：{编号: 税号}）：交给识别，按本公司税号判票种（`claude_kinds.with_own_buyer`）
 OWN_TAX = {}
+# 每份原件的本公司名称（``--own-name``：{编号: 名称}）：识别后规整的本方名称（`printed_parties.settle`，12-14）
+OWN_NAME = {}
 
 # 这个租户选的单据口径（ADR-022 闸门默认同金标口径：转账凭条、预扣税凭证不录）；``--policy none`` = 还没选（照算票，推送前问）。
 POLICY = {"payment_evidence": "skip", "withholding_certificate": "skip"}
 
 
-def cowork_read(content, filename, pages, year, own_tax=""):
+def cowork_read(content, filename, pages, year, own_tax="", own_name=""):
     from pearnly_cowork.ocr.execution import claude
     from pearnly_cowork.ocr.results import prepare_history_batch
     from pearnly_cowork.ocr.schema import PipelineResult
@@ -255,7 +278,7 @@ def cowork_read(content, filename, pages, year, own_tax=""):
         originals.inspect(filename, content)  # 上传时同一份检查：有密码的 PDF 等在这里就被拒，到不了识别
     except originals.Rejected as rejected:
         return {"entry": "not_invoice", "invoices": [], "state": "rejected_at_upload", "rejected": str(rejected)}
-    pipeline, _evidence = claude.recognize(content, filename, pages, year, own_tax=own_tax)
+    pipeline, _evidence = claude.recognize(content, filename, pages, year, own_tax=own_tax, own_name=own_name)
     result = PipelineResult.model_validate_json(pipeline, context={"anchor_year": year})
     plan = prepare_history_batch(result, expected_page_count=pages, workspace="W", source="manual", client=None,
                                  direction=None, posting_kind=None, payment=None, reference_kind="physical_page",
@@ -266,7 +289,7 @@ def cowork_read(content, filename, pages, year, own_tax=""):
     return {"entry": "enter" if invoices else "not_invoice", "invoices": invoices, "state": plan["state"]}
 
 
-def erp_read(outcome, content, filename, own_tax=""):
+def erp_read(outcome, content, filename, own_tax="", own_name=""):
     """同一次读法原样交 ERP 采购的 ``read_all``（``client.read`` 在本线程交回这次结果，不再付费）。"""
     from pearnly_erp_portal.purchasing import recognition as purchasing
     from pearnly_erp_portal.recognition import claude as erp_claude
@@ -277,7 +300,7 @@ def erp_read(outcome, content, filename, own_tax=""):
     try:
         found = erp_claude.read_all([(content, "application/pdf" if filename.lower().endswith(".pdf") else "image/jpeg")],
                                     structured=purchasing._structured, review=purchasing.review, label="purchase",
-                                    own_tax=own_tax or None)
+                                    own_tax=own_tax or None, own_name=own_name or None)
     finally:
         _local.hand_back = None
     invoices = []
@@ -306,7 +329,32 @@ def invoice_sets():
             "sm": [(p.stem, p) for p in sorted((CORPUS / "sm/raw").iterdir())],
             "ex": [(k, express[k]) for k in listing if k in express],
             # 生产上漏过自检的真实原件（不进金标打分，只录读法给 tests/fixtures/claude-ocr/consistency-cases.json）
-            "cases": [(p.stem, p) for p in sorted((CORPUS / "cases").iterdir())] if (CORPUS / "cases").is_dir() else []}
+            "cases": [(p.stem, p) for p in sorted((CORPUS / "cases").iterdir())] if (CORPUS / "cases").is_dir() else [],
+            # 自造的「每页几张小票 × 超过一段」扫描件（``make_dense_sample.py``，虚构数据）：核每份读出的张数（12-14 漏 109 张）
+            "dense": [(p.stem, p) for p in sorted((CORPUS / "dense").glob("*.pdf"))] if (CORPUS / "dense").is_dir() else []}
+
+
+def dense_report(name):
+    """``dense`` 组：每份按 ``dense/expect.json``（``make_dense_sample.py`` 写的单号与合计）核对：要录的票一张不少、合计对，
+    没有页没读出（``pages_unread``）；报价单等不录的不算。有一项不对就算不过。"""
+    import re
+
+    def digits(value):
+        return re.sub(r"\D", "", str(value or ""))
+
+    expect = json.loads((CORPUS / "dense/expect.json").read_text())
+    failed = 0
+    for line in open(RUNS / name, encoding="utf-8"):
+        item = json.loads(line)
+        want = expect.get(item["id"]) or {}
+        got = {digits(inv.get("invoice_number")): inv for inv in (item.get("read") or {}).get("invoices") or []}
+        lost = [n for n in want.get("numbers") or [] if digits(n) not in got]
+        unread = item.get("outcome_pages_unread") or []
+        ok = bool(want) and not lost and not unread
+        failed += not ok
+        print("dense", item["id"], f"{len(want.get('numbers') or []) - len(lost)}/{len(want.get('numbers') or [])}",
+              f"lost={lost}" if lost else "", f"unread={unread}" if unread else "", "OK" if ok else "FAIL")
+    return failed
 
 
 def invoices(args):
@@ -324,9 +372,6 @@ def invoices(args):
                       fill_cap=args.fill_cap)
         Path(REPLAY["dir"]).mkdir(parents=True, exist_ok=True)
         claude_engine.run = _replay_run
-        if args.replay:
-            if not os.environ.get("PEARNLY_ANTHROPIC_API_KEY", "").strip():
-                os.environ["PEARNLY_ANTHROPIC_API_KEY"] = "replay-only"  # 回放不调模型；直连客户端建得起来就行
 
     def one(entry):
         key, path = entry
@@ -339,7 +384,7 @@ def invoices(args):
         _local.key, _local.calls = key, 0
         started = time.monotonic()
         try:
-            read, error = cowork_read(content, path.name, pages, args.year, OWN_TAX.get(key, "")), None
+            read, error = cowork_read(content, path.name, pages, args.year, OWN_TAX.get(key, ""), OWN_NAME.get(key, "")), None
         except (Deferred, Exception) as exc:  # noqa: BLE001  读不出 / 服务出错：记下，接着下一份
             read, error = None, f"{type(exc).__name__}: {str(exc)[:200]}"
         outcomes = list(seen())
@@ -347,9 +392,10 @@ def invoices(args):
         item = {"id": key, "pages": pages, "seconds": round(time.monotonic() - started, 2), "outcome": outcome.get("read"),
                 "usd": round(sum(o.get("usd") or 0 for o in outcomes), 6), "escalated": any(o.get("escalated") for o in outcomes),
                 "why": outcome.get("why"), "where": outcome.get("where"), "doc_kind": (outcome.get("read") or {}).get("doc_kind"),
+                "outcome_pages_unread": outcome.get("pages_unread") or [],
                 "fill": [s.get("note") for s in outcome.get("stages") or [] if s.get("purpose") == "lines"]}
         try:
-            erp = erp_read(outcome, content, path.name, OWN_TAX.get(key, "")) if outcome.get("read") else None
+            erp = erp_read(outcome, content, path.name, OWN_TAX.get(key, ""), OWN_NAME.get(key, "")) if outcome.get("read") else None
         except Exception as exc:  # noqa: BLE001  ERP 那边出错单独记，不丢 Cowork 这份
             erp = {"entry": "error", "invoices": [], "error": f"{type(exc).__name__}: {str(exc)[:200]}"}
         with LOCK:
@@ -366,6 +412,8 @@ def invoices(args):
     with ThreadPoolExecutor(args.workers) as pool:
         list(pool.map(one, [item for item in items if item[0] not in done]))
     print(json.dumps({"set": args.set, "usd": round(budget["spent"], 4), "recording_usd": round(REPLAY["spent"], 4)}))
+    if args.set == "dense" and dense_report(name):
+        sys.exit(1)
 
 
 # ── 对账三类文档：原件 → 对账的正式入口 ──────────────────────────────────────────────────────────────────────
@@ -477,7 +525,7 @@ def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="cmd", required=True)
     one = sub.add_parser("invoices")
-    one.add_argument("--set", choices=("test", "sm", "ex", "cases"), required=True)
+    one.add_argument("--set", choices=("test", "sm", "ex", "cases", "dense"), required=True)
     one.add_argument("--ids")
     one.add_argument("--year", type=int, default=2026)
     one.add_argument("--cap", type=float, default=3.0)
@@ -490,17 +538,22 @@ def main():
     one.add_argument("--fill", action="store_true", help="回放 / 录制时也做明细补读（与生产一致；走真实 Haiku，付费）")
     one.add_argument("--fill-cap", type=float, default=0.5, help="明细补读的花费上限（美元）")
     one.add_argument("--own-tax", help="JSON 文件 {编号: 本公司税号}：按本公司税号判票种（不给 = 不传，同旧口径）")
+    one.add_argument("--own-name", help="JSON 文件 {编号: 本公司名称}：识别后规整的本方名称（不给 = 不换）")
     two = sub.add_parser("recon")
     two.add_argument("--list", required=True)
     two.add_argument("--cap", type=float, default=3.0)
     two.add_argument("--workers", type=int, default=4)
     two.add_argument("--out", default="recon-prod.jsonl")
     args = parser.parse_args()
+    # 不走生产识别服务（``eval_guard``，12-15）：回放拿掉服务地址与真密钥，真读带着生产服务那条路就拒绝（12-14 误经服务真读 5.19 美元）
+    eval_guard.check(os.environ, replay=bool(getattr(args, "replay", None)))
     RUNS.mkdir(parents=True, exist_ok=True)
     if getattr(args, "policy", "skip") == "none":
         POLICY.clear()
     if getattr(args, "own_tax", None):
         OWN_TAX.update(json.loads(Path(args.own_tax).read_text(encoding="utf-8")))
+    if getattr(args, "own_name", None):
+        OWN_NAME.update(json.loads(Path(args.own_name).read_text(encoding="utf-8")))
     {"invoices": invoices, "recon": recon}[args.cmd](args)
 
 

@@ -1,8 +1,9 @@
 """Pure invoice grouping from deployed ec2e5c957e6b invoice_grouper.py.
 
 Three routing strategies, continuation/standalone money blocks, nonadjacent
-same-number pages, copy-item deduplication and physical page indices retain
-the production algorithm. Monetary comparisons/price keys use exact Decimal;
+same-number pages and physical page indices retain
+the production algorithm; items are joined in page order without deduplication
+(2026-12-15). Monetary comparisons use exact Decimal;
 known differences from binary float are enumerated in source-parity tests.
 Input pages must already be validated. No framework, IO, clocks or provider.
 
@@ -11,9 +12,7 @@ so the caller can retain raw OCR evidence independently of merged fields.
 """
 
 from copy import deepcopy
-from decimal import ROUND_HALF_EVEN, Decimal, localcontext
-import re
-from difflib import SequenceMatcher
+from decimal import Decimal
 from typing import List, Dict, Any
 
 from pearnly_cowork.ocr.money import normalize_money
@@ -57,116 +56,18 @@ def _first_non_empty(pages: List[Dict], field: str):
     return None
 
 
-def _norm_name(v: Any) -> str:
-    """去掉全部空白再比对:同一联的泰文行被 OCR 读出碎空格(ราคา ส่ง vs ราคาส่ง)
-    是双联去重失手的头号原因(INV2026030002 实案 2026-07-03)。"""
-    return "".join(str(v or "").split())
+def _items(pages: List[Dict]) -> List[Dict]:
+    """同一张票各页的明细按页序原样接上（2026-12-15 去掉原 ``_merge_items`` 的跨页 / 同页去重，用户同意）。
 
-
-def _norm_qty(v: Any) -> str:
-    """取数量的数字部分:两联的同一行常被读成 "1" 与 "1 ก้อน"(单位词时有时无)。"""
-    m = re.match(r"\s*([\d.,]*\d)", str(v or ""))
-    return m.group(1).replace(",", "") if m else str(v or "").strip()
-
-
-def _norm_price(v: Any) -> str:
-    f = normalize_money(v)
-    if f is None:
-        return str(v or "").strip()
-    # Fix the decimal tie rule independent of a caller's ambient context.
-    # Half-cent and float precision differences are explicitly regression-tested.
-    with localcontext() as context:
-        context.rounding = ROUND_HALF_EVEN
-        return format(f, ".2f")
-
-
-def _keep_longer_name(entry: Dict, raw_name: str, norm_name: str) -> None:
-    """判重命中时保留更长的 name(通常更详细)。"""
-    if len(raw_name) > len(str(entry["item"].get("name", "") or "").strip()):
-        entry["item"]["name"] = raw_name
-        entry["name"] = norm_name
-
-
-def _merge_items(pages: List[Dict]) -> List[Dict]:
-    """把多页的 items 拼接 · v88 · 跨页去重(2026-07-03 归一化+复写联加强)
-    规则(比对全部先归一化:name 去空白 · qty 取数字 · price 数值化 —— 双联的同一行
-    常被 OCR 读成「ราคา ส่ง / 1」与「ราคาส่ง / 1 ก้อน」,原样比对必失手):
-    1) 严格:(name, qty, price) 归一化后相同 → 重复
-    2) 松散:qty+price 相同 · 且一方 name 是另一方子串 → 重复(保留更长 name)
-    3) 复写联模糊:本页过半行已被 1/2 判重(证明这页是同票复写联)时,剩余行按
-       qty+price 相同 + name 相似度 ≥0.9 并入前页最相近行 —— 兜住复写联上被 OCR
-       读出错字的行(นครสวรรค์ vs นครสวรรศ์ · INV2026030002 实案 5 行存成 10 行)。
-       正常多页发票各页行互不重复,永远到不了这一步,不会误合口味变体。
-    """
-    entries: List[Dict] = []  # {"item","name","qty","price"} · 按页序追加
-    seen_strict = set()
+    原做法把（名称、数量、单价）相同或名称互为子串的行当复写联重复删掉：票面真有两行相同（油票「两种水各送一份」、赠品）
+    就被删成一行（70 页油票 176 张里 44 张因此少行；金标 5 张保留重复行才对得上票面）。复写联现在由识别在读法里认成同一张
+    （多行 A4 + 淡色副本联两联、同页两联、三联各读 3 遍都只出一张、明细不翻倍，12-15 补测），这里不再猜。"""
+    out: List[Dict] = []
     for p in pages:
-        f = p.get("fields") or {}
-        items = f.get("items") or []
-        if not isinstance(items, list):
-            continue
-        prev_end = len(entries)  # 本页开始前的存量 = 前页行(模糊并入只对它们扫)
-        n_items = 0
-        for it in items:
-            if not isinstance(it, dict):
-                continue
-            n_items += 1
-            raw_name = str(it.get("name", "") or "").strip()
-            name = _norm_name(raw_name)
-            qty = _norm_qty(it.get("qty"))
-            price = _norm_price(it.get("price"))
-
-            # 严格去重
-            if (name, qty, price) in seen_strict:
-                continue
-
-            # 松散去重:qty+price 相同 · name 子串关系
-            dup_of = None
-            if name and (qty or price):
-                for prev in entries:
-                    if (
-                        prev["qty"] == qty
-                        and prev["price"] == price
-                        and prev["name"]
-                        and (name in prev["name"] or prev["name"] in name)
-                    ):
-                        dup_of = prev
-                        break
-            if dup_of is not None:
-                _keep_longer_name(dup_of, raw_name, name)
-                continue
-
-            seen_strict.add((name, qty, price))
-            entries.append({"item": it, "name": name, "qty": qty, "price": price})
-
-        # 复写联判定:本页 ≥2 行且过半已判重(判重数 = n_items − 本页新增)→ 剩余行
-        # 大概率是同一联被 OCR 读出错字,对每行找前页 qty+price 相同的最相近行,
-        # 相似度 ≥0.9 才并入(取最优,不取先到)。被并入行的严格键留在 seen_strict:
-        # 后页同键行仍该判重(它是已并入行的复本),语义正确。
-        page_new = entries[prev_end:]
-        n_dup = n_items - len(page_new)
-        if n_items >= 2 and n_dup * 2 >= n_items and page_new:
-            for entry in page_new:
-                if not entry["name"]:
-                    continue
-                best, best_ratio = None, 0.0
-                for prev in entries[:prev_end]:
-                    if (
-                        prev["qty"] != entry["qty"]
-                        or prev["price"] != entry["price"]
-                        or not prev["name"]
-                    ):
-                        continue
-                    ratio = SequenceMatcher(None, entry["name"], prev["name"]).ratio()
-                    if ratio > best_ratio:
-                        best, best_ratio = prev, ratio
-                if best is not None and best_ratio >= 0.9:
-                    _keep_longer_name(
-                        best, str(entry["item"].get("name", "") or "").strip(), entry["name"]
-                    )
-                    entries.remove(entry)
-
-    return [e["item"] for e in entries]
+        items = (p.get("fields") or {}).get("items") or []
+        if isinstance(items, list):
+            out.extend(item for item in items if isinstance(item, dict))
+    return out
 
 
 # 金额块：同一张票的小计 / 折扣 / 税额 / 合计必须整组取自同一页。合计只印在最后一页的多页票，第 1 页常被读出一组
@@ -218,7 +119,7 @@ def _build_invoice_from_pages(pages_group: List[Dict]) -> Dict[str, Any]:
         v = _first_non_empty(pages_group, k)
         if not _is_empty(v):
             merged_fields[k] = v
-    merged_fields["items"] = _merge_items(pages_group)
+    merged_fields["items"] = _items(pages_group)
     # notes 拼接
     notes = []
     for p in pages_group:

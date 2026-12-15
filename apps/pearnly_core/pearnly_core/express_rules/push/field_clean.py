@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 from pearnly_core.express_rules.contracts.push import clean_tax_id
+from pearnly_core.tax_documents.printed_parties import branch_number
 
 import re
 from decimal import Decimal, InvalidOperation
@@ -70,25 +71,16 @@ def to_decimal(v) -> Decimal:
 
 
 
-_HEAD_OFFICE = ("สำนักงานใหญ่", "สนญ", "head office", "headoffice", "hq", "总公司", "總公司", "本社")
-
-
 def clean_branch_no(raw) -> str:
     """分店号 → 5 位数字串('18'/'สาขาที่ 18'→'00018';印「สำนักงานใหญ่ / Head Office」→ '00000')。
     空/非数字/超 5 位 → ''(=未提供)。
 
     未提供必须留空而不是归一成总店 00000:连锁同税号多分店档靠它区分,
     没填当总店会把分店票硬配到总店头上。**明确印了总公司**则是 00000(用户 2026-09-27:
-    以前把它也当成没提供,总店票就分不出总店档)。
+    以前把它也当成没提供,总店票就分不出总店档)。判定只有一份:识别后规整与推送同用
+    `tax_documents.printed_parties.branch_number`(2026-12-14)。
     """
-    text = str(raw or "").strip()
-    lowered = text.casefold()
-    if lowered and not re.search(r"\d", text) and any(word in lowered for word in _HEAD_OFFICE):
-        return "00000"
-    digits = re.sub(r"\D", "", text)
-    if not digits or len(digits) > 5:
-        return ""
-    return digits.zfill(5)
+    return branch_number(raw)
 
 
 def clean_seller(raw) -> str:
