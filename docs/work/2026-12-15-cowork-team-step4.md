@@ -63,4 +63,15 @@
 
 ## 合入前
 
-（跑完补）
+- code-review medium：2 条，已修（`1fd294e17`）——
+  - 编辑时连接写入挪到 LINE 解绑（会提交）之前，被拒时整次回滚（实站补验：勾掉唯一成员被拒，角色与名单都回到原样）；
+  - 团队页连接列表去掉 200 条上限（不悄悄截断）。
+- 全闸门（含 npm ci）在 `1fd294e17` 上 323 项通过、3 项失败，都已修并重跑通过：
+  - `check-loop-queries`：名单循环里两处传的是循环外取好的 `rows` / `sc`，不查库，已标 `loop-query`；
+  - `check-mixed-ternary`：`team.js` 两处三元加括号，顺带把该文件基线 1 → 0；
+  - `tests/test_cowork_team_menu.py`：目录多了「团队管理」（排在个人信息后、LINE 前），期望值更新。
+  - 日志 `~/pearnly-devtools/team-policy-1215/gate-s4.log`。
+- 候选离线（生产镜像 `b27e0159`）：`1fd294e17` 上 LANE EXIT 0。日志 `~/pearnly-devtools/team-policy-1215/cand-s4.log`。
+- 修完的这一提交只重跑了受影响的 7 项（上面三项 + `test_team_grants`、`test-serials-register`、`check-copy`、JS 语法），没有再跑全闸门；合入前变基到 main 后整套重跑。
+- 未推送（主会话 12-15 收工：第 2–4 步今天都不合）。
+- 测试站点验：待安排（testcowork）。

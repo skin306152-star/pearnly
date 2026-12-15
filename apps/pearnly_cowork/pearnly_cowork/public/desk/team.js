@@ -130,10 +130,10 @@
 			const locked = !is_new && row.locked;
 			const everything = locked && row.is_admin;
 			offered = locked ? data.roles : data.roles.filter(role => role.grantable !== false);
-			const shown_roles = everything ? data.roles.map(role => role.name) : row?.roles || [];
+			const shown_roles = everything ? data.roles.map(role => role.name) : (row?.roles || []);
 			// 连接（用户 12-15 第 4 步）：各连接的使用名单；只画当前操作人能发的，开了「全所可用」的不在这里
 			const links = locked ? data.connections : data.connections.filter(item => item.grantable !== false);
-			const shown_links = everything ? data.connections.map(item => item.value) : row?.connections || [];
+			const shown_links = everything ? data.connections.map(item => item.value) : (row?.connections || []);
 			let dialog;
 			const fields = [
 				// 两栏成行（用户 10-31）：名 | 姓，用户名 | 初始密码（编辑时是 用户名 | 邮箱），邮箱在下。
