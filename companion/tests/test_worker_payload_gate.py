@@ -196,6 +196,9 @@ def test_slow_catalog_scan_never_blocks_heartbeat_or_polling():
             "src.companion.master_refresh.request_master", return_value=(None, 0.0)
         ),
         mock.patch.object(catalog_refresh, "catalog_payload", side_effect=slow_catalog),
+        # 目录读前后比主档表文件属性（12-15 账套盯守）：这里的账套路径是虚构的网络路径，Windows 上解析它要等好几秒才失败；
+        # 本用例只管「慢的目录读不挡心跳」，比对本身在 test_catalog_refresh 里测
+        mock.patch("src.companion.express_masters.mark", return_value=()),
     ):
         before = time.monotonic()
         worker._run_periodic(cfg, qc, state, on_update_available=None)
