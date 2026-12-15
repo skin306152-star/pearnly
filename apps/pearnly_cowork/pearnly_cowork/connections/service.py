@@ -512,8 +512,13 @@ def _mrerp_menu_account(doc, account_set_key):
 def mrerp_menu(name, account_set_key):
     """这份 MR.ERP 账套每类单据的已关联日记账菜单、选过哪个、要不要请人选（录入提交前按它决定问不问）。"""
     doc = _read(CONNECTION, name, lock=False)
-    access.require_connection(doc, lock=False)
+    actor = access.require_connection(doc, lock=False)
     account = _mrerp_menu_account(doc, account_set_key)
+    if doc.adapter == "mrerp" and doc.enabled:
+        # 用时再核（12-15）：会话还热就后台重读一次，不登录（`mrerp_menu_reader.warm_soon`）
+        from . import mrerp_menu_reader
+
+        mrerp_menu_reader.warm_soon(doc.name, account, actor)
     return _mrerp_view(doc, account)
 
 

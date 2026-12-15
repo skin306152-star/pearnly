@@ -90,5 +90,57 @@ class LedgerWatch(unittest.TestCase):
         self.assertEqual(ledger_watch.watch_books(self.doc, "CCD-OTHER", self.now), [])   # 别的电脑够不到：不给它
 
 
+class MrerpCheckAtUse(unittest.TestCase):
+    """Cowork 的 MR.ERP 用时再核（12-15）：打开选项时 120 秒内只排一次、只用热会话（不登录）、没热会话什么都不写。"""
+
+    def setUp(self):
+        import types
+        from unittest import mock
+
+        password = types.ModuleType("frappe.utils.password")
+        password.get_decrypted_password = lambda *a, **k: "secret"
+        service = types.ModuleType("pearnly_cowork.connections.service")   # 真模块拖进网页接口；这里只要两个存结果的口子
+        service.observe_mrerp_menus = service.observe_mrerp_masters = lambda *a, **k: None
+        menu_read = types.ModuleType("pearnly_core.mrerp.menu_read")   # 真读取要网络库；这里替身在用例里换
+        menu_read.read = lambda *a, **k: (None, None, "ERR_NO_SESSION", None)
+        sys.modules.pop("pearnly_cowork.connections.mrerp_menu_reader", None)
+        patcher = mock.patch.dict(sys.modules, {"frappe.utils.password": password,
+                                                "pearnly_cowork.connections.service": service,
+                                                "pearnly_core.mrerp.menu_read": menu_read})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        base.fake.CACHE.values.clear()
+        from pearnly_cowork.connections import mrerp_menu_reader
+
+        self.reader = mrerp_menu_reader
+
+    def test_queued_once_and_never_logs_in(self):
+        from unittest import mock
+
+        queued = []
+        with mock.patch("pearnly_core.transaction.queue.enqueue_once", lambda method, **kw: queued.append(kw)):
+            self.reader.warm_soon("MR-1", "C1:DB", "owner@example.com")
+            self.reader.warm_soon("MR-1", "C1:DB", "owner@example.com")
+        self.assertEqual(len(queued), 1)
+        self.assertEqual((queued[0]["warm"], queued[0]["manual"]), (True, False))
+        self.assertTrue(queued[0]["job_id"].startswith("cowork-mrerp-warm::"))   # 不与人点的那次去重撞在一起
+
+    def test_no_warm_session_writes_nothing(self):
+        from unittest import mock
+
+        doc = base.Doc(name="MR-1", adapter="mrerp", enabled=1, config_json="{}", workspace="W", client="")
+        seen, wrote = [], []
+        with mock.patch.object(self.reader.state, "read", lambda *a, **k: doc), \
+                mock.patch.object(self.reader.access, "require_connection", lambda *a, **k: "owner@example.com"), \
+                mock.patch.object(self.reader, "read", lambda lease, key, manual, login: seen.append(login) or
+                                  (None, None, "ERR_NO_SESSION", None)), \
+                mock.patch.object(self.reader.service, "observe_mrerp_menus", lambda *a, **k: wrote.append(a)), \
+                mock.patch.object(base.fake.DB, "commit", lambda: None, create=True), \
+                mock.patch.object(base.fake.DB, "rollback", lambda: None, create=True), \
+                mock.patch.object(sys.modules["frappe"], "set_user", lambda user: None, create=True):
+            self.reader.run("MR-1", "C1:DB", "owner@example.com", warm=True)
+        self.assertEqual((seen, wrote), ([False], []))
+
+
 if __name__ == "__main__":
     unittest.main()

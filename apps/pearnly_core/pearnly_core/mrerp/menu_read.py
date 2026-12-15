@@ -19,16 +19,17 @@ logger = logging.getLogger(__name__)
 LOCK_WAIT_SECONDS = 120
 
 
-def read(lease, account_set_key, *, manual):
+def read(lease, account_set_key, *, manual, login=True):
     """→ ({导入页: 选项 | None}, {字段: 可用值}, 错误码, 主档错误码)；登录 / 选账套失败时前两项是 None。
 
-    ``manual``：人点的（网页 / CC 的申请接口）先清被踢标记、这次照常登录；不是的有标记就不发请求，回 ``ERR_ACCOUNT_IN_USE``。"""
+    ``manual``：人点的（网页 / CC 的申请接口）先清被踢标记、这次照常登录；不是的有标记就不发请求，回 ``ERR_ACCOUNT_IN_USE``。
+    ``login=False``（用时再核，12-15）：只接着用还热的会话，没有就回 ``ERR_NO_SESSION``，**不登录**（登录会踢掉会计同账号）。"""
     comidyear, _, seldb = str(account_set_key or "").partition(":")
     if not lease.get("username") or not lease.get("password"):
         return None, None, "ERR_NO_CREDS", None
     try:
         with mrerp_account.use(lease["system_url"], lease["username"], lease["password"], manual=manual,
-                               lock_wait=LOCK_WAIT_SECONDS) as session:
+                               lock_wait=LOCK_WAIT_SECONDS, login=login) as session:
             first = next(iter(mrerp_menus.PAGES.items()))
             session.select(comidyear, seldb, probe=f"{first[0]}/formupload.php?idmenu={first[1]}")
             pages = {}

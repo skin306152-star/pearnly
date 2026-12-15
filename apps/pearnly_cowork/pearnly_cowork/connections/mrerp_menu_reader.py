@@ -38,7 +38,29 @@ def dispatch(request, *, manual):
                    actor=request["actor"], manual=bool(manual))
 
 
-def run(connection, account_set_key, actor, manual=False):
+WARM_GAP = 120  # 秒：同一条连接同一份账套用时再核的最小间隔（同 ERP `express.live.TOUCH_GAP`）
+WARM_KEY = "cowork-mrerp-warm:"
+
+
+def warm_soon(connection, account_set_key, actor):
+    """用时再核（12-15 账套盯守，同 ERP `mrerp.masters.probe_soon` 的口径）：有人打开这份账套的 MR.ERP 选项时，会话还热就在后台
+    重读一次菜单与主档默认值，读回的下次打开就是新的；没有热会话什么都不做（**不登录**，不踢会计）。:data:`WARM_GAP` 秒内只排一次。
+    在 GET 请求里调（不提交），所以直接入队、不挂在提交之后。出错不影响调用方。"""
+    try:
+        key = f"{WARM_KEY}{connection}:{account_set_key}"
+        if frappe.cache.get_value(key):
+            return
+        frappe.cache.set_value(key, 1, expires_in_sec=WARM_GAP)
+        from pearnly_core.transaction import queue
+
+        queue.enqueue_once("pearnly_cowork.connections.mrerp_menu_reader.run", queue="short",
+                           job_id=f"cowork-mrerp-warm::{connection}::{account_set_key}", timeout=JOB_TIMEOUT_SECONDS,
+                           connection=connection, account_set_key=account_set_key, actor=actor, manual=False, warm=True)
+    except Exception:  # noqa: BLE001 — 只是顺手核一次
+        frappe.log_error(title="Cowork MR.ERP check-at-use not queued")
+
+
+def run(connection, account_set_key, actor, manual=False, warm=False):
     """后台任务入口：按申请人当前的授权读凭据 → 不持锁读 MR.ERP → 存结果。永不抛到队列。"""
     frappe.set_user(actor)
     try:
@@ -56,7 +78,9 @@ def run(connection, account_set_key, actor, manual=False):
         return
     frappe.db.commit()
     # 后台任务自己不算人点的：只有排任务的入口说了是（``manual``）才算；旧任务没带这个参数照不算
-    pages, fields, error, master_error = read(lease, account_set_key, manual=bool(manual))
+    pages, fields, error, master_error = read(lease, account_set_key, manual=bool(manual), login=not warm)
+    if warm and error:
+        return  # 用时再核没有热会话（或这次没读成）：什么都不写，不把好的选项盖成错误
     service.observe_mrerp_menus(connection, account_set_key, pages, error=error)
     service.observe_mrerp_masters(connection, account_set_key, fields, error=error or master_error)
     frappe.db.commit()
