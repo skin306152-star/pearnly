@@ -2812,6 +2812,54 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.party-queue.single"
+title = "Cowork 离线排队 → 上线读回一个对方档 → 领到写成（12-15 主会话定 A：对方没读到时照旧排队、领单时再判）"
+module = "scripts/flows/cowork_party_queue_single.py"
+product = "cowork"
+start = "/desk"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/push/native/service.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/application/service.py",
+  "apps/pearnly_cowork/pearnly_cowork/connections/account_masters.py",
+  "apps/pearnly_cowork/pearnly_cowork/companion/transport.py",
+]
+
+[[flow]]
+id = "cowork.party-queue.several"
+title = "Cowork 离线排队 → 上线读回同税号两个档 → 转人工要人选、不写；再推出「供应商编号」题（12-15）"
+module = "scripts/flows/cowork_party_queue_several.py"
+product = "cowork"
+start = "/desk"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/push/native/service.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/application/service.py",
+  "apps/pearnly_cowork/pearnly_cowork/connections/account_masters.py",
+  "apps/pearnly_cowork/pearnly_cowork/companion/transport.py",
+]
+
+[[flow]]
+id = "cowork.party-queue.unreadable"
+title = "Cowork 离线排队 → 上线读主档失败 → 不一直排队，转人工「读不到」（12-15）"
+module = "scripts/flows/cowork_party_queue_unreadable.py"
+product = "cowork"
+start = "/desk"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/push/native/service.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/application/service.py",
+  "apps/pearnly_cowork/pearnly_cowork/connections/account_masters.py",
+  "apps/pearnly_cowork/pearnly_cowork/companion/transport.py",
+]
+
+[[flow]]
 id = "cowork.writer-at-claim"
 title = "Cowork 领单时判写账人（11-17 定稿，同 ERP）：两台电脑同时抢同一张只领到一次、只开一次写入；本人与同事同时来领时本人的领到"
 module = "scripts/flows/cowork_writer_at_claim.py"
