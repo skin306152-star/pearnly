@@ -2,14 +2,19 @@
 """账本变化即时同步：盯着服务端要的那几本 Express 账套，报「哪本、变了哪几张表」（评估与主会话审定
 docs/work/2026-11-22-ledger-instant-sync.md；服务端 `pearnly_core.cc_desktop.machine` 的 ``watch_books`` / ``ledger_changes``）。
 
-- **盯哪几本**：心跳回复的 ``watch_books``（``[{key, path, root}]``，已接公司的现用账套、本机路径）；回复没带 = 一本都不盯。
-- **怎么盯**：每本一个后台线程，Win32 ``ReadDirectoryChangesW`` 阻塞等（ctypes 直调，同 `account_lock` 写法，不加依赖），
+- **盯哪几本**：心跳回复的 ``watch_books``（``[{key, path, root}]``，产品在用的账套、本机路径）；回复没带 = 一本都不盯。
+  **不设本数上限**（用户 12-15：「不要做这种无用的限制」）。
+- **怎么盯**：**每个数据根一个**后台线程与目录句柄（含子目录，``bWatchSubtree``），按事件里的子路径归到具体账套——几百本账也只有
+  几个句柄（12-15 起；之前每本一个、最多 50 本）。12-15 测试机1 实测：SMB 3.1.1 上每本一个挂到 460 本也不拖慢共享盘访问，但老协议
+  SMB1 每个会话能同时挂的请求数有限（未加压），按数据根盯不依赖这个上限。账套不在它报的 ``root`` 下面时退回盯它自己的目录。
+  Win32 ``ReadDirectoryChangesW`` 阻塞等（ctypes 直调，同 `account_lock` 写法，不加依赖），
   空闲 CPU 为 0；目录句柄只读打开、读写删都共享，不锁 Express 的文件。11-22 测试机1 实测（办公室文件服务器 SMB1 + 无线）：写完关文件
   约 11 秒到、建删文件立即到、空闲 15 分钟后照样到；文件一直开着原地改（大小不变）要等关闭才到——那是文件系统本身的限制。
 - **报什么**：只报约定的表（:data:`WATCH_TABLES`，与服务端 `pearnly_core.ledger_sync.contracts.EXPRESS_TABLES` 同一份，
   `tests/test_companion_contract.py` 守住）；同一本 :data:`SETTLE_S` 秒内的事件合成一次。我们自己写账也会触发：照报（服务端
   读一次、落库只写变化），不做特判。
-- **断了怎么办**：缓冲溢出（一次改太多）、句柄出错（无线断、文件服务器晚上关机、电脑睡眠唤醒）都报 :data:`ALL`（说不清变了什么），
+- **断了怎么办**：缓冲溢出（一次改太多）、句柄出错（无线断、文件服务器晚上关机、电脑睡眠唤醒）都给这个数据根下盯着的每一本报
+  :data:`ALL`（说不清变了什么），
   出错的按 :data:`RETRY_S` 退避重挂，重挂成功再报一次 :data:`ALL`（断开期间的改动看不到）。10 分钟看标记、每小时整读仍由服务端兜底。
 - **怎么交**：心跳循环（`worker._run_periodic`）有待报的就提前报（离上一拍至少 5 秒，同「扫完即报」），:meth:`Watcher.take` 取出、
   报成功 :meth:`Watcher.done` 清掉、失败放回下一拍再带。
@@ -31,13 +36,26 @@ log = get_logger(__name__)
 # 约定的表（服务端 `ledger_sync.contracts.EXPRESS_TABLES` 的键）：主档（express_masters.MARK_TABLES）、应收（AR_MARK_TABLES）、
 # 单据与库存流水（写账读写的同几张）
 WATCH_TABLES = frozenset(("ARMAS", "APMAS", "STMAS", "STLOC", "ISTAB", "ISINFO", "OESLM", "BKMAS",
-                          "ARTRN", "STCRD", "STTRN", "APTRN"))
+                          "GLACC", "ISACC", "ARTRN", "STCRD", "STTRN", "APTRN"))
+# 不含 ISRUN（单据簿 / 付款方式）：它存着各单据簿的流水号，每写一张单都变，盯它等于每开一张单就重读一次主档；
+# 单据簿与付款方式本身很少改，靠例行上报与用时补读跟上（12-15）。
 WATCH_EXTS = frozenset(("DBF", "CDX", "FPT"))
 ALL = "*"
 SETTLE_S = 3.0                # 同一本这么久没有新事件才报（连写几张表合成一次）
 RETRY_S = (5.0, 30.0, 120.0)  # 句柄出错后重挂的间隔（之后一直按最后一档）
-MAX_BOOKS = 50                # 一台电脑最多盯这么多本（服务端心跳也只收这么多）
 BUFFER = 64 * 1024            # 网络盘上 ReadDirectoryChangesW 的缓冲上限
+
+
+def _norm(path: str) -> str:
+    """比较用的路径：反斜杠、去尾分隔符、不分大小写（Windows 路径）。"""
+    return str(path or "").replace("/", "\\").rstrip("\\").lower()
+
+
+def _split(name: str):
+    """事件里的相对名（含子目录时是 ``子目录\\文件``）→ (子目录小写, 文件名)。"""
+    text = str(name or "").replace("/", "\\")
+    folder, _, base = text.rpartition("\\")
+    return folder.lower(), base
 
 
 def table_of(name: str) -> str:
@@ -72,9 +90,10 @@ class _Win32Dir:
     _BACKUP_SEMANTICS = 0x02000000
     _FILTER = 0x1 | 0x8 | 0x10  # FILE_NAME | SIZE | LAST_WRITE
 
-    def __init__(self, path: str):
+    def __init__(self, path: str, subtree: bool = True):
         from ctypes import wintypes
 
+        self._subtree = bool(subtree)
         self._wintypes = wintypes
         self._k = ctypes.WinDLL("kernel32", use_last_error=True)
         self._k.CreateFileW.restype = wintypes.HANDLE
@@ -95,7 +114,7 @@ class _Win32Dir:
     def read(self) -> Optional[List[str]]:
         """阻塞到有变化：回文件名列表；缓冲溢出回 None；句柄出错 / 被取消抛 OSError。"""
         got = self._wintypes.DWORD(0)
-        ok = self._k.ReadDirectoryChangesW(self._handle, self._buffer, BUFFER, False, self._FILTER,
+        ok = self._k.ReadDirectoryChangesW(self._handle, self._buffer, BUFFER, self._subtree, self._FILTER,
                                            ctypes.byref(got), None, None)
         if not ok:
             raise OSError(ctypes.get_last_error(), "ReadDirectoryChangesW failed")
@@ -111,15 +130,42 @@ class _Win32Dir:
             self._k.CloseHandle(handle)
 
 
-class _Book(threading.Thread):
-    """一本账套一个线程：开句柄 → 等变化 → 记进 :class:`Watcher`；出错退避重挂。"""
+class _Root(threading.Thread):
+    """一个数据根一个线程：开句柄（含子目录）→ 等变化 → 按子路径归到账套、记进 :class:`Watcher`；出错退避重挂。"""
 
-    def __init__(self, watcher: "Watcher", key: str, path: str):
-        super().__init__(name=f"ledger-watch-{key[:8]}", daemon=True)
-        self.watcher, self.key, self.path = watcher, key, path
+    def __init__(self, watcher: "Watcher", root: str, books: Dict[str, str]):
+        super().__init__(name=f"ledger-watch-{_norm(root)[-12:]}", daemon=True)
+        self.watcher, self.root = watcher, root
         self.stopped = threading.Event()
         self._dir = None
         self._lock = threading.Lock()
+        self._books: Dict[str, str] = {}   # 子目录（小写，根本身是 ""）→ 账套键
+        self.update(books)
+
+    def update(self, books: Dict[str, str]) -> None:
+        with self._lock:
+            self._books = dict(books)
+
+    def keys(self) -> List[str]:
+        with self._lock:
+            return list(self._books.values())
+
+    def route(self, names: Optional[List[str]]) -> None:
+        """一批事件 → 各账套；``None``（溢出 / 断开）= 这个根下每一本都说不清，报 :data:`ALL`。"""
+        if names is None:
+            for key in self.keys():
+                self.watcher.note(key, None)
+            return
+        with self._lock:
+            books = dict(self._books)
+        grouped: Dict[str, List[str]] = {}
+        for name in names:
+            folder, base = _split(name)
+            key = books.get(folder)
+            if key:
+                grouped.setdefault(key, []).append(base)
+        for key, bases in grouped.items():
+            self.watcher.note(key, bases)
 
     def stop(self) -> None:
         self.stopped.set()
@@ -138,30 +184,30 @@ class _Book(threading.Thread):
         failures = 0
         while not self.stopped.is_set():
             try:
-                handle = self.watcher.opener(self.path)
+                handle = self.watcher.opener(self.root)
             except Exception as error:  # noqa: BLE001
                 failures += 1
                 if failures == 1:
-                    log.info("[ledger-watch] 打不开 %s：%s", self.path, error)
+                    log.info("[ledger-watch] 打不开 %s：%s", self.root, error)
                 self._wait(failures)
                 continue
             with self._lock:
                 self._dir = handle
             if failures:
-                self.watcher.note(self.key, None)  # 断开期间的改动看不到：重挂成功报一次「全部」
-                log.info("[ledger-watch] 重新盯上 %s", self.path)
+                self.route(None)  # 断开期间的改动看不到：重挂成功给这个根下每一本报一次「全部」
+                log.info("[ledger-watch] 重新盯上 %s", self.root)
             failures = 0
             try:
                 while not self.stopped.is_set():
                     names = handle.read()
                     if self.stopped.is_set():
                         break
-                    self.watcher.note(self.key, names)
+                    self.route(names)
             except Exception as error:  # noqa: BLE001 — 网络盘断开、睡眠唤醒、被取消
                 if not self.stopped.is_set():
                     failures = 1
-                    log.info("[ledger-watch] %s 断开：%s", self.path, error)
-                    self.watcher.note(self.key, None)
+                    log.info("[ledger-watch] %s 断开：%s", self.root, error)
+                    self.route(None)
             finally:
                 with self._lock:
                     self._dir = None
@@ -171,6 +217,14 @@ class _Book(threading.Thread):
                     pass
             if failures:
                 self._wait(failures)
+
+
+def _place(path: str, root: str):
+    """账套在哪个数据根下、子目录是什么：``(盯的目录, 子目录小写)``；不在报的根下面（或没报根）就盯它自己的目录。"""
+    book, base = _norm(path), _norm(root)
+    if base and book.startswith(base + "\\"):
+        return str(root).replace("/", "\\").rstrip("\\"), book[len(base) + 1:]
+    return str(path).replace("/", "\\").rstrip("\\"), ""
 
 
 def _default_opener(path: str):
@@ -186,40 +240,56 @@ class Watcher:
         self.clock = clock
         self.enabled = (sys.platform == "win32") if enabled is None else enabled
         self._lock = threading.Lock()
-        self._books: Dict[str, _Book] = {}
+        self._roots: Dict[str, _Root] = {}   # 数据根（比较用的写法）→ 线程
+        self._paths: Dict[str, str] = {}     # 账套键 → 本机路径（`watching`）
         self._pending: Dict[str, Set[str]] = {}
         self._last: Dict[str, float] = {}
         self._taken: Dict[str, Set[str]] = {}
 
     # ── 名单 ──────────────────────────────────────────────
     def sync(self, books: Optional[Iterable[dict]]) -> None:
-        """心跳回复的 ``watch_books``：新的开线程、没了的关掉、路径变了的重开。``None`` / 空 = 全部关掉。"""
-        wanted: Dict[str, str] = {}
-        for item in list(books or [])[:MAX_BOOKS]:
-            if isinstance(item, dict) and item.get("key") and item.get("path"):
-                wanted[str(item["key"])] = str(item["path"])
+        """心跳回复的 ``watch_books``：按数据根分组，新的根开线程、没了的根关掉，根下的账套名单随时换（不重开句柄）。
+        ``None`` / 空 = 全部关掉。不截断名单。"""
+        groups: Dict[str, Dict[str, object]] = {}
+        paths: Dict[str, str] = {}
+        for item in list(books or []):
+            if not (isinstance(item, dict) and item.get("key") and item.get("path")):
+                continue
+            key, path = str(item["key"]), str(item["path"])
+            folder, sub = _place(path, str(item.get("root") or ""))
+            group = groups.setdefault(_norm(folder), {"root": folder, "books": {}})
+            group["books"][sub] = key
+            paths[key] = path
+        with self._lock:
+            self._paths = paths
         if not self.enabled:
             return
         with self._lock:
-            current = dict(self._books)
-        for key, book in current.items():
-            if wanted.get(key) != book.path:
-                book.stop()
-                log.info("[ledger-watch] 不再盯 %s", book.path)
+            current = dict(self._roots)
+        for name, thread in current.items():
+            if name not in groups:
+                thread.stop()
+                log.info("[ledger-watch] 不再盯 %s", thread.root)
                 with self._lock:
-                    self._books.pop(key, None)
-        for key, path in wanted.items():
+                    self._roots.pop(name, None)
+        for name, group in groups.items():
             with self._lock:
-                if key in self._books:
+                thread = self._roots.get(name)
+                if thread is not None:
+                    thread.update(group["books"])
                     continue
-                book = _Book(self, key, path)
-                self._books[key] = book
-            book.start()
-            log.info("[ledger-watch] 盯上 %s", path)
+                thread = _Root(self, group["root"], group["books"])
+                self._roots[name] = thread
+            thread.start()
+            log.info("[ledger-watch] 盯上 %s（%d 本）", group["root"], len(group["books"]))
 
     def watching(self) -> Dict[str, str]:
+        """盯着的账套：``{键: 本机路径}``。"""
         with self._lock:
-            return {key: book.path for key, book in self._books.items()}
+            if not self._roots:
+                return {}
+            return {key: self._paths[key] for thread in self._roots.values() for key in thread.keys()
+                    if key in self._paths}
 
     def close(self) -> None:
         self.sync([])
@@ -261,7 +331,7 @@ class Watcher:
         with self._lock:
             taken, self._taken = self._taken, {}
             if ok:
-                paths = {key: book.path for key, book in self._books.items()}
+                paths = dict(self._paths)
             else:
                 for key, tables in taken.items():
                     self._pending.setdefault(key, set()).update(tables)

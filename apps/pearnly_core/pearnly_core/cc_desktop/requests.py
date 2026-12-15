@@ -379,7 +379,23 @@ def complete(context, body):
     documents.persist(doc)
     if doc.status == "done":
         _wake(doc)
+        _done(doc)
     return {"status": doc.status, "received": total}
+
+
+def _done(doc):
+    """读好了：告诉产品（`products.request_done`），产品当场排后续，不等每分钟那一轮。出错只记日志——结果已存好，
+    产品的每分钟推进照样会接手，不能因此让电脑的这次交结果失败。"""
+    from pearnly_core.transaction import conflicts
+
+    frappe.db.savepoint("pcc_request_done")
+    try:
+        products.request_done(doc.kind, doc.book_key or "")
+    except Exception as error:  # noqa: BLE001
+        if conflicts.is_conflict(error):
+            raise
+        frappe.db.rollback(save_point="pcc_request_done")
+        frappe.log_error(title="CC request done hook failed", message=frappe.get_traceback()[-3000:])
 
 
 def _wake(doc):

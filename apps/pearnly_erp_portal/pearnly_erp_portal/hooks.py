@@ -387,6 +387,8 @@ pearnly_cc_desktop = {
     # 账本变化即时同步（11-22）：CC 桌面版盯已接公司的现用账套，报变了哪几类就当场排读（`express.live`）
     "ledger_changed": "pearnly_erp_portal.express.live.ledger_changed",
     "watch_books": "pearnly_erp_portal.express.live.watch_books",
+    # 电脑交完整套主档：现用这本、正在读的公司当场排落库，不等每分钟那一轮（12-15 账套盯守）
+    "request_done": "pearnly_erp_portal.express.live.request_done",
     # express_ar_open（11-11 收款）：一本账套的未收清发票（共用层接受这一种由 CC 桌面版那一批加）
     "kinds": ["express_masters", "express_marks", "express_doc_check", "express_ar_open"],
 }

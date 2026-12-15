@@ -8,6 +8,8 @@
         "ledger_changed": "<点路径>", # (device, {book_key: {类别}}) -> None：可选；CC 桌面版报某几本账套变了哪几类
                                       # （文件变更通知，`pearnly_core.ledger_sync`），同一事务里叫，产品只排读取、不在这里读
         "watch_books": "<点路径>",    # (device) -> [book_key]：可选；要这台电脑盯着哪几本（已接公司的现用账套），心跳回复带给它
+        "request_done": "<点路径>",   # (kind, book_key) -> None：可选；一件按需请求电脑刚交完结果（同一事务里叫，产品只排后台任务，
+                                      # 不等每分钟那一轮；12-15 账套盯守：读完当场落库）
         "still_wanted": "<点路径>",   # (job: dict) -> bool：可选；领单前问一次这件还要不要写（来源单据已作废回 False，撤掉不交电脑）
         "stand_in": "<点路径>",       # (user, job: dict) -> bool：可选；``user``（不是提交人）此刻能不能替这件写（用户 11-17 定稿：
                                       # 公司里有一台开着、够得到、登录人有权限的电脑，任何成员的单都能写）；没声明 = 只写本人的
@@ -90,6 +92,13 @@ def watch_books(device: str) -> list:
         return []
     found = frappe.get_attr(path)(device) or []
     return [str(key) for key in found if key]
+
+
+def request_done(kind: str, book_key: str) -> None:
+    """一件按需请求读好了：交给产品排后续（没声明什么都不做，照旧由产品自己的每分钟推进接手）。"""
+    path = _path("request_done")
+    if path and kind:
+        frappe.get_attr(path)(kind, book_key or "")
 
 
 def kinds() -> list:

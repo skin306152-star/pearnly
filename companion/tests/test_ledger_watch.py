@@ -171,3 +171,63 @@ def test_win32_directory_notifies_a_change(tmp_path, monkeypatch):
     seen = []
     assert wait_for(lambda: seen.extend(watcher.take()) or any("ARMAS" in item["tables"] for item in seen), 10)
     watcher.close()
+
+
+def test_books_under_one_root_share_one_handle_and_events_go_to_their_book(monkeypatch):
+    monkeypatch.setattr(lw, "SETTLE_S", 0.0)
+    opened = []
+
+    def opener(path):
+        handle = FakeDir([["TEST\\ARMAS.DBF", "test2\\ISTAB.CDX", "OTHER\\APMAS.DBF", "TEST\\noise.tmp"]])
+        opened.append((path, handle))
+        return handle
+
+    watcher = lw.Watcher(opener=opener, enabled=True)
+    root = r"\\fileserver\d$\ACCOUNT\69EXP"
+    watcher.sync([{"key": "t1", "path": root + r"\TEST", "root": root},
+                  {"key": "t2", "path": root + r"\TEST2", "root": root}])
+    assert [path for path, _ in opened] == [root]          # 两本同一个根：只开一个句柄
+    seen = []
+    assert wait_for(lambda: seen.extend(watcher.take()) or {item["key"] for item in seen} == {"t1", "t2"})
+    by_key = {}
+    for item in seen:
+        by_key.setdefault(item["key"], set()).update(item["tables"])
+    assert by_key == {"t1": {"ARMAS"}, "t2": {"ISTAB"}}   # OTHER 不在名单、noise 不是约定表：不报
+    watcher.close()
+
+
+def test_an_overflow_on_a_root_reports_all_for_every_book_under_it(monkeypatch):
+    monkeypatch.setattr(lw, "SETTLE_S", 0.0)
+    watcher = lw.Watcher(opener=lambda path: FakeDir([None]), enabled=True)
+    root = r"S:\2569\EXP69"
+    watcher.sync([{"key": "a", "path": root + r"\A", "root": root}, {"key": "b", "path": root + r"\B", "root": root}])
+    seen = []
+    assert wait_for(lambda: seen.extend(watcher.take()) or {item["key"] for item in seen} == {"a", "b"})
+    assert all(item["tables"] == ["*"] for item in seen)
+    watcher.close()
+
+
+def test_the_watch_list_is_not_cut_short():
+    watcher = lw.Watcher(enabled=False)
+    root = r"S:\2569\EXP69"
+    watcher.sync([{"key": f"k{i}", "path": rf"{root}\B{i}", "root": root} for i in range(600)])
+    opened = []
+    watcher.opener = lambda path: opened.append(path) or FakeDir([])
+    watcher.enabled = True
+    watcher.sync([{"key": f"k{i}", "path": rf"{root}\B{i}", "root": root} for i in range(600)])
+    assert len(watcher.watching()) == 600
+    assert wait_for(lambda: opened == [root])
+    watcher.close()
+
+
+def test_a_book_outside_its_reported_root_is_watched_on_its_own(monkeypatch):
+    opened = []
+    watcher = lw.Watcher(opener=lambda path: opened.append(path) or FakeDir([]), enabled=True)
+    watcher.sync([{"key": "k1", "path": r"C:\PearnlyExpress\70EXP\T7EXCP", "root": r"\\fileserver\d$\ACCOUNT\70EXP"}])
+    assert wait_for(lambda: opened == [r"C:\PearnlyExpress\70EXP\T7EXCP"])
+    watcher.close()
+
+
+def test_new_watch_tables_include_chart_stock_groups_and_doc_books():
+    assert {"GLACC", "ISACC"} <= lw.WATCH_TABLES and "ISRUN" not in lw.WATCH_TABLES
+    assert lw.table_of(r"TEST\GLACC.DBF") == "GLACC"
