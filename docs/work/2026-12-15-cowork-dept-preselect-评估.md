@@ -265,3 +265,28 @@
 | 26 | 账套原来没有部门主档 → Express 里建了部门 | 同步后网页一格、CC 一题、LINE 一步同时出现 |
 | 27 | Express 刚加部门、还没同步，立刻在 LINE 发图 | 照旧不出（预期）；网页点「重新读取」后网页立即看到，LINE 在下一次同步后出现 |
 | 28 | 进项「基本不填」、销项固定一个 | LINE 进项不出、销项出（按方向分别判） |
+
+## 21. 施工记录（12-15，从合并头 `pearnly/ocr-party-void-1215` cdb5ea270 起）
+
+**唯一声明**：`apps/pearnly_cowork/pearnly_cowork/push/application/batch_fields.py`（放在 push.application：push.express 是纯计算区，不许导入框架）。`judge` 出不出 / 选项 / 预填，`line_skip` LINE 跳过与自动恢复（基准指纹记在账套选择记忆的内部类 `department_baseline`，不进 `remembered` / `of_sets`），`fixed_for` 钩子只在推往同一连接同一账套时给，`intake_view` 网页接口。LINE 跳不跳过只由 `LINE_SKIP_WHEN_UNUSED` 一处决定。
+
+| 层 | 改动 |
+|---|---|
+| 写账规则（共用） | `express_rules/push/choices.py`：`DEPARTMENT_NONE`；`fixed` 里的「不记部门」→ 载荷 `depcod_none`、盖 `common.DEPARTMENT_NONE_PAYLOAD_VERSION = 24`；码不在主档照旧口径 |
+| 票 | `Cowork OCR Batch.target_department` → `Cowork OCR History.push_department`（`ocr/execution/service.submit` 收 `department`，`workflow._copy_targets` 抄）；钩子 `cowork_push_fixed_choices` 加 `batch_fields.fixed_for`（后登记的优先） |
+| 网页 | `intake-choices.js` 进项 / 销项后加「部门」；`targets.js` `batch_department` / `prefetch_account(force)`；「重新读取」连同所选账套主档强制重读（`connections.account_masters.wants_read` + `ensure(force=)`，判定的唯一入口，留给盯守那条线合并） |
+| LINE | `line/flow.py` 方向后 `department` 步：没有主档跳过（空）、基本不填且指纹没变跳过（`__none__`）、≤12 按钮、>12 打字找；汇总带「部门：…」；`line/intake.py` 带给识别受理 |
+| CC 卡 | `assistant/precheck_source.py` 在 CC 对话里（直写、代录都有会话号）出部门题（按方向合一题），答案写票不进记忆 |
+| 定时任务 | `folder_intake/rules.options` 部门选项首项「不记部门」，`contracts.defaults` 收 `__none__`；CC 定时任务引导、`tools._default_shown`、CC 桌面页定时任务表单显示同名 |
+| 部门用法上报 | 共用净化 `report_rules.sanitize_department_usage`；`connections/reports.py` 收 `catalog.department_usage` → `reported_department_usage`（旧版不报不写空） |
+| CC 桌面版 1.12.28 | ISVAT 写 DEPCOD（进项 `dbf_writer`、销项 `dbf_sales`，同单头）；`depcod_none` → `account_rules.NO_DEPARTMENT`，五处单据簿默认改走 `account_rules.department`（含退货 / POS 凭证）；载荷 24；`catalog_probe.probe_department_usage`（ARTRN / APTRN 表尾 3 万行一次预取，近 12 个月有效单，读坏不报）；写完核对多一项 `department`（服务端白名单同步） |
+
+**与评估的出入（如实）**
+1. 码不在主档（被删）：照旧口径（单据簿默认或空），没有出题——与 10-08 起的存量做法一致；评估原写「出题」，改动面大、情形极少，未做。
+2. CC 卡上部门题在「没读到用法」时也要点一下才算（引导卡 HOW 档的规矩），不是「可不选」。
+3. CC 公司工具的「部门规则」（账套级 `*`）保留，只作没有批次部门的票的兜底；没删工具定义。
+4. 代录在 Express 界面填部门格：**未做**（实录没录成），配方与引擎留空位；此期间代录单仍由 Express 带单据簿默认，选了「不记部门」的单代录时也会带单据簿默认——实录后补。
+5. 退货单 SR 的 ISVAT 没加部门（不在 Cowork 这次的单种里，原生证据只有 IV / RR / HP 侧）。
+6. 读回核对只比表头与税记录，明细 STCRD 的部门与表头同一个变量写，没另读。
+
+**待做**：候选离线、受影响 Flows、code-review、测试机三张表读回、三星 LINE 真机（产品地图 `erp.line.postback.precheck` 要真机记录行）、代录实录后补配方。
