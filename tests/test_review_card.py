@@ -112,6 +112,16 @@ class LineTests(unittest.TestCase):
         self.assertEqual(review.line_op("lines.2.remove"), ("remove", 2))
         self.assertEqual(review.line_op("lines.2.qty"), ("", -1))
 
+    def test_a_long_invoice_keeps_every_line(self):
+        # 12-15 longinv：260 行长单原先截到 200 行，后 60 行看不到、改不了，行合计按截断的算会误标、加行被拒
+        rows = [{"description": f"row {n}", "qty": "1", "unit_price": "10", "amount": "10"} for n in range(260)]
+        face = review.face(dict(ROW, subtotal="2600.00", vat="182.00", total="2782.00", lines=rows))
+        self.assertEqual(len(face["lines"]), 260)
+        self.assertNotIn("subtotal", review.check(face)["cells"])
+        edited, _marks = review.edit(face, "lines.259.qty", "2")
+        self.assertEqual(edited["lines"][259]["qty"], "2")
+        self.assertEqual(len(review.edit(face, review.ADD_LINE, "")[0]["lines"]), 261)
+
     def test_removing_a_line_that_is_not_there_is_a_programming_error(self):
         for field in ("lines.9.remove", "lines.x.remove"):
             with self.assertRaises(review.ReviewError):

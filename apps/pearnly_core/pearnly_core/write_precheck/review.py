@@ -35,7 +35,6 @@ VAT_RATE = Decimal("0.07")
 VAT_TOLERANCE = Decimal("1")  # 税额与 7% 差 1 泰铢内算平（同 Cowork `history.review._AMOUNT_TOLERANCE`）
 BUDDHIST_OFFSET = 543
 TEXT_MAX = 200
-LINES_MAX = 200
 ADD_LINE = "lines.add"          # 明细末尾加一行空行
 REMOVE = "remove"               # ``lines.<行>.remove``：删那一行
 
@@ -85,8 +84,9 @@ def face(fields: Mapping[str, Any]) -> Dict[str, Any]:
     parsed = day(out["date"])
     if isinstance(parsed, date):
         out["date"] = parsed.isoformat()
+    # 明细不设行数上限（12-15：原截到 200 行，260 行长单后 60 行看不到、改不了，行合计按截断后的行算会误标；写账用的是完整明细）
     out["lines"] = [{key: _text(line.get(key)) for key in LINE_FIELDS}
-                    for line in (fields.get("lines") or ())[:LINES_MAX] if isinstance(line, Mapping)]
+                    for line in (fields.get("lines") or ()) if isinstance(line, Mapping)]
     return out
 
 
@@ -178,8 +178,6 @@ def edit(row: Mapping[str, Any], field: str, value: Any) -> Tuple[Dict[str, Any]
     out = face(row)
     op, at = line_op(field)
     if op == "add":
-        if len(out["lines"]) >= LINES_MAX:
-            raise ReviewError("too many lines")
         out["lines"].append({key: "" for key in LINE_FIELDS})
     elif op == REMOVE:
         if at >= len(out["lines"]):

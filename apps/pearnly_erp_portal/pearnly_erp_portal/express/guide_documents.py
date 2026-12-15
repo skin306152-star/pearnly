@@ -286,7 +286,7 @@ def edit(ctx, doc_id, field, value) -> dict:
     elif op:
         # 加一行 / 删一行（手工新建的空白票、改识别结果）：明细与每行的选择一起改，判定卡的行题按新的行问
         lines = result.setdefault("lines", [])
-        if op == "add" and len(lines) < card.LINES_MAX:
+        if op == "add":
             lines.append({"description": "", "qty": "1", "unit_price": "0"})   # 网页新明细同样默认数量 1、单价 0
         elif op == card.REMOVE and at < len(lines):
             del lines[at]
