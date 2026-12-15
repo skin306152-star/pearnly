@@ -40,4 +40,27 @@ CC（`op.option.accrual`）与共用引导（`guide.option.service_vat.accrual`�
 - code-review（medium）：1 条真问题已修（`_options` 名称留空后，ERP 网页账套选项名称也空时显示空白 → 兜底显示编码，3caa39422）；
   1 条小问题不修（卡脚「录入中」：点了写入却没进忙时 pressed 不清；写入总经 `act` 同步置忙，碰不到）。
 - 分支 CI（f99ac26c5）：Development checks、Candidate checks on the production image、Flows 全绿（Flows 第 4/11 份首轮在 GitHub 机器拉 ghcr 镜像超时、一个用例都没跑，单重跑那一份后通过）；没改 `companion/`，Companion checks 不触发。
-- 没做：Cowork 录入页整批提交与 CC 卡片的真机 / 实验栈目测（受影响入口按 `check-impact.py` 清单由分支 Flows 覆盖自动那几格；人工格 cowork.express.push、cc.guide.card 等未实机点）。
+- 真机：没测到（主会话 12-15 定不单独排，合入后随别的线上测试机时顺带看一眼）。
+
+## 实测截图（12-15，本机无头 Chrome，f192bcfa4）
+
+做法：
+- ① 在本机自起的 Cowork 实验栈（生产镜像 b27e0159 + 本分支实时源码，项目名 `pearnly-ui4-cowork`，用完连卷删掉）开真录入页、真页面 JS，
+  只把这一批票的读写接口（详情、目录、连接、仓库、`choices`、`save_choices`、`submit`）用浏览器拦截换成替身：5 张，第 3 张要问服务品口径，每张「准备 + 入队」约 0.9 秒。
+- ②③④ 在 CC 标准组件展示页（`kit.html`，本分支真组件 + 替身引擎）上点：
+  - ② 「确定」回包放慢 6 秒（展示页临时参数，用完还原、不提交）；
+  - ③④ 喂的数据是实验栈里**真服务端函数**的中文输出：③ `readback._failed("account_busy")` → `{"status": "waiting", "wait": false, "reason_text": "账套正在使用"}`；
+    ④ `write_precheck.guide._question` → `guide.documents._translate`，选项为「权责发生制 / 收付实现制」（同一函数喂改前的「名称 = 编码」得到 accrual / cash_basis）。
+
+| # | 看什么 | 结果 | 图 |
+|---|---|---|---|
+| ① | 整批提交只盖一层「推送」遮罩，只在第 3 张弹题时撤，答完盖回 | 通过：5 张整批 `freeze` / `unfreeze` 各只调 2 次（开始盖 → 第 3 张弹题前撤 → 答完盖 → 结束撤）；改前每张一对，共 5 对。第 1、2、4、5 张期间遮罩一直在 | [提交前](2026-12-15-ui-four-fixes/1a-before.png) · [整批遮罩](2026-12-15-ui-four-fixes/1b-overlay-whole-batch.png) · [第 3 张弹题](2026-12-15-ui-four-fixes/1c-dialog-asks-card-3.png) · [答完盖回](2026-12-15-ui-four-fixes/1d-overlay-back-cards-4-5.png) |
+| ② | 点「写入」/「允许」后回包前，卡脚出「录入中」+ 转圈；点「确定」不出 | 通过：写入、允许都出「录入中」+ 转圈；回读那类「确定」点下只灰按钮，不出 | [写入前](2026-12-15-ui-four-fixes/2a-write-before.png) · [写入](2026-12-15-ui-four-fixes/2b-write-pressed-entering.png) · [允许](2026-12-15-ui-four-fixes/2c-allow-pressed-entering.png) · [确定](2026-12-15-ui-four-fixes/2d-confirm-pressed-no-entering.png) |
+| ③ | 读回结果卡 account_busy 显示「等待 · 账套正在使用」 | 通过：状态行「等待」、原因「账套正在使用」，不转圈、不露 account_busy | [图](2026-12-15-ui-four-fixes/3-readback-account-busy.png) |
+| ④ | 代录补问「服务税口径」选项显示「权责发生制 / 收付实现制」 | 通过（12-14 真机露 accrual / cash_basis） | [图](2026-12-15-ui-four-fixes/4-operator-service-vat-options.png) |
+
+① 的弹窗里，Cowork 服务品口径下拉也已是改后的「权责发生制」。
+没测到（上线前必须补，并入合入后线上测试机顺带看）：
+- 真 Express 连接下的整批提交（本次连接与推送是替身）；
+- 真代录任务里被电脑拦下后的补问（本次是真服务端函数输出喂真组件，没走整条代录）；
+- 真电脑报 account_busy 的读回（本次是真服务端函数输出喂真组件）。
