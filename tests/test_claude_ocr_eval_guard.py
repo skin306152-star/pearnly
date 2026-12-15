@@ -1,0 +1,52 @@
+"""评测 / 测试脚本不走生产识别服务（12-15，``scripts/claude-ocr/eval_guard.py``；起因 12-14 回放误经生产 claude-ocr 服务真读 5.19 美元）。
+生产服务与评测是同一把密钥，按路拦：带着生产服务地址 / 令牌 / 指纹真读就拒绝，回放一律拿掉。纯离线，不连甲骨文、不花钱。"""
+import os
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts" / "claude-ocr"))
+import eval_guard  # noqa: E402
+
+
+class EvalGuard(unittest.TestCase):
+    def test_a_real_read_carrying_the_production_route_is_refused(self):
+        for name in eval_guard.PRODUCTION_ROUTE:
+            env = {name: "x", "PEARNLY_ANTHROPIC_API_KEY": "sk-ant-eval"}
+            with self.assertRaises(eval_guard.ProductionRoute) as caught:
+                eval_guard.check(env)
+            self.assertEqual(caught.exception.code, 2)
+            self.assertIn(name, str(caught.exception))
+
+    def test_a_direct_read_with_only_a_key_runs(self):
+        env = {"PEARNLY_ANTHROPIC_API_KEY": "sk-ant-eval", "PEARNLY_CLAUDE_OCR_URL": "  "}
+        self.assertEqual(eval_guard.check(env), [])
+        self.assertEqual(env["PEARNLY_ANTHROPIC_API_KEY"], "sk-ant-eval")
+
+    def test_a_replay_drops_the_route_and_the_key(self):
+        env = {"PEARNLY_CLAUDE_OCR_URL": "https://127.0.0.1:8443", "PEARNLY_CLAUDE_OCR_TOKEN": "t", "PEARNLY_ANTHROPIC_API_KEY": "sk-ant-x"}
+        self.assertEqual(eval_guard.check(env, replay=True), ["PEARNLY_CLAUDE_OCR_URL", "PEARNLY_CLAUDE_OCR_TOKEN"])
+        self.assertEqual(env, {"PEARNLY_ANTHROPIC_API_KEY": eval_guard.REPLAY_KEY})
+
+    def test_gate_checks_before_it_reads_anything(self):
+        source = (ROOT / "scripts/claude-ocr/gate.py").read_text(encoding="utf-8")
+        main = source[source.index("def main():"):]
+        self.assertLess(main.index("eval_guard.check(os.environ"), main.index('{"invoices": invoices, "recon": recon}'))
+        self.assertNotIn("PEARNLY_CLAUDE_OCR_URL=", source)
+
+    def test_run_gate_refuses_a_real_read_without_the_evaluation_key_before_connecting(self):
+        env = {k: v for k, v in os.environ.items() if k != "GATE_DIRECT_KEY_FILE"}
+        env["HOME"] = "/nonexistent"  # 万一往下走也连不上甲骨文
+        done = subprocess.run(["bash", str(ROOT / "scripts/claude-ocr/run-gate.sh"), "invoices", "--set", "test", "--cap", "1"],
+                              env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertIn("refused", done.stderr)
+        sh = (ROOT / "scripts/claude-ocr/run-gate.sh").read_text(encoding="utf-8")
+        self.assertNotIn("PEARNLY_CLAUDE_OCR_URL=", sh)
+        self.assertIn("scripts/claude-ocr/eval_guard.py", sh)  # 随 gate.py 一起同步到甲骨文
+
+
+if __name__ == "__main__":
+    unittest.main()

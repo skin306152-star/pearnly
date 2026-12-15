@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Claude 识别路线的上线闸门（ADR-022）：语料**原件**走产品的正式代码，读法经共用层 ``claude_ocr.client`` 交甲骨文的
-claude-ocr 服务（与生产同一条路：同一份转正、渲染、提示词、分级、转换）。测出来的就是生产会存下的结果。
+"""Claude 识别路线的上线闸门（ADR-022）：语料**原件**走产品的正式代码，读法经共用层 ``claude_ocr.client`` 用评测密钥直连
+（同一份转正、渲染、提示词、分级、转换，与生产服务同一份引擎代码；12-15 起不经生产 claude-ocr 服务，见 ``eval_guard``）。
+测出来的就是生产会存下的结果。
 
 - ``invoices``：原件 → Cowork ``ocr.execution.claude.recognize`` → ``prepare_history_batch``（存档前的最后一步）→ 存下的记录；
   同一次读到的结果再原样交 ERP 采购的 ``read_all`` → ``_structured``（不再付费），两边各写一份评测打分工具认的格式
@@ -29,6 +30,8 @@ CORPUS = Path(os.environ.get("GATE_CORPUS", "/corpus"))
 RUNS = Path(os.environ.get("GATE_RUNS", "/runs"))
 for app in ("pearnly_core", "pearnly_cowork", "pearnly_erp_portal"):
     sys.path.insert(0, str(SRC / "apps" / app))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import eval_guard  # noqa: E402
 
 
 class _Flags(dict):
@@ -369,12 +372,6 @@ def invoices(args):
                       fill_cap=args.fill_cap)
         Path(REPLAY["dir"]).mkdir(parents=True, exist_ok=True)
         claude_engine.run = _replay_run
-        if args.replay:
-            # 回放不调模型：拿掉 claude-ocr 服务地址与真密钥（12-14 第三车：带着服务地址时识别不走打了桩的本机引擎、
-            # 而是经服务真读，549 份花了 5.19 美元），直连客户端建得起来就行
-            for name in ("PEARNLY_CLAUDE_OCR_URL", "PEARNLY_CLAUDE_OCR_TOKEN", "PEARNLY_CLAUDE_OCR_CERT_SHA256"):
-                os.environ.pop(name, None)
-            os.environ["PEARNLY_ANTHROPIC_API_KEY"] = "replay-only"
 
     def one(entry):
         key, path = entry
@@ -548,6 +545,8 @@ def main():
     two.add_argument("--workers", type=int, default=4)
     two.add_argument("--out", default="recon-prod.jsonl")
     args = parser.parse_args()
+    # 不走生产识别服务（``eval_guard``，12-15）：回放拿掉服务地址与真密钥，真读带着生产服务那条路就拒绝（12-14 误经服务真读 5.19 美元）
+    eval_guard.check(os.environ, replay=bool(getattr(args, "replay", None)))
     RUNS.mkdir(parents=True, exist_ok=True)
     if getattr(args, "policy", "skip") == "none":
         POLICY.clear()
