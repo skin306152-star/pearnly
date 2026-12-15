@@ -152,8 +152,12 @@ def probe_products(account_dir) -> Tuple[List[Dict[str, str]], int]:
     """STMAS → ([{code,name,kind,account?,income?}], stock_master_count)。kind 按 STKTYP 是否 "0"；非库存品带挂的科目（:func:`with_accounts`）。"""
     out: List[Dict[str, str]] = []
     stock_n = 0
-    accounts = item_accounts((_gv(r, "ACCCOD"), _gv(r, "ACCNUM01"), _gv(r, "ACCNUM03"))
-                             for r in _iter_records(account_dir, "ISACC"))
+    try:
+        accounts = item_accounts((_gv(r, "ACCCOD"), _gv(r, "ACCNUM01"), _gv(r, "ACCNUM03"))
+                                 for r in _iter_records(account_dir, "ISACC"))
+    except Exception:  # noqa: BLE001 — 存货科目组不是主档：读坏了这次非库存品不带科目，不挡商品主档（同模块说明）
+        log.warning("[catalog] ISACC 读不到，非库存品这次不带科目: %s", account_dir)
+        accounts = {}
     for r in _iter_records(account_dir, "STMAS"):
         code = _gv(r, "STKCOD")
         name = _gv(r, "STKDES")

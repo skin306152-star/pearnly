@@ -130,6 +130,15 @@ def test_a_held_master_table_fails_with_locked_instead_of_zero_rows(filled, monk
 
 
 @pytest.mark.parametrize("hold", [_hold_on_open, _hold_mid_read], ids=["exclusive-open", "lock-mid-read"])
+def test_a_held_item_account_table_does_not_fail_the_masters(filled, monkeypatch, hold):
+    # 存货科目组 ISACC 不是主档：被占着时商品照报（非库存品这次不带科目），不把整份主档判成读不到（代码审查 12-15）
+    hold(monkeypatch, {"ISACC"})
+    found = CP.catalog_payload(filled)
+    assert [row["code"] for row in found["products"]] == ["P1"]
+    assert [row["code"] for row in found["suppliers"]] == ["S1"]
+
+
+@pytest.mark.parametrize("hold", [_hold_on_open, _hold_mid_read], ids=["exclusive-open", "lock-mid-read"])
 def test_a_held_chart_is_not_reported_as_an_empty_chart(filled, monkeypatch, hold):
     hold(monkeypatch, {"GLACC"})
     assert _old_catalog(filled)["accounts"] == []  # 旧行为：科目表 0 条
