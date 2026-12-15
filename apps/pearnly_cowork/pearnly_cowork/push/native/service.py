@@ -670,6 +670,9 @@ def lease(name, *, context, adapter, now=None, redeliver=False, writer=''):
                 return _withdraw_automation(row, target, payload, now)
             if _automation_old_writer(target, adapter):
                 return _withdraw_automation(row, target, payload, now, why='verify_version')
+            gated = party_gate(row, target, context, now)
+            if gated is not None:
+                return gated
             if any(lock.holder for lock in locks) or _older_writer(row, target):
                 return {'leased': False, 'reason': 'waiting_lock', 'record': project(row)}
         timestamp = now_utc(now)
@@ -698,6 +701,43 @@ def lease(name, *, context, adapter, now=None, redeliver=False, writer=''):
 
 
 AUTOMATION_CHANGED = 'push.automation_changed'
+PARTY_UNREAD = 'party_unread'   # 同 `push.application.service.PARTY_UNREAD`（冻结目标里的键）
+CHOICE_PARTY = 'choice_needed:party'   # 同推送准备要人选对方时记的原因（网页 / LINE 显示「请先为此发票选择 Express 中的对应项」）
+MASTERS_WAITING = ('reading', 'offline')
+
+
+def party_gate(row, target, context, now=None):
+    """排队时对方资料还没读到的单（冻结目标 ``party_unread``，`push.application.service.defer_unread`，12-15 主会话定 A）：
+    电脑来领时先按这份账套此刻的主档核这几个对方。直写、代录、LINE 保存、定时任务的 Express 推送都在 :func:`lease` 经这里。
+
+    - 客户 / 供应商读回了：都只有一个档（或没有）→ 照常交（载荷没挂对方码，写入端按税号找）；有一个是同税号几个档 → 转人工，原因同准备时
+      要人选对方（``choice_needed:party``），人再推时出「客户编号 / 供应商编号」题。
+    - 还没读回：请电脑读（同一份账套同一时刻只排一个，反复来领不重复排），在读 / 离线先不交、记录照旧排队（回 ``waiting_masters``）；
+      读不到 / 要更新 / 账套不在电脑上 → 转人工，原因是那一句主档状态（读请求领了不交回，租约到期后换台或记失败，不会一直在读）。
+    不是这种单回 None。"""
+    pending = target.get(PARTY_UNREAD) if isinstance(target, dict) else None
+    if not pending:
+        return None
+    from pearnly_core.express_rules.push import choices as choice_rules
+
+    config = account_pool.masters(account_pool.facts(row.connection, context.account) or {})
+    if all(isinstance(config.get(key), list) for key in ('reported_customers', 'reported_suppliers')):
+        several = any(len(choice_rules.several_party_rows(config, item.get('direction'), item.get('tax'))) >= 2
+                      for item in pending if isinstance(item, dict))
+        return _party_manual(row, CHOICE_PARTY, now) if several else None
+    masters = connections.ensure_account_masters(row.connection, context.account, actor=row.actor)
+    found = masters.get('party_state') or masters.get('state') or ''
+    if found in MASTERS_WAITING:
+        return {'leased': False, 'reason': 'waiting_masters', 'record': project(row)}
+    return _party_manual(row, 'cowork.masters.' + (found if found in ('failed', 'update_needed', 'unavailable') else 'failed'),
+                         now)
+
+
+def _party_manual(row, reason, now):
+    """排队中的这条转人工（同 :func:`quarantine_pending`，排队中不持写者锁）：票上显示原因，人处理后再推。"""
+    row.status, row.reason = 'manual', reason
+    _save_record(row, now_utc(now))
+    return {'leased': False, 'reason': reason, 'record': project(row)}
 
 
 def _automation_stale(target, context, loaded):
@@ -1230,9 +1270,9 @@ SEVERAL_WITHDRAW_MAX = 2000
 
 
 def withdraw_several(connection, account_key, config) -> int:
-    """上线迁移（12-14 主会话：旧单不能按旧规则静默写）：这份账套还没写的推送记录（排队中 ``pending`` / 电脑正在写 ``leased``），
-    对方在这份账套主档（``config``）里同税号有几个档的，冻结的对方是旧判定（旧记忆、旧公司规则）定的、分不出是不是人选的，一律撤回：
-    排队中的转 ``cancelled``（原因 ``push.withdrawn``，票上清回「没推」，同 :func:`withdraw_pending`），重推时按每批必选出题；
+    """上线迁移（12-14 主会话：旧单不能按旧规则静默写）：这份账套还没写的推送记录（已准备 ``prepared`` / 排队中 ``pending`` / 电脑正在写
+    ``leased``），对方在这份账套主档（``config``）里同税号有几个档的，冻结的对方是旧判定（旧记忆、旧公司规则）定的、分不出是不是人选的，
+    一律撤回：已准备 / 排队中的转人工（原因 ``choice_needed:party``，同 :func:`party_gate`），重推时按每批必选出题；
     正在写的记「撤回中」，这一轮没写进去就撤掉。结果不明的不动。回撤回了几条（含撤回中）。"""
     from pearnly_core.express_rules.push import choices as choice_rules
 
@@ -1240,7 +1280,7 @@ def withdraw_several(connection, account_key, config) -> int:
     if not connection or not account_key or not any(several.values()):
         return 0
     rows = frappe.db.sql(f"""SELECT name, account_key, payload_json FROM `tab{RECORD}` WHERE connection=%s
-        AND status IN ('pending', 'leased') AND COALESCE(result_unknown, 0)=0 LIMIT {SEVERAL_WITHDRAW_MAX}""",
+        AND status IN ('prepared', 'pending', 'leased') AND COALESCE(result_unknown, 0)=0 LIMIT {SEVERAL_WITHDRAW_MAX}""",
                          (connection,), as_dict=True)
     wanted, count = normalize_express_account_key(account_key), 0
     for found in rows:
@@ -1261,11 +1301,11 @@ def withdraw_several(connection, account_key, config) -> int:
                 row.withdraw_requested = 1
                 _save_record(row, now_utc())  # loop-query: 同上，有界的那几条逐条存
             count += 1
-        elif row.status == 'pending' and not row.result_unknown:
-            row.status, row.reason = 'cancelled', WITHDRAWN
-            row.completed_at = now_utc()
-            _save_record(row, row.completed_at)  # loop-query: 同上，有界的那几条逐条存
-            push_state.withdrawn(row)  # loop-query: 同上，票上清回「没推」
+        elif row.status in ('prepared', 'pending') and not row.result_unknown:
+            # 转人工、原因同准备时要人选对方（12-15 主会话：撤回后不能看起来像从没推过）：票上显示「请先为此发票选择 Express 中的
+            # 对应项，再重新提交」，人再推时出「客户编号 / 供应商编号」题（同领单时 :func:`party_gate`）。「已准备、没确认」的也转：
+            # 它不抄到票上，网页 / LINE 再提交算出同一个请求键，会把这条带旧对方的记录原样拿回来再确认（12-15 两段式演练坐实）
+            _party_manual(row, CHOICE_PARTY, None)  # loop-query: 同上，有界的那几条逐条存
             count += 1
     return count
 
