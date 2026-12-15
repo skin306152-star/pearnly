@@ -41,6 +41,8 @@ class OperatorHeartbeat(unittest.TestCase):
             mock.patch.object(heartbeat.devices, "record_mrerp_logins", side_effect=record("logins")),
             mock.patch.object(heartbeat.devices, "record_mrerp_users", side_effect=record("users")),
             mock.patch.object(heartbeat.devices, "record_link", side_effect=record("link")),
+            # 账套盯守那一步（12-15，`connections.ledger_watch.heartbeat_step`）在 test_cowork_ledger_watch 里测；这里不带名单
+            mock.patch.object(heartbeat, "_ledger_watch", return_value=None),
             mock.patch.object(heartbeat.collector, "ingest", side_effect=lambda *a, **k: self.calls.append(("ingest",))
                               or {"connected": True, "account_set": "S1"}),
             mock.patch.object(heartbeat.release, "latest", return_value={"version": "1.13.1", "url": "/downloads/x"}),
