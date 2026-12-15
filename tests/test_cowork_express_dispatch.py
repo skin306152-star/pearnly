@@ -1031,6 +1031,10 @@ def stand_ins_of(writers, lost=()):
     return stand_ins
 
 
+ALL = ["reported_accounts", "reported_suppliers", "reported_customers", "reported_products", "reported_departments",
+       "reported_warehouses", "reported_stock_acc_groups"]
+
+
 class Ledger(unittest.TestCase):
     """确认不要密钥、有电脑够得到才能确认；证据 v1 一律不再成立；领取只核本单用到的；锁口径 v2 还让着同账套的旧单；
     问责记在写入尝试与记录上；进入排队的时刻。"""
@@ -1214,28 +1218,35 @@ class Ledger(unittest.TestCase):
         before = {**self.facts, "reported_config": {}}
         target = self.target(**extra)
         target["preparation_evidence"]["basis_hash"] = self.ledger.basis_hash(
-            before, payload, masters_unread=bool(extra.get(self.ledger.MASTERS_UNREAD)))
+            before, payload, masters_unread=extra.get(self.ledger.MASTERS_UNREAD) or ())
         return target
 
     def test_the_unread_basis_leaves_the_masters_out(self):
         payload = {"lines": [{"acc": "1100"}]}
         empty = {**self.facts, "reported_config": {}}
-        self.assertEqual(self.ledger.basis_hash(empty, payload, masters_unread=True),
-                         self.ledger.basis_hash(self.facts, payload, masters_unread=True))
+        everything = list(self.ledger.MASTER_LISTS)
+        self.assertEqual(self.ledger.basis_hash(empty, payload, masters_unread=everything),
+                         self.ledger.basis_hash(self.facts, payload, masters_unread=everything))
+        # 只没读到科目表：科目那一类不进指纹，别的类照核（部门改了照样变）
+        only = ["reported_accounts"]
+        self.assertEqual(self.ledger.basis_hash(empty, payload, masters_unread=only),
+                         self.ledger.basis_hash(self.facts, payload, masters_unread=only))
         self.assertNotEqual(self.ledger.basis_hash(empty, payload), self.ledger.basis_hash(self.facts, payload))
         changed = json.loads(json.dumps(self.facts))
         changed["mappings"]["accounts"][0]["erp_code"] = "1200"   # 主档以外的照核
-        self.assertNotEqual(self.ledger.basis_hash(changed, payload, masters_unread=True),
-                            self.ledger.basis_hash(self.facts, payload, masters_unread=True))
+        self.assertNotEqual(self.ledger.basis_hash(changed, payload, masters_unread=everything),
+                            self.ledger.basis_hash(self.facts, payload, masters_unread=everything))
 
     def test_a_queued_push_prepared_without_a_chart_leases_after_the_chart_is_read(self):
         payload = {"lines": [{"acc": "1100"}]}
-        target = self._prepared_without_chart(payload, **{self.ledger.MASTERS_UNREAD: True})
+        unread = list(self.ledger.MASTER_LISTS)
+        target = self._prepared_without_chart(payload, **{self.ledger.MASTERS_UNREAD: unread})
         with mock.patch.object(self.ledger, "_validate_target", return_value=None), self._strict():
-            self.assertTrue(self.ledger._dispatch_target(self.context, self.loaded, target, mode="lease", payload=payload))
+            self.assertEqual(self.ledger._dispatch_target(self.context, self.loaded, target, mode="lease", payload=payload),
+                             unread)
             # 确认（12-14 本单用到的判据）同一个算法
             self.ledger._dispatch_target(self.context, self.loaded, target, mode="confirm", payload=payload)
-        self.assertEqual([used["masters"] for _mode, used in self.revalidated], [None, None])
+        self.assertEqual([set(used["masters"].values()) for _mode, used in self.revalidated], [{None}, {None}])
 
     def test_an_old_queued_push_without_the_mark_is_recognised_by_its_empty_masters_basis(self):
         # 主会话 12-15：部署前已排着的旧形状记录（没有标记）按新规则走得通
@@ -1243,7 +1254,8 @@ class Ledger(unittest.TestCase):
         target = self._prepared_without_chart(payload)
         self.assertNotIn(self.ledger.MASTERS_UNREAD, target)
         with mock.patch.object(self.ledger, "_validate_target", return_value=None), self._strict():
-            self.assertTrue(self.ledger._dispatch_target(self.context, self.loaded, target, mode="lease", payload=payload))
+            self.assertEqual(self.ledger._dispatch_target(self.context, self.loaded, target, mode="lease", payload=payload),
+                             list(self.ledger.MASTER_LISTS))      # 旧记录：认作全部没读到
             # 人确认不走兜底：照旧整份 / 本单用到的核
             with self.assertRaises(self.ledger.DispatchRejected):
                 self.ledger._dispatch_target(self.context, self.loaded, target, mode="confirm", payload=payload)
@@ -1257,12 +1269,12 @@ class Ledger(unittest.TestCase):
         target = self.target()
         target["preparation_evidence"]["basis_hash"] = self.ledger.basis_hash(self.facts, payload)
         with mock.patch.object(self.ledger, "_validate_target", return_value=None), self._strict():
-            self.assertFalse(self.ledger._dispatch_target(self.context, self.loaded, target, mode="lease", payload=payload))
+            self.assertEqual(self.ledger._dispatch_target(self.context, self.loaded, target, mode="lease", payload=payload), [])
             self.masters["reported_accounts"][0]["name"] = "Renamed"
             with self.assertRaises(self.ledger.DispatchRejected):
                 self.ledger._dispatch_target(self.context, self.loaded, target, mode="lease", payload=payload)
 
-    def _gate(self, config, *, unread=False, pending=None, payload=None, state=None):
+    def _gate(self, config, *, unread=(), pending=None, payload=None, state=None, watch_new=False):
         target = {self.ledger.PARTY_UNREAD: pending} if pending else {}
         ensured = []
         pool = self.ledger.account_pool
@@ -1273,19 +1285,42 @@ class Ledger(unittest.TestCase):
                 mock.patch.object(self.ledger, "_party_manual", lambda row, reason, now, **k: {"manual": reason}), \
                 mock.patch.object(self.ledger, "project", lambda row: {"name": row.name}):
             result = self.ledger.masters_gate(Record(name="CWP-1", connection="CONN", actor=ME), target, self.context,
-                                              unread=unread, payload=payload)
+                                              unread=unread, payload=payload, watch_new=watch_new)
         return result, ensured
+
+    def test_the_masters_gate_rejects_any_coded_master_the_read_lists_lack(self):
+        # code-review：读回后不只核科目——部门、存货、仓、存货科目组、有码的对方都要在读回的表里
+        read = {"reported_accounts": [{"code": "1100"}], "reported_suppliers": [], "reported_customers": [],
+                "reported_departments": [{"code": "CNX"}], "reported_products": [{"code": "P1"}]}
+        for payload in ({"lines": [{"acc": "1100"}], "depcod": "BKK"},
+                        {"lines": [{"acc": "1100"}], "items": [{"code": "P9", "name": "x"}]},
+                        {"lines": [{"acc": "1100"}], "supplier": {"code": "S9"}}):
+            with self.subTest(payload=payload), self.assertRaises(self.ledger.DispatchRejected):
+                self._gate(read, unread=ALL, payload=payload)
+        ok = {"lines": [{"acc": "1100"}], "depcod": "CNX", "items": [{"code": "P1"}, {"name": "new"}]}
+        self.assertEqual(self._gate(read, unread=ALL, payload=ok), (None, []))
+        # 准备时没读到、此刻仍没读到的表（旧版不报仓）：不核、不等
+        self.assertEqual(self._gate(read, unread=ALL, payload={**ok, "items": [{"code": "P1", "loccod": "W9"}]}), (None, []))
+
+    def test_an_older_writer_still_cannot_create_a_party_that_appeared_after_the_read(self):
+        # code-review：1.12.27 以前的电脑写新建对方前不先找；读回后已有同税号的档，旧版来领照旧转人工（同 12-14 G 的盯法）
+        read = {"reported_accounts": [{"code": "1100"}], "reported_customers": [],
+                "reported_suppliers": [{"code": "S1", "tax_id": "0105599210021"}]}
+        payload = {"lines": [{"acc": "1100"}], "supplier": {"code": "", "tax_id": "0105599210021", "supplier_new": True}}
+        self.assertEqual(self._gate(read, unread=ALL, payload=payload), (None, []))          # 新版：写入端先找再建
+        with self.assertRaises(self.ledger.DispatchRejected):
+            self._gate(read, unread=ALL, payload=payload, watch_new=True)
 
     def test_the_masters_gate_passes_when_every_used_account_is_in_the_read_chart(self):
         chart = {"reported_accounts": [{"code": "1100"}, {"code": "5300"}], "reported_suppliers": [],
                  "reported_customers": []}
-        self.assertEqual(self._gate(chart, unread=True, payload={"lines": [{"acc": "1100"}, {"acc": "5300"}]}), (None, []))
+        self.assertEqual(self._gate(chart, unread=ALL, payload={"lines": [{"acc": "1100"}, {"acc": "5300"}]}), (None, []))
         self.assertEqual(self._gate(chart, payload={"lines": [{"acc": "X"}]}), (None, []))   # 不是这种单：不核
 
     def test_the_masters_gate_rejects_an_account_the_read_chart_really_lacks(self):
         chart = {"reported_accounts": [{"code": "1100"}], "reported_suppliers": [], "reported_customers": []}
         with self.assertRaises(self.ledger.DispatchRejected) as raised:
-            self._gate(chart, unread=True, payload={"lines": [{"acc": "1100"}, {"acc": "5300"}]})
+            self._gate(chart, unread=ALL, payload={"lines": [{"acc": "1100"}, {"acc": "5300"}]})
         self.assertEqual(raised.exception.code, "push.native_target_changed")
 
     def test_the_masters_gate_waits_for_the_read_and_hands_unreadable_ones_to_a_person(self):
@@ -1296,11 +1331,11 @@ class Ledger(unittest.TestCase):
                                 ({"state": "update_needed"}, {"manual": "cowork.masters.update_needed"}),
                                 ({"state": "unavailable"}, {"manual": "cowork.masters.unavailable"})):
             with self.subTest(state=state):
-                result, ensured = self._gate({}, unread=True, payload=payload, state=state)
+                result, ensured = self._gate({}, unread=ALL, payload=payload, state=state)
                 self.assertEqual(result.get("reason") if expected == "waiting_masters" else result,
                                  expected)
                 self.assertEqual(len(ensured), 1)
-        # 科目表有、对方资料没读到：看对方资料那一块（合并头 party_gate 同一处）
+        # 科目表有、对方资料没读到：看对方资料那一块（合并头原对方把关，同一处）
         pending = [{"direction": "purchase", "tax": "0105"}]
         result, _ = self._gate({"reported_accounts": [{"code": "1100"}]}, pending=pending,
                                state={"state": "ready", "party_state": "offline"})
@@ -1311,11 +1346,10 @@ class Ledger(unittest.TestCase):
         several = {"reported_accounts": [{"code": "1100"}], "reported_customers": [],
                    "reported_suppliers": [{"code": "S1", "tax_id": "0105599210021", "branch": "00000"},
                                           {"code": "S2", "tax_id": "0105599210021", "branch": "00001"}]}
-        self.assertEqual(self._gate(several, unread=True, pending=pending, payload={"lines": [{"acc": "1100"}]})[0],
+        self.assertEqual(self._gate(several, unread=ALL, pending=pending, payload={"lines": [{"acc": "1100"}]})[0],
                          {"manual": "choice_needed:party"})
         one = {**several, "reported_suppliers": several["reported_suppliers"][:1]}
-        self.assertEqual(self._gate(one, unread=True, pending=pending, payload={"lines": [{"acc": "1100"}]})[0], None)
-        self.assertIs(self.ledger.party_gate, self.ledger.masters_gate)
+        self.assertEqual(self._gate(one, unread=ALL, pending=pending, payload={"lines": [{"acc": "1100"}]})[0], None)
 
     # ---- 12-15 b：同一请求号回放出走不通的旧准备，换派生号重新准备 ----
 

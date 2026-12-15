@@ -114,19 +114,46 @@ def used_mappings(payload: Mapping[str, Any], mappings: Mapping[str, Any]) -> di
             "clients": sorted(clients, key=lambda row: repr(sorted(row.items())))}
 
 
+# ``used_masters`` 的每一类取自哪一张主档表
+CATEGORY_LISTS = {"accounts": "reported_accounts", "supplier": "reported_suppliers", "customer": "reported_customers",
+                  "products": "reported_products", "departments": "reported_departments",
+                  "warehouses": "reported_warehouses", "stock_acc_groups": "reported_stock_acc_groups"}
+MASTER_LISTS = tuple(CATEGORY_LISTS.values())
+
+
+def unread_lists(masters: Mapping[str, Any]) -> list:
+    """准备时这份账套还没读到的主档表（12-15 a）：不是表的（没报过）；科目表是空表也算没读到（Express 账套总有科目表）。"""
+    masters = masters if isinstance(masters, Mapping) else {}
+    found = [key for key in MASTER_LISTS if not isinstance(masters.get(key), list)]
+    if "reported_accounts" not in found and not masters.get("reported_accounts"):
+        found.insert(0, "reported_accounts")
+    return found
+
+
+def _unread(masters_unread) -> set:
+    if masters_unread is True:
+        return set(MASTER_LISTS)
+    return {str(key) for key in masters_unread or () if str(key) in MASTER_LISTS}
+
+
 def used_facts(payload: Mapping[str, Any], facts: Mapping[str, Any], *, watch_new: bool = False,
-               masters_unread: bool = False) -> dict:
+               masters_unread=()) -> dict:
     """电脑来领时要核的那一份（准备证据 v2 的 ``basis_hash`` 按它算）：本单用到的映射、本单卖方的供应商画像、本单用到的
     主档行。``facts`` 是准备时收集的服务端事实（`connections.preparation.collect`）。键固定。
 
-    ``masters_unread``：准备时这份账套的科目表从没读到过（12-15 a）：主档那一块不进指纹（记 None）——电脑上线读回主档是
-    系统自己造成的变化，不该让排着的单「目标已变」；读回后本单用到的科目在不在由领单把关逐个核（`native.service.masters_gate`）。"""
+    ``masters_unread``：准备时这份账套还没读到的主档表（:func:`unread_lists`，12-15 a；True = 全部）：这几类不进指纹（记 None）——
+    电脑上线读回主档是系统自己造成的变化，不该让排着的单「目标已变」；读回后本单用到的码在不在由领单把关逐类核
+    （:func:`unread_mismatch`，`native.service.masters_gate`）。空 = 全部照旧核（与以前同一个指纹）。"""
     facts = facts if isinstance(facts, Mapping) else {}
     profiles = facts.get("supplier_profiles")
+    masters = used_masters(payload, facts.get("reported_config") or {}, watch_new=watch_new)
+    unread = _unread(masters_unread)
+    for category, key in CATEGORY_LISTS.items():
+        if key in unread and category in masters:
+            masters[category] = None
     return {"mappings": used_mappings(payload, facts.get("mappings") or {}),
             "supplier_profiles": dict(profiles) if isinstance(profiles, Mapping) else {},
-            "masters": None if masters_unread else used_masters(payload, facts.get("reported_config") or {},
-                                                                 watch_new=watch_new)}
+            "masters": masters}
 
 
 def account_codes(payload: Mapping[str, Any]) -> set:
@@ -136,4 +163,48 @@ def account_codes(payload: Mapping[str, Any]) -> set:
     return found
 
 
-__all__ = ["account_codes", "used_facts", "used_mappings", "used_masters"]
+def _required(payload: Mapping[str, Any], category: str) -> set:
+    """本单在这一类里点名要用的码（没有码、要新建的不算：写入端先找再建）。"""
+    items = [item for item in payload.get("items") or [] if isinstance(item, Mapping)]
+    if category == "accounts":
+        return account_codes(payload)
+    if category in ("supplier", "customer"):
+        block = payload.get(category)
+        code = _text(block.get("code")) if isinstance(block, Mapping) else ""
+        return {code} if code else set()
+    if category == "products":
+        return {_text(item.get("code")) for item in items if _text(item.get("code"))}
+    if category == "departments":
+        return {_text(payload.get("depcod"))} - {""}
+    if category == "warehouses":
+        return {_text(item.get("loccod")) for item in items if _text(item.get("loccod"))}
+    if category == "stock_acc_groups":
+        return {_text(payload.get("stock_acccod"))} - {""}
+    return set()
+
+
+def unread_mismatch(payload: Mapping[str, Any], masters: Mapping[str, Any], masters_unread, *,
+                    watch_new: bool = False) -> list:
+    """准备时没读到、此刻读到了的那几类主档（``masters_unread``，同 :func:`used_facts`）：本单点名要用的码都在读回的表里吗。
+    回对不上的类别（空 = 都在，可以照常交）。此刻仍没读到的那一类不核（读不到就核不了，同以前两边都是空表）。
+
+    ``watch_new``（来领的电脑早于写入端复用已建档的那一版）：要新建的对方 / 存货此刻在读回的表里已有同税号 / 同名的档，也算对不上
+    （旧版会再建一份重复的，同 :func:`_party`）。"""
+    payload = payload if isinstance(payload, Mapping) else {}
+    masters = masters if isinstance(masters, Mapping) else {}
+    unread = _unread(masters_unread)
+    coded = used_masters(payload, masters)
+    watched = used_masters(payload, masters, watch_new=True) if watch_new else coded
+    wrong = []
+    for category, key in CATEGORY_LISTS.items():
+        if key not in unread or not isinstance(masters.get(key), list):
+            continue
+        rows = coded.get(category) or []
+        have = {_text(row.get("acccod") if category == "stock_acc_groups" else row.get("code")) for row in rows}
+        if not _required(payload, category) <= have or (watch_new and (watched.get(category) or []) != rows):
+            wrong.append(category)
+    return wrong
+
+
+__all__ = ["CATEGORY_LISTS", "MASTER_LISTS", "account_codes", "unread_lists", "unread_mismatch", "used_facts", "used_mappings",
+           "used_masters"]

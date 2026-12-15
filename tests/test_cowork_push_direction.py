@@ -355,7 +355,7 @@ class FrozenTarget(unittest.TestCase):
             payload={"doctype": "RR"}, disposition="ready", reason=None,
             preflight=types.SimpleNamespace(checks_json=lambda: []))
         self.unread_flags = []
-        service.ledger.basis_hash = lambda facts, payload, masters_unread=False: (
+        service.ledger.basis_hash = lambda facts, payload, masters_unread=(): (
             self.unread_flags.append(masters_unread) or hashed.append(copy.deepcopy(payload)) or "H-1")
         service.ledger.MASTERS_UNREAD = "masters_unread"
         if replays is not None:
@@ -410,13 +410,15 @@ class FrozenTarget(unittest.TestCase):
     def test_a_chart_never_read_freezes_the_mark_and_hashes_without_the_masters(self):
         # 12-15 a：科目表从没读到时准备（新账套、电脑离线排队）：冻结 masters_unread，指纹不含主档；读到过的不带
         reserved, _ = self.prepare()
-        self.assertIs(reserved["frozen_target"].get("masters_unread"), True)
-        self.assertEqual(self.unread_flags, [True])
-        reserved, _ = self.prepare(reported_config={"reported_accounts": [{"code": "1100"}]})
-        self.assertNotIn("masters_unread", reserved["frozen_target"])
-        self.assertEqual(self.unread_flags, [False])
-        reserved, _ = self.prepare(reported_config={"reported_accounts": []})    # 读到的是空表：同没读到
-        self.assertIs(reserved["frozen_target"].get("masters_unread"), True)
+        self.assertEqual(reserved["frozen_target"].get("masters_unread")[0], "reported_accounts")
+        self.assertEqual(len(self.unread_flags[0]), 7)
+        full = {key: [] for key in ("reported_suppliers", "reported_customers", "reported_products", "reported_departments",
+                                    "reported_warehouses", "reported_stock_acc_groups")}
+        reserved, _ = self.prepare(reported_config={**full, "reported_accounts": [{"code": "1100"}]})
+        self.assertNotIn("masters_unread", reserved["frozen_target"])                   # 全都读到过：同以前
+        self.assertEqual(self.unread_flags, [[]])
+        reserved, _ = self.prepare(reported_config={**full, "reported_accounts": []})    # 读到的是空表：同没读到
+        self.assertEqual(reserved["frozen_target"].get("masters_unread"), ["reported_accounts"])
 
     def _intent(self):
         return {"history": "CWH-9151", "connection": "C1", "expected_history_version": 3, "expected_connection_revision": 7,

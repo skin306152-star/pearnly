@@ -36,6 +36,7 @@ from pearnly_cowork.push.express import pushed as pushed_rules
 from pearnly_core.express_rules.push import written_check
 from pearnly_core.express_rules.push.common import SRC_CATEGORY, resolve_account_sourced
 from pearnly_core.express_rules.push.prepare import prepare_express
+from pearnly_core.express_rules.push.referenced import unread_lists
 from pearnly_core.express_rules.push.preflight import ExpressContext
 from pearnly_core.express_rules.push.history import flatten_history_for_mrerp
 from pearnly_core.express_rules.push.common import parse_invoice_date
@@ -279,10 +280,9 @@ def prepare(history, connection, request_key, expected_history_version, expected
         # 小助手的查重闸认这个键：Express 已有同号不同内容 / 上一版还在时，会计确认过就照写（`duplicate_gate`）。
         payload["duplicate_confirmed"] = True
     # 电脑来领时只核这一份（证据 v2，D5）：服务端事实 + 这份载荷实际用到的主档行，不比日期、电脑、版本
-    # 科目表从没读到过时准备的（新账套、电脑离线排队，12-15 a）：指纹不含主档那一块，电脑上线读回后领单不再判「目标已变」，
-    # 改由领单把关逐个核本单用到的科目（`native.service.masters_gate`）
-    chart = (preparation.get("reported_config") or {}).get("reported_accounts")
-    masters_unread = not (isinstance(chart, list) and chart)
+    # 准备时还没读到的主档表（新账套从没读过、电脑离线排队，或旧版不报的表，12-15 a）：这几类不进指纹，电脑上线读回后领单不再判
+    # 「目标已变」，改由领单把关逐类核本单用到的码（`native.service.masters_gate`）
+    masters_unread = unread_lists(preparation.get("reported_config") or {})
     evidence = {**evidence, "basis_hash": ledger.basis_hash(preparation, payload, masters_unread=masters_unread)}
     frozen = asdict(target)
     frozen.update(request_intent=intent, connection_revision=loaded.revision,
@@ -297,9 +297,9 @@ def prepare(history, connection, request_key, expected_history_version, expected
     # 推后核对拿票面的对方税号 / 分店比实际挂到的对方档（数字会计员第 3 期第 6 条，`ack` 里比）
     frozen["party_face"] = written_check.face(direction, fields)
     if masters_unread:
-        frozen[ledger.MASTERS_UNREAD] = True
+        frozen[ledger.MASTERS_UNREAD] = masters_unread
     if deferred:
-        # 对方资料没读到时排的队（12-15 主会话定 A）：电脑来领时先核这几个对方（`native.service.party_gate`）
+        # 对方资料没读到时排的队（12-15 主会话定 A）：电脑来领时先核这几个对方（`native.service.masters_gate`）
         frozen[PARTY_UNREAD] = deferred
     if automation:
         subjects = automation_rules.subjects(direction, fields, pos=isinstance(payload.get("pos"), dict))
@@ -891,7 +891,7 @@ QUEUE_STATES = ("offline",)
 def defer_unread(needed, masters) -> list:
     """对方资料从没读到（对方那一题带 ``unread``），而电脑离线（读不了）：这一题不问、不等，照旧排队
     （12-15 主会话：电脑关了就排队），电脑来领时按那时读回的主档判——一个档或没有照常写，几个档转人工要人选
-    （`native.service.party_gate`）。就地从 ``needed`` 拿掉这几题，回 ``[{direction, tax}]``；读不到 / 要更新等出不了结果的照旧等。"""
+    （`native.service.masters_gate`）。就地从 ``needed`` 拿掉这几题，回 ``[{direction, tax}]``；读不到 / 要更新等出不了结果的照旧等。"""
     masters = masters or {}
     state = masters.get("party_state") or masters.get("state") or "ready"
     unread = [item for item in needed or () if item.get("kind") == "party" and item.get("unread")]

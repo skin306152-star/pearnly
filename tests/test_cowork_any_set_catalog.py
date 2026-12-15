@@ -387,7 +387,7 @@ class PartyLists(unittest.TestCase):
         self.assertEqual(wait({"state": "ready"}, party)["state"], "update_needed")   # 都算读到却没有：只有太旧的版本
 
     def test_reading_or_offline_queues_the_party_for_the_lease_gate(self):
-        # 12-15 主会话定 A：电脑离线时这一题不问不等、照旧排队，领单时再判（`native.service.party_gate`）
+        # 12-15 主会话定 A：电脑离线时这一题不问不等、照旧排队，领单时再判（`native.service.masters_gate`）
         import ast
         from pathlib import Path
 

@@ -3,7 +3,7 @@
 要 Frappe 运行环境（生产候选离线道里跑，不连站点；库读写全用替身）：
 - Cowork `push.native.service.withdraw_several`：这份账套还没写的推送记录里，对方是几个档税号的——排队中的转人工（原因同准备时
   要人选对方 ``choice_needed:party``，12-15 主会话：不能看起来像从没推过），正在写的记撤回中；别的税号、别的账套、结果不明的不动。
-- Cowork `push.native.service.party_gate`（领单时）：排队时对方资料没读到的单，读回后一个档照常交、几个档转人工要人选；没读回
+- Cowork `push.native.service.masters_gate`（领单时）：排队时对方资料没读到的单，读回后一个档照常交、几个档转人工要人选；没读回
   在读 / 离线先不交，读不到转人工（主档那一句）。
 - ERP `express.push.remember_picked_party`：网页表单提交时人在栏里选的档，几个档时记成这张票自己的答案；一个档时不记。
 - ERP `express.push.requeue_several`：已交进队列还没领走的单，对方几个档时撤掉那件、标回排队中重新准备；正在写的不动。
@@ -80,7 +80,7 @@ class CoworkWithdraw(unittest.TestCase):
         with mock.patch.object(native.account_pool, "facts", return_value=facts), \
                 mock.patch.object(native.connections, "ensure_account_masters", ensure), \
                 mock.patch.object(native, "_save_record"), mock.patch.object(native, "project", side_effect=dict):
-            return native.party_gate(row, target, context), row, ensure
+            return native.masters_gate(row, target, context), row, ensure
 
     def test_the_lease_gate_leaves_ordinary_records_alone(self):
         self.assertIsNone(self.gate({}, target={})[0])
@@ -118,7 +118,7 @@ class CoworkWithdraw(unittest.TestCase):
                                   side_effect=native.frappe.ValidationError("connection.config_invalid")), \
                 mock.patch.object(native, "_", side_effect=lambda text: text):   # 不连站点：不翻译
             with self.assertRaises(native.DispatchRejected):
-                native.party_gate(row, target, types.SimpleNamespace(account="set1"))
+                native.masters_gate(row, target, types.SimpleNamespace(account="set1"))
 
     def test_nothing_without_several_records(self):
         db = types.SimpleNamespace(sql=mock.Mock())

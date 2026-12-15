@@ -1,4 +1,4 @@
-"""三条流程共用：Cowork 对方资料没读到时照旧排队、电脑来领时再判（12-15 主会话定 A，`push.native.service.party_gate`）。
+"""三条流程共用：Cowork 对方资料没读到时照旧排队、电脑来领时再判（12-15 主会话定 A，`push.native.service.masters_gate`）。
 
 造数据沿用 `cowork_office_writer.py`（录入人 B 自己一台电脑，按心跳真实入口报够得到 FLOWOP；推单走 `application.submit` +
 `submission.confirm`；电脑来领走正式入口 `transport.lease`，写完回执走 `transport.acknowledge`）。电脑先关着、这份账套只读到科目表
