@@ -57,4 +57,5 @@
   - `test_entry_permissions.py::test_delegated_manager_grants_only_own_roles_and_manages_only_people_within_scope`（替换第 1 步的 `..._and_never_team`：第 1 步「编辑带范围外岗位的员工、范围外原样保留」在本步变成「管不了」）；
   - `test_native_boundaries.py::test_team_delegate_cannot_expand_or_manage_outside_scope`：管理员不再能改采购员（采购岗位他自己没有），给他采购后才能改。
 - code-review medium：5 条，全部已修——管理员自己那行画成全勾、原生删 User Permission 能把人放宽成不限、多余函数 `can_manage`、一次请求重复算范围、Cowork 没在实站跑。
-- 全闸门、候选离线：见下方「合入前」。
+- 全闸门（含 npm ci）：在 `8972b1ee6` 上 324 项中 323 项通过；唯一失败是登记表：`desk/team_policy.py` 的说明里提到 `guard_user_roles`，命中了共用件 `desk-head-actions` 的标记。已在它的 `not_entries` 登记原因，`check-impact` 与 `tests/test_check_impact.py` 重跑通过（只改了登记表，其余项不重跑）。日志 `~/pearnly-devtools/team-policy-1215/gate-s2b.log`。
+- 候选离线（生产镜像 `b27e0159`，动了 `pearnly_core`）：`8972b1ee6` 上 LANE EXIT 0。日志 `~/pearnly-devtools/team-policy-1215/cand-s2b.log`。
