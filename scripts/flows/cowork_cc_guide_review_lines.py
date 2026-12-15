@@ -11,7 +11,7 @@ import cowork_cc_guide_docs_lib as lib
 from cc_guide_review_lines_lib import answer_questions, edit_review, edit_then_press, press_confirm
 from cc_lib import placed_case
 
-TITLE = "Cowork 版 CC 采购引导复核卡：加一行填好、再加一行删掉 → 确定 → 新行的题 → 回到复核；单据主页明细是留下的那一行"
+TITLE = "Cowork 版 CC 采购引导复核卡：加一行填好、再加一行删掉 → 确定 → 新行的题 → 回到复核 → 改品名不失焦点写入 → 问改名那一行的科目 → 写入；单据主页明细是留下的那一行"
 BUSINESS = "purchase"
 
 
@@ -25,14 +25,17 @@ def steps(params, camera_code=None):
                                    ["fill", "lines.0.unit_price", "100"], ["fill", "lines.0.amount", "100"], ["add"], ["remove", 1]],
                         shot="1-lines")
     # 加删行之后先填票面（引擎转成 at=fill，主按钮「确定」）：确定后新行的题（入不入账）在判定卡上问，再回复核「立即录入」
-    # 回到复核后改说明、不失焦直接点「写入」（手机触屏同样）：最后这一改要先交、再写入（12-04 真机 C2）
+    # 回到复核后改说明、不失焦直接点「写入」（手机触屏同样）：最后这一改要先交、再确认（12-04 真机 C2）。品名改了＝这家对方没记过的
+    # 「对方 × 品名」，确认时先按行问这一行的科目（12-14 同行判定口径，同 Express 一行一件物料），答完回复核再写入
     return [*base[:2], lines, press_confirm("加完确定"), answer_questions(),
-            edit_then_press("改完马上写入", "lines.0.description", " C2", shot="2-written")]
+            edit_then_press("改完马上写入", "lines.0.description", " C2", wait_for="asked"),
+            answer_questions("改名后的题"), press_confirm("写入", wait_for="result", shot="2-written")]
 
 
 def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
     edited = by.get("加删行") or {}
+    pressed, written = by.get("改完马上写入") or {}, by.get("写入") or {}
     return [
         {"case": "复核卡能加行、能删行：加一行填好、再加一行删掉，最后一行、不挡写入", "seen": edited,
          "ok": bool(edited.get("ok")) and edited.get("lines") == 1 and bool(edited.get("enabled"))
@@ -40,9 +43,11 @@ def judge(params, results, camera_code=None):
         {"case": "加完点「确定」不写：新行的题在判定卡上问，答完回到复核", "seen": {"next": by.get("加完确定"), "asked": by.get("判定卡")},
          "ok": not (by.get("加完确定") or {}).get("result") and bool((by.get("判定卡") or {}).get("review"))
          and not (by.get("判定卡") or {}).get("stuck")},
-        {"case": "改说明后不失焦当场点「写入」：先交这一格、再写入成功（手机点按钮不一定失焦）", "seen": by.get("改完马上写入"),
-         "ok": (by.get("改完马上写入") or {}).get("typed") == "flow extra C2" and (by.get("改完马上写入") or {}).get("status") == "done"},
-        placed_case("写入", by.get("改完马上写入") or {}),
+        {"case": "改说明后不失焦当场点「写入」：先交这一格（问的就是改完的那一行），答完这一行的科目再写入成功（手机点按钮不一定失焦）",
+         "seen": {"pressed": pressed, "asked": by.get("改名后的题"), "written": written},
+         "ok": pressed.get("typed") == "flow extra C2" and "flow extra C2" in str(pressed.get("asked") or "")
+         and bool((by.get("改名后的题") or {}).get("review")) and written.get("status") == "done"},
+        placed_case("写入", written),
     ]
 
 

@@ -65,7 +65,7 @@ def press_confirm(name: str, wait_for: str = "card", shot: str = ""):
             "asking: !!card()?.querySelector('[data-slot=\"cc-askq-option\"]'), review: !!card()?.querySelector('[data-slot=\"cc-guide-review\"]'), "
             "fill: card()?.querySelector('[data-slot=\"cc-guide-confirm\"]')?.innerText.trim()||'', "
             "result: res?.dataset.result||'', text: res?.innerText||'', "
-            "rows: [...(res?.querySelectorAll('[data-doc]')||[])].map(x=>({doc: x.dataset.doc, status: x.dataset.status||''}))};"}
+            "rows: [...(res?.querySelectorAll('[data-doc]')||[])].map(x=>({doc: x.dataset.doc, status: x.dataset.status||''})), place: placed(card())};"}
     return {**step, "shot": True, "file": shot} if shot else step
 
 
@@ -79,17 +79,22 @@ def try_refused(name: str, field: str, value: str):
             f"return {{before, after: cell({json.dumps(field)})?.value, said: said||'', errors: (card()?.innerText||'').includes('处理出错')}};"}
 
 
-def edit_then_press(name: str, field: str, append: str, shot: str = ""):
+def edit_then_press(name: str, field: str, append: str, shot: str = "", wait_for: str = "result"):
     """改一格后不失焦、不回车，当场点主按钮（同手机触屏点「写入」：点按钮不一定让输入框失焦；12-04 真机 C2「最后一改没进写入」）。
-    页面应先把这一格交掉、再用改完的那一版写入；回点之前格里的值、结果卡与卡片位置。"""
+    页面应先把这一格交掉、再用改完的那一版确认；回点之前格里的值、结果卡与卡片位置。``wait_for``：``result`` 等结果卡（这一改不带新题）；
+    ``asked`` 等判定卡（这一改让服务端要先问一题，例如费用行改了品名＝没记过的「对方 × 品名」按行问科目，12-14 同行判定口径），
+    回判定卡上的字（``asked``，问的就是改完的那一行时说明这一格先交上了）。"""
+    until = ("await until(()=>card()?.querySelector('[data-slot=\"cc-askq-option\"],[data-slot=\"cc-askq-other-option\"],[data-slot=\"cc-guide-result\"]'),240); await sleep(800); "
+             if wait_for == "asked" else
+             "await until(()=>card()?.querySelector('[data-slot=\"cc-guide-result\"]'),240); await sleep(1200); ")
     step = {"name": name, "js": JS + HELP +
             "await until(()=>card()?.querySelector('[data-slot=\"cc-guide-review\"][data-source=\"documents\"]')&&idle(),200); await sleep(500); "
             f"const e=cell({json.dumps(field)}); if(!e||e.tagName!=='INPUT') return {{error:'no input'}}; "
             f"e.focus(); setVal(e, e.value+{json.dumps(append)}); const typed=e.value; "
-            "const b=card()?.querySelector('[data-slot=\"cc-guide-confirm\"]'); const label=b?b.innerText.trim():''; b?.click(); "
-            "await until(()=>card()?.querySelector('[data-slot=\"cc-guide-result\"]'),240); await sleep(1200); "
-            "const res=card()?.querySelector('[data-slot=\"cc-guide-result\"]'); "
-            "return {typed, label, clicked: !!b, status: card()?.dataset.status||'', result: res?.dataset.result||'', text: res?.innerText||'', place: placed(card())};"}
+            "const b=card()?.querySelector('[data-slot=\"cc-guide-confirm\"]'); const label=b?b.innerText.trim():''; b?.click(); " + until +
+            "const res=card()?.querySelector('[data-slot=\"cc-guide-result\"]'); const askq=card()?.querySelector('[data-slot=\"cc-askq-option\"],[data-slot=\"cc-askq-other-option\"]'); "
+            "return {typed, label, clicked: !!b, status: card()?.dataset.status||'', result: res?.dataset.result||'', text: res?.innerText||'', "
+            "asked: askq ? (card()?.innerText||'') : '', place: placed(card())};"}
     return {**step, "shot": True, "file": shot} if shot else step
 
 
