@@ -113,7 +113,7 @@
 | 同类 | 结果 |
 |---|---|
 | Cowork（`exp_`）/ ERP（`pcc_`）两种通道 | 同一段代码：记 401、标记、再探、恢复都在 `device_link.Rejections`，一起改 |
-| 取任务 / 心跳 / 文件夹同步 / 按需请求四个记 401 的入口 | 都记到同一个全局 `REJECTIONS`；再探只在取任务循环发（文件夹 / MR.ERP 成员也在这个循环里，走它们自己的心跳），恢复由任一入口的成功触发 |
+| 取任务 / 心跳 / 文件夹同步 / 按需请求四个记 401 的入口 | 都记到同一个全局 `REJECTIONS`；再探在取任务循环（进写账线的成员，跑自己的心跳）与按需请求线程（所有成员，含不进写账线的只读文件夹成员，跑一轮按需请求）两处发，排期按密钥共用一份，合起来每个间隔只探一次；恢复由任一入口的成功触发 |
 | 有界面（托盘）/ 无界面（`main.py` 多成员循环） | 两处回调都传钥、都走 `settle` |
 | `superseded` / `claimed_elsewhere` | 有意不同：服务端明确说的，不探（后者的钥服务端仍认，探了会误恢复） |
 | DMS | 没有 CC 机器通道（`products.py:22` 一律拒），不涉及 |
@@ -125,7 +125,10 @@
 - 本机模拟（`~/pearnly-devtools/cc-key-1215/sim_reject_then_accept.py`，日志 `sim.log`）：假服务端先全回 401、12 秒后认；真 `MultiProfileWorker` + `QueueClient` +
   `_run_periodic` + 全局 `REJECTIONS`，时间常数缩成 2 / 3 / 6 秒。结果：3.5 秒标 `rejected`、停领单；7.1 秒再探心跳 401；13.1 秒再探心跳 200 → `revived`；
   13.6 秒起照常领单，排着的 J1 只领一次、只做一次。
-- 契约测试、全闸门、code-review：见下方闸门记录。
+- 代码审查（medium，926acf071）：3 条全修（398e7af31）——①重要：只读文件夹成员不进取任务线程（`config.polls_queue`），原来永远探不到 →
+  按需请求线程也按同一份排期再探（用例 `test_a_rejected_read_only_member_is_probed_here_and_revived_when_the_server_takes_its_key_again`）；
+  ②小：无界面 / 云端不重启线程，恢复后清掉停用前的取任务 401 退避；③原有：`device_link` 文件头「从不停用」过时，已改。
+- 全闸门、契约测试：见下方闸门记录。
 
 ## 真机步骤（测试机 1，等主会话排期，约 40 分钟）
 
@@ -143,3 +146,13 @@
 
 - CC 桌面版：被服务端连续拒绝（401）而停用的成员，按 5 分钟起翻倍、最长 60 分钟再探，服务端又认就自己恢复；服务端明确说被顶替 / 被另一台认领的不变。
 - 合入顺序：`pearnly/cc-site-switch` 先，本分支后（文件不交叠）。版本号不在本分支改。
+
+## 闸门记录
+
+| 提交 | 检查 | 结果 | 日志 |
+|---|---|---|---|
+| 398e7af31 | 全闸门 `gate.sh` | 325 步全过（含 `tests/test_companion_contract.py`），exit 0 | `~/pearnly-devtools/cc-key-1215/gate-398e7af31.log` |
+| 398e7af31 | companion 全部单测 | 3151 过、62 跳过 | `companion-398e7af31.log` |
+| 398e7af31 | 本机模拟先拒后认 | 3.6 秒标 rejected、13.1 秒 revived、J1 只做一次 | `sim-398e7af31.log` |
+| — | 候选离线 | 不跑：服务端没动 | — |
+| — | 真机 | 没测到：测试机 1 等主会话排期（步骤见上） | — |
