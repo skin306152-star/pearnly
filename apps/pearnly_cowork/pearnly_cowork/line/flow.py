@@ -11,7 +11,7 @@
   · 入账方式以第三方为准：MR.ERP 选付款（现金 / 赊账）；Express 不在上传前选（11-06 起识别后按行追问，`line.items`）；
   · 存货科目组不在上传前问（11-06 起没有整批「存货」）：推送前要用时在网页 / CC 卡片里问一次、存回账套；
   · 识别后导出只选进项 / 销项。
-  · 部门（12-15，按批预选，唯一声明 `push.express.batch_fields`）：Express 在进项 / 销项之后问；这份账套没有部门主档不问（= 不记）；
+  · 部门（12-15，按批预选，唯一声明 `push.application.batch_fields`）：Express 在进项 / 销项之后问；这份账套没有部门主档不问（= 不记）；
     这一方向基本不填部门、且部门主档没变过不问、按「不记部门」录、汇总里写明；主档变了或开始有人填部门就自动恢复问。
 每一步末尾都有「取消」。选择存在本人的 LINE 会话里（30 分钟），之后发的每一张都按这组选择识别。
 按钮只带序号，值存在会话里（账套键可能很长，postback 有 300 字上限）；只接受当前在问的那一步。
@@ -29,7 +29,6 @@ from pearnly_core.line_ui import held_files
 from pearnly_core.line_ui.labels import typed_number
 
 from pearnly_cowork.access import scope
-from pearnly_cowork.push.express import batch_fields
 
 STATE = "cowork_intake"
 TTL_MINUTES = 30
@@ -158,6 +157,8 @@ def cancel(line_user_id, reply_token):
 
 
 def answer(line_user_id, data, reply_token):
+    from pearnly_cowork.push.application import batch_fields
+
     params = {key: values[0] for key, values in parse_qs(data or "").items()}
     step = params.get("s") or ""
     if step == "cancel":
@@ -193,6 +194,8 @@ def answer(line_user_id, data, reply_token):
 
 
 def _pending(payload):
+    from pearnly_cowork.push.application import batch_fields
+
     target = payload.get("target")
     if not target:
         return "target"
@@ -209,6 +212,8 @@ def _pending(payload):
 
 
 def _next(line_user_id, payload, reply_token):
+    from pearnly_cowork.push.application import batch_fields
+
     while True:
         step = _pending(payload)
         if step == "upload":
@@ -220,10 +225,10 @@ def _next(line_user_id, payload, reply_token):
         if step == "target":
             options, note = _targets()
         elif step == batch_fields.KIND:
-            if _department_settled(payload):
+            if _department_settled(payload):  # loop-query: 部门这一步在循环里只判一次（定下就进下一步，不再回到这里）
                 continue  # 不出这一格（没有主档）或这份账套跳过（基本不填）：已按规则定下
             if _department_search_only(payload):
-                return _ask_department_search(line_user_id, payload, reply_token)
+                return _ask_department_search(line_user_id, payload, reply_token)  # loop-query: 问了就返回，不再循环
             options, note = _department_options(payload), ""
         else:
             options, note = _options(step, payload), ""
@@ -294,6 +299,8 @@ def _empty(step, payload):
 
 def _department_view(payload):
     """这份账套这一方向的部门格（`batch_fields.view`，同网页 / CC 一份判断）；读不了（连接不可用）当没有。"""
+    from pearnly_cowork.push.application import batch_fields
+
     try:
         return batch_fields.view(payload.get("connection"), payload.get("account_set_key"), payload.get("direction"))
     except (frappe.PermissionError, frappe.ValidationError, frappe.DoesNotExistError):
@@ -303,6 +310,8 @@ def _department_view(payload):
 
 def _department_settled(payload) -> bool:
     """不用问就定下：没有部门主档 → 不记（空，照旧口径）；基本不填且主档没变 → 「不记部门」（:func:`batch_fields.skip_on_line`）。"""
+    from pearnly_cowork.push.application import batch_fields
+
     view = _department_view(payload)
     if view["state"] != batch_fields.SHOWN:
         payload[batch_fields.KIND] = ""
@@ -315,6 +324,8 @@ def _department_settled(payload) -> bool:
 
 
 def _department_label(option) -> str:
+    from pearnly_cowork.push.application import batch_fields
+
     if option["code"] == batch_fields.NONE:
         return _("cowork.department.none")
     return " ".join(part for part in (option["code"], option.get("name") or "") if part)
@@ -322,6 +333,8 @@ def _department_label(option) -> str:
 
 def _department_ordered(payload):
     """推荐（预填）的排第一，「不记部门」其次，其余照主档顺序。"""
+    from pearnly_cowork.push.application import batch_fields
+
     view = payload.get("department_view") or {}
     options = list(view.get("options") or [])
     first = view.get("preselect") or ""
@@ -331,6 +344,8 @@ def _department_ordered(payload):
 
 def _department_options(payload):
     """部门不超过 12 项（含「不记部门」）：直接列成按钮，标签按 20 字截（LINE 上限）。"""
+    from pearnly_cowork.push.application import batch_fields
+
     options = _department_ordered(payload)
     labels = [_department_label(option) for option in options]
     payload["offered_labels"] = {batch_fields.KIND: labels}
@@ -343,6 +358,8 @@ def _department_search_only(payload) -> bool:
 
 def _ask_department_search(line_user_id, payload, reply_token, note=""):
     """部门多于 12 项：请用户打几个字找；按钮只给推荐项与「不记部门」。"""
+    from pearnly_cowork.push.application import batch_fields
+
     options = [option for option in _department_ordered(payload)[:2]
                if option["code"] in ((payload.get("department_view") or {}).get("preselect"), batch_fields.NONE)]
     labels = [_department_label(option) for option in options]
@@ -357,6 +374,8 @@ def _ask_department_search(line_user_id, payload, reply_token, note=""):
 
 def _search_department(line_user_id, payload, text, reply_token) -> bool:
     """在「部门」这一步收到的文字：列出代码或名称含这几个字的部门，按序号点选。"""
+    from pearnly_cowork.push.application import batch_fields
+
     offered = (payload.get("offered") or {}).get(batch_fields.KIND) or []
     index = typed_number(text, len(offered))
     if index is not None:
@@ -461,6 +480,8 @@ def _ask_account(line_user_id, payload, reply_token, note="") -> bool:
 
 def search(line_user_id, text, reply_token) -> bool:
     """在「账套」这一步收到的文字＝关键词：列出匹配的账套，按序号点选。不在这一步返回 False。"""
+    from pearnly_cowork.push.application import batch_fields
+
     from pearnly_cowork.connections import account_search
 
     payload = choices(line_user_id)
@@ -628,6 +649,8 @@ def mode_label(payload) -> str:
 
 def department_label(payload) -> str:
     """汇总里的部门（这一批选的，或跳过时的「不记部门」）；这一格没出（没有主档）回空串。"""
+    from pearnly_cowork.push.application import batch_fields
+
     value = str(payload.get(batch_fields.KIND) or "")
     if not value:
         return ""

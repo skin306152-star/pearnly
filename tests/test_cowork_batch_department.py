@@ -1,6 +1,6 @@
 """Cowork 部门按批预选（12-15，评估 docs/work/2026-12-15-cowork-dept-preselect-评估.md）。不连库、不依赖 Frappe。
 
-- 唯一声明 `push.express.batch_fields`：出不出、选项、预填（不足 20 张 / 基本不填 / 固定一个 / 在变）、LINE 跳过与自动恢复；
+- 唯一声明 `push.application.batch_fields`：出不出、选项、预填（不足 20 张 / 基本不填 / 固定一个 / 在变）、LINE 跳过与自动恢复；
 - 写账规则：这一批选的经 ``fixed`` 进来，「不记部门」载荷带 ``depcod_none`` 盖 24；码不在主档当没选；
 - 部门用法上报的净化；定时任务预设收「不记部门」；钩子只在推往同一份账套时给。
 """
@@ -31,7 +31,7 @@ def _load(name, path, modules):
 
 ROWS = {}
 FRAPPE = types.SimpleNamespace(db=types.SimpleNamespace(get_value=lambda doctype, name, fields, as_dict=False: ROWS.get(name)))
-B = _load("batch_fields_test", APP / "push/express/batch_fields.py", {
+B = _load("batch_fields_test", APP / "push/application/batch_fields.py", {
     "frappe": FRAPPE,
     "pearnly_cowork.connections": types.SimpleNamespace(access=None, pool=None),
     "pearnly_cowork.connections.access": types.SimpleNamespace(),
@@ -168,6 +168,9 @@ class Usage(unittest.TestCase):
 
 
 class FolderPreset(unittest.TestCase):
+    def test_the_folder_contract_spells_no_department_the_same(self):
+        self.assertEqual(contracts.DEPARTMENT_NONE, C.DEPARTMENT_NONE)
+
     def test_no_department_is_always_a_valid_preset(self):
         found = contracts.defaults({"department": C.DEPARTMENT_NONE}, direction="purchase", posting_kind="service",
                                    departments={"SUTI"})

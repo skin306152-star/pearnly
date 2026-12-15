@@ -143,6 +143,14 @@ def view(connection: str, account_set_key: str, direction: str, *, actor=None) -
     return judge(found.get("reported_departments"), found.get("reported_department_usage"), direction)
 
 
+def intake_view(connection: str, account_set_key: str, direction: str) -> Dict[str, Any]:
+    """新建录入对话框要这一格（接口 `push.application.api.batch_department`）：要录入权限。"""
+    from pearnly_cowork.access import scope
+
+    scope.require("intake")
+    return view(connection, account_set_key, direction)
+
+
 def skip_on_line(connection: str, account_set_key: str, direction: str, found: Mapping[str, Any]) -> bool:
     """LINE 跳不跳过这一步；第一次判为跳过时记下主档指纹（基准）。基准只记一次、不自动更新：主档变了就一直出。"""
     from pearnly_cowork.push import choices as memory
@@ -188,5 +196,5 @@ def set_on_documents(names: Iterable[str], value: str) -> int:
 
 
 __all__ = ["AFTER", "FIXED_SHARE", "HIDDEN", "KIND", "LINE_SKIP_WHEN_UNUSED", "NONE", "SHOWN", "UNUSED_SHARE", "USAGE_MIN",
-           "USAGE_TYPES", "fingerprint", "fixed_for", "judge", "label", "line_skip", "set_on_documents", "skip_on_line", "valid",
+           "USAGE_TYPES", "fingerprint", "fixed_for", "intake_view", "judge", "label", "line_skip", "set_on_documents", "skip_on_line", "valid",
            "view"]

@@ -51,7 +51,7 @@ TARGETS = ("mrerp", "express", "none")
 
 def _department(department, account_set_key):
     """这一批上传前预选的部门（部门码，或 ``__none__`` = 不记部门；Cowork 12-15）：只记下来、查形状（推送时按那份账套的部门主档再核，
-    `push.express.batch_fields`）。没选账套就不能带。"""
+    `push.application.batch_fields`）。没选账套就不能带。"""
     department = str(department or "").strip() or None
     if department and (len(department) > 20 or not account_set_key):
         frappe.throw(_("Invalid push target."))
