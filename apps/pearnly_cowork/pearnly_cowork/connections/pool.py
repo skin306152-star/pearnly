@@ -838,6 +838,10 @@ def put_facts(doc, account_key, values, *, device, routine, now, protected=None)
                                  "connection": doc.name, "account_key": key, "body": body,
                                  "routine": 1 if routine else 0, "source_device": device, "seen_at": now}))
     retain(doc.name, protected=protected, keep=key)
+    # 多了一份在用的账套（也可能淘汰了一份）：电脑要盯的名单下一拍就重算（12-15 账套盯守，`ledger_watch`）
+    from . import ledger_watch
+
+    ledger_watch.forget(doc.name)
     return True
 
 

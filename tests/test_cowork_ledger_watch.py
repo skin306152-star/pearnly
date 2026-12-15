@@ -1,0 +1,94 @@
+"""Cowork 接上 CC 桌面版的账套盯守（`connections.ledger_watch`，12-15）：电脑报某本账套变了 → 在用的当场请它按账套读、
+读的时候又变了读完再读、Cowork 不用的类不读、没人用的只记下变化；要盯的名单是在用、够得到的账套（本机路径与数据根）。
+
+借 `test_cowork_any_set_catalog` 的心跳与租读替身（真 `plan_report` + `collector.ingest`）。
+"""
+import pathlib
+import sys
+import unittest
+from datetime import timedelta
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import test_cowork_any_set_catalog as base  # noqa: E402  （装好替身）
+
+from pearnly_cowork.connections import account_masters, ledger_watch  # noqa: E402
+
+KEYS, SETS, EXP, DB = base.KEYS, base.SETS, base.EXP, base.DB
+
+
+class LedgerWatch(unittest.TestCase):
+    def setUp(self):
+        base.fake.CACHE.values.clear()
+        base.AnySetCatalog.setUp(self)
+
+    heartbeat = base.AnySetCatalog.heartbeat
+    lease = base.AnySetCatalog.lease
+    refreshes = base.AnySetCatalog.refreshes
+    read_demo02 = base.AnySetCatalog.read_demo02
+
+    def changes(self, key, *tables, now=None):
+        return ledger_watch.receive(self.doc, self.pc.device, [{"key": key, "tables": list(tables)}], now or self.now)
+
+    def test_a_change_to_the_selected_set_is_read_at_once_even_though_its_masters_are_fresh(self):
+        before = account_masters.ensure(self.doc, KEYS["DEMO01"], "", self.now)
+        self.assertNotIn("requested", before)   # 所选、刚报过：平时不另排
+        asked = self.changes(KEYS["DEMO01"], "ISTAB", now=self.now + timedelta(seconds=5))
+        self.assertEqual(asked, [KEYS["DEMO01"]])
+        self.assertEqual(len(self.refreshes("requested")), 1)
+        # 在读时又报一次：不再排、不打断
+        self.assertEqual(self.changes(KEYS["DEMO01"], "ARMAS", now=self.now + timedelta(seconds=9)), [])
+        self.assertEqual(len(self.refreshes()), 1)
+
+    def test_tables_cowork_does_not_use_are_not_read(self):
+        self.assertEqual(self.changes(KEYS["DEMO01"], "STCRD", "ARTRN", "STLOC"), [])
+        self.assertIsNone(ledger_watch.changed_at("CONN", KEYS["DEMO01"]))
+        self.assertEqual(self.refreshes(), [])
+
+    def test_a_set_nobody_uses_is_only_marked_and_read_when_someone_uses_it(self):
+        self.assertEqual(self.changes(KEYS["DEMO03"], "APMAS"), [])
+        self.assertIsNotNone(ledger_watch.changed_at("CONN", KEYS["DEMO03"]))
+        self.assertEqual(self.refreshes(), [])
+        used = account_masters.ensure(self.doc, KEYS["DEMO03"], "owner@example.com", self.now + timedelta(minutes=1))
+        self.assertTrue(used.get("requested"))
+
+    def test_a_set_read_minutes_ago_is_read_again_when_it_changes(self):
+        account_masters.ensure(self.doc, KEYS["DEMO02"], "owner@example.com", self.now)
+        self.read_demo02()
+        five = self.now + timedelta(minutes=5)
+        self.assertIsNone(account_masters.ensure(self.doc, KEYS["DEMO02"], "", five).get("requested"))  # 30 分钟内不补读
+        self.assertEqual(self.changes(KEYS["DEMO02"], "GLACC", now=five), [KEYS["DEMO02"]])
+
+    def test_a_change_during_a_read_is_read_again_after_it_and_only_once(self):
+        account_masters.ensure(self.doc, KEYS["DEMO02"], "owner@example.com", self.now)   # 请读（变化之前）
+        self.assertEqual(self.changes(KEYS["DEMO02"], "ISTAB", now=self.now + timedelta(seconds=3)), [])  # 在读：只记下
+        self.read_demo02()
+        later = self.now + timedelta(seconds=40)
+        self.assertEqual(ledger_watch.settle(self.doc, self.pc.device, later), [KEYS["DEMO02"]])   # 读完再读一次
+        self.assertEqual(ledger_watch.settle(self.doc, self.pc.device, later + timedelta(seconds=60)), [])  # 不会每拍都读
+
+    def test_a_failed_read_after_the_change_does_not_loop(self):
+        self.changes(KEYS["DEMO01"], "ISTAB", now=self.now + timedelta(seconds=5))
+        leased = self.lease(SETS["DEMO01"], self.now + timedelta(seconds=6))
+        self.heartbeat(refresh=leased, error="ERR_ACCOUNT_UNREADABLE")
+        self.assertEqual(ledger_watch.settle(self.doc, self.pc.device, self.now + timedelta(minutes=1)), [])
+        self.assertIsNone(ledger_watch.changed_at("CONN", KEYS["DEMO01"]))   # 变化之后已经请过一次：记号清掉
+
+    def test_unknown_sets_and_shapes_are_ignored(self):
+        self.assertEqual(ledger_watch.receive(self.doc, self.pc.device, [{"key": r"c:\elsewhere", "tables": ["ARMAS"]},
+                                                                          "bad", {"key": KEYS["DEMO01"]}], self.now), [])
+        self.assertEqual(self.refreshes(), [])
+
+    def test_the_watch_list_is_the_sets_in_use_with_this_computers_paths(self):
+        found = ledger_watch.watch_books(self.doc, self.pc.device, self.now)
+        self.assertEqual(found, [{"key": KEYS["DEMO01"], "path": SETS["DEMO01"], "root": EXP}])
+        account_masters.ensure(self.doc, KEYS["DEMO02"], "owner@example.com", self.now)
+        self.read_demo02()   # 新多了一份在用的账套资料：名单缓存清掉，下一拍就带上
+        keys = {item["key"] for item in ledger_watch.watch_books(self.doc, self.pc.device, self.now)}
+        self.assertEqual(keys, {KEYS["DEMO01"], KEYS["DEMO02"]})
+        ledger_watch.forget("CONN")
+        self.assertEqual(ledger_watch.watch_books(self.doc, self.pc.device, self.now + timedelta(days=31)), [])
+        self.assertEqual(ledger_watch.watch_books(self.doc, "CCD-OTHER", self.now), [])   # 别的电脑够不到：不给它
+
+
+if __name__ == "__main__":
+    unittest.main()

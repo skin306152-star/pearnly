@@ -816,6 +816,41 @@ class Requests(Base):
         self.assertEqual(done["status"], "done")
         self.assertEqual(requests.result(item["id"])[0], content)
 
+    def test_the_product_hears_a_finished_read_at_once_and_its_error_does_not_fail_the_hand_in(self):
+        # 12-15 账套盯守：读好的那一刻交给产品（ERP 当场排落库），产品出错不让电脑的这次交结果失败
+        from unittest import mock
+
+        from pearnly_core.cc_desktop import products
+
+        made = self.register("staff@x", KEY_A)
+        office = self.context(made["device"], "staff@x")
+        key = contracts.book_key(contracts.book_identity(PATH, "vsn:1234/5"))
+        self.report(office)
+        frappe.db.set_value(documents.DEVICE, office.device, "companion_version", "1.11.0")
+        heard = []
+
+        def done(kind, book_key):
+            heard.append((kind, book_key))
+            raise RuntimeError("product broke")
+
+        for round_ in range(2):
+            requests.create("express_masters", f"erp_masters:{key}:{round_}", {"account_set": "X", "account_root": ""},
+                            book_key=key, actor="Administrator")
+            item = requests.lease_next(office, {"version": "1.11.0", "kinds": ["express_masters"],
+                                                "device": "PC"})["request"]
+            content = b"masters"
+            logged = []
+            with mock.patch.object(products, "request_done", done), \
+                    mock.patch.object(frappe, "log_error", lambda **kw: logged.append(kw["title"]), create=True), \
+                    mock.patch.object(frappe, "get_traceback", lambda: "tb", create=True):
+                reply = requests.complete(office, {"request": item["id"], "handle": item["handle"], "ok": True,
+                                                   "offset": 0, "content": base64.b64encode(content).decode(),
+                                                   "final": True, "size": len(content),
+                                                   "sha256": hashlib.sha256(content).hexdigest(), "meta": {}})
+            self.assertEqual(reply["status"], "done")
+            self.assertEqual(logged, ["CC request done hook failed"])
+        self.assertEqual(heard, [("express_masters", key)] * 2)
+
     def test_a_finished_read_is_taken_once_and_its_file_is_removed_only_after_commit(self):
         # 11-28 并发冲突 ④ C1：两路同时取同一件，只有一路拿到；回滚时文件还在（下一轮照样能取），提交后才删
         from pearnly_core.cc_desktop import store

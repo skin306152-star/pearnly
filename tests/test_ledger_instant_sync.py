@@ -43,6 +43,18 @@ class Contracts(unittest.TestCase):
         self.assertEqual(L.express_changes(raw, []), {})
         self.assertEqual(L.express_changes("nope", ["k1"]), {})
 
+    def test_charts_and_stock_groups_are_settings_and_doc_books_are_not_watched(self):
+        self.assertEqual(L.table_kind("GLACC.DBF"), L.SETTINGS)
+        self.assertEqual(L.table_kind("isacc.cdx"), L.SETTINGS)
+        self.assertEqual(L.table_kind("ISRUN.DBF"), "")   # 流水号每张单都变：不收
+
+    def test_a_heartbeat_with_many_books_is_not_cut_short(self):
+        keys = [f"k{i}" for i in range(600)]
+        found = L.express_changes([{"key": key, "tables": ["ARMAS"]} for key in keys], keys)
+        self.assertEqual(len(found), 600)
+        too_many = L.express_changes([{"key": "k1", "tables": ["ARMAS"] + ["junk"] * 100}], ["k1"])
+        self.assertEqual(too_many, {"k1": set(L.KINDS)})   # 表名多得离谱：整本当全部变了，不截断丢掉
+
     def test_a_change_has_one_shape_for_every_ledger(self):
         self.assertEqual(L.change(L.MRERP, "15:1", ["customer", "nope"], L.PROBE),
                          {"ledger": "mrerp", "book_key": "15:1", "kinds": ["customer"], "source": "probe"})
@@ -147,6 +159,20 @@ class ErpSide(unittest.TestCase):
             self.live.ledger_changed("PCD-1", {"k1": {L.CUSTOMER, L.RECEIVABLE}, "k2": {L.RECEIVABLE}, "k9": {L.STOCK}})
         self.assertEqual(self.kicked, ["CO-1"])          # 断开的公司不排
         self.assertEqual(self.receivables, ["CO-1", "CO-2"])
+
+    def test_masters_handed_in_are_landed_at_once_for_companies_reading_that_book(self):
+        queued = []
+        companies = {"k1": [(types.SimpleNamespace(name="CO-1"), {"key": "k1"}),
+                            (types.SimpleNamespace(name="CO-IDLE"), {"key": "k1"})]}
+        states = {"CO-1": "reading", "CO-IDLE": "ready"}
+        masters = sys.modules["pearnly_erp_portal.express.masters"]
+        with mock.patch.object(self.live, "_companies_of", lambda key: companies.get(key, [])), \
+                mock.patch.object(frappe.db, "get_value", lambda doctype, name, field: states[name], create=True), \
+                mock.patch.object(masters, "READING", "reading", create=True), \
+                mock.patch.object(masters, "enqueue", lambda company, wait: queued.append((company, wait)), create=True):
+            self.live.request_done("express_masters", "k1")
+            self.live.request_done("express_marks", "k1")   # 看标记照旧由每分钟那一轮比
+        self.assertEqual(queued, [("CO-1", 0)])
 
     def test_the_watch_list_is_the_current_book_of_each_linked_company(self):
         self.assertEqual(self.live.watch_books("PCD-1"), ["k1", "k2"])  # CO-3 没有现用账套（同期几份没选过）

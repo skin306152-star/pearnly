@@ -232,6 +232,15 @@ class Db:
                 return [Doc(account_key=row.account_key, path=row.path, root=row.root, registry_row=row.registry_row)
                         for row in reach if row.connection == values[0] and row.device == values[1]
                         and row.state == "ok" and row.writable]
+            if base == " ".join(pool.Q_READABLE.split()):
+                keys = set(values[2])
+                return [Doc(account_key=row.account_key, path=row.path, root=row.root, registry_row=row.registry_row)
+                        for row in reach if row.connection == values[0] and row.device == values[1]
+                        and row.state == "ok" and row.account_key in keys]
+            if base == " ".join(pool.Q_READABLE_KEYS.split()):
+                return [Doc(account_key=key) for key in sorted({row.account_key for row in reach
+                                                                if row.connection == values[0]
+                                                                and row.device == values[1] and row.state == "ok"})]
             if base == " ".join(pool.Q_WRITERS.split()):
                 return [Doc(device=device) for device in sorted({row.device for row in reach if row.connection == values[0]
                                                                  and row.state == "ok" and row.writable})]
@@ -313,12 +322,36 @@ def _get_doc(doctype, name=None, for_update=False):
         raise ValidationError("not found " + str(name)) from None
 
 
+class Cache:
+    """``frappe.cache`` 的内存替身（账套盯守的「变了」记号与要盯的名单，12-15）：不计过期。"""
+
+    def __init__(self):
+        self.values = {}
+
+    def get_value(self, key, *args, **kwargs):
+        return self.values.get(key)
+
+    def set_value(self, key, value, *args, **kwargs):
+        self.values[key] = value
+
+    def delete_value(self, key):
+        self.values.pop(key, None)
+
+    def delete_keys(self, prefix):
+        for key in [key for key in self.values if key.startswith(prefix)]:
+            self.values.pop(key, None)
+
+
+CACHE = Cache()
+
+
 def install(*, push_inputs=None, bank_window=None):
     """装好替身，回 frappe 替身。连接的授权、主档映射、银行流水在别的测试里守着：这里只给最小替身。"""
     sys.path.insert(0, str(APP))
     sys.path.insert(0, str(APP.parent / "pearnly_core"))  # Express 写账规则与 CC 线上约定在共用层（ADR-025）
     frappe = types.ModuleType("frappe")
-    frappe.__dict__.update(db=DB, throw=_throw, _=lambda text: text, get_doc=_get_doc, ValidationError=ValidationError,
+    CACHE.values.clear()
+    frappe.__dict__.update(db=DB, cache=CACHE, throw=_throw, _=lambda text: text, get_doc=_get_doc, ValidationError=ValidationError,
                            PermissionError=PermissionError_, QueryDeadlockError=QueryDeadlockError,
                            DoesNotExistError=ValidationError, clear_messages=lambda: None,
                            local=types.SimpleNamespace(site="testcowork.pearnly.com"),
