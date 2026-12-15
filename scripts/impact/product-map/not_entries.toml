@@ -436,3 +436,7 @@ anchor = "ccaction:cowork:company-open-in-product"
 kind = "internal"
 reason = "公司菜单是 ERP / Cowork 共用的一份（company-menu.tsx / lib/companies.ts）；「在浏览器中打开」只在声明了 desk 分区的产品出现，只有 ERP 声明了（masters/cc_projects.SECTIONS），Cowork 版 CC 里没有这一项"
 
+[[anchor]]
+anchor = "endpoint:pearnly_cowork.push.application.api.cancel_prepared"
+kind = "delete"
+reason = "产品里没有调用方：CC 工具、自动推送、文件夹录入都直接调 push.application.service.cancel_prepared；只有实验脚本 scripts/cowork-windows-lab-relay.py 按短名 rpc 调它（扫描器认不出）。12-14 改到 push/application/service.py 时被连带扫到的存量项，待删批次处理"

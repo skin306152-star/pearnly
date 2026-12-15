@@ -1301,7 +1301,9 @@ class PushRefreshesTheFile(unittest.TestCase):
             push_state.record_failure("H5", "choice_needed:account", connection="C1", account_set="")
         self.assertEqual(written, [
             ("H3", {"last_push_reason": "choice_needed:payment,account", "push_connection": "C1",
-                    "push_account_set": "c:\\70exp\\t9niexcp"}),
+                    "push_account_set": "c:\\70exp\\t9niexcp",
+                    # 去向换了（原来没有）：这一批按原账套选的部门不带过去（12-15 按批预选部门）
+                    "push_department": ""}),
             ("H4", {"last_push_reason": "target offline"}),
             ("H5", {"last_push_reason": "choice_needed:account"})])
 
