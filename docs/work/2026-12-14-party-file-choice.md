@@ -502,3 +502,13 @@
   - Cowork 各站：`Cowork Push Record` 里 `status IN ('pending','leased')` 的，按 `connection` + `account_key` 与 `payload_json` 里
     customer / supplier 的 `tax_id` 分组，对照同一份账套 `Cowork Express Account Facts.body` 里 reported_customers / reported_suppliers
     同税号 ≥ 2 的，数条数。
+
+## 18. 暂停交接（12-15 上午）
+
+- 头 `7c60bb1b2`，没推送、没合入。交接文件 `~/pearnly-devtools/party-file-choice-1214/交接-接手窗口-1214.md`（本机，不入库）。
+- 实验栈 `--changed` 流程（119 条、277 次运行）：243 过、34 不过；不过的全是 Cowork 18 条流程，同一原因：流程种子只放了科目表、
+  没放对方资料，触发 12-14 的「对方资料从未读回就等主档」。归为用例要跟新规则改（种子补 `reported_suppliers` / `reported_customers`
+  后重跑），没修。ERP 流程全过。实验栈已 `down -v`。
+- 用户口径（12-14 晚）：线上三处 Big C 规则保持 -002 不取消，上线后由迁移补丁删。
+- 合入前还差：最终头全闸门与候选离线、Cowork 18 条流程重跑、549 回放与 da-replay、迁移补丁在测试站副本演练、测试机 2 真机清单、
+  三星 LINE 真机记录、两个网页入口真截图、生产只读张数（交接 §3、§4）。
