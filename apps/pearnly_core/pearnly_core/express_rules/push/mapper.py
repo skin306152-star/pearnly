@@ -38,6 +38,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
+from pearnly_core.tax_documents.printed_parties import fields_without_blank_lines
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push.prior_doc import attach_prior_docnum
 from pearnly_core.express_rules.push.choices import (
@@ -189,7 +190,8 @@ def build_express_payload(
     """
     mappings = mappings or {}
     fields = history.get("fields") if isinstance(history.get("fields"), dict) else {}
-    fields = fields or {}
+    # 原件自带的全空明细行不算一行（`printed_parties`，12-14）：明细闸、过账类型、要人选的项看同一份明细
+    fields = fields_without_blank_lines(fields or {})
 
     account_set = str(config.get("account_set") or "").strip()
     if not account_set:

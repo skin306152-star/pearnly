@@ -498,6 +498,10 @@ def checkpoint(key, state=None, body=None):
             work, checkpoint_key, state, body) VALUES (%s, %s, %s, %s, %s, 0, 0, %s, %s, %s, %s)
         ON DUPLICATE KEY UPDATE state=VALUES(state), body=VALUES(body), modified=VALUES(modified)""",
         (_row_name(name, key), now, now, user, user, name, key, state, json.dumps(body)))
+    # 续租（12-14 识别第三车）：长文件分段读一份要十几分钟，超过开跑时给的租约（JOB_TIMEOUT + 60 秒）就会被巡检当成死掉的任务
+    # 再派一次——两份并行读同一份（重复付费），后存的那份在存前复核时发现已不是「运行中」以权限错误收场。每读完一段续一次。
+    frappe.db.sql(f"UPDATE `tab{DT}` SET lease_until=%s WHERE name=%s AND status='running'",
+                  (utcnow() + timedelta(seconds=JOB_TIMEOUT + 60), name))
     frappe.db.commit()
     return stages[key]
 

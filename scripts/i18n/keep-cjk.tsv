@@ -210,6 +210,7 @@ apps/pearnly_core/pearnly_core/write_precheck/account_suggest.py	*	输入词：�
 apps/pearnly_core/pearnly_core/express_rules/targets/account_match.py	*	数据：票面「总公司」的泰文写法，按原字面比对票面分店，不进界面
 apps/pearnly_cowork/pearnly_cowork/push/express/automation.py	*	数据：文字层里认作废 / 退货的泰文字样与泰文月名（找单据日期原文），按原字面比对票面，不进界面（分类结果只出原因码）
 apps/pearnly_core/pearnly_core/claude_ocr/spec.py	*	数据：Claude 识别提示词（英文，内含泰文票据与身份证字样），给模型看，不进界面
+apps/pearnly_core/pearnly_core/claude_ocr/consensus.py	*	数据：一致性定向重读附给模型的提示（英文，内含泰文「税票号」字样），给模型看，不进界面
 apps/pearnly_cowork/pearnly_cowork/ocr/execution/claude.py	บาท	数据：识别结果里的泰铢写法，按原字面认作本币，不进界面
 apps/pearnly_erp_portal/pearnly_erp_portal/express/pos_day.py	*	数据：写进 Express 的付款方式摘要（เงินสด / พร้อมเพย์ / บัตรเครดิต / โอนเงิน）与现销客户名 เงินสด，与会计在 Express 手录的写法一致，不进界面
 apps/pearnly_erp_portal/pearnly_erp_portal/express/contracts.py	เลขตัวถัง	数据：按台号码写进 Express 单据行附加说明（ARTRNRM）的标签，与 ERP 打印行下印号（printing/_labels.html 宏 vehicle）同一写法，不进界面
@@ -248,3 +249,4 @@ apps/pearnly_core/pearnly_core/assistant/ask.py	其它	输入词：提问卡选�
 apps/pearnly_core/pearnly_core/assistant/ask.py	อื่น	输入词：提问卡选项里的「其他」原词（中 / 泰 / 日），按原字面认出模型自写的「其他」选项并拒掉（卡片自带「其他」），翻了就认不出；不进界面
 apps/pearnly_core/pearnly_core/assistant/ask.py	อื่นๆ	输入词：提问卡选项里的「其他」原词（中 / 泰 / 日），按原字面认出模型自写的「其他」选项并拒掉（卡片自带「其他」），翻了就认不出；不进界面
 apps/pearnly_core/pearnly_core/assistant/ask.py	その他	输入词：提问卡选项里的「其他」原词（中 / 泰 / 日），按原字面认出模型自写的「其他」选项并拒掉（卡片自带「其他」），翻了就认不出；不进界面
+apps/pearnly_core/pearnly_core/tax_documents/printed_parties.py	*	数据：票面分店栏 / 名称里「总公司」的写法（原 field_clean 词表搬来），按原字面比对识别结果，不进界面

@@ -25,6 +25,7 @@ from pearnly_cowork.history.recognition import persist_batch
 from pearnly_cowork.ocr.engine import run_invoice
 from pearnly_cowork.ocr.engine.config import config_from_environment
 from pearnly_cowork.ocr.engine.fewshot import fewshot_for_text
+from pearnly_cowork.access import own_company
 from pearnly_cowork.ocr.execution import access, replay, service, settings, store
 from pearnly_cowork.ocr.feedback import service as feedback
 from pearnly_cowork.ocr.inputs_runtime.source import PageSource
@@ -116,8 +117,11 @@ def _recognize(doc, frozen, examples, source):
             # 分段读完一段报一次真实页数（与谷歌路线同一个缓存与推送；``pages_reached`` 记的是「到第 N 页时前 N−1 页读完」）
             store.pages_reached(doc.name, done + 1)
 
-        # 本工作空间税号：票上印着本公司做买方时判完整税票（`claude_kinds.with_own_buyer`，用户 12-03）
-        own_tax = frappe.db.get_value("Cowork Workspace", doc.workspace, "tax_id") or ""
+        # 本公司（票上印着本公司做买方判完整税票 `claude_kinds.with_own_buyer`，用户 12-03；本方名称以主档为准 12-14）：
+        # 这次上传所属的公司（批次记的公司 → 推送账套所属公司），都没有才用工作空间的（`access.own_company`）
+        own_tax, own_name = own_company.of(doc.workspace, company=doc.get("company") or "",
+                                           connection=doc.get("target_connection") or "",
+                                           account_set=doc.get("target_account_set") or "")
         with core_work.step("claude"):
             if source.kind == "document":
                 document = extract_table(read_bytes(source), source.filename)
@@ -129,10 +133,11 @@ def _recognize(doc, frozen, examples, source):
             elif edge_original(source):
                 # 原件存在甲骨文（ADR-023）：只交对象名与 sha256，甲骨文自己读文件、渲染、交 Claude，原件字节不经过这台。
                 pipeline, evidence = claude.recognize_original(edge_original(source), source.filename,
-                                                               int(doc.page_count), year, on_pages=on_pages, own_tax=own_tax)
+                                                               int(doc.page_count), year, on_pages=on_pages, own_tax=own_tax,
+                                                               own_name=own_name)
             else:
                 pipeline, evidence = claude.recognize(read_bytes(source), source.filename, int(doc.page_count), year,
-                                                      on_pages=on_pages, own_tax=own_tax)
+                                                      on_pages=on_pages, own_tax=own_tax, own_name=own_name)
         with core_work.step("freeze"):
             return _freeze_result(doc, None, frozen, examples, remote=(pipeline, evidence))
     environment = frozen["environment"]

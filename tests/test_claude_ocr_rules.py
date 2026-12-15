@@ -84,12 +84,29 @@ class Schema(unittest.TestCase):
             self.assertIn(phrase, spec.VOUCHER_SYSTEM)
 
 
+def streaming(create):
+    """``messages.stream(...)`` 的替身（``engine`` 按流式发请求，取 ``get_final_message()``），回答同 ``create``。"""
+    class Stream:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def get_final_message(self):
+            return create(**self.kwargs)
+    return Stream
+
+
 class FakeClient:
     """按顺序回预设结果的假 Anthropic 客户端；记录每次请求。明细补读（``lines.SCHEMA``）的请求另记在 ``fill_calls``，
     按 ``fills`` 依次回答（``None`` = 输出超限），没预设就回「没印明细」。"""
     def __init__(self, *reads, fills=()):
         self.reads, self.calls, self.fills, self.fill_calls = list(reads), [], list(fills), []
-        self.messages = SimpleNamespace(create=self.create)
+        self.messages = SimpleNamespace(create=self.create, stream=streaming(self.create))
 
     def create(self, **kwargs):
         usage = SimpleNamespace(input_tokens=1000, output_tokens=200, cache_creation_input_tokens=0, cache_read_input_tokens=3000)
@@ -101,8 +118,17 @@ class FakeClient:
         else:
             self.calls.append(kwargs)
             read = self.reads.pop(0)
+            if isinstance(read, Cut):  # 输出写到 max_tokens 被截断：回截断处之前的原文
+                return SimpleNamespace(stop_reason="max_tokens", usage=usage, content=[SimpleNamespace(type="text", text=read.text)])
         return SimpleNamespace(stop_reason="end_turn", usage=usage,
                                content=[SimpleNamespace(type="text", text=json.dumps(read))])
+
+
+class Cut:
+    """一次被 ``max_tokens`` 截断的输出：完整读法的 JSON 原文在 ``at`` 处断开（``at`` 为子串时断在它出现的地方）。"""
+    def __init__(self, read, at):
+        text = json.dumps(read, ensure_ascii=False)
+        self.text = text[:text.index(at)] if isinstance(at, str) else text[:at]
 
 
 def reading(*docs, entry="enter"):
@@ -153,7 +179,7 @@ def fill_answer(*amounts, printed=""):
 
 
 class LinesFill(unittest.TestCase):
-    """明细补读（claude_ocr.lines，2026-11-07 BJC 缺页票）：只补空明细，对得上才写回，表头不动，不算升级。"""
+    """明细补读（claude_ocr.lines，2026-11-07 BJC 缺页票）：只补空明细，读出了就写回（12-15 起，对账只用来选模型），表头不动，不算升级。"""
 
     def test_empty_lines_filled_when_they_add_up_to_the_printed_subtotal(self):
         client = FakeClient(reading(doc()), fills=[fill_answer("60.00", "40.00")])
@@ -169,11 +195,14 @@ class LinesFill(unittest.TestCase):
         self.assertEqual(lines.reading_stages(out["stages"]), out["stages"][:1])
         self.assertAlmostEqual(out["usd"], sum(s["usd"] for s in out["stages"]), places=6)
 
-    def test_lines_that_do_not_add_up_are_not_written(self):
-        client = FakeClient(reading(doc()), fills=[fill_answer("60.00", "50.00")])
+    def test_lines_that_do_not_add_up_are_kept_for_the_product_review(self):
+        # 12-15：读到多少写多少，对不上的由产品已有的明细对账标出（Cowork items_mismatch、ERP computed_total），不静默留空
+        client = FakeClient(reading(doc()), fills=[fill_answer("60.00", "50.00")])  # Opus 回「没印明细」：留 Haiku 读出的
         out = engine.run(client, "voucher", [("image/jpeg", b"x")])
-        self.assertEqual(out["read"]["documents"][0]["lines"], [])
-        self.assertIn("not filled", out["stages"][-1]["note"])
+        self.assertEqual([l["amount"] for l in out["read"]["documents"][0]["lines"]], ["60.00", "50.00"])
+        notes = [s["note"] for s in out["stages"][1:]]
+        self.assertIn("+2 lines, off the printed amounts", notes[0])
+        self.assertIn("not filled: no lines printed", notes[1])
 
     def test_line_math_is_only_recorded_the_sum_decides(self):
         # BJC：每行两层折扣，单行算术不一定照我们的式子成立；净额加总对上票面就写回（主会话 11-07）
@@ -196,11 +225,53 @@ class LinesFill(unittest.TestCase):
         engine.run(client, "voucher", [("image/jpeg", b"x")])
         self.assertEqual([c["model"] for c in client.fill_calls], [engine.HAIKU])
 
-    def test_both_models_off_stay_empty(self):
+    def test_both_models_off_keep_the_last_reading(self):
         client = FakeClient(reading(doc()), fills=[fill_answer("60.00", "50.00"), fill_answer("70.00")])
         out = engine.run(client, "voucher", [("image/jpeg", b"x")])
-        self.assertEqual(out["read"]["documents"][0]["lines"], [])
+        self.assertEqual([l["amount"] for l in out["read"]["documents"][0]["lines"]], ["70.00"])
         self.assertEqual([s["model"] for s in out["stages"]], [engine.HAIKU, engine.HAIKU, engine.OPUS])
+
+    def test_nothing_printed_to_check_against_is_written_without_opus(self):
+        # 12-15 长单（10 页、合计只印在第 10 页）：按 8 页分段，第一段的票没有合计、没有页小计，208 行补读出来原先被丢掉
+        partial = doc(total=None, subtotal=None, vat=None)
+        client = FakeClient(reading(partial), reading(partial), fills=[fill_answer("30.00", "20.50")])
+        out = engine.run(client, "voucher", [("image/jpeg", b"x")])
+        self.assertEqual([l["amount"] for l in out["read"]["documents"][0]["lines"]], ["30.00", "20.50"])
+        self.assertEqual([c["model"] for c in client.fill_calls], [engine.HAIKU])
+        self.assertIn("no printed amount here to check against", out["stages"][-1]["note"])
+
+    def test_long_invoice_across_segments_keeps_every_line(self):
+        """12-15 longinv（10 页长单、合计只印在第 10 页）复现：第一段（1–8 页）Haiku 读出了明细，自检报「8 页只 1 张」整份换成
+        Opus 只回表头的读法，补读读出的行没有可对的金额被丢掉 → 整张单只剩末段的行。现在第一段补读照写，合并后整张单对上合计。"""
+        from pearnly_core.claude_ocr import segments
+
+        def head(**kw):
+            return doc(**{"subtotal": None, "vat": None, "total": None, **kw})
+        rows = [line("10.00", description=f"row {n}") for n in range(1, 21)]
+        clients = []
+
+        def read_part(first, last, hint="", strong=False):
+            if first == 1:  # 1–8 页：合计不在这几页
+                client = FakeClient(reading(head(lines=rows[:16])), reading(head()),
+                                    fills=[{"lines": rows[:16], "printed_subtotal": ""}])
+            else:  # 9–10 页：续页，合计印在第 10 页
+                tail = doc(lines=rows[16:], subtotal="200.00", vat="14.00", total="214.00")
+                client = FakeClient(reading(tail), reading(tail))
+            clients.append(client)
+            return engine.run(client, "voucher", [("image/jpeg", b"p")] * (last - first + 1))
+        got = segments.read_all(10, read_part)
+        [whole] = got["read"]["documents"]
+        self.assertEqual([l["description"] for l in whole["lines"]], [f"row {n}" for n in range(1, 21)])
+        self.assertEqual(whole["total"], "214.00")
+        self.assertEqual([c["model"] for c in clients[0].fill_calls], [engine.HAIKU])  # 没得对：不交 Opus
+
+    def test_a_printed_page_subtotal_that_does_not_match_goes_to_opus(self):
+        partial = doc(total=None, subtotal=None, vat=None)
+        client = FakeClient(reading(partial), reading(partial),
+                            fills=[fill_answer("30.00", printed="50.50"), fill_answer("30.00", "20.50", printed="50.50")])
+        out = engine.run(client, "voucher", [("image/jpeg", b"x")])
+        self.assertEqual([c["model"] for c in client.fill_calls], [engine.HAIKU, engine.OPUS])
+        self.assertEqual(len(out["read"]["documents"][0]["lines"]), 2)
 
     def test_missing_page_invoice_matches_the_page_subtotal_and_keeps_totals_empty(self):
         partial = doc(total=None, subtotal=None, vat=None)  # 「หน้า 1/2」缺第 2 页：合计印在缺的页上
@@ -209,8 +280,6 @@ class LinesFill(unittest.TestCase):
         got = out["read"]["documents"][0]
         self.assertEqual(len(got["lines"]), 2)
         self.assertEqual((got["total"], got["subtotal"], got["vat"]), (None, None, None))
-        client = FakeClient(reading(partial), reading(partial), fills=[fill_answer("30.00", "20.50", printed="")])
-        self.assertEqual(engine.run(client, "voucher", [("image/jpeg", b"x")])["read"]["documents"][0]["lines"], [])
 
     def test_only_the_header_is_kept_exactly(self):
         import copy
@@ -253,7 +322,7 @@ class LinesFill(unittest.TestCase):
             if kwargs["output_config"]["format"]["schema"] is lines.SCHEMA:
                 raise ConnectionError("rate limited")
             return FakeClient.create(client, **kwargs)
-        client.messages = SimpleNamespace(create=broken)
+        client.messages = SimpleNamespace(create=broken, stream=streaming(broken))
         out = engine.run(client, "voucher", [("image/jpeg", b"x")])
         self.assertEqual(out["read"]["documents"][0]["lines"], [])
         self.assertIn("ConnectionError", out["stages"][-1]["error"])
@@ -265,7 +334,9 @@ class LinesFill(unittest.TestCase):
         self.assertEqual(len(engine.run(client, "voucher", [("image/jpeg", b"x")])["read"]["documents"][0]["lines"]), 2)
         priced = dict(line("0"), unit_price="5.00", amount="", qty="1")
         client = FakeClient(reading(doc()), fills=[{"lines": [line("100.00"), priced], "printed_subtotal": ""}])
-        self.assertEqual(engine.run(client, "voucher", [("image/jpeg", b"x")])["read"]["documents"][0]["lines"], [])
+        out = engine.run(client, "voucher", [("image/jpeg", b"x")])
+        self.assertEqual(len(out["read"]["documents"][0]["lines"]), 2)  # 有行缺金额：照写，由产品对账标「不完整」
+        self.assertEqual([c["model"] for c in client.fill_calls], [engine.HAIKU, engine.OPUS])
 
     def test_after_opus_the_fill_is_still_haiku(self):
         client = FakeClient(reading(doc(seller_tax="0105546015063")), reading(doc()), fills=[fill_answer("100.00")])
@@ -457,7 +528,7 @@ class OwnBuyer(unittest.TestCase):
         self.assertEqual(erp_claude.to_raw({"doc_kind": "fuel_receipt"}, slip, "purchase")["document_type"],
                          codes.SIMPLIFIED_TAX_INVOICE)
         source = (ROOT / "apps/pearnly_cowork/pearnly_cowork/ocr/execution/workflow.py").read_text()
-        self.assertIn('frappe.db.get_value("Cowork Workspace", doc.workspace, "tax_id")', source)
+        self.assertIn("own_tax, own_name = own_company.of(doc.workspace, company=", source)  # 本公司按这次上传所属的公司（12-14）
         self.assertEqual(source.count("own_tax=own_tax"), 2)  # 原件在甲骨文、原件在本站两条都带
 
 
@@ -483,6 +554,58 @@ class EveryEntry(unittest.TestCase):
         call = forward[forward.index("def _call("):]
         self.assertIn("claude_route.refuse_google(model)", post[:post.index("while True")])
         self.assertIn('claude_route.refuse_google("cloudrun" + path)', call[:call.index("if tasks.active()")])
+
+
+class Truncated(unittest.TestCase):
+    """输出被截断（2026-12-14，70 页油票漏 109 张）：不是读不懂，不升级 Opus；只用写完的票、只算到被截断那张票所在页之前。"""
+
+    def test_salvage_keeps_finished_documents(self):
+        full = reading(doc(page=1, invoice_number="A"), doc(page=1, invoice_number="B"), doc(page=2, invoice_number="C"))
+        read, cut = engine.salvage(Cut(full, '"invoice_number": "C"').text)
+        self.assertEqual(([d["invoice_number"] for d in read["documents"]], cut), (["A", "B"], 2))
+        self.assertEqual((read["entry"], read["doc_kind"], read["uncertain"]), ("enter", "tax_invoice", []))
+        between = Cut(full, ', {"page": 2').text
+        self.assertEqual([d["invoice_number"] for d in engine.salvage(between)[0]["documents"]], ["A", "B"])
+        self.assertIsNone(engine.salvage(between)[1])
+        self.assertEqual(engine.salvage(Cut(full, '"uncertain"').text)[1], 0)  # 票都写完了
+        self.assertEqual(engine.salvage(Cut(full, '"copy_marking"').text), (None, None))  # 表头都没写完
+
+    def test_cut_reading_is_not_escalated_and_counts_pages_before_the_cut(self):
+        full = reading(doc(page=1, invoice_number="A"), doc(page=1, invoice_number="B"), doc(page=2, invoice_number="C"),
+                       doc(page=3, invoice_number="D"))
+        client = FakeClient(Cut(full, '"invoice_number": "D"'))
+        out = engine.run(client, "voucher", [("image/jpeg", b"x")] * 4)
+        self.assertEqual([c["model"] for c in client.calls], [engine.HAIKU])
+        self.assertEqual([d["invoice_number"] for d in out["read"]["documents"]], ["A", "B", "C"])
+        self.assertEqual(out["pages_read"], 2)
+        self.assertEqual(client.calls[0]["max_tokens"], engine.MAX_OUTPUT)
+
+    def test_cut_between_documents_rereads_the_last_page(self):
+        full = reading(doc(page=1, invoice_number="A"), doc(page=2, invoice_number="B"), doc(page=3, invoice_number="C"))
+        out = engine.run(FakeClient(Cut(full, ', {"page": 3')), "voucher", [("image/jpeg", b"x")] * 3)
+        self.assertEqual([d["invoice_number"] for d in out["read"]["documents"]], ["A"])  # 第 2 页可能还有没写的
+        self.assertEqual(out["pages_read"], 1)
+
+    def test_one_page_alone_too_long(self):
+        full = reading(*[doc(page=1, invoice_number=f"N{n}") for n in range(5)])
+        client = FakeClient(Cut(full, '"invoice_number": "N3"'))
+        out = engine.run(client, "voucher", [("image/jpeg", b"x")] * 2)
+        self.assertEqual((out["pages_read"], out["read"]["documents"], len(client.calls)), (0, [], 1))
+
+    def test_finished_documents_failing_a_check_go_to_opus_with_the_pages_read(self):
+        full = reading(doc(page=1, invoice_number="A", seller_tax="0105546015063"), doc(page=2, invoice_number="B"),
+                       doc(page=3, invoice_number="C"))
+        client = FakeClient(Cut(full, '"invoice_number": "C"'),
+                            reading(doc(page=1, invoice_number="A"), doc(page=2, invoice_number="B")))
+        out = engine.run(client, "voucher", [("image/jpeg", bytes([n])) for n in range(4)])
+        self.assertEqual([c["model"] for c in client.calls], [engine.HAIKU, engine.OPUS])
+        sent = [b for b in client.calls[1]["messages"][0]["content"] if b["type"] == "image"]
+        self.assertEqual(len(sent), 2)  # 只交读完了的两页
+        self.assertEqual((out["pages_read"], [d["invoice_number"] for d in out["read"]["documents"]]), (2, ["A", "B"]))
+
+    def test_whole_reading_has_no_pages_read(self):
+        out = engine.run(FakeClient(reading(doc())), "voucher", [("image/jpeg", b"x")])
+        self.assertNotIn("pages_read", out)
 
 
 if __name__ == "__main__":

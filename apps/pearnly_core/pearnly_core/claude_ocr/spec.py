@@ -23,6 +23,8 @@ entry:
 - date: the invoice / document date as YYYY-MM-DD; date_raw: the date text exactly as printed. Thai Buddhist years: 25xx minus 543 (2568 -> 2025; two-digit 68 -> 2568 BE -> 2025). Day first (dd/mm/yy). due_date: printed due date (YYYY-MM-DD) or null.
 - seller_* = issuer of the document; buyer_* = customer it is addressed to. Tax IDs: the 13 digits only (strip dashes/spaces). Read every digit carefully; Thai tax IDs carry a check digit.
 - branch: "00000" when marked สำนักงานใหญ่ / head office; otherwise the printed branch number left-padded to 5 digits; null when not printed.
+- seller_branch_text / buyer_branch_text: that party's branch wording exactly as printed (e.g. สำนักงานใหญ่, สาขาที่ 00018, สาขา-ซอยประชุม, Branch 2), empty when no branch is printed. The 5-digit branch fields above keep their own rule.
+- buyer_customer_no: the customer number or code the issuer gives the buyer, exactly as printed next to its label (รหัสลูกค้า / Customer Code / Cust. No. / Customer ID), empty when not printed. It is never the invoice number; do not move it into notes.
 - subtotal = amount before VAT (after discounts); vat = VAT amount; total = grand total including VAT (before any withholding deduction). For customs: subtotal = VAT base (ฐานภาษีมูลค่าเพิ่ม) if printed else null, vat = VAT amount, total = total amount paid printed. No VAT printed -> vat null (or "0.00" only if 0 / zero-rated is printed explicitly). Money as plain decimals with 2 places, no commas. discount = bill-level discount amount if printed. price_mode: "inclusive" when prices are printed VAT-included (ราคารวม VAT / VAT Included / ABB receipts), "exclusive" when VAT is added on top, null if unclear.
 - wht_rate / wht_amount: only if withholding tax is printed on THIS document.
 - payment_method, payment_received, cash_amount, change_amount: only as printed (cash / transfer / card etc.).
@@ -64,7 +66,8 @@ LINE = {"type": "object", "additionalProperties": False,
         "properties": {"description": _S, "code": _S, "barcode": _S, "item_type": _S, "qty": _S, "unit": _S, "unit_price": _S,
                        "discount": _S, "discount_percent": _S, "amount": _S, "vat_rate": _S}}
 DOC_FIELDS = ("invoice_number", "date", "date_raw", "due_date", "seller_name", "seller_tax", "seller_branch", "seller_address",
-              "buyer_name", "buyer_tax", "buyer_branch", "buyer_address", "currency", "price_mode", "subtotal", "discount", "vat",
+              "buyer_name", "buyer_tax", "buyer_branch", "buyer_address", "seller_branch_text", "buyer_branch_text",
+              "buyer_customer_no", "currency", "price_mode", "subtotal", "discount", "vat",
               "total", "wht_rate", "wht_amount", "payment_method", "payment_received", "cash_amount", "change_amount", "notes")
 DOCUMENT = {"type": "object", "additionalProperties": False, "required": ["page", *DOC_FIELDS, "lines"],
             "properties": {"page": {"type": "integer"}, **{f: _S for f in DOC_FIELDS}, "lines": {"type": "array", "items": LINE}}}

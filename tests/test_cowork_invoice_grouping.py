@@ -1,9 +1,9 @@
 """Offline invoice grouping and Decimal rules; no Site, file IO or OCR provider."""
 from copy import deepcopy
-from decimal import Decimal, ROUND_HALF_UP, localcontext
+from decimal import Decimal
 import unittest
 
-from pearnly_cowork.ocr.grouping import group_invoices, _norm_price
+from pearnly_cowork.ocr.grouping import group_invoices
 from pearnly_cowork.ocr.money import normalize_id, normalize_money, valid_thai_tax_id
 from pearnly_cowork.ocr.pages import history_pages
 from pearnly_cowork.ocr.schema.invoice import ThaiInvoice
@@ -38,15 +38,6 @@ class MoneyContract(unittest.TestCase):
         self.assertNotEqual(normalize_money("9007199254740992"), normalize_money("9007199254740993"))
         self.assertEqual(normalize_money("9" * 400), Decimal("9" * 400))
         self.assertNotEqual(normalize_money("0." + "0" * 399 + "1"), Decimal(0))
-
-    def test_decimal_price_keys_pin_half_even_and_keep_negative_zero(self):
-        for value, expected in [("2.675", "2.68"), ("1.005", "1.00"), ("1.015", "1.02"),
-                                ("-2.675", "-2.68"), ("-0.005", "-0.00"), ("2.665", "2.66")]:
-            self.assertEqual(_norm_price(value), expected)
-        with localcontext() as context:
-            context.rounding = ROUND_HALF_UP
-            self.assertEqual(_norm_price("2.665"), "2.66")
-        self.assertEqual(_norm_price("Price unavailable"), "Price unavailable")
 
     def test_thai_tax_id_normalization_and_mod11(self):
         prefix = "073552700028"
@@ -135,24 +126,16 @@ class InvoiceGrouping(unittest.TestCase):
         self.assertEqual(group["invoice_fields"]["history_id"], "original-history")
         self.assertIn("source_refs", group["source_pages"][0]["fields"])
 
-    def test_strict_and_substring_item_dedup_keep_longer_name_without_altering_caller(self):
-        source = [page(1, invoice_number="A", items=[item("ราคา ส่ง", "1", "฿10")]),
-                  page(2, invoice_number="A", items=[item("ราคาส่ง", "1 ก้อน", "10.00"),
-                                                    item("ราคาส่ง Original", "1", "10")])]
+    def test_items_are_joined_in_page_order_without_dropping_repeated_rows(self):
+        # 12-15 去掉 _merge_items：票面真有两行相同（油票两种水各送一份、赠品）不再删成一行；复写联由识别读成一张
+        water = item("น้ำดื่ม", "1", "0")
+        source = [page(1, invoice_number="A", items=[item("ดีเซล", "20", "33.55"), water, dict(water)]),
+                  page(2, invoice_number="A", items=[item("ราคาส่ง", "1 ก้อน", "10.00"), item("ราคาส่ง Original", "1", "10")])]
         original = deepcopy(source)
         group = group_invoices(source)[0]
-        self.assertEqual(len(group["invoice_fields"]["items"]), 1)
-        self.assertEqual(group["invoice_fields"]["items"][0]["name"], "ราคาส่ง Original")
+        self.assertEqual([i["name"] for i in group["invoice_fields"]["items"]],
+                         ["ดีเซล", "น้ำดื่ม", "น้ำดื่ม", "ราคาส่ง", "ราคาส่ง Original"])
         self.assertEqual(source, original)
-
-    def test_fuzzy_copy_threshold_is_at_least_half_and_normal_pages_do_not_fuzzy_merge(self):
-        first = [item("Chocolate cookie", price="5"), item("Pearnly rice 1kg", price="9")]
-        copy_page = [first[0].copy(), item("Pearnly rice 1k9", price="9")]
-        grouped = group_invoices([page(1, invoice_number="A", items=first), page(2, invoice_number="A", items=copy_page)])
-        self.assertEqual(len(grouped[0]["invoice_fields"]["items"]), 2)
-        normal_page = copy_page + [item("Tea", price="2")]
-        grouped = group_invoices([page(1, invoice_number="A", items=first), page(2, invoice_number="A", items=normal_page)])
-        self.assertEqual(len(grouped[0]["invoice_fields"]["items"]), 4)
 
     def test_same_physical_page_siblings_and_history_adapter_keep_evidence(self):
         source = [page(4, invoice_number="A", total_amount="107"),

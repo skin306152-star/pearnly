@@ -113,12 +113,15 @@ class CheckpointCache(unittest.TestCase):
         self.addCleanup(lambda: setattr(frappe.local, "db", None))
         # 部署前的旧格式：整块 JSON 作底；按行存的覆盖它
         db.get_value.side_effect = lambda *a, **k: json.dumps({"a": {"state": "started"}, "old": {"state": "done", "body": 0}})
-        selects, writes = [], []
+        selects, writes, renewals = [], [], []
 
         def sql(query, values=None, *args, **kwargs):
             if query.lstrip().startswith("SELECT"):
                 selects.append(values)
                 return [frappe._dict(checkpoint_key=key, state=state, body=body) for key, (state, body) in rows.items()]
+            if query.lstrip().startswith("UPDATE"):  # 写检查点时顺手续租（12-14 识别第三车）
+                renewals.append(values)
+                return ()
             writes.append(values)
             rows[values[6]] = (values[7], values[8])
             return ()
@@ -133,6 +136,7 @@ class CheckpointCache(unittest.TestCase):
         self.assertEqual(len(selects), 1)
         self.assertEqual(len(writes), 1)               # 只写这一个调用的那一行，不重写整块
         self.assertEqual(writes[0][5:9], ("work-1", "b", "done", "2"))
+        self.assertEqual([values[1] for values in renewals], ["work-1"])  # 写一次续一次租，只续这份
         self.assertEqual(writes[0][0], work._row_name("work-1", "b"))
         with work.context("work-1"):
             work.checkpoint("a")

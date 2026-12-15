@@ -176,6 +176,11 @@ class ThaiInvoice(BaseModel):
     buyer_tax: str = Field(default="", description="13-digit Thai tax ID or empty")
     buyer_addr: str = Field(default="")
     buyer_branch: str = Field(default="", description="branch no. as printed, e.g. 00018")
+    # 票面分店原文（Claude 路线识别后规整 `printed_parties.settle` 另存，不归一；对方档区分同税号多档用，12-14）
+    seller_branch_text: str = Field(default="", description="seller branch text exactly as printed")
+    buyer_branch_text: str = Field(default="", description="buyer branch text exactly as printed")
+    # 票面印的客户编号（开票方给买方的编号，对方档区分同税号多档的第一记号，见对方档记号字段约定 12-14）
+    buyer_customer_no: str = Field(default="", description="customer number the issuer gives the buyer, as printed")
 
     subtotal: str = Field(default="", description="number-as-string, no commas")
     vat: str = Field(default="", description="number-as-string, no commas")
@@ -218,6 +223,8 @@ class ThaiInvoice(BaseModel):
 
     notes: str = Field(default="", description="remark text")
     category: str = Field(default="", description="3-5 char summary in items' language")
+    # 识别定不下来的栏（Claude 路线 `claude_ocr.segments.unsettle`，12-14）：{栏: 读出的值}；复核按它标出那一格，改过就不再标
+    unsettled: Dict[str, str] = Field(default_factory=dict, description="fields still unsure after re-reading: field -> value as read")
 
     # P0 修 (2026-05-26) · 同页多票:图片型 PDF 一页可能印多张独立发票
     # (各自 invoice_number + 合计)。Layer 2 把第 1 张放顶层字段,其余每张作为
@@ -254,6 +261,9 @@ class ThaiInvoice(BaseModel):
         "buyer_tax",
         "buyer_addr",
         "buyer_branch",
+        "seller_branch_text",
+        "buyer_branch_text",
+        "buyer_customer_no",
         "subtotal",
         "vat",
         "wht_rate",

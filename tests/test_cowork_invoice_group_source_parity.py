@@ -67,10 +67,16 @@ _MONEY_KEYS = grouping._MONEY_BLOCK + grouping._MONEY_NEAR_BLOCK
 def _without_money_block(groups):
     out = deepcopy(groups)
     for group in out:
+        # 有意差异（2026-12-15）：明细按页序原样接上，不再按（名称、数量、单价）去重（旧线上 _merge_items），明细另行核对
+        group["invoice_fields"].pop("items", None)
         if len(group.get("source_pages") or []) > 1:
             for key in _MONEY_KEYS:
                 group["invoice_fields"].pop(key, None)
     return out
+
+
+def _joined_items(group):
+    return [it for p in group["source_pages"] for it in ((p.get("fields") or {}).get("items") or []) if isinstance(it, dict)]
 
 
 def compare_groups(namespace, value):
@@ -79,6 +85,10 @@ def compare_groups(namespace, value):
     new = grouping.group_invoices(value)
     assert value == original, "New grouping changed caller evidence"
     assert _without_money_block(old) == _without_money_block(new), (value, old, new)
+    for group in new:
+        built = group["invoice_fields"].get("items")
+        if built is not None and group["source_pages"] and group["invoice_fields"] is not group["source_pages"][0].get("fields"):
+            assert built == _joined_items(group)[:len(built)], (value, group)
 
 
 def verify(contents):
@@ -126,7 +136,6 @@ def verify(contents):
         amount = Decimal(cents) / 100
         for value in (str(amount), f"฿{amount:,.2f}"):
             assert Decimal(str(old["normalize_money"](value))) == money.normalize_money(value), value
-            assert old["_norm_price"](value) == grouping._norm_price(value), value
             money_cases += 1
     for value in (None, "", "-", ".", "-.", "unreadable", "1.2.3", "--2", True, "NaN", "Infinity"):
         assert old["normalize_money"](value) is money.normalize_money(value) is None, value
@@ -137,17 +146,6 @@ def verify(contents):
         assert old["valid_thai_tax_id"](value) == money.valid_thai_tax_id(value)
 
     # Explicit semantic differences, never tolerated by the normal parity loop.
-    rounding = [("2.675", "2.67", "2.68"), ("2.665", "2.67", "2.66"),
-                ("1.015", "1.01", "1.02"), ("-2.675", "-2.67", "-2.68"),
-                ("-0.005", "-0.01", "-0.00")]
-    for value, previous, exact in rounding:
-        assert old["_norm_price"](value) == previous, (value, "source boundary changed")
-        assert grouping._norm_price(value) == exact, (value, "new boundary changed")
-    for second, previous_count, exact_count in [("2.67", 1, 2), ("2.68", 2, 1)]:
-        source = [page(1, invoice_number="A", items=[item(price="2.675")]),
-                  page(2, invoice_number="A", items=[item(price=second)])]
-        assert len(old["group_pages_to_invoices"](deepcopy(source))[0]["invoice_fields"]["items"]) == previous_count
-        assert len(grouping.group_invoices(source)[0]["invoice_fields"]["items"]) == exact_count
     boundaries = [
         ("binary_integer_precision", "9007199254740992", "9007199254740993"),
         ("float_overflow", "9" * 400, "8" * 400),
@@ -159,12 +157,10 @@ def verify(contents):
         assert len(old["group_pages_to_invoices"](deepcopy(source))) == 1, label
         assert len(grouping.group_invoices(source)) == 2, label
         assert money.normalize_money(first) != money.normalize_money(second), label
-    assert old["_norm_price"]("9" * 400) == "inf"
-    assert grouping._norm_price("9" * 400) == "9" * 400 + ".00"
     print(json.dumps({"status": "PASS", "source": SOURCE_SHA, "fixed_group_cases": len(fixtures),
         "random_group_batches": 3000, "ordinary_money_cases": money_cases, "tax_cases": 3000,
-        "explicit_differences": {"half_cent_price_keys": rounding, "item_count_cases": 2,
-                                 "invoice_count_cases": [entry[0] for entry in boundaries], "overflow_price_key": 1}},
+        "explicit_differences": {"items_joined_without_dedup": True,
+                                 "invoice_count_cases": [entry[0] for entry in boundaries]}},
         ensure_ascii=False))
 
 

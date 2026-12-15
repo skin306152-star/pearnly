@@ -99,6 +99,17 @@ class ReviewReasons(unittest.TestCase):
         self.assertEqual(codes(pages, edited=True), [])
         self.assertEqual(codes(pages, duplicate=True), ["duplicate"])
 
+    def test_a_field_still_unsure_after_rereading_is_named_until_edited(self):
+        unsure = page(invoice_number="TX9A-0091", unsettled={"invoice_number": "TX9A-0091", "buyer_tax": ""})
+        self.assertEqual(review.reasons([unsure]), [{"code": "uncertain", "field": "invoice_number"}])  # 买方已有值：不再算
+        edited = page(invoice_number="TX9A-0041", unsettled={"invoice_number": "TX9A-0091"})
+        self.assertEqual(review.reasons([edited]), [])
+        acknowledged = page(invoice_number="TX9A-0091", unsettled={"invoice_number": "TX9A-0091"}, review_resolved=["uncertain"])
+        self.assertEqual(review.reasons([acknowledged]), [])
+
+    def test_an_unsure_own_tax_id_is_not_a_reason(self):
+        self.assertEqual(review.reasons([page(buyer_tax="", unsettled={"buyer_tax": ""})]), [])
+
     def test_a_non_invoice_has_no_reason(self):
         self.assertEqual(codes([page(is_not_invoice=True, seller_tax="1")]), [])
 

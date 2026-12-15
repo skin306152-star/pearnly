@@ -13,7 +13,7 @@
   （手工新建的空白票、Cowork 改识别结果；评估 2026-11-30-cc-erp-parity-docs P3）。
 - 确认（:func:`still_confirmed`）：只写确认过、确认后没再改过的票（按票面版本比）。
 
-纯函数：只依赖标准库与 `tax_documents.amounts`（同样是纯函数）。
+纯函数：只依赖标准库与 `tax_documents.amounts` / `tax_documents.unsure`（同样是纯函数）。
 """
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Mapping, Tuple
 
+from pearnly_core.tax_documents import unsure
 from pearnly_core.tax_documents.amounts import digits, valid_tax_id
 
 NUMBER, DUPLICATE, TAX_ID, AMOUNT, DATE = "number", "duplicate", "tax_id", "amount", "date"
@@ -34,7 +35,6 @@ VAT_RATE = Decimal("0.07")
 VAT_TOLERANCE = Decimal("1")  # 税额与 7% 差 1 泰铢内算平（同 Cowork `history.review._AMOUNT_TOLERANCE`）
 BUDDHIST_OFFSET = 543
 TEXT_MAX = 200
-LINES_MAX = 200
 ADD_LINE = "lines.add"          # 明细末尾加一行空行
 REMOVE = "remove"               # ``lines.<行>.remove``：删那一行
 
@@ -84,16 +84,39 @@ def face(fields: Mapping[str, Any]) -> Dict[str, Any]:
     parsed = day(out["date"])
     if isinstance(parsed, date):
         out["date"] = parsed.isoformat()
+    # 明细不设行数上限（12-15：原截到 200 行，260 行长单后 60 行看不到、改不了，行合计按截断后的行算会误标；写账用的是完整明细）
     out["lines"] = [{key: _text(line.get(key)) for key in LINE_FIELDS}
-                    for line in (fields.get("lines") or ())[:LINES_MAX] if isinstance(line, Mapping)]
+                    for line in (fields.get("lines") or ()) if isinstance(line, Mapping)]
     return out
 
 
-def check(row: Mapping[str, Any]) -> Dict[str, Any]:
+# 识别定不下来的栏（``claude_ocr.segments.unsettle``，识别字段名）→ 票面格与标记码；本方税号票面上没有格，只标在行上。
+_UNSETTLED = {"invoice_number": ("doc_no", NUMBER), "date": ("date", DATE), "subtotal": ("subtotal", AMOUNT),
+              "vat": ("vat", AMOUNT), "total": ("total", AMOUNT)}
+OWN_TAX = "own_tax"
+
+
+def unsettled_face(unsettled: Any, party: str, now: Mapping[str, Any] | None = None) -> Dict[str, str]:
+    """识别记下的 ``{识别栏: 读出的值}`` → ``{票面格: 读出的值}``。``party`` 是对方（进项 ``seller``、销项 ``buyer``）。
+    ``now``：这张票现在的值（识别栏名）；给了且某栏已不是读出的值（识别后补上了本方税号、人改过）就不再算（`tax_documents.unsure`）。"""
+    names = {field: face for field, (face, _code) in _UNSETTLED.items()}
+    names.update({f"{party}_tax": "party_tax", f"{party}_branch": "party_branch", unsure.own_tax(party): OWN_TAX})
+    return unsure.still(unsettled, now, names)
+
+
+def check(row: Mapping[str, Any], unsettled: Mapping[str, str] | None = None) -> Dict[str, Any]:
     """一行票面的标记：``{"marks": [码…]（按 MARKS 顺序、去重）, "cells": {格: 码}, "blocking": [格…]}``。
-    ``blocking`` 是写不进 Express 的格（这一张这次不写），其余只标不拦。"""
+    ``blocking`` 是写不进 Express 的格（这一张这次不写），其余只标不拦。
+    ``unsettled``（:func:`unsettled_face`）：识别定不下来的格，格里还是读出的值就标出来（人改过就不标），不拦。"""
     cells: Dict[str, str] = {}
     blocking: List[str] = []
+    codes = {face: code for face, code in _UNSETTLED.values()} | {"party_tax": TAX_ID, "party_branch": TAX_ID}
+    own_mark = []
+    for key, value in (unsettled or {}).items():
+        if key == OWN_TAX:
+            own_mark.append(TAX_ID)
+        elif key in codes and _text(row.get(key)) == _text(value):
+            cells[key] = codes[key]
     if not _text(row.get("doc_no")):
         cells["doc_no"] = NUMBER
         blocking.append("doc_no")
@@ -133,7 +156,7 @@ def check(row: Mapping[str, Any]) -> Dict[str, Any]:
         line_sum += line_amount
     if lines_ok and sub is not None and abs(line_sum - sub) > CENT:
         cells["subtotal"] = AMOUNT
-    marks = [code for code in MARKS if code in cells.values()]
+    marks = [code for code in MARKS if code in cells.values() or code in own_mark]
     return {"marks": marks, "cells": cells, "blocking": blocking}
 
 
@@ -155,8 +178,6 @@ def edit(row: Mapping[str, Any], field: str, value: Any) -> Tuple[Dict[str, Any]
     out = face(row)
     op, at = line_op(field)
     if op == "add":
-        if len(out["lines"]) >= LINES_MAX:
-            raise ReviewError("too many lines")
         out["lines"].append({key: "" for key in LINE_FIELDS})
     elif op == REMOVE:
         if at >= len(out["lines"]):

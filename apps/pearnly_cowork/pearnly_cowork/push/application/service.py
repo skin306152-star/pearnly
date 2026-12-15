@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import frappe
 from frappe import _
 
+from pearnly_cowork.access import own_company
 from pearnly_cowork.access import scope
 from pearnly_cowork.connections import access as connection_access
 from pearnly_cowork.connections import service as connections
@@ -183,7 +184,7 @@ def prepare(history, connection, request_key, expected_history_version, expected
         frappe.throw(_(error.code), frappe.PermissionError if error.status_code == 403 else frappe.ValidationError)
     selected = endpoint_with_account_choice(deepcopy(loaded.endpoint), choice)
     fixed = _fixed(doc.name, loaded.doc.name, target.account_set, fixed)
-    own_tax = frappe.db.get_value("Cowork Workspace", doc.workspace, "tax_id", for_update=True) or ""
+    own_tax, own_company_name = _own_tax(doc, loaded.doc.name, target.account_set, lock=True)
     history_value = storage.project(doc)
     history_value.update(id=doc.name, client_id=doc.client or None,
         tenant_id=loaded.access.tenant_id, workspace_client_id=doc.workspace)
@@ -238,7 +239,8 @@ def prepare(history, connection, request_key, expected_history_version, expected
         row = ledger.reserve(context=context, request_key=request_key, frozen_target={**asdict(target),
             "request_intent": intent, "connection_revision": loaded.revision, "original_history": prior,
             "preparation_date": datetime.now(ZoneInfo("Asia/Bangkok")).date().isoformat(),
-            "own_tax_id": own_tax, "preparation_evidence": evidence,
+            "own_tax_id": own_tax, "own_tax_basis": OWN_TAX_BASIS, "own_company": own_company_name,
+            "preparation_evidence": evidence,
             **ledger.writer_scope(loaded.doc.name, target.account_set)},
             frozen_payload={"adapter": "express", "choice_needed": decision["needed"]},
             disposition="manual", reason=f"choice_needed:{kinds}", checks=[], route_device=route_device)
@@ -266,8 +268,8 @@ def prepare(history, connection, request_key, expected_history_version, expected
     evidence = {**evidence, "basis_hash": ledger.basis_hash(preparation, payload)}
     frozen = asdict(target)
     frozen.update(request_intent=intent, connection_revision=loaded.revision,
-        original_history=prior, preparation_date=today.isoformat(), own_tax_id=own_tax,
-        preparation_evidence=evidence, **ledger.writer_scope(loaded.doc.name, target.account_set))
+        original_history=prior, preparation_date=today.isoformat(), own_tax_id=own_tax, own_tax_basis=OWN_TAX_BASIS,
+        own_company=own_company_name, preparation_evidence=evidence, **ledger.writer_scope(loaded.doc.name, target.account_set))
     if decision.get("decided_by"):
         # 每一类按什么定的（账套记忆 / 公司规则 / Express 历史 / 任务默认），经 F19 的 written 交给 CC 说清楚
         frozen["decided_by"] = dict(decision["decided_by"])
@@ -923,7 +925,7 @@ def _express_context(doc, loaded, account_set_key):
     except TargetSelectionError as error:
         frappe.throw(_(error.code), frappe.PermissionError if error.status_code == 403 else frappe.ValidationError)
     selected = endpoint_with_account_choice(deepcopy(loaded.endpoint), choice)
-    own_tax = frappe.db.get_value("Cowork Workspace", doc.workspace, "tax_id") or ""
+    own_tax = _own_tax(doc, loaded.doc.name, target.account_set)[0]
     history_value = storage.project(doc)
     history_value.update(id=doc.name, client_id=doc.client or None,
         tenant_id=loaded.access.tenant_id, workspace_client_id=doc.workspace)
@@ -945,6 +947,21 @@ def _express_context(doc, loaded, account_set_key):
             "invoice_date": invoice_date}
 
 
+# 冻结的本方税号怎么来的（12-14 起 ``company``：这份账套所属公司，`access.own_company`）；派发核对按同一来源重算
+# （`push.native.service`）。上线前准备、没带这一键的照旧按工作空间税号核。
+OWN_TAX_BASIS = "company"
+
+
+def _own_tax(doc, connection, account_set, *, lock=False) -> tuple:
+    """推往这份账套时的本方 ``(税号, 公司主档编号)``：这份账套所属公司的，归不到公司用工作空间的（编号为空串）
+    （`access.own_company`，12-14；事务所一个工作空间管几家客户公司，工作空间税号不是这家公司的）。冻结时两样都记，派发核对按冻结的
+    公司编号直接读主档（不再读账套目录）。``lock``：照旧锁工作空间行（派发核对同一把锁）。"""
+    if lock:
+        frappe.db.get_value("Cowork Workspace", doc.workspace, "tax_id", for_update=True)
+    found = own_company.resolve(doc.workspace, connection=connection, account_set=account_set)
+    return found[0], found[2]
+
+
 def mrerp_basis(doc, loaded, account_set_key, catalog_request_id=None, catalog_revision=None, *, lock=True):
     """MR.ERP 直写与代录同一份准备：冻结目标账套 + 整理后的票面 + 已配置映射 + 本方税号 → (目标, 冻结的目标信息, 载荷)。
 
@@ -958,7 +975,7 @@ def mrerp_basis(doc, loaded, account_set_key, catalog_request_id=None, catalog_r
             account_set_key=account_set_key, request_id=catalog_request_id, revision=catalog_revision)
     except TargetSelectionError as error:
         frappe.throw(_(error.code), frappe.PermissionError if error.status_code == 403 else frappe.ValidationError)
-    own_tax = frappe.db.get_value("Cowork Workspace", doc.workspace, "tax_id", for_update=lock) or ""
+    own_tax, own_company_name = _own_tax(doc, loaded.doc.name, target.account_set, lock=lock)
     history_value = storage.project(doc)
     history_value.update(id=doc.name, client_id=doc.client or None,
         tenant_id=loaded.access.tenant_id, workspace_client_id=doc.workspace)
@@ -975,7 +992,8 @@ def mrerp_basis(doc, loaded, account_set_key, catalog_request_id=None, catalog_r
     today = datetime.now(ZoneInfo("Asia/Bangkok")).date()
     frozen = asdict(target)
     frozen.update(request_intent=None, connection_revision=loaded.revision, original_history=prior,
-        preparation_date=today.isoformat(), own_tax_id=own_tax)
+        preparation_date=today.isoformat(), own_tax_id=own_tax, own_tax_basis=OWN_TAX_BASIS,
+        own_company=own_company_name)
     # 冻结进账本须是纯 JSON：库里读出的日期 / 时间 / Decimal 转成字符串（生成器按字符串解析日期）。
     payload = json.loads(json.dumps({"histories": [flatten_history_for_mrerp(history_value)], "mappings": mappings},
                                     ensure_ascii=False, default=str))

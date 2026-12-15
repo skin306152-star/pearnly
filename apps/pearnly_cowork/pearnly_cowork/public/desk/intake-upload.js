@@ -588,6 +588,21 @@
 			for (const field of ["invoice_number", "total_amount", "party_tax"]) {
 				form.set_df_property(field, "reqd", field === "party_tax" && exempt ? 0 : 1);
 			}
+			mark_unsure(fields, direction);
+		};
+		// 识别重读后仍定不下来的栏（`unsettled`：栏 → 读出的值）：还是读出的值就用官方的出错样式（`df.invalid` → `set_invalid`）
+		// 框出来，一改就去掉；不拦保存。字段刷新（改只读、必填）时 Frappe 只重算必填样式，所以一张票摆完后再上一次（`fill`）。
+		const mark_unsure = (fields, direction) => {
+			const unsure = fields.unsettled || {};
+			for (const [field, key] of Object.entries(FIELD_KEYS(direction))) {
+				const control = form.fields_dict[field];
+				if (!control?.$wrapper) continue;
+				const read = unsure[key];
+				const mark = on => { control.df.invalid = on ? 1 : 0; control.set_invalid?.(); };
+				mark(read !== undefined && String(fields[key] ?? "").trim() === String(read).trim());
+				control.$wrapper.off("input.unsettled change.unsettled")
+					.one("input.unsettled change.unsettled", "input, select, textarea", () => mark(false));
+			}
 		};
 		/** 按进项 / 销项摆字段：对方是卖方还是买方，标签与取值都跟着换。 */
 		const show_fields = (fields, direction) => {
@@ -716,6 +731,7 @@
 			show_fields(working, direction);
 			show_notice(record);
 			set_reviewable(index >= 0);
+			void Promise.resolve(settled).then(() => mark_unsure(working, direction));
 			void load_warehouses(record);
 		};
 		const detail = async record_name => {

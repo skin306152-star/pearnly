@@ -391,7 +391,7 @@ def intake(company, filename, content, request_key) -> dict:
         frappe.throw(frappe._("cowork.company.pending.no_target"))
     source = files.create(row.workspace, filename, content, request_key)
     result = ocr.submit(source["name"], f"{request_key}:ocr"[:128], connection=connection,
-                        account_set_key=account_set or None)
+                        account_set_key=account_set or None, company=company)
     return {"accepted": True, "source": source["name"], **{k: v for k, v in (result or {}).items() if k != "accepted"}}
 
 

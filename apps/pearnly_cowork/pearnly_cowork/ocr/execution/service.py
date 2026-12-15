@@ -50,7 +50,7 @@ TARGETS = ("mrerp", "express", "none")
 
 
 def submit(source_file, request_key, *, direction=None, posting_kind=None, payment=None,
-           connection=None, account_set_key=None, target=None):
+           connection=None, account_set_key=None, target=None, company=None):
     scope.require("intake")
     if not isinstance(request_key, str) or not 1 <= len(request_key.strip()) <= 128:
         frappe.throw(_("A request key of 1 to 128 characters is required."))
@@ -71,7 +71,7 @@ def submit(source_file, request_key, *, direction=None, posting_kind=None, payme
     # 目标只在带了时进指纹：不带目标的老请求指纹不变，重放照旧认得出来。
     fingerprint = store.digest([source.name, source.sha256, frappe.session.user, request_key,
                                 direction, posting_kind, payment, *([connection, account_set_key] if connection else []),
-                                *([target] if target else [])])
+                                *([target] if target else []), *([company] if company else [])])
     admitted = _admitted(name, fingerprint, source)
     if admitted is not None:
         return admitted
@@ -110,6 +110,8 @@ def submit(source_file, request_key, *, direction=None, posting_kind=None, payme
         "examples_json": store.encode(examples), "anchor_date": frozen["anchor_date"],
         "direction": direction, "posting_kind": posting_kind, "payment": payment,
         "target_connection": connection, "target_account_set": account_set_key, "intake_target": target,
+        # 这次上传所属的公司（CC 对话所在的公司、文件夹 / 定时任务规则记的公司）：识别时判「本公司」用（`access.own_company`，12-14）
+        "company": str(company or "")[:140],
         "phase": "admitted",
         "billing_state": "not_due", "work_name": work_name})
     # Core commits admission+Work together. The Batch already contains the exact

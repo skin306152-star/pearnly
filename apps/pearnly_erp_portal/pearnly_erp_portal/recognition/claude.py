@@ -3,8 +3,8 @@
 ``structured`` / ``review`` / ``finish``。不调谷歌（不调 Vision 取原文核对）。"""
 import re
 
-from pearnly_core.claude_ocr import client, lines as claude_lines
-from pearnly_core.tax_documents import claude_kinds
+from pearnly_core.claude_ocr import client, lines as claude_lines, segments
+from pearnly_core.tax_documents import claude_kinds, printed_parties
 
 
 # 不是采购 / 销售单据的种类（ERP 提示词口径「is_document：根本不是采购 / 销售单据时为 false」）：报价单、订单、送货单仍算单据。
@@ -35,10 +35,12 @@ def _lines(doc, purchase):
     return out
 
 
-def to_raw(read, doc, label, own_tax=None):
+def to_raw(read, doc, label, own_tax=None, own_name=None):
     """标准格式的一张单 → ERP 采购 / 销售提示词要的原始字段（字段名照各自 PROMPT）。"""
     purchase = label.startswith("purchase")
     doc = claude_kinds.with_own_buyer(doc, own_tax)  # 票上印着本公司做买方：买方就是本公司（用户 12-03）
+    # 识别后规整（12-14，与 Cowork 同一份）：本方名称用公司主档名称、分店号只认数字、去掉全空明细行
+    doc = printed_parties.settle(doc, own_tax, own_name)
     printed = {"subtotal": _num(doc.get("subtotal")), "discount": _num(doc.get("discount")), "vat": _num(doc.get("vat")),
                "total": _num(doc.get("total"))}
     raw = {"doc_no": doc.get("invoice_number"), "doc_date": doc.get("date"), "doc_date_raw": doc.get("date_raw"),
@@ -52,6 +54,8 @@ def to_raw(read, doc, label, own_tax=None):
         kind, number = _branch(doc.get("seller_branch"))
         raw.update(due_date=doc.get("due_date"), supplier_name=doc.get("seller_name"), supplier_tax_id=doc.get("seller_tax"),
                    supplier_branch_type=kind, supplier_branch_no=number, supplier_address=doc.get("seller_address"),
+                   # 票面分店原文里的名称进「分支机构名称」（主会话 12-14 定，不加新格）
+                   supplier_branch_name=printed_parties.branch_name(doc.get("seller_branch_text")) or None,
                    # 不带共用格式的 notes：那一栏没有约束，模型写的是自己的识别说明（英文，「Form title… not transcribed」），
                    # 带过来会显示在 LINE 卡片「备注」、进单据备注，票面没印明细时还会当成那一行的品名（10-24 验收问题 18）
                    currency=doc.get("currency"), has_vat=has_vat, price_mode=doc.get("price_mode"),
@@ -67,7 +71,7 @@ def to_raw(read, doc, label, own_tax=None):
     return {k: v for k, v in raw.items() if v is not None}
 
 
-def read_all(images, *, structured, review, label, finish=None, progress=None, own_tax=None, originals=None):
+def read_all(images, *, structured, review, label, finish=None, progress=None, own_tax=None, originals=None, own_name=None):
     """与 ``policy.read_all`` 同样的返回：[(结果, 检查代码, 模型), …]，第一张在前；读不出返回 []。
     ``originals``：附件都在甲骨文（原件层，ADR-024）时只交引用，甲骨文按同样做法转正、渲染，原件不经过生产。"""
     if progress:
@@ -94,10 +98,13 @@ def read_all(images, *, structured, review, label, finish=None, progress=None, o
         return [({"not_document": True, "lines": []}, [], model)]
     found = []
     for doc in docs:
-        result = structured(to_raw(read, doc, label, own_tax))
+        result = structured(to_raw(read, doc, label, own_tax, own_name))
         if result:
             result.pop("additional_documents", None)
             result["claude"] = {"escalated": outcome.get("escalated"), "usd": outcome.get("usd"), "where": outcome.get("where")}
+            if doc.get(segments.UNSETTLED):
+                # 重读后仍定不下来的栏（{识别栏: 读出的值}）：复核卡按它标出那一格，人改过就不标（`write_precheck.review.check`）
+                result[segments.UNSETTLED] = dict(doc[segments.UNSETTLED])
             if finish:
                 finish(result)
             found.append((result, review(result), model))
