@@ -31,8 +31,8 @@ from pearnly_core.write_precheck import contracts as card  # noqa: E402
 # 按批预选部门（12-15）的替身：这份账套没有部门主档，CC 卡片不出部门题（部门格的判定在 tests/test_cowork_batch_department.py）
 BATCH_FIELDS = types.SimpleNamespace(KIND="department", NONE="__none__", SHOWN="shown",
                                      view=lambda *a, **k: {"state": "hidden", "options": [], "preselect": ""},
-                                     fixed_for=lambda *a: {}, valid=lambda view, value: "",
-                                     set_on_documents=lambda names, value: len(list(names)))
+                                     valid=lambda view, value: "")
+BATCH_DEPARTMENT = types.SimpleNamespace(fixed_for=lambda *a: {})
 
 def _real_goods_posting():
     """入账方式的纯规则（`push.express.goods_posting`）用真的：判定源按它认「画像未知、带明细」（G-A4）。"""
@@ -186,8 +186,9 @@ def load(doc=None, *, block=None, needed=(), decided=None, goods=False, stop_boo
         "pearnly_cowork.push.choices": choice_store,
         "pearnly_cowork.push.lifecycle": ns(result_unknown=lambda status, reason: reason == "UNKNOWN"),
         "pearnly_cowork.push.application": ns(service=service, goods_posting=ns(
-            choose=lambda name, value: calls.append(("goods", name, value))), batch_fields=BATCH_FIELDS),
-        "pearnly_cowork.push.application.batch_fields": BATCH_FIELDS,
+            choose=lambda name, value: calls.append(("goods", name, value))), batch_department=BATCH_DEPARTMENT),
+        "pearnly_cowork.push.application.batch_department": BATCH_DEPARTMENT,
+        "pearnly_cowork.connections.batch_fields": BATCH_FIELDS,
         "pearnly_cowork.push.application.service": service,
         "pearnly_cowork.push.application.goods_posting": ns(choose=lambda name, value: calls.append(("goods", name, value))),
         "pearnly_cowork.push.application.provenance": ns(original_history=lambda d: None),
@@ -200,7 +201,7 @@ def load(doc=None, *, block=None, needed=(), decided=None, goods=False, stop_boo
         "pearnly_cowork.history.storage": storage,
         "pearnly_cowork.history.document_policy": ns(choose=lambda name, value: calls.append(("policy", name, value))),
         "pearnly_cowork.history.push_state": ns(retarget=lambda *a: calls.append(("retarget",) + a)),
-        "pearnly_cowork.connections": ns(service=connections),
+        "pearnly_cowork.connections": ns(service=connections, batch_fields=BATCH_FIELDS),
         "pearnly_cowork.connections.service": connections,
         "pearnly_cowork.contracts": ns(document_policy=policy), "pearnly_cowork.contracts.document_policy": policy,
         "pearnly_cowork.companies": ns(pending=pending, rules=ns(groups=lambda company: {}), identity=identity,

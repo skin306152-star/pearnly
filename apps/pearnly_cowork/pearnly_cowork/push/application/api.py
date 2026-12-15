@@ -103,7 +103,7 @@ def resolve_unknown(name, entered, docnum=None):
 
 @frappe.whitelist()
 def batch_department(connection, account_set_key, direction):
-    """新建录入对话框「部门」这一格（12-15 按批预选，唯一声明 `push.application.batch_fields`）：只读。"""
-    from pearnly_cowork.push.application import batch_fields
+    """新建录入对话框「部门」这一格（12-15 按批预选，唯一声明 `connections.batch_fields`）：只读。"""
+    from pearnly_cowork.push.application import batch_department
 
-    return _local_transaction(batch_fields.intake_view, connection, account_set_key, direction)
+    return _local_transaction(batch_department.intake_view, connection, account_set_key, direction)

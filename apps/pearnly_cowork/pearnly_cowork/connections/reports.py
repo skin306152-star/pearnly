@@ -357,7 +357,7 @@ def plan_report(body: Mapping, previous: Mapping, observed_at: datetime) -> Repo
             if catalog.get(key) is not None:
                 patch[f"reported_{key}"] = _sanitize_catalog(catalog.get(key) or [], keys)
         if catalog.get("department_usage") is not None:
-            # 部门用法（1.12.28 起）：旧版不报，不写空的冒充「这份账套从不填部门」（按批预选部门据此预填，`push.application.batch_fields`）
+            # 部门用法（1.12.28 起）：旧版不报，不写空的冒充「这份账套从不填部门」（按批预选部门据此预填，`connections.batch_fields`）
             patch["reported_department_usage"] = _sanitize_department_usage(catalog["department_usage"])
         fingerprint = _sanitize_fingerprint(catalog.get("fingerprint"))
         if fingerprint:

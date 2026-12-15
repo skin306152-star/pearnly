@@ -304,6 +304,16 @@ def set_push_targets(names, connection, account_set, intake_target):
                                             "intake_target": intake_target or ""}, update_modified=False)
 
 
+def set_push_department(names, value):
+    """CC 开始前卡片答的部门（12-15 按批预选，`connections.batch_fields`）写到这一批票上：只写这几张、不进账套记忆。
+    调用方已核过这些票的读取范围；回写了几张。"""
+    count = 0
+    for name in sorted({str(item) for item in names or () if item}):
+        frappe.db.set_value(DOCTYPE, name, "push_department", str(value or "")[:20], update_modified=False)  # loop-query: 一张卡里的票，几张到几十张
+        count += 1
+    return count
+
+
 def declare_direction(names, direction):
     """会计员事后说明的进 / 销项写到这份原件识别出的票上（2026-10-15：CC 先「仅识别」、会计员说是费用后再交同一附件，
     识别服务按第一次的口径拿回原来那份，说明的方向丢了，票上方向空着）。

@@ -485,8 +485,8 @@ pearnly_ocr_handlers = {"cowork.invoice": "pearnly_cowork.ocr.execution.workflow
 cowork_ocr_recognized = ["pearnly_cowork.line.intake.recognized", "pearnly_cowork.folder_intake.events.recognized"]
 # 推送时这张票已定的选择（push/application/service.py 的 `_fixed`）：定时任务的票推往该任务的连接与账套时带任务默认处理，
 # 网页复核页、手机、CC 重推同一口径；取不到回 {}（2026-10-12）。
-# 后登记的覆盖先登记的：这一批上传前选的部门（`push.application.batch_fields`，12-15）优先于定时任务的预设
-cowork_push_fixed_choices = ["pearnly_cowork.folder_intake.push.fixed_for", "pearnly_cowork.push.application.batch_fields.fixed_for"]
+# 后登记的覆盖先登记的：这一批上传前选的部门（`connections.batch_fields`，12-15）优先于定时任务的预设
+cowork_push_fixed_choices = ["pearnly_cowork.folder_intake.push.fixed_for", "pearnly_cowork.push.application.batch_department.fixed_for"]
 # 哪些票出自定时任务（按原件的文件行）：网页上传 / LINE 的自动推扫描（`push.automation.sweep`）不碰它们，由定时任务自己判。
 cowork_push_task_histories = ["pearnly_cowork.folder_intake.push.task_histories"]
 # 要人选费用科目时的历史建议（push/application/service.py 的 `_suggest`）：这本账套近 12 个月这家供应商常用的科目，

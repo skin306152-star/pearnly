@@ -841,6 +841,33 @@ def put_facts(doc, account_key, values, *, device, routine, now, protected=None)
     return True
 
 
+# 账套资料上的附注（不是上报的主档、不进 `facts` 的结果）：LINE 跳过部门步的基准指纹（12-15，`connections.batch_fields`）
+NOTES = "_notes"
+
+
+def fact_note(connection, account_key, key):
+    """这份账套资料上记的一条附注（没有资料或没记过回空串）。只读。"""
+    row = frappe.db.get_value(FACTS, facts_name(connection, identity(account_key)), "body")
+    body = model.parse(row, {}) if row else {}
+    return str(((body or {}).get(NOTES) or {}).get(key) or "")
+
+
+def set_fact_note(connection, account_key, key, value) -> bool:
+    """在这份账套资料上记一条附注（资料淘汰时随之没了）；没有资料不记。上报合并照旧保留它（`put_facts` 与已存的合并）。"""
+    name = facts_name(connection, identity(account_key))
+    if not frappe.db.get_value(FACTS, name, "name", for_update=True):
+        return False
+    record = frappe.get_doc(FACTS, name, for_update=True)
+    body = model.parse(record.body, {}) or {}
+    notes = dict(body.get(NOTES) or {})
+    if notes.get(key) == value:
+        return False
+    notes[key] = str(value or "")[:100]
+    record.body = model.dumps({**body, NOTES: notes})
+    access.write(record)
+    return True
+
+
 def retain(connection, *, protected=None, keep=None):
     """每条连接最多留 :data:`FACTS_PER_CONNECTION` 份资料：淘汰最久没读的；被未了结推送记录引用的、刚写的不淘汰。"""
     rows = _rows(Q_FACTS, (connection,), True)
@@ -1024,7 +1051,7 @@ def seed_legacy(connection, *, device, referenced=None, now, protected=None):
     return {"registrations": len(_rows(Q_REGISTRATIONS, (doc.name,), True)) - before, "facts": seeded}
 
 
-__all__ = ["ACCOUNT_SET", "FACTS", "FACTS_PER_CONNECTION", "FACT_KEYS", "OK", "PENDING_IDENTITY", "REACH", "STALE",
+__all__ = ["ACCOUNT_SET", "FACTS", "FACTS_PER_CONNECTION", "FACT_KEYS", "NOTES", "OK", "fact_note", "set_fact_note", "PENDING_IDENTITY", "REACH", "STALE",
            "add_new_masters", "add_stock_masters", "any_reach", "apply_report", "ensure_registered", "seed_legacy", "canonical", "catalog", "devices", "facts",
            "facts_name", "forget_device", "has_pending", "listing", "local_keys", "local_paths", "mark_stale", "masters",
            "move_device", "note_written", "owned", "presence", "put_facts", "readable_reach", "writable_reach", "writer_devices",

@@ -1,6 +1,6 @@
 """Cowork 部门按批预选（12-15，评估 docs/work/2026-12-15-cowork-dept-preselect-评估.md）。不连库、不依赖 Frappe。
 
-- 唯一声明 `push.application.batch_fields`：出不出、选项、预填（不足 20 张 / 基本不填 / 固定一个 / 在变）、LINE 跳过与自动恢复；
+- 唯一声明 `connections.batch_fields`：出不出、选项、预填（不足 20 张 / 基本不填 / 固定一个 / 在变）、LINE 跳过与自动恢复；
 - 写账规则：这一批选的经 ``fixed`` 进来，「不记部门」载荷带 ``depcod_none`` 盖 24；码不在主档当没选；
 - 部门用法上报的净化；定时任务预设收「不记部门」；钩子只在推往同一份账套时给。
 """
@@ -30,12 +30,21 @@ def _load(name, path, modules):
 
 
 ROWS = {}
+NOTES = {}
+POOL = types.SimpleNamespace(fact_note=lambda c, a, k: NOTES.get((c, a, k), ""),
+                             set_fact_note=lambda c, a, k, v: NOTES.__setitem__((c, a, k), v))
 FRAPPE = types.SimpleNamespace(db=types.SimpleNamespace(get_value=lambda doctype, name, fields, as_dict=False: ROWS.get(name)))
-B = _load("batch_fields_test", APP / "push/application/batch_fields.py", {
+B = _load("batch_fields_test", APP / "connections/batch_fields.py", {
     "frappe": FRAPPE,
-    "pearnly_cowork.connections": types.SimpleNamespace(access=None, pool=None),
+    "pearnly_cowork.connections": types.SimpleNamespace(access=None, pool=POOL),
     "pearnly_cowork.connections.access": types.SimpleNamespace(),
-    "pearnly_cowork.connections.pool": types.SimpleNamespace(),
+    "pearnly_cowork.connections.pool": POOL,
+    "pearnly_core.express_rules.targets.identity": identity})
+D = _load("batch_department_test", APP / "push/application/batch_department.py", {
+    "frappe": FRAPPE,
+    "pearnly_cowork.access": types.SimpleNamespace(scope=types.SimpleNamespace(require=lambda *a: None)),
+    "pearnly_cowork.connections": types.SimpleNamespace(batch_fields=B),
+    "pearnly_cowork.connections.batch_fields": B,
     "pearnly_core.express_rules.targets.identity": identity})
 contracts = _load("folder_contracts_dept", APP / "folder_intake/contracts.py", {})
 
@@ -105,6 +114,17 @@ class LineSkip(unittest.TestCase):
         self.assertFalse(B.line_skip(B.judge(DEPTS, usage(RR={"SUTI": 100}), "purchase"), ""))
         self.assertFalse(B.line_skip(B.judge(None, self.UNUSED, "purchase"), ""))
 
+    def test_the_baseline_is_kept_on_the_account_set_facts_and_only_recorded_once(self):
+        NOTES.clear()
+        view = B.judge(DEPTS, self.UNUSED, "purchase")
+        self.assertTrue(B.skip_on_line("C1", "S1", "purchase", view, record=False))
+        self.assertEqual(NOTES, {})                                   # 只重问那一次不记
+        self.assertTrue(B.skip_on_line("C1", "S1", "purchase", view))
+        self.assertEqual(NOTES, {("C1", "S1", B.BASELINE_NOTE + "purchase"): view["fingerprint"]})
+        changed = B.judge(DEPTS + [{"code": "NEW", "name": ""}], self.UNUSED, "purchase")
+        self.assertFalse(B.skip_on_line("C1", "S1", "purchase", changed))  # 主档变了：恢复出这一步，基准不改
+        self.assertEqual(NOTES[("C1", "S1", B.BASELINE_NOTE + "purchase")], view["fingerprint"])
+
     def test_directions_are_judged_separately(self):
         found = usage(RR={"": 100}, IV={"SUTI": 100})
         self.assertTrue(B.line_skip(B.judge(DEPTS, found, "purchase"), ""))
@@ -115,11 +135,11 @@ class Hook(unittest.TestCase):
     def test_batch_department_only_for_the_same_connection_and_account_set(self):
         ROWS["H1"] = types.SimpleNamespace(push_connection="C1", push_account_set=r"S:\69EXP\69SINCER",
                                            push_department="SUTI", get=lambda key, default=None: "SUTI")
-        self.assertEqual(B.fixed_for("H1", "C1", r"s:/69exp/69sincer/"), {"department": "SUTI"})
-        self.assertEqual(B.fixed_for("H1", "C1", r"S:\69EXP\OTHER"), {})
-        self.assertEqual(B.fixed_for("H1", "C2", r"S:\69EXP\69SINCER"), {})
+        self.assertEqual(D.fixed_for("H1", "C1", r"s:/69exp/69sincer/"), {"department": "SUTI"})
+        self.assertEqual(D.fixed_for("H1", "C1", r"S:\69EXP\OTHER"), {})
+        self.assertEqual(D.fixed_for("H1", "C2", r"S:\69EXP\69SINCER"), {})
         ROWS["H2"] = None
-        self.assertEqual(B.fixed_for("H2", "C1", r"S:\69EXP\69SINCER"), {})
+        self.assertEqual(D.fixed_for("H2", "C1", r"S:\69EXP\69SINCER"), {})
 
 
 class Rules(unittest.TestCase):
