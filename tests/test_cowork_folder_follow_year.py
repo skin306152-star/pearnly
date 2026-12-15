@@ -202,6 +202,29 @@ class WarehouseStopTests(Base):
         self.assertNotEqual(first["status"], "sent")
 
 
+
+class SeveralPartiesStopTests(Base):
+    def test_several_customer_or_supplier_records_stop_into_pending_in_both_directions(self):
+        """同税号几个对方档（12-14 每批必选、不记忆）：定时任务不替人挑，停在「要人选」（choice_needed:party）进待处理，不推；
+        同批别的票照推。客户、供应商两个方向同样（12-15 主会话：采购方向逐入口补用例）。题目由推送服务按共用规则出
+        （`choices.several_party_question`，tests/test_party_several_gate.py）；这里核定时任务这一层不越过它。"""
+        from pearnly_core.express_rules.push import choices as rules
+        for direction, codes in (("sales", ("C-1", "C-2")), ("purchase", ("S-1", "S-2"))):
+            with self.subTest(direction):
+                self.setUp()
+                side = "buyer" if direction == "sales" else "seller"
+                fields = {f"{side}_tax": "0105555000011", f"{side}_name": "Sample Mart", "invoice_number": "IV-1"}
+                rule = self.rule()
+                held, other = self.ticket("H1", date(2025, 12, 20)), self.ticket("H2", date(2025, 12, 21))
+                self.fake.needed = {held: [{"kind": "party", "subject": rules.party_group_subject(fields, direction),
+                                            "record_subject": rules.party_document_subject(fields, direction),
+                                            "options": [{"code": code, "name": "Sample Mart"} for code in codes]}]}
+                first, second = self.send(rule, held), self.send(rule, other)
+                self.assertEqual([item[0] for item in self.fake.submitted], [other])
+                self.assertEqual([(item[0], item[1]) for item in self.fake.failures], [(held, "choice_needed:party")])
+                self.assertEqual(first["status"], "held")
+                self.assertEqual(second["status"], "sent")
+
 class CompanyOfTests(Base):
     """保存任务时由服务端按所选账套反查公司与分店（`companies.tasks.company_of`）。"""
 
