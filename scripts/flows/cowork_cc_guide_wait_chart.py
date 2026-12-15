@@ -52,7 +52,8 @@ print(json.dumps({{"deleted": name, "left": bool(frappe.db.exists(pool.FACTS, na
         lab.python(site, f"""
 from pearnly_cowork.connections import pool
 conn = frappe.get_doc("Cowork ERP Connection", {params['connection']!r})
-pool.put_facts(conn, "flowt8", {{"reported_accounts": [{{"code": c, "name": c}} for c in {codes}]}},
+pool.put_facts(conn, "flowt8", {{"reported_accounts": [{{"code": c, "name": c}} for c in {codes}],
+                                 "reported_customers": [], "reported_suppliers": []}},  # 同真 CC 按账套读：科目表与对方资料一起交回（12-15）
                device="lab", routine=False, now=frappe.utils.now_datetime())
 frappe.db.commit()
 print("{{}}")

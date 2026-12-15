@@ -76,6 +76,10 @@ connections.install_snapshot(conn["name"], observation, refresh["request_id"], c
     {{"complete": True, "account_set": "FLOWOP", "root_key": "D:\\\\FLOWOP", "mappings": {{"accounts": [], "clients": []}},
      "supplier_profiles": {{}}, "bank_index": [], "reported_config": {{}}}})
 pool.ensure_registered(frappe.get_doc("Cowork ERP Connection", conn["name"]), "flowop", root="D:\\\\FLOWOP", now=frappe.utils.now_datetime())
+# 这份账套的客户 / 供应商读到过（空表；同真 CC 按账套读回的一起交）：对方资料从没读到的账套推送先等电脑读（12-14 同税号几个档），
+# 这里的流程测的不是那一段。科目表照旧不放（要科目的流程自己放，`cc_ask`）
+pool.put_facts(frappe.get_doc("Cowork ERP Connection", conn["name"]), "flowop", {{"reported_customers": [], "reported_suppliers": []}},
+               device="lab", routine=False, now=frappe.utils.now_datetime())
 company = companies.create(conn["name"], "FLOWOP")
 frappe.db.commit()
 period = frappe.utils.today()[:7]  # 对话月份：CC 新对话默认当月（11-16）
