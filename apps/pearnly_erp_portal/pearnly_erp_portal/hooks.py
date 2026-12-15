@@ -703,6 +703,8 @@ pearnly_assistant_tools = ["pearnly_core.express_operator.tools.TOOLS", "pearnly
 pearnly_assistant_guidance = ["pearnly_erp_portal.masters.cc_tools.GUIDANCE", "pearnly_erp_portal.express.cc_tools.GUIDANCE"]
 # CC 工具执行期间「当前公司」是对话挂的那家（`masters.company.acting`，盘点 2026-11-08 ①）：库存、物料、盘点等按当前公司取数的服务都跟着走
 pearnly_assistant_tool_context = ["pearnly_erp_portal.masters.cc_tools.acting_filed"]
+# 团队层级（用户 12-15）：主账号 → 管理员（「团队管理」）→ 员工，功能角色与公司两维；判据在共用层 `desk.team_policy`
+pearnly_team_policy = ["pearnly_erp_portal.team.policy.declare"]
 pearnly_assistant_step_names = ["pearnly_core.express_operator.tools.STEP_NAMES",
                                 "pearnly_erp_portal.express.cc_tools.STEP_NAMES", "pearnly_erp_portal.inventory.cc_tools.STEP_NAMES",
                                 "pearnly_erp_portal.collection.cc_tools.STEP_NAMES", "pearnly_erp_portal.work.cc_tools.STEP_NAMES",

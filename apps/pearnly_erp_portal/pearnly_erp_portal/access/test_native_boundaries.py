@@ -197,8 +197,18 @@ class NativeBoundaries(unittest.TestCase):
         self.denied(team.set_member_active, self.outside, 0)
         self.denied(team.set_member_password, "Guest", "not-used")
         self.assertNotIn(self.outside, {row["email"] for row in team.list_members()})
-        team.set_member_companies(self.users["purchase"], companies=[self.a["name"]])
+        # 用户 12-15 第 2 步：岗位不全在自己范围内的人也管不了（采购员的采购岗位，这个管理员自己没有）
+        self.denied(team.set_member_companies, self.users["purchase"], companies=[self.a["name"]])
+        self.assertNotIn(self.users["purchase"], {row["email"] for row in team.list_members()})
         frappe.set_user("Administrator")
+        team.set_member_roles(manager, roles=[menu.role("team"), menu.role("purchase")], companies=[self.a["name"]])
+        try:
+            self.as_user("team")
+            team.set_member_companies(self.users["purchase"], companies=[self.a["name"]])
+            self.assertIn(self.users["purchase"], {row["email"] for row in team.list_members()})
+        finally:
+            frappe.set_user("Administrator")
+            team.set_member_roles(manager, roles=[menu.role("team")], companies=[self.a["name"]])
         team.set_member_companies(self.outside, companies=[self.a["name"], self.b["name"]])
         self.assertEqual(set(team.member_companies(self.outside)), {self.a["name"], self.b["name"]})
         team.set_member_companies(self.outside, companies=[self.b["name"]])

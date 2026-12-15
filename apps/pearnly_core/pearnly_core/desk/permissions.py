@@ -31,7 +31,12 @@ def guard_user_roles(doc, method=None):
       只有开户新建账号那一刻（`provisioning.ensure_local_user` 举旗）放行，随后「设角色」一步拿走；
     - 本人保存自己的个人页不能改动自己的角色：原生「角色编辑器」在个人页上不显示，但有编辑 User 权限的人保存时
       它会按自己的勾选重写角色表（10-26 testcowork 管理员保存个人页丢了 Desk User）。角色只在团队管理里改。
+
+    另加团队层级（用户 12-15）：非主账号改别人的账号（含新建）按 `desk.team_policy` 判，团队页之外的保存同样受限。
     """
+    from pearnly_core.desk import team_policy
+
+    team_policy.check_user(doc)
     if not frappe.conf.get("pearnly_product") or doc.name in ("Administrator", "Guest") or doc.is_new():
         return
     before = doc.get_doc_before_save()

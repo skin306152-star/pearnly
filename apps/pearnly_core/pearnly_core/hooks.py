@@ -200,6 +200,11 @@ doc_events = {
         # 产品站点：业务账号不许加 System Manager；本人保存个人页不能改自己的角色（`desk.permissions`）
         "validate": "pearnly_core.desk.permissions.guard_user_roles",
     },
+    # 团队层级（用户 12-15）：非主账号只能给自己能管的人写自己范围内的 User Permission（`desk.team_policy`）
+    "User Permission": {
+        "validate": "pearnly_core.desk.team_policy.check_user_permission",
+        "on_trash": "pearnly_core.desk.team_policy.check_user_permission",
+    },
     # iPhone 照片（HEIC）上传时转成 JPEG 再存，三个产品的原生上传都经过这里（`desk/heic.py`）。
     "File": {
         "before_insert": "pearnly_core.desk.heic.convert_file",
