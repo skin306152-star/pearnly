@@ -422,6 +422,8 @@
 
 #### 15.3.3 部门
 
+> **暂缓**（用户 12-15 定「只记，不纳入主线，不开工，单独记一个文档」；讨论记录在本机 `~/pearnly-devtools/部门功能-讨论记录-1215.md`）。不随阶段三开工；下面的设计只作记录，阶段三工时已扣掉这一项。
+
 **主档**：没有。Express 单据有 `DEPCOD`（APTRN、ARTRN、GLJNLIT、ISRUN、STCRD、STTRN、BKTRN），MR.ERP 有部门 `dept`。我们写入时现在都按「记住的 → 本机配置 → 单据簿默认」取（`express_rules/push/choices.py:296`、`account_rules.py:86-97`），**不问人**（11-12 D-1 决定）。
 
 **建议**：同「公司、仓库」做法，**从账本同步，不另建一套**。
@@ -568,7 +570,7 @@
 | 审核 | 同上 | 无 | 阶段四 |
 | 审批 | 同上，`condition` 写金额；Workflow Action 待办 | 无（采购单有 `approval_status` 字段但无逻辑） | 阶段四 |
 | （写入账本） | 原生 submit 需可提交表，**用不上** | 勾功能即可 | 阶段二 2.4，用 Role 表达、在写账入口判 |
-| 部门 | User Permission（ERPNext 有 Department，**Frappe 框架没有**） | 无主档；Express `DEPCOD` / MR.ERP `dept` 按规则写 | 阶段三 3.3（从账本同步建主档） |
+| 部门 | User Permission（ERPNext 有 Department，**Frappe 框架没有**） | 无主档；Express `DEPCOD` / MR.ERP `dept` 按规则写 | 暂缓（用户 12-15 定，见 15.3.3），不随阶段三开工 |
 | 分店 | User Permission（ERPNext 有 Branch） | ERP 分店即一条公司，已由公司 User Permission 管；MR.ERP 组织分店对应关系未核实 | 已有；阶段三 3.2 核对 |
 | 仓库 | User Permission（ERPNext 有 Warehouse） | 有主档；只按公司过滤 | 阶段三 3.1 |
 | ORDER | 读法 1 = 功能 / 动作；读法 2 = DocShare 或订单表的 User Permission | 无订单表；Cowork 拒绝 DocShare | 读法 1 随阶段二；读法 2 待场景 |
@@ -588,10 +590,10 @@
 | --- | --- |
 | 第 1–7 步 | 约 33 小时（含 15.5 第 2 条每步多出的约 3 小时） |
 | 阶段二 | 约 19 小时 |
-| 阶段三 | 约 55 小时（分店核对 2、仓库 6、部门 20、项目 25；分店若要另建主档再加约 8） |
+| 阶段三 | 约 35 小时（分店核对 2、仓库 6、项目 25；分店若要另建主档再加约 8；部门约 20 小时暂缓，不计入） |
 | 阶段四 | 约 45 小时 |
 
-合计约 150 小时。都可以按小步单独上线、一车一车带。
+合计约 130 小时（部门暂缓后）。都可以按小步单独上线、一车一车带。
 
 ## 附录 B：第 0 步只读查询（各租户库各跑一次，只 SELECT）
 
