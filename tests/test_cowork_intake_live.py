@@ -84,8 +84,9 @@ class IntakeChangedTest(unittest.TestCase):
         # 已有目标、又不是用户这次重新选的：不改
         previous = frappe._dict(push_connection="CONN-1", push_account_set="c:\\70exp\\other")
         self.assertEqual(push_state._target(previous, row, False), {})
+        # 用户这次重新选了：去向换过来，这一批按原账套选的部门不带过去（12-15 按批预选部门）
         self.assertEqual(push_state._target(previous, row, True),
-                         {"push_connection": "CONN-1", "push_account_set": "c:\\70exp\\t9sincer"})
+                         {"push_connection": "CONN-1", "push_account_set": "c:\\70exp\\t9sincer", "push_department": ""})
 
     def test_a_broken_realtime_never_breaks_the_push(self):
         db = SimpleNamespace(get_value=lambda *a: "u@x")
