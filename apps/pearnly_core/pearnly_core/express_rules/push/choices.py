@@ -337,7 +337,9 @@ def _decide_party(fields, direction, config, remembered, chosen, used, applied, 
         # SUPPLIER_DUP_SUSPECTED / CUSTOMER_DUP_SUSPECTED（问一次就能写）——所有入口都问选已有档还是新建（12-04）。判法同桌面版
         # （`suspected_duplicates`）：完全同名桌面版直接用那个档，不问
         similar = suspected_duplicates(rows, tax, name)
-        candidates = same_entity_possible(similar, tax)
+        # 完全同名、税号却与票面不同的档：可能是别家，也可能是票面税号读错了一位（校验位只有一位，读错仍有约一成能过校验）——
+        # 不自动新建，列进候选让人定（12-15 主会话：自动新建会在真账套里凭空多一个重名、税号错的档）
+        candidates = same_entity_possible(similar, tax) + same_name_other_tax(similar, tax, name)
         if candidates:
             # ``similar``：候选只是名称相近（不是同税号的档），预选不推荐（`write_precheck.preselect._party`）
             needed.append({"kind": "party", "subject": subject, "label": name, "similar": True,
@@ -934,7 +936,8 @@ def refused_party_question(fields, direction, config, applied, needed) -> Option
     rows = [row for row in _rows((config or {}).get("reported_customers" if direction == "sales" else "reported_suppliers"))
             if str(row.get("code") or "").strip()]
     wanted = digits(tax)
-    rows = same_entity_possible(rows, tax)  # 税号与票面不同的档是别家，不进候选（12-14 真机 P8）
+    # 税号与票面不同的档是别家，不进候选（12-14 真机 P8）；完全同名的除外（票面税号可能读错一位，让人定，12-15）
+    rows = same_entity_possible(rows, tax) + same_name_other_tax(rows, tax, name)
     same = [row for row in rows if len(wanted) == 13 and digits(row.get("tax_id")) == wanted]
     similar = same or suspected_duplicates(rows, tax, name)
     if not similar and norm_name(name):
@@ -995,10 +998,21 @@ def same_entity_possible(rows, tax) -> list:
     return [row for row in rows or () if len(digits(row.get("tax_id"))) != 13 or digits(row.get("tax_id")) == wanted]
 
 
+def same_name_other_tax(rows, tax, name) -> list:
+    """``rows`` 里与票面完全同名（两边去掉法人前缀后空白归一相同）、税号却是 13 位且与票面（校验位对）不同的档。
+    `same_entity_possible` 把它们当别家去掉；完全同名时还要让人定（票面税号可能读错一位），疑似重复题与拒写后补题都把它们加回候选。"""
+    core = _norm_space(_strip_prename(name))
+    if not core:
+        return []
+    kept = {id(row) for row in same_entity_possible(rows, tax)}
+    return [row for row in rows or () if id(row) not in kept
+            and (_norm_space(row.get("name")) == core or _norm_space(_strip_prename(row.get("name"))) == core)]
+
+
 def suspected_duplicates(rows, tax, name) -> list:
     """CC 桌面版会按「疑似重复」拒写的情况下，账套里那几个名称相近的档（没有就回空，不问）。判法同桌面版写单时：
     ① 有同税号的档：桌面版按税号认（同税号几个档、分店对不上另有对方档那一题），不查疑似重复；
-    ② 没有同税号的档、有完全同名的档（去法人前缀后空白归一相同）：桌面版直接用它；
+    ② 没有同税号的档、有完全同名的档（两边去法人前缀后空白归一相同，税号与票面不同的别家不算）：桌面版直接用它；
     ③ 否则名称归一（去法人前缀、只留字母数字）相同、或相似度 ≥ :data:`DUP_RATIO` 的别的档（税号不同或缺）就是疑似重复。
     核心名太短（< 3 个字）桌面版不比。"""
     import difflib
@@ -1008,7 +1022,9 @@ def suspected_duplicates(rows, tax, name) -> list:
     if wanted_tax and any(digits(row.get("tax_id")) == wanted_tax for row in rows):
         return []
     core = _norm_space(_strip_prename(name))
-    if core and any(_norm_space(row.get("name")) == core for row in rows):
+    # 完全同名（两边去掉称谓再比）的档桌面版直接用它——税号与票面不同（别家）的不算（同桌面版 ``_find_code`` ③，12-15）
+    if core and any(_norm_space(row.get("name")) == core or _norm_space(_strip_prename(row.get("name"))) == core
+                    for row in same_entity_possible(rows, tax)):
         return []
     target = _norm_match(name)
     if len(target) < 3:

@@ -2753,24 +2753,31 @@ class PartyDuplicateAskedWhereTheDesktopRefuses(unittest.TestCase):
             [{"code": "S1", "name": "Synthetic Supplier Co.", "tax_id": ""}, {"code": "S2", "name": "ซัพพลาย", "tax_id": ""}],
             [{"code": "S1", "name": "Synthetic  Supplier", "tax_id": ""}],           # 空白不同（归一后同名）
             [{"code": "S1", "name": "AB", "tax_id": ""}],
+            [{"code": "S1", "name": "ซัพพลาย", "tax_id": "0105559999996"}],            # 完全同名、税号有效又不同（别家，12-15）
+            [{"code": "S1", "name": "คุณ ซัพพลาย", "tax_id": ""}],                  # 档的名称里自带称谓
         )
         names = ("บริษัท ซัพพลาย จำกัด", "ซัพพลาย", "ร้าน ซัพพลาย", "Synthetic Supplier", "AB")
         compared = asked_any = 0
         for rows in catalogs:
             desk = self.desktop(rows)
             for name in names:
-                for with_tax in (True, False):
-                    wanted = tax if with_tax else ""
+                for with_tax in (True, False, "valid"):   # "valid"：校验位对的票面税号（收紧那一条只在这时起作用，12-15）
+                    wanted = "0105551234567" if with_tax == "valid" else tax if with_tax else ""
                     try:
                         code = desk["_find_code"](None, "APMAS", "SUPCOD", "SUPNAM", wanted, desk["_strip_prename"](name))
                     except desk["AmbiguousPartyMatch"]:
                         continue  # 同税号几个档：另有对方档那一题
-                    refused = code is None and desk["_find_suspected_dup"](None, "APMAS", "SUPCOD", "SUPNAM", wanted,
-                                                                          name) is not None
                     fields = {"seller_name": name, "seller_tax": wanted, "seller_branch": "", "vat": "0", "items": []}
                     found = rules.resolve(fields, direction="purchase", posting_kind=None,
                                           config={"reported_suppliers": [{**row, "branch": ""} for row in rows]},
                                           remembered={}, account_resolved=True)
+                    # 服务端判成别家、直接标「新建」（载荷带 confirmed_new，桌面版不再查疑似重复）：桌面版必须也没配上那一档
+                    new = found["applied"].get("party") == rules.NEW
+                    if new:
+                        with self.subTest(rows=[row["name"] for row in rows], name=name, tax=with_tax, new=True):
+                            self.assertIsNone(code)
+                    refused = not new and code is None and desk["_find_suspected_dup"](
+                        None, "APMAS", "SUPCOD", "SUPNAM", wanted, name) is not None
                     asked = any(item["kind"] == "party" and any(o["code"] == rules.NEW for o in item.get("options") or ())
                                 for item in found["needed"])
                     with self.subTest(rows=[row["name"] for row in rows], name=name, tax=with_tax):
@@ -2779,6 +2786,24 @@ class PartyDuplicateAskedWhereTheDesktopRefuses(unittest.TestCase):
                     asked_any += asked
         self.assertGreater(compared, 60)
         self.assertGreater(asked_any, 3)
+
+    def test_an_exact_name_with_another_valid_tax_id_is_asked_not_created(self):
+        """票面税号读错一位仍过校验（0105551234567 ↔ 主档 0115551234567，两个都过校验），主档里有完全同名的档：出「对方档」那道题（那一档 / 新建），
+        不自动新建（12-15 主会话）；桌面版没有人的答案时不配那一档、按疑似重复拒写（服务端已停在题上，到不了桌面版）。"""
+        sys.path.insert(0, str(ROOT / "apps" / "pearnly_core"))
+        from pearnly_core.express_rules.push import choices as rules
+
+        rows = [{"code": "S1", "name": "ซัพพลาย", "tax_id": "0115551234567", "branch": ""}]
+        fields = {"seller_name": "บริษัท ซัพพลาย", "seller_tax": "0105551234567", "seller_branch": "", "vat": "0", "items": []}
+        found = rules.resolve(fields, direction="purchase", posting_kind=None, config={"reported_suppliers": rows},
+                              remembered={}, account_resolved=True)
+        self.assertNotIn("party", found["applied"])
+        party = [item for item in found["needed"] if item["kind"] == "party"]
+        self.assertEqual(len(party), 1)
+        self.assertEqual([option["code"] for option in party[0]["options"]], ["S1", rules.NEW])
+        desk = self.desktop(rows)
+        self.assertIsNone(desk["_find_code"](None, "APMAS", "SUPCOD", "SUPNAM", "0105551234567", "ซัพพลาย"))
+        self.assertIsNotNone(desk["_find_suspected_dup"](None, "APMAS", "SUPCOD", "SUPNAM", "0105551234567", "บริษัท ซัพพลาย"))
 
 
 class LineDecisionSharedTest(unittest.TestCase):
