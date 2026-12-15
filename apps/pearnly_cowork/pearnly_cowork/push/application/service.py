@@ -222,8 +222,11 @@ def prepare(history, connection, request_key, expected_history_version, expected
                                        siblings=lambda: _same_company(loaded, target.account_set),
                                        account_row=lambda: _account_row(loaded, target),
                                        since=getattr(doc, "creation", None), refused=_refused(doc)))
+    deferred = []
     if decision["needed"]:
         masters = connections.ensure_account_masters(loaded.doc.name, target.account_set)
+        # 对方资料还在读 / 电脑离线：对方这一项不在这里等，照旧排队，电脑来领时按读回的主档再判（`defer_unread`）
+        deferred = defer_unread(decision["needed"], masters)
         wait = masters_wait(masters, decision["needed"])
         if wait:
             # 要选的科目没有可选值（科目表还没读到）：不留一条「待人选」却没得选的记录，说清楚、读到后再推。
@@ -231,6 +234,7 @@ def prepare(history, connection, request_key, expected_history_version, expected
             if masters.get("requested"):
                 frappe.db.commit()
             frappe.throw(wait["message"])
+    if decision["needed"]:
         # 拿不准的项（对方档 / 存货 / 费用科目 / 付款 / 抵进项 / 部门）还没人选：不发小助手，停在这里等人选一次。
         # 费用科目带上建议（只看存着的历史，这里不请电脑读、不提交）
         _suggest(decision["needed"], loaded.doc.name, target.account_set, fields, selected['config'])
@@ -276,6 +280,9 @@ def prepare(history, connection, request_key, expected_history_version, expected
         frozen["company_rules"] = [dict(item) for item in decision["company_rules"]]
     # 推后核对拿票面的对方税号 / 分店比实际挂到的对方档（数字会计员第 3 期第 6 条，`ack` 里比）
     frozen["party_face"] = written_check.face(direction, fields)
+    if deferred:
+        # 对方资料没读到时排的队（12-15 主会话定 A）：电脑来领时先核这几个对方（`native.service.party_gate`）
+        frozen[PARTY_UNREAD] = deferred
     if automation:
         subjects = automation_rules.subjects(direction, fields, pos=isinstance(payload.get("pos"), dict))
         account_row = _account_row(loaded, target)
@@ -660,6 +667,7 @@ def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None):
     planned = None if decision["needed"] else _planned(doc, loaded, found, posting_kind, decision, today, trial=trial)
     frappe.db.rollback()  # 只是看：记付款方式的那一笔不在这里落
     masters = account_masters(loaded.doc.name, target.account_set)
+    defer_unread(decision["needed"], masters)  # 同 `prepare`：在读 / 离线时对方这一项不出题、不等，照常能推
     kinds = {item["kind"] for item in decision["needed"]}
     options = {}
     if "item" in kinds:
@@ -854,6 +862,29 @@ def apply_party(histories, connection, account_set_key, subject, value) -> dict:
         answer = [{"kind": "party", "subject": own, "value": value}]
         saved += int(save_choices(doc.name, connection, account_set_key, answer).get("saved") or 0)  # loop-query: 同上，一批最多 200 张
     return {"saved": saved}
+
+
+PARTY_UNREAD = "party_unread"  # 冻结目标里：排队时对方资料还没读到的对方 ``[{direction, tax}]``
+QUEUE_STATES = ("reading", "offline")
+
+
+def defer_unread(needed, masters) -> list:
+    """对方资料从没读到（对方那一题带 ``unread``），而这份账套的对方资料此刻在读或电脑离线：这一题不问、不等，照旧排队
+    （12-15 主会话：电脑关了就排队），电脑来领时按那时读回的主档判——一个档或没有照常写，几个档转人工要人选
+    （`native.service.party_gate`）。就地从 ``needed`` 拿掉这几题，回 ``[{direction, tax}]``；读不到 / 要更新等出不了结果的照旧等。"""
+    masters = masters or {}
+    state = masters.get("party_state") or masters.get("state") or "ready"
+    unread = [item for item in needed or () if item.get("kind") == "party" and item.get("unread")]
+    if not unread or state not in QUEUE_STATES:
+        return []
+    needed[:] = [item for item in needed if not (item.get("kind") == "party" and item.get("unread"))]
+    out = []
+    for item in unread:
+        direction, tax = (str(item.get("subject") or "").split("|") + ["", ""])[:2]
+        entry = {"direction": "sales" if direction == "sales" else "purchase", "tax": tax}
+        if entry not in out:
+            out.append(entry)
+    return out
 
 
 def masters_wait(masters, needed):

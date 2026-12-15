@@ -386,6 +386,32 @@ class PartyLists(unittest.TestCase):
         self.assertIsNone(wait(masters, [{"kind": "payment"}]))                   # 科目表照用
         self.assertEqual(wait({"state": "ready"}, party)["state"], "update_needed")   # 都算读到却没有：只有太旧的版本
 
+    def test_reading_or_offline_queues_the_party_for_the_lease_gate(self):
+        # 12-15 主会话定 A：对方资料在读 / 电脑离线时这一题不问不等、照旧排队，领单时再判（`native.service.party_gate`）
+        import ast
+        from pathlib import Path
+
+        path = Path(__file__).resolve().parents[1] / "apps/pearnly_cowork/pearnly_cowork/push/application/service.py"
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        wanted = [node for node in tree.body if (isinstance(node, ast.Assign) and any(
+            getattr(target, "id", "") == "QUEUE_STATES" for target in node.targets))
+            or (isinstance(node, ast.FunctionDef) and node.name == "defer_unread")]
+        space = {}
+        exec(compile(ast.Module(body=wanted, type_ignores=[]), str(path), "exec"), space)
+        defer = space["defer_unread"]
+        def needed():
+            return [{"kind": "party", "unread": True, "subject": "sales|0105561000021|00000|bigc"},
+                    {"kind": "party", "unread": True, "subject": "sales|0105561000021|00017|bigc"},
+                    {"kind": "payment", "subject": "sales|0105561000021"}]
+        for masters in ({"state": "ready", "party_state": "reading"}, {"state": "offline"}):
+            items = needed()
+            self.assertEqual(defer(items, masters), [{"direction": "sales", "tax": "0105561000021"}])
+            self.assertEqual([item["kind"] for item in items], ["payment"])     # 别的题照问
+        for masters in ({"state": "ready", "party_state": "failed"}, {"state": "update_needed"}, {"state": "unavailable"}):
+            items = needed()
+            self.assertEqual((defer(items, masters), len(items)), ([], 3))     # 出不了结果的照旧等、照实说
+        self.assertEqual(defer([{"kind": "payment"}], {"state": "offline"}), [])
+
 
 class DeviceRouting(unittest.TestCase):
     """读账套资料派给哪台（用户 12-14，12-14 erpcowork：一台读回空科目表，整本账套 10 分钟判「读不到」、25 张一起卡住，
