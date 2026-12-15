@@ -121,7 +121,7 @@ def submit(source_file, request_key, *, direction=None, posting_kind=None, payme
         "examples_json": store.encode(examples), "anchor_date": frozen["anchor_date"],
         "direction": direction, "posting_kind": posting_kind, "payment": payment,
         "target_connection": connection, "target_account_set": account_set_key, "intake_target": target,
-        "target_department": department or "",
+        **({"target_department": department} if department else {}),
         # 这次上传所属的公司（CC 对话所在的公司、文件夹 / 定时任务规则记的公司）：识别时判「本公司」用（`access.own_company`，12-14）
         "company": str(company or "")[:140],
         "phase": "admitted",
