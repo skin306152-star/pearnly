@@ -2266,9 +2266,9 @@ files = ["apps/pearnly_core/pearnly_core/claude_ocr/segments.py"]
 [[entry]]
 id = "shared.claude-ocr.line-fill"
 product = "共用"
-where = "Claude 识别发票类收尾的明细补读（明细为空的票只读明细，对上票面金额才写回）"
-steps = "回放基准 scripts/claude-ocr/gate.py --replay --fill 与不补读逐格比；BJC 缺页票补读；部署后 Cowork 传 BJC 原件一次（付费小样本）"
-expect = "表头逐格不变；补出的明细加总对上票面小计或合计，对不上的保持空；识别证据里补读记为 claude_lines"
+where = "Claude 识别发票类收尾的明细补读（明细为空的票只读明细，读出了就写回，对账只用来选 Haiku / Opus）"
+steps = "回放基准 scripts/claude-ocr/gate.py --replay --fill 与不补读逐格比；BJC 缺页票补读；跨段长单（make_dense_sample longinv，10 页 260 行）逐行对真值；部署后 Cowork 传 BJC 原件一次（付费小样本）"
+expect = "表头逐格不变；补出的明细都写回（12-15 起），加总对不上票面的由产品明细对账标出（Cowork items_mismatch、ERP computed_total）；跨段长单行数齐全；识别证据里补读记为 claude_lines"
 check = "manual"
 files = ["apps/pearnly_core/pearnly_core/claude_ocr/lines.py"]
 
