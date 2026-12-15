@@ -144,6 +144,12 @@ def prepare(history, connection, request_key, expected_history_version, expected
     if posting_kind not in (None, "", "service", "stock"):
         frappe.throw(_("push.posting_kind_invalid"))
     previous = ledger.lookup_request(context, request_key)
+    while previous and (previous.get("frozen_target") or {}).get("request_intent") == intent \
+            and ledger.retire_replayed(context, previous["name"]):
+        # 回放出来的是没交出去、已经走不通的旧准备（确认失败后留下或撤掉的，12-15 b）：换派生号当场重新准备，
+        # 用户点原按钮就闭环，不重填；交出去过的照旧回放，不会写两次
+        request_key = ledger.successor_key(request_key, previous["name"])
+        previous = ledger.lookup_request(context, request_key)
     if previous:
         if (previous.get("frozen_target") or {}).get("request_intent") != intent:
             frappe.throw(_("push.request_conflict"))
@@ -273,7 +279,11 @@ def prepare(history, connection, request_key, expected_history_version, expected
         # 小助手的查重闸认这个键：Express 已有同号不同内容 / 上一版还在时，会计确认过就照写（`duplicate_gate`）。
         payload["duplicate_confirmed"] = True
     # 电脑来领时只核这一份（证据 v2，D5）：服务端事实 + 这份载荷实际用到的主档行，不比日期、电脑、版本
-    evidence = {**evidence, "basis_hash": ledger.basis_hash(preparation, payload)}
+    # 科目表从没读到过时准备的（新账套、电脑离线排队，12-15 a）：指纹不含主档那一块，电脑上线读回后领单不再判「目标已变」，
+    # 改由领单把关逐个核本单用到的科目（`native.service.masters_gate`）
+    chart = (preparation.get("reported_config") or {}).get("reported_accounts")
+    masters_unread = not (isinstance(chart, list) and chart)
+    evidence = {**evidence, "basis_hash": ledger.basis_hash(preparation, payload, masters_unread=masters_unread)}
     frozen = asdict(target)
     frozen.update(request_intent=intent, connection_revision=loaded.revision,
         original_history=prior, preparation_date=today.isoformat(), own_tax_id=own_tax, own_tax_basis=OWN_TAX_BASIS,
@@ -286,6 +296,8 @@ def prepare(history, connection, request_key, expected_history_version, expected
         frozen["company_rules"] = [dict(item) for item in decision["company_rules"]]
     # 推后核对拿票面的对方税号 / 分店比实际挂到的对方档（数字会计员第 3 期第 6 条，`ack` 里比）
     frozen["party_face"] = written_check.face(direction, fields)
+    if masters_unread:
+        frozen[ledger.MASTERS_UNREAD] = True
     if deferred:
         # 对方资料没读到时排的队（12-15 主会话定 A）：电脑来领时先核这几个对方（`native.service.party_gate`）
         frozen[PARTY_UNREAD] = deferred

@@ -114,14 +114,26 @@ def used_mappings(payload: Mapping[str, Any], mappings: Mapping[str, Any]) -> di
             "clients": sorted(clients, key=lambda row: repr(sorted(row.items())))}
 
 
-def used_facts(payload: Mapping[str, Any], facts: Mapping[str, Any], *, watch_new: bool = False) -> dict:
+def used_facts(payload: Mapping[str, Any], facts: Mapping[str, Any], *, watch_new: bool = False,
+               masters_unread: bool = False) -> dict:
     """电脑来领时要核的那一份（准备证据 v2 的 ``basis_hash`` 按它算）：本单用到的映射、本单卖方的供应商画像、本单用到的
-    主档行。``facts`` 是准备时收集的服务端事实（`connections.preparation.collect`）。键固定。"""
+    主档行。``facts`` 是准备时收集的服务端事实（`connections.preparation.collect`）。键固定。
+
+    ``masters_unread``：准备时这份账套的科目表从没读到过（12-15 a）：主档那一块不进指纹（记 None）——电脑上线读回主档是
+    系统自己造成的变化，不该让排着的单「目标已变」；读回后本单用到的科目在不在由领单把关逐个核（`native.service.masters_gate`）。"""
     facts = facts if isinstance(facts, Mapping) else {}
     profiles = facts.get("supplier_profiles")
     return {"mappings": used_mappings(payload, facts.get("mappings") or {}),
             "supplier_profiles": dict(profiles) if isinstance(profiles, Mapping) else {},
-            "masters": used_masters(payload, facts.get("reported_config") or {}, watch_new=watch_new)}
+            "masters": None if masters_unread else used_masters(payload, facts.get("reported_config") or {},
+                                                                 watch_new=watch_new)}
 
 
-__all__ = ["used_facts", "used_mappings", "used_masters"]
+def account_codes(payload: Mapping[str, Any]) -> set:
+    """载荷里用到的全部科目码（分录 ``acc``、明细 ``items_account``、存货科目 ``stock_acccod``）。"""
+    found: set = set()
+    _account_codes(payload if isinstance(payload, Mapping) else {}, found)
+    return found
+
+
+__all__ = ["account_codes", "used_facts", "used_mappings", "used_masters"]

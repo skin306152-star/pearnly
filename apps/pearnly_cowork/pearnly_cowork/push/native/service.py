@@ -199,6 +199,37 @@ def lookup_request(context, request_key):
     return {**project(row), 'replayed': True}
 
 
+def successor_key(request_key, previous):
+    """同一请求号回放出一条走不通的旧准备（:func:`retire_replayed`）后，接着用的请求号：由原请求号与那条记录名定，
+    同一条只派生同一个号——连点两下第二下拿回第一下建的那条，不多建。"""
+    return hashlib.sha256(json.dumps(['after', str(request_key), str(previous)]).encode()).hexdigest()
+
+
+def retire_replayed(context, name):
+    """同一请求号回放出来的这条（:func:`lookup_request`）还走得通吗（12-15 b）：走不通回 True，由调用方换
+    :func:`successor_key` 重新准备；走得通（或已交出去）回 False，照旧回放。
+
+    只认**从没交给任何电脑**的记录（没领过、fence 0、没有写入尝试、不是结果不明）：已撤的（确认失败后撤掉的，CC 与自动推送）
+    走不通；已准备的按 :func:`_supersede_pristine` 同一套判据（确认不了：准备过了一天、目标变了、没有能写的电脑……）在锁内撤成
+    「已被新准备替换」后走不通。排队中 / 已领 / 已写 / 结果不明的一律回 False——同一张同一意图绝不因替换写两次。
+    以前这种记录不抄到票上，各入口的请求号不变，再点一直拿回它：网页一直「推送目标已变更」，CC / 自动推送一直「已撤」。"""
+    _context(context)
+    with atomic():
+        loaded = _authorize(context)
+        _history(context)
+        row = _record(name, context)
+        if row.actor != context.actor:
+            fail('push.request_conflict')
+        if row.status not in ('prepared', 'cancelled') or row.result_unknown or row.fence or row.active_attempt:
+            return False
+        if frappe.db.sql('SELECT name FROM `tabCowork Push Attempt` WHERE push_record=%s LIMIT 1', (row.name,)):
+            return False
+        if row.status == 'cancelled':
+            return True
+        scoped = ReservationContext(**{**asdict(context), 'account_key': row.account_key or ''})
+        return _supersede_pristine(row, scoped, loaded)
+
+
 def _locks(context, target):
     result = []
     for name, kind in call(writer_identities, context, target):
@@ -356,9 +387,10 @@ def writer_scope(connection, account_key):
     return {'lock_scheme': LOCK_SCHEME, 'company_key': str(found.get('content_key') or '')}
 
 
-def basis_hash(facts, payload):
-    """准备证据 v2 里电脑来领时要核的那一份（D5）：这份载荷实际用到的映射、画像与主档行。准备时与领取时同一个函数。"""
-    return preparation_sources.basis(used_facts(payload, facts))
+def basis_hash(facts, payload, *, masters_unread=False):
+    """准备证据 v2 里电脑来领时要核的那一份（D5）：这份载荷实际用到的映射、画像与主档行。准备时与领取时同一个函数。
+    ``masters_unread``：科目表从没读到过时准备的（冻结目标 :data:`MASTERS_UNREAD`），主档那一块不进指纹（`used_facts`）。"""
+    return preparation_sources.basis(used_facts(payload, facts, masters_unread=masters_unread))
 
 
 def has_writer(connection, account_key, *, actor, route_device=''):
@@ -513,7 +545,11 @@ def _watch_new(adapter) -> bool:
 
 def _dispatch_target(context, loaded, target, *, mode, payload=None, adapter=None):
     """``mode``：``confirm``（人确认、激活、`_still_confirmable`：准备证据整份相等，含日期）或 ``lease``（电脑来领：
-    只核这份账套的登记仍在、服务端事实与本单载荷 ``payload`` 实际用到的主档行没变，方案 2.5「准备证据 v2」，D5）。"""
+    只核这份账套的登记仍在、服务端事实与本单载荷 ``payload`` 实际用到的主档行没变，方案 2.5「准备证据 v2」，D5）。
+
+    回 True：这张单是在科目表从没读到时准备的（冻结了 :data:`MASTERS_UNREAD`；或部署前排的旧记录——领单时指纹不同、而按
+    主档全空算的与准备时相同，见 :func:`_legacy_unread`），主档那一块没核，由 :func:`masters_gate` 逐个核本单用到的。"""
+    unread = bool(target.get(MASTERS_UNREAD)) if isinstance(target, dict) else False
     # Snapshot refresh does not have to change the connection revision. Keep
     # the original proof identity and reject an expired/superseded proof; never
     # silently choose a new target or regenerate the frozen payload.
@@ -528,11 +564,14 @@ def _dispatch_target(context, loaded, target, *, mode, payload=None, adapter=Non
         watch = _watch_new(adapter) if mode == 'lease' else False
         # 人确认（``confirm`` 带上载荷）：整份资料变了而本单用到的没变也放行（`preparation.revalidate`）；不带载荷的（激活、
         # 「这份准备还能不能确认」）照旧整份相等
-        rows = (lambda facts: used_facts(payload, facts, watch_new=watch)) if payload is not None else None
+        rows = (lambda facts: used_facts(payload, facts, watch_new=watch, masters_unread=unread)) \
+            if payload is not None else None
         try:
             preparation_sources.revalidate(loaded, current, target['preparation_evidence'], mode=mode, used=rows)
         except frappe.ValidationError:
-            raise DispatchRejected('push.native_target_changed') from None
+            if not (mode == 'lease' and not unread and _legacy_unread(loaded, current, target, payload)):
+                raise DispatchRejected('push.native_target_changed') from None
+            unread = True
         own_tax = frappe.db.get_value('Cowork Workspace', context.workspace, 'tax_id', for_update=True) or ''
         if target.get('own_tax_basis') == 'company' and target.get('own_company'):
             # 准备时按这份账套所属公司定的本方税号（12-14，`push.application.service._own_tax`）：按冻结的公司编号直接读主档再核
@@ -550,6 +589,21 @@ def _dispatch_target(context, loaded, target, *, mode, payload=None, adapter=Non
         attributes = account.get('attributes') or {}
         if account.get('active', True) is False or attributes.get('writable', True) is False:
             raise DispatchRejected('push.native_target_changed')
+    return unread
+
+
+def _legacy_unread(loaded, current, target, payload):
+    """部署前（12-15 a 修复前）排的、准备时科目表还没读到的单：冻结目标没有 :data:`MASTERS_UNREAD`，指纹里主档那一块是按空资料算的。
+    领单时指纹对不上，而把此刻的主档当作全空重算与准备时相同 → 当作准备时没读过（主档以外的映射、画像都没变），交
+    :func:`masters_gate` 逐个核。准备时读过、只是一行都没匹配上的也会这样认，同样由把关核科目码，不会放过真变了的。"""
+    if payload is None:
+        return False
+    try:
+        preparation_sources.revalidate(loaded, current, target['preparation_evidence'], mode='lease',
+                                       used=lambda facts: used_facts(payload, {**facts, 'reported_config': {}}))
+    except frappe.ValidationError:
+        return False
+    return True
 
 
 def confirm(name, *, context, expected_revision, request_key):
@@ -656,7 +710,7 @@ def lease(name, *, context, adapter, now=None, redeliver=False, writer=''):
             fail('push.native_record_not_found')
         target = json.loads(raw)
         payload = json.loads(frappe.db.get_value(RECORD, name, 'payload_json') or '{}')
-        _dispatch_target(context, loaded, target, mode='lease', payload=payload, adapter=adapter)
+        unread = _dispatch_target(context, loaded, target, mode='lease', payload=payload, adapter=adapter)
         locks = _locks(context, target)
         row = _record(name, context)
         _dispatch_record(row, context)
@@ -677,7 +731,7 @@ def lease(name, *, context, adapter, now=None, redeliver=False, writer=''):
                 return _withdraw_automation(row, target, payload, now)
             if _automation_old_writer(target, adapter):
                 return _withdraw_automation(row, target, payload, now, why='verify_version')
-            gated = party_gate(row, target, context, now)
+            gated = masters_gate(row, target, context, now, unread=unread, payload=payload)
             if gated is not None:
                 return gated
             if any(lock.holder for lock in locks) or _older_writer(row, target):
@@ -711,27 +765,44 @@ AUTOMATION_CHANGED = 'push.automation_changed'
 PARTY_UNREAD = 'party_unread'   # 同 `push.application.service.PARTY_UNREAD`（冻结目标里的键）
 CHOICE_PARTY = 'choice_needed:party'   # 同推送准备要人选对方时记的原因（网页 / LINE 显示「请先为此发票选择 Express 中的对应项」）
 MASTERS_WAITING = ('reading', 'offline')
+# 冻结目标里：准备时这份账套的科目表从没读到过（12-15 a，`push.application.service.prepare` 记）
+MASTERS_UNREAD = 'masters_unread'
 
 
-def party_gate(row, target, context, now=None):
-    """排队时对方资料还没读到的单（冻结目标 ``party_unread``，`push.application.service.defer_unread`，12-15 主会话定 A）：
-    电脑来领时先按这份账套此刻的主档核这几个对方。直写、代录、LINE 保存、定时任务的 Express 推送都在 :func:`lease` 经这里。
+def masters_gate(row, target, context, now=None, *, unread=False, payload=None):
+    """排队时主档还没读到的单，电脑来领时先按这份账套此刻的主档核一次（一处判定，直写、代录、LINE 保存、定时任务、自动推送的
+    Express 推送都在 :func:`lease` 经这里）。两种（可同时有）：
 
-    - 客户 / 供应商读回了：都只有一个档（或没有）→ 照常交（载荷没挂对方码，写入端按税号找）；有一个是同税号几个档 → 转人工，原因同准备时
-      要人选对方（``choice_needed:party``），人再推时出「客户编号 / 供应商编号」题。
-    - 还没读回：请电脑读（同一份账套同一时刻只排一个，反复来领不重复排），在读 / 离线先不交、记录照旧排队（回 ``waiting_masters``）；
-      读不到 / 要更新 / 账套不在电脑上 → 转人工，原因是那一句主档状态（读请求领了不交回，租约到期后换台或记失败，不会一直在读）。
-    不是这种单回 None。"""
+    - 对方资料没读到（冻结目标 ``party_unread``，`push.application.service.defer_unread`，12-15 主会话定 A）：客户 / 供应商读回了，
+      都只有一个档（或没有）→ 照常交（载荷没挂对方码，写入端按税号找）；有一个是同税号几个档 → 转人工，原因同准备时要人选对方
+      （``choice_needed:party``），人再推时出「客户编号 / 供应商编号」题。
+    - 科目表从没读到（``unread``：冻结目标 :data:`MASTERS_UNREAD` 或部署前的旧记录，:func:`_dispatch_target` 判，12-15 a）：读回了，
+      本单用到的科目都在科目表里 → 照常交（读回是系统自己造成的变化，不算目标已变）；有不在的 → 目标真变了，同领单核对不过
+      （抛 :class:`DispatchRejected`，领单方转人工「推送目标已变更」，人再推按读回的科目表重新准备、要选时出题）。
+
+    该读的还没读回：请电脑读（同一份账套同一时刻只排一个，反复来领不重复排），在读 / 离线先不交、记录照旧排队（回
+    ``waiting_masters``）；读不到 / 要更新 / 账套不在电脑上 → 转人工，原因是那一句主档状态（读请求领了不交回，租约到期后换台或
+    记失败，不会一直在读）。不是这种单回 None。"""
     pending = target.get(PARTY_UNREAD) if isinstance(target, dict) else None
-    if not pending:
+    if not pending and not unread:
         return None
     from pearnly_core.express_rules.push import choices as choice_rules
+    from pearnly_core.express_rules.push.referenced import account_codes
 
     config = account_pool.masters(account_pool.facts(row.connection, context.account) or {})
-    if all(isinstance(config.get(key), list) for key in ('reported_customers', 'reported_suppliers')):
+    chart = config.get('reported_accounts')
+    chart_read = isinstance(chart, list) and bool(chart)
+    parties_read = all(isinstance(config.get(key), list) for key in ('reported_customers', 'reported_suppliers'))
+    if (chart_read or not unread) and (parties_read or not pending):
         several = any(len(choice_rules.several_party_rows(config, item.get('direction'), item.get('tax'))) >= 2
-                      for item in pending if isinstance(item, dict))
-        return _party_manual(row, CHOICE_PARTY, now) if several else None
+                      for item in pending or () if isinstance(item, dict))
+        if several:
+            return _party_manual(row, CHOICE_PARTY, now)
+        if unread:
+            known = {str(item.get('code') or '').strip() for item in chart if isinstance(item, dict)}
+            if account_codes(payload or {}) - known:
+                raise DispatchRejected('push.native_target_changed')
+        return None
     try:
         masters = connections.ensure_account_masters(row.connection, context.account, actor=row.actor)
     except frappe.PermissionError:
@@ -739,11 +810,15 @@ def party_gate(row, target, context, now=None):
     except frappe.ValidationError:
         # 这份账套在连接上已不成立（键不合法、连接类型变了）：同领单核对目标不成立，交给领单方隔离这一条（`transport` 认这个错）
         raise DispatchRejected('push.native_target_changed') from None
-    found = masters.get('party_state') or masters.get('state') or ''
+    # 科目表没读到时看整份主档的状态；科目表有、只差对方资料时看对方资料那一块（`account_masters.view`）
+    found = (masters.get('state') if unread and not chart_read else masters.get('party_state') or masters.get('state')) or ''
     if found in MASTERS_WAITING:
         return {'leased': False, 'reason': 'waiting_masters', 'record': project(row)}
     return _party_manual(row, 'cowork.masters.' + (found if found in ('failed', 'update_needed', 'unavailable') else 'failed'),
                          now)
+
+
+party_gate = masters_gate  # 合并头里的旧名（测试与文档引用），同一个把关
 
 
 def _party_manual(row, reason, now, *, select=False):

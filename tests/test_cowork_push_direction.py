@@ -342,21 +342,35 @@ class FrozenTarget(unittest.TestCase):
     v2 的 ``basis_hash``、写者锁 v2 并存；「仍然推送」写进载荷在算 ``basis_hash`` 之前；``decided_by`` 不进载荷。10-17 再并入
     外壳：用上的公司规则 ``company_rules`` 同样只进这一份冻结目标。"""
 
-    def prepare(self, decided_by=None, confirm_duplicate=False, company_rules=None):
+    def prepare(self, decided_by=None, confirm_duplicate=False, company_rules=None, reported_config=None, replays=None):
         service, _seen, _ = wired(courier(buyer_name="ซินเซียร์ไอซ์", buyer_tax=BOOK_TAX))
         reserved, hashed = [], []
         decision = {"needed": [], "applied": {}, **({"decided_by": decided_by} if decided_by else {}),
                     **({"company_rules": company_rules} if company_rules else {})}
         service._decisions = lambda *a, **k: copy.deepcopy(decision)
         service.preparation_sources.collect = lambda *a, **k: (
-            {"reported_config": {}, "mappings": {}, "supplier_profiles": {}, "bank_index": ()}, {"version": 2})
+            {"reported_config": reported_config or {}, "mappings": {}, "supplier_profiles": {}, "bank_index": ()},
+            {"version": 2})
         service.prepare_express = lambda endpoint, value, *, posting_kind, context: types.SimpleNamespace(
             payload={"doctype": "RR"}, disposition="ready", reason=None,
             preflight=types.SimpleNamespace(checks_json=lambda: []))
-        service.ledger.basis_hash = lambda facts, payload: hashed.append(copy.deepcopy(payload)) or "H-1"
+        self.unread_flags = []
+        service.ledger.basis_hash = lambda facts, payload, masters_unread=False: (
+            self.unread_flags.append(masters_unread) or hashed.append(copy.deepcopy(payload)) or "H-1")
+        service.ledger.MASTERS_UNREAD = "masters_unread"
+        if replays is not None:
+            # 同一请求号回放（12-15 b）：``replays`` 是 {请求号: (记录, 走不通吗)}
+            self.looked, self.retired = [], []
+            service.ledger.lookup_request = lambda context, key: self.looked.append(key) or (replays.get(key) or (None,))[0]
+            service.ledger.retire_replayed = lambda context, name: self.retired.append(name) or next(
+                dead for record, dead in replays.values() if record and record["name"] == name)
+            service.ledger.successor_key = lambda key, name: f"{key}>{name}"
+            service.original_history = lambda doc: None
         service.ledger.writer_scope = lambda connection, key: {"lock_scheme": "v2", "company_key": f"tax:{BOOK_TAX}"}
         service.ledger.reserve = lambda **kwargs: reserved.append(kwargs) or {"name": "R1", "status": "prepared"}
-        service.prepare("CWH-9151", "C1", "req-1", 3, 7, BOOK, confirm_duplicate=confirm_duplicate)
+        self.result = service.prepare("CWH-9151", "C1", "req-1", 3, 7, BOOK, confirm_duplicate=confirm_duplicate)
+        if replays is not None and not reserved:
+            return None, hashed
         self.assertEqual(len(reserved), 1)
         return reserved[0], hashed
 
@@ -391,6 +405,52 @@ class FrozenTarget(unittest.TestCase):
         self.assertEqual((frozen["preparation_evidence"]["basis_hash"], frozen["lock_scheme"]), ("H-1", "v2"))
         self.assertEqual(hashed, [{"doctype": "RR"}])
         self.assertEqual(reserved["frozen_payload"], {"doctype": "RR"})
+
+
+    def test_a_chart_never_read_freezes_the_mark_and_hashes_without_the_masters(self):
+        # 12-15 a：科目表从没读到时准备（新账套、电脑离线排队）：冻结 masters_unread，指纹不含主档；读到过的不带
+        reserved, _ = self.prepare()
+        self.assertIs(reserved["frozen_target"].get("masters_unread"), True)
+        self.assertEqual(self.unread_flags, [True])
+        reserved, _ = self.prepare(reported_config={"reported_accounts": [{"code": "1100"}]})
+        self.assertNotIn("masters_unread", reserved["frozen_target"])
+        self.assertEqual(self.unread_flags, [False])
+        reserved, _ = self.prepare(reported_config={"reported_accounts": []})    # 读到的是空表：同没读到
+        self.assertIs(reserved["frozen_target"].get("masters_unread"), True)
+
+    def _intent(self):
+        return {"history": "CWH-9151", "connection": "C1", "expected_history_version": 3, "expected_connection_revision": 7,
+                "account_set_key": BOOK, "catalog_request_id": None, "catalog_revision": None, "posting_kind": None}
+
+    def test_a_replayed_dead_preparation_is_prepared_again_under_the_successor_key(self):
+        # 12-15 b：回放出来的旧准备走不通 → 派生号再查，没有就当场重新准备（请求号用派生号）
+        old = {"name": "CWP-OLD", "status": "prepared", "frozen_target": {"request_intent": self._intent()}}
+        reserved, _ = self.prepare(replays={"req-1": (old, True)})
+        self.assertEqual(self.looked, ["req-1", "req-1>CWP-OLD"])
+        self.assertEqual(self.retired, ["CWP-OLD"])
+        self.assertEqual(reserved["request_key"], "req-1>CWP-OLD")
+
+    def test_a_replay_that_still_works_or_went_out_is_returned_as_it_is(self):
+        live = {"name": "CWP-LIVE", "status": "pending", "frozen_target": {"request_intent": self._intent()}}
+        reserved, _ = self.prepare(replays={"req-1": (live, False)})
+        self.assertIsNone(reserved)
+        self.assertEqual((self.result["name"], self.retired, self.looked), ("CWP-LIVE", ["CWP-LIVE"], ["req-1"]))
+
+    def test_a_chain_of_dead_preparations_ends_at_the_live_successor(self):
+        # 连点两下：第二下沿着派生号找到第一下建的那条，照旧回放，不多建
+        intent = {"request_intent": self._intent()}
+        replays = {"req-1": ({"name": "CWP-1", "status": "cancelled", "frozen_target": intent}, True),
+                   "req-1>CWP-1": ({"name": "CWP-2", "status": "pending", "frozen_target": intent}, False)}
+        reserved, _ = self.prepare(replays=replays)
+        self.assertIsNone(reserved)
+        self.assertEqual(self.result["name"], "CWP-2")
+
+    def test_a_replay_with_another_intent_is_still_a_conflict_and_never_retired(self):
+        other = {"name": "CWP-X", "status": "prepared", "frozen_target": {"request_intent": {**self._intent(), "posting_kind": "stock"}}}
+        with self.assertRaises(Exception) as raised:
+            self.prepare(replays={"req-1": (other, True)})
+        self.assertIn("push.request_conflict", str(raised.exception))
+        self.assertEqual(self.retired, [])
 
 
 # MR.ERP 的分流与方向闸（共用层 `pearnly_core.mrerp.push.routing`）：方向判定与方向闸是真规则，货 / 费判据、付款判据、单据防呆换成替身

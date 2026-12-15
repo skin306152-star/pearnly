@@ -343,7 +343,7 @@ class Referenced(unittest.TestCase):
             for version, expected in (("1.12.26", True), ("1.12.9", True), ("", True), (None, True), ("1.12.27", False),
                                       ("1.12.28", False), ("1.13.0", False)):
                 self.assertIs(watch(types.SimpleNamespace(version=version)), expected, version)
-        self.assertIn("used_facts(payload, facts, watch_new=watch)", source)
+        self.assertIn("used_facts(payload, facts, watch_new=watch, masters_unread=unread)", source)
         self.assertIn("mode='lease', payload=payload, adapter=adapter", source)
 
     def test_pos_receipt_accounts_and_bad_inputs(self):
@@ -1200,6 +1200,165 @@ class Ledger(unittest.TestCase):
             self.reach = {}
             self.assertFalse(self.ledger._still_confirmable(row, self.context, self.loaded))
 
+    # ---- 12-15 a：科目表从没读到时排的队，读回后不算「目标已变」，由一处主档把关核 ----
+
+    def _strict(self):
+        """按真 `preparation.revalidate` 的领取判据：``basis(used(事实))`` 与准备时的指纹不同就拒。"""
+        def revalidate(loaded, target, evidence, *, mode="confirm", used=None):
+            self.revalidated.append((mode, used(self.facts) if used else None))
+            if used is None or json.dumps(used(self.facts), sort_keys=True) != evidence.get("basis_hash"):
+                raise _Fail("connection.preparation_incomplete")
+        return mock.patch.object(self.ledger.preparation_sources, "revalidate", revalidate)
+
+    def _prepared_without_chart(self, payload, **extra):
+        before = {**self.facts, "reported_config": {}}
+        target = self.target(**extra)
+        target["preparation_evidence"]["basis_hash"] = self.ledger.basis_hash(
+            before, payload, masters_unread=bool(extra.get(self.ledger.MASTERS_UNREAD)))
+        return target
+
+    def test_the_unread_basis_leaves_the_masters_out(self):
+        payload = {"lines": [{"acc": "1100"}]}
+        empty = {**self.facts, "reported_config": {}}
+        self.assertEqual(self.ledger.basis_hash(empty, payload, masters_unread=True),
+                         self.ledger.basis_hash(self.facts, payload, masters_unread=True))
+        self.assertNotEqual(self.ledger.basis_hash(empty, payload), self.ledger.basis_hash(self.facts, payload))
+        changed = json.loads(json.dumps(self.facts))
+        changed["mappings"]["accounts"][0]["erp_code"] = "1200"   # 主档以外的照核
+        self.assertNotEqual(self.ledger.basis_hash(changed, payload, masters_unread=True),
+                            self.ledger.basis_hash(self.facts, payload, masters_unread=True))
+
+    def test_a_queued_push_prepared_without_a_chart_leases_after_the_chart_is_read(self):
+        payload = {"lines": [{"acc": "1100"}]}
+        target = self._prepared_without_chart(payload, **{self.ledger.MASTERS_UNREAD: True})
+        with mock.patch.object(self.ledger, "_validate_target", return_value=None), self._strict():
+            self.assertTrue(self.ledger._dispatch_target(self.context, self.loaded, target, mode="lease", payload=payload))
+            # 确认（12-14 本单用到的判据）同一个算法
+            self.ledger._dispatch_target(self.context, self.loaded, target, mode="confirm", payload=payload)
+        self.assertEqual([used["masters"] for _mode, used in self.revalidated], [None, None])
+
+    def test_an_old_queued_push_without_the_mark_is_recognised_by_its_empty_masters_basis(self):
+        # 主会话 12-15：部署前已排着的旧形状记录（没有标记）按新规则走得通
+        payload = {"lines": [{"acc": "1100"}]}
+        target = self._prepared_without_chart(payload)
+        self.assertNotIn(self.ledger.MASTERS_UNREAD, target)
+        with mock.patch.object(self.ledger, "_validate_target", return_value=None), self._strict():
+            self.assertTrue(self.ledger._dispatch_target(self.context, self.loaded, target, mode="lease", payload=payload))
+            # 人确认不走兜底：照旧整份 / 本单用到的核
+            with self.assertRaises(self.ledger.DispatchRejected):
+                self.ledger._dispatch_target(self.context, self.loaded, target, mode="confirm", payload=payload)
+            # 主档以外真变了（本单用到的映射改了）：照旧目标已变
+            self.facts["mappings"]["accounts"][0]["erp_code"] = "1200"
+            with self.assertRaises(self.ledger.DispatchRejected):
+                self.ledger._dispatch_target(self.context, self.loaded, target, mode="lease", payload=payload)
+
+    def test_a_push_prepared_with_the_chart_still_rejects_a_changed_row(self):
+        payload = {"lines": [{"acc": "1100"}]}
+        target = self.target()
+        target["preparation_evidence"]["basis_hash"] = self.ledger.basis_hash(self.facts, payload)
+        with mock.patch.object(self.ledger, "_validate_target", return_value=None), self._strict():
+            self.assertFalse(self.ledger._dispatch_target(self.context, self.loaded, target, mode="lease", payload=payload))
+            self.masters["reported_accounts"][0]["name"] = "Renamed"
+            with self.assertRaises(self.ledger.DispatchRejected):
+                self.ledger._dispatch_target(self.context, self.loaded, target, mode="lease", payload=payload)
+
+    def _gate(self, config, *, unread=False, pending=None, payload=None, state=None):
+        target = {self.ledger.PARTY_UNREAD: pending} if pending else {}
+        ensured = []
+        pool = self.ledger.account_pool
+        with mock.patch.object(pool, "facts", lambda connection, key: config, create=True), \
+                mock.patch.object(pool, "masters", lambda found: found, create=True), \
+                mock.patch.object(self.ledger.connections, "ensure_account_masters", create=True,
+                                  new=lambda *a, **k: ensured.append(a) or (state or {})), \
+                mock.patch.object(self.ledger, "_party_manual", lambda row, reason, now, **k: {"manual": reason}), \
+                mock.patch.object(self.ledger, "project", lambda row: {"name": row.name}):
+            result = self.ledger.masters_gate(Record(name="CWP-1", connection="CONN", actor=ME), target, self.context,
+                                              unread=unread, payload=payload)
+        return result, ensured
+
+    def test_the_masters_gate_passes_when_every_used_account_is_in_the_read_chart(self):
+        chart = {"reported_accounts": [{"code": "1100"}, {"code": "5300"}], "reported_suppliers": [],
+                 "reported_customers": []}
+        self.assertEqual(self._gate(chart, unread=True, payload={"lines": [{"acc": "1100"}, {"acc": "5300"}]}), (None, []))
+        self.assertEqual(self._gate(chart, payload={"lines": [{"acc": "X"}]}), (None, []))   # 不是这种单：不核
+
+    def test_the_masters_gate_rejects_an_account_the_read_chart_really_lacks(self):
+        chart = {"reported_accounts": [{"code": "1100"}], "reported_suppliers": [], "reported_customers": []}
+        with self.assertRaises(self.ledger.DispatchRejected) as raised:
+            self._gate(chart, unread=True, payload={"lines": [{"acc": "1100"}, {"acc": "5300"}]})
+        self.assertEqual(raised.exception.code, "push.native_target_changed")
+
+    def test_the_masters_gate_waits_for_the_read_and_hands_unreadable_ones_to_a_person(self):
+        payload = {"lines": [{"acc": "1100"}]}
+        for state, expected in (({"state": "offline", "present": False}, "waiting_masters"),
+                                ({"state": "reading", "present": False}, "waiting_masters"),
+                                ({"state": "failed"}, {"manual": "cowork.masters.failed"}),
+                                ({"state": "update_needed"}, {"manual": "cowork.masters.update_needed"}),
+                                ({"state": "unavailable"}, {"manual": "cowork.masters.unavailable"})):
+            with self.subTest(state=state):
+                result, ensured = self._gate({}, unread=True, payload=payload, state=state)
+                self.assertEqual(result.get("reason") if expected == "waiting_masters" else result,
+                                 expected)
+                self.assertEqual(len(ensured), 1)
+        # 科目表有、对方资料没读到：看对方资料那一块（合并头 party_gate 同一处）
+        pending = [{"direction": "purchase", "tax": "0105"}]
+        result, _ = self._gate({"reported_accounts": [{"code": "1100"}]}, pending=pending,
+                               state={"state": "ready", "party_state": "offline"})
+        self.assertEqual(result["reason"], "waiting_masters")
+
+    def test_the_masters_gate_asks_a_person_to_pick_among_several_parties_of_one_tax_id(self):
+        pending = [{"direction": "purchase", "tax": "0105599210021"}]
+        several = {"reported_accounts": [{"code": "1100"}], "reported_customers": [],
+                   "reported_suppliers": [{"code": "S1", "tax_id": "0105599210021", "branch": "00000"},
+                                          {"code": "S2", "tax_id": "0105599210021", "branch": "00001"}]}
+        self.assertEqual(self._gate(several, unread=True, pending=pending, payload={"lines": [{"acc": "1100"}]})[0],
+                         {"manual": "choice_needed:party"})
+        one = {**several, "reported_suppliers": several["reported_suppliers"][:1]}
+        self.assertEqual(self._gate(one, unread=True, pending=pending, payload={"lines": [{"acc": "1100"}]})[0], None)
+        self.assertIs(self.ledger.party_gate, self.ledger.masters_gate)
+
+    # ---- 12-15 b：同一请求号回放出走不通的旧准备，换派生号重新准备 ----
+
+    def _retire(self, row, superseded=False, attempts=()):
+        with mock.patch.object(self.ledger, "_authorize", lambda context: self.loaded), \
+                mock.patch.object(self.ledger, "_history", lambda context: Record()), \
+                mock.patch.object(self.ledger, "_record", lambda name, context: row), \
+                mock.patch.object(self.ledger, "_supersede_pristine",
+                                  lambda r, context, loaded: self.superseded.append(context.account_key) or superseded):
+            self.older = list(attempts)
+            return self.ledger.retire_replayed(self.context, row.name)
+
+    def test_a_replayed_preparation_that_never_went_out_and_no_longer_works_is_replaced(self):
+        self.superseded = []
+        base = dict(name="CWP-1", actor=ME, account_key="k9", fence=0, active_attempt=None, result_unknown=0)
+        self.assertTrue(self._retire(Record(base, status="cancelled")))
+        self.assertTrue(self._retire(Record(base, status="prepared"), superseded=True))
+        self.assertFalse(self._retire(Record(base, status="prepared"), superseded=False))   # 还能确认：照旧回放
+        self.assertEqual(self.superseded, ["k9", "k9"])     # 按这条记录自己的账套判
+
+    def test_a_record_that_went_out_is_never_replaced(self):
+        # 主会话 12-15：电脑已领走而回执没回来（结果不明）绝不替换，同一张同一意图不写两次
+        self.superseded = []
+        base = dict(name="CWP-1", actor=ME, account_key="k1", fence=0, active_attempt=None, result_unknown=0)
+        for row in (Record(base, status="pending"), Record(base, status="leased", fence=1, active_attempt="A1"),
+                    Record(base, status="manual", result_unknown=1, fence=1),
+                    Record(base, status="manual", result_unknown=1),
+                    Record(base, status="success", fence=1), Record(base, status="prepared", fence=1),
+                    Record(base, status="cancelled", active_attempt="A1")):
+            with self.subTest(row=row):
+                self.assertFalse(self._retire(row, superseded=True))
+        self.assertFalse(self._retire(Record(base, status="cancelled"), attempts=[("CWPA-1",)]))  # 有过写入尝试
+        self.assertEqual(self.superseded, [])
+        with self.assertRaises(_Fail):
+            self._retire(Record(base, status="cancelled", actor=OTHER))
+
+    def test_the_successor_key_is_fixed_by_the_key_and_the_record(self):
+        first = self.ledger.successor_key("k", "CWP-1")
+        self.assertEqual(first, self.ledger.successor_key("k", "CWP-1"))      # 连点两下同一个号
+        self.assertNotEqual(first, self.ledger.successor_key("k", "CWP-2"))
+        self.assertNotEqual(first, self.ledger.successor_key("k2", "CWP-1"))
+        self.assertEqual(len(first), 64)
+
     def test_the_writer_scope_freezes_scheme_two_and_the_content_key(self):
         self.assertEqual(self.ledger.writer_scope("CONN", "k1"),
                          {"lock_scheme": LOCK_SCHEME, "company_key": "0105|00000|2026-01-01"})
@@ -1347,7 +1506,7 @@ class Ledger(unittest.TestCase):
                                                       route=rc.READER)
         made = []
         with mock.patch.object(self.ledger, "_dispatch_context", return_value=self.loaded), \
-                mock.patch.object(self.ledger, "_dispatch_target") as dispatch, \
+                mock.patch.object(self.ledger, "_dispatch_target", return_value=False) as dispatch, \
                 mock.patch.object(self.ledger, "_locks", return_value=[]), \
                 mock.patch.object(self.ledger, "_record", return_value=row), \
                 mock.patch.object(self.ledger, "_dispatch_record"), \
