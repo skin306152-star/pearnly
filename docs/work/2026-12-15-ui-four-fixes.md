@@ -35,4 +35,9 @@ CC（`op.option.accrual`）与共用引导（`guide.option.service_vat.accrual`�
   `test_erp_stock_entry_guide`（+1：账套子题按类出字）、`test_cc_guide_card`（+2：service_vat 选项出「权责发生制 / 收付实现制」）、
   `test_cc_card_buttons`（+2：只有点了「写入」且在忙才出「录入中」）、`test_erp_write_precheck`、`test_erp_inventory_guide`、`test_erp_cc_chat_push`、
   `test_erp_express_direct`、`test_cc_guide_run_ui`、`test_cc_operator`、`test_assistant_ui` 全过；`tsc --noEmit` 过。
-- 全闸门、候选离线、Flows、code-review：跑完补。
+- 本机全闸门（`gate.sh`，f99ac26c5）exit 0（325 项；首轮只有 `i18n-build --check` 红：改术语表后没重建翻译包，已重建提交）；候选离线（生产镜像 b27e0159）LANE EXIT 0；
+  文案闸门拦截 0（两条改动已登记）；公开扫描拦截 0。
+- code-review（medium）：1 条真问题已修（`_options` 名称留空后，ERP 网页账套选项名称也空时显示空白 → 兜底显示编码，3caa39422）；
+  1 条小问题不修（卡脚「录入中」：点了写入却没进忙时 pressed 不清；写入总经 `act` 同步置忙，碰不到）。
+- 分支 CI（f99ac26c5）：Development checks、Candidate checks on the production image、Flows 全绿（Flows 第 4/11 份首轮在 GitHub 机器拉 ghcr 镜像超时、一个用例都没跑，单重跑那一份后通过）；没改 `companion/`，Companion checks 不触发。
+- 没做：Cowork 录入页整批提交与 CC 卡片的真机 / 实验栈目测（受影响入口按 `check-impact.py` 清单由分支 Flows 覆盖自动那几格；人工格 cowork.express.push、cc.guide.card 等未实机点）。
