@@ -1094,7 +1094,7 @@ def book_target(book) -> dict | None:
         return None
     return {"account_set": str(book["key"]), "account_set_title": str(book.get("label") or book.get("path") or ""),
             "account_set_path": str(book.get("path") or ""), "connection": "", "connection_title": "",
-            "writers": list(book.get("writers") or [])}
+            "writers": list(book.get("writers") or []), "source": str(book.get("source") or "")}
 
 
 def _operator_held(job_name) -> bool:

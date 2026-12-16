@@ -191,7 +191,8 @@ export type PrecheckNeed = { kind: string; subject: string; label: string; optio
 /** state written：同一张票已写进 Express（docnum 是它在 Express 里的单号），默认不交，人可以点「再录一次」（用户 11-09）。 */
 export type PrecheckDoc = { doc_id: string; state: "ready" | "choose" | "waiting" | "blocked" | "written"; reason?: string; message?: string; needed?: PrecheckNeed[]; docnum?: string };
 /** 这次写进哪儿（B4，precheck 回包的 target / targets，取值同 start 实际用的那一份）。count：几张单写进这份（targets 里才有）。 */
-export type WriteTarget = { account_set?: string; account_set_title?: string; account_set_path?: string; connection_title?: string; computer?: string; count?: number };
+/** ``source``：本地 / 云端 Express（服务端按报这份账套的电脑判，`link_contracts.source_of`）；没给按本地。 */
+export type WriteTarget = { account_set?: string; account_set_title?: string; account_set_path?: string; connection_title?: string; computer?: string; count?: number; source?: string };
 
 /** precheck 的结论 → 一问一项（同一类、同一对象在几张单上只问一次），groupOfDoc：单据的组（供应商 / 客户按方向写）。 */
 export function questionsOf(prechecks: readonly PrecheckDoc[], groupOfDoc: (id: string) => DocGroup = () => "purchase"): Question[] {

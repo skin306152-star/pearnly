@@ -312,3 +312,4 @@ pearnly_cowork:cowork.masters.update_needed_on	zh	请更新 {0} 上的 CC 桌面
 assistant:COMPANY.ledger.automation	zh	定时任务自动推送	2026-12-15	docs/work/2026-12-15-auto-push-human-only-评估.md（用户 12-15 同意，主会话转达：标题改成「定时任务自动推送」，新增「首月照推」）
 pearnly_cowork:cowork.choice.accrual	zh	权责发生制	2026-12-15	docs/work/2026-12-15-ui-four-fixes.md（用户 12-15 经主会话：「统一成「权责发生制」」；ERP 网页同类一条一并统一）
 pearnly_erp_portal:express.option.accrual	zh	权责发生制	2026-12-15	docs/work/2026-12-15-ui-four-fixes.md（用户 12-15 经主会话：「统一成「权责发生制」」；ERP 网页同类一条一并统一）
+assistant:OPERATOR.writeTo	zh	写入 {x} 的云端 Express	2026-12-16	docs/work/2026-12-16-express-local-cloud-copy.md

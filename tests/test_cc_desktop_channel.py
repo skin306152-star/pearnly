@@ -787,6 +787,22 @@ class CloudLink(Base):
         self.beat(link={"kind": "none"})
         self.assertEqual(self.stored(), ("", "", ""))
 
+    def test_a_book_is_cloud_only_when_every_reporting_computer_is(self):
+        """账套的 ``source``（12-16 公司页、代录问话分本地 / 云端）：报它的电脑全是云端那份才是 cloud（共用 ``source_of``）。"""
+        self.assertEqual(link_contracts.source_of([]), "local")
+        self.assertEqual(link_contracts.source_of(["cloud", ""]), "local")
+        self.assertEqual(link_contracts.source_of(["cloud", "cloud"]), "cloud")
+        self.assertEqual(link_contracts.adapter_of("cloud"), "express_cloud")
+        self.assertEqual(link_contracts.adapter_of("local"), "express")
+        books.replace(self.office.device, [book_row()], devices.now())
+        self.assertEqual([book["source"] for book in books.for_company(TAX, "00012")], ["local"])
+        self.beat(link=self.CLOUD)
+        self.assertEqual([book["source"] for book in books.for_company(TAX, "00012")], ["cloud"])
+        self.assertEqual(books.find(books.for_company(TAX, "00012")[0]["key"])["source"], "cloud")
+        local = self.context(self.register("other@x", KEY_B)["device"], "other@x")
+        books.replace(local.device, [book_row()], devices.now())
+        self.assertEqual([book["source"] for book in books.for_company(TAX, "00012")], ["local"])
+
     def test_a_cloud_computer_routes_like_any_other(self):
         self.beat()
         before = devices.peers()[self.office.device]

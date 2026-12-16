@@ -14,7 +14,7 @@ UPLOAD_STATES = ("queued", "reading", "done", "failed")
 UNAVAILABLE = "unavailable"
 UPLOADS_MAX = 200  # 一个任务最多记这么多份上传（同一批最多交 200 张）
 TEXT_MAX = 140
-TARGET_FIELDS = ("account_set", "account_set_title", "account_set_path", "connection", "connection_title")
+TARGET_FIELDS = ("account_set", "account_set_title", "account_set_path", "connection", "connection_title", "source")
 
 
 def _int(value) -> int:

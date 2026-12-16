@@ -9,6 +9,7 @@ import json
 import frappe
 
 from pearnly_core.cc_desktop import contracts, documents
+from pearnly_core.cc_desktop.wire import link_contracts
 from pearnly_core.express_rules.targets import account_match
 
 BOOK = documents.BOOK
@@ -81,10 +82,23 @@ def mapping(row) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def _book(rows):
-    """同一份账套（同一个键）几台电脑各报一行：合成一份给产品看，``devices`` 是够得到它的电脑，``writable`` 任一台能写。"""
+def _links(rows) -> dict:
+    """报这些账套行的电脑 → 各自的 ``link_kind``（一次查询）。"""
+    names = sorted({row.device for row in rows if row.device})
+    if not names:
+        return {}
+    found = frappe.get_all(documents.DEVICE, filters={"name": ["in", names]},  # bounded: 报这几份账套的那几台电脑
+                           fields=["name", "link_kind"])
+    return {row.name: row.link_kind or "" for row in found}
+
+
+def _book(rows, links=None):
+    """同一份账套（同一个键）几台电脑各报一行：合成一份给产品看，``devices`` 是够得到它的电脑，``writable`` 任一台能写；
+    ``source`` 是本地 / 云端 Express（报它的电脑全是云端那份才是 ``cloud``，共用 ``link_contracts.source_of``，12-16）。"""
     first = rows[0]
-    return {"key": first.book_key, "label": first.label or first.company or first.path, "company": first.company,
+    links = _links(rows) if links is None else links
+    return {"source": link_contracts.source_of([links.get(row.device, "") for row in rows]),
+            "key": first.book_key, "label": first.label or first.company or first.path, "company": first.company,
             "tax_id": first.tax_id, "branch": first.branch,
             "period_start": str(first.period_start or "") or None, "period_end": str(first.period_end or "") or None,
             "next_end": str(first.next_end or "") or None,
@@ -116,7 +130,8 @@ def for_company(tax_id, branch=None, *, devices=None) -> list:
     grouped = {}
     for row in frappe.get_all(BOOK, filters=filters, fields=list(FIELDS), order_by="book_key, device"):
         grouped.setdefault(row.book_key, []).append(row)
-    books = [_book(rows) for rows in grouped.values()]
+    links = _links([row for rows in grouped.values() for row in rows])
+    books = [_book(rows, links) for rows in grouped.values()]
     number = "".join(ch for ch in str(branch or "") if ch.isdigit())
     if number:
         number = number[-5:].zfill(5)
