@@ -120,3 +120,14 @@ def test_adding_a_place_still_reaches_every_member(tmp_path, monkeypatch):
     for record in fresh.profiles:
         assert r"T:\ACCOUNT\EXP70" in express_machine.member_roots(record)
     assert r"T:\ACCOUNT\EXP70" in machine_roots(fresh)
+
+
+def test_a_rekey_of_a_member_removed_meanwhile_is_a_failure_not_a_success(tmp_path, monkeypatch):
+    # 存盘不把别处刚删的成员写回，且回读得出它已不在（pairing.pair 据此报 pair_err_profile_save，不回成功）
+    store, cowork, erp = _machine(tmp_path, monkeypatch)
+    stale = _load(store)
+    _load(store).remove_profile(cowork)
+    cfg = stale.runtime_config(cowork)
+    stale.save_profile(cfg)
+    assert cowork not in [record.profile_id for record in _load(store).profiles]
+    assert cowork not in [record.profile_id for record in stale.profiles]
