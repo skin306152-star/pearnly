@@ -4563,6 +4563,11 @@ const state = (...members: any[]) => ({ ...g.STATE, site: "", members });
 const dead = { device_state: "superseded", status: "attention" };
 assert.equal(staleElsewhere(state(member(dead)), "cowork"), true);
 assert.equal(staleElsewhere(state(member({ device_state: "claimed_elsewhere", status: "offline" })), "cowork"), true);
+// rejected（连续 401）CC 桌面版会低频再探、服务端又认就自己恢复：不自动改连，只出提示条（主会话 12-15）
+assert.equal(staleElsewhere(state(member({ device_state: "rejected", status: "attention" })), "cowork"), false);
+assert.equal(staleElsewhere(state(member(dead), member({ id: "m2", device_state: "rejected" })), "cowork"), false);
+assert.equal(staleElsewhere(state(member(dead), member({ id: "m2", device_state: "claimed_elsewhere" })), "cowork"), true);
+assert.equal(staleElsewhere(state(member({ device_state: "something_new" })), "cowork"), false);   // 不认识的状态不改走
 // 只是连不上（部署、断网）不算：自动改走会把还在用的电脑拉走，由欢迎处提示条让人点
 for (const alive of [{}, { status: "offline" }, { status: "attention" }, { status: "connecting" }, { status: "processing" }, { ...dead, paused: true }])
   assert.equal(staleElsewhere(state(member(alive)), "cowork"), false, JSON.stringify(alive));

@@ -407,17 +407,21 @@ export function otherSite(state: Pick<DesktopState, "members" | "site">, product
 }
 
 /** 这台电脑在本产品通道上连着的别的站点已经用不了（12-14 线上：测试留下的 testcowork 连接，员工登录正式站点后只看到「改连」）：
- *  那边的成员每一个都是服务端说过密钥不再用（device_state）。只是连不上（offline）不算：那边可能只是在部署、断网，过一会儿就回来，
- *  自动改走会把还在用的电脑从它的站点拉走（审查 12-14）；连不上时由对话页欢迎处的提示条让人点「改连」选一次。暂停的不算。
- *  不按站点名认测试站。 */
+ *  那边的成员每一个都是服务端说过密钥永久不再用——superseded / claimed_elsewhere（PERMANENT_DEVICE_STATES）。
+ *  rejected 不算：CC 桌面版 1.12.1 起会低频再探、服务端又认就自己恢复（companion device_link.Rejections，12-15），
+ *  自动改走会把可能自愈的电脑从它的站点拉走（主会话 12-15 定）。只是连不上（offline）也不算：那边可能只是在部署、断网。
+ *  这两种由对话页欢迎处的提示条让人点「改连」选一次。暂停的不算。不按站点名认测试站。 */
 export function staleElsewhere(state: Pick<DesktopState, "members" | "site">, product: string | undefined): boolean {
   if (!otherSite(state, product)) return false;
   const kind = channelOf(product);
   const there = state.members.some((m) => m.site)
     ? state.members.filter((m) => (m.channel || "cowork") === kind && m.site && m.site !== location.host)
     : state.members;
-  return there.length > 0 && there.every((m) => !m.paused && !!m.device_state);
+  return there.length > 0 && there.every((m) => !m.paused && PERMANENT_DEVICE_STATES.includes(m.device_state ?? ""));
 }
+
+// 服务端说过就不会再变回来的 device_state（companion device_link：SUPERSEDED / CLAIMED_ELSEWHERE；STALE_KEY=rejected 会自愈，不在内）
+export const PERMANENT_DEVICE_STATES: readonly string[] = ["superseded", "claimed_elsewhere"];
 
 // 看到那边用不了时隔一会儿再看一次才改连：那边刚被重新登记、密钥马上换好的，不至于被拉走
 export const STALE_RECHECK_MS = 20_000;
