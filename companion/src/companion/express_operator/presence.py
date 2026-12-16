@@ -19,6 +19,7 @@ from typing import Callable, Dict, List, Optional, Protocol
 
 from .desk import CC_INPUT_MARK
 from .engine import Interrupted, Stopped
+from .program import is_express_name
 
 
 class Signals(Protocol):
@@ -280,7 +281,7 @@ class Presence:
     def reason(self) -> Optional[Dict]:
         fg = self.foreground() or {}
         # 只认本批在用的那个 Express（多批并行时人切到别的 Express 不算这一批的冲突）；``mine`` 由宿主按绑定的进程号给
-        express_front = str(fg.get("exe", "")).lower() == "expressi.exe" and fg.get("mine", True)
+        express_front = is_express_name(str(fg.get("exe", ""))) and fg.get("mine", True)
         if not self.background and self.signals.locked():
             return self._evidence("screen_locked", None, fg)
         new = self._new_input()
