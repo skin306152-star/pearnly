@@ -245,3 +245,9 @@ code-review（medium，段 ③ b / c）：发现 6 / 真 6 / 修 5（第 6 条�
 - 已做（12-01 凌晨，`cfab62460` + `919170e89`）：工作日期框照旧先按确定（今天在期间内时行为不变）；Express 弹 Message#.70 / #.71（配方 `session.work_date_refused`）时按掉提示，在工作日期框（Static「วันที่ทำการ」所在、可用的 #32770 里唯一的 Edit）按现值的格式与历法填本批第一张未录完单据的日期（`desk.work_date_text`：`YYYYMMDD` 或 `DD/MM/YYYY`，年份 >2400 按佛历；认不出格式不填、停下带原文），WM_SETTEXT 后按「ตกลง」；填不进（框还没恢复可用）下一轮再试；填过仍弹 → `period_outside` 停下，说明带填的日期与 Express 提示原文。批次开 Express 前把工作日期交给会话（`Runner._open`）。测试含跨年补录一例。待真机：日期格 WM_SETTEXT 是否生效、现值格式是否随区域设置变。
 - 原计划（已按上条实现，留作对照）：工作日期框按控件 ID 500 填本批单据日期（格式按框里现值 `YYYYMMDD`，真机核是否随 Windows 区域设置变）再按控件 ID 1；认出 Message#. 70 / 71（标题）时不再按确定循环，改日期一次，仍弹就把提示原文带回、整批停。真实客户账套都是当年度，碰不到这一步，不挡云端其它验证。
 - 1.12.35（31d793146 + VERSION）：开公司这一段停下时说明里带当时弹窗的标题、文字与按钮（登录窗不记），以及工作日期按钮为什么没按下去；工作日期本身未改。
+
+## 12-16：重放到最新 main（窗口 express-cloud-stage2-main，用户 12-16「云端可以全开……打开后可以一步步的做」）
+
+- 做法：不逐个重放 81 个提交（同一批文件来回改），对 main 6ffa02b4d 三方合并一次、逐个解冲突，再按层分 4 个提交（服务端 / 代录 / 云端 CC / 连接页），每个提交说明列出原提交号。原分支 `pearnly/express-cloud-stage2-v136`（87820eeb1）不动。`87820eeb1` 只是测试包版本号（写明不合），丢弃；版本号用 main 的。
+- 冲突 17 个文件，按「main 新结构 + 第二阶段功能」解：四语翻译包、ERP 词条、copy-approved、shared-parts 取并集（`SETTINGS.operatorLogin` 那行 11-30 随键作废，删掉，否则文案闸门拦）；`cred_handoff.take` 留 main 的 busy 日志（4aace42af）+ 第二阶段的 `limit`；`express_masters` 留 main 的读时（`express_read.times()`）+ 第二阶段的 folder / rows；`main.step_poll_loop` 用 main 的 `handle(cfg, qc, task)` 签名包上第二阶段的 `_handling()`；`desk` / `win32_desk` 的导入合并（`Hung` 与 `work_date_text`、`is_express_name` 都要）；`cc_projects.connect` 三项都给（computers、remove_computer、管理员的 logs）；代录原因数 37 + 37 → 38（record_locked、program_missing 都在）。
+- 跟进：`pearnly/cc-connections-page`（连接页每类一行）、`pearnly/express-local-cloud-copy-a39fbb`（拿掉 `cloud_entry` 开关、`source_of` 进 main）排在本线前面；它们进 main 后本分支变基，连接页以前者的新排版为准、云端行内容接进去，`source_of` 用 main 那份。
