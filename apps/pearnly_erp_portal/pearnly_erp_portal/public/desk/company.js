@@ -275,8 +275,14 @@
 		const SYNC_STATES = ["queued", "reading", "syncing", "ready", "offline", "outdated"];
 		const sync_key = state => (SYNC_STATES.includes(state) ? state : "failed");
 		// 失败原因：认得的原因码给译文，其余（出错信息）原样
+		// 电脑端读主档报的原因码（`companion express_read`）用已有词条，同 Cowork 读回卡（`assistant/guided/readback.FAILED`）；
+		// account_busy 是读主档时账套被独占、服务端已自己重读几轮仍不行（`request_contracts.busy_again`）
 		const SYNC_NOTES = {company_tax_missing: "express.reason.taxMissing", account_set_missing: "express.reason.noBook",
-			"express.account_set_several": "Choose the account set"};
+			"express.account_set_several": "Choose the account set",
+			account_busy: "operator.report.reason.account_busy",
+			account_unreachable: "operator.report.reason.account_set_unavailable",
+			account_unreadable: "operator.report.reason.account_set_unavailable",
+			account_tables_missing: "operator.report.reason.account_set_unavailable"};
 		// MR.ERP 主档整读失败的原因码（`pearnly_core.mrerp.master_export.read`）→ 现成的 MR.ERP 文案；其余 ERR_* 照 mrerp.error.<码>
 		const MRERP_NOTES = {ERR_ACCOUNT_IN_USE: "mrerp.error.ERR_MRERP_ACCOUNT_IN_USE", ERR_NO_CREDS: "mrerp.reason.loginMissing",
 			account_set_missing: "express.reason.noBook", "express.account_set_several": "Choose the account set"};

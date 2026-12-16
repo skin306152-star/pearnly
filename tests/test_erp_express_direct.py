@@ -663,6 +663,12 @@ class MasterSync(Base):
         self.assertIsNone(fake.STATE.db.table("ERP Company")["CO-1"]["express_sync_computers"])
         js = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/company.js").read_text(encoding="utf-8")
         self.assertIn("express.express_sync_computers ? ` · ${express.express_sync_computers}`", js)
+        # 12-16 真机：账套被独占读不成时页面露原码「account_busy · 电脑名」——电脑端原因码用已有词条（同 Cowork 读回卡）
+        for code, key in (("account_busy", "operator.report.reason.account_busy"),
+                          ("account_unreadable", "operator.report.reason.account_set_unavailable"),
+                          ("account_unreachable", "operator.report.reason.account_set_unavailable"),
+                          ("account_tables_missing", "operator.report.reason.account_set_unavailable")):
+            self.assertIn(f'{code}: "{key}"', js.split("const SYNC_NOTES = {", 1)[1].split("};", 1)[0])
 
     def test_a_chosen_book_read_by_the_computer_lands_when_preparing(self):
         # 10-23 第 3 轮：同期几份账套时人选的那份不是主档同步读的那份，读好了也没人落地，单据一直「正在读取」
