@@ -364,6 +364,7 @@ Express is waiting for a choice,Express รอการเลือก
 Express license limit reached,สิทธิ์ใช้งาน Express เต็ม
 Express no.,เลขที่ใน Express
 Express prompt,ข้อความถามของ Express
+Express program not found,ไม่พบโปรแกรม Express
 Express reopened,เปิด Express ใหม่แล้ว
 Express sign-in failed,เข้าสู่ระบบ Express ไม่สำเร็จ
 Express sign-in not set,ยังไม่ได้ตั้งค่าการเข้าสู่ระบบ Express
@@ -1588,6 +1589,7 @@ operator.report.reason.period_locked,งวดปิดบัญชีแล้�
 operator.report.reason.period_outside,วันที่อยู่นอกงวดของชุดบัญชี
 operator.report.reason.placeholder_left,มีเอกสารว่างรอยกเลิก
 operator.report.reason.read_failed,ข้อมูลไม่ถูกต้อง
+operator.report.reason.program_missing,ไม่พบโปรแกรม Express
 operator.report.reason.readback_mismatch,ยอดเงินและภาษีไม่ตรงกัน
 operator.report.reason.recipe_mismatch,ยังไม่รองรับเอกสารประเภทนี้
 operator.report.reason.record_locked,ข้อมูลมีผู้อื่นใช้งานอยู่

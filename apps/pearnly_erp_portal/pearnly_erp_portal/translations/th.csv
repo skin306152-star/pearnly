@@ -901,6 +901,7 @@ Listing documents,กำลังดูรายการเอกสาร
 Listing open invoices,กำลังดูใบแจ้งหนี้ค้างชำระ
 Listing stock counts,กำลังดูรายการตรวจนับสต็อก
 Loading...,กำลังโหลด…
+Local Express,Express ในเครื่อง
 Location,ตำแหน่ง
 Location code,รหัสตำแหน่ง
 Locations,รายการตำแหน่ง
@@ -1644,6 +1645,7 @@ The POS daily total is not in the expected form. Import the POS export again,ข
 The Revenue Department replied in an unreadable format,ไม่สามารถอ่านรูปแบบข้อมูลที่ได้รับจากกรมสรรพากรได้
 The VAT does not match the 7% rate. Check it and submit again,ภาษีมูลค่าเพิ่มไม่ตรงกับอัตรา 7% กรุณาตรวจสอบแล้วส่งใหม่
 The account set cannot be reached right now. It will be sent automatically once connected.,ไม่สามารถเข้าถึงชุดบัญชีนี้ได้ในขณะนี้ ระบบจะส่งให้อัตโนมัติเมื่อเชื่อมต่อได้
+"The account set is missing the product, customer or supplier table",ชุดบัญชีไม่มีตารางสินค้า ลูกค้า หรือผู้จำหน่าย
 The account set on this computer is not the registered one. Waiting for another computer.,ชุดบัญชีบนคอมพิวเตอร์เครื่องนี้ไม่ใช่ชุดที่ลงทะเบียนไว้ กำลังรอคอมพิวเตอร์เครื่องอื่น
 The account set selected in the conversation is not connected,ชุดบัญชีที่เลือกในการสนทนายังไม่ได้เชื่อมต่อ
 The account you give customers for transfers,บัญชีที่ให้ลูกค้าโอนเข้า
@@ -2110,6 +2112,7 @@ company.col.warehouseCode,รหัสคลัง
 company.connect.add,เพิ่มจากการเชื่อมต่อ
 company.connect.added,เพิ่มแล้ว
 company.connect.expressCloud,Express บนคลาวด์
+company.connect.expressLocal,Express ในเครื่อง
 company.connect.title,เลือกบริษัทที่จะใช้
 company.disable,ปิดใช้งาน
 company.docPrefixHint,บันทึกไว้ก่อน เลขที่เอกสารยังออกตามกติกาการออกเลข
@@ -2684,6 +2687,7 @@ express.reason.refundWaiting,รอบันทึกสรุปยอดขา
 express.reason.resultUnknown,ยังไม่ยืนยันผลการส่ง กรุณาตรวจสอบใน Express ก่อนตัดสินใจส่งใหม่
 express.reason.stockInsufficient,สินค้าคงเหลือใน Express ไม่พอ
 express.reason.stockShort,{0} · คลัง {1}: ต้องการ {2} มี {3}
+express.reason.tablesMissing,ชุดบัญชีไม่มีตารางสินค้า ลูกค้า หรือผู้จำหน่าย
 express.reason.taxMissing,บริษัทไม่มีเลขประจำตัวผู้เสียภาษี 13 หลัก
 express.reason.voidedAfterWrite,บันทึกเข้า Express หลังยกเลิก
 express.reason.warehouseUnmapped,คลังนี้ไม่มีคลังที่ตรงกันใน Express

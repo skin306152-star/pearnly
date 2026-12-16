@@ -276,6 +276,7 @@
 		const sync_key = state => (SYNC_STATES.includes(state) ? state : "failed");
 		// 失败原因：认得的原因码给译文，其余（出错信息）原样
 		const SYNC_NOTES = {company_tax_missing: "express.reason.taxMissing", account_set_missing: "express.reason.noBook",
+			account_tables_missing: "express.reason.tablesMissing",
 			"express.account_set_several": "Choose the account set"};
 		// MR.ERP 主档整读失败的原因码（`pearnly_core.mrerp.master_export.read`）→ 现成的 MR.ERP 文案；其余 ERR_* 照 mrerp.error.<码>
 		const MRERP_NOTES = {ERR_ACCOUNT_IN_USE: "mrerp.error.ERR_MRERP_ACCOUNT_IN_USE", ERR_NO_CREDS: "mrerp.reason.loginMissing",

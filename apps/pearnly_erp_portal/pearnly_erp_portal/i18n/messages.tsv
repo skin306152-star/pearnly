@@ -1374,6 +1374,7 @@ The company has no 13-digit tax ID	公司没有 13 位税号	บริษัท�
 No Express account set covers this date	没有覆盖此日期的 Express 账套	ไม่มีชุดบัญชี Express ที่ครอบคลุมวันที่นี้	この日付を含む Express 会計データがありません	express.reason.noBook
 The account set selected in the conversation is not connected	对话中选定的账套未连接	ชุดบัญชีที่เลือกในการสนทนายังไม่ได้เชื่อมต่อ	会話で選択した会計データが接続されていません
 Express Proxy Entry Task	Express 代录任务	งานบันทึกแทนใน Express	Express 代行入力タスク
+The account set is missing the product, customer or supplier table	账套缺少商品、客户或供应商表	ชุดบัญชีไม่มีตารางสินค้า ลูกค้า หรือผู้จำหน่าย	会計データに商品・得意先・仕入先のテーブルがありません	express.reason.tablesMissing
 {0} is outside the periods of the connected account sets: {1}	{0} 不在已连接账套的期间内：{1}	วันที่ {0} อยู่นอกงวดของชุดบัญชีที่เชื่อมต่อ: {1}	{0} は接続済みの会計データの期間外です：{1}
 This company has no connected Express account set	此公司没有已连接的 Express 账套	บริษัทนี้ไม่มีชุดบัญชี Express ที่เชื่อมต่อ	この会社に接続済みの Express 会計データはありません
 No computer can write this account set	没有能写此账套的电脑	ไม่มีเครื่องที่บันทึกชุดบัญชีนี้ได้	この会計データに書き込めるパソコンがありません	express.reason.noWriter
@@ -2461,3 +2462,4 @@ Cannot reach the account set	无法访问账套	เข้าถึงชุด�
 Master data table not found in the account set	账套中没有主档表	ไม่พบตารางข้อมูลหลักในชุดบัญชี	会計データにマスタテーブルがありません	express.error.ERR_MASTER_TABLE_MISSING
 This account set is in use in Express	Express 正在使用此账套	ชุดบัญชีนี้กำลังใช้งานใน Express	この会計データは Express で使用中です	express.error.ERR_MASTER_TABLE_LOCKED
 Cannot read the account set master data	无法读取账套主档	อ่านข้อมูลหลักของชุดบัญชีไม่ได้	会計データのマスタを読み取れません	express.error.ERR_MASTER_READ_FAILED
+Local Express	本地 Express	Express ในเครื่อง	ローカル Express	company.connect.expressLocal
