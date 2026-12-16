@@ -30,10 +30,12 @@ class CloudExpressRow(unittest.TestCase):
         connections = settings.split("function Connections(", 1)[1].split("\nfunction ", 1)[0]
         self.assertEqual(settings.count("<CloudExpressRow api={api} />"), 1)
         self.assertIn("<CloudExpressRow api={api} />", connections)
-        # 在「Express 位置」各行之后、以前授权的文件夹之前
+        # 每类一行（用户 12-16）：在本地 Express 那一行（连同它收起的位置、以前授权的文件夹）之后、电脑之前
         self.assertLess(connections.index('"remove_place", { path }'), connections.index("<CloudExpressRow"))
-        self.assertLess(connections.index("<CloudExpressRow"), connections.index("companyFolders && legacy.length > 0"))
-        self.assertIn('import { CloudExpressRow } from "@/components/cloud-express";', settings)
+        self.assertLess(connections.index("companyFolders && legacy.length > 0"), connections.index("<CloudExpressRow"))
+        self.assertLess(connections.index("</Collapsible>"), connections.index("<CloudExpressRow"))
+        self.assertLess(connections.index("<CloudExpressRow"), connections.index("<PoolComputers inDesktop />"))
+        self.assertIn('import { Caret, CloudExpressRow } from "@/components/cloud-express";', settings)
 
     def test_each_state_shows_an_existing_status_word(self):
         text = read(ROW)
@@ -100,11 +102,12 @@ class CloudExpressRow(unittest.TestCase):
 
     def test_cloud_places_are_read_only(self):
         text = read(ROW)
-        places = text.split("places.map((path) => (", 1)[1].split("))}", 1)[0]
+        places = text.split("shown.map((path) => (", 1)[1].split("))}", 1)[0]
         self.assertNotIn("addFolder", text)
         self.assertNotIn("remove", places)
         self.assertNotIn("Button", places)
-        self.assertIn('{state === "connected" &&', text)
+        # 只在连着时列（收在这一行里，点开看，用户 12-16）
+        self.assertIn('const shown = state === "connected" ? places : [];', text)
 
     def test_address_helpers(self):
         text = read(ROW)
@@ -120,7 +123,8 @@ class CloudExpressRow(unittest.TestCase):
         self.assertIn('from "@/components/ui/dropdown-menu"', text)
         self.assertIn('from "@/components/ui/input"', text)
         self.assertNotRegex(text, r"<(button|input)(?=[\s>/])")
-        self.assertIn('import { CloudIcon, FolderIcon, MoreHorizontalIcon } from "lucide-react";', text)
+        self.assertIn('import { ChevronRightIcon, CloudIcon, FolderIcon, MoreHorizontalIcon } from "lucide-react";', text)
+        self.assertIn('from "@/components/ui/collapsible"', text)
 
     def test_new_words_have_four_languages(self):
         text = read(I18N)
