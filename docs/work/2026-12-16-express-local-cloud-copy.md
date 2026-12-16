@@ -227,11 +227,11 @@ LINE 回执与卡片复用 1.5 的报错 / 状态词条，未发现 LINE 专有�
   ERP「从连接添加」标签、Cowork 录入页目标与「连接本地 Express」弹窗标题、**LINE Cowork 录入选目标**（盘点时漏列，补上：`line/flow.py`，快捷按钮 17 字内）。
 - CC 桌面版 `ph_code` / `profiles_empty`：查实已无代码引用（10-10 起不用配对码），用户看不到 → 归 C，不改、不发版。
 - `targets/choice.py` 的「Express」只是连接没有名称时的兜底叫法，且该文件是纯规则不能用 `_()` → 归 C。
-- 顺带发现（未改，原样保留）：`line/intake.py` 部署前记下的待发件判 `push` 时比的是旧叫法「MR.ERP / Express」而不是目标码，代码码永远不等，等于恒为否；是否本意待核，记作已知问题。
+- `line/intake.py` 部署前记下的待发件判 `push` 时比旧叫法「MR.ERP / Express」：核实是本意——旧版待发件 `target` 存的就是叫法（`tests/test_cowork_line_intake.py` 1137–1150 守着），不是问题；本批改成字面量原样保留。
 - 待做：CC「选择公司」与定时任务的标签，复用连接页分支的前端词条 `localExpress`（分支推上来后变基叠上）。
 
 ### 7.7 代码审查（code-review medium，0ee8b69da..HEAD）
 
 - 已修：写入目标恒带空的 `source` 改了形状（两处既有测试失败）→ 只有本地 / 云端时才带（`shapes.target_view`、ERP `operator.book_target`）。
 - 记录不改：`cc_desktop.books` 每次合成多一次按主键查电脑（有界，候选检查看耗时）；正式环境有云端连接的电脑打开对话页会调 `registerCloud`（带 `cloud_link` 的桌面版本就有这组桥动作）；
-  Cowork 代录问话恒为本地（第二阶段 `pool.sources` 才有来源）；`line/intake.py` 旧待发件 `push` 默认值的比较是原有问题（见 7.6）。
+  Cowork 代录问话恒为本地（第二阶段 `pool.sources` 才有来源）；`line/intake.py` 旧待发件的比较核实是本意（见 7.6）。
