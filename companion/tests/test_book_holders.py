@@ -1,0 +1,134 @@
+# -*- coding: utf-8 -*-
+"""云端 Express 核公司的替代依据（主会话 12-16）：状态栏读不到字（BCGPStatusBar）时按进程占用判是不是进对了账套。
+
+覆盖：占对 / 占了别的目录 / 两个目录都占 / 没占 / 查询失败或超时；本地状态栏（msctls_statusbar）照旧读字、不查占用。
+"""
+from __future__ import annotations
+
+import time
+
+import pytest
+from _fake_express import FakeExpress
+
+from companion.express_operator import book_holders as H
+from companion.express_operator import recipe as R
+from companion.express_operator.engine import NeedHuman
+from companion.express_operator.session import Session
+
+RECIPE = R.load()
+PID = 4242
+
+
+def _books(tmp_path):
+    root = tmp_path / "ExpressI-Cloud"
+    for name in ("TEST", "DAT", "secure", "Help"):
+        (root / name).mkdir(parents=True)
+    for name in ("TEST", "DAT", "secure"):
+        (root / name / "STMAS.DBF").write_bytes(b"")
+    (root / "ExpressI-Cloud.exe").write_bytes(b"")
+    return root
+
+
+def test_other_books_lists_sibling_account_folders_only(tmp_path):
+    root = _books(tmp_path)
+    found = H.other_books(str(root / "TEST"), str(root))
+    assert [p.split("\\")[-1].split("/")[-1] for p in found] == ["DAT"]   # 系统表 secure、没有表的 Help、目标自己都不算
+
+
+@pytest.mark.parametrize("holders, expected", [
+    ({"T": [PID], "D": []}, H.OK),                 # 占对
+    ({"T": [], "D": [PID]}, H.OTHER),              # 占了别的目录
+    ({"T": [PID], "D": [PID]}, H.OTHER),           # 两个目录都占
+    ({"T": [], "D": []}, H.NONE),                  # 没占
+    ({"T": [77], "D": []}, H.NONE),                # 占着的是别的进程（人开的 Express）
+])
+def test_verdict(holders, expected):
+    assert H.verdict(PID, holders, "T") == expected
+
+
+def test_verdict_without_a_pid_is_never_ok():
+    assert H.verdict(None, {"T": [PID]}, "T") == H.NONE
+
+
+def test_query_fails_on_error_and_on_timeout(tmp_path):
+    root = _books(tmp_path)
+    assert H.query([str(root / "TEST")], holders_of=lambda files: [PID] if files else []) == {str(root / "TEST"): [PID]}
+
+    def boom(_files):
+        raise OSError("RmGetList 5")
+
+    with pytest.raises(OSError):
+        H.query([str(root / "TEST")], holders_of=boom)
+    with pytest.raises(OSError):
+        H.query([str(root / "TEST")], timeout=0.05, holders_of=lambda _f: time.sleep(1) or [])
+
+
+class CloudMain:
+    """云端 Express 进了公司后的主窗：状态栏是 BCGPStatusBar、读不到任何字（12-01 真机）；占用查询按给定的回。"""
+
+    def __init__(self, sim, holders=None, fail=False, status_cls="BCGPStatusBar:400000:8:10003:10"):
+        self.sim, self.holders, self.fail, self.status_cls = sim, holders or {}, fail, status_cls
+        self.asked = []
+
+    def act(self, actions, windows=True):
+        if actions and actions[0].get("do") == "book_holders":
+            self.asked.append(list(actions[0]["dirs"]))
+            if self.fail:
+                return {"results": [{"ok": False, "error": "book holders query timed out", "refused": True}]}
+            return {"results": [{"ok": True, "holders": self.holders}]}
+        reply = self.sim.act(actions, windows)
+        if actions and actions[0].get("do") == "windows":
+            reply["results"][0]["windows"] = [
+                dict(w, texts=[], kids=[[self.status_cls, 0, 780, 1280, 20], ["MDIClient", 0, 40, 1280, 740]])
+                if not w["owned"] else w for w in reply["results"][0]["windows"]]
+        return reply
+
+
+def _session(desk, account_dir, exe=""):
+    s = Session(desk, RECIPE, express_exe=exe, account_dir=account_dir, company_name="บริษัท Pearnly จำกัด",
+                credential_target="t", account_open=lambda _d: False, sleep=lambda _s: None)
+    s.pid = PID   # CC 自己起的那个 Express（已绑定）
+    return s
+
+
+def _cloud(tmp_path, **kw):
+    root = _books(tmp_path)
+    target, other = str(root / "TEST"), str(root / "DAT")
+    sim = FakeExpress(RECIPE.data, company=r"บริษัท Pearnly จำกัด (D:\x\ExpressI-Cloud\TEST) by BIT9")
+    holders = {k: v for k, v in (kw.pop("holders", {}) or {}).items()}
+    desk = CloudMain(sim, holders={target if k == "T" else other: v for k, v in holders.items()}, **kw)
+    return desk, _session(desk, target, str(root / "ExpressI-Cloud.exe")), target, other
+
+
+def test_cloud_main_window_held_by_our_express_is_the_right_book(tmp_path):
+    desk, s, target, other = _cloud(tmp_path, holders={"T": [PID], "D": []})
+    s.ensure_open()
+    assert s.attached and s.holder_verdict == H.OK
+    assert desk.asked and desk.asked[0] == [target, other]   # 目标在前，同一数据根下其余账套目录跟着查
+
+
+def test_cloud_main_window_holding_another_book_stops_as_the_wrong_company(tmp_path):
+    for holders in ({"T": [], "D": [PID]}, {"T": [PID], "D": [PID]}):
+        desk, s, *_ = _cloud(tmp_path / str(len(holders["T"])), holders=holders)
+        with pytest.raises(NeedHuman) as e:
+            s.ensure_open()
+        assert e.value.reason == "company_mismatch" and not s.attached
+
+
+def test_cloud_main_window_not_held_or_unqueryable_ends_as_an_unknown_screen(tmp_path):
+    desk, s, *_ = _cloud(tmp_path / "a", holders={"T": [], "D": []})
+    with pytest.raises(NeedHuman) as e:
+        s.ensure_open()
+    assert e.value.reason == "unknown_screen" and "book holders: none" in e.value.detail and not s.attached
+    desk, s, *_ = _cloud(tmp_path / "b", fail=True)
+    with pytest.raises(NeedHuman) as e:
+        s.ensure_open()
+    assert e.value.reason == "unknown_screen" and "timed out" in e.value.detail and not s.attached
+
+
+def test_a_readable_status_bar_never_falls_back_to_file_holders(tmp_path):
+    # 本地 Express：状态栏是通用控件，字读不出来就是没核对上，不改用占用（只给云端那种读不到字的控件用）
+    desk, s, *_ = _cloud(tmp_path, holders={"T": [PID]}, status_cls="msctls_statusbar32")
+    with pytest.raises(NeedHuman):
+        s.ensure_open()
+    assert desk.asked == [] and not s.attached
