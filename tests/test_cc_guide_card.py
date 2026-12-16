@@ -42,7 +42,7 @@ PURE = r"""
 import "cc-test-setup";
 import assert from "node:assert/strict";
 import { answersFrom, decidedText, filesHanded, guideCardOf, nothingAsked, optionText, preselectOf } from "@/components/tool-uis/guide-card";
-import { op } from "@/i18n";
+import { co, op } from "@/i18n";
 """ + CARD + r"""
 // 调用的输入 → 卡；读不出回空卡
 assert.deepEqual(guideCardOf({ card }).questions.length, 2);
@@ -79,6 +79,14 @@ assert.equal(optionText({ code: "skip" }), "skip");  // 不分类不套（可能
   assert.equal(optionLabel("direction", { code: "expense", name: "" }), op.option.expenseDoc);
   // ERP 被拦补问的服务品口径（12-14 真机 O4：「accrual accrual」）：服务端名称留空，按类出人话
   assert.equal(optionLabel("service_vat", { code: "accrual", name: "" }), op.option.accrual);
+  // 12-16 真机：ERP 代录开始卡付款方式带了名称，曾显示「credit 未付 / cash 现金」——写账规则的固定值只写名称
+  assert.equal(optionLabel("payment", { code: "credit", name: "未付" }), "未付");
+  assert.equal(optionLabel("payment", { code: "promptpay", name: "PromptPay" }), "PromptPay");
+  assert.equal(optionLabel("payment", { code: "cash", name: "" }), co.payCash);   // Cowork 只给编码：照旧按码翻
+  assert.equal(optionLabel("vat", { code: "claim", name: "" }), co.vatClaim);
+  // 主档类照旧「编码 名称」（Express 里人认编码）
+  assert.equal(optionLabel("account", { code: "5300", name: "ค่าใช้จ่าย" }), "5300 ค่าใช้จ่าย");
+  assert.equal(optionLabel("party", { code: "S1", name: "A" }), "S1 · A");
   assert.equal(optionLabel("service_vat", { code: "cash_basis", name: "" }), op.option.cashBasis);
 }
 // 交回：答了的题；跳过的不交；没值的不交；已定项只交改过的
