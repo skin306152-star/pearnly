@@ -1571,6 +1571,11 @@ assert.deepEqual(text(shown), ["ACC-02", "Local Express", "Disconnected"]);
 assert.match(shown, /aria-label="More"/);
 const plain = html(ComputerRow, { row: { ...computer, can_remove: false } });
 assert.deepEqual(text(plain), ["ACC-02", "Local Express", "Disconnected"]);
+// 云端 Express 第二阶段 4.10：同一台连着 Express 与 MR.ERP 一行写两种；云端那台写「经 <桥电脑名>」
+assert.deepEqual(text(html(ComputerRow, { row: { ...computer, adapters: ["express", "mrerp"] } })).slice(0, 2),
+  ["ACC-02", "Local Express · MR.ERP"]);
+assert.deepEqual(text(html(ComputerRow, { row: { ...computer, device: "CLOUD-HOST", link: { kind: "cloud", via: "ACC-01" } } })).slice(0, 2),
+  ["CLOUD-HOST", "Cloud Express · via ACC-01"]);
 assert.doesNotMatch(plain, /aria-label="More"/);
 """, lang="en")
 
