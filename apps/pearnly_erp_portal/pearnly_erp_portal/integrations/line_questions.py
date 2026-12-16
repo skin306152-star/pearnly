@@ -321,7 +321,8 @@ def _more(count) -> dict:
     return {"type": "text", "text": _("erp.line.queue.more").format(count),
             "quickReply": {"items": [{"type": "action", "action": {
                 "type": "postback", "label": label, "displayText": label,
-                "data": urlencode({"a": line_items.ACTION, "v": line_items.MORE})}}]}}
+                # n：还剩几张，每批的【继续】数据不同——同一份数据 3 秒内再点会被共用层当成连点（`line_lane` 连点一节）
+                "data": urlencode({"a": line_items.ACTION, "v": line_items.MORE, "n": count})}}]}}
 
 
 def more(line_user_id, reply_token):
