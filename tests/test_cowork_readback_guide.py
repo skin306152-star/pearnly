@@ -6,7 +6,7 @@
 断言的是应有状态：
 - 本对话账套是 Express：账套不问（进「已定」），先问月份；推荐本对话月份，但要点了才算（月份每次明选）；
 - 本对话账套没定、或定的是 MR.ERP：问账套，选项只列这家的 Express 账套；一本都没有时题目下一行「只有 Express 账套可以回读」；
-  选了记进本对话（同右栏选择器，`ledger.choose(by="page")`）；MR.ERP 账套不收；
+  选了记进本对话（同右栏选择器，`ledger.choose(by="guide")`，只设本对话）；MR.ERP 账套不收；
 - 月份写错（不是 YYYY-MM）不收；答完不读；
 - 确定 = 页面上这一下：请电脑读一次（同一确定再来一次不读第二次）；之后在右栏换了账套：不读，退回账套那一步；
   读回服务拒绝：退回账套那一步、带服务的原因；
@@ -252,7 +252,7 @@ class Book(Base):
         name = run.start(SESSION, "readback")["run"]
         self.now["ledger"] = OTHER_ID   # 记进本对话后对话选择器读到的
         found = run.answer(name, {"book": OTHER_ID})
-        self.assertEqual(STATE["chosen"], [(SESSION, OTHER_ID, "page")])
+        self.assertEqual(STATE["chosen"], [(SESSION, OTHER_ID, "guide")])
         self.assertEqual(list(self.questions(found)), ["period"])
         self.assertEqual(found["status"], run.ASKING)
 

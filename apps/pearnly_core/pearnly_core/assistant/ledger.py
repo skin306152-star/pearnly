@@ -251,10 +251,15 @@ def announce(row, ledger) -> None:
                     scope=row.get("project_scope") or "", ledger=ledger)
 
 
-def choose(session_id, ledger_id, by="page") -> dict:
+# 谁设的本对话账套：右栏选择器（只有它交产品记住）/ 引导卡上的账套题 / CC 工具（:func:`choose`）
+PICKER, GUIDE = "page", "guide"
+
+
+def choose(session_id, ledger_id, by=PICKER) -> dict:
     """把这段对话的账套设成 ``ledger_id``（要在这家这个月可选的里）。``by="cc"``：CC 工具设的，只认用户在本对话最近一张提问卡上
-    选的那本（编号或名称，`ask.names_one_of`）。回 ``{"status": "set", "ledger", "label"}`` 或 ``{"status": "refused", "reason"}``。
-    不改最后活动时间。"""
+    选的那本（编号或名称，`ask.names_one_of`）。``by="page"``：人在右栏账套选择器里选的，另交产品记住（:func:`_remember`）；
+    ``by="guide"``：引导卡上答的账套题，只设本对话、不交产品记（主会话 12-16：卡上选一次不悄悄改掉网页采购 / 销售与主档同步用的
+    公司现用账套）。回 ``{"status": "set", "ledger", "label"}`` 或 ``{"status": "refused", "reason"}``。不改最后活动时间。"""
     try:
         row = _row(session_id)
     except contracts.ContractError:
@@ -277,7 +282,7 @@ def choose(session_id, ledger_id, by="page") -> dict:
     if str(row.get(FIELD) or "") != picked["id"]:
         frappe.db.set_value(SESSION, row.name, FIELD, picked["id"], update_modified=False)
         row[FIELD] = picked["id"]
-    if by == "page":
+    if by == PICKER:
         _remember(row, picked["id"])
     announce(row, picked["id"])
     return {"status": SET, "ledger": picked["id"], "label": picked["label"]}

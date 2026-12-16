@@ -118,10 +118,10 @@ def book_options(ctx, txt="", start=0, page_length=20, codes=None):
 
 
 def book_apply(ctx, value) -> None:
-    """选了账套：记进本对话（同右栏账套选择器，`assistant.ledger.choose(by="page")`）。"""
+    """选了账套：记进本对话（同右栏账套选择器，`assistant.ledger.choose(by="guide")`，只设本对话）。"""
     from pearnly_core.assistant import ledger
 
-    chosen = ledger.choose(str(ctx.get("session") or ""), value, by="page")
+    chosen = ledger.choose(str(ctx.get("session") or ""), value, by="guide")
     if chosen.get("status") != "set":
         frappe.throw(_("Invalid value"))
 

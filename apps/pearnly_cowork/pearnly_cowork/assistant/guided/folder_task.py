@@ -211,7 +211,7 @@ def book_apply(ctx, value) -> None:
     if _answer(ctx, "action") != NEW:
         return
 
-    chosen = ledger.choose(str(ctx.get("session") or ""), value, by="page")
+    chosen = ledger.choose(str(ctx.get("session") or ""), value, by="guide")
     if chosen.get("status") != "set":
         frappe.throw(_("Invalid value"))
 

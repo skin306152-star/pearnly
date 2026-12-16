@@ -219,7 +219,7 @@ class LedgerQuestion(Fakes):
         tool_input = guide_tool.prepare({"company": "C1", "doc_ids": ["d1"]})["input"]
         key = tool_input["card"]["questions"][0]["key"]
         out = json.loads(guide_tool.result(tool_input, [{"key": key, "value": "BK-2025"}]))
-        self.assertEqual(LEDGER["chosen"], [("S1", "BK-2025", "page")])
+        self.assertEqual(LEDGER["chosen"], [("S1", "BK-2025", "guide")])  # 引导卡上答的只设本对话、不交产品记（12-16）
         self.assertEqual(out["writable"], ["d1"])
         self.assertNotIn(key, [a["key"] for a in self.recorded[-1]["answers"]])  # 不交给产品记
         out = json.loads(guide_tool.result(tool_input, []))
