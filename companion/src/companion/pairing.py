@@ -313,6 +313,10 @@ def pair(
     try:
         if profile_store is not None:
             profile_store.save_profile(target)
+            if isinstance(profile_store, ProfileStore) and \
+                    not any(item.profile_id == target.profile_id for item in profile_store.profiles):
+                # 换密钥的这个成员刚在别处被删（ProfileStore 不把已删的写回）：新密钥没存下，不报成功
+                raise ProfileStoreError("profile removed elsewhere")
         else:
             target.save()
     except ProfileStoreError:
@@ -429,6 +433,10 @@ def pair_folder(
     try:
         if profile_store is not None:
             profile_store.save_profile(target)
+            if isinstance(profile_store, ProfileStore) and \
+                    not any(item.profile_id == target.profile_id for item in profile_store.profiles):
+                # 换密钥的这个成员刚在别处被删（ProfileStore 不把已删的写回）：新密钥没存下，不报成功
+                raise ProfileStoreError("profile removed elsewhere")
         else:
             target.save()
     except ProfileStoreError:
