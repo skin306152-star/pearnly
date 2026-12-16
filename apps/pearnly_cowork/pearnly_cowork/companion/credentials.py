@@ -175,7 +175,7 @@ def device_id(credential_id):
 
 def pool_peers(connection, now=None):
     """池里各台电脑此刻的情况（ADR-021：写账分派、`connections.pool.presence`、`pool.state`、按需请求）：
-    ``{设备: {"users", "online", "version", "payload_version", "index_pending", "targets", "issuers", "label", "page"}}``。
+    ``{设备: {"users", "online", "version", "payload_version", "index_pending", "targets", "issuers", "label", "page", "user", "last_seen"}}``。
 
     ``users`` 是在这台电脑上登录过 CC 的人（不是登记人；谁的活归这台电脑按它，第 50 条），没挂电脑的旧槽位密钥、没有登录
     记录的电脑是空集；任一把有效密钥 3 分钟内报过到就算在线；``payload_version`` 没报过
@@ -199,6 +199,10 @@ def pool_peers(connection, now=None):
             'page': str(row.page_device or '')})
         peer['online'] = peer['online'] or _fresh(row.last_seen_at, row.last_seen_generation, row.token_generation, now)
         peer['issuers'].add(row.issuer)
+        # 最近登录 CC 的人与最后一次报到（UTC，各把密钥取最新）：设置「电脑」里同名的几台靠它分得清（12-16）
+        peer.setdefault('user', str(row.signed_in_user or ''))
+        if row.last_seen_at and (not peer.get('last_seen') or row.last_seen_at > peer['last_seen']):
+            peer['last_seen'] = row.last_seen_at
     return peers
 
 

@@ -17,7 +17,7 @@
 //
 // 桌面端托盘「连接与设置」直接打开「连接」一栏（window.tomo.settings）。
 
-import { CheckIcon, FolderIcon, MonitorIcon, MoonIcon, MoreHorizontalIcon, PlugIcon, Settings2Icon, SunIcon, XIcon } from "lucide-react";
+import { CheckIcon, FolderIcon, HardDriveIcon, MonitorIcon, MoonIcon, MoreHorizontalIcon, PlugIcon, Settings2Icon, SunIcon, XIcon } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { DropdownMenu, menuOffset } from "@/components/ui/menu";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
@@ -41,7 +41,7 @@ import {
   textSize,
 } from "@/lib/desktop";
 import { useInstallGuide } from "@/components/install-prompt";
-import { CloudExpressRow } from "@/components/cloud-express";
+import { Caret, CloudExpressRow } from "@/components/cloud-express";
 import { MrerpRow } from "@/components/mrerp-connect";
 import { type LogState, LogsLine, LogsMenu, logsKey, useComputerLogs } from "@/components/computer-logs";
 import { Shortcut } from "@/components/shortcut";
@@ -54,6 +54,7 @@ import { syncPush, usePush } from "@/lib/push";
 import { cn } from "@/lib/utils";
 import { co, dayLabel, lang, LANGUAGES, st, t } from "../i18n";
 import { Marquee } from "@/components/ui/marquee";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { reportCaught, withReport } from "../lib/caught";
 
 type Section = "general" | "connections" | "system";
@@ -393,12 +394,13 @@ function useLink() {
   return value;
 }
 
-function Connections({ api }: { api: Desktop }) {
+export function Connections({ api }: { api: Desktop }) {
   const { state, refresh } = useDesktopState(api);
   const product = useProfile()?.product;
   const { busy, error, setError, run } = useAction(api, refresh);
   const linkState = useLink();
   const [scanned, setScanned] = useState(false);
+  const [openLocal, setOpenLocal] = useState(false);
   // 正在找 Express（自动连接或这里发起的，同一次，detectExpress）
   const [detecting, setDetecting] = useState(false);
   useEffect(() => onDetecting(setDetecting), []);
@@ -426,7 +428,6 @@ function Connections({ api }: { api: Desktop }) {
         : roots.length > 1
           ? st.years(roots[0], roots.length)
           : roots[0];
-  const kinds = [...new Set(members.map((m) => (m.kind === "folder" ? "MR.ERP" : "Express")))].join(" · ");
   const relink = !!main && (!!main.device_state || linkState.kind === "removed");
   // 文件夹随公司选（1.6.0 起）：设置里只剩以前授权、现在没人用的那几个可移除
   const companyFolders = !!state.features?.includes(COMPANY_FOLDERS);
@@ -460,30 +461,58 @@ function Connections({ api }: { api: Desktop }) {
   // 需更新（旧版在已有新版电脑的池里登记，服务端回 update_needed）：桌面端在系统浏览器打开官网下载
   const download = () => void run("download", "download_update");
 
+  // 本地 Express 一行（用户 12-16 第二版）：收起时只这一行，点开才列已添加的文件夹；还没找到 Express 时一直开着（要在这里选文件夹）
+  const showExpress = roots.length > 0 || !members.length || members.some((m) => m.kind !== "folder");
+  const localOpen = openLocal || !roots.length;
+
   return (
     <>
-      {/* MR.ERP 一行在最上面（用户 11-07，产品声明了 connect.mrerp 才出）；下面 Express 部分照旧 */}
+      {/* 每类一行（用户 12-16）：MR.ERP（产品声明了 connect.mrerp 才出）→ 本地 Express → 云端 Express → 电脑 */}
       <MrerpRow />
-      <div data-marquee-host="" className="cc-settings-row">
-        <div className="min-w-0 flex-1">
-          <Marquee as="div" className="truncate text-body">{elsewhere || location.host}</Marquee>
-          {kinds && <div className="text-muted-foreground text-caption">{kinds}</div>}
-        </div>
-        {/* 成员的密钥被服务端说不再用（device_state，多台电脑 ADR-021）：对话页已自动重新登记过一次；没成的在这里看到原因
-            （被另一台电脑认领 = 现有「已在另一台电脑连接」）、点「重试」再登记。这台电脑被「电脑」列表移除过（登记回 removed）：
-            写「电脑已移除」，点「连接」才作为新电脑回来（第 6 批审查第 2、8 条） */}
+      <Collapsible open={localOpen} onOpenChange={setOpenLocal}>
+        <div data-marquee-host="" className="cc-settings-row" data-slot="cc-local-express-row">
+          <CollapsibleTrigger disabled={!roots.length} className="cc-tap flex min-w-0 flex-1 items-center gap-(--cc-space-12) text-start">
+            <Caret />
+            <HardDriveIcon className="size-(--cc-icon-sm) shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1">
+              <Marquee as="span" className="block truncate text-body">{t("localExpress")}</Marquee>
+              {/* 名下：连接状态 · 站点（原来单独的站点行并进来，12-16）；查找中、没找到 Express 也写在这里 */}
+              <span className="flex min-w-0 items-center gap-(--cc-space-6) text-caption" data-slot="cc-local-express-status">
+                {busy === "scan" || detecting ? (
+                  <span className="text-muted-foreground">{st.scanning}</span>
+                ) : !roots.length && showExpress ? (
+                  <span className="text-danger">{st.expressMissing}</span>
+                ) : main && !relink ? (
+                  <span className="cc-status-line" data-status={main.status}>
+                    <span className="cc-status-dot" />
+                    {st.status[main.status] ?? main.status}
+                  </span>
+                ) : null}
+                <Marquee as="span" className="min-w-0 truncate text-muted-foreground">
+                  {(busy === "scan" || detecting || (!roots.length && showExpress) || (main && !relink) ? "· " : "") + (elsewhere || location.host)}
+                </Marquee>
+              </span>
+            </span>
+          </CollapsibleTrigger>
+          {/* 成员的密钥被服务端说不再用（device_state，多台电脑 ADR-021）：对话页已自动重新登记过一次；没成的在这里看到原因
+              （被另一台电脑认领 = 现有「已在另一台电脑连接」）、点「重试」再登记。这台电脑被「电脑」列表移除过（登记回 removed）：
+              写「电脑已移除」，点「连接」才作为新电脑回来（第 6 批审查第 2、8 条） */}
         {main && relink && (
           <LinkAction link={linkState} deviceState={main.device_state} onConnect={connect} onDownload={download} disabled={!!busy} />
         )}
-        {main ? (
-          <>
-            {!relink && (
-              <span className="cc-status-line text-body" data-status={main.status}>
-                <span className="cc-status-dot" />
-                {st.status[main.status] ?? main.status}
-              </span>
-            )}
-            <DropdownMenu.Root onOpenChange={(o) => o && setError("")}>
+          {!main && !elsewhere && <LinkAction link={linkState} onConnect={connect} onDownload={download} disabled={!!busy} />}
+          {showExpress && (
+            <>
+              <button type="button" className="cc-btn" disabled={!!busy || detecting} onClick={() => void run("scan", "rescan")}>
+                {st.findAgain}
+              </button>
+              <button type="button" className="cc-btn" disabled={!!busy} onClick={() => void pickRoots()}>
+                {busy === "add" ? st.scanning : placesFeature ? st.addFolder : st.change}
+              </button>
+            </>
+          )}
+          {main && (
+          <DropdownMenu.Root onOpenChange={(o) => o && setError("")}>
               <DropdownMenu.Trigger
                 disabled={!!busy}
                 aria-label={t("more")}
@@ -511,47 +540,37 @@ function Connections({ api }: { api: Desktop }) {
                 </DropdownMenu.Content>
               </DropdownMenu.Portal>
             </DropdownMenu.Root>
-          </>
-        ) : elsewhere ? null : (
-          <LinkAction link={linkState} onConnect={connect} onDownload={download} disabled={!!busy} />
-        )}
-      </div>
-      {/* 连着别家公司：改连本公司。桌面端新连接配好才断开原来那家；没配上时原来那家照旧连着，失败就写在这一行、按钮再试一次
-          （教程问题第 10 条） */}
-      {elsewhere && (
-        <div className="cc-settings-row justify-end">
-          {/* 点了改连的每种结局都要看得见（12-14 线上：服务端回 403「需要管理员账号」时这一行只把按钮放回来，像没反应）：
-              还没点（idle / other_site）只有按钮；其余同上面那一行的连接动作，再点时照旧带 switchSite */}
-          {linkState.kind === "idle" || linkState.kind === "other_site" ? (
-            <button type="button" className="cc-btn" disabled={!!busy} onClick={() => connect({ switchSite: true })}>
-              {st.switchTo(location.host)}
-            </button>
-          ) : (
-            <LinkAction
-              link={linkState}
-              onConnect={(options) => connect({ ...options, switchSite: true })}
-              onDownload={download}
-              disabled={!!busy}
-            />
           )}
         </div>
-      )}
-
-      {(roots.length > 0 || !members.length || members.some((m) => m.kind !== "folder")) && (
-        <Row label={st.expressFolder}>
-          <Marquee className={cn("max-w-(--cc-settings-value-max) truncate text-body", roots.length ? "text-muted-foreground" : "text-danger")} title={express}>
-            {express}
-          </Marquee>
-          <button type="button" className="cc-btn" disabled={!!busy || detecting} onClick={() => void run("scan", "rescan")}>
-            {st.findAgain}
-          </button>
-          <button type="button" className="cc-btn" disabled={!!busy} onClick={() => void pickRoots()}>
-            {busy === "add" ? st.scanning : placesFeature ? st.addFolder : st.change}
-          </button>
-        </Row>
-      )}
-
-      {/* 「Express 位置」：只读这些盘 / 文件夹下的 Express 年度和账套（Cowork 与 ERP 共用）；有 Express 成员时至少留一个 */}
+        {elsewhere && (
+          <div className="cc-settings-row justify-end">
+            {/* 点了改连的每种结局都要看得见（12-14 线上：服务端回 403「需要管理员账号」时这一行只把按钮放回来，像没反应）：
+                  还没点（idle / other_site）只有按钮；其余同上面那一行的连接动作，再点时照旧带 switchSite */}
+            {linkState.kind === "idle" || linkState.kind === "other_site" ? (
+                <button type="button" className="cc-btn" disabled={!!busy} onClick={() => connect({ switchSite: true })}>
+                  {st.switchTo(location.host)}
+                </button>
+            ) : (
+                <LinkAction
+                  link={linkState}
+                  onConnect={(options) => connect({ ...options, switchSite: true })}
+                  onDownload={download}
+                  disabled={!!busy}
+                />
+            )}
+          </div>
+        )}
+        <CollapsibleContent data-slot="cc-local-express-folders">
+          {/* 旧版桌面端（没有「Express 位置」）：只写授权的数据根，同原来那一行 */}
+          {!placesFeature && roots.length > 0 && (
+            <div data-marquee-host="" className="cc-settings-row ps-(--cc-settings-indent) text-body">
+              <FolderIcon className="size-(--cc-icon-sm) shrink-0 text-muted-foreground" />
+              <Marquee className="min-w-0 flex-1 truncate text-muted-foreground" title={express}>
+                {express}
+              </Marquee>
+            </div>
+          )}
+          {/* 「Express 位置」：只读这些盘 / 文件夹下的 Express 年度和账套（Cowork 与 ERP 共用）；有 Express 成员时至少留一个 */}
       {placesFeature &&
         places.map((path) => {
           const removable = !(expressMembers && places.length <= 1);
@@ -559,20 +578,20 @@ function Connections({ api }: { api: Desktop }) {
           const readers = byPlace(path);
           const years = yearsOf(path);
           return (
-            <div data-marquee-host="" key={path} className="cc-settings-row text-body">
-              <FolderIcon className="size-(--cc-icon-sm) shrink-0 text-muted-foreground" />
-              <div className="min-w-0 flex-1">
-                <Marquee as="div" className="truncate" title={path}>
-                  {path}
-                </Marquee>
-                {years.length > 0 && (
-                  <Marquee as="div" className="truncate text-muted-foreground text-caption" title={years.join("\n")}>
-                    {years.join(" · ")}
+            <Collapsible key={path} data-slot="cc-local-place">
+            <div data-marquee-host="" className="cc-settings-row ps-(--cc-settings-indent) text-body">
+              {/* 位置下面的年度收在这一行里，点开才列（换行排开，不挤成一行溢出；用户 12-16） */}
+              <CollapsibleTrigger disabled={!years.length} className="cc-tap flex min-w-0 flex-1 items-center gap-(--cc-space-12) text-start">
+                <Caret hidden={!years.length} />
+                <FolderIcon className="size-(--cc-icon-sm) shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1">
+                  <Marquee as="span" className="block truncate" title={path}>
+                    {path}
                   </Marquee>
-                )}
-                {/* 同一台电脑连着 Cowork 与 ERP（11-07 共用电脑隔离）：这个位置给谁读 */}
-                {!!readers?.length && <div className="text-muted-foreground text-caption">{readers.map(channelName).join(" · ")}</div>}
-              </div>
+                  {/* 同一台电脑连着 Cowork 与 ERP（11-07 共用电脑隔离）：这个位置给谁读 */}
+                  {!!readers?.length && <span className="block text-muted-foreground text-caption">{readers.map(channelName).join(" · ")}</span>}
+                </span>
+              </CollapsibleTrigger>
               {readers ? (
                 <PlaceMenu
                   readers={readers}
@@ -598,12 +617,12 @@ function Connections({ api }: { api: Desktop }) {
                 </button>
               )}
             </div>
+            <CollapsibleContent className="cc-settings-years" data-slot="cc-local-place-years">
+              {years.map((year) => <span key={year}>{year}</span>)}
+            </CollapsibleContent>
+            </Collapsible>
           );
         })}
-
-      {/* 「云端 Express」（步 E，用户 11-16）：Express 那一组下面一行；旧版桌面端没有这几个桥动作，不出 */}
-      {window.pearnly_cloud_express === true && <CloudExpressRow api={api} />}
-
       {companyFolders && legacy.length > 0 && (
         <>
           <div className="mt-(--cc-settings-section-pt)">
@@ -659,6 +678,11 @@ function Connections({ api }: { api: Desktop }) {
           ))}
         </>
       )}
+        </CollapsibleContent>
+      </Collapsible>
+
+      {/* 「云端 Express」一行（步 E，用户 11-16；12-16 起同本地一样点开看文件夹）；旧版桌面端没有这几个桥动作、正式环境入口关着时不出 */}
+      {window.pearnly_cloud_express === true && <CloudExpressRow api={api} />}
       {error && <p className="mt-(--cc-space-12) text-danger text-body">{error}</p>}
 
       <PoolComputers inDesktop />
@@ -773,14 +797,29 @@ export type Computer = {
   id?: string;
   connection?: string;
   can_remove?: boolean;
+  // 最近登录 CC 的人、最后报到（UTC ISO）：同名几台时名下带出，分得清（12-16）；旧服务端没有
+  user?: string;
+  last_seen?: string;
 };
 
 /** 「Windows 拦截了 v1.5.2 的自动更新」；带时刻时接上「· 昨天 18:18」（按这台设备的时区，同对话里的时间）。 */
 export function blockedLine(version: string, at?: string): string {
   const text = st.update.blocked.replace("{ver}", version);
+  const when = momentText(at);
+  return when ? `${text} · ${when}` : text;
+}
+
+/** 「昨天 18:18」：按这台设备的时区（同对话里的时间）；没有或解析不了回空串。 */
+function momentText(at?: string): string {
   const when = at ? new Date(at) : null;
-  if (!when || Number.isNaN(when.getTime())) return text;
-  return `${text} · ${dayLabel(when)} ${new Intl.DateTimeFormat(lang, { hour: "2-digit", minute: "2-digit" }).format(when)}`;
+  if (!when || Number.isNaN(when.getTime())) return "";
+  return `${dayLabel(when)} ${new Intl.DateTimeFormat(lang, { hour: "2-digit", minute: "2-digit" }).format(when)}`;
+}
+
+/** 电脑名下那一行：连的是哪种；同名的几台（同一台电脑的不同 Windows 用户、换过设备密钥）再接最近登录 CC 的人与最后报到，只放值。 */
+export function computerCaption(row: Computer, twin: boolean): string {
+  const kind = row.adapter === "mrerp" ? "MR.ERP" : "Express";
+  return [kind, ...(twin ? [row.user ?? "", momentText(row.last_seen)] : [])].filter(Boolean).join(" · ");
 }
 
 async function getJson<T>(method: string): Promise<T | null> {
@@ -863,6 +902,7 @@ export function PoolComputers({ inDesktop = false }: { inDesktop?: boolean }) {
           <ComputerRow
             key={`${row.adapter}-${row.id ?? row.device}-${i}`}
             row={row}
+            twin={rows.some((other) => other !== row && other.device === row.device)}
             busy={!!row.id && busy === row.id}
             onRemove={row.can_remove && row.id ? () => void remove(row) : undefined}
             onLogs={logs.enabled && row.id ? (hours) => void logs.start(row, hours) : undefined}
@@ -880,18 +920,18 @@ export function PoolComputers({ inDesktop = false }: { inDesktop?: boolean }) {
 /** 一台电脑：名字、ERP、在不在线；自动更新被 Windows 拦下时多一句（版本 + 时刻）。文件夹按公司在主档页看，这里不列。
  *  能移除时行尾「···」→「移除」（同侧栏行菜单，不另加确认）。一台一行（.cc-settings-row），行间只有细线、不另加空。
  *  管理员另有「···」→「取日志 ›」（`computer-logs`，NLT #9），取好后行内出「下载日志」。 */
-export function ComputerRow({ row, onRemove, onLogs, logs, logsHref, busy = false }: {
+export function ComputerRow({ row, onRemove, onLogs, logs, logsHref, busy = false, twin = false }: {
   row: Computer; onRemove?: () => void; onLogs?: (hours: number) => void; logs?: LogState;
-  logsHref?: (request: string) => string; busy?: boolean;
+  logsHref?: (request: string) => string; busy?: boolean; twin?: boolean;
 }) {
   const status = row.online ? "online" : "offline";
   return (
     <div data-marquee-host="" className="cc-settings-row">
       <div className="min-w-0 flex-1">
         <Marquee as="div" className="truncate text-body">{row.device}</Marquee>
-        <div className="text-muted-foreground text-caption">
-          {row.adapter === "mrerp" ? "MR.ERP" : "Express"}
-        </div>
+        <Marquee as="div" className="truncate text-muted-foreground text-caption" data-slot="cc-computer-caption">
+          {computerCaption(row, twin)}
+        </Marquee>
         {row.update_blocked && (
           <div className="text-muted-foreground text-caption">{blockedLine(row.update_blocked.version, row.update_blocked.at)}</div>
         )}

@@ -599,7 +599,8 @@ class CompanyApiTests(unittest.TestCase):
         from pearnly_erp_portal.express import companies as express_companies
         now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
         table = STATE.db.table(express_companies.DEVICE)
-        table["DEV-1"] = {"name": "DEV-1", "device_label": "OFFICE-PC", "companion_version": "1.12.21", "last_seen_at": now}
+        table["DEV-1"] = {"name": "DEV-1", "device_label": "OFFICE-PC", "companion_version": "1.12.21", "last_seen_at": now,
+                          "signed_in_user": "staff@x"}
         table["DEV-2"] = {"name": "DEV-2", "device_label": "", "companion_version": "1.12.20",
                           "last_seen_at": now - dt.timedelta(days=2)}
         with mock.patch.object(express_companies, "devices", lambda: ["DEV-1", "DEV-2"]):
@@ -607,6 +608,10 @@ class CompanyApiTests(unittest.TestCase):
             self.assertEqual(sorted((row["device"], row["online"], row["version"], row["can_remove"]) for row in rows),
                              [("DEV-2", False, "1.12.20", False), ("OFFICE-PC", True, "1.12.21", False)])
             self.assertTrue(all(row["adapter"] == "express" and row["folders"] == [] for row in rows))
+            # 12-16 连接页：同名几台靠「最近登录 CC 的人 · 最后报到（UTC ISO）」分得清
+            by = {row["id"]: row for row in rows}
+            self.assertEqual((by["DEV-1"]["user"], by["DEV-1"]["last_seen"]), ("staff@x", now.strftime("%Y-%m-%dT%H:%M:%SZ")))
+            self.assertEqual(by["DEV-2"]["user"], "")
             frappe.session.user = "nobody@x"
             with self.assertRaises(PermissionError_):
                 cc_companies.computers()
