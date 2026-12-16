@@ -30,7 +30,8 @@
    密钥的人（摘要按设备密钥算，密钥只在这台电脑本机的 Windows 账户里），且过了 `_use`（录入 / 管理角色、在连接可用名单里）；
    只吊销这台自己的那把，别的电脑的钥匙不动，登记人不变。与共用通道 `pearnly_core.cc_desktop.devices.register` 同一口径。
    测试 `test_rekey_needs_this_computers_key_and_the_connection`（名单外 403、别的电脑的密钥换不到这台、不吊销别的电脑）。
-2. 失效站点自动改连（已做）：`lib/desktop.ts` `staleElsewhere`——那边的成员个个都是服务端说过钥匙不再用（device_state），
+2. 失效站点自动改连（已做；12-16 按主会话 12-15 口径收窄）：`lib/desktop.ts` `staleElsewhere`——那边的成员个个都是服务端说过钥匙**永久**不再用
+   （`PERMANENT_DEVICE_STATES` = superseded / claimed_elsewhere；`rejected` 桌面端 1.12.1 起低频再探、又认就自愈，不自动改连，只出提示条），
    隔 20 秒再看一次仍是，就自动改连本页站点。只是连不上（offline）不自动改（代码审查 12-14：生产部署、断网超过 20 秒会把还在用的
    电脑拉走），由欢迎处提示条让人点；暂停、需处理、正在连接、在线都算还在用。不按站点名认测试站。
 3. 对话页明显提示（已做，方案 A）：欢迎处（下载桌面版横幅下面）`components/site-banner.tsx` 写「此电脑连接的是 {站点}」+「改连 本站」，
@@ -79,3 +80,13 @@
     取日志即可补 Cowork 那行；ERP 那行要一个 testerp 的会话（测试机 2 没有），明天由第二车窗口确认测试机 1 能否点到。
 - 结论：本分支**还不能进车**（产品地图两行真机记录仍空，闸门按规矩挡）；其余真机项按上面记「没测到（只有一个同类测试站）」，
   要不要为此起第二个同类测试站由主会话定。
+
+## 12-16 接手（变基到 6ffa02b4d）
+
+- 口径（主会话 12-15 定）：自动改连只认 superseded / claimed_elsewhere；`rejected`（`device_link.STALE_KEY`，会自愈）只出欢迎处提示条、
+  让人点「改连」。代价：12-14 那种测试站残留连接（多半是 rejected）不再自动改连，要人点一次。
+- 与钥匙自愈（`device_link.Rejections`）不打架：rejected 的成员留在原站点由桌面端再探，页面不再把它拉走；本站的 rejected 成员照旧由
+  `useAutoConnect` 重新登记（这条在 main 上原样，没改）。
+- 测试：`test_a_dead_old_site_is_switched_away_from…` 补 rejected 不改连、混 rejected 不改连、两种永久状态照旧改连、未知状态不改连；
+  `test_companion_contract` 新增 `PERMANENT_DEVICE_STATES` 与 `device_link` 常量一致、不含 `STALE_KEY`。
+- 真机 6 场景（testcowork ↔ ccdemo）：**没测到**——并入 CC 1.12.28 发版检查（测试安装包，站点部署后、发版前）。

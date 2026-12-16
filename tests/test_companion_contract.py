@@ -196,6 +196,15 @@ class DeviceMethods(unittest.TestCase):
         self.assertLess(disconnect.index("_leave_member("), disconnect.index("remove_profile("))
         self.assertNotIn("if not left", disconnect)
 
+    def test_the_chat_page_switches_sites_by_itself_only_on_the_permanent_device_states(self):
+        # 12-15 主会话定：自动改连只认 superseded / claimed_elsewhere；rejected（STALE_KEY）桌面端会低频再探、又认就自愈，只出提示条
+        helper = module_constants(self.LINK)
+        page = (ROOT / "frontend/assistant/src/lib/desktop.ts").read_text(encoding="utf-8")
+        found = re.search(r"PERMANENT_DEVICE_STATES: readonly string\[\] = \[([^\]]*)\]", page)
+        self.assertIsNotNone(found)
+        self.assertEqual(set(re.findall(r'"([^"]+)"', found.group(1))), {helper["SUPERSEDED"], helper["CLAIMED_ELSEWHERE"]})
+        self.assertNotIn(helper["STALE_KEY"], found.group(1))
+
     def test_the_bridge_hands_the_device_key_to_the_chat_page(self):
         snapshot = method_source(COMPANION / "desktop_settings.py", "DesktopSettings", "snapshot")
         self.assertIn("'device': device", snapshot)
