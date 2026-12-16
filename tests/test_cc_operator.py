@@ -323,6 +323,11 @@ const g = globalThis as any;
   const several = writeLine({ company: "CO-1", company_title: "Acme" }, [{ account_set: "S2", account_set_title: "Acme B", count: 2 }, { account_set: "S1", account_set_title: "Acme A", count: 1 }]);
   assert.ok(several.includes("Acme B") && several.includes("Acme A") && several.indexOf("Acme B") < several.indexOf("Acme A"), several);
   assert.equal(writeLine({ company: "CO-1", company_title: "Acme" }, []), op.writeTo("Acme"));
+  // 本地 / 云端分开叫（12-16）：全是云端那份才说云端，混着或没给按本地
+  assert.equal(writeLine({ company: "CO-1", company_title: "Acme" }, [{ account_set: "S1", account_set_title: "Acme 2026", source: "cloud" }]), op.writeTo("Acme · Acme 2026", true));
+  assert.notEqual(op.writeTo("Acme", true), op.writeTo("Acme"));
+  assert.equal(writeLine({ company: "CO-1", company_title: "Acme" }, [{ account_set: "S1", source: "cloud" }, { account_set: "S2", source: "local" }]).includes("Acme"), true);
+  assert.equal(writeLine({ company: "CO-1", company_title: "Acme" }, [{ account_set: "S1", account_set_title: "A", source: "cloud" }, { account_set: "S2", account_set_title: "B", source: "local" }]), writeLine({ company: "CO-1", company_title: "Acme" }, [{ account_set: "S1", account_set_title: "A" }, { account_set: "S2", account_set_title: "B" }]));
   // 账套没有名称时写位置，不写账套编号（ERP 的编号是内部 book_key，测试机1 11-13）
   assert.equal(writeLine({ company: "CO-1", company_title: "Acme" }, [{ account_set: "be4d2124c58bf1504d40950fa1f457d2ec986ebb", account_set_path: "S:\\69EXP\\TEST" } as any]),
     op.writeTo("Acme · S:\\69EXP\\TEST"));

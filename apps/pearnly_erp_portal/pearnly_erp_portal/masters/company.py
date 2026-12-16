@@ -498,6 +498,8 @@ def get_profile(name=None) -> dict:
     # 接 Express（用户 10-29）：不勾 = 普通 ERP；勾了未连上只给连接引导；连上（CC 桌面版报过它的账套）才有同步与推送。
     # 已连上的不能直接取消，要先「断开」（`disconnect_express`）。
     payload["express_connected"] = express_push.connected(doc.name)
+    # 一节的标题分本地 / 云端（12-16 用户：涉及 Express 的地方都要分清）：按报账套的电脑来源，未连上时按本地
+    payload["express_source"] = express_push.source(doc.name) if payload["express_connected"] else "local"
     payload["can_sync_express"] = guard.has("team.manage") and express_push.linked(doc.name)
     if payload["can_sync_express"]:
         # 同步在后台做：最近一次的账套、时间、状态与失败原因（`express.masters._record`）给这一屏显示

@@ -35,13 +35,15 @@ import {
   type WriteTarget,
 } from "./operator-shared";
 
-/** 问话：写入 {公司} · {账套} · {电脑} 的 Express（不知道的那一项不写）；一批写进几份账套时列出每一份（服务端 targets，张数多的在前）。 */
+/** 问话：写入 {公司} · {账套} · {电脑} 的本地 / 云端 Express（不知道的那一项不写）；一批写进几份账套时列出每一份（服务端 targets，张数多的在前）。 */
 export function writeLine(input: Pick<StartInput, "company" | "company_title">, targets: readonly WriteTarget[]): string {
   // 没有名称写位置；账套编号是内部编号（ERP 是 book_key），不给人看（测试机1 11-13）
   const sets = targets.map((t) => t.account_set_title || t.account_set_path || "").filter(Boolean);
   const named = sets.length > 1 ? new Intl.ListFormat(lang, { type: "conjunction" }).format(sets) : sets[0];
   const computers = [...new Set(targets.map((t) => t.computer ?? "").filter(Boolean))];
-  return op.writeTo([input.company_title || input.company, named, computers.join("、")].filter(Boolean).join(" · "));
+  // 本地 / 云端分开叫（12-16）：要写的几份全是云端那份才说云端
+  const cloud = targets.length > 0 && targets.every((t) => t.source === "cloud");
+  return op.writeTo([input.company_title || input.company, named, computers.join("、")].filter(Boolean).join(" · "), cloud);
 }
 
 /** 交给 start 的分组：交出的每张单此刻在哪一组（拖动改过的以站点记住的为准，documents 已带回）。 */

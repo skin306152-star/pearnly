@@ -255,45 +255,28 @@ class CloudPairingBlock(unittest.TestCase):
             self.assertEqual(text.count(row), 1, row)
 
 
-class HiddenInProduction(unittest.TestCase):
-    """11-24 首测：云端 Express 端到端没走通（D3 云端 CC 没有成员、D4 找不到账套），入口在正式部署里先不显示（不是按租户开关）。
-    判定只有一处（``pearnly_core/cc_desktop/cloud_entry.visible``：非生产才显示），对话页与 Desk 启动信息都取它，三处入口按它渲染。"""
+class OpenEverywhere(unittest.TestCase):
+    """12-16 用户定：云端 Express 入口全开，所有部署、所有租户一样，不留开关（原 11-24 的 ``cc_desktop/cloud_entry`` 已删）。
+    三处入口（设置里的一行、两处选择器的标签）与页面自动登记云端电脑都不再看服务端判定。"""
 
     CORE = ROOT / "apps/pearnly_core/pearnly_core"
 
-    def test_only_non_production_deployments_show_the_cloud_entries(self):
-        import sys
+    def test_no_switch_is_left_anywhere(self):
+        self.assertFalse((self.CORE / "cc_desktop/cloud_entry.py").exists())
+        for path in (self.CORE / "www/assistant.py", self.CORE / "www/assistant.html", self.CORE / "hooks.py", SETTINGS,
+                     SPA / "components/company-picker.tsx", SPA / "lib/desktop.ts", SPA / "lib/frappe.ts",
+                     ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/company-connect.js"):
+            text = read(path)
+            self.assertNotIn("pearnly_cloud_express", text, path)
+            self.assertNotIn("cloud_entry", text, path)
 
-        sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
-        from pearnly_core.cc_desktop import cloud_entry
-
-        for env in ({}, {"PEARNLY_DEPLOYMENT": "production"}, {"PEARNLY_DEPLOYMENT": " Production "},
-                    {"PEARNLY_DEPLOYMENT": ""}):
-            self.assertFalse(cloud_entry.visible(env), env)
-        for name in ("dev", "testenv", "acceptance"):
-            self.assertTrue(cloud_entry.visible({"PEARNLY_DEPLOYMENT": name}), name)
-        boot = type("Boot", (), {})()
-        cloud_entry.extend_bootinfo(boot)
-        self.assertIsInstance(boot.pearnly_cloud_express, bool)
-
-    def test_the_page_and_the_desk_boot_carry_the_decision(self):
-        page = read(self.CORE / "www/assistant.py")
-        self.assertIn("context.cloud_express = cloud_entry.visible()", page)
-        self.assertIn("window.pearnly_cloud_express = {{ cloud_express | tojson }};", read(self.CORE / "www/assistant.html"))
-        self.assertIn('"pearnly_core.cc_desktop.cloud_entry.extend_bootinfo"', read(self.CORE / "hooks.py"))
-
-    def test_all_three_entries_render_only_when_the_server_says_so(self):
-        self.assertIn("{window.pearnly_cloud_express === true && <CloudExpressRow api={api} />}", read(SETTINGS))
-        picker = read(SPA / "components/company-picker.tsx")
-        self.assertIn("cloud = window.pearnly_cloud_express === true", picker)
-        self.assertIn("(cloud ? [...kinds, CLOUD] : kinds)", picker)
+    def test_all_entries_render(self):
+        self.assertIn("<CloudExpressRow api={api} />", read(SETTINGS))
+        self.assertIn("return kinds.length ? [...kinds, CLOUD] : [];", read(SPA / "components/company-picker.tsx"))
         desktop = read(SPA / "lib/desktop.ts")
-        # 页面自动登记云端电脑也按同一个判定（两处触发都收）
         self.assertEqual(desktop.count("registerCloud(api, tried)"), 2)
-        self.assertEqual(desktop.count("cloud_link && window.pearnly_cloud_express === true) "), 2)
         connect = read(ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/company-connect.js")
-        self.assertIn('const TABS = ["mrerp", "express"].concat(frappe.boot && frappe.boot.pearnly_cloud_express ? ["express_cloud"] : []);',
-                      connect)
+        self.assertIn('const TABS = ["mrerp", "express", "express_cloud"];', connect)
 
 
 if __name__ == "__main__":

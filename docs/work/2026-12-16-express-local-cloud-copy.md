@@ -174,3 +174,49 @@ LINE 回执与卡片复用 1.5 的报错 / 状态词条，未发现 LINE 专有�
 - **丙：放开挪到第二阶段那条线**（本批只做文案 A/B，云端入口仍按开关隐藏；「云端」相关的 B 类动态显示在数据上已就绪，入口一开就生效）。
 
 建议：**丙**，或主会话另开一个窗口专做「第二阶段变基 + 夜间复验」走甲，本窗口不叠。原因：用户口径是「放开的入口不能点了就坏或把人带进死路」，main 上四处全是半截 / 占位；第二阶段的 `source_of` 正好是 B 类「ERP 公司页标题按本地 / 云端显示」要用的同一个判据——**B 类服务端那部分最好直接复用它**，所以本窗口 B 类服务端字段也建议等第二阶段进 main 后叠上去，或本窗口只把 `link_contracts.source_of` 这一个纯函数单独先带进 main（第二阶段变基时同名即消冲突）。
+
+## 7. 施工记录（分支 `pearnly/express-local-cloud-copy-a39fbb`，基线 main 6ffa02b4d）
+
+主会话 12-16 改口径（用户原话：「我说了，云端可以全开，没关系，没人用，不用评估，关着干嘛，都没人用，关着干嘛」）：云端入口这批**全开**，
+半截、占位的也露出，不藏、不补功能；第二阶段（v136 变基 + 夜间复验）另排。`source_of` 批准先带进 main。
+
+### 7.1 已做
+
+- 放开云端入口：删 `pearnly_core/cc_desktop/cloud_entry.py` 及全部调用（`hooks.py` 启动信息、`www/assistant.py` / `.html`、
+  `frontend/assistant` 的 settings 行、company-picker 标签、desktop.ts 两处云端登记、frappe.ts 类型、ERP `company-connect.js` 标签）。
+  不留开关，所有部署、所有租户一样。测试 `tests/test_cc_cloud_express.py::OpenEverywhere` 守住「全仓没有这个开关」。
+- 账本来源：`link_contracts.source_of / adapter_of`（与第二阶段同名同签名）；共用 `cc_desktop.books` 合成的每份账套多 `source`
+  （报它的电脑全是云端那份才是 `cloud`，一次查询，不逐份查）。
+- ERP 公司页：服务端 `express_source`（`express.push.source`：这家公司的账套全是云端才是云端）；那一节标题按它显示
+  「本地 Express」/「云端 Express」（`company.connect.expressLocal` / `company.connect.expressCloud`）。
+- CC 代录问话：写入目标带 `source`（ERP `operator.book_target`，共用 `shapes.TARGET_FIELDS`）；全是云端时说云端，其余说本地。
+
+### 7.2 文案清单（改已有，用户 12-16 已同意「本地 Express / 云端 Express」区分，四语照第 2 节）
+
+| 来源:键 | 旧（zh） | 新（zh） | en / th / ja |
+|---|---|---|---|
+| assistant:OPERATOR.writeTo | 写入 {x} 的 Express | 写入 {x} 的本地 Express / 写入 {x} 的云端 Express | Write to {x} in Local Express / Cloud Express；บันทึกลง Express ในเครื่องของ {x} / Express บนคลาวด์ของ {x}；{x} のローカル Express / クラウド Express に書き込む |
+
+### 7.3 放开后各入口现状（已知情况，不挡合入；线上 CC 桌面版 1.12.27）
+
+| 入口 | 现状 |
+|---|---|
+| CC 设置 → 连接「云端 Express」一行 | 半截：能填地址账号、原生小窗收密码、建隧道；之后要手动在云端跑安装命令；云端 CC 没有成员、找不到账套（D3 / D4），行上位置为空 |
+| 页面自动登记云端电脑（`registerCloud`） | 半截：有云端连接时登记云端那台电脑，它报不上账套 |
+| CC「选择公司」的「云端 Express」标签 | 占位：空列表（沿用现有空状态），不报错 |
+| ERP「从连接添加」的「云端 Express」标签 | 占位：空列表（沿用现有空状态），不报错 |
+| ERP 公司页标题、CC 代录问话 | 能用：没有云端账套时都显示「本地 Express」 |
+
+### 7.4 不做 / 挪走（原因）
+
+- ERP 单据列表 Express 列的值：main 上 ERP 单据的 `ledger_target` 只写 `express`（云端单也一样），列值是单号或状态词，加「本地 / 云端」只是噪音；
+  列名「Express」是混排列的泛指，保持。第二阶段若单据记上 `express_cloud` 再议。
+- CC 桌面版代录登录小窗标题：改它要发新版 CC 桌面版；建议随第二阶段桌面版一起发（那时云端代录才走得通），本批不发版。
+- Cowork 代录问话：Cowork 的写入目标在 main 上没有电脑来源（第二阶段 `pool.sources` 才有），按本地显示。
+
+### 7.5 真机记录（产品地图要求的固定格式）
+
+本批改 `settings.tsx` 只去掉「云端 Express」一行的显示条件，取日志的代码未改；`cc-site-switch` 分支（本批叠在它之后）已有这两行的测试机1 真机通过记录。
+
+真机记录 | erp.cc.action.computer-logs | 2026-12-16 | 6ffa02b4d | 无 | 没测到：本批只去掉云端行显示条件，取日志代码未改，不连测试机 | 同批 cc-site-switch 有测试机1 通过记录
+真机记录 | cowork.cc.action.computer-logs | 2026-12-16 | 6ffa02b4d | 无 | 没测到：本批只去掉云端行显示条件，取日志代码未改，不连测试机 | 同批 cc-site-switch 有测试机1 通过记录

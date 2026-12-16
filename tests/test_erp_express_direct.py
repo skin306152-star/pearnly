@@ -2064,6 +2064,19 @@ class LinkStates(PushModule):
                 companies.update_company("CO-1", express_enabled=1)  # 断开后也不能靠表单接回
             self.assertEqual((table["CO-1"]["express_enabled"], synced), (0, []))
 
+    def test_the_company_page_names_local_or_cloud_express_by_the_books(self):
+        """公司页那一节分「本地 Express / 云端 Express」（12-16）：这家公司的账套全由云端那份报来才是云端，否则本地。"""
+        table = fake.STATE.db.table("ERP Company")
+        self.company()
+        table["CO-1"].update(tax_id=OWN, branch="00012")
+        for found, expected in (([], "local"), ([{"source": "cloud"}], "cloud"),
+                                ([{"source": "cloud"}, {"source": "local"}], "local")):
+            with self.subTest(found=found), mock.patch.object(self.push.books, "for_company", lambda *a, **k: found):
+                self.assertEqual(self.push.source("CO-1"), expected)
+        self.assertEqual(self.push.source("CO-X"), "local")
+        page = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/company.js").read_text(encoding="utf-8")
+        self.assertIn('data.express_source === "cloud" ? "company.connect.expressCloud" : "company.connect.expressLocal"', page)
+
     def test_the_cashier_day_takes_only_receipts_sold_after_the_link(self):
         """收银日汇总 / 退货单只收接上时刻之后卖 / 退的小票（原来按第一次同步那天整天算，断开后重新接上会把断开期间的补写进去，
         评估 4.a 反证 1）；每晚只轮到勾着、有接上时刻的公司（不看此刻 CC 桌面版报没报账套）。"""

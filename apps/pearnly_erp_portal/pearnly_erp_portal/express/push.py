@@ -19,7 +19,7 @@ from frappe import _
 from frappe.utils import now_datetime
 
 from pearnly_core.cc_desktop import books, devices, jobs
-from pearnly_core.cc_desktop.wire import ack_rules
+from pearnly_core.cc_desktop.wire import ack_rules, link_contracts
 from pearnly_core.transaction import conflicts
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push import choices as choice_rules
@@ -52,6 +52,15 @@ def connected(company) -> bool:
     """CC 桌面版报过这家公司（税号 + 分店）的账套（不看公司上的「接 Express」）。"""
     row = _company(company)
     return bool(row and contracts.tax13(row.tax_id) and books.for_company(row.tax_id, row.branch))
+
+
+def source(company) -> str:
+    """这家公司的账套由哪种 Express 报来（``books`` 每份的 ``source``）：全是云端才是 ``cloud``，否则 ``local``。
+    公司页「本地 Express / 云端 Express」一节的标题按它。"""
+    row = _company(company)
+    found = books.for_company(row.tax_id, row.branch) if row and contracts.tax13(row.tax_id) else []
+    cloud = bool(found) and all(book["source"] == link_contracts.SOURCE_CLOUD for book in found)
+    return link_contracts.SOURCE_CLOUD if cloud else link_contracts.SOURCE_LOCAL
 
 
 def linked(company) -> bool:

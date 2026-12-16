@@ -681,8 +681,8 @@ export function Connections({ api }: { api: Desktop }) {
         </CollapsibleContent>
       </Collapsible>
 
-      {/* 「云端 Express」一行（步 E，用户 11-16；12-16 起同本地一样点开看文件夹）；旧版桌面端没有这几个桥动作、正式环境入口关着时不出 */}
-      {window.pearnly_cloud_express === true && <CloudExpressRow api={api} />}
+      {/* 「云端 Express」一行（步 E，用户 11-16；12-16 起同本地一样点开看文件夹，所有部署都出）；旧版桌面端没有这几个桥动作时不出 */}
+      <CloudExpressRow api={api} />
       {error && <p className="mt-(--cc-space-12) text-danger text-body">{error}</p>}
 
       <PoolComputers inDesktop />

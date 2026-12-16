@@ -285,7 +285,9 @@
 		const express_section = (data, name) => {
 			const on = Number(data.express_enabled) === 1, connected = Boolean(data.express_connected);
 			if (!on) return [];
-			const out = [{fieldtype: "Section Break", label: __("Express")}];
+			// 本地 / 云端分开叫（12-16）：服务端按报账套的电脑来源给 express_source
+			const title = data.express_source === "cloud" ? "company.connect.expressCloud" : "company.connect.expressLocal";
+			const out = [{fieldtype: "Section Break", label: __(title)}];
 			if (!connected) out.push(
 				{fieldname: "express_connection", label: __("Status"), fieldtype: "Data", read_only: 1,
 					default: t("company.syncExpress.offline")},
