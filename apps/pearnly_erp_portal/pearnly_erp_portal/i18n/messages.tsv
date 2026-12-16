@@ -2461,3 +2461,4 @@ Cannot reach the account set	无法访问账套	เข้าถึงชุด�
 Master data table not found in the account set	账套中没有主档表	ไม่พบตารางข้อมูลหลักในชุดบัญชี	会計データにマスタテーブルがありません	express.error.ERR_MASTER_TABLE_MISSING
 This account set is in use in Express	Express 正在使用此账套	ชุดบัญชีนี้กำลังใช้งานใน Express	この会計データは Express で使用中です	express.error.ERR_MASTER_TABLE_LOCKED
 Cannot read the account set master data	无法读取账套主档	อ่านข้อมูลหลักของชุดบัญชีไม่ได้	会計データのマスタを読み取れません	express.error.ERR_MASTER_READ_FAILED
+Local Express	本地 Express	Express ในเครื่อง	ローカル Express	company.connect.expressLocal
