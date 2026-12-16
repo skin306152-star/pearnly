@@ -419,7 +419,9 @@ D2/D4 只核到服务端账套资料（各入口读的同一份），Cowork 网�
    现在写账线持着写者锁、调写路之前现查一次（`companion/party_code_check.gone`，`worker._handle_dbf_task.write_once`）：不在（含软删）就整单不写，
    回已有出口 `SUPPLIER_NOT_IN_APMAS` / `CUSTOMER_NOT_IN_ARMAS`（服务端停下问人，`ack_rules` / `stop_exits` 已认）。现金客户照旧由写路认或建。
    放在写账线一处而不是各写路里：写路的单测大量用「给了码、合成账套里没有」的载荷，各写路行为不变；写账线层用例补对方档（`tests/party_present.py`）。
-   单测 `test_party_code_check.py` 4 条；CC 整套 3157 过 / 62 跳过。真机「先建后删再写」待新测试包。
+   单测 `test_party_code_check.py` 4 条；CC 整套 3157 过 / 62 跳过。
+   真机（测试包 run 49763971315 = 687f6d6b1，测试机 1 16:47 装、盯守正常）：69EXP\TEST 里 16:49:32 删掉客户 CLW1（没有单据）→ 16:49:41 ERP 实验栈用它（CUS-238507，ERP 还没读到删除）排一张销售单 SD-238513 →
+   16:49:48 CC 日志「customer CLW1 is not in Express any more, not written」，ERP 单据 held，原因 `[CUSTOMER_NOT_IN_ARMAS] customer 'CLW1' is not in Express`，Express 里没有新单。
    **同类核对**（「载荷给了就直接用」的码）：
    - 已有写前现读：收款单客户（`dbf_receipt`，同出口）；库存品（`stock_sale.StockItemNotFound` → `STOCK_ITEM_NOT_FOUND`、库存单）；仓库（`ERR_LOCATION`）；
      引导录入的单位 / 物料组 / 存货科目组 / 现金科目（`guided.invalid_values`）；未到期进项 / 销项税科目、现金科目、分录目标科目能否记账（`account_rules.postable_account`）。
