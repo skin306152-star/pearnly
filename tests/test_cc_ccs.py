@@ -1512,7 +1512,8 @@ class DialogsAndListsTests(unittest.TestCase):
         field = self.css.split("  .cc-settings-row[data-field] {", 1)[1].split("}", 1)[0]
         self.assertIn("flex-wrap: wrap;", field)
         self.assertIn("justify-content: space-between;", field)
-        self.assertIn("max-w-(--cc-settings-value-max) truncate", settings)
+        # 连接页每类一行（12-16）：名称那一列（min-w-0 flex-1）让位、截断，右边「重新查找」「添加文件夹」不折字
+        self.assertIn('className="cc-tap flex min-w-0 flex-1 items-center gap-(--cc-space-12) text-start"', settings)
 
     def test_settings_rows_share_one_row_standard(self):
         # 10-20（round-e2 观察「设置『电脑』列表每台一节，节间空 32」）：设置内容区的行（名称 + 值、公司一行、电脑、以前授权的文件夹、
