@@ -30,6 +30,7 @@ import json
 import os
 import re
 import secrets
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, MutableSet, Optional, Tuple
@@ -426,15 +427,28 @@ def open_forget_ack(data, pending: PendingForget, device_key) -> str:
 
 # ── ctl 目录里的文件 ─────────────────────────────────────────────────────────
 
+# 改名遇到 Windows 共享冲突时重试几次、每次等多久（秒）
+REPLACE_TRIES = 20
+REPLACE_WAIT = 0.05
+
+
 def write_atomic(path: Path, data: bytes) -> None:
-    """先写 ``.part`` 再改名（同 ``ctl\\session.json``）。"""
+    """先写 ``.part`` 再改名（同 ``ctl\\session.json``）；改名撞上对面正开着同名文件（Windows 共享冲突）就稍等重试。"""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_name(path.name + ".part")
     try:
         with open(part, "wb") as handle:
             handle.write(data)
-        os.replace(part, path)
+        for attempt in range(REPLACE_TRIES):
+            try:
+                os.replace(part, path)
+                break
+            except PermissionError:
+                # Windows：对面正开着 / 正删着同名文件时改名被拒（共享冲突），等一下再改；最后一次照样抛
+                if attempt == REPLACE_TRIES - 1:
+                    raise
+                time.sleep(REPLACE_WAIT)
     except BaseException:
         remove_confirmed(part)
         raise
@@ -452,14 +466,14 @@ def remove_confirmed(path: Path) -> bool:
     return not path.exists()
 
 
-def take(path: Path) -> Optional[bytes]:
-    """读一份交接文件，读后删除并回读确认（删不掉仍回内容，由兜底再删）；没有回 None。
+def take(path: Path, limit: int = _MAX_FILE) -> Optional[bytes]:
+    """读一份交接文件，读后删除并回读确认（删不掉仍回内容，由兜底再删）；没有回 None。最多读 ``limit`` + 1 字节。
     对方正在替换 / 删除这份文件时（Windows 上 ``os.replace`` / ``os.remove`` 进行中）``open`` 抛 PermissionError：同「还没到」，
     回 None、下一轮轮询再读（窗口 3 12-03：以前当失败，配对直接退出码 7，test_cloud_side 偶发挂的也是它）。"""
     path = Path(path)
     try:
         with open(path, "rb") as handle:
-            data = handle.read(_MAX_FILE + 1)
+            data = handle.read(limit + 1)
     except FileNotFoundError:
         return None
     except PermissionError:

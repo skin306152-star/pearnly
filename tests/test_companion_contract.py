@@ -1621,8 +1621,11 @@ class WriteDispatch(unittest.TestCase):
             if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "LOCATION_KEYS")))
         settings = method_source_of(COMPANION / "worker.py", "_task_settings")
         read = set(re.findall(r"""payload or \{\}\)\.get\(['"]([a-z_]+)['"]\)""", settings))
-        self.assertEqual(read, {"account_set", "account_root"})
-        self.assertTrue(read <= keys)
+        # account_uid：云端成员没带账套时看有没有文件号（12-01）；领单时由 wire_location.localize 写上（UID_KEY）
+        self.assertEqual(read, {"account_set", "account_root", "account_uid"})
+        uid_key = next(node.value.value for node in ast.parse(self.LOCATION.read_text(encoding="utf-8")).body
+                       if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "UID_KEY")
+        self.assertTrue(read <= keys | {uid_key})
 
 
 class PoolRequests(unittest.TestCase):
@@ -1820,7 +1823,46 @@ class CompanyFolders(unittest.TestCase):
     def test_the_page_uses_the_company_folder_bridge(self):
         # 由前端包（frontend/assistant）接上：pick_folder、features 里的 company_folders、legacy_roots
         self.assertIn('FEATURES = ("company_folders", "devices", "sites", "express_places", "operator", "mrerp_login", "place_channels",\n'
-                      '            "mrerp_login_inline")', self.bridge)
+                      '            "mrerp_login_inline", "connect_dialog")', self.bridge)
+
+    def test_the_shared_connect_dialog_keys_on_the_bridge(self):
+        # 云端 Express 第二阶段 D5：共用连接弹窗（能力 connect_dialog）带 inline: true 才交密码，键名两边一个字不能差（页面一侧
+        # 随连接页改版接上时在这里补上 frontend 的断言）
+        self.assertIn('inline = args.get("inline") is True', self.bridge)
+        self.assertIn('password = args.get("password") if inline else None', self.bridge)
+        self.assertIn('typed = args.get("inline") is True', self.bridge)
+        self.assertIn('(args.get("username"), args.get("password")) if typed else (None, None)', self.bridge)
+        self.assertIn('if method in ("cloud_rescan", "cloud_add_place"):', self.bridge)
+        desktop = (ROOT / "frontend/assistant/src/lib/desktop.ts").read_text(encoding="utf-8")
+        row = (ROOT / "frontend/assistant/src/components/cloud-express.tsx").read_text(encoding="utf-8")
+        self.assertIn('export const CONNECT_DIALOG = "connect_dialog";', desktop)
+        self.assertIn('"connect_dialog")', self.bridge)
+        self.assertIn('api.call("cloud_connect", { host, port, user: user.trim(), inline: true, ...(password ? { password } : {}) })', row)
+        self.assertIn('api.call("cloud_operator_authorize", { connection: "default", inline: true, username: opUser.trim(), password: opPassword })', row)
+        self.assertIn('api.call("cloud_add_place", { path: path.trim() })', row)
+        # 11-28 用户：断开只断开（留着已存密码）；「移除」才删连接与密码——桥在 cloud_status 回 forget，页面据此出这一项
+        self.assertIn('api.call("cloud_forget")', row)
+        self.assertIn('forget: value.forget === true', row)
+        self.assertIn('if method in ("cloud_disconnect", "cloud_forget"):', self.bridge)
+        self.assertIn('result["forget"] = True', self.bridge)
+        self.assertIn('payload = {"path": path}', self.bridge)
+        # 11-30 主会话：「断开」只断开，只有「移除」才请云端删安装
+        self.assertIn('if forget and host is not None and getattr(host, "running", False) and hasattr(host, "uninstall_cloud"):',
+                      self.bridge)
+        # 段 ③ a 路径 A：起过安装连接却没配上 → 桥回 install_blocked，页面显示需服务商处理
+        self.assertIn('result["install_blocked"] = True', self.bridge)
+        self.assertIn("installBlocked: value.install_blocked === true", row)
+        self.assertIn("install_blocked?: unknown", row)
+        # 11-30：安装连接登录后 60 秒没握手（旧会话挡住）→ 桥回 install_logoff，页面显示需先注销云端登录
+        self.assertIn('result["install_logoff"] = True', self.bridge)
+        self.assertIn("installLogoff: value.install_logoff === true", row)
+        self.assertIn("install_logoff?: unknown", row)
+        # 桥回的 cloud_status 键（settings_link.status / cloud_summary）与页面读的一致
+        status = (COMPANION / "cloud_link/settings_link.py").read_text(encoding="utf-8")
+        for key in ('"remembered"', '"reason"', '"places"', '"cloud"', '"scanned_at"', '"add"'):
+            self.assertIn(key, status)
+        for key in ("remembered?: unknown", "reason?: unknown", "places?: unknown", "cloud?: Partial<CloudSummary>"):
+            self.assertIn(key, row)
 
     def test_the_mrerp_connect_dialog_and_the_bridge_agree_on_the_typed_login(self):
         # 11-23（用户「第一个弹窗不行吗」）：「连接 MR.ERP」弹窗里输的用户名、密码随票经桥交给 CC 本机；页面按能力 mrerp_login_inline
@@ -1829,7 +1871,7 @@ class CompanyFolders(unittest.TestCase):
         self.assertIn('api.call("mrerp_authorize", { ticket, username, password })', desktop)
         self.assertIn('MRERP_LOGIN_INLINE = "mrerp_login_inline"', desktop)
         self.assertIn('username, password = args.get("username"), args.get("password")', self.bridge)
-        self.assertIn('"mrerp_login_inline")', self.bridge)
+        self.assertIn('"mrerp_login_inline", "connect_dialog")', self.bridge)
         self.assertIn('"legacy_roots"', (COMPANION / "desktop_settings.py").read_text(encoding="utf-8"))
         for name in ("pick_folder", "company_folders", "legacy_roots"):
             self.assertTrue(quoted(self.page, name) or re.search(r"\b%s\b" % name, self.page), name)
@@ -2513,6 +2555,19 @@ class CloudExpressWire(unittest.TestCase):
         self.assertIn("link = runtime_mode.link()", heartbeat)
         machine = (ROOT / "apps/pearnly_core/pearnly_core/cc_desktop/machine.py").read_text(encoding="utf-8")
         self.assertIn('link=body.get("link")', machine)
+        # 账本来源（第二阶段 4.8）：这台云端电脑报的账本归「云端 Express」——ERP 与 Cowork 都只按存下的 link_kind 经同一条
+        # source_of 判（报一本账的电脑全是云端那份才算云端），标签名同页面（express_cloud）
+        stored_kind = link_contracts.stored(sent)["link_kind"]
+        self.assertEqual(link_contracts.source_of([stored_kind]), link_contracts.SOURCE_CLOUD)
+        self.assertEqual(link_contracts.source_of([stored_kind, ""]), link_contracts.SOURCE_LOCAL)
+        self.assertEqual(link_contracts.source_of([]), link_contracts.SOURCE_LOCAL)
+        self.assertEqual(link_contracts.adapter_of(link_contracts.SOURCE_CLOUD), "express_cloud")
+        erp = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/express/companies.py").read_text(encoding="utf-8")
+        cowork = (ROOT / "apps/pearnly_cowork/pearnly_cowork/connections/pool.py").read_text(encoding="utf-8")
+        self.assertIn('"source": link_contracts.source_of(kinds.get(key))', erp)
+        self.assertIn("return {key: link_contracts.source_of(found) for key, found in kinds.items()}", cowork)
+        page = (ROOT / "frontend/assistant/src/components/company-picker.tsx").read_text(encoding="utf-8")
+        self.assertIn('const CLOUD = "express_cloud";', page)
 
     def test_the_release_cloud_entry_is_what_the_bridge_reads(self):
         import hashlib
