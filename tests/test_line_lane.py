@@ -392,6 +392,124 @@ class Draining(LaneCase):
         self.assertTrue(queued[0][1]["deduplicate"])
 
 
+class FakeCache:
+    """Redis as the repeat marker uses it: make_key / GET / SET with EX."""
+
+    def __init__(self):
+        self.store, self.down = {}, False
+
+    def make_key(self, key):
+        return "site|" + key
+
+    def execute_command(self, command, key, *args):
+        if self.down:
+            raise ConnectionError("redis down")
+        if command == "GET":
+            return self.store.get(key)
+        if command == "SET":
+            self.store[key] = args[0].encode() if isinstance(args[0], str) else args[0]
+            return True
+        raise AssertionError(command)
+
+
+class RepeatTaps(LaneCase):
+    """同一个人连点同一个按钮 / 连发同一句（12-16 实况）：没看到上一下的回复就又点的，静默丢掉。"""
+
+    T0 = 1765871970875  # 12-16 14:59:30.875 那一下（毫秒）
+
+    def setUp(self):
+        super().setUp()
+        self.cache = FakeCache()
+        self.patch(frappe, "cache", lambda: self.cache)
+        self.clock = [self.T0 / 1000]
+        self.patch(line_lane.time, "time", lambda: self.clock[0])
+
+    def ran(self):
+        return [item for item in self.dispatched if not isinstance(item, tuple)]
+
+    def tap(self, key, ts, data="a=col&s=start", **extra):
+        return {"type": "postback", "webhookEventId": "evt-" + key, "timestamp": ts, "replyToken": "rt-" + key,
+                "source": {"type": "user", "userId": USER}, "postback": {"data": data, **extra}}
+
+    def text(self, key, ts, words):
+        return {"type": "message", "webhookEventId": "evt-" + key, "timestamp": ts, "replyToken": "rt-" + key,
+                "source": {"type": "user", "userId": USER}, "message": {"id": key, "type": "text", "text": words}}
+
+    def run_one(self, event, finished_after_ms):
+        """排进道、排空；处理完的时刻 = 点下 + finished_after_ms。"""
+        self.queue(event)
+        self.clock[0] = (event["timestamp"] + finished_after_ms) / 1000
+        line_lane.start(USER)
+
+    def test_three_taps_of_the_menu_before_the_reply_run_once_and_a_tap_20_seconds_later_runs_again(self):
+        # 12-16 实况：14:59:30.875 / 33.011 / 35.182 三下，第一下 34.353 处理完；15:00:57 再点照常
+        self.run_one(self.tap("t1", self.T0), 3478)
+        self.run_one(self.tap("t2", self.T0 + 2136), 2125)
+        self.run_one(self.tap("t3", self.T0 + 4307), 1202)
+        self.run_one(self.tap("t4", self.T0 + 26148), 3377)
+        self.assertEqual(self.dispatched.count("a=col&s=start"), 2)
+        self.assertEqual([self.db.events["evt-" + k]["status"] for k in ("t1", "t2", "t3", "t4")],
+                         ["done", "ignored", "ignored", "done"])
+        self.assertEqual(self.db.events["evt-t2"]["detail"], "repeat")
+        self.assertEqual(self.dispatched.count(("count", "lane_repeat")), 2)
+
+    def test_a_double_tap_on_cancel_answers_once_and_a_later_tap_still_gets_the_status(self):
+        cancel = "a=col&s=cancel&v=turn1"
+        self.run_one(self.tap("c1", self.T0, cancel), 3583)
+        self.run_one(self.tap("c2", self.T0 + 825, cancel), 4806)
+        self.run_one(self.tap("c3", self.T0 + 15000, cancel), 600)  # 隔一段再点：照 11-19 回状态
+        self.assertEqual(self.dispatched.count(cancel), 2)
+        self.assertEqual(self.db.events["evt-c2"]["status"], "ignored")
+
+    def test_a_tap_after_the_reply_was_seen_runs(self):
+        self.run_one(self.tap("r1", self.T0, "action=show_result&k=x"), 500)
+        self.run_one(self.tap("r2", self.T0 + 500 + line_lane.REPEAT_GRACE_SECONDS * 1000, "action=show_result&k=x"), 300)
+        self.assertEqual(self.dispatched.count("action=show_result&k=x"), 2)
+
+    def test_a_different_button_in_between_is_not_a_repeat(self):
+        self.run_one(self.tap("a1", self.T0, "a=x"), 400)
+        self.run_one(self.tap("b1", self.T0 + 300, "a=y"), 400)
+        self.run_one(self.tap("a2", self.T0 + 600, "a=x"), 400)
+        self.assertEqual(self.ran(), ["a=x", "a=y", "a=x"])
+
+    def test_different_dates_from_the_same_picker_are_different_commands(self):
+        self.run_one(self.tap("d1", self.T0, "a=col&s=date", params={"date": "2026-12-01"}), 400)
+        self.run_one(self.tap("d2", self.T0 + 300, "a=col&s=date", params={"date": "2026-12-02"}), 400)
+        self.assertEqual(self.dispatched.count("a=col&s=date"), 2)
+
+    def test_the_same_words_sent_twice_before_the_reply_run_once(self):
+        self.run_one(self.text("w1", self.T0, " เมนู "), 1500)
+        self.run_one(self.text("w2", self.T0 + 700, "เมนู"), 400)
+        self.assertEqual(self.ran(), ["w1"])
+
+    def test_photos_sent_together_are_all_taken_and_break_a_repeat(self):
+        self.queue(self.event("p1", self.T0), self.event("p2", self.T0 + 1), self.event("p3", self.T0 + 2))
+        line_lane.start(USER)
+        self.run_one(self.tap("x1", self.T0 + 10, "a=x"), 300)
+        self.run_one(self.event("p4", self.T0 + 20), 300)
+        self.run_one(self.tap("x2", self.T0 + 30, "a=x"), 300)
+        self.assertEqual(self.ran(), ["p1", "p2", "p3", "a=x", "p4", "a=x"])
+
+    def test_without_redis_every_tap_runs(self):
+        self.cache.down = True
+        self.run_one(self.tap("n1", self.T0), 1000)
+        self.run_one(self.tap("n2", self.T0 + 200), 1000)
+        self.assertEqual(self.dispatched.count("a=col&s=start"), 2)
+
+    def test_a_dropped_tap_keeps_the_lane_order_and_the_next_event_runs(self):
+        self.run_one(self.tap("o1", self.T0), 2000)
+        self.queue(self.tap("o2", self.T0 + 500), self.event("o3", self.T0 + 600))
+        line_lane.start(USER)
+        self.assertEqual(self.ran(), ["a=col&s=start", "o3"])
+        self.assertIsNone(self.db.lanes[USER]["holder"])
+        self.assertTrue(all(row["content"] is None for row in self.db.events.values()))
+
+    def test_the_marker_keeps_a_digest_not_the_words(self):
+        self.run_one(self.text("s1", self.T0, "ลูกค้า ABC"), 300)
+        stored = b"".join(self.cache.store.values()).decode()
+        self.assertNotIn("ABC", stored)
+
+
 class Webhook(LaneCase):
     def post(self, events, signature=None):
         body = json.dumps({"events": events}).encode()
@@ -437,6 +555,70 @@ class Loading(unittest.TestCase):
             line._dispatch_with_feedback({}, waited=5)
         self.assertEqual(seen[0], line.FEEDBACK_DELAY)
         self.assertLessEqual(seen[1], 0)
+
+
+class ValueCache:
+    def __init__(self):
+        self.values = {}
+
+    def get_value(self, key):
+        return self.values.get(key)
+
+    def set_value(self, key, value, expires_in_sec=None):
+        self.values[key] = value
+
+
+class LanguageCache(unittest.TestCase):
+    """手机语言：一小时内用缓存；过了先用问过的、排短任务重问，不挡回复；从没问过的当场问（12-16）。"""
+
+    def setUp(self):
+        self.cache, self.asked, self.queued = ValueCache(), [], []
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+
+        def get(url, **kwargs):
+            self.asked.append(url)
+            return types.SimpleNamespace(status_code=self.status, json=lambda: {"language": "zh-Hant"})
+
+        self.status = 200
+        stack.enter_context(patch.object(frappe, "cache", self.cache, create=True))
+        stack.enter_context(patch.object(line.requests, "get", get))
+        stack.enter_context(patch.object(line, "_headers", lambda: {}))
+        stack.enter_context(patch.object(line, "_fallback_language", lambda user, default: default or "th"))
+        from pearnly_core.transaction import queue
+
+        stack.enter_context(patch.object(queue, "enqueue_once",
+                                         lambda method, job_id, **kw: self.queued.append((method, job_id, kw))))
+
+    def test_within_the_hour_the_cache_answers(self):
+        self.cache.values[line._LANGUAGE_KEY + USER] = "ja"
+        self.assertEqual(line.user_language(USER), "ja")
+        self.assertEqual((self.asked, self.queued), ([], []))
+
+    def test_after_the_hour_the_known_language_answers_at_once_and_a_short_job_asks_again(self):
+        self.cache.values[line._LANGUAGE_KNOWN_KEY + USER] = "en"
+        self.assertEqual(line.user_language(USER), "en")
+        self.assertEqual(self.asked, [])
+        self.assertEqual([(m, kw) for m, _j, kw in self.queued], [("pearnly_core.line.refresh_language",
+                                                                  {"queue": "short", "user_id": USER})])
+        line.refresh_language(USER)
+        self.assertEqual(self.cache.values[line._LANGUAGE_KEY + USER], "zh")
+        self.assertEqual(line.user_language(USER), "zh")
+
+    def test_someone_never_asked_is_asked_on_the_spot_and_both_copies_are_kept(self):
+        self.assertEqual(line.user_language(USER), "zh")
+        self.assertEqual(len(self.asked), 1)
+        self.assertEqual(self.cache.values[line._LANGUAGE_KNOWN_KEY + USER], "zh")
+
+    def test_a_failed_ask_keeps_nothing_and_falls_back(self):
+        self.status = 429
+        self.assertEqual(line.user_language(USER, default="en"), "en")
+        self.assertEqual(self.cache.values, {})
+
+    def test_a_language_without_translations_is_remembered_as_none(self):
+        self.cache.values[line._LANGUAGE_KNOWN_KEY + USER] = "-"
+        self.assertEqual(line.user_language(USER, default="en"), "en")
+        self.assertEqual(len(self.queued), 1)
 
 
 class SessionDB:

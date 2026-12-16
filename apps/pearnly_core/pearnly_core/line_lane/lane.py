@@ -17,15 +17,18 @@ Cowork 等锁满 60 秒报错、DMS 一条没回复。
   :data:`THREADS` 条，满了交给短队列。每分钟 :func:`sweep` 兜底：有排队却没人持道（进程被回收、线程死了）的用户交给短队列。
 - **不重放**：处理到一半进程没了的那条（processing 且租约到点）记 failed，不再跑一遍——处理器里有不按消息号去重的
   写入和扣费。排队超过 :data:`EXPIRE_SECONDS` 才轮到的是真故障：记 expired，按「请稍后重试」推送告诉本人（罕见，记数）。
+- **连点**（12-16）：没看到上一下的回复就又点同一个按钮 / 又发同一句的，不跑处理器、不回话（:func:`_repeat`，判定见那一节）。
 - **保留期**：处理完那一刻清掉内容（文字、回复令牌）；行留 :data:`KEEP_DAYS` 天挡 LINE 重投，之后 :func:`prune` 删掉。
 """
 
 from __future__ import annotations
 
 import contextvars
+import hashlib
 import json
 import logging
 import threading
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -473,6 +476,10 @@ def _run(name: str, line_user_id: str, holder: str) -> None:
         return
     if not _claim(name, "processing"):
         return
+    if _repeat(line_user_id, event, arrived):
+        _finish(name, "ignored", "repeat")
+        _count("lane_repeat")
+        return
     _reset()
     frappe.local.pearnly_line_lane_mark = {"user": line_user_id, "mark": _mark_for(name)}
     stop_alive = _keep_alive(line_user_id, holder, line_session.serial_locks())
@@ -496,8 +503,91 @@ def _run(name: str, line_user_id: str, holder: str) -> None:
             # 处理器没回过本人就失败了（含串行块等不到锁）：本人发了消息不能石沉大海，同中断的口径告诉一次
             _tell_retry(line_user_id, event, "failed")
     finally:
+        _remember(line_user_id, event)
         stop_alive()
         _reset()
+
+
+# ── 同一指令连点 ────────────────────────────────────────────────────────────
+#
+# 12-16 实况：真实客户在富菜单「收款」上 4.3 秒点了三下，回了三遍「选账套」；卡上【取消】0.8 秒双击回了两遍。点下到回复
+# 出来要 3 秒多（LINE 投到我们 1.7 秒 + 处理），这段时间手机上看不到结果，人就再点。
+#
+# 判定（三个产品共用，在道里、处理器之前）：这条是**按钮或打的字**，与本人**上一条处理过的**事件是同一条指令（同一 postback
+# 数据与所选日期 / 同一句文字），且**点下的时刻**（LINE 的 timestamp）早于上一条处理完的时刻 + :data:`REPEAT_GRACE_SECONDS`
+# → 他点这一下时还没看到上一下的回复，是连点：不跑处理器、不回话，事件记 ignored（repeat）。
+#
+# - 只比「上一条」：A、B、A 连点时第二个 A 照常处理（换过指令就不是重复）；图片、文件、贴图等每条都收下，也会打断连点。
+# - 比的是点下时刻，不是到达时刻：LINE 投递慢、在道里排队都不会把隔了很久的再点误判成连点；上一条处理得久（还没回完）时
+#   点的都算连点。
+# - 余量 3 秒：回复发出到手机上显示、人看清，要一点时间；12-16 第三下在回复发出后约 0.9 秒。看过回复再点（翻页、
+#   【查看结果】还没好再点、隔 20 秒再点同一格）照常处理。被丢掉的那几下不更新「上一条」，三连点按第一下算。
+# - 标记放 Redis（只存指令的摘要与完成时刻，不存文字）；Redis 不在就不判，照常处理。确认卡的一次性确认号、LINE 重投
+#   的事件号去重都在这之外，照旧。
+
+REPEAT_PREFIX = "pearnly:line:lane-last:"
+REPEAT_GRACE_SECONDS = 3
+REPEAT_KEEP_SECONDS = 600
+
+
+def command_of(event: dict) -> str:
+    """能判连点的指令：按钮（postback 数据 + 选的日期时间）或打的一句字；其余（图片、文件、贴图、关注……）回 ""。"""
+    kind = (event or {}).get("type")
+    if kind == "postback":
+        postback = event.get("postback") or {}
+        data, params = str(postback.get("data") or ""), postback.get("params")
+        return "p:" + data + ("|" + json.dumps(params, sort_keys=True) if params else "")
+    if kind == "message":
+        message = event.get("message") or {}
+        if isinstance(message, dict) and message.get("type") == "text":
+            text = str(message.get("text") or "").strip()
+            return "t:" + text if text else ""
+    return ""
+
+
+def _digest(command: str) -> str:
+    return hashlib.sha256(command.encode("utf-8")).hexdigest()[:32] if command else ""
+
+
+def _tapped_ms(event: dict, arrived: datetime) -> int:
+    """点下的时刻（LINE 的 timestamp，毫秒）；没有就用到达时刻。"""
+    try:
+        stamp = int(event.get("timestamp") or 0)
+    except (TypeError, ValueError):
+        stamp = 0
+    return stamp if stamp > 0 else int(arrived.replace(tzinfo=timezone.utc).timestamp() * 1000)
+
+
+def _repeat(line_user_id: str, event: dict, arrived: datetime) -> bool:
+    """是不是连点（判定见上）。读不到标记就当不是。"""
+    command = command_of(event)
+    if not command:
+        return False
+    try:
+        cache = frappe.cache()
+        raw = cache.execute_command("GET", cache.make_key(REPEAT_PREFIX + line_user_id))
+        last = json.loads(raw) if raw else None
+    except Exception:  # noqa: BLE001 —— Redis 不在、读坏了：照常处理
+        return False
+    if not isinstance(last, dict) or last.get("c") != _digest(command):
+        return False
+    try:
+        done = int(last.get("done") or 0)
+    except (TypeError, ValueError):
+        return False
+    return _tapped_ms(event, arrived) < done + REPEAT_GRACE_SECONDS * 1000
+
+
+def _remember(line_user_id: str, event: dict) -> None:
+    """处理完一条本人的消息 / 按钮：记下它是什么指令、几时处理完（图片等记空指令，打断连点）。"""
+    if (event or {}).get("type") not in ("message", "postback"):
+        return
+    try:
+        cache = frappe.cache()
+        value = json.dumps({"c": _digest(command_of(event)), "done": int(time.time() * 1000)})
+        cache.execute_command("SET", cache.make_key(REPEAT_PREFIX + line_user_id), value, "EX", REPEAT_KEEP_SECONDS)
+    except Exception:  # noqa: BLE001 —— 记不上只是少挡一次连点
+        logger.warning("[line_lane] 连点标记记不上", exc_info=True)
 
 
 def _reset() -> None:
