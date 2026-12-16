@@ -24,6 +24,8 @@ import argparse
 import os
 import signal
 import sys
+import threading
+from contextlib import contextmanager
 
 from . import runtime_mode
 from .config import CompanionConfig
@@ -111,8 +113,28 @@ def _register_app_user_model_id() -> None:
 
 
 # ── 步骤 ─────────────────────────────────────────────────────
-def step_poll_loop(configs) -> None:
-    """console 直写循环(headless / 测试):拉任务 → DBF 直写 → ack。"""
+_HANDLING = [0]
+_HANDLING_LOCK = threading.Lock()
+
+
+@contextmanager
+def _handling():
+    """直写循环正在处理一件写账（含代录一张）：云端自升级据此推迟（``CloudLink.busy``）。"""
+    with _HANDLING_LOCK:
+        _HANDLING[0] += 1
+    try:
+        yield
+    finally:
+        with _HANDLING_LOCK:
+            _HANDLING[0] -= 1
+
+
+def handling() -> bool:
+    return _HANDLING[0] > 0
+
+
+def step_poll_loop(configs, stop=None) -> None:
+    """console 直写循环(headless / 测试):拉任务 → DBF 直写 → ack。``stop``：要停时回真（默认看 SIGTERM / Ctrl+C）。"""
     from .multi_profile_worker import MultiProfileWorker
 
     if isinstance(configs, CompanionConfig):
@@ -120,6 +142,10 @@ def step_poll_loop(configs) -> None:
     configs = list(configs)
 
     def handle(cfg, qc, task):
+        with _handling():
+            return _handle(cfg, qc, task)
+
+    def _handle(cfg, qc, task):
         log.info(
             "received task %s · profile=%s · invoice_no=%s · attempt=%s",
             task.id,
@@ -149,26 +175,63 @@ def step_poll_loop(configs) -> None:
     )
     log.info("multi-profile poll loop started · profiles=%d", len(configs))
     try:
-        worker.run_forever(lambda: _STOP)
+        worker.run_forever(stop or (lambda: _STOP))
     finally:
         worker.close(signal_offline=True)
 
 
-def step_cloud_loop(configs) -> None:
+def _cloud_configs() -> list:
+    """云端本机现在的成员（只 Express 成员，``runtime_mode.serves``）；缺账套的不起。"""
+    from .profile_store import ProfileStore
+
+    configs = [cfg for cfg in ProfileStore.load().runtime_configs(include_paused=True) if runtime_mode.serves(cfg)]
+    return [cfg for cfg in configs if cfg.paused or (cfg.account_dir and (cfg.account_set or "").strip())]
+
+
+def step_cloud_loop() -> None:
     """云端那份 CC（``--cloud``，runtime_mode）：取任务直写（代录单照常交代录宿主，在云端会话里开 Express）+ 按需请求。
-    托盘、窗口、通知、自动更新、开机自启、防睡眠、文件夹自动录入一样都不起；MR.ERP 成员调用前已去掉（runtime_mode.serves）。"""
+    托盘、窗口、通知、自动更新、开机自启、防睡眠、文件夹自动录入一样都不起；MR.ERP 成员调用前已去掉（runtime_mode.serves）。
+
+    成员由桥下发（``ctl\\members.json``，D3，``cloud_side.take_members``）：没有成员时等着、不退出（它是登录时从启动文件夹起来的，
+    一退出就要等到下次登录）；成员变了（新站点登记、站点被删）停下直写循环、重读成员再起。"""
     from .cloud_link import cloud_side
     from .request_worker import RequestWorker
 
-    configs = list(configs)
-    # 先等隧道盘与桥交来的会话（没有就退避等，最多 15 分钟看一次，不退出），装上隧道 transport：之后所有联网请求都走隧道
-    tunnel = cloud_side.start(lambda: _STOP)
+    stop = lambda: _STOP  # noqa: E731
+    # 先等隧道盘与桥交来的会话（没有隧道盘就退避等、最多 30 秒探一次；有隧道盘就盯 ctl，桥写新会话即接，不退出），装上隧道 transport：之后所有联网请求都走隧道
+    tunnel = cloud_side.start(stop)
     if tunnel is None:
         return
-    requests = RequestWorker(lambda: configs)
-    requests.start()
+    link = tunnel.link
+    # 段 ③：自升级备好了新版本、或桥「断开」请删安装时 link.quit 置位，本进程退出（小进程等它退出再接着做）
+    stop = lambda: _STOP or link.quit.is_set()  # noqa: E731
     try:
-        step_poll_loop(configs)
+        from .cloud_link import cloud_self
+
+        cloud_self.ensure_marker(cloud_self.install_base())   # 11-25 之前装的没有标记：装在我们目录里的那份补上
+    except Exception:
+        log.exception("云端安装标记检查失败")
+    cloud_side.checked(cloud_side.check_ctl, link)   # 桥在会话之后紧跟着写的成员文件：不等监视线程，先看一眼
+    current: list = []
+    requests = RequestWorker(lambda: current)
+    # 录单或交请求时不自升级（cloud_self.upgrade 推迟到下一次看 ctl）
+    link.busy = lambda: handling() or requests.busy()
+    said = None
+    try:
+        while not stop():
+            generation = link.generation
+            current[:] = _cloud_configs()
+            if not current:
+                if said != 0:
+                    log.info("云端没有成员，等桥下发 · 结果=%s", link.members_code or "-")
+                    said = 0
+                link.wait_change(generation, stop)
+                continue
+            said = len(current)
+            log.info("云端成员就绪 · profiles=%d", len(current))
+            # 按需请求线程只在有已配对成员时才起（RequestWorker.start）：开头那次成员还没下发、没起来，成员到了再起（重复调不重起）
+            requests.start()
+            step_poll_loop(list(current), stop=lambda: stop() or link.generation != generation)
     finally:
         requests.stop()
         tunnel.stop()
@@ -182,6 +245,14 @@ def _run_dbf(store, args) -> int:
     if cloud:
         configs = [cfg for cfg in configs if runtime_mode.serves(cfg)]
         log.info("云端模式 · method=dbf · profiles=%d", len(configs))
+    if cloud:
+        # 云端那份：成员由桥下发，没有就等（step_cloud_loop），不以 2 退出；缺账套的成员不起
+        try:
+            step_cloud_loop()
+        except KeyboardInterrupt:
+            pass
+        log.info("companion exited")
+        return 0
     if not configs and console:
         log.error("dbf 需要至少一个已配对 Profile")
         return 2
@@ -200,7 +271,7 @@ def _run_dbf(store, args) -> int:
 
     if console:
         try:
-            (step_cloud_loop if cloud else step_poll_loop)(configs)
+            step_poll_loop(configs)
         except KeyboardInterrupt:
             pass
         log.info("companion exited")

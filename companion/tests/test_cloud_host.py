@@ -20,7 +20,7 @@ from companion.cloud_link import host as host_mod
 from companion.cloud_link import tunnel_protocol as protocol
 from companion.cloud_link.host import CloudHost, HostUnavailable, TunnelDriveError
 from companion.cloud_link.link_store import LinkStore
-from companion.cloud_link.session import CloudSession, State
+from companion.cloud_link.session import CloudSession, Snapshot, State
 from companion.cloud_link.tunnel_relay import Incoming
 
 HOST = "198.51.100.7"
@@ -336,7 +336,7 @@ def test_session_end_removes_the_handover_file(tmp_path):
     window.session.on_login_complete()
     window.on_change(window.session.snapshot(), "")
     assert host.ctl_file.exists()
-    window.session.on_disconnected(3, 0)   # 普通断线：等重连
+    window.session.on_disconnected(264, 0)   # 普通断线（超时）：等重连
     window.on_change(window.session.snapshot(), "")
     assert not host.ctl_file.exists()
     assert changes == [State.CONNECTED, State.RETRY_WAIT]
@@ -552,7 +552,15 @@ def test_bridge_connect_starts_the_host_and_disconnect_stops_it_first(tmp_path, 
     assert log[2:] == [("stop", HOST), ("new", HOST), ("start", HOST)]
     assert _wait(bridge, bridge.call("cloud_disconnect", "{}")) == {"ok": True}
     assert log[5] == ("stop", HOST) and ("user_close", HOST) not in log
-    assert json.loads(bridge.call("cloud_status", "{}")) == {"ok": True, "link": None, "state": "idle", "places": []}
+    # 11-28 用户：断开只断开——连接记录与已存密码留着（重新登录免输），记下是人断开的（启动不自动连）
+    status = json.loads(bridge.call("cloud_status", "{}"))
+    assert status["state"] == "idle" and status["link"]["host"] == HOST and status["remembered"] is True
+    assert holder["store"].get(HOST).halted == "user"
+    assert status["forget"] is True   # 页面看这一项出「删除连接」
+    # 「删除连接」才删：连接记录、远程桌面密码一起没了
+    assert _wait(bridge, bridge.call("cloud_forget", "{}")) == {"ok": True}
+    assert json.loads(bridge.call("cloud_status", "{}")) == {"ok": True, "link": None, "state": "idle", "places": [],
+                                                              "forget": True, "operator_remembered": False}
     bridge.shutdown()
     assert log.count(("stop", HOST)) == 2
 
@@ -755,3 +763,287 @@ def test_off_windows_the_default_watcher_only_waits():
     from companion.cloud_link import dir_watch
 
     assert isinstance(dir_watch.open_watcher("."), dir_watch.ManualWatcher) == (sys.platform != "win32")
+
+
+# ── 段 ③ a 首次自动安装（桥这边：等连上 → 等云端报状态 → 备 cc\ → 令牌 → 安装连接带启动程序 → 等配对 → 回平常连接） ──
+
+class _InstallHost:
+    def __init__(self, paired=True, accepts=True):
+        self.host, self.root, self.drive, self.cloud_state = HOST, "Z:\\", "Z:", None
+        self.session = types.SimpleNamespace(snapshot=lambda: Snapshot(State.CONNECTED, None, None, "", 0, None))
+        self.paired, self.accepts, self.running = paired, accepts, True
+        self.programs, self.resumed, self.ttls = [], 0, []
+
+    def begin_pairing(self, lang="", ttl=None):
+        self.ttls.append(ttl)
+        return types.SimpleNamespace(token="7K3M-Q9TB-ABCD-EFGH-JKMN-PQRS-TVXX", expires=0)  # scan: fake
+
+    def run_install_program(self, program):
+        self.programs.append(program)
+        return self.accepts
+
+    def resume_connection(self):
+        self.resumed += 1
+
+    def pairing_status(self):
+        if self.paired:   # 配好后安装脚本带 -Logoff 注销安装会话：连接随之断开
+            self.session = types.SimpleNamespace(snapshot=lambda: Snapshot(State.IDLE, None, None, "", 0, None))
+        return {"state": "paired" if self.paired else "failed"}
+
+
+def _auto(tmp_path, host, *, wait=0.0, later=None):
+    bridge = _bridge(tmp_path, {}, [])
+    # 长等的检查（装好后 2 分钟看云端 CC 报没报到）这里不跑，另有测试
+    bridge._later = later or (lambda ms, fn: fn() if ms < 60000 else None)
+    bridge._auto_install_report_wait = wait
+    bridge._cloud_prepare = lambda root, name: None
+    bridge._cloud_host = host
+    seen = []
+    bridge._start_auto_install(host)
+    first = json.loads(bridge.call("cloud_status", "{}"))
+    seen += [first.get("installing"), first.get("step")]
+    from PySide6.QtWidgets import QApplication
+    deadline = time.monotonic() + 5
+    while bridge._auto_installing and time.monotonic() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    return bridge, seen
+
+
+def test_the_bridge_installs_the_cloud_cc_by_a_start_program_connection_without_keys(tmp_path):
+    host = _InstallHost()
+    bridge, seen = _auto(tmp_path, host)
+    assert seen[0] is True and seen[1] in ("preparing", "installing", "pairing")   # 进行中：installing + 在做哪一步
+    [program] = host.programs
+    assert host.ttls == [300.0]   # 安装连接要重新登录、拷包：令牌给 5 分钟
+    assert program.endswith("cloud_install.ps1 -Token 7K3M-Q9TB-ABCD-EFGH-JKMN-PQRS-TVXX -Logoff")   # 装完注销安装会话
+    assert bridge._auto_installing == "" and host.resumed == 1   # 配好了回到平常的连接
+    done = json.loads(bridge.call("cloud_status", "{}"))
+    assert "installing" not in done and done["step"] == "finding" and "install_blocked" not in done
+    host.cloud_state = {"version": "1.12.26"}
+    assert "step" not in json.loads(bridge.call("cloud_status", "{}"))
+    bridge._start_auto_install(host)   # 同一台主机本进程不再试
+    assert len(host.programs) == 1
+    bridge.shutdown()
+
+
+def test_without_a_pairing_answer_the_page_shows_the_provider_state(tmp_path):
+    host = _InstallHost(paired=False)
+    bridge, _ = _auto(tmp_path, host)
+    assert len(host.programs) == 1 and host.resumed == 1 and bridge._auto_installing == ""
+    status = json.loads(bridge.call("cloud_status", "{}"))
+    assert status["install_blocked"] is True and "step" not in status
+    host.cloud_state = {"version": "1.12.26"}   # 有人手动装好了
+    assert "install_blocked" not in json.loads(bridge.call("cloud_status", "{}"))
+    bridge.shutdown()
+
+
+def test_a_window_that_cannot_take_a_start_program_does_not_install(tmp_path):
+    host = _InstallHost(accepts=False)
+    bridge, _ = _auto(tmp_path, host)
+    assert host.resumed == 0 and bridge._auto_installing == ""
+    assert "install_blocked" not in json.loads(bridge.call("cloud_status", "{}"))
+    bridge.shutdown()
+
+
+def test_after_connecting_the_bridge_waits_for_an_installed_cloud_cc_to_report_before_installing(tmp_path):
+    """已装好的云端 CC 登录后才起来、晚几秒报状态：桥连上后先等它，报来了就不装（11-30 审查：重启 / 重连时会对已装的再装一遍）。"""
+    host = _InstallHost()
+    ticks = []
+
+    def later(ms, fn):
+        ticks.append(ms)
+        host.cloud_state = {"version": "1.12.26"}   # 等的这一拍里云端报来了
+        fn()
+
+    bridge, _ = _auto(tmp_path, host, wait=30.0, later=later)
+    assert ticks and host.programs == [] and bridge._auto_installing == ""
+    assert "step" not in json.loads(bridge.call("cloud_status", "{}"))
+    bridge.shutdown()
+
+
+def test_when_the_cloud_cc_reports_while_the_package_is_prepared_nothing_is_started(tmp_path):
+    host = _InstallHost()
+    bridge = _bridge(tmp_path, {}, [])
+    bridge._later = lambda ms, fn: fn()
+    bridge._cloud_host = host
+    host.cloud_state = {"version": "1.12.26"}   # 备 cc\\ 的那段时间里云端报来了
+    bridge._auto_install_send(host, {"ok": True})
+    assert host.programs == [] and bridge._auto_installing == ""
+    bridge.shutdown()
+
+
+def test_a_host_the_cloud_cc_already_reports_from_is_not_installed_again(tmp_path):
+    host = _InstallHost()
+    host.cloud_state = {"version": "1.12.26"}
+    bridge, seen = _auto(tmp_path, host)
+    assert host.programs == [] and seen == [None, None]
+    bridge.shutdown()
+
+
+class _SilentHost(_InstallHost):
+    """安装连接登录上了，但脚本没跑（重连回了同账号已断开的旧会话）：没握手、配对一直等。"""
+
+    def __init__(self, greeted=False):
+        super().__init__(paired=False)
+        self.greeted = greeted
+
+    def install_greeted(self):
+        return self.greeted
+
+    def pairing_status(self):
+        return {"state": "waiting"}
+
+
+def test_no_handshake_within_a_minute_of_login_asks_to_sign_out_the_cloud_session(tmp_path, monkeypatch):
+    # 11-30 真机：旧会话挡住时启动程序不跑，原来要等满 320 秒；现在登录后 60 秒没握手就判，显示需先注销云端登录
+    from companion import tomo_bridge
+
+    clock = [1000.0]
+    monkeypatch.setattr(tomo_bridge.time, "monotonic", lambda: clock[0])
+    pending = []
+    host = _SilentHost()
+    bridge = _bridge(tmp_path, {}, [])
+    bridge._later = lambda ms, fn: pending.append(fn)
+    bridge._auto_install_report_wait = 0.0
+    bridge._cloud_prepare = lambda root, name: None
+    bridge._cloud_host = host
+    bridge._start_auto_install(host)
+
+    def run(seconds):
+        """时钟走 ``seconds`` 秒，再跑一个排着的计时器（备包在后台线程，等它回到界面线程）。"""
+        clock[0] += seconds
+        from PySide6.QtWidgets import QApplication
+        deadline = time.monotonic() + 2
+        while not pending and time.monotonic() < deadline:
+            QApplication.processEvents()
+        if pending:
+            pending.pop(0)()
+
+    run(0)                       # 等报状态（0 秒）→ 备包（后台）
+    while bridge._auto_installing and not host.programs:
+        run(0)
+    assert len(host.programs) == 1
+    # 起安装连接后第一次看就已登录（替身一直是已连接）：从这一刻算
+    run(30)
+    run(29)
+    assert bridge._auto_installing == host.host   # 59 秒：还没到一分钟
+    run(1.5)
+    assert bridge._auto_installing == "" and host.resumed == 1
+    status = json.loads(bridge.call("cloud_status", "{}"))
+    assert status.get("install_logoff") is True and "install_blocked" not in status
+    # 自动连 / 退避重连不再试；人点连接再试一次，提示清掉
+    bridge._start_auto_install(host)
+    assert len(host.programs) == 1
+    bridge._install_logoff.discard(host.host)
+    bridge._start_auto_install(host, by_person=True)
+    assert bridge._auto_installing == host.host
+    bridge.shutdown()
+
+
+def test_a_greeted_install_is_not_cut_short(tmp_path, monkeypatch):
+    from companion import tomo_bridge
+
+    clock = [1000.0]
+    monkeypatch.setattr(tomo_bridge.time, "monotonic", lambda: clock[0])
+    host = _SilentHost(greeted=True)
+    bridge = _bridge(tmp_path, {}, [])
+    calls = []
+    bridge._later = lambda ms, fn: calls.append(fn)
+    bridge._auto_install_report_wait = 0.0
+    bridge._cloud_prepare = lambda root, name: None
+    bridge._cloud_host = host
+    bridge._auto_installing = host.host
+    bridge._auto_install_wait(host)
+    clock[0] += 120
+    calls.pop()()
+    assert bridge._auto_installing == host.host   # 握过手：照旧等配对（最多 320 秒）
+    bridge.shutdown()
+
+
+def test_after_pairing_the_bridge_waits_for_the_install_session_to_log_off_before_resuming(tmp_path):
+    # 11-30 真机：配好后立刻断开，安装会话只断开不注销，云端 CC 留在里面够不到隧道；现在等脚本注销会话再回平常连接
+    host = _InstallHost()
+    pending = []
+    bridge = _bridge(tmp_path, {}, [])
+    bridge._later = lambda ms, fn: pending.append(fn)
+    bridge._cloud_host = host
+    bridge._auto_installing, bridge._auto_install_host = host.host, host
+    host.session = types.SimpleNamespace(snapshot=lambda: Snapshot(State.CONNECTED, None, None, "", 0, None))
+    bridge._end_auto_install(host, "paired")
+    assert host.resumed == 0 and pending          # 会话还连着：等
+    host.session = types.SimpleNamespace(snapshot=lambda: Snapshot(State.IDLE, None, None, "", 0, None))
+    pending.pop(0)()
+    assert host.resumed == 1                      # 注销了：回平常连接
+    # 回平常连接 2 分钟云端 CC 还没报到（重连回了装之前就登录着的会话）：提示先注销云端登录
+    host.session = types.SimpleNamespace(snapshot=lambda: Snapshot(State.CONNECTED, None, None, "", 0, None))
+    pending.pop(0)()
+    status = json.loads(bridge.call("cloud_status", "{}"))
+    assert status.get("install_logoff") is True and "step" not in status
+
+
+class _KeptHost(_InstallHost):
+    def install_outcome(self):
+        return "kept"
+
+
+def test_when_the_script_says_the_session_was_not_new_the_bridge_resumes_at_once(tmp_path):
+    # 安装脚本的护栏（不是刚登录 / 有业务程序）判定不是新建的安装会话：不注销也不起 CC，写 kept；桥不再等它注销、提示先注销云端登录
+    host = _KeptHost()
+    pending = []
+    bridge = _bridge(tmp_path, {}, [])
+    bridge._later = lambda ms, fn: pending.append(fn)
+    bridge._cloud_host = host
+    bridge._auto_installing, bridge._auto_install_host = host.host, host
+    host.session = types.SimpleNamespace(snapshot=lambda: Snapshot(State.CONNECTED, None, None, "", 0, None))
+    bridge._end_auto_install(host, "paired")
+    assert host.resumed == 1
+    assert host.host in bridge._install_logoff   # 没注销也没起 CC：提示先注销云端登录
+    bridge.shutdown()
+
+
+class _RunningHost(_InstallHost):
+    cancelled = 0
+
+    def install_outcome(self):
+        return "running"
+
+    def cancel_pairing(self):
+        self.cancelled += 1
+
+
+def test_when_the_script_finds_our_cloud_cc_running_the_install_ends_as_installed(tmp_path):
+    # 安装脚本看到本用户已有在跑的云端 CC：没重新配对，写 running；桥当作装好了：不记需服务商处理、记 cloud_seen、等会话注销后回平常连接
+    host = _RunningHost()
+    pending = []
+    seen = []
+    bridge = _bridge(tmp_path, {}, [])
+    bridge._later = lambda ms, fn: pending.append(fn)
+    bridge._remember_seen = seen.append
+    bridge._cloud_host = host
+    bridge._auto_installing, bridge._auto_install_host = host.host, host
+    host.session = types.SimpleNamespace(snapshot=lambda: Snapshot(State.CONNECTED, None, None, "", 0, None))
+    bridge._auto_install_wait(host)
+    assert bridge._auto_installing == "" and seen == [host.host]
+    assert host.cancelled == 1                     # 没用上的配对令牌作废
+    assert host.host not in bridge._install_blocked and host.host not in bridge._install_logoff
+    assert host.resumed == 0 and pending           # 会话还连着：等它注销
+    host.session = types.SimpleNamespace(snapshot=lambda: Snapshot(State.IDLE, None, None, "", 0, None))
+    pending.pop(0)()
+    assert host.resumed == 1
+    bridge.shutdown()
+
+
+def test_the_install_outcome_file_is_read_and_cleared(tmp_path):
+    from companion.cloud_link import host as host_mod
+
+    probe = types.SimpleNamespace(ctl_dir=tmp_path)
+    (tmp_path / host_mod.INSTALL_DONE).write_text("kept", encoding="utf-8")
+    (tmp_path / host_mod.INSTALL_HELLO).write_text("1", encoding="utf-8")
+    assert host_mod.CloudHost.install_outcome(probe) == "kept"
+    (tmp_path / host_mod.INSTALL_DONE).write_text("running", encoding="utf-8")
+    assert host_mod.CloudHost.install_outcome(probe) == "running"
+    (tmp_path / host_mod.INSTALL_DONE).write_text("whatever", encoding="utf-8")
+    assert host_mod.CloudHost.install_outcome(probe) == ""
+    host_mod.CloudHost.clear_install_greeting(probe)
+    assert not any(tmp_path.iterdir())
