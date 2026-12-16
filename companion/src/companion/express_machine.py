@@ -111,10 +111,18 @@ def member_roots(record) -> List[str]:
 
 
 def machine_roots(store) -> List[str]:
-    """这台电脑当前的 Express 数据根 = 全部成员数据根的并集（主根在前，按出现顺序）。"""
+    """这台电脑当前的 Express 数据根 = 全部成员数据根的并集（主根在前，按出现顺序），只留此刻「Express 位置」里的
+    （还没有位置清单的旧文件不筛）。成员记录里万一还留着已移除位置下的年度（别的成员、停用的成员、旧副本写回的），
+    改连 / 新成员 / 补数据根照抄这个并集时也不把它们带回来（12-15 测试机 2：移除后 42 套，改连后复活成 634 套）。"""
+    from .express_places import reaches
+
+    settings = getattr(store, "global_settings", None)
+    places = [place for place in (getattr(settings, "express_places", None) or ()) if str(place or "").strip()]
     found: List[str] = []
     for record in express_members(store):
         for root in member_roots(record):
+            if places and not reaches(root, places):
+                continue
             if not any(same_root(root, known) for known in found):
                 found.append(root)
     return found

@@ -44,6 +44,10 @@ ACCOUNT_MAP_KEYS = (
 )
 
 
+# 「Express 位置」几项只由位置操作（set_places / add_place / remove_place / fill_default_places / set_place_channels，
+# 都在锁里重读文件再改）写；成员存盘一律沿用文件里此刻的值，旧副本不把移除了的位置、墓碑写回去（12-15 测试机 2）
+PLACE_FIELDS = ("express_places", "places_touched", "places_removed", "place_channels")
+
 @dataclass(frozen=True)
 class GlobalSettings:
     backend_url: str
@@ -371,10 +375,13 @@ class ProfileStore:
         （_globals_seen），存盘时与它相同的项沿用文件里最新的值；不是从本文件读出的（直接构造的）配置照旧整份写。"""
         ours = GlobalSettings.from_config(cfg)
         seen = getattr(cfg, "_globals_seen", None)
-        if not isinstance(seen, dict):
-            return ours
         latest = asdict(self._latest_globals())
+        if not isinstance(seen, dict):
+            # 直接构造 / dataclasses.replace 出来的配置（配对、apply_roots）：整份写，但「Express 位置」几项照旧取文件里的
+            return GlobalSettings(**{**asdict(ours), **{name: latest[name] for name in PLACE_FIELDS}})
         for name, value in asdict(ours).items():
+            if name in PLACE_FIELDS:
+                continue
             if name not in seen or value != seen[name]:
                 latest[name] = value
         return GlobalSettings(**latest)
@@ -390,6 +397,10 @@ class ProfileStore:
         return self.global_settings
 
     def _save_profile_locked(self, cfg: CompanionConfig, paused: Optional[bool] = None) -> Path:
+        # 先按文件里此刻的成员更新手里这份，只换这一个成员：手里的旧副本（取任务线程启动时读的）不把别的成员改过的
+        # 数据根、账套、密钥状态盖回去（12-15 测试机 2：移除位置后旧副本存盘，已移除位置下的年度又回到成员里，改连时被新成员照抄）
+        known = {item.profile_id for item in self._profiles}
+        self._reload_locked()
         global_settings = self._merged_globals(cfg)
         _adopt_globals(cfg, global_settings)
         if not cfg.paired and not str(cfg.account_dir or "").strip():
@@ -406,6 +417,10 @@ class ProfileStore:
                 profiles[index] = record
                 break
         else:
+            if record.profile_id in known:
+                # 手里有、文件里已经没了：别处刚删了它（移除、断开、改连）。旧副本存盘不把它加回来
+                _log.warning("成员已在别处删除，不写回 · profile=%s", record.profile_id)
+                return self.path
             profiles.append(record)
         self._assert_unique_profile_ids(profiles)
         global_settings = self._settled(global_settings, profiles)
@@ -571,30 +586,34 @@ class ProfileStore:
         log.info("Express 位置按原来的主数据根换算：%s", list(places))
 
     def set_paused(self, profile_id: str, paused: bool) -> None:
-        found = False
-        profiles = []
-        for item in self._profiles:
-            if item.profile_id == profile_id:
-                item = ProfileRecord(**{**asdict(item), "paused": bool(paused)})
-                found = True
-            profiles.append(item)
-        if not found:
-            raise ProfileStoreError("profile not found")
-        self._write(self.global_settings, profiles)
-        self._profiles = profiles
+        with _DEVICE_LOCK:   # 在文件里此刻的成员与全局设置上改这一项，不拿手里的旧副本整份写回
+            self._reload_locked()
+            found = False
+            profiles = []
+            for item in self._profiles:
+                if item.profile_id == profile_id:
+                    item = ProfileRecord(**{**asdict(item), "paused": bool(paused)})
+                    found = True
+                profiles.append(item)
+            if not found:
+                raise ProfileStoreError("profile not found")
+            self._write_locked(self.global_settings, profiles)
+            self._profiles = profiles
 
     def set_device_state(self, profile_id: str, state: str) -> None:
-        found = False
-        profiles = []
-        for item in self._profiles:
-            if item.profile_id == profile_id:
-                item = ProfileRecord(**{**asdict(item), "device_state": str(state or "")})
-                found = True
-            profiles.append(item)
-        if not found:
-            raise ProfileStoreError("profile not found")
-        self._write(self.global_settings, profiles)
-        self._profiles = profiles
+        with _DEVICE_LOCK:   # 在文件里此刻的成员与全局设置上改这一项，不拿手里的旧副本整份写回
+            self._reload_locked()
+            found = False
+            profiles = []
+            for item in self._profiles:
+                if item.profile_id == profile_id:
+                    item = ProfileRecord(**{**asdict(item), "device_state": str(state or "")})
+                    found = True
+                profiles.append(item)
+            if not found:
+                raise ProfileStoreError("profile not found")
+            self._write_locked(self.global_settings, profiles)
+            self._profiles = profiles
 
     def device_key(self) -> str:
         """这台电脑（当前 Windows 用户）的设备密钥：文件里有就解开，没有就从注册表备份恢复，都没有才生成一把存下（device_link）。
@@ -643,12 +662,19 @@ class ProfileStore:
             return self._protector.unprotect(self._device_cipher)
 
     def remove_profile(self, profile_id: str) -> None:
-        profiles = [item for item in self._profiles if item.profile_id != profile_id]
-        if len(profiles) == len(self._profiles):
-            raise ProfileStoreError("profile not found")
-        settings = self._settled(self.global_settings, profiles)
-        self._write(settings, profiles)
-        self.global_settings, self._profiles = settings, profiles
+        with _DEVICE_LOCK:   # 同上：重读后只删这一个
+            self._reload_locked()
+            profiles = [item for item in self._profiles if item.profile_id != profile_id]
+            if len(profiles) == len(self._profiles):
+                raise ProfileStoreError("profile not found")
+            settings = self._settled(self.global_settings, profiles)
+            self._write_locked(settings, profiles)
+            self.global_settings, self._profiles = settings, profiles
+
+    def refresh(self) -> None:
+        """按文件里此刻的全局设置与成员更新手里这份（取任务线程每拍心跳前：别处刚移除的位置、改过的成员马上看得到）。"""
+        with _DEVICE_LOCK:
+            self._reload_locked()
 
     @staticmethod
     def _assert_unique_profile_ids(profiles: list[ProfileRecord]) -> None:

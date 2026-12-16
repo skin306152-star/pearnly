@@ -883,6 +883,7 @@ def _adopt_machine_roots(cfg: CompanionConfig) -> None:
     try:
         from .express_machine import machine_roots
 
+        _follow_places(cfg, store)
         roots = machine_roots(store)
     except Exception:
         log.exception("[heartbeat] 读这台电脑的数据根失败（忽略）")
@@ -902,6 +903,22 @@ def _adopt_machine_roots(cfg: CompanionConfig) -> None:
     if missing:
         cfg.update(authorized_roots=[*authorized, *missing]).save()
         log.info("[heartbeat] 补上这台电脑其余成员的数据根 %d 个", len(missing))
+
+
+def _follow_places(cfg: CompanionConfig, store) -> None:
+    """这一拍用文件里此刻的「Express 位置」：取任务线程的成员记录与配置副本是启动时读的，设置里刚移除了位置、线程还没换
+    （协作式重启要等这一拍做完）时，不再扫、不再报、不再补已移除位置下的年度（12-15 测试机 2）。读不到就照手里的。"""
+    from .profile_store import PLACE_FIELDS
+
+    refresh = getattr(store, "refresh", None)
+    if refresh is None:
+        return
+    try:
+        refresh()
+        for name in PLACE_FIELDS:   # 存盘时这几项本来就取文件里的（profile_store.PLACE_FIELDS），这里只让扫描跟上
+            setattr(cfg, name, getattr(store.global_settings, name))
+    except Exception:
+        log.warning("[heartbeat] 重读 Express 位置失败（照手里的）", exc_info=True)
 
 
 def _drop_gone_roots(cfg: CompanionConfig) -> None:
