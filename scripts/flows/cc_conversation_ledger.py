@@ -105,6 +105,9 @@ connections.install_snapshot(conn["name"], observation, refresh["request_id"], c
 row = frappe.get_doc("Cowork ERP Connection", conn["name"])
 for key in ({T8!r}, {T9!r}):
     pool.ensure_registered(row, key, root="D:\\\\FLOWL", now=frappe.utils.now_datetime())
+    # 两本的客户 / 供应商都读到过（空表；心跳只报了 T.9 的目录）：对方资料从没读到的账套推送先等电脑读（12-14），这里测的不是那一段
+    pool.put_facts(row, key, {{"reported_customers": [], "reported_suppliers": []}}, device="lab", routine=False,
+                   now=frappe.utils.now_datetime())
 company = companies.create(conn["name"], "FLOWT8")
 frappe.db.commit()
 def recognized(number):
