@@ -44,6 +44,8 @@ def _busy(account_dir) -> bool:
 
 
 OPEN_SECONDS = 90  # 开到这家公司的总时限（启动、登录、选公司、工作日期框）
+# 读不到字的状态栏控件类名前缀（云端 Express 主窗，12-01 真机）：遇到它核公司改用进程占用（``Session.company_ok``）
+UNREADABLE_STATUS = "BCGPStatusBar"
 # 状态栏：「公司名 (账套路径) by 用户」（10-26 实机，69EXP 服务器版）
 # 状态栏「公司名 (账套路径) by 用户」：账套路径取**最后一对**括号（路径里没有括号）。公司名本身常带括号（「…(ไทยแลนด์) จำกัด」
 # 「…(ประเทศไทย)…」），以前取第一对，把公司名里的括号当成路径，这类公司整批停在 company_mismatch（11-18 实机）
@@ -138,6 +140,9 @@ class Session:
         # CC 自己起的 Express 始终没出认得出的窗口（启动失败、收尾时窗口没了进程还在）：结束这个进程，不留残留（12-01 云端留下两个）
         self.terminate = terminate or _terminate
         self.alive = alive or _alive
+        # 状态栏读不到字时按进程占用核公司的结论（``company_ok``）与查询出错的原因（只给日志 / 停下说明）
+        self.holder_verdict = ""
+        self.holder_error = ""
 
     def _launch(self, exe: str) -> int:
         return subprocess.Popen([exe], cwd=self.workdir(exe)).pid  # noqa: S603 — 只启动配置里的 Express 程序
@@ -176,9 +181,17 @@ class Session:
 
     def company_ok(self) -> bool:
         """进的是不是这家公司的这本账套：只认 Express 状态栏「公司名 (账套路径) by 用户」（10-26 实机），公司名与账套路径逐字核对
-        （主会话 10-27：对不上立刻退出、一个字段都不写）。读不到状态栏、格式认不出都算对不上。"""
+        （主会话 10-27：对不上立刻退出、一个字段都不写）。读不到状态栏、格式认不出都算对不上。
+
+        例外（主会话 12-16）：状态栏是读不到字的那种控件（云端 Express 的 BCGPStatusBar）时，改用进程占用作依据
+        （:mod:`book_holders`）：目标账套目录的表文件被 CC 自己起的这个 Express 开着、且它没开着别的账套目录才算对。查到它开着别的
+        账套目录记在 ``holder_verdict = other``，调用方据此按开错公司停下。"""
+        self.holder_verdict = self.holder_error = ""
         found = _STATUS.match(_plain(self.status_line()))
         if not found:
+            if not self.status_line() and self._status_unreadable():
+                self.holder_verdict = self._held_by_me()
+                return self.holder_verdict == "ok"
             return False
         name, path = found.group(1).strip(), found.group(2).strip()
         if not self.same_place(path, self.account_dir):
@@ -187,6 +200,28 @@ class Session:
         picked = self.picked.get("name", "")
         names = {_plain(n) for n in (self.company_name, _bare(picked), picked) if _plain(n)}
         return not names or _plain(name) in names
+
+    def _status_unreadable(self) -> bool:
+        """主窗的状态栏是读不到字的那种控件：BCGPStatusBar（云端 Express，12-01 三种读法都读不到）。本地 Express 的状态栏是
+        通用控件 msctls_statusbar32，照旧读字核对。"""
+        main = self._main()
+        kids = main.get("kids", []) if main else []
+        return any(str(kid[0] if isinstance(kid, (list, tuple)) and kid else "").startswith(UNREADABLE_STATUS) for kid in kids)
+
+    def _held_by_me(self) -> str:
+        """``ok`` / ``other`` / ``none``（:func:`book_holders.verdict`）；查询出错、超时当 ``none``（不满足）。"""
+        from . import book_holders
+
+        if self.pid is None or not self.account_dir:
+            return book_holders.NONE
+        program_dir = os.path.dirname(self.express_exe) if self.express_exe else ""
+        dirs = [self.account_dir, *book_holders.other_books(self.account_dir, program_dir)]
+        reply = self.desk.act([{"do": "book_holders", "dirs": dirs}], windows=False)
+        result = (reply.get("results") or [{}])[0] if isinstance(reply, dict) else {}
+        if not result.get("ok", True) or not isinstance(result.get("holders"), dict):
+            self.holder_error = str(result.get("error") or "no reply")[:200]
+            return book_holders.NONE
+        return book_holders.verdict(self.pid, result["holders"], self.account_dir)
 
     def same_place(self, a: str, b: str) -> bool:
         """两个写法是不是同一个账套目录（:func:`same_book`）：字面、网络路径、同一目录的文件号依次认；文件号一个路径只取一次。"""
@@ -266,6 +301,9 @@ class Session:
                 if self.company_ok():
                     self.attached = True
                     return
+                if self.holder_verdict == "other":
+                    # 状态栏读不到字、改用进程占用核：CC 起的这个 Express 开着别的账套目录 = 开错了公司，立刻停、不写
+                    raise NeedHuman("company_mismatch", f"book files held in another account set | {self.picked}"[:300])
                 if self._starting() or self._main_hung():
                     # 刚启动：主框架先出来、还没有状态栏字，登录窗约 1 秒后才弹（10-27 实机）——不是开着别的公司，接着等。
                     # Express 无响应（12-04 706：锁重试中不处理消息）时状态栏读不了，同样不下「开着别的公司」的结论：接着等，
@@ -315,8 +353,10 @@ class Session:
         # 带上当时弹窗的标题、文字与按钮（12-01 云端停在工作日期一步，日志里看不出是哪个框）
         stage = self.stage()
         said = self.dialog_text() if stage != "login" else ""  # 登录窗不记（有用户名格）
+        held = f"book holders: {self.holder_verdict}{' ' + self.holder_error if self.holder_error else ''}" \
+            if self.holder_verdict else ""  # 状态栏读不到字、按进程占用核过：带上结论与查询出错原因
         detail = " | ".join(part for part in (f"{stage}: {self.seen_text()}", said,
-                                              f"press: {pressed}" if pressed else "") if part)
+                                              f"press: {pressed}" if pressed else "", held) if part)
         raise NeedHuman("unknown_screen", detail[:600])
 
     def _period_refused(self) -> str:

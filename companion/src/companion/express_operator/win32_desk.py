@@ -1132,6 +1132,14 @@ class WindowsDesk:
             return self.company_pick(a)
         if op == "work_date_fill":
             return self.work_date_fill(a)
+        if op == "book_holders":
+            # 只读：这几个账套目录里的表文件被哪些进程开着（云端状态栏读不到字时核公司的替代依据，book_holders 模块头）
+            from . import book_holders
+
+            try:
+                return {"holders": book_holders.query(a.get("dirs") or ())}
+            except OSError as error:
+                raise Refused(str(error)[:200])
         raise Refused(f"unknown action {op}")
 
     def act(self, actions: List[Dict], windows: bool = True) -> Dict:

@@ -20,7 +20,7 @@ _pathex = [".."]
 
 # 代录 Express(按需导入,静态分析看得见函数里的导入,这里逐个列一遍兜底;新增模块要补进来,测试会核对目录)
 _OPERATOR_MODULES = (
-    "batch", "bg_desk", "book", "contract", "credentials", "desk", "draft", "engine", "evidence", "helper", "host",
+    "batch", "bg_desk", "book", "book_holders", "contract", "credentials", "desk", "draft", "engine", "evidence", "helper", "host",
     "login_dialog", "masters", "menu", "precheck", "presence", "probe", "program", "recipe", "scheduler", "session",
     "win32_desk",
 )
