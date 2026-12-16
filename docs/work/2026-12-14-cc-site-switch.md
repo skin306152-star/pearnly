@@ -90,3 +90,10 @@
 - 测试：`test_a_dead_old_site_is_switched_away_from…` 补 rejected 不改连、混 rejected 不改连、两种永久状态照旧改连、未知状态不改连；
   `test_companion_contract` 新增 `PERMANENT_DEVICE_STATES` 与 `device_link` 常量一致、不含 `STALE_KEY`。
 - 真机 6 场景（testcowork ↔ ccdemo）：**没测到**——并入 CC 1.12.28 发版检查（测试安装包，站点部署后、发版前）。
+
+## 真机记录（12-16，测试机 1，主会话批）
+
+被测：本分支 9997fa059（变基到 6ffa02b4d 后），镜像生产 b27e0159…，`lab-start` + `live`（`PEARNLY_TESTENV_LOCAL_SPA=1`），外部读回对话页入口 `index.CrPs2taR.js` 与本地构建一致（testerp 8/8、testcowork 5/5）。
+
+真机记录 | erp.cc.action.computer-logs | 2026-12-16 | 9997fa059 | 测试机1（CC 桌面版 1.12.27 窗口，testerp 切测试机，本分支前端） | 通过 | 设置 → 连接 → <测试机1电脑名>「···」→ 真鼠标点「取日志」，子菜单开在右边 → 点「最近 6 小时」：行内出「下载日志」，下载 cc-logs-<测试机1电脑名>-20261216-1333.zip 4603 字节（companion.log / activity.log / window.log）；测试栈服务端 Pearnly CC Request companion_logs done；电脑 activity.log 记了上传最近 6 小时
+真机记录 | cowork.cc.action.computer-logs | 2026-12-16 | 9997fa059 | 测试机1（CC 桌面版 1.12.27 窗口，testcowork 切测试机，本分支前端；用户在窗口里登录 Cowork 管理员） | 通过 | 设置 → 连接 → <测试机1电脑名>「···」→ 真鼠标点「取日志」，子菜单开在右边 → 点「最近 6 小时」：行内出「下载日志」，下载 cc-logs-<测试机1电脑名>-20261216-1357.zip 7927 字节（companion.log / activity.log / window.log）；测试栈 Activity Log「CC logs downloaded: <测试机1电脑名>」13:57；电脑 activity.log 记了上传最近 6 小时
