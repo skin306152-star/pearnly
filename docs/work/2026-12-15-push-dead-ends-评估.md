@@ -202,3 +202,10 @@
 - 验证：单测（超 3 份上限 → 清最久没读的、被引用的不清、刚写的留、记一条日志、清掉的按没读过）；实验栈 `drill/e.out`：迁移后有该列、补丁已记、回填正确；
   上限调成 3 份时第 4 份写入清掉 1 本并记日志；被清的那本再用到时电脑离线照常排队，读回后领到写成。
 - 实测体积：轮到测试机 1 做真机时顺带只读量一次补进这里（主会话 12-15）。
+
+## 12-16 改口（主会话 12-15 晚定）
+
+领单把关 `native.service.masters_gate` 对「只因主档 / 科目表从没读到」**不等、不请读、不转人工，照常交**（同 main 原行为：不改已有行为，Express 不拦我们不拦）。
+上文第 2 步「没读回 → 请电脑读、先不交；读不到 / 要更新 / 不在 → 转人工」现在只对对方资料（`party_unread`）成立；此刻已读到的类别照样逐类核本单点名的码，
+科目表仍没读到（含空表，同原 `chart_read` 口径）就不核科目。单测：`test_the_masters_gate_hands_over_as_before_when_only_the_masters_were_never_read`、
+`test_the_masters_gate_still_checks_the_lists_read_since_while_the_chart_stays_unread`；原「等读回 / 转人工」那条改成只针对对方资料。

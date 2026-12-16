@@ -783,12 +783,13 @@ def masters_gate(row, target, context, now=None, *, unread=(), payload=None, wat
       都只有一个档（或没有）→ 照常交（载荷没挂对方码，写入端按税号找）；有一个是同税号几个档 → 转人工，原因同准备时要人选对方
       （``choice_needed:party``），人再推时出「客户编号 / 供应商编号」题。
     - 准备时有主档表没读到（``unread``：冻结目标 :data:`MASTERS_UNREAD` 或部署前的旧记录，:func:`_dispatch_target` 判，12-15 a）：
-      科目表没读到的先等它读回；此刻读到了的每一类，本单点名用的码（科目、对方、存货、部门、仓、存货科目组）都在 → 照常交（读回是
+      此刻读到了的每一类，本单点名用的码（科目、对方、存货、部门、仓、存货科目组）都在 → 照常交（读回是
       系统自己造成的变化，不算目标已变）；有不在的、或旧版电脑（``watch_new``）来领而要新建的对方 / 存货已有同税号 / 同名档 → 目标真变了，
       同领单核对不过（抛 :class:`DispatchRejected`，领单方转人工「推送目标已变更」，人再推按读回的主档重新准备、要选时出题；
-      `referenced.unread_mismatch`）。此刻仍没读到的那一类（旧版不报的表）不等、不核，同以前。
+      `referenced.unread_mismatch`）。此刻仍没读到的那一类（科目表在内）不等、不核、不转人工，照常交——同 main 原行为（12-16 主会话定：
+      只因主档没读到不改已有行为，Express 不拦我们不拦）。
 
-    该读的还没读回：请电脑读（同一份账套同一时刻只排一个，反复来领不重复排），在读 / 离线先不交、记录照旧排队（回
+    对方资料还没读回：请电脑读（同一份账套同一时刻只排一个，反复来领不重复排），在读 / 离线先不交、记录照旧排队（回
     ``waiting_masters``）；读不到 / 要更新 / 账套不在电脑上 → 转人工，原因是那一句主档状态（读请求领了不交回，租约到期后换台或
     记失败，不会一直在读）。不是这种单回 None。"""
     pending = target.get(PARTY_UNREAD) if isinstance(target, dict) else None
@@ -798,15 +799,15 @@ def masters_gate(row, target, context, now=None, *, unread=(), payload=None, wat
     from pearnly_core.express_rules.push import choices as choice_rules
 
     config = account_pool.masters(account_pool.facts(row.connection, context.account) or {})
-    chart_read = isinstance(config.get('reported_accounts'), list) and bool(config.get('reported_accounts'))
-    need_chart = 'reported_accounts' in unread
     parties_read = all(isinstance(config.get(key), list) for key in ('reported_customers', 'reported_suppliers'))
-    if (chart_read or not need_chart) and (parties_read or not pending):
+    if parties_read or not pending:
         several = any(len(choice_rules.several_party_rows(config, item.get('direction'), item.get('tax'))) >= 2
                       for item in pending or () if isinstance(item, dict))
         if several:
             return _party_manual(row, CHOICE_PARTY, now)
-        if unread and unread_mismatch(payload or {}, config, unread, watch_new=watch_new):
+        # 空科目表同「没读到」（Express 账套总有科目；原 ``chart_read`` 同一口径）：不核科目，其余读到的类别照核
+        checked = config if config.get('reported_accounts') else {k: v for k, v in config.items() if k != 'reported_accounts'}
+        if unread and unread_mismatch(payload or {}, checked, unread, watch_new=watch_new):
             raise DispatchRejected('push.native_target_changed')
         return None
     try:
@@ -816,8 +817,8 @@ def masters_gate(row, target, context, now=None, *, unread=(), payload=None, wat
     except frappe.ValidationError:
         # 这份账套在连接上已不成立（键不合法、连接类型变了）：同领单核对目标不成立，交给领单方隔离这一条（`transport` 认这个错）
         raise DispatchRejected('push.native_target_changed') from None
-    # 科目表没读到时看整份主档的状态；科目表有、只差对方资料时看对方资料那一块（`account_masters.view`）
-    found = (masters.get('state') if need_chart and not chart_read else masters.get('party_state') or masters.get('state')) or ''
+    # 只差对方资料：看对方资料那一块的状态（`account_masters.view`）
+    found = (masters.get('party_state') or masters.get('state')) or ''
     if found in MASTERS_WAITING:
         return {'leased': False, 'reason': 'waiting_masters', 'record': project(row)}
     return _party_manual(row, 'cowork.masters.' + (found if found in ('failed', 'update_needed', 'unavailable') else 'failed'),

@@ -1323,15 +1323,29 @@ class Ledger(unittest.TestCase):
             self._gate(chart, unread=ALL, payload={"lines": [{"acc": "1100"}, {"acc": "5300"}]})
         self.assertEqual(raised.exception.code, "push.native_target_changed")
 
-    def test_the_masters_gate_waits_for_the_read_and_hands_unreadable_ones_to_a_person(self):
-        payload = {"lines": [{"acc": "1100"}]}
+    def test_the_masters_gate_hands_over_as_before_when_only_the_masters_were_never_read(self):
+        # 12-16 主会话定：只因主档 / 科目表从没读到，领单时不等、不请读、不转人工，照常交（同 main 原行为）
+        payload = {"lines": [{"acc": "1100"}], "depcod": "BKK", "items": [{"code": "P9", "loccod": "W9"}]}
+        for config in ({}, {"reported_accounts": [], "reported_suppliers": [], "reported_customers": []}):
+            with self.subTest(config=config):
+                self.assertEqual(self._gate(config, unread=ALL, payload=payload, state={"state": "offline"}), (None, []))
+
+    def test_the_masters_gate_still_checks_the_lists_read_since_while_the_chart_stays_unread(self):
+        # 科目表仍没读到时不核科目，但此刻已读到的类别（这里是部门）照样核本单点名的码
+        read = {"reported_suppliers": [], "reported_customers": [], "reported_departments": [{"code": "CNX"}]}
+        self.assertEqual(self._gate(read, unread=ALL, payload={"lines": [{"acc": "9999"}], "depcod": "CNX"}), (None, []))
+        with self.assertRaises(self.ledger.DispatchRejected):
+            self._gate(read, unread=ALL, payload={"lines": [{"acc": "9999"}], "depcod": "BKK"})
+
+    def test_the_masters_gate_waits_for_unread_parties_and_hands_unreadable_ones_to_a_person(self):
+        pending = [{"direction": "purchase", "tax": "0105"}]
         for state, expected in (({"state": "offline", "present": False}, "waiting_masters"),
                                 ({"state": "reading", "present": False}, "waiting_masters"),
                                 ({"state": "failed"}, {"manual": "cowork.masters.failed"}),
                                 ({"state": "update_needed"}, {"manual": "cowork.masters.update_needed"}),
                                 ({"state": "unavailable"}, {"manual": "cowork.masters.unavailable"})):
             with self.subTest(state=state):
-                result, ensured = self._gate({}, unread=ALL, payload=payload, state=state)
+                result, ensured = self._gate({}, pending=pending, state=state)
                 self.assertEqual(result.get("reason") if expected == "waiting_masters" else result,
                                  expected)
                 self.assertEqual(len(ensured), 1)
