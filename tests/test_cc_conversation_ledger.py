@@ -350,6 +350,10 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(kept, [("co_abc1", "2026-10", T9)])
         self.assertEqual(self._tool(T8, ["T.8"])["status"], "set")   # CC 按提问卡设的不记（只记人在选择器里选的）
         self.assertEqual(kept, [("co_abc1", "2026-10", T9)])
+        # 引导卡上答的账套题（单据、收款、Cowork 文件夹任务、回读）只设本对话、不记（12-16 主会话：卡上选一次不改公司现用账套）
+        self.assertEqual(self.ledger.choose("sesn_abc001", T8, by="guide")["status"], "set")
+        self.assertEqual(kept, [("co_abc1", "2026-10", T9)])
+        self.assertEqual(self.ledger.current(self.row)["id"], T8)
 
     # ── CC 设账套 ──────────────────────────────────────────────────────────────
     def _tool(self, ledger, answers):
