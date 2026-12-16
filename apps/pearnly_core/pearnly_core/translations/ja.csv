@@ -496,6 +496,7 @@ Linked,連携済み
 Loading advisors…,担当者一覧を読み込み中…
 Loading…,読み込み中…
 Local Account,ローカルアカウント
+Local Express,ローカル Express
 Local Session,ローカルセッション
 "Local sample site: not sent to LINE, the raw text is only recorded",ローカル見本サイト：LINEへは送信せず、原文のみ記録
 Locked By,ロック保持者
@@ -1139,6 +1140,7 @@ common.scan.retry,再試行
 common.scan.unsupported,このブラウザではカメラを使えません。Chrome または Safari で開くか、コードを入力してください。
 common.yes,はい
 "companion = pulled outbound by CC Desktop on the local machine, then stored here",companion = CC デスクトップがローカルで取得して保存
+company.connect.expressLocal,ローカル Express
 connect.action.connect,DMSに接続
 connect.action.connectSave,接続して保存
 connect.action.connecting,接続中…

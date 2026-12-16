@@ -182,7 +182,7 @@ def _messages(pending, records):
     from pearnly_cowork.line import ask, cards
 
     line_user_id = pending["line_user_id"]
-    pending = {**pending, "push": pending.get("push", pending.get("target") in dict(flow.TARGETS).values())}  # 部署前记下的
+    pending = {**pending, "push": pending.get("push", pending.get("target") in ("MR.ERP", "Express"))}  # 部署前记下的（原比的是旧 TARGETS 的叫法，12-16 原样保留）
     previous = frappe.session.user
     try:
         user = line_binding.user_of(line_user_id)

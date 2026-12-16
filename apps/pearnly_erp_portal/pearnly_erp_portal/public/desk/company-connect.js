@@ -24,7 +24,8 @@
 	// 标签顺序同 CC「选择公司」：MR.ERP 在前、云端 Express 最后；产品名不翻译，「云端 Express」走词条
 	const TABS = ["mrerp", "express", "express_cloud"];
 	const CLOUD = "express_cloud";
-	const tab_label = value => ({express: "Express", mrerp: "MR.ERP"})[value] || __("company.connect.expressCloud");
+	// 本地 / 云端分开叫（12-16）：「本地 Express」「云端 Express」走词条，MR.ERP 不翻译
+	const tab_label = value => value === "mrerp" ? "MR.ERP" : __(value === "express" ? "company.connect.expressLocal" : "company.connect.expressCloud");
 	const HEAD_OFFICE = "00000";
 	const RESCAN_WAIT_MS = 60000;   // 刷新后等电脑整份重报的上限（办公室共享盘走 SMB1 / 无线，整份重扫超过十几秒是常态）
 	const RESCAN_POLL_MS = 2000;

@@ -32,7 +32,12 @@ STATE = "cowork_intake"
 TTL_MINUTES = 30
 START = "action=cowork_erp_start"
 RECOGNIZE_ONLY = "none"
-TARGETS = (("mrerp", "MR.ERP"), ("express", "Express"))
+TARGETS = ("mrerp", "express")
+
+
+def _target_word(adapter) -> str:
+    """目标 ERP 的叫法：MR.ERP 不翻译；Cowork 的 Express 通道是本地 Express（12-16 本地 / 云端分开叫）。"""
+    return "MR.ERP" if adapter == "mrerp" else _("company.connect.expressLocal") if adapter == "express" else ""
 DIRECTIONS = ("purchase", "sales")
 # Express 不再整批选服务 / 存货：识别后按行追问（`line.items`，11-06 按行选物料，评估 2026-11-06 第 15 节 C7）
 MODE = {"mrerp": "payment"}
@@ -471,7 +476,8 @@ def _state(adapter, connection):
 def _targets():
     connections = _connections()
     options, lines = [], []
-    for adapter, label in TARGETS:
+    for adapter in TARGETS:
+        label = _target_word(adapter)
         ok, reason = _state(adapter, connections.get(adapter))
         if ok:
             options.append((adapter, label))
@@ -494,12 +500,12 @@ def _options(step, payload):
 
 def target_name(payload) -> str:
     """只是目标 ERP 的名字（卡片上账套另起一行，取票上记的）。"""
-    return dict(TARGETS).get(payload.get("target")) or _("intake.target.recognizeOnly")
+    return _target_word(payload.get("target")) or _("intake.target.recognizeOnly")
 
 
 def target_label(payload) -> str:
     """目标 ERP · 账套（识别后导出只有目标）。"""
-    parts = [dict(TARGETS).get(payload.get("target")) or _("intake.target.recognizeOnly")]
+    parts = [_target_word(payload.get("target")) or _("intake.target.recognizeOnly")]
     if payload.get("target") != RECOGNIZE_ONLY and payload.get("account_label"):
         parts.append(payload["account_label"])
     return " · ".join(parts)

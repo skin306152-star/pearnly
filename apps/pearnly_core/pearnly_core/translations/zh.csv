@@ -496,6 +496,7 @@ Linked,已绑定
 Loading advisors…,正在读取顾问名册…
 Loading…,加载中…
 Local Account,本地账号
+Local Express,本地 Express
 Local Session,本地会话
 "Local sample site: not sent to LINE, the raw text is only recorded",本机样例站点：未发往 LINE，仅记录原文
 Locked By,锁定方
@@ -1139,6 +1140,7 @@ common.scan.retry,重试
 common.scan.unsupported,此浏览器无法使用相机。请用 Chrome 或 Safari 打开本页，或手动输入编码。
 common.yes,是
 "companion = pulled outbound by CC Desktop on the local machine, then stored here",companion = 由 CC 桌面版在本机拉取后写入
+company.connect.expressLocal,本地 Express
 connect.action.connect,连接 DMS
 connect.action.connectSave,连接并保存
 connect.action.connecting,连接中…

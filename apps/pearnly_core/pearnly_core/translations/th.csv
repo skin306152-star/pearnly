@@ -496,6 +496,7 @@ Linked,ผูกแล้ว
 Loading advisors…,กำลังโหลดรายชื่อที่ปรึกษา…
 Loading…,กำลังโหลด…
 Local Account,บัญชีในเครื่อง
+Local Express,Express ในเครื่อง
 Local Session,เซสชันในเครื่อง
 "Local sample site: not sent to LINE, the raw text is only recorded",เว็บไซต์ตัวอย่างในเครื่อง: ไม่ได้ส่งไป LINE บันทึกเฉพาะข้อความต้นฉบับ
 Locked By,ผู้ล็อก
@@ -1139,6 +1140,7 @@ common.scan.retry,ลองอีกครั้ง
 common.scan.unsupported,เบราว์เซอร์นี้ใช้กล้องไม่ได้ กรุณาเปิดหน้านี้ใน Chrome หรือ Safari หรือป้อนรหัสด้วยตนเอง
 common.yes,ใช่
 "companion = pulled outbound by CC Desktop on the local machine, then stored here",companion = CC เดสก์ท็อปดึงข้อมูลบนเครื่องแล้วบันทึกที่นี่
+company.connect.expressLocal,Express ในเครื่อง
 connect.action.connect,เชื่อมต่อ DMS
 connect.action.connectSave,เชื่อมต่อและบันทึก
 connect.action.connecting,กำลังเชื่อมต่อ…
