@@ -23,7 +23,7 @@
 	// 「仅识别」（用户 2026-09-26）：识别后导出复核工作簿，不走任何推送，所以不需要连接。
 	const TARGETS = [
 		{adapter: "mrerp", label: "MR.ERP", action: "connect"},
-		{adapter: "express", label: "Express", action: "connect"},
+		{adapter: "express", get label() {return __("company.connect.expressLocal");}, action: "connect"},
 		{adapter: "none", get label() {return __("intake.target.recognizeOnly");}, action: null},
 	];
 	const RECOGNIZE_ONLY = "none";
@@ -115,7 +115,7 @@
 	 * 用本账号登录，桌面端就按账号权限自动连上（服务端 `companion.api.register`，没有 Express 通道时由它建）。
 	 */
 	async function express_dialog({connection, on_done}) {
-		return helper_dialog({connection, adapter: "express", title: `${__("Connect")} Express`, on_done});
+		return helper_dialog({connection, adapter: "express", title: `${__("Connect")} ${__("company.connect.expressLocal")}`, on_done});
 	}
 
 	/**

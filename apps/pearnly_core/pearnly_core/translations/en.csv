@@ -496,6 +496,7 @@ Linked,Linked
 Loading advisors…,Loading advisors…
 Loading…,Loading…
 Local Account,Local Account
+Local Express,Local Express
 Local Session,Local Session
 "Local sample site: not sent to LINE, the raw text is only recorded","Local sample site: not sent to LINE, the raw text is only recorded"
 Locked By,Locked By
@@ -1140,6 +1141,7 @@ common.scan.retry,Try again
 common.scan.unsupported,"This browser cannot use the camera. Open this page in Chrome or Safari, or enter the code."
 common.yes,Yes
 "companion = pulled outbound by CC Desktop on the local machine, then stored here","companion = pulled outbound by CC Desktop on the local machine, then stored here"
+company.connect.expressLocal,Local Express
 connect.action.connect,Connect DMS
 connect.action.connectSave,Connect and save
 connect.action.connecting,Connecting…

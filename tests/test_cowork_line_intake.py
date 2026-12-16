@@ -177,7 +177,7 @@ class LineFlowTest(unittest.TestCase):
         with mock.patch.object(flow, "_connections", return_value={"express": EXPRESS}), \
                 mock.patch.object(flow, "_state", return_value=(True, "")):
             flow.start("U1", "tok")
-            self.tap("Express")
+            self.tap("company.connect.expressLocal")  # 本地 Express（12-16）
             self.search("acme")
             self.assertEqual(self.last()["text"].splitlines()[1:],
                              ["1. 69EXP · 69ACME DATA（Acme）", "2. 68EXP · 68ACME AUDITED（Acme）"])
