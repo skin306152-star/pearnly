@@ -897,7 +897,6 @@
   --cc-settings-close: var(--cc-icon-xs);        /* 设置里的关闭、勾选小图标 14 */
   --cc-settings-section-pt: 32px; /* 现有值·CC 自定：设置分节上 */
   --cc-settings-section-pb: var(--cc-space-4);
-  --cc-settings-value-max: 22rem; /* 现有值·CC 自定：设置值列最宽 */
   --cc-company-picker-share: 0.8; /* 现有值·CC 自定：选择公司弹窗最多占可见高（B4 补登） */
   --cc-run-row-py: 10px;          /* 现有值·CC 自定：定时任务运行记录一行上下（B4 补登） */
   --cc-target-card-py: 10px;      /* 现有值·CC 自定：定时任务表单里目标 ERP 卡片上下（B4 补登） */
@@ -1449,7 +1448,7 @@
   /* 连接页每类一行（用户 12-16）：点开的文件夹行往里缩一个箭头宽；箭头打开时转 90°；年度在文件夹名下换行排开 */
   .cc-settings-row { --cc-settings-indent: calc(var(--cc-icon-sm) + var(--cc-space-12)); }
   [data-state="open"] > .cc-caret { rotate: 90deg; }
-  .cc-caret { transition: rotate var(--cc-dur-fast) ease; }
+  .cc-caret { transition: rotate var(--cc-dur-fast) var(--cc-ease); }
   .cc-settings-years {
     display: flex; flex-wrap: wrap; column-gap: var(--cc-space-12); row-gap: var(--cc-space-4);
     padding-block: var(--cc-space-8); padding-inline-start: calc(3 * (var(--cc-icon-sm) + var(--cc-space-12)));
