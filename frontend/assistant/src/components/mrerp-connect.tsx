@@ -50,7 +50,7 @@ export function mrerpStatus(row: Pick<MrerpConnection, "credential"> | null): st
 
 // map: mrerp-connect@cowork
 /** 设置 → 连接最上面一行「MR.ERP」。 */
-export const MrerpRow: FC = () => {
+export const MrerpRow: FC<{ indent?: boolean }> = ({ indent = false }) => {
   const api = useMrerpApi();
   const [row, setRow] = useState<MrerpConnection | null | undefined>(undefined);
   const [open, setOpen] = useState(false);
@@ -64,9 +64,13 @@ export const MrerpRow: FC = () => {
   return (
     <>
       <div data-marquee-host="" className="cc-settings-row" data-slot="cc-mrerp-row">
-        {/* 与下面本地 / 云端 Express 行的名称对齐（那两行前面是展开箭头与图标，12-16） */}
-        <span aria-hidden className="size-(--cc-icon-sm) shrink-0" />
-        <span aria-hidden className="size-(--cc-icon-sm) shrink-0" />
+        {/* 桌面端「连接」里与下面本地 / 云端 Express 行的名称对齐（那两行前面是展开箭头与图标，12-16）；浏览器里没有那两行，不空 */}
+        {indent && (
+          <>
+            <span aria-hidden className="size-(--cc-icon-sm) shrink-0" />
+            <span aria-hidden className="size-(--cc-icon-sm) shrink-0" />
+          </>
+        )}
         <div className="min-w-0 flex-1">
           <Marquee as="div" className="truncate text-body">MR.ERP</Marquee>
           <Marquee as="div" className="truncate text-muted-foreground text-caption" data-slot="cc-mrerp-status">{mrerpStatus(row)}</Marquee>
