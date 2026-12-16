@@ -468,7 +468,7 @@ export function Connections({ api }: { api: Desktop }) {
   return (
     <>
       {/* 每类一行（用户 12-16）：MR.ERP（产品声明了 connect.mrerp 才出）→ 本地 Express → 云端 Express → 电脑 */}
-      <MrerpRow />
+      <MrerpRow indent />
       <Collapsible open={localOpen} onOpenChange={setOpenLocal}>
         <div data-marquee-host="" className="cc-settings-row" data-slot="cc-local-express-row">
           <CollapsibleTrigger disabled={!roots.length} className="cc-tap flex min-w-0 flex-1 items-center gap-(--cc-space-12) text-start">
@@ -902,7 +902,7 @@ export function PoolComputers({ inDesktop = false }: { inDesktop?: boolean }) {
           <ComputerRow
             key={`${row.adapter}-${row.id ?? row.device}-${i}`}
             row={row}
-            twin={rows.some((other) => other !== row && other.device === row.device)}
+            twin={rows.some((other) => other.device === row.device && (other.id ?? other.device) !== (row.id ?? row.device))}
             busy={!!row.id && busy === row.id}
             onRemove={row.can_remove && row.id ? () => void remove(row) : undefined}
             onLogs={logs.enabled && row.id ? (hours) => void logs.start(row, hours) : undefined}
