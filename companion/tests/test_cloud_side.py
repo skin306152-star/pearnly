@@ -287,21 +287,40 @@ def test_the_session_file_is_deleted_after_reading(tmp_path):
     assert not (root / "ctl" / protocol.SESSION_FILE).exists()
 
 
-def test_without_a_session_it_waits_with_backoff_up_to_fifteen_minutes(tmp_path):
+def test_without_a_tunnel_it_backs_off_up_to_thirty_seconds(tmp_path):
     root = _tunnel(tmp_path)
     slept, rounds = [], {"n": 0}
 
     def find():
         rounds["n"] += 1
-        if rounds["n"] == 14:
+        if rounds["n"] == 9:   # 隧道盘第 9 轮才出现（桥重连），会话已经在了
             _write_session(root, protocol.new_session())
-        return root
+            return root
+        return None
 
     link = cloud_side.connect(lambda: False, find=find, sleep=slept.append)
     assert link is not None and link.root == root
-    # 13 轮等待：1, 2, 4 … 512 秒，之后封顶 900 秒（15 分钟）；每轮按 1 秒一片睡，好随时停
-    assert sum(slept) == sum(min(900, 2 ** k) for k in range(13)) == 1023 + 3 * 900
+    # 8 轮等待：1, 2, 4, 8, 16, 之后封顶 30 秒；每轮按 1 秒一片睡，好随时停（11-28 前封顶 15 分钟）
+    assert sum(slept) == 1 + 2 + 4 + 8 + 16 + 30 * 3
     assert max(slept) <= 1.0
+
+
+def test_with_the_tunnel_but_no_session_it_takes_the_session_as_soon_as_ctl_changes(tmp_path):
+    # 11-28 真机：桥重连后新会话早到了，云端还在退避里睡，3.5 分钟才接上
+    root = _tunnel(tmp_path)
+    watcher = dir_watch.ManualWatcher()
+    opened, slept = [], []
+
+    def factory(path):
+        opened.append(path)
+        if len(opened) == 2:   # 第二轮等的时候桥写来新会话
+            _write_session(root, protocol.new_session())
+            watcher.notify()
+        return watcher
+
+    link = cloud_side.connect(lambda: False, find=lambda: root, sleep=slept.append, watch_factory=factory, most=0.2)
+    assert link is not None
+    assert opened == [root / "ctl", root / "ctl"] and slept == []   # 一直盯着 ctl，没有退避睡
 
 
 def test_waiting_stops_when_asked(tmp_path):
@@ -420,6 +439,32 @@ def test_the_ctl_watch_runs_a_check_on_each_change_and_stops(tmp_path):
         time.sleep(0.01)
     watch.stop()
     assert checks == [link]
+
+
+def test_the_ctl_watch_reopens_its_watcher_after_an_error_instead_of_dying(tmp_path, monkeypatch):
+    # 11-28 真机：桥重启、隧道盘重新映射后旧句柄失效，监视线程抛错退出，此后自升级、卸载都收不到
+    monkeypatch.setattr(cloud_side, "REOPEN_DELAY", 0.01)
+    root = _tunnel(tmp_path)
+    link = cloud_side.CloudLink(root, protocol.new_session())
+
+    class Broken(dir_watch.ManualWatcher):
+        def wait(self, timeout):
+            raise OSError(6, "ReadDirectoryChangesW")
+
+    good = dir_watch.ManualWatcher()
+    made = [Broken(), good]
+    checks = []
+    watch = cloud_side.CtlWatch(link, watch_factory=lambda path: made.pop(0), fallback=30, check=checks.append)
+    watch.start()
+    deadline = time.monotonic() + 3
+    while made and time.monotonic() < deadline:
+        time.sleep(0.01)
+    checks.clear()
+    good.notify()
+    while not checks and time.monotonic() < deadline:
+        time.sleep(0.01)
+    watch.stop()
+    assert made == [] and checks == [link] and not watch._thread.is_alive()
 
 
 # ── 代录凭据 ──────────────────────────────────────────────────────────────────
@@ -587,3 +632,37 @@ def test_pairing_uses_the_root_the_install_script_hands_over_and_falls_back_to_p
     code = cloud_side.run_pair("T", root=str(tmp_path / "bad"), find=lambda: probes.append(1) or None,
                                host_of=lambda r: "h", pair=pair)
     assert code == cloud_side.EXIT_NO_TUNNEL and probes == [1]
+
+
+def test_an_unreachable_tunnel_is_logged_once_without_a_traceback_and_recovery_once(tmp_path, caplog, monkeypatch):
+    # 11-30 真机：桥重启装包的几秒里 \\tsclient\Z\ctl\cred-forget.json 回 PermissionError，云端日志刷了 11 次完整堆栈
+    monkeypatch.setattr(cloud_side, "_unreachable", [""])
+    link = cloud_side.CloudLink(_tunnel(tmp_path), protocol.new_session(), take=lambda r: None)
+    outcome = {"error": PermissionError(13, "denied", r"\\tsclient\Z\ctl\cred-forget.json")}
+
+    def check(got):
+        if outcome["error"] is not None:
+            raise outcome["error"]
+
+    with caplog.at_level("INFO"):
+        for _ in range(11):
+            cloud_side.checked(check, link)
+        outcome["error"] = None
+        cloud_side.checked(check, link)
+        cloud_side.checked(check, link)
+    messages = [r.getMessage() for r in caplog.records]
+    assert messages.count("云端隧道暂时不可达，稍后再看 · 原因=PermissionError/13 文件=cred-forget.json") == 1
+    assert messages.count("云端隧道恢复") == 1
+    assert not any(r.exc_info for r in caplog.records)
+
+
+def test_other_ctl_errors_still_carry_the_traceback(tmp_path, caplog, monkeypatch):
+    monkeypatch.setattr(cloud_side, "_unreachable", [""])
+    link = cloud_side.CloudLink(_tunnel(tmp_path), protocol.new_session(), take=lambda r: None)
+
+    def check(got):
+        raise ValueError("bug")
+
+    with caplog.at_level("INFO"):
+        cloud_side.checked(check, link)
+    assert [r.exc_info is not None for r in caplog.records if "ctl 检查失败" in r.getMessage()] == [True]

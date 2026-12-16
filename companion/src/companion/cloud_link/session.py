@@ -29,7 +29,7 @@ class State(str, Enum):
     CONNECTING = "connecting"    # 正在连接
     CONNECTED = "connected"      # 已连接（已登录）
     RETRY_WAIT = "retry_wait"    # 普通断线，等重连
-    HALTED = "halted"            # 登录失败 / 被挤：停住等人
+    HALTED = "halted"            # 登录失败 / 被挤 / 远端断开：停住等人
 
 
 def retry_delay(attempt: int) -> int:
@@ -42,7 +42,7 @@ def retry_delay(attempt: int) -> int:
 @dataclass(frozen=True)
 class Snapshot:
     state: State
-    halt: Optional[Outcome]          # 停住的原因（LOGIN_FAILED / REPLACED），其余为 None
+    halt: Optional[Outcome]          # 停住的原因（LOGIN_FAILED / REPLACED / REMOTE_ENDED），其余为 None
     last_outcome: Optional[Outcome]  # 最近一次断开的结果
     last_reason: str                 # 最近一次断开的原因名（reasons.reason_name），给日志
     attempt: int                     # 已经连续重连了几次
@@ -158,7 +158,7 @@ class CloudSession:
             raise
 
     def _apply(self, outcome: Outcome, name: str) -> None:
-        if outcome in (Outcome.LOGIN_FAILED, Outcome.REPLACED):
+        if outcome in (Outcome.LOGIN_FAILED, Outcome.REPLACED, Outcome.REMOTE_ENDED):
             self._enter_halt(outcome, name)
         elif outcome is Outcome.USER_CLOSED:
             self._enter_idle(outcome, name)

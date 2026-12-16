@@ -143,6 +143,10 @@ def new_session() -> Session:
 
 
 SESSION_FILE = "session.json"
+# 云端那份 CC 起来时没有会话（自升级、崩溃后重启：会话文件读后即删、只在旧进程内存里）就在 ``ctl`` 放这个空文件请桥换一个新会话；
+# 内容永远是空的，不带任何会话号、密钥或别的东西（桥只看它在不在）
+SESSION_WANTED_FILE = "session-wanted"
+SESSION_WANTED_GAP = 30.0   # 两边都按这个间隔：云端最多这么久放一次，桥最多这么久响应一次
 _KEY_BYTES = 32
 
 

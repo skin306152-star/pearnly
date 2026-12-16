@@ -74,12 +74,12 @@ def h():
     (3, 2, Outcome.USER_CLOSED),
     (3, 11, Outcome.USER_CLOSED),
     (3, 12, Outcome.USER_CLOSED),
-    (3, 0, Outcome.DROPPED),                  # 服务器断开、没有扩展原因：普通断线
-    (3, 3, Outcome.DROPPED),                  # 空闲超时
-    (3, 4, Outcome.DROPPED),
-    (3, 6, Outcome.DROPPED),
-    (3, 266, Outcome.DROPPED),                # 授权类：服务器那边的事，退避重试
-    (3, 4500, Outcome.DROPPED),
+    (3, 0, Outcome.REMOTE_ENDED),             # 服务器断开、没有扩展原因：停住不重连（11-30 宁停不挤）
+    (3, 3, Outcome.DROPPED),                  # 空闲超时：没人在用，照旧重连
+    (3, 4, Outcome.DROPPED),                  # 登录超时：同上
+    (3, 6, Outcome.REMOTE_ENDED),
+    (3, 266, Outcome.REMOTE_ENDED),           # 授权类：服务器那边的事，停住等人
+    (3, 4500, Outcome.REMOTE_ENDED),
     (0, 0, Outcome.DROPPED),
     (264, 0, Outcome.DROPPED),
     (516, 0, Outcome.DROPPED),
@@ -208,7 +208,7 @@ def test_dropped_backoff_series(h):
     h.login()
     expected = [60, 120, 240, 480, 900, 900, 900]
     for i, delay in enumerate(expected):
-        assert h.s.on_disconnected(3, 0) is Outcome.DROPPED
+        assert h.s.on_disconnected(264, 0) is Outcome.DROPPED
         assert h.s.state is State.RETRY_WAIT
         assert h.s.seconds_until_retry() == delay
         h.clock.now += delay - 1
@@ -233,26 +233,26 @@ def test_connect_failures_before_login_keep_backing_off(h):
 def test_backoff_resets_only_after_stable(h):
     h.s.connect()
     h.login()
-    h.s.on_disconnected(3, 0)
+    h.s.on_disconnected(264, 0)
     h.clock.now += 60
     h.s.tick()
     h.login()
     h.clock.now += session.STABLE_SECONDS - 1                # 连上没满 10 分钟就掉：接着退避
-    h.s.on_disconnected(3, 0)
+    h.s.on_disconnected(264, 0)
     assert h.s.seconds_until_retry() == 120
     h.clock.now += 120
     h.s.tick()
     h.login()
     h.clock.now += session.STABLE_SECONDS                    # 稳定满 10 分钟：清零
-    h.s.on_disconnected(3, 0)
+    h.s.on_disconnected(264, 0)
     assert h.s.seconds_until_retry() == 60
 
 
 def test_user_connect_during_retry_wait_connects_now(h):
     h.s.connect()
     h.login()
-    h.s.on_disconnected(3, 0)
-    h.s.on_disconnected(3, 0)                                # 已在等，重复的事件不再加
+    h.s.on_disconnected(264, 0)
+    h.s.on_disconnected(264, 0)                                # 已在等，重复的事件不再加
     assert h.s.snapshot().attempt == 1
     assert h.s.connect() is True and h.opened == 2
     assert h.s.snapshot().attempt == 0
@@ -282,7 +282,7 @@ def test_user_close_no_reconnect(h):
 
 def test_user_close_while_waiting_or_halted(h):
     h.s.connect()
-    h.s.on_disconnected(3, 0)
+    h.s.on_disconnected(264, 0)
     h.s.user_close()
     assert h.s.state is State.IDLE and h.closed == 0         # 控件早已断开，不再调关闭
     h.clock.now += 3600
@@ -364,6 +364,28 @@ def test_apply_settings_properties_and_password_only_in_cleartext():
     assert calls == [(ax, window.NonScriptable(enable_credssp=True, drive="X"))]
     leaked = [k for k, v in ax.props.items() if v == "s3cret!"]
     assert leaked == []
+
+
+def test_apply_settings_sets_the_start_program_only_when_given():
+    """段 ③ a 路径 A：安装连接把安装命令放进 SecuredSettings 的 StartProgram；平常的连接不碰，上一次设过的用空串清掉。"""
+    ax = FakeAx()
+    window.apply_settings(ax, PARAMS, "pw", nonscriptable=lambda a, ns: None)
+    assert not any(name.startswith("SecuredSettings") for name in ax.subs)
+    ax = FakeAx(missing={"SecuredSettings3"})
+    window.apply_settings(ax, PARAMS, "pw", nonscriptable=lambda a, ns: None, start_program="powershell -File x.ps1")
+    assert ax.subs["SecuredSettings2"].props == {"StartProgram": "powershell -File x.ps1", "WorkDir": ""}
+    window.apply_settings(ax, PARAMS, "pw", nonscriptable=lambda a, ns: None, start_program="")
+    assert ax.subs["SecuredSettings2"].props["StartProgram"] == ""
+    ax = FakeAx(missing=set(window.SECURED_SETTINGS))
+    with pytest.raises(window.ControlSettingError, match="SecuredSettings"):
+        window.apply_settings(ax, PARAMS, "pw", nonscriptable=lambda a, ns: None, start_program="p")
+    assert "ClearTextPassword" not in ax.subs["AdvancedSettings9"].props   # 设不进去就不连、不交密码
+
+
+def test_the_start_program_is_used_once_and_cleared_on_the_next_connect():
+    assert window.program_for_connect("powershell -File x.ps1", False) == "powershell -File x.ps1"
+    assert window.program_for_connect(None, True) == ""      # 上一次设过：这次清掉
+    assert window.program_for_connect(None, False) is None   # 平常的连接不碰这一项
 
 
 def test_apply_settings_falls_back_to_older_advanced_settings():
@@ -563,13 +585,23 @@ def test_closing_the_window_disconnects_then_closes_the_host(qt_app, monkeypatch
     assert ("call", "Connect") not in log[log.index(("host-close",)):]
 
 
-def test_window_resize_moves_the_control(qt_app, monkeypatch):
+def test_the_window_fits_the_remote_screen_one_to_one_and_cannot_grow(qt_app, monkeypatch):
+    # 11-28 用户：云端窗口去掉四周灰边、不像画中画，点击准优先（画面一比一、不缩放）
     w, host, _ = _fake_window(monkeypatch)
     w.show()
-    w.resize(900, 700)
+    w.resize(1900, 1200)   # 拉不大：固定大小
     qt_app.processEvents()
-    assert host.sizes and host.sizes[-1][0] >= 900
+    ratio = float(w.devicePixelRatioF() or 1.0)
+    assert (w.width(), w.height()) == window.fitted_size(PARAMS.width, PARAMS.height, ratio)
+    assert w.minimumSize() == w.maximumSize()
+    assert all(size == (PARAMS.width, PARAMS.height) for size in host.sizes)   # 控件始终是远程分辨率本身
     w.close()
+
+
+@pytest.mark.parametrize("ratio,expected", [(1.0, (1280, 800)), (1.5, (854, 534)), (1.25, (1024, 640)),
+                                            (2.0, (640, 400)), (0, (1280, 800))])
+def test_the_logical_size_is_the_remote_resolution_divided_by_the_screen_scale(ratio, expected):
+    assert window.fitted_size(1280, 800, ratio) == expected
 
 
 def test_host_failure_is_window_unavailable(qt_app, monkeypatch):
