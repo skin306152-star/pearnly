@@ -18,7 +18,8 @@ ERP 这一格要先把这家公司的「接 Express」关掉（识别后不去�
 格：① 同一个人同时发 10 张（ERP 途中点第一张卡上的「取消」）：10 条收单、10 个计费参考号各一次、10 张卡、收单按发送序、
 没有「Could not store」、没有 failed 事件、推送 0；② 重投同一事件：不多一条、不多扣；③ 两个人同时各发 10 张：各自同 ①；
 ④（只在有道的源码上）线程死在半路：没回复过的那条推一次「请稍后重试」、回复过的不推，后面排着的由扫描接走、只处理一次；
-⑤（ERP）会话停在等转账凭证，凭证图与【取消】同时到：会话保持已取消、刚存的凭证删掉（第二期 L8）。① 另记跑格期间新增的
+⑤（ERP）会话停在等转账凭证，凭证图与【取消】同时到：会话保持已取消、刚存的凭证删掉（第二期 L8）。⑥（12-16 连点）同一个人
+2.1 / 2.2 秒间隔连点同一个按钮三下只回第一下、隔 20 秒再点照常回，0.8 秒双击另一个按钮只回一次（同 ① 的同时 10 张都收下）。① 另记跑格期间新增的
 「识别完出题撞了、降级直接出卡」错误日志（第二期 L6），应为 0。DMS 身份证 × 手机号（第二期）实验栈上没有 DMS 站点，只有离线单测。
 """
 import json
@@ -615,6 +616,46 @@ def voucher_cancel_cell(lab, line_user):
     return result
 
 
+# 12-16 线上实测：LINE 把事件投到我们要 1.6–1.7 秒。实验栈里事件当场投到，点下时刻按这段往前推，才是线上那样的先后
+LINE_DELIVERY_SECONDS = 1.7
+
+
+def tap_event(lab, line_user, data):
+    tap = {"type": "postback", "mode": "active", "timestamp": int((time.time() - LINE_DELIVERY_SECONDS) * 1000),
+           "webhookEventId": "lanelab-" + secrets.token_hex(8), "replyToken": "rt-" + secrets.token_hex(8),
+           "source": {"type": "user", "userId": line_user}, "postback": {"data": data}}
+    lab.events_sent[tap["webhookEventId"]] = (line_user, "tap")
+    lab.reply_tokens[tap["webhookEventId"]] = tap["replyToken"]
+    return tap
+
+
+def repeat_cell(lab, line_user, data, gaps, expect):
+    """格 6（12-16 连点）：同一个人按 ``gaps``（秒）间隔连点同一个按钮，每下一个 webhook 请求、点下时刻是真实时刻；
+    点下时刻按线上 LINE 投递耗时往前推（:data:`LINE_DELIVERY_SECONDS`）。``expect`` 是每一下该不该回话。另看事件行：没回的那几下记 ignored（repeat），回了的 done。"""
+    from pearnly_core.line_lane import lane
+
+    taps = []
+    for gap in [0] + list(gaps):
+        time.sleep(gap)
+        tap = tap_event(lab, line_user, data)
+        taps.append(tap)
+        lab.deliver([tap])
+    lab.settle()
+    answered = []
+    for tap in taps:
+        answered.append(any(o.get("kind") == "reply" and o.get("token") == tap["replyToken"] for o in lab.rec.out))
+    connect(lab.site)
+    try:
+        rows = [frappe.db.get_value(lane.EVENT, t["webhookEventId"], ["status", "detail"], as_dict=True) or {}
+                for t in taps]
+    finally:
+        frappe.destroy()
+    statuses = [(row.get("status"), row.get("detail") or "") for row in rows]
+    wanted = [("done", "") if yes else ("ignored", "repeat") for yes in expect]
+    return {"data": data, "gaps": gaps, "answered": answered, "rows": statuses,
+            "ok": answered == list(expect) and statuses == wanted}
+
+
 def main(argv):
     results = run(argv)
     print("RESULT " + json.dumps(results, ensure_ascii=False, default=str))
@@ -673,6 +714,11 @@ def run(argv) -> dict:
                                     "ok": all(r["ok"] for r in two.values())}
             if product == "erp":
                 results["voucher_vs_cancel"] = voucher_cancel_cell(lab, users[4])
+            # 格 6（12-16）：连点同一个按钮——2.1 / 2.2 秒内三下只回第一下，隔 20 秒再点照常回；取消 0.8 秒双击只回一次
+            menu = "a=col&s=start" if product == "erp" else "a=work"
+            results["repeat_taps"] = repeat_cell(lab, users[4], menu, [2.1, 2.2, 20], [True, False, False, True])
+            cancel = "a=col&s=cancel&v=lanelab" if product == "erp" else "a=cowork&s=cancel"
+            results["double_cancel"] = repeat_cell(lab, users[4], cancel, [0.8], [True, False])
             # 格 4：线程中断后扫描接走（修前的源码没有道，不跑）
             connect(site)
             try:

@@ -24,6 +24,7 @@ import json
 import logging
 import threading
 import time
+import uuid
 from datetime import timedelta
 from urllib.parse import quote
 
@@ -496,7 +497,9 @@ USAGE_HASH = "pearnly:line:usage"
 USAGE_KINDS = ("reply_ok", "reply_rejected", "reply_failed", "reply_unknown",
                "push_ok", "push_failed", "push_deduped",
                # 按用户的道（line_lane）：排队超时才轮到 / 处理到一半进程没了（都是罕见的真故障）
-               "lane_expired", "lane_interrupted")
+               "lane_expired", "lane_interrupted",
+               # 同一个人连点同一个按钮 / 连发同一句：没等到上一次的回复就又点了，静默丢掉的那几下（`line_lane` 连点一节）
+               "lane_repeat")
 
 
 def _count(kind: str) -> None:
@@ -622,6 +625,9 @@ def start_loading_background(user_id: str, seconds: int = 30):
 # 开始处理时起一个计时，`FEEDBACK_DELAY` 秒内回了话就什么都不发；过了还没回，计时线程发一次
 # loading 请求。发回复 / 推送之前先等这次请求落地，免得三个点出现在回复之后。
 # 交给后台的活（识别）照旧在入队处自己叫 `start_loading`：webhook 返回之后的等待计时管不到。
+# 按钮（富菜单、卡片）也走这个计时，不一到就发（12-16 实验栈实测，LINE 来回按线上反推 0.55 秒）：三个点本身要一个来回才
+# 显示，回复又得等它落地，一到就发时秒回的菜单从 0.58 秒变 1.11 秒、三个点也不比原来的回复早；点菜单慢的那次是当场问 LINE
+# 语言（`user_language` 现在不挡回复）。
 
 FEEDBACK_DELAY = 0.6
 FEEDBACK_SECONDS = 60
@@ -745,34 +751,72 @@ def user_language(user_id: str, default: str | None = None) -> str:
     问 LINE 的 profile（没同意隐私政策的用户不给这个字段），按一小时缓存，免得每个事件都多一次
     外部请求。问不到或不是平台有翻译的语言（如韩文）：已绑定账号的用账号语言（网页个人资料里选的，
     用户 2026-11-08），没绑定的退回 `default`，再没有就用站点系统语言。
+
+    一小时过了不挡回复（12-16：隔一阵再点菜单，处理要多等一次 LINE 来回）：问过的语言另存 30 天，过期时先用它，
+    同时排一个短任务去 LINE 重问（:func:`refresh_language`），下一条就用新的。从没问过的人照旧当场问。
     """
     if not user_id:
         return _fallback_language("", default)
-    key = f"pearnly:line:user-language:{user_id}"
+    key = _LANGUAGE_KEY + user_id
     try:
         cached = frappe.cache.get_value(key)
         if cached:
             return cached if cached in USER_LANGUAGES else _fallback_language(user_id, default)
+        known = frappe.cache.get_value(_LANGUAGE_KNOWN_KEY + user_id)
     except Exception:
-        cached = None
+        known = None
+    if known:
+        _refresh_language_later(user_id)
+        return known if known in USER_LANGUAGES else _fallback_language(user_id, default)
+    language = _ask_language(user_id)
+    if language is None:
+        return _fallback_language(user_id, default)  # 没问到（限流、网络）不记缓存，下一次再问。
+    return language or _fallback_language(user_id, default)
+
+
+_LANGUAGE_KEY = "pearnly:line:user-language:"
+_LANGUAGE_KNOWN_KEY = "pearnly:line:user-language-known:"
+_LANGUAGE_KEEP = 30 * 86400
+
+
+def _ask_language(user_id: str):
+    """问 LINE 这个人手机的语言并记缓存：平台有翻译的回语言码、没有的回 ""，问不到回 None（不记）。"""
     try:
         response = requests.get(f"https://api.line.me/v2/bot/profile/{user_id}",
                                 headers=_headers(), timeout=TIMEOUT)
     except Exception:
-        return _fallback_language(user_id, default)
+        return None
     if response.status_code != 200:
-        return _fallback_language(user_id, default)  # 没问到（限流、网络）不记缓存，下一次再问。
+        return None
     try:
         tag = str(response.json().get("language") or "").strip().lower()
     except ValueError:
-        return _fallback_language(user_id, default)
+        return None
     code = tag.split("-")[0]
     language = code if code in USER_LANGUAGES else ""
     try:
-        frappe.cache.set_value(key, language or "-", expires_in_sec=_LANGUAGE_TTL)
+        frappe.cache.set_value(_LANGUAGE_KEY + user_id, language or "-", expires_in_sec=_LANGUAGE_TTL)
+        frappe.cache.set_value(_LANGUAGE_KNOWN_KEY + user_id, language or "-", expires_in_sec=_LANGUAGE_KEEP)
     except Exception:
         pass
-    return language or _fallback_language(user_id, default)
+    return language
+
+
+def _refresh_language_later(user_id: str) -> None:
+    """排短任务重问语言；一个人同时只排一个。排不上就算了（下一条再排，最坏是当场问）。"""
+    try:
+        from pearnly_core.transaction.queue import enqueue_once
+
+        enqueue_once("pearnly_core.line.refresh_language", queue="short", user_id=user_id,
+                     job_id="pearnly-line-language:" + str(uuid.uuid5(uuid.NAMESPACE_URL, user_id)))
+    except Exception:  # noqa: BLE001
+        logger.warning("[line] 语言重问没排上", exc_info=True)
+
+
+def refresh_language(user_id: str) -> None:
+    """短队列任务：一小时缓存过了，去 LINE 重问这个人手机的语言（:func:`user_language`）。"""
+    if user_id:
+        _ask_language(user_id)
 
 
 def _fallback_language(user_id: str, default: str | None) -> str:

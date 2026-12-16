@@ -242,6 +242,11 @@ class WaitingBubble(unittest.TestCase):
         self.assertTrue(self.run_event(lambda event: line.reply("r", [{"type": "text", "text": "ok"}])))
         self.assertEqual(self.calls, ["message/reply"])
 
+    def test_a_button_answered_at_once_shows_no_bubble_either(self):
+        # 12-16：按钮也走计时，不一到就发（一到就发时秒回的菜单要多等三个点那一个来回）
+        self.assertTrue(self.run_event(lambda event: line.reply("r", [{"type": "text", "text": "ok"}]), kind="postback"))
+        self.assertEqual(self.calls, ["message/reply"])
+
     def test_a_slow_reply_comes_after_the_bubble(self):
         def slow(event):
             time.sleep(0.15)  # 计时已到、三个点请求还在路上
