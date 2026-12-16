@@ -220,3 +220,12 @@ LINE 回执与卡片复用 1.5 的报错 / 状态词条，未发现 LINE 专有�
 
 真机记录 | erp.cc.action.computer-logs | 2026-12-16 | 6ffa02b4d | 无 | 没测到：本批只去掉云端行显示条件，取日志代码未改，不连测试机 | 同批 cc-site-switch 有测试机1 通过记录
 真机记录 | cowork.cc.action.computer-logs | 2026-12-16 | 6ffa02b4d | 无 | 没测到：本批只去掉云端行显示条件，取日志代码未改，不连测试机 | 同批 cc-site-switch 有测试机1 通过记录
+
+### 7.6 A 类进度与补查
+
+- 已做（56a92efed）：共用层词条 `company.connect.expressLocal`（本地 Express / Local Express / Express ในเครื่อง / ローカル Express，主会话定放 pearnly_core）并重建翻译包；
+  ERP「从连接添加」标签、Cowork 录入页目标与「连接本地 Express」弹窗标题、**LINE Cowork 录入选目标**（盘点时漏列，补上：`line/flow.py`，快捷按钮 17 字内）。
+- CC 桌面版 `ph_code` / `profiles_empty`：查实已无代码引用（10-10 起不用配对码），用户看不到 → 归 C，不改、不发版。
+- `targets/choice.py` 的「Express」只是连接没有名称时的兜底叫法，且该文件是纯规则不能用 `_()` → 归 C。
+- 顺带发现（未改，原样保留）：`line/intake.py` 部署前记下的待发件判 `push` 时比的是旧叫法「MR.ERP / Express」而不是目标码，代码码永远不等，等于恒为否；是否本意待核，记作已知问题。
+- 待做：CC「选择公司」与定时任务的标签，复用连接页分支的前端词条 `localExpress`（分支推上来后变基叠上）。
