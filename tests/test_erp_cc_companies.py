@@ -622,6 +622,8 @@ class CompanyApiTests(unittest.TestCase):
         from pearnly_erp_portal.express import companies as express_companies
         retired = []
         desktop_devices = types.SimpleNamespace(retire=lambda name, actor, moment: retired.append((name, actor)) or True)
+        dropped = []
+        desktop_books = importlib.import_module("pearnly_core.cc_desktop.books")
         now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
         table = STATE.db.table(express_companies.DEVICE)
         table["DEAD"] = {"name": "DEAD", "device_label": "OFFICE-PC", "companion_version": "1.12.21",
@@ -632,7 +634,8 @@ class CompanyApiTests(unittest.TestCase):
                           "link_kind": "cloud", "link_via": "OFFICE-PC", "link_host": "CLOUD-HOST"}
         STATE.db.table(express_companies.BOOK)["ob"] = Row(name="ob", device="OLD")
         with mock.patch.object(express_companies, "devices", lambda: ["DEAD", "OLD", "CLOUD"]), \
-                mock.patch.dict(sys.modules, {"pearnly_core.cc_desktop.devices": desktop_devices}):
+                mock.patch.dict(sys.modules, {"pearnly_core.cc_desktop.devices": desktop_devices}), \
+                mock.patch.object(desktop_books, "drop_device", dropped.append, create=True):
             rows = {row["id"]: row for row in cc_companies.computers()}
             self.assertEqual(sorted(rows), ["CLOUD", "OLD"])
             self.assertEqual(rows["CLOUD"]["link"], {"kind": "cloud", "via": "OFFICE-PC", "host": "CLOUD-HOST"})
@@ -647,6 +650,7 @@ class CompanyApiTests(unittest.TestCase):
                 cc_companies.remove_computer("OLD")       # 不能管公司的人不行
             frappe.session.user = "boss@x"
         self.assertEqual(retired, [("OLD", "boss@x")])
+        self.assertEqual(dropped, ["OLD"])   # 退役的电脑报的账套名单一并删（不再出现在对话的账套选择器里）
 
     def test_company_changes_reach_the_people_who_can_see_it(self):
         self.assertEqual(cc_service.viewers("CO-00001"), ["boss@x", "staff@x"])

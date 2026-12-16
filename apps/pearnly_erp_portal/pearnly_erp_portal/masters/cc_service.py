@@ -338,9 +338,11 @@ def computers() -> list:
 
 def remove_computer(device) -> dict:
     """「电脑」组「···」移除一台不在线的电脑（第二阶段评估 4.10）：能管公司的人；在线的不移除（先在那台电脑上断开）。
-    退役 = 令牌作废，它报的账套不再算候选；那台电脑回来要人在它的设置里亲手点「连接」，作为新电脑加入。"""
+    退役 = 令牌作废，它报的账套名单一并删掉（同电脑自己断开 ``devices.leave``：对话的账套选择器按账套表取、不按电脑筛，
+    不删就还会列出、甚至默认到这台已退役电脑的账套）；那台电脑回来要人在它的设置里亲手点「连接」，作为新电脑加入。"""
     from datetime import datetime, timezone
 
+    from pearnly_core.cc_desktop import books as desktop_books
     from pearnly_core.cc_desktop import contracts as desktop_contracts
     from pearnly_core.cc_desktop import devices as desktop_devices
     from pearnly_erp_portal.express import companies as express_companies
@@ -357,6 +359,7 @@ def remove_computer(device) -> dict:
     if desktop_contracts.online(row.last_seen_at, moment):
         frappe.throw(_("Not Permitted"), frappe.PermissionError)
     desktop_devices.retire(name, user, moment)
+    desktop_books.drop_device(name)
     return {"status": "removed", "device": name, "replayed": False}
 
 
