@@ -82,6 +82,18 @@ class Baseline(unittest.TestCase):
         self.assertEqual(verdict.items, {"party": "A", "account": "A", "payment": "A", "vat": "A", "department": "A"})
 
 
+    def test_only_the_void_stamp_stops_an_otherwise_automatic_document(self):
+        """作废章 E1 / E2（12-15 交接：「只因作废章而停」没单独证实）：本来判 A、会自动推的票，只多一个识别认出的作废标记，
+        就转 C、原因只有作废这一条；文字层有作废字样同样只这一条。单张页、多页里一页带标记都一样。"""
+        stamped = auto.classify(_facts(fields=_fields(marked_cancelled=True)))
+        self.assertEqual((stamped.cls, stamped.reasons), ("C", ("void",)))
+        pages = [{"_layer_chain": ["text", "L2"], "fields": _fields()},
+                 {"_layer_chain": ["text", "L2"], "fields": _fields(marked_cancelled=True)}]
+        self.assertEqual(auto.classify(_facts(pages=pages)).reasons, ("void",))
+        self.assertEqual(auto.checks(_facts(fields=_fields(marked_cancelled=True))), ["void"])
+        self.assertEqual(auto.checks(_facts(text=TEXT + " เอกสารยกเลิก")), ["void"])
+
+
 class ItemTiers(unittest.TestCase):
     """第 1 条：来源 × 方向矩阵。"""
 

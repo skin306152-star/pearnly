@@ -2187,6 +2187,22 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.intake.void-stamp"
+title = "Cowork 录入编辑页：盖作废章的票（识别给了 marked_cancelled）照常打开、改一格、提交推出去；页面不加作废字样，作废标记原样留在存档里（12-15 作废章 E1 / E2 网页复核）"
+module = "scripts/flows/cowork_intake_void_stamp.py"
+product = "cowork"
+start = "/desk/pearnly-intake"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/intake-upload.js",
+  "apps/pearnly_cowork/pearnly_cowork/ocr/pages.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/express/automation.py",
+  "apps/pearnly_cowork/pearnly_cowork/history/storage.py",
+]
+
+[[flow]]
 id = "cowork.intake.submit-withdrawn-party"
 title = "Cowork 录入编辑页重推上线迁移撤回的同税号多档推送（排队中 / 已准备）：弹「供应商编号」不预选，选了推出、新记录带人选的码；关掉弹窗不推（12-14 迁移撤回网页真点）"
 module = "scripts/flows/cowork_intake_submit_withdrawn_party.py"
