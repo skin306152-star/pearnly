@@ -84,7 +84,9 @@ class CcPage(unittest.TestCase):
     def test_only_one_entry_settings_connections(self):
         # 设置 → 连接最上面一行（桌面版「此电脑 → 连接」与浏览器的「连接」）；定时任务不再有自己的 MR.ERP 弹窗
         settings = SETTINGS.read_text(encoding="utf-8")
-        self.assertEqual(settings.count("<MrerpRow />"), 2)
+        # 桌面版那一行带对齐空位（indent，连接页每类一行 12-16），浏览器那一行不带
+        self.assertEqual(settings.count("<MrerpRow indent />"), 1)
+        self.assertEqual(settings.count("<MrerpRow />"), 1)
         self.assertIn("<MrerpRow />\n      <PoolComputers />", settings)
         self.assertIn('const wanted = new URL(location.href).searchParams.get("settings");', settings)
         tasks = TASKS.read_text(encoding="utf-8")
