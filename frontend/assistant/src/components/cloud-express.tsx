@@ -175,6 +175,8 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
       <CollapsibleContent>
       {shown.map((path) => (
           <div data-marquee-host="" key={path} className="cc-settings-row ps-(--cc-settings-indent) text-body" data-slot="cc-cloud-express-place">
+            {/* 与本地那几行的文件夹图标同一列（那边前面有年度的展开箭头） */}
+            <Caret hidden />
             <FolderIcon className="size-(--cc-icon-sm) shrink-0 text-muted-foreground" />
             <Marquee className="min-w-0 flex-1 truncate" title={path}>
               {path}

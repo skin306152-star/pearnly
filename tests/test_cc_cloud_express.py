@@ -278,6 +278,12 @@ class OpenEverywhere(unittest.TestCase):
         connect = read(ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/company-connect.js")
         self.assertIn('const TABS = ["mrerp", "express", "express_cloud"];', connect)
 
+    def test_cloud_folder_rows_line_up_with_the_local_ones(self):
+        """12-16：云端行点开后的文件夹行与本地文件夹行同一列（本地那几行前面有年度的展开箭头，这里占一个隐藏的）。"""
+        row = read(SPA / "components/cloud-express.tsx")
+        place = row[row.index('data-slot="cc-cloud-express-place"'):]
+        self.assertLess(place.index("<Caret hidden />"), place.index("<FolderIcon"))
+
 
 if __name__ == "__main__":
     unittest.main()
