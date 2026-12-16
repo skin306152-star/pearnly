@@ -120,6 +120,9 @@ def test_a_server_that_flaps_between_two_members_still_gives_one_answer(net):
 
 def test_pairing_on_network_roots_drops_only_the_missing_folder(tmp_path, monkeypatch, roots, net):  # noqa: F811
     store, _ids = _store(tmp_path, roots, ("exp_endpoint-1_secret", LIVE, [LIVE, GONE, NOSHARE, DOWN, SLOW]))
+    # 新成员照抄的是「Express 位置」里的数据根（express_machine.machine_roots，12-16）：这几台服务器都在位置里
+    store.set_places([r"\\acc\ACC", r"\\acc\OLD", r"\\down\ACC", r"\\slow\ACC"])
+    store = _load(store.path)
     seen = _fake_pairing(monkeypatch, roots)
 
     assert _settings(store).pair("exp_endpoint-2_secret@testcowork.pearnly.com", "zh")["ok"] is True
