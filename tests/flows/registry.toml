@@ -3206,6 +3206,24 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.cc.guide.operator-several-purchase"
+title = "Cowork 版 CC 代录采购整卡（同税号两个供应商档、两张票）：第一题「供应商编号」两个档都在、不预选；选第二个档后其余题点完、两张都交进代录；答案逐张记在每张票自己的键上、不进账套记忆（12-14 同税号多档采购方向）"
+module = "scripts/flows/cowork_cc_guide_operator_several_purchase.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guide_documents.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/precheck_source.py",
+  "apps/pearnly_core/pearnly_core/express_rules/push/choices.py",
+  "apps/pearnly_core/pearnly_core/write_precheck/preselect.py",
+  "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
+  "frontend/assistant/src/components/tool-uis/guide-inputs.tsx",
+]
+
+[[flow]]
 id = "cowork.cc.guide.operator-purchase"
 title = "Cowork 版 CC 代录采购引导真页面：题卡逐题点 → 复核卡 → 确定 → 结果卡交进代录；运行 done、同意来自页面、一份写入计划、票进代录任务一次（实验栈没有识别，单据由 run.start(doc_ids) 交进来）"
 module = "scripts/flows/cowork_cc_guide_operator_purchase.py"
