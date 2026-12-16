@@ -4,6 +4,7 @@
 - 只启动配置里的服务器版 Express 程序（``express_exe``，与直写同一组授权）；
 - 登录：配方里的登录窗口样子核过（``login.verified``）才自动填；没核过、或这台电脑还没授权登录 → 必须人工
   （login_missing，请人先在 CC 里授权登录 / 自己打开 Express）；自动登录只试一次，失败就停（login_failed，防锁账号）；
+- 程序：配置里的程序文件不在时按 ``program.find_program`` 重找一次，找不到 → program_missing（整批停，不是登录问题）；
 - 公司核对：Express 开着这本账套时独占着它的 ISRUN（``account_lock.is_account_busy``，和直写判断「Express 开着账套」同一条），
   再加上 Express 窗口文字里能找到公司名就更稳；对不上整批停（company_mismatch），不在别的公司里录；
 - 退出：给主窗口发 WM_CLOSE（试点收尾实测正常退出），等窗口没了。
@@ -20,7 +21,20 @@ from typing import Callable, Dict, Iterable, Optional, Tuple
 
 from . import credentials
 from .engine import NeedHuman
+from .program import has_registry as _has_registry
 from .recipe import Recipe
+
+
+def _terminate(pid: int) -> bool:
+    from .program import terminate_express
+
+    return terminate_express(pid)
+
+
+def _alive(pid: int) -> bool:
+    from .host import express_alive
+
+    return express_alive(pid)
 
 
 def _busy(account_dir) -> bool:
@@ -90,7 +104,9 @@ class Session:
                  registry: Optional[Callable[[], Tuple[int, str]]] = None,
                  on_claim: Callable[[int], None] = lambda _pid: None, on_gone: Callable[[int], None] = lambda _pid: None,
                  share: Optional[Callable[[str], str]] = None, own_pids: Callable[[], Iterable[int]] = lambda: (),
-                 uid: Optional[Callable[[str], str]] = None, ensure_login: Optional[Callable[[], object]] = None):
+                 uid: Optional[Callable[[str], str]] = None, ensure_login: Optional[Callable[[], object]] = None,
+                 relocate: Optional[Callable[[], str]] = None, express_root: str = "",
+                 terminate: Optional[Callable[[int], bool]] = None, alive: Optional[Callable[[int], bool]] = None):
         self.desk, self.recipe = desk, recipe
         self.share = share or _share_path
         self._uids: Dict[str, str] = {}
@@ -112,10 +128,28 @@ class Session:
         self.own_pids = own_pids
         # 云端模式：本机凭据管理器里没有 Express 登录时先经隧道向桥要（cloud_link.cloud_side.ensure_express_login）；本地为 None
         self.ensure_login = ensure_login
+        # 程序文件不在了（装到别处、云端推断的路径不对）时重找一次（``host.express_program``：同一套查找，找到写回成员配置）
+        self.relocate = relocate
+        # 这张单的数据根（年度文件夹）：公司登记表先看程序所在文件夹，那里没有再看这里（云端程序不在数据目录里）
+        self.express_root = express_root
+        # 本批的工作日期（公历 ISO，批次在开 Express 前给）：Express 默认填本机今天，不在这本账套期间里会弹 Message#.70 / #.71，
+        # 这时按掉提示、把工作日期改成这一天再确定（12-01 云端旧年度账套）。没给就不改
+        self.work_day = ""
+        # CC 自己起的 Express 始终没出认得出的窗口（启动失败、收尾时窗口没了进程还在）：结束这个进程，不留残留（12-01 云端留下两个）
+        self.terminate = terminate or _terminate
+        self.alive = alive or _alive
 
-    @staticmethod
-    def _launch(exe: str) -> int:
-        return subprocess.Popen([exe], cwd=os.path.dirname(exe)).pid  # noqa: S603 — 只启动配置里的 Express 程序
+    def _launch(self, exe: str) -> int:
+        return subprocess.Popen([exe], cwd=self.workdir(exe)).pid  # noqa: S603 — 只启动配置里的 Express 程序
+
+    def workdir(self, exe: str) -> str:
+        """启动 Express 的「起始位置」：程序所在文件夹（本地服务器版程序就在年度文件夹里，原来的取法）；程序文件夹里没有公司登记表、
+        这张单的数据根里有时用数据根（云端程序装在别处，12-01；与快捷方式「起始位置」指向数据目录的装法一致）。"""
+        home = os.path.dirname(exe)
+        root = str(self.express_root or "")
+        if root and not _has_registry(home) and _has_registry(root):
+            return root
+        return home
 
     def _windows(self):
         if self.pid is None and hasattr(self.desk, "instances"):
@@ -221,9 +255,13 @@ class Session:
         """把 Express 开到这家公司的这本账套：没开就启动；停在登录窗就自动登录（本人授权过才行）；停在公司列表就选这家
         （配方核过才行，没核过请人选）；工作日期框按「ตกลง」；最后核对公司。开着别的公司 → company_mismatch（不碰）。"""
         self._bind_existing()
+        pressed = ""
+        filled = ""  # 改过的工作日期（只改一次；改过仍弹「不在期间」就停）
+        refused_seen = False
         waited = 0  # 按等过的秒数算时限（测试里 sleep 是假的）；每一步本身的等待在各自方法里
         while waited < OPEN_SECONDS:
             stage = self.stage()
+            said = self._period_refused() if stage == "work_date" else ""
             if stage == "main":
                 if self.company_ok():
                     self.attached = True
@@ -245,13 +283,62 @@ class Session:
                 self._login(self.recipe.login)
             elif stage == "company":
                 self._pick_company()
+            elif stage == "work_date" and said:
+                # Express 说工作日期不在这本账套期间里（Message#.70 / #.71）：改过一次还弹 → 停下，带提示原文
+                if filled:
+                    raise NeedHuman("period_outside", f"work date {filled}: {said}"[:600])
+                self.desk.act([{"do": "dialog_button", "text": "ตกลง"}], windows=False)  # 按掉提示，回到工作日期框
+                refused_seen = True
+                self.sleep(1)
+            elif stage == "work_date" and refused_seen and not filled:
+                # 按本批单据日期改工作日期（框里现值什么格式、什么历法就照着写），再按确定
+                if not self.work_day:
+                    raise NeedHuman("period_outside", "work date: no document date")
+                reply = self.desk.act([{"do": "work_date_fill", "label": (self.recipe.data.get("session") or {}).get(
+                    "work_date", "วันที่ทำการ"), "day": self.work_day, "button": "ตกลง"}], windows=False)
+                result = (reply.get("results") or [{}])[0] if isinstance(reply, dict) else {}
+                if result.get("ok", True):
+                    filled = str(result.get("filled") or self.work_day)
+                else:
+                    # 填不进去（例如刚按掉提示、工作日期框还没恢复可用）：下一轮再试，时限用完时连同原因一起报
+                    pressed = "fill: " + str(result.get("error") or "")[:120]
+                self.sleep(2)
             elif stage == "work_date":
                 # 进公司后 Express 问工作日期（默认今天）：按「ตกลง」（10-26 实机）
-                self.desk.act([{"do": "dialog_button", "text": "ตกลง"}], windows=False)
+                reply = self.desk.act([{"do": "dialog_button", "text": "ตกลง"}], windows=False)
+                result = (reply.get("results") or [{}])[0] if isinstance(reply, dict) else {}
+                if not result.get("ok", True):
+                    pressed = str(result.get("error") or "")[:120]  # 按不下去（例如按钮字不同）：记下，停下时一起报
                 self.sleep(2)
             waited += 2
-        # 一直没走到这家公司的主窗口（卡在某一步）：如实报认不出的画面，不说成「开着别的公司」
-        raise NeedHuman("unknown_screen", f"{self.stage()}: {self.seen_text()}"[:300])
+        # 一直没走到这家公司的主窗口（卡在某一步）：如实报认不出的画面，不说成「开着别的公司」；
+        # 带上当时弹窗的标题、文字与按钮（12-01 云端停在工作日期一步，日志里看不出是哪个框）
+        stage = self.stage()
+        said = self.dialog_text() if stage != "login" else ""  # 登录窗不记（有用户名格）
+        detail = " | ".join(part for part in (f"{stage}: {self.seen_text()}", said,
+                                              f"press: {pressed}" if pressed else "") if part)
+        raise NeedHuman("unknown_screen", detail[:600])
+
+    def _period_refused(self) -> str:
+        """Express 弹着「工作日期不在期间」的提示框（配方 ``session.work_date_refused`` 的标题）时回它的字，没有回空。"""
+        titles = (self.recipe.data.get("session") or {}).get("work_date_refused") or []
+        for w in self._windows():
+            title = str(w.get("title", ""))
+            if any(title.startswith(t) for t in titles):
+                return " / ".join([title] + [t for t in w.get("texts", []) if t not in w.get("buttons", [])])[:400] or title
+        return ""
+
+    def dialog_text(self) -> str:
+        """本批这个 Express 当前弹窗（非主窗口）的标题、控件字与按钮，给停下时的说明用。只读窗口清单里已有的字。"""
+        parts = []
+        for w in self._windows():
+            if not (w.get("owned") or w.get("cls") == "#32770"):
+                continue
+            texts = [t for t in w.get("texts", []) if t not in w.get("buttons", [])]
+            parts.append(" / ".join(x for x in [w.get("title", ""), " ".join(texts)[:240],
+                                                ("[" + ", ".join(w.get("buttons", [])) + "]") if w.get("buttons") else ""]
+                                   if x))
+        return " || ".join(parts)
 
     def _starting(self) -> bool:
         """Express 还在启动：主框架是空的（没有状态栏、没有任何控件字；登录窗弹没弹都算）。开着某家公司时状态栏一定有字。"""
@@ -271,13 +358,31 @@ class Session:
         if not login.get("verified") or not credentials.exists(self.credential_target):
             raise NeedHuman("login_missing", "auto login not set up")
         if not (self.express_exe and Path(self.express_exe).is_file()):
-            raise NeedHuman("login_missing", "Express program not found")
+            found = self.relocate() if self.relocate is not None else ""
+            if not found:
+                raise NeedHuman("program_missing", "Express program not found")
+            self.express_exe = found
+            if hasattr(self.desk, "express_exe"):
+                self.desk.express_exe = found
         pid = self.launch(self.express_exe)
         self.opened_by_us = True
         if pid and hasattr(self.desk, "bind"):
             self._claim(pid)  # 这个会话自己开的 Express：只认它
         if not self._wait(lambda: self.stage() != "none", 60):
+            self._discard_started(pid)
             raise NeedHuman("login_failed", "Express did not start")
+
+    def _discard_started(self, pid: Optional[int]) -> None:
+        """CC 刚起的 Express 一直没出认得出的窗口（什么都没录）：结束这个进程、删本机记录、松开绑定。只动 CC 自己起的这一个。"""
+        if pid:
+            try:
+                self.terminate(int(pid))
+            except Exception:  # noqa: BLE001 — 结束不了也照样报原因；CC 重启后按本机记录再收拾
+                pass
+            if not self.alive(int(pid)):
+                self.on_gone(int(pid))
+        self.opened_by_us = False
+        self.release()
 
     def _pick_company(self) -> None:
         """公司列表里选这家（配方 ``session.company_pick``，主会话 10-27 定、10-30 改）：按账套路径在登记表里定的行号移过去
@@ -300,7 +405,10 @@ class Session:
         登记表在 Express 程序所在的年度文件夹（同 CC 选账套时读的那一份）；读不到、没登记回 (0, "")。"""
         from ..account_probe import probe_account_sets
 
-        root = str(Path(self.express_exe).parent) if self.express_exe else ""
+        # 公司列表是程序所在年度文件夹的那份登记表（本地服务器版 Express，原来的取法）：那里有登记表就只读它，没登记这本账套就请人选
+        # （不拿别处登记表的行号去点这个列表）。程序文件夹里没有登记表（云端程序装在别处，12-01）才读这张单的数据根
+        home = str(Path(self.express_exe).parent) if self.express_exe else ""
+        root = home if home and _has_registry(home) else (self.express_root or home)
         try:
             sets = probe_account_sets(root, include_details=False) if root else []
         except Exception:  # noqa: BLE001 — 读不到登记表：请人选
@@ -361,6 +469,15 @@ class Session:
     def close(self) -> None:
         """正常退出 Express，释放授权名额。只退核对过公司、由批次接管或启动的那个；公司对不上时那是别人在用的，不碰。"""
         if self.leave_open or not (self.attached or self.opened_by_us) or self._main() is None:
+            if (not self.leave_open and self.opened_by_us and not self.attached and self.pid is not None
+                    and not self._windows()):
+                # CC 自己起的 Express 从没进过公司、也没有任何认得出的窗口：等它自己退 5 秒，还在就结束（没录东西）。
+                # 进过公司的一律不结束（主窗关了、提示框还在时结束会把单断在半截）
+                pid = self.pid
+                if not self._wait(lambda: not self.alive(pid), 5):
+                    self._discard_started(pid)
+                    return
+                self.on_gone(pid)
             self.release()
             return
         self.desk.act([{"do": "close_express"}], windows=False)
