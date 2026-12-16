@@ -178,6 +178,41 @@ class Collect(Precheck):
         self.assertEqual(sorted(row["code"] for row in party["options"] if row["code"] != C.NEW), ["B004", "B007"])
         self.assertIn(C.NEW, [row["code"] for row in party["options"]])
 
+    def _several_answer_lands_on_this_document(self, direction):
+        """同税号几个档（12-14 每批必选、不记忆）：人选的那一档记在这张单自己的键（``record_subject``，``|doc:``）上，
+        公司那条通用的对方键不记；同一张单再判照用这个答案、不再问，换一张同税号的单照样要问。两个方向同一套。"""
+        key, = self.computer([base.book()])
+        rows = [{"code": "B004", "name": "BANGCHAK", "tax_id": base.SUPPLIER, "branch": "00000"},
+                {"code": "B007", "name": "BANGCHAK สาขา 7", "tax_id": base.SUPPLIER, "branch": "00007"}]
+        self.masters(key, **({"customers": rows} if direction == "sales" else {"suppliers": rows}))
+        party = {"code": "", "name": "BANGCHAK", "tax_id": base.SUPPLIER, "branch": "00007"}
+        doctype = self.push.SALES if direction == "sales" else self.push.PURCHASE
+        body = base.doc(direction=direction, party=party)
+        other = base.doc(direction=direction, party=party, number="IV-890",
+                         ref="PUR-2026-00013@20261023101010000000")
+        collect = lambda doc, given=None: self.precheck.collect(doctype, "CO-1", lambda: copy.deepcopy(doc), given)
+        item, = [entry for entry in collect(body)["items"] if entry["kind"] == "party"]
+        self.assertTrue(item.get("record_subject"))
+        self.assertNotEqual(item["record_subject"], item["subject"])
+        self.assertTrue(item["record_subject"].startswith(direction + "|"))
+        answer = [{"kind": "party", "subject": item["subject"], "value": "B007", "label": "BANGCHAK สาขา 7"}]
+        pruning = mock.patch.object(choices, "_prune_per_document", lambda *a: None)  # 按天清旧单答案（替身库没有日期函数）：这里只测记在哪个键上
+        pruning.start()
+        self.addCleanup(pruning.stop)
+        self.assertEqual(self.precheck.save("CO-1", collect(body, self.precheck.given_of(answer)), answer), 1)
+        party_memory = choices.remembered("CO-1").get("party", {})
+        self.assertEqual(party_memory, {item["record_subject"]: "B007"})  # 只这张单自己的键，不进公司记忆
+        self.assertNotIn(item["subject"], party_memory)
+        self.assertEqual([entry for entry in collect(body)["items"] if entry["kind"] == "party"], [])  # 这张不再问
+        again, = [entry for entry in collect(other)["items"] if entry["kind"] == "party"]  # 同税号的另一张照样要问
+        self.assertEqual(again["value"], "")
+
+    def test_sales_several_customers_answer_lands_on_this_document(self):
+        self._several_answer_lands_on_this_document("sales")
+
+    def test_purchase_several_suppliers_answer_lands_on_this_document(self):
+        self._several_answer_lands_on_this_document("purchase")
+
     def test_a_big_list_gives_only_the_recommended_option_and_a_search_kind(self):
         key, = self.computer([base.book()])
         products = [{"code": f"P{index:03d}", "name": f"สินค้า {index}", "kind": "stock"} for index in range(40)]
