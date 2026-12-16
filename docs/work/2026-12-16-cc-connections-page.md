@@ -27,7 +27,7 @@
 ## 文案（check-copy --report）
 
 新增 1 条：`assistant·MESSAGES.localExpress`「本地 Express / Local Express / Express ในเครื่อง / ローカル Express」（用户 12-16 审定第二版效果图）。
-删掉的显示（不是改词条）：站点行下的「Express」/「MR.ERP · Express」小字、「Express 数据文件夹」那一行（词条 `st.expressFolder` 仍在、别处未用到时随后清理）。
+删掉的显示（不是改词条）：站点行下的「Express」/「MR.ERP · Express」小字、「Express 数据文件夹」那一行（词条 `st.expressFolder` 现在没有页面用，留在表里不删）。
 
 ## 同类核对
 
