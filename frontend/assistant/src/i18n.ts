@@ -609,8 +609,13 @@ const SETTINGS = {
     mrerpAuthorized: (detail: string) => `Authorized: ${detail}`, mrerpNotAuthorized: "Not authorized",
     username: "Username", password: "Password", mrerpAuthorizeFailed: "Authorization failed", // 界面标签，不是密钥 scan: fake
     cloudExpress: "Cloud Express", address: "Address", account: "Account",
+    cloudStep: { preparing: "Preparing install files", installing: "Installing", pairing: "Pairing", finding: "Finding account sets", provider: "Requires provider action", logoff: "Sign out of the cloud session first" },
     installCommand: "Cloud install command", expired: "Expired", regenerate: "Regenerate",
     cloudPackageFailed: "Could not prepare the cloud install files",
+    ledgerCount: (n: number) => (n === 1 ? "1 account set" : `${n} account sets`),
+    through: (name: string) => `via ${name}`, relogin: "Sign in again", reconnect: "Reconnect", reconnectConfirm: "The other sign-in will be disconnected", remoteLink: "Remote connection", path: "Path",
+    expressNotFound: "Express not found", pathNotUsable: "Path not available",
+    loginReason: { password: "Incorrect username or password", password_change: "Password expired", account: "Account unavailable" }, // scan: fake
   },
   zh: {
     settings: "设置", general: "常规", thisComputer: "此电脑", connections: "连接", system: "系统",
@@ -644,8 +649,13 @@ const SETTINGS = {
     mrerpAuthorized: (detail: string) => `已授权：${detail}`, mrerpNotAuthorized: "未授权",
     username: "用户名", password: "密码", mrerpAuthorizeFailed: "授权失败",
     cloudExpress: "云端 Express", address: "地址", account: "账号",
+    cloudStep: { preparing: "准备安装文件", installing: "安装中", pairing: "配对中", finding: "查找账套", provider: "需服务商处理", logoff: "需先注销云端登录" },
     installCommand: "云端安装命令", expired: "已过期", regenerate: "重新生成",
     cloudPackageFailed: "无法准备云端安装文件",
+    ledgerCount: (n: number) => `${n} 个账套`,
+    through: (name: string) => `经 ${name}`, relogin: "重新登录", reconnect: "重新连接", reconnectConfirm: "别处的登录将断开", remoteLink: "远程连接", path: "路径",
+    expressNotFound: "未找到 Express", pathNotUsable: "路径不可用",
+    loginReason: { password: "用户名或密码不正确", password_change: "密码已过期", account: "账号不可用" }, // scan: fake
   },
   th: {
     settings: "การตั้งค่า", general: "ทั่วไป", thisComputer: "คอมพิวเตอร์เครื่องนี้", connections: "การเชื่อมต่อ", system: "ระบบ",
@@ -679,8 +689,13 @@ const SETTINGS = {
     mrerpAuthorized: (detail: string) => `อนุญาตแล้ว: ${detail}`, mrerpNotAuthorized: "ยังไม่ได้อนุญาต",
     username: "ชื่อผู้ใช้", password: "รหัสผ่าน", mrerpAuthorizeFailed: "อนุญาตไม่สำเร็จ", // 界面标签，不是密钥 scan: fake
     cloudExpress: "Express บนคลาวด์", address: "ที่อยู่", account: "บัญชี",
+    cloudStep: { preparing: "กำลังเตรียมไฟล์ติดตั้ง", installing: "กำลังติดตั้ง", pairing: "กำลังจับคู่", finding: "กำลังค้นหาชุดบัญชี", provider: "ต้องให้ผู้ให้บริการดำเนินการ", logoff: "ออกจากระบบคลาวด์ก่อน" },
     installCommand: "คำสั่งติดตั้งบนคลาวด์", expired: "หมดอายุแล้ว", regenerate: "สร้างใหม่",
     cloudPackageFailed: "เตรียมไฟล์ติดตั้งบนคลาวด์ไม่สำเร็จ",
+    ledgerCount: (n: number) => `${n} ชุดบัญชี`,
+    through: (name: string) => `ผ่าน ${name}`, relogin: "เข้าสู่ระบบอีกครั้ง", reconnect: "เชื่อมต่อใหม่", reconnectConfirm: "การเข้าสู่ระบบที่อื่นจะถูกตัดการเชื่อมต่อ", remoteLink: "การเชื่อมต่อระยะไกล", path: "พาธ",
+    expressNotFound: "ไม่พบ Express", pathNotUsable: "ใช้พาธนี้ไม่ได้",
+    loginReason: { password: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง", password_change: "รหัสผ่านหมดอายุ", account: "บัญชีใช้งานไม่ได้" }, // scan: fake
   },
   ja: {
     settings: "設定", general: "一般", thisComputer: "このパソコン", connections: "接続", system: "システム",
@@ -714,8 +729,13 @@ const SETTINGS = {
     mrerpAuthorized: (detail: string) => `許可済み：${detail}`, mrerpNotAuthorized: "未許可",
     username: "ユーザー名", password: "パスワード", mrerpAuthorizeFailed: "許可できませんでした",
     cloudExpress: "クラウド Express", address: "アドレス", account: "アカウント",
+    cloudStep: { preparing: "インストールファイルを準備中", installing: "インストール中", pairing: "ペアリング中", finding: "会計データを検索中", provider: "プロバイダーの対応が必要", logoff: "クラウドからサインアウトしてください" },
     installCommand: "クラウドのインストールコマンド", expired: "期限切れ", regenerate: "再生成",
     cloudPackageFailed: "クラウドのインストールファイルを準備できませんでした",
+    ledgerCount: (n: number) => `${n} 件の会計データ`,
+    through: (name: string) => `${name} 経由`, relogin: "再サインイン", reconnect: "再接続", reconnectConfirm: "別の場所のサインインは切断されます", remoteLink: "リモート接続", path: "パス",
+    expressNotFound: "Express が見つかりません", pathNotUsable: "このパスは使用できません",
+    loginReason: { password: "ユーザー名またはパスワードが正しくありません", password_change: "パスワードの期限切れ", account: "アカウントは使用できません" }, // scan: fake
   },
 };
 
@@ -1217,7 +1237,7 @@ const OPERATOR = {
     reason: {
       party_missing: "Party not in Express", item_missing: "Item not in Express", department_missing: "Department not in Express", tax_setting_mismatch: "Party VAT setting differs from the invoice",
       period_locked: "Period closed", period_outside: "Date outside the account set period", negative_stock: "Not enough stock",
-      login_failed: "Express sign-in failed", login_missing: "Express sign-in not set", license: "Express license limit reached",
+      login_failed: "Express sign-in failed", login_missing: "Express sign-in not set", program_missing: "Express program not found", license: "Express license limit reached",
       company_mismatch: "Company does not match the task", company_pick: "Choose the company in Express",
       account_in_use: "Account signed in elsewhere", account_set_unavailable: "Account set unavailable",
       recipe_mismatch: "Document type not supported yet", unsupported: "Document type not supported yet",
@@ -1296,7 +1316,7 @@ const OPERATOR = {
     reason: {
       party_missing: "Express 中没有此对方", item_missing: "Express 中没有此物料", department_missing: "Express 中没有此部门", tax_setting_mismatch: "对方税务设置与票面不符",
       period_locked: "期间已关账", period_outside: "日期不在账套期间内", negative_stock: "库存不够",
-      login_failed: "Express 登录失败", login_missing: "Express 登录未设置", license: "Express 授权名额已满",
+      login_failed: "Express 登录失败", login_missing: "Express 登录未设置", program_missing: "未找到 Express 程序", license: "Express 授权名额已满",
       company_mismatch: "公司与任务不符", company_pick: "请在 Express 中选择公司",
       account_in_use: "账号已在别处登录", account_set_unavailable: "账套无法打开",
       recipe_mismatch: "此类单据暂不支持", unsupported: "此类单据暂不支持",
@@ -1375,7 +1395,7 @@ const OPERATOR = {
     reason: {
       party_missing: "ไม่มีคู่ค้านี้ใน Express", item_missing: "ไม่มีสินค้านี้ใน Express", department_missing: "ไม่มีแผนกนี้ใน Express", tax_setting_mismatch: "การตั้งค่าภาษีของคู่ค้าไม่ตรงกับใบกำกับ",
       period_locked: "งวดปิดบัญชีแล้ว", period_outside: "วันที่อยู่นอกงวดของชุดบัญชี", negative_stock: "สต็อกไม่พอ",
-      login_failed: "เข้าสู่ระบบ Express ไม่สำเร็จ", login_missing: "ยังไม่ได้ตั้งค่าการเข้าสู่ระบบ Express", license: "สิทธิ์ใช้งาน Express เต็ม",
+      login_failed: "เข้าสู่ระบบ Express ไม่สำเร็จ", login_missing: "ยังไม่ได้ตั้งค่าการเข้าสู่ระบบ Express", program_missing: "ไม่พบโปรแกรม Express", license: "สิทธิ์ใช้งาน Express เต็ม",
       company_mismatch: "บริษัทไม่ตรงกับงาน", company_pick: "เลือกบริษัทใน Express",
       account_in_use: "บัญชีเข้าสู่ระบบที่อื่นอยู่", account_set_unavailable: "เปิดชุดบัญชีไม่ได้",
       recipe_mismatch: "ยังไม่รองรับเอกสารประเภทนี้", unsupported: "ยังไม่รองรับเอกสารประเภทนี้",
@@ -1454,7 +1474,7 @@ const OPERATOR = {
     reason: {
       party_missing: "Express にこの取引先がありません", item_missing: "Express にこの品目がありません", department_missing: "Express にこの部門がありません", tax_setting_mismatch: "取引先の税設定が請求書と一致しません",
       period_locked: "期間は締め済みです", period_outside: "日付が会計データの期間外です", negative_stock: "在庫が足りません",
-      login_failed: "Express にログインできません", login_missing: "Express ログインが未設定です", license: "Express のライセンス数の上限です",
+      login_failed: "Express にログインできません", login_missing: "Express ログインが未設定です", program_missing: "Express のプログラムが見つかりません", license: "Express のライセンス数の上限です",
       company_mismatch: "会社がタスクと一致しません", company_pick: "Express で会社を選択してください",
       account_in_use: "アカウントが別の場所でログイン中です", account_set_unavailable: "会計データを開けません",
       recipe_mismatch: "この種類の伝票にはまだ対応していません", unsupported: "この種類の伝票にはまだ対応していません",
