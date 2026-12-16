@@ -1094,7 +1094,9 @@ def book_target(book) -> dict | None:
         return None
     return {"account_set": str(book["key"]), "account_set_title": str(book.get("label") or book.get("path") or ""),
             "account_set_path": str(book.get("path") or ""), "connection": "", "connection_title": "",
-            "writers": list(book.get("writers") or []), "source": str(book.get("source") or "")}
+            "writers": list(book.get("writers") or []),
+            # 本地 / 云端 Express（12-16，`cc_desktop.books` 合成时带上）：问话「写入 … 的本地 / 云端 Express」按它
+            **({"source": book["source"]} if book.get("source") else {})}
 
 
 def _operator_held(job_name) -> bool:

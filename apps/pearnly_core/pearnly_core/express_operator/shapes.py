@@ -14,7 +14,7 @@ UPLOAD_STATES = ("queued", "reading", "done", "failed")
 UNAVAILABLE = "unavailable"
 UPLOADS_MAX = 200  # 一个任务最多记这么多份上传（同一批最多交 200 张）
 TEXT_MAX = 140
-TARGET_FIELDS = ("account_set", "account_set_title", "account_set_path", "connection", "connection_title", "source")
+TARGET_FIELDS = ("account_set", "account_set_title", "account_set_path", "connection", "connection_title")
 
 
 def _int(value) -> int:
@@ -120,6 +120,9 @@ def target_view(target) -> dict | None:
     out = {key: _text(target.get(key), 255) for key in TARGET_FIELDS}
     # 没有账套名写位置；账套键是内部编号（ERP / Cowork 都是 book_key），不给人看（测试机1 11-13）
     out["account_set_title"] = out["account_set_title"] or out["account_set_path"]
+    # 本地 / 云端 Express（12-16，只有 ERP 给：`cc_desktop.books` 的 source）；没给不带，页面按本地说
+    if target.get("source") in ("local", "cloud"):
+        out["source"] = target["source"]
     writers = target.get("writers")
     if isinstance(writers, (list, tuple)):
         out["writers"] = sorted({_text(item) for item in writers if _text(item)})
