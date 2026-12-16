@@ -202,7 +202,7 @@ class _Row(dict):
 
 
 def get_all(doctype, filters=None, fields=None, pluck=None, limit=None, order_by=None, limit_page_length=None,
-            or_filters=None):
+            or_filters=None, group_by=None):
     if isinstance(filters, list):  # 原生的 ``[表, 栏, 运算, 值]``：别的表 = 子表，有一行对得上就算
         children = [entry for entry in filters if entry[0] != doctype]
         filters = {key: [op, value] if op != "=" else value for table, key, op, value in filters if table == doctype}
@@ -213,6 +213,13 @@ def get_all(doctype, filters=None, fields=None, pluck=None, limit=None, order_by
     rows = [row for row in STATE.db.table(doctype).values() if _match(row, filters)
             and (not or_filters or any(_match(row, {key: value if op == "=" else [op, value]}) for key, op, value in or_filters))]
     rows.sort(key=lambda row: (row.get("creation") or datetime.min, row.get("name")))
+    if group_by:   # 同 SQL GROUP BY：每个值只留第一行
+        seen, kept = set(), []
+        for row in rows:
+            if row.get(group_by) not in seen:
+                seen.add(row.get(group_by))
+                kept.append(row)
+        rows = kept
     count = limit or limit_page_length
     if count:
         rows = rows[:count]

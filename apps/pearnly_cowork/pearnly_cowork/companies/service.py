@@ -36,7 +36,7 @@ TITLE_MAX = 140
 REQUEST_KEY = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 FIELDS = ["name", "identity", "adapter", "title", "legal_name", "tax_id", "branch", "name_key", "seed_connection",
           "seed_account_set", "mrerp_company", "combined_vat", "created_by", "creation", "request_key"]
-ADAPTERS = ("express", "mrerp")
+ADAPTERS = ("express", "express_cloud", "mrerp")
 ANNOUNCE_ROLES = ("Cowork Intake", "Cowork Admin")
 SAVEPOINT = "cowork_company_create"
 TASKS_MAX = 50
@@ -389,6 +389,7 @@ def _catalog(search=None, words=False) -> list:
     named = {key: (group["books"][0][0]["connection"], group["identity"]["name_key"]) for key, group in groups.items()
              if not group["identity"]["tax_id"] and group["identity"]["name_key"] and key.startswith("name:")}
     built = _built(list(groups), named)
+    sources = _sources(groups)
     out = []
     for key, group in groups.items():
         sets = identity.newest_first([item for item, _row in group["books"]])
@@ -396,7 +397,7 @@ def _catalog(search=None, words=False) -> list:
         found = group["identity"]
         item = {"identity": key, "title": found["name"] or newest["label"], "legal_name": found["name"], "tax_id": found["tax_id"],
                 "branch": newest["branch"], "branches": [b["branch"] for b in identity.branches(sets)],
-                "adapter": newest["adapter"], "years": _years(sets), "connection": newest["connection"],
+                "adapter": sources.get(key) or newest["adapter"], "years": _years(sets), "connection": newest["connection"],
                 "account_set_key": newest["key"], "company": built.get(key)}
         item["words"] = _book_words(sets)
         out.append(item)
@@ -406,6 +407,27 @@ def _catalog(search=None, words=False) -> list:
 
 def _book_words(sets) -> list:
     return [str(item.get(key) or "") for item in sets for key in ("label", "key", "year_label", "branch", "period_start", "period_end")]
+
+
+def _sources(groups) -> dict:
+    """Express 身份组里账套全由云端 Express 那份 CC 报的：``{身份: "express_cloud"}``（同 ERP，规则在
+    ``link_contracts.source_of``；每条连接只查一次可达行）。"""
+    from pearnly_core.cc_desktop.wire import link_contracts
+
+    express = {key: group for key, group in groups.items()
+               if any(book["adapter"] == "express" for book, _row in group["books"])}
+    if not express:
+        return {}
+    by_connection = {}
+    for connection in sorted({book["connection"] for group in express.values() for book, _row in group["books"]}):
+        by_connection[connection] = connections.account_sources(connection)  # loop-query: 本人能用的连接（有界），每条一次
+    out = {}
+    for key, group in express.items():
+        found = [by_connection.get(book["connection"], {}).get(book["key"]) for book, _row in group["books"]]
+        kinds = [link_contracts.CLOUD if source == link_contracts.SOURCE_CLOUD else "" for source in found]
+        if link_contracts.source_of(kinds) == link_contracts.SOURCE_CLOUD:
+            out[key] = link_contracts.ADAPTER_CLOUD
+    return out
 
 
 def _searched(rows, search) -> list:
@@ -445,8 +467,13 @@ def choices(search=None, adapter=None, start=0, limit=PAGE_MAX, mode=None) -> di
                      "words": _book_words(sets),
                      "refused": mode == "operator" and bool(operator_refusal(row))})  # loop-query: 目录与云端名单有请求内缓存，只查一次
     if scope.allowed("intake"):
+        catalog = _catalog(words=True)
+        cloud = {item["company"] for item in catalog if item["company"] and item["adapter"] == "express_cloud"}
+        for row in rows:   # 已建、账套只由云端 Express 报的公司也放进「云端 Express」标签
+            if row["company"] in cloud:
+                row["adapter"] = "express_cloud"
         rows += [{**item, "refused": mode == "operator" and bool(operator_refusal(item, _index()[0].get(item["identity"]) or []))}  # loop-query: 同上
-                 for item in _catalog(words=True) if item["company"] is None]
+                 for item in catalog if item["company"] is None]
     rows = [row for row in rows if not row.pop("refused")]
     adapters = sorted({row["adapter"] for row in rows if row["adapter"]})
     rows = [row for row in rows if not wanted or row["adapter"] == wanted]
