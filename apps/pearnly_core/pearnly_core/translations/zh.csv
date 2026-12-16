@@ -181,6 +181,7 @@ Connect,连接
 Connect DMS,连接 DMS
 Connect DMS before adding an operator.,请先连接 DMS，再添加操作员。
 Connect DMS to load the advisor list.,连接 DMS 后才能读取顾问名册。
+Connect Local Express,连接本地 Express
 Connect and save,连接并保存
 Connected,已连接
 Connected · {0},已连接 · {0}
@@ -1143,6 +1144,7 @@ common.scan.retry,重试
 common.scan.unsupported,此浏览器无法使用相机。请用 Chrome 或 Safari 打开本页，或手动输入编码。
 common.yes,是
 "companion = pulled outbound by CC Desktop on the local machine, then stored here",companion = 由 CC 桌面版在本机拉取后写入
+company.connect.connectLocal,连接本地 Express
 company.connect.expressLocal,本地 Express
 connect.action.connect,连接 DMS
 connect.action.connectSave,连接并保存

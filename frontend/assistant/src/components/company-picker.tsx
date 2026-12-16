@@ -48,11 +48,11 @@ export function openCompanyPicker(then: (id: string, title: string) => void, cur
 
 const close = () => useCompanyPicker.setState({ open: false, then: null, current: null });
 
-// 标签顺序同定时任务表单的目标卡片；产品名不翻译
+// 标签顺序同定时任务表单的目标卡片；MR.ERP / ERP 不翻译，「本地 Express」「云端 Express」走词条（12-16）
 const CLOUD = "express_cloud";
 const ERPS = [
   { adapter: "mrerp", label: "MR.ERP" },
-  { adapter: "express", label: "Express" },
+  { adapter: "express", label: t("localExpress") }, // 本地 / 云端分开叫（12-16）
   { adapter: "erp", label: "ERP" },
   { adapter: CLOUD, label: co.cloudExpress },
 ];

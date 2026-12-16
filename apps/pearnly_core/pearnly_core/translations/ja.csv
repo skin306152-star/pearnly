@@ -181,6 +181,7 @@ Connect,接続
 Connect DMS,DMSに接続
 Connect DMS before adding an operator.,オペレーターを追加する前にDMSを接続してください。
 Connect DMS to load the advisor list.,DMSを接続すると担当者一覧を読み込めます。
+Connect Local Express,ローカル Express に接続
 Connect and save,接続して保存
 Connected,接続済み
 Connected · {0},接続しました · {0}
@@ -1143,6 +1144,7 @@ common.scan.retry,再試行
 common.scan.unsupported,このブラウザではカメラを使えません。Chrome または Safari で開くか、コードを入力してください。
 common.yes,はい
 "companion = pulled outbound by CC Desktop on the local machine, then stored here",companion = CC デスクトップがローカルで取得して保存
+company.connect.connectLocal,ローカル Express に接続
 company.connect.expressLocal,ローカル Express
 connect.action.connect,DMSに接続
 connect.action.connectSave,接続して保存
