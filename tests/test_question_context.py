@@ -1,0 +1,97 @@
+"""提问重做（docs/work/2026-12-16-ask-redo.md）：每道题的上下文——哪张票、哪一行、问什么、管多久——由共用层一处算出。
+
+题直接取 `choices.resolve` 的真输出（验收用例 69SINCER IV69/11-039 的存货题、拉玛 9 Mister Donut 同税号 4 档），再加按行科目、明细、部门。
+
+    python3 tests/test_question_context.py
+"""
+import pathlib
+import sys
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
+
+from pearnly_core.express_rules.push import choices  # noqa: E402
+from pearnly_core.express_rules.push import question_context as qc  # noqa: E402
+
+DONUT_TAX = "0105555555555"
+CONFIG = {
+    "reported_products": [{"code": "น้ำแข็ง ก้อน", "name": "004-น้ำแข็งก้อน", "kind": "stock"},
+                          {"code": "น้ำแข็งหลอดใหญ่", "name": "น้ำแข็งหลอดใหญ่", "kind": "stock"}],
+    "reported_accounts": [{"code": "4110-01", "name": "รายได้จากการขาย"}],
+    "reported_customers": [{"code": code, "name": name, "tax_id": DONUT_TAX, "branch": branch}
+                           for code, name, branch in (("ม009", "มิสเตอร์ โดนัท พระราม 9", "00009"), ("00780", "โดนัท01", "00780"),
+                                                      ("00781", "เซ็น002", "00781"), ("เซ็น003", "เซ็น003", "00782"))],
+    "reported_suppliers": [],
+}
+IV039 = {"direction": "sales", "invoice_number": "IV69/11-039", "buyer_name": "Major Bowl Esplanade",
+         "buyer_tax": "0107777777777", "items": [{"name": "น้ำแข็งก้อน", "qty": 16, "unit_price": 11, "amount": 176}]}
+DONUT = {"direction": "sales", "invoice_number": "IV69/11-041", "buyer_name": "มิสเตอร์ โดนัท พระราม 9", "buyer_tax": DONUT_TAX,
+         "items": [{"name": "น้ำแข็งก้อน", "qty": 5, "unit_price": 11, "amount": 55}]}
+
+
+def needed(fields, direction="sales", **kwargs):
+    return choices.resolve(fields, direction=direction, posting_kind=None, config=CONFIG, remembered={},
+                           undeclared_lines=True, **kwargs)["needed"]
+
+
+class QuestionContext(unittest.TestCase):
+    def test_item_question_says_ticket_line_and_party_scope(self):
+        [item] = needed(IV039)
+        context = qc.question_context(item, IV039, "sales", original="/files/page?x=1")
+        self.assertEqual(context["doc"], {"number": "IV69/11-039", "party": "Major Bowl Esplanade",
+                                          "party_tax": "0107777777777", "direction": "sales", "original": "/files/page?x=1"})
+        self.assertEqual(context["line"], {"name": "น้ำแข็งก้อน", "qty": "16", "price": "11", "row": 1, "same_name": 1})
+        self.assertEqual(context["ask"], "item")
+        # 销项存货按「客户 × 品名」记（键带客户税号）：管这家客户
+        self.assertTrue(item["subject"].startswith("sales|0107777777777|"))
+        self.assertEqual(context["scope"], qc.PARTY)
+
+    def test_several_party_question_is_this_submission(self):
+        party, item = needed(DONUT)
+        context = qc.question_context(party, DONUT, "sales")
+        self.assertEqual(party["kind"], "party")
+        self.assertEqual((context["ask"], context["scope"], context["line"]), ("customer", qc.BATCH, None))
+        self.assertEqual(context["doc"]["number"], "IV69/11-041")
+        self.assertEqual(qc.question_context(item, DONUT, "sales")["scope"], qc.PARTY)
+
+    def test_purchase_party_is_supplier_and_book(self):
+        fields = {"seller_name": "ร้าน ก", "seller_tax": "0105555000011", "invoice_number": "RR-1"}
+        item = {"kind": "party", "subject": choices.party_subject("purchase", "0105555000011", "", "ร้าน ก"), "label": "ร้าน ก"}
+        context = qc.question_context(item, fields, "purchase")
+        self.assertEqual((context["ask"], context["scope"], context["doc"]["party"]), ("supplier", qc.BOOK, "ร้าน ก"))
+
+    def test_line_account_has_line_whole_ticket_account_does_not(self):
+        fields = {"seller_name": "ร้าน ก", "seller_tax": "0105555000011", "invoice_number": "RR-2",
+                  "items": [{"name": "ค่าขนส่ง", "qty": "1", "price": "50.00"}, {"name": "ค่าขนส่ง", "qty": "2", "price": "40.00"}]}
+        by_line = {"kind": "account", "subject": choices.item_subject("purchase", "0105555000011", "ร้าน ก", "ค่าขนส่ง"),
+                   "label": "ค่าขนส่ง"}
+        context = qc.question_context(by_line, fields, "purchase")
+        self.assertEqual(context["line"], {"name": "ค่าขนส่ง", "qty": "1", "price": "50.00", "row": 1, "same_name": 2})
+        self.assertEqual(context["scope"], qc.PARTY)
+        whole = {"kind": "account", "subject": choices.supplier_subject("purchase", "0105555000011", "ร้าน ก"), "label": "ร้าน ก"}
+        context = qc.question_context(whole, fields, "purchase")
+        self.assertEqual((context["line"], context["scope"]), (None, qc.PARTY))
+
+    def test_detail_is_ticket_book_wide_kinds_are_book(self):
+        fields = dict(IV039)
+        detail = {"kind": "detail", "subject": "detail|sales|0107777777777|majorbowlesplanade|IV69/11-039", "label": "x"}
+        self.assertEqual(qc.question_context(detail, fields, "sales")["scope"], qc.TICKET)
+        for item in ({"kind": "department", "subject": "*"}, {"kind": "account", "subject": choices.REVENUE_SUBJECT},
+                     {"kind": "receipt", "subject": "pos|card"}):
+            self.assertEqual(qc.question_context(item, fields, "sales")["scope"], qc.BOOK, item)
+
+    def test_with_context_copies_and_ignores_junk(self):
+        items = needed(IV039)
+        out = qc.with_context([*items, None, "x"], IV039, "sales")
+        self.assertEqual(len(out), 1)
+        self.assertIn("context", out[0])
+        self.assertNotIn("context", items[0])
+
+    def test_missing_fields_do_not_raise(self):
+        context = qc.question_context({"kind": "item", "label": "x"}, None, "purchase")
+        self.assertEqual((context["line"], context["doc"]["number"], context["ask"]), (None, "", "item"))
+
+
+if __name__ == "__main__":
+    unittest.main()
