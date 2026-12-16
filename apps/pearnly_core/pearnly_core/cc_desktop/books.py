@@ -92,11 +92,11 @@ def _links(rows) -> dict:
     return {row.name: row.link_kind or "" for row in found}
 
 
-def _book(rows, links=None):
+def _book(rows, links):
     """同一份账套（同一个键）几台电脑各报一行：合成一份给产品看，``devices`` 是够得到它的电脑，``writable`` 任一台能写；
-    ``source`` 是本地 / 云端 Express（报它的电脑全是云端那份才是 ``cloud``，共用 ``link_contracts.source_of``，12-16）。"""
+    ``source`` 是本地 / 云端 Express（报它的电脑全是云端那份才是 ``cloud``，共用 ``link_contracts.source_of``，12-16）；
+    ``links`` 是调用方一次取回的 ``{电脑: link_kind}``（`_links`），这里不查库。"""
     first = rows[0]
-    links = _links(rows) if links is None else links
     return {"source": link_contracts.source_of([links.get(row.device, "") for row in rows]),
             "key": first.book_key, "label": first.label or first.company or first.path, "company": first.company,
             "tax_id": first.tax_id, "branch": first.branch,
@@ -113,7 +113,7 @@ def find(key) -> dict | None:
         return None
     rows = frappe.get_all(BOOK, filters={"book_key": str(key)}, fields=list(FIELDS),  # bounded: 一份账套只有报过它的几台电脑各一行
                           order_by="device asc")
-    return _book(rows) if rows else None
+    return _book(rows, _links(rows)) if rows else None
 
 
 def for_company(tax_id, branch=None, *, devices=None) -> list:
