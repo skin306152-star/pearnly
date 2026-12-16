@@ -21,9 +21,13 @@ _pathex = [".."]
 # 代录 Express(按需导入,静态分析看得见函数里的导入,这里逐个列一遍兜底;新增模块要补进来,测试会核对目录)
 _OPERATOR_MODULES = (
     "batch", "bg_desk", "book", "contract", "credentials", "desk", "draft", "engine", "evidence", "helper", "host",
-    "login_dialog", "masters", "menu", "precheck", "presence", "probe", "recipe", "scheduler", "session", "win32_desk",
+    "login_dialog", "masters", "menu", "precheck", "presence", "probe", "program", "recipe", "scheduler", "session",
+    "win32_desk",
 )
 _hidden = ["httpx", "dbf"] + [f"src.companion.express_operator.{name}" for name in _OPERATOR_MODULES]
+# 云端成员、找账套与 ctl 状态文件（D3 / D4，cloud_side 里按需导入）
+_hidden += ["src.companion.cloud_link.cloud_members", "src.companion.cloud_link.ctl_files",
+            "src.companion.cloud_link.cloud_books", "src.companion.cloud_link.cloud_self"]
 # 只留代录 Express 的配方;MR.ERP 代录在云端不起(runtime_mode / payload_contract.mrerp_operator_enabled),配方不带
 _datas = [("../src/companion/express_operator/recipes/*.json", "src/companion/express_operator/recipes")]
 

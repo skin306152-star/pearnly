@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import sys
 import time
 import types
 
@@ -247,6 +248,53 @@ def test_refresh_only_rewrites_when_the_version_changed(tmp_path):
     assert result["version"] == "1.21.0"
 
 
+# ── 测试构建随包带的云端包（11-28 真机：线上清单的云端包会顶掉测试包） ───────────────
+
+def _bundle(tmp_path, version="1.12.25", body=ZIP + b"test-build"):
+    folder = tmp_path / "app" / pkg.BUNDLE_DIR
+    folder.mkdir(parents=True)
+    (folder / pkg.PACKAGE).write_bytes(body)
+    (folder / pkg.MANIFEST).write_text(json.dumps({"version": version, "sha256": hashlib.sha256(body).hexdigest(),
+                                                   "size": len(body), "source_sha": "b" * 40}), encoding="utf-8")
+    return tmp_path / "app"
+
+
+def test_a_bundled_cloud_package_is_found_only_when_it_checks_out(tmp_path):
+    base = _bundle(tmp_path)
+    folder, meta = pkg.bundled(base)
+    assert folder == base / pkg.BUNDLE_DIR and meta["version"] == "1.12.25"
+    (folder / pkg.PACKAGE).write_bytes(b"tampered")
+    assert pkg.bundled(base) is None
+    assert pkg.bundled(tmp_path / "nothing-here") is None
+
+
+def test_with_a_bundled_package_prepare_places_it_and_never_reads_the_release_manifest(tmp_path):
+    found = pkg.bundled(_bundle(tmp_path))
+    client = _Client(latest={"cloud": _entry("1.12.25")})   # 线上同号不同包：不能用它
+    result = _prepare(tmp_path, client, bundle=lambda: found)
+    assert client.calls == [] and result["version"] == "1.12.25"
+    placed = tmp_path / "tunnel" / pkg.CC_DIR
+    assert (placed / pkg.PACKAGE).read_bytes() == ZIP + b"test-build"
+    assert json.loads((placed / pkg.MANIFEST).read_text(encoding="utf-8"))["sha256"] == found[1]["sha256"]
+
+
+def test_with_a_bundled_package_refresh_follows_only_the_bundle(tmp_path):
+    found = pkg.bundled(_bundle(tmp_path))
+    _prepare(tmp_path, _Client(), bundle=lambda: found)
+    online = _Client(latest={"cloud": _entry("1.30.0")})
+    # 隧道盘里就是随包那版：线上更新也不重放
+    assert pkg.refresh(tmp_path / "tunnel", HOST, site="https://example.com", client=online, cache=tmp_path / "cache",
+                       script=_script(tmp_path), bundle=lambda: found) is None
+    assert online.calls == []
+    # 隧道盘里的版本被改过（如自升级测试）：重启桥时放回随包那版，仍不看线上
+    manifest = tmp_path / "tunnel" / pkg.CC_DIR / pkg.MANIFEST
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    manifest.write_text(json.dumps({**data, "version": "1.12.26"}), encoding="utf-8")
+    result = pkg.refresh(tmp_path / "tunnel", HOST, site="https://example.com", client=online, cache=tmp_path / "cache",
+                         script=_script(tmp_path), bundle=lambda: found)
+    assert result["version"] == "1.12.25" and online.calls == []
+
+
 def test_the_command_has_the_drive_and_the_token():
     assert pkg.install_command("y:", TOKEN) == (
         "powershell -NoProfile -ExecutionPolicy Bypass -File \\\\tsclient\\Y\\cc\\cloud_install.ps1 -Token " + TOKEN)
@@ -352,3 +400,100 @@ def test_an_idle_bridge_never_prepares(tmp_path):
     bridge.call("cloud_pair_status", "{}")
     assert calls == []
     bridge.shutdown()
+
+
+def test_the_install_connection_command_logs_its_session_off():
+    # 11-30 真机：安装会话断开不注销，云端 CC 留在里面够不到隧道；桥的安装连接带 -Logoff，人手动粘贴的不带
+    assert pkg.install_command("y:", TOKEN, logoff=True) == (
+        "powershell -NoProfile -ExecutionPolicy Bypass -File \\\\tsclient\\Y\\cc\\cloud_install.ps1 -Token " + TOKEN
+        + " -Logoff")
+    script = pkg.script_path().read_text(encoding="utf-8-sig")
+    assert "param([Parameter(Mandatory = $true)][string]$Token, [switch]$Logoff)" in script
+    assert "trap { Close-Session; break }" in script                       # 出错也注销
+    assert "    Close-Session\n    exit $Code" in script                    # 成功、失败都注销
+    # 护栏（11-30 主会话：绝不注销用户的工作会话）：刚登录（最早进程不早于脚本开始前 2 分钟）且没有业务程序才注销；
+    # 有没有 explorer 不作判据（真机 630 带启动程序也起了外壳）；不满足写 kept，不注销也不起 CC
+    assert "explorer" not in script.split("function Test-FreshInstallSession", 1)[1].split("function Get-SessionProcesses", 1)[0]
+    assert "$busy = @('ExpressI', 'Express', 'EXCEL', 'WINWORD')" in script
+    assert "return (($Started - $oldest).TotalMinutes -le 2)" in script
+    assert ("    if ($Logoff -and $script:freshSession) {\n        if (-not $Outcome) { $Outcome = 'logoff' }\n"
+            "        Write-Done $Outcome") in script
+    assert "        if (-not $Outcome) { $Outcome = 'kept' }\n        Write-Done $Outcome" in script
+    assert "if (-not $Logoff) {\n    # 人手动装" in script
+
+
+# 11-30 真机只读核查的会话形态：630 = 安装连接新建的会话（系统进程读不到开始时刻 + explorer + 我们的进程，登录 19:53:49）；
+# 628 = 19:32 那轮留下、之后被重连回的会话（系统进程 + explorer，19:32 起）；再加一个开着 Express 的
+_GUARD_CASES = [
+    ("630", "19:53:59", [("csrss", None), ("winlogon", None), ("explorer", "19:53:52"), ("rdpclip", "19:53:51"),
+                         ("powershell", "19:53:58")], True),
+    ("628", "19:53:59", [("csrss", None), ("winlogon", None), ("explorer", "19:32:40"), ("rdpclip", "19:53:50"),
+                         ("powershell", "19:53:58")], False),
+    ("express-open", "19:53:59", [("explorer", "19:53:52"), ("ExpressI", "19:53:55"), ("powershell", "19:53:58")], False),
+    ("nothing-readable", "19:53:59", [("csrss", None), ("winlogon", None)], False),
+]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="要 Windows PowerShell")
+@pytest.mark.parametrize("name,started,procs,fresh", _GUARD_CASES, ids=[c[0] for c in _GUARD_CASES])
+def test_the_logoff_guard_on_real_session_shapes(name, started, procs, fresh):
+    import subprocess
+
+    script = pkg.script_path().read_text(encoding="utf-8-sig")
+    func = "function Test-FreshInstallSession" + script.split("function Test-FreshInstallSession", 1)[1].split(
+        "function Get-SessionProcesses", 1)[0]
+    items = ", ".join(
+        f"[pscustomobject]@{{ ProcessName = '{p}'; StartTime = " + (f"[datetime]'2026-11-30 {t}'" if t else "$null") + " }"
+        for p, t in procs)
+    command = func + f"\nTest-FreshInstallSession @({items}) ([datetime]'2026-11-30 {started}')"
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", command], capture_output=True, text=True, timeout=60)
+    assert out.stdout.strip() == ("True" if fresh else "False"), out.stdout + out.stderr
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="要 Windows PowerShell 解析器")
+def test_the_install_script_parses():
+    import subprocess
+
+    path = str(pkg.script_path())
+    out = subprocess.run(["powershell", "-NoProfile", "-Command",
+                          "$e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile("
+                          f"'{path}', [ref]$null, [ref]$e); $e.Count"], capture_output=True, text=True, timeout=60)
+    assert out.stdout.strip() == "0", out.stdout + out.stderr
+    script = pkg.script_path().read_text(encoding="utf-8-sig")
+    assert "'install-hello'" in script                                      # 握手
+
+
+def test_an_automatic_install_does_not_pair_again_when_our_cloud_cc_already_runs():
+    # 11-30：桥误判首装、服务商又新建了会话时，重新配对会重写同一 Windows 用户的设备密钥；自动安装（-Logoff）先看本用户有没有
+    # 在跑的我们的云端 CC，有就写 running 收尾（刚新建的会话照样注销），不配对、不动快捷方式；人手动粘贴的命令不拦
+    script = pkg.script_path().read_text(encoding="utf-8-sig")
+    guard = ("if ($Logoff -and (Test-CloudCcRunning (Get-Process -Name companion -ErrorAction SilentlyContinue) $base)) {\n"
+             "    Close-Session 'running'\n    exit 0\n}")
+    assert guard in script
+    assert script.index(guard) < script.index("'--pair'")                      # 在配对之前
+    assert script.index(guard) < script.index("CreateShortcut($linkPath)")     # 在动快捷方式之前
+    func = script.split("function Test-CloudCcRunning", 1)[1].split("\n}\n", 1)[0]
+    assert "Stop-Process" not in func and "$p.ProcessName -ne 'companion'" in func
+
+
+_RUNNING_CASES = [
+    ("ours", [("companion", r"C:\Users\u\AppData\Local\Pearnly\CC-Cloud\1.12.30\companion.exe")], True),
+    ("other-folder", [("companion", r"C:\Tools\companion.exe")], False),
+    ("no-path", [("companion", None)], False),
+    ("other-name", [("ExpressI", r"C:\Users\u\AppData\Local\Pearnly\CC-Cloud\x.exe")], False),
+    ("none", [], False),
+]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="要 Windows PowerShell")
+@pytest.mark.parametrize("name,procs,running", _RUNNING_CASES, ids=[c[0] for c in _RUNNING_CASES])
+def test_the_running_cloud_cc_check(name, procs, running):
+    import subprocess
+
+    script = pkg.script_path().read_text(encoding="utf-8-sig")
+    func = "function Test-CloudCcRunning" + script.split("function Test-CloudCcRunning", 1)[1].split("\n}\n", 1)[0] + "\n}\n"
+    items = ", ".join(f"[pscustomobject]@{{ ProcessName = '{n}'; Path = " + (f"'{p}'" if p else "$null") + " }"
+                      for n, p in procs)
+    command = func + f"Test-CloudCcRunning @({items}) 'C:\\Users\\u\\AppData\\Local\\Pearnly\\CC-Cloud'"
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", command], capture_output=True, text=True, timeout=60)
+    assert out.stdout.strip() == ("True" if running else "False"), out.stdout + out.stderr

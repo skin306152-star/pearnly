@@ -13,12 +13,15 @@
   换了另一台主机：先删旧的那条（吊销令牌、删两条本机凭据），一个桥只有一条。本函数只存、回「未连接」；存好后由
   ``tomo_bridge`` 在界面线程起这条连接的宿主（``host.CloudHost.start``：隧道盘、会话交接、中转、连接窗口），回包里的状态
   换成宿主会话的实况。起不来（不是 Windows、没有 PySide6 或 comtypes、映射不上隧道盘）照样存着、回「未连接」。
-  CC 启动时就算存有云端连接也不自动连，等人再点「连接」。
+  密码可由页面的连接弹窗交来（``cloud_login_inline``，同 MR.ERP inline）；页面不带密码时，同一账号、本机已存过就用存的
+  （D5：输一次记住），否则回 ``password_required``。CC 启动时存有云端连接与密码就自动连（``tomo_bridge.cloud_autoconnect``）。
 - ``disconnect``：``tomo_bridge`` 先停宿主（关窗即断开、停中转、删会话交接、撤隧道盘）；这里有会话再按人断开一次
   （``CloudSession.user_close``，不重连），再 ``LinkStore.remove``（吊销令牌、删配置与两条凭据）。
 - ``status``：连接（主机、端口、用户名、云端电脑名）与状态词；状态来自宿主窗口的 ``session.CloudSession``，宿主没起（没点过
   「连接」、窗口已关）时是「未连接」。
-  ``places`` 是云端那份 CC 报上来的 Express 位置——现在还没有这条数据来源，回空列表（不造数据）。
+  ``places`` 是云端那份 CC 报上来的数据目录与账套数（``ctl\\status.json``，D4，宿主 ``cloud_state``；还没报过就是空列表）；
+  报过时另带 ``cloud``：云端 CC 版本、成员结果码（``ready`` / ``no_books`` / ``none``）、最近一次查找与「添加文件夹」的结果。
+  「重新查找」「添加文件夹」（手填云端主机上的路径）由 ``tomo_bridge`` 的 ``cloud_rescan`` / ``cloud_add_place`` 经 ctl 交云端去做。
 
 状态词只有五个：``idle`` 未连接 / ``connecting`` 正在连接 / ``connected`` 已连接 / ``login_failed`` 登录失败 /
 ``replaced`` 账号在别处使用。登录失败、被挤都停住不自动重连（``session``），这里照实回。等重连（普通断线退避中）算「未连接」：
@@ -51,6 +54,8 @@ def status_of(snapshot) -> str:
     if snapshot.state is State.CONNECTED:
         return CONNECTED
     if snapshot.state is State.HALTED:
+        if snapshot.halt is Outcome.REMOTE_ENDED:
+            return IDLE   # 服务器断开、原因不明：停住不重连，页面照「未连接」显示、给「重新连接」
         return REPLACED if snapshot.halt is Outcome.REPLACED else LOGIN_FAILED
     return IDLE
 
@@ -96,9 +101,35 @@ def check_address(host, port) -> Optional[dict]:
     return None
 
 
+def remembered(host: str, *, has=None) -> bool:
+    """本机凭据管理器里存着这台主机的云端密码（D5：输一次记住）。不是 Windows、读不了都当没有。"""
+    try:
+        return bool((has or links.has_password)(host))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def login_reason(snapshot) -> str:
+    """登录失败时给页面的原因（D5：只有登录失败才再要密码，并说明原因）：``password`` 账号或密码不对 /
+    ``password_change`` 密码过期或要改 / ``account`` 账号被停用、锁定、过期或受限 / ``""`` 其它。只看原因名，不含账号。"""
+    name = str(getattr(snapshot, "last_reason", "") or "").upper()
+    if any(key in name for key in ("PASSWORD_EXPIRED", "PASSWORD_MUST_CHANGE", "UPDATE_PASSWORD")):
+        return "password_change"
+    if any(key in name for key in ("ACCOUNT_DISABLED", "ACCOUNT_LOCKED", "ACCOUNT_EXPIRED", "ACCOUNT_RESTRICTION",
+                                   "INSUFFICIENTPRIVILEGES", "ACCESS_DENIED")):
+        return "account"
+    if any(key in name for key in ("LOGON_FAILURE", "NO_SUCH_USER", "BAD_PASSWORD", "INVALIDCREDENTIALS",
+                                   "LOGON_FAILED")):
+        return "password"
+    return ""
+
+
 def connect(store, *, new_store: Callable[[], object], session_rdp: Optional[Path], host, port, user, password,
-            via: str = "") -> dict:
-    """存一条云端连接与它的密码。回 ``{ok, state, host}`` 或 ``{ok: false, code[, field]}``，从不回密码。"""
+            via: str = "", has=None) -> dict:
+    """存一条云端连接与它的密码。回 ``{ok, state, host}`` 或 ``{ok: false, code[, field]}``，从不回密码。
+
+    ``password`` 为 None（D5，页面没要密码）：同一台主机、同一个账号、本机已存密码时直接用存的（连接 / 重新登录）；
+    否则回 ``password_required``，页面在弹窗里显示密码框。"""
     try:
         host = rdp.host(host)
     except rdp.RdpValueError:
@@ -118,19 +149,25 @@ def connect(store, *, new_store: Callable[[], object], session_rdp: Optional[Pat
         name, domain = rdp.split_account(str(user or ""), default_domain)
     except rdp.RdpValueError:
         return _invalid("user")
-    if not isinstance(password, str) or not password:
+    if password is None:
+        same = current is not None and (current.user, current.domain) == (name, domain or current.domain)
+        if not (same and remembered(host, has=has)):
+            return {"ok": False, "code": "password_required"}
+        domain = current.domain
+    elif not isinstance(password, str) or not password:
         return _invalid("password")
-    try:
-        links.store_password(host, name, domain, password)
-        rdp_credentials.store(host, name, domain, password)
-    except rdp_credentials.NotWindows:
-        return {"ok": False, "code": "unsupported"}
-    except (OSError, ValueError, links.LinkStoreError) as exc:
-        log.warning("存云端连接的本机凭据失败 · 主机=%s: %s", host, type(exc).__name__)
-        _forget(host)
-        return {"ok": False, "code": "credential_failed"}
-    finally:
-        password = None
+    else:
+        try:
+            links.store_password(host, name, domain, password)
+            rdp_credentials.store(host, name, domain, password)
+        except rdp_credentials.NotWindows:
+            return {"ok": False, "code": "unsupported"}
+        except (OSError, ValueError, links.LinkStoreError) as exc:
+            log.warning("存云端连接的本机凭据失败 · 主机=%s: %s", host, type(exc).__name__)
+            _forget(host)
+            return {"ok": False, "code": "credential_failed"}
+        finally:
+            password = None
     target_store = store if store is not None else new_store()
     try:
         for old in [link for link in target_store.links if link.host != host]:
@@ -152,7 +189,9 @@ def _forget(host: str) -> None:
             log.info("清理云端连接的本机凭据失败 · 主机=%s: %s", host, type(exc).__name__)
 
 
-def disconnect(store, session=None) -> dict:
+def disconnect(store, session=None, *, forget_operator: Optional[Callable[[str], object]] = None) -> dict:
+    """断开：关会话；连接记录与已存密码留着，记 ``halted=user``（启动不自动连，「重新登录」免输；11-28 用户定）。
+    ``forget_operator`` 给了就是「删除连接」：先删桥上的实操登录，再删连接记录（连同远程桌面密码、站点令牌，``LinkStore.remove``）。"""
     if session is not None:
         try:
             session.user_close()
@@ -160,18 +199,60 @@ def disconnect(store, session=None) -> dict:
             log.exception("断开云端连接会话失败")
     if store is not None:
         for link in list(store.links):
+            if forget_operator is None:
+                store.set_halted(link.host, "user")
+                log.info("云端连接已断开（连接与密码留着） · 主机=%s", link.host)
+                continue
+            try:
+                forget_operator(link.host)
+            except Exception as exc:  # noqa: BLE001 - 删不掉也照删连接
+                log.warning("删云端实操登录失败 · 主机=%s: %s", link.host, type(exc).__name__)
             store.remove(link.host)
     return {"ok": True}
 
 
-def status(store, session=None) -> dict:
+def cloud_summary(state) -> Optional[dict]:
+    """云端那份 CC 最近报的状态（``host.CloudHost.cloud_state``）里给页面的几项；没有回 None。"""
+    if not isinstance(state, dict):
+        return None
+    add = state.get("add") if isinstance(state.get("add"), dict) else {}
+    return {"version": str(state.get("version") or ""), "members": str(state.get("members") or ""),
+            "scan": str(state.get("scan") or ""), "scanned_at": int(state.get("scanned_at") or 0),
+            "add": {"id": str(add.get("id") or ""), "code": str(add.get("code") or "")} if add else {}}
+
+
+def places_of(state) -> list:
+    """云端报的数据目录：``[{path, ledgers}]``（路径是云端主机上的，只显示）。"""
+    items = state.get("places") if isinstance(state, dict) else None
+    found = []
+    for item in items if isinstance(items, list) else []:
+        if isinstance(item, dict) and isinstance(item.get("path"), str) and item["path"]:
+            try:
+                ledgers = int(item.get("ledgers"))
+            except (TypeError, ValueError):
+                ledgers = -1
+            found.append({"path": item["path"][:260], "ledgers": ledgers})
+    return found[:32]
+
+
+def status(store, session=None, cloud=None, halted=None) -> dict:
+    """``halted``：宿主因停住（被挤 / 登录失败 / 远端断开）已自动关掉时，最后那次停住的快照（窗口关了状态照样显示）。"""
     link = _first(store)
     if link is None:
         return {"ok": True, "link": None, "state": IDLE, "places": []}
-    snapshot = session.snapshot() if session is not None else None
-    return {"ok": True, "state": status_of(snapshot), "places": [],
-            "link": {"host": link.host, "port": link.port, "user": link.user, "name": link.host_name}}
+    snapshot = session.snapshot() if session is not None else halted
+    state = status_of(snapshot)
+    if snapshot is None and link.halted == "replaced":
+        state = REPLACED   # CC 重启后没自动连：上次被别处登录挤下线，照样显示
+    result = {"ok": True, "state": state, "places": places_of(cloud), "remembered": remembered(link.host),
+              "link": {"host": link.host, "port": link.port, "user": link.user, "name": link.host_name}}
+    if state == LOGIN_FAILED:
+        result["reason"] = login_reason(snapshot)
+    summary = cloud_summary(cloud)
+    if summary is not None:
+        result["cloud"] = summary
+    return result
 
 
-__all__ = ["CONNECTED", "CONNECTING", "IDLE", "LOGIN_FAILED", "REPLACED", "STATES", "check_address", "connect", "disconnect", "prefill",
-           "status", "status_of"]
+__all__ = ["CONNECTED", "CONNECTING", "IDLE", "LOGIN_FAILED", "REPLACED", "STATES", "check_address", "connect", "disconnect",
+           "login_reason", "prefill", "remembered", "status", "status_of"]
