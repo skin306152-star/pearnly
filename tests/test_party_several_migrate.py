@@ -162,15 +162,15 @@ class CoworkWithdrawPurchase(unittest.TestCase):
         with mock.patch.object(native.account_pool, "facts", return_value=PURCHASE_CONFIG), \
                 mock.patch.object(native.connections, "ensure_account_masters"), \
                 mock.patch.object(native, "_save_record"), mock.patch.object(native, "project", side_effect=dict):
-            got = native.party_gate(row, target, types.SimpleNamespace(account="set1"))
+            got = native.masters_gate(row, target, types.SimpleNamespace(account="set1"))
         self.assertEqual((got["leased"], row.status, row.reason), (False, "manual", native.CHOICE_PARTY))
         one = {"reported_suppliers": PURCHASE_CONFIG["reported_suppliers"][2:], "reported_customers": []}
         row = Row(name="q2", status="pending", connection="CONN", actor="u@x")
         with mock.patch.object(native.account_pool, "facts", return_value=one), \
                 mock.patch.object(native.connections, "ensure_account_masters"), \
                 mock.patch.object(native, "_save_record"), mock.patch.object(native, "project", side_effect=dict):
-            self.assertIsNone(native.party_gate(row, {native.PARTY_UNREAD: [{"direction": "purchase", "tax": ONE}]},
-                                                types.SimpleNamespace(account="set1")))
+            self.assertIsNone(native.masters_gate(row, {native.PARTY_UNREAD: [{"direction": "purchase", "tax": ONE}]},
+                                                  types.SimpleNamespace(account="set1")))
 
 
 def erp_document(code, tax=TAX, direction="sales"):
