@@ -586,8 +586,8 @@ def _remember(line_user_id: str, event: dict) -> None:
         cache = frappe.cache()
         value = json.dumps({"c": _digest(command_of(event)), "done": int(time.time() * 1000)})
         cache.execute_command("SET", cache.make_key(REPEAT_PREFIX + line_user_id), value, "EX", REPEAT_KEEP_SECONDS)
-    except Exception:  # noqa: BLE001 —— 记不上只是少挡一次连点
-        logger.warning("[line_lane] 连点标记记不上", exc_info=True)
+    except Exception as error:  # noqa: BLE001 —— 记不上只是少挡一次连点（一行，不带堆栈：Redis 不在时每条事件都会走到）
+        logger.warning("[line_lane] 连点标记记不上：%s", type(error).__name__)
 
 
 def _reset() -> None:

@@ -1074,7 +1074,7 @@ class LineItems(Base):
         self.assertEqual(len(first), 5)
         self.assertEqual(first[:4], [{"card": name} for name in ("LI-1", "LI-2", "LI-3", "LI-4")])
         self.assertEqual(first[4]["text"], "erp.line.queue.more")
-        self.assertEqual(first[4]["quickReply"]["items"][0]["action"]["data"], "a=erp_item&v=more")
+        self.assertEqual(first[4]["quickReply"]["items"][0]["action"]["data"], "a=erp_item&v=more&n=4")
         self.assertEqual(self.replies[-1][:4], [{"card": name} for name in ("LI-5", "LI-6", "LI-7", "LI-8")])
         self.assertEqual(len(self.replies[-1]), 4)             # 放完了：不再有「还有」
         self.tap("a=erp_item&v=more")                          # 旧的【继续】

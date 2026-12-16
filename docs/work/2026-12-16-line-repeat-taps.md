@@ -19,6 +19,11 @@
   图片 / 文件 / 贴图每条都收下、并打断连点；道的顺序、租约与串行锁不变（丢弃发生在已认领之后、同一轮里）。标记放 Redis，只存指令摘要与完成时刻；
   Redis 不在就不判。
 
+- 翻页按钮原来每页数据一样（ERP 收单「还有 N 张」【继续】`a=erp_item&v=more`、DMS「还有结果」【查看结果】`action=show_result&k=…`），
+  看到新一页 3 秒内再点会被当连点。改为带上还剩几条（`&n=…`），每页数据不同；处理器只读 `v` / `k`，旧卡上的按钮照常。
+  DMS「还在录入」那个【查看结果】不变：3 秒内重点仍算连点（结果没好，回的也是同一句）。
+- 判定比的是 LINE 的点下时刻与本机处理完时刻，两边时钟都按 NTP 走；偏差会加减到 3 秒余量上（审查记录，未改）。
+
 ## 2. 按钮一到就发 loading：实测后不做，维持 0.6 秒计时
 
 0.6 秒计时的原意是「秒回的不闪三个点」（10-24）。实验栈实测（LINE 来回按线上反推 0.55 秒）：三个点自己要一个来回才显示，
@@ -61,7 +66,8 @@
 - 单测（线上同版镜像离线跑）：`tests/test_line_lane.py` 43 条（新增连点 10 条：12-16 实况三连点 + 22 秒后再点、取消双击 + 隔一段再点、
   看过回复再点、A/B/A、同一选日期按钮不同日期、同一句字、连发图片照收并打断、Redis 不在照常、丢弃后道顺序与释放、标记不存原文；
   语言 5 条），`tests/test_line_search_and_loading.py` 21 条（新增按钮秒回不出三个点），`tests/test_erp_collection_line.py` 89 条、
-  `tests/test_line_lane_phase2.py` 7 条，全过。
+  `tests/test_line_lane_phase2.py` 7 条、`pearnly_erp_portal.integrations.test_line_intake` 85 条（【继续】数据带 `n`），全过。
+  `scripts/test-dms-line-runtime.py` 在 main 上同样 1 失败 10 错（`pearnly_core` 无 `line_surfaces` 等，离线镜像环境），本分支结果相同，存量。
 - 本机实验栈 `pearnly-lrt-lab` 流程：`erp.line.lane`、`cowork.line.lane`（新增格 ⑥：点下时刻按线上投递 1.7 秒设，2.1 / 2.2 秒连点三下只回第一下、
   再隔 20 秒照常回；取消 0.8 秒双击只回一次；格 ① 同一人同时 10 张全收 10 张卡）、`erp.line.collection`、`erp.line.stocktake`、`erp.line.stocktake.phone` 全过。
 - 没测到：真机（三星 LINE）连点与菜单响应——要用真实官方号与真实投递，由主会话排；线上 LINE 来回 0.55 秒是按线上数据反推，未直接测（不连生产）。

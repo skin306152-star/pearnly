@@ -255,11 +255,12 @@ def _held(key: str):
     return json.loads(raw) if raw else None
 
 
-def _show_result_button(text: str, key: str = "") -> Dict[str, Any]:
+def _show_result_button(text: str, key: str = "", left: int = 0) -> Dict[str, Any]:
+    """``left``：翻页时还剩几条，每页按钮的数据不同——同一份数据 3 秒内再点会被共用层当成连点（`line_lane` 连点一节）。"""
     from pearnly_dms.line import cards
 
     label = str(cards.BTN_SHOW_RESULT)[:20]
-    data = "action=" + cards.ACT_SHOW_RESULT + ("&k=" + key if key else "")
+    data = "action=" + cards.ACT_SHOW_RESULT + ("&k=" + key if key else "") + ("&n=%d" % left if left else "")
     return {"type": "text", "text": str(text), "quickReply": {"items": [{"type": "action", "action": {
         "type": "postback", "label": label, "data": data, "displayText": label}}]}}
 
@@ -317,7 +318,7 @@ def _deliver(key: str, line_user_id: str, target: str) -> None:
     if len(messages) > 5:
         from pearnly_dms.line import cards
 
-        first, rest = messages[:4] + [_show_result_button(cards.TXT_MORE_RESULTS, key)], messages[4:]
+        first, rest = messages[:4] + [_show_result_button(cards.TXT_MORE_RESULTS, key, len(messages) - 4)], messages[4:]
     frappe.local.pearnly_line_batch = None  # 回复本身不能再被这一批收回去（同一张令牌）
     try:
         replied = receipt.settle(key, first)
@@ -359,7 +360,7 @@ def show_result(line_user_id: str, reply_token: str, key: str = "") -> None:
     # 一次回覆最多 5 条：多出来的留着，最后一条换成带按钮的「还有结果」。
     if len(messages) > 5:
         client.set(full, json.dumps({"messages": messages[4:]}), ex=_RESULT_SECONDS)
-        messages = messages[:4] + [_show_result_button(cards.TXT_MORE_RESULTS, key)]
+        messages = messages[:4] + [_show_result_button(cards.TXT_MORE_RESULTS, key, len(messages) - 4)]
     else:
         client.delete(full)
     line.reply(reply_token, messages or [{"type": "text", "text": str(cards.TXT_EXPIRED)}])
