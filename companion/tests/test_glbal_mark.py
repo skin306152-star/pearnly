@@ -199,6 +199,9 @@ def test_the_receipt_carries_what_was_not_marked(acct, monkeypatch):
 
     task = SimpleNamespace(id="T-GL", payload={**_purchase([_item("ICE01", 2, 20.0, "stock_item")]), "direction": "purchase"},
                            invoice_no="PO-1", attended=False)
+    import party_present
+
+    party_present.ensure(acct, task.payload)
     assert worker._handle_dbf_task(SimpleNamespace(default_depcod="", ui_lang="en"), Queue(), task) is None
     assert seen["glbal_unmarked"] and all("no GLBAL" in text for text in seen["glbal_unmarked"])
 

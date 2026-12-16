@@ -318,6 +318,12 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
     from .account_write_lock import ERR_WRITER_BUSY, Busy, held
 
     def write_once():
+        # 载荷给了对方代码：持着写者锁现查一次还在不在账套里，不在就整单不写（`party_code_check`，12-16）
+        from .party_code_check import gone
+
+        refused = gone(payload, st.account_dir, direction)
+        if refused is not None:
+            return refused
         if direction == "sales":
             res = write_sale(payload, st.account_dir, **common)
         elif direction == "stock" and payload.get("action") == "void":

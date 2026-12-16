@@ -17,6 +17,7 @@ import dbf
 import pytest
 
 from companion import account_lock, dbf_schema as S, dbf_writer as W, worker, write_retry
+import party_present
 from test_dbf_writer import _payload, _rows, datat  # noqa: F401  合成账套夹具与载荷
 
 EXPRESS_DOC = "RR581231-777"   # Express 里的人在我们写的同时保存的那张单
@@ -58,6 +59,7 @@ def _run(monkeypatch, account_dir, *, attended, direction="purchase"):
     cfg = SimpleNamespace(default_depcod="", ui_lang="en")
     task = SimpleNamespace(id="CWP-OPEN-1", payload={**_payload(), "direction": direction}, invoice_no="INV-9001",
                            attended=attended)
+    party_present.ensure(account_dir, task.payload, direction)
     outcome = worker._handle_dbf_task(cfg, queue, task)
     return outcome, queue.acks
 
@@ -94,6 +96,7 @@ def test_every_direction_goes_to_its_writer_without_a_probe_first(datat, monkeyp
     queue = _Queue()
     task = SimpleNamespace(id=f"CWP-OPEN-{kind}", payload={**_payload(), "direction": direction, **extra},
                            invoice_no="INV-9001", attended=False)
+    party_present.ensure(datat, task.payload, direction)
     outcome = worker._handle_dbf_task(SimpleNamespace(default_depcod="", ui_lang="en"), queue, task)
     assert outcome is None and len(written) == 1 and queue.acks[-1]["ok"] is True
     assert "index_batch" not in written[0]          # 批末重建主档索引已去掉
