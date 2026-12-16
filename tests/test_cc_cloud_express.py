@@ -25,35 +25,61 @@ def read(path):
 
 
 class CloudExpressRow(unittest.TestCase):
-    def test_the_row_sits_under_the_express_places_in_the_desktop_connections(self):
+    def test_the_connections_page_has_three_groups_in_a_fixed_order(self):
+        # 用户 11-24 审定：站点 → 账本（MR.ERP → 本地 Express → 云端 Express）→ 电脑；站点行下不再写「Express」小字
         settings = read(SETTINGS)
         connections = settings.split("function Connections(", 1)[1].split("\nfunction ", 1)[0]
         self.assertEqual(settings.count("<CloudExpressRow api={api} />"), 1)
-        self.assertIn("<CloudExpressRow api={api} />", connections)
-        # 在「Express 位置」各行之后、以前授权的文件夹之前
-        self.assertLess(connections.index('"remove_place", { path }'), connections.index("<CloudExpressRow"))
-        self.assertLess(connections.index("<CloudExpressRow"), connections.index("companyFolders && legacy.length > 0"))
+        order = ["<Heading>{st.groupSite}</Heading>", 'data-slot="cc-site-row"', "<Heading>{st.groupLedgers}</Heading>",
+                 "<MrerpRow indent />", 'data-slot="cc-local-express-row"', "<CloudExpressRow api={api} />",
+                 "<PoolComputers inDesktop />"]
+        places = [connections.index(item) for item in order]
+        self.assertEqual(places, sorted(places), order)
+        self.assertNotIn("const kinds =", connections)
         self.assertIn('import { CloudExpressRow } from "@/components/cloud-express";', settings)
+
+    def test_local_express_is_renamed_and_its_folders_start_collapsed(self):
+        settings = read(SETTINGS)
+        connections = settings.split("function Connections(", 1)[1].split("\nfunction ", 1)[0]
+        self.assertIn("const [localOpen, setLocalOpen] = useState(false);", connections)
+        self.assertIn("{st.localExpress}", connections)
+        self.assertIn("{(localOpen || !roots.length) && (roots.length > 0", connections)
+        self.assertIn("{placesFeature && (localOpen || !roots.length) &&", connections)
+        self.assertIn("st.folderCount(", connections)
 
     def test_each_state_shows_an_existing_status_word(self):
         text = read(ROW)
-        line = text.split("export function cloudStatusLine(", 1)[1].split("\n}\n", 1)[0]
-        for state, word, tone in (
-            ('"connecting"', "st.status.connecting", '"connecting"'),
-            ('"connected"', "st.status.online", '"online"'),
-            ('"login_failed"', "op.reason.login_failed", '"attention"'),
-            ('"replaced"', "op.reason.account_in_use", '"attention"'),
-        ):
+        line = text.split("export function cloudStatusLine", 1)[1].split("\n}\n", 1)[0]
+        for state, word, tone in (('"connecting"', "st.status.connecting", '"connecting"'),
+                                  ('"connected"', "st.status.online", '"online"'),
+                                  ('"login_failed"', "loginReason(reason)", '"attention"'),
+                                  ('"replaced"', "op.reason.account_in_use", '"attention"')):
             self.assertIn(f"if (state === {state}) return {{ text: {word}, tone: {tone} }};", line)
         self.assertIn('return { text: st.notConnected, tone: "offline" };', line)
-        self.assertIn('className="cc-status-line text-caption" data-status={line.tone}', text)
+        self.assertIn('className="cc-status-line text-body" data-status={line.tone}', text)
         self.assertIn('<span className="cc-status-dot" />', text)
-        # 已连接 / 正在连接时不出「连接」；有连接才有「···」（重新查找、断开连接）
-        self.assertIn('{state !== "connected" && state !== "connecting" && (', text)
+
+    def test_the_more_menu_has_relogin_detail_disconnect_and_remove(self):
+        text = read(ROW)
         menu = text.split("<DropdownMenuContent", 1)[1].split("</DropdownMenuContent>", 1)[0]
-        self.assertIn("<DropdownMenuItem onSelect={reload}>{st.findAgain}</DropdownMenuItem>", menu)
+        order = ["{st.relogin}", "{st.installCommand}", "`${link.name || link.host} · ${link.user}`",
+                 "`CC ${cloud.version}`", "{st.disconnect}", "{st.remove}"]
+        self.assertEqual([menu.index(item) for item in order], sorted(menu.index(item) for item in order))
         self.assertIn('<DropdownMenuItem variant="destructive" onSelect={disconnect}>', menu)
-        self.assertIn("{st.disconnect}", menu)
+        # 11-28 用户：一个弹窗一次输完——「实操登录」两格并进连接弹窗，菜单里没有单独的「实操登录」
+        self.assertNotIn("{op.expressLogin}", menu)
+        self.assertNotIn("CloudOperatorLogin", text)
+
+    def test_the_connect_dialog_takes_the_operator_login_too_and_may_leave_it_empty(self):
+        text = read(ROW)
+        dialog = text.split("export const CloudExpressConnect", 1)[1].split("export const CloudAddPlace", 1)[0]
+        # 11-30 用户：下半段叫「Express 登录」（现有词条），上半段「远程连接」，两段层次对称；不再有「实操登录」
+        self.assertIn('data-slot="cc-cloud-express-operator-title">{op.expressLogin}</div>', dialog)
+        self.assertIn('{inline && <div className="text-body" data-slot="cc-cloud-express-remote-title">{st.remoteLink}</div>}', dialog)
+        self.assertNotIn("operatorLogin", text)
+        self.assertNotIn("operatorLogin", read(I18N))
+        self.assertIn("if (opUser.trim() && opPassword) {", dialog)   # 空着不报错、不拦
+        self.assertIn('placeholder={status?.operatorRemembered ? "••••••••" : undefined}', dialog)
 
     def test_old_desktops_without_the_actions_get_no_row(self):
         text = read(ROW)
@@ -64,19 +90,28 @@ class CloudExpressRow(unittest.TestCase):
         text = read(ROW)
         self.assertIn('api.call("cloud_status")', text)
         self.assertIn('api.call("cloud_prefill")', text)
+        # 新桌面版（connect_dialog）：一个弹窗交地址、用户名、密码（只在填了时带），带 inline；旧版不带密码、桥弹原生小窗
+        self.assertIn('api.call("cloud_connect", { host, port, user: user.trim(), inline: true, ...(password ? { password } : {}) })', text)
         self.assertIn('api.call("cloud_connect", { host, port, user: user.trim() })', text)
+        self.assertIn('api.call("cloud_operator_authorize", { connection: "default", inline: true, username: opUser.trim(), password: opPassword })', text)
+        self.assertIn('api.call("cloud_rescan")', text)
+        self.assertIn('api.call("cloud_add_place", { path: path.trim() })', text)
         self.assertIn('api.call("cloud_disconnect")', text)
-        self.assertEqual(set(re.findall(r'api\.call\("(\w+)"', text)),
-                         {"cloud_status", "cloud_prefill", "cloud_connect", "cloud_disconnect",
-                          "cloud_pair_begin", "cloud_pair_status"})
-        # 失败照实写在弹窗里，不排重试；原生小窗取消不报错
+        # 11-28 用户：断开只断开；「移除」才删连接与密码，桥 cloud_status 回 forget 才出
+        self.assertIn('api.call("cloud_forget")', text)
+        self.assertIn('{status.forget && (', text)
+        self.assertIn("const inline = !!useDesktopFeatures().connectDialog;", text)
         self.assertIn("if (result.cancelled) return;", text)
-        self.assertIn("if (!result.ok) return setError(st.linkFailed);", text)
-        # 唯一的计时器是配对块的倒计时（每秒一次、只在命令就绪时）；没有延时重试
         self.assertNotIn("setTimeout", text)
-        self.assertEqual(text.count("setInterval("), 1)
-        self.assertIn("const tick = setInterval(() => setNow(Date.now()), 1000);", text)
-        self.assertIn('if (pair.phase !== "ready") return;', text)
+
+    def test_the_dialog_shows_progress_and_the_login_failure_reason(self):
+        text = read(ROW)
+        dialog = text.split("export const CloudExpressConnect: FC", 1)[1].split("\n};\n", 1)[0]
+        self.assertIn('if (state === "connected") return onClose(true);', dialog)
+        self.assertIn("setError(loginReason(status.reason));", dialog)
+        self.assertIn("setError(op.reason.account_in_use);", dialog)
+        self.assertIn("{st.connecting}", dialog)
+        self.assertIn('placeholder={status?.remembered ? "••••••••" : undefined}', dialog)
 
     def test_prefill_is_shown_and_editable(self):
         text = read(ROW)
@@ -86,25 +121,26 @@ class CloudExpressRow(unittest.TestCase):
         self.assertIn("onChange={(e) => setAddress(e.target.value)}", dialog)
         self.assertIn("onChange={(e) => setUser(e.target.value)}", dialog)
         self.assertIn("{st.address}", dialog)
-        self.assertIn("{st.account}", dialog)
+        self.assertIn("{st.username}", dialog)
         self.assertIn('{t("cancel")}', dialog)
-        self.assertIn("{st.connect}", dialog)
 
-    def test_no_password_in_the_page_or_in_any_persisted_state(self):
+    def test_passwords_stay_in_the_dialog_and_are_never_persisted(self):
         text = read(ROW)
-        self.assertNotRegex(text, r'type=["{]?["\']?password')
         code = re.sub(r"//[^\n]*", "", text)
-        self.assertNotRegex(code.lower(), r"password")
         for persisted in ("localStorage", "sessionStorage", "setPref", "prefs-sync", "managed-agents", "zustand", "indexedDB"):
             self.assertNotIn(persisted, code)
+        # 只有连接弹窗与代录登录弹窗有密码框，提交后清空
+        self.assertEqual(len(re.findall(r'type="password"', text)), 2)
+        self.assertGreaterEqual(code.count('setPassword("")'), 2)
 
-    def test_cloud_places_are_read_only(self):
+    def test_cloud_places_show_ledger_counts_with_rescan_and_add_folder(self):
         text = read(ROW)
-        places = text.split("places.map((path) => (", 1)[1].split("))}", 1)[0]
-        self.assertNotIn("addFolder", text)
+        places = text.split("places.map((place) => (", 1)[1].split("))}", 1)[0]
+        self.assertIn("st.ledgerCount(place.ledgers)", places)
         self.assertNotIn("remove", places)
-        self.assertNotIn("Button", places)
-        self.assertIn('{state === "connected" &&', text)
+        self.assertIn('data-slot="cc-cloud-express-rescan"', text)
+        self.assertIn('data-slot="cc-cloud-express-add-place"', text)
+        self.assertIn("{open && link && (", text)
 
     def test_address_helpers(self):
         text = read(ROW)
@@ -120,7 +156,8 @@ class CloudExpressRow(unittest.TestCase):
         self.assertIn('from "@/components/ui/dropdown-menu"', text)
         self.assertIn('from "@/components/ui/input"', text)
         self.assertNotRegex(text, r"<(button|input)(?=[\s>/])")
-        self.assertIn('import { CloudIcon, FolderIcon, MoreHorizontalIcon } from "lucide-react";', text)
+        self.assertIn('import { ChevronRightIcon, FolderIcon, MoreHorizontalIcon } from "lucide-react";', text)
+        self.assertNotIn("CloudIcon", text)   # 用户 11-25：云端行前不加图标（没经审的装饰图标一律不加）
 
     def test_new_words_have_four_languages(self):
         text = read(I18N)
@@ -129,7 +166,10 @@ class CloudExpressRow(unittest.TestCase):
                     'cloudExpress: "Express บนคลาวด์", address: "ที่อยู่", account: "บัญชี",',
                     'cloudExpress: "クラウド Express", address: "アドレス", account: "アカウント",'):
             self.assertEqual(text.count(row), 1, row)
-
+        self.assertEqual(text.count("localExpress:"), 8)   # 设置与公司两组词条各四语
+        for key in ("groupSite:", "groupLedgers:", "folderCount:", "ledgerCount:", "relogin:",
+                    "reconnect:", "reconnectConfirm:", "remoteLink:", "expressNotFound:", "pathNotUsable:", "loginReason:", "through:"):
+            self.assertEqual(text.count(key), 4, key)
 
 
 def pairing_block(text):
@@ -139,13 +179,17 @@ def pairing_block(text):
 class CloudPairingBlock(unittest.TestCase):
     def test_shown_after_connect_and_from_the_menu(self):
         text = read(ROW)
-        self.assertIn("if (connected) pair();", text)
+        # 只对旧桌面版（没有自动安装、cloud_status 不带 forget）自动给命令；新桌面版由桥用连接时启动程序装，命令只留在「···」
+        self.assertIn("if (connected && !cloud && !status.installing && !status.forget) pair();", text)
         self.assertIn("onClose(true);", text)
         self.assertIn('<Dialog open onOpenChange={(v) => !v && onClose(false)}>', text)
         self.assertIn("{pairing !== null && <CloudPairing key={pairing} api={api} onDone={() => setPairing(null)} />}", text)
         menu = text.split("<DropdownMenuContent", 1)[1].split("</DropdownMenuContent>", 1)[0]
         self.assertIn('<DropdownMenuItem onSelect={pair} data-slot="cc-cloud-express-pair">', menu)
         self.assertIn("{st.installCommand}", menu)
+        # 11-30：手动兜底只在已连接、云端此刻没在报状态、不在自动安装时出现
+        self.assertIn('{state === "connected" && !cloud && !status.installing && (\n'
+                      '                <DropdownMenuItem onSelect={pair} data-slot="cc-cloud-express-pair">', menu)
         # 断开连接即丢掉配对块
         disconnect = text.split("const disconnect = () => {", 1)[1].split("};", 1)[0]
         self.assertIn("setPairing(null);", disconnect)
@@ -216,8 +260,8 @@ class CloudPairingBlock(unittest.TestCase):
         text = read(ROW)
         code = re.sub(r"//[^\n]*", "", text)
         self.assertNotRegex(code, r"console\.|fetch\(|localStorage|sessionStorage|navigator\.sendBeacon|reportCaught|withReport")
-        self.assertNotRegex(code.lower(), r"password")
-        self.assertNotRegex(code, r'type=["{]?["\']?password')
+        # 配对块里没有密码（密码框只在连接 / 代录登录弹窗，见 CloudExpressRow 的守护）
+        self.assertNotRegex(pairing_block(code).lower(), r"password")
         # 卸载即丢：命令只在 CloudPairing 的 state 里
         self.assertIn('const [pair, setPair] = useState<Pair>({ phase: "preparing" });', text)
         self.assertEqual(code.count("pair.command"), 2)
@@ -294,3 +338,67 @@ class HiddenInProduction(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CloudReconnect(unittest.TestCase):
+    """11-30 用户：被挤 / 未连接时行上一个「重新连接」；被挤时先用官方 AlertDialog 确认（会断开别处正在用的登录），一句话、不加标题。"""
+
+    def test_reconnect_button_shows_when_pushed_out_or_not_connected(self):
+        text = read(ROW)
+        self.assertIn('const offerReconnect = link && (state === "replaced" || state === "idle") && !status.step && !status.installing;', text)
+        self.assertIn('onClick={() => (state === "replaced" ? setConfirming(true) : reconnect())}', text)
+        self.assertIn("{st.reconnect}", text)
+
+    def test_reconnect_uses_the_saved_password_and_opens_the_dialog_without_one(self):
+        text = read(ROW)
+        self.assertIn('api.call("cloud_connect", { host: link.host, port: link.port, user: link.user, inline: true })', text)
+        self.assertIn('if (result?.code === "password_required") setDialog("connect");', text)
+
+    def test_confirm_is_the_kit_alert_dialog_with_one_sentence(self):
+        text = read(ROW)
+        block = text.split("<AlertDialog open={confirming}", 1)[1].split("</AlertDialog>", 1)[0]
+        self.assertIn("<AlertDialogTitle>{st.reconnectConfirm}</AlertDialogTitle>", block)
+        self.assertIn('<AlertDialogCancel>{t("cancel")}</AlertDialogCancel>', block)
+        self.assertIn("<AlertDialogAction onClick={reconnect}>{st.reconnect}</AlertDialogAction>", block)
+        self.assertNotIn("AlertDialogDescription", block)
+        self.assertIn('from "@/components/ui/alert-dialog";', text)
+
+    def test_provider_line_only_while_connected_or_not_connected(self):
+        text = read(ROW)
+        self.assertIn('{link && !step && !cloud && (state === "connected" || state === "idle") && (status.installLogoff || status.installBlocked) && (', text)
+
+    def test_reconnect_words_have_four_languages(self):
+        text = read(I18N)
+        for row in ('reconnect: "Reconnect", reconnectConfirm: "The other sign-in will be disconnected", remoteLink: "Remote connection",',
+                    'reconnect: "重新连接", reconnectConfirm: "别处的登录将断开", remoteLink: "远程连接",',
+                    'reconnect: "เชื่อมต่อใหม่", reconnectConfirm: "การเข้าสู่ระบบที่อื่นจะถูกตัดการเชื่อมต่อ", remoteLink: "การเชื่อมต่อระยะไกล",',
+                    'reconnect: "再接続", reconnectConfirm: "別の場所のサインインは切断されます", remoteLink: "リモート接続",'):
+            self.assertEqual(text.count(row), 1, row)
+
+
+class CloudInstallLogoff(unittest.TestCase):
+    """11-30：安装连接登录后没握手（重连回同账号已断开的旧会话）→ 行下一行「需先注销云端登录」，只在已连接 / 未连接时显示。"""
+
+    def test_logoff_line_shows_only_while_connected_or_not_connected(self):
+        text = read(ROW)
+        self.assertIn("{status.installLogoff ? st.cloudStep.logoff : st.cloudStep.provider}", text)
+
+    def test_cloud_states_sit_under_the_host_in_the_cloud_row(self):
+        # 11-30 用户：转圈与待处理状态放在云端这一行的副标题处，不另起一行（分不清是哪一行的状态）
+        text = read(ROW)
+        row = text.split('data-slot="cc-cloud-express-row"', 1)[1].split('data-slot="cc-cloud-express-toggle"', 1)[0]
+        head = text.split('data-slot="cc-cloud-express-host"', 1)[1].split("{!link ? (", 1)[0]
+        self.assertIn('data-slot="cc-cloud-express-step"', head)
+        self.assertIn("<Spinner />", head)
+        self.assertIn('"cc-cloud-express-logoff" : "cc-cloud-express-blocked"', head)
+        self.assertNotIn('<div className="cc-settings-row text-muted-foreground text-body" data-slot="cc-cloud-express-step">', text)
+        self.assertNotIn('<div className="cc-settings-row text-body" data-slot="cc-cloud-express-blocked">', text)
+        self.assertTrue(row is not None)
+
+    def test_logoff_words_have_four_languages(self):
+        text = read(I18N)
+        for row in ('provider: "Requires provider action", logoff: "Sign out of the cloud session first" },',
+                    'provider: "需服务商处理", logoff: "需先注销云端登录" },',
+                    'provider: "ต้องให้ผู้ให้บริการดำเนินการ", logoff: "ออกจากระบบคลาวด์ก่อน" },',
+                    'provider: "プロバイダーの対応が必要", logoff: "クラウドからサインアウトしてください" },'):
+            self.assertEqual(text.count(row), 1, row)
