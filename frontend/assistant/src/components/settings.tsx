@@ -787,6 +787,8 @@ export function LinkAction({ link, deviceState = "", onConnect, onDownload, disa
 // update_blocked：这台电脑的 CC 桌面版自动更新被 Windows 拦下（被拦的版本 + 时刻，UTC；服务端 connections/desktop_update.py）
 // 第 6 批（ADR-021）：id = 电脑编号（「···」移除用）、can_remove = 本人是登记人或管理员（10-16 起没有「常驻」，第 56 条）
 export type Computer = {
+  // 同一台电脑挂在 Express 与 MR.ERP 两条连接上合成一行时它连着的几种（第二阶段 4.10）；旧服务端没有
+  adapters?: string[];
   adapter: string;
   device: string;
   online: boolean;
@@ -819,8 +821,11 @@ function momentText(at?: string): string {
 
 /** 电脑名下那一行：连的是哪种；同名的几台（同一台电脑的不同 Windows 用户、换过设备密钥）再接最近登录 CC 的人与最后报到，只放值。 */
 export function computerCaption(row: Computer, twin: boolean): string {
-  const kind = row.adapter === "mrerp" ? "MR.ERP" : row.link?.kind === "cloud" ? co.cloudExpress : t("localExpress");
-  return [kind, ...(twin ? [row.user ?? "", momentText(row.last_seen)] : [])].filter(Boolean).join(" · ");
+  // 云端 Express 写经哪台电脑连上来（第二阶段）；同一台电脑挂在 Express 与 MR.ERP 两条连接上合成一行时两种都写
+  const kinds = row.link?.kind === "cloud"
+    ? [co.cloudExpress, ...(row.link.via ? [st.through(row.link.via)] : [])]
+    : (row.adapters?.length ? row.adapters : [row.adapter]).map((name) => (name === "mrerp" ? "MR.ERP" : t("localExpress")));
+  return [...kinds, ...(twin ? [row.user ?? "", momentText(row.last_seen)] : [])].filter(Boolean).join(" · ");
 }
 
 async function getJson<T>(method: string): Promise<T | null> {
@@ -861,12 +866,14 @@ export function PoolComputers({ inDesktop = false }: { inDesktop?: boolean }) {
     const timer = setInterval(load, 10000);
     return () => clearInterval(timer);
   }, [load]);
+  // 移除接口也按产品声明（ERP 是 masters.cc_companies.remove_computer）；没声明的是 Cowork 的
+  const removeApi = useProjects((s) => s.connect.remove_computer ?? REMOVE_COMPUTER);
   const remove = async (row: Computer) => {
     if (!row.id) return;
     setBusy(row.id);
     setError("");
     try {
-      await postMethod(REMOVE_COMPUTER, { device: row.id });
+      await postMethod(removeApi, { device: row.id });
       setRows((before) => (before ?? []).filter((item) => item.id !== row.id));
       load();
     } catch (e) { reportCaught(e, "settings");
