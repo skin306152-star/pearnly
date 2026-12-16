@@ -181,6 +181,7 @@ Connect,Connect
 Connect DMS,Connect DMS
 Connect DMS before adding an operator.,Connect DMS before adding an operator.
 Connect DMS to load the advisor list.,Connect DMS to load the advisor list.
+Connect Local Express,Connect Local Express
 Connect and save,Connect and save
 Connected,Connected
 Connected · {0},Connected · {0}
@@ -1138,6 +1139,7 @@ common.scan.retry,Try again
 common.scan.unsupported,"This browser cannot use the camera. Open this page in Chrome or Safari, or enter the code."
 common.yes,Yes
 "companion = pulled outbound by CC Desktop on the local machine, then stored here","companion = pulled outbound by CC Desktop on the local machine, then stored here"
+company.connect.connectLocal,Connect Local Express
 company.connect.expressLocal,Local Express
 connect.action.connect,Connect DMS
 connect.action.connectSave,Connect and save

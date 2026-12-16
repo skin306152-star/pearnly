@@ -298,6 +298,7 @@ def computers() -> list:
     from datetime import datetime, timezone
 
     from pearnly_core.cc_desktop import contracts as desktop_contracts
+    from pearnly_core.cc_desktop.wire import link_contracts
     from pearnly_erp_portal.express import companies as express_companies
 
     require_read()
@@ -306,12 +307,15 @@ def computers() -> list:
         return []
     moment = datetime.now(timezone.utc).replace(tzinfo=None)  # 表里的时间存 UTC（同 `express.companies.online_devices`）
     rows = frappe.get_all(express_companies.DEVICE, filters={"name": ["in", names]},
-                          fields=["name", "device_label", "companion_version", "last_seen_at", "signed_in_user"],
+                          fields=["name", "device_label", "companion_version", "last_seen_at", "signed_in_user",
+                                  "link_kind", "link_via", "link_host"],
                           order_by="device_label asc", limit_page_length=express_companies.DEVICES_MAX)
     return [{"adapter": "express", "device": row.device_label or row.name, "online": bool(desktop_contracts.online(row.last_seen_at, moment)),
              "version": row.companion_version or "", "folders": [], "id": row.name, "can_remove": False,
              # 同名几台靠这两项分得清（最近登录 CC 的人、最后报到 UTC），网页只在同名时带出（12-16）
              "user": row.signed_in_user or "",
+             # 本地 / 云端 Express（12-16，形状同 Cowork `companion.devices.links`：云端 {kind, via, host}，其余 None）
+             "link": link_contracts.view(row.link_kind, row.link_via, row.link_host),
              "last_seen": row.last_seen_at.strftime("%Y-%m-%dT%H:%M:%SZ") if row.last_seen_at else ""} for row in rows]
 
 

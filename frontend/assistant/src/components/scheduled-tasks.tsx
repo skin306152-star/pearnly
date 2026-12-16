@@ -140,7 +140,7 @@ type Options = { readers?: Reader[]; accounts?: Array<{ code: string; name: stri
 
 const ADAPTERS = [
   { adapter: "mrerp", label: "MR.ERP" },
-  { adapter: "express", label: "Express" },
+  { adapter: "express", label: t("localExpress") }, // 定时任务只接本地 Express（12-16 分开叫）
 ];
 // 每种 ERP 只认主连接（服务端 `records` 标的 `main`：最早建、启用、不挂客户），与电脑登记、录入入口、LINE、CC 同一条（ADR-021）
 const mainOf = (rows: Connection[] | null | undefined, adapter: string) => (rows || []).find((r) => r.adapter === adapter && r.main) || null;
@@ -1303,7 +1303,7 @@ function HelperConnect({ tr, connection, adapter, onClose }: { tr: Tr; connectio
   }, [connection, adapter]);
   const [missing, setMissing] = useState(false);
   return (
-    <Modal open onClose={onClose} title={adapter === "express" ? `${tr("Connect")} Express` : tr("cowork.folder.connectHelper")}>
+    <Modal open onClose={onClose} title={adapter === "express" ? co.connectLocal : tr("cowork.folder.connectHelper")}>
       <div className="flex flex-col items-start gap-(--cc-space-12) pb-(--cc-space-12)">
         <Chip tone={online ? "ok" : "wait"}>{online ? tr("connect.state.connected") : tr("intake.agent.state.missing")}</Chip>
         <button

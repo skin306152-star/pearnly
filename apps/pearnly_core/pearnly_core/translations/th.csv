@@ -181,6 +181,7 @@ Connect,เชื่อมต่อ
 Connect DMS,เชื่อมต่อ DMS
 Connect DMS before adding an operator.,กรุณาเชื่อมต่อ DMS ก่อนเพิ่มพนักงาน
 Connect DMS to load the advisor list.,กรุณาเชื่อมต่อ DMS ก่อนจึงจะอ่านรายชื่อที่ปรึกษาได้
+Connect Local Express,เชื่อมต่อ Express ในเครื่อง
 Connect and save,เชื่อมต่อและบันทึก
 Connected,เชื่อมต่อแล้ว
 Connected · {0},เชื่อมต่อแล้ว · {0}
@@ -1140,6 +1141,7 @@ common.scan.retry,ลองอีกครั้ง
 common.scan.unsupported,เบราว์เซอร์นี้ใช้กล้องไม่ได้ กรุณาเปิดหน้านี้ใน Chrome หรือ Safari หรือป้อนรหัสด้วยตนเอง
 common.yes,ใช่
 "companion = pulled outbound by CC Desktop on the local machine, then stored here",companion = CC เดสก์ท็อปดึงข้อมูลบนเครื่องแล้วบันทึกที่นี่
+company.connect.connectLocal,เชื่อมต่อ Express ในเครื่อง
 company.connect.expressLocal,Express ในเครื่อง
 connect.action.connect,เชื่อมต่อ DMS
 connect.action.connectSave,เชื่อมต่อและบันทึก

@@ -800,6 +800,8 @@ export type Computer = {
   // 最近登录 CC 的人、最后报到（UTC ISO）：同名几台时名下带出，分得清（12-16）；旧服务端没有
   user?: string;
   last_seen?: string;
+  // 经哪台电脑连上来：云端 Express 的那台是 { kind: "cloud", via, host }，本地的没有（12-16 名下分本地 / 云端）
+  link?: { kind: string; via?: string; host?: string } | null;
 };
 
 /** 「Windows 拦截了 v1.5.2 的自动更新」；带时刻时接上「· 昨天 18:18」（按这台设备的时区，同对话里的时间）。 */
@@ -818,7 +820,7 @@ function momentText(at?: string): string {
 
 /** 电脑名下那一行：连的是哪种；同名的几台（同一台电脑的不同 Windows 用户、换过设备密钥）再接最近登录 CC 的人与最后报到，只放值。 */
 export function computerCaption(row: Computer, twin: boolean): string {
-  const kind = row.adapter === "mrerp" ? "MR.ERP" : "Express";
+  const kind = row.adapter === "mrerp" ? "MR.ERP" : row.link?.kind === "cloud" ? co.cloudExpress : t("localExpress");
   return [kind, ...(twin ? [row.user ?? "", momentText(row.last_seen)] : [])].filter(Boolean).join(" · ");
 }
 

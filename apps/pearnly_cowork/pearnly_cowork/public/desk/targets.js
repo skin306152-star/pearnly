@@ -112,7 +112,7 @@
 	 * 用本账号登录，桌面端就按账号权限自动连上（服务端 `companion.api.register`，没有 Express 通道时由它建）。
 	 */
 	async function express_dialog({connection, on_done}) {
-		return helper_dialog({connection, adapter: "express", title: `${__("Connect")} ${__("company.connect.expressLocal")}`, on_done});
+		return helper_dialog({connection, adapter: "express", title: __("company.connect.connectLocal"), on_done});
 	}
 
 	/**

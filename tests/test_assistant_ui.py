@@ -1531,11 +1531,14 @@ assert.deepEqual(view.lines, ["版本", "v1.5.2", "检查更新"]);
         self.run_page(r"""
 const pc = { adapter: "express", device: "PC-02", online: false, version: "1.12.27", folders: [], id: "d1",
   user: "a@example.com", last_seen: "2026-12-15T11:32:00Z" };
-assert.equal(computerCaption(pc, false), "Express");
+assert.equal(computerCaption(pc, false), "本地 Express");
 const twin = computerCaption(pc, true);
-assert.match(twin, /^Express · a@example\.com · .+\d\d:\d\d$/);
-assert.equal(computerCaption({ ...pc, user: "", last_seen: "" }, true), "Express");      // 旧服务端没有这两项
+assert.match(twin, /^本地 Express · a@example\.com · .+\d\d:\d\d$/);
+assert.equal(computerCaption({ ...pc, user: "", last_seen: "" }, true), "本地 Express");      // 旧服务端没有这两项
 assert.equal(computerCaption({ ...pc, adapter: "mrerp" }, false), "MR.ERP");
+// 本地 / 云端分开叫（12-16）：电脑记录的 link 是云端那台才叫云端
+assert.equal(computerCaption({ ...pc, link: { kind: "cloud", via: "ACC-01", host: "z1" } }, false), "云端 Express");
+assert.equal(computerCaption({ ...pc, link: null }, false), "本地 Express");
 assert.ok(text(html(ComputerRow, { row: pc, twin: true })).includes(twin));
 """, lang="zh")
 
@@ -1548,13 +1551,13 @@ const computer = { adapter: "express", device: "NOTEBOOK-REC", online: true, ver
 const hhmm = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" }).format(at);
 // 文件夹按公司在主档页看（ADR-020，2026-10-15）：网页「连接」每台电脑下不再列文件夹
 assert.deepEqual(text(html(ComputerRow, { row: computer })),
-  ["NOTEBOOK-REC", "Express", `Windows blocked the automatic update to v1.5.2 · Yesterday ${hhmm}`, "Connected"]);
+  ["NOTEBOOK-REC", "Local Express", `Windows blocked the automatic update to v1.5.2 · Yesterday ${hhmm}`, "Connected"]);
 // 服务端存的是 UTC：11:18 UTC = 曼谷 18:18（英文页面是 12 小时制，同对话里的时间）
 assert.match(blockedLine("1.5.2", "2026-10-13T11:18:00+00:00"), / 06:18 PM$/);
 // 没被拦、旧版 CC 桌面版不报：没有这一句
 for (const blocked of [null, undefined]) {
   assert.deepEqual(text(html(ComputerRow, { row: { ...computer, update_blocked: blocked } })).slice(0, 3),
-    ["NOTEBOOK-REC", "Express", "Connected"]);
+    ["NOTEBOOK-REC", "Local Express", "Connected"]);
 }
 """, lang="en")
 
@@ -1564,10 +1567,10 @@ for (const blocked of [null, undefined]) {
 const computer = { adapter: "express", device: "ACC-02", online: false, version: "1.7.0", folders: [] as string[], id: "CCD-2",
   connection: "CWEC-1", can_remove: true };
 const shown = html(ComputerRow, { row: computer, onRemove: () => {} });
-assert.deepEqual(text(shown), ["ACC-02", "Express", "Disconnected"]);
+assert.deepEqual(text(shown), ["ACC-02", "Local Express", "Disconnected"]);
 assert.match(shown, /aria-label="More"/);
 const plain = html(ComputerRow, { row: { ...computer, can_remove: false } });
-assert.deepEqual(text(plain), ["ACC-02", "Express", "Disconnected"]);
+assert.deepEqual(text(plain), ["ACC-02", "Local Express", "Disconnected"]);
 assert.doesNotMatch(plain, /aria-label="More"/);
 """, lang="en")
 
