@@ -809,7 +809,7 @@ function MobileChatPill({ onNew }: { onNew: () => void }) {
 }
 
 // 顶部（设计文档 3.9）：「公司名 ›」（挂在公司下时，点了打开右侧会话栏的公司卡）+ 对话名（点了就地改名）+「···」。
-// 月份、分店胶囊在输入框下巴里。
+// 月份胶囊在输入框下巴里。
 function ConversationTitle() {
   return (
     <div className="flex min-w-0 items-center gap-(--cc-space-2)">

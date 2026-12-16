@@ -371,7 +371,7 @@ export function formatAmount(value: string | number | null | undefined): string 
  *  只有日期的（「2026-09-30」）只显示日期；不带时区的不猜（不补 Z，原先当成 UTC 晚了 7 小时），原样显示。 */
 export { formatWhen } from "@/lib/when";
 
-// ---------------------------------------------------------------- 公司详情缓存（顶栏分店胶囊要知道这家有几个分店）
+// ---------------------------------------------------------------- 公司详情缓存
 const detailCache = new Map<string, Promise<Detail | null>>();
 
 export function cachedDetail(company: string): Promise<Detail | null> {
@@ -387,20 +387,6 @@ export function cachedDetail(company: string): Promise<Detail | null> {
 export function dropCachedDetail(company?: string) {
   if (company) detailCache.delete(company);
   else detailCache.clear();
-}
-
-/** 这家公司的分店（多于一个时页面才出分店胶囊）。 */
-export function useBranches(company: string): Branch[] {
-  const [branches, setBranches] = useState<Branch[]>([]);
-  useEffect(() => {
-    let alive = true;
-    setBranches([]);
-    void cachedDetail(company).then((detail) => alive && setBranches(branchesOf(detail)));
-    return () => {
-      alive = false;
-    };
-  }, [company]);
-  return branches;
 }
 
 // ---------------------------------------------------------------- 待处理计数

@@ -4,8 +4,9 @@
 - `allowed`：主档在，且这个人能录入（`scope.allowed("intake")`）。
 - `view`：侧栏组头显示的名称与副标题（税号）。
 - `context`：给 CC 的公司说明（`service.context_text`），出错记日志、回空串，不挡发话。
-- `SCOPE = True`：对话可以再指定一个分店（5 位分店号，空 = 不指定，补充 甲.2）。
-- `LEDGER` / `ledgers`：本对话账套（共用层 `pearnly_core.assistant.ledger`，A 线 11-12）：这家（对话指定的分店）的账套，
+- `SCOPE = False`：对话不再指定分店（12-16 取消分店选择器：正式租户没人用，要哪个分店的账套直接选本对话账套）；存量会话
+  记着的分店号不再起作用（共用层照旧传进来，这里一律不看）。
+- `LEDGER` / `ledgers`：本对话账套（共用层 `pearnly_core.assistant.ledger`，A 线 11-12）：这家的账套（各分店），
   覆盖本月的按 `identity.covering`，多本时按记住的现用账套 / 可写优先（`current_book.pick`，同定时任务与自动推），恰好一本即默认；
   一本都不覆盖用最新一本可写的（同原右栏兜底）。编号 = 账套与电脑无关的编号（`identity.book_id`，同 ERP 的 ``book_key``，
   A 线 11-12）；11-12 以前存下的 ``"<连接>|<账套键>"``（:func:`ledger_id` / :func:`ledger_parts`）读时经 :func:`canonical_ledger` 映射。
@@ -20,7 +21,7 @@ from pearnly_cowork.companies.access import COMPANY
 
 KIND = "company"
 PERIOD = True
-SCOPE = True
+SCOPE = False
 LEDGER = True
 LEDGER_SEP = "|"
 LEDGER_OPTIONS_MAX = 50
@@ -54,10 +55,6 @@ def allowed(ref, user) -> bool:
     return bool(isinstance(ref, str) and ref and len(ref) <= 140 and frappe.db.exists(COMPANY, ref))
 
 
-def valid_scope(value) -> bool:
-    return identity.scope_value(value) is not None
-
-
 def view(refs, user) -> dict:
     """`{编号: {title, subtitle}}`；不存在的、这个人不能用的不给（那些对话显示在「最近」）。"""
     names = [ref for ref in dict.fromkeys(refs or ()) if isinstance(ref, str) and ref][:500]
@@ -87,15 +84,13 @@ def _month(period) -> str:
 
 
 def ledgers(ref, period, work_scope, user) -> dict:
-    """这家这个月（对话指定的分店）可选的账套与默认（见文件头）。只读：读接口也调（`listed_books`，不补存主档税号）。"""
+    """这家这个月可选的账套与默认（见文件头；``work_scope`` 不看，12-16）。只读：读接口也调（`listed_books`，不补存主档税号）。"""
     from pearnly_cowork.companies import current_book, service
 
     if not service.exists(ref):
         return {"options": [], "default": ""}
     row = service.get(ref)
     sets = service.listed_books(row, None)
-    branch = identity.scope_value(work_scope) or ""
-    sets = (identity.scoped(sets, branch) or sets) if branch else sets
     month = _month(period)
     covering = identity.covering(sets, month)
     if len(covering) > 1:
@@ -124,8 +119,6 @@ def book_of(ref, value, work_scope="") -> dict | None:
     if not text or not service.exists(ref):
         return None
     sets = service.listed_books(service.get(ref), None)
-    branch = identity.scope_value(work_scope) or ""
-    sets = (identity.scoped(sets, branch) or sets) if branch else sets
     connection, key = ledger_parts(text)
     for item in sets:
         if item["identity"] == text or (key and any(
@@ -151,8 +144,7 @@ def context(ref, period, work_scope, user) -> str:
     from pearnly_cowork.companies import service
 
     try:
-        return service.context_text(ref, period or "", work_scope if identity.scope_value(work_scope) else "",
-                                    ledger=True)
+        return service.context_text(ref, period or "", ledger=True)
     except Exception:
         frappe.log_error(title="Cowork company context failed")
         return ""

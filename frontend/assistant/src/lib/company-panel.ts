@@ -222,7 +222,7 @@ function fetchDetail(company: string, period: string): Promise<void> {
       if (asked.get(key) !== mine) return;
       details.set(key, next);
       hintTitle(next.company.id, next.company.title);
-      dropCachedDetail(company); // 顶栏分店胶囊等用的另一份缓存，下次重取
+      dropCachedDetail(company); // 公司详情的另一份缓存，下次重取
       useDetails.setState({ [key]: { detail: next, error: "" } });
     } catch (e) { reportCaught(e, "company-panel");
       if (asked.get(key) !== mine) return;

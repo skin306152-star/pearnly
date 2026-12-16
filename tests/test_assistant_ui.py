@@ -478,7 +478,7 @@ class TextTests(unittest.TestCase):
             words = block(company, f"  {lang}: {{")
             sets[lang] = keys(words) | keys(block(words, "kind: {"))
             self.assertTrue({"companies", "refreshSets", "deleteCompanyAsk", "allSets", "notes", "docFolder", "monthFolder", "accountSets",
-                             "taxDrafts", "remembered", "noPeriod", "period", "branch", "noBranch", "headOffice", "branchShort",
+                             "taxDrafts", "remembered", "noPeriod", "period", "branch", "headOffice", "branchShort",
                              "combinedVat", "showMore", "deleteCompany", "chooseOnComputer", "changeFolder",
                              "removeFolder", "updateDesktop", "folderOk", "folderWaiting", "folderOffline", "folderMissing",
                              "payCash", "payCredit", "vatClaim", "vatExpense", "pending", "handToCC", "handToCCText", "handToCCOne",
@@ -3123,24 +3123,25 @@ class CompanyMasterSourceTests(unittest.TestCase):
         self.assertNotIn("cc:open-company-card", projects)
         self.assertNotIn("ConversationFiling", projects)
         self.assertNotIn("ConversationFiling", page)
-        self.assertIn('const change = (next: Partial<Pick<Filing, "period" | "scope">>) => void fileSession(remoteId, next).catch(withReport(report, "projects"));',
+        self.assertIn('const change = (next: Partial<Pick<Filing, "period">>) => void fileSession(remoteId, next).catch(withReport(report, "projects"));',
                       projects.split("const FilingChips: FC<", 1)[1].split("\n};", 1)[0])
         # 用户 10-17：没挂公司的已有对话不能再归到公司——下巴空着（新对话开之前在下巴 / 手机问候下面选公司照旧）
         self.assertIn("if (!project) return null;", session)
         self.assertNotIn("UnfiledChin", projects)
         # 手机已有对话：「…」里的「处理月份」「分店」子菜单（挂在公司下才有；分店只在不止一个分店时），各项与胶囊共用
         mobile = block(projects, "export const MobileFilingItems: FC = () => {")
-        self.assertIn("if (!kind || !remoteId || !filing.project) return null;", mobile)
+        self.assertIn("if (!kind || !remoteId || !filing.project || !withPeriod) return null;", mobile)
         self.assertIn('<SubMenu icon={<CalendarIcon />} label={co.period}', mobile)
         self.assertIn("<PeriodChoices value={filing.period} onChange={(period) => change({ period })} />", mobile)
-        self.assertIn("{withScope && branches.length > 1 && (", mobile)
-        self.assertIn("<BranchChoices branches={branches} value={filing.scope} onChange={(scope) => change({ scope })} />", mobile)
+        # 12-16 取消分店选择器：下巴、手机「…」、新建页都不再有分店（正式租户没人用；要哪个分店的账套直接选账套）
+        for gone in ("BranchChoices", "BranchChip", "useBranches", "withScope"):
+            self.assertNotIn(gone, projects, gone)
         self.assertNotIn("MoveToMenu", mobile)
         chips = read("components/period-chip.tsx")
         self.assertIn("<PeriodChoices value={value} onChange={onChange} allowNone={allowNone} />",
                       chips.split("export const PeriodChip: FC<", 1)[1].split("\n};", 1)[0])
-        self.assertIn("<BranchChoices branches={branches} value={value} onChange={onChange} />",
-                      chips.split("export const BranchChip: FC<", 1)[1].split("\n};", 1)[0])
+        self.assertNotIn("BranchChip", chips)
+        self.assertNotIn("noBranch", read("i18n.ts"))
         css = read("globals.css")
         self.assertIn("  .cc-composer-chin:empty { display: none; }", css)
         self.assertIn(".cc-mshell .cc-composer-chin { min-height: var(--cc-chin-h-phone); }", css)

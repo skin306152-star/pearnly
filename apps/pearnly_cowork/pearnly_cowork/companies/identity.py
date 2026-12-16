@@ -254,44 +254,6 @@ def branches(books: Iterable[Mapping[str, Any]]) -> list:
     return out
 
 
-def scoped(books: Iterable[Mapping[str, Any]], scope: str) -> list:
-    """对话指定了分店（`scope`）时只留这个分店的账套；没指定原样。"""
-    books = list(books)
-    if not scope:
-        return books
-    return [item for item in books if item.get("branch") == scope]
-
-
-def route_branch(fields: Mapping[str, Any] | None, *, direction: str, company_branches: Iterable[str],
-                 scope: str = "") -> dict:
-    """推送时这张单据该进哪个分店的账套（补充 甲.3）：
-    - 进项看买方分店、销项看卖方分店（我方开票的分店），票面读出了就只认这个分店（`source = document`）；
-      公司没有这个分店时 `known = False`（照硬闸提示，不静默改）；
-    - 票面没有（简易税票、收据）→ 用对话的分店（`conversation`）；
-    - 对话也没定：公司只有一个分店就是它（`only`），有几个就要问一次（`ask`）。
-    回 `{branch, source, known}`；`branch` 为空表示要问。"""
-    fields = fields if isinstance(fields, Mapping) else {}
-    own = "buyer" if str(direction or "") == "purchase" else "seller"
-    known = sorted({branch(item) for item in company_branches or () if str(item or "").strip()})
-    printed = digits(fields.get(f"{own}_branch"))
-    if printed:
-        number = branch(printed)
-        return {"branch": number, "source": "document", "known": number in known or not known}
-    if scope:
-        return {"branch": branch(scope), "source": "conversation", "known": branch(scope) in known or not known}
-    if len(known) <= 1:
-        return {"branch": known[0] if known else "", "source": "only", "known": True}
-    return {"branch": "", "source": "ask", "known": True}
-
-
-def scope_value(value: object) -> str:
-    """对话的分店范围（共用层 `project_scope`）：5 位分店号；空 = 不指定；别的形状不认（回 None）。"""
-    text = str(value or "").strip()
-    if not text:
-        return ""
-    return text if re.fullmatch(r"\d{5}", text) else None
-
-
 __all__ = ["BOOKS_MAX", "HEAD_OFFICE", "autofill", "belongs", "book", "branch", "branches", "company_identity", "ledger_labels",
-           "covering", "digits", "for_branch", "for_day", "identities", "name_identity", "newest_first", "route_branch",
-           "scope_value", "scoped", "tax_id", "usable", "writable_first"]
+           "covering", "digits", "for_branch", "for_day", "identities", "name_identity", "newest_first",
+           "tax_id", "usable", "writable_first"]

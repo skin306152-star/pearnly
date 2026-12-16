@@ -819,7 +819,7 @@ export const ChoicesSection: FC<{ company: string; choices: Choice[] | null; per
   );
 };
 
-/** 公司规则的范围：全公司 / 分店 X（总公司照分店胶囊写「总公司」）。 */
+/** 公司规则的范围：全公司 / 分店 X（总公司写「总公司」）。 */
 export const ruleScope = (choice: Pick<Choice, "branch">) => (choice.branch ? (choice.branch === "00000" ? branchShort(choice.branch) : co.branchN(choice.branch)) : co.wholeCompany);
 
 type ChoiceRowProps = {

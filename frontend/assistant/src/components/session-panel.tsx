@@ -18,7 +18,7 @@
 // 样式只用 globals.css 的 .cc-panel* 与变量。
 
 import { useAuiState } from "@assistant-ui/react";
-import { BookOpenIcon, Building2Icon, CalendarIcon, ChevronDownIcon, MoreHorizontalIcon, StoreIcon, XIcon } from "lucide-react";
+import { BookOpenIcon, Building2Icon, CalendarIcon, ChevronDownIcon, MoreHorizontalIcon, XIcon } from "lucide-react";
 import { Fragment, type FC, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { InlineRename } from "@/components/assistant-ui/thread-list";
 import { ConnectButton } from "@/components/connect-button";
@@ -38,10 +38,10 @@ import {
   TasksSection,
 } from "@/components/company-cards";
 import { MonthCard } from "@/components/month-ledger";
-import { branchName, Choice } from "@/components/period-chip";
+import { Choice } from "@/components/period-chip";
 import { FileTypeIcon, useResults } from "@/components/results-panel";
 import { co, t } from "@/i18n";
-import { branchesOf, branchShort, companyLine, type Detail, monthLabel } from "@/lib/companies";
+import { branchesOf, companyLine, type Detail, monthLabel } from "@/lib/companies";
 import { chooseLedger, ledgerLabel, type LedgerView, useConversationLedger } from "@/lib/conversation-ledger";
 import { shownError } from "@/lib/frappe";
 import { withReport } from "@/lib/caught";
@@ -297,14 +297,13 @@ export const LedgerMenu: FC<{ entry: LedgerView | null; onChoose: (id: string) =
   );
 };
 
-/** 公司卡：名称、法定名、税号 · 分店，合并申报；本对话的月份、分店与本对话账套（LedgerRow，服务端定的、可改），下面「全部账套」
+/** 公司卡：名称、法定名、税号 · 分店，合并申报；本对话的月份与本对话账套（LedgerRow，服务端定的、可改），下面「全部账套」
  *  展开看这家的全部账套（多分店按分店分组，覆盖这个月的高亮：服务端标的 covers）。
  *  卡头「···」：这家公司的改名 / 刷新账套 / 在 ERP 中打开 / 删除公司（同侧栏组头，按产品声明；一项都没有时不出）；改名就地改名称那一行。 */
 const CompanyCard: FC<{ detail: Detail; session: string; filing: Filing; reload: () => Promise<void> }> = ({ detail, session, filing, reload }) => {
-  const { period, scope } = filing;
+  const { period } = filing;
   const c = detail.company;
   const branches = branchesOf(detail);
-  const branch = branches.find((b) => b.branch === scope);
   const legal = c.legal_name && c.legal_name !== c.title ? c.legal_name : "";
   const line = companyLine(c);
   const menu = useCompanyMenu();
@@ -352,7 +351,6 @@ const CompanyCard: FC<{ detail: Detail; session: string; filing: Filing; reload:
         </div>
       )}
       {period && <InfoRow icon={<CalendarIcon />} label={co.period} value={monthLabel(period)} />}
-      {scope && <InfoRow icon={<StoreIcon />} label={co.branch} value={branch ? branchName(branch) : branchShort(scope)} />}
       <LedgerRow session={session} filing={filing} />
       {detail.account_sets.length > 0 && (
         <>

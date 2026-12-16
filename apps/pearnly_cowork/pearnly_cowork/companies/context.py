@@ -113,10 +113,10 @@ def _rule_lines(rules) -> list:
 
 
 def company_note(data: Mapping[str, Any]) -> str:
-    """`data`：`{id, title, legal_name, tax_id, combined_vat, period, scope, account_sets, branches, covering, folders,
+    """`data`：`{id, title, legal_name, tax_id, combined_vat, period, account_sets, branches, covering, folders,
     notes, rules}`（`id` 是主档编号，CC 调工具时认它，2026-10-16 测试：只给了税号，CC 把税号当 company 传，查单先失败一次）。`rules` 是公司规则（`rules.context_rows`）。`account_sets` 已按新年度在前排好；`covering` 是覆盖这个月的（连接, 账套键）；`branches` 是分店清单
     （`identity.branches`）。"""
-    period, scope = str(data.get("period") or ""), str(data.get("scope") or "")
+    period = str(data.get("period") or "")
     branches = list(data.get("branches") or [])
     numbers = [item.get("branch") for item in branches if item.get("branch")]
     about = [safe(data.get("legal_name"))] if data.get("legal_name") else []
@@ -134,13 +134,9 @@ def company_note(data: Mapping[str, Any]) -> str:
              "Work for this company unless the user says otherwise; ask before acting on another company."]
     if period:
         lines.append(month_line(period))
-    if len(numbers) > 1 or scope:
-        lines.append("Branches: " + ", ".join(_branch_name(safe(number)) for number in numbers) + "."
-                     if numbers else "Branches: none reported.")
-    if scope:
-        lines.append(f"Work branch: {_branch_name(safe(scope))}. Use only this branch's account sets; a document whose "
-                     "printed buyer branch (seller branch for sales) is another branch belongs to that branch.")
-    elif len(numbers) > 1 and data.get("ledger"):
+    if len(numbers) > 1:
+        lines.append("Branches: " + ", ".join(_branch_name(safe(number)) for number in numbers) + ".")
+    if len(numbers) > 1 and data.get("ledger"):
         lines.append("This company has several branches; this conversation's account set (below) decides which "
                      "branch's books it writes to.")
     elif len(numbers) > 1:
@@ -154,8 +150,6 @@ def company_note(data: Mapping[str, Any]) -> str:
     if PROGRAMS.get(str(data.get("adapter") or "")):
         lines.append(f"Books: kept in {PROGRAMS[str(data['adapter'])]}.")
     sets = list(data.get("account_sets") or [])
-    if scope:
-        sets = [item for item in sets if item.get("branch") == scope] or sets
     # 有本对话账套（`data["ledger"]`）：写进哪本由共用层接在后面的那一段定，这里只列出、不标「覆盖这个月」（A 线 11-12 R2-5）
     covering = set() if data.get("ledger") else set(data.get("covering") or ())
     if sets:

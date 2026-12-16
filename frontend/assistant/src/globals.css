@@ -958,7 +958,7 @@
   --cc-search-px: 10px;           /* 现有值·CC 自定：侧栏搜索框左右 */
   --cc-composer-inset: 14px;      /* 现有值·CC 自定：两行输入框（手机）上、左右内边距 */
   --cc-composer-inset-b: 10px;    /* 现有值·CC 自定：两行输入框（手机）下内边距 */
-  --cc-chip-max-w: 16rem;         /* 现有值·CC 自定：下巴按钮、月份分店胶囊最宽 */
+  --cc-chip-max-w: 16rem;         /* 现有值·CC 自定：下巴按钮、月份胶囊最宽 */
   --cc-step-detail-lh: var(--code-text-body-lh);   /* 20：步骤明细里命令与输出的行高 */
   --cc-menu-item-gap: 10px;       /* 现有值·CC 自定：菜单项图标与字之间 */
   --cc-pill-h: 48px;              /* 外壳实测：手机抽屉「新建」胶囊高 */
@@ -2197,7 +2197,7 @@
   .cc-tabs[data-edge="top"] [role="tab"] { margin-top: calc(var(--cc-hairline) * -1); margin-bottom: 0; border-top: var(--cc-tab-indicator) solid transparent; border-bottom: 0; }
   .cc-tabs[data-edge="top"] [role="tab"][data-state="active"] { border-color: var(--cc-ink); }
 
-  /* ── 公司主档（ADR-020，只在 Cowork）：侧栏公司组、月份分店胶囊、公司页、主档页、待处理 ── */
+  /* ── 公司主档（ADR-020，只在 Cowork）：侧栏公司组、月份胶囊、公司页、主档页、待处理 ── */
   /* 侧栏公司组头（.cc-project-row）的样式是通用组标题 .cc-group-*（上面「侧栏组标题」）；这里只留别处还在用的零件 */
   /* 待处理展开开关的箭头：同组标题箭头 12（按钮排查 H19） */
   .cc-project-chevron { width: var(--cc-group-chevron); height: var(--cc-group-chevron); transition: transform var(--cc-dur-fast) var(--cc-ease); }

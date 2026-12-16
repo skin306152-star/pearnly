@@ -186,12 +186,12 @@ def default_scope(tool_input) -> dict | None:
     """这次读哪家公司的账套。回 ``{"scope": 给模型看的范围, "sets": 账套（`service.book` 的样子）或 None = 不限}``：
 
     - 给了 ``company``（别的那家）：那家的全部账套（各年度、各分店）。
-    - 本对话挂在某家公司：没给 ``all_companies`` → 这家的账套（对话指定了分店只看该分店，`service.work_sets`）；
+    - 本对话挂在某家公司：没给 ``all_companies`` → 这家的账套（各年度、各分店，`service.work_sets`）；
       给了 → 不限，``scope`` 标 ``all_companies``，照「所有公司」逐家答。
     - 没挂公司、也没给 ``company``：回 None，照旧不限、不加 ``scope``。
 
     ``company`` 可以是主档编号或税号（`resolve`；本对话公司的税号等于没给）；给错回 ``{"failed": 原因}``。调用自己点了账套 / 连接的不走这里（由调用方判），照旧按点的取。"""
-    filed, _period, work_scope = _filed()
+    filed, _period, _scope = _filed()
     filed = filed if filed and service.exists(filed) else ""
     given = str(tool_input.get("company") or "").strip()
     wanted, reason = resolve(given, filed) if given else ("", None)
@@ -206,11 +206,8 @@ def default_scope(tool_input) -> dict | None:
     if tool_input.get("all_companies") and not wanted:
         return {"scope": {"all_companies": True}, "sets": None}
     row = service.get(filed)
-    branch = identity.scope_value(work_scope) or ""
-    sets = service.work_sets(row.name, branch)
+    sets = service.work_sets(row.name)
     view = {"company": row.title, "company_id": row.name, "conversation_company": True, "account_sets": len(sets)}
-    if branch and any(item.get("branch") == branch for item in sets):
-        view["branch"] = branch
     return {"scope": view, "sets": sets}
 
 

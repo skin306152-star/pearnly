@@ -21,13 +21,13 @@
 // 删公司在组头与公司卡的「···」里，先确认一次（主会话 11-07 定案 #8）；出错时在侧栏显示一行（服务端给的原文）。颜色、圆角只用 globals.css 的变量。
 
 import { useAui, useAuiState } from "@assistant-ui/react";
-import { Building2Icon, CalendarIcon, ChevronDownIcon, ChevronRightIcon, StoreIcon, XIcon } from "lucide-react";
+import { Building2Icon, CalendarIcon, ChevronDownIcon, ChevronRightIcon, XIcon } from "lucide-react";
 import { DropdownMenu, SubMenu } from "@/components/ui/menu";
 import { type FC, type HTMLAttributes, memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { openCompanyPicker } from "@/components/company-picker";
 import { CompanyMenuItems, saveCompanyName, useRenameAfterMenu } from "@/components/company-menu";
 import { InlineRename } from "@/components/assistant-ui/thread-list";
-import { BranchChip, BranchChoices, LedgerChip, PeriodChip, PeriodChoices } from "@/components/period-chip";
+import { LedgerChip, PeriodChip, PeriodChoices } from "@/components/period-chip";
 import { chooseDraftLedger, useDraftLedgerOf } from "@/lib/conversation-ledger";
 import { GroupHeader, GroupNew, GroupSortMenu, useCloseDrawer } from "@/components/assistant-ui/sidebar-group";
 import type { DragHandle } from "@/components/ui/drag";
@@ -36,13 +36,11 @@ import { useSidebar } from "@/components/ui/sidebar";
 import { useLongPressMenu } from "@/hooks/use-long-press";
 import { co, t } from "@/i18n";
 import {
-  branchShort,
   cachedDetail,
   chatMonth,
   monthLabel,
   type PendingMonth,
   placeholderTitle,
-  useBranches,
   useCompanyNav,
   usePendingCounts,
 } from "@/lib/companies";
@@ -394,14 +392,12 @@ export const WelcomeFiling: FC = () => {
 };
 
 /** 新的空白对话（还没建会话）：「公司 ▾」点了弹选择公司窗口（company-picker.tsx：连接里读到的全部账套公司，选了就在这段对话里
- *  用它，没建过的顺手建），选了公司后接月份、分店与账套（本对话账套，period-chip 的 LedgerChip）。有公司分组的产品（Cowork、ERP）一直显示：一家都没有时弹窗里给「连接」。
- *  月份、分店的菜单默认向上开（下巴），手机问候下面那一行向下开。 */
+ *  用它，没建过的顺手建），选了公司后接月份与账套（本对话账套，period-chip 的 LedgerChip）。有公司分组的产品（Cowork、ERP）一直显示：一家都没有时弹窗里给「连接」。
+ *  月份的菜单默认向上开（下巴），手机问候下面那一行向下开。分店选择器 12-16 取消（没有人用，账套选择器已能定到分店的账套）。 */
 const DraftChin: FC<{ side?: "top" | "bottom" }> = ({ side = "top" }) => {
   const withPeriod = useProjects((s) => s.period);
-  const withScope = useProjects((s) => s.scope);
   const draft = useProjects((s) => s.draft);
   const title = useCompanyTitle(draft.project);
-  const branches = useBranches(withScope ? draft.project : "");
   // 本对话账套（测试机1 11-12）：第一句之前就能选；服务端的默认预选，建会话时一起交上（session-list-adapter 的 initialize）
   const ledger = useDraftLedgerOf(draft);
   const pick = (project: string, label: string) => {
@@ -429,9 +425,6 @@ const DraftChin: FC<{ side?: "top" | "bottom" }> = ({ side = "top" }) => {
       {draft.project && withPeriod && (
         <PeriodChip look="cc-chin-btn" side={side} value={draft.period} onChange={(period) => setDraft({ ...draft, period })} />
       )}
-      {draft.project && withScope && (
-        <BranchChip look="cc-chin-btn" side={side} branches={branches} value={draft.scope} onChange={(scope) => setDraft({ ...draft, scope })} />
-      )}
       {draft.project && <LedgerChip look="cc-chin-btn" side={side} entry={ledger} onChoose={(id) => chooseDraftLedger(draft, id)} />}
     </>
   );
@@ -458,7 +451,7 @@ const SessionChin: FC = () => {
   );
 };
 
-// ---------------------------------------------------------------- 顶栏「公司 ›」与月份分店胶囊
+// ---------------------------------------------------------------- 顶栏「公司 ›」与月份胶囊
 /** 顶栏对话名前的公司名（设计文档 4.3：点了打开右侧会话栏并展开公司卡；公司页从公司卡的名称、公司列表页进）。 */
 export const ConversationCompany: FC<{ className?: string }> = ({ className }) => {
   const remoteId = useAuiState((s) => s.threadListItem.remoteId);
@@ -514,49 +507,31 @@ export const MobileChatTitle: FC = () => {
   );
 };
 
-/** 对话的处理月份与分店（挂在公司下才有，只在输入框下巴）：改了就 move，不改最后活动时间。 */
+/** 对话的处理月份（挂在公司下才有，只在输入框下巴）：改了就 move，不改最后活动时间。 */
 const FilingChips: FC<{ look?: "cc-chip-btn" | "cc-chin-btn"; side?: "top" | "bottom" }> = ({ look, side }) => {
   const remoteId = useAuiState((s) => s.threadListItem.remoteId);
   const withPeriod = useProjects((s) => s.period);
-  const withScope = useProjects((s) => s.scope);
   useProjects((s) => s.filings);
   const filing = filingOf(remoteId);
-  const branches = useBranches(withScope ? filing.project : "");
   if (!remoteId || !filing.project) return null;
-  const change = (next: Partial<Pick<Filing, "period" | "scope">>) => void fileSession(remoteId, next).catch(withReport(report, "projects"));
-  return (
-    <>
-      {withPeriod && <PeriodChip look={look} side={side} value={filing.period} onChange={(period) => change({ period })} />}
-      {withScope && <BranchChip look={look} side={side} branches={branches} value={filing.scope} onChange={(scope) => change({ scope })} />}
-    </>
-  );
+  const change = (next: Partial<Pick<Filing, "period">>) => void fileSession(remoteId, next).catch(withReport(report, "projects"));
+  return withPeriod ? <PeriodChip look={look} side={side} value={filing.period} onChange={(period) => change({ period })} /> : null;
 };
 
-/** 手机对话页「…」里的「处理月份」「分店」（手机没有输入框下巴，用户 10-17：基础信息放上面，同线上旧版；挂在公司下才有，
- *  分店只在这家有不止一个分店时出现）：改了就 move（公司不变），不改最后活动时间。 */
+/** 手机对话页「…」里的「处理月份」（手机没有输入框下巴，用户 10-17：基础信息放上面，同线上旧版；挂在公司下才有）：
+ *  改了就 move（公司不变），不改最后活动时间。 */
 export const MobileFilingItems: FC = () => {
   const remoteId = useAuiState((s) => s.threadListItem.remoteId);
   const localId = useAuiState((s) => s.threadListItem.id);
   const kind = useProjects((s) => s.kind);
   const withPeriod = useProjects((s) => s.period);
-  const withScope = useProjects((s) => s.scope);
   useProjects((s) => s.filings);
   const filing = filingOf(remoteId, localId);
-  const branches = useBranches(kind && withScope && remoteId ? filing.project : "");
-  if (!kind || !remoteId || !filing.project) return null;
-  const change = (next: Partial<Pick<Filing, "period" | "scope">>) => void fileSession(remoteId, next).catch(withReport(report, "projects"));
+  if (!kind || !remoteId || !filing.project || !withPeriod) return null;
+  const change = (next: Partial<Pick<Filing, "period">>) => void fileSession(remoteId, next).catch(withReport(report, "projects"));
   return (
-    <>
-      {withPeriod && (
-        <SubMenu icon={<CalendarIcon />} label={co.period} className="cc-menu min-w-(--cc-menu-w-sm) [--cc-menu-max:var(--cc-menu-max-list)]">
-          <PeriodChoices value={filing.period} onChange={(period) => change({ period })} />
-        </SubMenu>
-      )}
-      {withScope && branches.length > 1 && (
-        <SubMenu icon={<StoreIcon />} label={co.branch} className="cc-menu min-w-(--cc-menu-w-sm) [--cc-menu-max:var(--cc-menu-max-list)]">
-          <BranchChoices branches={branches} value={filing.scope} onChange={(scope) => change({ scope })} />
-        </SubMenu>
-      )}
-    </>
+    <SubMenu icon={<CalendarIcon />} label={co.period} className="cc-menu min-w-(--cc-menu-w-sm) [--cc-menu-max:var(--cc-menu-max-list)]">
+      <PeriodChoices value={filing.period} onChange={(period) => change({ period })} />
+    </SubMenu>
   );
 };

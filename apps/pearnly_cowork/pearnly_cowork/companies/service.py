@@ -215,12 +215,9 @@ def _merged(books) -> list:
     return list(merged.values())
 
 
-def work_sets(company, work_scope="") -> list:
-    """CC 在这家公司的对话里默认看的账套（`books` 全集：各年度、各分店）；对话指定了分店（`work_scope`）时只留这个分店的，
-    这个分店没有自己的账套（一套账服务几个分店）就仍是全部，同给 CC 的公司说明（`context.company_note`）。"""
-    sets = books(_company_row(company), None)
-    work_scope = identity.scope_value(work_scope) or ""
-    return (identity.scoped(sets, work_scope) or sets) if work_scope else sets
+def work_sets(company) -> list:
+    """CC 在这家公司的对话里看的账套（`books` 全集：各年度、各分店；12-16 起对话不再指定分店）。"""
+    return books(_company_row(company), None)
 
 
 _TAKEN_LOGGED: set = set()
@@ -539,11 +536,10 @@ def delete(company) -> dict:
 # ---------------- 主档页 ----------------
 
 
-def _covering(sets, period, work_scope="") -> list:
-    """覆盖这个月的账套：对话指定的分店在前，再是总公司，其余按新年度在前。"""
+def _covering(sets, period) -> list:
+    """覆盖这个月的账套：总公司在前，其余按新年度在前。"""
     found = identity.covering(sets, period) if period else []
-    return sorted(found, key=lambda item: (item.get("branch") != work_scope if work_scope else False,
-                                           item.get("branch") not in ("", identity.HEAD_OFFICE)))
+    return sorted(found, key=lambda item: item.get("branch") not in ("", identity.HEAD_OFFICE))
 
 
 def _month_parts(period):
@@ -657,7 +653,7 @@ def when(value) -> str:
         return text
 
 
-def context_text(company, period="", work_scope="", ledger=False) -> str:
+def context_text(company, period="", ledger=False) -> str:
     """给 CC 的公司说明（`context.company_note`）：文件夹用绑定时记下的显示路径与电脑名，不用会变的上报值。``ledger``：对话有
     本对话账套（共用层在说明后接它的那一段）：账套只列出、不标「覆盖这个月」，不叫 CC 按日期 / 分店另选。"""
     row = _company_row(company)
@@ -675,7 +671,7 @@ def context_text(company, period="", work_scope="", ledger=False) -> str:
     covering = {(item["connection"], item["key"]) for item in _covering(sets, period)}
     return context.company_note({
         "id": row.name, "title": row.title, "legal_name": row.legal_name, "tax_id": row.tax_id, "adapter": row.adapter,
-        "combined_vat": bool(row.get("combined_vat")), "period": period, "scope": work_scope,
+        "combined_vat": bool(row.get("combined_vat")), "period": period,
         "account_sets": sets, "branches": identity.branches(sets), "covering": covering, "folders": folders,
         "notes": notes.listing(row.name), "rules": rules.context_rows(row.name), "ledger": bool(ledger)})
 

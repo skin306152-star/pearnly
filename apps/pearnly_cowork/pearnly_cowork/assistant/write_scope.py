@@ -1,8 +1,7 @@
 """CC 只写对话选中的公司与账套（用户 11-10：「CC 或模型录进别的账套就是产品缺陷」；11-10 线上压测 S7 CC 说要录进卖方的真账套）。
 
 凡是 CC 在对话里发起的账本写入（识别时带推送目标、推送、待选账套当场选、选现用账套、POS 导出、文件夹任务的去向），
-写之前由服务端核「这份账套是本对话挂的那家公司的」：本对话公司 → `companies.service.work_sets`（各年度、各分店；对话指定了
-分店只算该分店的，同给 CC 的公司说明）→ 允许的（连接, 账套键）。不是 → 拒，原因交回模型照实说明。不靠提示词。
+写之前由服务端核「这份账套是本对话挂的那家公司的」：本对话公司 → `companies.service.work_sets`（各年度、各分店）→ 允许的（连接, 账套键）。不是 → 拒，原因交回模型照实说明。不靠提示词。
 
 代录（任务的公司明传 ``company``）与直写同一判据。不在 CC 对话里执行（网页待处理 / 复核页由人亲手选的、定时任务运行时）不限。
 MR.ERP 的账套键（``comidyear:seldb``）同样在 `work_sets` 里，同一判定覆盖。
@@ -69,10 +68,10 @@ def conversation_period() -> str:
     return str(projects.of_session(session)[1] or "")[:7] if session else ""
 
 
-def _company_sets(company, work_scope="") -> list:
+def _company_sets(company) -> list:
     from pearnly_cowork.companies import service
 
-    return service.work_sets(company, work_scope)
+    return service.work_sets(company)
 
 
 def pinned(company=None, task="") -> dict | None:
@@ -168,8 +167,8 @@ def allowed(company=None) -> dict | None:
     session = _session()
     if not session:
         return None
-    filed, _period, work_scope = projects.of_session(session)
-    sets = _company_sets(filed, work_scope) if filed else []
+    filed, _period, _scope = projects.of_session(session)
+    sets = _company_sets(filed) if filed else []
     return {"company": filed or "", "sets": sets, "pairs": _pairs(sets)}
 
 

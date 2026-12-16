@@ -582,30 +582,13 @@ class IdentityTests(unittest.TestCase):
         branches = identity.branches(identity.newest_first(books))
         self.assertEqual([(b["branch"], b["label"], len(b["account_sets"])) for b in branches],
                          [("00000", "ABC 69", 2), ("00012", "ABC สาขา 12", 1)])
-        self.assertEqual([item["label"] for item in identity.scoped(books, "00012")], ["ABC สาขา 12"])
-        self.assertEqual(len(identity.scoped(books, "")), 3)
         self.assertEqual([item["label"] for item in identity.covering(books, "2026-09")], ["ABC 69", "ABC สาขา 12"])
         self.assertEqual(identity.covering(books, ""), [])
 
-    def test_the_buyer_branch_on_the_document_routes_the_push(self):
-        branches = ["00000", "00012"]
-        route = identity.route_branch
-        self.assertEqual(route({"buyer_branch": "12"}, direction="purchase", company_branches=branches),
-                         {"branch": "00012", "source": "document", "known": True})
-        # 票面是公司没有的分店：照硬闸提示，不静默改
-        self.assertEqual(route({"buyer_branch": "00099"}, direction="purchase", company_branches=branches)["known"], False)
-        # 销项看卖方（我方开票的分店）
-        self.assertEqual(route({"seller_branch": "0", "buyer_branch": "12"}, direction="sales",
-                               company_branches=branches)["branch"], "00000")
-        # 简易税票、收据没有买方分店：用对话的分店；对话也没定、又有几个分店就问
-        self.assertEqual(route({}, direction="purchase", company_branches=branches, scope="00012")["source"],
-                         "conversation")
-        self.assertEqual(route({}, direction="purchase", company_branches=branches),
-                         {"branch": "", "source": "ask", "known": True})
-        self.assertEqual(route({}, direction="purchase", company_branches=["00000"])["branch"], "00000")
-        self.assertEqual(identity.scope_value("00012"), "00012")
-        self.assertEqual(identity.scope_value(""), "")
-        self.assertIsNone(identity.scope_value("12"))
+    def test_the_branch_picker_is_gone(self):
+        # 12-16 取消分店选择器（正式租户没人用）：按票面分店改投的半截设计（`route_branch`）与分店范围一起删掉
+        for name in ("route_branch", "scoped", "scope_value"):
+            self.assertFalse(hasattr(identity, name), name)
 
     def test_one_supplier_two_branches_share_the_account_but_write_their_own_party(self):
         from pearnly_core.express_rules.push import choices as rules
@@ -725,10 +708,10 @@ class ContextTests(unittest.TestCase):
         self.assertIn("use the buyer branch printed on each document", text)
         self.assertIn("ask once which branch and use it for the rest of this conversation", text)
         self.assertIn(", branch 00012", text)
-        scoped = context.company_note({**data, "scope": "00012"})
-        self.assertIn("Work branch: 00012. Use only this branch's account sets", scoped)
-        self.assertNotIn('"ABC 69"', scoped)
-        self.assertNotIn("ask once which branch", scoped)
+        # 12-16 取消分店选择器：旧会话带着的分店号不再让 CC 只看那个分店
+        stale = context.company_note({**data, "scope": "00012"})
+        self.assertNotIn("Work branch", stale)
+        self.assertIn('"ABC 69"', stale)
         self.assertIn("Combined VAT filing approved: one VAT return (PP30) for all branches.",
                       context.company_note({**data, "combined_vat": True}))
 
@@ -2945,16 +2928,15 @@ class ProviderAndToolTests(unittest.TestCase):
         self.abc = make()["id"]
 
     def test_the_provider_answers_the_shared_layer(self):
-        self.assertEqual((provider.KIND, provider.PERIOD, provider.SCOPE), ("company", True, True))
+        self.assertEqual((provider.KIND, provider.PERIOD, provider.SCOPE), ("company", True, False))  # 12-16 取消分店选择器
         self.assertTrue(provider.allowed(self.abc, "a@example.com"))
         self.assertFalse(provider.allowed("missing", "a@example.com"))
         self.assertEqual(provider.view([self.abc, "missing"], "a@example.com"),
                          {self.abc: {"title": "บริษัท เอบีซี จำกัด", "subtitle": TAX}})
-        self.assertTrue(provider.valid_scope("00012"))
-        self.assertFalse(provider.valid_scope("12"))
+        self.assertFalse(hasattr(provider, "valid_scope"))
         text = provider.context(self.abc, "2026-09", "", "a@example.com")
         self.assertIn("several branches", text)
-        self.assertIn("Work branch: 00012", provider.context(self.abc, "2026-09", "00012", "a@example.com"))
+        self.assertNotIn("Work branch", provider.context(self.abc, "2026-09", "00012", "a@example.com"))  # 旧会话的分店号不再起作用
         with mock.patch.object(service, "context_text", side_effect=RuntimeError("catalog")):
             self.assertEqual(provider.context(self.abc, "", "", "a@example.com"), "")  # 出错不挡发话
         self.assertIn("Cowork company context failed", frappe.errors)
@@ -2963,9 +2945,12 @@ class ProviderAndToolTests(unittest.TestCase):
         self.assertEqual(provider.view([self.abc], "a@example.com"), {})
 
     def test_the_conversation_branch_no_longer_feeds_a_push_check(self):
-        # 分店不符不再拦（用户 2026-11-04）：推送不再向对话要分店；对话分店照旧进公司说明
+        # 分店不符不再拦（用户 2026-11-04）；12-16 取消分店选择器：旧会话的分店号既不进推送、也不进公司说明、不收窄账套
         self.assertFalse(hasattr(provider, "work_branch"))
-        self.assertIn("Work branch: 00012", provider.context(self.abc, "2026-09", "00012", "a@example.com"))
+        self.assertNotIn("Work branch", provider.context(self.abc, "2026-09", "00012", "a@example.com"))
+        full = provider.ledgers(self.abc, "2026-09", "", "a@example.com")["options"]
+        self.assertEqual(provider.ledgers(self.abc, "2026-09", "00012", "a@example.com")["options"], full)
+        self.assertEqual(len(full), 2)
 
     def _tools(self):
         return importlib.import_module("pearnly_cowork.assistant.company_tools")
@@ -3069,13 +3054,8 @@ class ProviderAndToolTests(unittest.TestCase):
                                        ("C1", "s:\\69exp\\b12"), ("C2", "s:\\70exp\\abc")])
         self.assertEqual(found["scope"], {"company": "บริษัท เอบีซี จำกัด", "company_id": abc,
                                           "conversation_company": True, "account_sets": 4})
-        # 对话指定了分店：只看该分店
+        # 旧会话记着分店号（12-16 取消分店选择器前选的）：不再收窄，仍是这家的全部、不标分店
         projects.sessions["sesn_scope"] = (abc, "2026-09", "00012")
-        fresh_request()
-        found = tools.default_scope({})
-        self.assertEqual((keys(found), found["scope"]["branch"]), ([("C1", "s:\\69exp\\b12")], "00012"))
-        # 这个分店没有自己的账套（一套账服务几个分店）：仍是这家的全部，不标分店
-        projects.sessions["sesn_scope"] = (abc, "2026-09", "00099")
         fresh_request()
         found = tools.default_scope({})
         self.assertEqual((len(found["sets"]), "branch" in found["scope"]), (4, False))
@@ -3084,10 +3064,10 @@ class ProviderAndToolTests(unittest.TestCase):
         other = tools.default_scope({"company": xyz})
         self.assertEqual((keys(other), other["scope"]["company_id"]), ([("C1", "s:\\69exp\\xyz")], xyz))
         self.assertIn("unknown company", tools.default_scope({"company": "nope"})["failed"])
-        # 点名的就是本对话那家：仍按对话的分店
+        # 点名的就是本对话那家：同不点名
         projects.sessions["sesn_scope"] = (abc, "2026-09", "00012")
         fresh_request()
-        self.assertEqual(keys(tools.default_scope({"company": abc})), [("C1", "s:\\69exp\\b12")])
+        self.assertEqual(len(tools.default_scope({"company": abc})["sets"]), 4)
         # 挂的公司已删：照旧不限
         projects.sessions["sesn_scope"] = ("gone", "2026-09", "")
         self.assertIsNone(tools.default_scope({}))

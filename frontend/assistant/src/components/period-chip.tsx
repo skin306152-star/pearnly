@@ -1,14 +1,14 @@
-// 处理月份与分店的胶囊（主档页输入框、对话输入框的下巴共用；下巴里是幽灵按钮 .cc-chin-btn、菜单向上开；
-// 手机新对话放在问候下面、菜单向下开，手机已有对话在「…」的子菜单里，各项用同一份 PeriodChoices / BranchChoices）：
+// 处理月份与账套的胶囊（主档页输入框、对话输入框的下巴共用；下巴里是幽灵按钮 .cc-chin-btn、菜单向上开；
+// 手机新对话放在问候下面、菜单向下开，手机已有对话在「…」的子菜单里，各项用同一份 PeriodChoices）：
 //
 //   月份 — 本月往前 12 个月 + 「不指定」；新对话默认当月（页面按这台设备的日期定，服务端只核对形状）
-//   分店 — 只在这家公司有不止一个分店时出现；默认「不指定」（CC 按票面的买方分店选账套，看不出时问一次）
+//   分店 — 12-16 取消（没有人用；要哪个分店的账套直接在账套胶囊里选）
 //   账套 — 新建页（还没有会话）的本对话账套（lib/conversation-ledger 的 useDraftLedgerOf）：这家这个月可选的几本，服务端的默认
 //          预选、可改，建会话时一起交上；这家没有本对话账套时不出现。已有对话在右栏公司卡里改（session-panel 的 LedgerRow）
 //
 // 用原生下拉菜单（radix），样式只用 globals.css 的 .cc-chip-btn / .cc-chin-btn / .cc-menu 与变量。
 
-import { BookOpenIcon, CalendarIcon, CheckIcon, ChevronDownIcon, StoreIcon } from "lucide-react";
+import { BookOpenIcon, CalendarIcon, CheckIcon, ChevronDownIcon } from "lucide-react";
 import { DropdownMenu, menuOffset } from "@/components/ui/menu";
 import type { FC, ReactNode } from "react";
 import { co } from "@/i18n";
@@ -16,7 +16,7 @@ import { type Branch, branchShort, monthLabel, recentMonths } from "@/lib/compan
 import { ledgerLabel, type LedgerView } from "@/lib/conversation-ledger";
 import { Marquee } from "@/components/ui/marquee";
 
-/** 下拉里的一项（选中的带勾）：月份、分店，右栏的本对话账套（session-panel 的 LedgerRow）共用。 */
+/** 下拉里的一项（选中的带勾）：月份，右栏的本对话账套（session-panel 的 LedgerRow）共用。 */
 export const Choice: FC<{ chosen: boolean; onSelect: () => void; children: ReactNode }> = ({ chosen, onSelect, children }) => (
   <DropdownMenu.Item className="cc-menu-item" onSelect={onSelect}>
     <Marquee className="min-w-0 flex-1 truncate">{children}</Marquee>
@@ -84,49 +84,6 @@ export const PeriodChoices: FC<{ value: string; onChange: (period: string) => vo
 
 /** 分店名：服务端给的显示名，没有就「总公司」/「分店 00001」。 */
 export const branchName = (branch: Pick<Branch, "branch" | "label">) => branch.label || branchShort(branch.branch);
-
-/** 分店胶囊：只有一个分店（或没有分店信息）时不出现。value 是 5 位分店号（"" = 不指定）。 */
-export const BranchChip: FC<
-  { branches: readonly Branch[]; value: string; onChange: (scope: string) => void; disabled?: boolean } & ChipLook
-> = ({ branches, value, onChange, disabled, look = "cc-chip-btn", side }) => {
-  if (branches.length < 2) return null;
-  const chosen = branches.find((b) => b.branch === value);
-  return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild disabled={disabled}>
-        <button type="button" className={look} data-slot="cc-branch-chip" aria-label={co.branch} title={co.branch}>
-          <StoreIcon />
-          <Marquee className="truncate">{chosen ? branchName(chosen) : value ? branchShort(value) : co.noBranch}</Marquee>
-          <ChevronDownIcon />
-        </button>
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content side={side} align="start" sideOffset={menuOffset()} className="cc-menu min-w-(--cc-menu-w-sm) [--cc-menu-max:var(--cc-menu-max-list)]">
-          <BranchChoices branches={branches} value={value} onChange={onChange} />
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
-  );
-};
-
-/** 分店的各项（胶囊的菜单、手机对话页「…」里的「分店」子菜单共用）。 */
-export const BranchChoices: FC<{ branches: readonly Branch[]; value: string; onChange: (scope: string) => void }> = ({
-  branches,
-  value,
-  onChange,
-}) => (
-  <>
-    {branches.map((b) => (
-      <Choice key={b.branch} chosen={b.branch === value} onSelect={() => b.branch !== value && onChange(b.branch)}>
-        {branchName(b)}
-      </Choice>
-    ))}
-    <DropdownMenu.Separator className="cc-menu-sep" />
-    <Choice chosen={!value} onSelect={() => value && onChange("")}>
-      {co.noBranch}
-    </Choice>
-  </>
-);
 
 /** 账套胶囊（新建页）：entry 是服务端给的可选与当前那本（没读到、这家没有本对话账套时不出现）；还没定时写「ชุดบัญชี」本身，
  *  不加说明文字。 */
