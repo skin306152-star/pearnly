@@ -712,6 +712,9 @@ def test_dispatch_routes_by_direction(datat):
     # 所选账套锁定(配对后):账套名 DATAT + 目录 datat(account_company 留空 → 公司证跳过)
     cfg = CompanionConfig(method="dbf", account_dir=str(datat), account_set="DATAT")
     qc = _QC()
+    import party_present
+
+    party_present.ensure(datat, _sale(), "sales")  # 写账线写前现查客户代码（`party_code_check`）
     _handle_dbf_task(cfg, qc, _Task(_sale()))
     assert qc.docnum == "SO-9001", qc.fail
     assert len(_rows(datat, "ARTRN", DOCNUM="SO-9001")) == 1

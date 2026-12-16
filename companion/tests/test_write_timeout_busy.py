@@ -13,6 +13,7 @@ import time
 from types import SimpleNamespace
 
 from companion import account_lock, dbf_writer as W, gui_tray_workers, worker
+import party_present
 from test_dbf_writer import _payload, datat  # noqa: F401  合成账套夹具与载荷
 from test_express_open_no_touch import _Queue, _held_by_express
 
@@ -26,6 +27,7 @@ def _run(monkeypatch, account_dir, task_id):
     queue = _Queue()
     cfg = SimpleNamespace(default_depcod="", ui_lang="en")
     task = SimpleNamespace(id=task_id, payload=_payload(), invoice_no="INV-9001", attended=False)
+    party_present.ensure(account_dir, task.payload)
     return worker._handle_dbf_task(cfg, queue, task), queue.acks
 
 
