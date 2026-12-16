@@ -67,20 +67,22 @@ def steps(params, camera_code=None):
     first = {"name": "第一题", "shot": True, "file": "1-party", "js": JS + HELP +
              "await until(()=>card()&&card().querySelector('[data-slot=\"cc-askq-option\"]'),160); await sleep(800); "
              "const c=card(); const opts=[...c.querySelectorAll('[data-slot=\"cc-askq-option\"]')]; "
-             "const shown={business: c.dataset.business||'', question: c.querySelector('[data-slot=\"cc-askq-question\"]')?.innerText.trim()||'', "
+             "return {business: c.dataset.business||'', question: c.querySelector('[data-slot=\"cc-askq-question\"]')?.innerText.trim()||'', "
              "options: opts.map(o=>({text: o.innerText.trim(), checked: o.hasAttribute('data-checked'), "
-             "badge: !!o.querySelector('[data-slot=\"badge\"]')})), place: placed(c)}; "
-             f"const pick=opts.find(o=>o.innerText.includes({json.dumps(TWINS[1][1])})); if(!pick) return {{...shown, error:'no twin'}}; "
-             "pick.click(); await sleep(300); const next=c.querySelector('[data-slot=\"cc-askq-next\"]'); "
-             "if(!next||next.disabled) return {...shown, stuck: true}; const before=c.innerText; next.click(); "
-             "await until(()=>!card()||card().innerText!==before,80); await sleep(500); return shown;"}
+             "badge: !!o.querySelector('[data-slot=\"badge\"]')})), place: placed(c)};"}
+    pick = {"name": "选第二个档", "js": JS + HELP +
+            "const c=card(); const opts=[...c.querySelectorAll('[data-slot=\"cc-askq-option\"]')]; "
+            f"const hit=opts.find(o=>o.innerText.includes({json.dumps(TWINS[1][1])})); if(!hit) return {{error:'no twin'}}; "
+            "hit.click(); await sleep(300); const next=c.querySelector('[data-slot=\"cc-askq-next\"]'); "
+            "if(!next||next.disabled) return {stuck: true}; const before=c.innerText; next.click(); "
+            "await until(()=>!card()||card().innerText!==before,80); await sleep(500); return {picked: true};"}
     rest = {**_asked, "name": "其余题"}
-    return [opened, first, rest, review, done]
+    return [opened, first, pick, rest, review, done]
 
 
 def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
-    first, rest, review, done = (by.get(k) or {} for k in ("第一题", "其余题", "复核", "确定"))
+    first, pick, rest, review, done = (by.get(k) or {} for k in ("第一题", "选第二个档", "其余题", "复核", "确定"))
     options = first.get("options") or []
     names = params.get("docs") or []
     rows = done.get("rows") or []
@@ -89,7 +91,8 @@ def judge(params, results, camera_code=None):
         {"case": f"代录采购引导卡第一题是「{QUESTION}」，两个同税号档都在、一个都没勾、没有推荐标", "seen": {"started": params.get("started"), **first},
          "ok": first.get("business") == BUSINESS and first.get("question") == QUESTION
          and all(any(name in option.get("text", "") for option in options) for _code, name, _branch in TWINS)
-         and not any(option.get("checked") or option.get("badge") for option in options) and not first.get("stuck")},
+         and not any(option.get("checked") or option.get("badge") for option in options)},
+        {"case": "点第二个档、下一题", "seen": pick, "ok": pick.get("picked") is True},
         {"case": "其余题逐题点完没有卡住，不再问供应商编号", "seen": rest,
          "ok": not rest.get("stuck") and not any((item.get("title") or "") == QUESTION for item in rest.get("asked") or [])},
         {"case": "复核卡：两张票、都不挡写入，确定能点", "seen": review,

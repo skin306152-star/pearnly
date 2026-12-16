@@ -69,7 +69,7 @@ def cleanup(lab, manifest, params):
     lab.python(manifest["site"], _mine(CLEANUP) + "\nprint(json.dumps(cleanup()))")
 
 
-def _open_and_submit(record, then):
+def _open_and_submit(record):
     return JS + ACTION + f"""
 frappe.pearnly.intake_choice=null;
 frappe.set_route('pearnly-intake', 'new', {record});
@@ -80,16 +80,23 @@ if(!dialog) return {{via, error:'no choice dialog'}};
 const fields=Object.values(dialog.fields_dict).map(f=>({{name: f.df.fieldname, label: f.df.label, type: f.df.fieldtype,
   value: f.get_value?.(), options: (f.df.options||[]).map(o=>typeof o==='string'?o:o.value)}}));
 const title=dialog.title||'';
+return {{via, title, fields}};"""
+
+
+def _answer(record, then):
+    return JS + ACTION + f"""
+const dialog=cur_dialog; if(!dialog||!dialog.display) return {{error:'no choice dialog'}};
+const fields=Object.values(dialog.fields_dict).map(f=>({{name: f.df.fieldname, options: (f.df.options||[]).map(o=>typeof o==='string'?o:o.value)}}));
 {then}
 await sleep(800); await until(()=>!document.querySelector('.freeze-message-container'), 30000); await idle(); await sleep(800);
 const detail=await call('pearnly_cowork.history.api.detail', {{name: {record}}}, 'GET');
-return {{via, title, fields, push: detail&&{{status: detail.last_push_status, reason: detail.last_push_reason,
+return {{push: detail&&{{status: detail.last_push_status, reason: detail.last_push_reason,
   record: detail.last_push_record||''}}}};"""
 
 
 PICK = """
 const party=fields.find(f=>(f.options||[]).includes('S-002'));
-if(!party) return {via, title, fields, error:'no supplier question'};
+if(!party) return {fields, error:'no supplier question'};
 await dialog.set_value(party.name, 'S-002'); await sleep(300);
 dialog.get_primary_btn().click();
 """
@@ -101,31 +108,34 @@ dialog.hide(); await sleep(500);
 
 def steps(params, camera_code=None):
     return [
-        {"name": "排队中那张重推：选第二个档", "shot": True, "file": "1-pick", "js": _open_and_submit(js_value(params["queued_ticket"]), PICK)},
-        {"name": "已准备那张重推：关掉弹窗", "shot": True, "file": "2-close", "js": _open_and_submit(js_value(params["ready_ticket"]), CLOSE)},
+        {"name": "排队中那张点提交", "shot": True, "file": "1-dialog", "js": _open_and_submit(js_value(params["queued_ticket"]))},
+        {"name": "排队中那张重推：选第二个档", "js": _answer(js_value(params["queued_ticket"]), PICK)},
+        {"name": "已准备那张点提交", "js": _open_and_submit(js_value(params["ready_ticket"]))},
+        {"name": "已准备那张重推：关掉弹窗", "js": _answer(js_value(params["ready_ticket"]), CLOSE)},
     ]
 
 
 def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
-    pick, close = by.get("排队中那张重推：选第二个档") or {}, by.get("已准备那张重推：关掉弹窗") or {}
+    shown, pick = by.get("排队中那张点提交") or {}, by.get("排队中那张重推：选第二个档") or {}
+    shown_ready, close = by.get("已准备那张点提交") or {}, by.get("已准备那张重推：关掉弹窗") or {}
     after = params.get("after") or {}
-    party = next((f for f in pick.get("fields") or [] if "S-002" in (f.get("options") or [])), {})
+    party = next((f for f in shown.get("fields") or [] if "S-002" in (f.get("options") or [])), {})
     return [
         {"case": "迁移撤回：排队中、已准备两条都转人工，原因「要人选对方」",
          "seen": {"before": params.get("before"), "after": after, "withdrawn": params.get("withdrawn"),
                   "ready_status": params.get("ready_status")},
          "ok": params.get("ready_status") == "prepared" and params.get("withdrawn") == 2
          and all((row or {}).get("status") == "manual" and (row or {}).get("reason") == "choice_needed:party" for row in after.values())},
-        {"case": "排队中那张点「提交」：弹出那一题是「供应商编号」，两个同税号档都在、不预选", "seen": pick,
-         "ok": bool(pick.get("via")) and set(party.get("options") or []) >= {"S-001", "S-002"} and not party.get("value")
+        {"case": "排队中那张点「提交」：弹出那一题是「供应商编号」，两个同税号档都在、不预选", "seen": shown,
+         "ok": bool(shown.get("via")) and set(party.get("options") or []) >= {"S-001", "S-002"} and not party.get("value")
          and bool(party.get("label"))},
         # 新记录在 verify 里核；票上换成这次推送的结果（实验室没有能写的电脑），不再是撤回时的「要人选对方」。已准备没确认的记录不抄到
         # 票的 last_push_record 上（`native.service._party_manual` 的 select 说明），所以这里不比记录名
         {"case": "选第二个档、保存：推出去了（票上换成这次推送的结果，不再是「要人选对方」）", "seen": pick.get("push"),
          "ok": bool((pick.get("push") or {}).get("reason")) and (pick.get("push") or {}).get("reason") != "choice_needed:party"},
-        {"case": "已准备那张：同样弹题，关掉弹窗不推（票上仍是转人工那条）", "seen": close,
-         "ok": bool(close.get("via")) and bool(close.get("fields"))
+        {"case": "已准备那张：同样弹题，关掉弹窗不推（票上仍是转人工那条）", "seen": {"shown": shown_ready, "close": close},
+         "ok": bool(shown_ready.get("via")) and bool(shown_ready.get("fields"))
          and (close.get("push") or {}).get("record") in ("", params.get("ready_record"))},
     ]
 
