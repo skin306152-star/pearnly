@@ -70,7 +70,7 @@ def watch_books(doc, device, now=None) -> list:
     if cached is not None:
         return cached
     edge = (now or _now()) - IN_USE
-    rows = frappe.db.sql(pool.Q_FACTS, (doc.name,), as_dict=True)  # 有界：每条连接留的账套资料份数（`pool.FACTS_PER_CONNECTION`）
+    rows = frappe.db.sql(pool.Q_FACTS, (doc.name,), as_dict=True)  # 有界：每条连接留的账套资料（不按份数；`pool.FACTS_IDLE` 没读过的清、合计不超 `pool.FACTS_BYTES_PER_CONNECTION`）
     keys = [row.account_key for row in rows if row.account_key and row.seen_at and row.seen_at >= edge]
     reach = pool.readable_reach(doc.name, device, keys)
     found = [{"key": key, "path": reach[key].path, "root": reach[key].root or ""} for key in keys if key in reach]
