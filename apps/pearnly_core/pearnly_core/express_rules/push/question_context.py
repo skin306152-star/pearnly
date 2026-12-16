@@ -23,6 +23,8 @@ from pearnly_core.express_rules.push.choices import (DETAIL, is_document_subject
 
 TICKET, BATCH, PARTY, BOOK = "ticket", "batch", "party", "book"
 SCOPES = (TICKET, BATCH, PARTY, BOOK)
+# 只管这一张的类（同 `write_precheck.contracts.PER_DOCUMENT_KINDS`；纯规则层不反向依赖写账前置，测试守两边一致）
+_PER_DOCUMENT = frozenset({"posting_kind", "detail", "cost_basis", "new_party", "new_item"})
 _LINE_KINDS = ("item", "location", "account")  # 按行问的题（费用科目只有按「对方 × 品名」记的那种才是按行）
 
 
@@ -54,13 +56,15 @@ def _scope(item: Mapping[str, Any], fields: Mapping[str, Any], direction: str) -
     kind, subject = _text(item.get("kind")), _text(item.get("subject"))
     if item.get("record_subject"):
         return BATCH
-    if kind == DETAIL or is_document_subject(subject):
+    if kind == DETAIL or kind in _PER_DOCUMENT or is_document_subject(subject):
         return TICKET
     if kind == "party":
         return BOOK
     name, tax, _branch = _party(fields, direction)
     party_key = supplier_subject(direction, tax, name)
-    if subject == party_key or subject.startswith(party_key + "|"):
+    # 键带这家对方：``方向|对方``（付款 / 抵进项 / 整单科目）、``方向|对方|品名``（存货 / 仓库 / 按行科目）、
+    # ``账套|方向|对方``（ERP 按公司记的服务品口径，`choices.service_vat_subject`）
+    if subject == party_key or subject.startswith(party_key + "|") or subject.endswith("|" + party_key):
         return PARTY
     return BOOK
 
