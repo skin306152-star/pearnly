@@ -915,6 +915,10 @@ def retain(connection, *, protected=None, keep=None, now=None):
     names = [row.name for row in gone + trimmed]
     if names:
         frappe.db.delete(FACTS, {"name": ("in", names)})
+        # 淘汰了在用的账套：电脑要盯的名单下一拍重算（12-15 账套盯守；「一份变大」这条路也经这里，拼车 car1 补）
+        from . import ledger_watch
+
+        ledger_watch.forget(connection)
     return names
 
 
