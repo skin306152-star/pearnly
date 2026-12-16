@@ -42,8 +42,8 @@ def _has_tables(folder: str) -> bool:
 def other_books(account_dir: str, program_dir: str = "") -> List[str]:
     """同一数据根下、除目标账套以外带 *.DBF 的文件夹（程序所在文件夹与系统表文件夹不算）。列不了回空。"""
     target = _norm(account_dir)
-    parent = os.path.dirname(target)
-    skip = {target, _norm(program_dir), parent}
+    parent = os.path.dirname(os.path.normpath(str(account_dir or "")).rstrip("\\/"))  # 保留原写法（Windows 上 normcase 会转小写）
+    skip = {target, _norm(program_dir), _norm(parent)}
     try:
         names = sorted(os.listdir(parent))
     except OSError:
