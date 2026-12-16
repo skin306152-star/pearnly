@@ -208,7 +208,7 @@ def book_options(ctx, txt="", start=0, page_length=20, codes=None):
 
 
 def book_apply(ctx, value) -> None:
-    """选了账套：对话里定账套的那家记进本对话（同右栏账套选择器，`assistant.ledger.choose(by="page")`）；不按对话账套的
+    """选了账套：对话里定账套的那家记进本对话（同右栏账套选择器，`assistant.ledger.choose(by="guide")`，只设本对话、不改公司现用账套）；不按对话账套的
     记成这家这一年的选择（同网页 / LINE，`service.choose_book`）。带了收款导入菜单（``账套|菜单``）的另记一次菜单。"""
     value, _sep, menu = str(value or "").partition(MENU_SEP)
     if menu:
@@ -223,7 +223,7 @@ def _apply_book(ctx, value) -> None:
     if _pinned(ctx) is not None:
         from pearnly_core.assistant import ledger
 
-        chosen = ledger.choose(str(ctx.get("session") or ""), value, by="page")
+        chosen = ledger.choose(str(ctx.get("session") or ""), value, by="guide")
         if chosen.get("status") != "set":
             frappe.throw(_("Invalid value"))
         return
