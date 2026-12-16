@@ -225,6 +225,17 @@ def test_the_token_expires_by_itself_without_any_request(tmp_path):
     assert bridge.status()["state"] == pairing.FAILED and bridge.status()["code"] == pairing.EXPIRED
 
 
+def test_the_install_connection_token_lives_longer(tmp_path):
+    """桥自动安装的安装连接要断开、重新登录、经隧道拷包再配对：令牌给 INSTALL_TOKEN_TTL（11-30 审查）。"""
+    clock = Clock()
+    bridge = _bridge(clock)
+    bridge.begin(pairing.INSTALL_TOKEN_TTL)
+    clock.now += pairing.TOKEN_TTL + 1
+    assert bridge.pump(tmp_path) is False and bridge.status()["state"] == pairing.WAITING
+    clock.now += pairing.INSTALL_TOKEN_TTL
+    assert bridge.pump(tmp_path) is True and bridge.status()["code"] == pairing.EXPIRED
+
+
 def test_a_new_token_voids_the_previous_one(tmp_path):
     ctl = tmp_path / "ctl"
     bridge = _bridge()

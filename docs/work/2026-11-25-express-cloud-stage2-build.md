@@ -1,0 +1,247 @@
+# 云端 Express 第二阶段施工记录（2026-11-25 起）
+
+- 评估：`docs/work/2026-11-24-express-cloud-stage2-assessment.md`（主会话 11-24 审定；施工顺序按其第 12、13 节）。
+- 分支 `pearnly/express-cloud-stage2-build`，基线 `origin/main` **4eb0b2499**；先带上 D1/D2 修复（`pearnly/express-cloud-fixes` 的两个提交，cherry-pick），列车进 main 后变基去重。
+- CC 改动随 **1.12.26**；1.12.25 发出前不合进 main。发版顺序：先部署服务端，再发 CC。
+- 我们登录云端主机只在 20:00–07:00（泰国时间），由主会话约；不是产品功能。
+
+## 证据层级的写法
+
+每段都分四层写：**离线**（Mac 上单元 / 集成测试，Windows 专属调用都是假的）· **假环境**（本机或测试机上用真文件系统 / 真 Windows 行为但没有远程桌面）· **测试机1**（真 Windows + 测试版 CC，未连云端）· **真机**（测试机1 连云端主机）。
+11-24 的教训：`\\tsclient` 只在假目录测过、真机直接挂。所以凡是在云端会话里才有的行为（隧道盘、重定向盘上的目录通知、云端凭据管理器、启动文件夹）一律标「真机没测到」，直到夜间真机最小闭环做过。
+
+## 段 ①：D3 云端成员（阻塞项）
+
+做法（评估 4.1）：
+- 桥：`CloudHost.publish_members()` 把这台云端电脑登记了的站点（站点、通道、令牌里的端点号；**不含令牌**）用当前隧道会话密钥加密写 `ctl\members.json`。时点：每次换会话（`_rotate`，含 start）后；对话页交回新站点令牌（`tomo_bridge._cloud_token`）后。停宿主时连同其它状态文件一起删。
+- 加密：新模块 `cloud_link/ctl_files.py`（AES-256-GCM，密钥由会话密钥经 HKDF 按种类派生，附加数据含种类 / 会话号 / 编号）。同一模块预留 `status.json`、`rescan.json`、`add-place.json` 三种（段 ② 用）。
+- 云端：`cloud_side.check_ctl` 先换会话、再读成员文件（`take_members`）→ `cloud_link/cloud_members.sync` 按下发建 / 改 / 删 `cloud-<站点>` 成员：地址 `https://<站点>`，令牌只放占位 `<前缀><端点号>_cloud-relay`（前缀定通道，请求经隧道时桥丢掉云端的 `Authorization` 换真令牌）；账套先用本机已有成员的数据根，没有就照「第一次连接」自动找（云端模式只找本机盘），找不到先不建、结果码 `no_books`。只动 `cloud-` 开头的成员。
+- 云端没有成员时不退出：`main._run_dbf` 云端模式直接进 `step_cloud_loop`，等隧道 → 等成员（`CloudLink.wait_change`）→ 跑直写；成员变了（`generation` 变）停下直写循环、重读成员再起。原守护测试「云端无成员以 2 退出」改为「等待、不退出」；`--headless` 无成员仍以 2 退出。
+- 认电脑：云端模式下 `device_link.device_key()` 取配对存下的设备密钥（`cloud_side.paired_device_key`，同桥 `LinkStore.device_key`、对话页登记用的那把），不在云端另生成一把（否则 Cowork 的认电脑会报另一把密钥）。
+- 云端精简包 `hiddenimports` 补 `cloud_members`、`ctl_files`。
+
+证据：
+| 项 | 离线 | 假环境 | 测试机1 | 真机 |
+| --- | --- | --- | --- | --- |
+| ctl 文件加解密、换会话 / 改密文 / 改种类拒绝、内容无令牌 | ✅ `tests/test_cloud_members.py` | — | — | — |
+| 桥起会话 / 交回令牌即下发、停时删 | ✅（假窗口、假盘符） | — | 没测到 | 没测到 |
+| 云端建 / 改 / 删成员、找不到账套不建、别的成员不碰 | ✅（真 `ProfileStore` + 假保护器、假探测） | — | — | 没测到（云端 DPAPI、真账套探测） |
+| 云端无成员等待不退出（整包、拦 Qt） | ✅ `tests/test_cloud_package.py`（Mac 上跑整个启动入口，`\\tsclient` 不存在，进「等待隧道」） | — | — | 没测到 |
+| 成员变了直写循环重载 | ✅ `tests/test_cloud_mode.py` | — | — | 没测到 |
+| 云端读到成员文件的时延（`ctl` 目录通知是秒级还是 60 秒兜底，清单 d） | — | — | — | 没测到（夜间真机看云端日志「云端成员 · 结果=」与桥日志「云端成员已下发」的时间差） |
+| 心跳经隧道到 testerp、报账套 | — | — | — | 没测到（真机最小闭环 V2） |
+
+审查（code-review medium，D3 提交）：发现 6 条，真问题 3 条已修（重新下发清掉云端 401 标记；桥连换两次会话时成员文件不丢；端点号形状不认识时照样下发站点），3 条小问题记下不改（部分站点建不了时报 `no_books`；成员重载时直写循环发一次离线；测试补断言已修）。
+
+## 段 ②：D4 找账套、状态文件、真「重新查找」、手填添加
+
+做法（评估 4.2）：
+- 云端找账套（`cloud_link/cloud_books.py`）：在本地「第一次连接」的找法上，另加直接探 `<本机盘>:\<云端用户名>` 与其下一层（不列盘根；11-24 首测受限账号列 `D:\` 只看得到「Help Express」，数据目录在 `D:\<用户名样的目录>\ExpressI-Cloud`）。D3 建成员默认也用这一套。评估里的「读运行中 Express 进程的工作目录」本段没做（取不到的机会大、受限账号下要真机看），真机若用户名目录也找不到再补。
+- 状态文件 `ctl\status.json`（云端写、桥读后删，会话加密）：云端 CC 版本、成员结果码、各数据根与账套数、最近查找结果码与时间、最近「添加文件夹」结果（带编号）。云端在换会话后、成员处理后、命令做完后立刻写；平时随 ctl 监视每分钟兜底那一次，5 分钟才看一次、内容变了才写（空闲不多写）。
+- 桥：中转每看一遍顺带读状态文件，存成宿主 `cloud_state`（只在内存，停宿主清空）并通知设置页；`cloud_status` 的 `places` 从它取（原来写死空列表），另回 `cloud {version, members, scan, scanned_at, add}`。
+- 「重新查找」`cloud_rescan`、「添加文件夹」`cloud_add_place {path}`：桥写 `rescan.json` / `add-place.json`（会话加密、带编号），回编号；云端在后台线程一件一件做（不挡监视线程换会话），见过的编号不再做；手填路径要是绝对路径、在、不在 `\\tsclient` 下、下面找得到登记表（`not_allowed` / `bad_path` / `not_found` / `ok`）。已有成员就把数据根写进成员（`apply_roots`），没有成员就按最近一次下发的站点再建。结果随下一份 `cloud_status` 回来，页面按编号对上（页面在段 ⑤ 做）。
+
+证据：
+| 项 | 离线 | 假环境 | 测试机1 | 真机 |
+| --- | --- | --- | --- | --- |
+| 用户名目录探测（只列自己那层、怪用户名拒绝、列不了跳过） | ✅ `tests/test_cloud_books.py` | — | 没测到 | 没测到（**受限账号下列 `D:\<用户名>` 是否被允许是关键未知**，V3 夜间在云端 PowerShell 先 `Get-ChildItem D:\$env:USERNAME` 只读看） |
+| 手填路径校验、不许 `\\tsclient` | ✅ | — | — | 没测到 |
+| 状态文件加密、内容变了才写、5 分钟节奏、换会话立刻写 | ✅ | — | — | 没测到 |
+| 桥读状态、设置页 places / cloud、停宿主清空、旧会话不认 | ✅（假窗口） | — | 没测到 | 没测到 |
+| 命令一次一做、编号去重、旧会话丢弃 | ✅ | — | — | 没测到 |
+| 实际在云端主机上找到 ExpressI-Cloud、账套数对得上 | — | — | — | 没测到（真机最小闭环 V3） |
+
+## 段 ④（先于 ③）：D5 输一次记住、启动自动连、弹窗收密码、代录登录
+
+段 ③ 自动安装要先过 V1（云端会话里控件能不能发 Unicode 字，夜间验），所以先做不依赖它的段 ④。
+
+做法（评估 4.7）：
+- 桥能力 `connect_dialog`（共用连接弹窗收密码；名字不带 cloud，没连云端的电脑 state 里不出现 cloud 字样的守护照旧）。
+- `cloud_connect`：带 `inline: true` 时用弹窗里填的 `password`；没填就用本机已存的（同一主机、同一账号；端口等改动照存），没存回 `password_required`，页面在弹窗里显示密码框。不带 `inline` 的旧页面照旧弹原生小窗、页面交的密码不看。
+- `cloud_status` 多回 `remembered`（本机存着密码）与登录失败时的 `reason`（`password` 账号或密码不对 / `password_change` 密码过期要改 / `account` 账号停用锁定受限 / 空）。
+- 启动自动连：托盘起来 5 秒后，存有云端连接且本机存着密码就起宿主（开机、重启、升级同一条路）；没连过云端的电脑不导入 cloud_link。
+- 被挤下线：会话停在「被别处登录挤下」时记进 `cloud_link.json`（`halted: replaced`），CC 重启不自动连（否则开机就把正在用的人挤掉）；人点「连接 / 重新登录」连上后清掉。普通断线照旧退避重连。
+- 「代录登录」：`cloud_operator_authorize` 带 `inline: true` 收页面弹窗里的用户名、密码，只存桥本机（同原来的原生小窗那条），不回密码。
+
+证据：
+| 项 | 离线 | 假环境 | 测试机1 | 真机 |
+| --- | --- | --- | --- | --- |
+| 弹窗收密码 / 用已存的 / password_required / 旧页面照旧 | ✅ `tests/test_cloud_remember.py`（假凭据管理器） | — | 没测到（Windows 凭据管理器真读写） | 没测到 |
+| 登录失败原因归类 | ✅（按原因名） | — | — | 没测到（真机要故意输错一次看原因码） |
+| 启动自动连、已在连不重复、没存密码 / 被挤不连 | ✅（假宿主） | — | 没测到（测试机1 装测试版后重启 CC 看任务栏出现连接窗口） | 没测到（V6） |
+| 被挤标记记下与清掉 | ✅ | — | — | 没测到（真机要另一处登录同账号，只在夜间、主会话批） |
+| 代录登录只存桥本机 | ✅ | — | 没测到 | 没测到 |
+| 页面（弹窗、「···」、原因文案） | — | — | — | 段 ⑤ 前端做 |
+
+## 段 ⑤：服务端（账本来源、电脑组规则）与连接页前端
+
+服务端（评估 4.8、4.10）：
+- ERP 账本目录（`express.companies.catalog`）每组带 `source`：报这组的电脑全是云端那份（`link_kind = cloud`）才算 `cloud`，有本地的就算 `local`。`cc_service._catalog` 把 `cloud` 那组放进 `express_cloud` 标签；已建的、账套只由云端报的公司在 CC 选公司里也归「云端 Express」。「从连接添加」与待建清单的标签加 `express_cloud`。原来两处的云端标签是占位（不取数），现在取数。
+- Cowork：账本目录目前没有按电脑区分的字段（可达行在池里），本段只做 ERP；Cowork 的「云端 Express」标签仍要等它的目录带上报告电脑——**未做，记为剩余项**。
+- 电脑组：死记录规则放在共用契约 `cc_desktop.contracts.dead`（从没报过账本、不在线满 7 天）。ERP 电脑列表不列死记录、带 `last_seen` 与云端 `link`、不在线的能管公司的人可移除（`masters.cc_companies.remove_computer`，在线的拒，产品声明 `connect.remove_computer`）；共用机器通道登记新电脑时顺带退役死记录（`cc_desktop.devices.retire_dead`，`retired_by = Administrator`（`devices.AUTO_RETIRER`；写 auto 会报 LinkValidationError），回来走现有 rejoin）。Cowork 电脑列表不列 Express 上的死记录、同一台挂 Express 与 MR.ERP 两条连接的合成一行（`adapters`）。**Cowork 登记时顺带退役死记录未做**：Cowork 的移除要按「连接 → 密钥 → 电脑」顺序加锁吊销各把密钥（`credentials.remove_device`），放进登记事务里有锁序风险，单列剩余项。
+
+前端（按用户 11-24 审定的草图）：
+- 设置 → 连接：三组「站点 → 账本 → 电脑」；站点行去掉下面的「Express」小字。账本组：MR.ERP（授权过：名下授权人、「● 已连接 + ···」重新登录 / 授权详情；没授权：「连接」）→ 本地 Express（名下「N 个文件夹」，文件夹默认收起、点行展开；没找到 Express 时直接展开）→ 云端 Express（名下云端主机名，「● 状态 + ···」；展开：云端报的数据文件夹与账套数、「重新查找」「添加文件夹…」手填路径弹窗；「···」：重新登录、代录登录、云端安装命令兜底、主机 · 账号与云端 CC 版本、断开）。
+- 连接弹窗：新桌面版（`connect_dialog`）地址、用户名、密码一个弹窗，点一次「连接」，弹窗里显示「正在连接…」、连上即关、登录失败写原因、被挤写「账号已在别处登录」；记住了的密码框显示圆点占位、留空即用存的。旧桌面版照旧弹原生小窗。
+- 电脑组：名下写连着哪几种（本地 Express · MR.ERP），云端那台写「云端 Express · 经 <桥电脑名>」，同名两条补版本；移除接口按产品声明。
+- 「Express」改名「本地 Express」：CC 设置、CC 选公司标签、ERP「从连接添加」标签（用户 11-24 当面同意）。原来这三处是写死的产品名、不是词条，改成新词条后 check-copy 记为新增（不触发 R-CHG），所以 `copy-approved.tsv` 不需要登记；同意依据记在这里。
+- 草图没覆盖、这次也没加的：自动安装的「正在安装」（段 ③，等 V1）。
+
+文案（`check-copy --report` 新增 18 条，拦截 0）：站点 / 账本 / 本地 Express / N 个文件夹 / N 个账套 / 重新登录 / 代录登录 / 路径 / 未找到 Express / 路径不可用 / 用户名或密码不正确 / 密码已过期 / 账号不可用 / 经 <电脑名>，四语齐。
+
+证据：
+| 项 | 离线 | 假环境 | 测试机1 | 真机 |
+| --- | --- | --- | --- | --- |
+| ERP 账本来源与云端标签、电脑列表规则、移除、登记退役死记录 | ✅ `tests/test_erp_cc_companies.py`、`tests/test_cc_desktop_channel.py`（仿 frappe） | 候选离线（生产镜像）见提交说明 | 没测到 | 没测到 |
+| Cowork 电脑合一行、死记录 | 要真 frappe：`tests/test_cowork_folder_computers.py` 在候选离线里跑 | 同左 | 没测到 | 没测到 |
+| 连接页三组、改名、收起、弹窗、电脑行小字 | ✅ `tests/test_cc_cloud_express.py`、`tests/test_assistant_ui.py`（node 渲染）、`tests/test_mrerp_login_pages.py`、前端闸门、构建 | 受影响流程 cc.settings / cc.companies / erp.company.connect 等**没跑**（本机实验栈） | 没测到 | 没测到 |
+
+审查（段 ⑤ 自审，medium 做法）：真问题 2 条已修——「报过账本」改为按电脑分组查询（账套多时不被行数上限截断而误判死记录）；连接弹窗重新登录时不被提交前的旧「已连接」状态立刻关掉。
+
+## 剩余（本窗口没做，原因见交接）
+- 段 ③ 自动安装与自升级（V1 前置，夜间）；断开时连带删云端安装目录与启动项（与段 ③ 一起）。
+- Cowork 登记时顺带退役死记录：**不做，只做显示侧**（死记录不列、离线的「···」可移除，主会话 11-25 定）。锁顺序风险：Cowork 移除一台电脑（`credentials.remove_device`）要按「连接 → 密钥 → 电脑」逐条加锁后吊销它每把密钥、删可达行、冻结的推送转人工；登记新电脑（`credentials` 的登记路径）此时已锁着新电脑所在连接与密钥行，若在同一事务里再去锁死记录所在的别的连接，加锁顺序就与并发的「移除电脑」「心跳改可达行」相反，可能死锁，而且登记失败会让真人连不上。要做得单独起一个不在登记事务里的清理（例如管理员在「电脑」列表手动移除，或登记提交后另排一次只读找、逐台按 remove_device 的锁序做），先不做。
+- 受影响流程没跑；真机全部没测到。
+
+## 段 ⑤ 补：Cowork「云端 Express」标签取数（11-25 主会话要求）
+- 共用约定 `cc_desktop.wire.link_contracts.source_of / adapter_of`：报一本账（或同身份一组）的电脑全是云端那份（电脑行 `link_kind = cloud`）才算 `cloud` → 标签 `express_cloud`；有一台本地的或不知道都算本地。ERP 目录与 Cowork 都走它，`tests/test_companion_contract.py` 钉住「CC 心跳 link → 电脑行 link_kind → source_of → 页面标签」这一条线。
+- Cowork：`connections.pool.sources(连接)` 一次查询可达行 join 电脑行得每份账套的来源（`connections.service.account_sources` 对外）；`companies.service._catalog` 按身份组判，全云端的组标签 `express_cloud`；选公司里已建、账套只由云端报的公司也归云端标签。离线测 `tests/test_cowork_companies.py`。
+
+## 连接页用户审定（11-25）
+- 截图（`~/pearnly-devtools/handoff-1125/cloud-connect-shots/`，cc-visual 假服务端 + 桌面版桥桩拍的真构建页面）经主会话转用户：**「可以」**（云端行展开、「···」菜单、一体化弹窗与各状态、电脑组定稿）。用户追问「云端前面加个图标干啥」→ 去掉云端行前的图标（没经审的装饰图标一律不加）。
+- 同批按主会话意见改：「代录登录」→ 界面术语「实操登录」（zh 实操登录 / en Hands-on sign-in / ja 代行入力のサインイン / th 沿用 บันทึกแทน 一系）；账本组三行左侧对齐（MR.ERP 留与展开箭头同宽的空位）；云端行登录失败时右侧状态写桥给的同一个原因（与弹窗同源 `reason`），不再只写泛泛的「Express 登录失败」。
+- 在线的电脑行没有「···」是有意的：服务端只对不在线的记录给移除（评估 4.10，在线的先在那台电脑上断开）。
+- **待办（段 ③）**：「云端安装命令」是自动安装做好前的兜底；自动安装完成后从「···」去掉，或只在自动安装失败时出现，不留常驻入口。
+
+## 段 ③ 设计（11-25 express-cloud-stage2-b 窗口；V1 没验，只定设计、不写依赖 V1 的代码）
+三件事，按是否依赖 V1（云端会话里控件能否发 Unicode 字）分开：
+
+| 件 | 依赖 V1 | 通道 | 做法 | 离线可测 |
+| --- | --- | --- | --- | --- |
+| a 首次安装 | **是** | 桥 → 远程桌面键盘 | 隧道盘 `cc\` 照旧由 `cloud_package.prepare` 备好；连接成功、桥已写 `ctl\session.json`，却 60 秒内既没有云端 `ctl\status.json`（已装的云端 CC 会报）也没有配对请求 `ctl\pair-req.json`（`device_pairing`）时，桥对控件发「Ctrl+Esc → 打 powershell → 回车 → 打 `install_command(盘符, 令牌)` → 回车」；按 V1 结果二选一：V1 过 → 用 Unicode 逐字发（键盘布局无关）；V1 不过 → 不自动，保留现兜底（「···」→「云端安装命令」+ 弹窗写原因）。令牌一次性、只在内存里拼进按键序列。 | 状态机（等 status / 配对请求 → 发键 → 等配对确认 `pair-ack.json` → 超时转兜底）和按键序列生成可离线测；发键本身只能真机 |
+| b 自升级 | 否 | 隧道盘 `cc\`（已有） | 桥每次起宿主已跑 `cloud_package.refresh`（版本变了才重放 `cc\`）。云端那份 CC 每次看 `ctl`（`cloud_side.check_ctl`）顺带读 `cc\cloud.json`：比自己新、且自己装在 `%LOCALAPPDATA%\Pearnly\CC-Cloud\<版本>\companion.exe`，就拷包到本机、核大小与 sha256、解压到 `CC-Cloud\<新版本>`（与在跑的不同目录，不怕占用）；再起一个隐藏的 `powershell -Command`（内联命令，不跑脚本文件、执行策略不管）：等本进程退出 → 启动文件夹里**指向我们目录的** `CC.lnk` 改指新版本 → 起新版本 `--cloud`；本进程退出。旧版本目录留着；失败的版本不反复试。`cloud_link/cloud_self.py` | 全部离线测（`tests/test_cloud_self.py`）；小进程真改快捷方式、真重启只能真机 |
+| c 断开连带删 | 否 | `ctl\`（同 members.json 的会话密钥信封） | 主会话 11-24 定「删」、11-25 定「只删我们自己装的那个目录（路径写死校验 + 目录内有我们的标记文件才删），别的一概不碰，删前后各回读一次」。桥「断开」还连着时先在后台写 `ctl\uninstall.json`、等同一编号回执 `ctl\uninstalled.json` 最多 20 秒（`CloudHost.uninstall_cloud`），再回界面线程停宿主、后台删连接（页面仍等同一个 job）。云端收到后校验三条：路径 = `%LOCALAPPDATA%\Pearnly\CC-Cloud`、本进程在它下面一层的版本目录、标记文件 `.pearnly-cc-cloud` 内容对（安装脚本写、11-25 前装的由云端 CC 启动时补）；对了才起小进程：等本进程退出 → 删指向我们目录的 `CC.lnk` → 再核一次标记 → 删该目录 → 回读写一行到目录外 `%LOCALAPPDATA%\Pearnly\cc-cloud-uninstall.txt`。回执带删前回读（目录在不在）；本进程退出。超时照常断开，只记日志（不加新文案）。配置、凭据、别的目录不动。 | 信封、校验、回执、桥等待与超时、断开顺序离线测；小进程真删只能真机 |
+
+界面：a 做好后「云端安装命令」从「···」去掉、只在自动安装失败时随原因出现（上面已记）；a 进行中行上状态只用现有的「正在连接」，不新增文案；c 没有新增文案（超时只记日志）。
+已知限制：桥没连着时点「断开」（连接窗口已关、没连上）没有通道请云端删，云端安装留着，下次连上也不补发；等回执的 20 秒里人又点「连接」，以后点的为准，这次断开不停新连接、不删连接。
+code-review（medium，段 ③ b / c）：发现 6 / 真 6 / 修 5（第 6 条是上面的已知限制，记下不改）——小进程工作目录在要删的目录里、等旧进程 120 秒超时就接着做、等回执时重连被停掉、zip 别的异常反复重试、中间一步出错变 KeyError。
+主会话 11-25 定：b、c 在 1.12.26 内先做（已做，证据层级「只离线」，夜间步骤单各加一步真机验）；a 等 V1 夜间结果。
+
+## 测试机1 真 Windows A 组（11-25 16:20–16:50，express-cloud-stage2-b 窗口）
+做法：线上站点对云端行是收起的（`cc_desktop/cloud_entry.py`），CC 窗口点不到「连接」，所以 A1 / A2 / A6 / A7 用分支源码（3dff988af）在 skin3 下以一次性计划任务跑 `settings_link.connect` 与 `CloudHost`（真凭据管理器、真 subst、真远程桌面控件，地址 192.0.2.10 不通）；A4 / A5 用装上的测试包（run 45576788253，ref 28e0524ee）真启动。用户 11-24 的真云端两条凭据（`TERMSRV/192.0.2.20`、`Pearnly CC/cloud/192.0.2.20`）全程原样在：目标名按主机分，且上机前 `cloud_link.json` 不存在（`connect` 只删已存的别的连接）。
+
+| # | 结果 | 证据 |
+| --- | --- | --- |
+| A1 凭据管理器存取 | ✅ 真 Windows 验过 | `cmdkey` 多 `TERMSRV/192.0.2.10`、`Pearnly CC/cloud/192.0.2.10`；`cloud_link.json` 只有 `links`、`schema_version`，不含密码 |
+| A2 记住密码 | ✅ | 同主机同账号密码留空 → `ok`；换账号留空 → `password_required` |
+| A3 登录失败原因 | 没测到 | 测试机1 是家庭版、没有远程桌面主机；并进夜间 |
+| A4 启动 5 秒自动连 | ✅ | 测试包 16:40:34 起，16:40:41 日志「启动时自动连云端」→ 换新会话、成员已下发（站点数 0）→ 隧道盘 Z:；不弹密码；连不通走 `disc_516 → dropped` 60 秒后重连。连接窗口最小化在任务栏**没截图**（没测到） |
+| A5 被挤标记不自动连 | ✅ | 改 `halted: replaced` 重启 → 「云端上次被别处登录挤下线，启动时不自动连」，没起宿主 |
+| A6 隧道盘与撤盘 | ✅ | 起宿主 Z: → `%LOCALAPPDATA%\Pearnly\cloud-tunnel\192.0.2.10`；停后撤掉、`ctl` 清空 |
+| A7 members.json 加密 | ✅ | `ctl` 有 `session.json`、`members.json`；`members.json` 只有 v / kind / epoch / id / nonce / ct，没有站点明文 |
+| A8 连接页 | 以本机截图代替 | 主会话定不 lab-start；用 `cloud-connect-shots/` 18 张定稿；真机新页面并进夜间 |
+
+缺陷（真机发现、已修）：CC 被强行结束（任务管理器 / 崩溃 / 安装覆盖）后隧道盘 Z: 不撤、留到注销；下次启动不自动连（没存密码 / 被挤）或没连着就断开时也不撤。修：`cloud_link.host.release_stale_drive`（只撤指向本连接隧道根的那个盘符），启动不连与没连着断开两处调用；要连时照旧由宿主接着用。离线测 `tests/test_cloud_remember.py`。真机复验并进夜间。
+
+## 11-28 夜间真机后的修复（express-cloud-stage2 窗口）
+
+真机结果与证据见 `~/pearnly-devtools/handoff-1128/express-cloud-stage2.md` 第四节。以下按提交：
+
+| 提交 | 问题（11-28 真机） | 改法 | 证据层级 |
+| --- | --- | --- | --- |
+| 8e3dffa0d ① | 安装脚本 / 启动项 / 会话文件都不带桥名，心跳不带 link，云端电脑显示「本地 Express」、ERP 云端标签空 | 缺 `--cloud-via` 时取远程桌面会话客户端名（`HKCU\Volatile Environment\<会话号>\CLIENTNAME`，再环境变量；`Console` 不算） | 离线；真机确认 CLIENTNAME=DESKTOP-BRIDGE1 |
+| 4805628cf ② | 桥重启后隧道盘重新映射，`CtlWatch` 的 `watcher.wait` 抛错、线程静默退出 → 自升级 / 卸载 / 成员再也收不到；云端 CC 等会话退避最长 15 分钟 | 监视出错重开、线程不死；等会话时有隧道盘就盯 `ctl`，没有最多 30 秒探一次 | 离线 |
+| b56132684 ③ | 线上清单带云端包后，测试构建的桥配对 / 重连 / 重启都把隧道盘 `cc\` 放成线上包 | 测试构建随包带云端包（`release.ps1 -BundleCloud` → `cloud-bundle\`），`cloud_package` 有随包就只用它；正式发布不带 | 离线 |
+| e3beb64de / 8574fb33a ⑨a | 「断开连接」删了用户存的远程桌面密码与连接（实操登录那条反而留着） | 用户定：断开只断开（留连接与两条密码，记 `halted=user`，启动不自动连，「重新登录」免输）；删凭据是单独的「移除」（见下） | 离线 |
+| 2a3a1b0b5 ⑨b | 自升级 / 卸载小进程在本进程退出后什么都没做（同一脚本手动跑成功） | 小进程改用 CREATE_NO_WINDOW + NEW_PROCESS_GROUP + BREAKAWAY_FROM_JOB（不许脱出就去掉），去掉 `-WindowStyle Hidden`；起止写 trace（`cc-cloud-upgrade.txt` / `cc-cloud-uninstall.txt`） | 离线；真机待验 |
+| 77e2597b2 ⑨d | 登记时退役死记录 `retired_by="auto"` 过不了 User 链接校验，一台都没退役 | 记在 `Administrator` | 离线 |
+| 8bd5dfc10 ⑨c | 云端 Z1(TEST) 与 Express 空白模板 DAT 同税号、同分店、同年度 → 选公司后账套默认落 DAT；在选择器里改成 Z1 下次又回 DAT | 两本按账套键（book_key，按目录区分）各是一个选项，默认绝不落在空白模板（数据文件夹 `DAT`）上；人在选择器里选过的那一本按公司记住（同月多本覆盖记在该年度下，都不覆盖记在 `uncovered` 下），之后作默认；拿不准（同月多本覆盖且没记过）照旧不给默认、要人选 | 离线 |
+
+### ⑨c 判据（主会话 11-28 审过）
+- 空白模板只按 Express 的通用事实判：账套数据目录是 Express 自带的空白数据目录 `DAT`（路径最后一段，不分大小写），不看显示名称（名称客户可改、语言不同）。判据只在一处：`pearnly_erp_portal/masters/cc_projects.py::_blank_template`，测试 `tests/test_cc_conversation_ledger_erp.py::test_the_express_blank_template_is_never_the_default`。
+- 本地与云端同一套：`ledgers()` 按税号 + 分店取全部报上来的账套，不分本地 / 云端。本地同样会出现——11-28 选择器里同一身份下还列着 `\\fileserver\d$\ACCOUNT\70EXP\DAT`、`…\69EXP\DAT`（都是「Z.ข้อมูลเปล่า…」），所以本地 Express 也受益。
+
+### 新入口「移除」（云端 Express 行「···」）
+- 用途：删掉这台电脑上的云端连接（连接记录、远程桌面密码 `TERMSRV/<主机>` 与 `Pearnly CC/cloud/<主机>`、实操登录 `Pearnly CC/cloud-express/<主机>/default`）；连着时先同「断开」一样请云端删安装、等回执。
+- 实现入口：页面 `frontend/assistant/src/components/cloud-express.tsx`（`forget` → `api.call("cloud_forget")`）；桥 `tomo_bridge._cloud_settings`（`cloud_forget` 与 `cloud_disconnect` 同一流程，多删凭据）；`settings_link.disconnect(forget_operator=…)` → `LinkStore.remove`。
+- 出不出：桥 `cloud_status` 回 `forget: true` 才出（同其它云端能力不进 FEATURES）；旧桌面版不出。
+- 点击去向：留在连接页，行回到未连接（没有连接记录时是「连接」按钮）。
+- 所需配置 / 角色：无（本机）。文案复用已有 `st.remove`（四语已有：移除 / Remove / นำออก / 削除），没有新增文案。
+- 验证：`tests/test_cc_cloud_express.py`、`tests/test_companion_contract.py`、companion `test_cloud_host.py` / `test_cloud_settings_link.py`；真机待第二次夜间（断开后重新登录免输、重启不自动连、移除后三条凭据都没了）。产品地图 erp / cowork 两行已补说明。
+
+## 11-30 白天：审查修复与路径 A（主会话 11-30 定）
+- code-review medium（相对 origin/main 全部改动）：6 条，修 3 条（a5019d936：自动安装在重启 / 重连时对已装云端再装一遍 → 连上后先等 45 秒看云端报不报状态、发键前再核；连接弹窗要密码时光标进密码框、回到未连接结束等待；本记录 retired_by 写法）。
+- **自动安装改走路径 A**（发现 1、3）：不再发键（删 `cloud_link/auto_install.py`）。桥连上、45 秒内云端没报状态 → 备 cc\ → 令牌 → `CloudHost.run_install_program`：连接窗口断开当前连接，3 秒后再连一次，这一次在控件 `SecuredSettings*.StartProgram` 里放安装命令（只用一次，起连接时取走；下一次连接把控件上的清成空串），远端登录后直接跑安装脚本，不经桌面外壳、不抢前台；等配对回执最多 240 秒，成了或超时都 `resume_connection` 回到平常连接；没配上记 `install_blocked`，页面在云端行下显示「需服务商处理」（文案待主会话批），「云端安装命令」只在「···」里、不再自动弹（旧桌面版照旧）。
+- 要夜里真机验：服务商是否放行客户端指定启动程序；TSplus 按用户分配应用是否覆盖它；同账号有遗留已断开会话时安装连接是否回到旧会话而不跑程序；程序跑完会话是否注销；令牌 2 分钟有效是否够（登录 + 隧道拷包 + 配对）；没有桌面外壳时启动文件夹 CC.lnk 不会被执行（explorer 不跑），装好后下次登录云端 CC 是否起来。
+- **「断开」只断开**：不再请云端删已装的 CC，只有「移除」（cloud_forget）才请云端删（11-28 口径为准，11-24「断开连带删」作废）。
+
+## 11-30 夜：真机后的改动批（主会话定，顺序 ③ ④ ⑤ ⑦ ① ② ⑥）
+### ③ 断开原因保守判法
+- 真机：TSplus 登录软件顶号给的是 disc 3 + 扩展 5（被另一连接取代），原判定就对，不加新原因码。
+- 改：服务器断开（disc 3）里，扩展原因是 0、认不出、服务器内存或授权类的，一律判「远端断开」（`Outcome.REMOTE_ENDED`），停住、不自动重连，`cloud_link.json` 记 `halted: remote`，重启也不自动连，人点连上后清掉；页面照「未连接」显示。只有空闲超时（3）、登录超时（4）照旧退避重连；本机网络类断线、控件出错照旧重连。
+- 取舍（主会话 11-30）：宁停不挤。服务商重启服务器或管理员断开时 CC 不会自己连回去，代录无人值守时随之停住，等人点「重新连接」。
+### ④ 停住后自动关连接窗口
+- 真机：被挤后连接窗口留着一块白屏（控件断开后的画面），下面一行还留着上一轮的「需服务商处理」。
+- 改：会话停住（被挤 / 登录失败 / 远端断开）时，桥回到事件循环后停宿主（关窗、停中转、撤隧道盘），把那次停住的快照留在 `_cloud_halted`，`cloud_status` 照样回 replaced / login_failed（带原因）/ idle；这期间又连上或人点了连接就不关。CC 重启后没自动连、上次是被挤的，按 `halted: replaced` 显示「账号已在别处登录」。人点连接、断开、移除时清掉。
+- 自动安装中途停住：随之结束，结果记停住原因（replaced 等），不记 install_blocked；「需服务商处理」那行只在已连接 / 未连接时显示。
+- 测试：`companion/tests/test_cloud_remember.py`（三种停住各关窗并回状态、关之前恢复的不关、装到一半被挤、重启后仍显示被挤）。
+### ⑤ 「重新连接」+ 确认框 + 弹窗两个小标题
+- 行上：被挤（账号已在别处登录，沿用现有词条）或未连接时出「重新连接」（新词条 reconnect 四语）；直接用存的连接与密码调 `cloud_connect`（inline、不带密码），没存密码回 `password_required` 时弹连接弹窗。被挤时先弹官方 `AlertDialog`：一句「别处的登录将断开」（新词条 reconnectConfirm 四语）+ 取消 / 重新连接，不加标题；「···」菜单不变。
+- 连接弹窗：下半段小标题由「实操登录」改为现有词条 `op.expressLogin`（Express 登录 / Express sign-in / เข้าสู่ระบบ Express / Express ログイン），删掉 `SETTINGS.operatorLogin` 键；上半段加「远程连接」（新词条 remoteLink 四语）。用户 11-30 当面要求，主会话转达认可。这不是同一键改文案（旧键删除、复用已有词条），check-copy 的 R-CHG 不涉及，`copy-approved.tsv` 里 11-25 那行 operatorLogin 登记随键作废。
+- 测试：`tests/test_cc_cloud_express.py::CloudReconnect` 与改过的 CloudExpressRow；产品地图 erp / cowork 云端行已补。
+### ① 握手快判 + ② 「需先注销云端登录」与人点重试
+- 真机 11-30：服务商放行「连接时启动程序」，第三轮（用户注销旧会话后）配对成功，登录到云端第一次动作 16.6 秒；前两轮失败是因为同账号留着 1b 手工 mstsc 的已断开会话，安装连接重连回它，启动程序不跑，等满 320 秒令牌过期。
+- ① `cloud_install.ps1` 一开始就写隧道 `ctl\install-hello`（写不进去不影响安装）；桥起安装连接前清掉旧的，安装连接登录后 60 秒（实测 16.6 秒的约 3.5 倍）既没握手也没配对应答 → 结果 `no_handshake`，立刻回平常连接，不再等 320 秒。握过手照旧等配对。
+- ② `no_handshake` 不记 install_blocked，记 `install_logoff`：页面行下显示「需先注销云端登录」（新词条 cloudStep.logoff 四语）；同一进程里自动连、退避重连不再试，人点「连接 / 重新连接」（`cloud_connect`）再试一次，提示随之清掉。握过手没配上照旧「需服务商处理」、本进程不再试。
+- 测试：`companion/tests/test_cloud_host.py`（60 秒没握手判 no_handshake、自动不重试、人点再试；握过手不截断）、`tests/test_cc_cloud_express.py::CloudInstallLogoff`、契约测试。
+### 装后云端 CC 不报到（真机 11-30 20:09 只读核查）
+- 事实：服务器允许同账号多会话；安装连接拿到新会话 630、脚本跑完配对、建 CC.lnk，并在 630 里起了 companion --cloud；桥收到 paired 立刻 user_close，630 只断开不注销，云端 CC 留在里面够不到隧道（孤儿）；回平常连接重连回装之前就登录的 629，启动文件夹不会再执行。
+- 修 ①：安装脚本加 `-Logoff`（只有桥的安装连接带，人手动粘贴的不带）：配对成功只建 CC.lnk、不在安装会话里起 CC，结束时（成功、失败、出错）`logoff.exe` 注销本会话；桥收到 paired 后等安装会话自己断开（最多 30 秒）再回平常连接。
+- 修 ②A：`cloud_link.json` 加 `cloud_seen`（云端 CC 第一次报来状态时写上）。没报过的连接、这一轮会自动装时，第一次连接直接就是安装连接（`CloudHost.start(connect=False)` 建好不连，备包、令牌后起安装连接），不先建平常会话；装完安装会话自己注销，平常连接新登录一次，explorer 执行 CC.lnk 拉起云端 CC。备包失败等没起安装连接时照常连。报过的连接只建平常连接、不再自动装。
+- 修 ②B（兜底）：回平常连接 2 分钟云端 CC 还没报到（多半重连回了装之前就登录着的会话，用户自己的或旧版留下的）→ 行下显示「需先注销云端登录」（沿用今晚新词条），注销后点「重新连接」新登录一次。
+- ③ 垃圾会话：安装会话由脚本注销；平常连接断开后的会话保留（云端 CC 与代录在里面，分不清是不是用户的工作会话，不注销）。④ 云端 CC 够不到隧道时不退出（只等会话，不碰账套）。
+- 为什么前两轮重连回 1b 的会话、第三轮拿到新会话：没查清（需要前两轮云端会话号），设计不依赖这一点：重连回旧会话由握手快判判出。
+### ⑤ 补：云端状态放回云端那一行（用户 11-30）
+- 原来「账本」区三行之后另起一行显示转圈 +「查找账套」等，分不清是哪一行的状态。改为放在「云端 Express」这一行的副标题处（主机名下面，与这一行同一缩进）：进行中用原生 Spinner + 步骤词，「需先注销云端登录」「需服务商处理」用提示色小字；「账号已在别处登录」本来就在这一行右侧状态处。不新增文案。
+- 本地 Express、MR.ERP 行没有同类的单独状态行（核过 settings.tsx、mrerp-connect.tsx），不用改。
+- 截图（cc-visual 假桥）：`~/pearnly-devtools/handoff-1130/express-cloud-row-shots/`。
+- 护栏（主会话 11-30：-Logoff 绝不能注销用户的工作会话；同晚按真机证据改）：脚本注销前自证这是安装连接刚新建的会话，两条都满足才注销——本会话读得到开始时刻的进程里最早的不早于脚本开始前 2 分钟（真机 630 登录到脚本第一次动作 16.6 秒；重连回的 628 最早进程是 19:32 的 explorer；只比云端主机自己的时钟）；没有 ExpressI / Express / EXCEL / WINWORD。有没有 explorer 不作判据（真机这台 TSplus 主机带启动程序的新会话 630 里也起了外壳，原先「没有 explorer」的判据会让它每次都不注销）。任一条不满足：不注销、也不在本会话里起 CC（重连回的会话未必是之后平常连接拿到的那个，起了会多一份够不到隧道的 CC），写 `ctl\install-done`=kept；桥读到 kept 立刻回平常连接并提示需先注销云端登录（CC.lnk 已建好，注销后新登录即拉起）；注销时写 logoff。等满 30 秒会话仍没结束也照常回平常连接、记日志。判据的 Windows 测试用 630 / 628 / 开着 Express / 读不到时刻四种会话形态（CI 的 Windows 跑道执行），另有脚本语法解析测试。
+- cloud_seen 为真的连接不再自动装（服务商清掉安装 / 换了云端账号时用「···」→ 云端安装命令手动装）；连上后约 3.5 分钟云端 CC 仍没报到，页面显示需先注销云端登录。「移除」连接时 cloud_seen 随连接记录一起删。
+- 「查找账套」不再无限转：装好回平常连接 2 分钟云端仍没报到，换成需先注销云端登录。
+
+## 11-30 夜（接手窗口 cloud-window-eval）：改动与已知风险
+
+改动（任务分支，按提交）：云端没会话时放空标记 `ctl\session-wanted` 请桥换会话（桥 30 秒内最多一次）；写账线或按需请求忙时自升级推迟；ctl 检查遇 OSError 只在状态变化时记一行；「云端安装命令」只在已连接、云端此刻没报状态、不在自动安装时显示；换会话清掉旧的云端状态；读主档缺商品 / 客户 / 供应商表报 `account_tables_missing`（meta 带 `folder` / `rows`），ERP 公司页显示词条 `express.reason.tablesMissing`；1.12.30 之前的连接（没有 `cloud_seen`）隧道 `cc\` 已放过包时不当首装。
+
+已知风险（记录，未处理）：
+- **首装误判时第二个会话重新配对**（推断）：若桥把已装好的连接误判为首装、而服务商给同一账号新建了第二个会话，安装脚本会在那个会话里重新配对，重写同一 Windows 用户凭据里的云端设备密钥，可能让另一会话里正在跑的那份云端 CC 失效。11-30 真机那次重连回了旧会话，脚本没跑，未发生。误判本身已修（上一条）；脚本侧护栏已做（自动安装时本用户已有在跑的云端 CC 就不重新配对、写 `install-done=running`，桥按已装处理；人手动粘贴的命令不拦）。
+- **21:01 之后连接窗口画面全黑**（证实：测试机合盖所致，非缺陷）：测试机1 当时被合上盖子（合盖设为不执行任何操作），没有活动显示器，桌面不合成，本机看连接窗口与截屏都是黑的；连接、隧道、云端代录不受影响（代录在云端会话里截屏、发消息）。排查中已排除：桥各版本与模式、色深 16 / 32、位图缓存。22:54 开盖后只把最小化的连接窗口还原，画面即恢复（没断开、没重连），不需要补法。结论：测试机合盖所致，非缺陷。
+- **已知限制：客户电脑「合盖 = 睡眠」会断开云端连接**（连接与隧道随系统睡眠断开，醒来后重连）。用户 11-30 定：连接页不提示、不加文案，只记在这里。
+
+## 12-01 凌晨：云端代录找不到 Express 程序（接手窗口 cloud-stage2 express-exe）
+
+- 现象（真机 12-01 00:40）：云端第一次代录，云端 CC 5 秒失败 `[OPERATOR_LOGIN_MISSING] Express program not found`，卡片显示「Express 登录未设置」并给设置登录入口；Express 登录凭据其实已交到云端（桥日志云端凭据交接 answer ok）。
+- 定因（读代码证实）：`session._start_express` 程序文件不存在时也报 `login_missing`；云端建成员（`cloud_members.sync`）与代录取程序（`host.express_program`）都只认推断的「数据根\ExpressI.exe」，服务商发布的 Express 程序不在数据目录里。同链还有两处把「程序所在文件夹」当数据根：公司列表行号读登记表（`_registry_target`）、启动时的起始位置（`_launch` 的 cwd）。
+- 改法（本地、云端同一套）：新模块 `express_operator/program.py` 的 `find_program` 依次看：这张单的数据根里的 ExpressI.exe（本地原取法，排第一，本地行为不变）→ 成员配置里还在的 `express_exe` → 本 Windows 会话里在跑的 ExpressI 进程的程序路径 → 系统登记（App Paths、卸载信息、Windows 远程应用发布表 TSAppAllowList）。TSplus 自己的发布配置存在哪里未查到官方说明，未证实不读。`host.express_program` 用它，成员配置里的程序不在了而找到了新的就写回该成员（`ProfileStore.set_express_exe`）；开 Express 前程序文件不在就重找一次（`Session.relocate`），找不到报新原因码 `program_missing`。云端建成员同样用 `find_program`，找不到仍记推断路径（成员照建、直写不受影响），代录时再找。
+- 登记表：先看程序所在文件夹，那里没登记这本账套再看这张单的数据根。起始位置：程序文件夹里没有 `secure\SCCOMP.DBF`、数据根里有时用数据根（未真机证实 Express 是否靠起始位置找数据；两种情况下这样取都不会更错）。
+- 原因码 `program_missing`：级别 human、**整批停**（同批后面的单开的是同一台电脑上同一个程序，必然同样失败）；两份契约（CC 桌面版 `contract.py`、共用层 `contracts.py`）、前端 `operator-shared.ts`、停下出口 `stop_exits`（act express_program，p2）同步。四语新文案「未找到 Express 程序 / Express program not found / ไม่พบโปรแกรม Express / Express のプログラムが見つかりません」（对话卡片 `op.reason.program_missing`、Cowork / ERP 代录报告 `operator.report.reason.program_missing`）；不在 `LOGIN_REASONS` 里，不出「设置」登录入口。
+- 程序名不固定（真机 12-01 00:49–01:03 实取）：云端程序就在数据根里，但叫 `ExpressI-Cloud.exe`；手改成员路径后仍报 Express did not start，因为代录只认进程名 `expressi.exe` 的窗口（CC 起的两个实例都有可见窗口，被滤掉）。改为认 ExpressI 这一族（`ExpressI.exe`，或 ExpressI 后接 - / _ / . / 空格的 .exe，`ExpressInstall.exe` 不算），`program.is_express_name` 一处判断：查程序（数据根里 ExpressI.exe 在前，其余同族按名字排）、认窗口与前台守卫（`win32_desk`）、是否在前台（`presence`）、孤儿进程判活（`host.express_alive`）。
+- 不借别的年度的程序：在跑进程 / 系统登记找到的程序若在另一个有自己登记表的年度文件夹里（又不是这张单的数据根），不用。公司登记表：程序文件夹里有登记表就只读它（没登记这本账套照旧请人选），没有才读数据根（code-review 修）。共用件登记：`cc-places-heartbeat` 的入口加 `cc.desktop.operator`（代录写回成员程序路径经 `profile_store`）；两个打包清单加 `program` 模块。
+- 不留残留进程（真机 12-01 云端启动失败留下两个 ExpressI-Cloud.exe）：CC 自己起的 Express 60 秒没出认得出的窗口 → 结束这个进程（`program.terminate_express`，先核进程号仍是 Express）、删本机记录、松绑，再报 login_failed；收尾时自己起的那个没有窗口但进程还在 → 等 5 秒还在就结束。人或登录时自启的 Express 不绑定、不操作、不结束（`_bind_existing` 只认本机记录里 CC 起过的进程号）。
+- 云端成员不写没带账套的写账件（主会话 12-01 定）：`worker._task_settings` 原来对没带 `account_set` 的件一律用成员默认账套（云端成员的默认是 CC 自动挑的第一个数据根下的那本，不是人选的）。改为云端成员（`cloud-` 开头）收到既没 `account_set` 也没 `account_uid` 的件回 None → 照现有 `NO_ACCOUNT_SELECTION` 回执（Cowork 已有四语文案，不新增）；只带 `account_uid` 的照旧由文件号核对（不符退回队列）；`task_account_dir` 同口径（不探默认账套）。本地成员兜底不变（是否也改成拒写，主会话早上问用户）。测试 `companion/tests/test_cloud_task_account.py`。
+- 服务端可能发出不带账套的写账件的路径（读代码；证实 / 推断分开）：
+  - ERP（`pearnly_core.cc_desktop.jobs._job`）：只把件交给「够得到这份账套」的电脑（`reach[doc.book_key]`），交前 `express_rules.push.wire_location.localize` 把 `account_root / account_dir / account_set / account_set_row` 换成这台电脑的写法并带登记的 `account_uid`（证实：代码路径）。
+  - Cowork（`pearnly_cowork.companion.transport._deliver`）：Express 件同样经 `reach[key]` + `localize` + `uid`（证实）；MR.ERP 代录件 `spelling=None`、载荷原样交，但 CC 在 `_task_settings` 之前就按目标分走（`target != express`），不走这条（证实）。
+  - ERP 收款 RE（`pearnly_erp_portal.collection.contracts`）：载荷带账套位置几栏、领单时同样换写法（证实：注释与字段；未逐行追领单）。
+  - 唯一缺口：`localize` 在可达行 `path` 为空时原样返回副本（注释「不该发生」）——若冻结载荷本身没有 `account_set`，就会是一张不带账套的件（推断：现有预检总往载荷写四个位置字段，未见能产生空写法的登记）。
+- 测试：`companion/tests/test_express_program.py`（各查找顺序、探测出错不挡下一种、本地不写回、云端找到写回、程序不在后重找、program_missing 与 login_missing 分开、起始位置与登记表回退数据根）；`test_operator_parts` 年度程序用例补「成员程序也不在 → 回空」；`tests/test_cc_operator.py` 原因数与整批停清单。Windows 专用的进程枚举、注册表读取只在 Windows 跑，已用 pyflakes 扫过未定义名字；待真机（云端）验：在跑进程的路径能读到、写回成员配置后再开不再找。
+
+## 12-01 凌晨：代录卡在「工作日期」（1.12.34 真机定因，下一步）
+
+- 现象：1.12.34 找到并写回 `ExpressI-Cloud.exe`、认得 CC 自己起的实例、过了登录与选公司（行号取自数据根登记表，对），停在工作日期一步约 90 秒后 `unknown_screen work_date: Express Accounting`；失败后 CC 起的实例已收掉。
+- 定因（真机只读窗口清单 02:13–02:14，证实）：工作日期框（#32770，Static「วันที่ทำการ」、Edit 控件 ID 500 值 `20261201`、按钮 ID 1「ตกลง」、ID 500「...」）默认填本机今天；Z1/TEST 期间 2021-01-01–2023-12-31（佛历 2564–2566），Express 弹「Message#. 71」（开程序时取本机日期、要输入在期间内的工作日期）与「Message#. 70」（วันที่ไม่อยู่ในงวด，带期间起止），按钮 ID 28416「&ตกลง」。CC 只按「ตกลง」：按到的是提示框的确定（工作日期框被压着、不可用），70 / 71 交替循环到超时。
+- 口径（主会话 12-01 定，与本地同一套）：工作日期填本批单据的日期（同一本账套，取本批第一张）；单据日期不在账套期间内本来由开始前预检按 `period_outside` 停下问人，CC 不自己改日期。
+- 适用范围（主会话 12-01）：不只旧测试账套。跨年后补录上一年的单（例如明年 1–3 月往 2026 年度账套录 12 月的票，本机「今天」不在期间）本地、云端都会碰到，属年底前必须上线的缺陷。
+- 已做（12-01 凌晨，`cfab62460` + `919170e89`）：工作日期框照旧先按确定（今天在期间内时行为不变）；Express 弹 Message#.70 / #.71（配方 `session.work_date_refused`）时按掉提示，在工作日期框（Static「วันที่ทำการ」所在、可用的 #32770 里唯一的 Edit）按现值的格式与历法填本批第一张未录完单据的日期（`desk.work_date_text`：`YYYYMMDD` 或 `DD/MM/YYYY`，年份 >2400 按佛历；认不出格式不填、停下带原文），WM_SETTEXT 后按「ตกลง」；填不进（框还没恢复可用）下一轮再试；填过仍弹 → `period_outside` 停下，说明带填的日期与 Express 提示原文。批次开 Express 前把工作日期交给会话（`Runner._open`）。测试含跨年补录一例。待真机：日期格 WM_SETTEXT 是否生效、现值格式是否随区域设置变。
+- 原计划（已按上条实现，留作对照）：工作日期框按控件 ID 500 填本批单据日期（格式按框里现值 `YYYYMMDD`，真机核是否随 Windows 区域设置变）再按控件 ID 1；认出 Message#. 70 / 71（标题）时不再按确定循环，改日期一次，仍弹就把提示原文带回、整批停。真实客户账套都是当年度，碰不到这一步，不挡云端其它验证。
+- 1.12.35（31d793146 + VERSION）：开公司这一段停下时说明里带当时弹窗的标题、文字与按钮（登录窗不记），以及工作日期按钮为什么没按下去；工作日期本身未改。

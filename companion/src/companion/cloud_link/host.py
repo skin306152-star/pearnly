@@ -2,8 +2,7 @@
 """云端连接宿主（桥这一侧，评估第 4.2–4.3 节）：桥进程里每条云端连接一个，把连接窗口、隧道盘、会话交接、中转线程串起来。
 
 ``tomo_bridge`` 在人点「设置 → 连接 → 云端 Express → 连接」并存好连接后 :meth:`CloudHost.start`；「断开连接」先
-:meth:`CloudHost.stop` 再删连接；人把连接窗口关掉 = 断开，宿主随之 stop。**CC 启动时就算已存有云端连接也不自动连**，
-等人在设置里点「连接」（存着的只是连接配置，连不连由人定）。
+:meth:`CloudHost.stop` 再删连接；人把连接窗口关掉 = 断开，宿主随之 stop。CC 启动时存有连接与密码就由 ``tomo_bridge.cloud_autoconnect`` 自动起（D5）。
 
 - 隧道根目录 ``config.CLOUD_TUNNEL_DIR\\<主机>\\``（``%LOCALAPPDATA%\\Pearnly\\cloud-tunnel\\<主机>``），下有 ``in``、``out``、
   ``ctl``；只在 start 时建。
@@ -28,6 +27,8 @@
   ``LinkStore.device_key`` 校验，本机存有 ``Pearnly CC/cloud-express/<主机>/<连接>`` 才加密写 ``cred-resp.json``，10 秒后兜底再删；
   ``request_forget`` 写 ``cred-forget.json``，收到云端回执才算完，没收到的在下次换会话时按新会话号补发（只在内存，桥重启即丢）。
   已见的请求编号放内存。
+- 成员下发（D3，``ctl_files``）：每次换会话后、对话页交回新站点令牌后（``tomo_bridge._cloud_token``），把这台云端电脑登记了的
+  站点、通道、端点号（不含令牌）用当前会话密钥加密写 ``ctl\\members.json``（:meth:`CloudHost.publish_members`）；云端据此建成员。
 - 设备密钥的一次性配对（``device_pairing``）：人在设置里点「配对」→ :meth:`CloudHost.begin_pairing` 生成一次性令牌，只回给可见
   界面显示（不进日志）；配对进行中连接窗口标题改成「窗口标题常量 · 配对」（``i18n`` 已有词条 ``btn_pair``），结束（成功、失败、
   过期）改回。中转循环每一遍顺带看 ``ctl\\pair-req.json`` / ``pair-ack.json``；回应写 ``pair-resp.json``，10 秒后兜底再删。
@@ -64,7 +65,11 @@ log = get_logger(__name__)
 LETTERS = "ZYXWVUTSRQPONMLKJIHGFED"
 FALLBACK_SECONDS = 60.0   # 兜底扫描（防漏通知）的间隔
 CLEANUP_SECONDS = 60.0
+UNINSTALL_SECONDS = 20.0   # 「断开」时等云端删安装的回执（云端靠目录通知看到，兜底 60 秒；超了照常断开）
 WORKERS = 4
+INSTALL_HELLO = "install-hello"   # 安装脚本一开始写的握手文件（ctl\ 下）
+INSTALL_DONE = "install-done"     # 安装脚本带 -Logoff 时结束前写的：logoff（注销了刚新建的安装会话）/ kept（护栏判定不是，没注销）/
+#                                   running（本用户已有在跑的云端 CC，没重新配对；刚新建的会话照样注销）
 SUBST_TIMEOUT = 15
 _NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
 # 会话结束：不在连、不在已连上（断开、等重连、停住）
@@ -92,6 +97,24 @@ def tunnel_root(host: str, base: Optional[Path] = None) -> Path:
 
         base = CLOUD_TUNNEL_DIR
     return Path(base) / rdp.host(host)
+
+
+def release_stale_drive(host: str, letter: str, *, drives=None, base: Optional[Path] = None) -> bool:
+    """CC 上次被强行结束（任务管理器、崩溃、安装覆盖）时 subst 盘没撤、一直留到注销：这次启动不连（没存密码 / 被挤下线）或
+    没连着就断开时撤掉。只撤指向这条连接隧道根目录的那个盘符；不是 Windows、读不到、指向别处都不碰。回撤没撤。"""
+    letter = str(letter or "").strip().upper()
+    if len(letter) != 1 or letter not in LETTERS:
+        return False
+    try:
+        drives = drives if drives is not None else WindowsDrives()
+        if not same_path(drives.target(letter), tunnel_root(host, base)):
+            return False
+        drives.remove(letter)
+    except Exception as exc:  # noqa: BLE001 - 撤不掉只是盘符留到注销
+        log.info("撤残留隧道盘失败 · %s: %s", letter, type(exc).__name__)
+        return False
+    log.info("撤掉上次残留的隧道盘 · 主机=%s 隧道盘=%s:", host, letter)
+    return True
 
 
 def same_path(a, b) -> bool:
@@ -270,6 +293,9 @@ class CloudHost:
         self._cred_lock = threading.Lock()
         # 设备密钥的一次性配对（device_pairing）；窗口标题怎么改（默认排进界面线程，测试注入）
         self._pairing: Optional[pairing.BridgePairing] = None
+        # 云端那份 CC 报的状态（ctl\\status.json，D4）：最近一份，只在内存
+        self.cloud_state: Optional[dict] = None
+        self._session_wanted_at: Optional[float] = None   # 上次响应云端「请换会话」的时刻（单调时钟）
         self._set_title = set_title or _queued_title
         self._title_lang = ""
 
@@ -289,8 +315,9 @@ class CloudHost:
         return getattr(window, "session", None) if window is not None else None
 
     # ---- 对外 ----
-    def start(self) -> None:
-        """建目录、映射隧道盘、写会话交接、起中转、建窗口并开始连接。任何一步失败都撤掉已做的再抛。"""
+    def start(self, connect: bool = True) -> None:
+        """建目录、映射隧道盘、写会话交接、起中转、建窗口并开始连接。任何一步失败都撤掉已做的再抛。
+        ``connect=False``：建好不连（首装时第一次连接直接就是安装连接，由 :meth:`run_install_program` 起）。"""
         with self._lock:
             if self._running:
                 return
@@ -320,7 +347,11 @@ class CloudHost:
                 self._window = self._window_factory(params, password_provider=self._provide(provider),
                                                     nonscriptable=self._nonscriptable(), on_change=self._changed,
                                                     on_closed=self._closed)
-                self._window.start()
+                start_idle = getattr(self._window, "start_idle", None)
+                if connect or not callable(start_idle):
+                    self._window.start()
+                else:
+                    start_idle()
             except BaseException:
                 self.stop()
                 raise
@@ -370,11 +401,13 @@ class CloudHost:
         self._fresh = False
         _step("remove session file", self._remove_ctl)
         self._session = None
+        self.cloud_state = None
         _step("remove credential handoff files", lambda: handoff.sweep(self.root / "ctl"))
         current, self._pairing = self._pairing, None
         if current is not None:
             _step("cancel pairing", current.cancel)
         _step("remove pairing files", lambda: handoff.sweep(self.root / "ctl", pairing.FILES))
+        _step("remove state files", lambda: handoff.sweep(self.root / "ctl", _ctl_files()))
         drive, self.drive = self.drive, ""
         if drive:
             _step("remove tunnel drive", lambda: self._unmount(drive))
@@ -464,12 +497,147 @@ class CloudHost:
             raise
         self._relay = relay
         self._session = session
+        # 新会话：云端那份 CC 要用它重新报状态（换会话时它会马上报）；旧的那份可能属于已经不在的进程，不能再当「云端在报」
+        self.cloud_state = None
         log.info("云端连接换了新会话 · 主机=%s", self.host)
+        _step("publish members", self.publish_members)
         with self._cred_lock:
             # 换了会话号：没收到回执的撤销按新会话补发（云端会话不在时，下次连上先补发）
             for connection in list(self._forgets):
                 self._forgets[connection] = None
         _step("resend credential forget", self._send_forgets)
+
+    def members(self) -> list:
+        """这台云端电脑现在登记了的站点（``ctl_files.member_entry``）：站点、通道（按令牌前缀）、端点号；不含令牌。"""
+        from . import ctl_files
+
+        store = self._links()
+        link = store.get(self.host) if store is not None else None
+        if link is None:
+            return []
+        found = []
+        for member in link.members:
+            token = store.token(self.host, member.site)
+            if not token:
+                continue
+            try:
+                found.append(ctl_files.member_entry(member.site, channels.of_token(token),
+                                                    ctl_files.endpoint_of(token)))
+            except ctl_files.CtlError:
+                log.info("云端成员不合规，不下发 · 站点=%s", member.site)
+        return found
+
+    def publish_members(self) -> bool:
+        r"""把 :meth:`members` 用当前会话加密写进 ``ctl\members.json``（整份当前状态，后写的盖前写的）。
+        换会话后、对话页交回新站点令牌后调；没在跑、没有会话时不写，回 False。云端读后删除。"""
+        from . import ctl_files
+
+        session = self._session
+        if session is None or not self._running:
+            return False
+        members = self.members()
+        handoff.write_atomic(self.ctl_dir / ctl_files.MEMBERS_FILE,
+                             ctl_files.seal(session, "members", {"members": members}))
+        log.info("云端成员已下发 · 主机=%s 站点数=%d", self.host, len(members))
+        self._poke()
+        return True
+
+    def pump_session_wanted(self) -> bool:
+        r"""云端那份 CC 起来时没会话（自升级、重启）放了空的 ``ctl\session-wanted``：删掉它、换一个新会话（同重连时）。
+        ``session.json`` 还没被取走就不换（云端会取那一份）；离上次响应不到 ``SESSION_WANTED_GAP`` 秒先留着标记，下一轮再看。
+        回这次换没换。"""
+        wanted = self.ctl_dir / protocol.SESSION_WANTED_FILE
+        if not self._running or not wanted.exists():
+            return False
+        now = self._clock()
+        last = self._session_wanted_at
+        if last is not None and now - last < protocol.SESSION_WANTED_GAP:
+            return False
+        _step("remove session request", lambda: _remove(wanted))
+        if self.ctl_file.exists():
+            return False
+        with self._lock:
+            if not self._running:
+                return False
+            self._session_wanted_at = now
+            self._rotate()
+        log.info("云端请换会话：已换 · 主机=%s", self.host)
+        return True
+
+    def pump_state(self) -> bool:
+        r"""``ctl\\status.json`` 在就读（读后删）、用当前会话解开，存成 :attr:`cloud_state` 并通知界面。回有没有新状态。"""
+        from . import ctl_files
+
+        session = self._session
+        if session is None:
+            return False
+        data = handoff.take(self.ctl_dir / ctl_files.STATUS_FILE, 256 * 1024)
+        if data is None:
+            return False
+        try:
+            _id, payload = ctl_files.open_(data, session, "status")
+        except ctl_files.CtlError as error:
+            log.info("云端状态文件不对 · 原因=%s", error.code)
+            return False
+        self.cloud_state = payload
+        try:
+            self._on_change(None, "")
+        except Exception:
+            log.exception("云端连接状态通知失败")
+        return True
+
+    def request(self, kind: str, payload: Optional[dict] = None) -> str:
+        r"""请云端那份 CC 做一件事（``rescan`` 重新查找 / ``add_place`` 添加数据目录）：加密写进 ``ctl``，回编号（结果在下一份状态里，
+        ``add`` 带同一编号）。没在跑、没有会话抛 :class:`HostError`。"""
+        from . import ctl_files
+
+        session = self._session
+        if session is None or not self._running:
+            raise HostError("cloud link is not running")
+        item_id = ctl_files.new_id()
+        handoff.write_atomic(self.ctl_dir / ctl_files.KINDS[kind],
+                             ctl_files.seal(session, kind, dict(payload or {}), item_id=item_id))
+        log.info("云端命令已发 · 种类=%s", kind)
+        return item_id
+
+    def uninstall_cloud(self, *, timeout: float = UNINSTALL_SECONDS, poll: float = 0.5,
+                        sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic) -> str:
+        r"""「断开」前请云端那份 CC 删掉我们装的东西（段 ③，``cloud_self.handle_uninstall``）：加密写 ``ctl\uninstall.json``，等同一编号的
+        回执 ``ctl\uninstalled.json`` 最多 ``timeout`` 秒；回回执的结果码（``scheduled`` / ``not_ours`` / ``failed``），没回执回
+        ``timeout``，没在跑回 ``not_running``。在后台线程调（不挡界面）；之后照常 :meth:`stop`。从不抛。"""
+        from . import ctl_files
+
+        session = self._session
+        if session is None or not self._running:
+            return "not_running"
+        item_id = ctl_files.new_id()
+        try:
+            handoff.write_atomic(self.ctl_dir / ctl_files.UNINSTALL_FILE,
+                                 ctl_files.seal(session, "uninstall", {}, item_id=item_id))
+        except OSError as exc:
+            log.warning("云端卸载请求写入失败 · 原因=%s", type(exc).__name__)
+            return "failed"
+        log.info("云端卸载请求已发 · 主机=%s", self.host)
+        deadline = clock() + timeout
+        while True:
+            data = handoff.take(self.ctl_dir / ctl_files.UNINSTALLED_FILE, 16 * 1024)
+            if data is not None:
+                try:
+                    got, payload = ctl_files.open_(data, session, "uninstalled")
+                except ctl_files.CtlError as error:
+                    log.warning("云端卸载回执不对 · 原因=%s", error.code)
+                    got, payload = "", {}
+                if got == item_id:
+                    code = str(payload.get("code") or "failed")
+                    log.info("云端卸载回执 · 主机=%s 结果=%s 目录在=%s 快捷方式=%s", self.host, code, payload.get("dir"),
+                             payload.get("link"))
+                    return code
+            if clock() >= deadline:
+                break
+            sleep(poll)
+        _step("remove uninstall request", lambda: handoff.sweep(self.ctl_dir, (ctl_files.UNINSTALL_FILE,)))
+        log.info("云端卸载没有回执（云端没在跑或没看到） · 主机=%s 等了=%.0f 秒", self.host, timeout)
+        return "timeout"
 
     def _remove_ctl(self) -> None:
         _remove(self.ctl_file)
@@ -566,6 +734,14 @@ class CloudHost:
             self.pump_credentials()
         except Exception:
             log.exception("凭据交接处理失败")
+        try:
+            self.pump_state()
+        except Exception:
+            log.exception("读云端状态失败")
+        try:
+            self.pump_session_wanted()
+        except Exception:
+            log.exception("云端请换会话处理失败")
         handed = 0
         for path in relay.pending():
             with self._inflight_lock:
@@ -657,17 +833,64 @@ class CloudHost:
         self.pump_pairing()
 
     # ---- 内部：设备密钥的一次性配对（device_pairing；只在 ctl\\） ----
-    def begin_pairing(self, lang: str = "") -> pairing.Ticket:
+    def begin_pairing(self, lang: str = "", ttl: Optional[float] = None) -> pairing.Ticket:
         """生成一次性令牌（2 分钟、一次、失败即作废；再点一次旧的作废）。只回给可见界面显示，不进日志。没起连接抛 HostError。"""
         if not self._running or self._session is None:
             raise HostError("cloud link is not running")
         with self._lock:
             if self._pairing is None:
                 self._pairing = pairing.BridgePairing(self.host, self._device_key, clock=self._clock, wall=self._wall)
-            ticket = self._pairing.begin()
+            ticket = self._pairing.begin() if ttl is None else self._pairing.begin(ttl)
         self._title(paired=False, lang=lang)
         self._poke()   # 中转线程按新的过期时刻重算等多久
         return ticket
+
+    def install_greeted(self) -> bool:
+        r"""安装脚本跑起来了没有：它一开始就在 ``ctl\install-hello`` 留文件（握手，11-30）。"""
+        try:
+            return (self.ctl_dir / INSTALL_HELLO).is_file()
+        except OSError:
+            return False
+
+    def install_outcome(self) -> str:
+        r"""安装脚本收尾写的 ``ctl\install-done``：``logoff`` / ``kept`` / ``running``；还没写回空串。"""
+        try:
+            text = (self.ctl_dir / INSTALL_DONE).read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            return ""
+        return text if text in ("logoff", "kept", "running") else ""
+
+    def clear_install_greeting(self) -> None:
+        for name in (INSTALL_HELLO, INSTALL_DONE):
+            try:
+                (self.ctl_dir / name).unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    def run_install_program(self, program: str) -> bool:
+        """段 ③ a 路径 A：断开当前连接、再连一次，这一次远端登录后直接跑 ``program``（安装命令，含一次性令牌；不进日志）。
+        不发键、不碰窗口前后台。窗口不支持（旧宿主 / 测试替身）或没在跑回 False。"""
+        window = self._window
+        run = getattr(window, "run_program_once", None) if window is not None else None
+        if not self._running or not callable(run):
+            return False
+        self.clear_install_greeting()   # 上一次留下的不算
+        run(program)
+        log.info("云端安装连接已起 · 主机=%s", self.host)
+        return True
+
+    def resume_connection(self) -> None:
+        """安装连接结束后回到平常的连接（远端程序跑完会话已注销；还没结束的先断开）。"""
+        window = self._window
+        resume = getattr(window, "resume", None) if window is not None else None
+        if callable(resume):
+            resume()
+
+    def cancel_pairing(self) -> None:
+        """作废还在等的配对令牌（自动安装看到云端已有在跑的 CC、没用上它）。"""
+        current = self._pairing
+        if current is not None:
+            current.cancel()
 
     def pairing_status(self) -> dict:
         """``{state, code, expires}``：idle / waiting / answered / paired / failed；不含令牌。"""
@@ -754,6 +977,12 @@ def _link_password_provider(host: str) -> Callable[[], str]:
     return password_provider(host)
 
 
+def _ctl_files() -> tuple:
+    from . import ctl_files
+
+    return tuple(ctl_files.FILES) + (INSTALL_HELLO, INSTALL_DONE)
+
+
 def _step(name: str, action: Callable[[], Any]) -> None:
     try:
         action()
@@ -768,5 +997,5 @@ def _remove(path: Path) -> None:
         pass
 
 
-__all__ = ["CLEANUP_SECONDS", "CloudHost", "HostError", "HostUnavailable", "FALLBACK_SECONDS", "LETTERS", "TunnelDriveError",
-           "WindowsDrives", "candidates", "channel_of_path", "run_subst", "same_path", "tunnel_root"]
+__all__ = ["CLEANUP_SECONDS", "UNINSTALL_SECONDS", "CloudHost", "HostError", "HostUnavailable", "FALLBACK_SECONDS", "LETTERS", "TunnelDriveError",
+           "WindowsDrives", "candidates", "channel_of_path", "release_stale_drive", "run_subst", "same_path", "tunnel_root"]

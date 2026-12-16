@@ -10,13 +10,73 @@
 #   2. 解压到 %LOCALAPPDATA%\Pearnly\CC-Cloud\<版本>（同版本目录已有 companion.exe 就不重解压）；
 #   3. 启动一次 companion.exe --cloud --pair <令牌>，按退出码打印一行结果；
 #   4. 配对成功（退出码 0）才在本用户「启动」文件夹建快捷方式 CC.lnk：companion.exe --cloud（不带令牌），再启动一次
-#      companion.exe --cloud；配对失败不留快捷方式（之前安装建的、指向上面目录的 CC.lnk 删掉）。
-# 不做的事：不要管理员、不改系统设置与执行策略、不建计划任务、不写注册表、不碰上面两个目录以外的地方；
+#      companion.exe --cloud（带 -Logoff 时不起，改为注销本会话，见下）；配对失败不留快捷方式（之前安装建的、指向上面目录的 CC.lnk 删掉）。
+# 不做的事：不要管理员、不改系统设置与执行策略、不建计划任务、不写注册表、不碰上面两个目录与隧道 ctl\install-hello 以外的地方；
 #   令牌不写进任何文件、快捷方式、日志，不回显；不模拟键鼠、不点系统对话框。
 [CmdletBinding()]
-param([Parameter(Mandatory = $true)][string]$Token)
+param([Parameter(Mandatory = $true)][string]$Token, [switch]$Logoff)
 
 $ErrorActionPreference = 'Stop'
+
+# -Logoff（11-30，只有桥自动装时的「安装连接」带它）：本脚本就是这个会话的启动程序，结束时注销本会话（成功、失败、出错都注销），
+# 不在这个会话里起 CC（否则它留在一个断开后够不到隧道的会话里）；之后桥的平常连接新登录一次，由启动文件夹的 CC.lnk 拉起云端 CC。
+# 人手动粘贴的命令不带它：照旧在当前桌面里起 CC，不注销。
+#
+# 注销前的护栏（11-30 主会话：绝不能注销用户的工作会话）：「启动程序只在新建会话里执行」是前提，但服务商配置不同、万一在重连回的
+# 旧会话里也跑了，注销就会关掉别人的活。所以注销前先自证这是安装连接刚新建的会话，两条都满足才注销：
+#   1. 本会话是刚登录的：本会话里读得到开始时刻的进程，最早的一个不早于本脚本开始前 2 分钟。依据：11-30 真机安装会话 630 从登录到
+#      脚本第一次动作 16.6 秒；重连回的旧会话（例如 19:32 那轮留下的 628、用户自己的桌面）最早的进程是几分钟到几小时前起的。
+#      只比云端主机自己的时钟，不用桥那边生成令牌的时刻（两台电脑的时钟可能差几分钟）；
+#   2. 本会话里没有 ExpressI / Express / EXCEL / WINWORD 等业务程序。
+# 有没有 explorer 不作判据：11-30 真机这台 TSplus 主机带启动程序的新会话（630）里也起了外壳。
+# 任一条不满足：不注销、也不在本会话里起 CC（重连回的会话之后未必是桥平常连接拿到的那个，起了会多一份够不到隧道的 CC），
+# 在隧道 ctl\install-done 写 kept；桥据此回平常连接并提示需先注销云端登录（注销后新登录，CC.lnk 拉起云端 CC）。注销时写 logoff。
+$scriptStarted = (Get-Process -Id $PID).StartTime
+function Test-FreshInstallSession($Procs, [datetime]$Started) {
+    $busy = @('ExpressI', 'Express', 'EXCEL', 'WINWORD')
+    if (@($Procs | Where-Object { $busy -contains $_.ProcessName }).Count -gt 0) { return $false }
+    $times = @($Procs | ForEach-Object { try { $_.StartTime } catch { $null } } | Where-Object { $_ })
+    if ($times.Count -eq 0) { return $false }
+    $oldest = ($times | Measure-Object -Minimum).Minimum
+    return (($Started - $oldest).TotalMinutes -le 2)
+}
+function Get-SessionProcesses {
+    try {
+        $sid = (Get-Process -Id $PID).SessionId
+        return @(Get-Process | Where-Object { $_.SessionId -eq $sid })
+    }
+    catch { return @() }
+}
+$script:freshSession = $false
+if ($Logoff) { $script:freshSession = Test-FreshInstallSession (Get-SessionProcesses) $scriptStarted }
+function Write-Done([string]$What) {
+    try { [System.IO.File]::WriteAllText((Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'ctl') 'install-done'), $What) } catch { }
+}
+function Close-Session([string]$Outcome = '') {
+    if ($Logoff -and $script:freshSession) {
+        if (-not $Outcome) { $Outcome = 'logoff' }
+        Write-Done $Outcome
+        try { & (Join-Path $env:SystemRoot 'System32\logoff.exe') } catch { & (Join-Path $env:SystemRoot 'System32\shutdown.exe') /l }
+    }
+    elseif ($Logoff) {
+        if (-not $Outcome) { $Outcome = 'kept' }
+        Write-Done $Outcome
+    }
+}
+# 自动安装（-Logoff）时，本用户已经有一份我们装的云端 CC 在跑（任何会话里）：不重新配对、不动快捷方式，写 running 收尾
+# （11-30：桥误判首装、服务商又给同一账号新建了会话时，重新配对会重写同一 Windows 用户凭据里的设备密钥，可能让正在跑的那份失效）。
+# 人手动粘贴的命令（不带 -Logoff）不拦：那是人明确要重装（例如设备密钥被吊销后补装）。只读进程列表，不碰任何进程。
+function Test-CloudCcRunning($Procs, [string]$Base) {
+    $prefix = $Base.TrimEnd('\') + '\'
+    foreach ($p in @($Procs)) {
+        if ($p.ProcessName -ne 'companion') { continue }
+        $path = ''
+        try { $path = [string]$p.Path } catch { }   # 读不到路径（别的会话、权限）就当不是
+        if ($path -and $path.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
+    }
+    return $false
+}
+trap { Close-Session; break }
 
 # 结果行按云端主机的界面语言（泰 / 中 / 日，其余英文）；中文与原来相同
 $messages = @{
@@ -36,10 +96,14 @@ if (@('zh', 'th', 'ja') -notcontains $lang) { $lang = 'en' }
 
 function Stop-With([string]$Key, [int]$Code) {
     Write-Host $messages[$Key][$lang]
+    Close-Session
     exit $Code
 }
 
 $here = $PSScriptRoot
+# 握手（11-30）：一开始就在隧道 ctl\ 留一个文件，桥据此知道「连接时启动程序」跑起来了（没跑多半是重连回了已断开的旧会话，
+# 要人去云端注销一次）；写不进去不影响安装
+try { [System.IO.File]::WriteAllText((Join-Path (Join-Path (Split-Path -Parent $here) 'ctl') 'install-hello'), "1") } catch { }
 $zipSource = Join-Path $here 'CC-Cloud.zip'
 $manifestPath = Join-Path $here 'cloud.json'
 if (-not (Test-Path -LiteralPath $zipSource) -or -not (Test-Path -LiteralPath $manifestPath)) {
@@ -59,9 +123,15 @@ if ($cleanToken -notmatch '^[0-9A-Za-z\-]{20,60}$') {
 }
 
 $base = Join-Path $env:LOCALAPPDATA 'Pearnly\CC-Cloud'
+if ($Logoff -and (Test-CloudCcRunning (Get-Process -Name companion -ErrorAction SilentlyContinue) $base)) {
+    Close-Session 'running'
+    exit 0
+}
 $dest = Join-Path $base $version
 $exe = Join-Path $dest 'companion.exe'
 New-Item -ItemType Directory -Path $base -Force | Out-Null
+# 我们的标记文件（断开时云端那份 CC 只删带这个标记的目录：cloud_link/cloud_self.py 的 MARKER / MARKER_TEXT）
+[System.IO.File]::WriteAllText((Join-Path $base '.pearnly-cc-cloud'), "pearnly-cc-cloud v1`n")
 
 # 每次都先拷到本机再校验：校验不对立刻退出（不解压、不运行、不建快捷方式）；解压用同一份文件
 $localZip = Join-Path $base ('CC-Cloud-' + [guid]::NewGuid().ToString('N') + '.zip')
@@ -137,5 +207,8 @@ $link.WorkingDirectory = $dest
 $link.Save()
 [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($link)
 [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
-Start-Process -FilePath $exe -ArgumentList @('--cloud') -WorkingDirectory $dest | Out-Null
+if (-not $Logoff) {
+    # 人手动装：在当前桌面里起 CC（带 -Logoff 时不起：新建的安装会话随后注销，不是新建的会话见上面护栏说明）
+    Start-Process -FilePath $exe -ArgumentList @('--cloud') -WorkingDirectory $dest | Out-Null
+}
 Stop-With $line $code

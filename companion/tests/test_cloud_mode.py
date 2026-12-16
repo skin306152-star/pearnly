@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
@@ -38,6 +39,8 @@ def local(monkeypatch):
     monkeypatch.setenv(runtime_mode.VIA_ENV, "")
     monkeypatch.delenv(runtime_mode.CLOUD_ENV)
     monkeypatch.delenv(runtime_mode.VIA_ENV)
+    # 跑测试的机器可能就在远程桌面会话里：默认不认会话客户端名，要测它的用例自己放回
+    monkeypatch.setattr(runtime_mode, "_session_client_name", lambda: "")
     return monkeypatch
 
 
@@ -63,6 +66,25 @@ def test_enable_without_a_bridge_name_keeps_the_one_from_the_environment(local):
     local.setenv(runtime_mode.VIA_ENV, "OFFICE-PC")
     runtime_mode.enable(None)
     assert runtime_mode.link()["via"] == "OFFICE-PC"
+
+
+def test_without_a_bridge_name_the_remote_session_client_name_is_the_bridge(cloud):
+    # 11-28 真机：安装脚本、启动项、会话文件都不带桥名，云端 CC 心跳一直不带 link → 站点把它当本地 Express
+    cloud.setattr(runtime_mode, "_session_client_name", lambda: "DESKTOP-BRIDGE1")
+    assert runtime_mode.link()["via"] == "DESKTOP-BRIDGE1"
+    cloud.setenv(runtime_mode.VIA_ENV, "OFFICE-PC")   # 显式给的桥名优先
+    assert runtime_mode.link()["via"] == "OFFICE-PC"
+
+
+def test_session_client_name_comes_from_the_environment_off_windows_and_console_does_not_count(local):
+    local.undo()   # 去掉 fixture 对 _session_client_name 的替身，测真函数
+    local.setattr(runtime_mode.os, "name", "posix")
+    local.setenv("CLIENTNAME", "  DESKTOP-BRIDGE1\x07 ")
+    assert runtime_mode._session_client_name() == "DESKTOP-BRIDGE1"
+    local.setenv("CLIENTNAME", "Console")
+    assert runtime_mode._session_client_name() == ""
+    local.delenv("CLIENTNAME")
+    assert runtime_mode._session_client_name() == ""
 
 
 # ── 启动：不起托盘，只跑直写 + 按需请求（MR.ERP 成员去掉） ──────────────
@@ -100,57 +122,192 @@ def _no_tray(monkeypatch):
     return launched
 
 
-def test_cloud_runs_the_console_loop_with_express_members_only_and_never_the_tray(cloud):
+def test_cloud_runs_the_cloud_loop_and_never_the_tray(cloud):
     launched = _no_tray(cloud)
     ran = []
-    cloud.setattr(main, "step_cloud_loop", lambda configs: ran.append([c.profile_id for c in configs]))
+    cloud.setattr(main, "step_cloud_loop", lambda: ran.append("cloud"))
     express, mrerp = _member("p-express"), _member("p-mrerp", kind="folder")
 
     assert main._run_dbf(_Store([express, mrerp]), SimpleNamespace(background=False, headless=False)) == 0
-    assert ran == [["p-express"]]
+    assert ran == ["cloud"]
     assert launched == []
 
 
-def test_cloud_without_a_paired_member_exits_like_headless(cloud):
+def test_cloud_without_a_member_waits_instead_of_exiting(cloud):
+    """D3（11-24 首测）：云端那份从启动文件夹起来、还没有成员时不以 2 退出（一退出就要等到下次登录），进云端循环等桥下发。"""
     launched = _no_tray(cloud)
+    ran = []
+    cloud.setattr(main, "step_cloud_loop", lambda: ran.append("cloud"))
     assert main._run_dbf(_Store([_member("p-mrerp", kind="folder")]),
-                         SimpleNamespace(background=False, headless=False)) == 2
+                         SimpleNamespace(background=False, headless=False)) == 0
+    assert main._run_dbf(_Store([]), SimpleNamespace(background=False, headless=False)) == 0
+    assert ran == ["cloud", "cloud"]
+    assert launched == []
+
+
+def test_headless_without_a_member_still_exits(local):
+    launched = _no_tray(local)
+    assert main._run_dbf(_Store([]), SimpleNamespace(background=False, headless=True)) == 2
     assert launched == []
 
 
 def test_local_mode_still_starts_the_tray(local):
     launched = _no_tray(local)
-    local.setattr(main, "step_cloud_loop", lambda configs: pytest.fail("cloud loop in local mode"))
+    local.setattr(main, "step_cloud_loop", lambda: pytest.fail("cloud loop in local mode"))
     assert main._run_dbf(_Store([_member("p-express"), _member("p-mrerp", kind="folder")]),
                          SimpleNamespace(background=False, headless=False)) == 17
     assert [[c.profile_id for c in configs] for configs in launched] == [["p-express", "p-mrerp"]]
 
 
-def test_the_cloud_loop_runs_the_write_loop_and_on_demand_requests(cloud):
+def test_cloud_configs_keep_express_members_with_a_book_only(cloud):
+    from src.companion import profile_store
+
+    members = [_member("p-express"), _member("p-mrerp", kind="folder"),
+               SimpleNamespace(profile_id="p-nobook", kind="express", paused=False, account_dir="", account_set="")]
+    cloud.setattr(profile_store.ProfileStore, "load", classmethod(lambda cls: _Store(members)))
+    assert [c.profile_id for c in main._cloud_configs()] == ["p-express"]
+
+
+class _Link:
+    def __init__(self):
+        self.generation = 0
+        self.members_code = ""
+        self.waits = []
+        self.quit = threading.Event()   # 段 ③：自升级 / 断开删安装时置位，循环退出
+
+    def wait_change(self, generation, stop):
+        self.waits.append(generation)
+        self.generation += 1   # 等的时候桥下发了成员
+
+
+def _cloud_loop(cloud, link, configs_seq, poll):
     events = []
 
     class FakeRequests:
+        """同真的 ``RequestWorker.start``：此刻没有成员就不起；起过了再调不重起。"""
+
         def __init__(self, configs):
             self.configs = configs
+            self.started = False
 
         def start(self):
-            events.append(("requests", [c.profile_id for c in self.configs()]))
+            if self.started or not list(self.configs() or []):
+                return
+            self.started = True
+            events.append(("requests",))
 
         def stop(self):
             events.append(("requests-stopped",))
 
-    from src.companion import request_worker
+        def busy(self):
+            return False
 
-    cloud.setattr(request_worker, "RequestWorker", FakeRequests)
-    cloud.setattr(main, "step_poll_loop", lambda configs: events.append(("poll", [c.profile_id for c in configs])))
+    from src.companion import request_worker
     from src.companion.cloud_link import cloud_side
 
+    cloud.setattr(request_worker, "RequestWorker", FakeRequests)
     cloud.setattr(cloud_side, "start", lambda stop: (events.append(("tunnel",)) or
-                                                    SimpleNamespace(stop=lambda: events.append(("tunnel-stopped",)))))
+                                                    SimpleNamespace(link=link,
+                                                                    stop=lambda: events.append(("tunnel-stopped",)))))
+    cloud.setattr(cloud_side, "check_ctl", lambda got: events.append(("ctl",)))
+    seq = iter(configs_seq)
+    cloud.setattr(main, "_cloud_configs", lambda: next(seq))
+    cloud.setattr(main, "step_poll_loop", lambda configs, stop=None: poll(events, configs, stop))
+    cloud.setattr(main, "_STOP", False)
+    main.step_cloud_loop()
+    return events
 
-    main.step_cloud_loop([_member("p-express")])
-    assert events == [("tunnel",), ("requests", ["p-express"]), ("poll", ["p-express"]), ("requests-stopped",),
+
+def test_the_cloud_loop_waits_for_members_then_runs_the_write_loop(cloud):
+    link = _Link()
+
+    def poll(events, configs, stop):
+        events.append(("poll", [c.profile_id for c in configs]))
+        cloud.setattr(main, "_STOP", True)
+
+    events = _cloud_loop(cloud, link, [[], [_member("p-express")]], poll)
+    assert link.waits == [0]
+    assert link.busy() is False                                         # 不录单、不交请求：可以自升级
+    assert events == [("tunnel",), ("ctl",), ("requests",), ("poll", ["p-express"]), ("requests-stopped",),
                       ("tunnel-stopped",)]
+
+
+def test_the_cloud_loop_starts_the_real_request_worker_once_members_arrive(cloud):
+    # 11-30 云端真机：成员由桥下发之前按需请求线程就 start()，没有成员直接不起、之后再没起，云端从不领按需请求
+    from src.companion import request_worker
+    from src.companion.cloud_link import cloud_side
+
+    asked = threading.Event()
+    calls = []
+
+    class FakeClient:
+        def __init__(self, url, token):
+            calls.append(("client", url))
+
+        def next(self, body):
+            calls.append(("next", sorted(body["kinds"])))
+            asked.set()
+            return {"ok": True, "request": None}
+
+        def close(self):
+            pass
+
+    real = request_worker.RequestWorker
+    workers = []
+
+    def make(configs):
+        workers.append(real(configs, client_factory=FakeClient, idle=60))
+        return workers[-1]
+
+    link = _Link()
+    member = _member("p-express", backend_url="https://example.test", bearer_token="pcd_x", paired=True)
+
+    def poll(configs, stop=None):
+        assert asked.wait(5), "按需请求线程没起来"
+        cloud.setattr(main, "_STOP", True)
+
+    cloud.setattr(request_worker, "RequestWorker", make)
+    cloud.setattr(cloud_side, "start", lambda stop: SimpleNamespace(link=link, stop=lambda: None))
+    cloud.setattr(cloud_side, "check_ctl", lambda got: None)
+    seq = iter([[], [member]])
+    cloud.setattr(main, "_cloud_configs", lambda: next(seq))
+    cloud.setattr(main, "step_poll_loop", poll)
+    cloud.setattr(main, "_STOP", False)
+    main.step_cloud_loop()
+    assert link.waits == [0]
+    assert ("client", "https://example.test") in calls
+    assert ("next", sorted(request_worker.HANDLERS)) in calls
+    assert "express_masters" in request_worker.HANDLERS
+    workers[0]._thread.join(5)   # 循环收尾时已 stop()：线程随之退出
+    assert not workers[0].running()
+
+
+def test_the_write_loop_marks_itself_busy_while_handling_a_task():
+    assert main.handling() is False
+    with main._handling():
+        assert main.handling() is True
+        with main._handling():
+            assert main.handling() is True
+        assert main.handling() is True
+    assert main.handling() is False
+
+
+def test_the_cloud_loop_reloads_when_the_members_change(cloud):
+    link = _Link()
+    stops = []
+
+    def poll(events, configs, stop):
+        events.append(("poll", [c.profile_id for c in configs]))
+        stops.append(stop())
+        if len(stops) == 1:
+            link.generation += 1   # 桥下发了新站点：直写循环该停
+            stops.append(stop())
+        else:
+            cloud.setattr(main, "_STOP", True)
+
+    events = _cloud_loop(cloud, link, [[_member("p-a")], [_member("p-a"), _member("p-b")]], poll)
+    assert stops[:2] == [False, True]
+    assert [e for e in events if e[0] == "poll"] == [("poll", ["p-a"]), ("poll", ["p-a", "p-b"])]
 
 
 def test_the_cloud_loop_stopped_while_waiting_for_the_tunnel_starts_nothing(cloud):
@@ -159,8 +316,8 @@ def test_the_cloud_loop_stopped_while_waiting_for_the_tunnel_starts_nothing(clou
 
     cloud.setattr(cloud_side, "start", lambda stop: None)
     cloud.setattr(request_worker, "RequestWorker", lambda *_a: pytest.fail("requests started without a tunnel"))
-    cloud.setattr(main, "step_poll_loop", lambda configs: pytest.fail("poll started without a tunnel"))
-    main.step_cloud_loop([_member("p-express")])
+    cloud.setattr(main, "step_poll_loop", lambda configs, stop=None: pytest.fail("poll started without a tunnel"))
+    main.step_cloud_loop()
 
 
 def _stub_main_entry(monkeypatch, store):

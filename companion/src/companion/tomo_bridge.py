@@ -32,7 +32,7 @@ MR.ERP 登录（ADR-026 第 7 条，11-02；11-23 用户「第一个弹窗不行
 存连接配置、生成云端设备密钥；存好后在界面线程起这条连接的宿主 ``cloud_link/host.py``——隧道盘、会话交接、中转、可见的连接
 窗口（默认最小化），回包的状态换成会话实况；一个桥一个宿主，再点「连接」先停旧的再起）、``cloud_disconnect``（先停宿主——关窗即
 断开、停中转、撤隧道盘——再 ``LinkStore.remove``）、``cloud_status``（连接与状态词，状态来自宿主的会话）。人把连接窗口关掉
-= 断开，宿主随之停。**CC 启动时就算存有云端连接也不自动连**，等人在设置里点「连接」。
+= 断开，宿主随之停。CC 启动时存有云端连接、本机存着密码、上次不是被别处登录挤下线，就自动连（D5，``cloud_autoconnect``）。
 旧版桥没有这几个动作（回 ``{ok: false}``），页面据此不出这一行；``state()`` 与 FEATURES 不变。
 
 云端代录的 Express 登录（做法页 11-16 第二版，``cloud_link/cred_handoff.py``）：``cloud_operator_authorize {connection}`` 经 ``ask_login`` 弹 CC
@@ -62,6 +62,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import uuid
 from typing import Callable, Optional, Tuple
 from urllib.parse import urlsplit
@@ -89,8 +90,74 @@ REFUSED = json.dumps({"ok": False, "refused": True})
 # mrerp_login_inline = mrerp_authorize 另收页面「连接 MR.ERP」弹窗里输的 username / password（11-23），不再弹原生小窗；没有这项的
 # 旧桌面版页面提示更新。
 # place_channels = 每个位置给哪几种成员读（11-07 共用电脑隔离）：state() 带 ``place_channels``，``place_channels`` 动作改一个位置的勾。
+# connect_dialog = 共用连接弹窗（第二阶段 D5，MR.ERP 与云端 Express 同一个弹窗外壳）收密码：带 ``inline: true`` 的 cloud_connect 用
+# 弹窗里填的 password，没填就用本机存的（没存回 password_required），不再弹原生小窗；带 ``inline: true`` 的
+# cloud_operator_authorize（「代录登录」）收 username / password；cloud_status 带 remembered / reason；cloud_rescan /
+# cloud_add_place（D4）。不带 inline 的旧页面照旧弹原生小窗、页面交的密码一概不看。
 FEATURES = ("company_folders", "devices", "sites", "express_places", "operator", "mrerp_login", "place_channels",
-            "mrerp_login_inline")
+            "mrerp_login_inline", "connect_dialog")
+
+
+# 段 ③ a 首次自动安装：连上后最多等多久（秒）、起安装连接后最多等配对多久（秒）、轮询间隔（毫秒）
+AUTO_INSTALL_CONNECT_WAIT = 90.0
+# 安装连接：断开 3 秒 → 登录 → 远端拷包解压 → 配对（令牌 device_pairing.INSTALL_TOKEN_TTL = 300 秒，安装脚本自己最多等 150 秒）
+AUTO_INSTALL_PAIR_WAIT = 320.0
+AUTO_INSTALL_TICK_MS = 1000
+# 连上之后先等云端那份 CC 报状态这么久（秒），到点还没报才当作没装：云端 CC 是登录后从启动项起来、再找隧道与会话，比桥这边
+# 「已连接 + 有隧道盘」晚几秒到几十秒；不等就会在每次重启 / 重连时对已装好的云端再装一遍（抢前台、发键、重新配对）
+AUTO_INSTALL_REPORT_WAIT = 45.0
+# 安装连接登录后等安装脚本握手（ctl\install-hello）多久：11-30 真机登录到云端第一次动作 16.6 秒，按 3.5 倍余量；
+# 没握手多半是重连回了同账号已断开的旧会话（启动程序只在新建会话时跑），要人去云端注销一次
+AUTO_INSTALL_HELLO_WAIT = 60.0
+# 配对完成后等安装会话自己注销多久（脚本建快捷方式后就注销，通常几秒）
+AUTO_INSTALL_LOGOFF_WAIT = 30.0
+# 回到平常连接后等云端 CC 报到多久（新登录一次、启动文件夹拉起、找账套、报状态；真机 19:54 那次脚本起的 CC 两秒内就写日志）
+AUTO_INSTALL_START_WAIT = 120.0
+
+
+def _host_connected(host) -> bool:
+    """宿主的连接窗口是不是已连接（已登录）。"""
+    from .cloud_link import settings_link
+
+    session = getattr(host, "session", None)
+    return settings_link.status_of(session.snapshot() if session is not None else None) == "connected"
+
+
+def _host_idle(host) -> bool:
+    """宿主的连接窗口是不是还没连（建好没连 / 人断开后）。"""
+    from .cloud_link.session import State
+
+    session = getattr(host, "session", None)
+    snapshot = session.snapshot() if session is not None else None
+    return getattr(snapshot, "state", None) is State.IDLE
+
+
+def _install_outcome(host) -> str:
+    outcome = getattr(host, "install_outcome", None)
+    if not callable(outcome):
+        return ""
+    try:
+        return str(outcome() or "")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _install_greeted(host) -> bool:
+    """安装脚本握过手没有；旧宿主 / 测试替身没有这一项时当握过（不按握手判）。"""
+    greeted = getattr(host, "install_greeted", None)
+    if not callable(greeted):
+        return True
+    try:
+        return bool(greeted())
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def _later(ms: int, fn) -> None:
+    """界面线程上过 ``ms`` 毫秒再做 ``fn``（测试注入同步的）。"""
+    from PySide6.QtCore import QTimer
+
+    QTimer.singleShot(int(ms), fn)
 
 
 def _local_login(parent, lang: str, title_key: str, user: str) -> Optional[Tuple[str, str]]:
@@ -149,6 +216,7 @@ class TomoBridge(QObject):
         # 云端代录的 Express 登录存 / 删桥本机凭据（目标名, …）；测试注入。小窗同本地代录「授权登录」，经 ask_login 弹
         self._cloud_cred_store = cloud_cred_store or _cloud_cred_store
         self._cloud_cred_forget = cloud_cred_forget or _cloud_cred_forget
+        self._cloud_cred_exists = _cloud_cred_exists
         # 宿主没起时点了「取消授权」的连接号：下次起宿主时请云端删
         self._cloud_forgets: set = set()
         # 隧道盘 cc\ 的云端安装文件（cloud_link/cloud_package.py）：(隧道根, 主机) → 准备 / 版本变了才重放；测试注入。
@@ -157,6 +225,21 @@ class TomoBridge(QObject):
         self._cloud_refresh = cloud_refresh or _cloud_refresh
         self._cloud_package_lock = threading.Lock()
         self._cloud_package_code = ""
+        # 段 ③ a 首次自动安装：每台云端主机本进程只试一次；进行中的主机名（cloud_status 回 installing，页面不自己发令牌）
+        self._auto_install_tried: set = set()
+        self._auto_installing = ""
+        # 起过安装连接却没拿到配对回执的主机（页面显示需服务商处理；云端 CC 报来状态后清掉）
+        self._install_blocked: set = set()
+        # 安装连接登录后没握手的主机（页面显示需先注销云端登录）；人下次点连接时再试一次（自动连、退避重连不试）
+        self._install_logoff: set = set()
+        self._auto_install_host = None   # 正在装的那个宿主对象（同一主机新起一轮时，上一轮的计时器不去收尾这一轮）
+        self._retry_by_person: set = set()
+        # 自动安装走到哪一步（⑥，11-28 用户：等待时显示在做哪一步）：preparing / installing / pairing / finding；空 = 不在装
+        self._cloud_step = ""
+        self._later = _later
+        self._auto_install_report_wait = AUTO_INSTALL_REPORT_WAIT
+        # 连接停住（被挤 / 登录失败 / 远端断开）后自动关掉的那次快照：窗口已关，状态照样回给页面；人点连接、断开、移除时清掉
+        self._cloud_halted = None
 
     @Slot(result=str)
     def state(self) -> str:
@@ -293,12 +376,14 @@ class TomoBridge(QObject):
             return self._cloud_pending()
         if method == "cloud_token":
             return self._cloud_token(args)
-        if method in ("cloud_prefill", "cloud_connect", "cloud_disconnect", "cloud_status"):
+        if method in ("cloud_prefill", "cloud_connect", "cloud_disconnect", "cloud_forget", "cloud_status"):
             return self._cloud_settings(method, args, lang)
         if method in ("cloud_operator_authorize", "cloud_operator_forget"):
             return self._cloud_operator(method, args, lang)
         if method in ("cloud_pair_begin", "cloud_pair_status"):
             return self._cloud_pair(method, lang)
+        if method in ("cloud_rescan", "cloud_add_place"):
+            return self._cloud_command(method, args)
         if method == "window":
             # 对话页画的标题栏（同 Claude 桌面端）：最小化 / 最大化 / 关闭 / 拖动 / 缩放（gui_tomo.TomoWindow.window_action）
             window = self._window()
@@ -431,11 +516,36 @@ class TomoBridge(QObject):
         if store is None or store.get(host) is None:
             return {"ok": False, "code": "not_found"}
         store.set_token(host, site, backend_url, token)
+        running = self._cloud_host
+        if running is not None and running.host == store.get(host).host:
+            try:
+                running.publish_members()   # 云端那份 CC 马上为这个站点建成员（D3）
+            except Exception:
+                log.exception("下发云端成员失败（下次换会话时补发）")
         return {"ok": True}
 
+    def _cloud_command(self, method: str, args: dict) -> dict:
+        """「重新查找」「添加文件夹」（D4）：交云端那份 CC 去做（经 ctl，宿主 ``request``），回编号；结果随下一份 ``cloud_status``
+        的 ``places`` / ``cloud.scan`` / ``cloud.add``（编号对上）回来。宿主没起回 ``not_running``；手填路径太长回 ``invalid``。"""
+        host = self._cloud_host
+        if host is None or not getattr(host, "running", False):
+            return {"ok": False, "code": "not_running"}
+        payload = {}
+        if method == "cloud_add_place":
+            path = str(args.get("path") or "").strip()
+            if not path or len(path) > 260:
+                return {"ok": False, "code": "invalid"}
+            payload = {"path": path}
+        try:
+            item_id = host.request("rescan" if method == "cloud_rescan" else "add_place", payload)
+        except Exception as exc:
+            log.info("发云端命令失败：%s", type(exc).__name__)
+            return {"ok": False, "code": "not_running"}
+        return {"ok": True, "id": item_id}
+
     def _cloud_operator(self, method: str, args: dict, lang: str) -> dict:
-        """云端代录的 Express 登录：授权 = 原生小窗收用户名和密码、只存桥本机；取消授权 = 删本机这条并请云端删。
-        args 里只看 ``connection``（用户名、密码一概不看）；回包从不含密码。"""
+        """云端代录的 Express 登录：授权 = 收用户名和密码（页面「代录登录」弹窗交来，旧页面弹原生小窗）、只存桥本机；取消授权 =
+        删本机这条并请云端删。回包从不含密码、不写日志。"""
         from .cloud_link import cred_handoff
 
         try:
@@ -448,7 +558,14 @@ class TomoBridge(QObject):
             return {"ok": False, "code": "not_found"}
         target = cred_handoff.bridge_target(link.host, connection)
         if method == "cloud_operator_authorize":
-            found = self._ask_login(normalize(lang), "op_login_title", "")
+            typed = args.get("inline") is True
+            username, password = (args.get("username"), args.get("password")) if typed else (None, None)
+            args = None   # 不再留着页面交来的密码
+            if typed and not (isinstance(username, str) and username.strip() and isinstance(password, str) and password):
+                return {"ok": False, "code": "invalid"}
+            # 「代录登录」（D5）：页面弹窗里填的就用；旧页面弹原生小窗
+            found = (username.strip(), password) if typed else self._ask_login(normalize(lang), "op_login_title", "")
+            username = password = None
             if not found:
                 return {"ok": False, "cancelled": True}
             user, password = found
@@ -478,6 +595,247 @@ class TomoBridge(QObject):
             self._cloud_forgets.add(connection)
         log.info("云端代录登录已取消授权 · 连接=%s", connection)
         return {"ok": True, "removed": removed}
+
+    def _cloud_operator_saved(self) -> bool:
+        """桥上存着这条云端连接的实操登录（只看在不在，不读内容）。"""
+        store = self._cloud_links()
+        link = store.links[0] if store is not None and store.links else None
+        if link is None:
+            return False
+        try:
+            from .cloud_link import cred_handoff
+
+            return bool(self._cloud_cred_exists(cred_handoff.bridge_target(link.host, "default")))
+        except Exception:  # noqa: BLE001 - 不是 Windows / 读不了：当没存
+            return False
+
+    def _forget_cloud_operator(self, host_name: str) -> None:
+        """「删除连接」时连带删桥上存的实操登录（与「断开」不删一致：都只在删除连接时删）。"""
+        from .cloud_link import cred_handoff
+
+        self._cloud_forgets.discard("default")
+        self._cloud_cred_forget(cred_handoff.bridge_target(host_name, "default"))
+
+    # ---- 段 ③ a：云端 CC 首次自动安装（路径 A：安装连接指定启动程序，不发键） ----
+    def _link_seen(self, name: str) -> bool:
+        try:
+            store = self._cloud_links()
+            link = store.get(name) if store is not None else None
+        except Exception:  # noqa: BLE001
+            return False
+        return bool(getattr(link, "cloud_seen", False))
+
+    def _first_install(self, host, by_person: bool) -> bool:
+        """这条连接的云端 CC 从没报过状态、这一轮会自动装：第一次连接直接走安装连接（11-30 真机：先建的平常会话装完后
+        被重连回去，启动文件夹的 CC.lnk 不会在里面执行，云端 CC 起不来）。"""
+        name = getattr(host, "host", "")
+        if not name or not callable(getattr(host, "run_install_program", None)):
+            return False
+        if name in self._auto_install_tried and not (by_person and name in self._retry_by_person):
+            return False
+        try:
+            store = self._cloud_links()
+            link = store.get(name) if store is not None else None
+        except Exception:  # noqa: BLE001 - 读不到就按平常连接
+            return False
+        seen = getattr(link, "cloud_seen", True) if link is not None else True
+        if seen:
+            return False
+        if seen is False:   # 1.12.30 起建的连接、云端 CC 还没报过（首装、首装没成后人点重试）：直接走安装连接
+            return True
+        # None：1.12.30 之前的版本建的连接，没有这一项（11-30 真机：装上 1.12.30 一连上就起了安装连接，云端明明装着 CC 在跑）。
+        # 隧道盘 cc\ 放过安装文件就说明以前装过：走平常连接，等云端报状态（报了就记 cloud_seen），迟迟不报再按原来的处理。
+        # 只对这类旧连接这样认：新连接首装没成时 cc\ 也在，不能据此当成装好了
+        from pathlib import Path
+
+        try:
+            placed = (Path(str(getattr(host, "root", "") or "")) / "cc" / "cloud.json").is_file()
+        except OSError:
+            placed = False
+        return not placed
+
+    def _start_auto_install(self, host, by_person: bool = False, fresh: bool = False) -> None:
+        """（界面线程）连上云端、云端那份 CC 还没报过状态时，替人装：等连上 → 再等云端报状态 → 备好 cc\\ → 拿令牌 →
+        断开后单开一次「安装连接」，让远端登录后直接跑安装命令（``CloudHost.run_install_program``，不经桌面外壳、不发键、
+        不抢前台）→ 等配对回执 → 回到平常的连接。每台主机本进程只试一次；拿不到配对回执记 ``install_blocked``（页面显示需服务商处理）。"""
+        name = getattr(host, "host", "")
+        if not name or getattr(host, "cloud_state", None) is not None \
+                or not callable(getattr(host, "run_install_program", None)):
+            return
+        if name in self._auto_install_tried and not (by_person and name in self._retry_by_person):
+            return
+        if self._link_seen(name):
+            # 云端 CC 报到过的连接不再自动装（被服务商清掉 / 换了云端账号时由人用「···」→ 云端安装命令）；连上后迟迟不报到，
+            # 页面显示需先注销云端登录（11-30 主会话）
+            self._later(int((AUTO_INSTALL_CONNECT_WAIT + AUTO_INSTALL_START_WAIT) * 1000), lambda: self._check_cloud_started(host))
+            return
+        self._retry_by_person.discard(name)
+        self._auto_install_tried.add(name)
+        self._auto_installing = name
+        self._auto_install_host = host
+        deadline = time.monotonic() + AUTO_INSTALL_CONNECT_WAIT
+        reported_by: list = []   # 连上后等云端报状态的截止时刻（连上那一刻才定）
+        log.info("云端自动安装 · 开始 · 主机=%s", name)
+
+        def tick() -> None:
+            if self._cloud_host is not host or getattr(host, "cloud_state", None) is not None:
+                return self._end_auto_install(host, "skipped")
+            if fresh:   # 还没连：隧道盘已映射就直接备包、起安装连接
+                if not getattr(host, "drive", ""):
+                    return self._end_auto_install(host, "not_connected")
+                self._set_cloud_step("preparing")
+                return self._job(lambda: self._package_step(self._cloud_prepare, host.root, name) or {"ok": True},
+                                 after=lambda result: self._auto_install_send(host, result))
+            if not (_host_connected(host) and getattr(host, "drive", "")):
+                if time.monotonic() < deadline:
+                    return self._later(AUTO_INSTALL_TICK_MS, tick)
+                return self._end_auto_install(host, "not_connected")
+            if not reported_by:
+                reported_by.append(time.monotonic() + self._auto_install_report_wait)
+            if time.monotonic() < reported_by[0]:
+                return self._later(AUTO_INSTALL_TICK_MS, tick)   # 已装好的云端 CC 这段时间里会报来状态 → 上面 skipped
+            self._set_cloud_step("preparing")
+            self._job(lambda: self._package_step(self._cloud_prepare, host.root, name) or {"ok": True},
+                      after=lambda result: self._auto_install_send(host, result))
+
+        tick()
+
+    def _auto_install_send(self, host, result: dict) -> dict:
+        """（界面线程）cc\\ 备好了：生成令牌、起安装连接，再等配对回执。命令（含令牌）只在这里的局部变量里，不进日志、不落盘。"""
+        if not result.get("ok") or self._cloud_host is not host:
+            self._end_auto_install(host, str(result.get("code") or "prepare_failed"))
+            return result
+        if getattr(host, "cloud_state", None) is not None:   # 备 cc\ 的时候云端报来了：已装好，不装
+            self._end_auto_install(host, "skipped")
+            return result
+        try:
+            from .cloud_link.cloud_package import install_command
+            from .cloud_link.device_pairing import INSTALL_TOKEN_TTL
+
+            ticket = host.begin_pairing("", ttl=INSTALL_TOKEN_TTL)
+            started = host.run_install_program(install_command(str(host.drive or ""), ticket.token, logoff=True))
+            ticket = None
+        except Exception as exc:
+            log.warning("云端自动安装没能开始：%s", type(exc).__name__)
+            self._end_auto_install(host, "not_running")
+            return result
+        if not started:
+            self._end_auto_install(host, "not_running")
+            return result
+        self._set_cloud_step("installing")
+        self._auto_install_wait(host)
+        return result
+
+    def _auto_install_wait(self, host) -> None:
+        """（界面线程）安装连接起了：每 2 秒看一次配对，成了或超时都回到平常的连接；没成记 ``install_blocked``。"""
+        deadline = time.monotonic() + AUTO_INSTALL_PAIR_WAIT
+        logged: list = []   # 安装连接登录上的时刻（握手从这一刻算）
+
+        def check() -> None:
+            if self._cloud_host is not host:
+                return self._end_auto_install(host, "stopped")
+            if _install_outcome(host) == "running":   # 脚本看到本用户已有在跑的云端 CC：没重新配对，当作装好了
+                return self._end_auto_install(host, "running")
+            state = str((host.pairing_status() or {}).get("state") or "")
+            if state != "answered" and state != "paired" and not _install_greeted(host):
+                now = time.monotonic()
+                if not logged and _host_connected(host):
+                    logged.append(now)
+                if logged and now - logged[0] >= AUTO_INSTALL_HELLO_WAIT:
+                    return self._end_auto_install(host, "no_handshake")
+            if state in ("answered", "waiting") and self._cloud_step != "pairing":
+                self._set_cloud_step("pairing")
+            if state == "paired":
+                return self._end_auto_install(host, "paired")
+            if state == "failed" or time.monotonic() >= deadline:
+                return self._end_auto_install(host, state or "timeout")
+            self._later(AUTO_INSTALL_TICK_MS * 2, check)
+
+        check()
+
+    def _set_cloud_step(self, step: str) -> None:
+        self._cloud_step = step
+        self.changed.emit()
+
+    def _end_auto_install(self, host, outcome: str) -> None:
+        if self._auto_installing != getattr(host, "host", "") or \
+                (self._auto_install_host is not None and self._auto_install_host is not host):
+            return   # 已经结束过（或已是同一主机新起的一轮）（例如停住时关窗那里先结束了），等待里的计时器随后再来不重复收尾
+        log.info("云端自动安装 · 结束 · 主机=%s 结果=%s", getattr(host, "host", ""), outcome)
+        self._auto_installing = ""
+        self._auto_install_host = None
+        # 配好了：云端 CC 起来后去找账套，直到它报来状态（cloud_status 里清掉）；起过安装连接却没配上：服务商那边不放行连接时
+        # 启动程序（或同账号的旧会话接走了这次连接）→ 页面显示需服务商处理，「···」里留「云端安装命令」给看得到桌面的人手动用
+        self._cloud_step = "finding" if outcome == "paired" else ""
+        if outcome in ("timeout", "failed"):
+            self._install_blocked.add(getattr(host, "host", ""))
+        if outcome == "no_handshake":   # 脚本没跑：先注销云端旧会话；人下次点连接时再试
+            self._install_logoff.add(getattr(host, "host", ""))
+            self._retry_by_person.add(getattr(host, "host", ""))
+        if outcome == "running":
+            self._remember_seen(getattr(host, "host", ""))   # 云端已装着、在跑：之后只建平常连接
+            cancel = getattr(host, "cancel_pairing", None)
+            if callable(cancel):
+                try:
+                    cancel()   # 这次发出的配对令牌没用上：作废，不让它挂到过期
+                except Exception:
+                    log.exception("作废云端配对令牌失败")
+        if outcome in ("paired", "running") and self._cloud_host is host:
+            self._resume_after_logoff(host)
+            self._later(int(AUTO_INSTALL_START_WAIT * 1000), lambda: self._check_cloud_started(host))
+        elif outcome in ("timeout", "failed", "no_handshake") and self._cloud_host is host:
+            self._resume(host)
+        elif self._cloud_host is host and _host_idle(host):
+            try:
+                host.connect_now()   # 首装没起安装连接（备包失败、窗口不支持……）：照常连
+            except Exception:
+                log.exception("云端连接失败")
+        self.changed.emit()
+
+    def _check_cloud_started(self, host) -> None:
+        """（界面线程）装好后回到平常连接 :data:`AUTO_INSTALL_START_WAIT` 秒，云端 CC 还没报状态：平常连接多半重连回了装之前就登录着的
+        会话（启动文件夹的 CC.lnk 只在新登录时执行）→ 页面显示需先注销云端登录；注销后人点「重新连接」新登录一次即可。"""
+        if self._cloud_host is not host or getattr(host, "cloud_state", None) is not None or not _host_connected(host):
+            return   # 已报到 / 宿主换了 / 人断开了：不提示
+        name = getattr(host, "host", "")
+        log.info("云端 CC 装好后没报到，提示先注销云端登录 · 主机=%s", name)
+        self._install_logoff.add(name)
+        if self._cloud_step == "finding":
+            self._cloud_step = ""
+        self.changed.emit()
+
+    def _resume(self, host) -> None:
+        try:
+            host.resume_connection()   # 安装连接结束 → 回到平常的连接
+        except Exception:
+            log.exception("云端回到平常连接失败")
+
+    def _resume_after_logoff(self, host) -> None:
+        """（界面线程）配好了：安装脚本带 -Logoff，接着会注销安装会话；等它自己断开（最多 :data:`AUTO_INSTALL_LOGOFF_WAIT` 秒）
+        再回平常连接——提前断开会让安装会话只是断开不注销（11-30 真机：云端 CC 留在那个会话里、够不到隧道）。"""
+        deadline = time.monotonic() + AUTO_INSTALL_LOGOFF_WAIT
+
+        def check() -> None:
+            if self._cloud_host is not host:
+                return
+            if _install_outcome(host) == "kept":
+                # 脚本的护栏判定这不是刚新建的安装会话（不是刚登录的 / 有业务程序）：没注销、也没在里面起 CC（CC.lnk 已建好）；
+                # 回平常连接，页面提示需先注销云端登录——注销后新登录一次，CC.lnk 拉起云端 CC
+                name = getattr(host, "host", "")
+                log.info("云端安装会话不是新建的，脚本没注销，提示先注销云端登录 · 主机=%s", name)
+                self._install_logoff.add(name)
+                if self._cloud_step == "finding":
+                    self._cloud_step = ""
+                self.changed.emit()
+                return self._resume(host)
+            if _host_connected(host) and time.monotonic() < deadline:
+                return self._later(AUTO_INSTALL_TICK_MS, check)
+            if _host_connected(host):
+                log.info("云端安装会话 %d 秒内没注销，照常回平常连接 · 主机=%s", int(AUTO_INSTALL_LOGOFF_WAIT),
+                         getattr(host, "host", ""))
+            self._resume(host)
+
+        check()
 
     def _cloud_pair(self, method: str, lang: str) -> dict:
         """设备密钥的一次性配对：查状态（不含令牌）/ 先在后台备好隧道盘 ``cc\\``，再生成令牌（回 job）。宿主没起回 ``not_running``。"""
@@ -552,29 +910,95 @@ class TomoBridge(QObject):
         if method == "cloud_prefill":
             return settings_link.prefill(self._cloud_links(), self._session_rdp())
         if method == "cloud_status":
-            result = settings_link.status(self._cloud_links(), self._cloud_session())
+            host = self._cloud_host
+            result = settings_link.status(self._cloud_links(), self._cloud_session(),
+                                          getattr(host, "cloud_state", None) if host is not None else None,
+                                          halted=self._cloud_halted if host is None else None)
             if self._cloud_package_code:
                 result["package"] = self._cloud_package_code
+            # 「删除连接」（cloud_forget，11-28 用户：断开只断开，「重新登录」仍免输；删凭据是单独的明确动作）：cloud_disconnect
+            # 只停连接、留着连接记录与已存密码（启动不自动连）；cloud_forget 停连接并删连接记录、远程桌面密码与实操登录。
+            # 同其它云端动作不进 FEATURES，页面看这一项决定出不出「删除连接」
+            result["forget"] = True
+            # 连接弹窗里「实操登录」两格（⑤，11-28 用户：一个弹窗一次输完）：存过就显示圆点，空着点「连接」不动它
+            result["operator_remembered"] = self._cloud_operator_saved()
+            if self._auto_installing:
+                result["installing"] = True   # 桥在替人装云端 CC：页面别自己点 cloud_pair_begin（会让桥的令牌作废）
+            if self._cloud_step == "finding" and host is not None and getattr(host, "cloud_state", None) is not None:
+                self._cloud_step = ""   # 云端 CC 报来状态（账套已找过）：这一步完了
+            if self._cloud_step:
+                result["step"] = self._cloud_step
+            if host is not None and host.host in self._install_logoff:
+                if getattr(host, "cloud_state", None) is not None:
+                    self._install_logoff.discard(host.host)
+                else:
+                    result["install_logoff"] = True
+            if host is not None and host.host in self._install_blocked:
+                if getattr(host, "cloud_state", None) is not None:
+                    self._install_blocked.discard(host.host)   # 有人手动装好了：云端报来状态
+                else:
+                    result["install_blocked"] = True
             return result
-        if method == "cloud_disconnect":
-            self._stop_cloud_host()   # 界面线程：关窗即断开、停中转、撤隧道盘
-            self._cloud_package_code = ""
-            store, session = self._cloud_links(), self._cloud_session()
-            return self._job(lambda: settings_link.disconnect(store, session))
+        if method in ("cloud_disconnect", "cloud_forget"):
+            # 「断开」只停连接、留着连接记录与已存密码（重新登录免输，启动不自动连）；「删除连接」（cloud_forget）停了再删连接记录、
+            # 远程桌面密码与实操登录（11-28 用户：删凭据是单独的明确动作）
+            forget = method == "cloud_forget"
+            # 段 ③「移除」：还连着时先在后台请云端删我们装的东西、等回执（最多 20 秒，cloud_host.uninstall_cloud），
+            # 再回界面线程关窗即断开、停中转、撤隧道盘，最后后台删连接。「断开」只断开、云端的安装留着（11-30 主会话：以 11-28
+            # 「断开只断开」为准，11-24 的断开连带删作废）。桥没连着时没有通道请云端删，云端的安装留着（已知限制，见施工记录段 ③）
+            held: dict = {}
+            host = self._cloud_host
+
+            def stop_here() -> None:
+                self._cloud_halted = None
+                held["store"], held["session"] = None, None   # 下面任一步出错，后台照样按「没有连接」收尾而不是 KeyError
+                if self._cloud_host is not host:
+                    held["replaced"] = True   # 等回执的 20 秒里人又点了「连接」：以后点的为准，新起的不停、连接不删
+                    return
+                try:
+                    self._stop_cloud_host()
+                    self._cloud_package_code = ""
+                finally:
+                    held["store"], held["session"] = self._cloud_links(), self._cloud_session()
+                if host is None:
+                    self._cloud_release_stale(held["store"])   # 没连着就断开：上次强行结束留下的隧道盘也撤掉
+
+            def work() -> dict:
+                if held.get("replaced"):
+                    return {"ok": True}
+                return settings_link.disconnect(held["store"], held["session"],
+                                                forget_operator=self._forget_cloud_operator if forget else None)
+
+            if forget and host is not None and getattr(host, "running", False) and hasattr(host, "uninstall_cloud"):
+                return self._job(work, prelude=host.uninstall_cloud, between=stop_here)
+            stop_here()
+            return self._job(work)
         if method == "cloud_connect":
             return self._cloud_connect(settings_link, args, lang)
         return {"ok": False}
 
     def _cloud_connect(self, settings_link, args: dict, lang: str) -> dict:
+        """连接 / 重新登录。新页面（``inline``）：密码在弹窗里填，带了就用，没带就用本机存的（没存回 ``password_required``）；
+        旧页面：弹原生小窗收账号和密码。"""
         host, port = str(args.get("host") or ""), args.get("port")
         failed = settings_link.check_address(host, port)
         if failed is not None:
             return failed
-        found = self._ask_login(normalize(lang), "cloud_login_title", str(args.get("user") or ""))
-        if not found:
-            return {"ok": False, "cancelled": True}
-        user, password = found
-        found = None
+        inline = args.get("inline") is True
+        password = args.get("password") if inline else None
+        user = str(args.get("user") or "")
+        args = None   # 不再留着页面交来的密码
+        if inline:
+            if password is not None and not (isinstance(password, str) and password):
+                return {"ok": False, "code": "invalid", "field": "password"}
+            if not user.strip():
+                return {"ok": False, "code": "invalid", "field": "user"}
+        else:
+            found = self._ask_login(normalize(lang), "cloud_login_title", user)
+            if not found:
+                return {"ok": False, "cancelled": True}
+            user, password = found
+            found = None
         store, session_rdp, via = self._cloud_links(), self._session_rdp(), self._device_name()
 
         def work() -> dict:
@@ -585,23 +1009,31 @@ class TomoBridge(QObject):
             finally:
                 password = ""
 
-        return self._job(work, after=lambda result: self._after_cloud_connect(settings_link, result))
+        return self._job(work, after=lambda result: self._after_cloud_connect(settings_link, result, by_person=True))
 
-    def _after_cloud_connect(self, settings_link, result: dict) -> dict:
+    def _after_cloud_connect(self, settings_link, result: dict, by_person: bool = False) -> dict:
         """（界面线程）存好了：起这条连接的宿主（先停旧的），回包的状态换成会话实况；起不来照样存着、回「未连接」。"""
         if not result.get("ok") or not result.get("host"):
             return result
         from .cloud_link.host import HostUnavailable
 
         self._stop_cloud_host()
+        self._cloud_halted = None
         try:
             host = self._cloud_host_new(result["host"], self._cloud_changed)
             self._cloud_host = host
-            host.start()
+            fresh = self._first_install(host, by_person)
+            if fresh:
+                host.start(connect=False)   # 云端 CC 从没报过：第一次连接直接就是安装连接，不先建平常会话（11-30）
+            else:
+                host.start()
             for connection in sorted(self._cloud_forgets):
                 host.request_forget(connection)
             self._cloud_forgets.clear()
             self._refresh_cloud_package(host)
+            if by_person:
+                self._install_logoff.discard(host.host)   # 人点了连接：这一轮结果重新决定
+            self._start_auto_install(host, by_person, fresh=fresh)
         except HostUnavailable:
             log.info("这台电脑起不了云端连接窗口（不是 Windows 或没有 PySide6、comtypes）")
         except Exception as exc:
@@ -609,13 +1041,131 @@ class TomoBridge(QObject):
         session = self._cloud_session()
         return {**result, "state": settings_link.status_of(session.snapshot() if session is not None else None)}
 
+    def cloud_autoconnect(self) -> bool:
+        """（界面线程）CC 启动 / 重启 / 升级后：存有云端连接且本机存着密码就自动连（D5，同 MR.ERP 记住）；已在连、没存就不做。"""
+        if self._cloud_host is not None:
+            return False
+        try:
+            store = self._cloud_links()
+        except Exception:
+            log.exception("读本机的云端连接失败")
+            return False
+        link = store.links[0] if store is not None and store.links else None
+        if link is None:
+            return False
+        from .cloud_link import settings_link
+
+        if not settings_link.remembered(link.host):
+            log.info("云端连接没存密码，启动时不自动连")
+            self._cloud_release_stale(store)
+            return False
+        if link.halted == "replaced":
+            log.info("云端上次被别处登录挤下线，启动时不自动连（等人点重新登录）")
+            self._cloud_release_stale(store)
+            return False
+        if link.halted == "remote":
+            log.info("云端上次被服务器断开（原因不明），启动时不自动连（等人点重新连接）")
+            self._cloud_release_stale(store)
+            return False
+        if link.halted == "user":
+            log.info("云端上次是人点了断开，启动时不自动连（等人点连接）")
+            self._cloud_release_stale(store)
+            return False
+        log.info("启动时自动连云端")
+        self._after_cloud_connect(settings_link, {"ok": True, "host": link.host})
+        self.changed.emit()
+        return True
+
     def _host_session(self):
         host = self._cloud_host
         return host.session if host is not None else None
 
     def _cloud_changed(self, snapshot=None, description: str = "") -> None:
-        """（界面线程）连接窗口状态变了：对话页重取状态。"""
+        """（界面线程）连接窗口状态变了：对话页重取状态；被挤下线 / 被服务器断开（原因不明）记下来（重启不自动连），连上了清掉。"""
+        self._remember_halt(snapshot)
+        self._close_when_halted(snapshot)
+        self._remember_cloud_seen()
         self.changed.emit()
+
+    def _remember_seen(self, name: str) -> None:
+        try:
+            store = self._cloud_links()
+            if name and store is not None and hasattr(store, "set_cloud_seen"):
+                store.set_cloud_seen(name)
+        except Exception:
+            log.exception("记云端 CC 已装失败")
+
+    def _remember_cloud_seen(self) -> None:
+        """云端那份 CC 报来过状态：记进连接（之后只建平常连接、不再自动装）。"""
+        host = self._cloud_host
+        if host is None or getattr(host, "cloud_state", None) is None:
+            return
+        try:
+            store = self._cloud_links()
+            if store is not None and hasattr(store, "set_cloud_seen"):
+                store.set_cloud_seen(host.host)
+        except Exception:
+            log.exception("记云端 CC 已报到失败")
+
+    def _close_when_halted(self, snapshot) -> None:
+        """连接停住（被挤 / 登录失败 / 远端断开）就不再留着一块白屏的连接窗口（11-30 用户）：回到事件循环后停宿主（关窗、停中转、
+        撤隧道盘），状态由 :attr:`_cloud_halted` 接着回给页面。正在替人装云端 CC 的话一并结束（记「被挤」等，不记需服务商处理）。"""
+        from .cloud_link.session import State
+
+        from .cloud_link.reasons import Outcome
+
+        host = self._cloud_host
+        if host is None or getattr(snapshot, "state", None) is not State.HALTED:
+            return
+        if self._auto_installing == getattr(host, "host", "") and getattr(snapshot, "halt", None) is Outcome.REMOTE_ENDED:
+            return   # 安装连接里脚本跑完、会话随之注销也可能报成服务器断开：交给安装流程回到平常连接，不关窗
+        self._cloud_halted = snapshot
+
+        def close() -> None:
+            if self._cloud_host is not host:
+                return
+            session = getattr(host, "session", None)
+            current = session.snapshot() if session is not None else None
+            if getattr(current, "state", None) is not State.HALTED:
+                return   # 这期间又连上 / 人点了连接：不关
+            if self._auto_installing == getattr(host, "host", "") and \
+                    getattr(current, "halt", None) is not Outcome.REMOTE_ENDED:
+                halt = getattr(current, "halt", None)
+                self._end_auto_install(host, str(getattr(halt, "value", "") or "halted"))
+            self._cloud_halted = current
+            log.info("云端连接停住，关掉连接窗口 · 主机=%s 原因=%s", getattr(host, "host", ""),
+                     getattr(getattr(current, "halt", None), "value", ""))
+            self._stop_cloud_host()
+            self.changed.emit()
+
+        self._later(0, close)
+
+    def _remember_halt(self, snapshot) -> None:
+        from .cloud_link.reasons import Outcome
+        from .cloud_link.session import State
+
+        state = getattr(snapshot, "state", None)
+        if state not in (State.HALTED, State.CONNECTED):
+            return
+        halt = getattr(snapshot, "halt", None) if state is State.HALTED else None
+        halted = {Outcome.REPLACED: "replaced", Outcome.REMOTE_ENDED: "remote"}.get(halt, "")
+        host = self._cloud_host
+        try:
+            store = self._cloud_links()
+            if store is not None and host is not None and store.get(host.host) is not None:
+                store.set_halted(host.host, halted)
+        except Exception:
+            log.exception("记云端停住原因失败")
+
+    def _cloud_release_stale(self, store) -> None:
+        """（界面线程）这次不起宿主时撤掉上次 CC 被强行结束留下的隧道盘（``cloud_link.host.release_stale_drive``）。"""
+        try:
+            from .cloud_link import host as cloud_host
+
+            for link in list(getattr(store, "links", None) or ()):
+                cloud_host.release_stale_drive(link.host, link.tunnel_drive)
+        except Exception:
+            log.exception("撤残留隧道盘失败")
 
     def _stop_cloud_host(self) -> None:
         host, self._cloud_host = self._cloud_host, None
@@ -651,7 +1201,10 @@ class TomoBridge(QObject):
         self.changed.emit()
         return result
 
-    def _job(self, work, after: Optional[Callable[[dict], dict]] = None) -> dict:
+    def _job(self, work, after: Optional[Callable[[dict], dict]] = None, *, prelude: Optional[Callable[[], object]] = None,
+             between: Optional[Callable[[], None]] = None) -> dict:
+        """后台做 ``work``，做完回界面线程 ``after`` 并发 ``done``。给了 ``prelude`` 就先后台做它（结果不用、失败也接着），
+        再回界面线程做 ``between``，然后才后台做 ``work``——页面只等同一个 job。"""
         job = uuid.uuid4().hex
 
         def finished(result) -> None:   # 回到界面线程
@@ -673,7 +1226,19 @@ class TomoBridge(QObject):
             log.error("本机设置后台任务失败：%r", exc)
             self.done.emit(job, json.dumps({"ok": False}))
 
-        self._probes.spawn(job, work, finished, failed)
+        if prelude is None:
+            self._probes.spawn(job, work, finished, failed)
+            return {"job": job}
+
+        def then(_result=None) -> None:   # 回到界面线程
+            if between is not None:
+                try:
+                    between()
+                except Exception:
+                    log.exception("本机设置后台任务的中间一步失败")
+            self._probes.spawn(job, work, finished, failed)
+
+        self._probes.spawn(job, prelude, then, then)
         return {"job": job}
 
     def shutdown(self) -> None:
@@ -730,6 +1295,12 @@ def _cloud_cred_store(target: str, user: str, password: str) -> None:
     if sys.platform != "win32":
         raise RuntimeError("credential store needs Windows")
     credentials.store(target, user, password)
+
+
+def _cloud_cred_exists(target: str) -> bool:
+    from .express_operator import credentials
+
+    return credentials.exists(target)
 
 
 def _cloud_cred_forget(target: str) -> bool:

@@ -63,6 +63,11 @@ class Member:
     token_cipher: str = field(repr=False)
 
 
+# 停住的原因：replaced = 被别处登录挤下线；user = 人点了「断开」（11-28：断开不删密码，启动也不自动连，等人点连接）
+# remote = 服务器断开、原因不明（11-30：宁停不挤，重启也不自动连）
+HALTED_VALUES = ("replaced", "user", "remote")
+
+
 @dataclass(frozen=True)
 class CloudLink:
     host: str
@@ -74,6 +79,12 @@ class CloudLink:
     via: str = ""
     members: tuple = ()
     tunnel_drive: str = ""   # 上次用的隧道盘符（``host`` 下次优先用它）；旧文件没有这一项，读成空串
+    # 上次停住的原因（D5）：``replaced`` 被别处登录挤下线——CC 重启时不自动连（否则开机就把正在用的人挤掉），人点「连接 /
+    # 重新登录」连上后清掉；旧文件没有这一项
+    halted: str = ""
+    # 云端那份 CC 报过状态没有（11-30）：没报过的连接，第一次连接直接就是安装连接（不先建平常会话）。
+    # None = 1.12.30 之前的版本建的连接（文件里没有这一项；桥据隧道盘有没有放过安装文件判断装过没有）；1.12.30 起新建的连接写明 false
+    cloud_seen: Optional[bool] = None
 
     @property
     def device_name(self) -> str:
@@ -90,6 +101,10 @@ class CloudLink:
                "members": [{"site": m.site, "backend_url": m.backend_url, "token": m.token_cipher} for m in self.members]}
         if self.tunnel_drive:
             raw["tunnel_drive"] = self.tunnel_drive
+        if self.halted:
+            raw["halted"] = self.halted
+        if self.cloud_seen is not None:
+            raw["cloud_seen"] = bool(self.cloud_seen)
         return raw
 
     @classmethod
@@ -114,7 +129,9 @@ class CloudLink:
             members.append(Member(_site(item["site"]), item["backend_url"], item["token"]))
         return cls(host=host, port=port, user=user, domain=domain, device_cipher=cipher,
                    host_name=_label(raw.get("host_name")), via=_label(raw.get("via")), members=tuple(members),
-                   tunnel_drive=_drive(raw.get("tunnel_drive")))
+                   tunnel_drive=_drive(raw.get("tunnel_drive")),
+                   halted=raw.get("halted") if raw.get("halted") in HALTED_VALUES else "",
+                   cloud_seen=(raw.get("cloud_seen") is True) if "cloud_seen" in raw else None)
 
 
 def _account(user, domain) -> str:
@@ -206,7 +223,7 @@ class LinkStore:
 
                 link = CloudLink(host=host, port=port, user=user, domain=domain,
                                  device_cipher=self._protector.protect(new_device_key()),
-                                 host_name=_label(host_name), via=_label(via))
+                                 host_name=_label(host_name), via=_label(via), cloud_seen=False)
             else:
                 link = replace(current, port=port, user=user, domain=domain,
                                host_name=_label(host_name) or current.host_name, via=_label(via) or current.via)
@@ -226,6 +243,21 @@ class LinkStore:
             link = self._need(host)
             if link.tunnel_drive != letter:
                 self._put(replace(link, tunnel_drive=letter))
+
+    def set_cloud_seen(self, host: str) -> None:
+        """云端那份 CC 报来过状态：记下（之后的连接都是平常连接，不再自动装）。已记过不写。"""
+        with self._lock:
+            link = self.get(host)
+            if link is not None and not link.cloud_seen:
+                self._put(replace(link, cloud_seen=True))
+
+    def set_halted(self, host: str, halted: str) -> None:
+        """记下 / 清掉停住原因（只认 :data:`HALTED_VALUES`，其余当清掉）；没变不写。"""
+        value = halted if halted in HALTED_VALUES else ""
+        with self._lock:
+            link = self.get(host)
+            if link is not None and link.halted != value:
+                self._put(replace(link, halted=value))
 
     def device_key(self, host: str) -> str:
         """云端那台电脑的设备密钥明文（只交给本站自己的对话页登记用，同 ``device_link.identity``）。"""

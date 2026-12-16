@@ -270,3 +270,20 @@ def test_bridge_stores_the_token_only_for_the_same_channel(tmp_path):
     assert json.loads(stored) == {"ok": True} and TOKEN not in stored
     assert _store(tmp_path).token("198.51.100.7", "testcowork.pearnly.com") == TOKEN
     assert json.loads(bridge.call("cloud_pending", "{}")) == {"ok": True, "links": []}
+
+
+def test_cloud_seen_tells_new_links_from_links_written_before_it_existed(tmp_path):
+    # 1.12.30 起新建的连接写明 cloud_seen=false；之前的版本写的文件没有这一项，读成 None（桥据此认旧连接），改写时也不补
+    store = _store(tmp_path)
+    store.save_link(host="198.51.100.7", port=3389, user="u")
+    assert _store(tmp_path).get("198.51.100.7").cloud_seen is False
+    path = tmp_path / "cloud_link.json"
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw["links"][0].pop("cloud_seen")
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    legacy = _store(tmp_path)
+    assert legacy.get("198.51.100.7").cloud_seen is None
+    legacy.set_tunnel_drive("198.51.100.7", "Z")
+    assert "cloud_seen" not in json.loads(path.read_text(encoding="utf-8"))["links"][0]
+    legacy.set_cloud_seen("198.51.100.7")
+    assert _store(tmp_path).get("198.51.100.7").cloud_seen is True
