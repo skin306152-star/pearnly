@@ -638,8 +638,8 @@ class MenuEdgeTests(unittest.TestCase):
         self.assertIn("const z = el ? getComputedStyle(el).zIndex : \"\";", menu)
         self.assertIn("<LayerContext.Provider value={layer}>", menu)
         self.assertIn("style={layer ? { zIndex: layer, ...style } : style}", menu)
-        # 设置里的菜单照旧抬到 --cc-z-confirm（父菜单定层，子菜单跟着）
-        self.assertEqual(read("components/settings.tsx").count('className="cc-menu z-(--cc-z-confirm) min-w-(--cc-menu-w-md)"'), 3)
+        # 设置里的菜单照旧抬到 --cc-z-confirm（父菜单定层，子菜单跟着）；第 4 个是本地 Express 一行的「···」（云端 Express 第二阶段）
+        self.assertEqual(read("components/settings.tsx").count('className="cc-menu z-(--cc-z-confirm) min-w-(--cc-menu-w-md)"'), 4)
 
     def test_submenus_use_the_wrapper_and_the_drawer_row_menu_opens_downwards(self):
         page = read("assistant.tsx")
